@@ -9,7 +9,11 @@ numbered layer folders.
 """
 from PIL import ImageChops
 
+import face as F
 import rig as R
+
+# The face style (face.py); the review picks one.
+FACE = "a"
 
 
 def dressed(c, pose, parts, slot, inflate, band=2.2, light=1.2, clip=None):
@@ -28,18 +32,8 @@ def dressed(c, pose, parts, slot, inflate, band=2.2, light=1.2, clip=None):
 def body(pose):
     c = R.Canvas()
     dressed(c, pose, R.PARTS, "skin", 0.0, 1.6, 1.0)
-    j = pose.j
-    h = j["head"]
-    skin = R.ramp3("skin")
-    if pose.facing == "south":
-        for k in (-1, 1):
-            c.dot(h[0] + k * 3.8 - 0.8, h[1] + 1.8, R.OUTLINE, 1.8, 2.0)
-        c.dot(h[0] + 0.4, h[1] + 3.8, skin[2], 1.2, 1.8)
-        c.dot(h[0] - 1.6, h[1] + 7.0, skin[2], 3.2, 0.9)
-    elif pose.facing == "east":
-        c.dot(h[0] + 4.6, h[1] + 1.8, R.OUTLINE, 1.4, 2.0)
-        c.dot(h[0] + 5.6, h[1] + 7.0, skin[2], 2.2, 0.9)
-    return R.finish(c.img, R.SLOTS["skin"] + [R.OUTLINE], R.darkest("skin"))
+    img = R.finish(c.img, R.SLOTS["skin"] + [R.OUTLINE], R.darkest("skin"))
+    return F.stamp(img, pose, FACE)
 
 
 def hair_collar(pose):
@@ -63,14 +57,6 @@ def hair_collar(pose):
         face = R.Canvas.mask(); R.ellipse(face, h[0] + 4.6, h[1] + 3.6, 5.4, 7.0)
         m = ImageChops.subtract(m, face)
     c.fill(m, R.ramp3("hair"), 2.4, 1.6)
-    if pose.facing in ("south", "east"):
-        # Brows: hair-coloured, over the eyes.
-        dark = R.SLOTS["hair"][4]
-        if pose.facing == "south":
-            for k in (-1, 1):
-                c.dot(h[0] + k * 3.8 - 1.0, h[1] + 0.4, dark, 2.6, 0.9)
-        else:
-            c.dot(h[0] + 3.4, h[1] + 0.4, dark, 2.6, 0.9)
     return R.finish(c.img, R.SLOTS["hair"] + [R.OUTLINE], R.darkest("hair"))
 
 
