@@ -39,7 +39,8 @@ def axe(c, pose):
     hand = ((j["ha_l"][0] + j["ha_r"][0]) / 2, (j["ha_l"][1] + j["ha_r"][1]) / 2)
     dx, dy = grip_dir(pose)
     butt = (hand[0] - dx * 3, hand[1] - dy * 3)
-    end = (hand[0] + dx * 13, hand[1] + dy * 13)
+    # Long enough that the raised head clears the hair (designer round 4).
+    end = (hand[0] + dx * 14.5, hand[1] + dy * 14.5)
     m = R.Canvas.mask(); R.limb(m, butt, end, 1.8); c.fill(m, WOOD, 0.6, 0.4)
     # The head: a wedge across the end of the haft, the edge leading.
     nx, ny = -dy, dx

@@ -199,11 +199,21 @@ def part_shape(pose, part, inflate=0.0):
         sw = (9.6 if f != "east" else 7.4) + inflate        # half shoulder width
         ww = (8.2 if f != "east" else 7.0) + inflate        # half waist width
         if cv:
-            sw -= 0.9 if f != "east" else 0.4
-            ww -= 1.2 if f != "east" else 0.6
+            sw -= 1.5 if f != "east" else 0.5
+            ww -= 2.4 if f != "east" else 0.8
         c, p = j["chest"], j["pelvis"]
-        poly(m, [(c[0] - sw, c[1] - 1 - inflate * 0.5), (c[0] + sw, c[1] - 1 - inflate * 0.5),
-                 (p[0] + ww, p[1] + inflate * 0.3), (p[0] - ww, p[1] + inflate * 0.3)])
+        if cv and f != "east":
+            # A waist above the pelvis, flaring out to the hips: the hanging
+            # arms cover the hip line itself, so the curve shows in the gap
+            # between the arm and the body.
+            wy = p[1] - 5
+            hip = ww + 1.8
+            poly(m, [(c[0] - sw, c[1] - 1 - inflate * 0.5), (c[0] + sw, c[1] - 1 - inflate * 0.5),
+                     (p[0] + ww, wy), (p[0] + hip, p[1] + inflate * 0.3),
+                     (p[0] - hip, p[1] + inflate * 0.3), (p[0] - ww, wy)])
+        else:
+            poly(m, [(c[0] - sw, c[1] - 1 - inflate * 0.5), (c[0] + sw, c[1] - 1 - inflate * 0.5),
+                     (p[0] + ww, p[1] + inflate * 0.3), (p[0] - ww, p[1] + inflate * 0.3)])
         if f == "east":
             ellipse(m, c[0] - 0.4, c[1] + 1.5, sw + 0.6, 3.6 + inflate * 0.5)
         else:
@@ -215,7 +225,7 @@ def part_shape(pose, part, inflate=0.0):
         p = j["pelvis"]
         hw = (8.0 if f != "east" else 6.6) + inflate
         if cv:
-            hw += 1.6 if f != "east" else 1.0
+            hw += 2.6 if f != "east" else 0.5
         poly(m, [(p[0] - hw, p[1] - 3), (p[0] + hw, p[1] - 3), (p[0] + hw - 0.6, p[1] + 4 + inflate * 0.5),
                  (p[0] - hw + 0.6, p[1] + 4 + inflate * 0.5)])
     elif key == "neck":
@@ -240,7 +250,7 @@ def part_shape(pose, part, inflate=0.0):
     elif key == "thigh":
         w0, w1 = WIDTH["thigh"]
         if cv:
-            w0 += 0.8
+            w0 += 2.4 if f != "east" else 0.6
         limb(m, j["hip_" + side], j["kn_" + side], w0 + inflate * 2, w1 + inflate * 2)
     elif key == "shin":
         w0, w1 = WIDTH["shin"]
@@ -265,8 +275,12 @@ def bust_shape(pose, inflate=0.0):
         return m
     c = pose.j["chest"]
     if pose.facing == "east":
-        # Forward of the chest; the torso's front edge is about c + 7.
-        ellipse(m, c[0] + 5.2, c[1] + 5.6, 3.8 + inflate, 3.2 + inflate)
+        # Forward of the chest (the torso's front edge is about c + 7): a
+        # slope from the upper chest down to the fullest point, then a
+        # rounded underside, so the contour has no step.
+        poly(m, [(c[0] + 4.0, c[1] + 0.5 - inflate), (c[0] + 7.0 + inflate * 0.6, c[1] + 2.0),
+                 (c[0] + 8.0 + inflate, c[1] + 5.5), (c[0] + 4.0, c[1] + 7.5)])
+        ellipse(m, c[0] + 5.6, c[1] + 5.8, 2.6 + inflate, 2.4 + inflate)
     else:
         for s in (-1, 1):
             ellipse(m, c[0] + s * 3.2, c[1] + 5.8, 3.6 + inflate, 3.0 + inflate)

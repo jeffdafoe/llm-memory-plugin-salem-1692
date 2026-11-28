@@ -34,7 +34,7 @@ def dressed(c, pose, parts, slot, inflate, band=2.2, light=1.2, clip=None):
             b = ImageChops.subtract(R.bust_shape(pose, inflate), R.nearer_cover(pose, part))
             if clip is not None:
                 b = ImageChops.multiply(b, clip)
-            c.fill(b, ramp, band * 0.8, 0.01)
+            c.fill(b, ramp, 1.0, 0.01)
 
 
 def body(pose):
