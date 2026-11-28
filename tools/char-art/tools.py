@@ -3,8 +3,13 @@ scythe and the mug, drawn from the pose's hands so they follow the swing.
 
 A pose names its tool in pose.extra["tool"]; pose.extra["tool_behind"] puts
 it under the character (the raised axe seen from behind). Drawn the rig's
-way (painted large, shrunk, snapped, outlined) in plain wood and iron
-colours; as prop sheets these become the palette-swap tool ramps.
+way (painted large, shrunk, snapped, outlined) in the palette-swap tool
+placeholder ramps (farmer_palettes.gd BASE tool_metal / tool_wood), so each
+tool's prop sheet is recoloured by the ramps in RAMPS.
+
+Each draw function also returns the tool's working point in art px: the axe
+and hammer heads, the scythe's blade tip, the mug's rim. The rig table
+carries it as data (pack.py), for the client to aim a swing with.
 """
 import math
 
@@ -12,10 +17,18 @@ from PIL import ImageDraw
 
 import rig as R
 
-WOOD = [R.hexrgb("b07c48"), R.hexrgb("8a5a34"), R.hexrgb("5c3a20")]
-IRON = [R.hexrgb("d8dce2"), R.hexrgb("9aa0aa"), R.hexrgb("5e6470")]
-PEWTER = [R.hexrgb("c8c4b8"), R.hexrgb("9a968a"), R.hexrgb("66625a")]
-PALETTE = WOOD + IRON + PEWTER + [R.OUTLINE]
+WOOD = R.ramp3("tool_wood")
+METAL = R.ramp3("tool_metal")
+PALETTE = R.SLOTS["tool_wood"] + R.SLOTS["tool_metal"] + [R.OUTLINE]
+
+# The ramps each tool's prop sheet is shown in (index into the family in
+# farmer_palettes.gd RAMPS): iron and pewter greys, a mid wood.
+RAMPS = {
+    "axe": {"tool_metal": 1, "tool_wood": 1},
+    "hammer": {"tool_metal": 1, "tool_wood": 1},
+    "scythe": {"tool_metal": 1, "tool_wood": 1},
+    "mug": {"tool_metal": 3},
+}
 
 
 def unit(a, b):
@@ -48,7 +61,9 @@ def axe(c, pose):
             (end[0] + dx * 1.5 - nx * 1.0, end[1] + dy * 1.5 - ny * 1.0),
             (end[0] + dx * 2.6 + nx * 4.5, end[1] + dy * 2.6 + ny * 4.5),
             (end[0] - dx * 2.2 + nx * 4.5, end[1] - dy * 2.2 + ny * 4.5)]
-    m = R.Canvas.mask(); R.poly(m, head); c.fill(m, IRON, 0.8, 0.5)
+    m = R.Canvas.mask(); R.poly(m, head); c.fill(m, METAL, 0.8, 0.5)
+    # The middle of the cutting edge.
+    return (end[0] + dx * 0.2 + nx * 4.5, end[1] + dy * 0.2 + ny * 4.5)
 
 
 def hammer(c, pose):
@@ -59,7 +74,9 @@ def hammer(c, pose):
     m = R.Canvas.mask(); R.limb(m, (hand[0] - dx * 1.5, hand[1] - dy * 1.5), end, 1.8); c.fill(m, WOOD, 0.5, 0.3)
     nx, ny = -dy, dx
     m = R.Canvas.mask(); R.limb(m, (end[0] - nx * 3.0, end[1] - ny * 3.0), (end[0] + nx * 3.6, end[1] + ny * 3.6), 4.0)
-    c.fill(m, IRON, 0.8, 0.5)
+    c.fill(m, METAL, 0.8, 0.5)
+    # The striking face.
+    return (end[0] + nx * 3.6, end[1] + ny * 3.6)
 
 
 def scythe(c, pose):
@@ -79,25 +96,32 @@ def scythe(c, pose):
     m = R.Canvas.mask()
     for p0, p1 in zip(pts, pts[1:]):
         R.limb(m, p0, p1, 2.8 * (1 - 0.45 * (pts.index(p0) / 8)))
-    c.fill(m, IRON, 0.6, 0.4)
+    c.fill(m, METAL, 0.6, 0.4)
+    return pts[-1]
 
 
 def mug(c, pose):
     hand = pose.j["ha_l"] if pose.facing == "east" else pose.j["ha_r"]
     m = R.Canvas.mask()
     ImageDraw.Draw(m).rectangle(((hand[0] - 2.4) * R.S, (hand[1] - 5.6) * R.S, (hand[0] + 2.6) * R.S, (hand[1] + 0.8) * R.S), fill=255)
-    c.fill(m, PEWTER, 1.0, 0.8)
-    m = R.Canvas.mask(); R.ellipse(m, hand[0] + 0.1, hand[1] - 5.6, 2.5, 0.9); c.fill(m, [PEWTER[0]] * 3, 0.1, 0.1)
+    c.fill(m, METAL, 1.0, 0.8)
+    m = R.Canvas.mask(); R.ellipse(m, hand[0] + 0.1, hand[1] - 5.6, 2.5, 0.9); c.fill(m, [METAL[0]] * 3, 0.1, 0.1)
+    return (hand[0] + 0.1, hand[1] - 5.6)
 
 
 DRAW = {"axe": axe, "hammer": hammer, "scythe": scythe, "mug": mug}
 
 
-def layer(pose):
-    """The tool layer for pose, or None."""
+def draw(pose):
+    """(the tool layer, its working point) for pose, or (None, None)."""
     kind = pose.extra.get("tool")
     if not kind:
-        return None
+        return None, None
     c = R.Canvas()
-    DRAW[kind](c, pose)
-    return R.finish(c.img, PALETTE, None)
+    point = DRAW[kind](c, pose)
+    return R.finish(c.img, PALETTE, None), point
+
+
+def layer(pose):
+    """The tool layer for pose, or None."""
+    return draw(pose)[0]

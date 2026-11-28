@@ -70,6 +70,8 @@ def character(pose, outfit=OUTFIT, figure=None):
         pose = R.as_figure(pose, figure)
     out = Image.new("RGBA", (R.CELL, R.CELL))
     tool = T.layer(pose)
+    if tool is not None:
+        tool = recolour(tool, T.RAMPS[pose.extra["tool"]])
     if tool is not None and pose.extra.get("tool_behind"):
         out.alpha_composite(tool)
     for name, fn in L.ORDER:

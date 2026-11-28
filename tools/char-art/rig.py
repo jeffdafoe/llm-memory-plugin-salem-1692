@@ -37,6 +37,8 @@ SLOTS = {
     "c4": [hexrgb(h) for h in ("fab6c1", "d76ea2", "b7437b", "5b2a54")],
     "c3": [hexrgb(h) for h in ("58e0a0", "289860", "205040")],
     "c3b": [hexrgb(h) for h in ("f8a070", "d84848", "942132")],
+    "tool_metal": [hexrgb(h) for h in ("ffffff", "dee1ec", "ada2c1", "6f659b", "463f5f")],
+    "tool_wood": [hexrgb(h) for h in ("e7a054", "be602b", "722d19")],
 }
 EYE_WHITE = hexrgb("f8f8f8")
 
@@ -47,7 +49,7 @@ def ramp3(slot):
     r = SLOTS[slot]
     if len(r) == 3:
         return r
-    if slot == "hair":
+    if slot in ("hair", "tool_metal"):
         return [r[1], r[2], r[3]]
     return [r[0], r[1], r[2]]
 
