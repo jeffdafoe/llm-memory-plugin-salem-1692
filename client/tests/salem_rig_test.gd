@@ -284,14 +284,38 @@ func _test_first_load_drains_a_salem_villager() -> void:
 
 
 ## A sheet path no request can start for is a failed sheet at once.
+## A villager waiting on a sheet no request can start for leaves the pending
+## list at once and the world becomes ready: a missing packed sheet, and (off
+## tree, with no api_base) an HTTP request that cannot start. The villager is
+## not drawn — its only sheet failed — but it cannot hold up the load.
 func _test_unstartable_sheet_request_drains() -> void:
-    _world._pending_npcs = []
-    _world._download_npc_sheet("res://assets/characters/layers/nothing.png")
-    _check("missing packed sheet marked failed", _world._failed_sheets.has("res://assets/characters/layers/nothing.png"), true)
-    # Off-tree with no api_base, an HTTP request cannot start either.
-    _world._download_npc_sheet("/tilesets/nothing.png")
-    _check("unstartable request marked failed", _world._failed_sheets.has("/tilesets/nothing.png"), true)
-    _world._failed_sheets.clear()
+    for path in ["res://assets/characters/layers/nothing.png", "/tilesets/nothing.png"]:
+        var sprite := {"id": "s", "name": "Nobody", "sheet": path, "frame_width": 32, "frame_height": 32,
+            "render_scale": 2.0, "animations": []}
+        if path.begins_with("res://"):
+            sprite = {"id": "s", "name": "Nobody", "sheet": path, "rig": SalemRig.RIG, "frame_width": 128,
+                "frame_height": 128, "render_scale": 1.0, "layers": [{"sheet": path, "ramps": {}}], "animations": []}
+        _world._pending_npcs = [{"id": "nobody", "sprite": sprite}]
+        _world._npcs_response_received = true
+        _world._village_loaded = true
+        _world._npcs_render_complete = false
+        _world._world_ready_emitted = false
+        # Every sheet the villager needs, as the first load fetches them (a
+        # salem doll also needs its rig's prop sheets, which load), the failing
+        # one last: a later sheet's success re-drains too, and would hide a
+        # failure that does not.
+        for sheet in _world._sprite_sheet_paths(sprite):
+            if sheet != path:
+                _world._download_npc_sheet(sheet)
+        _check("%s: waits on its last sheet" % path, _world._pending_npcs.size(), 1)
+        _world._download_npc_sheet(path)
+        _check("%s marked failed" % path, _world._failed_sheets.has(path), true)
+        _check("%s: the waiting villager drained" % path, _world._pending_npcs.size(), 0)
+        _check("%s: world ready" % path, _world._world_ready_emitted, true)
+        _check("%s: nothing drawn for it" % path, _world.placed_npcs.has("nobody"), false)
+        _world._failed_sheets.clear()
+    _world._npcs_render_complete = false
+    _world._world_ready_emitted = false
     _done()
 
 
