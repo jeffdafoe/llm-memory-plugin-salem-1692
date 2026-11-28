@@ -34,9 +34,9 @@ rig.json, in the shape of client/scripts/farmer_rig.gd:
                           the frame. South, north and east only: west is east
                           mirrored, as the client derives it.
   points                 {figure: {animation: [per frame {hands, head, crown,
-                          ankles, tool?}]}}: each point [x, y] in cell px from
-                          the ground point (+y down), read off the pose the
-                          frame was drawn from: joint positions (ankles are
+                          knees, ankles, tool?}]}}: each point [x, y] in cell
+                          px from the ground point (+y down), read off the pose
+                          the frame was drawn from: joint positions (ankles are
                           the ankle joints, about 3 px above the sole), the
                           crown the head's top edge, tool the held tool's
                           working point (axe edge, hammer face, scythe tip,
@@ -114,6 +114,7 @@ def points(pose, tool_point):
         # The crown: the head's top edge (rig.part_shape draws the head 10 px
         # tall about its centre).
         "crown": rel((j["head"][0], j["head"][1] - 10.0)),
+        "knees": [rel(j["kn_l"]), rel(j["kn_r"])],
         "ankles": [rel(j["an_l"]), rel(j["an_r"])],
     }
     if tool_point is not None:

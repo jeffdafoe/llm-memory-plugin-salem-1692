@@ -1,0 +1,282 @@
+extends SceneTree
+
+## Headless harness for our own character rig (LLM-966): the generated
+## SalemRig table against the sheets packed under res://assets/characters/,
+## FarmerDoll drawing a salem_base sprite (figure, anchor, props, west
+## mirrored from east), world.gd loading packed sheets and building the doll,
+## and WorkAim's points read from the rig.
+##
+## Run headless (CI and local):
+##   godot --headless --path client --script res://tests/salem_rig_test.gd
+## Exits 0 when every check passes, 1 if any check fails.
+
+const TESTS := [
+    "_test_table_fits_sheets",
+    "_test_rig_plays_every_farmer_animation",
+    "_test_west_mirrors_east",
+    "_test_doll_straight",
+    "_test_doll_curved",
+    "_test_west_frame_mirrors_layers_and_prop",
+    "_test_world_loads_packed_sheets",
+    "_test_world_refuses_non_art",
+    "_test_world_builds_salem_doll",
+    "_test_work_aim_points",
+]
+
+var _world: Node2D = null
+var _failures := 0
+var _checks := 0
+var _completed := {}
+var _current := ""
+
+
+func _initialize() -> void:
+    process_frame.connect(_run_once, CONNECT_ONE_SHOT)
+
+
+func _run_once() -> void:
+    _world = load("res://scripts/world.gd").new()
+    _run_all()
+    _check_all_tests_ran()
+    _world.free()
+    print("\n[salem_rig_test] %d checks, %d failure(s)" % [_checks, _failures])
+    if _failures == 0:
+        print("[salem_rig_test] ALL PASS")
+    quit(1 if _failures > 0 else 0)
+
+
+func _check(label: String, got, want) -> void:
+    _checks += 1
+    if got == want:
+        return
+    _failures += 1
+    printerr("[FAIL] %s: got %s, want %s" % [label, got, want])
+
+
+func _run_all() -> void:
+    for t in TESTS:
+        _current = t
+        call(t)
+
+
+func _done() -> void:
+    _completed[_current] = true
+
+
+func _check_all_tests_ran() -> void:
+    for t in TESTS:
+        _check("harness — %s ran to completion" % t, _completed.has(t), true)
+
+
+## A salem_base sprite payload in every painted layer, for figure.
+func _sprite_data(figure: String) -> Dictionary:
+    var key := "curved" if figure == "curved" else "sheet"
+    var layers := []
+    for layer_name in SalemRig.LAYERS:
+        var entry: Dictionary = SalemRig.LAYERS[layer_name]
+        layers.append({"sheet": entry.get(key, entry["sheet"]), "ramps": {}})
+    return {
+        "id": "s1", "name": "Villager", "sheet": layers[0]["sheet"], "rig": SalemRig.RIG,
+        "frame_width": SalemRig.CELL_SIZE, "frame_height": SalemRig.CELL_SIZE, "render_scale": 1.0,
+        "layers": layers, "animations": [],
+    }
+
+
+func _sheets(data: Dictionary) -> Dictionary:
+    var out := {}
+    for path in FarmerDoll.sheet_paths(data):
+        out[path] = load(path)
+    return out
+
+
+func _doll(figure: String) -> FarmerDoll:
+    var data := _sprite_data(figure)
+    var doll := FarmerDoll.new()
+    doll.setup(data, _sheets(data))
+    return doll
+
+
+func _test_table_fits_sheets() -> void:
+    var cell := SalemRig.CELL_SIZE
+    var top := 0
+    for anim in SalemRig.ANIMATIONS.values():
+        for f in anim["frames"]:
+            top = maxi(top, int(f["cell"]))
+    for layer_name in SalemRig.LAYERS:
+        for key in SalemRig.LAYERS[layer_name]:
+            var path := str(SalemRig.LAYERS[layer_name][key])
+            var tex := load(path) as Texture2D
+            _check("%s packed" % path, tex != null, true)
+            if tex == null:
+                continue
+            _check("%s is SHEET_COLUMNS cells wide" % path, tex.get_width(), SalemRig.SHEET_COLUMNS * cell)
+            _check("%s holds the last cell" % path, (top / SalemRig.SHEET_COLUMNS + 1) * cell <= tex.get_height(), true)
+    for prop_name in SalemRig.PROPS:
+        var prop: Dictionary = SalemRig.PROPS[prop_name]
+        var size := int(prop["cell_size"])
+        var poses := 0
+        for anim in SalemRig.ANIMATIONS.values():
+            if str(anim.get("prop", "")) != prop_name:
+                continue
+            for f in anim["frames"]:
+                if f.has("prop"):
+                    poses = maxi(poses, int(f["prop"]["pose"]) + 1)
+        for key in ["sheet", "curved"]:
+            if not prop.has(key):
+                continue
+            var tex := load(str(prop[key])) as Texture2D
+            _check("%s %s packed" % [prop_name, key], tex != null, true)
+            if tex == null:
+                continue
+            var columns := tex.get_width() / size
+            _check("%s %s holds every pose" % [prop_name, key], ceili(float(poses) / columns) * size <= tex.get_height(), true)
+    _done()
+
+
+## Everything world.gd can play on a farmer-base villager has a salem_base
+## counterpart, so moving a villager across loses no animation.
+func _test_rig_plays_every_farmer_animation() -> void:
+    var salem := FarmerDoll.rig_animations(SalemRig.RIG)
+    for anim_name in FarmerDoll.rig_animations(FarmerDoll.RIG):
+        _check("salem_base plays %s" % anim_name, salem.has(anim_name), true)
+    _done()
+
+
+func _test_west_mirrors_east() -> void:
+    # The feet stand on the cell's centre line, so a mirrored cell keeps them
+    # where they were.
+    _check("feet on the centre line", SalemRig.GROUND.x, SalemRig.CELL_SIZE / 2.0)
+    var anims := FarmerDoll.rig_animations(SalemRig.RIG)
+    for anim_name in SalemRig.ANIMATIONS:
+        if not str(anim_name).begins_with("east_"):
+            continue
+        var west_name := "west_" + str(anim_name).substr(5)
+        _check("%s derived" % west_name, anims.has(west_name), true)
+        var east: Array = SalemRig.ANIMATIONS[anim_name]["frames"]
+        var west: Array = anims[west_name]["frames"]
+        _check("%s frame count" % west_name, west.size(), east.size())
+        for i in mini(east.size(), west.size()):
+            _check("%s[%d] cell" % [west_name, i], west[i]["cell"], east[i]["cell"])
+            _check("%s[%d] mirrored" % [west_name, i], bool(west[i].get("flip", false)), not bool(east[i].get("flip", false)))
+    _check("SalemRig keeps only drawn facings", SalemRig.ANIMATIONS.has("west_walk"), false)
+    _check("farmer base keeps its own table", FarmerDoll.rig_animations(FarmerDoll.RIG)["east_idle"]["frames"][0]["cell"],
+        FarmerRig.ANIMATIONS["east_idle"]["frames"][0]["cell"])
+    _done()
+
+
+func _test_doll_straight() -> void:
+    var doll := _doll("straight")
+    _check("rig", doll.rig_name, SalemRig.RIG)
+    _check("figure", doll.figure, "straight")
+    _check("anchored on the feet", doll.anchor, Vector2(0.5, 88.0 / 128.0))
+    _check("head room", doll.head_room, SalemRig.HEAD_ROOM)
+    _check("one child per layer above the body, and the prop", doll.get_child_count(), SalemRig.LAYERS.size())
+    var tex: AtlasTexture = doll.sprite_frames.get_frame_texture("east_walk", 1)
+    var cell: int = SalemRig.ANIMATIONS["east_walk"]["frames"][1]["cell"]
+    _check("cell region", tex.region, Rect2((cell % SalemRig.SHEET_COLUMNS) * 128, (cell / SalemRig.SHEET_COLUMNS) * 128, 128, 128))
+    _check("straight prop sheet", doll._prop_textures["axe"], load(SalemRig.PROPS["axe"]["sheet"]))
+    doll.free()
+    _done()
+
+
+func _test_doll_curved() -> void:
+    var data := _sprite_data("curved")
+    _check("curved body names the figure", FarmerDoll.figure_of(data), "curved")
+    var paths := FarmerDoll.sheet_paths(data)
+    _check("curved axe listed", paths.has(SalemRig.PROPS["axe"]["curved"]), true)
+    _check("straight axe not listed", paths.has(SalemRig.PROPS["axe"]["sheet"]), false)
+    _check("a shared prop is listed once", paths.has(SalemRig.PROPS["hammer"]["sheet"]), true)
+    var doll := _doll("curved")
+    _check("figure", doll.figure, "curved")
+    _check("curved prop sheet", doll._prop_textures["axe"], load(SalemRig.PROPS["axe"]["curved"]))
+    _check("shared prop sheet", doll._prop_textures["hammer"], load(SalemRig.PROPS["hammer"]["sheet"]))
+    doll.free()
+    _done()
+
+
+func _test_west_frame_mirrors_layers_and_prop() -> void:
+    var doll := _doll("straight")
+    doll.animation = "west_chop"
+    doll.frame = 2
+    var f: Dictionary = SalemRig.ANIMATIONS["east_chop"]["frames"][2]
+    _check("body mirrored", doll.flip_h, true)
+    for child in doll.get_children():
+        if child is AnimatedSprite2D:
+            _check("layer on the frame", [child.animation, child.frame], [&"west_chop", 2])
+            _check("layer mirrored", child.flip_h, true)
+    var prop: Sprite2D = doll.get_node("Prop")
+    _check("prop shown", prop.visible, true)
+    _check("prop mirrored", prop.flip_h, true)
+    _check("prop cell mirrored about the cell", prop.position.x, float(128 - int(f["prop"]["x"]) - 128))
+    doll.animation = "east_chop"
+    doll.frame = 2
+    _check("east not mirrored", [doll.flip_h, prop.flip_h], [false, false])
+    doll.free()
+    _done()
+
+
+func _test_world_loads_packed_sheets() -> void:
+    var path := str(SalemRig.LAYERS["body"]["sheet"])
+    var got := {}
+    _world.get_or_load_npc_sheet(path, func(tex: Texture2D): got["tex"] = tex, func(): got["failed"] = true)
+    _check("packed sheet loads at once", got.get("tex", null) is Texture2D, true)
+    _check("no failure", got.has("failed"), false)
+    _check("cached", _world._npc_sheets.has(path), true)
+    _world._npc_sheets.clear()
+    _done()
+
+
+func _test_world_refuses_non_art() -> void:
+    for path in ["res://scripts/world.gd", "res://assets/../project.godot", "res://assets/characters/layers/nothing.png"]:
+        var got := {}
+        _world.get_or_load_npc_sheet(path, func(_tex: Texture2D): got["tex"] = true, func(): got["failed"] = true)
+        _check("%s refused" % path, [got.has("tex"), got.has("failed")], [false, true])
+        _check("%s marked failed" % path, _world._failed_sheets.has(path), true)
+    _world._failed_sheets.clear()
+    _done()
+
+
+func _test_world_builds_salem_doll() -> void:
+    var data := _sprite_data("straight")
+    var loaded := {}
+    _world._load_sprite_sheets(data, func(): loaded["done"] = true)
+    _check("every sheet loaded from the package", loaded.has("done"), true)
+    var spr: AnimatedSprite2D = _world._build_character_sprite(data)
+    _check("salem sprite builds a FarmerDoll", spr is FarmerDoll, true)
+    _check("drawn at scale 1", spr.scale, Vector2.ONE)
+    _check("anchored on the feet", spr.position, Vector2(-64.0, -88.0))
+    _check("head room above the head", _world._head_room(spr), SalemRig.HEAD_ROOM)
+    spr.free()
+    _world._npc_sheets.clear()
+    _done()
+
+
+func _test_work_aim_points() -> void:
+    var WorkAim = load("res://scripts/work_aim.gd")
+    for figure in SalemRig.FIGURES:
+        var doll := _doll(figure)
+        var strike: Dictionary = WorkAim.strike_points(doll)
+        var east: Array = SalemRig.POINTS[figure]["east_chop"][WorkAim.STRIKE_FRAME]["tool"]
+        _check("%s east strike is the axe edge" % figure, strike["east"], Vector2(east[0], east[1]))
+        _check("%s west strike mirrored" % figure, strike["west"], Vector2(-east[0], east[1]))
+        for facing in WorkAim.AIM_FACINGS:
+            _check("%s strike %s" % [figure, facing], strike.has(facing), true)
+        var reach: Dictionary = WorkAim.reach_points(doll)
+        for facing in WorkAim.REACH_FACINGS:
+            _check("%s reach %s" % [figure, facing], reach.has(facing), true)
+        _check("%s reach is out in front" % figure, reach["east"].x > 0.0 and reach["west"].x < 0.0, true)
+        var kneel: Dictionary = WorkAim.kneel_points(doll)
+        for facing in WorkAim.KNEEL_FACINGS:
+            _check("%s kneel %s" % [figure, facing], kneel.has(facing), true)
+        _check("%s kneel north is above the south" % figure, kneel["north"].y < kneel["south"].y, true)
+        _check("%s strike point uses the rig" % figure,
+            WorkAim.strike_point(Vector2.ZERO, Vector2.ZERO, "east", 1.0, strike), Vector2(east[0], east[1]))
+        doll.free()
+    var farmer := FarmerDoll.new()
+    _check("a farmer-base doll keeps the measured points", WorkAim.strike_points(farmer), WorkAim.STRIKE)
+    _check("a farmer-base doll keeps the kneel", WorkAim.kneel_points(farmer), WorkAim.KNEEL)
+    farmer.free()
+    var pack_sprite := AnimatedSprite2D.new()
+    _check("a pack sprite keeps the measured points", WorkAim.reach_points(pack_sprite), WorkAim.REACH)
+    pack_sprite.free()
+    _done()

@@ -1477,7 +1477,7 @@ func _blow(holder: Node2D, spr: AnimatedSprite2D, m: Dictionary) -> void:
     var side: Vector2 = WorkAim.FACING_DIR[facing]
     var at := Vector2(MEND_REACH.x * side.x, MEND_REACH.y)
     if bool(m["swing"]):
-        at = WorkAim.strike_point(Vector2.ZERO, Vector2.ZERO, facing, spr.scale.x)
+        at = WorkAim.strike_point(Vector2.ZERO, Vector2.ZERO, facing, spr.scale.x, WorkAim.strike_points(spr))
     var chips := WorkChipsScript.new()
     chips.position = at
     chips.z_index = 1

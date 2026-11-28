@@ -51,6 +51,77 @@ const KNEEL := {
 }
 const KNEEL_FACINGS := ["south", "east", "west", "north"]
 
+## Our own rig (LLM-966) draws these from SalemRig.POINTS, the points each
+## frame was painted from, per figure: built once per figure and kind.
+static var _salem_points: Dictionary = {}
+
+
+## The strike, reach or kneel points for sprite: the constants above for a
+## farmer-base or pack sprite, the rig's own points for a salem_base doll.
+static func strike_points(sprite: Node) -> Dictionary:
+    return _points_for(sprite, "strike", STRIKE)
+
+static func reach_points(sprite: Node) -> Dictionary:
+    return _points_for(sprite, "reach", REACH)
+
+static func kneel_points(sprite: Node) -> Dictionary:
+    return _points_for(sprite, "kneel", KNEEL)
+
+
+static func _points_for(sprite: Node, kind: String, fallback: Dictionary) -> Dictionary:
+    if not (sprite is FarmerDoll) or (sprite as FarmerDoll).rig_name != SalemRig.RIG:
+        return fallback
+    var figure := (sprite as FarmerDoll).figure
+    var key := figure + "/" + kind
+    if not _salem_points.has(key):
+        _salem_points[key] = salem_points(figure, kind)
+    return _salem_points[key]
+
+
+## kind's points on our own rig for figure, west mirrored from east:
+##   strike — the axe's edge on the chop's STRIKE_FRAME;
+##   reach  — the front hand at the reach's farthest frame;
+##   kneel  — the front of the crouch: the front knee facing south, the front
+##            hand or knee facing east, the head facing north (bent over the
+##            rim).
+static func salem_points(figure: String, kind: String) -> Dictionary:
+    var anims: Dictionary = SalemRig.POINTS.get(figure, SalemRig.POINTS["straight"])
+    var out := {}
+    match kind:
+        "strike":
+            for facing in ["south", "east", "north"]:
+                out[facing] = _vec(anims[facing + "_chop"][STRIKE_FRAME]["tool"])
+        "reach":
+            var best := Vector2(-INF, 0)
+            for f in anims["east_reach"]:
+                for p in f["hands"]:
+                    if float(p[0]) > best.x:
+                        best = _vec(p)
+            out["east"] = best
+        "kneel":
+            out["south"] = Vector2(0.0, _front(anims["south_kneel"][0]["knees"], 1))
+            var east := Vector2(-INF, 0)
+            for p in anims["east_kneel"][0]["hands"] + anims["east_kneel"][0]["knees"]:
+                if float(p[0]) > east.x:
+                    east = _vec(p)
+            out["east"] = east
+            out["north"] = _vec(anims["north_kneel"][0]["head"])
+    if out.has("east"):
+        out["west"] = Vector2(-out["east"].x, out["east"].y)
+    return out
+
+
+static func _vec(p: Array) -> Vector2:
+    return Vector2(float(p[0]), float(p[1]))
+
+
+## The largest coordinate axis of a list of points.
+static func _front(points: Array, axis: int) -> float:
+    var best := -INF
+    for p in points:
+        best = maxf(best, float(p[axis]))
+    return best
+
 
 ## The facing and drawn step (world px) that land the axe head (or the facing's
 ## point in points) on rect, for a sprite drawn at draw_scale with its feet at
@@ -83,6 +154,8 @@ static func aim(feet: Vector2, rect: Rect2, draw_scale: float, max_step: float,
 
 
 ## Where the axe head lands, world px: the feet, the drawn step, and the
-## facing's strike point at draw_scale.
-static func strike_point(feet: Vector2, step: Vector2, facing: String, draw_scale: float) -> Vector2:
-    return feet + step + STRIKE.get(facing, Vector2.ZERO) * draw_scale
+## facing's strike point (of points: strike_points for the sprite) at
+## draw_scale.
+static func strike_point(feet: Vector2, step: Vector2, facing: String, draw_scale: float,
+        points: Dictionary = STRIKE) -> Vector2:
+    return feet + step + points.get(facing, Vector2.ZERO) * draw_scale
