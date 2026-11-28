@@ -188,6 +188,17 @@ func TestIntegration_Sprites_RigLayers(t *testing.T) {
 		t.Errorf("Layers = %s, want %s", s.Layers, layers)
 	}
 
+	// LLM-966: our own rig is the second accepted rig, its sheets res://
+	// paths packed in the client. Its own id, so the rejections below fail
+	// on their CHECKs and not on a duplicate key.
+	const spriteUUIDSalem = "cccccccc-cccc-cccc-cccc-cccccccccccc"
+	if _, err := f.Pool.Exec(ctx, `
+		INSERT INTO npc_sprite (id, name, sheet, frame_width, frame_height, render_scale, anchor_y, rig, layers)
+		VALUES ($1, 'Salem', 'res://assets/characters/layers/body.png', 128, 128, 1.0, 0.6875, 'salem_base',
+		        '[{"sheet": "res://assets/characters/layers/body.png", "ramps": {"skin": 1}}]')`, spriteUUIDSalem); err != nil {
+		t.Errorf("salem_base rig rejected: %v", err)
+	}
+
 	if _, err := f.Pool.Exec(ctx,
 		`INSERT INTO npc_sprite (id, name, sheet, rig) VALUES ($1, 'Bad rig', '/x.png', 'paper')`, spriteUUIDPlain); err == nil {
 		t.Error("unknown rig accepted, want npc_sprite_rig_check to reject it")

@@ -464,6 +464,20 @@ func get_or_load_npc_sheet(sheet_path: String, callback: Callable, on_failed: Ca
     if _npc_sheets.has(sheet_path):
         callback.call(_npc_sheets[sheet_path])
         return
+    # Our own character sheets (LLM-966) are packed into the client, as the
+    # catalog's own art is: loaded from the package, only from under
+    # res://assets/ (Catalog.packed_sheet_path), never requested.
+    if sheet_path.begins_with("res://"):
+        var packed := Catalog.packed_sheet_path(sheet_path)
+        var packed_tex: Texture2D = load(packed) as Texture2D if packed != "" and ResourceLoader.exists(packed) else null
+        if packed_tex == null:
+            push_warning("Packed NPC sheet not found: " + sheet_path)
+            _sheet_load_failed(sheet_path, on_failed)
+            return
+        _npc_sheets[sheet_path] = packed_tex
+        _failed_sheets.erase(sheet_path)
+        callback.call(packed_tex)
+        return
     var http = HTTPRequest.new()
     http.accept_gzip = false
     add_child(http)
@@ -693,7 +707,7 @@ func _build_character_sprite(sprite_data: Dictionary) -> AnimatedSprite2D:
             doll.free()
             return null
         anim_sprite = doll
-        anchor = FarmerDoll.ANCHOR
+        anchor = doll.anchor
     else:
         var sheet: Texture2D = _npc_sheets.get(str(sprite_data.get("sheet", "")), null)
         if sheet == null:
@@ -1494,7 +1508,7 @@ func _apply_activity_animation(container: Node2D) -> void:
         # in so the hands land on it. No bush on hand keeps a side facing.
         if facing != "west":
             facing = "east"
-        var reach := _work_aim(container, sprite, WorkAim.REACH, WorkAim.REACH_FACINGS)
+        var reach := _work_aim(container, sprite, WorkAim.reach_points(sprite), WorkAim.REACH_FACINGS)
         if not reach.is_empty():
             facing = str(reach["facing"])
         if sprite.sprite_frames.has_animation(facing + "_reach"):
@@ -1569,13 +1583,15 @@ const WORK_STEP_TIME := 0.25
 const WORK_MAX_STEP_TILES := 1.5
 
 ## The facing and drawn step that land this container's axe (or the facing's
-## point in points) on the thing it is working (WorkAim.aim), or {} when that
-## is not on hand.
+## point in points; the sprite's strike points when empty) on the thing it is
+## working (WorkAim.aim), or {} when that is not on hand.
 func _work_aim(container: Node2D, sprite: AnimatedSprite2D,
-        points: Dictionary = WorkAim.STRIKE, facings: Array = WorkAim.AIM_FACINGS) -> Dictionary:
+        points: Dictionary = {}, facings: Array = WorkAim.AIM_FACINGS) -> Dictionary:
     var target := _work_target(container)
     if target == null:
         return {}
+    if points.is_empty():
+        points = WorkAim.strike_points(sprite)
     var rect := object_map_rect(target)
     return WorkAim.aim(container.position, rect, sprite.scale.x, WORK_MAX_STEP_TILES * VillageApi.tile_size, points, facings)
 
@@ -1590,7 +1606,7 @@ func _well_aim(container: Node2D, sprite: AnimatedSprite2D, well: Node2D) -> Dic
     if well == null or not is_instance_valid(well):
         return {}
     return WorkAim.aim(container.position, WellBucket.lip_rect(well), sprite.scale.x,
-        WELL_MAX_STEP_TILES * VillageApi.tile_size, WorkAim.KNEEL, WorkAim.KNEEL_FACINGS)
+        WELL_MAX_STEP_TILES * VillageApi.tile_size, WorkAim.kneel_points(sprite), WorkAim.KNEEL_FACINGS)
 
 ## What the swing lands on: the worked object's debris overlay when it has one
 ## (a damaged business's storm branches or split boards, drawn attached to the
@@ -1656,7 +1672,7 @@ func _on_work_frame(container: Node2D, sprite: AnimatedSprite2D) -> void:
     var step := Vector2.ZERO
     if sprite.has_meta("work_base"):
         step = sprite.position - (sprite.get_meta("work_base") as Vector2)
-    var at := WorkAim.strike_point(Vector2.ZERO, step, facing, sprite.scale.x)
+    var at := WorkAim.strike_point(Vector2.ZERO, step, facing, sprite.scale.x, WorkAim.strike_points(sprite))
     if not object_map_rect(target).grow(WorkAim.BITE).has_point(container.position + at):
         return
     var chips := WorkChipsScript.new()
@@ -4062,7 +4078,7 @@ func _zzz_marker_position(spr: AnimatedSprite2D) -> Vector2:
 ## frame fills to its top edge; a 64px farmer cell (LLM-691) has a band of
 ## empty rows above even a hat, so above-head markers drop by that much.
 func _head_room(spr: AnimatedSprite2D) -> float:
-    return FarmerDoll.HEAD_ROOM * spr.scale.y if spr is FarmerDoll else 0.0
+    return (spr as FarmerDoll).head_room * spr.scale.y if spr is FarmerDoll else 0.0
 
 ## The character AnimatedSprite2D of an NPC container, or null — the same child
 ## play_npc_animation drives. Since LLM-579 an NPC container can hold a SECOND
