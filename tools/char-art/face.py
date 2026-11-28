@@ -27,6 +27,11 @@ def stamp(img, pose, style):
 
     if pose.facing == "south":
         eyes = [(hx - 4, hy + 1), (hx + 3, hy + 1)]
+        if pose.extra.get("eyes") == "shut":
+            # Asleep: a short closed lid under each eye.
+            for x, y in eyes:
+                put(x - 1, y + 1, skin_dark); put(x, y + 1, skin_dark)
+            return img
         if style == "a":
             # A dark pupil two pixels tall with a white beside it, outer side.
             for (x, y), outer in zip(eyes, (-1, 1)):
