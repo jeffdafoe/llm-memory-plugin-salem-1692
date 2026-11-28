@@ -20,6 +20,8 @@ const TESTS := [
     "_test_world_loads_packed_sheets",
     "_test_world_refuses_non_art",
     "_test_world_builds_salem_doll",
+    "_test_first_load_drains_a_salem_villager",
+    "_test_unstartable_sheet_request_drains",
     "_test_work_aim_points",
 ]
 
@@ -248,6 +250,48 @@ func _test_world_builds_salem_doll() -> void:
     _check("head room above the head", _world._head_room(spr), SalemRig.HEAD_ROOM)
     spr.free()
     _world._npc_sheets.clear()
+    _done()
+
+
+## The village's first agent load (_on_npcs_loaded) fetches each sheet with
+## _download_npc_sheet, not get_or_load_npc_sheet. A res:// sheet sent there as
+## an HTTP request could not start, never completed, and kept the villager
+## pending, so world_ready never fired and the village never loaded (the
+## 2a deploy). It must load from the package and drain the villager.
+func _test_first_load_drains_a_salem_villager() -> void:
+    _world.objects_node = Node2D.new()
+    var row := {"id": "john", "display_name": "John", "kind": "npc_stateful", "state": "idle", "x": 10, "y": 12,
+        "facing": "south", "inside_structure_id": "", "sprite": _sprite_data("straight")}
+    var npc: Dictionary = root.get_node("VillageApi").normalize_agent(JSON.parse_string(JSON.stringify(row)))
+    _world._pending_npcs = [npc]
+    _world._npcs_response_received = true
+    _world._village_loaded = true
+    for path in _world._sprite_sheet_paths(npc["sprite"]):
+        _world._download_npc_sheet(path)
+    _check("no villager left pending", _world._pending_npcs.size(), 0)
+    _check("the villager is placed", _world.placed_npcs.has("john"), true)
+    _check("world ready", _world._world_ready_emitted, true)
+    _check("no sheet failed", _world._failed_sheets.size(), 0)
+    for c in _world.objects_node.get_children():
+        c.free()
+    _world.placed_npcs.clear()
+    _world.objects_node.free()
+    _world.objects_node = null
+    _world._npc_sheets.clear()
+    _world._npcs_render_complete = false
+    _world._world_ready_emitted = false
+    _done()
+
+
+## A sheet path no request can start for is a failed sheet at once.
+func _test_unstartable_sheet_request_drains() -> void:
+    _world._pending_npcs = []
+    _world._download_npc_sheet("res://assets/characters/layers/nothing.png")
+    _check("missing packed sheet marked failed", _world._failed_sheets.has("res://assets/characters/layers/nothing.png"), true)
+    # Off-tree with no api_base, an HTTP request cannot start either.
+    _world._download_npc_sheet("/tilesets/nothing.png")
+    _check("unstartable request marked failed", _world._failed_sheets.has("/tilesets/nothing.png"), true)
+    _world._failed_sheets.clear()
     _done()
 
 
