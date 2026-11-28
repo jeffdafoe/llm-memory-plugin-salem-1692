@@ -25,9 +25,15 @@ rig = json.load(open(os.path.join(D, "rig.json")))
 C, COLS = rig["cell"], rig["columns"]
 
 
-def cut(path, n, size):
+def cut(path, n, size, cols=None):
+    """Cell n of a sheet. A layer sheet is sliced with the table's columns,
+    as the client slices it, and must be exactly that wide; a prop sheet's
+    columns come from its width, as FarmerDoll._sync_prop derives them."""
     im = Image.open(os.path.join(D, path)).convert("RGBA")
-    cols = im.width // size
+    if cols is None:
+        cols = im.width // size
+    elif im.width != cols * size:
+        raise SystemExit("%s is %d px wide, not %d columns of %d" % (path, im.width, cols, size))
     return im.crop(((n % cols) * size, (n // cols) * size, (n % cols + 1) * size, (n // cols + 1) * size))
 
 
@@ -56,19 +62,22 @@ for name, frames in K.animations():
                     got.alpha_composite(tool, (prop["x"], prop["y"]))
             for lname, _ in V.L.ORDER:
                 if lname in V.OUTFIT:
-                    got.alpha_composite(V.recolour(cut(sheet_for(rig["layers"][lname], fig), f["cell"], C), V.OUTFIT[lname]))
+                    got.alpha_composite(V.recolour(cut(sheet_for(rig["layers"][lname], fig), f["cell"], C, COLS), V.OUTFIT[lname]))
             if prop and not prop.get("behind"):
                 got.alpha_composite(tool, (prop["x"], prop["y"]))
             if got.tobytes() != want.tobytes():
                 bad += 1
                 print("MISMATCH", name, i, fig)
-            # The tool point lies on (or within 1.5 px of) an opaque tool pixel.
+            # The tool point lies on (or within 2 px of) an opaque tool pixel.
+            # The point is in body-cell px; the prop cell sits at (x, y) in
+            # the body cell.
             pt = rig["points"][fig][name][i].get("tool")
             if prop:
-                x, y = pt[0] + rig["ground"][0], pt[1] + rig["ground"][1]
+                x = pt[0] + rig["ground"][0] - prop["x"]
+                y = pt[1] + rig["ground"][1] - prop["y"]
                 a = tool.getchannel("A")
                 near = any(a.getpixel((int(x + dx), int(y + dy))) for dx in (-2, -1, 0, 1) for dy in (-2, -1, 0, 1)
-                           if 0 <= x + dx < C and 0 <= y + dy < C)
+                           if 0 <= x + dx < tool.width and 0 <= y + dy < tool.height)
                 if not near:
                     bad += 1
                     print("TOOL POINT OFF THE TOOL", name, i, fig, pt)

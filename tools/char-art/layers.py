@@ -86,8 +86,14 @@ def waistcoat(pose):
         # The open neck: the shirt shows in a V; buttons down the front.
         v = R.Canvas.mask(); R.poly(v, [(ch[0] - 3.6, ch[1] - 1.5), (ch[0] + 3.6, ch[1] - 1.5), (ch[0], ch[1] + 6)])
         c.img.paste((0, 0, 0, 0), (0, 0), v)
+        # Buttons only where the waistcoat is painted: not past the hem, not
+        # over a nearer hand.
+        buttons = R.Canvas.mask()
         for i in range(4):
-            c.dot(ch[0] - 0.5, ch[1] + 7 + i * 4, R.darkest("c3"))
+            R.poly(buttons, [(ch[0] - 0.5, ch[1] + 7 + i * 4), (ch[0] + 0.5, ch[1] + 7 + i * 4),
+                             (ch[0] + 0.5, ch[1] + 8 + i * 4), (ch[0] - 0.5, ch[1] + 8 + i * 4)])
+        buttons = ImageChops.multiply(buttons, c.img.getchannel("A"))
+        c.img.paste(R.darkest("c3") + (255,), (0, 0), buttons)
     return R.finish(c.img, R.SLOTS["c3"] + [R.OUTLINE], R.darkest("c3"))
 
 

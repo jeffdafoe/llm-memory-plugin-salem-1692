@@ -1,0 +1,79 @@
+"""Tests for the character rig (LLM-966).
+
+    python -m unittest discover tools/char-art
+"""
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from PIL import Image, ImageDraw  # noqa: E402
+
+import layers as L  # noqa: E402
+import poses as P   # noqa: E402
+import rig as R     # noqa: E402
+
+
+class FinishTest(unittest.TestCase):
+    def test_partly_covered_pixel_keeps_its_colour(self):
+        # A frame pixel half covered by the darkest c3 must snap to that
+        # colour. resize() already returns straight alpha; dividing by alpha
+        # again doubled the colour and snapped it to a lighter step.
+        dark = R.SLOTS["c3"][2]
+        big = Image.new("RGBA", (R.CELL * R.S, R.CELL * R.S), (0, 0, 0, 0))
+        x0, y0 = 40 * R.S, 40 * R.S
+        ImageDraw.Draw(big).rectangle((x0, y0, x0 + R.S // 2 - 1, y0 + R.S - 1), fill=dark + (255,))
+        out = R.finish(big, R.SLOTS["c3"] + [R.OUTLINE])
+        self.assertEqual(out.getpixel((40, 40)), dark + (255,))
+
+
+class WaistcoatButtonsTest(unittest.TestCase):
+    def setUp(self):
+        self.base = P.frame_base()
+        self.cx = int(R.CX - 0.5)          # the buttons' pixel column
+
+    def test_no_button_below_the_hem(self):
+        # The hem clip ends 1.5 px below the pelvis; under it is at most the
+        # outline row. The last button used to start half a pixel below the
+        # hem, with its own outline under that.
+        pose = P.stand("south")
+        im = L.waistcoat(pose)
+        below = int(self.base["pelvis_y"] + 1.5) + 2
+        for y in range(below, R.CELL):
+            self.assertEqual(im.getpixel((self.cx, y))[3], 0, "row %d" % y)
+
+    def test_no_button_over_a_nearer_hand(self):
+        # A hand held over the second button: the waistcoat is cut round the
+        # hand there, buttons included.
+        chest = self.base["chest_y"]
+        pose = P.stand("south", arms={"r": {"el": (R.CX - 8, chest + 10), "ha": (R.CX, chest + 11.5)}})
+        im = L.waistcoat(pose)
+        self.assertEqual(im.getpixel((self.cx, int(chest + 11)))[3], 0)
+
+
+class AsFigureTest(unittest.TestCase):
+    def test_fitted_pose_owns_its_dicts_and_masks(self):
+        pose = P.stand("south", depth={"hand_r": 1.0})
+        pose.extra["tool"] = "axe"
+        fitted = R.as_figure(pose, "curved")
+        fitted.extra["tool"] = "mug"
+        fitted.depth["hand_r"] = 2.0
+        self.assertEqual(pose.extra["tool"], "axe")
+        self.assertEqual(pose.depth["hand_r"], 1.0)
+        R.shape(fitted, "torso", 0.0)
+        self.assertEqual(pose.masks, {})
+
+    def test_curved_arms_move_in_front_and_back_only(self):
+        for facing, moved in (("south", True), ("north", True), ("east", False)):
+            pose = P.stand(facing)
+            fitted = R.as_figure(pose, "curved")
+            cx = pose.j["chest"][0]
+            for k in ("sh_l", "el_l", "ha_l", "sh_r", "el_r", "ha_r"):
+                before = abs(pose.j[k][0] - cx)
+                after = abs(fitted.j[k][0] - cx)
+                self.assertAlmostEqual(before - after, R.ARM_IN if moved else 0.0, msg=facing + " " + k)
+
+
+if __name__ == "__main__":
+    unittest.main()

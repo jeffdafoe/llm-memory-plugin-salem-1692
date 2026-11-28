@@ -1,15 +1,29 @@
 """Review renders of the low and tool poses WITH their props, as the game
 shows them: a chair under seat, a well rim and bucket before kneel, the cow
-at milk, the anvil before smith. Props are drawn the rig's way for review only."""
+at milk, the anvil before smith. Props are drawn the rig's way for review only.
+
+    python tools/char-art/context_preview.py seat,kneel,milk,smith OUT.png
+
+The cow is the livestock prototype's (a cow.py with finish() and side());
+set COW_PROTOTYPE to its folder. Without it, milk renders with no cow.
+"""
 import sys
 import os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.append("C:/tmp/llm/llm966")
 from PIL import Image, ImageDraw, ImageFont
 import preview as V, work_poses as W, rig as R, poses as P
-import cow as COW
 
-FONT = ImageFont.truetype("C:/Windows/Fonts/segoeui.ttf", 16)
+
+def label_font():
+    for name in ("segoeui.ttf", "DejaVuSans.ttf", "Arial.ttf"):
+        try:
+            return ImageFont.truetype(name, 16)
+        except OSError:
+            pass
+    return ImageFont.load_default()
+
+
+FONT = label_font()
 WOOD = [R.hexrgb("a87444"), R.hexrgb("7e5230"), R.hexrgb("553620")]
 STONE = [R.hexrgb("b4b0a6"), R.hexrgb("8a867c"), R.hexrgb("5e5a52")]
 IRON = [R.hexrgb("8c929c"), R.hexrgb("5e646e"), R.hexrgb("3a3e46")]
@@ -111,7 +125,12 @@ def anvil():
 
 def cow_behind():
     """The prototype cow seen side-on, facing away from the milker, its udder
-    at the milker's hands."""
+    at the milker's hands. None when no prototype is set."""
+    folder = os.environ.get("COW_PROTOTYPE")
+    if not folder:
+        return None
+    sys.path.append(folder)
+    import cow as COW
     im = COW.finish(COW.side(0))
     out = Image.new("RGBA", (R.CELL * 2, R.CELL))
     # The udder (cow art about x=52, y=80) to the milker's hands (CX+14, FEET-15).
@@ -132,7 +151,10 @@ def scene(name, facing, frames):
             else:
                 im.alpha_composite(ch); im.alpha_composite(well(facing))
         elif name == "milk":
-            im.alpha_composite(cow_behind()); im.alpha_composite(ch)
+            cow = cow_behind()
+            if cow is not None:
+                im.alpha_composite(cow)
+            im.alpha_composite(ch)
         elif name == "smith":
             im.alpha_composite(anvil()); im.alpha_composite(ch)
         else:
@@ -154,5 +176,5 @@ for r, (label, frames) in enumerate(rows):
     for i, im in enumerate(frames):
         big = im.crop((16, 16, 112, 112)).resize((192, 192), Image.NEAREST)
         out.paste(big, (160 + i * 192, r * 192), big)
-out.save("C:/tmp/llm/llm966/rig/ctx_" + sys.argv[2] + ".png")
+out.save(sys.argv[2])
 print(len(rows), "rows")

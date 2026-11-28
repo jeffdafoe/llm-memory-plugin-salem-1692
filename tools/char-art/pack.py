@@ -34,12 +34,16 @@ rig.json, in the shape of client/scripts/farmer_rig.gd:
                           the frame. South, north and east only: west is east
                           mirrored, as the client derives it.
   points                 {figure: {animation: [per frame {hands, head, crown,
-                          feet, tool?}]}}: each point [x, y] in cell px from
+                          ankles, tool?}]}}: each point [x, y] in cell px from
                           the ground point (+y down), read off the pose the
-                          frame was drawn from; tool is the held tool's
+                          frame was drawn from: joint positions (ankles are
+                          the ankle joints, about 3 px above the sole), the
+                          crown the head's top edge, tool the held tool's
                           working point (axe edge, hammer face, scythe tip,
-                          mug rim). This replaces the points work_aim.gd
-                          measured off the Mana Seed sheets.
+                          mug rim). These are continuous coordinates about
+                          the cell's centre line, so a west frame (east
+                          mirrored) negates x. This replaces the points
+                          work_aim.gd measured off the Mana Seed sheets.
 """
 import json
 import math
@@ -86,7 +90,10 @@ def body_key(pose):
     """What the body and clothing layers are drawn from: two frames with the
     same key draw the same cell."""
     return (pose.facing,
-            tuple(sorted((k, _round(x), _round(y)) for k, (x, y) in pose.j.items())),
+            # Exact joint values: rounding here could merge two poses that
+            # draw differently (as_figure moves a joint either side of the
+            # chest a different way).
+            tuple(sorted((k, x, y) for k, (x, y) in pose.j.items())),
             tuple(sorted(pose.depth.items())),
             tuple(sorted((k, str(v)) for k, v in pose.extra.items() if k not in TOOL_KEYS)))
 
@@ -107,7 +114,7 @@ def points(pose, tool_point):
         # The crown: the head's top edge (rig.part_shape draws the head 10 px
         # tall about its centre).
         "crown": rel((j["head"][0], j["head"][1] - 10.0)),
-        "feet": [rel(j["an_l"]), rel(j["an_r"])],
+        "ankles": [rel(j["an_l"]), rel(j["an_r"])],
     }
     if tool_point is not None:
         out["tool"] = rel(tool_point)
@@ -128,9 +135,13 @@ def save_pair(folder, name, straight, curved, outdir):
     os.makedirs(os.path.join(outdir, folder), exist_ok=True)
     entry = {"sheet": folder + "/" + name + ".png"}
     straight.save(os.path.join(outdir, entry["sheet"]))
+    curved_path = folder + "/" + name + "_curved.png"
     if straight.tobytes() != curved.tobytes():
-        entry["curved"] = folder + "/" + name + "_curved.png"
-        curved.save(os.path.join(outdir, entry["curved"]))
+        entry["curved"] = curved_path
+        curved.save(os.path.join(outdir, curved_path))
+    elif os.path.exists(os.path.join(outdir, curved_path)):
+        # A repack where the figures now match: drop the old curved sheet.
+        os.remove(os.path.join(outdir, curved_path))
     return entry
 
 

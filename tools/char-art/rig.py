@@ -76,6 +76,7 @@ class Pose:
         self.depth = depth or {}
         self.extra = extra or {}
         self.figure = figure
+        self.masks = {}       # the painter's mask cache (shape, nearer_cover)
 
 
 # The body types, as the old rig's "figure" pick: straight, and curved (a
@@ -100,13 +101,14 @@ def as_figure(pose, figure):
     them). Everything drawn from the pose (layers, tools, the face) and every
     point read off it follows, so the rig table's points are per figure."""
     j = dict(pose.j)
+    depth, extra = dict(pose.depth), dict(pose.extra)
     if figure == "curved" and pose.facing != "east":
         cx = j["chest"][0]
         for s in ("l", "r"):
             for k in ("sh", "el", "ha"):
                 x, y = j[k + "_" + s]
                 j[k + "_" + s] = (x - ARM_IN if x > cx else x + ARM_IN, y)
-    return Pose(pose.facing, j, pose.depth, pose.extra, figure)
+    return Pose(pose.facing, j, depth, extra, figure)
 
 
 # Depth of each part by facing: what is in front of what. A pose can override.
@@ -301,38 +303,36 @@ def depth(pose, part):
     return pose.depth.get(part, BASE_DEPTH[pose.facing][part])
 
 
-_SHAPES = {}
-
-
 def shape(pose, part, inflate):
-    """part_shape, cached per pose: every layer of a frame asks for the same
-    silhouettes."""
-    key = (id(pose), part, inflate, pose.figure)
-    if key not in _SHAPES:
-        _SHAPES[key] = part_shape(pose, part, inflate)
-    return _SHAPES[key]
+    """part_shape, cached on the pose (every layer of a frame asks for the
+    same silhouettes). The cache lives and dies with the pose, so a new pose
+    never sees another's masks."""
+    key = (part, inflate)
+    if key not in pose.masks:
+        pose.masks[key] = part_shape(pose, part, inflate)
+    return pose.masks[key]
 
 
 def nearer_cover(pose, part, pad=0.6):
     """Everything nearer the viewer than part, as one mask: each nearer part
     as thick as the thickest garment over it (1 art px) plus pad, so a cut
     leaves room for the nearer part's own outline."""
-    key = (id(pose), "cover:" + part, pad, pose.figure)
-    if key in _SHAPES:
-        return _SHAPES[key]
+    key = ("cover:" + part, pad)
+    if key in pose.masks:
+        return pose.masks[key]
     d = depth(pose, part)
     m = Canvas.mask()
     for other in PARTS:
         if other != part and depth(pose, other) > d:
             m = ImageChops.lighter(m, shape(pose, other, 1.0 + pad))
-    _SHAPES[key] = m
+    pose.masks[key] = m
     return m
 
 
 def forget(pose):
-    """Drop a finished pose's cached masks."""
-    for k in [k for k in _SHAPES if k[0] == id(pose)]:
-        del _SHAPES[k]
+    """Drop a pose's cached masks (a full-size mask is 1 MB; a pose kept for
+    later, like the packer's cell list, should not hold them)."""
+    pose.masks.clear()
 
 
 def finish(big, palette, lit_outline=None):
@@ -343,11 +343,12 @@ def finish(big, palette, lit_outline=None):
     px = small.load()
     for y in range(CELL):
         for x in range(CELL):
+            # resize() of an RGBA image averages premultiplied and returns
+            # straight alpha, so r, g, b are already the covered colour.
             r, g, b, a = px[x, y]
             if a < 110:
                 px[x, y] = (0, 0, 0, 0)
                 continue
-            r, g, b = (min(255, int(c * 255 / a)) for c in (r, g, b))
             best = min(palette, key=lambda c: (c[0] - r) ** 2 + (c[1] - g) ** 2 + (c[2] - b) ** 2)
             px[x, y] = best + (255,)
     despeckle(px)
