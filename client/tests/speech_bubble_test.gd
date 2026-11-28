@@ -331,14 +331,22 @@ func _test_shipped_sheet_keeps_the_layout() -> void:
             if img.get_pixel(x, y) != img.get_pixel(x, _script.ART_MIDDLE_ROW):
                 row_ok = false
     _check("the middle rows are all alike", row_ok)
+    # The text room may hold only the bubble's fill or its lit top edge, both
+    # solid: never the outline, the shading or the transparent margin. The two
+    # colours are read off the sheet — the body's middle and the lit row
+    # under the top outline — so a repaint in other colours still passes.
     var fill: Color = img.get_pixel(30, 20)
+    var lit: Color = img.get_pixel(30, 12)
+    _check("the fill is solid", fill.a == 1.0)
+    _check("the lit edge is solid and not the fill", lit.a == 1.0 and lit != fill)
     var room_ok := true
     for cy in range(int(_script.ART_TEXT_ORIGIN.y), int(_script.ART_TEXT_ORIGIN.y + _script.ART_TEXT_ROOM.y)):
         var sy: int = cy if cy < _script.ART_TOP_ROWS else cy - _script.ART_TOP_ROWS + _script.ART_BOTTOM_ROW
         for x in range(int(_script.ART_TEXT_ORIGIN.x), int(_script.ART_TEXT_ORIGIN.x + _script.ART_TEXT_ROOM.x)):
-            if img.get_pixel(x, sy).a < 1.0 or img.get_pixel(x, sy).is_equal_approx(_script.STEM_COLOR):
+            var c: Color = img.get_pixel(x, sy)
+            if c != fill and c != lit:
                 room_ok = false
-    _check("the text room is on the fill", room_ok and fill.a == 1.0)
+    _check("the text room is all fill or lit edge", room_ok)
     _done()
 
 func _test_no_art_means_the_plain_bubble() -> void:

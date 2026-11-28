@@ -234,7 +234,7 @@ def check_bubble(im):
     for cy in range(ty, ty + rh):
         sy = cy if cy < TOP_ROWS else cy - TOP_ROWS + BOTTOM_ROW
         for x in range(tx, tx + rw):
-            if px[x, sy][:3] not in (FILL, LIT):
+            if px[x, sy] not in (FILL + (255,), LIT + (255,)):
                 print(f"bubble: text room pixel ({x}, compact {cy}) is not fill")
                 return False
     if px[LAST_FILL_COL, 20][:3] != FILL or px[LAST_FILL_COL + 1, 20][:3] == FILL:
