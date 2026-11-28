@@ -206,11 +206,15 @@ def part_shape(pose, part, inflate=0.0):
             # A waist above the pelvis, flaring out to the hips: the hanging
             # arms cover the hip line itself, so the curve shows in the gap
             # between the arm and the body.
-            wy = p[1] - 5
-            hip = ww + 1.8
+            # The ribcage keeps its width down to rib_y, then the sides notch
+            # in to the waist just above the waistband.
+            rib_y, wy = c[1] + 6, p[1] - 4
+            rib = sw - 0.6
+            waist = ww - 0.6
+            hip = ww + 2.0
             poly(m, [(c[0] - sw, c[1] - 1 - inflate * 0.5), (c[0] + sw, c[1] - 1 - inflate * 0.5),
-                     (p[0] + ww, wy), (p[0] + hip, p[1] + inflate * 0.3),
-                     (p[0] - hip, p[1] + inflate * 0.3), (p[0] - ww, wy)])
+                     (c[0] + rib, rib_y), (p[0] + waist, wy), (p[0] + hip, p[1] + inflate * 0.3),
+                     (p[0] - hip, p[1] + inflate * 0.3), (p[0] - waist, wy), (c[0] - rib, rib_y)])
         else:
             poly(m, [(c[0] - sw, c[1] - 1 - inflate * 0.5), (c[0] + sw, c[1] - 1 - inflate * 0.5),
                      (p[0] + ww, p[1] + inflate * 0.3), (p[0] - ww, p[1] + inflate * 0.3)])
@@ -278,9 +282,9 @@ def bust_shape(pose, inflate=0.0):
         # Forward of the chest (the torso's front edge is about c + 7): a
         # slope from the upper chest down to the fullest point, then a
         # rounded underside, so the contour has no step.
-        poly(m, [(c[0] + 4.0, c[1] + 0.5 - inflate), (c[0] + 7.0 + inflate * 0.6, c[1] + 2.0),
-                 (c[0] + 8.0 + inflate, c[1] + 5.5), (c[0] + 4.0, c[1] + 7.5)])
-        ellipse(m, c[0] + 5.6, c[1] + 5.8, 2.6 + inflate, 2.4 + inflate)
+        poly(m, [(c[0] + 4.0, c[1] + 0.5 - inflate), (c[0] + 7.3 + inflate * 0.6, c[1] + 2.0),
+                 (c[0] + 8.7 + inflate, c[1] + 5.5), (c[0] + 4.0, c[1] + 7.5)])
+        ellipse(m, c[0] + 6.2, c[1] + 5.8, 2.6 + inflate, 2.4 + inflate)
     else:
         for s in (-1, 1):
             ellipse(m, c[0] + s * 3.2, c[1] + 5.8, 3.6 + inflate, 3.0 + inflate)
