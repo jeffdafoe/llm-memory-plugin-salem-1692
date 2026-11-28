@@ -79,18 +79,19 @@ def chop(facing):
     the end of the stroke. Frames as today's rig: 180, 80, 80, 300 ms."""
     out = []
     if facing == "east":
-        keys = [((CX - 4, FEET - 50), 0.0), ((CX + 8, FEET - 44), 3.0), ((CX + 12, FEET - 30), 4.0), ((CX + 12, FEET - 30), 4.0)]
-        for (hand, lean), ms in zip(keys, (180, 80, 80, 300)):
-            j = body("east", lean=lean)
+        keys = [((CX - 4, FEET - 50), 0.0, 0.0), ((CX + 8, FEET - 44), 3.0, 0.0),
+                ((CX + 14, FEET - 26), 5.5, 2.5), ((CX + 12, FEET - 30), 3.5, 1.0)]
+        for (hand, lean, dip), ms in zip(keys, (180, 80, 80, 300)):
+            j = body("east", lean=lean, drop=dip)
             for s in ("l", "r"):
                 arm(j, s, (hand[0] + (0.8 if s == "l" else -0.8), hand[1]), -1)
                 leg(j, s, (CX + (3 if s == "l" else -3), FEET - 3), 1)
             out.append((pose("east", j, {"uarm_r": -0.5, "farm_r": -0.4, "hand_r": 1.25}), ms))
     else:
         k = side_sign(facing)
-        keys = [(-(k) * 9, FEET - 50), (-(k) * 3, FEET - 44), (0, FEET - 30), (0, FEET - 30)]
-        for (hx, hy), ms in zip(keys, (180, 80, 80, 300)):
-            j = body(facing)
+        keys = [(-(k) * 9, FEET - 50, 0.0), (-(k) * 3, FEET - 44, 0.0), (0, FEET - 24, 2.5), (0, FEET - 28, 1.0)]
+        for (hx, hy, dip), ms in zip(keys, (180, 80, 80, 300)):
+            j = body(facing, drop=dip)
             hx = CX + hx
             for s in ("l", "r"):
                 ks = k if s == "l" else -k
@@ -120,12 +121,17 @@ def scythe(facing):
             out.append((pose("east", j), ms))
     else:
         k = side_sign(facing)
-        xs = [-k * 10, -k * 2, k * 8, k * 8]
-        for hx, ms in zip(xs, (180, 80, 80, 300)):
+        keys = [(-k * 11, -k, 180), (-k * 3, -k * 0.5, 80), (k * 8, k, 80), (k * 9, k, 300)]
+        for hx, twist, ms in keys:
             j = body(facing, drop=2.0)
+            for name in ("sh_l", "sh_r", "head", "neck", "chest"):
+                j[name] = (j[name][0] + twist * 1.2, j[name][1])
             for s in ("l", "r"):
                 ks = k if s == "l" else -k
-                arm(j, s, (CX + hx + ks * 2.5, FEET - 28 + (0 if s == "l" else -4)), 1 if ks > 0 else -1, facing)
+                # The leading hand low on the snath, the other high and wide.
+                low = (s == "l") == (hx < 0)
+                hand = (CX + hx + (ks * 3.5 if not low else 0), FEET - (22 if low else 34))
+                arm(j, s, hand, 1 if ks > 0 else -1, facing)
                 leg(j, s, (CX + ks * 5.4, FEET - 3), -1 if ks > 0 else 1)
             out.append((pose(facing, j, {"farm_l": 1.0, "farm_r": 1.0, "hand_l": 1.1, "hand_r": 1.1} if facing == "south" else None), ms))
     return out
@@ -135,19 +141,24 @@ def pull(facing):
     """Hands forward on a rope or a plant, then hauled back with a lean."""
     out = []
     if facing == "east":
-        for lean, hx, ms in ((3.0, CX + 13, 300), (-2.0, CX + 5, 300)):
+        for lean, hand, ms in ((3.5, (CX + 15, FEET - 30), 300), (-3.0, (CX + 5, FEET - 33), 300)):
             j = body("east", lean=lean, drop=1.0)
             for s in ("l", "r"):
-                arm(j, s, (hx + (0.5 if s == "l" else -0.5), FEET - 30), -1)
+                arm(j, s, (hand[0] + (0.5 if s == "l" else -0.5), hand[1]), -1)
                 leg(j, s, (CX + (5 if s == "l" else -3), FEET - 3), 1)
             out.append((pose("east", j, {"hand_r": 1.25}), ms))
     else:
         k = side_sign(facing)
-        for hy, drop, ms in ((FEET - 26, 1.5, 300), (FEET - 30, 0.0, 300)):
+        # Reach: hands together far out in front, low; haul: hands drawn in to
+        # the chest, elbows out to the sides, body up and back.
+        for hx, hy, drop, ms in ((1.5, FEET - 22, 2.0, 300), (5.5, FEET - 34, -1.0, 300)):
             j = body(facing, drop=drop)
             for s in ("l", "r"):
                 ks = k if s == "l" else -k
-                arm(j, s, (CX + ks * 3.0, hy), 1 if ks > 0 else -1, facing)
+                arm(j, s, (CX + ks * hx, hy), 1 if ks > 0 else -1, facing)
+                if hy < FEET - 30:
+                    sh = j["sh_" + s]
+                    j["el_" + s] = (sh[0] + ks * 3.5, sh[1] + 5.0)
                 leg(j, s, (CX + ks * 5.0, FEET - 3), -1 if ks > 0 else 1)
             near = 1.0 if facing == "south" else -1.0
             out.append((pose(facing, j, {"farm_l": near, "farm_r": near, "hand_l": near * 1.1, "hand_r": near * 1.1}), ms))
@@ -155,87 +166,152 @@ def pull(facing):
 
 
 # --- low poses -------------------------------------------------------------------
+#
+# Standing, the hips are at FEET - 17. Low poses drop the whole upper body and
+# place the knees and feet explicitly: a two-bone solve folds a leg the right
+# way only when the knee's place is known, and in these poses it is the knee
+# that carries the silhouette.
+
+NEAR_LOW = {"thigh_l": 0.9, "shin_l": 0.8, "foot_l": 0.8, "uarm_l": 1.2, "farm_l": 1.3, "hand_l": 1.5}
+
+
+def kneel_legs_east(j):
+    """One knee down: the far knee on the ground with its shin lying back
+    along it; the near foot planted forward, its shin upright and thigh
+    level, so the near knee stands in front of the far shin."""
+    hip = j["hip_l"]
+    j["kn_l"], j["an_l"] = (hip[0] + 7.5, FEET - 10.5), (hip[0] + 7.8, FEET - 3)
+    hr = j["hip_r"]
+    j["kn_r"], j["an_r"] = (hr[0] + 1.5, FEET - 2.5), (hr[0] - 6.0, FEET - 2.5)
+
 
 def crouch(facing, drop=8.0):
-    """Squatting low, hands down in front (pick, kneel)."""
-    j = body(facing, drop=drop, lean=3.0 if facing == "east" else 0.0)
-    if facing == "east":
-        for s in ("l", "r"):
-            hip = j["hip_" + s]
-            j["kn_" + s] = (hip[0] + 6.5 + (0.5 if s == "l" else -1.0), hip[1] - 1.5)
-            j["an_" + s] = (hip[0] + 1.5 + (0.5 if s == "l" else -1.0), FEET - 3)
-            arm(j, s, (CX + 10 + (1 if s == "l" else -1), FEET - 6), -1)
-        return pose("east", j, {"thigh_l": 0.9, "shin_l": 0.8, "uarm_l": 1.2, "farm_l": 1.3, "hand_l": 1.4})
+    """Squatting low with both hands down in front (south/north pick)."""
+    j = body(facing, drop=drop)
     k = side_sign(facing)
     for s in ("l", "r"):
         ks = k if s == "l" else -k
-        leg(j, s, (CX + ks * 5.5, FEET - 3), -1 if ks > 0 else 1)
         j["kn_" + s] = (CX + ks * 7.5, j["hip_" + s][1] + (3 if facing == "south" else 1))
-        arm(j, s, (CX + ks * 3.0, FEET - 8), 1 if ks > 0 else -1, facing)
+        j["an_" + s] = (CX + ks * 5.5, FEET - 3)
+        arm(j, s, (CX + ks * 3.0, FEET - 6), 1 if ks > 0 else -1, facing)
     near = 1.0 if facing == "south" else -1.0
     return pose(facing, j, {"thigh_l": near * 0.9, "thigh_r": near * 0.9, "shin_l": near * 0.8, "shin_r": near * 0.8,
                             "farm_l": near * 1.2, "farm_r": near * 1.2, "hand_l": near * 1.3, "hand_r": near * 1.3})
 
 
 def pick(facing):
-    """Down to the ground and back up (180 ms crouch, then stand)."""
-    from poses import idle
-    return [(crouch(facing), 300), (idle(facing), 300)]
+    """Down to the ground and back up. Side view: the near foot planted
+    ahead, the far leg folded under, the near hand on the ground beside the
+    planted foot; on the way up the body still leans and the hand is lifting."""
+    if facing != "east":
+        from poses import idle
+        rise = body(facing, drop=2.0)
+        k = side_sign(facing)
+        for s in ("l", "r"):
+            ks = k if s == "l" else -k
+            leg(rise, s, (CX + ks * 5.0, FEET - 3), -1 if ks > 0 else 1)
+            arm(rise, s, (CX + ks * 6.0, FEET - 22), 1 if ks > 0 else -1, facing)
+        return [(crouch(facing), 300), (pose(facing, rise), 300)]
+    j = body("east", drop=9.0, lean=4.0)
+    hip = j["hip_l"]
+    j["kn_l"], j["an_l"] = (hip[0] + 7.0, hip[1] - 2.0), (hip[0] + 7.5, FEET - 3)
+    hr = j["hip_r"]
+    j["kn_r"], j["an_r"] = (hr[0] + 3.0, FEET - 3.0), (hr[0] - 4.5, FEET - 3)
+    arm(j, "l", (hip[0] + 11.5, FEET - 3.5), -1)
+    arm(j, "r", (hip[0] + 9.0, FEET - 9.0), -1)
+    down = pose("east", j, NEAR_LOW)
+    u = body("east", drop=3.0, lean=3.0)
+    for s in ("l", "r"):
+        leg(u, s, (CX + (5 if s == "l" else -3), FEET - 3), 1)
+        arm(u, s, (CX + 10 + (1 if s == "l" else -1), FEET - 18), -1)
+    return [(down, 300), (pose("east", u, {"hand_r": 1.25}), 300)]
 
 
 def kneel(facing):
-    """Held low: drinking from a bucket on a well's rim."""
-    return [(crouch(facing, drop=7.0), 0)]
-
-
-def sit(facing):
-    """Sitting on the ground, knees up, hands on the knees."""
+    """Held low on one knee, hands together over a bucket on a well's rim."""
     if facing == "east":
-        j = body("east", drop=12.0)
+        j = body("east", drop=7.0, lean=1.5)
+        kneel_legs_east(j)
         for s in ("l", "r"):
-            hip = j["hip_" + s]
-            j["kn_" + s] = (hip[0] + 6.0 + (0.5 if s == "l" else -1.0), hip[1] - 5.0)
-            j["an_" + s] = (hip[0] + 10.0 + (0.5 if s == "l" else -1.0), FEET - 3)
-            arm(j, s, (j["kn_" + s][0] - 1, j["kn_" + s][1] + 1), -1)
-        return [(pose("east", j, {"thigh_l": 0.9, "shin_l": 0.8, "uarm_l": 1.2, "farm_l": 1.3, "hand_l": 1.4}), 0)]
-    k = side_sign(facing)
-    j = body(facing, drop=12.0)
-    for s in ("l", "r"):
-        ks = k if s == "l" else -k
-        hip = j["hip_" + s]
-        if facing == "south":
-            # Knees up toward the viewer, feet in front of them.
-            j["kn_" + s] = (CX + ks * 5.5, hip[1] - 1.0)
-            j["an_" + s] = (CX + ks * 4.0, FEET + 3)
-        else:
-            j["kn_" + s] = (CX + ks * 5.5, hip[1] - 1.0)
-            j["an_" + s] = (CX + ks * 5.0, hip[1] + 2.0)
-        arm(j, s, (j["kn_" + s][0], j["kn_" + s][1] + 0.5), 1 if ks > 0 else -1, facing)
-    near = 1.0 if facing == "south" else -1.0
-    return [(pose(facing, j, {"thigh_l": near * 0.9, "thigh_r": near * 0.9, "shin_l": near * 1.0, "shin_r": near * 1.0,
-                              "foot_l": near * 1.0, "foot_r": near * 1.0, "hand_l": near * 1.2, "hand_r": near * 1.2}), 0)]
-
-
-def seat(facing):
-    """Sitting on a chair or bench: thighs level, shins down, hands in the lap."""
-    if facing == "east":
-        j = body("east", drop=7.0)
-        for s in ("l", "r"):
-            hip = j["hip_" + s]
-            j["kn_" + s] = (hip[0] + 7.4, hip[1])
-            j["an_" + s] = (hip[0] + 7.4, FEET - 3)
-            arm(j, s, (hip[0] + 5, hip[1] - 1), -1)
-        return [(pose("east", j, {"thigh_l": 0.9, "shin_l": 0.8, "uarm_l": 1.2, "farm_l": 1.3, "hand_l": 1.4}), 0)]
+            arm(j, s, (CX + 11 + (1 if s == "l" else -1), FEET - 26), -1)
+        return [(pose("east", j, dict(NEAR_LOW, hand_r=1.45)), 0)]
     k = side_sign(facing)
     j = body(facing, drop=7.0)
     for s in ("l", "r"):
         ks = k if s == "l" else -k
+        # A wide base: knees out past the hips, feet tucked under.
+        j["kn_" + s] = (CX + ks * 8.0, FEET - 5.0)
+        j["an_" + s] = (CX + ks * 5.0, FEET - 2.0)
+        if facing == "south":
+            arm(j, s, (CX + ks * 1.6, FEET - 25), 1 if ks > 0 else -1, facing)
+        else:
+            # From behind, the arms reach forward round the rim, out past
+            # the body on each side.
+            arm(j, s, (CX + ks * 10.5, FEET - 25), 1 if ks > 0 else -1, facing)
+    if facing == "south":
+        d = {"thigh_l": 0.5, "thigh_r": 0.5, "farm_l": 1.2, "farm_r": 1.2, "hand_l": 1.3, "hand_r": 1.3}
+    else:
+        d = {"thigh_l": -0.5, "thigh_r": -0.5, "uarm_l": 0.3, "uarm_r": 0.3, "farm_l": 0.4, "farm_r": 0.4,
+             "hand_l": 0.5, "hand_r": 0.5}
+    return [(pose(facing, j, d), 0)]
+
+
+def sit(facing):
+    """Sitting on the ground: hips on it, both knees bent up, feet out in
+    front, hands resting on the knees."""
+    j = body(facing, drop=13.0)
+    if facing == "east":
+        for s, back in (("l", 0.0), ("r", -2.0)):
+            hip = j["hip_" + s]
+            j["kn_" + s] = (hip[0] + 6.0 + back, hip[1] - 5.5)
+            j["an_" + s] = (hip[0] + 11.0 + back, FEET - 3)
+            arm(j, s, (j["kn_" + s][0] + 1.0, j["kn_" + s][1] - 2.5), -1)
+        return [(pose("east", j, NEAR_LOW), 0)]
+    k = side_sign(facing)
+    for s in ("l", "r"):
+        ks = k if s == "l" else -k
         hip = j["hip_" + s]
-        j["kn_" + s] = (CX + ks * 4.6, hip[1] + (3.0 if facing == "south" else 0.5))
-        j["an_" + s] = (CX + ks * 4.6, FEET - 3)
-        arm(j, s, (CX + ks * 3.0, hip[1] + 1), 1 if ks > 0 else -1, facing)
+        if facing == "south":
+            # Knees up toward the viewer, in front of the lap; the shins run
+            # down toward us to the feet.
+            j["kn_" + s] = (CX + ks * 5.0, hip[1] + 0.5)
+            j["an_" + s] = (CX + ks * 5.5, FEET + 2.0)
+            arm(j, s, (CX + ks * 4.5, hip[1] - 1.5), 1 if ks > 0 else -1, facing)
+        else:
+            j["kn_" + s] = (CX + ks * 6.0, hip[1] - 2.0)
+            j["an_" + s] = (CX + ks * 6.5, hip[1] - 1.0)
+            arm(j, s, (CX + ks * 9.0, hip[1] - 2.0), 1 if ks > 0 else -1, facing)
+    if facing == "south":
+        d = {"thigh_l": 1.0, "thigh_r": 1.0, "shin_l": 1.1, "shin_r": 1.1, "foot_l": 1.1, "foot_r": 1.1,
+             "uarm_l": 1.2, "uarm_r": 1.2, "farm_l": 1.3, "farm_r": 1.3, "hand_l": 1.5, "hand_r": 1.5}
+    else:
+        d = {"thigh_l": -1.0, "thigh_r": -1.0, "shin_l": -1.1, "shin_r": -1.1, "foot_l": -1.1, "foot_r": -1.1}
+    return [(pose(facing, j, d), 0)]
+
+
+def seat(facing):
+    """Sitting on a chair or bench: hips back and down on the seat, knees
+    bent sharply forward, feet planted under the knees, hands in the lap."""
+    j = body(facing, drop=8.0)
+    if facing == "east":
+        for k_ in ("pelvis", "hip_l", "hip_r"):
+            j[k_] = (j[k_][0] - 2.0, j[k_][1])
+        for s, back in (("l", 0.0), ("r", -1.5)):
+            hip = j["hip_" + s]
+            j["kn_" + s] = (hip[0] + 8.0 + back, hip[1] + 0.5)
+            j["an_" + s] = (hip[0] + 7.0 + back, FEET - 3)
+            arm(j, s, (hip[0] + 5.5, hip[1] - 2.0), -1)
+        return [(pose("east", j, NEAR_LOW), 0)]
+    k = side_sign(facing)
+    for s in ("l", "r"):
+        ks = k if s == "l" else -k
+        hip = j["hip_" + s]
+        j["kn_" + s] = (CX + ks * 5.0, hip[1] + (4.5 if facing == "south" else 0.5))
+        j["an_" + s] = (CX + ks * 4.8, FEET - (1.0 if facing == "south" else 3.0))
+        arm(j, s, (CX + ks * 2.5, hip[1] + (1.0 if facing == "south" else -1.0)), 1 if ks > 0 else -1, facing)
     near = 1.0 if facing == "south" else -1.0
-    return [(pose(facing, j, {"thigh_l": near * 0.9, "thigh_r": near * 0.9, "hand_l": near * 1.2, "hand_r": near * 1.2}), 0)]
+    return [(pose(facing, j, {"thigh_l": near * 0.9, "thigh_r": near * 0.9, "shin_l": near * 0.7, "shin_r": near * 0.7,
+                              "hand_l": near * 1.2, "hand_r": near * 1.2}), 0)]
 
 
 # --- one-arm and east-only poses ----------------------------------------------------
@@ -272,11 +348,12 @@ def reach(facing="east"):
 
 def smith(facing="east"):
     """Hammer at the anvil: raise, strike, strike, strike, rest."""
-    keys = [((CX + 2, FEET - 56), 200), ((CX + 13, FEET - 34), 100), ((CX + 4, FEET - 52), 150),
-            ((CX + 13, FEET - 34), 100), ((CX + 10, FEET - 38), 300)]
+    keys = [((CX - 1, FEET - 49), 200, 0.0, 1.0), ((CX + 13, FEET - 30), 100, 2.0, 4.0),
+            ((CX + 2, FEET - 47), 150, 0.0, 1.5), ((CX + 13, FEET - 30), 100, 2.0, 4.0),
+            ((CX + 10, FEET - 36), 300, 0.5, 2.0)]
     out = []
-    for hand, ms in keys:
-        j = body("east", lean=2.0)
+    for hand, ms, dip, lean in keys:
+        j = body("east", drop=dip, lean=lean)
         arm(j, "l", hand, -1)
         arm(j, "r", (CX + 12, FEET - 33), -1)   # the far hand holds the iron on the anvil
         for s in ("l", "r"):
@@ -289,13 +366,11 @@ def milk(facing="east"):
     """Kneeling beside the cow, hands working at the udder."""
     out = []
     for dy, ms in ((0.0, 180), (2.0, 180)):
-        j = body("east", drop=14.0, lean=2.0)
+        j = body("east", drop=7.0, lean=3.5)
+        kneel_legs_east(j)
         for s in ("l", "r"):
-            hip = j["hip_" + s]
-            j["kn_" + s] = (hip[0] + 6.0, FEET - 4)
-            j["an_" + s] = (hip[0] - 3.0, FEET - 3)
-            arm(j, s, (CX + 12 + (1 if s == "l" else -1), FEET - 16 + (dy if s == "l" else 2 - dy)), -1)
-        out.append((pose("east", j, {"thigh_l": 0.9, "shin_l": 0.8, "uarm_l": 1.2, "farm_l": 1.3, "hand_l": 1.4}), ms))
+            arm(j, s, (CX + 14 + (1 if s == "l" else -1), FEET - 15 + (dy if s == "l" else 2 - dy)), -1)
+        out.append((pose("east", j, dict(NEAR_LOW, hand_r=1.45)), ms))
     return out
 
 
