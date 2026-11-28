@@ -11,8 +11,8 @@ extends SceneTree
 ##     "hard to read" bubble. At every zoom the plain bubble must sit at one
 ##     local unit per screen pixel.
 ##
-##  2. Pixel art at a whole scale, text at UI size. With the Mana Seed
-##     bubble, one art pixel must land on a WHOLE number of screen pixels at
+##  2. Pixel art at a whole scale, text at UI size. With the painted
+##     bubble (assets/ui/speech-bubble.png), one art pixel must land on a WHOLE number of screen pixels at
 ##     every zoom and window stretch, or its outline comes out uneven; the
 ##     text inside it is a smooth font on its own layer at the UI's size.
 ##
@@ -20,11 +20,10 @@ extends SceneTree
 ##     screen-space; its tail must still point at the same spot above the
 ##     villager's head whatever the zoom.
 ##
-##  4. Degrading without the art. The pack is purchased and gitignored
-##     (client/.gitignore), so CI has none: no art must mean the plain
-##     bubble, never an error. The art path is exercised with a synthetic
-##     sheet, so it is checked the same way with and without the art on
-##     disk.
+##  4. Degrading without the art. A missing or unreadable sheet must mean
+##     the plain bubble, never an error. The art path is exercised with a
+##     synthetic sheet, so it is checked the same way whatever is on disk;
+##     _test_shipped_sheet_keeps_the_layout checks the real sheet.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --import
@@ -35,6 +34,7 @@ extends SceneTree
 ## what Camera2D writes — so each zoom applies synchronously.
 
 const TESTS := [
+    "_test_shipped_sheet_keeps_the_layout",
     "_test_plain_bubble_cancels_the_zoom",
     "_test_plain_bubble_keeps_the_window_stretch",
     "_test_art_bubble_lands_on_whole_pixels",
@@ -297,6 +297,58 @@ func _test_anchor_stays_above_the_head() -> void:
         bubble.free()
     _done()
 
+## The sheet in the repo (assets/ui/speech-bubble.png, LLM-970) must fit the
+## layout the constants describe: its size, the tail's point solid in the
+## stem's colour (the stem continues it down to the speaker), nothing below
+## the point, the repeat column equal to its neighbours, the middle rows equal,
+## and the text room on fill.
+func _test_shipped_sheet_keeps_the_layout() -> void:
+    var sheet: Texture2D = load(_script.ART_SHEET)
+    _check("the sheet loads", sheet != null)
+    if sheet == null:
+        _done()
+        return
+    var img: Image = sheet.get_image()
+    _check("the sheet is 64x48", img.get_size() == Vector2i(64, 48))
+    var tip := Vector2i(int(_script.ART_TAIL_TIP.x), int(_script.ART_TAIL_TIP.y) - _script.ART_TOP_ROWS + _script.ART_BOTTOM_ROW)
+    _check("the tail's point is solid", img.get_pixelv(tip).a == 1.0)
+    _check("the tail's point is the stem's colour", img.get_pixelv(tip).is_equal_approx(_script.STEM_COLOR))
+    var below := true
+    for y in range(tip.y + 1, img.get_height()):
+        for x in img.get_width():
+            if img.get_pixel(x, y).a > 0.0:
+                below = false
+    _check("nothing is drawn below the tail's point", below)
+    var col_ok := true
+    for y in img.get_height():
+        for dx in [-1, 1]:
+            if img.get_pixel(_script.ART_SLICE_COL + dx, y) != img.get_pixel(_script.ART_SLICE_COL, y):
+                col_ok = false
+    _check("the repeat column matches its neighbours", col_ok)
+    var row_ok := true
+    for y in range(_script.ART_TOP_ROWS, _script.ART_BOTTOM_ROW):
+        for x in img.get_width():
+            if img.get_pixel(x, y) != img.get_pixel(x, _script.ART_MIDDLE_ROW):
+                row_ok = false
+    _check("the middle rows are all alike", row_ok)
+    # The text room may hold only the bubble's fill or its lit top edge, both
+    # solid: never the outline, the shading or the transparent margin. The two
+    # colours are read off the sheet — the body's middle and the lit row
+    # under the top outline — so a repaint in other colours still passes.
+    var fill: Color = img.get_pixel(30, 20)
+    var lit: Color = img.get_pixel(30, 12)
+    _check("the fill is solid", fill.a == 1.0)
+    _check("the lit edge is solid and not the fill", lit.a == 1.0 and lit != fill)
+    var room_ok := true
+    for cy in range(int(_script.ART_TEXT_ORIGIN.y), int(_script.ART_TEXT_ORIGIN.y + _script.ART_TEXT_ROOM.y)):
+        var sy: int = cy if cy < _script.ART_TOP_ROWS else cy - _script.ART_TOP_ROWS + _script.ART_BOTTOM_ROW
+        for x in range(int(_script.ART_TEXT_ORIGIN.x), int(_script.ART_TEXT_ORIGIN.x + _script.ART_TEXT_ROOM.x)):
+            var c: Color = img.get_pixel(x, sy)
+            if c != fill and c != lit:
+                room_ok = false
+    _check("the text room is all fill or lit edge", room_ok)
+    _done()
+
 func _test_no_art_means_the_plain_bubble() -> void:
     _set_art(null)
     var bubble: Node2D = _spawn("Aye.")
@@ -331,10 +383,10 @@ func _test_art_bubble_grows_to_fit_the_text() -> void:
         _check("a short line keeps the sheet's own width at stretch %.1f" % stretch, short._art_grow().x == 0.0)
         _check("a longer text grows the bubble taller at stretch %.1f" % stretch,
             long._art_grow().y > short._art_grow().y)
-        # Checked against the sheet itself, not ART_TEXT_ROOM: in the Mana
-        # Seed bubble the last cream fill rows are sheet rows 33-34 (row 35
-        # starts the bottom shading, row 36 the outline), and the fill's
-        # right edge is column 50. The text box must end inside the fill.
+        # Checked against the sheet itself, not ART_TEXT_ROOM: in the
+        # shipped bubble the last cream fill rows are sheet rows 33-34 (row 35
+        # is the bottom shading, row 36 the outline), and the fill's right
+        # edge is column 50. The text box must end inside the fill.
         var sheet_last_fill_row := 34
         var sheet_last_fill_col := 50
         for b in [short, long]:

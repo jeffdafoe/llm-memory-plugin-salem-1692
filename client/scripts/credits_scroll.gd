@@ -100,6 +100,9 @@ const CREDITS := [
         ["Lucide", "https://lucide.dev/", [
             [["icons", "https://lucide.dev/"]],
         ]],
+        ["Jason Kottke", "https://fonts.google.com/specimen/Silkscreen", [
+            [["Silkscreen", "https://fonts.google.com/specimen/Silkscreen"]],
+        ]],
     ]],
     ["Built with", [
         ["Godot Engine", "https://godotengine.org/", []],

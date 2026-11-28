@@ -26,6 +26,7 @@ const TESTS := [
     "_test_close_paths",
     "_test_art_and_stand_in",
     "_test_door_note_sits_on_the_door",
+    "_test_door_note_art_ships_with_the_client",
     "_test_an_old_answer_is_not_this_windows",
     "_test_a_late_answer_cannot_touch_a_newer_note",
 ]
@@ -259,6 +260,18 @@ func _test_door_note_sits_on_the_door() -> void:
     var want := Vector2(20 * tile + tile / 2.0, 21 * tile + tile / 2.0 - world_script.DOOR_NOTE_LIFT) - house_at
     _check("on the door tile, raised", at, want)
     _check("no door: no paper", world_script.door_note_local_position(house_at, {}), null)
+    _done()
+
+
+## The paper pinned to a door is in the client (assets/ui/door-note.png,
+## LLM-970), painted at density 2 and drawn at scale 1.
+func _test_door_note_art_ships_with_the_client() -> void:
+    var world_script: GDScript = load(WORLD_PATH)
+    var tex: Texture2D = world_script._door_note_tex()
+    _check("the note art loads", tex != null, true)
+    if tex != null:
+        _check("the note art is 16x21", tex.get_size(), Vector2(16, 21))
+    _check("drawn one art pixel to one world pixel", world_script.DOOR_NOTE_SCALE, 1.0)
     _done()
 
 

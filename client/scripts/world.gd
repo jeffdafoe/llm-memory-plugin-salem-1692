@@ -3832,22 +3832,22 @@ func apply_object_content_changed(data: Dictionary) -> void:
 
 ## --- Door notes (LLM-19) -----------------------------------------------------
 ## A note a player left at a door nobody answered shows as a small paper pinned
-## to that door until the recipient reads it. The paper is cut from the Mana
-## Seed notice boards, served from /tilesets/parchment-ui/; until it lands (or
-## if it never does) a plain cream slip stands in.
+## to that door until the recipient reads it. The paper is our own painted art
+## (tools/tree-art/ui.py, LLM-970) in the client; if it is missing, a plain
+## cream slip stands in.
 
-const DOOR_NOTE_PATH := "/tilesets/parchment-ui/door-note.png"
+const DOOR_NOTE_PATH := "res://assets/ui/door-note.png"
 const DOOR_NOTE_NODE := "DoorNote"
 ## World pixels per tile, for the door's tile offset (the editor's TILE_SIZE).
 const DOOR_NOTE_TILE := 32.0
 ## How far above the door tile's centre the paper sits, in world pixels — on
 ## the door's face rather than its threshold.
 const DOOR_NOTE_LIFT := 14.0
-## Art pixels to world pixels — the 2x the buildings are drawn at.
-const DOOR_NOTE_SCALE := 2.0
+## Art pixels to world pixels — the paper is painted at density 2, like the
+## buildings it hangs on, so one art pixel is one world pixel.
+const DOOR_NOTE_SCALE := 1.0
 
 static var _door_note_texture: Texture2D = null
-static var _door_note_fetching := false
 
 ## WS door_note_changed {id, has_note}: pin or take down the paper.
 func apply_door_note_changed(data: Dictionary) -> void:
@@ -3919,35 +3919,10 @@ func _draw_door_note(pinned: Node2D) -> void:
     pinned.add_child(paper)
 
 
-func _door_note_tex() -> Texture2D:
-    if _door_note_texture != null:
-        return _door_note_texture
-    if not _door_note_fetching and is_inside_tree():
-        _door_note_fetching = true
-        var http := HTTPRequest.new()
-        http.accept_gzip = false
-        add_child(http)
-        http.request_completed.connect(func(result: int, code: int, _h, body: PackedByteArray):
-            http.queue_free()
-            _on_door_note_art(result, code, body))
-        if http.request(Auth.api_base + DOOR_NOTE_PATH) != OK:
-            http.queue_free()
-            _door_note_fetching = false
-    return null
-
-
-func _on_door_note_art(result: int, code: int, body: PackedByteArray) -> void:
-    if result != HTTPRequest.RESULT_SUCCESS or code != 200:
-        push_warning("Door note art download failed: code=%d" % code)
-        return
-    var img := Image.new()
-    if img.load_png_from_buffer(body) != OK:
-        push_warning("Door note art is not a PNG")
-        return
-    _door_note_texture = ImageTexture.create_from_image(img)
-    for node in placed_objects.values():
-        if is_instance_valid(node) and bool(node.get_meta("has_note", false)):
-            refresh_door_note(node)
+static func _door_note_tex() -> Texture2D:
+    if _door_note_texture == null and ResourceLoader.exists(DOOR_NOTE_PATH):
+        _door_note_texture = load(DOOR_NOTE_PATH) as Texture2D
+    return _door_note_texture
 
 
 func apply_object_tags_updated(data: Dictionary) -> void:
