@@ -63,13 +63,48 @@ class Pose:
     overrides. Joints: head (centre), neck, chest, pelvis, sh_l/sh_r
     (shoulders), el_l/el_r, ha_l/ha_r (hands), hip_l/hip_r, kn_l/kn_r, an_l/an_r
     (ankles). l/r are the figure's own left and right: facing south the
-    figure's right is on the viewer's left."""
+    figure's right is on the viewer's left.
 
-    def __init__(self, facing, joints, depth=None, extra=None):
+    figure is the body type (FIGURES). The pose functions build the straight
+    figure; as_figure fits a pose to another."""
+
+    def __init__(self, facing, joints, depth=None, extra=None, figure="straight"):
         self.facing = facing
         self.j = joints
         self.depth = depth or {}
         self.extra = extra or {}
+        self.figure = figure
+
+
+# The body types, as the old rig's "figure" pick: straight, and curved (a
+# woman's figure: narrower shoulders and waist, wider hips, slimmer arms, a
+# bust).
+FIGURES = ("straight", "curved")
+
+
+def curved(pose):
+    return pose.figure == "curved"
+
+
+# How far the curved figure's arms sit nearer the centre line, facing south or
+# north: its narrower shoulders. The arm's width is set by the elbows, so the
+# joints move, not only the drawn shapes.
+ARM_IN = 1.0
+
+
+def as_figure(pose, figure):
+    """pose fitted to figure: the same pose with the curved figure's arm
+    joints moved in by ARM_IN (front and back views; the side view keeps
+    them). Everything drawn from the pose (layers, tools, the face) and every
+    point read off it follows, so the rig table's points are per figure."""
+    j = dict(pose.j)
+    if figure == "curved" and pose.facing != "east":
+        cx = j["chest"][0]
+        for s in ("l", "r"):
+            for k in ("sh", "el", "ha"):
+                x, y = j[k + "_" + s]
+                j[k + "_" + s] = (x - ARM_IN if x > cx else x + ARM_IN, y)
+    return Pose(pose.facing, j, pose.depth, pose.extra, figure)
 
 
 # Depth of each part by facing: what is in front of what. A pose can override.
@@ -159,9 +194,13 @@ def part_shape(pose, part, inflate=0.0):
     f = pose.facing
     side = part[-1] if part[-2:] in ("_l", "_r") else ""
     key = part[:-2] if side else part
+    cv = curved(pose)
     if key == "torso":
         sw = (9.6 if f != "east" else 7.4) + inflate        # half shoulder width
         ww = (8.2 if f != "east" else 7.0) + inflate        # half waist width
+        if cv:
+            sw -= 0.9 if f != "east" else 0.4
+            ww -= 1.2 if f != "east" else 0.6
         c, p = j["chest"], j["pelvis"]
         poly(m, [(c[0] - sw, c[1] - 1 - inflate * 0.5), (c[0] + sw, c[1] - 1 - inflate * 0.5),
                  (p[0] + ww, p[1] + inflate * 0.3), (p[0] - ww, p[1] + inflate * 0.3)])
@@ -170,9 +209,13 @@ def part_shape(pose, part, inflate=0.0):
         else:
             for s in (-1, 1):
                 ellipse(m, c[0] + s * (sw - 1.2), c[1] + 1.2, 3.0 + inflate * 0.5, 3.0 + inflate * 0.5)
+        if cv:
+            m = ImageChops.lighter(m, bust_shape(pose, inflate))
     elif key == "pelvis":
         p = j["pelvis"]
         hw = (8.0 if f != "east" else 6.6) + inflate
+        if cv:
+            hw += 1.6 if f != "east" else 1.0
         poly(m, [(p[0] - hw, p[1] - 3), (p[0] + hw, p[1] - 3), (p[0] + hw - 0.6, p[1] + 4 + inflate * 0.5),
                  (p[0] - hw + 0.6, p[1] + 4 + inflate * 0.5)])
     elif key == "neck":
@@ -185,16 +228,19 @@ def part_shape(pose, part, inflate=0.0):
         if f == "east":
             ellipse(m, h[0] + 8.4, h[1] + 2.6, 1.8, 2.0)     # the nose
     elif key == "uarm":
-        w0, w1 = WIDTH["uarm"]
+        w0, w1 = (w * (0.88 if cv else 1.0) for w in WIDTH["uarm"])
         limb(m, j["sh_" + side], j["el_" + side], w0 + inflate * 2, w1 + inflate * 2)
     elif key == "farm":
-        w0, w1 = WIDTH["farm"]
+        w0, w1 = (w * (0.88 if cv else 1.0) for w in WIDTH["farm"])
         limb(m, j["el_" + side], j["ha_" + side], w0 + inflate * 2, w1 + inflate * 2)
     elif key == "hand":
         h = j["ha_" + side]
-        ellipse(m, h[0], h[1] + 0.6, 2.4 + inflate, 2.6 + inflate)
+        hr = 0.9 if cv else 1.0
+        ellipse(m, h[0], h[1] + 0.6, 2.4 * hr + inflate, 2.6 * hr + inflate)
     elif key == "thigh":
         w0, w1 = WIDTH["thigh"]
+        if cv:
+            w0 += 0.8
         limb(m, j["hip_" + side], j["kn_" + side], w0 + inflate * 2, w1 + inflate * 2)
     elif key == "shin":
         w0, w1 = WIDTH["shin"]
@@ -205,6 +251,25 @@ def part_shape(pose, part, inflate=0.0):
             ellipse(m, a[0] + 2.0, a[1] + 1.6, 3.8 + inflate, 2.2 + inflate)
         else:
             ellipse(m, a[0], a[1] + 1.4, 3.2 + inflate, 2.4 + inflate)
+    return m
+
+
+def bust_shape(pose, inflate=0.0):
+    """The curved figure's bust, an empty mask for the straight figure. It is
+    part of the torso's silhouette (part_shape), and the layers fill it again
+    over the torso (layers.dressed) so its lower edge takes the shaded band
+    and reads as a fold, with no outline between it and the torso. Facing
+    north it is hidden by the back."""
+    m = Canvas.mask()
+    if not curved(pose) or pose.facing == "north":
+        return m
+    c = pose.j["chest"]
+    if pose.facing == "east":
+        # Forward of the chest; the torso's front edge is about c + 7.
+        ellipse(m, c[0] + 5.2, c[1] + 5.6, 3.8 + inflate, 3.2 + inflate)
+    else:
+        for s in (-1, 1):
+            ellipse(m, c[0] + s * 3.2, c[1] + 5.8, 3.6 + inflate, 3.0 + inflate)
     return m
 
 
@@ -222,7 +287,7 @@ _SHAPES = {}
 def shape(pose, part, inflate):
     """part_shape, cached per pose: every layer of a frame asks for the same
     silhouettes."""
-    key = (id(pose), part, inflate)
+    key = (id(pose), part, inflate, pose.figure)
     if key not in _SHAPES:
         _SHAPES[key] = part_shape(pose, part, inflate)
     return _SHAPES[key]
@@ -232,7 +297,7 @@ def nearer_cover(pose, part, pad=0.6):
     """Everything nearer the viewer than part, as one mask: each nearer part
     as thick as the thickest garment over it (1 art px) plus pad, so a cut
     leaves room for the nearer part's own outline."""
-    key = (id(pose), "cover:" + part, pad)
+    key = (id(pose), "cover:" + part, pad, pose.figure)
     if key in _SHAPES:
         return _SHAPES[key]
     d = depth(pose, part)

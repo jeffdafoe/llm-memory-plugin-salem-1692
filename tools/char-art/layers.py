@@ -27,6 +27,14 @@ def dressed(c, pose, parts, slot, inflate, band=2.2, light=1.2, clip=None):
         if clip is not None:
             m = ImageChops.multiply(m, clip)
         c.fill(m, ramp, band, light)
+        if part == "torso" and R.curved(pose):
+            # The bust filled again over the torso: a shaded band on its lower
+            # edge models it, with no lit band (a lit top edge reads as a
+            # shelf) and no outline (rig.bust_shape).
+            b = ImageChops.subtract(R.bust_shape(pose, inflate), R.nearer_cover(pose, part))
+            if clip is not None:
+                b = ImageChops.multiply(b, clip)
+            c.fill(b, ramp, band * 0.8, 0.01)
 
 
 def body(pose):

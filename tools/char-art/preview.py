@@ -64,8 +64,10 @@ OUTFIT = {"body": {"skin": 1}, "stockings": {"c3": 0}, "shoes": {"c4": 3}, "bree
           "shirt": {"c4": 25}, "waistcoat": {"c3": 29}, "hair": {"hair": 37}}
 
 
-def character(pose, outfit=OUTFIT):
+def character(pose, outfit=OUTFIT, figure=None):
     import tools as T
+    if figure is not None:
+        pose = R.as_figure(pose, figure)
     out = Image.new("RGBA", (R.CELL, R.CELL))
     tool = T.layer(pose)
     if tool is not None and pose.extra.get("tool_behind"):
