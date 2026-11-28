@@ -65,10 +65,16 @@ OUTFIT = {"body": {"skin": 1}, "stockings": {"c3": 0}, "shoes": {"c4": 3}, "bree
 
 
 def character(pose, outfit=OUTFIT):
+    import tools as T
     out = Image.new("RGBA", (R.CELL, R.CELL))
+    tool = T.layer(pose)
+    if tool is not None and pose.extra.get("tool_behind"):
+        out.alpha_composite(tool)
     for name, fn in L.ORDER:
         if name in outfit:
             out.alpha_composite(recolour(fn(pose), outfit[name]))
+    if tool is not None and not pose.extra.get("tool_behind"):
+        out.alpha_composite(tool)
     R.forget(pose)
     return out
 

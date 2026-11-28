@@ -236,12 +236,13 @@ def kneel(facing):
             arm(j, s, (CX + 11 + (1 if s == "l" else -1), FEET - 26), -1)
         return [(pose("east", j, dict(NEAR_LOW, hand_r=1.45)), 0)]
     k = side_sign(facing)
-    j = body(facing, drop=7.0)
+    j = body(facing, drop=9.0)
     for s in ("l", "r"):
         ks = k if s == "l" else -k
-        # A wide base: knees out past the hips, feet tucked under.
-        j["kn_" + s] = (CX + ks * 8.0, FEET - 5.0)
-        j["an_" + s] = (CX + ks * 5.0, FEET - 2.0)
+        # A wide base, as the old rig's kneel: knees well out past the hips,
+        # the feet tucked in under them.
+        j["kn_" + s] = (CX + ks * 10.0, FEET - 4.0)
+        j["an_" + s] = (CX + ks * 7.0, FEET - 1.5)
         if facing == "south":
             arm(j, s, (CX + ks * 1.6, FEET - 25), 1 if ks > 0 else -1, facing)
         else:
@@ -263,8 +264,8 @@ def sit(facing):
     if facing == "east":
         for s, back in (("l", 0.0), ("r", -2.0)):
             hip = j["hip_" + s]
-            j["kn_" + s] = (hip[0] + 6.0 + back, hip[1] - 5.5)
-            j["an_" + s] = (hip[0] + 11.0 + back, FEET - 3)
+            j["kn_" + s] = (hip[0] + 7.0 + back, hip[1] - 6.0)
+            j["an_" + s] = (hip[0] + 13.5 + back, FEET - 3)
             arm(j, s, (j["kn_" + s][0] + 1.0, j["kn_" + s][1] - 2.5), -1)
         return [(pose("east", j, NEAR_LOW), 0)]
     k = side_sign(facing)
@@ -274,18 +275,18 @@ def sit(facing):
         if facing == "south":
             # Knees up toward the viewer, in front of the lap; the shins run
             # down toward us to the feet.
-            j["kn_" + s] = (CX + ks * 5.0, hip[1] + 0.5)
-            j["an_" + s] = (CX + ks * 5.5, FEET + 2.0)
+            j["kn_" + s] = (CX + ks * 8.5, hip[1] - 0.5)
+            j["an_" + s] = (CX + ks * 7.5, FEET + 2.5)
             arm(j, s, (CX + ks * 4.5, hip[1] - 1.5), 1 if ks > 0 else -1, facing)
         else:
-            j["kn_" + s] = (CX + ks * 6.0, hip[1] - 2.0)
-            j["an_" + s] = (CX + ks * 6.5, hip[1] - 1.0)
+            j["kn_" + s] = (CX + ks * 10.5, hip[1] - 3.0)
+            j["an_" + s] = (CX + ks * 9.0, hip[1] - 1.0)
             arm(j, s, (CX + ks * 9.0, hip[1] - 2.0), 1 if ks > 0 else -1, facing)
     if facing == "south":
         d = {"thigh_l": 1.0, "thigh_r": 1.0, "shin_l": 1.1, "shin_r": 1.1, "foot_l": 1.1, "foot_r": 1.1,
              "uarm_l": 1.2, "uarm_r": 1.2, "farm_l": 1.3, "farm_r": 1.3, "hand_l": 1.5, "hand_r": 1.5}
     else:
-        d = {"thigh_l": -1.0, "thigh_r": -1.0, "shin_l": -1.1, "shin_r": -1.1, "foot_l": -1.1, "foot_r": -1.1}
+        d = {"thigh_l": -0.2, "thigh_r": -0.2, "shin_l": -0.3, "shin_r": -0.3, "foot_l": -0.3, "foot_r": -0.3}
     return [(pose(facing, j, d), 0)]
 
 
@@ -306,8 +307,8 @@ def seat(facing):
     for s in ("l", "r"):
         ks = k if s == "l" else -k
         hip = j["hip_" + s]
-        j["kn_" + s] = (CX + ks * 5.0, hip[1] + (4.5 if facing == "south" else 0.5))
-        j["an_" + s] = (CX + ks * 4.8, FEET - (1.0 if facing == "south" else 3.0))
+        j["kn_" + s] = (CX + ks * 7.0, hip[1] + (4.5 if facing == "south" else 0.5))
+        j["an_" + s] = (CX + ks * 6.5, FEET - (1.0 if facing == "south" else 3.0))
         arm(j, s, (CX + ks * 2.5, hip[1] + (1.0 if facing == "south" else -1.0)), 1 if ks > 0 else -1, facing)
     near = 1.0 if facing == "south" else -1.0
     return [(pose(facing, j, {"thigh_l": near * 0.9, "thigh_r": near * 0.9, "shin_l": near * 0.7, "shin_r": near * 0.7,
@@ -379,6 +380,34 @@ def doze(facing="south"):
     j = body("south")
     return [(pose("south", j, None, {"eyes": "shut"}), 0)]
 
+
+def with_tool(fn, kind, behind_north=False, blade=None):
+    """Wrap an animation so each of its frames holds kind; the raised axe
+    from behind is under the character."""
+    def wrapped(facing):
+        frames = fn(facing)
+        for i, (p, ms) in enumerate(frames):
+            p.extra["tool"] = kind
+            if behind_north and facing == "north":
+                p.extra["tool_behind"] = True
+            if blade is not None:
+                p.extra["blade"] = blade(facing, i)
+        return frames
+    return wrapped
+
+
+def scythe_blade(facing, i):
+    # The blade trails the sweep: it points back the way the hands came.
+    k = side_sign(facing)
+    if facing == "east":
+        return 1.0
+    return -k if i < 2 else k
+
+
+chop = with_tool(chop, "axe", behind_north=True)
+smith = with_tool(smith, "hammer")
+scythe = with_tool(scythe, "scythe", blade=scythe_blade)
+drink = with_tool(drink, "mug", behind_north=True)   # from behind, the mug is at the face, out of sight
 
 # name: (function, facings) — today's rig's table.
 ANIMATIONS = {
