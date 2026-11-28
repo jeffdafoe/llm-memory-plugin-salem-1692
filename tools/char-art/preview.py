@@ -56,11 +56,12 @@ def recolour(im, dyes):
     return out
 
 
-# A plain 1692 man: undyed linen shirt, brown waistcoat and breeches, grey
-# stockings, black shoes, brown hair (ramp indexes from farmer_palettes.gd).
-# The waistcoat a mid brown and the breeches a dark one, so the two read
-# apart; dark shoes against grey stockings.
-OUTFIT = {"body": {"skin": 1}, "stockings": {"c3": 0}, "shoes": {"c4": 3}, "breeches": {"c3": 33},
+# A plain 1692 man: undyed linen shirt, brown waistcoat and breeches,
+# blue-grey stockings, dark brown shoes, brown hair (ramp indexes from
+# farmer_palettes.gd). The waistcoat a mid brown and the breeches a dark one,
+# so the two read apart; the shoes darker than the stockings, so the foot
+# does not merge with the shin into a grey boot in the side view.
+OUTFIT = {"body": {"skin": 1}, "stockings": {"c3": 2}, "shoes": {"c4": 37}, "breeches": {"c3": 33},
           "shirt": {"c4": 25}, "waistcoat": {"c3": 29}, "hair": {"hair": 37}}
 
 
