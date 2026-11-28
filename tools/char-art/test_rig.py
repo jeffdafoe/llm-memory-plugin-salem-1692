@@ -75,5 +75,28 @@ class AsFigureTest(unittest.TestCase):
                 self.assertAlmostEqual(before - after, R.ARM_IN if moved else 0.0, msg=facing + " " + k)
 
 
+class CheckPackTest(unittest.TestCase):
+    def test_a_cell_outside_the_sheet_is_an_error(self):
+        import check_pack as CP
+        sheet = Image.new("RGBA", (4 * 8, 2 * 8))      # 4 columns, 2 rows of 8 px
+        self.assertEqual(CP.cut(sheet, 7, 8, 4).size, (8, 8))
+        for n in (8, -1):
+            with self.assertRaises(ValueError):
+                CP.cut(sheet, n, 8, 4)
+        with self.assertRaises(ValueError):
+            CP.cut(sheet, 0, 8, 3)                      # not 3 columns wide
+        with self.assertRaises(ValueError):
+            CP.cut(Image.new("RGBA", (4, 8)), 0, 8)     # narrower than a cell
+
+    def test_tool_radius_is_symmetric_about_a_fractional_point(self):
+        import check_pack as CP
+        # x = 10.9: pixel 12 (centre 12.5) is 1.6 px away and counts; pixel 8
+        # (centre 8.5) is 2.4 px away and does not.
+        right = Image.new("L", (20, 20), 0); right.putpixel((12, 10), 255)
+        left = Image.new("L", (20, 20), 0); left.putpixel((8, 10), 255)
+        self.assertTrue(CP.near_opaque(right, 10.9, 10.5))
+        self.assertFalse(CP.near_opaque(left, 10.9, 10.5))
+
+
 if __name__ == "__main__":
     unittest.main()
