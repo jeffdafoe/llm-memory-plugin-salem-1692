@@ -130,7 +130,7 @@ def scythe(facing):
                 ks = k if s == "l" else -k
                 # The leading hand low on the snath, the other high and wide.
                 low = (s == "l") == (hx < 0)
-                hand = (CX + hx + (ks * 3.5 if not low else 0), FEET - (22 if low else 34))
+                hand = (CX + hx + (ks * 5.0 if not low else 0), FEET - (21 if low else 36))
                 arm(j, s, hand, 1 if ks > 0 else -1, facing)
                 leg(j, s, (CX + ks * 5.4, FEET - 3), -1 if ks > 0 else 1)
             out.append((pose(facing, j, {"farm_l": 1.0, "farm_r": 1.0, "hand_l": 1.1, "hand_r": 1.1} if facing == "south" else None), ms))
@@ -230,19 +230,22 @@ def pick(facing):
 def kneel(facing):
     """Held low on one knee, hands together over a bucket on a well's rim."""
     if facing == "east":
-        j = body("east", drop=7.0, lean=1.5)
-        kneel_legs_east(j)
+        j = body("east", drop=8.0, lean=4.0)
+        for s, back in (("l", 0.0), ("r", -2.0)):
+            hip = j["hip_" + s]
+            j["kn_" + s] = (hip[0] + 3.0 + back, FEET - 2.5)
+            j["an_" + s] = (hip[0] - 5.0 + back, FEET - 2.0)
         for s in ("l", "r"):
-            arm(j, s, (CX + 11 + (1 if s == "l" else -1), FEET - 26), -1)
+            arm(j, s, (CX + 12 + (1 if s == "l" else -1), FEET - 24), -1)
         return [(pose("east", j, dict(NEAR_LOW, hand_r=1.45)), 0)]
     k = side_sign(facing)
-    j = body(facing, drop=9.0)
+    j = body(facing, drop=10.0)
     for s in ("l", "r"):
         ks = k if s == "l" else -k
-        # A wide base, as the old rig's kneel: knees well out past the hips,
-        # the feet tucked in under them.
-        j["kn_" + s] = (CX + ks * 10.0, FEET - 4.0)
-        j["an_" + s] = (CX + ks * 7.0, FEET - 1.5)
+        # A wide base, as the old rig's kneel: knees well out past the hips
+        # and on the ground, the feet tucked in under and behind them.
+        j["kn_" + s] = (CX + ks * 9.5, FEET - 3.0)
+        j["an_" + s] = (CX + ks * 6.0, FEET + (1.5 if facing == "north" else -1.0))
         if facing == "south":
             arm(j, s, (CX + ks * 1.6, FEET - 25), 1 if ks > 0 else -1, facing)
         else:
@@ -349,9 +352,9 @@ def reach(facing="east"):
 
 def smith(facing="east"):
     """Hammer at the anvil: raise, strike, strike, strike, rest."""
-    keys = [((CX - 1, FEET - 49), 200, 0.0, 1.0), ((CX + 13, FEET - 30), 100, 2.0, 4.0),
-            ((CX + 2, FEET - 47), 150, 0.0, 1.5), ((CX + 13, FEET - 30), 100, 2.0, 4.0),
-            ((CX + 10, FEET - 36), 300, 0.5, 2.0)]
+    keys = [((CX - 6, FEET - 49), 200, 0.0, 0.0), ((CX + 15, FEET - 27), 100, 2.5, 4.5),
+            ((CX - 4, FEET - 48), 150, 0.0, 0.5), ((CX + 15, FEET - 27), 100, 2.5, 4.5),
+            ((CX + 10, FEET - 33), 300, 0.5, 2.0)]
     out = []
     for hand, ms, dip, lean in keys:
         j = body("east", drop=dip, lean=lean)

@@ -54,10 +54,10 @@ def hammer(c, pose):
     j = pose.j
     hand = j["ha_l"]
     dx, dy = unit(j["el_l"], hand)
-    end = (hand[0] + dx * 8, hand[1] + dy * 8)
-    m = R.Canvas.mask(); R.limb(m, (hand[0] - dx * 1.5, hand[1] - dy * 1.5), end, 1.6); c.fill(m, WOOD, 0.5, 0.3)
+    end = (hand[0] + dx * 10, hand[1] + dy * 10)
+    m = R.Canvas.mask(); R.limb(m, (hand[0] - dx * 1.5, hand[1] - dy * 1.5), end, 1.8); c.fill(m, WOOD, 0.5, 0.3)
     nx, ny = -dy, dx
-    m = R.Canvas.mask(); R.limb(m, (end[0] - nx * 2.2, end[1] - ny * 2.2), (end[0] + nx * 2.8, end[1] + ny * 2.8), 3.0)
+    m = R.Canvas.mask(); R.limb(m, (end[0] - nx * 3.0, end[1] - ny * 3.0), (end[0] + nx * 3.6, end[1] + ny * 3.6), 4.0)
     c.fill(m, IRON, 0.8, 0.5)
 
 
@@ -77,15 +77,16 @@ def scythe(c, pose):
         pts.append((heel[0] + sweep * 15 * t, heel[1] - 1.5 * math.sin(math.pi * t) + 1.5 * t))
     m = R.Canvas.mask()
     for p0, p1 in zip(pts, pts[1:]):
-        R.limb(m, p0, p1, 2.0 * (1 - 0.6 * (pts.index(p0) / 8)))
+        R.limb(m, p0, p1, 2.8 * (1 - 0.45 * (pts.index(p0) / 8)))
     c.fill(m, IRON, 0.6, 0.4)
 
 
 def mug(c, pose):
     hand = pose.j["ha_l"] if pose.facing == "east" else pose.j["ha_r"]
     m = R.Canvas.mask()
-    ImageDraw.Draw(m).rectangle(((hand[0] - 1.6) * R.S, (hand[1] - 4.2) * R.S, (hand[0] + 1.8) * R.S, (hand[1] + 0.6) * R.S), fill=255)
-    c.fill(m, PEWTER, 0.8, 0.5)
+    ImageDraw.Draw(m).rectangle(((hand[0] - 2.4) * R.S, (hand[1] - 5.6) * R.S, (hand[0] + 2.6) * R.S, (hand[1] + 0.8) * R.S), fill=255)
+    c.fill(m, PEWTER, 1.0, 0.8)
+    m = R.Canvas.mask(); R.ellipse(m, hand[0] + 0.1, hand[1] - 5.6, 2.5, 0.9); c.fill(m, [PEWTER[0]] * 3, 0.1, 0.1)
 
 
 DRAW = {"axe": axe, "hammer": hammer, "scythe": scythe, "mug": mug}
