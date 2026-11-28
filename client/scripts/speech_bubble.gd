@@ -26,10 +26,11 @@
 ## broke the letter strokes.
 ##
 ## Text is always the fallback font at UI size. The bubble around it has two
-## looks. With the purchased Mana Seed art on disk: the pack's 9-slice chat
-## bubble, one art pixel to ART_PIXEL_SCALE screen pixels at every window
-## size, the text on a child layer at UI size inside it. Without it (the art
-## is gitignored; CI and fresh checkouts have none): a drawn bubble.
+## looks. With the art (assets/ui/speech-bubble.png, painted by
+## tools/tree-art/ui.py, LLM-970): a 9-slice parchment bubble, one art pixel to
+## ART_PIXEL_SCALE screen pixels at every window size, the text on a child
+## layer at UI size inside it. Without it (a missing or unreadable sheet): a
+## drawn bubble.
 
 class_name SpeechBubble
 extends Node2D
@@ -50,7 +51,7 @@ var anchor_y := ANCHOR_Y
 ## The plain bubble is centred on its tail and ignores it.
 var opens_left := false
 
-const ART_SHEET := "res://assets/tilesets/mana-seed/fonts/chat bubble, variable 16x16.png"
+const ART_SHEET := "res://assets/ui/speech-bubble.png"
 const ART_PIXEL_SCALE := 2        # screen px per art px, at any zoom and window size
 # The sheet is 64x48. Column 40 is uniform top to bottom, so repeating it
 # widens the bubble without smearing the outline, the shading or the tail.
@@ -92,7 +93,7 @@ const LIFETIME_PICKUP := 1.5            # extra buffer so bubbles don't vanish b
 const STACK_GAP := 2.0      # canvas px between stacked bubbles
 const MAX_STACK := 3
 const LIFT_EASE := 0.035    # seconds; a moving bubble settles in about 0.15 s
-const STEM_COLOR := Color(0.094, 0.094, 0.094, 1.0)  # the art's outline
+const STEM_COLOR := Color8(42, 28, 18)  # the art's walnut-ink outline (ui.py INK)
 
 # Shared by every bubble: loaded once, null when the art is absent.
 static var _art_sheet: Texture2D = null
@@ -446,7 +447,7 @@ func _draw() -> void:
         _draw_plain()
 
 
-## The Mana Seed 9-slice, in art pixels, laid out so the tail's point sits
+## The 9-slice, in art pixels, laid out so the tail's point sits
 ## on this node's origin. Grows by repeating the one uniform column and the
 ## one middle row.
 func _draw_art() -> void:

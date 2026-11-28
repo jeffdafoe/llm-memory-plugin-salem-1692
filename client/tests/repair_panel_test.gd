@@ -10,10 +10,10 @@ extends SceneTree
 ##   godot --headless --path client --script res://tests/repair_panel_test.gd
 ## Exits 0 when every check passes, 1 if any check fails.
 ##
-## No purchased art is needed: the close-up art (client/assets/repair/) is
-## drawn for the client and committed with it, village sprites are synthetic
-## ImageTextures, and the stage's Title font falls back to the default font
-## when the Mana Seed file is absent (as on CI).
+## The close-up art (client/assets/repair/) is drawn for the client and
+## committed with it, village sprites are synthetic ImageTextures, and the
+## stage's title font (Silkscreen, assets/fonts/) is committed too; it falls
+## back to the default font if the file is missing.
 
 const Games = preload("res://scripts/repair_games.gd")
 const StageScript = preload("res://scripts/repair_stage.gd")
@@ -22,6 +22,7 @@ const StageScript = preload("res://scripts/repair_stage.gd")
 var PanelScript: GDScript = null
 
 const TESTS := [
+    "_test_title_font_is_the_shipped_pixel_font",
     "_test_game_kind",
     "_test_windlass_hits_only_in_the_zone_and_holds",
     "_test_hammer_hits_the_standing_nail",
@@ -158,6 +159,19 @@ func _tex(w: int, h: int) -> ImageTexture:
     var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
     img.fill(Color(0.5, 0.3, 0.1, 1.0))
     return ImageTexture.create_from_image(img)
+
+
+## The title font ships in the repo (LLM-970): it loads as the font file, not
+## the fallback, set up as a pixel font (no smoothing, no oversampling).
+func _test_title_font_is_the_shipped_pixel_font() -> void:
+    var f: Font = StageScript.load_title_font()
+    _check("the title font is not the fallback", f != ThemeDB.fallback_font, true)
+    _check("the title font is a font file", f is FontFile, true)
+    if f is FontFile:
+        _check("no antialiasing", (f as FontFile).antialiasing, TextServer.FONT_ANTIALIASING_NONE)
+        _check("no oversampling", (f as FontFile).oversampling, 1.0)
+        _check("it has the title's letters", f.has_char("M".unicode_at(0)) and f.has_char("+".unicode_at(0)) and f.has_char("5".unicode_at(0)), true)
+    _done()
 
 
 func _test_game_kind() -> void:

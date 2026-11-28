@@ -4,12 +4,12 @@ extends Control
 ## round by round, the game under it, and the juice. Owned by repair_panel.gd.
 ##
 ## PIXEL RULE. Everything here is drawn in ART PIXELS (one source pixel of
-## Mana Seed art) at a WHOLE number of screen pixels each, `k`. The window
+## the stage's art) at a WHOLE number of screen pixels each, `k`. The window
 ## stretch is fractional (canvas_items stretch), so _draw cancels it — the
 ## transform is k / stretch per axis — and snaps the origin to a whole screen
 ## pixel, the same reasoning as speech_bubble.gd. A pixel font is only crisp
-## at its native size times a whole number: the Mana Seed Title font is
-## loaded at a fixed 8 px with no antialiasing and no oversampling, and
+## at its native size times a whole number: the title font (Silkscreen, OFL)
+## is loaded at a fixed 8 px with no antialiasing and no oversampling, and
 ## scaled by the same transform.
 ##
 ## THE OBJECT. The panel hands over the object twice: as it stands (`broken`)
@@ -46,7 +46,7 @@ signal stroke()
 signal missed()
 signal finish_shown()
 
-const TITLE_FONT_PATH := "res://assets/tilesets/mana-seed/fonts/ManaSeedTitle.ttf"
+const TITLE_FONT_PATH := "res://assets/fonts/Silkscreen-Regular.ttf"
 const TITLE_PX := 8  # the Title font's native size
 
 const ART_W := 192
@@ -280,9 +280,9 @@ func _ready() -> void:
     set_process(false)
 
 
-## The Title font as a pixel font: native size, no smoothing, no
-## oversampling. Falls back to the default font when the purchased art is
-## absent (CI, fresh checkouts).
+## The title font as a pixel font: native size, no smoothing, no
+## oversampling. Falls back to the default font when the file is missing or
+## unreadable.
 static func load_title_font() -> Font:
     if not ResourceLoader.exists(TITLE_FONT_PATH):
         return ThemeDB.fallback_font
