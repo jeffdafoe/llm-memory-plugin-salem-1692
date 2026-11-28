@@ -381,7 +381,7 @@ func world_ready_pending_summary() -> String:
 # Sprite sheets are cached per path so multiple NPCs sharing a sheet share
 # one texture.
 var placed_npcs: Dictionary = {}    # id -> Node2D (sprite container)
-var _npc_sheets: Dictionary = {}    # sheet_path -> ImageTexture
+var _npc_sheets: Dictionary = {}    # sheet_path -> Texture2D (an ImageTexture downloaded, or a packed CompressedTexture2D)
 var _failed_sheets: Dictionary = {} # sheet_path -> true; downloads/decodes that
                                     # permanently failed. _render_pending_npcs
                                     # treats these as resolved so one bad sheet
@@ -445,11 +445,24 @@ func _on_npcs_loaded(result: int, response_code: int, _headers: PackedStringArra
         _download_npc_sheet(sheet_path)
 
 func _download_npc_sheet(sheet_path: String) -> void:
+    # A packed res:// sheet (LLM-966) loads from the package, at once, cached
+    # or marked failed by get_or_load_npc_sheet; either way the NPCs waiting
+    # on it are re-drained.
+    if sheet_path.begins_with("res://"):
+        get_or_load_npc_sheet(sheet_path, func(_tex: Texture2D): _render_pending_npcs(), _render_pending_npcs)
+        return
     var http = HTTPRequest.new()
     http.accept_gzip = false
     add_child(http)
     http.request_completed.connect(_on_npc_sheet_downloaded.bind(http, sheet_path))
-    http.request(api_base + sheet_path)
+    # A request that cannot start never emits request_completed: mark the
+    # sheet failed and re-drain, or the NPCs waiting on it never render and
+    # world_ready never fires.
+    if http.request(api_base + sheet_path) != OK:
+        http.queue_free()
+        push_warning("NPC sheet request failed: " + sheet_path)
+        _failed_sheets[sheet_path] = true
+        _render_pending_npcs()
 
 ## Get a cached NPC sheet texture, or download it and invoke the callback
 ## when ready. Used by editor_panel's NPC placement thumbnails so it doesn't
@@ -1148,7 +1161,7 @@ func _render_npc(npc: Dictionary) -> void:
     if npc_id == "" or placed_npcs.has(npc_id):
         return
     var sprite_data: Dictionary = npc.get("sprite", {})
-    var sheet: ImageTexture = _npc_sheets.get(str(sprite_data.get("sheet", "")))
+    var sheet: Texture2D = _npc_sheets.get(str(sprite_data.get("sheet", "")))
     var anim_sprite := _build_character_sprite(sprite_data)
     if anim_sprite == null:
         return
