@@ -72,8 +72,8 @@ func TestSell_Commission_StocklessQuoteTakeMintsOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PayWithItem take: %v", err)
 	}
-	if r := res.(sim.PayWithItemResult); !r.FastPath || r.State != sim.PayLedgerStateAccepted {
-		t.Fatalf("take result = %+v, want fast-path accepted", r)
+	if r := res.(sim.PayWithItemResult); !r.FastPath || r.State != sim.PayLedgerStateAccepted || !r.Commissioned || r.TookHome {
+		t.Fatalf("take result = %+v, want fast-path accepted, commissioned, nothing taken home", r)
 	}
 
 	alice := readHoldings(t, w, "alice")

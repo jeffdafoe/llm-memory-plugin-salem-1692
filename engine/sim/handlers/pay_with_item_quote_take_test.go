@@ -122,3 +122,25 @@ func TestSettledPayContent_QuoteTakeTermsFromResult(t *testing.T) {
 		t.Errorf("named settle = %q", named)
 	}
 }
+
+// A take of a seller's make-to-order quote moves the coin but no goods. The
+// settle line must say the goods are still owed, not read as a handover.
+func TestSettledPayContent_CommissionTakeSaysGoodsOwed(t *testing.T) {
+	got := settledPayContent(PayWithItemArgs{Amount: 14, QuoteID: 9}, sim.PayWithItemResult{
+		State: sim.PayLedgerStateAccepted, FastPath: true, Commissioned: true,
+		SellerName: "Ezekiel Crane", ItemKind: "shovel", Qty: 2,
+	}, "")
+	if !strings.Contains(got, "Ezekiel Crane has yet to make them — the goods are owed to you") {
+		t.Errorf("commission take = %q, want the goods named as still owed", got)
+	}
+	if strings.Contains(got, "in your pack") {
+		t.Errorf("commission take = %q, must not claim the goods are in the pack", got)
+	}
+	one := settledPayContent(PayWithItemArgs{Amount: 7, QuoteID: 9}, sim.PayWithItemResult{
+		State: sim.PayLedgerStateAccepted, FastPath: true, Commissioned: true,
+		SellerName: "Ezekiel Crane", ItemKind: "shovel", Qty: 1,
+	}, "")
+	if !strings.Contains(one, "has yet to make it") {
+		t.Errorf("single commission take = %q, want 'it'", one)
+	}
+}

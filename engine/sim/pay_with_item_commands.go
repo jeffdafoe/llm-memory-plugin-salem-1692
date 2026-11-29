@@ -185,6 +185,7 @@ type PayWithItemResult struct {
 	LodgedNow       bool    // same-day walk-in room granted on the spot (LLM-84)
 	MendedNow       bool    // worn garments mended on the spot (LLM-625)
 	ServicedNow     bool    // business equipment serviced on the spot (LLM-648)
+	Commissioned    bool    // paid for goods the seller has yet to make; a commission Order holds them
 	SatisfiesNeed   NeedKey // primary need the consumed item satisfies ("" when n/a)
 	FeltAfter       string  // buyer's post-meal felt label(s) for the item's needs; "" = sated
 	// MealMinutes is the buyer's eat-here dwell duration in minutes when this
@@ -1639,6 +1640,7 @@ func runPayWithItemFastPath(
 		LodgedNow:       out.lodgedNow,
 		MendedNow:       out.mendedNow,
 		ServicedNow:     out.servicedNow,
+		Commissioned:    out.commissioned,
 		SatisfiesNeed:   out.satisfiesNeed,
 		FeltAfter:       out.feltAfter,
 		MealMinutes:     out.mealMinutes,
@@ -3219,6 +3221,7 @@ type payTransferOutcome struct {
 	lodgedNow       bool    // same-day walk-in room granted on the spot (LLM-84)
 	mendedNow       bool    // worn garments mended on the spot (LLM-625)
 	servicedNow     bool    // business equipment serviced on the spot (LLM-648)
+	commissioned    bool    // commission Order minted: paid for, the seller has yet to make it
 	satisfiesNeed   NeedKey // primary need the consumed item satisfies
 	feltAfter       string  // buyer's post-consume felt label(s); "" = sated
 	mealMinutes     int     // buyer's eat-here dwell duration in minutes; 0 = no ongoing meal/drink (ZBBS-WORK-409)
@@ -3941,6 +3944,7 @@ func commitPayTransfer(
 			}
 		}
 		orderMinted = w.Orders[bookedID] != nil
+		out.commissioned = orderMinted
 	} else {
 		// Physical take-home (ZBBS-HOME-398): mint the Order and move the goods
 		// to the buyer right now, at accept, while the parties are co-present and
