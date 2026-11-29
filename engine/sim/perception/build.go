@@ -5539,11 +5539,12 @@ func buildStandingQuotesToMe(
 			}
 		}
 		views = append(views, StandingQuoteToMeView{
-			QuoteID:    q.ID,
-			SellerName: sellerName,
-			Lines:      q.Lines,
-			Amount:     q.Amount,
-			EatHere:    eatHere,
+			QuoteID:     q.ID,
+			SellerName:  sellerName,
+			Lines:       q.Lines,
+			Amount:      q.Amount,
+			EatHere:     eatHere,
+			MakeToOrder: q.MakeToOrder,
 		})
 	}
 	return views

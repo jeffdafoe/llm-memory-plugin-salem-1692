@@ -161,3 +161,56 @@ func TestSell_Commission_BundleNeedsStock(t *testing.T) {
 		t.Fatalf("stockless bundle: err = %v, want stock reject", err)
 	}
 }
+
+// TestSell_Commission_StockedLotStillShortfalls: a lot posted FROM stock is not
+// a make-to-order lot. If the stock goes before a buyer takes it, the reconcile
+// withdraws it as before (LLM-409) instead of letting a take turn it into a
+// prepaid order the seller never offered.
+func TestSell_Commission_StockedLotStillShortfalls(t *testing.T) {
+	w, stop := buildCommissionWorld(t, produceNail(), map[sim.ItemKind]int{"nail": 2}, 50, nil)
+	defer stop()
+	at := time.Now().UTC()
+
+	qid := postQuote(t, w, []sim.QuoteLineInput{{ItemName: "nail", Qty: 2}}, 12, at)
+	if q, _ := readQuote(t, w, qid); q.MakeToOrder {
+		t.Fatalf("a lot covered by stock must not be marked make-to-order: %+v", q)
+	}
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		world.Actors["smith"].Inventory["nail"] = 0
+		return nil, nil
+	}}); err != nil {
+		t.Fatalf("drain nails: %v", err)
+	}
+	if q, _ := readQuote(t, w, qid); q.State != sim.SceneQuoteStateShortfall {
+		t.Fatalf("quote.State = %q, want shortfall once the stock behind it is gone", q.State)
+	}
+}
+
+// TestSell_Commission_RawConsumeNowTakeHomeOnlyIsCommission: a buyer who takes a
+// make-to-order nail lot with consume_now=true still gets a commission. LLM-744
+// settles a good that eases no need take-home, so the effective disposition is
+// take-home: coins move, one order is minted, no goods change hands.
+func TestSell_Commission_RawConsumeNowTakeHomeOnlyIsCommission(t *testing.T) {
+	w, stop := buildCommissionWorld(t, produceNail(), nil, 50, nil)
+	defer stop()
+	at := time.Now().UTC()
+
+	qid := postQuote(t, w, []sim.QuoteLineInput{{ItemName: "nail", Qty: 1}}, 6, at)
+	if q, _ := readQuote(t, w, qid); !q.MakeToOrder {
+		t.Fatalf("a stockless lot of a good the seller makes must be marked make-to-order: %+v", q)
+	}
+	res, err := w.Send(sim.PayWithItem("alice", "Smith", "nail", 1, 6, true, nil, nil, qid, 0, "", at))
+	if err != nil {
+		t.Fatalf("consume-now take of a take-home-only good: %v", err)
+	}
+	if r := res.(sim.PayWithItemResult); !r.Commissioned || r.TookHome || r.BuyerAte != 0 {
+		t.Errorf("take result = %+v, want a commission with nothing handed over or eaten", r)
+	}
+	if orders := readOrders(t, w); len(orders) != 1 {
+		t.Errorf("orders = %+v, want exactly one commission order", orders)
+	}
+	alice := readHoldings(t, w, "alice")
+	if alice.Coins != 44 || alice.inv["nail"] != 0 {
+		t.Errorf("alice coins=%d nails=%d, want 44 / 0", alice.Coins, alice.inv["nail"])
+	}
+}

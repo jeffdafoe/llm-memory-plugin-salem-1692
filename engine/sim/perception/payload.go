@@ -1095,6 +1095,8 @@ type StandingQuoteToMeView struct {
 	Lines   []sim.QuoteLine
 	Amount  int
 	EatHere bool
+	// MakeToOrder: the seller has yet to make these goods (SceneQuote.MakeToOrder).
+	MakeToOrder bool
 }
 
 // UncoverableOfferView is one of the subject's OWN sell lots that JUST fell

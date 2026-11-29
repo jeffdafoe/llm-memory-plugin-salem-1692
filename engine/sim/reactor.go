@@ -285,7 +285,10 @@ type SceneQuoteTargetedWarrantReason struct {
 	Lines      []QuoteLine
 	Amount     int
 	ConsumeNow bool
-	ExpiresAt  time.Time
+	// MakeToOrder marks a lot the seller has yet to make (SceneQuote.MakeToOrder),
+	// so the line offers to make the goods rather than hand them over.
+	MakeToOrder bool
+	ExpiresAt   time.Time
 	// Overheard marks a PUBLIC quote that reached this actor via the
 	// huddle fan-out (ZBBS-HOME-431) rather than a target_buyer stamp.
 	// The warrant line renders "offers <item>" instead of "offers you

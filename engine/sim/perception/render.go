@@ -4442,6 +4442,13 @@ func renderStandingQuotesToMe(
 		case "atcap":
 			take = " But you already hold all of these you can carry — there's no reason to buy more. Decline and move on."
 		}
+		// A make-to-order lot is not on the counter: "set out for you" would
+		// promise goods the seller has yet to make, so say what the coin buys.
+		if q.MakeToOrder {
+			fmt.Fprintf(b, "%d. %s will make %s for you at %d %s%s, paid now and handed over once made — the offer still stands.%s\n",
+				i+1, sanitizeInline(q.SellerName), items, q.Amount, unit, disposition, take)
+			continue
+		}
 		fmt.Fprintf(b, "%d. %s has %s set out for you at %d %s%s — it still stands.%s\n",
 			i+1, sanitizeInline(q.SellerName), items, q.Amount, unit, disposition, take)
 	}
@@ -5190,6 +5197,15 @@ func renderQuoteWarrantLine(n int, seller string, r sim.SceneQuoteTargetedWarran
 	offers := "offers you"
 	if r.Overheard {
 		offers = "offers"
+	}
+	// A make-to-order lot (the seller holds none yet) offers to MAKE the goods:
+	// the buyer should know the coin goes now and the goods come later.
+	if r.MakeToOrder {
+		offers = "offers to make you"
+		if r.Overheard {
+			offers = "offers to make"
+		}
+		disposition += ", paid now and handed over once made"
 	}
 	return fmt.Sprintf("%d. %s %s %s for %d %s%s.%s\n", n, seller, offers, items, r.Amount, unit, disposition, take)
 }

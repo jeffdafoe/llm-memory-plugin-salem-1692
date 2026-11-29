@@ -43,6 +43,9 @@ type SceneQuoteCreated struct {
 	Amount      int
 	ConsumeNow  bool
 	ConsumerIDs []ActorID
+	// MakeToOrder mirrors SceneQuote.MakeToOrder: the lot is to be made, so the
+	// buyer's line says she pays now and gets the goods once made.
+	MakeToOrder bool
 	ExpiresAt   time.Time
 	At          time.Time
 

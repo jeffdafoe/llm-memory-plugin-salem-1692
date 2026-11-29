@@ -144,3 +144,15 @@ func TestSettledPayContent_CommissionTakeSaysGoodsOwed(t *testing.T) {
 		t.Errorf("single commission take = %q, want 'it'", one)
 	}
 }
+
+// Stocked control for the commission line: a take handed over from stock says
+// the goods are in the pack and nothing about goods owed.
+func TestSettledPayContent_StockedTakeSaysNothingOwed(t *testing.T) {
+	got := settledPayContent(PayWithItemArgs{Amount: 7, QuoteID: 9}, sim.PayWithItemResult{
+		State: sim.PayLedgerStateAccepted, FastPath: true, TookHome: true,
+		SellerName: "Ezekiel Crane", ItemKind: "shovel", Qty: 1,
+	}, "")
+	if !strings.Contains(got, "The goods are in your pack.") || strings.Contains(got, "owed") {
+		t.Errorf("stocked take = %q, want the pack line and no owed line", got)
+	}
+}

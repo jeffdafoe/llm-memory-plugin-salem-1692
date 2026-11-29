@@ -3017,6 +3017,14 @@ var perceptionScenarios = []perceptionScenario{
 		build: buyerOfferedQuoteTakeNamesTerms,
 	},
 	{
+		name: "buyer_offered_make_to_order_quote",
+		summary: "The buyer side of a make-to-order sell: Ezekiel Crane, holding no shovels, posts a targeted quote for 2 " +
+			"shovels at 14 coins to Elizabeth Ellis (the live 2026-11-29 ask). The lot is MakeToOrder, so the line offers " +
+			"to MAKE the shovels and says the coin goes now and the goods come once made — not that they are on the " +
+			"counter. The take is the ordinary quote_id take; a take mints a commission order.",
+		build: buyerOfferedMakeToOrderQuote,
+	},
+	{
 		name: "buyer_offered_bundle_quote_counter_path",
 		summary: "LLM-561: John Ellis posts a targeted multi-line BUNDLE quote (iron 1, salt 1, 2 breeches — 50 coins) at " +
 			"Ezekiel Crane, who already holds 10 iron — the live shape: a buyer who wants part of a bundle, not the whole. " +
@@ -14346,6 +14354,77 @@ func buyerOfferedQuoteTakeNamesTerms() (*sim.Snapshot, sim.ActorID, []sim.Warran
 		},
 	}
 	return snap, ezekielID, warrants
+}
+
+// buyerOfferedMakeToOrderQuote: Ezekiel Crane, at his forge with no shovels,
+// offers Elizabeth Ellis 2 shovels he has yet to make (SceneQuote.MakeToOrder).
+// Her warrant line must say he offers to make them, paid now and handed over once
+// made, so she does not take the coin-for-goods take to be a handover.
+func buyerOfferedMakeToOrderQuote() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	const (
+		elizabethID = sim.ActorID("elizabeth")
+		ezekielID   = sim.ActorID("ezekiel")
+		forge       = sim.StructureID("blacksmith")
+		farm        = sim.StructureID("ellis_farm")
+		huddle      = sim.HuddleID("h1")
+	)
+	start, end := 360, 960 // 06:00–16:00
+	now := 450             // 07:30 — both on shift, Elizabeth visiting the forge
+	published := time.Date(2026, 11, 29, 12, 31, 0, 0, time.UTC)
+	elizabeth := &sim.ActorSnapshot{
+		Kind:              sim.KindNPCShared,
+		DisplayName:       "Elizabeth Ellis",
+		Role:              "dairykeeper",
+		State:             sim.StateIdle,
+		WorkStructureID:   farm,
+		InsideStructureID: forge,
+		ScheduleStartMin:  &start,
+		ScheduleEndMin:    &end,
+		CurrentHuddleID:   huddle,
+		Coins:             40,
+		Needs:             map[sim.NeedKey]int{},
+		Inventory:         map[sim.ItemKind]int{"milk": 4},
+		Acquaintances:     map[string]sim.Acquaintance{"Ezekiel Crane": {}},
+	}
+	ezekiel := &sim.ActorSnapshot{
+		Kind:              sim.KindNPCStateful,
+		DisplayName:       "Ezekiel Crane",
+		Role:              "blacksmith",
+		State:             sim.StateIdle,
+		WorkStructureID:   forge,
+		InsideStructureID: forge,
+		ScheduleStartMin:  &start,
+		ScheduleEndMin:    &end,
+		CurrentHuddleID:   huddle,
+		Coins:             7,
+		Needs:             map[sim.NeedKey]int{},
+	}
+	snap := &sim.Snapshot{
+		PublishedAt:      published,
+		LocalMinuteOfDay: &now,
+		NeedThresholds:   sim.NeedThresholds{},
+		Actors:           map[sim.ActorID]*sim.ActorSnapshot{elizabethID: elizabeth, ezekielID: ezekiel},
+		Structures: map[sim.StructureID]*sim.Structure{
+			forge: plainStructure(forge, "Blacksmith"),
+			farm:  plainStructure(farm, "Ellis Farm"),
+		},
+		Huddles: map[sim.HuddleID]*sim.Huddle{
+			huddle: {ID: huddle, Members: map[sim.ActorID]struct{}{elizabethID: {}, ezekielID: {}}},
+		},
+	}
+	warrants := []sim.WarrantMeta{
+		{
+			TriggerActorID: ezekielID,
+			Reason: sim.SceneQuoteTargetedWarrantReason{
+				QuoteID: 1, SellerID: ezekielID,
+				Lines:       []sim.QuoteLine{{ItemKind: "shovel", Qty: 2}},
+				Amount:      14,
+				MakeToOrder: true,
+			},
+			SourceEventID: 1,
+		},
+	}
+	return snap, elizabethID, warrants
 }
 
 // buyerOfferedBundleQuoteCounterPath is the LLM-561 buyer side: a targeted

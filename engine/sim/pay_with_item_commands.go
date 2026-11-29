@@ -1424,11 +1424,13 @@ func runPayWithItemFastPath(
 				)
 			}
 		}
-	} else if !itemHasCapability(w, kind, "service") && !quoteCommissionable(w, seller, deliverLines, entryConsumeNow) {
-		// A commissionable take skips the stock check: commitPayTransfer's
-		// isCommissionOrder arm mints the order the seller forges after. The
-		// buyer's disposition decides it — a consume-now take of a good not yet
-		// made still needs stock.
+	} else if !itemHasCapability(w, kind, "service") && !(quote.MakeToOrder && quoteCommissionable(w, seller, deliverLines, entryConsumeNow)) {
+		// A take of a lot posted to be made to order skips the stock check:
+		// commitPayTransfer's isCommissionOrder arm mints the order the seller
+		// forges after. The buyer's disposition still decides it — a consume-now
+		// take of a good not yet made needs stock. A lot posted from stock never
+		// waives it, so a buyer who was offered goods on the shelf is not
+		// silently handed a prepaid order instead.
 		// sellerCoverableStock (LLM-409): on-hand minus goods earmarked for a
 		// Ready order — the shared coverage predicate.
 		available, reserved := sellerCoverableStock(w, seller, kind)
@@ -3399,9 +3401,10 @@ func isCommissionOrder(w *World, seller *Actor, entry *PayLedgerEntry) bool {
 // stand without the stock to cover it, because a take of it would mint a
 // commission order: the seller-posted mirror of isCommissionOrder. The sale cue
 // tells a maker with an empty shelf to call sell for a good he makes to order
-// (LLM-619), so quote create, the quote-take fast path and the coverage
-// reconcile must all waive stock for exactly the goods accept waives it for —
-// otherwise the cue sends the seller into a tool that refuses him every time.
+// (LLM-619), so quote create waives stock for exactly the goods accept waives it
+// for and marks the lot SceneQuote.MakeToOrder; the quote-take fast path and the
+// coverage reconcile then waive it only for a lot so marked. Without this the
+// cue sends the seller into a tool that refuses him every time.
 //
 // A quote is always coin-priced and never a gift, so those terms are fixed. A
 // bundle is never a commission: commitPayTransfer settles bundles before its

@@ -252,6 +252,13 @@ type SceneQuote struct {
 	// reads the bundle total, so that's what's stored.
 	Amount int
 
+	// MakeToOrder is true when the seller posted this lot without the stock to
+	// cover it, for a good he makes (quoteCommissionable). A take of it mints a
+	// commission order instead of failing on stock, and the coverage reconcile
+	// leaves it standing. False for a lot posted from stock: that one is still
+	// withdrawn as a shortfall if the stock goes before a buyer takes it.
+	MakeToOrder bool
+
 	State SceneQuoteState
 
 	CreatedAt  time.Time
