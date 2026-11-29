@@ -94,6 +94,11 @@ func quoteStillCoverable(w *World, q *SceneQuote) bool {
 	if effConsumers <= 0 {
 		return false
 	}
+	// A lot the seller makes to order was never backed by stock; it stays
+	// standing for a buyer to take.
+	if quoteCommissionable(w, seller, q.Lines, q.ConsumeNow) {
+		return true
+	}
 	for _, ln := range q.Lines {
 		if itemHasCapability(w, ln.ItemKind, "service") {
 			continue

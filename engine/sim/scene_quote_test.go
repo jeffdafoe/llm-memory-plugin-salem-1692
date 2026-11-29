@@ -382,8 +382,8 @@ func TestSceneQuoteCreate_Reject_UnknownItem(t *testing.T) {
 	// quote then fails the stock gate (Aldous holds 0 of the minted kind) rather
 	// than "unknown item kind".
 	_, err := w.Send(sim.SceneQuoteCreate("aldous", []sim.QuoteLineInput{{ItemName: "moonshine", Qty: 1}}, 2, false, "", nil, time.Now().UTC()))
-	if err == nil || !strings.Contains(err.Error(), "insufficient stock") {
-		t.Fatalf("err = %v, want 'insufficient stock' (moonshine minted at qty 0)", err)
+	if err == nil || !strings.Contains(err.Error(), "no moonshine free to sell") {
+		t.Fatalf("err = %v, want 'no moonshine free to sell' (moonshine minted at qty 0)", err)
 	}
 }
 
@@ -812,7 +812,7 @@ func TestSceneQuoteCreate_ServiceItem_SkipsStockGate(t *testing.T) {
 
 	// Control: a non-service item at 0 stock still hits the stock gate.
 	_, err = w.Send(sim.SceneQuoteCreate("hannah", []sim.QuoteLineInput{{ItemName: "ale", Qty: 1}}, 2, false, "", nil, at))
-	if err == nil || !strings.Contains(err.Error(), "insufficient stock") {
-		t.Fatalf("non-service item at 0 stock must reject with insufficient stock, got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "no ale free to sell") {
+		t.Fatalf("non-service item at 0 stock must reject as nothing free to sell, got %v", err)
 	}
 }

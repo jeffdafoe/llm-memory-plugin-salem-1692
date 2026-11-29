@@ -256,6 +256,9 @@ func SceneQuoteCreate(
 			if effectiveConsumers == 0 {
 				effectiveConsumers = 1
 			}
+			// A good the seller makes to order needs no stock to quote: the buyer
+			// pays now and the take mints a commission order he forges after.
+			commission := quoteCommissionable(w, seller, resolvedLines, consumeNow)
 			for _, ln := range resolvedLines {
 				// Overflow guard: Qty * effectiveConsumers must fit in int.
 				// Inputs are capped at MaxSceneQuoteQty (MaxInt32), so on a
@@ -272,7 +275,7 @@ func SceneQuoteCreate(
 				// not stock) so they skip the stock check. A bundle can't hold
 				// one (rejected above), so this only fires for a single-item
 				// service quote, preserving prior behavior.
-				if itemHasCapability(w, ln.ItemKind, "service") {
+				if itemHasCapability(w, ln.ItemKind, "service") || commission {
 					continue
 				}
 				// Coverage is on-hand MINUS goods earmarked for a Ready order
@@ -284,6 +287,14 @@ func SceneQuoteCreate(
 				// (previously create gated on raw Inventory and could mint a
 				// born-dead lot).
 				if coverable, reserved := sellerCoverableStock(w, seller, ln.ItemKind); coverable < needed {
+					// "Quote a smaller quantity" is no way out when nothing is free
+					// to sell; say so, or the seller retries the same call.
+					if coverable <= 0 {
+						return nil, fmt.Errorf(
+							"you have no %s free to sell (have %d, reserved %d) — you cannot offer it until you have some.",
+							ln.ItemKind, seller.Inventory[ln.ItemKind], reserved,
+						)
+					}
 					return nil, fmt.Errorf(
 						"insufficient stock (have %d %s, reserved %d, need %d) — quote a smaller quantity before posting.",
 						seller.Inventory[ln.ItemKind], ln.ItemKind, reserved, needed,

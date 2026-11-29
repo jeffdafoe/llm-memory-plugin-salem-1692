@@ -1423,7 +1423,11 @@ func runPayWithItemFastPath(
 				)
 			}
 		}
-	} else if !itemHasCapability(w, kind, "service") {
+	} else if !itemHasCapability(w, kind, "service") && !quoteCommissionable(w, seller, deliverLines, entryConsumeNow) {
+		// A commissionable take skips the stock check: commitPayTransfer's
+		// isCommissionOrder arm mints the order the seller forges after. The
+		// buyer's disposition decides it — a consume-now take of a good not yet
+		// made still needs stock.
 		// sellerCoverableStock (LLM-409): on-hand minus goods earmarked for a
 		// Ready order — the shared coverage predicate.
 		available, reserved := sellerCoverableStock(w, seller, kind)
@@ -3386,6 +3390,24 @@ func isCommissionOrder(w *World, seller *Actor, entry *PayLedgerEntry) bool {
 	needed := entry.Qty * effConsumers
 	have := seller.Inventory[kind] - outstandingReadyOrderQty(w, seller.ID, kind)
 	return have < needed
+}
+
+// quoteCommissionable reports whether a seller's quote (the `sell` tool) may
+// stand without the stock to cover it, because a take of it would mint a
+// commission order: the seller-posted mirror of isCommissionOrder. The sale cue
+// tells a maker with an empty shelf to call sell for a good he makes to order
+// (LLM-619), so quote create, the quote-take fast path and the coverage
+// reconcile must all waive stock for exactly the goods accept waives it for —
+// otherwise the cue sends the seller into a tool that refuses him every time.
+//
+// A quote is always coin-priced and never a gift, so those terms are fixed. A
+// bundle is never a commission: commitPayTransfer settles bundles before its
+// commission arm and would try to hand over goods that do not exist.
+func quoteCommissionable(w *World, seller *Actor, lines []QuoteLine, consumeNow bool) bool {
+	if seller == nil || len(lines) != 1 {
+		return false
+	}
+	return CommissionableOffer(w.Recipes, w.ItemKinds, seller.RestockPolicy, lines[0].ItemKind, false, consumeNow, false)
 }
 
 // depositChargeForEntry returns the coins to move buyer→seller at accept. For a
