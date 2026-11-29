@@ -40,6 +40,7 @@ const TESTS := [
     "_test_give_checks_the_purse",
     "_test_give_follows_the_roster",
     "_test_every_glyph_is_in_the_font",
+    "_test_make_to_order_quote",
 ]
 
 var _checks := 0
@@ -793,3 +794,34 @@ static func _string_literals(src: String) -> Array:
                 break
             i += 1
     return out
+
+
+## LLM-1041: a lot the seller has yet to make says so before the player pays,
+## is always taken home, and a commissioned answer writes the receipt.
+func _test_make_to_order_quote() -> void:
+    var sent := []
+    var p := _panel(sent)
+    var shovel := {"quote_id": 21, "seller": "Ezekiel Crane", "item": "shovel", "qty": 2, "amount": 14,
+        "consume_now": false, "make_to_order": true, "targeted": true,
+        "lines": [{"item": "shovel", "display_label": "Shovel", "qty": 2}]}
+    _check("sub says pay now, yours when ready", p.quote_sub(shovel),
+        "from Ezekiel Crane · made to order · pay now, yours when ready · for you")
+    _check("button orders", p.quote_button_text(shovel), "Order — 14 coins")
+    var bread := {"quote_id": 22, "seller": "Hannah Boggs", "item": "bread", "qty": 1, "amount": 3,
+        "consume_now": false, "make_to_order": true, "lines": [{"item": "bread", "qty": 1}]}
+    p.eat_here = true
+    _check("a good still to be made is taken home", p.take_body(bread)["consume_now"], false)
+    var receipts := []
+    p.commissioned.connect(func(s: String, w: String): receipts.append([s, w]))
+    p.open()
+    p._on_take(shovel)
+    p._on_pay_response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(),
+        JSON.stringify({"ledger_id": 5, "state": "accepted", "fast_path": true, "commissioned": true}).to_utf8_buffer())
+    _check("commissioned receipt", receipts, [["Ezekiel Crane", "2× Shovel"]])
+    p.open()
+    p._on_take(STEW_QUOTE)
+    p._on_pay_response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), _ok("accepted"))
+    _check("a stocked take writes no receipt", receipts.size(), 1)
+    _free(p)
+    _done()
+

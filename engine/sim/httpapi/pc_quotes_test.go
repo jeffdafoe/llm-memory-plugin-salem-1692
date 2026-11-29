@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -201,5 +202,30 @@ func TestHandlePCQuotes_NoPCEmpty(t *testing.T) {
 	}
 	if got := rec.Body.String(); got != "{\"quotes\":[]}\n" && got != "{\"quotes\":[]}" {
 		t.Errorf("body = %q, want {\"quotes\":[]}", got)
+	}
+}
+
+// make_to_order reaches the Pay box so it can say "pay now, receive later"
+// before the player pays; a stocked lot carries false.
+func TestHandlePCQuotes_MakeToOrderFlag(t *testing.T) {
+	w := quotesWorld(t)
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		world.Quotes[1].MakeToOrder = true
+		return nil, nil
+	}}); err != nil {
+		t.Fatalf("mark quote 1: %v", err)
+	}
+	rec := get(t, NewServer(w, okAuth{}), "/api/village/pc/quotes")
+	var res pcQuotesResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if !strings.Contains(rec.Body.String(), `"make_to_order":true`) {
+		t.Errorf("body lacks make_to_order:true: %s", rec.Body.String())
+	}
+	for _, q := range res.Quotes {
+		if want := q.QuoteID == 1; q.MakeToOrder != want {
+			t.Errorf("quote %d make_to_order = %v, want %v", q.QuoteID, q.MakeToOrder, want)
+		}
 	}
 }
