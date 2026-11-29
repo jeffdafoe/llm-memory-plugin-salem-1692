@@ -20,6 +20,9 @@ func TestSortMigrations(t *testing.T) {
 		"LLM-19-door-note_up.sql",
 		"LLM-259-labor-contract-persistence_up.sql",
 		"LLM-968o-painted-wood_up.sql",
+		// Width boundary: compared as integers, 8 digits sorts before 9.
+		"LLM-100000000-nine-digits_up.sql",
+		"LLM-99999999-eight-digits_up.sql",
 	}
 	want := []string{
 		"LLM-19-door-note_up.sql",
@@ -31,12 +34,21 @@ func TestSortMigrations(t *testing.T) {
 		"LLM-968q-painted-debris_up.sql",
 		"LLM-1005-actor-farm-tools-worn_up.sql",
 		"LLM-1042-snapshot-hot-updates_up.sql",
+		"LLM-99999999-eight-digits_up.sql",
+		"LLM-100000000-nine-digits_up.sql",
 	}
 	if err := sortMigrations(names); err != nil {
 		t.Fatalf("sortMigrations: %v", err)
 	}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("order:\n got %v\nwant %v", names, want)
+	}
+}
+
+// TestSortMigrationsEmpty checks an empty list is fine (schema.sql alone).
+func TestSortMigrationsEmpty(t *testing.T) {
+	if err := sortMigrations(nil); err != nil {
+		t.Fatalf("sortMigrations(nil): %v", err)
 	}
 }
 

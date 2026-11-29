@@ -3,8 +3,11 @@
 -- Recreates the twenty btree (snapshot_gen) indexes with their original
 -- names and resets fillfactor on the twenty-one snapshot tables (the up also
 -- set it on pc_story_mission, which never had the index). Convergent.
+-- lock_timeout for the same reason as the up.
 
 BEGIN;
+
+SET LOCAL lock_timeout = '10s';
 
 CREATE INDEX IF NOT EXISTS idx_actor_snapshot_gen                 ON actor                 (snapshot_gen);
 CREATE INDEX IF NOT EXISTS idx_actor_attribute_snapshot_gen       ON actor_attribute       (snapshot_gen);

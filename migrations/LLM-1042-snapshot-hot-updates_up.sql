@@ -16,8 +16,9 @@
 -- 2. fillfactor 50. One checkpoint rewrites every row of a page inside one
 --    transaction, so the page needs room for two versions of its rows for
 --    the new versions to stay on it (HOT needs the same page). The setting
---    applies to new pages; the checkpoint rewrites every row each minute, so
---    the tables settle at the new density on their own, no VACUUM FULL.
+--    does not rewrite existing pages; it applies as tuples move and space is
+--    reused. In the test the tables reached it without a VACUUM FULL, because
+--    every row is rewritten each minute.
 --    pc_story_mission gets it too: it is a snapshot table with the same
 --    rewrite pattern, already HOT only because it fits in one page today.
 --
@@ -25,8 +26,14 @@
 -- checkpoint rounds): WAL 75 MB -> 20 MB, HOT 0% -> 98%.
 --
 -- Convergent: IF EXISTS, and setting fillfactor twice is harmless.
+--
+-- DROP INDEX and ALTER TABLE take ACCESS EXCLUSIVE locks held to COMMIT. The
+-- deploy stops the engine first, but another session could still hold a lock,
+-- so lock_timeout fails the migration instead of hanging the deploy.
 
 BEGIN;
+
+SET LOCAL lock_timeout = '10s';
 
 DROP INDEX IF EXISTS idx_actor_snapshot_gen;
 DROP INDEX IF EXISTS idx_actor_attribute_snapshot_gen;

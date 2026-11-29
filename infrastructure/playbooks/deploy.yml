@@ -179,9 +179,9 @@
           {%- set keyed = [] -%}
           {%- for f in dryrun_migration_files.files -%}
           {%- set name = f.path | basename -%}
-          {%- set _ = keyed.append({'key': '%08d' | format(name | regex_replace('^LLM-([0-9]+).*$', '\\1') | int) ~ '|' ~ name, 'path': f.path}) -%}
+          {%- set _ = keyed.append({'ticket': name | regex_replace('^LLM-([0-9]+).*$', '\\1') | int, 'name': name, 'path': f.path}) -%}
           {%- endfor -%}
-          {{ keyed | sort(attribute='key', case_sensitive=true) }}
+          {{ keyed | sort(attribute='ticket,name', case_sensitive=true) }}
       when:
         - run_migrations | default(false) | bool
         - (engine_was_running | default({})).rc | default(1) == 0
@@ -454,9 +454,17 @@
     # (LLM-1042 < LLM-259), so on a fresh database a new migration ran before
     # the older migrations it builds on. The name tie-break keeps the
     # same-ticket follow-up convention: LLM-675-shop-damage before
-    # LLM-675b-debris-heap ('-' sorts before 'b'). The key is the number
-    # zero-padded to 8 digits, then '|', then the name, compared byte by byte.
-    # engine/sim/repo/pg/integration_test.go (upMigrations) uses the same order.
+    # LLM-675b-debris-heap ('-' sorts before 'b'). The ticket is compared as an
+    # integer (no width limit), the name byte by byte.
+    # engine/sim/repo/pg/integration_test.go (sortMigrations) uses the same
+    # order and the same name rule.
+    #
+    # Convention this sets: a migration that builds on another migration must
+    # have a higher ticket number, or the same ticket with a later suffix
+    # (LLM-675b after LLM-675). Ticket numbers are not dependency declarations:
+    # an older ticket whose migration needs a newer ticket's migration must
+    # name its file to sort after that one. The pg harness replays every
+    # migration in this order on a fresh database, so CI catches a violation.
     - name: Check every migration is named LLM-<ticket>
       assert:
         that: migration_files.files | map(attribute='path') | map('basename') | reject('match', 'LLM-[0-9]+[^0-9]') | list | length == 0
@@ -469,9 +477,9 @@
           {%- set keyed = [] -%}
           {%- for f in migration_files.files -%}
           {%- set name = f.path | basename -%}
-          {%- set _ = keyed.append({'key': '%08d' | format(name | regex_replace('^LLM-([0-9]+).*$', '\\1') | int) ~ '|' ~ name, 'path': f.path}) -%}
+          {%- set _ = keyed.append({'ticket': name | regex_replace('^LLM-([0-9]+).*$', '\\1') | int, 'name': name, 'path': f.path}) -%}
           {%- endfor -%}
-          {{ keyed | sort(attribute='key', case_sensitive=true) }}
+          {{ keyed | sort(attribute='ticket,name', case_sensitive=true) }}
 
     - name: Check which migrations have been applied
       shell: |
