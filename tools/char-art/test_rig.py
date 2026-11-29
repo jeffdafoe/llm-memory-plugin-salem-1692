@@ -88,6 +88,25 @@ class CheckPackTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             CP.cut(Image.new("RGBA", (4, 8)), 0, 8)     # narrower than a cell
 
+    def test_pieces_counts_separate_parts(self):
+        import check_pack as CP
+        im = Image.new("RGBA", (10, 10))
+        for x, y in ((1, 1), (2, 1), (2, 2), (7, 7)):
+            im.putpixel((x, y), (0, 0, 0, 255))
+        self.assertEqual(CP.pieces(im), [3, 1])
+        im.putpixel((3, 3), (0, 0, 0, 255))      # diagonal only: still apart
+        self.assertEqual(CP.pieces(im), [3, 1, 1])
+
+    def test_south_kneel_holds_together(self):
+        # The raised forearms cut the neck; with the head at standing height
+        # it floated clear of the body in every outfit.
+        import check_pack as CP
+        import preview as V
+        import work_poses as W
+        pose = W.ANIMATIONS["kneel"][0]("south")[0][0]
+        for outfit, fig in ((V.OUTFIT, "straight"), (V.WOMAN, "curved")):
+            self.assertEqual(len(CP.pieces(V.character(pose, outfit, fig))), 1, fig)
+
     def test_tool_radius_is_symmetric_about_a_fractional_point(self):
         import check_pack as CP
         # x = 10.9: pixel 12 (centre 12.5) is 1.6 px away and counts; pixel 8

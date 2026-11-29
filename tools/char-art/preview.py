@@ -65,6 +65,12 @@ OUTFIT = {"body": {"skin": 1}, "stockings": {"c3": 2}, "shoes": {"c4": 37}, "bre
           "shirt": {"c4": 25}, "waistcoat": {"c3": 29}, "hair": {"hair": 37}}
 
 
+# A plain 1692 woman: linen shirt, slate petticoat, brown bodice (the
+# waistcoat until the bodice is painted), blue-grey stockings, dark shoes.
+WOMAN = {"body": {"skin": 1}, "stockings": {"c3": 2}, "shoes": {"c4": 37}, "shirt": {"c4": 25},
+         "skirt": {"c3": 3}, "waistcoat": {"c3": 33}, "hair": {"hair": 31}}
+
+
 def character(pose, outfit=OUTFIT, figure=None):
     import tools as T
     if figure is not None:

@@ -52,6 +52,32 @@ def near_opaque(alpha, x, y, radius=TOOL_RADIUS):
     return False
 
 
+def pieces(im):
+    """The sizes of im's separate opaque pieces (4-connected), largest first.
+    A dressed figure is one piece; two mean a part floats free of the body
+    (the south kneel's head once did, cut off by the raised forearms)."""
+    a = im.getchannel("A").load()
+    w, h = im.size
+    seen = set()
+    out = []
+    for y in range(h):
+        for x in range(w):
+            if not a[x, y] or (x, y) in seen:
+                continue
+            stack = [(x, y)]
+            seen.add((x, y))
+            n = 0
+            while stack:
+                cx, cy = stack.pop()
+                n += 1
+                for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
+                    if 0 <= nx < w and 0 <= ny < h and a[nx, ny] and (nx, ny) not in seen:
+                        seen.add((nx, ny))
+                        stack.append((nx, ny))
+            out.append(n)
+    return sorted(out, reverse=True)
+
+
 def sheet_for(entry, fig):
     return entry.get("curved", entry["sheet"]) if fig == "curved" else entry["sheet"]
 
@@ -96,6 +122,13 @@ def check(d):
                 if got.tobytes() != want.tobytes():
                     bad += 1
                     print("MISMATCH", name, i, fig)
+                # Every frame holds together dressed, in the man's outfit and
+                # in the woman's (skirt) outfit.
+                for label, im in (("man", got), ("woman", V.character(R.as_figure(pose, "straight"), V.WOMAN, fig))):
+                    parts = pieces(im)
+                    if len(parts) > 1:
+                        bad += 1
+                        print("FIGURE IN PIECES", label, name, i, fig, parts)
                 # The tool point is in body-cell px; the prop cell sits at
                 # (x, y) in the body cell.
                 pt = rig["points"][fig][name][i].get("tool")
