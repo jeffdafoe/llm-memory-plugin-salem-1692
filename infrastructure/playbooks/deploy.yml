@@ -163,6 +163,29 @@
         - run_migrations | default(false) | bool
         - (engine_was_running | default({})).rc | default(1) == 0
 
+    # Same order as "Order migrations by ticket number" below; see the comment there.
+    - name: Check every migration is named LLM-<ticket> (dry run)
+      assert:
+        that: dryrun_migration_files.files | map(attribute='path') | map('basename') | reject('match', 'LLM-[0-9]{1,9}[^0-9]') | list | length == 0
+        fail_msg: "Migration files must be named LLM-<ticket, 1-9 digits>-<slug>_up.sql: {{ dryrun_migration_files.files | map(attribute='path') | map('basename') | reject('match', 'LLM-[0-9]{1,9}[^0-9]') | list }}"
+        quiet: true
+      when:
+        - run_migrations | default(false) | bool
+        - (engine_was_running | default({})).rc | default(1) == 0
+
+    - name: Order migrations by ticket number (dry run)
+      set_fact:
+        dryrun_ordered_files: >-
+          {%- set keyed = [] -%}
+          {%- for f in dryrun_migration_files.files -%}
+          {%- set name = f.path | basename -%}
+          {%- set _ = keyed.append({'ticket': name | regex_replace('^LLM-([0-9]+).*$', '\\1') | int, 'name': name, 'path': f.path}) -%}
+          {%- endfor -%}
+          {{ keyed | sort(attribute='ticket,name', case_sensitive=true) }}
+      when:
+        - run_migrations | default(false) | bool
+        - (engine_was_running | default({})).rc | default(1) == 0
+
     - name: Check which migrations have been applied (dry run)
       shell: |
         sudo -u postgres psql -d {{ database_name }} -t -A -c "SELECT migration_name FROM migrations_applied;"
@@ -174,7 +197,7 @@
 
     - name: Determine pending migrations to dry-run
       set_fact:
-        dryrun_pending: "{{ dryrun_migration_files.files | sort(attribute='path') | rejectattr('path', 'search', '/(' + (dryrun_applied.stdout_lines | map('regex_escape') | join('|')) + ')_up[.]sql$') | list if (dryrun_applied.stdout_lines | default([])) | length > 0 else (dryrun_migration_files.files | default([])) | sort(attribute='path') }}"
+        dryrun_pending: "{{ dryrun_ordered_files | rejectattr('path', 'search', '/(' + (dryrun_applied.stdout_lines | map('regex_escape') | join('|')) + ')_up[.]sql$') | list if (dryrun_applied.stdout_lines | default([])) | length > 0 else dryrun_ordered_files }}"
       when:
         - run_migrations | default(false) | bool
         - (engine_was_running | default({})).rc | default(1) == 0
@@ -426,6 +449,39 @@
         patterns: "*_up.sql"
       register: migration_files
 
+    # Apply order is the ticket number, then the file name (LLM-1042). A plain
+    # name sort put every 4-digit ticket before the 2- and 3-digit ones
+    # (LLM-1042 < LLM-259), so on a fresh database a new migration ran before
+    # the older migrations it builds on. The name tie-break keeps the
+    # same-ticket follow-up convention: LLM-675-shop-damage before
+    # LLM-675b-debris-heap ('-' sorts before 'b'). The ticket is compared as an
+    # integer, the name byte by byte. A ticket number is 1 to 9 digits, so
+    # Ansible and Go (strconv.Atoi) read every accepted name the same way.
+    # engine/sim/repo/pg/integration_test.go (sortMigrations) uses the same
+    # order and the same name rule.
+    #
+    # Convention this sets: a migration that builds on another migration must
+    # have a higher ticket number, or the same ticket with a later suffix
+    # (LLM-675b after LLM-675). Ticket numbers are not dependency declarations:
+    # an older ticket whose migration needs a newer ticket's migration must
+    # name its file to sort after that one. The pg harness replays every
+    # migration in this order on a fresh database, so CI catches a violation.
+    - name: Check every migration is named LLM-<ticket>
+      assert:
+        that: migration_files.files | map(attribute='path') | map('basename') | reject('match', 'LLM-[0-9]{1,9}[^0-9]') | list | length == 0
+        fail_msg: "Migration files must be named LLM-<ticket, 1-9 digits>-<slug>_up.sql: {{ migration_files.files | map(attribute='path') | map('basename') | reject('match', 'LLM-[0-9]{1,9}[^0-9]') | list }}"
+        quiet: true
+
+    - name: Order migrations by ticket number
+      set_fact:
+        ordered_migration_files: >-
+          {%- set keyed = [] -%}
+          {%- for f in migration_files.files -%}
+          {%- set name = f.path | basename -%}
+          {%- set _ = keyed.append({'ticket': name | regex_replace('^LLM-([0-9]+).*$', '\\1') | int, 'name': name, 'path': f.path}) -%}
+          {%- endfor -%}
+          {{ keyed | sort(attribute='ticket,name', case_sensitive=true) }}
+
     - name: Check which migrations have been applied
       shell: |
         sudo -u postgres psql -d {{ database_name }} -t -A -c "SELECT migration_name FROM migrations_applied;"
@@ -443,7 +499,7 @@
     # written as a class to avoid backslash-escaping through YAML/Jinja.
     - name: Determine pending migrations
       set_fact:
-        pending_migrations: "{{ migration_files.files | sort(attribute='path') | rejectattr('path', 'search', '/(' + (applied_list | map('regex_escape') | join('|')) + ')_up[.]sql$') | list if applied_list | length > 0 else migration_files.files | sort(attribute='path') }}"
+        pending_migrations: "{{ ordered_migration_files | rejectattr('path', 'search', '/(' + (applied_list | map('regex_escape') | join('|')) + ')_up[.]sql$') | list if applied_list | length > 0 else ordered_migration_files }}"
 
     - name: Display migration status
       debug:
