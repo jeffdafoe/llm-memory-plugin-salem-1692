@@ -32,10 +32,13 @@ def coif(pose):
     c = R.Canvas()
     c.fill(m, R.ramp3("c4"), 2.0, 1.4)
     if pose.facing != "north":
-        # A darker seam just behind the front edge, so it reads as a cap's
-        # turned-back border and not as hair.
-        edge = ImageChops.subtract(R.grow(face, 1.4), face)
-        c.img.paste(R.ramp3("c4")[2] + (255,), (0, 0), ImageChops.multiply(edge, m))
+        # The linen's turned-back edge framing the face: a light rim at the
+        # face, then a darker seam behind it, so it reads as a cap's border
+        # and not as a smooth dome.
+        rim = ImageChops.subtract(R.grow(face, 1.0), face)
+        seam = ImageChops.subtract(R.grow(face, 2.4), R.grow(face, 1.0))
+        c.img.paste(R.ramp3("c4")[0] + (255,), (0, 0), ImageChops.multiply(rim, m))
+        c.img.paste(R.ramp3("c4")[2] + (255,), (0, 0), ImageChops.multiply(seam, m))
     return R.finish(c.img, R.SLOTS["c4"] + [R.OUTLINE], R.darkest("c4"))
 
 
@@ -45,7 +48,8 @@ def spectacles(pose):
     if pose.facing == "north":
         return img
     px = img.load()
-    frame = R.SLOTS["tool_metal"][3] + (255,)
+    # The darkest iron step, so the frames read as iron and not as pale marks.
+    frame = R.SLOTS["tool_metal"][4] + (255,)
     hx, hy = round(pose.j["head"][0]), round(pose.j["head"][1])
 
     def ring(x0, y0):

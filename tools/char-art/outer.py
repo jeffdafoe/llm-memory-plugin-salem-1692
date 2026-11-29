@@ -32,7 +32,11 @@ def _paint(masks, pose, slot="c3"):
     c = R.Canvas()
     cover = _hands_cover(pose)
     for m in masks:
-        c.fill(ImageChops.subtract(m, cover), R.ramp3(slot), 2.4, 1.2)
+        if isinstance(m, tuple):
+            # ("dark", mask): a seam drawn flat in the shade colour.
+            c.img.paste(R.ramp3(slot)[2] + (255,), (0, 0), ImageChops.subtract(m[1], cover))
+        else:
+            c.fill(ImageChops.subtract(m, cover), R.ramp3(slot), 2.4, 1.2)
     return R.finish(c.img, R.SLOTS[slot] + [R.OUTLINE], R.darkest(slot))
 
 
@@ -65,8 +69,15 @@ def cloak(pose):
             masks.append(panel)
     elif pose.facing == "north":
         back = R.Canvas.mask()
-        R.poly(back, [(ch[0] - 12.6, ch[1] - 2.0), (ch[0] + 12.6, ch[1] - 2.0), (p[0] + 15.0, hem), (p[0] - 15.0, hem)])
+        # The hem's corners taken in, so the lower edge is not a hard line.
+        R.poly(back, [(ch[0] - 12.6, ch[1] - 2.0), (ch[0] + 12.6, ch[1] - 2.0), (p[0] + 15.0, hem - 2.0),
+                      (p[0] + 13.4, hem), (p[0] - 13.4, hem), (p[0] - 15.0, hem - 2.0)])
         masks.append(back)
+        # A centre seam down the back, in the shade colour.
+        seam = R.Canvas.mask()
+        R.poly(seam, [(ch[0] - 0.5, ch[1] + 3.0), (ch[0] + 0.5, ch[1] + 3.0), (p[0] + 0.5, hem - 1.0),
+                      (p[0] - 0.5, hem - 1.0)])
+        masks.append(("dark", seam))
     else:
         side = R.Canvas.mask()
         # Back far enough to take in the far arm's swing behind the back.
@@ -84,16 +95,19 @@ def cape(pose):
     ch = j["chest"]
     pts = [(ch[0] - 3.4, ch[1] - 3.0), (ch[0] + 3.4, ch[1] - 3.0)]
     if pose.facing == "east":
-        for s in ("l",):
-            pts += [(j["sh_" + s][0] + 3.0, j["sh_" + s][1]), (j["el_" + s][0] + 2.6, j["el_" + s][1] + 1.0),
-                    (j["el_" + s][0] - 4.0, j["el_" + s][1] + 1.0)]
-        pts += [(ch[0] - 7.0, ch[1] - 1.0), (ch[0] - 7.4, ch[1] + 8.0), (ch[0] + 5.0, ch[1] + 7.0)]
+        sh, el = j["sh_l"], j["el_l"]
+        mid = (sh[0] + (el[0] - sh[0]) * 0.6, sh[1] + (el[1] - sh[1]) * 0.6)
+        pts += [(sh[0] + 3.0, sh[1]), (mid[0] + 2.6, mid[1]), (mid[0] - 4.0, mid[1])]
+        pts += [(ch[0] - 7.0, ch[1] - 1.0), (ch[0] - 7.4, ch[1] + 5.0), (ch[0] + 5.0, ch[1] + 4.6)]
     else:
+        # To the upper arm, its lower edge well above the waist: a shoulder
+        # cape, not a second body layer.
         for s in ("l", "r"):
             out = 1 if j["sh_" + s][0] > ch[0] else -1
-            pts += [(j["sh_" + s][0] + out * 2.6, j["sh_" + s][1] + 0.5),
-                    (j["el_" + s][0] + out * 2.4, j["el_" + s][1] + 0.5)]
-        pts.append((ch[0], ch[1] + 10.0))
+            sh, el = j["sh_" + s], j["el_" + s]
+            mid = (sh[0] + (el[0] - sh[0]) * 0.6, sh[1] + (el[1] - sh[1]) * 0.6)
+            pts += [(sh[0] + out * 2.6, sh[1] + 0.5), (mid[0] + out * 2.4, mid[1])]
+        pts.append((ch[0], ch[1] + 6.0))
     m = R.Canvas.mask()
     R.poly(m, L.hull(pts))
     if pose.facing == "south":
