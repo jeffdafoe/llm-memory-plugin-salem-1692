@@ -6,37 +6,66 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
-	"strconv"
 	"strings"
 )
 
 // farmer_wardrobe.go — what a player may wear (LLM-691). The character creator
-// dresses a player on the Mana Seed farmer base: it picks items from this
-// wardrobe, composes their layer sheets into a farmer_base layer list, and
-// sends it to pc/outfit. The client owns the composition (layer order, the
-// figure variants, a hat hiding the hair); this file owns what is allowed — the
-// sheets, the ramp slots each sheet is drawn in, and the colours each slot may
-// take — and ValidateFarmerOutfit holds a submitted list to it, so a player can
-// never point their sprite at an arbitrary sheet.
+// dresses a player on a paper-doll rig: it picks items from this wardrobe,
+// composes their layer sheets into a layer list, and sends it to pc/outfit.
+// The client owns the composition (layer order, the figure variants, an item's
+// fixed ramps); this file owns what is allowed — the sheets, the ramp slots
+// each sheet is drawn in, and the colours each slot may take — and
+// ValidateFarmerOutfit holds a submitted list to it, so a player can never
+// point their sprite at an arbitrary sheet.
 //
-// The wardrobe is the pack's clothing with the most modern pieces left out:
-// no shorts, tank tops, overalls, sandals, shades or cowboy hats. Colours are the pack's
-// ramps filtered to natural dyes and natural hair colours; skin takes every
-// ramp.
+// Since LLM-966 the wardrobe is our own rig, "salem_base" (tools/char-art):
+// period pieces painted for 1692, their sheets packed into the client under
+// SalemSheetRoot. The Mana Seed farmer base it replaced is no longer offered;
+// the names (FarmerWardrobe, ValidateFarmerOutfit) stay until the farmer code
+// is removed (LLM-966 slice 5). Colours are the same palette-swap ramps the
+// farmer base used, filtered to natural dyes and natural hair colours; skin
+// takes every ramp.
 
-// FarmerSheetRoot is where the pack's farmer_base_sheets/ are served
-// (operator-managed, see shared/notes/codebase/salem/farmer-base-sprites).
-const FarmerSheetRoot = "/tilesets/mana-seed/farmer/sheets/"
+// SalemRig is the rig every outfit is drawn on (npc_sprite.rig).
+const SalemRig = "salem_base"
 
-// FarmerPackID is the tileset_pack row every farmer-base sprite belongs to.
-const FarmerPackID = "mana-seed-farmer"
+// SalemSheetRoot is where the client packs the rig's layer sheets
+// (client/assets/characters/layers/, written by tools/char-art/pack.py).
+const SalemSheetRoot = "res://assets/characters/layers/"
 
-// farmerCellSize is the farmer-base cell; a rig sprite's frame size.
-const farmerCellSize = 64
+// The rig's cell, its draw scale, and where its feet sit as a fraction of the
+// cell (rig.json: cell 128, ground row 88). A 128 px cell at scale 1 is the
+// size the farmer base's 64 px cell was at scale 2.
+const (
+	salemCellSize    = 128
+	salemRenderScale = 1.0
+	salemAnchorY     = 0.6875
+)
+
+// salemLayerOrder is the rig's layer stacking order, bottom to top
+// (tools/char-art layers.ORDER, the key order of rig.json's "layers"). A
+// layer's Order is its index here. TestWardrobe_MatchesThePack checks it
+// against the packed rig.json.
+var salemLayerOrder = []string{
+	"cloak_back", "body", "stockings", "shoes", "buckled_shoes", "breeches", "boots",
+	"cuffed_boots", "shirt", "belt", "skirt", "bodice", "waistcoat", "cloak", "cape",
+	"neckerchief", "gloves", "hair", "hair_cropped", "hair_bushy", "hair_bound",
+	"hair_bob", "hair_bob_fringe", "hair_long", "coif", "spectacles",
+	"hat_felt", "hat_soft", "hat_low", "hat_straw",
+}
+
+// salemSharedLayers are drawn once for both figures: the pack writes no
+// _curved sheet for them (rig.json gives no "curved").
+var salemSharedLayers = map[string]bool{
+	"hair": true, "hair_cropped": true, "hair_bushy": true, "hair_bound": true,
+	"hair_bob": true, "hair_bob_fringe": true, "coif": true, "spectacles": true,
+	"hat_felt": true, "hat_soft": true, "hat_low": true, "hat_straw": true,
+}
 
 // maxOutfitLayers caps a submitted layer list: one layer per category plus a
-// cloak's back half.
+// cloak's back half and its cape.
 const maxOutfitLayers = 16
 
 // ErrInvalidOutfit is returned by ValidateFarmerOutfit; the wrapped message
@@ -52,9 +81,9 @@ type FarmerWardrobeCategory struct {
 }
 
 // FarmerWardrobeLayer is one sheet of an item. Curved is the sheet for the
-// curved figure when the pack draws one; Behind draws the layer under the
-// body (the back half of a cloak). Order is the pack's layer number, the
-// stacking order of the non-behind layers.
+// curved figure when the rig draws one; Behind draws the layer under the body
+// (the back half of a cloak). Order is the layer's place in salemLayerOrder,
+// the stacking order of the non-behind layers.
 type FarmerWardrobeLayer struct {
 	Sheet  string `json:"sheet"`
 	Curved string `json:"curved,omitempty"`
@@ -62,19 +91,20 @@ type FarmerWardrobeLayer struct {
 	Order  int    `json:"order"`
 }
 
-// FarmerWardrobeItem is one choice in a category. Slots are the ramp slots its
-// sheets are drawn in, one colour each (every layer of the item takes the same
-// colours). HidesHair: the hat covers the hair, so the hair layer is left out.
-// Good is the item kind a player must hold to wear it (LLM-710); empty for
-// the free starter pieces.
+// FarmerWardrobeItem is one choice in a category. Slots are the ramp slots the
+// player colours, one colour each (every layer of the item takes the same
+// colours). Fixed are ramps the item always carries and the player does not
+// choose: an iron buckle or spectacle frame in the tool_metal ramp. Good is
+// the item kind a player must hold to wear it (LLM-710); empty for the free
+// starter pieces.
 type FarmerWardrobeItem struct {
-	ID        string                `json:"id"`
-	Category  string                `json:"category"`
-	Label     string                `json:"label"`
-	Layers    []FarmerWardrobeLayer `json:"layers"`
-	Slots     []string              `json:"slots"`
-	HidesHair bool                  `json:"hides_hair,omitempty"`
-	Good      ItemKind              `json:"good,omitempty"`
+	ID       string                `json:"id"`
+	Category string                `json:"category"`
+	Label    string                `json:"label"`
+	Layers   []FarmerWardrobeLayer `json:"layers"`
+	Slots    []string              `json:"slots"`
+	Fixed    map[string]int        `json:"fixed,omitempty"`
+	Good     ItemKind              `json:"good,omitempty"`
 }
 
 // FarmerDye is a dye good and the colours it unlocks, per ramp slot (LLM-710).
@@ -122,51 +152,50 @@ type FarmerWardrobe struct {
 var farmerWardrobeCategories = []FarmerWardrobeCategory{
 	{ID: "body", Label: "Body", Required: true},
 	{ID: "hair", Label: "Hair"},
-	{ID: "head", Label: "Hat"},
+	{ID: "head", Label: "Hat and coif"},
 	{ID: "shirt", Label: "Shirt"},
-	{ID: "over", Label: "Vest and suspenders"},
-	{ID: "neck", Label: "Cloak"},
-	{ID: "face", Label: "Glasses"},
-	{ID: "lower", Label: "Breeches and skirts"},
+	{ID: "over", Label: "Waistcoat and bodice"},
+	{ID: "belt", Label: "Belt"},
+	{ID: "neck", Label: "Cloak and neckerchief"},
+	{ID: "face", Label: "Spectacles"},
+	{ID: "lower", Label: "Breeches and skirt"},
 	{ID: "legs", Label: "Stockings"},
 	{ID: "feet", Label: "Shoes"},
 	{ID: "hands", Label: "Gloves"},
 }
 
-// farmerColours: skin takes all 18 pack ramps; hair, c3 and c4 keep the
-// natural ones (earth tones, greys, muted blues and greens — Jeff, 10-07).
+// farmerColours: skin takes all 18 ramps; hair, c3 and c4 keep the natural
+// ones (earth tones, greys, muted blues and greens — Jeff, 10-07). White hair
+// (hair 58), a muted tan (c3 48) and charcoal (c4 59) are our own ramps
+// (LLM-966, client FarmerPalettes), all undyed.
 var farmerColours = map[string][]int{
 	"skin": {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17},
-	"hair": {0, 1, 2, 3, 4, 5, 7, 16, 17, 19, 22, 23, 24, 26, 27, 29, 30, 31, 34, 36, 37, 39, 43, 45, 50, 53},
-	"c3":   {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 14, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 32, 34, 35, 43, 47},
-	"c4":   {0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 13, 14, 15, 16, 17, 19, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 40, 51, 52, 57},
+	"hair": {0, 1, 2, 3, 4, 5, 7, 16, 17, 19, 22, 23, 24, 26, 27, 29, 30, 31, 34, 36, 37, 39, 43, 45, 50, 53, 58},
+	"c3":   {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 14, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 32, 34, 35, 43, 47, 48},
+	"c4":   {0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 13, 14, 15, 16, 17, 19, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 40, 51, 52, 57, 59},
 }
 
-// wardrobeItem builds an item from pack file names (relative to
-// FarmerSheetRoot). A file name with a "|" names its curved variant after it;
-// a leading "<" marks a behind layer.
-func wardrobeItem(category, id, label string, slots []string, files ...string) FarmerWardrobeItem {
+// wardrobeItem builds an item from rig layer names (salemLayerOrder). A
+// leading "<" marks a behind layer. Each layer names its curved sheet unless
+// the rig draws it once for both figures.
+func wardrobeItem(category, id, label string, slots []string, layers ...string) FarmerWardrobeItem {
 	item := FarmerWardrobeItem{ID: id, Category: category, Label: label, Slots: slots}
-	for _, f := range files {
+	for _, name := range layers {
 		var layer FarmerWardrobeLayer
-		if strings.HasPrefix(f, "<") {
+		if strings.HasPrefix(name, "<") {
 			layer.Behind = true
-			f = f[1:]
+			name = name[1:]
 		}
-		plain, curved, _ := strings.Cut(f, "|")
-		layer.Sheet = FarmerSheetRoot + plain
-		if curved != "" {
-			layer.Curved = FarmerSheetRoot + curved
+		layer.Order = slices.Index(salemLayerOrder, name)
+		if layer.Order < 0 {
+			panic("sim/farmer_wardrobe: " + name + " is not a rig layer")
 		}
-		layer.Order, _ = strconv.Atoi(plain[:2])
+		layer.Sheet = SalemSheetRoot + name + ".png"
+		if !salemSharedLayers[name] {
+			layer.Curved = SalemSheetRoot + name + "_curved.png"
+		}
 		item.Layers = append(item.Layers, layer)
 	}
-	return item
-}
-
-// hidesHair marks a hat the pack draws over the whole head (an "_e" sheet).
-func hidesHair(item FarmerWardrobeItem) FarmerWardrobeItem {
-	item.HidesHair = true
 	return item
 }
 
@@ -175,6 +204,19 @@ func sold(kind ItemKind, item FarmerWardrobeItem) FarmerWardrobeItem {
 	item.Good = kind
 	return item
 }
+
+// fixed gives an item ramps the player does not choose.
+func fixed(ramps map[string]int, item FarmerWardrobeItem) FarmerWardrobeItem {
+	item.Fixed = ramps
+	return item
+}
+
+// The iron of a buckle, and the finer wire of a spectacle frame (the
+// tool_metal ramps the rig's review renders were judged in).
+var (
+	ironBuckle = map[string]int{"tool_metal": 1}
+	wireFrame  = map[string]int{"tool_metal": 3}
+)
 
 // farmerDyes split the cloth colours (c3, c4) into dye families (LLM-710).
 // Every colour in farmerColours that no dye names is undyed — greys, browns,
@@ -208,66 +250,60 @@ var dyeFor = func() map[string]map[int]ItemKind {
 }()
 
 var (
-	slotsSkin   = []string{"skin"}
-	slotsHair   = []string{"hair"}
-	slotsC3     = []string{"c3"}
-	slotsC4     = []string{"c4"}
-	slotsC4C3   = []string{"c4", "c3"}
-	slotsC4Hair = []string{"c4", "hair"}
+	slotsSkin = []string{"skin"}
+	slotsHair = []string{"hair"}
+	slotsC3   = []string{"c3"}
+	slotsC4   = []string{"c4"}
+	slotsC4C3 = []string{"c4", "c3"}
+	slotsNone = []string{}
 )
 
+// farmerWardrobeItems: each good keeps its item kind from LLM-710, worn as
+// the rig's nearest piece (the item kinds' labels follow, migration
+// LLM-966-wardrobe). The felt hat with the tall crown and the buckled shoes
+// are drawn for visitors and are not offered.
 var farmerWardrobeItems = []FarmerWardrobeItem{
-	wardrobeItem("body", "human", "Human", slotsSkin, "01body/fbas_01body_human_00.png"),
+	wardrobeItem("body", "human", "Human", slotsSkin, "body"),
 
-	wardrobeItem("hair", "afro", "Afro", slotsHair, "13hair/fbas_13hair_afro_00.png"),
-	wardrobeItem("hair", "afropuffs", "Puffs", slotsHair, "13hair/fbas_13hair_afropuffs_00.png"),
-	wardrobeItem("hair", "bob1", "Bob", slotsHair, "13hair/fbas_13hair_bob1_00.png"),
-	wardrobeItem("hair", "bob2", "Short bob", slotsHair, "13hair/fbas_13hair_bob2_00.png"),
-	wardrobeItem("hair", "bushy", "Bushy", slotsHair, "13hair/fbas_13hair_bushy_00.png"),
-	wardrobeItem("hair", "dapper", "Parted", slotsHair, "13hair/fbas_13hair_dapper_00.png"),
-	wardrobeItem("hair", "flattop", "Cropped", slotsHair, "13hair/fbas_13hair_flattop_00.png"),
-	wardrobeItem("hair", "longbound", "Long, bound", slotsHair, "13hair/fbas_13hair_longbound_00.png"),
-	wardrobeItem("hair", "longboundclasped", "Long, clasped", slotsC4Hair, "13hair/fbas_13hair_longboundclasped_00f.png"),
-	wardrobeItem("hair", "longlush", "Long, loose", slotsHair, "13hair/fbas_13hair_longlush_00.png"),
-	wardrobeItem("hair", "longwavy", "Long, wavy", slotsHair, "13hair/fbas_13hair_longwavy_00.png"),
-	wardrobeItem("hair", "ponytail1", "Tail", slotsHair, "13hair/fbas_13hair_ponytail1_00.png"),
-	wardrobeItem("hair", "topknot", "Topknot", slotsC4Hair, "13hair/fbas_13hair_topknot_00f.png"),
-	wardrobeItem("hair", "twintail", "Two tails", slotsHair, "13hair/fbas_13hair_twintail_00.png"),
-	wardrobeItem("hair", "twists", "Twists", slotsHair, "13hair/fbas_13hair_twists_00.png"),
+	wardrobeItem("hair", "collar", "Collar-length", slotsHair, "hair"),
+	wardrobeItem("hair", "cropped", "Cropped", slotsHair, "hair_cropped"),
+	wardrobeItem("hair", "bushy", "Bushy", slotsHair, "hair_bushy"),
+	wardrobeItem("hair", "bound", "Bound up", slotsHair, "hair_bound"),
+	wardrobeItem("hair", "bob", "Bob", slotsHair, "hair_bob"),
+	wardrobeItem("hair", "bob_fringe", "Bob with fringe", slotsHair, "hair_bob_fringe"),
+	wardrobeItem("hair", "long", "Long", slotsHair, "hair_long"),
 
-	sold("headscarf", hidesHair(wardrobeItem("head", "headscarf", "Headscarf", slotsC4, "14head/fbas_14head_headscarf_00b_e.png"))),
-	sold("straw_hat", wardrobeItem("head", "strawhat", "Straw hat", slotsC4C3, "14head/fbas_14head_strawhat_00d.png")),
-	sold("felt_hat", wardrobeItem("head", "floppyhat", "Felt hat", slotsC4C3, "14head/fbas_14head_floppyhat_00d.png")),
-	sold("brimmed_hat", wardrobeItem("head", "boaterhat", "Brimmed hat", slotsC4C3, "14head/fbas_14head_boaterhat_00d.png")),
+	sold("headscarf", wardrobeItem("head", "coif", "Coif", slotsC4, "coif")),
+	sold("felt_hat", wardrobeItem("head", "soft_hat", "Felt hat", slotsC4C3, "hat_soft")),
+	sold("brimmed_hat", wardrobeItem("head", "low_hat", "Brimmed hat", slotsC4C3, "hat_low")),
+	sold("straw_hat", wardrobeItem("head", "straw_hat", "Straw hat", slotsC4C3, "hat_straw")),
 
 	// The linen shirt is free to wear; the village's linen_shirt good is the
 	// working garment villagers wear out (LLM-710).
-	wardrobeItem("shirt", "longshirt", "Linen shirt", slotsC3, "05shrt/fbas_05shrt_longshirt_00a.png|05shrt/fbas_05shrt_longshirtboobs_00a.png"),
+	wardrobeItem("shirt", "shirt", "Linen shirt", slotsC4, "shirt"),
 
-	sold("vest", wardrobeItem("over", "vest", "Vest", slotsC3, "10outr/fbas_10outr_vest_00a.png")),
-	sold("suspenders", wardrobeItem("over", "suspenders", "Suspenders", slotsC3, "10outr/fbas_10outr_suspenders_00a.png")),
+	sold("vest", wardrobeItem("over", "waistcoat", "Waistcoat", slotsC3, "waistcoat")),
+	sold("long_dress", wardrobeItem("over", "bodice", "Bodice", slotsC3, "bodice")),
 
-	sold("spectacles", wardrobeItem("face", "glasses", "Spectacles", slotsC3, "12face/fbas_12face_glasses_00a.png")),
+	sold("suspenders", fixed(ironBuckle, wardrobeItem("belt", "belt", "Belt", slotsC3, "belt"))),
 
-	sold("cloak", wardrobeItem("neck", "cloakplain", "Cloak", slotsC4C3, "<00undr/fbas_00undr_cloakplain_00d.png", "11neck/fbas_11neck_cloakplain_00d.png")),
-	sold("mantled_cloak", wardrobeItem("neck", "cloakwithmantleplain", "Cloak and mantle", slotsC4, "<00undr/fbas_00undr_cloakwithmantleplain_00b.png", "11neck/fbas_11neck_cloakwithmantleplain_00b.png")),
-	sold("mantle", wardrobeItem("neck", "mantleplain", "Mantle", slotsC4, "11neck/fbas_11neck_mantleplain_00b.png")),
-	sold("scarf", wardrobeItem("neck", "scarf", "Scarf", slotsC4, "11neck/fbas_11neck_scarf_00b.png")),
+	sold("cloak", wardrobeItem("neck", "cloak", "Cloak", slotsC3, "<cloak_back", "cloak")),
+	sold("mantled_cloak", wardrobeItem("neck", "cloak_cape", "Cloak and cape", slotsC3, "<cloak_back", "cloak", "cape")),
+	sold("mantle", wardrobeItem("neck", "cape", "Cape", slotsC3, "cape")),
+	sold("scarf", wardrobeItem("neck", "neckerchief", "Neckerchief", slotsC4, "neckerchief")),
 
-	wardrobeItem("lower", "longpants", "Breeches", slotsC3, "04lwr1/fbas_04lwr1_longpants_00a.png"),
-	wardrobeItem("lower", "longskirt", "Long skirt", slotsC3, "08lwr3/fbas_08lwr3_longskirt_00a.png"),
-	sold("long_dress", wardrobeItem("lower", "longdress", "Long dress", slotsC3, "08lwr3/fbas_08lwr3_longdress_00a.png|08lwr3/fbas_08lwr3_longdressboobs_00a.png")),
-	sold("frilly_skirt", wardrobeItem("lower", "frillyskirt", "Frilly skirt", slotsC3, "08lwr3/fbas_08lwr3_frillyskirt_00a.png")),
-	sold("frilly_dress", wardrobeItem("lower", "frillydress", "Frilly dress", slotsC3, "08lwr3/fbas_08lwr3_frillydress_00a.png|08lwr3/fbas_08lwr3_frillydressboobs_00a.png")),
+	sold("spectacles", fixed(wireFrame, wardrobeItem("face", "spectacles", "Spectacles", slotsNone, "spectacles"))),
 
-	sold("knee_socks", wardrobeItem("legs", "sockshigh", "Knee socks", slotsC3, "02sock/fbas_02sock_sockshigh_00a.png")),
-	sold("stockings", wardrobeItem("legs", "stockings", "Stockings", slotsC3, "02sock/fbas_02sock_stockings_00a.png")),
+	wardrobeItem("lower", "breeches", "Breeches", slotsC3, "breeches"),
+	wardrobeItem("lower", "skirt", "Skirt", slotsC3, "skirt"),
 
-	sold("boots", wardrobeItem("feet", "boots", "Boots", slotsC3, "03fot1/fbas_03fot1_boots_00a.png")),
-	wardrobeItem("feet", "shoes", "Shoes", slotsC3, "03fot1/fbas_03fot1_shoes_00a.png"),
-	sold("cuffed_boots", wardrobeItem("feet", "cuffedboots", "Cuffed boots", slotsC3, "07fot2/fbas_07fot2_cuffedboots_00a.png")),
+	sold("stockings", wardrobeItem("legs", "stockings", "Stockings", slotsC3, "stockings")),
 
-	sold("gloves", wardrobeItem("hands", "gloves", "Gloves", slotsC3, "09hand/fbas_09hand_gloves_00a.png")),
+	wardrobeItem("feet", "shoes", "Shoes", slotsC4, "shoes"),
+	sold("boots", wardrobeItem("feet", "boots", "Boots", slotsC4, "boots")),
+	sold("cuffed_boots", wardrobeItem("feet", "cuffed_boots", "Cuffed boots", slotsC4, "cuffed_boots")),
+
+	sold("gloves", wardrobeItem("hands", "gloves", "Gloves", slotsC4, "gloves")),
 }
 
 // WardrobeGoods is every good the wardrobe sells: the sold pieces, then the
@@ -392,9 +428,10 @@ func OutfitGoods(layers json.RawMessage) []ItemKind {
 			out = append(out, kind)
 		}
 	}
-	for _, l := range parsed {
-		if ws, ok := wardrobeSheets[l.Sheet]; ok {
-			add(ws.item.Good)
+	worn, _ := resolveOutfit(parsed)
+	for i, l := range parsed {
+		if worn[i].item != nil {
+			add(worn[i].item.Good)
 		}
 		for slot, index := range l.Ramps {
 			add(dyeFor[slot][index])
@@ -405,21 +442,19 @@ func OutfitGoods(layers json.RawMessage) []ItemKind {
 
 // VisibleOutfit is what an outfit shows while its wearer holds only what held
 // reports (nil holds everything): a piece whose good is not held is left off,
-// a colour whose dye is not held falls back to farmerUndyed, and a hat that
-// covers the head leaves the hair off. Layers the wardrobe no longer knows are
-// kept as they are. The result is re-encoded; on a parse failure the input is
-// returned unchanged.
+// and a colour whose dye is not held falls back to farmerUndyed. Layers the
+// wardrobe does not know are kept as they are. The result is re-encoded; on a
+// parse failure the input is returned unchanged.
 func VisibleOutfit(layers json.RawMessage, held func(ItemKind) bool) json.RawMessage {
 	var parsed []outfitLayer
 	if err := json.Unmarshal(layers, &parsed); err != nil {
 		return layers
 	}
 	holds := func(kind ItemKind) bool { return kind == "" || held == nil || held(kind) }
+	worn, _ := resolveOutfit(parsed)
 	kept := make([]outfitLayer, 0, len(parsed))
-	hairHidden := false
-	for _, l := range parsed {
-		ws, known := wardrobeSheets[l.Sheet]
-		if known && !holds(ws.item.Good) {
+	for i, l := range parsed {
+		if worn[i].item != nil && !holds(worn[i].item.Good) {
 			continue
 		}
 		ramps := make(map[string]int, len(l.Ramps))
@@ -430,20 +465,7 @@ func VisibleOutfit(layers json.RawMessage, held func(ItemKind) bool) json.RawMes
 			ramps[slot] = index
 		}
 		l.Ramps = ramps
-		if known && ws.item.HidesHair {
-			hairHidden = true
-		}
 		kept = append(kept, l)
-	}
-	if hairHidden {
-		shown := kept[:0]
-		for _, l := range kept {
-			if ws, ok := wardrobeSheets[l.Sheet]; ok && ws.item.Category == "hair" {
-				continue
-			}
-			shown = append(shown, l)
-		}
-		kept = shown
 	}
 	out, err := json.Marshal(kept)
 	if err != nil {
@@ -452,28 +474,117 @@ func VisibleOutfit(layers json.RawMessage, held func(ItemKind) bool) json.RawMes
 	return out
 }
 
-// wardrobeSheet is one allowed sheet, resolved back to its item and layer.
+// wardrobeSheet is one layer of one item: where an outfit's sheet resolves to.
 type wardrobeSheet struct {
 	item  *FarmerWardrobeItem
 	layer FarmerWardrobeLayer
 	index int // the layer's position in item.Layers
 }
 
-var wardrobeSheets = func() map[string]wardrobeSheet {
-	out := make(map[string]wardrobeSheet)
+// wardrobeSheets maps each allowed sheet (either figure's) to every item layer
+// that draws it. Most sheets belong to one item; a cloak's two sheets are worn
+// by the cloak and by the cloak and cape, so which item an outfit wears is
+// decided by resolveOutfit from all of the sheets it wears in that category.
+var wardrobeSheets = func() map[string][]wardrobeSheet {
+	out := make(map[string][]wardrobeSheet)
 	for i := range farmerWardrobeItems {
 		item := &farmerWardrobeItems[i]
 		for j, layer := range item.Layers {
-			out[layer.Sheet] = wardrobeSheet{item: item, layer: layer, index: j}
+			ws := wardrobeSheet{item: item, layer: layer, index: j}
+			out[layer.Sheet] = append(out[layer.Sheet], ws)
 			if layer.Curved != "" {
-				out[layer.Curved] = wardrobeSheet{item: item, layer: layer, index: j}
+				out[layer.Curved] = append(out[layer.Curved], ws)
 			}
 		}
 	}
 	return out
 }()
 
-// outfitLayer is one entry of a farmer_base layer list (npc_sprite.layers).
+// resolveOutfit names the item layer each entry of an outfit is, by category:
+// the item worn in a category is the one whose layers are exactly the sheets
+// worn there. An entry whose sheet the wardrobe does not know, or whose
+// category does not resolve, is left zero (item nil), and err names the first
+// category that does not resolve: sheets of two items, or an item missing a
+// part. Every item that draws a sheet is in the same category
+// (TestPlayerWardrobe_Consistent), and no two items draw the same sheets.
+func resolveOutfit(layers []outfitLayer) ([]wardrobeSheet, error) {
+	out := make([]wardrobeSheet, len(layers))
+	// The categories in the order first worn, so err is deterministic.
+	var categories []string
+	byCategory := map[string][]int{}
+	for i, l := range layers {
+		candidates := wardrobeSheets[l.Sheet]
+		if len(candidates) == 0 {
+			continue
+		}
+		category := candidates[0].item.Category
+		if _, seen := byCategory[category]; !seen {
+			categories = append(categories, category)
+		}
+		byCategory[category] = append(byCategory[category], i)
+	}
+	var firstErr error
+	for _, category := range categories {
+		entries := byCategory[category]
+		// The items that draw every sheet worn in this category, and of those
+		// the one whose every layer is worn.
+		var smallest, exact *FarmerWardrobeItem
+		for i := range farmerWardrobeItems {
+			item := &farmerWardrobeItems[i]
+			if item.Category != category {
+				continue
+			}
+			covered := map[int]bool{}
+			drawsAll := true
+			for _, e := range entries {
+				j := itemLayerIndex(item, layers[e].Sheet)
+				if j < 0 {
+					drawsAll = false
+					break
+				}
+				covered[j] = true
+			}
+			if !drawsAll {
+				continue
+			}
+			if len(covered) == len(item.Layers) {
+				exact = item
+			}
+			if smallest == nil || len(item.Layers) < len(smallest.Layers) {
+				smallest = item
+			}
+		}
+		switch {
+		case exact != nil:
+			for _, e := range entries {
+				j := itemLayerIndex(exact, layers[e].Sheet)
+				out[e] = wardrobeSheet{item: exact, layer: exact.Layers[j], index: j}
+			}
+		case smallest == nil:
+			if firstErr == nil {
+				firstErr = fmt.Errorf("%w: two items in %q", ErrInvalidOutfit, category)
+			}
+		default:
+			if firstErr == nil {
+				firstErr = fmt.Errorf("%w: %q is missing a part", ErrInvalidOutfit, smallest.ID)
+			}
+		}
+	}
+	return out, firstErr
+}
+
+// itemLayerIndex is the index of the item's layer drawn by sheet (either
+// figure's), or -1.
+func itemLayerIndex(item *FarmerWardrobeItem, sheet string) int {
+	for j, layer := range item.Layers {
+		if layer.Sheet == sheet || (layer.Curved != "" && layer.Curved == sheet) {
+			return j
+		}
+	}
+	return -1
+}
+
+// outfitLayer is one entry of a rig sprite's layer list (npc_sprite.layers).
 type outfitLayer struct {
 	Sheet  string         `json:"sheet"`
 	Ramps  map[string]int `json:"ramps"`
@@ -482,9 +593,10 @@ type outfitLayer struct {
 
 // ValidateFarmerOutfit holds a submitted layer list to the wardrobe and returns
 // it re-encoded (unknown keys dropped). The body comes first; every sheet is a
-// wardrobe sheet worn once, with the item's behind flag; each category is worn
-// by one item; the front layers rise in the pack's layer order; and every
-// layer names exactly its item's ramp slots, each with an allowed colour.
+// wardrobe sheet worn once, with its layer's behind flag; each category is
+// worn by one whole item (resolveOutfit); the front layers rise in the rig's
+// layer order; and every layer names exactly its item's ramp slots, each with
+// an allowed colour, and its item's fixed ramps.
 func ValidateFarmerOutfit(raw json.RawMessage) (json.RawMessage, error) {
 	var layers []outfitLayer
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -495,18 +607,23 @@ func ValidateFarmerOutfit(raw json.RawMessage) (json.RawMessage, error) {
 	if len(layers) == 0 || len(layers) > maxOutfitLayers {
 		return nil, fmt.Errorf("%w: between 1 and %d layers", ErrInvalidOutfit, maxOutfitLayers)
 	}
+	for i, l := range layers {
+		if len(wardrobeSheets[l.Sheet]) == 0 {
+			return nil, fmt.Errorf("%w: layer %d: sheet %q is not in the wardrobe", ErrInvalidOutfit, i, l.Sheet)
+		}
+	}
+	worn, err := resolveOutfit(layers)
+	if err != nil {
+		return nil, err
+	}
 	seenSheets := make(map[string]bool, len(layers))
-	wornBy := make(map[string]string, len(layers))
 	// Per worn item: which of its layers came in, and the colours of the first
 	// one (every layer of an item takes the same colours).
 	itemLayers := make(map[string]map[int]bool, len(layers))
 	itemRamps := make(map[string]map[string]int, len(layers))
 	lastOrder := -1
 	for i, l := range layers {
-		ws, ok := wardrobeSheets[l.Sheet]
-		if !ok {
-			return nil, fmt.Errorf("%w: layer %d: sheet %q is not in the wardrobe", ErrInvalidOutfit, i, l.Sheet)
-		}
+		ws := worn[i]
 		if i == 0 && ws.item.Category != "body" {
 			return nil, fmt.Errorf("%w: the first layer must be the body", ErrInvalidOutfit)
 		}
@@ -514,10 +631,6 @@ func ValidateFarmerOutfit(raw json.RawMessage) (json.RawMessage, error) {
 			return nil, fmt.Errorf("%w: layer %d: sheet %q is worn twice", ErrInvalidOutfit, i, l.Sheet)
 		}
 		seenSheets[l.Sheet] = true
-		if prev, worn := wornBy[ws.item.Category]; worn && prev != ws.item.ID {
-			return nil, fmt.Errorf("%w: layer %d: two items in %q", ErrInvalidOutfit, i, ws.item.Category)
-		}
-		wornBy[ws.item.Category] = ws.item.ID
 		if l.Behind != ws.layer.Behind {
 			return nil, fmt.Errorf("%w: layer %d: behind must be %t", ErrInvalidOutfit, i, ws.layer.Behind)
 		}
@@ -527,13 +640,18 @@ func ValidateFarmerOutfit(raw json.RawMessage) (json.RawMessage, error) {
 			}
 			lastOrder = ws.layer.Order
 		}
-		if len(l.Ramps) != len(ws.item.Slots) {
-			return nil, fmt.Errorf("%w: layer %d: ramps must name %v", ErrInvalidOutfit, i, ws.item.Slots)
+		if len(l.Ramps) != len(ws.item.Slots)+len(ws.item.Fixed) {
+			return nil, fmt.Errorf("%w: layer %d: ramps must name %v and %v", ErrInvalidOutfit, i, ws.item.Slots, ws.item.Fixed)
+		}
+		for slot, want := range ws.item.Fixed {
+			if index, ok := l.Ramps[slot]; !ok || index != want {
+				return nil, fmt.Errorf("%w: layer %d: ramps must name %v and %v", ErrInvalidOutfit, i, ws.item.Slots, ws.item.Fixed)
+			}
 		}
 		for _, slot := range ws.item.Slots {
 			index, ok := l.Ramps[slot]
 			if !ok {
-				return nil, fmt.Errorf("%w: layer %d: ramps must name %v", ErrInvalidOutfit, i, ws.item.Slots)
+				return nil, fmt.Errorf("%w: layer %d: ramps must name %v and %v", ErrInvalidOutfit, i, ws.item.Slots, ws.item.Fixed)
 			}
 			if !containsInt(farmerColours[slot], index) {
 				return nil, fmt.Errorf("%w: layer %d: colour %d is not offered for %s", ErrInvalidOutfit, i, index, slot)
@@ -551,14 +669,6 @@ func ValidateFarmerOutfit(raw json.RawMessage) (json.RawMessage, error) {
 			if l.Ramps[slot] != index {
 				return nil, fmt.Errorf("%w: layer %d: every part of %q takes the same colours", ErrInvalidOutfit, i, ws.item.ID)
 			}
-		}
-	}
-	if _, ok := wornBy["body"]; !ok {
-		return nil, fmt.Errorf("%w: the body is required", ErrInvalidOutfit)
-	}
-	for _, id := range wornBy {
-		if item := wardrobeItemByID(id); item != nil && len(itemLayers[id]) != len(item.Layers) {
-			return nil, fmt.Errorf("%w: %q is missing a part", ErrInvalidOutfit, id)
 		}
 	}
 	out, err := json.Marshal(layers)
@@ -594,8 +704,10 @@ func OutfitSpriteID(id ActorID) SpriteID {
 }
 
 // NewOutfitSprite builds the rig sprite for an actor's outfit from a validated
-// layer list. Sheet is the body layer's sheet (what a one-sheet consumer
-// would show); the name is the actor's, cut to npc_sprite.name's 100.
+// layer list, on the salem_base rig. Sheet is the body layer's sheet (what a
+// one-sheet consumer would show); the name is the actor's, cut to
+// npc_sprite.name's 100. The sheets are packed in the client, so the sprite
+// belongs to no tileset pack.
 func NewOutfitSprite(id ActorID, characterName string, layers json.RawMessage) (*Sprite, error) {
 	var parsed []outfitLayer
 	if err := json.Unmarshal(layers, &parsed); err != nil || len(parsed) == 0 {
@@ -605,18 +717,17 @@ func NewOutfitSprite(id ActorID, characterName string, layers json.RawMessage) (
 	if len(name) > 100 {
 		name = name[:100]
 	}
-	pack := FarmerPackID
 	return &Sprite{
 		ID:          OutfitSpriteID(id),
 		Name:        string(name),
 		Sheet:       parsed[0].Sheet,
-		FrameWidth:  farmerCellSize,
-		FrameHeight: farmerCellSize,
-		PackID:      &pack,
+		FrameWidth:  salemCellSize,
+		FrameHeight: salemCellSize,
 		Animations:  []SpriteAnimation{},
 		Behaviors:   []string{},
-		RenderScale: 2.0,
-		Rig:         "farmer_base",
+		RenderScale: salemRenderScale,
+		AnchorY:     salemAnchorY,
+		Rig:         SalemRig,
 		Layers:      layers,
 	}, nil
 }

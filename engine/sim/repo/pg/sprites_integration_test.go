@@ -309,7 +309,8 @@ func TestIntegration_Sprites_UpsertRigSprite(t *testing.T) {
 	if err := json.Unmarshal(s.Layers, &layers); err != nil || len(layers) != 1 {
 		t.Fatalf("layers = %s", s.Layers)
 	}
-	if s.Rig != "farmer_base" || s.Name != "Tess Renamed" || s.FrameWidth != 64 || s.Pack == nil ||
+	if s.Rig != "salem_base" || s.Name != "Tess Renamed" || s.FrameWidth != 128 || s.Pack != nil ||
+		s.RenderScale != 1 || s.AnchorY != 0.6875 ||
 		layers[0]["ramps"].(map[string]any)["skin"] != float64(7) {
 		t.Errorf("sprite = %+v layers=%s", s, s.Layers)
 	}

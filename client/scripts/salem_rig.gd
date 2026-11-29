@@ -22,7 +22,7 @@ const RIG := "salem_base"
 const CELL_SIZE := 128
 const SHEET_COLUMNS := 8
 const GROUND := Vector2(64.0, 88.0)
-const HEAD_ROOM := 20.0
+const HEAD_ROOM := 18.0
 const FIGURES := ["straight", "curved"]
 
 # BEGIN-JSON LAYERS

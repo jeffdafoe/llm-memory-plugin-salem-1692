@@ -18,7 +18,7 @@ import rig as R
 # top, crown height, the brim's droop at its sides (a soft hat), and the
 # brim's height above the head joint.
 HATS = {
-    "felt": dict(brim=(15.0, 4.6), crown=(8.4, 6.6), height=10.0, droop=1.0, lift=6.4, round_top=3.0),
+    "felt": dict(brim=(15.0, 4.6), crown=(8.4, 6.6), height=12.5, droop=1.0, lift=6.4, round_top=3.0),
     "soft": dict(brim=(15.5, 5.0), crown=(8.4, 6.6), height=7.0, droop=4.2, lift=6.0),
     "low": dict(brim=(12.4, 3.8), crown=(8.2, 7.8), height=5.6, droop=0.0, lift=6.6),
     "straw": dict(brim=(16.0, 4.8), crown=(8.0, 6.8), height=7.4, droop=0.8, lift=6.2),

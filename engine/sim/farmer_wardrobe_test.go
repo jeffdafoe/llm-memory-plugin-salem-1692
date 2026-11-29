@@ -1,8 +1,10 @@
 package sim
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"os"
 	"reflect"
 	"regexp"
 	"slices"
@@ -11,16 +13,18 @@ import (
 )
 
 const (
-	testBody   = FarmerSheetRoot + "01body/fbas_01body_human_00.png"
-	testShirt  = FarmerSheetRoot + "05shrt/fbas_05shrt_longshirt_00a.png"
-	testCurved = FarmerSheetRoot + "05shrt/fbas_05shrt_longshirtboobs_00a.png"
-	testPants  = FarmerSheetRoot + "04lwr1/fbas_04lwr1_longpants_00a.png"
-	testSkirt  = FarmerSheetRoot + "08lwr3/fbas_08lwr3_longskirt_00a.png"
-	testBoots  = FarmerSheetRoot + "03fot1/fbas_03fot1_boots_00a.png"
-	testCuffed = FarmerSheetRoot + "07fot2/fbas_07fot2_cuffedboots_00a.png"
-	testCloakB = FarmerSheetRoot + "00undr/fbas_00undr_cloakplain_00d.png"
-	testCloakF = FarmerSheetRoot + "11neck/fbas_11neck_cloakplain_00d.png"
-	testHat    = FarmerSheetRoot + "14head/fbas_14head_strawhat_00d.png"
+	testBody   = SalemSheetRoot + "body.png"
+	testShirt  = SalemSheetRoot + "shirt.png"
+	testCurved = SalemSheetRoot + "shirt_curved.png"
+	testPants  = SalemSheetRoot + "breeches.png"
+	testSkirt  = SalemSheetRoot + "skirt.png"
+	testBoots  = SalemSheetRoot + "boots.png"
+	testCuffed = SalemSheetRoot + "cuffed_boots.png"
+	testCloakB = SalemSheetRoot + "cloak_back.png"
+	testCloakF = SalemSheetRoot + "cloak.png"
+	testHat    = SalemSheetRoot + "hat_straw.png"
+	testBelt   = SalemSheetRoot + "belt.png"
+	testSpecs  = SalemSheetRoot + "spectacles.png"
 )
 
 func outfitJSON(layers ...string) json.RawMessage {
@@ -36,14 +40,16 @@ func TestValidateFarmerOutfit_Accepts(t *testing.T) {
 		"body only": outfitJSON(layerJSON(testBody, `{"skin":3}`)),
 		"dressed": outfitJSON(
 			layerJSON(testBody, `{"skin":0}`),
-			`{"sheet":"`+testCloakB+`","ramps":{"c4":0,"c3":0},"behind":true}`,
-			layerJSON(testBoots, `{"c3":0}`),
+			`{"sheet":"`+testCloakB+`","ramps":{"c3":0},"behind":true}`,
 			layerJSON(testPants, `{"c3":32}`),
-			layerJSON(testShirt, `{"c3":0}`),
-			layerJSON(testCloakF, `{"c4":0,"c3":0}`),
+			layerJSON(testBoots, `{"c4":0}`),
+			layerJSON(testShirt, `{"c4":25}`),
+			layerJSON(testBelt, `{"c3":32,"tool_metal":1}`),
+			layerJSON(testCloakF, `{"c3":0}`),
+			layerJSON(testSpecs, `{"tool_metal":3}`),
 			layerJSON(testHat, `{"c4":37,"c3":3}`),
 		),
-		"curved shirt": outfitJSON(layerJSON(testBody, `{"skin":0}`), layerJSON(testCurved, `{"c3":0}`)),
+		"curved shirt": outfitJSON(layerJSON(testBody, `{"skin":0}`), layerJSON(testCurved, `{"c4":0}`)),
 	} {
 		out, err := ValidateFarmerOutfit(raw)
 		if err != nil {
@@ -63,27 +69,34 @@ func TestValidateFarmerOutfit_Rejects(t *testing.T) {
 		raw  json.RawMessage
 		want string
 	}{
-		"not an array":         {json.RawMessage(`{"sheet":"x"}`), "must be an array"},
-		"empty":                {outfitJSON(), "between 1 and"},
-		"unknown key":          {outfitJSON(`{"sheet":"` + testBody + `","ramps":{"skin":0},"tint":1}`), "must be an array"},
-		"unknown sheet":        {outfitJSON(body, layerJSON("/etc/passwd", `{"c3":0}`)), "not in the wardrobe"},
-		"modern sheet":         {outfitJSON(body, layerJSON(FarmerSheetRoot+"05shrt/fbas_05shrt_tanktop_00a.png", `{"c3":0}`)), "not in the wardrobe"},
-		"no body first":        {outfitJSON(layerJSON(testShirt, `{"c3":0}`), body), "first layer must be the body"},
-		"sheet twice":          {outfitJSON(body, layerJSON(testShirt, `{"c3":0}`), layerJSON(testShirt, `{"c3":0}`)), "worn twice"},
-		"two lower":            {outfitJSON(body, layerJSON(testPants, `{"c3":0}`), layerJSON(testSkirt, `{"c3":0}`)), `two items in "lower"`},
-		"two feet":             {outfitJSON(body, layerJSON(testBoots, `{"c3":0}`), layerJSON(testCuffed, `{"c3":0}`)), `two items in "feet"`},
-		"out of order":         {outfitJSON(body, layerJSON(testShirt, `{"c3":0}`), layerJSON(testPants, `{"c3":0}`)), "out of order"},
-		"behind not allowed":   {outfitJSON(body, `{"sheet":"`+testShirt+`","ramps":{"c3":0},"behind":true}`), "behind must be false"},
-		"behind missing":       {outfitJSON(body, layerJSON(testCloakB, `{"c4":0,"c3":0}`)), "behind must be true"},
+		"not an array":       {json.RawMessage(`{"sheet":"x"}`), "must be an array"},
+		"empty":              {outfitJSON(), "between 1 and"},
+		"unknown key":        {outfitJSON(`{"sheet":"` + testBody + `","ramps":{"skin":0},"tint":1}`), "must be an array"},
+		"unknown sheet":      {outfitJSON(body, layerJSON("/etc/passwd", `{"c3":0}`)), "not in the wardrobe"},
+		"unpacked sheet":     {outfitJSON(body, layerJSON(SalemSheetRoot+"tanktop.png", `{"c3":0}`)), "not in the wardrobe"},
+		"old farmer sheet":   {outfitJSON(body, layerJSON("/tilesets/mana-seed/farmer/sheets/05shrt/fbas_05shrt_longshirt_00a.png", `{"c3":0}`)), "not in the wardrobe"},
+		"visitor-only piece": {outfitJSON(body, layerJSON(SalemSheetRoot+"hat_felt.png", `{"c4":0,"c3":0}`)), "not in the wardrobe"},
+		"no body first":      {outfitJSON(layerJSON(testShirt, `{"c4":0}`), body), "first layer must be the body"},
+		"sheet twice":        {outfitJSON(body, layerJSON(testShirt, `{"c4":0}`), layerJSON(testShirt, `{"c4":0}`)), "worn twice"},
+		"two lower":          {outfitJSON(body, layerJSON(testPants, `{"c3":0}`), layerJSON(testSkirt, `{"c3":0}`)), `two items in "lower"`},
+		"two feet":           {outfitJSON(body, layerJSON(testBoots, `{"c4":0}`), layerJSON(testCuffed, `{"c4":0}`)), `two items in "feet"`},
+		"out of order":       {outfitJSON(body, layerJSON(testShirt, `{"c4":0}`), layerJSON(testPants, `{"c3":0}`)), "out of order"},
+		"behind not allowed": {outfitJSON(body, `{"sheet":"`+testShirt+`","ramps":{"c4":0},"behind":true}`), "behind must be false"},
+		"behind missing":     {outfitJSON(body, layerJSON(testCloakB, `{"c3":0}`), layerJSON(testCloakF, `{"c3":0}`)), "behind must be true"},
+		"cloak with a neckerchief": {outfitJSON(body, `{"sheet":"`+testCloakB+`","ramps":{"c3":0},"behind":true}`, layerJSON(testCloakF, `{"c3":0}`),
+			layerJSON(SalemSheetRoot+"neckerchief.png", `{"c4":0}`)), `two items in "neck"`},
 		"missing slot":         {outfitJSON(body, layerJSON(testHat, `{"c4":0}`)), "ramps must name"},
 		"extra slot":           {outfitJSON(body, layerJSON(testShirt, `{"c3":0,"c4":0}`)), "ramps must name"},
-		"wrong slot":           {outfitJSON(body, layerJSON(testShirt, `{"c4":0}`)), "ramps must name"},
-		"colour not offered":   {outfitJSON(body, layerJSON(testShirt, `{"c3":40}`)), "colour 40 is not offered"},
-		"colour out of range":  {outfitJSON(body, layerJSON(testShirt, `{"c3":-1}`)), "colour -1 is not offered"},
-		"cloak front only":     {outfitJSON(body, layerJSON(testCloakF, `{"c4":0,"c3":0}`)), `"cloakplain" is missing a part`},
-		"cloak back only":      {outfitJSON(body, `{"sheet":"`+testCloakB+`","ramps":{"c4":0,"c3":0},"behind":true}`), `"cloakplain" is missing a part`},
-		"cloak colours differ": {outfitJSON(body, `{"sheet":"`+testCloakB+`","ramps":{"c4":0,"c3":0},"behind":true}`, layerJSON(testCloakF, `{"c4":2,"c3":0}`)), `every part of "cloakplain" takes the same colours`},
-		"both shirt figures":   {outfitJSON(body, layerJSON(testShirt, `{"c3":0}`), layerJSON(testCurved, `{"c3":0}`)), "out of order"},
+		"wrong slot":           {outfitJSON(body, layerJSON(testShirt, `{"c3":0}`)), "ramps must name"},
+		"fixed ramp missing":   {outfitJSON(body, layerJSON(testBelt, `{"c3":0}`)), "ramps must name"},
+		"fixed ramp changed":   {outfitJSON(body, layerJSON(testBelt, `{"c3":0,"tool_metal":2}`)), "ramps must name"},
+		"fixed ramp swapped":   {outfitJSON(body, layerJSON(testBelt, `{"c4":0,"tool_metal":1}`)), "ramps must name"},
+		"colour not offered":   {outfitJSON(body, layerJSON(testShirt, `{"c4":8}`)), "colour 8 is not offered"},
+		"colour out of range":  {outfitJSON(body, layerJSON(testShirt, `{"c4":-1}`)), "colour -1 is not offered"},
+		"cloak front only":     {outfitJSON(body, layerJSON(testCloakF, `{"c3":0}`)), `"cloak" is missing a part`},
+		"cloak back only":      {outfitJSON(body, `{"sheet":"`+testCloakB+`","ramps":{"c3":0},"behind":true}`), `"cloak" is missing a part`},
+		"cloak colours differ": {outfitJSON(body, `{"sheet":"`+testCloakB+`","ramps":{"c3":0},"behind":true}`, layerJSON(testCloakF, `{"c3":2}`)), `every part of "cloak" takes the same colours`},
+		"both shirt figures":   {outfitJSON(body, layerJSON(testShirt, `{"c4":0}`), layerJSON(testCurved, `{"c4":0}`)), "out of order"},
 		"too many layers": {outfitJSON(body, body, body, body, body, body, body, body,
 			body, body, body, body, body, body, body, body, body), "between 1 and"},
 	} {
@@ -94,12 +107,14 @@ func TestValidateFarmerOutfit_Rejects(t *testing.T) {
 	}
 }
 
-// TestPlayerWardrobe_Consistent: every item names a known category and only
-// slots that offer colours, every offered colour indexes a real pack ramp (the
-// client's FarmerPalettes family sizes), and every sheet sits under the served
-// root with a layer order matching its folder.
+// TestPlayerWardrobe_Consistent: every item names a known category, only
+// slots that offer colours and fixed ramps apart from them; every offered
+// colour indexes a real ramp (the client's FarmerPalettes family sizes); every
+// sheet is a rig layer under SalemSheetRoot with the order of that layer; the
+// items that share a sheet share its category; and no two items draw the
+// same sheets.
 func TestPlayerWardrobe_Consistent(t *testing.T) {
-	familySize := map[string]int{"skin": 18, "hair": 58, "c3": 48, "c4": 59}
+	familySize := map[string]int{"skin": 18, "hair": 59, "c3": 49, "c4": 60, "tool_metal": 6}
 	wr := PlayerWardrobe(NewWorld(Repository{}))
 	categories := map[string]bool{}
 	for _, c := range wr.Categories {
@@ -108,11 +123,12 @@ func TestPlayerWardrobe_Consistent(t *testing.T) {
 	for slot, list := range wr.Colours {
 		for _, index := range list {
 			if index < 0 || index >= familySize[slot] {
-				t.Errorf("colour %s/%d is outside the pack's %d ramps", slot, index, familySize[slot])
+				t.Errorf("colour %s/%d is outside the %d ramps", slot, index, familySize[slot])
 			}
 		}
 	}
 	seen := map[string]bool{}
+	sheetSets := map[string]string{}
 	for _, item := range wr.Items {
 		if !categories[item.Category] {
 			t.Errorf("%s: unknown category %q", item.ID, item.Category)
@@ -126,23 +142,88 @@ func TestPlayerWardrobe_Consistent(t *testing.T) {
 				t.Errorf("%s: slot %q offers no colours", item.ID, slot)
 			}
 		}
+		for slot, index := range item.Fixed {
+			if slices.Contains(item.Slots, slot) || index < 0 || index >= familySize[slot] {
+				t.Errorf("%s: fixed ramp %s/%d", item.ID, slot, index)
+			}
+		}
 		if len(item.Layers) == 0 {
 			t.Errorf("%s: no layers", item.ID)
 		}
+		var set []string
 		for _, layer := range item.Layers {
+			set = append(set, layer.Sheet)
 			for _, sheet := range []string{layer.Sheet, layer.Curved} {
 				if sheet == "" {
 					continue
 				}
-				rest, ok := strings.CutPrefix(sheet, FarmerSheetRoot)
+				rest, ok := strings.CutPrefix(sheet, SalemSheetRoot)
 				if !ok || !strings.HasSuffix(rest, ".png") {
-					t.Errorf("%s: sheet %q is not under %s", item.ID, sheet, FarmerSheetRoot)
+					t.Errorf("%s: sheet %q is not under %s", item.ID, sheet, SalemSheetRoot)
 					continue
 				}
-				if rest[:2] != twoDigits(layer.Order) {
+				name := strings.TrimSuffix(strings.TrimSuffix(rest, ".png"), "_curved")
+				if slices.Index(salemLayerOrder, name) != layer.Order {
 					t.Errorf("%s: sheet %q has order %d", item.ID, sheet, layer.Order)
 				}
+				for _, other := range wardrobeSheets[sheet] {
+					if other.item.Category != item.Category {
+						t.Errorf("%s: sheet %q is also worn in %q", item.ID, sheet, other.item.Category)
+					}
+				}
 			}
+		}
+		key := strings.Join(set, " ")
+		if prev, dup := sheetSets[key]; dup {
+			t.Errorf("%s and %s draw the same sheets", prev, item.ID)
+		}
+		sheetSets[key] = item.ID
+	}
+}
+
+// TestWardrobe_MatchesThePack: salemLayerOrder is the packed rig.json's layer
+// order, and an item layer names a curved sheet exactly where the pack drew
+// one. The pack is committed beside the client that draws it.
+func TestWardrobe_MatchesThePack(t *testing.T) {
+	raw, err := os.ReadFile("../../client/assets/characters/rig.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rig struct {
+		Layers json.RawMessage `json:"layers"`
+	}
+	if err := json.Unmarshal(raw, &rig); err != nil {
+		t.Fatal(err)
+	}
+	// The layer names in file order (a Go map would lose it), and whether
+	// each has a curved sheet.
+	dec := json.NewDecoder(bytes.NewReader(rig.Layers))
+	if _, err := dec.Token(); err != nil {
+		t.Fatal(err)
+	}
+	var order []string
+	curved := map[string]bool{}
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			t.Fatal(err)
+		}
+		name, _ := tok.(string)
+		var entry struct {
+			Curved string `json:"curved"`
+		}
+		if err := dec.Decode(&entry); err != nil {
+			t.Fatal(err)
+		}
+		order = append(order, name)
+		curved[name] = entry.Curved != ""
+	}
+	if !slices.Equal(order, salemLayerOrder) {
+		t.Fatalf("salemLayerOrder = %v, the pack's = %v", salemLayerOrder, order)
+	}
+	for _, name := range order {
+		if curved[name] == salemSharedLayers[name] {
+			t.Errorf("%s: pack curved sheet %v, salemSharedLayers %v", name, curved[name], salemSharedLayers[name])
 		}
 	}
 }
@@ -270,7 +351,7 @@ func TestWardrobeDyes_Consistent(t *testing.T) {
 		}
 		seen[kind] = true
 	}
-	for _, free := range []string{"human", "longshirt", "longpants", "longskirt", "shoes"} {
+	for _, free := range []string{"human", "shirt", "breeches", "skirt", "shoes"} {
 		if item := wardrobeItemByID(free); item == nil || item.Good != "" {
 			t.Errorf("%s must be a free starter piece", free)
 		}
@@ -280,7 +361,7 @@ func TestWardrobeDyes_Consistent(t *testing.T) {
 func TestOutfitGoods(t *testing.T) {
 	raw := outfitJSON(
 		layerJSON(testBody, `{"skin":0}`),
-		layerJSON(testShirt, `{"c3":4}`),
+		layerJSON(testShirt, `{"c4":4}`),
 		layerJSON(testHat, `{"c4":5,"c3":32}`),
 	)
 	got := OutfitGoods(raw)
@@ -290,6 +371,15 @@ func TestOutfitGoods(t *testing.T) {
 	}
 	if got := OutfitGoods(outfitJSON(layerJSON(testBody, `{"skin":0}`), layerJSON(testPants, `{"c3":32}`))); len(got) != 0 {
 		t.Fatalf("free outfit needs %v", got)
+	}
+	// The cloak's sheets are worn by two items: the outfit decides which.
+	cloak := `{"sheet":"` + testCloakB + `","ramps":{"c3":0},"behind":true}`
+	if got := OutfitGoods(outfitJSON(layerJSON(testBody, `{"skin":0}`), cloak, layerJSON(testCloakF, `{"c3":0}`))); !slices.Equal(got, []ItemKind{"cloak"}) {
+		t.Fatalf("cloak: OutfitGoods = %v", got)
+	}
+	if got := OutfitGoods(outfitJSON(layerJSON(testBody, `{"skin":0}`), cloak, layerJSON(testCloakF, `{"c3":0}`),
+		layerJSON(SalemSheetRoot+"cape.png", `{"c3":0}`))); !slices.Equal(got, []ItemKind{"mantled_cloak"}) {
+		t.Fatalf("cloak and cape: OutfitGoods = %v", got)
 	}
 }
 
@@ -306,15 +396,12 @@ func containsKinds(got, want []ItemKind) bool {
 	return true
 }
 
-const (
-	testHair  = FarmerSheetRoot + "13hair/fbas_13hair_dapper_00.png"
-	testScarf = FarmerSheetRoot + "14head/fbas_14head_headscarf_00b_e.png"
-)
+const testHair = SalemSheetRoot + "hair.png"
 
 func TestVisibleOutfit(t *testing.T) {
 	raw := outfitJSON(
 		layerJSON(testBody, `{"skin":0}`),
-		layerJSON(testShirt, `{"c3":4}`),
+		layerJSON(testShirt, `{"c4":4}`),
 		layerJSON(testHair, `{"hair":3}`),
 		layerJSON(testHat, `{"c4":5,"c3":32}`),
 	)
@@ -337,25 +424,27 @@ func TestVisibleOutfit(t *testing.T) {
 	if len(got) != 3 || slices.Contains(got, testHat) {
 		t.Fatalf("holding nothing: sheets %v, want the hat left off", got)
 	}
-	if ramps[1]["c3"] != farmerUndyed["c3"] {
-		t.Fatalf("holding nothing: shirt colour %d, want undyed %d", ramps[1]["c3"], farmerUndyed["c3"])
+	if ramps[1]["c4"] != farmerUndyed["c4"] {
+		t.Fatalf("holding nothing: shirt colour %d, want undyed %d", ramps[1]["c4"], farmerUndyed["c4"])
 	}
 
 	got, ramps = sheets(VisibleOutfit(raw, holding("straw_hat", "indigo")))
-	if len(got) != 4 || ramps[1]["c3"] != 4 || ramps[3]["c4"] != 5 {
+	if len(got) != 4 || ramps[1]["c4"] != 4 || ramps[3]["c4"] != 5 {
 		t.Fatalf("holding all: sheets %v ramps %v, want the outfit unchanged", got, ramps)
 	}
 
-	scarfed := outfitJSON(
-		layerJSON(testBody, `{"skin":0}`),
-		layerJSON(testHair, `{"hair":3}`),
-		layerJSON(testScarf, `{"c4":0}`),
-	)
-	if got, _ := sheets(VisibleOutfit(scarfed, nil)); slices.Contains(got, testHair) || !slices.Contains(got, testScarf) {
-		t.Fatalf("headscarf worn: sheets %v, want the hair under it left off", got)
+	// A fixed ramp needs no dye: held spectacles keep their wire frame.
+	specs := outfitJSON(layerJSON(testBody, `{"skin":0}`), layerJSON(testSpecs, `{"tool_metal":3}`))
+	if got, ramps := sheets(VisibleOutfit(specs, holding("spectacles"))); len(got) != 2 || ramps[1]["tool_metal"] != 3 {
+		t.Fatalf("spectacles held: sheets %v ramps %v", got, ramps)
 	}
-	if got, _ := sheets(VisibleOutfit(scarfed, holding())); !slices.Contains(got, testHair) || slices.Contains(got, testScarf) {
-		t.Fatalf("headscarf not held: sheets %v, want the hair back", got)
+
+	// A cloak and cape worn by a PC holding only a cloak: the three sheets
+	// are the cloak and cape, which is not held, so all three come off.
+	caped := outfitJSON(layerJSON(testBody, `{"skin":0}`), `{"sheet":"`+testCloakB+`","ramps":{"c3":0},"behind":true}`,
+		layerJSON(testCloakF, `{"c3":0}`), layerJSON(SalemSheetRoot+"cape.png", `{"c3":0}`))
+	if got, _ := sheets(VisibleOutfit(caped, holding("cloak"))); len(got) != 1 {
+		t.Fatalf("cloak and cape not held: sheets %v, want the body alone", got)
 	}
 }
 
@@ -464,5 +553,30 @@ func TestPCWardrobe_Sellers(t *testing.T) {
 	res, _ = PCWardrobe("tester").Fn(w)
 	if got := res.(FarmerWardrobe).Sellers; len(got) != 0 {
 		t.Fatalf("unhuddled PC: sellers = %+v, want none", got)
+	}
+}
+
+// TestPlayerWardrobe_ClientFixture: client/tests/fixtures/wardrobe.json is the
+// wardrobe as pc/wardrobe sends it, for the client's tests to compose real
+// outfits from (salem_rig_test builds a doll from it with the packed sheets).
+// After a wardrobe change, rewrite it with UPDATE_WARDROBE_FIXTURE=1.
+func TestPlayerWardrobe_ClientFixture(t *testing.T) {
+	const path = "../../client/tests/fixtures/wardrobe.json"
+	want, err := json.MarshalIndent(PlayerWardrobe(NewWorld(Repository{})), "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = append(want, '\n')
+	if os.Getenv("UPDATE_WARDROBE_FIXTURE") != "" {
+		if err := os.WriteFile(path, want, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(bytes.ReplaceAll(got, []byte("\r\n"), []byte("\n")), want) {
+		t.Fatalf("%s is stale: rerun with UPDATE_WARDROBE_FIXTURE=1", path)
 	}
 }

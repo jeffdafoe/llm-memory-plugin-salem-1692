@@ -36,8 +36,8 @@ func (f *fakeSpriteWriter) UpsertRigSprite(_ context.Context, sp *sim.Sprite) er
 }
 
 const testOutfitBody = `{"layers":[` +
-	`{"sheet":"/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png","ramps":{"skin":4}},` +
-	`{"sheet":"/tilesets/mana-seed/farmer/sheets/05shrt/fbas_05shrt_longshirt_00a.png","ramps":{"c3":0}}]}`
+	`{"sheet":"res://assets/characters/layers/body.png","ramps":{"skin":4}},` +
+	`{"sheet":"res://assets/characters/layers/shirt.png","ramps":{"c4":25}}]}`
 
 func TestHandlePCWardrobe(t *testing.T) {
 	srv := NewServer(seededWorld(t), okAuth{})
@@ -77,7 +77,7 @@ func TestHandlePCOutfit_DressesThePC(t *testing.T) {
 		t.Fatalf("PC sprite = %q, want %q", snap.Actors["pc-tester"].SpriteID, want)
 	}
 	sp := snap.Sprites[want]
-	if sp == nil || sp.Rig != "farmer_base" || !strings.Contains(string(sp.Layers), `"skin":4`) {
+	if sp == nil || sp.Rig != "salem_base" || sp.FrameWidth != 128 || sp.RenderScale != 1 || sp.AnchorY != 0.6875 || sp.PackID != nil || !strings.Contains(string(sp.Layers), `"skin":4`) {
 		t.Fatalf("catalog sprite = %+v", sp)
 	}
 

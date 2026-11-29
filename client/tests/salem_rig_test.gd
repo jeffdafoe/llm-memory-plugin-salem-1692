@@ -17,6 +17,8 @@ const TESTS := [
     "_test_doll_straight",
     "_test_doll_curved",
     "_test_cloak_back_draws_under_the_body",
+    "_test_composed_outfit_draws_cloak_back_under_the_body",
+    "_test_every_wardrobe_sheet_is_packed",
     "_test_west_frame_mirrors_layers_and_prop",
     "_test_world_loads_packed_sheets",
     "_test_world_refuses_non_art",
@@ -220,6 +222,68 @@ func _test_cloak_back_draws_under_the_body() -> void:
     _check("the body is the doll itself", doll.sprite_frames.get_frame_texture("south_idle", 0).atlas.resource_path,
         str(SalemRig.LAYERS["body"]["sheet"]))
     doll.free()
+    _done()
+
+
+## The engine's wardrobe as pc/wardrobe sends it (tests/fixtures/wardrobe.json,
+## kept current by the engine's TestPlayerWardrobe_ClientFixture).
+func _real_wardrobe() -> Dictionary:
+    var parsed = JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/wardrobe.json"))
+    return parsed if parsed is Dictionary else {}
+
+
+## The creator's real payload: an outfit composed by FarmerOutfit from the
+## engine's wardrobe, drawn by FarmerDoll from the packed sheets. The body is
+## the doll itself and the cloak's back half is the only layer under it, in
+## both figures (LLM-966 2b code_review: the builder must keep this contract).
+func _test_composed_outfit_draws_cloak_back_under_the_body() -> void:
+    var wardrobe := _real_wardrobe()
+    _check("real wardrobe — the fixture loads", wardrobe.has("items"), true)
+    for figure in SalemRig.FIGURES:
+        var key := "curved" if figure == "curved" else "sheet"
+        var picks := {"figure": figure, "items": {
+            "body": {"item": "human", "ramps": {"skin": 1}},
+            "shirt": {"item": "shirt", "ramps": {"c4": 25}},
+            "lower": {"item": "skirt", "ramps": {"c3": 3}},
+            "over": {"item": "bodice", "ramps": {"c3": 29}},
+            "neck": {"item": "cloak_cape", "ramps": {"c3": 32}},
+        }}
+        var data := FarmerOutfit.preview_sprite(FarmerOutfit.compose(wardrobe, picks))
+        var doll := FarmerDoll.new()
+        doll.setup(data, _sheets(data))
+        _check("composed (%s) — the doll draws that figure" % figure, doll.figure, figure)
+        var behind := {}
+        for child in doll.get_children():
+            if child is AnimatedSprite2D:
+                behind[(child as AnimatedSprite2D).sprite_frames.get_frame_texture("south_idle", 0).atlas.resource_path] = child.show_behind_parent
+        for layer_name in ["cloak", "cape", "skirt", "bodice", "shirt"]:
+            _check("composed (%s) — %s is over the body" % [figure, layer_name],
+                behind.get(str(SalemRig.LAYERS[layer_name][key]), null), false)
+        _check("composed (%s) — the cloak back is under it" % figure,
+            behind.get(str(SalemRig.LAYERS["cloak_back"][key]), null), true)
+        _check("composed (%s) — the body is the doll itself" % figure,
+            doll.sprite_frames.get_frame_texture("south_idle", 0).atlas.resource_path, str(SalemRig.LAYERS["body"][key]))
+        doll.free()
+    _done()
+
+
+## Every sheet the engine's wardrobe names is a packed layer sheet of the
+## table, for the figure it names it for.
+func _test_every_wardrobe_sheet_is_packed() -> void:
+    var packed := {}
+    for layer_name in SalemRig.LAYERS:
+        var entry: Dictionary = SalemRig.LAYERS[layer_name]
+        packed[str(entry["sheet"])] = "sheet"
+        if entry.has("curved"):
+            packed[str(entry["curved"])] = "curved"
+    var items: Array = _real_wardrobe().get("items", [])
+    _check("wardrobe sheets — the fixture has items", items.is_empty(), false)
+    for item in items:
+        for layer in item.get("layers", []):
+            _check("wardrobe sheets — %s straight" % item["id"], packed.get(str(layer["sheet"]), ""), "sheet")
+            _check("wardrobe sheets — %s loads" % item["id"], ResourceLoader.exists(str(layer["sheet"])), true)
+            if layer.has("curved"):
+                _check("wardrobe sheets — %s curved" % item["id"], packed.get(str(layer["curved"]), ""), "curved")
     _done()
 
 

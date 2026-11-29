@@ -2,33 +2,35 @@ extends SceneTree
 
 ## Headless harness for the LLM-691 character creator's outfit model
 ## (FarmerOutfit): picks from the engine's wardrobe compose into the
-## farmer_base layer list the engine's ValidateFarmerOutfit accepts — body
-## first, a cloak's back half behind it, front layers in the pack's layer
-## order, the curved figure's sheets, a covering hat leaving the hair out —
-## and a saved list reads back into the same picks.
+## salem_base layer list the engine's ValidateFarmerOutfit accepts — body
+## first, a cloak's back half behind it, front layers in the rig's layer
+## order, the curved figure's sheets, an item's fixed ramps — and a saved list
+## reads back into the same picks, even where two items share sheets.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/farmer_outfit_test.gd
 ## Exits 0 when every check passes, 1 if any check fails.
 ##
 ## The wardrobe here is a small fixture in the shape POST /pc/wardrobe
-## returns (sim.PlayerWardrobe); no network, no art.
+## returns (sim.PlayerWardrobe); no network, no art. salem_rig_test composes
+## from the engine's real wardrobe (tests/fixtures/wardrobe.json) and draws it.
 
 const TESTS := [
     "_test_compose_orders_layers",
     "_test_compose_curved_figure",
-    "_test_covering_hat_drops_hair",
+    "_test_compose_adds_fixed_ramps",
     "_test_decompose_round_trip",
+    "_test_decompose_shared_sheets",
     "_test_decompose_drops_unknown_sheets",
     "_test_default_picks",
     "_test_random_picks_offered_only",
     "_test_locks",
     "_test_missing_goods",
     "_test_without_locked",
-    "_test_save_keeps_covered_hair",
+    "_test_preview_sprite_is_the_salem_rig",
 ]
 
-const ROOT := "/tilesets/mana-seed/farmer/sheets/"
+const ROOT := "res://assets/characters/layers/"
 
 var _failures := 0
 var _checks := 0
@@ -92,45 +94,53 @@ func _wardrobe() -> Dictionary:
         "categories": [
             {"id": "body", "label": "Body", "required": true},
             {"id": "hair", "label": "Hair"},
-            {"id": "head", "label": "Hat"},
+            {"id": "head", "label": "Hat and coif"},
             {"id": "shirt", "label": "Shirt"},
-            {"id": "neck", "label": "Cloak"},
-            {"id": "lower", "label": "Breeches and skirts"},
+            {"id": "belt", "label": "Belt"},
+            {"id": "neck", "label": "Cloak and neckerchief"},
+            {"id": "lower", "label": "Breeches and skirt"},
             {"id": "feet", "label": "Shoes"},
         ],
         "items": [
-            _item("body", "human", ["skin"], [{"sheet": "01body/body.png", "order": 1}]),
-            _item("hair", "dapper", ["hair"], [{"sheet": "13hair/dapper.png", "order": 13}]),
-            _item("head", "strawhat", ["c4", "c3"], [{"sheet": "14head/straw.png", "order": 14}], false, "straw_hat"),
-            _item("head", "headscarf", ["c4"], [{"sheet": "14head/scarf.png", "order": 14}], true),
-            _item("shirt", "longshirt", ["c3"], [{"sheet": "05shrt/shirt.png", "curved": "05shrt/shirtc.png", "order": 5}]),
-            _item("neck", "cloakplain", ["c4", "c3"], [
-                {"sheet": "00undr/cloak.png", "behind": true, "order": 0},
-                {"sheet": "11neck/cloak.png", "order": 11},
-            ]),
-            _item("lower", "longpants", ["c3"], [{"sheet": "04lwr1/pants.png", "order": 4}]),
-            _item("feet", "boots", ["c3"], [{"sheet": "03fot1/boots.png", "order": 3}], false, "boots"),
-            _item("feet", "shoes", ["c3"], [{"sheet": "03fot1/shoes.png", "order": 3}]),
+            _item("body", "human", ["skin"], [{"sheet": "body.png", "curved": "body_curved.png", "order": 1}]),
+            _item("hair", "collar", ["hair"], [{"sheet": "hair.png", "order": 17}]),
+            _item("head", "straw_hat", ["c4", "c3"], [{"sheet": "hat_straw.png", "order": 29}], "straw_hat"),
+            _item("shirt", "shirt", ["c4"], [{"sheet": "shirt.png", "curved": "shirt_curved.png", "order": 8}]),
+            _item("belt", "belt", ["c3"], [{"sheet": "belt.png", "curved": "belt_curved.png", "order": 9}], "suspenders", {"tool_metal": 1}),
+            _item("neck", "cloak", ["c3"], [
+                {"sheet": "cloak_back.png", "curved": "cloak_back_curved.png", "behind": true, "order": 0},
+                {"sheet": "cloak.png", "curved": "cloak_curved.png", "order": 13},
+            ], "cloak"),
+            _item("neck", "cloak_cape", ["c3"], [
+                {"sheet": "cloak_back.png", "curved": "cloak_back_curved.png", "behind": true, "order": 0},
+                {"sheet": "cloak.png", "curved": "cloak_curved.png", "order": 13},
+                {"sheet": "cape.png", "curved": "cape_curved.png", "order": 14},
+            ], "mantled_cloak"),
+            _item("neck", "cape", ["c3"], [{"sheet": "cape.png", "curved": "cape_curved.png", "order": 14}], "mantle"),
+            _item("lower", "breeches", ["c3"], [{"sheet": "breeches.png", "order": 5}]),
+            _item("feet", "boots", ["c4"], [{"sheet": "boots.png", "order": 6}], "boots"),
+            _item("feet", "shoes", ["c4"], [{"sheet": "shoes.png", "order": 3}]),
         ],
-        "colours": {"skin": [0, 1, 2], "hair": [5, 37], "c3": [0, 32, 34], "c4": [2, 30]},
+        "colours": {"skin": [0, 1, 2], "hair": [5, 37], "c3": [0, 32, 34], "c4": [2, 25, 30, 37]},
         "dyes": [{"good": "madder", "colours": {"c3": [34]}}],
         "goods": {"straw_hat": {"label": "Straw hat", "price": 4}, "boots": {"label": "Boots", "price": 10},
+            "suspenders": {"label": "Belt", "price": 4}, "cloak": {"label": "Cloak", "price": 9},
             "madder": {"label": "Madder", "price": 6}},
-        "held": [],
+        "held": ["cloak"],
     }
     return JSON.parse_string(JSON.stringify(w))
 
 
-func _item(category: String, id: String, slots: Array, layers: Array, hides_hair := false, good := "") -> Dictionary:
+func _item(category: String, id: String, slots: Array, layers: Array, good := "", fixed := {}) -> Dictionary:
     for layer in layers:
         layer["sheet"] = ROOT + layer["sheet"]
         if layer.has("curved"):
             layer["curved"] = ROOT + layer["curved"]
     var item := {"id": id, "category": category, "label": id, "slots": slots, "layers": layers}
-    if hides_hair:
-        item["hides_hair"] = true
     if good != "":
         item["good"] = good
+    if not fixed.is_empty():
+        item["fixed"] = fixed
     return item
 
 
@@ -147,24 +157,25 @@ func _sheets(layers: Array) -> Array:
 
 func _dressed() -> Dictionary:
     return _picks("straight", {
-        "feet": {"item": "boots", "ramps": {"c3": 34}},
-        "hair": {"item": "dapper", "ramps": {"hair": 37}},
-        "neck": {"item": "cloakplain", "ramps": {"c4": 30, "c3": 0}},
+        "feet": {"item": "boots", "ramps": {"c4": 30}},
+        "hair": {"item": "collar", "ramps": {"hair": 37}},
+        "neck": {"item": "cloak", "ramps": {"c3": 0}},
         "body": {"item": "human", "ramps": {"skin": 2}},
-        "shirt": {"item": "longshirt", "ramps": {"c3": 0}},
-        "head": {"item": "strawhat", "ramps": {"c4": 2, "c3": 32}},
-        "lower": {"item": "longpants", "ramps": {"c3": 32}},
+        "shirt": {"item": "shirt", "ramps": {"c4": 25}},
+        "belt": {"item": "belt", "ramps": {"c3": 32}},
+        "head": {"item": "straw_hat", "ramps": {"c4": 2, "c3": 34}},
+        "lower": {"item": "breeches", "ramps": {"c3": 32}},
     })
 
 
 func _test_compose_orders_layers() -> void:
     var layers := FarmerOutfit.compose(_wardrobe(), _dressed())
-    _check("compose — body first, cloak back behind it, then the pack's layer order",
-        _sheets(layers), ["01body/body.png", "00undr/cloak.png", "03fot1/boots.png", "04lwr1/pants.png",
-            "05shrt/shirt.png", "11neck/cloak.png", "13hair/dapper.png", "14head/straw.png"])
+    _check("compose — body first, cloak back behind it, then the rig's layer order",
+        _sheets(layers), ["body.png", "cloak_back.png", "breeches.png", "boots.png", "shirt.png", "belt.png",
+            "cloak.png", "hair.png", "hat_straw.png"])
     _check("compose — only the cloak back is behind", layers[1].get("behind", false), true)
     _check("compose — front layers carry no behind key", layers[2].has("behind"), false)
-    _check("compose — ramps name the item's slots", layers[7]["ramps"], {"c4": 2, "c3": 32})
+    _check("compose — ramps name the item's slots", layers[8]["ramps"], {"c4": 2, "c3": 34})
     _check("compose — ramps are ints, as the engine decodes them",
         JSON.stringify(layers[0]["ramps"]), '{"skin":2}')
     _done()
@@ -174,17 +185,19 @@ func _test_compose_curved_figure() -> void:
     var picks := _dressed()
     picks["figure"] = FarmerOutfit.CURVED
     var sheets := _sheets(FarmerOutfit.compose(_wardrobe(), picks))
-    _check("curved — the shirt uses its curved sheet", sheets.has("05shrt/shirtc.png"), true)
-    _check("curved — an item with no curved sheet keeps its own", sheets.has("04lwr1/pants.png"), true)
+    _check("curved — the body uses its curved sheet, which sets the figure", sheets[0], "body_curved.png")
+    _check("curved — the shirt uses its curved sheet", sheets.has("shirt_curved.png"), true)
+    _check("curved — the cloak back too", sheets[1], "cloak_back_curved.png")
+    _check("curved — an item with no curved sheet keeps its own", sheets.has("hair.png"), true)
     _done()
 
 
-func _test_covering_hat_drops_hair() -> void:
+func _test_compose_adds_fixed_ramps() -> void:
+    var layers := FarmerOutfit.compose(_wardrobe(), _dressed())
+    _check("fixed — the belt carries its iron beside the chosen colour", layers[5]["ramps"], {"c3": 32, "tool_metal": 1})
     var picks := _dressed()
-    picks["items"]["head"] = {"item": "headscarf", "ramps": {"c4": 2}}
-    var sheets := _sheets(FarmerOutfit.compose(_wardrobe(), picks))
-    _check("headscarf — hair is left out", sheets.has("13hair/dapper.png"), false)
-    _check("headscarf — the scarf is worn", sheets.has("14head/scarf.png"), true)
+    picks["items"]["belt"]["ramps"]["tool_metal"] = 4
+    _check("fixed — a pick cannot change it", FarmerOutfit.compose(_wardrobe(), picks)[5]["ramps"], {"c3": 32, "tool_metal": 1})
     _done()
 
 
@@ -202,12 +215,24 @@ func _test_decompose_round_trip() -> void:
     _done()
 
 
+func _test_decompose_shared_sheets() -> void:
+    # The cloak's two sheets are worn by the cloak and by the cloak and cape:
+    # the cape decides which.
+    var wardrobe := _wardrobe()
+    for item in ["cloak", "cloak_cape", "cape"]:
+        var picks := _picks("straight", {"body": {"item": "human", "ramps": {"skin": 1}},
+            "neck": {"item": item, "ramps": {"c3": 32}}})
+        var back := FarmerOutfit.decompose(wardrobe, FarmerOutfit.compose(wardrobe, picks))
+        _check("shared sheets — %s reads back" % item, back["items"], picks["items"])
+    _done()
+
+
 func _test_decompose_drops_unknown_sheets() -> void:
-    # Abraham's boater is not in the fixture wardrobe; a stale or villager
-    # outfit opens with what the wardrobe still knows.
+    # A sheet the wardrobe does not offer (a visitor's felt hat) is dropped:
+    # a villager's outfit opens with what the wardrobe knows.
     var back := FarmerOutfit.decompose(_wardrobe(), [
-        {"sheet": ROOT + "01body/body.png", "ramps": {"skin": 1}},
-        {"sheet": ROOT + "14head/boater.png", "ramps": {"c4": 37, "c3": 3}},
+        {"sheet": ROOT + "body.png", "ramps": {"skin": 1}},
+        {"sheet": ROOT + "hat_felt.png", "ramps": {"c4": 37, "c3": 3}},
     ])
     _check("decompose — only the known body is picked", back["items"].keys(), ["body"])
     _done()
@@ -218,13 +243,13 @@ func _test_default_picks() -> void:
     _check("default — wears body, hair, shirt, breeches, shoes",
         _sorted(picks["items"].keys()), ["body", "feet", "hair", "lower", "shirt"])
     _check("default — brown breeches", picks["items"]["lower"]["ramps"], {"c3": 32})
-    _check("default — linen shirt", picks["items"]["shirt"]["ramps"], {"c3": 0})
+    _check("default — undyed linen shirt", picks["items"]["shirt"]["ramps"], {"c4": 25})
     _check("default — free shoes, not boots", picks["items"]["feet"]["item"], "shoes")
     # A default colour the wardrobe stops offering falls back to its first.
     var wardrobe := _wardrobe()
-    wardrobe["colours"]["c3"] = [0]
+    wardrobe["colours"]["c4"] = [2]
     _check("default — withdrawn colour falls back",
-        FarmerOutfit.default_picks(wardrobe)["items"]["feet"]["ramps"], {"c3": 0})
+        FarmerOutfit.default_picks(wardrobe)["items"]["feet"]["ramps"], {"c4": 2})
     _done()
 
 
@@ -271,9 +296,9 @@ func _test_locks() -> void:
 
 func _test_missing_goods() -> void:
     var wardrobe := _wardrobe()
-    _check("missing — the dressed fixture needs boots, madder and a straw hat",
-        _sorted(FarmerOutfit.missing_goods(wardrobe, _dressed())), ["boots", "madder", "straw_hat"])
-    wardrobe["held"] = ["boots", "madder", "straw_hat"]
+    _check("missing — the dressed fixture needs boots, the belt, madder and a straw hat (the cloak is held)",
+        _sorted(FarmerOutfit.missing_goods(wardrobe, _dressed())), ["boots", "madder", "straw_hat", "suspenders"])
+    wardrobe["held"] = ["boots", "cloak", "madder", "straw_hat", "suspenders"]
     _check("missing — nothing once all are held", FarmerOutfit.missing_goods(wardrobe, _dressed()), [])
     _check("missing — labels and prices", [FarmerOutfit.good_label(wardrobe, "madder"), FarmerOutfit.good_price(wardrobe, "madder")], ["Madder", 6])
     _done()
@@ -284,18 +309,17 @@ func _test_without_locked() -> void:
     var picks := _dressed()
     picks["items"]["lower"]["ramps"] = {"c3": 34}
     var open := FarmerOutfit.without_locked(wardrobe, picks)
-    _check("without locked — the boots and straw hat come off",
+    _check("without locked — the boots, belt and straw hat come off",
         _sorted(open["items"].keys()), ["body", "hair", "lower", "neck", "shirt"])
     _check("without locked — a madder colour falls back to the first open one",
         open["items"]["lower"]["ramps"], {"c3": 0})
-    _check("without locked — open colours are kept", open["items"]["neck"]["ramps"], {"c4": 30, "c3": 0})
+    _check("without locked — open colours are kept", open["items"]["neck"]["ramps"], {"c3": 0})
     _done()
 
 
-func _test_save_keeps_covered_hair() -> void:
-    var picks := _dressed()
-    picks["items"]["head"] = {"item": "headscarf", "ramps": {"c4": 2}}
-    var sheets := _sheets(FarmerOutfit.compose(_wardrobe(), picks, true))
-    _check("save — the hair under a headscarf is kept", sheets.has("13hair/dapper.png"), true)
-    _check("save — the headscarf is worn", sheets.has("14head/scarf.png"), true)
+func _test_preview_sprite_is_the_salem_rig() -> void:
+    var sprite := FarmerOutfit.preview_sprite([])
+    _check("preview — drawn on our rig", [sprite["rig"], sprite["frame_width"], sprite["frame_height"]],
+        [SalemRig.RIG, SalemRig.CELL_SIZE, SalemRig.CELL_SIZE])
+    _check("preview — FarmerDoll takes it as a rig sprite", FarmerDoll.is_rig_sprite(sprite), true)
     _done()

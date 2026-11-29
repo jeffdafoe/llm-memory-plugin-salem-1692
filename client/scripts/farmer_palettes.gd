@@ -1,6 +1,7 @@
 class_name FarmerPalettes
 ## Colour ramps of the Mana Seed Farmer Sprite System (LLM-691), generated from
-## the pack's "_supporting files/palettes" sheets. Every farmer-base sheet is
+## the pack's "_supporting files/palettes" sheets, with a few ramps of our own
+## appended for LLM-966 (each marked). Every farmer-base sheet is
 ## drawn in placeholder ramps (BASE); a layer recolours a slot by naming an
 ## index into that slot's family in RAMPS. The outline black 181818 and the
 ## eye white f8f8f8 are never swapped.
@@ -25,6 +26,11 @@ const FAMILY := {
 }
 
 ## Replacement ramps per family, light to dark, in the pack's sheet order.
+## The last of three families are our own (LLM-966), all undyed: hair 58
+## white (our rig paints hair mostly in its middle steps, where the pack's
+## white and pale grey are already grey), c3 48 a muted tan (the pack's c4 27
+## without its darkest step; no c3 ramp of the pack has one), c4 59 charcoal.
+## Tools read this constant as JSON: no comments inside it.
 const RAMPS := {
     "skin": [
         ["f8d8b8", "d89878", "885848"],
@@ -105,6 +111,7 @@ const RAMPS := {
         ["f8f0e0", "febbce", "e37baf", "ae4593", "53305e"],
         ["e5e5b4", "eaaae9", "9b7ad8", "4356a7", "212d4d"],
         ["e5e5b4", "ebaac7", "a380bc", "585187", "272751"],
+        ["f8f0e0", "f0ece0", "d8d8d0", "b8b8b8", "808088"],
     ],
     "c3": [
         ["d8d8d8", "909090", "505050"],
@@ -155,6 +162,7 @@ const RAMPS := {
         ["d8a0e8", "a858a8", "652d5f"],
         ["f8b0b0", "c85078", "802050"],
         ["e0c8d8", "b08898", "704058"],
+        ["e8d0b0", "b8a080", "786850"],
     ],
     "c4": [
         ["dcdccb", "a7b5a7", "7c8989", "52525f"],
@@ -216,6 +224,7 @@ const RAMPS := {
         ["febbce", "e37baf", "ae4593", "53305e"],
         ["eaaae9", "9b7ad8", "4356a7", "212d4d"],
         ["ebaac7", "a380bc", "585187", "272751"],
+        ["8c8c94", "5c5c66", "3c3c46", "24242c"],
     ],
     "tool_metal": [
         ["ffffff", "dee1ec", "ada2c1", "6f659b", "463f5f"],

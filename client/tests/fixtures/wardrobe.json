@@ -1,0 +1,812 @@
+{
+  "categories": [
+    {
+      "id": "body",
+      "label": "Body",
+      "required": true
+    },
+    {
+      "id": "hair",
+      "label": "Hair"
+    },
+    {
+      "id": "head",
+      "label": "Hat and coif"
+    },
+    {
+      "id": "shirt",
+      "label": "Shirt"
+    },
+    {
+      "id": "over",
+      "label": "Waistcoat and bodice"
+    },
+    {
+      "id": "belt",
+      "label": "Belt"
+    },
+    {
+      "id": "neck",
+      "label": "Cloak and neckerchief"
+    },
+    {
+      "id": "face",
+      "label": "Spectacles"
+    },
+    {
+      "id": "lower",
+      "label": "Breeches and skirt"
+    },
+    {
+      "id": "legs",
+      "label": "Stockings"
+    },
+    {
+      "id": "feet",
+      "label": "Shoes"
+    },
+    {
+      "id": "hands",
+      "label": "Gloves"
+    }
+  ],
+  "items": [
+    {
+      "id": "human",
+      "category": "body",
+      "label": "Human",
+      "layers": [
+        {
+          "sheet": "res://assets/characters/layers/body.png",
+          "curved": "res://assets/characters/layers/body_curved.png",
+          "order": 1
+        }
+      ],
+      "slots": [
+        "skin"
+      ]
+    },
+    {
+      "id": "collar",
+      "category": "hair",
+      "label": "Collar-length",
+      "layers": [
+        {
+          "sheet": "res://assets/characters/layers/hair.png",
+          "order": 17
+        }
+      ],
+      "slots": [
+        "hair"
+      ]
+    },
+    {
+      "id": "cropped",
+      "category": "hair",
+      "label": "Cropped",
+      "layers": [
+        {
+          "sheet": "res://assets/characters/layers/hair_cropped.png",
+          "order": 18
+        }
+      ],
+      "slots": [
+        "hair"
+      ]
+    },
+    {
+      "id": "bushy",
+      "category": "hair",
+      "label": "Bushy",
+      "layers": [
+        {
+          "sheet": "res://assets/characters/layers/hair_bushy.png",
+          "order": 19
+        }
+      ],
+      "slots": [
+        "hair"
+      ]
+    },
+    {
+      "id": "bound",
+      "category": "hair",
+      "label": "Bound up",
+      "layers": [
+        {
+          "sheet": "res://assets/characters/layers/hair_bound.png",
+          "order": 20
+        }
+      ],
+      "slots": [
+        "hair"
+      ]
+    },
+    {
+      "id": "bob",
+      "category": "hair",
+      "label": "Bob",
+      "layers": [
+        {
+          "sheet": "res://assets/characters/layers/hair_bob.png",
+          "order": 21
+        }
+      ],
+      "slots": [
+        "hair"
+      ]
+    },
+    {
+      "id": "bob_fringe",
+      "category": "hair",
+      "label": "Bob with fringe",
+      "layers": [
+        {
+          "sheet": "res://assets/characters/layers/hair_bob_fringe.png",
+          "order": 22
+        }
+      ],
+      "slots": [
+        "hair"
+      ]
+    },
+    {
+      "id": "long",
+      "category": "hair",
+      "label": "Long",
+      "layers": [
+        {
+          "sheet": "res://assets/characters/layers/hair_long.png",
+          "curved": "res://assets/characters/layers/hair_long_curved.png",
+          "order": 23
+        }
+      ],
+      "slots": [
+        "hair"
+      ]
+    },
+    {
+      "id": "coif",
+      "category": "head",
+      "label": "Coif",
+      "layers": [
+        {
+          "sheet": "res://assets/characters/layers/coif.png",
+          "order": 24
+        }
+      ],
+      "slots": [
+        "c4"
+      ],
+      "good": "headscarf"
+    },
+    {
+      "id": "soft_hat",
+      "category": "head",
+      "label": "Felt hat",
+      "layers": [
+        {
+          "sheet": "res://assets/characters/layers/hat_soft.png",
+          "order": 27
+        }
+      ],
+      "slots": [
+        "c4",
+        "c3"
+      ],
+      "good": "felt_hat"
+    },
+    {
+      "id": "low_hat",
+      "category": "head",
+      "label": "Brimmed hat",
+      "layers": [
+        {
+          "sheet": "res://assets/characters/layers/hat_low.png",
+          "order": 28
+        }
+      ],
+      "slots": [
+        "c4",
+        "c3"
+      ],
+      "good": "brimmed_hat"
+    },
+    {
+      "id": "straw_hat",
+      "category": "head",
+      "label": "Straw hat",
+      "layers": [
+        {
+          "sheet": "res://assets/characters/layers/hat_straw.png",
+          "order": 29
+        }
+      ],
+      "slots": [
+        "c4",
+        "c3"
+      ],
+      "good": "straw_hat"
+    },
+    {
+      "id": "shirt",
+      "category": "shirt",
+      "label": "Linen shirt",
+      "layers": [
+        {
+          "sheet": "res://assets/characters/layers/shirt.png",
+          "curved": "res://assets/characters/layers/shirt_curved.png",
+          "order": 8
+        }
+      ],
+      "slots": [
+        "c4"
+      ]
+    },
+    {
+      "id": "waistcoat",
+      "category": "over",
+      "label": "Waistcoat",
+      "layers": [
+        {
+          "sheet": "res://assets/characters/layers/waistcoat.png",
+          "curved": "res://assets/characters/layers/waistcoat_curved.png",
+          "order": 12
+        }
+      ],
+      "slots": [
+        "c3"
+      ],
+      "good": "vest"
+    },
+    {
+      "id": "bodice",
+      "category": "over",
+      "label": "Bodice",
+      "layers": [
+        {
+          "sheet": "res://assets/characters/layers/bodice.png",
+          "curved": "res://assets/characters/layers/bodice_curved.png",
+          "order": 11
+        }
+      ],
+      "slots": [
+        "c3"
+      ],
+      "good": "long_dress"
+    },
+    {
+      "id": "belt",
+      "category": "belt",
+      "label": "Belt",
+      "layers": [
+        {
+          "sheet": "res://assets/characters/layers/belt.png",
+          "curved": "res://assets/characters/layers/belt_curved.png",
+          "order": 9
+        }
+      ],
+      "slots": [
+        "c3"
+      ],
+      "fixed": {
+        "tool_metal": 1
+      },
+      "good": "suspenders"
+    },
+    {
+      "id": "cloak",
+      "category": "neck",
+      "label": "Cloak",
+      "layers": [
+        {
+          "sheet": "res://assets/characters/layers/cloak_back.png",
+          "curved": "res://assets/characters/layers/cloak_back_curved.png",
+          "behind": true,
+          "order": 0
+        },
+        {
+          "sheet": "res://assets/characters/layers/cloak.png",
+          "curved": "res://assets/characters/layers/cloak_curved.png",
+          "order": 13
+        }
+      ],
+      "slots": [
+        "c3"
+      ],
+      "good": "cloak"
+    },
+    {
+      "id": "cloak_cape",
+      "category": "neck",
+      "label": "Cloak and cape",
+      "layers": [
+        {
+          "sheet": "res://assets/characters/layers/cloak_back.png",
+          "curved": "res://assets/characters/layers/cloak_back_curved.png",
+          "behind": true,
+          "order": 0
+        },
+        {
+          "sheet": "res://assets/characters/layers/cloak.png",
+          "curved": "res://assets/characters/layers/cloak_curved.png",
+          "order": 13
+        },
+        {
+          "sheet": "res://assets/characters/layers/cape.png",
+          "curved": "res://assets/characters/layers/cape_curved.png",
+          "order": 14
+        }
+      ],
+      "slots": [
+        "c3"
+      ],
+      "good": "mantled_cloak"
+    },
+    {
+      "id": "cape",
+      "category": "neck",
+      "label": "Cape",
+      "layers": [
+        {
+          "sheet": "res://assets/characters/layers/cape.png",
+          "curved": "res://assets/characters/layers/cape_curved.png",
+          "order": 14
+        }
+      ],
+      "slots": [
+        "c3"
+      ],
+      "good": "mantle"
+    },
+    {
+      "id": "neckerchief",
+      "category": "neck",
+      "label": "Neckerchief",
+      "layers": [
+        {
+          "sheet": "res://assets/characters/layers/neckerchief.png",
+          "curved": "res://assets/characters/layers/neckerchief_curved.png",
+          "order": 15
+        }
+      ],
+      "slots": [
+        "c4"
+      ],
+      "good": "scarf"
+    },
+    {
+      "id": "spectacles",
+      "category": "face",
+      "label": "Spectacles",
+      "layers": [
+        {
+          "sheet": "res://assets/characters/layers/spectacles.png",
+          "order": 25
+        }
+      ],
+      "slots": [],
+      "fixed": {
+        "tool_metal": 3
+      },
+      "good": "spectacles"
+    },
+    {
+      "id": "breeches",
+      "category": "lower",
+      "label": "Breeches",
+      "layers": [
+        {
+          "sheet": "res://assets/characters/layers/breeches.png",
+          "curved": "res://assets/characters/layers/breeches_curved.png",
+          "order": 5
+        }
+      ],
+      "slots": [
+        "c3"
+      ]
+    },
+    {
+      "id": "skirt",
+      "category": "lower",
+      "label": "Skirt",
+      "layers": [
+        {
+          "sheet": "res://assets/characters/layers/skirt.png",
+          "curved": "res://assets/characters/layers/skirt_curved.png",
+          "order": 10
+        }
+      ],
+      "slots": [
+        "c3"
+      ]
+    },
+    {
+      "id": "stockings",
+      "category": "legs",
+      "label": "Stockings",
+      "layers": [
+        {
+          "sheet": "res://assets/characters/layers/stockings.png",
+          "curved": "res://assets/characters/layers/stockings_curved.png",
+          "order": 2
+        }
+      ],
+      "slots": [
+        "c3"
+      ],
+      "good": "stockings"
+    },
+    {
+      "id": "shoes",
+      "category": "feet",
+      "label": "Shoes",
+      "layers": [
+        {
+          "sheet": "res://assets/characters/layers/shoes.png",
+          "curved": "res://assets/characters/layers/shoes_curved.png",
+          "order": 3
+        }
+      ],
+      "slots": [
+        "c4"
+      ]
+    },
+    {
+      "id": "boots",
+      "category": "feet",
+      "label": "Boots",
+      "layers": [
+        {
+          "sheet": "res://assets/characters/layers/boots.png",
+          "curved": "res://assets/characters/layers/boots_curved.png",
+          "order": 6
+        }
+      ],
+      "slots": [
+        "c4"
+      ],
+      "good": "boots"
+    },
+    {
+      "id": "cuffed_boots",
+      "category": "feet",
+      "label": "Cuffed boots",
+      "layers": [
+        {
+          "sheet": "res://assets/characters/layers/cuffed_boots.png",
+          "curved": "res://assets/characters/layers/cuffed_boots_curved.png",
+          "order": 7
+        }
+      ],
+      "slots": [
+        "c4"
+      ],
+      "good": "cuffed_boots"
+    },
+    {
+      "id": "gloves",
+      "category": "hands",
+      "label": "Gloves",
+      "layers": [
+        {
+          "sheet": "res://assets/characters/layers/gloves.png",
+          "curved": "res://assets/characters/layers/gloves_curved.png",
+          "order": 16
+        }
+      ],
+      "slots": [
+        "c4"
+      ],
+      "good": "gloves"
+    }
+  ],
+  "colours": {
+    "c3": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      11,
+      14,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      32,
+      34,
+      35,
+      43,
+      47,
+      48
+    ],
+    "c4": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      10,
+      11,
+      13,
+      14,
+      15,
+      16,
+      17,
+      19,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      40,
+      51,
+      52,
+      57,
+      59
+    ],
+    "hair": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      7,
+      16,
+      17,
+      19,
+      22,
+      23,
+      24,
+      26,
+      27,
+      29,
+      30,
+      31,
+      34,
+      36,
+      37,
+      39,
+      43,
+      45,
+      50,
+      53,
+      58
+    ],
+    "skin": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17
+    ]
+  },
+  "dyes": [
+    {
+      "good": "indigo",
+      "colours": {
+        "c3": [
+          2,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          14
+        ],
+        "c4": [
+          4,
+          5,
+          6,
+          7,
+          10,
+          11
+        ]
+      }
+    },
+    {
+      "good": "greenweed",
+      "colours": {
+        "c3": [
+          11,
+          19,
+          21,
+          22,
+          23,
+          24
+        ],
+        "c4": [
+          13,
+          14,
+          15,
+          16,
+          17,
+          19,
+          21,
+          22,
+          23,
+          24
+        ]
+      }
+    },
+    {
+      "good": "weld",
+      "colours": {
+        "c3": [
+          25,
+          26,
+          27
+        ],
+        "c4": [
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34
+        ]
+      }
+    },
+    {
+      "good": "madder",
+      "colours": {
+        "c3": [
+          29,
+          34,
+          35
+        ],
+        "c4": [
+          35,
+          40
+        ]
+      }
+    },
+    {
+      "good": "logwood",
+      "colours": {
+        "c3": [
+          43,
+          47
+        ],
+        "c4": [
+          51,
+          52,
+          57
+        ]
+      }
+    }
+  ],
+  "goods": {
+    "boots": {
+      "label": "boots",
+      "price": 0
+    },
+    "brimmed_hat": {
+      "label": "brimmed_hat",
+      "price": 0
+    },
+    "cloak": {
+      "label": "cloak",
+      "price": 0
+    },
+    "cuffed_boots": {
+      "label": "cuffed_boots",
+      "price": 0
+    },
+    "felt_hat": {
+      "label": "felt_hat",
+      "price": 0
+    },
+    "gloves": {
+      "label": "gloves",
+      "price": 0
+    },
+    "greenweed": {
+      "label": "greenweed",
+      "price": 0
+    },
+    "headscarf": {
+      "label": "headscarf",
+      "price": 0
+    },
+    "indigo": {
+      "label": "indigo",
+      "price": 0
+    },
+    "logwood": {
+      "label": "logwood",
+      "price": 0
+    },
+    "long_dress": {
+      "label": "long_dress",
+      "price": 0
+    },
+    "madder": {
+      "label": "madder",
+      "price": 0
+    },
+    "mantle": {
+      "label": "mantle",
+      "price": 0
+    },
+    "mantled_cloak": {
+      "label": "mantled_cloak",
+      "price": 0
+    },
+    "scarf": {
+      "label": "scarf",
+      "price": 0
+    },
+    "spectacles": {
+      "label": "spectacles",
+      "price": 0
+    },
+    "stockings": {
+      "label": "stockings",
+      "price": 0
+    },
+    "straw_hat": {
+      "label": "straw_hat",
+      "price": 0
+    },
+    "suspenders": {
+      "label": "suspenders",
+      "price": 0
+    },
+    "vest": {
+      "label": "vest",
+      "price": 0
+    },
+    "weld": {
+      "label": "weld",
+      "price": 0
+    }
+  },
+  "held": [],
+  "sellers": {},
+  "coins": 0
+}
