@@ -73,10 +73,18 @@ func _check_all_tests_ran() -> void:
 ## A salem_base sprite payload in every painted layer, for figure.
 func _sprite_data(figure: String) -> Dictionary:
     var key := "curved" if figure == "curved" else "sheet"
-    var layers := []
+    # The body first, as every outfit lists it; then the rest in table order,
+    # a layer drawn under the body (the cloak's back half) marked behind.
+    var body: Dictionary = SalemRig.LAYERS["body"]
+    var layers := [{"sheet": body.get(key, body["sheet"]), "ramps": {}}]
     for layer_name in SalemRig.LAYERS:
+        if layer_name == "body":
+            continue
         var entry: Dictionary = SalemRig.LAYERS[layer_name]
-        layers.append({"sheet": entry.get(key, entry["sheet"]), "ramps": {}})
+        var spec := {"sheet": entry.get(key, entry["sheet"]), "ramps": {}}
+        if str(layer_name).ends_with("_back"):
+            spec["behind"] = true
+        layers.append(spec)
     return {
         "id": "s1", "name": "Villager", "sheet": layers[0]["sheet"], "rig": SalemRig.RIG,
         "frame_width": SalemRig.CELL_SIZE, "frame_height": SalemRig.CELL_SIZE, "render_scale": 1.0,
