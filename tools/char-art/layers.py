@@ -86,28 +86,40 @@ def bodice(pose):
     p, ch = j["pelvis"], j["chest"]
     clip = R.Canvas.mask()
     if pose.facing == "south":
-        R.poly(clip, [(0, 0), (R.CELL, 0), (R.CELL, p[1] + 0.5), (p[0] + 4.0, p[1] + 0.5), (p[0], p[1] + 4.0),
+        R.poly(clip, [(0, 0), (R.CELL, 0), (R.CELL, p[1] + 0.5), (p[0] + 4.0, p[1] + 0.5), (p[0], p[1] + 5.0),
                       (p[0] - 4.0, p[1] + 0.5), (0, p[1] + 0.5)])
     elif pose.facing == "east":
         # Facing east the point is at the front edge of the waist.
         R.poly(clip, [(0, 0), (R.CELL, 0), (R.CELL, p[1] + 3.0), (p[0] + 2.0, p[1] + 0.5), (0, p[1] + 0.5)])
     else:
         R.poly(clip, [(0, 0), (R.CELL, 0), (R.CELL, p[1] + 0.5), (0, p[1] + 0.5)])
+    if pose.facing == "south":
+        # The front point, below the torso's own outline: painted first, so
+        # the torso covers its top and only the dip shows over the skirt.
+        point = R.Canvas.mask()
+        R.poly(point, [(p[0] - 4.5, p[1] - 2.0), (p[0] + 4.5, p[1] - 2.0), (p[0], p[1] + 5.0)])
+        point = ImageChops.subtract(point, R.nearer_cover(pose, "torso"))
+        c.fill(point, R.ramp3("c3"), 1.4, 0.8)
     dressed(c, pose, ["torso", "uarm_l", "uarm_r"], "c3", 1.0, 2.8, 1.2, clip=clip)
     if pose.facing == "south":
         # The low neckline: the shift shows across the top of the chest.
         neck = R.Canvas.mask()
-        R.ellipse(neck, ch[0], ch[1] - 1.8, 5.6, 3.6)
+        R.ellipse(neck, ch[0], ch[1] - 1.8, 5.6, 4.6)
         c.img.paste((0, 0, 0, 0), (0, 0), neck)
-        # The lacing: small crossings up the front, only where the bodice is
-        # painted (not over a nearer hand).
-        lace = R.Canvas.mask()
-        y = ch[1] + 3.0
-        while y < p[1] - 0.5:
-            R.poly(lace, [(ch[0] - 1.2, y), (ch[0] + 1.2, y + 1.6), (ch[0] + 1.2, y + 2.2), (ch[0] - 1.2, y + 0.6)])
-            y += 3.0
-        lace = ImageChops.multiply(lace, c.img.getchannel("A"))
-        c.img.paste(R.darkest("c3") + (255,), (0, 0), lace)
+        # The lacing, on whole art pixels so the shrink keeps it crisp: a
+        # dark opening one pixel wide up the front, and light cord crossings
+        # stepping left and right over it, only where the bodice is painted
+        # (not over a nearer hand).
+        alpha = c.img.getchannel("A")
+        x0 = math.floor(ch[0] - 0.5)
+        top, bottom = math.ceil(ch[1] + 4.0), math.floor(p[1])
+        opening, lace = R.Canvas.mask(), R.Canvas.mask()
+        R.poly(opening, [(x0, top), (x0 + 1, top), (x0 + 1, bottom), (x0, bottom)])
+        for i, y in enumerate(range(top, bottom - 1, 2)):
+            for x in ((x0 - 1, x0 + 1) if i % 2 == 0 else (x0,)):
+                R.poly(lace, [(x, y), (x + 1, y), (x + 1, y + 1), (x, y + 1)])
+        c.img.paste(R.darkest("c3") + (255,), (0, 0), ImageChops.multiply(opening, alpha))
+        c.img.paste(R.ramp3("c3")[0] + (255,), (0, 0), ImageChops.multiply(lace, alpha))
     elif pose.facing == "east":
         neck = R.Canvas.mask()
         R.ellipse(neck, ch[0] + 4.0, ch[1] - 2.0, 3.4, 2.6)
