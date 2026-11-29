@@ -76,6 +76,45 @@ def shirt(pose):
     return R.finish(c.img, R.SLOTS["c4"] + [R.OUTLINE], R.darkest("c4"))
 
 
+def bodice(pose):
+    """A woman's fitted bodice (c3) over the shirt (her shift) and the
+    skirt's waistband: sleeves to the elbow, so the shift's lower sleeves
+    show; a low rounded neckline showing the shift; laced up the front; the
+    lower edge a little below the waist, dipping to a point at the front."""
+    c = R.Canvas()
+    j = pose.j
+    p, ch = j["pelvis"], j["chest"]
+    clip = R.Canvas.mask()
+    if pose.facing == "south":
+        R.poly(clip, [(0, 0), (R.CELL, 0), (R.CELL, p[1] + 0.5), (p[0] + 4.0, p[1] + 0.5), (p[0], p[1] + 4.0),
+                      (p[0] - 4.0, p[1] + 0.5), (0, p[1] + 0.5)])
+    elif pose.facing == "east":
+        # Facing east the point is at the front edge of the waist.
+        R.poly(clip, [(0, 0), (R.CELL, 0), (R.CELL, p[1] + 3.0), (p[0] + 2.0, p[1] + 0.5), (0, p[1] + 0.5)])
+    else:
+        R.poly(clip, [(0, 0), (R.CELL, 0), (R.CELL, p[1] + 0.5), (0, p[1] + 0.5)])
+    dressed(c, pose, ["torso", "uarm_l", "uarm_r"], "c3", 1.0, 2.8, 1.2, clip=clip)
+    if pose.facing == "south":
+        # The low neckline: the shift shows across the top of the chest.
+        neck = R.Canvas.mask()
+        R.ellipse(neck, ch[0], ch[1] - 1.8, 5.6, 3.6)
+        c.img.paste((0, 0, 0, 0), (0, 0), neck)
+        # The lacing: small crossings up the front, only where the bodice is
+        # painted (not over a nearer hand).
+        lace = R.Canvas.mask()
+        y = ch[1] + 3.0
+        while y < p[1] - 0.5:
+            R.poly(lace, [(ch[0] - 1.2, y), (ch[0] + 1.2, y + 1.6), (ch[0] + 1.2, y + 2.2), (ch[0] - 1.2, y + 0.6)])
+            y += 3.0
+        lace = ImageChops.multiply(lace, c.img.getchannel("A"))
+        c.img.paste(R.darkest("c3") + (255,), (0, 0), lace)
+    elif pose.facing == "east":
+        neck = R.Canvas.mask()
+        R.ellipse(neck, ch[0] + 4.0, ch[1] - 2.0, 3.4, 2.6)
+        c.img.paste((0, 0, 0, 0), (0, 0), neck)
+    return R.finish(c.img, R.SLOTS["c3"] + [R.OUTLINE], R.darkest("c3"))
+
+
 def waistcoat(pose):
     c = R.Canvas()
     j = pose.j
@@ -226,4 +265,4 @@ def shoes(pose):
 
 # Wardrobe order, bottom to top.
 ORDER = [("body", body), ("stockings", stockings), ("shoes", shoes), ("breeches", breeches),
-         ("shirt", shirt), ("skirt", skirt), ("waistcoat", waistcoat), ("hair", hair_collar)]
+         ("shirt", shirt), ("skirt", skirt), ("bodice", bodice), ("waistcoat", waistcoat), ("hair", hair_collar)]
