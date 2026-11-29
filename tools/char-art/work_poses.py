@@ -253,6 +253,11 @@ def kneel(facing):
             # the body on each side.
             arm(j, s, (CX + ks * 10.5, FEET - 25), 1 if ks > 0 else -1, facing)
     if facing == "south":
+        # The head bowed to the cupped hands, drinking: the forearms raised
+        # across the chest are nearer than the neck and cut it, so a head at
+        # standing height would float clear of the body.
+        for k_ in ("head", "neck"):
+            j[k_] = (j[k_][0], j[k_][1] + 3.0)
         d = {"thigh_l": 0.5, "thigh_r": 0.5, "farm_l": 1.2, "farm_r": 1.2, "hand_l": 1.3, "hand_r": 1.3}
     else:
         d = {"thigh_l": -0.5, "thigh_r": -0.5, "uarm_l": 0.3, "uarm_r": 0.3, "farm_l": 0.4, "farm_r": 0.4,

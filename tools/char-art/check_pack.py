@@ -1,9 +1,10 @@
 """Check a pack (pack.py) for the character rig (LLM-966): rebuild every
-animation frame of both figures from the packed sheets and rig.json the way
-the client's FarmerDoll composes one (layer cells in wardrobe order, each
-recoloured, the prop in front or behind), and compare it pixel for pixel
-with preview.character drawn straight from the pose. Also checks that each
-frame's tool point lies on its tool's art.
+animation frame of both figures, in the man's outfit and in the woman's,
+from the packed sheets and rig.json the way the client's FarmerDoll composes
+one (layer cells in wardrobe order, each recoloured, the prop in front or
+behind), and compare it pixel for pixel with preview.character drawn
+straight from the pose. Also checks that each rebuilt figure is exactly one
+connected piece, and that each frame's tool point lies on its tool's art.
 
     python tools/char-art/check_pack.py OUTDIR
 
@@ -52,12 +53,40 @@ def near_opaque(alpha, x, y, radius=TOOL_RADIUS):
     return False
 
 
+def pieces(im):
+    """The sizes of im's separate opaque pieces (4-connected), largest first.
+    A dressed figure is one piece; two mean a part floats free of the body
+    (the south kneel's head once did, cut off by the raised forearms)."""
+    a = im.getchannel("A").load()
+    w, h = im.size
+    seen = set()
+    out = []
+    for y in range(h):
+        for x in range(w):
+            if not a[x, y] or (x, y) in seen:
+                continue
+            stack = [(x, y)]
+            seen.add((x, y))
+            n = 0
+            while stack:
+                cx, cy = stack.pop()
+                n += 1
+                for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
+                    if 0 <= nx < w and 0 <= ny < h and a[nx, ny] and (nx, ny) not in seen:
+                        seen.add((nx, ny))
+                        stack.append((nx, ny))
+            out.append(n)
+    return sorted(out, reverse=True)
+
+
 def sheet_for(entry, fig):
     return entry.get("curved", entry["sheet"]) if fig == "curved" else entry["sheet"]
 
 
-def check(d):
-    """Problems found in the pack in folder d, printed; returns their count."""
+def check(d, names=None):
+    """Problems found in the pack in folder d, printed; returns their count.
+    names limits the check to those animations (the tests check one frame
+    of a doctored copy of the pack in seconds)."""
     rig = json.load(open(os.path.join(d, "rig.json")))
     C, COLS = rig["cell"], rig["columns"]
     sheets = {}
@@ -70,6 +99,8 @@ def check(d):
     bad = 0
     total = 0
     for name, frames in K.animations():
+        if names is not None and name not in names:
+            continue
         anim = rig["animations"][name]
         for i, (pose, ms) in enumerate(frames):
             f = anim["frames"][i]
@@ -78,24 +109,34 @@ def check(d):
                 print("MS", name, i, f["ms"], ms)
             for fig in R.FIGURES:
                 total += 1
-                want = V.character(R.as_figure(pose, "straight"), V.OUTFIT, fig)
-                got = Image.new("RGBA", (C, C))
                 prop = f.get("prop")
                 tool = None
                 if prop:
                     pe = rig["props"][anim["prop"]]
                     tool = V.recolour(cell(sheet_for(pe, fig), prop["pose"], pe["cell_size"]), pe["ramps"])
-                    if prop.get("behind"):
+                # Both outfits, the man's and the woman's (skirt, bodice,
+                # bound hair), are built from the packed sheets and compared
+                # with a direct render, so every packed layer they wear is
+                # read; each must also hold together as one piece.
+                for label, outfit in (("man", V.OUTFIT), ("woman", V.WOMAN)):
+                    want = V.character(R.as_figure(pose, "straight"), outfit, fig)
+                    got = Image.new("RGBA", (C, C))
+                    if prop and prop.get("behind"):
                         got.alpha_composite(tool, (prop["x"], prop["y"]))
-                for lname, _ in V.L.ORDER:
-                    if lname in V.OUTFIT:
-                        layer = cell(sheet_for(rig["layers"][lname], fig), f["cell"], C, COLS)
-                        got.alpha_composite(V.recolour(layer, V.OUTFIT[lname]))
-                if prop and not prop.get("behind"):
-                    got.alpha_composite(tool, (prop["x"], prop["y"]))
-                if got.tobytes() != want.tobytes():
-                    bad += 1
-                    print("MISMATCH", name, i, fig)
+                    for lname, _ in V.L.ORDER:
+                        if lname in outfit:
+                            layer = cell(sheet_for(rig["layers"][lname], fig), f["cell"], C, COLS)
+                            got.alpha_composite(V.recolour(layer, outfit[lname]))
+                    if prop and not prop.get("behind"):
+                        got.alpha_composite(tool, (prop["x"], prop["y"]))
+                    if got.tobytes() != want.tobytes():
+                        bad += 1
+                        print("MISMATCH", label, name, i, fig)
+                    # Exactly one piece: none would be an empty frame.
+                    parts = pieces(got)
+                    if len(parts) != 1:
+                        bad += 1
+                        print("FIGURE NOT ONE PIECE", label, name, i, fig, parts)
                 # The tool point is in body-cell px; the prop cell sits at
                 # (x, y) in the body cell.
                 pt = rig["points"][fig][name][i].get("tool")

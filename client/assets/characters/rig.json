@@ -10,6 +10,10 @@
   "curved"
  ],
  "layers": {
+  "cloak_back": {
+   "sheet": "layers/cloak_back.png",
+   "curved": "layers/cloak_back_curved.png"
+  },
   "body": {
    "sheet": "layers/body.png",
    "curved": "layers/body_curved.png"
@@ -22,20 +26,97 @@
    "sheet": "layers/shoes.png",
    "curved": "layers/shoes_curved.png"
   },
+  "buckled_shoes": {
+   "sheet": "layers/buckled_shoes.png",
+   "curved": "layers/buckled_shoes_curved.png"
+  },
   "breeches": {
    "sheet": "layers/breeches.png",
    "curved": "layers/breeches_curved.png"
+  },
+  "boots": {
+   "sheet": "layers/boots.png",
+   "curved": "layers/boots_curved.png"
+  },
+  "cuffed_boots": {
+   "sheet": "layers/cuffed_boots.png",
+   "curved": "layers/cuffed_boots_curved.png"
   },
   "shirt": {
    "sheet": "layers/shirt.png",
    "curved": "layers/shirt_curved.png"
   },
+  "belt": {
+   "sheet": "layers/belt.png",
+   "curved": "layers/belt_curved.png"
+  },
+  "skirt": {
+   "sheet": "layers/skirt.png",
+   "curved": "layers/skirt_curved.png"
+  },
+  "bodice": {
+   "sheet": "layers/bodice.png",
+   "curved": "layers/bodice_curved.png"
+  },
   "waistcoat": {
    "sheet": "layers/waistcoat.png",
    "curved": "layers/waistcoat_curved.png"
   },
+  "cloak": {
+   "sheet": "layers/cloak.png",
+   "curved": "layers/cloak_curved.png"
+  },
+  "cape": {
+   "sheet": "layers/cape.png",
+   "curved": "layers/cape_curved.png"
+  },
+  "neckerchief": {
+   "sheet": "layers/neckerchief.png",
+   "curved": "layers/neckerchief_curved.png"
+  },
+  "gloves": {
+   "sheet": "layers/gloves.png",
+   "curved": "layers/gloves_curved.png"
+  },
   "hair": {
    "sheet": "layers/hair.png"
+  },
+  "hair_cropped": {
+   "sheet": "layers/hair_cropped.png"
+  },
+  "hair_bushy": {
+   "sheet": "layers/hair_bushy.png"
+  },
+  "hair_bound": {
+   "sheet": "layers/hair_bound.png"
+  },
+  "hair_bob": {
+   "sheet": "layers/hair_bob.png"
+  },
+  "hair_bob_fringe": {
+   "sheet": "layers/hair_bob_fringe.png"
+  },
+  "hair_long": {
+   "sheet": "layers/hair_long.png",
+   "curved": "layers/hair_long_curved.png"
+  },
+  "coif": {
+   "sheet": "layers/coif.png"
+  },
+  "spectacles": {
+   "sheet": "layers/spectacles.png"
+  },
+  "hat_felt": {
+   "sheet": "layers/hat_felt.png"
+  },
+  "hat_soft": {
+   "sheet": "layers/hat_soft.png"
+  },
+  "hat_low": {
+   "sheet": "layers/hat_low.png"
+  },
+  "hat_straw": {
+   "sheet": "layers/hat_straw.png"
   }
  },
  "props": {
@@ -3511,11 +3592,11 @@
      ],
      "head": [
       0.0,
-      -40.0
+      -37.0
      ],
      "crown": [
       0.0,
-      -50.0
+      -47.0
      ],
      "knees": [
       [
@@ -7001,11 +7082,11 @@
      ],
      "head": [
       0.0,
-      -40.0
+      -37.0
      ],
      "crown": [
       0.0,
-      -50.0
+      -47.0
      ],
      "knees": [
       [

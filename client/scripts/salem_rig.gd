@@ -22,18 +22,41 @@ const RIG := "salem_base"
 const CELL_SIZE := 128
 const SHEET_COLUMNS := 8
 const GROUND := Vector2(64.0, 88.0)
-const HEAD_ROOM := 26.0
+const HEAD_ROOM := 20.0
 const FIGURES := ["straight", "curved"]
 
 # BEGIN-JSON LAYERS
 const LAYERS := {
+    "cloak_back": {"sheet": "res://assets/characters/layers/cloak_back.png", "curved": "res://assets/characters/layers/cloak_back_curved.png"},
     "body": {"sheet": "res://assets/characters/layers/body.png", "curved": "res://assets/characters/layers/body_curved.png"},
     "stockings": {"sheet": "res://assets/characters/layers/stockings.png", "curved": "res://assets/characters/layers/stockings_curved.png"},
     "shoes": {"sheet": "res://assets/characters/layers/shoes.png", "curved": "res://assets/characters/layers/shoes_curved.png"},
+    "buckled_shoes": {"sheet": "res://assets/characters/layers/buckled_shoes.png", "curved": "res://assets/characters/layers/buckled_shoes_curved.png"},
     "breeches": {"sheet": "res://assets/characters/layers/breeches.png", "curved": "res://assets/characters/layers/breeches_curved.png"},
+    "boots": {"sheet": "res://assets/characters/layers/boots.png", "curved": "res://assets/characters/layers/boots_curved.png"},
+    "cuffed_boots": {"sheet": "res://assets/characters/layers/cuffed_boots.png", "curved": "res://assets/characters/layers/cuffed_boots_curved.png"},
     "shirt": {"sheet": "res://assets/characters/layers/shirt.png", "curved": "res://assets/characters/layers/shirt_curved.png"},
+    "belt": {"sheet": "res://assets/characters/layers/belt.png", "curved": "res://assets/characters/layers/belt_curved.png"},
+    "skirt": {"sheet": "res://assets/characters/layers/skirt.png", "curved": "res://assets/characters/layers/skirt_curved.png"},
+    "bodice": {"sheet": "res://assets/characters/layers/bodice.png", "curved": "res://assets/characters/layers/bodice_curved.png"},
     "waistcoat": {"sheet": "res://assets/characters/layers/waistcoat.png", "curved": "res://assets/characters/layers/waistcoat_curved.png"},
-    "hair": {"sheet": "res://assets/characters/layers/hair.png"}
+    "cloak": {"sheet": "res://assets/characters/layers/cloak.png", "curved": "res://assets/characters/layers/cloak_curved.png"},
+    "cape": {"sheet": "res://assets/characters/layers/cape.png", "curved": "res://assets/characters/layers/cape_curved.png"},
+    "neckerchief": {"sheet": "res://assets/characters/layers/neckerchief.png", "curved": "res://assets/characters/layers/neckerchief_curved.png"},
+    "gloves": {"sheet": "res://assets/characters/layers/gloves.png", "curved": "res://assets/characters/layers/gloves_curved.png"},
+    "hair": {"sheet": "res://assets/characters/layers/hair.png"},
+    "hair_cropped": {"sheet": "res://assets/characters/layers/hair_cropped.png"},
+    "hair_bushy": {"sheet": "res://assets/characters/layers/hair_bushy.png"},
+    "hair_bound": {"sheet": "res://assets/characters/layers/hair_bound.png"},
+    "hair_bob": {"sheet": "res://assets/characters/layers/hair_bob.png"},
+    "hair_bob_fringe": {"sheet": "res://assets/characters/layers/hair_bob_fringe.png"},
+    "hair_long": {"sheet": "res://assets/characters/layers/hair_long.png", "curved": "res://assets/characters/layers/hair_long_curved.png"},
+    "coif": {"sheet": "res://assets/characters/layers/coif.png"},
+    "spectacles": {"sheet": "res://assets/characters/layers/spectacles.png"},
+    "hat_felt": {"sheet": "res://assets/characters/layers/hat_felt.png"},
+    "hat_soft": {"sheet": "res://assets/characters/layers/hat_soft.png"},
+    "hat_low": {"sheet": "res://assets/characters/layers/hat_low.png"},
+    "hat_straw": {"sheet": "res://assets/characters/layers/hat_straw.png"}
 }
 # END-JSON
 
@@ -110,7 +133,7 @@ const POINTS := {
         "south_drink": [{"hands": [[12.2, -19.0], [-2.5, -43.0]], "head": [0.0, -50.0], "crown": [0.0, -60.0], "knees": [[4.4, -10.5], [-4.4, -10.5]], "ankles": [[4.6, -3.0], [-4.6, -3.0]], "tool": [-2.4, -48.6]}, {"hands": [[12.2, -19.0], [-7.0, -34.0]], "head": [0.0, -50.0], "crown": [0.0, -60.0], "knees": [[4.4, -10.5], [-4.4, -10.5]], "ankles": [[4.6, -3.0], [-4.6, -3.0]], "tool": [-6.9, -39.6]}],
         "north_drink": [{"hands": [[-12.2, -19.0], [2.5, -43.0]], "head": [0.0, -50.0], "crown": [0.0, -60.0], "knees": [[-4.4, -10.5], [4.4, -10.5]], "ankles": [[-4.6, -3.0], [4.6, -3.0]], "tool": [2.6, -48.6]}, {"hands": [[-12.2, -19.0], [7.0, -34.0]], "head": [0.0, -50.0], "crown": [0.0, -60.0], "knees": [[-4.4, -10.5], [4.4, -10.5]], "ankles": [[-4.6, -3.0], [4.6, -3.0]], "tool": [7.1, -39.6]}],
         "east_drink": [{"hands": [[7.2, -44.0], [1.2, -18.5]], "head": [1.2, -50.0], "crown": [1.2, -60.0], "knees": [[-0.5, -9.4], [-0.5, -9.4]], "ankles": [[-0.5, -3.0], [-0.5, -3.0]], "tool": [7.3, -49.6]}, {"hands": [[7.0, -34.0], [1.2, -18.5]], "head": [1.2, -50.0], "crown": [1.2, -60.0], "knees": [[-0.5, -9.4], [-0.5, -9.4]], "ankles": [[-0.5, -3.0], [-0.5, -3.0]], "tool": [7.1, -39.6]}],
-        "south_kneel": [{"hands": [[1.6, -25.0], [-1.6, -25.0]], "head": [0.0, -40.0], "crown": [0.0, -50.0], "knees": [[9.5, -3.0], [-9.5, -3.0]], "ankles": [[6.0, -1.0], [-6.0, -1.0]]}],
+        "south_kneel": [{"hands": [[1.6, -25.0], [-1.6, -25.0]], "head": [0.0, -37.0], "crown": [0.0, -47.0], "knees": [[9.5, -3.0], [-9.5, -3.0]], "ankles": [[6.0, -1.0], [-6.0, -1.0]]}],
         "north_kneel": [{"hands": [[-10.5, -25.0], [10.5, -25.0]], "head": [0.0, -40.0], "crown": [0.0, -50.0], "knees": [[-9.5, -3.0], [9.5, -3.0]], "ankles": [[-6.0, 1.5], [6.0, 1.5]]}],
         "east_kneel": [{"hands": [[13.0, -24.0], [11.0, -24.0]], "head": [5.2, -42.0], "crown": [5.2, -52.0], "knees": [[2.5, -2.5], [0.5, -2.5]], "ankles": [[-5.5, -2.0], [-7.5, -2.0]]}],
         "south_sit": [{"hands": [[4.5, -5.5], [-4.5, -5.5]], "head": [0.0, -37.0], "crown": [0.0, -47.0], "knees": [[8.5, -4.5], [-8.5, -4.5]], "ankles": [[7.5, 2.5], [-7.5, 2.5]]}],
@@ -146,7 +169,7 @@ const POINTS := {
         "south_drink": [{"hands": [[11.2, -19.0], [-1.5, -43.0]], "head": [0.0, -50.0], "crown": [0.0, -60.0], "knees": [[4.4, -10.5], [-4.4, -10.5]], "ankles": [[4.6, -3.0], [-4.6, -3.0]], "tool": [-1.4, -48.6]}, {"hands": [[11.2, -19.0], [-6.0, -34.0]], "head": [0.0, -50.0], "crown": [0.0, -60.0], "knees": [[4.4, -10.5], [-4.4, -10.5]], "ankles": [[4.6, -3.0], [-4.6, -3.0]], "tool": [-5.9, -39.6]}],
         "north_drink": [{"hands": [[-11.2, -19.0], [1.5, -43.0]], "head": [0.0, -50.0], "crown": [0.0, -60.0], "knees": [[-4.4, -10.5], [4.4, -10.5]], "ankles": [[-4.6, -3.0], [4.6, -3.0]], "tool": [1.6, -48.6]}, {"hands": [[-11.2, -19.0], [6.0, -34.0]], "head": [0.0, -50.0], "crown": [0.0, -60.0], "knees": [[-4.4, -10.5], [4.4, -10.5]], "ankles": [[-4.6, -3.0], [4.6, -3.0]], "tool": [6.1, -39.6]}],
         "east_drink": [{"hands": [[7.2, -44.0], [1.2, -18.5]], "head": [1.2, -50.0], "crown": [1.2, -60.0], "knees": [[-0.5, -9.4], [-0.5, -9.4]], "ankles": [[-0.5, -3.0], [-0.5, -3.0]], "tool": [7.3, -49.6]}, {"hands": [[7.0, -34.0], [1.2, -18.5]], "head": [1.2, -50.0], "crown": [1.2, -60.0], "knees": [[-0.5, -9.4], [-0.5, -9.4]], "ankles": [[-0.5, -3.0], [-0.5, -3.0]], "tool": [7.1, -39.6]}],
-        "south_kneel": [{"hands": [[0.6, -25.0], [-0.6, -25.0]], "head": [0.0, -40.0], "crown": [0.0, -50.0], "knees": [[9.5, -3.0], [-9.5, -3.0]], "ankles": [[6.0, -1.0], [-6.0, -1.0]]}],
+        "south_kneel": [{"hands": [[0.6, -25.0], [-0.6, -25.0]], "head": [0.0, -37.0], "crown": [0.0, -47.0], "knees": [[9.5, -3.0], [-9.5, -3.0]], "ankles": [[6.0, -1.0], [-6.0, -1.0]]}],
         "north_kneel": [{"hands": [[-9.5, -25.0], [9.5, -25.0]], "head": [0.0, -40.0], "crown": [0.0, -50.0], "knees": [[-9.5, -3.0], [9.5, -3.0]], "ankles": [[-6.0, 1.5], [6.0, 1.5]]}],
         "east_kneel": [{"hands": [[13.0, -24.0], [11.0, -24.0]], "head": [5.2, -42.0], "crown": [5.2, -52.0], "knees": [[2.5, -2.5], [0.5, -2.5]], "ankles": [[-5.5, -2.0], [-7.5, -2.0]]}],
         "south_sit": [{"hands": [[3.5, -5.5], [-3.5, -5.5]], "head": [0.0, -37.0], "crown": [0.0, -47.0], "knees": [[8.5, -4.5], [-8.5, -4.5]], "ankles": [[7.5, 2.5], [-7.5, 2.5]]}],

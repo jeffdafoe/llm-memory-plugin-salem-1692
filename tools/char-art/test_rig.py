@@ -88,6 +88,29 @@ class CheckPackTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             CP.cut(Image.new("RGBA", (4, 8)), 0, 8)     # narrower than a cell
 
+    def test_pieces_counts_separate_parts(self):
+        import check_pack as CP
+        im = Image.new("RGBA", (10, 10))
+        for x, y in ((1, 1), (2, 1), (2, 2), (7, 7)):
+            im.putpixel((x, y), (0, 0, 0, 255))
+        self.assertEqual(CP.pieces(im), [3, 1])
+        im.putpixel((3, 3), (0, 0, 0, 255))      # diagonal only: still apart
+        self.assertEqual(CP.pieces(im), [3, 1, 1])
+
+    def test_south_kneel_holds_together(self):
+        # The raised forearms cut the neck; with the head at standing height
+        # it floated clear of the body in every outfit.
+        import check_pack as CP
+        import preview as V
+        import work_poses as W
+        pose = W.ANIMATIONS["kneel"][0]("south")[0][0]
+        for outfit, fig in ((V.OUTFIT, "straight"), (V.WOMAN, "curved")):
+            self.assertEqual(len(CP.pieces(V.character(pose, outfit, fig))), 1, fig)
+
+    def test_an_empty_frame_is_not_one_piece(self):
+        import check_pack as CP
+        self.assertEqual(CP.pieces(Image.new("RGBA", (10, 10))), [])
+
     def test_tool_radius_is_symmetric_about_a_fractional_point(self):
         import check_pack as CP
         # x = 10.9: pixel 12 (centre 12.5) is 1.6 px away and counts; pixel 8
@@ -96,6 +119,74 @@ class CheckPackTest(unittest.TestCase):
         left = Image.new("L", (20, 20), 0); left.putpixel((8, 10), 255)
         self.assertTrue(CP.near_opaque(right, 10.9, 10.5))
         self.assertFalse(CP.near_opaque(left, 10.9, 10.5))
+
+
+class CheckPackRunTest(unittest.TestCase):
+    """check() run on the south idle frame of a doctored copy of the
+    committed pack (client/assets/characters), which must be current with
+    the painter: a repack is part of any art change."""
+
+    PACK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "client", "assets", "characters")
+
+    def _run(self, blank):
+        import contextlib
+        import io
+        import shutil
+        import tempfile
+        import check_pack as CP
+        with tempfile.TemporaryDirectory() as d:
+            shutil.copy(os.path.join(self.PACK, "rig.json"), d)
+            shutil.copytree(os.path.join(self.PACK, "layers"), os.path.join(d, "layers"),
+                            ignore=shutil.ignore_patterns("*.import"))
+            for sheet in blank:
+                path = os.path.join(d, "layers", sheet)
+                im = Image.open(path).convert("RGBA")
+                im.paste((0, 0, 0, 0), (0, 0, 128, 128))     # cell 0: south idle
+                im.save(path)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                bad = CP.check(d, names=["south_idle"])
+        return bad, out.getvalue()
+
+    def test_the_committed_pack_passes(self):
+        bad, out = self._run([])
+        self.assertEqual(bad, 0, out)
+
+    def test_a_blank_packed_skirt_cell_fails(self):
+        bad, out = self._run(["skirt.png"])
+        self.assertGreater(bad, 0)
+        self.assertIn("MISMATCH woman south_idle 0 straight", out)
+
+    def test_an_empty_frame_fails_as_not_one_piece(self):
+        # Every sheet the man's outfit reads blanked: the rebuilt frame is
+        # empty, which must fail as not one piece (len != 1), not pass as
+        # "not more than one".
+        import preview as V
+        bad, out = self._run([name + ".png" for name in V.OUTFIT])
+        self.assertIn("FIGURE NOT ONE PIECE man south_idle 0 straight []", out)
+
+
+class CloakTest(unittest.TestCase):
+    def _forearm_covered(self, pose, side):
+        import outer as O
+        j = pose.j
+        mid = ((j["el_" + side][0] + j["ha_" + side][0]) / 2, (j["el_" + side][1] + j["ha_" + side][1]) / 2)
+        return O.cloak(pose).getpixel((int(mid[0]), int(mid[1])))[3] > 0
+
+    def test_a_hanging_forearm_stays_under_the_cloak(self):
+        # Facing south a forearm hanging at the side (depth 0.6) is inside
+        # the cloak: the cloak is painted over it.
+        pose = P.idle("south")
+        self.assertTrue(self._forearm_covered(pose, "l"))
+        self.assertTrue(self._forearm_covered(pose, "r"))
+
+    def test_a_raised_forearm_shows_over_the_cloak(self):
+        # The chop's raised arms are held out in front (depth 1.2): the
+        # cloak is cut round them.
+        import work_poses as W
+        pose = W.ANIMATIONS["chop"][0]("south")[2][0]
+        self.assertGreater(R.depth(pose, "farm_l"), 0.65)
+        self.assertFalse(self._forearm_covered(pose, "l"))
 
 
 if __name__ == "__main__":
