@@ -362,7 +362,12 @@ def buckled_shoes(pose):
             b = R.Canvas.mask()
             R.poly(b, [(x - 1.6, y - 0.8), (x + 1.6, y - 0.8), (x + 1.6, y + 1.0), (x - 1.6, y + 1.0)])
             b = ImageChops.multiply(ImageChops.subtract(b, R.nearer_cover(pose, "foot_" + s)), alpha)
-            c.img.paste(iron[0] + (255,), (0, 0), b)
+            # A muted iron face with a dark lower edge, so it reads as metal
+            # and not as the shoe's own highlight.
+            c.img.paste(iron[1] + (255,), (0, 0), b)
+            edge = R.Canvas.mask()
+            R.poly(edge, [(x - 1.6, y + 0.2), (x + 1.6, y + 0.2), (x + 1.6, y + 1.0), (x - 1.6, y + 1.0)])
+            c.img.paste(iron[2] + (255,), (0, 0), ImageChops.multiply(edge, b))
     return R.finish(c.img, R.SLOTS["c4"] + R.SLOTS["tool_metal"][1:4] + [R.OUTLINE], R.darkest("c4"))
 
 
@@ -382,7 +387,10 @@ def boots(pose, cuff=False):
         R.limb(leg, top, a, w0 + 1.8, w1 + 1.4)
         leg = ImageChops.subtract(leg, R.nearer_cover(pose, "shin_" + s))
         foot = ImageChops.subtract(R.shape(pose, "foot_" + s, 0.8), R.nearer_cover(pose, "foot_" + s))
-        c.fill(ImageChops.lighter(leg, foot), ramp, 1.6, 1.0)
+        # Cuffed boots: the shaft a step darker, so the light turned-down
+        # band stands clear of it.
+        full = R.SLOTS["c4"]
+        c.fill(ImageChops.lighter(leg, foot), [full[1], full[2], full[3]] if cuff else ramp, 1.6, 1.0)
         if cuff:
             # A flat-ended strip across the boot top (a limb's round ends
             # would make so short a band a disc, read as a kneepad).
@@ -399,7 +407,7 @@ def boots(pose, cuff=False):
                           (low[0] - px, low[1] - py), (hi[0] - px, hi[1] - py)])
             band = ImageChops.subtract(band, R.nearer_cover(pose, "shin_" + s))
             # Lighter (the lining) with a dark fold line along its lower edge.
-            c.fill(band, [ramp[0], ramp[0], ramp[2]], 1.0, 0.4)
+            c.fill(band, [full[0], full[0], full[3]], 1.0, 0.4)
     return R.finish(c.img, R.SLOTS["c4"] + [R.OUTLINE], R.darkest("c4"))
 
 
