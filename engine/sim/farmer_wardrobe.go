@@ -442,9 +442,13 @@ func OutfitGoods(layers json.RawMessage) []ItemKind {
 
 // VisibleOutfit is what an outfit shows while its wearer holds only what held
 // reports (nil holds everything): a piece whose good is not held is left off,
-// and a colour whose dye is not held falls back to farmerUndyed. Layers the
-// wardrobe does not know are kept as they are. The result is re-encoded; on a
-// parse failure the input is returned unchanged.
+// and a colour whose dye is not held falls back to farmerUndyed. A layer whose
+// sheet the wardrobe does not know is kept (art the wardrobe never offered),
+// its colours held to their dyes like any other. A known sheet whose category
+// does not resolve to one whole item (sheets of two items, or an item missing
+// a part; never a validated save) is left off, since no item, and so no good
+// held, can be found for it. The result is re-encoded; on a parse failure the
+// input is returned unchanged.
 func VisibleOutfit(layers json.RawMessage, held func(ItemKind) bool) json.RawMessage {
 	var parsed []outfitLayer
 	if err := json.Unmarshal(layers, &parsed); err != nil {
@@ -454,7 +458,8 @@ func VisibleOutfit(layers json.RawMessage, held func(ItemKind) bool) json.RawMes
 	worn, _ := resolveOutfit(parsed)
 	kept := make([]outfitLayer, 0, len(parsed))
 	for i, l := range parsed {
-		if worn[i].item != nil && !holds(worn[i].item.Good) {
+		known := len(wardrobeSheets[l.Sheet]) > 0
+		if known && (worn[i].item == nil || !holds(worn[i].item.Good)) {
 			continue
 		}
 		ramps := make(map[string]int, len(l.Ramps))
@@ -592,11 +597,13 @@ type outfitLayer struct {
 }
 
 // ValidateFarmerOutfit holds a submitted layer list to the wardrobe and returns
-// it re-encoded (unknown keys dropped). The body comes first; every sheet is a
-// wardrobe sheet worn once, with its layer's behind flag; each category is
-// worn by one whole item (resolveOutfit); the front layers rise in the rig's
-// layer order; and every layer names exactly its item's ramp slots, each with
-// an allowed colour, and its item's fixed ramps.
+// it re-encoded (unknown keys dropped). The body comes first and its sheet
+// picks the figure: every layer the rig draws per figure must be that
+// figure's sheet, while a layer drawn once for both (hair, hats) fits either.
+// Every sheet is a wardrobe sheet worn once, with its layer's behind flag;
+// each category is worn by one whole item (resolveOutfit); the front layers
+// rise in the rig's layer order; and every layer names exactly its item's
+// ramp slots, each with an allowed colour, and its item's fixed ramps.
 func ValidateFarmerOutfit(raw json.RawMessage) (json.RawMessage, error) {
 	var layers []outfitLayer
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -616,6 +623,13 @@ func ValidateFarmerOutfit(raw json.RawMessage) (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The figure, from the body's sheet: curved when it is the body's curved
+	// sheet (the first-layer check below holds layers[0] to the body).
+	curved := worn[0].layer.Curved != "" && layers[0].Sheet == worn[0].layer.Curved
+	figure := "straight"
+	if curved {
+		figure = "curved"
+	}
 	seenSheets := make(map[string]bool, len(layers))
 	// Per worn item: which of its layers came in, and the colours of the first
 	// one (every layer of an item takes the same colours).
@@ -629,6 +643,15 @@ func ValidateFarmerOutfit(raw json.RawMessage) (json.RawMessage, error) {
 		}
 		if seenSheets[l.Sheet] {
 			return nil, fmt.Errorf("%w: layer %d: sheet %q is worn twice", ErrInvalidOutfit, i, l.Sheet)
+		}
+		if ws.layer.Curved != "" {
+			want := ws.layer.Sheet
+			if curved {
+				want = ws.layer.Curved
+			}
+			if l.Sheet != want {
+				return nil, fmt.Errorf("%w: layer %d: the %s figure wears %q", ErrInvalidOutfit, i, figure, want)
+			}
 		}
 		seenSheets[l.Sheet] = true
 		if l.Behind != ws.layer.Behind {

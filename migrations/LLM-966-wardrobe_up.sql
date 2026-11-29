@@ -58,10 +58,17 @@
 -- John Ellis's old farmer_base row ('John Ellis', 6a957824-...) is worn by
 -- nobody and is left for LLM-966-salem-base-rig's down migration.
 --
+-- Each outfit update matches only a row still holding exactly the layer list
+-- it was converted from: a row re-dressed since (a player re-saving in the
+-- creator before the deploy) is left as it is and named in a warning at the
+-- end, to be converted by hand, never overwritten with the older outfit.
+--
 -- Checkpoint-written tables; the deploy runs migrations with the engine
--- stopped. Rerun-safe: each outfit update matches only a row still on the
--- farmer base, the inventory fold finds nothing left to fold, and the label
--- and buy-line updates converge.
+-- stopped, after its final checkpoint, so nothing else writes them. Pending
+-- trades live in the engine's memory and end with it; no visitor plan or
+-- labor contract names a retired good (checked on the live data). Rerun-safe:
+-- a converted row no longer matches its old layers, the inventory fold finds
+-- nothing left to fold, and the label and buy-line updates converge.
 
 BEGIN;
 
@@ -104,15 +111,35 @@ DELETE FROM public.actor_inventory i
  USING llm966_fold f
  WHERE i.item_kind = f.old_name;
 
--- No one restocks them: every merchant buy line for the three is dropped.
+-- A frilly skirt has nothing to fold into (the skirt is free). Nobody held
+-- one when this was written; if someone does by the deploy, it is kept and
+-- named.
+DO $$
+DECLARE
+    holders text;
+BEGIN
+    SELECT string_agg(a.display_name || ' (' || i.quantity || ')', ', ') INTO holders
+      FROM public.actor_inventory i
+      JOIN public.actor a ON a.id = i.actor_id
+     WHERE i.item_kind = 'frilly_skirt' AND i.quantity > 0;
+    IF holders IS NOT NULL THEN
+        RAISE WARNING 'LLM-966-wardrobe: frilly skirts still held, kept: %', holders;
+    END IF;
+END $$;
+
+-- No one restocks them: the distributor's buy lines for the three, as
+-- LLM-710 added them, are dropped (resolved from the distributor tag, as the
+-- down migration puts them back). Every other entry is kept, in order.
 UPDATE public.actor_attribute aa
    SET params = jsonb_set(aa.params, '{restock}',
          COALESCE((SELECT jsonb_agg(e ORDER BY ord)
                      FROM jsonb_array_elements(aa.params->'restock') WITH ORDINALITY AS t(e, ord)
-                    WHERE e->>'item' NOT IN ('frilly_skirt', 'frilly_dress', 'knee_socks')), '[]'::jsonb))
- WHERE jsonb_typeof(aa.params->'restock') = 'array'
-   AND EXISTS (SELECT 1 FROM jsonb_array_elements(aa.params->'restock') e
-                WHERE e->>'item' IN ('frilly_skirt', 'frilly_dress', 'knee_socks'));
+                    WHERE NOT COALESCE(e->>'item' IN ('frilly_skirt', 'frilly_dress', 'knee_socks')
+                                       AND e->>'source' = 'buy', false)), '[]'::jsonb))
+ WHERE aa.slug = 'merchant'
+   AND jsonb_typeof(aa.params->'restock') = 'array'
+   AND aa.actor_id::text IN (SELECT vo.owner_actor_id FROM public.village_object vo
+                              WHERE 'distributor' = ANY(vo.tags) AND vo.owner_actor_id IS NOT NULL);
 
 -- (2) The outfits.
 
@@ -129,7 +156,16 @@ UPDATE public.npc_sprite
     {"sheet": "res://assets/characters/layers/hair.png", "ramps": {"hair": 37}},
     {"sheet": "res://assets/characters/layers/hat_low.png", "ramps": {"c4": 37, "c3": 3}}
   ]'::jsonb
- WHERE id = '691f0c01-0000-4000-8000-000000000001' AND rig = 'farmer_base';
+ WHERE id = '691f0c01-0000-4000-8000-000000000001' AND rig = 'farmer_base'
+   AND layers = '[
+    {"ramps": {"skin": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png"},
+    {"ramps": {"c3": 33}, "sheet": "/tilesets/mana-seed/farmer/sheets/03fot1/fbas_03fot1_boots_00a.png"},
+    {"ramps": {"c3": 32}, "sheet": "/tilesets/mana-seed/farmer/sheets/04lwr1/fbas_04lwr1_longpants_00a.png"},
+    {"ramps": {"c3": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/05shrt/fbas_05shrt_longshirt_00a.png"},
+    {"ramps": {"c3": 19}, "sheet": "/tilesets/mana-seed/farmer/sheets/10outr/fbas_10outr_vest_00a.png"},
+    {"ramps": {"hair": 37}, "sheet": "/tilesets/mana-seed/farmer/sheets/13hair/fbas_13hair_dapper_00.png"},
+    {"ramps": {"c3": 3, "c4": 37}, "sheet": "/tilesets/mana-seed/farmer/sheets/14head/fbas_14head_boaterhat_00d.png"}
+  ]'::jsonb;
 
 -- Anne Walker (worn by Anne Walker): curved figure
 UPDATE public.npc_sprite
@@ -143,7 +179,15 @@ UPDATE public.npc_sprite
     {"sheet": "res://assets/characters/layers/cape_curved.png", "ramps": {"c3": 0}},
     {"sheet": "res://assets/characters/layers/hair_bound.png", "ramps": {"hair": 58}}
   ]'::jsonb
- WHERE id = 'ac6bf420-1855-5fc6-909e-19bf26e9e109' AND rig = 'farmer_base';
+ WHERE id = 'ac6bf420-1855-5fc6-909e-19bf26e9e109' AND rig = 'farmer_base'
+   AND layers = '[
+    {"ramps": {"skin": 1}, "sheet": "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png"},
+    {"ramps": {"c3": 3}, "sheet": "/tilesets/mana-seed/farmer/sheets/03fot1/fbas_03fot1_shoes_00a.png"},
+    {"ramps": {"c3": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/05shrt/fbas_05shrt_longshirtboobs_00a.png"},
+    {"ramps": {"c3": 32}, "sheet": "/tilesets/mana-seed/farmer/sheets/08lwr3/fbas_08lwr3_longskirt_00a.png"},
+    {"ramps": {"c4": 2}, "sheet": "/tilesets/mana-seed/farmer/sheets/11neck/fbas_11neck_mantleplain_00b.png"},
+    {"ramps": {"hair": 1}, "sheet": "/tilesets/mana-seed/farmer/sheets/13hair/fbas_13hair_longbound_00.png"}
+  ]'::jsonb;
 
 -- Constable Gideon Marsh (farmer) (worn by Constable Gideon Marsh): straight figure
 UPDATE public.npc_sprite
@@ -161,7 +205,18 @@ UPDATE public.npc_sprite
     {"sheet": "res://assets/characters/layers/hair.png", "ramps": {"hair": 3}},
     {"sheet": "res://assets/characters/layers/hat_felt.png", "ramps": {"c4": 37, "c3": 3}}
   ]'::jsonb
- WHERE id = '809f0c01-0000-4000-8000-000000000001' AND rig = 'farmer_base';
+ WHERE id = '809f0c01-0000-4000-8000-000000000001' AND rig = 'farmer_base'
+   AND layers = '[
+    {"ramps": {"skin": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png"},
+    {"ramps": {"c4": 37}, "sheet": "/tilesets/mana-seed/farmer/sheets/00undr/fbas_00undr_cloakwithmantleplain_00b.png", "behind": true},
+    {"ramps": {"c3": 3}, "sheet": "/tilesets/mana-seed/farmer/sheets/04lwr1/fbas_04lwr1_longpants_00a.png"},
+    {"ramps": {"c3": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/05shrt/fbas_05shrt_longshirt_00a.png"},
+    {"ramps": {"c3": 33}, "sheet": "/tilesets/mana-seed/farmer/sheets/07fot2/fbas_07fot2_cuffedboots_00a.png"},
+    {"ramps": {"c3": 3}, "sheet": "/tilesets/mana-seed/farmer/sheets/10outr/fbas_10outr_vest_00a.png"},
+    {"ramps": {"c4": 37}, "sheet": "/tilesets/mana-seed/farmer/sheets/11neck/fbas_11neck_cloakwithmantleplain_00b.png"},
+    {"ramps": {"hair": 3}, "sheet": "/tilesets/mana-seed/farmer/sheets/13hair/fbas_13hair_dapper_00.png"},
+    {"ramps": {"c3": 3, "c4": 37}, "sheet": "/tilesets/mana-seed/farmer/sheets/14head/fbas_14head_cowboyhat_00d.png"}
+  ]'::jsonb;
 
 -- Constance Scott (worn by Constance Scott): curved figure
 UPDATE public.npc_sprite
@@ -175,7 +230,15 @@ UPDATE public.npc_sprite
     {"sheet": "res://assets/characters/layers/cape_curved.png", "ramps": {"c3": 48}},
     {"sheet": "res://assets/characters/layers/hair_bob.png", "ramps": {"hair": 58}}
   ]'::jsonb
- WHERE id = '8f422b91-9b0a-5078-8231-01fc98379090' AND rig = 'farmer_base';
+ WHERE id = '8f422b91-9b0a-5078-8231-01fc98379090' AND rig = 'farmer_base'
+   AND layers = '[
+    {"ramps": {"skin": 2}, "sheet": "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png"},
+    {"ramps": {"c3": 32}, "sheet": "/tilesets/mana-seed/farmer/sheets/03fot1/fbas_03fot1_shoes_00a.png"},
+    {"ramps": {"c3": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/05shrt/fbas_05shrt_longshirtboobs_00a.png"},
+    {"ramps": {"c3": 3}, "sheet": "/tilesets/mana-seed/farmer/sheets/08lwr3/fbas_08lwr3_longskirt_00a.png"},
+    {"ramps": {"c4": 27}, "sheet": "/tilesets/mana-seed/farmer/sheets/11neck/fbas_11neck_mantleplain_00b.png"},
+    {"ramps": {"hair": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/13hair/fbas_13hair_bob1_00.png"}
+  ]'::jsonb;
 
 -- Elizabeth Ellis (worn by Elizabeth Ellis): curved figure
 UPDATE public.npc_sprite
@@ -189,7 +252,14 @@ UPDATE public.npc_sprite
     {"sheet": "res://assets/characters/layers/bodice_curved.png", "ramps": {"c3": 5}},
     {"sheet": "res://assets/characters/layers/coif.png", "ramps": {"c4": 25}}
   ]'::jsonb
- WHERE id = 'b8d9a608-5a39-5c7a-b75d-31a8bb02bf18' AND rig = 'farmer_base';
+ WHERE id = 'b8d9a608-5a39-5c7a-b75d-31a8bb02bf18' AND rig = 'farmer_base'
+   AND layers = '[
+    {"ramps": {"skin": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png"},
+    {"ramps": {"c3": 32}, "sheet": "/tilesets/mana-seed/farmer/sheets/03fot1/fbas_03fot1_shoes_00a.png"},
+    {"ramps": {"c3": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/05shrt/fbas_05shrt_longshirtboobs_00a.png"},
+    {"ramps": {"c3": 5}, "sheet": "/tilesets/mana-seed/farmer/sheets/08lwr3/fbas_08lwr3_longdressboobs_00a.png"},
+    {"ramps": {"c4": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/14head/fbas_14head_headscarf_00b_e.png"}
+  ]'::jsonb;
 
 -- Ezekiel Crane (worn by Ezekiel Crane): straight figure
 UPDATE public.npc_sprite
@@ -204,7 +274,16 @@ UPDATE public.npc_sprite
     {"sheet": "res://assets/characters/layers/gloves.png", "ramps": {"c4": 36}},
     {"sheet": "res://assets/characters/layers/hair_cropped.png", "ramps": {"hair": 3}}
   ]'::jsonb
- WHERE id = 'd54929e0-d2c7-55bd-b507-ee05caa515e7' AND rig = 'farmer_base';
+ WHERE id = 'd54929e0-d2c7-55bd-b507-ee05caa515e7' AND rig = 'farmer_base'
+   AND layers = '[
+    {"ramps": {"skin": 5}, "sheet": "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png"},
+    {"ramps": {"c3": 32}, "sheet": "/tilesets/mana-seed/farmer/sheets/03fot1/fbas_03fot1_boots_00a.png"},
+    {"ramps": {"c3": 3}, "sheet": "/tilesets/mana-seed/farmer/sheets/04lwr1/fbas_04lwr1_longpants_00a.png"},
+    {"ramps": {"c3": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/05shrt/fbas_05shrt_longshirt_00a.png"},
+    {"ramps": {"c3": 29}, "sheet": "/tilesets/mana-seed/farmer/sheets/09hand/fbas_09hand_gloves_00a.png"},
+    {"ramps": {"c3": 32}, "sheet": "/tilesets/mana-seed/farmer/sheets/10outr/fbas_10outr_vest_00a.png"},
+    {"ramps": {"hair": 3}, "sheet": "/tilesets/mana-seed/farmer/sheets/13hair/fbas_13hair_flattop_00.png"}
+  ]'::jsonb;
 
 -- Jefferey (worn by Jefferey): straight figure
 UPDATE public.npc_sprite
@@ -217,7 +296,14 @@ UPDATE public.npc_sprite
     {"sheet": "res://assets/characters/layers/shirt.png", "ramps": {"c4": 25}},
     {"sheet": "res://assets/characters/layers/hair.png", "ramps": {"hair": 37}}
   ]'::jsonb
- WHERE id = '963953d1-8ce6-514a-ac95-12c87c05a81a' AND rig = 'farmer_base';
+ WHERE id = '963953d1-8ce6-514a-ac95-12c87c05a81a' AND rig = 'farmer_base'
+   AND layers = '[
+    {"ramps": {"skin": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png"},
+    {"ramps": {"c3": 3}, "sheet": "/tilesets/mana-seed/farmer/sheets/03fot1/fbas_03fot1_shoes_00a.png"},
+    {"ramps": {"c3": 22}, "sheet": "/tilesets/mana-seed/farmer/sheets/04lwr1/fbas_04lwr1_longpants_00a.png"},
+    {"ramps": {"c3": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/05shrt/fbas_05shrt_longshirt_00a.png"},
+    {"ramps": {"hair": 37}, "sheet": "/tilesets/mana-seed/farmer/sheets/13hair/fbas_13hair_dapper_00.png"}
+  ]'::jsonb;
 
 -- Lewis Walker (worn by Lewis Walker): straight figure
 UPDATE public.npc_sprite
@@ -230,7 +316,14 @@ UPDATE public.npc_sprite
     {"sheet": "res://assets/characters/layers/shirt.png", "ramps": {"c4": 11}},
     {"sheet": "res://assets/characters/layers/gloves.png", "ramps": {"c4": 24}}
   ]'::jsonb
- WHERE id = 'ab11ce96-73b2-5b11-89e9-f7d32a4f4cd7' AND rig = 'farmer_base';
+ WHERE id = 'ab11ce96-73b2-5b11-89e9-f7d32a4f4cd7' AND rig = 'farmer_base'
+   AND layers = '[
+    {"ramps": {"skin": 11}, "sheet": "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png"},
+    {"ramps": {"c3": 23}, "sheet": "/tilesets/mana-seed/farmer/sheets/03fot1/fbas_03fot1_shoes_00a.png"},
+    {"ramps": {"c3": 32}, "sheet": "/tilesets/mana-seed/farmer/sheets/04lwr1/fbas_04lwr1_longpants_00a.png"},
+    {"ramps": {"c3": 6}, "sheet": "/tilesets/mana-seed/farmer/sheets/05shrt/fbas_05shrt_longshirt_00a.png"},
+    {"ramps": {"c3": 24}, "sheet": "/tilesets/mana-seed/farmer/sheets/09hand/fbas_09hand_gloves_00a.png"}
+  ]'::jsonb;
 
 -- Moses James (worn by Moses James): straight figure
 UPDATE public.npc_sprite
@@ -245,7 +338,16 @@ UPDATE public.npc_sprite
     {"sheet": "res://assets/characters/layers/hair_bushy.png", "ramps": {"hair": 58}},
     {"sheet": "res://assets/characters/layers/hat_straw.png", "ramps": {"c4": 29, "c3": 26}}
   ]'::jsonb
- WHERE id = 'fa63bb9c-1b39-569f-9ee3-e5710743a88b' AND rig = 'farmer_base';
+ WHERE id = 'fa63bb9c-1b39-569f-9ee3-e5710743a88b' AND rig = 'farmer_base'
+   AND layers = '[
+    {"ramps": {"skin": 2}, "sheet": "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png"},
+    {"ramps": {"c3": 32}, "sheet": "/tilesets/mana-seed/farmer/sheets/03fot1/fbas_03fot1_boots_00a.png"},
+    {"ramps": {"c3": 23}, "sheet": "/tilesets/mana-seed/farmer/sheets/04lwr1/fbas_04lwr1_longpants_00a.png"},
+    {"ramps": {"c3": 20}, "sheet": "/tilesets/mana-seed/farmer/sheets/05shrt/fbas_05shrt_longshirt_00a.png"},
+    {"ramps": {"c3": 28}, "sheet": "/tilesets/mana-seed/farmer/sheets/10outr/fbas_10outr_suspenders_00a.png"},
+    {"ramps": {"hair": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/13hair/fbas_13hair_bushy_00.png"},
+    {"ramps": {"c3": 26, "c4": 29}, "sheet": "/tilesets/mana-seed/farmer/sheets/14head/fbas_14head_strawhat_00d.png"}
+  ]'::jsonb;
 
 -- Nathaniel Cole (worn by Nathaniel Cole): straight figure
 UPDATE public.npc_sprite
@@ -260,7 +362,16 @@ UPDATE public.npc_sprite
     {"sheet": "res://assets/characters/layers/hair.png", "ramps": {"hair": 2}},
     {"sheet": "res://assets/characters/layers/hat_felt.png", "ramps": {"c4": 2, "c3": 32}}
   ]'::jsonb
- WHERE id = '792e31d5-885d-5d11-b498-2399556bb4a9' AND rig = 'farmer_base';
+ WHERE id = '792e31d5-885d-5d11-b498-2399556bb4a9' AND rig = 'farmer_base'
+   AND layers = '[
+    {"ramps": {"skin": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png"},
+    {"ramps": {"c3": 3}, "sheet": "/tilesets/mana-seed/farmer/sheets/03fot1/fbas_03fot1_boots_00a.png"},
+    {"ramps": {"c3": 32}, "sheet": "/tilesets/mana-seed/farmer/sheets/04lwr1/fbas_04lwr1_longpants_00a.png"},
+    {"ramps": {"c3": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/05shrt/fbas_05shrt_longshirt_00a.png"},
+    {"ramps": {"c3": 1}, "sheet": "/tilesets/mana-seed/farmer/sheets/10outr/fbas_10outr_vest_00a.png"},
+    {"ramps": {"hair": 2}, "sheet": "/tilesets/mana-seed/farmer/sheets/13hair/fbas_13hair_dapper_00.png"},
+    {"ramps": {"c3": 32, "c4": 2}, "sheet": "/tilesets/mana-seed/farmer/sheets/14head/fbas_14head_floppyhat_00d.png"}
+  ]'::jsonb;
 
 -- Patience Walker (worn by Patience Walker): curved figure
 UPDATE public.npc_sprite
@@ -275,7 +386,15 @@ UPDATE public.npc_sprite
     {"sheet": "res://assets/characters/layers/neckerchief_curved.png", "ramps": {"c4": 25}},
     {"sheet": "res://assets/characters/layers/hair_bound.png", "ramps": {"hair": 24}}
   ]'::jsonb
- WHERE id = 'c9d7363e-40c3-5b3c-84ce-e581ba8797b5' AND rig = 'farmer_base';
+ WHERE id = 'c9d7363e-40c3-5b3c-84ce-e581ba8797b5' AND rig = 'farmer_base'
+   AND layers = '[
+    {"ramps": {"skin": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png"},
+    {"ramps": {"c3": 32}, "sheet": "/tilesets/mana-seed/farmer/sheets/03fot1/fbas_03fot1_shoes_00a.png"},
+    {"ramps": {"c3": 1}, "sheet": "/tilesets/mana-seed/farmer/sheets/05shrt/fbas_05shrt_longshirtboobs_00a.png"},
+    {"ramps": {"c3": 28}, "sheet": "/tilesets/mana-seed/farmer/sheets/08lwr3/fbas_08lwr3_longdressboobs_00a.png"},
+    {"ramps": {"c4": 25}, "sheet": "/tilesets/mana-seed/farmer/sheets/11neck/fbas_11neck_scarf_00b.png"},
+    {"ramps": {"hair": 24}, "sheet": "/tilesets/mana-seed/farmer/sheets/13hair/fbas_13hair_longbound_00.png"}
+  ]'::jsonb;
 
 -- Silence Walker (worn by Silence Walker): straight figure
 UPDATE public.npc_sprite
@@ -289,7 +408,15 @@ UPDATE public.npc_sprite
     {"sheet": "res://assets/characters/layers/belt.png", "ramps": {"c3": 32, "tool_metal": 1}},
     {"sheet": "res://assets/characters/layers/hair_bushy.png", "ramps": {"hair": 27}}
   ]'::jsonb
- WHERE id = '4257a681-3f1b-57f1-98b9-aa6b04d6951c' AND rig = 'farmer_base';
+ WHERE id = '4257a681-3f1b-57f1-98b9-aa6b04d6951c' AND rig = 'farmer_base'
+   AND layers = '[
+    {"ramps": {"skin": 1}, "sheet": "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png"},
+    {"ramps": {"c3": 32}, "sheet": "/tilesets/mana-seed/farmer/sheets/03fot1/fbas_03fot1_shoes_00a.png"},
+    {"ramps": {"c3": 3}, "sheet": "/tilesets/mana-seed/farmer/sheets/04lwr1/fbas_04lwr1_longpants_00a.png"},
+    {"ramps": {"c3": 28}, "sheet": "/tilesets/mana-seed/farmer/sheets/05shrt/fbas_05shrt_longshirt_00a.png"},
+    {"ramps": {"c3": 32}, "sheet": "/tilesets/mana-seed/farmer/sheets/10outr/fbas_10outr_suspenders_00a.png"},
+    {"ramps": {"hair": 27}, "sheet": "/tilesets/mana-seed/farmer/sheets/13hair/fbas_13hair_bushy_00.png"}
+  ]'::jsonb;
 
 -- Visitor factor (farmer): straight figure
 UPDATE public.npc_sprite
@@ -308,7 +435,19 @@ UPDATE public.npc_sprite
     {"sheet": "res://assets/characters/layers/hair.png", "ramps": {"hair": 36}},
     {"sheet": "res://assets/characters/layers/hat_felt.png", "ramps": {"c4": 3, "c3": 41}}
   ]'::jsonb
- WHERE id = '783f0c01-0000-4000-8000-000000000001' AND rig = 'farmer_base';
+ WHERE id = '783f0c01-0000-4000-8000-000000000001' AND rig = 'farmer_base'
+   AND layers = '[
+    {"ramps": {"skin": 2}, "sheet": "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png"},
+    {"ramps": {"c4": 3}, "sheet": "/tilesets/mana-seed/farmer/sheets/00undr/fbas_00undr_cloakwithmantleplain_00b.png", "behind": true},
+    {"ramps": {"c3": 3}, "sheet": "/tilesets/mana-seed/farmer/sheets/04lwr1/fbas_04lwr1_longpants_00a.png"},
+    {"ramps": {"c3": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/05shrt/fbas_05shrt_longshirt_00a.png"},
+    {"ramps": {"c3": 33}, "sheet": "/tilesets/mana-seed/farmer/sheets/07fot2/fbas_07fot2_cuffedboots_00a.png"},
+    {"ramps": {"c3": 3}, "sheet": "/tilesets/mana-seed/farmer/sheets/09hand/fbas_09hand_gloves_00a.png"},
+    {"ramps": {"c3": 41}, "sheet": "/tilesets/mana-seed/farmer/sheets/10outr/fbas_10outr_vest_00a.png"},
+    {"ramps": {"c4": 3}, "sheet": "/tilesets/mana-seed/farmer/sheets/11neck/fbas_11neck_cloakwithmantleplain_00b.png"},
+    {"ramps": {"hair": 36}, "sheet": "/tilesets/mana-seed/farmer/sheets/13hair/fbas_13hair_dapper_00.png"},
+    {"ramps": {"c3": 41, "c4": 3}, "sheet": "/tilesets/mana-seed/farmer/sheets/14head/fbas_14head_cowboyhat_00d.png"}
+  ]'::jsonb;
 
 -- Visitor messenger (farmer): straight figure
 UPDATE public.npc_sprite
@@ -325,7 +464,18 @@ UPDATE public.npc_sprite
     {"sheet": "res://assets/characters/layers/hair_cropped.png", "ramps": {"hair": 37}},
     {"sheet": "res://assets/characters/layers/hat_felt.png", "ramps": {"c4": 37, "c3": 33}}
   ]'::jsonb
- WHERE id = '783f0c01-0000-4000-8000-000000000006' AND rig = 'farmer_base';
+ WHERE id = '783f0c01-0000-4000-8000-000000000006' AND rig = 'farmer_base'
+   AND layers = '[
+    {"ramps": {"skin": 3}, "sheet": "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png"},
+    {"ramps": {"c3": 3, "c4": 22}, "sheet": "/tilesets/mana-seed/farmer/sheets/00undr/fbas_00undr_cloakplain_00d.png", "behind": true},
+    {"ramps": {"c3": 33}, "sheet": "/tilesets/mana-seed/farmer/sheets/03fot1/fbas_03fot1_boots_00a.png"},
+    {"ramps": {"c3": 20}, "sheet": "/tilesets/mana-seed/farmer/sheets/04lwr1/fbas_04lwr1_longpants_00a.png"},
+    {"ramps": {"c3": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/05shrt/fbas_05shrt_longshirt_00a.png"},
+    {"ramps": {"c3": 32}, "sheet": "/tilesets/mana-seed/farmer/sheets/09hand/fbas_09hand_gloves_00a.png"},
+    {"ramps": {"c3": 3, "c4": 22}, "sheet": "/tilesets/mana-seed/farmer/sheets/11neck/fbas_11neck_cloakplain_00d.png"},
+    {"ramps": {"hair": 37}, "sheet": "/tilesets/mana-seed/farmer/sheets/13hair/fbas_13hair_flattop_00.png"},
+    {"ramps": {"c3": 33, "c4": 37}, "sheet": "/tilesets/mana-seed/farmer/sheets/14head/fbas_14head_cowboyhat_00d.png"}
+  ]'::jsonb;
 
 -- Visitor musician (farmer): straight figure
 UPDATE public.npc_sprite
@@ -342,7 +492,18 @@ UPDATE public.npc_sprite
     {"sheet": "res://assets/characters/layers/hair_long.png", "ramps": {"hair": 34}},
     {"sheet": "res://assets/characters/layers/hat_soft.png", "ramps": {"c4": 8, "c3": 36}}
   ]'::jsonb
- WHERE id = '783f0c01-0000-4000-8000-000000000007' AND rig = 'farmer_base';
+ WHERE id = '783f0c01-0000-4000-8000-000000000007' AND rig = 'farmer_base'
+   AND layers = '[
+    {"ramps": {"skin": 8}, "sheet": "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png"},
+    {"ramps": {"c3": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/02sock/fbas_02sock_sockshigh_00a.png"},
+    {"ramps": {"c3": 13}, "sheet": "/tilesets/mana-seed/farmer/sheets/04lwr1/fbas_04lwr1_longpants_00a.png"},
+    {"ramps": {"c3": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/05shrt/fbas_05shrt_longshirt_00a.png"},
+    {"ramps": {"c3": 41}, "sheet": "/tilesets/mana-seed/farmer/sheets/07fot2/fbas_07fot2_curlytoeshoes_00a.png"},
+    {"ramps": {"c3": 36}, "sheet": "/tilesets/mana-seed/farmer/sheets/10outr/fbas_10outr_vest_00a.png"},
+    {"ramps": {"c4": 41}, "sheet": "/tilesets/mana-seed/farmer/sheets/11neck/fbas_11neck_scarf_00b.png"},
+    {"ramps": {"hair": 34}, "sheet": "/tilesets/mana-seed/farmer/sheets/13hair/fbas_13hair_longwavy_00.png"},
+    {"ramps": {"c3": 36, "c4": 8}, "sheet": "/tilesets/mana-seed/farmer/sheets/14head/fbas_14head_floppyhat_00d.png"}
+  ]'::jsonb;
 
 -- Visitor preacher (farmer): straight figure
 UPDATE public.npc_sprite
@@ -358,7 +519,17 @@ UPDATE public.npc_sprite
     {"sheet": "res://assets/characters/layers/hair_bushy.png", "ramps": {"hair": 58}},
     {"sheet": "res://assets/characters/layers/hat_felt.png", "ramps": {"c4": 3, "c3": 3}}
   ]'::jsonb
- WHERE id = '783f0c01-0000-4000-8000-000000000008' AND rig = 'farmer_base';
+ WHERE id = '783f0c01-0000-4000-8000-000000000008' AND rig = 'farmer_base'
+   AND layers = '[
+    {"ramps": {"skin": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png"},
+    {"ramps": {"c3": 3}, "sheet": "/tilesets/mana-seed/farmer/sheets/02sock/fbas_02sock_stockings_00a.png"},
+    {"ramps": {"c3": 3}, "sheet": "/tilesets/mana-seed/farmer/sheets/03fot1/fbas_03fot1_shoes_00a.png"},
+    {"ramps": {"c3": 3}, "sheet": "/tilesets/mana-seed/farmer/sheets/04lwr1/fbas_04lwr1_longpants_00a.png"},
+    {"ramps": {"c3": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/05shrt/fbas_05shrt_longshirt_00a.png"},
+    {"ramps": {"c4": 3}, "sheet": "/tilesets/mana-seed/farmer/sheets/11neck/fbas_11neck_mantleplain_00b.png"},
+    {"ramps": {"hair": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/13hair/fbas_13hair_bushy_00.png"},
+    {"ramps": {"c3": 3, "c4": 3}, "sheet": "/tilesets/mana-seed/farmer/sheets/14head/fbas_14head_cowboyhat_00d.png"}
+  ]'::jsonb;
 
 -- Visitor scholar (farmer): straight figure
 UPDATE public.npc_sprite
@@ -375,7 +546,18 @@ UPDATE public.npc_sprite
     {"sheet": "res://assets/characters/layers/hair.png", "ramps": {"hair": 2}},
     {"sheet": "res://assets/characters/layers/spectacles.png", "ramps": {"tool_metal": 3}}
   ]'::jsonb
- WHERE id = '783f0c01-0000-4000-8000-000000000009' AND rig = 'farmer_base';
+ WHERE id = '783f0c01-0000-4000-8000-000000000009' AND rig = 'farmer_base'
+   AND layers = '[
+    {"ramps": {"skin": 4}, "sheet": "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png"},
+    {"ramps": {"c3": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/02sock/fbas_02sock_stockings_00a.png"},
+    {"ramps": {"c3": 1}, "sheet": "/tilesets/mana-seed/farmer/sheets/04lwr1/fbas_04lwr1_longpants_00a.png"},
+    {"ramps": {"c3": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/05shrt/fbas_05shrt_longshirt_00a.png"},
+    {"ramps": {"c3": 3}, "sheet": "/tilesets/mana-seed/farmer/sheets/07fot2/fbas_07fot2_curlytoeshoes_00a.png"},
+    {"ramps": {"c3": 42}, "sheet": "/tilesets/mana-seed/farmer/sheets/10outr/fbas_10outr_vest_00a.png"},
+    {"ramps": {"c4": 8}, "sheet": "/tilesets/mana-seed/farmer/sheets/11neck/fbas_11neck_mantleplain_00b.png"},
+    {"ramps": {"c3": 3}, "sheet": "/tilesets/mana-seed/farmer/sheets/12face/fbas_12face_glasses_00a.png"},
+    {"ramps": {"hair": 2}, "sheet": "/tilesets/mana-seed/farmer/sheets/13hair/fbas_13hair_dapper_00.png"}
+  ]'::jsonb;
 
 -- Visitor surgeon (farmer): straight figure
 UPDATE public.npc_sprite
@@ -393,7 +575,19 @@ UPDATE public.npc_sprite
     {"sheet": "res://assets/characters/layers/hair_cropped.png", "ramps": {"hair": 3}},
     {"sheet": "res://assets/characters/layers/hat_soft.png", "ramps": {"c4": 2, "c3": 3}}
   ]'::jsonb
- WHERE id = '783f0c01-0000-4000-8000-000000000010' AND rig = 'farmer_base';
+ WHERE id = '783f0c01-0000-4000-8000-000000000010' AND rig = 'farmer_base'
+   AND layers = '[
+    {"ramps": {"skin": 5}, "sheet": "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png"},
+    {"ramps": {"c3": 42, "c4": 2}, "sheet": "/tilesets/mana-seed/farmer/sheets/00undr/fbas_00undr_cloakplain_00d.png", "behind": true},
+    {"ramps": {"c3": 3}, "sheet": "/tilesets/mana-seed/farmer/sheets/04lwr1/fbas_04lwr1_longpants_00a.png"},
+    {"ramps": {"c3": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/05shrt/fbas_05shrt_longshirt_00a.png"},
+    {"ramps": {"c3": 33}, "sheet": "/tilesets/mana-seed/farmer/sheets/07fot2/fbas_07fot2_cuffedboots_00a.png"},
+    {"ramps": {"c3": 3}, "sheet": "/tilesets/mana-seed/farmer/sheets/09hand/fbas_09hand_gloves_00a.png"},
+    {"ramps": {"c3": 3}, "sheet": "/tilesets/mana-seed/farmer/sheets/10outr/fbas_10outr_vest_00a.png"},
+    {"ramps": {"c3": 42, "c4": 2}, "sheet": "/tilesets/mana-seed/farmer/sheets/11neck/fbas_11neck_cloakplain_00d.png"},
+    {"ramps": {"hair": 3}, "sheet": "/tilesets/mana-seed/farmer/sheets/13hair/fbas_13hair_flattop_00.png"},
+    {"ramps": {"c3": 3, "c4": 2}, "sheet": "/tilesets/mana-seed/farmer/sheets/14head/fbas_14head_floppyhat_00d.png"}
+  ]'::jsonb;
 
 -- Visitor trader blue (farmer): straight figure
 UPDATE public.npc_sprite
@@ -410,7 +604,18 @@ UPDATE public.npc_sprite
     {"sheet": "res://assets/characters/layers/hair_bound.png", "ramps": {"hair": 31}},
     {"sheet": "res://assets/characters/layers/hat_low.png", "ramps": {"c4": 3, "c3": 13}}
   ]'::jsonb
- WHERE id = '783f0c01-0000-4000-8000-000000000002' AND rig = 'farmer_base';
+ WHERE id = '783f0c01-0000-4000-8000-000000000002' AND rig = 'farmer_base'
+   AND layers = '[
+    {"ramps": {"skin": 1}, "sheet": "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png"},
+    {"ramps": {"c3": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/02sock/fbas_02sock_stockings_00a.png"},
+    {"ramps": {"c3": 1}, "sheet": "/tilesets/mana-seed/farmer/sheets/04lwr1/fbas_04lwr1_longpants_00a.png"},
+    {"ramps": {"c3": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/05shrt/fbas_05shrt_longshirt_00a.png"},
+    {"ramps": {"c3": 3}, "sheet": "/tilesets/mana-seed/farmer/sheets/07fot2/fbas_07fot2_curlytoeshoes_00a.png"},
+    {"ramps": {"c3": 13}, "sheet": "/tilesets/mana-seed/farmer/sheets/10outr/fbas_10outr_vest_00a.png"},
+    {"ramps": {"c4": 8}, "sheet": "/tilesets/mana-seed/farmer/sheets/11neck/fbas_11neck_scarf_00b.png"},
+    {"ramps": {"hair": 31}, "sheet": "/tilesets/mana-seed/farmer/sheets/13hair/fbas_13hair_longbound_00.png"},
+    {"ramps": {"c3": 13, "c4": 3}, "sheet": "/tilesets/mana-seed/farmer/sheets/14head/fbas_14head_boaterhat_00d.png"}
+  ]'::jsonb;
 
 -- Visitor trader green (farmer): straight figure
 UPDATE public.npc_sprite
@@ -426,7 +631,17 @@ UPDATE public.npc_sprite
     {"sheet": "res://assets/characters/layers/hair_bushy.png", "ramps": {"hair": 29}},
     {"sheet": "res://assets/characters/layers/hat_soft.png", "ramps": {"c4": 37, "c3": 16}}
   ]'::jsonb
- WHERE id = '783f0c01-0000-4000-8000-000000000003' AND rig = 'farmer_base';
+ WHERE id = '783f0c01-0000-4000-8000-000000000003' AND rig = 'farmer_base'
+   AND layers = '[
+    {"ramps": {"skin": 7}, "sheet": "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png"},
+    {"ramps": {"c3": 32}, "sheet": "/tilesets/mana-seed/farmer/sheets/04lwr1/fbas_04lwr1_longpants_00a.png"},
+    {"ramps": {"c3": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/05shrt/fbas_05shrt_longshirt_00a.png"},
+    {"ramps": {"c3": 33}, "sheet": "/tilesets/mana-seed/farmer/sheets/07fot2/fbas_07fot2_curlytoeshoes_00a.png"},
+    {"ramps": {"c3": 17}, "sheet": "/tilesets/mana-seed/farmer/sheets/10outr/fbas_10outr_vest_00a.png"},
+    {"ramps": {"c4": 12}, "sheet": "/tilesets/mana-seed/farmer/sheets/11neck/fbas_11neck_scarf_00b.png"},
+    {"ramps": {"hair": 29}, "sheet": "/tilesets/mana-seed/farmer/sheets/13hair/fbas_13hair_bushy_00.png"},
+    {"ramps": {"c3": 16, "c4": 37}, "sheet": "/tilesets/mana-seed/farmer/sheets/14head/fbas_14head_floppyhat_00d.png"}
+  ]'::jsonb;
 
 -- Visitor trader orange (farmer): straight figure
 UPDATE public.npc_sprite
@@ -443,7 +658,18 @@ UPDATE public.npc_sprite
     {"sheet": "res://assets/characters/layers/hair.png", "ramps": {"hair": 39}},
     {"sheet": "res://assets/characters/layers/hat_felt.png", "ramps": {"c4": 37, "c3": 36}}
   ]'::jsonb
- WHERE id = '783f0c01-0000-4000-8000-000000000005' AND rig = 'farmer_base';
+ WHERE id = '783f0c01-0000-4000-8000-000000000005' AND rig = 'farmer_base'
+   AND layers = '[
+    {"ramps": {"skin": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png"},
+    {"ramps": {"c3": 33}, "sheet": "/tilesets/mana-seed/farmer/sheets/03fot1/fbas_03fot1_boots_00a.png"},
+    {"ramps": {"c3": 31}, "sheet": "/tilesets/mana-seed/farmer/sheets/04lwr1/fbas_04lwr1_longpants_00a.png"},
+    {"ramps": {"c3": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/05shrt/fbas_05shrt_longshirt_00a.png"},
+    {"ramps": {"c3": 31}, "sheet": "/tilesets/mana-seed/farmer/sheets/09hand/fbas_09hand_gloves_00a.png"},
+    {"ramps": {"c3": 37}, "sheet": "/tilesets/mana-seed/farmer/sheets/10outr/fbas_10outr_vest_00a.png"},
+    {"ramps": {"c4": 41}, "sheet": "/tilesets/mana-seed/farmer/sheets/11neck/fbas_11neck_scarf_00b.png"},
+    {"ramps": {"hair": 39}, "sheet": "/tilesets/mana-seed/farmer/sheets/13hair/fbas_13hair_dapper_00.png"},
+    {"ramps": {"c3": 36, "c4": 37}, "sheet": "/tilesets/mana-seed/farmer/sheets/14head/fbas_14head_cowboyhat_00d.png"}
+  ]'::jsonb;
 
 -- Visitor trader purple (farmer): straight figure
 UPDATE public.npc_sprite
@@ -460,7 +686,18 @@ UPDATE public.npc_sprite
     {"sheet": "res://assets/characters/layers/hair_cropped.png", "ramps": {"hair": 34}},
     {"sheet": "res://assets/characters/layers/hat_low.png", "ramps": {"c4": 2, "c3": 44}}
   ]'::jsonb
- WHERE id = '783f0c01-0000-4000-8000-000000000004' AND rig = 'farmer_base';
+ WHERE id = '783f0c01-0000-4000-8000-000000000004' AND rig = 'farmer_base'
+   AND layers = '[
+    {"ramps": {"skin": 6}, "sheet": "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png"},
+    {"ramps": {"c3": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/02sock/fbas_02sock_stockings_00a.png"},
+    {"ramps": {"c3": 3}, "sheet": "/tilesets/mana-seed/farmer/sheets/04lwr1/fbas_04lwr1_longpants_00a.png"},
+    {"ramps": {"c3": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/05shrt/fbas_05shrt_longshirt_00a.png"},
+    {"ramps": {"c3": 44}, "sheet": "/tilesets/mana-seed/farmer/sheets/07fot2/fbas_07fot2_curlytoeshoes_00a.png"},
+    {"ramps": {"c3": 44}, "sheet": "/tilesets/mana-seed/farmer/sheets/10outr/fbas_10outr_vest_00a.png"},
+    {"ramps": {"c4": 50}, "sheet": "/tilesets/mana-seed/farmer/sheets/11neck/fbas_11neck_scarf_00b.png"},
+    {"ramps": {"hair": 34}, "sheet": "/tilesets/mana-seed/farmer/sheets/13hair/fbas_13hair_flattop_00.png"},
+    {"ramps": {"c3": 44, "c4": 2}, "sheet": "/tilesets/mana-seed/farmer/sheets/14head/fbas_14head_boaterhat_00d.png"}
+  ]'::jsonb;
 
 -- Wendy (worn by Wendy): curved figure
 UPDATE public.npc_sprite
@@ -474,18 +711,58 @@ UPDATE public.npc_sprite
     {"sheet": "res://assets/characters/layers/bodice_curved.png", "ramps": {"c3": 0}},
     {"sheet": "res://assets/characters/layers/hair_bob_fringe.png", "ramps": {"hair": 39}}
   ]'::jsonb
- WHERE id = 'e874a43d-67ba-5bbd-9c3a-bf377ef18eba' AND rig = 'farmer_base';
+ WHERE id = 'e874a43d-67ba-5bbd-9c3a-bf377ef18eba' AND rig = 'farmer_base'
+   AND layers = '[
+    {"ramps": {"skin": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png"},
+    {"ramps": {"c3": 3}, "sheet": "/tilesets/mana-seed/farmer/sheets/03fot1/fbas_03fot1_shoes_00a.png"},
+    {"ramps": {"c3": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/05shrt/fbas_05shrt_longshirt_00a.png"},
+    {"ramps": {"c3": 0}, "sheet": "/tilesets/mana-seed/farmer/sheets/08lwr3/fbas_08lwr3_frillydress_00a.png"},
+    {"ramps": {"hair": 39}, "sheet": "/tilesets/mana-seed/farmer/sheets/13hair/fbas_13hair_bob2_00.png"}
+  ]'::jsonb;
 
 
--- A row someone wears that is still on the farmer base was saved after this
--- file was generated: say so in the deploy log rather than fail the deploy.
--- It still draws (the client keeps the farmer base until slice 5); the
--- wearer can re-save it in the creator.
+-- What did not convert: a row converted here that is still on the farmer
+-- base (re-dressed since the conversion was generated), and any other row an
+-- actor wears on the farmer base. Named, with ids, in the deploy log; the
+-- deploy goes on, since such a row still draws (the client keeps the farmer
+-- base until LLM-966's cleanup slice, which needs zero of these first). John
+-- Ellis's unused old row is worn by nobody, so it is in neither list.
 DO $$
 DECLARE
     left_over text;
 BEGIN
-    SELECT string_agg(DISTINCT s.name, ', ') INTO left_over
+    SELECT string_agg(t.name || ' ' || t.id, ', ') INTO left_over
+      FROM (VALUES
+        ('691f0c01-0000-4000-8000-000000000001'::uuid, 'Abraham Warren (farmer)'),
+        ('ac6bf420-1855-5fc6-909e-19bf26e9e109'::uuid, 'Anne Walker'),
+        ('809f0c01-0000-4000-8000-000000000001'::uuid, 'Constable Gideon Marsh (farmer)'),
+        ('8f422b91-9b0a-5078-8231-01fc98379090'::uuid, 'Constance Scott'),
+        ('b8d9a608-5a39-5c7a-b75d-31a8bb02bf18'::uuid, 'Elizabeth Ellis'),
+        ('d54929e0-d2c7-55bd-b507-ee05caa515e7'::uuid, 'Ezekiel Crane'),
+        ('963953d1-8ce6-514a-ac95-12c87c05a81a'::uuid, 'Jefferey'),
+        ('ab11ce96-73b2-5b11-89e9-f7d32a4f4cd7'::uuid, 'Lewis Walker'),
+        ('fa63bb9c-1b39-569f-9ee3-e5710743a88b'::uuid, 'Moses James'),
+        ('792e31d5-885d-5d11-b498-2399556bb4a9'::uuid, 'Nathaniel Cole'),
+        ('c9d7363e-40c3-5b3c-84ce-e581ba8797b5'::uuid, 'Patience Walker'),
+        ('4257a681-3f1b-57f1-98b9-aa6b04d6951c'::uuid, 'Silence Walker'),
+        ('783f0c01-0000-4000-8000-000000000001'::uuid, 'Visitor factor (farmer)'),
+        ('783f0c01-0000-4000-8000-000000000006'::uuid, 'Visitor messenger (farmer)'),
+        ('783f0c01-0000-4000-8000-000000000007'::uuid, 'Visitor musician (farmer)'),
+        ('783f0c01-0000-4000-8000-000000000008'::uuid, 'Visitor preacher (farmer)'),
+        ('783f0c01-0000-4000-8000-000000000009'::uuid, 'Visitor scholar (farmer)'),
+        ('783f0c01-0000-4000-8000-000000000010'::uuid, 'Visitor surgeon (farmer)'),
+        ('783f0c01-0000-4000-8000-000000000002'::uuid, 'Visitor trader blue (farmer)'),
+        ('783f0c01-0000-4000-8000-000000000003'::uuid, 'Visitor trader green (farmer)'),
+        ('783f0c01-0000-4000-8000-000000000005'::uuid, 'Visitor trader orange (farmer)'),
+        ('783f0c01-0000-4000-8000-000000000004'::uuid, 'Visitor trader purple (farmer)'),
+        ('e874a43d-67ba-5bbd-9c3a-bf377ef18eba'::uuid, 'Wendy')
+      ) AS t(id, name)
+      JOIN public.npc_sprite s ON s.id = t.id
+     WHERE s.rig = 'farmer_base';
+    IF left_over IS NOT NULL THEN
+        RAISE WARNING 'LLM-966-wardrobe: changed since the conversion, not converted: %', left_over;
+    END IF;
+    SELECT string_agg(DISTINCT s.name || ' ' || s.id, ', ') INTO left_over
       FROM public.actor a
       JOIN public.npc_sprite s ON s.id = a.sprite_id
      WHERE s.rig = 'farmer_base';

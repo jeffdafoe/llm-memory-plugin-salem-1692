@@ -49,7 +49,10 @@ func TestValidateFarmerOutfit_Accepts(t *testing.T) {
 			layerJSON(testSpecs, `{"tool_metal":3}`),
 			layerJSON(testHat, `{"c4":37,"c3":3}`),
 		),
-		"curved shirt": outfitJSON(layerJSON(testBody, `{"skin":0}`), layerJSON(testCurved, `{"c4":0}`)),
+		"curved figure, shared hair": outfitJSON(layerJSON(SalemSheetRoot+"body_curved.png", `{"skin":0}`),
+			`{"sheet":"`+SalemSheetRoot+`cloak_back_curved.png","ramps":{"c3":0},"behind":true}`,
+			layerJSON(testCurved, `{"c4":0}`), layerJSON(SalemSheetRoot+"cloak_curved.png", `{"c3":0}`),
+			layerJSON(testHair, `{"hair":37}`), layerJSON(testHat, `{"c4":37,"c3":3}`)),
 	} {
 		out, err := ValidateFarmerOutfit(raw)
 		if err != nil {
@@ -85,18 +88,22 @@ func TestValidateFarmerOutfit_Rejects(t *testing.T) {
 		"behind missing":     {outfitJSON(body, layerJSON(testCloakB, `{"c3":0}`), layerJSON(testCloakF, `{"c3":0}`)), "behind must be true"},
 		"cloak with a neckerchief": {outfitJSON(body, `{"sheet":"`+testCloakB+`","ramps":{"c3":0},"behind":true}`, layerJSON(testCloakF, `{"c3":0}`),
 			layerJSON(SalemSheetRoot+"neckerchief.png", `{"c4":0}`)), `two items in "neck"`},
-		"missing slot":         {outfitJSON(body, layerJSON(testHat, `{"c4":0}`)), "ramps must name"},
-		"extra slot":           {outfitJSON(body, layerJSON(testShirt, `{"c3":0,"c4":0}`)), "ramps must name"},
-		"wrong slot":           {outfitJSON(body, layerJSON(testShirt, `{"c3":0}`)), "ramps must name"},
-		"fixed ramp missing":   {outfitJSON(body, layerJSON(testBelt, `{"c3":0}`)), "ramps must name"},
-		"fixed ramp changed":   {outfitJSON(body, layerJSON(testBelt, `{"c3":0,"tool_metal":2}`)), "ramps must name"},
-		"fixed ramp swapped":   {outfitJSON(body, layerJSON(testBelt, `{"c4":0,"tool_metal":1}`)), "ramps must name"},
-		"colour not offered":   {outfitJSON(body, layerJSON(testShirt, `{"c4":8}`)), "colour 8 is not offered"},
-		"colour out of range":  {outfitJSON(body, layerJSON(testShirt, `{"c4":-1}`)), "colour -1 is not offered"},
-		"cloak front only":     {outfitJSON(body, layerJSON(testCloakF, `{"c3":0}`)), `"cloak" is missing a part`},
-		"cloak back only":      {outfitJSON(body, `{"sheet":"`+testCloakB+`","ramps":{"c3":0},"behind":true}`), `"cloak" is missing a part`},
-		"cloak colours differ": {outfitJSON(body, `{"sheet":"`+testCloakB+`","ramps":{"c3":0},"behind":true}`, layerJSON(testCloakF, `{"c3":2}`)), `every part of "cloak" takes the same colours`},
-		"both shirt figures":   {outfitJSON(body, layerJSON(testShirt, `{"c4":0}`), layerJSON(testCurved, `{"c4":0}`)), "out of order"},
+		"missing slot":                {outfitJSON(body, layerJSON(testHat, `{"c4":0}`)), "ramps must name"},
+		"extra slot":                  {outfitJSON(body, layerJSON(testShirt, `{"c3":0,"c4":0}`)), "ramps must name"},
+		"wrong slot":                  {outfitJSON(body, layerJSON(testShirt, `{"c3":0}`)), "ramps must name"},
+		"fixed ramp missing":          {outfitJSON(body, layerJSON(testBelt, `{"c3":0}`)), "ramps must name"},
+		"fixed ramp changed":          {outfitJSON(body, layerJSON(testBelt, `{"c3":0,"tool_metal":2}`)), "ramps must name"},
+		"fixed ramp swapped":          {outfitJSON(body, layerJSON(testBelt, `{"c4":0,"tool_metal":1}`)), "ramps must name"},
+		"colour not offered":          {outfitJSON(body, layerJSON(testShirt, `{"c4":8}`)), "colour 8 is not offered"},
+		"colour out of range":         {outfitJSON(body, layerJSON(testShirt, `{"c4":-1}`)), "colour -1 is not offered"},
+		"cloak front only":            {outfitJSON(body, layerJSON(testCloakF, `{"c3":0}`)), `"cloak" is missing a part`},
+		"cloak back only":             {outfitJSON(body, `{"sheet":"`+testCloakB+`","ramps":{"c3":0},"behind":true}`), `"cloak" is missing a part`},
+		"cloak colours differ":        {outfitJSON(body, `{"sheet":"`+testCloakB+`","ramps":{"c3":0},"behind":true}`, layerJSON(testCloakF, `{"c3":2}`)), `every part of "cloak" takes the same colours`},
+		"both shirt figures":          {outfitJSON(body, layerJSON(testShirt, `{"c4":0}`), layerJSON(testCurved, `{"c4":0}`)), "the straight figure wears"},
+		"curved shirt, straight body": {outfitJSON(body, layerJSON(testCurved, `{"c4":0}`)), "the straight figure wears"},
+		"straight shirt, curved body": {outfitJSON(layerJSON(SalemSheetRoot+"body_curved.png", `{"skin":0}`), layerJSON(testShirt, `{"c4":0}`)), "the curved figure wears"},
+		"cloak of two figures": {outfitJSON(body, `{"sheet":"`+testCloakB+`","ramps":{"c3":0},"behind":true}`,
+			layerJSON(SalemSheetRoot+"cloak_curved.png", `{"c3":0}`)), "the straight figure wears"},
 		"too many layers": {outfitJSON(body, body, body, body, body, body, body, body,
 			body, body, body, body, body, body, body, body, body), "between 1 and"},
 	} {
@@ -578,5 +585,20 @@ func TestPlayerWardrobe_ClientFixture(t *testing.T) {
 	}
 	if !bytes.Equal(bytes.ReplaceAll(got, []byte("\r\n"), []byte("\n")), want) {
 		t.Fatalf("%s is stale: rerun with UPDATE_WARDROBE_FIXTURE=1", path)
+	}
+}
+
+// TestVisibleOutfit_UnknownAndUnresolved: a sheet the wardrobe never offered
+// is kept, its dyed colour held to its dye like any other; a known sheet whose
+// category resolves to no whole item (half a cloak) is left off.
+func TestVisibleOutfit_UnknownAndUnresolved(t *testing.T) {
+	const farmerShirt = "/tilesets/mana-seed/farmer/sheets/05shrt/fbas_05shrt_longshirt_00a.png"
+	raw := outfitJSON(layerJSON(testBody, `{"skin":0}`), layerJSON(farmerShirt, `{"c3":4}`), layerJSON(testCloakF, `{"c3":0}`))
+	var got []outfitLayer
+	if err := json.Unmarshal(VisibleOutfit(raw, func(ItemKind) bool { return false }), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[1].Sheet != farmerShirt || got[1].Ramps["c3"] != farmerUndyed["c3"] {
+		t.Fatalf("layers = %+v, want the body and the unknown shirt, undyed", got)
 	}
 }

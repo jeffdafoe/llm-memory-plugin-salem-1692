@@ -151,8 +151,8 @@ static func compose(wardrobe: Dictionary, picks: Dictionary) -> Array:
 ## are dropped. Ramps come from the first layer of each item. A sheet can be
 ## drawn by more than one item (a cloak's, by the cloak and by the cloak and
 ## cape), so each category is read as the item whose layers are exactly the
-## sheets worn there, as the engine reads it (sim.resolveOutfit); failing
-## that, the first item that draws them all.
+## sheets worn there, as the engine reads it (sim.resolveOutfit). A category
+## that is no whole item (half a cloak) is read as worn with nothing.
 static func decompose(wardrobe: Dictionary, layers: Array) -> Dictionary:
     var known := {}
     for item in wardrobe.get("items", []):
@@ -187,10 +187,8 @@ static func decompose(wardrobe: Dictionary, layers: Array) -> Dictionary:
         picks["items"][category] = {"item": str(item.get("id", "")), "ramps": ramps}
     return picks
 
-## The item of category whose layers are exactly the sheets of specs, else the
-## first that draws them all, else {}.
+## The item of category whose layers are exactly the sheets of specs, else {}.
 static func _item_wearing(wardrobe: Dictionary, category: String, specs: Array) -> Dictionary:
-    var fallback := {}
     for item in items_in(wardrobe, category):
         var covered := {}
         var draws_all := true
@@ -204,9 +202,7 @@ static func _item_wearing(wardrobe: Dictionary, category: String, specs: Array) 
             continue
         if covered.size() == item.get("layers", []).size():
             return item
-        if fallback.is_empty():
-            fallback = item
-    return fallback
+    return {}
 
 ## The index of the item's layer drawn by sheet (either figure's), or -1.
 static func _layer_index(item: Dictionary, sheet: String) -> int:

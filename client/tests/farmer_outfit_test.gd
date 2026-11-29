@@ -224,6 +224,11 @@ func _test_decompose_shared_sheets() -> void:
             "neck": {"item": item, "ramps": {"c3": 32}}})
         var back := FarmerOutfit.decompose(wardrobe, FarmerOutfit.compose(wardrobe, picks))
         _check("shared sheets — %s reads back" % item, back["items"], picks["items"])
+    # Half a cloak is no item: the category reads as worn with nothing, as the
+    # engine leaves it unresolved.
+    var half := FarmerOutfit.decompose(wardrobe, [{"sheet": ROOT + "body.png", "ramps": {"skin": 1}},
+        {"sheet": ROOT + "cloak.png", "ramps": {"c3": 32}}])
+    _check("shared sheets — half a cloak is not picked", half["items"].keys(), ["body"])
     _done()
 
 
