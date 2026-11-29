@@ -214,3 +214,30 @@ func TestSell_Commission_RawConsumeNowTakeHomeOnlyIsCommission(t *testing.T) {
 		t.Errorf("alice coins=%d nails=%d, want 44 / 0", alice.Coins, alice.inv["nail"])
 	}
 }
+
+// TestSell_Commission_MadeBeforeTakeHandsOver: MakeToOrder allows deferred
+// fulfilment, it does not force it. If the seller makes the goods before the
+// buyer takes the lot, the take hands them over like any stocked sale.
+func TestSell_Commission_MadeBeforeTakeHandsOver(t *testing.T) {
+	w, stop := buildCommissionWorld(t, produceNail(), nil, 50, nil)
+	defer stop()
+	at := time.Now().UTC()
+
+	qid := postQuote(t, w, []sim.QuoteLineInput{{ItemName: "nail", Qty: 2}}, 12, at)
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		world.Actors["smith"].Inventory = map[sim.ItemKind]int{"nail": 2}
+		return nil, nil
+	}}); err != nil {
+		t.Fatalf("forge nails: %v", err)
+	}
+	res, err := w.Send(sim.PayWithItem("alice", "Smith", "nail", 2, 12, false, nil, nil, qid, 0, "", at))
+	if err != nil {
+		t.Fatalf("take: %v", err)
+	}
+	if r := res.(sim.PayWithItemResult); !r.TookHome || r.Commissioned {
+		t.Errorf("take result = %+v, want a handover (TookHome), not a commission", r)
+	}
+	if alice := readHoldings(t, w, "alice"); alice.inv["nail"] != 2 {
+		t.Errorf("alice.nail = %d, want 2 handed over", alice.inv["nail"])
+	}
+}

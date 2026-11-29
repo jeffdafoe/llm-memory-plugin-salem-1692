@@ -130,7 +130,7 @@ func TestSettledPayContent_CommissionTakeSaysGoodsOwed(t *testing.T) {
 		State: sim.PayLedgerStateAccepted, FastPath: true, Commissioned: true,
 		SellerName: "Ezekiel Crane", ItemKind: "shovel", Qty: 2,
 	}, "")
-	if !strings.Contains(got, "Ezekiel Crane has yet to make them — the goods are owed to you") {
+	if !strings.Contains(got, "Payment is complete. Ezekiel Crane still owes you 2 shovel and will hand them over when the order is ready.") {
 		t.Errorf("commission take = %q, want the goods named as still owed", got)
 	}
 	if strings.Contains(got, "in your pack") {
@@ -140,8 +140,8 @@ func TestSettledPayContent_CommissionTakeSaysGoodsOwed(t *testing.T) {
 		State: sim.PayLedgerStateAccepted, FastPath: true, Commissioned: true,
 		SellerName: "Ezekiel Crane", ItemKind: "shovel", Qty: 1,
 	}, "")
-	if !strings.Contains(one, "has yet to make it") {
-		t.Errorf("single commission take = %q, want 'it'", one)
+	if !strings.Contains(one, "still owes you 1 shovel") {
+		t.Errorf("single commission take = %q, want the one shovel named as owed", one)
 	}
 }
 

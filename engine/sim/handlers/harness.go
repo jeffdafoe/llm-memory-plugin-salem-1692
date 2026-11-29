@@ -2250,12 +2250,11 @@ func settledPayContent(args PayWithItemArgs, r sim.PayWithItemResult, clampNote 
 	// A commission take moves the coin but no goods. Without this the buyer
 	// reads "settled" as a handover and walks off looking for goods in a pack
 	// that holds none (the buyer-side mirror of LLM-1026's seller line).
+	// Part of the lot may already be on hand (a commission covers a shortfall,
+	// not only an empty shelf), so name what is owed rather than claim all of
+	// it is still to be made.
 	if r.Commissioned {
-		them := "them"
-		if qty == 1 {
-			them = "it"
-		}
-		fmt.Fprintf(&b, " %s has yet to make %s — the goods are owed to you, and %s hands %s over once made.", seller, them, seller, them)
+		fmt.Fprintf(&b, " Payment is complete. %s still owes you %s and will hand them over when the order is ready.", seller, goods)
 	}
 	b.WriteString(" Call done() now unless something else needs you.")
 	return b.String()
