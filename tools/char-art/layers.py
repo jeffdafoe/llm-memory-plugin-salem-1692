@@ -303,8 +303,68 @@ def shoes(pose):
     return R.finish(c.img, R.SLOTS["c4"] + [R.OUTLINE], R.darkest("c4"))
 
 
+def buckled_shoes(pose):
+    """Shoes (c4) with an iron buckle (tool_metal) on the instep: on top of
+    the foot facing south, at its front facing east, not seen from behind."""
+    c = R.Canvas()
+    dressed(c, pose, ["foot_l", "foot_r"], "c4", 0.5, 1.2, 0.8)
+    if pose.facing != "north":
+        alpha = c.img.getchannel("A")
+        iron = R.ramp3("tool_metal")
+        for s in ("l", "r"):
+            a = pose.j["an_" + s]
+            x, y = (a[0] + 2.2, a[1] + 0.6) if pose.facing == "east" else (a[0], a[1] + 1.0)
+            b = R.Canvas.mask()
+            R.poly(b, [(x - 1.6, y - 0.8), (x + 1.6, y - 0.8), (x + 1.6, y + 1.0), (x - 1.6, y + 1.0)])
+            b = ImageChops.multiply(ImageChops.subtract(b, R.nearer_cover(pose, "foot_" + s)), alpha)
+            c.img.paste(iron[0] + (255,), (0, 0), b)
+    return R.finish(c.img, R.SLOTS["c4"] + R.SLOTS["tool_metal"][1:4] + [R.OUTLINE], R.darkest("c4"))
+
+
+def boots(pose, cuff=False):
+    """Tall boots (c4) from the knee to the foot, worn over the breeches;
+    with cuff, the tops turned down in a wider, lighter band (the lining
+    showing)."""
+    c = R.Canvas()
+    ramp = R.ramp3("c4")
+    w0, w1 = R.WIDTH["shin"]
+    for s in sorted(("l", "r"), key=lambda s: R.depth(pose, "shin_" + s)):
+        k, a = pose.j["kn_" + s], pose.j["an_" + s]
+        top = (k[0] + (a[0] - k[0]) * 0.05, k[1] + (a[1] - k[1]) * 0.05)
+        # The shaft and the foot each cut by what is nearer than it (the
+        # foot is nearer than its own shin, so one cut would remove it).
+        leg = R.Canvas.mask()
+        R.limb(leg, top, a, w0 + 1.8, w1 + 1.4)
+        leg = ImageChops.subtract(leg, R.nearer_cover(pose, "shin_" + s))
+        foot = ImageChops.subtract(R.shape(pose, "foot_" + s, 0.8), R.nearer_cover(pose, "foot_" + s))
+        c.fill(ImageChops.lighter(leg, foot), ramp, 1.6, 1.0)
+        if cuff:
+            # A flat-ended strip across the boot top (a limb's round ends
+            # would make so short a band a disc, read as a kneepad).
+            # The shin is only a few pixels long at this scale, so the cuff
+            # is a fixed 2.6 px high, riding from just over the knee.
+            dx, dy = a[0] - k[0], a[1] - k[1]
+            n = math.hypot(dx, dy) or 1.0
+            ux, uy = dx / n, dy / n
+            hi = (k[0] - ux * 1.0, k[1] - uy * 1.0)
+            low = (hi[0] + ux * 2.6, hi[1] + uy * 2.6)
+            px, py = -uy * (w0 + 3.2) / 2, ux * (w0 + 3.2) / 2
+            band = R.Canvas.mask()
+            R.poly(band, [(hi[0] + px, hi[1] + py), (low[0] + px, low[1] + py),
+                          (low[0] - px, low[1] - py), (hi[0] - px, hi[1] - py)])
+            band = ImageChops.subtract(band, R.nearer_cover(pose, "shin_" + s))
+            # Lighter (the lining) with a dark fold line along its lower edge.
+            c.fill(band, [ramp[0], ramp[0], ramp[2]], 1.0, 0.4)
+    return R.finish(c.img, R.SLOTS["c4"] + [R.OUTLINE], R.darkest("c4"))
+
+
+def cuffed_boots(pose):
+    return boots(pose, cuff=True)
+
+
 # Wardrobe order, bottom to top.
-ORDER = [("body", body), ("stockings", stockings), ("shoes", shoes), ("breeches", breeches),
+ORDER = [("body", body), ("stockings", stockings), ("shoes", shoes), ("buckled_shoes", buckled_shoes),
+         ("breeches", breeches), ("boots", boots), ("cuffed_boots", cuffed_boots),
          ("shirt", shirt), ("belt", belt), ("skirt", skirt), ("bodice", bodice), ("waistcoat", waistcoat), ("hair", hair_collar)]
 
 # The other hair styles (hair.py), each its own layer in the hair slot.
