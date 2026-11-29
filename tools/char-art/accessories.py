@@ -26,6 +26,8 @@ def coif(pose):
         R.poly(m, [(h[0] - 10.8, h[1]), (h[0] + 10.8, h[1]), (h[0] + 9.6, h[1] + 7.6), (h[0] - 9.6, h[1] + 7.6)])
     else:
         R.ellipse(m, h[0] - 1.6, h[1] - 1.6, 10.2, 10.0)
+        # Full at the back, over a knot of hair bound at the nape.
+        R.ellipse(m, h[0] - 8.4, h[1] + 4.2, 5.0, 4.8)
         R.poly(m, [(h[0] - 11.0, h[1] - 2), (h[0] + 1, h[1] - 6), (h[0] + 1.6, h[1] + 7.4), (h[0] - 9.6, h[1] + 8.0)])
         R.ellipse(face, h[0] + 4.8, h[1] + 3.6, 5.2, 7.2)
     m = ImageChops.subtract(m, face)
