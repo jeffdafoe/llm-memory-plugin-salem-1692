@@ -138,6 +138,9 @@ UPDATE public.actor_attribute aa
                                        AND e->>'source' = 'buy', false)), '[]'::jsonb))
  WHERE aa.slug = 'merchant'
    AND jsonb_typeof(aa.params->'restock') = 'array'
+   AND EXISTS (SELECT 1 FROM jsonb_array_elements(aa.params->'restock') e
+                WHERE e->>'item' IN ('frilly_skirt', 'frilly_dress', 'knee_socks')
+                  AND e->>'source' = 'buy')
    AND aa.actor_id::text IN (SELECT vo.owner_actor_id FROM public.village_object vo
                               WHERE 'distributor' = ANY(vo.tags) AND vo.owner_actor_id IS NOT NULL);
 
@@ -721,12 +724,17 @@ UPDATE public.npc_sprite
   ]'::jsonb;
 
 
--- What did not convert: a row converted here that is still on the farmer
--- base (re-dressed since the conversion was generated), and any other row an
--- actor wears on the farmer base. Named, with ids, in the deploy log; the
--- deploy goes on, since such a row still draws (the client keeps the farmer
--- base until LLM-966's cleanup slice, which needs zero of these first). John
--- Ellis's unused old row is worn by nobody, so it is in neither list.
+-- What did not convert, named with ids in the deploy log:
+--   * a row converted here still on the farmer base (re-dressed since the
+--     conversion was generated);
+--   * any row an actor wears on the farmer base;
+--   * any farmer-base row named as a visitor look: the engine resolves a
+--     visitor's sprite by name (engine/sim/visitor.go visitorSpriteID, any
+--     row of that name), so a row by that name under another id would still
+--     dress visitors in the old art.
+-- The deploy goes on, since such a row still draws (the client keeps the
+-- farmer base until LLM-966's cleanup slice, which needs all three empty
+-- first). John Ellis's unused old row is in none of them.
 DO $$
 DECLARE
     left_over text;
@@ -768,6 +776,13 @@ BEGIN
      WHERE s.rig = 'farmer_base';
     IF left_over IS NOT NULL THEN
         RAISE WARNING 'LLM-966-wardrobe: still worn on the farmer base: %', left_over;
+    END IF;
+    SELECT string_agg(s.name || ' ' || s.id, ', ') INTO left_over
+      FROM public.npc_sprite s
+     WHERE s.rig = 'farmer_base'
+       AND s.name IN ('Visitor factor (farmer)', 'Visitor messenger (farmer)', 'Visitor musician (farmer)', 'Visitor preacher (farmer)', 'Visitor scholar (farmer)', 'Visitor surgeon (farmer)', 'Visitor trader blue (farmer)', 'Visitor trader green (farmer)', 'Visitor trader orange (farmer)', 'Visitor trader purple (farmer)');
+    IF left_over IS NOT NULL THEN
+        RAISE WARNING 'LLM-966-wardrobe: visitor looks still on the farmer base: %', left_over;
     END IF;
 END $$;
 
