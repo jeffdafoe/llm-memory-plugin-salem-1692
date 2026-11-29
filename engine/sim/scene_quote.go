@@ -252,6 +252,15 @@ type SceneQuote struct {
 	// reads the bundle total, so that's what's stored.
 	Amount int
 
+	// MakeToOrder is true when the seller posted this lot without the stock to
+	// cover it, for a good he makes (quoteCommissionable). It allows deferred
+	// fulfilment: a take is not refused for want of stock, and the coverage
+	// reconcile leaves the lot standing. The take itself settles on the stock
+	// at that moment — a commission order if the seller is still short, a
+	// handover if the goods have since been made. False for a lot posted from
+	// stock: that one is withdrawn as a shortfall if its stock goes first.
+	MakeToOrder bool
+
 	State SceneQuoteState
 
 	CreatedAt  time.Time

@@ -3,8 +3,10 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/repo/mem"
@@ -220,5 +222,53 @@ func TestHandlePCPay_FieldValidation(t *testing.T) {
 				t.Fatalf("status = %d, want 400; body=%s", rec.Code, rec.Body.String())
 			}
 		})
+	}
+}
+
+// A PC take of a make-to-order lot reports commissioned=true, so the Pay box's
+// receipt says the goods are owed. A take handed over from stock reports false.
+func TestHandlePCPay_MakeToOrderTakeReportsCommissioned(t *testing.T) {
+	w := payWorld(t)
+	srv := NewServer(w, okAuth{})
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		world.ItemKinds["shovel"] = &sim.ItemKindDef{Name: "shovel", DisplayLabel: "Shovel", Category: sim.ItemCategoryMaterial}
+		world.Recipes["shovel"] = &sim.ItemRecipe{OutputItem: "shovel", OutputQty: 1, RateQty: 1, RatePerHours: 4, WholesalePrice: 1, RetailPrice: 7}
+		world.Actors["hannah"].RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{
+			{Item: "shovel", Source: sim.RestockSourceProduce, Max: 5},
+		}}
+		world.Actors["hannah"].Inventory["nail"] = 3
+		return nil, nil
+	}}); err != nil {
+		t.Fatalf("seed shovel maker: %v", err)
+	}
+	postQuote := func(lines []sim.QuoteLineInput, amount int) sim.QuoteID {
+		t.Helper()
+		res, err := w.Send(sim.SceneQuoteCreate("hannah", lines, amount, false, "", nil, time.Now().UTC()))
+		if err != nil {
+			t.Fatalf("SceneQuoteCreate: %v", err)
+		}
+		return res.(sim.SceneQuoteCreateResult).QuoteID
+	}
+	take := func(body string) pcPayResponse {
+		t.Helper()
+		rec := post(t, srv, "/api/village/pc/pay", body)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d; body=%s", rec.Code, rec.Body.String())
+		}
+		var res pcPayResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		return res
+	}
+
+	shovelQuote := postQuote([]sim.QuoteLineInput{{ItemName: "shovel", Qty: 1}}, 7)
+	if res := take(fmt.Sprintf(`{"seller":"Hannah","item":"shovel","qty":1,"amount":7,"consume_now":false,"quote_id":%d}`, shovelQuote)); !res.FastPath || !res.Commissioned {
+		t.Errorf("make-to-order take = %+v, want fast_path and commissioned", res)
+	}
+
+	nailQuote := postQuote([]sim.QuoteLineInput{{ItemName: "nail", Qty: 1}}, 2)
+	if res := take(fmt.Sprintf(`{"seller":"Hannah","item":"nail","qty":1,"amount":2,"consume_now":false,"quote_id":%d}`, nailQuote)); !res.FastPath || res.Commissioned {
+		t.Errorf("stocked take = %+v, want fast_path and not commissioned", res)
 	}
 }

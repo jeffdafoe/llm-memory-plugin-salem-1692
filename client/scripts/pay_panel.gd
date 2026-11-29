@@ -49,6 +49,9 @@ signal offer_pending(seller: String)
 signal paid()
 ## A gift the engine took — the host writes it in the talk log.
 signal gave(recipient: String, amount: int)
+## A take of a made-to-order lot: the coin moved, the seller still owes the
+## goods (pc/pay commissioned). The host writes it in the talk log.
+signal commissioned(seller: String, what: String)
 
 enum Page { OFFERS, OFFER, GIVE }
 
@@ -90,6 +93,8 @@ var _busy := false
 var _busy_kind := ""
 var _busy_seller := ""
 var _busy_counter := 0
+## What the take in flight buys ("2× Shovel"), for the commissioned receipt.
+var _busy_what := ""
 ## Counts opens. A pay answer closes the box only if it is still the same
 ## open it was sent from — not a box the player closed and opened again.
 var _open_gen := 0
@@ -306,7 +311,11 @@ func take_body(q: Dictionary) -> Dictionary:
     var consume_now := bool(q.get("consume_now", false))
     var lines = q.get("lines", [])
     var bundle: bool = typeof(lines) == TYPE_ARRAY and lines.size() > 1
-    if not bundle:
+    # A good still to be made cannot be had here and now; a have-it-here take
+    # of it would be refused for want of stock.
+    if bool(q.get("make_to_order", false)):
+        consume_now = false
+    elif not bundle:
         match _dispo(item):
             "choice":
                 consume_now = eat_here
@@ -555,6 +564,9 @@ func quote_sub(q: Dictionary) -> String:
         parts.append("to take home")
     elif dispo == "":
         parts.append("to eat here" if bool(q.get("consume_now", false)) else "to take home")
+    # Said before the player pays: the coin goes now, the goods when made.
+    if bool(q.get("make_to_order", false)):
+        parts = ["from %s" % str(q.get("seller", "")), "made to order", "pay now, yours when ready"]
     if bool(q.get("targeted", false)):
         parts.append("for you")
     return " · ".join(parts)
@@ -562,6 +574,8 @@ func quote_sub(q: Dictionary) -> String:
 
 func quote_button_text(q: Dictionary) -> String:
     var verb := "Book" if str(q.get("item", "")).to_lower() == "nights_stay" else "Buy"
+    if bool(q.get("make_to_order", false)):
+        verb = "Order"
     return "%s — %s" % [verb, _coins(int(q.get("amount", 0)))]
 
 
@@ -576,6 +590,7 @@ func _on_take(q: Dictionary) -> void:
     if int(q.get("amount", 0)) > _coins_held():
         _set_status("You only have %s." % _coins(_coins_held()))
         return
+    _busy_what = quote_what(q)
     _post_pay(take_body(q), "take", str(q.get("seller", "")), 0)
 
 
@@ -999,6 +1014,11 @@ func _on_pay_response(result: int, code: int, _h: PackedStringArray, body: Packe
         counters.erase(_busy_counter)
     if state == "pending":
         offer_pending.emit(_busy_seller)
+    # Only a quote take can settle as a commission; a counter answer is a
+    # slow-path offer the seller accepts later.
+    if kind == "take" and typeof(parsed) == TYPE_DICTIONARY and bool(parsed.get("commissioned", false)):
+        commissioned.emit(_busy_seller, _busy_what)
+    _busy_what = ""
     # The player may have closed the box and opened it again since; that
     # newer open stays.
     if _busy_gen == _open_gen:

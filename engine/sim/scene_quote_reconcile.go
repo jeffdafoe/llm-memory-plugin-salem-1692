@@ -94,6 +94,12 @@ func quoteStillCoverable(w *World, q *SceneQuote) bool {
 	if effConsumers <= 0 {
 		return false
 	}
+	// A lot posted to be made to order was never backed by stock; it stays
+	// standing for a buyer to take. The kind rule is re-checked so a lot whose
+	// seller stopped producing the good falls back to the stock test.
+	if q.MakeToOrder && quoteCommissionable(w, seller, q.Lines, q.ConsumeNow) {
+		return true
+	}
 	for _, ln := range q.Lines {
 		if itemHasCapability(w, ln.ItemKind, "service") {
 			continue

@@ -1075,6 +1075,9 @@ type StandingQuoteView struct {
 	// common single-item quote, multi for a bundle.
 	Lines  []sim.QuoteLine
 	Amount int
+	// MakeToOrder: the lot was posted to be made (SceneQuote.MakeToOrder), so
+	// it is not backed by stock and the line says the seller offered to make it.
+	MakeToOrder bool
 }
 
 // StandingQuoteToMeView is the buyer-side projection of one active scene-quote
@@ -1095,6 +1098,9 @@ type StandingQuoteToMeView struct {
 	Lines   []sim.QuoteLine
 	Amount  int
 	EatHere bool
+	// MakeToOrder: the quote allows deferred fulfilment if stock is short at take
+	// time (SceneQuote.MakeToOrder).
+	MakeToOrder bool
 }
 
 // UncoverableOfferView is one of the subject's OWN sell lots that JUST fell

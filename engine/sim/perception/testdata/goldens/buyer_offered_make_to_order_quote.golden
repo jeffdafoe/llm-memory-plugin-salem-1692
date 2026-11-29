@@ -1,0 +1,26 @@
+## Who you are
+You are Elizabeth Ellis.
+
+# Your turn
+
+## Since your last turn
+1. Ezekiel Crane offers to make you 2 shovel for 14 coins, paid now and handed over once made. To take this coin quote, call pay_with_item with quote_id 1, item "shovel", qty 2, and amount 14 — your payment settles at once; if the goods are not yet made, they come to you once ready. Say your piece in the same breath — pass it in the call's say; don't speak first, because speaking ends your turn and the quote goes unpaid. Don't put goods on a quote_id; if you lack coins but have goods to offer, propose a separate trade instead — call offer_trade with the goods you'll give and want_item "shovel"; they can accept or counter.
+
+
+## You
+Coins in your purse: 40.
+You are carrying: milk (x4).
+
+## Around you
+You are inside the Blacksmith, with Ezekiel Crane.
+It is morning in the village.
+It is about 7:30 in the morning.
+
+You keep your trade at the Ellis Farm (destination: ellis_farm) — you can head back there whenever you wish.
+
+It is your working hours, yet you are away from your post — make your way to the Ellis Farm (destination: ellis_farm) now.
+
+## Coin between you and those here, this past week
+- No coin has passed between you and Ezekiel Crane.
+
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

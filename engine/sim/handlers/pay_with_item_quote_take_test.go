@@ -122,3 +122,37 @@ func TestSettledPayContent_QuoteTakeTermsFromResult(t *testing.T) {
 		t.Errorf("named settle = %q", named)
 	}
 }
+
+// A take of a seller's make-to-order quote moves the coin but no goods. The
+// settle line must say the goods are still owed, not read as a handover.
+func TestSettledPayContent_CommissionTakeSaysGoodsOwed(t *testing.T) {
+	got := settledPayContent(PayWithItemArgs{Amount: 14, QuoteID: 9}, sim.PayWithItemResult{
+		State: sim.PayLedgerStateAccepted, FastPath: true, Commissioned: true,
+		SellerName: "Ezekiel Crane", ItemKind: "shovel", Qty: 2,
+	}, "")
+	if !strings.Contains(got, "Payment is complete. Ezekiel Crane still owes you 2 shovel and will hand them over when the order is ready.") {
+		t.Errorf("commission take = %q, want the goods named as still owed", got)
+	}
+	if strings.Contains(got, "in your pack") {
+		t.Errorf("commission take = %q, must not claim the goods are in the pack", got)
+	}
+	one := settledPayContent(PayWithItemArgs{Amount: 7, QuoteID: 9}, sim.PayWithItemResult{
+		State: sim.PayLedgerStateAccepted, FastPath: true, Commissioned: true,
+		SellerName: "Ezekiel Crane", ItemKind: "shovel", Qty: 1,
+	}, "")
+	if !strings.Contains(one, "still owes you 1 shovel") {
+		t.Errorf("single commission take = %q, want the one shovel named as owed", one)
+	}
+}
+
+// Stocked control for the commission line: a take handed over from stock says
+// the goods are in the pack and nothing about goods owed.
+func TestSettledPayContent_StockedTakeSaysNothingOwed(t *testing.T) {
+	got := settledPayContent(PayWithItemArgs{Amount: 7, QuoteID: 9}, sim.PayWithItemResult{
+		State: sim.PayLedgerStateAccepted, FastPath: true, TookHome: true,
+		SellerName: "Ezekiel Crane", ItemKind: "shovel", Qty: 1,
+	}, "")
+	if !strings.Contains(got, "The goods are in your pack.") || strings.Contains(got, "owed") {
+		t.Errorf("stocked take = %q, want the pack line and no owed line", got)
+	}
+}

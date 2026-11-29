@@ -80,10 +80,15 @@ type pcPayRequest struct {
 // and fast_path is false — the seller resolves it on a later tick and the PC
 // reads the outcome off the world snapshot's pay ledger. On the fast path (a
 // matched quote_id) the offer is minted already accepted and fast_path is true.
+//
+// commissioned is true when the settle minted a commission order instead of
+// handing goods over (PayWithItemResult.Commissioned, read from the actual
+// settle): the coin has moved and the seller still owes the goods.
 type pcPayResponse struct {
-	LedgerID uint64 `json:"ledger_id"`
-	State    string `json:"state"`
-	FastPath bool   `json:"fast_path"`
+	LedgerID     uint64 `json:"ledger_id"`
+	State        string `json:"state"`
+	FastPath     bool   `json:"fast_path"`
+	Commissioned bool   `json:"commissioned"`
 }
 
 // handlePCPay makes the caller's PC initiate a pay-with-item offer to a seller
@@ -152,9 +157,10 @@ func (s *Server) handlePCPay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, pcPayResponse{
-		LedgerID: uint64(out.LedgerID),
-		State:    string(out.State),
-		FastPath: out.FastPath,
+		LedgerID:     uint64(out.LedgerID),
+		State:        string(out.State),
+		FastPath:     out.FastPath,
+		Commissioned: out.Commissioned,
 	})
 }
 

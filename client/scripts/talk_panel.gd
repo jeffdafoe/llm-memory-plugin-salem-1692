@@ -325,6 +325,7 @@ func _build_tree() -> void:
     pay_panel.offer_pending.connect(_on_pay_offer_pending)
     pay_panel.paid.connect(_refresh_state)
     pay_panel.gave.connect(_on_pay_gave)
+    pay_panel.commissioned.connect(_on_pay_commissioned)
 
     http_village = HTTPRequest.new()
     http_village.timeout = 4.0
@@ -1611,6 +1612,15 @@ func _on_pay_offer_pending(seller: String) -> void:
 ## A gift (pc/give) is final at once — no answer to wait on (LLM-725).
 func _on_pay_gave(recipient: String, amount: int) -> void:
     _append_log_line("", "You gave %s %s." % [recipient, "1 coin" if amount == 1 else "%d coins" % amount], "act", false, Time.get_datetime_string_from_system(true))
+
+
+## A made-to-order take (LLM-1041): paid now, the goods come when made.
+func _on_pay_commissioned(seller: String, what: String) -> void:
+    if seller.is_empty():
+        seller = "The seller"
+    if what.is_empty():
+        what = "your order"
+    _append_log_line("", "Payment is complete. %s still owes you %s and will hand it over when the order is ready." % [seller, what], "act", false, Time.get_datetime_string_from_system(true))
 
 
 func _on_speak_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:

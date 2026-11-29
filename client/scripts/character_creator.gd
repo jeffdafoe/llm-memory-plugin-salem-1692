@@ -678,6 +678,10 @@ static func _quote_for(quotes: Array, seller: String, good: String) -> Dictionar
             continue
         if str(q.get("seller", "")) != seller or q.get("lines", []).size() != 1:
             continue
+        # A made-to-order lot is paid now and delivered later; the outfit
+        # buy wants the garment in hand, so leave it to the list-price offer.
+        if bool(q.get("make_to_order", false)):
+            continue
         if str(q.get("item", "")) == good and int(q.get("qty", 0)) == 1 and not bool(q.get("consume_now", false)):
             return q
     return {}

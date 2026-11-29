@@ -70,6 +70,10 @@ type pcQuoteDTO struct {
 	Qty        int  `json:"qty"`
 	Amount     int  `json:"amount"`
 	ConsumeNow bool `json:"consume_now"`
+	// MakeToOrder: this quote allows deferred fulfilment if stock is short at
+	// take time (SceneQuote.MakeToOrder). The Pay box says so before the player
+	// pays; the pay answer's commissioned says whether the take was deferred.
+	MakeToOrder bool `json:"make_to_order"`
 	// Targeted is true when the quote addresses this PC specifically
 	// (vs open to the whole huddle). Targeted rows sort first.
 	Targeted bool `json:"targeted"`
@@ -174,6 +178,7 @@ func (s *Server) handlePCQuotes(w http.ResponseWriter, r *http.Request) {
 			Qty:              lines[0].Qty,
 			Amount:           q.Amount,
 			ConsumeNow:       q.ConsumeNow,
+			MakeToOrder:      q.MakeToOrder,
 			Targeted:         q.TargetBuyer == pcID,
 			ExpiresInSeconds: remaining,
 			createdAt:        q.CreatedAt.UnixNano(),

@@ -256,6 +256,15 @@ func SceneQuoteCreate(
 			if effectiveConsumers == 0 {
 				effectiveConsumers = 1
 			}
+			// A good the seller makes to order needs no stock to quote: the buyer
+			// pays now and the take mints a commission order he forges after.
+			// makeToOrder records that THIS lot stands on the forge, not the
+			// shelf, so take and reconcile honour exactly the lots posted that
+			// way. A lot posted from stock keeps the LLM-409 rule: if the stock
+			// goes, the lot is withdrawn rather than turned into a prepaid order
+			// the seller never offered.
+			commission := quoteCommissionable(w, seller, resolvedLines, consumeNow)
+			makeToOrder := false
 			for _, ln := range resolvedLines {
 				// Overflow guard: Qty * effectiveConsumers must fit in int.
 				// Inputs are capped at MaxSceneQuoteQty (MaxInt32), so on a
@@ -284,6 +293,18 @@ func SceneQuoteCreate(
 				// (previously create gated on raw Inventory and could mint a
 				// born-dead lot).
 				if coverable, reserved := sellerCoverableStock(w, seller, ln.ItemKind); coverable < needed {
+					if commission {
+						makeToOrder = true
+						continue
+					}
+					// "Quote a smaller quantity" is no way out when nothing is free
+					// to sell; say so, or the seller retries the same call.
+					if coverable <= 0 {
+						return nil, fmt.Errorf(
+							"you have no %s free to sell (have %d, reserved %d) — you cannot offer it until you have some.",
+							ln.ItemKind, seller.Inventory[ln.ItemKind], reserved,
+						)
+					}
 					return nil, fmt.Errorf(
 						"insufficient stock (have %d %s, reserved %d, need %d) — quote a smaller quantity before posting.",
 						seller.Inventory[ln.ItemKind], ln.ItemKind, reserved, needed,
@@ -400,6 +421,7 @@ func SceneQuoteCreate(
 				ConsumeNow:  consumeNow,
 				ConsumerIDs: consumerIDs,
 				Amount:      amount,
+				MakeToOrder: makeToOrder,
 				State:       SceneQuoteStateActive,
 				CreatedAt:   at,
 				ExpiresAt:   expiresAt,
@@ -416,6 +438,7 @@ func SceneQuoteCreate(
 				Amount:      amount,
 				ConsumeNow:  consumeNow,
 				ConsumerIDs: cloneActorIDs(consumerIDs),
+				MakeToOrder: makeToOrder,
 				ExpiresAt:   expiresAt,
 				At:          at,
 				HuddleID:    seller.CurrentHuddleID,

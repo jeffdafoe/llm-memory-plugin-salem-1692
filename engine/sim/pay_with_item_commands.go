@@ -185,6 +185,7 @@ type PayWithItemResult struct {
 	LodgedNow       bool    // same-day walk-in room granted on the spot (LLM-84)
 	MendedNow       bool    // worn garments mended on the spot (LLM-625)
 	ServicedNow     bool    // business equipment serviced on the spot (LLM-648)
+	Commissioned    bool    // paid for goods the seller has yet to make; a commission Order holds them
 	SatisfiesNeed   NeedKey // primary need the consumed item satisfies ("" when n/a)
 	FeltAfter       string  // buyer's post-meal felt label(s) for the item's needs; "" = sated
 	// MealMinutes is the buyer's eat-here dwell duration in minutes when this
@@ -1423,7 +1424,13 @@ func runPayWithItemFastPath(
 				)
 			}
 		}
-	} else if !itemHasCapability(w, kind, "service") {
+	} else if !itemHasCapability(w, kind, "service") && !(quote.MakeToOrder && quoteCommissionable(w, seller, deliverLines, entryConsumeNow)) {
+		// A take of a lot posted to be made to order skips the stock check:
+		// commitPayTransfer's isCommissionOrder arm mints the order the seller
+		// forges after. The buyer's disposition still decides it — a consume-now
+		// take of a good not yet made needs stock. A lot posted from stock never
+		// waives it, so a buyer who was offered goods on the shelf is not
+		// silently handed a prepaid order instead.
 		// sellerCoverableStock (LLM-409): on-hand minus goods earmarked for a
 		// Ready order — the shared coverage predicate.
 		available, reserved := sellerCoverableStock(w, seller, kind)
@@ -1635,6 +1642,7 @@ func runPayWithItemFastPath(
 		LodgedNow:       out.lodgedNow,
 		MendedNow:       out.mendedNow,
 		ServicedNow:     out.servicedNow,
+		Commissioned:    out.commissioned,
 		SatisfiesNeed:   out.satisfiesNeed,
 		FeltAfter:       out.feltAfter,
 		MealMinutes:     out.mealMinutes,
@@ -3215,6 +3223,7 @@ type payTransferOutcome struct {
 	lodgedNow       bool    // same-day walk-in room granted on the spot (LLM-84)
 	mendedNow       bool    // worn garments mended on the spot (LLM-625)
 	servicedNow     bool    // business equipment serviced on the spot (LLM-648)
+	commissioned    bool    // commission Order minted: paid for, the seller has yet to make it
 	satisfiesNeed   NeedKey // primary need the consumed item satisfies
 	feltAfter       string  // buyer's post-consume felt label(s); "" = sated
 	mealMinutes     int     // buyer's eat-here dwell duration in minutes; 0 = no ongoing meal/drink (ZBBS-WORK-409)
@@ -3386,6 +3395,25 @@ func isCommissionOrder(w *World, seller *Actor, entry *PayLedgerEntry) bool {
 	needed := entry.Qty * effConsumers
 	have := seller.Inventory[kind] - outstandingReadyOrderQty(w, seller.ID, kind)
 	return have < needed
+}
+
+// quoteCommissionable reports whether a seller's quote (the `sell` tool) may
+// stand without the stock to cover it, because a take of it would mint a
+// commission order: the seller-posted mirror of isCommissionOrder. The sale cue
+// tells a maker with an empty shelf to call sell for a good he makes to order
+// (LLM-619), so quote create waives stock for exactly the goods accept waives it
+// for and marks the lot SceneQuote.MakeToOrder; the quote-take fast path and the
+// coverage reconcile then waive it only for a lot so marked. Without this the
+// cue sends the seller into a tool that refuses him every time.
+//
+// A quote is always coin-priced and never a gift, so those terms are fixed. A
+// bundle is never a commission: commitPayTransfer settles bundles before its
+// commission arm and would try to hand over goods that do not exist.
+func quoteCommissionable(w *World, seller *Actor, lines []QuoteLine, consumeNow bool) bool {
+	if seller == nil || len(lines) != 1 {
+		return false
+	}
+	return CommissionableOffer(w.Recipes, w.ItemKinds, seller.RestockPolicy, lines[0].ItemKind, false, consumeNow, false)
 }
 
 // depositChargeForEntry returns the coins to move buyer→seller at accept. For a
@@ -3919,6 +3947,7 @@ func commitPayTransfer(
 			}
 		}
 		orderMinted = w.Orders[bookedID] != nil
+		out.commissioned = orderMinted
 	} else {
 		// Physical take-home (ZBBS-HOME-398): mint the Order and move the goods
 		// to the buyer right now, at accept, while the parties are co-present and

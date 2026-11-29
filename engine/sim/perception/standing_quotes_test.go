@@ -332,3 +332,36 @@ func TestRender_BuyerStandingQuoteSection(t *testing.T) {
 		t.Errorf("take-instruction lacks the quote_id — the buyer can only cross the quote without it\n%s", out)
 	}
 }
+
+// A make-to-order lot is not on the counter: the standing line offers to make
+// the goods, paid now, rather than "set out for you". A stocked lot keeps the
+// "set out" line.
+func TestRenderStandingQuotesToMe_MakeToOrderLine(t *testing.T) {
+	lines := []sim.QuoteLine{{ItemKind: "shovel", Qty: 2}}
+	var b strings.Builder
+	renderStandingQuotesToMe(&b, []StandingQuoteToMeView{
+		{QuoteID: 1, SellerName: "Ezekiel Crane", Lines: lines, Amount: 14, MakeToOrder: true},
+		{QuoteID: 2, SellerName: "Ezekiel Crane", Lines: []sim.QuoteLine{{ItemKind: "nail", Qty: 2}}, Amount: 4},
+	}, nil, quoteTakeAbility{pay: PayAvailable}, nil)
+	out := b.String()
+	if !strings.Contains(out, "1. Ezekiel Crane will make 2 shovel for you at 14 coins, paid now and handed over once made — the offer still stands.") {
+		t.Errorf("make-to-order line missing:\n%s", out)
+	}
+	if strings.Contains(out, "shovel set out") {
+		t.Errorf("a make-to-order lot must not read as set out on the counter:\n%s", out)
+	}
+	if !strings.Contains(out, "2. Ezekiel Crane has 2 nail set out for you at 4 coins — it still stands.") {
+		t.Errorf("stocked control line missing:\n%s", out)
+	}
+}
+
+// The seller's own make-to-order lot reads as an offer to make, not stock held.
+func TestRenderStandingQuotesFromMe_MakeToOrderLine(t *testing.T) {
+	var b strings.Builder
+	renderStandingQuotesFromMe(&b, []StandingQuoteView{
+		{QuoteID: 1, BuyerName: "Elizabeth Ellis", Lines: []sim.QuoteLine{{ItemKind: "shovel", Qty: 2}}, Amount: 14, MakeToOrder: true},
+	}, nil)
+	if !strings.Contains(b.String(), "1. You have offered to make Elizabeth Ellis 2 shovel for 14 coins — they have yet to answer.") {
+		t.Errorf("make-to-order standing line missing:\n%s", b.String())
+	}
+}
