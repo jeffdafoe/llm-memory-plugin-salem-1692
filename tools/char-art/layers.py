@@ -130,8 +130,8 @@ def bodice(pose):
 def belt(pose):
     """A leather belt (c3) at the waist, over the shirt and the breeches'
     waistband: a band round the torso just above the hips, cut by nearer
-    arms and hands, with a buckle at the front facing south and at the side
-    facing east."""
+    arms and hands, with an iron buckle (tool_metal) at the front facing
+    south and at the side facing east."""
     c = R.Canvas()
     p = pose.j["pelvis"]
     band = R.Canvas.mask()
@@ -143,11 +143,16 @@ def belt(pose):
         buckle, hole = R.Canvas.mask(), R.Canvas.mask()
         R.poly(buckle, [(bx - 1.5, p[1] - 4.0), (bx + 1.5, p[1] - 4.0), (bx + 1.5, p[1] - 0.4), (bx - 1.5, p[1] - 0.4)])
         R.poly(hole, [(bx - 0.5, p[1] - 3.0), (bx + 0.5, p[1] - 3.0), (bx + 0.5, p[1] - 1.4), (bx - 0.5, p[1] - 1.4)])
-        # The buckle frame in the lightest step, its middle the strap again;
-        # only where the belt itself shows (not behind a nearer hand).
-        buckle = ImageChops.multiply(ImageChops.subtract(buckle, hole), alpha)
-        c.img.paste(R.ramp3("c3")[0] + (255,), (0, 0), buckle)
-    return R.finish(c.img, R.SLOTS["c3"] + [R.OUTLINE], R.darkest("c3"))
+        # The buckle: an iron frame (the tool_metal ramp, so it dyes as the
+        # tools' iron does), its middle the strap again; only where the belt
+        # itself shows (not behind a nearer hand).
+        iron = R.ramp3("tool_metal")
+        frame = ImageChops.multiply(ImageChops.subtract(buckle, hole), alpha)
+        c.img.paste(iron[1] + (255,), (0, 0), frame)
+        lit = R.Canvas.mask()
+        R.poly(lit, [(bx - 1.5, p[1] - 4.0), (bx + 1.5, p[1] - 4.0), (bx + 1.5, p[1] - 3.0), (bx - 1.5, p[1] - 3.0)])
+        c.img.paste(iron[0] + (255,), (0, 0), ImageChops.multiply(lit, frame))
+    return R.finish(c.img, R.SLOTS["c3"] + R.SLOTS["tool_metal"][1:4] + [R.OUTLINE], R.darkest("c3"))
 
 
 def waistcoat(pose):

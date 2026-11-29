@@ -101,11 +101,13 @@ def bound(pose):
         m = ImageChops.subtract(m, _face_south(h, 2.8, 7.8, 8.0))
     elif pose.facing == "north":
         R.ellipse(m, h[0], h[1] - 0.8, 10.2, 10.2)
-        # The knot at the nape, low enough to bulge below the hair's own
-        # outline, and painted again over it so its top edge shows.
-        knot = R.Canvas.mask()
-        R.ellipse(knot, h[0], h[1] + 9.6, 4.6, 3.6)
-        return [ImageChops.lighter(m, knot), knot]
+        # The knot at the nape, inside the hair's outline: ringed in the
+        # shade colour and painted again over the hair, so it reads as a
+        # separate coil.
+        knot, ring = R.Canvas.mask(), R.Canvas.mask()
+        R.ellipse(ring, h[0], h[1] + 5.4, 5.2, 4.2)
+        R.ellipse(knot, h[0], h[1] + 5.4, 4.0, 3.0)
+        return [m, ("dark", ImageChops.subtract(ring, knot)), knot]
     else:
         R.ellipse(m, h[0] - 1.0, h[1] - 2.4, 9.4, 8.4)
         R.poly(m, [(h[0] - 9.8, h[1] - 2), (h[0] + 1, h[1] - 4), (h[0] + 0.5, h[1] + 5.0), (h[0] - 8.4, h[1] + 5.5)])
@@ -121,7 +123,10 @@ def bob(pose, fringe=False):
     m = R.Canvas.mask()
     if pose.facing == "south":
         R.ellipse(m, h[0], h[1] - 2.6, 10.8, 8.8)
-        R.poly(m, [(h[0] - 11.0, h[1] - 2), (h[0] + 11.0, h[1] - 2), (h[0] + 10.6, h[1] + 8.4), (h[0] - 10.6, h[1] + 8.4)])
+        # The ends cut on a slant, a pixel longer at the outside, so the
+        # chin-length edge is not one level line (a helmet).
+        R.poly(m, [(h[0] - 11.0, h[1] - 2), (h[0] + 11.0, h[1] - 2), (h[0] + 10.8, h[1] + 9.4), (h[0] + 8.0, h[1] + 8.0),
+                   (h[0] - 8.0, h[1] + 8.0), (h[0] - 10.8, h[1] + 9.4)])
         face = _face_south(h, 4.8 if fringe else 3.2, 7.4, 6.6 if fringe else 7.8)
         if fringe:
             # The fringe's straight edge across the brow.
@@ -129,10 +134,12 @@ def bob(pose, fringe=False):
         m = ImageChops.subtract(m, face)
     elif pose.facing == "north":
         R.ellipse(m, h[0], h[1] - 0.4, 10.8, 10.6)
-        R.poly(m, [(h[0] - 10.8, h[1]), (h[0] + 10.8, h[1]), (h[0] + 10.4, h[1] + 9.0), (h[0] - 10.4, h[1] + 9.0)])
+        R.poly(m, [(h[0] - 10.8, h[1]), (h[0] + 10.8, h[1]), (h[0] + 10.6, h[1] + 9.6), (h[0] + 4.0, h[1] + 8.4),
+                   (h[0] - 4.0, h[1] + 8.4), (h[0] - 10.6, h[1] + 9.6)])
     else:
         R.ellipse(m, h[0] - 0.8, h[1] - 2.4, 10.0, 8.8)
-        R.poly(m, [(h[0] - 10.6, h[1] - 2), (h[0] + 2.4, h[1] - 4), (h[0] + 2.0, h[1] + 8.6), (h[0] - 10.2, h[1] + 8.8)])
+        R.poly(m, [(h[0] - 10.6, h[1] - 2), (h[0] + 2.4, h[1] - 4), (h[0] + 2.0, h[1] + 8.0), (h[0] - 4.0, h[1] + 8.4),
+                   (h[0] - 10.4, h[1] + 9.6)])
         m = ImageChops.subtract(m, _face_east(h, 4.6 if fringe else 3.6, 5.4, 6.2 if fringe else 7.0))
     return m
 
