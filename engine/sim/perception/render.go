@@ -4452,7 +4452,7 @@ func renderStandingQuotesToMe(
 		// promise goods the seller has yet to make, so say what the coin buys.
 		if q.MakeToOrder {
 			fmt.Fprintf(b, "%d. %s will make %s for you at %d %s%s, paid now and handed over once made — the offer still stands.%s\n",
-				i+1, sanitizeInline(q.SellerName), items, q.Amount, unit, disposition, take)
+				i+1, sanitizeInline(q.SellerName), items, q.Amount, unit, disposition, makeToOrderTake(take))
 			continue
 		}
 		fmt.Fprintf(b, "%d. %s has %s set out for you at %d %s%s — it still stands.%s\n",
@@ -5212,8 +5212,17 @@ func renderQuoteWarrantLine(n int, seller string, r sim.SceneQuoteTargetedWarran
 			offers = "offers to make"
 		}
 		disposition += ", paid now and handed over once made"
+		take = makeToOrderTake(take)
 	}
 	return fmt.Sprintf("%d. %s %s %s for %d %s%s.%s\n", n, seller, offers, items, r.Amount, unit, disposition, take)
+}
+
+// makeToOrderTake rewrites a take-instruction's "it settles at once" for a
+// make-to-order lot (LLM-1041): the payment settles at once, the goods may not.
+// A redundancy steer carries no such phrase and passes through unchanged.
+func makeToOrderTake(take string) string {
+	return strings.Replace(take, "— it settles at once.",
+		"— your payment settles at once; if the goods are not yet made, they come to you once ready.", 1)
 }
 
 // quoteTakeInstruction builds the "here is how you take it" sentence appended to

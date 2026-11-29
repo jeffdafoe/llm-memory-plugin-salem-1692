@@ -818,6 +818,13 @@ func _test_make_to_order_quote() -> void:
     p._on_pay_response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(),
         JSON.stringify({"ledger_id": 5, "state": "accepted", "fast_path": true, "commissioned": true}).to_utf8_buffer())
     _check("commissioned receipt", receipts, [["Ezekiel Crane", "2× Shovel"]])
+    # The same card, made before the take: the engine hands the goods over and
+    # answers commissioned=false, so no owed receipt.
+    p.open()
+    p._on_take(shovel)
+    p._on_pay_response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(),
+        JSON.stringify({"ledger_id": 6, "state": "accepted", "fast_path": true, "commissioned": false}).to_utf8_buffer())
+    _check("a make-to-order take handed over writes no receipt", receipts.size(), 1)
     p.open()
     p._on_take(STEW_QUOTE)
     p._on_pay_response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), _ok("accepted"))

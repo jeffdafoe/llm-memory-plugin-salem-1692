@@ -1098,7 +1098,8 @@ type StandingQuoteToMeView struct {
 	Lines   []sim.QuoteLine
 	Amount  int
 	EatHere bool
-	// MakeToOrder: the seller has yet to make these goods (SceneQuote.MakeToOrder).
+	// MakeToOrder: the quote allows deferred fulfilment if stock is short at take
+	// time (SceneQuote.MakeToOrder).
 	MakeToOrder bool
 }
 
