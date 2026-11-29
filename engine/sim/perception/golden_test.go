@@ -882,6 +882,9 @@ func TestGoldensStandingOfferWithinOnHand(t *testing.T) {
 			}
 			subject := snap.Actors[actorID]
 			for _, q := range p.StandingQuotesFromMe {
+				if q.MakeToOrder {
+					continue // posted to be made (LLM-1041): never backed by stock
+				}
 				for _, ln := range q.Lines {
 					if def := snap.ItemKinds[ln.ItemKind]; def != nil && def.HasCapability("service") {
 						continue // a service lot has no inventory to fall short of

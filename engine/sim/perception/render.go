@@ -4374,13 +4374,19 @@ func renderStandingQuotesFromMe(b *strings.Builder, quotes []StandingQuoteView, 
 			items = "item"
 		}
 		price := formatOfferPayment(q.Amount, nil, nouns)
+		// A make-to-order lot is a promise to make the goods, not stock on the
+		// shelf; say so, so the seller does not believe he holds them.
+		offered := "offered"
+		if q.MakeToOrder {
+			offered = "offered to make"
+		}
 		if q.BuyerName != "" {
-			fmt.Fprintf(b, "%d. You have offered %s %s for %s — they have yet to answer.\n",
-				i+1, sanitizeInline(q.BuyerName), items, price)
+			fmt.Fprintf(b, "%d. You have %s %s %s for %s — they have yet to answer.\n",
+				i+1, offered, sanitizeInline(q.BuyerName), items, price)
 			continue
 		}
-		fmt.Fprintf(b, "%d. You have offered %s for %s to anyone here — none has yet taken it.\n",
-			i+1, items, price)
+		fmt.Fprintf(b, "%d. You have %s %s for %s to anyone here — none has yet taken it.\n",
+			i+1, offered, items, price)
 	}
 	// Steer against re-posting a STANDING offer (the already_quoted thrash), not
 	// against making a fresh offer to a different buyer — a keeper with rooms or

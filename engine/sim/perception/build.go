@@ -5332,10 +5332,11 @@ func buildStandingQuotesFromMe(snap *sim.Snapshot, subject sim.ActorID, subjectS
 			buyerName = resolveBuyer(q.TargetBuyer)
 		}
 		views = append(views, StandingQuoteView{
-			QuoteID:   q.ID,
-			BuyerName: buyerName,
-			Lines:     q.Lines,
-			Amount:    q.Amount,
+			QuoteID:     q.ID,
+			BuyerName:   buyerName,
+			Lines:       q.Lines,
+			Amount:      q.Amount,
+			MakeToOrder: q.MakeToOrder,
 		})
 	}
 	return views

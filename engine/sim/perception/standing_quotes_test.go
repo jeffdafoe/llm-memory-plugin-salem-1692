@@ -354,3 +354,14 @@ func TestRenderStandingQuotesToMe_MakeToOrderLine(t *testing.T) {
 		t.Errorf("stocked control line missing:\n%s", out)
 	}
 }
+
+// The seller's own make-to-order lot reads as an offer to make, not stock held.
+func TestRenderStandingQuotesFromMe_MakeToOrderLine(t *testing.T) {
+	var b strings.Builder
+	renderStandingQuotesFromMe(&b, []StandingQuoteView{
+		{QuoteID: 1, BuyerName: "Elizabeth Ellis", Lines: []sim.QuoteLine{{ItemKind: "shovel", Qty: 2}}, Amount: 14, MakeToOrder: true},
+	}, nil)
+	if !strings.Contains(b.String(), "1. You have offered to make Elizabeth Ellis 2 shovel for 14 coins — they have yet to answer.") {
+		t.Errorf("make-to-order standing line missing:\n%s", b.String())
+	}
+}
