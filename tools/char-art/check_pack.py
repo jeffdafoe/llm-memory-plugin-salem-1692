@@ -83,8 +83,10 @@ def sheet_for(entry, fig):
     return entry.get("curved", entry["sheet"]) if fig == "curved" else entry["sheet"]
 
 
-def check(d):
-    """Problems found in the pack in folder d, printed; returns their count."""
+def check(d, names=None):
+    """Problems found in the pack in folder d, printed; returns their count.
+    names limits the check to those animations (the tests check one frame
+    of a doctored copy of the pack in seconds)."""
     rig = json.load(open(os.path.join(d, "rig.json")))
     C, COLS = rig["cell"], rig["columns"]
     sheets = {}
@@ -97,6 +99,8 @@ def check(d):
     bad = 0
     total = 0
     for name, frames in K.animations():
+        if names is not None and name not in names:
+            continue
         anim = rig["animations"][name]
         for i, (pose, ms) in enumerate(frames):
             f = anim["frames"][i]

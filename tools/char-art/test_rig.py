@@ -121,6 +121,51 @@ class CheckPackTest(unittest.TestCase):
         self.assertFalse(CP.near_opaque(left, 10.9, 10.5))
 
 
+class CheckPackRunTest(unittest.TestCase):
+    """check() run on the south idle frame of a doctored copy of the
+    committed pack (client/assets/characters), which must be current with
+    the painter: a repack is part of any art change."""
+
+    PACK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "client", "assets", "characters")
+
+    def _run(self, blank):
+        import contextlib
+        import io
+        import shutil
+        import tempfile
+        import check_pack as CP
+        with tempfile.TemporaryDirectory() as d:
+            shutil.copy(os.path.join(self.PACK, "rig.json"), d)
+            shutil.copytree(os.path.join(self.PACK, "layers"), os.path.join(d, "layers"),
+                            ignore=shutil.ignore_patterns("*.import"))
+            for sheet in blank:
+                path = os.path.join(d, "layers", sheet)
+                im = Image.open(path).convert("RGBA")
+                im.paste((0, 0, 0, 0), (0, 0, 128, 128))     # cell 0: south idle
+                im.save(path)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                bad = CP.check(d, names=["south_idle"])
+        return bad, out.getvalue()
+
+    def test_the_committed_pack_passes(self):
+        bad, out = self._run([])
+        self.assertEqual(bad, 0, out)
+
+    def test_a_blank_packed_skirt_cell_fails(self):
+        bad, out = self._run(["skirt.png"])
+        self.assertGreater(bad, 0)
+        self.assertIn("MISMATCH woman south_idle 0 straight", out)
+
+    def test_an_empty_frame_fails_as_not_one_piece(self):
+        # Every sheet the man's outfit reads blanked: the rebuilt frame is
+        # empty, which must fail as not one piece (len != 1), not pass as
+        # "not more than one".
+        import preview as V
+        bad, out = self._run([name + ".png" for name in V.OUTFIT])
+        self.assertIn("FIGURE NOT ONE PIECE man south_idle 0 straight []", out)
+
+
 class CloakTest(unittest.TestCase):
     def _forearm_covered(self, pose, side):
         import outer as O
