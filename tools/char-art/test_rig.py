@@ -107,6 +107,10 @@ class CheckPackTest(unittest.TestCase):
         for outfit, fig in ((V.OUTFIT, "straight"), (V.WOMAN, "curved")):
             self.assertEqual(len(CP.pieces(V.character(pose, outfit, fig))), 1, fig)
 
+    def test_an_empty_frame_is_not_one_piece(self):
+        import check_pack as CP
+        self.assertEqual(CP.pieces(Image.new("RGBA", (10, 10))), [])
+
     def test_tool_radius_is_symmetric_about_a_fractional_point(self):
         import check_pack as CP
         # x = 10.9: pixel 12 (centre 12.5) is 1.6 px away and counts; pixel 8
@@ -115,6 +119,29 @@ class CheckPackTest(unittest.TestCase):
         left = Image.new("L", (20, 20), 0); left.putpixel((8, 10), 255)
         self.assertTrue(CP.near_opaque(right, 10.9, 10.5))
         self.assertFalse(CP.near_opaque(left, 10.9, 10.5))
+
+
+class CloakTest(unittest.TestCase):
+    def _forearm_covered(self, pose, side):
+        import outer as O
+        j = pose.j
+        mid = ((j["el_" + side][0] + j["ha_" + side][0]) / 2, (j["el_" + side][1] + j["ha_" + side][1]) / 2)
+        return O.cloak(pose).getpixel((int(mid[0]), int(mid[1])))[3] > 0
+
+    def test_a_hanging_forearm_stays_under_the_cloak(self):
+        # Facing south a forearm hanging at the side (depth 0.6) is inside
+        # the cloak: the cloak is painted over it.
+        pose = P.idle("south")
+        self.assertTrue(self._forearm_covered(pose, "l"))
+        self.assertTrue(self._forearm_covered(pose, "r"))
+
+    def test_a_raised_forearm_shows_over_the_cloak(self):
+        # The chop's raised arms are held out in front (depth 1.2): the
+        # cloak is cut round them.
+        import work_poses as W
+        pose = W.ANIMATIONS["chop"][0]("south")[2][0]
+        self.assertGreater(R.depth(pose, "farm_l"), 0.65)
+        self.assertFalse(self._forearm_covered(pose, "l"))
 
 
 if __name__ == "__main__":

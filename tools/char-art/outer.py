@@ -100,7 +100,6 @@ def cloak(pose):
 def cape(pose):
     """A shoulder cape to the elbows, over the cloak or the clothes: the hull
     of the shoulders, the elbows and a point at the centre front."""
-    import layers as L
     j = pose.j
     ch = j["chest"]
     pts = [(ch[0] - 3.4, ch[1] - 3.0), (ch[0] + 3.4, ch[1] - 3.0)]
@@ -119,7 +118,7 @@ def cape(pose):
             pts += [(sh[0] + out * 2.6, sh[1] + 0.5), (mid[0] + out * 2.4, mid[1])]
         pts.append((ch[0], ch[1] + 6.0))
     m = R.Canvas.mask()
-    R.poly(m, L.hull(pts))
+    R.poly(m, R.hull(pts))
     if pose.facing == "south":
         # The opening at the throat.
         v = R.Canvas.mask()

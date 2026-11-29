@@ -11,7 +11,11 @@ import math
 
 from PIL import ImageChops
 
+import accessories as _A
 import face as F
+import hair as _H
+import hats as _T
+import outer as _O
 import rig as R
 
 # The face style (face.py); the review picks one.
@@ -244,27 +248,6 @@ def breeches(pose):
 LEG_PARTS = ("thigh_l", "shin_l", "foot_l", "thigh_r", "shin_r", "foot_r")
 
 
-def hull(points):
-    """The convex hull of points (monotone chain), anticlockwise."""
-    pts = sorted(set(points))
-    if len(pts) < 3:
-        return pts
-
-    def cross(o, a, b):
-        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
-
-    lower, upper = [], []
-    for p in pts:
-        while len(lower) >= 2 and cross(lower[-2], lower[-1], p) <= 0:
-            lower.pop()
-        lower.append(p)
-    for p in reversed(pts):
-        while len(upper) >= 2 and cross(upper[-2], upper[-1], p) <= 0:
-            upper.pop()
-        upper.append(p)
-    return lower[:-1] + upper[:-1]
-
-
 def skirt_shape(pose, inflate=1.2):
     """A petticoat's silhouette: hung from the waist and falling to the
     ankles, the hull of the waist, the hips and both legs, so it swings with
@@ -315,7 +298,7 @@ def skirt_shape(pose, inflate=1.2):
         # of lying in one flat line.
         pts.append((p[0], max(y for _, y in bottom) + 0.8))
     m = R.Canvas.mask()
-    R.poly(m, hull(pts))
+    R.poly(m, R.hull(pts))
     # A rounded waist, not a corner, where it meets the bodice.
     R.ellipse(m, p[0], p[1] - 1.0, hw, 2.6)
     return m
@@ -426,27 +409,15 @@ def cuffed_boots(pose):
     return boots(pose, cuff=True)
 
 
-# Wardrobe order, bottom to top.
-ORDER = [("body", body), ("stockings", stockings), ("shoes", shoes), ("buckled_shoes", buckled_shoes),
-         ("breeches", breeches), ("boots", boots), ("cuffed_boots", cuffed_boots),
-         ("shirt", shirt), ("belt", belt), ("skirt", skirt), ("bodice", bodice), ("waistcoat", waistcoat),
-         ("neckerchief", neckerchief), ("gloves", gloves), ("hair", hair_collar)]
-
-# The other hair styles (hair.py), each its own layer in the hair slot.
-import hair as _H  # noqa: E402
-ORDER += [(name, _H.layer(style)) for name, style in _H.STYLES]
-
-# Outer wear (outer.py): the cloak's back half under the body, its front
-# half and the cape over the clothes.
-import outer as _O  # noqa: E402
-ORDER.insert(0, ("cloak_back", _O.cloak_back))
-_at = [name for name, _ in ORDER].index("waistcoat") + 1
-ORDER[_at:_at] = [("cloak", _O.cloak), ("cape", _O.cape)]
-
-# Head accessories (accessories.py) over the hair, under any hat.
-import accessories as _A  # noqa: E402
-ORDER += [("coif", _A.coif), ("spectacles", _A.spectacles)]
-
-# The hats (hats.py), each its own layer above the hair.
-import hats as _T  # noqa: E402
-ORDER += _T.STYLES
+# Wardrobe order, bottom to top: the stacking contract, one entry per packed
+# layer sheet. The cloak's back half is drawn under the body (an outfit marks
+# it behind); the other hair styles, the accessories and the hats come from
+# their own modules.
+ORDER = ([("cloak_back", _O.cloak_back), ("body", body), ("stockings", stockings), ("shoes", shoes),
+          ("buckled_shoes", buckled_shoes), ("breeches", breeches), ("boots", boots),
+          ("cuffed_boots", cuffed_boots), ("shirt", shirt), ("belt", belt), ("skirt", skirt), ("bodice", bodice),
+          ("waistcoat", waistcoat), ("cloak", _O.cloak), ("cape", _O.cape), ("neckerchief", neckerchief),
+          ("gloves", gloves), ("hair", hair_collar)]
+         + [(name, _H.layer(style)) for name, style in _H.STYLES]
+         + [("coif", _A.coif), ("spectacles", _A.spectacles)]
+         + _T.STYLES)

@@ -16,6 +16,7 @@ const TESTS := [
     "_test_west_mirrors_east",
     "_test_doll_straight",
     "_test_doll_curved",
+    "_test_cloak_back_draws_under_the_body",
     "_test_west_frame_mirrors_layers_and_prop",
     "_test_world_loads_packed_sheets",
     "_test_world_refuses_non_art",
@@ -74,7 +75,7 @@ func _check_all_tests_ran() -> void:
 func _sprite_data(figure: String) -> Dictionary:
     var key := "curved" if figure == "curved" else "sheet"
     # The body first, as every outfit lists it; then the rest in table order,
-    # a layer drawn under the body (the cloak's back half) marked behind.
+    # the cloak's back half (drawn under the body) marked behind by name.
     var body: Dictionary = SalemRig.LAYERS["body"]
     var layers := [{"sheet": body.get(key, body["sheet"]), "ramps": {}}]
     for layer_name in SalemRig.LAYERS:
@@ -82,7 +83,7 @@ func _sprite_data(figure: String) -> Dictionary:
             continue
         var entry: Dictionary = SalemRig.LAYERS[layer_name]
         var spec := {"sheet": entry.get(key, entry["sheet"]), "ramps": {}}
-        if str(layer_name).ends_with("_back"):
+        if layer_name == "cloak_back":
             spec["behind"] = true
         layers.append(spec)
     return {
@@ -200,6 +201,24 @@ func _test_doll_curved() -> void:
     _check("figure", doll.figure, "curved")
     _check("curved prop sheet", doll._prop_textures["axe"], load(SalemRig.PROPS["axe"]["curved"]))
     _check("shared prop sheet", doll._prop_textures["hammer"], load(SalemRig.PROPS["hammer"]["sheet"]))
+    doll.free()
+    _done()
+
+
+## The cloak's back half is a child drawn under the body (the doll node is
+## the body), every other layer over it: show_behind_parent puts a child
+## under its parent whatever its place among the children.
+func _test_cloak_back_draws_under_the_body() -> void:
+    var doll := _doll("straight")
+    var behind := {}
+    for child in doll.get_children():
+        if child is AnimatedSprite2D:
+            behind[(child as AnimatedSprite2D).sprite_frames.get_frame_texture("south_idle", 0).atlas.resource_path] = child.show_behind_parent
+    _check("cloak back is under the body", behind.get(str(SalemRig.LAYERS["cloak_back"]["sheet"]), null), true)
+    _check("cloak front is over it", behind.get(str(SalemRig.LAYERS["cloak"]["sheet"]), null), false)
+    _check("skirt is over it", behind.get(str(SalemRig.LAYERS["skirt"]["sheet"]), null), false)
+    _check("the body is the doll itself", doll.sprite_frames.get_frame_texture("south_idle", 0).atlas.resource_path,
+        str(SalemRig.LAYERS["body"]["sheet"]))
     doll.free()
     _done()
 
