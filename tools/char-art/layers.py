@@ -127,6 +127,51 @@ def bodice(pose):
     return R.finish(c.img, R.SLOTS["c3"] + [R.OUTLINE], R.darkest("c3"))
 
 
+def neckerchief(pose):
+    """A linen neckerchief (c4) tied at the throat, over the shirt and any
+    waistcoat or bodice: a band round the neck and, in front, the two ends
+    hanging in a point from a small knot. Cut by the head and by nearer
+    hands."""
+    c = R.Canvas()
+    j = pose.j
+    n, ch = j["neck"], j["chest"]
+    m = R.Canvas.mask()
+    knot = R.Canvas.mask()
+    if pose.facing == "south":
+        R.poly(m, [(ch[0] - 5.4, ch[1] - 2.4), (ch[0] + 5.4, ch[1] - 2.4), (ch[0] + 3.4, ch[1] + 1.0),
+                   (ch[0] - 3.4, ch[1] + 1.0)])
+        R.poly(m, [(ch[0] - 2.4, ch[1] + 0.5), (ch[0] + 2.4, ch[1] + 0.5), (ch[0], ch[1] + 6.0)])
+        R.ellipse(knot, ch[0], ch[1] + 0.6, 1.6, 1.3)
+    elif pose.facing == "north":
+        R.poly(m, [(ch[0] - 5.4, ch[1] - 2.6), (ch[0] + 5.4, ch[1] - 2.6), (ch[0] + 4.0, ch[1] + 0.4),
+                   (ch[0] - 4.0, ch[1] + 0.4)])
+    else:
+        R.limb(m, (n[0] - 1.8, n[1] + 1.0), (ch[0] + 3.4, ch[1] - 1.2), 3.0, 3.0)
+        R.poly(m, [(ch[0] + 2.4, ch[1] - 0.6), (ch[0] + 5.2, ch[1] - 0.6), (ch[0] + 4.6, ch[1] + 5.0)])
+        R.ellipse(knot, ch[0] + 3.8, ch[1] - 0.6, 1.4, 1.2)
+    cover = ImageChops.lighter(R.shape(pose, "head", 1.0), R.nearer_cover(pose, "neck"))
+    m = ImageChops.subtract(m, cover)
+    c.fill(m, R.ramp3("c4"), 1.2, 0.8)
+    c.fill(ImageChops.subtract(knot, cover), R.ramp3("c4"), 0.8, 0.6)
+    return R.finish(c.img, R.SLOTS["c4"] + [R.OUTLINE], R.darkest("c4"))
+
+
+def gloves(pose):
+    """Leather gloves (c4) over the hands, with a short cuff over the end of
+    the sleeve. Each hand is cut only by what is nearer than it."""
+    c = R.Canvas()
+    for s in sorted(("l", "r"), key=lambda s: R.depth(pose, "hand_" + s)):
+        h, e = pose.j["ha_" + s], pose.j["el_" + s]
+        cuff_top = (h[0] + (e[0] - h[0]) * 0.3, h[1] + (e[1] - h[1]) * 0.3)
+        cuff = R.Canvas.mask()
+        R.limb(cuff, cuff_top, h, 4.6 * (0.88 if R.curved(pose) else 1.0) + 1.4, 4.2)
+        cuff = ImageChops.subtract(cuff, R.nearer_cover(pose, "farm_" + s))
+        hand = ImageChops.subtract(R.shape(pose, "hand_" + s, 0.4), R.nearer_cover(pose, "hand_" + s))
+        c.fill(cuff, R.ramp3("c4"), 1.0, 0.6)
+        c.fill(hand, R.ramp3("c4"), 1.0, 0.6)
+    return R.finish(c.img, R.SLOTS["c4"] + [R.OUTLINE], R.darkest("c4"))
+
+
 def belt(pose):
     """A leather belt (c3) at the waist, over the shirt and the breeches'
     waistband: a band round the torso just above the hips, cut by nearer
@@ -365,7 +410,8 @@ def cuffed_boots(pose):
 # Wardrobe order, bottom to top.
 ORDER = [("body", body), ("stockings", stockings), ("shoes", shoes), ("buckled_shoes", buckled_shoes),
          ("breeches", breeches), ("boots", boots), ("cuffed_boots", cuffed_boots),
-         ("shirt", shirt), ("belt", belt), ("skirt", skirt), ("bodice", bodice), ("waistcoat", waistcoat), ("hair", hair_collar)]
+         ("shirt", shirt), ("belt", belt), ("skirt", skirt), ("bodice", bodice), ("waistcoat", waistcoat),
+         ("neckerchief", neckerchief), ("gloves", gloves), ("hair", hair_collar)]
 
 # The other hair styles (hair.py), each its own layer in the hair slot.
 import hair as _H  # noqa: E402
