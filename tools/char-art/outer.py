@@ -8,6 +8,8 @@ middle facing south, the whole back facing north, the near side facing
 east. A cape is a short cloak to the elbows, worn over the shoulders.
 Both are c3, cut only by nearer hands and forearms.
 """
+import math
+
 from PIL import ImageChops
 
 import rig as R
@@ -33,7 +35,8 @@ def _paint(masks, pose, slot="c3"):
     cover = _hands_cover(pose)
     for m in masks:
         if isinstance(m, tuple):
-            # ("dark", mask): a seam drawn flat in the shade colour.
+            # ("seam", mask): drawn solid in the shade colour (a dashed line
+            # would be taken for snap noise and despeckled away).
             c.img.paste(R.ramp3(slot)[2] + (255,), (0, 0), ImageChops.subtract(m[1], cover))
         else:
             c.fill(ImageChops.subtract(m, cover), R.ramp3(slot), 2.4, 1.2)
@@ -69,15 +72,22 @@ def cloak(pose):
             masks.append(panel)
     elif pose.facing == "north":
         back = R.Canvas.mask()
-        # The hem's corners taken in, so the lower edge is not a hard line.
+        # The hem's corners taken in, and a slight dip at the middle where
+        # the cloak hangs fullest, so the lower edge is not a hard bar.
         R.poly(back, [(ch[0] - 12.6, ch[1] - 2.0), (ch[0] + 12.6, ch[1] - 2.0), (p[0] + 15.0, hem - 2.0),
-                      (p[0] + 13.4, hem), (p[0] - 13.4, hem), (p[0] - 15.0, hem - 2.0)])
+                      (p[0] + 13.4, hem), (p[0] + 5.0, hem), (p[0], hem + 2.0), (p[0] - 5.0, hem),
+                      (p[0] - 13.4, hem), (p[0] - 15.0, hem - 2.0)])
         masks.append(back)
-        # A centre seam down the back, in the shade colour.
+        # A centre seam down the back, starting below the shoulders and
+        # stopping well short of the hem, so it reads as a seam and not a
+        # split.
+        # On a whole pixel column: a 1 px line straddling two columns is
+        # averaged away by the shrink.
+        sx = math.floor(ch[0])
         seam = R.Canvas.mask()
-        R.poly(seam, [(ch[0] - 0.5, ch[1] + 3.0), (ch[0] + 0.5, ch[1] + 3.0), (p[0] + 0.5, hem - 1.0),
-                      (p[0] - 0.5, hem - 1.0)])
-        masks.append(("dark", seam))
+        R.poly(seam, [(sx, math.floor(ch[1] + 7.0)), (sx + 1, math.floor(ch[1] + 7.0)), (sx + 1, math.floor(hem - 7.0)),
+                      (sx, math.floor(hem - 7.0))])
+        masks.append(("seam", seam))
     else:
         side = R.Canvas.mask()
         # Back far enough to take in the far arm's swing behind the back.
