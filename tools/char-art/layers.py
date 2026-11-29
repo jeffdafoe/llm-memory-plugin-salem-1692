@@ -140,15 +140,18 @@ def neckerchief(pose):
     if pose.facing == "south":
         R.poly(m, [(ch[0] - 5.4, ch[1] - 2.4), (ch[0] + 5.4, ch[1] - 2.4), (ch[0] + 3.4, ch[1] + 1.0),
                    (ch[0] - 3.4, ch[1] + 1.0)])
-        R.poly(m, [(ch[0] - 2.4, ch[1] + 0.5), (ch[0] + 2.4, ch[1] + 0.5), (ch[0], ch[1] + 6.0)])
-        R.ellipse(knot, ch[0], ch[1] + 0.6, 1.6, 1.3)
+        R.poly(m, [(ch[0] - 2.8, ch[1] + 0.5), (ch[0] + 2.8, ch[1] + 0.5), (ch[0], ch[1] + 7.4)])
+        R.ellipse(knot, ch[0], ch[1] + 0.8, 2.1, 1.6)
     elif pose.facing == "north":
         R.poly(m, [(ch[0] - 5.4, ch[1] - 2.6), (ch[0] + 5.4, ch[1] - 2.6), (ch[0] + 4.0, ch[1] + 0.4),
                    (ch[0] - 4.0, ch[1] + 0.4)])
     else:
         R.limb(m, (n[0] - 1.8, n[1] + 1.0), (ch[0] + 3.4, ch[1] - 1.2), 3.0, 3.0)
-        R.poly(m, [(ch[0] + 2.4, ch[1] - 0.6), (ch[0] + 5.2, ch[1] - 0.6), (ch[0] + 4.6, ch[1] + 5.0)])
-        R.ellipse(knot, ch[0] + 3.8, ch[1] - 0.6, 1.4, 1.2)
+        # The ends hang a pixel forward of the chest, painted as their own
+        # piece (the knot below) so their shaded edge parts them from it.
+        R.poly(knot, [(ch[0] + 3.4, ch[1] - 0.4), (ch[0] + 6.4, ch[1] - 0.4), (ch[0] + 5.8, ch[1] + 5.6),
+                      (ch[0] + 4.2, ch[1] + 5.6)])
+        R.ellipse(knot, ch[0] + 4.6, ch[1] - 0.6, 1.6, 1.4)
     cover = ImageChops.lighter(R.shape(pose, "head", 1.0), R.nearer_cover(pose, "neck"))
     m = ImageChops.subtract(m, cover)
     c.fill(m, R.ramp3("c4"), 1.2, 0.8)
@@ -168,6 +171,14 @@ def gloves(pose):
         cuff = ImageChops.subtract(cuff, R.nearer_cover(pose, "farm_" + s))
         hand = ImageChops.subtract(R.shape(pose, "hand_" + s, 0.4), R.nearer_cover(pose, "hand_" + s))
         c.fill(cuff, R.ramp3("c4"), 1.0, 0.6)
+        # A dark edge round the cuff's top, so the glove's end shows against
+        # a sleeve of the same lightness.
+        n = math.hypot(h[0] - cuff_top[0], h[1] - cuff_top[1]) or 1.0
+        ux, uy = (h[0] - cuff_top[0]) / n, (h[1] - cuff_top[1]) / n
+        edge = R.Canvas.mask()
+        R.limb(edge, cuff_top, (cuff_top[0] + ux * 1.0, cuff_top[1] + uy * 1.0), 6.0, 6.0)
+        edge = ImageChops.multiply(edge, cuff)
+        c.img.paste(R.ramp3("c4")[2] + (255,), (0, 0), edge)
         c.fill(hand, R.ramp3("c4"), 1.0, 0.6)
     return R.finish(c.img, R.SLOTS["c4"] + [R.OUTLINE], R.darkest("c4"))
 
@@ -424,6 +435,17 @@ ORDER = [("body", body), ("stockings", stockings), ("shoes", shoes), ("buckled_s
 # The other hair styles (hair.py), each its own layer in the hair slot.
 import hair as _H  # noqa: E402
 ORDER += [(name, _H.layer(style)) for name, style in _H.STYLES]
+
+# Outer wear (outer.py): the cloak's back half under the body, its front
+# half and the cape over the clothes.
+import outer as _O  # noqa: E402
+ORDER.insert(0, ("cloak_back", _O.cloak_back))
+_at = [name for name, _ in ORDER].index("waistcoat") + 1
+ORDER[_at:_at] = [("cloak", _O.cloak), ("cape", _O.cape)]
+
+# Head accessories (accessories.py) over the hair, under any hat.
+import accessories as _A  # noqa: E402
+ORDER += [("coif", _A.coif), ("spectacles", _A.spectacles)]
 
 # The hats (hats.py), each its own layer above the hair.
 import hats as _T  # noqa: E402
