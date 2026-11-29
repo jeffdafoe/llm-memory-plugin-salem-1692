@@ -12,7 +12,8 @@ package pg
 //
 // Schema setup mirrors production deploy (infrastructure/playbooks/deploy.yml):
 // load the prod schema baseline migrations/schema.sql FIRST, then apply the
-// post-baseline *_up.sql migrations on top, in sorted order. This is the
+// post-baseline *_up.sql migrations on top, in ticket-number order
+// (sortMigrations). This is the
 // single source of truth — no parallel "test schema" file.
 //
 // Lazy startup: embedded-pg boots at most once per package process, on the
@@ -32,8 +33,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -291,8 +294,44 @@ func upMigrations(dir string) ([]string, error) {
 			ups = append(ups, e.Name())
 		}
 	}
-	sort.Strings(ups)
+	if err := sortMigrations(ups); err != nil {
+		return nil, err
+	}
 	return ups, nil
+}
+
+// migrationNameRE captures the ticket number of an LLM-<ticket>-<slug> name.
+// The [^0-9] after the digits makes LLM-12x and LLM-123 different tickets.
+var migrationNameRE = regexp.MustCompile(`^LLM-([0-9]+)[^0-9]`)
+
+// sortMigrations puts migration file names in the order deploy.yml applies
+// them ("Order migrations by ticket number"): by ticket number, then by name,
+// byte by byte. A plain name sort put LLM-1042 before LLM-259, so a 4-digit
+// migration ran before the older migrations it builds on (LLM-1042). The name
+// tie-break keeps the same-ticket follow-up convention: LLM-675-shop-damage
+// before LLM-675b-debris-heap, because '-' sorts before 'b'. A name with no
+// LLM-<ticket> prefix is an error, as it is in deploy.yml.
+func sortMigrations(names []string) error {
+	ticket := make(map[string]int, len(names))
+	for _, n := range names {
+		m := migrationNameRE.FindStringSubmatch(n)
+		if m == nil {
+			return fmt.Errorf("migration %q is not named LLM-<ticket>-<slug>_up.sql", n)
+		}
+		// m[1] is all digits (the regexp), so Atoi fails only on overflow.
+		num, err := strconv.Atoi(m[1])
+		if err != nil {
+			return fmt.Errorf("migration %q: ticket number: %w", n, err)
+		}
+		ticket[n] = num
+	}
+	sort.Slice(names, func(i, j int) bool {
+		if ticket[names[i]] != ticket[names[j]] {
+			return ticket[names[i]] < ticket[names[j]]
+		}
+		return names[i] < names[j]
+	})
+	return nil
 }
 
 // stripPsqlMetaCommands removes lines that are psql backslash directives
