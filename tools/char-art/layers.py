@@ -127,6 +127,29 @@ def bodice(pose):
     return R.finish(c.img, R.SLOTS["c3"] + [R.OUTLINE], R.darkest("c3"))
 
 
+def belt(pose):
+    """A leather belt (c3) at the waist, over the shirt and the breeches'
+    waistband: a band round the torso just above the hips, cut by nearer
+    arms and hands, with a buckle at the front facing south and at the side
+    facing east."""
+    c = R.Canvas()
+    p = pose.j["pelvis"]
+    band = R.Canvas.mask()
+    R.poly(band, [(0, p[1] - 3.6), (R.CELL, p[1] - 3.6), (R.CELL, p[1] - 0.8), (0, p[1] - 0.8)])
+    dressed(c, pose, ["torso"], "c3", 1.2, 1.0, 0.6, clip=band)
+    if pose.facing != "north":
+        alpha = c.img.getchannel("A")
+        bx = p[0] if pose.facing == "south" else p[0] + 3.5
+        buckle, hole = R.Canvas.mask(), R.Canvas.mask()
+        R.poly(buckle, [(bx - 1.5, p[1] - 4.0), (bx + 1.5, p[1] - 4.0), (bx + 1.5, p[1] - 0.4), (bx - 1.5, p[1] - 0.4)])
+        R.poly(hole, [(bx - 0.5, p[1] - 3.0), (bx + 0.5, p[1] - 3.0), (bx + 0.5, p[1] - 1.4), (bx - 0.5, p[1] - 1.4)])
+        # The buckle frame in the lightest step, its middle the strap again;
+        # only where the belt itself shows (not behind a nearer hand).
+        buckle = ImageChops.multiply(ImageChops.subtract(buckle, hole), alpha)
+        c.img.paste(R.ramp3("c3")[0] + (255,), (0, 0), buckle)
+    return R.finish(c.img, R.SLOTS["c3"] + [R.OUTLINE], R.darkest("c3"))
+
+
 def waistcoat(pose):
     c = R.Canvas()
     j = pose.j
@@ -277,4 +300,8 @@ def shoes(pose):
 
 # Wardrobe order, bottom to top.
 ORDER = [("body", body), ("stockings", stockings), ("shoes", shoes), ("breeches", breeches),
-         ("shirt", shirt), ("skirt", skirt), ("bodice", bodice), ("waistcoat", waistcoat), ("hair", hair_collar)]
+         ("shirt", shirt), ("belt", belt), ("skirt", skirt), ("bodice", bodice), ("waistcoat", waistcoat), ("hair", hair_collar)]
+
+# The other hair styles (hair.py), each its own layer in the hair slot.
+import hair as _H  # noqa: E402
+ORDER += [(name, _H.layer(style)) for name, style in _H.STYLES]
