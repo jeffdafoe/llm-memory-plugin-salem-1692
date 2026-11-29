@@ -166,8 +166,8 @@
     # Same order as "Order migrations by ticket number" below; see the comment there.
     - name: Check every migration is named LLM-<ticket> (dry run)
       assert:
-        that: dryrun_migration_files.files | map(attribute='path') | map('basename') | reject('match', 'LLM-[0-9]+[^0-9]') | list | length == 0
-        fail_msg: "Migration files must be named LLM-<ticket>-<slug>_up.sql: {{ dryrun_migration_files.files | map(attribute='path') | map('basename') | reject('match', 'LLM-[0-9]+[^0-9]') | list }}"
+        that: dryrun_migration_files.files | map(attribute='path') | map('basename') | reject('match', 'LLM-[0-9]{1,9}[^0-9]') | list | length == 0
+        fail_msg: "Migration files must be named LLM-<ticket, 1-9 digits>-<slug>_up.sql: {{ dryrun_migration_files.files | map(attribute='path') | map('basename') | reject('match', 'LLM-[0-9]{1,9}[^0-9]') | list }}"
         quiet: true
       when:
         - run_migrations | default(false) | bool
@@ -455,7 +455,8 @@
     # the older migrations it builds on. The name tie-break keeps the
     # same-ticket follow-up convention: LLM-675-shop-damage before
     # LLM-675b-debris-heap ('-' sorts before 'b'). The ticket is compared as an
-    # integer (no width limit), the name byte by byte.
+    # integer, the name byte by byte. A ticket number is 1 to 9 digits, so
+    # Ansible and Go (strconv.Atoi) read every accepted name the same way.
     # engine/sim/repo/pg/integration_test.go (sortMigrations) uses the same
     # order and the same name rule.
     #
@@ -467,8 +468,8 @@
     # migration in this order on a fresh database, so CI catches a violation.
     - name: Check every migration is named LLM-<ticket>
       assert:
-        that: migration_files.files | map(attribute='path') | map('basename') | reject('match', 'LLM-[0-9]+[^0-9]') | list | length == 0
-        fail_msg: "Migration files must be named LLM-<ticket>-<slug>_up.sql: {{ migration_files.files | map(attribute='path') | map('basename') | reject('match', 'LLM-[0-9]+[^0-9]') | list }}"
+        that: migration_files.files | map(attribute='path') | map('basename') | reject('match', 'LLM-[0-9]{1,9}[^0-9]') | list | length == 0
+        fail_msg: "Migration files must be named LLM-<ticket, 1-9 digits>-<slug>_up.sql: {{ migration_files.files | map(attribute='path') | map('basename') | reject('match', 'LLM-[0-9]{1,9}[^0-9]') | list }}"
         quiet: true
 
     - name: Order migrations by ticket number

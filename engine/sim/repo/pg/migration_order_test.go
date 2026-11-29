@@ -21,6 +21,7 @@ func TestSortMigrations(t *testing.T) {
 		"LLM-259-labor-contract-persistence_up.sql",
 		"LLM-968o-painted-wood_up.sql",
 		// Width boundary: compared as integers, 8 digits sorts before 9.
+		"LLM-999999999-max-ticket_up.sql",
 		"LLM-100000000-nine-digits_up.sql",
 		"LLM-99999999-eight-digits_up.sql",
 	}
@@ -36,6 +37,7 @@ func TestSortMigrations(t *testing.T) {
 		"LLM-1042-snapshot-hot-updates_up.sql",
 		"LLM-99999999-eight-digits_up.sql",
 		"LLM-100000000-nine-digits_up.sql",
+		"LLM-999999999-max-ticket_up.sql",
 	}
 	if err := sortMigrations(names); err != nil {
 		t.Fatalf("sortMigrations: %v", err)
@@ -55,7 +57,7 @@ func TestSortMigrationsEmpty(t *testing.T) {
 // TestSortMigrationsRejectsUnnumberedName checks that a file with no
 // LLM-<ticket> prefix fails instead of landing at an arbitrary place.
 func TestSortMigrationsRejectsUnnumberedName(t *testing.T) {
-	for _, bad := range []string{"ZBBS-12-old_up.sql", "LLM-x-typo_up.sql", "llm-12-lowercase_up.sql"} {
+	for _, bad := range []string{"ZBBS-12-old_up.sql", "LLM-x-typo_up.sql", "llm-12-lowercase_up.sql", "LLM-1000000000-ten-digits_up.sql"} {
 		if err := sortMigrations([]string{"LLM-1-first_up.sql", bad}); err == nil {
 			t.Errorf("sortMigrations accepted %q", bad)
 		}

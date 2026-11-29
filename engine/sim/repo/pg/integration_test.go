@@ -302,7 +302,9 @@ func upMigrations(dir string) ([]string, error) {
 
 // migrationNameRE captures the ticket number of an LLM-<ticket>-<slug> name.
 // The [^0-9] after the digits makes LLM-12x and LLM-123 different tickets.
-var migrationNameRE = regexp.MustCompile(`^LLM-([0-9]+)[^0-9]`)
+// 1 to 9 digits, the same rule as deploy.yml: Atoi can't overflow, so both
+// read every accepted name as the same number.
+var migrationNameRE = regexp.MustCompile(`^LLM-([0-9]{1,9})[^0-9]`)
 
 // sortMigrations puts migration file names in the order deploy.yml applies
 // them ("Order migrations by ticket number"): by ticket number, then by name,
@@ -316,9 +318,9 @@ func sortMigrations(names []string) error {
 	for _, n := range names {
 		m := migrationNameRE.FindStringSubmatch(n)
 		if m == nil {
-			return fmt.Errorf("migration %q is not named LLM-<ticket>-<slug>_up.sql", n)
+			return fmt.Errorf("migration %q is not named LLM-<ticket, 1-9 digits>-<slug>_up.sql", n)
 		}
-		// m[1] is all digits (the regexp), so Atoi fails only on overflow.
+		// m[1] is 1 to 9 digits (the regexp), so Atoi cannot fail here.
 		num, err := strconv.Atoi(m[1])
 		if err != nil {
 			return fmt.Errorf("migration %q: ticket number: %w", n, err)
