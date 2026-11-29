@@ -310,3 +310,7 @@ ORDER = [("body", body), ("stockings", stockings), ("shoes", shoes), ("breeches"
 # The other hair styles (hair.py), each its own layer in the hair slot.
 import hair as _H  # noqa: E402
 ORDER += [(name, _H.layer(style)) for name, style in _H.STYLES]
+
+# The hats (hats.py), each its own layer above the hair.
+import hats as _T  # noqa: E402
+ORDER += _T.STYLES
