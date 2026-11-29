@@ -7,6 +7,8 @@ The stacking order (who covers whom) is the wardrobe's, not this file's:
 body, stockings, shoes, breeches, shirt, waistcoat, hair — as the old rig's
 numbered layer folders.
 """
+import math
+
 from PIL import ImageChops
 
 import face as F
@@ -104,6 +106,109 @@ def breeches(pose):
     return R.finish(c.img, R.SLOTS["c3"] + [R.OUTLINE], R.darkest("c3"))
 
 
+LEG_PARTS = ("thigh_l", "shin_l", "foot_l", "thigh_r", "shin_r", "foot_r")
+
+
+def hull(points):
+    """The convex hull of points (monotone chain), anticlockwise."""
+    pts = sorted(set(points))
+    if len(pts) < 3:
+        return pts
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    lower, upper = [], []
+    for p in pts:
+        while len(lower) >= 2 and cross(lower[-2], lower[-1], p) <= 0:
+            lower.pop()
+        lower.append(p)
+    for p in reversed(pts):
+        while len(upper) >= 2 and cross(upper[-2], upper[-1], p) <= 0:
+            upper.pop()
+        upper.append(p)
+    return lower[:-1] + upper[:-1]
+
+
+def skirt_shape(pose, inflate=1.2):
+    """A petticoat's silhouette: hung from the waist and falling to the
+    ankles, the hull of the waist, the hips and both legs, so it swings with
+    the stride and drapes the lap when sitting. At least an A-line down to
+    the hem under the hips, so it never clings to a standing leg."""
+    j = pose.j
+    p = j["pelvis"]
+    east = pose.facing == "east"
+    hw = (6.6 if east else 8.0) + (0.5 if east else 2.6) * R.curved(pose) + inflate
+    leg = 4.6 + inflate                     # the cloth's reach past a knee or ankle
+    hem_y = max(j["an_l"][1], j["an_r"][1]) - 0.6
+    pts = [(p[0] - hw, p[1] - 3.0), (p[0] + hw, p[1] - 3.0),
+           (p[0] - hw - 0.8, p[1] + 3.0), (p[0] + hw + 0.8, p[1] + 3.0)]
+    # Kneeling or sitting: the hips are well down from standing (68), and the
+    # skirt pools round the knees instead of hanging as an A-line.
+    low = p[1] >= R.FEET - 14
+    if east:
+        # Fuller behind than before, as the cloth falls from the hips.
+        pts += [(p[0] - hw - 2.4, hem_y), (p[0] + hw + 1.6, hem_y)]
+    elif not low:
+        # The hem sways toward the planted leg as the other lifts: a pixel
+        # either way across the stride, the lifted side's hem a little higher.
+        lift = j["an_l"][1] - j["an_r"][1]
+        sway = 0.25 * lift
+        pts += [(p[0] - hw - 3.0 + sway, hem_y - (0.8 if lift < -1 else 0.0)),
+                (p[0] + hw + 3.0 + sway, hem_y - (0.8 if lift > 1 else 0.0))]
+    knee = leg * (0.8 if low and not east else 1.0)
+    bottom = []
+    for s in ("l", "r"):
+        k, a = j["kn_" + s], j["an_" + s]
+        # All round the knee (a bent knee juts out in any direction); at the
+        # ankle only sideways and above, so the hem stops over the shoe.
+        ring = [(k[0] + knee * math.cos(t), k[1] + knee * math.sin(t)) for t in (i * math.pi / 4 for i in range(8))]
+        pts += ring
+        bottom += ring
+        if east:
+            # Facing east the stride is pulled in toward the hips, so the hem
+            # sweeps after the leading foot instead of kicking out to it.
+            ax = p[0] + (a[0] - p[0]) * 0.7
+            pts += [(ax - leg * 0.8, a[1] - 0.6), (ax + leg * 0.8, a[1] - 1.4)]
+        else:
+            pts += [(a[0] - leg, a[1] - 0.6), (a[0] + leg, a[1] - 0.6)]
+    if low and not east:
+        # Gathered on the ground: the hem dips a little in the middle instead
+        # of lying in one flat line.
+        pts.append((p[0], max(y for _, y in bottom) + 0.8))
+    m = R.Canvas.mask()
+    R.poly(m, hull(pts))
+    # A rounded waist, not a corner, where it meets the bodice.
+    R.ellipse(m, p[0], p[1] - 1.0, hw, 2.6)
+    return m
+
+
+def skirt(pose):
+    """A long petticoat (c3) from the waist to the ankles, over the shirt's
+    tail and under a bodice. It is cut only by nearer arms and hands (and the
+    head), never by the legs it covers."""
+    c = R.Canvas()
+    m = skirt_shape(pose)
+    d = R.depth(pose, "pelvis")
+    cover = R.Canvas.mask()
+    for other in R.PARTS:
+        if other not in LEG_PARTS and other not in ("torso", "pelvis") and R.depth(pose, other) > d:
+            cover = ImageChops.lighter(cover, R.shape(pose, other, 1.6))
+    m = ImageChops.subtract(m, cover)
+    c.fill(m, R.ramp3("c3"), 2.6, 1.2)
+    if pose.facing != "east":
+        # Two soft folds falling from the hips to the hem.
+        p = pose.j["pelvis"]
+        hem_y = max(pose.j["an_l"][1], pose.j["an_r"][1]) - 1.0
+        folds = R.Canvas.mask()
+        for s in (-1, 1):
+            R.poly(folds, [(p[0] + s * 3.0, p[1] + 5), (p[0] + s * 3.8, p[1] + 5),
+                           (p[0] + s * 6.4, hem_y), (p[0] + s * 5.0, hem_y)])
+        folds = ImageChops.multiply(folds, m)
+        c.img.paste(R.ramp3("c3")[2] + (255,), (0, 0), folds)
+    return R.finish(c.img, R.SLOTS["c3"] + [R.OUTLINE], R.darkest("c3"))
+
+
 def stockings(pose):
     c = R.Canvas()
     dressed(c, pose, ["shin_l", "shin_r"], "c3", 0.3, 1.6, 1.0)
@@ -118,4 +223,4 @@ def shoes(pose):
 
 # Wardrobe order, bottom to top.
 ORDER = [("body", body), ("stockings", stockings), ("shoes", shoes), ("breeches", breeches),
-         ("shirt", shirt), ("waistcoat", waistcoat), ("hair", hair_collar)]
+         ("shirt", shirt), ("skirt", skirt), ("waistcoat", waistcoat), ("hair", hair_collar)]
