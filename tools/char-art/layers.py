@@ -153,7 +153,7 @@ def skirt_shape(pose, inflate=1.2):
         # The hem sways toward the planted leg as the other lifts: a pixel
         # either way across the stride, the lifted side's hem a little higher.
         lift = j["an_l"][1] - j["an_r"][1]
-        sway = 0.25 * lift
+        sway = 0.45 * lift
         pts += [(p[0] - hw - 3.0 + sway, hem_y - (0.8 if lift < -1 else 0.0)),
                 (p[0] + hw + 3.0 + sway, hem_y - (0.8 if lift > 1 else 0.0))]
     knee = leg * (0.8 if low and not east else 1.0)
@@ -162,7 +162,10 @@ def skirt_shape(pose, inflate=1.2):
         k, a = j["kn_" + s], j["an_" + s]
         # All round the knee (a bent knee juts out in any direction); at the
         # ankle only sideways and above, so the hem stops over the shoe.
-        ring = [(k[0] + knee * math.cos(t), k[1] + knee * math.sin(t)) for t in (i * math.pi / 4 for i in range(8))]
+        # Pooled on the ground, the cloth's outer edge sits a pixel in from
+        # the knee ring, so the hem follows the knees and not a platform.
+        kx = k[0] + (1.0 if k[0] < p[0] else -1.0) * (low and not east)
+        ring = [(kx + knee * math.cos(t), k[1] + knee * math.sin(t)) for t in (i * math.pi / 4 for i in range(8))]
         pts += ring
         bottom += ring
         if east:
