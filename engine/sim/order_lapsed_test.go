@@ -13,18 +13,24 @@ import (
 
 // order_lapsed_test.go — LLM-993. A Ready order that expires settles its coins
 // at the sweep with neither party's turn in flight; each party still in the
-// world must get one order_lapsed beat on its next turn, one action-ring entry
-// and one durable order_lapsed row — and only for what the settlement did.
+// world must get one order_lapsed change notice (LLM-1012), one action-ring
+// entry and one durable order_lapsed row — and only for what the settlement did.
 
-// lapsedBeats returns the OrderLapsed warrant narrations stamped on an actor.
+// lapsedBeats returns the order-lapse notice lines pending on an actor.
 func lapsedBeats(t *testing.T, w *sim.World, id sim.ActorID) []string {
 	t.Helper()
 	var out []string
-	for _, m := range readWarrants(t, w, id) {
-		if r, ok := m.Reason.(sim.OrderLapsedWarrantReason); ok {
-			out = append(out, r.NarrationText)
+	mustSend(t, w, func(world *sim.World) {
+		a := world.Actors[id]
+		if a == nil {
+			return
 		}
-	}
+		for _, n := range a.Notices {
+			if c, ok := n.Data.(sim.OrderLapsedChange); ok {
+				out = append(out, c.Line())
+			}
+		}
+	})
 	return out
 }
 
@@ -514,4 +520,81 @@ func TestOrderLapsed_OverflowCheckUsesTheShortRefund(t *testing.T) {
 	}
 	requireOneLapse(t, w, sink, "smith", sim.OrderLapsedSellerNarration("Alice", "1 nail", 6, 2, false, false))
 	requireOneLapse(t, w, sink, "alice", sim.OrderLapsedBuyerNarration("Smith", "1 nail", 6, 2, false, false))
+}
+
+// TestOrderLapsed_SleepingSellerGetsItOnWaking (LLM-1012): the sweep often lands
+// at night. The sleeping seller's notice is recorded asleep and no warrant is
+// stamped (a sleeper's would age out); the wake asks for the turn, the turn the
+// evaluator emits shows the line under "## While you slept", and its answer
+// clears the notice.
+func TestOrderLapsed_SleepingSellerGetsItOnWaking(t *testing.T) {
+	w, stop := buildCommissionWorld(t, produceNail(), nil, 50, nil)
+	defer stop()
+	at := time.Now().UTC()
+	commissionOffer(t, w, 1, "nail", 1, 6, at)
+	if _, err := w.Send(sim.AcceptPay("smith", 1, at)); err != nil {
+		t.Fatalf("AcceptPay: %v", err)
+	}
+	expiry := commissionExpiry(at)
+	wake := expiry.Add(3 * time.Hour)
+	mustSend(t, w, func(world *sim.World) {
+		s := world.Actors["smith"]
+		s.State = sim.StateSleeping
+		until := wake
+		s.SleepingUntil = &until
+		s.Warrants, s.WarrantedSince, s.WarrantDueAt = nil, nil, nil
+	})
+	if _, err := w.Send(sim.EvaluateOrderSweep(expiry)); err != nil {
+		t.Fatalf("EvaluateOrderSweep: %v", err)
+	}
+	countAsks := func(a *sim.Actor) int {
+		n := 0
+		for _, m := range a.Warrants {
+			if m.Kind() == sim.WarrantKindChangeNotice {
+				n++
+			}
+		}
+		return n
+	}
+	mustSend(t, w, func(world *sim.World) {
+		s := world.Actors["smith"]
+		if len(s.Notices) != 1 || !s.Notices[0].Asleep {
+			t.Errorf("sleeping seller notices = %+v, want one recorded asleep", s.Notices)
+		}
+		if countAsks(s) != 0 {
+			t.Error("a sleeping seller got a change_notice warrant; the wake should ask")
+		}
+	})
+	if _, err := w.Send(sim.WakeExpiredNPCSleepers(wake.Add(time.Second))); err != nil {
+		t.Fatalf("WakeExpiredNPCSleepers: %v", err)
+	}
+	mustSend(t, w, func(world *sim.World) {
+		s := world.Actors["smith"]
+		if s.SleepingUntil != nil || len(s.Notices) != 1 || countAsks(s) != 1 {
+			t.Errorf("after the wake: asleep=%v notices=%d asks=%d, want awake, 1, 1", s.SleepingUntil != nil, len(s.Notices), countAsks(s))
+		}
+	})
+
+	// The waking turn: emitted by the evaluator, built from the published
+	// snapshot the way the worker builds it, answered, acknowledged.
+	attempt, batch := emitTick(t, w, "smith", wake.Add(time.Minute))
+	rendered := renderFor(t, w, "smith", batch)
+	sellerLine := sim.OrderLapsedSellerNarration("Alice", "1 nail", 6, 6, false, false)
+	if !strings.Contains(rendered.Text, "## While you slept\n"+sellerLine) {
+		t.Fatalf("the waking turn does not show the lapse under the asleep heading:\n%s", rendered.Text)
+	}
+	if len(rendered.ShownNotices) != 1 {
+		t.Fatalf("ShownNotices = %v, want the lapse notice", rendered.ShownNotices)
+	}
+	if _, err := w.Send(sim.CompleteReactorTick("smith", attempt, sim.TickResult{
+		TerminalStatus: sim.TickStatusDone,
+		ShownNotices:   rendered.ShownNotices,
+	}, wake.Add(time.Minute+5*time.Second))); err != nil {
+		t.Fatalf("CompleteReactorTick: %v", err)
+	}
+	mustSend(t, w, func(world *sim.World) {
+		if s := world.Actors["smith"]; len(s.Notices) != 0 {
+			t.Errorf("the answering turn left the notice pending: %+v", s.Notices)
+		}
+	})
 }

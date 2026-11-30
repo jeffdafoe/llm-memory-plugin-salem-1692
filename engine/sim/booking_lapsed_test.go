@@ -1,6 +1,7 @@
 package sim_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -42,7 +43,7 @@ func lapseBooking(w *sim.World, nights, amount, deposit int, at time.Time) {
 }
 
 // bookingTold collects what one actor was told: the booking-lapse notice lines
-// (and, as "beat:"-prefixed entries, any OrderLapsed warrant — there must be
+// (and, as "goods:"-prefixed entries, any goods-lapse notice — there must be
 // none), the booking_lapsed ring entries, and the durable booking_lapsed rows.
 func bookingTold(w *sim.World, sink *lapseSink, id sim.ActorID) (notices []string, ring []sim.ActionLogEntry, durable []sim.DurableActionLogRow) {
 	if a := w.Actors[id]; a != nil {
@@ -51,9 +52,9 @@ func bookingTold(w *sim.World, sink *lapseSink, id sim.ActorID) (notices []strin
 				notices = append(notices, c.Line())
 			}
 		}
-		for _, m := range a.Warrants {
-			if r, ok := m.Reason.(sim.OrderLapsedWarrantReason); ok {
-				notices = append(notices, "beat:"+r.NarrationText)
+		for _, n := range a.Notices {
+			if c, ok := n.Data.(sim.OrderLapsedChange); ok {
+				notices = append(notices, "goods:"+c.Line())
 			}
 		}
 	}
@@ -226,10 +227,15 @@ func TestBookingLapsed_GoodsOrderUnchanged(t *testing.T) {
 	w.Orders[o.ID] = o
 	sim.FinalizeOrderTerminal(w, o, sim.OrderStateExpired, time.Now().UTC())
 
-	// The beat type is shared (OrderLapsedWarrantReason), so check the rows.
+	// A goods lapse writes order_lapsed rows and a goods notice, never
+	// booking_lapsed ones or a booking notice.
 	for _, id := range []sim.ActorID{"ezekiel", "hannah"} {
-		if _, ring, durable := bookingTold(w, sink, id); len(ring)+len(durable) != 0 {
+		notices, ring, durable := bookingTold(w, sink, id)
+		if len(ring)+len(durable) != 0 {
 			t.Errorf("%s: goods lapse wrote booking_lapsed rows: ring %d, durable %d", id, len(ring), len(durable))
+		}
+		if len(notices) != 1 || !strings.HasPrefix(notices[0], "goods:") {
+			t.Errorf("%s: notices %q, want exactly one goods-lapse notice and no booking notice", id, notices)
 		}
 	}
 	if n := len(sink.lapsed("ezekiel")); n != 1 {

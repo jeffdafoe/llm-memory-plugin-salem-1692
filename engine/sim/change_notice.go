@@ -166,13 +166,13 @@ func RecordChangeNotice(w *World, a *Actor, data NoticeData, at time.Time) bool 
 }
 
 // deliverableNotice reports whether data is one of the payload kinds perception
-// renders (perception.noticeLineText switches on the same four). Matching the
+// renders (perception.noticeLineText switches on the same kinds). Matching the
 // value types also refuses a nil, a typed nil and a pointer to a payload: the
 // value-receiver methods let a pointer satisfy NoticeData, but nothing renders
 // one. A new kind must be added here and in perception together.
 func deliverableNotice(data NoticeData) bool {
 	switch data.(type) {
-	case BookingLapsedChange, LaborUnpaidChange, EstateRateCollectedChange, LodgingEndedChange:
+	case BookingLapsedChange, LaborUnpaidChange, EstateRateCollectedChange, LodgingEndedChange, OrderLapsedChange:
 		return true
 	default:
 		return false

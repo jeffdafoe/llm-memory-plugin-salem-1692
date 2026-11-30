@@ -54,7 +54,7 @@ const noticeOverflowLine = "More happened than you can call to mind just now."
 
 // noticeLineText returns the sentence for one payload, or "" for a kind this
 // build does not know how to say (never shown, never acknowledged). The cases
-// are the four sim.RecordChangeNotice accepts (sim.deliverableNotice), so a
+// are the kinds sim.RecordChangeNotice accepts (sim.deliverableNotice), so a
 // recorded notice always has a line; a new kind is added in both places.
 func noticeLineText(d sim.NoticeData) string {
 	switch c := d.(type) {
@@ -65,6 +65,8 @@ func noticeLineText(d sim.NoticeData) string {
 	case sim.EstateRateCollectedChange:
 		return c.Line()
 	case sim.LodgingEndedChange:
+		return c.Line()
+	case sim.OrderLapsedChange:
 		return c.Line()
 	default:
 		return ""
