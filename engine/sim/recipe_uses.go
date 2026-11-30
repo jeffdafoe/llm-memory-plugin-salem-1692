@@ -58,8 +58,9 @@ func buildRecipeUses(recipes map[ItemKind]*ItemRecipe) map[ItemKind][]ItemKind {
 
 // ensureRecipeUses returns the memoized reverse index, building it from the
 // current catalog on first use. Runs on the world goroutine (republish + tick
-// command Fns), so the lazy populate is race-free. SetRecipe refreshes it
-// explicitly because the cache is already warm by the time a live edit lands.
+// command Fns), so the lazy populate is race-free. FinalizeLoad and SetRecipe
+// rebuild it explicitly, because the cache is already warm (non-nil) by the
+// time the catalog loads or a live edit lands.
 func (w *World) ensureRecipeUses() map[ItemKind][]ItemKind {
 	if w.recipeUses == nil {
 		w.recipeUses = buildRecipeUses(w.Recipes)
