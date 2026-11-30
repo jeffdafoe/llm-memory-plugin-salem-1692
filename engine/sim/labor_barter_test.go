@@ -35,6 +35,7 @@ func TestSolicitWork_GoodsRichCoinPoorEmployer_BarterPossibleNoForeclosure(t *te
 			inventory: map[sim.ItemKind]int{"blueberry": 4, "coca_tea": 9}},
 	})
 	defer stop()
+	seedBareItemKinds(t, w, "porridge")
 	events := captureLaborEvents(t, w)
 
 	now := time.Now().UTC()

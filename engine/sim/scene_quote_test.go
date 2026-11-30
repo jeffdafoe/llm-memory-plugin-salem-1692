@@ -378,13 +378,14 @@ func TestSceneQuoteCreate_Reject_UnknownItem(t *testing.T) {
 	})
 	defer stop()
 
-	// ZBBS-WORK-412: an unknown quoted good is now MINTED (a discovery); the
-	// quote then fails the stock gate (Aldous holds 0 of the minted kind) rather
-	// than "unknown item kind".
+	// LLM-1043: an unknown quoted good rejects with the unknown-item error and
+	// adds no kind to the catalog.
+	before := liveCatalogKeys(t, w)
 	_, err := w.Send(sim.SceneQuoteCreate("aldous", []sim.QuoteLineInput{{ItemName: "moonshine", Qty: 1}}, 2, false, "", nil, time.Now().UTC()))
-	if err == nil || !strings.Contains(err.Error(), "no moonshine free to sell") {
-		t.Fatalf("err = %v, want 'no moonshine free to sell' (moonshine minted at qty 0)", err)
+	if err == nil || !strings.Contains(err.Error(), `unknown item kind "moonshine"`) {
+		t.Fatalf("err = %v, want the unknown-item reject", err)
 	}
+	assertCatalogUnchanged(t, w, before)
 }
 
 func TestSceneQuoteCreate_Reject_OnBreak(t *testing.T) {

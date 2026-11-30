@@ -48,9 +48,8 @@ import (
 // table persona of a merchant class) returns whenever his class spawns, bound to a
 // real errand, so his row carries LastSeenAt but no NextReturnAt.
 //
-// Persistence: durable, NON-swept (these rows outlive the visit) — the
-// DiscoveredKind precedent, not the visitor/labor_contract generation-marker
-// sweep. Loaded into World.RecurringVisitors at boot, cloned into the checkpoint
+// Persistence: durable, NON-swept (these rows outlive the visit) — a plain
+// upsert, not the visitor/labor_contract generation-marker sweep. Loaded into World.RecurringVisitors at boot, cloned into the checkpoint
 // snapshot, upserted each checkpoint by RecurringVisitorsRepo.SaveSnapshot.
 
 // Return-interval defaults (wall-clock days). A promoted traveler is scheduled

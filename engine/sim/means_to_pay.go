@@ -32,7 +32,7 @@ package sim
 // stew, a poured drink) is eaten where it's served and can't be carried off as
 // payment. Every means-to-pay gate reads this so a cue never advertises a barter
 // the resolver rejects. A nil def (a held kind absent from the catalog — sparse
-// test fixtures, a freshly-minted discovery kind) degrades PERMISSIVE, mirroring
+// test fixtures, a kind removed from the catalog) degrades PERMISSIVE, mirroring
 // EatHereOnly / itemDispositionClass: the resolver, not the cue, is the backstop
 // for those.
 func KindBarterable(def *ItemKindDef) bool {

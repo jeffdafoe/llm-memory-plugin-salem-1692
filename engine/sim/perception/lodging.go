@@ -527,7 +527,7 @@ func itemGrantsLodging(snap *sim.Snapshot, kind sim.ItemKind) bool {
 // is neither (e.g. a traveler already lodging at ANOTHER inn — so not a
 // "seeker", and not held HERE) otherwise leaves the keeper with no cue for the
 // nights_stay item kind, so the weak model invents "room" and the sale fails
-// (item discovery mints a 0-stock "room", insufficient-stock rejects). This
+// (no such item kind). This
 // states the mechanic generally so any room request can be filled. Conditional
 // ("if a guest asks") so it's a mechanic, not an unsolicited pitch; the args
 // mirror renderLodgingOffer (qty is NIGHTS, consume_now false, single guest so

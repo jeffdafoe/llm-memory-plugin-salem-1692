@@ -33,7 +33,7 @@ func itemPlural(snap *sim.Snapshot, kind sim.ItemKind) string {
 // buyCueNoun is the noun for the "buy X" cue: the singular counting phrase with
 // an indefinite article when the kind carries one ("buy a wedge of cheese"), or
 // the plain menu label otherwise ("buy Cheese"). Only article-prefix a real
-// authored phrase — a phrase-less kind (a discovery mint, or pre-backfill data)
+// authored phrase — a phrase-less kind (pre-backfill data)
 // must not get an article glued onto its menu label (code_review, LLM-113).
 func buyCueNoun(snap *sim.Snapshot, kind sim.ItemKind) string {
 	if snap != nil {

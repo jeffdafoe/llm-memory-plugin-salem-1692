@@ -67,6 +67,9 @@ func TestDecodeOfferTrade_Valid(t *testing.T) {
 	if want := "Five jugs of milk and three coins for your bread, if that suits."; got.Say != want {
 		t.Errorf("Say = %q, want %q (say → Say; a barter offer must be able to carry words)", got.Say, want)
 	}
+	if got.Tool != "offer_trade" {
+		t.Errorf("Tool = %q, want offer_trade (names the entrance in the unknown-item log, LLM-1043)", got.Tool)
+	}
 }
 
 // TestDecodeOfferTrade_SayIsOptional — say stays optional, so a wordless offer

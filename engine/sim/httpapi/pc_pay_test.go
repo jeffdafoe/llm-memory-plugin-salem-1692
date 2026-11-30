@@ -232,6 +232,9 @@ func TestHandlePCPay_MakeToOrderTakeReportsCommissioned(t *testing.T) {
 	srv := NewServer(w, okAuth{})
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		world.ItemKinds["shovel"] = &sim.ItemKindDef{Name: "shovel", DisplayLabel: "Shovel", Category: sim.ItemCategoryMaterial}
+		// The stocked good needs a catalog entry too: a quote line never mints
+		// one (LLM-1043).
+		world.ItemKinds["nail"] = &sim.ItemKindDef{Name: "nail", DisplayLabel: "Nail", Category: sim.ItemCategoryMaterial}
 		world.Recipes["shovel"] = &sim.ItemRecipe{OutputItem: "shovel", OutputQty: 1, RateQty: 1, RatePerHours: 4, WholesalePrice: 1, RetailPrice: 7}
 		world.Actors["hannah"].RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "shovel", Source: sim.RestockSourceProduce, Max: 5},

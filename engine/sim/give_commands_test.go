@@ -159,10 +159,9 @@ func TestGiveItems_Rejects(t *testing.T) {
 		// same resolvePayItems gate as the barter/labor legs. (The giver need
 		// not hold any: the class reject fires at resolve, before holdings.)
 		{"eat-here-only good", "Bob", giftLine("stew", 1), "eaten where it's served"},
-		// An unknown kind is discovery-minted by resolvePayItems (the same as a
-		// barter pay-with leg), so it fails the holds check rather than an
-		// unknown-kind reject — the giver still can't gift what they don't hold.
-		{"unknown item", "Bob", giftLine("fizzbuzz", 1), "don't hold"},
+		// LLM-1043: an unknown kind rejects at resolve with the unknown-item
+		// error (no kind is minted — TestGiveItems_UnknownItemAddsNoKind).
+		{"unknown item", "Bob", giftLine("fizzbuzz", 1), "unknown item kind \"fizzbuzz\""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -177,6 +176,19 @@ func TestGiveItems_Rejects(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestGiveItems_UnknownItemAddsNoKind — LLM-1043: a gift naming an unknown
+// good rejects with the unknown-item error and the catalog gains no kind.
+func TestGiveItems_UnknownItemAddsNoKind(t *testing.T) {
+	w, stop := giftWorld(t)
+	defer stop()
+	before := liveCatalogKeys(t, w)
+	_, err := w.Send(sim.GiveItems("alice", "Bob", giftLine("fizzbuzz", 1), "", time.Now().UTC()))
+	if err == nil || !strings.Contains(err.Error(), `unknown item kind "fizzbuzz"`) {
+		t.Fatalf("GiveItems(unknown item): want the unknown-item reject, got %v", err)
+	}
+	assertCatalogUnchanged(t, w, before)
 }
 
 // TestGiveItems_DuplicatePendingGift: a second gift to the same recipient

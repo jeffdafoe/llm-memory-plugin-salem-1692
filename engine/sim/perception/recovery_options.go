@@ -23,7 +23,7 @@ import (
 // via the existing move_to + pay_with_item tools.
 
 const recoveryTirednessNeed = sim.NeedKey("tiredness")
-const nightsStayItem = sim.ItemKind("nights_stay")
+const nightsStayItem = sim.NightsStayItem
 
 // RecoveryOptionsView is the content-gated "## How you can rest" section.
 // A nil view (or empty Options AND empty OwnStock AND no RestInPlace AND no
@@ -632,7 +632,12 @@ func renderRecoveryOptions(b *strings.Builder, v *RecoveryOptionsView) {
 			// stated "small revival", so a weak model always picked the tree and
 			// under-rested (a catnap eases ≤4 tiredness; a room is a full recovery).
 			// The clause completes the tradeoff without steering the choice. LLM-305.
-			b.WriteString(" — rent a room for a full night's proper rest")
+			//
+			// The item name stays exact: a room is booked as nights_stay, and a
+			// buyer who saw only "a room" offered for item "room", which no
+			// keeper can fill (LLM-1044). The cost text that follows still says
+			// "ask the keeper" when the buyer has no last-paid price.
+			fmt.Fprintf(b, " — rent a room (item %s) for a full night's proper rest", nightsStayItem)
 		case "home":
 			if o.AfterShiftOnly {
 				// On shift the bed-down is refused until off-shift, so name when it

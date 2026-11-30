@@ -297,9 +297,9 @@ func SolicitWork(workerID ActorID, employerName string, reward int, rewardItems 
 			// free-text → canonical kind, duplicate-kind reject, qty bounds, the
 			// LLM-167 labor-token steer, and the service-kind reject. Resolved
 			// LAST among the gates so a solicit that bounces on an earlier gate
-			// (ambiguous employer, duplicate offer) doesn't mint a qty-0
-			// discovery kind for nothing.
-			resolvedRewardItems, err := resolvePayItems(w, rewardItems)
+			// (ambiguous employer, duplicate offer) reports that gate, not a
+			// goods-line fault.
+			resolvedRewardItems, err := resolvePayItems(w, workerID, "solicit_work", rewardItems)
 			if err != nil {
 				return nil, err
 			}
@@ -568,9 +568,9 @@ func OfferWork(employerID ActorID, workerName string, reward int, rewardItems []
 			// Resolve the in-kind wage leg. resolvePayItems is the shared goods-line
 			// resolver: free-text → canonical kind, duplicate-kind reject, qty bounds,
 			// the LLM-167 labor-token steer, and the service-kind reject. Resolved
-			// LAST among the gates so an offer that bounces on an earlier gate doesn't
-			// mint a qty-0 discovery kind for nothing.
-			resolvedRewardItems, err := resolvePayItems(w, rewardItems)
+			// LAST among the gates so an offer that bounces on an earlier gate reports
+			// that gate, not a goods-line fault.
+			resolvedRewardItems, err := resolvePayItems(w, employerID, "offer_work", rewardItems)
 			if err != nil {
 				return nil, err
 			}

@@ -290,6 +290,11 @@ type PayWithItemArgs struct {
 	// (LLM-357); the balance settles at pickup. Coin-only, takeaway only, and
 	// only honored when the offer resolves to a commission. 0 = pay in full.
 	Deposit int `json:"deposit"`
+	// Tool is the entrance that built these args: "offer_trade" when that tool
+	// lowered onto them, empty for pay_with_item itself. Never decoded from the
+	// model's JSON (json:"-"); it only names the tool in the engine's
+	// unknown-item log line (LLM-1043).
+	Tool string `json:"-"`
 	// Say is the buyer's spoken line, delivered as the offer is placed (LLM-350).
 	// The restock cue used to ask for "a brief handoff line" via a separate speak
 	// after the pay_with_item, which the terminal offer had already made
@@ -678,7 +683,7 @@ func HandlePayWithItem(in HandlerInput) (sim.Command, error) {
 		sim.LedgerID(args.InResponseTo),
 		forText,
 		now,
-		sim.PayWithItemOpts{ReadyInDays: args.ReadyInDays, Deposit: args.Deposit},
+		sim.PayWithItemOpts{ReadyInDays: args.ReadyInDays, Deposit: args.Deposit, Tool: args.Tool},
 	)
 	if say == "" {
 		return withHuddleBootstrap(actorID, now, offer), nil

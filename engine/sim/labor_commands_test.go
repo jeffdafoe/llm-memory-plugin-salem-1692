@@ -83,6 +83,24 @@ func buildLaborWorld(t *testing.T, huddleID sim.HuddleID, sceneID sim.SceneID, a
 		close(done)
 	}()
 
+	// Every good an actor carries needs a catalog entry, or its name fails to
+	// resolve (LLM-1043: no kind is minted on demand). A bare entry — no
+	// satisfies, no capabilities — unless the test installs a richer one after.
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		for _, s := range actors {
+			for kind := range s.inventory {
+				if _, ok := world.ItemKinds[kind]; !ok {
+					world.ItemKinds[kind] = &sim.ItemKindDef{Name: kind, DisplayLabel: string(kind)}
+				}
+			}
+		}
+		return nil, nil
+	}}); err != nil {
+		cancel()
+		<-done
+		t.Fatalf("seed carried item kinds: %v", err)
+	}
+
 	if huddleID != "" {
 		if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 			world.Huddles[huddleID] = &sim.Huddle{
@@ -105,6 +123,23 @@ func buildLaborWorld(t *testing.T, huddleID sim.HuddleID, sceneID sim.SceneID, a
 		}
 	}
 	return w, func() { cancel(); <-done }
+}
+
+// seedBareItemKinds adds a bare catalog entry for each named kind not already
+// in the catalog — for a test that names a good nobody carries (buildLaborWorld
+// already seeds every carried good). LLM-1043: a name never mints a kind.
+func seedBareItemKinds(t *testing.T, w *sim.World, kinds ...sim.ItemKind) {
+	t.Helper()
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		for _, kind := range kinds {
+			if _, ok := world.ItemKinds[kind]; !ok {
+				world.ItemKinds[kind] = &sim.ItemKindDef{Name: kind, DisplayLabel: string(kind)}
+			}
+		}
+		return nil, nil
+	}}); err != nil {
+		t.Fatalf("seedBareItemKinds: %v", err)
+	}
 }
 
 // laborEvents accumulates the three labor event families as they emit.

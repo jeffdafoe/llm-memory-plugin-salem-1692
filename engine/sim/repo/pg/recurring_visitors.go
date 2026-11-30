@@ -15,8 +15,8 @@ import (
 //
 // UNLIKE VisitorsRepo — which mirrors the LIVE in-flight visitor set with a
 // generation-marker sweep — these rows are DURABLE IDENTITY that OUTLIVES the
-// visit, so SaveSnapshot is a plain per-row UPSERT with NO delete-stale step (the
-// DiscoveredKind precedent). A returner is only ever added or updated in memory,
+// visit, so SaveSnapshot is a plain per-row UPSERT with NO delete-stale step. A
+// returner is only ever added or updated in memory,
 // never removed, so the DB stays in sync without a sweep. Written inside the
 // caller's checkpoint Tx so a crash can't split a returner's persona from its
 // familiarity or from the in-flight visitor's recurring_visitor_id link.

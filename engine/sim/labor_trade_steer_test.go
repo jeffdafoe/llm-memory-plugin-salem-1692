@@ -34,14 +34,14 @@ func assertLaborSteer(t *testing.T, err error) {
 	}
 }
 
-// assertNotMinted fails if name is present in the catalog — the regression the
-// mint-site steers guard: the labor token must be intercepted BEFORE
-// resolveOrMintItemKind, so it never mints a phantom inert discovery row.
+// assertNotMinted fails if name is present in the catalog. Since LLM-1043 no
+// tool path adds a kind for a name; this stays as a guard on that rule for the
+// labor token.
 func assertNotMinted(t *testing.T, w *sim.World, name sim.ItemKind) {
 	t.Helper()
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		if _, ok := world.ItemKinds[name]; ok {
-			t.Errorf("item kind %q was minted; the steer must run before resolveOrMintItemKind", name)
+			t.Errorf("item kind %q was added to the catalog; a tool name must never mint a kind", name)
 		}
 		return nil, nil
 	}}); err != nil {

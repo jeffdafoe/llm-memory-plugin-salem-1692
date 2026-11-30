@@ -269,6 +269,14 @@ func PayWithItem(
 ) Command {
 	return Command{
 		Fn: func(w *World) (any, error) {
+			// The entrance name for the unknown-item log lines (LLM-1043). Read
+			// here, before the opts validation below, because the item lookups
+			// run first; that validation still rejects more than one value.
+			tool := "pay_with_item"
+			if len(opts) > 0 && opts[0].Tool != "" {
+				tool = opts[0].Tool
+			}
+
 			// LLM-905: a quote_id names the whole deal. Fill what the buyer left
 			// out from the quote itself, before anything below reads it. The
 			// caller's own qty is bounds-checked first: a bundle replaces it, and
@@ -437,20 +445,28 @@ func PayWithItem(
 					"coins aren't a good to buy — name the good you want, with your coins as the payment. To sell your goods for coins, post them with sell.",
 				)
 			}
-			// ZBBS-WORK-412 deliberately does NOT mint here. This is the BUY
-			// path (the buyer names the good to receive); unlike the sell /
-			// pay-with sites, a mint wouldn't reject the same tick — PayWithItem
-			// would register a pending offer the seller can't fill, recreating
-			// the poisoned-ledger retry loop (salem-multi-item-pay-protocol).
-			// Discovery mint is scoped to same-tick-rejecting sites: consume,
-			// scene_quote, and pay_items goods (resolvePayItems).
+			// The BUY path (the buyer names the good to receive). An unknown name
+			// must reject here: a pending offer for a good no seller can fill
+			// is the poisoned-ledger retry loop (salem-multi-item-pay-protocol,
+			// and the LLM-1043 `room` loop). Plain resolveItemKind, as always —
+			// the normalized-key pass of resolveToolItemKind is for the goods a
+			// caller hands over, not the good it asks for.
 			kind, ok := resolveItemKind(w, itemName)
 			if !ok {
+				logUnknownItemName(buyerID, tool, itemName)
 				// LLM-167: a buyer naming "work"/"labor" as the good it wants is
 				// reaching for the labor market through the barter tool — steer
 				// to the labor verbs instead of the dead-end unknown-kind error.
 				if isLaborToken(itemName) {
 					return nil, errors.New(laborTradeSteerMsg)
+				}
+				// LLM-1044: a buyer asking a lodging keeper for a "room" or a
+				// "bed" wants the lodging kind (nights_stay) under another name.
+				// The rest-options cue now names the item, but a buyer can still
+				// reach for the plain word; answer with the one copyable call,
+				// the LLM-561 shape.
+				if msg, ok := lodgingItemSteer(w, seller, itemName, qty, amount); ok {
+					return nil, errors.New(msg)
 				}
 				// LLM-561: teach the shape, not just the fault. The live failure
 				// was item "bundle" — a buyer answering a multi-line quote by
@@ -675,7 +691,7 @@ func PayWithItem(
 			// (ZBBS-HOME-393). Each free-text name → canonical ItemKind;
 			// duplicate kinds and non-positive qty reject. Empty for a
 			// pure-coin offer.
-			resolvedPayItems, err := resolvePayItems(w, payItems)
+			resolvedPayItems, err := resolvePayItems(w, buyerID, tool, payItems)
 			if err != nil {
 				return nil, err
 			}
@@ -2203,7 +2219,7 @@ func CounterPay(callerID ActorID, ledgerID LedgerID, counterAmount int, counterP
 					len(counterPayItems), MaxPayWithItemPayItems,
 				)
 			}
-			resolvedCounterItems, err := resolvePayItems(w, counterPayItems)
+			resolvedCounterItems, err := resolvePayItems(w, callerID, "counter_pay", counterPayItems)
 			if err != nil {
 				return nil, err
 			}
@@ -2821,20 +2837,23 @@ func theirSpokenForClause(reason SpokenForReason) string {
 }
 
 // resolvePayItems resolves a barter offer's free-text goods lines to
-// canonical ItemKindQty. Each name → resolveItemKind (case-insensitive +
-// trim); a kind may appear at most once (callers should net duplicates);
+// canonical ItemKindQty. Each name → resolveToolItemKind (case-insensitive +
+// trim, then the normalized key); an unknown name rejects the whole list and
+// logs the name with actorID and tool (LLM-1043); a kind may appear at most
+// once (callers should net duplicates);
 // qty must be positive and within MaxPayWithItemQty. Empty input returns
 // nil (a pure-coin offer). ZBBS-HOME-393.
 //
-// Shared by PayWithItem (the buyer's pay_items) and CounterPay (the
-// seller's counter goods) so the two resolve goods identically.
-func resolvePayItems(w *World, payItems []PayItemInput) ([]ItemKindQty, error) {
+// Shared by PayWithItem (the buyer's pay_items), CounterPay (the seller's
+// counter goods), GiveItems and the two labor verbs (the in-kind reward), so
+// all of them resolve goods identically.
+func resolvePayItems(w *World, actorID ActorID, tool string, payItems []PayItemInput) ([]ItemKindQty, error) {
 	if len(payItems) == 0 {
 		return nil, nil
 	}
 	resolved := make([]ItemKindQty, 0, len(payItems))
 	seen := make(map[ItemKind]struct{}, len(payItems))
-	for _, pi := range payItems {
+	for i, pi := range payItems {
 		if pi.Qty < 1 {
 			return nil, fmt.Errorf("pay_items: quantity must be at least 1 (got %d)", pi.Qty)
 		}
@@ -2843,9 +2862,8 @@ func resolvePayItems(w *World, payItems []PayItemInput) ([]ItemKindQty, error) {
 		}
 		// LLM-167: an NPC paying with "work"/"labor" is reaching for the labor
 		// market through the barter tool. Steer to the labor verbs BEFORE the
-		// discovery mint below — otherwise the token mints a phantom inert kind
-		// into the catalog and dead-ends on the holdings shortfall, with no hint
-		// the labor flow exists.
+		// item lookup below — the plain unknown-item error would give no hint
+		// that the labor flow exists.
 		if isLaborToken(pi.Item) {
 			return nil, errors.New(laborTradeSteerMsg)
 		}
@@ -2853,20 +2871,19 @@ func resolvePayItems(w *World, payItems []PayItemInput) ([]ItemKindQty, error) {
 		// pay_with_item handler folds coin rows into `amount` before building
 		// its command, so reaching here means another entrance (counter_pay,
 		// a future caller) carried one through — steer to the amount field
-		// BEFORE the mint, same posture as the labor steer above.
+		// BEFORE the item lookup, same posture as the labor steer above.
 		if IsCoinToken(pi.Item) {
 			return nil, errors.New(
 				"coins aren't a pay_items good — put the coin count in 'amount' instead; pay_items is for physical goods you carry.",
 			)
 		}
-		// ZBBS-WORK-412: mint an unknown pay-with good at qty 0 (an NPC offering
-		// to pay with a good it names is a discovery signal). The offerer holds 0
-		// of a freshly-minted kind, so the holdings shortfall check rejects the
-		// offer with a "you have no X to give" steer.
-		kind, ok := resolveOrMintItemKind(w, pi.Item)
+		// LLM-1043: an unknown name rejects the list; it never adds a kind.
+		// The message is tool-neutral because five verbs share this resolver.
+		kind, ok := resolveToolItemKind(w, actorID, tool, pi.Item)
 		if !ok {
+			logUnknownPayItemNames(w, actorID, tool, payItems[i+1:])
 			return nil, fmt.Errorf(
-				"unknown item kind %q in pay_items — check the items you carry before offering.",
+				"unknown item kind %q — there is no such good. Name each good as the village knows it, the way your pack lists it.",
 				pi.Item,
 			)
 		}

@@ -394,13 +394,13 @@ func (s *Server) Handler() http.Handler {
 	// authoritatively server-side rather than derived from actor assignments.
 	mux.HandleFunc("GET /api/village/agent-drivers", s.requireAuth(s.handleAgentDrivers))
 	// Item-kind catalog for the Pay modal's compose-an-offer dropdown
-	// (ZBBS-HOME-423) — lean reference data, see items.go. No longer
-	// boot-immutable: ZBBS-WORK-412 mints discovered kinds at runtime, so the
-	// handler reads the published snapshot (and filters discoveries out).
+	// (ZBBS-HOME-423) — lean reference data, see items.go. Not boot-immutable
+	// (the operator's item/set edits it live), so the handler reads the
+	// published snapshot.
 	mux.HandleFunc("GET /api/village/items", s.requireAuth(s.handleItems))
 	// Rich admin items catalog for the Village Config panel: full defs + a live
-	// in-world stock rollup, admin-gated. Revives the v1 ZBBS-114 catalog
-	// (ZBBS-WORK-412). Separate from the lean route above so the hot Pay-modal
+	// in-world stock rollup, admin-gated. Revives the v1 ZBBS-114 catalog.
+	// Separate from the lean route above so the hot Pay-modal
 	// path doesn't pay for the all-actor inventory scan.
 	mux.HandleFunc("GET /api/village/items/catalog", s.requireAuth(s.handleItemCatalog))
 	// Static editor allowlists (vocabulary the editor's tag dropdowns render).

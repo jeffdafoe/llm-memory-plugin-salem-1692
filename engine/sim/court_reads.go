@@ -111,8 +111,7 @@ func CourtPurse(name string) Command {
 // CourtGoodsLookup says whether a thing exists in the village's goods at all,
 // and who holds any now. The village's goods are a fixed catalog; a thing named
 // in talk that is not in it has never been made, bought, held or taken by
-// anyone. A thing an NPC once invented in talk is in the catalog under the
-// "unknown" category and is never held — the same answer, said plainly.
+// anyone.
 func CourtGoodsLookup(name string) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		name = strings.TrimSpace(name)
@@ -127,9 +126,6 @@ func CourtGoodsLookup(name string) Command {
 		label := def.DisplayLabel
 		if label == "" {
 			label = string(kind)
-		}
-		if def.Category == ItemCategoryUnknown {
-			return fmt.Sprintf("%q has been spoken of in the village, but it is not among the village's goods: no one has ever made, bought, sold or held one.", label), nil
 		}
 		type holder struct {
 			name string
