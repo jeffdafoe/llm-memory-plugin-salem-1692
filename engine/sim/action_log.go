@@ -241,8 +241,19 @@ const (
 	// seller. One row per party; ActorID is that party; Text is their
 	// pre-rendered line; CounterpartyName is the other party. Durable {order_id,
 	// item, qty, amount, deposit, forfeited, counterparty, text}, so the night's
-	// dream records where the coins went. Lodging bookings write none.
+	// dream records where the coins went. A lodging booking writes
+	// booking_lapsed instead.
 	ActionTypeOrderLapsed ActionType = "order_lapsed"
+
+	// ActionTypeBookingLapsed — a lodging booking was never taken up by its
+	// check-in deadline and lapsed (LLM-1013, booking_lapsed.go
+	// narrateLapsedBooking): the guest refunded out of the keeper's purse, or a
+	// deposit kept. One row per party; ActorID is that party; Text is their
+	// pre-rendered line; CounterpartyName the other party; Role which side
+	// (BookingRoleGuest / BookingRoleKeeper). No HuddleID. Durable {order_id,
+	// item, nights, amount, refunded, deposit, forfeited, role, inn,
+	// counterparty, text}.
+	ActionTypeBookingLapsed ActionType = "booking_lapsed"
 
 	// ActionTypeRefunded — DURABLE-ONLY: a lapsed order's coins went back from
 	// the seller to the buyer (LLM-1015, coin_record_orders.go recordOrderRefund).
@@ -429,6 +440,13 @@ type ActionLogEntry struct {
 	// payment narrates in full ("pays 4 coins and 3 cheese for …") instead of
 	// silently reading as coins-only.
 	PayItems []ItemKindQty
+
+	// Role is the actor's side in a two-party engine row whose text alone does
+	// not say which section it belongs in: BookingRoleGuest or BookingRoleKeeper
+	// for ActionTypeBookingLapsed (LLM-1013). Stamped by the writer from the
+	// order, so a later change of workplace cannot move the line. Empty for every
+	// other ActionType.
+	Role string
 }
 
 // MaxActionLogTextLen bounds the Text field at write time for every

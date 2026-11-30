@@ -386,9 +386,11 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	renderForage(&ephemeral, p.Forage)
 	renderLodging(&ephemeral, p.Lodging)
 	renderLodgingEnded(&ephemeral, p.LodgingEnded)
+	renderBookingLapseLines(&ephemeral, "## Your lodging\n", guestBookingLapses(p.BookingLapses), lodgingSectionRendered(&p))
 	// LLM-447: the evening's exit — the single bedtime cue.
 	renderTurnInChoice(&ephemeral, p.TurnInChoice)
 	renderKeeperLodging(&ephemeral, p.KeeperLodging)
+	renderBookingLapseLines(&ephemeral, "## Your inn\n", keeperBookingLapses(p.BookingLapses), p.KeeperLodging != nil)
 	renderKeeperHeldLodgers(&ephemeral, p.KeeperHeldLodgers)
 	renderLodgingOffer(&ephemeral, p.LodgingOffer)
 	// Traveler day-plan cues (LLM-373): rounds framing by day, the seek-a-bed

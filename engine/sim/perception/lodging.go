@@ -249,6 +249,93 @@ func renderLodgingEnded(b *strings.Builder, v *LodgingEndedView) {
 	b.WriteString("\n\n")
 }
 
+// BookingLapsesView carries today's lapsed room bookings for one actor as
+// standing lines (LLM-1013). A booking lapses at the check-in deadline, the
+// checkout hour the morning after the booked night, usually while both parties
+// sleep, and a sleeper's beat is dropped, so the line stays in the prompt for the
+// rest of that village day. AsGuest lines render in the "## Your lodging"
+// section, AsKeeper lines in the "## Your inn" section. nil when there is none.
+type BookingLapsesView struct {
+	AsGuest  []string
+	AsKeeper []string
+}
+
+// buildBookingLapses reads the actor's booking_lapsed entries from the
+// snapshot's action ring (sim.narrateLapsedBooking writes one per party) whose
+// OccurredAt falls on the current village day, oldest first, split by the side
+// the writer stamped on each entry (ActionLogEntry.Role). The ring is in memory, so a restart loses the line
+// (the beat and the durable row still carry the lapse); a snapshot without
+// LocalDateStartsAt gets none. Pure over the snapshot.
+func buildBookingLapses(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSnapshot) *BookingLapsesView {
+	if snap == nil || actorSnap == nil || snap.LocalDateStartsAt.IsZero() {
+		return nil
+	}
+	var v *BookingLapsesView
+	for _, e := range snap.ActionLog {
+		if e.ActorID != actorID || e.ActionType != sim.ActionTypeBookingLapsed {
+			continue
+		}
+		if e.OccurredAt.Before(snap.LocalDateStartsAt) || e.OccurredAt.After(snap.PublishedAt) {
+			continue
+		}
+		line := sanitizeInline(e.Text)
+		if line == "" {
+			continue
+		}
+		if v == nil {
+			v = &BookingLapsesView{}
+		}
+		if e.Role == sim.BookingRoleKeeper {
+			v.AsKeeper = append(v.AsKeeper, line)
+		} else {
+			v.AsGuest = append(v.AsGuest, line)
+		}
+	}
+	return v
+}
+
+// renderBookingLapseLines writes lapse lines into a lodging section. When the
+// section's own renderer already wrote its heading (headed), the lines follow
+// as one more paragraph under it, so the prompt never carries the heading twice;
+// otherwise they open the section with heading. Nothing to write is a no-op.
+func renderBookingLapseLines(b *strings.Builder, heading string, lines []string, headed bool) {
+	if len(lines) == 0 {
+		return
+	}
+	if !headed {
+		b.WriteString(heading)
+	}
+	for _, l := range lines {
+		b.WriteString(l + "\n")
+	}
+	b.WriteString("\n")
+}
+
+// guestBookingLapses / keeperBookingLapses are the nil-safe line lists.
+func guestBookingLapses(v *BookingLapsesView) []string {
+	if v == nil {
+		return nil
+	}
+	return v.AsGuest
+}
+
+func keeperBookingLapses(v *BookingLapsesView) []string {
+	if v == nil {
+		return nil
+	}
+	return v.AsKeeper
+}
+
+// lodgingSectionRendered reports whether renderLodging or renderLodgingEnded
+// writes a "## Your lodging" heading for this payload, so the guest's lapse
+// lines join that section instead of opening a second one.
+func lodgingSectionRendered(p *Payload) bool {
+	if p.LodgingEnded != nil {
+		return true
+	}
+	return p.Lodging != nil && !p.Lodging.hiddenInConversation()
+}
+
 // lodgerOnShiftAwayFromInn reports whether a renewal-due lodger's renewal
 // walk-pull should be deferred (gate 3, LLM-127): true only when the lodger is
 // on its work shift AND not currently inside its inn. At the inn (atInn) the
@@ -514,6 +601,12 @@ func lodgingAffordabilityCue(v *LodgingView) string {
 		v.Coins, v.NightlyRate)
 }
 
+// hiddenInConversation is gate 1 (LLM-127): renewal-due but mid-conversation,
+// renderLodging drops the whole section.
+func (v *LodgingView) hiddenInConversation() bool {
+	return v.RenewalDue && v.InConversation
+}
+
 // renderLodging writes the "## Your lodging" section. Content-gated: a nil
 // view writes nothing. The renewal tier and affordability cue are computed
 // against time.Now() — the same wall-clock posture renderPendingDeliveriesToMe
@@ -528,7 +621,7 @@ func renderLodging(b *strings.Builder, v *LodgingView) {
 	// rent math or a "see the keeper" pull that walks the lodger out of the exchange.
 	// Scoped to renewal-due: the settled confirmation line below is harmless
 	// background, so a settled lodger still gets it mid-conversation.
-	if v.RenewalDue && v.InConversation {
+	if v.hiddenInConversation() {
 		return
 	}
 	b.WriteString("## Your lodging\n")
