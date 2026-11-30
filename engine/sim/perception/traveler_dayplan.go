@@ -92,11 +92,14 @@ type RoundsErrand struct {
 	// the mechanical buy leg, where the engine settles the bargain as he stands
 	// with the holder and he needs only to be there. HolderName is whose shelves
 	// the goods are — the holder he buys from on a buy leg, the holder they came
-	// off on a sell leg. LotQty and AskPrice size the lot and his ask for it.
+	// off on a sell leg. LotQty and AskPrice size the lot and his ask for it;
+	// on a buy leg AskPrice is what he pays for the lot. LotUnit is the leg's
+	// unit rate, the figure the buy-leg cue names beside the lot price.
 	Carter     bool
 	BuyLeg     bool
 	HolderName string
 	LotQty     int
+	LotUnit    int
 	AskPrice   int
 }
 
@@ -152,6 +155,7 @@ func buildTravelerRounds(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, membe
 			e.Carter = true
 			e.BuyLeg = leg.Buy
 			e.LotQty = leg.Qty
+			e.LotUnit = leg.Unit
 			e.AskPrice = leg.Price()
 			e.HolderName = carterLegHolderName(snap, vs.Trade, leg)
 		} else if vs.Trade.Carter {
@@ -367,11 +371,11 @@ func renderRoundsErrand(b *strings.Builder, e *RoundsErrand, bedTime bool) {
 	case e.Carter && e.Settled:
 		b.WriteString("Your dealing in this village is done — what you bought and could not sell goes down the road with you. The rest of the day is yours to look in on the other shops and pass the news.\n")
 	case e.Carter && e.BuyLeg && e.AtShop:
-		fmt.Fprintf(b, "You're with %s at %s, come for the %s they've no trade for — %d of it. The bargain is struck as you stand here: the coin is counted out of your purse and the goods into your pack, no haggling wanted. Pass the time of day and be on your way once they're stowed.\n",
-			holder, shop, good, e.LotQty)
+		fmt.Fprintf(b, "You're with %s at %s, come for the %s they've no trade for — %s. The bargain is struck as you stand here, at that rate and no other: the coin is counted out of your purse and the goods into your pack, no haggling wanted. Pass the time of day and be on your way once the bargain is done.\n",
+			holder, shop, good, carterBuyTerms(e.LotQty, e.LotUnit, e.AskPrice))
 	case e.Carter && e.BuyLeg:
-		fmt.Fprintf(b, "You've come for the %s %s keeps at %s and has no trade for, %s — make for it; your coin is counted out for the lot. %s\n",
-			good, holder, shop, roundsDistPhrase(e.Steps, e.Direction), otherShopsAside(shop))
+		fmt.Fprintf(b, "You've come for the %s %s keeps at %s and has no trade for, %s — make for it; you buy %s, the coin counted out of your purse. %s\n",
+			good, holder, shop, roundsDistPhrase(e.Steps, e.Direction), carterBuyTerms(e.LotQty, e.LotUnit, e.AskPrice), otherShopsAside(shop))
 	case e.Carter && e.AtShop:
 		fmt.Fprintf(b, "You're with %s at %s — the keeper you've brought the %s to, off %s's shelves, which their work has gone without. Offer it: call sell with item \"%s\", qty %d, about %d coin for the lot in amount, consume_now false, target_buyer \"%s\", and your words in say. They may take it as offered, pay you in coin or in goods from their shelves, or name a lower figure.\n",
 			keeper, shop, good, holder, sanitizeInline(e.GoodKind), e.LotQty, e.AskPrice, keeper)
@@ -415,6 +419,25 @@ func renderRoundsErrand(b *strings.Builder, e *RoundsErrand, bedTime bool) {
 		fmt.Fprintf(b, "You came to deal with the keeper of %s, %s — that is your business here, so make for it. %s\n",
 			shop, roundsDistPhrase(e.Steps, e.Direction), otherShopsAside(shop))
 	}
+}
+
+// carterBuyTerms words a carter buy leg's bargain for both sides' cues: the
+// lot, the unit rate and the price of the full lot — "up to 25 of it, at a coin
+// apiece, 25 coins for the full lot". The figures are the leg's own (CarterLeg.Qty,
+// .Unit and .Price), the ones settleCarterBuyLeg works from, so the carter cannot
+// agree aloud to a rate the engine will not pay, and the holder's scene names the
+// same rate the settle pays her (LLM-1049: the carter said "Six it is" and paid
+// 4). The settle fixes the RATE, not the total: it buys only what the holder can
+// still spare and his purse covers, so the lot is "up to" and its price is for
+// the full lot. This is the bargain itself, the deal term the scene turns on, not
+// a stat table. An unpriced leg never reaches a cue (projectCarterLeg skips it),
+// so unit is always at least 1 here.
+func carterBuyTerms(qty, unit, price int) string {
+	apiece := "a coin apiece"
+	if unit != 1 {
+		apiece = fmt.Sprintf("%d coins apiece", unit)
+	}
+	return fmt.Sprintf("up to %d of it, at %s, %s for the full lot", qty, apiece, coinsPhrase(price))
 }
 
 // carterLegHolderName names whose shelves a carter leg's goods are off: on a
@@ -660,11 +683,14 @@ type ErrandVisitView struct {
 	// Carter (sim/carter.go): a carter on a SELL leg to this keeper — Peddler-shaped,
 	// with SourceLabel naming whose shelves the goods came off. CarterBuying is the
 	// carter on a BUY leg from this keeper: the engine settles it, so the cue only
-	// says what is happening; LotQty is the lot.
+	// says what is happening; LotQty is the lot, and on a buy leg LotUnit and
+	// LotPrice are what he pays for it (the figures settleCarterBuyLeg uses).
 	Carter       bool
 	CarterBuying bool
 	SourceLabel  string
 	LotQty       int
+	LotUnit      int
+	LotPrice     int
 	// Pack lists a SELLER's actual pack goods (his live inventory), each with the
 	// keeper's own worth reference where one resolves (LLM-647). Sorted by noun for
 	// deterministic render. Empty for a buyer errand or an empty pack.
@@ -755,6 +781,8 @@ func buildErrandVisit(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 			view.LotQty = leg.Qty
 			if leg.Buy {
 				view.CarterBuying = true
+				view.LotUnit = leg.Unit
+				view.LotPrice = leg.Price()
 				return view
 			}
 			view.Carter = true
@@ -930,8 +958,8 @@ func renderErrandVisit(b *strings.Builder, v *ErrandVisitView) {
 	}
 	b.WriteString("## A trader's come to deal\n")
 	if v.CarterBuying {
-		fmt.Fprintf(b, "%s, a carter%s, has come for the %s you've no trade for — %d of it. He counts out the coin himself and takes it off your hands; nothing for you to do but pass the time of day.\n\n",
-			name, origin, sanitizeInline(v.GoodLabel), v.LotQty)
+		fmt.Fprintf(b, "%s, a carter%s, has come for the %s you've no trade for — %s. He counts out the coin himself and takes it off your hands; that lot needs nothing from you but the time of day.\n\n",
+			name, origin, sanitizeInline(v.GoodLabel), carterBuyTerms(v.LotQty, v.LotUnit, v.LotPrice))
 		return
 	}
 	if v.Carter {

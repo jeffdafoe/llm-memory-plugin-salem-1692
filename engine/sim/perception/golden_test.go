@@ -7914,6 +7914,7 @@ func TestWaresWorthCueOnlyInCompanyWithOwnTrade(t *testing.T) {
 			sc.name == "keeper_prices_bale_leftover_iron" || // LLM-646: keeper in company holding off-policy priced stock — held goods ARE own trade now
 			sc.name == "keeper_views_peddler" || // LLM-656: the tavernkeeper in company with the peddler, priced own ale + the stew he cannot yet make
 			sc.name == "holder_views_carter" || // carter: the dairykeeper in company with the carter, priced own milk and cheese
+			sc.name == "holder_views_carter_with_customer" || // LLM-1049: the same dairykeeper with a weaver come to buy as well
 			sc.name == "keeper_views_carter" || // carter: the miller in company with the carter, priced own flour
 			sc.name == "smith_offered_three_shovels_holds_none" || // LLM-1026: producer in company with the buyer, priced own shovels
 			sc.name == "smith_owes_three_shovels_commission" || // LLM-1026: same fixture, after the accept
@@ -7942,6 +7943,7 @@ func TestWholesaleChannelLineOnlyForWholesalerProduce(t *testing.T) {
 			sc.name == "miller_flour_wholesale_earns_nothing" || // LLM-475: the same line, now carrying the maker's own cost
 			sc.name == "miller_offered_parity_swap_for_flour" || // LLM-598: the same miller, weighing a barter offer against that line
 			sc.name == "holder_views_carter" || // carter: the wholesaler dairy pricing its own produce with the carter in company
+			sc.name == "holder_views_carter_with_customer" || // LLM-1049: the same dairy, a weaver in company too
 			sc.name == "keeper_views_carter" // carter: the wholesaler mill, likewise
 		if has := strings.Contains(got, marker); has != want {
 			t.Errorf("scenario %q: wholesale-channel wares line present=%v, want %v", sc.name, has, want)
