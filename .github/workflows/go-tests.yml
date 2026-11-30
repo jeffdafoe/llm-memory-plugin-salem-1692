@@ -41,10 +41,10 @@ jobs:
         timeout-minutes: 20
         steps:
             - name: Checkout repository
-              uses: actions/checkout@v7
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
             - name: Set up Go
-              uses: actions/setup-go@v7
+              uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
               with:
                   # Track the toolchain declared in go.mod rather than pinning a
                   # second copy of the version here that can drift from it.
@@ -60,7 +60,7 @@ jobs:
               # ~/.cache/embedded-postgres/v2 on Linux. Without this the
               # downloads repeat every run. Keyed on go.sum because the
               # module version fixes both the bundle and the supervisor.
-              uses: actions/cache@v6
+              uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
                   path: ~/.cache/embedded-postgres/v2
                   key: embedded-postgres-v2-${{ runner.os }}-${{ hashFiles('engine/go.sum') }}
