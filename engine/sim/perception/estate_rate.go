@@ -11,11 +11,12 @@ import (
 // retired the LLM-557 day's rate this section used to carry). The "## Town rate"
 // section, rendered to the constable only, and only when a keeper stands with him.
 //
-// The keeper has no cue. The engine takes the rate as the constable arrives at the
-// business (sim.collectEstateRateAtStop) and writes the payer's ring line — "You paid
-// Constable Gideon Marsh 16 coins for the rate on your estate" — and relationship
-// fact in the same command, so the payer's scene already says what happened, and
-// there is nothing for him to do about it: no tool, no coin to hand over.
+// The keeper has no section here. The engine takes the rate as the constable arrives
+// at the business (sim.collectEstateRateAtStop) and writes the payer's ring line —
+// "You paid Constable Gideon Marsh 16 coins for the rate on your estate" — and
+// relationship fact in the same command. Her standing line is one sentence under her
+// purse in "## You" (sim.EstateRatePaidLine, LLM-1016), held for the rest of that
+// game-day. There is nothing for her to do about it: no tool, no coin to hand over.
 //
 // The constable does need a line, and this is the only one he has. He is a stateful
 // NPC, so buildRelationships is gated off and he holds no stored view of any

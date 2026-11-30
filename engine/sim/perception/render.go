@@ -1100,6 +1100,14 @@ func renderActor(b *strings.Builder, a ActorView) {
 	default:
 		fmt.Fprintf(b, "Coins in your purse: %d.\n", a.Coins)
 	}
+	// LLM-1016: the day's estate rate, right under the purse it came out of. The
+	// collection happens outside her turn and its ring entry leaves "## What
+	// you've recently done" after 30 minutes; this line holds until the game-day
+	// ends, so a purse tens of coins lighter is never left unexplained.
+	if a.EstateRatePaid != nil {
+		b.WriteString(sim.EstateRatePaidLine(*a.EstateRatePaid))
+		b.WriteString("\n")
+	}
 	// Standing inventory readout (ZBBS-HOME-361): neutral statement of what the
 	// actor holds, so it's aware of its own goods (to eat, to sell, to give)
 	// without being pushed to act — the "consume to eat" nudge stays in the

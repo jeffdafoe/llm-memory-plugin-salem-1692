@@ -1122,6 +1122,7 @@ func buildActorView(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapsho
 		CurrentHuddleID:        a.CurrentHuddleID,
 		Coins:                  a.SpendableCoins(),
 		VisitorTakings:         a.Coins - a.SpendableCoins(),
+		EstateRatePaid:         a.EstateRatePaidToday,
 		Needs:                  needs,
 		NeedThresholds:         snap.NeedThresholds,
 		ActiveDwellCredits:     buildActiveDwellCredits(snap, a),

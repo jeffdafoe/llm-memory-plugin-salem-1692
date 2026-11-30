@@ -1844,6 +1844,15 @@ var perceptionScenarios = []perceptionScenario{
 		build: keeperAloneAtPostOnShift,
 	},
 	{
+		name: "keeper_hours_after_estate_rate",
+		summary: "LLM-1016: Josiah Thorne at his store at 1 pm. The constable's rounds took the estate rate from his " +
+			"purse at 10 am (20 coins of 500), outside his turn. The 'paid' ring entry is in the log but three hours old, " +
+			"so '## What you've recently done' no longer shows it. The purse line in '## You' still states the collection: " +
+			"who collected it, the sum, that it went into the town chest, and that nothing is owed back. Before LLM-1016 " +
+			"a purse 20 coins lighter had no explanation after the first 30 minutes.",
+		build: keeperHoursAfterEstateRate,
+	},
+	{
 		name: "constable_walking_rounds_at_store",
 		summary: "LLM-514: the constable (Gideon Marsh) mid-rounds, having stepped inside the General Store on " +
 			"his circuit of the village's businesses. The golden pins the diegetic rounds self-state cue — " +
@@ -16107,6 +16116,33 @@ func keeperAloneAtPostOnShift() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) 
 			SourceEventID:  1,
 		},
 	}
+	return snap, josiahID, warrants
+}
+
+// keeperHoursAfterEstateRate is keeperAloneAtPostOnShift at 1 pm, three hours
+// after the constable's rounds collected the estate rate at the store (LLM-1016).
+// Josiah held 500, so (500-100)*5% = 20 went into the chest and he holds 480. The
+// payer's ring entry sits in the log at 10 am, outside the 30-minute trail, as it
+// would live; EstateRatePaidToday is what publishedActorSnapshot projects for a
+// collection in the current game-day.
+func keeperHoursAfterEstateRate() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	snap, josiahID, warrants := keeperAloneAtPostOnShift()
+	now := 780 // 13:00
+	snap.LocalMinuteOfDay = &now
+	snap.PublishedAt = time.Date(2026, 11, 30, 13, 0, 0, 0, time.UTC)
+	collected := snap.PublishedAt.Add(-3 * time.Hour)
+	josiah := snap.Actors[josiahID]
+	josiah.Coins = 480
+	josiah.EstateRatePaidToday = &sim.EstateRatePaid{Coins: 20, CollectedBy: "Constable Gideon Marsh", At: collected}
+	snap.ActionLog = []sim.ActionLogEntry{{
+		Seq:              1,
+		ActorID:          josiahID,
+		OccurredAt:       collected,
+		ActionType:       sim.ActionTypePaid,
+		Text:             "the rate on your estate",
+		CounterpartyName: "Constable Gideon Marsh",
+		Amount:           20,
+	}}
 	return snap, josiahID, warrants
 }
 

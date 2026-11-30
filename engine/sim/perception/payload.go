@@ -1546,6 +1546,10 @@ type ActorView struct {
 	// (LLM-644). The purse line renders it as takings bound for home, so the
 	// wallet the model has watched grow doesn't silently vanish from the scene.
 	VisitorTakings int
+	// EstateRatePaid is the day's estate-rate collection from this purse
+	// (LLM-1016, sim.ActorSnapshot.EstateRatePaidToday), nil on any other day.
+	// Rendered right under the purse line it explains.
+	EstateRatePaid *sim.EstateRatePaid
 	Needs          map[sim.NeedKey]int
 
 	// NeedThresholds is the red-tier boundary per need, copied from the

@@ -3165,6 +3165,8 @@ func (w *World) publishedActorSnapshot(a *Actor, now time.Time, ledgerLoopHuddle
 	// LiveBarterHolder computes live. Cheap for everyone who holds no shovel
 	// (FarmUpkeepReserve returns before the object scan).
 	sa.FarmUpkeepReserve = liveFarmUpkeepReserve(w, a)
+	// LLM-1016: the day's estate-rate collection, for the payer's purse line.
+	sa.EstateRatePaidToday = estateRatePaidToday(w, a, now)
 	// LLM-372: project a returner's durable continuity onto the snapshot here
 	// (not in snapshotActor, a *World-less free function) — buildReturnerSnapshot
 	// reads World.RecurringVisitors and needs the wall-clock now for recency.

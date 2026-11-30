@@ -126,7 +126,10 @@ SELECT
     lantern_lit_until,
     lantern_candle_left_seconds,
     farm_tools_worn_qty,
-    farm_tools_worn_at
+    farm_tools_worn_at,
+    estate_rate_paid_coins,
+    estate_rate_paid_by,
+    estate_rate_paid_at
   FROM actor`
 
 // loadAllNeedsSQLA selects every actor_need row. Joined to actors in
@@ -175,7 +178,8 @@ INSERT INTO actor (
     closed_until,
     standing, standing_rank_seen,
     lantern_lit_until, lantern_candle_left_seconds,
-    farm_tools_worn_qty, farm_tools_worn_at
+    farm_tools_worn_qty, farm_tools_worn_at,
+    estate_rate_paid_coins, estate_rate_paid_by, estate_rate_paid_at
 ) VALUES (
     $1, $2, $3, $4,
     $5, $6, $7,
@@ -192,7 +196,8 @@ INSERT INTO actor (
     $33, $34, $35,
     $36, $37,
     $38, $39,
-    $40, $41
+    $40, $41,
+    $42, $43, $44
 )
 ON CONFLICT (id) DO UPDATE SET
     display_name           = EXCLUDED.display_name,
@@ -234,7 +239,10 @@ ON CONFLICT (id) DO UPDATE SET
     lantern_lit_until      = EXCLUDED.lantern_lit_until,
     lantern_candle_left_seconds = EXCLUDED.lantern_candle_left_seconds,
     farm_tools_worn_qty    = EXCLUDED.farm_tools_worn_qty,
-    farm_tools_worn_at     = EXCLUDED.farm_tools_worn_at`
+    farm_tools_worn_at     = EXCLUDED.farm_tools_worn_at,
+    estate_rate_paid_coins = EXCLUDED.estate_rate_paid_coins,
+    estate_rate_paid_by    = EXCLUDED.estate_rate_paid_by,
+    estate_rate_paid_at    = EXCLUDED.estate_rate_paid_at`
 
 // upsertNeedSQLA writes one actor_need row. PK is (actor_id, key)
 // per the table definition — UPSERT inserts new (actor, need)
@@ -589,6 +597,9 @@ func (r *ActorsRepo) LoadAll(ctx context.Context) (map[sim.ActorID]*sim.Actor, e
 			lanternCandleLeft    int
 			farmToolsWornQty     *int
 			farmToolsWornAt      *time.Time
+			estateRatePaidCoins  *int
+			estateRatePaidBy     *string
+			estateRatePaidAt     *time.Time
 		)
 		if err := rows.Scan(
 			&id, &displayName, &currentX, &currentY,
@@ -609,6 +620,7 @@ func (r *ActorsRepo) LoadAll(ctx context.Context) (map[sim.ActorID]*sim.Actor, e
 			&standing, &standingRankSeen,
 			&lanternLitUntil, &lanternCandleLeft,
 			&farmToolsWornQty, &farmToolsWornAt,
+			&estateRatePaidCoins, &estateRatePaidBy, &estateRatePaidAt,
 		); err != nil {
 			return nil, fmt.Errorf("pg actors LoadAll scan: %w", err)
 		}
@@ -691,6 +703,7 @@ func (r *ActorsRepo) LoadAll(ctx context.Context) (map[sim.ActorID]*sim.Actor, e
 			LanternLitUntil:      derefTime(lanternLitUntil),
 			LanternCandleLeft:    time.Duration(lanternCandleLeft) * time.Second,
 			FarmToolsWorn:        farmToolsWornFromSQL(farmToolsWornQty, farmToolsWornAt),
+			EstateRatePaid:       estateRatePaidFromSQL(estateRatePaidCoins, estateRatePaidBy, estateRatePaidAt),
 			ResumeDestination:    resumeDest,
 			Needs:                make(map[sim.NeedKey]int),
 			Inventory:            make(map[sim.ItemKind]int),
@@ -1154,6 +1167,39 @@ func farmToolsWornFromSQL(qty *int, at *time.Time) *sim.FarmToolsWorn {
 		return nil
 	}
 	return &sim.FarmToolsWorn{Qty: *qty, At: *at}
+}
+
+// estateRatePaidCoinsArg / estateRatePaidByArg / estateRatePaidAtArg /
+// estateRatePaidFromSQL map Actor.EstateRatePaid (LLM-1016) to and from the
+// nullable actor.estate_rate_paid_coins / _by / _at columns: no record is NULL
+// in all three. A row with any of them NULL, or a non-positive amount, loads
+// as no record rather than a half-built one.
+func estateRatePaidCoinsArg(p *sim.EstateRatePaid) any {
+	if p == nil {
+		return nil
+	}
+	return p.Coins
+}
+
+func estateRatePaidByArg(p *sim.EstateRatePaid) any {
+	if p == nil {
+		return nil
+	}
+	return p.CollectedBy
+}
+
+func estateRatePaidAtArg(p *sim.EstateRatePaid) any {
+	if p == nil {
+		return nil
+	}
+	return p.At
+}
+
+func estateRatePaidFromSQL(coins *int, by *string, at *time.Time) *sim.EstateRatePaid {
+	if coins == nil || by == nil || at == nil || *coins <= 0 {
+		return nil
+	}
+	return &sim.EstateRatePaid{Coins: *coins, CollectedBy: *by, At: *at}
 }
 
 // loadAllRoomAccess reads every room_access row and attaches it to the
@@ -1712,6 +1758,9 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 			int(a.LanternCandleLeft/time.Second),         // $39 lantern_candle_left_seconds (LLM-846)
 			farmToolsWornQtyArg(a.FarmToolsWorn),         // $40 farm_tools_worn_qty (LLM-1005)
 			farmToolsWornAtArg(a.FarmToolsWorn),          // $41 farm_tools_worn_at (LLM-1005)
+			estateRatePaidCoinsArg(a.EstateRatePaid),     // $42 estate_rate_paid_coins (LLM-1016)
+			estateRatePaidByArg(a.EstateRatePaid),        // $43 estate_rate_paid_by (LLM-1016)
+			estateRatePaidAtArg(a.EstateRatePaid),        // $44 estate_rate_paid_at (LLM-1016)
 		); err != nil {
 			return fmt.Errorf("pg actors SaveSnapshot: upsert actor id=%s: %w", a.ID, err)
 		}

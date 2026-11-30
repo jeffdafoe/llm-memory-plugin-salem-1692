@@ -153,6 +153,11 @@ func TestIntegration_EstateRate_ReloadedWorldRefusesASecondCollectionToday(t *te
 	if stamp := loaded.Actors[payerID].EstateRateAssessedAt; stamp == nil || !stamp.Equal(morning) {
 		t.Fatalf("reloaded stamp = %v, want %v", stamp, morning)
 	}
+	// LLM-1016: the payer's purse line survives the same restart, beside the coin
+	// it explains.
+	if p := loaded.Actors[payerID].EstateRatePaid; p == nil || p.Coins != 38 || p.CollectedBy != "Constable Gideon Marsh" || !p.At.Equal(morning) {
+		t.Fatalf("reloaded EstateRatePaid = %+v, want 38 by Constable Gideon Marsh at %v", p, morning)
+	}
 	loaded.Settings.Location = time.UTC
 	loaded.VillageObjects = mill()
 	loaded.Actors[payerID].InsideStructureID = millID // back at his post for the afternoon round
@@ -196,6 +201,36 @@ func TestIntegration_EstateRate_ReloadedWorldRefusesASecondCollectionToday(t *te
 	}
 	if loaded.Actors[payerID].Coins != 826-36 || loaded.Environment.TownChest != 38+36 {
 		t.Errorf("next day on the reloaded world: Joseph %d, chest %d; want 790 / 74", loaded.Actors[payerID].Coins, loaded.Environment.TownChest)
+	}
+
+	// LLM-1016: a later assessment that takes nothing (119 coins: 19 over the
+	// floor, 5% rounds down to 0) clears the payer's record, and the cleared
+	// record survives a checkpoint as no record. The next day's collection must
+	// have left a record first, or the nil checks below prove nothing.
+	if p := loaded.Actors[payerID].EstateRatePaid; p == nil || p.Coins != 36 {
+		t.Fatalf("EstateRatePaid after the next day's collection = %+v, want 36 coins", p)
+	}
+	loaded.Actors[payerID].Coins = 119
+	if _, err := sim.CollectEstateRate(constableID, millID, morning.Add(48*time.Hour)).Fn(loaded); err != nil {
+		t.Fatalf("CollectEstateRate (zero due): %v", err)
+	}
+	if p := loaded.Actors[payerID].EstateRatePaid; p != nil {
+		t.Fatalf("EstateRatePaid after a zero-due assessment = %+v, want nil", p)
+	}
+	loaded.VillageObjects = nil
+	loaded.Actors[payerID].InsideStructureID = ""
+	if err := SaveWorld(ctx, repo, loaded.BuildCheckpointSnapshot()); err != nil {
+		t.Fatalf("SaveWorld (after zero due): %v", err)
+	}
+	again, err := LoadWorld(ctx, repo, true /*requireAllImpl*/)
+	if err != nil {
+		t.Fatalf("LoadWorld (after zero due): %v", err)
+	}
+	if p := again.Actors[payerID].EstateRatePaid; p != nil {
+		t.Errorf("reloaded EstateRatePaid after a zero-due assessment = %+v, want nil", p)
+	}
+	if stamp := again.Actors[payerID].EstateRateAssessedAt; stamp == nil || !stamp.Equal(morning.Add(48*time.Hour)) {
+		t.Errorf("reloaded stamp after a zero-due assessment = %v, want %v", stamp, morning.Add(48*time.Hour))
 	}
 }
 

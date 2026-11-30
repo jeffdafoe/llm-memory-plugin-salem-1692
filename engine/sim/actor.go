@@ -1003,6 +1003,13 @@ type Actor struct {
 	// nil = never assessed.
 	EstateRateAssessedAt *time.Time
 
+	// EstateRatePaid is the last collection taken from this purse (LLM-1016,
+	// estate_rate.go): the payer's standing line under "## You" for the rest of
+	// that game-day. Replaced at every assessment, cleared when nothing was due;
+	// checkpointed (actor.estate_rate_paid_coins / _by / _at) with the coin it
+	// explains. nil = no collection on record.
+	EstateRatePaid *EstateRatePaid
+
 	// LaborID is the accepted labor offer the worker is currently committed to
 	// (LLM-26), or LaborID(0) when not on a job. The AUTHORITATIVE per-actor
 	// ownership key: set by AcceptWork to the offer's id, cleared by the
@@ -1675,6 +1682,7 @@ func CloneActor(a *Actor) *Actor {
 		fw := *a.FarmToolsWorn
 		cp.FarmToolsWorn = &fw
 	}
+	cp.EstateRatePaid = copyEstateRatePaid(a.EstateRatePaid)
 	if a.LastTirednessRecoveryAt != nil {
 		t := *a.LastTirednessRecoveryAt
 		cp.LastTirednessRecoveryAt = &t
@@ -2181,6 +2189,12 @@ type ActorSnapshot struct {
 	// FarmToolsWorn mirrors the live Actor's last upkeep loss (LLM-1005) for the
 	// `## Farm upkeep` cue. Value-copied at snapshot time. See Actor.FarmToolsWorn.
 	FarmToolsWorn *FarmToolsWorn
+
+	// EstateRatePaidToday is the live Actor's EstateRatePaid while it is still
+	// the current game-day's (LLM-1016), projected in publishedActorSnapshot
+	// (estateRatePaidToday) because the day boundary needs the world's location
+	// and rotation time. nil on any other day, and for anyone not collected from.
+	EstateRatePaidToday *EstateRatePaid
 
 	// FarmUpkeepReserve is how many held shovels the farm-upkeep obligation
 	// claims (LLM-1005, FarmUpkeepReserve), projected in publishedActorSnapshot
