@@ -393,35 +393,12 @@ func Pay(buyerID ActorID, recipientName string, amount int, forText string, at t
 //     non-deterministically. Money-transfer paths must not be ambiguous;
 //     village-scale data has unique display names so this is currently
 //     theoretical, but the cost of guarding is zero.
+//
+// The match itself is matchPersonByName: an exact DisplayName first, then a
+// co-present visitor's personal name ("Daniel Holcomb" for "Daniel Holcomb
+// the carter", LLM-1050).
 func findHuddlePeerByDisplayName(w *World, buyerID ActorID, huddleID HuddleID, name string) (ActorID, bool, bool) {
-	target := strings.TrimSpace(name)
-	if target == "" {
-		return "", false, false
-	}
-	members, ok := w.actorsByHuddle[huddleID]
-	if !ok {
-		return "", false, false
-	}
-	var found ActorID
-	for peerID := range members {
-		if peerID == buyerID {
-			continue
-		}
-		peer, ok := w.Actors[peerID]
-		if !ok {
-			continue
-		}
-		if strings.EqualFold(peer.DisplayName, target) {
-			if found != "" {
-				return "", false, true
-			}
-			found = peerID
-		}
-	}
-	if found == "" {
-		return "", false, false
-	}
-	return found, true, false
+	return matchPersonByName(w, huddleMemberIDs(w, huddleID, buyerID), name)
 }
 
 // findHuddlePeerByWorkplaceName resolves a building/structure name to the

@@ -569,8 +569,9 @@ func resolveSellerScene(w *World, huddleID HuddleID) (SceneID, bool) {
 }
 
 // resolveQuoteTargetBuyer walks every actor in every huddle the scene
-// observes, looking for a single case-insensitive DisplayName match
-// against name. Excludes the seller (you can't target-quote yourself).
+// observes, looking for a single name match against name (matchPersonByName:
+// exact DisplayName first, then a visitor's personal name, LLM-1050).
+// Excludes the seller (you can't target-quote yourself).
 // Ambiguity → reject, missing → reject — same rules as
 // findHuddlePeerByDisplayName.
 func resolveQuoteTargetBuyer(w *World, sellerID ActorID, scene *Scene, name string) (ActorID, error) {
@@ -578,35 +579,18 @@ func resolveQuoteTargetBuyer(w *World, sellerID ActorID, scene *Scene, name stri
 	if target == "" {
 		return "", errors.New("target_buyer is empty after trim")
 	}
-	var found ActorID
-	seen := make(map[ActorID]struct{})
+	// No dedupe needed: an actor listed under two observed huddles (index
+	// drift) still counts as one match in matchPersonPass.
+	var candidates []ActorID
 	for huddleID := range scene.Huddles {
-		members, ok := w.actorsByHuddle[huddleID]
-		if !ok {
-			continue
-		}
-		for actorID := range members {
-			if actorID == sellerID {
-				continue
-			}
-			if _, dup := seen[actorID]; dup {
-				continue
-			}
-			seen[actorID] = struct{}{}
-			actor, ok := w.Actors[actorID]
-			if !ok {
-				continue
-			}
-			if strings.EqualFold(actor.DisplayName, target) {
-				if found != "" {
-					return "", fmt.Errorf(
-						"more than one person named %q is in this scene — use a unique full name before quoting.",
-						target,
-					)
-				}
-				found = actorID
-			}
-		}
+		candidates = append(candidates, huddleMemberIDs(w, huddleID, sellerID)...)
+	}
+	found, _, ambiguous := matchPersonByName(w, candidates, target)
+	if ambiguous {
+		return "", fmt.Errorf(
+			"more than one person named %q is in this scene — use a unique full name before quoting.",
+			target,
+		)
 	}
 	if found == "" {
 		return "", fmt.Errorf(
@@ -632,12 +616,14 @@ func resolveQuoteConsumers(w *World, seller *Actor, names []string) ([]ActorID, 
 	if len(names) == 0 {
 		return nil, nil
 	}
-	members, ok := w.actorsByHuddle[seller.CurrentHuddleID]
-	if !ok {
+	if _, ok := w.actorsByHuddle[seller.CurrentHuddleID]; !ok {
 		return nil, errors.New(
 			"consumers can only be specified within an active huddle.",
 		)
 	}
+	// The seller stays in the candidates so naming yourself resolves and then
+	// gets the specific "seller can't be a consumer" reject below.
+	candidates := huddleMemberIDs(w, seller.CurrentHuddleID, "")
 	resolved := make([]ActorID, 0, len(names))
 	seen := make(map[ActorID]struct{}, len(names))
 	for _, raw := range names {
@@ -645,21 +631,12 @@ func resolveQuoteConsumers(w *World, seller *Actor, names []string) ([]ActorID, 
 		if target == "" {
 			return nil, errors.New("consumer name is empty after trim — every consumer must have a name.")
 		}
-		var found ActorID
-		for peerID := range members {
-			peer, ok := w.Actors[peerID]
-			if !ok {
-				continue
-			}
-			if strings.EqualFold(peer.DisplayName, target) {
-				if found != "" {
-					return nil, fmt.Errorf(
-						"more than one person named %q is in this conversation — use a unique full name.",
-						target,
-					)
-				}
-				found = peerID
-			}
+		found, _, ambiguous := matchPersonByName(w, candidates, target)
+		if ambiguous {
+			return nil, fmt.Errorf(
+				"more than one person named %q is in this conversation — use a unique full name.",
+				target,
+			)
 		}
 		if found == "" {
 			return nil, fmt.Errorf(
