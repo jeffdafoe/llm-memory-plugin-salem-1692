@@ -31,7 +31,7 @@ jobs:
         runs-on: ubuntu-latest
         steps:
             - name: Checkout repository
-              uses: actions/checkout@v7
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
             - name: Install runtime dependencies
               # Headless Godot loads a font (the activity marker), so make the
@@ -44,7 +44,7 @@ jobs:
               # download a hard dependency for merging once this job is a
               # required check. The key carries the version, so a Godot bump
               # is a new key and a fresh download rather than a stale hit.
-              uses: actions/cache@v6
+              uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
                   path: ~/.cache/godot-download
                   key: godot-${{ runner.os }}-4.7.2-stable
