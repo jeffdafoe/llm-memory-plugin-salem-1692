@@ -132,4 +132,6 @@ For local development with hot-reload workflows, see the platform-specific guide
 
 ## License
 
+Copyright (C) 2026 Jeff Dafoe
+
 AGPL-3.0 - See LICENSE file for details.
