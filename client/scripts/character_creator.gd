@@ -37,9 +37,9 @@ const COLOR_SWATCH_RING = Color(0.95, 0.85, 0.55, 1.0)
 const LOCKED_SWATCH_ALPHA := 0.3
 ## A row's choice the player does not hold yet (LLM-727).
 const COLOR_TO_BUY = Color(0.95, 0.72, 0.35, 1.0)
-## The draw scale of a farmer in the village (the engine's farmer sprite
-## render_scale); the camera zoom multiplies it.
-const VILLAGE_RENDER_SCALE := 2.0
+## The draw scale of a villager in the village (the render_scale the engine
+## gives an outfit, sim.NewOutfitSprite); the camera zoom multiplies it.
+const VILLAGE_RENDER_SCALE := 1.0
 ## Buy states with an offer still before a seller.
 const OPEN_BUY_STATES := ["sending", "waiting", "countered"]
 ## Buy lines shown before the list scrolls, and the gap between lines.
@@ -818,19 +818,21 @@ func _buy_failed(good: String, message: String) -> void:
 
 # --- preview ----------------------------------------------------------------
 
-## Integer preview scale (pixel art): 4 on a tall window, 3 on a short one.
+## Integer preview scale (pixel art): 2 on a tall window, 1 on a short one.
+## The rig's 128 px cell is drawn at 1 in the village, so 2 is twice village
+## size with the camera at 1.
 func _preview_scale() -> int:
-    return 4 if get_viewport_rect().size.y >= 640 else 3
+    return 2 if get_viewport_rect().size.y >= 640 else 1
 
 func _size_preview() -> void:
-    var cell := FarmerRig.CELL_SIZE * _preview_scale()
+    var cell := SalemRig.CELL_SIZE * _preview_scale()
     _preview_box.custom_minimum_size = Vector2(cell * 0.75, cell * 0.75)
     if _doll != null:
         _doll.scale = Vector2.ONE * _preview_scale()
     var village := _village_scale()
     _village_box.visible = village > 0.0
     _village_caption.visible = village > 0.0
-    var village_cell := FarmerRig.CELL_SIZE * village
+    var village_cell := SalemRig.CELL_SIZE * village
     _village_box.custom_minimum_size = Vector2(cell * 0.75, village_cell * 0.75)
     if _village_doll != null:
         _village_doll.scale = Vector2.ONE * _village_doll_scale()
@@ -857,12 +859,16 @@ func _place_doll() -> void:
     _place_in(_doll, _preview_box, float(_preview_scale()))
     _place_in(_village_doll, _village_box, _village_scale())
 
-## The figure stands in the middle of the cell; crop the empty rows around it.
+## Centre the figure in the box, which crops the empty rows around it: the
+## figure spans the cell from HEAD_ROOM (a hat's top) down to the feet on
+## GROUND, a little above the cell's middle.
 func _place_in(doll: FarmerDoll, box: Control, s: float) -> void:
     if doll == null:
         return
-    var cell := FarmerRig.CELL_SIZE * s
-    doll.position = Vector2((box.size.x - cell) / 2.0, (box.size.y - cell) / 2.0 - 2.0 * s)
+    var cell := SalemRig.CELL_SIZE * s
+    var figure_middle := (SalemRig.HEAD_ROOM + SalemRig.GROUND.y) / 2.0
+    var lift := (SalemRig.CELL_SIZE / 2.0 - figure_middle) * s
+    doll.position = Vector2((box.size.x - cell) / 2.0, (box.size.y - cell) / 2.0 + lift)
 
 func _rebuild_preview() -> void:
     _preview_gen += 1
@@ -961,7 +967,7 @@ func _on_create_done(result: int, code: int, _headers: PackedStringArray, _body:
     _send_outfit(character_name)
 
 func _send_outfit(character_name: String) -> void:
-    var layers := FarmerOutfit.compose(_wardrobe, _picks, true)
+    var layers := FarmerOutfit.compose(_wardrobe, _picks)
     if not _post("/api/village/pc/outfit", JSON.stringify({"layers": layers}), _on_outfit_done.bind(character_name, layers)):
         _fail("The village did not answer. Try again.")
 

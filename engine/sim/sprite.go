@@ -59,9 +59,11 @@ type Sprite struct {
 	AnchorY float64
 
 	// Rig names a paper-doll animation table the client owns (npc_sprite.rig,
-	// LLM-691): "farmer_base" is the Mana Seed farmer, drawn as a stack of
-	// layer sheets that all share one cell layout. Empty for a classic
-	// one-sheet sprite, which animates from Animations instead.
+	// LLM-691): a stack of layer sheets that all share one cell layout.
+	// "salem_base" is our own rig (LLM-966), which every outfit is drawn on;
+	// "farmer_base", the Mana Seed farmer it replaced, is left in the client
+	// until LLM-966's cleanup slice. Empty for a classic one-sheet sprite,
+	// which animates from Animations instead.
 	Rig string
 
 	// Layers is the rig sprite's outfit (npc_sprite.layers jsonb): a JSON

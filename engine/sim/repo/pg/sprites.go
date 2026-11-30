@@ -209,10 +209,12 @@ func (r *SpritesRepo) attachAnimations(ctx context.Context, sprites map[sim.Spri
 // upsertRigSpriteSQL writes one paper-doll sprite row (LLM-691) — a player's
 // outfit from the character creator, or a villager's from the editor. The id
 // is fixed per actor (sim.OutfitSpriteID), so a re-save updates the same row.
-// A rig sprite has no npc_sprite_animation rows and no behaviors.
+// A rig sprite has no npc_sprite_animation rows and no behaviors. The feet
+// line is the rig's (LLM-966): a row moved off the farmer base keeps none of
+// its old 0.9.
 const upsertRigSpriteSQL = `
-INSERT INTO npc_sprite (id, name, sheet, frame_width, frame_height, pack_id, behaviors, render_scale, rig, layers)
-VALUES ($1::uuid, $2, $3, $4, $5, $6, '[]', $7, $8, $9::jsonb)
+INSERT INTO npc_sprite (id, name, sheet, frame_width, frame_height, pack_id, behaviors, render_scale, anchor_y, rig, layers)
+VALUES ($1::uuid, $2, $3, $4, $5, $6, '[]', $7, $8, $9, $10::jsonb)
 ON CONFLICT (id) DO UPDATE
    SET name = EXCLUDED.name,
        sheet = EXCLUDED.sheet,
@@ -220,6 +222,7 @@ ON CONFLICT (id) DO UPDATE
        frame_height = EXCLUDED.frame_height,
        pack_id = EXCLUDED.pack_id,
        render_scale = EXCLUDED.render_scale,
+       anchor_y = EXCLUDED.anchor_y,
        rig = EXCLUDED.rig,
        layers = EXCLUDED.layers`
 
@@ -231,7 +234,7 @@ func (r *SpritesRepo) UpsertRigSprite(ctx context.Context, sp *sim.Sprite) error
 		return fmt.Errorf("pg sprites UpsertRigSprite: not a rig sprite")
 	}
 	if _, err := r.pool.Exec(ctx, upsertRigSpriteSQL, string(sp.ID), sp.Name, sp.Sheet,
-		sp.FrameWidth, sp.FrameHeight, sp.PackID, sp.RenderScale, sp.Rig, string(sp.Layers)); err != nil {
+		sp.FrameWidth, sp.FrameHeight, sp.PackID, sp.RenderScale, sp.AnchorY, sp.Rig, string(sp.Layers)); err != nil {
 		return fmt.Errorf("pg sprites UpsertRigSprite: exec: %w", err)
 	}
 	return nil

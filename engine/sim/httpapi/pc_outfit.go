@@ -15,7 +15,7 @@ import (
 //
 //	POST /api/village/pc/wardrobe        — what may be worn, and what the caller
 //	                                        holds of it (sim.PCWardrobe).
-//	POST /api/village/pc/outfit          — dress the caller's PC in a farmer_base
+//	POST /api/village/pc/outfit          — dress the caller's PC in a salem_base
 //	                                        layer list composed from that wardrobe.
 //	POST /api/village/admin/npc/outfit    — dress a villager the same way, from
 //	                                        the editor's Dress… button.

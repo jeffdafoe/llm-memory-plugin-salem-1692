@@ -1,11 +1,12 @@
 class_name FarmerOutfit
 ## The character creator's outfit model (LLM-691): turns picks from the
-## engine's wardrobe (POST /api/village/pc/wardrobe) into a farmer_base layer
-## list for FarmerDoll and POST /api/village/pc/outfit, and reads a saved
-## layer list back into picks. The engine validates what is allowed; this file
-## owns how the picks compose — body first, a cloak's back half behind it,
-## then the front layers in the pack's layer order, the curved figure's
-## variant sheets, and a hat that covers the head leaving the hair out.
+## engine's wardrobe (POST /api/village/pc/wardrobe) into a layer list for
+## FarmerDoll and POST /api/village/pc/outfit, and reads a saved layer list
+## back into picks. The wardrobe is our own rig, salem_base (LLM-966). The
+## engine validates what is allowed; this file owns how the picks compose —
+## body first, a cloak's back half behind it, then the front layers in the
+## rig's layer order, the curved figure's variant sheets, and each item's
+## fixed ramps (an iron buckle) beside the colours the player picked.
 ##
 ## Picks: {"figure": "straight" | "curved",
 ##         "items": {category: {"item": item_id, "ramps": {slot: index}}}}
@@ -107,24 +108,15 @@ static func without_locked(wardrobe: Dictionary, picks: Dictionary) -> Dictionar
         out["items"][category] = {"item": pick.get("item", ""), "ramps": ramps}
     return out
 
-## The farmer_base layer list for picks. A hat that covers the head leaves the
-## hair out, unless keep_covered_hair: a player's save keeps it, so the hair
-## shows again if the engine takes the hat off a player who no longer holds it
-## (LLM-710).
-static func compose(wardrobe: Dictionary, picks: Dictionary, keep_covered_hair := false) -> Array:
+## The layer list for picks.
+static func compose(wardrobe: Dictionary, picks: Dictionary) -> Array:
     var by_id := items_by_id(wardrobe)
     var curved: bool = str(picks.get("figure", STRAIGHT)) == CURVED
     var chosen: Dictionary = picks.get("items", {})
-    var hides_hair := false
-    if chosen.has("head"):
-        var hat: Dictionary = by_id.get(str(chosen["head"].get("item", "")), {})
-        hides_hair = bool(hat.get("hides_hair", false))
     var body: Array = []
     var behind: Array = []
     var front: Array = []
     for category in chosen:
-        if category == "hair" and hides_hair and not keep_covered_hair:
-            continue
         var pick: Dictionary = chosen[category]
         var item: Dictionary = by_id.get(str(pick.get("item", "")), {})
         if item.is_empty():
@@ -132,6 +124,10 @@ static func compose(wardrobe: Dictionary, picks: Dictionary, keep_covered_hair :
         var ramps := {}
         for slot in item.get("slots", []):
             ramps[str(slot)] = int(pick.get("ramps", {}).get(slot, 0))
+        var fixed = item.get("fixed", {})
+        if fixed is Dictionary:
+            for slot in fixed:
+                ramps[str(slot)] = int(fixed[slot])
         for layer in item.get("layers", []):
             var sheet := str(layer.get("sheet", ""))
             var curved_sheet := str(layer.get("curved", ""))
@@ -152,45 +148,80 @@ static func compose(wardrobe: Dictionary, picks: Dictionary, keep_covered_hair :
     return body + behind + front
 
 ## Picks read back from a saved layer list; layers the wardrobe does not know
-## are dropped. Ramps come from the first layer of each item.
+## are dropped. Ramps come from the first layer of each item. A sheet can be
+## drawn by more than one item (a cloak's, by the cloak and by the cloak and
+## cape), so each category is read as the item whose layers are exactly the
+## sheets worn there, as the engine reads it (sim.resolveOutfit). A category
+## that is no whole item (half a cloak) is read as worn with nothing.
 static func decompose(wardrobe: Dictionary, layers: Array) -> Dictionary:
-    var by_sheet := {}
+    var known := {}
     for item in wardrobe.get("items", []):
         if not (item is Dictionary):
             continue
         for layer in item.get("layers", []):
-            by_sheet[str(layer.get("sheet", ""))] = {"item": item, "curved": false}
+            known[str(layer.get("sheet", ""))] = {"category": str(item.get("category", "")), "curved": false}
             if str(layer.get("curved", "")) != "":
-                by_sheet[str(layer.get("curved", ""))] = {"item": item, "curved": true}
+                known[str(layer.get("curved", ""))] = {"category": str(item.get("category", "")), "curved": true}
     var picks := {"figure": STRAIGHT, "items": {}}
+    # Per category, the worn specs in list order.
+    var worn := {}
     for spec in layers:
         if not (spec is Dictionary):
             continue
-        var hit: Dictionary = by_sheet.get(str(spec.get("sheet", "")), {})
+        var hit: Dictionary = known.get(str(spec.get("sheet", "")), {})
         if hit.is_empty():
             continue
-        var item: Dictionary = hit["item"]
         if hit["curved"]:
             picks["figure"] = CURVED
-        var category := str(item.get("category", ""))
-        if picks["items"].has(category):
+        if not worn.has(hit["category"]):
+            worn[hit["category"]] = []
+        worn[hit["category"]].append(spec)
+    for category in worn:
+        var item := _item_wearing(wardrobe, category, worn[category])
+        if item.is_empty():
             continue
         var ramps := {}
-        var saved = spec.get("ramps", {})
+        var saved = worn[category][0].get("ramps", {})
         for slot in item.get("slots", []):
             ramps[str(slot)] = int(saved.get(slot, 0)) if saved is Dictionary else 0
         picks["items"][category] = {"item": str(item.get("id", "")), "ramps": ramps}
     return picks
 
-## A plain first outfit from the free starter pieces: linen shirt, brown
-## breeches, dark shoes, brown hair. A colour the player may not wear falls
-## back to the first one they may.
+## The item of category whose layers are exactly the sheets of specs, else {}.
+static func _item_wearing(wardrobe: Dictionary, category: String, specs: Array) -> Dictionary:
+    for item in items_in(wardrobe, category):
+        var covered := {}
+        var draws_all := true
+        for spec in specs:
+            var index := _layer_index(item, str(spec.get("sheet", "")))
+            if index < 0:
+                draws_all = false
+                break
+            covered[index] = true
+        if not draws_all:
+            continue
+        if covered.size() == item.get("layers", []).size():
+            return item
+    return {}
+
+## The index of the item's layer drawn by sheet (either figure's), or -1.
+static func _layer_index(item: Dictionary, sheet: String) -> int:
+    var layers: Array = item.get("layers", [])
+    for i in layers.size():
+        var layer: Dictionary = layers[i]
+        if str(layer.get("sheet", "")) == sheet or (str(layer.get("curved", "")) != "" and str(layer.get("curved", "")) == sheet):
+            return i
+    return -1
+
+## A plain first outfit from the free starter pieces: undyed linen shirt,
+## brown breeches, dark brown shoes, brown hair. A colour the player may not
+## wear falls back to the first one they may.
 const DEFAULT_OUTFIT := [
     ["body", "human", {"skin": 0}],
-    ["hair", "dapper", {"hair": 37}],
-    ["shirt", "longshirt", {"c3": 0}],
-    ["lower", "longpants", {"c3": 32}],
-    ["feet", "shoes", {"c3": 3}],
+    ["hair", "collar", {"hair": 37}],
+    ["shirt", "shirt", {"c4": 25}],
+    ["lower", "breeches", {"c3": 32}],
+    ["feet", "shoes", {"c4": 37}],
 ]
 
 static func default_picks(wardrobe: Dictionary) -> Dictionary:
@@ -219,7 +250,7 @@ static func first_colours(wardrobe: Dictionary, item: Dictionary) -> Dictionary:
 
 ## How likely a random outfit wears each optional category.
 const WEAR_CHANCE := {
-    "hair": 0.9, "head": 0.4, "shirt": 0.9, "over": 0.4, "neck": 0.25, "face": 0.1,
+    "hair": 0.9, "head": 0.4, "shirt": 0.9, "over": 0.4, "belt": 0.3, "neck": 0.25, "face": 0.1,
     "lower": 1.0, "legs": 0.5, "feet": 0.9, "hands": 0.15,
 }
 
@@ -242,11 +273,12 @@ static func random_picks(wardrobe: Dictionary, rng: RandomNumberGenerator) -> Di
         picks["items"][id] = {"item": str(item.get("id", "")), "ramps": ramps}
     return picks
 
-## A FarmerDoll sprite payload for a layer list, for the creator's preview.
+## A FarmerDoll sprite payload for a layer list, for the creator's preview:
+## the salem_base rig, as the engine saves an outfit (sim.NewOutfitSprite).
 static func preview_sprite(layers: Array) -> Dictionary:
     return {
-        "rig": FarmerDoll.RIG,
+        "rig": SalemRig.RIG,
         "layers": layers,
-        "frame_width": FarmerRig.CELL_SIZE,
-        "frame_height": FarmerRig.CELL_SIZE,
+        "frame_width": SalemRig.CELL_SIZE,
+        "frame_height": SalemRig.CELL_SIZE,
     }
