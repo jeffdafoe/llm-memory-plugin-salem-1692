@@ -1334,6 +1334,20 @@ type Actor struct {
 	// Unexported; ephemeral — wiped on LoadWorld.
 	recentlyConsumedSourceKeys map[WarrantSourceKey]time.Time
 
+	// Notices is the actor's pending change notices, oldest first (LLM-1012,
+	// change_notice.go): changes made to the actor outside its own turn,
+	// held until a turn that showed them answers. Deliberately apart from the
+	// warrant cycle — clearWarrant, the MaxWarrantAge eviction and
+	// resetReactorStateOnLoad never touch it, so a notice survives sleep and
+	// shelving. In memory only (not checkpointed): a restart loses pending
+	// notices. Never mutated in place; RecordChangeNotice and
+	// acknowledgeNotices replace the slice.
+	Notices []ChangeNotice
+
+	// NoticeOverflow is the "more happened" marker for notices the count
+	// bound dropped (LLM-1012). Zero value = none. In memory only.
+	NoticeOverflow NoticeOverflow
+
 	// awaitingReplyFrom is this actor's turn-state as a SPEAKER: for each
 	// peer it has addressed and is awaiting a reply from, the wall-clock
 	// time it last addressed them. The single authoritative directed edge
@@ -1750,6 +1764,7 @@ func CloneActor(a *Actor) *Actor {
 			cp.recentlyConsumedSourceKeys[k] = v
 		}
 	}
+	cp.Notices = cloneNotices(a.Notices)
 	if a.awaitingReplyFrom != nil {
 		cp.awaitingReplyFrom = make(map[ActorID]time.Time, len(a.awaitingReplyFrom))
 		for k, v := range a.awaitingReplyFrom {
@@ -2196,6 +2211,12 @@ type ActorSnapshot struct {
 	// and rotation time. nil on any other day, and for anyone not collected from.
 	EstateRatePaidToday *EstateRatePaid
 
+	// Notices and NoticeOverflow mirror the live Actor's notice inbox
+	// (LLM-1012), copied at snapshot time. Perception renders them and returns
+	// the ids it wrote, which CompleteReactorTick acknowledges.
+	Notices        []ChangeNotice
+	NoticeOverflow NoticeOverflow
+
 	// FarmUpkeepReserve is how many held shovels the farm-upkeep obligation
 	// claims (LLM-1005, FarmUpkeepReserve), projected in publishedActorSnapshot
 	// because it needs the village objects and the upkeep settings. Read by
@@ -2328,6 +2349,7 @@ func CloneActorSnapshot(s *ActorSnapshot) *ActorSnapshot {
 	if s.Narrative != nil {
 		cp.Narrative = cloneNarrativeState(s.Narrative)
 	}
+	cp.Notices = cloneNotices(s.Notices)
 	if s.VisitorState != nil {
 		cp.VisitorState = cloneVisitorState(s.VisitorState)
 	}

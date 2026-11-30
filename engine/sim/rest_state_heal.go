@@ -1,5 +1,7 @@
 package sim
 
+import "time"
+
 // rest_state_heal.go — ZBBS-HOME-410. Keeps an actor's rest MACRO-STATE
 // (StateResting / StateSleeping) coupled to a live rest WINDOW (BreakUntil /
 // SleepingUntil), and recovers actors where the two have drifted apart.
@@ -47,13 +49,17 @@ package sim
 // that somehow held both windows lands fully idle with neither window. The order
 // is load-bearing: wakeNPC must run last so its State=idle wins over endBreak's
 // SleepingUntil-guarded (skipped) reset. TestEndRestState_DualWindow locks this.
-func endRestState(w *World, a *Actor) {
+func endRestState(w *World, a *Actor, now time.Time) {
 	if a.BreakUntil != nil || a.State == StateResting {
 		endBreak(w, a)
 	}
 	if a.SleepingUntil != nil || a.State == StateSleeping {
-		wakeNPC(w, a)
+		wakeNPC(w, a, now)
 	}
+	// LLM-1012: a break ended here (a heal or a reset) is a shelve ending like
+	// the sweep's, so pending notices ask for a turn. wakeNPC already asked when
+	// it ran; the request is one per cycle, so asking twice is harmless.
+	requestNoticeTurn(w, a, now)
 }
 
 // ClearRestForReset un-parks an actor whose tiredness was just zeroed (the
@@ -66,7 +72,7 @@ func endRestState(w *World, a *Actor) {
 // stuck agent), matching the pre-HOME-410 behavior. Runs on the world goroutine.
 func ClearRestForReset(w *World, a *Actor) {
 	if isAgentNPC(a) {
-		endRestState(w, a)
+		endRestState(w, a, time.Now().UTC())
 		return
 	}
 	a.BreakUntil = nil
@@ -92,7 +98,7 @@ func HealOrphanedRestStates() Command {
 				orphanResting := a.State == StateResting && a.BreakUntil == nil
 				orphanSleeping := a.State == StateSleeping && a.SleepingUntil == nil
 				if orphanResting || orphanSleeping {
-					endRestState(w, a)
+					endRestState(w, a, time.Now().UTC())
 					healed++
 				}
 			}

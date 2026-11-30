@@ -212,7 +212,7 @@ func MoveActor(actorID ActorID, dest MoveDestination, leaveHuddleFirst bool, now
 			// leaves the sleeper undisturbed. PCs have their own input-wake
 			// on the /pc routes; decoratives never receive MoveActor.
 			if isAgentNPC(actor) && actor.SleepingUntil != nil {
-				wakeNPC(w, actor)
+				wakeNPC(w, actor, now)
 			}
 
 			// LLM-69: land a finished-but-not-yet-swept window FIRST, so a move in

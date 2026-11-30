@@ -92,6 +92,7 @@ const (
 	WarrantKindCourtRuled         WarrantKind = "court_ruled"          // the magistrates ruled on a matter the recipient is party to or brought — the matter reads as closed (LLM-695)
 	WarrantKindOrderLapsed        WarrantKind = "order_lapsed"         // a Ready order expired undelivered — each party reads the refund or the forfeited deposit (LLM-993)
 	WarrantKindLaborUnpaid        WarrantKind = "labor_unpaid"         // a finished job the employer could not pay at the completion sweep — the worker reads the wage as unpaid, the employer as owed and not paid (LLM-1014)
+	WarrantKindChangeNotice       WarrantKind = "change_notice"        // the actor's notice inbox holds a change made outside its turn — asks for a turn; the content renders from the inbox, not the warrant (LLM-1012)
 )
 
 // WarrantReason is the marker interface for kind-specific warrant payloads.
@@ -461,6 +462,17 @@ type LaborUnpaidWarrantReason struct {
 func (LaborUnpaidWarrantReason) isWarrantReason()             {}
 func (LaborUnpaidWarrantReason) Kind() WarrantKind            { return WarrantKindLaborUnpaid }
 func (r LaborUnpaidWarrantReason) DedupDiscriminator() uint64 { return uint64(r.LaborID) }
+
+// ChangeNoticeWarrantReason asks for a turn to deliver the actor's pending
+// change notices (LLM-1012, change_notice.go). It carries nothing: perception
+// renders the inbox on every turn, whatever woke the actor, so the warrant's
+// only job is to make a turn happen soon. DedupDiscriminator is 0 (not event
+// sourced); requestNoticeTurn keeps it to one per open cycle itself.
+type ChangeNoticeWarrantReason struct{}
+
+func (ChangeNoticeWarrantReason) isWarrantReason()           {}
+func (ChangeNoticeWarrantReason) Kind() WarrantKind          { return WarrantKindChangeNotice }
+func (ChangeNoticeWarrantReason) DedupDiscriminator() uint64 { return 0 }
 
 // PayResolvedWarrantReason captures the buyer-side resolution of a
 // pay-with-item offer. Phase 3 PR S4 step 7 — the pay-resolved

@@ -115,6 +115,12 @@ type RenderedPrompt struct {
 	// recreate the "consumed but never addressed" state the warrant system
 	// exists to eliminate.
 	DroppedWarrants []sim.WarrantMeta
+
+	// ShownNotices are the delivery ids of the change notices (LLM-1012) the
+	// prompt actually wrote, the overflow marker's included. The harness puts
+	// them on TickResult.ShownNotices; CompleteReactorTick clears exactly these
+	// when the turn answers.
+	ShownNotices []sim.NoticeID
 }
 
 // Render turns a Payload into a prompt string. It is a pure function:
@@ -428,7 +434,17 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	// covered the whole batch; otherwise render it (this also preserves the
 	// routine-check-in line for the genuinely-empty case). Warrant caps +
 	// carry-forward accounting land in `out` as before.
-	if len(warrants) > 0 || len(payOffers) == 0 {
+	// LLM-1012: changes made outside the actor's turn, ahead of the batch that
+	// woke it. Durable for the same reason as the batch: it is what happened.
+	renderNotices(&durable, p.Notices, p.RenderedAt, &out)
+	// With the notices section written, a batch of nothing but section-surfaced
+	// warrants (the change_notice that woke the actor, say) must not add the
+	// "routine check-in" line: the turn is not routine, the notices are its news.
+	noticesCarryTurn := len(out.ShownNotices) > 0 && allSectionSurfaced(warrants)
+	if (len(warrants) > 0 || len(payOffers) == 0) && !noticesCarryTurn {
+		if len(out.ShownNotices) > 0 {
+			durable.WriteString("\n")
+		}
 		renderWarrants(&durable, warrants, nameOf, placeNameOf, placeKeeperOf, eatHereKind, buyRedundancy, forageShown, quoteAbility(p), p.RenderedAt, cfg, &out, p.ItemNouns)
 	}
 
@@ -4631,6 +4647,8 @@ func renderCountersAwaitingMyResponse(b *strings.Builder, counters []CounterOffe
 //     content is the labor decision section, so it must not also fabricate a
 //     bare "something happened" line.
 //   - shift_duty -> the return-to-post steer (DutySteer)
+//   - change_notice -> "## While you slept" and its siblings (Notices,
+//     LLM-1012). The warrant only asks for a turn; the inbox is the content.
 //   - admin      -> a bare operator force-tick (umbilical /nudge with no
 //     message). Not an in-world event, so it falls to the routine
 //     check-in line rather than a fabricated "something happened"
@@ -4638,11 +4656,23 @@ func renderCountersAwaitingMyResponse(b *strings.Builder, counters []CounterOffe
 //     impulse line (WarrantKindImpulse) — that is real content.
 func isSectionSurfacedKind(k sim.WarrantKind) bool {
 	switch k {
-	case sim.WarrantKindPayOffer, sim.WarrantKindLaborOffer, sim.WarrantKindShiftDuty, sim.WarrantKindAdmin:
+	case sim.WarrantKindPayOffer, sim.WarrantKindLaborOffer, sim.WarrantKindShiftDuty, sim.WarrantKindAdmin, sim.WarrantKindChangeNotice:
 		return true
 	default:
 		return false
 	}
+}
+
+// allSectionSurfaced reports whether every warrant is a section-surfaced kind,
+// so the "## Since your last turn" block would hold no line of its own. True for
+// an empty batch.
+func allSectionSurfaced(warrants []sim.WarrantMeta) bool {
+	for _, wm := range warrants {
+		if !isSectionSurfacedKind(wm.Kind()) {
+			return false
+		}
+	}
+	return true
 }
 
 func renderWarrants(b *strings.Builder, warrants []sim.WarrantMeta, nameOf func(sim.ActorID) string, placeNameOf func(string) string, placeKeeperOf func(string) string, eatHereKind func(sim.ItemKind) bool, buyRedundancy func(sim.ItemKind) (produced, atCap bool), forageShown func(sim.ForageGround, sim.ItemKind) bool, ability quoteTakeAbility, renderedAt time.Time, cfg RenderConfig, out *RenderedPrompt, nouns itemNouns) {

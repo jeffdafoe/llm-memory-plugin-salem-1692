@@ -253,6 +253,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	p.AtYourDoor = buildAtYourDoor(snap, actorID, actorSnap, p.Surroundings)
 	markAtYourDoor(p.Surroundings.HuddleMembers, p.AtYourDoor)
 	p.DoorNotes = buildDoorNotes(snap, actorID, actorSnap)
+	p.Notices = buildNotices(snap, actorSnap)
 	// Resolved last among the name-bearing views, because HireableWorkers is the
 	// newest of them and the offer_work cue must render real names — a "someone
 	// takes work for pay" line names a target offer_work cannot resolve.

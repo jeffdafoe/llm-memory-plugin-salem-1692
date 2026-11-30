@@ -369,6 +369,35 @@ func TestShouldSkipNoop_DoorNotePresent_DoesNotSkip(t *testing.T) {
 	}
 }
 
+func TestShouldSkipNoop_NoticesPending_DoesNotSkip(t *testing.T) {
+	// LLM-1012: a pending change notice waits for a turn that answers. A quiet
+	// turn woken by the change_notice warrant (low-info on its own) must run
+	// while the payload carries notices.
+	pl := quietPayload()
+	pl.Notices = &perception.NoticesView{Lines: []perception.NoticeLine{{ID: 1, Text: "Your stay at the Tavern ended at checkout."}}}
+	if shouldSkipNoop(pl, defaultThresholds(), []sim.WarrantMeta{{Reason: sim.ChangeNoticeWarrantReason{}}}) {
+		t.Fatalf("expected skip=false when payload carries notices")
+	}
+}
+
+func TestShouldSkipNoop_OverflowMarkerOnly_DoesNotSkip(t *testing.T) {
+	// LLM-1012: an inbox holding only the "more happened" marker (every line
+	// dropped or aged out) still has something to show and acknowledge.
+	pl := quietPayload()
+	pl.Notices = &perception.NoticesView{OverflowID: 7}
+	if shouldSkipNoop(pl, defaultThresholds(), []sim.WarrantMeta{{Reason: sim.ChangeNoticeWarrantReason{}}}) {
+		t.Fatalf("expected skip=false when payload carries only the overflow marker")
+	}
+}
+
+func TestShouldSkipNoop_NoticeWarrantWithNothingPending_Skips(t *testing.T) {
+	// LLM-1012: a change_notice warrant whose notices an earlier turn already
+	// showed has nothing to say; it must not force an LLM call by itself.
+	if !shouldSkipNoop(quietPayload(), defaultThresholds(), []sim.WarrantMeta{{Reason: sim.ChangeNoticeWarrantReason{}}}) {
+		t.Fatalf("expected skip=true for a lone change_notice warrant with no notices pending")
+	}
+}
+
 // TestShouldSkipNoop_EveningLeisureRenderOnlyVariants_Skip: only the INVITATION is a
 // standing actionable signal. The render-only variants are scenes the agent has nothing
 // to act on, so an idle-backstop tick under either must still skip — forcing the tick
@@ -455,6 +484,7 @@ func TestIsLowInfoWarrantKind(t *testing.T) {
 		sim.WarrantKindHuddleConcluded,
 		sim.WarrantKindHuddleLeft,
 		sim.WarrantKindHuddlePeerLeft,
+		sim.WarrantKindChangeNotice,
 	}
 	for _, k := range low {
 		if !isLowInfoWarrantKind(k) {

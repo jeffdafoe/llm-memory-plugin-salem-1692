@@ -152,6 +152,12 @@ type UmbilicalAgentDTO struct {
 	// the game-day it was taken in.
 	EstateRatePaid *estateRatePaidView `json:"estate_rate_paid,omitempty"`
 
+	// Notices is the actor's pending change-notice inbox (LLM-1012), oldest
+	// first; NoticeOverflow the "more happened" marker when the bound dropped
+	// some. Both omitted when empty. In memory only: a restart clears them.
+	Notices        []noticeView        `json:"notices,omitempty"`
+	NoticeOverflow *noticeOverflowView `json:"notice_overflow,omitempty"`
+
 	// Source activity — an in-flight timed eat/drink/harvest at a village object
 	// (LLM-54; nil = not engaged). Like the rest windows, deliberately not on the
 	// published snapshot — surfaced here for operator inspection only.
@@ -248,6 +254,8 @@ func (s *Server) handleUmbilicalAgent(w http.ResponseWriter, r *http.Request) {
 			ClosedUntil:       clonePtrTime(a.ClosedUntil),
 			FarmToolsWorn:     farmToolsWornDTO(a.FarmToolsWorn),
 			EstateRatePaid:    estateRatePaidDTO(a.EstateRatePaid),
+			Notices:           noticeViews(a.Notices),
+			NoticeOverflow:    noticeOverflowDTO(a.NoticeOverflow),
 			SourceActivity:    sourceActivityDTO(a.SourceActivity),
 			LastTickedAt:      clonePtrTime(a.LastTickedAt),
 			WarrantedSince:    clonePtrTime(a.WarrantedSince),
@@ -613,6 +621,40 @@ func estateRatePaidDTO(p *sim.EstateRatePaid) *estateRatePaidView {
 		return nil
 	}
 	return &estateRatePaidView{Coins: p.Coins, CollectedBy: p.CollectedBy, At: p.At}
+}
+
+// noticeView is the wire shape of one pending sim.ChangeNotice (LLM-1012). The
+// typed payload is not shown; the kind says what it is about.
+type noticeView struct {
+	ID         uint64    `json:"id"`
+	Kind       string    `json:"kind"`
+	OccurredAt time.Time `json:"occurred_at"`
+	Asleep     bool      `json:"asleep"`
+}
+
+func noticeViews(ns []sim.ChangeNotice) []noticeView {
+	if len(ns) == 0 {
+		return nil
+	}
+	out := make([]noticeView, 0, len(ns))
+	for _, n := range ns {
+		out = append(out, noticeView{ID: uint64(n.ID), Kind: string(n.Kind()), OccurredAt: n.OccurredAt, Asleep: n.Asleep})
+	}
+	return out
+}
+
+// noticeOverflowView is the wire shape of sim.NoticeOverflow (LLM-1012).
+type noticeOverflowView struct {
+	ID      uint64    `json:"id"`
+	Dropped int       `json:"dropped"`
+	At      time.Time `json:"at"`
+}
+
+func noticeOverflowDTO(o sim.NoticeOverflow) *noticeOverflowView {
+	if o.ID == 0 {
+		return nil
+	}
+	return &noticeOverflowView{ID: uint64(o.ID), Dropped: o.Dropped, At: o.At}
 }
 
 func clonePtrTime(t *time.Time) *time.Time {

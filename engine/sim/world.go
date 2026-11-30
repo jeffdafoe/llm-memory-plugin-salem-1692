@@ -1655,6 +1655,16 @@ type World struct {
 	// so there is no LoadWorld safety-floor pass — it always starts at 0.
 	errandSeq uint64
 
+	// noticeSeq is the monotonic per-run NoticeID counter (LLM-1012) — same
+	// shape and rules as errandSeq. Restart-lossy by design: the notice inbox
+	// is in memory only, and no turn outlives a restart to acknowledge an old
+	// id. World-goroutine-only.
+	noticeSeq uint64
+
+	// noticesDropped counts notices the per-actor count bound dropped this run
+	// (LLM-1012), surfaced on /umbilical/state. World-goroutine-only.
+	noticesDropped uint64
+
 	// laborLedgerSeq is the monotonic per-run LaborID counter (LLM-26) — same
 	// shape and rules as payLedgerSeq. Incremented before assignment; first
 	// minted LaborID is 1 (LaborID(0) reserved as the unset sentinel).
@@ -2714,6 +2724,7 @@ func (w *World) republish() {
 		LocalDateUTC:                  orderDateUTC(now, w.Settings.Location),
 		VillageMonthOverride:          w.Settings.VillageMonthOverride,
 		LocalDateStartsAt:             VillageDateStartsAt(now, w.Settings.Location),
+		NoticesDropped:                w.noticesDropped,
 		LocalDateEndsAt:               VillageDateEndsAt(now, w.Settings.Location),
 		VillageUTCOffsetSeconds:       utcOffset,
 		VillageUTCOffsetUntil:         utcOffsetUntil,
@@ -3132,6 +3143,8 @@ func snapshotActor(a *Actor, atTick uint64, degeneracyEnabled bool) *ActorSnapsh
 		OpenUntil:                  copyTimePtr(a.OpenUntil),
 		ClosedUntil:                copyTimePtr(a.ClosedUntil),
 		FarmToolsWorn:              copyFarmToolsWorn(a.FarmToolsWorn),
+		Notices:                    cloneNotices(a.Notices),
+		NoticeOverflow:             a.NoticeOverflow,
 		Standing:                   a.Standing,
 		StandingRankSeen:           a.StandingRankSeen,
 		RestockPolicy:              a.RestockPolicy,

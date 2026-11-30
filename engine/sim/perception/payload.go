@@ -628,6 +628,12 @@ type Payload struct {
 	// them read once the turn answers (ShownDoorNotes). Oldest first.
 	DoorNotes []DoorNoteView
 
+	// Notices is the subject's pending change-notice inbox (LLM-1012):
+	// changes made to it outside its own turn, rendered under "## While you
+	// slept" or a sibling heading until a turn that showed them answers. nil
+	// when nothing is pending.
+	Notices *NoticesView
+
 	// SeekWorkPlaces are the town's businesses (village objects tagged
 	// sim.TagBusiness, resolved to their structure names), surfaced as move_to
 	// destinations when a broke worker is nudged to go earn. Build populates it

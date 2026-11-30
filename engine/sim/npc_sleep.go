@@ -548,7 +548,11 @@ func speakRetireFarewell(w *World, a *Actor, now time.Time) {
 // into the common area; LLM-14, LLM-29), resets the macro-state to idle (no
 // prior-state restore — the next thing the NPC does re-sets it), and refreshes
 // occupancy (a darkened home==work tavern re-lights when its keeper wakes).
-func wakeNPC(w *World, a *Actor) {
+//
+// It also asks for a turn when the notice inbox holds changes made while the
+// NPC slept (LLM-1012): a sleeper gets no change_notice warrant, so the wake is
+// where its notices are asked for. now is the wake instant.
+func wakeNPC(w *World, a *Actor, now time.Time) {
 	a.SleepingUntil = nil
 	a.LastTirednessRecoveryAt = nil
 	a.InsideRoomID = 0
@@ -557,6 +561,7 @@ func wakeNPC(w *World, a *Actor) {
 	if a.InsideStructureID != "" {
 		refreshStructureOccupancyState(w, a.InsideStructureID)
 	}
+	requestNoticeTurn(w, a, now)
 }
 
 // handleAutoSleepOnArrival beds an NPC that arrives at its home off-shift. The
@@ -775,7 +780,7 @@ func WakeExpiredNPCSleepers(now time.Time) Command {
 				}
 				if !a.SleepingUntil.After(now) {
 					// Safety cap reached — wake regardless of relationship.
-					wakeNPC(w, a)
+					wakeNPC(w, a, now)
 					woken++
 					continue
 				}
@@ -810,7 +815,7 @@ func WakeExpiredNPCSleepers(now time.Time) Command {
 				if !wake {
 					continue
 				}
-				wakeNPC(w, a)
+				wakeNPC(w, a, now)
 				woken++
 			}
 			return woken, nil

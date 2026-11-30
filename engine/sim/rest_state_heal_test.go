@@ -157,7 +157,7 @@ func TestEndRestState_DualWindow(t *testing.T) {
 		a.State = st
 		w := sleepTestWorld(a)
 
-		endRestState(w, a)
+		endRestState(w, a, time.Now())
 
 		if a.BreakUntil != nil || a.SleepingUntil != nil {
 			t.Errorf("start=%q: windows not both cleared: break=%v sleep=%v", st, a.BreakUntil, a.SleepingUntil)

@@ -139,6 +139,10 @@ type Snapshot struct {
 	// for "earlier today" tests. Zero on a hand-built snapshot.
 	LocalDateStartsAt time.Time
 
+	// NoticesDropped is World.NoticesDropped at publish: notices the per-actor
+	// inbox bound dropped this run (LLM-1012), for /umbilical/state.
+	NoticesDropped uint64
+
 	// LocalDateEndsAt is the instant the village's current calendar date ends —
 	// the next local midnight in WorldSettings.Location (LLM-840), computed at
 	// publish so a DST night is the right length. The world read hands it to
