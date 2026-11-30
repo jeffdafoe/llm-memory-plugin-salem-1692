@@ -1,6 +1,9 @@
 package sim
 
-import "maps"
+import (
+	"maps"
+	"slices"
+)
 
 // item_kind_commands.go — live item-DEFINITION editing support (LLM-200). The
 // third leg of the catalog-edit triad alongside recipe_commands.go (the produce
@@ -35,23 +38,43 @@ import "maps"
 // (LLM-1046): the published Snapshot aliases World.ItemKinds, so the new entry
 // goes into a copy of the map and the copy is assigned to World.ItemKinds. A
 // snapshot already published keeps the old map unchanged.
+//
+// No slice is shared with the caller (LLM-1062). A Go slice is a view of a
+// backing array, so copying the struct still leaves both copies pointing at
+// the same Capabilities / Satisfies elements. The caller's def is cloned when
+// the command is BUILT, on the caller's goroutine, so the world goroutine never
+// reads a slice the caller may still change. The returned def is a clone too,
+// so a caller that edits the result cannot reach the def in the catalog.
 func SetItemKind(def ItemKindDef) Command {
+	own := cloneItemKindDef(def)
 	return Command{
 		Fn: func(w *World) (any, error) {
 			// Satiation is never carried on item/set: preserve it from the
-			// existing entry on an update, empty on a fresh insert. Cloned either
-			// way so the stored def owns its slice (no alias into the caller's def
-			// or the prior live entry).
-			base := def.Satisfies
-			if existing := w.ItemKinds[def.Name]; existing != nil {
+			// existing entry on an update. On a fresh insert keep the caller's
+			// own Satisfies (empty from the item/set route; a direct caller may
+			// pass some). Copied either way so the stored def owns its slice (no
+			// alias into the prior live entry). An empty slice is stored as nil.
+			base := own.Satisfies
+			if existing := w.ItemKinds[own.Name]; existing != nil {
 				base = existing.Satisfies
 			}
-			stored := def
+			stored := own
 			stored.Satisfies = append([]ItemSatisfaction(nil), base...)
-			w.ItemKinds = withItemKind(w.ItemKinds, def.Name, &stored)
-			return stored, nil
+			w.ItemKinds = withItemKind(w.ItemKinds, own.Name, &stored)
+			return cloneItemKindDef(stored), nil
 		},
 	}
+}
+
+// cloneItemKindDef returns a copy of def whose slices (Capabilities,
+// Satisfies) have their own backing arrays. Their elements are plain values
+// (string, ItemSatisfaction), so the result shares no writable slice storage
+// with def. A nil slice stays nil; a non-nil empty slice stays non-nil empty.
+func cloneItemKindDef(def ItemKindDef) ItemKindDef {
+	out := def
+	out.Capabilities = slices.Clone(def.Capabilities)
+	out.Satisfies = slices.Clone(def.Satisfies)
+	return out
 }
 
 // withItemKind returns a NEW item-kind catalog: a copy of kinds with kind set to
