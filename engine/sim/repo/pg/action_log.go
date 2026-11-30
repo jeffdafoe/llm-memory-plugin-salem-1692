@@ -205,7 +205,7 @@ WITH actor_seed AS (
        AND occurred_at < $2
        AND result = 'ok'
        AND NOT (source = 'engine' AND huddle_id IS NULL
-                AND action_type IN ('order_lapsed', 'farm_tools_worn', 'refunded', 'settled'))
+                AND action_type IN ('order_lapsed', 'farm_tools_worn', 'refunded', 'settled', 'labor_unpaid'))
      ORDER BY occurred_at DESC, id DESC
      LIMIT 1
 ),
@@ -220,7 +220,7 @@ actor_raw AS (
        AND occurred_at < $3
        AND result = 'ok'
        AND NOT (source = 'engine' AND huddle_id IS NULL
-                AND action_type IN ('order_lapsed', 'farm_tools_worn', 'refunded', 'settled'))
+                AND action_type IN ('order_lapsed', 'farm_tools_worn', 'refunded', 'settled', 'labor_unpaid'))
 ),
 actor_rows AS (
     SELECT huddle_id,
@@ -305,9 +305,9 @@ SELECT al.occurred_at, al.action_type, al.payload, al.speaker_name
 // always "" (arrival precedes any huddle join). DurableActionLogRow.HuddleID ""
 // becomes SQL NULL, and such a row acts as an interval boundary rather than
 // presence. The exception is the engine-written types whose writers omit the
-// huddle ON PURPOSE (LLM-1018): order_lapsed, farm_tools_worn, refunded and
-// settled record something done TO the actor by a sweep and say nothing about
-// where the actor stood. actor_seed and actor_raw skip those, by explicit type,
+// huddle ON PURPOSE (LLM-1018): order_lapsed, farm_tools_worn, refunded,
+// settled and labor_unpaid (LLM-1014) record something done TO the actor by a
+// sweep and say nothing about where the actor stood. actor_seed and actor_raw skip those, by explicit type,
 // so they neither start nor end an interval; the final SELECT still returns
 // them as the actor's own rows. Without the skip, a sweep row landing while a
 // keeper sat in a busy huddle cut the speech she overheard until her next own

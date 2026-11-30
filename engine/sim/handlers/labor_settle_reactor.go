@@ -23,9 +23,10 @@ import (
 // the worker reads the wage as received, the employer as already paid.
 //
 // The stiffed completion (FailedUnavailable with WorkPerformed=true) is NOT
-// stamped here — that path already narrates through the LLM-165 aggrieved
-// relationship facts, and "you've been paid, as agreed" must never render over
-// an unpaid settle. Declined/Expired terminals never had a payment to report.
+// stamped by handleLaborSettledWarrants — "you've been paid, as agreed" must
+// never render over an unpaid settle. It gets its own beat from
+// handleLaborUnpaidWarrants below (LLM-1014). Declined/Expired terminals never
+// had a payment to report.
 
 // handleLaborSettledWarrants is the LaborResolved subscriber. Fires only on the
 // Completed terminal — the one terminal where the reward actually transferred —
@@ -81,4 +82,54 @@ func handleLaborSettledWarrants(w *sim.World, evt sim.Event) {
 		sim.LaborSettledWorkerNarration(nameOf(res.EmployerID), res.Reward, res.RewardItems))
 	stamp(res.EmployerID, res.WorkerID,
 		sim.LaborSettledEmployerNarration(nameOf(res.WorkerID), res.Reward, res.RewardItems))
+}
+
+// handleLaborUnpaidWarrants is the LaborResolved subscriber for an unpaid finish
+// (LLM-1014): the employer could not pay the wage at the completion sweep. Before
+// it, neither stateful party heard of it — the settle beat above skips this
+// terminal, and the LLM-165 relationship facts persist only for a shared-VA
+// party. Each party sim.LaborUnpaidNotices names gets a LaborUnpaidWarrantReason
+// with its own line, so its next turn knows the job is over and the wage did not
+// change hands.
+//
+// Delivery is the party's next eligible turn, if that comes before the warrant
+// expires. A sleeping party keeps the warrant open (the reactor never interrupts
+// sleep), but MaxWarrantAge can expire it on a long sleep. For a non-visitor
+// party the labor_unpaid ring entry and durable row (cascade
+// handleLaborUnpaidActionLog) still carry the line to its consolidation and day
+// note, subject to the action log's usual best-effort durable write.
+func handleLaborUnpaidWarrants(w *sim.World, evt sim.Event) {
+	res, ok := evt.(*sim.LaborResolved)
+	if !ok || !res.UnpaidFinish() {
+		return
+	}
+	now := time.Now().UTC()
+	for _, n := range sim.LaborUnpaidNotices(w, res) {
+		party := w.Actors[n.PartyID]
+		if party == nil || (party.Kind != sim.KindNPCStateful && party.Kind != sim.KindNPCShared) {
+			// A PC carries its continuity through the player; a decorative never
+			// takes a turn. Same skip as the settle beat.
+			continue
+		}
+		meta := sim.WarrantMeta{
+			TriggerActorID: n.CounterpartyID,
+			Reason: sim.LaborUnpaidWarrantReason{
+				LaborID:       res.LaborID,
+				Counterparty:  n.CounterpartyID,
+				NarrationText: n.Text,
+			},
+			SourceEventID: res.EventID(),
+			RootEventID:   res.RootEventID(),
+			SourceActorID: n.CounterpartyID,
+			HuddleID:      res.HuddleID,
+			SceneID:       res.SceneID,
+			OccurredAt:    res.At,
+		}
+		if _, err := sim.StampWarrant(n.PartyID, meta, now).Fn(w); err != nil {
+			log.Printf(
+				"handlers: labor-unpaid StampWarrant for %q (labor %d, event %d): %v",
+				n.PartyID, res.LaborID, res.EventID(), err,
+			)
+		}
+	}
 }

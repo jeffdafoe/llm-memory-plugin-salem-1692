@@ -47,6 +47,9 @@ func TestLoadDayEvents_EngineRowWithNoHuddleKeepsTheInterval(t *testing.T) {
 	// with no huddle at 23:30. The seed must still be hud-1.
 	insertActionRowWithSource(t, ctx, f.Pool, a, "agent", "spoke", "Hannah", "hud-1", `{"text":"a-late"}`, loadDayStart.Add(-1*time.Hour))
 	insertActionRowWithSource(t, ctx, f.Pool, a, "engine", "order_lapsed", "Hannah", "", `{"text":"lapse"}`, loadDayStart.Add(-30*time.Minute))
+	// LLM-1014: the last row before midnight is a labor_unpaid with no huddle;
+	// the seed must skip it too.
+	insertActionRowWithSource(t, ctx, f.Pool, a, "engine", "labor_unpaid", "Hannah", "", `{"role":"worker","text":"unpaid-late"}`, loadDayStart.Add(-20*time.Minute))
 	insertActionRowWithSource(t, ctx, f.Pool, b, "agent", "spoke", "Bob", "hud-1", `{"text":"b-after-midnight"}`, at(0, 10))
 
 	// In the day: she speaks in hud-1, a settlement lands with no huddle, the
@@ -55,6 +58,9 @@ func TestLoadDayEvents_EngineRowWithNoHuddleKeepsTheInterval(t *testing.T) {
 	insertActionRowWithSource(t, ctx, f.Pool, b, "agent", "spoke", "Bob", "hud-1", `{"text":"b-before-settle"}`, at(9, 10))
 	insertActionRowWithSource(t, ctx, f.Pool, a, "engine", "settled", "Hannah", "", `{"settlement":"rent","text":"rent"}`, at(9, 20))
 	insertActionRowWithSource(t, ctx, f.Pool, b, "agent", "spoke", "Bob", "hud-1", `{"text":"b-after-settle"}`, at(9, 30))
+	// LLM-1014: an unpaid finish writes labor_unpaid with no huddle, too.
+	insertActionRowWithSource(t, ctx, f.Pool, a, "engine", "labor_unpaid", "Hannah", "", `{"role":"employer","text":"unpaid"}`, at(9, 40))
+	insertActionRowWithSource(t, ctx, f.Pool, b, "agent", "spoke", "Bob", "hud-1", `{"text":"b-after-unpaid"}`, at(9, 50))
 	insertActionRowWithSource(t, ctx, f.Pool, a, "agent", "walked", "Hannah", "", `{"destination":"the Square"}`, at(10, 0))
 	insertActionRowWithSource(t, ctx, f.Pool, b, "agent", "spoke", "Bob", "hud-1", `{"text":"b-after-walk"}`, at(10, 10))
 
@@ -63,7 +69,7 @@ func TestLoadDayEvents_EngineRowWithNoHuddleKeepsTheInterval(t *testing.T) {
 		t.Fatalf("LoadDayEvents: %v", err)
 	}
 	heard := map[string]bool{}
-	ownSettled := false
+	ownSettled, ownUnpaid := false, false
 	for _, e := range got {
 		if e.Speaker == "Bob" {
 			heard[e.Payload["text"].(string)] = true
@@ -71,8 +77,11 @@ func TestLoadDayEvents_EngineRowWithNoHuddleKeepsTheInterval(t *testing.T) {
 		if e.Speaker == "Hannah" && e.Kind == "settled" {
 			ownSettled = true
 		}
+		if e.Speaker == "Hannah" && e.Kind == "labor_unpaid" {
+			ownUnpaid = true
+		}
 	}
-	for _, want := range []string{"b-after-midnight", "b-before-settle", "b-after-settle"} {
+	for _, want := range []string{"b-after-midnight", "b-before-settle", "b-after-settle", "b-after-unpaid"} {
 		if !heard[want] {
 			t.Errorf("missing overheard %q: %+v", want, got)
 		}
@@ -82,6 +91,9 @@ func TestLoadDayEvents_EngineRowWithNoHuddleKeepsTheInterval(t *testing.T) {
 	}
 	if !ownSettled {
 		t.Errorf("her own settled row is missing from the day: %+v", got)
+	}
+	if !ownUnpaid {
+		t.Errorf("her own labor_unpaid row is missing from the day: %+v", got)
 	}
 }
 

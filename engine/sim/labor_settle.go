@@ -231,7 +231,8 @@ func settleCompletedLabor(w *World, offer *LaborOffer, now time.Time) {
 	// predicate the solicit auto-decline and accept gate 8 use), plus the
 	// worker-side receive-overflow guards. All-or-nothing: a shortfall on
 	// EITHER leg resolves the whole reward unpaid (failed_unavailable,
-	// WorkPerformed=true → the LLM-165 stiffed-worker facts) rather than
+	// WorkPerformed=true → the LLM-165 stiffed-worker facts, and the LLM-1014
+	// labor_unpaid warrant and rows for each party) rather than
 	// part-paying — a partial wage is a new ambiguity the fiction then has
 	// to explain, and the unpaid path already narrates cleanly.
 	canPay := worker != nil &&
@@ -312,6 +313,181 @@ func LaborSettledEmployerNarration(workerName string, reward int, rewardItems []
 		workerName = "Your hired worker"
 	}
 	return fmt.Sprintf("%s's work for you is done — you've paid %s for it, as agreed.",
+		workerName, formatPayment(reward, rewardItems))
+}
+
+// UnpaidFinish reports whether this terminal is a finished job that went unpaid
+// (LLM-1014): FailedUnavailable reached from the completion sweep, the work done.
+// The accept-time FailedUnavailable fall-throughs carry WorkPerformed=false and
+// are not one.
+func (e *LaborResolved) UnpaidFinish() bool {
+	return e.TerminalState == LaborTerminalStateFailedUnavailable && e.WorkPerformed
+}
+
+// LaborUnpaidNotice is one party's side of an unpaid finish: who is told, by
+// whose name, and the line. Role is "worker" or "employer". CounterpartyID is
+// empty when the other party is no longer in the world.
+type LaborUnpaidNotice struct {
+	PartyID          ActorID
+	CounterpartyID   ActorID
+	CounterpartyName string
+	Role             string
+	Text             string
+}
+
+// LaborUnpaidNotices returns the parties to tell about an unpaid finish and each
+// one's line (LLM-1014). The warrant subscriber (handlers) and the action-log
+// subscriber (cascade) both build from it, so the two always use the same lines.
+// Which of the told parties then gets a warrant (NPCs only) or a row (not
+// visitors) is each subscriber's own rule. Empty unless res.UnpaidFinish(). MUST
+// run on the world goroutine, inside the LaborResolved emit: nothing has moved
+// since the settle's re-check, so w.Actors is the state the settle saw.
+//
+// settleCompletedLabor resolves unpaid for reasons it does not record. The lines
+// say the employer could not pay, so they are given only when that is the cause:
+//
+//   - Employer short (cannot cover the coins or the goods): both are told.
+//   - Employer gone: the worker is told, the employer named by the fallback
+//     ("your employer"). Not paying because you are gone is still not paying.
+//   - Worker gone: nobody. A worker leaves w.Actors only by an operator delete
+//     or the end of a visitor's stay. That can fall inside the work window or
+//     in the short gap after it before the sweep runs, so absence does not say
+//     whether the work was finished. The employer's holdings did not change and
+//     there is no worker left to owe, so there is nothing true to tell.
+//   - Employer present and able to cover: the unpaid result came from a
+//     worker-side receive guard (a purse or pack count that would overflow
+//     int). That state is not reachable in play (MaxLaborReward caps a wage),
+//     and neither line would be true, so nobody is told.
+//
+// The cause is re-derived here rather than carried on the event: the emit is
+// synchronous, and no LaborResolved subscriber moves coins or goods.
+func LaborUnpaidNotices(w *World, res *LaborResolved) []LaborUnpaidNotice {
+	if res == nil || !res.UnpaidFinish() {
+		return nil
+	}
+	worker := w.Actors[res.WorkerID]
+	if worker == nil {
+		return nil
+	}
+	employer := w.Actors[res.EmployerID]
+	// The same predicate settleCompletedLabor's re-check uses, over the wage as
+	// the event carries it.
+	if employer != nil && employerCanCoverLaborReward(w, employer, &LaborOffer{Reward: res.Reward, RewardItems: res.RewardItems}) {
+		return nil
+	}
+	employerName := ""
+	counterpartyID := ActorID("")
+	if employer != nil {
+		employerName = employer.DisplayName
+		counterpartyID = employer.ID
+	}
+	out := []LaborUnpaidNotice{{
+		PartyID:          worker.ID,
+		CounterpartyID:   counterpartyID,
+		CounterpartyName: employerName,
+		Role:             "worker",
+		Text:             LaborUnpaidWorkerNarration(employerName, res.Reward, res.RewardItems),
+	}}
+	if employer != nil {
+		out = append(out, LaborUnpaidNotice{
+			PartyID:          employer.ID,
+			CounterpartyID:   worker.ID,
+			CounterpartyName: worker.DisplayName,
+			Role:             "employer",
+			Text:             LaborUnpaidEmployerNarration(worker.DisplayName, res.Reward, res.RewardItems),
+		})
+	}
+	return out
+}
+
+// RecordLaborUnpaid appends each told party's labor_unpaid ring entry and
+// durable row for an unpaid finish (LLM-1014). The cascade LaborResolved
+// subscriber (handleLaborUnpaidActionLog) calls it. Nothing moved, so there is
+// no coin record and no `labored` row: the coin-record seed reads `labored` as a
+// paid wage.
+//
+// The same shape as RecordPassiveSettlement: no HuddleID (the sweep settles
+// outside any conversation, and a huddle id would put the line in an unrelated
+// one's transcript; loadDayEventsSQL skips this type when it works out
+// co-presence), and a visitor party is skipped because its durable actor id is
+// blanked and the row would belong to no one's day. The payload uses none of
+// the keys the magistrates' dealings query matches on (employer, worker,
+// *_actor_id other than counterparty_actor_id). Best effort: the durable append
+// is asynchronous, the same exposure as every other action-log row.
+func RecordLaborUnpaid(w *World, res *LaborResolved) {
+	for _, n := range LaborUnpaidNotices(w, res) {
+		if isVisitorParty(w, n.PartyID) {
+			continue
+		}
+		party := w.Actors[n.PartyID]
+		if party == nil {
+			continue
+		}
+		if _, err := AppendActionLogEntry(ActionLogEntry{
+			ActorID:          party.ID,
+			OccurredAt:       res.At,
+			ActionType:       ActionTypeLaborUnpaid,
+			Text:             n.Text,
+			CounterpartyName: n.CounterpartyName,
+			Amount:           res.Reward,
+		}).Fn(w); err != nil {
+			log.Printf("sim/labor: append labor_unpaid for %s (labor %d): %v", party.DisplayName, res.LaborID, err)
+		}
+		payload := map[string]any{
+			"labor_id":     uint64(res.LaborID),
+			"role":         n.Role,
+			"counterparty": n.CounterpartyName,
+			"amount":       res.Reward,
+			"duration_min": res.DurationMin,
+			"text":         n.Text,
+		}
+		// Only a counterparty still present and known not to be a visitor: a
+		// visitor's id does not outlive the visit. LaborUnpaidNotices already
+		// blanks the id of a counterparty who is gone.
+		if n.CounterpartyID != "" && w.Actors[n.CounterpartyID] != nil && !isVisitorParty(w, n.CounterpartyID) {
+			payload["counterparty_actor_id"] = string(n.CounterpartyID)
+		}
+		// The in-kind leg that was promised and not handed over, in the
+		// {item, qty} shape the `labored` row's reward_items uses.
+		if len(res.RewardItems) > 0 {
+			goods := make([]map[string]any, 0, len(res.RewardItems))
+			for _, ri := range res.RewardItems {
+				goods = append(goods, map[string]any{"item": string(ri.Kind), "qty": ri.Qty})
+			}
+			payload["reward_items"] = goods
+		}
+		w.AppendActionLogDurable(DurableActionLogRow{
+			ActorID:     party.ID,
+			OccurredAt:  res.At,
+			ActionType:  ActionTypeLaborUnpaid,
+			Payload:     payload,
+			SpeakerName: party.DisplayName,
+			Source:      "engine",
+		})
+	}
+}
+
+// LaborUnpaidWorkerNarration is the worker's line for a finished job the
+// employer could not pay at the completion sweep (LLM-1014). One line serves
+// the next-turn warrant and the worker's own labor_unpaid row, so it is in the
+// past tense: the day note reads it hours later. It states what happened and
+// names the agreed wage; it does not tell the worker what to do about it.
+// Pronoun-free, like the settled twin.
+func LaborUnpaidWorkerNarration(employerName string, reward int, rewardItems []ItemKindQty) string {
+	if employerName == "" {
+		employerName = "your employer"
+	}
+	return fmt.Sprintf("You finished the work for %s, but %s could not pay the %s agreed for it.",
+		employerName, employerName, formatPayment(reward, rewardItems))
+}
+
+// LaborUnpaidEmployerNarration is the employer's twin: the worker finished and
+// the employer could not pay the wage.
+func LaborUnpaidEmployerNarration(workerName string, reward int, rewardItems []ItemKindQty) string {
+	if workerName == "" {
+		workerName = "Your hired worker"
+	}
+	return fmt.Sprintf("%s finished the work for you, but you could not pay the %s agreed for it.",
 		workerName, formatPayment(reward, rewardItems))
 }
 
