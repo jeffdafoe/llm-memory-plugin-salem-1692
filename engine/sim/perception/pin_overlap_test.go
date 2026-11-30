@@ -54,7 +54,8 @@ func thirstyAtWellBehindBenchScenario() (*sim.Snapshot, sim.ActorID, []sim.Warra
 }
 
 // TestFreeSourceBehindAnotherPinIsLeftOut is the LLM-1053 Done when: two pins
-// overlap at the actor's tile and the resolver picks the non-source. The list
+// overlap at the actor's tile, the resolver picks the non-source, and the actor
+// did not walk to the well (no visit target, LLM-1064). The list
 // does not offer the well the actor cannot use, and the same-name well it can
 // use survives the per-label dedup with a destination: a move_to there is not a
 // no-op, and its pin resolves to that well (the tile the arrival drink resolves
@@ -96,12 +97,12 @@ func TestFreeSourceBehindAnotherPinIsLeftOut(t *testing.T) {
 	}
 }
 
-// TestFreeSourceBehindAnotherPinAtItsDestinationIsLeftOut (LLM-1053): the
-// actor stands at no well, but the nearer well's own pin is shared with a bench
-// whose id sorts first, so a walk there lands and the arrival drink resolves to
-// the bench. That well is left out, and the farther same-name well — whose pin
-// is its own — is the one offered.
-func TestFreeSourceBehindAnotherPinAtItsDestinationIsLeftOut(t *testing.T) {
+// TestFreeSourceBehindAnotherPinAtItsDestinationIsKept (LLM-1064): the actor
+// stands at no well, and the nearer well's own pin is shared with a bench whose
+// id sorts first. A walk there still drinks at the well — it ends within reach of
+// the well's pin and makes it the visit target, which the in-place drink prefers
+// — so the nearer well is the one offered, with its destination.
+func TestFreeSourceBehindAnotherPinAtItsDestinationIsKept(t *testing.T) {
 	snap, actorID, _ := thirstyAtWellBehindBenchScenario()
 	a := snap.Actors[actorID]
 	a.Pos = sim.WorldPos{X: 1000, Y: 1000}.Tile() // nearer the mill well than the centre well
@@ -110,8 +111,23 @@ func TestFreeSourceBehindAnotherPinAtItsDestinationIsLeftOut(t *testing.T) {
 	}
 
 	free := gatherFreeSatiationSources(snap, actorID, a, "thirst")
-	if len(free) != 1 || free[0].ObjectID != "centre_well" {
-		t.Fatalf("free sources = %+v, want only centre_well", free)
+	if len(free) != 1 || free[0].ObjectID != "mill_well" || free[0].Here {
+		t.Fatalf("free sources = %+v, want only mill_well, not Here", free)
+	}
+}
+
+// TestFreeSourceBehindAnotherPinIsKeptForTheActorWhoWalkedThere (LLM-1064): the
+// same shared tile as the Done-when case, but the actor walked to the mill well
+// (VisitTargetObjectID). The in-place drink prefers the walked-to well, so it is
+// usable and listed as Here.
+func TestFreeSourceBehindAnotherPinIsKeptForTheActorWhoWalkedThere(t *testing.T) {
+	snap, actorID, _ := thirstyAtWellBehindBenchScenario()
+	a := snap.Actors[actorID]
+	a.VisitTargetObjectID = "mill_well"
+
+	free := gatherFreeSatiationSources(snap, actorID, a, "thirst")
+	if len(free) != 1 || free[0].ObjectID != "mill_well" || !free[0].Here {
+		t.Fatalf("free sources = %+v, want only mill_well, marked Here", free)
 	}
 }
 
@@ -179,5 +195,50 @@ func TestFreeSourceOverlapBushIsKept(t *testing.T) {
 	free := gatherFreeSatiationSources(snap, actorID, a, "hunger")
 	if len(free) != 1 || free[0].ObjectID != "rasp_bush" || !free[0].Here {
 		t.Fatalf("free sources = %+v, want rasp_bush, marked Here", free)
+	}
+}
+
+// TestFreeSourceWalkedToWinsOverTheNearestPin (LLM-1064): two drink sources'
+// pins both cover the actor's tile. The actor walked to the spring, while the
+// nearest-pin resolver gives the tile to the well (its id sorts first). The
+// in-place drink uses the spring, so the spring is listed as Here and the well
+// is not listed at all (a walk there no-ops, and no drink comes from it).
+func TestFreeSourceWalkedToWinsOverTheNearestPin(t *testing.T) {
+	snap, actorID, _ := thirstyAtWellBehindBenchScenario()
+	delete(snap.VillageObjects, overlapBenchID)
+	delete(snap.VillageObjects, "centre_well")
+	mill := snap.VillageObjects["mill_well"]
+	spring := *mill
+	spring.ID = "spring"
+	spring.DisplayName = "Spring"
+	spring.Pos = sim.WorldPos{X: mill.Pos.X + sim.TileSize, Y: mill.Pos.Y} // pin 1 tile east
+	snap.VillageObjects["spring"] = &spring
+	a := snap.Actors[actorID]
+	a.Pos = sim.TilePos{X: mill.Pos.Tile().X, Y: mill.Pos.Tile().Y} // on the well's pin, 1 from the spring's
+	a.VisitTargetObjectID = "spring"
+	if got, _ := sim.ResolveLoiteringObject(snap.VillageObjects, snap.Assets, a.Pos, sim.LoiterAttributionTiles); got != "mill_well" {
+		t.Fatalf("fixture: the tile resolves to %q, want mill_well", got)
+	}
+
+	free := gatherFreeSatiationSources(snap, actorID, a, "thirst")
+	if len(free) != 1 || free[0].ObjectID != "spring" || !free[0].Here {
+		t.Fatalf("free sources = %+v, want only spring, marked Here", free)
+	}
+}
+
+// TestFreeSourceIndoorActorIgnoresTheVisitTarget (LLM-1064): indoors, the sim
+// falls back to the nearest-pin rule whatever the last walk was, and so does the
+// list: the walked-to well behind the bench is not offered as Here.
+func TestFreeSourceIndoorActorIgnoresTheVisitTarget(t *testing.T) {
+	snap, actorID, _ := thirstyAtWellBehindBenchScenario()
+	a := snap.Actors[actorID]
+	a.VisitTargetObjectID = "mill_well"
+	a.InsideStructureID = "mill"
+
+	free := gatherFreeSatiationSources(snap, actorID, a, "thirst")
+	for _, fs := range free {
+		if fs.ObjectID == "mill_well" {
+			t.Fatalf("free sources = %+v, want no mill_well for an indoor actor", free)
+		}
 	}
 }

@@ -3115,6 +3115,7 @@ func snapshotActor(a *Actor, atTick uint64, degeneracyEnabled bool) *ActorSnapsh
 		Pos:                        a.Pos,
 		CurrentHuddleID:            a.CurrentHuddleID,
 		GatherTargetObjectID:       a.GatherTargetObjectID,
+		VisitTargetObjectID:        a.VisitTargetObjectID,
 		Yield:                      cloneLivestockYield(a.Yield),
 		HerdTargetID:               a.HerdTargetID,
 		SpriteID:                   a.SpriteID,

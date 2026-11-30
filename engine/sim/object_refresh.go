@@ -401,7 +401,7 @@ func ApplyObjectRefreshAtArrival(actorID ActorID) Command {
 				return nil, fmt.Errorf("actor %q not found", actorID)
 			}
 
-			objID, obj := findRefreshObjectNear(w, actor.Pos)
+			objID, obj := refreshObjectHere(w, actor) // the walk's target first (LLM-1064)
 			if obj == nil {
 				return ArrivalRefreshResult{}, nil
 			}
@@ -556,6 +556,47 @@ func applyObjectRefreshRows(w *World, actorID ActorID, objID VillageObjectID, ob
 	// recorded as a free source; the NPC gate is inside the recorder.
 	recordFreeSourceExperience(actor, objID, hits, now)
 	return ArrivalRefreshResult{ObjectID: objID, Hits: hits}
+}
+
+// refreshObjectHere returns the refresh object an actor's in-place effects use:
+// the arrival drink, its completion re-check, the re-drink (rearmDwellAtSource)
+// and the instant arrival apply. It is the object the actor's last object visit
+// walked to (Actor.VisitTargetObjectID) while the actor still stands within
+// LoiterAttributionTiles of its pin and it carries refresh rows; otherwise
+// findRefreshObjectNear's single nearest-pin resolution.
+//
+// Why the walk's target wins (LLM-1064): the walk ends on the first ring tile of
+// the target's pin the walker reaches, and a ring tile is 1 from that pin, so
+// another named object whose pin lies within 2 tiles can win the tile in the
+// nearest-pin resolver (ties by lowest id). The actor walked to the well and
+// would drink nothing. The gather path settled the same question the same way
+// (walkedToGatherSeed, LLM-93/618). An actor who did not walk here (placed,
+// loaded from a checkpoint) has no target and keeps the nearest-pin rule.
+// Outdoors only: an actor inside a building is not at an outdoor source,
+// whatever its last walk was.
+func refreshObjectHere(w *World, actor *Actor) (VillageObjectID, *VillageObject) {
+	if actor.InsideStructureID == "" {
+		if id, obj := refreshObjectAt(w, actor, actor.VisitTargetObjectID); obj != nil {
+			return id, obj
+		}
+	}
+	return findRefreshObjectNear(w, actor.Pos)
+}
+
+// refreshObjectAt returns objID's object when it is a named refresh source and
+// the actor stands within LoiterAttributionTiles of its pin — move_to's own
+// "already there" test — whatever object the nearest-pin resolver would pick.
+// nil for an empty id, a missing or unnamed object, one with no refresh rows,
+// or an actor out of reach of its pin.
+func refreshObjectAt(w *World, actor *Actor, objID VillageObjectID) (VillageObjectID, *VillageObject) {
+	if objID == "" {
+		return "", nil
+	}
+	obj := w.VillageObjects[objID]
+	if !obj.Attributable() || len(obj.Refreshes) == 0 || !ActorAtObjectPin(w.VillageObjects, w.Assets, actor.Pos, objID) {
+		return "", nil
+	}
+	return objID, obj
 }
 
 // findRefreshObjectNear resolves the named village object the actor is

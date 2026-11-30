@@ -619,9 +619,18 @@ func gatherFreeSatiationSources(snap *sim.Snapshot, subjectID sim.ActorID, actor
 	ax := float64(actorSnap.Pos.X)
 	ay := float64(actorSnap.Pos.Y)
 	var out []SatiationFreeSource
-	// The one object the in-place drink resolves the actor's tile to (nearest
-	// pin, ties by lowest id) — findRefreshObjectNear's resolver (LLM-1053).
+	// The one object the in-place drink uses for the actor's tile, by the
+	// sim's own rule (refreshObjectHere): outdoors, the object the actor's last
+	// visit walked to while it stands within reach of that object's pin and the
+	// object is a named refresh source (LLM-1064); otherwise the named object
+	// with the nearest pin, ties by lowest id (LLM-1053).
 	placeID, placeOK := sim.ResolveLoiteringObject(snap.VillageObjects, snap.Assets, actorSnap.Pos, sim.LoiterAttributionTiles)
+	if vt := actorSnap.VisitTargetObjectID; vt != "" && actorSnap.InsideStructureID == "" {
+		if vobj := snap.VillageObjects[vt]; vobj.Attributable() && len(vobj.Refreshes) > 0 &&
+			sim.ActorAtObjectPin(snap.VillageObjects, snap.Assets, actorSnap.Pos, vt) {
+			placeID, placeOK = vt, true
+		}
+	}
 	consider := func(id sim.VillageObjectID, obj *sim.VillageObject) {
 		if !obj.Attributable() {
 			return // arrival-eat resolves only a named source (LLM-682)
@@ -640,36 +649,19 @@ func gatherFreeSatiationSources(snap *sim.Snapshot, subjectID sim.ActorID, actor
 		// Well" renders exactly when a move_to there would go nowhere (LLM-1048).
 		here := sim.ActorAtObjectPin(snap.VillageObjects, snap.Assets, actorSnap.Pos, id)
 		// LLM-1053: where two pins overlap, the in-place drink (arrival,
-		// re-drink, repair drink — all findRefreshObjectNear) can resolve the
-		// tile to ANOTHER object (nearest pin, ties by lowest id), so no drink
-		// comes from this source there. Two cases leave the actor with a source
-		// it cannot use:
-		//   - Here: the actor stands at this source by move_to's per-object
-		//     test, so a walk here no-ops, and its tile goes to another object.
-		//   - not Here: this source's own pin goes to another object, so a walk
-		//     here lands and no drink comes. This checks the nominal pin only:
-		//     pickVisitorSlot may park the arrival on one of the pin's eight
-		//     neighbours (chosen at arrival, by who stands where), and another
-		//     pin within 2 tiles can win that tile. The filter drops a source
-		//     whose pin itself is shadowed; it does not promise the landing tile.
-		// Leave such a source out, so the per-label dedup keeps a same-name
-		// source the actor can use. Only for a source an NPC drinks or rests at
-		// in place (an NPC-auto row for this need); an NPC eats at a bush
-		// through gather, which resolves its own source (ResolveGatherSource).
-		// A source with both an NPC-auto row and a gather row for the need is
-		// judged by the drink resolver alone (LLM-1063).
-		// A source whose pin cannot be computed (no asset) is kept: there is no
-		// evidence it is shadowed.
-		if obj.HasNPCAutoRefreshRow(need) {
-			if here {
-				if !placeOK || placeID != id {
-					return
-				}
-			} else if pin, ok := sim.ObjectLoiterPin(snap.VillageObjects, snap.Assets, id); ok {
-				if owner, ok := sim.ResolveLoiteringObject(snap.VillageObjects, snap.Assets, pin, sim.LoiterAttributionTiles); !ok || owner != id {
-					return
-				}
-			}
+		// re-drink — sim.refreshObjectHere) resolves the actor's tile to ONE
+		// object (placeID above). A source the actor stands at (Here) that is
+		// not that object is unusable: a walk there no-ops and no drink comes.
+		// Leave it out, so the per-label dedup keeps a same-name source the
+		// actor can use. A source the actor does NOT stand at needs no check: a
+		// walk there ends within reach of its pin and makes it the visit target.
+		// Only for a source an NPC drinks or rests at in place (an NPC-auto row
+		// for this need); an NPC eats at a bush through gather, which resolves
+		// its own source (ResolveGatherSource). A source with both an NPC-auto
+		// row and a gather row for the need is judged by the drink rule alone
+		// (LLM-1063).
+		if here && obj.HasNPCAutoRefreshRow(need) && (!placeOK || placeID != id) {
+			return
 		}
 		objTile := obj.Pos.Tile()
 		tx := float64(objTile.X)

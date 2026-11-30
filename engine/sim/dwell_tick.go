@@ -331,7 +331,15 @@ func stampDwellEnd(w *World, actor *Actor, credit *DwellCredit, reason DwellEndR
 // of that source's pin.
 func actorAtCreditObject(w *World, actor *Actor, credit *DwellCredit) bool {
 	id, ok := actorPlace(w, actor)
-	return ok && id == credit.ObjectID
+	if ok && id == credit.ObjectID {
+		return true
+	}
+	// LLM-1064: outdoors, the credit's own object still counts while the actor
+	// stands within reach of its pin, even where another object's pin wins the
+	// tile. The credit is the record that a drink began there (possibly at a
+	// walk's target the nearest-pin rule would not pick), and staying within
+	// reach is staying put. It needs no transient state, so it survives a reload.
+	return actor.InsideStructureID == "" && ActorAtObjectPin(w.VillageObjects, w.Assets, actor.Pos, credit.ObjectID)
 }
 
 // rearmDwellAtSource re-applies the arrival drink for an actor standing on a
@@ -385,7 +393,7 @@ func rearmDwellAtSource(w *World, actor *Actor, now time.Time, nowMinute int) {
 	if actor.MoveIntent != nil || actor.BusyAtSource(now) {
 		return
 	}
-	objID, obj := findRefreshObjectNear(w, actor.Pos)
+	objID, obj := refreshObjectHere(w, actor) // the walk's target first (LLM-1064)
 	if obj == nil || obj.OwnedByOther(actor.ID) {
 		return
 	}

@@ -268,6 +268,9 @@ func MoveActor(actorID ActorID, dest MoveDestination, leaveHuddleFirst bool, now
 			// this clear and the next arrival — and every arrival re-stamps the field.
 			// The only case it changes is the stale one it exists for.
 			actor.GatherTargetObjectID = ""
+			// LLM-1064: likewise the object visit's target — the in-place drink
+			// prefers it only for the actor who walked there and stayed.
+			actor.VisitTargetObjectID = ""
 			// The herd target (LLM-797) means the same thing for an animal: the one
 			// she walked to. move_to re-stamps it after this commit.
 			actor.HerdTargetID = ""
