@@ -3,6 +3,7 @@ package sim
 import (
 	"fmt"
 	"maps"
+	"slices"
 )
 
 // recipe_commands.go — live recipe-catalog editing support (LLM-97).
@@ -144,13 +145,23 @@ func ResolveRecipe(w *World, r ItemRecipe) (ItemRecipe, error) {
 // and map write". So the recipe goes into a copy of the map, and the copy is
 // assigned to World.Recipes here on the world goroutine. A snapshot already
 // published keeps the old map unchanged.
+//
+// The stored recipe shares no slice with the caller (LLM-1062). Copying the
+// struct alone would leave Inputs, BoostInputs, BoostState and SpeedInputs
+// pointing at the caller's backing arrays, so a later write through r.Inputs
+// would change a published recipe in place. That write can race with a
+// snapshot reader, and if it changes an ingredient's item, recipeUses goes
+// stale (it is rebuilt only here). The clone is taken when the command is BUILT, on the caller's
+// goroutine, so the world goroutine never reads a slice the caller may still
+// change.
 func SetRecipe(r ItemRecipe) Command {
+	own := cloneRecipe(r)
 	return Command{
 		Fn: func(w *World) (any, error) {
-			stored := r
+			stored := own
 			recipes := make(map[ItemKind]*ItemRecipe, len(w.Recipes)+1)
 			maps.Copy(recipes, w.Recipes)
-			recipes[r.OutputItem] = &stored
+			recipes[stored.OutputItem] = &stored
 			w.Recipes = recipes
 			// Refresh the memoized reverse index (LLM-166) — the cache is already
 			// warm by the time a live edit lands, so ensureRecipeUses' lazy build
@@ -159,4 +170,17 @@ func SetRecipe(r ItemRecipe) Command {
 			return r, nil
 		},
 	}
+}
+
+// cloneRecipe returns a copy of r whose slices have their own backing arrays.
+// The element types (RecipeInput, BoostInput, BoostState, SpeedInput) are plain
+// values, so the result shares no writable slice storage with r. A nil slice
+// stays nil; a non-nil empty slice stays non-nil empty.
+func cloneRecipe(r ItemRecipe) ItemRecipe {
+	out := r
+	out.Inputs = slices.Clone(r.Inputs)
+	out.BoostInputs = slices.Clone(r.BoostInputs)
+	out.BoostState = slices.Clone(r.BoostState)
+	out.SpeedInputs = slices.Clone(r.SpeedInputs)
+	return out
 }
