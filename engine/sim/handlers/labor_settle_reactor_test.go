@@ -106,8 +106,8 @@ func TestSubscriber_LaborSettled_StampsBothParties(t *testing.T) {
 // TestSubscriber_LaborSettled_UnpaidCompletionStampsNothing — the stiffed path
 // (the employer can no longer cover the reward at settle: FailedUnavailable
 // with WorkPerformed=true) must NOT get the paid beat: "you've been paid, as
-// agreed" over an unpaid settle would be a lie, and that path already narrates
-// through the LLM-165 aggrieved relationship facts.
+// agreed" over an unpaid settle would be a lie. It gets the LLM-1014 unpaid
+// beat instead (TestSubscriber_LaborUnpaid_StampsBothParties).
 func TestSubscriber_LaborSettled_UnpaidCompletionStampsNothing(t *testing.T) {
 	w, stop := buildReactorWorld(t, []reactorActor{
 		{id: "anne", displayName: "Anne", kind: sim.KindNPCShared, huddleID: "h1", coins: 0},
@@ -175,6 +175,131 @@ func TestSubscriber_LaborSettled_DedupesDoubleRegister(t *testing.T) {
 		if got := countByKind(readWarrants(t, w, id), sim.WarrantKindLaborSettled); got != 1 {
 			t.Errorf("%s: labor-settled warrants = %d, want 1 (double-register must dedupe)", id, got)
 		}
+	}
+}
+
+// TestSubscriber_LaborUnpaid_StampsBothParties is the LLM-1014 assertion: a
+// finished job the employer cannot pay at the sweep wakes BOTH parties with
+// their own unpaid line, and neither gets the paid beat.
+func TestSubscriber_LaborUnpaid_StampsBothParties(t *testing.T) {
+	w, stop := buildReactorWorld(t, []reactorActor{
+		{id: "anne", displayName: "Anne", kind: sim.KindNPCStateful, huddleID: "h1", coins: 0},
+		{id: "prudence", displayName: "Prudence", kind: sim.KindNPCStateful, huddleID: "h1", coins: 2},
+	})
+	defer stop()
+	seedAndSweepWorkingOffer(t, w, "anne", "prudence", 5, 1)
+
+	cases := []struct {
+		party, counterparty sim.ActorID
+		want                string
+	}{
+		{"anne", "prudence", "You finished the work for Prudence, but Prudence could not pay the 5 coins agreed for it."},
+		{"prudence", "anne", "Anne finished the work for you, but you could not pay the 5 coins agreed for it."},
+	}
+	for _, c := range cases {
+		warrants := readWarrants(t, w, c.party)
+		m, ok := firstByKind(warrants, sim.WarrantKindLaborUnpaid)
+		if !ok {
+			t.Fatalf("%s carries no labor-unpaid warrant; got %+v", c.party, warrants)
+		}
+		reason, ok := m.Reason.(sim.LaborUnpaidWarrantReason)
+		if !ok {
+			t.Fatalf("%s warrant reason is %T, want LaborUnpaidWarrantReason", c.party, m.Reason)
+		}
+		if reason.LaborID != 1 || reason.Counterparty != c.counterparty || m.TriggerActorID != c.counterparty {
+			t.Errorf("%s reason = %+v trigger %q, want labor 1 / counterparty %s", c.party, reason, m.TriggerActorID, c.counterparty)
+		}
+		if reason.NarrationText != c.want {
+			t.Errorf("%s narration = %q, want %q", c.party, reason.NarrationText, c.want)
+		}
+		if got := countByKind(warrants, sim.WarrantKindLaborSettled); got != 0 {
+			t.Errorf("%s: labor-settled warrants = %d, want 0 on an unpaid finish", c.party, got)
+		}
+	}
+}
+
+// TestSubscriber_LaborUnpaid_PaidJobStampsNothing — a Completed job is
+// unchanged: the settle beat, and no unpaid beat on either side.
+func TestSubscriber_LaborUnpaid_PaidJobStampsNothing(t *testing.T) {
+	w, stop := buildReactorWorld(t, []reactorActor{
+		{id: "anne", displayName: "Anne", kind: sim.KindNPCStateful, huddleID: "h1", coins: 0},
+		{id: "prudence", displayName: "Prudence", kind: sim.KindNPCStateful, huddleID: "h1", coins: 50},
+	})
+	defer stop()
+	seedAndSweepWorkingOffer(t, w, "anne", "prudence", 5, 1)
+
+	for _, id := range []sim.ActorID{"anne", "prudence"} {
+		warrants := readWarrants(t, w, id)
+		if got := countByKind(warrants, sim.WarrantKindLaborUnpaid); got != 0 {
+			t.Errorf("%s: labor-unpaid warrants = %d, want 0 on a paid job", id, got)
+		}
+		if got := countByKind(warrants, sim.WarrantKindLaborSettled); got != 1 {
+			t.Errorf("%s: labor-settled warrants = %d, want 1", id, got)
+		}
+	}
+}
+
+// TestSubscriber_LaborUnpaid_SkipsPCAndDedupes — a PC employer gets no warrant
+// (the NPC worker still does), and a double registration stamps once.
+func TestSubscriber_LaborUnpaid_SkipsPCAndDedupes(t *testing.T) {
+	w, stop := buildReactorWorld(t, []reactorActor{
+		{id: "anne", displayName: "Anne", kind: sim.KindNPCShared, huddleID: "h1", coins: 0},
+		{id: "patron", displayName: "Patron", kind: sim.KindPC, huddleID: "h1", coins: 0},
+	})
+	defer stop()
+	seedAndSweepWorkingOffer(t, w, "anne", "patron", 5, 2)
+
+	if got := countByKind(readWarrants(t, w, "patron"), sim.WarrantKindLaborUnpaid); got != 0 {
+		t.Errorf("PC employer labor-unpaid warrants = %d, want 0", got)
+	}
+	if got := countByKind(readWarrants(t, w, "anne"), sim.WarrantKindLaborUnpaid); got != 1 {
+		t.Errorf("NPC worker labor-unpaid warrants = %d, want 1 (double-register must dedupe)", got)
+	}
+}
+
+// TestSubscriber_LaborUnpaid_EmployerGoneBeforeSweep — the employer is removed
+// from the world mid-job (an operator delete, or a visitor's stay ending). The
+// real sweep resolves the job unpaid and the worker still gets the unpaid beat,
+// with the fallback name and no trigger actor.
+func TestSubscriber_LaborUnpaid_EmployerGoneBeforeSweep(t *testing.T) {
+	w, stop := buildReactorWorld(t, []reactorActor{
+		{id: "anne", displayName: "Anne", kind: sim.KindNPCStateful, huddleID: "h1", coins: 0},
+		{id: "prudence", displayName: "Prudence", kind: sim.KindNPCStateful, huddleID: "h1", coins: 50},
+	})
+	defer stop()
+	now := time.Now().UTC()
+	started := now.Add(-30 * time.Minute)
+	until := now.Add(-time.Minute)
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		handlers.RegisterLaborHandlers(world)
+		world.LaborLedger[1] = &sim.LaborOffer{
+			ID: 1, WorkerID: "anne", EmployerID: "prudence", Reward: 5, DurationMin: 30,
+			State: sim.LaborStateWorking, HuddleID: "h1",
+			AcceptedAt: &started, WorkStartedAt: &started, WorkingUntil: &until,
+		}
+		worker := world.Actors["anne"]
+		worker.State = sim.StateLaboring
+		worker.LaborID = 1
+		worker.LaboringUntil = &until
+		delete(world.Actors, "prudence")
+		return nil, nil
+	}}); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	if _, err := w.Send(sim.EvaluateLaborLedgerSweep(now)); err != nil {
+		t.Fatalf("EvaluateLaborLedgerSweep: %v", err)
+	}
+
+	m, ok := firstByKind(readWarrants(t, w, "anne"), sim.WarrantKindLaborUnpaid)
+	if !ok {
+		t.Fatal("worker carries no labor-unpaid warrant after the employer left")
+	}
+	reason := m.Reason.(sim.LaborUnpaidWarrantReason)
+	if want := "You finished the work for your employer, but your employer could not pay the 5 coins agreed for it."; reason.NarrationText != want {
+		t.Errorf("narration = %q, want %q", reason.NarrationText, want)
+	}
+	if reason.Counterparty != "" || m.TriggerActorID != "" {
+		t.Errorf("reason = %+v trigger %q, want no counterparty id for a party who is gone", reason, m.TriggerActorID)
 	}
 }
 

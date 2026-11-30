@@ -91,8 +91,9 @@ func handleLaborOfferReceivedWarrants(w *sim.World, evt sim.Event) {
 }
 
 // RegisterLaborHandlers wires the labor event subscribers into the world:
-// the LLM-187 offer wake (handleLaborOfferReceivedWarrants) and the LLM-498
-// settle beat (handleLaborSettledWarrants, labor_settle_reactor.go).
+// the LLM-187 offer wake (handleLaborOfferReceivedWarrants), the LLM-498
+// settle beat (handleLaborSettledWarrants, labor_settle_reactor.go) and its
+// LLM-1014 unpaid twin (handleLaborUnpaidWarrants, same file).
 // Separate from RegisterLaborFamily (which registers the solicit_work /
 // accept_work / decline_work TOOLS in the command registry) — this registers
 // the world-event SUBSCRIBERS, the same split as RegisterPayWithItemHandlers vs
@@ -101,8 +102,8 @@ func handleLaborOfferReceivedWarrants(w *sim.World, evt sim.Event) {
 //
 // Idempotency: registering twice would invoke each subscriber twice per event,
 // but tryStampWarrant's source-aware dedup catches the duplicates —
-// (WarrantKindLaborOffer, LaborID) and (WarrantKindLaborSettled, LaborID) are
-// the keys, identical both times, so the second stamp is dropped at the
+// (WarrantKindLaborOffer, LaborID), (WarrantKindLaborSettled, LaborID) and
+// (WarrantKindLaborUnpaid, LaborID) are the keys, identical both times, so the second stamp is dropped at the
 // open-cycle dedup gate.
 func RegisterLaborHandlers(w *sim.World) {
 	if w == nil {
@@ -110,4 +111,5 @@ func RegisterLaborHandlers(w *sim.World) {
 	}
 	w.Subscribe(sim.SubscriberFunc(handleLaborOfferReceivedWarrants))
 	w.Subscribe(sim.SubscriberFunc(handleLaborSettledWarrants))
+	w.Subscribe(sim.SubscriberFunc(handleLaborUnpaidWarrants))
 }

@@ -4854,6 +4854,10 @@ func renderWarrantLine(n int, w sim.WarrantMeta, nameOf func(sim.ActorID) string
 		// employer: wage paid), so neither party's next turn treats the settled
 		// job as still owed. Same narration-line path as the production beat.
 		return renderNarrationWarrantLine(n, w.Kind(), r.NarrationText, nameOf(r.Counterparty), maxTextBytes)
+	case sim.LaborUnpaidWarrantReason:
+		// LLM-1014: the unpaid twin — the job finished at the completion sweep
+		// but the employer could not pay, pre-rendered per side at the subscriber.
+		return renderNarrationWarrantLine(n, w.Kind(), r.NarrationText, nameOf(r.Counterparty), maxTextBytes)
 	case sim.CarterBoughtWarrantReason:
 		// LLM-681: a carter's buy leg settled on the pacing pass — pre-rendered at
 		// the settle, so the holder reads the sale as done rather than asking again.

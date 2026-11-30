@@ -18,7 +18,8 @@ import (
 // events into sim.ActionLogEntry rows, and spawns a sweep goroutine that
 // periodically compacts the log via sim.CompactActionLog. PayWithItemResolved
 // has two subscribers — one for the Accepted terminal (the settled sale) and one
-// for the Declined terminal (LLM-283 feed-only negotiation beat).
+// for the Declined terminal (LLM-283 feed-only negotiation beat). LaborResolved
+// also has two — the paid Completed wage and the unpaid finish (LLM-1014).
 //
 // Subscribers run inline on the world goroutine via emit dispatch;
 // the sweep goroutine runs off-world and routes mutations through
@@ -45,6 +46,7 @@ import (
 //   ├─> w.Subscribe(handleSolicitedWorkActionLog)
 //   ├─> w.Subscribe(handleHiredActionLog)
 //   ├─> w.Subscribe(handleLaborResolvedActionLog)
+//   ├─> w.Subscribe(handleLaborUnpaidActionLog)
 //   └─> go runActionLogSweep(ctx, w)
 //        ├─> immediate first compaction
 //        └─> time.Ticker @ ActionLogSweepInterval until ctx.Done
@@ -108,6 +110,7 @@ func RegisterActionLog(ctx context.Context, w *sim.World) {
 	w.Subscribe(sim.SubscriberFunc(handleSolicitedWorkActionLog))
 	w.Subscribe(sim.SubscriberFunc(handleHiredActionLog))
 	w.Subscribe(sim.SubscriberFunc(handleLaborResolvedActionLog))
+	w.Subscribe(sim.SubscriberFunc(handleLaborUnpaidActionLog))
 	w.Subscribe(sim.SubscriberFunc(handleOmenNoticedActionLog))
 	w.Subscribe(sim.SubscriberFunc(handleWardPlacedActionLog))
 	// Cadence contract, phase one — default now, settings-resolved interval once the
@@ -1299,8 +1302,9 @@ func handleHiredActionLog(w *sim.World, evt sim.Event) {
 // `settled` entry and row (LLM-1018, sim.RecordPassiveSettlement).
 //
 // Non-Completed terminals (declined / expired / failed_unavailable) move no
-// coins and append nothing, mirroring handlePayResolvedActionLog's
-// accepted-only rule.
+// coins and append nothing here, mirroring handlePayResolvedActionLog's
+// accepted-only rule. The unpaid finish (failed_unavailable with the work done)
+// gets its own labor_unpaid rows from handleLaborUnpaidActionLog (LLM-1014).
 func handleLaborResolvedActionLog(w *sim.World, evt sim.Event) {
 	resolved, ok := evt.(*sim.LaborResolved)
 	if !ok {
@@ -1390,6 +1394,20 @@ func handleLaborResolvedActionLog(w *sim.World, evt sim.Event) {
 		Extra:            extra,
 		At:               resolved.At,
 	})
+}
+
+// handleLaborUnpaidActionLog writes the labor_unpaid ring entry and durable row
+// for each party of an unpaid finish (LLM-1014): the job ran its window, but at
+// the completion sweep the employer could not pay. The worker gets no `labored`
+// row (no wage moved), so before this neither side's day note or consolidation
+// held the job at all. sim.RecordLaborUnpaid decides who is told and writes the
+// rows; it is a no-op for every other terminal.
+func handleLaborUnpaidActionLog(w *sim.World, evt sim.Event) {
+	resolved, ok := evt.(*sim.LaborResolved)
+	if !ok || !resolved.UnpaidFinish() {
+		return
+	}
+	sim.RecordLaborUnpaid(w, resolved)
 }
 
 // formatItemQty renders an item kind for the action log's Text field.

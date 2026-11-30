@@ -4200,6 +4200,22 @@ var perceptionScenarios = []perceptionScenario{
 		build: employerLaborSettledBeat,
 	},
 	{
+		name: "worker_labor_unpaid_beat",
+		summary: "LLM-1014 worker side of an unpaid finish: Abraham Warren worked his four hours for Elizabeth Ellis, but at " +
+			"the completion sweep she held only 7 of the 12 coins agreed, so the all-or-nothing re-check resolved the job " +
+			"failed_unavailable with the work done and nothing paid. Before LLM-1014 the settle beat skipped that terminal and " +
+			"the LLM-165 relationship facts persist only for a shared-VA party, so a stateful worker's job just vanished. The " +
+			"golden pins his labor_unpaid warrant line: the work finished, the agreed wage named, a statement and no instruction.",
+		build: workerLaborUnpaidBeat,
+	},
+	{
+		name: "employer_labor_unpaid_beat",
+		summary: "LLM-1014 employer side of the same unpaid finish: Elizabeth Ellis is told that Abraham Warren finished the " +
+			"work and that she could not pay the 1 milk and 12 coins agreed, so her next turn knows the job is over and the " +
+			"wage did not change hands.",
+		build: employerLaborUnpaidBeat,
+	},
+	{
 		name: "holder_carter_bought_beat",
 		summary: "LLM-681: the carter's buy leg settled on the pacing pass — 2 coats off Joseph Scott's shelf for 18 coins — " +
 			"while Joseph's own offer to the carter ('2 coat for 24 coins') stood. Live 2026-09-28 at the Mill his next prompt " +
@@ -15251,6 +15267,108 @@ func workerLaborSettledBeat() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 
 func employerLaborSettledBeat() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	return laborSettledBeatSnapshot(false)
+}
+
+// laborUnpaidBeatSnapshot is the LLM-1014 fixture: the instant after the
+// completion sweep found Elizabeth Ellis short of the 12 coins she agreed for
+// Abraham Warren's four hours (she holds 7) and resolved the finished job
+// failed_unavailable unpaid. Nothing moved: Abraham's purse is still empty and
+// Elizabeth keeps her coins and her milk. Both are stateful, the parties the
+// LLM-165 relationship facts never reach. Each subject carries its own
+// LaborUnpaidWarrantReason, pre-rendered through the real builders.
+func laborUnpaidBeatSnapshot(subjectIsWorker bool) (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	const (
+		elizabethID = sim.ActorID("elizabeth")
+		abrahamID   = sim.ActorID("abraham")
+		farm        = sim.StructureID("farm")
+		huddle      = sim.HuddleID("h1")
+	)
+	published := time.Date(2026, 11, 30, 15, 35, 0, 0, time.UTC)
+	acceptedAt := published.Add(-4 * time.Hour)
+	workingUntil := published
+	resolvedAt := published
+	rewardItems := []sim.ItemKindQty{{Kind: "milk", Qty: 1}}
+	elizabeth := &sim.ActorSnapshot{
+		Kind:              sim.KindNPCStateful,
+		DisplayName:       "Elizabeth Ellis",
+		Role:              "farmer",
+		State:             sim.StateIdle,
+		InsideStructureID: farm,
+		CurrentHuddleID:   huddle,
+		Coins:             7,
+		Inventory:         map[sim.ItemKind]int{"milk": 1},
+		Needs:             map[sim.NeedKey]int{},
+		Acquaintances:     map[string]sim.Acquaintance{"Abraham Warren": {}},
+	}
+	abraham := &sim.ActorSnapshot{
+		Kind:              sim.KindNPCStateful,
+		DisplayName:       "Abraham Warren",
+		Role:              "laborer",
+		State:             sim.StateIdle, // settleCompletedLabor frees the worker whether or not the wage is paid
+		InsideStructureID: farm,
+		CurrentHuddleID:   huddle,
+		Coins:             0,
+		Needs:             map[sim.NeedKey]int{},
+		Acquaintances:     map[string]sim.Acquaintance{"Elizabeth Ellis": {}},
+	}
+	kinds := foodDrinkCatalog()
+	kinds["milk"] = &sim.ItemKindDef{Name: "milk", DisplayLabel: "milk", Category: sim.ItemCategoryDrink,
+		Capabilities: []string{"portable"}, Satisfies: []sim.ItemSatisfaction{{Attribute: "thirst", Immediate: 4}}}
+	snap := &sim.Snapshot{
+		PublishedAt:    published,
+		NeedThresholds: sim.NeedThresholds{},
+		Actors:         map[sim.ActorID]*sim.ActorSnapshot{elizabethID: elizabeth, abrahamID: abraham},
+		Structures: map[sim.StructureID]*sim.Structure{
+			farm: plainStructure(farm, "Ellis Farm"),
+		},
+		Huddles: map[sim.HuddleID]*sim.Huddle{
+			huddle: {ID: huddle, Members: map[sim.ActorID]struct{}{elizabethID: {}, abrahamID: {}}},
+		},
+		LaborLedger: map[sim.LaborID]*sim.LaborOffer{
+			1: {
+				ID:           1,
+				WorkerID:     abrahamID,
+				EmployerID:   elizabethID,
+				Reward:       12,
+				RewardItems:  rewardItems,
+				DurationMin:  240,
+				State:        sim.LaborStateFailedUnavailable,
+				HuddleID:     huddle,
+				AcceptedAt:   &acceptedAt,
+				WorkingUntil: &workingUntil,
+				ResolvedAt:   &resolvedAt,
+			},
+		},
+		ItemKinds: kinds,
+	}
+	if subjectIsWorker {
+		return snap, abrahamID, []sim.WarrantMeta{{
+			TriggerActorID: elizabethID,
+			Reason: sim.LaborUnpaidWarrantReason{
+				LaborID:       1,
+				Counterparty:  elizabethID,
+				NarrationText: sim.LaborUnpaidWorkerNarration("Elizabeth Ellis", 12, rewardItems),
+			},
+			SourceEventID: 1,
+		}}
+	}
+	return snap, elizabethID, []sim.WarrantMeta{{
+		TriggerActorID: abrahamID,
+		Reason: sim.LaborUnpaidWarrantReason{
+			LaborID:       1,
+			Counterparty:  abrahamID,
+			NarrationText: sim.LaborUnpaidEmployerNarration("Abraham Warren", 12, rewardItems),
+		},
+		SourceEventID: 1,
+	}}
+}
+
+func workerLaborUnpaidBeat() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	return laborUnpaidBeatSnapshot(true)
+}
+
+func employerLaborUnpaidBeat() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	return laborUnpaidBeatSnapshot(false)
 }
 
 // holderCarterBoughtBeat is the LLM-681 fixture: the instant after the carter's

@@ -272,6 +272,19 @@ const (
 	// coin.
 	ActionTypeSettled ActionType = "settled"
 
+	// ActionTypeLaborUnpaid — a finished job the employer could not pay at the
+	// completion sweep (LLM-1014, cascade handleLaborUnpaidActionLog): the
+	// labor terminal FailedUnavailable with WorkPerformed. One row per party;
+	// ActorID is that party (the worker who went unpaid, the employer who could
+	// not pay); Text is their pre-rendered line (LaborUnpaidWorkerNarration /
+	// LaborUnpaidEmployerNarration); CounterpartyName the other party; Amount the
+	// agreed wage in coins, which did NOT move. No HuddleID, like `settled`.
+	// Durable {labor_id, role, counterparty, counterparty_actor_id (non-visitor
+	// only), amount, duration_min, reward_items, text}. Its own type, not a
+	// `settled` row: nothing settled, and both parties are told, not only a
+	// passive one. Never read by the coin-record seed — no coin moved.
+	ActionTypeLaborUnpaid ActionType = "labor_unpaid"
+
 	// ActionTypeLeftNote — a player pinned a note to a door nobody answered
 	// (LLM-19, door_note.go LeaveDoorNote). DURABLE-ONLY: ActorID is the author;
 	// payload {note_id, structure_id, recipient, text}.
