@@ -102,7 +102,7 @@ func TestHomeSleepersTakeBedsThenTheLoft(t *testing.T) {
 	// Waking, a sleeper gets up out of bed onto the floor — a square of their
 	// own, not the one taken meanwhile.
 	*events = nil
-	wakeNPC(w, family[0])
+	wakeNPC(w, family[0], time.Now())
 	if family[0].RoomSquare == nil || beds[*family[0].RoomSquare] {
 		t.Errorf("woken onto %v, want the floor", family[0].RoomSquare)
 	}
@@ -113,7 +113,7 @@ func TestHomeSleepersTakeBedsThenTheLoft(t *testing.T) {
 		t.Errorf("no get-up frame: %#v", *events)
 	}
 	// The one from the loft comes down onto the floor too.
-	wakeNPC(w, family[2])
+	wakeNPC(w, family[2], time.Now())
 	if family[2].RoomSquare == nil || beds[*family[2].RoomSquare] {
 		t.Errorf("down from the loft onto %v, want the floor", family[2].RoomSquare)
 	}

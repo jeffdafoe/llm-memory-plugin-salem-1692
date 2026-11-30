@@ -88,7 +88,7 @@ func TestExecuteNPCSleep_Keeper_BedsIntoStaffQuarters(t *testing.T) {
 		t.Errorf("InsideRoomID = %d, want 1 (bedded into the staff quarters, off the common floor)", k.InsideRoomID)
 	}
 
-	wakeNPC(w, k)
+	wakeNPC(w, k, time.Now())
 	if k.InsideRoomID != 0 {
 		t.Errorf("InsideRoomID = %d after wake, want 0 (keeper wakes back onto the common floor)", k.InsideRoomID)
 	}

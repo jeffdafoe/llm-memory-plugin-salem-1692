@@ -444,6 +444,7 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 	// after Render, so a tick that never built a prompt reports none.
 	result.DischargedSourceKeys = perception.CollectDischargedSourceKeys(payload, rendered.DroppedWarrants)
 	result.ShownDoorNotes = perception.ShownDoorNotes(payload)
+	result.ShownNotices = rendered.ShownNotices
 
 	// --- transcript init ---
 	// PR 3d ships single-user-message perception. A separate system
@@ -1004,7 +1005,7 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 			// the single derivation point shared with the perception tool-gate.
 			memSlugPrefix, memHasPartition := sim.MemoryPartition(actor.Kind, actor.DisplayName)
 			memDateStamp := memoryDateStamp(snap.LocalDateUTC)
-			content, outcome := h.dispatch(ctx, w, job, vc, actor.LLMAgent, memSlugPrefix, memHasPartition, memDateStamp, perceivedPlaces, rememberedPlaces)
+			content, outcome := h.dispatch(ctx, w, job, vc, actor.LLMAgent, memSlugPrefix, memHasPartition, memDateStamp, perceivedPlaces, rememberedPlaces, len(result.ShownNotices) > 0)
 			transcript = append(transcript, toolResultMsg(call.ID, content))
 
 			if outcome.stale {
@@ -1244,7 +1245,7 @@ func memoryDateStamp(localDateUTC time.Time) string {
 	return localDateUTC.UTC().Format("2006-01-02")
 }
 
-func (h *Harness) dispatch(ctx context.Context, w *sim.World, job tickJob, vc *ValidatedCall, llmMemoryAgent, memSlugPrefix string, memHasPartition bool, memDateStamp string, perceivedPlaces perception.PerceivedPlaces, rememberedPlaces sim.RememberedPlaces) (string, dispatchOutcome) {
+func (h *Harness) dispatch(ctx context.Context, w *sim.World, job tickJob, vc *ValidatedCall, llmMemoryAgent, memSlugPrefix string, memHasPartition bool, memDateStamp string, perceivedPlaces perception.PerceivedPlaces, rememberedPlaces sim.RememberedPlaces, noticesShown bool) (string, dispatchOutcome) {
 	in := HandlerInput{
 		ActorID:            job.actorID,
 		AttemptID:          job.attemptID,
@@ -1264,7 +1265,10 @@ func (h *Harness) dispatch(ctx context.Context, w *sim.World, job tickJob, vc *V
 		RememberedPlaces: rememberedPlaces,
 		// New-news signal for the turn-state gate (ZBBS-WORK-370). Computed from
 		// the tick's consumed warrant batch; only the speak commit consumes it.
-		HasNewNews: batchHasNewNews(job.warrants),
+		// A prompt that showed change notices (LLM-1012) carries news too, though
+		// the change_notice warrant that brought it is low-information: an
+		// employer just told she could not pay a worker may speak to him again.
+		HasNewNews: batchHasNewNews(job.warrants) || noticesShown,
 	}
 
 	switch vc.Entry.Class {

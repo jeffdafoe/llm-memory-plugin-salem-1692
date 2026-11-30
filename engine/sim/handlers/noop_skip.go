@@ -192,8 +192,10 @@ func shouldSkipNoop(payload perception.Payload, thresholds sim.NeedThresholds, w
 	// DoorNotes (LLM-19) hold the gate open: a note found at the door is news,
 	// and it waits until a turn that answers has read it — skipping would leave
 	// it unread for good while the reader stays home.
+	// Notices (LLM-1012) hold it open for the same reason: a pending change
+	// notice waits for a turn that answers, and a skip answers nothing.
 	if (payload.DutySteer != nil && !payload.DutySteer.AtPost && !payload.DutySteer.AwayFromPost && !payload.DutySteer.PreShift && !payload.DutySteer.ClosedForDay) || payload.DutyPending ||
-		payload.EveningLeisure.Invitation() || payload.SummonsForYou != nil || len(payload.DoorNotes) > 0 {
+		payload.EveningLeisure.Invitation() || payload.SummonsForYou != nil || len(payload.DoorNotes) > 0 || payload.Notices != nil {
 		return false
 	}
 	return true
@@ -227,7 +229,11 @@ func isLowInfoWarrantKind(k sim.WarrantKind) bool {
 	case sim.WarrantKindIdleBackstop,
 		sim.WarrantKindHuddleConcluded,
 		sim.WarrantKindHuddleLeft,
-		sim.WarrantKindHuddlePeerLeft:
+		sim.WarrantKindHuddlePeerLeft,
+		// LLM-1012: change_notice only asks for a turn. With notices pending the
+		// gate stays open on payload.Notices; with none (a turn already showed
+		// them) it has nothing to say, so it must not force a call by itself.
+		sim.WarrantKindChangeNotice:
 		return true
 	// WarrantKindHuddlePeerRetired is deliberately NOT listed, despite being the
 	// sleep variant of the low-info HuddlePeerLeft (LLM-447). A peer going to BED

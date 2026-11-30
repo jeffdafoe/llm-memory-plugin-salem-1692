@@ -287,6 +287,12 @@ type TickResult struct {
 	// (terminalStatusAnswered), so a failed call leaves the note on the door.
 	// Set after Render, like DischargedSourceKeys.
 	ShownDoorNotes []DoorNoteSeen
+
+	// ShownNotices are the delivery ids of the change notices (LLM-1012) this
+	// turn's prompt actually wrote, the overflow marker's included — collected
+	// by Render, not read off the payload. CompleteReactorTick clears exactly
+	// these, and only when the turn answered (terminalStatusAnswered).
+	ShownNotices []NoticeID
 }
 
 // CompleteReactorTick returns a Command that records the completion of an
@@ -338,6 +344,7 @@ func CompleteReactorTick(actorID ActorID, attemptID TickAttemptID, result TickRe
 			applyTerminalWarrantPolicy(w, actor, result, now)
 			if terminalStatusAnswered(result.TerminalStatus) {
 				markDoorNotesRead(w, actorID, result.ShownDoorNotes, now)
+				acknowledgeNotices(actor, result.ShownNotices, now)
 			}
 
 			actor.TickInFlight = false
@@ -378,6 +385,13 @@ func CompleteReactorTick(actorID ActorID, attemptID TickAttemptID, result TickRe
 			// markers clear so it opens a fresh cycle. Only on addressing
 			// completions: a failed/shutdown turn never really made the
 			// choice this warrant exists to honor.
+			// LLM-1012: notices still pending after this turn — recorded after
+			// its snapshot, or shown by a turn that did not answer (failed after
+			// render consumed its change_notice warrant) — ask for the next
+			// turn. One per cycle, through every normal gate; a no-op when the
+			// mid-turn stamp is already waiting or the actor has fallen asleep.
+			requestNoticeTurn(w, actor, now)
+
 			if len(result.SkippedIntentTools) > 0 && terminalStatusAddresses(result.TerminalStatus) {
 				tryStampWarrant(w, actor, WarrantMeta{
 					TriggerActorID: actorID,

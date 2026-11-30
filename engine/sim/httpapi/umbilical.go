@@ -90,6 +90,18 @@ type UmbilicalStateDTO struct {
 	// Computed off the snapshot on every read via sim.ConfigWarnings, so it
 	// reflects live edits, not just boot state. Omitted when clean.
 	ConfigWarnings []string `json:"config_warnings,omitempty"`
+	// Notices is the change-notice inbox health (LLM-1012): notices pending
+	// across all actors, and how many the per-actor bound dropped this run. A
+	// rising dropped count means a producer outruns delivery.
+	Notices UmbilicalNoticesDTO `json:"notices"`
+}
+
+// UmbilicalNoticesDTO summarizes the per-actor change-notice inboxes
+// (LLM-1012). Transient: the inbox and the drop counter reset on restart.
+type UmbilicalNoticesDTO struct {
+	Pending        int    `json:"pending"`
+	ActorsWaiting  int    `json:"actors_waiting"`
+	DroppedThisRun uint64 `json:"dropped_this_run"`
 }
 
 // UmbilicalCountsDTO is the size of each published entity table — a cheap
@@ -169,6 +181,34 @@ func umbilicalStateFromSnapshot(s *sim.Snapshot, st telemetry.Stats) UmbilicalSt
 	}
 	out.CoinSupply = sim.ComputeCoinSupply(s)
 	out.ConfigWarnings = sim.ConfigWarnings(s.VillageObjects)
+	out.Notices = noticesFromSnapshot(s)
+	return out
+}
+
+// noticesFromSnapshot totals the pending change notices (LLM-1012) the way
+// delivery sees them: Pending counts notices still inside retention at the
+// snapshot clock (what perception would show), and ActorsWaiting counts actors
+// holding at least one such notice or a live overflow marker (what holds the
+// noop gate open). An expired entry can sit in the inbox until the next prune
+// point; it is not counted.
+func noticesFromSnapshot(s *sim.Snapshot) UmbilicalNoticesDTO {
+	out := UmbilicalNoticesDTO{DroppedThisRun: s.NoticesDropped}
+	for _, a := range s.Actors {
+		if a == nil {
+			continue
+		}
+		live := 0
+		for _, n := range a.Notices {
+			if !sim.NoticeExpired(n.OccurredAt, s.PublishedAt) {
+				live++
+			}
+		}
+		marker := a.NoticeOverflow.ID != 0 && !sim.NoticeExpired(a.NoticeOverflow.At, s.PublishedAt)
+		out.Pending += live
+		if live > 0 || marker {
+			out.ActorsWaiting++
+		}
+	}
 	return out
 }
 

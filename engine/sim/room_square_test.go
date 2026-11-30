@@ -119,7 +119,7 @@ func TestRoomSquareSleepAndWake(t *testing.T) {
 		t.Errorf("no square-cleared frame on sleeping: %#v", *events)
 	}
 	*events = nil
-	wakeNPC(w, lodger)
+	wakeNPC(w, lodger, time.Now())
 	if lodger.RoomSquare == nil {
 		t.Fatal("awake, the lodger has no square")
 	}

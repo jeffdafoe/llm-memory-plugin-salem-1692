@@ -3645,6 +3645,31 @@ var perceptionScenarios = []perceptionScenario{
 		build: lodgerStayEndedToday,
 	},
 	{
+		name: "notices_while_you_slept",
+		summary: "LLM-1012, the asleep form: Ezekiel Crane woke at dawn and it is now 07:15. At 06:00, while he slept, a " +
+			"room he had booked at the Tavern lapsed untaken and John Ellis could give back only 2 of the 4 coins. A sleeper " +
+			"is never given a turn and its beat would have aged out, so the change waited in his notice inbox; the wake " +
+			"stamped the change_notice warrant that brought this turn. The golden pins the section heading '## While you " +
+			"slept', the producer's own sentence with its age stamp, and that a turn the notices carry does not also call " +
+			"itself 'a routine check-in'.",
+		build: noticesWhileYouSlept,
+	},
+	{
+		name: "notices_while_you_were_not_looking",
+		summary: "LLM-1012, the awake form: Josiah Thorne at his store at 09:00. Twenty minutes ago, outside his turn, the " +
+			"labor sweep ended a job Abraham Warren had finished for him that he could not pay for. He was awake, so the " +
+			"heading is '## While you were not looking'.",
+		build: noticesWhileYouWereNotLooking,
+	},
+	{
+		name: "notices_slept_or_not_looking",
+		summary: "LLM-1012, the mixed form: Ezekiel Crane's inbox holds the booking that lapsed while he slept and, after " +
+			"he woke, a job whose employer could not pay. One section, oldest first, under the time-neutral '## While you " +
+			"slept or were not looking' (the Asleep flags say which changes he slept through, not that the awake ones came " +
+			"after waking).",
+		build: noticesSleptAndSinceWoke,
+	},
+	{
 		name: "guest_booking_lapsed_today",
 		summary: "Ezekiel Crane, homeless and holding no room, had an advance booking at the Tavern lapse at checkout this " +
 			"morning: it was never taken up, and John Ellis had spent part of the payment, so only 2 of the 4 coins came " +
@@ -21827,4 +21852,54 @@ func TestGoldensInnRestLineNamesLodgingItem(t *testing.T) {
 	if checked == 0 {
 		t.Error("no scenario rendered an inn rest line — the invariant is vacuous (LLM-1044)")
 	}
+}
+
+// noticeWarrant is the change_notice warrant the inbox stamps to ask for a turn.
+func noticeWarrant(at time.Time) []sim.WarrantMeta {
+	return []sim.WarrantMeta{{Reason: sim.ChangeNoticeWarrantReason{}, OccurredAt: at}}
+}
+
+// ezekielBookingLapsedNotice is the guest's side of the LLM-1013 lapse as an
+// inbox payload: one night at the Tavern, 4 coins paid, 2 given back.
+func ezekielBookingLapsedNotice() sim.BookingLapsedChange {
+	return sim.BookingLapsedChange{
+		Role: sim.BookingRoleGuest, InnName: "Tavern", CounterpartyName: "John Ellis",
+		Nights: 1, Amount: 4, Refunded: 2,
+	}
+}
+
+// noticesWhileYouSlept is the LLM-1012 asleep form: Ezekiel woke at dawn to a
+// booking that lapsed while he slept.
+func noticesWhileYouSlept() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	snap, id := lodgerGoldenBase("market", 7*60+15, false)
+	snap.Actors[id].RoomAccess = nil
+	snap.Actors[id].Notices = []sim.ChangeNotice{{
+		ID: 11, OccurredAt: snap.PublishedAt.Add(-75 * time.Minute), Asleep: true, Data: ezekielBookingLapsedNotice(),
+	}}
+	return snap, id, noticeWarrant(snap.PublishedAt.Add(-10 * time.Minute))
+}
+
+// noticesWhileYouWereNotLooking is the LLM-1012 awake form: Josiah at his store,
+// told of a job he could not pay for that the sweep ended outside his turn.
+func noticesWhileYouWereNotLooking() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	snap, id, _ := keeperAloneAtPostOnShift()
+	snap.PublishedAt = time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
+	snap.Actors[id].Notices = []sim.ChangeNotice{{
+		ID: 21, OccurredAt: snap.PublishedAt.Add(-20 * time.Minute),
+		Data: sim.NewLaborUnpaidChange("employer", "Abraham Warren", 12, []sim.ItemKindQty{{Kind: "milk", Qty: 1}}),
+	}}
+	return snap, id, noticeWarrant(snap.PublishedAt.Add(-20 * time.Minute))
+}
+
+// noticesSleptAndSinceWoke is the LLM-1012 mixed form: one change while Ezekiel
+// slept, one after he woke.
+func noticesSleptAndSinceWoke() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	snap, id := lodgerGoldenBase("market", 13*60, false)
+	snap.Actors[id].RoomAccess = nil
+	snap.Actors[id].Notices = []sim.ChangeNotice{
+		{ID: 32, OccurredAt: snap.PublishedAt.Add(-30 * time.Minute),
+			Data: sim.NewLaborUnpaidChange("worker", "Elizabeth Ellis", 12, nil)},
+		{ID: 31, OccurredAt: snap.PublishedAt.Add(-7 * time.Hour), Asleep: true, Data: ezekielBookingLapsedNotice()},
+	}
+	return snap, id, noticeWarrant(snap.PublishedAt.Add(-30 * time.Minute))
 }

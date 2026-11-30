@@ -232,6 +232,9 @@ func ExpireEndedBreaks(now time.Time) Command {
 					continue
 				}
 				endBreak(w, a)
+				// LLM-1012: the shelve is over, so notices that waited out the
+				// break (their warrant aged out) can be asked for now.
+				requestNoticeTurn(w, a, now)
 				ended++
 			}
 			return ended, nil
