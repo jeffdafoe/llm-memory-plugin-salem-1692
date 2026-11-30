@@ -90,6 +90,7 @@ func TestEstateRatePaidToday_GameDayWindow(t *testing.T) {
 		now  time.Time
 		want bool
 	}{
+		{"a minute before the collection", time.Date(2026, 9, 9, 9, 59, 0, 0, time.UTC), false},
 		{"at the collection", time.Date(2026, 9, 9, 10, 0, 0, 0, time.UTC), true},
 		{"three hours on", time.Date(2026, 9, 9, 13, 0, 0, 0, time.UTC), true},
 		{"after midnight, same game-day", time.Date(2026, 9, 10, 5, 59, 0, 0, time.UTC), true},

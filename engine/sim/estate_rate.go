@@ -227,12 +227,14 @@ func copyEstateRatePaid(p *EstateRatePaid) *EstateRatePaid {
 // needs the world's location and rotation time, which the snapshot does not
 // carry (the court's ruling day is computed there for the same reason). A
 // record from an earlier game-day returns nil; the next assessment replaces
-// or clears it.
+// or clears it. A record stamped after `now` returns nil too, so a publish
+// read against an earlier clock never states a collection that has not
+// happened yet: the window is gameDayStart(now) <= At <= now.
 func estateRatePaidToday(w *World, a *Actor, now time.Time) *EstateRatePaid {
 	if a == nil || a.EstateRatePaid == nil || a.EstateRatePaid.Coins <= 0 {
 		return nil
 	}
-	if a.EstateRatePaid.At.Before(gameDayStart(w, now)) {
+	if a.EstateRatePaid.At.After(now) || a.EstateRatePaid.At.Before(gameDayStart(w, now)) {
 		return nil
 	}
 	return copyEstateRatePaid(a.EstateRatePaid)
