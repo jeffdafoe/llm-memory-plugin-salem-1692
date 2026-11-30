@@ -2713,6 +2713,7 @@ func (w *World) republish() {
 		LocalMinuteOfDay:              &localMin,
 		LocalDateUTC:                  orderDateUTC(now, w.Settings.Location),
 		VillageMonthOverride:          w.Settings.VillageMonthOverride,
+		LocalDateStartsAt:             VillageDateStartsAt(now, w.Settings.Location),
 		LocalDateEndsAt:               VillageDateEndsAt(now, w.Settings.Location),
 		VillageUTCOffsetSeconds:       utcOffset,
 		VillageUTCOffsetUntil:         utcOffsetUntil,

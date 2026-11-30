@@ -621,6 +621,9 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 		p.WrightRounds.RestockingBuysHere = true
 	}
 	p.Lodging = buildLodgingView(snap, actorID, actorSnap, p.Surroundings.HuddleMembers)
+	// LLM-1017: a stay that ran out at checkout today keeps a line for the rest of
+	// the day. nil whenever an active grant exists, so it never doubles p.Lodging.
+	p.LodgingEnded = buildLodgingEndedView(snap, actorSnap, p.Surroundings.HuddleMembers)
 	// LLM-447: the voluntary bed-down affordance — the evening's exit. Built here,
 	// after Surroundings, because the line is shaped by whether there is company to
 	// bid goodnight to. Covers home AND lodging; it is the single bedtime cue.

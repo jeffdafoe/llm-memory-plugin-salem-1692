@@ -81,6 +81,44 @@ func OverrideVillageMonth(m time.Month, day, override int) (time.Month, int) {
 	return m, day
 }
 
+// VillageDateStartsAt is the instant the village date holding at now began:
+// the last local midnight in loc (UTC when loc is nil). Built with time.Date in
+// loc rather than by subtracting the minute of day, so a DST day is right
+// (LLM-1017: subtracting wall-clock minutes lands an hour off after the jump).
+func VillageDateStartsAt(now time.Time, loc *time.Location) time.Time {
+	if loc == nil {
+		loc = time.UTC
+	}
+	y, m, d := now.In(loc).Date()
+	onDate := func(t time.Time) bool {
+		ty, tm, td := t.In(loc).Date()
+		return ty == y && tm == m && td == d
+	}
+	start := time.Date(y, m, d, 0, 0, 0, 0, loc)
+	if onDate(start) && !onDate(start.Add(-time.Second)) {
+		return start // the usual case: a real midnight with the day before it
+	}
+	// A zone transition skipped or repeated this midnight, and time.Date does not
+	// say which side it picks (America/Sao_Paulo on 2018-11-04 gives 23:00 the day
+	// before). Binary-search for the first instant on this date, between a point
+	// safely on the day before (3h back covers any one-hour change) and now.
+	lo, hi := start.Add(-3*time.Hour), now
+	for hi.Sub(lo) > time.Second {
+		mid := lo.Add(hi.Sub(lo) / 2)
+		if onDate(mid) {
+			hi = mid
+		} else {
+			lo = mid
+		}
+	}
+	// Zone transitions fall on whole seconds, so the truncated instant is the
+	// transition itself whenever it is still on this date.
+	if t := hi.Truncate(time.Second); onDate(t) {
+		return t
+	}
+	return hi
+}
+
 // VillageDateEndsAt is the instant the village date holding at now ends: the
 // next local midnight in loc (UTC when loc is nil). time.Date normalizes day+1
 // across month and year ends and takes the zone's offset on that day, so a DST

@@ -140,6 +140,115 @@ func buildLodgingView(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 	}
 }
 
+// LodgingEndedView is the "## Your lodging" line for an actor whose paid stay
+// ran out at checkout earlier on the current village day (LLM-1017). NPC lodgers
+// do not auto-renew (RebookLodgersDue is PC-only), so the grant lapses at checkout
+// and buildLodgingView then returns nil; without this the section just vanished,
+// and nothing told the lodger the room was gone. nil means no stay ended today,
+// or the actor holds an active grant again (it rebooked), and render omits it.
+type LodgingEndedView struct {
+	// InnName is the display name of the inn the lapsed room is in.
+	InnName string
+
+	// NightlyRate is the per-night rent (sim.LodgingNightlyRate of the weekly
+	// rate); 0 when the rate is unset, which drops the price clause.
+	NightlyRate int
+
+	// InConversation is true when an awake peer shares the huddle. Render then
+	// keeps the fact and drops the "see the keeper" pull, the same reason as gate
+	// 1 (LLM-127): a lodging pull must not walk the lodger out of a live exchange.
+	InConversation bool
+
+	// PullDeferred is true when the lodger is on its work shift and away from the
+	// lapsed room's inn. Render then softens the pull to "when you are next back
+	// at the inn", the same as gate 3 (LLM-127) on the renewal line, so the line
+	// does not walk the lodger off its post.
+	PullDeferred bool
+}
+
+// buildLodgingEndedView returns the "stay ended" view when actorSnap holds no
+// active ledger grant and a ledger grant reached its ExpiresAt between the start
+// of the current village day (Snapshot.LocalDateStartsAt) and now. It is
+// derived from the grant itself, not from an event: ExpireRoomAccess only flips
+// Active=false and keeps ExpiresAt, and room_access rows persist, so the line
+// holds through sleep and a restart for the rest of that day with no extra
+// state. A grant that is past ExpiresAt
+// but not swept yet (Active still true) counts too, because buildLodgingView
+// already treats it as gone. A snapshot without LocalDateStartsAt (hand-built,
+// no village clock) gets no line. Not filtered to NPCs, like buildLodgingView:
+// perception is built only for NPC turns. Pure over the snapshot.
+func buildLodgingEndedView(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, members []HuddleMember) *LodgingEndedView {
+	if snap == nil || actorSnap == nil || snap.LocalDateStartsAt.IsZero() {
+		return nil
+	}
+	now := snap.PublishedAt
+	dayStart := snap.LocalDateStartsAt
+
+	var ended *sim.RoomAccess
+	for _, ra := range actorSnap.RoomAccess {
+		if sim.IsActiveLedgerGrant(ra, now) {
+			return nil // holds a room now (a rebooking): the normal section speaks
+		}
+		if ra == nil || ra.Source != sim.AccessSourceLedger || ra.ExpiresAt == nil {
+			continue
+		}
+		if ra.ExpiresAt.After(now) || ra.ExpiresAt.Before(dayStart) {
+			continue
+		}
+		// The latest lapse today wins; tie-break on RoomID so map order can't
+		// change the inn named.
+		if ended == nil || ra.ExpiresAt.After(*ended.ExpiresAt) ||
+			(ra.ExpiresAt.Equal(*ended.ExpiresAt) && ra.RoomID < ended.RoomID) {
+			ended = ra
+		}
+	}
+	if ended == nil {
+		return nil
+	}
+	innName := "the inn"
+	atInn := false
+	if s := structureForRoom(snap, ended.RoomID); s != nil {
+		innName = innLabel(s)
+		atInn = actorSnap.InsideStructureID == s.ID
+	}
+	return &LodgingEndedView{
+		InnName:        innName,
+		NightlyRate:    sim.LodgingNightlyRate(snap.LodgingDefaultWeeklyRate),
+		InConversation: anyHuddlePeerAwake(snap, members),
+		PullDeferred:   lodgerOnShiftAwayFromInn(actorSnap, snap, atInn),
+	}
+}
+
+// lodgingEndedLine is the stay-ended fact, kept in one function so the line can
+// move to another delivery path without a rewrite. Fault-neutral: the stay ran
+// its paid term.
+func lodgingEndedLine(innName string) string {
+	return fmt.Sprintf("Your stay at %s ended at checkout today, and the room there is no longer yours.", sanitizeInline(innName))
+}
+
+// renderLodgingEnded writes the "## Your lodging" section for a stay that ended
+// today. Content-gated: a nil view writes nothing. buildLodgingEndedView returns
+// nil whenever an active grant exists, so this never renders beside
+// renderLodging's section.
+func renderLodgingEnded(b *strings.Builder, v *LodgingEndedView) {
+	if v == nil {
+		return
+	}
+	b.WriteString("## Your lodging\n")
+	b.WriteString(lodgingEndedLine(v.InnName))
+	if !v.InConversation {
+		b.WriteString(" If you want a bed there tonight, see the keeper to book a new night")
+		if v.PullDeferred {
+			b.WriteString(" when you are next back at the inn")
+		}
+		if v.NightlyRate > 0 {
+			fmt.Fprintf(b, " — %d coins a night", v.NightlyRate)
+		}
+		b.WriteString(".")
+	}
+	b.WriteString("\n\n")
+}
+
 // lodgerOnShiftAwayFromInn reports whether a renewal-due lodger's renewal
 // walk-pull should be deferred (gate 3, LLM-127): true only when the lodger is
 // on its work shift AND not currently inside its inn. At the inn (atInn) the

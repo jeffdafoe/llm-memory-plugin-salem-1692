@@ -249,3 +249,62 @@ func TestVillageUTCOffsetChangesAt(t *testing.T) {
 		t.Errorf("no Location: %s, want zero", got)
 	}
 }
+
+// TestVillageDateStartsAt: the last local midnight, right on DST days where
+// subtracting the minute of day would land an hour off (LLM-1017).
+func TestVillageDateStartsAt(t *testing.T) {
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Skipf("no tzdata: %v", err)
+	}
+	cases := []struct {
+		name string
+		now  time.Time
+		want time.Time
+	}{
+		{"ordinary day", time.Date(2026, 10, 23, 13, 0, 0, 0, loc), time.Date(2026, 10, 23, 0, 0, 0, 0, loc)},
+		{"spring forward, after the jump", time.Date(2026, 3, 8, 12, 0, 0, 0, loc), time.Date(2026, 3, 8, 0, 0, 0, 0, loc)},
+		{"fall back, after the repeat", time.Date(2026, 11, 1, 12, 0, 0, 0, loc), time.Date(2026, 11, 1, 0, 0, 0, 0, loc)},
+		{"UTC instant late in the local evening", time.Date(2026, 10, 24, 2, 0, 0, 0, time.UTC), time.Date(2026, 10, 23, 0, 0, 0, 0, loc)},
+	}
+	for _, c := range cases {
+		if got := VillageDateStartsAt(c.now, loc); !got.Equal(c.want) {
+			t.Errorf("%s: VillageDateStartsAt(%v) = %v, want %v", c.name, c.now, got, c.want)
+		}
+	}
+	// The spring-forward day is 23 hours from its start to its end.
+	day := time.Date(2026, 3, 8, 12, 0, 0, 0, loc)
+	if d := VillageDateEndsAt(day, loc).Sub(VillageDateStartsAt(day, loc)); d != 23*time.Hour {
+		t.Errorf("spring-forward day length = %v, want 23h", d)
+	}
+	if got := VillageDateStartsAt(time.Date(2026, 5, 1, 9, 30, 0, 0, time.UTC), nil); !got.Equal(time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("nil loc: got %v, want UTC midnight", got)
+	}
+}
+
+// TestVillageDateStartsAt_MidnightTransitions: zones whose DST change skips or
+// repeats midnight. The start is the first instant on the date, checked against
+// an explicit UTC instant: the transition when midnight is skipped, the earlier
+// midnight when it repeats.
+func TestVillageDateStartsAt_MidnightTransitions(t *testing.T) {
+	cases := []struct {
+		zone string
+		now  time.Time // a UTC instant later on the transition date
+		want time.Time
+	}{
+		// Sao Paulo, 2018-11-04: 00:00 -03 jumps to 01:00 -02 at 03:00 UTC.
+		{"America/Sao_Paulo", time.Date(2018, 11, 4, 15, 0, 0, 0, time.UTC), time.Date(2018, 11, 4, 3, 0, 0, 0, time.UTC)},
+		// Havana, 2018-11-04: 01:00 CDT falls back to 00:00 CST, so midnight comes
+		// twice; the first is 04:00 UTC.
+		{"America/Havana", time.Date(2018, 11, 4, 15, 0, 0, 0, time.UTC), time.Date(2018, 11, 4, 4, 0, 0, 0, time.UTC)},
+	}
+	for _, c := range cases {
+		loc, err := time.LoadLocation(c.zone)
+		if err != nil {
+			t.Skipf("no tzdata for %s: %v", c.zone, err)
+		}
+		if got := VillageDateStartsAt(c.now, loc); !got.Equal(c.want) {
+			t.Errorf("%s: VillageDateStartsAt(%v) = %v (%v), want %v", c.zone, c.now, got.UTC(), got.In(loc), c.want)
+		}
+	}
+}
