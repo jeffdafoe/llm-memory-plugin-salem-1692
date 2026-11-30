@@ -115,7 +115,10 @@ type SatiationFreeSource struct {
 	// actor will recover there. Recovery in place is the re-drink's
 	// (rearmDwellAtSource), which resolves the one source the actor is AT by
 	// findRefreshObjectNear and can pick a different object where two pins
-	// overlap.
+	// overlap. A drink source the in-place drink cannot reach (the actor's
+	// tile, or the source's own pin, resolves to another object) is left out
+	// of the list altogether (LLM-1053), so a listed Here well is one the
+	// in-place drink resolves to.
 	Here bool
 
 	// sortKey is the actor→source tile distance used to order bullets (nearest
@@ -616,6 +619,9 @@ func gatherFreeSatiationSources(snap *sim.Snapshot, subjectID sim.ActorID, actor
 	ax := float64(actorSnap.Pos.X)
 	ay := float64(actorSnap.Pos.Y)
 	var out []SatiationFreeSource
+	// The one object the in-place drink resolves the actor's tile to (nearest
+	// pin, ties by lowest id) — findRefreshObjectNear's resolver (LLM-1053).
+	placeID, placeOK := sim.ResolveLoiteringObject(snap.VillageObjects, snap.Assets, actorSnap.Pos, sim.LoiterAttributionTiles)
 	consider := func(id sim.VillageObjectID, obj *sim.VillageObject) {
 		if !obj.Attributable() {
 			return // arrival-eat resolves only a named source (LLM-682)
@@ -628,6 +634,42 @@ func gatherFreeSatiationSources(snap *sim.Snapshot, subjectID sim.ActorID, actor
 		// non-owner — don't surface it (the eat-on-arrival path skips it too).
 		if obj.OwnedByOther(subjectID) {
 			return
+		}
+		// The same test move_to applies before it no-ops (the object's loiter
+		// pin within LoiterAttributionTiles), per object, so "you are at the
+		// Well" renders exactly when a move_to there would go nowhere (LLM-1048).
+		here := sim.ActorAtObjectPin(snap.VillageObjects, snap.Assets, actorSnap.Pos, id)
+		// LLM-1053: where two pins overlap, the in-place drink (arrival,
+		// re-drink, repair drink — all findRefreshObjectNear) can resolve the
+		// tile to ANOTHER object (nearest pin, ties by lowest id), so no drink
+		// comes from this source there. Two cases leave the actor with a source
+		// it cannot use:
+		//   - Here: the actor stands at this source by move_to's per-object
+		//     test, so a walk here no-ops, and its tile goes to another object.
+		//   - not Here: this source's own pin goes to another object, so a walk
+		//     here lands and no drink comes. This checks the nominal pin only:
+		//     pickVisitorSlot may park the arrival on one of the pin's eight
+		//     neighbours (chosen at arrival, by who stands where), and another
+		//     pin within 2 tiles can win that tile. The filter drops a source
+		//     whose pin itself is shadowed; it does not promise the landing tile.
+		// Leave such a source out, so the per-label dedup keeps a same-name
+		// source the actor can use. Only for a source an NPC drinks or rests at
+		// in place (an NPC-auto row for this need); an NPC eats at a bush
+		// through gather, which resolves its own source (ResolveGatherSource).
+		// A source with both an NPC-auto row and a gather row for the need is
+		// judged by the drink resolver alone (LLM-1063).
+		// A source whose pin cannot be computed (no asset) is kept: there is no
+		// evidence it is shadowed.
+		if obj.HasNPCAutoRefreshRow(need) {
+			if here {
+				if !placeOK || placeID != id {
+					return
+				}
+			} else if pin, ok := sim.ObjectLoiterPin(snap.VillageObjects, snap.Assets, id); ok {
+				if owner, ok := sim.ResolveLoiteringObject(snap.VillageObjects, snap.Assets, pin, sim.LoiterAttributionTiles); !ok || owner != id {
+					return
+				}
+			}
 		}
 		objTile := obj.Pos.Tile()
 		tx := float64(objTile.X)
@@ -642,10 +684,7 @@ func gatherFreeSatiationSources(snap *sim.Snapshot, subjectID sim.ActorID, actor
 			Magnitude: mag,
 			Distance:  qualitativeDistance(distTiles),
 			Direction: cardinalDirection(ax, ay, tx, ty),
-			// The same test move_to applies before it no-ops (the object's loiter
-			// pin within LoiterAttributionTiles), per object, so "you are at the
-			// Well" renders exactly when a move_to there would go nowhere (LLM-1048).
-			Here:      sim.ActorAtObjectPin(snap.VillageObjects, snap.Assets, actorSnap.Pos, id),
+			Here:      here,
 			sortKey:   distTiles,
 			sourceKey: string(id),
 		})
