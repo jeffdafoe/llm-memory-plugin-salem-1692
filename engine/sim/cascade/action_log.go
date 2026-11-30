@@ -153,11 +153,13 @@ func handleSpokeActionLog(w *sim.World, evt sim.Event) {
 }
 
 // handlePaidActionLog appends a row when a pay tool call commits.
-// One row, buyer side — pay is buyer-initiated. The seller's
-// reactor already gets a PaidWarrantReason; cross-actor narrative
-// pickup happens via the same-huddle peer filter (HuddleID stamps
-// from the buyer's CurrentHuddleID, which the same-huddle pay gate
-// guarantees the seller shares).
+// The `paid` row is the buyer's — pay is buyer-initiated, and that row alone
+// carries the coin (the coin-record boot seed reads it). The seller's reactor
+// gets a PaidWarrantReason, which lasts one turn. Neither memory reader picks the
+// buyer's row up for the seller: the day push carries only an actor's own rows
+// plus overheard speech, and the narrative consolidation only its own entries.
+// So the seller also gets its own `settled` entry and row (LLM-1019,
+// sim.RecordPassiveSettlement), never a second `paid` row.
 func handlePaidActionLog(w *sim.World, evt sim.Event) {
 	paid, ok := evt.(*sim.Paid)
 	if !ok {
@@ -223,6 +225,24 @@ func handlePaidActionLog(w *sim.World, evt sim.Event) {
 		SpeakerName: display,
 		HuddleID:    huddleID,
 		Source:      source,
+	})
+	// LLM-1019: the seller's own memory of the coin it took. The payer's `for`
+	// text goes in the payload for the audit only; see PaymentSettledNarration for
+	// why the memory line leaves it out.
+	buyerName := actorDisplayNameOrEmpty(w, paid.BuyerID)
+	var extra map[string]any
+	if paid.ForText != "" {
+		extra = map[string]any{"for": paid.ForText}
+	}
+	sim.RecordPassiveSettlement(w, sim.PassiveSettlement{
+		PartyID:          paid.SellerID,
+		CounterpartyID:   paid.BuyerID,
+		CounterpartyName: buyerName,
+		Kind:             sim.SettlementPayment,
+		Amount:           paid.Amount,
+		Text:             sim.PaymentSettledNarration(buyerName, paid.Amount),
+		Extra:            extra,
+		At:               paid.At,
 	})
 }
 
@@ -339,6 +359,76 @@ func handlePayResolvedActionLog(w *sim.World, evt sim.Event) {
 		SpeakerName: display,
 		HuddleID:    resolved.HuddleID,
 		Source:      source,
+	})
+	recordSellerSaleSettlement(w, resolved, consumerCount)
+}
+
+// recordSellerSaleSettlement writes the seller's own `settled` entry and row for
+// an accepted pay-with-item (LLM-1019), on both the slow path (the seller's
+// accept_pay) and the fast path (a quote take, which the seller never sees until
+// its next turn). The buyer's `paid` row stays the only coin record.
+//
+// A gift is skipped: it rides this event with the roles inverted (the "buyer" is
+// the giver) and no bought item, so a sale line would be backwards.
+//
+// The commission test reads the Order the accept minted. It is safe here because
+// the event is emitted after commitPayTransfer, in the same Command, so the Order
+// is already in w.Orders and still Ready.
+func recordSellerSaleSettlement(w *sim.World, resolved *sim.PayWithItemResolved, consumerCount int) {
+	if resolved.IsGift {
+		return
+	}
+	// The whole lot the seller let go, scaled by the consumer count the same way
+	// the buyer's for-text is.
+	var goods []sim.ItemKindQty
+	if len(resolved.Lines) > 0 {
+		for _, ln := range resolved.Lines {
+			goods = append(goods, sim.ItemKindQty{Kind: ln.ItemKind, Qty: ln.Qty * consumerCount})
+		}
+	} else {
+		goods = []sim.ItemKindQty{{Kind: resolved.ItemKind, Qty: resolved.QtyPerConsumer * consumerCount}}
+	}
+	buyerName := actorDisplayNameOrEmpty(w, resolved.BuyerID)
+	// ItemKindQty has no json tags, so the goods go in the explicit {item,qty}
+	// shape the buyer's row uses for pay_items.
+	goodsPayload := make([]map[string]any, 0, len(goods))
+	for _, g := range goods {
+		goodsPayload = append(goodsPayload, map[string]any{"item": string(g.Kind), "qty": g.Qty})
+	}
+	extra := map[string]any{
+		"ledger_id":  resolved.LedgerID,
+		"goods":      goodsPayload,
+		"took_quote": resolved.BuyerTookQuote,
+	}
+	if len(resolved.PayItems) > 0 {
+		payGoods := make([]map[string]any, 0, len(resolved.PayItems))
+		for _, pi := range resolved.PayItems {
+			payGoods = append(payGoods, map[string]any{"item": string(pi.Kind), "qty": pi.Qty})
+		}
+		extra["pay_items"] = payGoods
+	}
+	// LLM-1015: amount is the coin that moved; on a partial-payment commission the
+	// agreed price rides beside it, as on the buyer's row.
+	if resolved.Charged != resolved.Amount {
+		extra["price"] = resolved.Amount
+	}
+
+	kind := sim.SettlementSale
+	text := sim.SaleSettledNarration(w, buyerName, goods, resolved.Charged, resolved.PayItems)
+	if taken, isCommission := sim.CommissionTakenFor(w, resolved.SellerID, resolved.LedgerID); isCommission {
+		kind = sim.SettlementCommission
+		text = sim.CommissionSettledNarration(w, buyerName, goods, resolved.Charged, resolved.PayItems, taken.BalanceDue)
+		extra["balance_due"] = taken.BalanceDue
+	}
+	sim.RecordPassiveSettlement(w, sim.PassiveSettlement{
+		PartyID:          resolved.SellerID,
+		CounterpartyID:   resolved.BuyerID,
+		CounterpartyName: buyerName,
+		Kind:             kind,
+		Amount:           resolved.Charged,
+		Text:             text,
+		Extra:            extra,
+		At:               resolved.At,
 	})
 }
 
