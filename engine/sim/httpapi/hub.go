@@ -56,6 +56,11 @@ const (
 	// regBuffer sizes the register/unregister channels. Small — these are
 	// connect/disconnect events, not a hot path.
 	regBuffer = 16
+	// registerWait bounds how long handleEvents waits for Run to accept a new
+	// client. Run answers in microseconds while it runs, so this only matters
+	// when the hub is not running; the handler then closes the socket instead
+	// of holding the upgraded connection forever.
+	registerWait = 5 * time.Second
 )
 
 // Hub fans world events out to all connected WebSocket clients.
@@ -105,6 +110,9 @@ type Hub struct {
 	// tests shorten them before any client connects. Read-only after that.
 	writeWait  time.Duration
 	pingPeriod time.Duration
+	// registerWait is the registration deadline (the constant of the same
+	// name). Tests shorten it the same way.
+	registerWait time.Duration
 }
 
 // NewHub builds a hub that translates events via translate. Panics on a nil
@@ -122,6 +130,7 @@ func NewHub(translate EventTranslator) *Hub {
 		connectedLogins: make(map[string]int),
 		writeWait:       writeWait,
 		pingPeriod:      pingPeriod,
+		registerWait:    registerWait,
 	}
 }
 
@@ -217,6 +226,15 @@ func (h *Hub) Handle(_ *sim.World, evt sim.Event) {
 func (h *Hub) Run(ctx context.Context) {
 	clients := make(map[*client]struct{})
 	defer func() {
+		// No client is serviced after this point, so none counts as connected.
+		// Clear the cross-goroutine view first: a client the hub accepted just
+		// before it stopped may never send its unregister, and its login must not
+		// keep a PC present. Done before done is closed, so anything that waits
+		// on done sees the cleared counts.
+		h.mu.Lock()
+		clear(h.connectedLogins)
+		h.mu.Unlock()
+		h.clientsConnected.Store(0)
 		// Signal read pumps first (so a concurrent unregister send unblocks via
 		// done), then close sends so write pumps exit cleanly.
 		close(h.done)
@@ -229,9 +247,19 @@ func (h *Hub) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case c := <-h.register:
-			clients[c] = struct{}{}
-			h.trackLogin(c.login)
-			h.clientsConnected.Store(int64(len(clients)))
+			// The handler may have stopped waiting and closed the socket while
+			// the registration sat in the buffer. The compare-and-swap fails in
+			// that case and the client is dropped: nothing was counted for it.
+			if c.regState.CompareAndSwap(regPending, regAccepted) {
+				clients[c] = struct{}{}
+				h.trackLogin(c.login)
+				h.clientsConnected.Store(int64(len(clients)))
+				// Acknowledge the registration (LLM-1004). The handler waits
+				// for this before it starts the client's pumps. From here on the
+				// hub owns the client: an unregister, an eviction, or this
+				// function's shutdown defer disposes of it.
+				close(c.registered)
+			}
 		case c := <-h.unregister:
 			// Guarded so an already-evicted client (slow-consumer path below)
 			// isn't closed twice when its read pump later unregisters it — and so
