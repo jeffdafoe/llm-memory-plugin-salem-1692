@@ -153,9 +153,8 @@ func TestDwellRearm_MixedSource(t *testing.T) {
 		// Thirst red (13, the rearmTestWorld default), hunger sub-red (5): the
 		// actionable-red-need pick lands on thirst, the gate passes through the
 		// drink row, and the burst must not touch the bush row or its stock.
-		// (With BOTH red, the registry-order pick lands on hunger and the gate
-		// correctly refuses the tick — the bush row is gather territory; the
-		// re-arm services one red need per tick by design.)
+		// (With BOTH red, hunger is passed over — the bush row is gather
+		// territory — and thirst is drunk; see TestDwellRearm_PicksARedNeedTheSourceEases.)
 		w, actor, well := rearmTestWorld()
 		addBushRow(well)
 		if _, err := ApplyDwellTick(now).Fn(w); err != nil {
@@ -386,5 +385,274 @@ func TestDwellRearm_NoRearmAtDepletedFiniteSource(t *testing.T) {
 	}
 	if _, ok := thirstCreditFor(actor, "well"); ok {
 		t.Error("must not stamp a credit at a depleted source")
+	}
+}
+
+// TestDwellRearm_PicksARedNeedTheSourceEases (LLM-1048): a mender on the well
+// pin red on hunger AND thirst. Hunger comes first in Needs order and a well
+// has no hunger row; the re-drink must pass over hunger and drink for thirst,
+// not give up (Constance Scott stood at the town well for 7.5 hours this way).
+func TestDwellRearm_PicksARedNeedTheSourceEases(t *testing.T) {
+	w, actor, _ := rearmTestWorld()
+	actor.Needs["hunger"] = 20 // red (>= 18), and first in Needs order
+	now := time.Unix(1_700_000_000, 0).UTC()
+
+	if _, err := ApplyDwellTick(now).Fn(w); err != nil {
+		t.Fatalf("ApplyDwellTick: %v", err)
+	}
+	if got := actor.Needs["thirst"]; got != 5 {
+		t.Errorf("thirst = %d, want 5 (13 - 8: the well eases thirst though hunger is the first red need)", got)
+	}
+	if got := actor.Needs["hunger"]; got != 20 {
+		t.Errorf("hunger = %d, want 20 (a well eases no hunger)", got)
+	}
+	if _, ok := thirstCreditFor(actor, "well"); !ok {
+		t.Error("no thirst dwell credit stamped after the re-drink")
+	}
+}
+
+// makeBurstOnly strips the dwell off the well's drink row, leaving the mill
+// well's live shape: thirst -8 on arrival and no dwell (LLM-1048).
+func makeBurstOnly(well *VillageObject) {
+	well.Refreshes[0].DwellDelta = nil
+	well.Refreshes[0].DwellPeriodMinutes = nil
+}
+
+// TestDwellRearm_BurstOnlyRow (LLM-1048): at a well whose drink row has no
+// dwell, a red, parked actor still re-drinks — the burst applies, and no credit
+// is stamped (there is no drip to arm). With no credit to stop it, the next
+// burst waits rearmBurstMinGap: a still-red actor is not re-burst on the next
+// minute's tick, and is once the gap has passed.
+func TestDwellRearm_BurstOnlyRow(t *testing.T) {
+	w, actor, well := rearmTestWorld()
+	makeBurstOnly(well)
+	actor.Needs["thirst"] = 24 // stays red (>= 12) after one -8 burst
+	t0 := time.Unix(1_700_000_000, 0).UTC()
+
+	if _, err := ApplyDwellTick(t0).Fn(w); err != nil {
+		t.Fatalf("ApplyDwellTick t0: %v", err)
+	}
+	if got := actor.Needs["thirst"]; got != 16 {
+		t.Fatalf("thirst = %d after the first tick, want 16 (24 - 8 burst)", got)
+	}
+	if _, ok := thirstCreditFor(actor, "well"); ok {
+		t.Error("a burst-only row must not stamp a dwell credit")
+	}
+
+	// Still red one minute later: the gap holds the next burst back.
+	if _, err := ApplyDwellTick(t0.Add(time.Minute)).Fn(w); err != nil {
+		t.Fatalf("ApplyDwellTick t0+1m: %v", err)
+	}
+	if got := actor.Needs["thirst"]; got != 16 {
+		t.Errorf("thirst = %d one minute later, want 16 (no second burst inside rearmBurstMinGap)", got)
+	}
+
+	// Once the gap has passed, the still-red actor drinks again.
+	if _, err := ApplyDwellTick(t0.Add(rearmBurstMinGap)).Fn(w); err != nil {
+		t.Fatalf("ApplyDwellTick t0+gap: %v", err)
+	}
+	if got := actor.Needs["thirst"]; got != 8 {
+		t.Errorf("thirst = %d after the gap, want 8 (16 - 8 second burst)", got)
+	}
+}
+
+// TestDwellRearm_BurstOnlyRowWithHungerRed (LLM-1048): Lewis Walker's shape —
+// the mill well's burst-only thirst row, and hunger red too. Both gates that
+// trapped him (first red need only, dwell rows only) must pass.
+func TestDwellRearm_BurstOnlyRowWithHungerRed(t *testing.T) {
+	w, actor, well := rearmTestWorld()
+	makeBurstOnly(well)
+	actor.Needs["hunger"] = 20
+	now := time.Unix(1_700_000_000, 0).UTC()
+
+	if _, err := ApplyDwellTick(now).Fn(w); err != nil {
+		t.Fatalf("ApplyDwellTick: %v", err)
+	}
+	if got := actor.Needs["thirst"]; got != 5 {
+		t.Errorf("thirst = %d, want 5 (13 - 8 burst at the burst-only well)", got)
+	}
+}
+
+// TestDwellRearm_BurstOnlyNeverGrazesABush (LLM-1048): a bush row (finite +
+// gatherable) carries no dwell, but it is not a burst-only row the re-drink may
+// apply — for a PC either. A red PC parked at a bush is not grazed by the
+// re-arm; the arrival path (LLM-55) is what eats a bush for a PC.
+func TestDwellRearm_BurstOnlyNeverGrazesABush(t *testing.T) {
+	w, actor, _ := rearmTestWorld()
+	zero := 0
+	stock, max, period := 4, 4, 6
+	bush := &VillageObject{
+		ID: "bush", DisplayName: "Raspberry Bush", AssetID: "tree-oak", CurrentState: "default",
+		LoiterOffsetX: &zero, LoiterOffsetY: &zero,
+		Pos: WorldPos{X: 900, Y: 900},
+		Refreshes: []*ObjectRefresh{{
+			Attribute: "hunger", Amount: -2, AvailableQuantity: &stock, MaxQuantity: &max,
+			RefreshMode: RefreshModeContinuous, RefreshPeriodHours: &period, GatherItem: "raspberries",
+		}},
+	}
+	w.VillageObjects[bush.ID] = bush
+	actor.Kind = KindPC
+	actor.Pos = bush.Pos.Tile()
+	actor.Needs = map[NeedKey]int{"hunger": 20}
+	now := time.Unix(1_700_000_000, 0).UTC()
+
+	if _, err := ApplyDwellTick(now).Fn(w); err != nil {
+		t.Fatalf("ApplyDwellTick: %v", err)
+	}
+	if got := actor.Needs["hunger"]; got != 20 {
+		t.Errorf("hunger = %d, want 20 (the re-arm must not graze a bush)", got)
+	}
+	if stock != 4 {
+		t.Errorf("bush stock = %d, want 4 (untouched)", stock)
+	}
+}
+
+// TestDwellRearm_AppliesOnlyTheChosenNeedsRows (LLM-1048, code_review): the
+// re-drink checks one need's credit, gap and rows, so it must apply only that
+// need's rows — not the whole object's, as an arrival does.
+func TestDwellRearm_AppliesOnlyTheChosenNeedsRows(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0).UTC()
+
+	t.Run("two_burst_only_rows_each_burst_once", func(t *testing.T) {
+		// A source with burst-only hunger and thirst rows, both needs red. Tick 1
+		// eats for hunger (first in Needs order) only, and hunger stays red (24 - 4
+		// = 20, red at 18). Tick 2, inside hunger's gap, passes over the still-red
+		// hunger and drinks for thirst only — hunger must not be re-burst.
+		w, actor, well := rearmTestWorld()
+		makeBurstOnly(well)
+		well.Refreshes = append(well.Refreshes, &ObjectRefresh{Attribute: "hunger", Amount: -4})
+		actor.Needs["hunger"] = 24
+		actor.Needs["thirst"] = 22
+		if _, err := ApplyDwellTick(now).Fn(w); err != nil {
+			t.Fatalf("ApplyDwellTick t0: %v", err)
+		}
+		if h, th := actor.Needs["hunger"], actor.Needs["thirst"]; h != 20 || th != 22 {
+			t.Fatalf("after tick 1 hunger, thirst = %d, %d; want 20, 22 (hunger row only)", h, th)
+		}
+		if _, err := ApplyDwellTick(now.Add(time.Minute)).Fn(w); err != nil {
+			t.Fatalf("ApplyDwellTick t0+1m: %v", err)
+		}
+		if h, th := actor.Needs["hunger"], actor.Needs["thirst"]; h != 20 || th != 14 {
+			t.Errorf("after tick 2 hunger, thirst = %d, %d; want 20, 14 (red hunger waits for its gap; thirst row only)", h, th)
+		}
+	})
+
+	t.Run("dwell_branch_skips_same_need_sibling_rows", func(t *testing.T) {
+		// A PC red on thirst at a source with the well's dwell thirst row, a
+		// burst-only thirst row, and a finite gatherable thirst row (a bush row).
+		// The re-drink takes the dwell branch: only the dwell row applies — the
+		// burst-only sibling would skip its gap, and the bush row's stock must stay.
+		w, actor, well := rearmTestWorld()
+		stock, max, period := 3, 4, 6
+		well.Refreshes = append(well.Refreshes,
+			&ObjectRefresh{Attribute: "thirst", Amount: -3},
+			&ObjectRefresh{
+				Attribute: "thirst", Amount: -2, AvailableQuantity: &stock, MaxQuantity: &max,
+				RefreshMode: RefreshModeContinuous, RefreshPeriodHours: &period, GatherItem: "berries",
+			},
+		)
+		actor.Kind = KindPC
+		actor.Needs["thirst"] = 20
+		if _, err := ApplyDwellTick(now).Fn(w); err != nil {
+			t.Fatalf("ApplyDwellTick: %v", err)
+		}
+		if got := actor.Needs["thirst"]; got != 12 {
+			t.Errorf("thirst = %d, want 12 (20 - 8 from the dwell row alone)", got)
+		}
+		if stock != 3 {
+			t.Errorf("bush stock = %d, want 3 (the same-need bush row must not be drawn)", stock)
+		}
+		if _, ok := thirstCreditFor(actor, "well"); !ok {
+			t.Error("no thirst credit stamped by the dwell row")
+		}
+	})
+
+	t.Run("held_credit_is_not_reburst", func(t *testing.T) {
+		// The oak eases tiredness and hunger, both with dwell. A tiredness credit
+		// is held (stale, so tiredness still counts as red); hunger is red with no
+		// credit. The re-drink for hunger must leave tiredness and its credit be.
+		w, actor, _ := rearmTestWorld()
+		oak := w.VillageObjects["oak"]
+		actor.Pos = oak.Pos.Tile()
+		actor.Needs = map[NeedKey]int{"hunger": 20, "thirst": 0, "tiredness": 22}
+		key := DwellCreditKey{ObjectID: "oak", Attribute: "tiredness", Source: DwellSourceObject}
+		stamped := now.Add(-2 * time.Hour)
+		actor.DwellCredits = map[DwellCreditKey]*DwellCredit{
+			key: {ObjectID: "oak", Attribute: "tiredness", Source: DwellSourceObject,
+				LastCreditedAt: stamped, DwellDelta: -1, DwellPeriodMinutes: 240},
+		}
+		if _, err := ApplyDwellTick(now).Fn(w); err != nil {
+			t.Fatalf("ApplyDwellTick: %v", err)
+		}
+		if got := actor.Needs["hunger"]; got != 16 {
+			t.Errorf("hunger = %d, want 16 (20 - 4 oak burst)", got)
+		}
+		if got := actor.Needs["tiredness"]; got != 22 {
+			t.Errorf("tiredness = %d, want 22 (not re-burst; its credit is held)", got)
+		}
+		if c := actor.DwellCredits[key]; c == nil || !c.LastCreditedAt.Equal(stamped) {
+			t.Errorf("tiredness credit = %+v, want it untouched (LastCreditedAt %v)", c, stamped)
+		}
+	})
+
+	t.Run("pc_at_mixed_well_keeps_bush_stock", func(t *testing.T) {
+		// A PC red on thirst at a well that also carries a bush row: the re-drink
+		// for thirst must not draw the bush row (a PC's arrival would; the
+		// re-arm is only for the need it chose).
+		w, actor, well := rearmTestWorld()
+		stock, max, period := 3, 4, 6
+		well.Refreshes = append(well.Refreshes, &ObjectRefresh{
+			Attribute: "hunger", Amount: -2, AvailableQuantity: &stock, MaxQuantity: &max,
+			RefreshMode: RefreshModeContinuous, RefreshPeriodHours: &period, GatherItem: "raspberries",
+		})
+		actor.Kind = KindPC
+		if _, err := ApplyDwellTick(now).Fn(w); err != nil {
+			t.Fatalf("ApplyDwellTick: %v", err)
+		}
+		if got := actor.Needs["thirst"]; got != 5 {
+			t.Errorf("thirst = %d, want 5 (13 - 8)", got)
+		}
+		if stock != 3 || actor.Needs["hunger"] != 5 {
+			t.Errorf("bush stock = %d, hunger = %d; want 3, 5 (bush row untouched)", stock, actor.Needs["hunger"])
+		}
+	})
+}
+
+// TestDwellRearm_BurstGapIsPerSource (LLM-1048): the gap is kept per (source,
+// need), so a burst at one burst-only well does not hold back a burst at
+// another. Old entries are pruned when a new one is written.
+func TestDwellRearm_BurstGapIsPerSource(t *testing.T) {
+	w, actor, well := rearmTestWorld()
+	makeBurstOnly(well)
+	zero := 0
+	second := &VillageObject{
+		ID: "well2", DisplayName: "Well", AssetID: "well-stone", CurrentState: "default",
+		LoiterOffsetX: &zero, LoiterOffsetY: &zero,
+		Pos:       WorldPos{X: 900, Y: 900},
+		Refreshes: []*ObjectRefresh{{Attribute: "thirst", Amount: -8}},
+	}
+	w.VillageObjects[second.ID] = second
+	actor.Needs["thirst"] = 24
+	t0 := time.Unix(1_700_000_000, 0).UTC()
+
+	if _, err := ApplyDwellTick(t0).Fn(w); err != nil {
+		t.Fatalf("ApplyDwellTick t0: %v", err)
+	}
+	actor.Pos = second.Pos.Tile()
+	if _, err := ApplyDwellTick(t0.Add(time.Minute)).Fn(w); err != nil {
+		t.Fatalf("ApplyDwellTick t0+1m: %v", err)
+	}
+	if got := actor.Needs["thirst"]; got != 8 {
+		t.Errorf("thirst = %d, want 8 (24 - 8 at well, then - 8 at well2)", got)
+	}
+	if n := len(actor.rearmBursts); n != 2 {
+		t.Errorf("rearmBursts holds %d entries, want 2 (both bursts are inside the gap)", n)
+	}
+	actor.Needs["thirst"] = 24
+	if _, err := ApplyDwellTick(t0.Add(time.Minute + rearmBurstMinGap)).Fn(w); err != nil {
+		t.Fatalf("ApplyDwellTick after the gap: %v", err)
+	}
+	if n := len(actor.rearmBursts); n != 1 {
+		t.Errorf("rearmBursts holds %d entries after the gap, want 1 (the stale entry is pruned)", n)
 	}
 }

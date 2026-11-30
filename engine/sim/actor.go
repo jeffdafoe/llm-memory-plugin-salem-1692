@@ -1411,6 +1411,12 @@ type Actor struct {
 
 	DwellCredits map[DwellCreditKey]*DwellCredit
 
+	// rearmBursts holds when this actor last took a burst-only re-drink per
+	// (source, need) — the rate limit in rearmDwellAtSource (LLM-1048). In-memory
+	// only and unexported, so the checkpoint and the snapshot never carry it; a
+	// restart forgets it, which at worst allows one early burst.
+	rearmBursts map[rearmBurstKey]time.Time
+
 	// Observed is this actor's decaying, in-memory experiential memory of volatile
 	// place conditions — businesses found shut (ObservedClosed, HOME-353) and
 	// (vendor, item) pairs found out of stock (ObservedOutOfStock, HOME-363) —

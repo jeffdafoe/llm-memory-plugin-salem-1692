@@ -107,6 +107,17 @@ type SatiationFreeSource struct {
 	Distance  string              // qualitative ("a short walk"); "" when unknown
 	Direction string              // cardinal ("northeast"); "" when coincident
 
+	// Here marks a source the actor already stands at (sim.ActorAtObjectPin).
+	// It renders as "you are at the Well" with no destination: move_to to the
+	// place you stand at is a terminal no-op, and a "(destination: …)" on it
+	// steered a well mender into calling move_to on it for hours (LLM-1048).
+	// Here is positional only: it says a walk there goes nowhere, not that the
+	// actor will recover there. Recovery in place is the re-drink's
+	// (rearmDwellAtSource), which resolves the one source the actor is AT by
+	// findRefreshObjectNear and can pick a different object where two pins
+	// overlap.
+	Here bool
+
 	// sortKey is the actor→source tile distance used to order bullets (nearest
 	// first). Unexported — never rendered.
 	sortKey float64
@@ -631,6 +642,10 @@ func gatherFreeSatiationSources(snap *sim.Snapshot, subjectID sim.ActorID, actor
 			Magnitude: mag,
 			Distance:  qualitativeDistance(distTiles),
 			Direction: cardinalDirection(ax, ay, tx, ty),
+			// The same test move_to applies before it no-ops (the object's loiter
+			// pin within LoiterAttributionTiles), per object, so "you are at the
+			// Well" renders exactly when a move_to there would go nowhere (LLM-1048).
+			Here:      sim.ActorAtObjectPin(snap.VillageObjects, snap.Assets, actorSnap.Pos, id),
 			sortKey:   distTiles,
 			sourceKey: string(id),
 		})
@@ -642,7 +657,14 @@ func gatherFreeSatiationSources(snap *sim.Snapshot, subjectID sim.ActorID, actor
 	}
 	// Nearest first; ties broken by label then object id for deterministic output
 	// (VillageObjects is a map). Mirrors gatherFreeRestSpots' ordering.
+	// The source the actor stands at sorts first. The per-label dedup below must
+	// keep it over a farther source of the same name: distance is measured to
+	// each object's anchor tile, and a loiter offset can put the anchor of the
+	// source the actor stands at farther away than another source's anchor.
 	sort.Slice(out, func(i, j int) bool {
+		if out[i].Here != out[j].Here {
+			return out[i].Here
+		}
 		if out[i].sortKey != out[j].sortKey {
 			return out[i].sortKey < out[j].sortKey
 		}
@@ -933,6 +955,12 @@ func renderSatiation(b *strings.Builder, v *SatiationView) {
 					fmt.Fprintf(b, " — %s", itemFeltAmount(fs.Magnitude, n.Need))
 				}
 				b.WriteString(", free")
+				if fs.Here {
+					// No distance and no destination: the actor is already there
+					// (LLM-1048), and a move_to here would only no-op.
+					fmt.Fprintf(b, " — you are at the %s now; no need to walk.\n", sanitizeInline(fs.Label))
+					continue
+				}
 				if fs.Distance != "" {
 					fmt.Fprintf(b, ", %s", fs.Distance)
 					if fs.Direction != "" {

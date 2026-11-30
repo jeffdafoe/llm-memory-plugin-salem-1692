@@ -92,6 +92,8 @@ func TestPCRepairEndToEnd(t *testing.T) {
 			t.Errorf("step %d = %+v, want not done at %d", i+1, step, i+1)
 		}
 	}
+	// Thirsty for the last step, so the drink that follows the repair shows.
+	mustSend(t, w, func(world *sim.World) { world.Actors["pat"].Needs["thirst"] = 15 })
 	last, err := pcRepairStep(t, w, "pat", t0.Add(3*time.Second))
 	if err != nil {
 		t.Fatalf("last step: %v", err)
@@ -108,11 +110,20 @@ func TestPCRepairEndToEnd(t *testing.T) {
 		if pat.Coins != 12 {
 			t.Errorf("pat coins = %d, want 12", pat.Coins)
 		}
-		if pat.SourceActivity != nil {
-			t.Error("the window was not cleared after the last step")
+		// The repair window is gone; in its place the mended well's drink has
+		// begun, as on an arrival (LLM-1048 — the player stands at the well).
+		if act := pat.SourceActivity; act == nil || act.Kind != sim.SourceActivityRefresh || act.ObjectID != "well-a" {
+			t.Errorf("after the last step SourceActivity = %+v, want the drink at well-a in place of the repair", act)
 		}
 		if got := world.Environment.TownChest; got != 88 {
 			t.Errorf("chest = %d, want 88", got)
+		}
+	})
+	// The drink lands on the sweep after its window, like an arrival's.
+	mustSend(t, w, func(world *sim.World) {
+		sim.CompleteDueSourceActivities(world, t0.Add(3*time.Second+sim.RefreshActivityDuration+time.Second))
+		if got := world.Actors["pat"].Needs["thirst"]; got != 7 {
+			t.Errorf("pat thirst = %d after the drink, want 7 (15 - 8)", got)
 		}
 	})
 	narrated := rec.countEvents(func(e sim.Event) bool {

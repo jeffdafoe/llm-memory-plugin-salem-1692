@@ -426,6 +426,17 @@ func ApplyObjectRefreshAtArrival(actorID ActorID) Command {
 // credits agree with the harvest path's ItemGathered.At). Returns the hits
 // applied (empty when every row was depleted / yield-only / unknown-attribute).
 func applyObjectRefreshEffect(w *World, actorID ActorID, objID VillageObjectID, obj *VillageObject, now time.Time) ArrivalRefreshResult {
+	return applyObjectRefreshRows(w, actorID, objID, obj, nil, now)
+}
+
+// applyObjectRefreshRows is applyObjectRefreshEffect restricted to the rows keep
+// accepts; a nil keep applies every row, as an arrival does. The re-drink
+// (rearmDwellAtSource, LLM-1048) passes the row shape its gate checked for the
+// one need it chose, so it cannot re-burst a need whose drip is already armed,
+// skip the burst gap through a sibling row, or draw a PC's bush row beside a
+// well's drink row. A skipped row changes nothing: no need, no stock, no
+// credit, and it is not a hit (so no damage use and no free-source memory).
+func applyObjectRefreshRows(w *World, actorID ActorID, objID VillageObjectID, obj *VillageObject, keep func(*ObjectRefresh) bool, now time.Time) ArrivalRefreshResult {
 	actor, ok := w.Actors[actorID]
 	if !ok {
 		return ArrivalRefreshResult{}
@@ -445,6 +456,9 @@ func applyObjectRefreshEffect(w *World, actorID ActorID, objID VillageObjectID, 
 
 	var hits []RefreshHit
 	for _, r := range obj.Refreshes {
+		if keep != nil && !keep(r) {
+			continue // a re-drink applies only the rows its gate checked (LLM-1048)
+		}
 		if r.IsFinite() && *r.AvailableQuantity <= 0 {
 			continue // dry well, empty bush
 		}
