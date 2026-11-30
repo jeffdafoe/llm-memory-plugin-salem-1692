@@ -4305,7 +4305,8 @@ var perceptionScenarios = []perceptionScenario{
 			"shovels, spent all but 8 of it on iron, and the order ran out of time overnight. A wallet never goes below zero, so the " +
 			"sweep handed back only the 8 in his purse (live 2026-11-22 the old refund took him to -31, and his goods-only offer then " +
 			"crashed the engine). The golden pins the short-refund order_lapsed line (deposit wording, 'only the 8 coins', no debt) and " +
-			"an empty purse said as 0.",
+			"an empty purse said as 0. Since LLM-1012 the line is a change notice, so it reaches him under the notice section " +
+			"even when the sweep lands while he sleeps.",
 		build: sellerOrderLapsedShortRefund,
 	},
 	{
@@ -21765,8 +21766,10 @@ func TestHeldWorkerQuoteFixtureIsHeld(t *testing.T) {
 //     them, so he keeps the deposit (purse 20) and the shovels are on his shelf.
 //     The subject is the seller.
 //
-// Each subject carries its own side's OrderLapsedWarrantReason, pre-rendered
-// through the REAL builders, so the goldens stay in lockstep with production.
+// Each subject carries its own side's OrderLapsedChange notice (LLM-1012),
+// rendered through the REAL builders, so the goldens stay in lockstep with
+// production. The lapse lands at the night sweep, while both sleep; the notice
+// waits for the next answering turn and reads under "## While you slept".
 func orderLapsedBeatSnapshot(subjectIsSeller, forfeited bool, refunded int) (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	const (
 		ezekielID   = sim.ActorID("ezekiel")
@@ -21818,26 +21821,20 @@ func orderLapsedBeatSnapshot(subjectIsSeller, forfeited bool, refunded int) (*si
 		},
 		ItemKinds: kinds,
 	}
+	// The order ran out of time overnight, at 04:00, with both asleep.
+	lapsedAt := published.Add(-8 * time.Hour)
 	if subjectIsSeller {
-		return snap, ezekielID, []sim.WarrantMeta{{
-			TriggerActorID: elizabethID,
-			Reason: sim.OrderLapsedWarrantReason{
-				OrderID:       7,
-				Counterparty:  elizabethID,
-				NarrationText: sim.OrderLapsedSellerNarration("Elizabeth Ellis", "5 shovels", 20, refunded, true, forfeited),
-			},
-			SourceEventID: 1,
-		}}
+		ezekiel.Notices = []sim.ChangeNotice{{ID: 1, OccurredAt: lapsedAt, Asleep: true, Data: sim.OrderLapsedChange{
+			Role: sim.OrderRoleSeller, Lot: "5 shovels", CounterpartyName: "Elizabeth Ellis",
+			Amount: 20, Refunded: refunded, Deposit: true, Forfeited: forfeited,
+		}}}
+		return snap, ezekielID, noticeWarrant(lapsedAt)
 	}
-	return snap, elizabethID, []sim.WarrantMeta{{
-		TriggerActorID: ezekielID,
-		Reason: sim.OrderLapsedWarrantReason{
-			OrderID:       7,
-			Counterparty:  ezekielID,
-			NarrationText: sim.OrderLapsedBuyerNarration("Ezekiel Crane", "5 shovels", 20, refunded, true, forfeited),
-		},
-		SourceEventID: 1,
-	}}
+	elizabeth.Notices = []sim.ChangeNotice{{ID: 2, OccurredAt: lapsedAt, Asleep: true, Data: sim.OrderLapsedChange{
+		Role: sim.OrderRoleBuyer, Lot: "5 shovels", CounterpartyName: "Ezekiel Crane",
+		Amount: 20, Refunded: refunded, Deposit: true, Forfeited: forfeited,
+	}}}
+	return snap, elizabethID, noticeWarrant(lapsedAt)
 }
 
 func sellerOrderLapsedShortRefund() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {

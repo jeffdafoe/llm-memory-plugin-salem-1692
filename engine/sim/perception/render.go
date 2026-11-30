@@ -4897,11 +4897,6 @@ func renderWarrantLine(n int, w sim.WarrantMeta, nameOf func(sim.ActorID) string
 		// LLM-681: a carter's buy leg settled on the pacing pass — pre-rendered at
 		// the settle, so the holder reads the sale as done rather than asking again.
 		return renderNarrationWarrantLine(n, w.Kind(), r.NarrationText, nameOf(r.Carter), maxTextBytes)
-	case sim.OrderLapsedWarrantReason:
-		// LLM-993: a Ready order expired and its coins settled at the sweep —
-		// pre-rendered per side (refund out of the seller's purse, or a forfeited
-		// deposit), so neither party finds its purse changed with no reason.
-		return renderNarrationWarrantLine(n, w.Kind(), r.NarrationText, nameOf(r.Counterparty), maxTextBytes)
 	case sim.CourtRuledWarrantReason:
 		// LLM-695: the magistrates' ruling, pre-rendered per recipient at the
 		// sitting — the magistrate's words, any pay order as carried out, and

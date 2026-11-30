@@ -22,7 +22,7 @@ func init() {
 		perceptionScenario{
 			name: "buyer_order_lapsed_refund_in_company",
 			summary: "LLM-1015: Elizabeth Ellis paid Ezekiel Crane 20 coins for 5 shovels he never made; the order " +
-				"lapsed and the 20 came back. She is in his huddle on the turn the lapse beat reaches her. The golden " +
+				"lapsed and the 20 came back. She is in his huddle on the turn the lapse notice (LLM-1012) reaches her. The golden " +
 				"pins '## Coin between you and those here' carrying the refund as coin going back ('returned when an " +
 				"order lapsed') beside her 20 for goods, so the record agrees with the lapse line in the same prompt.",
 			build: buyerOrderLapsedRefundInCompany,
@@ -56,17 +56,11 @@ func buyerOrderLapsedRefundInCompany() (*sim.Snapshot, sim.ActorID, []sim.Warran
 		ezekielID:   {elizabethID: {Paid: refund, Received: paid}},
 	}
 	snap.CoinRecordWindow = sim.DefaultCoinRecordWindow
-	// The lapse beat as a full prepay (not a deposit) of 20.
-	warrants := []sim.WarrantMeta{{
-		TriggerActorID: ezekielID,
-		Reason: sim.OrderLapsedWarrantReason{
-			OrderID:       7,
-			Counterparty:  ezekielID,
-			NarrationText: sim.OrderLapsedBuyerNarration("Ezekiel Crane", "5 shovels", 20, 20, false, false),
-		},
-		SourceEventID: 1,
-	}}
-	return snap, subjectID, warrants
+	// The lapse notice as a full prepay (not a deposit) of 20 (LLM-1012).
+	snap.Actors[subjectID].Notices = []sim.ChangeNotice{{ID: 1, OccurredAt: snap.PublishedAt.Add(-2 * time.Hour), Data: sim.OrderLapsedChange{
+		Role: sim.OrderRoleBuyer, Lot: "5 shovels", CounterpartyName: "Ezekiel Crane", Amount: 20, Refunded: 20,
+	}}}
+	return snap, subjectID, noticeWarrant(snap.PublishedAt.Add(-2 * time.Hour))
 }
 
 // TestRefundOnTheRecordAgreesWithTheLapseLine is the assertion behind the golden.

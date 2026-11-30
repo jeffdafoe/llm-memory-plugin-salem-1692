@@ -15,25 +15,13 @@ import (
 // Crane woke at -31 coins, believing the order records were "a record-keeping
 // error on someone's part").
 //
-// narrateLapsedOrder gives each party one pre-rendered line on their next turn
-// (OrderLapsedWarrantReason, the LaborSettled / CarterBought posture) and a
-// durable `order_lapsed` action row, so a stateful NPC's day note and dream
-// carry it too. A lodging booking gets its own lines instead ("never taken
+// narrateLapsedOrder gives each party one line as a change notice (LLM-1012,
+// RecordChangeNotice with an OrderLapsedChange), which waits for that party's
+// next answering turn even when the sweep lands while it sleeps, plus an
+// `order_lapsed` ring entry and a durable `order_lapsed` row, so a stateful
+// NPC's day note and dream carry it too. A lodging booking gets its own lines instead ("never taken
 // up"), from narrateLapsedBooking in booking_lapsed.go (LLM-1013): "never
 // handed over" would tell the wrong story for a room.
-
-// OrderLapsedWarrantReason surfaces a lapsed order's settlement to one party.
-// Counterparty is the other party (the render fallback name when the narration
-// is empty). DedupDiscriminator is the OrderID: one beat per order per party.
-type OrderLapsedWarrantReason struct {
-	OrderID       OrderID
-	Counterparty  ActorID
-	NarrationText string
-}
-
-func (OrderLapsedWarrantReason) isWarrantReason()             {}
-func (OrderLapsedWarrantReason) Kind() WarrantKind            { return WarrantKindOrderLapsed }
-func (r OrderLapsedWarrantReason) DedupDiscriminator() uint64 { return uint64(r.OrderID) }
 
 // OrderLapsedSellerNarration is the seller's line. lot names the goods with
 // their count ("5 shovels"); amount is the coins the buyer paid at accept (the
@@ -91,8 +79,8 @@ func OrderLapsedBuyerNarration(sellerName, lot string, amount, refunded int, dep
 	}
 }
 
-// narrateLapsedOrder stamps the lapsed-order beat on both parties and writes
-// each one's durable `order_lapsed` row. Called from flipOrderTerminal after
+// narrateLapsedOrder records the lapsed-order notice for both parties and writes
+// each one's `order_lapsed` ring entry and durable row. Called from flipOrderTerminal after
 // settleExpiredOrder, so the purses already reflect the settlement; settled is
 // what that settlement did. MUST run on the world goroutine.
 func narrateLapsedOrder(w *World, o *Order, settled expirySettlement, at time.Time) {
@@ -132,20 +120,23 @@ func narrateLapsedOrder(w *World, o *Order, settled expirySettlement, at time.Ti
 	}
 	lot := inputCountPhrase(w, o.Item, units)
 	deposit := o.Deposit > 0 && o.Deposit < o.Amount
-	tell := func(party *Actor, counterpartyID ActorID, counterpartyName, narration string) {
+	tell := func(party *Actor, role, counterpartyName string) {
 		if party == nil {
 			return
 		}
-		tryStampWarrant(w, party, WarrantMeta{
-			TriggerActorID: counterpartyID,
-			Reason: OrderLapsedWarrantReason{
-				OrderID:       o.ID,
-				Counterparty:  counterpartyID,
-				NarrationText: narration,
-			},
-			SourceActorID: counterpartyID,
-			OccurredAt:    at,
-		}, at)
+		// The notice and the rows carry the same sentence: Line() renders
+		// through the narration functions the rows' text comes from.
+		change := OrderLapsedChange{
+			Role:             role,
+			Lot:              lot,
+			CounterpartyName: counterpartyName,
+			Amount:           amount,
+			Refunded:         refunded,
+			Deposit:          deposit,
+			Forfeited:        forfeited,
+		}
+		narration := change.Line()
+		RecordChangeNotice(w, party, change, at)
 		if _, err := AppendActionLogEntry(ActionLogEntry{
 			ActorID:          party.ID,
 			OccurredAt:       at,
@@ -174,6 +165,6 @@ func narrateLapsedOrder(w *World, o *Order, settled expirySettlement, at time.Ti
 			Source:      "engine",
 		})
 	}
-	tell(seller, o.BuyerID, nameOf(buyer), OrderLapsedSellerNarration(nameOf(buyer), lot, amount, refunded, deposit, forfeited))
-	tell(buyer, o.SellerID, nameOf(seller), OrderLapsedBuyerNarration(nameOf(seller), lot, amount, refunded, deposit, forfeited))
+	tell(seller, OrderRoleSeller, nameOf(buyer))
+	tell(buyer, OrderRoleBuyer, nameOf(seller))
 }

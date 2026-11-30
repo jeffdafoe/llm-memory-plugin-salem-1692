@@ -7,15 +7,15 @@ import (
 
 // change_notice_kinds.go — LLM-1012. The typed payloads the notice inbox
 // carries, one per kind of off-turn change, and the sentence each one reads as.
-// The producers (narrateLapsedBooking, the unpaid-labor subscriber,
-// collectEstateRateAtStop, ExpireRoomAccess) build them at the change;
+// The producers (narrateLapsedBooking, narrateLapsedOrder, the unpaid-labor
+// subscriber, collectEstateRateAtStop, ExpireRoomAccess) build them at the change;
 // perception renders them under "## While you slept" and its siblings by
 // calling Line. Each sentence states what happened, in the past tense, and
 // tells the NPC nothing to do: the scene is the argument.
 //
 // Payloads are plain values (NoticeData). A slice is unexported, copied by its
 // constructor and never changed after. RecordChangeNotice accepts exactly these
-// four (deliverableNotice); perception.noticeLineText says exactly these four.
+// kinds (deliverableNotice); perception.noticeLineText says exactly these kinds.
 
 // The notice kinds.
 const (
@@ -23,7 +23,40 @@ const (
 	NoticeKindLaborUnpaid         NoticeKind = "labor_unpaid"          // a finished job went unpaid (LLM-1014)
 	NoticeKindEstateRateCollected NoticeKind = "estate_rate_collected" // the constable took the estate rate (LLM-1016)
 	NoticeKindLodgingEnded        NoticeKind = "lodging_ended"         // a lodger's room ended at checkout (LLM-1017)
+	NoticeKindOrderLapsed         NoticeKind = "order_lapsed"          // a Ready goods order lapsed undelivered (LLM-993)
 )
+
+// The two sides of a lapsed goods order, on OrderLapsedChange.Role.
+const (
+	OrderRoleSeller = "seller"
+	OrderRoleBuyer  = "buyer"
+)
+
+// OrderLapsedChange is one party's side of a Ready goods order that lapsed
+// undelivered (LLM-993): the refund out of the seller's purse, all of it or what
+// the purse held, or a kept deposit. Lot names the goods with their count ("5
+// shovels"); the amounts and flags are the settlement's, as narrateLapsedOrder
+// computed them.
+type OrderLapsedChange struct {
+	Role             string // OrderRoleSeller or OrderRoleBuyer
+	Lot              string
+	CounterpartyName string // the buyer (seller's line) or the seller (buyer's line); "" when gone
+	Amount           int
+	Refunded         int
+	Deposit          bool
+	Forfeited        bool
+}
+
+func (OrderLapsedChange) isNoticeData()    {}
+func (OrderLapsedChange) Kind() NoticeKind { return NoticeKindOrderLapsed }
+
+// Line is the party's sentence, the same one its order_lapsed row carries.
+func (c OrderLapsedChange) Line() string {
+	if c.Role == OrderRoleSeller {
+		return OrderLapsedSellerNarration(c.CounterpartyName, c.Lot, c.Amount, c.Refunded, c.Deposit, c.Forfeited)
+	}
+	return OrderLapsedBuyerNarration(c.CounterpartyName, c.Lot, c.Amount, c.Refunded, c.Deposit, c.Forfeited)
+}
 
 // BookingLapsedChange is one party's side of a lodging booking that lapsed
 // untaken (LLM-1013). Role is BookingRoleGuest or BookingRoleKeeper; the
