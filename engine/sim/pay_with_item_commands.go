@@ -3026,12 +3026,14 @@ func resolvePayConsumers(w *World, buyer *Actor, sellerID ActorID, names []strin
 			"consumers can only be specified within an active huddle.",
 		)
 	}
-	members, ok := w.actorsByHuddle[buyer.CurrentHuddleID]
-	if !ok {
+	if _, ok := w.actorsByHuddle[buyer.CurrentHuddleID]; !ok {
 		return nil, errors.New(
 			"consumers can only be specified within an active huddle.",
 		)
 	}
+	// The seller stays in the candidates so naming them resolves and then
+	// gets the specific "seller can't be a consumer" reject below.
+	candidates := huddleMemberIDs(w, buyer.CurrentHuddleID, "")
 	resolved := make([]ActorID, 0, len(names))
 	seen := make(map[ActorID]struct{}, len(names))
 	for _, raw := range names {
@@ -3039,21 +3041,12 @@ func resolvePayConsumers(w *World, buyer *Actor, sellerID ActorID, names []strin
 		if target == "" {
 			return nil, errors.New("consumer name is empty after trim — every consumer must have a name.")
 		}
-		var found ActorID
-		for peerID := range members {
-			peer, ok := w.Actors[peerID]
-			if !ok {
-				continue
-			}
-			if strings.EqualFold(peer.DisplayName, target) {
-				if found != "" {
-					return nil, fmt.Errorf(
-						"more than one person named %q is in this conversation — use a unique full name.",
-						target,
-					)
-				}
-				found = peerID
-			}
+		found, _, ambiguous := matchPersonByName(w, candidates, target)
+		if ambiguous {
+			return nil, fmt.Errorf(
+				"more than one person named %q is in this conversation — use a unique full name.",
+				target,
+			)
 		}
 		if found == "" {
 			return nil, fmt.Errorf(
