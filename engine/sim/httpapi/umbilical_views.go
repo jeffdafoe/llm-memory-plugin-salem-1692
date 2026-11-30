@@ -147,6 +147,11 @@ type UmbilicalAgentDTO struct {
 	// this owner's pack (LLM-1005; nil = none). Shows what the cue is narrating.
 	FarmToolsWorn *farmToolsWornView `json:"farm_tools_worn,omitempty"`
 
+	// EstateRatePaid is the last estate-rate collection taken from this purse
+	// (LLM-1016; nil = none on record). The purse line shows it only during
+	// the game-day it was taken in.
+	EstateRatePaid *estateRatePaidView `json:"estate_rate_paid,omitempty"`
+
 	// Source activity — an in-flight timed eat/drink/harvest at a village object
 	// (LLM-54; nil = not engaged). Like the rest windows, deliberately not on the
 	// published snapshot — surfaced here for operator inspection only.
@@ -242,6 +247,7 @@ func (s *Server) handleUmbilicalAgent(w http.ResponseWriter, r *http.Request) {
 			SleepingUntil:     clonePtrTime(a.SleepingUntil),
 			ClosedUntil:       clonePtrTime(a.ClosedUntil),
 			FarmToolsWorn:     farmToolsWornDTO(a.FarmToolsWorn),
+			EstateRatePaid:    estateRatePaidDTO(a.EstateRatePaid),
 			SourceActivity:    sourceActivityDTO(a.SourceActivity),
 			LastTickedAt:      clonePtrTime(a.LastTickedAt),
 			WarrantedSince:    clonePtrTime(a.WarrantedSince),
@@ -593,6 +599,20 @@ func farmToolsWornDTO(fw *sim.FarmToolsWorn) *farmToolsWornView {
 		return nil
 	}
 	return &farmToolsWornView{Qty: fw.Qty, At: fw.At}
+}
+
+// estateRatePaidView is the wire shape of sim.EstateRatePaid (LLM-1016).
+type estateRatePaidView struct {
+	Coins       int       `json:"coins"`
+	CollectedBy string    `json:"collected_by"`
+	At          time.Time `json:"at"`
+}
+
+func estateRatePaidDTO(p *sim.EstateRatePaid) *estateRatePaidView {
+	if p == nil {
+		return nil
+	}
+	return &estateRatePaidView{Coins: p.Coins, CollectedBy: p.CollectedBy, At: p.At}
 }
 
 func clonePtrTime(t *time.Time) *time.Time {

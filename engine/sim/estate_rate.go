@@ -77,9 +77,11 @@ import (
 // business; payConstableWage fires once per game-day from checkAndRotate
 // (world_rotation.go), beside ApplyFarmUpkeep on the same durable LastRotationAt
 // boundary; the chest rides WorldEnvironment through the checkpoint; the knobs
-// are registry settings (settings_registry_table.go). The payer has no perception
-// cue — the two action rings and the relationship fact carry the explanation; the
-// constable's one line about the levy is perception/estate_rate.go.
+// are registry settings (settings_registry_table.go). The payer's standing line is
+// Actor.EstateRatePaid (EstateRatePaidLine), rendered under her purse in "## You"
+// for the rest of the game-day; the two action rings and the relationship fact
+// carry the rest of the explanation. The constable's one line about the levy is
+// perception/estate_rate.go.
 
 const (
 	// DefaultEstateRateFloor is the coin an actor keeps untouched. Sized above every
@@ -194,6 +196,59 @@ func estateRateAssessedToday(w *World, a *Actor, now time.Time) bool {
 	return a.EstateRateAssessedAt != nil && !a.EstateRateAssessedAt.Before(gameDayStart(w, now))
 }
 
+// EstateRatePaid is the payer's record of the last estate-rate collection
+// (LLM-1016). The collection lands outside her turn, and the ring entry that
+// names it leaves "## What you've recently done" after 30 minutes, so without
+// this a purse tens of coins lighter had nothing in the prompt to explain it
+// for the rest of the day. Perception renders it under the purse line until
+// the game-day it was taken in ends (ActorSnapshot.EstateRatePaidToday).
+//
+// Checkpointed with the coin it explains (actor.estate_rate_paid_coins / _by /
+// _at), for the reason FarmToolsWorn is: the engine restarts several times a
+// day, and a restart must not leave the purse lighter and the line gone.
+type EstateRatePaid struct {
+	Coins       int       // what was taken (> 0; an assessment with nothing due clears the record)
+	CollectedBy string    // the constable's display name, as the payer's ring entry names him
+	At          time.Time // the collection instant
+}
+
+// copyEstateRatePaid value-copies the record, so a clone or snapshot never
+// aliases the live actor's pointer.
+func copyEstateRatePaid(p *EstateRatePaid) *EstateRatePaid {
+	if p == nil {
+		return nil
+	}
+	c := *p
+	return &c
+}
+
+// estateRatePaidToday is the record while it is still news: taken in the
+// game-day `now` falls in. Computed at publish because the game-day boundary
+// needs the world's location and rotation time, which the snapshot does not
+// carry (the court's ruling day is computed there for the same reason). A
+// record from an earlier game-day returns nil; the next assessment replaces
+// or clears it.
+func estateRatePaidToday(w *World, a *Actor, now time.Time) *EstateRatePaid {
+	if a == nil || a.EstateRatePaid == nil || a.EstateRatePaid.Coins <= 0 {
+		return nil
+	}
+	if a.EstateRatePaid.At.Before(gameDayStart(w, now)) {
+		return nil
+	}
+	return copyEstateRatePaid(a.EstateRatePaid)
+}
+
+// EstateRatePaidLine is the payer's standing line for the day's collection: a
+// statement of fact in the scene's voice, with no instruction. It names the
+// collector exactly as "## Around you" does, the sum, and where the coin went.
+// It ends on the point the relationship fact closes on: the coin was a levy,
+// so nothing is owed back (the LLM-607 refund misreading). Kept in sim, with
+// the record, so a later delivery path can render the same sentence.
+func EstateRatePaidLine(p EstateRatePaid) string {
+	return p.CollectedBy + " came by on the rounds today and collected the rate on your estate: " +
+		coinsPhrase(p.Coins) + " from your purse, into the town chest. It was the town's due — no goods were bought, and nothing is owed back."
+}
+
 // collectEstateRateAtStop levies the estate rate on the owner of the business the
 // constable has just been credited at, when the owner is standing there. Called
 // from advanceBeatRoute the moment a beat stop is credited, so the collection and
@@ -231,6 +286,9 @@ func estateRateAssessedToday(w *World, a *Actor, now time.Time) bool {
 //     and that nothing is owed back — the Moses James refund (LLM-607) was
 //     consolidation reading a rate with no delivery as an order never filled, and
 //     this is the same defence the day's rate carries.
+//   - The payer's standing record (Actor.EstateRatePaid), replaced at every
+//     assessment and cleared when nothing was due. It is state, not a second
+//     row: the durable row above stays the one memory copy of the payment.
 //
 // RecordCoinPaid is deliberately NOT called: the chest is not an actor, and
 // crediting the constable's pair record would tell him he holds coin he does not.
@@ -261,6 +319,9 @@ func collectEstateRateAtStop(w *World, constable *Actor, stop RouteStop, now tim
 
 	due := EstateRateDue(owner.Coins, w.Settings.EstateRateFloor, w.Settings.EstateRatePctPerDay)
 	if due <= 0 {
+		// Nothing taken today, so no earlier collection may still be described
+		// as this assessment's.
+		owner.EstateRatePaid = nil
 		return
 	}
 	owner.Coins -= due
@@ -271,6 +332,7 @@ func collectEstateRateAtStop(w *World, constable *Actor, stop RouteStop, now tim
 
 	ownerName := actorDisplayNameOrID(owner)
 	constableName := actorDisplayNameOrID(constable)
+	owner.EstateRatePaid = &EstateRatePaid{Coins: due, CollectedBy: constableName, At: now}
 
 	if _, err := AppendActionLogEntry(ActionLogEntry{
 		ActorID:          owner.ID,
