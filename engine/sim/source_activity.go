@@ -271,52 +271,66 @@ func StartRefreshAtArrival(actorID ActorID) Command {
 			// not have run since it expired) so a stale activity doesn't block a
 			// fresh arrival. If one is still genuinely in flight, leave it be.
 			completeIfDue(w, actorID, actor, now)
-			if actor.SourceActivity != nil {
-				return SourceActivityStartResult{}, nil
-			}
-			objID, obj := findRefreshObjectNear(w, actor.Pos)
-			if obj == nil {
-				return SourceActivityStartResult{}, nil
-			}
-			if obj.OwnedByOther(actorID) {
-				return SourceActivityStartResult{}, nil
-			}
-			// LLM-87: an NPC at a BUSH (a finite gatherable source) eats it via
-			// gather -> consume — it has the tools and decides for itself how much to
-			// take — so it does NOT auto-eat on arrival. The PC (no tools) still eats
-			// on arrival here. This is the "unify NPC eating to gather->consume"
-			// decision, scoped to bushes. Row-aware (LLM-288): the post-LLM-254 Well
-			// is a finite gatherable source too (its water-pail yield row), but its
-			// drink row is NPC-auto-appliable, so the arrival drink survives. Only
-			// skip when NO row may auto-apply for an NPC (a pure bush); the
-			// row-level filter in the completion effect keeps a MIXED object's
-			// bush rows safe when the started refresh lands.
-			if actor.Kind != KindPC && !obj.HasNPCAutoRefreshRow("") {
-				return SourceActivityStartResult{}, nil
-			}
-			if !hasApplicableRefreshRow(obj) {
-				return SourceActivityStartResult{}, nil
-			}
-			actor.SourceActivity = &SourceActivity{
-				Kind:      SourceActivityRefresh,
-				ObjectID:  objID,
-				StartedAt: now,
-				Until:     now.Add(RefreshActivityDuration),
-			}
-			w.emit(&SourceActivityStarted{
-				ActorID:  actorID,
-				ObjectID: objID,
-				Kind:     SourceActivityRefresh,
-				Until:    actor.SourceActivity.Until,
-				At:       now,
-			})
-			return SourceActivityStartResult{
-				Started:  true,
-				Kind:     SourceActivityRefresh,
-				ObjectID: objID,
-				Until:    actor.SourceActivity.Until,
-			}, nil
+			return startRefreshHere(w, actorID, actor, "", now), nil
 		},
+	}
+}
+
+// startRefreshHere begins the timed eat/drink at the refresh source the actor
+// stands at, or returns Started=false when there is nothing to consume there.
+// The body of StartRefreshAtArrival, shared with the end of a well repair
+// (landPublicWorksRepair, LLM-1048): the mender already stands on the well's pin,
+// so move_to there is a no-op and no arrival will ever come to start the drink.
+// A non-empty `only` restricts the start to that object, so a repair starts a
+// drink only at the site it mended. Must run inside a Command.Fn.
+func startRefreshHere(w *World, actorID ActorID, actor *Actor, only VillageObjectID, now time.Time) SourceActivityStartResult {
+	if actor.SourceActivity != nil {
+		return SourceActivityStartResult{}
+	}
+	objID, obj := findRefreshObjectNear(w, actor.Pos)
+	if obj == nil {
+		return SourceActivityStartResult{}
+	}
+	if only != "" && objID != only {
+		return SourceActivityStartResult{}
+	}
+	if obj.OwnedByOther(actorID) {
+		return SourceActivityStartResult{}
+	}
+	// LLM-87: an NPC at a BUSH (a finite gatherable source) eats it via
+	// gather -> consume — it has the tools and decides for itself how much to
+	// take — so it does NOT auto-eat on arrival. The PC (no tools) still eats
+	// on arrival here. This is the "unify NPC eating to gather->consume"
+	// decision, scoped to bushes. Row-aware (LLM-288): the post-LLM-254 Well
+	// is a finite gatherable source too (its water-pail yield row), but its
+	// drink row is NPC-auto-appliable, so the arrival drink survives. Only
+	// skip when NO row may auto-apply for an NPC (a pure bush); the
+	// row-level filter in the completion effect keeps a MIXED object's
+	// bush rows safe when the started refresh lands.
+	if actor.Kind != KindPC && !obj.HasNPCAutoRefreshRow("") {
+		return SourceActivityStartResult{}
+	}
+	if !hasApplicableRefreshRow(obj) {
+		return SourceActivityStartResult{}
+	}
+	actor.SourceActivity = &SourceActivity{
+		Kind:      SourceActivityRefresh,
+		ObjectID:  objID,
+		StartedAt: now,
+		Until:     now.Add(RefreshActivityDuration),
+	}
+	w.emit(&SourceActivityStarted{
+		ActorID:  actorID,
+		ObjectID: objID,
+		Kind:     SourceActivityRefresh,
+		Until:    actor.SourceActivity.Until,
+		At:       now,
+	})
+	return SourceActivityStartResult{
+		Started:  true,
+		Kind:     SourceActivityRefresh,
+		ObjectID: objID,
+		Until:    actor.SourceActivity.Until,
 	}
 }
 
@@ -993,6 +1007,12 @@ func landPublicWorksRepair(w *World, actorID ActorID, actor *Actor, act *SourceA
 			At:       now,
 		})
 	}
+	// LLM-1048: the mender stands on the mended well's pin. The arrival drink was
+	// skipped because the well was broken then, and move_to there is now a no-op,
+	// so no arrival will ever start it. Start it here, exactly as an arrival
+	// would. Both callers clear the repair window before this, so the drink
+	// window is free to open; a site with no refresh rows starts nothing.
+	startRefreshHere(w, actorID, actor, act.ObjectID, now)
 	return paid, true
 }
 

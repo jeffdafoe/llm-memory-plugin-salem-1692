@@ -346,8 +346,9 @@ func actorAtCreditObject(w *World, actor *Actor, credit *DwellCredit) bool {
 // the fountain").
 //
 // The repair is mechanical — no LLM tick, no fake ActorArrived (drinking a free
-// source is a transition, not a decision): reuse applyObjectRefreshEffect so the
-// re-drink is identical to arriving and drinking. The burst (row Amount) clears
+// source is a transition, not a decision): reuse the arrival effect
+// (applyObjectRefreshRows, limited to the chosen need's rows) so the re-drink is
+// identical to arriving and drinking for that need. The burst (row Amount) clears
 // the red state at once and the open-ended credit re-arms the per-minute drip
 // that processActorDwellTick then drains to the floor.
 //
@@ -355,52 +356,107 @@ func actorAtCreditObject(w *World, actor *Actor, credit *DwellCredit) bool {
 //   - settled (no MoveIntent) and not mid-SourceActivity — a mover is passing
 //     through, and an in-flight drink window stamps the credit itself on
 //     completion, so skipping here avoids a double burst inside that ~3s window.
-//   - actorActionableRedNeed picks the pressing red need using the SAME predicate
-//     the warrant producers use — so the re-drink targets exactly the need that
-//     would otherwise keep re-stamping the warrant, and inherits its sleep /
-//     break / off-shift-tiredness suppression.
+//   - actorActionableRedNeeds yields the pressing red needs using the SAME
+//     predicate the warrant producers use — so the re-drink targets only needs
+//     that would otherwise keep re-stamping the warrant, and inherits their
+//     sleep / break / off-shift-tiredness suppression.
 //   - genuinely credit-less for that (source, need): if a live credit already
 //     exists, processActorDwellTick is already dripping it — re-drinking would
 //     double the burst and reset the drip. actorActionableRedNeed only skips
 //     FRESH credits (within the needs-tick window), so a credit whose period
 //     exceeds that window can be ripe-but-stale; the explicit key check below is
 //     what makes "credit-less" true rather than an emergent side effect.
-//   - the source must dwell-ease that need in stock (else the actor is parked at
-//     the WRONG source and should walk to the right one — move_to is not no-op'd
-//     there, so there is no trap to repair).
+//   - the source must ease that need in stock, by a dwell row or a burst-only
+//     row (else the actor is parked at the WRONG source and should walk to the
+//     right one — move_to is not no-op'd there, so there is no trap to repair).
 //   - owner-gate + the NPC-at-a-finite-bush carve-out mirror the arrival path, so
 //     a re-drink can never do what an arrival wouldn't.
+//
+// Every actionable red need is tried in Needs order, and the first one this
+// source eases wins (LLM-1048). Taking only the first red need trapped a well
+// mender red on hunger AND thirst: hunger comes first, a well has no hunger row,
+// so the re-drink never fired and the actor stood at the well for hours.
+//
+// A burst-only row (a need row with no dwell, like the mill well's thirst row)
+// re-arms too (LLM-1048). It stamps no credit, so nothing else stops the next
+// tick from bursting again while the need is still red; rearmBurstTooSoon allows
+// at most one such burst per (source, need) every rearmBurstMinGap.
 func rearmDwellAtSource(w *World, actor *Actor, now time.Time, nowMinute int) {
 	if actor.MoveIntent != nil || actor.BusyAtSource(now) {
-		return
-	}
-	need, ok := actorActionableRedNeed(w, actor, now, nowMinute)
-	if !ok {
 		return
 	}
 	objID, obj := findRefreshObjectNear(w, actor.Pos)
 	if obj == nil || obj.OwnedByOther(actor.ID) {
 		return
 	}
-	if actorHoldsObjectDwellCredit(actor, objID, need) {
-		return // drip already armed — let processActorDwellTick run it, don't re-burst
+	for need := range actorActionableRedNeeds(w, actor, now, nowMinute) {
+		if actorHoldsObjectDwellCredit(actor, objID, need) {
+			continue // drip already armed — let processActorDwellTick run it, don't re-burst
+		}
+		// LLM-87: an NPC gathers→consumes at a finite bush rather than auto-eating in
+		// place; only a well / tree (or a PC) drinks/rests here. Mirror the same
+		// carve-out StartRefreshAtArrival applies so re-drink and arrival agree.
+		// Row-aware (LLM-288): a finite gatherable row alone doesn't make a bush —
+		// the post-LLM-254 Well carries a finite water-pail yield row NEXT TO its
+		// infinite drink row, and the drink must survive. Only carve out when the
+		// object has no NPC-auto-appliable row for THIS need; the row-level filter
+		// in applyObjectRefreshEffect keeps a mixed object's bush rows safe when
+		// the re-arm fires.
+		if actor.Kind != KindPC && !obj.HasNPCAutoRefreshRow(need) {
+			continue
+		}
+		// Only the rows the gate checked apply — this need's dwell rows, or else
+		// its burst-only rows — not the whole object as an arrival does (LLM-1048).
+		// Another row could re-burst a need whose drip is armed, skip the burst
+		// gap, or draw a bush row beside a well's drink row.
+		if objectHasInStockDwellRowFor(obj, need) {
+			applyObjectRefreshRows(w, actor.ID, objID, obj, func(r *ObjectRefresh) bool { return isRearmDwellRow(r, need) }, now)
+			return
+		}
+		if objectHasInStockBurstRowFor(obj, need) && !actor.rearmBurstTooSoon(objID, need, now) {
+			res := applyObjectRefreshRows(w, actor.ID, objID, obj, func(r *ObjectRefresh) bool { return isRearmBurstRow(r, need) }, now)
+			if len(res.Hits) > 0 {
+				actor.noteRearmBurst(objID, need, now) // the gap starts only from a burst that landed
+			}
+			return
+		}
 	}
-	// LLM-87: an NPC gathers→consumes at a finite bush rather than auto-eating in
-	// place; only a well / tree (or a PC) drinks/rests here. Mirror the same
-	// carve-out StartRefreshAtArrival applies so re-drink and arrival agree.
-	// Row-aware (LLM-288): a finite gatherable row alone doesn't make a bush —
-	// the post-LLM-254 Well carries a finite water-pail yield row NEXT TO its
-	// infinite drink row, and the drink must survive. Only carve out when the
-	// object has no NPC-auto-appliable row for THIS need; the row-level filter
-	// in applyObjectRefreshEffect keeps a mixed object's bush rows safe when
-	// the re-arm fires.
-	if actor.Kind != KindPC && !obj.HasNPCAutoRefreshRow(need) {
-		return
+}
+
+// rearmBurstMinGap is the least time between two re-drink bursts at a
+// burst-only row for one (actor, source, need). A dwell row's own credit stops a
+// second burst; a burst-only row has no credit, so without this gap a red actor
+// would take the full burst every minute (a -8 drink a minute is far faster than
+// any source's drip). 15 minutes is about what the town well's drip (-1 every
+// 2 minutes) needs to give the same 8 points, so a burst-only well eases no
+// faster than a dwell well.
+const rearmBurstMinGap = 15 * time.Minute
+
+// rearmBurstKey names one (source, need) pair in Actor.rearmBursts.
+type rearmBurstKey struct {
+	ObjectID VillageObjectID
+	Need     NeedKey
+}
+
+// rearmBurstTooSoon reports whether the actor took a burst-only re-drink for
+// (objID, need) less than rearmBurstMinGap before now. A nil map reads as "never".
+func (a *Actor) rearmBurstTooSoon(objID VillageObjectID, need NeedKey, now time.Time) bool {
+	at, ok := a.rearmBursts[rearmBurstKey{ObjectID: objID, Need: need}]
+	return ok && now.Sub(at) < rearmBurstMinGap
+}
+
+// noteRearmBurst records a burst-only re-drink at now. It first drops entries
+// older than the gap, so the map holds only bursts that still block one.
+func (a *Actor) noteRearmBurst(objID VillageObjectID, need NeedKey, now time.Time) {
+	if a.rearmBursts == nil {
+		a.rearmBursts = make(map[rearmBurstKey]time.Time)
 	}
-	if !objectHasInStockDwellRowFor(obj, need) {
-		return
+	for k, at := range a.rearmBursts {
+		if now.Sub(at) >= rearmBurstMinGap {
+			delete(a.rearmBursts, k)
+		}
 	}
-	applyObjectRefreshEffect(w, actor.ID, objID, obj, now)
+	a.rearmBursts[rearmBurstKey{ObjectID: objID, Need: need}] = now
 }
 
 // actorHoldsObjectDwellCredit reports whether actor already holds an
@@ -423,7 +479,7 @@ func objectHasInStockDwellRowFor(obj *VillageObject, need NeedKey) bool {
 		return false // a broken well (LLM-654) re-arms nothing
 	}
 	for _, r := range obj.Refreshes {
-		if r == nil || !r.HasDwell() || r.Attribute != need {
+		if !isRearmDwellRow(r, need) {
 			continue
 		}
 		if r.IsFinite() && (r.AvailableQuantity == nil || *r.AvailableQuantity <= 0) {
@@ -432,6 +488,36 @@ func objectHasInStockDwellRowFor(obj *VillageObject, need NeedKey) bool {
 		return true
 	}
 	return false
+}
+
+// objectHasInStockBurstRowFor reports whether obj carries a need row for need
+// with NO dwell that an NPC may auto-apply and that still has stock — the
+// burst-only half of the rearmDwellAtSource gate (LLM-1048). npcAutoAppliesRefreshRow
+// keeps a bush row (finite + gatherable) out for every actor kind, so a red PC
+// parked at a bush is not grazed by the re-arm either; the arrival path already
+// handles bushes.
+func objectHasInStockBurstRowFor(obj *VillageObject, need NeedKey) bool {
+	if obj.Damaged() {
+		return false // a broken well (LLM-654) re-arms nothing
+	}
+	for _, r := range obj.Refreshes {
+		if isRearmBurstRow(r, need) && r.HasStock() {
+			return true
+		}
+	}
+	return false
+}
+
+// isRearmDwellRow and isRearmBurstRow are the two row shapes the re-drink acts
+// on for need. Each is both the gate (objectHasInStock*RowFor) and the filter
+// on what is applied (applyObjectRefreshRows), so the rows that pass the gate
+// are exactly the rows that land (LLM-1048).
+func isRearmDwellRow(r *ObjectRefresh, need NeedKey) bool {
+	return r != nil && r.Attribute == need && r.HasDwell()
+}
+
+func isRearmBurstRow(r *ObjectRefresh, need NeedKey) bool {
+	return r != nil && r.Attribute == need && !r.HasDwell() && npcAutoAppliesRefreshRow(r)
 }
 
 // DwellTickerInterval is how often RunDwellTicker wakes. Matches

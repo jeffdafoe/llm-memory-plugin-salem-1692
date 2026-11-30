@@ -3,6 +3,7 @@ package sim
 import (
 	"context"
 	"fmt"
+	"iter"
 	"log"
 	"math"
 	"time"
@@ -184,45 +185,65 @@ func hasFreshDwellCreditForAttribute(a *Actor, attr NeedKey, now time.Time, fres
 // two stay consistent — a change to the threshold / dwell / on-shift logic
 // updates both at once.
 func actorActionableRedNeed(w *World, a *Actor, now time.Time, nowMinute int) (NeedKey, bool) {
-	if a.Needs == nil {
-		return "", false
-	}
-	if a.SleepingUntil != nil && a.SleepingUntil.After(now) {
-		return "", false
-	}
-	// LLM-211: an actor on a break is recovering, the same as a sleeper — no red
-	// need (including the tiredness the break is curing) should wake it. Mirrors
-	// the SleepingUntil suppression above so the break runs to its window rather
-	// than the reactor ending it to service the actor's own red need (the
-	// take_break churn: reactor_commands.go un-shelves a rester for a red need and
-	// calls endBreak at the emit point). Operator-force and PC-speech still
-	// interrupt a break — those don't route through this warrant path.
-	if a.BreakUntil != nil && a.BreakUntil.After(now) {
-		return "", false
-	}
-	for _, n := range Needs {
-		if hasFreshDwellCreditForAttribute(a, n.Key, now, NeedsTickDwellSkipWindow) {
-			continue
-		}
-		threshold := w.Settings.NeedThresholds.Get(n.Key)
-		if a.Needs[n.Key] < threshold {
-			continue
-		}
-		if n.Key == "tiredness" && !actorOnShift(w, a, nowMinute) {
-			continue
-		}
-		// LLM-412: red cold only warrants while it is actively ACCRUING. An actor
-		// already in relief posture — indoors under a clear sky, or warming by a
-		// lit hearth — is recovering on the exposure sweep's schedule; waking them
-		// to "address" a need that is already mending is the take_break churn in a
-		// new coat. The rate predicate is the same one the sweep applies, so the
-		// warrant and the recovery can't disagree about which way cold is moving.
-		if n.Key == ColdNeedKey && coldRatePerMinuteX100(w, a, now) <= 0 {
-			continue
-		}
-		return n.Key, true
+	for need := range actorActionableRedNeeds(w, a, now, nowMinute) {
+		return need, true
 	}
 	return "", false
+}
+
+// actorActionableRedNeeds yields every need that actorActionableRedNeed would
+// accept, in canonical Needs order. actorActionableRedNeed takes the first one;
+// rearmDwellAtSource (LLM-1048) walks them all, because the first red need is
+// not always one the source the actor stands at can ease (a mender red on hunger
+// AND thirst at a well: hunger comes first, and a well has no hunger row).
+//
+// iter.Seq is Go's push iterator: the range loop's body runs as the yield
+// callback, and a break in the caller makes yield return false, which stops the
+// walk. So the single-need caller above stops at the first need and allocates
+// nothing.
+func actorActionableRedNeeds(w *World, a *Actor, now time.Time, nowMinute int) iter.Seq[NeedKey] {
+	return func(yield func(NeedKey) bool) {
+		if a.Needs == nil {
+			return
+		}
+		if a.SleepingUntil != nil && a.SleepingUntil.After(now) {
+			return
+		}
+		// LLM-211: an actor on a break is recovering, the same as a sleeper — no red
+		// need (including the tiredness the break is curing) should wake it. Mirrors
+		// the SleepingUntil suppression above so the break runs to its window rather
+		// than the reactor ending it to service the actor's own red need (the
+		// take_break churn: reactor_commands.go un-shelves a rester for a red need and
+		// calls endBreak at the emit point). Operator-force and PC-speech still
+		// interrupt a break — those don't route through this warrant path.
+		if a.BreakUntil != nil && a.BreakUntil.After(now) {
+			return
+		}
+		for _, n := range Needs {
+			if hasFreshDwellCreditForAttribute(a, n.Key, now, NeedsTickDwellSkipWindow) {
+				continue
+			}
+			threshold := w.Settings.NeedThresholds.Get(n.Key)
+			if a.Needs[n.Key] < threshold {
+				continue
+			}
+			if n.Key == "tiredness" && !actorOnShift(w, a, nowMinute) {
+				continue
+			}
+			// LLM-412: red cold only warrants while it is actively ACCRUING. An actor
+			// already in relief posture — indoors under a clear sky, or warming by a
+			// lit hearth — is recovering on the exposure sweep's schedule; waking them
+			// to "address" a need that is already mending is the take_break churn in a
+			// new coat. The rate predicate is the same one the sweep applies, so the
+			// warrant and the recovery can't disagree about which way cold is moving.
+			if n.Key == ColdNeedKey && coldRatePerMinuteX100(w, a, now) <= 0 {
+				continue
+			}
+			if !yield(n.Key) {
+				return
+			}
+		}
+	}
 }
 
 // IncrementNeedsTick returns a Command that applies the hourly needs
