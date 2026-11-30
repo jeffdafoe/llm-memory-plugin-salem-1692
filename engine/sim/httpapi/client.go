@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -40,6 +41,17 @@ type client struct {
 	// readDone is closed when the read pump exits, which happens on every way
 	// the connection ends; it stops the ping loop.
 	readDone chan struct{}
+	// registered is closed by Hub.Run after it has put the client in its set and
+	// counted its login. It is the hub's acknowledgement: handleEvents starts the
+	// pumps only after it closes, so the read pump's unregister can never reach
+	// the hub before the register it undoes (LLM-1004).
+	registered chan struct{}
+	// regState settles who owns a queued registration when the handler stops
+	// waiting for the hub: the hub accepts the client, or the handler abandons
+	// it, never both. It moves once, from regPending to regAccepted (Hub.Run)
+	// or to regAbandoned (abandon). An atomic compare-and-swap decides the race,
+	// so neither side has to wait for the other.
+	regState atomic.Int32
 	// token is the verified ?token= query value (handleEvents validates it
 	// before the upgrade). Kept for re-verification / role checks when the
 	// write routes land.
@@ -51,14 +63,30 @@ type client struct {
 	login string
 }
 
+// The values of client.regState.
+const (
+	regPending   int32 = iota // queued, not yet decided
+	regAccepted               // Hub.Run put the client in its set
+	regAbandoned              // the handler gave up and closed the socket
+)
+
+// abandon marks a client the hub has not accepted yet as given up, so that
+// Hub.Run skips it if it takes the registration later. It returns false if the
+// hub accepted the client first; the hub then owns it, and the caller must
+// start the pumps so that the read pump unregisters it in the normal way.
+func (c *client) abandon() bool {
+	return c.regState.CompareAndSwap(regPending, regAbandoned)
+}
+
 // readPump drains (and discards) inbound frames. Reading is also what handles
 // control frames: coder/websocket answers a ping, matches a pong to the waiting
 // Ping call, and answers a close frame, all inside Read (its own control
 // replies give up and close the connection after 5s). On any read error —
 // including a normal close or a close from the ping goroutine — it unregisters
-// the client and closes the socket. Runs in its own goroutine. The unregister
-// send selects on hub.done so a disconnect racing hub shutdown can't block
-// forever.
+// the client and closes the socket. Runs in its own goroutine, started only
+// after the hub has acknowledged the registration, so the hub always has the
+// client by the time this unregister arrives. The unregister send selects on
+// hub.done so a disconnect racing hub shutdown can't block forever.
 func (c *client) readPump() {
 	defer func() {
 		close(c.readDone)

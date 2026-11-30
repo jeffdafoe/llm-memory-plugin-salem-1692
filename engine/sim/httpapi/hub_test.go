@@ -495,3 +495,213 @@ func TestHandleEvents_StampsPresenceOnConnect(t *testing.T) {
 	}
 	t.Fatal("bram not stamped present after WS connect (on-connect stamp missing)")
 }
+
+// newIdleHubServer is newHubServer without the Run goroutine. The test starts
+// Run itself, so it can set up what waits on the hub's channels first. adjust
+// (may be nil) changes hub timings before the HTTP server starts.
+func newIdleHubServer(t *testing.T, adjust func(*Hub)) (*httptest.Server, *Hub) {
+	t.Helper()
+	w := seededWorld(t)
+	hub := NewHub(dropTranslator)
+	if adjust != nil {
+		adjust(hub)
+	}
+	srv := NewServer(w, okAuth{})
+	srv.SetEventsHub(hub)
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+	return ts, hub
+}
+
+// startHub runs hub.Run until the test ends.
+func startHub(t *testing.T, hub *Hub) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go hub.Run(ctx)
+}
+
+// takeRegistration receives the handler's registration from the hub's register
+// channel in place of Run, so the test decides when (and if) the hub sees it.
+func takeRegistration(t *testing.T, hub *Hub) *client {
+	t.Helper()
+	select {
+	case c := <-hub.register:
+		return c
+	case <-time.After(2 * time.Second):
+		t.Fatal("handler did not send a registration")
+		return nil
+	}
+}
+
+// waitAccepted waits until Run has accepted c (inserted it and counted its
+// login).
+func waitAccepted(t *testing.T, c *client) {
+	t.Helper()
+	select {
+	case <-c.registered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("hub did not accept the client")
+	}
+}
+
+// expectClosedNoFrame asserts that the server closes conn without sending a
+// frame. A read that only times out means the socket stayed open, and fails.
+func expectClosedNoFrame(t *testing.T, conn *websocket.Conn) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_, data, err := conn.Read(ctx)
+	if err == nil {
+		t.Fatalf("got frame %q, want the socket closed with no frame", data)
+	}
+	if ctx.Err() != nil {
+		t.Fatalf("socket still open: the read only timed out (%v)", err)
+	}
+}
+
+// expectNoUnregister checks, for d, that nothing is queued on the hub's
+// unregister channel. Run must not be running, or it would drain the queue.
+func expectNoUnregister(t *testing.T, hub *Hub, d time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(d)
+	for time.Now().Before(deadline) {
+		if n := len(hub.unregister); n != 0 {
+			t.Fatalf("%d unregister(s) queued before the hub accepted the client: the read pump started early", n)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// LLM-1004 race 1: the hub must never get a client's unregister before its
+// register. If the pumps start before the hub has accepted the client, a peer
+// that drops at once can queue an unregister while the register still waits.
+// Run's select picks a ready case at random, so it can take the unregister first
+// (a no-op, as the client is not in the set yet) and then the register, which
+// leaves a dead client and its login in the hub (a ghost PC presence). The test
+// holds the registration back and checks that no pump runs before the hub
+// accepts the client. Then it drops the peer, lets the hub accept the client,
+// and checks that the read pump removes it.
+func TestHubUnregisterCannotPrecedeRegister(t *testing.T) {
+	ts, hub := newIdleHubServer(t, nil)
+	conn := dialEvents(t, ts)
+	c := takeRegistration(t, hub)
+
+	// The hello is already queued on c.send, so a running write pump would
+	// send it at once. No frame may come while the hub has not accepted c.
+	// The read times out, which also closes the peer: c is now a dead client.
+	if data, err := readMessage(conn, 300*time.Millisecond); err == nil {
+		t.Fatalf("got frame %q before the hub accepted the client: the pumps started early", data)
+	}
+	_ = conn.CloseNow()
+	// A running read pump would now see the closed peer and queue its
+	// unregister. Run is still held back, so the queue must stay empty.
+	expectNoUnregister(t, hub, 300*time.Millisecond)
+
+	startHub(t, hub)
+	hub.register <- c
+	waitAccepted(t, c)
+	// Accepted, so the login was counted. The read pump now finds the dead
+	// connection and unregisters c, which must clear the login.
+	waitForConnectedLogin(t, hub, "tester", false)
+	waitConnected(t, hub, 0)
+}
+
+// LLM-1004 race 2: a registration that the hub never takes before it shuts down
+// must not leave a live socket. Run closes the send channel only of the clients
+// it knows, so a client whose pumps run without the hub knowing it would send
+// its hello and stay open. The test takes the registration in place of Run, then
+// shuts the hub down: the handler must close the socket with no hello frame.
+func TestHubRegistrationLostToShutdownClosesSocket(t *testing.T) {
+	// A long registration deadline, so a close can only come from the shutdown.
+	ts, hub := newIdleHubServer(t, func(h *Hub) { h.registerWait = time.Minute })
+	conn := dialEvents(t, ts)
+	_ = takeRegistration(t, hub) // the hub never sees this client
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	go hub.Run(ctx) // ctx is already done, so Run returns at once and closes done
+	<-hub.done
+
+	expectClosedNoFrame(t, conn)
+}
+
+// A hub that does not run must not hold an upgraded connection forever: the
+// handler closes the socket at the registration deadline. Its registration is
+// still in the buffer; when Run starts later it must drop it, not count it.
+func TestHubRegistrationTimesOutWithoutRun(t *testing.T) {
+	ts, hub := newIdleHubServer(t, func(h *Hub) { h.registerWait = 100 * time.Millisecond })
+	conn := dialEvents(t, ts)
+	expectClosedNoFrame(t, conn)
+	// The handler did queue its registration before it gave up on it.
+	if n := len(hub.register); n != 1 {
+		t.Fatalf("%d registrations queued, want 1", n)
+	}
+
+	startHub(t, hub)
+	// Run takes registrations in channel order, so once this probe is accepted,
+	// Run has already handled the abandoned one. The probe has no login.
+	probe := &client{send: make(chan []byte, 1), registered: make(chan struct{})}
+	hub.register <- probe
+	waitAccepted(t, probe)
+	if _, ok := hub.ConnectedLogins()["tester"]; ok {
+		t.Fatal("abandoned registration was counted: login still connected")
+	}
+	if got := hub.Stats().ClientsConnected; got != 1 {
+		t.Fatalf("clients_connected = %d, want 1 (the probe only)", got)
+	}
+}
+
+// When the deadline passes just after the hub claimed the client (between the
+// claim and the acknowledgement in Run), the handler cannot abandon it. It must
+// still wait for the acknowledgement before it starts the pumps. The test plays
+// the hub: it takes the registration and claims it, lets the deadline pass,
+// checks that no pump runs, and then acknowledges.
+func TestHubClaimedRegistrationWaitsForAck(t *testing.T) {
+	ts, hub := newIdleHubServer(t, func(h *Hub) { h.registerWait = 50 * time.Millisecond })
+	conn := dialEvents(t, ts)
+	c := takeRegistration(t, hub)
+	if !c.regState.CompareAndSwap(regPending, regAccepted) {
+		t.Fatal("registration was already decided")
+	}
+
+	// Read in the background: a timed-out read would close conn.
+	frames := make(chan error, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_, _, err := conn.Read(ctx)
+		frames <- err
+	}()
+	// Well past the deadline, the handler is still waiting: no hello yet.
+	select {
+	case err := <-frames:
+		t.Fatalf("read ended (err %v) before the acknowledgement: the pumps started early, or the socket closed", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(c.registered) // the acknowledgement
+	if err := <-frames; err != nil {
+		t.Fatalf("no hello after the acknowledgement: %v", err)
+	}
+}
+
+// Hub shutdown clears the login counts and the live client count. After
+// shutdown no unregister is processed, so a login left counted would keep its
+// PC present.
+func TestHubShutdownClearsConnectedLogins(t *testing.T) {
+	ts, hub := newIdleHubServer(t, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go hub.Run(ctx)
+	_ = dialEvents(t, ts)
+	waitForConnectedLogin(t, hub, "tester", true)
+
+	cancel()
+	<-hub.done
+	if got := len(hub.ConnectedLogins()); got != 0 {
+		t.Fatalf("ConnectedLogins has %d logins after shutdown, want 0", got)
+	}
+	if got := hub.Stats().ClientsConnected; got != 0 {
+		t.Fatalf("clients_connected = %d after shutdown, want 0", got)
+	}
+}
