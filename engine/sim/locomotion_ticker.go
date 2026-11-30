@@ -830,6 +830,14 @@ func finishArrival(w *World, actor *Actor, dest MoveDestination, attemptID Movem
 	if dest.ObjectID != nil {
 		destObject = *dest.ObjectID
 	}
+	// LLM-1064: remember the object this visit walked to before the arrival is
+	// emitted, so the arrival drink (an ActorArrived subscriber) resolves THIS
+	// object even where another object's pin wins the landing tile. Any other
+	// destination kind clears it.
+	actor.VisitTargetObjectID = ""
+	if dest.Kind == MoveDestinationObjectVisit {
+		actor.VisitTargetObjectID = destObject
+	}
 
 	arrivedEvt := &ActorArrived{
 		ActorID:           actor.ID,

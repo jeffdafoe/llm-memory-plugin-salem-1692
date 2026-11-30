@@ -1484,6 +1484,17 @@ type Actor struct {
 	// time, so a lingering id is harmless.
 	GatherTargetObjectID VillageObjectID
 
+	// VisitTargetObjectID is the village object this actor's last completed
+	// object visit walked to (finishArrival stamps it from the destination, for
+	// every actor kind), cleared by committing any move. The in-place drink and
+	// rest effects (refreshObjectHere) prefer it while the actor stands within
+	// LoiterAttributionTiles of its pin, so a walk to a well whose ring slot
+	// another object's pin wins still drinks at the well (LLM-1064). Unlike
+	// GatherTargetObjectID it is set in the arrival itself, not by a subscriber,
+	// so the arrival drink — also an ActorArrived subscriber — always sees it.
+	// Transient (not checkpointed).
+	VisitTargetObjectID VillageObjectID
+
 	// Yield is the gather row a milking animal carries (LLM-797) — a cow is a
 	// berry bush that walks. nil for everyone else. Checkpointed
 	// (actor.livestock_yield).
@@ -2059,6 +2070,11 @@ type ActorSnapshot struct {
 	// in snapshotActor from the live actor (not recomputed at republish like
 	// CurrentPlaceObjectID).
 	GatherTargetObjectID VillageObjectID
+	// VisitTargetObjectID mirrors Actor.VisitTargetObjectID (LLM-1064): the
+	// object this actor's last object visit walked to, which the in-place drink
+	// prefers while the actor stands within reach of its pin. Perception reads
+	// it so the eat/drink list agrees with that rule.
+	VisitTargetObjectID VillageObjectID
 
 	// Yield / HerdTargetID mirror the live actor's (LLM-797): the animal's gather
 	// row (a deep copy) for the herd and at-animal cues, and the walker's herd

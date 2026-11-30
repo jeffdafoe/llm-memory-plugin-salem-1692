@@ -287,11 +287,18 @@ func startRefreshHere(w *World, actorID ActorID, actor *Actor, only VillageObjec
 	if actor.SourceActivity != nil {
 		return SourceActivityStartResult{}
 	}
-	objID, obj := findRefreshObjectNear(w, actor.Pos)
-	if obj == nil {
-		return SourceActivityStartResult{}
+	// A repair names its site (`only`): the drink is at THAT object when the
+	// actor is within reach of its pin, whatever an earlier walk's target or
+	// the nearest-pin resolver would pick (LLM-1064). Otherwise the walk's
+	// target first, then the nearest pin.
+	var objID VillageObjectID
+	var obj *VillageObject
+	if only != "" {
+		objID, obj = refreshObjectAt(w, actor, only)
+	} else {
+		objID, obj = refreshObjectHere(w, actor)
 	}
-	if only != "" && objID != only {
+	if obj == nil {
 		return SourceActivityStartResult{}
 	}
 	if obj.OwnedByOther(actorID) {
@@ -592,7 +599,11 @@ func emitRepairNarration(w *World, actor *Actor, businessName string, now time.T
 func applyCompletedSourceActivity(w *World, actorID ActorID, actor *Actor, act *SourceActivity, now time.Time) bool {
 	switch act.Kind {
 	case SourceActivityRefresh:
-		objID, obj := findRefreshObjectNear(w, actor.Pos)
+		// Still at the SAME object: within reach of its pin (LLM-1064). Not a
+		// re-resolve — the start may have chosen this object over the
+		// nearest-pin pick (a walk's target, a repair's site), and the check
+		// must not depend on transient state a reload would lose.
+		objID, obj := refreshObjectAt(w, actor, act.ObjectID)
 		if obj == nil || objID != act.ObjectID || obj.OwnedByOther(actorID) {
 			return false
 		}
