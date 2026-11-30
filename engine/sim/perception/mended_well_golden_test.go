@@ -26,7 +26,38 @@ func init() {
 				"her into a move_to that no-ops (live: Lewis Walker, 34 such turns; Constance Scott, 42).",
 			build: mendedWellMenderScenario,
 		},
+		perceptionScenario{
+			name: "thirsty_looper_at_well",
+			summary: "LLM-1052: Anne stands on the pin of the well by the Mill, red on thirst, in a huddle with " +
+				"Joseph that is looping. The loop-break coda must not tell her there is nothing to drink here and " +
+				"send her to the well she stands at (a move_to that no-ops). She is already at the well, so the " +
+				"coda names no walk for thirst and the generic looping line renders.",
+			build: thirstyLooperAtWellScenario,
+		},
 	)
+}
+
+// thirstyLooperAtWellScenario (LLM-1052): Anne on the mended mill well's pin, red
+// on thirst only, in a looping huddle with Joseph (who works the Mill and stands
+// at the well too). The only free source for thirst after the per-label dedup is
+// the well she stands at, and the fixture has no vendor, so the coda falls back
+// to the generic looping line.
+func thirstyLooperAtWellScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	const huddleID = sim.HuddleID("well_huddle")
+	snap := publicWorksSnapshot(100)
+	snap.VillageObjects["mill_well"].DamagedAt = time.Time{}
+	snap.PublishedAt = time.Date(2026, 11, 30, 15, 0, 0, 0, time.UTC)
+	a := snap.Actors[pwAnne]
+	a.Pos = snap.VillageObjects["mill_well"].Pos.Tile()
+	a.InsideStructureID = ""
+	a.Needs = map[sim.NeedKey]int{"thirst": sim.NeedMax * 9 / 10}
+	a.CurrentHuddleID = huddleID
+	a.ConversationLooping = true
+	snap.Actors[pwJoseph].CurrentHuddleID = huddleID
+	snap.Huddles = map[sim.HuddleID]*sim.Huddle{
+		huddleID: {ID: huddleID, Members: map[sim.ActorID]struct{}{pwAnne: {}, pwJoseph: {}}},
+	}
+	return snap, pwAnne, nil
 }
 
 // mendedWellMenderScenario reuses the public-works fixture with the mill well
@@ -73,13 +104,15 @@ func eatDrinkSection(out string) string {
 // TestGoldensFreeSourceAtActorsPlaceIsNeverADestination is the LLM-1048
 // cross-scenario invariant: a listed free source the actor stands at
 // (sim.ActorAtObjectPin, the test move_to applies before it no-ops) is marked
-// Here, and is never rendered as a walk destination in the eat/drink list.
+// Here, and is never rendered as a walk destination anywhere in the prompt:
+// the eat/drink list, the loop-break coda (LLM-1052), or any other section.
 // "(destination: …)" is the token the model echoes into move_to, and a move_to
 // to where you stand only no-ops. It sees only the sources that survive the
 // per-label dedup; TestFreeSourceHereSurvivesLabelDedup covers the dedup.
-// Vacuity-guarded: at least one scenario must put the actor at a free source.
+// Vacuity-guarded: at least one scenario must put the actor at a free source,
+// and at least one of those must be a looping huddle (the coda's condition).
 func TestGoldensFreeSourceAtActorsPlaceIsNeverADestination(t *testing.T) {
-	applicable := 0
+	applicable, looping := 0, 0
 	for _, sc := range perceptionScenarios {
 		sc := sc
 		t.Run(sc.name, func(t *testing.T) {
@@ -108,16 +141,22 @@ func TestGoldensFreeSourceAtActorsPlaceIsNeverADestination(t *testing.T) {
 				return // the actor stands at no listed free source in this scenario
 			}
 			applicable++
-			section := eatDrinkSection(combinedPrompt(Render(p, DefaultRenderConfig())))
+			if a.ConversationLooping {
+				looping++
+			}
+			out := combinedPrompt(Render(p, DefaultRenderConfig()))
 			for _, id := range here {
-				if strings.Contains(section, "(destination: "+string(id)+")") {
-					t.Errorf("the eat/drink list offers %q, where the actor stands, as a destination:\n%s", id, section)
+				if strings.Contains(out, "(destination: "+string(id)+")") {
+					t.Errorf("the prompt offers %q, where the actor stands, as a destination:\n%s", id, out)
 				}
 			}
 		})
 	}
 	if applicable == 0 {
 		t.Error("no scenario put the actor at a free source — the invariant is vacuous (LLM-1048)")
+	}
+	if looping == 0 {
+		t.Error("no scenario put a looping actor at a free source — the coda arm is unchecked (LLM-1052)")
 	}
 }
 
@@ -167,5 +206,24 @@ func TestFreeSourceHereSurvivesLabelDedup(t *testing.T) {
 	}
 	if strings.Contains(section, "(destination: ") {
 		t.Errorf("eat/drink list offers a well as a destination:\n%s", section)
+	}
+}
+
+// TestThirstyLooperAtWellGetsGenericCoda (LLM-1052) pins the coda in the
+// thirsty_looper_at_well scenario directly, so a golden refresh cannot quietly
+// accept the loss of the looping coda or a return of the walk redirect: no
+// NeedRedirect is built, and the generic looping line renders.
+func TestThirstyLooperAtWellGetsGenericCoda(t *testing.T) {
+	snap, actorID, warrants := thirstyLooperAtWellScenario()
+	p := Build(snap, actorID, warrants)
+	if p.NeedRedirect != nil {
+		t.Fatalf("NeedRedirect = %+v, want nil (the only thirst source is the well she stands at)", p.NeedRedirect)
+	}
+	out := combinedPrompt(Render(p, DefaultRenderConfig()))
+	if !strings.Contains(out, "You and the others here keep saying the same thing — the matter is already settled between you.") {
+		t.Errorf("the generic looping coda is missing:\n%s", out)
+	}
+	if strings.Contains(out, "nothing to drink here") {
+		t.Errorf("the prompt claims there is nothing to drink at the well she stands at:\n%s", out)
 	}
 }

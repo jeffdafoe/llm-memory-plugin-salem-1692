@@ -3461,6 +3461,11 @@ func buildNeedRedirect(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, sat *Sa
 // to nil and the generic looping coda renders — which does not contradict the
 // section. With BridgeToMeal false (a meal on hand, or no own stock at all) the
 // original order is unchanged.
+//
+// LLM-1052: a need whose first eligible free source is one the actor stands at
+// (SatiationFreeSource.Here) resolves to nil: a walk there would no-op, and
+// the coda names no walk for that need. Here is positional only; it does not
+// promise the need eases on this tick.
 func needRedirectFor(nv SatiationNeedView, coins int) *NeedRedirectView {
 	if len(nv.OwnStock) > 0 && !nv.BridgeToMeal {
 		return &NeedRedirectView{Kind: NeedRedirectConsume, Verb: nv.Verb, ItemLabel: nv.OwnStock[0].Label}
@@ -3468,6 +3473,18 @@ func needRedirectFor(nv SatiationNeedView, coins int) *NeedRedirectView {
 	for _, fs := range nv.FreeSources {
 		if nv.BridgeToMeal && !isMealClassSatisfier(fs.Magnitude) {
 			continue // a snack source resolves the need no better than the carried snack
+		}
+		if fs.Here {
+			// LLM-1052: the actor already stands at this source. "Go to Well
+			// (destination: …)" would be a move_to that no-ops, and "there is
+			// nothing to drink here" would be false. What the actor does at the
+			// source it stands at (a well drinks in place through the re-drink,
+			// rearmDwellAtSource; a bush is gathered) is the eat/drink list's to
+			// say, not a walk's, so return nil for this need. Falling through to a vendor instead would
+			// send the actor away from free water to pay for it. buildNeedRedirect
+			// then tries the next felt need, else the generic looping coda renders.
+			// Here sorts first in FreeSources, so no farther source is skipped.
+			return nil
 		}
 		return &NeedRedirectView{Kind: NeedRedirectFree, Verb: nv.Verb, TargetLabel: fs.Label, TargetID: string(fs.ObjectID)}
 	}
