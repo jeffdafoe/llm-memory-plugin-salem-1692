@@ -205,7 +205,11 @@ func TestIntegration_EstateRate_ReloadedWorldRefusesASecondCollectionToday(t *te
 
 	// LLM-1016: a later assessment that takes nothing (119 coins: 19 over the
 	// floor, 5% rounds down to 0) clears the payer's record, and the cleared
-	// record survives a checkpoint as no record.
+	// record survives a checkpoint as no record. The next day's collection must
+	// have left a record first, or the nil checks below prove nothing.
+	if p := loaded.Actors[payerID].EstateRatePaid; p == nil || p.Coins != 36 {
+		t.Fatalf("EstateRatePaid after the next day's collection = %+v, want 36 coins", p)
+	}
 	loaded.Actors[payerID].Coins = 119
 	if _, err := sim.CollectEstateRate(constableID, millID, morning.Add(48*time.Hour)).Fn(loaded); err != nil {
 		t.Fatalf("CollectEstateRate (zero due): %v", err)
