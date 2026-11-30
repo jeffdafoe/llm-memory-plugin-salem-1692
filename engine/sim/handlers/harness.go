@@ -602,20 +602,37 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 	// any second answer to the same id this tick is provably useless).
 	resolvedLaborThisTick := map[LenientID]struct{}{}
 	// resolvedLedgerThisTick holds the LedgerID of every pay-offer this actor has
-	// already answered this tick via the resolution family (accept_pay / decline_pay
-	// / counter_pay / withdraw_pay). The FIRST answer moves the ledger out of
-	// `pending`, so any SECOND resolution call against the same id this tick — same
-	// tool or a different one — is provably useless and only reaches the command's
-	// "no longer pending (currently …)" error. This is a SUPERSET of what the
-	// ZBBS-HOME-414 generic guard caught for these four tools (LLM-104): that guard
-	// keys on name + full decoded args, so a counter re-fired with a `message` added
-	// (the model satisfying the perception's "say a brief word with the counter" cue
-	// by stuffing the word into the tool instead of speak), or a counter followed by
-	// an accept of that same just-countered ledger, both present as DIFFERENT keys
-	// and slipped through. Keying on the ledger id alone, shared across the family,
-	// closes both. Recorded on first attempt regardless of outcome, like
-	// triedThisTick. The four tools therefore leave genericCallKey's allowlist.
+	// ANSWERED this tick via the resolution family (accept_pay / decline_pay /
+	// counter_pay / withdraw_pay) — a call that succeeded. A successful answer moves
+	// the ledger out of `pending`, so any SECOND resolution call against the same id
+	// this tick — same tool or a different one — is provably useless and only reaches
+	// the command's "no longer pending (currently …)" error. This is a SUPERSET of
+	// what the ZBBS-HOME-414 generic guard caught for these four tools (LLM-104):
+	// that guard keys on name + full decoded args, so a counter re-fired with a
+	// `message` added (the model satisfying the perception's "say a brief word with
+	// the counter" cue by stuffing the word into the tool instead of speak), or a
+	// counter followed by an accept of that same just-countered ledger, both present
+	// as DIFFERENT keys and slipped through. Keying on the ledger id alone, shared
+	// across the family, closes both. The four tools therefore leave genericCallKey's
+	// allowlist.
+	//
+	// LLM-1045: recorded AFTER dispatch, and only on success. A FAILED resolution
+	// leaves the offer pending — LLM-302's accept stock shortfall is the live case,
+	// and its error tells the seller to decline_pay or counter_pay instead. Recording
+	// the ledger on that failure blocked exactly the answer the error advised, with a
+	// false "you already answered that offer" (live: Hannah Boggs, 2026-11-29, one
+	// failed accept then four blocked retries). A failure lands in
+	// failedResolutionThisTick instead.
 	resolvedLedgerThisTick := map[LenientID]struct{}{}
+	// failedResolutionThisTick holds failedResolutionKey for every resolution call
+	// that FAILED this tick (LLM-1045). It is a retry policy, not a prediction: the
+	// harness does not know why the call failed (stock, a vanished or closed offer,
+	// …) or whether something since has changed that, so the reject only says the
+	// call already failed and points back at the earlier error. A DIFFERENT answer
+	// to the same offer (the decline or counter the stock error advises) goes
+	// through. The key leaves out the spoken line (say / message), so a retry that
+	// only rewords what the seller says is still the same call.
+	failedResolutionThisTick := map[string]struct{}{}
 	// deliveredOrdersThisTick holds every order this actor handed over this tick
 	// with a successful deliver_order. The within-tick re-perception drops them
 	// from the snapshot it renders from (LLM-887) — the turn-start snapshot still
@@ -842,8 +859,10 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 			// that guard missed: a counter re-fired with its spoken `say` added
 			// (different args → different generic key), and a counter followed by an
 			// accept of that same just-countered ledger (different tool name →
-			// different generic key). Recorded on first attempt regardless of outcome.
-			// The reject below may still name speak: a rejected call is NOT terminal,
+			// different generic key). Recorded after dispatch, on success only
+			// (LLM-1045 — see the map's comment); a failed call is recorded in
+			// failedResolutionThisTick and blocks only its identical retry.
+			// The rejects below may still name speak: a rejected call is NOT terminal,
 			// so the tick continues and the model can reach it (unlike the success
 			// path, whose terminal response ends the tick — LLM-350).
 			if id, ok := ledgerResolutionID(vc); ok {
@@ -853,7 +872,14 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 					transcript = append(transcript, toolResultMsg(call.ID, "[error: already_did_that] you already answered that offer this turn — it's the other party's move now; call speak or done()."))
 					continue
 				}
-				resolvedLedgerThisTick[id] = struct{}{}
+				if key, keyed := failedResolutionKey(vc); keyed {
+					if _, dup := failedResolutionThisTick[key]; dup {
+						observationOnly = false
+						result.ToolsFailedRejected = append(result.ToolsFailedRejected, call.Name)
+						transcript = append(transcript, toolResultMsg(call.ID, "[error: already_failed] this call already failed this turn — read the earlier error before choosing another action, or call done()."))
+						continue
+					}
+				}
 			}
 
 			// LLM-120: same-tick gather + craft guards. Both tools STARTED a within-
@@ -1001,6 +1027,17 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 				result.TerminalStatus = sim.TickStatusStale
 				result.StaleStage = sim.StaleStageAtTool
 				return result
+			}
+
+			// LLM-1045: record a resolution call by its outcome. Done before the
+			// success block below so the LLM-173 within-tick re-render
+			// (WithResolvedPayOffers) already sees a just-answered ledger.
+			if id, ok := ledgerResolutionID(vc); ok {
+				if outcome.success {
+					resolvedLedgerThisTick[id] = struct{}{}
+				} else if key, keyed := failedResolutionKey(vc); keyed {
+					failedResolutionThisTick[key] = struct{}{}
+				}
 			}
 
 			if outcome.success {
@@ -2471,9 +2508,9 @@ func genericCallKey(vc *ValidatedCall) (string, bool) {
 // (accept_pay / decline_pay / counter_pay / withdraw_pay) acts on, and true; any
 // other call returns (0, false) and the resolvedLedgerThisTick guard does not
 // apply. Each of these four tools answers a single pending pay-offer addressed by
-// `ledger_id`, and the first answer this tick moves that ledger out of `pending`,
-// so the guard keys on the id alone (shared across the family) to reject a second
-// answer — see the guard in the dispatch loop. The match binds BOTH the tool name
+// `ledger_id`, and a successful answer this tick moves that ledger out of
+// `pending`, so the guard keys on the id alone (shared across the family) to reject
+// a second answer — see the guard in the dispatch loop. The match binds BOTH the tool name
 // and the decoded-arg shape and fails closed on a mismatch: name alone would miss a
 // future arg-struct reuse, while shape alone would wrongly guard any other tool that
 // happens to decode to one of these structs (or a test / custom registry that pairs
@@ -2503,6 +2540,41 @@ func ledgerResolutionID(vc *ValidatedCall) (LenientID, bool) {
 		}
 	}
 	return 0, false
+}
+
+// failedResolutionKey returns the same-tick key for a FAILED resolution call
+// (LLM-1045): the tool name, the ledger id and, for counter_pay, the terms it
+// proposed (amount and pay_items). It leaves out the spoken line (say / message):
+// a retry that only rewords the spoken line is treated as the same call for
+// same-tick deduplication, while a counter with different terms is a new answer.
+// Returns ("", false) for any non-resolution call.
+func failedResolutionKey(vc *ValidatedCall) (string, bool) {
+	id, ok := ledgerResolutionID(vc)
+	if !ok {
+		return "", false
+	}
+	key := fmt.Sprintf("%s\x00%d", vc.Name, uint64(id))
+	if a, isCounter := vc.DecodedArgs.(CounterPayArgs); isCounter {
+		// An omitted pay_items decodes to nil and an explicit [] to an empty
+		// slice; both mean "no goods", so both must key the same.
+		items := a.PayItems
+		if len(items) == 0 {
+			items = nil
+		}
+		// Anonymous struct so only the terms are encoded; json.Marshal keeps the
+		// field order, so equal terms always give the same bytes.
+		terms, err := json.Marshal(struct {
+			Amount   int         `json:"amount"`
+			PayItems payItemList `json:"pay_items"`
+		}{a.Amount, items})
+		if err != nil {
+			// Terms that can't be encoded can't be keyed — fail open (no dedup)
+			// rather than risk blocking a counter that differs.
+			return "", false
+		}
+		key += "\x00" + string(terms)
+	}
+	return key, true
 }
 
 // deliveredOrderID returns the order a deliver_order call handed over, and true;

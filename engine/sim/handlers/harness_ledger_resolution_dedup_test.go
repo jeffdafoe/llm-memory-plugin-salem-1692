@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
@@ -20,6 +21,11 @@ import (
 // keys on name + full decoded args, so a counter re-fired with a `message` added
 // (different args) and a counter then an accept of the same ledger (different tool
 // name) both slipped through. These tests pin both gaps + the per-ledger scope.
+//
+// LLM-1045: only a SUCCESSFUL answer records the ledger. A failed one (LLM-302's
+// accept stock shortfall leaves the offer pending and advises decline_pay or
+// counter_pay) records failedResolutionKey instead, which blocks only the identical
+// retry; the advised different answer goes through.
 
 // TestLedgerResolutionID covers the predicate: each resolution-family (name, arg
 // shape) pair yields its ledger id + true; everything else yields (0, false). The
@@ -72,16 +78,36 @@ func TestLedgerResolutionID(t *testing.T) {
 // runs only for a call actually let through; each dispatch is logged.
 func newLedgerResolutionHarness(t *testing.T, client llm.Client) (*Harness, *[]string) {
 	t.Helper()
+	return newLedgerResolutionHarnessFailing(t, client, nil)
+}
+
+// newLedgerResolutionHarnessFailing is newLedgerResolutionHarness where the first
+// failFirst[name] dispatched calls of a tool fail with a model-facing error — the
+// shape LLM-302's accept stock shortfall reaches the model in, with the offer left
+// pending. Later calls of that tool succeed.
+//
+// The tools are registered as OBSERVATIONS, like newPayOfferDedupHarness does for
+// pay_with_item: an observation runs without a world command, so a test can make it
+// succeed or fail at will (a commit needs a valid root event, which this bare test
+// world does not have). The guard keys on the tool name and arg shape, never on the
+// registration class, so it applies the same way.
+func newLedgerResolutionHarnessFailing(t *testing.T, client llm.Client, failFirst map[string]int) (*Harness, *[]string) {
+	t.Helper()
 	r := NewRegistry()
 	var log []string
-	mk := func(name string) func(HandlerInput) (sim.Command, error) {
-		return func(in HandlerInput) (sim.Command, error) {
+	calls := map[string]int{}
+	mk := func(name string) func(context.Context, HandlerInput) (string, error) {
+		return func(_ context.Context, _ HandlerInput) (string, error) {
 			log = append(log, name)
-			return sim.Command{Fn: func(*sim.World) (any, error) { return nil, nil }}, nil
+			calls[name]++
+			if calls[name] <= failFirst[name] {
+				return "", modelSafeError{msg: "you hold no room — you can't accept this trade; decline_pay it, or counter_pay with what you can actually give."}
+			}
+			return "[ok]", nil
 		}
 	}
 	reg := func(name string, decode func(json.RawMessage) (any, error)) {
-		if err := r.RegisterCommit(name, json.RawMessage(`{"type":"object"}`), decode, mk(name), false); err != nil {
+		if err := r.RegisterObservation(name, json.RawMessage(`{"type":"object"}`), decode, mk(name)); err != nil {
 			t.Fatalf("register %s: %v", name, err)
 		}
 	}
@@ -197,6 +223,198 @@ func TestHarness_LedgerResolution_DifferentLedgerAllowed(t *testing.T) {
 	}
 	if got := *log; len(got) != 2 {
 		t.Errorf("dispatched: got %v, want both counter_pay + decline_pay (distinct ledgers each allowed)", got)
+	}
+}
+
+// TestFailedResolutionKey covers the LLM-1045 key: name + ledger, plus the terms for
+// counter_pay; the spoken line never takes part.
+func TestFailedResolutionKey(t *testing.T) {
+	key := func(name string, args any) string {
+		k, ok := failedResolutionKey(&ValidatedCall{Name: name, DecodedArgs: args})
+		if !ok {
+			t.Fatalf("%s: want a key, got ok=false", name)
+		}
+		return k
+	}
+	if key("accept_pay", AcceptPayArgs{LedgerID: 7, Say: "Four coins it is."}) != key("accept_pay", AcceptPayArgs{LedgerID: 7, Say: "Aye, four."}) {
+		t.Error("accept_pay: a reworded say must give the same key")
+	}
+	if key("accept_pay", AcceptPayArgs{LedgerID: 7}) == key("accept_pay", AcceptPayArgs{LedgerID: 8}) {
+		t.Error("accept_pay: different ledgers must give different keys")
+	}
+	if key("accept_pay", AcceptPayArgs{LedgerID: 7}) == key("decline_pay", DeclinePayArgs{LedgerID: 7}) {
+		t.Error("accept_pay and decline_pay on one ledger must give different keys")
+	}
+	if key("withdraw_pay", WithdrawPayArgs{LedgerID: 7, Message: "never mind"}) != key("withdraw_pay", WithdrawPayArgs{LedgerID: 7}) {
+		t.Error("withdraw_pay: the message must not take part in the key")
+	}
+	if key("counter_pay", CounterPayArgs{LedgerID: 7, Amount: 5, Say: "Five."}) != key("counter_pay", CounterPayArgs{LedgerID: 7, Amount: 5, Say: "Five, no less."}) {
+		t.Error("counter_pay: same terms with a reworded say must give the same key")
+	}
+	if key("counter_pay", CounterPayArgs{LedgerID: 7, Amount: 5}) == key("counter_pay", CounterPayArgs{LedgerID: 7, Amount: 6}) {
+		t.Error("counter_pay: different amounts must give different keys")
+	}
+	salt := payItemList{{Item: "salt", Qty: 1}}
+	if key("counter_pay", CounterPayArgs{LedgerID: 7, Amount: 5}) == key("counter_pay", CounterPayArgs{LedgerID: 7, Amount: 5, PayItems: salt}) {
+		t.Error("counter_pay: different pay_items must give different keys")
+	}
+	if key("counter_pay", CounterPayArgs{LedgerID: 7, Amount: 5}) != key("counter_pay", CounterPayArgs{LedgerID: 7, Amount: 5, PayItems: payItemList{}}) {
+		t.Error("counter_pay: omitted and empty pay_items both mean no goods and must give the same key")
+	}
+	if _, ok := failedResolutionKey(&ValidatedCall{Name: "speak", DecodedArgs: SpeakArgs{Text: "hi"}}); ok {
+		t.Error("speak must not get a failed-resolution key")
+	}
+	if _, ok := failedResolutionKey(nil); ok {
+		t.Error("nil call: want ok=false")
+	}
+}
+
+// toolResultFor returns the content of the tool message answering callID in the
+// last request the fake client saw, or "" when there is none.
+func toolResultFor(client *llm.FakeClient, callID string) string {
+	reqs := client.Requests()
+	if len(reqs) == 0 {
+		return ""
+	}
+	for _, m := range reqs[len(reqs)-1].Messages {
+		if m.Role == llm.RoleTool && m.ToolCallID == callID {
+			return m.Content
+		}
+	}
+	return ""
+}
+
+// The live Hannah case (LLM-1045): an accept fails with a stock shortfall, which
+// leaves the offer pending and advises decline_pay. The decline must reach the
+// command — before the fix the guard had already recorded the ledger and answered
+// "you already answered that offer".
+func TestHarness_LedgerResolution_FailedAcceptThenDeclineAllowed(t *testing.T) {
+	w, cancel := newHarnessWorld(t, "attempt-A")
+	defer cancel()
+
+	client := llm.NewFakeClient(
+		llm.ScriptedTurn{Response: llm.Response{ToolCalls: []llm.RawToolCall{newToolCall("c1", 0, "accept_pay", `{"ledger_id":16895}`)}}},
+		llm.ScriptedTurn{Response: llm.Response{ToolCalls: []llm.RawToolCall{newToolCall("c2", 0, "decline_pay", `{"ledger_id":16895,"say":"I've no room for that."}`)}}},
+		llm.ScriptedTurn{Response: llm.Response{ToolCalls: []llm.RawToolCall{newToolCall("c3", 0, "done", `{}`)}}},
+	)
+	h, log := newLedgerResolutionHarnessFailing(t, client, map[string]int{"accept_pay": 1})
+
+	result := h.RunTick(context.Background(), w, newTestJob("attempt-A", nil))
+
+	if got := *log; len(got) != 2 || got[0] != "accept_pay" || got[1] != "decline_pay" {
+		t.Errorf("dispatched: got %v, want [accept_pay decline_pay] (the advised decline must reach the command)", got)
+	}
+	if !contains(result.ToolsSucceeded, "decline_pay") {
+		t.Errorf("ToolsSucceeded should include decline_pay, got %v", result.ToolsSucceeded)
+	}
+	if got := toolResultFor(client, "c2"); strings.Contains(got, "already_did_that") {
+		t.Errorf("decline_pay result: got %q, must not be the already-answered reject", got)
+	}
+}
+
+// A failed accept followed by a counter on the same ledger: the counter goes
+// through (the other answer LLM-302's error advises).
+func TestHarness_LedgerResolution_FailedAcceptThenCounterAllowed(t *testing.T) {
+	w, cancel := newHarnessWorld(t, "attempt-A")
+	defer cancel()
+
+	client := llm.NewFakeClient(
+		llm.ScriptedTurn{Response: llm.Response{ToolCalls: []llm.RawToolCall{newToolCall("c1", 0, "accept_pay", `{"ledger_id":16895}`)}}},
+		llm.ScriptedTurn{Response: llm.Response{ToolCalls: []llm.RawToolCall{newToolCall("c2", 0, "counter_pay", `{"ledger_id":16895,"amount":4}`)}}},
+		llm.ScriptedTurn{Response: llm.Response{ToolCalls: []llm.RawToolCall{newToolCall("c3", 0, "done", `{}`)}}},
+	)
+	h, log := newLedgerResolutionHarnessFailing(t, client, map[string]int{"accept_pay": 1})
+
+	h.RunTick(context.Background(), w, newTestJob("attempt-A", nil))
+
+	if got := *log; len(got) != 2 || got[1] != "counter_pay" {
+		t.Errorf("dispatched: got %v, want [accept_pay counter_pay]", got)
+	}
+}
+
+// A failed accept retried with only the spoken line reworded: blocked before
+// dispatch with the honest already_failed steer, not the false already_did_that.
+// After that, the decline still goes through.
+func TestHarness_LedgerResolution_IdenticalRetryOfFailedAcceptBlocked(t *testing.T) {
+	w, cancel := newHarnessWorld(t, "attempt-A")
+	defer cancel()
+
+	client := llm.NewFakeClient(
+		llm.ScriptedTurn{Response: llm.Response{ToolCalls: []llm.RawToolCall{newToolCall("c1", 0, "accept_pay", `{"ledger_id":16895,"say":"Four coins it is."}`)}}},
+		llm.ScriptedTurn{Response: llm.Response{ToolCalls: []llm.RawToolCall{newToolCall("c2", 0, "accept_pay", `{"ledger_id":16895,"say":"Four it is, Master Crane."}`)}}},
+		llm.ScriptedTurn{Response: llm.Response{ToolCalls: []llm.RawToolCall{newToolCall("c3", 0, "decline_pay", `{"ledger_id":16895}`)}}},
+		llm.ScriptedTurn{Response: llm.Response{ToolCalls: []llm.RawToolCall{newToolCall("c4", 0, "done", `{}`)}}},
+	)
+	h, log := newLedgerResolutionHarnessFailing(t, client, map[string]int{"accept_pay": 1})
+
+	result := h.RunTick(context.Background(), w, newTestJob("attempt-A", nil))
+
+	if got := *log; len(got) != 2 || got[0] != "accept_pay" || got[1] != "decline_pay" {
+		t.Errorf("dispatched: got %v, want [accept_pay decline_pay] (the reworded accept retry blocked before dispatch)", got)
+	}
+	got := toolResultFor(client, "c2")
+	if !strings.Contains(got, "already_failed") || strings.Contains(got, "already answered") {
+		t.Errorf("blocked retry result: got %q, want the already_failed steer", got)
+	}
+	if !contains(result.ToolsSucceeded, "decline_pay") {
+		t.Errorf("ToolsSucceeded should include decline_pay, got %v", result.ToolsSucceeded)
+	}
+}
+
+// A counter that fails, then a counter with DIFFERENT terms on the same ledger:
+// the second is a new answer and goes through; once it succeeds the ledger is
+// answered and a further accept is the usual already_did_that.
+func TestHarness_LedgerResolution_FailedCounterThenNewTermsAllowed(t *testing.T) {
+	w, cancel := newHarnessWorld(t, "attempt-A")
+	defer cancel()
+
+	client := llm.NewFakeClient(
+		llm.ScriptedTurn{Response: llm.Response{ToolCalls: []llm.RawToolCall{newToolCall("c1", 0, "counter_pay", `{"ledger_id":332,"amount":9}`)}}},
+		llm.ScriptedTurn{Response: llm.Response{ToolCalls: []llm.RawToolCall{newToolCall("c2", 0, "counter_pay", `{"ledger_id":332,"amount":6}`)}}},
+		llm.ScriptedTurn{Response: llm.Response{ToolCalls: []llm.RawToolCall{newToolCall("c3", 0, "accept_pay", `{"ledger_id":332}`)}}},
+		llm.ScriptedTurn{Response: llm.Response{ToolCalls: []llm.RawToolCall{newToolCall("c4", 0, "done", `{}`)}}},
+	)
+	h, log := newLedgerResolutionHarnessFailing(t, client, map[string]int{"counter_pay": 1})
+
+	result := h.RunTick(context.Background(), w, newTestJob("attempt-A", nil))
+
+	if got := *log; len(got) != 2 || got[0] != "counter_pay" || got[1] != "counter_pay" {
+		t.Errorf("dispatched: got %v, want [counter_pay counter_pay] (new terms allowed, then the accept blocked)", got)
+	}
+	if !contains(result.ToolsFailedRejected, "accept_pay") {
+		t.Errorf("ToolsFailedRejected should include the accept after the successful counter, got %v", result.ToolsFailedRejected)
+	}
+	if got := toolResultFor(client, "c3"); !strings.Contains(got, "already_did_that") {
+		t.Errorf("accept after a successful counter: got %q, want already_did_that", got)
+	}
+}
+
+// A failed counter, then a counter with the SAME amount but different goods: the
+// goods are part of the terms, so the second counter is a new answer and reaches
+// dispatch. A third counter that repeats the failed terms with the goods sent as
+// an explicit empty list is the same call as the first and is blocked.
+func TestHarness_LedgerResolution_FailedCounterThenNewGoodsAllowed(t *testing.T) {
+	w, cancel := newHarnessWorld(t, "attempt-A")
+	defer cancel()
+
+	client := llm.NewFakeClient(
+		llm.ScriptedTurn{Response: llm.Response{ToolCalls: []llm.RawToolCall{newToolCall("c1", 0, "counter_pay", `{"ledger_id":332,"amount":4}`)}}},
+		llm.ScriptedTurn{Response: llm.Response{ToolCalls: []llm.RawToolCall{newToolCall("c2", 0, "counter_pay", `{"ledger_id":332,"amount":4,"pay_items":[]}`)}}},
+		llm.ScriptedTurn{Response: llm.Response{ToolCalls: []llm.RawToolCall{newToolCall("c3", 0, "counter_pay", `{"ledger_id":332,"amount":4,"pay_items":[{"item":"salt","qty":1}]}`)}}},
+		llm.ScriptedTurn{Response: llm.Response{ToolCalls: []llm.RawToolCall{newToolCall("c4", 0, "done", `{}`)}}},
+	)
+	h, log := newLedgerResolutionHarnessFailing(t, client, map[string]int{"counter_pay": 1})
+
+	h.RunTick(context.Background(), w, newTestJob("attempt-A", nil))
+
+	if got := *log; len(got) != 2 {
+		t.Errorf("dispatched: got %v, want 2 counter_pay (the failed one, then the one with goods)", got)
+	}
+	if got := toolResultFor(client, "c2"); !strings.Contains(got, "already_failed") {
+		t.Errorf("same terms with an empty pay_items: got %q, want the already_failed reject", got)
+	}
+	if got := toolResultFor(client, "c3"); strings.Contains(got, "already_") {
+		t.Errorf("counter with new goods: got %q, want it dispatched", got)
 	}
 }
 
