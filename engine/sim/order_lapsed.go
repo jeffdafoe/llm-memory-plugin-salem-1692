@@ -18,8 +18,9 @@ import (
 // narrateLapsedOrder gives each party one pre-rendered line on their next turn
 // (OrderLapsedWarrantReason, the LaborSettled / CarterBought posture) and a
 // durable `order_lapsed` action row, so a stateful NPC's day note and dream
-// carry it too. Lodging bookings are left out: a booking lapses when the GUEST
-// never checks in, so "never handed over" would tell the wrong story.
+// carry it too. A lodging booking gets its own lines instead ("never taken
+// up"), from narrateLapsedBooking in booking_lapsed.go (LLM-1013): "never
+// handed over" would tell the wrong story for a room.
 
 // OrderLapsedWarrantReason surfaces a lapsed order's settlement to one party.
 // Counterparty is the other party (the render fallback name when the narration
@@ -96,7 +97,11 @@ func OrderLapsedBuyerNarration(sellerName, lot string, amount, refunded int, dep
 // what that settlement did. MUST run on the world goroutine.
 func narrateLapsedOrder(w *World, o *Order, settled expirySettlement, at time.Time) {
 	forfeited, refunded := settled.Forfeited, settled.Refunded
-	if o == nil || itemHasCapability(w, o.Item, "lodging") {
+	if o == nil {
+		return
+	}
+	if itemHasCapability(w, o.Item, "lodging") {
+		narrateLapsedBooking(w, o, settled, at)
 		return
 	}
 	amount := orderAmountPaidAtAccept(o)

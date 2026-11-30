@@ -816,6 +816,11 @@ type Payload struct {
 	// holds no active grant now (LLM-1017). nil otherwise.
 	LodgingEnded *LodgingEndedView
 
+	// BookingLapses carries today's lapsed room bookings as standing lines, the
+	// guest's under "## Your lodging" and the keeper's under "## Your inn"
+	// (LLM-1013). nil when there is none.
+	BookingLapses *BookingLapsesView
+
 	// KeeperLodging surfaces room availability to an actor who keeps a
 	// lodging structure (works at a structure with private bedrooms), so the
 	// keeper LLM can answer "do you have a room?" from real occupancy. nil

@@ -61,6 +61,9 @@ func TestLoadDayEvents_EngineRowWithNoHuddleKeepsTheInterval(t *testing.T) {
 	// LLM-1014: an unpaid finish writes labor_unpaid with no huddle, too.
 	insertActionRowWithSource(t, ctx, f.Pool, a, "engine", "labor_unpaid", "Hannah", "", `{"role":"employer","text":"unpaid"}`, at(9, 40))
 	insertActionRowWithSource(t, ctx, f.Pool, b, "agent", "spoke", "Bob", "hud-1", `{"text":"b-after-unpaid"}`, at(9, 50))
+	// LLM-1013: a lapsed room booking writes booking_lapsed with no huddle.
+	insertActionRowWithSource(t, ctx, f.Pool, a, "engine", "booking_lapsed", "Hannah", "", `{"order_id":9,"text":"booking"}`, at(9, 52))
+	insertActionRowWithSource(t, ctx, f.Pool, b, "agent", "spoke", "Bob", "hud-1", `{"text":"b-after-booking"}`, at(9, 55))
 	insertActionRowWithSource(t, ctx, f.Pool, a, "agent", "walked", "Hannah", "", `{"destination":"the Square"}`, at(10, 0))
 	insertActionRowWithSource(t, ctx, f.Pool, b, "agent", "spoke", "Bob", "hud-1", `{"text":"b-after-walk"}`, at(10, 10))
 
@@ -69,7 +72,7 @@ func TestLoadDayEvents_EngineRowWithNoHuddleKeepsTheInterval(t *testing.T) {
 		t.Fatalf("LoadDayEvents: %v", err)
 	}
 	heard := map[string]bool{}
-	ownSettled, ownUnpaid := false, false
+	ownSettled, ownUnpaid, ownBooking := false, false, false
 	for _, e := range got {
 		if e.Speaker == "Bob" {
 			heard[e.Payload["text"].(string)] = true
@@ -80,8 +83,11 @@ func TestLoadDayEvents_EngineRowWithNoHuddleKeepsTheInterval(t *testing.T) {
 		if e.Speaker == "Hannah" && e.Kind == "labor_unpaid" {
 			ownUnpaid = true
 		}
+		if e.Speaker == "Hannah" && e.Kind == "booking_lapsed" {
+			ownBooking = true
+		}
 	}
-	for _, want := range []string{"b-after-midnight", "b-before-settle", "b-after-settle", "b-after-unpaid"} {
+	for _, want := range []string{"b-after-midnight", "b-before-settle", "b-after-settle", "b-after-unpaid", "b-after-booking"} {
 		if !heard[want] {
 			t.Errorf("missing overheard %q: %+v", want, got)
 		}
@@ -94,6 +100,9 @@ func TestLoadDayEvents_EngineRowWithNoHuddleKeepsTheInterval(t *testing.T) {
 	}
 	if !ownUnpaid {
 		t.Errorf("her own labor_unpaid row is missing from the day: %+v", got)
+	}
+	if !ownBooking {
+		t.Errorf("her own booking_lapsed row is missing from the day: %+v", got)
 	}
 }
 

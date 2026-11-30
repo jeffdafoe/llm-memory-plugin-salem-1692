@@ -500,9 +500,10 @@ func flipOrderTerminal(w *World, o *Order, terminal OrderState, at time.Time) bo
 		if o.Deposit > 0 && o.Deposit < o.Amount {
 			recordExpiredDepositFacts(w, o, settled, at)
 		}
-		// LLM-993: every non-lodging expiry, deposit or full prepay, tells both
-		// parties on their next turn and leaves a durable order_lapsed row —
-		// the settlement moved coins with neither turn in flight.
+		// LLM-993: every expiry, deposit or full prepay, tells both parties on
+		// their next turn and leaves a durable row per party — order_lapsed, or
+		// booking_lapsed for a lodging booking (LLM-1013) — the settlement moved
+		// coins with neither turn in flight.
 		narrateLapsedOrder(w, o, settled, at)
 		w.emit(&OrderExpired{
 			OrderID:     o.ID,

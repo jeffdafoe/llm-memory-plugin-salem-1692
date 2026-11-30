@@ -3645,6 +3645,21 @@ var perceptionScenarios = []perceptionScenario{
 		build: lodgerStayEndedToday,
 	},
 	{
+		name: "guest_booking_lapsed_today",
+		summary: "Ezekiel Crane, homeless and holding no room, had an advance booking at the Tavern lapse at checkout this " +
+			"morning: it was never taken up, and John Ellis had spent part of the payment, so only 2 of the 4 coins came " +
+			"back. The beat is long gone (he slept through it). The golden pins the standing line in '## Your lodging' for " +
+			"the rest of the village day (LLM-1013), read from the booking_lapsed ring entry.",
+		build: guestBookingLapsedToday,
+	},
+	{
+		name: "keeper_booking_lapsed_today",
+		summary: "John Ellis keeps the Tavern, alone in it (no awake listener, so the '## Your inn' vacancy line is gated " +
+			"off). A booking Ezekiel Crane made lapsed at checkout this morning and John could give back only 2 of the 4 " +
+			"coins. The golden pins the keeper's standing line opening '## Your inn' on its own (LLM-1013).",
+		build: keeperBookingLapsedToday,
+	},
+	{
 		name: "buyer_remembers_vendor_shut",
 		summary: "A hungry forager (Ezekiel, holding coins he could spend) stands near a cheese seller at the General Store, " +
 			"but he went there within the decay window and found it shut — no keeper tending it (now including an abed keeper, " +
@@ -7147,6 +7162,60 @@ func lodgerStayEndedToday() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	return snap, id, nil
 }
 
+// guestBookingLapsedToday is the LLM-1013 guest surface: the lodger base at 13:00
+// with no room grant and a booking_lapsed ring entry from checkout (11:00).
+func guestBookingLapsedToday() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	snap, id := lodgerGoldenBase("market", 13*60, false)
+	snap.Actors[id].RoomAccess = nil
+	snap.LocalDateStartsAt = time.Date(2026, 6, 25, 0, 0, 0, 0, time.UTC)
+	snap.ActionLog = []sim.ActionLogEntry{{
+		Seq: 1, ActorID: id, OccurredAt: snap.PublishedAt.Add(-2 * time.Hour),
+		ActionType: sim.ActionTypeBookingLapsed, CounterpartyName: "John Ellis", Role: sim.BookingRoleGuest,
+		Text: "The room you booked at Tavern was never taken up, so the booking lapsed. John Ellis had already spent part of the 4 coins you paid, so only 2 coins came back to you.",
+	}}
+	return snap, id, nil
+}
+
+// keeperBookingLapsedToday is the LLM-1013 keeper surface: John Ellis at his own
+// Tavern at 13:00, alone, with a booking_lapsed ring entry from checkout.
+func keeperBookingLapsedToday() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	const (
+		johnID = sim.ActorID("john")
+		tavern = sim.StructureID("tavern")
+	)
+	nm := 13 * 60
+	published := time.Date(2026, 6, 25, 0, 0, 0, 0, time.UTC).Add(time.Duration(nm) * time.Minute)
+	john := &sim.ActorSnapshot{
+		Kind:              sim.KindNPCStateful,
+		DisplayName:       "John Ellis",
+		Role:              "tavernkeeper",
+		State:             sim.StateIdle,
+		InsideStructureID: tavern,
+		WorkStructureID:   tavern,
+		HomeStructureID:   tavern,
+		Coins:             0,
+		Needs:             map[sim.NeedKey]int{},
+	}
+	snap := &sim.Snapshot{
+		PublishedAt:       published,
+		LocalMinuteOfDay:  &nm,
+		LocalDateStartsAt: time.Date(2026, 6, 25, 0, 0, 0, 0, time.UTC),
+		NeedThresholds:    sim.NeedThresholds{},
+		Actors:            map[sim.ActorID]*sim.ActorSnapshot{johnID: john},
+		Huddles:           map[sim.HuddleID]*sim.Huddle{},
+		Structures:        map[sim.StructureID]*sim.Structure{tavern: innStructure(tavern, "Tavern")},
+		ActionLog: []sim.ActionLogEntry{{
+			Seq: 1, ActorID: johnID, OccurredAt: published.Add(-2 * time.Hour),
+			ActionType: sim.ActionTypeBookingLapsed, CounterpartyName: "Ezekiel Crane", Role: sim.BookingRoleKeeper,
+			Text: "The room Ezekiel Crane booked with you was never taken up, so the booking lapsed. You had already spent part of the 4 coins they paid, so you could give back only the 2 coins you had left.",
+		}},
+		LodgingDefaultWeeklyRate: 14,
+		LodgingBedtimeMinute:     22 * 60,
+		LodgingCheckOutMinute:    11 * 60,
+	}
+	return snap, johnID, nil
+}
+
 // buyerRemembersVendorShut is the LLM-126 Step-A surface: a hungry forager (Ezekiel)
 // stands near a cheese seller at the General Store, but he went there within the decay
 // window and found it shut — no keeper tending it (now including an abed keeper, since
@@ -9167,7 +9236,9 @@ func TestLodgingDeskShutCueOnlyWhenRemembered(t *testing.T) {
 
 // TestLodgingSectionAtMostOnce is the LLM-1017 cross-scenario invariant: the
 // stay-ended line and the held-room section share the "## Your lodging" heading
-// and must never both render. The stay-ended view is nil whenever an active
+// and must never both render. LLM-1013 adds the booking-lapse lines, which join
+// "## Your lodging" or "## Your inn" rather than open a second one, so both
+// headings are held to at most one. The stay-ended view is nil whenever an active
 // grant exists; this holds that across the matrix. Non-vacuous:
 // lodger_stay_ended_today renders the ended line, the renewal-due lodgers the
 // held-room line.
@@ -9177,8 +9248,10 @@ func TestLodgingSectionAtMostOnce(t *testing.T) {
 	for _, sc := range perceptionScenarios {
 		sc := sc
 		got := renderScenario(sc)
-		if n := strings.Count(got, "## Your lodging\n"); n > 1 {
-			t.Errorf("scenario %q: %d \"## Your lodging\" sections, want at most 1", sc.name, n)
+		for _, heading := range []string{"## Your lodging\n", "## Your inn\n"} {
+			if n := strings.Count(got, heading); n > 1 {
+				t.Errorf("scenario %q: %d %q sections, want at most 1", sc.name, n, heading)
+			}
 		}
 		if strings.Contains(got, ended) {
 			sawEnded = true
