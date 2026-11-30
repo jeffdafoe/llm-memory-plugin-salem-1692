@@ -37,6 +37,9 @@ func TestNeedRedirectFor(t *testing.T) {
 	mealFree := SatiationFreeSource{Label: "Orchard", ObjectID: "orchard", Magnitude: 8}
 	nibbleFree := SatiationFreeSource{Label: "Bush", ObjectID: "bush", Magnitude: 2}
 	snack := []OwnStockItem{{Label: "raspberries", Magnitude: 2}}
+	// LLM-1052 fixtures: sources the actor already stands at.
+	hereWell := SatiationFreeSource{Label: "Well", ObjectID: "well_here", Here: true}
+	hereNibble := SatiationFreeSource{Label: "Bush", ObjectID: "bush_here", Magnitude: 2, Here: true}
 
 	cases := []struct {
 		name     string
@@ -61,6 +64,13 @@ func TestNeedRedirectFor(t *testing.T) {
 		{"bridge with only snack targets → nil", SatiationNeedView{Need: "hunger", Verb: "eat", OwnStock: snack, FreeSources: []SatiationFreeSource{nibbleFree}, Vendors: []SatiationVendor{nibbleVendor}, BridgeToMeal: true}, 5, "", ""},
 		// BridgeToMeal false with a meal on hand keeps the consume-first order.
 		{"no bridge: meal own-stock still consumed", SatiationNeedView{Need: "hunger", Verb: "eat", OwnStock: []OwnStockItem{{Label: "cheese", Magnitude: 8}}, Vendors: []SatiationVendor{mealVendor}}, 5, NeedRedirectConsume, ""},
+		// LLM-1052: a free source the actor stands at is never a walk target, and
+		// the need does not fall through to a vendor (that would send the actor
+		// away from free water to pay for it) — so nil.
+		{"free source here → nil, not a vendor", SatiationNeedView{Need: "thirst", Verb: "drink", FreeSources: []SatiationFreeSource{hereWell, free}, Vendors: []SatiationVendor{cheapKnown}}, 5, "", ""},
+		// Under a meal bridge a snack source here is skipped like any snack source,
+		// so a farther meal source still wins.
+		{"bridge skips a nibble source here for a meal source", SatiationNeedView{Need: "hunger", Verb: "eat", OwnStock: snack, FreeSources: []SatiationFreeSource{hereNibble, mealFree}, BridgeToMeal: true}, 5, NeedRedirectFree, "orchard"},
 	}
 	for _, c := range cases {
 		got := needRedirectFor(c.nv, c.coins)
@@ -101,6 +111,30 @@ func TestBuildNeedRedirect_Gating(t *testing.T) {
 	got := buildNeedRedirect(snap, &sim.ActorSnapshot{ConversationLooping: true}, sat)
 	if got == nil || got.Kind != NeedRedirectFree || got.TargetID != "well1" {
 		t.Errorf("looping actor: want free redirect to well1, got %+v", got)
+	}
+}
+
+// TestBuildNeedRedirect_HereSourceYieldsToNextNeed (LLM-1052): red thirst at the
+// well the actor stands at names no walk for thirst; the coda moves on to the
+// next felt need (hunger, at a vendor) instead. A synthetic helper test: the
+// satiation view is hand-built, so the hunger level only has to sort below red,
+// not clear the live felt floor.
+func TestBuildNeedRedirect_HereSourceYieldsToNextNeed(t *testing.T) {
+	snap := &sim.Snapshot{NeedThresholds: sim.DefaultNeedThresholds()}
+	thirstRed := snap.NeedThresholds.Get("thirst")
+	sat := &SatiationView{Needs: []SatiationNeedView{
+		{
+			Need: "hunger", Verb: "eat", Level: 1, // felt, not red
+			Vendors: []SatiationVendor{{StructureLabel: "Tavern", StructureID: "tav", ItemLabel: "stew", costCoins: 2}},
+		},
+		{
+			Need: "thirst", Verb: "drink", Level: thirstRed,
+			FreeSources: []SatiationFreeSource{{Label: "Well", ObjectID: "well_here", Here: true}},
+		},
+	}}
+	got := buildNeedRedirect(snap, &sim.ActorSnapshot{ConversationLooping: true, Coins: 5}, sat)
+	if got == nil || got.Kind != NeedRedirectBuy || got.TargetID != "tav" {
+		t.Errorf("want the hunger buy redirect to tav, got %+v", got)
 	}
 }
 
