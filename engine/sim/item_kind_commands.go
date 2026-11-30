@@ -1,5 +1,7 @@
 package sim
 
+import "maps"
+
 // item_kind_commands.go — live item-DEFINITION editing support (LLM-200). The
 // third leg of the catalog-edit triad alongside recipe_commands.go (the produce
 // rate / inputs / price) and satisfies_commands.go (the per-need satiation): this
@@ -28,15 +30,14 @@ package sim
 // prior entry, so Satisfies starts empty.
 //
 // ItemKindDef is documented read-only once it lands in World.ItemKinds, so this
-// stores a fresh copy with its own Satisfies slice and swaps the map pointer (the
-// SetRecipe / SetItemSatisfaction store-a-clone posture) rather than mutating a
-// def a concurrent snapshot reader may be holding.
+// stores a fresh copy with its own Satisfies slice rather than mutating a def a
+// concurrent snapshot reader may be holding. The map is copy-on-write too
+// (LLM-1046): the published Snapshot aliases World.ItemKinds, so the new entry
+// goes into a copy of the map and the copy is assigned to World.ItemKinds. A
+// snapshot already published keeps the old map unchanged.
 func SetItemKind(def ItemKindDef) Command {
 	return Command{
 		Fn: func(w *World) (any, error) {
-			if w.ItemKinds == nil {
-				w.ItemKinds = make(map[ItemKind]*ItemKindDef)
-			}
 			// Satiation is never carried on item/set: preserve it from the
 			// existing entry on an update, empty on a fresh insert. Cloned either
 			// way so the stored def owns its slice (no alias into the caller's def
@@ -47,8 +48,29 @@ func SetItemKind(def ItemKindDef) Command {
 			}
 			stored := def
 			stored.Satisfies = append([]ItemSatisfaction(nil), base...)
-			w.ItemKinds[def.Name] = &stored
+			w.ItemKinds = withItemKind(w.ItemKinds, def.Name, &stored)
 			return stored, nil
 		},
 	}
+}
+
+// withItemKind returns a NEW item-kind catalog: a copy of kinds with kind set to
+// def. kinds itself is not changed. This is the copy-on-write the
+// World.ItemKinds IMMUTABILITY CONTRACT asks for. The published Snapshot holds
+// the same map as World.ItemKinds (an alias, not a clone), and HTTP handlers and
+// the perception worker pool read it off the world goroutine. A Go map written
+// while another goroutine reads it is a data race, and the runtime can stop the
+// whole process with "concurrent map read and map write" (recover cannot catch
+// that). So a live edit builds a new map and assigns it on the world goroutine;
+// a reader that holds the old snapshot keeps reading the old, unchanged map.
+// The copy is shallow: it copies the map entries, and both maps point at the
+// same *ItemKindDef values. That is safe only because a def is never changed
+// after it goes into the catalog (the edited entry is always a fresh def).
+// A nil kinds gives a one-entry map. Shared by SetItemKind and
+// SetItemSatisfaction.
+func withItemKind(kinds map[ItemKind]*ItemKindDef, kind ItemKind, def *ItemKindDef) map[ItemKind]*ItemKindDef {
+	out := make(map[ItemKind]*ItemKindDef, len(kinds)+1)
+	maps.Copy(out, kinds)
+	out[kind] = def
+	return out
 }

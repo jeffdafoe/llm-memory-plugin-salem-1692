@@ -1,6 +1,9 @@
 package sim
 
-import "fmt"
+import (
+	"fmt"
+	"maps"
+)
 
 // recipe_commands.go — live recipe-catalog editing support (LLM-97).
 //
@@ -133,17 +136,25 @@ func ResolveRecipe(w *World, r ItemRecipe) (ItemRecipe, error) {
 // (the recipe repo) and is the source of truth the catalog rebuilds from on
 // restart. A copy is stored so the caller can't mutate the live entry through
 // its pointer.
+//
+// The map is copy-on-write (LLM-1046). The published Snapshot aliases
+// World.Recipes, and HTTP handlers and the perception worker pool read it off
+// the world goroutine. A write into that shared map while one of them reads it
+// is a data race, and the runtime can stop the process with "concurrent map read
+// and map write". So the recipe goes into a copy of the map, and the copy is
+// assigned to World.Recipes here on the world goroutine. A snapshot already
+// published keeps the old map unchanged.
 func SetRecipe(r ItemRecipe) Command {
 	return Command{
 		Fn: func(w *World) (any, error) {
-			if w.Recipes == nil {
-				w.Recipes = make(map[ItemKind]*ItemRecipe)
-			}
 			stored := r
-			w.Recipes[r.OutputItem] = &stored
+			recipes := make(map[ItemKind]*ItemRecipe, len(w.Recipes)+1)
+			maps.Copy(recipes, w.Recipes)
+			recipes[r.OutputItem] = &stored
+			w.Recipes = recipes
 			// Refresh the memoized reverse index (LLM-166) — the cache is already
 			// warm by the time a live edit lands, so ensureRecipeUses' lazy build
-			// won't pick up this in-place change on its own.
+			// won't pick up this change on its own.
 			w.recipeUses = buildRecipeUses(w.Recipes)
 			return r, nil
 		},

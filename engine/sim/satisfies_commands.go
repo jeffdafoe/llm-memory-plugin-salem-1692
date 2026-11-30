@@ -42,9 +42,9 @@ func ResolveSatisfaction(w *World, item string) (ItemKind, error) {
 // amount column — while a new attribute appends a fresh immediate-only entry.
 //
 // ItemKindDef is documented read-only once it lands in World.ItemKinds, so this
-// installs a CLONE with its own Satisfies slice and swaps the map pointer (the
-// SetRecipe store-a-fresh-copy posture) rather than mutating a def a concurrent
-// snapshot reader may be holding. kind must already exist (ResolveSatisfaction
+// installs a CLONE with its own Satisfies slice (the SetRecipe
+// store-a-fresh-copy posture) rather than mutating a def a concurrent snapshot
+// reader may be holding, and puts it into a copy of the map (withItemKind). kind must already exist (ResolveSatisfaction
 // guarantees this on the umbilical path); a missing kind is a wrapped
 // ErrUnknownItemKind.
 func SetItemSatisfaction(kind ItemKind, attr NeedKey, amount int) Command {
@@ -72,7 +72,9 @@ func SetItemSatisfaction(kind ItemKind, attr NeedKey, amount int) Command {
 				applied = ItemSatisfaction{Attribute: attr, Immediate: amount}
 				clone.Satisfies = append(clone.Satisfies, applied)
 			}
-			w.ItemKinds[kind] = &clone
+			// Copy-on-write map (LLM-1046): never write into the map a published
+			// snapshot holds. See withItemKind.
+			w.ItemKinds = withItemKind(w.ItemKinds, kind, &clone)
 			return applied, nil
 		},
 	}
