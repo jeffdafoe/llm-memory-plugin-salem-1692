@@ -96,3 +96,83 @@ func TestRender_NoticesThenBatch(t *testing.T) {
 		t.Errorf("a batch of only change_notice still rendered the generic block:\n%s", got)
 	}
 }
+
+// TestSuppressNoticedStandingLines: a standing line drops its repeat only when
+// the section shows the notice for the SAME change; a different collection or
+// grant keeps the line whole (LLM-1012).
+func TestSuppressNoticedStandingLines(t *testing.T) {
+	at := time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
+	paid := &sim.EstateRatePaid{Coins: 20, CollectedBy: "Constable Gideon Marsh", At: at}
+	collected := func(coins int, when time.Time) *NoticesView {
+		return &NoticesView{Lines: []NoticeLine{{ID: 1, Data: sim.EstateRateCollectedChange{Coins: coins, CollectedBy: "Constable Gideon Marsh", At: when}}}}
+	}
+	ended := func(room sim.RoomID, exp time.Time) *NoticesView {
+		return &NoticesView{Lines: []NoticeLine{{ID: 2, Data: sim.LodgingEndedChange{InnName: "Tavern", RoomID: room, ExpiresAt: exp}}}}
+	}
+
+	cases := []struct {
+		name         string
+		notices      *NoticesView
+		wantPurse    bool
+		wantShownEnd bool
+	}{
+		{"same collection", collected(20, at), false, false},
+		{"other collection time", collected(20, at.Add(-24*time.Hour)), true, false},
+		{"other sum", collected(19, at), true, false},
+		{"same grant", ended(2, at), true, true},
+		{"other room", ended(3, at), true, false},
+		{"other expiry", ended(2, at.Add(-24*time.Hour)), true, false},
+		{"no notices", nil, true, false},
+	}
+	for _, c := range cases {
+		p := Payload{
+			Notices:      c.notices,
+			Actor:        ActorView{EstateRatePaid: paid},
+			LodgingEnded: &LodgingEndedView{InnName: "Tavern", RoomID: 2, ExpiresAt: at},
+		}
+		suppressNoticedStandingLines(&p)
+		if got := p.Actor.EstateRatePaid != nil; got != c.wantPurse {
+			t.Errorf("%s: purse line kept = %v, want %v", c.name, got, c.wantPurse)
+		}
+		if p.LodgingEnded.EventShown != c.wantShownEnd {
+			t.Errorf("%s: stay-ended EventShown = %v, want %v", c.name, p.LodgingEnded.EventShown, c.wantShownEnd)
+		}
+	}
+}
+
+// TestRenderLodgingEnded_EventShown: on the notice turn the section keeps only
+// the rebooking pull, and with the pull gated off by a live conversation it
+// writes nothing.
+func TestRenderLodgingEnded_EventShown(t *testing.T) {
+	var b strings.Builder
+	renderLodgingEnded(&b, &LodgingEndedView{InnName: "Tavern", NightlyRate: 2, EventShown: true})
+	if got, want := b.String(), "## Your lodging\nIf you want a bed there tonight, see the keeper to book a new night — 2 coins a night.\n\n"; got != want {
+		t.Errorf("event shown: got %q, want %q", got, want)
+	}
+	b.Reset()
+	renderLodgingEnded(&b, &LodgingEndedView{InnName: "Tavern", EventShown: true, InConversation: true})
+	if b.Len() != 0 {
+		t.Errorf("event shown and pull gated: got %q, want nothing", b.String())
+	}
+}
+
+// TestBookingLapse_ToldOnlyByTheNotice (LLM-1012): with the lapse notice
+// pending, the line renders once, in the notice section; once the notice is
+// acknowledged, the booking_lapsed ring entry still in the log brings back no
+// standing line in "## Your lodging" or "## Your inn".
+func TestBookingLapse_ToldOnlyByTheNotice(t *testing.T) {
+	for _, build := range []func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta){guestBookingLapsedNotice, keeperBookingLapsedNotice} {
+		snap, id, warrants := build()
+		line := snap.Actors[id].Notices[0].Data.(sim.BookingLapsedChange).Line()
+		r := Render(Build(snap, id, warrants), DefaultRenderConfig())
+		all := r.Text + r.EphemeralText
+		if n := strings.Count(all, line); n != 1 || !strings.Contains(r.Text, "## While you were not looking\n"+line) {
+			t.Errorf("%s pending: lapse told %d times, want once, in the notice section", id, n)
+		}
+		snap.Actors[id].Notices = nil // acknowledged
+		r = Render(Build(snap, id, nil), DefaultRenderConfig())
+		if all := r.Text + r.EphemeralText; strings.Contains(all, "never taken up") {
+			t.Errorf("%s acknowledged: the ring entry brought the lapse back:\n%s", id, all)
+		}
+	}
+}

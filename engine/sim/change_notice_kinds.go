@@ -52,10 +52,13 @@ func (c BookingLapsedChange) Line() string {
 
 // LaborUnpaidChange is one party's side of a finished job the employer could
 // not pay at the completion sweep (LLM-1014). Role is "worker" or "employer",
-// as LaborUnpaidNotices names it. Build it with NewLaborUnpaidChange: the
-// reward items are unexported and copied there, so neither the producer's slice
-// nor a snapshot reader can change a recorded notice.
+// as LaborUnpaidNotices names it; LaborID is the job, so the producer can tell
+// it already told this party about this job. Build it with
+// NewLaborUnpaidChange: the reward items are unexported and copied there, so
+// neither the producer's slice nor a snapshot reader can change a recorded
+// notice.
 type LaborUnpaidChange struct {
+	LaborID          LaborID
 	Role             string
 	CounterpartyName string // "" when the employer is gone (the worker's fallback name)
 	Reward           int
@@ -63,8 +66,9 @@ type LaborUnpaidChange struct {
 }
 
 // NewLaborUnpaidChange builds the payload with its own copy of the reward items.
-func NewLaborUnpaidChange(role, counterpartyName string, reward int, rewardItems []ItemKindQty) LaborUnpaidChange {
+func NewLaborUnpaidChange(laborID LaborID, role, counterpartyName string, reward int, rewardItems []ItemKindQty) LaborUnpaidChange {
 	return LaborUnpaidChange{
+		LaborID:          laborID,
 		Role:             role,
 		CounterpartyName: counterpartyName,
 		Reward:           reward,

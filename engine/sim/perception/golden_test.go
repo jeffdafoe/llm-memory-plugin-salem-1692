@@ -1844,6 +1844,14 @@ var perceptionScenarios = []perceptionScenario{
 		build: keeperAloneAtPostOnShift,
 	},
 	{
+		name: "keeper_estate_rate_notice_turn",
+		summary: "LLM-1016 through the notice inbox (LLM-1012): Josiah Thorne at his store ten minutes after the " +
+			"constable's rounds took 20 coins of estate rate from his purse. The collection shows once as a notice under " +
+			"'## While you were not looking'; the purse line in '## You', which explains the lighter purse for the rest " +
+			"of the game-day, is left out on this one turn so he does not read one collection as two.",
+		build: keeperEstateRateNoticeTurn,
+	},
+	{
 		name: "keeper_hours_after_estate_rate",
 		summary: "LLM-1016: Josiah Thorne at his store at 1 pm. The constable's rounds took the estate rate from his " +
 			"purse at 10 am (20 coins of 500), outside his turn. The 'paid' ring entry is in the log but three hours old, " +
@@ -3636,6 +3644,13 @@ var perceptionScenarios = []perceptionScenario{
 		build: lodgerRenewalDueDeskRememberedShut,
 	},
 	{
+		name: "lodger_stay_ended_notice_turn",
+		summary: "LLM-1017 through the notice inbox (LLM-1012): the same lodger and lapsed grant as lodger_stay_ended_today, " +
+			"on the turn the room sweep's notice shows. The notice says the stay ended at checkout; '## Your lodging' keeps " +
+			"only the rebooking pull (he has no bed tonight until he books), so the end of the stay is said once.",
+		build: lodgerStayEndedNoticeTurn,
+	},
+	{
 		name: "lodger_stay_ended_today",
 		summary: "The same lodger (Ezekiel Crane) an hour past checkout: his room at the Tavern lapsed at 11:00 and the " +
 			"room sweep flipped the grant inactive. NPC lodgers do not auto-renew, so before LLM-1017 the '## Your lodging' " +
@@ -3670,19 +3685,20 @@ var perceptionScenarios = []perceptionScenario{
 		build: noticesSleptAndSinceWoke,
 	},
 	{
-		name: "guest_booking_lapsed_today",
+		name: "guest_booking_lapsed_notice",
 		summary: "Ezekiel Crane, homeless and holding no room, had an advance booking at the Tavern lapse at checkout this " +
 			"morning: it was never taken up, and John Ellis had spent part of the payment, so only 2 of the 4 coins came " +
-			"back. The beat is long gone (he slept through it). The golden pins the standing line in '## Your lodging' for " +
-			"the rest of the village day (LLM-1013), read from the booking_lapsed ring entry.",
-		build: guestBookingLapsedToday,
+			"back (LLM-1013). The line now waits in his notice inbox (LLM-1012) until a turn shows it, so the golden pins " +
+			"it under '## While you were not looking' and no '## Your lodging' standing line (removed: the lapse is an " +
+			"event, and the notice survives the sleep the standing line existed for).",
+		build: guestBookingLapsedNotice,
 	},
 	{
-		name: "keeper_booking_lapsed_today",
+		name: "keeper_booking_lapsed_notice",
 		summary: "John Ellis keeps the Tavern, alone in it (no awake listener, so the '## Your inn' vacancy line is gated " +
 			"off). A booking Ezekiel Crane made lapsed at checkout this morning and John could give back only 2 of the 4 " +
-			"coins. The golden pins the keeper's standing line opening '## Your inn' on its own (LLM-1013).",
-		build: keeperBookingLapsedToday,
+			"coins (LLM-1013). The golden pins the keeper's line as a change notice (LLM-1012) and no '## Your inn' section.",
+		build: keeperBookingLapsedNotice,
 	},
 	{
 		name: "buyer_remembers_vendor_shut",
@@ -4258,20 +4274,21 @@ var perceptionScenarios = []perceptionScenario{
 		build: employerLaborSettledBeat,
 	},
 	{
-		name: "worker_labor_unpaid_beat",
+		name: "worker_labor_unpaid_notice",
 		summary: "LLM-1014 worker side of an unpaid finish: Abraham Warren worked his four hours for Elizabeth Ellis, but at " +
 			"the completion sweep she held only 7 of the 12 coins agreed, so the all-or-nothing re-check resolved the job " +
 			"failed_unavailable with the work done and nothing paid. Before LLM-1014 the settle beat skipped that terminal and " +
 			"the LLM-165 relationship facts persist only for a shared-VA party, so a stateful worker's job just vanished. The " +
-			"golden pins his labor_unpaid warrant line: the work finished, the agreed wage named, a statement and no instruction.",
-		build: workerLaborUnpaidBeat,
+			"golden pins his labor_unpaid line, now a change notice (LLM-1012) so it survives his sleep: the work finished, " +
+			"the agreed wage named, a statement and no instruction.",
+		build: workerLaborUnpaidNotice,
 	},
 	{
-		name: "employer_labor_unpaid_beat",
-		summary: "LLM-1014 employer side of the same unpaid finish: Elizabeth Ellis is told that Abraham Warren finished the " +
-			"work and that she could not pay the 1 milk and 12 coins agreed, so her next turn knows the job is over and the " +
-			"wage did not change hands.",
-		build: employerLaborUnpaidBeat,
+		name: "employer_labor_unpaid_notice",
+		summary: "LLM-1014 employer side of the same unpaid finish, through the notice inbox (LLM-1012): Elizabeth Ellis is " +
+			"told that Abraham Warren finished the work and that she could not pay the 1 milk and 12 coins agreed, so her next " +
+			"turn knows the job is over and the wage did not change hands.",
+		build: employerLaborUnpaidNotice,
 	},
 	{
 		name: "holder_carter_bought_beat",
@@ -7175,6 +7192,19 @@ func lodgerRenewalDueDeskRememberedShut() (*sim.Snapshot, sim.ActorID, []sim.War
 	return snap, id, nil
 }
 
+// lodgerStayEndedNoticeTurn is the LLM-1017 stay-ended surface on the turn its
+// notice shows (LLM-1012): the same lapsed grant as lodgerStayEndedToday, with
+// the LodgingEndedChange the room sweep recorded at checkout pending. The notice
+// says the stay ended; "## Your lodging" keeps only the rebooking pull.
+func lodgerStayEndedNoticeTurn() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	snap, id, _ := lodgerStayEndedToday()
+	ra := snap.Actors[id].RoomAccess[sim.RoomAccessKey{RoomID: 2, Source: sim.AccessSourceLedger}]
+	snap.Actors[id].Notices = []sim.ChangeNotice{{ID: 1, OccurredAt: *ra.ExpiresAt, Data: sim.LodgingEndedChange{
+		InnName: "Tavern", RoomID: ra.RoomID, ExpiresAt: *ra.ExpiresAt,
+	}}}
+	return snap, id, noticeWarrant(*ra.ExpiresAt)
+}
+
 // lodgerStayEndedToday is the LLM-1017 surface: the lodger base at 13:00, on shift
 // away from the inn (so the pull is deferred) and alone, whose grant expired at checkout (11:00, two hours back) and was
 // swept inactive. He holds no other grant, so only the stay-ended line renders.
@@ -7187,23 +7217,28 @@ func lodgerStayEndedToday() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	return snap, id, nil
 }
 
-// guestBookingLapsedToday is the LLM-1013 guest surface: the lodger base at 13:00
-// with no room grant and a booking_lapsed ring entry from checkout (11:00).
-func guestBookingLapsedToday() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+// guestBookingLapsedNotice is the LLM-1013 guest surface through the notice
+// inbox (LLM-1012): the lodger base at 13:00 with no room grant, and the lapse
+// notice narrateLapsedBooking records at checkout (11:00), awake.
+func guestBookingLapsedNotice() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, id := lodgerGoldenBase("market", 13*60, false)
 	snap.Actors[id].RoomAccess = nil
 	snap.LocalDateStartsAt = time.Date(2026, 6, 25, 0, 0, 0, 0, time.UTC)
+	checkout := snap.PublishedAt.Add(-2 * time.Hour)
+	snap.Actors[id].Notices = []sim.ChangeNotice{{ID: 1, OccurredAt: checkout, Data: ezekielBookingLapsedNotice()}}
+	// The ring entry narrateLapsedBooking also writes; nothing may render it as
+	// a standing line again.
 	snap.ActionLog = []sim.ActionLogEntry{{
-		Seq: 1, ActorID: id, OccurredAt: snap.PublishedAt.Add(-2 * time.Hour),
-		ActionType: sim.ActionTypeBookingLapsed, CounterpartyName: "John Ellis", Role: sim.BookingRoleGuest,
-		Text: "The room you booked at Tavern was never taken up, so the booking lapsed. John Ellis had already spent part of the 4 coins you paid, so only 2 coins came back to you.",
+		Seq: 1, ActorID: id, OccurredAt: checkout, ActionType: sim.ActionTypeBookingLapsed,
+		CounterpartyName: "John Ellis", Text: ezekielBookingLapsedNotice().Line(),
 	}}
-	return snap, id, nil
+	return snap, id, noticeWarrant(checkout)
 }
 
-// keeperBookingLapsedToday is the LLM-1013 keeper surface: John Ellis at his own
-// Tavern at 13:00, alone, with a booking_lapsed ring entry from checkout.
-func keeperBookingLapsedToday() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+// keeperBookingLapsedNotice is the LLM-1013 keeper surface through the notice
+// inbox (LLM-1012): John Ellis at his own Tavern at 13:00, alone, with the
+// keeper's lapse notice from checkout.
+func keeperBookingLapsedNotice() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	const (
 		johnID = sim.ActorID("john")
 		tavern = sim.StructureID("tavern")
@@ -7220,6 +7255,9 @@ func keeperBookingLapsedToday() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) 
 		HomeStructureID:   tavern,
 		Coins:             0,
 		Needs:             map[sim.NeedKey]int{},
+		Notices: []sim.ChangeNotice{{ID: 1, OccurredAt: published.Add(-2 * time.Hour), Data: sim.BookingLapsedChange{
+			Role: sim.BookingRoleKeeper, CounterpartyName: "Ezekiel Crane", Nights: 1, Amount: 4, Refunded: 2,
+		}}},
 	}
 	snap := &sim.Snapshot{
 		PublishedAt:       published,
@@ -7230,15 +7268,14 @@ func keeperBookingLapsedToday() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) 
 		Huddles:           map[sim.HuddleID]*sim.Huddle{},
 		Structures:        map[sim.StructureID]*sim.Structure{tavern: innStructure(tavern, "Tavern")},
 		ActionLog: []sim.ActionLogEntry{{
-			Seq: 1, ActorID: johnID, OccurredAt: published.Add(-2 * time.Hour),
-			ActionType: sim.ActionTypeBookingLapsed, CounterpartyName: "Ezekiel Crane", Role: sim.BookingRoleKeeper,
-			Text: "The room Ezekiel Crane booked with you was never taken up, so the booking lapsed. You had already spent part of the 4 coins they paid, so you could give back only the 2 coins you had left.",
+			Seq: 1, ActorID: johnID, OccurredAt: published.Add(-2 * time.Hour), ActionType: sim.ActionTypeBookingLapsed,
+			CounterpartyName: "Ezekiel Crane", Text: john.Notices[0].Data.(sim.BookingLapsedChange).Line(),
 		}},
 		LodgingDefaultWeeklyRate: 14,
 		LodgingBedtimeMinute:     22 * 60,
 		LodgingCheckOutMinute:    11 * 60,
 	}
-	return snap, johnID, nil
+	return snap, johnID, noticeWarrant(published.Add(-2 * time.Hour))
 }
 
 // buyerRemembersVendorShut is the LLM-126 Step-A surface: a hungry forager (Ezekiel)
@@ -15432,7 +15469,7 @@ func employerLaborSettledBeat() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) 
 // failed_unavailable unpaid. Nothing moved: Abraham's purse is still empty and
 // Elizabeth keeps her coins and her milk. Both are stateful, the parties the
 // LLM-165 relationship facts never reach. Each subject carries its own
-// LaborUnpaidWarrantReason, pre-rendered through the real builders.
+// LaborUnpaidChange notice (LLM-1012).
 func laborUnpaidBeatSnapshot(subjectIsWorker bool) (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	const (
 		elizabethID = sim.ActorID("elizabeth")
@@ -15498,33 +15535,23 @@ func laborUnpaidBeatSnapshot(subjectIsWorker bool) (*sim.Snapshot, sim.ActorID, 
 		},
 		ItemKinds: kinds,
 	}
+	// LLM-1012: the subscriber records a change notice per party, built the way
+	// handleLaborUnpaidNotices builds it.
 	if subjectIsWorker {
-		return snap, abrahamID, []sim.WarrantMeta{{
-			TriggerActorID: elizabethID,
-			Reason: sim.LaborUnpaidWarrantReason{
-				LaborID:       1,
-				Counterparty:  elizabethID,
-				NarrationText: sim.LaborUnpaidWorkerNarration("Elizabeth Ellis", 12, rewardItems),
-			},
-			SourceEventID: 1,
-		}}
+		abraham.Notices = []sim.ChangeNotice{{ID: 1, OccurredAt: resolvedAt,
+			Data: sim.NewLaborUnpaidChange(1, "worker", "Elizabeth Ellis", 12, rewardItems)}}
+		return snap, abrahamID, noticeWarrant(resolvedAt)
 	}
-	return snap, elizabethID, []sim.WarrantMeta{{
-		TriggerActorID: abrahamID,
-		Reason: sim.LaborUnpaidWarrantReason{
-			LaborID:       1,
-			Counterparty:  abrahamID,
-			NarrationText: sim.LaborUnpaidEmployerNarration("Abraham Warren", 12, rewardItems),
-		},
-		SourceEventID: 1,
-	}}
+	elizabeth.Notices = []sim.ChangeNotice{{ID: 2, OccurredAt: resolvedAt,
+		Data: sim.NewLaborUnpaidChange(1, "employer", "Abraham Warren", 12, rewardItems)}}
+	return snap, elizabethID, noticeWarrant(resolvedAt)
 }
 
-func workerLaborUnpaidBeat() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+func workerLaborUnpaidNotice() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	return laborUnpaidBeatSnapshot(true)
 }
 
-func employerLaborUnpaidBeat() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+func employerLaborUnpaidNotice() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	return laborUnpaidBeatSnapshot(false)
 }
 
@@ -16223,6 +16250,30 @@ func keeperAloneAtPostOnShift() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) 
 // payer's ring entry sits in the log at 10 am, outside the 30-minute trail, as it
 // would live; EstateRatePaidToday is what publishedActorSnapshot projects for a
 // collection in the current game-day.
+// keeperEstateRateNoticeTurn is the LLM-1016 payer on the turn the collection's
+// notice shows (LLM-1012): Josiah at his store ten minutes after the constable
+// took the rate. The notice section says it; the purse line in "## You", which
+// holds for the rest of the game-day, is left out this once.
+func keeperEstateRateNoticeTurn() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	snap, josiahID, _ := keeperAloneAtPostOnShift()
+	snap.PublishedAt = time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
+	collected := snap.PublishedAt.Add(-10 * time.Minute)
+	josiah := snap.Actors[josiahID]
+	josiah.Coins = 480
+	josiah.EstateRatePaidToday = &sim.EstateRatePaid{Coins: 20, CollectedBy: "Constable Gideon Marsh", At: collected}
+	josiah.Notices = []sim.ChangeNotice{{ID: 1, OccurredAt: collected, Data: sim.EstateRateCollectedChange{
+		Coins: 20, CollectedBy: "Constable Gideon Marsh", At: collected,
+	}}}
+	// The payer's own `paid` ring entry collectEstateRateAtStop writes: inside
+	// the 30-minute trail it renders as her own deed under "## What you've
+	// recently done", in its own register, not as a second receipt.
+	snap.ActionLog = []sim.ActionLogEntry{{
+		Seq: 1, ActorID: josiahID, OccurredAt: collected, ActionType: sim.ActionTypePaid,
+		Text: "the rate on your estate", CounterpartyName: "Constable Gideon Marsh", Amount: 20,
+	}}
+	return snap, josiahID, noticeWarrant(collected)
+}
+
 func keeperHoursAfterEstateRate() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, josiahID, warrants := keeperAloneAtPostOnShift()
 	now := 780 // 13:00
@@ -21886,7 +21937,7 @@ func noticesWhileYouWereNotLooking() (*sim.Snapshot, sim.ActorID, []sim.WarrantM
 	snap.PublishedAt = time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
 	snap.Actors[id].Notices = []sim.ChangeNotice{{
 		ID: 21, OccurredAt: snap.PublishedAt.Add(-20 * time.Minute),
-		Data: sim.NewLaborUnpaidChange("employer", "Abraham Warren", 12, []sim.ItemKindQty{{Kind: "milk", Qty: 1}}),
+		Data: sim.NewLaborUnpaidChange(3, "employer", "Abraham Warren", 12, []sim.ItemKindQty{{Kind: "milk", Qty: 1}}),
 	}}
 	return snap, id, noticeWarrant(snap.PublishedAt.Add(-20 * time.Minute))
 }
@@ -21898,7 +21949,7 @@ func noticesSleptAndSinceWoke() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) 
 	snap.Actors[id].RoomAccess = nil
 	snap.Actors[id].Notices = []sim.ChangeNotice{
 		{ID: 32, OccurredAt: snap.PublishedAt.Add(-30 * time.Minute),
-			Data: sim.NewLaborUnpaidChange("worker", "Elizabeth Ellis", 12, nil)},
+			Data: sim.NewLaborUnpaidChange(4, "worker", "Elizabeth Ellis", 12, nil)},
 		{ID: 31, OccurredAt: snap.PublishedAt.Add(-7 * time.Hour), Asleep: true, Data: ezekielBookingLapsedNotice()},
 	}
 	return snap, id, noticeWarrant(snap.PublishedAt.Add(-30 * time.Minute))

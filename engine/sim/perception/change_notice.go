@@ -106,6 +106,48 @@ func buildNotices(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot) *NoticesView
 	return &v
 }
 
+// noticeShown reports whether the section shows a notice whose payload match
+// accepts. Every line buildNotices keeps is rendered, so "in the view" is "in
+// the prompt".
+func noticeShown(v *NoticesView, match func(sim.NoticeData) bool) bool {
+	if v == nil {
+		return false
+	}
+	for _, l := range v.Lines {
+		if match(l.Data) {
+			return true
+		}
+	}
+	return false
+}
+
+// suppressNoticedStandingLines leaves out of a standing line what this turn's
+// notice section already says. Two standing lines outlast their notice on
+// purpose (LLM-1012), and each is matched to its notice by the identity of the
+// change, so a newer or different change keeps its line:
+//
+//   - the estate-rate purse line in "## You" (the same collection: coins and
+//     time) is dropped for the turn;
+//   - the "## Your lodging" stay-ended line (the same grant: room and expiry)
+//     drops its first sentence and keeps the rebooking pull.
+func suppressNoticedStandingLines(p *Payload) {
+	if p.Notices == nil {
+		return
+	}
+	if paid := p.Actor.EstateRatePaid; paid != nil && noticeShown(p.Notices, func(d sim.NoticeData) bool {
+		c, ok := d.(sim.EstateRateCollectedChange)
+		return ok && c.Matches(paid)
+	}) {
+		p.Actor.EstateRatePaid = nil
+	}
+	if ended := p.LodgingEnded; ended != nil && noticeShown(p.Notices, func(d sim.NoticeData) bool {
+		c, ok := d.(sim.LodgingEndedChange)
+		return ok && c.RoomID == ended.RoomID && c.ExpiresAt.Equal(ended.ExpiresAt)
+	}) {
+		ended.EventShown = true
+	}
+}
+
 // noticesHeading picks the heading from the lines' Asleep flags. With only the
 // overflow marker there is nothing to tell the two apart, so the neutral one.
 func noticesHeading(lines []NoticeLine) string {

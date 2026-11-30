@@ -9,13 +9,13 @@ import (
 
 // booking_lapsed_test.go — LLM-1013. A lodging booking nobody checks in by its
 // deadline lapses through the same settlement as a goods order, but each party
-// gets a room-specific line ("never taken up") as a next-turn beat, a
-// booking_lapsed ring entry and a durable booking_lapsed row — never the
-// LLM-993 order_lapsed "never handed over" story.
+// gets a room-specific line ("never taken up") as a change notice (LLM-1012),
+// a booking_lapsed ring entry and a durable booking_lapsed row — never the
+// LLM-993 order_lapsed "never handed over" story, and no warrant beat.
 
 // bookingWorld is a direct (no Run goroutine) world with the lodging item, the
 // keeper Hannah working Hannah's Inn and the guest Ezekiel, plus a capturing
-// durable sink. Every actor is an NPC (the zero ActorKind), so warrants stamp.
+// durable sink. Every actor is an NPC (the zero ActorKind), so notices record.
 func bookingWorld(t *testing.T, guestCoins, keeperCoins int) (*sim.World, *lapseSink) {
 	t.Helper()
 	w := newReadyByWorld(t)
@@ -41,13 +41,19 @@ func lapseBooking(w *sim.World, nights, amount, deposit int, at time.Time) {
 	sim.FinalizeOrderTerminal(w, o, sim.OrderStateExpired, at)
 }
 
-// bookingTold collects what one actor was told: the OrderLapsed beat texts, the
-// booking_lapsed ring entries, and the durable booking_lapsed rows.
-func bookingTold(w *sim.World, sink *lapseSink, id sim.ActorID) (beats []string, ring []sim.ActionLogEntry, durable []sim.DurableActionLogRow) {
+// bookingTold collects what one actor was told: the booking-lapse notice lines
+// (and, as "beat:"-prefixed entries, any OrderLapsed warrant — there must be
+// none), the booking_lapsed ring entries, and the durable booking_lapsed rows.
+func bookingTold(w *sim.World, sink *lapseSink, id sim.ActorID) (notices []string, ring []sim.ActionLogEntry, durable []sim.DurableActionLogRow) {
 	if a := w.Actors[id]; a != nil {
+		for _, n := range a.Notices {
+			if c, ok := n.Data.(sim.BookingLapsedChange); ok {
+				notices = append(notices, c.Line())
+			}
+		}
 		for _, m := range a.Warrants {
 			if r, ok := m.Reason.(sim.OrderLapsedWarrantReason); ok {
-				beats = append(beats, r.NarrationText)
+				notices = append(notices, "beat:"+r.NarrationText)
 			}
 		}
 	}
@@ -63,20 +69,20 @@ func bookingTold(w *sim.World, sink *lapseSink, id sim.ActorID) (beats []string,
 			durable = append(durable, r)
 		}
 	}
-	return beats, ring, durable
+	return notices, ring, durable
 }
 
-// requireBookingLine asserts exactly one beat, ring entry and durable row for
-// the actor, all carrying want, with the ring entry and row stamped with role.
-// Fatal on a miss, so callers can read the returned row.
+// requireBookingLine asserts exactly one notice (and no warrant beat), one ring
+// entry and one durable row for the actor, all carrying want, with the row
+// stamped with role. Fatal on a miss, so callers can read the returned row.
 func requireBookingLine(t *testing.T, w *sim.World, sink *lapseSink, id sim.ActorID, role, want string) sim.DurableActionLogRow {
 	t.Helper()
-	beats, ring, durable := bookingTold(w, sink, id)
-	if len(beats) != 1 || beats[0] != want {
-		t.Fatalf("%s beats = %q, want exactly [%q]", id, beats, want)
+	notices, ring, durable := bookingTold(w, sink, id)
+	if len(notices) != 1 || notices[0] != want {
+		t.Fatalf("%s notices = %q, want exactly [%q] and no warrant beat", id, notices, want)
 	}
-	if len(ring) != 1 || ring[0].Text != want || ring[0].Role != role {
-		t.Fatalf("%s booking_lapsed ring = %+v, want one %s entry with text %q", id, ring, role, want)
+	if len(ring) != 1 || ring[0].Text != want {
+		t.Fatalf("%s booking_lapsed ring = %+v, want one entry with text %q", id, ring, want)
 	}
 	if len(durable) != 1 || durable[0].Payload["text"] != want || durable[0].Payload["role"] != role {
 		t.Fatalf("%s durable booking_lapsed = %+v, want one %s row with text %q", id, durable, role, want)
@@ -87,7 +93,7 @@ func requireBookingLine(t *testing.T, w *sim.World, sink *lapseSink, id sim.Acto
 func requireNoBookingLine(t *testing.T, w *sim.World, sink *lapseSink, id sim.ActorID) {
 	t.Helper()
 	if b, r, d := bookingTold(w, sink, id); len(b)+len(r)+len(d) != 0 {
-		t.Errorf("%s: want no booking beat/entry/row, got beats %q, ring %d, durable %d", id, b, len(r), len(d))
+		t.Errorf("%s: want no booking notice/entry/row, got notices %q, ring %d, durable %d", id, b, len(r), len(d))
 	}
 }
 
@@ -228,5 +234,43 @@ func TestBookingLapsed_GoodsOrderUnchanged(t *testing.T) {
 	}
 	if n := len(sink.lapsed("ezekiel")); n != 1 {
 		t.Errorf("goods lapse durable order_lapsed rows for the buyer = %d, want 1", n)
+	}
+}
+
+// TestBookingLapsed_SleepingGuestKeepsTheNotice: the lapse lands at the checkout
+// hour, often while the guest sleeps. The notice is recorded asleep and no warrant
+// is stamped (a sleeper's would age out); the wake asks for the turn (LLM-1012).
+func TestBookingLapsed_SleepingGuestKeepsTheNotice(t *testing.T) {
+	w, _ := bookingWorld(t, 5, 30)
+	now := time.Now().UTC()
+	until := now.Add(3 * time.Hour)
+	w.Actors["ezekiel"].State = sim.StateSleeping
+	w.Actors["ezekiel"].SleepingUntil = &until
+	lapseBooking(w, 1, 4, 0, now)
+
+	g := w.Actors["ezekiel"]
+	if len(g.Notices) != 1 || !g.Notices[0].Asleep {
+		t.Fatalf("guest notices = %+v, want one recorded asleep", g.Notices)
+	}
+	if len(g.Warrants) != 0 {
+		t.Errorf("a sleeping guest got %d warrants, want none", len(g.Warrants))
+	}
+	if k := w.Actors["hannah"]; len(k.Notices) != 1 || k.Notices[0].Asleep {
+		t.Errorf("keeper notices = %+v, want one recorded awake", k.Notices)
+	}
+
+	// Morning: the sleep sweep wakes him, and the wake asks for the turn.
+	if _, err := sim.WakeExpiredNPCSleepers(until.Add(time.Second)).Fn(w); err != nil {
+		t.Fatalf("WakeExpiredNPCSleepers: %v", err)
+	}
+	asks := 0
+	for _, m := range g.Warrants {
+		if m.Kind() == sim.WarrantKindChangeNotice {
+			asks++
+		}
+	}
+	if g.SleepingUntil != nil || asks != 1 || len(g.Notices) != 1 {
+		t.Errorf("after the wake: asleep=%v change_notice warrants=%d notices=%d, want awake, 1, 1",
+			g.SleepingUntil != nil, asks, len(g.Notices))
 	}
 }

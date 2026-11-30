@@ -155,3 +155,34 @@ func TestEstateRatePaidLine(t *testing.T) {
 		t.Errorf("one-coin line = %q", one)
 	}
 }
+
+// TestCollectEstateRate_RecordsNotice (LLM-1012): the collection also leaves the
+// payer a change notice for her next turn, matching the standing record (same
+// coins, same instant), and adds no row; nobody else gets one.
+func TestCollectEstateRate_RecordsNotice(t *testing.T) {
+	w := estateRateWorld()
+	sink := &recordingActionLogSink{}
+	w.SetActionLogSink(sink)
+
+	collectAt(t, w, "mill", estateRateNoon)
+
+	joseph := w.Actors["joseph"]
+	if len(joseph.Notices) != 1 {
+		t.Fatalf("payer notices = %+v, want one", joseph.Notices)
+	}
+	c, ok := joseph.Notices[0].Data.(EstateRateCollectedChange)
+	if !ok || !c.Matches(joseph.EstateRatePaid) || c.CollectedBy != "Constable Gideon Marsh" {
+		t.Errorf("notice = %+v, want the collection matching %+v", joseph.Notices[0].Data, joseph.EstateRatePaid)
+	}
+	if !strings.Contains(c.Line(), "38 coins from your purse, into the town chest") {
+		t.Errorf("notice line = %q", c.Line())
+	}
+	for id, a := range w.Actors {
+		if id != "joseph" && len(a.Notices) != 0 {
+			t.Errorf("%s got a notice from a collection at the Mill", id)
+		}
+	}
+	if len(sink.rows) != 2 {
+		t.Errorf("durable rows = %d, want 2 (payer + collector); the notice must add none", len(sink.rows))
+	}
+}

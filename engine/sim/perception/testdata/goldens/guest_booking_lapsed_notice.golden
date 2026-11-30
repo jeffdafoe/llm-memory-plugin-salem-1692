@@ -1,7 +1,7 @@
 # Your turn
 
-## Since your last turn
-(nothing specific — this is a routine check-in)
+## While you were not looking
+The room you booked at Tavern was never taken up, so the booking lapsed. John Ellis had already spent part of the 4 coins you paid, so only 2 coins came back to you. (2h ago)
 
 
 ## You
@@ -11,8 +11,5 @@ Coins in your purse: 0 — you have no coins to spend, so you cannot pay for any
 You are inside the Market, with no one else here to hear you speak.
 It is midday.
 It is about 1 in the afternoon.
-
-## Your lodging
-The room you booked at Tavern was never taken up, so the booking lapsed. John Ellis had already spent part of the 4 coins you paid, so only 2 coins came back to you.
 
 Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

@@ -164,6 +164,16 @@ type LodgingEndedView struct {
 	// at the inn", the same as gate 3 (LLM-127) on the renewal line, so the line
 	// does not walk the lodger off its post.
 	PullDeferred bool
+
+	// RoomID and ExpiresAt identify the lapsed grant, so the stay-ended notice
+	// (sim.LodgingEndedChange, LLM-1012) can be matched to this line.
+	RoomID    sim.RoomID
+	ExpiresAt time.Time
+
+	// EventShown is true when this turn's notice section already says the stay
+	// ended (the same grant). Render then keeps only the rebooking pull, and
+	// writes nothing when the pull is gated off too.
+	EventShown bool
 }
 
 // buildLodgingEndedView returns the "stay ended" view when actorSnap holds no
@@ -212,6 +222,8 @@ func buildLodgingEndedView(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, mem
 		atInn = actorSnap.InsideStructureID == s.ID
 	}
 	return &LodgingEndedView{
+		RoomID:         ended.RoomID,
+		ExpiresAt:      *ended.ExpiresAt,
 		InnName:        innName,
 		NightlyRate:    sim.LodgingNightlyRate(snap.LodgingDefaultWeeklyRate),
 		InConversation: anyHuddlePeerAwake(snap, members),
@@ -231,13 +243,18 @@ func lodgingEndedLine(innName string) string {
 // nil whenever an active grant exists, so this never renders beside
 // renderLodging's section.
 func renderLodgingEnded(b *strings.Builder, v *LodgingEndedView) {
-	if v == nil {
+	if v == nil || (v.EventShown && v.InConversation) {
 		return
 	}
 	b.WriteString("## Your lodging\n")
-	b.WriteString(lodgingEndedLine(v.InnName))
+	if !v.EventShown {
+		b.WriteString(lodgingEndedLine(v.InnName))
+	}
 	if !v.InConversation {
-		b.WriteString(" If you want a bed there tonight, see the keeper to book a new night")
+		if !v.EventShown {
+			b.WriteString(" ")
+		}
+		b.WriteString("If you want a bed there tonight, see the keeper to book a new night")
 		if v.PullDeferred {
 			b.WriteString(" when you are next back at the inn")
 		}
@@ -247,93 +264,6 @@ func renderLodgingEnded(b *strings.Builder, v *LodgingEndedView) {
 		b.WriteString(".")
 	}
 	b.WriteString("\n\n")
-}
-
-// BookingLapsesView carries today's lapsed room bookings for one actor as
-// standing lines (LLM-1013). A booking lapses at the check-in deadline, the
-// checkout hour the morning after the booked night, usually while both parties
-// sleep, and a sleeper's beat is dropped, so the line stays in the prompt for the
-// rest of that village day. AsGuest lines render in the "## Your lodging"
-// section, AsKeeper lines in the "## Your inn" section. nil when there is none.
-type BookingLapsesView struct {
-	AsGuest  []string
-	AsKeeper []string
-}
-
-// buildBookingLapses reads the actor's booking_lapsed entries from the
-// snapshot's action ring (sim.narrateLapsedBooking writes one per party) whose
-// OccurredAt falls on the current village day, oldest first, split by the side
-// the writer stamped on each entry (ActionLogEntry.Role). The ring is in memory, so a restart loses the line
-// (the beat and the durable row still carry the lapse); a snapshot without
-// LocalDateStartsAt gets none. Pure over the snapshot.
-func buildBookingLapses(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSnapshot) *BookingLapsesView {
-	if snap == nil || actorSnap == nil || snap.LocalDateStartsAt.IsZero() {
-		return nil
-	}
-	var v *BookingLapsesView
-	for _, e := range snap.ActionLog {
-		if e.ActorID != actorID || e.ActionType != sim.ActionTypeBookingLapsed {
-			continue
-		}
-		if e.OccurredAt.Before(snap.LocalDateStartsAt) || e.OccurredAt.After(snap.PublishedAt) {
-			continue
-		}
-		line := sanitizeInline(e.Text)
-		if line == "" {
-			continue
-		}
-		if v == nil {
-			v = &BookingLapsesView{}
-		}
-		if e.Role == sim.BookingRoleKeeper {
-			v.AsKeeper = append(v.AsKeeper, line)
-		} else {
-			v.AsGuest = append(v.AsGuest, line)
-		}
-	}
-	return v
-}
-
-// renderBookingLapseLines writes lapse lines into a lodging section. When the
-// section's own renderer already wrote its heading (headed), the lines follow
-// as one more paragraph under it, so the prompt never carries the heading twice;
-// otherwise they open the section with heading. Nothing to write is a no-op.
-func renderBookingLapseLines(b *strings.Builder, heading string, lines []string, headed bool) {
-	if len(lines) == 0 {
-		return
-	}
-	if !headed {
-		b.WriteString(heading)
-	}
-	for _, l := range lines {
-		b.WriteString(l + "\n")
-	}
-	b.WriteString("\n")
-}
-
-// guestBookingLapses / keeperBookingLapses are the nil-safe line lists.
-func guestBookingLapses(v *BookingLapsesView) []string {
-	if v == nil {
-		return nil
-	}
-	return v.AsGuest
-}
-
-func keeperBookingLapses(v *BookingLapsesView) []string {
-	if v == nil {
-		return nil
-	}
-	return v.AsKeeper
-}
-
-// lodgingSectionRendered reports whether renderLodging or renderLodgingEnded
-// writes a "## Your lodging" heading for this payload, so the guest's lapse
-// lines join that section instead of opening a second one.
-func lodgingSectionRendered(p *Payload) bool {
-	if p.LodgingEnded != nil {
-		return true
-	}
-	return p.Lodging != nil && !p.Lodging.hiddenInConversation()
 }
 
 // lodgerOnShiftAwayFromInn reports whether a renewal-due lodger's renewal

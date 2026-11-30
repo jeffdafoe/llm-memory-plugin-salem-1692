@@ -232,7 +232,7 @@ func settleCompletedLabor(w *World, offer *LaborOffer, now time.Time) {
 	// worker-side receive-overflow guards. All-or-nothing: a shortfall on
 	// EITHER leg resolves the whole reward unpaid (failed_unavailable,
 	// WorkPerformed=true → the LLM-165 stiffed-worker facts, and the LLM-1014
-	// labor_unpaid warrant and rows for each party) rather than
+	// labor_unpaid notice and rows for each party) rather than
 	// part-paying — a partial wage is a new ambiguity the fiction then has
 	// to explain, and the unpaid path already narrates cleanly.
 	canPay := worker != nil &&
@@ -336,10 +336,10 @@ type LaborUnpaidNotice struct {
 }
 
 // LaborUnpaidNotices returns the parties to tell about an unpaid finish and each
-// one's line (LLM-1014). The warrant subscriber (handlers) and the action-log
+// one's line (LLM-1014). The notice subscriber (handlers) and the action-log
 // subscriber (cascade) both build from it, so the two always use the same lines.
-// Which of the told parties then gets a warrant (NPCs only) or a row (not
-// visitors) is each subscriber's own rule. Empty unless res.UnpaidFinish(). MUST
+// Which of the told parties then gets a change notice (NPCs only, LLM-1012) or a
+// row (not visitors) is each subscriber's own rule. Empty unless res.UnpaidFinish(). MUST
 // run on the world goroutine, inside the LaborResolved emit: nothing has moved
 // since the settle's re-check, so w.Actors is the state the settle saw.
 //
@@ -398,6 +398,36 @@ func LaborUnpaidNotices(w *World, res *LaborResolved) []LaborUnpaidNotice {
 		})
 	}
 	return out
+}
+
+// RecordLaborUnpaidNotices records each told party's change notice for an
+// unpaid finish (LLM-1012), from the same LaborUnpaidNotices the rows use. The
+// payload rebuilds the line through the narration functions n.Text came from,
+// with the same name, so notice and row say the same thing
+// (TestLaborUnpaidNotice_MatchesRowText pins it). A party already holding a
+// pending notice for this job is skipped, so a second delivery of the same
+// LaborResolved (a doubled subscriber) tells nobody twice. RecordChangeNotice
+// skips a PC or a decorative, which never takes a turn. MUST run on the world
+// goroutine, inside the LaborResolved emit.
+func RecordLaborUnpaidNotices(w *World, res *LaborResolved) {
+	for _, n := range LaborUnpaidNotices(w, res) {
+		party := w.Actors[n.PartyID]
+		if party == nil || hasLaborUnpaidNotice(party, res.LaborID) {
+			continue
+		}
+		RecordChangeNotice(w, party, NewLaborUnpaidChange(res.LaborID, n.Role, n.CounterpartyName, res.Reward, res.RewardItems), res.At)
+	}
+}
+
+// hasLaborUnpaidNotice reports whether the actor holds a pending unpaid notice
+// for the job.
+func hasLaborUnpaidNotice(a *Actor, laborID LaborID) bool {
+	for _, n := range a.Notices {
+		if c, ok := n.Data.(LaborUnpaidChange); ok && c.LaborID == laborID {
+			return true
+		}
+	}
+	return false
 }
 
 // RecordLaborUnpaid appends each told party's labor_unpaid ring entry and
@@ -469,7 +499,8 @@ func RecordLaborUnpaid(w *World, res *LaborResolved) {
 
 // LaborUnpaidWorkerNarration is the worker's line for a finished job the
 // employer could not pay at the completion sweep (LLM-1014). One line serves
-// the next-turn warrant and the worker's own labor_unpaid row, so it is in the
+// the change notice (LaborUnpaidChange.Line) and the worker's own labor_unpaid
+// row, so it is in the
 // past tense: the day note reads it hours later. It states what happened and
 // names the agreed wage; it does not tell the worker what to do about it.
 // Pronoun-free, like the settled twin.

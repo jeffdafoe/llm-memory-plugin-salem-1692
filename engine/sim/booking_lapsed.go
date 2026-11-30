@@ -14,17 +14,17 @@ import (
 // LLM-993 lapse lines ("never handed over") tell the wrong story for a room, so
 // narrateLapsedOrder hands a lodging order here instead.
 //
-// Each party gets one pre-rendered line: on its next turn (the same
-// OrderLapsedWarrantReason the goods lapse uses, so the beat renders the same
-// way), as a `booking_lapsed` action-ring entry, and as a durable
-// `booking_lapsed` row for the day note and dream. The lines are fault-neutral:
-// a room is checked in by the keeper with the guest present, so either side may
-// be why it was never taken up. The lapse usually lands while both sleep, when
-// a beat is dropped, so perception also shows the ring entry as a standing line
-// for the rest of that village day (perception/lodging.go buildBookingLapses).
+// Each party gets one line: as a change notice (LLM-1012, RecordChangeNotice
+// with a BookingLapsedChange), as a `booking_lapsed` action-ring entry, and as a
+// durable `booking_lapsed` row for the day note and dream. The lines are
+// fault-neutral: a room is checked in by the keeper with the guest present, so
+// either side may be why it was never taken up. The lapse usually lands at the
+// checkout hour while both may sleep; the notice waits in the inbox for each
+// party's next answering turn, which is why it replaced the warrant beat and the
+// interim day-long standing line.
 
-// The two sides of a lapsed booking, stamped on the booking_lapsed ring entry
-// (ActionLogEntry.Role) so perception puts each line in the right section.
+// The two sides of a lapsed booking, stamped on the booking_lapsed durable row
+// (payload "role") and on the notice.
 const (
 	BookingRoleGuest  = "guest"
 	BookingRoleKeeper = "keeper"
@@ -92,8 +92,8 @@ func BookingLapsedKeeperNarration(guestName string, nights, amount, refunded int
 	}
 }
 
-// narrateLapsedBooking stamps the lapse beat on both parties of a lodging order
-// and writes each one's booking_lapsed ring entry and durable row. Called from
+// narrateLapsedBooking records the lapse notice for both parties of a lodging
+// order and writes each one's booking_lapsed ring entry and durable row. Called from
 // narrateLapsedOrder, after settleExpiredOrder, so the purses already reflect
 // the settlement. Who is told follows the goods lapse exactly: a blocked refund
 // (the guest gone, or an overflow) moved no coin and tells nobody; a party who
@@ -125,27 +125,30 @@ func narrateLapsedBooking(w *World, o *Order, settled expirySettlement, at time.
 		}
 	}
 	deposit := o.Deposit > 0 && o.Deposit < o.Amount
-	tell := func(party *Actor, role string, counterpartyID ActorID, counterpartyName, narration string) {
+	tell := func(party *Actor, role string, counterpartyName string) {
 		if party == nil {
 			return
 		}
-		tryStampWarrant(w, party, WarrantMeta{
-			TriggerActorID: counterpartyID,
-			Reason: OrderLapsedWarrantReason{
-				OrderID:       o.ID,
-				Counterparty:  counterpartyID,
-				NarrationText: narration,
-			},
-			SourceActorID: counterpartyID,
-			OccurredAt:    at,
-		}, at)
+		// The notice and the rows carry the same sentence: Line() renders
+		// through the narration functions the rows' text comes from.
+		change := BookingLapsedChange{
+			Role:             role,
+			InnName:          innName,
+			CounterpartyName: counterpartyName,
+			Nights:           o.Qty,
+			Amount:           amount,
+			Refunded:         refunded,
+			Deposit:          deposit,
+			Forfeited:        forfeited,
+		}
+		narration := change.Line()
+		RecordChangeNotice(w, party, change, at)
 		if _, err := AppendActionLogEntry(ActionLogEntry{
 			ActorID:          party.ID,
 			OccurredAt:       at,
 			ActionType:       ActionTypeBookingLapsed,
 			Text:             narration,
 			CounterpartyName: counterpartyName,
-			Role:             role,
 		}).Fn(w); err != nil {
 			log.Printf("sim/order: append booking_lapsed for %s (order %d): %v", party.DisplayName, o.ID, err)
 		}
@@ -170,6 +173,6 @@ func narrateLapsedBooking(w *World, o *Order, settled expirySettlement, at time.
 			Source:      "engine",
 		})
 	}
-	tell(keeper, BookingRoleKeeper, o.BuyerID, nameOf(guest), BookingLapsedKeeperNarration(nameOf(guest), o.Qty, amount, refunded, deposit, forfeited))
-	tell(guest, BookingRoleGuest, o.SellerID, nameOf(keeper), BookingLapsedGuestNarration(innName, nameOf(keeper), o.Qty, amount, refunded, deposit, forfeited))
+	tell(keeper, BookingRoleKeeper, nameOf(guest))
+	tell(guest, BookingRoleGuest, nameOf(keeper))
 }

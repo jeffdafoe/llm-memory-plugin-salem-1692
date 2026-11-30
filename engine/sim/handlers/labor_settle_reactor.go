@@ -24,8 +24,8 @@ import (
 //
 // The stiffed completion (FailedUnavailable with WorkPerformed=true) is NOT
 // stamped by handleLaborSettledWarrants — "you've been paid, as agreed" must
-// never render over an unpaid settle. It gets its own beat from
-// handleLaborUnpaidWarrants below (LLM-1014). Declined/Expired terminals never
+// never render over an unpaid settle. It gets its own change notice from
+// handleLaborUnpaidNotices below (LLM-1014, delivered through LLM-1012's inbox). Declined/Expired terminals never
 // had a payment to report.
 
 // handleLaborSettledWarrants is the LaborResolved subscriber. Fires only on the
@@ -84,52 +84,23 @@ func handleLaborSettledWarrants(w *sim.World, evt sim.Event) {
 		sim.LaborSettledEmployerNarration(nameOf(res.WorkerID), res.Reward, res.RewardItems))
 }
 
-// handleLaborUnpaidWarrants is the LaborResolved subscriber for an unpaid finish
+// handleLaborUnpaidNotices is the LaborResolved subscriber for an unpaid finish
 // (LLM-1014): the employer could not pay the wage at the completion sweep. Before
 // it, neither stateful party heard of it — the settle beat above skips this
 // terminal, and the LLM-165 relationship facts persist only for a shared-VA
-// party. Each party sim.LaborUnpaidNotices names gets a LaborUnpaidWarrantReason
-// with its own line, so its next turn knows the job is over and the wage did not
-// change hands.
+// party. Each party sim.LaborUnpaidNotices names gets a change notice
+// (LLM-1012) with its own line, so a turn it takes next — after a night's sleep
+// too — knows the job is over and the wage did not change hands.
 //
-// Delivery is the party's next eligible turn, if that comes before the warrant
-// expires. A sleeping party keeps the warrant open (the reactor never interrupts
-// sleep), but MaxWarrantAge can expire it on a long sleep. For a non-visitor
-// party the labor_unpaid ring entry and durable row (cascade
-// handleLaborUnpaidActionLog) still carry the line to its consolidation and day
-// note, subject to the action log's usual best-effort durable write.
-func handleLaborUnpaidWarrants(w *sim.World, evt sim.Event) {
+// A notice, not a warrant: the sweep often ends a job while a party sleeps, and
+// a sleeper's warrant ages out after MaxWarrantAge, while a notice waits for the
+// party's next answering turn. The labor_unpaid ring entry and durable row
+// (cascade handleLaborUnpaidActionLog) still carry the line to consolidation and
+// the day note. sim.RecordLaborUnpaidNotices does the recording.
+func handleLaborUnpaidNotices(w *sim.World, evt sim.Event) {
 	res, ok := evt.(*sim.LaborResolved)
 	if !ok || !res.UnpaidFinish() {
 		return
 	}
-	now := time.Now().UTC()
-	for _, n := range sim.LaborUnpaidNotices(w, res) {
-		party := w.Actors[n.PartyID]
-		if party == nil || (party.Kind != sim.KindNPCStateful && party.Kind != sim.KindNPCShared) {
-			// A PC carries its continuity through the player; a decorative never
-			// takes a turn. Same skip as the settle beat.
-			continue
-		}
-		meta := sim.WarrantMeta{
-			TriggerActorID: n.CounterpartyID,
-			Reason: sim.LaborUnpaidWarrantReason{
-				LaborID:       res.LaborID,
-				Counterparty:  n.CounterpartyID,
-				NarrationText: n.Text,
-			},
-			SourceEventID: res.EventID(),
-			RootEventID:   res.RootEventID(),
-			SourceActorID: n.CounterpartyID,
-			HuddleID:      res.HuddleID,
-			SceneID:       res.SceneID,
-			OccurredAt:    res.At,
-		}
-		if _, err := sim.StampWarrant(n.PartyID, meta, now).Fn(w); err != nil {
-			log.Printf(
-				"handlers: labor-unpaid StampWarrant for %q (labor %d, event %d): %v",
-				n.PartyID, res.LaborID, res.EventID(), err,
-			)
-		}
-	}
+	sim.RecordLaborUnpaidNotices(w, res)
 }
