@@ -77,10 +77,12 @@ import (
 // business; payConstableWage fires once per game-day from checkAndRotate
 // (world_rotation.go), beside ApplyFarmUpkeep on the same durable LastRotationAt
 // boundary; the chest rides WorldEnvironment through the checkpoint; the knobs
-// are registry settings (settings_registry_table.go). The payer's standing line is
-// Actor.EstateRatePaid (EstateRatePaidLine), rendered under her purse in "## You"
-// for the rest of the game-day; the two action rings and the relationship fact
-// carry the rest of the explanation. The constable's one line about the levy is
+// are registry settings (settings_registry_table.go). The payer is told twice
+// over, for two jobs: a change notice (LLM-1012, EstateRateCollectedChange) on
+// her next turn, and the standing line Actor.EstateRatePaid (EstateRatePaidLine)
+// under her purse in "## You" for the rest of the game-day, left out on the turn
+// the notice shows; the two action rings and the relationship fact carry the
+// rest of the explanation. The constable's one line about the levy is
 // perception/estate_rate.go.
 
 const (
@@ -335,6 +337,12 @@ func collectEstateRateAtStop(w *World, constable *Actor, stop RouteStop, now tim
 	ownerName := actorDisplayNameOrID(owner)
 	constableName := actorDisplayNameOrID(constable)
 	owner.EstateRatePaid = &EstateRatePaid{Coins: due, CollectedBy: constableName, At: now}
+	// LLM-1012: the collection as news for her next turn, through the notice
+	// inbox. The purse line above stays for the rest of the game-day (it
+	// explains a figure she sees on every turn); perception leaves it out on the
+	// turn this notice shows, so she does not read one collection as two. No
+	// row: the durable `paid` row below stays the one memory copy.
+	RecordChangeNotice(w, owner, EstateRateCollectedChange{Coins: due, CollectedBy: constableName, At: now}, now)
 
 	if _, err := AppendActionLogEntry(ActionLogEntry{
 		ActorID:          owner.ID,

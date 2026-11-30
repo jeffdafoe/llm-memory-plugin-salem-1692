@@ -532,7 +532,7 @@ func TestNotice_RefusesUndeliverablePayloads(t *testing.T) {
 // after the record does not change the recorded line.
 func TestNotice_LaborPayloadIsImmutable(t *testing.T) {
 	items := []sim.ItemKindQty{{Kind: "milk", Qty: 1}}
-	c := sim.NewLaborUnpaidChange("employer", "Abraham Warren", 12, items)
+	c := sim.NewLaborUnpaidChange(1, "employer", "Abraham Warren", 12, items)
 	before := c.Line()
 	items[0] = sim.ItemKindQty{Kind: "cheese", Qty: 9}
 	if after := c.Line(); after != before {

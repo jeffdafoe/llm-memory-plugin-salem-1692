@@ -194,8 +194,22 @@ type ExpireRoomAccessResult struct {
 	Expired int
 }
 
+// lodgingEndedNoticeLateness bounds how late the sweep may find a lapsed grant
+// and still tell the lodger as news (LLM-1012). The sweep runs every minute, so
+// a grant found later than this lapsed while the engine was down: the notice's
+// time and asleep flag would describe the restart, not the checkout. The
+// "## Your lodging" stay-ended line, derived from the grant, still covers that
+// day.
+const lodgingEndedNoticeLateness = 5 * time.Minute
+
 // ExpireRoomAccess returns a Command that flips Active=false on any
 // RoomAccess row whose ExpiresAt has passed.
+//
+// An NPC lodger whose ledger grant it ends, and who holds no other active
+// ledger grant, also gets a change notice (LLM-1012, LodgingEndedChange): the
+// stay ended at checkout, usually while it slept, and a notice waits for its
+// next answering turn. Only the latest such grant per actor is told, the one
+// the stay-ended line names.
 //
 // Idempotent and cheap. Runs per server tick.
 func ExpireRoomAccess(now time.Time) Command {
@@ -203,6 +217,7 @@ func ExpireRoomAccess(now time.Time) Command {
 		Fn: func(w *World) (any, error) {
 			count := 0
 			for _, actor := range w.Actors {
+				var ended *RoomAccess
 				for _, ra := range actor.RoomAccess {
 					if !ra.Active || ra.ExpiresAt == nil {
 						continue
@@ -210,12 +225,44 @@ func ExpireRoomAccess(now time.Time) Command {
 					if !ra.ExpiresAt.After(now) {
 						ra.Active = false
 						count++
+						if ra.Source == AccessSourceLedger && (ended == nil || ra.ExpiresAt.After(*ended.ExpiresAt) ||
+							(ra.ExpiresAt.Equal(*ended.ExpiresAt) && ra.RoomID < ended.RoomID)) {
+							ended = ra
+						}
 					}
 				}
+				noticeLodgingEnded(w, actor, ended, now)
 			}
 			return ExpireRoomAccessResult{Expired: count}, nil
 		},
 	}
+}
+
+// noticeLodgingEnded records the stay-ended notice for a ledger grant the
+// sweep just ended, when the actor holds no other active ledger grant (a
+// rebooking means the stay goes on) and the sweep found it on time.
+// RecordChangeNotice skips anyone who never takes a turn.
+func noticeLodgingEnded(w *World, actor *Actor, ended *RoomAccess, now time.Time) {
+	if ended == nil || now.Sub(*ended.ExpiresAt) > lodgingEndedNoticeLateness {
+		return
+	}
+	for _, ra := range actor.RoomAccess {
+		if IsActiveLedgerGrant(ra, now) {
+			return
+		}
+	}
+	innName := ""
+	for _, s := range w.Structures {
+		if s == nil {
+			continue
+		}
+		for _, r := range s.Rooms {
+			if r != nil && r.ID == ended.RoomID {
+				innName = s.DisplayName
+			}
+		}
+	}
+	RecordChangeNotice(w, actor, LodgingEndedChange{InnName: innName, RoomID: ended.RoomID, ExpiresAt: *ended.ExpiresAt}, now)
 }
 
 // EvictedOccupant is one evicted PC — surfaced for narration

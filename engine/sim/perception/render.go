@@ -392,11 +392,9 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	renderForage(&ephemeral, p.Forage)
 	renderLodging(&ephemeral, p.Lodging)
 	renderLodgingEnded(&ephemeral, p.LodgingEnded)
-	renderBookingLapseLines(&ephemeral, "## Your lodging\n", guestBookingLapses(p.BookingLapses), lodgingSectionRendered(&p))
 	// LLM-447: the evening's exit — the single bedtime cue.
 	renderTurnInChoice(&ephemeral, p.TurnInChoice)
 	renderKeeperLodging(&ephemeral, p.KeeperLodging)
-	renderBookingLapseLines(&ephemeral, "## Your inn\n", keeperBookingLapses(p.BookingLapses), p.KeeperLodging != nil)
 	renderKeeperHeldLodgers(&ephemeral, p.KeeperHeldLodgers)
 	renderLodgingOffer(&ephemeral, p.LodgingOffer)
 	// Traveler day-plan cues (LLM-373): rounds framing by day, the seek-a-bed
@@ -4894,10 +4892,6 @@ func renderWarrantLine(n int, w sim.WarrantMeta, nameOf func(sim.ActorID) string
 		// pre-rendered per side at the subscriber (worker: wage received;
 		// employer: wage paid), so neither party's next turn treats the settled
 		// job as still owed. Same narration-line path as the production beat.
-		return renderNarrationWarrantLine(n, w.Kind(), r.NarrationText, nameOf(r.Counterparty), maxTextBytes)
-	case sim.LaborUnpaidWarrantReason:
-		// LLM-1014: the unpaid twin — the job finished at the completion sweep
-		// but the employer could not pay, pre-rendered per side at the subscriber.
 		return renderNarrationWarrantLine(n, w.Kind(), r.NarrationText, nameOf(r.Counterparty), maxTextBytes)
 	case sim.CarterBoughtWarrantReason:
 		// LLM-681: a carter's buy leg settled on the pacing pass — pre-rendered at

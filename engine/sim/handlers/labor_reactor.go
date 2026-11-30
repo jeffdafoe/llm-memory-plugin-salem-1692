@@ -93,7 +93,8 @@ func handleLaborOfferReceivedWarrants(w *sim.World, evt sim.Event) {
 // RegisterLaborHandlers wires the labor event subscribers into the world:
 // the LLM-187 offer wake (handleLaborOfferReceivedWarrants), the LLM-498
 // settle beat (handleLaborSettledWarrants, labor_settle_reactor.go) and its
-// LLM-1014 unpaid twin (handleLaborUnpaidWarrants, same file).
+// LLM-1014 unpaid twin (handleLaborUnpaidNotices, same file), which records a
+// change notice rather than stamping a warrant.
 // Separate from RegisterLaborFamily (which registers the solicit_work /
 // accept_work / decline_work TOOLS in the command registry) — this registers
 // the world-event SUBSCRIBERS, the same split as RegisterPayWithItemHandlers vs
@@ -102,14 +103,17 @@ func handleLaborOfferReceivedWarrants(w *sim.World, evt sim.Event) {
 //
 // Idempotency: registering twice would invoke each subscriber twice per event,
 // but tryStampWarrant's source-aware dedup catches the duplicates —
-// (WarrantKindLaborOffer, LaborID), (WarrantKindLaborSettled, LaborID) and
-// (WarrantKindLaborUnpaid, LaborID) are the keys, identical both times, so the second stamp is dropped at the
-// open-cycle dedup gate.
+// (WarrantKindLaborOffer, LaborID) and (WarrantKindLaborSettled, LaborID) are
+// the keys, identical both times, so the second stamp is dropped at the
+// open-cycle dedup gate. The unpaid notice dedups per party and LaborID while
+// the notice is pending (sim.RecordLaborUnpaidNotices), which covers a second
+// registration; it does not cover a replay after the notice was acknowledged or
+// aged out.
 func RegisterLaborHandlers(w *sim.World) {
 	if w == nil {
 		panic("handlers: RegisterLaborHandlers requires a non-nil world")
 	}
 	w.Subscribe(sim.SubscriberFunc(handleLaborOfferReceivedWarrants))
 	w.Subscribe(sim.SubscriberFunc(handleLaborSettledWarrants))
-	w.Subscribe(sim.SubscriberFunc(handleLaborUnpaidWarrants))
+	w.Subscribe(sim.SubscriberFunc(handleLaborUnpaidNotices))
 }

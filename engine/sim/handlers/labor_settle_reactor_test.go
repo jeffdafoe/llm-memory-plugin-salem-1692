@@ -178,49 +178,68 @@ func TestSubscriber_LaborSettled_DedupesDoubleRegister(t *testing.T) {
 	}
 }
 
-// TestSubscriber_LaborUnpaid_StampsBothParties is the LLM-1014 assertion: a
-// finished job the employer cannot pay at the sweep wakes BOTH parties with
-// their own unpaid line, and neither gets the paid beat.
-func TestSubscriber_LaborUnpaid_StampsBothParties(t *testing.T) {
+// readUnpaidNotices returns the labor-unpaid notice lines pending on an actor
+// (LLM-1012), and how many change_notice warrants it carries.
+func readUnpaidNotices(t *testing.T, w *sim.World, id sim.ActorID) (lines []string, noticeWarrants int) {
+	t.Helper()
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		a := world.Actors[id]
+		if a == nil {
+			return nil, nil
+		}
+		for _, n := range a.Notices {
+			if c, ok := n.Data.(sim.LaborUnpaidChange); ok {
+				lines = append(lines, c.Line())
+			}
+		}
+		for _, m := range a.Warrants {
+			if m.Kind() == sim.WarrantKindChangeNotice {
+				noticeWarrants++
+			}
+		}
+		return nil, nil
+	}}); err != nil {
+		t.Fatalf("readUnpaidNotices: %v", err)
+	}
+	return lines, noticeWarrants
+}
+
+// TestSubscriber_LaborUnpaid_NoticesBothParties is the LLM-1014 assertion, now
+// delivered through the notice inbox (LLM-1012): a finished job the employer
+// cannot pay at the sweep leaves BOTH parties a notice with their own unpaid
+// line and asks for a turn, and neither gets the paid beat.
+func TestSubscriber_LaborUnpaid_NoticesBothParties(t *testing.T) {
 	w, stop := buildReactorWorld(t, []reactorActor{
 		{id: "anne", displayName: "Anne", kind: sim.KindNPCStateful, huddleID: "h1", coins: 0},
 		{id: "prudence", displayName: "Prudence", kind: sim.KindNPCStateful, huddleID: "h1", coins: 2},
 	})
 	defer stop()
-	seedAndSweepWorkingOffer(t, w, "anne", "prudence", 5, 1)
+	seedAndSweepWorkingOffer(t, w, "anne", "prudence", 5, 2) // registered twice: still one notice each
 
 	cases := []struct {
-		party, counterparty sim.ActorID
-		want                string
+		party sim.ActorID
+		want  string
 	}{
-		{"anne", "prudence", "You finished the work for Prudence, but Prudence could not pay the 5 coins agreed for it."},
-		{"prudence", "anne", "Anne finished the work for you, but you could not pay the 5 coins agreed for it."},
+		{"anne", "You finished the work for Prudence, but Prudence could not pay the 5 coins agreed for it."},
+		{"prudence", "Anne finished the work for you, but you could not pay the 5 coins agreed for it."},
 	}
 	for _, c := range cases {
-		warrants := readWarrants(t, w, c.party)
-		m, ok := firstByKind(warrants, sim.WarrantKindLaborUnpaid)
-		if !ok {
-			t.Fatalf("%s carries no labor-unpaid warrant; got %+v", c.party, warrants)
+		lines, asks := readUnpaidNotices(t, w, c.party)
+		if len(lines) != 1 || lines[0] != c.want {
+			t.Errorf("%s unpaid notices = %q, want [%q]", c.party, lines, c.want)
 		}
-		reason, ok := m.Reason.(sim.LaborUnpaidWarrantReason)
-		if !ok {
-			t.Fatalf("%s warrant reason is %T, want LaborUnpaidWarrantReason", c.party, m.Reason)
+		if asks != 1 {
+			t.Errorf("%s change_notice warrants = %d, want 1", c.party, asks)
 		}
-		if reason.LaborID != 1 || reason.Counterparty != c.counterparty || m.TriggerActorID != c.counterparty {
-			t.Errorf("%s reason = %+v trigger %q, want labor 1 / counterparty %s", c.party, reason, m.TriggerActorID, c.counterparty)
-		}
-		if reason.NarrationText != c.want {
-			t.Errorf("%s narration = %q, want %q", c.party, reason.NarrationText, c.want)
-		}
-		if got := countByKind(warrants, sim.WarrantKindLaborSettled); got != 0 {
+		if got := countByKind(readWarrants(t, w, c.party), sim.WarrantKindLaborSettled); got != 0 {
 			t.Errorf("%s: labor-settled warrants = %d, want 0 on an unpaid finish", c.party, got)
 		}
 	}
 }
 
-// TestSubscriber_LaborUnpaid_PaidJobStampsNothing — a Completed job is
-// unchanged: the settle beat, and no unpaid beat on either side.
-func TestSubscriber_LaborUnpaid_PaidJobStampsNothing(t *testing.T) {
+// TestSubscriber_LaborUnpaid_PaidJobNoticesNothing — a Completed job is
+// unchanged: the settle beat, and no unpaid notice on either side.
+func TestSubscriber_LaborUnpaid_PaidJobNoticesNothing(t *testing.T) {
 	w, stop := buildReactorWorld(t, []reactorActor{
 		{id: "anne", displayName: "Anne", kind: sim.KindNPCStateful, huddleID: "h1", coins: 0},
 		{id: "prudence", displayName: "Prudence", kind: sim.KindNPCStateful, huddleID: "h1", coins: 50},
@@ -229,18 +248,19 @@ func TestSubscriber_LaborUnpaid_PaidJobStampsNothing(t *testing.T) {
 	seedAndSweepWorkingOffer(t, w, "anne", "prudence", 5, 1)
 
 	for _, id := range []sim.ActorID{"anne", "prudence"} {
-		warrants := readWarrants(t, w, id)
-		if got := countByKind(warrants, sim.WarrantKindLaborUnpaid); got != 0 {
-			t.Errorf("%s: labor-unpaid warrants = %d, want 0 on a paid job", id, got)
+		if lines, _ := readUnpaidNotices(t, w, id); len(lines) != 0 {
+			t.Errorf("%s: unpaid notices %q, want none on a paid job", id, lines)
 		}
-		if got := countByKind(warrants, sim.WarrantKindLaborSettled); got != 1 {
+		if got := countByKind(readWarrants(t, w, id), sim.WarrantKindLaborSettled); got != 1 {
 			t.Errorf("%s: labor-settled warrants = %d, want 1", id, got)
 		}
 	}
 }
 
-// TestSubscriber_LaborUnpaid_SkipsPCAndDedupes — a PC employer gets no warrant
-// (the NPC worker still does), and a double registration stamps once.
+// TestSubscriber_LaborUnpaid_SkipsPCAndDedupes — a PC employer gets no notice
+// (it never takes a turn); the NPC worker gets exactly one even with the
+// subscriber registered twice (a pending notice for the same job is not
+// recorded again).
 func TestSubscriber_LaborUnpaid_SkipsPCAndDedupes(t *testing.T) {
 	w, stop := buildReactorWorld(t, []reactorActor{
 		{id: "anne", displayName: "Anne", kind: sim.KindNPCShared, huddleID: "h1", coins: 0},
@@ -249,18 +269,18 @@ func TestSubscriber_LaborUnpaid_SkipsPCAndDedupes(t *testing.T) {
 	defer stop()
 	seedAndSweepWorkingOffer(t, w, "anne", "patron", 5, 2)
 
-	if got := countByKind(readWarrants(t, w, "patron"), sim.WarrantKindLaborUnpaid); got != 0 {
-		t.Errorf("PC employer labor-unpaid warrants = %d, want 0", got)
+	if lines, _ := readUnpaidNotices(t, w, "patron"); len(lines) != 0 {
+		t.Errorf("PC employer unpaid notices = %q, want none", lines)
 	}
-	if got := countByKind(readWarrants(t, w, "anne"), sim.WarrantKindLaborUnpaid); got != 1 {
-		t.Errorf("NPC worker labor-unpaid warrants = %d, want 1 (double-register must dedupe)", got)
+	if lines, _ := readUnpaidNotices(t, w, "anne"); len(lines) != 1 {
+		t.Errorf("NPC worker unpaid notices = %q, want 1 (double registration must not tell twice)", lines)
 	}
 }
 
 // TestSubscriber_LaborUnpaid_EmployerGoneBeforeSweep — the employer is removed
 // from the world mid-job (an operator delete, or a visitor's stay ending). The
-// real sweep resolves the job unpaid and the worker still gets the unpaid beat,
-// with the fallback name and no trigger actor.
+// real sweep resolves the job unpaid and the worker still gets the unpaid
+// notice, with the fallback name.
 func TestSubscriber_LaborUnpaid_EmployerGoneBeforeSweep(t *testing.T) {
 	w, stop := buildReactorWorld(t, []reactorActor{
 		{id: "anne", displayName: "Anne", kind: sim.KindNPCStateful, huddleID: "h1", coins: 0},
@@ -290,16 +310,9 @@ func TestSubscriber_LaborUnpaid_EmployerGoneBeforeSweep(t *testing.T) {
 		t.Fatalf("EvaluateLaborLedgerSweep: %v", err)
 	}
 
-	m, ok := firstByKind(readWarrants(t, w, "anne"), sim.WarrantKindLaborUnpaid)
-	if !ok {
-		t.Fatal("worker carries no labor-unpaid warrant after the employer left")
-	}
-	reason := m.Reason.(sim.LaborUnpaidWarrantReason)
-	if want := "You finished the work for your employer, but your employer could not pay the 5 coins agreed for it."; reason.NarrationText != want {
-		t.Errorf("narration = %q, want %q", reason.NarrationText, want)
-	}
-	if reason.Counterparty != "" || m.TriggerActorID != "" {
-		t.Errorf("reason = %+v trigger %q, want no counterparty id for a party who is gone", reason, m.TriggerActorID)
+	lines, _ := readUnpaidNotices(t, w, "anne")
+	if want := "You finished the work for your employer, but your employer could not pay the 5 coins agreed for it."; len(lines) != 1 || lines[0] != want {
+		t.Errorf("worker unpaid notices = %q, want [%q]", lines, want)
 	}
 }
 

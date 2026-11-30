@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"math"
 	"testing"
 	"time"
 )
@@ -172,5 +173,79 @@ func TestRecordLaborUnpaid_VisitorEmployerGetsNoRow(t *testing.T) {
 	}
 	if _, ok := p["reward_items"]; ok {
 		t.Errorf("payload = %+v, want no reward_items for a coins-only wage", p)
+	}
+}
+
+// TestLaborUnpaidNotice_MatchesRowText (LLM-1012): in every who-is-told case,
+// the parties told are exactly the ones named here, each gets one durable
+// labor_unpaid row (written by the real RecordLaborUnpaid) and one change
+// notice, and the notice says exactly what the row says. A second delivery of
+// the same resolution records no second notice.
+func TestLaborUnpaidNotice_MatchesRowText(t *testing.T) {
+	const (
+		workerLine   = "You finished the work for Prudence Ward, but Prudence Ward could not pay the 5 coins agreed for it."
+		employerLine = "Anne Hale finished the work for you, but you could not pay the 5 coins agreed for it."
+		fallback     = "You finished the work for your employer, but your employer could not pay the 5 coins agreed for it."
+	)
+	cases := []struct {
+		name    string
+		arrange func(w *World)
+		want    map[ActorID]string
+	}{
+		{"both present", func(w *World) {}, map[ActorID]string{"anne": workerLine, "prudence": employerLine}},
+		{"employer gone", func(w *World) { delete(w.Actors, "prudence") }, map[ActorID]string{"anne": fallback}},
+		// Absence cannot show whether the work finished, and the employer's
+		// holdings did not change: nobody is told (LLM-1014).
+		{"worker gone", func(w *World) { delete(w.Actors, "anne") }, map[ActorID]string{}},
+		// The employer could pay; the worker's purse would overflow on receipt,
+		// so the settle resolved unpaid on the worker-side guard. Neither line is
+		// true: nobody is told.
+		{"worker receipt overflow", func(w *World) {
+			w.Actors["prudence"].Coins = 50
+			w.Actors["anne"].Coins = math.MaxInt
+		}, map[ActorID]string{}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := unpaidTestWorld()
+			c.arrange(w)
+			sink := &recordingActionLogSink{}
+			w.SetActionLogSink(sink)
+			res := unpaidResolved()
+			RecordLaborUnpaid(w, res)
+			RecordLaborUnpaidNotices(w, res)
+			RecordLaborUnpaidNotices(w, res)
+
+			rows := map[ActorID]string{}
+			for _, r := range durableOfType(sink.rows, ActionTypeLaborUnpaid) {
+				if _, dup := rows[r.ActorID]; dup {
+					t.Errorf("%s: two labor_unpaid rows", r.ActorID)
+				}
+				rows[r.ActorID], _ = r.Payload["text"].(string)
+			}
+			if len(rows) != len(c.want) {
+				t.Errorf("rows for %v, want exactly %v", rows, c.want)
+			}
+			for id, line := range c.want {
+				if rows[id] != line {
+					t.Errorf("%s row text = %q, want %q", id, rows[id], line)
+				}
+			}
+			for id, a := range w.Actors {
+				var lines []string
+				for _, n := range a.Notices {
+					if ch, ok := n.Data.(LaborUnpaidChange); ok {
+						lines = append(lines, ch.Line())
+					}
+				}
+				line, told := c.want[id]
+				switch {
+				case told && (len(lines) != 1 || lines[0] != line || rows[id] != line):
+					t.Errorf("%s: notices %q, row %q, want both exactly %q", id, lines, rows[id], line)
+				case !told && len(lines) != 0:
+					t.Errorf("%s: notices %q, want none", id, lines)
+				}
+			}
+		})
 	}
 }
