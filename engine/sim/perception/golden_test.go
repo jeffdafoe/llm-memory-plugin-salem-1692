@@ -3627,6 +3627,15 @@ var perceptionScenarios = []perceptionScenario{
 		build: lodgerRenewalDueDeskRememberedShut,
 	},
 	{
+		name: "lodger_stay_ended_today",
+		summary: "The same lodger (Ezekiel Crane) an hour past checkout: his room at the Tavern lapsed at 11:00 and the " +
+			"room sweep flipped the grant inactive. NPC lodgers do not auto-renew, so before LLM-1017 the '## Your lodging' " +
+			"section just vanished. The golden pins the stay-ended line ('Your stay at Tavern ended at checkout today, and " +
+			"the room there is no longer yours') with the rebook pull deferred to 'when you are next back at the inn' (he " +
+			"is on shift away from it) and the nightly price, derived from the lapsed grant for the rest of the village day.",
+		build: lodgerStayEndedToday,
+	},
+	{
 		name: "buyer_remembers_vendor_shut",
 		summary: "A hungry forager (Ezekiel, holding coins he could spend) stands near a cheese seller at the General Store, " +
 			"but he went there within the decay window and found it shut — no keeper tending it (now including an abed keeper, " +
@@ -7117,6 +7126,18 @@ func lodgerRenewalDueDeskRememberedShut() (*sim.Snapshot, sim.ActorID, []sim.War
 	return snap, id, nil
 }
 
+// lodgerStayEndedToday is the LLM-1017 surface: the lodger base at 13:00, on shift
+// away from the inn (so the pull is deferred) and alone, whose grant expired at checkout (11:00, two hours back) and was
+// swept inactive. He holds no other grant, so only the stay-ended line renders.
+func lodgerStayEndedToday() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	snap, id := lodgerGoldenBase("market", 13*60, false)
+	ra := snap.Actors[id].RoomAccess[sim.RoomAccessKey{RoomID: 2, Source: sim.AccessSourceLedger}]
+	ra.ExpiresAt = ptrTime(snap.PublishedAt.Add(-2 * time.Hour))
+	ra.Active = false
+	snap.LocalDateStartsAt = time.Date(2026, 6, 25, 0, 0, 0, 0, time.UTC) // the base's village day
+	return snap, id, nil
+}
+
 // buyerRemembersVendorShut is the LLM-126 Step-A surface: a hungry forager (Ezekiel)
 // stands near a cheese seller at the General Store, but he went there within the decay
 // window and found it shut — no keeper tending it (now including an abed keeper, since
@@ -9132,6 +9153,33 @@ func TestLodgingDeskShutCueOnlyWhenRemembered(t *testing.T) {
 		if has := strings.Contains(got, marker); has != want {
 			t.Errorf("scenario %q: desk-shut cue present=%v, want %v", sc.name, has, want)
 		}
+	}
+}
+
+// TestLodgingSectionAtMostOnce is the LLM-1017 cross-scenario invariant: the
+// stay-ended line and the held-room section share the "## Your lodging" heading
+// and must never both render. The stay-ended view is nil whenever an active
+// grant exists; this holds that across the matrix. Non-vacuous:
+// lodger_stay_ended_today renders the ended line, the renewal-due lodgers the
+// held-room line.
+func TestLodgingSectionAtMostOnce(t *testing.T) {
+	const ended = "ended at checkout today"
+	sawEnded := false
+	for _, sc := range perceptionScenarios {
+		sc := sc
+		got := renderScenario(sc)
+		if n := strings.Count(got, "## Your lodging\n"); n > 1 {
+			t.Errorf("scenario %q: %d \"## Your lodging\" sections, want at most 1", sc.name, n)
+		}
+		if strings.Contains(got, ended) {
+			sawEnded = true
+			if strings.Contains(got, "Your room at ") {
+				t.Errorf("scenario %q: stay-ended line beside a held-room line", sc.name)
+			}
+		}
+	}
+	if !sawEnded {
+		t.Error("no scenario renders the stay-ended line; the invariant is vacuous")
 	}
 }
 

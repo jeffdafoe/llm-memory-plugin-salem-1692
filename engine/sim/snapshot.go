@@ -133,6 +133,12 @@ type Snapshot struct {
 	// not LocalDateUTC.Month(), so the override reaches it.
 	VillageMonthOverride int
 
+	// LocalDateStartsAt is the instant the village's current calendar date began —
+	// the last local midnight in WorldSettings.Location (LLM-1017), computed at
+	// publish via VillageDateStartsAt so a DST day is right. Perception reads it
+	// for "earlier today" tests. Zero on a hand-built snapshot.
+	LocalDateStartsAt time.Time
+
 	// LocalDateEndsAt is the instant the village's current calendar date ends —
 	// the next local midnight in WorldSettings.Location (LLM-840), computed at
 	// publish so a DST night is the right length. The world read hands it to

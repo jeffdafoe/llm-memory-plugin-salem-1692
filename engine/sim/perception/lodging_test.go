@@ -1158,3 +1158,164 @@ func TestRenderKeeperHeldLodgers_RenewalAwait(t *testing.T) {
 		}
 	}
 }
+
+// endedSnap builds a lodger whose only ledger grant at "inn" expired at d from
+// lodgingNow (negative = in the past), with the village day starting at 00:00
+// UTC on lodgingNow's date (lodgingNow is 12:00 UTC). LLM-1017.
+func endedSnap(d time.Duration, active bool) (*sim.Snapshot, *sim.ActorSnapshot) {
+	ra := ledgerAccess(2, d)
+	ra.Active = active
+	subj := &sim.ActorSnapshot{
+		RoomAccess: map[sim.RoomAccessKey]*sim.RoomAccess{
+			{RoomID: 2, Source: sim.AccessSourceLedger}: ra,
+		},
+	}
+	structs := map[sim.StructureID]*sim.Structure{"inn": innStructure("inn", "Hannah's Inn")}
+	snap := lodgingSnap(subj, structs)
+	snap.LocalDateStartsAt = time.Date(2026, 5, 23, 0, 0, 0, 0, time.UTC)
+	snap.LodgingDefaultWeeklyRate = 28 // nightly 4
+	return snap, subj
+}
+
+// TestBuildLodgingEndedView_LapsedToday: a grant swept inactive at checkout this
+// morning gives the stay-ended view naming the inn.
+func TestBuildLodgingEndedView_LapsedToday(t *testing.T) {
+	snap, subj := endedSnap(-time.Hour, false)
+	v := buildLodgingEndedView(snap, subj, nil)
+	if v == nil {
+		t.Fatal("want a stay-ended view for a grant that lapsed today, got nil")
+	}
+	if v.InnName != "Hannah's Inn" || v.NightlyRate != 4 {
+		t.Errorf("view = %+v, want Hannah's Inn at 4 a night", v)
+	}
+}
+
+// TestBuildLodgingEndedView_UnsweptCounts: past ExpiresAt but not yet swept
+// (Active still true). buildLodgingView already treats it as gone, so the ended
+// line must cover that gap too, or the section vanishes for up to a sweep.
+func TestBuildLodgingEndedView_UnsweptCounts(t *testing.T) {
+	snap, subj := endedSnap(-time.Minute, true)
+	if v := buildLodgingEndedView(snap, subj, nil); v == nil {
+		t.Error("want a stay-ended view for an expired, unswept grant, got nil")
+	}
+}
+
+// TestBuildLodgingEndedView_YesterdayNil: a lapse before today's local midnight
+// is old news; the line lasts only the rest of the day of the lapse.
+func TestBuildLodgingEndedView_YesterdayNil(t *testing.T) {
+	snap, subj := endedSnap(-13*time.Hour, false) // 23:00 the previous day
+	if v := buildLodgingEndedView(snap, subj, nil); v != nil {
+		t.Errorf("want nil for a lapse yesterday, got %+v", v)
+	}
+}
+
+// TestBuildLodgingEndedView_RebookedNil: once the lodger holds an active grant
+// again, the normal section speaks and the ended line goes.
+func TestBuildLodgingEndedView_RebookedNil(t *testing.T) {
+	snap, subj := endedSnap(-time.Hour, false)
+	subj.RoomAccess[sim.RoomAccessKey{RoomID: 3, Source: sim.AccessSourceLedger}] = ledgerAccess(3, 20*time.Hour)
+	if v := buildLodgingEndedView(snap, subj, nil); v != nil {
+		t.Errorf("want nil while an active grant is held, got %+v", v)
+	}
+}
+
+// TestBuildLodgingEndedView_NoClockNil: without LocalDateStartsAt there is no day
+// start, so no line (hand-built snapshots only; the live publish sets it).
+func TestBuildLodgingEndedView_NoClockNil(t *testing.T) {
+	snap, subj := endedSnap(-time.Hour, false)
+	snap.LocalDateStartsAt = time.Time{}
+	if v := buildLodgingEndedView(snap, subj, nil); v != nil {
+		t.Errorf("want nil with no local clock, got %+v", v)
+	}
+}
+
+// TestBuildLodgingEndedView_StaffNil: a staff grant never reads as a stay.
+func TestBuildLodgingEndedView_StaffNil(t *testing.T) {
+	snap, subj := endedSnap(-time.Hour, false)
+	ra := subj.RoomAccess[sim.RoomAccessKey{RoomID: 2, Source: sim.AccessSourceLedger}]
+	ra.Source = sim.AccessSourceStaff
+	if v := buildLodgingEndedView(snap, subj, nil); v != nil {
+		t.Errorf("want nil for a staff grant, got %+v", v)
+	}
+}
+
+// TestRenderLodgingEnded: the fact plus the rebook pull and price; mid-
+// conversation the pull drops and the fact stays.
+func TestRenderLodgingEnded(t *testing.T) {
+	var b strings.Builder
+	renderLodgingEnded(&b, &LodgingEndedView{InnName: "Hannah's Inn", NightlyRate: 4})
+	want := "## Your lodging\nYour stay at Hannah's Inn ended at checkout today, and the room there is no longer yours. If you want a bed there tonight, see the keeper to book a new night — 4 coins a night.\n\n"
+	if b.String() != want {
+		t.Errorf("render =\n%q\nwant\n%q", b.String(), want)
+	}
+
+	b.Reset()
+	renderLodgingEnded(&b, &LodgingEndedView{InnName: "Hannah's Inn", NightlyRate: 4, InConversation: true})
+	got := b.String()
+	if !strings.Contains(got, "ended at checkout today") || strings.Contains(got, "see the keeper") {
+		t.Errorf("in conversation: want the fact without the pull, got %q", got)
+	}
+
+	b.Reset()
+	renderLodgingEnded(&b, nil)
+	if b.Len() != 0 {
+		t.Errorf("nil view wrote %q", b.String())
+	}
+}
+
+// TestBuildLodgingEndedView_DayBoundary: a lapse exactly at the day start counts,
+// one a second before it does not, and a sub-minute PublishedAt changes nothing.
+func TestBuildLodgingEndedView_DayBoundary(t *testing.T) {
+	snap, subj := endedSnap(-12*time.Hour, false) // exactly 00:00
+	snap.PublishedAt = lodgingNow.Add(37*time.Second + 250*time.Millisecond)
+	if v := buildLodgingEndedView(snap, subj, nil); v == nil {
+		t.Error("lapse at the exact day start: want a view, got nil")
+	}
+	snap, subj = endedSnap(-12*time.Hour-time.Second, false) // 23:59:59 the day before
+	snap.PublishedAt = lodgingNow.Add(37 * time.Second)
+	if v := buildLodgingEndedView(snap, subj, nil); v != nil {
+		t.Errorf("lapse one second before the day start: want nil, got %+v", v)
+	}
+}
+
+// TestBuildLodgingEndedView_Gates: the view carries the conversation gate from an
+// awake huddle peer, and the on-shift-away deferral from the schedule and the
+// lodger's place (at the lapsed inn there is no deferral). Build then render, so
+// the flags reach the text.
+func TestBuildLodgingEndedView_Gates(t *testing.T) {
+	start, end := 6*60, 18*60
+	noon := 12 * 60
+
+	// On shift, away from the inn, alone: the pull is deferred.
+	snap, subj := endedSnap(-time.Hour, false)
+	snap.LocalMinuteOfDay = &noon
+	subj.ScheduleStartMin, subj.ScheduleEndMin = &start, &end
+	subj.InsideStructureID = "market"
+	v := buildLodgingEndedView(snap, subj, nil)
+	if v == nil || !v.PullDeferred || v.InConversation {
+		t.Fatalf("on shift away: view = %+v, want PullDeferred only", v)
+	}
+	var b strings.Builder
+	renderLodgingEnded(&b, v)
+	if !strings.Contains(b.String(), "book a new night when you are next back at the inn") {
+		t.Errorf("on shift away: want the deferred pull, got %q", b.String())
+	}
+
+	// On shift but inside the lapsed room's inn: no deferral.
+	subj.InsideStructureID = "inn"
+	if v := buildLodgingEndedView(snap, subj, nil); v == nil || v.PullDeferred {
+		t.Errorf("on shift at the inn: view = %+v, want no deferral", v)
+	}
+
+	// An awake huddle peer: the conversation gate drops the pull.
+	snap.Actors["peer"] = &sim.ActorSnapshot{State: sim.StateIdle}
+	v = buildLodgingEndedView(snap, subj, []HuddleMember{{ID: "peer"}})
+	if v == nil || !v.InConversation {
+		t.Fatalf("awake peer: view = %+v, want InConversation", v)
+	}
+	b.Reset()
+	renderLodgingEnded(&b, v)
+	if strings.Contains(b.String(), "see the keeper") {
+		t.Errorf("awake peer: want no pull, got %q", b.String())
+	}
+}

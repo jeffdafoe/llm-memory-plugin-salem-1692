@@ -811,6 +811,11 @@ type Payload struct {
 	// follow-on slice with the rent-rate setting.
 	Lodging *LodgingView
 
+	// LodgingEnded is the "your stay ended at checkout today" line for an actor
+	// whose last lodging grant lapsed earlier on the current village day and who
+	// holds no active grant now (LLM-1017). nil otherwise.
+	LodgingEnded *LodgingEndedView
+
 	// KeeperLodging surfaces room availability to an actor who keeps a
 	// lodging structure (works at a structure with private bedrooms), so the
 	// keeper LLM can answer "do you have a room?" from real occupancy. nil
