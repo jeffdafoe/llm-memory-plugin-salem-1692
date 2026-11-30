@@ -4098,6 +4098,9 @@ func buildOfferableCustomers(snap *sim.Snapshot, subject sim.ActorID, atOwnBusin
 		if sellerHasActiveQuoteToBuyer(snap, subject, m.ID) {
 			continue
 		}
+		if carterBuyingFrom(snap, m.ID, subject) {
+			continue
+		}
 		label := descriptorLabel(m.DisplayName, m.Role, m.Acquainted)
 		names = append(names, label)
 		// LLM-171: flag the goods this customer MAKES themselves, so Render steers
@@ -4111,6 +4114,32 @@ func buildOfferableCustomers(snap *sim.Snapshot, subject sim.ActorID, atOwnBusin
 		return nil
 	}
 	return &OfferableCustomersView{CustomerNames: names, Goods: goods, ProducerNotes: producerNotes}
+}
+
+// carterBuyingFrom reports whether `member` is a carter whose current leg is a
+// BUY from `seller` (sim/carter.go). That buy is mechanical: the pacing pass
+// settles it at the leg's unit rate as he stands at her post, and
+// "## A trader's come to deal" tells her there is nothing for her to do. If he
+// also read as a customer here, the same prompt told her to sell to him at her
+// own price — a quote the settle overrides, or a sell that fails once the settle
+// has already moved the goods (LLM-1049, live 2026-11-29: five "have 0" rejects
+// in one turn). The carter's own side is talk-only there (visitorCommerceStripped).
+// The leg names the holder by id, so a shop-mate at the same post still sees him
+// as custom. Once the leg settles the next one is current: another buy from the
+// same holder keeps him out; a sell leg, a buy from someone else, or a finished
+// route lets him back in, subject to the other custom gates. Nil-safe.
+func carterBuyingFrom(snap *sim.Snapshot, member, seller sim.ActorID) bool {
+	if snap == nil {
+		return false
+	}
+	ms := snap.Actors[member]
+	if ms == nil || ms.VisitorState == nil {
+		return false
+	}
+	// The leg itself, not the errand's projected Keeper: the leg is what
+	// settleCarterBuyLeg keys on.
+	leg := ms.VisitorState.Trade.CarterLeg()
+	return leg != nil && leg.Buy && leg.Keeper == seller
 }
 
 // customerHasPendingOfferWithSeller reports whether `buyer` has a pending

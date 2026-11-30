@@ -1,6 +1,8 @@
 package perception
 
 import (
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +30,12 @@ func init() {
 			summary: "Carter: Elizabeth Ellis's own view with the carter co-present on his buy leg. '## A trader's come to deal' " +
 				"says he has come for the wheat she has no trade for and counts out the coin himself — nothing for her to do.",
 			build: holderViewsCarterScenario,
+		},
+		perceptionScenario{
+			name: "holder_views_carter_with_customer",
+			summary: "Carter: Elizabeth Ellis at her post with the carter on his buy leg AND a weaver come to buy. " +
+				"'## Custom at hand' names the weaver only — the carter's buy settles itself, so he is not custom to pitch (LLM-1049).",
+			build: holderViewsCarterWithCustomerScenario,
 		},
 		perceptionScenario{
 			name: "carter_at_keepers_shop",
@@ -204,6 +212,33 @@ func holderViewsCarterScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta)
 	return carterSnapshot(false), carterHolderID, nil
 }
 
+const carterCustomerID = sim.ActorID("hannah")
+
+// holderViewsCarterWithCustomerScenario is the live LLM-1049 situation with a
+// second party in the room: the carter on his buy leg at the holder's post, and
+// a villager who could be custom. Live (2026-11-29) the holder's prompt listed
+// the carter in "## Custom at hand" beside "nothing for you to do", and she
+// called sell to him five times. With a real customer present the section still
+// renders, so the golden shows the carter dropped from it rather than the whole
+// section going quiet.
+func holderViewsCarterWithCustomerScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	snap := carterSnapshot(false)
+	snap.Actors[carterCustomerID] = &sim.ActorSnapshot{
+		Kind:              sim.KindNPCShared,
+		DisplayName:       "Hannah Pratt",
+		Role:              "weaver",
+		State:             sim.StateIdle,
+		Pos:               sim.TilePos{X: 12, Y: 10},
+		InsideStructureID: carterScenarioFarm,
+		CurrentHuddleID:   carterScenarioHuddle,
+		Coins:             30,
+		Inventory:         map[sim.ItemKind]int{},
+		Needs:             map[sim.NeedKey]int{},
+	}
+	snap.Huddles[carterScenarioHuddle].Members[carterCustomerID] = struct{}{}
+	return snap, carterHolderID, nil
+}
+
 func carterAtKeepersShopScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	return carterSnapshot(true), carterID, nil
 }
@@ -220,7 +255,9 @@ func keeperViewsCarterScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta)
 // against the carter by name.
 func TestCarterCuesCarryTheHandoff(t *testing.T) {
 	buying := renderScenario(perceptionScenario{build: carterAtHolderScenario})
-	for _, want := range []string{"come for the wheat they've no trade for", "no haggling wanted"} {
+	// The rate is the leg's own (1 coin), the one the settle pays (LLM-1049), so
+	// he cannot agree aloud to the holder's higher ask.
+	for _, want := range []string{"come for the wheat they've no trade for — up to 25 of it, at a coin apiece, 25 coins for the full lot", "at that rate and no other", "no haggling wanted"} {
 		if !strings.Contains(buying, want) {
 			t.Errorf("carter's buy-leg rounds cue lacks %q:\n%s", want, buying)
 		}
@@ -231,10 +268,20 @@ func TestCarterCuesCarryTheHandoff(t *testing.T) {
 		}
 	}
 	holder := renderScenario(perceptionScenario{build: holderViewsCarterScenario})
-	for _, want := range []string{"Asa Larkin the carter, a carter out of Ipswich, has come for the wheat you've no trade for", "counts out the coin himself"} {
+	for _, want := range []string{"Asa Larkin the carter, a carter out of Ipswich, has come for the wheat you've no trade for — up to 25 of it, at a coin apiece, 25 coins for the full lot", "that lot needs nothing from you"} {
 		if !strings.Contains(holder, want) {
 			t.Errorf("holder's cue lacks %q:\n%s", want, holder)
 		}
+	}
+	// The carter is her only company, so with him not custom the sell cue is
+	// gone entirely: nothing in her prompt argues with "that lot needs nothing
+	// from you".
+	if strings.Contains(holder, "## Custom at hand") {
+		t.Errorf("holder's prompt cues her to sell to the carter on his buy leg (LLM-1049):\n%s", holder)
+	}
+	withCustomer := renderScenario(perceptionScenario{build: holderViewsCarterWithCustomerScenario})
+	if !strings.Contains(withCustomer, "## Custom at hand\nthe weaver is here with you.") {
+		t.Errorf("holder's custom cue should name the weaver alone:\n%s", withCustomer)
 	}
 	selling := renderScenario(perceptionScenario{build: carterAtKeepersShopScenario})
 	for _, want := range []string{
@@ -288,5 +335,147 @@ func TestCarterContactBrakeYieldsToGoodsInHand(t *testing.T) {
 	}})
 	if !strings.Contains(sold, brake) {
 		t.Errorf("control: with the pack empty the brake should render — the fixture's contact trail is not reaching the weighted tier:\n%s", sold)
+	}
+}
+
+// TestGoldensCarterBuyLegNeverCustom is the LLM-1049 cross-scenario invariant: a
+// carter on a buy leg from the subject is never custom to the subject. For every
+// scenario where such a carter shares the subject's huddle, the "## Custom at
+// hand" view is built twice through the production builder, once as published
+// and once with the carter taken out of the huddle, and the two must be equal.
+// The carter adds nothing to the section — no name, no producer note — and a
+// regression that pitches him again shows up here even in a future scenario
+// whose golden nobody reads closely. Guarded against going vacuous.
+func TestGoldensCarterBuyLegNeverCustom(t *testing.T) {
+	applied := 0
+	for _, sc := range perceptionScenarios {
+		snap, actorID, warrants := sc.build()
+		subject := snap.Actors[actorID]
+		if subject == nil || subject.CurrentHuddleID == "" || snap.Huddles[subject.CurrentHuddleID] == nil {
+			continue
+		}
+		var carters []sim.ActorID
+		for id := range snap.Huddles[subject.CurrentHuddleID].Members {
+			if id != actorID && carterBuyingFrom(snap, id, actorID) {
+				carters = append(carters, id)
+			}
+		}
+		if len(carters) == 0 {
+			continue
+		}
+		applied++
+		published := Build(snap, actorID, warrants).OfferableCustomers
+		// A fresh fixture for the second build, so the removal cannot leak into
+		// the first one's maps.
+		without, _, warrants2 := sc.build()
+		for _, id := range carters {
+			delete(without.Huddles[subject.CurrentHuddleID].Members, id)
+		}
+		if alone := Build(without, actorID, warrants2).OfferableCustomers; !reflect.DeepEqual(published, alone) {
+			t.Errorf("scenario %q: a carter on a buy leg from the subject changes '## Custom at hand' (with him %+v, without him %+v) — his buy settles itself, so he is never custom to pitch (LLM-1049)", sc.name, published, alone)
+		}
+	}
+	if applied == 0 {
+		t.Fatal("no scenario puts a carter on a buy leg in the subject's company — the LLM-1049 invariant is vacuous")
+	}
+}
+
+// TestCarterBuyTermsWording pins the buy-leg price phrase outside the goldens,
+// which only carry a one-coin rate at the holder's post: the plural rate, the
+// one-coin lot, and the make-for-it cue a carter reads while still walking to
+// the holder (LLM-1049).
+func TestCarterBuyTermsWording(t *testing.T) {
+	cases := []struct {
+		qty, unit, price int
+		want             string
+	}{
+		{25, 1, 25, "up to 25 of it, at a coin apiece, 25 coins for the full lot"},
+		{10, 3, 30, "up to 10 of it, at 3 coins apiece, 30 coins for the full lot"},
+		{1, 1, 1, "up to 1 of it, at a coin apiece, 1 coin for the full lot"},
+	}
+	for _, c := range cases {
+		if got := carterBuyTerms(c.qty, c.unit, c.price); got != c.want {
+			t.Errorf("carterBuyTerms(%d, %d, %d) = %q, want %q", c.qty, c.unit, c.price, got, c.want)
+		}
+	}
+	var b strings.Builder
+	renderRoundsErrand(&b, &RoundsErrand{Carter: true, BuyLeg: true, GoodLabel: "wheat", HolderName: "Elizabeth Ellis",
+		ShopLabel: "Ellis Farm", LotQty: 10, LotUnit: 3, AskPrice: 30, Steps: 12, Direction: "east"}, false)
+	if want := "make for it; you buy up to 10 of it, at 3 coins apiece, 30 coins for the full lot, the coin counted out of your purse."; !strings.Contains(b.String(), want) {
+		t.Errorf("carter's walking buy-leg cue lacks %q:\n%s", want, b.String())
+	}
+}
+
+// TestCarterBuyingFromCases pins who the LLM-1049 filter takes out of
+// "## Custom at hand", with each expected outcome written out rather than
+// derived from carterBuyingFrom itself (code_review: an invariant that selects
+// its cases with the helper under test would bless a helper that is wrong the
+// same way everywhere).
+func TestCarterBuyingFromCases(t *testing.T) {
+	const mate = sim.ActorID("ruth")
+	buy := func(keeper sim.ActorID, done bool) sim.CarterLeg {
+		return sim.CarterLeg{Buy: true, Good: "wheat", Qty: 25, Counterparty: carterScenarioFarm, Keeper: keeper, Unit: 1, Done: done}
+	}
+	sell := sim.CarterLeg{Good: "wheat", Qty: 25, Counterparty: carterScenarioMill, Keeper: carterKeeperID, Unit: 1}
+	cases := []struct {
+		name    string
+		legs    []sim.CarterLeg
+		carter  bool
+		subject sim.ActorID
+		want    bool
+	}{
+		{"buy leg from the subject", []sim.CarterLeg{buy(carterHolderID, false), sell}, true, carterHolderID, true},
+		{"buy leg from a shop-mate at the same post", []sim.CarterLeg{buy(mate, false), sell}, true, carterHolderID, false},
+		{"sell leg to the subject", []sim.CarterLeg{buy(carterHolderID, true), sell}, true, carterKeeperID, false},
+		{"sell leg, the holder after her buy settled", []sim.CarterLeg{buy(carterHolderID, true), sell}, true, carterHolderID, false},
+		{"second buy from the same holder after the first settled", []sim.CarterLeg{buy(carterHolderID, true), buy(carterHolderID, false), sell}, true, carterHolderID, true},
+		{"buy from someone else after hers settled", []sim.CarterLeg{buy(carterHolderID, true), buy(mate, false)}, true, carterHolderID, false},
+		{"route finished", []sim.CarterLeg{buy(carterHolderID, true)}, true, carterHolderID, false},
+		{"not a carter (legs ignored)", []sim.CarterLeg{buy(carterHolderID, false)}, false, carterHolderID, false},
+	}
+	for _, c := range cases {
+		snap := carterSnapshot(false)
+		snap.Actors[carterID].VisitorState.Trade.Legs = c.legs
+		snap.Actors[carterID].VisitorState.Trade.Carter = c.carter
+		if got := carterBuyingFrom(snap, carterID, c.subject); got != c.want {
+			t.Errorf("%s: carterBuyingFrom = %v, want %v", c.name, got, c.want)
+		}
+	}
+	if carterBuyingFrom(nil, carterID, carterHolderID) || carterBuyingFrom(carterSnapshot(false), "nobody", carterHolderID) {
+		t.Error("carterBuyingFrom must be false for a nil snapshot or an absent member")
+	}
+}
+
+// TestCarterBuyLegShopMateStillSeesCustom: a second keeper at the holder's post
+// — a shop-mate the carter is not buying from — still has him in "## Custom at
+// hand". The leg names the holder by id; the filter must not widen to the post.
+func TestCarterBuyLegShopMateStillSeesCustom(t *testing.T) {
+	const mate = sim.ActorID("ruth")
+	snap := carterSnapshot(false)
+	snap.Actors[mate] = &sim.ActorSnapshot{
+		Kind:               sim.KindNPCShared,
+		DisplayName:        "Ruth Ellis",
+		Role:               "dairykeeper",
+		State:              sim.StateIdle,
+		Pos:                sim.TilePos{X: 12, Y: 11},
+		WorkStructureID:    carterScenarioFarm,
+		InsideStructureID:  carterScenarioFarm,
+		CurrentHuddleID:    carterScenarioHuddle,
+		Coins:              5,
+		Inventory:          map[sim.ItemKind]int{"cheese": 2},
+		Needs:              map[sim.NeedKey]int{},
+		BusinessownerState: &sim.BusinessownerState{Flavor: "dairykeeper"},
+	}
+	snap.Huddles[carterScenarioHuddle].Members[mate] = struct{}{}
+	mateView := Build(snap, mate, nil).OfferableCustomers
+	if mateView == nil {
+		t.Fatal("the shop-mate has no '## Custom at hand' — the carter on a buy leg from someone else must still read as custom")
+	}
+	if !slices.Contains(mateView.CustomerNames, "a stranger") {
+		t.Errorf("the shop-mate's custom list lacks the carter: %v", mateView.CustomerNames)
+	}
+	holderView := Build(snap, carterHolderID, nil).OfferableCustomers
+	if holderView == nil || slices.Contains(holderView.CustomerNames, "a stranger") || !slices.Contains(holderView.CustomerNames, "Ruth Ellis") && !slices.Contains(holderView.CustomerNames, "the dairykeeper") {
+		t.Errorf("the holder's custom list should hold the shop-mate and not the carter: %+v", holderView)
 	}
 }
