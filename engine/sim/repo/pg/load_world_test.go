@@ -315,6 +315,33 @@ func TestLoadWorld_HappyPath(t *testing.T) {
 	}
 }
 
+// TestLoadWorld_RecipeUsesBuiltFromLoadedCatalog — LLM-1061. The recipe
+// reverse index (input -> outputs, LLM-166) on the first published snapshot
+// comes from the loaded item_recipe catalog. NewWorld memoizes it from the
+// empty catalog before this loader assigns World.Recipes, so FinalizeLoad must
+// rebuild it; without that it stays empty until the first live recipe/set.
+func TestLoadWorld_RecipeUsesBuiltFromLoadedCatalog(t *testing.T) {
+	repo := fakeRepoOpts{
+		recipes: fakeRecipes{out: map[sim.ItemKind]*sim.ItemRecipe{
+			"stew":  {OutputItem: "stew", Inputs: []sim.RecipeInput{{Item: "meat", Qty: 2}, {Item: "salt", Qty: 1}}},
+			"bread": {OutputItem: "bread", Inputs: []sim.RecipeInput{{Item: "salt", Qty: 1}}},
+		}},
+	}.build()
+
+	w, err := LoadWorld(context.Background(), repo, true /*requireAllImpl*/)
+	if err != nil {
+		t.Fatalf("LoadWorld: %v", err)
+	}
+	uses := w.Published().RecipeUses
+	if got := uses["meat"]; len(got) != 1 || got[0] != "stew" {
+		t.Errorf("RecipeUses[meat] = %v, want [stew]", got)
+	}
+	// Sorted output kinds (buildRecipeUses sorts for deterministic perception).
+	if got := uses["salt"]; len(got) != 2 || got[0] != "bread" || got[1] != "stew" {
+		t.Errorf("RecipeUses[salt] = %v, want [bread stew]", got)
+	}
+}
+
 // TestLoadWorld_NotImpl_Tolerated — pg.NewRepository's actual wiring
 // (notImpl stubs) with requireAllImpl=false succeeds: each notImpl
 // repo's error is swallowed, World keeps NewWorld-empty defaults.

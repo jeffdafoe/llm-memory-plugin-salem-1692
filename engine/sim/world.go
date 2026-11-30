@@ -1544,9 +1544,9 @@ type World struct {
 	// recipeUses is the memoized reverse of Recipes (input item -> the items it
 	// helps produce), so perception and the consume rejection can name an
 	// inedible ingredient's purpose without scanning the catalog per call
-	// (LLM-166). Built lazily via ensureRecipeUses and refreshed in place by
-	// SetRecipe; aliased onto the published Snapshot like Recipes. See
-	// recipe_uses.go.
+	// (LLM-166). Built from the loaded catalog in FinalizeLoad, lazily via
+	// ensureRecipeUses when nil, and rebuilt by SetRecipe; aliased onto the
+	// published Snapshot like Recipes. See recipe_uses.go.
 	recipeUses map[ItemKind][]ItemKind
 
 	// ItemKind catalog — reference state. Keyed by Name (== ItemKind). The
@@ -2142,6 +2142,15 @@ func LoadWorld(ctx context.Context, repo Repository) (*World, error) {
 // since rebuildIndices reads actor.CurrentHuddleID).
 func (w *World) FinalizeLoad(ctx context.Context) error {
 	normalizeOutdoorSceneRadius(&w.Settings)
+
+	// Build the recipe reverse index from the LOADED catalog (LLM-1061).
+	// NewWorld's republish already memoized it from the empty catalog, and
+	// ensureRecipeUses only builds when the field is nil, so without this the
+	// index stays empty until the first live recipe/set. Here, not in either
+	// LoadWorld, because pg.LoadWorld cannot reach this unexported field and
+	// both loaders call FinalizeLoad after every catalog has loaded. First in
+	// the sequence so every pass below sees the real index.
+	w.recipeUses = buildRecipeUses(w.Recipes)
 
 	// Boot-init the non-persisted real-flip stamp from the durable apply
 	// stamp (LLM-578) — see the LastPhaseFlipAt field doc for why they
