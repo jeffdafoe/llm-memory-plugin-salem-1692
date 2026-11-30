@@ -95,7 +95,7 @@ func GiveItems(
 				return nil, fmt.Errorf("GiveItems: recipient %q vanished mid-resolve", recipientID)
 			}
 
-			resolvedGiftItems, err := resolvePayItems(w, giftItems)
+			resolvedGiftItems, err := resolvePayItems(w, giverID, "give", giftItems)
 			if err != nil {
 				return nil, err
 			}

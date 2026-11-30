@@ -303,7 +303,7 @@ func payWithItemPCCommand(
 				consumers, nil, quoteID, parentID, forText, now,
 				// PC partial-payment (deposit) is a follow-on; the PC route
 				// stays full-prepay for now (LLM-357 lands NPC-side first).
-				sim.PayWithItemOpts{ReadyInDays: readyInDays},
+				sim.PayWithItemOpts{ReadyInDays: readyInDays, Tool: "pc_pay"},
 			).Fn(world)
 		},
 	}

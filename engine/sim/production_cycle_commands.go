@@ -273,7 +273,7 @@ func otherCraftableNouns(a *Actor, w *World, kind ItemKind) []string {
 }
 
 // ProducePluralNoun resolves kind's catalog plural display phrase ("nails",
-// "loaves of bread"), falling back to the raw kind key for a discovery-minted kind
+// "loaves of bread"), falling back to the raw kind key for a kind
 // that carries no phrase. Shared by the ProductionStartResult confirmation, the
 // LLM-300 alternatives steer, and the completion narration so every surface
 // names a good the same way.
@@ -335,7 +335,7 @@ func toolWearPhrase(w *World, wear toolWearResult) string {
 
 // inputCountPhrase renders one consumed input as a counted catalog phrase —
 // "3 pails of milk", "1 sage" — via ItemKindDef.CountNoun, falling back to the
-// raw kind key for a discovery-minted kind with no catalog entry.
+// raw kind key for a kind with no catalog entry.
 func inputCountPhrase(w *World, kind ItemKind, qty int) string {
 	if def := w.ItemKinds[kind]; def != nil {
 		if noun := def.CountNoun(qty); noun != "" {

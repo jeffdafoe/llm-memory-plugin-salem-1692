@@ -234,7 +234,7 @@ type VisitorsRepo interface {
 // memorable travelers who dealt with a player and come back across the seasons.
 // UNLIKE VisitorsRepo (a live mirror swept by a generation marker), these rows
 // OUTLIVE the visit: SaveSnapshot is a plain upsert of the in-memory set with NO
-// delete-stale sweep (the DiscoveredKind precedent). Written inside the SaveWorld
+// delete-stale sweep. Written inside the SaveWorld
 // Tx from cp.RecurringVisitors, and loaded into World.RecurringVisitors at
 // FinalizeLoad so a restart resumes every returner's identity + schedule.
 type RecurringVisitorsRepo interface {

@@ -48,9 +48,6 @@ type CheckpointSnapshot struct {
 	Environment     WorldEnvironment
 	Phase           Phase
 	MutableSettings MutableWorldSettings
-	// DiscoveredKinds — engine-minted item kinds (ZBBS-WORK-412), upserted into
-	// item_kind by SaveWorld so an agent's invented good survives restart.
-	DiscoveredKinds []DiscoveredKind
 	// RecurringVisitors — the durable returner set (LLM-372). Cloned whole and
 	// upserted (NO sweep) by SaveWorld so a memorable traveler's identity + per-PC
 	// familiarity + next_return_at survive restart and fire a return days out.
@@ -146,19 +143,6 @@ type MutableWorldSettings struct {
 	Rows map[string]string
 }
 
-// DiscoveredKind is the minimal persist-tuple for an engine-minted item kind
-// (ZBBS-WORK-412). SaveWorld upserts these into item_kind so a good an agent
-// NPC invented survives restart and shows in the Village Config items table.
-// Only name/display_label/category are written — discovered kinds carry no
-// satisfies/recipe/price (hand-wired when an operator sources the kind) — and
-// the upsert is INSERT ... ON CONFLICT (name) DO NOTHING, so it never clobbers
-// an authored row or an operator's later edit.
-type DiscoveredKind struct {
-	Name         ItemKind
-	DisplayLabel string
-	Category     ItemCategory
-}
-
 // BuildCheckpointSnapshot deep-clones the eight checkpoint aggregates into an
 // immutable CheckpointSnapshot.
 //
@@ -188,19 +172,6 @@ func (w *World) BuildCheckpointSnapshot() *CheckpointSnapshot {
 	// LLM-877: the shortage record is edited in place the same way (the
 	// LastPeddlerAt stamps, pruneResolvedShortages compacting it) — copy it.
 	cp.Environment.InputShortages = slices.Clone(w.Environment.InputShortages)
-	// ZBBS-WORK-412: carry the engine-minted (unknown-category) item kinds so
-	// the checkpoint persists them. Authored kinds (food/drink/material/craft)
-	// stay reference data, never written by the loop — only discoveries are.
-	for kind, def := range w.ItemKinds {
-		if def == nil || def.Category != ItemCategoryUnknown {
-			continue
-		}
-		cp.DiscoveredKinds = append(cp.DiscoveredKinds, DiscoveredKind{
-			Name:         kind,
-			DisplayLabel: def.DisplayLabel,
-			Category:     def.Category,
-		})
-	}
 	// LLM-372: clone the durable returner set. Upserted (not swept) by SaveWorld —
 	// these rows outlive the visit, unlike the in-flight visitor mirror.
 	if len(w.RecurringVisitors) > 0 {

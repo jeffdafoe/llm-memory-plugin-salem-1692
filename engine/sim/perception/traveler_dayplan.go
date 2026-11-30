@@ -441,7 +441,7 @@ func carterLegHolderName(snap *sim.Snapshot, tr *sim.TradeErrand, leg *sim.Carte
 // boughtClause renders the settled buyer's purchase as he now holds it — "the nails
 // are bought" over a pack of nine, "the nail is bought" over one (LLM-574). Falls back
 // to the abstract singular label when the good is no longer in his pack at all (given
-// away, eaten, or an unlabeled discovery kind), which is the pre-LLM-574 wording.
+// away, eaten, or an unlabeled kind), which is the pre-LLM-574 wording.
 func boughtClause(e *RoundsErrand, good string) string {
 	if e.PackGoodNoun == "" {
 		return "the " + good + " is bought"

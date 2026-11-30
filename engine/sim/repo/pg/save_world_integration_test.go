@@ -79,6 +79,48 @@ func TestIntegration_SaveWorld_EmptyRoundTrip(t *testing.T) {
 	}
 }
 
+// TestIntegration_SaveWorld_WritesNoItemKinds — LLM-1043: the checkpoint
+// never writes item_kind. Two kinds in the live catalog that the DB lacks —
+// one in the shape an engine-minted 'unknown' kind used to have, one an
+// ordinary authored good — are not persisted by SaveWorld, the table is
+// unchanged, and a reload brings neither back.
+func TestIntegration_SaveWorld_WritesNoItemKinds(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	repo := NewRepository(f.Pool)
+
+	countKinds := func() int {
+		t.Helper()
+		var n int
+		if err := f.Pool.QueryRow(ctx, `SELECT count(*) FROM item_kind`).Scan(&n); err != nil {
+			t.Fatalf("count item_kind: %v", err)
+		}
+		return n
+	}
+	before := countKinds()
+
+	w := checkpointableWorld(repo)
+	w.ItemKinds = map[sim.ItemKind]*sim.ItemKindDef{
+		"moonbeam":          {Name: "moonbeam", DisplayLabel: "moonbeam", Category: "unknown"},
+		"llm1043_live_loaf": {Name: "llm1043_live_loaf", DisplayLabel: "Loaf", Category: sim.ItemCategoryFood},
+	}
+	if err := SaveWorld(ctx, repo, w.BuildCheckpointSnapshot()); err != nil {
+		t.Fatalf("SaveWorld: %v", err)
+	}
+	if after := countKinds(); after != before {
+		t.Errorf("item_kind rows = %d after the checkpoint, want %d (unchanged)", after, before)
+	}
+	loaded, err := LoadWorld(ctx, repo, true /*requireAllImpl*/)
+	if err != nil {
+		t.Fatalf("LoadWorld: %v", err)
+	}
+	for _, k := range []sim.ItemKind{"moonbeam", "llm1043_live_loaf"} {
+		if _, ok := loaded.ItemKinds[k]; ok {
+			t.Errorf("reload carries the %s kind", k)
+		}
+	}
+}
+
 // TestIntegration_SaveWorld_PopulatedRoundTrip — checkpoint a World holding
 // a couple of village_objects (the one checkpoint aggregate with a real-pg
 // builder to borrow), reload, and confirm they survive. A standalone VO

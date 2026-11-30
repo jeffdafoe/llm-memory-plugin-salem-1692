@@ -42,8 +42,9 @@ func readInventoryMap(t *testing.T, w *sim.World, id sim.ActorID) map[sim.ItemKi
 // same shared resolver as barter pay_items, so "a bowl of stew for an hour's
 // work" is rejected at solicit — the wage leg of the tendered-goods gate. A
 // portable food (bread) still works as a wage. (The other in-kind tests use
-// "porridge" against an UNSEEDED catalog — discovery-minted, not consumable,
-// so the gate doesn't fire there; this test seeds the real eat-here shape.)
+// "porridge" as the bare catalog entry buildLaborWorld seeds — not
+// consumable, so the gate doesn't fire there; this test seeds the real
+// eat-here shape.)
 func TestSolicitWork_EatHereOnlyReward_Rejected(t *testing.T) {
 	w, stop := buildLaborWorld(t, "h1", "sc1", []laborActor{
 		{id: "anne", displayName: "Anne", huddleID: "h1", worker: true},
@@ -162,6 +163,7 @@ func TestSolicitWork_EmployerLacksItems_AutoDeclines(t *testing.T) {
 		{id: "hannah", displayName: "Hannah", huddleID: "h1", coins: 50}, // no porridge
 	})
 	defer stop()
+	seedBareItemKinds(t, w, "porridge")
 	events := captureLaborEvents(t, w)
 
 	now := time.Now().UTC()

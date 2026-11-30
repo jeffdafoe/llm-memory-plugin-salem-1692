@@ -29,7 +29,7 @@ type ItemKindDef struct {
 	// ("tankard of ale"/"tankards of ale", "loaf of bread"/"loaves of bread").
 	// Both are ALSO matched on the input side (resolveItemKind), so the model
 	// may name an item by key, label, singular, or plural. Empty falls back to
-	// DisplayLabel — a discovery-minted kind (ZBBS-WORK-412) carries neither.
+	// DisplayLabel when a kind carries neither.
 	DisplayLabelSingular string
 	DisplayLabelPlural   string
 
@@ -43,8 +43,8 @@ type ItemKindDef struct {
 	Description string
 
 	// Category is the soft-typed bucket — a free VARCHAR(32) in both v1 and v2.
-	// ItemCategory names the well-known values (food | drink | material | craft,
-	// plus the engine-minted "unknown"), but it is a string soft-type, not a
+	// ItemCategory names the well-known values (food | drink | material |
+	// craft), but it is a string soft-type, not a
 	// closed set: the umbilical item/set route (LLM-200) accepts any category so
 	// operators can introduce new good classes (e.g. "tool") without a deploy.
 	Category ItemCategory
@@ -137,15 +137,6 @@ const (
 	ItemCategoryDrink    ItemCategory = "drink"
 	ItemCategoryMaterial ItemCategory = "material"
 	ItemCategoryCraft    ItemCategory = "craft"
-
-	// ItemCategoryUnknown tags a kind the engine MINTED from an agent NPC's
-	// reference to a good not in the catalog (ZBBS-WORK-412 hallucinated-item
-	// discovery). It carries no recipe/price/satisfies and zero instances —
-	// inert until an operator sources it (recipe/price/gather) or deletes the
-	// row. The category doubles as the discovery marker: the Village Config
-	// items table renders it "unknown" at "0 in world", and the checkpoint
-	// persists exactly the unknown-category kinds.
-	ItemCategoryUnknown ItemCategory = "unknown"
 )
 
 // Consumable reports whether this item kind satisfies any need when a unit
@@ -162,8 +153,7 @@ func (d *ItemKindDef) Consumable() bool {
 }
 
 // Singular is the article-less singular counting noun phrase for in-world prose
-// and cues (LLM-113), falling back to DisplayLabel when unset — a discovery-
-// minted kind (ZBBS-WORK-412) carries no phrase. Nil-safe.
+// and cues (LLM-113), falling back to DisplayLabel when unset. Nil-safe.
 func (d *ItemKindDef) Singular() string {
 	if d == nil {
 		return ""

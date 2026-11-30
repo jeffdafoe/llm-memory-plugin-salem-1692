@@ -196,11 +196,21 @@ func TestSceneQuoteCreate_Bundle_TooManyDistinctKinds(t *testing.T) {
 	})
 	defer stop()
 
-	// 9 distinct kinds exceeds the 8-line cap (unknown names mint at qty 0;
-	// the cap is enforced during resolution, before the stock gate).
-	lines := make([]sim.QuoteLineInput, 0, 9)
-	for _, name := range []string{"k1", "k2", "k3", "k4", "k5", "k6", "k7", "k8", "k9"} {
-		lines = append(lines, sim.QuoteLineInput{ItemName: name, Qty: 1})
+	// 9 distinct kinds exceeds the 8-line cap. The cap is enforced during
+	// resolution, before the stock gate, so the kinds only need to exist in
+	// the catalog (LLM-1043: a name never mints one).
+	names := []sim.ItemKind{"k1", "k2", "k3", "k4", "k5", "k6", "k7", "k8", "k9"}
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		for _, k := range names {
+			world.ItemKinds[k] = &sim.ItemKindDef{Name: k, DisplayLabel: string(k)}
+		}
+		return nil, nil
+	}}); err != nil {
+		t.Fatalf("seed kinds: %v", err)
+	}
+	lines := make([]sim.QuoteLineInput, 0, len(names))
+	for _, name := range names {
+		lines = append(lines, sim.QuoteLineInput{ItemName: string(name), Qty: 1})
 	}
 	at := time.Now().UTC()
 	_, err := w.Send(sim.SceneQuoteCreate("aldous", lines, 9, true, "", nil, at))

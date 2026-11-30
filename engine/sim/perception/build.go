@@ -4875,8 +4875,7 @@ const recentlyResolvedOfferWindow = 3 * time.Minute
 // shortfall copy (e.g. "nails"), used by both the seller-side pending cue
 // (buildPayOfferShortfalls) and the buyer-side settled reason
 // (buildRecentlyResolvedOffersFromMe) at zero held. Falls back to the raw kind key
-// when the catalog carries no plural phrase (a discovery-minted kind,
-// ZBBS-WORK-412) or the def is absent. ItemKindDef.Plural is nil-safe. LLM-303.
+// when the catalog carries no plural phrase or the def is absent. ItemKindDef.Plural is nil-safe. LLM-303.
 func stockShortNoun(def *sim.ItemKindDef, kind sim.ItemKind) string {
 	if n := def.Plural(); n != "" {
 		return n

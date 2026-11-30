@@ -230,6 +230,12 @@ type PayWithItemOpts struct {
 	// offer resolves to a commission at accept — a coin-only, take-home,
 	// produced-good order the seller is short on.
 	Deposit int
+
+	// Tool names the entrance for the unknown-item log line (LLM-1043):
+	// "offer_trade" when that tool lowered onto this command, "pc_pay" for the
+	// player route. Empty reads as "pay_with_item". Log-only; no behavior
+	// depends on it.
+	Tool string
 }
 
 // PayLedgerEntry is the in-memory state of one buyer-staked pay offer.

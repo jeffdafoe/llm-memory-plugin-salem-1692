@@ -21521,3 +21521,33 @@ func TestGoldensPurseNeverRendersBareNegative(t *testing.T) {
 		})
 	}
 }
+
+// TestGoldensInnRestLineNamesLodgingItem is the LLM-1044 cross-scenario
+// invariant: every inn bullet in "## How you can rest" names the item a booking
+// needs (nights_stay). A buyer shown only "rent a room" offered for item "room",
+// which no keeper can fill. The scan is scoped to the rest section; an inn
+// bullet is found by its "rent a room" clause, so a wording change to that
+// clause must update this test too. Guarded > 0 so such a change can't make it
+// pass vacuously.
+func TestGoldensInnRestLineNamesLodgingItem(t *testing.T) {
+	checked := 0
+	for _, sc := range perceptionScenarios {
+		inRest := false
+		for _, line := range strings.Split(renderScenario(sc), "\n") {
+			if strings.HasPrefix(line, "## ") {
+				inRest = line == "## How you can rest"
+				continue
+			}
+			if !inRest || !strings.HasPrefix(line, "- ") || !strings.Contains(line, " — rent a room") {
+				continue
+			}
+			checked++
+			if !strings.Contains(line, "(item "+string(nightsStayItem)+")") {
+				t.Errorf("scenario %q: inn rest line does not name the lodging item (LLM-1044):\n  %s", sc.name, line)
+			}
+		}
+	}
+	if checked == 0 {
+		t.Error("no scenario rendered an inn rest line — the invariant is vacuous (LLM-1044)")
+	}
+}

@@ -461,23 +461,20 @@ func TestConsume_UnknownKind(t *testing.T) {
 	defer stop()
 
 	captured := captureItemConsumed(t, w)
+	before := liveCatalogKeys(t, w)
 	_, err := w.Send(sim.Consume("hannah", "moonbeam", 1, time.Now().UTC()))
 	if err == nil {
 		t.Fatal("Consume: want error for unknown kind, got nil")
 	}
-	// ZBBS-WORK-412 + LLM-113: "moonbeam" is MINTED at qty 0 (a discovery), so the
-	// failure is no longer ErrUnknownItemKind. Post-LLM-113 Consume checks
-	// inventory BEFORE consumability, so a freshly-minted kind the actor holds 0
-	// of surfaces as the honest ErrInsufficientInventory ("you don't have any
-	// moonbeam to consume") — the discovery design's intended groundable failure —
-	// rather than the catalog-shape ErrNotConsumable. (Either sentinel, not
-	// ErrUnknownItemKind, is itself proof the mint happened.)
-	if !errors.Is(err, sim.ErrInsufficientInventory) {
-		t.Errorf("want ErrInsufficientInventory for the minted kind; got %v", err)
+	// LLM-1043: an unknown name is ErrUnknownItemKind with a steer to the
+	// pack, and the catalog gains no kind for it.
+	if !errors.Is(err, sim.ErrUnknownItemKind) {
+		t.Errorf("want ErrUnknownItemKind; got %v", err)
 	}
-	if !strings.Contains(err.Error(), "moonbeam") {
-		t.Errorf("error should echo the unknown kind: %v", err)
+	if !strings.Contains(err.Error(), `"moonbeam"`) || !strings.Contains(err.Error(), "food or drink you carry") {
+		t.Errorf("error should echo the name and steer to the pack: %v", err)
 	}
+	assertCatalogUnchanged(t, w, before)
 	if len(*captured) != 0 {
 		t.Errorf("ItemConsumed emitted on reject: %v", *captured)
 	}

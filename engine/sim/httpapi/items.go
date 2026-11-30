@@ -17,13 +17,10 @@ import (
 // scene_quote behind it — impossible for a PC to buy: the server's slow path
 // accepts any item offer, but the client had no way to express one.
 //
-// Reads the catalog off the published snapshot (s.world.Published().ItemKinds):
-// ZBBS-WORK-412 made ItemKinds runtime-mutable (discovered kinds are minted via
-// copy-on-write on the world goroutine), so a direct off-goroutine read of the
-// live field would race the reassignment. The snapshot aliases a stable map.
-// Discovered (unknown-category) kinds are filtered out of this player route —
-// they're unsourced and unbuyable; they surface only in the admin Village
-// Config catalog below (handleItemCatalog).
+// Reads the catalog off the published snapshot (s.world.Published().ItemKinds),
+// never the live World field: the catalog can change at runtime (the operator's
+// item/set edit), so a direct off-goroutine read of the live field could race
+// a change on the world goroutine.
 
 // itemKindDTO is one catalog row. Lean on purpose — the Pay modal needs the
 // wire name, a human label, ordering hints, and the derived disposition
@@ -72,8 +69,8 @@ func itemDispositionClass(def *sim.ItemKindDef) string {
 
 func (s *Server) handleItems(w http.ResponseWriter, _ *http.Request) {
 	// Off the published snapshot, not s.world.ItemKinds directly — see the file
-	// header: ZBBS-WORK-412 made the catalog runtime-mutable, so a live
-	// off-goroutine field read would race the copy-on-write mint.
+	// header: the catalog is runtime-mutable (item/set), so a live
+	// off-goroutine field read could race a change on the world goroutine.
 	snap := s.world.Published()
 	if snap == nil {
 		writeJSON(w, []itemKindDTO{})
@@ -82,12 +79,6 @@ func (s *Server) handleItems(w http.ResponseWriter, _ *http.Request) {
 	items := make([]itemKindDTO, 0, len(snap.ItemKinds))
 	for _, def := range snap.ItemKinds {
 		if def == nil {
-			continue
-		}
-		// Discovered (engine-minted, qty-0, price-less) kinds aren't buyable —
-		// keep them out of the player Pay-modal dropdown (they show only in the
-		// admin Village Config catalog).
-		if def.Category == sim.ItemCategoryUnknown {
 			continue
 		}
 		items = append(items, itemKindDTO{
@@ -109,7 +100,7 @@ func (s *Server) handleItems(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, items)
 }
 
-// ---- admin Village Config items catalog (ZBBS-WORK-412) ----
+// ---- admin Village Config items catalog ----
 //
 // The lean /api/village/items above feeds the PC Pay modal + editor dropdown.
 // The Village Config panel needs MORE: per-kind satisfies/capabilities AND a
@@ -133,8 +124,7 @@ type itemSatisfactionDTO struct {
 
 // itemCatalogRowDTO is one Village Config catalog row: the full item-kind
 // definition plus the live in-world stock rollup. total_in_world / held_by_actors
-// drive the panel's "In World" column — a discovered qty-0 kind reads "0", and a
-// discovery also carries category "unknown" with no satisfies (ZBBS-WORK-412).
+// drive the panel's "In World" column.
 type itemCatalogRowDTO struct {
 	Name         string                `json:"name"`
 	DisplayLabel string                `json:"display_label"`

@@ -209,7 +209,7 @@ func dropWholesalerProduce(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, ite
 // filling) is a bonus source of hunger relief, not food, so the "what you can
 // eat" hunger line must not offer it alongside real food; the caller applies
 // this to the hunger group only. Keyed on the intrinsic item category
-// (ItemKindDef.IsDrink), nil-safe for a discovery-minted kind absent from the
+// (ItemKindDef.IsDrink), nil-safe for a kind absent from the
 // catalog (kept, since it isn't a known drink). Returns nil when nothing
 // survives, so the caller's empty-section gate omits the cue.
 func dropDrinkSatisfiers(snap *sim.Snapshot, items []OwnStockItem) []OwnStockItem {

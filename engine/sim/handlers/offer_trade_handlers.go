@@ -248,6 +248,7 @@ func DecodeOfferTradeArgs(raw json.RawMessage) (any, error) {
 		PayItems:   args.Give,
 		For:        args.For,
 		Say:        args.Say,
+		Tool:       "offer_trade",
 	}, nil
 }
 

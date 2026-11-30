@@ -678,9 +678,8 @@ func _on_agent_ticks_toggled(pressed: bool) -> void:
 ## item_kind with its satisfies/capabilities + a live in-world stock rollup)
 ## and render it as a 5-column grid. Admin-gated; ZBBS-WORK-412 revived this
 ## from the dead v1 /api/items route. Fetched on each visibility transition:
-## the catalog now DOES change within a session — engine-minted discovered
-## kinds (category "unknown") accrue as NPCs name unknown goods, and the stock
-## counts move — so a fresh open shows current state.
+## the catalog can change within a session (an operator's item/set edit) and
+## the stock counts move, so a fresh open shows current state.
 func _fetch_items() -> void:
     var http = HTTPRequest.new()
     http.accept_gzip = false

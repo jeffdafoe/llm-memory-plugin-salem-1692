@@ -38,7 +38,7 @@ const MaxSceneQuoteQty = math.MaxInt32
 
 // QuoteLineInput is one bundle line as it arrives from the tool layer: a
 // free-text item NAME (resolved to a canonical ItemKind inside the Command Fn
-// via resolveOrMintItemKind) and a positive per-consumer quantity. The Command
+// via resolveToolItemKind) and a positive per-consumer quantity. The Command
 // turns a []QuoteLineInput into the resolved []QuoteLine it stores on the
 // quote, merging duplicate canonical kinds (LLM-101). Mirrors PayItemInput's
 // free-text-name shape on the pay side.
@@ -166,11 +166,9 @@ func SceneQuoteCreate(
 			}
 			scene := w.Scenes[sceneID]
 
-			// Gate 2: resolve the ItemKind. ZBBS-WORK-412: on a miss, mint it
-			// at qty 0 — a seller quoting a good the world doesn't have yet is a
-			// discovery signal. The seller holds 0 of a freshly-minted kind, so
-			// the stock gate below still rejects the quote.
-			resolvedLines, err := resolveQuoteLines(w, lines)
+			// Gate 2: resolve the ItemKind. An unknown name rejects the quote
+			// here (LLM-1043); it never adds a kind to the catalog.
+			resolvedLines, err := resolveQuoteLines(w, sellerID, lines)
 			if err != nil {
 				return nil, err
 			}
@@ -849,19 +847,19 @@ func cloneQuoteLines(lines []QuoteLine) []QuoteLine {
 // resolveQuoteLines resolves each free-text bundle line to a canonical
 // ItemKind and merges duplicate kinds by summing their quantities (LLM-101).
 // Per-line qty must be in [1, MaxSceneQuoteQty]; a merged total is
-// overflow-checked and re-capped. Unknown names mint a kind at qty 0
-// (ZBBS-WORK-412 discovery signal the caller's stock gate then rejects);
-// resolveOrMintItemKind only returns ok=false for an unusable name. Returns
+// overflow-checked and re-capped. An unknown name rejects the whole quote with
+// a steer to the seller's own stock (LLM-1043); sellerID is only for the
+// unknown-name log line. Returns
 // the merged lines in first-seen order (deterministic for the dedup key + the
 // rendered line list); rejects an empty input and a bundle exceeding
 // MaxSceneQuoteLines distinct kinds.
-func resolveQuoteLines(w *World, lines []QuoteLineInput) ([]QuoteLine, error) {
+func resolveQuoteLines(w *World, sellerID ActorID, lines []QuoteLineInput) ([]QuoteLine, error) {
 	if len(lines) == 0 {
 		return nil, errors.New("a quote must offer at least one item line.")
 	}
 	merged := make([]QuoteLine, 0, len(lines))
 	index := make(map[ItemKind]int, len(lines))
-	for _, in := range lines {
+	for i, in := range lines {
 		if in.Qty < 1 {
 			return nil, fmt.Errorf("each line's quantity must be at least 1 (got %d for %q).", in.Qty, in.ItemName)
 		}
@@ -870,25 +868,28 @@ func resolveQuoteLines(w *World, lines []QuoteLineInput) ([]QuoteLine, error) {
 		}
 		// LLM-167: a seller quoting "work"/"labor" as a good is reaching for the
 		// labor market through the sell/quote tool. Steer to the labor verbs
-		// BEFORE the discovery mint below — otherwise the token mints a phantom
-		// inert kind into the catalog and dead-ends on the stock shortfall, with
-		// no hint the labor flow exists.
+		// BEFORE the item lookup below — the plain unknown-item error would give
+		// no hint that the labor flow exists.
 		if isLaborToken(in.ItemName) {
 			return nil, errors.New(laborTradeSteerMsg)
 		}
 		// LLM-290: a quote FOR coins is never meaningful — the quote's price is
-		// already in coins (amount). Steer BEFORE the mint, so a coin token
-		// can't (re-)mint the phantom 'coin' kind the earlier live occurrence
-		// created.
+		// already in coins (amount). Steer BEFORE the item lookup, so the model
+		// is told where coins go instead of getting a plain unknown-item error.
 		if IsCoinToken(in.ItemName) {
 			return nil, errors.New(
 				"coins aren't a good to quote — a quote's price is already in coins (amount). Name the good you're selling.",
 			)
 		}
-		kind, ok := resolveOrMintItemKind(w, in.ItemName)
+		kind, ok := resolveToolItemKind(w, sellerID, "sell", in.ItemName)
 		if !ok {
+			rest := make([]string, 0, len(lines)-i-1)
+			for _, ln := range lines[i+1:] {
+				rest = append(rest, ln.ItemName)
+			}
+			logUnknownItemNames(w, sellerID, "sell", rest)
 			return nil, fmt.Errorf(
-				"unknown item kind %q — check the items available in this world before quoting.",
+				"unknown item kind %q — there is no such good. A quote offers goods you stock, named as your stock lists them.",
 				in.ItemName,
 			)
 		}

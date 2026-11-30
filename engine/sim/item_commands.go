@@ -238,9 +238,8 @@ func resolveItemKind(w *World, name string) (ItemKind, bool) {
 // model conflated currency with goods. Normalized trim + lower +
 // leading-article tolerant, so "the coins" / "a coin" / "Coins" all match.
 // Consumers (LLM-290): the pay_with_item coin-payment translation
-// (handlers.HandlePayWithItem), the pay_items / scene_quote / offer_trade
-// steers, and mintDiscoveredKind's guard — so a coin token can never
-// (re-)mint a phantom 'coin' catalog kind.
+// (handlers.HandlePayWithItem) and the pay_items / scene_quote / offer_trade
+// steers, which name the coin field instead of a plain unknown-item error.
 func IsCoinToken(name string) bool {
 	switch stripLeadingArticle(strings.TrimSpace(strings.ToLower(name))) {
 	case "coin", "coins":
@@ -252,7 +251,7 @@ func IsCoinToken(name string) bool {
 // consumeItemLabel is the NPC-facing noun for a kind in a Consume failure
 // message (LLM-113): the singular counting phrase ("raspberry", "skillet",
 // "bowl of stew"), falling back to the raw kind key when the def is missing or
-// unlabeled (a phantom-minted discovery still carries its key). Keeps the
+// unlabeled. Keeps the
 // failure prose plain ("you don't have any raspberry to consume", "you cannot
 // eat a skillet") instead of leaking the snake_case key or the plural menu label.
 func consumeItemLabel(def *ItemKindDef, kind ItemKind) string {
@@ -378,14 +377,15 @@ func Consume(actorID ActorID, itemName string, qty int, at time.Time) Command {
 				return nil, fmt.Errorf("Consume: qty exceeds maximum (got %d, max %d)", qty, MaxConsumeQty)
 			}
 
-			// ZBBS-WORK-412: mint an unknown kind at qty 0 instead of failing
-			// with ErrUnknownItemKind. The actor holds 0 of a freshly-minted
-			// kind, so this consume still fails below — at the inventory gate,
-			// surfacing the honest "you don't have any X" (the discovery design's
-			// own stated intent) rather than a catalog-shape rejection.
-			kind, ok := resolveOrMintItemKind(w, itemName)
+			// LLM-1043: an unknown name is an error the model reads, never a new
+			// catalog kind. The message says what consume takes, so the next
+			// call can name a real food or drink.
+			kind, ok := resolveToolItemKind(w, actorID, "consume", itemName)
 			if !ok {
-				return nil, fmt.Errorf("Consume: %w %q", ErrUnknownItemKind, itemName)
+				return nil, fmt.Errorf(
+					"%w %q — there is no such thing to eat or drink. Consume takes a food or drink you carry, named as your pack lists it.",
+					ErrUnknownItemKind, itemName,
+				)
 			}
 			def := w.ItemKinds[kind]
 
