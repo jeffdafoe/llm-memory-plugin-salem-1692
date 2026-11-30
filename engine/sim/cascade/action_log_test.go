@@ -145,7 +145,7 @@ func TestHandlePaidActionLog_AppendsEntryAndDerivesHuddle(t *testing.T) {
 		})
 	})
 
-	got := readActionLog(t, w)
+	got := ringEntriesOfType(readActionLog(t, w), sim.ActionTypePaid) // LLM-1019: the seller's settled entry rides beside it
 	if len(got) != 1 {
 		t.Fatalf("len(ActionLog) = %d, want 1", len(got))
 	}
@@ -188,7 +188,7 @@ func TestHandlePaidActionLog_UnknownBuyerHuddleEmpty(t *testing.T) {
 		})
 	})
 
-	got := readActionLog(t, w)
+	got := ringEntriesOfType(readActionLog(t, w), sim.ActionTypePaid) // LLM-1019: the seller's settled entry rides beside it
 	if len(got) != 1 {
 		t.Fatalf("len(ActionLog) = %d, want 1", len(got))
 	}
@@ -222,7 +222,7 @@ func TestHandlePayResolvedActionLog_AcceptedAppendsPaidRow(t *testing.T) {
 		})
 	})
 
-	got := readActionLog(t, w)
+	got := ringEntriesOfType(readActionLog(t, w), sim.ActionTypePaid) // LLM-1019: the seller's settled entry rides beside it
 	if len(got) != 1 {
 		t.Fatalf("len(ActionLog) = %d, want 1", len(got))
 	}
@@ -333,7 +333,7 @@ func TestHandlePayResolvedActionLog_GroupOrderTotalsQty(t *testing.T) {
 		})
 	})
 
-	got := readActionLog(t, w)
+	got := ringEntriesOfType(readActionLog(t, w), sim.ActionTypePaid) // LLM-1019: the seller's settled entry rides beside it
 	if len(got) != 1 {
 		t.Fatalf("len(ActionLog) = %d, want 1", len(got))
 	}
@@ -1218,8 +1218,10 @@ func TestHandlePaidActionLog_RejectedAppendLosesThePaymentNotItsMeaning(t *testi
 		})
 	})
 
-	if sink.callCount() != 1 {
-		t.Fatalf("durable append called %d times, want 1 — the row must still be offered", sink.callCount())
+	// Two rows offered: the buyer's `paid` row and the seller's `settled` row
+	// (LLM-1019). Only the `paid` row carries the coin.
+	if sink.callCount() != 2 {
+		t.Fatalf("durable append called %d times, want 2 — the rows must still be offered", sink.callCount())
 	}
 
 	invokeOnWorld(t, w, func(world *sim.World) {
@@ -1291,7 +1293,7 @@ func TestSubscribers_EmitDurableRows(t *testing.T) {
 		handleSpokeActionLog(world, &sim.Spoke{SpeakerID: "jeff", HuddleID: "h1", Text: "Aye.", At: at})
 	})
 
-	rows := rec.snapshot()
+	rows := durableRowsExceptType(rec.snapshot(), sim.ActionTypeSettled) // LLM-1019: the seller's settled rows are pinned in action_log_settled_test.go
 	if len(rows) != 7 {
 		t.Fatalf("recorded %d durable rows, want 7", len(rows))
 	}
@@ -1410,7 +1412,7 @@ func TestSubscribers_PersistTransientVisitorsWithNullActor(t *testing.T) {
 		handleActorArrivedActionLog(world, &sim.ActorArrived{ActorID: "hannah", FinalStructureID: "tavern", At: at})
 	})
 
-	rows := rec.snapshot()
+	rows := durableRowsExceptType(rec.snapshot(), sim.ActionTypeSettled) // LLM-1019: the seller's settled rows are pinned in action_log_settled_test.go
 	if len(rows) != 4 {
 		t.Fatalf("recorded %d durable rows, want 4 (three visitor rows + the NPC control): %+v", len(rows), rows)
 	}
@@ -1644,7 +1646,7 @@ func TestHandlePaidActionLog_VisitorPaymentIsTalliedButNotAttributable(t *testin
 		handlePaidActionLog(world, &sim.Paid{BuyerID: "hannah", SellerID: "bob", Amount: 2, ForText: "firewood", At: at})
 	})
 
-	rows := rec.snapshot()
+	rows := durableRowsExceptType(rec.snapshot(), sim.ActionTypeSettled) // LLM-1019: the seller's settled rows are pinned in action_log_settled_test.go
 	if len(rows) != 2 {
 		t.Fatalf("recorded %d durable rows, want 2 — LLM-573 keeps the visitor's row: %+v", len(rows), rows)
 	}
@@ -1712,7 +1714,7 @@ func TestHandlePaidActionLog_BarePayCarriesNoDueMarker(t *testing.T) {
 		})
 	})
 
-	rows := rec.snapshot()
+	rows := durableRowsExceptType(rec.snapshot(), sim.ActionTypeSettled) // LLM-1019: the seller's settled rows are pinned in action_log_settled_test.go
 	if len(rows) != 2 {
 		t.Fatalf("recorded %d durable rows, want 2: %+v", len(rows), rows)
 	}

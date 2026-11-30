@@ -262,7 +262,9 @@ const (
 	// ActionTypeSettled — the passive party's side of a settlement the engine
 	// made outside that party's turn (LLM-1018, settled.go RecordPassiveSettlement):
 	// the holder a carter bought from, the employer of a completed job, the keeper
-	// a lodger's night was rebooked with. ActorID is the passive party; Text is
+	// a lodger's night was rebooked with; and the seller of an ordinary sale, a
+	// bare pay or an accepted pay-with-item (LLM-1019), whose only other trace is
+	// the buyer's `paid` row. ActorID is the passive party; Text is
 	// their pre-rendered line; CounterpartyName the other party. No HuddleID: the
 	// settlement belongs to no conversation. Durable {settlement, counterparty,
 	// counterparty_actor_id (non-visitor only), amount, text, …join ids}. Never

@@ -18,14 +18,25 @@ import (
 // asynchronous and a crash before the insert loses it. The row is a memory
 // projection, not the record of the coin — the active party's row and its
 // RecordCoinPaid call stay the only coin record, so nothing here touches it.
+//
+// LLM-1019 uses the same row for the seller of an ordinary sale. A bare pay and
+// an accepted pay-with-item write the buyer's `paid` row only, and the seller's
+// accept (or a quote take, where the seller does nothing at all) writes no row of
+// its own. So the seller is the passive party of the settlement for memory
+// purposes, even when the accept was its own tool call. The seller must not get a
+// `paid` row: the coin-record boot seed reads every `paid` row's actor_id as the
+// payer, so it would count the sale twice.
 
 // SettlementKind names which engine settlement a `settled` row records.
 type SettlementKind string
 
 const (
-	SettlementCarterBuy SettlementKind = "carter_buy" // a carter's buy leg took the holder's goods
-	SettlementWage      SettlementKind = "wage"       // a labor contract completed and paid the worker
-	SettlementRent      SettlementKind = "rent"       // the rebook sweep charged a lodger the night's rate
+	SettlementCarterBuy  SettlementKind = "carter_buy" // a carter's buy leg took the holder's goods
+	SettlementWage       SettlementKind = "wage"       // a labor contract completed and paid the worker
+	SettlementRent       SettlementKind = "rent"       // the rebook sweep charged a lodger the night's rate
+	SettlementPayment    SettlementKind = "payment"    // a bare pay put coin in the seller's hand (LLM-1019)
+	SettlementSale       SettlementKind = "sale"       // an accepted pay-with-item handed goods over (LLM-1019)
+	SettlementCommission SettlementKind = "commission" // an accepted pay-with-item took coin for goods still owed (LLM-1019)
 )
 
 // PassiveSettlement is one passive party's side of a settlement.
@@ -125,4 +136,75 @@ func RentSettledNarration(lodgerName string, nightly int) string {
 		lodgerName = "Your lodger"
 	}
 	return fmt.Sprintf("%s paid you %s for another night's lodging.", lodgerName, formatPayment(nightly, nil))
+}
+
+// PaymentSettledNarration is the recipient's line for a bare pay. A bare pay is
+// not called a sale (LLM-612): it can be a wage, a gift, a tip or a debt as easily
+// as goods, and only the payer's own words say which.
+//
+// Those words stay out of the line on purpose. Only a player can make a bare pay,
+// so the `for` text is player-written, and this line reaches the recipient's
+// memory in the engine's own voice (the day-note narrator passes payload.text
+// through). Player text there would read as fact, not as something the payer
+// said. The caller keeps the words in the payload's `for` key for the audit.
+func PaymentSettledNarration(payerName string, amount int) string {
+	if payerName == "" {
+		payerName = "Someone"
+	}
+	return fmt.Sprintf("%s paid you %s.", payerName, formatPayment(amount, nil))
+}
+
+// SaleSettledNarration is the seller's line for an accepted pay-with-item that
+// handed the goods over (from stock, a walk-in room, a mending, a booked night).
+// goods is the whole lot, already scaled by the consumer count; charged and
+// payItems are what the buyer gave for it.
+func SaleSettledNarration(w *World, buyerName string, goods []ItemKindQty, charged int, payItems []ItemKindQty) string {
+	if buyerName == "" {
+		buyerName = "A customer"
+	}
+	lot := saleLotPhrase(w, goods)
+	if charged <= 0 && len(payItems) == 0 {
+		return fmt.Sprintf("%s took %s from you, at no charge.", buyerName, lot)
+	}
+	return fmt.Sprintf("%s bought %s from you for %s.", buyerName, lot, formatPayment(charged, payItems))
+}
+
+// CommissionSettledNarration is the seller's line for an accept that took coin
+// for goods the seller does not yet hand over (a commission, LLM-338). It must not
+// read as a handover: "settled" read that way is the confusion LLM-1026 fixed in
+// the accept tool result, and a day note that said "bought" would bring it back
+// the next day. balanceDue is the coin still to collect at deliver_order; 0 for a
+// full prepay.
+//
+// The line states only what was true at the accept ("ordered", "paid in
+// advance", "due on delivery"), never a present obligation such as "you still
+// owe": the seller reads it later, by which time the order may be delivered or
+// lapsed. The live order state carries the current obligation.
+func CommissionSettledNarration(w *World, buyerName string, goods []ItemKindQty, charged int, payItems []ItemKindQty, balanceDue int) string {
+	if buyerName == "" {
+		buyerName = "A customer"
+	}
+	lot := saleLotPhrase(w, goods)
+	if balanceDue > 0 {
+		return fmt.Sprintf("%s ordered %s from you and paid %s down, with %s more due on delivery.",
+			buyerName, lot, formatPayment(charged, payItems), formatPayment(balanceDue, nil))
+	}
+	return fmt.Sprintf("%s ordered %s from you and paid %s in advance.",
+		buyerName, lot, formatPayment(charged, payItems))
+}
+
+// saleLotPhrase renders the goods of a sale as counted catalog phrases, "3 loaves
+// of bread and 2 cheeses", the way the carter line names its lot.
+func saleLotPhrase(w *World, goods []ItemKindQty) string {
+	parts := make([]string, 0, len(goods))
+	for _, g := range goods {
+		if g.Kind == "" || g.Qty <= 0 {
+			continue
+		}
+		parts = append(parts, inputCountPhrase(w, g.Kind, g.Qty))
+	}
+	if len(parts) == 0 {
+		return "goods"
+	}
+	return joinWithAnd(parts)
 }

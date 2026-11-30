@@ -36,7 +36,7 @@ func TestHandlePayResolvedActionLog_DurablePayloadRecordsSettlementTerms(t *test
 		})
 	})
 
-	rows := rec.snapshot()
+	rows := durableRowsExceptType(rec.snapshot(), sim.ActionTypeSettled) // LLM-1019: the seller's settled rows are pinned in action_log_settled_test.go
 	if len(rows) != 2 {
 		t.Fatalf("recorded %d durable rows, want 2", len(rows))
 	}
