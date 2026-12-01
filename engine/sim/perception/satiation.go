@@ -636,14 +636,12 @@ func gatherFreeSatiationSources(snap *sim.Snapshot, subjectID sim.ActorID, actor
 	// takes no source argument: ResolveGatherSource alone picks the object, with
 	// the same arguments the at-bush cue passes (findGatherableSourceCue), so the
 	// list and the gather line agree. The source is usable only when its row
-	// eases this need on the eat-and-pick path (Amount < 0; a yield-only row such
-	// as a well's water pail feeds no one in place) and has something to give.
+	// eases this need (gatherRowEases).
 	gatherID, gatherObj, gatherRow := sim.ResolveGatherSource(snap.VillageObjects, snap.Assets, actorSnap.Pos, subjectID,
 		actorSnap.GatherTargetObjectID,
 		sim.LowForageItems(actorSnap.RestockPolicy, actorSnap.Inventory, snap.RestockReorderPct),
 		sim.ForageItems(actorSnap.RestockPolicy))
-	gatherEats := gatherObj != nil && gatherRow != nil && gatherRow.Attribute == need && gatherRow.Amount < 0 &&
-		gatherRow.HasStock() && !gatherObj.Damaged()
+	gatherEats := gatherRowEases(gatherObj, gatherRow, need)
 	consider := func(id sim.VillageObjectID, obj *sim.VillageObject) {
 		if !obj.Attributable() {
 			return // arrival-eat resolves only a named source (LLM-682)
@@ -672,13 +670,26 @@ func gatherFreeSatiationSources(snap *sim.Snapshot, subjectID sim.ActorID, actor
 		//     (gatherID) and that row eases this need with stock to give.
 		// A source with both rows stays when either path holds. A source on
 		// neither path is left out, so the per-label dedup keeps a same-name
-		// source the actor can use. A source the actor does NOT stand at needs
-		// no check: a walk there ends within reach of its pin and makes it both
-		// the visit target and the gather target (walkedToGatherSeed).
+		// source the actor can use.
+		//
+		// A source the actor does NOT stand at is a walk destination. A walk
+		// there ends within reach of its pin and makes it both the visit target
+		// and the gather target (walkedToGatherSeed), so the object is settled:
+		// arrival applies its NPC-auto rows, and gather harvests its FIRST
+		// gatherable row (sim.FirstGatherableRow), whatever need that row is for.
+		// So it stays when it has an NPC-auto row for this need, or when that
+		// first gatherable row eases this need. Without the second test, an
+		// object whose first gatherable row is yield-only, with a hunger row
+		// behind it, would send a hungry actor on a walk that feeds no one.
 		if here {
 			drinkHere := obj.HasNPCAutoRefreshRow(need) && placeOK && placeID == id
 			gatherHere := gatherEats && gatherID == id
 			if !drinkHere && !gatherHere {
+				return
+			}
+		} else if !obj.HasNPCAutoRefreshRow(need) {
+			row, _, _ := sim.FirstGatherableRow(obj)
+			if !gatherRowEases(obj, row, need) {
 				return
 			}
 		}
@@ -743,6 +754,19 @@ func gatherFreeSatiationSources(snap *sim.Snapshot, subjectID sim.ActorID, actor
 		deduped = deduped[:maxSatiationFreeSources]
 	}
 	return deduped
+}
+
+// gatherRowEases reports whether row, the row gather harvests at obj, eases
+// need for an NPC: an eat-and-pick row for the need (Amount < 0) with stock to
+// give, on a source that is not damaged. A yield-only row (Amount == 0, such as
+// a well's water pail or a forage-to-sell bush) feeds no one, and a row for
+// another need does not ease this one. Nil-safe: no object or no gatherable row
+// (FirstGatherableRow and ResolveGatherSource both return nil) eases nothing.
+func gatherRowEases(obj *sim.VillageObject, row *sim.ObjectRefresh, need sim.NeedKey) bool {
+	if obj == nil || row == nil {
+		return false
+	}
+	return row.Attribute == need && row.Amount < 0 && row.HasStock() && !obj.Damaged()
 }
 
 // objectRefreshMagnitude returns the positive amount of `need` eased by
