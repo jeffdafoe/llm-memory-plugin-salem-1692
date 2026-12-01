@@ -204,16 +204,22 @@ def balding(pose):
         m = ImageChops.subtract(m, _face_south(h, 3.0, 7.6, 8.0))
     elif pose.facing == "north":
         R.ellipse(m, h[0], h[1] - 0.5, 10.4, 10.4)
-        R.poly(m, [(h[0] - 10.2, h[1]), (h[0] + 10.2, h[1]), (h[0] + 9.2, h[1] + 7.0), (h[0] - 9.2, h[1] + 7.0)])
+        R.poly(m, [(h[0] - 10.2, h[1]), (h[0] + 10.2, h[1]), (h[0] + 9.2, h[1] + 6.0), (h[0] - 9.2, h[1] + 6.0)])
         # The bare crown: its lower edge dips in the middle of the back of
         # the head and rises toward the ears.
         crown = R.Canvas.mask()
         R.ellipse(crown, h[0], h[1] - 6.4, 11.4, 9.2)
         m = ImageChops.subtract(m, crown)
     else:
-        R.poly(m, [(h[0] - 10.0, h[1] - 1.6), (h[0] + 0.6, h[1] - 2.2), (h[0] + 0.6, h[1] + 4.2), (h[0] - 8.6, h[1] + 6.4)])
+        # A band of even depth round the back of the head at ear level (a
+        # horseshoe from the side), its front end round at the ear.
+        R.poly(m, [(h[0] - 10.0, h[1] - 2.6), (h[0] + 0.2, h[1] - 0.2), (h[0] + 0.2, h[1] + 3.4),
+                   (h[0] - 8.8, h[1] + 6.6)])
+        R.ellipse(m, h[0] - 0.2, h[1] + 1.6, 1.4, 1.9)
+        # Small tufts along its lower edge, so it reads as hair and not a pad.
+        for t in (0.25, 0.55, 0.85):
+            R.ellipse(m, h[0] - 8.8 + 9.0 * t, h[1] + 6.6 - 3.2 * t + 0.5, 1.1, 1.1)
         crown = R.Canvas.mask()
-        # Higher at the back of the head, down to the ear at the front.
         R.ellipse(crown, h[0] + 1.5, h[1] - 7.0, 11.0, 8.2)
         m = ImageChops.subtract(m, crown)
         m = ImageChops.subtract(m, _face_east(h, 3.4, 5.4, 7.0))
@@ -248,12 +254,12 @@ def beard_mask(pose):
         m = ImageChops.subtract(m, eyes)
     else:
         R.ellipse(m, h[0], h[1], 8.8, 10.0)
-        R.ellipse(m, h[0] + 4.0, h[1] + 8.6, 3.6, 3.2)     # below the chin
+        R.ellipse(m, h[0] + 4.4, h[1] + 8.0, 3.2, 2.8)     # below the chin
         # Only the jaw, from the ear forward, below a line from the sideburn
         # down to the upper lip.
         top = R.Canvas.mask()
         R.poly(top, [(0, 0), (R.CELL, 0), (R.CELL, h[1] + 5.4), (h[0] + 9.6, h[1] + 5.4), (h[0] + 3.0, h[1] + 4.0),
-                     (h[0] + 0.8, h[1] + 0.4), (h[0] - 1.6, h[1] + 0.4), (h[0] - 1.6, R.CELL), (0, R.CELL)])
+                     (h[0] + 1.2, h[1] + 0.4), (h[0] - 0.6, h[1] + 0.4), (h[0] - 0.6, R.CELL), (0, R.CELL)])
         m = ImageChops.subtract(m, top)
         eye = R.Canvas.mask()
         R.poly(eye, [(h[0] + 3.0, h[1] - 1.0), (h[0] + 7.0, h[1] - 1.0), (h[0] + 7.0, h[1] + 3.0), (h[0] + 3.0, h[1] + 3.0)])

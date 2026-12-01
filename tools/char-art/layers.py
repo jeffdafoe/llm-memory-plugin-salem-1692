@@ -264,10 +264,14 @@ def apron(pose):
     hem_y = max(k[1] for k in knees) + 3.4
     if pose.facing == "south":
         hw = 5.6 + 1.4 * curved
+        # Kneeling or sitting (hips well down, as skirt_shape's test), the
+        # hem a pixel narrower each side, over the bent legs.
+        low = p[1] >= R.FEET - 14
+        reach = 2.6 if low else 3.6
         pts = [(p[0] - hw, top), (p[0] + hw, top)]
         for k in knees:
-            pts += [(k[0] - 3.6, hem_y), (k[0] + 3.6, hem_y)]
-        pts += [(p[0] - hw - 1.0, hem_y), (p[0] + hw + 1.0, hem_y)]
+            pts += [(k[0] - reach, hem_y), (k[0] + reach, hem_y)]
+        pts += [(p[0] - hw - (0.0 if low else 1.0), hem_y), (p[0] + hw + (0.0 if low else 1.0), hem_y)]
     else:
         # Facing east: hung from the front of the waist, over the leading
         # knee; the band runs back round the waist.
