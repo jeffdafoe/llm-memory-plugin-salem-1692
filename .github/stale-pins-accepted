@@ -1,0 +1,9 @@
+# Findings of .github/scripts/stale-pins.sh that someone decided to live with
+# for now (LLM-1093). One entry per line:
+#
+#   <finding ID> | <review date YYYY-MM-DD> | <reason>
+#
+# The ID is the one the report prints after each finding. Until the review
+# date, the finding is listed as accepted and does not keep the stale-pins
+# issue open. After it, the finding comes back. An entry that matches no
+# finding is reported, so remove an entry once its pin is upgraded.

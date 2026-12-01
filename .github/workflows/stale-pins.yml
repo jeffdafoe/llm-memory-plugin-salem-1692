@@ -3,11 +3,12 @@ name: "Stale version pins"
 # Weekly check for pins Dependabot does not watch: the Go toolchain, Godot, the
 # PostgreSQL major line, Dependabot PRs that wait for a person, and Go modules
 # with a newer major path (LLM-923). The logic and the list of pins live in
-# .github/scripts/stale-pins.sh.
+# .github/scripts/stale-pins.sh, and the findings accepted until a review date
+# in .github/stale-pins-accepted.
 #
 # Scheduled and manual runs on the default branch keep one open issue labelled
 # stale-pins: they open it, rewrite its body with the current list, and close it
-# when every pin is current. Any other run (a pull request that edits the check,
+# when every pin is current or accepted. Any other run (a pull request that edits the check,
 # or a manual run on another branch) is report-only, so pins from a branch can
 # never rewrite or close the issue.
 
@@ -21,6 +22,7 @@ on:
         paths:
             - ".github/workflows/stale-pins.yml"
             - ".github/scripts/stale-pins.sh"
+            - ".github/stale-pins-accepted"
 
 # issues: write keeps the stale-pins issue and its label. pull-requests: read
 # lists the waiting Dependabot PRs. Nothing in this workflow writes code.
