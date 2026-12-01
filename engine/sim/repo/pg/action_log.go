@@ -595,6 +595,17 @@ func fillSettlementPayload(raw []byte, row *sim.SettlementRow, actorID string) {
 // a name-only row written before a rename is missed; rows since LLM-572 carry
 // the id).
 //
+// A lapsed order or booking (order_lapsed, booking_lapsed) names the other
+// party in `counterparty` / `counterparty_actor_id` (LLM-1097). Those keys are
+// matched for these two types only. `settled` and `labor_unpaid` carry the same
+// keys and stay out on purpose: a seller's `settled` row repeats a sale the
+// buyer's `paid` row already shows (LLM-1019), and LLM-1014 kept `labor_unpaid`
+// off the dealings keys. For the lapse rows the id decides when the row has
+// one; the name is the fallback for a row written before the id was stamped.
+// A row whose other party was a visitor carries `counterparty_visitor` and no
+// id, and takes no name fallback: a visitor of the same name as a resident must
+// not count as that resident.
+//
 // The table is never trimmed, so every branch is shaped to an index rather than
 // one OR over a time range (there is no index on occurred_at alone): the shared
 // conversations through idx_agent_action_log_huddle (huddle_id, occurred_at),
@@ -625,7 +636,10 @@ rows AS (
        AND (al.payload->>'recipient_actor_id' = $2::text OR al.payload->>'employer_actor_id' = $2::text
             OR al.payload->>'payer_actor_id' = $2::text
             OR $4 IN (al.payload->>'recipient', al.payload->>'employer', al.payload->>'worker',
-                      al.payload->>'buyer', al.payload->>'seller', al.payload->>'payer'))
+                      al.payload->>'buyer', al.payload->>'seller', al.payload->>'payer')
+            OR (al.action_type IN ('order_lapsed', 'booking_lapsed')
+                AND COALESCE(al.payload->>'counterparty_actor_id' = $2::text,
+                             al.payload->>'counterparty_visitor' IS NULL AND al.payload->>'counterparty' = $4)))
     UNION
     SELECT al.id, al.occurred_at, al.action_type, al.payload, al.speaker_name
       FROM agent_action_log al
@@ -634,7 +648,10 @@ rows AS (
        AND (al.payload->>'recipient_actor_id' = $1::text OR al.payload->>'employer_actor_id' = $1::text
             OR al.payload->>'payer_actor_id' = $1::text
             OR $3 IN (al.payload->>'recipient', al.payload->>'employer', al.payload->>'worker',
-                      al.payload->>'buyer', al.payload->>'seller', al.payload->>'payer'))
+                      al.payload->>'buyer', al.payload->>'seller', al.payload->>'payer')
+            OR (al.action_type IN ('order_lapsed', 'booking_lapsed')
+                AND COALESCE(al.payload->>'counterparty_actor_id' = $1::text,
+                             al.payload->>'counterparty_visitor' IS NULL AND al.payload->>'counterparty' = $3)))
 )
 SELECT occurred_at, action_type, payload, speaker_name
   FROM rows

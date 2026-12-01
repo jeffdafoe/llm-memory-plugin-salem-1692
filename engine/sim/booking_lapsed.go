@@ -125,10 +125,11 @@ func narrateLapsedBooking(w *World, o *Order, settled expirySettlement, at time.
 		}
 	}
 	deposit := o.Deposit > 0 && o.Deposit < o.Amount
-	tell := func(party *Actor, role string, counterpartyName string) {
+	tell := func(party *Actor, role string, counterparty *Actor) {
 		if party == nil {
 			return
 		}
+		counterpartyName := nameOf(counterparty)
 		// The notice and the rows carry the same sentence: Line() renders
 		// through the narration functions the rows' text comes from.
 		change := BookingLapsedChange{
@@ -152,27 +153,29 @@ func narrateLapsedBooking(w *World, o *Order, settled expirySettlement, at time.
 		}).Fn(w); err != nil {
 			log.Printf("sim/order: append booking_lapsed for %s (order %d): %v", party.DisplayName, o.ID, err)
 		}
+		payload := map[string]any{
+			"order_id":     uint64(o.ID),
+			"item":         string(o.Item),
+			"nights":       o.Qty,
+			"amount":       amount,
+			"refunded":     refunded,
+			"deposit":      deposit,
+			"forfeited":    forfeited,
+			"role":         role,
+			"inn":          innName,
+			"counterparty": counterpartyName,
+			"text":         narration,
+		}
+		stampLapseCounterpartyID(w, payload, counterparty)
 		w.AppendActionLogDurable(DurableActionLogRow{
-			ActorID:    party.ID,
-			OccurredAt: at,
-			ActionType: ActionTypeBookingLapsed,
-			Payload: map[string]any{
-				"order_id":     uint64(o.ID),
-				"item":         string(o.Item),
-				"nights":       o.Qty,
-				"amount":       amount,
-				"refunded":     refunded,
-				"deposit":      deposit,
-				"forfeited":    forfeited,
-				"role":         role,
-				"inn":          innName,
-				"counterparty": counterpartyName,
-				"text":         narration,
-			},
+			ActorID:     party.ID,
+			OccurredAt:  at,
+			ActionType:  ActionTypeBookingLapsed,
+			Payload:     payload,
 			SpeakerName: party.DisplayName,
 			Source:      "engine",
 		})
 	}
-	tell(keeper, BookingRoleKeeper, nameOf(guest))
-	tell(guest, BookingRoleGuest, nameOf(keeper))
+	tell(keeper, BookingRoleKeeper, guest)
+	tell(guest, BookingRoleGuest, keeper)
 }

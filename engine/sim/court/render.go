@@ -104,6 +104,15 @@ func renderEvent(e sim.SimDayEvent) string {
 		return line
 	case sim.ActionTypeDelivered:
 		return fmt.Sprintf("%s handed over %s to %s", who, qtyItem(p), orSomeone(str(p, "recipient")))
+	case sim.ActionTypeRefunded:
+		// The seller's side of a lapsed order's refund (LLM-1015). The row
+		// carries no text of its own, so without this case it rendered as
+		// nothing (LLM-1097).
+		line := fmt.Sprintf("%s gave back %s to %s", who, coins(num(p, "amount")), orSomeone(str(p, "recipient")))
+		if item := str(p, "item"); item != "" {
+			return line + " for the lapsed order of " + item
+		}
+		return line + " for a lapsed order"
 	case sim.ActionTypeConsumed:
 		return fmt.Sprintf("%s ate or used %s", who, qtyItem(p))
 	case sim.ActionTypeGathered:
