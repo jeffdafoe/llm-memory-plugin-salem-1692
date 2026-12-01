@@ -89,6 +89,9 @@ const WHEEL_STEP := 16.0
 const REFRESH_SECONDS := 0.5
 ## The dimming world.gd gives a resting villager.
 const RESTING_DIM := Color(0.58, 0.62, 0.75, 1.0)
+## Room pixels per world pixel: a room is drawn at one 16 px art tile per
+## 32 px map tile (InteriorRooms), so a room pixel covers two world pixels.
+const ROOM_PX_PER_WORLD_PX := 0.5
 ## A person's click box around their feet, in art pixels.
 const HIT_BOX := Rect2(-8, -28, 16, 28)
 ## Speech bubbles (LLM-751): the village's bubble over a speaker drawn in the
@@ -999,16 +1002,19 @@ func _draw_people(cast: Dictionary) -> void:
     more_label.visible = more > 0
 
 
-## A person's sprite at the room's scale: from the village's draw scale down
-## to the room's art pixels.
+## A person's sprite at the room's scale: the village draws it at its own
+## draw scale in world pixels, and the room draws it the same size in room
+## pixels, two world pixels each (ROOM_PX_PER_WORLD_PX). A pack or farmer-base
+## sprite (64 px cell at 2) comes out at 1, one sheet pixel per room pixel; a
+## salem_base sprite (128 px cell at 1, twice the detail) at 0.5. Dividing by
+## the draw scale, as this did before LLM-966, assumed every sheet was drawn
+## at 2 and drew a salem_base person twice their size.
 func _sprite(sprite_data: Dictionary) -> AnimatedSprite2D:
     var spr: AnimatedSprite2D = world._build_character_sprite(sprite_data)
     if spr == null:
         return null
-    var s := spr.scale.x
-    if s > 0.0:
-        spr.scale /= s
-        spr.position /= s
+    spr.scale *= ROOM_PX_PER_WORLD_PX
+    spr.position *= ROOM_PX_PER_WORLD_PX
     return spr
 
 

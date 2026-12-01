@@ -18,6 +18,7 @@ const TESTS := [
     "_test_assign_overflow",
     "_test_occupants",
     "_test_draws_people",
+    "_test_salem_person_at_room_size",
     "_test_open_close",
     "_test_person_at",
     "_test_pixel_scale",
@@ -211,7 +212,19 @@ func _sheets() -> Dictionary:
     var out := {BODY: _blank(1024, 1024), PACK: _blank(128, 256)}
     for prop in FarmerRig.PROPS.values():
         out[prop["sheet"]] = _blank(512, 512)
+    # Our rig's sheets are packed in the client: the real ones.
+    for path in FarmerDoll.sheet_paths(_salem()):
+        out[path] = load(path)
     return out
+
+
+## A salem_base villager (LLM-966): 128 px cells drawn at 1 in the village.
+func _salem() -> Dictionary:
+    var body: Dictionary = SalemRig.LAYERS["body"]
+    var shirt: Dictionary = SalemRig.LAYERS["shirt"]
+    return {"id": "s", "sheet": body["sheet"], "rig": SalemRig.RIG, "frame_width": SalemRig.CELL_SIZE,
+        "frame_height": SalemRig.CELL_SIZE, "render_scale": 1.0,
+        "layers": [{"sheet": body["sheet"], "ramps": {}}, {"sheet": shirt["sheet"], "ramps": {}}], "animations": []}
 
 
 func _farmer() -> Dictionary:
@@ -477,6 +490,31 @@ func _test_draws_people() -> void:
     _panel.refresh()
     _check("and N more shown", _panel.more_label.visible, true)
     _check("and N more text", _panel.more_label.text, "and 1 more")
+    _panel.close()
+    _done()
+
+
+## A salem_base person stands in a room at the size a pack or farmer-base
+## person does: the village's draw scale converted to room pixels (two world
+## pixels each), not divided out. Before LLM-966's fix a salem_base sprite
+## kept scale 1 in the room, one sheet pixel per room pixel, and stood twice
+## as tall as everyone the rooms were drawn for.
+func _test_salem_person_at_room_size() -> void:
+    _clear_people()
+    _person("salem", _salem(), _sid)
+    _person("pack", _pack(), _sid, {"work_structure_id": _sid})
+    _panel.open(_sid)
+    var salem: AnimatedSprite2D = _panel._sprite_of(_panel._people.get_node("salem"))
+    var pack: AnimatedSprite2D = _panel._sprite_of(_panel._people.get_node("pack"))
+    _check("salem_base at half a room pixel per sheet pixel", salem.scale, Vector2(0.5, 0.5))
+    _check("a pack sprite still at one", pack.scale, Vector2.ONE)
+    # The tallest figure the rig draws (a hat's crown down to the feet), in
+    # room pixels: about a pack person's height (a farmer's hat reached about
+    # 34 above the feet), not twice it.
+    var tall := (SalemRig.GROUND.y - SalemRig.HEAD_ROOM) * salem.scale.y
+    _check("salem_base figure about a person's height in the room", tall >= 28.0 and tall <= 38.0, true)
+    # The feet still on the person's spot: the anchor offset scaled with it.
+    _check("feet on the spot", salem.position + SalemRig.GROUND * salem.scale, Vector2.ZERO)
     _panel.close()
     _done()
 
