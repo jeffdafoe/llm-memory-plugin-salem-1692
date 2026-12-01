@@ -631,6 +631,19 @@ func gatherFreeSatiationSources(snap *sim.Snapshot, subjectID sim.ActorID, actor
 			placeID, placeOK = vt, true
 		}
 	}
+	// The one source the gather command harvests at the actor's tile (LLM-1063).
+	// An NPC eats at a bush only through gather -> consume (LLM-87), and gather
+	// takes no source argument: ResolveGatherSource alone picks the object, with
+	// the same arguments the at-bush cue passes (findGatherableSourceCue), so the
+	// list and the gather line agree. The source is usable only when its row
+	// eases this need on the eat-and-pick path (Amount < 0; a yield-only row such
+	// as a well's water pail feeds no one in place) and has something to give.
+	gatherID, gatherObj, gatherRow := sim.ResolveGatherSource(snap.VillageObjects, snap.Assets, actorSnap.Pos, subjectID,
+		actorSnap.GatherTargetObjectID,
+		sim.LowForageItems(actorSnap.RestockPolicy, actorSnap.Inventory, snap.RestockReorderPct),
+		sim.ForageItems(actorSnap.RestockPolicy))
+	gatherEats := gatherObj != nil && gatherRow != nil && gatherRow.Attribute == need && gatherRow.Amount < 0 &&
+		gatherRow.HasStock() && !gatherObj.Damaged()
 	consider := func(id sim.VillageObjectID, obj *sim.VillageObject) {
 		if !obj.Attributable() {
 			return // arrival-eat resolves only a named source (LLM-682)
@@ -648,20 +661,26 @@ func gatherFreeSatiationSources(snap *sim.Snapshot, subjectID sim.ActorID, actor
 		// pin within LoiterAttributionTiles), per object, so "you are at the
 		// Well" renders exactly when a move_to there would go nowhere (LLM-1048).
 		here := sim.ActorAtObjectPin(snap.VillageObjects, snap.Assets, actorSnap.Pos, id)
-		// LLM-1053: where two pins overlap, the in-place drink (arrival,
-		// re-drink — sim.refreshObjectHere) resolves the actor's tile to ONE
-		// object (placeID above). A source the actor stands at (Here) that is
-		// not that object is unusable: a walk there no-ops and no drink comes.
-		// Leave it out, so the per-label dedup keeps a same-name source the
-		// actor can use. A source the actor does NOT stand at needs no check: a
-		// walk there ends within reach of its pin and makes it the visit target.
-		// Only for a source an NPC drinks or rests at in place (an NPC-auto row
-		// for this need); an NPC eats at a bush through gather, which resolves
-		// its own source (ResolveGatherSource). A source with both an NPC-auto
-		// row and a gather row for the need is judged by the drink rule alone
-		// (LLM-1063).
-		if here && obj.HasNPCAutoRefreshRow(need) && (!placeOK || placeID != id) {
-			return
+		// A source the actor stands at (Here) must be one it can use without a
+		// walk, because a walk there no-ops. Two paths use a source in place,
+		// and each resolves the actor's tile to ONE object, so where pins
+		// overlap only that object is usable:
+		//   - drink path (LLM-1053, LLM-1064): an NPC-auto row for this need (a
+		//     well, a shade tree), and the source is placeID, the object the
+		//     in-place drink (sim.refreshObjectHere) uses;
+		//   - gather path (LLM-1063): the source is the one gather picks
+		//     (gatherID) and that row eases this need with stock to give.
+		// A source with both rows stays when either path holds. A source on
+		// neither path is left out, so the per-label dedup keeps a same-name
+		// source the actor can use. A source the actor does NOT stand at needs
+		// no check: a walk there ends within reach of its pin and makes it both
+		// the visit target and the gather target (walkedToGatherSeed).
+		if here {
+			drinkHere := obj.HasNPCAutoRefreshRow(need) && placeOK && placeID == id
+			gatherHere := gatherEats && gatherID == id
+			if !drinkHere && !gatherHere {
+				return
+			}
 		}
 		objTile := obj.Pos.Tile()
 		tx := float64(objTile.X)
