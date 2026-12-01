@@ -240,9 +240,11 @@ const (
 	// out of the seller's purse, or a partial-payment deposit forfeit to the
 	// seller. One row per party; ActorID is that party; Text is their
 	// pre-rendered line; CounterpartyName is the other party. Durable {order_id,
-	// item, qty, amount, deposit, forfeited, counterparty, text}, so the night's
-	// dream records where the coins went. A lodging booking writes
-	// booking_lapsed instead.
+	// item, qty, amount, refunded, deposit, forfeited, counterparty,
+	// counterparty_actor_id (a present non-visitor only) or counterparty_visitor
+	// (a visitor; LLM-1097), text}, so the
+	// night's dream records where the coins went and the magistrates' paired
+	// read finds the row. A lodging booking writes booking_lapsed instead.
 	ActionTypeOrderLapsed ActionType = "order_lapsed"
 
 	// ActionTypeBookingLapsed — a lodging booking was never taken up by its
@@ -251,7 +253,8 @@ const (
 	// deposit kept. One row per party; ActorID is that party; Text is their
 	// pre-rendered line; CounterpartyName the other party. No HuddleID. Durable {order_id,
 	// item, nights, amount, refunded, deposit, forfeited, role, inn,
-	// counterparty, text}.
+	// counterparty, counterparty_actor_id (a present non-visitor only) or
+	// counterparty_visitor (a visitor; LLM-1097), text}.
 	ActionTypeBookingLapsed ActionType = "booking_lapsed"
 
 	// ActionTypeRefunded — DURABLE-ONLY: a lapsed order's coins went back from

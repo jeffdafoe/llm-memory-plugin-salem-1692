@@ -128,6 +128,14 @@ func TestBookingLapsed_FullRefundTellsBoth(t *testing.T) {
 	if p["amount"] != 4 || p["refunded"] != 4 || p["forfeited"] != false || p["nights"] != 1 || p["inn"] != "Hannah's Inn" || p["counterparty"] != "Ezekiel Crane" {
 		t.Errorf("keeper durable payload = %+v", p)
 	}
+	// LLM-1097: each row carries the other party's id for the magistrates' paired read.
+	if p["counterparty_actor_id"] != "ezekiel" {
+		t.Errorf("keeper durable counterparty_actor_id = %v, want ezekiel", p["counterparty_actor_id"])
+	}
+	_, _, guestRows := bookingTold(w, sink, "ezekiel")
+	if len(guestRows) != 1 || guestRows[0].Payload["counterparty_actor_id"] != "hannah" {
+		t.Errorf("guest durable rows = %+v, want one with counterparty_actor_id hannah", guestRows)
+	}
 	if row.Source != "engine" || row.HuddleID != "" {
 		t.Errorf("keeper durable row source=%q huddle=%q, want engine and no huddle", row.Source, row.HuddleID)
 	}
@@ -209,8 +217,12 @@ func TestBookingLapsed_KeeperGoneTellsTheGuest(t *testing.T) {
 	delete(w.Actors, "hannah")
 	lapseBooking(w, 1, 4, 0, time.Now().UTC())
 
-	requireBookingLine(t, w, sink, "ezekiel", sim.BookingRoleGuest,
+	row := requireBookingLine(t, w, sink, "ezekiel", sim.BookingRoleGuest,
 		"The room you booked at the inn was never taken up, so the booking lapsed, and the 4 coins you paid came back to you.")
+	// A gone keeper has no id to stamp (LLM-1097).
+	if v, ok := row.Payload["counterparty_actor_id"]; ok {
+		t.Errorf("guest durable counterparty_actor_id = %v, want none for a gone keeper", v)
+	}
 }
 
 // TestBookingLapsed_GoodsOrderUnchanged: a goods order still writes the LLM-993

@@ -120,10 +120,11 @@ func narrateLapsedOrder(w *World, o *Order, settled expirySettlement, at time.Ti
 	}
 	lot := inputCountPhrase(w, o.Item, units)
 	deposit := o.Deposit > 0 && o.Deposit < o.Amount
-	tell := func(party *Actor, role, counterpartyName string) {
+	tell := func(party *Actor, role string, counterparty *Actor) {
 		if party == nil {
 			return
 		}
+		counterpartyName := nameOf(counterparty)
 		// The notice and the rows carry the same sentence: Line() renders
 		// through the narration functions the rows' text comes from.
 		change := OrderLapsedChange{
@@ -146,25 +147,47 @@ func narrateLapsedOrder(w *World, o *Order, settled expirySettlement, at time.Ti
 		}).Fn(w); err != nil {
 			log.Printf("sim/order: append order_lapsed for %s (order %d): %v", party.DisplayName, o.ID, err)
 		}
+		payload := map[string]any{
+			"order_id":     uint64(o.ID),
+			"item":         string(o.Item),
+			"qty":          units,
+			"amount":       amount,
+			"refunded":     refunded,
+			"deposit":      deposit,
+			"forfeited":    forfeited,
+			"counterparty": counterpartyName,
+			"text":         narration,
+		}
+		stampLapseCounterpartyID(w, payload, counterparty)
 		w.AppendActionLogDurable(DurableActionLogRow{
-			ActorID:    party.ID,
-			OccurredAt: at,
-			ActionType: ActionTypeOrderLapsed,
-			Payload: map[string]any{
-				"order_id":     uint64(o.ID),
-				"item":         string(o.Item),
-				"qty":          units,
-				"amount":       amount,
-				"refunded":     refunded,
-				"deposit":      deposit,
-				"forfeited":    forfeited,
-				"counterparty": counterpartyName,
-				"text":         narration,
-			},
+			ActorID:     party.ID,
+			OccurredAt:  at,
+			ActionType:  ActionTypeOrderLapsed,
+			Payload:     payload,
 			SpeakerName: party.DisplayName,
 			Source:      "engine",
 		})
 	}
-	tell(seller, OrderRoleSeller, nameOf(buyer))
-	tell(buyer, OrderRoleBuyer, nameOf(seller))
+	tell(seller, OrderRoleSeller, buyer)
+	tell(buyer, OrderRoleBuyer, seller)
+}
+
+// stampLapseCounterpartyID puts the other party's actor id on an order_lapsed
+// or booking_lapsed payload (LLM-1097). The magistrates' paired read
+// (repo/pg loadDealingsBetweenSQL) finds a lapse row by this id, and by the
+// `counterparty` name for a row written before the id was stamped. A party who
+// is gone gets no id (and its name is "", so nothing matches). A visitor gets
+// no id either, because a visitor's id does not outlive the visit (the same
+// rule RecordPassiveSettlement follows). It gets `counterparty_visitor`
+// instead, so the paired read does not take the visitor's row for a resident
+// of the same name through the name fallback.
+func stampLapseCounterpartyID(w *World, payload map[string]any, counterparty *Actor) {
+	if counterparty == nil {
+		return
+	}
+	if isVisitorParty(w, counterparty.ID) {
+		payload["counterparty_visitor"] = true
+		return
+	}
+	payload["counterparty_actor_id"] = string(counterparty.ID)
 }

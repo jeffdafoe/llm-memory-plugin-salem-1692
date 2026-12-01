@@ -147,6 +147,16 @@ func TestOrderLapsed_ShortRefundStopsAtZero(t *testing.T) {
 		if p["amount"] != 6 || p["refunded"] != 2 || p["qty"] != 1 || p["item"] != "nail" || p["deposit"] != false || p["forfeited"] != false || p["counterparty"] != "Alice" {
 			t.Errorf("smith durable payload = %+v", p)
 		}
+		// LLM-1097: the other party's id, which the magistrates' paired read matches on.
+		if p["counterparty_actor_id"] != "alice" {
+			t.Errorf("smith durable counterparty_actor_id = %v, want alice", p["counterparty_actor_id"])
+		}
+		if _, ok := p["counterparty_visitor"]; ok {
+			t.Errorf("smith durable payload marks a resident buyer as a visitor: %+v", p)
+		}
+	}
+	if rows := sink.lapsed("alice"); len(rows) != 1 || rows[0].Payload["counterparty_actor_id"] != "smith" {
+		t.Errorf("alice durable order_lapsed = %+v, want one row with counterparty_actor_id smith", rows)
 	}
 
 	if _, err := w.Send(sim.EvaluateOrderSweep(commissionExpiry(at).Add(time.Hour))); err != nil {
@@ -269,6 +279,14 @@ func TestOrderLapsed_SellerGoneStillTellsTheBuyer(t *testing.T) {
 	requireOneLapse(t, w, sink, "alice", sim.OrderLapsedBuyerNarration("", "1 nail", 6, 6, false, false))
 	if n := len(sink.lapsed("smith")); n != 0 {
 		t.Errorf("durable rows for the absent seller = %d, want 0", n)
+	}
+	// A gone seller has no id to stamp (LLM-1097).
+	rows := sink.lapsed("alice")
+	if len(rows) != 1 {
+		t.Fatalf("alice durable order_lapsed rows = %d, want 1", len(rows))
+	}
+	if v, ok := rows[0].Payload["counterparty_actor_id"]; ok {
+		t.Errorf("alice durable counterparty_actor_id = %v, want none for a gone seller", v)
 	}
 }
 
@@ -444,7 +462,7 @@ func TestOrderLapsed_ShortDepositRefundFact(t *testing.T) {
 func TestOrderLapsed_ShortRefundRestoresVisitorBudgetByWhatCameBack(t *testing.T) {
 	w, stop := buildCommissionWorld(t, produceNail(), nil, 50, nil)
 	defer stop()
-	withLapseSink(t, w)
+	sink := withLapseSink(t, w)
 	at := time.Now().UTC()
 	commissionOfferWithDeposit(t, w, 1, "nail", 1, 15, 5, at)
 	if _, err := w.Send(sim.AcceptPay("smith", 1, at)); err != nil {
@@ -468,6 +486,18 @@ func TestOrderLapsed_ShortRefundRestoresVisitorBudgetByWhatCameBack(t *testing.T
 	mustSend(t, w, func(world *sim.World) { budget = world.Actors["alice"].VisitorState.SpendBudget })
 	if budget != 12 {
 		t.Errorf("alice spend budget = %d, want 12 (restored by the 2 that came back, not the 5 owed)", budget)
+	}
+	// LLM-1097: a visitor's id does not outlive the visit, so the seller's row
+	// names the visitor buyer by name only.
+	rows := sink.lapsed("smith")
+	if len(rows) != 1 || rows[0].Payload["counterparty"] != "Alice" {
+		t.Fatalf("smith durable order_lapsed = %+v, want one row naming Alice", rows)
+	}
+	if v, ok := rows[0].Payload["counterparty_actor_id"]; ok {
+		t.Errorf("smith durable counterparty_actor_id = %v, want none for a visitor buyer", v)
+	}
+	if rows[0].Payload["counterparty_visitor"] != true {
+		t.Errorf("smith durable counterparty_visitor = %v, want true for a visitor buyer", rows[0].Payload["counterparty_visitor"])
 	}
 }
 
