@@ -2112,6 +2112,13 @@ type NeedRedirectView struct {
 	// empty for Consume.
 	TargetLabel string
 	TargetID    string
+
+	// BridgeToMeal copies SatiationNeedView.BridgeToMeal for the need this
+	// redirect resolves (LLM-1058). Under the LLM-307 meal bridge the actor holds a
+	// snack and may stand at a snack source, so the coda must not open with "there
+	// is nothing to eat here": it says the snack won't fill the actor instead.
+	// Never set on a Consume redirect (the bridge skips consume-what-you-carry).
+	BridgeToMeal bool
 }
 
 // HuddleMember is one co-huddle peer's identity slice for the

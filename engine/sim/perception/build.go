@@ -3486,7 +3486,7 @@ func needRedirectFor(nv SatiationNeedView, coins int) *NeedRedirectView {
 			// Here sorts first in FreeSources, so no farther source is skipped.
 			return nil
 		}
-		return &NeedRedirectView{Kind: NeedRedirectFree, Verb: nv.Verb, TargetLabel: fs.Label, TargetID: string(fs.ObjectID)}
+		return &NeedRedirectView{Kind: NeedRedirectFree, Verb: nv.Verb, TargetLabel: fs.Label, TargetID: string(fs.ObjectID), BridgeToMeal: nv.BridgeToMeal}
 	}
 	for _, v := range nv.Vendors {
 		if v.OutOfStock {
@@ -3498,7 +3498,7 @@ func needRedirectFor(nv SatiationNeedView, coins int) *NeedRedirectView {
 		if nv.BridgeToMeal && !isMealClassSatisfier(v.Magnitude) {
 			continue // under a meal bridge, only a meal-class vendor resolves the need
 		}
-		return &NeedRedirectView{Kind: NeedRedirectBuy, Verb: nv.Verb, ItemLabel: v.ItemLabel, TargetLabel: v.StructureLabel, TargetID: string(v.StructureID)}
+		return &NeedRedirectView{Kind: NeedRedirectBuy, Verb: nv.Verb, ItemLabel: v.ItemLabel, TargetLabel: v.StructureLabel, TargetID: string(v.StructureID), BridgeToMeal: nv.BridgeToMeal}
 	}
 	return nil
 }

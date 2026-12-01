@@ -806,11 +806,33 @@ func renderNeedRedirect(v NeedRedirectView) string {
 		return fmt.Sprintf("You and the others here keep saying the same thing, but you already carry %s. Don't talk it over again — consume it now to %s.\n",
 			sanitizeInline(v.ItemLabel), v.Verb)
 	case NeedRedirectBuy:
-		return fmt.Sprintf("You and the others here keep saying the same thing, but there is nothing to %s here. Don't talk it over again — go to %s (destination: %s) now and buy %s to %s.\n",
-			v.Verb, sanitizeInline(v.TargetLabel), sanitizeInline(v.TargetID), sanitizeInline(v.ItemLabel), v.Verb)
+		return fmt.Sprintf("You and the others here keep saying the same thing, but %s. Don't talk it over again — go to %s (destination: %s) now and buy %s to %s.\n",
+			needRedirectReason(v), sanitizeInline(v.TargetLabel), sanitizeInline(v.TargetID), sanitizeInline(v.ItemLabel), v.Verb)
 	default: // NeedRedirectFree
-		return fmt.Sprintf("You and the others here keep saying the same thing, but there is nothing to %s here. Don't talk it over again — go to %s (destination: %s) now and %s.\n",
-			v.Verb, sanitizeInline(v.TargetLabel), sanitizeInline(v.TargetID), v.Verb)
+		return fmt.Sprintf("You and the others here keep saying the same thing, but %s. Don't talk it over again — go to %s (destination: %s) now and %s.\n",
+			needRedirectReason(v), sanitizeInline(v.TargetLabel), sanitizeInline(v.TargetID), v.Verb)
+	}
+}
+
+// needRedirectReason is the clause that says why a walk redirect sends the actor
+// away. Outside the meal bridge it is the LLM-176 absence claim ("there is
+// nothing to eat here"), which contradicts an imaginary larder the huddle has
+// agreed on. Under the LLM-307 meal bridge (LLM-1058) the absence claim is false:
+// the actor carries a snack and may stand at a snack source, and the eat/drink
+// section above already lists them. So the clause says the snack won't fill the
+// actor, in the same words as the section's bridging line (satiationBridgeLine).
+// A verb with no authored bridge wording keeps a neutral "won't be enough".
+func needRedirectReason(v NeedRedirectView) string {
+	if !v.BridgeToMeal {
+		return fmt.Sprintf("there is nothing to %s here", v.Verb)
+	}
+	switch v.Verb {
+	case "eat":
+		return "a nibble won't quiet this hunger"
+	case "drink":
+		return "a sip won't slake this thirst"
+	default:
+		return "what you have here won't be enough"
 	}
 }
 
