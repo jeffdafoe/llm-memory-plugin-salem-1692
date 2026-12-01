@@ -138,26 +138,78 @@ func TestBuildNeedRedirect_HereSourceYieldsToNextNeed(t *testing.T) {
 	}
 }
 
+// TestNeedRedirectForCarriesBridgeFlag (LLM-1058): a walk redirect copies the
+// need's BridgeToMeal, so the render can drop the absence claim. The ticket's
+// case: a carried snack, a snack source the actor stands at, and a meal source
+// farther off. The redirect names the meal source and carries the flag; a
+// non-bridge redirect does not.
+func TestNeedRedirectForCarriesBridgeFlag(t *testing.T) {
+	snack := []OwnStockItem{{Label: "raspberries", Magnitude: 2}}
+	hereNibble := SatiationFreeSource{Label: "Raspberry Bush", ObjectID: "bush_here", Magnitude: 2, Here: true}
+	mealFree := SatiationFreeSource{Label: "Orchard", ObjectID: "orchard", Magnitude: 8}
+	mealVendor := SatiationVendor{StructureLabel: "Tavern", StructureID: "tav", ItemLabel: "stew", costCoins: 2, Magnitude: 8}
+
+	cases := []struct {
+		name       string
+		nv         SatiationNeedView
+		wantKind   NeedRedirectKind
+		wantID     string
+		wantBridge bool
+	}{
+		{"bridge free: snack held, snack here, meal source farther", SatiationNeedView{Need: "hunger", Verb: "eat", OwnStock: snack, FreeSources: []SatiationFreeSource{hereNibble, mealFree}, BridgeToMeal: true}, NeedRedirectFree, "orchard", true},
+		{"bridge buy: snack held, snack here, meal vendor", SatiationNeedView{Need: "hunger", Verb: "eat", OwnStock: snack, FreeSources: []SatiationFreeSource{hereNibble}, Vendors: []SatiationVendor{mealVendor}, BridgeToMeal: true}, NeedRedirectBuy, "tav", true},
+		{"no bridge free", SatiationNeedView{Need: "hunger", Verb: "eat", FreeSources: []SatiationFreeSource{mealFree}}, NeedRedirectFree, "orchard", false},
+		{"no bridge buy", SatiationNeedView{Need: "hunger", Verb: "eat", Vendors: []SatiationVendor{mealVendor}}, NeedRedirectBuy, "tav", false},
+	}
+	for _, c := range cases {
+		got := needRedirectFor(c.nv, 5)
+		if got == nil {
+			t.Errorf("%s: want %s redirect to %s, got nil", c.name, c.wantKind, c.wantID)
+			continue
+		}
+		if got.Kind != c.wantKind || got.TargetID != c.wantID {
+			t.Errorf("%s: got %s to %q, want %s to %q", c.name, got.Kind, got.TargetID, c.wantKind, c.wantID)
+		}
+		if got.BridgeToMeal != c.wantBridge {
+			t.Errorf("%s: BridgeToMeal = %v, want %v", c.name, got.BridgeToMeal, c.wantBridge)
+		}
+	}
+}
+
 // TestRenderNeedRedirect pins the three rendered imperatives, including the inline
-// structure_id move_to handle and the need-agnostic verb.
+// structure_id move_to handle and the need-agnostic verb. LLM-1058: under the meal
+// bridge the walk redirects say the snack won't fill the actor, and make no
+// absence claim; outside the bridge the LLM-176 absence clause is unchanged.
 func TestRenderNeedRedirect(t *testing.T) {
 	cases := []struct {
-		name string
-		v    NeedRedirectView
-		want []string
+		name    string
+		v       NeedRedirectView
+		want    []string
+		notWant []string
 	}{
 		{"consume", NeedRedirectView{Kind: NeedRedirectConsume, Verb: "eat", ItemLabel: "bread"},
-			[]string{"you already carry bread", "consume it now to eat"}},
+			[]string{"you already carry bread", "consume it now to eat"}, nil},
 		{"free", NeedRedirectView{Kind: NeedRedirectFree, Verb: "eat", TargetLabel: "Raspberry Bush", TargetID: "wild_bush"},
-			[]string{"nothing to eat here", "go to Raspberry Bush (destination: wild_bush) now and eat"}},
+			[]string{"but there is nothing to eat here.", "go to Raspberry Bush (destination: wild_bush) now and eat"}, nil},
 		{"buy", NeedRedirectView{Kind: NeedRedirectBuy, Verb: "drink", ItemLabel: "a tankard of ale", TargetLabel: "Blacksmith", TargetID: "smith"},
-			[]string{"nothing to drink here", "go to Blacksmith (destination: smith) now and buy a tankard of ale to drink"}},
+			[]string{"but there is nothing to drink here.", "go to Blacksmith (destination: smith) now and buy a tankard of ale to drink"}, nil},
+		{"bridge free eat", NeedRedirectView{Kind: NeedRedirectFree, Verb: "eat", TargetLabel: "Orchard", TargetID: "orchard", BridgeToMeal: true},
+			[]string{"but a nibble won't quiet this hunger.", "go to Orchard (destination: orchard) now and eat"}, []string{"nothing to eat here"}},
+		{"bridge buy eat", NeedRedirectView{Kind: NeedRedirectBuy, Verb: "eat", ItemLabel: "a wedge of cheese", TargetLabel: "General Store", TargetID: "general_store", BridgeToMeal: true},
+			[]string{"but a nibble won't quiet this hunger.", "go to General Store (destination: general_store) now and buy a wedge of cheese to eat"}, []string{"nothing to eat here"}},
+		{"bridge buy drink", NeedRedirectView{Kind: NeedRedirectBuy, Verb: "drink", ItemLabel: "a tankard of ale", TargetLabel: "Tavern", TargetID: "tav", BridgeToMeal: true},
+			[]string{"but a sip won't slake this thirst.", "go to Tavern (destination: tav) now and buy a tankard of ale to drink"}, []string{"nothing to drink here"}},
 	}
 	for _, c := range cases {
 		got := renderNeedRedirect(c.v)
 		for _, w := range c.want {
 			if !strings.Contains(got, w) {
 				t.Errorf("%s: render = %q, missing %q", c.name, got, w)
+			}
+		}
+		for _, nw := range c.notWant {
+			if strings.Contains(got, nw) {
+				t.Errorf("%s: render = %q, must not contain %q", c.name, got, nw)
 			}
 		}
 	}
@@ -296,4 +348,69 @@ func TestGoldensNeedRedirectNeverConsumesBridgedSnack(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestGoldensNeedRedirectNoAbsenceClaimBesideFood is the LLM-1058 cross-scenario
+// invariant: the loop coda never says "there is nothing to <verb> here" while the
+// eat/drink section, for the same verb, lists food the actor carries or a free
+// source the actor stands at. The section and the coda render in one prompt, so
+// that claim would contradict the section it sits under. Only the coda line is
+// checked (the line that carries the loop-coda opening), so other prose in the
+// prompt cannot trip it. The vacuity guard requires the ticket's case to stay in
+// the matrix: snack_looper_at_bush_redirected_to_meal must build a walk redirect
+// beside BOTH carried stock and a source the actor stands at, and render a coda.
+func TestGoldensNeedRedirectNoAbsenceClaimBesideFood(t *testing.T) {
+	const ticketScenario = "snack_looper_at_bush_redirected_to_meal"
+	var exercised bool
+	for _, sc := range perceptionScenarios {
+		snap, actorID, warrants := sc.build()
+		p := Build(snap, actorID, warrants)
+		if p.NeedRedirect == nil || p.NeedRedirect.Kind == NeedRedirectConsume || p.Satiation == nil {
+			continue
+		}
+		verb := p.NeedRedirect.Verb
+		var carried, sourceHere bool
+		for _, n := range p.Satiation.Needs {
+			if n.Verb != verb {
+				continue
+			}
+			if len(n.OwnStock) > 0 {
+				carried = true
+			}
+			for _, fs := range n.FreeSources {
+				if fs.Here {
+					sourceHere = true
+				}
+			}
+		}
+		if !carried && !sourceHere {
+			continue
+		}
+		coda := loopCodaLine(renderScenario(sc))
+		if coda == "" {
+			t.Errorf("scenario %q: a walk redirect was built but no loop coda line rendered", sc.name)
+			continue
+		}
+		claim := "nothing to " + verb + " here"
+		if strings.Contains(coda, claim) {
+			t.Errorf("scenario %q: the eat/drink section lists food carried or a source here for %q, but the loop coda says %q:\n%s", sc.name, verb, claim, coda)
+		}
+		if sc.name == ticketScenario && carried && sourceHere {
+			exercised = true
+		}
+	}
+	if !exercised {
+		t.Errorf("scenario %q no longer builds a walk redirect beside both carried food and a source the actor stands at — restore it", ticketScenario)
+	}
+}
+
+// loopCodaLine returns the rendered loop-coda line (renderNeedRedirect's output,
+// which always opens with the looping sentence), or "" when the prompt has none.
+func loopCodaLine(prompt string) string {
+	for _, line := range strings.Split(prompt, "\n") {
+		if strings.HasPrefix(line, "You and the others here keep saying the same thing") {
+			return line
+		}
+	}
+	return ""
 }

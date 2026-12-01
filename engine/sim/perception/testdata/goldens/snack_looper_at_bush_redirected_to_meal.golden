@@ -1,0 +1,24 @@
+# Your turn
+
+## Since your last turn
+(nothing specific — this is a routine check-in)
+
+
+## You
+You feel peckish.
+Coins in your purse: 59.
+You are carrying: raspberries (x3).
+
+## Around you
+You are outdoors, with the farmer.
+You're at Raspberry Bush — you can gather raspberries here.
+
+## What you can eat or drink
+You have Raspberries (a nibble) on hand — consume to eat.
+A nibble won't quiet this hunger, though — for a real meal, see the options below.
+Free to eat nearby:
+- Raspberry Bush — a nibble, free — you are at the Raspberry Bush now; no need to walk.
+Nearby to buy (hunger):
+- General Store — buy a wedge of cheese (a good meal), ask the seller, to eat there (destination: general_store)
+
+You and the others here keep saying the same thing, but a nibble won't quiet this hunger. Don't talk it over again — go to General Store (destination: general_store) now and buy a wedge of cheese to eat.

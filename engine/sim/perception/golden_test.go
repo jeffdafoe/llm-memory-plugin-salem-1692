@@ -2770,6 +2770,16 @@ var perceptionScenarios = []perceptionScenario{
 		build: snackLooperRedirectedToMeal,
 	},
 	{
+		name: "snack_looper_at_bush_redirected_to_meal",
+		summary: "LLM-1058: the same snack-loop looper (Ezekiel, mild hunger, only raspberries, looping huddle with Grace), " +
+			"but he also stands on the pin of a stocked Raspberry Bush. The eat/drink section lists the bush 'you are at the " +
+			"Raspberry Bush now; no need to walk' and bridges to the cheese seller. The golden pins that the loop coda still " +
+			"points at the General Store meal, but opens with 'a nibble won't quiet this hunger' in place of the old 'there is " +
+			"nothing to eat here', which was false beside food he holds and a bush he stands at. Matrix guard: " +
+			"TestGoldensNeedRedirectNoAbsenceClaimBesideFood.",
+		build: snackLooperAtBushRedirectedToMeal,
+	},
+	{
 		name: "smith_choosing_at_forge",
 		summary: "A multi-output producer (Ezekiel the blacksmith: skillet + nail) stands IDLE at his own forge on " +
 			"shift — nothing in the works, the state the production-choice warrant fires on (LLM-116, redesigned LLM-319). " +
@@ -11896,6 +11906,33 @@ func snackLooperRedirectedToMeal() (*sim.Snapshot, sim.ActorID, []sim.WarrantMet
 		},
 	}
 	return snap, ezekielID, nil
+}
+
+// snackLooperAtBushRedirectedToMeal is the LLM-1058 fixture: snackLooperRedirectedToMeal
+// with Ezekiel standing on the pin of a stocked, pick-and-eat Raspberry Bush (the
+// LLM-1048 Here source). Under the meal bridge the bush is a snack source, so the
+// coda still skips it for the cheese seller; the change is only the coda's opening
+// clause. Grace stays on the next tile so the huddle is unchanged.
+func snackLooperAtBushRedirectedToMeal() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	snap, ezekielID, warrants := snackLooperRedirectedToMeal()
+	zero := 0
+	bushPos := sim.WorldPos{X: 100, Y: 100}
+	ezekiel := snap.Actors[ezekielID]
+	ezekiel.Pos = bushPos.Tile()
+	snap.Actors["grace"].Pos = sim.TilePos{X: ezekiel.Pos.X + 1, Y: ezekiel.Pos.Y}
+	snap.VillageObjects = map[sim.VillageObjectID]*sim.VillageObject{
+		"wild_bush": {
+			ID:            "wild_bush",
+			DisplayName:   "Raspberry Bush",
+			Pos:           bushPos,
+			LoiterOffsetX: &zero,
+			LoiterOffsetY: &zero,
+			Refreshes: []*sim.ObjectRefresh{
+				{Attribute: "hunger", Amount: -2, GatherItem: "raspberries", AvailableQuantity: intp(3)},
+			},
+		},
+	}
+	return snap, ezekielID, warrants
 }
 
 // grazingProducerScenario builds the LLM-134 fixture: Moses James, a carrot
