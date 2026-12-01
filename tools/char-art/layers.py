@@ -238,6 +238,64 @@ def waistcoat(pose):
     return R.finish(c.img, R.SLOTS["c3"] + [R.OUTLINE], R.darkest("c3"))
 
 
+def apron(pose):
+    """A linen apron (c4) tied at the waist over the skirt or breeches and
+    the foot of a bodice or waistcoat, hanging in front to just below the
+    knees. From behind only its band and the tie show."""
+    c = R.Canvas()
+    j = pose.j
+    p = j["pelvis"]
+    ramp = R.ramp3("c4")
+    curved = R.curved(pose)
+    top = p[1] - 1.6
+    band = R.Canvas.mask()
+    R.poly(band, [(0, top), (R.CELL, top), (R.CELL, top + 1.6), (0, top + 1.6)])
+    if pose.facing == "north":
+        # The band round the back of the waist, and a small bow at its middle.
+        waist = ImageChops.multiply(R.grow(R.shape(pose, "torso", 1.2), 0.2), band)
+        bow = R.Canvas.mask()
+        R.ellipse(bow, p[0] - 1.6, top + 0.8, 1.6, 1.2)
+        R.ellipse(bow, p[0] + 1.6, top + 0.8, 1.6, 1.2)
+        R.poly(bow, [(p[0] - 0.6, top + 1.0), (p[0] + 0.6, top + 1.0), (p[0] + 1.4, top + 4.4), (p[0] - 1.4, top + 4.4)])
+        c.fill(waist, ramp, 1.0, 0.6)
+        c.fill(ImageChops.subtract(bow, R.nearer_cover(pose, "torso")), ramp, 0.8, 0.6)
+        return R.finish(c.img, R.SLOTS["c4"] + [R.OUTLINE], R.darkest("c4"))
+    knees = [j["kn_l"], j["kn_r"]]
+    hem_y = max(k[1] for k in knees) + 3.4
+    if pose.facing == "south":
+        hw = 5.6 + 1.4 * curved
+        pts = [(p[0] - hw, top), (p[0] + hw, top)]
+        for k in knees:
+            pts += [(k[0] - 3.6, hem_y), (k[0] + 3.6, hem_y)]
+        pts += [(p[0] - hw - 1.0, hem_y), (p[0] + hw + 1.0, hem_y)]
+    else:
+        # Facing east: hung from the front of the waist, over the leading
+        # knee; the band runs back round the waist.
+        front = max(k[0] for k in knees)
+        x0 = p[0] - 0.6
+        pts = [(x0, top), (p[0] + 4.6 + 0.6 * curved, top), (front + 4.2, hem_y), (x0 - 0.6, hem_y)]
+    m = R.Canvas.mask()
+    R.poly(m, R.hull(pts))
+    # Cut by the arms and hands nearer than the hips (never by the legs it
+    # covers), as the skirt is.
+    d = R.depth(pose, "pelvis")
+    cover = R.Canvas.mask()
+    for other in R.PARTS:
+        if other not in LEG_PARTS and other not in ("torso", "pelvis") and R.depth(pose, other) > d:
+            cover = ImageChops.lighter(cover, R.shape(pose, other, 1.6))
+    m = ImageChops.subtract(m, cover)
+    c.fill(m, ramp, 1.8, 1.0)
+    # The waistband: a darker strip across the top, round the waist.
+    waist = ImageChops.subtract(ImageChops.multiply(R.grow(R.shape(pose, "torso", 1.2), 0.2), band), cover)
+    c.img.paste(ramp[2] + (255,), (0, 0), waist)
+    if pose.facing == "south":
+        # One soft fold down the middle.
+        fold = R.Canvas.mask()
+        R.poly(fold, [(p[0] - 0.4, top + 4.0), (p[0] + 0.6, top + 4.0), (p[0] + 0.8, hem_y - 1.0), (p[0] - 0.2, hem_y - 1.0)])
+        c.img.paste(ramp[2] + (255,), (0, 0), ImageChops.multiply(fold, m))
+    return R.finish(c.img, R.SLOTS["c4"] + [R.OUTLINE], R.darkest("c4"))
+
+
 def breeches(pose):
     c = R.Canvas()
     # The thighs, ending just below the knee.
@@ -416,8 +474,8 @@ def cuffed_boots(pose):
 ORDER = ([("cloak_back", _O.cloak_back), ("body", body), ("stockings", stockings), ("shoes", shoes),
           ("buckled_shoes", buckled_shoes), ("breeches", breeches), ("boots", boots),
           ("cuffed_boots", cuffed_boots), ("shirt", shirt), ("belt", belt), ("skirt", skirt), ("bodice", bodice),
-          ("waistcoat", waistcoat), ("cloak", _O.cloak), ("cape", _O.cape), ("neckerchief", neckerchief),
-          ("gloves", gloves), ("hair", hair_collar)]
+          ("waistcoat", waistcoat), ("apron", apron), ("cloak", _O.cloak), ("cape", _O.cape),
+          ("neckerchief", neckerchief), ("gloves", gloves), ("beard", _H.beard), ("hair", hair_collar)]
          + [(name, _H.layer(style)) for name, style in _H.STYLES]
          + [("coif", _A.coif), ("spectacles", _A.spectacles)]
          + _T.STYLES)

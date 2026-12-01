@@ -190,6 +190,86 @@ def long(pose):
     return m
 
 
+def balding(pose):
+    """Bald on top, with a fringe of hair left round the sides and the back
+    of the head at ear level: an older man's hair."""
+    h = pose.j["head"]
+    m = R.Canvas.mask()
+    if pose.facing == "south":
+        # Only the sides show from the front: a patch over each ear.
+        for k in (-1, 1):
+            # Inside the head's own outline, so it hugs the skull.
+            R.poly(m, [(h[0] + k * 9.4, h[1] - 2.4), (h[0] + k * 7.6, h[1] - 3.2), (h[0] + k * 7.6, h[1] + 4.4),
+                       (h[0] + k * 9.0, h[1] + 4.8)])
+        m = ImageChops.subtract(m, _face_south(h, 3.0, 7.6, 8.0))
+    elif pose.facing == "north":
+        R.ellipse(m, h[0], h[1] - 0.5, 10.4, 10.4)
+        R.poly(m, [(h[0] - 10.2, h[1]), (h[0] + 10.2, h[1]), (h[0] + 9.2, h[1] + 7.0), (h[0] - 9.2, h[1] + 7.0)])
+        # The bare crown: its lower edge dips in the middle of the back of
+        # the head and rises toward the ears.
+        crown = R.Canvas.mask()
+        R.ellipse(crown, h[0], h[1] - 6.4, 11.4, 9.2)
+        m = ImageChops.subtract(m, crown)
+    else:
+        R.poly(m, [(h[0] - 10.0, h[1] - 1.6), (h[0] + 0.6, h[1] - 2.2), (h[0] + 0.6, h[1] + 4.2), (h[0] - 8.6, h[1] + 6.4)])
+        crown = R.Canvas.mask()
+        # Higher at the back of the head, down to the ear at the front.
+        R.ellipse(crown, h[0] + 1.5, h[1] - 7.0, 11.0, 8.2)
+        m = ImageChops.subtract(m, crown)
+        m = ImageChops.subtract(m, _face_east(h, 3.4, 5.4, 7.0))
+    skull = R.Canvas.mask()
+    if pose.facing == "east":
+        R.ellipse(skull, h[0] - 0.4, h[1], 9.6, 10.6)
+    else:
+        R.ellipse(skull, h[0], h[1] - 0.2, 10.2, 10.8)
+    return ImageChops.multiply(m, skull)
+
+
+def beard_mask(pose):
+    """A full beard: from the sideburns down over the jaw and chin, and a
+    little below the chin; below the eyes, and nothing seen from behind."""
+    h = pose.j["head"]
+    m = R.Canvas.mask()
+    if pose.facing == "north":
+        return m
+    if pose.facing == "south":
+        R.ellipse(m, h[0], h[1], 9.4, 10.0)
+        R.ellipse(m, h[0], h[1] + 8.4, 4.6, 3.4)           # below the chin
+        # Its top edge: high at the sideburns, down over the cheeks to the
+        # moustache under the nose.
+        top = R.Canvas.mask()
+        R.poly(top, [(0, 0), (R.CELL, 0), (R.CELL, h[1] + 0.4), (h[0] + 9.6, h[1] + 0.4), (h[0] + 6.6, h[1] + 4.6),
+                     (h[0] + 2.6, h[1] + 5.6), (h[0] - 2.6, h[1] + 5.6), (h[0] - 6.6, h[1] + 4.6),
+                     (h[0] - 9.6, h[1] + 0.4), (0, h[1] + 0.4)])
+        m = ImageChops.subtract(m, top)
+        # Clear of the eyes, whatever the edge does near them.
+        eyes = R.Canvas.mask()
+        R.poly(eyes, [(h[0] - 6.6, h[1] - 1.0), (h[0] + 6.6, h[1] - 1.0), (h[0] + 6.6, h[1] + 3.0), (h[0] - 6.6, h[1] + 3.0)])
+        m = ImageChops.subtract(m, eyes)
+    else:
+        R.ellipse(m, h[0], h[1], 8.8, 10.0)
+        R.ellipse(m, h[0] + 4.0, h[1] + 8.6, 3.6, 3.2)     # below the chin
+        # Only the jaw, from the ear forward, below a line from the sideburn
+        # down to the upper lip.
+        top = R.Canvas.mask()
+        R.poly(top, [(0, 0), (R.CELL, 0), (R.CELL, h[1] + 5.4), (h[0] + 9.6, h[1] + 5.4), (h[0] + 3.0, h[1] + 4.0),
+                     (h[0] + 0.8, h[1] + 0.4), (h[0] - 1.6, h[1] + 0.4), (h[0] - 1.6, R.CELL), (0, R.CELL)])
+        m = ImageChops.subtract(m, top)
+        eye = R.Canvas.mask()
+        R.poly(eye, [(h[0] + 3.0, h[1] - 1.0), (h[0] + 7.0, h[1] - 1.0), (h[0] + 7.0, h[1] + 3.0), (h[0] + 3.0, h[1] + 3.0)])
+        m = ImageChops.subtract(m, eye)
+    return m
+
+
+def beard(pose):
+    """The beard layer, in the hair ramp: over the body, the collar and any
+    neckerchief, cut where a hand or a held mug is nearer than the head."""
+    c = R.Canvas()
+    m = ImageChops.subtract(beard_mask(pose), R.nearer_cover(pose, "head"))
+    c.fill(m, R.ramp3("hair"), 1.8, 1.0)
+    return R.finish(c.img, R.SLOTS["hair"] + [R.OUTLINE], R.darkest("hair"))
+
+
 def layer(style):
     """The layer function for a style: the mask painted in the hair ramp,
     shrunk and outlined like layers.hair_collar."""
@@ -211,4 +291,4 @@ def layer(style):
 
 
 STYLES = [("hair_cropped", cropped), ("hair_bushy", bushy), ("hair_bound", bound), ("hair_bob", bob),
-          ("hair_bob_fringe", bob_fringe), ("hair_long", long)]
+          ("hair_bob_fringe", bob_fringe), ("hair_long", long), ("hair_balding", balding)]
