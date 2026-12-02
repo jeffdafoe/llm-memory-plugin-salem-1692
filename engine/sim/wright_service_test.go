@@ -436,6 +436,7 @@ func TestWrightOrder_LapseRefundsDeposit(t *testing.T) {
 	w, done := buildWrightWorld(t)
 	defer done()
 	id := bookWrightJob(t, w, "equipment_service", 10, 4)
+	sink := withLapseSink(t, w)
 	if _, err := w.Send(sim.EvaluateOrderSweep(time.Now().UTC().Add(25 * time.Hour))); err != nil {
 		t.Fatalf("sweep: %v", err)
 	}
@@ -447,6 +448,26 @@ func TestWrightOrder_LapseRefundsDeposit(t *testing.T) {
 	}
 	if got := coinsOf(t, w, "lewis"); got != 0 {
 		t.Errorf("lewis coins = %d, want 0", got)
+	}
+	// LLM-1101: the rows carry what the court's third-person line needs: the
+	// role, the business as the lot, and the service marker.
+	requireServiceLapseRows(t, sink, false)
+}
+
+// requireServiceLapseRows checks both parties' order_lapsed rows of a wright
+// service lapse at the Blacksmith (lewis the wright, ezekiel the owner).
+func requireServiceLapseRows(t *testing.T, sink *lapseSink, notNeeded bool) {
+	t.Helper()
+	for id, role := range map[sim.ActorID]string{"lewis": sim.OrderRoleSeller, "ezekiel": sim.OrderRoleBuyer} {
+		rows := sink.lapsed(id)
+		if len(rows) != 1 {
+			t.Fatalf("%s order_lapsed rows = %+v, want one", id, rows)
+		}
+		p := rows[0].Payload
+		if p["role"] != role || p["lot"] != "the Blacksmith" || p["service"] != true || p["not_needed"] != notNeeded {
+			t.Errorf("%s payload role / lot / service / not_needed = %v / %v / %v / %v, want %s / the Blacksmith / true / %v",
+				id, p["role"], p["lot"], p["service"], p["not_needed"], role, notNeeded)
+		}
 	}
 }
 
@@ -474,6 +495,7 @@ func TestWrightOrder_OwnerSelfRepairClosesOrder(t *testing.T) {
 	w, done := buildWrightWorld(t)
 	defer done()
 	id := bookWrightJob(t, w, sim.BusinessRepairKind, 16, 0)
+	sink := withLapseSink(t, w)
 	mustSend(t, w, func(world *sim.World) {
 		world.VillageObjects["stall"].Wear = 300 // degraded: the owner may mend it himself
 		world.Actors["ezekiel"].Inventory[sim.NailItemKind] = 5
@@ -489,6 +511,8 @@ func TestWrightOrder_OwnerSelfRepairClosesOrder(t *testing.T) {
 	if got := coinsOf(t, w, "ezekiel"); got != 50 {
 		t.Errorf("ezekiel coins = %d, want 50 (the 16 came back)", got)
 	}
+	// LLM-1101: the work was no longer needed, and the rows say so.
+	requireServiceLapseRows(t, sink, true)
 }
 
 // Decision 2: between the repair and degrade thresholds, with a wright in the

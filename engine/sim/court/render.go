@@ -63,16 +63,81 @@ func renderOpening(info sim.CourtSessionInfo, bench string, now time.Time) strin
 }
 
 // renderEvents writes record rows as dated lines.
+//
+// A lapsed order or booking and an unpaid finished job leave one row per party
+// (LLM-1101), and both render to the same third-person line. A line already
+// written for the same event is dropped: shown twice, it reads as two lapses.
+// The event is the kind plus the order or job id, and the line must match too,
+// so an older row that fell back to its own text, or a different order with
+// the same words, keeps its line.
+//
+// A lapse line states what went back to the payer, so the seller's `refunded`
+// row for the same order (matched by order id, never by names or amounts) is
+// not shown as a second payment. A refund whose order has no lapse line in the
+// read keeps its own line.
 func renderEvents(events []sim.SimDayEvent, loc *time.Location) []string {
-	out := make([]string, 0, len(events))
+	// First pass: the orders whose lapse renders as a full third-person line.
+	stated := map[int]bool{}
 	for _, e := range events {
+		if lapseStatesRefund(e) {
+			stated[num(e.Payload, "order_id")] = true
+		}
+	}
+	out := make([]string, 0, len(events))
+	// struct{} values: the map is a set. The key pairs the event with its
+	// line, so each distinct line shows once per event.
+	shown := map[[2]string]struct{}{}
+	for _, e := range events {
+		if e.Kind == sim.ActionTypeRefunded {
+			if id := num(e.Payload, "order_id"); id > 0 && stated[id] {
+				continue
+			}
+		}
 		line := renderEvent(e)
 		if line == "" {
 			continue
 		}
+		if key := pairKey(e); key != "" {
+			k := [2]string{key, line}
+			if _, dup := shown[k]; dup {
+				continue
+			}
+			shown[k] = struct{}{}
+		}
 		out = append(out, e.At.In(loc).Format("Jan 2, 3:04 PM")+" — "+line)
 	}
 	return out
+}
+
+// lapseStatesRefund reports whether e is a lapse row with an order id whose
+// line is built from the payload (it has a role), and so says what went back.
+func lapseStatesRefund(e sim.SimDayEvent) bool {
+	if num(e.Payload, "order_id") <= 0 {
+		return false
+	}
+	switch e.Kind {
+	case sim.ActionTypeOrderLapsed:
+		return orderLapsedLine(e.Speaker, e.Payload) != ""
+	case sim.ActionTypeBookingLapsed:
+		return bookingLapsedLine(e.Speaker, e.Payload) != ""
+	}
+	return false
+}
+
+// pairKey names the event both parties' rows share: the kind and the order id
+// (a lapse) or the job id (an unpaid finish). "" for every other kind.
+func pairKey(e sim.SimDayEvent) string {
+	switch e.Kind {
+	case sim.ActionTypeOrderLapsed, sim.ActionTypeBookingLapsed:
+		if id := num(e.Payload, "order_id"); id > 0 {
+			return string(e.Kind) + ":" + strconv.Itoa(id)
+		}
+	case sim.ActionTypeLaborUnpaid:
+		if id := num(e.Payload, "labor_id"); id > 0 {
+			return string(e.Kind) + ":" + strconv.Itoa(id)
+		}
+	}
+	return ""
 }
 
 func renderEvent(e sim.SimDayEvent) string {
@@ -159,11 +224,183 @@ func renderEvent(e sim.SimDayEvent) string {
 		return fmt.Sprintf("%s brought a matter before the magistrates: %q", who, str(p, "complaint"))
 	case sim.ActionTypeRuled:
 		return fmt.Sprintf("%s heard the magistrates' ruling: %q", who, str(p, "words"))
+	case sim.ActionTypeReadNote:
+		// The text is the note's words, written by someone else (LLM-1101).
+		return fmt.Sprintf("%s read a note from %s: %q", who, orSomeone(str(p, "from")), str(p, "text"))
+	// The engine rows below carry a second-person `text` for the villager's own
+	// memory. The court reads a third-person line built from the payload instead
+	// (LLM-1101). A row too old to carry `role` returns "" here and falls
+	// through to the record fallback below.
+	case sim.ActionTypeOrderLapsed:
+		if line := orderLapsedLine(who, p); line != "" {
+			return line
+		}
+	case sim.ActionTypeBookingLapsed:
+		if line := bookingLapsedLine(who, p); line != "" {
+			return line
+		}
+	case sim.ActionTypeLaborUnpaid:
+		if line := laborUnpaidLine(who, p); line != "" {
+			return line
+		}
 	}
 	if t := str(p, "text"); t != "" {
+		// An engine row's text is written to the villager ("you"), so it is
+		// framed as that villager's record, not as the villager speaking.
+		if e.Source == "engine" {
+			return "From " + who + "'s record: " + t
+		}
 		return who + ": " + t
 	}
 	return ""
+}
+
+// pairNames orders the row's owner and its counterparty as (first, second) by
+// the owner's role: the owner is first when its role is firstRole, second when
+// it is secondRole. ok is false for any other role (an older row without one).
+// A counterparty who had left is written with an empty name; the fallback
+// names that side by its part in the dealing ("the seller").
+func pairNames(who string, p map[string]any, firstRole, secondRole, firstFallback, secondFallback string) (first, second string, ok bool) {
+	other := str(p, "counterparty")
+	switch str(p, "role") {
+	case firstRole:
+		first, second = who, other
+	case secondRole:
+		first, second = other, who
+	default:
+		return "", "", false
+	}
+	if first == "" {
+		first = firstFallback
+	}
+	if second == "" {
+		second = secondFallback
+	}
+	return first, second, true
+}
+
+// paidPhrase names what was paid up front: "the 6 coins paid" or, for a
+// commission or booking taken on a deposit, "the 5-coin deposit".
+func paidPhrase(p map[string]any) string {
+	if flag(p, "deposit") {
+		return fmt.Sprintf("the %d-coin deposit", num(p, "amount"))
+	}
+	return "the " + coins(num(p, "amount")) + " paid"
+}
+
+// refundClause ends a lapse line by what went back to the payer: all of it,
+// part of it, or none. It states the amount on record and not why the rest
+// stayed (the engine refunds what the payee's purse still holds).
+func refundClause(lead, payer string, p map[string]any) string {
+	paid := paidPhrase(p)
+	amount, refunded := num(p, "amount"), num(p, "refunded")
+	switch {
+	case refunded >= amount:
+		return fmt.Sprintf("%s, and %s went back to %s", lead, paid, payer)
+	case refunded > 0:
+		return fmt.Sprintf("%s. Only %s of %s went back to %s", lead, coins(refunded), paid, payer)
+	default:
+		return fmt.Sprintf("%s. None of %s went back to %s", lead, paid, payer)
+	}
+}
+
+// orderLapsedLine is the court's line for an order that ran out of time
+// undelivered, from either party's row (the two render the same).
+func orderLapsedLine(who string, p map[string]any) string {
+	if flag(p, "service") {
+		return serviceLapsedLine(who, p)
+	}
+	buyer, seller, ok := pairNames(who, p, sim.OrderRoleBuyer, sim.OrderRoleSeller, "the buyer", "the seller")
+	if !ok {
+		return ""
+	}
+	lot := str(p, "lot")
+	if lot == "" {
+		lot = qtyItem(p)
+	}
+	// The engine forfeits a deposit when the seller holds the goods at expiry and
+	// the buyer had not collected them (settleExpiredOrder). The line says that
+	// much and no more: the record does not show whether the buyer ever came.
+	if flag(p, "forfeited") {
+		return fmt.Sprintf("The %s %s ordered from %s was not collected before the order expired, so %s kept the %d-coin deposit", lot, buyer, seller, seller, num(p, "amount"))
+	}
+	lead := fmt.Sprintf("%s's order of %s from %s ran out of time before it was handed over", buyer, lot, seller)
+	return refundClause(lead, buyer, p)
+}
+
+// serviceLapsedLine is the court's line for a wright's service order that
+// closed undone (LLM-1092): the owner paid the wright for work on a business
+// (`lot`), and the order ran out of time or the work was no longer needed. A
+// service order is never forfeit, so it ends with the refund.
+func serviceLapsedLine(who string, p map[string]any) string {
+	owner, wright, ok := pairNames(who, p, sim.OrderRoleBuyer, sim.OrderRoleSeller, "the owner", "")
+	if !ok {
+		return ""
+	}
+	place := str(p, "lot")
+	if place == "" {
+		place = "the business"
+	}
+	if flag(p, "not_needed") {
+		paidTo := "the wright"
+		if wright != "" {
+			paidTo = wright
+		}
+		lead := fmt.Sprintf("The work %s paid %s for on %s was no longer needed", owner, paidTo, place)
+		return refundClause(lead, owner, p)
+	}
+	if wright == "" {
+		wright = "The wright"
+	}
+	lead := fmt.Sprintf("%s did not do the work %s paid for on %s in time", wright, owner, place)
+	return refundClause(lead, owner, p)
+}
+
+// bookingLapsedLine is the court's line for a room booked and never taken up.
+func bookingLapsedLine(who string, p map[string]any) string {
+	guest, keeper, ok := pairNames(who, p, sim.BookingRoleGuest, sim.BookingRoleKeeper, "a guest", "the keeper")
+	if !ok {
+		return ""
+	}
+	where := ""
+	if inn := str(p, "inn"); inn != "" {
+		where = " at " + inn
+	}
+	switch n := num(p, "nights"); {
+	case n == 1:
+		where += " for 1 night"
+	case n > 1:
+		where += fmt.Sprintf(" for %d nights", n)
+	}
+	lead := fmt.Sprintf("The room %s booked with %s%s was never taken up", guest, keeper, where)
+	// A booking lapse blames no one: the keeper checks the guest in with both
+	// present, so either side may be why the room stood empty.
+	if flag(p, "forfeited") {
+		return fmt.Sprintf("%s, so %s kept the %d-coin deposit", lead, keeper, num(p, "amount"))
+	}
+	return refundClause(lead, guest, p)
+}
+
+// laborUnpaidLine is the court's line for a finished job the employer could
+// not pay at the completion sweep.
+func laborUnpaidLine(who string, p map[string]any) string {
+	worker, employer, ok := pairNames(who, p, "worker", "employer", "a worker", "")
+	if !ok {
+		return ""
+	}
+	wage := coins(num(p, "amount"))
+	if goods := goodsList(p["reward_items"]); goods != "" {
+		if num(p, "amount") > 0 {
+			wage = goods + " and " + wage
+		} else {
+			wage = goods
+		}
+	}
+	if employer == "" {
+		// The employer had left before the sweep (only the worker's row exists).
+		return fmt.Sprintf("%s finished the work, but the employer had left, and the agreed wage of %s went unpaid", worker, wage)
+	}
+	return fmt.Sprintf("%s finished the work for %s, but %s could not pay the agreed wage of %s", worker, employer, employer, wage)
 }
 
 func withReason(line, reason string) string {
@@ -178,6 +415,12 @@ func str(p map[string]any, key string) string {
 		return strings.TrimSpace(v)
 	}
 	return ""
+}
+
+// flag reads a JSON boolean; anything else is false.
+func flag(p map[string]any, key string) bool {
+	v, _ := p[key].(bool)
+	return v
 }
 
 // num reads a JSON number (float64 after decode) or a numeric string.
