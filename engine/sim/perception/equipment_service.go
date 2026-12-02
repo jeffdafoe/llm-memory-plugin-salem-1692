@@ -183,14 +183,32 @@ type WrightCallService struct {
 	Gear string
 	// Overdue: equipment at the accrual cap.
 	Overdue bool
-	// MaterialCost is what the stone or nails for one job lately cost him;
-	// RecentRate what this work has lately brought him (0 with no coin sale on
-	// record); Ask the rate the cue tells him to name.
-	MaterialCost int
-	RecentRate   int
-	Ask          int
+	// WrightAsk is the figure the cue tells him to name, and how it was built
+	// (wrightServiceAsk). Embedded, so s.Ask and the other fields read directly
+	// off the service view.
+	WrightAsk
 	// MaterialWord names the material in the ask ("stone", "nails").
 	MaterialWord string
+}
+
+// WrightAsk is the cost-anchored ask for one job of a service (wrightServiceAsk).
+// Ask is 0 when the catalog gives no figure, and the cue then carries no ask.
+type WrightAsk struct {
+	// MaterialCost is what the stone or nails for one job cost: what he lately
+	// paid for them in coin, or their catalog retail when he has no coin
+	// purchase in the window (MaterialAtCatalog).
+	MaterialCost int
+	// RecentRate is what this work has lately brought him (0 with no coin sale
+	// in the window).
+	RecentRate int
+	// Ask is the rate the cue tells him to name.
+	Ask int
+	// MaterialAtCatalog: MaterialCost is the catalog retail, not a price he
+	// paid — the stone may be a gift or a barter. The cue must not say "cost you".
+	MaterialAtCatalog bool
+	// HoldsRate: his recent rate already covers the cost-based ask, so the ask
+	// is that rate, to be named again — with no "or more" (LLM-1107).
+	HoldsRate bool
 }
 
 // StartsEquipment reports whether the cue offers the service_equipment tool:
@@ -652,12 +670,12 @@ func buildWrightCall(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 			Overdue:      equipmentOverdue(best.obj.EquipmentUse, snap.EquipmentServiceDueThreshold),
 			MaterialWord: "stone",
 		}
-		s.MaterialCost, s.RecentRate, s.Ask = wrightServiceAsk(snap, actorID, sim.CapabilityEquipmentService)
+		s.WrightAsk = wrightServiceAsk(snap, actorID, sim.CapabilityEquipmentService)
 		v.Equipment = s
 	}
 	if best.repair {
 		s := &WrightCallService{MaterialWord: "nails"}
-		s.MaterialCost, s.RecentRate, s.Ask = wrightServiceAsk(snap, actorID, sim.CapabilityBusinessRepair)
+		s.WrightAsk = wrightServiceAsk(snap, actorID, sim.CapabilityBusinessRepair)
 		v.Repair = s
 	}
 	if !v.CoPresent {
@@ -669,7 +687,7 @@ func buildWrightCall(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 // wrightServiceAsk is the cost-anchored ask for one job of a service (LLM-984,
 // generalized to both services in LLM-1092): what the stone or nails for it
 // lately cost the wright, what the work has lately brought him, and the rate he
-// should name. All three are 0 when the cue should stay silent.
+// should name.
 //
 // The ask is material cost PLUS THE CATALOG'S OWN MARGIN — service retail less
 // the material's retail times the units one job draws (equipment 10 − 4 = 6;
@@ -687,44 +705,64 @@ func buildWrightCall(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 // resale ask never sees it either. This is the one place the wright's margin
 // is stated.
 //
-// Silent when: the catalog gives no positive margin; he has no coin purchase
-// of the material in the window (a barter leg files no price observation, so it
-// is neither a cost nor a dilution); or his realized rate already covers the
-// ask — the LLM-475/627 rule that the phrase's presence is itself the signal,
-// so a winning line carries no nudge. The cover test divides, as AskUnit's does.
-func wrightServiceAsk(snap *sim.Snapshot, actorID sim.ActorID, capability string) (materialCost, recentRate, ask int) {
+// A wright has no standing price: he names a fresh rate to each owner, and this
+// ask is the only figure the engine puts on his page for it. So it is silent
+// (the zero WrightAsk) only when the catalog gives no figure at all: no service
+// retail, no material recipe, or no positive margin. Two cases that once went
+// silent carry a figure instead (LLM-1107):
+//   - no coin purchase of the material in the window (a barter leg files no
+//     price observation, so it is neither a cost nor a dilution): the material
+//     is priced at its catalog retail (MaterialAtCatalog);
+//   - his realized rate already covers the ask: the ask holds at that rate
+//     (HoldsRate), to be named again with no "or more" — over a realized
+//     average, "or more" would lift the price with every sale. The reseller's
+//     LLM-475/627 rule (a winning line carries no nudge) does not fit here.
+func wrightServiceAsk(snap *sim.Snapshot, actorID sim.ActorID, capability string) WrightAsk {
 	kind, retail := serviceItemKind(snap, capability)
 	svc, ok := sim.WrightServiceOf(snap.ItemKinds, kind)
 	if kind == "" || !ok || retail <= 0 {
-		return 0, 0, 0
+		return WrightAsk{}
 	}
 	material := snap.Recipes[svc.Material]
 	if material == nil || material.RetailPrice <= 0 {
-		return 0, 0, 0
+		return WrightAsk{}
 	}
 	units := sim.WrightMaterialPerJob(svc, snap.StallNailsPerRepair)
 	margin := retail - material.RetailPrice*units
 	if margin <= 0 {
-		return 0, 0, 0
+		return WrightAsk{}
 	}
-	bought, coins := buyerRecentPurchases(snap, actorID, svc.Material, restockSalesWindow)
-	if bought <= 0 || coins <= 0 {
-		return 0, 0, 0
+	var a WrightAsk
+	if bought, coins := buyerRecentPurchases(snap, actorID, svc.Material, restockSalesWindow); bought > 0 && coins > 0 {
+		// Nearest coin per unit, the rounding the wares cue displays, so the
+		// figure he is shown and the sum built on it agree (7 + 6 = 13 on his
+		// own page).
+		a.MaterialCost = (coins + bought/2) / bought * units
+	} else {
+		// No coin purchase in the window: the stone came as a gift or in
+		// barter, or his last buy is old. Price it at the catalog — what it
+		// would fetch — rather than fall silent (LLM-1107: silent, the model
+		// took its figure from an unrelated memory and sold below the stone).
+		a.MaterialCost = material.RetailPrice * units
+		a.MaterialAtCatalog = true
 	}
-	// Nearest coin per unit, the rounding the wares cue displays, so the figure
-	// he is shown and the sum built on it agree (7 + 6 = 13 on his own page).
-	materialCost = (coins + bought/2) / bought * units
-	ask = materialCost + margin
-	if ask < retail {
-		ask = retail
+	a.Ask = a.MaterialCost + margin
+	if a.Ask < retail {
+		a.Ask = retail
 	}
 	if soldUnits, soldCoins := sellerRecentSales(snap, actorID, kind, restockSalesWindow); soldUnits > 0 {
-		if soldCoins/soldUnits >= ask {
-			return 0, 0, 0
+		a.RecentRate = (soldCoins + soldUnits/2) / soldUnits
+		// His realized rate covers the ask. A reseller's winning line can go
+		// silent because his price stands on the shelf; a wright names a fresh
+		// rate to each owner, so the cue holds the price he gets instead. The
+		// cover test floor-divides, as AskUnit's does; the held figure is the
+		// rounded rate the sentence shows, which is never below the ask.
+		if soldCoins/soldUnits >= a.Ask {
+			a.Ask = a.RecentRate
+			a.HoldsRate = true
 		}
-		recentRate = (soldCoins + soldUnits/2) / soldUnits
 	}
-	return materialCost, recentRate, ask
+	return a
 }
 
 // wrightAskClause is the render half of wrightServiceAsk: one sentence carrying
@@ -732,19 +770,31 @@ func wrightServiceAsk(snap *sim.Snapshot, actorID sim.ActorID, capability string
 // with a number is the final word against the trailing-rate self-anchor
 // (LLM-627). work names the job when the call carries two ("for the mending");
 // "" when there is one. "" when the service carries no ask.
+//
+// A catalog-priced material reads "would cost about N to buy", never "cost
+// you": he may have been given it. A held rate ends "again", not "or more".
+// "would cost" also sidesteps verb agreement between "stone" and "nails".
 func wrightAskClause(s *WrightCallService, work string) string {
 	if s == nil || s.Ask <= 0 {
 		return ""
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "The %s for the work cost you about %s", s.MaterialWord, coinsPhrase(s.MaterialCost))
+	if s.MaterialAtCatalog {
+		fmt.Fprintf(&b, "The %s for the work would cost about %s to buy", s.MaterialWord, coinsPhrase(s.MaterialCost))
+	} else {
+		fmt.Fprintf(&b, "The %s for the work cost you about %s", s.MaterialWord, coinsPhrase(s.MaterialCost))
+	}
 	if s.RecentRate > 0 {
 		fmt.Fprintf(&b, ", and of late the work has brought you about %s", coinsPhrase(s.RecentRate))
 	}
+	tail := "or more"
+	if s.HoldsRate {
+		tail = "again"
+	}
 	if work != "" {
-		fmt.Fprintf(&b, " — ask %s or more %s.", coinsPhrase(s.Ask), work)
+		fmt.Fprintf(&b, " — ask %s %s %s.", coinsPhrase(s.Ask), tail, work)
 	} else {
-		fmt.Fprintf(&b, " — ask %s or more.", coinsPhrase(s.Ask))
+		fmt.Fprintf(&b, " — ask %s %s.", coinsPhrase(s.Ask), tail)
 	}
 	return b.String()
 }

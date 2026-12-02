@@ -191,6 +191,8 @@ func equipmentScenarioBase(millUse, lewisStones int, huddle sim.HuddleID) (*sim.
 		},
 		Recipes: map[sim.ItemKind]*sim.ItemRecipe{
 			"equipment_service": {WholesalePrice: 6, RetailPrice: 10},
+			sim.WhetstoneKind: {OutputItem: sim.WhetstoneKind, OutputQty: 1, RateQty: 1,
+				RatePerHours: 1, WholesalePrice: 2, RetailPrice: 4},
 		},
 	}
 	if huddle != "" {
@@ -785,8 +787,9 @@ func wrightRoundsWalkStoneDearScenario() (*sim.Snapshot, sim.ActorID, []sim.Warr
 }
 
 // TestWrightServiceAsk tables the LLM-984 ask: stone cost plus the catalog
-// margin, never below service retail, and silent whenever there is no honest
-// figure to give or the wright already charges it.
+// margin, never below service retail; held at his rate when he already charges
+// it, and priced from the catalog with no stone bought (LLM-1107). Silent only
+// when the catalog gives no figure.
 func TestWrightServiceAsk(t *testing.T) {
 	cases := []struct {
 		name               string
@@ -799,8 +802,9 @@ func TestWrightServiceAsk(t *testing.T) {
 		{name: "dear stone, no sale yet", stonePaid: []int{7}, wantCost: 7, wantAsk: 13},
 		{name: "catalog-priced stone keeps the designed 10", stonePaid: []int{4}, sold: []int{6}, wantCost: 4, wantRate: 6, wantAsk: 10},
 		{name: "cheap stone never asks under retail", stonePaid: []int{2}, sold: []int{4}, wantCost: 2, wantRate: 4, wantAsk: 10},
-		{name: "already charging the ask is silent", stonePaid: []int{7}, sold: []int{13, 14}},
-		{name: "no stone purchase on record is silent"},
+		// 27 over two = 13.5 covers 13: held at the shown 14 (LLM-1107).
+		{name: "already charging the ask holds the rate", stonePaid: []int{7}, sold: []int{13, 14}, wantCost: 7, wantRate: 14, wantAsk: 14},
+		{name: "no stone purchase on record prices the catalog stone", wantCost: 4, wantAsk: 10},
 		{name: "no whetstone recipe is silent", stonePaid: []int{7}, mutate: func(s *sim.Snapshot) {
 			delete(s.Recipes, sim.WhetstoneKind)
 		}},
@@ -814,7 +818,8 @@ func TestWrightServiceAsk(t *testing.T) {
 		if c.mutate != nil {
 			c.mutate(snap)
 		}
-		cost, rate, ask := wrightServiceAsk(snap, "lewis", sim.CapabilityEquipmentService)
+		got := wrightServiceAsk(snap, "lewis", sim.CapabilityEquipmentService)
+		cost, rate, ask := got.MaterialCost, got.RecentRate, got.Ask
 		if cost != c.wantCost || rate != c.wantRate || ask != c.wantAsk {
 			t.Errorf("%s: got cost=%d rate=%d ask=%d, want cost=%d rate=%d ask=%d",
 				c.name, cost, rate, ask, c.wantCost, c.wantRate, c.wantAsk)
@@ -847,13 +852,16 @@ func TestWrightServiceAskRoundingAndWindow(t *testing.T) {
 		// Realized 129 over 10 services = 12.9: still under the ask of 13.
 		{name: "12.9 realized keeps the nudge", buys: []sim.PriceObservation{obs("lewis", 7, 1, day)},
 			sales: []sim.PriceObservation{obs("joseph", 129, 10, day)}, wantCost: 7, wantRate: 13, wantAsk: 13},
-		// Realized exactly 13: covered, silent.
-		{name: "13.0 realized is silent", buys: []sim.PriceObservation{obs("lewis", 7, 1, day)},
-			sales: []sim.PriceObservation{obs("joseph", 130, 10, day)}},
-		// The only purchase is eight days old: outside the seven-day window.
-		{name: "a purchase outside the window is silent", buys: []sim.PriceObservation{obs("lewis", 7, 1, 8*day)}},
+		// Realized exactly 13: covered, held at 13 (LLM-1107).
+		{name: "13.0 realized holds", buys: []sim.PriceObservation{obs("lewis", 7, 1, day)},
+			sales: []sim.PriceObservation{obs("joseph", 130, 10, day)}, wantCost: 7, wantRate: 13, wantAsk: 13},
+		// The only purchase is eight days old: outside the seven-day window, so
+		// the stone is priced at the catalog 4 (LLM-1107).
+		{name: "a purchase outside the window prices the catalog stone", buys: []sim.PriceObservation{obs("lewis", 7, 1, 8*day)},
+			wantCost: 4, wantAsk: 10},
 		// Another buyer's purchase from the same smith is not his cost.
-		{name: "another buyer's stone is not his cost", buys: []sim.PriceObservation{obs("joseph", 7, 1, day)}},
+		{name: "another buyer's stone is not his cost", buys: []sim.PriceObservation{obs("joseph", 7, 1, day)},
+			wantCost: 4, wantAsk: 10},
 	}
 	for _, c := range cases {
 		snap, _ := equipmentScenarioBase(150, 2, "h1")
@@ -868,7 +876,8 @@ func TestWrightServiceAskRoundingAndWindow(t *testing.T) {
 			sales.Push(o)
 		}
 		snap.PriceBook[sim.PriceBookKey{SellerID: "lewis", Item: "equipment_service"}] = sales
-		cost, rate, ask := wrightServiceAsk(snap, "lewis", sim.CapabilityEquipmentService)
+		got := wrightServiceAsk(snap, "lewis", sim.CapabilityEquipmentService)
+		cost, rate, ask := got.MaterialCost, got.RecentRate, got.Ask
 		if cost != c.wantCost || rate != c.wantRate || ask != c.wantAsk {
 			t.Errorf("%s: got cost=%d rate=%d ask=%d, want cost=%d rate=%d ask=%d",
 				c.name, cost, rate, ask, c.wantCost, c.wantRate, c.wantAsk)
@@ -877,8 +886,9 @@ func TestWrightServiceAskRoundingAndWindow(t *testing.T) {
 }
 
 // TestWrightAskRendersOnEveryArm pins the LLM-984 sentence by its load-bearing
-// tokens on the co-present arm and the walk arm, and its absence when the
-// builder stayed silent.
+// tokens on the co-present arm and the walk arm. With no stone bought for coin
+// the ask still rides both arms, priced from the catalog and never as "cost
+// you" (LLM-1107).
 func TestWrightAskRendersOnEveryArm(t *testing.T) {
 	render := func(build func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta)) string {
 		snap, actorID, warrants := build()
@@ -899,8 +909,9 @@ func TestWrightAskRendersOnEveryArm(t *testing.T) {
 		"co-present": render(wrightRoundsCopresentScenario),
 		"walk":       render(wrightRoundsWalkScenario),
 	} {
-		if strings.Contains(plain, "ask ") || strings.Contains(plain, "cost you") {
-			t.Errorf("%s arm with no stone purchase on record still carries an ask:\n%s", name, plain)
+		if !strings.Contains(plain, "The stone for the work would cost about 4 coins to buy — ask 10 coins or more.") ||
+			strings.Contains(plain, "cost you") {
+			t.Errorf("%s arm with no stone purchase on record lacks the catalog-priced ask:\n%s", name, plain)
 		}
 	}
 }
