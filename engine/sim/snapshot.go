@@ -71,6 +71,25 @@ type Snapshot struct {
 	ContactBrakeWindow   time.Duration
 	ContactRecallHorizon time.Duration
 
+	// SightingLedger is World.SightingLedger at publish (LLM-1110): whom each
+	// actor last saw, where and when. SHARED with the world, not cloned — the
+	// world never changes that map in place (each sweep swaps in a new one, see
+	// sighting_ledger.go), so readers may hold it safely. Read it through
+	// LastSighting, which applies the window.
+	SightingLedger map[ActorID]map[ActorID]SightingRecord
+
+	// SightingsSince is when the sighting record began (WorldEnvironment.
+	// SightingsSince). A "have not seen" line claims only the span since then.
+	// Zero before the first sweep, and on a hand-built snapshot.
+	SightingsSince time.Time
+
+	// VillageLocation is WorldSettings.Location at publish, so perception can
+	// place a past instant on the village calendar ("yesterday evening") with
+	// real calendar days across a DST change (LLM-1110). A *time.Location is
+	// immutable, so sharing the pointer is safe. nil on a hand-built snapshot;
+	// readers fall back to LocalDateStartsAt then.
+	VillageLocation *time.Location
+
 	// CoinRecord is the published snapshot of World.CoinRecord — the per-pair
 	// coin tally (LLM-572), deep-cloned via CloneCoinRecord. Perception reads it
 	// so an actor answering a money claim can see what actually passed between

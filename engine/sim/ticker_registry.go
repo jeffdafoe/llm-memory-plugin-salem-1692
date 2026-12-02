@@ -65,6 +65,7 @@ func RegisterCoreTickers(w *World) {
 	w.RegisterTicker("reactor", effectiveReactorEvaluatorCadence(w.Settings))
 	w.RegisterTicker("waterfowl", WaterfowlTickInterval)
 	w.RegisterTicker("familiar", FamiliarTickInterval)
+	w.RegisterTicker("sighting", SightingTickInterval)
 	w.RegisterTicker("grazer", GrazerTickInterval)
 	w.RegisterTicker("order_sweep", effectiveOrderSweepCadence(w.Settings))
 	w.RegisterTicker("pay_ledger_sweep", effectivePayLedgerSweepCadence(w.Settings))

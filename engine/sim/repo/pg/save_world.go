@@ -187,6 +187,15 @@ func SaveWorld(ctx context.Context, repo sim.Repository, cp *sim.CheckpointSnaps
 			return fmt.Errorf("pg SaveWorld: Contacts.SaveSnapshot: %w", err)
 		}
 	}
+	// LLM-1110: the last-sighting record. Same posture as actor_contact: soft refs
+	// (no FK, so a departed visitor's rows age out instead of blocking its actor
+	// delete), an upsert plus a window-predicate delete, order-free. The coverage
+	// start rides world_state (Environment.SaveSnapshot above).
+	if repo.Sightings != nil {
+		if err := repo.Sightings.SaveSnapshot(ctx, tx, cp.SightingPairs, cp.SightingStaleBefore, cp.SightingValidUntil); err != nil {
+			return fmt.Errorf("pg SaveWorld: Sightings.SaveSnapshot: %w", err)
+		}
+	}
 	// LLM-259: the accepted-labor-contract mirror (en_route + working). No cross-
 	// aggregate FK (worker_id/employer_id are soft TEXT refs to actor, Go-side
 	// validated at LoadWorld), so order is free — placed after Actors for

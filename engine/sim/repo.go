@@ -30,6 +30,7 @@ type Repository struct {
 	DoorNotes            DoorNotesRepo
 	Story                StoryRepo
 	Contacts             ContactsRepo
+	Sightings            SightingsRepo
 	CoinRecords          CoinRecordsRepo
 
 	// Event sinks — write-through per-event, NOT part of the checkpoint tx.
@@ -295,6 +296,16 @@ type ContactsRepo interface {
 	// the world unless dead ones are removed by the same horizon rule the loader
 	// applies.
 	SaveSnapshot(ctx context.Context, tx Tx, pairs []ContactPair, staleBefore, validUntil time.Time) error
+}
+
+// SightingsRepo loads + checkpoints the per-pair last-sighting record
+// (LLM-1110, actor_sighting). Written inside the SaveWorld Tx from
+// cp.SightingPairs; loaded into World.SightingLedger at FinalizeLoad.
+type SightingsRepo interface {
+	LoadAll(ctx context.Context) ([]SightingPair, error)
+	// SaveSnapshot upserts `pairs` and deletes rows whose time is outside
+	// [staleBefore, validUntil]. Either bound unset skips the delete.
+	SaveSnapshot(ctx context.Context, tx Tx, pairs []SightingPair, staleBefore, validUntil time.Time) error
 }
 
 // CoinRecordsRepo seeds the per-pair coin tally (LLM-572) at boot.

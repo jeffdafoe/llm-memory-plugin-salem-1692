@@ -98,6 +98,28 @@ type CheckpointSnapshot struct {
 	// rather than guessing.
 	ContactStaleBefore time.Time
 	ContactValidUntil  time.Time
+
+	// SightingPairs — the per-pair last-sighting record (LLM-1110), flattened
+	// for actor_sighting. Upserted by SaveWorld, then rows outside
+	// [SightingStaleBefore, SightingValidUntil] are deleted — the table's only
+	// reclamation path, needed for the same reason as actor_contact's (a visitor
+	// gets a fresh id every visit). The window is stamped by StampSightingWindow
+	// off the world goroutine; both zero skips the delete.
+	SightingPairs       []SightingPair
+	SightingStaleBefore time.Time
+	SightingValidUntil  time.Time
+}
+
+// StampSightingWindow sets the sighting reclamation window from a wall-clock
+// reading: SightingWindow back, ContactFutureSkewTolerance ahead — the same
+// bounds RehydrateSightingLedger applies, so the delete removes exactly what
+// the loader would refuse. Called by CheckpointNow next to StampContactWindow.
+func (cp *CheckpointSnapshot) StampSightingWindow(now time.Time) {
+	if cp == nil || now.IsZero() {
+		return
+	}
+	cp.SightingStaleBefore = now.Add(-SightingWindow)
+	cp.SightingValidUntil = now.Add(ContactFutureSkewTolerance)
 }
 
 // StampContactWindow sets the contact-trail reclamation window from a wall-clock
@@ -200,6 +222,9 @@ func (w *World) BuildCheckpointSnapshot() *CheckpointSnapshot {
 	// The horizon only — the window itself is stamped by CheckpointNow, which is
 	// off the world goroutine and may read the clock.
 	cp.ContactRecallHorizon = w.ContactRecallHorizon()
+	// LLM-1110: flatten the last-sighting record. Records are plain values, so
+	// the slice holds its own copies.
+	cp.SightingPairs = FlattenSightingLedger(w.SightingLedger)
 	for id, a := range w.Actors {
 		cp.Actors[id] = CloneActor(a)
 	}
@@ -482,6 +507,7 @@ func CheckpointNow(ctx context.Context, w *World, save CheckpointFunc) (*ClampRe
 	// itself; both zero means "no window established", and the writer skips the
 	// delete rather than guessing.
 	cp.StampContactWindow(time.Now().UTC())
+	cp.StampSightingWindow(time.Now().UTC())
 	clamps := cp.ClampToPersistable()
 	return clamps, save(ctx, cp)
 }

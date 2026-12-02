@@ -307,6 +307,9 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	// here" (its co-present twin) but is about the ABSENT, and is framed as
 	// fallible talk rather than a faithful readout.
 	renderVillageWord(&ephemeral, p.VillageWord)
+	// LLM-1110: the true twin of the word above — when the subject last saw each
+	// absent person named in this conversation, from the engine's own record.
+	renderSightings(&ephemeral, p.Sightings)
 	// LLM-217: the subject's own recent deeds render just above the spoken
 	// turns — together they are the actor's short-term memory of the scene,
 	// and the action trail is what makes a self-loop (leave ↔ bounce back)
