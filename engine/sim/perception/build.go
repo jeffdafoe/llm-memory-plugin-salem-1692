@@ -479,11 +479,25 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	if p.Anchors != nil && p.DutySteer != nil && p.DutySteer.ClosedForDay {
 		p.Anchors.ClosedForDay = true
 	}
+	// LLM-1106: one read of the labor hold for the anchors and the evening
+	// invitation below. buildDutySteer reads the same predicate itself, so its
+	// arms and these two cannot disagree.
+	heldByJob := laborHoldsSubject(snap, actorID)
+	if p.Anchors != nil && heldByJob {
+		p.Anchors.HeldByJob = true
+	}
 	// LLM-149 (Lever 2): the evening "tavern's open" cue. Built off the same
 	// anchors; on the evening window it replaces the off-shift go-home steer
 	// buildDutySteer just suppressed. Placed before degeneracy thinning so a
 	// flagged actor's movement invitation is stripped in lockstep with the steers.
 	p.EveningLeisure = buildEveningLeisure(snap, actorSnap, p.Anchors)
+	// LLM-1106: the evening invitation stands in for the off-shift go-home steer,
+	// so it yields to a hired job that holds the worker for the same reason the
+	// steer does — "the tavern's open" is a movement voice beside the labor cue's
+	// "stay with it". A post-less hire holds no one and keeps its evening.
+	if heldByJob {
+		p.EveningLeisure = nil
+	}
 	p.BakeChoice = buildBakeChoice(snap, actorSnap)
 	// LLM-897: a household's want for a ward after an omen — the buy errand away
 	// from home, the place choice inside it (one view or the other: holding the
@@ -2733,6 +2747,17 @@ func buildDutySteer(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapsho
 	atWork := anchors.WorkID != "" && a.InsideStructureID == anchors.WorkID
 	atHome := anchors.HomeID != "" && a.InsideStructureID == anchors.HomeID
 
+	// LLM-1106: a hired job that holds the subject at an employer's post makes the
+	// labor cue the single movement voice ("stay with it", "head back there",
+	// "follow after them"). The arms below then keep the shift FACT and drop every
+	// movement instruction of their own. Live: Lewis Walker, hired by Hannah Boggs
+	// at the Inn during his own shift, was told in the same prompt to make his way
+	// to his Workshop now, walked there, was told by the labor cue to head back,
+	// and walked back. This is the rule LLM-651 applied to the wright rounds steer.
+	// Deliberately after the red-need, summons and rounds returns above, like the
+	// LLM-620 status arm: each of those drops duty framing altogether.
+	heldByJob := laborHoldsSubject(snap, actorID)
+
 	switch {
 	case onShift && anchors.WorkID != "" && !atWork && closedForDay(snap, a):
 		// LLM-817: the keeper closed early, so nothing argues it back to its post.
@@ -2773,6 +2798,14 @@ func buildDutySteer(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapsho
 		// restock errand. Both cues clear once she carries enough, restoring the nag.
 		// The to-work yank defers for an errand of EITHER kind — whose stock it is
 		// only picks the at-post wording, never whether the trip counts (LLM-622).
+		//
+		// heldByJob (LLM-1106): a worker held by a hired job is away from his own
+		// post because the contract puts him at the employer's. The yank would argue
+		// against the labor cue, so it becomes the same status fact.
+		if heldByJob {
+			endMin := end
+			return &DutySteerView{AwayFromPost: true, HeldByJob: true, TargetLabel: anchors.WorkLabel, ShiftEndMin: &endMin}
+		}
 		if hasRestockErrand || forageErrand.Errand() || hasUpkeepErrand || hasPendingOutgoingOffer(snap, actorID) || hasOfferedQuote(snap, actorID) || atResolvableSatiationSource(snap, actorID, a) {
 			// LLM-620: suppress the YANK, keep the FACT. Returning nil here dropped the
 			// only text in the prompt that ties the ambient hour to this actor's own
@@ -2812,8 +2845,16 @@ func buildDutySteer(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapsho
 		// The buy-side twin, SupplyErrand (LLM-491), is deliberately NOT set here:
 		// it reads sections the leisure/summons/degeneracy subtractions can still
 		// nil after this returns, so Build derives it at the end of that chain.
+		//
+		// HeldByJob (LLM-1106): back at his own post while a hired job holds him at
+		// the employer's, the labor cue tells him to head back there, and "stay and
+		// look after your work" would pin him here against it. AtPost still stands —
+		// he IS at his post, and the anchors line keys its at-post wording on it —
+		// but render gives the hold precedence and states only the hour and the
+		// close time. The fact is kept rather than dropping the steer (nil) for the
+		// LLM-620 reason: it is the only line tying the ambient hour to his shift.
 		endMin := end
-		return &DutySteerView{AtPost: true, ShiftEndMin: &endMin, ForageErrand: forageErrand}
+		return &DutySteerView{AtPost: true, HeldByJob: heldByJob, ShiftEndMin: &endMin, ForageErrand: forageErrand}
 	case !onShift:
 		// Off-shift wind-down (ZBBS-WORK-387) — housing-dependent target. The
 		// suppressors (windDownSuppressed: a mid-meal item dwell — WORK-386; an
@@ -2826,6 +2867,17 @@ func buildDutySteer(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapsho
 		if snap.DawnDuskMinuteOK && sim.InPreShiftMorning(start, end, snap.DawnMinute, nowMin) {
 			startMin := start
 			return &DutySteerView{PreShift: true, ShiftStartMin: &startMin}
+		}
+		// LLM-1106: off shift with a hired job still running, the job is what he
+		// is doing — every arm below is a movement voice (go home, go to the rented
+		// room, find a place to rest, the stay_open choice at his post) that would
+		// argue against it. The job's own end, not his close, releases him; the
+		// steer resumes on the first tick after it settles. AcceptWork clamps a job
+		// to the EMPLOYER's close (clampWorkingUntilToEmployerClose), not the
+		// worker's, so a job taken late in his day can outlast his own shift. The
+		// pre-shift fact above stands: it names no place and no verb.
+		if heldByJob {
+			return nil
 		}
 		switch {
 		case anchors.HomeID != "":
@@ -5904,6 +5956,21 @@ func laboringOfferFor(snap *sim.Snapshot, workerID sim.ActorID) *sim.LaborOffer 
 func laborOfferHoldsWorker(snap *sim.Snapshot, o *sim.LaborOffer) bool {
 	employer := snap.Actors[o.EmployerID]
 	return employer == nil || sim.LaborHoldsWorker(employer.WorkStructureID)
+}
+
+// laborHoldsSubject reports whether a hired job holds the subject at an
+// employer's post right now (LLM-1106): a Working job that holds its worker
+// (laborOfferHoldsWorker), or an accepted job the subject is walking to. Only a
+// job with a post relocates its worker (AcceptWork starts a post-less hire in
+// place), so an EnRoute job always holds. A post-less hire holds no one
+// (LLM-982) and reads false. This is the same pair of facts the wright rounds
+// step aside for (p.Laboring / p.LaborEnRoute, LLM-651), narrowed to the jobs
+// that hold, because a post-less hire leaves the worker free to go about his day.
+func laborHoldsSubject(snap *sim.Snapshot, subject sim.ActorID) bool {
+	if o := laboringOfferFor(snap, subject); o != nil && laborOfferHoldsWorker(snap, o) {
+		return true
+	}
+	return buildLaborEnRoute(snap, subject) != nil
 }
 
 // buildLaborEnRoute scans snap.LaborLedger for an EnRoute offer where the

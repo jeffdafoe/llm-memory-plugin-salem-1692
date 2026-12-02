@@ -2349,6 +2349,12 @@ type AnchorsView struct {
 	// early, so render drops the "head there whenever you wish" invitation to its
 	// post and keeps only the id.
 	ClosedForDay bool
+	// HeldByJob is set while a hired job holds the subject at an employer's post
+	// (LLM-1106, laborHoldsSubject). The labor cue is then the single movement
+	// voice, so render keeps the anchors as plain facts (each place and its id) and
+	// drops every invitation or instruction tail — "head there whenever you
+	// wish", "head home after you close". Closing his own shop does not end the job.
+	HeldByJob bool
 }
 
 // DutySteerView is the standing return-to-post / wind-down cue (ZBBS-HOME-352,
@@ -2405,6 +2411,17 @@ type DutySteerView struct {
 	// RENDER-ONLY like AtPost — excluded from shouldSkipNoop. Mutually exclusive
 	// with every other arm.
 	ClosedForDay bool
+
+	// HeldByJob marks a steer built while a hired job holds the subject at an
+	// employer's post (LLM-1106, laborHoldsSubject): a Working job whose employer
+	// has a post, or an accepted job the subject is walking to. The labor cue in the
+	// same prompt is then the single movement voice, so the duty steer keeps only
+	// the shift fact. It rides on two arms: AwayFromPost (on shift, away from his
+	// own post, in place of the to-work yank) and AtPost (on shift, back at his own
+	// post, in place of "stay and look after your work"). On AtPost render gives it
+	// precedence over ForageErrand, SupplyErrand and WorkAway, since each of those
+	// is itself a movement line. Off shift a held subject gets no steer at all.
+	HeldByJob bool
 
 	// ShiftStartMin is the shift's opening minute-of-day (0–1439), set only on the
 	// PreShift and ClosedForDay arms. nil → render omits the opening hour. Voiced via
