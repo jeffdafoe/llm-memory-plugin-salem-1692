@@ -125,12 +125,25 @@ func TestLoadDealingsBetween(t *testing.T) {
 	// The id decides over a stale name too (Lewis renamed since the row).
 	insertAgentActionRow(t, ctx, f.Pool, josiah, "order_lapsed", "Josiah Thorne", "", `{"counterparty":"Lew Walker","counterparty_actor_id":"`+lewis+`","text":"a lapse under an old name"}`, at(17).Add(30*time.Minute), "ok")
 	// Not between them: a lapse whose id names someone else decides by the id,
-	// even with the name the same; and the keys on settled / labor_unpaid rows
-	// stay unread (LLM-1019, LLM-1014).
+	// even with the name the same.
 	insertAgentActionRow(t, ctx, f.Pool, josiah, "order_lapsed", "Josiah Thorne", "", `{"counterparty":"Lewis Walker","counterparty_actor_id":"`+anne+`","text":"another Lewis Walker"}`, at(18), "ok")
 	// A visitor who shares Lewis's name: no id, the visitor marker, no name fallback.
 	insertAgentActionRow(t, ctx, f.Pool, josiah, "order_lapsed", "Josiah Thorne", "", `{"counterparty":"Lewis Walker","counterparty_visitor":true,"text":"a traveler's order lapsed"}`, at(18).Add(30*time.Minute), "ok")
-	insertAgentActionRow(t, ctx, f.Pool, lewis, "labor_unpaid", "Lewis Walker", "", `{"counterparty":"Josiah Thorne","counterparty_actor_id":"`+josiah+`","text":"unpaid"}`, at(19), "ok")
+	// An unpaid finished job (LLM-1100) is between them by counterparty_actor_id
+	// alone: both parties' rows, one under a stale name.
+	insertAgentActionRow(t, ctx, f.Pool, lewis, "labor_unpaid", "Lewis Walker", "", `{"counterparty":"Jos Thorne","counterparty_actor_id":"`+josiah+`","role":"worker","text":"unpaid, under an old name"}`, at(19), "ok")
+	insertAgentActionRow(t, ctx, f.Pool, josiah, "labor_unpaid", "Josiah Thorne", "", `{"counterparty":"Lewis Walker","counterparty_actor_id":"`+lewis+`","role":"employer","text":"could not pay Lewis"}`, at(19).Add(10*time.Minute), "ok")
+	// Not between them: the id names Anne under Lewis's name; a traveler of
+	// Lewis's name (no id, no marker: every row the writer has written for a
+	// traveler); a traveler marked the lapse way; an employer who had left (no
+	// id, empty name).
+	insertAgentActionRow(t, ctx, f.Pool, josiah, "labor_unpaid", "Josiah Thorne", "", `{"counterparty":"Lewis Walker","counterparty_actor_id":"`+anne+`","role":"employer","text":"another Lewis Walker"}`, at(19).Add(20*time.Minute), "ok")
+	insertAgentActionRow(t, ctx, f.Pool, josiah, "labor_unpaid", "Josiah Thorne", "", `{"counterparty":"Lewis Walker","role":"employer","text":"a traveler's job, unmarked"}`, at(19).Add(30*time.Minute), "ok")
+	insertAgentActionRow(t, ctx, f.Pool, josiah, "labor_unpaid", "Josiah Thorne", "", `{"counterparty":"Lewis Walker","counterparty_visitor":true,"role":"employer","text":"a traveler's job, marked"}`, at(19).Add(40*time.Minute), "ok")
+	insertAgentActionRow(t, ctx, f.Pool, lewis, "labor_unpaid", "Lewis Walker", "", `{"counterparty":"","role":"worker","text":"the employer had left"}`, at(19).Add(50*time.Minute), "ok")
+	// The other branch: Lewis's row naming a traveler of Josiah's name, no id.
+	insertAgentActionRow(t, ctx, f.Pool, lewis, "labor_unpaid", "Lewis Walker", "", `{"counterparty":"Josiah Thorne","role":"worker","text":"worked for a traveler, unmarked"}`, at(19).Add(55*time.Minute), "ok")
+	// The seller's settled row stays unread (LLM-1019).
 	insertAgentActionRow(t, ctx, f.Pool, lewis, "settled", "Lewis Walker", "", `{"counterparty":"Josiah Thorne","counterparty_actor_id":"`+josiah+`","text":"Josiah Thorne paid you 4 coins."}`, at(20), "ok")
 	// The id keys decide over their paired name keys (LLM-1102). Between them:
 	// rows whose id names the other party under a stale name.
@@ -170,6 +183,7 @@ func TestLoadDealingsBetween(t *testing.T) {
 		"Josiah Thorne:spoke", "Lewis Walker:spoke", "Anne Walker:spoke",
 		"Josiah Thorne:paid", "Josiah Thorne:paid",
 		"Lewis Walker:order_lapsed", "Josiah Thorne:booking_lapsed", "Josiah Thorne:order_lapsed", "Josiah Thorne:order_lapsed",
+		"Lewis Walker:labor_unpaid", "Josiah Thorne:labor_unpaid",
 		"Josiah Thorne:paid", "Lewis Walker:labored", "Josiah Thorne:delivered",
 		"Lewis Walker:collected", "Lewis Walker:collected",
 	}
@@ -187,11 +201,14 @@ func TestLoadDealingsBetween(t *testing.T) {
 	if got[7].Payload["text"] != "an older lapse, name only" || got[8].Payload["text"] != "a lapse under an old name" {
 		t.Fatalf("the last lapse rows = %+v / %+v, want the name-only one and the stale-name one (the rows naming Anne by id, and the visitor, stay out)", got[7].Payload, got[8].Payload)
 	}
-	if got[9].Payload["for"] != "paid under an old name" {
-		t.Fatalf("row 9 = %+v, want the payment under Lewis's old name (the payments naming the traveler or Anne by id stay out)", got[9].Payload)
+	if got[9].Payload["text"] != "unpaid, under an old name" || got[10].Payload["text"] != "could not pay Lewis" {
+		t.Fatalf("rows 9-10 = %+v / %+v, want both parties' labor_unpaid rows by id (the one naming Anne, the travelers' and the departed employer's stay out)", got[9].Payload, got[10].Payload)
 	}
-	if got[12].Payload["for"] != "collected under an old name" || got[13].Payload["for"] != "collected by name only" {
-		t.Fatalf("rows 12-13 = %+v / %+v, want the collection by Josiah's id under an old name and the name-only one (the one naming Anne by id stays out)", got[12].Payload, got[13].Payload)
+	if got[11].Payload["for"] != "paid under an old name" {
+		t.Fatalf("row 11 = %+v, want the payment under Lewis's old name (the payments naming the traveler or Anne by id stay out)", got[11].Payload)
+	}
+	if got[14].Payload["for"] != "collected under an old name" || got[15].Payload["for"] != "collected by name only" {
+		t.Fatalf("rows 14-15 = %+v / %+v, want the collection by Josiah's id under an old name and the name-only one (the one naming Anne by id stays out)", got[14].Payload, got[15].Payload)
 	}
 	// The cap holds.
 	capped, err := repo.LoadDealingsBetween(ctx, josiah, lewis, "Josiah Thorne", "Lewis Walker", loadDayStart, loadDayEnd, 2)

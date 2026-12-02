@@ -440,10 +440,14 @@ func hasLaborUnpaidNotice(a *Actor, laborID LaborID) bool {
 // outside any conversation, and a huddle id would put the line in an unrelated
 // one's transcript; loadDayEventsSQL skips this type when it works out
 // co-presence), and a visitor party is skipped because its durable actor id is
-// blanked and the row would belong to no one's day. The payload uses none of
-// the keys the magistrates' dealings query matches on (employer, worker,
-// *_actor_id other than counterparty_actor_id). Best effort: the durable append
-// is asynchronous, the same exposure as every other action-log row.
+// blanked and the row would belong to no one's day. The magistrates' paired
+// read (repo/pg loadDealingsBetweenSQL) finds the row by counterparty_actor_id
+// alone (LLM-1100), so a traveler or departed counterparty, who gets no id,
+// leaves the row out of it. The payload carries none of the paid / labored keys
+// (employer, worker, recipient, payer and their *_actor_id): those would also
+// match it through the other arms of that query, and the coin-record seed reads
+// employer_actor_id as a paid wage. Best effort: the durable append is
+// asynchronous, the same exposure as every other action-log row.
 func RecordLaborUnpaid(w *World, res *LaborResolved) {
 	for _, n := range LaborUnpaidNotices(w, res) {
 		if isVisitorParty(w, n.PartyID) {
