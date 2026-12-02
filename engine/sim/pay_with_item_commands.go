@@ -3712,6 +3712,9 @@ func commitPayTransfer(
 		if bundleErr != nil {
 			return payTransferOutcome{}, bundleErr
 		}
+		// LLM-1117: deliverBundleLines builds its outcome from zero, so carry the
+		// coin already moved above; without it the sale logs as "at no charge".
+		bundleOut.charged = out.charged
 		out = bundleOut
 	} else if _, isWrightService := wrightServiceFor(w, entry.ItemKind); entry.ConsumeNow && !itemHasCapability(w, entry.ItemKind, "lodging") && !itemHasCapability(w, entry.ItemKind, CapabilityMending) && !isWrightService {
 		// Eat-on-the-spot: stock leaves seller, consumer needs
