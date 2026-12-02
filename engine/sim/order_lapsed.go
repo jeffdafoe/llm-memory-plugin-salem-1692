@@ -249,10 +249,11 @@ func narrateLapsedOrder(w *World, o *Order, settled expirySettlement, at time.Ti
 // (repo/pg loadDealingsBetweenSQL) finds a lapse row by this id, and by the
 // `counterparty` name for a row written before the id was stamped. A party who
 // is gone gets no id (and its name is "", so nothing matches). A visitor gets
-// no id either, because a visitor's id does not outlive the visit (the same
-// rule RecordPassiveSettlement follows). It gets `counterparty_visitor`
-// instead, so the paired read does not take the visitor's row for a resident
-// of the same name through the name fallback.
+// no id either: the paired read pairs residents and players, whom the court
+// hears, and never a traveler (courtCanHear) — the same rule
+// RecordPassiveSettlement follows. It gets `counterparty_visitor` instead, so
+// the paired read does not take the visitor's row for a resident of the same
+// name through the name fallback.
 func stampLapseCounterpartyID(w *World, payload map[string]any, counterparty *Actor) {
 	if counterparty == nil {
 		return

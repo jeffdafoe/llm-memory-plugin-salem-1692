@@ -37,6 +37,16 @@ import (
 // fact, which is worse than none. At most maxSightingLines people per turn, in
 // the order they were first named.
 //
+// TRAVELERS (LLM-1114). A visitor persona is one fixed man with one fixed
+// actor id (sim.VisitorPersona.ID), so a traveler who has left still has his
+// sighting records under that id. His name is matched against the persona table
+// as well as the live actors: a persona not in the village now is a candidate
+// under his fixed id and his persona name, with the same rules as everyone else
+// (a lone first name or surname only when no resident or other persona shares
+// it). A live traveler is matched and named by his persona name ("Caleb
+// Wendell"), not his display name with the calling ("Caleb Wendell the
+// provisioner"), so the calling's words are never read as a name.
+//
 // PRESENT PEOPLE get no line (they are in the scene), and neither does the
 // subject. A "have not seen" line needs a coverage start (Snapshot.
 // SightingsSince); before the first sweep the engine knows nothing either way,
@@ -109,15 +119,11 @@ func buildSightings(snap *sim.Snapshot, subjectID sim.ActorID, subject *sim.Acto
 	}
 	present := presentActorIDs(p.Surroundings)
 	var out []SightingView
-	for _, id := range named {
-		if id == subjectID || present[id] {
+	for _, n := range named {
+		if n.id == subjectID || present[n.id] {
 			continue
 		}
-		a := snap.Actors[id]
-		if a == nil {
-			continue
-		}
-		v, ok := sightingViewFor(snap, subjectID, id, sanitizeInline(a.DisplayName))
+		v, ok := sightingViewFor(snap, subjectID, n.id, n.name)
 		if !ok {
 			continue
 		}
@@ -466,7 +472,7 @@ var nameTitles = map[string]bool{
 	"goody": true, "goodman": true, "goodwife": true, "mistress": true, "master": true,
 	"widow": true, "constable": true, "reverend": true, "deacon": true, "captain": true,
 	"doctor": true, "dr": true, "mr": true, "mrs": true, "miss": true, "sir": true,
-	"magistrate": true, "elder": true, "the": true,
+	"magistrate": true, "elder": true, "the": true, "brother": true,
 }
 
 // coreNameWords drops leading titles from the words of a display name, keeping
@@ -479,18 +485,40 @@ func coreNameWords(words []string) []string {
 	return words[i:]
 }
 
-// namedActors returns the actors the texts name, in order of first mention
+// namedPerson is one person the conversation names: the actor id the sighting
+// record is keyed by, and the name the line speaks.
+type namedPerson struct {
+	id   sim.ActorID
+	name string
+}
+
+// namedActors returns the people the texts name, in order of first mention
 // (text order, then position in the text). Candidates are every NPC and player
 // with a display name — the subject and present people included, so that a
 // single name shared with one of them counts as ambiguous; buildSightings drops
-// them afterwards.
-func namedActors(snap *sim.Snapshot, texts []string) []sim.ActorID {
+// them afterwards — plus every visitor persona not in the village now, under his
+// fixed id (LLM-1114).
+func namedActors(snap *sim.Snapshot, texts []string) []namedPerson {
 	type candidate struct {
 		id    sim.ActorID
-		words []string // the whole display name
+		name  string   // the name a line speaks
+		words []string // the whole name
 		core  []string // without leading titles
 	}
 	var cands []candidate
+	add := func(id sim.ActorID, name string) {
+		words := nameWords(name)
+		if len(words) == 0 {
+			return
+		}
+		cands = append(cands, candidate{id: id, name: name, words: words, core: coreNameWords(words)})
+	}
+	// liveTravelerNames: persona names walking the village now, whatever id they
+	// carry. A traveler who arrived before LLM-1114 keeps the random id he
+	// arrived with until he leaves; the absent-persona pass below must not add
+	// his name a second time under the fixed id, or every mention of him would
+	// read as ambiguous.
+	liveTravelerNames := make(map[string]bool)
 	for id, a := range snap.Actors {
 		if a == nil {
 			continue
@@ -498,11 +526,22 @@ func namedActors(snap *sim.Snapshot, texts []string) []sim.ActorID {
 		if a.Kind != sim.KindNPCStateful && a.Kind != sim.KindNPCShared && a.Kind != sim.KindPC {
 			continue
 		}
-		words := nameWords(sanitizeInline(a.DisplayName))
-		if len(words) == 0 {
+		name := sanitizeInline(a.DisplayName)
+		if a.VisitorState != nil {
+			name = sanitizeInline(travelerPersonaName(a.DisplayName))
+			liveTravelerNames[name] = true
+		}
+		add(id, name)
+	}
+	for _, persona := range sim.VisitorPersonas() {
+		name := sanitizeInline(persona.Name)
+		if liveTravelerNames[name] {
 			continue
 		}
-		cands = append(cands, candidate{id: id, words: words, core: coreNameWords(words)})
+		if _, live := snap.Actors[persona.ID]; live {
+			continue
+		}
+		add(persona.ID, name)
 	}
 	// Map order is random; sort so ties resolve the same way every render.
 	sort.Slice(cands, func(i, j int) bool { return cands[i].id < cands[j].id })
@@ -543,6 +582,10 @@ func namedActors(snap *sim.Snapshot, texts []string) []sim.ActorID {
 	type hit struct {
 		id  sim.ActorID
 		pos int
+	}
+	nameOf := make(map[sim.ActorID]string, len(cands))
+	for _, c := range cands {
+		nameOf[c.id] = c.name
 	}
 	firstHit := make(map[sim.ActorID]int)
 	note := func(id sim.ActorID, at int) {
@@ -607,9 +650,9 @@ func namedActors(snap *sim.Snapshot, texts []string) []sim.ActorID {
 		}
 		return hits[i].id < hits[j].id
 	})
-	out := make([]sim.ActorID, len(hits))
+	out := make([]namedPerson, len(hits))
 	for i, h := range hits {
-		out[i] = h.id
+		out[i] = namedPerson{id: h.id, name: nameOf[h.id]}
 	}
 	return out
 }

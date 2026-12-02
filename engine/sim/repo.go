@@ -292,8 +292,8 @@ type ContactsRepo interface {
 	// [staleBefore, validUntil]. Either bound unset skips the delete.
 	//
 	// The delete is the table's only reclamation path and is NOT a generation
-	// sweep: visitor ActorIDs are ephemeral, so pairs accumulate for the life of
-	// the world unless dead ones are removed by the same horizon rule the loader
+	// sweep: a visitor whose name is outside the persona table gets a new
+	// ActorID every visit, so pairs accumulate for the life of the world unless dead ones are removed by the same horizon rule the loader
 	// applies.
 	SaveSnapshot(ctx context.Context, tx Tx, pairs []ContactPair, staleBefore, validUntil time.Time) error
 }

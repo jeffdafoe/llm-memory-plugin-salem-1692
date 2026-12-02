@@ -63,8 +63,10 @@ const (
 	DefaultVisitorReturnMaxDays = 45
 )
 
-// RecurringVisitorID is the stable rvis-<8hex> identity that threads a returner's
-// separate per-visit actor rows (each a fresh vstr-<8hex>) together.
+// RecurringVisitorID is the stable rvis-<8hex> identity of a returner row: one
+// row per name. A persona name also has one fixed actor id (LLM-1114); a name
+// outside the persona table gets a fresh vstr-<8hex> actor id at each visit,
+// and this id is what threads those visits together.
 type RecurringVisitorID string
 
 // RecurringVisitor is the durable identity of a memorable returner. Persona slots

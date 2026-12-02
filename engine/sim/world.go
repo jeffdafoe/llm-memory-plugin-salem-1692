@@ -2002,10 +2002,10 @@ func (w *World) AppendActionLogDurable(row DurableActionLogRow) {
 	// overheard-speech leg of loadDayEventsSQL keys on huddle_id rather than
 	// actor_id, so the visitor's speech reaches the co-present actor's day note.
 	//
-	// Blanking rather than storing the visitor id is deliberate: a "vstr-" id is
-	// ephemeral — the `visitor` row is stale-deleted at the checkpoint following
-	// departure — so persisting it would leave a reference that resolves to
-	// nothing within the day, while the display name stays meaningful for life.
+	// Blanking rather than storing the visitor id is deliberate: the column holds
+	// a resident's uuid, and a traveler has no `actor` row — his `visitor` row is
+	// stale-deleted at the checkpoint following departure — so the display name
+	// is what names him in the durable record.
 	//
 	// The id-shape arm is not redundant with the VisitorState lookup: an emit
 	// site that appends AFTER cleanup removed the visitor from w.Actors gets a
@@ -2380,6 +2380,10 @@ func (w *World) FinalizeLoad(ctx context.Context) error {
 	// orders survive the load with absolute ExpiresAt intact; the
 	// aging sweep picks them up on its first pass.
 	restartExpirePendingOrders(w, time.Now())
+	// LLM-1114: a traveler whose stay ended while the engine was down is
+	// dropped by rehydrateVisitorsOnLoad without the cleanup that closes his
+	// orders, so close them here: his id comes back with him on his next visit.
+	closeDepartedVisitorOrdersOnLoad(w, time.Now())
 
 	// PC idle-input restart seed (LLM-473). LastPCInputAt is transient, and the
 	// idle auto-bed reads a nil stamp as "never idle" — so without this, every PC

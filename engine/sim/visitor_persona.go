@@ -24,6 +24,15 @@ import (
 // A merchant's archetype LABEL is still derived from his errand good
 // (visitorMerchantLabel: "cheese-buyer", "meat-peddler"); the table fixes his
 // class and hometown, not the good he deals in on a given trip.
+//
+// A name is also one fixed ACTOR ID (LLM-1114): every visit of "Caleb Wendell"
+// is the actor in the ID column below, so whatever the village keeps about him
+// by id — whom he saw and who saw him (the sighting ledger), whom he spoke with
+// (the contact ledger), the coin that passed between him and a keeper — is his
+// again when he comes back. What belongs to ONE visit is not keyed by the id:
+// VisitorState is a new struct at every spawn, and his open orders close when
+// he leaves (expireVisitorOrdersAtDeparture). A name outside the table (an old
+// recurring_visitor row) still gets a fresh random id at each spawn.
 
 // VisitorClass is the visitor's line of work, fixed per name.
 type VisitorClass string
@@ -47,6 +56,11 @@ const (
 // (his calling, a passerThroughArchetypePool entry); a merchant's label comes from
 // his errand at spawn.
 type VisitorPersona struct {
+	// ID is his actor id on every visit, in the visitor mint shape
+	// (^vstr-[0-9a-f]{8}$, IsVisitorActorID) so every visitor test that reads the
+	// id shape still holds. Written in the table rather than derived from the
+	// name, so a spelling fix to a name keeps his history.
+	ID        ActorID
 	Name      string
 	Class     VisitorClass
 	Origin    string
@@ -62,34 +76,40 @@ type VisitorPersona struct {
 // name (the per-villager people notes as of 2026-09-30): the names most known as
 // factors stay factors, and so on.
 var visitorPersonas = []VisitorPersona{
-	{Name: "Caleb Wendell", Class: VisitorClassFactor, Origin: FactorOrigin},
-	{Name: "Elias Drum", Class: VisitorClassFactor, Origin: FactorOrigin},
-	{Name: "Tobias Hewes", Class: VisitorClassFactor, Origin: FactorOrigin},
-	{Name: "Obadiah Brewster", Class: VisitorClassFactor, Origin: FactorOrigin},
-	{Name: "Jeremiah Soames", Class: VisitorClassFactor, Origin: FactorOrigin},
+	{ID: "vstr-62df47fd", Name: "Caleb Wendell", Class: VisitorClassFactor, Origin: FactorOrigin},
+	{ID: "vstr-86c1f781", Name: "Elias Drum", Class: VisitorClassFactor, Origin: FactorOrigin},
+	{ID: "vstr-97c0b7b9", Name: "Tobias Hewes", Class: VisitorClassFactor, Origin: FactorOrigin},
+	{ID: "vstr-0bae80c7", Name: "Obadiah Brewster", Class: VisitorClassFactor, Origin: FactorOrigin},
+	{ID: "vstr-d799d566", Name: "Jeremiah Soames", Class: VisitorClassFactor, Origin: FactorOrigin},
 
-	{Name: "Master Whitcombe", Class: VisitorClassCarter, Origin: "Ipswich"},
-	{Name: "Nathaniel Pratt", Class: VisitorClassCarter, Origin: "Rowley"},
-	{Name: "Jonas Penhallow", Class: VisitorClassCarter, Origin: "Marblehead"},
-	{Name: "Daniel Holcomb", Class: VisitorClassCarter, Origin: "Andover"},
+	{ID: "vstr-90d2918d", Name: "Master Whitcombe", Class: VisitorClassCarter, Origin: "Ipswich"},
+	{ID: "vstr-a02541e8", Name: "Nathaniel Pratt", Class: VisitorClassCarter, Origin: "Rowley"},
+	{ID: "vstr-db409144", Name: "Jonas Penhallow", Class: VisitorClassCarter, Origin: "Marblehead"},
+	{ID: "vstr-216b036b", Name: "Daniel Holcomb", Class: VisitorClassCarter, Origin: "Andover"},
 
-	{Name: "Brother Ashford", Class: VisitorClassDealer, Origin: "Salem Town"},
-	{Name: "Silas Withrow", Class: VisitorClassDealer, Origin: "Topsfield"},
-	{Name: "Asa Larkin", Class: VisitorClassDealer, Origin: "Wenham"},
-	{Name: "Amos Tilden", Class: VisitorClassDealer, Origin: "Beverly"},
+	{ID: "vstr-f7342ff0", Name: "Brother Ashford", Class: VisitorClassDealer, Origin: "Salem Town"},
+	{ID: "vstr-2ed1c45b", Name: "Silas Withrow", Class: VisitorClassDealer, Origin: "Topsfield"},
+	{ID: "vstr-2b828d19", Name: "Asa Larkin", Class: VisitorClassDealer, Origin: "Wenham"},
+	{ID: "vstr-f1332935", Name: "Amos Tilden", Class: VisitorClassDealer, Origin: "Beverly"},
 
-	{Name: "Ephraim Pollard", Class: VisitorClassPasser, Origin: "the coast road", Archetype: "itinerant musician"},
-	{Name: "Roger Standish", Class: VisitorClassPasser, Origin: "Boston", Archetype: "messenger"},
-	{Name: "Master Babbage", Class: VisitorClassPasser, Origin: "Lynn", Archetype: "traveling scholar"},
-	{Name: "Thaddeus Crowell", Class: VisitorClassPasser, Origin: "Rowley", Archetype: "circuit preacher"},
-	{Name: "Josias Merrill", Class: VisitorClassPasser, Origin: "Andover", Archetype: "wandering surgeon"},
+	{ID: "vstr-bb0c9bab", Name: "Ephraim Pollard", Class: VisitorClassPasser, Origin: "the coast road", Archetype: "itinerant musician"},
+	{ID: "vstr-028e802b", Name: "Roger Standish", Class: VisitorClassPasser, Origin: "Boston", Archetype: "messenger"},
+	{ID: "vstr-0bf30e03", Name: "Master Babbage", Class: VisitorClassPasser, Origin: "Lynn", Archetype: "traveling scholar"},
+	{ID: "vstr-c23e4339", Name: "Thaddeus Crowell", Class: VisitorClassPasser, Origin: "Rowley", Archetype: "circuit preacher"},
+	{ID: "vstr-50d0efae", Name: "Josias Merrill", Class: VisitorClassPasser, Origin: "Andover", Archetype: "wandering surgeon"},
 }
 
 // visitorPersonaIndex is visitorPersonas keyed by name, built and validated in init.
 var visitorPersonaIndex map[string]VisitorPersona
 
+// visitorPersonaIDs is the set of the table's fixed ids, built in init. A random
+// mint for a name outside the table refuses these, so a stranger can never take
+// a persona's id.
+var visitorPersonaIDs map[ActorID]bool
+
 func init() {
 	visitorPersonaIndex = make(map[string]VisitorPersona, len(visitorPersonas))
+	visitorPersonaIDs = make(map[ActorID]bool, len(visitorPersonas))
 	passerCallings := make(map[string]bool, len(passerThroughArchetypePool))
 	for _, a := range passerThroughArchetypePool {
 		passerCallings[a] = true
@@ -99,6 +119,13 @@ func init() {
 		if _, dup := visitorPersonaIndex[p.Name]; dup {
 			panic("sim/visitor: persona name " + p.Name + " listed twice in visitorPersonas")
 		}
+		if !IsVisitorActorID(p.ID) {
+			panic("sim/visitor: persona " + p.Name + " has id " + string(p.ID) + ", not in the vstr-<8hex> shape")
+		}
+		if visitorPersonaIDs[p.ID] {
+			panic("sim/visitor: persona id " + string(p.ID) + " listed twice in visitorPersonas")
+		}
+		visitorPersonaIDs[p.ID] = true
 		if p.Origin == "" {
 			panic("sim/visitor: persona " + p.Name + " has no origin")
 		}

@@ -475,9 +475,10 @@ func RecordLaborUnpaid(w *World, res *LaborResolved) {
 			"duration_min": res.DurationMin,
 			"text":         n.Text,
 		}
-		// Only a counterparty still present and known not to be a visitor: a
-		// visitor's id does not outlive the visit. LaborUnpaidNotices already
-		// blanks the id of a counterparty who is gone.
+		// Only a counterparty still present and known not to be a visitor: the
+		// durable rows key residents by id and a traveler by name only (his
+		// actor_id is blanked, LLM-573). LaborUnpaidNotices already blanks the id
+		// of a counterparty who is gone.
 		if n.CounterpartyID != "" && w.Actors[n.CounterpartyID] != nil && !isVisitorParty(w, n.CounterpartyID) {
 			payload["counterparty_actor_id"] = string(n.CounterpartyID)
 		}

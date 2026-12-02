@@ -173,8 +173,8 @@ func SaveWorld(ctx context.Context, repo sim.Repository, cp *sim.CheckpointSnaps
 	}
 	// LLM-547: the per-pair conversational recency trail. Upsert plus a single
 	// horizon-predicate DELETE — NOT a generation-marker sweep (nothing is
-	// marked), but not upsert-only either: visitor ActorIDs are ephemeral, so
-	// without the delete the pair count grows for the life of the world rather
+	// marked), but not upsert-only either: a visitor whose name is outside the
+	// persona table gets a new ActorID every visit, so without the delete the pair count grows for the life of the world rather
 	// than being bounded by the live actor count. No cross-aggregate FK (both ids
 	// are soft refs, deliberately, so a departed
 	// visitor's row can age out rather than block its actor delete), which makes

@@ -42,7 +42,7 @@ const (
 // PassiveSettlement is one passive party's side of a settlement.
 type PassiveSettlement struct {
 	PartyID          ActorID
-	CounterpartyID   ActorID // a visitor id is dropped from the payload; it does not outlive the visit
+	CounterpartyID   ActorID // a visitor id is dropped from the payload: durable rows name a traveler, never key him
 	CounterpartyName string
 	Kind             SettlementKind
 	Amount           int    // coins that moved; 0 for a goods-only settlement
