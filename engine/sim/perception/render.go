@@ -2121,15 +2121,27 @@ func renderAnchors(b *strings.Builder, v *AnchorsView, atPost bool, insideID sim
 	// id) and keep only the OTHER anchor as a reachable target.
 	insideHome := v.HomeID != "" && insideID == v.HomeID
 	insideWork := v.WorkID != "" && insideID == v.WorkID
+	// LLM-1106: a hired job holds him at an employer's post, and the labor cue is
+	// the single movement voice. Every tail below that invites or directs a move
+	// ("whenever you wish", "head home after you close") goes; the places and
+	// their ids stay as facts. noTail covers the arms that share ClosedForDay's
+	// shape: an invitation that must not be made.
+	noTail := v.ClosedForDay || v.HeldByJob
 	switch {
 	case v.SamePlace:
 		if insideHome { // SamePlace ⇒ insideHome and insideWork coincide
 			b.WriteString("You're at your home and workplace.\n\n")
+		} else if v.HeldByJob {
+			fmt.Fprintf(b, "Your home and your trade are both at %s (destination: %s).\n\n", work, v.WorkID)
 		} else {
 			fmt.Fprintf(b, "Your home and your trade are both at %s (destination: %s) — you can head back there whenever you wish.\n\n", work, v.WorkID)
 		}
 	case v.WorkID != "" && v.HomeID != "":
 		switch {
+		case atPost && v.HeldByJob:
+			// Back at his own post while the job holds him elsewhere: no "head home
+			// after you close" — closing his own shop does not end the job.
+			fmt.Fprintf(b, "You keep your trade at %s (destination: %s); your home is at %s.\n\n", work, v.WorkID, home)
 		case atPost:
 			// On-shift AT its own post, the open "head to either whenever you wish"
 			// invitation actively pulls an idle owner home (the Prudence shop↔house
@@ -2143,7 +2155,7 @@ func renderAnchors(b *strings.Builder, v *AnchorsView, atPost bool, insideID sim
 			// ids — but dropping it removes the echo bait (HOME-349); the off-shift
 			// wind-down steer carries home's id when it is actually time to go.
 			fmt.Fprintf(b, "You keep your trade at %s (destination: %s); your home is at %s — head home after you close.\n\n", work, v.WorkID, home)
-		case insideHome && v.ClosedForDay:
+		case insideHome && noTail:
 			// Closed early (LLM-817): the open invitation back to the post is the
 			// same pull the duty steer just stopped making, so it goes too.
 			fmt.Fprintf(b, "You're home. You keep your trade at %s (destination: %s).\n\n", work, v.WorkID)
@@ -2151,6 +2163,8 @@ func renderAnchors(b *strings.Builder, v *AnchorsView, atPost bool, insideID sim
 			// Standing at home: its id is a no-op move target, so state it in-place and
 			// keep the workplace as the reachable anchor (LLM-214).
 			fmt.Fprintf(b, "You're home. You keep your trade at %s (destination: %s) — you can head there whenever you wish.\n\n", work, v.WorkID)
+		case insideWork && v.HeldByJob:
+			fmt.Fprintf(b, "You're at your workplace. Your home is at %s (destination: %s).\n\n", home, v.HomeID)
 		case insideWork:
 			// Standing at the workplace off-shift (atPost handles on-shift above): state
 			// it in-place and keep home as the reachable anchor (LLM-214).
@@ -2173,7 +2187,7 @@ func renderAnchors(b *strings.Builder, v *AnchorsView, atPost bool, insideID sim
 	case v.WorkID != "":
 		if insideWork {
 			b.WriteString("You're at your workplace.\n\n")
-		} else if v.ClosedForDay {
+		} else if noTail {
 			fmt.Fprintf(b, "You keep your trade at %s (destination: %s).\n\n", work, v.WorkID)
 		} else {
 			fmt.Fprintf(b, "You keep your trade at %s (destination: %s) — you can head back there whenever you wish.\n\n", work, v.WorkID)
@@ -2181,6 +2195,8 @@ func renderAnchors(b *strings.Builder, v *AnchorsView, atPost bool, insideID sim
 	case v.HomeID != "":
 		if insideHome {
 			b.WriteString("You're home.\n\n")
+		} else if v.HeldByJob {
+			fmt.Fprintf(b, "Your home is at %s (destination: %s).\n\n", home, v.HomeID)
 		} else {
 			fmt.Fprintf(b, "Your home is at %s (destination: %s) — you can head back there whenever you wish.\n\n", home, v.HomeID)
 		}
@@ -2205,6 +2221,11 @@ func anchorPlace(label, fallback string) string {
 // reword either keeps this clause, and the test still matches, or changes it here,
 // and the test follows — rather than going quietly vacuous against a stale literal.
 const dutySteerToPostMarker = "you are away from your post"
+
+// dutySteerStayMarker is the at-post stabilizer's "stay" clause, named for the
+// same reason as dutySteerToPostMarker: TestGoldensNoDutyMovementWhileHeldByJob
+// (LLM-1106) asserts its absence while a hired job holds the subject elsewhere.
+const dutySteerStayMarker = "stay and look after your work"
 
 // renderDutySteer writes the standing return-to-post cue (ZBBS-HOME-352) — the
 // single voice for shift duty (the engine's ShiftDutyWarrant line is filtered
@@ -2235,6 +2256,19 @@ func renderDutySteer(b *strings.Builder, v *DutySteerView) {
 		closeAt := ""
 		if v.ShiftEndMin != nil {
 			closeAt = sim.ClockHourProse(*v.ShiftEndMin)
+		}
+		// LLM-1106: a hired job holds him at another keeper's post, and the labor
+		// cue in this prompt tells him to head back there. Every variant below is a
+		// movement line of its own (stay here, step out to the bushes, go fetch it,
+		// go out to the work), so the hold wins and the line states only the hour
+		// and the close time — the same shape as the AwayFromPost fact.
+		if v.HeldByJob {
+			if closeAt != "" {
+				fmt.Fprintf(b, "It is your working hours and you are at your post (you close at %s).\n\n", closeAt)
+			} else {
+				b.WriteString("It is your working hours and you are at your post.\n\n")
+			}
+			return
 		}
 		// LLM-90: a bare sell-shelf plus ripe stock the forage cue names, and NOT
 		// mid-customer (buildForage defers the harvest cue while a customer is engaged
@@ -2322,9 +2356,9 @@ func renderDutySteer(b *strings.Builder, v *DutySteerView) {
 			return
 		}
 		if closeAt != "" {
-			fmt.Fprintf(b, "It is your working hours and you are at your post — stay and look after your work; you close at %s.\n\n", closeAt)
+			fmt.Fprintf(b, "It is your working hours and you are at your post — "+dutySteerStayMarker+"; you close at %s.\n\n", closeAt)
 		} else {
-			b.WriteString("It is your working hours and you are at your post — stay and look after your work.\n\n")
+			b.WriteString("It is your working hours and you are at your post — " + dutySteerStayMarker + ".\n\n")
 		}
 		return
 	}

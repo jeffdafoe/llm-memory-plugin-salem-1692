@@ -4253,6 +4253,39 @@ var perceptionScenarios = []perceptionScenario{
 		build: laboringWorkerPostLessHireArrivedHome,
 	},
 	{
+		name: "keeper_hired_at_employer_post",
+		summary: "LLM-1106, the live Lewis Walker case of 2026-12-02: the wright, on his own shift at Lewis's Workshop, " +
+			"took a four-hour job from Hannah Boggs at the Inn. He stands at the Inn with Hannah present. The labor cue " +
+			"'Stay with it until it's done' is the one movement voice; the duty steer states only the shift fact ('you " +
+			"are away from your post at Lewis's Workshop (you close at …)') with no destination and no 'make your way'. " +
+			"Before the fix the same prompt told him to make his way to the Workshop now, and with only speak he asked " +
+			"Hannah every turn whether he could go.",
+		build: keeperHiredAtEmployerPost,
+	},
+	{
+		name: "keeper_hired_employer_away",
+		summary: "LLM-1106: the same job, Hannah gone to the General Store. The labor cue's 'follow after them with " +
+			"move_to; otherwise carry on with the work' is the one movement voice. Before the fix the duty steer sent " +
+			"him to his Workshop in the same prompt and he walked there.",
+		build: keeperHiredEmployerAway,
+	},
+	{
+		name: "keeper_hired_wandered_to_own_post",
+		summary: "LLM-1106: the same job, Lewis back inside his own Workshop. The labor cue's 'you have wandered off " +
+			"from it … Head back there with move_to' is the one movement voice; the at-post line states the hour and " +
+			"his close time without 'stay and look after your work', which before the fix pinned him at the Workshop " +
+			"against the job.",
+		build: keeperHiredWanderedToOwnPost,
+	},
+	{
+		name: "keeper_hired_en_route",
+		summary: "LLM-1106: the same hire before the work starts — Lewis has accepted and is walking to the Inn " +
+			"(EnRoute). The relocation cue 'make your way to their workplace' is the one movement voice; the duty " +
+			"steer keeps only the shift fact. EnRoute holds him for the steer even though the reactor's labor shelve " +
+			"(laborPinsWorker) covers only a Working job.",
+		build: keeperHiredEnRoute,
+	},
+	{
 		name: "constable_at_farm_worked_by_hired_hand",
 		summary: "LLM-527: the constable stops at the Ellis Farm on his rounds while Abraham Warren — a free laborer with no " +
 			"workplace of his own — works it and Elizabeth is across the village. The shut cue and the co-presence line both " +
