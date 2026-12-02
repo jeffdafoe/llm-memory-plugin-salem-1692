@@ -19,6 +19,7 @@ You're at your workplace.
 ## Coin between you and those here, this past week
 - No coin has passed between you and Silence Walker.
 
+The 1 batch of flour your makings and store room allow is all the work in hand: about 1 hour 15 minutes on your own, or about 50 minutes with a hand helping. After that there is no batch a hand could speed up.
 Silence Walker takes work for pay and could lend you a hand. If you have a task worth paying for, ask with offer_work — name them, the pay you will hand over when the work is done (coins, goods you hold such as a meal, or both), and roughly how long the job will take. Put what you say to them in offer_work's `say`, in your own voice; don't ask with speak first, because speaking ends your turn and the offer would never reach them.
 ## What your wares fetch
 What your wares fetch in coin — use it to set a fair price or weigh a trade:

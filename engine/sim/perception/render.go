@@ -4066,7 +4066,7 @@ func renderLaborOffersIdle(b *strings.Builder, offers []LaborOfferView, employer
 	}
 	b.WriteString("## Work offers awaiting your decision\n")
 	if idleHandInOffers(idle, offers) {
-		renderIdleHand(b, idle)
+		renderIdleHand(b, idle, longestHandOffer(offers))
 	}
 	anyAffordable, anyUnaffordable := false, false
 	for i, o := range offers {
@@ -4337,14 +4337,18 @@ func renderLaborAffordance(b *strings.Builder, canSolicit bool, employers []sim.
 // first never reaches the tool, and the offer she just made aloud does not exist.
 //
 // The idle-production line (idle_hand.go) leads the cue when a hand could hurry
-// none of the subject's work: the scene first, then the affordance, so the model
-// weighs the hire against it. The tool stays — a hand may still be wanted for
+// none of the subject's work, or less of it than the shortest hire lasts: the
+// scene first, then the affordance, so the model weighs the hire against it. The tool stays — a hand may still be wanted for
 // something the engine does not measure.
 func renderOfferWorkAffordance(b *strings.Builder, workers []sim.ActorID, idle *IdleHandView, nameOf func(sim.ActorID) string) {
 	if len(workers) == 0 {
 		return
 	}
-	renderIdleHand(b, idle)
+	// Every hire lasts at least MinLaborDurationMinutes (the offer_work schema's
+	// floor), so work in hand a hand would finish sooner than that leaves the
+	// hand with nothing to speed up for the rest of any job the keeper could
+	// offer (LLM-1099).
+	renderIdleHand(b, idle, sim.MinLaborDurationMinutes)
 	names := make([]string, 0, len(workers))
 	for _, id := range workers {
 		names = append(names, nameOf(id))
@@ -4394,8 +4398,16 @@ func renderSeekWorkPlaces(b *strings.Builder, places []SeekWorkPlace) {
 // weak model ("45 minutes", "2 hours", "1 hour 30 minutes") — concrete time,
 // not a terse count (the salem-prose convention). LLM-26.
 func humanizeWorkMinutes(min int) string {
+	// "1 minute", not "1 minutes" (LLM-1099: the work-in-hand line can land on
+	// an odd minute, "about 1 hour 1 minute").
+	mUnit := func(m int) string {
+		if m == 1 {
+			return "minute"
+		}
+		return "minutes"
+	}
 	if min < 60 {
-		return fmt.Sprintf("%d minutes", min)
+		return fmt.Sprintf("%d %s", min, mUnit(min))
 	}
 	h := min / 60
 	m := min % 60
@@ -4406,7 +4418,7 @@ func humanizeWorkMinutes(min int) string {
 	if m == 0 {
 		return fmt.Sprintf("%d %s", h, hUnit)
 	}
-	return fmt.Sprintf("%d %s %d minutes", h, hUnit, m)
+	return fmt.Sprintf("%d %s %d %s", h, hUnit, m, mUnit(m))
 }
 
 // minutesUntil returns whole minutes from now to t, floored at 1 for any

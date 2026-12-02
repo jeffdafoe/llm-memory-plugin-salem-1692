@@ -2770,6 +2770,7 @@ func (w *World) republish() {
 		FarmUpkeepFloor:               w.Settings.FarmUpkeepFloor,
 		FarmUpkeepCoinsPerShovel:      w.Settings.FarmUpkeepCoinsPerShovel,
 		EstateRateFloor:               w.Settings.EstateRateFloor,
+		LaborProduceBoostPct:          w.Settings.LaborProduceBoostPct,
 		PublicWorksBounty:             w.Settings.PublicWorksBounty,
 		PublicWorksChestReserve:       w.Settings.PublicWorksChestReserve,
 		PublicWorksRepairSeconds:      w.Settings.PublicWorksRepairSeconds,

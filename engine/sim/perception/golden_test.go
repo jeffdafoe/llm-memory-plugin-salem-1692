@@ -421,6 +421,57 @@ func TestGoldensIdleHandNeverBesideABatch(t *testing.T) {
 	}
 }
 
+// TestGoldensWorkInHandOnlyInAHireDecision is the LLM-1099 invariant across the
+// matrix: the work-in-hand line renders only inside a hire decision (the
+// offer_work cue or the work-offers section), at most once, never beside the
+// idle line (the two are one view's two shapes), and never while a hand is
+// already at work for the subject ("on your own" would be false — the
+// "## Hired help" self-state names a working hand). Guarded > 0 so a wording
+// change can't make it pass vacuously.
+func TestGoldensWorkInHandOnlyInAHireDecision(t *testing.T) {
+	const inHandLine = "all the work in hand: about "
+	checked := 0
+	for _, sc := range perceptionScenarios {
+		text := renderScenario(sc)
+		if !strings.Contains(text, inHandLine) {
+			continue
+		}
+		checked++
+		if n := strings.Count(text, inHandLine); n != 1 {
+			t.Errorf("scenario %q: work-in-hand line renders %d times, want once", sc.name, n)
+		}
+		if strings.Contains(text, "there is no batch a hand could speed up just now.") {
+			t.Errorf("scenario %q: work-in-hand line renders beside the idle line", sc.name)
+		}
+		// Placement: the line's own text line must sit directly under the
+		// work-offers header (ahead of the first offer), or directly before the
+		// offer_work cue's naming line.
+		lines := strings.Split(text, "\n")
+		placed := false
+		for i, l := range lines {
+			if !strings.Contains(l, inHandLine) {
+				continue
+			}
+			prev, next := "", ""
+			if i > 0 {
+				prev = lines[i-1]
+			}
+			if i+1 < len(lines) {
+				next = lines[i+1]
+			}
+			underHeader := prev == "## Work offers awaiting your decision" && strings.HasPrefix(next, "1. ")
+			beforeCue := strings.Contains(next, "could lend you a hand. If you have a task worth paying for, ask with offer_work")
+			placed = underHeader || beforeCue
+		}
+		if !placed {
+			t.Errorf("scenario %q: work-in-hand line is not under the work-offers header or ahead of the offer_work cue", sc.name)
+		}
+	}
+	if checked == 0 {
+		t.Error("no scenario rendered the work-in-hand line — the invariant is vacuous")
+	}
+}
+
 // TestGoldensReturnerContinuityIffRepeatVisit is the LLM-372 cross-scenario
 // invariant: the returner continuity block (the visit clause that opens it)
 // renders IFF the subject is a returning traveler on a repeat visit
@@ -3222,8 +3273,28 @@ var perceptionScenarios = []perceptionScenario{
 		name: "miller_room_for_a_batch_hand_present",
 		summary: "Control for the three above: flour 13 of 20 (a 5-batch fits) and wheat on hand. A batch can start, so a " +
 			"hand has real work — the golden pins '## Your trade' offering the batch and NO idle-production line beside " +
-			"the offer_work cue.",
+			"the offer_work cue. LLM-1099: that one batch is 75 minutes on his own, 50 with a hand, shorter than any " +
+			"hire (240 minutes at least), so the work-in-hand line ('The 1 batch of flour your makings and store room " +
+			"allow is all the work in hand: …') leads the offer_work cue.",
 		build: millerRoomForABatchHandPresent,
+	},
+	{
+		name: "miller_batch_running_hand_offers_work",
+		summary: "LLM-1099, the live miller of 2026-12-02: flour 15 of 20 with a 5-flour batch running (61 minutes left), " +
+			"13 wheat, and Silence Walker asking for 4 hours of work. When the batch lands the bins are full, so the " +
+			"running batch is all the work in hand: about 1 hour alone, 41 minutes with a hand. In November he paid 308 " +
+			"coins for 58 such jobs, each beside a running batch, so the LLM-1039 idle line never showed. The golden pins " +
+			"the work-in-hand line under the '## Work offers awaiting your decision' header, ahead of the offer; the " +
+			"accept/decline footer is unchanged.",
+		build: millerBatchRunningHandOffersWork,
+	},
+	{
+		name: "miller_batch_running_hand_offers_work_another_hand_present",
+		summary: "LLM-1099: the running-batch mill with BOTH hire surfaces live — Silence Walker's 4-hour offer pending " +
+			"and Anne Walker, a second worker, hireable. The work-in-hand line renders once, under the work-offers " +
+			"header ahead of Silence's offer; the offer_work cue naming Anne renders without it, and offer_work stays " +
+			"advertised.",
+		build: millerBatchRunningHandOffersWorkAnotherHandPresent,
 	},
 	{
 		name: "labor_offer_in_kind_reward",
@@ -15302,7 +15373,8 @@ func millHireSnapshot(flour, wheat int, solicited bool) (*sim.Snapshot, sim.Acto
 		Recipes: map[sim.ItemKind]*sim.ItemRecipe{
 			"flour": {OutputItem: "flour", OutputQty: 5, RateQty: 4, RatePerHours: 1, Inputs: []sim.RecipeInput{{Item: "wheat", Qty: 5}}, WholesalePrice: 3, RetailPrice: 4},
 		},
-		ItemKinds: catalog,
+		ItemKinds:            catalog,
+		LaborProduceBoostPct: 50, // the live setting (LLM-224 default)
 	}
 	if solicited {
 		snap.LaborLedger = map[sim.LaborID]*sim.LaborOffer{
@@ -15334,6 +15406,30 @@ func millerFullBinsHandOffersWork() (*sim.Snapshot, sim.ActorID, []sim.WarrantMe
 
 func millerRoomForABatchHandPresent() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	return millHireSnapshot(13, 14, false)
+}
+
+// millerBatchRunningHandOffersWork is the live miller of 2026-12-02 (LLM-1099):
+// 15 flour, 13 wheat, a 5-flour batch running with 3675 s of base-rate work
+// left, and Silence Walker's own 4-hour offer pending.
+func millerBatchRunningHandOffersWork() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	snap, josephID, warrants := millHireSnapshot(15, 13, true)
+	joseph := snap.Actors[josephID]
+	joseph.ProductionItem = "flour"
+	joseph.ProductionBatchQty = 5
+	joseph.ProductionRemainingSeconds = 3675
+	return snap, josephID, warrants
+}
+
+// millerBatchRunningHandOffersWorkAnotherHandPresent adds Anne Walker, a second
+// hireable worker, to the running-batch mill (the LLM-1039 two-surface shape).
+func millerBatchRunningHandOffersWorkAnotherHandPresent() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	snap, josephID, warrants := millerFullBinsHandOffersWorkAnotherHandPresent()
+	joseph := snap.Actors[josephID]
+	joseph.Inventory = map[sim.ItemKind]int{"flour": 15, "wheat": 13}
+	joseph.ProductionItem = "flour"
+	joseph.ProductionBatchQty = 5
+	joseph.ProductionRemainingSeconds = 3675
+	return snap, josephID, warrants
 }
 
 // millerFullBinsHandOffersWorkAnotherHandPresent adds Anne Walker, a second
