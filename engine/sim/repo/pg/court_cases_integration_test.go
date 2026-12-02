@@ -132,6 +132,28 @@ func TestLoadDealingsBetween(t *testing.T) {
 	insertAgentActionRow(t, ctx, f.Pool, josiah, "order_lapsed", "Josiah Thorne", "", `{"counterparty":"Lewis Walker","counterparty_visitor":true,"text":"a traveler's order lapsed"}`, at(18).Add(30*time.Minute), "ok")
 	insertAgentActionRow(t, ctx, f.Pool, lewis, "labor_unpaid", "Lewis Walker", "", `{"counterparty":"Josiah Thorne","counterparty_actor_id":"`+josiah+`","text":"unpaid"}`, at(19), "ok")
 	insertAgentActionRow(t, ctx, f.Pool, lewis, "settled", "Lewis Walker", "", `{"counterparty":"Josiah Thorne","counterparty_actor_id":"`+josiah+`","text":"Josiah Thorne paid you 4 coins."}`, at(20), "ok")
+	// The id keys decide over their paired name keys (LLM-1102). Between them:
+	// rows whose id names the other party under a stale name.
+	insertAgentActionRow(t, ctx, f.Pool, josiah, "paid", "Josiah Thorne", "", `{"recipient":"Lew Walker","recipient_actor_id":"`+lewis+`","amount":3,"for":"paid under an old name"}`, at(21), "ok")
+	insertAgentActionRow(t, ctx, f.Pool, lewis, "labored", "Lewis Walker", "", `{"employer":"Jos Thorne","employer_actor_id":"`+josiah+`","amount":5}`, at(21).Add(10*time.Minute), "ok")
+	insertAgentActionRow(t, ctx, f.Pool, josiah, "delivered", "Josiah Thorne", "", `{"recipient":"Lewis Walker","recipient_actor_id":"`+lewis+`","item":"whetstone","qty":1}`, at(21).Add(20*time.Minute), "ok")
+	// The payer pair: by id under a stale name, and an older row by name only.
+	insertAgentActionRow(t, ctx, f.Pool, lewis, "collected", "Lewis Walker", "", `{"payer":"Jos Thorne","payer_actor_id":"`+josiah+`","amount":1,"for":"collected under an old name"}`, at(21).Add(30*time.Minute), "ok")
+	insertAgentActionRow(t, ctx, f.Pool, lewis, "collected", "Lewis Walker", "", `{"payer":"Josiah Thorne","amount":1,"for":"collected by name only"}`, at(21).Add(40*time.Minute), "ok")
+	// Not between them: the name is Lewis's, but the id names someone else — a
+	// traveler of the same name (a "vstr-" id) or another villager.
+	const visitor = "vstr-0000beef"
+	insertAgentActionRow(t, ctx, f.Pool, josiah, "paid", "Josiah Thorne", "", `{"recipient":"Lewis Walker","recipient_actor_id":"`+visitor+`","amount":7}`, at(22), "ok")
+	insertAgentActionRow(t, ctx, f.Pool, josiah, "paid", "Josiah Thorne", "", `{"recipient":"Lewis Walker","recipient_actor_id":"`+anne+`","amount":8}`, at(22).Add(5*time.Minute), "ok")
+	insertAgentActionRow(t, ctx, f.Pool, josiah, "delivered", "Josiah Thorne", "", `{"recipient":"Lewis Walker","recipient_actor_id":"`+visitor+`","item":"shovel","qty":1}`, at(22).Add(10*time.Minute), "ok")
+	insertAgentActionRow(t, ctx, f.Pool, lewis, "labored", "Lewis Walker", "", `{"employer":"Josiah Thorne","employer_actor_id":"`+anne+`","amount":6}`, at(22).Add(15*time.Minute), "ok")
+	insertAgentActionRow(t, ctx, f.Pool, lewis, "collected", "Lewis Walker", "", `{"payer":"Josiah Thorne","payer_actor_id":"`+anne+`","amount":2}`, at(22).Add(20*time.Minute), "ok")
+	// The visitor refund pair: a traveler named Lewis Walker let an order from
+	// Josiah lapse. The traveler's order_lapsed row (marker, no id) stays out
+	// (above, 18:30), and so must Josiah's refund to the traveler, which
+	// carries the traveler's id.
+	insertAgentActionRow(t, ctx, f.Pool, josiah, "order_lapsed", "Josiah Thorne", "", `{"counterparty":"Lewis Walker","counterparty_visitor":true,"text":"the traveler's shovel order lapsed"}`, at(22).Add(30*time.Minute), "ok")
+	insertAgentActionRow(t, ctx, f.Pool, josiah, "refunded", "Josiah Thorne", "", `{"recipient":"Lewis Walker","recipient_actor_id":"`+visitor+`","amount":6,"item":"shovel"}`, at(22).Add(30*time.Minute), "ok")
 	// Outside the window.
 	insertAgentActionRow(t, ctx, f.Pool, josiah, "paid", "Josiah Thorne", "", `{"recipient":"Lewis Walker","recipient_actor_id":"`+lewis+`","amount":50}`, loadDayEnd.Add(time.Hour), "ok")
 
@@ -148,6 +170,8 @@ func TestLoadDealingsBetween(t *testing.T) {
 		"Josiah Thorne:spoke", "Lewis Walker:spoke", "Anne Walker:spoke",
 		"Josiah Thorne:paid", "Josiah Thorne:paid",
 		"Lewis Walker:order_lapsed", "Josiah Thorne:booking_lapsed", "Josiah Thorne:order_lapsed", "Josiah Thorne:order_lapsed",
+		"Josiah Thorne:paid", "Lewis Walker:labored", "Josiah Thorne:delivered",
+		"Lewis Walker:collected", "Lewis Walker:collected",
 	}
 	if len(summary) != len(want) {
 		t.Fatalf("got %v, want %v", summary, want)
@@ -162,6 +186,12 @@ func TestLoadDealingsBetween(t *testing.T) {
 	}
 	if got[7].Payload["text"] != "an older lapse, name only" || got[8].Payload["text"] != "a lapse under an old name" {
 		t.Fatalf("the last lapse rows = %+v / %+v, want the name-only one and the stale-name one (the rows naming Anne by id, and the visitor, stay out)", got[7].Payload, got[8].Payload)
+	}
+	if got[9].Payload["for"] != "paid under an old name" {
+		t.Fatalf("row 9 = %+v, want the payment under Lewis's old name (the payments naming the traveler or Anne by id stay out)", got[9].Payload)
+	}
+	if got[12].Payload["for"] != "collected under an old name" || got[13].Payload["for"] != "collected by name only" {
+		t.Fatalf("rows 12-13 = %+v / %+v, want the collection by Josiah's id under an old name and the name-only one (the one naming Anne by id stays out)", got[12].Payload, got[13].Payload)
 	}
 	// The cap holds.
 	capped, err := repo.LoadDealingsBetween(ctx, josiah, lewis, "Josiah Thorne", "Lewis Walker", loadDayStart, loadDayEnd, 2)

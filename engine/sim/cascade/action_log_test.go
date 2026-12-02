@@ -1341,6 +1341,7 @@ func TestSubscribers_EmitDurableRows(t *testing.T) {
 		t.Errorf("row 3 delivered header = %+v", rows[3])
 	}
 	wantStr(3, rows[3].Payload, "recipient", "Hannah")
+	wantStr(3, rows[3].Payload, "recipient_actor_id", "hannah") // LLM-1102: the paired court read keys on it
 	wantStr(3, rows[3].Payload, "item", "bread")
 	wantInt(3, rows[3].Payload, "qty", 3)
 	wantInt(3, rows[3].Payload, "amount", 9)
@@ -1452,6 +1453,47 @@ func TestSubscribers_PersistTransientVisitorsWithNullActor(t *testing.T) {
 	}
 	if visitorRing != 3 {
 		t.Errorf("in-memory ring holds %d visitor rows, want 3 (walked + spoke + paid); blanking is durable-only", visitorRing)
+	}
+}
+
+// --- TestOrderDeliveredActionLog_VisitorBuyerKeepsItsIDUnderAResidentsName ---
+// LLM-1102. A resident hands goods to a traveler who shares another resident's
+// display name. The seller's durable `delivered` row must carry the traveler's
+// own "vstr-" id beside the shared name: the magistrates' paired read lets that
+// id decide over the name, so the row is not read as a delivery to the resident.
+func TestOrderDeliveredActionLog_VisitorBuyerKeepsItsIDUnderAResidentsName(t *testing.T) {
+	w, stop := buildActionLogCascadeWorld(t)
+	defer stop()
+
+	rec := &recordingActionLogSink{}
+	const visitorID sim.ActorID = "vstr-0000feed"
+	invokeOnWorld(t, w, func(world *sim.World) {
+		world.SetActionLogSink(rec)
+		// The traveler takes the resident Hannah's display name.
+		world.Actors[visitorID] = &sim.Actor{
+			ID:            visitorID,
+			DisplayName:   world.Actors["hannah"].DisplayName,
+			Kind:          sim.KindNPCShared,
+			State:         sim.StateIdle,
+			RecentActions: sim.NewRingBuffer[sim.Action](4),
+			VisitorState:  &sim.VisitorState{Archetype: "peddler", Phase: sim.VisitorPhaseMakingRounds},
+		}
+	})
+
+	at := time.Now().UTC()
+	invokeOnWorld(t, w, func(world *sim.World) {
+		handleOrderDeliveredActionLog(world, &sim.OrderDelivered{BuyerID: visitorID, SellerID: "bob", Item: "bread", Qty: 1, Amount: 3, At: at})
+	})
+
+	rows := durableRowsExceptType(rec.snapshot(), sim.ActionTypeSettled)
+	if len(rows) != 1 || rows[0].ActionType != sim.ActionTypeDelivered || rows[0].ActorID != "bob" {
+		t.Fatalf("durable rows = %+v, want one delivered row from bob", rows)
+	}
+	if got, _ := rows[0].Payload["recipient"].(string); got != "Hannah" {
+		t.Errorf("recipient = %q, want the shared name Hannah", got)
+	}
+	if got, _ := rows[0].Payload["recipient_actor_id"].(string); got != string(visitorID) {
+		t.Errorf("recipient_actor_id = %q, want the traveler's id %q", got, visitorID)
 	}
 }
 

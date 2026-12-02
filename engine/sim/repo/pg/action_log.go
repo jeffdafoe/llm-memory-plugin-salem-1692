@@ -595,6 +595,15 @@ func fillSettlementPayload(raw []byte, row *sim.SettlementRow, actorID string) {
 // a name-only row written before a rename is missed; rows since LLM-572 carry
 // the id).
 //
+// Each id key decides over its paired name key (LLM-1102): recipient_actor_id
+// over recipient, employer_actor_id over employer, payer_actor_id over payer.
+// COALESCE does it: when the id key is present, `id = other` is true or false
+// and that is the answer; only when the key is absent (->> gives NULL, so the
+// comparison is NULL) does COALESCE fall through to the name test. So a row
+// whose id names a traveler or another villager who shares the other party's
+// name stays out, and a row whose id matches under a stale name comes in.
+// worker / buyer / seller have no id key and match by name alone.
+//
 // A lapsed order or booking (order_lapsed, booking_lapsed) names the other
 // party in `counterparty` / `counterparty_actor_id` (LLM-1097). Those keys are
 // matched for these two types only. `settled` and `labor_unpaid` carry the same
@@ -633,10 +642,10 @@ rows AS (
       FROM agent_action_log al
      WHERE al.actor_id = $1::uuid
        AND al.occurred_at >= $5 AND al.occurred_at < $6 AND al.result = 'ok'
-       AND (al.payload->>'recipient_actor_id' = $2::text OR al.payload->>'employer_actor_id' = $2::text
-            OR al.payload->>'payer_actor_id' = $2::text
-            OR $4 IN (al.payload->>'recipient', al.payload->>'employer', al.payload->>'worker',
-                      al.payload->>'buyer', al.payload->>'seller', al.payload->>'payer')
+       AND (COALESCE(al.payload->>'recipient_actor_id' = $2::text, al.payload->>'recipient' = $4)
+            OR COALESCE(al.payload->>'employer_actor_id' = $2::text, al.payload->>'employer' = $4)
+            OR COALESCE(al.payload->>'payer_actor_id' = $2::text, al.payload->>'payer' = $4)
+            OR $4 IN (al.payload->>'worker', al.payload->>'buyer', al.payload->>'seller')
             OR (al.action_type IN ('order_lapsed', 'booking_lapsed')
                 AND COALESCE(al.payload->>'counterparty_actor_id' = $2::text,
                              al.payload->>'counterparty_visitor' IS NULL AND al.payload->>'counterparty' = $4)))
@@ -645,10 +654,10 @@ rows AS (
       FROM agent_action_log al
      WHERE al.actor_id = $2::uuid
        AND al.occurred_at >= $5 AND al.occurred_at < $6 AND al.result = 'ok'
-       AND (al.payload->>'recipient_actor_id' = $1::text OR al.payload->>'employer_actor_id' = $1::text
-            OR al.payload->>'payer_actor_id' = $1::text
-            OR $3 IN (al.payload->>'recipient', al.payload->>'employer', al.payload->>'worker',
-                      al.payload->>'buyer', al.payload->>'seller', al.payload->>'payer')
+       AND (COALESCE(al.payload->>'recipient_actor_id' = $1::text, al.payload->>'recipient' = $3)
+            OR COALESCE(al.payload->>'employer_actor_id' = $1::text, al.payload->>'employer' = $3)
+            OR COALESCE(al.payload->>'payer_actor_id' = $1::text, al.payload->>'payer' = $3)
+            OR $3 IN (al.payload->>'worker', al.payload->>'buyer', al.payload->>'seller')
             OR (al.action_type IN ('order_lapsed', 'booking_lapsed')
                 AND COALESCE(al.payload->>'counterparty_actor_id' = $1::text,
                              al.payload->>'counterparty_visitor' IS NULL AND al.payload->>'counterparty' = $3)))

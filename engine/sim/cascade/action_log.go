@@ -920,9 +920,15 @@ func handleOrderDeliveredActionLog(w *sim.World, evt sim.Event) {
 		ActionType: sim.ActionTypeDelivered,
 		Payload: map[string]any{
 			"recipient": actorDisplayName(w, delivered.BuyerID),
-			"item":      string(delivered.Item),
-			"qty":       delivered.Qty,
-			"amount":    delivered.Amount,
+			// LLM-1102: the buyer's id alongside the name. The magistrates' paired
+			// read (repo/pg loadDealingsBetweenSQL) lets this id decide over the
+			// name, so a delivery to a traveler who shares a resident's name is not
+			// read as a delivery to that resident. A traveler's "vstr-" id never
+			// equals a resident's, so it needs no separate visitor marker.
+			"recipient_actor_id": string(delivered.BuyerID),
+			"item":               string(delivered.Item),
+			"qty":                delivered.Qty,
+			"amount":             delivered.Amount,
 		},
 		SpeakerName: display,
 		HuddleID:    huddleID,
