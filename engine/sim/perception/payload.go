@@ -259,6 +259,14 @@ type Payload struct {
 	// counterpart, carried in from outside by a traveler.
 	VillageWord []VillageRumorView
 
+	// Sightings are true fact lines about absent people named in the subject's
+	// current conversation (LLM-1110): when and where the subject last saw each
+	// one, or that it has not seen them. Built by buildSightings (sighting.go),
+	// rendered as "## When you last saw them". Unlike VillageWord this IS a
+	// faithful readout (World.SightingLedger). Empty when no absent person is
+	// named, and for non-NPC subjects.
+	Sightings []SightingView
+
 	// RecentConversation is the last few spoken lines in the subject's current
 	// huddle, oldest-first — the cross-tick "## Recent conversation here" section
 	// (ZBBS-HOME-412). Unlike Relationships (shared-VA only), this is populated

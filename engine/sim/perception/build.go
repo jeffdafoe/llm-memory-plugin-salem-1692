@@ -379,6 +379,10 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// peers can be filtered (no gossiping to someone's face).
 	p.VillageWord = buildVillageWord(actorID, actorSnap, p.Surroundings, snap.PublishedAt)
 	p.RecentConversation, p.ConveyedSpeech = buildRecentConversation(snap, actorID, actorSnap, heardNow)
+	// LLM-1110: a true "when you last saw them" line for each absent person named
+	// in this turn's conversation. Reads Surroundings, RecentConversation and
+	// Warrants, so it must follow all three.
+	p.Sightings = buildSightings(snap, actorID, actorSnap, &p)
 	p.SelfActions = buildSelfActions(snap, actorID, actorSnap)
 	p.OfferableCustomers = buildOfferableCustomers(snap, actorID, p.AtOwnBusiness, p.Surroundings.HuddleMembers, p.Actor.Inventory)
 	p.StandingQuotesFromMe = buildStandingQuotesFromMe(snap, actorID, actorSnap)

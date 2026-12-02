@@ -38,7 +38,7 @@ var worldStateColumns = []string{
 	"phase", "last_transition_at", "last_rotation_at",
 	"weather", "atmosphere", "last_needs_tick_at",
 	"town_chest_coins", "input_shortages", "last_carter_at", "omens",
-	"snow_cover_x100",
+	"snow_cover_x100", "sightings_since",
 }
 
 // programWorldStateRow programs a single world_state row scan with
@@ -111,7 +111,7 @@ func programWorldStateRowWithSnow(mock pgxmock.PgxPoolIface, phase sim.Phase,
 	mock.ExpectQuery(`SELECT[\s\S]+FROM world_state[\s\S]+WHERE id = 1`).
 		WillReturnRows(pgxmock.NewRows(worldStateColumns).
 			AddRow(string(phase), lastTransitionAt, lastRotationAt,
-				weather, atmosphere, lastNeedsTickAt, townChest, inputShortages, lastCarterAt, omens, snowCoverX100))
+				weather, atmosphere, lastNeedsTickAt, townChest, inputShortages, lastCarterAt, omens, snowCoverX100, nil /*sightings_since*/))
 }
 
 // programSettingsRows programs the setting kv query returning the
@@ -429,7 +429,7 @@ func TestEnvironmentRepo_SaveSnapshot_HappyPath(t *testing.T) {
 	}
 
 	mock.ExpectExec(`INSERT INTO world_state`).
-		WithArgs(string(sim.PhaseDay), at, rotation, "clear", "morning fog", needs, 69, string(shortagesJSON), nil /*no carter yet*/, "{}" /*no omens*/, 4500 /*snow cover*/).
+		WithArgs(string(sim.PhaseDay), at, rotation, "clear", "morning fog", needs, 69, string(shortagesJSON), nil /*no carter yet*/, "{}" /*no omens*/, 4500 /*snow cover*/, nil /*no sighting sweep yet*/).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 
 	if err := repo.SaveSnapshot(context.Background(), tx, env, sim.PhaseDay); err != nil {
@@ -530,7 +530,7 @@ func TestEnvironmentRepo_SaveSnapshot_ZeroLastNeedsTick_NULL(t *testing.T) {
 	}
 
 	mock.ExpectExec(`INSERT INTO world_state`).
-		WithArgs(string(sim.PhaseDay), at, at, "", "", nil /*last_needs_tick_at NULL*/, 0, "[]" /*no shortages*/, nil /*no carter yet*/, "{}" /*no omens*/, 0 /*no snow*/).
+		WithArgs(string(sim.PhaseDay), at, at, "", "", nil /*last_needs_tick_at NULL*/, 0, "[]" /*no shortages*/, nil /*no carter yet*/, "{}" /*no omens*/, 0 /*no snow*/, nil /*no sighting sweep yet*/).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 
 	if err := repo.SaveSnapshot(context.Background(), tx, env, sim.PhaseDay); err != nil {
@@ -972,7 +972,7 @@ func TestEnvironmentRepo_CarterAnchorRoundTrip(t *testing.T) {
 	mock, repo = newMockPoolE(t)
 	tx := fakeTx{mock: mock}
 	mock.ExpectExec(`INSERT INTO world_state`).
-		WithArgs(string(sim.PhaseDay), at, at, "", "", nil, 0, "[]", came, "{}", 0).
+		WithArgs(string(sim.PhaseDay), at, at, "", "", nil, 0, "[]", came, "{}", 0, nil).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 	if err := repo.SaveSnapshot(context.Background(), tx, sim.WorldEnvironment{LastTransitionAt: at, LastRotationAt: at, LastCarterAt: came}, sim.PhaseDay); err != nil {
 		t.Fatalf("SaveSnapshot: %v", err)

@@ -43,6 +43,7 @@ type WorldEnvironment struct {
 	Omens                   OmenRecord      // armed omens and each resident's last omen (omen.go, LLM-843). Durable — persisted in world_state.omens: the cooldown is counted in days and an armed omen waits up to a day for its moment, both across the village's restarts.
 	SnowCoverX100           int             // the snow lying on the village, 0..SnowCoverMax×100 (snow.go, LLM-850). Durable — persisted in world_state.snow_cover_x100: a restart must not melt the snow.
 	LastSnowTierEmitted     SnowTier        // the tier the last SnowTierChanged carried, the emit dedupe (snow.go). Transient — FinalizeLoad sets it to the loaded cover's tier.
+	SightingsSince          time.Time       // when the sighting record began, the first sweep ever (sighting_ledger.go, LLM-1110). Durable — persisted in world_state.sightings_since: a "have not seen" line claims only the span since then, and that span must survive restarts. Zero until the first sweep.
 }
 
 // WorldSettings carries world-level config — checkpoint cadence, phase
@@ -1283,6 +1284,13 @@ type World struct {
 	// rejected (LLM-546).
 	ContactLedger map[ActorID]map[ActorID]*ContactRecord
 
+	// SightingLedger is whom each NPC last saw, where and when (LLM-1110),
+	// keyed viewer → seen. Written only by the once-a-minute sighting sweep, and
+	// never in place: each sweep swaps in a new map (copy-on-write), so republish
+	// shares it with the snapshot without cloning. Durable: checkpointed to
+	// actor_sighting and rehydrated at boot. See sighting_ledger.go.
+	SightingLedger map[ActorID]map[ActorID]SightingRecord
+
 	// CoinRecord is the per-pair coin tally (LLM-572), keyed subject → peer →
 	// what each has handed the other inside CoinRecordWindow. Written from the
 	// cascade action-log subscribers on every settled payment; read by perception
@@ -1620,6 +1628,7 @@ type World struct {
 	locomotionTick     locomotionTickerState
 	waterfowlTick      waterfowlTickerState
 	familiarTick       familiarTickerState
+	sightingTick       sightingTickerState
 	grazerTick         grazerTickerState
 	sceneQuoteSweep    sceneQuoteSweepState
 	payLedgerSweep     payLedgerSweepState
@@ -2198,6 +2207,11 @@ func (w *World) FinalizeLoad(ctx context.Context) error {
 	if err := w.rehydrateContactLedgerOnLoad(ctx); err != nil {
 		return fmt.Errorf("sim: FinalizeLoad: rehydrate contact ledger: %w", err)
 	}
+	// LLM-1110: the last-sighting record and its coverage start. Order-free, like
+	// the contact ledger: a row naming a departed actor is never looked up.
+	if err := w.rehydrateSightingLedgerOnLoad(ctx); err != nil {
+		return fmt.Errorf("sim: FinalizeLoad: rehydrate sighting ledger: %w", err)
+	}
 	// LLM-695: the magistrates' docket and rulings. Order-free — cases name
 	// actors by id and name, and a ruling against a departed actor degrades to
 	// nothing moved.
@@ -2731,6 +2745,9 @@ func (w *World) republish() {
 		ContactLedger:                 CloneContactLedger(w.ContactLedger),
 		ContactBrakeWindow:            w.ContactBrakeWindow(),
 		ContactRecallHorizon:          w.ContactRecallHorizon(),
+		SightingLedger:                w.SightingLedger, // shared: never changed in place (copy-on-write)
+		SightingsSince:                w.Environment.SightingsSince,
+		VillageLocation:               w.Settings.Location,
 		CoinRecord:                    CloneCoinRecord(w.CoinRecord),
 		CoinRecordWindow:              w.CoinRecordWindow(),
 		NoticeboardContent:            make(map[VillageObjectID]*NoticeboardContent, len(w.NoticeboardContent)),

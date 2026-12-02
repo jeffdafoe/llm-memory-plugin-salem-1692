@@ -59,7 +59,7 @@ func NewEnvironmentRepo(pool Pool) *EnvironmentRepo {
 // world_state_singleton CHECK constraint.
 const loadWorldStateSQL = `
 SELECT phase, last_transition_at, last_rotation_at, weather, atmosphere, last_needs_tick_at,
-       town_chest_coins, input_shortages, last_carter_at, omens, snow_cover_x100
+       town_chest_coins, input_shortages, last_carter_at, omens, snow_cover_x100, sightings_since
   FROM world_state
  WHERE id = 1`
 
@@ -81,9 +81,9 @@ const upsertWorldStateSQL = `
 INSERT INTO world_state (
     id, phase, last_transition_at, last_rotation_at,
     weather, atmosphere, last_needs_tick_at, town_chest_coins, input_shortages, last_carter_at, omens,
-    snow_cover_x100
+    snow_cover_x100, sightings_since
 ) VALUES (
-    1, $1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10::jsonb, $11
+    1, $1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10::jsonb, $11, $12
 )
 ON CONFLICT (id) DO UPDATE SET
     phase              = EXCLUDED.phase,
@@ -96,7 +96,8 @@ ON CONFLICT (id) DO UPDATE SET
     input_shortages    = EXCLUDED.input_shortages,
     last_carter_at     = EXCLUDED.last_carter_at,
     omens              = EXCLUDED.omens,
-    snow_cover_x100    = EXCLUDED.snow_cover_x100`
+    snow_cover_x100    = EXCLUDED.snow_cover_x100,
+    sightings_since    = EXCLUDED.sightings_since`
 
 // Load reads the world_state singleton + every setting row, returning
 // a fully populated (env, phase, settings) triple. Missing setting rows
@@ -135,11 +136,12 @@ func (r *EnvironmentRepo) loadWorldState(ctx context.Context) (sim.WorldEnvironm
 		lastCarterAt        *time.Time
 		omens               []byte
 		snowCoverX100       int
+		sightingsSince      *time.Time
 	)
 	err := r.pool.QueryRow(ctx, loadWorldStateSQL).Scan(
 		&phase, &lastTransitionAt, &lastRotationAt,
 		&weather, &atmosphere, &lastNeedsTickAt,
-		&townChest, &inputShortages, &lastCarterAt, &omens, &snowCoverX100,
+		&townChest, &inputShortages, &lastCarterAt, &omens, &snowCoverX100, &sightingsSince,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -165,6 +167,10 @@ func (r *EnvironmentRepo) loadWorldState(ctx context.Context) (sim.WorldEnvironm
 	// Carter cooldown anchor (carter.go): NULL = no carter has come yet.
 	if lastCarterAt != nil {
 		env.LastCarterAt = *lastCarterAt
+	}
+	// Sighting coverage start (LLM-1110): NULL = no sighting sweep has run yet.
+	if sightingsSince != nil {
+		env.SightingsSince = *sightingsSince
 	}
 	// Standing input shortages (LLM-656): a jsonb array, '[]' when none. A
 	// malformed document (only reachable from an out-of-band edit) is logged and
@@ -809,6 +815,11 @@ func (r *EnvironmentRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, env sim.W
 	if !env.LastCarterAt.IsZero() {
 		lastCarterArg = env.LastCarterAt
 	}
+	// Sighting coverage start (LLM-1110): zero = no sweep yet, stored NULL.
+	var sightingsSinceArg any
+	if !env.SightingsSince.IsZero() {
+		sightingsSinceArg = env.SightingsSince
+	}
 	if _, err := tx.Exec(ctx, upsertWorldStateSQL,
 		string(phase),         // $1 phase
 		env.LastTransitionAt,  // $2 last_transition_at
@@ -821,6 +832,7 @@ func (r *EnvironmentRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, env sim.W
 		lastCarterArg,         // $9 last_carter_at (carter.go, nullable)
 		string(omensJSON),     // $10 omens (LLM-843)
 		env.SnowCoverX100,     // $11 snow_cover_x100 (LLM-850)
+		sightingsSinceArg,     // $12 sightings_since (LLM-1110, nullable)
 	); err != nil {
 		return fmt.Errorf("pg environment SaveSnapshot: upsert: %w", err)
 	}
