@@ -43,15 +43,294 @@ func TestRenderEvents_LapsedOrderLines(t *testing.T) {
 	at := time.Date(2026, 11, 30, 15, 4, 0, 0, time.UTC)
 	text := "Mary Ellis's order for 1 shovel ran out of time before you handed it over, so the 6 coins they paid went back to them out of your purse."
 	lines := renderEvents([]sim.SimDayEvent{
-		{At: at, Kind: sim.ActionTypeOrderLapsed, Speaker: "Ezekiel Crane", Payload: map[string]any{"counterparty": "Mary Ellis", "text": text}},
-		{At: at, Kind: sim.ActionTypeRefunded, Speaker: "Ezekiel Crane", Payload: map[string]any{"recipient": "Mary Ellis", "amount": float64(6), "item": "shovel"}},
+		{At: at, Kind: sim.ActionTypeOrderLapsed, Speaker: "Ezekiel Crane", Source: "engine", Payload: map[string]any{"counterparty": "Mary Ellis", "text": text}},
+		{At: at, Kind: sim.ActionTypeRefunded, Speaker: "Ezekiel Crane", Source: "engine", Payload: map[string]any{"recipient": "Mary Ellis", "amount": float64(6), "item": "shovel"}},
 	}, time.UTC)
 	want := []string{
-		"Nov 30, 3:04 PM — Ezekiel Crane: " + text,
+		// An older row without role: the engine-record fallback (LLM-1101).
+		"Nov 30, 3:04 PM — From Ezekiel Crane's record: " + text,
 		"Nov 30, 3:04 PM — Ezekiel Crane gave back 6 coins to Mary Ellis for the lapsed order of shovel",
 	}
 	if len(lines) != len(want) {
 		t.Fatalf("lines = %q, want %q", lines, want)
+	}
+	for i := range want {
+		if lines[i] != want[i] {
+			t.Fatalf("line %d = %q, want %q", i, lines[i], want[i])
+		}
+	}
+}
+
+// LLM-1101. The engine writes order_lapsed, booking_lapsed and labor_unpaid rows
+// with a second-person `text` for the villager's own memory. In the court record
+// they render as third-person lines from the payload, so "you" never stands for
+// someone the magistrate cannot see. The lines state what the record holds (how
+// many coins went back), not why. The two parties' rows of one lapse or one
+// unpaid job render to the same line and show once.
+
+func TestRenderEvent_OrderLapsedThirdPerson(t *testing.T) {
+	base := func(extra map[string]any) map[string]any {
+		p := map[string]any{"order_id": float64(12), "item": "shovel", "qty": float64(1), "lot": "1 shovel",
+			"amount": float64(6), "refunded": float64(6), "deposit": false, "forfeited": false,
+			"text": "second-person text the court must not show"}
+		for k, v := range extra {
+			p[k] = v
+		}
+		return p
+	}
+	noLot := base(map[string]any{"role": "buyer", "counterparty": ""})
+	delete(noLot, "lot")
+	for _, tc := range []struct {
+		name    string
+		speaker string
+		payload map[string]any
+		want    string
+	}{
+		{
+			name: "seller's row, full refund", speaker: "Ezekiel Crane",
+			payload: base(map[string]any{"role": "seller", "counterparty": "Mary Ellis"}),
+			want:    "Mary Ellis's order of 1 shovel from Ezekiel Crane ran out of time before it was handed over, and the 6 coins paid went back to Mary Ellis",
+		},
+		{
+			name: "buyer's row, same lapse, same line", speaker: "Mary Ellis",
+			payload: base(map[string]any{"role": "buyer", "counterparty": "Ezekiel Crane"}),
+			want:    "Mary Ellis's order of 1 shovel from Ezekiel Crane ran out of time before it was handed over, and the 6 coins paid went back to Mary Ellis",
+		},
+		{
+			name: "deposit, part refunded", speaker: "Ezekiel Crane",
+			payload: base(map[string]any{"role": "seller", "counterparty": "Mary Ellis", "deposit": true, "amount": float64(5), "refunded": float64(2), "lot": "5 shovels"}),
+			want:    "Mary Ellis's order of 5 shovels from Ezekiel Crane ran out of time before it was handed over. Only 2 coins of the 5-coin deposit went back to Mary Ellis",
+		},
+		{
+			name: "nothing refunded", speaker: "Ezekiel Crane",
+			payload: base(map[string]any{"role": "seller", "counterparty": "Mary Ellis", "amount": float64(3), "refunded": float64(0)}),
+			want:    "Mary Ellis's order of 1 shovel from Ezekiel Crane ran out of time before it was handed over. None of the 3 coins paid went back to Mary Ellis",
+		},
+		{
+			// A forfeit: the seller held the goods at expiry and the buyer had
+			// not collected them (settleExpiredOrder). No more than that.
+			name: "deposit forfeited", speaker: "Mary Ellis",
+			payload: base(map[string]any{"role": "buyer", "counterparty": "Ezekiel Crane", "deposit": true, "forfeited": true, "amount": float64(3)}),
+			want:    "The 1 shovel Mary Ellis ordered from Ezekiel Crane was not collected before the order expired, so Ezekiel Crane kept the 3-coin deposit",
+		},
+		{
+			name: "the seller gone, no lot key", speaker: "Mary Ellis",
+			payload: noLot,
+			want:    "Mary Ellis's order of 1 shovel from the seller ran out of time before it was handed over, and the 6 coins paid went back to Mary Ellis",
+		},
+		{
+			name: "an older row without role: the engine-record fallback", speaker: "Ezekiel Crane",
+			payload: map[string]any{"counterparty": "Mary Ellis", "text": "Mary Ellis's order for 1 shovel ran out of time before you handed it over."},
+			want:    "From Ezekiel Crane's record: Mary Ellis's order for 1 shovel ran out of time before you handed it over.",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := renderEvent(sim.SimDayEvent{Kind: sim.ActionTypeOrderLapsed, Speaker: tc.speaker, Payload: tc.payload, Source: "engine"})
+			if got != tc.want {
+				t.Fatalf("renderEvent(order_lapsed) =\n%q\nwant\n%q", got, tc.want)
+			}
+		})
+	}
+}
+
+// A wright's service order that closed undone (LLM-1092): the lot is the
+// business the work was for, never forfeit, and the work either ran out of time
+// or was no longer needed.
+func TestRenderEvent_ServiceOrderLapsedThirdPerson(t *testing.T) {
+	base := func(extra map[string]any) map[string]any {
+		p := map[string]any{"order_id": float64(30), "item": "equipment_service", "qty": float64(1), "lot": "the Blacksmith",
+			"amount": float64(4), "refunded": float64(4), "deposit": true, "forfeited": false, "service": true, "not_needed": false}
+		for k, v := range extra {
+			p[k] = v
+		}
+		return p
+	}
+	for _, tc := range []struct {
+		name    string
+		speaker string
+		payload map[string]any
+		want    string
+	}{
+		{
+			name: "the wright's row, ran out of time", speaker: "Lewis Walker",
+			payload: base(map[string]any{"role": "seller", "counterparty": "Ezekiel Crane"}),
+			want:    "Lewis Walker did not do the work Ezekiel Crane paid for on the Blacksmith in time, and the 4-coin deposit went back to Ezekiel Crane",
+		},
+		{
+			name: "the owner's row, same line", speaker: "Ezekiel Crane",
+			payload: base(map[string]any{"role": "buyer", "counterparty": "Lewis Walker"}),
+			want:    "Lewis Walker did not do the work Ezekiel Crane paid for on the Blacksmith in time, and the 4-coin deposit went back to Ezekiel Crane",
+		},
+		{
+			name: "no longer needed, paid in full, part refunded", speaker: "Lewis Walker",
+			payload: base(map[string]any{"role": "seller", "counterparty": "Ezekiel Crane", "not_needed": true, "deposit": false, "amount": float64(16), "refunded": float64(10)}),
+			want:    "The work Ezekiel Crane paid Lewis Walker for on the Blacksmith was no longer needed. Only 10 coins of the 16 coins paid went back to Ezekiel Crane",
+		},
+		{
+			name: "no business named, the wright gone", speaker: "Ezekiel Crane",
+			payload: base(map[string]any{"role": "buyer", "counterparty": "", "lot": ""}),
+			want:    "The wright did not do the work Ezekiel Crane paid for on the business in time, and the 4-coin deposit went back to Ezekiel Crane",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := renderEvent(sim.SimDayEvent{Kind: sim.ActionTypeOrderLapsed, Speaker: tc.speaker, Payload: tc.payload, Source: "engine"})
+			if got != tc.want {
+				t.Fatalf("renderEvent(service order_lapsed) =\n%q\nwant\n%q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRenderEvent_BookingLapsedThirdPerson(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		speaker string
+		payload map[string]any
+		want    string
+	}{
+		{
+			name: "keeper's row, full refund, one night", speaker: "Hannah Brown",
+			payload: map[string]any{"role": "keeper", "counterparty": "Elias Drum", "inn": "the Blue Anchor", "nights": float64(1),
+				"amount": float64(4), "refunded": float64(4), "deposit": false, "forfeited": false},
+			want: "The room Elias Drum booked with Hannah Brown at the Blue Anchor for 1 night was never taken up, and the 4 coins paid went back to Elias Drum",
+		},
+		{
+			// A booking lapse is nobody's fault on the record (either side may be
+			// why the room was not taken up), so the forfeit names no one at fault.
+			name: "guest's row, deposit forfeited, several nights", speaker: "Elias Drum",
+			payload: map[string]any{"role": "guest", "counterparty": "Hannah Brown", "inn": "the Blue Anchor", "nights": float64(3),
+				"amount": float64(5), "refunded": float64(0), "deposit": true, "forfeited": true},
+			want: "The room Elias Drum booked with Hannah Brown at the Blue Anchor for 3 nights was never taken up, so Hannah Brown kept the 5-coin deposit",
+		},
+		{
+			name: "part refunded, no inn, nights unknown", speaker: "Hannah Brown",
+			payload: map[string]any{"role": "keeper", "counterparty": "Elias Drum",
+				"amount": float64(4), "refunded": float64(1), "deposit": false, "forfeited": false},
+			want: "The room Elias Drum booked with Hannah Brown was never taken up. Only 1 coin of the 4 coins paid went back to Elias Drum",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := renderEvent(sim.SimDayEvent{Kind: sim.ActionTypeBookingLapsed, Speaker: tc.speaker, Payload: tc.payload, Source: "engine"})
+			if got != tc.want {
+				t.Fatalf("renderEvent(booking_lapsed) =\n%q\nwant\n%q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRenderEvent_LaborUnpaidThirdPerson(t *testing.T) {
+	goods := []any{map[string]any{"item": "porridge", "qty": float64(2)}}
+	for _, tc := range []struct {
+		name    string
+		speaker string
+		payload map[string]any
+		want    string
+	}{
+		{
+			name: "worker's row, coins and goods", speaker: "Hannah Brown",
+			payload: map[string]any{"labor_id": float64(7), "role": "worker", "counterparty": "Bob Hale", "amount": float64(4), "reward_items": goods},
+			want:    "Hannah Brown finished the work for Bob Hale, but Bob Hale could not pay the agreed wage of 2 porridge and 4 coins",
+		},
+		{
+			name: "employer's row, same job, same line", speaker: "Bob Hale",
+			payload: map[string]any{"labor_id": float64(7), "role": "employer", "counterparty": "Hannah Brown", "amount": float64(4), "reward_items": goods},
+			want:    "Hannah Brown finished the work for Bob Hale, but Bob Hale could not pay the agreed wage of 2 porridge and 4 coins",
+		},
+		{
+			name: "goods only", speaker: "Hannah Brown",
+			payload: map[string]any{"labor_id": float64(9), "role": "worker", "counterparty": "Bob Hale", "amount": float64(0), "reward_items": goods},
+			want:    "Hannah Brown finished the work for Bob Hale, but Bob Hale could not pay the agreed wage of 2 porridge",
+		},
+		{
+			name: "coins only, the employer gone", speaker: "Hannah Brown",
+			payload: map[string]any{"labor_id": float64(8), "role": "worker", "counterparty": "", "amount": float64(1)},
+			want:    "Hannah Brown finished the work, but the employer had left, and the agreed wage of 1 coin went unpaid",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := renderEvent(sim.SimDayEvent{Kind: sim.ActionTypeLaborUnpaid, Speaker: tc.speaker, Payload: tc.payload, Source: "engine"})
+			if got != tc.want {
+				t.Fatalf("renderEvent(labor_unpaid) =\n%q\nwant\n%q", got, tc.want)
+			}
+		})
+	}
+}
+
+// Every other row that has only a `text`: an engine row reads as that villager's
+// record, an agent or player row as before.
+func TestRenderEvent_TextFallbackBySource(t *testing.T) {
+	settled := "Mary Ellis paid you 4 coins."
+	if got, want := renderEvent(sim.SimDayEvent{Kind: sim.ActionTypeSettled, Speaker: "Ezekiel Crane", Source: "engine", Payload: map[string]any{"text": settled}}),
+		"From Ezekiel Crane's record: "+settled; got != want {
+		t.Fatalf("engine row = %q, want %q", got, want)
+	}
+	if got, want := renderEvent(sim.SimDayEvent{Kind: "some_agent_kind", Speaker: "Ezekiel Crane", Source: "agent", Payload: map[string]any{"text": "a line"}}),
+		"Ezekiel Crane: a line"; got != want {
+		t.Fatalf("agent row = %q, want %q", got, want)
+	}
+}
+
+// A note read at the door carries the note's words in `text`, written by
+// someone else: it reads as a note, not as the reader speaking.
+func TestRenderEvent_ReadNote(t *testing.T) {
+	got := renderEvent(sim.SimDayEvent{Kind: sim.ActionTypeReadNote, Speaker: "Hannah Brown", Source: "engine",
+		Payload: map[string]any{"from": "Bob Hale", "text": "I owe you nothing"}})
+	if want := `Hannah Brown read a note from Bob Hale: "I owe you nothing"`; got != want {
+		t.Fatalf("renderEvent(read_note) = %q, want %q", got, want)
+	}
+}
+
+// The two parties' rows of one lapse, or of one unpaid job, render to the same
+// third-person line, and the record shows it once. The seller's `refunded` row
+// for an order whose lapse line already says what went back is not shown again.
+func TestRenderEvents_OneLineForBothPartiesRows(t *testing.T) {
+	at := time.Date(2026, 11, 30, 15, 4, 0, 0, time.UTC)
+	lapse := func(id int, role, cp string) map[string]any {
+		return map[string]any{"order_id": float64(id), "role": role, "counterparty": cp, "lot": "1 shovel", "amount": float64(6), "refunded": float64(6)}
+	}
+	refund := func(id int) map[string]any {
+		return map[string]any{"order_id": float64(id), "recipient": "Mary Ellis", "amount": float64(6), "item": "shovel"}
+	}
+	legacy := map[string]any{"order_id": float64(14), "counterparty": "Mary Ellis", "text": "an older line, before role"}
+	room := func(role, cp string) map[string]any {
+		return map[string]any{"order_id": float64(20), "role": role, "counterparty": cp, "nights": float64(1), "amount": float64(4), "refunded": float64(4)}
+	}
+	ev := func(kind sim.ActionType, speaker string, p map[string]any) sim.SimDayEvent {
+		return sim.SimDayEvent{At: at, Kind: kind, Speaker: speaker, Source: "engine", Payload: p}
+	}
+	lines := renderEvents([]sim.SimDayEvent{
+		// Order 12: the refund, then both parties' lapse rows.
+		ev(sim.ActionTypeRefunded, "Ezekiel Crane", refund(12)),
+		ev(sim.ActionTypeOrderLapsed, "Ezekiel Crane", lapse(12, "seller", "Mary Ellis")),
+		ev(sim.ActionTypeOrderLapsed, "Mary Ellis", lapse(12, "buyer", "Ezekiel Crane")),
+		// Order 13, the same words: its own line.
+		ev(sim.ActionTypeOrderLapsed, "Ezekiel Crane", lapse(13, "seller", "Mary Ellis")),
+		// Order 14: structured, an older row without role, structured again.
+		ev(sim.ActionTypeOrderLapsed, "Ezekiel Crane", lapse(14, "seller", "Mary Ellis")),
+		ev(sim.ActionTypeOrderLapsed, "Mary Ellis", legacy),
+		ev(sim.ActionTypeOrderLapsed, "Mary Ellis", lapse(14, "buyer", "Ezekiel Crane")),
+		// A refund with no lapse line in the read keeps its own line.
+		ev(sim.ActionTypeRefunded, "Ezekiel Crane", refund(99)),
+		// A booking: keeper and guest rows.
+		ev(sim.ActionTypeBookingLapsed, "Hannah Brown", room("keeper", "Mary Ellis")),
+		ev(sim.ActionTypeBookingLapsed, "Mary Ellis", room("guest", "Hannah Brown")),
+		// An unpaid job: worker and employer rows.
+		ev(sim.ActionTypeLaborUnpaid, "Mary Ellis", map[string]any{"labor_id": float64(7), "role": "worker", "counterparty": "Ezekiel Crane", "amount": float64(4)}),
+		ev(sim.ActionTypeLaborUnpaid, "Ezekiel Crane", map[string]any{"labor_id": float64(7), "role": "employer", "counterparty": "Mary Ellis", "amount": float64(4)}),
+	}, time.UTC)
+	stamp := "Nov 30, 3:04 PM — "
+	shovel := stamp + "Mary Ellis's order of 1 shovel from Ezekiel Crane ran out of time before it was handed over, and the 6 coins paid went back to Mary Ellis"
+	want := []string{
+		shovel, // order 12
+		shovel, // order 13
+		shovel, // order 14
+		stamp + "From Mary Ellis's record: an older line, before role",
+		stamp + "Ezekiel Crane gave back 6 coins to Mary Ellis for the lapsed order of shovel", // order 99
+		stamp + "The room Mary Ellis booked with Hannah Brown for 1 night was never taken up, and the 4 coins paid went back to Mary Ellis",
+		stamp + "Mary Ellis finished the work for Ezekiel Crane, but Ezekiel Crane could not pay the agreed wage of 4 coins",
+	}
+	if len(lines) != len(want) {
+		t.Fatalf("lines =\n%q\nwant\n%q", lines, want)
 	}
 	for i := range want {
 		if lines[i] != want[i] {

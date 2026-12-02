@@ -217,6 +217,50 @@ func TestLoadDealingsBetween(t *testing.T) {
 	}
 }
 
+// LLM-1101. Both court reads carry each row's source, so the court render can
+// frame an engine row's second-person text as the villager's record rather than
+// as the villager speaking.
+func TestCourtReads_CarryTheRowSource(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	const (
+		ezekiel = "77777777-7777-7777-7777-777777777777"
+		mary    = "88888888-8888-8888-8888-888888888888"
+	)
+	seedActorForLog(t, ctx, f.Pool, ezekiel, "Ezekiel Crane")
+	seedActorForLog(t, ctx, f.Pool, mary, "Mary Ellis")
+	at := loadDayStart.Add(10 * time.Hour)
+	// An agent row (the helper writes source 'agent') in a conversation both
+	// were in, so the paired read finds the payment through the shared
+	// conversation AND the direct recipient_actor_id test; and an engine row.
+	insertAgentActionRow(t, ctx, f.Pool, mary, "spoke", "Mary Ellis", "hud-s", `{"text":"Two coins, then"}`, at.Add(30*time.Second), "ok")
+	insertAgentActionRow(t, ctx, f.Pool, ezekiel, "paid", "Ezekiel Crane", "hud-s", `{"recipient":"Mary Ellis","recipient_actor_id":"`+mary+`","amount":2}`, at, "ok")
+	if _, err := f.Pool.Exec(ctx,
+		`INSERT INTO agent_action_log (actor_id, occurred_at, source, action_type, payload, result, speaker_name)
+		 VALUES ($1, $2, 'engine', 'order_lapsed', $3::jsonb, 'ok', 'Ezekiel Crane')`,
+		ezekiel, at.Add(time.Minute), `{"role":"seller","counterparty":"Mary Ellis","counterparty_actor_id":"`+mary+`","text":"you"}`); err != nil {
+		t.Fatal(err)
+	}
+
+	repo := &ActionLogRepo{pool: f.Pool}
+	check := func(name string, got []sim.SimDayEvent, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		// The payment once, Mary's line after it (heard or shared), then the lapse.
+		if len(got) != 3 || got[0].Kind != sim.ActionTypePaid || got[0].Source != "agent" ||
+			got[1].Kind != sim.ActionTypeSpoke || got[1].Source != "agent" ||
+			got[2].Kind != sim.ActionTypeOrderLapsed || got[2].Source != "engine" {
+			t.Fatalf("%s = %+v, want the paid row once and Mary's spoke row from source agent, then the order_lapsed row from source engine", name, got)
+		}
+	}
+	day, err := repo.LoadDayEvents(ctx, ezekiel, loadDayStart, loadDayEnd)
+	check("LoadDayEvents", day, err)
+	dealings, err := repo.LoadDealingsBetween(ctx, ezekiel, mary, "Ezekiel Crane", "Mary Ellis", loadDayStart, loadDayEnd, 100)
+	check("LoadDealingsBetween", dealings, err)
+}
+
 // crashingSink writes durable rows straight into agent_action_log, in order,
 // the way the production async writer eventually does — and, when keep is
 // non-negative, "crashes" after that many rows: the rest never land.

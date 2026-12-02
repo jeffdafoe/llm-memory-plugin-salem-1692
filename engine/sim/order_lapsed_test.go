@@ -154,9 +154,17 @@ func TestOrderLapsed_ShortRefundStopsAtZero(t *testing.T) {
 		if _, ok := p["counterparty_visitor"]; ok {
 			t.Errorf("smith durable payload marks a resident buyer as a visitor: %+v", p)
 		}
+		// LLM-1101: the court builds its third-person line from role and lot.
+		if p["role"] != sim.OrderRoleSeller || p["lot"] != "1 nail" {
+			t.Errorf("smith durable role / lot = %v / %v, want seller / 1 nail", p["role"], p["lot"])
+		}
+		if _, ok := p["service"]; ok {
+			t.Errorf("a goods lapse is marked as a service: %+v", p)
+		}
 	}
-	if rows := sink.lapsed("alice"); len(rows) != 1 || rows[0].Payload["counterparty_actor_id"] != "smith" {
-		t.Errorf("alice durable order_lapsed = %+v, want one row with counterparty_actor_id smith", rows)
+	if rows := sink.lapsed("alice"); len(rows) != 1 || rows[0].Payload["counterparty_actor_id"] != "smith" ||
+		rows[0].Payload["role"] != sim.OrderRoleBuyer || rows[0].Payload["lot"] != "1 nail" {
+		t.Errorf("alice durable order_lapsed = %+v, want one row with counterparty_actor_id smith, role buyer, lot 1 nail", rows)
 	}
 
 	if _, err := w.Send(sim.EvaluateOrderSweep(commissionExpiry(at).Add(time.Hour))); err != nil {

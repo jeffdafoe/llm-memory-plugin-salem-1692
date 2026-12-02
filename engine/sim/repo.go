@@ -374,6 +374,11 @@ type SimDayEvent struct {
 	Kind    ActionType     // persisted v2-native action_type: spoke / paid / walked / delivered / consumed / took_break
 	Payload map[string]any // structured row payload as stored (text / recipient+amount / destination / item+qty / reason)
 	Speaker string         // agent_action_log.speaker_name — acting actor's display name; labels the distilled line
+	// Source is agent_action_log.source: "agent", "player" or "engine". The
+	// court render (LLM-1101) reads it so an engine-written row, whose `text` is
+	// the villager's own second-person line, does not read as the villager
+	// speaking. The daily push (simpush) does not send it.
+	Source string
 }
 
 // HuddleTranscriptRow is one agent_action_log row pulled for the umbilical's

@@ -8,6 +8,11 @@ package pg
 // the real court runner, the real dealings query and the court renderer; only
 // the magistrate's model is scripted. A deposit the seller keeps (he holds the
 // goods; the buyer never came) shows as kept, with no refund line.
+//
+// LLM-1101: the lapse reaches the magistrate as one third-person line built
+// from the rows' payload (both parties' rows render to it), never as the
+// villagers' own second-person text, and the line already states what went
+// back, so the seller's refund row is not shown again.
 
 import (
 	"context"
@@ -30,13 +35,17 @@ func TestIntegration_Court_PairedReadShowsALapsedOrder(t *testing.T) {
 		sellerCoins int // what the seller's purse holds when the order lapses
 		sellerHolds int // shovels the seller holds: with a deposit, the buyer's fault and a forfeit
 		refund      int // what goes back to the buyer
+		courtLine   string
 	}{
-		{"full prepay, refunded in full", 6, 0, 20, 0, 6},
-		{"deposit, the seller spent most of it", 15, 5, 2, 0, 2},
-		{"deposit kept, the buyer never came", 15, 5, 20, 1, 0},
+		{"full prepay, refunded in full", 6, 0, 20, 0, 6,
+			"Mary Ellis's order of 1 shovel from Ezekiel Crane ran out of time before it was handed over, and the 6 coins paid went back to Mary Ellis"},
+		{"deposit, the seller spent most of it", 15, 5, 2, 0, 2,
+			"Mary Ellis's order of 1 shovel from Ezekiel Crane ran out of time before it was handed over. Only 2 coins of the 5-coin deposit went back to Mary Ellis"},
+		{"deposit kept, the buyer never came", 15, 5, 20, 1, 0,
+			"The 1 shovel Mary Ellis ordered from Ezekiel Crane was not collected before the order expired, so Ezekiel Crane kept the 5-coin deposit"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			pairedReadOfLapsedOrder(t, tc.amount, tc.deposit, tc.sellerCoins, tc.sellerHolds, tc.refund)
+			pairedReadOfLapsedOrder(t, tc.amount, tc.deposit, tc.sellerCoins, tc.sellerHolds, tc.refund, tc.courtLine)
 		})
 	}
 }
@@ -50,7 +59,7 @@ func (courtNotes) ReadNote(_ context.Context, _, _ string) (string, bool, error)
 
 func (courtNotes) SaveNote(_ context.Context, _, _, _, _, _ string) error { return nil }
 
-func pairedReadOfLapsedOrder(t *testing.T, amount, deposit, sellerCoins, sellerHolds, refund int) {
+func pairedReadOfLapsedOrder(t *testing.T, amount, deposit, sellerCoins, sellerHolds, refund int, courtLine string) {
 	f := newFixture(t)
 	ctx := t.Context()
 	const (
@@ -118,6 +127,39 @@ func pairedReadOfLapsedOrder(t *testing.T, amount, deposit, sellerCoins, sellerH
 	}
 	sellerLine, buyerLine := lapseText(ezekiel), lapseText(mary)
 
+	// LLM-1101: before the render, the paired read itself must return both
+	// parties' lapse rows of order 1 and, when coins went back, the seller's
+	// refund row, so the one-line and no-refund-line checks below prove the
+	// render folded them, not that the query lost them.
+	raw, err := (&ActionLogRepo{pool: f.Pool}).LoadDealingsBetween(ctx, mary, ezekiel, "Mary Ellis", "Ezekiel Crane",
+		now.Add(-24*time.Hour), now.Add(time.Hour), 100)
+	if err != nil {
+		t.Fatalf("LoadDealingsBetween: %v", err)
+	}
+	lapseRoles := map[string]int{}
+	refundRows := 0
+	for _, e := range raw {
+		if oid, _ := e.Payload["order_id"].(float64); oid != 1 {
+			continue
+		}
+		switch e.Kind {
+		case sim.ActionTypeOrderLapsed:
+			role, _ := e.Payload["role"].(string)
+			lapseRoles[role]++
+		case sim.ActionTypeRefunded:
+			refundRows++
+			if amt, _ := e.Payload["amount"].(float64); int(amt) != refund {
+				t.Errorf("refunded row amount = %v, want %d", e.Payload["amount"], refund)
+			}
+		}
+	}
+	if lapseRoles[sim.OrderRoleSeller] != 1 || lapseRoles[sim.OrderRoleBuyer] != 1 {
+		t.Fatalf("the paired read's lapse rows by role = %v, want one seller and one buyer", lapseRoles)
+	}
+	if wantRefunds := min(refund, 1); refundRows != wantRefunds {
+		t.Fatalf("the paired read holds %d refunded rows for the order, want %d", refundRows, wantRefunds)
+	}
+
 	if _, err := w.Send(sim.FileCourtCase(gideon, []string{"Mary Ellis", "Ezekiel Crane"},
 		"Mary Ellis says Ezekiel Crane took her coins for a shovel and never gave it.", now, true)); err != nil {
 		t.Fatalf("FileCourtCase: %v", err)
@@ -163,23 +205,22 @@ func pairedReadOfLapsedOrder(t *testing.T, amount, deposit, sellerCoins, sellerH
 	if !strings.HasPrefix(read, "What passed between Mary Ellis and Ezekiel Crane") {
 		t.Fatalf("read_record answered %q", read)
 	}
-	wants := []string{
-		"Mary Ellis paid Ezekiel Crane " + strconv.Itoa(paid) + " coins",
-		"Ezekiel Crane: " + sellerLine,
-		"Mary Ellis: " + buyerLine,
+	if !strings.Contains(read, "Mary Ellis paid Ezekiel Crane "+strconv.Itoa(paid)+" coins") {
+		t.Errorf("the paired read lacks the payment:\n%s", read)
 	}
-	if refund > 0 {
-		wants = append(wants, "Ezekiel Crane gave back "+strconv.Itoa(refund)+" coins to Mary Ellis for the lapsed order of shovel")
-	} else if strings.Contains(read, "gave back") {
-		t.Errorf("the paired read shows a refund when the deposit was kept:\n%s", read)
+	// Both parties' lapse rows render to the one line, shown once.
+	if n := strings.Count(read, courtLine); n != 1 {
+		t.Errorf("the paired read shows %q %d times, want once:\n%s", courtLine, n, read)
+	}
+	// No second-person engine text, and no separate refund line: the lapse line
+	// states what went back (and a kept deposit has no refund at all).
+	for _, notWant := range []string{sellerLine, buyerLine, " you", "gave back"} {
+		if strings.Contains(read, notWant) {
+			t.Errorf("the paired read contains %q:\n%s", notWant, read)
+		}
 	}
 	if sellerHolds > 0 && !strings.Contains(sellerLine, "you keep their "+strconv.Itoa(deposit)+"-coin deposit") {
 		t.Errorf("seller line %q should say the deposit is kept", sellerLine)
-	}
-	for _, want := range wants {
-		if !strings.Contains(read, want) {
-			t.Errorf("the paired read lacks %q:\n%s", want, read)
-		}
 	}
 	if deposit > 0 && !strings.Contains(sellerLine, "deposit") {
 		t.Errorf("seller line %q should speak of the deposit", sellerLine)

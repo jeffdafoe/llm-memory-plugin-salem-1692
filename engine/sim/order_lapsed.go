@@ -219,6 +219,16 @@ func narrateLapsedOrder(w *World, o *Order, settled expirySettlement, at time.Ti
 			"forfeited":    forfeited,
 			"counterparty": counterpartyName,
 			"text":         narration,
+			// LLM-1101: the magistrates' court record (court/render.go) builds a
+			// third-person line from these, since `text` speaks to this party
+			// as "you". lot is the goods with their count, or for a wright's
+			// service the business the work was for ("" when none is known).
+			"role": role,
+			"lot":  lot,
+		}
+		if service {
+			payload["service"] = true
+			payload["not_needed"] = o.notNeeded
 		}
 		stampLapseCounterpartyID(w, payload, counterparty)
 		w.AppendActionLogDurable(DurableActionLogRow{

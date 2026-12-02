@@ -235,7 +235,7 @@ my_intervals AS (
       FROM actor_rows
      WHERE huddle_id IS NOT NULL
 )
-SELECT al.occurred_at, al.action_type, al.payload, al.speaker_name
+SELECT al.occurred_at, al.action_type, al.payload, al.speaker_name, COALESCE(al.source, '')
   FROM agent_action_log al
  WHERE al.occurred_at >= $2
    AND al.occurred_at < $3
@@ -356,8 +356,9 @@ func queryDayEvents(ctx context.Context, pool Pool, actorID sim.ActorID, dayStar
 			actionType string
 			payloadRaw []byte
 			speaker    string
+			source     string
 		)
-		if err := rows.Scan(&occurredAt, &actionType, &payloadRaw, &speaker); err != nil {
+		if err := rows.Scan(&occurredAt, &actionType, &payloadRaw, &speaker, &source); err != nil {
 			return nil, fmt.Errorf("scan day event for actor %q: %w", actorID, err)
 		}
 		payload := map[string]any{}
@@ -375,6 +376,7 @@ func queryDayEvents(ctx context.Context, pool Pool, actorID sim.ActorID, dayStar
 			Kind:    sim.ActionType(actionType),
 			Payload: payload,
 			Speaker: speaker,
+			Source:  source,
 		})
 	}
 	if err := rows.Err(); err != nil {
@@ -638,12 +640,12 @@ WITH shared AS (
        AND occurred_at >= $5 AND occurred_at < $6
 ),
 rows AS (
-    SELECT al.id, al.occurred_at, al.action_type, al.payload, al.speaker_name
+    SELECT al.id, al.occurred_at, al.action_type, al.payload, al.speaker_name, COALESCE(al.source, '') AS source
       FROM agent_action_log al
       JOIN shared s ON s.huddle_id = al.huddle_id
      WHERE al.occurred_at >= $5 AND al.occurred_at < $6 AND al.result = 'ok'
     UNION
-    SELECT al.id, al.occurred_at, al.action_type, al.payload, al.speaker_name
+    SELECT al.id, al.occurred_at, al.action_type, al.payload, al.speaker_name, COALESCE(al.source, '') AS source
       FROM agent_action_log al
      WHERE al.actor_id = $1::uuid
        AND al.occurred_at >= $5 AND al.occurred_at < $6 AND al.result = 'ok'
@@ -656,7 +658,7 @@ rows AS (
                              al.payload->>'counterparty_visitor' IS NULL AND al.payload->>'counterparty' = $4))
             OR (al.action_type = 'labor_unpaid' AND al.payload->>'counterparty_actor_id' = $2::text))
     UNION
-    SELECT al.id, al.occurred_at, al.action_type, al.payload, al.speaker_name
+    SELECT al.id, al.occurred_at, al.action_type, al.payload, al.speaker_name, COALESCE(al.source, '') AS source
       FROM agent_action_log al
      WHERE al.actor_id = $2::uuid
        AND al.occurred_at >= $5 AND al.occurred_at < $6 AND al.result = 'ok'
@@ -669,7 +671,7 @@ rows AS (
                              al.payload->>'counterparty_visitor' IS NULL AND al.payload->>'counterparty' = $3))
             OR (al.action_type = 'labor_unpaid' AND al.payload->>'counterparty_actor_id' = $1::text))
 )
-SELECT occurred_at, action_type, payload, speaker_name
+SELECT occurred_at, action_type, payload, speaker_name, source
   FROM rows
  ORDER BY occurred_at ASC, id ASC
  LIMIT $7`
@@ -689,8 +691,9 @@ func (r *ActionLogRepo) LoadDealingsBetween(ctx context.Context, a, b sim.ActorI
 			actionType string
 			payloadRaw []byte
 			speaker    string
+			source     string
 		)
-		if err := rows.Scan(&occurredAt, &actionType, &payloadRaw, &speaker); err != nil {
+		if err := rows.Scan(&occurredAt, &actionType, &payloadRaw, &speaker, &source); err != nil {
 			return nil, fmt.Errorf("scan dealings row: %w", err)
 		}
 		payload := map[string]any{}
@@ -699,7 +702,7 @@ func (r *ActionLogRepo) LoadDealingsBetween(ctx context.Context, a, b sim.ActorI
 				payload = map[string]any{}
 			}
 		}
-		events = append(events, sim.SimDayEvent{At: occurredAt, Kind: sim.ActionType(actionType), Payload: payload, Speaker: speaker})
+		events = append(events, sim.SimDayEvent{At: occurredAt, Kind: sim.ActionType(actionType), Payload: payload, Speaker: speaker, Source: source})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate dealings rows: %w", err)
