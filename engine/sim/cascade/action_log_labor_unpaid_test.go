@@ -105,9 +105,15 @@ func TestLaborUnpaidFinish_WritesBothPartiesRows(t *testing.T) {
 		if p["labor_id"] != uint64(7) || p["amount"] != 4 || p["duration_min"] != 45 || p["reward_items"] == nil {
 			t.Errorf("payload = %+v", p)
 		}
-		for _, k := range []string{"employer", "worker", "employer_actor_id", "recipient_actor_id"} {
-			if _, ok := p[k]; ok {
-				t.Errorf("payload carries %q, a key the dealings query or coin seed reads: %+v", k, p)
+		// The magistrates' paired read finds this row by counterparty_actor_id
+		// only (LLM-1100). Any key outside this set could let it in through
+		// another arm of that query (employer, payer, recipient, worker and their
+		// ids), and employer_actor_id is what the coin seed reads as a paid wage.
+		allowed := map[string]bool{"labor_id": true, "role": true, "counterparty": true, "counterparty_actor_id": true,
+			"amount": true, "duration_min": true, "reward_items": true, "text": true}
+		for k := range p {
+			if !allowed[k] {
+				t.Errorf("payload carries %q, outside the labor_unpaid key set: %+v", k, p)
 			}
 		}
 		switch r.ActorID {
@@ -287,5 +293,33 @@ func TestLaborUnpaidFinish_EmployerGoneBeforeSweep(t *testing.T) {
 	}
 	if _, ok := rows[0].Payload["counterparty_actor_id"]; ok {
 		t.Errorf("payload = %+v, want no counterparty_actor_id", rows[0].Payload)
+	}
+}
+
+// LLM-1100. The employer is a traveler. The traveler's own row is skipped (its
+// durable actor id is blanked), and the worker's row carries no
+// counterparty_actor_id, because a traveler's id does not outlive the visit.
+// The magistrates' paired read matches labor_unpaid rows by that id alone, so
+// this row never reads as a dealing with a resident who shares the name.
+func TestLaborUnpaidFinish_VisitorEmployerGivesTheWorkersRowNoID(t *testing.T) {
+	w, stop := buildActionLogCascadeWorld(t)
+	defer stop()
+	rec := &recordingActionLogSink{}
+	invokeOnWorld(t, w, func(world *sim.World) { world.SetActionLogSink(rec) })
+
+	sweepLaborOffer(t, w, 3, func(_, employer *sim.Actor) {
+		employer.VisitorState = &sim.VisitorState{Archetype: "peddler", Phase: sim.VisitorPhaseMakingRounds}
+	})
+
+	rows := durableRowsOfType(rec.snapshot(), sim.ActionTypeLaborUnpaid)
+	if len(rows) != 1 || rows[0].ActorID != "hannah" {
+		t.Fatalf("rows = %+v, want the worker's row only", rows)
+	}
+	p := rows[0].Payload
+	if p["counterparty"] != "Bob" {
+		t.Errorf("payload = %+v, want counterparty Bob", p)
+	}
+	if _, ok := p["counterparty_actor_id"]; ok {
+		t.Errorf("payload = %+v, want no counterparty_actor_id for a traveler", p)
 	}
 }

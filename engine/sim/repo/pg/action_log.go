@@ -605,15 +605,20 @@ func fillSettlementPayload(raw []byte, row *sim.SettlementRow, actorID string) {
 // worker / buyer / seller have no id key and match by name alone.
 //
 // A lapsed order or booking (order_lapsed, booking_lapsed) names the other
-// party in `counterparty` / `counterparty_actor_id` (LLM-1097). Those keys are
-// matched for these two types only. `settled` and `labor_unpaid` carry the same
-// keys and stay out on purpose: a seller's `settled` row repeats a sale the
-// buyer's `paid` row already shows (LLM-1019), and LLM-1014 kept `labor_unpaid`
-// off the dealings keys. For the lapse rows the id decides when the row has
-// one; the name is the fallback for a row written before the id was stamped.
-// A row whose other party was a visitor carries `counterparty_visitor` and no
-// id, and takes no name fallback: a visitor of the same name as a resident must
-// not count as that resident.
+// party in `counterparty` / `counterparty_actor_id` (LLM-1097). For these the id
+// decides when the row has one; the name is the fallback for a row written
+// before the id was stamped. A row whose other party was a visitor carries
+// `counterparty_visitor` and no id, and takes no name fallback: a visitor of the
+// same name as a resident must not count as that resident.
+//
+// A finished job that went unpaid (labor_unpaid, LLM-1100) uses the same keys
+// but matches by id only. Its writer (sim.RecordLaborUnpaid) has stamped the id
+// for every resident counterparty since the row type was added, so a row
+// without the id is one whose other party was a traveler or had left, and a
+// name fallback would admit only those, under a resident's name.
+//
+// `settled` carries the same keys and stays out on purpose: a seller's
+// `settled` row repeats a sale the buyer's `paid` row already shows (LLM-1019).
 //
 // The table is never trimmed, so every branch is shaped to an index rather than
 // one OR over a time range (there is no index on occurred_at alone): the shared
@@ -648,7 +653,8 @@ rows AS (
             OR $4 IN (al.payload->>'worker', al.payload->>'buyer', al.payload->>'seller')
             OR (al.action_type IN ('order_lapsed', 'booking_lapsed')
                 AND COALESCE(al.payload->>'counterparty_actor_id' = $2::text,
-                             al.payload->>'counterparty_visitor' IS NULL AND al.payload->>'counterparty' = $4)))
+                             al.payload->>'counterparty_visitor' IS NULL AND al.payload->>'counterparty' = $4))
+            OR (al.action_type = 'labor_unpaid' AND al.payload->>'counterparty_actor_id' = $2::text))
     UNION
     SELECT al.id, al.occurred_at, al.action_type, al.payload, al.speaker_name
       FROM agent_action_log al
@@ -660,7 +666,8 @@ rows AS (
             OR $3 IN (al.payload->>'worker', al.payload->>'buyer', al.payload->>'seller')
             OR (al.action_type IN ('order_lapsed', 'booking_lapsed')
                 AND COALESCE(al.payload->>'counterparty_actor_id' = $1::text,
-                             al.payload->>'counterparty_visitor' IS NULL AND al.payload->>'counterparty' = $3)))
+                             al.payload->>'counterparty_visitor' IS NULL AND al.payload->>'counterparty' = $3))
+            OR (al.action_type = 'labor_unpaid' AND al.payload->>'counterparty_actor_id' = $1::text))
 )
 SELECT occurred_at, action_type, payload, speaker_name
   FROM rows
