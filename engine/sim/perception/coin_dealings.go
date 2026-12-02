@@ -54,8 +54,7 @@ type CoinDealingsPeerView struct {
 // a traveler pair reads "no coin has passed between you" when coin certainly did.
 // Within a single boot the live tally is complete for them, but a cue that is
 // truthful only until the next deploy is worse than one that stays quiet, and Salem
-// deploys several times a day. Their ids are minted fresh per visit anyway, so a
-// persistent pair record was never going to mean much.
+// deploys several times a day.
 //
 // The gate is coupled to that id-blanking, and the coupling is pinned by
 // cascade.TestHandlePaidActionLog_VisitorPaymentIsTalliedButNotAttributable. If

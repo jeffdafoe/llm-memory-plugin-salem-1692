@@ -127,12 +127,24 @@ func TestGoldensSightingNeverNamesSomeoneHere(t *testing.T) {
 				sawLine = true
 				var id sim.ActorID
 				for aid, a := range snap.Actors {
-					if a != nil && sanitizeInline(a.DisplayName) == v.Name {
+					if a == nil {
+						continue
+					}
+					name := sanitizeInline(a.DisplayName)
+					if a.VisitorState != nil {
+						name = sanitizeInline(travelerPersonaName(a.DisplayName))
+					}
+					if name == v.Name {
 						id = aid
 					}
 				}
+				// LLM-1114: a traveler who has left is no actor, but his persona
+				// is one fixed man with one fixed id.
+				if p, ok := sim.VisitorPersonaByName(v.Name); ok && id == "" {
+					id = p.ID
+				}
 				if id == "" {
-					t.Errorf("sighting line names %q, who is no actor", v.Name)
+					t.Errorf("sighting line names %q, who is no actor and no traveler", v.Name)
 					continue
 				}
 				if id == actorID || present[id] {

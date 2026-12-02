@@ -45,8 +45,9 @@ ON CONFLICT (actor_id, seen_id) DO UPDATE SET
 // deleteStaleSightingsSQL is the table's only reclamation path: rows past the
 // window, and rows stamped beyond the future tolerance — exactly the rows
 // sim.RehydrateSightingLedger would refuse to load. Without it the table grows
-// for the life of the world, because a transient visitor gets a fresh actor id
-// every visit and visitors are covered on purpose.
+// for the life of the world, because a visitor whose name is outside the
+// persona table gets a fresh actor id every visit and visitors are covered on
+// purpose.
 const deleteStaleSightingsSQL = `
 DELETE FROM actor_sighting
  WHERE seen_at < $1 OR seen_at > $2`

@@ -547,6 +547,14 @@ func dispatchVisitorCleanup(w *World, inputs VisitorTickInputs, t *VisitorCascad
 			w.scheduleReturnerDeparture(RecurringVisitorID(actor.VisitorState.RecurringID),
 				now, r, w.Settings.VisitorReturnMinDays, w.Settings.VisitorReturnMaxDays)
 		}
+		// LLM-1114: his open orders close now, while he is still in w.Actors, so
+		// the settlement can find him. His id comes back with him on his next
+		// visit, so an order left open would refund or deliver into that visit.
+		expireVisitorOrdersAtDeparture(w, id, now)
+		// A persona who arrived before LLM-1114 carries a random id for this
+		// visit; his records move to his fixed id as he leaves, so the village's
+		// memory of him is found under the id he will come back with.
+		rekeyLegacyVisitorRecords(w, id, actor.DisplayName)
 		// LLM-901: a visitor can still be in a huddle here although his despawn
 		// walk left one (live: the messenger was eating breakfast at the Inn when
 		// cleanup ran). He must leave it properly, or he stays in Members as
@@ -575,6 +583,203 @@ func dispatchVisitorCleanup(w *World, inputs VisitorTickInputs, t *VisitorCascad
 		delete(w.Actors, id)
 		t.CleanedUp++
 	}
+}
+
+// expireVisitorOrdersAtDeparture closes every Ready order in which the departing
+// visitor is the buyer or the seller, through the ordinary expiry path
+// (finalizeOrderTerminal → settleExpiredOrder), as if each order's deadline had
+// come now (Jeff, LLM-1114). An order cannot outlive the visit, because a
+// persona's actor id is the same on his next visit: left open, an order from
+// this visit could refund to, or be delivered to, the man on a later one.
+//
+// So, as he leaves: a booking or a full-prepay order he paid for refunds to his
+// purse (a service is always "held", so a room always refunds); a deposit
+// commission whose goods the keeper already made is the buyer's fault, so the
+// keeper keeps the deposit and the goods go back to stock (LLM-357); an order he
+// sold but never handed over refunds its buyer out of his purse. Each party
+// still here gets the usual lapse notice and rows (order_lapsed.go). The coins
+// that come back to him leave the village with him.
+//
+// An order someone else bought for him (he is one of its consumers) closes too,
+// and its buyer is refunded and told as on any lapse. That holds for an order he
+// shares with others as well: deliver_order hands goods over only when EVERY
+// consumer is co-present with the seller (gate 6), so with him gone no one could
+// collect it — and left open, it would be his to collect on his next visit.
+//
+// MUST run on the world goroutine, BEFORE the actor is deleted from w.Actors
+// (refundOrderPayment finds no one to refund once he is gone).
+func expireVisitorOrdersAtDeparture(w *World, id ActorID, now time.Time) {
+	var open []*Order
+	for _, o := range w.Orders {
+		if o != nil && o.State == OrderStateReady && orderBelongsToVisitor(o, id) {
+			open = append(open, o)
+		}
+	}
+	// Map order is random; settle in order id order so the purses and the lapse
+	// notices come out the same every run.
+	sort.Slice(open, func(i, j int) bool { return open[i].ID < open[j].ID })
+	for _, o := range open {
+		log.Printf("sim/visitor: %s is leaving; order %d (%s) closes with him", id, o.ID, o.Item)
+		finalizeOrderTerminal(w, o, OrderStateExpired, now)
+	}
+}
+
+// orderBelongsToVisitor reports whether the order is the visitor's to close as he
+// leaves: he is its buyer, its seller, or one of its consumers.
+func orderBelongsToVisitor(o *Order, id ActorID) bool {
+	if o.BuyerID == id || o.SellerID == id {
+		return true
+	}
+	for _, c := range o.ConsumerIDs {
+		if c == id {
+			return true
+		}
+	}
+	return false
+}
+
+// rekeyLegacyVisitorRecords moves a departing traveler's sighting and contact
+// records from the id he carries to his persona's fixed id, when the two differ.
+// They differ only for a persona who arrived before LLM-1114 (random id) and is
+// still in the village at the deploy: the sighting line resolves an absent
+// persona to his FIXED id, so without the move his records would be unreachable
+// once he left, and "You have not seen him this past week" would render the day
+// after he was seen. A name outside the persona table keeps its random id.
+//
+// Sighting ledger: copy-on-write (the published snapshot shares it), so every
+// changed map is a new one. Where both ids hold a record for the same pair, the
+// newer wins. Contact ledger: the trail is replayed through RecordContact, which
+// keeps it sorted, pruned and capped. Rows under the old id in Postgres are not
+// deleted here; nothing reads them, and the checkpoint's window delete ages them
+// out.
+//
+// MUST run on the world goroutine.
+func rekeyLegacyVisitorRecords(w *World, oldID ActorID, displayName string) {
+	persona, ok := visitorPersonaIndex[personaNameFromDisplayName(displayName)]
+	if !ok || persona.ID == oldID {
+		return
+	}
+	newID := persona.ID
+	if len(w.SightingLedger) > 0 {
+		newer := func(a, b SightingRecord, okB bool) SightingRecord {
+			if okB && b.At.After(a.At) {
+				return b
+			}
+			return a
+		}
+		next := make(map[ActorID]map[ActorID]SightingRecord, len(w.SightingLedger))
+		for viewerID, bySeen := range w.SightingLedger {
+			rec, seen := bySeen[oldID]
+			if !seen {
+				next[viewerID] = bySeen
+				continue
+			}
+			fresh := make(map[ActorID]SightingRecord, len(bySeen))
+			for k, v := range bySeen {
+				if k != oldID {
+					fresh[k] = v
+				}
+			}
+			cur, has := fresh[newID]
+			fresh[newID] = newer(rec, cur, has)
+			next[viewerID] = fresh
+		}
+		// His own view of others moves to the fixed id as well.
+		if own, ok := next[oldID]; ok {
+			delete(next, oldID)
+			merged := make(map[ActorID]SightingRecord, len(own))
+			for k, v := range next[newID] {
+				merged[k] = v
+			}
+			for k, v := range own {
+				if k == newID {
+					continue
+				}
+				cur, has := merged[k]
+				merged[k] = newer(v, cur, has)
+			}
+			next[newID] = merged
+		}
+		w.SightingLedger = next
+	}
+	if len(w.ContactLedger) > 0 {
+		// Collect first, then delete and replay, so the map is not changed while
+		// it is being walked.
+		type move struct {
+			subject, peer ActorID
+			at            []time.Time
+		}
+		var moves []move
+		for subjectID, byPeer := range w.ContactLedger {
+			for peerID, rec := range byPeer {
+				if rec == nil || (subjectID != oldID && peerID != oldID) {
+					continue
+				}
+				s, p := subjectID, peerID
+				if s == oldID {
+					s = newID
+				}
+				if p == oldID {
+					p = newID
+				}
+				moves = append(moves, move{subject: s, peer: p, at: append([]time.Time(nil), rec.At...)})
+			}
+		}
+		delete(w.ContactLedger, oldID)
+		for _, byPeer := range w.ContactLedger {
+			delete(byPeer, oldID)
+		}
+		for _, m := range moves {
+			for _, at := range m.at {
+				w.RecordContact(m.subject, m.peer, at)
+			}
+		}
+	}
+	log.Printf("sim/visitor: %s leaves under his pre-LLM-1114 id %s; his sighting and contact records move to %s",
+		displayName, oldID, newID)
+}
+
+// closeDepartedVisitorOrdersOnLoad closes, at boot, every Ready order whose buyer,
+// seller or a consumer is a visitor who is not in the village: one rehydrateVisitorsOnLoad
+// dropped (his stay ended while the engine was down, or his row was invalid), so
+// dispatchVisitorCleanup never ran for him. Same rule as at a live departure
+// (expireVisitorOrdersAtDeparture), but he is already gone, so the settlement
+// takes its "party gone" edges (refundOrderPayment): an order he paid for
+// refunds no one and the keeper keeps the coin, as before LLM-1114; an order he
+// sold refunds its buyer in full with no debit. Either way the order cannot
+// reach his next visit under his fixed id.
+//
+// MUST run in FinalizeLoad after rehydrateVisitorsOnLoad (so a traveler resumed
+// mid-stay is in w.Actors and keeps his orders).
+func closeDepartedVisitorOrdersOnLoad(w *World, now time.Time) {
+	var open []*Order
+	for _, o := range w.Orders {
+		if o == nil || o.State != OrderStateReady {
+			continue
+		}
+		gone := departedVisitorParty(w, o.BuyerID) || departedVisitorParty(w, o.SellerID)
+		for _, c := range o.ConsumerIDs {
+			gone = gone || departedVisitorParty(w, c)
+		}
+		if gone {
+			open = append(open, o)
+		}
+	}
+	sort.Slice(open, func(i, j int) bool { return open[i].ID < open[j].ID })
+	for _, o := range open {
+		log.Printf("sim/visitor: boot: order %d (%s) belongs to a traveler who has left (buyer %s, seller %s); closing it",
+			o.ID, o.Item, o.BuyerID, o.SellerID)
+		finalizeOrderTerminal(w, o, OrderStateExpired, now)
+	}
+}
+
+// departedVisitorParty reports whether id is a visitor id with no live actor.
+func departedVisitorParty(w *World, id ActorID) bool {
+	if !IsVisitorActorID(id) {
+		return false
+	}
+	_, live := w.Actors[id]
+	return !live
 }
 
 // dispatchVisitorSpawn makes the per-tick spawn decision (rollVisitorSpawn —
@@ -795,22 +1000,8 @@ func spawnVisitor(w *World, inputs VisitorTickInputs, t *VisitorCascadeTelemetry
 		displayName = fmt.Sprintf("%s the %s (%d)", profile.Name, profile.Archetype, inputs.Now.Unix()%10000)
 	}
 
-	// Mint actor ID with collision retry. 8 hex chars = 32 bits of
-	// entropy — collision is astronomically unlikely at Salem scale but
-	// not impossible, and a collision means silently replacing an
-	// existing actor row. The retry loop checks against w.Actors and
-	// caps at 10 attempts; on exhaustion (genuinely shouldn't happen),
-	// log + skip this spawn.
-	id := ActorID("")
-	for attempt := 0; attempt < 10; attempt++ {
-		candidate := ActorID(newVisitorActorID())
-		if _, exists := w.Actors[candidate]; !exists {
-			id = candidate
-			break
-		}
-	}
-	if id == "" {
-		log.Printf("sim/visitor: dispatchSpawn: actor-ID minting exhausted 10 retries; skipping")
+	id, ok := visitorSpawnID(w, profile.Name)
+	if !ok {
 		return
 	}
 	// Means to pay (LLM-373 / LLM-455): the traveler spawns carrying a pack + purse sized to
@@ -2259,8 +2450,9 @@ func seedVisitorNeeds() map[NeedKey]int {
 	return out
 }
 
-// VisitorActorIDPrefix marks a transient visitor's per-visit actor id.
-// Prefix "vstr-" so visitor rows are visually distinguishable from
+// VisitorActorIDPrefix marks a visitor's actor id: a persona's fixed id, the
+// same on every visit (LLM-1114), or a random one for a name outside the persona
+// table. Prefix "vstr-" so visitor rows are visually distinguishable from
 // persistent NPC IDs (UUID-style) and PC IDs (login-username derived) in
 // admin reads, AND — because visitors are intentionally not persisted to
 // the uuid `actor` table (partitioned persistence) — so the id alone
@@ -2282,15 +2474,50 @@ var visitorActorIDPattern = regexp.MustCompile(`^` + VisitorActorIDPrefix + `[0-
 // LoadWorld time the visitor's in-memory actor is gone, so the id itself is
 // the only signal that a dangling huddle_member row is a benign visitor
 // membership rather than real corruption (LLM-452). Requires the full
-// ^vstr-[0-9a-f]{8}$ shape — every id newVisitorActorID mints satisfies it,
+// ^vstr-[0-9a-f]{8}$ shape — every persona's fixed id (checked in init) and
+// every id newVisitorActorID mints satisfies it,
 // and anything else (including a malformed vstr- prefixed id) is NOT treated
 // as a visitor.
 func IsVisitorActorID(id ActorID) bool {
 	return visitorActorIDPattern.MatchString(string(id))
 }
 
-// newVisitorActorID mints a fresh ActorID for a spawned visitor. Uses
-// crypto/rand via randomHex for collision resistance.
+// visitorSpawnID is the actor id a visitor named name arrives under. A name in
+// the persona table is one fixed man and always arrives under his table id
+// (LLM-1114). The id cannot be live already — one name is never in the village
+// twice (pickVisitorPersona, pickDueReturner) — but if it somehow is, the spawn
+// is skipped rather than replace the live actor.
+//
+// Any other name (an old recurring_visitor row from before LLM-686) gets a fresh
+// random id, with collision retry: 8 hex chars = 32 bits of entropy, so a
+// collision is astronomically unlikely at Salem scale but not impossible, and a
+// collision means silently replacing an existing actor row. The retry refuses a
+// live id and a persona's fixed id, and caps at 10 attempts; on exhaustion
+// (genuinely shouldn't happen) it logs and the spawn is skipped.
+//
+// MUST be called from inside a Command.Fn (reads w.Actors directly).
+func visitorSpawnID(w *World, name string) (ActorID, bool) {
+	if p, ok := visitorPersonaIndex[name]; ok {
+		if _, live := w.Actors[p.ID]; live {
+			log.Printf("sim/visitor: dispatchSpawn: %s's fixed id %s is already live; skipping", name, p.ID)
+			return "", false
+		}
+		return p.ID, true
+	}
+	for attempt := 0; attempt < 10; attempt++ {
+		candidate := ActorID(newVisitorActorID())
+		if _, exists := w.Actors[candidate]; exists || visitorPersonaIDs[candidate] {
+			continue
+		}
+		return candidate, true
+	}
+	log.Printf("sim/visitor: dispatchSpawn: actor-ID minting exhausted 10 retries; skipping")
+	return "", false
+}
+
+// newVisitorActorID mints a fresh random ActorID for a visitor whose name is
+// not in the persona table (visitorSpawnID). Uses crypto/rand via randomHex for
+// collision resistance.
 //
 // randomHex takes a BYTE count and hex-encodes (2 chars/byte), so 4 bytes =
 // 8 hex chars — matching the visitor table's actor_id CHECK

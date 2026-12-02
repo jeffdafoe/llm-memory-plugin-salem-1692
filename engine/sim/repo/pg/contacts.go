@@ -50,8 +50,9 @@ ON CONFLICT (actor_id, peer_id) DO UPDATE SET
 // deleteStaleContactsSQL removes pairs with no usable contact left — the
 // table's only reclamation path.
 //
-// It exists because "bounded by actor pairs" is FALSE over time: a transient
-// visitor gets a fresh vstr-<8hex> ActorID every visit and this ledger covers
+// It exists because "bounded by actor pairs" is FALSE over time: a visitor
+// whose name is outside the persona table gets a fresh vstr-<8hex> ActorID every
+// visit (a persona keeps one fixed id, LLM-1114) and this ledger covers
 // visitors on purpose, so the set of pairs that have EVER existed grows without
 // limit even though the set of live actors does not. Load-time pruning drops
 // those from memory but never from Postgres, which would leave the table (and

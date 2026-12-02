@@ -94,9 +94,9 @@ import (
 // and three others — whose actor rows are deleted at cleanup. That is the complete
 // unresolvable set, and it is harmless in both directions:
 //
-//   - resident pays a visitor: the row drops, but the visitor is gone and a
-//     transient actor id is minted fresh on the next visit, so that pair is never
-//     read again.
+//   - resident pays a visitor: the row drops. The pair is then empty after a
+//     restart; perception never reads a traveler pair (perception/coin_dealings.go
+//     excludes travelers), so nothing renders from it.
 //   - visitor pays a resident: the row exists but names no payer. LLM-573 stopped
 //     discarding visitor-authored rows and now BLANKS their actor_id instead (the
 //     column FKs to actor(id) and a visitor lives in a separate table), so the row
@@ -638,9 +638,10 @@ func CloneCoinRecord(src map[ActorID]map[ActorID]*CoinPairRecord) map[ActorID]ma
 // sweepCoinRecord drops pairs with nothing left inside the window.
 //
 // The map is otherwise unbounded over a long uptime, and not because of residents:
-// a transient visitor gets a FRESH actor id every visit and this ledger covers
-// visitors on purpose, so the set of pairs that have ever traded grows even though
-// the set of live actors does not. The contact ledger solves the same problem with
+// a visitor whose name is outside the persona table gets a FRESH actor id every
+// visit (a persona keeps one fixed id, LLM-1114) and this ledger covers visitors
+// on purpose, so the set of pairs that have ever traded grows even though the set
+// of live actors does not. The contact ledger solves the same problem with
 // a horizon-predicate DELETE inside its checkpoint; this one has no table to sweep,
 // so it sweeps itself.
 //

@@ -391,12 +391,12 @@ func FlattenContactLedger(src map[ActorID]map[ActorID]*ContactRecord) []ContactP
 // left with no surviving entries is dropped entirely rather than kept empty.
 //
 // Orphan refs are tolerated by design and NOT validated against the actor set
-// here. A visitor's ActorID is deleted at cleanup, so a contact with a departed
-// traveller will point at an actor that no longer exists — harmless, because
-// every read is keyed by a co-present peer's id, and an actor who is gone is
-// never co-present. Filtering them out would need the actor map, which the
-// caller has, but it would also silently drop a returner whose row is
-// legitimately re-minted under the same id.
+// here. A visitor's actor is deleted at cleanup, so a contact with a departed
+// traveller points at an actor that is not live — harmless, because every read
+// is keyed by a co-present peer's id, and an actor who is gone is never
+// co-present. Filtering them out would need the actor map, which the caller has,
+// but it would also drop a returner's trail: a visitor persona comes back under
+// the same fixed id (LLM-1114), and his contacts are his again.
 func RehydrateContactLedger(pairs []ContactPair, now time.Time, horizon time.Duration) map[ActorID]map[ActorID]*ContactRecord {
 	if horizon <= 0 {
 		horizon = DefaultContactRecallHorizon

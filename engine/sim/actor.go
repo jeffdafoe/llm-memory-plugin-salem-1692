@@ -707,8 +707,9 @@ type VisitorState struct {
 	// payment goods, a gift, consume-now surplus — crediting a resident→visitor
 	// move and debiting a visitor→resident move of the same kind to the same
 	// resident (floor 0, delete-on-zero), so a stack he took and sold back
-	// reads as his own again. Visit-scoped by construction: a visitor's actor id
-	// is minted fresh at every spawn. The keeper's "## A trader's come to deal"
+	// reads as his own again. Visit-scoped by construction: VisitorState is a new
+	// struct at every spawn, though a persona's actor id is the same on every
+	// visit (LLM-1114). The keeper's "## A trader's come to deal"
 	// cue reads its own row to say which of the pack's goods came off his own
 	// shelf — live, Josiah bought back the wheat, cheese and firewood he had
 	// paid the factor with an hour before, because nothing in the scene said so.

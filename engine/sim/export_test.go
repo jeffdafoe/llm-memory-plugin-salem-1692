@@ -740,3 +740,9 @@ func ArrivalStallForTest(w *World, id ActorID) *VillageObject {
 func StructureMembershipAllowsForTest(w *World, a *Actor, structureID StructureID, now time.Time) bool {
 	return structureMembershipAllows(w, a, structureID, now)
 }
+
+// CloseDepartedVisitorOrdersOnLoad is the boot pass that closes the orders of a
+// traveler dropped at rehydrate (LLM-1114).
+func CloseDepartedVisitorOrdersOnLoad(w *World, now time.Time) {
+	closeDepartedVisitorOrdersOnLoad(w, now)
+}

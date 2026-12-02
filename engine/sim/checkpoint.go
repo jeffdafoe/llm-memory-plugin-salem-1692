@@ -78,11 +78,11 @@ type CheckpointSnapshot struct {
 	// row with NO timestamp in [ContactStaleBefore, ContactValidUntil].
 	//
 	// This is the table's ONLY deletion path, and it is not optional
-	// bookkeeping. A transient visitor gets a FRESH ActorID every visit
-	// (vstr-<8hex>, deleted at cleanup) and this ledger covers visitors
-	// deliberately, so without a delete the pair count grows monotonically for
-	// the life of the world — the live actor count bounds how many pairs are
-	// ACTIVE, not how many have ever existed.
+	// bookkeeping. A visitor whose name is outside the persona table gets a
+	// FRESH ActorID every visit (vstr-<8hex>; a persona keeps one fixed id,
+	// LLM-1114), and this ledger covers visitors deliberately, so without a
+	// delete the pair count grows for the life of the world — the live actor
+	// count bounds how many pairs are ACTIVE, not how many have ever existed.
 	//
 	// The UPPER bound exists because the lower one alone is not enough. A row
 	// holding a future timestamp — an out-of-band edit, a clock correction —

@@ -74,10 +74,11 @@ func RecordInteraction(actorID, otherID ActorID, kind InteractionKind, text stri
 			// Transient-visitor skip: visitors don't accumulate relationship
 			// rows (stateless by design — the shared salem-visitor VA has
 			// dream_mode='none'), and persistent NPCs don't accumulate
-			// relationship rows keyed by transient visitor IDs that will be
-			// deleted at cleanup. Both sides skip — eliminates the orphan-ref
-			// case (persistent NPC's Relationship still pointing at a
-			// visitor's ActorID after the visitor row is gone).
+			// relationship rows keyed by visitor IDs whose actor is deleted
+			// at cleanup. Both sides skip — eliminates the orphan-ref case
+			// (persistent NPC's Relationship still pointing at a visitor's
+			// ActorID while he is gone). A returning traveler is known by name
+			// instead (Acquaintances, the recurring_visitor row).
 			if actor.VisitorState != nil || other.VisitorState != nil {
 				return nil, nil
 			}
