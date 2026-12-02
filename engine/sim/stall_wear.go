@@ -257,6 +257,11 @@ func maybeStampHiredRepairWarrant(w *World, worker, employer *Actor, at time.Tim
 	if !StallRepairable(stall, w.Settings.StallWearRepairThreshold, w.Settings.StallWearDegradeThreshold) {
 		return
 	}
+	// LLM-1092: in the window where the repair is the wright's paid work, a hired
+	// hand may not do it, so do not wake him to.
+	if repairReservedForWright(w, stall) {
+		return
+	}
 	tryStampWarrant(w, worker, WarrantMeta{
 		TriggerActorID: worker.ID,
 		Reason:         StallRepairHiredWarrantReason{StallID: stall.ID},
@@ -404,7 +409,17 @@ func accrueStallWear(w *World, seller *Actor, sale saleWear, at time.Time) {
 	}
 
 	threshold := w.Settings.StallWearRepairThreshold
-	if threshold > 0 && before < threshold && stall.Wear >= threshold {
+	degrade := w.Settings.StallWearDegradeThreshold
+	// LLM-1092: while the village has a wright, the repair in the window
+	// between the two thresholds is his paid work and the owner's own repair is
+	// refused — waking the owner to "go repair it" there would send him to a
+	// tool that says no, so the wright's rounds carry the call instead. The wake
+	// moves to the degrade crossing, where the mend becomes the owner's own (the
+	// LLM-446 way out). A sale that jumps both lines wakes him once.
+	crossedRepair := threshold > 0 && before < threshold && stall.Wear >= threshold && !repairReservedForWright(w, stall)
+	crossedDegrade := degrade > 0 && before < degrade && stall.Wear >= degrade &&
+		villageWrightID(w) != "" && !IsWrightStructure(stall)
+	if crossedRepair || crossedDegrade {
 		tryStampWarrant(w, seller, WarrantMeta{
 			TriggerActorID: seller.ID,
 			Reason:         StallRepairWarrantReason{StallID: stall.ID},

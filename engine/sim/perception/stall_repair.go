@@ -111,6 +111,13 @@ func buildStallRepair(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 	if !sim.StallRepairable(stall, snap.StallWearRepairThreshold, snap.StallWearDegradeThreshold) {
 		return nil // not worn enough to bother (degraded counts — a bad threshold config can't hide the cue)
 	}
+	// LLM-1092: in the window where mending is the wright's paid work,
+	// StartRepair refuses the owner and any hired hand, so neither the cue nor
+	// the repair tool it gates may show; the owner's BusinessRepairServiceView
+	// sends the work to the wright instead.
+	if repairIsWrightsWork(snap, stall) {
+		return nil
+	}
 	needed := snap.StallNailsPerRepair
 	held := actorSnap.Inventory[sim.NailItemKind]
 	degraded := sim.StallDegraded(stall, snap.StallWearDegradeThreshold)
@@ -342,7 +349,9 @@ func buildStallCondition(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim
 		if !sim.IsWearableStall(obj) || obj.OwnerActorID == actorID {
 			continue // non-business/unowned, or my own (## Your business covers me)
 		}
-		if responsible != nil && obj.ID == responsible.ID {
+		// LLM-1092: not while its repair is the wright's work — the hand has no
+		// repair cue then, so the bystander line is all he hears of it.
+		if responsible != nil && obj.ID == responsible.ID && !repairIsWrightsWork(snap, responsible) {
 			continue // I'm hired to mend this one — "## The business you're working at" covers me
 		}
 		if !sim.AtBusiness(actorSnap.Pos, actorSnap.InsideStructureID, obj.ID, objectLoiterPin(obj), true) {
@@ -448,6 +457,9 @@ func buildStallRepairBuy(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim
 	}
 	if !sim.StallRepairable(stall, snap.StallWearRepairThreshold, snap.StallWearDegradeThreshold) {
 		return nil // not worn enough to warrant mending
+	}
+	if repairIsWrightsWork(snap, stall) {
+		return nil // LLM-1092: the wright brings his own nails; the owner has none to buy
 	}
 	needed := snap.StallNailsPerRepair
 	if needed <= 0 {

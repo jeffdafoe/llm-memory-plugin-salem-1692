@@ -1404,15 +1404,27 @@ func _back_to_counter(keeper: Node2D) -> void:
     _walk(keeper, keeper.get_meta("home"), WALK_SPEED, "south")
 
 
-## Whether the villager drawn as `holder` is mending this business: the
-## engine's repair window (source_activity_kind, LLM-441) on this structure.
+## Whether the villager drawn as `holder` is at work on this business: the
+## engine's repair window (source_activity_kind, LLM-441), or the wright's
+## equipment job (kind "service", LLM-1092), on this structure.
 func _mending(holder: Node2D) -> bool:
+    return _work_kind(holder) != ""
+
+
+## The engine's work window the villager drawn as `holder` has on this
+## structure: "repair", "service", or "" for none.
+func _work_kind(holder: Node2D) -> String:
     if world == null:
-        return false
+        return ""
     var c: Node2D = world.placed_npcs.get(str(holder.name), null)
-    return c != null and is_instance_valid(c) \
-        and str(c.get_meta("source_activity_kind", "")) == "repair" \
-        and str(c.get_meta("source_activity_object_id", "")) == structure_id
+    if c == null or not is_instance_valid(c):
+        return ""
+    if str(c.get_meta("source_activity_object_id", "")) != structure_id:
+        return ""
+    var kind := str(c.get_meta("source_activity_kind", ""))
+    if kind == "repair" or kind == "service":
+        return kind
+    return ""
 
 
 ## Everyone mending here works where they stand (meta "mend" while at it). One
@@ -1445,11 +1457,14 @@ func _mend(delta: float) -> void:
 func _start_mend(holder: Node2D, spr: AnimatedSprite2D) -> void:
     var width := float(room.get("size", Vector2i(128, 112)).x)
     var facing := "east" if holder.position.x >= width / 2.0 else "west"
-    var swing := spr.sprite_frames != null and spr.sprite_frames.has_animation(facing + "_chop")
-    holder.set_meta("mend", {"facing": facing, "swing": swing, "was": spr.animation,
+    # The wright's equipment job is bench work: the hammer (the rig's smith
+    # motion, east/west), not the hatchet a mend swings (LLM-1092).
+    var work := "smith" if _work_kind(holder) == "service" else "chop"
+    var swing := spr.sprite_frames != null and spr.sprite_frames.has_animation(facing + "_" + work)
+    holder.set_meta("mend", {"facing": facing, "swing": swing, "work": work, "was": spr.animation,
         "frame": -1, "time": 0.0, "down": false})
     if swing:
-        spr.play(facing + "_chop")
+        spr.play(facing + "_" + work)
 
 
 ## One frame of the work: the swing's strike frame, or the stand-in's dip
@@ -1457,10 +1472,11 @@ func _start_mend(holder: Node2D, spr: AnimatedSprite2D) -> void:
 func _mend_beat(holder: Node2D, spr: AnimatedSprite2D, delta: float) -> void:
     var m: Dictionary = holder.get_meta("mend")
     if bool(m["swing"]):
-        var anim := str(m["facing"]) + "_chop"
+        var anim := str(m["facing"]) + "_" + str(m["work"])
         if spr.animation != anim:
             spr.play(anim)
-        if spr.frame == WorkAim.STRIKE_FRAME and int(m["frame"]) != WorkAim.STRIKE_FRAME:
+        var strike := SMITH_STRIKE_FRAME if str(m["work"]) == "smith" else WorkAim.STRIKE_FRAME
+        if spr.frame == strike and int(m["frame"]) != strike:
             _blow(holder, spr, m)
         m["frame"] = spr.frame
         return
@@ -1482,6 +1498,16 @@ func _blow(holder: Node2D, spr: AnimatedSprite2D, m: Dictionary) -> void:
     var facing := str(m["facing"])
     var side: Vector2 = WorkAim.FACING_DIR[facing]
     var at := Vector2(MEND_REACH.x * side.x, MEND_REACH.y)
+    # Bench work (LLM-1092): grit off the stone at the hammer's reach, and the
+    # anvil ring the smithy's own hammering uses.
+    if str(m["work"]) == "smith":
+        var grit := WorkChipsScript.new()
+        grit.position = at
+        grit.z_index = 1
+        holder.add_child(grit)
+        grit.burst(WorkChipsScript.STONE, -side)
+        _sound(SMITH_SOUND)
+        return
     if bool(m["swing"]):
         at = WorkAim.strike_point(Vector2.ZERO, Vector2.ZERO, facing, spr.scale.x, WorkAim.strike_points(spr))
     var chips := WorkChipsScript.new()

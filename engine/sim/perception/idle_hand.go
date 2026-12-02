@@ -65,8 +65,11 @@ func buildIdleHand(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Actor
 	if actorSnap.ProductionItem != "" {
 		return nil // a batch is running — the boost hurries it
 	}
+	// Not while the mend is the wright's paid work (LLM-1092): a hand may not
+	// do it then, so there is no stall for him to mend.
 	if stall := sim.OwnedWearableStall(snap.VillageObjects, actorID); stall != nil &&
-		sim.StallRepairable(stall, snap.StallWearRepairThreshold, snap.StallWearDegradeThreshold) {
+		sim.StallRepairable(stall, snap.StallWearRepairThreshold, snap.StallWearDegradeThreshold) &&
+		!repairIsWrightsWork(snap, stall) {
 		return nil // a hand has a stall to mend
 	}
 	view := &IdleHandView{}

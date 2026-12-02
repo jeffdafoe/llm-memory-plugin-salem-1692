@@ -277,6 +277,8 @@ func buildSettings(values map[string]string) sim.WorldSettings {
 
 	// Equipment service (LLM-648).
 	s.EquipmentServiceDueThreshold = parseIntSetting(values, "equipment_service_due_threshold", sim.DefaultEquipmentServiceDueThreshold)
+	s.EquipmentServiceDurationSeconds = parseIntSetting(values, "equipment_service_duration_seconds", sim.DefaultEquipmentServiceDurationSeconds)
+	s.WrightServiceOrderHours = parseIntSetting(values, "wright_service_order_hours", sim.DefaultWrightServiceOrderHours)
 
 	// Farm upkeep wealth tax (LLM-215).
 	s.FarmUpkeepFloor = parseIntSetting(values, "farm_upkeep_floor", sim.DefaultFarmUpkeepFloor)

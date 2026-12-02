@@ -1201,7 +1201,10 @@ type outhouseUsedWireDTO struct {
 func renderedSourceActivityKind(k sim.SourceActivityKind) bool {
 	switch k {
 	case sim.SourceActivityRepair, sim.SourceActivityStoke, sim.SourceActivityHarvest, sim.SourceActivityRefresh,
-		sim.SourceActivityPitch, sim.SourceActivityStrike, sim.SourceActivityMilk:
+		sim.SourceActivityPitch, sim.SourceActivityStrike, sim.SourceActivityMilk,
+		// LLM-1092: the wright's equipment job inside a business — drawn at the
+		// bench, with a "Servicing the equipment at X" tooltip.
+		sim.SourceActivityService:
 		return true
 	}
 	return false

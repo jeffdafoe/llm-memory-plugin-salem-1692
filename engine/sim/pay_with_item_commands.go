@@ -178,16 +178,20 @@ type PayWithItemResult struct {
 	// These fields let the harness voice what the settle actually did,
 	// computed on the world goroutine from LIVE post-commit state. All zero
 	// for slow-path (pending) entries.
-	BuyerAte        int     // units the buyer themself ate now
-	KeptToInventory int     // surplus units pocketed into the buyer's pack (needs-clamp)
-	TookHome        bool    // physical goods handed over at accept
-	Booked          bool    // future-night lodging Order minted, awaiting keeper check-in
-	LodgedNow       bool    // same-day walk-in room granted on the spot (LLM-84)
-	MendedNow       bool    // worn garments mended on the spot (LLM-625)
-	ServicedNow     bool    // business equipment serviced on the spot (LLM-648)
-	Commissioned    bool    // paid for goods the seller has yet to make; a commission Order holds them
-	SatisfiesNeed   NeedKey // primary need the consumed item satisfies ("" when n/a)
-	FeltAfter       string  // buyer's post-meal felt label(s) for the item's needs; "" = sated
+	BuyerAte        int  // units the buyer themself ate now
+	KeptToInventory int  // surplus units pocketed into the buyer's pack (needs-clamp)
+	TookHome        bool // physical goods handed over at accept
+	Booked          bool // future-night lodging Order minted, awaiting keeper check-in
+	LodgedNow       bool // same-day walk-in room granted on the spot (LLM-84)
+	MendedNow       bool // worn garments mended on the spot (LLM-625)
+	ServiceBooked   bool // the wright's work booked as an open order, done later on site (LLM-1092)
+	// ServiceBalanceDue is, for a booked wright service paid by deposit, the
+	// balance the job will take from the buyer when it lands (up to what the
+	// buyer then holds); 0 for a full prepay or any other sale (LLM-1092).
+	ServiceBalanceDue int
+	Commissioned      bool    // paid for goods the seller has yet to make; a commission Order holds them
+	SatisfiesNeed     NeedKey // primary need the consumed item satisfies ("" when n/a)
+	FeltAfter         string  // buyer's post-meal felt label(s) for the item's needs; "" = sated
 	// MealMinutes is the buyer's eat-here dwell duration in minutes when this
 	// settle started a sit-down meal/drink (0 otherwise — take-home, immediate-
 	// only items, or eating-while-walking). The slow-burn payoff is collected
@@ -860,52 +864,48 @@ func PayWithItem(
 				}
 			}
 
-			// Equipment-service intake gates (LLM-648) — the mending block's
-			// posture applied to the wright's trade: reject structurally
-			// impossible offers upfront, before any coin/ledger side effect.
-			// Transient conditions (the wright's whetstone stock) stay at the
-			// accept gate, the thread-shortfall split.
-			if itemHasCapability(w, kind, CapabilityEquipmentService) {
-				// One visit, one service, one price: delivery resets ONE
-				// business and draws ONE whetstone, so a qty > 1 offer would
-				// charge for units that can never be delivered (code_review).
+			// The wright's services (LLM-648 equipment service, LLM-1092 business
+			// repair): reject structurally impossible offers upfront, before any
+			// coin/ledger side effect. Every accepted service offer becomes an
+			// open order the wright works later on site, so the sale does NOT ask
+			// for the whetstone or the nails — only the job does.
+			if _, isWrightService := wrightServiceFor(w, kind); isWrightService {
+				// One visit, one job, one price: the job resets ONE business, so a
+				// qty > 1 offer would charge for work that can never be done.
 				if qty != 1 {
 					return nil, errors.New(
-						"the wright's service is bought one visit at a time — qty must be 1.",
+						"the wright's work is bought one job at a time — qty must be 1.",
 					)
 				}
-				// The service is delivered as an effect on the buyer's owned
-				// business, never eaten — consume_now is meaningless here for
-				// the same LLM-391 reason as lodging and mending.
+				// The work is an effect on the buyer's owned business, never
+				// eaten — consume_now is meaningless here for the same LLM-391
+				// reason as lodging and mending.
 				consumeNow = false
 
-				// The service restores the BUYER's own business; a non-buyer
-				// consumer is a guaranteed-impossible order.
+				// Coins only (LLM-1092): the order can lapse and refund, and a
+				// refund can only give coins back — goods paid in food may be
+				// eaten before then.
+				if len(resolvedPayItems) > 0 {
+					return nil, errors.New(
+						"the wright's work is paid in coin — all now, or part now as a deposit and the rest when the job is done. Drop pay_items and put coins in amount.",
+					)
+				}
+
+				// The work is on the BUYER's own business; a non-buyer consumer
+				// is a guaranteed-impossible order.
 				for _, cid := range consumerIDs {
 					if cid != buyerID {
 						return nil, fmt.Errorf(
-							"%s can't be bought for someone else — the wright services the buyer's own business (drop the consumers list).",
+							"%s can't be bought for someone else — the wright works on the buyer's own business (drop the consumers list).",
 							kind,
 						)
 					}
 				}
 
-				// Seller-side structural gate: only a keeper of a wright-tagged
-				// structure works the trade.
-				if !ActorIsWright(w.VillageObjects, StructureID(seller.WorkStructureID), seller.ID) {
-					return nil, fmt.Errorf(
-						"%s is not the keeper of a wright's workshop — no one here to service your equipment.",
-						seller.DisplayName,
-					)
-				}
-
-				// Buyer-side gate: paying for a service with nothing due buys
-				// nothing, and use only accrues, so this can't self-resolve
-				// within the offer's TTL.
-				if DueOwnedBusiness(w.VillageObjects, buyer.ID, w.Settings.EquipmentServiceDueThreshold) == nil {
-					return nil, errors.New(
-						"your equipment isn't due for the wright's service yet.",
-					)
+				// The seller is the wright, the buyer's business needs the work,
+				// and he has no open order for it already.
+				if err := wrightSaleRefusal(w, seller, buyer, kind); err != nil {
+					return nil, err
 				}
 			}
 
@@ -1506,39 +1506,26 @@ func runPayWithItemFastPath(
 			}
 		}
 	}
-	// LLM-648: an equipment-service quote-take delivers at this accept, so
-	// reject up front — mirrors the slow-path intake gates, the mending shape
-	// above.
-	if !bundle && itemHasCapability(w, kind, CapabilityEquipmentService) {
+	// The wright's services (LLM-648, LLM-1092): a quote-take mints the open
+	// order at this accept, so reject up front — mirrors the slow-path intake
+	// gates. A quote is coin-only by construction, and no stone check: the sale
+	// does not need one.
+	if _, isWrightService := wrightServiceFor(w, kind); !bundle && isWrightService {
 		if qty != 1 {
 			return nil, errors.New(
-				"the wright's service is bought one visit at a time — qty must be 1.",
-			)
-		}
-		if !ActorIsWright(w.VillageObjects, StructureID(seller.WorkStructureID), seller.ID) {
-			return nil, fmt.Errorf(
-				"%s is not the keeper of a wright's workshop — no one here to service your equipment.",
-				seller.DisplayName,
-			)
-		}
-		if seller.Inventory[WhetstoneKind] < WhetstonesPerService {
-			return nil, fmt.Errorf(
-				"%s has no whetstone to work with right now — try again once they've restocked.",
-				seller.DisplayName,
-			)
-		}
-		if DueOwnedBusiness(w.VillageObjects, buyer.ID, w.Settings.EquipmentServiceDueThreshold) == nil {
-			return nil, errors.New(
-				"your equipment isn't due for the wright's service yet.",
+				"the wright's work is bought one job at a time — qty must be 1.",
 			)
 		}
 		for _, cid := range entryConsumerIDs {
 			if cid != buyer.ID {
 				return nil, fmt.Errorf(
-					"%s can't be bought for someone else — the wright services the buyer's own business.",
+					"%s can't be bought for someone else — the wright works on the buyer's own business.",
 					kind,
 				)
 			}
+		}
+		if err := wrightSaleRefusal(w, seller, buyer, kind); err != nil {
+			return nil, err
 		}
 	}
 	if !buyerCanAfford(buyer, amount) {
@@ -1644,24 +1631,25 @@ func runPayWithItemFastPath(
 	flipQuoteTerminal(w, w.Scenes[quote.SceneID], quote, SceneQuoteStateTaken, SceneQuoteExpiredReasonTaken, at)
 
 	return PayWithItemResult{
-		LedgerID:        id,
-		State:           PayLedgerStateAccepted,
-		FastPath:        true,
-		Lines:           cloneQuoteLines(entryLines),
-		SellerName:      seller.DisplayName,
-		ItemKind:        deliverLines[0].ItemKind,
-		Qty:             deliverLines[0].Qty,
-		BuyerAte:        out.buyerAte,
-		KeptToInventory: out.keptToInventory,
-		TookHome:        out.tookHome,
-		Booked:          out.booked,
-		LodgedNow:       out.lodgedNow,
-		MendedNow:       out.mendedNow,
-		ServicedNow:     out.servicedNow,
-		Commissioned:    out.commissioned,
-		SatisfiesNeed:   out.satisfiesNeed,
-		FeltAfter:       out.feltAfter,
-		MealMinutes:     out.mealMinutes,
+		LedgerID:          id,
+		State:             PayLedgerStateAccepted,
+		FastPath:          true,
+		Lines:             cloneQuoteLines(entryLines),
+		SellerName:        seller.DisplayName,
+		ItemKind:          deliverLines[0].ItemKind,
+		Qty:               deliverLines[0].Qty,
+		BuyerAte:          out.buyerAte,
+		KeptToInventory:   out.keptToInventory,
+		TookHome:          out.tookHome,
+		Booked:            out.booked,
+		LodgedNow:         out.lodgedNow,
+		MendedNow:         out.mendedNow,
+		ServiceBooked:     out.serviceBooked,
+		ServiceBalanceDue: out.serviceBalance,
+		Commissioned:      out.commissioned,
+		SatisfiesNeed:     out.satisfiesNeed,
+		FeltAfter:         out.feltAfter,
+		MealMinutes:       out.mealMinutes,
 	}, nil
 }
 
@@ -1961,27 +1949,16 @@ func acceptPendingOffer(w *World, seller *Actor, entry *PayLedgerEntry, at time.
 		}
 	}
 
-	// Gate 10d (LLM-648): equipment service — the mending gate's shape for the
-	// wright's trade. The whetstone shortfall is seller-fixable, so the
-	// accept-tool caller gets a retryable error naming it; the rest
-	// terminal-flip.
-	if !entry.IsGift && itemHasCapability(w, entry.ItemKind, CapabilityEquipmentService) {
-		if entry.Qty != 1 {
-			// Delivery resets ONE business and draws ONE whetstone — a multi-
-			// unit entry would charge for units that can never be delivered.
+	// Gate 10d (LLM-648, LLM-1092): the wright's services. The accept mints an
+	// open order (no whetstone or nail check — the job needs them, the sale does
+	// not). Everything here is structural or a state the seller cannot fix by
+	// trying again, so each failure terminal-flips. A goods-paid entry is
+	// refused: a service order is coin-only, since a lapse refunds coins.
+	if _, isWrightService := wrightServiceFor(w, entry.ItemKind); !entry.IsGift && isWrightService {
+		if entry.Qty != 1 || len(entry.PayItems) > 0 {
 			return finalizePayLedgerTerminal(w, entry, PayTerminalStateFailedUnavailable, "", at), nil
 		}
-		if !ActorIsWright(w.VillageObjects, StructureID(seller.WorkStructureID), seller.ID) {
-			return finalizePayLedgerTerminal(w, entry, PayTerminalStateFailedUnavailable, "", at), nil
-		}
-		if seller.Inventory[WhetstoneKind] < WhetstonesPerService {
-			if viaAcceptTool {
-				return entry.State, ModelFacingError{Msg: fmt.Sprintf(
-					"You have no %s to work with — buy one before taking service work.", WhetstoneKind)}
-			}
-			return finalizePayLedgerTerminal(w, entry, PayTerminalStateFailedInsufficientStock, "", at), nil
-		}
-		if DueOwnedBusiness(w.VillageObjects, entry.BuyerID, w.Settings.EquipmentServiceDueThreshold) == nil {
+		if err := ValidateWrightServiceSale(w, seller, buyer, entry.ItemKind); err != nil {
 			return finalizePayLedgerTerminal(w, entry, PayTerminalStateFailedUnavailable, "", at), nil
 		}
 	}
@@ -3232,7 +3209,8 @@ type payTransferOutcome struct {
 	booked          bool    // future-night lodging Order minted for keeper check-in
 	lodgedNow       bool    // same-day walk-in room granted on the spot (LLM-84)
 	mendedNow       bool    // worn garments mended on the spot (LLM-625)
-	servicedNow     bool    // business equipment serviced on the spot (LLM-648)
+	serviceBooked   bool    // the wright's work booked as an open order, done later on site (LLM-1092)
+	serviceBalance  int     // the balance a deposit-paid wright service will collect at the job (LLM-1092)
 	commissioned    bool    // commission Order minted: paid for, the seller has yet to make it
 	satisfiesNeed   NeedKey // primary need the consumed item satisfies
 	feltAfter       string  // buyer's post-consume felt label(s); "" = sated
@@ -3271,33 +3249,36 @@ func preflightMendingEntry(w *World, buyer, seller *Actor, entry *PayLedgerEntry
 	return nil
 }
 
-// preflightEquipmentServiceEntry is preflightMendingEntry's mirror for the
-// wright's trade (LLM-648): rejects, before commitPayTransfer mutates
-// anything, an equipment-service entry riding a bundle line, a gifted service,
-// a consumer set that is not the buyer alone, or a service failing
-// ValidateEquipmentServiceDelivery. nil for every entry with no
-// equipment-service involvement — the common case, one capability probe.
-func preflightEquipmentServiceEntry(w *World, buyer, seller *Actor, entry *PayLedgerEntry) error {
+// preflightWrightServiceEntry is preflightMendingEntry's mirror for the wright's
+// services (LLM-648, LLM-1092): rejects, before commitPayTransfer mutates
+// anything, a service entry riding a bundle line, a gifted service, a
+// multi-unit or goods-paid entry, a consumer set that is not the buyer alone, or
+// a sale failing ValidateWrightServiceSale. nil for every entry with no wright
+// service involvement — the common case, one catalog probe.
+func preflightWrightServiceEntry(w *World, buyer, seller *Actor, entry *PayLedgerEntry) error {
 	for _, ln := range entry.Lines {
-		if itemHasCapability(w, ln.ItemKind, CapabilityEquipmentService) {
-			return fmt.Errorf("commitPayTransfer: ledger %d carries equipment service inside a bundle — the service is single-item only", entry.ID)
+		if _, ok := wrightServiceFor(w, ln.ItemKind); ok {
+			return fmt.Errorf("commitPayTransfer: ledger %d carries the wright's work inside a bundle — it is single-item only", entry.ID)
 		}
 	}
-	if !itemHasCapability(w, entry.ItemKind, CapabilityEquipmentService) {
+	if _, ok := wrightServiceFor(w, entry.ItemKind); !ok {
 		return nil
 	}
 	if entry.IsGift {
-		return fmt.Errorf("commitPayTransfer: ledger %d is a gift of equipment service — the service is bought, not given", entry.ID)
+		return fmt.Errorf("commitPayTransfer: ledger %d is a gift of the wright's work — it is bought, not given", entry.ID)
 	}
 	if entry.Qty != 1 {
-		return fmt.Errorf("commitPayTransfer: ledger %d buys %d equipment services — delivery is one visit, one reset, one stone (qty must be 1)", entry.ID, entry.Qty)
+		return fmt.Errorf("commitPayTransfer: ledger %d buys %d jobs — the work is one job, one business (qty must be 1)", entry.ID, entry.Qty)
+	}
+	if len(entry.PayItems) > 0 {
+		return fmt.Errorf("commitPayTransfer: ledger %d pays the wright in goods — the work is coin-only, since a lapsed order refunds coins", entry.ID)
 	}
 	for _, cid := range entry.ConsumerIDs {
 		if cid != entry.BuyerID {
-			return fmt.Errorf("commitPayTransfer: ledger %d services a non-buyer consumer %q — the wright services the buyer's own business", entry.ID, cid)
+			return fmt.Errorf("commitPayTransfer: ledger %d buys the work for a non-buyer consumer %q — the wright works on the buyer's own business", entry.ID, cid)
 		}
 	}
-	if err := ValidateEquipmentServiceDelivery(w, seller, buyer, entry.ItemKind); err != nil {
+	if err := ValidateWrightServiceSale(w, seller, buyer, entry.ItemKind); err != nil {
 		return fmt.Errorf("commitPayTransfer: ledger %d: %w", entry.ID, err)
 	}
 	return nil
@@ -3440,6 +3421,11 @@ func depositChargeForEntry(w *World, seller *Actor, entry *PayLedgerEntry) int {
 		return 0
 	}
 	if entry.Deposit > 0 && entry.Deposit < entry.Amount && isCommissionOrder(w, seller, entry) {
+		return entry.Deposit
+	}
+	// LLM-1092: the wright's work is always an order done later, so a deposit on
+	// it is always honoured — the balance is collected when the job lands.
+	if _, isWrightService := wrightServiceFor(w, entry.ItemKind); entry.Deposit > 0 && entry.Deposit < entry.Amount && isWrightService && !entry.IsGift && len(entry.PayItems) == 0 {
 		return entry.Deposit
 	}
 	return entry.Amount
@@ -3585,7 +3571,7 @@ func commitPayTransfer(
 	if err := preflightMendingEntry(w, buyer, seller, entry); err != nil {
 		return payTransferOutcome{}, err
 	}
-	if err := preflightEquipmentServiceEntry(w, buyer, seller, entry); err != nil {
+	if err := preflightWrightServiceEntry(w, buyer, seller, entry); err != nil {
 		return payTransferOutcome{}, err
 	}
 	// Two-way swap (ZBBS-HOME-393): the buyer pays with coins AND/OR goods.
@@ -3727,7 +3713,7 @@ func commitPayTransfer(
 			return payTransferOutcome{}, bundleErr
 		}
 		out = bundleOut
-	} else if entry.ConsumeNow && !itemHasCapability(w, entry.ItemKind, "lodging") && !itemHasCapability(w, entry.ItemKind, CapabilityMending) {
+	} else if _, isWrightService := wrightServiceFor(w, entry.ItemKind); entry.ConsumeNow && !itemHasCapability(w, entry.ItemKind, "lodging") && !itemHasCapability(w, entry.ItemKind, CapabilityMending) && !isWrightService {
 		// Eat-on-the-spot: stock leaves seller, consumer needs
 		// satisfied directly. Per-consumer apply + dwell stamp +
 		// ItemConsumed emit. No Order minted.
@@ -3916,21 +3902,25 @@ func commitPayTransfer(
 		eagerlyDelivered = o
 		orderMinted = true
 		out.mendedNow = true
-	} else if itemHasCapability(w, entry.ItemKind, CapabilityEquipmentService) {
-		// Equipment service (LLM-648): always same-day — the wright is
-		// standing at the buyer's business, tools in hand, so there is no
-		// advance-booking arm. mintAndFulfillOrderNow runs
-		// transferOrderGoods, whose service branch resets the business's
-		// EquipmentUse and draws the wright's whetstone; gate 10d
-		// pre-validated all three preconditions, so this can't fail for
-		// contention. The mending walk-in shape.
-		o, err := mintAndFulfillOrderNow(w, entry, seller, at)
-		if err != nil {
-			return payTransferOutcome{}, err
+	} else if _, isWrightService := wrightServiceFor(w, entry.ItemKind); isWrightService {
+		// The wright's services (LLM-1092): never delivered at the sale. Mint a
+		// Ready Order the wright works later on site — the repair outside the
+		// business, the equipment service inside it — and the job delivers it
+		// (landWrightJob). The commission shape: the order sits Ready, nothing
+		// flips to Delivered below, and a lapse refunds the owner. A deposit, when
+		// offered, is recorded so the balance is collected when the job lands.
+		bookedID := createOrderForPayWithItem(w, entry, at)
+		if o := w.Orders[bookedID]; o != nil {
+			o.ExpiresAt = wrightServiceOrderExpiresAt(w, at)
+			if entry.Deposit > 0 && entry.Deposit < entry.Amount {
+				o.Deposit = entry.Deposit
+			}
 		}
-		eagerlyDelivered = o
-		orderMinted = true
-		out.servicedNow = true
+		orderMinted = w.Orders[bookedID] != nil
+		out.serviceBooked = orderMinted
+		if o := w.Orders[bookedID]; o != nil {
+			out.serviceBalance = orderBalanceDue(o)
+		}
 	} else if isCommissionOrder(w, seller, entry) {
 		// Commission (LLM-338): the seller MAKES this good but doesn't hold enough
 		// to hand over now, so mint a DEFERRED Ready Order — the same shape as an

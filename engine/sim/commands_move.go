@@ -463,6 +463,13 @@ func structureMembershipAllows(w *World, actor *Actor, structureID StructureID, 
 	if workerHiredAt(w, actor.ID, structureID) {
 		return true
 	}
+	// The wright on a job (LLM-1092): an open equipment-service order lets him
+	// go inside the owner's business to do the work, even a market stall that is
+	// owner-only or a walk-in locked while its keeper is away. It lasts as long as
+	// the order is open, like the hired hand's grant above.
+	if wrightJobOrderAt(w, actor.ID, structureID, now) {
+		return true
+	}
 	// Guest (LLM-20): a resident let them in, and the pass has not run out.
 	if guestPassAt(w, actor.ID, structureID, now) {
 		return true

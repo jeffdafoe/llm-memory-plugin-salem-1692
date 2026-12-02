@@ -8609,6 +8609,7 @@ func TestCoinQuoteTakeNamesConcreteTerms(t *testing.T) {
 func TestStallRepairCueOnlyAtOwnWornStall(t *testing.T) {
 	const marker = "## Your business"
 	ownWornBusiness := map[string]bool{
+		"owner_degraded_mends_own_with_wright":              true, // LLM-1092: past degrade the owner mends his own again, wright or no
 		"owner_at_worn_stall":                               true,
 		"owner_at_worn_stall_with_nail_supplier":            true, // LLM-274: owner short of nails WITH a resolvable supplier
 		"owner_at_worn_stall_nail_keeper_copresent":         true, // LLM-504: supplier's keeper standing with the buyer — the named-bullet arm
@@ -8670,6 +8671,14 @@ func TestGoldensRepairCueWheneverColocatedOwnerRepairable(t *testing.T) {
 			}
 			if !sim.AtBusiness(a.Pos, a.InsideStructureID, stall.ID, objectLoiterPin(stall), true) {
 				return // subject isn't co-located with their business — cue correctly absent
+			}
+			// LLM-1092: in the window where mending is the wright's paid work the
+			// owner's own cue (and tool) stands down; the wright cue stands in.
+			if repairIsWrightsWork(snap, stall) {
+				if out := renderScenario(sc); !strings.Contains(out, "## Repairs to your business") {
+					t.Errorf("scenario %q: owner co-located with a business in the wright's window, but the prompt omits \"## Repairs to your business\" (LLM-1092)", sc.name)
+				}
+				return
 			}
 			if out := renderScenario(sc); !strings.Contains(out, header) {
 				t.Errorf("scenario %q: subject owns a repairable business and is co-located with it (inside or at pin) but the prompt omits the %q repair cue (LLM-266)", sc.name, header)
@@ -19557,7 +19566,7 @@ func TestSeekWorkSuppressedByRedNeed(t *testing.T) {
 var terminalToolNames = []string{
 	"accept_pay", "accept_work", "bake", "counter_pay", "decline_pay", "decline_work",
 	"gather", "move_to", "offer_trade", "offer_work", "pay_with_item", "repair",
-	"sell", "solicit_work", "speak", "stoke", "stop", "summon", "turn_in",
+	"sell", "service_equipment", "solicit_work", "speak", "stoke", "stop", "summon", "turn_in",
 	"withdraw_pay",
 }
 

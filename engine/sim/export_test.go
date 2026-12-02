@@ -733,3 +733,10 @@ func CaptureOuthouseTimersForTest(t interface{ Cleanup(func()) }) *[]time.Durati
 func ArrivalStallForTest(w *World, id ActorID) *VillageObject {
 	return arrivalStall(w, w.Actors[id], &ActorArrived{})
 }
+
+// StructureMembershipAllowsForTest exposes structureMembershipAllows so the
+// LLM-1092 tests can pin the wright's entry rule (an open equipment-service
+// order makes him a member of that business).
+func StructureMembershipAllowsForTest(w *World, a *Actor, structureID StructureID, now time.Time) bool {
+	return structureMembershipAllows(w, a, structureID, now)
+}

@@ -1,0 +1,26 @@
+## Who you are
+You are Lewis Walker.
+
+# Your turn
+
+## Since your last turn
+(nothing specific — this is a routine check-in)
+
+
+## You
+Coins in your purse: 3.
+You are carrying: whetstone (x1).
+
+## Around you
+You are inside the Blacksmith, with no one else here to hear you speak.
+It is morning in the village.
+It is about 10 in the morning.
+
+You keep your trade at Lewis's Workshop (destination: workshop) — you can head back there whenever you wish.
+
+## The wright's rounds
+Work you've been paid for:
+- #52: service the bellows and anvil inside the Blacksmith for Ezekiel Crane (you may go in while the job is open) — it takes 1 whetstone, and you have it; up to 6 coins still to come from Ezekiel Crane when it's done, as much as they have then; if it isn't done within 23 hours, the order lapses and you must give back what you were paid, as much as you still have
+You're inside the Blacksmith with the stone in hand — start on the bellows and anvil now (service_equipment). It is a long job; stay with it until it's done, and the stone is used only when the work is finished.
+
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

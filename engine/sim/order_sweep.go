@@ -152,6 +152,14 @@ func EvaluateOrderSweep(now time.Time) Command {
 				if now.Before(o.ExpiresAt) {
 					continue
 				}
+				// LLM-1092: the wright is doing the work right now. Lapsing the order
+				// under him would refund the owner and then the job would land on
+				// nothing. The job window is bounded (an hour or two at most), so
+				// the order lapses at the first sweep after it ends if it did not
+				// land.
+				if wrightJobInFlightOn(w, id) {
+					continue
+				}
 				expired = append(expired, id)
 			}
 			if len(expired) == 0 {

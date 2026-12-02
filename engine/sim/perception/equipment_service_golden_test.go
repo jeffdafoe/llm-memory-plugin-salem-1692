@@ -46,16 +46,16 @@ func init() {
 		},
 		perceptionScenario{
 			name: "wright_no_stone",
-			summary: "LLM-648/717: Lewis holds no whetstone, so the rounds cue preempts the rounds with the " +
-				"resupply line even though the mill is due. No one in the village holds a stone, so it names nobody " +
-				"and gives no destination — 'Nobody in the village has a whetstone to sell just now'.",
+			summary: "LLM-648/717/1092: Joseph has paid Lewis to service the mill (an open order), and Lewis holds no " +
+				"whetstone. The rounds list the job and the stone it lacks. No one in the village holds a stone, so the " +
+				"buy line names nobody and gives no destination — 'Nobody in the village has whetstones to sell just now'.",
 			build: wrightNoStoneScenario,
 		},
 		perceptionScenario{
 			name: "wright_no_stone_smith_stocked",
-			summary: "LLM-717: Lewis at his own workshop, on shift, out of stone; Ezekiel holds two at the Blacksmith. " +
-				"The rounds line names the Blacksmith walk-to bullet (destination: smithy) — the same supplier " +
-				"'## Restocking' resolves — and the at-post steer takes its step-out form, not the bare 'stay'.",
+			summary: "LLM-717/1092: Lewis at his own workshop, on shift, with the paid mill job and no stone; Ezekiel holds " +
+				"two at the Blacksmith. The rounds line names the Blacksmith walk-to bullet (destination: smithy) — the same " +
+				"supplier '## Restocking' resolves — and the at-post steer takes its step-out form, not the bare 'stay'.",
 			build: wrightNoStoneSmithStockedScenario,
 		},
 		perceptionScenario{
@@ -186,7 +186,8 @@ func equipmentScenarioBase(millUse, lewisStones int, huddle sim.HuddleID) (*sim.
 		ItemKinds: map[sim.ItemKind]*sim.ItemKindDef{
 			"equipment_service": {Name: "equipment_service", DisplayLabel: "Equipment service",
 				Capabilities: []string{"service", sim.CapabilityEquipmentService}},
-			sim.WhetstoneKind: {Name: sim.WhetstoneKind, DisplayLabel: "Whetstone"},
+			sim.WhetstoneKind: {Name: sim.WhetstoneKind, DisplayLabel: "Whetstone",
+				DisplayLabelSingular: "whetstone", DisplayLabelPlural: "whetstones"},
 		},
 		Recipes: map[sim.ItemKind]*sim.ItemRecipe{
 			"equipment_service": {WholesalePrice: 6, RetailPrice: 10},
@@ -226,8 +227,30 @@ func wrightRoundsCopresentScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantM
 
 func wrightNoStoneScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, actors := equipmentScenarioBase(150, 0, "")
+	addOpenServiceOrder(snap, "equipment_service", 0)
 	actors["lewis"].Pos = sim.TilePos{X: 90, Y: 90}
 	return snap, "lewis", nil
+}
+
+// wrightOrderPublished is the render clock the open-order fixtures pin, so the
+// "if it isn't done within N hours" clause is stable.
+var wrightOrderPublished = time.Date(2026, time.December, 2, 10, 0, 0, 0, time.UTC)
+
+// addOpenServiceOrder books Joseph's mill with Lewis as an open order for the
+// given service item (LLM-1092): a sale that is done later on site. deposit 0
+// is a full prepay of 10; a positive deposit leaves the rest as the balance.
+// The order was struck an hour before the render clock, with the day-long window.
+func addOpenServiceOrder(snap *sim.Snapshot, item sim.ItemKind, deposit int) {
+	if snap.Orders == nil {
+		snap.Orders = map[sim.OrderID]*sim.Order{}
+	}
+	snap.PublishedAt = wrightOrderPublished
+	created := wrightOrderPublished.Add(-time.Hour)
+	snap.Orders[41] = &sim.Order{
+		ID: 41, State: sim.OrderStateReady, BuyerID: "joseph", SellerID: "lewis",
+		Item: item, Qty: 1, Amount: 10, Deposit: deposit, ConsumerIDs: []sim.ActorID{"joseph"},
+		CreatedAt: created, ExpiresAt: created.Add(24 * time.Hour),
+	}
 }
 
 // addStoneSmith gives the equipment fixture a whetstone supply (LLM-717):
@@ -264,6 +287,7 @@ func addStoneSmith(snap *sim.Snapshot, stones int) {
 func wrightNoStoneSmithStockedScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, actors := equipmentScenarioBase(150, 0, "")
 	addStoneSmith(snap, 2)
+	addOpenServiceOrder(snap, "equipment_service", 0)
 	// At his own workshop on shift, so the at-post steer must reconcile with
 	// the walk-to bullet (LLM-491).
 	start, end := 360, 1080
@@ -287,6 +311,7 @@ func wrightNoStoneWornWorkshopScenario() (*sim.Snapshot, sim.ActorID, []sim.Warr
 func wrightNoStoneSmithCopresentScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, actors := equipmentScenarioBase(150, 0, "")
 	addStoneSmith(snap, 2)
+	addOpenServiceOrder(snap, "equipment_service", 0)
 	lewis := actors["lewis"]
 	lewis.Pos = sim.TilePos{X: 61, Y: 60}
 	lewis.InsideStructureID = "smithy"
@@ -301,6 +326,7 @@ func wrightNoStoneSmithCopresentScenario() (*sim.Snapshot, sim.ActorID, []sim.Wa
 func wrightNoStoneSmithBlockedScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, actors := equipmentScenarioBase(150, 0, "")
 	addStoneSmith(snap, 2)
+	addOpenServiceOrder(snap, "equipment_service", 0)
 	actors["lewis"].Pos = sim.TilePos{X: 90, Y: 90}
 	actors["lewis"].Coins = 0
 	return snap, "lewis", nil
@@ -308,7 +334,8 @@ func wrightNoStoneSmithBlockedScenario() (*sim.Snapshot, sim.ActorID, []sim.Warr
 
 // TestWrightNoStoneLineFollowsSupply pins the LLM-717 arms by their load-bearing
 // tokens: each supply state renders its own line, and only the walk-to arm
-// carries a destination.
+// carries a destination. Since LLM-1092 the line belongs to a paid job that
+// lacks its stone, so every fixture carries the open mill order.
 func TestWrightNoStoneLineFollowsSupply(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -316,12 +343,12 @@ func TestWrightNoStoneLineFollowsSupply(t *testing.T) {
 		want  string
 		dest  bool
 	}{
-		{"nobody", wrightNoStoneScenario, "Nobody in the village has a whetstone to sell just now — your rounds wait until one comes in.", false},
+		{"nobody", wrightNoStoneScenario, "Nobody in the village has whetstones to sell just now — the work waits until some come in.", false},
 		{"walk-to", wrightNoStoneSmithStockedScenario, "  - buy from Blacksmith (destination: smithy)", true},
-		{"co-present", wrightNoStoneSmithCopresentScenario, "Ezekiel Crane is here with you and sells them — you need one before you make your rounds.", false},
+		{"co-present", wrightNoStoneSmithCopresentScenario, "Ezekiel Crane is here with you and sells them — get them before you go to the work.", false},
 		{"co-present-worn", wrightNoStoneSmithCopresentWornScenario, `call pay_with_item with seller "Ezekiel Crane", item "whetstone", a qty up to 1`, false},
-		{"blocked", wrightNoStoneSmithBlockedScenario, "You have no way to buy one just now — your rounds wait until you can.", false},
-		{"peddler", wrightViewsPeddlerScenario, "The trader here has whetstones — buy one from him before you make your rounds.", false},
+		{"blocked", wrightNoStoneSmithBlockedScenario, "You have no way to buy them just now — the work waits until you can.", false},
+		{"peddler", wrightViewsPeddlerScenario, "The trader here has whetstones — buy them from him before you go to the work.", false},
 	}
 	for _, c := range cases {
 		snap, actorID, warrants := c.build()
@@ -340,7 +367,7 @@ func TestWrightNoStoneLineFollowsSupply(t *testing.T) {
 		}
 		// One pay_with_item per seller and item on the page: the rounds line
 		// carries its own only when Restocking does not (code_review).
-		if strings.Contains(got, "pay_with_item") && p.Restocking.carriesCoPresentBuy(sim.WhetstoneKind, p.WrightRounds.CoPresentSeller) {
+		if strings.Contains(got, "pay_with_item") && p.Restocking.carriesCoPresentBuy(sim.WhetstoneKind, p.WrightRounds.Short.CoPresentSeller) {
 			t.Errorf("%s: rounds repeats the co-present buy Restocking already renders:\n%s", c.name, got)
 		}
 	}
@@ -379,7 +406,7 @@ func TestGoldensWrightStoneSellersMatchRestocking(t *testing.T) {
 			}
 			found = true
 			compared++
-			if got, want := vendorIDs(p.WrightRounds.StoneVendors), vendorIDs(it.Vendors); got != want {
+			if got, want := vendorIDs(p.WrightRounds.Short.Vendors), vendorIDs(it.Vendors); got != want {
 				t.Errorf("scenario %q: rounds names %s, Restocking names %s", sc.name, got, want)
 			}
 		}
@@ -611,8 +638,8 @@ func TestWrightRoundsSkipsNonBusinessObjects(t *testing.T) {
 	if v == nil {
 		t.Fatal("the due mill must still produce a rounds steer")
 	}
-	if v.Business != "The Mill" {
-		t.Errorf("rounds picked %q, want the wearable business The Mill", v.Business)
+	if v.Call == nil || v.Call.Business != "The Mill" {
+		t.Errorf("rounds picked %+v, want a call on the wearable business The Mill", v.Call)
 	}
 }
 
@@ -787,7 +814,7 @@ func TestWrightServiceAsk(t *testing.T) {
 		if c.mutate != nil {
 			c.mutate(snap)
 		}
-		cost, rate, ask := wrightServiceAsk(snap, "lewis")
+		cost, rate, ask := wrightServiceAsk(snap, "lewis", sim.CapabilityEquipmentService)
 		if cost != c.wantCost || rate != c.wantRate || ask != c.wantAsk {
 			t.Errorf("%s: got cost=%d rate=%d ask=%d, want cost=%d rate=%d ask=%d",
 				c.name, cost, rate, ask, c.wantCost, c.wantRate, c.wantAsk)
@@ -841,7 +868,7 @@ func TestWrightServiceAskRoundingAndWindow(t *testing.T) {
 			sales.Push(o)
 		}
 		snap.PriceBook[sim.PriceBookKey{SellerID: "lewis", Item: "equipment_service"}] = sales
-		cost, rate, ask := wrightServiceAsk(snap, "lewis")
+		cost, rate, ask := wrightServiceAsk(snap, "lewis", sim.CapabilityEquipmentService)
 		if cost != c.wantCost || rate != c.wantRate || ask != c.wantAsk {
 			t.Errorf("%s: got cost=%d rate=%d ask=%d, want cost=%d rate=%d ask=%d",
 				c.name, cost, rate, ask, c.wantCost, c.wantRate, c.wantAsk)
@@ -860,12 +887,12 @@ func TestWrightAskRendersOnEveryArm(t *testing.T) {
 		return b.String()
 	}
 	co := render(wrightRoundsCopresentStoneDearScenario)
-	want := "The stone for the work cost you about 7 coins, and of late the work has brought you about 8 coins — ask 13 coins or more. Offer your service"
+	want := "The stone for the work cost you about 7 coins, and of late the work has brought you about 8 coins — ask 13 coins or more. Offer your work"
 	if !strings.Contains(co, want) {
 		t.Errorf("co-present arm lacks the ask before the offer imperative:\n%s", co)
 	}
 	walk := render(wrightRoundsWalkStoneDearScenario)
-	if !strings.Contains(walk, "offer Joseph Scott your service. The stone for the work cost you about 7 coins — ask 13 coins or more.") {
+	if !strings.Contains(walk, "offer Joseph Scott your work. The stone for the work cost you about 7 coins — ask 13 coins or more.") {
 		t.Errorf("walk arm lacks the ask after the steer:\n%s", walk)
 	}
 	for name, plain := range map[string]string{

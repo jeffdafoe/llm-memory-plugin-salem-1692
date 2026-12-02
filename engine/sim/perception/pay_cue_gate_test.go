@@ -102,7 +102,9 @@ func TestCoPresentBuyActionableMatchesRender(t *testing.T) {
 	upkeep := func(b *strings.Builder, p Payload) { renderFarmUpkeep(b, p.FarmUpkeep) }
 	clothes := func(b *strings.Builder, p Payload) { renderWorkClothes(b, p.WorkClothes) }
 	ward := func(b *strings.Builder, p Payload) { renderWard(b, p.WardWant, nil) }
-	wright := func(b *strings.Builder, p Payload) { renderWrightStoneBuy(b, p.WrightRounds) }
+	wright := func(b *strings.Builder, p Payload) {
+		renderWrightMaterialBuy(b, p.WrightRounds.Short, p.WrightRounds.Pay)
+	}
 	blocks := []struct {
 		name  string
 		block copresentBuyBlock
@@ -116,7 +118,7 @@ func TestCoPresentBuyActionableMatchesRender(t *testing.T) {
 			tc{"stall repair " + bl.name, Payload{StallRepairBuy: &StallRepairBuyView{NailsNeeded: 5, NailsShort: 5, CoPresentSeller: seller, SellerStock: 9, Block: bl.block}}, stall},
 			tc{"farm upkeep " + bl.name, Payload{FarmUpkeep: &FarmUpkeepView{ShovelsOwed: 2, ShovelsShort: 2, CoPresentSeller: seller, SellerStock: 4, Block: bl.block}}, upkeep},
 			tc{"ward " + bl.name, Payload{WardWant: &WardWantView{Item: "horseshoe", CoPresentSeller: seller, Block: bl.block}}, ward},
-			tc{"wright " + bl.name, Payload{WrightRounds: &WrightRoundsView{NoStone: true, StonesShort: 1, CoPresentSeller: seller, SellerStock: 2, Block: bl.block}}, wright},
+			tc{"wright " + bl.name, Payload{WrightRounds: &WrightRoundsView{Short: &WrightMaterialBuyView{Material: sim.WhetstoneKind, Plural: "whetstones", Qty: 1, CoPresentSeller: seller, SellerStock: 2, Block: bl.block}}}, wright},
 			tc{"clothes seller " + bl.name, Payload{WorkClothes: &WorkClothesView{Tier: sim.WarmGarmentThreadbare, Item: "vest", ItemLabel: "vest", CoPresentSeller: seller, Block: bl.block}}, clothes},
 			tc{"clothes mender " + bl.name, Payload{WorkClothes: &WorkClothesView{Tier: sim.WarmGarmentThreadbare, MendItem: "mending", CoPresentMender: seller, MendBlock: bl.block}}, clothes},
 		)
@@ -131,8 +133,8 @@ func TestCoPresentBuyActionableMatchesRender(t *testing.T) {
 		tc{"restock capped", Payload{Restocking: &RestockingView{Items: []RestockItemView{{Kind: "salt", ItemLabel: "salt", Cap: 6, CoPresentSeller: seller, SellerStock: 1}}}}, restock},
 		tc{"stall repair pending offer", Payload{StallRepairBuy: &StallRepairBuyView{NailsNeeded: 5, NailsShort: 5, CoPresentSeller: seller, SellerStock: 9, PendingOffer: true}}, stall},
 		tc{"farm upkeep pending offer", Payload{FarmUpkeep: &FarmUpkeepView{ShovelsOwed: 2, ShovelsShort: 2, CoPresentSeller: seller, SellerStock: 4, PendingOffer: true}}, upkeep},
-		tc{"wright pending offer", Payload{WrightRounds: &WrightRoundsView{NoStone: true, StonesShort: 1, CoPresentSeller: seller, SellerStock: 2, PendingOffer: true}}, wright},
-		tc{"wright restocking buys here", Payload{WrightRounds: &WrightRoundsView{NoStone: true, StonesShort: 1, CoPresentSeller: seller, SellerStock: 2, RestockingBuysHere: true}}, wright},
+		tc{"wright pending offer", Payload{WrightRounds: &WrightRoundsView{Short: &WrightMaterialBuyView{Material: sim.WhetstoneKind, Plural: "whetstones", Qty: 1, CoPresentSeller: seller, SellerStock: 2, PendingOffer: true}}}, wright},
+		tc{"wright restocking buys here", Payload{WrightRounds: &WrightRoundsView{Short: &WrightMaterialBuyView{Material: sim.WhetstoneKind, Plural: "whetstones", Qty: 1, CoPresentSeller: seller, SellerStock: 2, RestockingBuysHere: true}}}, wright},
 	)
 	for _, c := range cases {
 		var b strings.Builder
@@ -234,7 +236,7 @@ func TestCoPresentBuyLeadInFollowsPay(t *testing.T) {
 				renderStallRepairBuy(b, &StallRepairBuyView{NailsNeeded: 5, NailsShort: 5, CoPresentSeller: seller, SellerStock: 9, Pay: pay})
 			},
 			"wright": func(b *strings.Builder) {
-				renderWrightStoneBuy(b, &WrightRoundsView{NoStone: true, StonesShort: 1, CoPresentSeller: seller, SellerStock: 2, Pay: pay})
+				renderWrightMaterialBuy(b, &WrightMaterialBuyView{Material: sim.WhetstoneKind, Plural: "whetstones", Qty: 1, CoPresentSeller: seller, SellerStock: 2}, pay)
 			},
 			"capped": func(b *strings.Builder) {
 				renderFarmUpkeep(b, &FarmUpkeepView{ShovelsOwed: 3, ShovelsShort: 3, CoPresentSeller: seller, SellerStock: 1, Pay: pay})

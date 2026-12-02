@@ -129,7 +129,9 @@ SELECT
     farm_tools_worn_at,
     estate_rate_paid_coins,
     estate_rate_paid_by,
-    estate_rate_paid_at
+    estate_rate_paid_at,
+    wright_job_kind,
+    wright_job_order_id
   FROM actor`
 
 // loadAllNeedsSQLA selects every actor_need row. Joined to actors in
@@ -179,7 +181,8 @@ INSERT INTO actor (
     standing, standing_rank_seen,
     lantern_lit_until, lantern_candle_left_seconds,
     farm_tools_worn_qty, farm_tools_worn_at,
-    estate_rate_paid_coins, estate_rate_paid_by, estate_rate_paid_at
+    estate_rate_paid_coins, estate_rate_paid_by, estate_rate_paid_at,
+    wright_job_kind, wright_job_order_id
 ) VALUES (
     $1, $2, $3, $4,
     $5, $6, $7,
@@ -197,7 +200,8 @@ INSERT INTO actor (
     $36, $37,
     $38, $39,
     $40, $41,
-    $42, $43, $44
+    $42, $43, $44,
+    $45, $46
 )
 ON CONFLICT (id) DO UPDATE SET
     display_name           = EXCLUDED.display_name,
@@ -242,7 +246,9 @@ ON CONFLICT (id) DO UPDATE SET
     farm_tools_worn_at     = EXCLUDED.farm_tools_worn_at,
     estate_rate_paid_coins = EXCLUDED.estate_rate_paid_coins,
     estate_rate_paid_by    = EXCLUDED.estate_rate_paid_by,
-    estate_rate_paid_at    = EXCLUDED.estate_rate_paid_at`
+    estate_rate_paid_at    = EXCLUDED.estate_rate_paid_at,
+    wright_job_kind        = EXCLUDED.wright_job_kind,
+    wright_job_order_id    = EXCLUDED.wright_job_order_id`
 
 // upsertNeedSQLA writes one actor_need row. PK is (actor_id, key)
 // per the table definition — UPSERT inserts new (actor, need)
@@ -600,6 +606,8 @@ func (r *ActorsRepo) LoadAll(ctx context.Context) (map[sim.ActorID]*sim.Actor, e
 			estateRatePaidCoins  *int
 			estateRatePaidBy     *string
 			estateRatePaidAt     *time.Time
+			wrightJobKind        string
+			wrightJobOrderID     int64
 		)
 		if err := rows.Scan(
 			&id, &displayName, &currentX, &currentY,
@@ -621,6 +629,7 @@ func (r *ActorsRepo) LoadAll(ctx context.Context) (map[sim.ActorID]*sim.Actor, e
 			&lanternLitUntil, &lanternCandleLeft,
 			&farmToolsWornQty, &farmToolsWornAt,
 			&estateRatePaidCoins, &estateRatePaidBy, &estateRatePaidAt,
+			&wrightJobKind, &wrightJobOrderID,
 		); err != nil {
 			return nil, fmt.Errorf("pg actors LoadAll scan: %w", err)
 		}
@@ -644,7 +653,13 @@ func (r *ActorsRepo) LoadAll(ctx context.Context) (map[sim.ActorID]*sim.Actor, e
 			if townRepairStartedAt != nil {
 				startedAt = *townRepairStartedAt
 			}
-			sourceActivity = sim.RestoredHandTownRepair(sim.VillageObjectID(townRepairObjectID), townRepairBounty, startedAt, *townRepairUntil)
+			if wrightJobOrderID != 0 && wrightJobKind != "" {
+				// The wright's paid job (LLM-1092) rides the same window columns
+				// and adds its kind and order.
+				sourceActivity = sim.RestoredWrightJob(sim.SourceActivityKind(wrightJobKind), sim.VillageObjectID(townRepairObjectID), sim.OrderID(wrightJobOrderID), startedAt, *townRepairUntil)
+			} else {
+				sourceActivity = sim.RestoredHandTownRepair(sim.VillageObjectID(townRepairObjectID), townRepairBounty, startedAt, *townRepairUntil)
+			}
 		}
 
 		resumeDest, err := decodeMoveDestination(moveDestination)
@@ -1087,12 +1102,19 @@ func productionRemainingArg(pa *sim.ProductionActivity) int64 {
 }
 
 // townRepairObjectIDArg / townRepairBountyArg / townRepairStartedAtArg /
-// townRepairUntilArg project a hand's town repair (LLM-737) onto the actor
-// row's four town_repair columns. Every other window — none, an eat or harvest,
-// a keeper's own mend, a player's stepped repair — writes the idle sentinel
-// (”, 0, NULL, NULL), which the load side reads back as "no window".
+// townRepairUntilArg project a saved window onto the actor row's four
+// town_repair columns: a hand's town repair (LLM-737), or the wright's paid job
+// (LLM-1092), which also writes wright_job_kind / wright_job_order_id
+// (wrightJobKindArg / wrightJobOrderIDArg). Every other window — none, an eat or
+// harvest, a keeper's own mend, a player's stepped repair — writes the idle
+// sentinel (”, 0, NULL, NULL, ”, 0), which the load side reads back as "no
+// window". The column names predate the wright's job; they hold any saved window.
+func savedWindow(act *sim.SourceActivity) bool {
+	return act.IsHandTownRepair() || act.IsWrightJob()
+}
+
 func townRepairObjectIDArg(act *sim.SourceActivity) string {
-	if !act.IsHandTownRepair() {
+	if !savedWindow(act) {
 		return ""
 	}
 	return string(act.ObjectID)
@@ -1106,7 +1128,7 @@ func townRepairBountyArg(act *sim.SourceActivity) int {
 }
 
 func townRepairStartedAtArg(act *sim.SourceActivity) *time.Time {
-	if !act.IsHandTownRepair() || act.StartedAt.IsZero() {
+	if !savedWindow(act) || act.StartedAt.IsZero() {
 		return nil
 	}
 	t := act.StartedAt
@@ -1114,11 +1136,25 @@ func townRepairStartedAtArg(act *sim.SourceActivity) *time.Time {
 }
 
 func townRepairUntilArg(act *sim.SourceActivity) *time.Time {
-	if !act.IsHandTownRepair() || act.Until.IsZero() {
+	if !savedWindow(act) || act.Until.IsZero() {
 		return nil
 	}
 	t := act.Until
 	return &t
+}
+
+func wrightJobKindArg(act *sim.SourceActivity) string {
+	if !act.IsWrightJob() {
+		return ""
+	}
+	return string(act.Kind)
+}
+
+func wrightJobOrderIDArg(act *sim.SourceActivity) int64 {
+	if !act.IsWrightJob() {
+		return 0
+	}
+	return int64(act.OrderID)
 }
 
 // wearingArg / wearingFromSQL map Actor.Wearing (LLM-800) to and from the
@@ -1761,6 +1797,8 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 			estateRatePaidCoinsArg(a.EstateRatePaid),     // $42 estate_rate_paid_coins (LLM-1016)
 			estateRatePaidByArg(a.EstateRatePaid),        // $43 estate_rate_paid_by (LLM-1016)
 			estateRatePaidAtArg(a.EstateRatePaid),        // $44 estate_rate_paid_at (LLM-1016)
+			wrightJobKindArg(a.SourceActivity),           // $45 wright_job_kind (LLM-1092)
+			wrightJobOrderIDArg(a.SourceActivity),        // $46 wright_job_order_id (LLM-1092)
 		); err != nil {
 			return fmt.Errorf("pg actors SaveSnapshot: upsert actor id=%s: %w", a.ID, err)
 		}

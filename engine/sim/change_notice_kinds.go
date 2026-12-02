@@ -45,6 +45,12 @@ type OrderLapsedChange struct {
 	Refunded         int
 	Deposit          bool
 	Forfeited        bool
+	// Service marks the wright's work on a business (LLM-1092): Lot is then the
+	// business ("the Blacksmith"), and the lines speak of work done, not goods
+	// handed over. NotNeeded marks a service order closed because the job went
+	// away, not because time ran out.
+	Service   bool
+	NotNeeded bool
 }
 
 func (OrderLapsedChange) isNoticeData()    {}
@@ -52,6 +58,9 @@ func (OrderLapsedChange) Kind() NoticeKind { return NoticeKindOrderLapsed }
 
 // Line is the party's sentence, the same one its order_lapsed row carries.
 func (c OrderLapsedChange) Line() string {
+	if c.Service {
+		return WrightOrderLapsedNarration(c.Role, c.CounterpartyName, c.Lot, c.Amount, c.Refunded, c.Deposit, c.NotNeeded)
+	}
 	if c.Role == OrderRoleSeller {
 		return OrderLapsedSellerNarration(c.CounterpartyName, c.Lot, c.Amount, c.Refunded, c.Deposit, c.Forfeited)
 	}

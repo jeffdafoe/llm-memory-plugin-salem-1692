@@ -3,6 +3,7 @@ package perception
 import (
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
@@ -17,12 +18,19 @@ import (
 // common case (the felt-needs posture: the quietest tier is still a line, but
 // not-due is not a tier).
 //
-// WRIGHT side ("## Your trade"): the specialist's rounds steer — resupply
-// first when he holds no whetstone, else the due business with the MOST
-// accrued use, as a walk-to with a bearing or, co-present with its owner, the
-// speak imperative to offer the service. The owner's own cue carries the
-// pay_with_item; the wright's job is to show up and name his rate — the two
-// cues split the deal the way the trader-visit cue splits the factor's.
+// WRIGHT side ("## The wright's rounds"): since LLM-1092 every service sale is
+// an open order done later on site, so the rounds carry two things. First the
+// work he has been paid for — each open order, where it is done and what it
+// takes — with the one next step: start the job where he stands (the
+// service_equipment or repair tool), buy what a job lacks, or walk to the job.
+// Second the call: the due business he could sell to next (equipment due, or
+// worn into the window where its repair is his trade), as the speak imperative
+// to offer when its owner shares his huddle, or a walk-to with a bearing when
+// he has no paid work waiting. The owner's own cue carries the pay_with_item;
+// the wright's job is to show up and name his rate — the two cues split the
+// deal the way the trader-visit cue splits the factor's. A missing stone no
+// longer stops the rounds (LLM-1092): he takes the job first and buys the stone
+// with what the job pays.
 //
 // The RATE is the wright's to name (LLM-984). His cue carries what the stone
 // cost him and a cost-anchored ask; the owner's cue names no figure and pays
@@ -37,6 +45,8 @@ import (
 // EquipmentServiceView is the owner-side cue: the subject's own business is
 // due for the wright's service.
 type EquipmentServiceView struct {
+	Pay PayAvailability // whether the subject can call pay_with_item this turn (LLM-1007, see RestockingView)
+
 	// Business is the owned structure's display name; Gear the per-business
 	// diegetic phrase ("the millstones", "the bellows and anvil").
 	Business string
@@ -55,67 +65,169 @@ type EquipmentServiceView struct {
 	// (LLM-984): the rate is the wright's to name, and a catalog figure here
 	// had the owner offering it before the wright spoke.
 	ServiceItem sim.ItemKind
+	// BookedWith is the wright the owner has already paid for the service (an
+	// open order, LLM-1092), "" when none; BalanceDue is what is still owed on a
+	// deposit order, taken from the owner's purse when the work is done. Booked
+	// wins over the pay imperative: the job is in hand and a second payment for
+	// it is refused.
+	BookedWith string
+	BalanceDue int
 }
 
-// WrightRoundsView is the wright-side cue: where the trade wants him next.
+// WrightRoundsView is the wright-side cue: the work he has been paid for, the
+// one next step on it, and where the trade wants him next.
 type WrightRoundsView struct {
 	Pay PayAvailability // whether the subject can call pay_with_item this turn (LLM-1007, see RestockingView)
 
-	// NoStone: he holds no whetstone — resupply before the rounds.
-	NoStone bool
-	// The due call (zero-valued when NoStone or nothing is due): the owner,
-	// their business, its gear phrase, and how to get there.
+	// Jobs are his open service orders, lowest id first (LLM-1092).
+	Jobs []WrightJobView
+	// Start is the job he can start right where he stands, with what it takes
+	// in hand — the one signal that offers the service_equipment / repair tool
+	// (handlers/tool_gating.go), so tool and cue cannot drift. Nil otherwise.
+	Start *WrightJobView
+	// Short is the buy steer for the first job whose stone or nails he lacks
+	// (the LLM-717 resupply, generalized to both materials). Nil when a job
+	// starts here, every job has what it takes, or there are no jobs.
+	Short *WrightMaterialBuyView
+	// WalkTo is the job to walk to when nothing starts here and nothing is
+	// short: the first job he is not standing at. Nil otherwise.
+	WalkTo *WrightJobView
+	// Call is the due business he could sell to next. Nil when nothing is due,
+	// or when he has paid work waiting and that owner is not here (he does the
+	// paid work before he walks off to sell more).
+	Call *WrightCallView
+}
+
+// WrightJobView is one open service order as the wright sees it.
+type WrightJobView struct {
+	OrderID sim.OrderID
+	// Repair is true for a business repair (done at the business, from outside
+	// or within); false for equipment service (done inside).
+	Repair bool
+	// OwnerName, Business (the label; also the move_to destination) and Gear
+	// (equipment only) name the job.
 	OwnerName string
 	Business  string
 	Gear      string
-	Overdue   bool
-	// CoPresent: the owner shares the huddle — offer now (speak) instead of
-	// walking.
-	CoPresent bool
-	// Walk is the bearing phrase ("a fair walk east"); "" when co-present or
-	// coincident.
+	// Material is what the job draws when it lands; Need the units, Have what
+	// he holds; Noun the count-aware noun for Need ("whetstone", "nails").
+	Material sim.ItemKind
+	Need     int
+	Have     int
+	Noun     string
+	// BalanceDue is what the owner still owes on a deposit order, taken from
+	// his purse when the job lands.
+	BalanceDue int
+	// HoursLeft is how long before the order lapses and the owner's money
+	// goes back (rounded-up hours; 0 when unknown).
+	HoursLeft int
+	// Here: he stands where this job is done.
+	Here bool
+	// Walk is the bearing phrase to the business ("a fair walk east"); "" when
+	// he is there or the bearing does not resolve.
 	Walk string
+}
 
-	// The cost-anchored ask (LLM-984), all three 0 when there is nothing to say
-	// (see wrightServiceAsk). StoneCost is what the stones for one service
-	// lately cost him, RecentRate what a service has lately brought him (0 with
-	// no coin sale on record), Ask the rate the cue tells him to name.
-	StoneCost  int
-	RecentRate int
-	Ask        int
-
-	// The NoStone resupply (LLM-717), resolved by the same seller rule the
-	// nail and shovel buy cues and "## Restocking" run (findItemVendors /
-	// coPresentSellerForItem), so this line can never name a shop Restocking
-	// would not. StonesShort is what one service still lacks. StoneBlocked:
-	// suppliers exist but none is a destination this tick (shut, standoff,
-	// sold-to, no means). The co-present fields mirror StallRepairBuyView.
-	StonesShort     int
-	StoneVendors    []RestockVendor
-	StoneBlocked    bool
+// WrightMaterialBuyView is the buy steer for the stone or nails a job lacks —
+// the LLM-717 NoStone arm, generalized. It resolves suppliers by the same
+// seller rule the nail and shovel buy cues and "## Restocking" run
+// (findItemVendors / coPresentSellerForItem), so it can never name a shop
+// Restocking would not.
+type WrightMaterialBuyView struct {
+	Material sim.ItemKind
+	// Plural is the plural noun for the material ("whetstones", "nails").
+	Plural string
+	// Qty is what the job still lacks.
+	Qty int
+	// Vendors are the walk-to suppliers; VendorsBlocked: suppliers exist but
+	// none is a destination this tick (shut, standoff, sold-to, no means).
+	Vendors        []RestockVendor
+	VendorsBlocked bool
+	// The co-present fields mirror StallRepairBuyView.
 	CoPresentSeller string
 	PendingOffer    bool
 	SellerStock     int
 	Block           copresentBuyBlock
-	// TraderHasStone: a selling trader co-present at his shop carries
-	// whetstones; "## A trader's come to deal" holds the pay_with_item. Set in
+	// TraderHasMaterial: a selling trader co-present at his shop carries the
+	// material; "## A trader's come to deal" holds the pay_with_item. Set in
 	// Build once ErrandVisit exists.
-	TraderHasStone bool
+	TraderHasMaterial bool
 	// RestockingBuysHere: "## Restocking" renders the co-present buy from the
 	// same CoPresentSeller, so this line names the need without its own
 	// pay_with_item. Set in Build after Restocking settles.
 	RestockingBuysHere bool
 }
 
+// WrightCallView is the due business the wright could sell to next: one
+// business, and each of his services it is due for.
+type WrightCallView struct {
+	OwnerName string
+	Business  string
+	// CoPresent: the owner shares the huddle — offer now (speak) instead of
+	// walking.
+	CoPresent bool
+	// Walk is the bearing phrase ("a fair walk east"); "" when co-present or
+	// coincident.
+	Walk string
+	// Equipment / Repair are the services this business is due for; nil when
+	// not due for that one. At least one is set.
+	Equipment *WrightCallService
+	Repair    *WrightCallService
+}
+
+// WrightCallService is one service a called-on business is due for, with the
+// cost-anchored ask for it (LLM-984; all three figures 0 when the ask stays
+// silent — see wrightServiceAsk).
+type WrightCallService struct {
+	// Gear is the equipment's diegetic phrase (equipment only).
+	Gear string
+	// Overdue: equipment at the accrual cap.
+	Overdue bool
+	// MaterialCost is what the stone or nails for one job lately cost him;
+	// RecentRate what this work has lately brought him (0 with no coin sale on
+	// record); Ask the rate the cue tells him to name.
+	MaterialCost int
+	RecentRate   int
+	Ask          int
+	// MaterialWord names the material in the ask ("stone", "nails").
+	MaterialWord string
+}
+
+// StartsEquipment reports whether the cue offers the service_equipment tool:
+// he stands inside a business with an equipment job of his and the stone in
+// hand. The tool gate reads this.
+func (v *WrightRoundsView) StartsEquipment() bool {
+	return v != nil && v.Start != nil && !v.Start.Repair
+}
+
+// StartsRepair reports whether the cue offers the repair tool for a paid
+// repair job. The tool gate reads this.
+func (v *WrightRoundsView) StartsRepair() bool {
+	return v != nil && v.Start != nil && v.Start.Repair
+}
+
 // HasWalkToSupplier reports whether the rounds cue will render a walk-to
-// whetstone supplier (LLM-491 at-post reconciliation). Mirrors
-// renderWrightStoneBuy: a co-present seller or trader returns before the
+// supplier for a job's material (LLM-491 at-post reconciliation). Mirrors
+// renderWrightMaterialBuy: a co-present seller or trader returns before the
 // vendor list.
 func (v *WrightRoundsView) HasWalkToSupplier() bool {
-	if v == nil || !v.NoStone || v.CoPresentSeller != "" || v.TraderHasStone {
+	if v == nil || v.Start != nil || v.Short == nil || v.Short.CoPresentSeller != "" || v.Short.TraderHasMaterial {
 		return false
 	}
-	return len(v.StoneVendors) > 0
+	return len(v.Short.Vendors) > 0
+}
+
+// HasWalkToWork reports whether the rounds cue sends him out to a customer's
+// business — a paid job to do, or a call to make — so the at-post steer must
+// not tell him to stay (LLM-1092). Mirrors renderWrightRounds' branch order.
+func (v *WrightRoundsView) HasWalkToWork() bool {
+	if v == nil || v.Start != nil || v.Short != nil {
+		return false
+	}
+	if v.WalkTo != nil {
+		return true
+	}
+	return v.Call != nil && !v.Call.CoPresent
 }
 
 // equipmentGearPhrase maps a business's tags to its diegetic gear — a bare
@@ -145,28 +257,6 @@ func equipmentGearPhrase(obj *sim.VillageObject) string {
 	}
 }
 
-// equipmentServiceItemKind resolves the catalog kind carrying the
-// equipment-service capability — the exact name the pay_with_item imperative
-// must use. Catalog-driven (no hardcoded name, the delivery arms' posture);
-// deterministic on the pathological many-kinds catalog by lowest name.
-func equipmentServiceItemKind(snap *sim.Snapshot) (sim.ItemKind, int) {
-	var kind sim.ItemKind
-	price := 0
-	for name, def := range snap.ItemKinds {
-		if def == nil || !def.HasCapability(sim.CapabilityEquipmentService) {
-			continue
-		}
-		if kind != "" && name >= kind {
-			continue
-		}
-		kind = name
-		if r := snap.Recipes[name]; r != nil {
-			price = r.RetailPrice
-		}
-	}
-	return kind, price
-}
-
 // equipmentOverdue reports whether a due business has hit the accrual cap.
 // Mirrors AccrueEquipmentUse's cap arithmetic; threshold is already known > 0
 // at both call sites (due-ness gated first).
@@ -186,7 +276,7 @@ func buildEquipmentService(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *s
 	if stall == nil {
 		return nil
 	}
-	kind, _ := equipmentServiceItemKind(snap)
+	kind, _ := serviceItemKind(snap, sim.CapabilityEquipmentService)
 	if kind == "" {
 		return nil // no service item in the catalog — nothing purchasable to cue
 	}
@@ -200,23 +290,14 @@ func buildEquipmentService(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *s
 		Overdue:     equipmentOverdue(stall.EquipmentUse, threshold),
 		ServiceItem: kind,
 	}
-	for _, m := range members {
-		ms := snap.Actors[m.ID]
-		if ms == nil || m.ID == actorID {
-			continue
-		}
-		if !sim.ActorIsWright(snap.VillageObjects, ms.WorkStructureID, m.ID) {
-			continue
-		}
-		// A wright already on a job for this owner is not here to be paid for
-		// the service — the cue stays the standing fact (LLM-651).
-		if liveLaborBetween(snap, m.ID, actorID) {
-			continue
-		}
-		v.WrightName = m.DisplayName
-		v.WrightID = m.ID
-		break
+	// Already paid for (LLM-1092): the job is in hand, so no imperative.
+	if orders := openServiceOrdersFor(snap, actorID, sim.CapabilityEquipmentService); len(orders) > 0 {
+		v.BookedWith, v.BalanceDue = bookedWith(snap, orders[0])
+		return v
 	}
+	// A wright already on an odd job for this owner is not here to be paid for
+	// the service — the cue stays the standing fact (LLM-651).
+	v.WrightName, v.WrightID = coPresentWright(snap, actorID, members)
 	return v
 }
 
@@ -249,7 +330,7 @@ func liveLaborBetween(snap *sim.Snapshot, worker, employer sim.ActorID) bool {
 // with the owner of a business due for his service — the rounds cue is on its
 // co-present arm. The solicit affordance reads this to step aside (LLM-651).
 func wrightOfferingServiceHere(v *WrightRoundsView) bool {
-	return v != nil && v.CoPresent
+	return v != nil && v.Call != nil && v.Call.CoPresent
 }
 
 // withoutActor returns ids with every occurrence of drop removed; nil when
@@ -278,6 +359,22 @@ func renderEquipmentService(b *strings.Builder, v *EquipmentServiceView) {
 	} else {
 		fmt.Fprintf(b, "The %s at %s have seen a season's hard use and want the wright's attention.", gear, business)
 	}
+	if v.BookedWith != "" {
+		wright := sanitizeInline(v.BookedWith)
+		fmt.Fprintf(b, " It is in hand: you have paid %s, who will come and do the work inside — you need not be there.", wright)
+		if v.BalanceDue > 0 {
+			fmt.Fprintf(b, " The %s still owed will be taken from your purse when the work is done — as much of it as you have then.", coinsPhrase(v.BalanceDue))
+		}
+		b.WriteString("\n\n")
+		return
+	}
+	if v.WrightName != "" && v.Pay != PayAvailable {
+		// LLM-1007 / code_review: no pay call on a turn the tool is withheld;
+		// the rate talk stays so the deal can still be struck next turn.
+		name := sanitizeInline(v.WrightName)
+		fmt.Fprintf(b, " %s is here now with his stones. The rate is his to name; if you have not heard it, ask him (speak).\n\n", name)
+		return
+	}
 	if v.WrightName != "" {
 		name := sanitizeInline(v.WrightName)
 		// No figure (LLM-984): the wright names his own rate, and the owner
@@ -292,9 +389,7 @@ func renderEquipmentService(b *strings.Builder, v *EquipmentServiceView) {
 }
 
 // buildWrightRounds returns the wright-side cue for a subject who works the
-// trade, else nil. NoStone preempts the rounds — no service without a stone.
-// The due call is the business with the MOST accrued use (tie: lowest object
-// id), never the wright's own shop.
+// trade, else nil: his paid jobs and the next step on them, and the call.
 func buildWrightRounds(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSnapshot, members []HuddleMember) *WrightRoundsView {
 	if snap == nil || actorSnap == nil || actorSnap.VisitorState != nil {
 		return nil
@@ -302,112 +397,324 @@ func buildWrightRounds(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.A
 	if !sim.ActorIsWright(snap.VillageObjects, actorSnap.WorkStructureID, actorID) {
 		return nil
 	}
-	if held := actorSnap.Inventory[sim.WhetstoneKind]; held < sim.WhetstonesPerService {
-		return buildWrightStoneBuy(snap, actorID, actorSnap, sim.WhetstonesPerService-held)
+	// Mid a job (or any timed window): the standing "stay where you are" line
+	// holds him; a rounds steer beside it would be a second movement voice.
+	if actorMidSourceActivity(actorSnap) {
+		return nil
 	}
-	threshold := snap.EquipmentServiceDueThreshold
-	var best *sim.VillageObject
+	v := &WrightRoundsView{Jobs: buildWrightJobs(snap, actorID, actorSnap)}
+	for i := range v.Jobs {
+		j := &v.Jobs[i]
+		if j.Here && j.Have >= j.Need {
+			v.Start = j
+			break
+		}
+	}
+	if v.Start == nil {
+		for i := range v.Jobs {
+			j := &v.Jobs[i]
+			if j.Have < j.Need {
+				v.Short = buildWrightMaterialBuy(snap, actorID, actorSnap, j.Material, j.Need-j.Have)
+				break
+			}
+		}
+	}
+	if v.Start == nil {
+		// The first job he has everything for and is not standing at.
+		var stocked *WrightJobView
+		for i := range v.Jobs {
+			if !v.Jobs[i].Here && v.Jobs[i].Have >= v.Jobs[i].Need {
+				stocked = &v.Jobs[i]
+				break
+			}
+		}
+		switch {
+		case v.Short == nil:
+			// Nothing short: walk to the first job he is not at.
+			for i := range v.Jobs {
+				if !v.Jobs[i].Here {
+					v.WalkTo = &v.Jobs[i]
+					break
+				}
+			}
+		case stocked != nil && !v.Short.buyable():
+			// A shortage nobody here or on the walk-to list can fill must not
+			// hold up a job elsewhere he has everything for (code_review).
+			v.Short = nil
+			v.WalkTo = stocked
+		}
+	}
+	v.Call = buildWrightCall(snap, actorID, actorSnap, members)
+	// With paid work waiting he does it before he walks off to sell more; a
+	// call stays only when its owner is here to be offered the work.
+	if v.Call != nil && !v.Call.CoPresent && len(v.Jobs) > 0 {
+		v.Call = nil
+	}
+	if len(v.Jobs) == 0 && v.Call == nil {
+		return nil
+	}
+	return v
+}
+
+// buildWrightJobs lists the wright's open service orders that are still jobs,
+// lowest id first.
+func buildWrightJobs(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSnapshot) []WrightJobView {
+	var ids []sim.OrderID
+	for id, o := range snap.Orders {
+		if o == nil || o.State != sim.OrderStateReady || o.SellerID != actorID {
+			continue
+		}
+		if !isWrightServiceOrderSnap(snap, o) {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	var jobs []WrightJobView
+	for _, id := range ids {
+		o := snap.Orders[id]
+		svc, _ := sim.WrightServiceOf(snap.ItemKinds, o.Item)
+		// Only a job that can still be done (sim.WrightJobLive — the same
+		// predicate the job start reads): a Ready order past its deadline, or
+		// one whose business no longer needs the work, is the sweep's or the
+		// landing's to close, never a job to start.
+		obj := sim.WrightJobLive(snap.VillageObjects, o, svc, wrightSettings(snap), snap.PublishedAt)
+		if obj == nil {
+			continue
+		}
+		owner := string(o.BuyerID)
+		if a := snap.Actors[o.BuyerID]; a != nil && a.DisplayName != "" {
+			owner = a.DisplayName
+		}
+		label, ok := resolveStructureLabel(snap, sim.StructureID(obj.ID))
+		if !ok || label == "" {
+			label = obj.DisplayName
+		}
+		need := sim.WrightMaterialPerJob(svc, snap.StallNailsPerRepair)
+		j := WrightJobView{
+			OrderID:    o.ID,
+			Repair:     svc.Capability == sim.CapabilityBusinessRepair,
+			OwnerName:  owner,
+			Business:   label,
+			Material:   svc.Material,
+			Need:       need,
+			Have:       actorSnap.Inventory[svc.Material],
+			Noun:       orderCountNoun(snap, svc.Material, need),
+			BalanceDue: sim.OrderBalanceDue(o),
+			HoursLeft:  serviceHoursLeft(o.ExpiresAt, snap.PublishedAt),
+		}
+		if j.Repair {
+			// Inside or at the pin, the job's own rule (sim.atBusinessForRepair).
+			// But where his own worn workshop is also underfoot, StartRepair
+			// mends his own first, so the paid job is not startable here
+			// (code_review: the cue names the job the command will start).
+			j.Here = sim.AtBusiness(actorSnap.Pos, actorSnap.InsideStructureID, obj.ID, objectLoiterPin(obj), true) &&
+				!atOwnRepairableStall(snap, actorID, actorSnap)
+		} else {
+			j.Gear = equipmentGearPhrase(obj)
+			j.Here = actorSnap.InsideStructureID == sim.StructureID(obj.ID)
+		}
+		if !j.Here {
+			j.Walk = walkPhrase(actorSnap.Pos, obj.Pos.Tile())
+		}
+		jobs = append(jobs, j)
+	}
+	return jobs
+}
+
+// atOwnRepairableStall reports whether the subject stands at his own wearable
+// business and it needs mending — the case where StartRepair takes his own
+// stall before any paid job (sim/source_activity.go).
+func atOwnRepairableStall(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSnapshot) bool {
+	own := sim.OwnedWearableStall(snap.VillageObjects, actorID)
+	if own == nil || !sim.AtBusiness(actorSnap.Pos, actorSnap.InsideStructureID, own.ID, objectLoiterPin(own), true) {
+		return false
+	}
+	return sim.StallRepairable(own, snap.StallWearRepairThreshold, snap.StallWearDegradeThreshold)
+}
+
+// walkPhrase is the bearing phrase from a tile to a target ("a fair walk
+// east"); "" when the two coincide.
+func walkPhrase(from sim.TilePos, to sim.TilePos) string {
+	dist := math.Max(
+		math.Abs(float64(to.X-from.X)),
+		math.Abs(float64(to.Y-from.Y)),
+	)
+	dir := cardinalDirection(float64(from.X), float64(from.Y), float64(to.X), float64(to.Y))
+	if dir == "" {
+		return ""
+	}
+	return qualitativeDistance(dist) + " " + dir
+}
+
+// buildWrightCall picks the due business the wright could sell to next: a
+// business due for equipment service, or worn into the window where its repair
+// is his trade, whose owner has no open order of his for that service and no
+// odd-job contract with him (LLM-651). Never his own workshop. An owner in his
+// huddle wins (the offer is in reach now); else the business furthest past its
+// line, measured as a share of its threshold so the two scales compare (tie:
+// lowest object id).
+func buildWrightCall(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSnapshot, members []HuddleMember) *WrightCallView {
+	settings := wrightSettings(snap)
+	inHuddle := make(map[sim.ActorID]bool, len(members))
+	for _, m := range members {
+		inHuddle[m.ID] = true
+	}
+	type candidate struct {
+		obj       *sim.VillageObject
+		equipment bool
+		repair    bool
+		score     int
+	}
+	var best *candidate
+	better := func(c *candidate) bool {
+		if best == nil {
+			return true
+		}
+		cp, bp := inHuddle[c.obj.OwnerActorID], inHuddle[best.obj.OwnerActorID]
+		if cp != bp {
+			return cp
+		}
+		if c.score != best.score {
+			return c.score > best.score
+		}
+		return c.obj.ID < best.obj.ID
+	}
 	for _, obj := range snap.VillageObjects {
-		if obj == nil || obj.OwnerActorID == actorID {
+		if obj == nil || obj.OwnerActorID == "" || obj.OwnerActorID == actorID {
 			continue
 		}
 		// The same wearable-business predicate the accrual seam, the owner cue,
-		// and the delivery gate run (code_review): a non-business owned object
-		// with a stray persisted EquipmentUse must never become a rounds
-		// destination — ServiceEquipment could not reset it.
+		// and the job gates run (code_review): a non-business owned object with
+		// a stray persisted counter must never become a call.
 		if !sim.IsWearableStall(obj) {
 			continue
 		}
-		if !sim.EquipmentServiceDue(obj, threshold) {
+		// The owner's OWNED wearable business must be this object — the sale
+		// gate resolves the buyer's business that way, so a call on any other
+		// object would sell a job the gate refuses.
+		if sim.OwnedWearableStall(snap.VillageObjects, obj.OwnerActorID) != obj {
 			continue
 		}
-		// An owner the wright already has a job with is off his rounds until
-		// that contract settles — the mirror of the owner-side skip (LLM-651).
+		// An owner the wright already has an odd job with is off his rounds
+		// until that contract settles (LLM-651).
 		if liveLaborBetween(snap, actorID, obj.OwnerActorID) {
 			continue
 		}
-		if best == nil || obj.EquipmentUse > best.EquipmentUse ||
-			(obj.EquipmentUse == best.EquipmentUse && obj.ID < best.ID) {
-			best = obj
+		c := &candidate{obj: obj}
+		equipSvc := sim.WrightService{Capability: sim.CapabilityEquipmentService}
+		if sim.WrightServiceDueBusiness(snap.VillageObjects, obj.OwnerActorID, equipSvc, settings) == obj &&
+			len(openServiceOrdersFor(snap, obj.OwnerActorID, sim.CapabilityEquipmentService)) == 0 {
+			if kind, _ := serviceItemKind(snap, sim.CapabilityEquipmentService); kind != "" {
+				c.equipment = true
+				if t := snap.EquipmentServiceDueThreshold; t > 0 {
+					c.score = obj.EquipmentUse * 1000 / t
+				}
+			}
+		}
+		if repairIsWrightsWork(snap, obj) &&
+			len(openServiceOrdersFor(snap, obj.OwnerActorID, sim.CapabilityBusinessRepair)) == 0 {
+			if kind, _ := serviceItemKind(snap, sim.CapabilityBusinessRepair); kind != "" {
+				c.repair = true
+				if t := snap.StallWearRepairThreshold; t > 0 {
+					if s := obj.Wear * 1000 / t; s > c.score {
+						c.score = s
+					}
+				}
+			}
+		}
+		if !c.equipment && !c.repair {
+			continue
+		}
+		if better(c) {
+			best = c
 		}
 	}
 	if best == nil {
 		return nil
 	}
-	owner := snap.Actors[best.OwnerActorID]
+	owner := snap.Actors[best.obj.OwnerActorID]
 	if owner == nil {
 		return nil
 	}
-	label, ok := resolveStructureLabel(snap, sim.StructureID(best.ID))
+	label, ok := resolveStructureLabel(snap, sim.StructureID(best.obj.ID))
 	if !ok || label == "" {
-		label = best.DisplayName
+		label = best.obj.DisplayName
 	}
-	v := &WrightRoundsView{
+	v := &WrightCallView{
 		OwnerName: owner.DisplayName,
 		Business:  label,
-		Gear:      equipmentGearPhrase(best),
-		Overdue:   equipmentOverdue(best.EquipmentUse, threshold),
+		CoPresent: inHuddle[best.obj.OwnerActorID],
 	}
-	v.StoneCost, v.RecentRate, v.Ask = wrightServiceAsk(snap, actorID)
-	for _, m := range members {
-		if m.ID == best.OwnerActorID {
-			v.CoPresent = true
-			return v
+	if best.equipment {
+		s := &WrightCallService{
+			Gear:         equipmentGearPhrase(best.obj),
+			Overdue:      equipmentOverdue(best.obj.EquipmentUse, snap.EquipmentServiceDueThreshold),
+			MaterialWord: "stone",
 		}
+		s.MaterialCost, s.RecentRate, s.Ask = wrightServiceAsk(snap, actorID, sim.CapabilityEquipmentService)
+		v.Equipment = s
 	}
-	toTile := best.Pos.Tile()
-	dist := math.Max(
-		math.Abs(float64(toTile.X-actorSnap.Pos.X)),
-		math.Abs(float64(toTile.Y-actorSnap.Pos.Y)),
-	)
-	dir := cardinalDirection(float64(actorSnap.Pos.X), float64(actorSnap.Pos.Y), float64(toTile.X), float64(toTile.Y))
-	if dir != "" {
-		v.Walk = qualitativeDistance(dist) + " " + dir
+	if best.repair {
+		s := &WrightCallService{MaterialWord: "nails"}
+		s.MaterialCost, s.RecentRate, s.Ask = wrightServiceAsk(snap, actorID, sim.CapabilityBusinessRepair)
+		v.Repair = s
+	}
+	if !v.CoPresent {
+		v.Walk = walkPhrase(actorSnap.Pos, best.obj.Pos.Tile())
 	}
 	return v
 }
 
-// wrightServiceAsk is the cost-anchored ask for one service (LLM-984): what the
-// stones for it lately cost the wright, what a service has lately brought him,
-// and the rate he should name. All three are 0 when the cue should stay silent.
+// wrightServiceAsk is the cost-anchored ask for one job of a service (LLM-984,
+// generalized to both services in LLM-1092): what the stone or nails for it
+// lately cost the wright, what the work has lately brought him, and the rate he
+// should name. All three are 0 when the cue should stay silent.
 //
-// The ask is stone cost PLUS THE CATALOG'S OWN MARGIN — service retail less
-// whetstone retail (10 − 4 = 6 as seeded) — never below service retail. It is
-// not the reseller's cost-plus-a-quarter (TradeValueItem.AskUnit): a reseller
-// sells the good it bought, the wright sells his labour, and a quarter of a
-// stone does not pay for a call. Keeping the designed margin means a rise in
-// the stone's price passes through to the owners, who are the coin pools the
+// The ask is material cost PLUS THE CATALOG'S OWN MARGIN — service retail less
+// the material's retail times the units one job draws (equipment 10 − 4 = 6;
+// repair 16 − 5 × 2 = 6, as seeded) — never below service retail. It is not the
+// reseller's cost-plus-a-quarter (TradeValueItem.AskUnit): a reseller sells the
+// good it bought, the wright sells his labour, and a quarter of a stone does
+// not pay for a call. Keeping the designed margin means a rise in the
+// material's price passes through to the owners, who are the coin pools the
 // service exists to tap (LLM-648). The margin is read from the catalog, so an
 // umbilical recipe/set reprice of either good moves it with no code change.
 //
-// The service recipe has no inputs (the stone is drawn at delivery, not by a
-// batch), so the makings ask (MakingsAskUnit) never sees this cost; and the
-// stone is a reserved makings line with no price (LLM-720), so the resale ask
-// never sees it either. This is the one place the wright's margin is stated.
+// The service recipe has no inputs (the material is drawn when the job lands,
+// not by a batch), so the makings ask (MakingsAskUnit) never sees this cost;
+// and the stone is a reserved makings line with no price (LLM-720), so the
+// resale ask never sees it either. This is the one place the wright's margin
+// is stated.
 //
 // Silent when: the catalog gives no positive margin; he has no coin purchase
-// of a stone in the window (a barter leg files no price observation, so it is
-// neither a cost nor a dilution); or his realized rate already covers the ask
-// — the LLM-475/627 rule that the phrase's presence is itself the signal, so a
-// winning line carries no nudge. The cover test divides, as AskUnit's does.
-func wrightServiceAsk(snap *sim.Snapshot, actorID sim.ActorID) (stoneCost, recentRate, ask int) {
-	kind, retail := equipmentServiceItemKind(snap)
-	stone := snap.Recipes[sim.WhetstoneKind]
-	if kind == "" || retail <= 0 || stone == nil || stone.RetailPrice <= 0 {
+// of the material in the window (a barter leg files no price observation, so it
+// is neither a cost nor a dilution); or his realized rate already covers the
+// ask — the LLM-475/627 rule that the phrase's presence is itself the signal,
+// so a winning line carries no nudge. The cover test divides, as AskUnit's does.
+func wrightServiceAsk(snap *sim.Snapshot, actorID sim.ActorID, capability string) (materialCost, recentRate, ask int) {
+	kind, retail := serviceItemKind(snap, capability)
+	svc, ok := sim.WrightServiceOf(snap.ItemKinds, kind)
+	if kind == "" || !ok || retail <= 0 {
 		return 0, 0, 0
 	}
-	margin := retail - stone.RetailPrice*sim.WhetstonesPerService
+	material := snap.Recipes[svc.Material]
+	if material == nil || material.RetailPrice <= 0 {
+		return 0, 0, 0
+	}
+	units := sim.WrightMaterialPerJob(svc, snap.StallNailsPerRepair)
+	margin := retail - material.RetailPrice*units
 	if margin <= 0 {
 		return 0, 0, 0
 	}
-	units, coins := buyerRecentPurchases(snap, actorID, sim.WhetstoneKind, restockSalesWindow)
-	if units <= 0 || coins <= 0 {
+	bought, coins := buyerRecentPurchases(snap, actorID, svc.Material, restockSalesWindow)
+	if bought <= 0 || coins <= 0 {
 		return 0, 0, 0
 	}
-	// Nearest coin, the rounding the wares cue displays, so the figure he is
-	// shown and the sum built on it agree (7 + 6 = 13 on his own page).
-	stoneCost = (coins + units/2) / units * sim.WhetstonesPerService
-	ask = stoneCost + margin
+	// Nearest coin per unit, the rounding the wares cue displays, so the figure
+	// he is shown and the sum built on it agree (7 + 6 = 13 on his own page).
+	materialCost = (coins + bought/2) / bought * units
+	ask = materialCost + margin
 	if ask < retail {
 		ask = retail
 	}
@@ -417,87 +724,110 @@ func wrightServiceAsk(snap *sim.Snapshot, actorID sim.ActorID) (stoneCost, recen
 		}
 		recentRate = (soldCoins + soldUnits/2) / soldUnits
 	}
-	return stoneCost, recentRate, ask
+	return materialCost, recentRate, ask
 }
 
 // wrightAskClause is the render half of wrightServiceAsk: one sentence carrying
 // the cost, the recent rate when there is one, and the ask last — the directive
 // with a number is the final word against the trailing-rate self-anchor
-// (LLM-627). "" when the view carries no ask.
-func wrightAskClause(v *WrightRoundsView) string {
-	if v == nil || v.Ask <= 0 {
+// (LLM-627). work names the job when the call carries two ("for the mending");
+// "" when there is one. "" when the service carries no ask.
+func wrightAskClause(s *WrightCallService, work string) string {
+	if s == nil || s.Ask <= 0 {
 		return ""
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "The stone for the work cost you about %s", coinsPhrase(v.StoneCost))
-	if v.RecentRate > 0 {
-		fmt.Fprintf(&b, ", and of late the work has brought you about %s", coinsPhrase(v.RecentRate))
+	fmt.Fprintf(&b, "The %s for the work cost you about %s", s.MaterialWord, coinsPhrase(s.MaterialCost))
+	if s.RecentRate > 0 {
+		fmt.Fprintf(&b, ", and of late the work has brought you about %s", coinsPhrase(s.RecentRate))
 	}
-	fmt.Fprintf(&b, " — ask %s or more.", coinsPhrase(v.Ask))
+	if work != "" {
+		fmt.Fprintf(&b, " — ask %s or more %s.", coinsPhrase(s.Ask), work)
+	} else {
+		fmt.Fprintf(&b, " — ask %s or more.", coinsPhrase(s.Ask))
+	}
 	return b.String()
 }
 
-// buildWrightStoneBuy is the NoStone arm of the rounds cue (LLM-717). A bare
-// "Buy one" with no supplier was a want with no outlet: live, Lewis filled it
-// with ~19 recall calls a day asking who sells whetstones, every one in a turn
-// where Restocking named no seller. Same resolution as buildStallRepairBuy.
-func buildWrightStoneBuy(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSnapshot, short int) *WrightRoundsView {
-	coName, coID := coPresentSellerForItem(snap, actorID, actorSnap, sim.WhetstoneKind)
-	vendors, blocked := findItemVendors(snap, actorID, actorSnap, sim.WhetstoneKind)
-	v := &WrightRoundsView{
-		NoStone:         true,
-		StonesShort:     short,
-		StoneVendors:    vendors,
-		StoneBlocked:    len(blocked) > 0,
+// buildWrightMaterialBuy is the buy steer for a job's stone or nails (LLM-717,
+// generalized). A bare "Buy one" with no supplier was a want with no outlet:
+// live, Lewis filled it with ~19 recall calls a day asking who sells
+// whetstones, every one in a turn where Restocking named no seller. Same
+// resolution as buildStallRepairBuy.
+func buildWrightMaterialBuy(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSnapshot, material sim.ItemKind, short int) *WrightMaterialBuyView {
+	coName, coID := coPresentSellerForItem(snap, actorID, actorSnap, material)
+	vendors, blocked := findItemVendors(snap, actorID, actorSnap, material)
+	v := &WrightMaterialBuyView{
+		Material:        material,
+		Plural:          materialPlural(snap, material),
+		Qty:             short,
+		Vendors:         vendors,
+		VendorsBlocked:  len(blocked) > 0,
 		CoPresentSeller: coName,
-		PendingOffer:    coID != "" && hasPendingOfferTo(snap, actorID, coID, sim.WhetstoneKind),
+		PendingOffer:    coID != "" && hasPendingOfferTo(snap, actorID, coID, material),
 	}
 	if coID != "" && !v.PendingOffer {
-		v.SellerStock, v.Block = classifyCoPresentBuy(snap, actorID, actorSnap, coID, sim.WhetstoneKind)
+		v.SellerStock, v.Block = classifyCoPresentBuy(snap, actorID, actorSnap, coID, material)
 	}
 	return v
 }
 
-// renderWrightStoneBuy writes the NoStone line. With no destination to give it
-// says so and names nobody: a named smith or "the maker" with no move_to target
-// reads as an errand (LLM-301), and a dangling want gets filled with invented
-// ones (LLM-298).
-func renderWrightStoneBuy(b *strings.Builder, v *WrightRoundsView) {
-	b.WriteString("You're out of whetstones — no service without a stone. ")
+// buyable reports whether the buy steer has somewhere to buy: a seller in his
+// huddle or a walk-to supplier. A trader co-present is set later in Build and
+// counts only through those (a trader at the shop is also in his huddle).
+func (v *WrightMaterialBuyView) buyable() bool {
+	if v == nil {
+		return false
+	}
+	if len(v.Vendors) > 0 {
+		return true
+	}
+	// A co-present seller counts when the render would hand him the buy
+	// (coPresentBuyActionable) or an offer to him is already under way; a
+	// seller with no stock, no coin to pay him, or dead-ended terms does not.
+	return v.CoPresentSeller != "" && (v.PendingOffer || coPresentBuyActionable(v.CoPresentSeller, v.PendingOffer, v.Block))
+}
+
+// renderWrightMaterialBuy writes the short-of-material line. With no
+// destination to give it says so and names nobody: a named smith or "the
+// maker" with no move_to target reads as an errand (LLM-301), and a dangling
+// want gets filled with invented ones (LLM-298).
+func renderWrightMaterialBuy(b *strings.Builder, v *WrightMaterialBuyView, pay PayAvailability) {
+	plural := sanitizeInline(v.Plural)
+	fmt.Fprintf(b, "You're short of %s for the work you've taken on — you need %d more before it can start. ", plural, v.Qty)
 	switch {
 	case v.CoPresentSeller != "":
 		switch {
 		case v.PendingOffer:
-			renderCoPresentBuyPending(b, v.CoPresentSeller, "whetstone")
+			renderCoPresentBuyPending(b, v.CoPresentSeller, string(v.Material))
 		case v.Block == copresentBuyBlockedNoStock, v.Block == copresentBuyBlockedCoin, v.Block == copresentBuyBlockedTerms:
-			renderCoPresentBuySoften(b, v.CoPresentSeller, "whetstones", v.Block)
+			renderCoPresentBuySoften(b, v.CoPresentSeller, plural, v.Block)
 		case v.RestockingBuysHere:
-			fmt.Fprintf(b, "%s is here with you and sells them — you need one before you make your rounds.\n", sanitizeInline(v.CoPresentSeller))
-		case v.SellerStock > 0 && v.SellerStock < v.StonesShort:
-			renderCoPresentBuyCapped(b, v.CoPresentSeller, "whetstones", sim.WhetstoneKind, v.SellerStock, v.Pay)
+			fmt.Fprintf(b, "%s is here with you and sells them — get them before you go to the work.\n", sanitizeInline(v.CoPresentSeller))
+		case v.SellerStock > 0 && v.SellerStock < v.Qty:
+			renderCoPresentBuyCapped(b, v.CoPresentSeller, plural, v.Material, v.SellerStock, pay)
 		default:
 			// LLM-1007: tell him to buy only on a turn he can; otherwise state the need.
-			if v.Pay == PayAvailable {
-				b.WriteString("Buy one before you make your rounds. ")
+			if pay == PayAvailable {
+				b.WriteString("Buy them before you go to the work. ")
 			} else {
-				b.WriteString("You need one before you make your rounds. ")
+				b.WriteString("You need them before you go to the work. ")
 			}
-			renderCoPresentBuy(b, v.CoPresentSeller, "whetstones", sim.WhetstoneKind, v.StonesShort, v.Pay)
+			renderCoPresentBuy(b, v.CoPresentSeller, plural, v.Material, v.Qty, pay)
 		}
-	case v.TraderHasStone:
-		b.WriteString("The trader here has whetstones — buy one from him before you make your rounds.\n")
-	case len(v.StoneVendors) > 0:
-		b.WriteString("Buy one before you make your rounds. Use move_to to reach a supplier, then pay_with_item once you arrive:\n")
-		renderWalkToVendors(b, v.StoneVendors)
-	case v.StoneBlocked:
-		b.WriteString("You have no way to buy one just now — your rounds wait until you can.\n")
+	case v.TraderHasMaterial:
+		fmt.Fprintf(b, "The trader here has %s — buy them from him before you go to the work.\n", plural)
+	case len(v.Vendors) > 0:
+		b.WriteString("Buy them first. Use move_to to reach a supplier, then pay_with_item once you arrive:\n")
+		renderWalkToVendors(b, v.Vendors)
+	case v.VendorsBlocked:
+		b.WriteString("You have no way to buy them just now — the work waits until you can.\n")
 	default:
-		b.WriteString("Nobody in the village has a whetstone to sell just now — your rounds wait until one comes in.\n")
+		fmt.Fprintf(b, "Nobody in the village has %s to sell just now — the work waits until some come in.\n", plural)
 	}
-	b.WriteString("\n")
 }
 
-// renderWrightRounds writes the wright-side "## Your trade" cue.
+// renderWrightRounds writes the wright-side "## The wright's rounds" cue.
 // Content-gated.
 func renderWrightRounds(b *strings.Builder, v *WrightRoundsView) {
 	if v == nil {
@@ -506,36 +836,129 @@ func renderWrightRounds(b *strings.Builder, v *WrightRoundsView) {
 	// "## The wright's rounds", not "## Your trade" — that header belongs to
 	// the production-choice cue and the golden invariants police it.
 	b.WriteString("## The wright's rounds\n")
-	if v.NoStone {
-		renderWrightStoneBuy(b, v)
+	if len(v.Jobs) > 0 {
+		b.WriteString("Work you've been paid for:\n")
+		for _, j := range v.Jobs {
+			renderWrightJobLine(b, j)
+		}
+	}
+	switch {
+	case v.Start != nil:
+		renderWrightJobStart(b, v.Start)
+	case v.Short != nil:
+		renderWrightMaterialBuy(b, v.Short, v.Pay)
+	case v.WalkTo != nil:
+		business := sanitizeInline(v.WalkTo.Business)
+		if v.WalkTo.Walk != "" {
+			// Sentence start: "The Blacksmith is …", but the move_to argument
+			// stays the exact label.
+			place := capitalizeFirst(sim.WithDefiniteArticle(business))
+			fmt.Fprintf(b, "You have what the work takes. %s is %s — head there (move_to \"%s\") and do the work.\n", place, v.WalkTo.Walk, business)
+		} else {
+			fmt.Fprintf(b, "You have what the work takes. Head to %s (move_to \"%s\") and do the work.\n", business, business)
+		}
+	}
+	if v.Call != nil {
+		renderWrightCall(b, v.Call)
+	}
+	b.WriteString("\n")
+}
+
+// renderWrightJobLine writes one "- #N: ..." line for a paid job: what, for
+// whom, where it is done, what it takes against what he holds, and any balance
+// still to come.
+func renderWrightJobLine(b *strings.Builder, j WrightJobView) {
+	owner := sanitizeInline(j.OwnerName)
+	place := sim.WithDefiniteArticle(sanitizeInline(j.Business))
+	if j.Repair {
+		fmt.Fprintf(b, "- #%d: mend %s for %s (work at it from outside, or from within if you can go in)", uint64(j.OrderID), place, owner)
+	} else {
+		fmt.Fprintf(b, "- #%d: service the %s inside %s for %s (you may go in while the job is open)", uint64(j.OrderID), sanitizeInline(j.Gear), place, owner)
+	}
+	noun := sanitizeInline(j.Noun)
+	if j.Have >= j.Need {
+		them := "them"
+		if j.Need == 1 {
+			them = "it"
+		}
+		fmt.Fprintf(b, " — it takes %d %s, and you have %s", j.Need, noun, them)
+	} else {
+		fmt.Fprintf(b, " — it takes %d %s, and you have %d", j.Need, noun, j.Have)
+	}
+	if j.BalanceDue > 0 {
+		fmt.Fprintf(b, "; up to %s still to come from %s when it's done, as much as they have then", coinsPhrase(j.BalanceDue), owner)
+	}
+	if j.HoursLeft > 0 {
+		fmt.Fprintf(b, "; if it isn't done within %s, the order lapses and you must give back what you were paid, as much as you still have", hoursPhrase(j.HoursLeft))
+	}
+	b.WriteString("\n")
+}
+
+// renderWrightJobStart writes the start imperative for the job he stands at
+// with what it takes in hand — the line the service_equipment / repair tool
+// rides with.
+func renderWrightJobStart(b *strings.Builder, j *WrightJobView) {
+	place := sim.WithDefiniteArticle(sanitizeInline(j.Business))
+	if j.Repair {
+		fmt.Fprintf(b, "You're at %s with the nails in hand — start mending it now (repair). It takes a while; stay with it until it's done, and the nails are used only when the work is finished.\n", place)
 		return
 	}
-	owner := sanitizeInline(v.OwnerName)
-	business := sanitizeInline(v.Business)
-	gear := sanitizeInline(v.Gear)
-	urgency := "due for your attention"
-	if v.Overdue {
-		urgency = "long past due — they'll be feeling it in every batch"
+	fmt.Fprintf(b, "You're inside %s with the stone in hand — start on the %s now (service_equipment). It is a long job; stay with it until it's done, and the stone is used only when the work is finished.\n", place, sanitizeInline(j.Gear))
+}
+
+// renderWrightCall writes the call: the offer imperative when the owner is
+// here, else the walk steer. The ask rides every arm (LLM-984): before the
+// offer imperative when he is with the owner, after the walk steer when he is
+// not, so he arrives with his rate in mind.
+func renderWrightCall(b *strings.Builder, c *WrightCallView) {
+	owner := sanitizeInline(c.OwnerName)
+	business := sanitizeInline(c.Business)
+	place := sim.WithDefiniteArticle(business)
+	var due []string
+	if s := c.Equipment; s != nil {
+		urgency := "due for your attention"
+		if s.Overdue {
+			urgency = "long past due — they'll be feeling it in every batch"
+		}
+		due = append(due, fmt.Sprintf("the %s at %s are %s", sanitizeInline(s.Gear), place, urgency))
 	}
-	// The ask rides every arm (LLM-984): before the offer imperative when he is
-	// with the owner, after the walk steer when he is not, so he arrives with
-	// his rate already in mind. "" when wrightServiceAsk stayed silent.
-	ask := wrightAskClause(v)
-	if v.CoPresent {
-		fmt.Fprintf(b, "You're with %s now, and the %s at %s are %s. ", owner, gear, business, urgency)
+	if c.Repair != nil {
+		due = append(due, fmt.Sprintf("%s itself is worn and wants mending", place))
+	}
+	what := strings.Join(due, ", and ")
+	// With both services due, each ask names its own work.
+	both := c.Equipment != nil && c.Repair != nil
+	var asks []string
+	if both {
+		if a := wrightAskClause(c.Equipment, "for the equipment"); a != "" {
+			asks = append(asks, a)
+		}
+		if a := wrightAskClause(c.Repair, "for the mending"); a != "" {
+			asks = append(asks, a)
+		}
+	} else if a := wrightAskClause(c.Equipment, ""); a != "" {
+		asks = append(asks, a)
+	} else if a := wrightAskClause(c.Repair, ""); a != "" {
+		asks = append(asks, a)
+	}
+	ask := strings.Join(asks, " ")
+	if c.CoPresent {
+		fmt.Fprintf(b, "You're with %s now, and %s. ", owner, what)
 		if ask != "" {
 			b.WriteString(ask + " ")
 		}
-		b.WriteString("Offer your service — tell them your rate and that your stone is ready (speak).\n\n")
+		b.WriteString("Offer your work — tell them your rate (speak). They pay now, all of it or part down with the rest when the work is done, and you come and do it after.\n")
 		return
 	}
-	if v.Walk != "" {
-		fmt.Fprintf(b, "The %s at %s are %s — %s. Head there (move_to \"%s\") and offer %s your service.", gear, business, urgency, v.Walk, business, owner)
+	// Capitalize the sentence-start article the due phrase begins with.
+	what = capitalizeFirst(what)
+	if c.Walk != "" {
+		fmt.Fprintf(b, "%s — %s. Head there (move_to \"%s\") and offer %s your work.", what, c.Walk, business, owner)
 	} else {
-		fmt.Fprintf(b, "The %s at %s are %s. Head there (move_to \"%s\") and offer %s your service.", gear, business, urgency, business, owner)
+		fmt.Fprintf(b, "%s. Head there (move_to \"%s\") and offer %s your work.", what, business, owner)
 	}
 	if ask != "" {
 		b.WriteString(" " + ask)
 	}
-	b.WriteString("\n\n")
+	b.WriteString("\n")
 }

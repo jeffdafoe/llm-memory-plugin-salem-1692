@@ -204,6 +204,14 @@ type WorldSettings struct {
 	// accrual, nothing due). Live-tunable via the settings row.
 	EquipmentServiceDueThreshold int
 
+	// The wright's on-site jobs (LLM-1092; wright_service.go).
+	// EquipmentServiceDurationSeconds is how long an equipment-service job runs
+	// inside the business; WrightServiceOrderHours is how long a service order
+	// stays open before it lapses and refunds the owner. 0 = the default (an
+	// hour; a day). Live-tunable via the settings row.
+	EquipmentServiceDurationSeconds int
+	WrightServiceOrderHours         int
+
 	// Cold exposure (LLM-412; cold.go). Per-minute ×100 rates the exposure
 	// sweep applies by situation — storm accrual outdoors / under an unheated
 	// roof, recovery by a lit hearth / under a clear sky — plus the night

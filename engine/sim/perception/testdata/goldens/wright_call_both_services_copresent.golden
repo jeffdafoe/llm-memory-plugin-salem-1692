@@ -1,0 +1,24 @@
+## Who you are
+You are Lewis Walker.
+
+# Your turn
+
+## Since your last turn
+(nothing specific — this is a routine check-in)
+
+
+## You
+Coins in your purse: 3.
+
+## Around you
+You are inside the Blacksmith, with the blacksmith.
+It is morning in the village.
+It is about 10 in the morning.
+
+You keep your trade at Lewis's Workshop (destination: workshop) — you can head back there whenever you wish.
+
+The Blacksmith here looks worn and run-down from hard use.
+## The wright's rounds
+You're with Ezekiel Crane now, and the bellows and anvil at the Blacksmith are due for your attention, and the Blacksmith itself is worn and wants mending. Offer your work — tell them your rate (speak). They pay now, all of it or part down with the rest when the work is done, and you come and do it after.
+
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

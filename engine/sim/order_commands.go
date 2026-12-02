@@ -308,10 +308,30 @@ func DeliverOrder(sellerID ActorID, orderID OrderID, at time.Time) Command {
 
 			// Gate 4: live TTL. Sweep cadence is 60s but this gate
 			// catches the gap between TTL elapsing and the next sweep.
-			// Flip in-band like PayLedger's accept_pay does.
-			if !o.ExpiresAt.IsZero() && !at.Before(o.ExpiresAt) {
+			// Flip in-band like PayLedger's accept_pay does. Runs before the
+			// service redirect below, so a lapsed service order takes its refund
+			// here instead of sending the wright to work it no longer covers.
+			// The sweep's rule for a wright's order the wright is mid-job on
+			// (LLM-1092): it is not lapsed under him; the job lands it.
+			if !o.ExpiresAt.IsZero() && !at.Before(o.ExpiresAt) && !wrightJobInFlightOn(w, o.ID) {
 				finalizeOrderTerminal(w, o, OrderStateExpired, at)
 				return nil, fmt.Errorf("deliver_order: order %d expired at %v", orderID, o.ExpiresAt)
+			}
+
+			// LLM-1092: a wright's service order is not handed over — it is done on
+			// site as a timed job (the repair tool at the business, the
+			// equipment-service job inside it), and that job delivers it.
+			if svc, ok := wrightServiceFor(w, o.Item); ok {
+				place := "the owner's business"
+				if obj := OwnedWearableStall(w.VillageObjects, o.BuyerID); obj != nil {
+					place = WithDefiniteArticle(sourceActivityObjectName(w, obj))
+				}
+				if svc.Inside {
+					return nil, ModelFacingError{Msg: fmt.Sprintf(
+						"that order is work, not goods to hand over — go inside %s and service the equipment there.", place)}
+				}
+				return nil, ModelFacingError{Msg: fmt.Sprintf(
+					"that order is work, not goods to hand over — go to %s and repair it there.", place)}
 			}
 
 			// Gate 4b: advance booking not yet due (ZBBS-HOME-403). A lodging
@@ -607,36 +627,13 @@ func transferOrderGoods(w *World, o *Order, seller *Actor, consumers []*Actor, a
 		}
 		return nil
 	}
-	// Equipment service (LLM-648): the mending arm's shape for the wright's
-	// trade — validate, reset the buyer's due business, draw the whetstone.
-	if itemHasCapability(w, o.Item, CapabilityEquipmentService) {
-		if o.Qty != 1 {
-			// The intake gates and commit preflight enforce qty 1; this is the
-			// defensive delivery boundary — one visit resets one business and
-			// draws one stone, so a multi-unit order must never settle here.
-			return fmt.Errorf("order %d: equipment-service qty must be 1 (got %d)", o.ID, o.Qty)
-		}
-		if len(o.ConsumerIDs) != 1 || o.ConsumerIDs[0] != o.BuyerID {
-			return fmt.Errorf("order %d: equipment-service order must have the buyer as its sole consumer (buyer=%q consumers=%v)", o.ID, o.BuyerID, o.ConsumerIDs)
-		}
-		if len(consumers) != 1 || consumers[0] == nil || consumers[0].ID != o.BuyerID {
-			return fmt.Errorf("order %d: equipment-service order resolved a consumer other than buyer %q", o.ID, o.BuyerID)
-		}
-		buyerActor := consumers[0]
-		if err := ValidateEquipmentServiceDelivery(w, seller, buyerActor, o.Item); err != nil {
-			return fmt.Errorf("order %d: %w", o.ID, err)
-		}
-		serviced := ServiceEquipment(w, buyerActor.ID)
-		if serviced == nil {
-			// Unreachable past ValidateEquipmentServiceDelivery; kept so a
-			// service that touched nothing can never charge a whetstone.
-			return fmt.Errorf("order %d: %s has no business due for service", o.ID, buyerActor.DisplayName)
-		}
-		seller.Inventory[WhetstoneKind] -= WhetstonesPerService
-		if seller.Inventory[WhetstoneKind] <= 0 {
-			delete(seller.Inventory, WhetstoneKind)
-		}
-		return nil
+	// The wright's services (LLM-1092) are never handed over here: they are
+	// delivered by the on-site job (landWrightJob). DeliverOrder refuses them
+	// before reaching this, and the sale mints them Ready without a handover, so
+	// this is the defensive boundary — a service order must never settle by
+	// hand-over and reset nothing.
+	if _, ok := wrightServiceFor(w, o.Item); ok {
+		return fmt.Errorf("order %d: %s is the wright's on-site work and is delivered by the job, not handed over", o.ID, o.Item)
 	}
 	// Ordinary goods. The atomic-commit contract requires every per-consumer
 	// transfer to succeed or none to mutate state. Preflight the AGGREGATE
@@ -798,6 +795,31 @@ func recordExpiredDepositFacts(w *World, o *Order, settled expirySettlement, at 
 		sellerKind, buyerKind = InteractionKeptDeposit, InteractionForfeitedDeposit
 		sellerFact = fmt.Sprintf("%s never came for the %s I made to order, so I kept their %d-coin deposit and put the goods back up for sale.", buyerName, itemDesc, deposit)
 		buyerFact = fmt.Sprintf("I never collected the %s I commissioned from %s, and forfeited my %d-coin deposit.", itemDesc, sellerName, deposit)
+	} else if _, service := wrightServiceFor(w, o.Item); service {
+		// LLM-1092: a wright's service order is always refunded, and the facts
+		// speak of work on the business, not goods made to order.
+		sellerKind, buyerKind = InteractionRefundedDeposit, InteractionDepositRefunded
+		place := "their business"
+		if obj := OwnedWearableStall(w.VillageObjects, o.BuyerID); obj != nil {
+			place = WithDefiniteArticle(sourceActivityObjectName(w, obj))
+		}
+		why := fmt.Sprintf("I never did the work on %s that %s paid me a %d-coin deposit for", place, buyerName, deposit)
+		buyerWhy := fmt.Sprintf("%s never did the work on %s I paid a %d-coin deposit for", sellerName, place, deposit)
+		if o.notNeeded {
+			why = fmt.Sprintf("%s no longer needed the work on %s they paid me a %d-coin deposit for", buyerName, place, deposit)
+			buyerWhy = fmt.Sprintf("I no longer needed the work on %s I paid %s a %d-coin deposit for", place, sellerName, deposit)
+		}
+		switch {
+		case refunded >= deposit:
+			sellerFact = why + ", so the deposit went back to them."
+			buyerFact = buyerWhy + ", and the deposit came back."
+		case refunded > 0:
+			sellerFact = fmt.Sprintf("%s. I had already spent it, so I could give back only %d.", why, refunded)
+			buyerFact = fmt.Sprintf("%s, and only %d of it came back.", buyerWhy, refunded)
+		default:
+			sellerFact = why + ". I had already spent it and had nothing to give back."
+			buyerFact = buyerWhy + ", and none of it came back."
+		}
 	} else {
 		sellerKind, buyerKind = InteractionRefundedDeposit, InteractionDepositRefunded
 		switch {

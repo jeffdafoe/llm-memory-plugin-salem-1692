@@ -235,17 +235,18 @@ const gatherToolName = "gather"
 // (item_commands.go), speak (speak_commands.go), gather (gather_commands.go),
 // and pay_with_item (pay_with_item_commands.go).
 var walkIncompatibleTools = map[string]struct{}{
-	"consume":       {},
-	"speak":         {},
-	"gather":        {},
-	"pay_with_item": {},
-	"offer_trade":   {}, // ZBBS-HOME-407: same substrate as pay_with_item (walk-in-flight reject)
-	"give":          {}, // LLM-138: GiveItems rejects on MoveIntent != nil (offer the gift when stationary)
-	"repair":        {}, // LLM-118: StartRepair rejects on MoveIntent != nil (mend at the stall)
-	"stoke":         {}, // LLM-412: StartStoke rejects on MoveIntent != nil (tend the fire on site)
-	"solicit_work":  {}, // LLM-26: SolicitWork rejects on MoveIntent != nil (offer when stationary)
-	"offer_work":    {}, // LLM-346: OfferWork rejects on MoveIntent != nil (hire when stationary)
-	"turn_in":       {}, // LLM-447: TurnIn rejects on MoveIntent != nil (arrive before going to bed)
+	"consume":           {},
+	"speak":             {},
+	"gather":            {},
+	"pay_with_item":     {},
+	"offer_trade":       {}, // ZBBS-HOME-407: same substrate as pay_with_item (walk-in-flight reject)
+	"give":              {}, // LLM-138: GiveItems rejects on MoveIntent != nil (offer the gift when stationary)
+	"repair":            {}, // LLM-118: StartRepair rejects on MoveIntent != nil (mend at the stall)
+	"service_equipment": {}, // LLM-1092: StartEquipmentService rejects on MoveIntent != nil (work inside the business)
+	"stoke":             {}, // LLM-412: StartStoke rejects on MoveIntent != nil (tend the fire on site)
+	"solicit_work":      {}, // LLM-26: SolicitWork rejects on MoveIntent != nil (offer when stationary)
+	"offer_work":        {}, // LLM-346: OfferWork rejects on MoveIntent != nil (hire when stationary)
+	"turn_in":           {}, // LLM-447: TurnIn rejects on MoveIntent != nil (arrive before going to bed)
 }
 
 // stopToolName — the voluntary-halt tool (ZBBS-HOME-338). The inverse of the
@@ -518,9 +519,13 @@ func gateTools(r *Registry, payload perception.Payload, snap *sim.Snapshot) []ll
 	hasHuddlePeer := len(payload.Surroundings.HuddleMembers) > 0
 	flaggedDegenerate := actorIsFlaggedDegenerate(payload.ActorID, snap)
 	offerCraft := payload.ForgeChoice != nil && len(payload.ForgeChoice.Items) > 0
-	// repair: the owner's worn stall, or a hand standing at a broken well the
-	// town has posted work for (LLM-654) — each gated on the cue it renders from.
-	offerRepair := payload.StallRepair != nil || payload.PublicWorks.OffersRepair()
+	// repair: the owner's worn stall, a hand standing at a broken well the
+	// town has posted work for (LLM-654), or the wright at a business whose
+	// owner paid him to mend it (LLM-1092) — each gated on the cue it renders from.
+	offerRepair := payload.StallRepair != nil || payload.PublicWorks.OffersRepair() || payload.WrightRounds.StartsRepair()
+	// service_equipment (LLM-1092): the wright inside a business whose owner paid
+	// him for the equipment work, stone in hand — the rounds cue's start line.
+	offerServiceEquipment := payload.WrightRounds.StartsEquipment()
 	offerStoke := payload.Hearth != nil
 	offerBake := payload.BakeChoice != nil
 	offerPlaceWard := payload.WardPlace != nil
@@ -666,6 +671,12 @@ func gateTools(r *Registry, payload perception.Payload, snap *sim.Snapshot) []ll
 		// owner is handed the tool exactly when standing at their own worn business,
 		// and no other actor ever sees it.
 		if spec.Name == repairToolName && !offerRepair {
+			continue
+		}
+		// service_equipment consumer (LLM-1092): advertise only with the rounds
+		// cue's start line for an equipment job — the same WrightRounds.Start the
+		// line renders from — so tool and cue appear together.
+		if spec.Name == serviceEquipmentToolName && !offerServiceEquipment {
 			continue
 		}
 		// stoke consumer (LLM-412): advertise only when the hearth cue is present

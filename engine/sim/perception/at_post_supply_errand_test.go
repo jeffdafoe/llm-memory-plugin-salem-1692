@@ -230,12 +230,13 @@ func TestHasWalkToSupplierMatchesRenderedBullet(t *testing.T) {
 			name string
 			view *WrightRoundsView
 		}{
-			{"has_stone", &WrightRoundsView{Business: "The Mill", Gear: "millstones", Walk: "a fair walk east", StoneVendors: []RestockVendor{vendor}}},
-			{"copresent_seller", &WrightRoundsView{NoStone: true, StonesShort: 1, CoPresentSeller: "Ezekiel Crane", SellerStock: 2, StoneVendors: []RestockVendor{vendor}}},
-			{"trader_has_stone", &WrightRoundsView{NoStone: true, StonesShort: 1, TraderHasStone: true, StoneVendors: []RestockVendor{vendor}}},
-			{"walk_to_vendor", &WrightRoundsView{NoStone: true, StonesShort: 1, StoneVendors: []RestockVendor{vendor}}},
-			{"blocked", &WrightRoundsView{NoStone: true, StonesShort: 1, StoneBlocked: true}},
-			{"no_vendor", &WrightRoundsView{NoStone: true, StonesShort: 1}},
+			{"call_only", &WrightRoundsView{Call: &WrightCallView{OwnerName: "Joseph Scott", Business: "The Mill", Walk: "a fair walk east", Equipment: &WrightCallService{Gear: "millstones", MaterialWord: "stone"}}}},
+			{"starts_here_short_ignored", &WrightRoundsView{Start: &WrightJobView{Business: "The Mill", Gear: "millstones", Need: 1, Have: 1}, Short: &WrightMaterialBuyView{Qty: 1, Plural: "whetstones", Vendors: []RestockVendor{vendor}}}},
+			{"copresent_seller", &WrightRoundsView{Short: &WrightMaterialBuyView{Qty: 1, Plural: "whetstones", CoPresentSeller: "Ezekiel Crane", SellerStock: 2, Vendors: []RestockVendor{vendor}}}},
+			{"trader_has_stone", &WrightRoundsView{Short: &WrightMaterialBuyView{Qty: 1, Plural: "whetstones", TraderHasMaterial: true, Vendors: []RestockVendor{vendor}}}},
+			{"walk_to_vendor", &WrightRoundsView{Short: &WrightMaterialBuyView{Qty: 1, Plural: "whetstones", Vendors: []RestockVendor{vendor}}}},
+			{"blocked", &WrightRoundsView{Short: &WrightMaterialBuyView{Qty: 1, Plural: "whetstones", VendorsBlocked: true}}},
+			{"no_vendor", &WrightRoundsView{Short: &WrightMaterialBuyView{Qty: 1, Plural: "whetstones"}}},
 		}
 		for _, c := range cases {
 			assertParity(t, c.name, c.view.HasWalkToSupplier(), func(b *strings.Builder) { renderWrightRounds(b, c.view) })

@@ -487,3 +487,65 @@ func TestIntegration_SaveWorld_TownRepairRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+// TestIntegration_SaveWorld_WrightJobRoundTrip is the LLM-1092 checkpoint
+// contract for the wright's paid job: the window (business, start, Until) rides
+// the town_repair columns, and wright_job_kind / wright_job_order_id add the job's
+// kind and order, so a restart pauses an hour-long job instead of losing it. Both
+// kinds round-trip: the repair outside and the equipment service inside. A
+// keeper's own mend beside them still writes the idle sentinel.
+func TestIntegration_SaveWorld_WrightJobRoundTrip(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	repo := NewRepository(f.Pool)
+
+	const (
+		wrightID = sim.ActorID("dddddddd-0000-0000-0000-00000000d109")
+		otherID  = sim.ActorID("eeeeeeee-0000-0000-0000-00000000e109")
+		keeperID = sim.ActorID("ffffffff-0000-0000-0000-00000000f109")
+		siteID   = sim.VillageObjectID("019dbcd2-c0b1-7bf9-98c2-0610cfb71092")
+	)
+	started := time.Date(2026, 12, 1, 14, 0, 0, 0, time.UTC)
+	until := started.Add(time.Hour)
+	w := checkpointableWorld(repo)
+	w.Actors = map[sim.ActorID]*sim.Actor{
+		wrightID: {ID: wrightID, DisplayName: "Wright", State: sim.StateIdle,
+			SourceActivity: &sim.SourceActivity{
+				Kind: sim.SourceActivityService, ObjectID: siteID, OrderID: 4242, StartedAt: started, Until: until,
+			}},
+		otherID: {ID: otherID, DisplayName: "Second Wright", State: sim.StateIdle,
+			SourceActivity: &sim.SourceActivity{
+				Kind: sim.SourceActivityRepair, ObjectID: siteID, OrderID: 4343, StartedAt: started, Until: started.Add(15 * time.Minute),
+			}},
+		keeperID: {ID: keeperID, DisplayName: "Keeper", State: sim.StateIdle,
+			SourceActivity: &sim.SourceActivity{
+				Kind: sim.SourceActivityRepair, ObjectID: siteID, StartedAt: started, Until: until,
+			}},
+	}
+	if err := SaveWorld(ctx, repo, w.BuildCheckpointSnapshot()); err != nil {
+		t.Fatalf("SaveWorld: %v", err)
+	}
+	loaded, err := LoadWorld(ctx, repo, true /*requireAllImpl*/)
+	if err != nil {
+		t.Fatalf("LoadWorld: %v", err)
+	}
+	check := func(id sim.ActorID, kind sim.SourceActivityKind, order sim.OrderID, wantUntil time.Time) {
+		t.Helper()
+		a := loaded.Actors[id]
+		if a == nil || a.SourceActivity == nil {
+			t.Fatalf("%s: job window lost on reload", id)
+		}
+		act := a.SourceActivity
+		if !act.IsWrightJob() || act.Kind != kind || act.OrderID != order || act.ObjectID != siteID || act.PublicWorks {
+			t.Errorf("%s window = %+v, want a %s job on order %d at %s", id, act, kind, order, siteID)
+		}
+		if !act.StartedAt.Equal(started) || !act.Until.Equal(wantUntil) {
+			t.Errorf("%s window = %v..%v, want %v..%v", id, act.StartedAt, act.Until, started, wantUntil)
+		}
+	}
+	check(wrightID, sim.SourceActivityService, 4242, until)
+	check(otherID, sim.SourceActivityRepair, 4343, started.Add(15*time.Minute))
+	if k := loaded.Actors[keeperID]; k == nil || k.SourceActivity != nil {
+		t.Errorf("keeper's own mend after reload = %+v, want nil (not a saved window)", k)
+	}
+}

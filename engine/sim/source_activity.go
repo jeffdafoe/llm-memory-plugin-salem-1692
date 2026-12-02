@@ -102,6 +102,11 @@ type SourceActivity struct {
 	// right way. Empty Beat for every other kind.
 	Beat   string
 	Target WorldPos
+	// OrderID marks the wright's paid job (LLM-1092): the service order this
+	// window works on. Zero for every other window. The completion lands the job
+	// against this order (landWrightJob), and the checkpoint saves a window that
+	// carries it, so a restart pauses the job rather than losing it.
+	OrderID OrderID
 }
 
 // SourceActivityStartResult is the Command reply for the START commands — what
@@ -175,6 +180,7 @@ type SourceActivityCompleted struct {
 	SourceName     string   // resolved object display name (both kinds)
 	Continues      bool     // true when a refresh auto-repeat re-arms after this emit
 	PublicWorks    bool     // repair only: the town's repair of a damaged object (LLM-654); Qty then carries the bounty paid
+	WrightJobText  string   // the wright's paid job (LLM-1092): its pre-rendered completion line (what was done, for whom, the balance taken); "" otherwise
 	SiteKind       string   // with PublicWorks: the site's PublicWorksKind, which picks the completion wording (LLM-675)
 	Omen           OmenKind // the omen that happened at this completion (LLM-843), "" for none; picks the witness line (OmenWitnessLine)
 	At             time.Time
@@ -475,6 +481,19 @@ func StartRepair(actorID ActorID) Command {
 				pin, ok := effectiveObjectLoiterTile(w, stall.ID)
 				atStall = AtBusiness(actor.Pos, actor.InsideStructureID, stall.ID, pin, ok)
 			}
+			// LLM-1092: the wright's paid repair. Standing at another owner's
+			// business that paid him for the work (at its pin, or inside a walk-in),
+			// "repair" means that job. At his own worn workshop he mends his own
+			// first, as any owner does.
+			// Also when his own workshop's pin overlaps the customer's and the
+			// workshop does not need mending (code_review): the paid job is the
+			// only mend there is to do.
+			if !atStall || !StallRepairable(stall, w.Settings.StallWearRepairThreshold, w.Settings.StallWearDegradeThreshold) {
+				repairSvc := WrightService{Capability: CapabilityBusinessRepair, Material: NailItemKind, Activity: SourceActivityRepair}
+				if o, obj := wrightJobHere(w, actor, repairSvc, now); o != nil {
+					return startWrightJob(w, actor, o, obj, repairSvc, now)
+				}
+			}
 			// Public works (LLM-654): a broken well underfoot is the town's work,
 			// open to any hand. Standing at the well, "repair" means the well —
 			// even for someone whose own worn stall is elsewhere. The cue
@@ -496,6 +515,13 @@ func StartRepair(actorID ActorID) Command {
 					return nil, errors.New("the damage here is the town's to mend — it pays a hand for the work, so it is not yours to fix.")
 				}
 				return nil, errors.New("your stall doesn't need mending yet.")
+			}
+			// LLM-1092 decision 2: between the repair and degrade thresholds, while
+			// the village has a wright, the repair is his paid work — the owner and a
+			// hired hand are refused. A ModelFacingError so the model reads the way
+			// on, not a dead end.
+			if repairReservedForWright(w, stall) {
+				return nil, ModelFacingError{Msg: "this mending is the wright's trade — pay the wright to do it."}
 			}
 			need := w.Settings.StallNailsPerRepair
 			if actor.Inventory[NailItemKind] < need {
@@ -853,10 +879,19 @@ func applyCompletedSourceActivity(w *World, actorID ActorID, actor *Actor, act *
 			_, landed := landPublicWorksRepair(w, actorID, actor, act, now)
 			return landed
 		}
+		// LLM-1092: the wright's paid repair lands against its order — nails
+		// drawn now, the balance collected, the order delivered.
+		if act.IsWrightJob() {
+			return landWrightJob(w, actor, act, now)
+		}
 		if stall == nil || !IsWearableStall(stall) {
 			return false
 		}
 		stall.Wear = 0
+		// The owner (or his hand) mended it, so an open repair order from the
+		// wright has no job left: close it with a full refund rather than let the
+		// owner's coin sit until the order lapses.
+		closeWrightOrdersNoLongerNeeded(w, stall.OwnerActorID, CapabilityBusinessRepair, now)
 		w.emit(&SourceActivityCompleted{
 			ActorID:    actorID,
 			ObjectID:   act.ObjectID,
@@ -868,6 +903,9 @@ func applyCompletedSourceActivity(w *World, actorID ActorID, actor *Actor, act *
 		return true
 	case SourceActivityPitch, SourceActivityStrike:
 		return landCampBeat(w, actor, act, now)
+	case SourceActivityService:
+		// LLM-1092: the wright's equipment-service job inside the business.
+		return landWrightJob(w, actor, act, now)
 	}
 	return false // a kind with no case lands nothing
 }

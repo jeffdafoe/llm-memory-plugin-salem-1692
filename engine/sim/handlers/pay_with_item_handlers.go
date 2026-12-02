@@ -751,6 +751,9 @@ type payResponseResult struct {
 	// the seller took coin for goods still to make, so the result must not read
 	// like a handover. Nil for every other outcome.
 	Commission *sim.CommissionTaken
+	// WrightJob is set when an Accepted settle booked one of the wright's
+	// services (LLM-1092): the work is owed, done later on site. Nil otherwise.
+	WrightJob *sim.WrightJobTaken
 }
 
 // payResponseCommission returns the commission an accept minted, if the result
@@ -778,6 +781,15 @@ func withCommissionNote(actorID sim.ActorID, ledgerID sim.LedgerID, cmd sim.Comm
 		state, _, _, ok := payResponseState(res)
 		if !ok || state != sim.PayLedgerStateAccepted {
 			return res, nil
+		}
+		// LLM-1092: a wright's service books a job, not a handover.
+		if job, isJob := sim.WrightJobTakenFor(w, actorID, ledgerID); isJob {
+			out, wrapped := res.(payResponseResult)
+			if !wrapped {
+				out = payResponseResult{State: state}
+			}
+			out.WrightJob = &job
+			return out, nil
 		}
 		taken, isCommission := sim.CommissionTakenFor(w, actorID, ledgerID)
 		if !isCommission {

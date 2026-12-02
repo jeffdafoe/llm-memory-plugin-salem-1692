@@ -95,6 +95,10 @@ type Payload struct {
 	// equipment_service.go.
 	EquipmentService *EquipmentServiceView
 	WrightRounds     *WrightRoundsView
+	// BusinessRepairService is the owner-side cue for a worn business whose
+	// repair is the wright's paid work (LLM-1092): it stands in for StallRepair
+	// in that window and carries the pay imperative when the wright is here.
+	BusinessRepairService *BusinessRepairServiceView
 
 	// PublicWorks is "## The town's works" (LLM-654): a well is broken — the
 	// bounty for a hand (AtSite also gates the repair tool), the standing fact
@@ -1033,6 +1037,17 @@ type OrderView struct {
 	// knows to bring it.
 	BalanceDue  int
 	DepositPaid int
+	// ServiceWork (LLM-1092) is set on the buyer side for an order for one of
+	// the wright's services: the work he is to do ("mend the Blacksmith"). The
+	// line then says he will come and do it, and that any balance comes out of
+	// the buyer's purse when the work is done — not "owes you 1 business
+	// repair", nor "bring the rest when you collect", which would send the owner
+	// to the wright's door for nothing. "" for every other order.
+	ServiceWork string
+	// Service marks a wright's service order on the buyer side, set even when
+	// ServiceWork cannot name the business, so the line never falls back to
+	// goods-to-collect wording.
+	Service bool
 }
 
 // DeliverableNow reports whether this seller-side order can be handed over on
@@ -2443,6 +2458,12 @@ type DutySteerView struct {
 	// are set (its line is the more specific one — it names the stock she goes to
 	// take rather than the thing she goes to buy).
 	SupplyErrand bool
+	// WorkAway (LLM-1092): the wright's rounds send the at-post subject out to
+	// a customer's business — a paid job to do, or a call to make — so the
+	// stabilizer must not say stay. Derived in Build beside SupplyErrand, from
+	// WrightRoundsView.HasWalkToWork. SupplyErrand wins when both are set (the
+	// buy comes before the work).
+	WorkAway bool
 
 	// SupplyErrandElective narrows SupplyErrand (LLM-1008): set when the only
 	// walk-to cue is "## Restocking" and every item it sends her out for is a

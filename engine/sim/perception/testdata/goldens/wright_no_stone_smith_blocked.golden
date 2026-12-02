@@ -24,6 +24,8 @@ Your shop stock of these bought-in goods is running low, and there is no way to 
   Keep your shop and take what trade comes to you — you can restock once you have coin or goods to trade with.
 
 ## The wright's rounds
-You're out of whetstones — no service without a stone. You have no way to buy one just now — your rounds wait until you can.
+Work you've been paid for:
+- #41: service the millstones inside The Mill for Joseph Scott (you may go in while the job is open) — it takes 1 whetstone, and you have 0; if it isn't done within 23 hours, the order lapses and you must give back what you were paid, as much as you still have
+You're short of whetstones for the work you've taken on — you need 1 more before it can start. You have no way to buy them just now — the work waits until you can.
 
 Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

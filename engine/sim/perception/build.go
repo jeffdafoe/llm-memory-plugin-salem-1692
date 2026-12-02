@@ -164,6 +164,9 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// labor affordances because both of those step aside for the service
 	// (LLM-651).
 	p.EquipmentService = buildEquipmentService(snap, actorID, actorSnap, p.Surroundings.HuddleMembers)
+	// LLM-1092: the owner-side twin for business repair, in the window where
+	// mending is the wright's paid work.
+	p.BusinessRepairService = buildBusinessRepairService(snap, actorID, actorSnap, p.Surroundings.HuddleMembers)
 	p.WrightRounds = buildWrightRounds(snap, actorID, actorSnap, p.Surroundings.HuddleMembers)
 	// LLM-651: a wright on a job — working it, or walking to it — is pinned by
 	// the labor coda ("stay with it until it's done"); a rounds steer beside it
@@ -245,6 +248,9 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// wright for the service, he is not a hand to hire — the owner has one thing
 	// to buy from him. The slice is the one signal (cue and offer_work tool), so
 	// dropping him here drops him from both.
+	if p.BusinessRepairService != nil && p.BusinessRepairService.WrightID != "" {
+		p.HireableWorkers = withoutActor(p.HireableWorkers, p.BusinessRepairService.WrightID)
+	}
 	if p.EquipmentService != nil && p.EquipmentService.WrightID != "" {
 		p.HireableWorkers = withoutActor(p.HireableWorkers, p.EquipmentService.WrightID)
 	}
@@ -607,6 +613,10 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	if p.DutySteer != nil && p.DutySteer.AtPost {
 		p.DutySteer.SupplyErrand = hasAtPostSupplyErrand(&p)
 		p.DutySteer.SupplyErrandElective = p.DutySteer.SupplyErrand && electiveOnlySupplyErrand(&p, snap, actorSnap)
+		// LLM-1092: the wright's rounds send him out to a customer's business —
+		// a paid job, or a call — which "stay and look after your work" would
+		// argue against.
+		p.DutySteer.WorkAway = p.WrightRounds.HasWalkToWork()
 	}
 	// LLM-1007: stamp whether pay_with_item is offered this turn on every view that
 	// can name it, so no cue names a call the gate withholds. Derived after the
@@ -618,8 +628,9 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// same seller, with its own quantity — the rounds line names the need without
 	// a second pay_with_item. Read here, after the subtractions above settle
 	// whether Restocking renders at all.
-	if p.WrightRounds != nil && p.Restocking.carriesCoPresentBuy(sim.WhetstoneKind, p.WrightRounds.CoPresentSeller) {
-		p.WrightRounds.RestockingBuysHere = true
+	if p.WrightRounds != nil && p.WrightRounds.Short != nil &&
+		p.Restocking.carriesCoPresentBuy(p.WrightRounds.Short.Material, p.WrightRounds.Short.CoPresentSeller) {
+		p.WrightRounds.Short.RestockingBuysHere = true
 	}
 	p.Lodging = buildLodgingView(snap, actorID, actorSnap, p.Surroundings.HuddleMembers)
 	// LLM-1017: a stay that ran out at checkout today keeps a line for the rest of
@@ -668,8 +679,16 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// the rounds line points at. The shortage peddler (LLM-657) arrives exactly
 	// when no resident sells one, so without this the line would read "nobody
 	// has one" beside the trader cue's pay_with_item.
-	if p.WrightRounds != nil && p.WrightRounds.NoStone && p.ErrandVisit != nil && p.ErrandVisit.Sell && p.ErrandVisit.Offers(sim.WhetstoneKind) {
-		p.WrightRounds.TraderHasStone = true
+	if p.WrightRounds != nil && p.WrightRounds.Short != nil && p.ErrandVisit != nil && p.ErrandVisit.Sell && p.ErrandVisit.Offers(p.WrightRounds.Short.Material) {
+		p.WrightRounds.Short.TraderHasMaterial = true
+		// The trader arm drops the rounds' walk-to bullets, so the at-post
+		// reconciliation derived above may have counted an errand that no
+		// longer renders: derive it again (code_review).
+		if p.DutySteer != nil && p.DutySteer.AtPost {
+			p.DutySteer.SupplyErrand = hasAtPostSupplyErrand(&p)
+			p.DutySteer.SupplyErrandElective = p.DutySteer.SupplyErrand && electiveOnlySupplyErrand(&p, snap, actorSnap)
+			p.DutySteer.WorkAway = p.WrightRounds.HasWalkToWork()
+		}
 	}
 	p.VisitorCommerceStripped = visitorCommerceStripped(snap, actorSnap, p.Surroundings.HuddleMembers)
 	p.SummonsForYou = buildSummonsForYou(snap, actorSnap)
@@ -1754,7 +1773,8 @@ func resolveCoPresentMember(snap *sim.Snapshot, subjectID sim.ActorID, subj *sim
 		// SourceActivityBusy and a rendered phrase in lockstep — a busy flag never renders
 		// silent (nor would a future unhandled kind).
 		switch peer.SourceActivityKind {
-		case sim.SourceActivityRepair, sim.SourceActivityStoke, sim.SourceActivityHarvest, sim.SourceActivityBake, sim.SourceActivityMilk:
+		case sim.SourceActivityRepair, sim.SourceActivityStoke, sim.SourceActivityHarvest, sim.SourceActivityBake, sim.SourceActivityMilk,
+			sim.SourceActivityService:
 			m.SourceActivityBusy = true
 			m.SourceActivityKind = peer.SourceActivityKind
 			m.SourceActivityLabel = sourceActivityLabelFor(snap, peer.SourceActivityObjectID, peer.SourceActivityAnimalID)
@@ -4775,6 +4795,12 @@ func buildPendingOrderViews(snap *sim.Snapshot, subject sim.ActorID) (fromMe, to
 			continue
 		}
 		if o.SellerID == subject {
+			// LLM-1092: the wright's service orders are not handed over with
+			// deliver_order — they are done on site, and his rounds list them
+			// as jobs. Listing them here too would offer a tool that refuses.
+			if isWrightServiceOrderSnap(snap, o) {
+				continue
+			}
 			fromIDs = append(fromIDs, id)
 			continue
 		}
@@ -4848,7 +4874,13 @@ func buildPendingOrderViews(snap *sim.Snapshot, subject sim.ActorID) (fromMe, to
 	if len(toIDs) > 0 {
 		toMe = make([]OrderView, 0, len(toIDs))
 		for _, id := range toIDs {
-			toMe = append(toMe, toView(snap.Orders[id]))
+			o := snap.Orders[id]
+			v := toView(o)
+			// LLM-1092: a service order is work the wright comes to do, not
+			// goods to collect.
+			v.Service = isWrightServiceOrderSnap(snap, o)
+			v.ServiceWork = serviceOrderWork(snap, o)
+			toMe = append(toMe, v)
 		}
 	}
 	return fromMe, toMe
@@ -6861,5 +6893,11 @@ func markPay(p *Payload, pay PayAvailability) {
 	}
 	if p.WrightRounds != nil {
 		p.WrightRounds.Pay = pay
+	}
+	if p.EquipmentService != nil {
+		p.EquipmentService.Pay = pay
+	}
+	if p.BusinessRepairService != nil {
+		p.BusinessRepairService.Pay = pay
 	}
 }
