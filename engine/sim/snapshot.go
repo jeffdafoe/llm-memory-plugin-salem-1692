@@ -306,6 +306,12 @@ type Snapshot struct {
 	// snapshot rather than racing on w.Settings.
 	EstateRateFloor int
 
+	// LaborProduceBoostPct mirrors WorldSettings.LaborProduceBoostPct (LLM-224)
+	// so the hire cues can say how much sooner a hand would finish the work in
+	// hand (LLM-1099) with the SAME percentage produceRateScalePct applies. 0 is
+	// the setting's own off-switch: a hand then speeds nothing.
+	LaborProduceBoostPct int
+
 	// The magistrates (LLM-695). CourtDocket is every pending case with the
 	// sitting it will be heard at; CourtFiledToday counts each filer's cases this
 	// game-day; the limit and sitting time mirror WorldSettings — so the
