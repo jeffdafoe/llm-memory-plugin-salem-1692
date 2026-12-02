@@ -185,6 +185,12 @@ type Order struct {
 	// night), so a future booking survives until it is actually due rather
 	// than expiring on the 10-minute takeaway TTL.
 	ExpiresAt time.Time
+
+	// notNeeded marks a wright's service order closed because its job went away
+	// (LLM-1092: the owner mended a degraded business himself), not because time
+	// ran out. Set only inside the same command that flips the order Expired, so it
+	// is never persisted: it only picks the words the lapse notice uses.
+	notNeeded bool
 }
 
 // CloneOrder deep-copies an Order. ConsumerIDs slice is copied (Order
@@ -604,7 +610,12 @@ func settleExpiredOrder(w *World, o *Order) expirySettlement {
 	if o == nil {
 		return expirySettlement{RefundBlocked: true}
 	}
-	if orderBalanceDue(o) > 0 && sellerHoldsOrderGoods(w, o) {
+	// LLM-1092: a wright's service order is never the buyer's fault. The owner has
+	// nothing to do for the job to happen (the wright works on site, at the pin or
+	// inside under his order's membership), so only the wright can fail it — and
+	// sellerHoldsOrderGoods treats any service as always "held", which would hand
+	// him every lapsed deposit.
+	if orderBalanceDue(o) > 0 && !isWrightServiceOrder(w, o) && sellerHoldsOrderGoods(w, o) {
 		log.Printf("sim/order: expired order %d forfeited — buyer %q never collected the forged %s; seller %q keeps the %d-coin deposit, goods return to stock",
 			o.ID, o.BuyerID, o.Item, o.SellerID, orderAmountPaidAtAccept(o))
 		return expirySettlement{Forfeited: true}

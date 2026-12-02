@@ -44,6 +44,11 @@ func handleSourceActivityCompletedWarrants(w *sim.World, evt sim.Event) {
 	if done.PublicWorks {
 		narration = sim.PublicWorksCompletionNarration(done.SiteKind, done.SourceName, done.Qty)
 	}
+	// LLM-1092: the wright's paid job carries its own line (whose business,
+	// and what the balance came to).
+	if done.WrightJobText != "" {
+		narration = done.WrightJobText
+	}
 	// LLM-843: an omen replaces the usual line with what the witness found; the
 	// foul well only adds a taste to a drink that still did its work.
 	if line := sim.OmenWitnessLine(done.Omen, done.SourceName); line != "" {

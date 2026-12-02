@@ -1548,6 +1548,11 @@ func dealWordsNote(dw sim.DealWords) string {
 // smith who wrongly believed he held three shovels accepted an offer for three
 // and then took the order book's "yet to make" for an engine fault.
 func acceptSettleLead(cmdResult any) string {
+	// LLM-1092: a wright's service is booked, not done — say where and with
+	// what the work is done, so he does not read "settled" as finished.
+	if r, isResp := cmdResult.(payResponseResult); isResp && r.WrightJob != nil {
+		return wrightJobTakenLead(*r.WrightJob)
+	}
 	c, ok := payResponseCommission(cmdResult)
 	if !ok {
 		return "The sale is settled. "
@@ -1585,6 +1590,26 @@ func acceptSettleLead(cmdResult any) string {
 	} else {
 		fmt.Fprintf(&b, "%s has not got %s yet — you owe %s as order #%d, to hand over %s. ",
 			c.BuyerName, them, them, uint64(c.OrderID), until)
+	}
+	return b.String()
+}
+
+// wrightJobTakenLead is the accept result's lead for a booked wright job
+// (LLM-1092): the coin taken, the work owed as an order, where it is done, and
+// what it takes against what he holds.
+func wrightJobTakenLead(j sim.WrightJobTaken) string {
+	var b strings.Builder
+	if j.BalanceDue > 0 {
+		fmt.Fprintf(&b, "You've taken %s's deposit of %s, with up to %s more to come from them when the work is done, as much as they have then. ",
+			j.BuyerName, coinCount(j.Charged), coinCount(j.BalanceDue))
+	} else if j.Charged > 0 {
+		fmt.Fprintf(&b, "You've taken %s's %s. ", j.BuyerName, coinCount(j.Charged))
+	}
+	fmt.Fprintf(&b, "The work is not done yet — you owe it as order #%d: %s, on site, with %d %s", uint64(j.OrderID), j.Work, j.Need, j.Noun)
+	if j.Have >= j.Need {
+		b.WriteString(" (you have them). ")
+	} else {
+		fmt.Fprintf(&b, " (you have %d — get the rest first). ", j.Have)
 	}
 	return b.String()
 }
@@ -2285,8 +2310,17 @@ func settledPayContent(args PayWithItemArgs, r sim.PayWithItemResult, clampNote 
 	if r.MendedNow {
 		b.WriteString(" Your clothes are mended — good as new.")
 	}
-	if r.ServicedNow {
-		b.WriteString(" Your equipment is dressed and trued — good for a long while yet.")
+	// LLM-1092: the wright's work is booked, not done — he does it later at the
+	// buyer's business. Saying so keeps the buyer from waiting on the spot or
+	// paying again.
+	if r.ServiceBooked {
+		// A deposit is not the whole price: say what is still to come, and that
+		// it is taken only as far as the purse then holds (no debt, LLM-995).
+		if r.ServiceBalanceDue > 0 {
+			fmt.Fprintf(&b, " Your deposit is paid. %s has taken on the work and will come to your business to do it — you need not be there. Up to %d coins more will be taken from your purse when the work is done, as much as you have then.", seller, r.ServiceBalanceDue)
+		} else {
+			fmt.Fprintf(&b, " Payment is complete. %s has taken on the work and will come to your business to do it — you need not be there.", seller)
+		}
 	}
 	// A commission take moves the coin but no goods. Without this the buyer
 	// reads "settled" as a handover and walks off looking for goods in a pack

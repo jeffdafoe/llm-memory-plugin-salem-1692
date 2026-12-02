@@ -79,6 +79,57 @@ func OrderLapsedBuyerNarration(sellerName, lot string, amount, refunded int, dep
 	}
 }
 
+// WrightOrderLapsedNarration is either party's line for a wright's service order
+// that closed undone (LLM-1092). place names the business ("the Blacksmith").
+// A service order is always refunded (never forfeit), so the lines differ only in
+// why it closed and how much of the payment came back. role is OrderRoleSeller
+// (the wright) or OrderRoleBuyer (the owner).
+func WrightOrderLapsedNarration(role, counterpartyName, place string, amount, refunded int, deposit, notNeeded bool) string {
+	if place == "" {
+		place = "the business"
+	}
+	if role == OrderRoleSeller {
+		if counterpartyName == "" {
+			counterpartyName = "Your customer"
+		}
+		paid := fmt.Sprintf("the %d coins they paid", amount)
+		if deposit {
+			paid = fmt.Sprintf("their %d-coin deposit", amount)
+		}
+		why := fmt.Sprintf("%s's order for your work on %s ran out of time before you did it", counterpartyName, place)
+		if notNeeded {
+			why = fmt.Sprintf("%s no longer needed the work you were paid for on %s", counterpartyName, place)
+		}
+		switch {
+		case refunded >= amount:
+			return fmt.Sprintf("%s, so %s went back to them out of your purse.", why, paid)
+		case refunded > 0:
+			return fmt.Sprintf("%s. You had already spent %s, so you could give back only the %d coins you had left.", why, paid, refunded)
+		default:
+			return fmt.Sprintf("%s. You had already spent %s and your purse was empty, so nothing went back to them.", why, paid)
+		}
+	}
+	if counterpartyName == "" {
+		counterpartyName = "The wright"
+	}
+	paid := fmt.Sprintf("your %d coins", amount)
+	if deposit {
+		paid = fmt.Sprintf("your %d-coin deposit", amount)
+	}
+	why := fmt.Sprintf("%s never did the work you paid for on %s in time", counterpartyName, place)
+	if notNeeded {
+		why = fmt.Sprintf("The work you paid %s for on %s was no longer needed", counterpartyName, place)
+	}
+	switch {
+	case refunded >= amount:
+		return fmt.Sprintf("%s, so %s came back to you.", why, paid)
+	case refunded > 0:
+		return fmt.Sprintf("%s, and %s had already spent %s, so only %d coins came back to you.", why, counterpartyName, paid, refunded)
+	default:
+		return fmt.Sprintf("%s, and %s had already spent %s, so none of it came back to you.", why, counterpartyName, paid)
+	}
+}
+
 // narrateLapsedOrder records the lapsed-order notice for both parties and writes
 // each one's `order_lapsed` ring entry and durable row. Called from flipOrderTerminal after
 // settleExpiredOrder, so the purses already reflect the settlement; settled is
@@ -119,6 +170,15 @@ func narrateLapsedOrder(w *World, o *Order, settled expirySettlement, at time.Ti
 		units = o.Qty * n
 	}
 	lot := inputCountPhrase(w, o.Item, units)
+	// LLM-1092: a wright's service order names the business the work was for,
+	// not a count of goods.
+	_, service := wrightServiceFor(w, o.Item)
+	if service {
+		lot = ""
+		if obj := OwnedWearableStall(w.VillageObjects, o.BuyerID); obj != nil {
+			lot = WithDefiniteArticle(sourceActivityObjectName(w, obj))
+		}
+	}
 	deposit := o.Deposit > 0 && o.Deposit < o.Amount
 	tell := func(party *Actor, role string, counterparty *Actor) {
 		if party == nil {
@@ -135,6 +195,8 @@ func narrateLapsedOrder(w *World, o *Order, settled expirySettlement, at time.Ti
 			Refunded:         refunded,
 			Deposit:          deposit,
 			Forfeited:        forfeited,
+			Service:          service,
+			NotNeeded:        service && o.notNeeded,
 		}
 		narration := change.Line()
 		RecordChangeNotice(w, party, change, at)

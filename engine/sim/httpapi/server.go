@@ -763,7 +763,7 @@ func snapshotSourceActivity(snap *sim.Snapshot, a *sim.ActorSnapshot) (kind, lab
 	}
 	kind = string(a.SourceActivityKind)
 	objectID = string(a.SourceActivityObjectID)
-	if a.SourceActivityKind == sim.SourceActivityRepair {
+	if a.SourceActivityKind == sim.SourceActivityRepair || a.SourceActivityKind == sim.SourceActivityService {
 		label = sourceActivityLabel(snap, a.SourceActivityObjectID)
 	}
 	return kind, label, objectID

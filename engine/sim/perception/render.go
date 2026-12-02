@@ -407,6 +407,7 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	// act-now imperative when a wright is co-present) and the wright's own
 	// rounds steer.
 	renderEquipmentService(&ephemeral, p.EquipmentService)
+	renderBusinessRepairService(&ephemeral, p.BusinessRepairService)
 	renderWrightRounds(&ephemeral, p.WrightRounds)
 	renderPublicWorks(&ephemeral, p.PublicWorks)
 	renderTravelerSeekBed(&ephemeral, p.TravelerSeekBed)
@@ -1433,6 +1434,8 @@ func sourceActivityVerb(v InFlightSourceActivityView) string {
 		return "milking"
 	case sim.SourceActivityRepair:
 		return "mending"
+	case sim.SourceActivityService:
+		return "servicing the equipment"
 	case sim.SourceActivityStoke:
 		return "tending the fire"
 	case sim.SourceActivityBake:
@@ -1487,6 +1490,11 @@ func sourceActivityCompletionHorizon(kind sim.SourceActivityKind) string {
 		return "by dusk"
 	case sim.SourceActivityRefresh, sim.SourceActivityHarvest, sim.SourceActivityStoke, sim.SourceActivityRepair, sim.SourceActivityMilk:
 		return "shortly"
+	case sim.SourceActivityService:
+		// LLM-1092: the wright's equipment job is long (an hour by default,
+		// tunable) — not "shortly" (the LLM-464 lesson), and not a figure the
+		// setting can make false.
+		return "in a while"
 	}
 	return "shortly"
 }
@@ -1516,6 +1524,8 @@ func renderInFlightSourceActivity(v InFlightSourceActivityView) string {
 				tail = "if you walk off now the road stays blocked, and the town pays you nothing"
 			}
 		}
+	case sim.SourceActivityService:
+		tail = "if you walk off now the work is unfinished and must be started again"
 	case sim.SourceActivityStoke:
 		tail = "if you walk off now the wood is wasted and the fire stays low"
 	case sim.SourceActivityBake:
@@ -2273,6 +2283,18 @@ func renderDutySteer(b *strings.Builder, v *DutySteerView) {
 				fmt.Fprintf(b, "It is your working hours and you are at your post (you close at %s). %s\n\n", closeAt, electiveErrandLine)
 			} else {
 				b.WriteString("It is your working hours and you are at your post. " + electiveErrandLine + "\n\n")
+			}
+			return
+		}
+		if v.WorkAway && !v.SupplyErrand {
+			// LLM-1092: the wright's trade is done at his customers' businesses.
+			// His rounds name the place and the move_to; the stabilizer only
+			// stops arguing against it and says the post is where he comes back
+			// to — the SupplyErrand posture (one movement voice, not two).
+			if closeAt != "" {
+				fmt.Fprintf(b, "It is your working hours and you are at your post (you close at %s), but your trade is done at your customers' places — going out to the work and coming back is part of minding your trade.\n\n", closeAt)
+			} else {
+				b.WriteString("It is your working hours and you are at your post, but your trade is done at your customers' places — going out to the work and coming back is part of minding your trade.\n\n")
 			}
 			return
 		}
@@ -3432,6 +3454,24 @@ func renderOrdersWaitingOn(b *strings.Builder, orders []OrderView, now time.Time
 	b.WriteString("## Orders you're waiting on\n")
 	for _, o := range orders {
 		seller := sanitizeInline(o.SellerName)
+		if o.Service {
+			// LLM-1092: the wright's work, done on site without the owner.
+			// "owes you" keeps the direction explicit (LLM-512): the wright owes
+			// the work, the owner owes nothing until it is done.
+			if o.ServiceWork != "" {
+				fmt.Fprintf(b, "- #%d: %s owes you the work to %s — he will come and do it; you need not be there", uint64(o.ID), seller, sanitizeInline(o.ServiceWork))
+			} else {
+				fmt.Fprintf(b, "- #%d: %s owes you the work you paid for", uint64(o.ID), seller)
+			}
+			if o.BalanceDue > 0 {
+				fmt.Fprintf(b, " — you've put %d coins down; up to %d more will be taken from your purse when the work is done, as much as you have then", o.DepositPaid, o.BalanceDue)
+			}
+			if h := serviceHoursLeft(o.ExpiresAt, now); h > 0 {
+				fmt.Fprintf(b, " — if it isn't done within %s, the order lapses and he must give back what you paid, as much as he still has", hoursPhrase(h))
+			}
+			b.WriteString("\n")
+			continue
+		}
 		// "<seller> owes you <n> <item>" states the direction explicitly. The
 		// prior "<item> from <seller>" left "from" as the only direction cue, and
 		// the weak model flipped it — memorizing the buyer as the debtor who owes
@@ -3821,7 +3861,8 @@ func NamesCoPresentSeller(p Payload) bool {
 	}
 	// The wright's RestockingBuysHere arm names the seller but leaves the buy to
 	// "## Restocking", which answers for itself above.
-	if v := p.WrightRounds; v != nil && !v.RestockingBuysHere && coPresentBuyActionable(v.CoPresentSeller, v.PendingOffer, v.Block) {
+	if v := p.WrightRounds; v != nil && v.Start == nil && v.Short != nil && !v.Short.RestockingBuysHere &&
+		coPresentBuyActionable(v.Short.CoPresentSeller, v.Short.PendingOffer, v.Short.Block) {
 		return true
 	}
 	return false

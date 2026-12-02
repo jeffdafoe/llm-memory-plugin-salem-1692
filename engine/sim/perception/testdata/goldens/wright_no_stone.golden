@@ -18,6 +18,8 @@ It is about 10 in the morning.
 You keep your trade at Lewis's Workshop (destination: workshop) — you can head back there whenever you wish.
 
 ## The wright's rounds
-You're out of whetstones — no service without a stone. Nobody in the village has a whetstone to sell just now — your rounds wait until one comes in.
+Work you've been paid for:
+- #41: service the millstones inside The Mill for Joseph Scott (you may go in while the job is open) — it takes 1 whetstone, and you have 0; if it isn't done within 23 hours, the order lapses and you must give back what you were paid, as much as you still have
+You're short of whetstones for the work you've taken on — you need 1 more before it can start. Nobody in the village has whetstones to sell just now — the work waits until some come in.
 
 Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

@@ -155,6 +155,8 @@ func buildSettingRegistry() []SettingSpec {
 		intSetting("stall_repair_duration_seconds", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.StallRepairDurationSeconds }),
 		intSetting("stall_degraded_produce_pct", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.StallDegradedProducePct }),
 		intSetting("equipment_service_due_threshold", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.EquipmentServiceDueThreshold }),
+		intSetting("equipment_service_duration_seconds", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.EquipmentServiceDurationSeconds }),
+		intSetting("wright_service_order_hours", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.WrightServiceOrderHours }),
 
 		// --- farm upkeep (LLM-215) ------------------------------------------
 		intSetting("farm_upkeep_floor", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.FarmUpkeepFloor }),

@@ -1,7 +1,5 @@
 package sim
 
-import "fmt"
-
 // equipment_service.go — LLM-648. Deep equipment maintenance: every owned
 // business accrues EquipmentUse in proportion to its OUTPUT (produced batches
 // and harvests from its owner's own sources), and only the village wright's
@@ -29,9 +27,10 @@ import "fmt"
 //     an Ezekiel-forged good with an iron input, so the service line deepens
 //     the iron sink instead of reusing nails.
 //   - One service restores the BUYER's owned business in full: EquipmentUse
-//     resets to 0. Fixed price (catalog w6/r10); the recirculation rate scales
-//     through FREQUENCY — a business producing twice as much falls due twice
-//     as often.
+//     resets to 0, when the wright's hour-long job inside the business lands
+//     (LLM-1092, wright_service.go). Catalog w6/r10; the recirculation rate
+//     scales through FREQUENCY — a business producing twice as much falls due
+//     twice as often.
 //   - Slice 1 carries no overdue penalty: the owner-side cue escalates by tier
 //     and the sale is the only mechanism. If owners ignore the cue live, the
 //     produce-pace penalty (the LLM-446 75% shape, never touching forage — the
@@ -140,48 +139,6 @@ func DueOwnedBusiness(objects map[VillageObjectID]*VillageObject, ownerID ActorI
 	return stall
 }
 
-// ValidateEquipmentServiceDelivery is the ONE non-mutating statement of every
-// precondition a service must meet, shared by the intake gates, the accept
-// gate, the commit-time preflight, and the delivery arm itself — the
-// ValidateMendingDelivery contract (coins move before the delivery branch in
-// commitPayTransfer and an error return does not roll them back, so every way
-// a service can fail must be checkable BEFORE payment). nil means the service
-// can be delivered right now.
-func ValidateEquipmentServiceDelivery(w *World, seller, buyer *Actor, kind ItemKind) error {
-	if !itemHasCapability(w, kind, "service") {
-		return fmt.Errorf("item %q has the equipment_service capability without service — misconfigured catalog", kind)
-	}
-	if seller == nil {
-		return fmt.Errorf("equipment service: no seller")
-	}
-	if !ActorIsWright(w.VillageObjects, StructureID(seller.WorkStructureID), seller.ID) {
-		return fmt.Errorf("%s is not the keeper of a wright's workshop", seller.DisplayName)
-	}
-	if seller.Inventory[WhetstoneKind] < WhetstonesPerService {
-		return fmt.Errorf("%s has no whetstone to work with", seller.DisplayName)
-	}
-	if buyer == nil {
-		return fmt.Errorf("equipment service: no buyer")
-	}
-	if DueOwnedBusiness(w.VillageObjects, buyer.ID, w.Settings.EquipmentServiceDueThreshold) == nil {
-		return fmt.Errorf("%s has no business equipment due for service", buyer.DisplayName)
-	}
-	return nil
-}
-
-// ServiceEquipment restores the buyer's due business: EquipmentUse resets to 0.
-// Returns the serviced object, or nil when nothing was due (the caller treats
-// that as a defensive error — ValidateEquipmentServiceDelivery already
-// guaranteed due-ness, and a service that touched nothing must never charge a
-// whetstone, the MendGarments posture).
-func ServiceEquipment(w *World, buyerID ActorID) *VillageObject {
-	if w == nil {
-		return nil
-	}
-	stall := DueOwnedBusiness(w.VillageObjects, buyerID, w.Settings.EquipmentServiceDueThreshold)
-	if stall == nil {
-		return nil
-	}
-	stall.EquipmentUse = 0
-	return stall
-}
+// The sale and the delivery of the service live in wright_service.go (LLM-1092):
+// a sale mints an open order with no whetstone check, and the wright's on-site
+// job inside the business resets EquipmentUse and draws the stone when it lands.

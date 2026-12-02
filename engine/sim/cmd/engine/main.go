@@ -1051,18 +1051,19 @@ func registerTools(r *handlers.Registry, searcher llm.MemorySearcher, writer llm
 		// ── Situational tail: each advertised only when its perception gate
 		// fires, so it appears for some actors and not others. Kept after the
 		// common head so that divergence truncates the shared prefix only here.
-		{"gather", handlers.RegisterGather},              // ZBBS-WORK-328: only at a gatherable source
-		{"produce", handlers.RegisterCraft},              // LLM-116: only a producer idle at its post
-		{"repair", handlers.RegisterRepair},              // LLM-118: only an owner at their worn business
-		{"stoke", handlers.RegisterStoke},                // LLM-412: only the hearth-responsible actor inside, fire out/low
-		{"bake", handlers.RegisterBake},                  // LLM-454: only a resident at home in the evening
-		{"place_ward", handlers.RegisterPlaceWard},       // LLM-897: only a resident at home holding a horseshoe its household wants up
-		{"let_in", handlers.RegisterLetIn},               // LLM-20: only a resident with someone at the door
-		{"turn_in", handlers.RegisterTurnIn},             // LLM-447: only off-shift where it sleeps, past dusk
-		{"take_break", handlers.RegisterTakeBreak},       // ZBBS-HOME-284 #4: only tired at post/home
-		{"stay_open", handlers.RegisterStayOpen},         // ZBBS-WORK-387: only on the off-shift wind-down cue
-		{"deliver_order", handlers.RegisterDeliverOrder}, // ZBBS-HOME-398: only a keeper with a Ready order
-		{"stop", handlers.RegisterStop},                  // ZBBS-HOME-338: only while moving
+		{"gather", handlers.RegisterGather},                      // ZBBS-WORK-328: only at a gatherable source
+		{"produce", handlers.RegisterCraft},                      // LLM-116: only a producer idle at its post
+		{"repair", handlers.RegisterRepair},                      // LLM-118: only an owner at their worn business (or the wright on a paid repair, LLM-1092)
+		{"service_equipment", handlers.RegisterServiceEquipment}, // LLM-1092: only the wright inside a business he was paid to service
+		{"stoke", handlers.RegisterStoke},                        // LLM-412: only the hearth-responsible actor inside, fire out/low
+		{"bake", handlers.RegisterBake},                          // LLM-454: only a resident at home in the evening
+		{"place_ward", handlers.RegisterPlaceWard},               // LLM-897: only a resident at home holding a horseshoe its household wants up
+		{"let_in", handlers.RegisterLetIn},                       // LLM-20: only a resident with someone at the door
+		{"turn_in", handlers.RegisterTurnIn},                     // LLM-447: only off-shift where it sleeps, past dusk
+		{"take_break", handlers.RegisterTakeBreak},               // ZBBS-HOME-284 #4: only tired at post/home
+		{"stay_open", handlers.RegisterStayOpen},                 // ZBBS-WORK-387: only on the off-shift wind-down cue
+		{"deliver_order", handlers.RegisterDeliverOrder},         // ZBBS-HOME-398: only a keeper with a Ready order
+		{"stop", handlers.RegisterStop},                          // ZBBS-HOME-338: only while moving
 		// labor group (LLM-26): solicit_work only for a free worker with an
 		// audience; offer_work only when a hireable worker is co-present (LLM-346);
 		// accept/decline_work only for whoever owes an answer on a pending offer.

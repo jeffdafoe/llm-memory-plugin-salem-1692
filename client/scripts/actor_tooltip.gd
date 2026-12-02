@@ -247,6 +247,12 @@ func _format_activity(node: Node2D) -> String:
             if label != "":
                 return "Mending the " + label
             return "Mending"
+        # The wright's equipment job inside a business (LLM-1092).
+        "service":
+            var at: String = str(node.get_meta("source_activity_label", ""))
+            if at != "":
+                return "Servicing the equipment at the " + at
+            return "Servicing the equipment"
         "stoke":
             return "Tending the fire"
         "harvest":

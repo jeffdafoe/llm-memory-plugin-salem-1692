@@ -22,6 +22,8 @@ You're at your workplace.
 Eli Dunning the whetstone-peddler, a peddler out of Rowley, has come to you with whetstones, which your work has gone without. In his pack: 2 whetstones (the customary price is about 2). Weigh his asking prices against what you know of their prices — counter a dear ask or let it go rather than overpay; a bale bought above what it sells on for is coin lost. Buy what you need with pay_with_item (seller "Eli Dunning the whetstone-peddler", item "whetstone", the quantity, consume_now false, coins in amount or goods you carry in pay_items, your words in say).
 
 ## The wright's rounds
-You're out of whetstones — no service without a stone. The trader here has whetstones — buy one from him before you make your rounds.
+Work you've been paid for:
+- #41: service the millstones inside The Mill for Joseph Scott (you may go in while the job is open) — it takes 1 whetstone, and you have 0; if it isn't done within 23 hours, the order lapses and you must give back what you were paid, as much as you still have
+You're short of whetstones for the work you've taken on — you need 1 more before it can start. The trader here has whetstones — buy them from him before you go to the work.
 
 Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

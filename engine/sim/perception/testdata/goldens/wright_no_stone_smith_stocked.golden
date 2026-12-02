@@ -25,7 +25,9 @@ Your shop stock of these bought-in goods is running low. You choose how much to 
   - buy from Blacksmith (destination: smithy)
 
 ## The wright's rounds
-You're out of whetstones — no service without a stone. Buy one before you make your rounds. Use move_to to reach a supplier, then pay_with_item once you arrive:
+Work you've been paid for:
+- #41: service the millstones inside The Mill for Joseph Scott (you may go in while the job is open) — it takes 1 whetstone, and you have 0; if it isn't done within 23 hours, the order lapses and you must give back what you were paid, as much as you still have
+You're short of whetstones for the work you've taken on — you need 1 more before it can start. Buy them first. Use move_to to reach a supplier, then pay_with_item once you arrive:
   - buy from Blacksmith (destination: smithy)
 
 Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

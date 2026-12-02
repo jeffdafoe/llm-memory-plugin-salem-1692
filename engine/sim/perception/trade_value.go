@@ -718,6 +718,12 @@ func buildRepairReserve(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.
 	if !sim.StallRepairable(stall, snap.StallWearRepairThreshold, snap.StallWearDegradeThreshold) {
 		return nil
 	}
+	// LLM-1092: while the mend is the wright's paid work (he brings his own
+	// nails), the owner's nails are not spoken for — earmarking them for a mend
+	// he may not do would keep him from selling them for nothing.
+	if repairIsWrightsWork(snap, stall) {
+		return nil
+	}
 	needed := snap.StallNailsPerRepair
 	if needed <= 0 {
 		return nil // a repair costs no nails (feature off / misconfig) — nothing to earmark

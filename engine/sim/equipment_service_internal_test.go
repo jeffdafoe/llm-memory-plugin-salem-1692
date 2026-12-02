@@ -124,186 +124,105 @@ func TestGatherAccruesEquipmentUse(t *testing.T) {
 	})
 }
 
-// TestTransferOrderGoods_EquipmentService — the happy path resets the buyer's
-// due business and draws the wright's whetstone; the gate arms reject a
-// non-wright workplace, a stoneless wright, and a not-due buyer without
-// mutating state. The mending arm's contract, stone for thread.
-func TestTransferOrderGoods_EquipmentService(t *testing.T) {
+// TestTransferOrderGoods_WrightServiceNeverHandsOver — LLM-1092: the wright's
+// work is delivered by the on-site job, never by a hand-over. transferOrderGoods
+// is the defensive boundary: a service order reaching it resets nothing and draws
+// no stone.
+func TestTransferOrderGoods_WrightServiceNeverHandsOver(t *testing.T) {
 	at := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
-
-	t.Run("service resets use and draws the stone", func(t *testing.T) {
-		w, seller, buyer := equipmentWorld(2, 150)
-		if err := transferOrderGoods(w, equipmentOrder(buyer.ID), seller, []*Actor{buyer}, at); err != nil {
-			t.Fatalf("transferOrderGoods: %v", err)
-		}
-		if got := w.VillageObjects["mill"].EquipmentUse; got != 0 {
-			t.Errorf("EquipmentUse = %d after service, want 0", got)
-		}
-		if got := seller.Inventory[WhetstoneKind]; got != 2-WhetstonesPerService {
-			t.Errorf("seller whetstones = %d, want %d", got, 2-WhetstonesPerService)
-		}
-		if buyer.Inventory["equipment_service"] != 0 {
-			t.Error("a service must transfer no goods to the buyer")
-		}
-	})
-
-	t.Run("the last stone is drawn and deleted on zero", func(t *testing.T) {
-		w, seller, buyer := equipmentWorld(WhetstonesPerService, 150)
-		if err := transferOrderGoods(w, equipmentOrder(buyer.ID), seller, []*Actor{buyer}, at); err != nil {
-			t.Fatalf("transferOrderGoods: %v", err)
-		}
-		if _, held := seller.Inventory[WhetstoneKind]; held {
-			t.Errorf("zeroed whetstone must be deleted from inventory (delete-on-zero): %v", seller.Inventory)
-		}
-	})
-
-	t.Run("a non-wright workplace rejects", func(t *testing.T) {
-		w, seller, buyer := equipmentWorld(2, 150)
-		w.VillageObjects["workshop"].Tags = nil
-		err := transferOrderGoods(w, equipmentOrder(buyer.ID), seller, []*Actor{buyer}, at)
-		if err == nil || !strings.Contains(err.Error(), "wright") {
-			t.Fatalf("want a wright's-trade rejection, got %v", err)
-		}
-		if got := w.VillageObjects["mill"].EquipmentUse; got != 150 {
-			t.Error("a rejected service must not touch the counter")
-		}
-	})
-
-	t.Run("a hired non-keeper at the workshop rejects", func(t *testing.T) {
-		// The keeper-authority half of ActorIsWright (code_review): workplace
-		// assignment alone must not grant the trade — the seller must OWN the
-		// wright-tagged structure. A hand assigned to Lewis's shop can neither
-		// sell the service nor burn Lewis's whetstones on his behalf.
-		w, _, buyer := equipmentWorld(2, 150)
-		hand := &Actor{ID: "hand", DisplayName: "Hired Hand", WorkStructureID: "workshop",
-			Inventory: map[ItemKind]int{WhetstoneKind: 2}}
-		w.Actors[hand.ID] = hand
-		err := transferOrderGoods(w, equipmentOrder(buyer.ID), hand, []*Actor{buyer}, at)
-		if err == nil || !strings.Contains(err.Error(), "wright") {
-			t.Fatalf("want the keeper-authority rejection, got %v", err)
-		}
-		if got := w.VillageObjects["mill"].EquipmentUse; got != 150 {
-			t.Error("the non-keeper's attempt must not service the business")
-		}
-	})
-
-	t.Run("a stoneless wright rejects", func(t *testing.T) {
-		w, seller, buyer := equipmentWorld(0, 150)
-		err := transferOrderGoods(w, equipmentOrder(buyer.ID), seller, []*Actor{buyer}, at)
-		if err == nil || !strings.Contains(err.Error(), "whetstone") {
-			t.Fatalf("want a no-whetstone rejection, got %v", err)
-		}
-	})
-
-	t.Run("a not-due buyer rejects without drawing the stone", func(t *testing.T) {
-		w, seller, buyer := equipmentWorld(2, 50)
-		err := transferOrderGoods(w, equipmentOrder(buyer.ID), seller, []*Actor{buyer}, at)
-		if err == nil || !strings.Contains(err.Error(), "due for service") {
-			t.Fatalf("want a not-due rejection, got %v", err)
-		}
-		if got := seller.Inventory[WhetstoneKind]; got != 2 {
-			t.Errorf("a rejected service must not draw the stone: %d", got)
-		}
-	})
-
-	t.Run("a non-self consumer rejects", func(t *testing.T) {
-		w, seller, buyer := equipmentWorld(2, 150)
-		o := equipmentOrder(buyer.ID)
-		o.ConsumerIDs = []ActorID{seller.ID}
-		if err := transferOrderGoods(w, o, seller, []*Actor{seller}, at); err == nil {
-			t.Fatal("want a sole-self-consumer rejection, got nil")
-		}
-	})
-
-	t.Run("a multi-unit order rejects at the delivery boundary", func(t *testing.T) {
-		w, seller, buyer := equipmentWorld(2, 150)
-		o := equipmentOrder(buyer.ID)
-		o.Qty = 2
-		err := transferOrderGoods(w, o, seller, []*Actor{buyer}, at)
-		if err == nil || !strings.Contains(err.Error(), "qty must be 1") {
-			t.Fatalf("want the defensive qty-1 rejection, got %v", err)
-		}
-		if got := seller.Inventory[WhetstoneKind]; got != 2 {
-			t.Errorf("a rejected multi-unit order must not draw the stone: %d", got)
-		}
-	})
-
-	t.Run("equipment_service without service is a misconfigured catalog", func(t *testing.T) {
-		w, seller, buyer := equipmentWorld(2, 150)
-		w.ItemKinds["equipment_service"].Capabilities = []string{CapabilityEquipmentService}
-		err := transferOrderGoods(w, equipmentOrder(buyer.ID), seller, []*Actor{buyer}, at)
-		if err == nil || !strings.Contains(err.Error(), "misconfigured") {
-			t.Fatalf("want the misconfigured-catalog rejection, got %v", err)
-		}
-	})
-
-	t.Run("a resolved consumer other than the buyer rejects", func(t *testing.T) {
-		w, seller, buyer := equipmentWorld(2, 150)
-		other := &Actor{ID: "other", DisplayName: "Someone Else", Inventory: map[ItemKind]int{}}
-		w.Actors[other.ID] = other
-		err := transferOrderGoods(w, equipmentOrder(buyer.ID), seller, []*Actor{other}, at)
-		if err == nil || !strings.Contains(err.Error(), "other than buyer") {
-			t.Fatalf("want the resolved-consumer identity rejection, got %v", err)
-		}
-		if got := w.VillageObjects["mill"].EquipmentUse; got != 150 {
-			t.Error("the mismatched delivery must not service the business")
-		}
-	})
+	w, seller, buyer := equipmentWorld(2, 150)
+	err := transferOrderGoods(w, equipmentOrder(buyer.ID), seller, []*Actor{buyer}, at)
+	if err == nil || !strings.Contains(err.Error(), "on-site work") {
+		t.Fatalf("want the on-site-work refusal, got %v", err)
+	}
+	if got := w.VillageObjects["mill"].EquipmentUse; got != 150 {
+		t.Errorf("EquipmentUse = %d, want the untouched 150", got)
+	}
+	if got := seller.Inventory[WhetstoneKind]; got != 2 {
+		t.Errorf("whetstones = %d, want the untouched 2", got)
+	}
 }
 
-// TestPreflightEquipmentServiceEntry — the commit-time invariant boundary:
-// coins move before the delivery branch in commitPayTransfer, so every way a
-// service can fail must reject in the preflight, and an entry with no
-// equipment-service involvement must pass through untouched.
-func TestPreflightEquipmentServiceEntry(t *testing.T) {
+// TestPreflightWrightServiceEntry — the commit-time invariant boundary: coins
+// move before commitPayTransfer's branches, so every way a sale can fail must
+// reject in the preflight, and an entry with no wright-service involvement must
+// pass through untouched. LLM-1092: a stoneless wright PASSES — the sale books an
+// order, the job needs the stone.
+func TestPreflightWrightServiceEntry(t *testing.T) {
 	w, seller, buyer := equipmentWorld(2, 150)
 
 	t.Run("no service involvement passes", func(t *testing.T) {
-		if err := preflightEquipmentServiceEntry(w, buyer, seller, &PayLedgerEntry{ItemKind: "flour"}); err != nil {
+		if err := preflightWrightServiceEntry(w, buyer, seller, &PayLedgerEntry{ItemKind: "flour"}); err != nil {
 			t.Fatalf("a plain goods entry must pass the preflight: %v", err)
 		}
 	})
-	t.Run("a deliverable service passes", func(t *testing.T) {
+	t.Run("a sellable service passes", func(t *testing.T) {
 		entry := &PayLedgerEntry{ID: 7, ItemKind: "equipment_service", Qty: 1, BuyerID: buyer.ID, SellerID: seller.ID}
-		if err := preflightEquipmentServiceEntry(w, buyer, seller, entry); err != nil {
-			t.Fatalf("a deliverable service must pass the preflight: %v", err)
+		if err := preflightWrightServiceEntry(w, buyer, seller, entry); err != nil {
+			t.Fatalf("a sellable service must pass the preflight: %v", err)
+		}
+	})
+	t.Run("a stoneless wright passes", func(t *testing.T) {
+		wDry, sellerDry, buyerDry := equipmentWorld(0, 150)
+		entry := &PayLedgerEntry{ID: 7, ItemKind: "equipment_service", Qty: 1, BuyerID: buyerDry.ID}
+		if err := preflightWrightServiceEntry(wDry, buyerDry, sellerDry, entry); err != nil {
+			t.Fatalf("the sale must not need the stone: %v", err)
 		}
 	})
 	t.Run("service inside a bundle rejects", func(t *testing.T) {
 		entry := &PayLedgerEntry{ID: 7, Lines: []QuoteLine{{ItemKind: "flour"}, {ItemKind: "equipment_service"}}}
-		if err := preflightEquipmentServiceEntry(w, buyer, seller, entry); err == nil || !strings.Contains(err.Error(), "bundle") {
+		if err := preflightWrightServiceEntry(w, buyer, seller, entry); err == nil || !strings.Contains(err.Error(), "bundle") {
 			t.Fatalf("want the bundle rejection, got %v", err)
 		}
 	})
 	t.Run("a gifted service rejects", func(t *testing.T) {
 		entry := &PayLedgerEntry{ID: 7, ItemKind: "equipment_service", IsGift: true, BuyerID: buyer.ID}
-		if err := preflightEquipmentServiceEntry(w, buyer, seller, entry); err == nil || !strings.Contains(err.Error(), "gift") {
+		if err := preflightWrightServiceEntry(w, buyer, seller, entry); err == nil || !strings.Contains(err.Error(), "gift") {
 			t.Fatalf("want the gift rejection, got %v", err)
 		}
 	})
 	t.Run("a multi-unit service rejects before coins move", func(t *testing.T) {
-		// Delivery resets one business and draws one stone, so a qty > 1 entry
-		// would charge for undeliverable units (code_review). The preflight is
-		// the boundary BEFORE commitPayTransfer moves coins.
 		entry := &PayLedgerEntry{ID: 7, ItemKind: "equipment_service", Qty: 2, BuyerID: buyer.ID, SellerID: seller.ID}
-		if err := preflightEquipmentServiceEntry(w, buyer, seller, entry); err == nil || !strings.Contains(err.Error(), "qty must be 1") {
+		if err := preflightWrightServiceEntry(w, buyer, seller, entry); err == nil || !strings.Contains(err.Error(), "qty must be 1") {
 			t.Fatalf("want the qty-1 rejection, got %v", err)
+		}
+	})
+	t.Run("a goods-paid service rejects", func(t *testing.T) {
+		entry := &PayLedgerEntry{ID: 7, ItemKind: "equipment_service", Qty: 1, BuyerID: buyer.ID,
+			PayItems: []ItemKindQty{{Kind: "flour", Qty: 1}}}
+		if err := preflightWrightServiceEntry(w, buyer, seller, entry); err == nil || !strings.Contains(err.Error(), "coin-only") {
+			t.Fatalf("want the coin-only rejection, got %v", err)
 		}
 	})
 	t.Run("a non-buyer consumer rejects", func(t *testing.T) {
 		entry := &PayLedgerEntry{ID: 7, ItemKind: "equipment_service", Qty: 1, BuyerID: buyer.ID, ConsumerIDs: []ActorID{seller.ID}}
-		if err := preflightEquipmentServiceEntry(w, buyer, seller, entry); err == nil || !strings.Contains(err.Error(), "non-buyer") {
+		if err := preflightWrightServiceEntry(w, buyer, seller, entry); err == nil || !strings.Contains(err.Error(), "non-buyer") {
 			t.Fatalf("want the non-buyer consumer rejection, got %v", err)
 		}
 	})
-	t.Run("an undeliverable service rejects without mutating", func(t *testing.T) {
-		wDry, sellerDry, buyerDry := equipmentWorld(0, 150)
-		entry := &PayLedgerEntry{ID: 7, ItemKind: "equipment_service", Qty: 1, BuyerID: buyerDry.ID}
-		if err := preflightEquipmentServiceEntry(wDry, buyerDry, sellerDry, entry); err == nil || !strings.Contains(err.Error(), "whetstone") {
-			t.Fatalf("want the no-whetstone rejection, got %v", err)
+	t.Run("a not-due buyer rejects", func(t *testing.T) {
+		wNot, sellerNot, buyerNot := equipmentWorld(2, 50)
+		entry := &PayLedgerEntry{ID: 7, ItemKind: "equipment_service", Qty: 1, BuyerID: buyerNot.ID}
+		if err := preflightWrightServiceEntry(wNot, buyerNot, sellerNot, entry); err == nil || !strings.Contains(err.Error(), "due for service") {
+			t.Fatalf("want the not-due rejection, got %v", err)
 		}
-		if got := wDry.VillageObjects["mill"].EquipmentUse; got != 150 {
-			t.Error("the preflight must not mutate the business")
+	})
+	t.Run("a hired non-keeper at the workshop rejects", func(t *testing.T) {
+		// The keeper-authority half of ActorIsWright (code_review, LLM-648): a hand
+		// assigned to the workshop must not sell the wright's work.
+		hand := &Actor{ID: "hand", DisplayName: "Hired Hand", WorkStructureID: "workshop", Inventory: map[ItemKind]int{}}
+		w.Actors[hand.ID] = hand
+		entry := &PayLedgerEntry{ID: 7, ItemKind: "equipment_service", Qty: 1, BuyerID: buyer.ID}
+		if err := preflightWrightServiceEntry(w, buyer, hand, entry); err == nil || !strings.Contains(err.Error(), "wright") {
+			t.Fatalf("want the keeper-authority rejection, got %v", err)
+		}
+	})
+	t.Run("equipment_service without service is a misconfigured catalog", func(t *testing.T) {
+		wBad, sellerBad, buyerBad := equipmentWorld(2, 150)
+		wBad.ItemKinds["equipment_service"].Capabilities = []string{CapabilityEquipmentService}
+		entry := &PayLedgerEntry{ID: 7, ItemKind: "equipment_service", Qty: 1, BuyerID: buyerBad.ID}
+		if err := preflightWrightServiceEntry(wBad, buyerBad, sellerBad, entry); err == nil || !strings.Contains(err.Error(), "misconfigured") {
+			t.Fatalf("want the misconfigured-catalog rejection, got %v", err)
 		}
 	})
 }

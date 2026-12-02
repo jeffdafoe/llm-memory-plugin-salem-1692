@@ -3,6 +3,7 @@ package perception
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 )
@@ -121,7 +122,31 @@ func peddlerAtWrightScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 }
 
 func wrightViewsPeddlerScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
-	return wrightPeddlerSnapshot(), wrightKeeperID, nil
+	snap := wrightPeddlerSnapshot()
+	// LLM-1092: the stone matters to his rounds only once a job needs it, so
+	// the keeper side carries a paid mill job (Joseph, across the village).
+	addPaidMillJob(snap, wrightKeeperID)
+	return snap, wrightKeeperID, nil
+}
+
+// addPaidMillJob gives a wright fixture Joseph's mill and an open
+// equipment-service order on it from the wright (LLM-1092).
+func addPaidMillJob(snap *sim.Snapshot, wrightID sim.ActorID) {
+	snap.Actors["joseph"] = &sim.ActorSnapshot{
+		Kind: sim.KindNPCShared, DisplayName: "Joseph Scott", Role: "miller", State: sim.StateIdle,
+		Pos: sim.TilePos{X: 10, Y: 10}, WorkStructureID: "mill", InsideStructureID: "mill",
+		Coins: 100, Needs: map[sim.NeedKey]int{},
+	}
+	snap.Structures["mill"] = plainStructure("mill", "The Mill")
+	snap.VillageObjects["mill"] = &sim.VillageObject{ID: "mill", Pos: sim.WorldPos{X: 80, Y: 80}, OwnerActorID: "joseph",
+		Tags: []string{sim.TagBusiness, sim.TagWholesaler}, EquipmentUse: 150}
+	snap.PublishedAt = wrightOrderPublished
+	created := wrightOrderPublished.Add(-time.Hour)
+	snap.Orders = map[sim.OrderID]*sim.Order{41: {
+		ID: 41, State: sim.OrderStateReady, BuyerID: "joseph", SellerID: wrightID,
+		Item: "equipment_service", Qty: 1, Amount: 10, ConsumerIDs: []sim.ActorID{"joseph"},
+		CreatedAt: created, ExpiresAt: created.Add(24 * time.Hour),
+	}}
 }
 
 // TestWrightPeddlerCuesCarryTheHandoff pins the load-bearing tokens beneath the

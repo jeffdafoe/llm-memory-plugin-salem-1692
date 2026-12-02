@@ -205,6 +205,11 @@ func hiredRepairBackstopEligible(w *World, a *Actor, now time.Time) (*VillageObj
 	if !StallRepairable(stall, w.Settings.StallWearRepairThreshold, w.Settings.StallWearDegradeThreshold) {
 		return nil, false
 	}
+	// LLM-1092: the repair is the wright's paid work in this window, and the
+	// repair tool refuses a hired hand — re-waking her to mend would only nag.
+	if repairReservedForWright(w, stall) {
+		return nil, false
+	}
 	// Must be AT the business to lift the hammer (the same co-location gate StartRepair
 	// enforces). An off-post hired worker is the return-to-post backstop's case, not
 	// this one — the two partition by location so they never double-fire.

@@ -99,6 +99,7 @@ const TESTS := [
     "_test_tavern_pack_guest_drinks_from_the_bar",
     "_test_tavern_bar_reopen",
     "_test_stall_keeper_mends",
+    "_test_wright_services_at_the_bench",
     "_test_pack_keeper_mends_by_stand_in",
     "_test_smithy_crew_leaves_off_to_mend",
     "_test_tavern_keeper_mends_and_serves",
@@ -3753,6 +3754,51 @@ func _chips_on(holder: Node2D) -> int:
         if child.get_script() == _panel.WorkChipsScript:
             n += 1
     return n
+
+
+## The drawn holder for villager `id`, or null.
+func _hit(id: String) -> Node2D:
+    for entry in _panel._hits:
+        if str(entry["id"]) == id and is_instance_valid(entry["holder"]):
+            return entry["holder"]
+    return null
+
+
+## LLM-1092: the wright's equipment job inside a stall is bench work — the
+## hammer (the smith motion) where he stands, the anvil ring and grit on its
+## strike frame — and he stands as before when the window closes.
+func _test_wright_services_at_the_bench() -> void:
+    _clear_people()
+    _place_stall()
+    _panel.close()
+    _panel.wares_hook = func(_s: String) -> Array: return []
+    _person("keeper", _farmer(), STALL, {"work_structure_id": STALL})
+    _person("wright", _farmer(), STALL, {})
+    _panel.open(STALL)
+    _listen()
+    var wright := _hit("wright")
+    _check("the wright is drawn inside", wright != null, true)
+    if wright == null:
+        _panel.close()
+        _done()
+        return
+    var spr: AnimatedSprite2D = _panel._sprite_of(wright)
+    var stood := spr.animation
+    var c: Node2D = _world.placed_npcs["wright"]
+    c.set_meta("source_activity_kind", "service")
+    c.set_meta("source_activity_object_id", STALL)
+    _panel._mend(0.01)
+    var side := "east" if wright.position.x >= float(_panel.room["size"].x) / 2.0 else "west"
+    _check("servicing: the hammer, to the nearer side", [wright.has_meta("mend"), spr.animation], [true, StringName(side + "_smith")])
+    spr.frame = _panel.SMITH_STRIKE_FRAME
+    _panel._mend(0.01)
+    _check("the strike: grit and the anvil ring", [_chips_on(wright), _knocks], [1, ["anvil_strike"]])
+    c.set_meta("source_activity_kind", "")
+    _panel._mend(0.01)
+    _check("done: standing as before", [wright.has_meta("mend"), spr.animation], [false, stood])
+    _panel.sound_hook = Callable()
+    _panel.close()
+    _done()
 
 
 ## LLM-780: a farmer-base keeper mending their stall swings the hatchet
