@@ -19,6 +19,6 @@ It is about 10 in the morning.
 You keep your trade at Lewis's Workshop (destination: workshop) — you can head back there whenever you wish.
 
 ## The wright's rounds
-The millstones at The Mill are long past due — they'll be feeling it in every batch — a fair walk southwest. Head there (move_to "The Mill") and offer Joseph Scott your work.
+The millstones at The Mill are long past due — they'll be feeling it in every batch — a fair walk southwest. Head there (move_to "The Mill") and offer Joseph Scott your work. The stone for the work would cost about 4 coins to buy — ask 10 coins or more.
 
 Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

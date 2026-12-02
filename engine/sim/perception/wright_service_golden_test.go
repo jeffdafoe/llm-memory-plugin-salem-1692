@@ -153,6 +153,10 @@ func wrightVillageBase(wear, use int) *sim.Snapshot {
 		Recipes: map[sim.ItemKind]*sim.ItemRecipe{
 			"equipment_service":    {WholesalePrice: 6, RetailPrice: 10},
 			sim.BusinessRepairKind: {WholesalePrice: 6, RetailPrice: 16},
+			sim.WhetstoneKind: {OutputItem: sim.WhetstoneKind, OutputQty: 1, RateQty: 1,
+				RatePerHours: 1, WholesalePrice: 2, RetailPrice: 4},
+			sim.NailItemKind: {OutputItem: sim.NailItemKind, OutputQty: 5, RateQty: 5,
+				RatePerHours: 1, WholesalePrice: 1, RetailPrice: 2},
 		},
 	}
 }
