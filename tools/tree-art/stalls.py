@@ -211,7 +211,7 @@ def roof(d, kind, rnd):
     if kind == "fancy":
         # Limewash in the eave's shade, framed by its timbers so it reads
         # as the gable's plaster, not a hole.
-        d.polygon(sc(g), fill=B.ramp(LIME, 0.12))
+        d.polygon(sc(g), fill=B.ramp(LIME, 0.3))
         mid = gp(UW, VD / 2, H)
         d.line(sc([mid, g[1]]), fill=B.ramp(wood, 0.3), width=width(0.7))
         d.line(sc([g[0], g[2]]), fill=B.ramp(wood, 0.3), width=width(0.8))

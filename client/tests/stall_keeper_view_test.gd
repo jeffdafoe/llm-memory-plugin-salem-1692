@@ -26,6 +26,7 @@ extends SceneTree
 const TESTS := [
     "_test_keeper_between_the_layers",
     "_test_back_layer_lifecycle",
+    "_test_fallback_skips_the_back_layer",
 ]
 
 const KINDS := ["wood", "tiled", "fancy"]
@@ -217,3 +218,17 @@ func _front_region_x(stall: Node2D) -> int:
         if c is Sprite2D and not c.is_queued_for_deletion():
             return int((c as Sprite2D).texture.region.position.x)
     return -1
+
+
+## Catalog.get_state's fallback for an unknown state never answers with a
+## back layer, even listed first (LLM-1118).
+func _test_fallback_skips_the_back_layer() -> void:
+    var catalog: Node = root.get_node("Catalog")
+    catalog.assets["back-first"] = {"states": [
+        {"state": "open-back", "tags": ["back_layer"]},
+        {"state": "open", "tags": ["occupied"]}]}
+    _check("fallback: not the back layer", catalog.get_state("back-first", "gone").get("state", ""), "open")
+    _check("fallback: the back layer by its own name", catalog.get_state("back-first", "open-back").get("state", ""), "open-back")
+    _check("fallback: the back layer for open", catalog.get_back_layer_state("back-first", "open").get("state", ""), "open-back")
+    catalog.assets.erase("back-first")
+    _done()

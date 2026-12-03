@@ -268,7 +268,7 @@ def back_wall(room, kind, x0, x1, top, bottom, door_x, rnd):
     # ring to lift it.
     room.rect(dx1 - 5.0, top + 12.0, dx1 + 1.2, top + 13.2, ramp(C.IRON, 0.25))
     room.rect(dx1 - 5.0, top + 12.0, dx1 + 1.2, top + 12.4, ramp(C.IRON, 0.65))
-    ring(room, dx1 - 4.4, top + 13.0, dx1 - 2.0, top + 15.8, ramp(C.IRON, 0.55), 0.5)
+    ring(room, dx1 - 3.6, top + 13.8, dx1 - 0.8, top + 16.8, ramp(C.IRON, 0.85), 0.55)
 
 
 def wall_shelf(room, kind, x0, x1, y, rnd, stock=True, keep_clear=()):

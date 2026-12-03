@@ -459,7 +459,8 @@ func soundAssetState(a *Asset) *AssetState {
 	var best *AssetState
 	for i := range a.States {
 		s := &a.States[i]
-		if stateHasTag(s, TagDamaged) {
+		// A back layer (LLM-1118) is never a state an object shows on its own.
+		if stateHasTag(s, TagDamaged) || stateHasTag(s, TagBackLayer) {
 			continue
 		}
 		if best == nil || s.ID < best.ID {

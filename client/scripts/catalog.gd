@@ -421,7 +421,12 @@ func get_state(asset_id: String, state: String = "") -> Variant:
         if s.get("state", "") == state:
             return s
 
-    # Fallback to first state
+    # Fallback to the first state that is not a back layer (LLM-1118: half a
+    # picture, drawn only under the keeper of the state it belongs to).
+    for s in states:
+        var tags = s.get("tags", [])
+        if not (tags is Array and tags.has(BACK_LAYER_TAG)):
+            return s
     return states[0]
 
 ## LLM-1118: the back layer drawn behind whoever stands inside a see-through
