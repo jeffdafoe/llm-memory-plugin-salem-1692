@@ -125,7 +125,7 @@ func startVillageSite(t *testing.T, nginx, upstream string) string {
 		fmt.Fprintf(&temp, "%s_temp_path %s/%s;\n", kind, dir, kind)
 	}
 	conf := filepath.Join(dir, "nginx.conf")
-	text := "daemon off;\npid " + dir + "/nginx.pid;\nevents {}\nhttp {\n" + temp.String() + site + "\n}\n"
+	text := "daemon off;\npid " + dir + "/nginx.pid;\nevents {}\nhttp {\naccess_log off;\n" + temp.String() + site + "\n}\n"
 	if err := os.WriteFile(conf, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
