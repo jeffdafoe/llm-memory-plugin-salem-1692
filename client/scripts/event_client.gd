@@ -620,6 +620,8 @@ func _on_object_moved(data: Dictionary) -> void:
     node.visible = false
     node.position = new_pos
     node.visible = true
+    # A stall's inside retakes its sort point from the new tile (LLM-1118).
+    world.sync_back_layer(node)
 
 func _on_object_owner_changed(data: Dictionary) -> void:
     if world == null:
@@ -724,6 +726,9 @@ func _on_object_state_changed(data: Dictionary) -> void:
 
     var new_sprite: Node2D = world._create_sprite_node(state_info, texture, anchor_x, anchor_y, world._asset_render_scale(asset), asset)
     node.add_child(new_sprite)
+    # A stall opening shows its inside behind the keeper; closing clears it
+    # (LLM-1118).
+    world.sync_back_layer(node)
 
     # State flipped — update the light to match. Lit states get a glow, unlit
     # states strip it. This also drives the day/night lamp cycle via the bulk

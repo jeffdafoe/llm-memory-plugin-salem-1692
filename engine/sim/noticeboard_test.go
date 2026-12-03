@@ -481,3 +481,57 @@ func (r *spokeRecorder) collect() []sim.Spoke {
 	defer r.mu.Unlock()
 	return append([]sim.Spoke(nil), r.events...)
 }
+
+// TestSetVillageObjectStateRefusesBackLayer (LLM-1118): a state tagged
+// back_layer is half a picture the client draws under a stall's keeper, so a
+// set-state to it is refused with no event, and the object keeps its state.
+func TestSetVillageObjectStateRefusesBackLayer(t *testing.T) {
+	repo, handles := mem.NewRepository()
+	handles.Assets.Seed(map[sim.AssetID]*sim.Asset{
+		"stall": {
+			ID:           "stall",
+			Category:     "structure",
+			DefaultState: "closed",
+			States: []sim.AssetState{
+				{ID: 25, State: "open", Tags: []string{sim.TagOccupied}},
+				{ID: 26, State: "closed", Tags: []string{"unoccupied"}},
+				{ID: 27, State: "open-back", Tags: []string{sim.TagBackLayer}},
+			},
+		},
+	})
+	handles.VillageObjects.Seed(map[sim.VillageObjectID]*sim.VillageObject{
+		"s1": {ID: "s1", AssetID: "stall", CurrentState: "closed", Pos: sim.WorldPos{X: 112, Y: 176}},
+	})
+	w, err := sim.LoadWorld(context.Background(), repo)
+	if err != nil {
+		t.Fatalf("LoadWorld: %v", err)
+	}
+	rec := &eventRecorder{}
+	w.Subscribe(sim.SubscriberFunc(rec.handle))
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		w.Run(ctx)
+		close(done)
+	}()
+	defer func() { cancel(); <-done }()
+
+	res, err := w.Send(sim.SetVillageObjectState("s1", "open-back"))
+	if err != nil {
+		t.Fatalf("SetVillageObjectState: %v", err)
+	}
+	if r := res.(sim.SetStateResult); r.Applied || r.Reason != "back_layer" {
+		t.Errorf("result = %+v, want Applied=false Reason=back_layer", r)
+	}
+	if got := rec.collect(); len(got) != 0 {
+		t.Errorf("emitted %d events on a refused back layer, want 0", len(got))
+	}
+	// The state it belongs to still applies.
+	res, err = w.Send(sim.SetVillageObjectState("s1", "open"))
+	if err != nil {
+		t.Fatalf("SetVillageObjectState open: %v", err)
+	}
+	if r := res.(sim.SetStateResult); !r.Applied {
+		t.Errorf("open: result = %+v, want applied", r)
+	}
+}

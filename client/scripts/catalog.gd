@@ -421,8 +421,33 @@ func get_state(asset_id: String, state: String = "") -> Variant:
         if s.get("state", "") == state:
             return s
 
-    # Fallback to first state
+    # Fallback to the first state that is not a back layer (LLM-1118: half a
+    # picture, drawn only under the keeper of the state it belongs to).
+    for s in states:
+        var tags = s.get("tags", [])
+        if not (tags is Array and tags.has(BACK_LAYER_TAG)):
+            return s
     return states[0]
+
+## LLM-1118: the back layer drawn behind whoever stands inside a see-through
+## structure showing `state` (world.sync_back_layer): the state named
+## state + BACK_LAYER_SUFFIX that carries BACK_LAYER_TAG, or null. Strict, with
+## no fallback (get_state falls back to the first state).
+const BACK_LAYER_TAG := "back_layer"
+const BACK_LAYER_SUFFIX := "-back"
+
+func get_back_layer_state(asset_id: String, state: String) -> Variant:
+    var asset = assets.get(asset_id)
+    if asset == null or state == "":
+        return null
+    var want: String = state + BACK_LAYER_SUFFIX
+    for s in asset.get("states", []):
+        if s.get("state", "") != want:
+            continue
+        var tags = s.get("tags", [])
+        if tags is Array and tags.has(BACK_LAYER_TAG):
+            return s
+    return null
 
 ## LLM-637: the first state of an asset carrying `tag` (asset_state_tag), or
 ## null. The tag, not the state name, is the engine's contract for role-bearing

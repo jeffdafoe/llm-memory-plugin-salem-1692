@@ -627,7 +627,7 @@ func (o *VillageObject) EffectiveLoiterOffset(catalogX, catalogY int) (int, int)
 // the world. The Reason field carries which.
 type SetStateResult struct {
 	Applied bool
-	Reason  string // "applied" | "superseded" | "already_at_target" | "not_found" | "unknown_domain"
+	Reason  string // "applied" | "superseded" | "already_at_target" | "not_found" | "unknown_domain" | "back_layer"
 }
 
 // SetVillageObjectState returns a Command that sets a village object's
@@ -649,6 +649,15 @@ func SetVillageObjectState(id VillageObjectID, newState string) Command {
 			}
 			if obj.CurrentState == newState {
 				return SetStateResult{Applied: false, Reason: "already_at_target"}, nil
+			}
+			// A back layer (LLM-1118) is half a picture the client draws
+			// under the keeper of the state it belongs to, never a state an
+			// object shows on its own: refuse it, so an admin or operator
+			// set-state cannot leave a stall drawn as its inside alone.
+			if asset := w.Assets[obj.AssetID]; asset != nil {
+				if st := asset.FindState(newState); st != nil && st.HasTag(TagBackLayer) {
+					return SetStateResult{Applied: false, Reason: "back_layer"}, nil
+				}
 			}
 			setVillageObjectStateInline(w, obj, newState)
 			return SetStateResult{Applied: true, Reason: "applied"}, nil
