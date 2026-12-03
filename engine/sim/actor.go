@@ -1878,6 +1878,10 @@ type ActorSnapshot struct {
 	// into live world state for a pure read.
 	LoginUsername string
 
+	// IsAdmin mirrors the live Actor's admin flag, so the HTTP surface can turn
+	// a caller without it away before a command runs (httpapi requireAdmin).
+	IsAdmin bool
+
 	// LastPCSeenAt mirrors the live Actor's presence stamp (nil for NPCs and for a
 	// PC no client has attached this session). Carried so read-path
 	// consumers can apply the same presence-staleness gate as the sim side

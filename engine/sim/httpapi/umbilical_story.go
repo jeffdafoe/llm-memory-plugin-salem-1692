@@ -126,7 +126,7 @@ func (s *Server) handleUmbilicalStoryReset(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusBadRequest, "actor_id is required")
 		return
 	}
-	auditUmbilical(user.Username, "story-reset", fmt.Sprintf("actor=%s", req.ActorID))
+	auditUmbilical(user.Username, "story-reset", fmt.Sprintf("actor=%q", req.ActorID))
 	res, err := s.world.SendContext(r.Context(), sim.ResetStory(sim.ActorID(req.ActorID), time.Now().UTC()))
 	if err != nil {
 		writeStoryOperatorError(w, "story/reset", req.ActorID, err)
@@ -188,7 +188,7 @@ func (s *Server) handleUmbilicalStoryStanding(w http.ResponseWriter, r *http.Req
 	if reason == "" {
 		reason = "operator"
 	}
-	auditUmbilical(user.Username, "story-standing", fmt.Sprintf("actor=%s delta=%d reason=%q", req.ActorID, req.Delta, reason))
+	auditUmbilical(user.Username, "story-standing", fmt.Sprintf("actor=%q delta=%d reason=%q", req.ActorID, req.Delta, reason))
 	res, err := s.world.SendContext(r.Context(), sim.AdjustStanding(sim.ActorID(req.ActorID), req.Delta, "umbilical: "+reason, time.Now().UTC()))
 	if err != nil {
 		writeStoryOperatorError(w, "story/standing", req.ActorID, err)
@@ -247,7 +247,7 @@ func (s *Server) handleUmbilicalStoryRankSet(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusServiceUnavailable, "rank editing is not wired on this deploy")
 		return
 	}
-	auditUmbilical(user.Username, "story-rank-set", fmt.Sprintf("id=%s at=%d", req.ID, req.At))
+	auditUmbilical(user.Username, "story-rank-set", fmt.Sprintf("id=%q at=%d", req.ID, req.At))
 	s.rankEditMu.Lock()
 	defer s.rankEditMu.Unlock()
 	current, err := s.standingRankWriter.LoadRanks(r.Context())
@@ -255,7 +255,7 @@ func (s *Server) handleUmbilicalStoryRankSet(w http.ResponseWriter, r *http.Requ
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return
 		}
-		log.Printf("umbilical story/rank/set: id=%s reading the ladder: %v", req.ID, err)
+		log.Printf("umbilical story/rank/set: id=%q reading the ladder: %v", req.ID, err)
 		writeError(w, http.StatusInternalServerError, "rank read failed")
 		return
 	}
@@ -274,7 +274,7 @@ func (s *Server) handleUmbilicalStoryRankSet(w http.ResponseWriter, r *http.Requ
 		case errors.Is(err, sim.ErrStandingRankUnknown):
 			writeError(w, http.StatusNotFound, err.Error())
 		default:
-			log.Printf("umbilical story/rank/set: id=%s: %v", req.ID, err)
+			log.Printf("umbilical story/rank/set: id=%q: %v", req.ID, err)
 			writeError(w, http.StatusInternalServerError, "rank write failed")
 		}
 		return
@@ -284,14 +284,14 @@ func (s *Server) handleUmbilicalStoryRankSet(w http.ResponseWriter, r *http.Requ
 	defer cancel()
 	raw, err := s.standingRankWriter.LoadRanks(ctx)
 	if err != nil {
-		log.Printf("umbilical story/rank/set: id=%s persisted but the read-back failed: %v", req.ID, err)
+		log.Printf("umbilical story/rank/set: id=%q persisted but the read-back failed: %v", req.ID, err)
 		writeError(w, http.StatusInternalServerError, "rank persisted but live update failed; applies on next load")
 		return
 	}
 	res, err := s.world.SendContext(ctx, sim.ReplaceStandingRanks(raw, time.Now().UTC()))
 	if err != nil {
 		// The durable write landed; the ladder picks it up on the next load.
-		log.Printf("umbilical story/rank/set: id=%s persisted but live update failed: %v", req.ID, err)
+		log.Printf("umbilical story/rank/set: id=%q persisted but live update failed: %v", req.ID, err)
 		writeError(w, http.StatusInternalServerError, "rank persisted but live update failed; applies on next load")
 		return
 	}
@@ -311,7 +311,7 @@ func writeStoryOperatorError(w http.ResponseWriter, route, actorID string, err e
 	case errors.Is(err, sim.ErrStoryNotPlayer):
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	default:
-		log.Printf("umbilical %s: actor=%s: %v", route, actorID, err)
+		log.Printf("umbilical %s: actor=%q: %v", route, actorID, err)
 		writeError(w, http.StatusInternalServerError, route+" failed")
 	}
 }

@@ -56,7 +56,7 @@ func (s *Server) handleUmbilicalProvisionWorker(w http.ResponseWriter, r *http.R
 	if agent == "" {
 		agent = sim.VendorAgentName
 	}
-	auditUmbilical(user.Username, "worker.provision", fmt.Sprintf("actor=%s agent=%s", req.ActorID, agent))
+	auditUmbilical(user.Username, "worker.provision", fmt.Sprintf("actor=%q agent=%q", req.ActorID, agent))
 
 	res, err := s.world.SendContext(r.Context(), sim.ProvisionWorker(sim.ActorID(req.ActorID), agent))
 	if err != nil {
@@ -121,7 +121,7 @@ func (s *Server) handleUmbilicalRetireWorker(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusBadRequest, "actor_id is required")
 		return
 	}
-	auditUmbilical(user.Username, "worker.retire", fmt.Sprintf("actor=%s to_decorative=%t", req.ActorID, req.ToDecorative))
+	auditUmbilical(user.Username, "worker.retire", fmt.Sprintf("actor=%q to_decorative=%t", req.ActorID, req.ToDecorative))
 
 	res, err := s.world.SendContext(r.Context(), sim.RetireWorker(sim.ActorID(req.ActorID), req.ToDecorative))
 	if err != nil {

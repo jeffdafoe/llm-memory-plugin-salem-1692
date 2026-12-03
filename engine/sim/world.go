@@ -3138,6 +3138,7 @@ func snapshotActor(a *Actor, atTick uint64, degeneracyEnabled bool) *ActorSnapsh
 		Role:                       a.Role,
 		LLMAgent:                   a.LLMAgent,
 		LoginUsername:              a.LoginUsername,
+		IsAdmin:                    a.IsAdmin,
 		LastPCSeenAt:               lastPCSeenAt,
 		InsideStructureID:          a.InsideStructureID,
 		InsideRoomID:               a.InsideRoomID,

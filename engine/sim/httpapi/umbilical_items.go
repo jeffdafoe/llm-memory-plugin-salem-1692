@@ -274,7 +274,7 @@ func (s *Server) handleUmbilicalItemSet(w http.ResponseWriter, r *http.Request) 
 	}
 
 	auditUmbilical(user.Username, "item.set",
-		fmt.Sprintf("name=%s category=%s sort=%d caps=%d", name, category, req.SortOrder, len(capabilities)))
+		fmt.Sprintf("name=%q category=%q sort=%d caps=%d", name, category, req.SortOrder, len(capabilities)))
 
 	def := sim.ItemKindDef{
 		Name:                  sim.ItemKind(name),
@@ -296,7 +296,7 @@ func (s *Server) handleUmbilicalItemSet(w http.ResponseWriter, r *http.Request) 
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return
 		}
-		log.Printf("umbilical item.set: name=%s: %v", def.Name, err)
+		log.Printf("umbilical item.set: name=%q: %v", def.Name, err)
 		writeError(w, http.StatusInternalServerError, "item write failed")
 		return
 	}
@@ -311,7 +311,7 @@ func (s *Server) handleUmbilicalItemSet(w http.ResponseWriter, r *http.Request) 
 		}
 		// The durable write already landed; the live catalog will catch up on the
 		// next reload. Don't imply nothing persisted.
-		log.Printf("umbilical item.set: name=%s persisted but live-catalog update failed: %v", def.Name, err)
+		log.Printf("umbilical item.set: name=%q persisted but live-catalog update failed: %v", def.Name, err)
 		writeError(w, http.StatusInternalServerError, "item persisted but live update failed; applies on next reload")
 		return
 	}

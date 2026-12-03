@@ -41,7 +41,7 @@ func (s *Server) handleUmbilicalNPCCreate(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	auditUmbilical(user.Username, "npc.create", fmt.Sprintf("sprite=%s pos=(%g,%g) name=%q", req.SpriteID, req.X, req.Y, req.Name))
+	auditUmbilical(user.Username, "npc.create", fmt.Sprintf("sprite=%q pos=(%g,%g) name=%q", req.SpriteID, req.X, req.Y, req.Name))
 
 	res, err := s.world.SendContext(r.Context(), sim.CreateNPC(req.Name, req.SpriteID, sim.WorldPos{X: req.X, Y: req.Y}, time.Now()))
 	if err != nil {

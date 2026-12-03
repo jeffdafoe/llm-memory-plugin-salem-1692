@@ -71,7 +71,7 @@ func (s *Server) handleUmbilicalClientTrigger(w http.ResponseWriter, r *http.Req
 	}
 
 	// Audit the attempt up front so a later rejection is still on the record.
-	auditUmbilical(user.Username, "client-trigger", fmt.Sprintf("actor=%s kind=%s", req.ActorID, req.Kind))
+	auditUmbilical(user.Username, "client-trigger", fmt.Sprintf("actor=%q kind=%q", req.ActorID, req.Kind))
 
 	res, err := s.world.SendContext(r.Context(), sim.SendClientTrigger(sim.ActorID(req.ActorID), req.Kind, detail, time.Now().UTC()))
 	if err != nil {
@@ -85,7 +85,7 @@ func (s *Server) handleUmbilicalClientTrigger(w http.ResponseWriter, r *http.Req
 		case errors.Is(err, sim.ErrUnknownClientTriggerKind), errors.Is(err, sim.ErrClientTriggerDetail):
 			writeError(w, http.StatusBadRequest, err.Error())
 		default:
-			log.Printf("umbilical client-trigger: actor=%s kind=%s: %v", req.ActorID, req.Kind, err)
+			log.Printf("umbilical client-trigger: actor=%q kind=%q: %v", req.ActorID, req.Kind, err)
 			writeError(w, http.StatusInternalServerError, "client-trigger failed")
 		}
 		return

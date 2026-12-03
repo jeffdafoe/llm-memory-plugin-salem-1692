@@ -88,8 +88,13 @@ func (s *Server) handlePCCreate(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "unknown sprite_id")
 			return
 		}
+		if errors.Is(err, sim.ErrSpriteNotForPlayers) {
+			writeError(w, http.StatusBadRequest, "sprite_id is not open to players")
+			return
+		}
 		// Uniqueness conflict, not malformed input (LLM-588): the character
-		// name is held by another driven actor. The existing PC (if any) is
+		// name is held by, or looks like, that of a villager, traveler, player or
+		// building (sim.playerNameTaken). The existing PC (if any) is
 		// untouched — the player keeps their character and picks another name.
 		// Same 409 posture as the admin rename (writeActorAdminError, LLM-580).
 		if errors.Is(err, sim.ErrDisplayNameTaken) {
@@ -98,7 +103,8 @@ func (s *Server) handlePCCreate(w http.ResponseWriter, r *http.Request) {
 		}
 		// Reachable despite the pre-checks above: the command's validation is
 		// stricter than hasInvalidControlChar (a display name is a single-line
-		// label, so \t \n \r are refused too — see sim.containsControlChar).
+		// label, so \t \n \r are refused too — see sim.containsControlChar —
+		// and a player's is in Latin letters, see sim.playerNameSpelled).
 		if errors.Is(err, sim.ErrInvalidDisplayName) {
 			writeError(w, http.StatusBadRequest, "invalid character_name")
 			return

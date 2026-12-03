@@ -216,7 +216,7 @@ func TestUmbilicalClientTrigger_EmitsEvent(t *testing.T) {
 	if len(rec.events) != 1 || rec.events[0].Login != "alice" || string(rec.events[0].Detail) != `{"x":2}` {
 		t.Errorf("emitted = %+v, want one ClientTrigger for alice with detail {\"x\":2}", rec.events)
 	}
-	if !strings.Contains(logs.String(), `umbilical AUDIT: operator="op" action="client-trigger" actor=bram kind=treeline_figure`) {
+	if !strings.Contains(logs.String(), `umbilical AUDIT: operator="op" action="client-trigger" actor="bram" kind="treeline_figure"`) {
 		t.Errorf("no audit line; log = %q", logs.String())
 	}
 

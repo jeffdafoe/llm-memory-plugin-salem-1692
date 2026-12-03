@@ -199,7 +199,7 @@ func (s *Server) handleUmbilicalRecipeSet(w http.ResponseWriter, r *http.Request
 	}
 
 	auditUmbilical(user.Username, "recipe.set",
-		fmt.Sprintf("output=%s output_qty=%d rate=%d/%dh inputs=%d boosts=%d states=%d speeds=%d", req.OutputItem, req.OutputQty, req.RateQty, req.RatePerHours, len(inputs), len(boostInputs), len(boostState), len(speedInputs)))
+		fmt.Sprintf("output=%q output_qty=%d rate=%d/%dh inputs=%d boosts=%d states=%d speeds=%d", req.OutputItem, req.OutputQty, req.RateQty, req.RatePerHours, len(inputs), len(boostInputs), len(boostState), len(speedInputs)))
 
 	requested := sim.ItemRecipe{
 		OutputItem:     sim.ItemKind(req.OutputItem),
@@ -239,7 +239,7 @@ func (s *Server) handleUmbilicalRecipeSet(w http.ResponseWriter, r *http.Request
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return
 		}
-		log.Printf("umbilical recipe.set: output=%s: %v", recipe.OutputItem, err)
+		log.Printf("umbilical recipe.set: output=%q: %v", recipe.OutputItem, err)
 		writeError(w, http.StatusInternalServerError, "recipe write failed")
 		return
 	}
@@ -251,7 +251,7 @@ func (s *Server) handleUmbilicalRecipeSet(w http.ResponseWriter, r *http.Request
 		}
 		// The durable write already landed; the live catalog will catch up on the
 		// next reload. Don't imply nothing persisted.
-		log.Printf("umbilical recipe.set: output=%s persisted but live-catalog update failed: %v", recipe.OutputItem, err)
+		log.Printf("umbilical recipe.set: output=%q persisted but live-catalog update failed: %v", recipe.OutputItem, err)
 		writeError(w, http.StatusInternalServerError, "recipe persisted but live update failed; applies on next reload")
 		return
 	}

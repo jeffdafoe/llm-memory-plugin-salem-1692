@@ -128,7 +128,8 @@ func (s *Server) withErrorCapture(next http.Handler) http.Handler {
 				Path:   r.URL.Path,
 				Status: rec.status,
 			})
-			log.Printf("httpapi: %d %s %s", rec.status, r.Method, r.URL.Path)
+			// %q, not %s: the path comes from anyone, before any login check.
+			log.Printf("httpapi: %d %s %q", rec.status, r.Method, r.URL.Path)
 		}
 	})
 }

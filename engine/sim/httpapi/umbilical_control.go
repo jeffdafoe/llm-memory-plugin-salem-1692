@@ -46,6 +46,9 @@ const maxUmbilicalBodyBytes = 4 << 10 // 4 KiB
 // is out-of-band, accountable, and greppable in journald; a durable audit table
 // can be added later if the umbilical graduates from a debug tool to a standing
 // ops surface.
+//
+// detail is written as it is, so a caller quotes every request value it puts in
+// there (%q): the log is the only record of operator actions.
 func auditUmbilical(operator, action, detail string) {
 	log.Printf("umbilical AUDIT: operator=%q action=%q %s", operator, action, detail)
 }
@@ -126,7 +129,7 @@ func (s *Server) handleUmbilicalNudge(w http.ResponseWriter, r *http.Request) {
 
 	// Build the warrant reason: a bare admin force-tick by default, or a
 	// directive-bearing impulse reason when the operator supplied a message.
-	detail := "actor=" + req.ActorID
+	detail := fmt.Sprintf("actor=%q", req.ActorID)
 	reason := sim.WarrantReason(sim.BasicWarrantReason{K: sim.WarrantKindAdmin})
 	directive := req.Message != ""
 	if directive {
@@ -188,7 +191,7 @@ func (s *Server) handleUmbilicalPhase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditUmbilical(user.Username, "phase", "to="+req.Phase)
+	auditUmbilical(user.Username, "phase", fmt.Sprintf("to=%q", req.Phase))
 
 	res, err := s.world.SendContext(r.Context(), sim.ApplyPhaseTransition(phase, true))
 	if err != nil {
@@ -341,7 +344,7 @@ func (s *Server) handleUmbilicalSettle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditUmbilical(user.Username, "settle", "actor="+req.ActorID)
+	auditUmbilical(user.Username, "settle", fmt.Sprintf("actor=%q", req.ActorID))
 
 	res, err := s.world.SendContext(r.Context(), sim.Command{Fn: func(world *sim.World) (any, error) {
 		a, ok := world.Actors[sim.ActorID(req.ActorID)]
@@ -399,7 +402,7 @@ func (s *Server) handleUmbilicalRotate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditUmbilical(user.Username, "rotate", "tag="+req.Tag)
+	auditUmbilical(user.Username, "rotate", fmt.Sprintf("tag=%q", req.Tag))
 
 	inputs := sim.RotationTickInputs{
 		Now:  time.Now().UTC(),
@@ -461,7 +464,7 @@ func (s *Server) handleUmbilicalNeedThreshold(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	auditUmbilical(user.Username, "settings.need-threshold", fmt.Sprintf("need=%s value=%d", req.Need, req.Value))
+	auditUmbilical(user.Username, "settings.need-threshold", fmt.Sprintf("need=%q value=%d", req.Need, req.Value))
 
 	res, err := s.world.SendContext(r.Context(), sim.Command{Fn: func(world *sim.World) (any, error) {
 		key := sim.NeedKey(req.Need)
@@ -551,7 +554,7 @@ func (s *Server) handleUmbilicalGrant(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Audit the attempt up front so a later rejection is still on the record.
-	auditUmbilical(user.Username, "grant", fmt.Sprintf("actor=%s coins=%+d items=%d", req.ActorID, req.Coins, len(req.Items)))
+	auditUmbilical(user.Username, "grant", fmt.Sprintf("actor=%q coins=%+d items=%d", req.ActorID, req.Coins, len(req.Items)))
 
 	res, err := s.world.SendContext(r.Context(), sim.AdjustActorHoldings(sim.ActorID(req.ActorID), req.Coins, deltas))
 	if err != nil {
@@ -647,7 +650,7 @@ func (s *Server) handleUmbilicalSetNeeds(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	target := "actor=" + req.ActorID
+	target := fmt.Sprintf("actor=%q", req.ActorID)
 	if req.All {
 		target = "all"
 	}
@@ -809,7 +812,7 @@ func (s *Server) handleUmbilicalSetPosition(w http.ResponseWriter, r *http.Reque
 	}
 
 	// Audit the attempt up front so a later rejection is still on the record.
-	auditUmbilical(user.Username, "set-position", fmt.Sprintf("actor=%s to=(%d,%d)", req.ActorID, *req.X, *req.Y))
+	auditUmbilical(user.Username, "set-position", fmt.Sprintf("actor=%q to=(%d,%d)", req.ActorID, *req.X, *req.Y))
 
 	res, err := s.world.SendContext(r.Context(), sim.SetActorPosition(
 		sim.ActorID(req.ActorID), sim.Position{X: *req.X, Y: *req.Y}, time.Now()))
@@ -826,7 +829,7 @@ func (s *Server) handleUmbilicalSetPosition(w http.ResponseWriter, r *http.Reque
 			// Anything else is an internal command failure (e.g. walk-grid
 			// construction), not a correctable request — don't leak the
 			// internal error text to the wire.
-			log.Printf("umbilical set-position: actor=%s to=(%d,%d): %v", req.ActorID, *req.X, *req.Y, err)
+			log.Printf("umbilical set-position: actor=%q to=(%d,%d): %v", req.ActorID, *req.X, *req.Y, err)
 			writeError(w, http.StatusInternalServerError, "set-position failed")
 		}
 		return
@@ -900,7 +903,7 @@ func (s *Server) handleUmbilicalRoute(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Audit the attempt up front so a later rejection is still on the record.
-	auditUmbilical(user.Username, "route", fmt.Sprintf("attr=%s start=%v", req.Attr, req.Start))
+	auditUmbilical(user.Username, "route", fmt.Sprintf("attr=%q start=%v", req.Attr, req.Start))
 
 	res, err := s.world.SendContext(r.Context(), s.routeForcer(req.Attr, req.Start))
 	if err != nil {

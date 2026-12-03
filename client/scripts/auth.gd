@@ -15,6 +15,16 @@ var can_edit: bool = false
 # API base URL
 var api_base: String = ""
 
+# How long to wait before the login check is tried again (LLM-1154). The wait
+# doubles after each failure, up to the longest, and starts over with the next
+# login.
+const VERIFY_RETRY_FIRST_SECONDS := 2.0
+const VERIFY_RETRY_LONGEST_SECONDS := 60.0
+# Gives up on an answer that never comes, so that the retry can start. The
+# engine itself may wait 15 seconds for llm-memory.
+const VERIFY_TIMEOUT_SECONDS := 30.0
+var _verify_retry_seconds := VERIFY_RETRY_FIRST_SECONDS
+
 func _ready() -> void:
     if OS.has_feature("web"):
         api_base = JavaScriptBridge.eval("window.location.origin", true)
@@ -69,45 +79,77 @@ func _on_login_response(result: int, response_code: int, headers: PackedStringAr
 
     session_token = json["session_token"]
     _save_token(session_token)
+    _verify_retry_seconds = VERIFY_RETRY_FIRST_SECONDS
 
     # Now verify the token to get user info
     _verify_token()
 
-## Verify the stored token by calling the Go engine's /api/me endpoint.
+## Verify the stored token by calling the engine's /pc/me endpoint.
 func _verify_token() -> void:
     var http = HTTPRequest.new()
     http.accept_gzip = false
+    http.timeout = VERIFY_TIMEOUT_SECONDS
     add_child(http)
 
-    http.request_completed.connect(_on_verify_response.bind(http))
-    var headers = ["Authorization: Bearer " + session_token]
+    var token := session_token
+    http.request_completed.connect(func(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray):
+        http.queue_free()
+        _on_verify_response(result, response_code, body, token)
+    )
+    var headers = ["Authorization: Bearer " + token]
     # v2 has no GET /api/me; the PC bootstrap read POST /api/village/pc/me is
     # the authenticated identity check. A 200 means the token is valid and in
     # the salem realm; the body carries login_username + can_edit.
-    http.request(api_base + "/api/village/pc/me", headers, HTTPClient.METHOD_POST, "")
+    var err = http.request(api_base + "/api/village/pc/me", headers, HTTPClient.METHOD_POST, "")
+    if err != OK:
+        # The request did not start, so request_completed will not fire.
+        http.queue_free()
+        _retry_verify(token)
 
-func _on_verify_response(result: int, response_code: int, headers: PackedStringArray, body: PackedByteArray, http: HTTPRequest) -> void:
-    http.queue_free()
+## token is the one that was checked. The player can log in or out while the
+## answer is on its way; then it is about a token that is no longer ours.
+func _on_verify_response(result: int, response_code: int, body: PackedByteArray, token: String) -> void:
+    if token != session_token:
+        return
 
-    if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
-        # Token invalid or expired — clear it
+    # 401: the token is invalid or expired. 403: the login is good, but the
+    # account is not a member of this village. Both need another login.
+    if result == HTTPRequest.RESULT_SUCCESS and (response_code == 401 or response_code == 403):
         session_token = ""
         _clear_token()
         authenticated = false
+        _verify_retry_seconds = VERIFY_RETRY_FIRST_SECONDS
         auth_ready.emit()
         return
 
-    var json = JSON.parse_string(body.get_string_from_utf8())
-    if json == null:
-        authenticated = false
-        auth_ready.emit()
+    var json = null
+    if result == HTTPRequest.RESULT_SUCCESS and response_code == 200:
+        json = JSON.parse_string(body.get_string_from_utf8())
+    # login_username is in every answer of the engine. Without it the 200 came
+    # from something in between.
+    var login = null
+    if json is Dictionary:
+        login = json.get("login_username")
+    if not login is String or login == "":
+        # No answer about the token: the engine is restarting, or the server is
+        # busy. The login is kept, and auth_ready waits for a real answer.
+        _retry_verify(token)
         return
 
     authenticated = true
-    username = json.get("login_username", "")
+    username = login
     can_edit = json.get("can_edit", false)
+    _verify_retry_seconds = VERIFY_RETRY_FIRST_SECONDS
     auth_ready.emit()
     logged_in.emit()
+
+func _retry_verify(token: String) -> void:
+    var wait := _verify_retry_seconds
+    _verify_retry_seconds = minf(wait * 2.0, VERIFY_RETRY_LONGEST_SECONDS)
+    get_tree().create_timer(wait).timeout.connect(func():
+        if token == session_token:
+            _verify_token()
+    )
 
 ## Log out — clear token and state.
 func logout() -> void:

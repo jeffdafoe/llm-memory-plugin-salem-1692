@@ -561,6 +561,38 @@ func adminCommand(username string, action func(*sim.World) (any, error)) sim.Com
 	}
 }
 
+// requireAdmin wraps an admin route in requireAuth and turns a caller without an
+// admin actor away from the published snapshot, with the same 403 adminCommand
+// gives. Every command republishes the world, refused ones too, so a refusal
+// must not need one (LLM-1155). adminCommand stays the authority: it reads live
+// state, and the snapshot can be one command old.
+func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
+	return s.requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		user := userFromContext(r.Context())
+		if user == nil {
+			writeAuthError(w, "invalid")
+			return
+		}
+		if !publishedAdmin(s.world.Published(), user.Username) {
+			writeError(w, http.StatusForbidden, errAdminForbidden.Error())
+			return
+		}
+		next(w, r)
+	})
+}
+
+func publishedAdmin(snap *sim.Snapshot, loginUsername string) bool {
+	if snap == nil || loginUsername == "" {
+		return false
+	}
+	for _, a := range snap.Actors {
+		if a != nil && a.IsAdmin && a.LoginUsername == loginUsername {
+			return true
+		}
+	}
+	return false
+}
+
 // adminPhaseRequest is the POST /api/village/admin/phase body: the phase to
 // force the world into. Forcing to the current phase is allowed (idempotent —
 // sim.ApplyPhaseTransition still emits PhaseApplied with From == To).

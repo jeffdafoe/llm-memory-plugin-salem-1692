@@ -90,6 +90,36 @@ func TestSpawn_PasserCarriesHisCalling(t *testing.T) {
 	}
 }
 
+// TestSpawn_ArrivesWhenAPlayerHoldsHisName: a player named before LLM-1150 can
+// have a traveler's full name. The traveler still comes, and under a name of his
+// own, because the database allows one driven actor per name.
+func TestSpawn_ArrivesWhenAPlayerHoldsHisName(t *testing.T) {
+	vw := newVisitorWorld()
+	vw.seedTavern(t)
+	w, cancel := vw.load(t)
+	defer cancel()
+	taken := map[string]bool{}
+	withWorld(t, w, func(world *sim.World) {
+		for _, p := range sim.VisitorPersonas() {
+			if p.Class != sim.VisitorClassPasser {
+				continue
+			}
+			name := p.Name + " the " + p.Archetype
+			taken[name] = true
+			id := sim.ActorID("pc-" + string(p.ID))
+			world.Actors[id] = &sim.Actor{ID: id, DisplayName: name, Kind: sim.KindPC, LoginUsername: string(id)}
+		}
+		world.Settings.VisitorPasserSpawnChancePermille = 1000
+		world.Settings.VisitorMaxConcurrent = 2
+	})
+	if _, err := w.Send(sim.TickVisitorCascade(sim.VisitorTickInputs{Now: visitorSpawnDaytime, Rand: rand.New(rand.NewSource(1))})); err != nil {
+		t.Fatalf("TickVisitorCascade: %v", err)
+	}
+	if got := spawnedVisitor(t, w).DisplayName; taken[got] {
+		t.Errorf("the traveler arrived as %q, a name a player has", got)
+	}
+}
+
 // TestSpawn_LinksTheNamesReturnerRow: a fresh spawn of a name that has a returner
 // row is that man's visit — linked, visit counted, schedule cleared, disposition
 // kept — and no second row appears.

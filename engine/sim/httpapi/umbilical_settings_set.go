@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -89,7 +90,7 @@ func (s *Server) handleUmbilicalSettingSet(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusBadRequest, "key is required")
 		return
 	}
-	auditUmbilical(user.Username, "settings.set", req.Key)
+	auditUmbilical(user.Username, "settings.set", fmt.Sprintf("key=%q", req.Key))
 
 	res, err := s.world.SendContext(r.Context(), sim.Command{Fn: func(world *sim.World) (any, error) {
 		spec, err := sim.ApplySetting(&world.Settings, req.Key, req.Value)

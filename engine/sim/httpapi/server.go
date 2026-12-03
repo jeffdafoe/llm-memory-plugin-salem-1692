@@ -408,7 +408,7 @@ func (s *Server) Handler() http.Handler {
 	// in-world stock rollup, admin-gated. Revives the v1 ZBBS-114 catalog.
 	// Separate from the lean route above so the hot Pay-modal
 	// path doesn't pay for the all-actor inventory scan.
-	mux.HandleFunc("GET /api/village/items/catalog", s.requireAuth(s.handleItemCatalog))
+	mux.HandleFunc("GET /api/village/items/catalog", s.requireAdmin(s.handleItemCatalog))
 	// Static editor allowlists (vocabulary the editor's tag dropdowns render).
 	// Hardcoded reference data — no World map, no DB; see catalog_tags.go.
 	mux.HandleFunc("GET /api/village/object-tags", s.requireAuth(s.handleObjectTags))
@@ -416,17 +416,17 @@ func (s *Server) Handler() http.Handler {
 	// Asset-geometry editor writes (LLM-263) — the editor's draggable door /
 	// footprint / stand markers PATCH these on release; each is admin-gated
 	// (adminCommand) inside the handler and persists via the injected
-	// AssetGeometryWriter. See asset_write_handlers.go. requireAuth first (valid
-	// salem session), then the in-world admin gate.
-	mux.HandleFunc("PATCH /api/assets/{id}/door", s.requireAuth(s.handleAssetSetDoor))
-	mux.HandleFunc("PATCH /api/assets/{id}/footprint", s.requireAuth(s.handleAssetSetFootprint))
-	mux.HandleFunc("PATCH /api/assets/{id}/stand", s.requireAuth(s.handleAssetSetStand))
+	// AssetGeometryWriter. See asset_write_handlers.go. requireAdmin first (valid
+	// salem session, admin actor), then the in-world admin gate.
+	mux.HandleFunc("PATCH /api/assets/{id}/door", s.requireAdmin(s.handleAssetSetDoor))
+	mux.HandleFunc("PATCH /api/assets/{id}/footprint", s.requireAdmin(s.handleAssetSetFootprint))
+	mux.HandleFunc("PATCH /api/assets/{id}/stand", s.requireAdmin(s.handleAssetSetStand))
 	// Asset render-flag + state-tag editor writes (LLM-516/517), same admin gate and
 	// injected-writer path as the geometry trio above. visible-when-inside backs the
 	// editor's dropdown; the states/{state}/tags pair backs the asset-popup tag chips.
-	mux.HandleFunc("PATCH /api/assets/{id}/visible-when-inside", s.requireAuth(s.handleAssetSetVisibleWhenInside))
-	mux.HandleFunc("POST /api/assets/{id}/states/{state}/tags", s.requireAuth(s.handleAssetAddStateTag))
-	mux.HandleFunc("DELETE /api/assets/{id}/states/{state}/tags/{tag}", s.requireAuth(s.handleAssetRemoveStateTag))
+	mux.HandleFunc("PATCH /api/assets/{id}/visible-when-inside", s.requireAdmin(s.handleAssetSetVisibleWhenInside))
+	mux.HandleFunc("POST /api/assets/{id}/states/{state}/tags", s.requireAdmin(s.handleAssetAddStateTag))
+	mux.HandleFunc("DELETE /api/assets/{id}/states/{state}/tags/{tag}", s.requireAdmin(s.handleAssetRemoveStateTag))
 	// Client-reported error feed (clientlog.go). Authed write; records browser-
 	// runtime failures the engine/nginx can't see into a pull-only ring surfaced
 	// via the umbilical. Untrusted — kept separate from the server-observed ring.
@@ -475,10 +475,10 @@ func (s *Server) Handler() http.Handler {
 	// LLM-892: the player closed a story popup.
 	mux.HandleFunc("POST /api/village/pc/story/seen", s.playerAction(s.handlePCStorySeen))
 	// Admin world-config read (ZBBS-WORK-363) — the config panel's populate
-	// fetch. Admin-only despite being a GET: requireAuth + an in-command
+	// fetch. Admin-only despite being a GET: requireAdmin + an in-command
 	// IsAdmin gate (adminCommand inside handleConfig), so it stays off the
 	// public /world poll and reads live settings. See config_handlers.go.
-	mux.HandleFunc("GET /api/village/config", s.requireAuth(s.handleConfig))
+	mux.HandleFunc("GET /api/village/config", s.requireAdmin(s.handleConfig))
 	// Village-activity feed for the talk panel's admin-only Village tab
 	// (ZBBS-WORK-399). requireOperator (plugins/administer) rather than the
 	// in-command IsAdmin gate: it's a snapshot read that never touches the
@@ -486,49 +486,49 @@ func (s *Server) Handler() http.Handler {
 	// mirrors — the flag the client uses to show the tab. See
 	// village_activity.go.
 	mux.HandleFunc("GET /api/village/activity/recent", s.requireOperator(s.handleVillageActivity))
-	// Admin write routes — requireAuth PLUS an in-command admin gate (the
+	// Admin write routes — requireAdmin PLUS an in-command admin gate (the
 	// caller's actor must have admin = true; see adminCommand in
 	// write_handlers.go). Distinct from pc/* whose ownership is structural.
-	mux.HandleFunc("POST /api/village/admin/phase", s.requireAuth(s.handleAdminPhase))
+	mux.HandleFunc("POST /api/village/admin/phase", s.requireAdmin(s.handleAdminPhase))
 	// World-config write routes (ZBBS-WORK-363) — the config panel's saves.
 	// Mutate the runtime-tunable WorldSettings subset; durability rides the
 	// checkpoint, live updates ride the WS hub. See config_handlers.go.
-	mux.HandleFunc("POST /api/village/admin/zoom-settings", s.requireAuth(s.handleAdminZoomSettings))
-	mux.HandleFunc("POST /api/village/admin/agent-ticks", s.requireAuth(s.handleAdminAgentTicks))
-	mux.HandleFunc("POST /api/village/admin/force-rotate", s.requireAuth(s.handleAdminForceRotate))
-	mux.HandleFunc("POST /api/village/admin/object/create", s.requireAuth(s.handleAdminObjectCreate))
-	mux.HandleFunc("POST /api/village/admin/object/move", s.requireAuth(s.handleAdminObjectMove))
-	mux.HandleFunc("POST /api/village/admin/object/delete", s.requireAuth(s.handleAdminObjectDelete))
+	mux.HandleFunc("POST /api/village/admin/zoom-settings", s.requireAdmin(s.handleAdminZoomSettings))
+	mux.HandleFunc("POST /api/village/admin/agent-ticks", s.requireAdmin(s.handleAdminAgentTicks))
+	mux.HandleFunc("POST /api/village/admin/force-rotate", s.requireAdmin(s.handleAdminForceRotate))
+	mux.HandleFunc("POST /api/village/admin/object/create", s.requireAdmin(s.handleAdminObjectCreate))
+	mux.HandleFunc("POST /api/village/admin/object/move", s.requireAdmin(s.handleAdminObjectMove))
+	mux.HandleFunc("POST /api/village/admin/object/delete", s.requireAdmin(s.handleAdminObjectDelete))
 	// LLM-637: fence runs — drag-to-fence lines and pens (fence_handlers.go).
-	mux.HandleFunc("POST /api/village/admin/fence/place", s.requireAuth(s.handleAdminFencePlace))
-	mux.HandleFunc("POST /api/village/admin/fence/delete", s.requireAuth(s.handleAdminFenceDelete))
-	mux.HandleFunc("POST /api/village/admin/object/set-state", s.requireAuth(s.handleAdminObjectSetState))
-	mux.HandleFunc("POST /api/village/admin/object/set-owner", s.requireAuth(s.handleAdminObjectSetOwner))
-	mux.HandleFunc("POST /api/village/admin/object/set-loiter-offset", s.requireAuth(s.handleAdminObjectSetLoiterOffset))
-	mux.HandleFunc("POST /api/village/admin/object/set-entry-policy", s.requireAuth(s.handleAdminObjectSetEntryPolicy))
-	mux.HandleFunc("POST /api/village/admin/object/set-display-name", s.requireAuth(s.handleAdminObjectSetDisplayName))
-	mux.HandleFunc("POST /api/village/admin/object/add-tag", s.requireAuth(s.handleAdminObjectAddTag))
-	mux.HandleFunc("POST /api/village/admin/object/remove-tag", s.requireAuth(s.handleAdminObjectRemoveTag))
-	mux.HandleFunc("POST /api/village/admin/object/set-refresh", s.requireAuth(s.handleAdminObjectSetRefresh))
-	mux.HandleFunc("POST /api/village/admin/object/promote-to-structure", s.requireAuth(s.handleAdminObjectPromoteToStructure))
+	mux.HandleFunc("POST /api/village/admin/fence/place", s.requireAdmin(s.handleAdminFencePlace))
+	mux.HandleFunc("POST /api/village/admin/fence/delete", s.requireAdmin(s.handleAdminFenceDelete))
+	mux.HandleFunc("POST /api/village/admin/object/set-state", s.requireAdmin(s.handleAdminObjectSetState))
+	mux.HandleFunc("POST /api/village/admin/object/set-owner", s.requireAdmin(s.handleAdminObjectSetOwner))
+	mux.HandleFunc("POST /api/village/admin/object/set-loiter-offset", s.requireAdmin(s.handleAdminObjectSetLoiterOffset))
+	mux.HandleFunc("POST /api/village/admin/object/set-entry-policy", s.requireAdmin(s.handleAdminObjectSetEntryPolicy))
+	mux.HandleFunc("POST /api/village/admin/object/set-display-name", s.requireAdmin(s.handleAdminObjectSetDisplayName))
+	mux.HandleFunc("POST /api/village/admin/object/add-tag", s.requireAdmin(s.handleAdminObjectAddTag))
+	mux.HandleFunc("POST /api/village/admin/object/remove-tag", s.requireAdmin(s.handleAdminObjectRemoveTag))
+	mux.HandleFunc("POST /api/village/admin/object/set-refresh", s.requireAdmin(s.handleAdminObjectSetRefresh))
+	mux.HandleFunc("POST /api/village/admin/object/promote-to-structure", s.requireAdmin(s.handleAdminObjectPromoteToStructure))
 	// Asset-level refresh-default template (LLM-363) — the default copied onto new
 	// placements of the asset. The asset-level sibling of object/set-refresh.
-	mux.HandleFunc("POST /api/village/admin/asset/set-refresh-default", s.requireAuth(s.handleAdminAssetSetRefreshDefault))
+	mux.HandleFunc("POST /api/village/admin/asset/set-refresh-default", s.requireAdmin(s.handleAdminAssetSetRefreshDefault))
 	// NPC editor write routes (ZBBS-HOME-309) — author/edit NPC metadata; the
 	// write half of AgentDTO's read surface. Same admin gate as object/*.
-	mux.HandleFunc("POST /api/village/admin/npc/set-display-name", s.requireAuth(s.handleAdminNPCSetDisplayName))
-	mux.HandleFunc("POST /api/village/admin/npc/set-agent", s.requireAuth(s.handleAdminNPCSetAgent))
-	mux.HandleFunc("POST /api/village/admin/npc/set-home-structure", s.requireAuth(s.handleAdminNPCSetHomeStructure))
-	mux.HandleFunc("POST /api/village/admin/npc/set-work-structure", s.requireAuth(s.handleAdminNPCSetWorkStructure))
-	mux.HandleFunc("POST /api/village/admin/npc/set-schedule", s.requireAuth(s.handleAdminNPCSetSchedule))
-	mux.HandleFunc("POST /api/village/admin/npc/add-attribute", s.requireAuth(s.handleAdminNPCAddAttribute))
-	mux.HandleFunc("POST /api/village/admin/npc/remove-attribute", s.requireAuth(s.handleAdminNPCRemoveAttribute))
-	mux.HandleFunc("POST /api/village/admin/npc/create", s.requireAuth(s.handleAdminNPCCreate))
-	mux.HandleFunc("POST /api/village/admin/npc/delete", s.requireAuth(s.handleAdminNPCDelete))
-	mux.HandleFunc("POST /api/village/admin/npc/set-sprite", s.requireAuth(s.handleAdminNPCSetSprite))
-	mux.HandleFunc("POST /api/village/admin/npc/outfit", s.requireAuth(s.handleAdminNPCOutfit))
-	mux.HandleFunc("POST /api/village/admin/npc/inventory", s.requireAuth(s.handleAdminNPCInventory))
-	mux.HandleFunc("POST /api/village/admin/npc/set-inventory", s.requireAuth(s.handleAdminNPCSetInventory))
+	mux.HandleFunc("POST /api/village/admin/npc/set-display-name", s.requireAdmin(s.handleAdminNPCSetDisplayName))
+	mux.HandleFunc("POST /api/village/admin/npc/set-agent", s.requireAdmin(s.handleAdminNPCSetAgent))
+	mux.HandleFunc("POST /api/village/admin/npc/set-home-structure", s.requireAdmin(s.handleAdminNPCSetHomeStructure))
+	mux.HandleFunc("POST /api/village/admin/npc/set-work-structure", s.requireAdmin(s.handleAdminNPCSetWorkStructure))
+	mux.HandleFunc("POST /api/village/admin/npc/set-schedule", s.requireAdmin(s.handleAdminNPCSetSchedule))
+	mux.HandleFunc("POST /api/village/admin/npc/add-attribute", s.requireAdmin(s.handleAdminNPCAddAttribute))
+	mux.HandleFunc("POST /api/village/admin/npc/remove-attribute", s.requireAdmin(s.handleAdminNPCRemoveAttribute))
+	mux.HandleFunc("POST /api/village/admin/npc/create", s.requireAdmin(s.handleAdminNPCCreate))
+	mux.HandleFunc("POST /api/village/admin/npc/delete", s.requireAdmin(s.handleAdminNPCDelete))
+	mux.HandleFunc("POST /api/village/admin/npc/set-sprite", s.requireAdmin(s.handleAdminNPCSetSprite))
+	mux.HandleFunc("POST /api/village/admin/npc/outfit", s.requireAdmin(s.handleAdminNPCOutfit))
+	mux.HandleFunc("POST /api/village/admin/npc/inventory", s.requireAdmin(s.handleAdminNPCInventory))
+	mux.HandleFunc("POST /api/village/admin/npc/set-inventory", s.requireAdmin(s.handleAdminNPCSetInventory))
 	if s.hub != nil {
 		mux.HandleFunc("GET /api/village/events", s.handleEvents)
 	}
