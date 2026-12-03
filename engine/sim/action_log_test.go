@@ -2,6 +2,7 @@ package sim_test
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -380,7 +381,7 @@ func TestCompactActionLog_OrderingTolerant(t *testing.T) {
 }
 
 // --- TestSnapshot_ActionLogClonedAndIsolated ------------------------
-// republish clones the action log into Snapshot.ActionLog;
+// republish shares the action log with Snapshot.ActionLog;
 // post-republish mutations to World.ActionLog don't bleed into the
 // previously-published snapshot.
 func TestSnapshot_ActionLogClonedAndIsolated(t *testing.T) {
@@ -426,7 +427,7 @@ func TestSnapshot_ActionLogClonedAndIsolated(t *testing.T) {
 }
 
 // --- TestSnapshot_ActionLogEmptyIsNil -------------------------------
-// CloneActionLog returns nil for empty input — snapshot field
+// publishedActionLog returns nil for empty input — snapshot field
 // matches.
 func TestSnapshot_ActionLogEmptyIsNil(t *testing.T) {
 	w, cancel := buildActionLogWorld(t)
@@ -438,5 +439,88 @@ func TestSnapshot_ActionLogEmptyIsNil(t *testing.T) {
 	}
 	if snap.ActionLog != nil {
 		t.Errorf("snap.ActionLog = %v, want nil on empty world", snap.ActionLog)
+	}
+}
+
+// A full log is cut back below its size limit, and only the actor that filled
+// it loses entries.
+func TestAppendActionLogEntry_SizeLimit(t *testing.T) {
+	w, cancel := buildActionLogWorld(t)
+	defer cancel()
+
+	at := time.Now().UTC()
+	add := func(world *sim.World, actor sim.ActorID, text string) {
+		entry := sim.ActionLogEntry{ActorID: actor, OccurredAt: at, ActionType: sim.ActionTypeSpoke, Text: text}
+		if _, err := sim.AppendActionLogEntry(entry).Fn(world); err != nil {
+			t.Errorf("append: %v", err)
+		}
+	}
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		for i := 0; i < 500; i++ {
+			add(world, "hannah", "quiet")
+		}
+		for i := 0; i < 2*sim.MaxActionLogEntries; i++ {
+			add(world, "loud", "flood")
+			if len(world.ActionLog) > sim.MaxActionLogEntries {
+				return nil, fmt.Errorf("log length %d is over the limit", len(world.ActionLog))
+			}
+		}
+		add(world, "loud", "newest")
+		return nil, nil
+	}}); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+
+	log := readActionLog(t, w)
+	quiet := 0
+	for i, e := range log {
+		if e.ActorID == "hannah" {
+			quiet++
+		}
+		if i > 0 && e.Seq <= log[i-1].Seq {
+			t.Fatalf("entry %d is out of order", i)
+		}
+	}
+	if quiet != 500 {
+		t.Errorf("quiet actor kept %d entries, want all 500", quiet)
+	}
+	if last := log[len(log)-1]; last.Text != "newest" {
+		t.Errorf("last entry = %q, want the newest", last.Text)
+	}
+}
+
+// A published snapshot shares the log's storage, so publishing costs the same
+// for a long log as for a short one, and a later trim does not change it.
+func TestSnapshot_ActionLogSharedNotCopied(t *testing.T) {
+	w, cancel := buildActionLogWorld(t)
+	defer cancel()
+
+	noop := sim.Command{Fn: func(*sim.World) (any, error) { return nil, nil }}
+	fill := func(n int) {
+		if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+			for i := 0; i < n; i++ {
+				entry := sim.ActionLogEntry{ActorID: "a", OccurredAt: time.Now().UTC(), ActionType: sim.ActionTypeSpoke, Text: "x"}
+				if _, err := sim.AppendActionLogEntry(entry).Fn(world); err != nil {
+					return nil, err
+				}
+			}
+			return nil, nil
+		}}); err != nil {
+			t.Fatalf("Send: %v", err)
+		}
+	}
+
+	fill(sim.MaxActionLogEntries)
+	before := w.Published()
+	if _, err := w.Send(noop); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	if &before.ActionLog[0] != &w.Published().ActionLog[0] {
+		t.Error("a command copied the action log")
+	}
+
+	fill(1) // trims
+	if len(before.ActionLog) != sim.MaxActionLogEntries || before.ActionLog[0].Seq != 1 {
+		t.Errorf("the trim changed a published snapshot: len %d, first seq %d", len(before.ActionLog), before.ActionLog[0].Seq)
 	}
 }

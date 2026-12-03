@@ -63,6 +63,10 @@ type Server struct {
 	// → both answer 503. Wired by SetClientEventStore whenever pg is present.
 	clientEvents       ClientEventStore
 	clientEventLimiter *clientLogRateLimiter
+	// pcActionLimiter and pcSpeechLimiter cap each player's actions (LLM-1149,
+	// pc_limits.go).
+	pcActionLimiter *clientLogRateLimiter
+	pcSpeechLimiter *clientLogRateLimiter
 	// routeForcer backs the operator-gated POST /umbilical/route control route.
 	// It returns a sim.Command that dispatches a schedule-driven NPC route
 	// (crier / washerwoman) immediately, bypassing the schedule-window gate. Held
@@ -143,6 +147,8 @@ func NewServer(w *sim.World, auth Authenticator) *Server {
 		clientLog:          newClientErrorRing(0),
 		clientLogLimiter:   newClientLogRateLimiter(clientLogRateMax, clientLogRateWindow),
 		clientEventLimiter: newClientLogRateLimiter(clientEventRateMax, clientEventRateWindow),
+		pcActionLimiter:    newClientLogRateLimiter(pcActionRateMax, pcRateWindow),
+		pcSpeechLimiter:    newClientLogRateLimiter(pcSpeechRateMax, pcRateWindow),
 		turnsClient:        &http.Client{Timeout: turnsUpstreamTimeout},
 	}
 }
@@ -437,36 +443,37 @@ func (s *Server) Handler() http.Handler {
 	// The goods on a stall's shelf for the stall window (LLM-753) — pure
 	// snapshot read; see pc_stall.go.
 	mux.HandleFunc("GET /api/village/pc/stall", s.requireAuth(s.handlePCStall))
-	// Write routes — same requireAuth gate; the mutation runs through the
-	// world command channel (see write_handlers.go).
-	mux.HandleFunc("POST /api/village/pc/move", s.requireAuth(s.handlePCMove))
-	mux.HandleFunc("POST /api/village/pc/move_inside", s.requireAuth(s.handlePCMoveInside)) // LLM-768
-	mux.HandleFunc("POST /api/village/pc/go_room", s.requireAuth(s.handlePCGoRoom))         // LLM-801
-	mux.HandleFunc("POST /api/village/pc/knock", s.requireAuth(s.handlePCKnock))            // LLM-785
-	mux.HandleFunc("POST /api/village/pc/leave-note", s.requireAuth(s.handlePCLeaveNote))   // LLM-19
-	mux.HandleFunc("POST /api/village/pc/item/use", s.requireAuth(s.handlePCItemUse))       // LLM-800
-	mux.HandleFunc("POST /api/village/pc/speak", s.requireAuth(s.handlePCSpeak))
-	mux.HandleFunc("POST /api/village/pc/pay", s.requireAuth(s.handlePCPay))
-	mux.HandleFunc("POST /api/village/pc/give", s.requireAuth(s.handlePCGive)) // LLM-725
-	mux.HandleFunc("POST /api/village/pc/create", s.requireAuth(s.handlePCCreate))
-	mux.HandleFunc("POST /api/village/pc/wardrobe", s.requireAuth(s.handlePCWardrobe))
-	mux.HandleFunc("POST /api/village/pc/outfit", s.requireAuth(s.handlePCOutfit))
-	mux.HandleFunc("POST /api/village/pc/sleep", s.requireAuth(s.handlePCSleep))
-	mux.HandleFunc("POST /api/village/pc/wake", s.requireAuth(s.handlePCWake))
-	mux.HandleFunc("POST /api/village/pc/attend", s.requireAuth(s.handlePCAttend))     // LLM-466: candle-prompt ack
-	mux.HandleFunc("POST /api/village/pc/gather", s.requireAuth(s.handlePCGather))     // ZBBS-WORK-328
-	mux.HandleFunc("POST /api/village/pc/feed", s.requireAuth(s.handlePCFeed))         // LLM-797
-	mux.HandleFunc("POST /api/village/pc/outhouse", s.requireAuth(s.handlePCOuthouse)) // LLM-806
+	// Write routes — the same requireAuth gate plus a per-player rate limit
+	// (pc_limits.go); the mutation runs through the world command channel (see
+	// write_handlers.go).
+	mux.HandleFunc("POST /api/village/pc/move", s.playerAction(s.handlePCMove))
+	mux.HandleFunc("POST /api/village/pc/move_inside", s.playerAction(s.handlePCMoveInside)) // LLM-768
+	mux.HandleFunc("POST /api/village/pc/go_room", s.playerAction(s.handlePCGoRoom))         // LLM-801
+	mux.HandleFunc("POST /api/village/pc/knock", s.playerAction(s.handlePCKnock))            // LLM-785
+	mux.HandleFunc("POST /api/village/pc/leave-note", s.playerAction(s.handlePCLeaveNote))   // LLM-19
+	mux.HandleFunc("POST /api/village/pc/item/use", s.playerAction(s.handlePCItemUse))       // LLM-800
+	mux.HandleFunc("POST /api/village/pc/speak", s.playerSpeech(s.handlePCSpeak))
+	mux.HandleFunc("POST /api/village/pc/pay", s.playerAction(s.handlePCPay))
+	mux.HandleFunc("POST /api/village/pc/give", s.playerAction(s.handlePCGive)) // LLM-725
+	mux.HandleFunc("POST /api/village/pc/create", s.playerAction(s.handlePCCreate))
+	mux.HandleFunc("POST /api/village/pc/wardrobe", s.playerAction(s.handlePCWardrobe))
+	mux.HandleFunc("POST /api/village/pc/outfit", s.playerAction(s.handlePCOutfit))
+	mux.HandleFunc("POST /api/village/pc/sleep", s.playerAction(s.handlePCSleep))
+	mux.HandleFunc("POST /api/village/pc/wake", s.playerAction(s.handlePCWake))
+	mux.HandleFunc("POST /api/village/pc/attend", s.playerAction(s.handlePCAttend))     // LLM-466: candle-prompt ack
+	mux.HandleFunc("POST /api/village/pc/gather", s.playerAction(s.handlePCGather))     // ZBBS-WORK-328
+	mux.HandleFunc("POST /api/village/pc/feed", s.playerAction(s.handlePCFeed))         // LLM-797
+	mux.HandleFunc("POST /api/village/pc/outhouse", s.playerAction(s.handlePCOuthouse)) // LLM-806
 	// The town's repair work for players (LLM-690) — see pc_repair.go.
-	mux.HandleFunc("GET /api/village/pc/repair/offer", s.requireAuth(s.handlePCRepairOffer))
-	mux.HandleFunc("POST /api/village/pc/repair/start", s.requireAuth(s.handlePCRepairStart))
-	mux.HandleFunc("POST /api/village/pc/repair/step", s.requireAuth(s.handlePCRepairStep))
+	mux.HandleFunc("GET /api/village/pc/repair/offer", s.playerAction(s.handlePCRepairOffer))
+	mux.HandleFunc("POST /api/village/pc/repair/start", s.playerAction(s.handlePCRepairStart))
+	mux.HandleFunc("POST /api/village/pc/repair/step", s.playerAction(s.handlePCRepairStep))
 	// LLM-798: the player's camp — pitch / strike the tent, light the fire.
-	mux.HandleFunc("POST /api/village/pc/camp/pitch", s.requireAuth(s.handlePCCampPitch))
-	mux.HandleFunc("POST /api/village/pc/camp/strike", s.requireAuth(s.handlePCCampStrike))
-	mux.HandleFunc("POST /api/village/pc/camp/light", s.requireAuth(s.handlePCCampLight))
+	mux.HandleFunc("POST /api/village/pc/camp/pitch", s.playerAction(s.handlePCCampPitch))
+	mux.HandleFunc("POST /api/village/pc/camp/strike", s.playerAction(s.handlePCCampStrike))
+	mux.HandleFunc("POST /api/village/pc/camp/light", s.playerAction(s.handlePCCampLight))
 	// LLM-892: the player closed a story popup.
-	mux.HandleFunc("POST /api/village/pc/story/seen", s.requireAuth(s.handlePCStorySeen))
+	mux.HandleFunc("POST /api/village/pc/story/seen", s.playerAction(s.handlePCStorySeen))
 	// Admin world-config read (ZBBS-WORK-363) — the config panel's populate
 	// fetch. Admin-only despite being a GET: requireAuth + an in-command
 	// IsAdmin gate (adminCommand inside handleConfig), so it stays off the
