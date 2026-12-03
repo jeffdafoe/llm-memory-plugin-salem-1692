@@ -2873,6 +2873,7 @@ func _place_object(data: Dictionary) -> void:
         # Default 0 keeps the previous y-sort behavior for everything else.
         container.z_index = asset_z_index
         objects_node.add_child(container)
+        sync_back_layer(container)
 
     placed_objects[obj_id] = container
     # An unread door note (LLM-19) pins a paper to the door; live changes ride
@@ -2940,6 +2941,83 @@ func _build_sprite_node(state_info: Dictionary, texture: AtlasTexture, anchor_x:
             -texture.region.size.y * render_scale * anchor_y
         )
         return sprite
+
+## LLM-1118: a see-through structure's back layer. A market stall's keeper is
+## drawn between two pictures of the booth: its inside (floor, back wall,
+## shelves and stock), the state "<state>-back" tagged back_layer, and its
+## front (counters, posts, roof), the state on show. The container draws the
+## front at the anchor; the back is a node of its own in the same y-sorted
+## layer, sorting half a tile in front of the stand tile's centre (between it
+## and the door row behind). So the keeper on the stand tile is drawn over
+## the back and under the front, and a villager on the door row or further
+## back is drawn under both. It assumes the placement sits on its anchor
+## tile's centre, as migration LLM-968h snaps every stall.
+##
+## The back follows the container through a RemoteTransform2D child, so every
+## path that moves the container moves it too, and it is freed when the
+## container leaves the tree. Called on placement and on every state change:
+## a state without a back layer (a closed stall) clears it.
+func sync_back_layer(container: Node2D) -> void:
+    _free_back_layer(container)
+    var follow: Node = container.get_node_or_null(BACK_LAYER_FOLLOW)
+    if follow != null:
+        # Out of the tree now, so the next follower can take its name.
+        container.remove_child(follow)
+        follow.queue_free()
+    # Only root placements: an overlay rides its parent's container.
+    if objects_node == null or container.get_parent() != objects_node:
+        return
+    var asset_id: String = container.get_meta("asset_id", "")
+    var back_info = Catalog.get_back_layer_state(asset_id, str(container.get_meta("current_state", "")))
+    if back_info == null:
+        return
+    var texture: AtlasTexture = Catalog.get_sprite_texture(back_info)
+    if texture == null:
+        return
+    var asset: Dictionary = Catalog.assets.get(asset_id, {})
+    var anchor_x: float = asset.get("anchorX", asset.get("anchor_x", 0.5))
+    var anchor_y: float = asset.get("anchorY", asset.get("anchor_y", 0.85))
+    var sort_y: float = _back_layer_sort_offset(asset)
+    var back := Node2D.new()
+    back.set_meta("back_layer_of", container.get_meta("object_id", null))
+    back.z_index = container.z_index
+    back.position = container.position + Vector2(0.0, sort_y)
+    # No snow: the inside is under the roof.
+    var sprite: Node2D = _build_sprite_node(back_info, texture, anchor_x, anchor_y, _asset_render_scale(asset))
+    # The node sorts at sort_y; the art still lines up with the front's.
+    sprite.position.y -= sort_y
+    back.add_child(sprite)
+    objects_node.add_child(back)
+    container.set_meta("back_layer", back)
+    var follower := RemoteTransform2D.new()
+    follower.name = BACK_LAYER_FOLLOW
+    follower.position = Vector2(0.0, sort_y)
+    follower.update_rotation = false
+    follower.update_scale = false
+    container.add_child(follower)
+    follower.remote_path = follower.get_path_to(back)
+    if not container.has_meta("back_layer_hooked"):
+        container.set_meta("back_layer_hooked", true)
+        container.tree_exiting.connect(_free_back_layer.bind(container))
+
+const BACK_LAYER_FOLLOW := "BackLayerFollow"
+
+## Where the back layer sorts, world px from the anchor: half a tile in front
+## of the stand tile's centre (the anchor's row when there is no stand tile).
+func _back_layer_sort_offset(asset: Dictionary) -> float:
+    var sy = asset.get("stand_offset_y", null)
+    var stand: float = float(sy) * 32.0 if sy != null else 0.0
+    return stand - 16.0
+
+## A null default to get_meta still logs an error for a missing key, so
+## has_meta first.
+func _free_back_layer(container: Node2D) -> void:
+    if not container.has_meta("back_layer"):
+        return
+    var back = container.get_meta("back_layer")
+    if is_instance_valid(back):
+        back.queue_free()
+    container.remove_meta("back_layer")
 
 ## Attach an overlay asset to a placed parent object (from the editor).
 ## The overlay renders as a child node at the parent's slot offset.

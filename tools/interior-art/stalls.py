@@ -28,8 +28,10 @@ stall's counter, the Inn's desk, the Tavern's bar), so it has a density of
 its own, not a room's.
 
 The close-up is the inside of the booths the map draws (tools/tree-art/
-stalls.py), seen from the customers' side: an open booth with no back wall,
-so the market shows through its back under the eave; the roof's underside
+stalls.py), seen from the customers' side: the booth's back wall behind the
+keeper, its door in the keeper's column, shelved with stock on the plain
+stall (LLM-1118: it showed the market through an open back before, and the
+house and fence there read as a stable and paddock); the roof's underside
 across the top (riven boards on Wood, cedar shingles on Tiled and Fancy);
 the booth's own timber (grey-brown oak, brown oak, dressed pine); the
 counter's front in that timber, or Spanish brown on the Fancy stall;
@@ -113,11 +115,9 @@ FIRE = SMITHY["fire"]
 BELLOWS_AT = (SMITHY["bellows_art"]["x"], SMITHY["bellows_art"]["y"])
 C.set_density(DENSITY)
 
-# Trodden earth and the grass at the market's edges; the far side of the
-# market seen through the booth's open back.
+# Trodden earth and the grass at the market's edges.
 EARTH = ["241a12", "34281c", "463626", "5a4630", "6e583c", "846c4a", "9a825c", "b09a70"]
 GRASS = ["222c16", "30401e", "425628", "566c32", "6c823e", "86984e"]
-HAZE = ["4c4a3e", "666252", "807a66", "9a947c", "b4ae94"]
 WATER = ["1e2a2c", "2e4044", "46585a", "6a7c78"]
 # The Fancy stall's counter front: the booth's Spanish brown (red ochre)
 # seen in the booth's shade, earthier.
@@ -135,7 +135,7 @@ def roof_of(kind):
 
 
 def scene_palette(kind):
-    return (wood_of(kind) + roof_of(kind) + OCHRE + BOOTH.LIME + EARTH + GRASS + HAZE + WATER + C.STONE
+    return (wood_of(kind) + roof_of(kind) + OCHRE + BOOTH.LIME + EARTH + GRASS + WATER + C.STONE
             + C.MORTAR + C.SOOT + C.IRON + C.FIRE + C.STRAW + C.HERB + C.LINEN + C.REDWARE + C.PEWTER + C.OAK
             + C.TIMBER + C.MADDER + C.INDIGO)
 
@@ -222,46 +222,101 @@ def fieldstone(room, x0, y0, x1, y1, rnd, tone=0.42, size=(3.5, 6.5)):
         y = t0
 
 
-def market_beyond(room, x0, x1, top, bottom, rnd):
-    """The market through the booth's open back, kept quieter than the
-    keeper and the goods: the clapboard flank of a house across the lane in
-    the haze, one door and two shuttered windows; a split-rail fence of a
-    few wide posts and grass before it; the lane coming up to the booth."""
-    house_bot = top + 13
-    room.rect(x0, top, x1, house_bot, ramp(HAZE, 0.34))
-    y = top + 0.6
-    while y < house_bot - 2.0:
-        room.rect(x0, y, x1, y + 0.4, ramp(HAZE, 0.46))
-        room.rect(x0, y + 1.8, x1, y + 2.2, ramp(HAZE, 0.24))
-        y += 2.2
-    room.rect(x0, house_bot - 1.4, x1, house_bot, ramp(HAZE, 0.18))
-    # One door and two windows, spread along the house, each a plain
-    # dark shape in a light frame.
-    w = x1 - x0
-    door = x0 + w * 0.62
-    room.rect(door - 0.8, top + 1.2, door + 7.8, house_bot - 1.4, ramp(HAZE, 0.56))
-    room.rect(door, top + 2.0, door + 7.0, house_bot - 1.4, ramp(HAZE, 0.1))
-    room.rect(door + 3.3, top + 2.0, door + 3.7, house_bot - 1.4, ramp(HAZE, 0.2))
-    for wx in (x0 + w * 0.2, x0 + w * 0.86):
-        room.rect(wx - 0.8, top + 2.2, wx + 8.8, top + 9.0, ramp(HAZE, 0.56))
-        room.rect(wx, top + 3.0, wx + 8.0, top + 8.2, ramp(HAZE, 0.08))
-        room.rect(wx + 3.8, top + 3.0, wx + 4.2, top + 8.2, ramp(HAZE, 0.3))
-        room.rect(wx + 9.2, top + 2.2, wx + 13.0, top + 9.0, ramp(HAZE, 0.4))
-    # Grass at its foot, the fence, the lane.
-    gy = house_bot
-    room.rect(x0, gy, x1, gy + 6, ramp(GRASS, 0.42))
-    room.speckle(x0, gy, x1, gy + 6, (x1 - x0), GRASS, (0.3, 0.55), rnd, (0.4, 0.9))
-    for k, ry in enumerate((gy + 1.0, gy + 3.4)):
-        room.rect(x0, ry, x1, ry + 1.0, ramp(HAZE, 0.3))
-        room.rect(x0, ry, x1, ry + 0.35, ramp(HAZE, 0.5))
-    for sx in range(int(x0) + 6, int(x1), 16):
-        room.rect(sx, gy - 1.0, sx + 1.6, gy + 6.0, ramp(HAZE, 0.22))
-        room.rect(sx, gy - 1.0, sx + 0.5, gy + 6.0, ramp(HAZE, 0.42))
-    ey = gy + 6
-    for y in range(int(ey * 4), int(bottom * 4)):
-        yy = y / 4
-        room.rect(x0, yy, x1, yy + 0.25, ramp(EARTH, 0.7 - 0.08 * (yy - ey) / max(1, bottom - ey)))
-    room.speckle(x0, ey, x1, bottom, (x1 - x0) * (bottom - ey) / 8, EARTH, (0.6, 0.78), rnd)
+def back_wall(room, kind, x0, x1, top, bottom, door_x, rnd):
+    """The booth's back wall behind the keeper, in the roof's shade (the
+    map's booth has it too, tools/tree-art/stalls.py): upright boards with
+    their seams and a knot or two, a girt across them; the back door the
+    keeper comes in by, centred on door_x: planks in a frame, two strap
+    hinges, a latch."""
+    wood = wood_of(kind)
+    dressed = kind == "fancy"
+    room.rect(x0, top, x1, bottom, ramp(wood, 0.12))
+    x = x0 - rnd.uniform(0, 4)
+    while x < x1:
+        bw = 5.5 if dressed else rnd.uniform(4.5, 6.5)
+        t = 0.3 + rnd.uniform(-0.05, 0.05)
+        room.rect(x + 0.35, top, x + bw, bottom, ramp(wood, t))
+        for _ in range(3):
+            gx = rnd.uniform(x + 0.8, x + bw - 0.6)
+            gy = rnd.uniform(top, bottom - 6)
+            room.rect(gx, gy, gx + 0.25, gy + rnd.uniform(3, 9), ramp(wood, t - 0.08))
+        if not dressed and rnd.random() < 0.3:
+            ky = rnd.uniform(top + 3, bottom - 3)
+            room.ellipse(x + bw / 2 - 0.7, ky - 0.9, x + bw / 2 + 0.7, ky + 0.9, ramp(wood, 0.08))
+        room.rect(x, top, x + 0.35, bottom, ramp(wood, 0.04))
+        x += bw
+    beam(room, x0, top + 11.0, x1, top + 12.6, wood, 0.34, rnd, dressed)
+    # The door: its frame, then the planks, hinges and latch.
+    dx0, dx1, dtop = door_x - 7.5, door_x + 7.5, top + 2.0
+    room.rect(dx0 - 1.6, dtop - 1.6, dx1 + 1.6, bottom, ramp(wood, 0.04))
+    beam(room, dx0 - 1.4, dtop - 1.6, dx1 + 1.4, dtop, wood, 0.4, rnd, dressed)
+    for px in (dx0 - 1.4, dx1):
+        beam(room, px, dtop, px + 1.4, bottom, wood, 0.4, rnd, dressed)
+    for k in range(3):
+        a, b = dx0 + k * 5.0, dx0 + (k + 1) * 5.0
+        t = 0.36 + rnd.uniform(-0.04, 0.04)
+        room.rect(a, dtop, b, bottom, ramp(wood, t))
+        room.rect(a, dtop, a + 0.35, bottom, ramp(wood, 0.1))
+        room.rect(a + 0.35, dtop, a + 0.8, bottom, ramp(wood, t + 0.1))
+    for hy in (dtop + 4.0, bottom - 6.0):
+        room.rect(dx0, hy, dx0 + 9.0, hy + 1.0, ramp(C.IRON, 0.22))
+        room.rect(dx0, hy, dx0 + 9.0, hy + 0.35, ramp(C.IRON, 0.45))
+        room.ellipse(dx0 + 8.2, hy - 0.2, dx0 + 9.6, hy + 1.2, ramp(C.IRON, 0.22))
+    room.rect(dx1 - 3.4, top + 12.0, dx1 - 0.6, top + 12.8, ramp(C.IRON, 0.4))
+    room.rect(dx1 - 1.2, top + 11.0, dx1 - 0.4, top + 13.6, ramp(C.IRON, 0.3))
+
+
+def wall_shelf(room, kind, x0, x1, y, rnd, stock=True, keep_clear=()):
+    """A shelf on the back wall at y (its top), the stock on it: crocks of
+    redware, grey stoneware jugs, green bottles, a cheese, loaves, a folded
+    cloth. keep_clear: (x0, x1) spans left bare for something hung in front."""
+    wood = wood_of(kind)
+    dressed = kind == "fancy"
+    room.rect(x0 + 0.6, y + 1.6, x1 - 0.6, y + 2.6, ramp(wood, 0.04))
+    beam(room, x0, y, x1, y + 1.6, wood, 0.56, rnd, dressed)
+    for bx in (x0 + 2.0, x1 - 3.4):
+        room.poly([(bx, y + 1.6), (bx + 1.4, y + 1.6), (bx + 1.4, y + 4.4)], ramp(wood, 0.28))
+    if not stock:
+        return
+    x = x0 + 1.2
+    while x < x1 - 3.0:
+        if any(a - 2 <= x <= b for a, b in keep_clear):
+            x += 1.0
+            continue
+        pick = rnd.choice(["crock", "jug", "bottle", "cheese", "loaf", "cloth", "crock"])
+        if pick == "crock":
+            w, h = rnd.uniform(3.4, 4.6), rnd.uniform(3.6, 4.8)
+            room.d.rounded_rectangle((x * C.S, (y - h) * C.S, (x + w) * C.S, y * C.S), radius=int(0.9 * C.S),
+                                     fill=ramp(C.REDWARE, 0.48))
+            room.rect(x + 0.5, y - h, x + 1.2, y - 0.4, ramp(C.REDWARE, 0.8))
+            room.rect(x + 0.4, y - h - 0.6, x + w - 0.4, y - h + 0.3, ramp(C.REDWARE, 0.3))
+        elif pick == "jug":
+            w, h = 3.4, 5.6
+            room.d.rounded_rectangle((x * C.S, (y - h + 1.2) * C.S, (x + w) * C.S, y * C.S), radius=int(1.2 * C.S),
+                                     fill=ramp(C.PEWTER, 0.5))
+            room.rect(x + 1.0, y - h, x + w - 1.0, y - h + 1.4, ramp(C.PEWTER, 0.42))
+            room.rect(x + 0.5, y - h + 2.4, x + w - 0.5, y - h + 3.0, ramp(C.INDIGO, 0.5))
+            room.rect(x + 0.5, y - h + 1.6, x + 1.1, y - 0.6, ramp(C.PEWTER, 0.8))
+        elif pick == "bottle":
+            w, h = 2.0, 6.0
+            room.rect(x, y - h + 2.0, x + w, y, ramp(C.GLASS, 0.3))
+            room.rect(x + 0.6, y - h, x + w - 0.6, y - h + 2.0, ramp(C.GLASS, 0.3))
+            room.rect(x + 0.3, y - h + 2.4, x + 0.7, y - 0.6, ramp(C.GLASS, 0.75))
+        elif pick == "cheese":
+            w = 5.0
+            room.ellipse(x, y - 3.4, x + w, y, ramp(C.STRAW, 0.62))
+            room.ellipse(x, y - 3.4, x + w, y - 1.8, ramp(C.STRAW, 0.85))
+        elif pick == "loaf":
+            w = 4.6
+            room.ellipse(x, y - 2.8, x + w, y + 0.2, ramp(C.OAK, 0.66))
+            room.line([(x + 1.2, y - 2.0), (x + 3.4, y - 2.0)], ramp(C.OAK, 0.9), 0.3)
+        else:
+            w = 5.4
+            col = rnd.choice((C.LINEN, C.MADDER, C.INDIGO))
+            for k in range(3):
+                room.rect(x, y - 1.2 - k * 1.2, x + w, y - k * 1.2, ramp(col, 0.4 + 0.12 * k))
+            room.rect(x, y - 3.6, x + w, y - 3.2, ramp(col, 0.85))
+        x += w + rnd.uniform(0.6, 1.6)
 
 
 def roof_underside(room, kind, x0, x1, rnd):
@@ -494,15 +549,17 @@ def counter_shadow(room, x0, x1, y):
     room.shadow(x0 + 2, y - 1, x1 + 4, y + 4, 170)
 
 
-def booth(kind, w, seed, sell_from=0, rails=True):
+def booth(kind, w, seed, door_x, sell_from=0, rails=True):
     """The plain stall's backdrop, `w` wide, its selling side (the counter,
-    the floor piles) from x `sell_from`; returns the canvas so a trade can
-    dress it before the shrink. Under the roof is in shade, deepest at the
-    back of the booth's floor; the market beyond and the ground in front of
-    the counter are in daylight."""
+    the floor piles) from x `sell_from`, the back door behind the keeper at
+    door_x; returns the canvas so a trade can dress it before the shrink.
+    Under the roof is in shade, deepest at the back of the booth's floor;
+    the ground in front of the counter is in daylight. rails: the back rail
+    the pegs hang from runs the selling side's width; 'ends' keeps it to the
+    two ends, clear of the shelves between."""
     rnd = random.Random(seed)
     room = C.Room(w, H)
-    market_beyond(room, 0, w, 22, 48, rnd)
+    back_wall(room, kind, 0, w, 22, 47, door_x, rnd)
     booth_floor(room, 0, w, 47, 92, rnd)
     front_ground(room, 0, w, 92, H, rnd)
     roof_underside(room, kind, 0, w, rnd)
@@ -513,22 +570,31 @@ def booth(kind, w, seed, sell_from=0, rails=True):
         knee_brace(room, kind, x, side, rnd)
         back_post(room, kind, x, rnd)
     beam(room, sell_from, 45.4, w, 47.4, wood_of(kind), 0.36, rnd, kind == "fancy")
-    if rails:
+    if rails == "ends":
+        back_rail(room, kind, sell_from + 3, sell_from + 21, 31, rnd)
+        back_rail(room, kind, w - 23, w - 3, 31, rnd)
+    elif rails:
         back_rail(room, kind, sell_from + 3, w - 3, 31, rnd)
     for y in range(47 * 4, 92 * 4):
         f = (y / 4 - 47) / 45
         room.sd.rectangle((0, y * C.S // 4, w * C.S, (y + 1) * C.S // 4), fill=int(170 - 90 * f))
     room.sd.rectangle((0, 0, w * C.S, 22 * C.S), fill=70)
+    room.sd.rectangle((0, 22 * C.S, w * C.S, 47 * C.S), fill=60)
     counter_shadow(room, sell_from, w, 93)
     return room, rnd
 
 
 def dress_plain(room, kind, w, rnd, sell_from=0):
     """The plain stall's dressing, clear of the keeper (x 52-76) and above
-    the floor piles: a balance hung from the ridge beam beside the keeper, a
-    lantern from a rafter, strings of onions and dried apples from the front
-    eave plate at the ends; a market basket, herbs and a coil of rope on the
-    back rail by the posts; a besom leaning on the right back post."""
+    the floor piles: two shelves of stock on the back wall either side of
+    the door, bare under the balance's pans; a balance hung from the ridge
+    beam beside the keeper, a lantern from a rafter, strings of onions and
+    dried apples from the front eave plate at the ends; a market basket,
+    herbs and a coil of rope on the back rail by the posts; a besom leaning
+    on the right back post."""
+    for y in (29.6, 39.6):
+        wall_shelf(room, kind, sell_from + 22, sell_from + 52, y, rnd, keep_clear=((sell_from + 36, sell_from + 52),) if y < 30 else ())
+        wall_shelf(room, kind, w - 52, w - 22, y, rnd)
     hanging(room, sell_from + 44, 12.4, "scale", rnd)
     hanging(room, sell_from + 88, 12.4, "lantern", rnd)
     hanging(room, sell_from + 9, 5.6, "onions", rnd)
@@ -542,7 +608,7 @@ def dress_plain(room, kind, w, rnd, sell_from=0):
 
 
 def stall_sheet(kind):
-    room, rnd = booth(kind, W, 9690 + ROOFS.index(kind))
+    room, rnd = booth(kind, W, 9690 + ROOFS.index(kind), KEEPER["x"], rails="ends")
     dress_plain(room, kind, W, rnd)
     return C.shrink(room, scene_palette(kind))
 
@@ -731,7 +797,7 @@ def dress_smithy(room, kind, rnd):
     """The smithy's work area left of the counter (x 0-64): the forge, the
     anvil, cinders on the floor; the bellows hang where the bellows sheet
     draws (not painted here); on the selling side's rail, the smith's
-    tongs and horseshoes."""
+    tongs and horseshoes either side of the back door."""
     booth_floor(room, 0, 64, 47, 92, rnd, cinders=True)
     beam(room, 0, 45.4, 64, 47.4, wood_of(kind), 0.36, rnd, kind == "fancy")
     # The beam the bellows hang from, out from the selling side's post.
@@ -750,13 +816,17 @@ def dress_smithy(room, kind, rnd):
     room.rect(26.6, 52.6, 30.6, 55.0, ramp(C.IRON, 0.35))
     hanging(room, 70, 32.6, "tongs", rnd)
     hanging(room, 78, 32.6, "shoes", rnd)
+    hanging(room, 88, 32.6, "tongs", rnd)
+    hanging(room, 96, 32.6, "shoes", rnd)
     hanging(room, 112, 12.4, "lantern", rnd)
+    hanging(room, 158, 32.6, "shoes", rnd)
+    hanging(room, 166, 32.6, "tongs", rnd)
     hanging(room, 184, 32.6, "tongs", rnd)
     hanging(room, 176, 32.6, "shoes", rnd)
 
 
 def smithy_sheet(kind):
-    room, rnd = booth(kind, SMITHY_W, 9790 + ROOFS.index(kind), sell_from=SMITHY["counter_from"])
+    room, rnd = booth(kind, SMITHY_W, 9790 + ROOFS.index(kind), SMITHY["keeper"]["x"], sell_from=SMITHY["counter_from"])
     dress_smithy(room, kind, rnd)
     return C.shrink(room, scene_palette(kind))
 
