@@ -10,7 +10,7 @@ extends SceneTree
 ##     share (z_index 10 both) draws the keeper first, under the front (on
 ##     the anchor's own row the two would tie, and a tie goes to tree order,
 ##     which draws villagers last);
-##   - over the keeper (hat to counter) the front's own pixels are empty when
+##   - over the keeper (head to counter) the front's own pixels are empty when
 ##     it is open (the keeper shows) and solid when it is closed (the
 ##     shutters are up);
 ##   - open, the inside (state open-back, tagged back_layer) is a node of its
@@ -36,8 +36,9 @@ const FRAME := Vector2i(128, 240)
 const STAND := Vector2i(0, -1)
 const DOOR_ROW := -2
 ## What shows of the keeper, world px from their feet: from the top of the
-## tallest hat (70 px up) to the long counter's top, between the posts.
-const KEEPER := Rect2i(-12, -70, 22, 40)
+## head (62 px up; a tall hat's crown may tuck under the eave) to the long
+## counter's top, between the posts. tools/tree-art/stalls.py KEEPER_WINDOW.
+const KEEPER := Rect2i(-12, -62, 22, 32)
 ## The stall's anchor tile.
 const TILE := Vector2i(3, 5)
 

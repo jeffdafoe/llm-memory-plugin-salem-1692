@@ -14,8 +14,8 @@
 -- the stand tile: over the inside, then the keeper, then the front.
 --
 -- ASSETS (the three, live-only), the same on all three:
---   anchor_y 100/120: the frames grew from 224 to 240 px tall (the eaves
---   rose to clear the tallest hat), and the art moved 16 px down in them, so
+--   anchor_y 100/120: the frames grew from 224 to 240 px tall (room for
+--   the deeper booth's frames), and the art moved 16 px down in them, so
 --   the anchor stays on the same point of the art and in the world; nothing
 --   placed moves;
 --   state open (x 0) and closed (x 128): 128x240 now, their tags unchanged

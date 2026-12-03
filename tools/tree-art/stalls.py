@@ -35,8 +35,11 @@ keeper's feet at pack (32, 84); the footprint 3 wide and 3 deep (left 1,
 right 1, top 2); the door at the back centre (0, -2): the back wall's door
 stands in the keeper's column, the door row's centre on the wall's foot, so
 a keeper coming in walks through it; the customers front-left of the long
-counter (loiter (-2, 0)), clear of the art. The eaves clear the tallest hat
-a villager wears (the felt hat, 35 pack px above the feet).
+counter (loiter (-2, 0)), clear of the art. The eaves clear every head and
+hat brim; only the crown of the tallest hat (the felt hat, 35 pack px above
+the feet) tucks a few pixels under the eave at its right side. Eave and
+pitch are kept low so the booth is no taller than it needs to be (Jeff and
+Wendy, 2026-12-02: the stalls looked too tall).
 
 Period New England (1692): Wood is weathered grey-brown oak under a roof of
 riven boards, Tiled brown oak under cedar shingles (a Salem roof's
@@ -72,8 +75,8 @@ A = (-1.0, -0.86)   # along the front-left face, from near to left
 BV = (1.0, -0.46)   # along the front-right face, from near to right
 N = (39.0, 95.0)
 UW, VD = 27.0, 16.0
-H = 48.0            # eave height: the front eave clears the tallest hat
-PEAK = 13.0         # roof rise above the eaves
+H = 44.0            # eave height: the front eave clears every head and hat brim
+PEAK = 7.0          # roof rise above the eaves: a low-pitched roof
 OVER = 2.6          # eave overhang
 COUNTER = 11.0
 # The back wall's door, u along the wall: the keeper's column (pack x 32).
@@ -552,12 +555,12 @@ def build_sheet(kind):
 SHEETS = {"stall-" + k: (lambda k=k: build_sheet(k)) for k in KINDS}
 
 # The keeper's window, in pack px of the frame: what shows of the keeper
-# standing on the stand tile (feet at KEEPER_FEET), from the top of the
-# tallest hat (35 pack px above the feet) down to the long counter's top,
-# between the posts. It must be empty in the open front (the keeper shows
-# there) and covered in the closed booth (the shutters are up). The inside
-# is drawn under the keeper and may cover it.
-KEEPER_WINDOW = (26, 49, 37, 69)
+# standing on the stand tile (feet at KEEPER_FEET), from the top of the head
+# (31 pack px above the feet; a tall hat's crown may tuck under the eave)
+# down to the long counter's top, between the posts. It must be empty in the
+# open front (the keeper shows there) and covered in the closed booth (the
+# shutters are up). The inside is drawn under the keeper and may cover it.
+KEEPER_WINDOW = (26, 53, 37, 69)
 
 
 def window_alpha(frame):
