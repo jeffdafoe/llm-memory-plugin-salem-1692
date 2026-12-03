@@ -3,18 +3,21 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/sync/singleflight"
 )
 
 // auth.go — authentication for the client read surface. Every read (REST + the
 // WS /events stream) requires a valid llm-memory session token whose principal
 // belongs to the "salem" realm. Ported from v1's engine/auth.go; the realm
 // check is the authorization gate (a valid token from another realm is
-// rejected), and a positive-result cache keeps a page-load fan-out of authed
+// rejected), and a result cache keeps a page-load fan-out of authed
 // reads from hammering the verify backend (v1 had no cache and 503'd under load).
 
 // AuthUser is the authenticated principal, stored in the request context for
@@ -57,6 +60,9 @@ const (
 	// reads — 30s keeps revocation latency low (there is no active revocation
 	// signal) while still collapsing a page-load fan-out to one verify.
 	defaultAuthCacheTTL = 30 * time.Second
+	// maxRefusedTokens bounds the memory refused tokens take: anyone can send
+	// any number of them.
+	maxRefusedTokens = 4096
 	// authVerifyTimeout bounds a single verify call. v1 needed a high ceiling
 	// because /v1/auth/verify queues under parallel load; the cache makes the
 	// slow path rare, but keep headroom for a cold-cache fan-out.
@@ -64,14 +70,26 @@ const (
 )
 
 // TokenVerifier verifies session tokens against llm-memory-api's
-// /v1/auth/verify and caches positive results for ttl. Safe for concurrent use.
+// /v1/auth/verify and caches the answers for ttl. Safe for concurrent use.
 type TokenVerifier struct {
 	verifyURL string
 	client    *http.Client
 	ttl       time.Duration
 
-	mu    sync.Mutex
-	cache map[string]cachedVerify
+	// asking joins simultaneous questions about one token into one request.
+	asking singleflight.Group
+
+	mu      sync.Mutex
+	cache   map[string]cachedVerify
+	refused map[tokenHash]refusedVerify
+}
+
+// tokenHash stands for a refused token: a fixed size, however long the token.
+type tokenHash [sha256.Size]byte
+
+type refusedVerify struct {
+	reason    string // "invalid" or "realm"
+	expiresAt time.Time
 }
 
 type cachedVerify struct {
@@ -90,21 +108,40 @@ func NewTokenVerifier(llmMemoryURL string, ttl time.Duration) *TokenVerifier {
 		client:    &http.Client{Timeout: authVerifyTimeout},
 		ttl:       ttl,
 		cache:     make(map[string]cachedVerify),
+		refused:   make(map[tokenHash]refusedVerify),
 	}
 }
 
-// Verify resolves a token: positive cache → POST /v1/auth/verify → salem-realm
-// gate. Only positive results are cached, so a freshly issued token is never
-// stuck invalid for the TTL; an invalid/foreign-realm token is re-checked each
-// time (the slow path, but it's the uncommon one).
+// Verify resolves a token: cached answer → POST /v1/auth/verify → salem-realm
+// gate. A refusal is cached too, so one bad token sent over and over costs
+// llm-memory one request per ttl (LLM-1155). A token that was just issued works
+// at once: it is a new random string, so no refusal can be held for it. A
+// "service" failure is never cached; it says nothing about the token.
 func (v *TokenVerifier) Verify(token string) VerifyResult {
 	if token == "" {
 		return VerifyResult{Reason: "missing"}
 	}
-	if user, ok := v.cachedUser(token); ok {
-		return VerifyResult{Valid: true, User: user}
+	if res, ok := v.cached(token); ok {
+		return res
 	}
+	// Do runs ask once for all callers that arrive with this token while the
+	// answer is on its way, and gives each of them the same result.
+	out, _, _ := v.asking.Do(token, func() (any, error) {
+		// An earlier question may have ended between the look above and here.
+		if res, ok := v.cached(token); ok {
+			return res, nil
+		}
+		res := v.ask(token)
+		v.store(token, res)
+		return res, nil
+	})
+	res := out.(VerifyResult)
+	res.User = cloneAuthUser(res.User) // each caller owns its copy
+	return res
+}
 
+// ask is the uncached check against llm-memory.
+func (v *TokenVerifier) ask(token string) VerifyResult {
 	body, err := json.Marshal(map[string]string{"token": token})
 	if err != nil {
 		return VerifyResult{Reason: "service"}
@@ -141,33 +178,54 @@ func (v *TokenVerifier) Verify(token string) VerifyResult {
 	}
 
 	user := &AuthUser{Username: out.Agent, Realms: out.Realms, SessionKind: out.SessionKind, Permissions: out.Permissions}
-	v.store(token, user)
 	return VerifyResult{Valid: true, User: user}
 }
 
-func (v *TokenVerifier) cachedUser(token string) (*AuthUser, bool) {
+// cached returns the answer held for token, good or bad, and drops it when it is
+// too old (lazy expiry).
+func (v *TokenVerifier) cached(token string) (VerifyResult, bool) {
+	now := time.Now()
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	e, ok := v.cache[token]
-	if !ok {
-		return nil, false
+	if e, ok := v.cache[token]; ok {
+		if !now.After(e.expiresAt) {
+			// Clone on the way out so a caller (a handler reading it from the
+			// request context) can't mutate the cached identity and corrupt it
+			// for every other request sharing this token.
+			return VerifyResult{Valid: true, User: cloneAuthUser(e.user)}, true
+		}
+		delete(v.cache, token)
 	}
-	if time.Now().After(e.expiresAt) {
-		delete(v.cache, token) // lazy expiry
-		return nil, false
+	hash := tokenHash(sha256.Sum256([]byte(token)))
+	if e, ok := v.refused[hash]; ok {
+		if !now.After(e.expiresAt) {
+			return VerifyResult{Reason: e.reason}, true
+		}
+		delete(v.refused, hash)
 	}
-	// Clone on the way out so a caller (a handler reading it from the request
-	// context) can't mutate the cached identity and corrupt it for every other
-	// request sharing this token.
-	return cloneAuthUser(e.user), true
+	return VerifyResult{}, false
 }
 
-func (v *TokenVerifier) store(token string, user *AuthUser) {
+func (v *TokenVerifier) store(token string, res VerifyResult) {
+	expiresAt := time.Now().Add(v.ttl)
 	v.mu.Lock()
-	// Clone on the way in so the cache owns an isolated copy, independent of
-	// the AuthUser handed back to this request's caller.
-	v.cache[token] = cachedVerify{user: cloneAuthUser(user), expiresAt: time.Now().Add(v.ttl)}
-	v.mu.Unlock()
+	defer v.mu.Unlock()
+	switch {
+	case res.Valid:
+		// Clone on the way in so the cache owns an isolated copy, independent of
+		// the AuthUser handed back to this request's caller.
+		v.cache[token] = cachedVerify{user: cloneAuthUser(res.User), expiresAt: expiresAt}
+	case res.Reason == "invalid" || res.Reason == "realm":
+		// When full, any one entry makes room (a Go map ranges in random order).
+		// It costs at most one more request for the token it belonged to.
+		if len(v.refused) >= maxRefusedTokens {
+			for hash := range v.refused {
+				delete(v.refused, hash)
+				break
+			}
+		}
+		v.refused[tokenHash(sha256.Sum256([]byte(token)))] = refusedVerify{reason: res.Reason, expiresAt: expiresAt}
+	}
 }
 
 // cloneAuthUser deep-copies an AuthUser (including its Realms slice) so a cached

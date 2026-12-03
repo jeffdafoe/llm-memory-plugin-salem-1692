@@ -106,17 +106,6 @@ func TestTokenVerifier_PositiveResultCached(t *testing.T) {
 	}
 }
 
-func TestTokenVerifier_InvalidNotCached(t *testing.T) {
-	var calls int32
-	ts := fakeVerifyBackend(t, func() map[string]any { return verifyResp(false, nil, "") }, &calls)
-	v := NewTokenVerifier(ts.URL, time.Minute)
-	v.Verify("tok")
-	v.Verify("tok")
-	if got := atomic.LoadInt32(&calls); got != 2 {
-		t.Errorf("invalid token hit backend %d times, want 2 (negatives not cached)", got)
-	}
-}
-
 func TestRequireAuth_RejectsMissingAndInvalid(t *testing.T) {
 	ts := fakeVerifyBackend(t, func() map[string]any { return verifyResp(false, nil, "") }, nil)
 	srv := NewServer(seededWorld(t), NewTokenVerifier(ts.URL, time.Minute))
