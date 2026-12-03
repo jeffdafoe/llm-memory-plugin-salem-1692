@@ -222,6 +222,13 @@ def roof(d, kind, rnd):
             t = k / 6
             a = (g[0][0] + (g[2][0] - g[0][0]) * t, g[0][1] + (g[2][1] - g[0][1]) * t)
             d.line(sc([a, (a[0], a[1] - (PEAK * (1 - abs(2 * t - 1))))]), fill=B.ramp(wood, 0.18), width=width(0.3))
+    # The back slope's overhang past the gable, its underside in shade: the
+    # back eave runs out at eave height while the gable's edge drops to the
+    # back post, and from this angle the back slope itself is almost edge-on,
+    # so without this the ground shows in the wedge between the gable and the
+    # bargeboard.
+    d.polygon(sc([gp(UW, VD / 2, H + PEAK), gp(UW + OVER, VD / 2, H + PEAK), gp(UW + OVER, VD + OVER, H),
+                  gp(UW, VD, H)]), fill=B.ramp(pal, 0.12))
 
     def at(s_, t):
         """A point on the front slope: s_ 0..1 from the far end to the near
