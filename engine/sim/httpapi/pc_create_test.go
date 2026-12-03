@@ -14,7 +14,7 @@ func TestHandlePCCreate_Creates(t *testing.T) {
 	w := seededWorld(t)
 	srv := NewServer(w, okAuth{})
 
-	rec := post(t, srv, "/api/village/pc/create", `{"character_name":"Tester","sprite_id":"sprite-1"}`)
+	rec := post(t, srv, "/api/village/pc/create", `{"character_name":"Tester"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
 	}
@@ -71,7 +71,7 @@ func TestHandlePCCreate_UnknownSprite(t *testing.T) {
 func TestHandlePCCreate_NameTaken(t *testing.T) {
 	w := seededWorld(t)
 	srv := NewServer(w, okAuth{})
-	rec := post(t, srv, "/api/village/pc/create", `{"character_name":"Hannah","sprite_id":"sprite-1"}`)
+	rec := post(t, srv, "/api/village/pc/create", `{"character_name":"Hannah"}`)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("status = %d, want 409; body=%s", rec.Code, rec.Body.String())
 	}
@@ -88,8 +88,24 @@ func TestHandlePCCreate_NameTaken(t *testing.T) {
 // this exercises the ErrInvalidDisplayName -> 400 mapping end to end.
 func TestHandlePCCreate_SimRejectsControlName(t *testing.T) {
 	srv := NewServer(seededWorld(t), okAuth{})
-	rec := post(t, srv, "/api/village/pc/create", `{"character_name":"Bad\tName","sprite_id":"sprite-1"}`)
+	rec := post(t, srv, "/api/village/pc/create", `{"character_name":"Bad\tName"}`)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400; body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestHandlePCCreate_VillagersSprite — LLM-1150: the look of someone who lives
+// here (seededWorld's Hannah wears sprite-1) maps to 400, and creates nothing.
+func TestHandlePCCreate_VillagersSprite(t *testing.T) {
+	w := seededWorld(t)
+	srv := NewServer(w, okAuth{})
+	rec := post(t, srv, "/api/village/pc/create", `{"character_name":"Tester","sprite_id":"sprite-1"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400; body=%s", rec.Code, rec.Body.String())
+	}
+	for _, a := range w.Published().Actors {
+		if a.LoginUsername == "tester" {
+			t.Fatal("400'd create still materialized a PC for the session login")
+		}
 	}
 }
