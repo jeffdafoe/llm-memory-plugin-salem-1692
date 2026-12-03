@@ -147,16 +147,18 @@ func connect_to_server() -> void:
     else:
         base = "http://zbbs.local"
 
-    # Convert http(s) to ws(s). Token rides in the URL because browsers can't
-    # set custom headers on WebSocket handshakes; rebuilt on every connect so
-    # reconnects after re-login pick up the fresh token.
+    # Convert http(s) to ws(s).
     _url = base.replace("https://", "wss://").replace("http://", "ws://") \
-        + "/api/village/events?token=" + Auth.session_token.uri_encode()
+        + "/api/village/events"
 
     _connected_token = Auth.session_token
     _socket = WebSocketPeer.new()
     _socket.inbound_buffer_size = INBOUND_BUFFER_BYTES
     _socket.max_queued_packets = INBOUND_MAX_PACKETS
+    # The session token goes in the Sec-WebSocket-Protocol header, the only
+    # handshake header a browser lets a page set. Never put it in the URL: URLs
+    # are written to logs. The engine answers with the first name, "bearer".
+    _socket.supported_protocols = PackedStringArray(["bearer", Auth.session_token])
     var err = _socket.connect_to_url(_url)
     if err != OK:
         push_error("WebSocket connect failed: " + str(err))

@@ -140,7 +140,7 @@ func broadcastUntilReceived(t *testing.T, conn *websocket.Conn, hub *Hub, wantTy
 func TestEventsOriginPolicy(t *testing.T) {
 	ts, _ := newHubServer(t, fixedTranslator)
 	host := strings.TrimPrefix(ts.URL, "http://")
-	wsURL := "ws://" + host + "/api/village/events?token=test"
+	wsURL := "ws://" + host + "/api/village/events"
 	cases := []struct {
 		name   string
 		origin string
@@ -154,7 +154,7 @@ func TestEventsOriginPolicy(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			opts := &websocket.DialOptions{HTTPHeader: http.Header{}}
+			opts := &websocket.DialOptions{HTTPHeader: http.Header{}, Subprotocols: []string{"bearer", "test"}}
 			if c.origin != "" {
 				opts.HTTPHeader.Set("Origin", c.origin)
 			}

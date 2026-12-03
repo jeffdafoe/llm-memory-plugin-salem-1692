@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/coder/websocket"
@@ -14,12 +15,15 @@ import (
 // acceptOptions configure the upgrade of the GET /api/village/events request
 // to a WebSocket.
 //
-// The authorization gate is the ?token= verify in handleEvents, which runs
-// before the upgrade (browsers and Godot can't set WS handshake headers, so the
-// token rides in a query param rather than the Bearer requireAuth middleware the
-// REST routes use). The origin check is defense in depth on top of that.
+// The authorization gate is the token verify in handleEvents, which runs before
+// the upgrade (see eventsToken). The origin check is defense in depth on top of
+// that.
 //
-// The zero value is the origin policy we want: coder/websocket's Accept allows
+// Subprotocols names the one protocol the server answers with. A browser closes
+// the connection if it offered protocols and the answer names none of them. A
+// client that offers none gets no protocol header back.
+//
+// The unset origin fields are the policy we want: coder/websocket's Accept allows
 // a request with no Origin header and one whose Origin host matches the request
 // Host (case-insensitive), and refuses any other Origin with 403. A browser sets
 // Origin to the page's origin; the web-export Godot client connects to its own
@@ -29,17 +33,39 @@ import (
 // Godot builds send no Origin header (Origin is a browser concept), so they pass.
 // Do not set InsecureSkipVerify or OriginPatterns here. Compression stays off
 // (the default).
-var acceptOptions = &websocket.AcceptOptions{}
+var acceptOptions = &websocket.AcceptOptions{
+	Subprotocols: []string{eventsSubprotocol},
+}
+
+// eventsSubprotocol is the name a client offers in Sec-WebSocket-Protocol, with
+// its session token as the next name: "bearer, <token>".
+const eventsSubprotocol = "bearer"
+
+// eventsToken is the session token of a GET /api/village/events request. A
+// browser cannot set an Authorization header on a WebSocket, but it can set the
+// list of subprotocols, so the client sends its token there.
+//
+// LLM-1135: game tabs that were open before that change still send ?token=.
+// LLM-1156 removes it.
+func eventsToken(r *http.Request) string {
+	// A list header can come as several lines; together they are one list.
+	names := strings.Split(strings.Join(r.Header.Values("Sec-WebSocket-Protocol"), ","), ",")
+	for i, name := range names {
+		if strings.TrimSpace(name) == eventsSubprotocol && i+1 < len(names) {
+			return strings.TrimSpace(names[i+1])
+		}
+	}
+	return r.URL.Query().Get("token")
+}
 
 // handleEvents authenticates, upgrades the connection to a WebSocket, and
-// registers it with the hub. The token rides in the ?token= query param
-// (browsers and Godot can't set WS handshake headers) and is verified BEFORE
-// the upgrade — an unauthenticated client gets a plain HTTP auth error and is
+// registers it with the hub. The token (see eventsToken) is verified BEFORE the
+// upgrade — an unauthenticated client gets a plain HTTP auth error and is
 // never upgraded, registered, or sent the hello frame. On connect the client is
 // queued a hello frame (contract version), then receives the live event stream
 // until it disconnects.
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
-	token := r.URL.Query().Get("token")
+	token := eventsToken(r)
 	res := s.auth.Verify(token)
 	if !res.Valid {
 		writeAuthError(w, res.Reason)

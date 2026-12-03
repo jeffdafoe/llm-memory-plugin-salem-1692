@@ -16,23 +16,14 @@ import (
 )
 
 // TestVillageSite runs the village site's nginx config (LLM-1130, LLM-1149) in a
-// real nginx, with a stub behind it in place of the engine and llm-memory. It
-// skips where nginx is not installed, except in CI, where it must run.
+// real nginx, with a stub behind it in place of the engine and llm-memory.
 func TestVillageSite(t *testing.T) {
-	nginx, err := exec.LookPath("nginx")
-	if err != nil {
-		if os.Getenv("CI") != "" {
-			t.Fatal("nginx is not installed on the CI runner")
-		}
-		t.Skip("nginx is not installed")
-	}
-
 	var forwarded sync.Map // path → the X-Forwarded-For it arrived with
 	upstream := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		forwarded.Store(r.URL.Path, r.Header.Get("X-Forwarded-For"))
 	}))
 	defer upstream.Close()
-	site := startVillageSite(t, nginx, strings.TrimPrefix(upstream.URL, "http://"))
+	site, _ := startVillageSite(t, strings.TrimPrefix(upstream.URL, "http://"))
 
 	// send makes n requests and counts the answers by status.
 	send := func(n int, method, path string) map[int]int {
@@ -91,10 +82,70 @@ func TestVillageSite(t *testing.T) {
 	}
 }
 
+// The live connection's query string is in no log, also when the engine is down
+// and nginx has an error to write (LLM-1135).
+func TestVillageSiteLogsNoQuery(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer upstream.Close()
+	site, dir := startVillageSite(t, strings.TrimPrefix(upstream.URL, "http://"))
+	get := func(path string, want int) {
+		t.Helper()
+		resp, err := http.Get(site + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Fatalf("%s = %d, want %d", path, resp.StatusCode, want)
+		}
+	}
+	const live = "/api/village/events?token=not-for-logs"
+	get(live, http.StatusOK)
+	upstream.Close()
+	get(live, http.StatusBadGateway)
+	// The same failure on another path does reach the error log.
+	get("/api/village/world?canary", http.StatusBadGateway)
+
+	read := func(name string) string {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	var access, errors string
+	for start := time.Now(); time.Since(start) < 5*time.Second; time.Sleep(20 * time.Millisecond) {
+		access, errors = read("village_access.log"), read("village_error.log")
+		if strings.Count(access, "\n") == 3 && strings.Contains(errors, "canary") {
+			break
+		}
+	}
+	for _, want := range []string{`"GET /api/village/events HTTP/1.1" 200`, `"GET /api/village/events HTTP/1.1" 502`} {
+		if !strings.Contains(access, want) {
+			t.Errorf("access log has no %s:\n%s", want, access)
+		}
+	}
+	if !strings.Contains(errors, "canary") {
+		t.Errorf("error log has no line for the other path:\n%s", errors)
+	}
+	if strings.Contains(access+errors, "not-for-logs") {
+		t.Errorf("a log has the query string:\n%s%s", access, errors)
+	}
+}
+
 // startVillageSite renders the template, starts nginx on it, and returns the
-// site's URL. TLS is taken out and both upstreams point at the stub.
-func startVillageSite(t *testing.T, nginx, upstream string) string {
+// site's URL and the folder with its logs. TLS is taken out and both upstreams
+// point at the stub. It skips where nginx is not installed, except in CI, where
+// it must run.
+func startVillageSite(t *testing.T, upstream string) (url, logs string) {
 	t.Helper()
+	nginx, err := exec.LookPath("nginx")
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("nginx is not installed on the CI runner")
+		}
+		t.Skip("nginx is not installed")
+	}
 	dir := t.TempDir()
 	dist := filepath.Join(dir, "client", "dist")
 	if err := os.MkdirAll(dist, 0o755); err != nil {
@@ -153,11 +204,11 @@ func startVillageSite(t *testing.T, nginx, upstream string) string {
 		}
 		if conn, err := net.Dial("tcp", addr); err == nil {
 			conn.Close()
-			return "http://" + addr
+			return "http://" + addr, dir
 		}
 	}
 	t.Fatal("nginx did not listen within 10s")
-	return ""
+	return "", ""
 }
 
 // freeAddr returns a loopback address with a free port.
