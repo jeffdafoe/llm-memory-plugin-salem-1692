@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // checkpoint_clamp.go — keep ONE out-of-range number from taking the whole
@@ -81,6 +82,12 @@ import (
 // table, which field, what kind of value) while the count carries the true scale.
 // Clamps() sorts what it kept, so the report reads stably once collected.
 const maxRetainedClamps = 64
+
+// maxPersistableTime is the latest instant a room date may carry into the
+// database. timestamptz reaches further, but a visitor's room rides a jsonb
+// document and JSON times stop at the year 9999. It is also the date the order
+// loader gives a row with no expiry.
+var maxPersistableTime = time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
 
 // defaultFacing mirrors the actor.facing column DEFAULT and validateFacing's
 // existing coalesce for the empty string.
@@ -230,9 +237,9 @@ func clampInt64(v, lo, hi int64) int64 {
 
 // clampActors corrects the actor aggregate.
 //
-// Visitor actors are skipped, and the reason is worth stating: ActorsRepo's
-// SaveSnapshot filters them out (VisitorState != nil), so a visitor's needs,
-// inventory, relationships and schedule never reach actor_need / actor_inventory /
+// Visitor actors are skipped (after their room dates, which the visitor row
+// keeps), and the reason is worth stating: ActorsRepo's SaveSnapshot filters them
+// out (VisitorState != nil), so a visitor's needs, inventory, relationships and schedule never reach actor_need / actor_inventory /
 // actor_relationship / the actor row AT ALL. Clamping them would record — and
 // alarm on — corrections to values that are never persisted, which is a false
 // alarm on a surface whose whole worth is that it never cries wolf. The `visitor`
@@ -240,10 +247,21 @@ func clampInt64(v, lo, hi int64) int64 {
 // there to project either.
 func clampActors(actors map[ActorID]*Actor, r *ClampReport) {
 	for id, a := range actors {
-		if a == nil || a.VisitorState != nil {
+		if a == nil {
 			continue
 		}
 		key := string(id)
+
+		// room_access.expires_at — TIMESTAMPTZ; a visitor's rides visitor.plan
+		// instead, so this one runs for visitors too (LLM-1148).
+		for rk, ra := range a.RoomAccess {
+			if ra != nil && ra.ExpiresAt != nil {
+				clampTime(ra.ExpiresAt, "room_access", "expires_at", key+"/"+strconv.FormatInt(int64(rk.RoomID), 10), r)
+			}
+		}
+		if a.VisitorState != nil {
+			continue
+		}
 
 		// actor.facing — CHECK (facing IN ('north','south','east','west')), column
 		// DEFAULT 'south'. The one enum clamped rather than refused, because it
@@ -396,6 +414,9 @@ func clampOrders(orders map[OrderID]*Order, r *ClampReport) {
 			r.record("pay_ledger", "deposit_amount", key, o.Deposit, c)
 			o.Deposit = c
 		}
+		// pay_ledger.ready_by DATE, expires_at TIMESTAMPTZ (LLM-1148).
+		clampTime(&o.ReadyBy, "pay_ledger", "ready_by", key, r)
+		clampTime(&o.ExpiresAt, "pay_ledger", "expires_at", key, r)
 	}
 }
 
@@ -429,6 +450,17 @@ func clampIntPtr(p *int, lo, hi int, table, field, key string, r *ClampReport) {
 	}
 	r.record(table, field, key, *p, c)
 	*p = c
+}
+
+// clampTime brings an instant past maxPersistableTime back to it, in place.
+// Only ever called on a value the snapshot clone owns (cloneRoomAccess copies
+// the ExpiresAt pointee).
+func clampTime(t *time.Time, table, field, key string, r *ClampReport) {
+	if !t.After(maxPersistableTime) {
+		return
+	}
+	r.record(table, field, key, *t, maxPersistableTime)
+	*t = maxPersistableTime
 }
 
 // isValidFacing reports whether facing is a member of the actor_facing_check

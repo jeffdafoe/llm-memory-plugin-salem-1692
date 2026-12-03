@@ -29,6 +29,23 @@ import (
 // Ready for years. ZBBS-HOME-403.
 const MaxOrderReadyInDays = 30
 
+// MaxLodgingNights caps the nights in one room sale (LLM-1148). A guest who
+// wants longer renews. The longest stay ever sold is a week.
+const MaxLodgingNights = 14
+
+// checkLodgingNights refuses a room sale for more than MaxLodgingNights. nil for
+// any other good. Both ends of a sale use it: the buyer's offer and the keeper's
+// quote.
+func checkLodgingNights(w *World, kind ItemKind, qty int) error {
+	if qty <= MaxLodgingNights || !itemHasCapability(w, kind, "lodging") {
+		return nil
+	}
+	return fmt.Errorf(
+		"a room is let for at most %d nights at a time (this is for %d) — set qty to %d or less.",
+		MaxLodgingNights, qty, MaxLodgingNights,
+	)
+}
+
 // resolveOrderReadyBy computes an order's booked date from the buyer's
 // ready_in_days offset, returning midnight UTC of the resolved calendar date
 // (orderDateUTC). Rules (ZBBS-HOME-403):
@@ -154,6 +171,19 @@ func advancePastHeldLodging(w *World, buyerID, sellerID ActorID, readyBy, at tim
 		return nextNight
 	}
 	return readyBy
+}
+
+// roomDeliveredFor reports whether o's seller has handed its buyer a room for
+// this very night on another order. Delivered room orders stay in w.Orders until
+// the next restart (finalizeOrderTerminal). MUST run on the world goroutine.
+func roomDeliveredFor(w *World, o *Order, night time.Time) bool {
+	for _, other := range w.Orders {
+		if other != nil && other.ID != o.ID && other.State == OrderStateDelivered && other.Item == o.Item &&
+			other.BuyerID == o.BuyerID && other.SellerID == o.SellerID && other.ReadyBy.Equal(night) {
+			return true
+		}
+	}
+	return false
 }
 
 // createOrderForPayWithItem mints a new Order for a !ConsumeNow
@@ -560,23 +590,19 @@ func transferOrderGoods(w *World, o *Order, seller *Actor, consumers []*Actor, a
 		// logged, not returned), so a granted order always terminalizes and is
 		// never re-delivered. The advance also targets a FIXED checkout date, so it
 		// is idempotent (no relative +1 night to double-apply).
-		if adjusted := advancePastHeldLodging(w, o.BuyerID, o.SellerID, o.ReadyBy, at); !adjusted.Equal(o.ReadyBy) {
-			log.Printf("sim/lodging: order %d ready_by advanced %s → %s to avoid double-booking a night %s already holds at %s",
-				o.ID, o.ReadyBy.Format("2006-01-02"), adjusted.Format("2006-01-02"), o.BuyerID, seller.DisplayName)
-			o.ReadyBy = adjusted
-			// The checkpoint persists pay_ledger.ready_by from the Order
-			// (repo/pg/orders.go), so o.ReadyBy is the value that reaches the DB;
-			// keep the PayLedger read-model (perception, ledger readers) in step.
-			if le := w.PayLedger[o.LedgerID]; le != nil {
-				le.ReadyBy = adjusted
-			}
+		firstNight := advancePastHeldLodging(w, o.BuyerID, o.SellerID, o.ReadyBy, at)
+		// A night this keeper has already handed to this guest may have no grant
+		// left to show for it: a traveler who left and came back, or a keeper who
+		// changed inns.
+		for roomDeliveredFor(w, o, firstNight) {
+			firstNight = firstNight.AddDate(0, 0, 1)
 		}
-		// The grant runs for o.Qty nights from the booked date (ReadyBy), not
+		// The grant runs for o.Qty nights from the booked date, not
 		// from the check-in instant — an advance booking checked in on its
-		// ready_by date still gets the nights it paid for. ReadyBy == the
+		// ready_by date still gets the nights it paid for. firstNight == the
 		// creation date for a same-day booking, so this is unchanged for the
 		// common path. ZBBS-HOME-403.
-		expiresAt := ComputeLodgerUntil(o.ReadyBy, o.Qty, w.Settings.LodgingCheckOutHour, w.Settings.Location)
+		expiresAt := ComputeLodgerUntil(firstNight, o.Qty, w.Settings.LodgingCheckOutHour, w.Settings.Location)
 		res, err := AssignBedroomForLodger(StructureID(seller.WorkStructureID), o.BuyerID, int64(o.LedgerID), expiresAt).Fn(w)
 		if err != nil {
 			if err == ErrNoPrivateRooms {
@@ -587,6 +613,21 @@ func transferOrderGoods(w *World, o *Order, seller *Actor, consumers []*Actor, a
 		abr, _ := res.(AssignBedroomResult)
 		if abr.RoomID == 0 {
 			return fmt.Errorf("order %d: all bedrooms at %s are occupied — try again shortly", o.ID, seller.DisplayName)
+		}
+		if o.Qty > MaxLodgingNights {
+			log.Printf("sim/lodging: order %d was sold for %d nights; granted %d", o.ID, o.Qty, MaxLodgingNights)
+		}
+		// The night moves only once the room is granted, so a check-in refused
+		// above leaves the booking on its own date. The checkpoint saves
+		// o.ReadyBy (repo/pg/orders.go, LLM-1119); keep the PayLedger read-model
+		// (perception, ledger readers) in step.
+		if !firstNight.Equal(o.ReadyBy) {
+			log.Printf("sim/lodging: order %d ready_by advanced %s → %s to avoid double-booking a night %s already holds at %s",
+				o.ID, o.ReadyBy.Format("2006-01-02"), firstNight.Format("2006-01-02"), o.BuyerID, seller.DisplayName)
+			o.ReadyBy = firstNight
+			if le := w.PayLedger[o.LedgerID]; le != nil {
+				le.ReadyBy = firstNight
+			}
 		}
 		return nil
 	}

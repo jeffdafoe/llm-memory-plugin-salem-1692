@@ -314,11 +314,11 @@ func findRoom(w *World, id RoomID) *Room {
 
 // ComputeLodgerUntil returns the wall-clock expires_at instant for a
 // nights_stay: ready_by + qty days, at check-out hour, in the world
-// timezone. Pure helper, matches legacy computeLodgerUntil.
+// timezone. Pure helper, matches legacy computeLodgerUntil. qty is held to
+// 1..MaxLodgingNights, which also covers a booking saved before that limit
+// (LLM-1148).
 func ComputeLodgerUntil(readyBy time.Time, qty int, checkOutHour int, loc *time.Location) time.Time {
-	if qty < 1 {
-		qty = 1
-	}
+	qty = clampInt(qty, 1, MaxLodgingNights)
 	if loc == nil {
 		loc = time.UTC
 	}

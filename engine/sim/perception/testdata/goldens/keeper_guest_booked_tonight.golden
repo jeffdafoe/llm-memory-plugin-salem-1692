@@ -1,0 +1,31 @@
+# Your turn
+
+## Since your last turn
+(nothing specific — this is a routine check-in)
+
+
+## You
+Coins in your purse: 267.
+
+## Around you
+You are inside the Tavern, your workplace, with the blacksmith.
+Evening settles over the village.
+It is about 7 in the evening.
+
+You're at your workplace.
+
+It is your working hours and you are at your post — stay and look after your work; you close at 10 at night.
+
+## Orders to deliver
+- #77: 1 a night's stay for Ezekiel Crane — expires in 960 minutes
+To hand one of these over, call deliver_order with the order's number as order_id (the recipient must be here with you). The handover itself is silent, so say a word to them as you pass it across.
+
+## How you can rest
+For a place you can go to now, call move_to with the destination listed for it.
+- Tavern — rent a room (item nights_stay) for a full night's proper rest, ask the keeper (destination: tavern)
+
+## Your inn
+1 of 1 rooms available tonight at Tavern, 4 coins a night.
+If a guest asks to lodge, call sell with item "nights_stay", consume_now false, qty set to the number of nights, and amount set to nights × 4 coins (your nightly rate). A room is for the one guest, so leave consumers empty; use target_buyer only if you know the guest's name.
+
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

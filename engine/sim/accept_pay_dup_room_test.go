@@ -9,7 +9,7 @@ import (
 // accept_pay_dup_room_test.go — LLM-89. A nights_stay grant is created only at
 // deliver_order, so between accept and deliver the buyer holds no grant and
 // nothing stopped the keeper accepting a SECOND room offer from the same buyer
-// (gate 10's stock reservation is skipped for service items). AcceptPay gate 4b
+// (gate 10's stock reservation is skipped for service items). acceptPendingOffer gate 5b
 // rejects that while an undelivered room from this keeper to this buyer is still
 // outstanding; undeliveredLodgingOrderFor is the predicate behind it.
 
@@ -32,24 +32,28 @@ func dupRoomWorld(orderState OrderState, orderItem ItemKind) *World {
 }
 
 func TestUndeliveredLodgingOrderFor(t *testing.T) {
+	at := time.Date(2026, 6, 24, 13, 0, 0, 0, time.UTC)
+	find := func(w *World, buyer ActorID) *Order {
+		return undeliveredLodgingOrderFor(w, "hannah", buyer, orderDateUTC(at, nil), 1, at)
+	}
 	// An outstanding Ready room from hannah to ezekiel matches.
 	w := dupRoomWorld(OrderStateReady, "nights_stay")
-	if id, ok := undeliveredLodgingOrderFor(w, "hannah", "ezekiel"); !ok || id != 77 {
-		t.Fatalf("outstanding ready room: want (77, true), got (%d, %v)", id, ok)
+	if o := find(w, "ezekiel"); o == nil || o.ID != 77 {
+		t.Fatalf("outstanding ready room: want order 77, got %+v", o)
 	}
 	// A delivered room no longer counts (the grant exists; it is not owed).
 	w = dupRoomWorld(OrderStateDelivered, "nights_stay")
-	if id, ok := undeliveredLodgingOrderFor(w, "hannah", "ezekiel"); ok {
-		t.Errorf("delivered room must not count, got (%d, %v)", id, ok)
+	if o := find(w, "ezekiel"); o != nil {
+		t.Errorf("delivered room must not count, got %+v", o)
 	}
 	// A non-lodging Ready order does not count.
 	w = dupRoomWorld(OrderStateReady, "stew")
-	if _, ok := undeliveredLodgingOrderFor(w, "hannah", "ezekiel"); ok {
+	if find(w, "ezekiel") != nil {
 		t.Error("non-lodging order must not count")
 	}
 	// A different buyer does not match.
 	w = dupRoomWorld(OrderStateReady, "nights_stay")
-	if _, ok := undeliveredLodgingOrderFor(w, "hannah", "stranger"); ok {
+	if find(w, "stranger") != nil {
 		t.Error("a different buyer must not match")
 	}
 }
