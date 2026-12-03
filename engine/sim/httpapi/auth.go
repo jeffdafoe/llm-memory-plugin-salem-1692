@@ -211,7 +211,7 @@ func userFromContext(ctx context.Context) *AuthUser {
 
 // requireAuth wraps a REST handler, requiring a valid salem-realm bearer token.
 // The token rides in the Authorization: Bearer header (the WS /events handler
-// reads it from ?token= instead, since browsers can't set WS headers).
+// reads it with eventsToken, since browsers can't set that header on a WS).
 func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		res := s.auth.Verify(bearerToken(r))

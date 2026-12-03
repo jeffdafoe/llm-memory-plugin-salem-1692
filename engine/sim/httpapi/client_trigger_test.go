@@ -80,11 +80,11 @@ func sentinelTranslator(evt sim.Event) (WireFrame, bool) {
 
 func dialEventsAs(t *testing.T, ts *httptest.Server, token string) *websocket.Conn {
 	t.Helper()
-	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + "/api/village/events?token=" + token
+	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + "/api/village/events"
 	// The context bounds the handshake only, not the connection.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	conn, resp, err := websocket.Dial(ctx, wsURL, nil)
+	conn, resp, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{Subprotocols: []string{"bearer", token}})
 	if err != nil {
 		if resp != nil {
 			t.Fatalf("dial %s as %s: %v (status %d)", wsURL, token, err, resp.StatusCode)

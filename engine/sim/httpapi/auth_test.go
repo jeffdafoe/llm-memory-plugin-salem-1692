@@ -165,8 +165,8 @@ func TestEventsRejectsUnauthenticated(t *testing.T) {
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 
-	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + "/api/village/events?token=whatever"
-	conn, resp, err := websocket.Dial(context.Background(), wsURL, nil)
+	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + "/api/village/events"
+	conn, resp, err := websocket.Dial(context.Background(), wsURL, &websocket.DialOptions{Subprotocols: []string{"bearer", "whatever"}})
 	if err == nil {
 		_ = conn.CloseNow()
 		t.Fatal("expected the WS dial to fail for an unauthenticated client")

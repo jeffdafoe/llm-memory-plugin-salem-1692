@@ -378,13 +378,13 @@ func (s *Server) SetAssetRefreshDefaultWriter(wr AssetRefreshDefaultWriter) {
 // sprites off *sim.World reference state), plus the WS /events push channel
 // when an event hub is attached via SetEventsHub. Every route requires a valid
 // salem-realm session token — REST via requireAuth (Bearer header), WS via its
-// own ?token= verify. Write routes (POST) run the mutation through the world
+// own token verify. Write routes (POST) run the mutation through the world
 // command channel — see write_handlers.go.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	// Every REST read is wrapped in requireAuth (Bearer token → verify →
-	// salem-realm gate). The WS /events handler does its own ?token= verify
-	// (browsers can't set WS handshake headers), before the upgrade.
+	// salem-realm gate). The WS /events handler does its own token verify (see
+	// eventsToken), before the upgrade.
 	mux.HandleFunc("GET /api/village/world", s.requireAuth(s.handleWorld))
 	mux.HandleFunc("GET /api/village/agents", s.requireAuth(s.handleAgents))
 	mux.HandleFunc("GET /api/village/objects", s.requireAuth(s.handleObjects))

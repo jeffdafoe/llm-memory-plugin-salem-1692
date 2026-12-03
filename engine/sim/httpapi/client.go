@@ -52,7 +52,7 @@ type client struct {
 	// or to regAbandoned (abandon). An atomic compare-and-swap decides the race,
 	// so neither side has to wait for the other.
 	regState atomic.Int32
-	// token is the verified ?token= query value (handleEvents validates it
+	// token is the verified session token (handleEvents validates it
 	// before the upgrade). Kept for re-verification / role checks when the
 	// write routes land.
 	token string
