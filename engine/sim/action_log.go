@@ -1,13 +1,16 @@
 package sim
 
-import "time"
+import (
+	"sort"
+	"time"
+)
 
 // action_log.go — engine-internal append-only audit trail. World-scoped
 // in-memory slice of recent agent + engine-source actions, consumed by
 // the atmosphere refresh cascade (group-by-actor-by-action since last
 // fire) and per-actor narrative consolidation (own + peer rows within
 // a recent window). Mirrors v1's agent_action_log pg table at a
-// v2-scale-appropriate shape: in-memory only, capped retention,
+// v2-scale-appropriate shape: in-memory only, capped by age and by size,
 // happy-path-only.
 //
 // Storage shape: flat []ActionLogEntry on World. No secondary indices
@@ -472,6 +475,44 @@ const MaxSpokenActionLogTextLen = 1000
 // to drop closer to the sweep cadence.
 const DefaultActionLogRetention = 48 * time.Hour
 
+// MaxActionLogEntries is the action log's size limit, beside its age limit.
+// The village writes about 70 entries an hour, so 48 hours is about 3,300.
+const MaxActionLogEntries = 10_000
+
+// actionLogTrimTarget is the size a full log is cut to. The gap below the limit
+// means a trim runs once per thousand appends, not on every one.
+const actionLogTrimTarget = MaxActionLogEntries - 1_000
+
+// trimActionLog cuts a full log to at most keep entries, in a new slice. Each
+// actor keeps its newest entries up to an equal share, so an actor who fills the
+// log loses its own old entries and the quieter actors' history stays.
+func trimActionLog(log []ActionLogEntry, keep int) []ActionLogEntry {
+	excess := make(map[ActorID]int)
+	for _, e := range log {
+		excess[e.ActorID]++
+	}
+	// The largest share whose total fits: the first n where n+1 does not.
+	share := sort.Search(keep, func(n int) bool {
+		total := 0
+		for _, count := range excess {
+			total += min(count, n+1)
+		}
+		return total > keep
+	})
+	for id := range excess {
+		excess[id] -= share
+	}
+	kept := make([]ActionLogEntry, 0, keep)
+	for _, e := range log {
+		if excess[e.ActorID] > 0 {
+			excess[e.ActorID]--
+			continue
+		}
+		kept = append(kept, e)
+	}
+	return kept
+}
+
 // CloneActionLogEntry is a value-copy. The struct has no nested
 // pointers or maps today, so a plain dereference suffices. Kept as a
 // named helper so the republish path uses the same idiom as the other
@@ -481,15 +522,15 @@ func CloneActionLogEntry(e ActionLogEntry) ActionLogEntry {
 	return e
 }
 
-// CloneActionLog returns a value-copy of the slice. Used by republish
-// to produce Snapshot.ActionLog without exposing world-goroutine-owned
-// storage to readers. Returns nil for an empty input so the snapshot's
-// field semantics match an unset slice exactly.
-func CloneActionLog(in []ActionLogEntry) []ActionLogEntry {
-	if len(in) == 0 {
+// publishedActionLog returns the log for a Snapshot without copying it, because
+// republish runs after every command. Sharing is safe: the world only appends
+// past the length a snapshot sees, and compaction and trimming build a new
+// slice. An entry must never be changed in place. The third index caps the
+// slice, so a reader that appends to it gets its own copy. Returns nil for an
+// empty log so the snapshot's field matches an unset slice exactly.
+func publishedActionLog(log []ActionLogEntry) []ActionLogEntry {
+	if len(log) == 0 {
 		return nil
 	}
-	out := make([]ActionLogEntry, len(in))
-	copy(out, in)
-	return out
+	return log[:len(log):len(log)]
 }

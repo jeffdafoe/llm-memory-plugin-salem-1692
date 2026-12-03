@@ -76,11 +76,12 @@ func actionLogIgnoresActor(w *World, id ActorID) bool {
 //     for the player-facing talk-panel backload), the tighter
 //     MaxActionLogTextLen for every other action type.
 //
-// Append-only — no dedup, no ordering pass. The slice grows
-// monotonically until CompactActionLog drops entries past the
-// retention cutoff. Time-of-events is approximately monotonic
-// (subscribers stamp evt.At from the world goroutine) but compaction
-// is ordering-tolerant either way.
+// Append-only — no dedup, no ordering pass. The slice grows until
+// CompactActionLog drops entries past the retention cutoff, or until
+// it passes MaxActionLogEntries and trimActionLog cuts it.
+// Time-of-events is approximately monotonic (subscribers stamp evt.At
+// from the world goroutine) but compaction is ordering-tolerant either
+// way.
 func AppendActionLogEntry(entry ActionLogEntry) Command {
 	return Command{
 		Fn: func(w *World) (any, error) {
@@ -119,6 +120,9 @@ func AppendActionLogEntry(entry ActionLogEntry) Command {
 			w.actionLogSeq++
 			entry.Seq = w.actionLogSeq
 			w.ActionLog = append(w.ActionLog, entry)
+			if len(w.ActionLog) > MaxActionLogEntries {
+				w.ActionLog = trimActionLog(w.ActionLog, actionLogTrimTarget)
+			}
 			return nil, nil
 		},
 	}
