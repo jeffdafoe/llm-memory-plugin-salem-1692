@@ -416,6 +416,9 @@ func buildLodgingOfferCue(snap *sim.Snapshot, subject sim.ActorID, keeper *Keepe
 		if sellerHasActiveQuoteToBuyer(snap, subject, m.ID) {
 			continue // already offered, awaiting the buyer — don't re-post every tick
 		}
+		if readyLodgingOrderFor(snap, subject, m.ID, snap.LocalDateUTC, 1) != nil {
+			continue // tonight's room is already paid for — "## Orders to deliver" cues the hand-over (LLM-1119)
+		}
 		seekers = append(seekers, descriptorLabel(m.DisplayName, m.Role, m.Acquainted))
 	}
 	if len(seekers) == 0 {
@@ -861,6 +864,12 @@ func buildKeeperHeldLodgers(snap *sim.Snapshot, subject sim.ActorID, keeper *Kee
 		// (await the answer; reuses the offer cue's two storm guards so the keeper
 		// can't re-post every tick).
 		renewalDue := keeper.NightlyRate > 0 && !now.Before(best.ExpiresAt.Add(-lodgingRenewalWindow(snap)))
+		// The guest may have paid for the next night already, with the room still to
+		// be handed over: they are settled, and a renewal offered now would be
+		// refused (LLM-1119).
+		if renewalDue && readyLodgingOrderFor(snap, subject, m.ID, checkoutDate(snap, *best.ExpiresAt), 1) != nil {
+			renewalDue = false
+		}
 		offerRenewal := renewalDue &&
 			!customerHasPendingOfferWithSeller(snap, m.ID, subject) &&
 			!sellerHasActiveQuoteToBuyer(snap, subject, m.ID)
@@ -875,6 +884,15 @@ func buildKeeperHeldLodgers(snap *sim.Snapshot, subject sim.ActorID, keeper *Kee
 		return nil
 	}
 	return &KeeperHeldLodgersView{Lodgers: held, NightlyRate: keeper.NightlyRate}
+}
+
+// checkoutDate is the village calendar date a grant runs out on, as midnight UTC
+// (the form Order.ReadyBy uses) — the first night the stay does not cover. The
+// snapshot carries no timezone, so it counts whole days from the start of today;
+// checkout is hours from midnight, so a 23- or 25-hour day does not move it.
+func checkoutDate(snap *sim.Snapshot, expiresAt time.Time) time.Time {
+	days := int(expiresAt.Sub(snap.LocalDateStartsAt) / (24 * time.Hour))
+	return snap.LocalDateUTC.AddDate(0, 0, days)
 }
 
 // renderKeeperHeldLodgers writes the "## Already lodging here" section: each

@@ -173,6 +173,12 @@ func SceneQuoteCreate(
 				return nil, err
 			}
 
+			for _, ln := range resolvedLines {
+				if err := checkLodgingNights(w, ln.ItemKind, ln.Qty); err != nil {
+					return nil, err
+				}
+			}
+
 			// A bundle (>1 line) can't carry a service-capability kind (e.g.
 			// nights_stay): a service has no inventory and delivers as a
 			// deferred/eager Order, which the bundle take path deliberately

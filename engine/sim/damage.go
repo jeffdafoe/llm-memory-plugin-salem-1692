@@ -54,6 +54,7 @@ package sim
 import (
 	"errors"
 	"log"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -267,7 +268,8 @@ func (ObjectRepaired) isSimEvent() {}
 // business's use factor is its stall wear.
 func accrueDamageUse(obj *VillageObject, units int) {
 	if units > 0 && obj.IsWell() && !obj.Damaged() {
-		obj.UseSinceRepair += units
+		// The column is an INTEGER; a full counter stays full (LLM-1148).
+		obj.UseSinceRepair = clampInt(obj.UseSinceRepair+units, 0, math.MaxInt32)
 	}
 }
 

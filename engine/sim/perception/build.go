@@ -6738,40 +6738,35 @@ func buildRoomAlreadySold(snap *sim.Snapshot, keeper sim.ActorID, offers []sim.P
 		if !itemGrantsLodging(snap, o.Item) {
 			continue
 		}
-		oid, ok := readyLodgingOrderFor(snap, keeper, o.Buyer)
-		if !ok {
+		// Only a booking that is due: the line says to hand it over now.
+		booked := readyLodgingOrderFor(snap, keeper, o.Buyer, snap.LocalDateUTC, 1)
+		if booked == nil || booked.ReadyBy.After(snap.LocalDateUTC) {
 			continue
 		}
 		if out == nil {
 			out = make(map[sim.LedgerID]sim.OrderID)
 		}
-		out[o.LedgerID] = oid
+		out[o.LedgerID] = booked.ID
 	}
 	return out
 }
 
-// readyLodgingOrderFor returns the ID of a Ready (undelivered) lodging order
-// from keeper to buyer, and true, or (0, false) when none. The seller-side
-// mirror of the engine's undeliveredLodgingOrderFor, read off the snapshot;
-// buyer matches as the order's BuyerID or any of its ConsumerIDs.
-func readyLodgingOrderFor(snap *sim.Snapshot, keeper, buyer sim.ActorID) (sim.OrderID, bool) {
+// readyLodgingOrderFor returns the Ready (undelivered) lodging order
+// that rules out keeper selling buyer a room for `nights` nights from firstNight,
+// or nil. The snapshot twin of the engine's
+// undeliveredLodgingOrderFor, on the same rule (sim.RoomOrderInTheWay) and with
+// the same lowest-id choice.
+func readyLodgingOrderFor(snap *sim.Snapshot, keeper, buyer sim.ActorID, firstNight time.Time, nights int) *sim.Order {
+	var found *sim.Order
 	for _, o := range snap.Orders {
-		if o == nil || o.State != sim.OrderStateReady || o.SellerID != keeper {
+		if o == nil || !itemGrantsLodging(snap, o.Item) || (found != nil && o.ID > found.ID) {
 			continue
 		}
-		if !itemGrantsLodging(snap, o.Item) {
-			continue
-		}
-		if o.BuyerID == buyer {
-			return o.ID, true
-		}
-		for _, cid := range o.ConsumerIDs {
-			if cid == buyer {
-				return o.ID, true
-			}
+		if sim.RoomOrderInTheWay(o, keeper, buyer, firstNight, nights, snap.LocalDateUTC) {
+			found = o
 		}
 	}
-	return 0, false
+	return found
 }
 
 // filterStalePayOfferWarrants removes PayOfferWarrantReason warrants whose

@@ -3160,6 +3160,19 @@ var perceptionScenarios = []perceptionScenario{
 		build: keeperOffersRoomToCoinlessGuest,
 	},
 	{
+		name: "keeper_guest_booked_tonight",
+		summary: "John Ellis shares his tavern with Ezekiel Crane, who paid yesterday for a room tonight and has not been " +
+			"given it yet (LLM-1119). He has nowhere to sleep, but there is nothing to sell him: '## A room to let' is " +
+			"absent and '## Orders to deliver' cues the hand-over.",
+		build: keeperGuestBookedTonight,
+	},
+	{
+		name: "keeper_lodger_renewal_already_paid",
+		summary: "Ezekiel Crane is in the last night of his stay at John Ellis's tavern and has already paid for tomorrow " +
+			"night (LLM-1119). '## Already lodging here' calls him settled instead of cueing a renewal the engine would refuse.",
+		build: keeperLodgerRenewalAlreadyPaid,
+	},
+	{
 		name: "homed_guest_lodging_quote_suppressed",
 		summary: "LLM-208 buyer side: John Ellis posts a targeted nights_stay (room) quote at Prudence Ward, but Prudence " +
 			"HAS a home (Ward Residence) — she structurally can't take a room (the buyer-side pay_with_item guard rejects " +
@@ -16296,6 +16309,41 @@ func keeperOffersRoomToCoinlessGuest() (*sim.Snapshot, sim.ActorID, []sim.Warran
 		},
 	}
 	return snap, johnID, nil
+}
+
+// keeperGuestBookedTonight is keeperOffersRoomToCoinlessGuest with tonight's room
+// already paid for and waiting to be handed over (LLM-1119).
+func keeperGuestBookedTonight() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	snap, john, _ := keeperOffersRoomToCoinlessGuest()
+	bookRoomForEzekiel(snap, 0)
+	return snap, john, nil
+}
+
+// keeperLodgerRenewalAlreadyPaid is the same evening with Ezekiel lodging at the
+// tavern until tomorrow's checkout, and tomorrow night already paid for.
+func keeperLodgerRenewalAlreadyPaid() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	snap, john, _ := keeperOffersRoomToCoinlessGuest()
+	bookRoomForEzekiel(snap, 1)
+	checkout := snap.LocalDateStartsAt.Add(35 * time.Hour) // 11:00 tomorrow
+	snap.Actors["ezekiel"].RoomAccess = map[sim.RoomAccessKey]*sim.RoomAccess{
+		{RoomID: 1, Source: sim.AccessSourceLedger}: {RoomID: 1, Source: sim.AccessSourceLedger, LedgerID: 70, ExpiresAt: &checkout, Active: true},
+	}
+	return snap, john, nil
+}
+
+// bookRoomForEzekiel adds a paid room order from John for the night daysAhead.
+func bookRoomForEzekiel(snap *sim.Snapshot, daysAhead int) {
+	snap.LocalDateUTC = time.Date(2026, 6, 25, 0, 0, 0, 0, time.UTC)
+	snap.LocalDateStartsAt = snap.LocalDateUTC
+	snap.ItemKinds = map[sim.ItemKind]*sim.ItemKindDef{
+		"nights_stay": {Name: "nights_stay", DisplayLabel: "a night's stay", Capabilities: []string{"service", "lodging"}},
+	}
+	readyBy := snap.LocalDateUTC.AddDate(0, 0, daysAhead)
+	snap.Orders = map[sim.OrderID]*sim.Order{77: {
+		ID: 77, LedgerID: 77, State: sim.OrderStateReady, SellerID: "john", BuyerID: "ezekiel",
+		Item: "nights_stay", Qty: 1, Amount: 4, ConsumerIDs: []sim.ActorID{"ezekiel"},
+		CreatedAt: snap.PublishedAt.Add(-24 * time.Hour), ReadyBy: readyBy, ExpiresAt: readyBy.Add(35 * time.Hour),
+	}}
 }
 
 // homedGuestLodgingQuoteSuppressed is the LLM-208 buyer side: John Ellis posts a

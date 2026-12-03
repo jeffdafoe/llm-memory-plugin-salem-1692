@@ -104,8 +104,9 @@ ORDER BY id`
 // requested check-in date (ZBBS-HOME-403 advance booking). It is
 // Order.ReadyBy (midnight UTC of a calendar date), DATE-cast in SQL.
 // Same-day / immediate orders carry today's date, so an ordinary
-// take-home order is unchanged. Immutable post-acceptance: the conflict
-// path below deliberately does not UPDATE it.
+// take-home order is unchanged. The conflict path writes it again, because a
+// room's check-in can move the booking to a later night (transferOrderGoods),
+// and the night the engine grants must be the night on the row (LLM-1119).
 //
 // On conflict, only the fields the in-memory Order owns get updated.
 // We deliberately don't UPDATE buyer_id, seller_id, item_kind, qty,
@@ -127,6 +128,7 @@ INSERT INTO pay_ledger (
 )
 ON CONFLICT (id) DO UPDATE SET
     fulfillment_status = EXCLUDED.fulfillment_status,
+    ready_by           = EXCLUDED.ready_by,
     expires_at         = EXCLUDED.expires_at,
     delivered_on       = EXCLUDED.delivered_on`
 
@@ -136,7 +138,9 @@ ON CONFLICT (id) DO UPDATE SET
 // MVCC. Tracks the same UPDATE column set as upsertSQL's conflict
 // path (fulfillment_status, expires_at, delivered_on) so a terminal
 // reached via write-through and a terminal observed at the next
-// SaveSnapshot upsert produce identical column values.
+// SaveSnapshot upsert produce identical column values. ready_by is not here:
+// only a room order's can change, and room orders are never written through
+// (sim.finalizeOrderTerminal).
 //
 // state stays 'accepted' — pay-ledger acceptance is the gate that
 // minted the Order; the macro state column doesn't move on
