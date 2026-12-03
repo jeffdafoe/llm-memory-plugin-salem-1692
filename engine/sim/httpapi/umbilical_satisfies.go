@@ -95,7 +95,7 @@ func (s *Server) handleUmbilicalSetSatisfies(w http.ResponseWriter, r *http.Requ
 	}
 
 	auditUmbilical(user.Username, "item.set-satisfies",
-		fmt.Sprintf("item=%s attribute=%s amount=%d", req.Item, req.Attribute, req.Amount))
+		fmt.Sprintf("item=%q attribute=%q amount=%d", req.Item, req.Attribute, req.Amount))
 
 	// 1) Validate the item against the live catalog and canonicalize to its key.
 	res, err := s.world.SendContext(r.Context(), sim.Command{Fn: func(world *sim.World) (any, error) {
@@ -121,7 +121,7 @@ func (s *Server) handleUmbilicalSetSatisfies(w http.ResponseWriter, r *http.Requ
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return
 		}
-		log.Printf("umbilical item.set-satisfies: item=%s attribute=%s: %v", kind, attr, err)
+		log.Printf("umbilical item.set-satisfies: item=%q attribute=%q: %v", kind, attr, err)
 		writeError(w, http.StatusInternalServerError, "item satiation write failed")
 		return
 	}
@@ -134,7 +134,7 @@ func (s *Server) handleUmbilicalSetSatisfies(w http.ResponseWriter, r *http.Requ
 		}
 		// The durable write already landed; the live catalog will catch up on the
 		// next reload. Don't imply nothing persisted.
-		log.Printf("umbilical item.set-satisfies: item=%s attribute=%s persisted but live-catalog update failed: %v", kind, attr, err)
+		log.Printf("umbilical item.set-satisfies: item=%q attribute=%q persisted but live-catalog update failed: %v", kind, attr, err)
 		writeError(w, http.StatusInternalServerError, "item satiation persisted but live update failed; applies on next reload")
 		return
 	}

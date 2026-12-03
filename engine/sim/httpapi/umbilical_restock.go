@@ -85,7 +85,7 @@ func (s *Server) handleUmbilicalRestockSet(w http.ResponseWriter, r *http.Reques
 	}
 
 	auditUmbilical(user.Username, "restock.set",
-		fmt.Sprintf("actor=%s item=%s source=%s cap=%d", req.ActorID, req.Item, req.Source, req.Cap))
+		fmt.Sprintf("actor=%q item=%q source=%q cap=%d", req.ActorID, req.Item, req.Source, req.Cap))
 
 	res, err := s.world.SendContext(r.Context(), sim.SetRestockEntry(
 		sim.ActorID(req.ActorID), req.Item, source, req.Cap))
@@ -123,7 +123,7 @@ func (s *Server) handleUmbilicalRestockRemove(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	auditUmbilical(user.Username, "restock.remove", fmt.Sprintf("actor=%s item=%s", req.ActorID, req.Item))
+	auditUmbilical(user.Username, "restock.remove", fmt.Sprintf("actor=%q item=%q", req.ActorID, req.Item))
 
 	res, err := s.world.SendContext(r.Context(), sim.RemoveRestockEntry(sim.ActorID(req.ActorID), req.Item))
 	if err != nil {

@@ -101,7 +101,7 @@ func (s *Server) handleUmbilicalObjectCreate(w http.ResponseWriter, r *http.Requ
 		attachedTo = sim.VillageObjectID(*req.AttachedTo)
 	}
 
-	auditUmbilical(user.Username, "object.create", fmt.Sprintf("asset=%s pos=(%g,%g)", req.AssetID, req.X, req.Y))
+	auditUmbilical(user.Username, "object.create", fmt.Sprintf("asset=%q pos=(%g,%g)", req.AssetID, req.X, req.Y))
 
 	res, err := s.world.SendContext(r.Context(), sim.CreateVillageObject(sim.AssetID(req.AssetID), req.X, req.Y, attachedTo, user.Username))
 	if writeUmbilicalObjectError(w, err) {
@@ -146,7 +146,7 @@ func (s *Server) handleUmbilicalObjectMove(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	auditUmbilical(user.Username, "object.move", fmt.Sprintf("object=%s to=(%g,%g)", req.ObjectID, req.X, req.Y))
+	auditUmbilical(user.Username, "object.move", fmt.Sprintf("object=%q to=(%g,%g)", req.ObjectID, req.X, req.Y))
 
 	res, err := s.world.SendContext(r.Context(), sim.MoveVillageObject(sim.VillageObjectID(req.ObjectID), req.X, req.Y))
 	if writeUmbilicalObjectError(w, err) {
@@ -179,7 +179,7 @@ func (s *Server) handleUmbilicalObjectDelete(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	auditUmbilical(user.Username, "object.delete", "object="+req.ObjectID)
+	auditUmbilical(user.Username, "object.delete", fmt.Sprintf("object=%q", req.ObjectID))
 
 	res, err := s.world.SendContext(r.Context(), sim.DeleteVillageObject(sim.VillageObjectID(req.ObjectID)))
 	if writeUmbilicalObjectError(w, err) {
@@ -217,7 +217,7 @@ func (s *Server) handleUmbilicalObjectSetDisplayName(w http.ResponseWriter, r *h
 		return
 	}
 
-	auditUmbilical(user.Username, "object.set-display-name", fmt.Sprintf("object=%s name=%q", req.ObjectID, req.DisplayName))
+	auditUmbilical(user.Username, "object.set-display-name", fmt.Sprintf("object=%q name=%q", req.ObjectID, req.DisplayName))
 
 	res, err := s.world.SendContext(r.Context(), sim.SetVillageObjectDisplayName(sim.VillageObjectID(req.ObjectID), req.DisplayName))
 	if writeUmbilicalObjectError(w, err) {
@@ -255,7 +255,7 @@ func (s *Server) handleUmbilicalObjectSetState(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	auditUmbilical(user.Username, "object.set-state", fmt.Sprintf("object=%s state=%s", req.ObjectID, req.State))
+	auditUmbilical(user.Username, "object.set-state", fmt.Sprintf("object=%q state=%q", req.ObjectID, req.State))
 
 	// SetVillageObjectState reports a missing object as a result Reason
 	// (Applied=false, nil error), not an error — a shape that suits its
@@ -307,7 +307,7 @@ func (s *Server) handleUmbilicalObjectSetOwner(w http.ResponseWriter, r *http.Re
 	if owner == "" {
 		owner = "(cleared)"
 	}
-	auditUmbilical(user.Username, "object.set-owner", fmt.Sprintf("object=%s owner=%s", req.ObjectID, owner))
+	auditUmbilical(user.Username, "object.set-owner", fmt.Sprintf("object=%q owner=%q", req.ObjectID, owner))
 
 	res, err := s.world.SendContext(r.Context(), sim.SetVillageObjectOwner(sim.VillageObjectID(req.ObjectID), sim.ActorID(req.OwnerActorID)))
 	if writeUmbilicalObjectError(w, err) {
@@ -349,7 +349,7 @@ func (s *Server) handleUmbilicalObjectSetLoiterOffset(w http.ResponseWriter, r *
 	if req.X != nil {
 		offset = fmt.Sprintf("(%d,%d)", *req.X, *req.Y)
 	}
-	auditUmbilical(user.Username, "object.set-loiter-offset", fmt.Sprintf("object=%s offset=%s", req.ObjectID, offset))
+	auditUmbilical(user.Username, "object.set-loiter-offset", fmt.Sprintf("object=%q offset=%s", req.ObjectID, offset))
 
 	res, err := s.world.SendContext(r.Context(), sim.SetVillageObjectLoiterOffset(sim.VillageObjectID(req.ObjectID), req.X, req.Y))
 	if writeUmbilicalObjectError(w, err) {
@@ -387,7 +387,7 @@ func (s *Server) handleUmbilicalObjectSetEntryPolicy(w http.ResponseWriter, r *h
 		return
 	}
 
-	auditUmbilical(user.Username, "object.set-entry-policy", fmt.Sprintf("object=%s policy=%q", req.ObjectID, req.EntryPolicy))
+	auditUmbilical(user.Username, "object.set-entry-policy", fmt.Sprintf("object=%q policy=%q", req.ObjectID, req.EntryPolicy))
 
 	res, err := s.world.SendContext(r.Context(), sim.SetVillageObjectEntryPolicy(sim.VillageObjectID(req.ObjectID), sim.EntryPolicy(req.EntryPolicy)))
 	if writeUmbilicalObjectError(w, err) {
@@ -441,7 +441,7 @@ func (s *Server) handleUmbilicalObjectTagMutation(w http.ResponseWriter, r *http
 		action = "object.add-tag"
 		cmd = sim.AddVillageObjectTag(sim.VillageObjectID(req.ObjectID), req.Tag)
 	}
-	auditUmbilical(user.Username, action, fmt.Sprintf("object=%s tag=%q", req.ObjectID, req.Tag))
+	auditUmbilical(user.Username, action, fmt.Sprintf("object=%q tag=%q", req.ObjectID, req.Tag))
 
 	res, err := s.world.SendContext(r.Context(), cmd)
 	if writeUmbilicalObjectError(w, err) {
@@ -499,7 +499,7 @@ func (s *Server) handleUmbilicalObjectSetRefresh(w http.ResponseWriter, r *http.
 		})
 	}
 
-	auditUmbilical(user.Username, "object.set-refresh", fmt.Sprintf("object=%s rows=%d", req.ObjectID, len(rows)))
+	auditUmbilical(user.Username, "object.set-refresh", fmt.Sprintf("object=%q rows=%d", req.ObjectID, len(rows)))
 
 	res, err := s.world.SendContext(r.Context(), sim.SetVillageObjectRefreshes(sim.VillageObjectID(req.ObjectID), rows))
 	if writeUmbilicalObjectError(w, err) {

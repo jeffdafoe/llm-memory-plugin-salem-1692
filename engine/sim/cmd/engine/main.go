@@ -42,6 +42,7 @@ import (
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/court"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/handlers"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/httpapi"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/linelog"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/llm"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/llm/memapi"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/promptlog"
@@ -164,6 +165,9 @@ type runtime struct {
 }
 
 func main() {
+	// First, so no log entry is written without it (LLM-1151).
+	log.SetOutput(linelog.NewWriter(os.Stderr))
+
 	// LLM-999: read the crash the previous process left behind, then arm a fresh
 	// crash file for this one — first, so a crash anywhere in startup (LoadWorld
 	// included) is captured too. STATE_DIRECTORY is set by systemd from the
