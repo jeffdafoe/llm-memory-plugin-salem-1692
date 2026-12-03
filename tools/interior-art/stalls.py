@@ -234,7 +234,7 @@ def back_wall(room, kind, x0, x1, top, bottom, door_x, rnd):
     x = x0 - rnd.uniform(0, 4)
     while x < x1:
         bw = 5.5 if dressed else rnd.uniform(4.5, 6.5)
-        t = 0.3 + rnd.uniform(-0.05, 0.05)
+        t = 0.24 + rnd.uniform(-0.04, 0.04)
         room.rect(x + 0.35, top, x + bw, bottom, ramp(wood, t))
         for _ in range(3):
             gx = rnd.uniform(x + 0.8, x + bw - 0.6)
@@ -247,23 +247,28 @@ def back_wall(room, kind, x0, x1, top, bottom, door_x, rnd):
         x += bw
     beam(room, x0, top + 11.0, x1, top + 12.6, wood, 0.34, rnd, dressed)
     # The door: its frame, then the planks, hinges and latch.
-    dx0, dx1, dtop = door_x - 7.5, door_x + 7.5, top + 2.0
-    room.rect(dx0 - 1.6, dtop - 1.6, dx1 + 1.6, bottom, ramp(wood, 0.04))
+    # Wider than the keeper standing in front of it, so its frame, a hinge
+    # and the latch show either side of them.
+    dx0, dx1, dtop = door_x - 12.0, door_x + 12.0, top + 2.0
+    room.rect(dx0 - 2.2, dtop - 2.2, dx1 + 2.2, bottom, ramp(C.SOOT, 0.5))
     beam(room, dx0 - 1.4, dtop - 1.6, dx1 + 1.4, dtop, wood, 0.4, rnd, dressed)
     for px in (dx0 - 1.4, dx1):
         beam(room, px, dtop, px + 1.4, bottom, wood, 0.4, rnd, dressed)
-    for k in range(3):
-        a, b = dx0 + k * 5.0, dx0 + (k + 1) * 5.0
-        t = 0.36 + rnd.uniform(-0.04, 0.04)
+    for k in range(4):
+        a, b = dx0 + k * 6.0, dx0 + (k + 1) * 6.0
+        t = 0.44 + rnd.uniform(-0.04, 0.04)
         room.rect(a, dtop, b, bottom, ramp(wood, t))
         room.rect(a, dtop, a + 0.35, bottom, ramp(wood, 0.1))
         room.rect(a + 0.35, dtop, a + 0.8, bottom, ramp(wood, t + 0.1))
     for hy in (dtop + 4.0, bottom - 6.0):
-        room.rect(dx0, hy, dx0 + 9.0, hy + 1.0, ramp(C.IRON, 0.22))
-        room.rect(dx0, hy, dx0 + 9.0, hy + 0.35, ramp(C.IRON, 0.45))
-        room.ellipse(dx0 + 8.2, hy - 0.2, dx0 + 9.6, hy + 1.2, ramp(C.IRON, 0.22))
-    room.rect(dx1 - 3.4, top + 12.0, dx1 - 0.6, top + 12.8, ramp(C.IRON, 0.4))
-    room.rect(dx1 - 1.2, top + 11.0, dx1 - 0.4, top + 13.6, ramp(C.IRON, 0.3))
+        room.rect(dx0, hy, dx0 + 10.0, hy + 1.4, ramp(C.IRON, 0.2))
+        room.rect(dx0, hy, dx0 + 10.0, hy + 0.45, ramp(C.IRON, 0.6))
+        room.ellipse(dx0 + 9.0, hy - 0.4, dx0 + 11.0, hy + 1.8, ramp(C.IRON, 0.2))
+    # The latch: a bar across the meeting boards, its keeper on the frame, a
+    # ring to lift it.
+    room.rect(dx1 - 5.0, top + 12.0, dx1 + 1.2, top + 13.2, ramp(C.IRON, 0.25))
+    room.rect(dx1 - 5.0, top + 12.0, dx1 + 1.2, top + 12.4, ramp(C.IRON, 0.65))
+    ring(room, dx1 - 4.4, top + 13.0, dx1 - 2.0, top + 15.8, ramp(C.IRON, 0.55), 0.5)
 
 
 def wall_shelf(room, kind, x0, x1, y, rnd, stock=True, keep_clear=()):
@@ -273,50 +278,54 @@ def wall_shelf(room, kind, x0, x1, y, rnd, stock=True, keep_clear=()):
     wood = wood_of(kind)
     dressed = kind == "fancy"
     room.rect(x0 + 0.6, y + 1.6, x1 - 0.6, y + 2.6, ramp(wood, 0.04))
-    beam(room, x0, y, x1, y + 1.6, wood, 0.56, rnd, dressed)
+    beam(room, x0, y, x1, y + 1.6, wood, 0.7, rnd, dressed)
     for bx in (x0 + 2.0, x1 - 3.4):
         room.poly([(bx, y + 1.6), (bx + 1.4, y + 1.6), (bx + 1.4, y + 4.4)], ramp(wood, 0.28))
     if not stock:
         return
+    widths = {"crock": None, "jug": 3.4, "bottle": 2.0, "cheese": 5.0, "loaf": 4.6, "cloth": 5.4}
     x = x0 + 1.2
-    while x < x1 - 3.0:
-        if any(a - 2 <= x <= b for a, b in keep_clear):
-            x += 1.0
-            continue
+    while True:
         pick = rnd.choice(["crock", "jug", "bottle", "cheese", "loaf", "cloth", "crock"])
+        w = widths[pick] if widths[pick] is not None else rnd.uniform(3.4, 4.6)
+        if x + w > x1 - 1.0:
+            break
+        # The whole item, not just where it starts, must miss a kept span.
+        clash = [b for a, b in keep_clear if x < b and x + w > a]
+        if clash:
+            x = max(clash) + 0.6
+            continue
         if pick == "crock":
-            w, h = rnd.uniform(3.4, 4.6), rnd.uniform(3.6, 4.8)
-            room.d.rounded_rectangle((x * C.S, (y - h) * C.S, (x + w) * C.S, y * C.S), radius=int(0.9 * C.S),
-                                     fill=ramp(C.REDWARE, 0.48))
-            room.rect(x + 0.5, y - h, x + 1.2, y - 0.4, ramp(C.REDWARE, 0.8))
+            h = rnd.uniform(3.6, 4.8)
+            room.d.rounded_rectangle((x * C.S, (y - h) * C.S, (x + w) * C.S - 1, y * C.S - 1), radius=int(0.9 * C.S),
+                                     fill=ramp(C.REDWARE, 0.58))
+            room.rect(x + 0.5, y - h, x + 1.2, y - 0.4, ramp(C.REDWARE, 0.88))
             room.rect(x + 0.4, y - h - 0.6, x + w - 0.4, y - h + 0.3, ramp(C.REDWARE, 0.3))
         elif pick == "jug":
-            w, h = 3.4, 5.6
-            room.d.rounded_rectangle((x * C.S, (y - h + 1.2) * C.S, (x + w) * C.S, y * C.S), radius=int(1.2 * C.S),
-                                     fill=ramp(C.PEWTER, 0.5))
-            room.rect(x + 1.0, y - h, x + w - 1.0, y - h + 1.4, ramp(C.PEWTER, 0.42))
-            room.rect(x + 0.5, y - h + 2.4, x + w - 0.5, y - h + 3.0, ramp(C.INDIGO, 0.5))
-            room.rect(x + 0.5, y - h + 1.6, x + 1.1, y - 0.6, ramp(C.PEWTER, 0.8))
+            h = 5.6
+            room.d.rounded_rectangle((x * C.S, (y - h + 1.2) * C.S, (x + w) * C.S - 1, y * C.S - 1), radius=int(1.2 * C.S),
+                                     fill=ramp(C.PEWTER, 0.62))
+            room.rect(x + 1.0, y - h, x + w - 1.0, y - h + 1.4, ramp(C.PEWTER, 0.5))
+            room.rect(x + 0.5, y - h + 2.4, x + w - 0.5, y - h + 3.0, ramp(C.INDIGO, 0.6))
+            room.rect(x + 0.5, y - h + 1.6, x + 1.1, y - 0.6, ramp(C.PEWTER, 0.9))
         elif pick == "bottle":
-            w, h = 2.0, 6.0
-            room.rect(x, y - h + 2.0, x + w, y, ramp(C.GLASS, 0.3))
-            room.rect(x + 0.6, y - h, x + w - 0.6, y - h + 2.0, ramp(C.GLASS, 0.3))
-            room.rect(x + 0.3, y - h + 2.4, x + 0.7, y - 0.6, ramp(C.GLASS, 0.75))
+            h = 6.0
+            room.rect(x, y - h + 2.0, x + w, y, ramp(C.GLASS, 0.42))
+            room.rect(x + 0.6, y - h, x + w - 0.6, y - h + 2.0, ramp(C.GLASS, 0.42))
+            room.rect(x + 0.3, y - h + 2.4, x + 0.7, y - 0.6, ramp(C.GLASS, 0.85))
         elif pick == "cheese":
-            w = 5.0
-            room.ellipse(x, y - 3.4, x + w, y, ramp(C.STRAW, 0.62))
-            room.ellipse(x, y - 3.4, x + w, y - 1.8, ramp(C.STRAW, 0.85))
+            room.ellipse(x, y - 3.4, x + w, y, ramp(C.STRAW, 0.68))
+            room.ellipse(x, y - 3.4, x + w, y - 1.8, ramp(C.STRAW, 0.9))
         elif pick == "loaf":
-            w = 4.6
-            room.ellipse(x, y - 2.8, x + w, y + 0.2, ramp(C.OAK, 0.66))
-            room.line([(x + 1.2, y - 2.0), (x + 3.4, y - 2.0)], ramp(C.OAK, 0.9), 0.3)
+            room.ellipse(x, y - 2.8, x + w, y + 0.2, ramp(C.OAK, 0.72))
+            room.line([(x + 1.2, y - 2.0), (x + 3.4, y - 2.0)], ramp(C.OAK, 0.95), 0.3)
         else:
-            w = 5.4
             col = rnd.choice((C.LINEN, C.MADDER, C.INDIGO))
             for k in range(3):
-                room.rect(x, y - 1.2 - k * 1.2, x + w, y - k * 1.2, ramp(col, 0.4 + 0.12 * k))
-            room.rect(x, y - 3.6, x + w, y - 3.2, ramp(col, 0.85))
-        x += w + rnd.uniform(0.6, 1.6)
+                room.rect(x, y - 1.2 - k * 1.2, x + w, y - k * 1.2, ramp(col, 0.5 + 0.12 * k))
+            room.rect(x, y - 3.6, x + w, y - 3.2, ramp(col, 0.9))
+        # Room between items, so each reads on its own at game size.
+        x += w + rnd.uniform(1.6, 2.8)
 
 
 def roof_underside(room, kind, x0, x1, rnd):
@@ -533,13 +542,13 @@ def hanging(room, x, y, what, rnd):
                 room.ellipse(x - 1.0, oy, x + 1.4, oy + 1.1, ramp(C.STRAW, 0.7 + rnd.uniform(-0.1, 0.1)))
                 room.rect(x - 0.1, oy + 0.3, x + 0.5, oy + 0.7, ramp(C.REDWARE, 0.4))
     elif what == "tongs":
-        room.line([(x - 0.4, y + 0.6), (x - 1.6, y + 9.6)], ramp(C.IRON, 0.5), 0.45)
-        room.line([(x + 0.4, y + 0.6), (x + 1.6, y + 9.6)], ramp(C.IRON, 0.35), 0.45)
-        room.ellipse(x - 0.9, y + 0.2, x + 0.9, y + 1.6, ramp(C.IRON, 0.6))
+        room.line([(x - 0.4, y + 0.6), (x - 2.0, y + 11.0)], ramp(C.IRON, 0.72), 0.6)
+        room.line([(x + 0.4, y + 0.6), (x + 2.0, y + 11.0)], ramp(C.IRON, 0.55), 0.6)
+        room.ellipse(x - 1.1, y + 0.2, x + 1.1, y + 1.8, ramp(C.IRON, 0.8))
     elif what == "shoes":
-        for k, dx in enumerate((-1.6, 1.6)):
+        for k, dx in enumerate((-1.8, 1.8)):
             hx, hy = x + dx, y + 2.2 + k * 0.6
-            arc(room, hx - 1.6, hy, hx + 1.6, hy + 4.4, 150, 390, ramp(C.IRON, 0.45), 0.7)
+            arc(room, hx - 1.9, hy, hx + 1.9, hy + 5.0, 150, 390, ramp(C.IRON, 0.68), 0.8)
         room.line([(x, y + 0.6), (x - 1.6, y + 2.2)], ramp(C.STRAW, 0.4), 0.25)
         room.line([(x, y + 0.6), (x + 1.6, y + 2.8)], ramp(C.STRAW, 0.4), 0.25)
 
@@ -797,7 +806,8 @@ def dress_smithy(room, kind, rnd):
     """The smithy's work area left of the counter (x 0-64): the forge, the
     anvil, cinders on the floor; the bellows hang where the bellows sheet
     draws (not painted here); on the selling side's rail, the smith's
-    tongs and horseshoes either side of the back door."""
+    tongs and horseshoes, iron worn bright where it is handled so they
+    read on the shaded back wall."""
     booth_floor(room, 0, 64, 47, 92, rnd, cinders=True)
     beam(room, 0, 45.4, 64, 47.4, wood_of(kind), 0.36, rnd, kind == "fancy")
     # The beam the bellows hang from, out from the selling side's post.
@@ -816,11 +826,7 @@ def dress_smithy(room, kind, rnd):
     room.rect(26.6, 52.6, 30.6, 55.0, ramp(C.IRON, 0.35))
     hanging(room, 70, 32.6, "tongs", rnd)
     hanging(room, 78, 32.6, "shoes", rnd)
-    hanging(room, 88, 32.6, "tongs", rnd)
-    hanging(room, 96, 32.6, "shoes", rnd)
     hanging(room, 112, 12.4, "lantern", rnd)
-    hanging(room, 158, 32.6, "shoes", rnd)
-    hanging(room, 166, 32.6, "tongs", rnd)
     hanging(room, 184, 32.6, "tongs", rnd)
     hanging(room, 176, 32.6, "shoes", rnd)
 

@@ -209,10 +209,13 @@ def roof(d, kind, rnd):
     # The gable.
     g = [gp(UW, 0, H), gp(UW, VD / 2, H + PEAK), gp(UW, VD, H)]
     if kind == "fancy":
-        d.polygon(sc(g), fill=B.ramp(LIME, 0.6))
+        # Limewash in the eave's shade, framed by its timbers so it reads
+        # as the gable's plaster, not a hole.
+        d.polygon(sc(g), fill=B.ramp(LIME, 0.12))
         mid = gp(UW, VD / 2, H)
         d.line(sc([mid, g[1]]), fill=B.ramp(wood, 0.3), width=width(0.7))
         d.line(sc([g[0], g[2]]), fill=B.ramp(wood, 0.3), width=width(0.8))
+        d.line(sc([g[0], g[1], g[2]]), fill=B.ramp(wood, 0.25), width=width(0.6))
     else:
         d.polygon(sc(g), fill=B.ramp(wood, 0.42))
         for k in range(1, 6):
@@ -330,8 +333,8 @@ def shelf(d, a, b, h, wood, inward, rnd, stock=True):
     from the wall toward `inward` (a pack vector), then the stock on it."""
     ox, oy = inward[0] * 2.2, inward[1] * 2.2
     p = [(a[0], a[1] - h), (b[0], b[1] - h), (b[0] + ox, b[1] - h + oy), (a[0] + ox, a[1] - h + oy)]
-    d.polygon(sc(p), fill=B.ramp(wood, 0.62))
-    d.line(sc([(a[0] + ox, a[1] - h + oy + 0.4), (b[0] + ox, b[1] - h + oy + 0.4)]), fill=B.ramp(wood, 0.2), width=width(0.6))
+    d.polygon(sc(p), fill=B.ramp(wood, 0.8))
+    d.line(sc([(a[0] + ox, a[1] - h + oy + 0.4), (b[0] + ox, b[1] - h + oy + 0.4)]), fill=B.ramp(wood, 0.15), width=width(0.6))
     if not stock:
         return
     n = max(2, int(math.hypot(b[0] - a[0], b[1] - a[1]) / 3.6))
@@ -340,15 +343,15 @@ def shelf(d, a, b, h, wood, inward, rnd, stock=True):
         x, y = x + inward[0] * 1.1, y + inward[1] * 1.1 - h
         pick = rnd.choice(["crock", "jug", "cheese", "loaf", "crock", "bottle"])
         if pick == "crock":
-            jar(d, x, y, GOODS[0:4], 0.55 + rnd.uniform(-0.1, 0.15))
+            jar(d, x, y, GOODS[4:6] + GOODS[2:4], 0.62 + rnd.uniform(-0.08, 0.1))
         elif pick == "jug":
-            jar(d, x, y, STONEWARE, 0.6, w=1.1, h=3.8)
+            jar(d, x, y, STONEWARE, 0.72, w=1.1, h=3.8)
         elif pick == "bottle":
-            jar(d, x, y, HERB, 0.3, w=0.8, h=3.4)
+            jar(d, x, y, HERB, 0.5, w=0.8, h=3.4)
         elif pick == "cheese":
             cheese(d, x, y)
         else:
-            loaf(d, x, y)
+            loaf(d, x, y, 0.7)
 
 
 # ---------------------------------------------------------------- the inside
@@ -427,8 +430,8 @@ def front(kind, closed, rnd, d, sd):
     wear(d, rnd, face)
     if closed:
         # Shutters let down over both counters, up to the eaves.
-        boards(d, gp(0, 0), gp(UW, 0), COUNTER, H, wood, 0.56, 7, rnd, horizontal=True)
-        boards(d, gp(UW, 0), gp(UW, VD), COUNTER, H, wood, 0.33, 7, rnd, horizontal=True)
+        shutter(d, gp(0, 0), gp(UW, 0), wood, 0.56, rnd)
+        shutter(d, gp(UW, 0), gp(UW, VD), wood, 0.33, rnd)
     counter_top(d, "left", wood)
     counter_top(d, "right", wood)
     if not closed:
@@ -437,6 +440,24 @@ def front(kind, closed, rnd, d, sd):
     if not closed:
         front_hangings(d, rnd)
     roof(d, kind, rnd)
+
+
+def shutter(d, a, b, wood, tone, rnd):
+    """A shutter over a counter, from ground points a to b, COUNTER to H:
+    six boards with dark gaps between them, two battens across the boards
+    near its ends, an iron strap hinge on each batten at the top."""
+    boards(d, a, b, COUNTER, H, wood, tone, 6, rnd, horizontal=True)
+    for k in range(1, 6):
+        h = COUNTER + (H - COUNTER) * k / 6
+        d.line(sc([(a[0], a[1] - h), (b[0], b[1] - h)]), fill=B.ramp(wood, tone - 0.45), width=width(0.5))
+    for t in (0.1, 0.9):
+        p = lerp(a, b, t)
+        d.rectangle(((p[0] - 0.9) * P.S, (p[1] - H + 0.6) * P.S, (p[0] + 0.9) * P.S, (p[1] - COUNTER - 0.6) * P.S),
+                    fill=B.ramp(wood, tone + 0.12))
+        d.rectangle(((p[0] - 0.9) * P.S, (p[1] - H + 0.6) * P.S, (p[0] - 0.4) * P.S, (p[1] - COUNTER - 0.6) * P.S),
+                    fill=B.ramp(wood, tone + 0.3))
+        d.rectangle(((p[0] - 1.1) * P.S, (p[1] - H + 2.0) * P.S, (p[0] + 1.1) * P.S, (p[1] - H + 3.0) * P.S),
+                    fill=B.ramp(IRON, 0.5))
 
 
 def counter_goods(d, rnd):

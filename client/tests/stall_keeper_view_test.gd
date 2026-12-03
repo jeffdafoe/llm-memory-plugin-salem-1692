@@ -149,6 +149,11 @@ func _test_keeper_between_the_layers() -> void:
     _done()
 
 
+## The live paths, through event_client's handlers: object_moved (to a
+## placement on its tile's top edge, then its bottom edge, where a sort point
+## taken from the placement's own y would tie the door row or pass the
+## keeper), object_state_changed closed then open (the front's frame swaps,
+## the inside goes and comes back with one follower), object_deleted.
 func _test_back_layer_lifecycle() -> void:
     var catalog: Node = root.get_node("Catalog")
     var asset_id := _register(catalog, "tiled")
@@ -156,36 +161,59 @@ func _test_back_layer_lifecycle() -> void:
     world.objects_node = Node2D.new()
     # In the tree, so the RemoteTransform2D runs and queue_free lands.
     root.add_child(world.objects_node)
+    var events = load("res://scripts/event_client.gd").new()
+    events.world = world
     var at := Vector2(TILE.x * 32 + 16, TILE.y * 32 + 16)
     world._place_object({"id": "s1", "asset_id": asset_id, "x": at.x, "y": at.y,
         "current_state": "open", "display_name": "Stall"})
     var stall: Node2D = world.placed_objects["s1"]
-    var back: Node2D = stall.get_meta("back_layer") if stall.has_meta("back_layer") else null
-    _check("lifecycle: open has an inside", back != null, true)
-    var lift: float = back.position.y - stall.position.y
-    # Moved (the editor's drag, object_moved): the inside follows.
-    stall.position += Vector2(64, 32)
+    _check("lifecycle: open has an inside", stall.has_meta("back_layer"), true)
+    for edge in [0.0, 31.0]:
+        var to := Vector2((TILE.x + 2) * 32 + 16, (TILE.y + 1) * 32 + edge)
+        events._on_object_moved({"id": "s1", "x": to.x, "y": to.y})
+        await process_frame
+        await process_frame
+        var back: Node2D = stall.get_meta("back_layer") if stall.has_meta("back_layer") else null
+        _check("lifecycle: an inside after a move (edge %d)" % edge, back != null, true)
+        if back == null:
+            continue
+        var keeper_y := float((TILE.y + 1 + STAND.y) * 32 + 16)
+        var door_y := float((TILE.y + 1 + DOOR_ROW) * 32 + 16)
+        _check("lifecycle: the inside sorts before the keeper (edge %d)" % edge, back.position.y < keeper_y, true)
+        _check("lifecycle: the inside sorts after the door row (edge %d)" % edge, back.position.y > door_y, true)
+        var inner: Sprite2D = back.get_child(0)
+        _check("lifecycle: the inside lines up after the move (edge %d)" % edge,
+            back.position + inner.position, stall.position + (stall.get_child(0) as Sprite2D).position)
+        _check("lifecycle: one follower after the move (edge %d)" % edge,
+            stall.get_children().filter(func(c): return c is RemoteTransform2D).size(), 1)
+    var first: Node2D = stall.get_meta("back_layer")
+    events._on_object_state_changed({"id": "s1", "state": "closed"})
     await process_frame
-    await process_frame
-    _check("lifecycle: the inside follows a move", back.position, stall.position + Vector2(0, lift))
-    # Closed (object_state_changed): the inside goes.
-    stall.set_meta("current_state", "closed")
-    world.sync_back_layer(stall)
-    await process_frame
-    _check("lifecycle: closing frees the inside", is_instance_valid(back), false)
+    _check("lifecycle: closing frees the inside", is_instance_valid(first), false)
     _check("lifecycle: closed has no inside", stall.has_meta("back_layer"), false)
     _check("lifecycle: closed has no follower", stall.get_node_or_null(world.BACK_LAYER_FOLLOW), null)
-    # Open again, then the stall freed (deleted, or the reconnect rebuild).
-    stall.set_meta("current_state", "open")
-    world.sync_back_layer(stall)
-    back = stall.get_meta("back_layer") if stall.has_meta("back_layer") else null
-    _check("lifecycle: reopening makes one inside", back != null, true)
-    _check("lifecycle: one follower", stall.get_children().filter(func(c): return c is RemoteTransform2D).size(), 1)
-    stall.queue_free()
+    _check("lifecycle: closed shows the closed frame", _front_region_x(stall), FRAME.x)
+    events._on_object_state_changed({"id": "s1", "state": "open"})
+    await process_frame
+    _check("lifecycle: reopening makes an inside", stall.has_meta("back_layer"), true)
+    _check("lifecycle: reopened shows the open front", _front_region_x(stall), 0)
+    _check("lifecycle: one follower after reopening",
+        stall.get_children().filter(func(c): return c is RemoteTransform2D).size(), 1)
+    var back: Node2D = stall.get_meta("back_layer")
+    events._on_object_deleted({"id": "s1"})
     await process_frame
     await process_frame
     _check("lifecycle: the inside goes with the stall", is_instance_valid(back), false)
     _check("lifecycle: nothing left in the layer", world.objects_node.get_child_count(), 0)
+    events.free()
     world.objects_node.queue_free()
     world.free()
     _done()
+
+
+## The source x of the front's live sprite (the one not queued for freeing).
+func _front_region_x(stall: Node2D) -> int:
+    for c in stall.get_children():
+        if c is Sprite2D and not c.is_queued_for_deletion():
+            return int((c as Sprite2D).texture.region.position.x)
+    return -1

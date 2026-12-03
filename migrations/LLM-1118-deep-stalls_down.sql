@@ -8,7 +8,9 @@
 
 BEGIN;
 
-LOCK TABLE asset, asset_state, asset_state_tag IN SHARE ROW EXCLUSIVE MODE;
+-- village_object too: the placement check below must hold until the state
+-- is gone.
+LOCK TABLE asset, asset_state, asset_state_tag, village_object IN SHARE ROW EXCLUSIVE MODE;
 
 DO $$
 DECLARE

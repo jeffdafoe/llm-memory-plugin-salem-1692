@@ -620,6 +620,8 @@ func _on_object_moved(data: Dictionary) -> void:
     node.visible = false
     node.position = new_pos
     node.visible = true
+    # A stall's inside retakes its sort point from the new tile (LLM-1118).
+    world.sync_back_layer(node)
 
 func _on_object_owner_changed(data: Dictionary) -> void:
     if world == null:
