@@ -994,6 +994,7 @@ func tryStampWarrant(w *World, actor *Actor, meta WarrantMeta, now time.Time) bo
 	}
 	t := now
 	actor.WarrantedSince = &t
+	actor.AdmissionWaitSince = time.Time{}
 	due := now.Add(pickWarrantJitter(w.Settings, now))
 	actor.WarrantDueAt = &due
 	actor.Warrants = []WarrantMeta{meta}
@@ -1174,16 +1175,6 @@ func actorReactorDue(a *Actor, now time.Time) bool {
 	return !now.Before(*a.WarrantDueAt)
 }
 
-// admissionWaitStart returns when the actor's open warrant cycle was first turned
-// away by a full tick pool, and false if it has not been. A stamp older than the
-// cycle belongs to an earlier one and does not count.
-func admissionWaitStart(a *Actor) (time.Time, bool) {
-	if a == nil || a.WarrantedSince == nil || a.AdmissionWaitSince.Before(*a.WarrantedSince) {
-		return time.Time{}, false
-	}
-	return a.AdmissionWaitSince, true
-}
-
 // reactorScanOrder lists the actors due for a tick, those the pool has already
 // turned away first, longest wait first. Without it a freed slot goes to whoever
 // Go's random map order reaches first, and under a steady backlog one actor can
@@ -1192,6 +1183,9 @@ func admissionWaitStart(a *Actor) (time.Time, bool) {
 // The place in line is the time since the first refusal, not WarrantedSince: an
 // ambient cycle that the pacing gates held back for minutes has not been waiting
 // for a slot, and must not jump ahead of someone who has.
+//
+// The list is fixed when the scan starts. An actor that comes due while the scan
+// runs is picked up by the next one.
 func reactorScanOrder(w *World, now time.Time) []ActorID {
 	var due []ActorID
 	for id, actor := range w.Actors {
@@ -1200,12 +1194,11 @@ func reactorScanOrder(w *World, now time.Time) []ActorID {
 		}
 	}
 	sort.SliceStable(due, func(i, j int) bool {
-		a, aWaiting := admissionWaitStart(w.Actors[due[i]])
-		b, bWaiting := admissionWaitStart(w.Actors[due[j]])
-		if aWaiting != bWaiting {
-			return aWaiting
+		a, b := w.Actors[due[i]].AdmissionWaitSince, w.Actors[due[j]].AdmissionWaitSince
+		if a.IsZero() || b.IsZero() {
+			return !a.IsZero() && b.IsZero()
 		}
-		return aWaiting && a.Before(b)
+		return a.Before(b)
 	})
 	return due
 }

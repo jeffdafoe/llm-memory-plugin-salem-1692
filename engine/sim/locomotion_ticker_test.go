@@ -957,8 +957,33 @@ func TestLocomotion_Livelock_PushesThroughTwoActorsInARow(t *testing.T) {
 		t.Fatalf("MoveActor: %v", err)
 	}
 
-	// One watchdog window, then at most a step per tile to the goal.
-	driveToArrival(t, w, "walker", now, sim.LivelockNoProgressThreshold+8)
+	// One watchdog window, then at most a step per tile to the goal. The flag is
+	// up on each blocker's tile and down again on the first free one.
+	firstFree := sim.Position{X: sim.PadX + 5, Y: sim.PadY + 2}
+	sawPush, sawFree := false, false
+	for tick := 0; tick < sim.LivelockNoProgressThreshold+8; tick++ {
+		tickLoco(t, w, now)
+		intent := moveIntentOf(t, w, "walker")
+		if intent == nil {
+			break
+		}
+		pos, _ := actorSpatial(t, w, "walker")
+		switch pos {
+		case sim.Position(blockers[0]), sim.Position(blockers[1]):
+			sawPush = true
+			if !intent.PushingThrough {
+				t.Errorf("PushingThrough = false on the blocker's tile %+v", pos)
+			}
+		case firstFree:
+			sawFree = true
+			if intent.PushingThrough {
+				t.Error("PushingThrough still set on the first free tile")
+			}
+		}
+	}
+	if !sawPush || !sawFree {
+		t.Errorf("walker never went through both blockers: on a blocker %v, on the free tile past them %v", sawPush, sawFree)
+	}
 	if pos, _ := actorSpatial(t, w, "walker"); pos != goal {
 		t.Errorf("walker stopped at %+v, want the goal %+v", pos, goal)
 	}

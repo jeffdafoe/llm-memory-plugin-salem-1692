@@ -632,6 +632,7 @@ func reopenWarrants(w *World, actor *Actor, metas []WarrantMeta, now time.Time) 
 	if actor.WarrantedSince == nil {
 		t := now
 		actor.WarrantedSince = &t
+		actor.AdmissionWaitSince = time.Time{}
 		due := now.Add(pickWarrantJitter(w.Settings, now))
 		actor.WarrantDueAt = &due
 	}
@@ -982,7 +983,7 @@ func EvaluateReactors(now time.Time) Command {
 					}
 					next := now.Add(backoff)
 					actor.WarrantDueAt = &next
-					if _, waiting := admissionWaitStart(actor); waiting {
+					if !actor.AdmissionWaitSince.IsZero() {
 						continue
 					}
 					actor.AdmissionWaitSince = now
