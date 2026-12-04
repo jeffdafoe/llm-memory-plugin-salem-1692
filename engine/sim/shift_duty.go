@@ -568,6 +568,11 @@ func shiftDutyTarget(w *World, a *Actor, nowMinute int, now time.Time) (target S
 		if HasActiveItemDwell(a.DwellCredits) {
 			return "", false, false
 		}
+		// A hand on the town's repair work finishes it first, even at red tiredness
+		// (LLM-1120): the walk home would cancel the repair, unpaid.
+		if a.SourceActivity.IsHandTownRepair() {
+			return "", false, false
+		}
 		return target, false, true
 	default:
 		return "", false, false

@@ -280,7 +280,8 @@ func fireEstablishmentCloseup(structureID StructureID, deadline time.Time) Comma
 //
 // Returns the count evicted. A per-actor MoveActor failure (no path, etc.) is
 // logged and skipped — that body stays inside this pass; one-shot, so it is not
-// retried until the next bed-down re-arms.
+// retried until the next bed-down re-arms. The exception is a hand at the town's
+// repair work: they are left to finish, and the eviction is armed again.
 func evictNonTenantsAtClose(structureID StructureID, now time.Time) Command {
 	return Command{
 		Fn: func(w *World) (any, error) {
@@ -289,12 +290,22 @@ func evictNonTenantsAtClose(structureID StructureID, now time.Time) Command {
 			}
 			npcIDs, pcIDs := nonTenantOccupants(w, structureID, now)
 			evicted := 0
+			mending := false
 			for _, id := range append(npcIDs, pcIDs...) {
+				if w.Actors[id].SourceActivity.IsHandTownRepair() {
+					mending = true
+					continue
+				}
 				if _, err := MoveActor(id, NewStructureVisitDestination(structureID), true, now).Fn(w); err != nil {
 					log.Printf("sim/establishment_closeup: turn out %s from %s: %v", id, structureID, err)
 					continue
 				}
 				evicted++
+			}
+			// A hand mending the place for the town stays until it is done (LLM-1120),
+			// so check again after another grace window.
+			if mending {
+				armEstablishmentCloseupEviction(w, structureID, now)
 			}
 			return evicted, nil
 		},
