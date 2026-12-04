@@ -159,7 +159,7 @@ func assessFarmUpkeep(w *World, now time.Time) {
 		// consumed recipe input (produce_tick.go); shovels have no other use, so
 		// clearing the item is the whole upkeep stock.
 		worn := owner.Inventory[ShovelItemKind]
-		delete(owner.Inventory, ShovelItemKind)
+		owner.removeStock(ShovelItemKind)
 		recordFarmToolsWorn(w, owner, worn, now)
 		if !farmUpkeepWarrantEligible(owner) {
 			continue

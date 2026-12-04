@@ -85,7 +85,7 @@ func lightLantern(w *World, a *Actor, now time.Time) error {
 		burn = lanternCandleDuration(w.Settings)
 		a.Inventory[TallowCandleKind]--
 		if a.Inventory[TallowCandleKind] <= 0 {
-			delete(a.Inventory, TallowCandleKind)
+			a.removeStock(TallowCandleKind)
 		}
 	}
 	// LLM-845: the lantern omen. The candle is spent all the same, but it burns

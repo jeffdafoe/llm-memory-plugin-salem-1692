@@ -664,7 +664,7 @@ func transferOrderGoods(w *World, o *Order, seller *Actor, consumers []*Actor, a
 		}
 		seller.Inventory[MendThreadKind] -= MendThreadPerMend
 		if seller.Inventory[MendThreadKind] <= 0 {
-			delete(seller.Inventory, MendThreadKind)
+			seller.removeStock(MendThreadKind)
 		}
 		return nil
 	}

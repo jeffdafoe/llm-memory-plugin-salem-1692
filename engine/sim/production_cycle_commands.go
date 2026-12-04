@@ -154,7 +154,7 @@ func StartProductionCycle(id ActorID, itemName, say string, hasNewNews bool) Com
 				}
 				a.Inventory[in.Item] -= in.Qty
 				if a.Inventory[in.Item] <= 0 {
-					delete(a.Inventory, in.Item)
+					a.removeStock(in.Item)
 				}
 				used = append(used, inputCountPhrase(w, in.Item, in.Qty))
 			}
@@ -179,7 +179,7 @@ func StartProductionCycle(id ActorID, itemName, say string, hasNewNews bool) Com
 				}
 				a.Inventory[si.Item] -= si.Qty
 				if a.Inventory[si.Item] <= 0 {
-					delete(a.Inventory, si.Item)
+					a.removeStock(si.Item)
 				}
 				used = append(used, inputCountPhrase(w, si.Item, si.Qty))
 				// Shorten the cycle by the rate factor, round-half-up, floored at 1s.

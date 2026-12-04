@@ -953,8 +953,8 @@ type Actor struct {
 	// fresh. Worn by applyToolWear once per produce execution; the entry
 	// clears when the unit is spent (and its inventory count drops). Only
 	// kinds with catalog DurabilityUses > 0 ever get entries. Checkpointed as
-	// actor_inventory.uses_left on the kind's inventory row, so wear dies with
-	// the stock that carries it.
+	// actor_inventory.uses_left on the kind's inventory row. removeStock drops
+	// the entry when the last unit leaves the pack (LLM-1190).
 	ToolWear map[ItemKind]int
 
 	// GarmentWear is the per-kind wear state of this actor's wearable garments
@@ -967,7 +967,8 @@ type Actor struct {
 	// kinds with catalog WearMinutes > 0 ever get entries. Checkpointed as
 	// actor_inventory.worn_minutes_left on the kind's inventory row (a separate
 	// column from ToolWear's uses_left — a kind is a tool or a garment, never
-	// both), so wear dies with the stock that carries it.
+	// both). removeStock drops the entry when the last unit leaves the pack
+	// (LLM-1190).
 	GarmentWear map[ItemKind]int
 
 	// Wearing is the item kinds this actor has on (LLM-800) — a pendant put on

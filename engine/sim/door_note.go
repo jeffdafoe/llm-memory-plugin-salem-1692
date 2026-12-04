@@ -223,7 +223,7 @@ func LeaveDoorNote(actorID ActorID, structureID StructureID, recipientID ActorID
 			}
 			actor.Inventory[NoteParchmentKind]--
 			if actor.Inventory[NoteParchmentKind] <= 0 {
-				delete(actor.Inventory, NoteParchmentKind)
+				actor.removeStock(NoteParchmentKind)
 			}
 			if w.DoorNotes == nil {
 				w.DoorNotes = make(map[DoorNoteID]*DoorNote)

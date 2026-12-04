@@ -514,7 +514,7 @@ func landWrightJob(w *World, actor *Actor, act *SourceActivity, now time.Time) b
 	// Draw the materials now that the work is done (delete-on-zero inventory).
 	actor.Inventory[svc.Material] -= need
 	if actor.Inventory[svc.Material] <= 0 {
-		delete(actor.Inventory, svc.Material)
+		actor.removeStock(svc.Material)
 	}
 	if svc.Capability == CapabilityEquipmentService {
 		obj.EquipmentUse = 0

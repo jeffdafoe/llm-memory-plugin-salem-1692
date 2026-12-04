@@ -271,7 +271,7 @@ func settleCompletedLabor(w *World, offer *LaborOffer, now time.Time) {
 		if remaining := employer.Inventory[ri.Kind] - ri.Qty; remaining > 0 {
 			employer.Inventory[ri.Kind] = remaining
 		} else {
-			delete(employer.Inventory, ri.Kind)
+			employer.removeStock(ri.Kind)
 		}
 		if worker.Inventory == nil {
 			worker.Inventory = make(map[ItemKind]int)
