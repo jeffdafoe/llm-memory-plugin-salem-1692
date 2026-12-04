@@ -3,6 +3,7 @@ package pg
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +23,9 @@ func TestVisitorPlanRoundTrip(t *testing.T) {
 		ID:        "vstr-00001234",
 		Inventory: map[sim.ItemKind]int{"cheese": 3, "ale": 2},
 		Coins:     42,
+		// LLM-1192: a restart does not make worn goods new.
+		GarmentWear: map[sim.ItemKind]int{"coat": 240},
+		WornSpares:  map[sim.ItemKind][]int{"skillet": {3}},
 		RoomAccess: map[sim.RoomAccessKey]*sim.RoomAccess{
 			{RoomID: 5, Source: sim.AccessSourceLedger}: {
 				RoomID: 5, Source: sim.AccessSourceLedger, LedgerID: 12,
@@ -72,6 +76,9 @@ func TestVisitorPlanRoundTrip(t *testing.T) {
 	}
 	if lv.Inventory["cheese"] != 3 || lv.Inventory["ale"] != 2 {
 		t.Errorf("Inventory = %v; want cheese:3 ale:2", lv.Inventory)
+	}
+	if lv.GarmentWear["coat"] != 240 || !slices.Equal(lv.WornSpares["skillet"], []int{3}) {
+		t.Errorf("wear = %v / %v; want coat:240 and skillet:[3]", lv.GarmentWear, lv.WornSpares)
 	}
 	g := lv.RoomAccess[sim.RoomAccessKey{RoomID: 5, Source: sim.AccessSourceLedger}]
 	if g == nil || g.LedgerID != 12 || !g.Active || g.ExpiresAt == nil || !g.ExpiresAt.Equal(roomExpiry) {

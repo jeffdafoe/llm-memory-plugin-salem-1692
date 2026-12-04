@@ -268,15 +268,7 @@ func settleCompletedLabor(w *World, offer *LaborOffer, now time.Time) {
 	// buyerCanAfford, which already compared against it).
 	drawVisitorSpend(employer, offer.Reward)
 	for _, ri := range offer.RewardItems {
-		if remaining := employer.Inventory[ri.Kind] - ri.Qty; remaining > 0 {
-			employer.Inventory[ri.Kind] = remaining
-		} else {
-			employer.removeStock(ri.Kind)
-		}
-		if worker.Inventory == nil {
-			worker.Inventory = make(map[ItemKind]int)
-		}
-		worker.Inventory[ri.Kind] += ri.Qty
+		worker.putStock(ri.Kind, ri.Qty, employer.takeStock(ri.Kind, ri.Qty))
 	}
 	// finalizeLaborTerminal emits LaborResolved(Completed); its
 	// handlers/labor_settle_reactor.go subscriber stamps the LLM-498 settle

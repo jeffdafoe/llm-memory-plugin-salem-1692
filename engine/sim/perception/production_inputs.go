@@ -252,7 +252,7 @@ func buildProductionInputs(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *s
 			tool := false
 			if durability := sim.DurableToolUses(snap.ItemKinds, in.Item); durability > 0 {
 				tool = true
-				uses := sim.ToolRunwayUses(current, actorSnap.ToolWear[in.Item], durability)
+				uses := sim.ToolRunwayUses(current, actorSnap.ToolWear[in.Item], actorSnap.WornSpares[in.Item], durability)
 				if uses > int64(math.MaxInt32) {
 					uses = int64(math.MaxInt32)
 				}

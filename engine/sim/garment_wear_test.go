@@ -127,7 +127,7 @@ func TestResolveWarmGarmentTier(t *testing.T) {
 		{"spent-qty coat ignored", map[ItemKind]int{"coat": 0}, nil, WarmGarmentNone},
 	}
 	for _, c := range cases {
-		if got := ResolveWarmGarmentTier(kinds, c.inventory, c.wear, frac); got != c.want {
+		if got := ResolveWarmGarmentTier(kinds, c.inventory, c.wear, nil, frac); got != c.want {
 			t.Errorf("%s: tier = %d, want %d", c.name, got, c.want)
 		}
 	}
@@ -137,7 +137,7 @@ func TestResolveWarmGarmentTier(t *testing.T) {
 	kinds["cloak"] = &ItemKindDef{Name: "cloak", Category: "clothing", Capabilities: []string{CapabilityWarms}, WearMinutes: 600}
 	inv := map[ItemKind]int{"coat": 1, "cloak": 1}
 	wear := map[ItemKind]int{"coat": 60} // coat threadbare, cloak fresh
-	if got := ResolveWarmGarmentTier(kinds, inv, wear, frac); got != WarmGarmentSound {
+	if got := ResolveWarmGarmentTier(kinds, inv, wear, nil, frac); got != WarmGarmentSound {
 		t.Errorf("threadbare coat + fresh cloak: tier = %d, want Sound", got)
 	}
 }
@@ -691,23 +691,23 @@ func TestResolveWorkGarmentTierFreshUnits(t *testing.T) {
 
 	// A single fresh working garment with a nil wear map — the state every
 	// newly-bought garment is in.
-	if got := ResolveWorkGarmentTier(kinds, map[ItemKind]int{"woolens": 1}, nil, frac); got != WarmGarmentSound {
+	if got := ResolveWorkGarmentTier(kinds, map[ItemKind]int{"woolens": 1}, nil, nil, frac); got != WarmGarmentSound {
 		t.Errorf("fresh breeches, nil wear map: tier = %d, want Sound", got)
 	}
 	// Same, with the map present but carrying no entry for this kind.
-	if got := ResolveWorkGarmentTier(kinds, map[ItemKind]int{"woolens": 1}, map[ItemKind]int{}, frac); got != WarmGarmentSound {
+	if got := ResolveWorkGarmentTier(kinds, map[ItemKind]int{"woolens": 1}, map[ItemKind]int{}, nil, frac); got != WarmGarmentSound {
 		t.Errorf("fresh breeches, empty wear map: tier = %d, want Sound", got)
 	}
 	// A partially populated map: the coat's entry must not be read as the
 	// breeches' wear (and the coat, carrying warms, is not this cue's business).
 	partial := map[ItemKind]int{"coat": 30}
-	if got := ResolveWorkGarmentTier(kinds, map[ItemKind]int{"woolens": 1, "coat": 1}, partial, frac); got != WarmGarmentSound {
+	if got := ResolveWorkGarmentTier(kinds, map[ItemKind]int{"woolens": 1, "coat": 1}, partial, nil, frac); got != WarmGarmentSound {
 		t.Errorf("fresh breeches beside a threadbare coat: tier = %d, want Sound", got)
 	}
 	// And the positive control, so the two rows above can't pass by the resolver
 	// simply never returning anything but Sound.
 	worn := map[ItemKind]int{"woolens": 50} // 50 of 480 left — inside the last 20%
-	if got := ResolveWorkGarmentTier(kinds, map[ItemKind]int{"woolens": 1}, worn, frac); got != WarmGarmentThreadbare {
+	if got := ResolveWorkGarmentTier(kinds, map[ItemKind]int{"woolens": 1}, worn, nil, frac); got != WarmGarmentThreadbare {
 		t.Errorf("breeches with 50 of 480 minutes left: tier = %d, want Threadbare", got)
 	}
 }

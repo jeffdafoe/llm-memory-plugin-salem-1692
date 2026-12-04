@@ -114,7 +114,7 @@ func buildColdSelf(snap *sim.Snapshot, a *sim.ActorSnapshot) *ColdSelfView {
 // rides the snapshot from WorldSettings; a directly-constructed test snapshot that
 // omits it treats every warms garment as sound (non-positive fraction rule).
 func actorSnapWarmGarmentTier(snap *sim.Snapshot, a *sim.ActorSnapshot) sim.WarmGarmentTier {
-	return sim.ResolveWarmGarmentTier(snap.ItemKinds, a.Inventory, a.GarmentWear, snap.GarmentThreadbareFractionX100)
+	return sim.ResolveWarmGarmentTier(snap.ItemKinds, a.Inventory, a.GarmentWear, a.WornSpares, snap.GarmentThreadbareFractionX100)
 }
 
 // renderColdSelf writes the subject's situated cold line — tier phrase plus the

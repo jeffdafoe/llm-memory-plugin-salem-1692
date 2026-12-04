@@ -71,7 +71,7 @@ func ValidateMendingDelivery(w *World, seller, buyer *Actor, kind ItemKind) erro
 	if buyer == nil {
 		return fmt.Errorf("mending: no buyer")
 	}
-	if len(WornGarmentKinds(w.ItemKinds, buyer.Inventory, buyer.GarmentWear)) == 0 {
+	if len(WornGarmentKinds(w.ItemKinds, buyer.Inventory, buyer.GarmentWear, buyer.WornSpares)) == 0 {
 		return fmt.Errorf("%s has nothing worn to mend", buyer.DisplayName)
 	}
 	return nil
@@ -94,19 +94,19 @@ func ActorIsMender(objects map[VillageObjectID]*VillageObject, workStructureID S
 	return IsMendingStructure(objects[VillageObjectID(workStructureID)])
 }
 
-// WornGarmentKinds lists the wearable kinds whose in-use unit the actor has
-// partially worn — a GarmentWear entry inside (0, budget) for a kind the actor
-// still holds. These are exactly the units a mend restores. Sorted-stable is
+// WornGarmentKinds lists the wearable kinds of which the actor holds a worn unit:
+// the one in use (a GarmentWear entry inside (0, budget)) or a worn spare. These
+// are exactly the units a mend restores. Sorted-stable is
 // not needed: callers either test emptiness (the accept gate) or delete every
 // listed entry (delivery).
-func WornGarmentKinds(kinds map[ItemKind]*ItemKindDef, inventory, garmentWear map[ItemKind]int) []ItemKind {
+func WornGarmentKinds(kinds map[ItemKind]*ItemKindDef, inventory, garmentWear map[ItemKind]int, wornSpares map[ItemKind][]int) []ItemKind {
 	var worn []ItemKind
-	for kind, left := range garmentWear {
+	for kind, held := range inventory {
 		budget := GarmentWearMinutes(kinds, kind)
-		if budget <= 0 || inventory[kind] <= 0 {
-			continue // not a garment, or an unbacked stale entry — nothing to mend
+		if budget <= 0 || held <= 0 {
+			continue
 		}
-		if left > 0 && left < budget {
+		if left := garmentWear[kind]; (left > 0 && left < budget) || len(wornSpares[kind]) > 0 {
 			worn = append(worn, kind)
 		}
 	}
@@ -114,7 +114,7 @@ func WornGarmentKinds(kinds map[ItemKind]*ItemKindDef, inventory, garmentWear ma
 }
 
 // MendGarments restores every worn garment unit the actor carries: each listed
-// kind's GarmentWear entry is deleted, so the in-use unit reads fresh (full
+// kind's wear is deleted, so the in-use unit and the spares read fresh (full
 // budget) to the wear sweep and both clothing tiers (ResolveWorkGarmentTier /
 // ResolveWarmGarmentTier). Returns the kinds mended, empty when the actor had
 // nothing worn.
@@ -122,9 +122,10 @@ func MendGarments(kinds map[ItemKind]*ItemKindDef, a *Actor) []ItemKind {
 	if a == nil {
 		return nil
 	}
-	worn := WornGarmentKinds(kinds, a.Inventory, a.GarmentWear)
+	worn := WornGarmentKinds(kinds, a.Inventory, a.GarmentWear, a.WornSpares)
 	for _, kind := range worn {
 		delete(a.GarmentWear, kind)
+		delete(a.WornSpares, kind)
 	}
 	return worn
 }

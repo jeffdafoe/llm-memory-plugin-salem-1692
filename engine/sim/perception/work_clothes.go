@@ -125,7 +125,7 @@ func buildWorkClothes(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 	if snap == nil || actorSnap == nil || !snapActorWearsGarments(snap, actorSnap) {
 		return nil
 	}
-	tier := sim.ResolveWorkGarmentTier(snap.ItemKinds, actorSnap.Inventory, actorSnap.GarmentWear, snap.GarmentThreadbareFractionX100)
+	tier := sim.ResolveWorkGarmentTier(snap.ItemKinds, actorSnap.Inventory, actorSnap.GarmentWear, actorSnap.WornSpares, snap.GarmentThreadbareFractionX100)
 	if tier == sim.WarmGarmentSound {
 		return nil
 	}

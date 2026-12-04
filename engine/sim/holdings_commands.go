@@ -130,6 +130,10 @@ func AdjustActorHoldings(id ActorID, coinsDelta int, itemDeltas []ActorInventory
 					a.removeStock(c.kind) // delete-on-zero invariant
 					continue
 				}
+				if less := a.Inventory[c.kind] - c.qty; less > 0 {
+					a.takeStock(c.kind, less)
+					continue
+				}
 				if a.Inventory == nil {
 					a.Inventory = make(map[ItemKind]int)
 				}

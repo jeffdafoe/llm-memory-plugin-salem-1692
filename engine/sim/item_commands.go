@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -52,6 +53,83 @@ func (a *Actor) removeStock(kind ItemKind) {
 	delete(a.Inventory, kind)
 	delete(a.ToolWear, kind)
 	delete(a.GarmentWear, kind)
+	delete(a.WornSpares, kind)
+}
+
+// takeStock takes qty of kind out of the pack, which must hold that many, and
+// returns the wear left on each worn one among them, for putStock. Worn spares
+// go first and the one in use goes last, so a worn item that is given away and
+// given back is the same item (LLM-1192).
+func (a *Actor) takeStock(kind ItemKind, qty int) []int {
+	var worn []int
+	if spares := a.WornSpares[kind]; len(spares) > 0 {
+		stay := max(len(spares)-qty, 0)
+		worn = slices.Clone(spares[stay:])
+		a.WornSpares[kind] = spares[:stay]
+	}
+	a.Inventory[kind] -= qty
+	if a.Inventory[kind] <= 0 {
+		// A kind is a tool or a garment, so at most one of the two is set.
+		if left := a.ToolWear[kind] + a.GarmentWear[kind]; left > 0 {
+			worn = append(worn, left)
+		}
+		a.removeStock(kind)
+	}
+	return worn
+}
+
+// takeNewStock is takeStock for goods made to order, which always arrive new. The
+// fresh ones go first. If a worn one has to go too, its maker has made it as new:
+// the order counts any unit he holds, so refusing it here would leave him stuck.
+func (a *Actor) takeNewStock(kind ItemKind, qty int) []int {
+	fresh := a.Inventory[kind] - len(a.WornSpares[kind])
+	if a.ToolWear[kind]+a.GarmentWear[kind] > 0 {
+		fresh-- // the one in use
+	}
+	fresh = min(max(fresh, 0), qty)
+	a.Inventory[kind] -= fresh
+	a.takeStock(kind, qty-fresh)
+	return nil
+}
+
+// putStock puts qty of kind into the pack. worn is what takeStock returned; the
+// rest of qty is fresh. A worn one arrives as a spare: the one in use stays in use.
+func (a *Actor) putStock(kind ItemKind, qty int, worn []int) {
+	if a.Inventory == nil {
+		a.Inventory = make(map[ItemKind]int)
+	}
+	a.Inventory[kind] += qty
+	if len(worn) > 0 {
+		if a.WornSpares == nil {
+			a.WornSpares = make(map[ItemKind][]int)
+		}
+		a.WornSpares[kind] = append(a.WornSpares[kind], worn...)
+	}
+}
+
+// cloneWornSpares copies the lists too: takeStock and putStock write into them.
+func cloneWornSpares(src map[ItemKind][]int) map[ItemKind][]int {
+	if src == nil {
+		return nil
+	}
+	cp := make(map[ItemKind][]int, len(src))
+	for kind, spares := range src {
+		cp[kind] = slices.Clone(spares)
+	}
+	return cp
+}
+
+// takeUpUnit puts the next unit of a garment or tool in use and returns the wear
+// left on it. held is how many units there are and full the wear of a fresh one.
+// A worn spare is taken up only when no fresh unit is left.
+func (a *Actor) takeUpUnit(kind ItemKind, held, full int) int {
+	spares := a.WornSpares[kind]
+	if len(spares) == 0 || len(spares) < held {
+		return full
+	}
+	last := len(spares) - 1
+	a.WornSpares[kind] = spares[:last]
+	return min(spares[last], full)
 }
 
 // transferItem moves qty units of kind from `from` to `to`. Unexported —
@@ -83,21 +161,19 @@ func (a *Actor) removeStock(kind ItemKind) {
 // "have some but not enough." Other validation failures return
 // fmt.Errorf-wrapped descriptions.
 func transferItem(_ *World, from, to *Actor, kind ItemKind, qty int) error {
+	return transferUnits(from, to, kind, qty, (*Actor).takeStock)
+}
+
+// transferUnits is transferItem with the choice of which units go: takeStock or
+// takeNewStock.
+func transferUnits(from, to *Actor, kind ItemKind, qty int, take func(*Actor, ItemKind, int) []int) error {
 	if qty <= 0 {
 		return fmt.Errorf("transferItem: qty must be positive (got %d)", qty)
 	}
-	have := from.Inventory[kind]
-	if have < qty {
+	if from.Inventory[kind] < qty {
 		return ErrInsufficientInventory
 	}
-	from.Inventory[kind] = have - qty
-	if from.Inventory[kind] == 0 {
-		from.removeStock(kind)
-	}
-	if to.Inventory == nil {
-		to.Inventory = make(map[ItemKind]int)
-	}
-	to.Inventory[kind] += qty
+	to.putStock(kind, qty, take(from, kind, qty))
 	recordVisitorProvenance(from, to, kind, qty)
 	creditSellErrand(from, to, kind, qty)
 	return nil

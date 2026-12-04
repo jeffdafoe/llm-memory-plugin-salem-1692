@@ -569,10 +569,10 @@ func SetActorInventory(id ActorID, rows []ActorInventoryRow) Command {
 				}
 				cleaned[ItemKind(row.ItemKind)] = row.Quantity
 			}
-			// A kind the new set leaves out takes its wear with it (LLM-1190).
-			for kind := range a.Inventory {
-				if cleaned[kind] == 0 {
-					a.removeStock(kind)
+			// Units the new set leaves out take their wear with them (LLM-1190).
+			for kind, held := range a.Inventory {
+				if less := held - cleaned[kind]; less > 0 {
+					a.takeStock(kind, less)
 				}
 			}
 			a.Inventory = cleaned

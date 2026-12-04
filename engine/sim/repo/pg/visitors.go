@@ -114,6 +114,9 @@ type visitorPlanJSON struct {
 	// traveler pays for its room and trades on its circuit with.
 	Inventory map[string]int `json:"inventory,omitempty"`
 	Coins     int            `json:"coins,omitempty"`
+	// The wear on the garments and tools in the pack (LLM-1192).
+	GarmentWear map[sim.ItemKind]int   `json:"garment_wear,omitempty"`
+	WornSpares  map[sim.ItemKind][]int `json:"worn_spares,omitempty"`
 	// Remaining trip spend budget — VisitorState.SpendBudget (LLM-644). A
 	// pointer so an exhausted budget (0) still round-trips as an explicit
 	// value: absent means the row predates the field, and applyVisitorPlan
@@ -202,6 +205,8 @@ func encodeVisitorPlan(a *sim.Actor) (string, error) {
 	plan := visitorPlanJSON{
 		Coins:       a.Coins,
 		SpendBudget: &spendBudget,
+		GarmentWear: a.GarmentWear,
+		WornSpares:  a.WornSpares,
 	}
 	if vs.Trade != nil {
 		plan.Trade = &tradeErrandJSON{
@@ -393,6 +398,8 @@ func applyVisitorPlan(raw []byte, lv *sim.LoadedVisitor) error {
 			lv.Inventory[sim.ItemKind(kind)] = qty
 		}
 	}
+	lv.GarmentWear = plan.GarmentWear
+	lv.WornSpares = plan.WornSpares
 	for _, g := range plan.RoomAccess {
 		if lv.RoomAccess == nil {
 			lv.RoomAccess = make(map[sim.RoomAccessKey]*sim.RoomAccess)

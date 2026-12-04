@@ -1293,6 +1293,8 @@ func (w *World) rehydrateVisitorsOnLoad(ctx context.Context) error {
 			Facing:            "south",
 			Needs:             seedVisitorNeeds(),
 			Inventory:         inventory,
+			GarmentWear:       lv.GarmentWear,
+			WornSpares:        lv.WornSpares,
 			Coins:             lv.Coins,
 			RoomAccess:        roomAccess,
 			VisitorState:      lv.VisitorState,
