@@ -1423,7 +1423,6 @@ func _sync_well_drink(container: Node2D) -> void:
         _drop_haul(container, was)
     if now == "":
         container.remove_meta("well_drink_at")
-        container.remove_meta("well_hauls")
     else:
         container.set_meta("well_drink_at", now)
     container.remove_meta("well_place")
@@ -1440,7 +1439,7 @@ func _haul_bucket(container: Node2D, now: String) -> void:
         return
     # The hauler has the place beside the crank, and hauls once they have walked
     # up to it.
-    container.set_meta("well_hauls", true)
+    bucket.hauler = container
     if _can_crank(container) and not _well_taken(container).has(0):
         container.set_meta("well_place", 0)
     bucket.raise(_well_walk_seconds(container, now), _can_crank(container))
@@ -1448,25 +1447,18 @@ func _haul_bucket(container: Node2D, now: String) -> void:
 ## The well's bucket is up: the hauler drinks, and so do those who came while it
 ## was rising.
 func _on_bucket_up(well_id: String) -> void:
-    for npc_id in placed_npcs:
-        var c: Node2D = placed_npcs[npc_id]
-        if is_instance_valid(c) and str(c.get_meta("well_drink_at", "")) == well_id:
-            c.remove_meta("well_hauls")
     _reaim_well_drinkers(well_id, null)
 
 ## A drinker leaving the well while still hauling lets the bucket back down.
 func _drop_haul(container: Node2D, well_id: String) -> void:
-    if not _hauling(container):
-        return
-    var well: Node2D = placed_objects.get(well_id, null)
-    var bucket = well.get_node_or_null("WellBucket") if well != null and is_instance_valid(well) else null
-    container.remove_meta("well_hauls")
-    if bucket != null:
-        bucket.lower()
+    if _hauling(container):
+        placed_objects[well_id].get_node("WellBucket").lower()
 
 ## Whether the drinker is still bringing the well's bucket up.
 func _hauling(container: Node2D) -> bool:
-    return container.has_meta("well_hauls")
+    var well: Node2D = placed_objects.get(str(container.get_meta("well_drink_at", "")), null)
+    var bucket = well.get_node_or_null("WellBucket") if well != null and is_instance_valid(well) else null
+    return bucket != null and bucket.hauler == container
 
 ## Whether the drinker's sprite can turn the well's crank.
 func _can_crank(container: Node2D) -> bool:

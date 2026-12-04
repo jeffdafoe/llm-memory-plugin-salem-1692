@@ -378,6 +378,18 @@ func _test_world_hauler_leaves() -> void:
         _check("and drinks", [bucket.state, str(doll.animation).ends_with("_kneel")], [WellBucket.State.UP, true])
         _stop(b)
         _check("last one gone: it goes down", bucket.state, WellBucket.State.SINKING)
+        if not removed:
+            # A well drawn again mid-haul: whoever is seen to first hauls its new
+            # bucket, and the old hauler leaving does not let it down.
+            _finish(bucket)
+            _drink(a, "w1")
+            _drink(b, "w1")
+            bucket.free()
+            _world._apply_activity_animation(b)
+            bucket = well.get_node("WellBucket")
+            _stop(a)
+            _check("the new bucket keeps coming up", [bucket.state, bucket.hauler == b], [WellBucket.State.RISING, true])
+            _stop(b)
         _world.placed_npcs.erase("a")
         _world.placed_npcs.erase("b")
         _world.placed_objects.erase("w1")

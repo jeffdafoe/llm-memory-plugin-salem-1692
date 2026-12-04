@@ -48,6 +48,8 @@ var tween: Tween = null
 var drinkers := Callable()
 ## Called when the bucket has come up.
 var risen := Callable()
+## Who is bringing it up, until it is up: the drinker's node, never called.
+var hauler: Node = null
 ## The well's art: where the bucket's places are measured from.
 var _art: Node2D = null
 var _check: Timer = null
@@ -122,6 +124,7 @@ func raise(after: float = 0.0, cranked: bool = false) -> bool:
     tween.parallel().tween_property(self, "modulate:a", 1.0, HAUL)
     tween.tween_callback(func() -> void:
         state = State.UP
+        hauler = null
         _hang_crank()
         if risen.is_valid():
             risen.call())
@@ -133,6 +136,7 @@ func lower() -> void:
     if state == State.DOWN or state == State.SINKING:
         return
     state = State.SINKING
+    hauler = null
     _hang_crank()
     _new_tween()
     tween.tween_property(self, "position", _at(MOUTH + Vector2(0, DEPTH)), LOWER)
