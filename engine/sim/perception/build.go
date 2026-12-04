@@ -5183,6 +5183,7 @@ func buildRecentlyResolvedOffersFromMe(snap *sim.Snapshot, subject sim.ActorID, 
 	// likewise >= 1, so a ledger-less order (LedgerID 0) can never pair with a
 	// settled entry — skip it rather than seed a spurious pendingByLedger[0].
 	pendingByLedger := map[sim.LedgerID]bool{}
+	balanceByLedger := map[sim.LedgerID]int{}
 	for _, o := range snap.Orders {
 		if o == nil || o.State != sim.OrderStateReady || o.LedgerID == 0 {
 			continue
@@ -5196,6 +5197,7 @@ func buildRecentlyResolvedOffersFromMe(snap *sim.Snapshot, subject sim.ActorID, 
 		}
 		if waiting {
 			pendingByLedger[o.LedgerID] = true
+			balanceByLedger[o.LedgerID] = sim.OrderBalanceDue(o)
 		}
 	}
 
@@ -5239,6 +5241,7 @@ func buildRecentlyResolvedOffersFromMe(snap *sim.Snapshot, subject sim.ActorID, 
 			Accepted:        accepted,
 			ConsumeNow:      e.ConsumeNow,
 			DeliveryPending: accepted && pendingByLedger[e.ID],
+			BalanceDue:      balanceByLedger[e.ID],
 			KeptUnits:       e.KeptUnits,
 			SellerStock:     sellerStock,
 			SellerStocks:    sellerStocks,

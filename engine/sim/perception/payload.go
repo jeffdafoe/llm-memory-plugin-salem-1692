@@ -1184,6 +1184,10 @@ type ResolvedOfferView struct {
 	// (non-accepted) view.
 	DeliveryPending bool
 
+	// BalanceDue is what the buyer still owes on that undelivered order when they
+	// paid only a deposit; 0 otherwise (LLM-1124).
+	BalanceDue int
+
 	// SellerStock is the seller's current on-hand of Item; SellerStocks says the
 	// shortfall reason may be named for this view (the asked kind is a real good,
 	// not a service). Populated only for a CLOSED (non-accepted) view, so the

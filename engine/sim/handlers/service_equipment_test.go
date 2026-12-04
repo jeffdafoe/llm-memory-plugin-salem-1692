@@ -88,7 +88,7 @@ func TestAcceptSettleLead_WrightJob(t *testing.T) {
 // a full prepay is complete.
 func TestSettledPayContent_ServiceBooked(t *testing.T) {
 	deposit := settledPayContent(PayWithItemArgs{Seller: "Lewis Walker", Item: "business_repair", Qty: 1, Amount: 16},
-		sim.PayWithItemResult{State: sim.PayLedgerStateAccepted, SellerName: "Lewis Walker", ServiceBooked: true, ServiceBalanceDue: 8}, "")
+		sim.PayWithItemResult{State: sim.PayLedgerStateAccepted, SellerName: "Lewis Walker", ServiceBooked: true, BalanceDue: 8}, "")
 	if strings.Contains(deposit, "Payment is complete") || !strings.Contains(deposit, "Your deposit is paid.") ||
 		!strings.Contains(deposit, "Up to 8 coins more will be taken from your purse when the work is done, as much as you have then.") {
 		t.Errorf("deposit settle line:\n%s", deposit)

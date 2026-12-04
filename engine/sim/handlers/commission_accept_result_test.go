@@ -231,3 +231,29 @@ func TestAcceptSettleLead_DepositAndSingle(t *testing.T) {
 		t.Errorf("zero-coin lead = %q", free)
 	}
 }
+
+// LLM-1124: a buyer who takes the smith's open quote with a deposit leaves the
+// deposit, not the whole price, on the smith's handover cue.
+func TestSubscriber_ServeHandover_CarriesDeposit(t *testing.T) {
+	w := buildCommissionResponseWorld(t, 0)
+	RegisterPayWithItemHandlers(w)
+	now := time.Now().UTC()
+	if _, err := sim.EnsureColocatedHuddle("alice", now).Fn(w); err != nil {
+		t.Fatalf("EnsureColocatedHuddle: %v", err)
+	}
+	if _, err := sim.SceneQuoteCreate("bob", []sim.QuoteLineInput{{ItemName: "nail", Qty: 2}}, 12, false, "", nil, now).Fn(w); err != nil {
+		t.Fatalf("SceneQuoteCreate: %v", err)
+	}
+	if _, err := sim.PayWithItem("alice", "Bob", "nail", 2, 12, false, nil, nil, 0, 0, "", now, sim.PayWithItemOpts{Deposit: 4}).Fn(w); err != nil {
+		t.Fatalf("PayWithItem: %v", err)
+	}
+	for _, meta := range w.Actors["bob"].Warrants {
+		if r, ok := meta.Reason.(sim.ServeHandoverWarrantReason); ok {
+			if r.Amount != 12 || r.Deposit != 4 {
+				t.Errorf("handover Amount/Deposit = %d/%d, want 12/4", r.Amount, r.Deposit)
+			}
+			return
+		}
+	}
+	t.Fatalf("no ServeHandover warrant on bob: %+v", w.Actors["bob"].Warrants)
+}

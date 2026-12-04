@@ -2240,7 +2240,11 @@ func settledPayContent(args PayWithItemArgs, r sim.PayWithItemResult, clampNote 
 		if args.Amount == 1 {
 			coinWord = "coin"
 		}
-		fmt.Fprintf(&b, "[ok] Settled on the spot — you pay %s %d %s for %s.", seller, args.Amount, coinWord, goods)
+		if r.BalanceDue > 0 && r.BalanceDue < args.Amount {
+			fmt.Fprintf(&b, "[ok] Settled on the spot — you pay %s a deposit of %s for %s.", seller, coinCount(args.Amount-r.BalanceDue), goods)
+		} else {
+			fmt.Fprintf(&b, "[ok] Settled on the spot — you pay %s %d %s for %s.", seller, args.Amount, coinWord, goods)
+		}
 	} else {
 		fmt.Fprintf(&b, "[ok] Settled on the spot — %s hands over %s for nothing.", seller, goods)
 	}
@@ -2316,8 +2320,8 @@ func settledPayContent(args PayWithItemArgs, r sim.PayWithItemResult, clampNote 
 	if r.ServiceBooked {
 		// A deposit is not the whole price: say what is still to come, and that
 		// it is taken only as far as the purse then holds (no debt, LLM-995).
-		if r.ServiceBalanceDue > 0 {
-			fmt.Fprintf(&b, " Your deposit is paid. %s has taken on the work and will come to your business to do it — you need not be there. Up to %d coins more will be taken from your purse when the work is done, as much as you have then.", seller, r.ServiceBalanceDue)
+		if r.BalanceDue > 0 {
+			fmt.Fprintf(&b, " Your deposit is paid. %s has taken on the work and will come to your business to do it — you need not be there. Up to %d coins more will be taken from your purse when the work is done, as much as you have then.", seller, r.BalanceDue)
 		} else {
 			fmt.Fprintf(&b, " Payment is complete. %s has taken on the work and will come to your business to do it — you need not be there.", seller)
 		}
@@ -2329,7 +2333,11 @@ func settledPayContent(args PayWithItemArgs, r sim.PayWithItemResult, clampNote 
 	// not only an empty shelf), so name what is owed rather than claim all of
 	// it is still to be made.
 	if r.Commissioned {
-		fmt.Fprintf(&b, " Payment is complete. %s still owes you %s and will hand them over when the order is ready.", seller, goods)
+		if r.BalanceDue > 0 {
+			fmt.Fprintf(&b, " Your deposit is paid. %s still owes you %s and will hand them over when the order is ready. You pay the other %s then.", seller, goods, coinCount(r.BalanceDue))
+		} else {
+			fmt.Fprintf(&b, " Payment is complete. %s still owes you %s and will hand them over when the order is ready.", seller, goods)
+		}
 	}
 	b.WriteString(" Call done() now unless something else needs you.")
 	return b.String()

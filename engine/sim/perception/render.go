@@ -4663,6 +4663,9 @@ func renderRecentlyResolvedOffersFromMe(b *strings.Builder, offers []ResolvedOff
 				// contradicts the "## Orders you're waiting on" line in the same
 				// prompt. State delivery-pending; keep the don't-re-offer guard
 				// (the buyer has already ordered it, just not received it).
+				if o.BalanceDue > 0 {
+					payment = "a deposit of " + formatOfferPayment(o.Amount-o.BalanceDue, nil, nouns)
+				}
 				fmt.Fprintf(b, "%d. %s accepted your offer — you paid %s for %d %s; it's not in your pack yet, %s will hand it over when it's ready. You've already ordered it, so don't offer for it again (offer id %d).\n",
 					i+1, seller, payment, o.Qty, item, seller, o.LedgerID)
 				continue
@@ -5512,6 +5515,15 @@ func renderServeHandoverWarrantLine(n int, buyer string, r sim.ServeHandoverWarr
 		unit = "coin"
 	}
 	qty := warrantGoodsPhrase(r.ItemKind, r.Qty, r.Lines, nouns)
+	// A deposit is only ever paid on goods or work still to come, so there is
+	// nothing to hand over yet (LLM-1124).
+	if r.Deposit > 0 {
+		depositUnit := "coins"
+		if r.Deposit == 1 {
+			depositUnit = "coin"
+		}
+		return fmt.Sprintf("%d. %s paid you a deposit of %d %s for %s, with %d more to come when the work is done. Answer them with a word.\n", n, buyer, r.Deposit, depositUnit, qty, r.Amount-r.Deposit)
+	}
 	// ConsumeNow is the buyer's disposition term (ZBBS-WORK-402): when they're
 	// eating on the spot, say so, so the keeper's line fits a sit-down serve
 	// rather than a counter handoff.

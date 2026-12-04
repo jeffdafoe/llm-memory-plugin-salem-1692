@@ -156,3 +156,23 @@ func TestSettledPayContent_StockedTakeSaysNothingOwed(t *testing.T) {
 		t.Errorf("stocked take = %q, want the pack line and no owed line", got)
 	}
 }
+
+// LLM-1124: a commission take paid by deposit names the deposit and the balance,
+// and never reads as paid in full.
+func TestSettledPayContent_CommissionTakeWithDeposit(t *testing.T) {
+	got := settledPayContent(PayWithItemArgs{Amount: 15, Deposit: 5, QuoteID: 9}, sim.PayWithItemResult{
+		State: sim.PayLedgerStateAccepted, FastPath: true, Commissioned: true, BalanceDue: 10,
+		SellerName: "Ezekiel Crane", ItemKind: "shovel", Qty: 1,
+	}, "")
+	for _, want := range []string{
+		"you pay Ezekiel Crane a deposit of 5 coins for 1 shovel.",
+		"Ezekiel Crane still owes you 1 shovel and will hand them over when the order is ready. You pay the other 10 coins then.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("settle line lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "Payment is complete") {
+		t.Errorf("a deposit must not read as paid in full:\n%s", got)
+	}
+}
