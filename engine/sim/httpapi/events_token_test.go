@@ -12,7 +12,7 @@ import (
 )
 
 // The live connection takes the session token from Sec-WebSocket-Protocol, and
-// from the URL for game tabs opened before LLM-1135. The answer names the
+// ignores one in the URL. The answer names the
 // protocol the client offered, or none if it offered none: a browser closes the
 // connection on any other answer.
 func TestEventsToken(t *testing.T) {
@@ -25,7 +25,7 @@ func TestEventsToken(t *testing.T) {
 		protocol string
 	}{
 		{"header", "", []string{"bearer", "alice"}, http.StatusSwitchingProtocols, "alice", "bearer"},
-		{"URL", "?token=alice", nil, http.StatusSwitchingProtocols, "alice", ""},
+		{"URL", "?token=alice", nil, http.StatusUnauthorized, "", ""},
 		{"header wins over URL", "?token=bob", []string{"bearer", "alice"}, http.StatusSwitchingProtocols, "alice", "bearer"},
 		{"no token", "", nil, http.StatusUnauthorized, "", ""},
 		{"name without a token", "", []string{"bearer"}, http.StatusUnauthorized, "", ""},

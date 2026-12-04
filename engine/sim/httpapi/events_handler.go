@@ -43,10 +43,8 @@ const eventsSubprotocol = "bearer"
 
 // eventsToken is the session token of a GET /api/village/events request. A
 // browser cannot set an Authorization header on a WebSocket, but it can set the
-// list of subprotocols, so the client sends its token there.
-//
-// LLM-1135: game tabs that were open before that change still send ?token=.
-// LLM-1156 removes it.
+// list of subprotocols, so the client sends its token there. A token in the URL
+// is ignored: URLs are written to logs.
 func eventsToken(r *http.Request) string {
 	// A list header can come as several lines; together they are one list.
 	names := strings.Split(strings.Join(r.Header.Values("Sec-WebSocket-Protocol"), ","), ",")
@@ -55,7 +53,7 @@ func eventsToken(r *http.Request) string {
 			return strings.TrimSpace(names[i+1])
 		}
 	}
-	return r.URL.Query().Get("token")
+	return ""
 }
 
 // handleEvents authenticates, upgrades the connection to a WebSocket, and
