@@ -128,10 +128,14 @@ func TestBundleForOthers_RefusedCommitLeavesNoSale(t *testing.T) {
 		at := time.Now().UTC()
 		w, stop := bundleForWorld(t, at, consumeNow, "bea", "cyrus")
 		defer stop()
+		// Take home: Cyrus has no room for his own share. Eat here: Bea has no
+		// room for what is left over.
+		full := sim.ActorID("cyrus")
+		if consumeNow {
+			full = "bea"
+		}
 		if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-			for _, id := range []sim.ActorID{"bea", "cyrus"} {
-				world.Actors[id].Inventory = map[sim.ItemKind]int{"raspberries": math.MaxInt}
-			}
+			world.Actors[full].Inventory = map[sim.ItemKind]int{"raspberries": math.MaxInt}
 			return nil, nil
 		}}); err != nil {
 			t.Fatal(err)
