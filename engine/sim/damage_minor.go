@@ -30,7 +30,7 @@ package sim
 //     the neighbour's half of a break that spans tiles.
 //   - minor-left-<state> / minor-right-<state>  the site state's edges: the
 //     placement of the same asset one tile left / right flips to <state>. The
-//     Mana Seed ranch fence draws a break across three cells — the middle post
+//     ranch fence draws a break across three cells — the middle post
 //     gone and the rails sagging into both neighbours — so a fence break is
 //     the middle segment plus its two neighbours.
 //

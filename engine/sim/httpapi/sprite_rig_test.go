@@ -13,7 +13,7 @@ import (
 // npc_sprite_changed); a one-sheet sprite carries neither key.
 func TestSpritePayloadsCarryRigLayers(t *testing.T) {
 	layers := json.RawMessage(`[{"sheet":"/b.png","ramps":{"skin":2}},{"sheet":"/s.png","behind":true}]`)
-	farmer := &sim.Sprite{ID: "f", Name: "Farmer", Sheet: "/b.png", FrameWidth: 64, FrameHeight: 64, Rig: "farmer_base", Layers: layers}
+	farmer := &sim.Sprite{ID: "f", Name: "Farmer", Sheet: "/b.png", FrameWidth: 64, FrameHeight: 64, Rig: "salem_base", Layers: layers}
 	person := &sim.Sprite{ID: "p", Name: "Woman A v00", Sheet: "/w.png"}
 
 	decode := func(t *testing.T, v any) map[string]any {
@@ -38,14 +38,22 @@ func TestSpritePayloadsCarryRigLayers(t *testing.T) {
 		"inline":  agentSpriteDTOFromSprite(farmer),
 	} {
 		m := decode(t, payload)
-		if m["rig"] != "farmer_base" {
-			t.Errorf("%s: rig = %v, want farmer_base", name, m["rig"])
+		if m["rig"] != "salem_base" {
+			t.Errorf("%s: rig = %v, want salem_base", name, m["rig"])
 		}
 		gotLayers, _ := json.Marshal(m["layers"])
 		wantLayers, _ := json.Marshal(want)
 		if string(gotLayers) != string(wantLayers) {
 			t.Errorf("%s: layers = %s, want %s", name, gotLayers, wantLayers)
 		}
+	}
+	// Only a visitor's look is stock; a villager's outfit is theirs alone.
+	if spriteDTO(farmer.ID, farmer).Stock {
+		t.Error("a villager's own outfit is marked stock")
+	}
+	visitor := &sim.Sprite{ID: "v", Name: sim.FactorSpriteName, Rig: "salem_base", Layers: layers}
+	if !spriteDTO(visitor.ID, visitor).Stock {
+		t.Errorf("%s is not marked stock", visitor.Name)
 	}
 	for name, payload := range map[string]any{
 		"catalog": spriteDTO(person.ID, person),

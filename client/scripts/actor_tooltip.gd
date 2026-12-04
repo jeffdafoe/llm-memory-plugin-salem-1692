@@ -20,18 +20,18 @@ extends CanvasLayer
 ##
 ## A person is clicked by their body (BODY_BOX around the feet), never the
 ## sprite frame's empty margin, and the player's own character is never
-## clicked (LLM-755): a farmer-base frame is 64 x 64 drawn at 2x, so the
-## frame took a 4 x 4 tile square of the map — every walk click within two
-## tiles of yourself, or of a villager by a door, was swallowed.
+## clicked (LLM-755): a villager's frame is a 4 x 4 tile square of the map, so
+## every walk click within two tiles of yourself, or of a villager by a door,
+## was swallowed.
 
 const COLOR_BG = Color(0.10, 0.08, 0.06, 0.92)
 const COLOR_BORDER = Color(0.45, 0.35, 0.22, 0.8)
 const COLOR_TEXT = Color(0.85, 0.75, 0.55, 1.0)
 const COLOR_TEXT_DIM = Color(0.63, 0.56, 0.44, 1.0)
-## A person's body in sprite-frame pixels around the feet (the room window's
-## click box, plus two pixels under the feet), scaled by the sprite's draw
-## scale and kept inside the frame.
-const BODY_BOX := Rect2(-8, -28, 16, 30)
+## A person's body in map pixels around the feet (the room window's click box,
+## plus a little under the feet), kept inside the drawn frame. Not in sprite
+## pixels: sprites are drawn at different scales.
+const BODY_BOX := Rect2(-16, -56, 32, 60)
 
 var _panel: PanelContainer = null
 var _name_label: Label = null
@@ -353,12 +353,9 @@ func _find_actor_at(screen_pos: Vector2) -> Node2D:
     return best_node
 
 ## A person's click box in world pixels: BODY_BOX around the feet (the
-## container's position) at the sprite's scale, cut to the drawn frame so a
-## small sprite (a duck) is never clicked past its own picture.
+## container's position), cut to the drawn frame so a small sprite (a duck) is never clicked past its own picture.
 static func body_rect(feet: Vector2, sprite_offset: Vector2, frame_size: Vector2, scale: Vector2) -> Rect2:
-    var body := Rect2(BODY_BOX.position * scale, BODY_BOX.size * scale)
-    var frame := Rect2(sprite_offset, frame_size * scale)
-    var box := body.intersection(frame)
+    var box := BODY_BOX.intersection(Rect2(sprite_offset, frame_size * scale))
     return Rect2(feet + box.position, box.size)
 
 func _get_sprite_size(sprite_node: Node2D) -> Vector2:

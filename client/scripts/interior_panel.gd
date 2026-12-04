@@ -33,13 +33,13 @@ extends CanvasLayer
 ## it goes to them; a good the keeper buys lies in front of the seller until
 ## the keeper comes for it.
 ##
-## A smithy's work area (LLM-764): now and then a farmer-base hand works the
+## A smithy's work area (LLM-764): now and then a hand works the
 ## bellows, the forge fire flaring with each pull, and between customers a
-## farmer-base keeper hammers at the anvil. Behind the counter, a walk between
+## keeper hammers at the anvil. Behind the counter, a walk between
 ## the work area and the selling side goes round the counter's end.
 ##
 ## Mending (LLM-780): a keeper or hand mending this business works where they
-## stand while the engine's repair runs — a farmer-base sprite swings the
+## stand while the engine's repair runs — they swing the
 ## hatchet sideways (the map's chop), anyone else dips at each blow — with wood
 ## chips and a knock; no bustle, anvil or bellows meanwhile. A sale or a word
 ## stops the work a while.
@@ -47,7 +47,7 @@ extends CanvasLayer
 ## At the bar (LLM-781): an order for someone standing at a bar place (a
 ## station with use "drink") slides across the bar to its serve point and
 ## stays, eaten or drunk there, and is cleared from behind the bar. A
-## farmer-base drinker holds their drink (the drink-standing pose, the tankard
+## drinker holds their drink (the drink-standing pose, the tankard
 ## off the bar meanwhile) until the empty is left for the keeper.
 ##
 ## PIXEL RULE (as repair_stage.gd): the room and the people are drawn in art
@@ -95,8 +95,8 @@ const ROOM_PX_PER_WORLD_PX := 0.5
 ## A person's click box around their feet, in art pixels.
 const HIT_BOX := Rect2(-8, -28, 16, 28)
 ## Speech bubbles (LLM-751): the village's bubble over a speaker drawn in the
-## room, its tail just above the head — room art px above the feet (a farmer's
-## hat reaches about 34 above the feet, a pack sprite's head about 29).
+## room, its tail just above the head — room art px above the feet (a hat reaches
+## about 35 above the feet).
 const SpeechBubbleScript = preload("res://scripts/speech_bubble.gd")
 const WorkAim = preload("res://scripts/work_aim.gd")
 const WorkChipsScript = preload("res://scripts/work_chips.gd")
@@ -128,12 +128,12 @@ const SPEAK_HOLD := 4.0
 ## bustle keeps HAND_CLEAR art px from a hand's spot.
 const HAND_CLEAR := 20.0
 ## A smithy's work area (LLM-764). When a hand would turn, BELLOWS_CHANCE of
-## the time a farmer-base hand walks to the bellows instead and pulls for
+## the time a hand walks to the bellows instead and pulls for
 ## PULL_MIN..PULL_MAX seconds, one hand at a time; each pull down presses the
 ## bellows and flares the fire, a glow that fades over FLARE_SECONDS. Between
 ## pulls the fire flickers, its glow FLICKER_MIN..FLICKER_MAX, a new one every
 ## FLICKER_STEP_MIN..FLICKER_STEP_MAX seconds (LLM-795). When the keeper would bustle,
-## SMITH_CHANCE of the time a farmer-base keeper walks to the anvil and
+## SMITH_CHANCE of the time a keeper walks to the anvil and
 ## hammers for SMITH_MIN..SMITH_MAX seconds, SMITH_SOUND each time the smith
 ## animation reaches SMITH_STRIKE_FRAME, the hammer on the iron (LLM-857). A
 ## sale or speech brings the keeper back; speech stops a hand's pull.
@@ -196,12 +196,9 @@ const CARRY_SIDE := 5.0
 ## A bundle's goods (LLM-770) stand BUNDLE_STEP art px apart, in hand and on
 ## the table.
 const BUNDLE_STEP := 10.0
-## How far (room art px) a farmer-base sleeper's doze frame is lifted in bed so
-## their face clears the cover (LLM-782).
-const DOZE_LIFT := 3.0
-## A salem_base sleeper is drawn lying on the pillow: this far down.
+## A sleeper is drawn lying on the pillow: this far down (room art px).
 const DOZE_DROP := 4.0
-## Drinks a farmer-base guest at the bar holds rather than leaves on it
+## Drinks a guest at the bar holds rather than leaves on it
 ## (LLM-781).
 const BAR_DRINKS := ["ale", "small_ale", "mulled_ale"]
 ## What nobody eats with a spoon: someone served it at a table sits still.
@@ -939,10 +936,8 @@ func _draw_people(cast: Dictionary) -> void:
         _pose(spr, facing, str(spot.get("pose", "stand")))
         var asleep := str(spot.get("pose", "")) == "sleep"
         if asleep:
-            # The farmer-base doze frame's head sits lower in its cell than a
-            # standing pack sprite's: up a little, so the face clears the cover.
             if spr.animation == &"south_doze":
-                spr.position.y += DOZE_DROP if spr is FarmerDoll and (spr as FarmerDoll).rig_name == SalemRig.RIG else -DOZE_LIFT
+                spr.position.y += DOZE_DROP
             holder.set_meta("bed", str(spot.get("id", "")))
             _tuck_in(holder)
         # The keeper hammering at the anvil keeps at it; one on the way there
@@ -1001,11 +996,8 @@ func _draw_people(cast: Dictionary) -> void:
 
 ## A person's sprite at the room's scale: the village draws it at its own
 ## draw scale in world pixels, and the room draws it the same size in room
-## pixels, two world pixels each (ROOM_PX_PER_WORLD_PX). A pack or farmer-base
-## sprite (64 px cell at 2) comes out at 1, one sheet pixel per room pixel; a
-## salem_base sprite (128 px cell at 1, twice the detail) at 0.5. Dividing by
-## the draw scale, as this did before LLM-966, assumed every sheet was drawn
-## at 2 and drew a salem_base person twice their size.
+## pixels, two world pixels each (ROOM_PX_PER_WORLD_PX): a villager (drawn at 1)
+## comes out at 0.5, twice the room's detail.
 func _sprite(sprite_data: Dictionary) -> AnimatedSprite2D:
     var spr: AnimatedSprite2D = world._build_character_sprite(sprite_data)
     if spr == null:
@@ -1162,7 +1154,7 @@ func _route(holder: Node2D, to: Vector2) -> Array:
 
 ## The one tending a stall bustles behind the counter: now and then a walk to
 ## another point along it (or back to their spot), then a look at the goods
-## behind them or at the customers. At a smithy, now and then a farmer-base
+## behind them or at the customers. At a smithy, now and then a
 ## keeper goes to hammer at the anvil instead.
 func _bustle(delta: float) -> void:
     var holder := _tending()
@@ -1245,7 +1237,7 @@ func _hands() -> Array:
 
 ## Each hand now and then turns to the goods behind them or to the customers.
 ## Each keeps their own wait (meta "turn_left"); one walking in waits. At a
-## smithy a farmer-base hand now and then works the bellows instead (one at a
+## smithy a hand now and then works the bellows instead (one at a
 ## time, meta "bellows" from setting off until back at their spot); one left
 ## away from their spot (speech stopped their pull) walks back at their turn.
 func _hands_turn(delta: float) -> void:
@@ -1268,7 +1260,7 @@ func _hands_turn(delta: float) -> void:
         if left <= 0.0:
             left = _bustle_rng.randf_range(BUSTLE_MIN, BUSTLE_MAX)
             var home: Vector2 = hand.get_meta("home")
-            if hand.position.distance_to(home) <= 0.5 and _can_work(hand, bellows, "pull") \
+            if hand.position.distance_to(home) <= 0.5 and _can_work(hand, bellows, "haul") \
                     and not _bellows_taken() and _bustle_rng.randf() < BELLOWS_CHANCE:
                 hand.set_meta("bellows", true)
                 _walk(hand, _spot_point(bellows), WALK_SPEED, str(bellows.get("facing", "north")), "stand",
@@ -1287,9 +1279,8 @@ func _hands_turn(delta: float) -> void:
         hand.set_meta("turn_left", left)
 
 
-## Whether `who` can do `work` ("pull", "smith") at a work spot of the scene:
-## it has one, and their sprite has the animation for its facing — a
-## farmer-base sprite does, a one-sheet pack sprite does not.
+## Whether `who` can do `work` ("haul", "smith") at a work spot of the scene:
+## it has one, and their sprite has the animation for its facing.
 func _can_work(who: Node2D, spot: Dictionary, work: String) -> bool:
     if spot.is_empty():
         return false
@@ -1322,16 +1313,15 @@ func _start_pull(hand: Node2D) -> void:
         return
     hand.set_meta("pulling", _bustle_rng.randf_range(PULL_MIN, PULL_MAX))
     hand.set_meta("pull_frame", -1)
-    # Our rig hauls on the rope overhead; the farmer base pulls as at a crop.
-    var facing := str(room.get("bellows", {}).get("facing", "north"))
-    spr.play(facing + ("_haul" if spr.sprite_frames.has_animation(facing + "_haul") else "_pull"))
+    # They haul on the rope overhead.
+    spr.play(str(room.get("bellows", {}).get("facing", "north")) + "_haul")
 
 
 ## Pulling: each pull down (the animation's second frame) presses the bellows
 ## and flares the fire; time up, back to their spot.
 func _pull(hand: Node2D, delta: float) -> void:
     var spr := _sprite_of(hand)
-    if spr != null and (str(spr.animation).ends_with("_pull") or str(spr.animation).ends_with("_haul")):
+    if spr != null and str(spr.animation).ends_with("_haul"):
         _bellows_art.frame = 1 if spr.frame == 1 else 0
         if spr.frame == 1 and int(hand.get_meta("pull_frame", -1)) != 1:
             _flare = 1.0
@@ -1539,8 +1529,8 @@ func _sound(sound_name: String) -> void:
         s.play(sound_name)
 
 
-## Seat a farmer-base villager in a seat spot; everyone else stands, facing
-## the spot's way when their sprite has that facing. In bed a farmer-base
+## Seat a villager in a seat spot; an animal stands, facing the spot's way when
+## its sprite has that facing. In bed a
 ## sleeper dozes, eyes shut (`south_doze`); anyone else shows their face — the
 ## cover hides the rest (_tuck_in).
 func _pose(spr: AnimatedSprite2D, facing: String, pose: String) -> void:

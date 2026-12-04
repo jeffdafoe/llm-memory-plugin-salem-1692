@@ -48,7 +48,7 @@ const TESTS := [
     "_test_forced_with_no_tree_reports_skipped",
     "_test_unwritable_omens_still_rolls_once",
     "_test_unwritable_omens_still_cools_down",
-    "_test_body_retries_after_a_failed_download",
+    "_test_body_is_packed_art",
 ]
 
 var _failures := 0
@@ -68,8 +68,6 @@ class StubWorld:
     var current_weather := "clear"
     var village_date := "1692-10-30"
     var water: Array[Rect2] = []
-    var _npc_sheets: Dictionary = {}
-    var sheet_requests: Array = []
 
     func _init() -> void:
         add_child(objects_node)
@@ -96,17 +94,6 @@ class StubWorld:
     func compute_object_hit_rect(container: Node2D, _sprite: Node2D) -> Rect2:
         var size: Vector2 = container.get_meta("size")
         return Rect2(container.position - Vector2(size.x * 0.5, size.y * 0.95), size)
-
-    ## Records the request; the test completes it by calling one callback.
-    func get_or_load_npc_sheet(path: String, loaded: Callable, failed: Callable) -> void:
-        sheet_requests.append([path, loaded, failed])
-
-    func _build_character_sprite(_sprite_data: Dictionary) -> AnimatedSprite2D:
-        var sprite := AnimatedSprite2D.new()
-        sprite.sprite_frames = SpriteFrames.new()
-        sprite.sprite_frames.add_animation("south_idle")
-        sprite.sprite_frames.add_frame("south_idle", PlaceholderTexture2D.new())
-        return sprite
 
     func terrain_at(pos: Vector2) -> int:
         for r in water:
@@ -516,29 +503,14 @@ func _test_unwritable_omens_still_cools_down() -> void:
     _teardown(f)
     _done()
 
-func _test_body_retries_after_a_failed_download() -> void:
+func _test_body_is_packed_art() -> void:
     var f := _setup()
-    var world: StubWorld = f[0]
-    var fig: Node = f[1]
-    _check("no sheet: no body", fig._build_body() == null)
-    _check("one download asked for", world.sheet_requests.size() == 1)
-    fig._build_body()
-    _check("not asked again while in flight", world.sheet_requests.size() == 1)
-    world.sheet_requests[0][2].call()
-    _now = NOW + 30.0
-    fig._build_body()
-    _check("not asked again within the retry wait", world.sheet_requests.size() == 1)
-    _now = NOW + 61.0
-    fig._build_body()
-    _check("asked again after it", world.sheet_requests.size() == 2)
-    world._npc_sheets[TreelineFigure.BODY_SHEET] = PlaceholderTexture2D.new()
-    world.sheet_requests[1][1].call(world._npc_sheets[TreelineFigure.BODY_SHEET])
-    var body: Node2D = fig._build_body()
-    _check("once loaded, a still body facing the viewer",
-        body != null and body.animation == "south_idle" and not body.is_playing())
+    var body: Sprite2D = f[1]._build_body()
+    var drawn := Rect2(body.position, body.texture.get_size()).grow(-TreelineFigure.BODY_PAD)
+    _check("the body's art is inside the figure's box", TreelineFigure.FIGURE_RECT.encloses(drawn))
+    _check("it stands on its feet", absf(drawn.end.y) <= 3.0 and absf(drawn.get_center().x) <= 2.0)
     _check("drawn by the figure shader",
-        body != null and body.material is ShaderMaterial and body.material.shader == TreelineFigure.FIGURE_SHADER)
-    if body != null:
-        body.free()
+        body.material is ShaderMaterial and body.material.shader == TreelineFigure.FIGURE_SHADER)
+    body.free()
     _teardown(f)
     _done()

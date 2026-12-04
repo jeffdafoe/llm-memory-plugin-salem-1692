@@ -1269,7 +1269,7 @@ func TestTranslateEvent_ActorRepairNarrated(t *testing.T) {
 func TestTranslateEvent_NPCCreatedVisitor(t *testing.T) {
 	sprite := &sim.Sprite{
 		ID: "44444444-5555-6666-7777-888888888888", Name: "Merchant A (v00)",
-		Sheet: "/tilesets/mana-seed/npc/merchant_A_v00.png", FrameWidth: 32, FrameHeight: 32,
+		Sheet: "/tilesets/npc/merchant_A_v00.png", FrameWidth: 32, FrameHeight: 32,
 	}
 	frame, ok := TranslateEvent(&sim.NPCCreated{
 		ActorID:     "vstr-3bcaba3e",

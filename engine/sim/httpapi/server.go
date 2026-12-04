@@ -1150,6 +1150,7 @@ func spriteDTO(id sim.SpriteID, sp *sim.Sprite) SpriteDTO {
 		AnchorY:     sp.AnchorY,
 		Rig:         sp.Rig,
 		Layers:      sp.Layers,
+		Stock:       sim.IsStockSprite(sp),
 	}
 	if sp.Pack != nil {
 		dto.Pack = &TilesetPackDTO{

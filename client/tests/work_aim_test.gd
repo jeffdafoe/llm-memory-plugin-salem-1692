@@ -24,8 +24,11 @@ const TESTS := [
     "_test_world_well_drinkers_step_up_and_queue",
 ]
 
+## The aim and its points, apart from any rig's art.
 const SCALE := 2.0
 const MAX_STEP := 48.0
+const STRIKE := {"south": Vector2(0.0, 11.5), "east": Vector2(31.5, -16.0), "west": Vector2(-31.5, -16.0), "north": Vector2(3.0, -37.5)}
+const REACH := {"east": Vector2(10.5, -15.0), "west": Vector2(-10.5, -15.0)}
 
 var _aim = null
 var _chips = null
@@ -70,18 +73,18 @@ func _done() -> void:
 func _test_faces_and_steps_toward_the_work() -> void:
     var feet := Vector2.ZERO
     # East strike lands at (63, -32); the box's near edge is 100, bite 4.
-    var east: Dictionary = _aim.aim(feet, Rect2(100, -60, 40, 60), SCALE, MAX_STEP)
+    var east: Dictionary = _aim.aim(feet, Rect2(100, -60, 40, 60), SCALE, MAX_STEP, STRIKE)
     _check("work to the east: face east", east.get("facing"), "east")
     _check("work to the east: step in to its edge", east.get("step"), Vector2(41, 0))
-    var west: Dictionary = _aim.aim(feet, Rect2(-140, -60, 40, 60), SCALE, MAX_STEP)
+    var west: Dictionary = _aim.aim(feet, Rect2(-140, -60, 40, 60), SCALE, MAX_STEP, STRIKE)
     _check("work to the west: face west", west.get("facing"), "west")
     _check("work to the west: step in to its edge", west.get("step"), Vector2(-41, 0))
     # South strike lands at (0, 23); the box starts at 30.
-    var south: Dictionary = _aim.aim(feet, Rect2(-20, 30, 40, 30), SCALE, MAX_STEP)
+    var south: Dictionary = _aim.aim(feet, Rect2(-20, 30, 40, 30), SCALE, MAX_STEP, STRIKE)
     _check("work below: face south", south.get("facing"), "south")
     _check("work below: step down to it", south.get("step"), Vector2(0, 11))
     # North strike lands at (6, -75); the box ends at -100.
-    var north: Dictionary = _aim.aim(feet, Rect2(-20, -140, 40, 40), SCALE, MAX_STEP)
+    var north: Dictionary = _aim.aim(feet, Rect2(-20, -140, 40, 40), SCALE, MAX_STEP, STRIKE)
     # LLM-747: never the north chop — a side swing steps up to it. East strike
     # (63,-32) to the box's corner (16,-104) is (-47,-72), capped.
     _check("work above: a side swing, not north", north.get("facing"), "east")
@@ -90,7 +93,7 @@ func _test_faces_and_steps_toward_the_work() -> void:
 
 
 func _test_step_is_capped() -> void:
-    var far: Dictionary = _aim.aim(Vector2.ZERO, Rect2(300, -60, 40, 60), SCALE, MAX_STEP)
+    var far: Dictionary = _aim.aim(Vector2.ZERO, Rect2(300, -60, 40, 60), SCALE, MAX_STEP, STRIKE)
     _check("far work: still faces it", far.get("facing"), "east")
     _check("far work: step capped", far.get("step"), Vector2(MAX_STEP, 0))
     _done()
@@ -99,7 +102,7 @@ func _test_step_is_capped() -> void:
 ## Standing within a big sprite's box (behind a building) every strike lands;
 ## the facing that points at the box's centre wins and nothing steps.
 func _test_inside_the_box_faces_its_centre() -> void:
-    var inside: Dictionary = _aim.aim(Vector2.ZERO, Rect2(-200, -300, 400, 320), SCALE, MAX_STEP)
+    var inside: Dictionary = _aim.aim(Vector2.ZERO, Rect2(-200, -300, 400, 320), SCALE, MAX_STEP, STRIKE)
     # Every side strike lands; north is never aimed, so the first side wins.
     _check("inside: a side swing", inside.get("facing"), "east")
     _check("inside: no step", inside.get("step"), Vector2.ZERO)
@@ -107,19 +110,19 @@ func _test_inside_the_box_faces_its_centre() -> void:
 
 
 func _test_no_target_no_aim() -> void:
-    _check("empty rect: no aim", _aim.aim(Vector2.ZERO, Rect2(), SCALE, MAX_STEP), {})
-    _check("flat rect: no aim", _aim.aim(Vector2.ZERO, Rect2(10, 10, 0, 20), SCALE, MAX_STEP), {})
+    _check("empty rect: no aim", _aim.aim(Vector2.ZERO, Rect2(), SCALE, MAX_STEP, STRIKE), {})
+    _check("flat rect: no aim", _aim.aim(Vector2.ZERO, Rect2(10, 10, 0, 20), SCALE, MAX_STEP, STRIKE), {})
     # A box smaller than the bite aims at its centre.
-    var tiny: Dictionary = _aim.aim(Vector2.ZERO, Rect2(98, -26, 6, 6), SCALE, MAX_STEP)
-    _check("tiny box: lands on its centre", _aim.strike_point(Vector2.ZERO, tiny["step"], tiny["facing"], SCALE), Vector2(101, -23))
+    var tiny: Dictionary = _aim.aim(Vector2.ZERO, Rect2(98, -26, 6, 6), SCALE, MAX_STEP, STRIKE)
+    _check("tiny box: lands on its centre", _aim.strike_point(Vector2.ZERO, tiny["step"], tiny["facing"], SCALE, STRIKE), Vector2(101, -23))
     _done()
 
 
 func _test_strike_point() -> void:
     _check("strike point: feet + step + strike at scale",
-        _aim.strike_point(Vector2(10, 20), Vector2(5, 0), "east", SCALE), Vector2(10 + 5 + 63, 20 - 32))
+        _aim.strike_point(Vector2(10, 20), Vector2(5, 0), "east", SCALE, STRIKE), Vector2(10 + 5 + 63, 20 - 32))
     _check("strike point: unknown facing is the stepped feet",
-        _aim.strike_point(Vector2(10, 20), Vector2(5, 0), "up", SCALE), Vector2(15, 20))
+        _aim.strike_point(Vector2(10, 20), Vector2(5, 0), "up", SCALE, STRIKE), Vector2(15, 20))
     _done()
 
 
@@ -150,7 +153,17 @@ func _test_burst_throws_chips() -> void:
     _done()
 
 
-const BODY := "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png"
+const Villager = preload("res://tests/villager_fixture.gd")
+## Where a villager's sprite stands over its feet.
+const BASE := -SalemRig.GROUND
+
+
+func _villager() -> FarmerDoll:
+    var doll := FarmerDoll.new()
+    doll.setup(Villager.sprite(), Villager.sheets())
+    doll.name = "CharacterSprite"
+    doll.position = BASE
+    return doll
 
 
 ## world.gd end to end. A repairer drawn before the object it works keeps its
@@ -160,18 +173,7 @@ const BODY := "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png
 ## short by new work still steps from the original stand.
 func _test_world_wiring() -> void:
     var world = load("res://scripts/world.gd").new()
-    var blank := ImageTexture.create_from_image(Image.create(1024, 1024, false, Image.FORMAT_RGBA8))
-    var sheets := {BODY: blank}
-    for prop in FarmerRig.PROPS.values():
-        sheets[prop["sheet"]] = ImageTexture.create_from_image(Image.create(224, 32, false, Image.FORMAT_RGBA8))
-    var doll := FarmerDoll.new()
-    doll.setup({"id": "s1", "name": "Farmer", "sheet": BODY, "rig": "farmer_base",
-        "frame_width": 64, "frame_height": 64, "render_scale": 2.0,
-        "layers": [{"sheet": BODY, "ramps": {}}], "animations": []}, sheets)
-    doll.name = "CharacterSprite"
-    doll.scale = Vector2(2, 2)
-    var base := Vector2(-64, -82)
-    doll.position = base
+    var doll := _villager()
     var npc := Node2D.new()
     npc.add_child(doll)
     root.add_child(npc)
@@ -207,17 +209,17 @@ func _test_world_wiring() -> void:
     _check("visible rect: cut to the drawn pixels", world.object_visible_rect(target), Rect2(150, -4, 10, 10))
     _check("object appears: turned east", npc.get_meta("facing"), "east")
     _check("object appears: chopping east", doll.animation, &"east_chop")
-    _check("stand kept for the step back", doll.get_meta("work_base", Vector2.INF), base)
+    _check("stand kept for the step back", doll.get_meta("work_base", Vector2.INF), BASE)
     await create_timer(0.35).timeout
-    _check("far object: step capped", doll.position.is_equal_approx(base + Vector2(91, 32).limit_length(48)), true)
+    _check("far object: step capped", doll.position.is_equal_approx(BASE + Vector2(128.5, 13).limit_length(48)), true)
     _strike(doll)
     _check("far object: the capped swing falls short, no chips", _chip_count(npc), 0)
 
-    # Drawn part now (70,-4)-(80,6): the east strike (63,-32) steps (11,32).
-    target.position = Vector2(60, 0)
+    # Drawn part now (50,-4)-(60,6): the east strike (25.5,-13) steps (28.5,13).
+    target.position = Vector2(40, 0)
     world._reaim_work_on("t1")
     await create_timer(0.35).timeout
-    var near := base + Vector2(11, 32)
+    var near := BASE + Vector2(28.5, 13)
     _check("near object: stepped all the way", doll.position.is_equal_approx(near), true)
     _strike(doll)
     _check("near object: the blow throws chips", _chip_count(npc), 1)
@@ -226,7 +228,7 @@ func _test_world_wiring() -> void:
     world._apply_activity_animation(npc)
     _check("work done: idle", doll.animation, &"east_idle")
     await create_timer(0.35).timeout
-    _check("work done: back on the stand", doll.position.is_equal_approx(base), true)
+    _check("work done: back on the stand", doll.position.is_equal_approx(BASE), true)
     _check("work done: stand forgotten", doll.has_meta("work_base"), false)
 
     # Step in, start back, and take the work up again halfway home: the step
@@ -239,24 +241,21 @@ func _test_world_wiring() -> void:
     await create_timer(0.1).timeout
     npc.set_meta("source_activity_kind", "repair")
     world._apply_activity_animation(npc)
-    _check("cut-short return: stand unchanged", doll.get_meta("work_base", Vector2.INF), base)
+    _check("cut-short return: stand unchanged", doll.get_meta("work_base", Vector2.INF), BASE)
     await create_timer(0.35).timeout
     _check("cut-short return: no double step", doll.position.is_equal_approx(near), true)
 
     # A sprite swap while stepped in (the real _swap_npc_sprite path): the new
     # sprite's stand is its own anchor, nothing stale rides over from the old
     # one, and it steps in exactly once.
-    world._npc_sheets = sheets
-    world._swap_npc_sprite("n1", {"id": "s2", "name": "Farmer", "sheet": BODY, "rig": "farmer_base",
-        "frame_width": 64, "frame_height": 64, "render_scale": 2.0,
-        "layers": [{"sheet": BODY, "ramps": {}}], "animations": []})
+    world._npc_sheets = Villager.sheets()
+    world._swap_npc_sprite("n1", Villager.sprite())
     var swapped: AnimatedSprite2D = npc.get_node("CharacterSprite")
     _check("swap: a new sprite", swapped != doll, true)
-    var swap_base := Vector2(-64.0, -128.0 * FarmerDoll.ANCHOR.y)
-    _check("swap: stand is the new sprite's anchor", (swapped.get_meta("work_base", Vector2.INF) as Vector2).is_equal_approx(swap_base), true)
+    _check("swap: stand is the new sprite's anchor", (swapped.get_meta("work_base", Vector2.INF) as Vector2).is_equal_approx(BASE), true)
     _check("swap: still chopping east", swapped.animation, &"east_chop")
     await create_timer(0.35).timeout
-    _check("swap: stepped in once", swapped.position.is_equal_approx(swap_base + Vector2(11, 32)), true)
+    _check("swap: stepped in once", swapped.position.is_equal_approx(BASE + Vector2(28.5, 13)), true)
 
     npc.queue_free()
     world.objects_node.free()
@@ -299,21 +298,10 @@ func _test_debris_is_the_mark() -> void:
         "states": [{"state": "storm", "sheet": "test://debris", "src_x": 0, "src_y": 0, "src_w": 20, "src_h": 20}]}
     world.objects_node = Node2D.new()
 
-    var blank := ImageTexture.create_from_image(Image.create(1024, 1024, false, Image.FORMAT_RGBA8))
-    var sheets := {BODY: blank}
-    for prop in FarmerRig.PROPS.values():
-        sheets[prop["sheet"]] = ImageTexture.create_from_image(Image.create(224, 32, false, Image.FORMAT_RGBA8))
-    var doll := FarmerDoll.new()
-    doll.setup({"id": "s1", "name": "Farmer", "sheet": BODY, "rig": "farmer_base",
-        "frame_width": 64, "frame_height": 64, "render_scale": 2.0,
-        "layers": [{"sheet": BODY, "ramps": {}}], "animations": []}, sheets)
-    doll.name = "CharacterSprite"
-    doll.scale = Vector2(2, 2)
-    var base := Vector2(-64, -82)
-    doll.position = base
+    var doll := _villager()
     doll.speed_scale = 0.0
     var npc := Node2D.new()
-    npc.position = Vector2(220, 30)
+    npc.position = Vector2(240, 30)
     npc.add_child(doll)
     root.add_child(npc)
     world.placed_npcs["n1"] = npc
@@ -335,8 +323,8 @@ func _test_debris_is_the_mark() -> void:
     _check("debris arrives: it is the mark", world._work_target(npc), debris)
     _check("debris arrives: faces it", npc.get_meta("facing"), "east")
     await create_timer(0.35).timeout
-    # East strike from (220,30) lands at (283,-2); the debris inset is (294..306, -13..-1).
-    _check("debris arrives: stepped onto it", doll.position.is_equal_approx(base + Vector2(11, 0)), true)
+    # East strike from (240,30) lands at (265.5,17); the debris inset is (294..306, -13..-1).
+    _check("debris arrives: stepped onto it", doll.position.is_equal_approx(BASE + Vector2(28.5, -18)), true)
     _strike(doll)
     var chips: Array = []
     for child in npc.get_children():
@@ -372,19 +360,19 @@ func _named_debris(state: String) -> Node2D:
 ## A bush gather reaches side-on: the hands (21,-30 at scale 2) step to the
 ## bush's near edge, and a bush above or below still gets an east or west reach.
 func _test_reach_is_side_on() -> void:
-    var east: Dictionary = _aim.aim(Vector2.ZERO, Rect2(60, -40, 30, 40), SCALE, MAX_STEP, _aim.REACH, _aim.REACH_FACINGS)
+    var east: Dictionary = _aim.aim(Vector2.ZERO, Rect2(60, -40, 30, 40), SCALE, MAX_STEP, REACH, _aim.REACH_FACINGS)
     _check("bush to the east: reach east", east.get("facing"), "east")
     _check("bush to the east: hands to its edge", east.get("step"), Vector2(43, 0))
-    var west: Dictionary = _aim.aim(Vector2.ZERO, Rect2(-90, -40, 30, 40), SCALE, MAX_STEP, _aim.REACH, _aim.REACH_FACINGS)
+    var west: Dictionary = _aim.aim(Vector2.ZERO, Rect2(-90, -40, 30, 40), SCALE, MAX_STEP, REACH, _aim.REACH_FACINGS)
     _check("bush to the west: reach west", west.get("facing"), "west")
     _check("bush to the west: hands to its edge", west.get("step"), Vector2(-43, 0))
     var facings := {}
     for gx in range(-4, 5):
         for gy in range(-4, 5):
-            var aim: Dictionary = _aim.aim(Vector2.ZERO, Rect2(gx * 40 - 10, gy * 40 - 10, 20, 20), SCALE, MAX_STEP, _aim.REACH, _aim.REACH_FACINGS)
+            var aim: Dictionary = _aim.aim(Vector2.ZERO, Rect2(gx * 40 - 10, gy * 40 - 10, 20, 20), SCALE, MAX_STEP, REACH, _aim.REACH_FACINGS)
             facings[aim.get("facing", "")] = true
     _check("every bush position: east or west only", facings.keys().all(func(f): return f in ["east", "west"]), true)
-    _check("default points are still the axe", _aim.aim(Vector2.ZERO, Rect2(-20, 30, 40, 30), SCALE, MAX_STEP).get("facing"), "south")
+    _check("the axe turns to the work below", _aim.aim(Vector2.ZERO, Rect2(-20, 30, 40, 30), SCALE, MAX_STEP, STRIKE).get("facing"), "south")
     _check("reach mirrored west in the rig", FarmerDoll.rig_animations().has("west_reach"), true)
     _done()
 
@@ -394,18 +382,7 @@ func _test_reach_is_side_on() -> void:
 ## back to his stand.
 func _test_world_reach_steps_to_the_bush() -> void:
     var world = load("res://scripts/world.gd").new()
-    var blank := ImageTexture.create_from_image(Image.create(1024, 1024, false, Image.FORMAT_RGBA8))
-    var sheets := {BODY: blank}
-    for prop in FarmerRig.PROPS.values():
-        sheets[prop["sheet"]] = ImageTexture.create_from_image(Image.create(224, 32, false, Image.FORMAT_RGBA8))
-    var doll := FarmerDoll.new()
-    doll.setup({"id": "s1", "name": "Farmer", "sheet": BODY, "rig": "farmer_base",
-        "frame_width": 64, "frame_height": 64, "render_scale": 2.0,
-        "layers": [{"sheet": BODY, "ramps": {}}], "animations": []}, sheets)
-    doll.name = "CharacterSprite"
-    doll.scale = Vector2(2, 2)
-    var base := Vector2(-64, -82)
-    doll.position = base
+    var doll := _villager()
     var npc := Node2D.new()
     npc.add_child(doll)
     root.add_child(npc)
@@ -429,14 +406,14 @@ func _test_world_reach_steps_to_the_bush() -> void:
     _check("bush appears: reaching west", doll.animation, &"west_reach")
     _check("bush appears: turned west", npc.get_meta("facing"), "west")
     await create_timer(0.35).timeout
-    # West hands at (-21,-30) land on the inset edge (-64,-30): a step of (-43, 0).
-    _check("stepped in: hands on the bush", doll.position.is_equal_approx(base + Vector2(-43, 0)), true)
+    # West hands at (-18.5,-41) land on the inset corner (-64,-30).
+    _check("stepped in: hands on the bush", doll.position.is_equal_approx(BASE + Vector2(-45.5, 11)), true)
 
     npc.set_meta("source_activity_kind", "")
     world._apply_activity_animation(npc)
     _check("gather done: idle", doll.animation, &"west_idle")
     await create_timer(0.35).timeout
-    _check("gather done: back on the stand", doll.position.is_equal_approx(base), true)
+    _check("gather done: back on the stand", doll.position.is_equal_approx(BASE), true)
 
     npc.queue_free()
     world.objects_node.free()
@@ -451,7 +428,7 @@ func _test_never_the_north_chop() -> void:
     var north_picks := 0
     for gx in range(-4, 5):
         for gy in range(-4, 5):
-            var aim: Dictionary = _aim.aim(Vector2.ZERO, Rect2(gx * 40 - 10, gy * 40 - 10, 20, 20), SCALE, MAX_STEP)
+            var aim: Dictionary = _aim.aim(Vector2.ZERO, Rect2(gx * 40 - 10, gy * 40 - 10, 20, 20), SCALE, MAX_STEP, STRIKE)
             if aim.get("facing", "") == "north":
                 north_picks += 1
     _check("no target position picks the north chop", north_picks, 0)
@@ -462,20 +439,9 @@ func _test_never_the_north_chop() -> void:
 ## (WellBucket.PLACES), kept while they drink and free again once they stop.
 func _test_world_well_drinkers_step_up_and_queue() -> void:
     var world = load("res://scripts/world.gd").new()
-    var blank := ImageTexture.create_from_image(Image.create(1024, 1024, false, Image.FORMAT_RGBA8))
-    var sheets := {BODY: blank}
-    for prop in FarmerRig.PROPS.values():
-        sheets[prop["sheet"]] = ImageTexture.create_from_image(Image.create(224, 32, false, Image.FORMAT_RGBA8))
-    var base := Vector2(-64, -82)
     var people := []
     for at in [Vector2(0, 64), Vector2(0, 96)]:
-        var doll := FarmerDoll.new()
-        doll.setup({"id": "s1", "name": "Farmer", "sheet": BODY, "rig": "farmer_base",
-            "frame_width": 64, "frame_height": 64, "render_scale": 2.0,
-            "layers": [{"sheet": BODY, "ramps": {}}], "animations": []}, sheets)
-        doll.name = "CharacterSprite"
-        doll.scale = Vector2(2, 2)
-        doll.position = base
+        var doll := _villager()
         var npc := Node2D.new()
         npc.position = at
         npc.add_child(doll)
@@ -507,16 +473,12 @@ func _test_world_well_drinkers_step_up_and_queue() -> void:
     _check("the first stands beside it", front.animation, &"west_kneel")
     _check("the second on the other side", back.animation, &"east_kneel")
     await create_timer(0.35).timeout
-    _check("first: in their place", front.position.is_equal_approx(base + Vector2(47, -7) - people[0].position), true)
-    _check("second: in theirs", back.position.is_equal_approx(base + Vector2(-47, -7) - people[1].position), true)
+    _check("first: in their place", front.position.is_equal_approx(BASE + Vector2(47, -7) - people[0].position), true)
+    _check("second: in theirs", back.position.is_equal_approx(BASE + Vector2(-47, -7) - people[1].position), true)
 
     # Both places taken: the next waits, looking at the well.
     var third := Node2D.new()
-    var doll := FarmerDoll.new()
-    doll.setup({"id": "s1", "name": "Farmer", "sheet": BODY, "rig": "farmer_base",
-        "frame_width": 64, "frame_height": 64, "render_scale": 2.0,
-        "layers": [{"sheet": BODY, "ramps": {}}], "animations": []}, sheets)
-    doll.name = "CharacterSprite"
+    var doll := _villager()
     third.add_child(doll)
     third.position = Vector2(0, 64)
     root.add_child(third)
@@ -532,7 +494,7 @@ func _test_world_well_drinkers_step_up_and_queue() -> void:
     world._apply_activity_animation(people[0])
     _check("one freed: the next drinks there", doll.animation, &"west_kneel")
     await create_timer(0.35).timeout
-    _check("first done: back on their tile", front.position.is_equal_approx(base), true)
+    _check("first done: back on their tile", front.position.is_equal_approx(BASE), true)
 
     # Removed, not cleared: a place comes free all the same.
     people[0].set_meta("source_activity_kind", "refresh")

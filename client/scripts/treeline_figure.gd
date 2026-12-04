@@ -27,18 +27,13 @@ extends Node
 
 const Terrain = preload("res://scripts/terrain.gd")
 
-const BODY_SHEET := "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png"
-const BODY_SPRITE := {
-    "rig": "farmer_base",
-    "frame_width": 64,
-    "frame_height": 64,
-    "layers": [{"sheet": BODY_SHEET, "ramps": {"skin": 0}}],
-}
 ## The figure shader (waver and breathing alpha) colours the body; the
 ## container's modulate alpha carries only the final fade.
 const FIGURE_SHADER := preload("res://scripts/treeline_figure.gdshader")
-## The body's drawn pixels around its feet point (rig rows 9..43 at scale 2).
+## The body's drawn pixels around its feet point, with a little room.
 const FIGURE_RECT := Rect2(-16, -64, 32, 68)
+## Clear pixels round the body, for its sway to move into.
+const BODY_PAD := 2
 
 const TILE := 32.0
 const MIN_TILES := 10.0
@@ -59,16 +54,13 @@ const ROLL_CHANCE := 0.25
 const CHECK_SECONDS := 5.0
 const SHOW_SECONDS := Vector2(60.0, 90.0)
 const FADE_SECONDS := 10.0
-## After a failed body download, wait this long before asking again.
-const BODY_RETRY_SECONDS := 60.0
 
 const OMENS_PATH := "user://omens.cfg"
 const SECTION := "treeline_figure"
 
 ## Duck-typed world.gd: placed_objects, placed_npcs, pc_actor_id,
 ## objects_node, current_phase, _phase_pos, current_weather, village_date,
-## compute_object_hit_rect, terrain_at, _npc_sheets, get_or_load_npc_sheet,
-## _build_character_sprite.
+## compute_object_hit_rect, terrain_at.
 var world: Node = null
 var omens_path := OMENS_PATH
 
@@ -87,8 +79,6 @@ var _shown_for := 0.0
 var _fade_at := 0.0
 var _check_left := CHECK_SECONDS
 var _focused := true
-var _body_requested := false
-var _body_retry_at := 0.0
 var _rolled_dusk := ""
 var _last_figure_at := 0.0
 var _reach_cache: Dictionary = {}
@@ -360,34 +350,25 @@ func _save_omens(omens: ConfigFile) -> void:
     if err != OK:
         push_warning("treeline_figure: cannot save %s (error %d)" % [omens_path, err])
 
-## A bare human body, still and facing the viewer. Null until its sheet is
-## cached; a call starts the download unless one is in flight or a failed one
-## is still within BODY_RETRY_SECONDS.
+## A bare human body (our rig's body layer), still and facing the viewer, its
+## feet at the node's origin.
 func _build_body() -> Node2D:
-    if not world._npc_sheets.has(BODY_SHEET):
-        if not _body_requested and now_unix.call() >= _body_retry_at:
-            _body_requested = true
-            world.get_or_load_npc_sheet(BODY_SHEET, _on_body_loaded, _on_body_failed)
-        return null
-    var body: AnimatedSprite2D = world._build_character_sprite(BODY_SPRITE)
-    if body == null:
-        return null
-    body.animation = "south_idle"
-    body.frame = 0
-    body.stop()
-    # Replaces the doll's palette swap: the figure is the body's own shading in grey.
+    var path := str(SalemRig.LAYERS["body"]["sheet"])
+    var cell: Array = FarmerDoll.cells_of(path)[int(SalemRig.ANIMATIONS["south_idle"]["frames"][0]["cell"])]
+    var art: Rect2i = cell[0]
+    var sheet: Image = (load(path) as Texture2D).get_image()
+    var image := Image.create(art.size.x + BODY_PAD * 2, art.size.y + BODY_PAD * 2, false, sheet.get_format())
+    image.blit_rect(sheet, art, Vector2i(BODY_PAD, BODY_PAD))
+    var body := Sprite2D.new()
+    body.texture = ImageTexture.create_from_image(image)
+    body.centered = false
+    body.position = cell[1] - SalemRig.GROUND - Vector2(BODY_PAD, BODY_PAD)
+    # The figure is the body's own shading in grey, not its dyes.
     var material := ShaderMaterial.new()
     material.shader = FIGURE_SHADER
     material.set_shader_parameter("phase", _rng.randf_range(0.0, 100.0))
     body.material = material
     return body
-
-func _on_body_loaded(_tex: Texture2D) -> void:
-    _body_requested = false
-
-func _on_body_failed() -> void:
-    _body_requested = false
-    _body_retry_at = now_unix.call() + BODY_RETRY_SECONDS
 
 func _viewport_world_rect() -> Rect2:
     var viewport: Viewport = world.get_viewport()

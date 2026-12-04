@@ -111,7 +111,7 @@ func seededWorld(t *testing.T) *sim.World {
 			"sprite-1": {
 				ID: "sprite-1", Name: "Woman A v00", Sheet: "npc/woman_A_v00.png",
 				FrameWidth: 64, FrameHeight: 64,
-				Pack: &sim.TilesetPack{ID: "mana-seed", Name: "Mana Seed", URL: &spritePackURL},
+				Pack: &sim.TilesetPack{ID: "tiny-swords", Name: "Tiny Swords", URL: &spritePackURL},
 				Animations: []sim.SpriteAnimation{
 					{Direction: "south", Animation: "idle", RowIndex: 0, FrameCount: 1, FrameRate: 6},
 					{Direction: "south", Animation: "walk", RowIndex: 1, FrameCount: 4, FrameRate: 8},
@@ -793,7 +793,7 @@ func TestHandleSprites(t *testing.T) {
 	if woman.FrameWidth != 64 || woman.FrameHeight != 64 {
 		t.Errorf("woman frame dims = %dx%d, want 64x64", woman.FrameWidth, woman.FrameHeight)
 	}
-	if woman.Pack == nil || woman.Pack.ID != "mana-seed" || woman.Pack.URL == nil || *woman.Pack.URL != "https://cdn.example/npc/woman_A.png" {
+	if woman.Pack == nil || woman.Pack.ID != "tiny-swords" || woman.Pack.URL == nil || *woman.Pack.URL != "https://cdn.example/npc/woman_A.png" {
 		t.Errorf("woman pack wrong: %+v", woman.Pack)
 	}
 	if len(woman.Animations) != 2 {

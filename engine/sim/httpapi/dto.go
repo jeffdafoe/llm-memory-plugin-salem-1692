@@ -506,8 +506,9 @@ type SpriteDTO struct {
 	Animal      bool                 `json:"animal,omitempty"`       // an animal sprite (sim.Sprite.IsAnimal, LLM-689): the editor lists it apart from villagers
 	RenderScale float64              `json:"render_scale,omitempty"` // client draw scale (LLM-580): villagers 2.0, ducks 1.0
 	AnchorY     float64              `json:"anchor_y,omitempty"`     // feet line as a fraction of frame height (LLM-742): villagers 0.9, livestock lower
-	Rig         string               `json:"rig,omitempty"`          // paper-doll rig (LLM-691): "salem_base" (or the old "farmer_base"), omitted for a one-sheet sprite
+	Rig         string               `json:"rig,omitempty"`          // paper-doll rig (LLM-691): "salem_base", omitted for a one-sheet sprite
 	Layers      json.RawMessage      `json:"layers,omitempty"`       // the rig sprite's layer list, verbatim from npc_sprite.layers
+	Stock       bool                 `json:"stock,omitempty"`        // a look anyone may wear (sim.IsStockSprite): the editor offers it for a new villager
 }
 
 // SpriteAnimationDTO is one (direction, animation) row mapping into a sprite

@@ -32,9 +32,9 @@ const SHEETS := {
 ## plain stall's layout moved 64 right, and a hand's spot at the forge.
 ##
 ## Work spots in the work area (LLM-764), feet where the art puts them: a
-## farmer-base hand pulls the bellows' right rope at `bellows`, the bellows
+## hand pulls the bellows' right rope at `bellows`, the bellows
 ## (`bellows_art`) press down and the forge fire in `fire` flares with each
-## pull; a farmer-base keeper hammers at the anvil from `anvil`, facing it.
+## pull; a keeper hammers at the anvil from `anvil`, facing it.
 const TRADES := {
     "smithy": {
         "size": Vector2i(192, 112),

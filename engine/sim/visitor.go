@@ -280,6 +280,12 @@ func VisitorSpriteCatalogNames() []string {
 	return names
 }
 
+// IsStockSprite reports whether sp is a look anyone may wear: a visitor's. Every
+// other villager sprite is one person's own outfit (OutfitSpriteID).
+func IsStockSprite(sp *Sprite) bool {
+	return sp != nil && slices.Contains(VisitorSpriteCatalogNames(), sp.Name)
+}
+
 // visitorSpriteName returns the npc_sprite.name a visitor renders with, derived from its
 // state (LLM-455): a passer-through by its archetype (passerThroughSprite); a factor (sell
 // errand) by FactorSpriteName; a buyer by a deterministic pick from merchantBuyerSpriteNames

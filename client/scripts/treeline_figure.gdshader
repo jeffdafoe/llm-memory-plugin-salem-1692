@@ -14,12 +14,11 @@ shader_type canvas_item;
 // Breathing: the opacity drifts between alpha_low and alpha_high on two sines
 // with no common beat.
 //
-// UV is in the atlas, so rows count from the sheet's top; only the differences
-// matter. With nearest filtering the shift steps by whole art pixels.
+// With nearest filtering the shift steps by whole art pixels.
 
 uniform vec4 tint : source_color = vec4(0.20, 0.20, 0.23, 1.0);
 uniform float lift = 0.40;
-uniform float sway_px = 1.0;
+uniform float sway_px = 2.0;
 uniform float alpha_low = 0.8;
 uniform float alpha_high = 0.95;
 // Per showing, so two showings never move alike.
@@ -37,7 +36,7 @@ void vertex() {
 void fragment() {
     float t = TIME + phase;
     float row = UV.y / TEXTURE_PIXEL_SIZE.y;
-    float shift = sin(row * 0.12 - t * 1.3) * sway_px;
+    float shift = sin(row * 0.06 - t * 1.3) * sway_px;
     vec4 source = texture(TEXTURE, UV + vec2(shift * TEXTURE_PIXEL_SIZE.x, 0.0));
     float luminance = dot(source.rgb, vec3(0.299, 0.587, 0.114));
     float breath = 0.5 + 0.25 * sin(t * 0.9) + 0.25 * sin(t * 1.7 + 2.0);

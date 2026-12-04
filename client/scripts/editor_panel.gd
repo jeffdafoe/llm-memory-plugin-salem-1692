@@ -11,7 +11,7 @@ signal terrain_type_selected(terrain_type: int)
 signal owner_changed(owner: String)
 signal display_name_changed(display_name: String, object_id: String)
 signal attachment_requested(overlay_asset_id: String)
-signal npc_sprite_selected(sprite: Dictionary, sheet: Texture2D, npc_name: String)
+signal npc_sprite_selected(sprite: Dictionary, npc_name: String)
 signal npc_name_changed(display_name: String)
 signal npc_agent_changed(agent: String)
 signal npc_home_structure_changed(structure_id: String)
@@ -812,7 +812,7 @@ func _ready() -> void:
 
     _npc_dress_button = Button.new()
     _npc_dress_button.text = "Dress…"
-    _npc_dress_button.tooltip_text = "Dress this villager on the farmer base"
+    _npc_dress_button.tooltip_text = "Dress this villager"
     _npc_dress_button.add_theme_font_override("font", _font)
     _npc_dress_button.add_theme_font_size_override("font_size", 12)
     _npc_dress_button.add_theme_color_override("font_color", COLOR_TEXT)
@@ -1381,28 +1381,23 @@ func _on_npc_sprites_loaded(result: int, code: int, _headers: PackedStringArray,
     if world == null:
         return
     for sprite in json:
-        # Farmer-base sprites (LLM-691) are per-villager layered outfits; a
-        # one-sheet thumbnail and the placement ghost cannot draw them.
-        if not (sprite is Dictionary) or FarmerDoll.is_rig_sprite(sprite):
+        # A villager's outfit is theirs alone (LLM-691): only the stock looks
+        # are offered, to be dressed once placed.
+        if not (sprite is Dictionary) or not FarmerDoll.is_offered(sprite):
             continue
-        var sheet_path: String = sprite.get("sheet", "")
-        if sheet_path == "":
-            continue
-        # Defer thumbnail creation until the sheet texture is available.
-        # world.get_or_load_npc_sheet handles the cache hit/miss; callback
-        # fires either synchronously (cache hit) or after the download.
-        world.get_or_load_npc_sheet(sheet_path, func(tex: Texture2D):
-            _add_npc_catalog_item(sprite, tex)
-        )
+        # The thumbnail waits for the sheets; the callback fires at once when
+        # they are cached.
+        world._load_sprite_sheets(sprite, _add_npc_catalog_item.bind(sprite))
 
 ## Build one NPC sprite thumbnail. Click selects this sprite for placement
 ## — main.gd routes the signal to editor.select_npc_sprite_for_placement.
-func _add_npc_catalog_item(sprite: Dictionary, sheet: Texture2D) -> void:
+func _add_npc_catalog_item(sprite: Dictionary) -> void:
     var grid: GridContainer = _npc_catalog_grid_for(sprite)
-    if grid == null or sheet == null:
+    if grid == null:
         return
-    var fw: int = int(sprite.get("frame_width", 32))
-    var fh: int = int(sprite.get("frame_height", 32))
+    var picture: Control = world.sprite_picture(sprite, CELL_SIZE - 8.0)
+    if picture == null:
+        return
     var sprite_name: String = sprite.get("name", "villager")
 
     var item = PanelContainer.new()
@@ -1427,33 +1422,18 @@ func _add_npc_catalog_item(sprite: Dictionary, sheet: Texture2D) -> void:
     center.custom_minimum_size = Vector2(CELL_SIZE - 4, CELL_SIZE - 4)
     item.add_child(center)
 
-    var atlas := AtlasTexture.new()
-    atlas.atlas = sheet
-    # Frame 0 of row 0 = south-facing idle (Mana Seed NPC pack convention).
-    atlas.region = Rect2(0, 0, fw, fh)
-
-    var tex_rect = TextureRect.new()
-    tex_rect.texture = atlas
-    var native_size: Vector2 = Vector2(fw, fh)
-    var max_dim: float = CELL_SIZE - 8.0
-    var scale_factor: float = minf(max_dim / native_size.x, max_dim / native_size.y)
-    if scale_factor > 2.0:
-        scale_factor = 2.0
-    tex_rect.custom_minimum_size = native_size * scale_factor
-    tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-    tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-    center.add_child(tex_rect)
+    center.add_child(picture)
 
     item.mouse_entered.connect(_on_item_hover.bind(item, true))
     item.mouse_exited.connect(_on_item_hover.bind(item, false))
     item.gui_input.connect(func(event: InputEvent):
         if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-            _on_npc_catalog_item_selected(item, sprite, sheet)
+            _on_npc_catalog_item_selected(item, sprite)
     )
 
     grid.add_child(item)
 
-func _on_npc_catalog_item_selected(item: Control, sprite: Dictionary, sheet: Texture2D) -> void:
+func _on_npc_catalog_item_selected(item: Control, sprite: Dictionary) -> void:
     # Visual highlight only — don't route through _select_catalog_item because
     # that emits asset_selected("") which would kick the editor back into
     # SELECT mode and wipe the placement we're about to enter.
@@ -1468,7 +1448,7 @@ func _on_npc_catalog_item_selected(item: Control, sprite: Dictionary, sheet: Tex
     item.add_theme_stylebox_override("panel", selected_style)
     _set_tool_active(_select_button, false)
 
-    npc_sprite_selected.emit(sprite, sheet, _placement_name_for(sprite))
+    npc_sprite_selected.emit(sprite, _placement_name_for(sprite))
 
 ## The palette grid a sprite belongs in (LLM-689): a sprite the engine flags
 ## `animal` goes to ANIMALS, everything else to VILLAGERS.

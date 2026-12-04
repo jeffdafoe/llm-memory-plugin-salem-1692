@@ -12,7 +12,6 @@ extends SceneTree
 
 const TESTS := [
     "_test_table_fits_sheets",
-    "_test_rig_plays_every_farmer_animation",
     "_test_west_mirrors_east",
     "_test_doll_straight",
     "_test_doll_curved",
@@ -154,20 +153,11 @@ func _check_cells(path: String, tex: Texture2D, count: int) -> void:
     _check("%s: every cell on the sheet and in its place" % path, bad, [])
 
 
-## Everything world.gd can play on a farmer-base villager has a salem_base
-## counterpart, so moving a villager across loses no animation.
-func _test_rig_plays_every_farmer_animation() -> void:
-    var salem := FarmerDoll.rig_animations(SalemRig.RIG)
-    for anim_name in FarmerDoll.rig_animations(FarmerDoll.RIG):
-        _check("salem_base plays %s" % anim_name, salem.has(anim_name), true)
-    _done()
-
-
 func _test_west_mirrors_east() -> void:
     # The feet stand on the cell's centre line, so a mirrored cell keeps them
     # where they were.
     _check("feet on the centre line", SalemRig.GROUND.x, SalemRig.CELL_SIZE / 2.0)
-    var anims := FarmerDoll.rig_animations(SalemRig.RIG)
+    var anims := FarmerDoll.rig_animations()
     for anim_name in SalemRig.ANIMATIONS:
         if not str(anim_name).begins_with("east_"):
             continue
@@ -180,17 +170,13 @@ func _test_west_mirrors_east() -> void:
             _check("%s[%d] cell" % [west_name, i], west[i]["cell"], east[i]["cell"])
             _check("%s[%d] mirrored" % [west_name, i], bool(west[i].get("flip", false)), not bool(east[i].get("flip", false)))
     _check("SalemRig keeps only drawn facings", SalemRig.ANIMATIONS.has("west_walk"), false)
-    _check("farmer base keeps its own table", FarmerDoll.rig_animations(FarmerDoll.RIG)["east_idle"]["frames"][0]["cell"],
-        FarmerRig.ANIMATIONS["east_idle"]["frames"][0]["cell"])
     _done()
 
 
 func _test_doll_straight() -> void:
     var doll := _doll("straight")
-    _check("rig", doll.rig_name, SalemRig.RIG)
     _check("figure", doll.figure, "straight")
-    _check("anchored on the feet", doll.anchor, Vector2(0.5, 88.0 / 128.0))
-    _check("head room", doll.head_room, SalemRig.HEAD_ROOM)
+    _check("anchored on the feet", FarmerDoll.ANCHOR, Vector2(0.5, 88.0 / 128.0))
     _check("one child per layer above the body, and the prop", doll.get_child_count(), SalemRig.LAYERS.size())
     var tex: AtlasTexture = doll.sprite_frames.get_frame_texture("east_walk", 1)
     var cell: int = SalemRig.ANIMATIONS["east_walk"]["frames"][1]["cell"]
@@ -437,12 +423,6 @@ func _test_work_aim_points() -> void:
         _check("%s strike point uses the rig" % figure,
             WorkAim.strike_point(Vector2.ZERO, Vector2.ZERO, "east", 1.0, strike), Vector2(east[0], east[1]))
         doll.free()
-    var farmer := FarmerDoll.new()
-    _check("a farmer-base doll keeps the measured points", WorkAim.strike_points(farmer), WorkAim.STRIKE)
-    farmer.free()
-    var pack_sprite := AnimatedSprite2D.new()
-    _check("a pack sprite keeps the measured points", WorkAim.reach_points(pack_sprite), WorkAim.REACH)
-    pack_sprite.free()
     _done()
 
 

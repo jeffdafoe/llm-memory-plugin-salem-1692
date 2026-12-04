@@ -100,7 +100,7 @@ func _add(layers: Array, i: int) -> String:
         return missing if missing != "" else "body"
     doll.centered = false
     var at := Vector2(W * 16 + (i % COLUMNS - COLUMNS / 2) * 66, H * 16 + (i / COLUMNS - 1) * 110 + 40)
-    doll.position = at - Vector2(128 * doll.anchor.x, 128 * doll.anchor.y)
+    doll.position = at - Vector2(128 * FarmerDoll.ANCHOR.x, 128 * FarmerDoll.ANCHOR.y)
     get_root().add_child(doll)
     doll.animation = POSES[i % POSES.size()] if _poses else ["south", "east", "north", "west"][i % 4] + "_walk"
     doll.pause()

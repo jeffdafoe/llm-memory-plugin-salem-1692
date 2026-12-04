@@ -20,13 +20,10 @@ import (
 // ValidateFarmerOutfit holds a submitted list to it, so a player can never
 // point their sprite at an arbitrary sheet.
 //
-// Since LLM-966 the wardrobe is our own rig, "salem_base" (tools/char-art):
-// period pieces painted for 1692, their sheets packed into the client under
-// SalemSheetRoot. The Mana Seed farmer base it replaced is no longer offered;
-// the names (FarmerWardrobe, ValidateFarmerOutfit) stay until the farmer code
-// is removed (LLM-966 slice 5). Colours are the same palette-swap ramps the
-// farmer base used, filtered to natural dyes and natural hair colours; skin
-// takes every ramp.
+// The wardrobe is our own rig, "salem_base" (tools/char-art): period pieces
+// painted for 1692, their sheets packed into the client under SalemSheetRoot.
+// Colours are palette-swap ramps, filtered to natural dyes and natural hair
+// colours; skin takes every ramp.
 
 // SalemRig is the rig every outfit is drawn on (npc_sprite.rig).
 const SalemRig = "salem_base"

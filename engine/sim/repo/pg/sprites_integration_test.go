@@ -16,8 +16,6 @@ package pg
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -37,12 +35,12 @@ func TestIntegration_Sprites_LoadAllHappyPath(t *testing.T) {
 	ctx := t.Context()
 
 	if _, err := f.Pool.Exec(ctx,
-		`INSERT INTO tileset_pack (id, name, url) VALUES ('mana-seed', 'Mana Seed', 'http://example/mana-seed.png')`); err != nil {
+		`INSERT INTO tileset_pack (id, name, url) VALUES ('a-pack', 'A Pack', 'http://example/a-pack.png')`); err != nil {
 		t.Fatalf("seed tileset_pack: %v", err)
 	}
 	if _, err := f.Pool.Exec(ctx, `
 		INSERT INTO npc_sprite (id, name, sheet, frame_width, frame_height, pack_id, behaviors, render_scale, anchor_y)
-		VALUES ($1, 'Woman A v00', 'npc/woman_A_v00.png', 64, 64, 'mana-seed', '["waterfowl"]', 1.0, 0.71875)`, spriteUUIDFull); err != nil {
+		VALUES ($1, 'Woman A v00', 'npc/woman_A_v00.png', 64, 64, 'a-pack', '["waterfowl"]', 1.0, 0.71875)`, spriteUUIDFull); err != nil {
 		t.Fatalf("seed npc_sprite: %v", err)
 	}
 	// Insert south/walk before south/idle to prove the ORDER BY re-sorts
@@ -72,13 +70,13 @@ func TestIntegration_Sprites_LoadAllHappyPath(t *testing.T) {
 	if s.FrameWidth != 64 || s.FrameHeight != 64 {
 		t.Errorf("frame dims = %dx%d, want 64x64", s.FrameWidth, s.FrameHeight)
 	}
-	if s.PackID == nil || *s.PackID != "mana-seed" {
+	if s.PackID == nil || *s.PackID != "a-pack" {
 		t.Errorf("pack_id: %v", s.PackID)
 	}
 	if s.Pack == nil {
 		t.Fatal("Pack pointer should be set")
 	}
-	if s.Pack.Name != "Mana Seed" || s.Pack.URL == nil || *s.Pack.URL != "http://example/mana-seed.png" {
+	if s.Pack.Name != "A Pack" || s.Pack.URL == nil || *s.Pack.URL != "http://example/a-pack.png" {
 		t.Errorf("pack fields: %+v", s.Pack)
 	}
 	// LLM-579/580: the behavior slugs and render scale round-trip.
@@ -161,10 +159,10 @@ func TestIntegration_Sprites_RigLayers(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
 
-	const layers = `[{"sheet": "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png", "ramps": {"skin": 2}}, {"sheet": "/s.png", "behind": true}]`
+	const layers = `[{"sheet": "res://assets/characters/layers/body.png", "ramps": {"skin": 2}}, {"sheet": "/s.png", "behind": true}]`
 	if _, err := f.Pool.Exec(ctx, `
 		INSERT INTO npc_sprite (id, name, sheet, frame_width, frame_height, rig, layers)
-		VALUES ($1, 'Farmer', '/b.png', 64, 64, 'farmer_base', $2)`, spriteUUIDFull, layers); err != nil {
+		VALUES ($1, 'Farmer', '/b.png', 64, 64, 'salem_base', $2)`, spriteUUIDFull, layers); err != nil {
 		t.Fatalf("seed rig sprite: %v", err)
 	}
 
@@ -176,8 +174,8 @@ func TestIntegration_Sprites_RigLayers(t *testing.T) {
 	if s == nil {
 		t.Fatalf("sprite %s missing", spriteUUIDFull)
 	}
-	if s.Rig != "farmer_base" {
-		t.Errorf("Rig = %q, want farmer_base", s.Rig)
+	if s.Rig != "salem_base" {
+		t.Errorf("Rig = %q, want salem_base", s.Rig)
 	}
 	var gotLayers, wantLayers any
 	if err := json.Unmarshal(s.Layers, &gotLayers); err != nil {
@@ -188,51 +186,23 @@ func TestIntegration_Sprites_RigLayers(t *testing.T) {
 		t.Errorf("Layers = %s, want %s", s.Layers, layers)
 	}
 
-	// LLM-966: our own rig is the second accepted rig, its sheets res://
-	// paths packed in the client. Its own id, so the rejections below fail
-	// on their CHECKs and not on a duplicate key.
-	const spriteUUIDSalem = "cccccccc-cccc-cccc-cccc-cccccccccccc"
-	if _, err := f.Pool.Exec(ctx, `
-		INSERT INTO npc_sprite (id, name, sheet, frame_width, frame_height, render_scale, anchor_y, rig, layers)
-		VALUES ($1, 'Salem', 'res://assets/characters/layers/body.png', 128, 128, 1.0, 0.6875, 'salem_base',
-		        '[{"sheet": "res://assets/characters/layers/body.png", "ramps": {"skin": 1}}]')`, spriteUUIDSalem); err != nil {
-		t.Errorf("salem_base rig rejected: %v", err)
-	}
-
 	if _, err := f.Pool.Exec(ctx,
 		`INSERT INTO npc_sprite (id, name, sheet, rig) VALUES ($1, 'Bad rig', '/x.png', 'paper')`, spriteUUIDPlain); err == nil {
 		t.Error("unknown rig accepted, want npc_sprite_rig_check to reject it")
 	}
 	if _, err := f.Pool.Exec(ctx,
-		`INSERT INTO npc_sprite (id, name, sheet, rig, layers) VALUES ($1, 'Bad layers', '/x.png', 'farmer_base', '{}')`, spriteUUIDPlain); err == nil {
+		`INSERT INTO npc_sprite (id, name, sheet, rig, layers) VALUES ($1, 'Bad layers', '/x.png', 'salem_base', '{}')`, spriteUUIDPlain); err == nil {
 		t.Error("object layers accepted, want npc_sprite_layers_check to reject it")
 	}
 }
 
 // Visitor outfits (LLM-783) — every name the engine resolves a visitor's sprite by
 // (sim.VisitorSpriteCatalogNames) is seeded by the migrations as exactly one
-// farmer_base rig sprite with the body as its first layer. A name in visitor.go
+// salem_base rig sprite with the body as its first layer. A name in visitor.go
 // with no row would ship that visitor spriteless.
 func TestIntegration_Sprites_VisitorOutfits(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
-
-	// A stale row at a seeded id is put back by a rerun, not kept.
-	if _, err := f.Pool.Exec(ctx,
-		`UPDATE npc_sprite SET name = 'stale', layers = '[]' WHERE id = '783f0c01-0000-4000-8000-000000000001'`); err != nil {
-		t.Fatalf("stale the factor row: %v", err)
-	}
-	dir, err := findMigrationsDir()
-	if err != nil {
-		t.Fatalf("findMigrationsDir: %v", err)
-	}
-	up, err := os.ReadFile(filepath.Join(dir, "LLM-783-visitor-farmer-outfits_up.sql"))
-	if err != nil {
-		t.Fatalf("read up migration: %v", err)
-	}
-	if _, err := f.Pool.Exec(ctx, string(up)); err != nil {
-		t.Fatalf("rerun up migration: %v", err)
-	}
 
 	got, err := NewSpritesRepo(f.Pool).LoadAll(ctx)
 	if err != nil {
@@ -254,8 +224,8 @@ func TestIntegration_Sprites_VisitorOutfits(t *testing.T) {
 			continue
 		}
 		s := rows[0]
-		if s.Rig != "farmer_base" {
-			t.Errorf("%q: Rig = %q, want farmer_base", name, s.Rig)
+		if s.Rig != "salem_base" {
+			t.Errorf("%q: Rig = %q, want salem_base", name, s.Rig)
 		}
 		var layers []struct {
 			Sheet string `json:"sheet"`
@@ -328,26 +298,15 @@ func TestIntegration_Sprites_LivestockAnchorY(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadAll: %v", err)
 	}
-	// The animals in the village draw our own sheets (LLM-1071); the other
-	// colours are still the pack's.
-	const cattle, chicken = 0.71875, 0.703125
-	const ourCattle, ourChicken, sheep = 0.95833, 0.9375, 0.95
+	const cattle, chicken, sheep = 0.95833, 0.9375, 0.95
 	want := map[sim.SpriteID]float64{
-		"639d0c01-0000-4000-8000-000000000001": ourCattle,  // Cow (white)
-		"639d0c02-0000-4000-8000-000000000002": cattle,     // Cow (golden)
-		"639d0c03-0000-4000-8000-000000000003": cattle,     // Cow (brown)
-		"639d0c04-0000-4000-8000-000000000004": ourCattle,  // Cow (grey)
-		"639d0c05-0000-4000-8000-000000000005": cattle,     // Bull (white)
-		"639d0c06-0000-4000-8000-000000000006": cattle,     // Bull (brown)
-		"639d0c07-0000-4000-8000-000000000007": ourCattle,  // Heifer (golden)
-		"639d0c08-0000-4000-8000-000000000008": ourCattle,  // Heifer (russet)
-		"641c0001-0000-4000-8000-000000000001": chicken,    // Hen (golden)
-		"641c0002-0000-4000-8000-000000000002": chicken,    // Hen (rust)
-		"641c0003-0000-4000-8000-000000000003": ourChicken, // Hen (cream)
-		"641c0004-0000-4000-8000-000000000004": chicken,    // Rooster (golden)
-		"641c0005-0000-4000-8000-000000000005": chicken,    // Rooster (slate)
-		"641c0006-0000-4000-8000-000000000006": ourChicken, // Rooster (speckled)
-		"689d0c01-0000-4000-8000-000000000001": sheep,      // Sheep
+		"639d0c01-0000-4000-8000-000000000001": cattle,  // Cow (white)
+		"639d0c04-0000-4000-8000-000000000004": cattle,  // Cow (grey)
+		"639d0c07-0000-4000-8000-000000000007": cattle,  // Heifer (golden)
+		"639d0c08-0000-4000-8000-000000000008": cattle,  // Heifer (russet)
+		"641c0003-0000-4000-8000-000000000003": chicken, // Hen (cream)
+		"641c0006-0000-4000-8000-000000000006": chicken, // Rooster (speckled)
+		"689d0c01-0000-4000-8000-000000000001": sheep,   // Sheep
 	}
 	for id, a := range want {
 		s := got[id]

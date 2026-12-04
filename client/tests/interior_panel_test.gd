@@ -124,8 +124,9 @@ const STALL := "stall-1"
 const HOME := "home:"
 const STALL_ASSET := "asset-stall"
 
-const BODY := "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png"
-const PACK := "/tilesets/mana-seed/npc/chef_v02.png"
+const Villager = preload("res://tests/villager_fixture.gd")
+## A one-sheet sprite, with no poses but standing.
+const PACK := "/tilesets/test/one-sheet.png"
 
 var _world: Node2D = null
 var _panel: CanvasLayer = null
@@ -212,27 +213,18 @@ func _blank(w: int, h: int) -> Texture2D:
 
 
 func _sheets() -> Dictionary:
-    var out := {BODY: _blank(1024, 1024), PACK: _blank(128, 256)}
-    for prop in FarmerRig.PROPS.values():
-        out[prop["sheet"]] = _blank(512, 512)
-    # Our rig's sheets are packed in the client: the real ones.
-    for path in FarmerDoll.sheet_paths(_salem()):
-        out[path] = load(path)
+    var out := Villager.sheets(_salem())
+    out[PACK] = _blank(128, 256)
     return out
 
 
-## A salem_base villager (LLM-966): 128 px cells drawn at 1 in the village.
+## A villager in a shirt.
 func _salem() -> Dictionary:
-    var body: Dictionary = SalemRig.LAYERS["body"]
-    var shirt: Dictionary = SalemRig.LAYERS["shirt"]
-    return {"id": "s", "sheet": body["sheet"], "rig": SalemRig.RIG, "frame_width": SalemRig.CELL_SIZE,
-        "frame_height": SalemRig.CELL_SIZE, "render_scale": 1.0,
-        "layers": [{"sheet": body["sheet"], "ramps": {}}, {"sheet": shirt["sheet"], "ramps": {}}], "animations": []}
+    return Villager.sprite(["shirt"])
 
 
 func _farmer() -> Dictionary:
-    return {"id": "f", "sheet": BODY, "rig": "farmer_base", "frame_width": 64, "frame_height": 64,
-        "render_scale": 2.0, "layers": [{"sheet": BODY, "ramps": {}}], "animations": []}
+    return Villager.sprite()
 
 
 func _pack() -> Dictionary:
@@ -1840,7 +1832,7 @@ func _test_smithy_bellows() -> void:
     _check("a hand sets off for the bellows", _send_to_bellows(hand), true)
     _check("walking there", hand.has_meta("walking"), true)
     _finish_walk(hand)
-    _check("at the bellows, pulling, facing them", [hand.position, hand.has_meta("pulling"), _anim(hand)], [bellows, true, &"north_pull"])
+    _check("at the bellows, pulling, facing them", [hand.position, hand.has_meta("pulling"), _anim(hand)], [bellows, true, &"north_haul"])
     var seconds := float(hand.get_meta("pulling"))
     _check("for a few seconds", seconds >= _panel.PULL_MIN and seconds <= _panel.PULL_MAX, true)
 
@@ -4241,9 +4233,9 @@ func _test_home_sleepers_in_bed() -> void:
     _check("the one in the loft is not counted", cast["more"], 0)
     var held: Node2D = _panel._holder("silence")
     _check("in bed: at the bed's point", held.position, Vector2(int(beds["bed"]["at"][0]), int(beds["bed"]["at"][1])))
-    _check("a farmer-base sleeper dozes", _anim(held), &"south_doze")
+    _check("a sleeper dozes", _anim(held), &"south_doze")
     var standing: AnimatedSprite2D = _panel._sprite(_farmer())
-    _check("lifted so the face clears the cover", _panel._sprite_of(held).position.y, standing.position.y - _panel.DOZE_LIFT)
+    _check("lying on the pillow", _panel._sprite_of(held).position.y, standing.position.y + _panel.DOZE_DROP)
     standing.free()
     var cover: Sprite2D = held.get_node_or_null("Cover")
     var want: Dictionary = _panel.room["covers"]["bed"]

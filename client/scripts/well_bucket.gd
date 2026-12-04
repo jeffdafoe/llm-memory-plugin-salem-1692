@@ -105,8 +105,8 @@ func is_up() -> bool:
 ## Haul the bucket up, from the bottom of the shaft or from wherever it has sunk
 ## to. Returns true when this starts a haul — the drinker who called it hauls for
 ## HAUL seconds, once they have walked up to the well (after) — and false when
-## the bucket is already up or coming up. cranked: they turn the crank.
-func raise(after: float = 0.0, cranked: bool = false) -> bool:
+## the bucket is already up or coming up.
+func raise(after: float = 0.0) -> bool:
     if is_up():
         return false
     if state == State.DOWN:
@@ -118,8 +118,7 @@ func raise(after: float = 0.0, cranked: bool = false) -> bool:
     _new_tween()
     if after > 0.0:
         tween.tween_interval(after)
-    if cranked:
-        tween.tween_callback(_take_crank)
+    tween.tween_callback(_take_crank)
     tween.tween_property(self, "position", _at(MOUTH), HAUL)
     tween.parallel().tween_property(self, "modulate:a", 1.0, HAUL)
     tween.tween_callback(func() -> void:

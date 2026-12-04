@@ -425,7 +425,7 @@ func _on_npcs_loaded(result: int, response_code: int, _headers: PackedStringArra
         lantern_lights.load_agents(json)
 
     # Collect unique sheet paths across all NPCs, kick off one download per sheet.
-    # A farmer-base sprite (LLM-691) needs several: its layers and the props.
+    # A villager (LLM-691) needs several: its layers and the props.
     var unique_sheets: Dictionary = {}
     for npc in npcs:
         var sprite = npc.get("sprite", null)
@@ -671,7 +671,7 @@ func _build_npc_sprite_frames(sprite_data: Dictionary, sheet: Texture2D) -> Spri
     return sprite_frames
 
 ## Every sheet a sprite needs before it can render (LLM-691): its one sheet for
-## an NPC-pack sprite, every layer plus the prop sheets for a farmer-base one.
+## an animal, every layer plus the prop sheets for a villager.
 func _sprite_sheet_paths(sprite_data: Dictionary) -> Array:
     if FarmerDoll.is_rig_sprite(sprite_data):
         return FarmerDoll.sheet_paths(sprite_data)
@@ -694,7 +694,7 @@ func _sprite_sheets_resolved(sprite_data: Dictionary) -> bool:
 
 ## Load every sheet the sprite needs through the shared cache, then call
 ## callback once every download has finished, loaded or failed (synchronously
-## when all are cached). A farmer doll calls back even with failed layers —
+## when all are cached). A villager calls back even with failed layers —
 ## setup() leaves them out, as the first render does, and a doll without its
 ## body builds nothing. A one-sheet sprite calls back only once its sheet is
 ## in, so a failed swap keeps the old sprite.
@@ -713,7 +713,7 @@ func _load_sprite_sheets(sprite_data: Dictionary, callback: Callable) -> void:
         get_or_load_npc_sheet(sheet_path, func(_tex: Texture2D): finished.call(), finished)
 
 ## Build an NPC's CharacterSprite from its sprite payload, scaled and anchored
-## so its feet sit at the container's position. A farmer-base sprite becomes a
+## so its feet sit at the container's position. A layered villager becomes a
 ## FarmerDoll (LLM-691); anything else is the one-sheet AnimatedSprite2D.
 ## Returns null when nothing can be drawn yet (the sheet is not cached).
 func _build_character_sprite(sprite_data: Dictionary) -> AnimatedSprite2D:
@@ -726,7 +726,7 @@ func _build_character_sprite(sprite_data: Dictionary) -> AnimatedSprite2D:
             doll.free()
             return null
         anim_sprite = doll
-        anchor = doll.anchor
+        anchor = FarmerDoll.ANCHOR
     else:
         var sheet: Texture2D = _npc_sheets.get(str(sprite_data.get("sheet", "")), null)
         if sheet == null:
@@ -743,6 +743,31 @@ func _build_character_sprite(sprite_data: Dictionary) -> AnimatedSprite2D:
     var fh: int = int(sprite_data.get("frame_height", 32))
     anim_sprite.position = Vector2(-fw * draw_scale * anchor.x, -fh * draw_scale * anchor.y)
     return anim_sprite
+
+## A still picture of a sprite facing south, fitted to a square of `size` px, for
+## the editor's lists. Null when its sheets are not loaded.
+func sprite_picture(sprite_data: Dictionary, size: float) -> Control:
+    var spr := _build_character_sprite(sprite_data)
+    if spr == null:
+        return null
+    spr.animation = "south_idle"
+    # What the sprite draws, from its feet: its frame, less a villager's empty
+    # margin above and beside.
+    var frame := Vector2(float(sprite_data.get("frame_width", 32)), float(sprite_data.get("frame_height", 32))) * spr.scale
+    var drawn := Rect2(spr.position, frame)
+    if spr is FarmerDoll:
+        var top := (SalemRig.GROUND.y - SalemRig.HEAD_ROOM) * spr.scale.y
+        drawn = Rect2(-top / 2.0, -top, top, top + 2.0)
+    var fit := minf(2.0, size / maxf(drawn.size.x, drawn.size.y))
+    var picture := Control.new()
+    picture.custom_minimum_size = Vector2(size, size)
+    picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    var at := Node2D.new()
+    at.scale = Vector2(fit, fit)
+    at.position = Vector2(size, size) / 2.0 - drawn.get_center() * fit
+    at.add_child(spr)
+    picture.add_child(at)
+    return picture
 
 ## Apply a server-broadcast agent link change. data.llm_memory_agent may be
 ## null for unlinked.
@@ -1145,8 +1170,8 @@ func _render_pending_npcs() -> void:
             continue
         # Keep waiting only while a sheet is still in flight. A sheet in
         # _failed_sheets resolved (badly) — the NPC leaves pending so the list
-        # can drain and world_ready can fire. A pack sprite missing its sheet
-        # is then skipped; a farmer doll (LLM-691) renders without the
+        # can drain and world_ready can fire. An animal missing its sheet
+        # is then skipped; a villager (LLM-691) renders without the
         # failed layer.
         if not _sprite_sheets_resolved(sprite):
             still_pending.append(npc)
@@ -1304,14 +1329,14 @@ func play_npc_animation(container: Node2D, facing: String, kind: String) -> void
         if sprite.animation != anim_name:
             sprite.play(anim_name)
 
-## Work animations (LLM-691, LLM-719). Only farmer-base sprites carry them;
-## every other sprite keeps standing through the work. A hand mending a well, a
+## Work animations (LLM-691, LLM-719). Only layered villagers carry them;
+## an animal keeps standing. A hand mending a well, a
 ## stall or a fence, or clearing a road, swings a hatchet (chop). A harvest
 ## picks its motion by the crop (HARVEST_ANIMATIONS, else pick); a bush or a
 ## tree is reached into, and so is a bush eaten at — any other source eaten at
-## picks; drinking at a well hauls its bucket up (crank, or pull on a
-## sprite that has no crank) or dips into it beside the well (kneel), and anywhere else drinks; a villager on a break, or anyone stopped
-## at an outdoor rest spot, sits (LLM-765).
+## picks; drinking at a well hauls its bucket up (crank) or dips into it beside
+## the well (kneel), and anywhere else drinks; a villager on a break, or anyone
+## stopped at an outdoor rest spot, sits (LLM-765).
 const WORK_ANIMATIONS := ["chop", "scythe", "pull", "pick", "reach", "drink", "kneel", "crank", "sit", "milk"]
 const HARVEST_ANIMATIONS := {"wheat": "scythe", "carrots": "pull",
     "blueberries": "reach", "raspberries": "reach", "sage": "reach", "apples": "reach"}
@@ -1337,9 +1362,7 @@ func _work_animation(container: Node2D) -> String:
             if need == "hunger":
                 return "reach" if HARVEST_ANIMATIONS.get(_worked_refresh(container, "gather_item"), "") == "reach" else "pick"
             if container.has_meta("well_drink_at"):
-                if not _hauling(container):
-                    return "kneel"
-                return "crank" if _can_crank(container) else "pull"
+                return "crank" if _hauling(container) else "kneel"
             return "drink"
         "pitch", "strike":
             var into := (Time.get_ticks_msec() - int(container.get_meta("source_activity_beat_msec", 0))) / 1000.0
@@ -1440,9 +1463,9 @@ func _haul_bucket(container: Node2D, now: String) -> void:
     # The hauler has the place beside the crank, and hauls once they have walked
     # up to it.
     bucket.hauler = container
-    if _can_crank(container) and not _well_taken(container).has(0):
+    if not _well_taken(container).has(0):
         container.set_meta("well_place", 0)
-    bucket.raise(_well_walk_seconds(container, now), _can_crank(container))
+    bucket.raise(_well_walk_seconds(container, now))
 
 ## The well's bucket is up: the hauler drinks, and so do those who came while it
 ## was rising.
@@ -1459,12 +1482,6 @@ func _hauling(container: Node2D) -> bool:
     var well: Node2D = placed_objects.get(str(container.get_meta("well_drink_at", "")), null)
     var bucket = well.get_node_or_null("WellBucket") if well != null and is_instance_valid(well) else null
     return bucket != null and bucket.hauler == container
-
-## Whether the drinker's sprite can turn the well's crank.
-func _can_crank(container: Node2D) -> bool:
-    var sprite := _npc_sprite(container)
-    return sprite != null and sprite.sprite_frames != null \
-        and sprite.sprite_frames.has_animation(str(WellBucket.CRANK["facing"]) + "_crank")
 
 ## Draw everyone else at the well again: one who left may free a place for
 ## someone waiting (_well_place).
@@ -1566,7 +1583,7 @@ func _apply_activity_animation(container: Node2D) -> void:
             play_npc_animation(container, facing, "reach")
             _step_work_sprite(sprite, reach.get("step", Vector2.ZERO))
             return
-    if work in ["kneel", "pull", "crank"] and container.has_meta("well_drink_at"):
+    if work in ["kneel", "crank"] and container.has_meta("well_drink_at"):
         # A drinker's tile can be a tile or two out from the well: they walk the
         # rest, then haul, or drink with the dipper, beside it.
         var well: Node2D = placed_objects.get(str(container.get_meta("well_drink_at")), null)
@@ -1666,7 +1683,7 @@ func _well_aim(container: Node2D, well: Node2D) -> Dictionary:
     if i < 0:
         return {"waiting": true}
     var place: Dictionary = WellBucket.place(well, i)
-    if i == 0 and _hauling(container) and _can_crank(container):
+    if i == 0 and _hauling(container):
         place = WellBucket.crank_place(well)
     return {"facing": place["facing"], "step": (place["at"] as Vector2) - container.position}
 
@@ -4278,11 +4295,11 @@ func _zzz_marker_position(spr: AnimatedSprite2D) -> Vector2:
                 half_w = tex.get_width() * spr.scale.x * 0.5
     return spr.position + Vector2(half_w - 12.0, -16.0 + _head_room(spr))
 
-## Empty rows above the head inside the sprite's frame, in world px. A pack
-## frame fills to its top edge; a 64px farmer cell (LLM-691) has a band of
+## Empty rows above the head inside the sprite's frame, in world px. An animal
+## fills its frame to the top edge; a villager's cell (LLM-691) has a band of
 ## empty rows above even a hat, so above-head markers drop by that much.
 func _head_room(spr: AnimatedSprite2D) -> float:
-    return (spr as FarmerDoll).head_room * spr.scale.y if spr is FarmerDoll else 0.0
+    return SalemRig.HEAD_ROOM * spr.scale.y if spr is FarmerDoll else 0.0
 
 ## The character AnimatedSprite2D of an NPC container, or null — the same child
 ## play_npc_animation drives. Since LLM-579 an NPC container can hold a SECOND
