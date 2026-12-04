@@ -1,20 +1,15 @@
 class_name InteriorRooms
 ## Building interiors (LLM-750): the room a player sees when their character
 ## is inside a structure that has one. A room is drawn at the building's own
-## size (its footprint, one 16 px art tile per map tile) from Mana Seed pack
-## art. This holds the art; where people stand is the engine's (LLM-768): each
+## size (its footprint, one 16 px art tile per map tile). This holds the art; where people stand is the engine's (LLM-768): each
 ## room's floor plan (Catalog.rooms, from /api/village/rooms) — a grid of
 ## squares, the door, the keeper's place and the stations — and each person's
 ## square (container meta `room_square`). with_layout() merges the plan into
 ## the art as the spots the window draws at.
 ##
-## Keyed by structure id, or for homes by the plan's art (LLM-782). The art
-## lives in the tiles repo (tilesets/interiors/) and on the VPS beside the
-## other tilesets.
-##
-## The pack rooms' art lives in the tiles repo; a room painted for LLM-969
-## (tools/interior-art/) is packed into the client (res://assets/interiors/)
-## and drawn at `density` art pixels per room pixel (2: twice the detail at
+## Keyed by structure id, or for homes by the plan's art (LLM-782). The art is
+## painted by tools/interior-art/, packed into the client
+## (res://assets/interiors/) and drawn at `density` art pixels per room pixel (2: twice the detail at
 ## the same size). Every rect, line and position here is in room pixels
 ## whatever the density; the window scales the sheets.
 ##

@@ -1,26 +1,21 @@
 extends SceneTree
 
-## Headless harness for the LLM-691 farmer-base renderer: FarmerDoll stacks one
-## AnimatedSprite2D per clothing layer over the shared FarmerRig cell table,
-## and world.gd builds it from a sprite payload and swaps it onto work
-## animations while a source activity runs.
+## Headless harness for the layered villager (LLM-691): FarmerDoll stacks one
+## AnimatedSprite2D per clothing layer over the shared SalemRig cell table, and
+## world.gd builds it from a sprite payload and swaps it onto work animations
+## while a source activity runs. The rig's own art is salem_rig_test's.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/farmer_doll_test.gd
 ## Exits 0 when every check passes, 1 if any check fails.
 ##
-## The purchased sheets are not in the repo, so every sheet here is a blank
-## synthetic texture of the right size — the doll only reads sheet sizes and
-## cell regions, never pixels. world.gd is instantiated off-tree via .new() so
-## _ready() never fires.
+## world.gd is instantiated off-tree via .new() so _ready() never fires.
 
 const TESTS := [
-    "_test_west_mirrors_east",
     "_test_sheet_paths",
     "_test_swap_material",
     "_test_layers_follow_body",
     "_test_prop_follows_frame",
-    "_test_overlay_props",
     "_test_missing_layer_sheet",
     "_test_world_builds_doll",
     "_test_world_activity_animation",
@@ -28,11 +23,13 @@ const TESTS := [
     "_test_world_milking_faces_the_cow",
     "_test_world_swap_partial_sheets",
     "_test_world_load_sheets_settles",
+    "_test_world_sprite_picture",
 ]
 
-const BODY := "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png"
-const SHIRT := "/tilesets/mana-seed/farmer/sheets/05shrt/fbas_05shrt_longshirt_00a.png"
-const HAT := "/tilesets/mana-seed/farmer/sheets/14head/fbas_14head_boaterhat_00d.png"
+const Villager = preload("res://tests/villager_fixture.gd")
+const BODY := Villager.BODY
+const SHIRT := Villager.LAYERS + "shirt.png"
+const HAT := Villager.LAYERS + "hat_felt.png"
 
 var _world: Node2D = null
 var _failures := 0
@@ -97,11 +94,9 @@ func _blank(w: int, h: int) -> Texture2D:
 
 
 func _sprite_data(layers: Array) -> Dictionary:
-    return {
-        "id": "s1", "name": "Farmer", "sheet": BODY, "rig": "farmer_base",
-        "frame_width": 64, "frame_height": 64, "render_scale": 2.0,
-        "layers": layers, "animations": [],
-    }
+    var data := Villager.sprite()
+    data["layers"] = layers
+    return data
 
 
 func _three_layers() -> Array:
@@ -112,17 +107,9 @@ func _three_layers() -> Array:
     ]
 
 
-## Every sheet a farmer needs, as blank textures of the pack's sizes.
+## Every sheet the three layers need.
 func _sheets() -> Dictionary:
-    var out := {BODY: _blank(1024, 1024), SHIRT: _blank(1024, 1024), HAT: _blank(1024, 1024)}
-    for prop_name in FarmerRig.PROPS:
-        var size: Vector2i = PROP_SHEET_SIZES[prop_name]
-        out[FarmerRig.PROPS[prop_name]["sheet"]] = _blank(size.x, size.y)
-    return out
-
-## The pack's real prop sheet sizes, so pose regions land as they do live.
-const PROP_SHEET_SIZES := {"axe": Vector2i(224, 32), "scythe": Vector2i(512, 512), "mug": Vector2i(192, 512),
-    "hammer": Vector2i(192, 512)}
+    return Villager.sheets(_sprite_data(_three_layers()))
 
 
 func _doll(layers: Array, sheets: Dictionary) -> FarmerDoll:
@@ -139,32 +126,21 @@ func _layer_children(doll: FarmerDoll) -> Array:
     return doll.get_children().filter(func(c): return c is AnimatedSprite2D)
 
 
-func _test_west_mirrors_east() -> void:
-    var anims := FarmerDoll.rig_animations()
-    for kind in ["idle", "walk", "chop"]:
-        var east: Array = anims["east_" + kind]["frames"]
-        var west: Array = anims["west_" + kind]["frames"]
-        _check("west_%s frame count" % kind, west.size(), east.size())
-        for i in east.size():
-            _check("west_%s[%d] flip is east's inverted" % [kind, i],
-                bool(west[i].get("flip", false)), not bool(east[i].get("flip", false)))
-            _check("west_%s[%d] cell" % [kind, i], west[i]["cell"], east[i]["cell"])
-    _check("west_chop keeps its prop", anims["west_chop"].get("prop", ""), "axe")
-    # The table itself is left untouched by the derivation.
-    _check("FarmerRig keeps only authored directions", FarmerRig.ANIMATIONS.has("west_walk"), false)
-    _done()
-
-
 func _test_sheet_paths() -> void:
     var layers := _three_layers()
     layers.append({"sheet": SHIRT, "ramps": {"c3": 0}})
     var paths := FarmerDoll.sheet_paths(_sprite_data(layers))
     _check("layers first, in order", paths.slice(0, 3), [BODY, SHIRT, HAT])
     _check("repeated sheet listed once", paths.count(SHIRT), 1)
-    _check("prop sheet listed", paths.has(FarmerRig.PROPS["axe"]["sheet"]), true)
+    _check("prop sheet listed", paths.has(SalemRig.PROPS["axe"]["sheet"]), true)
     var junk := FarmerDoll.sheet_paths(_sprite_data([null, "bad", 7, {"sheet": BODY}]))
     _check("malformed layer entries skipped", junk.slice(0, 1), [BODY])
-    _check("pack sprite is not a rig sprite", FarmerDoll.is_rig_sprite({"sheet": BODY}), false)
+    _check("an outfit is not offered to others", FarmerDoll.is_offered(_sprite_data(layers)), false)
+    var stock := _sprite_data(layers)
+    stock["stock"] = true
+    _check("a stock look is", FarmerDoll.is_offered(stock), true)
+    _check("an animal is", FarmerDoll.is_offered({"sheet": "res://assets/animals/sheep.png", "animal": true}), true)
+    _check("a one-sheet sprite is not a rig sprite", FarmerDoll.is_rig_sprite({"sheet": BODY}), false)
     _done()
 
 
@@ -188,17 +164,19 @@ func _test_layers_follow_body() -> void:
     var layers := _layer_children(doll)
     _check("body is the node, two layers above it", layers.size(), 2)
     _check("body has the rig animations", doll.sprite_frames.has_animation("west_chop"), true)
-    doll.play("south_walk")
+    doll.play("west_walk")
     doll.frame = 3
     for layer in layers:
-        _check("layer follows animation", layer.animation, &"south_walk")
+        _check("layer follows animation", layer.animation, &"west_walk")
         _check("layer follows frame", layer.frame, 3)
         _check("layer mirrors on a flipped frame", layer.flip_h, true)
     _check("body mirrors on a flipped frame", doll.flip_h, true)
+    doll.play("east_walk")
     doll.frame = 1
     _check("unflipped frame clears the mirror", (layers[0] as AnimatedSprite2D).flip_h, false)
     # Per-frame timing: speed 1000 fps turns the relative duration into ms.
-    _check("walk frame lasts 135 ms", doll.sprite_frames.get_frame_duration("south_walk", 0), 135.0)
+    _check("a walk frame lasts its ms", doll.sprite_frames.get_frame_duration("east_walk", 0),
+        float(SalemRig.ANIMATIONS["east_walk"]["frames"][0]["ms"]))
     doll.free()
     _done()
 
@@ -206,70 +184,21 @@ func _test_layers_follow_body() -> void:
 func _test_prop_follows_frame() -> void:
     var doll := _doll(_three_layers(), _sheets())
     var prop := _prop(doll)
+    var cells := FarmerDoll.cells_of(str(SalemRig.PROPS["axe"]["sheet"]))
     doll.play("east_chop")
     doll.frame = 2
-    var f: Dictionary = FarmerRig.ANIMATIONS["east_chop"]["frames"][2]["prop"]
+    var f: Dictionary = SalemRig.ANIMATIONS["east_chop"]["frames"][2]["prop"]
+    var at: Array = cells[int(f["pose"])]
     _check("prop shown on a chop frame", prop.visible, true)
-    _check("prop at the frame's offset", prop.position, Vector2(f["x"], f["y"]))
-    _check("prop pose region", prop.region_rect, Rect2(int(f["pose"]) * 32, 0, 32, 32))
-    _check("prop in front", prop.show_behind_parent, false)
-    _check("east strike: blade up", prop.flip_v, true)
-    doll.frame = 0
-    _check("wind-up: pose upright", prop.flip_v, false)
+    _check("prop's art", prop.region_rect, at[0])
+    _check("prop in its place in the cell", prop.position, Vector2(int(f.get("x", 0)), int(f.get("y", 0))) + at[1])
     doll.play("west_chop")
     doll.frame = 2
-    _check("mirrored prop offset", prop.position, Vector2(64 - int(f["x"]) - 32, f["y"]))
     _check("mirrored prop flips", prop.flip_h, true)
-    _check("west strike: blade up", prop.flip_v, true)
-    doll.play("south_chop")
-    doll.frame = 2
-    _check("south follow-through: blade turned left", prop.flip_h, true)
-    _check("south follow-through: head down", prop.flip_v, true)
-    doll.play("north_chop")
-    doll.frame = 2
-    _check("overhead axe behind the body", prop.show_behind_parent, true)
-    _check("north after south: pose upright again", prop.flip_v, false)
+    _check("mirrored prop in the mirrored place", prop.position.x,
+        -float(f.get("x", 0)) + SalemRig.CELL_SIZE - at[1].x - at[0].size.x)
     doll.play("south_walk")
     _check("prop hidden off a work animation", prop.visible, false)
-    doll.free()
-    _done()
-
-
-## The pack's overlay sheets (LLM-719): a 64x64 overlay covers the body cell
-## at 0,0, a 32x32 one sits at 16,16; both stay put when mirrored west.
-func _test_overlay_props() -> void:
-    var doll := _doll(_three_layers(), _sheets())
-    var prop := _prop(doll)
-    doll.play("east_scythe")
-    doll.frame = 1
-    _check("scythe overlay: 64 cell of row #03", prop.region_rect, Rect2(2 * 64, 2 * 64, 64, 64))
-    _check("scythe overlay on the body cell", prop.position, Vector2.ZERO)
-    doll.play("west_scythe")
-    doll.frame = 1
-    _check("mirrored scythe stays on the cell", prop.position, Vector2.ZERO)
-    _check("mirrored scythe flips", prop.flip_h, true)
-    doll.play("south_drink")
-    doll.frame = 0
-    _check("mug: 32 cell of row #11", prop.region_rect, Rect2(1 * 32, 10 * 32, 32, 32))
-    _check("mug at 16,16", prop.position, Vector2(16, 16))
-    doll.play("west_drink")
-    _check("mirrored mug stays at 16,16", prop.position, Vector2(16, 16))
-    # LLM-764: the smith's hammer and iron, overlay #09 — the sheet draws its
-    # first two frames 12 px left of the last three.
-    doll.play("east_smith")
-    doll.frame = 0
-    _check("smith: 32 cell of row #09", prop.region_rect, Rect2(1 * 32, 8 * 32, 32, 32))
-    _check("smith's first frames at 13,10", prop.position, Vector2(13, 10))
-    doll.frame = 3
-    _check("smith's strike frames at 25,10", [prop.region_rect, prop.position], [Rect2(4 * 32, 8 * 32, 32, 32), Vector2(25, 10)])
-    doll.play("west_smith")
-    doll.frame = 3
-    _check("mirrored smith: the strike on the west side", [prop.position, prop.flip_h], [Vector2(64 - 25 - 32, 10), true])
-    _check("smith faces east or west only", [doll.sprite_frames.has_animation("south_smith"), doll.sprite_frames.has_animation("north_smith")], [false, false])
-    doll.play("south_pull")
-    _check("pull has no prop", prop.visible, false)
-    doll.play("east_sit")
-    _check("sit is one held frame", doll.sprite_frames.get_frame_count("east_sit"), 1)
     doll.free()
     _done()
 
@@ -301,7 +230,7 @@ func _test_world_builds_doll() -> void:
     var spr: AnimatedSprite2D = _world._build_character_sprite(data)
     _check("rig sprite builds a FarmerDoll", spr is FarmerDoll, true)
     _check("named CharacterSprite", spr.name, &"CharacterSprite")
-    _check("anchored on the farmer's feet", spr.position, Vector2(-64 * 2 * FarmerDoll.ANCHOR.x, -64 * 2 * FarmerDoll.ANCHOR.y))
+    _check("anchored on the feet", spr.position, -SalemRig.GROUND)
     spr.free()
     _world._npc_sheets.erase(HAT)
     _check("not ready while a layer downloads", _world._sprite_sheets_ready(data), false)
@@ -400,7 +329,7 @@ func _test_world_activity_animation() -> void:
     _check("resting flag never sits a walker", doll.animation, &"north_walk")
     c.free()
 
-    # A pack sprite has no work animation and keeps standing.
+    # An animal has no work animation and keeps standing.
     var pack := Node2D.new()
     var spr := AnimatedSprite2D.new()
     spr.name = "CharacterSprite"
@@ -412,7 +341,7 @@ func _test_world_activity_animation() -> void:
     pack.set_meta("facing", "south")
     pack.set_meta("source_activity_kind", "repair")
     _world._apply_activity_animation(pack)
-    _check("pack sprite keeps idle", spr.animation, &"south_idle")
+    _check("an animal keeps idle", spr.animation, &"south_idle")
     pack.free()
     _world._npc_sheets.clear()
     _done()
@@ -575,7 +504,7 @@ func _test_world_swap_partial_sheets() -> void:
         _check("one layer over the body", _layer_children(doll).size(), 1)
 
     var no_prop := _sheets()
-    no_prop.erase(FarmerRig.PROPS["axe"]["sheet"])
+    no_prop.erase(SalemRig.PROPS["axe"]["sheet"])
     _world._npc_sheets = no_prop
     _world._swap_npc_sprite("abe", data)
     var swung: AnimatedSprite2D = c.get_node_or_null("CharacterSprite")
@@ -611,13 +540,10 @@ func _test_world_load_sheets_settles() -> void:
     _check("all cached: one callback", calls.n, 1)
 
     calls.n = 0
-    var partial := _sheets()
-    partial.erase(SHIRT)
-    partial.erase(FarmerRig.PROPS["axe"]["sheet"])
-    _world._npc_sheets = partial
-    _world._load_sprite_sheets(data, count)
-    _check("doll with failed shirt and prop: one callback", calls.n, 1)
-    _check("failed sheets recorded", _world._failed_sheets.has(SHIRT), true)
+    const SERVED := "/tilesets/shirt.png"
+    _world._load_sprite_sheets(_sprite_data(_three_layers() + [{"sheet": SERVED}]), count)
+    _check("villager with a failed layer: one callback", calls.n, 1)
+    _check("failed sheet recorded", _world._failed_sheets.has(SERVED), true)
 
     calls.n = 0
     _world._npc_sheets = {}
@@ -625,5 +551,22 @@ func _test_world_load_sheets_settles() -> void:
     _check("one-sheet sprite with failed sheet: no callback", calls.n, 0)
 
     _world._failed_sheets.clear()
+    _world._npc_sheets.clear()
+    _done()
+
+
+## The editor's picture of a sprite: the whole villager inside the square, feet
+## near its bottom edge.
+func _test_world_sprite_picture() -> void:
+    _world._npc_sheets = {}
+    _check("sheets not loaded: no picture", _world.sprite_picture(_sprite_data(_three_layers()), 48.0), null)
+    _world._npc_sheets = _sheets()
+    var picture: Control = _world.sprite_picture(_sprite_data(_three_layers()), 48.0)
+    var at: Node2D = picture.get_child(0)
+    var figure: AnimatedSprite2D = at.get_child(0)
+    _check("facing the viewer", figure.animation, &"south_idle")
+    var feet := at.position + at.scale.y * (figure.position + SalemRig.GROUND)
+    _check("centred, feet at the bottom", absf(feet.x - 24.0) < 1.0 and feet.y > 44.0 and feet.y <= 48.0, true)
+    picture.free()
     _world._npc_sheets.clear()
     _done()

@@ -23,7 +23,7 @@ const TESTS := [
     "_test_tent_bed_is_yours_to_tap",
 ]
 
-const BODY := "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png"
+const Villager = preload("res://tests/villager_fixture.gd")
 
 var _failures := 0
 var _checks := 0
@@ -76,18 +76,11 @@ func _test_tent_raised() -> void:
     _completed[_current] = true
 
 
-## A farmer doll in a container, as world.gd draws a villager.
+## A villager in a container, as world.gd draws one.
 func _farmer(world) -> Array:
-    var blank := ImageTexture.create_from_image(Image.create(1024, 1024, false, Image.FORMAT_RGBA8))
-    var sheets := {BODY: blank}
-    for prop in FarmerRig.PROPS.values():
-        sheets[prop["sheet"]] = ImageTexture.create_from_image(Image.create(224, 32, false, Image.FORMAT_RGBA8))
     var doll := FarmerDoll.new()
-    doll.setup({"id": "s1", "name": "Farmer", "sheet": BODY, "rig": "farmer_base",
-        "frame_width": 64, "frame_height": 64, "render_scale": 2.0,
-        "layers": [{"sheet": BODY, "ramps": {}}], "animations": []}, sheets)
+    doll.setup(Villager.sprite(), Villager.sheets())
     doll.name = "CharacterSprite"
-    doll.scale = Vector2(2, 2)
     doll.speed_scale = 0.0
     var npc := Node2D.new()
     npc.add_child(doll)

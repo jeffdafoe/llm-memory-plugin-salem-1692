@@ -152,9 +152,8 @@ func _on_sprites_loaded(result: int, code: int, _headers: PackedStringArray, bod
     var json = JSON.parse_string(body.get_string_from_utf8())
     if json == null or not (json is Array):
         return
-    # A farmer-base sprite (LLM-691) is one villager's layered outfit, not a
-    # stock look to pick; its thumbnail would show only the bare body sheet.
-    _sprites = json.filter(func(s): return s is Dictionary and not FarmerDoll.is_rig_sprite(s))
+    # A villager's own outfit (LLM-691) is not a look to pick.
+    _sprites = json.filter(func(s): return s is Dictionary and FarmerDoll.is_offered(s))
     _sprites_loaded = true
     _rebuild_grid()
 
@@ -166,21 +165,14 @@ func _rebuild_grid() -> void:
     if world == null:
         return
     for sprite in _sprites:
-        var sheet_path: String = sprite.get("sheet", "")
-        if sheet_path == "":
-            continue
-        # Capture sprite by-value into the closure — Godot's lambda capture
-        # would otherwise share the loop variable across iterations.
-        var sprite_local: Dictionary = sprite
-        world.get_or_load_npc_sheet(sheet_path, func(tex: Texture2D):
-            _add_item(sprite_local, tex)
-        )
+        world._load_sprite_sheets(sprite, _add_item.bind(sprite))
 
-func _add_item(sprite: Dictionary, sheet: Texture2D) -> void:
-    if _grid == null or sheet == null:
+func _add_item(sprite: Dictionary) -> void:
+    if _grid == null:
         return
-    var fw: int = int(sprite.get("frame_width", 32))
-    var fh: int = int(sprite.get("frame_height", 32))
+    var picture: Control = world.sprite_picture(sprite, CELL_SIZE - 8.0)
+    if picture == null:
+        return
     var sprite_id: String = str(sprite.get("id", ""))
     var sprite_name: String = sprite.get("name", "villager")
     var is_current: bool = sprite_id != "" and sprite_id == _current_sprite_id
@@ -206,23 +198,7 @@ func _add_item(sprite: Dictionary, sheet: Texture2D) -> void:
     center.custom_minimum_size = Vector2(CELL_SIZE - 4, CELL_SIZE - 4)
     item.add_child(center)
 
-    # Frame 0 of row 0 = south-facing idle (Mana Seed NPC pack convention),
-    # same convention as the placement palette.
-    var atlas := AtlasTexture.new()
-    atlas.atlas = sheet
-    atlas.region = Rect2(0, 0, fw, fh)
-
-    var tex_rect = TextureRect.new()
-    tex_rect.texture = atlas
-    var native_size: Vector2 = Vector2(fw, fh)
-    var max_dim: float = CELL_SIZE - 8.0
-    var scale_factor: float = minf(max_dim / native_size.x, max_dim / native_size.y)
-    if scale_factor > 2.0:
-        scale_factor = 2.0
-    tex_rect.custom_minimum_size = native_size * scale_factor
-    tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-    tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-    center.add_child(tex_rect)
+    center.add_child(picture)
 
     item.gui_input.connect(func(event: InputEvent):
         if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:

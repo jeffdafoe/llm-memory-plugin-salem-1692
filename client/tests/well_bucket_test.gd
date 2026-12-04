@@ -9,8 +9,7 @@ extends SceneTree
 ##   godot --headless --path client --script res://tests/well_bucket_test.gd
 ## Exits 0 when every check passes, 1 if any check fails.
 ##
-## The purchased sheets are not in the repo, so every sheet is a blank texture
-## of the right size. world.gd is instantiated off-tree via .new() so _ready()
+## world.gd is instantiated off-tree via .new() so _ready()
 ## never fires; tweens are stepped by hand.
 
 const WellBucket = preload("res://scripts/well_bucket.gd")
@@ -26,9 +25,7 @@ const TESTS := [
     "_test_world_hauler_leaves",
 ]
 
-const BODY := "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png"
-const PROP_SHEET_SIZES := {"axe": Vector2i(224, 32), "scythe": Vector2i(512, 512), "mug": Vector2i(192, 512),
-    "hammer": Vector2i(192, 512)}
+const Villager = preload("res://tests/villager_fixture.gd")
 
 var _world: Node2D = null
 var _failures := 0
@@ -43,7 +40,7 @@ func _initialize() -> void:
 
 func _run_once() -> void:
     _world = load("res://scripts/world.gd").new()
-    _world._npc_sheets = _sheets()
+    _world._npc_sheets = Villager.sheets()
     _check_test_list()
     for t in TESTS:
         _current = t
@@ -81,18 +78,6 @@ func _check_test_list() -> void:
             _check("harness — %s is registered in TESTS" % name, listed.has(name), true)
 
 
-func _blank(w: int, h: int) -> Texture2D:
-    return ImageTexture.create_from_image(Image.create(w, h, false, Image.FORMAT_RGBA8))
-
-
-func _sheets() -> Dictionary:
-    var out := {BODY: _blank(1024, 1024)}
-    for prop_name in FarmerRig.PROPS:
-        var size: Vector2i = PROP_SHEET_SIZES[prop_name]
-        out[FarmerRig.PROPS[prop_name]["sheet"]] = _blank(size.x, size.y)
-    return out
-
-
 ## A well as _place_object draws it: the painted 96x160 art at 1x, anchored at 0.5/0.85,
 ## with its drink row and its pail.
 func _well() -> Node2D:
@@ -108,14 +93,10 @@ func _well() -> Node2D:
     return well
 
 
-## A farmer-base drinker standing below the well, facing east.
+## A drinker standing below the well, facing east.
 func _drinker() -> Node2D:
     var c := Node2D.new()
-    var doll: AnimatedSprite2D = _world._build_character_sprite({
-        "id": "s1", "name": "Farmer", "sheet": BODY, "rig": "farmer_base",
-        "frame_width": 64, "frame_height": 64, "render_scale": 2.0,
-        "layers": [{"sheet": BODY, "ramps": {"skin": 0}}], "animations": [],
-    })
+    var doll: AnimatedSprite2D = _world._build_character_sprite(Villager.sprite())
     c.add_child(doll)
     c.position = Vector2(0, 64)
     c.set_meta("facing", "east")
@@ -256,7 +237,7 @@ func _test_world_shared_bucket() -> void:
     _check("first drinker brings the bucket", bucket != null, true)
     _check("its sheet: the packed pail", bucket.texture != null and bucket.texture == WellBucket.PAIL, true)
     _check("coming up", bucket.state, WellBucket.State.RISING)
-    _check("first drinker hauls, beside the well", doll_a.animation, &"west_pull")
+    _check("first drinker hauls, beside the well", doll_a.animation, &"west_crank")
     _check("faces the well", a.get_meta("facing"), "west")
     _check("counted at the well", _world._well_drinkers("w1"), 1)
 
@@ -277,7 +258,7 @@ func _test_world_shared_bucket() -> void:
 
     # The next drinker hauls it up again.
     _drink(b, "w1")
-    _check("bucket down: the next drinker hauls", doll_b.animation, &"west_pull")
+    _check("bucket down: the next drinker hauls", doll_b.animation, &"west_crank")
     _stop(b)
 
     # Eating, or a harvest at the well (carrying water off), brings no bucket up.
@@ -312,7 +293,7 @@ func _test_world_removed_drinker() -> void:
     _done()
 
 
-## A villager whose sprite can turns the crank beside the roller, from whichever
+## A villager turns the crank beside the roller, from whichever
 ## side they came, then steps in and drinks.
 func _test_world_cranks() -> void:
     var well := _well()
@@ -322,16 +303,8 @@ func _test_world_cranks() -> void:
     whole.region = Rect2(0, 0, 96, 160)
     art.texture = whole
     _world.placed_objects["w1"] = well
-    var body := str(SalemRig.LAYERS["body"]["sheet"])
-    _world._npc_sheets[body] = load(body)
-    for prop in SalemRig.PROPS.values():
-        _world._npc_sheets[prop["sheet"]] = load(prop["sheet"])
     var a := Node2D.new()
-    var doll: AnimatedSprite2D = _world._build_character_sprite({
-        "id": "s2", "name": "Villager", "sheet": body, "rig": SalemRig.RIG,
-        "frame_width": 128, "frame_height": 128, "render_scale": 1.0,
-        "layers": [{"sheet": body, "ramps": {}}], "animations": [],
-    })
+    var doll: AnimatedSprite2D = _world._build_character_sprite(Villager.sprite())
     a.add_child(doll)
     a.position = Vector2(-64, 0)
     _world.placed_npcs["a"] = a
@@ -373,7 +346,7 @@ func _test_world_hauler_leaves() -> void:
             _world.remove_npc_by_id("a")
         else:
             _stop(a)
-        _check("the next one hauls (removed: %s)" % removed, [bucket.state, str(doll.animation).ends_with("_pull")], [WellBucket.State.RISING, true])
+        _check("the next one hauls (removed: %s)" % removed, [bucket.state, str(doll.animation).ends_with("_crank")], [WellBucket.State.RISING, true])
         _finish(bucket)
         _check("and drinks", [bucket.state, str(doll.animation).ends_with("_kneel")], [WellBucket.State.UP, true])
         _stop(b)

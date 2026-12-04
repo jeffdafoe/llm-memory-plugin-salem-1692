@@ -86,7 +86,7 @@ var _door_drag_start_offset: Vector2 = Vector2.ZERO  # tile offset (could be -In
 # tile) and stand (per-asset interior render). Always shown for any
 # selected placement; admins drag onto a sensible loiter spot for places
 # people visit, ignore otherwise. Pinned to object_id (placement uuid),
-# not asset_id, since the same Mana Seed asset may be a tavern in one
+# not asset_id, since the same asset may be a tavern in one
 # placement and a plain house in another with different loiter needs.
 var _loiter_marker: Node2D = null
 var _loiter_marker_object_id: String = ""
@@ -594,17 +594,24 @@ func select_asset_for_placement(asset_id: String) -> void:
     if texture == null:
         return
 
+    _clear_npc_ghost()
     ghost_sprite.texture = texture
     ghost_sprite.visible = true
     _apply_ghost_offset()
     mode_changed.emit(Mode.PLACE)
 
+## The villager or animal drawn on the ghost, if any.
+func _clear_npc_ghost() -> void:
+    for child in ghost_sprite.get_children():
+        ghost_sprite.remove_child(child)
+        child.queue_free()
+
 ## Called by the editor panel when the user picks an NPC sprite template.
-## Switches the editor into placement mode with a ghost showing the south-
-## idle frame of the selected sprite. `sheet` is the preloaded ImageTexture
-## so we don't re-download it.
-func select_npc_sprite_for_placement(sprite: Dictionary, sheet: Texture2D, npc_name: String) -> void:
-    if sprite == null or sprite.is_empty() or sheet == null:
+## Switches the editor into placement mode with a ghost of the sprite as it will
+## stand, facing south.
+func select_npc_sprite_for_placement(sprite: Dictionary, npc_name: String) -> void:
+    var figure: AnimatedSprite2D = world._build_character_sprite(sprite) if not sprite.is_empty() else null
+    if figure == null:
         set_mode(Mode.SELECT)
         return
 
@@ -616,24 +623,14 @@ func select_npc_sprite_for_placement(sprite: Dictionary, sheet: Texture2D, npc_n
     _deselect()
     _deselect_npc()
 
-    var fw: int = int(sprite.get("frame_width", 32))
-    var fh: int = int(sprite.get("frame_height", 32))
-
-    # Frame 0 of row 0 = south-facing idle. Matches the rendering default in
-    # world._render_npc (it plays facing + "_idle" with facing default "south").
-    var atlas := AtlasTexture.new()
-    atlas.atlas = sheet
-    atlas.region = Rect2(0, 0, fw, fh)
-
-    ghost_sprite.texture = atlas
+    # The figure carries its own scale and feet line; the ghost only fades it.
+    _clear_npc_ghost()
+    ghost_sprite.texture = null
+    ghost_sprite.scale = Vector2.ONE
+    ghost_sprite.offset = Vector2.ZERO
+    figure.animation = "south_idle"
+    ghost_sprite.add_child(figure)
     ghost_sprite.visible = true
-    # A prior asset selection may have left a per-asset scale on the shared
-    # ghost (LLM-599); the NPC ghost keeps the historical 2x.
-    ghost_sprite.scale = Vector2(2, 2)
-    # Match world._render_npc's feet-anchoring: sprite top-left is offset
-    # (-fw/2, -fh*anchor_y) from the NPC's position, in texture pixels (the
-    # ghost has scale 2, so the world-pixel shift is double).
-    ghost_sprite.offset = Vector2(-fw * 0.5, -fh * world._sprite_anchor_y(sprite))
     mode_changed.emit(Mode.PLACE)
 
 func _apply_ghost_offset() -> void:
@@ -1491,7 +1488,7 @@ func _cancel_door_drag() -> void:
 # placement." Always shown when a placement is selected (no asset-level
 # gating — admins can ignore the marker on placements that don't warrant
 # a loiter spot). State lives on the village_object row, not the asset,
-# so two placements of the same Mana Seed sprite can have different
+# so two placements of the same sprite can have different
 # loiter spots.
 #
 # Default position when unset: falls back to the asset's door_offset (one

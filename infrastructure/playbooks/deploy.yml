@@ -625,8 +625,6 @@
       synchronize:
         src: "{{ project_root }}/client/assets/tilesets/"
         dest: "{{ project_root }}/tilesets/"
-        rsync_opts:
-          - "--exclude=mana-seed/"
       delegate_to: "{{ inventory_hostname }}"
 
     # Nginx

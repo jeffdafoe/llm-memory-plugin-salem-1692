@@ -1,5 +1,5 @@
 extends Control
-## The player character creator (LLM-691): a live farmer-base doll on the left,
+## The player character creator (LLM-691): a live doll on the left,
 ## one row per wardrobe category on the right (a style cycler and the slot's
 ## colour swatches), the character's name, Randomize and Save. Opened by main
 ## on first login (no way out until saved) and from the top bar's shirt icon.
@@ -253,7 +253,7 @@ func _ready() -> void:
 
 ## Open the creator. pc_exists: the player already has a PC (otherwise Save
 ## creates it and there is no Cancel). current_sprite: the PC's sprite payload
-## from /pc/me; a farmer-base one is read back into the rows.
+## from /pc/me; a layered one is read back into the rows.
 func open(pc_exists: bool, character_name: String, current_sprite: Dictionary) -> void:
     _npc_id = ""
     _pc_exists = pc_exists

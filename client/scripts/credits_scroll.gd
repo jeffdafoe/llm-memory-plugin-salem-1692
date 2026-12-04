@@ -12,7 +12,7 @@ extends CanvasLayer
 const BuildInfo := preload("res://scripts/build_info.gd")
 
 ## Screen pixels per rod-art pixel. The rods are pixel art, drawn at an integer
-## scale so they sit with the Mana Seed sprites rather than look like vectors.
+## scale so they sit with the pixel art rather than look like vectors.
 const ROD_PIXEL := 2
 ## Rod art height, and how far each rod's knob runs past the paper, in art pixels.
 const ROD_HEIGHT_PX := 16

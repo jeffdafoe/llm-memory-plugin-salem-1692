@@ -29,7 +29,7 @@ func seasonAsset(id sim.AssetID, def string, summer map[string][]string, looks m
 }
 
 var (
-	// A Mana Seed big tree: three autumn stages, four winter stages.
+	// A big tree: three autumn stages, four winter stages.
 	seasonMaple = seasonAsset("maple", "default", map[string][]string{"default": nil}, map[string]string{
 		"autumn-clean": "autumn-clean", "autumn-leaves": "autumn-leaves", "autumn-bare": "autumn-bare",
 		"winter-clean": "winter-clean", "winter-leaves": "winter-leaves",

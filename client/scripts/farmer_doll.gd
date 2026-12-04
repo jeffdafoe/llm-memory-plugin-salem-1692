@@ -1,40 +1,31 @@
 class_name FarmerDoll
 extends AnimatedSprite2D
-## A Mana Seed farmer-base character (LLM-691), dressed at render time from
-## its sprite's layer list. Each layer is one AnimatedSprite2D over a shared
-## pack sheet, recoloured by the palette-swap shader, and every layer steps
-## through the same FarmerRig cell on the same frame clock — the sheets share
-## one cell layout, so one frame index keeps them in register.
+## A layered villager (LLM-691, LLM-966), dressed at render time from its
+## sprite's layer list. Each layer is one AnimatedSprite2D over a shared sheet,
+## recoloured by the palette-swap shader, and every layer steps through the
+## same SalemRig cell on the same frame clock — the sheets share one cell
+## layout, so one frame index keeps them in register.
 ##
 ## The body layer is this node itself. Everything that drives a villager's
 ## CharacterSprite (play, animation, sprite_frames.has_animation) therefore
 ## works unchanged; the clothing layers and the tool prop are children that
 ## copy this node's animation, frame and per-frame mirror on every change.
 ##
-## Two rigs draw this way, each with its own table: "farmer_base" (FarmerRig,
-## the Mana Seed sheets served from /tilesets) and "salem_base" (SalemRig,
-## LLM-966: our own sheets, packed in the client as res:// paths). The table
-## gives the cell size, sheet columns, animations, props and feet line.
+## SalemRig gives the cell size, animations, props and feet line. Its sheets are
+## packed in the client as res:// paths.
 ##
 ## Sprite payload shape (engine npc_sprite.rig / npc_sprite.layers):
-##   rig: "farmer_base" or "salem_base"
+##   rig: "salem_base"
 ##   layers: [{sheet, ramps: {slot: index}, behind?}, ...] body first, then
 ##     bottom to top. A slot names a FarmerPalettes.BASE ramp the sheet is
 ##     drawn in; the index picks the replacement from that slot's family.
 ##     behind = draw under the body (the back half of a cloak).
 
-const RIG := "farmer_base"
-const RIGS := [RIG, SalemRig.RIG]
 const SWAP_SHADER := preload("res://scripts/farmer_palette_swap.gdshader")
 const MAX_SWAPS := 12
 
-## Feet sit on row 43 of a 64px cell; this puts the container's position just
-## above them, matching where the 32px NPC-pack sprites (anchor 0.9) stand.
-const ANCHOR := Vector2(0.5, 0.64)
-
-## Empty cell rows above a farmer's head (hats reach about row 9), for
-## markers that sit just above the head.
-const HEAD_ROOM := 8.0
+## Where the feet sit in the cell, as a fraction of it.
+const ANCHOR := SalemRig.GROUND / SalemRig.CELL_SIZE
 
 ## What each trade wears over its clothes at work (engine workClothesTags), as
 ## approved in tools/char-art/target/trades.py: layer -> its ramps.
@@ -60,22 +51,15 @@ const DUST := Color("a8967a")
 const KEEPS_COLOUR := ["body", "spectacles", "beard", "beard_short"]
 const FADES_LATE := ["belt", "gloves", "hat_felt", "hat_soft", "hat_low", "hat_straw"]
 
-## Rig name -> its animations with west derived.
+## The rig's animations with west derived.
 static var _rig_animations: Dictionary = {}
 ## Sheet path -> its cells (cells_of).
 static var _cells: Dictionary = {}
 
-## The rig this doll is drawn on, and its figure (straight or curved; the
-## farmer base has one table for both).
-var rig_name := RIG
+## The figure this doll is drawn in: straight or curved.
 var figure := "straight"
-## Where the feet sit in the cell, as a fraction of it, and the empty rows
-## above the head: ANCHOR and HEAD_ROOM on the farmer base.
-var anchor := ANCHOR
-var head_room := HEAD_ROOM
 
-var _cell := FarmerRig.CELL_SIZE
-var _props: Dictionary = FarmerRig.PROPS
+var _props: Dictionary = SalemRig.PROPS
 var _layers: Array[AnimatedSprite2D] = []
 ## Each clothing layer's node -> its spec; and the trade whose working clothes
 ## are on ("" for none) -> set_look.
@@ -85,18 +69,17 @@ var _prop: Sprite2D = null
 var _prop_textures: Dictionary = {}
 
 static func is_rig_sprite(sprite_data: Dictionary) -> bool:
-    return RIGS.has(str(sprite_data.get("rig", "")))
+    return str(sprite_data.get("rig", "")) == SalemRig.RIG
 
-## The rig a sprite is drawn on; the farmer base for anything else.
-static func rig_of(sprite_data: Dictionary) -> String:
-    var rig := str(sprite_data.get("rig", ""))
-    return rig if RIGS.has(rig) else RIG
+## Whether the editor offers a sprite for a new villager or a change of look: an
+## animal, or a stock look (engine SpriteDTO stock). Any other rig sprite is one
+## villager's own outfit.
+static func is_offered(sprite_data: Dictionary) -> bool:
+    return not is_rig_sprite(sprite_data) or bool(sprite_data.get("stock", false))
 
-## The figure a salem_base sprite is drawn in: curved when its body layer is
-## the curved body sheet. The farmer base draws both figures from one table.
+## The figure a sprite is drawn in: curved when its body layer is the curved
+## body sheet.
 static func figure_of(sprite_data: Dictionary) -> String:
-    if rig_of(sprite_data) != SalemRig.RIG:
-        return "straight"
     var specs := _layer_specs(sprite_data)
     if specs.is_empty() or not (specs[0] is Dictionary):
         return "straight"
@@ -106,8 +89,6 @@ static func figure_of(sprite_data: Dictionary) -> String:
 ## A sprite's rig props, each naming the sheet for the sprite's figure: a
 ## tool drawn from a curved figure's hands has its own sheet.
 static func props_for(sprite_data: Dictionary) -> Dictionary:
-    if rig_of(sprite_data) != SalemRig.RIG:
-        return FarmerRig.PROPS
     var curved := figure_of(sprite_data) == "curved"
     var out := {}
     for prop_name in SalemRig.PROPS:
@@ -117,8 +98,8 @@ static func props_for(sprite_data: Dictionary) -> Dictionary:
         out[prop_name] = prop
     return out
 
-## Every sheet a farmer-base sprite needs before it can render: its layers,
-## then the rig's prop sheets (small, and shared by every farmer).
+## Every sheet a rig sprite needs before it can render: its layers, then the
+## rig's prop sheets (small, and shared by everyone).
 static func sheet_paths(sprite_data: Dictionary) -> Array:
     var out: Array = []
     for spec in _layer_specs(sprite_data):
@@ -134,12 +115,12 @@ static func sheet_paths(sprite_data: Dictionary) -> Array:
             out.append(prop_path)
     return out
 
-## A rig's animations with west derived from east: both rigs draw
-## left-facing frames as mirrored right-facing ones.
-static func rig_animations(rig: String = RIG) -> Dictionary:
-    if _rig_animations.has(rig):
-        return _rig_animations[rig]
-    var source: Dictionary = SalemRig.ANIMATIONS if rig == SalemRig.RIG else FarmerRig.ANIMATIONS
+## The rig's animations with west derived from east: left-facing frames are
+## mirrored right-facing ones.
+static func rig_animations() -> Dictionary:
+    if not _rig_animations.is_empty():
+        return _rig_animations
+    var source: Dictionary = SalemRig.ANIMATIONS
     var out: Dictionary = source.duplicate(true)
     for anim_name in source:
         if not str(anim_name).begins_with("east_"):
@@ -148,7 +129,7 @@ static func rig_animations(rig: String = RIG) -> Dictionary:
         for f in west.get("frames", []):
             f["flip"] = not bool(f.get("flip", false))
         out["west_" + str(anim_name).substr(5)] = west
-    _rig_animations[rig] = out
+    _rig_animations = out
     return out
 
 static func _layer_specs(sprite_data: Dictionary) -> Array:
@@ -159,14 +140,8 @@ static func _layer_specs(sprite_data: Dictionary) -> Array:
 ## path in sheet_paths(); a missing layer sheet just leaves that layer out.
 func setup(sprite_data: Dictionary, sheets: Dictionary) -> void:
     centered = false
-    rig_name = rig_of(sprite_data)
     figure = figure_of(sprite_data)
     _props = props_for(sprite_data)
-    if rig_name == SalemRig.RIG:
-        _cell = SalemRig.CELL_SIZE
-        anchor = SalemRig.GROUND / float(SalemRig.CELL_SIZE)
-        head_room = SalemRig.HEAD_ROOM
-    var anims := rig_animations(rig_name)
     # The first layer is the body and is this node. Without it nothing is
     # built — clothes with no body under them would float — so sprite_frames
     # stays null and the caller skips the doll. The other layers stack above
@@ -174,17 +149,16 @@ func setup(sprite_data: Dictionary, sheets: Dictionary) -> void:
     var specs := _layer_specs(sprite_data)
     if specs.is_empty() or not (specs[0] is Dictionary):
         return
-    if rig_name == SalemRig.RIG:
-        specs = _in_order(specs)
-    var body_tex: Texture2D = sheets.get(str(specs[0].get("sheet", "")), null)
+    specs = _in_order(specs)
+    var body_tex := _layer_sheet(specs[0], sheets)
     if body_tex == null:
         return
-    sprite_frames = _build_frames(body_tex, str(specs[0]["sheet"]), anims, _cell)
+    sprite_frames = _build_frames(body_tex, str(specs[0]["sheet"]))
     material = _swap_material(specs[0].get("ramps", {}))
     for spec in specs.slice(1):
         if not (spec is Dictionary):
             continue
-        var tex: Texture2D = sheets.get(str(spec.get("sheet", "")), null)
+        var tex := _layer_sheet(spec, sheets)
         if tex == null:
             continue
         _add_layer(spec, tex)
@@ -205,7 +179,13 @@ func setup(sprite_data: Dictionary, sheets: Dictionary) -> void:
     animation_changed.connect(_sync_layers)
     frame_changed.connect(_sync_layers)
 
-## The layers of a salem_base sprite as the rig stacks them, bottom to top (the
+## A layer's sheet, or null when it is not loaded or is not one of the rig's (its
+## cells are then unknown).
+static func _layer_sheet(spec: Dictionary, sheets: Dictionary) -> Texture2D:
+    var path := str(spec.get("sheet", ""))
+    return null if cells_of(path).is_empty() else sheets.get(path, null)
+
+## The layers of a sprite as the rig stacks them, bottom to top (the
 ## key order of SalemRig.LAYERS), after the body: however the list came.
 static func _in_order(specs: Array) -> Array:
     var order: Array = SalemRig.LAYERS.keys()
@@ -221,7 +201,7 @@ func _add_layer(spec: Dictionary, tex: Texture2D) -> AnimatedSprite2D:
     var layer := AnimatedSprite2D.new()
     layer.centered = false
     layer.show_behind_parent = bool(spec.get("behind", false))
-    layer.sprite_frames = _build_frames(tex, str(spec["sheet"]), rig_animations(rig_name), _cell)
+    layer.sprite_frames = _build_frames(tex, str(spec["sheet"]))
     _specs_of[layer] = spec
     add_child(layer)
     _layers.append(layer)
@@ -231,7 +211,7 @@ func _add_layer(spec: Dictionary, tex: Texture2D) -> AnimatedSprite2D:
 ## rig stacks it, in place of the ones on now. What the outfit has already (her own
 ## apron) is not put on twice.
 func _dress_for_work(trade: String) -> void:
-    if trade == _work_clothes or rig_name != SalemRig.RIG:
+    if trade == _work_clothes:
         return
     _work_clothes = trade
     var order: Array = SalemRig.LAYERS.keys()
@@ -333,8 +313,6 @@ static func _cloth_mean(ramp: Array) -> float:
 ## Keep the patches on the cloth: for the way the figure faces, and moved as its
 ## head has from where it stands. A hem is torn only where it hangs straight.
 func _sync_patches() -> void:
-    if rig_name != SalemRig.RIG:
-        return
     var at := str(animation)
     var facing := PATCH_FACINGS.find(at.get_slice("_", 0).replace("west", "east"))
     var poses: Array = SalemRig.POINTS[figure].get(at.replace("west_", "east_"), [])
@@ -384,10 +362,11 @@ static func cells_of(path: String) -> Array:
 ## One SpriteFrames per layer sheet with every rig animation. Speed 1000 fps
 ## makes a frame's relative duration its milliseconds; a held frame (ms 0)
 ## sits in a one-frame animation, so its duration never matters.
-static func _build_frames(sheet: Texture2D, path: String, anims: Dictionary, cell: int = FarmerRig.CELL_SIZE) -> SpriteFrames:
+static func _build_frames(sheet: Texture2D, path: String) -> SpriteFrames:
     var frames := SpriteFrames.new()
     var cells := cells_of(path)
-    var columns := FarmerRig.SHEET_COLUMNS
+    var anims := rig_animations()
+    var cell := SalemRig.CELL_SIZE
     for anim_name in anims:
         frames.add_animation(anim_name)
         frames.set_animation_speed(anim_name, 1000.0)
@@ -396,16 +375,10 @@ static func _build_frames(sheet: Texture2D, path: String, anims: Dictionary, cel
             var index := int(f.get("cell", 0))
             var atlas := AtlasTexture.new()
             atlas.atlas = sheet
-            if cells.is_empty():
-                atlas.region = Rect2(
-                    (index % columns) * cell,
-                    (index / columns) * cell,
-                    cell, cell)
-            else:
-                # Only the cell's art is on the sheet; the margin puts it in its
-                # place in the cell.
-                atlas.region = cells[index][0]
-                atlas.margin = Rect2(cells[index][1], Vector2(cell, cell) - cells[index][0].size)
+            # Only the cell's art is on the sheet; the margin puts it in its
+            # place in the cell.
+            atlas.region = cells[index][0]
+            atlas.margin = Rect2(cells[index][1], Vector2(cell, cell) - cells[index][0].size)
             frames.add_frame(anim_name, atlas, max(1.0, float(f.get("ms", 0))))
     return frames
 
@@ -414,7 +387,7 @@ static func _build_frames(sheet: Texture2D, path: String, anims: Dictionary, cel
 ## frame_changed; the frame index is clamped because the switch to a shorter
 ## animation may signal before the frame resets.
 func _sync_layers() -> void:
-    var anim: Dictionary = rig_animations(rig_name).get(animation, {})
+    var anim: Dictionary = rig_animations().get(animation, {})
     var frames: Array = anim.get("frames", [])
     if frames.is_empty():
         return
@@ -436,22 +409,17 @@ func _sync_prop(prop_name: String, f: Dictionary, flip: bool) -> void:
     if not (p is Dictionary) or tex == null:
         _prop.visible = false
         return
-    var size := int(_props[prop_name].get("cell_size", FarmerRig.PROP_CELL_SIZE))
-    var columns: int = max(1, tex.get_width() / size)
-    var pose := int(p.get("pose", 0))
-    var cells := cells_of(str(_props[prop_name].get("sheet", "")))
+    var size := SalemRig.CELL_SIZE
+    var at: Array = cells_of(str(_props[prop_name]["sheet"]))[int(p.get("pose", 0))]
+    var rect: Rect2 = at[0]
+    var inset: Vector2 = at[1]
     if _prop.texture != tex:
         _prop.texture = tex
         _prop.material = _swap_material(_props[prop_name].get("ramps", {}))
-    var rect := Rect2((pose % columns) * size, (pose / columns) * size, size, size)
-    var inset := Vector2.ZERO
-    if not cells.is_empty():
-        rect = cells[pose][0]
-        inset = cells[pose][1]
     _prop.region_rect = rect
     var x := int(p.get("x", 0))
     if flip:
-        x = _cell - x - size
+        x = -x
     _prop.flip_h = flip != bool(p.get("flip", false))
     _prop.flip_v = bool(p.get("flip_v", false))
     # The art is cut to its edges: mirrored, its place in the cell is too.

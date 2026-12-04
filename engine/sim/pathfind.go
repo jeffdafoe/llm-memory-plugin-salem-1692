@@ -28,7 +28,7 @@ import (
 //     don't stamp obstacles).
 //
 // OVERHANG SURCHARGE: the 1-tile ring around an obstacle gets cost 8
-// so planners prefer wider routes around buildings. Mana Seed sprites
+// so planners prefer wider routes around buildings. Building sprites
 // have decorative wall/roof art that extends a tile beyond the
 // collision footprint; paths threading the immediate ring visually
 // clip the wall art. Surcharge 8 is meaningfully higher than grass
@@ -217,8 +217,8 @@ func buildWalkGridWithTerrainCost(w *World, terrainCost func(byte) uint8) (*Walk
 
 	// Door carve-outs. Each door is a walkable hole; doors inside the
 	// footprint get a 1-tile corridor to the nearest edge so they're
-	// reachable. Tie-break order: W > E > N > S. The Mana Seed sprite
-	// south-door convention reads better visually, but always picking
+	// reachable. Tie-break order: W > E > N > S. A south
+	// door reads better visually, but always picking
 	// south carves long internal corridors for buildings with non-south
 	// doors (Blacksmith stall). Closest-edge tie-break is the
 	// least-disruptive compromise — see legacy comment block for the
@@ -412,8 +412,7 @@ func FindPathBlocking(g *WalkGrid, start, goal GridPoint, blocked []GridPoint) [
 // reachable. Used to walk up TO an obstacle (well, building wall)
 // rather than through it.
 //
-// Preference order on ties: south first (matches Mana Seed sprite
-// convention), then north, west, east — but only by len() shortest,
+// Preference order on ties: south first (most buildings face south), then north, west, east — but only by len() shortest,
 // so the actual approach direction depends on the map.
 func FindPathToAdjacent(g *WalkGrid, start, goal GridPoint) ([]GridPoint, GridPoint) {
 	candidates := []GridPoint{

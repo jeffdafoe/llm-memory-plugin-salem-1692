@@ -1040,8 +1040,8 @@ func _on_popup_place_requested(asset_id: String) -> void:
 func _on_panel_asset_selected(asset_id: String) -> void:
     editor.select_asset_for_placement(asset_id)
 
-func _on_panel_npc_sprite_selected(sprite: Dictionary, sheet: Texture2D, npc_name: String) -> void:
-    editor.select_npc_sprite_for_placement(sprite, sheet, npc_name)
+func _on_panel_npc_sprite_selected(sprite: Dictionary, npc_name: String) -> void:
+    editor.select_npc_sprite_for_placement(sprite, npc_name)
 
 func _on_panel_delete() -> void:
     editor.delete_selection()
@@ -1259,7 +1259,7 @@ func _on_pc_me_completed(result: int, code: int, _headers: PackedStringArray, bo
         camera.center_on(VillageApi.tile_to_world(int(data.get("x", 0)), int(data.get("y", 0))))
         _pc_initial_camera_centered = true
     # Cached for the character creator (LLM-691): it opens on the current
-    # name and, for a farmer-base outfit, the current clothes.
+    # name and, for a layered outfit, the current clothes.
     _pc_character_name = str(data.get("character_name", ""))
     var sprite = data.get("sprite", null)
     _pc_sprite = sprite if sprite is Dictionary else {}

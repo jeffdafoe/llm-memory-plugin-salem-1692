@@ -1,20 +1,10 @@
 extends RefCounted
-## Where a repairer's axe lands (LLM-743). The farmer chop (farmer_rig.gd
-## *_chop) puts the axe head at a fixed point from the feet on its strike
-## frame, a different point for each facing. aim() picks the facing and the
-## step that put that point on the target's visible edge. The step moves only
-## the drawn sprite; the engine position, pathing and reach are untouched.
+## Where a repairer's axe lands (LLM-743). The chop puts the axe head at a fixed
+## point from the feet on its strike frame, a different point for each facing
+## (SalemRig.POINTS). aim() picks the facing and the step that put that point on
+## the target's visible edge. The step moves only the drawn sprite; the engine
+## position, pathing and reach are untouched.
 
-## The axe head on the strike frame, in body-cell px from the feet
-## (FarmerDoll.ANCHOR), measured from the axe sheet (farmer_tool_001): south
-## cell 133 pose 3 turned blade-down, east cell 165 pose 6 blade-up, west its
-## mirror, north cell 149 pose 3.
-const STRIKE := {
-    "south": Vector2(0.0, 11.5),
-    "east": Vector2(31.5, -16.0),
-    "west": Vector2(-31.5, -16.0),
-    "north": Vector2(3.0, -37.5),
-}
 const FACING_DIR := {
     "south": Vector2(0, 1),
     "east": Vector2(1, 0),
@@ -23,47 +13,37 @@ const FACING_DIR := {
 }
 ## The strike frame's index in every *_chop animation.
 const STRIKE_FRAME := 2
-## The facings a swing is aimed with. The pack's north chop is a back view that
-## rises from low-left to overhead — it reads as a swing the wrong way (Jeff,
-## LLM-747) — so work to the north takes a side swing and a step instead.
+## The facings a swing is aimed with. A north chop is seen from behind and reads
+## as a swing the wrong way (Jeff, LLM-747), so work to the north takes a side
+## swing and a step instead.
 const AIM_FACINGS := ["south", "east", "west"]
 ## How far inside the target's visible box the blade lands, world px.
 const BITE := 4.0
 
-## A gatherer's fingertips on the reach (farmer_rig.gd *_reach, cell 40), in
-## body-cell px from the feet, measured from the body sheet. The pose is drawn
-## side-on only, so it is aimed east or west.
-const REACH := {
-    "east": Vector2(10.5, -15.0),
-    "west": Vector2(-10.5, -15.0),
-}
+## The reach into a bush is drawn side-on only, so it is aimed east or west.
 const REACH_FACINGS := ["east", "west"]
 
-## Our own rig (LLM-966) draws these from SalemRig.POINTS, the points each
-## frame was painted from, per figure: built once per figure and kind.
+## The rig's points per figure and kind (salem_points), each built once.
 static var _salem_points: Dictionary = {}
 
 
-## The strike or reach points for sprite: the constants above for a
-## farmer-base or pack sprite, the rig's own points for a salem_base doll.
+## Where sprite's axe or hands land, in cell px from the feet, by facing.
 static func strike_points(sprite: Node) -> Dictionary:
-    return _points_for(sprite, "strike", STRIKE)
+    return _points_for(sprite, "strike")
 
 static func reach_points(sprite: Node) -> Dictionary:
-    return _points_for(sprite, "reach", REACH)
+    return _points_for(sprite, "reach")
 
 
-static func _points_for(sprite: Node, kind: String, fallback: Dictionary) -> Dictionary:
-    if not (sprite is FarmerDoll) or (sprite as FarmerDoll).rig_name != SalemRig.RIG:
-        return fallback
-    var figure := (sprite as FarmerDoll).figure
+static func _points_for(sprite: Node, kind: String) -> Dictionary:
+    var figure: String = (sprite as FarmerDoll).figure if sprite is FarmerDoll else "straight"
     var key := figure + "/" + kind
     if not _salem_points.has(key):
         _salem_points[key] = salem_points(figure, kind)
     return _salem_points[key]
 
 
-## kind's points on our own rig for figure, west mirrored from east:
+## kind's points for figure, west mirrored from east:
 ##   strike — the axe's edge on the chop's STRIKE_FRAME;
 ##   reach  — the front hand at the reach's farthest frame;
 static func salem_points(figure: String, kind: String) -> Dictionary:
@@ -103,7 +83,7 @@ static func _front(points: Array, axis: int) -> float:
 ## by BITE); the shortest step wins, a tie going to the facing that points at
 ## rect's centre. The step is capped at max_step. {} for a rect with no area.
 static func aim(feet: Vector2, rect: Rect2, draw_scale: float, max_step: float,
-        points: Dictionary = STRIKE, facings: Array = AIM_FACINGS) -> Dictionary:
+        points: Dictionary, facings: Array = AIM_FACINGS) -> Dictionary:
     if not rect.has_area():
         return {}
     var inner := rect.grow(-BITE)
@@ -131,5 +111,5 @@ static func aim(feet: Vector2, rect: Rect2, draw_scale: float, max_step: float,
 ## facing's strike point (of points: strike_points for the sprite) at
 ## draw_scale.
 static func strike_point(feet: Vector2, step: Vector2, facing: String, draw_scale: float,
-        points: Dictionary = STRIKE) -> Vector2:
+        points: Dictionary) -> Vector2:
     return feet + step + points.get(facing, Vector2.ZERO) * draw_scale

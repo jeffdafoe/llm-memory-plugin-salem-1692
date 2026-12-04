@@ -77,7 +77,7 @@ func TestValidateFarmerOutfit_Rejects(t *testing.T) {
 		"unknown key":        {outfitJSON(`{"sheet":"` + testBody + `","ramps":{"skin":0},"tint":1}`), "must be an array"},
 		"unknown sheet":      {outfitJSON(body, layerJSON("/etc/passwd", `{"c3":0}`)), "not in the wardrobe"},
 		"unpacked sheet":     {outfitJSON(body, layerJSON(SalemSheetRoot+"tanktop.png", `{"c3":0}`)), "not in the wardrobe"},
-		"old farmer sheet":   {outfitJSON(body, layerJSON("/tilesets/mana-seed/farmer/sheets/05shrt/fbas_05shrt_longshirt_00a.png", `{"c3":0}`)), "not in the wardrobe"},
+		"served sheet":       {outfitJSON(body, layerJSON("/tilesets/old/shirt.png", `{"c3":0}`)), "not in the wardrobe"},
 		"visitor-only piece": {outfitJSON(body, layerJSON(SalemSheetRoot+"hat_felt.png", `{"c4":0,"c3":0}`)), "not in the wardrobe"},
 		"no body first":      {outfitJSON(layerJSON(testShirt, `{"c4":0}`), body), "first layer must be the body"},
 		"sheet twice":        {outfitJSON(body, layerJSON(testShirt, `{"c4":0}`), layerJSON(testShirt, `{"c4":0}`)), "worn twice"},
@@ -592,7 +592,7 @@ func TestPlayerWardrobe_ClientFixture(t *testing.T) {
 // is kept, its dyed colour held to its dye like any other; a known sheet whose
 // category resolves to no whole item (half a cloak) is left off.
 func TestVisibleOutfit_UnknownAndUnresolved(t *testing.T) {
-	const farmerShirt = "/tilesets/mana-seed/farmer/sheets/05shrt/fbas_05shrt_longshirt_00a.png"
+	const farmerShirt = "/tilesets/old/shirt.png"
 	raw := outfitJSON(layerJSON(testBody, `{"skin":0}`), layerJSON(farmerShirt, `{"c3":4}`), layerJSON(testCloakF, `{"c3":0}`))
 	var got []outfitLayer
 	if err := json.Unmarshal(VisibleOutfit(raw, func(ItemKind) bool { return false }), &got); err != nil {

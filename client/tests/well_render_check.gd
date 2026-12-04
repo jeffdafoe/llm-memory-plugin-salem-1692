@@ -79,7 +79,7 @@ func _build() -> void:
         doll.setup(data, sheets)
         doll.name = "CharacterSprite"
         doll.centered = false
-        doll.position = -Vector2(128 * doll.anchor.x, 128 * doll.anchor.y)
+        doll.position = -Vector2(128 * FarmerDoll.ANCHOR.x, 128 * FarmerDoll.ANCHOR.y)
         doll.play("south_idle")
         var c := Node2D.new()
         c.position = DRINKERS[i][0] * 32.0
