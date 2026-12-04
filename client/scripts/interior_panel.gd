@@ -1322,14 +1322,16 @@ func _start_pull(hand: Node2D) -> void:
         return
     hand.set_meta("pulling", _bustle_rng.randf_range(PULL_MIN, PULL_MAX))
     hand.set_meta("pull_frame", -1)
-    spr.play(str(room.get("bellows", {}).get("facing", "north")) + "_pull")
+    # Our rig hauls on the rope overhead; the farmer base pulls as at a crop.
+    var facing := str(room.get("bellows", {}).get("facing", "north"))
+    spr.play(facing + ("_haul" if spr.sprite_frames.has_animation(facing + "_haul") else "_pull"))
 
 
 ## Pulling: each pull down (the animation's second frame) presses the bellows
 ## and flares the fire; time up, back to their spot.
 func _pull(hand: Node2D, delta: float) -> void:
     var spr := _sprite_of(hand)
-    if spr != null and str(spr.animation).ends_with("_pull"):
+    if spr != null and (str(spr.animation).ends_with("_pull") or str(spr.animation).ends_with("_haul")):
         _bellows_art.frame = 1 if spr.frame == 1 else 0
         if spr.frame == 1 and int(hand.get_meta("pull_frame", -1)) != 1:
             _flare = 1.0

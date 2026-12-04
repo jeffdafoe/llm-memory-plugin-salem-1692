@@ -39,7 +39,7 @@ const TRADES := {
     "smithy": {
         "size": Vector2i(192, 112),
         "bellows": {"x": 57, "y": 57, "facing": "north"},
-        "anvil": {"x": 36, "y": 84, "facing": "west"},
+        "anvil": {"x": 36, "y": 79, "facing": "west"},
         "fire": Rect2i(1, 32, 26, 19),
         # The bellows, open and pressed (LLM-795), hung from the beam over the
         # forge; the backdrop has none of its own.

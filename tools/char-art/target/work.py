@@ -508,6 +508,30 @@ def pull_north(who):
     return _front(who, "north", [(3, (12, 40), (4, 37), 260), mid, (0, (10, 30), (2, 35), 320), mid])
 
 
+def haul_north(who):
+    """Working a bellows by the rope over their head, back to us: both hands up on
+    the rope, then down to the chest with their weight on it. The second frame is
+    the rope down."""
+    out = []
+    (lx, ly), (rx, ry) = SHOULDER[(who, "north")]
+    for low, hands, els, ms in ((0, ((13, -3), (18, 0)), ((1, 11), (30, 12)), 380), (4, None, ((1, 38), (30, 38)), 420),
+                                (1, ((12, 9), (19, 11)), ((-1, 18), (32, 19)), 130)):
+        f = {}
+        legs(f, who, "north", low)
+        if hands:                                            # the raised arms are beyond the head
+            g = {}
+            arm(g, who, (rx - 1, ry + low), hands[1], el=els[1], dark=True)
+            arm(g, who, (lx + 1, ly + low), hands[0], el=els[0])
+            f.update({p: ch for p, ch in g.items() if not isinstance(p, str)})
+            meta(f)["hands"] = meta(g)["hands"]
+        upper(f, who, "north", low)
+        if not hands:
+            back_arm(f, who, (rx, ry + low), els[1], dark=True)
+            back_arm(f, who, (lx, ly + low), els[0])
+        out.append((f, ms))
+    return out
+
+
 # Picking is one-handed: the near arm (from the front and back, the one on the
 # viewer's left) goes down to the plant and brings the pick up; the other hand
 # rests on the knee, then hangs.
