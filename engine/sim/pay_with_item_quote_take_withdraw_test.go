@@ -146,8 +146,8 @@ func TestPayWithItem_QuoteTake_BundleWithdrawsCoveredOffer(t *testing.T) {
 		CreatedAt: at, ExpiresAt: at.Add(10 * time.Minute),
 	})
 
-	covered := offer(t, w, "blueberries", 1, 3, 0, at)
-	larger := offer(t, w, "raspberries", 3, 6, 0, at)
+	covered := offer(t, w, "raspberries", 1, 2, 0, at)
+	larger := offer(t, w, "blueberries", 3, 6, 0, at)
 	takeQuote(t, w, 8, 10, at)
 
 	wantLedgerState(t, w, covered, sim.PayLedgerStateWithdrawnByBuyer)
