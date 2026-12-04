@@ -355,6 +355,11 @@ type ObjectDTO struct {
 	// false → object_visit (walk to the object's loiter slot, ZBBS-WORK-351).
 	HasInterior bool `json:"has_interior"`
 
+	// Condition is how a worn business looks (sim.BusinessCondition): "worn",
+	// "badly_worn", omitted while it is sound. Live changes ride
+	// object_condition_changed.
+	Condition string `json:"condition,omitempty"`
+
 	// Noticeboard content (ZBBS-HOME-291) — the cascade-authored prose for a
 	// notice board, surfaced for the editor's content modal. Both omitempty so a
 	// non-noticeboard (or a board with no authored content yet) carries neither.

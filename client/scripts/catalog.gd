@@ -536,6 +536,26 @@ func get_slots(asset_id: String) -> Array:
         return []
     return asset.get("slots", [])
 
+## Sheets that hold a worn look under each frame: the same frames again, one row
+## lower for each worse condition (tools/tree-art/stalls.py).
+const WORN_SHEETS := [
+    "res://assets/trees/stall-wood.png",
+    "res://assets/trees/stall-tiled.png",
+    "res://assets/trees/stall-fancy.png",
+]
+## The row of each condition the engine reports (sim.BusinessCondition).
+const WORN_ROWS := {"worn": 1, "badly_worn": 2}
+
+## state_info as it looks in `condition`: its frame on the condition's row, when
+## its sheet has worn looks. Else state_info itself.
+static func worn_look(state_info: Dictionary, condition: String) -> Dictionary:
+    var row: int = WORN_ROWS.get(condition, 0)
+    if row == 0 or not WORN_SHEETS.has(str(state_info.get("sheet", ""))):
+        return state_info
+    var look := state_info.duplicate()
+    look["src_y"] = int(state_info.get("src_y", state_info.get("srcY", 0)))             + row * int(state_info.get("src_h", state_info.get("srcH", 0)))
+    return look
+
 ## Get an AtlasTexture for a specific sprite on a sheet.
 ## This is the main way to get a drawable texture for an asset state.
 func get_sprite_texture(state_info: Dictionary) -> AtlasTexture:

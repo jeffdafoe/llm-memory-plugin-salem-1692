@@ -17,7 +17,9 @@ extends SceneTree
 ##     in the objects layer, sorting between the row behind and the keeper's,
 ##     its art lined up with the front's; it follows the stall when it moves,
 ##     changes with its state, is cleared by a state without one, and goes with
-##     the stall when the stall is freed.
+##     the stall when the stall is freed;
+##   - a worn stall shows the row of its condition on both layers, with the
+##     keeper still in view.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/stall_keeper_view_test.gd
@@ -27,6 +29,7 @@ const TESTS := [
     "_test_keeper_between_the_layers",
     "_test_back_layer_lifecycle",
     "_test_fallback_skips_the_back_layer",
+    "_test_wear_shows_on_both_layers",
 ]
 
 const KINDS := ["wood", "tiled", "fancy"]
@@ -239,6 +242,65 @@ func _test_back_layer_lifecycle() -> void:
     world.objects_node.queue_free()
     world.free()
     _done()
+
+
+## A stall's wear (sim.BusinessCondition) moves both its pictures to the
+## condition's row: on load, on object_condition_changed, through a change of
+## state, and back when it is mended.
+func _test_wear_shows_on_both_layers() -> void:
+    var catalog: Node = root.get_node("Catalog")
+    for kind in KINDS:
+        var asset_id := _register(catalog, kind)
+        var world = load("res://scripts/world.gd").new()
+        world.objects_node = Node2D.new()
+        root.add_child(world.objects_node)
+        var events = load("res://scripts/event_client.gd").new()
+        events.world = world
+        var at := Vector2(TILE.x * 32 + 16, TILE.y * 32 + 16)
+        world._place_object({"id": "s1", "asset_id": asset_id, "x": at.x, "y": at.y,
+            "current_state": "open", "condition": "worn"})
+        var stall: Node2D = world.placed_objects["s1"]
+        _check("%s: worn on load" % kind, _rows(stall), [1, 1])
+        for step in [["badly_worn", 2], ["", 0], ["worn", 1]]:
+            events._handle_message(JSON.stringify({"type": "object_condition_changed", "data": {"id": "s1", "condition": step[0]}}))
+            await process_frame
+            _check("%s: condition '%s'" % [kind, step[0]], _rows(stall), [step[1], step[1]])
+            var keeper := Vector2((TILE.x + STAND.x) * 32 + 16, (TILE.y + STAND.y) * 32 + 16)
+            _check("%s: the keeper in view, condition '%s'" % [kind, step[0]],
+                _coverage(stall, _front(stall), keeper).x, KEEPER.size.x * KEEPER.size.y)
+        for state in [["closed", 1, 3], ["open", 0, 2]]:
+            events._on_object_state_changed({"id": "s1", "state": state[0]})
+            await process_frame
+            _check("%s: still worn when %s" % [kind, state[0]], _rows(stall), [1, 1])
+            _check("%s: the %s frames" % [kind, state[0]], _columns(stall), [state[1], state[2]])
+        events._on_object_condition_changed({"id": "gone", "condition": "worn"})
+        events.free()
+        world.objects_node.queue_free()
+        world.free()
+    var plain := {"sheet": "res://assets/trees/well.png", "src_y": 0, "src_h": 64}
+    _check("a sheet without worn looks keeps its frame", catalog.worn_look(plain, "worn"), plain)
+    _done()
+
+
+## The live front sprite of a stall.
+func _front(stall: Node2D) -> Sprite2D:
+    for c in stall.get_children():
+        if c is Sprite2D and not c.is_queued_for_deletion():
+            return c
+    return null
+
+
+## The sheet columns (LAYERS) of a stall's front and back pictures.
+func _columns(stall: Node2D) -> Array:
+    var back: Sprite2D = stall.get_meta("back_layer").get_child(0)
+    return [int(_front(stall).texture.region.position.x) / FRAME.x, int(back.texture.region.position.x) / FRAME.x]
+
+
+## The sheet rows of a stall's front and back pictures.
+func _rows(stall: Node2D) -> Array:
+    var front := int(_front(stall).texture.region.position.y) / FRAME.y
+    var back: Sprite2D = stall.get_meta("back_layer").get_child(0)
+    return [front, int(back.texture.region.position.y) / FRAME.y]
 
 
 ## The source x of the front's live sprite (the one not queued for freeing).

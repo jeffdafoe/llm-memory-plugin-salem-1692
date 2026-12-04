@@ -2,6 +2,7 @@ package sim
 
 import (
 	"math"
+	"slices"
 	"testing"
 	"time"
 )
@@ -512,5 +513,55 @@ func TestProduceRateScalePct_ExtremeBoostClamps(t *testing.T) {
 	}
 	if got == 0 {
 		t.Fatalf("scale collapsed to 0 under an extreme boost; want a large positive clamp")
+	}
+}
+
+// A business's look changes at the two thresholds and is announced once for each
+// change: by the sale that crosses a line, and by the mend that clears the wear.
+func TestBusinessCondition_AnnouncedOnEachChange(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0).UTC()
+	w, owner, stall := stallTestWorld(1, 180, 270, 170)
+	var got []string
+	w.Subscribe(SubscriberFunc(func(_ *World, evt Event) {
+		if e, ok := evt.(*BusinessConditionChanged); ok {
+			if e.ObjectID != stall.ID || !e.At.Equal(now) {
+				t.Errorf("event = %+v, want the stall at %v", e, now)
+			}
+			got = append(got, e.Condition)
+		}
+	}))
+	accrueStallWear(w, owner, producerSale(5), now)  // 175: still sound
+	accrueStallWear(w, owner, producerSale(10), now) // 185: worn
+	accrueStallWear(w, owner, producerSale(10), now) // 195: worn already
+	accrueStallWear(w, owner, producerSale(80), now) // 275: badly worn
+	setBusinessWear(w, stall, 0, now)                // mended
+	setBusinessWear(w, stall, 0, now)                // nothing left to mend
+	want := []string{BusinessWorn, BusinessBadlyWorn, ""}
+	if !slices.Equal(got, want) {
+		t.Errorf("announced %q, want %q", got, want)
+	}
+}
+
+// An unowned business never wears, and a threshold of 0 turns its look off.
+func TestBusinessCondition(t *testing.T) {
+	_, _, stall := stallTestWorld(1, 180, 270, 300)
+	for _, c := range []struct {
+		wear, repair, degrade int
+		want                  string
+	}{
+		{179, 180, 270, ""}, {180, 180, 270, BusinessWorn}, {269, 180, 270, BusinessWorn}, {270, 180, 270, BusinessBadlyWorn},
+		{500, 0, 0, ""}, {500, 180, 0, BusinessWorn},
+	} {
+		stall.Wear = c.wear
+		if got := BusinessCondition(stall, c.repair, c.degrade); got != c.want {
+			t.Errorf("wear %d (lines %d, %d) = %q, want %q", c.wear, c.repair, c.degrade, got, c.want)
+		}
+	}
+	stall.Wear, stall.OwnerActorID = 500, ""
+	if got := BusinessCondition(stall, 180, 270); got != "" {
+		t.Errorf("unowned = %q, want sound", got)
+	}
+	if got := BusinessCondition(nil, 180, 270); got != "" {
+		t.Errorf("nil = %q, want sound", got)
 	}
 }

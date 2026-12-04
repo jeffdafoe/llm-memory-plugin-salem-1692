@@ -887,7 +887,7 @@ func applyCompletedSourceActivity(w *World, actorID ActorID, actor *Actor, act *
 		if stall == nil || !IsWearableStall(stall) {
 			return false
 		}
-		stall.Wear = 0
+		setBusinessWear(w, stall, 0, now)
 		// The owner (or his hand) mended it, so an open repair order from the
 		// wright has no job left: close it with a full refund rather than let the
 		// owner's coin sit until the order lapses.
