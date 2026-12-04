@@ -92,3 +92,30 @@ func TestFinishedRepairElsewhereStartsNoDrink(t *testing.T) {
 		}
 	})
 }
+
+// TestWellDrinkOutlastsAnEat (LLM-1182): a drink begun by arriving at a well is
+// still going when an eat would have ended, and lands once its own window ends.
+func TestWellDrinkOutlastsAnEat(t *testing.T) {
+	w, cancel := buildDamageWorld(t)
+	defer cancel()
+	placeAt(t, w, "anne", "well-a")
+	setNeed(t, w, "anne", "thirst", 20)
+	if _, err := w.Send(sim.StartRefreshAtArrival("anne")); err != nil {
+		t.Fatalf("StartRefreshAtArrival: %v", err)
+	}
+	start := liveActivity(t, w, "anne").StartedAt
+	for _, step := range []struct {
+		after time.Duration
+		want  int
+	}{
+		{sim.RefreshActivityDuration + time.Second, 20},
+		{sim.WellDrinkDuration, 12},
+	} {
+		mustSend(t, w, func(world *sim.World) {
+			sim.CompleteDueSourceActivities(world, start.Add(step.after))
+		})
+		if got := needOf(t, w, "anne", "thirst"); got != step.want {
+			t.Errorf("thirst = %d after %v, want %d", got, step.after, step.want)
+		}
+	}
+}
