@@ -139,6 +139,11 @@ var treeline_figure: Node = null
 # OBJECT_Z is the in-code default for NPCs and the legacy fallback.
 const OBJECT_Z: int = 10
 
+# A duck under a bridge (LLM-1191): above the terrain, which is drawn first at
+# the same z, and below the deck (asset.z_index = 1).
+const UNDER_BRIDGE_Z: int = 0
+const BRIDGE_GROUP := "bridges"
+
 # The generated map data — 2D array [y][x] of terrain indices (1-based)
 var map_data: Array = []
 var map_width: int = 200
@@ -1338,6 +1343,8 @@ func play_npc_animation(container: Node2D, facing: String, kind: String) -> void
     if sprite.sprite_frames != null and sprite.sprite_frames.has_animation(anim_name):
         if sprite.animation != anim_name:
             sprite.play(anim_name)
+    if _npc_is_waterfowl(container):
+        _sort_under_bridges(container)
 
 ## Work animations (LLM-691, LLM-719). Only layered villagers carry them;
 ## an animal keeps standing. A hand mending a well, a
@@ -1946,6 +1953,7 @@ func _ensure_ground_decal(container: Node2D, sprite_data: Dictionary, sheet: Tex
         # otherwise survive a duck -> villager -> duck round trip (code_review).
         if container.has_meta("on_water"):
             container.remove_meta("on_water")
+            container.z_index = OBJECT_Z  # it may have been under a bridge
         return
     if existing != null:
         # Out of the tree now, so the rebuilt decal keeps the name every
@@ -1982,7 +1990,35 @@ func _ensure_ground_decal(container: Node2D, sprite_data: Dictionary, sheet: Tex
     decal.position = Vector2(-fw * decal_scale * 0.5, -fh * decal_scale * _sprite_anchor_y(sprite_data))
     decal.z_index = -1
     container.add_child(decal)
+    container.move_child(decal, 0)
     _update_ground_decal(container, _is_water_at(container.position))
+
+## Draw a swimming duck below a bridge it overlaps, so it passes under the deck
+## and comes out on the other side (LLM-1191). Everywhere else it sorts with the
+## villagers. The ripple normally sits one layer below the duck, which here
+## would put it under the terrain, so it shares the duck's layer and draws first.
+func _sort_under_bridges(container: Node2D) -> void:
+    var under := false
+    if is_inside_tree() and _is_water_at(container.position):
+        var body := _npc_map_rect(container)
+        for bridge in get_tree().get_nodes_in_group(BRIDGE_GROUP):
+            if object_map_rect(bridge).intersects(body):
+                under = true
+                break
+    var z: int = UNDER_BRIDGE_Z if under else OBJECT_Z
+    container.z_index = z
+    var decal = container.get_node_or_null("GroundDecal")
+    if decal is AnimatedSprite2D:
+        decal.z_index = 0 if under else -1
+
+## The map rectangle of an NPC's whole frame where it stands.
+func _npc_map_rect(container: Node2D) -> Rect2:
+    var sprite := _npc_sprite(container)
+    if sprite == null or sprite.sprite_frames == null or not sprite.sprite_frames.has_animation(sprite.animation):
+        return Rect2(container.position, Vector2.ZERO)
+    var frame: Texture2D = sprite.sprite_frames.get_frame_texture(sprite.animation, sprite.frame)
+    var size := frame.get_size() if frame != null else Vector2.ZERO
+    return Rect2(container.position + sprite.position, size * sprite.scale)
 
 ## Flip the decal between ripple and shadow. No-op without a decal child.
 func _update_ground_decal(container: Node2D, on_water: bool) -> void:
@@ -2033,6 +2069,8 @@ func _tick_npc_walk(container: Node2D) -> void:
                 # Crossed the shoreline mid-leg without turning — swap
                 # walk <-> swim (and the decal) even though facing held.
                 play_npc_animation(container, new_facing, "walk")
+            if _npc_is_waterfowl(container):
+                _sort_under_bridges(container)
             return
         remaining -= leg_dist
         prev = wp
@@ -2989,6 +3027,8 @@ func _place_object(data: Dictionary) -> void:
         # below NPCs regardless of where the NPC's feet are along the y axis.
         # Default 0 keeps the previous y-sort behavior for everything else.
         container.z_index = asset_z_index
+        if bool(asset.get("is_passage", false)):
+            container.add_to_group(BRIDGE_GROUP)
         objects_node.add_child(container)
         sync_back_layer(container)
 
