@@ -4161,8 +4161,8 @@ func commitPayTransfer(
 	// signal they need.
 	buyerName := buyer.DisplayName
 	sellerName := seller.DisplayName
-	buyerFact := payAcceptedFactText(buyerName, sellerName, entry.Amount, entry.PayItems, entry.ItemKind, entry.Qty, len(entry.ConsumerIDs), forText, true)
-	sellerFact := payAcceptedFactText(buyerName, sellerName, entry.Amount, entry.PayItems, entry.ItemKind, entry.Qty, len(entry.ConsumerIDs), forText, false)
+	buyerFact := payAcceptedFactText(buyerName, sellerName, entry.Amount, charge, entry.PayItems, entry.ItemKind, entry.Qty, len(entry.ConsumerIDs), forText, true)
+	sellerFact := payAcceptedFactText(buyerName, sellerName, entry.Amount, charge, entry.PayItems, entry.ItemKind, entry.Qty, len(entry.ConsumerIDs), forText, false)
 	if _, err := RecordInteraction(entry.BuyerID, entry.SellerID, InteractionPaid, buyerFact, at).Fn(w); err != nil {
 		log.Printf("sim.commitPayTransfer: RecordInteraction buyer→seller %q→%q: %v", entry.BuyerID, entry.SellerID, err)
 	}
@@ -4426,17 +4426,26 @@ func actorDisplayName(w *World, id ActorID) string {
 // ("5 nails", "5 nails and 3 coins"), so a goods trade reads "I paid Aldous
 // 5 nails for 2 stew." (ZBBS-HOME-393).
 //
+// charge is the coin that moved now. It is below amount only for a deposit
+// (depositChargeForEntry), and the fact then names both: "I paid Aldous a deposit
+// of 5 coins toward the 15 coins agreed for 1 shovel." The balance gets its own
+// fact when it is paid (LLM-1184).
+//
 // forText is folded in as " for <trim>" before the final period when
 // non-empty (mirrors PR B's payFactText).
-func payAcceptedFactText(buyerName, sellerName string, amount int, payItems []ItemKindQty, kind ItemKind, qty, consumerCount int, forText string, buyerSide bool) string {
+func payAcceptedFactText(buyerName, sellerName string, amount, charge int, payItems []ItemKindQty, kind ItemKind, qty, consumerCount int, forText string, buyerSide bool) string {
 	subject, object, verb := buyerName, sellerName, "paid"
 	if buyerSide {
 		subject = "I"
 	} else {
 		object = "me"
 	}
+	payment := formatPayment(amount, payItems)
+	if charge < amount {
+		payment = fmt.Sprintf("a deposit of %s toward the %s agreed", formatPayment(charge, nil), payment)
+	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s %s %s %s for %d %s", subject, verb, object, formatPayment(amount, payItems), qty, kind)
+	fmt.Fprintf(&b, "%s %s %s %s for %d %s", subject, verb, object, payment, qty, kind)
 	if consumerCount > 1 {
 		fmt.Fprintf(&b, " × %d", consumerCount)
 	}
