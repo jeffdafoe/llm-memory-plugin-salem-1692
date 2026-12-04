@@ -39,13 +39,16 @@ func TestFinishedWellRepairStartsTheMendersDrink(t *testing.T) {
 		act := world.Actors["anne"].SourceActivity
 		if act == nil || act.Kind != sim.SourceActivityRefresh || act.ObjectID != "well-a" {
 			t.Errorf("after the repair SourceActivity = %+v, want the drink at well-a", act)
+		} else if got := act.Until.Sub(act.StartedAt); got != sim.WellDrinkDuration {
+			// LLM-1182: long enough for the drawn haul and drink.
+			t.Errorf("drink at the well lasts %v, want %v", got, sim.WellDrinkDuration)
 		}
 		if got := world.Actors["anne"].Needs["thirst"]; got != 20 {
 			t.Errorf("thirst = %d before the drink lands, want 20", got)
 		}
 	})
 	mustSend(t, w, func(world *sim.World) {
-		sim.CompleteDueSourceActivities(world, now.Add(sim.RefreshActivityDuration+time.Second))
+		sim.CompleteDueSourceActivities(world, now.Add(sim.WellDrinkDuration+time.Second))
 	})
 	mustSend(t, w, func(world *sim.World) {
 		anne := world.Actors["anne"]

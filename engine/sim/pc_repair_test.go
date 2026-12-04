@@ -121,7 +121,7 @@ func TestPCRepairEndToEnd(t *testing.T) {
 	})
 	// The drink lands on the sweep after its window, like an arrival's.
 	mustSend(t, w, func(world *sim.World) {
-		sim.CompleteDueSourceActivities(world, t0.Add(3*time.Second+sim.RefreshActivityDuration+time.Second))
+		sim.CompleteDueSourceActivities(world, t0.Add(3*time.Second+sim.WellDrinkDuration+time.Second))
 		if got := world.Actors["pat"].Needs["thirst"]; got != 7 {
 			t.Errorf("pat thirst = %d after the drink, want 7 (15 - 8)", got)
 		}
