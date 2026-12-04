@@ -712,7 +712,8 @@ func _on_object_condition_changed(data: Dictionary) -> void:
     node.set_meta("condition", str(data.get("condition", "")))
     _redraw_object(node)
 
-## Draw a placed object's sprite again, from its state and condition metas.
+## Draw a placed object's sprite again, from its state and condition metas. A
+## stall whose keeper is on the way out stays open until they are.
 func _redraw_object(node: Node2D) -> void:
     var asset_id: String = node.get_meta("asset_id", "")
     var state_info = Catalog.get_state(asset_id, str(node.get_meta("current_state", "")))
@@ -721,6 +722,8 @@ func _redraw_object(node: Node2D) -> void:
     state_info = Catalog.worn_look(state_info, str(node.get_meta("condition", "")))
     var texture = Catalog.get_sprite_texture(state_info)
     if texture == null:
+        return
+    if world.stall_doors.hold(node, _redraw_object):
         return
 
     var asset = Catalog.assets.get(asset_id, {})
@@ -828,6 +831,22 @@ func _on_npc_walking(data: Dictionary) -> void:
     # cases.
     var waypoints: Array = world_path.slice(1)
 
+    # A keeper at their stall's counter walks to its door first (LLM-1189): the
+    # engine has them on the door tile already. With nowhere to go they stay.
+    var speed: float = VillageApi.walk_speed_px_per_s() * world.npc_walk_speed_factor(container)
+    var doors: Array = []
+    var way_out: Dictionary = world.stall_doors.way_out(container, world_path)
+    if not way_out.is_empty():
+        if waypoints.is_empty():
+            return
+        origin = container.position
+        waypoints = way_out["path"]
+        speed *= way_out["speed"]
+        doors.append(way_out["door"])
+    var door_ahead: Dictionary = world.stall_doors.door_at(world_path[-1])
+    if not door_ahead.is_empty():
+        doors.append(door_ahead)
+
     # If the NPC was indoors when the walk started, the inside_changed
     # broadcast should have un-hidden them — but defensively ensure it here so a
     # reordered / missed event doesn't leave them invisible during the walk.
@@ -848,9 +867,10 @@ func _on_npc_walking(data: Dictionary) -> void:
         "path": waypoints,
         # Waterfowl lerp at half speed to match the engine's every-2nd-tick
         # advance (LLM-580 — see world.npc_walk_speed_factor's lockstep note).
-        "speed": VillageApi.walk_speed_px_per_s() * world.npc_walk_speed_factor(container),
+        "speed": speed,
         "started_at_s": Time.get_ticks_msec() / 1000.0,
         "attempt_id": int(data.get("attempt_id", 0)),
+        "doors": doors,
     }
     container.set_meta("walking", walk)
 
@@ -920,7 +940,16 @@ func _on_npc_arrived(data: Dictionary) -> void:
     var inside: bool = inside_structure_id != ""
     container.set_meta("inside", inside)
     container.set_meta("inside_structure_id", inside_structure_id)
-    if _arrival_should_ease(container, final_pos, inside):
+    if inside and _walk_to_counter(container, inside_structure_id, int(data.get("attempt_id", 0))):
+        npc_arrived.emit(npc_id, final_x, final_y, facing)
+        return
+    if not inside and world.stall_doors.leaving_for(container, final_pos):
+        # Out of a stall and still on the way: the walk goes on by its door. A
+        # straight line from here could cut through the stall.
+        var walk: Dictionary = container.get_meta("walking")
+        walk["finish_idle"] = true
+        walk["finish_facing"] = String(data.get("facing", ""))
+    elif _arrival_should_ease(container, final_pos, inside):
         # LLM-640: walk the remainder instead of snapping — install a finishing
         # leg on the ordinary "walking" machinery. The tick owns facing while it
         # runs and plays idle when it parks (finish_idle — world._tick_npc_walk);
@@ -969,6 +998,24 @@ func _on_npc_arrived(data: Dictionary) -> void:
     # container is parked or idling when this fires.
     npc_arrived.emit(npc_id, final_x, final_y, facing)
 
+## Walk a keeper the engine has just put inside their stall in by its door to the
+## counter (LLM-1189). False when there is no such walk: they are put there.
+func _walk_to_counter(container: Node2D, structure_id: String, attempt_id: int) -> bool:
+    var way_in: Array = world.stall_doors.way_in(container, structure_id)
+    if way_in.is_empty():
+        return false
+    container.visible = true
+    container.set_meta("walking", {
+        "start_pos": container.position,
+        "path": way_in,
+        "speed": VillageApi.walk_speed_px_per_s() * world.npc_walk_speed_factor(container),
+        "started_at_s": Time.get_ticks_msec() / 1000.0,
+        "attempt_id": attempt_id,
+        "finish_idle": true,
+        "doors": [{"stall": structure_id, "at": world.inside_point(structure_id, "door"), "leaving": false}],
+    })
+    return true
+
 ## Server says an accepted walk failed to reach its goal (blocked / unreachable
 ## / invalidated). Stop local nav and snap to where the engine says the actor
 ## stopped, then idle. Distinct from npc_arrived so the viewer doesn't render an
@@ -986,6 +1033,12 @@ func _on_npc_move_stopped(data: Dictionary) -> void:
     if _is_superseded_terminal(container, data):
         return
     var stop_pos: Vector2 = VillageApi.tile_to_world(int(data.get("x", 0)), int(data.get("y", 0)))
+    # Stopped before they were out of their stall's door: back to the counter.
+    var door: Dictionary = world.stall_doors.door_at(stop_pos)
+    if not door.is_empty() and _walk_to_counter(container, door["stall"], int(data.get("attempt_id", 0))):
+        container.set_meta("inside", true)
+        container.set_meta("inside_structure_id", door["stall"])
+        return
     # Same discontinuous-snap class as arrival/supersede: the render position can
     # have drifted a tile+ from where the engine halted, so route through the
     # y-sort ghost workaround (see _snap_npc_to) instead of a bare write.
