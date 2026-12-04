@@ -74,7 +74,8 @@ type RebookLodgersResult struct {
 // RebookLodgersDue returns a Command that renews every lodger whose soonest
 // active ledger grant expires within autoRebookLeadTime, charging the
 // per-night rate and extending the grant by one night. Skips (lets the grant
-// lapse) when the lodger can't afford a night or the keeper is gone.
+// lapse) when the lodger can't afford a night, the keeper is gone, or the lodger
+// has already paid for that night.
 func RebookLodgersDue(now time.Time) Command {
 	return Command{
 		Fn: func(w *World) (any, error) {
@@ -149,6 +150,13 @@ func RebookLodgersDue(now time.Time) Command {
 					result.Holds++
 					log.Printf("sim/lodger_rebook: holding room %d for offline player %q free until %v (not billed)",
 						grant.RoomID, lodgerID, newExpires)
+					continue
+				}
+
+				if nextNightBooked(w, lodgerID, room.StructureID, *grant.ExpiresAt) {
+					// The player already paid for the coming night and the keeper
+					// has yet to hand the room over (LLM-1123). Below the offline
+					// hold on purpose: an absent player's room stays held.
 					continue
 				}
 
@@ -334,6 +342,28 @@ func lodgerCoveredBeyond(a *Actor, now time.Time, exp time.Time) bool {
 			continue
 		}
 		if ra.ExpiresAt.After(exp) {
+			return true
+		}
+	}
+	return false
+}
+
+// nextNightBooked reports whether the lodger has paid someone working at the inn
+// for a stay that starts the night of this checkout, and not been given it yet.
+// Such a booking is a Ready order with no grant behind it, so lodgerCoveredBeyond
+// cannot see it.
+//
+// Only that first night counts. A booking that started earlier and was never
+// taken up lapses, with a refund, at this same checkout (orderExpiresAt); to skip
+// the renewal for it would leave the player with no room and no booking.
+func nextNightBooked(w *World, lodgerID ActorID, inn StructureID, checkout time.Time) bool {
+	night := orderDateUTC(checkout, w.Settings.Location)
+	for _, o := range w.Orders {
+		if o == nil || o.State != OrderStateReady || o.BuyerID != lodgerID || !o.ReadyBy.Equal(night) {
+			continue
+		}
+		seller := w.Actors[o.SellerID]
+		if seller != nil && seller.WorkStructureID == inn && itemHasCapability(w, o.Item, "lodging") {
 			return true
 		}
 	}
