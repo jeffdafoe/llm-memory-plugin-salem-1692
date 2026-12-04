@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"sort"
 	"strings"
 	"time"
 )
@@ -1072,7 +1073,6 @@ func PayWithItem(
 						parentID, forText, at, readyBy,
 					)
 					if fastErr == nil {
-						withdrawCrossingOffers(w, buyerID, sellerID, sceneID, kind, qty, consumeNow, consumerIDs, at)
 						return stampEatHereClamped(res, eatHereClamped), nil
 					}
 				}
@@ -1649,6 +1649,9 @@ func runPayWithItemFastPath(
 	// scene-index removal + audit event; SceneQuoteExpired has no
 	// subscribers, so the emit is trace-only).
 	flipQuoteTerminal(w, w.Scenes[quote.SceneID], quote, SceneQuoteStateTaken, SceneQuoteExpiredReasonTaken, at)
+
+	// Here, not at the callers, so every quote take does it (LLM-1122).
+	withdrawCrossingOffers(w, entry, at)
 
 	return PayWithItemResult{
 		LedgerID:          id,
@@ -2637,45 +2640,67 @@ func activeBundleQuoteFrom(w *World, buyer *Actor, sellerID ActorID, sceneID Sce
 	return best
 }
 
-// withdrawCrossingOffers resolves the buyer's OWN still-pending offers that
-// mirror the transaction a quote auto-match just settled: left pending they
-// invite a later double-settle (the seller accepting a stale mirror of a
-// sale already made). "Mirror" is the settled take's term identity — same
-// scene, kind, qty, disposition, and consumer set — NOT every same-goods
-// offer: a distinct live order (different qty/disposition, e.g. a 10-water
-// take-home staked before a 1-water consume-now quote take) must survive
-// (code_review). Amount is excluded because above-floor overpayment is
-// allowed on the take, and the duplicate gate's own key excludes price.
-// Counter-chain entries (ParentID != 0) are skipped — a distinct lifecycle,
-// same exemption the duplicate gate applies. WithdrawnByBuyer is the
-// buyer-drove-this terminal — the reactor skips notifying the seller of it,
-// and the seller's stale offer warrant drops via
+// withdrawCrossingOffers resolves the buyer's OWN open offers that mirror the
+// quote take just settled (taken): left open they invite a later double-settle
+// (the seller accepting a stale mirror of a sale already made). Runs for every
+// quote take, named by quote_id or auto-matched.
+//
+// Open covers two states. A pending offer is the seller's to accept, and that
+// includes the buyer's answer to a counter. A countered offer the buyer can
+// still answer is the buyer's: the counter stays in their prompt, so they could
+// agree to buy the same goods again (LLM-1122).
+//
+// WithdrawnByBuyer is the buyer-drove-this terminal — the reactor skips
+// notifying the buyer of it, and the seller's stale offer warrant drops via
 // filterStalePayOfferWarrants. ZBBS-HOME-424.
-func withdrawCrossingOffers(
-	w *World,
-	buyerID, sellerID ActorID,
-	sceneID SceneID,
-	kind ItemKind,
-	qty int,
-	consumeNow bool,
-	consumerIDs []ActorID,
-	at time.Time,
-) {
-	for _, e := range w.PayLedger {
-		if e == nil || e.State != PayLedgerStatePending || e.ParentID != 0 {
+func withdrawCrossingOffers(w *World, taken *PayLedgerEntry, at time.Time) {
+	var ids []LedgerID
+	for id, e := range w.PayLedger {
+		if e == nil || e.IsGift || e.BuyerID != taken.BuyerID || e.SellerID != taken.SellerID || e.SceneID != taken.SceneID {
 			continue
 		}
-		if e.BuyerID != buyerID || e.SellerID != sellerID || e.ItemKind != kind {
+		if !takeMirrorsOffer(taken, e) {
 			continue
 		}
-		if e.SceneID != sceneID || e.Qty != qty || e.ConsumeNow != consumeNow {
-			continue
+		// validateInResponseTo is the one test of whether a counter can still be
+		// answered, so an old or an answered counter keeps its state.
+		if e.State == PayLedgerStatePending || validateInResponseTo(w, id, taken.BuyerID, taken.SellerID, at) == nil {
+			ids = append(ids, id)
 		}
-		if !actorIDSetsEqual(e.ConsumerIDs, consumerIDs) {
-			continue
-		}
-		finalizePayLedgerTerminal(w, e, PayTerminalStateWithdrawnByBuyer, "superseded — settled against the seller's open offer", at)
 	}
+	// Go walks a map in random order; sort so the events come out the same way
+	// each time.
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	for _, id := range ids {
+		finalizePayLedgerTerminal(w, w.PayLedger[id], PayTerminalStateWithdrawnByBuyer, "superseded — settled against the seller's open offer", at)
+	}
+}
+
+// takeMirrorsOffer reports whether the quote take bought what offer asks for.
+// For one good that is the take's term identity — same kind, qty, disposition
+// and consumer set — NOT every same-goods offer: a distinct live order
+// (different qty/disposition, e.g. a 10-water take-home staked before a 1-water
+// consume-now quote take) must survive (code_review). Amount is excluded because
+// above-floor overpayment is allowed on the take, and the duplicate gate's own
+// key excludes price.
+//
+// A bundle mirrors an offer for one of its goods in at most the bundle's
+// quantity, the rule of setAsideOffersCoveredByLot. Disposition is left out:
+// the bundle sets it, not the buyer.
+func takeMirrorsOffer(taken, offer *PayLedgerEntry) bool {
+	if !actorIDSetsEqual(offer.ConsumerIDs, taken.ConsumerIDs) {
+		return false
+	}
+	if len(taken.Lines) == 0 {
+		return offer.ItemKind == taken.ItemKind && offer.Qty == taken.Qty && offer.ConsumeNow == taken.ConsumeNow
+	}
+	bundleQty := 0
+	for _, ln := range taken.Lines {
+		if ln.ItemKind == offer.ItemKind {
+			bundleQty += ln.Qty
+		}
+	}
+	return bundleQty > 0 && offer.Qty <= bundleQty
 }
 
 // buyerCanAfford reports whether buyer can put at least amount coins into
