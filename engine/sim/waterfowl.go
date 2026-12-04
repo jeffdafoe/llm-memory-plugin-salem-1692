@@ -40,8 +40,8 @@ import (
 //
 // BRIDGES (LLM-1191). A duck swims under a bridge, and the client draws it
 // below the deck. It never walks on the deck (buildWaterfowlWalkGrid) and
-// never picks a tile under it to rest on, where nobody could see it
-// (bridgeDeckTiles).
+// never picks a tile to rest on where the bridge would hide it
+// (bridgeHiddenTiles).
 
 const (
 	// WaterfowlTickInterval is the decision-ticker cadence. Movement pacing
@@ -255,6 +255,20 @@ func bridgeDeckTiles(w *World) map[GridPoint]bool {
 		}
 	}
 	return tiles
+}
+
+// bridgeHiddenTiles returns the tiles where a bridge hides a resting duck: the
+// deck, and the row south of it, which the deck's front edge hangs over.
+//
+// MUST be called from inside a Command.Fn.
+func bridgeHiddenTiles(w *World) map[GridPoint]bool {
+	tiles := bridgeDeckTiles(w)
+	hidden := make(map[GridPoint]bool, len(tiles)*2)
+	for p := range tiles {
+		hidden[p] = true
+		hidden[GridPoint{X: p.X, Y: p.Y + 1}] = true
+	}
+	return hidden
 }
 
 // RunWaterfowlTicker owns the waterfowl decision ticker's periodic
@@ -548,7 +562,7 @@ func waterfowlShore(w *World, region []GridPoint) []GridPoint {
 }
 
 // pickWaterfowlTarget draws a random candidate within WaterfowlSwimRange
-// of the duck that isn't the tile it is standing on or one under a bridge. A
+// of the duck that isn't the tile it is standing on or one a bridge hides. A
 // handful of draws
 // beats filtering the whole slice — the range covers most of a small
 // pond anyway, and a miss just means the duck dwells another beat.
@@ -556,10 +570,10 @@ func pickWaterfowlTarget(w *World, a *Actor, candidates []GridPoint) (GridPoint,
 	if len(candidates) == 0 {
 		return GridPoint{}, false
 	}
-	deck := bridgeDeckTiles(w)
+	hidden := bridgeHiddenTiles(w)
 	for try := 0; try < 8; try++ {
 		p := candidates[mathrand.Int64N(int64(len(candidates)))]
-		if (p.X == a.Pos.X && p.Y == a.Pos.Y) || deck[p] {
+		if (p.X == a.Pos.X && p.Y == a.Pos.Y) || hidden[p] {
 			continue
 		}
 		dx, dy := p.X-a.Pos.X, p.Y-a.Pos.Y

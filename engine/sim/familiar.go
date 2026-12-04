@@ -351,13 +351,13 @@ func familiarPotterDwell() time.Duration {
 
 // pickPotterSpot picks a random free tile on the ring exactly
 // FamiliarFollowRadius from goal (Chebyshev) — the edge of the owner's space —
-// that the duck can stand on, not its own tile and not under a bridge.
+// that the duck can stand on, not its own tile and not where a bridge hides it.
 func pickPotterSpot(w *World, d *Actor, goal TilePos) (TilePos, bool) {
 	grid, err := buildWaterfowlWalkGrid(w)
 	if err != nil {
 		return TilePos{}, false
 	}
-	deck := bridgeDeckTiles(w)
+	hidden := bridgeHiddenTiles(w)
 	r := FamiliarFollowRadius
 	var ring []TilePos
 	for dy := -r; dy <= r; dy++ {
@@ -366,7 +366,7 @@ func pickPotterSpot(w *World, d *Actor, goal TilePos) (TilePos, bool) {
 			if chebyshevDistance(p, goal) != r || p == d.Pos {
 				continue
 			}
-			if !grid.CanWalk(p.X, p.Y) || deck[GridPoint{X: p.X, Y: p.Y}] || tileOccupiedByRestingOtherActor(w, p, d.ID) {
+			if !grid.CanWalk(p.X, p.Y) || hidden[GridPoint{X: p.X, Y: p.Y}] || tileOccupiedByRestingOtherActor(w, p, d.ID) {
 				continue
 			}
 			ring = append(ring, p)
@@ -386,7 +386,7 @@ func pickFamiliarSpot(w *World, self ActorID, from, goal TilePos) (TilePos, bool
 	if err != nil {
 		return TilePos{}, false
 	}
-	deck := bridgeDeckTiles(w)
+	hidden := bridgeHiddenTiles(w)
 	best := TilePos{}
 	bestDist := -1
 	for dy := -FamiliarFollowRadius; dy <= FamiliarFollowRadius; dy++ {
@@ -395,7 +395,7 @@ func pickFamiliarSpot(w *World, self ActorID, from, goal TilePos) (TilePos, bool
 				continue
 			}
 			p := TilePos{X: goal.X + dx, Y: goal.Y + dy}
-			if !grid.CanWalk(p.X, p.Y) || deck[GridPoint{X: p.X, Y: p.Y}] || tileOccupiedByRestingOtherActor(w, p, self) {
+			if !grid.CanWalk(p.X, p.Y) || hidden[GridPoint{X: p.X, Y: p.Y}] || tileOccupiedByRestingOtherActor(w, p, self) {
 				continue
 			}
 			// Nearest the duck first; break ties toward the owner so the duck

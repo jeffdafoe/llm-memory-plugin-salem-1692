@@ -1339,11 +1339,12 @@ func play_npc_animation(container: Node2D, facing: String, kind: String) -> void
             kind = "swim"
         container.set_meta("on_water", on_water)
         _update_ground_decal(container, on_water)
-        _sort_under_bridges(container)
     var anim_name := facing + "_" + kind
     if sprite.sprite_frames != null and sprite.sprite_frames.has_animation(anim_name):
         if sprite.animation != anim_name:
             sprite.play(anim_name)
+    if _npc_is_waterfowl(container):
+        _sort_under_bridges(container)
 
 ## Work animations (LLM-691, LLM-719). Only layered villagers carry them;
 ## an animal keeps standing. A hand mending a well, a

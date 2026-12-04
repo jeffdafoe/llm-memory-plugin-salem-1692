@@ -28,6 +28,7 @@ var (
 	WaterfowlShore              = waterfowlShore
 	PickWaterfowlTarget         = pickWaterfowlTarget
 	PickFamiliarSpot            = pickFamiliarSpot
+	PickPotterSpot              = pickPotterSpot
 	EvaluateWaterfowl           = evaluateWaterfowl
 	MaxDwellMinutes             = maxDwellMinutes
 	FinishOuthouseStay          = finishOuthouseStay

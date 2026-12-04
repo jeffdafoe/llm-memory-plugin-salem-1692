@@ -640,8 +640,8 @@ func TestWaterfowlWandersOutOfAHuddle(t *testing.T) {
 
 // TestWaterfowlSwimUnderBridges — a bridge across the pond: the water under
 // the deck stays open to a duck, the deck's ends on land are closed to it
-// (and stay open to a villager), and a duck never picks a tile under the deck
-// to rest on (LLM-1191).
+// (and stay open to a villager), and a duck never picks a tile to rest on under
+// the deck or on the row its front edge hangs over (LLM-1191).
 func TestWaterfowlSwimUnderBridges(t *testing.T) {
 	repo, handles := mem.NewRepository()
 	handles.Terrain.Seed(makePondTerrain())
@@ -677,6 +677,7 @@ func TestWaterfowlSwimUnderBridges(t *testing.T) {
 		err                             error
 		villagerEnd, duckEnd, duckUnder bool
 		underPicks, picks               int
+		hiddenPotters, potters          int
 		familiarSpot                    sim.TilePos
 		familiarOK                      bool
 		path                            []sim.GridPoint
@@ -704,13 +705,25 @@ func TestWaterfowlSwimUnderBridges(t *testing.T) {
 		// under the deck too, and it must settle beside the bridge instead.
 		out.familiarSpot, out.familiarOK = sim.PickFamiliarSpot(world, "",
 			sim.TilePos{X: pondMinX + 3, Y: deckY}, sim.TilePos{X: pondMinX + 4, Y: deckY})
+		// The owner one row north of the deck: the potter ring crosses the row
+		// south of it.
+		for range 200 {
+			p, ok := sim.PickPotterSpot(world, duck, sim.TilePos{X: pondMinX + 4, Y: deckY - 1})
+			if !ok {
+				continue
+			}
+			out.potters++
+			if p.Y == deckY || p.Y == deckY+1 {
+				out.hiddenPotters++
+			}
+		}
 		for range 500 {
 			p, ok := sim.PickWaterfowlTarget(world, duck, region)
 			if !ok {
 				continue
 			}
 			out.picks++
-			if p.Y == deckY {
+			if p.Y == deckY || p.Y == deckY+1 {
 				out.underPicks++
 			}
 		}
@@ -732,13 +745,16 @@ func TestWaterfowlSwimUnderBridges(t *testing.T) {
 	if len(res.path) != 3 {
 		t.Errorf("path across the deck row = %v, want straight under it (3 tiles)", res.path)
 	}
-	if !res.familiarOK || res.familiarSpot.Y == deckY {
-		t.Errorf("familiar spot = %v (found %v), want one beside the deck", res.familiarSpot, res.familiarOK)
+	if !res.familiarOK || res.familiarSpot.Y == deckY || res.familiarSpot.Y == deckY+1 {
+		t.Errorf("familiar spot = %v (found %v), want one clear of the bridge", res.familiarSpot, res.familiarOK)
+	}
+	if res.potters == 0 || res.hiddenPotters > 0 {
+		t.Errorf("%d of %d potter spots are hidden by the bridge, want some spots and none hidden", res.hiddenPotters, res.potters)
 	}
 	if res.picks == 0 {
 		t.Fatal("no target picked")
 	}
 	if res.underPicks > 0 {
-		t.Errorf("%d of %d picked targets are under the deck, want none", res.underPicks, res.picks)
+		t.Errorf("%d of %d picked targets are hidden by the bridge, want none", res.underPicks, res.picks)
 	}
 }
