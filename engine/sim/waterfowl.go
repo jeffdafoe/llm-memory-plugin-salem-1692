@@ -562,10 +562,9 @@ func waterfowlShore(w *World, region []GridPoint) []GridPoint {
 }
 
 // pickWaterfowlTarget draws a random candidate within WaterfowlSwimRange
-// of the duck that isn't the tile it is standing on or one a bridge hides. A
-// handful of draws
-// beats filtering the whole slice — the range covers most of a small
-// pond anyway, and a miss just means the duck dwells another beat.
+// of the duck that isn't the tile it is standing on or one a bridge hides.
+// A handful of draws beats filtering the whole slice — the range covers most
+// of a small pond anyway, and a miss just means the duck dwells another beat.
 func pickWaterfowlTarget(w *World, a *Actor, candidates []GridPoint) (GridPoint, bool) {
 	if len(candidates) == 0 {
 		return GridPoint{}, false

@@ -701,10 +701,10 @@ func TestWaterfowlSwimUnderBridges(t *testing.T) {
 			sim.GridPoint{X: pondMinX + 2, Y: deckY - 1}, sim.GridPoint{X: pondMinX + 2, Y: deckY + 1})
 		duck := world.Actors[duckID]
 		region := sim.WaterfowlRegion(world, duck)
-		// A familiar whose owner stands on the deck: the nearest tile to it is
-		// under the deck too, and it must settle beside the bridge instead.
+		// A familiar just south of the deck, its owner one tile east: the
+		// nearest tile is the one it is on, which the bridge hides.
 		out.familiarSpot, out.familiarOK = sim.PickFamiliarSpot(world, "",
-			sim.TilePos{X: pondMinX + 3, Y: deckY}, sim.TilePos{X: pondMinX + 4, Y: deckY})
+			sim.TilePos{X: pondMinX + 3, Y: deckY + 1}, sim.TilePos{X: pondMinX + 4, Y: deckY + 1})
 		// The owner one row north of the deck: the potter ring crosses the row
 		// south of it.
 		for range 200 {
