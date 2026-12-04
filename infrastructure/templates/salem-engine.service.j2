@@ -23,7 +23,7 @@ StartLimitBurst=5
 
 [Service]
 Type=simple
-User={{ app_user }}
+User={{ engine_user }}
 WorkingDirectory={{ project_root }}
 EnvironmentFile=/etc/salem-1692/env
 ExecStart={{ project_root }}/engine/salem

@@ -32,11 +32,20 @@
     # Git pull is handled by deploy.sh before Ansible runs.
     # Ansible just syncs from repo_root (/opt/zbbs) to project_root (/var/www/zbbs).
 
+    # Here, before the engine is stopped, so a failure leaves the village up.
+    - name: Ensure the engine user exists
+      user:
+        name: "{{ engine_user }}"
+        system: yes
+        shell: /usr/sbin/nologin
+        home: /nonexistent
+        create_home: no
+
     - name: Create deployment directory
       file:
         path: "{{ project_root }}"
         state: directory
-        owner: "{{ app_user }}"
+        owner: root
         mode: "0755"
       when: repo_root != project_root
 
@@ -55,8 +64,9 @@
     - name: Set ownership on deployed code
       file:
         path: "{{ project_root }}"
-        owner: "{{ app_user }}"
-        group: "{{ app_user }}"
+        owner: root
+        group: root
+        mode: go-w
         recurse: yes
       when: repo_root != project_root
 
@@ -423,7 +433,7 @@
         dest: /etc/salem-1692/env
         mode: "0640"
         owner: root
-        group: "{{ app_user }}"
+        group: root
 
     # Migrations
     # On a fresh database, load the schema baseline (schema.sql) before running
@@ -584,7 +594,7 @@
       file:
         path: "{{ project_root }}/client/dist"
         state: directory
-        owner: "{{ app_user }}"
+        owner: root
         mode: "0755"
 
     # Read by build_info.gd; packed by the Web preset's include_filter.
@@ -592,7 +602,7 @@
       copy:
         content: "{{ build_commit.stdout }}\n"
         dest: "{{ project_root }}/client/build_info.txt"
-        owner: "{{ app_user }}"
+        owner: root
         mode: "0644"
 
     - name: Export Godot client for web
@@ -608,7 +618,7 @@
       file:
         path: "{{ project_root }}/tilesets"
         state: directory
-        owner: "{{ app_user }}"
+        owner: root
         mode: "0755"
 
     - name: Sync free tilesets to persistent location
