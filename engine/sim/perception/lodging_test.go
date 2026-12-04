@@ -78,18 +78,28 @@ func TestBuildLodgingView_RenewalInFlight_PendingOffer(t *testing.T) {
 	}
 }
 
-// TestBuildLodgingView_RenewalInFlight_AcceptedOrder: an accepted-but-undelivered
-// nights_stay order (OrderStateReady) from the keeper sets RenewalInFlight — the
-// case that actually drove the double-pay, since the duplicate fired AFTER accept,
-// when the pending offer is already gone. LLM-81.
-func TestBuildLodgingView_RenewalInFlight_AcceptedOrder(t *testing.T) {
-	snap, subj := renewalSnap()
-	snap.Orders = map[sim.OrderID]*sim.Order{
-		5: {ID: 5, State: sim.OrderStateReady, BuyerID: "ezekiel", SellerID: "other0", Item: "nights_stay"},
-	}
-	v := buildLodgingView(snap, "ezekiel", subj, nil)
-	if v == nil || !v.RenewalInFlight {
-		t.Fatalf("want RenewalInFlight for an accepted-but-undelivered nights_stay order, got %+v", v)
+// TestBuildLodgingView_PaidAhead: a paid next night from the inn keeps the lodger in
+// the room at checkout (LLM-1181), so the stay is settled: nothing to renew and no
+// keeper to wait for. The duplicate buy of LLM-81 fired after the accept, in this state.
+// A night with a gap before it leaves the renewal open.
+func TestBuildLodgingView_PaidAhead(t *testing.T) {
+	for name, tc := range map[string]struct {
+		daysAhead int
+		due       bool
+	}{"next night": {0, false}, "a later night": {1, true}} {
+		snap, subj := renewalSnap()
+		snap.LocalDateStartsAt = lodgingNow.Truncate(24 * time.Hour)
+		snap.LocalDateUTC = snap.LocalDateStartsAt
+		checkout := lodgingNow.Add(3 * time.Hour)
+		subj.RoomAccess[sim.RoomAccessKey{RoomID: 2, Source: sim.AccessSourceLedger}].ExpiresAt = &checkout
+		snap.Orders = map[sim.OrderID]*sim.Order{
+			5: {ID: 5, State: sim.OrderStateReady, BuyerID: "ezekiel", SellerID: "other0", Item: "nights_stay", Qty: 1,
+				ConsumerIDs: []sim.ActorID{"ezekiel"}, ReadyBy: checkout.Truncate(24*time.Hour).AddDate(0, 0, tc.daysAhead)},
+		}
+		v := buildLodgingView(snap, "ezekiel", subj, nil)
+		if v == nil || v.RenewalInFlight || v.RenewalDue != tc.due {
+			t.Errorf("%s: RenewalDue want %v and no renewal in flight, got %+v", name, tc.due, v)
+		}
 	}
 }
 

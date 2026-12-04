@@ -1,0 +1,29 @@
+# Your turn
+
+## Since your last turn
+(nothing specific — this is a routine check-in)
+
+
+## You
+Coins in your purse: 267.
+
+## Around you
+You are inside the Tavern, your workplace, with the blacksmith.
+It is morning in the village.
+It is about 8 in the morning.
+
+You're at your workplace.
+
+It is your working hours and you are at your post — stay and look after your work; you close at 10 at night.
+
+## How you can rest
+For a place you can go to now, call move_to with the destination listed for it.
+- Tavern — rent a room (item nights_stay) for a full night's proper rest, ask the keeper (destination: tavern)
+
+## Your inn
+0 of 1 rooms available tonight at Tavern.
+
+## Already lodging here
+the blacksmith already holds a room here, paid through tomorrow. Do not offer another — if they ask about lodging, tell them they are already settled.
+
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

@@ -6,8 +6,8 @@ import (
 )
 
 // lodger_rebook_booked_test.go — LLM-1123. A player who buys the next night the
-// evening before holds a Ready order until the keeper hands the room over. The
-// auto-renewal must not charge for that night again.
+// evening before holds a Ready order for it. The auto-renewal must not charge for
+// that night again; ContinuePaidStays gives it to them (lodger_paid_stay_test.go).
 
 // bookedRebookCheckout is the checkout the lodger's grant runs to: day D, 11:00.
 var bookedRebookCheckout = time.Date(2026, 5, 24, 11, 0, 0, 0, time.UTC)
@@ -60,11 +60,11 @@ func TestRebook_NextNightAlreadyBooked(t *testing.T) {
 		}},
 		// The next night itself is still unpaid in these.
 		"booked for the night after": {readyBy: night(25), nights: 1, charged: true},
-		// Never handed over, and it lapses at the same checkout as the grant: to
-		// skip the renewal would leave the player with neither.
-		"overdue booking for the night just past": {readyBy: night(23), nights: 1, charged: true},
+		// Paid for and never had (the room was held free for an absent player):
+		// ContinuePaidStays gives it now.
+		"overdue booking for the night just past": {readyBy: night(23), nights: 1},
 		// A row saved without an expiry loads with a far-future one.
-		"overdue booking that never expires": {readyBy: night(23), nights: 1, charged: true, change: func(_ *World, o *Order) {
+		"overdue booking that never expires": {readyBy: night(23), nights: 1, change: func(_ *World, o *Order) {
 			o.ExpiresAt = time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
 		}},
 		"overdue booking beside the next night's": {readyBy: night(24), nights: 1, change: func(w *World, o *Order) {
