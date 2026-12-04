@@ -338,6 +338,15 @@ func SceneQuoteCreate(
 				)
 			}
 
+			// A room or a mend is only ever for its buyer, so nobody could buy one
+			// for the people named here (LLM-1188).
+			if buyerOnlyService(w, resolvedLines[0].ItemKind) && !sameConsumers(targetBuyerID, consumerIDs, nil) {
+				return nil, fmt.Errorf(
+					"%s is only ever for the person who buys it — leave consumers out, and make each person an offer of their own with target_buyer.",
+					resolvedLines[0].ItemKind,
+				)
+			}
+
 			// LLM-208: seller-side homed-guest lodging gate. A homed buyer can't
 			// take a room — the buyer-side pay_with_item guard rejects it
 			// (pay_with_item_commands.go, LLM-182) — so a nights_stay quote aimed
@@ -723,7 +732,7 @@ func supersedeMatchingQuotes(
 		if !quoteLinesEqual(q.Lines, lines) {
 			continue
 		}
-		if !actorIDSetsEqual(q.ConsumerIDs, consumerIDs) {
+		if !sameConsumers(targetBuyerID, q.ConsumerIDs, consumerIDs) {
 			continue
 		}
 		flipQuoteTerminal(w, scene, q, SceneQuoteStateSuperseded, SceneQuoteExpiredReasonSuperseded, at)
@@ -808,6 +817,26 @@ func actorIDSetsEqual(a, b []ActorID) bool {
 		}
 	}
 	return true
+}
+
+// sameConsumers reports whether two consumer lists of one buyer's purchase name
+// the same people. An empty list means the buyer, so it equals a list that holds
+// only the buyer (LLM-1188).
+func sameConsumers(buyer ActorID, a, b []ActorID) bool {
+	if len(a) == 0 {
+		a = []ActorID{buyer}
+	}
+	if len(b) == 0 {
+		b = []ActorID{buyer}
+	}
+	return actorIDSetsEqual(a, b)
+}
+
+// buyerOnlyService reports whether kind is a service done for its buyer and no one
+// else: a room, a mend, the wright's work. pay_with_item refuses other consumers.
+func buyerOnlyService(w *World, kind ItemKind) bool {
+	_, wright := wrightServiceFor(w, kind)
+	return wright || itemHasCapability(w, kind, "lodging") || itemHasCapability(w, kind, CapabilityMending)
 }
 
 // cloneActorIDs returns an independent copy of ids. Used to give

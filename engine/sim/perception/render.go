@@ -3,7 +3,9 @@ package perception
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -367,7 +369,7 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	// posted in THIS subject's name that are still hers to take. Sits with the
 	// seller pair so the three read as one ledger of open quotes: what I've put
 	// out, what fell through, what has been put to me.
-	renderStandingQuotesToMe(&ephemeral, p.StandingQuotesToMe, buyRedundancy, quoteAbility(p), p.ItemNouns)
+	renderStandingQuotesToMe(&ephemeral, p.StandingQuotesToMe, buyRedundancy, quoteAbility(p), nameOf, p.ItemNouns)
 	renderPendingDeliveriesFromMe(&ephemeral, p.PendingDeliveriesFromMe, p.LocalDateUTC, p.RenderedAt)
 	renderPendingDeliveriesToMe(&ephemeral, p.PendingDeliveriesToMe, p.LocalDateUTC, p.RenderedAt)
 	renderPendingOffersFromMe(&ephemeral, p.PendingOffersFromMe, p.ItemNouns)
@@ -3921,14 +3923,24 @@ type quoteTakeAbility struct {
 	canBarter bool
 	pay       PayAvailability
 	peers     map[sim.ActorID]bool
+	// peerNames holds the peers she knows by name. pay_with_item finds a consumer by
+	// that name, not by "the farmer".
+	peerNames map[sim.ActorID]string
+	// buyFor names the people of a quote that is not for her (forPeople). Her take
+	// must name them.
+	buyFor []string
 }
 
 func quoteAbility(p Payload) quoteTakeAbility {
 	peers := make(map[sim.ActorID]bool, len(p.Surroundings.HuddleMembers))
+	peerNames := make(map[sim.ActorID]string, len(p.Surroundings.HuddleMembers))
 	for _, m := range p.Surroundings.HuddleMembers {
 		peers[m.ID] = true
+		if m.Acquainted {
+			peerNames[m.ID] = m.DisplayName
+		}
 	}
-	return quoteTakeAbility{self: p.ActorID, canBarter: CanOfferTrade(p), pay: payAvailabilityOf(p), peers: peers}
+	return quoteTakeAbility{self: p.ActorID, canBarter: CanOfferTrade(p), pay: payAvailabilityOf(p), peers: peers, peerNames: peerNames}
 }
 
 // forSeller narrows the ability to one quote's seller (code_review, LLM-1007): the
@@ -3943,19 +3955,24 @@ func (a quoteTakeAbility) forSeller(seller sim.ActorID) quoteTakeAbility {
 	return a
 }
 
-// forPeople narrows the ability to the people a bundle names (LLM-1126): the buyer
-// must be one of them, and the take is refused while another of them is out of
-// her conversation. A warrant can outlive the moment its quote was posted, so this
-// is asked at render.
+// forPeople narrows the ability to the people a quote names: the take is refused
+// while one of them is out of her conversation. A bundle must be for her too
+// (LLM-1126); one good that is for others she can buy by naming them (LLM-1188). A
+// warrant can outlive the moment its quote was posted, so this is asked at render.
 func (a quoteTakeAbility) forPeople(lines []sim.QuoteLine, consumerIDs []sim.ActorID) quoteTakeAbility {
 	if !sim.BundleOpenTo(lines, consumerIDs, a.self) {
 		a.pay = PayWithheld
 	}
-	if len(lines) > 1 {
-		for _, id := range consumerIDs {
-			if id != a.self && !a.peers[id] {
-				a.pay = PayWithheld
-			}
+	forOthers := len(consumerIDs) > 0 && !slices.Contains(consumerIDs, a.self)
+	for _, id := range consumerIDs {
+		if id == a.self {
+			continue
+		}
+		if !a.peers[id] || (forOthers && a.peerNames[id] == "") {
+			a.pay = PayWithheld
+		}
+		if forOthers {
+			a.buyFor = append(a.buyFor, a.peerNames[id])
 		}
 	}
 	return a
@@ -4585,6 +4602,7 @@ func renderStandingQuotesToMe(
 	quotes []StandingQuoteToMeView,
 	buyRedundancy func(sim.ItemKind) (produced, atCap bool),
 	ability quoteTakeAbility,
+	nameOf func(sim.ActorID) string,
 	nouns itemNouns,
 ) {
 	if len(quotes) == 0 {
@@ -4611,15 +4629,16 @@ func renderStandingQuotesToMe(
 		case "atcap":
 			take = " But you already hold all of these you can carry — there's no reason to buy more. Decline and move on."
 		}
+		who, each, covers := quoteFor(ability.self, q.ConsumerIDs, nameOf)
 		// A make-to-order lot is not on the counter: "set out for you" would
 		// promise goods the seller has yet to make, so say what the coin buys.
 		if q.MakeToOrder {
-			fmt.Fprintf(b, "%d. %s will make %s for you at %d %s%s, paid now and handed over once made — the offer still stands.%s\n",
-				i+1, sanitizeInline(q.SellerName), items, q.Amount, unit, disposition, makeToOrderTake(take))
+			fmt.Fprintf(b, "%d. %s will make %s%s for %s at %d %s%s%s, paid now and handed over once made — the offer still stands.%s\n",
+				i+1, sanitizeInline(q.SellerName), items, each, who, q.Amount, unit, covers, disposition, makeToOrderTake(take))
 			continue
 		}
-		fmt.Fprintf(b, "%d. %s has %s set out for you at %d %s%s — it still stands.%s\n",
-			i+1, sanitizeInline(q.SellerName), items, q.Amount, unit, disposition, take)
+		fmt.Fprintf(b, "%d. %s has %s%s set out for %s at %d %s%s%s — it still stands.%s\n",
+			i+1, sanitizeInline(q.SellerName), items, each, who, q.Amount, unit, covers, disposition, take)
 	}
 }
 
@@ -5012,7 +5031,7 @@ func renderWarrantLine(n int, w sim.WarrantMeta, nameOf func(sim.ActorID) string
 		// take and steer them off it. A mixed bundle (≥1 genuinely wanted good)
 		// renders with its normal take.
 		redundancy := buyQuoteRedundancyReason(r.Lines, buyRedundancy)
-		return renderQuoteWarrantLine(n, nameOf(r.SellerID), r, eatHere, redundancy, ability, nouns), false
+		return renderQuoteWarrantLine(n, nameOf(r.SellerID), r, eatHere, redundancy, ability, nameOf, nouns), false
 	case sim.PayResolvedWarrantReason:
 		return renderPayResolvedWarrantLine(n, nameOf(r.Seller), r, maxTextBytes, nouns), false
 	case sim.ServeHandoverWarrantReason:
@@ -5325,7 +5344,7 @@ func buyQuoteRedundancyReason(lines []sim.QuoteLine, redundant func(sim.ItemKind
 // steer: "produced" — the buyer makes these wares itself; "atcap" — it already
 // holds all of these it can carry. Either way there is no reason to buy, so the
 // quote_id take is withheld and the line tells the buyer to decline.
-func renderQuoteWarrantLine(n int, seller string, r sim.SceneQuoteTargetedWarrantReason, eatHere bool, redundancy string, ability quoteTakeAbility, nouns itemNouns) string {
+func renderQuoteWarrantLine(n int, seller string, r sim.SceneQuoteTargetedWarrantReason, eatHere bool, redundancy string, ability quoteTakeAbility, nameOf func(sim.ActorID) string, nouns itemNouns) string {
 	unit := "coins"
 	if r.Amount == 1 {
 		unit = "coin"
@@ -5372,24 +5391,48 @@ func renderQuoteWarrantLine(n int, seller string, r sim.SceneQuoteTargetedWarran
 	case "atcap":
 		take = " But you already hold all of these you can carry — there's no reason to buy more. Decline and move on."
 	}
+	who, each, covers := quoteFor(ability.self, r.ConsumerIDs, nameOf)
 	// An overheard public quote (huddle fan-out, ZBBS-HOME-431) is an ad
 	// announced to the conversation, not a direct address — "offers" not
-	// "offers you", so the actor doesn't perceive a personal offer.
-	offers := "offers you"
-	if r.Overheard {
+	// "offers you", so the actor doesn't perceive a personal offer. One that names
+	// its people still says who they are.
+	toAnyone := r.Overheard && len(r.ConsumerIDs) == 0
+	offers := "offers " + who
+	if toAnyone {
 		offers = "offers"
 	}
 	// A make-to-order lot (the seller holds none yet) offers to MAKE the goods:
 	// the buyer should know the coin goes now and the goods come later.
 	if r.MakeToOrder {
-		offers = "offers to make you"
-		if r.Overheard {
+		offers = "offers to make " + who
+		if toAnyone {
 			offers = "offers to make"
 		}
 		disposition += ", paid now and handed over once made"
 		take = makeToOrderTake(take)
 	}
-	return fmt.Sprintf("%d. %s %s %s for %d %s%s.%s\n", n, seller, offers, items, r.Amount, unit, disposition, take)
+	return fmt.Sprintf("%d. %s %s %s%s for %d %s%s%s.%s\n", n, seller, offers, items, each, r.Amount, unit, covers, disposition, take)
+}
+
+// quoteFor words the people a quote is for, as its buyer reads them: who ("you and
+// John Ellis"), then each and covers, which say that the goods are per person and
+// the price is for all of them. Those two are empty for one person.
+func quoteFor(self sim.ActorID, consumerIDs []sim.ActorID, nameOf func(sim.ActorID) string) (who, each, covers string) {
+	if len(consumerIDs) == 0 {
+		return "you", "", ""
+	}
+	var names []string
+	for _, id := range consumerIDs {
+		if id == self {
+			names = append([]string{"you"}, names...)
+		} else {
+			names = append(names, nameOf(id))
+		}
+	}
+	if len(names) > 1 {
+		each, covers = " apiece", ", which pays for everyone"
+	}
+	return joinNames(names), each, covers
 }
 
 // makeToOrderTake rewrites a take-instruction's "it settles at once" for a
@@ -5437,12 +5480,22 @@ func quoteTakeInstruction(quoteID sim.QuoteID, lines []sim.QuoteLine, amount int
 		// path the seller-side machinery already settles.
 		return fmt.Sprintf(" To take the whole bundle, call pay_with_item with quote_id %d and amount %d — it settles at once. Say your piece in the same breath — pass it in the call's say; don't speak first, because speaking ends your turn and the quote goes unpaid. If you want only part of the bundle, or at another price, don't use that quote_id — make your own offer instead: call pay_with_item with no quote_id, naming the one good you want, its qty, and your coins, one good at a time; they can accept or counter.", quoteID, amount)
 	case len(lines) == 1:
+		call := fmt.Sprintf("To take this coin quote, call pay_with_item with quote_id %d, item %q, qty %d, and amount %d",
+			quoteID, string(lines[0].ItemKind), lines[0].Qty, amount)
+		if len(ability.buyFor) > 0 {
+			quoted := make([]string, 0, len(ability.buyFor))
+			for _, name := range ability.buyFor {
+				quoted = append(quoted, strconv.Quote(name))
+			}
+			call = fmt.Sprintf("To buy for %s, call pay_with_item with quote_id %d, item %q, qty %d, amount %d, and consumers [%s]",
+				joinNames(ability.buyFor), quoteID, string(lines[0].ItemKind), lines[0].Qty, amount, strings.Join(quoted, ", "))
+		}
 		if !ability.canBarter {
 			// LLM-986: offer_trade is stripped from this buyer (CanOfferTrade), so the
 			// barter fallback would name a tool she does not have. The coin take stands.
-			return fmt.Sprintf(" To take this coin quote, call pay_with_item with quote_id %d, item %q, qty %d, and amount %d — it settles at once. Say your piece in the same breath — pass it in the call's say; don't speak first, because speaking ends your turn and the quote goes unpaid. Don't put goods on a quote_id.", quoteID, string(lines[0].ItemKind), lines[0].Qty, amount)
+			return fmt.Sprintf(" %s — it settles at once. Say your piece in the same breath — pass it in the call's say; don't speak first, because speaking ends your turn and the quote goes unpaid. Don't put goods on a quote_id.", call)
 		}
-		return fmt.Sprintf(" To take this coin quote, call pay_with_item with quote_id %d, item %q, qty %d, and amount %d — it settles at once. Say your piece in the same breath — pass it in the call's say; don't speak first, because speaking ends your turn and the quote goes unpaid. Don't put goods on a quote_id; if you lack coins but have goods to offer, propose a separate trade instead — call offer_trade with the goods you'll give and want_item %q; they can accept or counter.", quoteID, string(lines[0].ItemKind), lines[0].Qty, amount, string(lines[0].ItemKind))
+		return fmt.Sprintf(" %s — it settles at once. Say your piece in the same breath — pass it in the call's say; don't speak first, because speaking ends your turn and the quote goes unpaid. Don't put goods on a quote_id; if you lack coins but have goods to offer, propose a separate trade instead — call offer_trade with the goods you'll give and want_item %q; they can accept or counter.", call, string(lines[0].ItemKind))
 	default:
 		// Defensive (code_review): a quote with zero lines shouldn't reach here —
 		// sell/scene_quote require ≥1 item — but the single-item arm indexes

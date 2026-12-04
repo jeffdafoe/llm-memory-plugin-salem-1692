@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -1292,7 +1294,9 @@ func quoteTakeTerms(w *World, quoteID QuoteID, sellerName, itemName string, qty 
 //  3. Co-presence. Buyer's scene matches quote's scene, AND buyer +
 //     seller share a non-empty huddle.
 //  4. Exact term match. ItemKind, Qty, and consumer set
-//     (order-independent) all agree. ConsumeNow is deliberately NOT
+//     (order-independent) all agree. A buyer the quote names may leave
+//     the consumers out: the quote supplies them, as it does item and qty
+//     (LLM-1188). ConsumeNow is deliberately NOT
 //     matched (ZBBS-WORK-402): disposition is the buyer's term — the
 //     buyer's value rides the entry, and service kinds clamp to the
 //     service shape.
@@ -1411,11 +1415,15 @@ func runPayWithItemFastPath(
 		if itemHasCapability(w, kind, "service") {
 			entryConsumeNow = false
 		}
-		if !actorIDSetsEqual(quote.ConsumerIDs, consumerIDs) {
-			return nil, fmt.Errorf(
-				"quote %d has different consumer set — re-check who the quote is for.",
-				quoteID,
-			)
+		if err := absentConsumersRefusal(w, buyer, quote); err != nil {
+			return nil, err
+		}
+		if len(consumerIDs) == 0 && slices.Contains(quote.ConsumerIDs, buyer.ID) {
+			entryConsumerIDs = quote.ConsumerIDs
+			// Cannot overflow: the quote was posted with this qty and these people.
+			needed = qty * len(entryConsumerIDs)
+		} else if !sameConsumers(buyer.ID, quote.ConsumerIDs, consumerIDs) {
+			return nil, quoteConsumersMismatch(w, quote)
 		}
 		entryItemKind = kind
 		entryQty = qty
@@ -1699,13 +1707,20 @@ func runPayWithItemFastPath(
 // in the buyer's conversation, as for an accepted offer (acceptPendingOffer
 // gate 9).
 func bundleConsumersRefusal(w *World, buyer *Actor, quote *SceneQuote) error {
-	const ownOffer = "To buy for yourself, make your own offer: call pay_with_item with no quote_id, naming the seller, one good, its qty and your coins."
 	if !BundleOpenTo(quote.Lines, quote.ConsumerIDs, buyer.ID) {
 		return fmt.Errorf(
 			"quote %d is for %s, not for you. %s",
-			quote.ID, consumerNames(w, quote.ConsumerIDs), ownOffer,
+			quote.ID, consumerNames(w, quote.ConsumerIDs), buyForYourselfSteer,
 		)
 	}
+	return absentConsumersRefusal(w, buyer, quote)
+}
+
+const buyForYourselfSteer = "To buy for yourself, make your own offer: call pay_with_item with no quote_id, naming the seller, one good, its qty and your coins."
+
+// absentConsumersRefusal returns the refusal of a take while someone the quote
+// names is out of the buyer's conversation, or nil when all are in it.
+func absentConsumersRefusal(w *World, buyer *Actor, quote *SceneQuote) error {
 	var missing []ActorID
 	for _, cid := range quote.ConsumerIDs {
 		if !allConsumersInHuddle(w, buyer.CurrentHuddleID, []ActorID{cid}) {
@@ -1715,10 +1730,29 @@ func bundleConsumersRefusal(w *World, buyer *Actor, quote *SceneQuote) error {
 	if len(missing) > 0 {
 		return fmt.Errorf(
 			"quote %d can only be taken with everyone it is for in this conversation; missing: %s. %s",
-			quote.ID, consumerNames(w, missing), ownOffer,
+			quote.ID, consumerNames(w, missing), buyForYourselfSteer,
 		)
 	}
 	return nil
+}
+
+// quoteConsumersMismatch refuses a take of one good that names other people than
+// the quote does. It gives the buyer the consumers that would settle.
+func quoteConsumersMismatch(w *World, quote *SceneQuote) error {
+	if len(quote.ConsumerIDs) == 0 {
+		return fmt.Errorf(
+			"quote %d is for its buyer alone — retry pay_with_item with quote_id %d and no consumers.",
+			quote.ID, quote.ID,
+		)
+	}
+	names := make([]string, 0, len(quote.ConsumerIDs))
+	for _, id := range quote.ConsumerIDs {
+		names = append(names, strconv.Quote(actorDisplayName(w, id)))
+	}
+	return fmt.Errorf(
+		"quote %d is for %s — to buy it for them, retry pay_with_item with quote_id %d and consumers [%s].",
+		quote.ID, consumerNames(w, quote.ConsumerIDs), quote.ID, strings.Join(names, ", "),
+	)
 }
 
 // consumerNames lists the named people for a model to read. Someone no longer in
@@ -2650,7 +2684,7 @@ func findAutoMatchQuote(
 		if q.Lines[0].ItemKind != kind || q.Lines[0].Qty != qty || q.ConsumeNow != consumeNow {
 			continue
 		}
-		if !actorIDSetsEqual(q.ConsumerIDs, consumerIDs) {
+		if !sameConsumers(buyer.ID, q.ConsumerIDs, consumerIDs) {
 			continue
 		}
 		if amount < q.Amount {
@@ -2758,7 +2792,7 @@ func withdrawCrossingOffers(w *World, taken *PayLedgerEntry, at time.Time) {
 // quantity, the rule of setAsideOffersCoveredByLot. Disposition is left out:
 // the bundle sets it, not the buyer.
 func takeMirrorsOffer(taken, offer *PayLedgerEntry) bool {
-	if !actorIDSetsEqual(offer.ConsumerIDs, taken.ConsumerIDs) {
+	if !sameConsumers(taken.BuyerID, offer.ConsumerIDs, taken.ConsumerIDs) {
 		return false
 	}
 	if len(taken.Lines) == 0 {
