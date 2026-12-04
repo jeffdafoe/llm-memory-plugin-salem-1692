@@ -22,8 +22,8 @@
   file:
     path: "{{ project_root }}"
     state: directory
-    owner: "{{ app_user }}"
-    group: "{{ app_user }}"
+    owner: root
+    group: root
     mode: "0755"
 
 # --- Unattended upgrades: OFF ---
