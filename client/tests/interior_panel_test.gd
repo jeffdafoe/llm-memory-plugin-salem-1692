@@ -1663,9 +1663,9 @@ func _test_staff_use_the_side_door() -> void:
     var tween: Tween = ghost.get_meta("walking")
     tween.custom_step(ghost.position.distance_to(sill) / _panel.WALK_SPEED)
     _panel._swing_door(0.1)
-    _check("half open as they reach it", [_panel._side_door.visible, _panel._side_door.frame], [true, 0])
+    _check("part open as they reach it", [_panel._side_door.visible, _panel._side_door.frame], [true, 0])
     _panel._swing_door(1.0)
-    _check("then open", _panel._side_door.frame, 1)
+    _check("then open", _panel._side_door.frame, StallScenes.DOORWAY["frames"] - 1)
     tween.custom_step(0.5)
     _panel._swing_door(0.1)
     var cut: Control = ghost.get_node(_panel.DOOR_CUT)
@@ -1689,8 +1689,33 @@ func _test_staff_use_the_side_door() -> void:
     _panel._swing_door(1.0)
     _check("at the counter, drawn whole", [keeper.position, keeper.has_node(_panel.DOOR_CUT), _panel._sprite_of(keeper) != null],
         [keeper.get_meta("home"), false, true])
+
+    # Leaving again before they are over the sill: straight back out.
+    _world.placed_npcs["keeper"].set_meta("inside", false)
+    _panel.refresh()
+    _finish_walk(_panel._leaving("keeper"))
+    _panel._leaving("keeper").free()
+    _world.placed_npcs["keeper"].set_meta("inside", true)
+    _panel.refresh()
+    _world.placed_npcs["keeper"].set_meta("inside", false)
+    _panel.refresh()
+    _check("caught outside the sill: no turning in", _panel._leaving("keeper").get_meta("route_left"), [_panel._beyond_door()])
     _panel.close()
     _panel.wares_hook = Callable()
+
+    # Every stall's open door is in the package, and so is the smithy's.
+    var t_hook: Callable = _panel.texture_hook
+    _panel.texture_hook = Callable()
+    for name in StallScenes.SHEETS:
+        for tags in [[], ["smithy"]]:
+            _assets()[STALL_ASSET] = {"name": name}
+            _world.placed_objects[STALL].set_meta("tags", tags)
+            var scene := StallScenes.scene_for(_world, _assets(), STALL)
+            var door_art: Texture2D = _panel._texture(str(scene["door_art"]))
+            _check("%s %s: the open door loads, all its frames" % [name, tags], door_art != null and door_art.get_size() == Vector2(
+                StallScenes.DOORWAY["frame"].x * StallScenes.DOORWAY["frames"], StallScenes.DOORWAY["frame"].y) * StallScenes.DENSITY, true)
+            _panel._textures.erase(str(scene["door_art"]))
+    _panel.texture_hook = t_hook
     _done()
 
 

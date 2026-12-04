@@ -116,8 +116,8 @@ const FADE_SECONDS := 0.5
 ## The door in a stall's side (LLM-1179) opens for whoever is within DOOR_REACH
 ## art px of its sill or past it, in DOOR_SWING seconds, and they walk on until
 ## DOOR_PAST art px beyond the scene's edge, out of sight.
-const DOOR_REACH := 14.0
-const DOOR_SWING := 0.3
+const DOOR_REACH := 24.0
+const DOOR_SWING := 0.45
 const DOOR_PAST := 8.0
 ## The node that cuts someone off at the door's front jamb, and how far it
 ## reaches left of and above their feet.
@@ -450,7 +450,7 @@ func _build_ui() -> void:
     _side_door = Sprite2D.new()
     _side_door.name = "SideDoor"
     _side_door.centered = false
-    _side_door.hframes = 2
+    _side_door.hframes = StallScenes.DOORWAY["frames"]
     _side_door.visible = false
     _scene.add_child(_side_door)
     _fire = Sprite2D.new()
@@ -642,8 +642,9 @@ func close() -> void:
 ## The stall has shut while the player stands at its counter: close the window
 ## once its keeper is out of the door and it has shut behind them. The stall
 ## shuts a moment before the word that the keeper left arrives, so someone still
-## behind the counter gets SHUT_WAIT to set off; a keeper who only lay down in
-## there does not.
+## behind the counter gets SHUT_WAIT to set off. Best effort: word that comes
+## later than that finds the window closed. A keeper who only lay down in there
+## never sets off.
 func close_when_out() -> void:
     if not visible or not is_stall() or _staff.get_child_count() == 0:
         close()
@@ -1154,7 +1155,9 @@ func _walk_out(id: String, was: Dictionary) -> void:
     if _by_door(ghost):
         ghost.modulate.a = 1.0
         _cut_at_door(ghost)
-        ghost.set_meta("via", _route(ghost, _door_sill()))
+        # Already at the door (caught on the way in): straight on out.
+        if ghost.position.x < _door_sill().x:
+            ghost.set_meta("via", _route(ghost, _door_sill()))
         _walk(ghost, _beyond_door(), WALK_SPEED, "east", "stand", ghost.queue_free)
         return
     var to := _doorway(ghost.position, bool(was["keeper"]))
@@ -1234,7 +1237,7 @@ func _swing_door(delta: float) -> void:
         _cut_here(holder)
     _door_swing = move_toward(_door_swing, 1.0 if wanted else 0.0, delta / DOOR_SWING)
     _side_door.visible = _door_swing > 0.0
-    _side_door.frame = 1 if _door_swing > 0.5 else 0
+    _side_door.frame = clampi(int(_door_swing * _side_door.hframes), 0, _side_door.hframes - 1)
 
 
 ## Walk a drawn person to `to` at `speed` art px a second, walking the way

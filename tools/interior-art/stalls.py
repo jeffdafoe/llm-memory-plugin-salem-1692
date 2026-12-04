@@ -15,8 +15,8 @@ Writes client/assets/interiors/:
                                 and the anvil left of the counter)
   stall_counter_<roof>.png      the counter across the front, drawn over the
   stall_counter_<roof>_<trade>.png  keeper and under the customers
-  stall_door_<roof>.png         the side's door half open and open, side by
-                                side; drawn over the shut one in the backdrop
+  stall_door_<roof>.png         the side's door swinging open in three
+                                steps, side by side; drawn over the shut one in the backdrop
                                 while someone comes or goes by it
   stall_smithy_bellows.png      the forge's bellows, open and pressed, side by
                                 side; drawn over the smithy at the place
@@ -93,10 +93,16 @@ FLOOR_Y = 62                    # where the floor piles stand
 COUNTER_SLOTS = [4, 20, 36, 76, 92, 108]
 COUNTER_Y = 76                  # where the goods on the counter stand
 FEW_STEP = (4, 1)
-DOOR_FRAME = (22, 70)           # one of stall_door_<roof>.png's two frames, at the side's back corner
+# The side door's sheet, stall_door_<roof>.png: how far open each frame is, one
+# frame's size, its part left of the side's back corner (where the leaf swings),
+# and how wide the leaf is at the back jamb.
+DOOR_ANGLES = (9, 46, 78)
+DOOR_FRAME = (38, 70)
+DOOR_LEFT = 16
+LEAF_W = 15.0
 # The way through it: where someone steps over the sill and the front jamb that
 # hides them past it, both in from the scene's right edge.
-DOORWAY = {"frame": DOOR_FRAME, "sill": (14, 59), "jamb": 7}
+DOORWAY = {"frame": DOOR_FRAME, "frames": len(DOOR_ANGLES), "sill": (14, 59), "jamb": 7}
 BELLOWS_FRAME = (32, 28)        # one of stall_smithy_bellows.png's two frames
 TRADES = {
     "smithy": {
@@ -426,19 +432,18 @@ def side_wall(room, kind, w, rnd):
     room.sd.polygon([(x * C.S, y * C.S) for x, y in quad(0, 1, 0, 1)], fill=60)
 
 
-def door_open(room, kind, ajar, rnd):
-    """The keeper's door standing open (LLM-1179), drawn over the shut one in
-    the booth's side: what shows through the doorway, and the leaf. The canvas
-    is the side's own (x 0 its back corner). Everything stays between the
-    door's jambs, which are upright, so a band across the doorway is a quad.
-    Outside is the market in daylight: trodden earth, grass, the hedge beyond.
-    The leaf swings out from the back jamb: half way it hides the back half of
-    the doorway, then only its edge shows."""
+def door_open(room, kind, angle, rnd):
+    """The keeper's door `angle` degrees open (LLM-1179), drawn over the shut
+    one in the booth's side: what shows through the doorway, then the leaf,
+    swung into the booth on its hinges at the back jamb. The canvas starts
+    DOOR_LEFT left of the side's back corner, room for the leaf. The doorway's
+    jambs are upright, so a band across it is a quad. Outside is the market in
+    daylight: trodden earth, grass, the hedge beyond."""
     wood = wood_of(kind)
     leaf = OCHRE if kind == "fancy" else wood
     t0, t1, top = SIDE_DOOR
-    (xl, foot_l), (xr, foot_r) = side_at(0, t0, 0), side_at(0, t1, 0)
-    top_l, top_r = side_at(0, t0, top)[1], side_at(0, t1, top)[1]
+    (xl, foot_l), (xr, foot_r) = side_at(DOOR_LEFT, t0, 0), side_at(DOOR_LEFT, t1, 0)
+    top_l, top_r = side_at(DOOR_LEFT, t0, top)[1], side_at(DOOR_LEFT, t1, top)[1]
 
     def edge(x, a, b):
         return a + (b - a) * (x - xl) / (xr - xl)
@@ -455,44 +460,65 @@ def door_open(room, kind, ajar, rnd):
     # the door.
     band(0, 33, ramp(GRASS, 0.12))
     for _ in range(26):
-        x, y = rnd.uniform(xl + 1, xr - 2), rnd.uniform(edge(xr, top_l, top_r) + 6, 31)
+        x, y = rnd.uniform(xl + 1, xr - 2.4), rnd.uniform(edge(xr, top_l, top_r) + 6, 31)
         room.ellipse(x, y, x + rnd.uniform(1.2, 2.2), y + rnd.uniform(0.8, 1.6), ramp(GRASS, rnd.choice((0.02, 0.26, 0.4))))
-    band(33, 41, ramp(GRASS, 0.56))
-    band(33, 34.5, ramp(GRASS, 0.34))
+    band(33, 41, ramp(GRASS, 0.42))
+    band(33, 34.5, ramp(GRASS, 0.24))
     band(41, 70, ramp(EARTH, 0.66))
     # The grass thins out into the earth.
     for _ in range(22):
         x, y = rnd.uniform(xl + 0.5, xr - 2), rnd.uniform(35, 43.5)
-        room.rect(x, y, x + rnd.uniform(0.8, 1.8), y + 0.6, ramp(GRASS, rnd.choice((0.44, 0.5, 0.68))))
+        room.rect(x, y, x + rnd.uniform(0.8, 1.8), y + 0.6, ramp(GRASS, rnd.choice((0.32, 0.38, 0.52))))
     for _ in range(8):
         x, y = rnd.uniform(xl + 1, xr - 3), rnd.uniform(43, 50)
         room.ellipse(x, y, x + rnd.uniform(1.4, 2.4), y + 0.7, ramp(EARTH, rnd.choice((0.56, 0.74))))
-    # The sill, worn pale, and the head's shadow.
+    # The front jamb's inner edge, in shade; the sill, worn pale, with its
+    # shadow on the earth beyond; and the head's shadow.
+    room.rect(xr - 0.8, edge(xr, top_l, top_r) + 1.0, xr, edge(xr, foot_l, foot_r) - 1.3, ramp(wood, 0.08))
+    room.poly([(xl, foot_l - 2.4), (xr, foot_r - 3.4), (xr, foot_r - 1.3), (xl, foot_l - 1.0)], ramp(EARTH, 0.28))
     room.poly([(xl, foot_l - 1.0), (xr, foot_r - 1.3), (xr, foot_r), (xl, foot_l)], ramp(wood, 0.7))
     room.poly([(xl, top_l), (xr, top_r), (xr, top_r + 1.2), (xl, top_l + 0.9)], ramp(wood, 0.05))
-    # The leaf, out beyond the back jamb.
-    x1 = xl + ((xr - xl) * 0.5 if ajar else 1.5)
 
-    def plank(a, b, col):
-        room.poly([(a, edge(a, top_l, top_r) + 1.0), (b, edge(b, top_l, top_r) + 1.0),
-                   (b, edge(b, foot_l, foot_r) - 1.2), (a, edge(a, foot_l, foot_r) - 1.2)], col)
+    # The leaf: its free end swings from the front jamb round into the booth,
+    # nearer the viewer (lower and taller) the less it is open.
+    turn = math.radians(angle)
 
-    plank(xl, x1, ramp(leaf, 0.42 if ajar else 0.3))
-    if ajar:
-        plank(xl + (x1 - xl) * 0.42, xl + (x1 - xl) * 0.42 + 0.5, ramp(leaf, 0.08))
-    room.rect(x1 - 0.5, edge(x1, top_l, top_r) + 1.0, x1, edge(x1, foot_l, foot_r) - 1.2, ramp(leaf, 0.95))
+    def on_leaf(f, h):
+        """f 0..1 from the hinge to the free end, h 0..1 from foot to head."""
+        t = t0 + (t1 - t0) * f * math.cos(turn)
+        x, foot = side_at(DOOR_LEFT, t, 0)
+        head = side_at(DOOR_LEFT, t, top)[1]
+        near = (foot - head) / (foot_l - top_l)
+        return x - LEAF_W * near * f * math.sin(turn), foot - 0.6 + (head + 0.6 - foot) * h
+
+    def piece(f0, f1, h0, h1, col):
+        room.poly([on_leaf(f0, h0), on_leaf(f1, h0), on_leaf(f1, h1), on_leaf(f0, h1)], col)
+
+    # Its shadow on the floor under it.
+    (hx, hy), (fx, fy) = on_leaf(0, 0), on_leaf(1, 0)
+    room.poly([(hx, hy), (fx, fy), (fx + 1.2, fy + 1.4), (hx + 0.6, hy + 1.2)], ramp(EARTH, 0.02))
+    piece(0, 1, 0, 1, ramp(leaf, 0.04))
+    for k, tone in enumerate((0.5, 0.42, 0.54)):
+        piece(k / 3 + 0.02, (k + 1) / 3 - 0.03, 0.015, 0.985, ramp(leaf, tone + (0.2 if kind == "fancy" else 0.0)))
+    # The free end's edge catches the daylight; a batten across head and foot,
+    # an iron latch.
+    for h in (0.13, 0.82):
+        piece(0.03, 0.95, h, h + 0.06, ramp(leaf, 0.92 if kind == "fancy" else 0.72))
+        piece(0.03, 0.95, h - 0.012, h, ramp(leaf, 0.04))
+    piece(0.92, 1, 0.01, 0.99, ramp(leaf, 0.98))
+    piece(0.78, 0.9, 0.42, 0.5, ramp(C.IRON, 0.2))
 
 
 def door_sheet(kind):
-    """stall_door_<roof>.png: the side door half open, then open, each frame
-    painted guarded within its DOOR_FRAME rect, alone on transparent."""
+    """stall_door_<roof>.png: the side door swinging open in three steps, each
+    frame painted guarded within its DOOR_FRAME rect, alone on transparent."""
     fw, fh = DOOR_FRAME
-    frames = Image.new("RGBA", (fw * 2 * C.DENSITY, fh * C.DENSITY), (0, 0, 0, 0))
-    for k, ajar in enumerate((True, False)):
-        art, c = G.guarded(fw, fh, lambda r, ajar=ajar: door_open(r, kind, ajar, random.Random(1179)),
+    frames = Image.new("RGBA", (fw * len(DOOR_ANGLES) * C.DENSITY, fh * C.DENSITY), (0, 0, 0, 0))
+    for k, angle in enumerate(DOOR_ANGLES):
+        art, c = G.guarded(fw, fh, lambda r, angle=angle: door_open(r, kind, angle, random.Random(1179)),
                            scene_palette(kind), "side door frame %d" % k)
-        # Only art px the doorway covers whole: one it covers in part would be
-        # snapped to a stray colour, where the shut door's own edge is right.
+        # Only art px it covers whole: one it covers in part would be snapped
+        # to a stray colour, where the backdrop's own edge is right.
         whole = c.canvas().split()[3].resize(art.size, Image.BOX).point(lambda a: 255 if a >= 250 else 0)
         frames.paste(art, (k * fw * C.DENSITY, 0), whole)
     return frames
@@ -1032,7 +1058,7 @@ for _k in ROOFS:
     SIZES["stall_%s_smithy" % _k] = (SMITHY_W * DENSITY, SMITHY["size"][1] * DENSITY)
     SIZES["stall_counter_%s" % _k] = (W * DENSITY, H * DENSITY)
     SIZES["stall_counter_%s_smithy" % _k] = (SMITHY_W * DENSITY, SMITHY["size"][1] * DENSITY)
-    SIZES["stall_door_%s" % _k] = (DOOR_FRAME[0] * 2 * DENSITY, DOOR_FRAME[1] * DENSITY)
+    SIZES["stall_door_%s" % _k] = (DOOR_FRAME[0] * len(DOOR_ANGLES) * DENSITY, DOOR_FRAME[1] * DENSITY)
 SIZES["stall_smithy_bellows"] = (BELLOWS_FRAME[0] * 2 * DENSITY, BELLOWS_FRAME[1] * DENSITY)
 SIZES["stall_goods"] = (G.COLUMNS * G.CELL[0] * G.DENSITY, G.ROWS * G.CELL[1] * G.DENSITY)
 

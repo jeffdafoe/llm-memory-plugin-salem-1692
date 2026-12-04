@@ -67,11 +67,11 @@ const TRADES := {
 const GOODS_SHEET := "res://assets/interiors/stall_goods.png"
 const GOODS_DENSITY := 2
 
-## The keeper's door in the booth's right-hand side (LLM-1179): the size of one
-## of the open door's two frames (half open, open), whose left edge is as far in
-## from the scene's right as it is wide; where someone steps over the sill, and
-## the front jamb that hides them past it, both in from the right too.
-const DOORWAY := {"frame": Vector2i(22, 70), "sill": Vector2i(14, 59), "jamb": 7}
+## The keeper's door in the booth's right-hand side (LLM-1179): the size and
+## number of the frames it swings open in, drawn against the scene's right edge;
+## where someone steps over the sill, and the front jamb that hides them past
+## it, both in from the right.
+const DOORWAY := {"frame": Vector2i(38, 70), "frames": 3, "sill": Vector2i(14, 59), "jamb": 7}
 
 const KEEPER := {"x": 64, "y": 66, "facing": "south"}
 ## Hands working in the stall beside the keeper (LLM-759), either side of
