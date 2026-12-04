@@ -329,12 +329,28 @@ func SceneQuoteCreate(
 				}
 			}
 
+			// Naming the target buyer alone says what an empty list says. One form is
+			// kept, so a re-priced quote replaces the old one and a player still sees
+			// it (pc_quotes.go leaves out quotes that name people) (LLM-1188).
+			if targetBuyerID != "" && sameConsumers(targetBuyerID, consumerIDs, nil) {
+				consumerIDs = nil
+			}
+
 			// Nobody could take such a bundle (LLM-1126).
 			if targetBuyerID != "" && !BundleOpenTo(resolvedLines, consumerIDs, targetBuyerID) {
 				target := actorDisplayName(w, targetBuyerID)
 				return nil, fmt.Errorf(
 					"a bundle can only be bought by someone it is for, and %s is not in consumers — add %s to consumers, or leave consumers out.",
 					target, target,
+				)
+			}
+
+			// A room or a mend is only ever for its buyer, so nobody could buy one
+			// for the people named here (LLM-1188).
+			if len(consumerIDs) > 0 && buyerOnlyService(w, resolvedLines[0].ItemKind) {
+				return nil, fmt.Errorf(
+					"%s is only ever for the person who buys it — leave consumers out, and make each person an offer of their own with target_buyer.",
+					resolvedLines[0].ItemKind,
 				)
 			}
 
@@ -808,6 +824,26 @@ func actorIDSetsEqual(a, b []ActorID) bool {
 		}
 	}
 	return true
+}
+
+// sameConsumers reports whether two consumer lists of one buyer's purchase name
+// the same people. An empty list means the buyer, so it equals a list that holds
+// only the buyer (LLM-1188).
+func sameConsumers(buyer ActorID, a, b []ActorID) bool {
+	if len(a) == 0 {
+		a = []ActorID{buyer}
+	}
+	if len(b) == 0 {
+		b = []ActorID{buyer}
+	}
+	return actorIDSetsEqual(a, b)
+}
+
+// buyerOnlyService reports whether kind is a service done for its buyer and no one
+// else: a room, a mend, the wright's work. pay_with_item refuses other consumers.
+func buyerOnlyService(w *World, kind ItemKind) bool {
+	_, wright := wrightServiceFor(w, kind)
+	return wright || itemHasCapability(w, kind, "lodging") || itemHasCapability(w, kind, CapabilityMending)
 }
 
 // cloneActorIDs returns an independent copy of ids. Used to give

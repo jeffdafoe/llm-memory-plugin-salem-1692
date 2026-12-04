@@ -342,7 +342,7 @@ func TestRenderStandingQuotesToMe_MakeToOrderLine(t *testing.T) {
 	renderStandingQuotesToMe(&b, []StandingQuoteToMeView{
 		{QuoteID: 1, SellerName: "Ezekiel Crane", Lines: lines, Amount: 14, MakeToOrder: true},
 		{QuoteID: 2, SellerName: "Ezekiel Crane", Lines: []sim.QuoteLine{{ItemKind: "nail", Qty: 2}}, Amount: 4},
-	}, nil, quoteTakeAbility{pay: PayAvailable}, nil)
+	}, nil, quoteTakeAbility{pay: PayAvailable}, nil, nil)
 	out := b.String()
 	if !strings.Contains(out, "1. Ezekiel Crane will make 2 shovel for you at 14 coins, paid now and handed over once made — the offer still stands.") {
 		t.Errorf("make-to-order line missing:\n%s", out)

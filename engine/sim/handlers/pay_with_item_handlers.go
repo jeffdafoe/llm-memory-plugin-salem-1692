@@ -341,7 +341,7 @@ var payWithItemSchema = json.RawMessage(`{
                 "minLength": 1,
                 "maxLength": 100
             },
-            "description": "Optional list of display names for a group order. Empty means you (the buyer) are the sole consumer."
+            "description": "Optional list of display names for a group order. Empty means you (the buyer) are the sole consumer, or, with a quote_id, everyone the quote is for when you are one of them."
         },
         "pay_items": ` + payItemsSchemaFragment + `,
         "quote_id": {

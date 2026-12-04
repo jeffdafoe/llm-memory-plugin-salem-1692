@@ -265,10 +265,16 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	markAtYourDoor(p.Surroundings.HuddleMembers, p.AtYourDoor)
 	p.DoorNotes = buildDoorNotes(snap, actorID, actorSnap)
 	p.Notices = buildNotices(snap, actorSnap)
+	// LLM-551: the buyer-side twin of StandingQuotesFromMe.
+	// Reads p.EatHereKinds (set above) for the carry-out disposition and
+	// p.Warrants (finalized above, after the stale-offer and homed-lodging
+	// filters) so a quote announced by THIS tick's warrant isn't also stood up
+	// in the section — the warrant line already carries it, verbatim.
+	p.StandingQuotesToMe = buildStandingQuotesToMe(snap, actorID, actorSnap, p.EatHereKinds, p.Warrants)
 	// Resolved last among the name-bearing views, because HireableWorkers is the
 	// newest of them and the offer_work cue must render real names — a "someone
 	// takes work for pay" line names a target offer_work cannot resolve.
-	p.WarrantActorNames = buildWarrantActorNames(snap, actorSnap, actorID, p.Warrants, p.PayOffersForMe, p.LaborOffersForMe, p.WorkersForMe, p.Laboring, p.LaborEnRoute, p.PendingLaborOfferOut, p.HireableWorkers, p.SolicitableEmployers)
+	p.WarrantActorNames = buildWarrantActorNames(snap, actorSnap, actorID, p.Warrants, p.PayOffersForMe, p.LaborOffersForMe, p.WorkersForMe, p.Laboring, p.LaborEnRoute, p.PendingLaborOfferOut, p.HireableWorkers, p.SolicitableEmployers, p.StandingQuotesToMe)
 	// LLM-160: the businesses directory is a STANDING cue for a workless idle
 	// worker with no employer present — not a rare warrant-gated one. Pre-fix it
 	// rode only the paced seek-work warrant tick (LLM-152, ~7% of ticks), so on the
@@ -391,12 +397,6 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	p.SelfActions = buildSelfActions(snap, actorID, actorSnap)
 	p.OfferableCustomers = buildOfferableCustomers(snap, actorID, p.AtOwnBusiness, p.Surroundings.HuddleMembers, p.Actor.Inventory)
 	p.StandingQuotesFromMe = buildStandingQuotesFromMe(snap, actorID, actorSnap)
-	// LLM-551: the buyer-side twin, built right after its seller-side mirror.
-	// Reads p.EatHereKinds (set above) for the carry-out disposition and
-	// p.Warrants (finalized above, after the stale-offer and homed-lodging
-	// filters) so a quote announced by THIS tick's warrant isn't also stood up
-	// in the section — the warrant line already carries it, verbatim.
-	p.StandingQuotesToMe = buildStandingQuotesToMe(snap, actorID, actorSnap, p.EatHereKinds, p.Warrants)
 	p.UncoverableOffersFromMe = buildRecentlyShortfallQuotesFromMe(snap, actorID, actorSnap)
 	p.PendingDeliveriesFromMe, p.PendingDeliveriesToMe = buildPendingOrderViews(snap, actorID)
 	p.PendingOffersFromMe = buildPendingOffersFromMe(snap, actorID, actorSnap)
@@ -2547,7 +2547,7 @@ func customerProducedGoods(snap *sim.Snapshot, customer sim.ActorID, goods []Off
 // UUID into the "## Since your last turn" lines (ZBBS-HOME-339). The subject's
 // own ID is excluded — Render resolves self to "you". Returns nil when no
 // warrant references another actor (the common single-actor tick).
-func buildWarrantActorNames(snap *sim.Snapshot, subject *sim.ActorSnapshot, subjectID sim.ActorID, warrants []sim.WarrantMeta, payOffers []sim.PayOfferWarrantReason, laborOffers []LaborOfferView, workersForMe []WorkerForMeView, laboring *LaboringView, laborEnRoute *LaborEnRouteView, pendingLaborOut *PendingLaborOfferOutView, hireableWorkers []sim.ActorID, solicitableEmployers []sim.ActorID) map[sim.ActorID]string {
+func buildWarrantActorNames(snap *sim.Snapshot, subject *sim.ActorSnapshot, subjectID sim.ActorID, warrants []sim.WarrantMeta, payOffers []sim.PayOfferWarrantReason, laborOffers []LaborOfferView, workersForMe []WorkerForMeView, laboring *LaboringView, laborEnRoute *LaborEnRouteView, pendingLaborOut *PendingLaborOfferOutView, hireableWorkers []sim.ActorID, solicitableEmployers []sim.ActorID, quotesToMe []StandingQuoteToMeView) map[sim.ActorID]string {
 	var names map[sim.ActorID]string
 	add := func(id sim.ActorID) {
 		if id == "" || id == subjectID {
@@ -2588,6 +2588,9 @@ func buildWarrantActorNames(snap *sim.Snapshot, subject *sim.ActorSnapshot, subj
 			add(r.Buyer)
 		case sim.SceneQuoteTargetedWarrantReason:
 			add(r.SellerID)
+			for _, id := range r.ConsumerIDs {
+				add(id)
+			}
 		case sim.PayResolvedWarrantReason:
 			add(r.Seller)
 		case sim.ServeHandoverWarrantReason:
@@ -2657,6 +2660,12 @@ func buildWarrantActorNames(snap *sim.Snapshot, subject *sim.ActorSnapshot, subj
 	// set to acquaintances, so each resolves to a real DisplayName here.
 	for _, id := range solicitableEmployers {
 		add(id)
+	}
+	// A standing offer names the people it is for (LLM-1188).
+	for _, q := range quotesToMe {
+		for _, id := range q.ConsumerIDs {
+			add(id)
+		}
 	}
 	if pendingLaborOut != nil {
 		add(pendingLaborOut.Worker)

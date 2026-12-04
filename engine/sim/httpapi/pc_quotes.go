@@ -35,9 +35,8 @@ import (
 //   - the quote's scene observes the PC's huddle (predicate 3's scene gate)
 //   - public, or targeted at this PC (predicate 2)
 //   - seller co-huddled with the PC (predicate 3's huddle gate)
-//   - no group-order quotes (non-empty ConsumerIDs): a verbatim take would
-//     need the consumer ActorID set echoed through pc/pay's display-name
-//     consumers field, and PC group orders aren't a real surface today.
+//   - no quotes that name people (non-empty ConsumerIDs): the row cannot say who
+//     gets the goods, and PC group orders aren't a real surface today.
 //     Deliberate V1 scope, not an oversight.
 //
 // pcQuoteLineDTO is one item line of a quote (LLM-101): the wire item kind +

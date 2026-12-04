@@ -283,8 +283,8 @@ type SceneQuote struct {
 // BundleOpenTo reports whether buyer may take a quote with these lines and
 // consumers. A bundle is taken whole, so the payer cannot say who gets the goods
 // the way an order's consumers or a gift's recipient does. A bundle that names
-// people is therefore for one of them to take (LLM-1126). A single good is open:
-// its take must name the same consumers as the quote.
+// people is therefore for one of them to take (LLM-1126). A single good is open: a
+// buyer the quote does not name says who it is for, with the same consumers.
 func BundleOpenTo(lines []QuoteLine, consumerIDs []ActorID, buyer ActorID) bool {
 	return len(lines) < 2 || len(consumerIDs) == 0 || slices.Contains(consumerIDs, buyer)
 }
