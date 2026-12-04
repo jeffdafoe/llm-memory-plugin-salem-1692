@@ -211,6 +211,13 @@ func _test_back_layer_lifecycle() -> void:
     _check("lifecycle: closed has its side wall", stall.has_meta("back_layer"), true)
     if stall.has_meta("back_layer"):
         _check("lifecycle: closed's back frame", int((stall.get_meta("back_layer").get_child(0) as Sprite2D).texture.region.position.x), FRAME.x * 3)
+    # Straight from closed to open, as a keeper arriving does.
+    var wall: Node2D = stall.get_meta("back_layer")
+    events._on_object_state_changed({"id": "s1", "state": "open"})
+    await process_frame
+    _check("lifecycle: opening frees the closed side wall", is_instance_valid(wall), false)
+    _check("lifecycle: one back after opening", world.objects_node.get_children().filter(func(c): return c.has_meta("back_layer_of")).size(), 1)
+    _check("lifecycle: one follower after opening", stall.get_children().filter(func(c): return c is RemoteTransform2D).size(), 1)
     events._on_object_state_changed({"id": "s1", "state": "bare"})
     await process_frame
     _check("lifecycle: a state without a back layer clears it", stall.has_meta("back_layer"), false)

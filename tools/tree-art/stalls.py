@@ -116,7 +116,7 @@ ROOFS = {
     "tiled": ["2e2014", "46301c", "604428", "7c5a36", "967246", "ae8c5c"],    # cedar shingles
     "fancy": ["2c1e14", "44301e", "5e4428", "7a5a34", "947044", "ac8856"],    # cedar shingles, newer
 }
-SPANISH = ["3a1610", "5a2216", "7a3020", "94402a", "aa5236"]
+SPANISH = ["381c14", "54291d", "6e382a", "854a38", "9a5e48"]
 LIME = ["8e887c", "b0aa9c", "ccc6b8", "e6e0d2"]
 CREAM = ["8a7c60", "b4a684", "d8cca8", "eee4c4"]
 GOODS = ["3a2a18", "6a4a22", "9a7030", "c49a48", "7a2a1a", "a84a2a", "4a6a28", "6a8a34"]
@@ -214,11 +214,14 @@ def roof(d, kind, rnd):
         t = k / 8
         a = lerp(g[0], g[2], t)
         d.line(sc([a, (a[0], a[1] - PEAK * (1 - abs(2 * t - 1)))]), fill=B.ramp(wood, 0.18), width=width(0.3))
-    for k in range(5):
-        t0, t1 = k / 5, (k + 1) / 5
-        d.polygon(sc([lerp(r0, eB0, t0), lerp(r1, eB1, t0), lerp(r1, eB1, t1), lerp(r0, eB0, t1)]),
-                  fill=B.ramp(pal, 0.4))
-        d.line(sc([lerp(r0, eB0, t1), lerp(r1, eB1, t1)]), fill=B.ramp(pal, 0.16), width=width(0.4))
+    # The back slope, a step darker than the front: one clean plane with a
+    # seam between its riven boards (wood) or its broad courses of shingles.
+    d.polygon(sc([r0, r1, eB1, eB0]), fill=B.ramp(pal, 0.4))
+    n = 9 if kind == "wood" else 4
+    for k in range(1, n):
+        t = k / n
+        seam = [lerp(r0, r1, t), lerp(eB0, eB1, t)] if kind == "wood" else [lerp(r0, eB0, t), lerp(r1, eB1, t)]
+        d.line(sc(seam), fill=B.ramp(pal, 0.2), width=width(0.6))
 
     def at(s_, t):
         """A point on the front slope: s_ 0..1 from the far end to the near
@@ -365,10 +368,10 @@ def inside(kind, rnd, d):
     sacks on the floor, seen past the keeper through the side."""
     wood = WOODS[kind]
     g = [gp(0, 0), gp(UW, 0), gp(UW, VD), gp(0, VD)]
-    d.polygon(sc(g), fill=B.ramp(EARTH, 0.55))
+    d.polygon(sc(g), fill=B.rgb(EARTH[2]))
     for k in range(1, 7):
         t = k / 7
-        d.line(sc([lerp(g[0], g[3], t), lerp(g[1], g[2], t)]), fill=B.ramp(EARTH, 0.35), width=width(0.3))
+        d.line(sc([lerp(g[0], g[3], t), lerp(g[1], g[2], t)]), fill=B.rgb(EARTH[1]), width=width(0.3))
     boards(d, gp(0, VD), gp(UW, VD), 0, H, wood, 0.26, 11, rnd)
     for h in (17.0, 28.0):
         shelf(d, gp(1.0, VD), gp(UW - 0.6, VD), h, wood, (-BV[0] / 1.1, -BV[1] / 1.1), rnd)
@@ -383,7 +386,7 @@ def inside(kind, rnd, d):
     barrel(d, x, y, wood)
     for u, v in ((12.6, 17.6), (16.2, 19.6)):
         x, y = gp(u, v)
-        sack(d, x, y, 0.38)
+        sack(d, x, y, 0.55)
 
 
 def side_wall(kind, rnd, d):
@@ -405,9 +408,12 @@ def side_wall(kind, rnd, d):
     for k in range(n):
         a, b = v0 + (v1 - v0) * k / n, v0 + (v1 - v0) * (k + 1) / n
         d.polygon(q(a + 0.12, b - 0.3, 0.6, DOOR_H), fill=B.ramp(leaf, 0.56 + rnd.uniform(-0.05, 0.05)))
+    # Iron worn bright along its upper edge, so it reads as metal at night too.
     for h in (6.5, 27.5):
-        d.polygon(q(v0 + 0.3, v1 - 2.2, h, h + 1.5), fill=B.ramp(IRON, 0.2))
-    d.polygon(q(v1 - 2.0, v1 - 0.8, 16.5, 19.0), fill=B.ramp(IRON, 0.2))
+        d.polygon(q(v0 + 0.6, v1 - 2.8, h, h + 1.2), fill=B.ramp(IRON, 0.2))
+        d.polygon(q(v0 + 0.6, v1 - 2.8, h + 1.2, h + 1.8), fill=B.ramp(LIME, 0.0))
+    d.polygon(q(v1 - 2.6, v1 - 0.6, 16.0, 19.4), fill=B.ramp(IRON, 0.2))
+    d.polygon(q(v1 - 2.2, v1 - 1.0, 17.2, 18.8), fill=B.ramp(LIME, 0.0))
     post(d, UW, VD, wood, 0.42)
     a, b = gp(UW, v0 - 1.0), gp(UW, v1 + 1.0)
     d.polygon(sc([a, b, (b[0] + 2.6, b[1] + 2.2), (a[0] + 2.6, a[1] + 2.2)]), fill=B.ramp(CREAM, 0.1))
