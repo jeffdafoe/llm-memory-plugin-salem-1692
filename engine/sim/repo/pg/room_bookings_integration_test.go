@@ -307,3 +307,42 @@ func TestIntegration_SaveWorld_RoomDatePastTheCalendar(t *testing.T) {
 		tc.undo()
 	}
 }
+
+// TestIntegration_PaidNightContinuesTheStay — a guest with a room buys the next night
+// and keeps the room at checkout (LLM-1181). The village restarts before the night is
+// given and after: it is given once, and what is saved agrees.
+func TestIntegration_PaidNightContinuesTheStay(t *testing.T) {
+	inn := newBookingInn(t)
+	var ledgerID sim.LedgerID
+	for _, when := range []string{"tonight", "the next night"} {
+		id, err := inn.offerRoom(1, 0, inn.today)
+		if err != nil {
+			t.Fatalf("buy %s: %v", when, err)
+		}
+		inn.mustDo("AcceptPay", sim.AcceptPay(bookingKeeperID, id, inn.today))
+		ledgerID = id
+	}
+	inn.save("after the purchases")
+	inn.restart()
+
+	next := inn.tomorrow()
+	checkout := time.Date(next.Year(), next.Month(), next.Day(), 11, 0, 0, 0, inn.w.Settings.Location)
+	for _, when := range []string{"first", "after the restart"} {
+		inn.mustDo("ContinuePaidStays", sim.ContinuePaidStays(checkout.Add(-time.Hour)))
+		inn.mustDo("ExpireRoomAccess", sim.ExpireRoomAccess(checkout.Add(time.Hour)))
+
+		guest := inn.w.Actors[bookingGuestID]
+		ra := guest.RoomAccess[sim.RoomAccessKey{RoomID: 2, Source: sim.AccessSourceLedger}]
+		if ra == nil || !ra.Active || !ra.ExpiresAt.Equal(checkout.AddDate(0, 0, 1)) || len(guest.RoomAccess) != 1 {
+			t.Fatalf("%s: the guest holds %+v, want bedroom_1 until %v", when, ra, checkout.AddDate(0, 0, 1))
+		}
+		if guest.Coins != 92 {
+			t.Errorf("%s: the guest has %d coins, want 92", when, guest.Coins)
+		}
+		inn.save(when)
+		if got, status := inn.savedNight(sim.OrderID(ledgerID)); !got.Equal(night(next)) || status != "delivered" {
+			t.Errorf("%s: the saved night is %v, %q; want %v, delivered", when, got, status, night(next))
+		}
+		inn.restart()
+	}
+}

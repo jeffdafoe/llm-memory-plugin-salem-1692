@@ -50,12 +50,19 @@ func paidNightFor(w *World, lodgerID ActorID, inn StructureID, checkout, now tim
 	return found
 }
 
-// deferPaidNight moves a paid night to the date an absent player's free hold now runs
-// to, with its lapse date, so the night waits for their return with the room. Left on
-// its own date it would lapse while they are away.
-func deferPaidNight(w *World, o *Order, heldUntil time.Time) {
-	o.ReadyBy = orderDateUTC(heldUntil, w.Settings.Location)
-	o.ExpiresAt = orderExpiresAt(w, o.Item, o.ReadyBy, o.CreatedAt)
+// deferPaidNights moves the night an absent player has paid for one day on, with its
+// lapse date, when the free hold moves their checkout one day on. The night then waits
+// for their return; left on its own date it would lapse while they are away. A stay
+// they have booked straight after it moves too, so that no two fall on one night.
+func deferPaidNights(w *World, lodgerID ActorID, inn StructureID, checkout, now time.Time) {
+	o := paidNightFor(w, lodgerID, inn, checkout, now)
+	if o == nil {
+		return
+	}
+	end := ComputeLodgerUntil(o.ReadyBy, o.Qty, w.Settings.LodgingCheckOutHour, w.Settings.Location)
+	deferPaidNights(w, lodgerID, inn, end, now)
+	o.ReadyBy = o.ReadyBy.AddDate(0, 0, 1)
+	o.ExpiresAt = orderExpiresAt(w, o.Item, o.ReadyBy, now)
 	if le := w.PayLedger[o.LedgerID]; le != nil {
 		le.ReadyBy = o.ReadyBy
 	}

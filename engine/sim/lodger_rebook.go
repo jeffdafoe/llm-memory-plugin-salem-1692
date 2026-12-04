@@ -146,9 +146,7 @@ func RebookLodgersDue(now time.Time) Command {
 					// become silent capacity leakage (code_review); low-volume by
 					// construction (~once per night per absent lodger).
 					newExpires := ComputeLodgerUntil(*grant.ExpiresAt, 1, checkOut, loc)
-					if o := paidNightFor(w, lodgerID, room.StructureID, *grant.ExpiresAt, now); o != nil {
-						deferPaidNight(w, o, newExpires)
-					}
+					deferPaidNights(w, lodgerID, room.StructureID, *grant.ExpiresAt, now)
 					grant.ExpiresAt = &newExpires
 					result.Holds++
 					log.Printf("sim/lodger_rebook: holding room %d for offline player %q free until %v (not billed)",

@@ -186,6 +186,30 @@ func TestPaidNightOfAnOfflinePlayer(t *testing.T) {
 	}
 }
 
+// Two single nights booked one after the other stay two nights through a hold, and a
+// booking with a gap before it keeps its own date.
+func TestPaidNightsOfAnOfflinePlayerStayApart(t *testing.T) {
+	w, lodger, _, first := bookedRebookWorld(paidStayNight(24), 1)
+	book := func(id OrderID, day int) *Order {
+		o := *first
+		o.ID, o.LedgerID, o.ReadyBy = id, LedgerID(id), paidStayNight(day)
+		o.ExpiresAt = orderExpiresAt(w, o.Item, o.ReadyBy, rebookNow)
+		w.Orders[id] = &o
+		return &o
+	}
+	second, later := book(51, 25), book(52, 28)
+	roomSweep(t, w, lodger, bookedRebookCheckout.Add(-time.Hour), false)
+	if !first.ReadyBy.Equal(paidStayNight(25)) || !second.ReadyBy.Equal(paidStayNight(26)) || !later.ReadyBy.Equal(paidStayNight(28)) {
+		t.Fatalf("nights %v, %v and %v, want the 25th, the 26th and the 28th", first.ReadyBy, second.ReadyBy, later.ReadyBy)
+	}
+	// Back for good: both are used, and the stay runs on to the 27th.
+	sweepThrough(t, w, lodger, bookedRebookCheckout.Add(time.Hour), bookedRebookCheckout.AddDate(0, 0, 2).Add(time.Hour), true)
+	if grant := paidStayGrant(lodger); first.State != OrderStateDelivered || second.State != OrderStateDelivered ||
+		!grant.ExpiresAt.Equal(bookedRebookCheckout.AddDate(0, 0, 3)) || lodger.Coins != 10 {
+		t.Errorf("orders %q and %q, room until %v, %d coins; want both used, the 27th, and 10", first.State, second.State, grant.ExpiresAt, lodger.Coins)
+	}
+}
+
 // The engine was down at checkout. The first sweep finds the stay already over and not
 // swept yet, and the paid night continues it, for a player too: the hold for an absent
 // player needs a grant that still runs.
@@ -193,10 +217,12 @@ func TestPaidNightAfterARestartPastCheckout(t *testing.T) {
 	for _, kind := range []ActorKind{KindPC, KindNPCStateful} {
 		w, lodger, _, o := bookedRebookWorld(paidStayNight(24), 1)
 		lodger.Kind = kind
+		// A free room that comes first by name: the lodger still keeps their own.
+		w.Structures["inn"].Rooms = append(w.Structures["inn"].Rooms, &Room{ID: 3, StructureID: "inn", Kind: RoomKindPrivate, Name: "bedroom_0"})
 		at := bookedRebookCheckout.Add(4 * time.Hour)
 		restartExpirePendingOrders(w, at)
 		roomSweep(t, w, lodger, at, false)
-		if grant := paidStayGrant(lodger); !grant.Active || !grant.ExpiresAt.Equal(bookedRebookCheckout.AddDate(0, 0, 1)) || o.State != OrderStateDelivered {
+		if grant := paidStayGrant(lodger); !grant.Active || !grant.ExpiresAt.Equal(bookedRebookCheckout.AddDate(0, 0, 1)) || o.State != OrderStateDelivered || len(lodger.RoomAccess) != 1 {
 			t.Errorf("%v: active=%v until %v order %q, want the room kept", kind, grant.Active, grant.ExpiresAt, o.State)
 		}
 	}
