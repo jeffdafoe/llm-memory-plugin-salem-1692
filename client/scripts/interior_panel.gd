@@ -196,19 +196,14 @@ const CARRY_SIDE := 5.0
 ## A bundle's goods (LLM-770) stand BUNDLE_STEP art px apart, in hand and on
 ## the table.
 const BUNDLE_STEP := 10.0
-## A diner with a dish in front of them dips EAT_DIP art px toward it for
-## EAT_DOWN seconds of every EAT_PERIOD — spooning, sipping. A finished meal's
-## dish shows its empty picture (EMPTY_DISH, the goods sheet's kinds) until it
-## is cleared.
-const EAT_PERIOD := 1.4
-const EAT_DOWN := 0.35
-const EAT_DIP := 1.0
 ## How far (room art px) a farmer-base sleeper's doze frame is lifted in bed so
 ## their face clears the cover (LLM-782).
 const DOZE_LIFT := 3.0
 ## Drinks a farmer-base guest at the bar holds rather than leaves on it
 ## (LLM-781).
 const BAR_DRINKS := ["ale", "small_ale", "mulled_ale"]
+## A finished meal's dish shows its empty picture (the goods sheet's kinds)
+## until it is cleared.
 const EMPTY_DISH := {"porridge": "porridge_empty", "stew": "stew_empty",
     "ale": "ale_empty", "small_ale": "ale_empty", "mulled_ale": "ale_empty",
     "fried_meat": "plate_empty", "journeycake": "plate_empty"}
@@ -296,7 +291,6 @@ var _goods_front: Node2D = null
 ## counter, under the people; `_anim_time` runs while the window is open.
 var _anims: Node2D = null
 var _anim_time := 0.0
-var _eat_time := 0.0
 ## Goods changing hands over the counter, above the goods on it — and in a
 ## room the dishes on the tables (meta "buyer" and "item").
 var _handoff: Node2D = null
@@ -650,7 +644,7 @@ func _process(delta: float) -> void:
     _retry_sheet(delta)
     if not is_stall():
         _carry_follow()
-        _eat(delta)
+        _eat()
     if is_stall():
         _wares_left -= delta
         if _wares_left <= 0.0:
@@ -664,7 +658,6 @@ func _process(delta: float) -> void:
             _flicker_left = _fire_rng.randf_range(FLICKER_STEP_MIN, FLICKER_STEP_MAX)
             _flicker = _fire_rng.randf_range(FLICKER_MIN, FLICKER_MAX)
         _fire.modulate.a = maxf(_flare * FLARE_ALPHA, _flicker)
-    # After _eat: a mender's dip is set last.
     _mend(delta)
 
 
@@ -2793,18 +2786,14 @@ func _show_empty(dish: Node2D) -> void:
             spr.texture = cell
 
 
-## Everyone with a dish in front of them eats from it: now and then a dip
-## toward it, each diner on their own beat. The rest stand as drawn.
-func _eat(delta: float) -> void:
-    _eat_time += delta
-    var eating := {}
+## Everyone with a dish in front of them stays still as drawn, except a guest
+## drinking at the bar (_drink_at_bar).
+func _eat() -> void:
     # A drink on the bar in front of its buyer (LLM-781): buyer -> dish.
     var drinks := {}
     for dish in _dishes():
-        var buyer := str(dish.get_meta("buyer"))
-        eating[buyer] = true
         if dish.has_meta("at_bar") and BAR_DRINKS.has(str(dish.get_meta("item"))):
-            drinks[buyer] = dish
+            drinks[str(dish.get_meta("buyer"))] = dish
     var in_hand := {}
     for entry in _hits:
         var holder: Node2D = entry["holder"]
@@ -2814,10 +2803,7 @@ func _eat(delta: float) -> void:
         if spr == null:
             continue
         var id := str(entry["id"])
-        if not spr.has_meta("rest_y"):
-            spr.set_meta("rest_y", spr.position.y)
-        var drinking := drinks.has(id) and _drink_at_bar(holder, spr, id)
-        if drinking:
+        if drinks.has(id) and _drink_at_bar(holder, spr, id):
             in_hand[drinks[id]] = true
         elif holder.has_meta("drinking"):
             # Done (or walked off): they stand as their place has them.
@@ -2825,11 +2811,6 @@ func _eat(delta: float) -> void:
             if not holder.has_meta("walking"):
                 var spot: Dictionary = _spot_of.get(id, {})
                 _pose(spr, str(spot.get("facing", "south")), str(spot.get("pose", "stand")))
-        var dip := 0.0
-        if eating.has(id) and not drinking:
-            var beat := float(absi(hash(id)) % 100) / 100.0 * EAT_PERIOD
-            dip = EAT_DIP if fmod(_eat_time + beat, EAT_PERIOD) < EAT_DOWN else 0.0
-        spr.position.y = float(spr.get_meta("rest_y")) + dip
     # A drink in hand is off the bar; every other dish shows (the empty once
     # it is done).
     for child in _handoff.get_children():

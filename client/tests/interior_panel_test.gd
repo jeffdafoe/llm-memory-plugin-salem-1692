@@ -2652,9 +2652,21 @@ func _test_keeper_path_and_serve_square() -> void:
     _done()
 
 
+## Whether a person's sprite keeps its height for 2 s of frames of the open
+## window (LLM-1165: diners do not bob).
+func _stays_still(id: String) -> bool:
+    var spr: AnimatedSprite2D = _panel._sprite_of(_panel._holder(id))
+    var rest := spr.position.y
+    for i in 40:
+        _panel._process(0.05)
+        if not is_instance_valid(spr) or spr.position.y != rest:
+            return false
+    return true
+
+
 ## LLM-769: with a way out from behind the bar the keeper takes a meal up off
 ## the bar, carries it out by the keeper's way to the guest's table and sets it
-## down; the guest eats (a dip now and then); when the meal is over the bowl is
+## down; the guest eats, sitting still; when the meal is over the bowl is
 ## empty and the keeper walks over, takes it and carries it back to the bar.
 func _test_tavern_keeper_walks_a_meal_to_the_table() -> void:
     _tavern_with_guest(0, true)
@@ -2690,17 +2702,7 @@ func _test_tavern_keeper_walks_a_meal_to_the_table() -> void:
     _finish_walk(keeper)
     _check("behind the bar again", keeper.position, home)
 
-    # Eating: a dip toward the bowl now and then, at rest between.
-    var spr: AnimatedSprite2D = _panel._sprite_of(_panel._holder("guest"))
-    _panel._eat(0.0)
-    var rest := float(spr.get_meta("rest_y"))
-    var seen := {}
-    for i in 28:
-        _panel._eat(0.1)
-        seen[spr.position.y - rest] = true
-    _check("the guest eats: dips and rests", seen, {0.0: true, _panel.EAT_DIP: true})
-    var keeper_spr: AnimatedSprite2D = _panel._sprite_of(keeper)
-    _check("the keeper does not", keeper_spr.position.y, float(keeper_spr.get_meta("rest_y")))
+    _check("the guest eats, sitting still", _stays_still("guest"), true)
 
     _world.apply_npc_meal_ended({"id": "guest", "item": "porridge", "structure_id": _sid})
     _check("finished: the empty bowl", (bowl.get_child(0).texture as AtlasTexture).region, StallScenes.cell_rect(2 * StallScenes.GOODS["porridge_empty"]))
@@ -2714,8 +2716,6 @@ func _test_tavern_keeper_walks_a_meal_to_the_table() -> void:
     _check("and away", [bowl.is_queued_for_deletion(), _panel._handoff_now], [true, {}])
     _finish_walk(keeper)
     _check("the keeper behind the bar", keeper.position, home)
-    _panel._eat(0.0)
-    _check("nothing to eat: the guest sits still", spr.position.y, rest)
     _world.meals = {}
     _panel.close()
     _done()
@@ -4041,14 +4041,7 @@ func _test_tavern_serves_stew_at_the_bar() -> void:
     _finish_handoff()
     _check("on the bar in front of them, staying", [good.position, good.is_queued_for_deletion(), good.has_meta("at_bar")], [_panel._cell_at(at), false, true])
     _check("the bar is free for the next", _panel._handoff_now, {})
-    var guest: Node2D = _panel._holder("guest")
-    var spr: AnimatedSprite2D = _panel._sprite_of(guest)
-    var dipped := false
-    var rest := spr.position.y
-    for i in 40:
-        _panel._eat(0.05)
-        dipped = dipped or spr.position.y != rest
-    _check("eaten there: they dip toward it", dipped, true)
+    _check("eaten there, standing still", _stays_still("guest"), true)
     _world.apply_npc_meal_ended({"id": "guest", "item": "stew", "structure_id": _sid})
     _check("the meal over: cleared from behind the bar", [good.has_meta("clearing"), bool(_panel._handoff_now.get("fetch", false))], [true, false])
     _finish_walk(keeper)
@@ -4070,18 +4063,18 @@ func _test_tavern_drink_at_the_bar() -> void:
     var good: Node2D = _panel._handoff_now["good"]
     _finish_handoff()
     _check("the ale on the bar in front of them", [good.position, good.is_queued_for_deletion()], [_panel._cell_at(at), false])
-    _panel._eat(0.01)
+    _panel._eat()
     var guest: Node2D = _panel._holder("guest")
     _check("drinking: the pose, facing the bar", _anim(guest), &"east_drink")
     _check("the tankard in hand, not on the bar", good.visible, false)
-    _check("no dip while drinking", _panel._sprite_of(guest).position.y, float(_panel._sprite_of(guest).get_meta("rest_y")))
+    _check("standing still while drinking", _stays_still("guest"), true)
     # A redraw keeps them at it.
     _toggle_pc()
     guest = _panel._holder("guest")
-    _panel._eat(0.01)
+    _panel._eat()
     _check("a redraw: still drinking", [_anim(guest), good.visible], [&"east_drink", false])
     (good.get_meta("tween") as Tween).custom_step(_panel.TABLE_SECONDS + 1.0)
-    _panel._eat(0.01)
+    _panel._eat()
     var empty := StallScenes.cell_rect(2 * StallScenes.goods_index("ale_empty"))
     _check("done: they stand, facing the bar", _anim(guest), &"east_idle")
     _check("the empty on the bar for the keeper", [good.visible, good.has_meta("clearing"), (good.get_child(0).texture as AtlasTexture).region], [true, true, empty])
@@ -4090,7 +4083,7 @@ func _test_tavern_drink_at_the_bar() -> void:
 
 
 ## LLM-781: a one-sheet pack sprite at the bar has no drinking pose: the ale
-## stays on the bar in front of them and they dip toward it, as with stew.
+## stays on the bar in front of them and they stand still, as with stew.
 func _test_tavern_pack_guest_drinks_from_the_bar() -> void:
     _clear_people()
     _panel.close()
@@ -4107,13 +4100,9 @@ func _test_tavern_pack_guest_drinks_from_the_bar() -> void:
     var guest: Node2D = _panel._holder("guest")
     var spr: AnimatedSprite2D = _panel._sprite_of(guest)
     var stood := spr.animation
-    var dipped := false
-    var rest := spr.position.y
-    for i in 40:
-        _panel._eat(0.05)
-        dipped = dipped or spr.position.y != rest
+    var still := _stays_still("guest")
     _check("no pose for a pack sprite", spr.animation, stood)
-    _check("the ale stays on the bar, and they dip toward it", [good.visible, dipped], [true, true])
+    _check("the ale stays on the bar, and they stand still", [good.visible, still], [true, true])
     _panel.close()
     _done()
 
@@ -4121,16 +4110,16 @@ func _test_tavern_pack_guest_drinks_from_the_bar() -> void:
 ## LLM-781 (code_review): reopening the window mid-drink leaves no hidden
 ## tankard and no one stuck drinking (an ale is a moment, not a meal); a stew
 ## still being eaten at the bar is laid again on the bar, marked as at the bar,
-## and its eater dips toward it.
+## and its eater stands still.
 func _test_tavern_bar_reopen() -> void:
     _tavern_with_guest(3, true)
     _panel.on_pay_resolved(_sale("keeper", "guest", "ale", "accepted", 1, true))
     _finish_handoff()
-    _panel._eat(0.01)
+    _panel._eat()
     _check("drinking before the reopen", _anim(_panel._holder("guest")), &"east_drink")
     _panel.close()
     _panel.open(_sid)
-    _panel._eat(0.01)
+    _panel._eat()
     var hidden: Array = _panel._handoff.get_children().filter(func(n): return n.has_meta("buyer") and not n.visible)
     _check("reopened mid-drink: no hidden tankard, no one drinking", [hidden.size(), _anim(_panel._holder("guest"))], [0, &"east_idle"])
 
@@ -4141,13 +4130,7 @@ func _test_tavern_bar_reopen() -> void:
     var dishes: Array = _panel._dishes()
     _check("a running bar meal is laid again on the bar", dishes.size() == 1 and (dishes[0] as Node2D).position == _panel._cell_at(Vector2(spot["serve"]["x"], spot["serve"]["y"])), true)
     _check("marked as at the bar", dishes.size() == 1 and (dishes[0] as Node2D).has_meta("at_bar"), true)
-    var spr: AnimatedSprite2D = _panel._sprite_of(_panel._holder("guest"))
-    var rest := spr.position.y
-    var dipped := false
-    for i in 40:
-        _panel._eat(0.05)
-        dipped = dipped or spr.position.y != rest
-    _check("eaten there: they dip toward it", dipped, true)
+    _check("eaten there, standing still", _stays_still("guest"), true)
     _world.meals = {}
     _panel.close()
     _done()
