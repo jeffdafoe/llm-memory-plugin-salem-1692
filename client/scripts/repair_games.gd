@@ -22,7 +22,7 @@ const PLAY_H := 56
 
 enum Result { NONE, HIT, MISS, PROGRESS, FAIL }
 
-## The game for a site: a well is timing (windlass), a signpost is setting its
+## The game for a site: a well is several games in turn (ROUNDS), a signpost is setting its
 ## arm level (plumb), a road is sawing, a crate is nailing its lid crosswise, a
 ## business is worked from a ladder kept steady, and everything else — a fence —
 ## is hammering.
@@ -32,7 +32,7 @@ static func game_kind(site_kind: String, form: String) -> String:
     if form == "crate":
         return "crosswise"
     if site_kind == "well":
-        return "windlass"
+        return "well"
     if site_kind == "road":
         return "saw"
     if site_kind == "business":
@@ -40,13 +40,24 @@ static func game_kind(site_kind: String, form: String) -> String:
     return "hammer"
 
 
+## Work that is a different game each step (LLM-1173): a well's new post is set
+## upright, its beam or roof pegged on, and its bucket wound up.
+const ROUNDS := {"well": ["post", "hammer", "winch"]}
+
+
+## The game the next step plays, `done` steps into `total`. The engine's count is a
+## live setting: with more steps than games each takes a share of them, and with fewer
+## the last games are left out.
+static func round_kind(kind: String, done: int, total: int) -> String:
+    var games: Array = ROUNDS.get(kind, [kind])
+    return games[clampi(done * games.size() / maxi(1, total), 0, games.size() - 1)]
+
+
 ## `difficulty` 0..1 is the engine's, from the player's purse (LLM-712): 0 plays
 ## easiest, 1 hardest; each game lerps its speed and margins between the two.
 static func make(kind: String, rng: RandomNumberGenerator, difficulty := 0.0) -> Game:
     var d := clampf(difficulty, 0.0, 1.0)
     match kind:
-        "windlass":
-            return Windlass.new(rng, d)
         "plumb":
             return Plumb.new(rng, d)
         "saw":
@@ -57,6 +68,10 @@ static func make(kind: String, rng: RandomNumberGenerator, difficulty := 0.0) ->
             return Ladder.new(rng, d)
         "fire":
             return Fire.new(rng, d)
+        "post":
+            return Post.new(rng, d)
+        "winch":
+            return Winch.new(rng, d)
     return Hammer.new(rng, d)
 
 
@@ -80,13 +95,17 @@ class Game:
     func release() -> void:
         holding = false
 
+    ## The press let go. Only the winch cares how long it was held.
+    func lift() -> void:
+        pass
+
     ## How far the work has gone. Only the plumb game shows it.
     func set_progress(_done: int, _total: int) -> void:
         pass
 
     ## Results the game found on its own in update() (a moment let pass, a
-    ## fall, a round worked through), for the stage to show. Only the saw and
-    ## the ladder have any.
+    ## fall, a round worked through), for the stage to show. Only the saw, the
+    ## ladder and the winch have any.
     func take_events() -> Array:
         return []
 
@@ -94,70 +113,9 @@ class Game:
     func hint() -> String:
         return ""
 
-
-## WINDLASS — a peg swings along a bar; stop it in the gold zone to seat it.
-## Each hit turns the windlass a notch. The zone narrows a little as the work
-## goes on, never below min_zone. Harder: a faster peg, a narrower zone.
-class Windlass:
-    extends Game
-    const BAR_X := 16
-    const BAR_W := 144
-    const BAR_Y := 30
-    const START_ZONE := 30
-    const MIN_ZONE := 16
-    const SPEED := 96.0  # art px per second
-    const HARD_START_ZONE := 18
-    const HARD_MIN_ZONE := 10
-    const HARD_SPEED := 170.0
-    var marker := 0.0  # 0..BAR_W
-    var dir := 1.0
-    var speed := SPEED
-    var min_zone := MIN_ZONE
-    var zone_x := 0  # zone start, 0..BAR_W - zone_w
-    var zone_w := START_ZONE
-    var notch := 0
-
-    func _init(r: RandomNumberGenerator, d := 0.0) -> void:
-        super(r, d)
-        speed = lerpf(SPEED, HARD_SPEED, d)
-        zone_w = roundi(lerpf(START_ZONE, HARD_START_ZONE, d))
-        min_zone = roundi(lerpf(MIN_ZONE, HARD_MIN_ZONE, d))
-        _place_zone()
-
-    func _place_zone() -> void:
-        zone_x = rng.randi_range(8, BAR_W - zone_w - 8)
-
-    func update(dt: float) -> void:
-        super(dt)
-        if holding:
-            return
-        marker += dir * speed * dt
-        if marker >= BAR_W:
-            marker = BAR_W
-            dir = -1.0
-        elif marker <= 0.0:
-            marker = 0.0
-            dir = 1.0
-
-    func in_zone() -> bool:
-        return marker >= zone_x and marker <= zone_x + zone_w
-
-    func press(_pos: Variant) -> Result:
-        if holding:
-            return Result.NONE
-        if not in_zone():
-            return Result.MISS
-        holding = true
-        notch += 1
-        return Result.HIT
-
-    func release() -> void:
-        super()
-        zone_w = maxi(min_zone, zone_w - 2)
-        _place_zone()
-
-    func hint() -> String:
-        return "Stop the peg in the gold"
+    ## What to do at this moment, where that changes as the game goes; else hint().
+    func prompt() -> String:
+        return hint()
 
 
 ## HAMMER — the fence's board (LLM-786). Nails rise from the board one at a
@@ -196,6 +154,8 @@ class Hammer:
     const HARD_HEAD_SLACK := 1
     const SPLIT_STRIKES := 3
     const SPLIT_TIME := 1.0
+    ## What is driven: "nail", or "peg" at a well.
+    var what := "nail"
     var driven: Array[bool] = []
     var up := -1  # the slot whose nail stands, or -1
     var up_t := 0.0
@@ -403,7 +363,16 @@ class Hammer:
         dents.clear()
 
     func hint() -> String:
-        return "Strike each nail on the head as it stands straight"
+        return "Strike each %s on the head as it stands straight" % what
+
+    func prompt() -> String:
+        if what != "peg":
+            return hint()
+        if split_left > 0.0:
+            return "The beam split. Start again"
+        if holding:
+            return "All pegged"
+        return "Tap each peg when it stands straight: %d more" % (nails_needed - nails)
 
 
 ## SAW — keep the beat (LLM-716). The blade strokes across the log on its own,
@@ -1088,3 +1057,293 @@ class Fire:
             Phase.SPENT:
                 return "The tinder is spent — strike again"
         return "Strike the steel as it crosses the flint"
+
+
+## POST — a well's new post sways in its hole (LLM-1173). Tap as it stands
+## upright and the earth is tamped in round its foot; `tamps_needed` tamps set
+## it and win the round. A tap while it leans knocks a tamp loose, and three in a
+## row bring the post down (Result.FAIL): the round starts over. Each sway goes a
+## different distance, so it cannot be counted. Harder: a faster sway, a finer
+## upright, one tamp more.
+class Post:
+    extends Game
+    const HEIGHT := 40  # art px, foot to top
+    const REACH_MIN := 6.0  # how far the top sways off upright, art px
+    const REACH_MAX := 15.0
+    const SPEED := 14.0  # art px per second the top passes upright at
+    const HARD_SPEED := 24.0
+    const TOLERANCE := 2.0  # art px either side of upright that count
+    const HARD_TOLERANCE := 1.2
+    const TAMPS := 3
+    const HARD_TAMPS := 4
+    const STILL := 0.25  # seconds a good tamp steadies it
+    const BAD_TAPS := 3
+    const DOWN_TIME := 1.2
+    var speed := SPEED
+    var tolerance := TOLERANCE
+    var tamps_needed := TAMPS
+    var tamps := 0
+    var bad := 0  # bad taps in a row
+    var clean := true  # no bad tap yet this round
+    var lean := 0.0  # how far the top is off upright, art px; + is right
+    var still_left := 0.0
+    var down_left := 0.0
+    var down_to := 1.0  # the side it fell to
+    var from := 0.0  # this sway's ends
+    var to := 0.0
+    var phase := 0.0  # 0..PI along the sway
+
+    func _init(r: RandomNumberGenerator, d := 0.0) -> void:
+        super(r, d)
+        speed = lerpf(SPEED, HARD_SPEED, d)
+        tolerance = lerpf(TOLERANCE, HARD_TOLERANCE, d)
+        tamps_needed = roundi(lerpf(TAMPS, HARD_TAMPS, d))
+        _start()
+
+    func _start() -> void:
+        from = rng.randf_range(REACH_MIN, REACH_MAX) * (-1.0 if rng.randf() < 0.5 else 1.0)
+        lean = from
+        _next_sway()
+
+    func _next_sway() -> void:
+        to = -signf(from) * rng.randf_range(REACH_MIN, REACH_MAX)
+        phase = 0.0
+
+    ## How fast the phase turns so the top passes upright at `speed`, wherever
+    ## upright falls in this sway.
+    func _rate() -> float:
+        var half := absf(from - to) / 2.0
+        var c := (from + to) / (from - to)
+        return speed / (half * maxf(sqrt(1.0 - c * c), 0.3))
+
+    func update(dt: float) -> void:
+        super(dt)
+        if holding:
+            return
+        if down_left > 0.0:
+            down_left -= dt
+            if down_left <= 0.0:
+                down_left = 0.0
+                _start()
+            return
+        if still_left > 0.0:
+            still_left = maxf(0.0, still_left - dt)
+            return
+        phase += dt * _rate()
+        if phase >= PI:
+            from = to
+            _next_sway()
+        lean = (from + to) / 2.0 + (from - to) / 2.0 * cos(phase)
+
+    func is_upright() -> bool:
+        return down_left == 0.0 and absf(lean) <= tolerance
+
+    func press(_pos: Variant) -> Result:
+        if holding or down_left > 0.0 or still_left > 0.0:
+            return Result.NONE
+        if is_upright():
+            bad = 0
+            tamps += 1
+            if tamps < tamps_needed:
+                still_left = STILL
+                return Result.PROGRESS
+            holding = true
+            lean = 0.0
+            return Result.HIT
+        clean = false
+        tamps = maxi(0, tamps - 1)
+        bad += 1
+        if bad < BAD_TAPS:
+            return Result.MISS
+        bad = 0
+        tamps = 0
+        down_to = signf(lean)
+        down_left = DOWN_TIME
+        return Result.FAIL
+
+    func release() -> void:
+        super()
+        tamps = 0
+        bad = 0
+        clean = true
+        still_left = 0.0
+        _start()
+
+    func hint() -> String:
+        return "Tap when the post stands straight up"
+
+    func prompt() -> String:
+        if down_left > 0.0:
+            return "It fell. Start again"
+        var left := tamps_needed - tamps
+        if holding or left <= 0:
+            return "The post is set"
+        return "%s: %d more" % [hint(), left]
+
+
+## WINCH — winding a well's bucket up past the tree roots that have grown into its shaft
+## (LLM-1173). Hold to wind it up: the bucket swings, wider the longer it is wound.
+## Let go and the swing dies down. So wait for it to calm, wind past a root, and wait
+## again, or risk two at once; the longer a root, the calmer the bucket must be. A
+## knock on a root spills some of the water, and an empty bucket drops back
+## (Result.FAIL): the round starts over in a new shaft. Harder: the swing grows faster
+## and dies down slower, and the roots are longer.
+class Winch:
+    extends Game
+    # All in art px. The bucket's place is the middle of its body.
+    const RISE := 80.0  # from the water to the rim
+    const WIND := 18.0  # px a second
+    const HALF_W := 34.0  # the shaft's half width
+    const PAIL := 5.0  # the bucket's half width
+    const CLEAR := 6.5  # nearer a root than this up or down, it can knock it
+    const PERIOD := 2.0  # seconds the swing takes, there and back
+    const CALM := 1.0  # how far off the middle it swings at its calmest
+    const WIDE := 23.0  # and at its widest
+    const START_SWING := 14.0  # at the start, and after a knock
+    const GROW := 8.0  # px wider a second of winding makes it
+    const HARD_GROW := 10.0
+    const SETTLE := 0.4  # seconds still that take most of the swing off
+    const HARD_SETTLE := 0.45
+    const REACH_MIN := 18.0  # how far the roots stick out
+    const REACH_MAX := 22.0
+    const HARD_REACH := 1.0  # longer by this
+    const ROOTS := 4
+    const FIRST := 15.0  # the lowest root and the highest
+    const LAST := 61.0
+    # How many ways a root is drawn: the lower roots, then the upper TOP_ROOTS, which
+    # have to stay under the grass (tools/repair-art/wells.py ROOT_LOOKS).
+    const LOOKS := 6
+    const TOP_LOOKS := 6
+    const TOP_ROOTS := 2
+    const WATER := 3  # knocks that empty the bucket
+    const STUN := 0.35  # seconds after a knock before it can be wound again
+    const DROP_TIME := 1.2
+    const STEP := 1.0 / 60.0
+    # A stalled frame is never charged whole: the bucket would pass through roots.
+    const MAX_STEP := 0.1
+    var grow := GROW
+    var settle := SETTLE
+    var longer := 0.0
+    var swing := START_SWING  # how far off the middle the bucket swings now
+    ## The roots: {at: px up the shaft, side: -1 left or 1 right, reach: how far it
+    ## sticks out, look: how it is drawn, no two alike}.
+    var roots: Array = []
+    var up := 0.0  # how far up the bucket is, 0..RISE
+    var phase := 0.0
+    var held := false
+    var water := WATER
+    var stun := 0.0
+    var drop_left := 0.0
+    var dropped_from := 0.0
+    var _events: Array = []
+
+    func _init(r: RandomNumberGenerator, d := 0.0) -> void:
+        super(r, d)
+        grow = lerpf(GROW, HARD_GROW, d)
+        settle = lerpf(SETTLE, HARD_SETTLE, d)
+        longer = lerpf(0.0, HARD_REACH, d)
+        _start()
+
+    func _start() -> void:
+        up = 0.0
+        water = WATER
+        swing = START_SWING
+        phase = rng.randf_range(0.0, TAU)
+        roots.clear()
+        var side := -1 if rng.randf() < 0.5 else 1
+        var looks := range(LOOKS)
+        var top_looks := range(LOOKS, LOOKS + TOP_LOOKS)
+        for i in ROOTS:
+            var from: Array = top_looks if i >= ROOTS - TOP_ROOTS else looks
+            roots.append({
+                "at": lerpf(FIRST, LAST, float(i) / (ROOTS - 1)), "side": side,
+                "reach": roundf(rng.randf_range(REACH_MIN, REACH_MAX) + longer),
+                "look": from.pop_at(rng.randi_range(0, from.size() - 1)),
+            })
+            # Never three in a row on one side.
+            if rng.randf() < 0.4 or (i > 0 and roots[i - 1]["side"] == side):
+                side = -side
+
+    ## How far off the middle the bucket hangs; it steadies as it reaches the rim.
+    func offset() -> float:
+        return swing * clampf((RISE - up) / 6.0, 0.0, 1.0) * sin(phase)
+
+    func winding() -> bool:
+        return held and stun == 0.0 and drop_left == 0.0 and not holding
+
+    func update(dt: float) -> void:
+        super(dt)
+        if holding:
+            return
+        var left := minf(dt, MAX_STEP)
+        while left > 0.0 and not holding:
+            _advance(minf(left, STEP))
+            left -= STEP
+
+    func _advance(dt: float) -> void:
+        phase = fmod(phase + dt * TAU / PERIOD, TAU)
+        if drop_left > 0.0:
+            drop_left = maxf(0.0, drop_left - dt)
+            return
+        stun = maxf(0.0, stun - dt)
+        if not winding():
+            swing = CALM + (swing - CALM) * exp(-dt / settle)
+        else:
+            swing = minf(WIDE, swing + grow * dt)
+            up += WIND * dt
+            if up >= RISE:
+                up = RISE
+                holding = true
+                _events.append(Result.HIT)
+                return
+        for s in roots:
+            if absf(up - s["at"]) < CLEAR and s["side"] * offset() > HALF_W - s["reach"] - PAIL:
+                _knock(s)
+                return
+
+    ## The bucket is thrown back below the root, so one never gets past by knocking,
+    ## and swings away hard: it has to be steadied again.
+    func _knock(s: Dictionary) -> void:
+        up = maxf(0.0, s["at"] - CLEAR - 1.0)
+        swing = maxf(swing, START_SWING)
+        if s["side"] * cos(phase) > 0.0:
+            phase = fposmod(PI - phase, TAU)
+        held = false
+        stun = STUN
+        water -= 1
+        if water > 0:
+            _events.append(Result.MISS)
+            return
+        dropped_from = up
+        drop_left = DROP_TIME
+        _start()
+        _events.append(Result.FAIL)
+
+    func press(_pos: Variant) -> Result:
+        held = true
+        return Result.NONE
+
+    func lift() -> void:
+        held = false
+
+    func take_events() -> Array:
+        var out := _events
+        _events = []
+        return out
+
+    func release() -> void:
+        super()
+        held = false
+        stun = 0.0
+        drop_left = 0.0
+        _start()
+
+    func hint() -> String:
+        return "Hold to wind. Let go to steady the bucket"
+
+    func prompt() -> String:
+        if holding:
+            return "The bucket is up"
+        if drop_left > 0.0:
+            return "The bucket is empty. Start again"
+        return hint()

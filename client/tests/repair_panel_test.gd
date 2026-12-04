@@ -24,7 +24,19 @@ var PanelScript: GDScript = null
 const TESTS := [
     "_test_title_font_is_the_shipped_pixel_font",
     "_test_game_kind",
-    "_test_windlass_hits_only_in_the_zone_and_holds",
+    "_test_well_plays_a_game_a_step",
+    "_test_post_is_tamped_in_upright",
+    "_test_post_falls_after_three_bad_taps",
+    "_test_winch_swings_wide_wound_and_calm_still",
+    "_test_winch_calm_bucket_is_safe_anywhere",
+    "_test_winch_knock_spills_and_empties",
+    "_test_winch_roots",
+    "_test_well_stage_changes_game",
+    "_test_winch_is_held_by_mouse_and_key",
+    "_test_well_without_pictures_plays_the_hammer",
+    "_test_early_step_is_sent_again_once",
+    "_test_winch_key_up_reaches_the_game",
+    "_test_roofed_well_is_told_by_its_art",
     "_test_hammer_hits_the_standing_nail",
     "_test_hammer_splits_the_board",
     "_test_saw_keeps_the_beat",
@@ -59,6 +71,7 @@ const TESTS := [
     "_test_panel_uses_the_closeup_else_village_sprites",
     "_test_hammer_swings_down_onto_the_nail",
     "_test_hammer_stage_split_and_bend",
+    "_test_hammer_stays_between_nails",
     "_test_beats_for",
     "_test_staged_strips_match_their_beats",
     "_test_staged_layers_compose",
@@ -81,10 +94,14 @@ const _ART_PIECES := [
     "crate-broken", "crate-mended", "sign-broken", "sign-mended",
     "sign-base", "sign-arm", "sign-loose", "sign-brace", "stake", "bob",
     "road-ground", "road-trunk", "road-face", "road-round", "road-brush",
-    "plank", "nail", "nail-driven", "hammer", "bar", "peg", "wheel",
+    "plank", "nail", "nail-driven", "hammer",
     "log-back", "log-face", "saw", "saw-bend",
     "fence-states", "fence-between", "fence-in", "fence-out",
-    "well-states", "well-between", "well-in", "well-out",
+    "well-states", "well-between", "well-in", "well-out", "well-winch",
+    "well-roofed-broken", "well-roofed-mended", "well-roofed-winch",
+    "well-roofed-states", "well-roofed-between", "well-roofed-in", "well-roofed-out",
+    "well-beam", "well-peg", "well-peg-driven",
+    "winch-crank", "winch-cut", "winch-ground", "winch-pail", "winch-root",
     "shop-states", "shop-between", "shop-in", "shop-out",
     "crate-states", "crate-between", "crate-in", "crate-out",
 ]
@@ -175,7 +192,7 @@ func _test_title_font_is_the_shipped_pixel_font() -> void:
 
 
 func _test_game_kind() -> void:
-    _check("well → windlass", Games.game_kind("well", ""), "windlass")
+    _check("well → the well's games", Games.game_kind("well", ""), "well")
     _check("signpost → plumb", Games.game_kind("minor", "signpost"), "plumb")
     _check("road → saw", Games.game_kind("road", ""), "saw")
     _check("business → ladder", Games.game_kind("business", ""), "ladder")
@@ -424,32 +441,340 @@ func _test_ladder_stage() -> void:
     _done()
 
 
-func _test_windlass_hits_only_in_the_zone_and_holds() -> void:
-    var g = Games.make("windlass", _rng())
-    g.zone_x = 60
-    g.marker = 10.0
-    _check("outside the zone misses", g.press(null), Games.Result.MISS)
-    _check("a miss does not hold", g.holding, false)
-    g.marker = 70.0
-    _check("inside the zone hits", g.press(null), Games.Result.HIT)
-    _check("a hit holds", g.holding, true)
-    _check("the windlass turns a notch", g.notch, 1)
-    _check("held: input ignored", g.press(null), Games.Result.NONE)
-    var before: float = g.marker
-    g.update(0.5)
-    _check("held: the peg stops", g.marker, before)
-    var w0: int = g.zone_w
-    g.release()
-    _check("released", g.holding, false)
-    _check("the zone narrows", g.zone_w, w0 - 2)
-    for i in 20:
-        g.release()
-    _check("never below the floor", g.zone_w, g.MIN_ZONE)
+## LLM-1173: each step of a well is a different game; with more steps than games (the
+## engine's count is a live setting) each game takes a share.
+func _test_well_plays_a_game_a_step() -> void:
+    var got := []
+    for done in 3:
+        got.append(Games.round_kind("well", done, 3))
+    _check("three steps, three games", got, ["post", "hammer", "winch"])
+    got = []
+    for done in 10:
+        got.append(Games.round_kind("well", done, 10))
+    _check("ten steps share them", got, ["post", "post", "post", "post", "hammer", "hammer", "hammer", "winch", "winch", "winch"])
+    _check("past the end is the last game", Games.round_kind("well", 3, 3), "winch")
+    _check("fewer steps leave out the last games", [Games.round_kind("well", 0, 1), Games.round_kind("well", 0, 2), Games.round_kind("well", 1, 2)], ["post", "post", "hammer"])
+    _check("other work is one game", [Games.round_kind("saw", 0, 5), Games.round_kind("saw", 4, 5)], ["saw", "saw"])
     _done()
 
 
-## LLM-786: only the head of a nail standing true drives it; a leaning nail or
-## a glancing blow on its shank bends it, a tap off every nail dents the board.
+func _test_post_is_tamped_in_upright() -> void:
+    var g = Games.make("post", _rng())
+    for i in g.tamps_needed - 1:
+        g.lean = 0.0
+        g.still_left = 0.0
+        _check("upright tamps it", g.press(null), Games.Result.PROGRESS)
+    _check("a good tamp steadies it: no second tap at once", g.press(null), Games.Result.NONE)
+    g.still_left = 0.0
+    g.lean = g.tolerance + 1.0
+    _check("leaning is a miss", g.press(null), Games.Result.MISS)
+    _check("and knocks a tamp loose", g.tamps, g.tamps_needed - 2)
+    for i in 2:
+        g.still_left = 0.0
+        g.lean = 0.0
+        g.press(null)
+    _check("the last tamp wins the round", g.holding, true)
+    _check("not perfect after a bad tap", g.clean, false)
+    _done()
+
+
+func _test_post_falls_after_three_bad_taps() -> void:
+    var g = Games.make("post", _rng())
+    g.tamps = 2
+    var got := []
+    for i in 3:
+        g.lean = 10.0
+        got.append(g.press(null))
+    _check("the third bad tap in a row fells it", got, [Games.Result.MISS, Games.Result.MISS, Games.Result.FAIL])
+    _check("its tamps are lost", g.tamps, 0)
+    _check("down, it takes no taps", g.press(null), Games.Result.NONE)
+    g.update(g.DOWN_TIME + 0.01)
+    _check("then it stands again", g.down_left, 0.0)
+    # It sways through upright, each way, within its reach.
+    var most := 0.0
+    var crossings := 0
+    var last: float = g.lean
+    for i in 1200:
+        g.update(1.0 / 60.0)
+        most = maxf(most, absf(g.lean))
+        if signf(g.lean) != signf(last):
+            crossings += 1
+        last = g.lean
+    _check("it sways through upright", crossings > 5, true)
+    _check("within its reach", most <= g.REACH_MAX + 0.01, true)
+    _done()
+
+
+## A winch with no roots, for the swing alone.
+func _bare_winch(d := 0.0):
+    var g = Games.make("winch", _rng(), d)
+    g.roots.clear()
+    return g
+
+
+func _test_winch_swings_wide_wound_and_calm_still() -> void:
+    var g = _bare_winch()
+    g.swing = 2.0
+    g.press(null)
+    g.update(0.1)
+    for i in 9:
+        g.update(0.1)
+    _check("wound, it climbs", absf(g.up - g.WIND) < 0.5, true)
+    _check("and swings wider", absf(g.swing - (2.0 + g.GROW)) < 0.2, true)
+    g.lift()
+    var up: float = g.up
+    for i in 20:
+        g.update(0.1)
+    _check("let go, it stays where it is", g.up, up)
+    _check("and calms", g.swing < g.CALM + 0.3, true)
+    g.press(null)
+    for i in 60:
+        g.update(0.1)
+    _check("at the rim the round is won", [g.holding, g.take_events()], [true, [Games.Result.HIT]])
+    # A stalled frame is not charged whole.
+    var h = _bare_winch()
+    h.press(null)
+    h.update(5.0)
+    _check("a stalled frame moves it no more than a short one", h.up <= h.WIND * h.MAX_STEP + 0.01, true)
+    _done()
+
+
+## Jeff's rule: a bucket that has calmed can wait anywhere, even right under a root, at
+## any difficulty.
+func _test_winch_calm_bucket_is_safe_anywhere() -> void:
+    for d in [0.0, 1.0]:
+        var g = Games.make("winch", _rng(), d)
+        var longest: float = g.REACH_MAX + g.HARD_REACH
+        _check("the longest root leaves a calm bucket room", g.HALF_W - longest - g.PAIL > g.CALM, true)
+        for s in g.roots:
+            g.swing = g.CALM
+            g.up = s["at"]
+            for i in 240:
+                g.update(1.0 / 60.0)
+            _check("calm beside a root: no knock", g.take_events(), [])
+    _done()
+
+
+func _test_winch_knock_spills_and_empties() -> void:
+    var g = Games.make("winch", _rng())
+    var got := []
+    var below := true
+    for i in g.WATER:
+        var s: Dictionary = g.roots[2]
+        g.stun = 0.0
+        g.up = s["at"] + 3.0
+        g.swing = g.WIDE
+        g.phase = s["side"] * PI / 2.0
+        g.held = true
+        g.update(1.0 / 60.0)
+        got.append_array(g.take_events())
+        if i < g.WATER - 1:
+            below = below and g.up < s["at"] - g.CLEAR
+            _check("a knock lets go of the crank", g.held, false)
+    _check("each knock spills, the last empties it", got, [Games.Result.MISS, Games.Result.MISS, Games.Result.FAIL])
+    _check("it is thrown back below the root", below, true)
+    _check("empty, it starts over full at the water", [g.up, g.water, g.drop_left > 0.0], [0.0, g.WATER, true])
+    g.press(null)
+    g.update(0.1)
+    _check("it cannot be wound while it drops", g.up, 0.0)
+    _done()
+
+
+func _test_winch_roots() -> void:
+    var r := _rng()
+    var ok := true
+    for i in 200:
+        var g = Games.make("winch", r, i / 199.0)
+        var looks := {}
+        for k in g.roots.size():
+            var s: Dictionary = g.roots[k]
+            looks[s["look"]] = true
+            var upper: bool = k >= g.ROOTS - g.TOP_ROOTS
+            ok = ok and (s["look"] >= g.LOOKS) == upper
+            if k >= 2:
+                ok = ok and not (s["side"] == g.roots[k - 1]["side"] and s["side"] == g.roots[k - 2]["side"])
+        ok = ok and looks.size() == g.ROOTS
+    _check("no two roots alike, upper looks on top, never three on one side", ok, true)
+    var roots := StageScript.art("winch-root")
+    var frames: int = (Games.Winch.LOOKS + Games.Winch.TOP_LOOKS) * 2
+    _check("the art has every look, from both sides", roots.get_size() if roots != null else Vector2.ZERO, Vector2(StageScript.WINCH_ROOT.x * frames, StageScript.WINCH_ROOT.y))
+    var crank := StageScript.art("winch-crank")
+    _check("and every turn of the crank", crank.get_size() if crank != null else Vector2.ZERO, Vector2(StageScript.WINCH_CRANK_SIZE.x * StageScript.WINCH_FRAMES, StageScript.WINCH_CRANK_SIZE.y))
+    _done()
+
+
+## A well's stage on step `done` of 3, playing.
+func _well_stage(done: int, key := "well") -> Control:
+    var stage := Control.new()
+    stage.set_script(StageScript)
+    root.add_child(stage)
+    var layers: Dictionary = StageScript.closeup_layers(key)
+    stage.setup("Mend the Well", "well", layers["broken"], layers["sound"], 3, done, key)
+    stage.start_game()
+    return stage
+
+
+func _test_well_stage_changes_game() -> void:
+    var stage := _well_stage(0)
+    _check("the first step sets the post", [stage.game_kind, stage.title], ["post", "Set the New Post"])
+    _check("the wreck is cleared first", [stage._beat_queue, stage.game.still_left > 0.0], [[0] as Array[int], true])
+    stage._process(StageScript.BEAT_TIME + 0.01)
+    _check("then the post sways in its place", stage._beats_shown, StageScript.POST_BEAT)
+    var first = stage.game
+    stage.set_progress(1)
+    _check("the next round is another game", stage.changes_game(), true)
+    _check("the post is the next beat's piece", stage._beat_queue, [1] as Array[int])
+    stage.release_round()
+    _check("pegs, not nails, in a new game", [stage.game_kind, stage.game.what, stage.game != first, stage.title], ["hammer", "peg", true, "Peg the Beam"])
+    stage.set_progress(2)
+    stage.release_round()
+    _check("then the bucket", [stage.game_kind, stage.title], ["winch", "Wind the Bucket Up"])
+    _check("the well is whole while the pieces fly in", stage._well_open(), false)
+    # Nothing can be wound or spilled before there is a bucket to see.
+    stage.press_key()
+    var phase: float = stage.game.phase
+    stage._process(0.3)
+    _check("held through it, nothing moves", [stage.game.held, stage.game.up, stage.game.phase, stage.game.water], [false, 0.0, phase, stage.game.WATER])
+    _check("and the press holds nothing", stage._held_by, "")
+    for i in 12:
+        stage._process(0.25)
+    _check("and cut open to wind", stage._well_open(), true)
+    stage.queue_free()
+    var roofed := _well_stage(1, "well-roofed")
+    _check("a roofed well's roof is pegged", roofed.title, "Peg the Roof")
+    roofed.queue_free()
+    _done()
+
+
+func _test_winch_is_held_by_mouse_and_key() -> void:
+    var stage := _well_stage(2)
+    var e := InputEventMouseButton.new()
+    e.button_index = MOUSE_BUTTON_LEFT
+    e.pressed = true
+    stage._gui_input(e)
+    _check("pressed, it winds", stage.game.held, true)
+    e.pressed = false
+    stage._gui_input(e)
+    _check("let go, it stops", stage.game.held, false)
+    stage.press_key()
+    _check("a key winds too", stage.game.held, true)
+    stage.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+    _check("a window that loses focus lets go", stage.game.held, false)
+    # Only what started the hold ends it.
+    e.pressed = true
+    stage._gui_input(e)
+    stage.press_key()
+    stage.lift("key")
+    _check("a key let go does not end the mouse's hold", stage.game.held, true)
+    e.pressed = false
+    stage._gui_input(e)
+    _check("the mouse does", stage.game.held, false)
+    stage.press_key()
+    stage._gui_input(e)
+    _check("nor the mouse a key's", stage.game.held, true)
+    # Put down with the key still held: its release never comes.
+    stage.start_game()
+    e.pressed = true
+    stage._gui_input(e)
+    e.pressed = false
+    stage._gui_input(e)
+    _check("a new game starts with nothing held", stage.game.held, false)
+    stage.queue_free()
+    _done()
+
+
+## With no close-up there is nothing to play the well's own games on.
+func _test_well_without_pictures_plays_the_hammer() -> void:
+    var stage := Control.new()
+    stage.set_script(StageScript)
+    root.add_child(stage)
+    var layers := [{"tex": _tex(32, 32), "pos": Vector2(-16, -27)}]
+    for done in 3:
+        stage.setup("Mend the Well", "well", layers, layers, 3, done)
+        stage.start_game()
+        _check("step %d" % done, [stage.game_kind, stage.game.what, stage.title], ["hammer", "nail", "Mend the Well"])
+    stage.queue_free()
+    _done()
+
+
+## A well's next game starts before the engine's step gap is over, so its win may come
+## too soon: the step is sent again, and counts once.
+func _test_early_step_is_sent_again_once() -> void:
+    var sent := []
+    var p := _live_panel(sent)
+    p.show_offer({"object_id": "w1", "site_kind": "well", "form": "", "steps": 3, "steps_done": 0, "step_gap_ms": 4000, "bounty": 12, "chest_can_pay": true, "yours": true})
+    p._on_repair_pressed()
+    var first = p.stage.game
+    first.holding = true
+    p._on_round_won(false)
+    p._on_step_response(0, 200, PackedStringArray(), JSON.stringify({"steps_done": 1, "done": false}).to_utf8_buffer())
+    p._round_won_at = Time.get_ticks_msec() - p.GAME_CHANGE_MS + 200
+    p._process(0.0)
+    _check("the next game waits for the picture to mend", p.stage.game == first, true)
+    p._round_won_at = Time.get_ticks_msec() - p.GAME_CHANGE_MS
+    p._process(0.0)
+    var second = p.stage.game
+    _check("then starts, before the step gap is over", [second != first, p.stage.game_kind], [true, "hammer"])
+    second.holding = true
+    p._on_round_won(false)
+    p._on_step_response(0, 429, PackedStringArray(), PackedByteArray())
+    _check("refused as too soon: the round still stands", [p.stage.steps_done, p.stage.game == second], [1, true])
+    p._retry_step(p._token)
+    _check("sent again", sent.count("step"), 3)
+    p._on_step_response(0, 200, PackedStringArray(), JSON.stringify({"steps_done": 2, "done": false}).to_utf8_buffer())
+    p._retry_step(p._token)
+    _check("answered, it is not sent a third time", [sent.count("step"), p.stage.steps_done], [3, 2])
+    p._round_won_at = Time.get_ticks_msec() - p.GAME_CHANGE_MS
+    p._process(0.0)
+    var third = p.stage.game
+    _check("the last game starts", p.stage.game_kind, "winch")
+    p._process(0.0)
+    _check("once", p.stage.game == third, true)
+    _free_panel(p)
+    _done()
+
+
+## The key's release goes through the panel.
+func _test_winch_key_up_reaches_the_game() -> void:
+    var p := _live_panel([])
+    p.show_offer({"object_id": "w1", "site_kind": "well", "form": "", "steps": 3, "steps_done": 2, "bounty": 12, "chest_can_pay": true, "yours": true})
+    p._on_repair_pressed()
+    var e := InputEventKey.new()
+    e.keycode = KEY_SPACE
+    e.pressed = true
+    p._unhandled_input(e)
+    _check("space down winds", p.stage.game.held, true)
+    var enter := InputEventKey.new()
+    enter.keycode = KEY_ENTER
+    for down in [true, false]:
+        enter.pressed = down
+        p._unhandled_input(enter)
+    _check("another key pressed and let go does not stop it", p.stage.game.held, true)
+    e.pressed = false
+    p._unhandled_input(e)
+    _check("space up stops", p.stage.game.held, false)
+    _free_panel(p)
+    _done()
+
+
+func _test_roofed_well_is_told_by_its_art() -> void:
+    var w := _fake_world()
+    var catalog := root.get_node("Catalog")
+    for key in ["well-bucket", "well-roofed"]:
+        catalog.assets["test-" + key] = {"states": [{"state": "default", "sheet": "res://assets/trees/%s.png" % key}]}
+        var n := Node2D.new()
+        n.set_meta("asset_id", "test-" + key)
+        w.add_child(n)
+        w.placed_objects[key] = n
+    _check("the open well is not", PanelScript.is_roofed_well(w, "well-bucket"), false)
+    _check("the roofed well is", PanelScript.is_roofed_well(w, "well-roofed"), true)
+    _check("nor is anything unknown", [PanelScript.is_roofed_well(w, "gone"), PanelScript.is_roofed_well(null, "well-roofed")], [false, false])
+    for key in ["well-bucket", "well-roofed"]:
+        catalog.assets.erase("test-" + key)
+    w.free()
+    _done()
+
+
 func _test_hammer_hits_the_standing_nail() -> void:
     var g = Games.make("hammer", _rng())
     _check("a tap outside the play area does nothing", g.press(Vector2(40, -20)), Games.Result.NONE)
@@ -629,20 +954,15 @@ func _test_plumb_straightens_with_the_work() -> void:
 ## Difficulty 0 plays as before; 1 plays every game at its hardest; past 1 is
 ## clamped.
 func _test_difficulty_hardens_every_game() -> void:
-    var w0 = Games.make("windlass", _rng(), 0.0)
-    var w1 = Games.make("windlass", _rng(), 1.0)
-    _check("windlass easy: speed", w0.speed, Games.Windlass.SPEED)
-    _check("windlass easy: zone", w0.zone_w, Games.Windlass.START_ZONE)
-    _check("windlass easy: floor", w0.min_zone, Games.Windlass.MIN_ZONE)
-    _check("windlass hard: speed", w1.speed, Games.Windlass.HARD_SPEED)
-    _check("windlass hard: zone", w1.zone_w, Games.Windlass.HARD_START_ZONE)
-    _check("windlass hard: floor", w1.min_zone, Games.Windlass.HARD_MIN_ZONE)
-    for i in 20:
-        w1.release()
-    _check("windlass hard: narrows to its own floor", w1.zone_w, Games.Windlass.HARD_MIN_ZONE)
-    var wh = Games.make("windlass", _rng(), 0.5)
-    _check("windlass half: between", wh.speed > w0.speed and wh.speed < w1.speed, true)
-    _check("past 1 is clamped", Games.make("windlass", _rng(), 5.0).speed, Games.Windlass.HARD_SPEED)
+    var t0 = Games.make("post", _rng(), 0.0)
+    var t1 = Games.make("post", _rng(), 1.0)
+    _check("post easy: speed, upright, tamps", [t0.speed, t0.tolerance, t0.tamps_needed], [Games.Post.SPEED, Games.Post.TOLERANCE, Games.Post.TAMPS])
+    _check("post hard: speed, upright, tamps", [t1.speed, t1.tolerance, t1.tamps_needed], [Games.Post.HARD_SPEED, Games.Post.HARD_TOLERANCE, Games.Post.HARD_TAMPS])
+    _check("past 1 is clamped", Games.make("post", _rng(), 5.0).speed, Games.Post.HARD_SPEED)
+    var w0 = Games.make("winch", _rng(), 0.0)
+    var w1 = Games.make("winch", _rng(), 1.0)
+    _check("winch easy: swing grows, dies", [w0.grow, w0.settle, w0.longer], [Games.Winch.GROW, Games.Winch.SETTLE, 0.0])
+    _check("winch hard: swing grows, dies, roots", [w1.grow, w1.settle, w1.longer], [Games.Winch.HARD_GROW, Games.Winch.HARD_SETTLE, Games.Winch.HARD_REACH])
 
     var h0 = Games.make("hammer", _rng(), 0.0)
     var h1 = Games.make("hammer", _rng(), 1.0)
@@ -987,7 +1307,7 @@ func _test_stage_round_signal() -> void:
     root.add_child(stage)
     var broken := [{"tex": _tex(32, 32), "pos": Vector2(-16, -27)}]
     var sound := [{"tex": _tex(32, 32), "pos": Vector2(-16, -27)}]
-    stage.setup("Mend the Well", "windlass", broken, sound, 3, 1)
+    stage.setup("Straighten the Signpost", "plumb", broken, sound, 3, 1)
     _check("the stage takes room", stage.custom_minimum_size.x > 0.0 and stage.custom_minimum_size.y > 0.0, true)
     _check("a whole pixel scale", stage.k >= 1, true)
     var wins := []
@@ -996,8 +1316,7 @@ func _test_stage_round_signal() -> void:
     _check("no game yet: nothing", wins.size(), 0)
     stage.start_game()
     var g = stage.game
-    g.zone_x = 40
-    g.marker = g.zone_x + g.zone_w / 2.0
+    g.angle = 0.0
     stage.press_key()
     _check("a won round signals once", wins.size(), 1)
     _check("dead centre is perfect", wins[0] if wins.size() > 0 else false, true)
@@ -1055,6 +1374,7 @@ func _test_site_key() -> void:
     _check("a crate lid", StageScript.site_key("minor", "crate"), "crate")
     _check("a signpost", StageScript.site_key("minor", "signpost"), "sign")
     _check("a well", StageScript.site_key("well", ""), "well")
+    _check("the roofed well", StageScript.site_key("well", "", true), "well-roofed")
     _check("a business", StageScript.site_key("business", ""), "shop")
     _check("a road", StageScript.site_key("road", ""), "road")
     _check("the form wins over the kind", StageScript.site_key("well", "fence"), "fence")
@@ -1066,15 +1386,13 @@ func _test_site_key() -> void:
 func _test_closeup_art_is_all_there() -> void:
     for piece in _ART_PIECES:
         _check("piece %s loads" % piece, StageScript.art(piece) != null, true)
-    for key in ["fence", "well", "shop", "crate", "sign"]:
+    for key in ["fence", "well", "well-roofed", "shop", "crate", "sign"]:
         var b := StageScript.art(key + "-broken")
         var m := StageScript.art(key + "-mended")
         if b == null or m == null:
             continue
         _check("%s pictures are 176 wide" % key, b.get_size().x, 176.0)
         _check("%s broken and mended match in size" % key, b.get_size(), m.get_size())
-    var wheel := StageScript.art("wheel")
-    _check("the wheel is eight 23 px turns", wheel.get_size() if wheel != null else Vector2.ZERO, Vector2(184, 23))
     var hammer := StageScript.art("hammer")
     _check("the hammer is its swing, level to fully raised",
         hammer.get_size() if hammer != null else Vector2.ZERO,
@@ -1210,6 +1528,36 @@ func _test_hammer_swings_down_onto_the_nail() -> void:
     _check("nothing splits before the hammer lands", said.call().has("Split!"), false)
     stage._process(StageScript.SWING_DOWN + 0.01)
     _check("it splits when it lands", said.call().has("Split!"), true)
+    stage.queue_free()
+    _done()
+
+
+## LLM-1173: between nails the hammer stays where it last struck — it once jumped to
+## the first slot — and moves along to the next nail once that stands.
+func _test_hammer_stays_between_nails() -> void:
+    var stage := Control.new()
+    stage.set_script(StageScript)
+    root.add_child(stage)
+    var layers: Dictionary = StageScript.closeup_layers("fence")
+    stage.setup("Mend the Fence", "hammer", layers["broken"], layers["sound"], 5, 0, "fence")
+    stage.start_game()
+    var g = stage.game
+    g._raise()
+    g.up = 4
+    g.up_t = g.true_from() + 0.01
+    stage.press_key()
+    _check("it swings at the nail struck", stage._hammer_x, float(g.slot_x(4)))
+    stage._process(StageScript.SWING_DOWN + StageScript.SWING_HOLD + StageScript.SWING_UP)
+    g.up = -1
+    g.wait = 9.0
+    stage._process(0.1)
+    _check("with no nail standing it stays there", stage._hammer_x, float(g.slot_x(4)))
+    g._raise()
+    g.up = 1
+    stage._process(0.05)
+    _check("it moves toward the next nail", stage._hammer_x < g.slot_x(4) and stage._hammer_x > g.slot_x(1), true)
+    stage._process(0.5)
+    _check("and stops over it", stage._hammer_x, float(g.slot_x(1)))
     stage.queue_free()
     _done()
 

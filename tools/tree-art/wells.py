@@ -354,13 +354,13 @@ def windlass(lay, d, sd, top, seed, roof=False, cranked=False):
                        width=max(1, int(0.6 * P.S)))
 
 
-def shingle_roof(d, rnd, x0, x1, ridge, eave, skew=0.0):
+def shingle_roof(d, rnd, x0, x1, ridge, eave, skew=0.0, back=3.4):
     """An old gable roof, its ridge running left to right, seen from the front
     and above: the back slope's top over the ridge (in shade), the ridge board,
     and the front slope's split cedar shingles, no two alike, some slipped or
     gone. The ridge sags in the middle and the gable ends are ragged. skew moves
     the right end up (negative) or down by that many px against the left, for a
-    roof that has slumped."""
+    roof that has slumped. back is how much of the back slope shows."""
     S = P.S
     sway = waver(rnd.randrange(1000), 0.35, 30)
 
@@ -373,7 +373,6 @@ def shingle_roof(d, rnd, x0, x1, ridge, eave, skew=0.0):
         xs = [xa + (xb - xa) * i / 16 for i in range(17)]
         d.polygon([(x * S, (ya + drop(x)) * S) for x in xs] + [(x * S, (yb + drop(x)) * S) for x in reversed(xs)], fill=B.ramp(cols, tone))
 
-    back = 3.4
     strip(x0 + 1.6, x1 - 1.4, ridge - back, ridge + 0.4, 0.26)
     x = x0 + 1.4
     while x < x1 - 2.5:                                        # the back slope's shingle tips, uneven along the top

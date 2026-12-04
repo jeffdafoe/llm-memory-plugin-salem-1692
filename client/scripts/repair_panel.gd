@@ -28,6 +28,9 @@ const StageScript = preload("res://scripts/repair_stage.gd")
 
 const STEP_MARGIN_MS := 250
 const RETRY_429_MS := 400
+## The pause before a different game (LLM-1173): the two beats its step plays.
+const GAME_CHANGE_MS := 1400
+const HINT_COLOR := Color(0.95, 0.82, 0.58)
 const FONT_PATH := "res://assets/fonts/IMFellEnglish-Regular.ttf"
 const TAP_SIZE := Vector2(132, 44)
 
@@ -131,7 +134,7 @@ func _build_ui() -> void:
 
     fact_label = _label(16, Color(0.92, 0.84, 0.70))
     pay_label = _label(16, Color(0.95, 0.82, 0.58))
-    hint_label = _label(14, Color(0.80, 0.72, 0.56))
+    hint_label = _label(18, HINT_COLOR)
     status_label = _label(14, Color(0.93, 0.62, 0.48))
     for l in [fact_label, pay_label, hint_label, status_label]:
         vb.add_child(l)
@@ -212,7 +215,7 @@ func show_offer(o: Dictionary) -> void:
     var kind := str(o.get("site_kind", ""))
     var form := str(o.get("form", ""))
     # The site's close-up when there is one, else the village sprites.
-    var closeup := StageScript.site_key(kind, form)
+    var closeup := StageScript.site_key(kind, form, is_roofed_well(world, str(o.get("object_id", ""))))
     var layers := StageScript.closeup_layers(closeup)
     if layers.is_empty():
         closeup = ""
@@ -243,6 +246,21 @@ func show_offer(o: Dictionary) -> void:
     visible = true
     set_process(true)
     opened.emit()
+
+
+## Whether a placement is the roofed well: told by its art, as both wells are
+## the same kind of site to the engine.
+static func is_roofed_well(w: Node2D, object_id: String) -> bool:
+    if w == null or not ("placed_objects" in w):
+        return false
+    var site: Node2D = w.placed_objects.get(object_id)
+    if site == null:
+        return false
+    var asset: Dictionary = Catalog.assets.get(str(site.get_meta("asset_id", "")), {})
+    for s in asset.get("states", []):
+        if str(s.get("sheet", "")).get_file() == "well-roofed.png":
+            return true
+    return false
 
 
 ## A click on an object: ask the engine what work is here. If it is this
@@ -606,9 +624,13 @@ func _on_step_response(_r: int, code: int, _h: PackedStringArray, body: PackedBy
 
 ## Release the next round once the step answered and the gap has passed.
 func _process(_delta: float) -> void:
+    if phase == Phase.PLAYING and stage.game != null:
+        hint_label.text = stage.game.prompt()
     if phase != Phase.PLAYING or not _release_pending or not _round_answered:
         return
-    var gap := int(offer.get("step_gap_ms", 0)) + STEP_MARGIN_MS
+    # A different game next is long enough to fill the engine's gap by itself, so
+    # wait only for the picture to mend; a step sent early is sent again.
+    var gap := GAME_CHANGE_MS if stage.changes_game() else int(offer.get("step_gap_ms", 0)) + STEP_MARGIN_MS
     if Time.get_ticks_msec() - _round_won_at < gap:
         return
     _release_pending = false
@@ -707,13 +729,15 @@ func _on_backdrop_input(event: InputEvent) -> void:
 func _unhandled_input(event: InputEvent) -> void:
     if phase == Phase.CLOSED:
         return
+    if event is InputEventKey and not event.pressed and (event.keycode == KEY_SPACE or event.keycode == KEY_ENTER):
+        stage.lift(str(event.keycode))
     if event is InputEventKey and event.pressed and not event.echo:
         if event.keycode == KEY_ESCAPE:
             if phase != Phase.FINISHING:
                 close()
             get_viewport().set_input_as_handled()
         elif phase == Phase.PLAYING and (event.keycode == KEY_SPACE or event.keycode == KEY_ENTER):
-            stage.press_key()
+            stage.press_key(null, str(event.keycode))
             get_viewport().set_input_as_handled()
         elif phase == Phase.PLAYING and stage.game_kind == "crosswise" and event.keycode >= KEY_1 and event.keycode <= KEY_9:
             # The lid's nails by number, in reading order (LLM-721).

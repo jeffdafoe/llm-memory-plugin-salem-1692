@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dkhwpg5t02akr"
-path="res://.godot/imported/peg.png-e7fa8c893476d533bfe123952ab295e7.ctex"
+uid="uid://cg2p68g2ob1y1"
+path="res://.godot/imported/well-peg-driven.png-58ba3ec857f746d90bbdc8dd75d63029.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/repair/peg.png"
-dest_files=["res://.godot/imported/peg.png-e7fa8c893476d533bfe123952ab295e7.ctex"]
+source_file="res://assets/repair/well-peg-driven.png"
+dest_files=["res://.godot/imported/well-peg-driven.png-58ba3ec857f746d90bbdc8dd75d63029.ctex"]
 
 [params]
 
