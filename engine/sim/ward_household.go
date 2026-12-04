@@ -215,7 +215,7 @@ func PlaceHomeWard(actorID ActorID, item ItemKind, now time.Time) Command {
 			}
 			a.Inventory[item]--
 			if a.Inventory[item] <= 0 {
-				delete(a.Inventory, item)
+				a.removeStock(item)
 			}
 			text := homeWardPlacedText(item)
 			log.Printf("sim/ward: %s placed %s at home %s", a.ID, item, house.ID)

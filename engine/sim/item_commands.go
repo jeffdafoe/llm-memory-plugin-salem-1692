@@ -44,6 +44,16 @@ var (
 	ErrOwnProduceStock = errors.New("item is your wholesale stock, not food for you")
 )
 
+// removeStock takes the last of kind out of the actor's pack, together with the
+// wear on the unit in use, so the next one of that kind starts fresh (LLM-1190).
+// Every removal of a pack entry goes through here
+// (TestPackEntriesLeaveThroughRemoveStock).
+func (a *Actor) removeStock(kind ItemKind) {
+	delete(a.Inventory, kind)
+	delete(a.ToolWear, kind)
+	delete(a.GarmentWear, kind)
+}
+
 // transferItem moves qty units of kind from `from` to `to`. Unexported —
 // called from inside Command Fns that already hold the world goroutine
 // (the upcoming PR S4 accept_pay commit path is the primary caller).
@@ -82,7 +92,7 @@ func transferItem(_ *World, from, to *Actor, kind ItemKind, qty int) error {
 	}
 	from.Inventory[kind] = have - qty
 	if from.Inventory[kind] == 0 {
-		delete(from.Inventory, kind)
+		from.removeStock(kind)
 	}
 	if to.Inventory == nil {
 		to.Inventory = make(map[ItemKind]int)
@@ -440,7 +450,7 @@ func Consume(actorID ActorID, itemName string, qty int, at time.Time) Command {
 			// free of `> 0` guards.
 			actor.Inventory[kind] -= eat
 			if actor.Inventory[kind] == 0 {
-				delete(actor.Inventory, kind)
+				actor.removeStock(kind)
 			}
 
 			// Apply immediate satisfactions. Qty stacks linearly — eating 3

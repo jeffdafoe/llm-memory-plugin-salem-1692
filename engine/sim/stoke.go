@@ -73,7 +73,7 @@ func StartStoke(actorID ActorID) Command {
 			// Consume the firewood up front (delete-on-zero inventory invariant).
 			actor.Inventory[FirewoodItemKind] -= wood
 			if actor.Inventory[FirewoodItemKind] == 0 {
-				delete(actor.Inventory, FirewoodItemKind)
+				actor.removeStock(FirewoodItemKind)
 			}
 			duration := time.Duration(w.Settings.StokeDurationSeconds) * time.Second
 			if duration <= 0 {

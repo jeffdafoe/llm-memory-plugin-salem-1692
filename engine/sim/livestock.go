@@ -442,7 +442,7 @@ func feedLivestock(w *World, feeder, animal *Actor, now time.Time) error {
 	}
 	feeder.Inventory[LivestockFeedItem]--
 	if feeder.Inventory[LivestockFeedItem] <= 0 {
-		delete(feeder.Inventory, LivestockFeedItem)
+		feeder.removeStock(LivestockFeedItem)
 	}
 	animal.Yield.FedBonus = LivestockFeedBonus
 	w.emit(&LivestockFed{AnimalID: animal.ID, FeederID: feeder.ID, At: now})

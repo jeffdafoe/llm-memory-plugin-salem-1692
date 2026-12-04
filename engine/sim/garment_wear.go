@@ -226,7 +226,7 @@ func applyGarmentWear(a *Actor, kind ItemKind, budget, minutes int) garmentWearR
 	if spent > 0 {
 		a.Inventory[kind] -= spent
 		if a.Inventory[kind] <= 0 {
-			delete(a.Inventory, kind)
+			a.removeStock(kind)
 		}
 	}
 	// Persist a partially-worn in-use unit; drop the entry when it's fresh

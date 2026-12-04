@@ -127,7 +127,7 @@ func AdjustActorHoldings(id ActorID, coinsDelta int, itemDeltas []ActorInventory
 			}
 			for _, c := range changes {
 				if c.qty == 0 {
-					delete(a.Inventory, c.kind) // delete-on-zero invariant
+					a.removeStock(c.kind) // delete-on-zero invariant
 					continue
 				}
 				if a.Inventory == nil {
