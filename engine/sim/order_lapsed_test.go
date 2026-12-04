@@ -372,7 +372,7 @@ func aliceFactsOnSmith(t *testing.T, w *sim.World) []string {
 	mustSend(t, w, func(world *sim.World) {
 		if rel := world.Actors["alice"].Relationships["smith"]; rel != nil {
 			for _, f := range rel.SalientFacts {
-				if strings.Contains(f.Text, "deposit") {
+				if f.Kind != sim.InteractionPaid && strings.Contains(f.Text, "deposit") {
 					out = append(out, f.Text)
 				}
 			}
