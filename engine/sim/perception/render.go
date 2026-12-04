@@ -5522,7 +5522,7 @@ func renderServeHandoverWarrantLine(n int, buyer string, r sim.ServeHandoverWarr
 		if r.Deposit == 1 {
 			depositUnit = "coin"
 		}
-		return fmt.Sprintf("%d. %s paid you a deposit of %d %s for %s, with %d more to come when the work is done. Answer them with a word.\n", n, buyer, r.Deposit, depositUnit, qty, r.Amount-r.Deposit)
+		return fmt.Sprintf("%d. %s paid you a deposit of %d %s for %s; the other %d are still to settle. Answer them with a word.\n", n, buyer, r.Deposit, depositUnit, qty, r.Amount-r.Deposit)
 	}
 	// ConsumeNow is the buyer's disposition term (ZBBS-WORK-402): when they're
 	// eating on the spot, say so, so the keeper's line fits a sit-down serve

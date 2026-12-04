@@ -132,3 +132,20 @@ func TestQuoteTake_Deposit_GoodsOnHandChargeFullPrice(t *testing.T) {
 		t.Errorf("alice = %d coins, %d nails; want 35, 1", alice.Coins, alice.inv["nail"])
 	}
 }
+
+// TestQuoteTake_Deposit_BundleChargesFullPrice: a bundle is handed over at the
+// take, so it is paid in full too.
+func TestQuoteTake_Deposit_BundleChargesFullPrice(t *testing.T) {
+	w, stop := buildCommissionWorld(t, produceNailAndWidget(), map[sim.ItemKind]int{"nail": 1, "widget": 1}, 50, nil)
+	defer stop()
+	at := time.Now().UTC()
+	quoteID := postQuote(t, w, []sim.QuoteLineInput{{ItemName: "nail", Qty: 1}, {ItemName: "widget", Qty: 1}}, 15, at)
+
+	if _, err := w.Send(sim.PayWithItem("alice", "Smith", "nail", 1, 15, false, nil, nil, quoteID, 0, "", at,
+		sim.PayWithItemOpts{Deposit: 5})); err != nil {
+		t.Fatalf("PayWithItem: %v", err)
+	}
+	if alice := readHoldings(t, w, "alice"); alice.Coins != 35 || alice.inv["nail"] != 1 || alice.inv["widget"] != 1 {
+		t.Errorf("alice = %d coins, %v; want 35 coins, a nail and a widget", alice.Coins, alice.inv)
+	}
+}
