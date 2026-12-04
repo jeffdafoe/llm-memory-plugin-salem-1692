@@ -201,6 +201,11 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 			ID:    string(e.ObjectID),
 			State: e.ToState,
 		}}, true
+	case *sim.BusinessConditionChanged:
+		return WireFrame{Type: "object_condition_changed", Data: objectConditionChangedWireDTO{
+			ID:        string(e.ObjectID),
+			Condition: e.Condition,
+		}}, true
 	case *sim.DamageNewsChanged:
 		return WireFrame{Type: "damage_news_changed", Data: damageNewsChangedWireDTO{
 			At: e.At.UTC().Format(time.RFC3339),
@@ -977,6 +982,13 @@ type phaseChangedWireDTO struct {
 type weatherChangedWireDTO struct {
 	Weather string    `json:"weather"`
 	At      time.Time `json:"at"`
+}
+
+// objectConditionChangedWireDTO is the object_condition_changed payload: a worn
+// business's new look (sim.BusinessCondition), "" when it is sound again.
+type objectConditionChangedWireDTO struct {
+	ID        string `json:"id"`
+	Condition string `json:"condition"`
 }
 
 // objectStateChangedWireDTO is the object_state_changed payload — one placed

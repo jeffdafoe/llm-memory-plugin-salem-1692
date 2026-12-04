@@ -245,6 +245,8 @@ func _handle_message(data: String) -> void:
             _on_object_promoted_to_structure(event_data)
         "object_state_changed":
             _on_object_state_changed(event_data)
+        "object_condition_changed":
+            _on_object_condition_changed(event_data)
         "terrain_updated":
             _on_terrain_updated(event_data)
         "world_phase_changed":
@@ -698,10 +700,25 @@ func _on_object_state_changed(data: Dictionary) -> void:
         # The new tent is a structure now: its room plan is not in the set
         # loaded at login.
         Catalog.reload_rooms()
+    _redraw_object(node)
 
-    var state_info = Catalog.get_state(asset_id, new_state)
+## A business crossed into another condition of wear, or was mended: draw it so.
+func _on_object_condition_changed(data: Dictionary) -> void:
+    if world == null:
+        return
+    var node = world.placed_objects.get(data.get("id", ""), null)
+    if node == null or not is_instance_valid(node):
+        return
+    node.set_meta("condition", str(data.get("condition", "")))
+    _redraw_object(node)
+
+## Draw a placed object's sprite again, from its state and condition metas.
+func _redraw_object(node: Node2D) -> void:
+    var asset_id: String = node.get_meta("asset_id", "")
+    var state_info = Catalog.get_state(asset_id, str(node.get_meta("current_state", "")))
     if state_info == null:
         return
+    state_info = Catalog.worn_look(state_info, str(node.get_meta("condition", "")))
     var texture = Catalog.get_sprite_texture(state_info)
     if texture == null:
         return

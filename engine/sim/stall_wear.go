@@ -151,6 +151,50 @@ func StallRepairable(obj *VillageObject, repairThreshold, degradeThreshold int) 
 	return StallNeedsRepair(obj, repairThreshold) || StallDegraded(obj, degradeThreshold)
 }
 
+// The conditions a business can be in, as players see it on the village map. A
+// sound business has none of them.
+const (
+	BusinessWorn      = "worn"
+	BusinessBadlyWorn = "badly_worn"
+)
+
+// BusinessCondition is how a business looks for its wear: BusinessBadlyWorn at the
+// degrade threshold, BusinessWorn at the repair threshold, else "" (sound). These are
+// the lines the owner's cue and a passerby's condition line use, so the map and the
+// words agree.
+func BusinessCondition(obj *VillageObject, repairThreshold, degradeThreshold int) string {
+	switch {
+	case StallDegraded(obj, degradeThreshold):
+		return BusinessBadlyWorn
+	case StallNeedsRepair(obj, repairThreshold):
+		return BusinessWorn
+	}
+	return ""
+}
+
+// BusinessConditionChanged is emitted when wear takes a business into another
+// condition, or a mend takes it back. Condition is "" when it is sound again.
+type BusinessConditionChanged struct {
+	EventBase
+	ObjectID  VillageObjectID
+	Condition string
+	At        time.Time
+}
+
+func (BusinessConditionChanged) isSimEvent() {}
+
+// setBusinessWear sets a business's wear and announces a change of condition. Every
+// write to a live business's Wear goes through here, so clients never miss one.
+// World-goroutine-only.
+func setBusinessWear(w *World, obj *VillageObject, wear int, at time.Time) {
+	repair, degrade := w.Settings.StallWearRepairThreshold, w.Settings.StallWearDegradeThreshold
+	before := BusinessCondition(obj, repair, degrade)
+	obj.Wear = wear
+	if after := BusinessCondition(obj, repair, degrade); after != before {
+		w.emit(&BusinessConditionChanged{ObjectID: obj.ID, Condition: after, At: at})
+	}
+}
+
 // AtBusiness reports whether an actor is co-located with a business for the
 // wear/repair surfaces — the shared location predicate so the "## Your business"
 // cue, the co-present condition line, and the StartRepair command can't drift on
@@ -403,9 +447,9 @@ func accrueStallWear(w *World, seller *Actor, sale saleWear, at time.Time) {
 	// computed as MaxInt − Wear (Wear >= 0, so this never overflows int64), which
 	// keeps the comparison correct even for an absurdly large existing Wear.
 	if delta > int64(math.MaxInt)-int64(stall.Wear) {
-		stall.Wear = math.MaxInt
+		setBusinessWear(w, stall, math.MaxInt, at)
 	} else {
-		stall.Wear = int(int64(stall.Wear) + delta)
+		setBusinessWear(w, stall, int(int64(stall.Wear)+delta), at)
 	}
 
 	threshold := w.Settings.StallWearRepairThreshold

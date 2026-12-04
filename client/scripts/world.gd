@@ -2851,6 +2851,10 @@ func _place_object(data: Dictionary) -> void:
     if state_info == null:
         push_warning("No state found for asset: " + asset_id)
         return
+    # A worn business's look ("" while it is sound), kept current by
+    # object_condition_changed.
+    var condition := str(data.get("condition", ""))
+    state_info = Catalog.worn_look(state_info, condition)
 
     var texture: AtlasTexture = Catalog.get_sprite_texture(state_info)
     if texture == null:
@@ -2869,6 +2873,7 @@ func _place_object(data: Dictionary) -> void:
     # The state on show (LLM-690: the repair panel reads it to find the state
     # a broken object mends back to). Kept current by object_state_changed.
     container.set_meta("current_state", state_info.get("state", current_state))
+    container.set_meta("condition", condition)
     container.set_meta("placed_by", data.get("placed_by", ""))
     container.set_meta("owner", data.get("owner", ""))
     container.set_meta("display_name", data.get("display_name", ""))
@@ -3041,6 +3046,7 @@ func sync_back_layer(container: Node2D) -> void:
     var back_info = Catalog.get_back_layer_state(asset_id, str(container.get_meta("current_state", "")))
     if back_info == null:
         return
+    back_info = Catalog.worn_look(back_info, str(container.get_meta("condition", "")))
     var texture: AtlasTexture = Catalog.get_sprite_texture(back_info)
     if texture == null:
         return

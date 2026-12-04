@@ -83,10 +83,35 @@ func setActorNails(t *testing.T, w *sim.World, actorID sim.ActorID, n int) {
 	}
 }
 
+// businessConditions records the conditions the world announces for a business, in
+// order ("" is sound again). The caller reads the slice through read.
+func businessConditions(t *testing.T, w *sim.World, objID sim.VillageObjectID) (read func() []string) {
+	t.Helper()
+	var got []string
+	run := func(fn func(world *sim.World)) {
+		if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) { fn(world); return nil, nil }}); err != nil {
+			t.Fatalf("businessConditions: %v", err)
+		}
+	}
+	run(func(world *sim.World) {
+		world.Subscribe(sim.SubscriberFunc(func(_ *sim.World, evt sim.Event) {
+			if e, ok := evt.(*sim.BusinessConditionChanged); ok && e.ObjectID == objID {
+				got = append(got, e.Condition)
+			}
+		}))
+	})
+	return func() []string {
+		var out []string
+		run(func(*sim.World) { out = append(out, got...) })
+		return out
+	}
+}
+
 func TestStartRepair_ConsumesNailsAndResets(t *testing.T) {
 	w, cancel := buildStallTestWorld(t)
 	defer cancel()
 	placeAt(t, w, "ezekiel", "stall")
+	conditions := businessConditions(t, w, "stall")
 
 	res, err := w.Send(sim.StartRepair("ezekiel"))
 	if err != nil {
@@ -109,6 +134,9 @@ func TestStartRepair_ConsumesNailsAndResets(t *testing.T) {
 	}
 	if got := stallWearOf(t, w, "stall"); got != 0 {
 		t.Errorf("wear = %d, want 0 (reset at completion)", got)
+	}
+	if got := conditions(); len(got) != 1 || got[0] != "" {
+		t.Errorf("announced conditions %q, want one: sound again", got)
 	}
 }
 
