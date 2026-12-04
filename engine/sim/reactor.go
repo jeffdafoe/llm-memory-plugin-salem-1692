@@ -2,6 +2,7 @@ package sim
 
 import (
 	mathrand "math/rand/v2"
+	"sort"
 	"time"
 )
 
@@ -1171,6 +1172,42 @@ func actorReactorDue(a *Actor, now time.Time) bool {
 		return false
 	}
 	return !now.Before(*a.WarrantDueAt)
+}
+
+// admissionWaitStart returns when the actor's open warrant cycle was first turned
+// away by a full tick pool, and false if it has not been. A stamp older than the
+// cycle belongs to an earlier one and does not count.
+func admissionWaitStart(a *Actor) (time.Time, bool) {
+	if a == nil || a.WarrantedSince == nil || a.AdmissionWaitSince.Before(*a.WarrantedSince) {
+		return time.Time{}, false
+	}
+	return a.AdmissionWaitSince, true
+}
+
+// reactorScanOrder lists the actors due for a tick, those the pool has already
+// turned away first, longest wait first. Without it a freed slot goes to whoever
+// Go's random map order reaches first, and under a steady backlog one actor can
+// lose that draw for minutes. The rest keep the map's order.
+//
+// The place in line is the time since the first refusal, not WarrantedSince: an
+// ambient cycle that the pacing gates held back for minutes has not been waiting
+// for a slot, and must not jump ahead of someone who has.
+func reactorScanOrder(w *World, now time.Time) []ActorID {
+	var due []ActorID
+	for id, actor := range w.Actors {
+		if actorReactorDue(actor, now) {
+			due = append(due, id)
+		}
+	}
+	sort.SliceStable(due, func(i, j int) bool {
+		a, aWaiting := admissionWaitStart(w.Actors[due[i]])
+		b, bWaiting := admissionWaitStart(w.Actors[due[j]])
+		if aWaiting != bWaiting {
+			return aWaiting
+		}
+		return aWaiting && a.Before(b)
+	})
+	return due
 }
 
 // actorCanReactNow is the context-aware eligibility check the reactor

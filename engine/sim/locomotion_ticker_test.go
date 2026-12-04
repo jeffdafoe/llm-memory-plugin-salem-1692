@@ -2,6 +2,7 @@ package sim_test
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"testing"
 	"time"
@@ -921,6 +922,45 @@ func TestLocomotion_Livelock_NetProgressWatchdogSqueezesThrough(t *testing.T) {
 	}
 	if intent := moveIntentOf(t, w, "walker"); intent != nil {
 		t.Errorf("MoveIntent survived arrival: %+v", intent)
+	}
+}
+
+// TestLocomotion_Livelock_PushesThroughTwoActorsInARow: with two actors standing
+// one behind the other in the only way forward, the watchdog's squeeze lands the
+// mover on the first one's tile, where the only clear detour is the tile it came
+// from. It must carry on through the second actor, not step back out and start
+// over. The live case: Grace bounced outside the Tavern until the constable left.
+func TestLocomotion_Livelock_PushesThroughTwoActorsInARow(t *testing.T) {
+	w, cancel, _ := buildLocomotionTestWorld(t)
+	defer cancel()
+	now := time.Now().UTC()
+
+	goal := sim.Position{X: sim.PadX + 5, Y: sim.PadY + 1}
+	// The two in the way, then the actors closing off the sides at each step.
+	blockers := []sim.TilePos{
+		{X: sim.PadX + 5, Y: sim.PadY + 4}, {X: sim.PadX + 5, Y: sim.PadY + 3},
+		{X: sim.PadX + 4, Y: sim.PadY + 5}, {X: sim.PadX + 6, Y: sim.PadY + 5},
+		{X: sim.PadX + 4, Y: sim.PadY + 4}, {X: sim.PadX + 6, Y: sim.PadY + 4},
+	}
+	if _, err := w.Send(sim.Command{
+		Fn: func(world *sim.World) (any, error) {
+			for i, pos := range blockers {
+				id := sim.ActorID(fmt.Sprintf("blocker-%d", i))
+				world.Actors[id] = &sim.Actor{ID: id, DisplayName: string(id), Pos: pos}
+			}
+			return nil, nil
+		},
+	}); err != nil {
+		t.Fatalf("seed blockers: %v", err)
+	}
+	if _, err := w.Send(sim.MoveActor("walker", sim.NewPositionDestination(goal), false, now)); err != nil {
+		t.Fatalf("MoveActor: %v", err)
+	}
+
+	// One watchdog window, then at most a step per tile to the goal.
+	driveToArrival(t, w, "walker", now, sim.LivelockNoProgressThreshold+8)
+	if pos, _ := actorSpatial(t, w, "walker"); pos != goal {
+		t.Errorf("walker stopped at %+v, want the goal %+v", pos, goal)
 	}
 }
 

@@ -1210,6 +1210,12 @@ type Actor struct {
 	WarrantDueAt   *time.Time
 	Warrants       []WarrantMeta
 
+	// AdmissionWaitSince is when a due cycle was first turned away because the
+	// tick pool was full: the actor's place in line. Read it through
+	// admissionWaitStart, which ignores a value left over from an earlier cycle,
+	// so nothing has to clear it.
+	AdmissionWaitSince time.Time
+
 	// TickInFlight gates the evaluator from re-emitting an actor whose LLM
 	// call is pending. TickAttemptID is the generation that disambiguates
 	// stale completions — a late-arriving completion from a timed-out
