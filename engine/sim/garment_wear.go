@@ -255,9 +255,10 @@ func applyGarmentWear(a *Actor, kind ItemKind, budget, minutes int) garmentWearR
 //   - In a WORKING posture. Occupation/activity drives wear (Jeff): inside the
 //     shift window and awake (the business-person case — a keeper wears his
 //     working clothes through the whole working day, errands included),
-//     fulfilling a hired labor stint (StateLaboring), mid a production cycle, or
-//     mid a timed source activity. An off-shift idler, an unscheduled actor
-//     between jobs, and anyone asleep or resting wear nothing.
+//     fulfilling a hired labor stint (StateLaboring), at their post with a
+//     production batch under way, or mid a timed source activity. An off-shift
+//     idler, an unscheduled actor between jobs, and anyone asleep or resting
+//     wear nothing.
 //
 // The one uncovered corner (documented, not a current case): an actor who BOTH
 // holds clothing as sale stock AND does exertion work would wear a unit of stock.
@@ -273,7 +274,7 @@ func actorWearsGarments(w *World, a *Actor, nowMinute int) bool {
 		ActorIsDistributor(w.VillageObjects, a.WorkStructureID),
 		OnShiftAtMinute(a.ScheduleStartMin, a.ScheduleEndMin, nowMinute),
 		a.State,
-		a.ProductionActivity != nil,
+		actorBatchPinnedAtPost(a),
 		a.SourceActivity != nil,
 	)
 }
@@ -296,14 +297,22 @@ func actorWearsGarments(w *World, a *Actor, nowMinute int) bool {
 // buy-here imperative right at the seller (the LLM-589 dead-spot). The arm is
 // gated on being awake instead: a keeper asleep or on a break mid-shift is not
 // working, and his clothes take no wear from it.
+//
+// Sleep and rest are checked before every activity arm, not only the shift arm
+// (LLM-1121): an activity can stay open on an actor who has gone to bed.
+//
+// producing means an open batch with its maker at their post, not merely an open
+// batch. A batch advances only at the post (produceTickGate) and stays open until
+// it lands, so a keeper who goes home mid-batch carries a paused one that is no
+// work at all.
 func wearsGarments(hasTradeErrand, isDistributor, onShift bool, state ActorState, producing, inSourceActivity bool) bool {
 	if hasTradeErrand || isDistributor {
 		return false
 	}
-	if state == StateLaboring || producing || inSourceActivity {
-		return true
+	if state == StateSleeping || state == StateResting {
+		return false
 	}
-	return onShift && state != StateSleeping && state != StateResting
+	return onShift || state == StateLaboring || producing || inSourceActivity
 }
 
 // SnapshotWearsGarments is actorWearsGarments over a published snapshot — the
@@ -336,7 +345,8 @@ func SnapshotWearsGarments(snap *Snapshot, a *ActorSnapshot) bool {
 		snap.LocalMinuteOfDay != nil &&
 			OnShiftAtMinute(a.ScheduleStartMin, a.ScheduleEndMin, *snap.LocalMinuteOfDay),
 		a.State,
-		a.ProductionItem != "",
+		// actorBatchPinnedAtPost, over the snapshot's fields.
+		a.WorkStructureID != "" && a.InsideStructureID == a.WorkStructureID && a.ProductionItem != "",
 		a.SourceActivityKind != "",
 	)
 }

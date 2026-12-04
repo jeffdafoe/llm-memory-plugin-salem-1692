@@ -186,7 +186,8 @@ func TestActorWearsGarments(t *testing.T) {
 	if !actorWearsGarments(w, laboring, onShift) {
 		t.Errorf("hired laborer (StateLaboring) should wear garments")
 	}
-	producing := &Actor{State: StateIdle, ProductionActivity: &ProductionActivity{}}
+	producing := &Actor{State: StateIdle, WorkStructureID: "forge", InsideStructureID: "forge",
+		ProductionActivity: &ProductionActivity{}}
 	if !actorWearsGarments(w, producing, onShift) {
 		t.Errorf("mid production cycle should wear garments")
 	}
@@ -509,10 +510,12 @@ func TestSnapshotWearsGarmentsParity(t *testing.T) {
 			want:  true,
 		},
 		{
-			name:  "mid production cycle",
-			actor: &Actor{State: StateIdle, ProductionActivity: &ProductionActivity{Item: "bread"}},
-			snap:  &ActorSnapshot{State: StateIdle, ProductionItem: "bread"},
-			want:  true,
+			name: "mid production cycle at his post",
+			actor: &Actor{State: StateIdle, WorkStructureID: "forge", InsideStructureID: "forge",
+				ProductionActivity: &ProductionActivity{Item: "bread"}},
+			snap: &ActorSnapshot{State: StateIdle, WorkStructureID: "forge", InsideStructureID: "forge",
+				ProductionItem: "bread"},
+			want: true,
 		},
 		{
 			name:  "mid source activity",
@@ -588,6 +591,92 @@ func TestSnapshotWearsGarmentsParity(t *testing.T) {
 	}
 }
 
+// TestWearsGarments_OpenBatch walks an unfinished production batch against where
+// the actor is, what they are doing, and whether they are on shift (LLM-1121). A
+// batch stays open until it lands, so it is still open when its maker goes home
+// to bed. It is work that wears clothes only while its maker is awake and at their
+// post; a paused one changes nothing. Both views of the
+// audience are checked on each row.
+func TestWearsGarments_OpenBatch(t *testing.T) {
+	const (
+		onShift  = 600  // 10:00
+		offShift = 1380 // 23:00
+	)
+	start, end := 360, 1080 // 06:00–18:00
+	cases := []struct {
+		name     string
+		state    ActorState
+		workless bool
+		inside   StructureID
+		minute   int
+		source   bool
+		want     bool
+	}{
+		{name: "awake at post, off shift", state: StateIdle, inside: "forge", minute: offShift, want: true},
+		{name: "asleep at home, off shift", state: StateSleeping, inside: "home", minute: offShift, want: false},
+		{name: "asleep at post, off shift", state: StateSleeping, inside: "forge", minute: offShift, want: false},
+		{name: "asleep at post, on shift", state: StateSleeping, inside: "forge", minute: onShift, want: false},
+		{name: "resting at post, on shift", state: StateResting, inside: "forge", minute: onShift, want: false},
+		{name: "resting at home, off shift", state: StateResting, inside: "home", minute: offShift, want: false},
+		{name: "awake at home, off shift", state: StateIdle, inside: "home", minute: offShift, want: false},
+		{name: "awake outdoors, off shift", state: StateWalking, inside: "", minute: offShift, want: false},
+		{name: "away from post, on shift", state: StateIdle, inside: "home", minute: onShift, want: true},
+		{name: "away from post, hired out", state: StateLaboring, inside: "farm", minute: offShift, want: true},
+		{name: "away from post, at a source", state: StateIdle, inside: "", minute: offShift, source: true, want: true},
+		{name: "asleep with a source activity open", state: StateSleeping, inside: "", minute: offShift, source: true, want: false},
+		// No workplace and outdoors are both "", which must not read as "at his post".
+		{name: "no workplace, outdoors", state: StateIdle, workless: true, inside: "", minute: offShift, want: false},
+	}
+	w := &World{}
+	for _, c := range cases {
+		work := StructureID("forge")
+		if c.workless {
+			work = ""
+		}
+		actor := &Actor{State: c.state, WorkStructureID: work, InsideStructureID: c.inside,
+			ScheduleStartMin: &start, ScheduleEndMin: &end,
+			ProductionActivity: &ProductionActivity{Item: "nail", BatchQty: 10, RemainingSeconds: 600}}
+		snap := &ActorSnapshot{State: c.state, WorkStructureID: work, InsideStructureID: c.inside,
+			ScheduleStartMin: &start, ScheduleEndMin: &end,
+			ProductionItem: "nail", ProductionBatchQty: 10, ProductionRemainingSeconds: 600}
+		if c.source {
+			actor.SourceActivity = &SourceActivity{Kind: SourceActivityHarvest}
+			snap.SourceActivityKind = SourceActivityHarvest
+		}
+		minute := c.minute
+		if got := actorWearsGarments(w, actor, c.minute); got != c.want {
+			t.Errorf("%s: actorWearsGarments = %v, want %v", c.name, got, c.want)
+		}
+		if got := SnapshotWearsGarments(&Snapshot{LocalMinuteOfDay: &minute}, snap); got != c.want {
+			t.Errorf("%s: SnapshotWearsGarments = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// TestWearGarments_SleepWithOpenBatch runs the sweep itself over a full night for
+// the LLM-1121 sequence: a smith asleep at home with a batch left open at his
+// forge loses no wear off his coat.
+func TestWearGarments_SleepWithOpenBatch(t *testing.T) {
+	smith := &Actor{ID: "smith", State: StateSleeping, WorkStructureID: "forge", InsideStructureID: "home",
+		Inventory:          map[ItemKind]int{"coat": 1},
+		GarmentWear:        map[ItemKind]int{"coat": 500},
+		ProductionActivity: &ProductionActivity{Item: "nail", BatchQty: 10, RemainingSeconds: 600}}
+	w := &World{
+		Settings:  WorldSettings{GarmentWearPerMinute: 1, GarmentThreadbareFractionX100: 20},
+		ItemKinds: garmentTestCatalog(),
+		Actors:    map[ActorID]*Actor{"smith": smith},
+	}
+	night := time.Date(2026, 12, 3, 22, 0, 0, 0, time.UTC)
+	for i := 0; i < 480; i++ {
+		if _, err := WearGarments(night.Add(time.Duration(i)*time.Minute), 1).Fn(w); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := smith.GarmentWear["coat"]; got != 500 {
+		t.Errorf("coat has %d worked minutes left after a night's sleep, want 500", got)
+	}
+}
+
 // TestResolveWorkGarmentTierFreshUnits pins the missing-wear-entry convention on
 // the working-garment resolver (code_review raised it as a suspected inversion):
 // no entry in GarmentWear means a FRESH unit at full budget, never a spent one.
@@ -646,6 +735,8 @@ func TestRepublishCarriesTheGarmentWearAudienceFacts(t *testing.T) {
 		"baker": {
 			ID:                 "baker",
 			State:              StateIdle,
+			WorkStructureID:    "bakery",
+			InsideStructureID:  "bakery",
 			ProductionActivity: &ProductionActivity{Item: "bread", BatchQty: 10, RemainingSeconds: 600},
 		},
 		"forager": {
