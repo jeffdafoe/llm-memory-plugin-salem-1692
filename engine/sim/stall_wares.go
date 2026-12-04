@@ -55,9 +55,10 @@ func StallWares(snap *Snapshot, structureID StructureID) []StallWare {
 				continue
 			}
 			claim := spokenFor[kind]
-			keep := claim.Owed + max(claim.Qty-claim.Owed, floors[kind])
-			if held > keep {
-				spare[kind] += held - keep
+			free := held - claim.Owed
+			keep := max(claim.Qty-claim.Owed, floors[kind])
+			if free > keep {
+				spare[kind] += free - keep
 			}
 		}
 	}

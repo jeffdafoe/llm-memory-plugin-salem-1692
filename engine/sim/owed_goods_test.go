@@ -93,6 +93,9 @@ func TestAcceptPay_Barter_OwedGoodsFlipTerminal(t *testing.T) {
 	if h := readHoldings(t, w, "alice"); h.inv["bread"] != 2 {
 		t.Errorf("alice.bread = %d, want 2 (the owed loaf stays)", h.inv["bread"])
 	}
+	if h := readHoldings(t, w, "bob"); h.inv["stew"] != 5 {
+		t.Errorf("bob.stew = %d, want 5 (neither leg moves)", h.inv["stew"])
+	}
 }
 
 func TestCounterPay_Barter_OwedGoodsReject(t *testing.T) {
@@ -124,6 +127,34 @@ func TestOfferWork_OwedGoodsWageRejects(t *testing.T) {
 	_, err := w.Send(sim.OfferWork("prudence", "Lewis Walker", 0, []sim.PayItemInput{{Item: "bread", Qty: 1}}, 240, time.Now().UTC()))
 	if err == nil || !strings.Contains(err.Error(), "you cannot spare the 1 bread you offered as pay") {
 		t.Fatalf("want owed-goods wage reject, got %v", err)
+	}
+}
+
+// A customer pays for the loaf while the hand's offer waits for an answer.
+func TestAcceptWork_OwedGoodsWageFailsUnavailable(t *testing.T) {
+	w, stop := buildLaborWorld(t, "h1", "sc1", []laborActor{
+		{id: "anne", displayName: "Anne", huddleID: "h1", worker: true},
+		{id: "hannah", displayName: "Hannah", huddleID: "h1", inventory: map[sim.ItemKind]int{"bread": 1}},
+	})
+	defer stop()
+	now := time.Now().UTC()
+	seedLaborOffer(t, w, sim.LaborOffer{
+		ID: 1, WorkerID: "anne", EmployerID: "hannah",
+		RewardItems: []sim.ItemKindQty{{Kind: "bread", Qty: 1}},
+		DurationMin: 240, State: sim.LaborStatePending,
+		HuddleID: "h1", SceneID: "sc1",
+		CreatedAt: now, ExpiresAt: now.Add(3 * time.Minute),
+	})
+	seedOwedOrder(t, w, "hannah", "bread", 1, sim.OrderStateReady)
+	res, err := w.Send(sim.AcceptWork("hannah", 1, now))
+	if err != nil {
+		t.Fatalf("AcceptWork: %v", err)
+	}
+	if out, ok := res.(sim.LaborAcceptResult); !ok || out.State != sim.LaborStateFailedUnavailable {
+		t.Errorf("accept result = %+v, want failed_unavailable", res)
+	}
+	if a := readActor(t, w, "anne"); a.LaborID != 0 {
+		t.Errorf("anne started job %d, want none", a.LaborID)
 	}
 }
 

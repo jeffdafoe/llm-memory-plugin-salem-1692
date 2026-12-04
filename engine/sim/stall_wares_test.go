@@ -1,6 +1,9 @@
 package sim
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 // stall_wares_test.go — LLM-753 coverage of the stall shelf: which held goods
 // are wares, and how much of each is spare.
@@ -150,11 +153,9 @@ func TestStallWares_OwedUnitsAreOffTheShelf(t *testing.T) {
 		2: {ID: 2, State: OrderStateReady, SellerID: "smith", Item: "water", Qty: 5, ConsumerIDs: []ActorID{"player"}},
 		3: {ID: 3, State: OrderStateReady, SellerID: "shopkeeper", Item: "cheese", Qty: 6, ConsumerIDs: []ActorID{"player"}},
 	}
-	want := map[ItemKind]int{"nail": 16 + 2 - 10, "water": 21 - 2 - 5}
-	for _, ware := range StallWares(snap, "smithy") {
-		if ware.Spare != want[ware.Kind] {
-			t.Errorf("%s: spare = %d, want %d", ware.Kind, ware.Spare, want[ware.Kind])
-		}
+	want := []StallWare{{Kind: "nail", Spare: 16 + 2 - 10}, {Kind: "water", Spare: 21 - 2 - 5}}
+	if got := StallWares(snap, "smithy"); !slices.Equal(got, want) {
+		t.Errorf("StallWares(smithy) = %+v, want %+v", got, want)
 	}
 	for _, ware := range StallWares(snap, "store") {
 		if ware.Kind == "cheese" {
