@@ -24,6 +24,9 @@ func roomSaleWorld(t *testing.T) (*sim.World, func()) {
 		{ID: 2, StructureID: "inn", Kind: sim.RoomKindPrivate, Name: "bedroom_1"},
 		{ID: 3, StructureID: "inn", Kind: sim.RoomKindPrivate, Name: "bedroom_2"},
 	})
+	// Bookings are dated by the village's calendar day and midnightUTC by the UTC
+	// one. On the default Eastern clock those differ every evening.
+	mustSend(t, w, func(world *sim.World) { world.Settings.Location = time.UTC })
 	return w, stop
 }
 
