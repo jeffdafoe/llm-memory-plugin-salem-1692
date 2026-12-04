@@ -940,6 +940,52 @@ func TestObjectsFromSnapshot_AttachedTo(t *testing.T) {
 	}
 }
 
+// A client that connects late draws a worn business worn; a sound one omits the key.
+func TestObjectsFromSnapshot_Condition(t *testing.T) {
+	stall := func(id sim.VillageObjectID, wear int) *sim.VillageObject {
+		return &sim.VillageObject{ID: id, OwnerActorID: "keeper", Tags: []string{sim.TagBusiness}, Wear: wear}
+	}
+	snap := &sim.Snapshot{
+		StallWearRepairThreshold:  180,
+		StallWearDegradeThreshold: 270,
+		VillageObjects: map[sim.VillageObjectID]*sim.VillageObject{
+			"sound": stall("sound", 10), "worn": stall("worn", 200), "bad": stall("bad", 300),
+		},
+	}
+	for _, o := range objectsFromSnapshot(snap, nil) {
+		want := map[string]string{"sound": "", "worn": sim.BusinessWorn, "bad": sim.BusinessBadlyWorn}[o.ID]
+		if o.Condition != want {
+			t.Errorf("%s condition = %q, want %q", o.ID, o.Condition, want)
+		}
+		b, err := json.Marshal(o)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		if has := strings.Contains(string(b), `"condition"`); has != (want != "") {
+			t.Errorf("%s json carries condition = %v, want %v", o.ID, has, want != "")
+		}
+	}
+}
+
+func TestTranslateEvent_BusinessConditionChanged(t *testing.T) {
+	frame, ok := TranslateEvent(&sim.BusinessConditionChanged{ObjectID: "stall", Condition: sim.BusinessWorn})
+	if !ok || frame.Type != "object_condition_changed" {
+		t.Fatalf("frame = %+v (sent %v), want object_condition_changed", frame, ok)
+	}
+	b, err := json.Marshal(frame.Data)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if got := string(b); got != `{"id":"stall","condition":"worn"}` {
+		t.Errorf("payload = %s", got)
+	}
+	// Mended: the empty condition is sent, not omitted, or the client keeps the old look.
+	frame, _ = TranslateEvent(&sim.BusinessConditionChanged{ObjectID: "stall"})
+	if b, _ = json.Marshal(frame.Data); string(b) != `{"id":"stall","condition":""}` {
+		t.Errorf("mended payload = %s", b)
+	}
+}
+
 // The world read carries the night tint (LLM-842) under the key the client's
 // apply_night_color reads; a snapshot without settings omits it.
 func TestWorldStateFromSnapshot_NightColor(t *testing.T) {

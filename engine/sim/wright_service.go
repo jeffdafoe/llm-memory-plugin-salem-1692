@@ -519,7 +519,7 @@ func landWrightJob(w *World, actor *Actor, act *SourceActivity, now time.Time) b
 	if svc.Capability == CapabilityEquipmentService {
 		obj.EquipmentUse = 0
 	} else {
-		obj.Wear = 0
+		setBusinessWear(w, obj, 0, now)
 	}
 
 	// The balance on a deposit order: taken from the owner wherever he is, up to

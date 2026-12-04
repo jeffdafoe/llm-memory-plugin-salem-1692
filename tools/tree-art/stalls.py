@@ -6,8 +6,16 @@
     python tools/tree-art/stalls.py --check     # keeper and door windows, margins, sizes, a fresh paint
 
 Writes client/assets/trees/stall-wood.png, stall-tiled.png and
-stall-fancy.png: four 160x240 frames (80x120 pack px drawn at density 2,
-shown at render_scale 1), in LAYERS order.
+stall-fancy.png: rows of four 160x240 frames (80x120 pack px drawn at density
+2, shown at render_scale 1), in LAYERS order, one row for each condition the
+booth's wear puts it in (SOUND, WORN, BAD). The database points at the first
+row; the client picks the row (Catalog.worn_look) from the condition the engine
+sends (sim.BusinessCondition).
+
+Nothing in a booth is ruled straight or quite like the next one (Jeff,
+2026-12-04: they were "a bit too perfect"): hewn posts, uneven boards and
+shingles, a sagging ridge, moss, and each kind its own goods and clutter. Worn,
+they lose shingles and boards; badly worn, more, and the fancy one's paint.
 
 A market booth seen corner-on like the buildings, as deep as it is long (a
 shallow one reads as a slice of a building: Wendy, 2026-12-03). The long
@@ -142,123 +150,226 @@ def palette(kind, layer="front"):
 
 # ---------------------------------------------------------------- the booth
 
-def post(d, u, v, wood, tone, h=None):
+# A booth's condition, by its wear: sound, worn, badly worn. The sheet has a row
+# of frames for each.
+SOUND, WORN, BAD = 0, 1, 2
+
+
+def post(d, u, v, wood, tone, h=None, lean=0.0, cond=SOUND):
+    """A hewn post: its sides waver inward from square, it leans `lean` px at
+    the top, and its foot is dark with damp. It never gets wider than square,
+    which keeps the keeper's and the door's windows clear."""
+    rnd = random.Random(int(u * 31 + v * 17) + 5)
     x0, y0 = gp(u, v)
-    x1, y1 = gp(u, v, H if h is None else h)
-    w = 2.1
-    d.rectangle(((x0 - w) * P.S, y1 * P.S, (x0 + w) * P.S, y0 * P.S), fill=B.ramp(wood, tone - 0.1))
-    d.rectangle(((x0 - w) * P.S, y1 * P.S, (x0 + w * 0.5) * P.S, y0 * P.S), fill=B.ramp(wood, tone))
-    d.rectangle(((x0 - w) * P.S, y1 * P.S, (x0 - w * 0.4) * P.S, y0 * P.S), fill=B.ramp(wood, tone + 0.18))
+    _, y1 = gp(u, v, H if h is None else h)
+    w, n = 2.1, 7
+    left, right = [], []
+    for k in range(n + 1):
+        t = k / n
+        y = y0 + (y1 - y0) * t
+        left.append((x0 - w + rnd.uniform(0, 0.55) + lean * t, y))
+        right.append((x0 + w - rnd.uniform(0, 0.55) + lean * t, y))
+
+    def strip(a, b, col):
+        d.polygon(sc([(l[0] + (r[0] - l[0]) * a, l[1]) for l, r in zip(left, right)]
+                     + [(l[0] + (r[0] - l[0]) * b, l[1]) for l, r in reversed(list(zip(left, right)))]), fill=col)
+    strip(0.0, 1.0, B.ramp(wood, tone - 0.1))
+    strip(0.0, 0.62, B.ramp(wood, tone))
+    strip(0.0, 0.3, B.ramp(wood, tone + 0.18))
+    for _ in range(3 + cond * 2):       # adze marks and checks in the timber
+        a, t = rnd.uniform(0.15, 0.8), rnd.uniform(0.08, 0.8)
+        x, y = x0 - w + 2 * w * a + lean * t, y0 + (y1 - y0) * t
+        d.line(sc([(x, y), (x + rnd.uniform(-0.2, 0.2), y - rnd.uniform(2.0, 5.0))]), fill=B.ramp(wood, tone - 0.3), width=width(0.35))
+    # Damp drawn up from the ground.
+    up = (1.8 + cond * 1.4) / ((y0 - y1) / n)
+    lf, rt = lerp(left[0], left[1], min(1.0, up)), lerp(right[0], right[1], min(1.0, up * 0.6))
+    d.polygon(sc([left[0], right[0], rt, lf]), fill=B.ramp(wood, tone - 0.3))
 
 
-def boards(d, a, b, h0, h1, wood, tone, n, rnd, horizontal=False):
-    """Boards on a face from ground points a to b, heights h0..h1."""
+def uneven(n, rnd):
+    """n boards' edges from 0 to 1, no two boards the same width."""
+    w = [rnd.uniform(0.65, 1.35) for _ in range(n)]
+    total, at, cuts = sum(w), 0.0, [0.0]
+    for x in w:
+        at += x / total
+        cuts.append(at)
+    return cuts
+
+
+def boards(d, a, b, h0, h1, wood, tone, n, rnd, horizontal=False, cond=SOUND, gaps=0.0):
+    """Boards on a face from ground points a to b, heights h0..h1: of uneven
+    widths, a little askew, one a newer replacement. As the booth wears, boards
+    split and lose pieces, and the dark behind shows."""
     def at(t, h):
         return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - h)
     d.polygon(sc([at(0, h0), at(1, h0), at(1, h1), at(0, h1)]), fill=B.ramp(wood, tone - 0.25))
-    if horizontal:
-        for k in range(n):
-            ha, hb = h0 + (h1 - h0) * k / n + 0.15, h0 + (h1 - h0) * (k + 1) / n - 0.15
-            t = tone + rnd.uniform(-0.06, 0.06)
-            d.polygon(sc([at(0, ha), at(1, ha), at(1, hb), at(0, hb)]), fill=B.ramp(wood, t))
-            d.line(sc([at(0, hb), at(1, hb)]), fill=B.ramp(wood, t + 0.15), width=width(0.3))
-    else:
-        for k in range(n):
-            ta, tb = (k + 0.08) / n, (k + 0.92) / n
-            t = tone + rnd.uniform(-0.06, 0.06)
-            d.polygon(sc([at(ta, h0), at(tb, h0), at(tb, h1), at(ta, h1)]), fill=B.ramp(wood, t))
+    cuts = uneven(n, rnd)
+    newer = rnd.randrange(n) if cond < BAD else -1
+    gone = set(rnd.sample(range(n), min(n - 1, cond)))
+    for k in range(n):
+        t = tone + rnd.uniform(-0.09, 0.07) - 0.04 * cond + (0.17 if k == newer else 0.0)
+        e = [rnd.uniform(-0.28, 0.28) for _ in range(4)]
+        if horizontal:
+            ha, hb = h0 + (h1 - h0) * cuts[k] + 0.2, h0 + (h1 - h0) * cuts[k + 1] - 0.2
+            q = [at(0, ha + max(0, e[0])), at(1, ha + max(0, e[1])), at(1, hb + min(0, e[2])), at(0, hb + min(0, e[3]))]
+            d.polygon(sc(q), fill=B.ramp(wood, t))
+            d.line(sc([q[3], q[2]]), fill=B.ramp(wood, t + 0.15), width=width(0.3))
+            if gaps and k:
+                d.line(sc([q[0], q[1]]), fill=B.ramp(wood, tone - 0.45), width=width(gaps))
+            if k in gone:
+                c0 = rnd.uniform(0.1, 0.6)
+                c1 = c0 + rnd.uniform(0.14, 0.26)
+                d.polygon(sc([at(c0, ha - 0.1), at(c1, ha - 0.1), at(c1 - 0.03, hb), at(c0 + 0.04, hb)]), fill=B.ramp(wood, 0.0))
+        else:
+            ta, tb = cuts[k] + 0.08 / n, cuts[k + 1] - 0.08 / n
+            q = [at(ta, h0 + abs(e[0])), at(tb, h0 + abs(e[1])), at(tb, h1), at(ta, h1)]
+            d.polygon(sc(q), fill=B.ramp(wood, t))
+            if k in gone:
+                top = h0 + (h1 - h0) * rnd.uniform(0.35, 0.6)
+                m = (ta + tb) / 2
+                d.polygon(sc([at(ta, h0), at(tb, h0), at(tb, top), at(m, top - 1.4), at(m - (tb - ta) * 0.2, top + 0.6), at(ta, top - 0.8)]), fill=B.ramp(wood, 0.0))
+        g = rnd.uniform(0.1, 0.6)
+        if horizontal:
+            hm = (ha + hb) / 2 + rnd.uniform(-0.4, 0.4)
+            d.line(sc([at(g, hm), at(g + 0.25, hm)]), fill=B.ramp(wood, t - 0.15), width=width(0.3))
+        else:
+            tm = ta + (tb - ta) * rnd.uniform(0.25, 0.75)
+            d.line(sc([at(tm, h0 + (h1 - h0) * g), at(tm, h0 + (h1 - h0) * min(0.95, g + 0.3))]), fill=B.ramp(wood, t - 0.18), width=width(0.3))
 
 
-def counter_top(d, face, wood):
-    """The counter's top board along one front face, a little proud of it."""
+def counter_top(d, face, wood, cond=SOUND):
+    """The counter's top board along one front face, a little proud of it. Its
+    edge is worn round and pale where customers lean, and chipped as it wears."""
     if face == "left":
         a, b = gp(0, 0, COUNTER), gp(UW, 0, COUNTER)
-        out = (BV[0] * -1.6, BV[1] * -1.6)
-        inn = (BV[0] * 2.6, BV[1] * 2.6)
+        out, inn, seed = (BV[0] * -1.6, BV[1] * -1.6), (BV[0] * 2.6, BV[1] * 2.6), 3
     else:
         a, b = gp(UW, 0, COUNTER), gp(UW, SIDE, COUNTER)
-        out = (-A[0] * 1.6, -A[1] * 1.6)
-        inn = (A[0] * 2.6, A[1] * 2.6)
-    pts = [(a[0] + out[0], a[1] + out[1]), (b[0] + out[0], b[1] + out[1]),
-           (b[0] + inn[0], b[1] + inn[1]), (a[0] + inn[0], a[1] + inn[1])]
-    d.polygon(sc(pts), fill=B.ramp(wood, 0.72))
-    d.line(sc([pts[0], pts[1]]), fill=B.ramp(wood, 0.45), width=width(0.6))
+        out, inn, seed = (-A[0] * 1.6, -A[1] * 1.6), (A[0] * 2.6, A[1] * 2.6), 4
+    rnd = random.Random(seed)
+    n = 16
+    edge = []
+    for k in range(n + 1):
+        p, dip = lerp(a, b, k / n), 0.55 * math.sin(math.pi * k / n) + rnd.uniform(-0.1, 0.18) + (0.8 if cond and rnd.random() < 0.08 * cond else 0.0)
+        edge.append((p[0] + out[0] * (1 - 0.35 * dip), p[1] + out[1] * (1 - 0.35 * dip) + 0.12 * dip))
+    back = [(b[0] + inn[0], b[1] + inn[1]), (a[0] + inn[0], a[1] + inn[1])]
+    d.polygon(sc(edge + back), fill=B.ramp(wood, 0.72 - 0.06 * cond))
+    mid = [lerp(p, lerp(back[1], back[0], k / n), 0.3) for k, p in enumerate(edge)]
+    d.polygon(sc(edge[4:13] + mid[4:13][::-1]), fill=B.ramp(wood, 0.95))       # leaned on
+    d.line(sc(edge), fill=B.ramp(wood, 0.35), width=width(0.7))
+    for _ in range(2 + cond):
+        t = rnd.uniform(0.1, 0.9)
+        p = lerp(a, b, t)
+        d.line(sc([(p[0] + inn[0] * 0.1, p[1] + inn[1] * 0.1), (p[0] + inn[0] * 0.8, p[1] + inn[1] * 0.8)]), fill=B.ramp(wood, 0.35), width=width(0.4))
 
 
-def wear(d, rnd, face_wood):
-    """Knots, a split board and grime splashed up the foot of both counter
-    fronts."""
+def wear(d, rnd, face_wood, cond=SOUND):
+    """Grime splashed up the foot of both counter fronts in an uneven line,
+    higher as the booth wears, with rain stains running down the boards."""
     for a, b in ((gp(0, 0), gp(UW, 0)), (gp(UW, 0), gp(UW, SIDE))):
-        for _k in range(7):
+        n = 12
+        up = [(1.4 + 1.3 * cond) * rnd.uniform(0.6, 1.5) for _ in range(n + 1)]
+        d.polygon(sc([a, b] + [(lerp(a, b, k / n)[0], lerp(a, b, k / n)[1] - up[k]) for k in range(n, -1, -1)]), fill=B.ramp(face_wood, 0.2))
+        for _k in range(5 + 5 * cond):
             p = lerp(a, b, rnd.uniform(0.05, 0.95))
-            d.point(sc([(p[0], p[1] - rnd.uniform(2, 9))]), fill=B.ramp(face_wood, 0.12))
-        d.polygon(sc([a, b, (b[0], b[1] - 1.8), (a[0], a[1] - 1.8)]), fill=B.ramp(face_wood, 0.22))
-    p = lerp(gp(0, 0), gp(UW, 0), 0.3)
-    d.line(sc([(p[0], p[1] - 2), (p[0] + 0.4, p[1] - 8)]), fill=B.ramp(face_wood, 0.08), width=width(0.3))
+            h = rnd.uniform(5.5, 10.0)
+            d.line(sc([(p[0], p[1] - h), (p[0], p[1] - h + rnd.uniform(1.5, 4.0))]), fill=B.ramp(face_wood, 0.24), width=width(0.4))
 
 
-def roof(d, kind, rnd):
-    """A gable roof, its ridge along the front-left face: the boarded gable
-    on the front-right face, the back slope in courses (it shows over the
-    ridge), then the front slope: riven boards running down it, battened
-    (wood), or rows of cedar shingles (tiled, fancy); a ridge board and a
-    bargeboard up the gable."""
-    pal = ROOFS[kind]
-    wood = WOODS[kind]
+def roof(d, kind, rnd, cond=SOUND):
+    """A gable roof, its ridge along the front-left face, sagging in the middle:
+    the boarded gable on the front-right face, the back slope, then the front
+    slope: riven boards running down it (wood), or rows of cedar shingles
+    (tiled, fancy), none quite in line, a few newer than the rest, moss low on
+    the far end. As the booth wears the ridge sags further and shingles slip
+    and go missing. The eave's line only wavers upward, clear of the hats."""
+    pal, wood = ROOFS[kind], WOODS[kind]
+    sag = (1.9, 2.5, 3.4)[cond]
     eF0, eF1 = gp(-OVER, -OVER, H), gp(UW + OVER, -OVER, H)          # front eave, far .. near
     r0, r1 = gp(-OVER, VD / 2, H + PEAK), gp(UW + OVER, VD / 2, H + PEAK)
     eB0, eB1 = gp(-OVER, VD + OVER, H), gp(UW + OVER, VD + OVER, H)
-    g = [gp(UW, 0, H), gp(UW, VD / 2, H + PEAK), gp(UW, VD, H)]
-    d.polygon(sc(g), fill=B.ramp(wood, 0.42))
-    for k in range(1, 8):
-        t = k / 8
-        a = lerp(g[0], g[2], t)
-        d.line(sc([a, (a[0], a[1] - PEAK * (1 - abs(2 * t - 1)))]), fill=B.ramp(wood, 0.18), width=width(0.3))
-    # The back slope, a step darker than the front: one clean plane with a
-    # seam between its riven boards (wood) or its broad courses of shingles.
-    d.polygon(sc([r0, r1, eB1, eB0]), fill=B.ramp(pal, 0.4))
-    n = 9 if kind == "wood" else 4
-    for k in range(1, n):
-        t = k / n
-        seam = [lerp(r0, r1, t), lerp(eB0, eB1, t)] if kind == "wood" else [lerp(r0, eB0, t), lerp(r1, eB1, t)]
-        d.line(sc(seam), fill=B.ramp(pal, 0.2), width=width(0.6))
+
+    def ridge(s_):
+        x, y = lerp(r0, r1, s_)
+        return x, y + sag * math.sin(math.pi * min(1.0, s_ * 1.05)) ** 1.0 + 0.25 * math.sin(s_ * 23)
 
     def at(s_, t):
         """A point on the front slope: s_ 0..1 from the far end to the near
         end, t 0..1 from the eave up to the ridge."""
-        e = (eF0[0] + (eF1[0] - eF0[0]) * s_, eF0[1] + (eF1[1] - eF0[1]) * s_)
-        r = (r0[0] + (r1[0] - r0[0]) * s_, r0[1] + (r1[1] - r0[1]) * s_)
-        return (e[0] + (r[0] - e[0]) * t, e[1] + (r[1] - e[1]) * t)
+        x, y = lerp(eF0, eF1, s_)
+        return lerp((x, y - 0.45 * (1 + math.sin(s_ * 15 + 0.6))), ridge(s_), t)
 
-    d.polygon(sc([at(0, 0), at(1, 0), at(1, 1), at(0, 1)]), fill=B.ramp(pal, 0.2))
+    g = [gp(UW, 0, H), gp(UW, VD / 2, H + PEAK), gp(UW, VD, H)]
+    d.polygon(sc(g), fill=B.ramp(wood, 0.42))
+    cuts = uneven(8, rnd)
+    for t in cuts[1:-1]:
+        a = lerp(g[0], g[2], t)
+        d.line(sc([a, (a[0], a[1] - PEAK * (1 - abs(2 * t - 1)))]), fill=B.ramp(wood, 0.16), width=width(0.35))
+    # The back slope, a step darker than the front: uneven boards or courses.
+    top = [ridge(k / 16) for k in range(17)]
+    d.polygon(sc(top + [eB1, eB0]), fill=B.ramp(pal, 0.4))
+    n = 9 if kind == "wood" else 5
+    for t in uneven(n, rnd)[1:-1]:
+        seam = [ridge(t), lerp(eB0, eB1, t)] if kind == "wood" else [lerp(ridge(k / 10), lerp(eB0, eB1, k / 10), t + 0.012 * math.sin(k * 2.1)) for k in range(11)]
+        d.line(sc(seam), fill=B.ramp(pal, 0.2), width=width(0.6))
+
+    d.polygon(sc([at(k / 16, 0.08) for k in range(17)] + [at(k / 16, 1) for k in range(16, -1, -1)]), fill=B.ramp(pal, 0.12))
     if kind == "wood":
-        n = 9
+        n = 10
+        cuts = uneven(n, rnd)
+        # The plate the boards rest on, seen where they end short.
+        d.line(sc([at(0.02 + 0.96 * k / 16, 0.075) for k in range(17)]), fill=B.ramp(wood, 0.22), width=width(1.6))
+        newer, gone = {3, 7} if cond == SOUND else {6}, set(rnd.sample(range(1, n - 1), cond))
         for k in range(n):
-            s0, s1 = (k + 0.06) / n, (k + 0.94) / n
-            tone = 0.6 + rnd.uniform(-0.08, 0.08)
-            d.polygon(sc([at(s0, 0), at(s1, 0), at(s1, 1), at(s0, 1)]), fill=B.ramp(pal, tone))
-            d.line(sc([at(s0, 0), at(s0, 1)]), fill=B.ramp(pal, tone + 0.14), width=width(0.3))
+            s0, s1 = cuts[k] + 0.007, cuts[k + 1] - 0.007
+            tone = 0.6 + rnd.uniform(-0.12, 0.1) + (0.2 if k in newer else 0.0)
+            e0, e1, skew = rnd.uniform(0, 0.07), rnd.uniform(0, 0.03), rnd.uniform(-0.012, 0.012)
+            spans = [(e0, 1.0 - e1)]
+            if k in gone:
+                m = rnd.uniform(0.3, 0.6)
+                spans = [(e0, m - 0.09), (m + 0.1, 1.0 - e1)]
+            for t0, t1 in spans:
+                d.polygon(sc([at(s0, t0), at(s1, t0), at(min(1, s1 + skew), t1), at(max(0, s0 + skew), t1)]), fill=B.ramp(pal, tone))
+                d.line(sc([at(s0, t0), at(max(0, s0 + skew), t1)]), fill=B.ramp(pal, tone + 0.14), width=width(0.3))
+                for _ in range(2):
+                    u0, v0 = rnd.uniform(s0 + 0.01, s1 - 0.01), rnd.uniform(t0, max(t0, t1 - 0.2))
+                    d.line(sc([at(u0, v0), at(u0, min(t1, v0 + 0.16))]), fill=B.ramp(pal, tone - 0.16), width=width(0.3))
         for t in (0.3, 0.75):
-            d.line(sc([at(0, t), at(1, t)]), fill=B.ramp(pal, 0.4), width=width(0.6))
+            d.line(sc([at(k / 10, t + 0.012 * math.sin(k * 1.7 + t * 9)) for k in range(11)]), fill=B.ramp(pal, 0.34), width=width(0.8))
+        # A board nailed over a leak.
+        d.polygon(sc([at(0.42, 0.42), at(0.60, 0.38), at(0.61, 0.50), at(0.43, 0.54)]), fill=B.ramp(wood, 0.95))
+        d.line(sc([at(0.42, 0.42), at(0.60, 0.38)]), fill=B.ramp(pal, 0.08), width=width(0.5))
     else:
-        rows = 7
-        for r in range(rows):
-            t0, t1 = r / rows, (r + 1) / rows
-            n = 11
+        rows, n = 8, 11
+        gone = (0.0, 0.06, 0.17)[cond]
+        for r in range(rows - 1, -1, -1):      # from the ridge down, each course over the one above
+            cuts = uneven(n, rnd)
+            off = 0.5 / n * (r % 2)
             for k in range(n + 1):
-                s0 = (k - 0.5 * (r % 2)) / n
-                s1 = s0 + 1.0 / n - 0.012
-                s0, s1 = max(0.0, s0), min(1.0, s1)
-                if s1 - s0 < 0.01:
+                s0 = max(0.0, (cuts[k] if k < n else 1.0) - off)
+                s1 = min(1.0, (cuts[k + 1] if k < n else 1.0 + off) - off - 0.01)
+                if s1 - s0 < 0.015:
                     continue
-                tone = 0.6 + 0.05 * (rows - r) / rows + rnd.uniform(-0.1, 0.1)
-                d.polygon(sc([at(s0, t0), at(s1, t0), at(s1, t1 + 0.03), at(s0, t1 + 0.03)]), fill=B.ramp(pal, tone))
-            # Each row's butt edge shades the row under it.
-            d.line(sc([at(0, t0 + 0.02), at(1, t0 + 0.02)]), fill=B.ramp(pal, 0.15), width=width(0.4))
+                slip, tilt = rnd.uniform(-0.02, 0.014), rnd.uniform(-0.012, 0.012)
+                t0, t1 = max(0.0, r / rows + slip), (r + 1) / rows + 0.05
+                tone = 0.6 + rnd.uniform(-0.13, 0.11) - 0.04 * cond + (0.22 if rnd.random() < 0.05 else 0.0)
+                if rnd.random() < gone and 0 < r < rows - 1:
+                    d.polygon(sc([at(s0, t0), at(s1, t0), at(s1, t1 - 0.04), at(s0, t1 - 0.04)]), fill=B.ramp(pal, 0.0))
+                    continue
+                d.polygon(sc([at(s0, max(0.0, t0 + tilt)), at(s1, max(0.0, t0 - tilt)), at(s1, min(1.0, t1)), at(s0, min(1.0, t1))]), fill=B.ramp(pal, tone))
+                d.line(sc([at(s0, max(0.0, t0 + tilt)), at(s1, max(0.0, t0 - tilt))]), fill=B.ramp(pal, 0.12), width=width(0.45))
+    # Moss, low on the slope's far end, where it stays damp.
+    for _ in range(3 + 2 * cond):
+        s_, t = min(0.9, abs(rnd.gauss(0.04, 0.22))), min(0.7, 0.06 + abs(rnd.gauss(0.0, 0.16)))
+        for _ in range(5):
+            x, y = at(min(0.97, max(0.0, s_ + rnd.gauss(0, 0.025))), max(0.03, t + rnd.gauss(0, 0.05)))
+            r = rnd.uniform(0.7, 1.3)
+            d.ellipse(((x - r) * P.S, (y - r * 0.6) * P.S, (x + r) * P.S, (y + r * 0.6) * P.S), fill=B.ramp(HERB, rnd.uniform(0.05, 0.4)))
     # The ridge board, the eave's shadow line, the bargeboard up the gable.
-    d.line(sc([r0, r1]), fill=B.ramp(wood, 0.55), width=width(0.9))
-    d.line(sc([eF0, eF1]), fill=B.ramp(pal, 0.1), width=width(0.8))
-    d.line(sc([eF1, r1, eB1]), fill=B.ramp(wood, 0.45), width=width(0.8))
+    d.line(sc(top), fill=B.ramp(wood, 0.6), width=width(1.1))
+    if kind != "wood":      # the riven boards end unevenly, over the plate below
+        d.line(sc([at(k / 24, 0.0) for k in range(25)]), fill=B.ramp(pal, 0.1), width=width(0.6))
+    d.line(sc([eF1, r1, eB1]), fill=B.ramp(wood, 0.45), width=width(0.9))
 
 
 # ---------------------------------------------------------------- the stock
@@ -361,7 +472,7 @@ def ground_shadow(sd):
     sd.polygon(sc([(x + 4.0, y + 1.6) for x, y in g]), fill=255)
 
 
-def inside(kind, rnd, d):
+def inside(kind, rnd, d, cond=SOUND):
     """The open booth's inside, drawn under the keeper: the earth floor, the
     back wall (v VD) with two shelves of stock, the end wall (u 0) with a
     shelf and herbs and onions hung over it, the far post, and a barrel and
@@ -389,14 +500,14 @@ def inside(kind, rnd, d):
         sack(d, x, y, 0.55)
 
 
-def side_wall(kind, rnd, d):
+def side_wall(kind, rnd, d, cond=SOUND):
     """The boarded back half of the side facing us, drawn under a keeper at
     the door: clapboards between the middle post and the far one, and the
     door: a frame standing proud of the boards, upright planks, two strap
     hinges, a latch and a stone step. The boards run up behind the gable."""
     wood = WOODS[kind]
     leaf = SPANISH if kind == "fancy" else wood
-    boards(d, gp(UW, SIDE), gp(UW, VD), 0, H + 1.5, wood, 0.36, 10, rnd, horizontal=True)
+    boards(d, gp(UW, SIDE), gp(UW, VD), 0, H + 1.5, wood, 0.36, 10, rnd, horizontal=True, cond=cond)
     v0, v1 = DOOR
 
     def q(va, vb, ha, hb):
@@ -414,63 +525,96 @@ def side_wall(kind, rnd, d):
         d.polygon(q(v0 + 0.6, v1 - 2.8, h + 1.2, h + 1.8), fill=B.ramp(LIME, 0.0))
     d.polygon(q(v1 - 2.6, v1 - 0.6, 16.0, 19.4), fill=B.ramp(IRON, 0.2))
     d.polygon(q(v1 - 2.2, v1 - 1.0, 17.2, 18.8), fill=B.ramp(LIME, 0.0))
-    post(d, UW, VD, wood, 0.42)
+    post(d, UW, VD, wood, 0.42, cond=cond)
     a, b = gp(UW, v0 - 1.0), gp(UW, v1 + 1.0)
     d.polygon(sc([a, b, (b[0] + 2.6, b[1] + 2.2), (a[0] + 2.6, a[1] + 2.2)]), fill=B.ramp(CREAM, 0.1))
 
 
 # ---------------------------------------------------------------- the front
 
-def front(kind, closed, rnd, d, sd):
-    """What stands in front of the keeper: the left, near and middle posts,
-    the counters (solid boards up to COUNTER) with their wear, goods heaped at
-    both ends clear of the keeper and a cloth under them, bundles hung under
-    the front eave clear of the keeper's head, the roof; a barrel outside the
-    far end. Closed: shutters from the counters to the eaves, no goods. The
-    side's boarded half is the back picture's: left empty here."""
-    wood = WOODS[kind]
-    face = SPANISH if kind == "fancy" else wood
+def outside(d, sd, kind, wood):
+    """What stands outside the far end, each booth its own: a barrel; a crate with
+    a sack on it; a big redware crock with a broom leaning by it."""
     x, y = gp(-4.6, -1.6)
     sd.ellipse(((x - 2) * P.S, (y - 1) * P.S, (x + 6) * P.S, (y + 2) * P.S), fill=255)
-    barrel(d, x, y, wood)
-    post(d, 0, 0, wood, 0.55)
-    boards(d, gp(0, 0), gp(UW, 0), 0, COUNTER, face, 0.6, 9, rnd)
-    boards(d, gp(UW, 0), gp(UW, SIDE), 0, COUNTER, face, 0.36, 6, rnd)
-    wear(d, rnd, face)
+    if kind == "wood":
+        barrel(d, x, y, wood)
+    elif kind == "tiled":
+        d.polygon(sc([(x - 3.0, y - 4.6), (x + 2.9, y - 4.9), (x + 3.0, y), (x - 2.9, y + 0.2)]), fill=B.ramp(wood, 0.5))
+        for h in (1.5, 3.2):
+            d.line(sc([(x - 2.9, y - h), (x + 2.9, y - h - 0.2)]), fill=B.ramp(wood, 0.1), width=width(0.5))
+        d.line(sc([(x - 2.6, y - 4.5), (x - 2.6, y)]), fill=B.ramp(wood, 0.85), width=width(0.7))
+        sack(d, x + 0.2, y - 4.4, 0.4)
+    else:
+        d.line(sc([(x + 2.4, y - 0.3), (x + 0.8, y - 14.0)]), fill=B.ramp(wood, 0.9), width=width(0.6))
+        d.polygon(sc([(x + 1.5, y - 4.4), (x + 2.9, y - 4.2), (x + 3.2, y), (x + 1.2, y - 0.1)]), fill=B.ramp(ONION, 0.45))
+        jar(d, x - 0.8, y, SPANISH, 0.45, w=2.0, h=6.0)
+
+
+def brace(d, a, b, wood, tone):
+    d.line(sc([a, b]), fill=B.ramp(wood, tone - 0.22), width=width(1.5))
+    d.line(sc([(a[0] - 0.2, a[1] - 0.35), (b[0] - 0.2, b[1] - 0.35)]), fill=B.ramp(wood, tone + 0.1), width=width(0.7))
+
+
+def front(kind, closed, rnd, d, sd, cond=SOUND):
+    """What stands in front of the keeper: the left, near and middle posts,
+    the counters (boards up to COUNTER) with their wear, goods heaped at both
+    ends clear of the keeper and a cloth under them, bundles hung under the
+    front eave clear of the keeper's head, the roof; something outside the far
+    end. Closed: shutters from the counters to the eaves, no goods. The side's
+    boarded half is the back picture's: left empty here."""
+    wood = WOODS[kind]
+    face = SPANISH if kind == "fancy" else wood
+    outside(d, sd, kind, wood)
+    post(d, 0, 0, wood, 0.55, lean=-0.5 if cond == BAD else 0.3, cond=cond)
+    boards(d, gp(0, 0), gp(UW, 0), 0, COUNTER, face, 0.6, 9, rnd, cond=cond)
+    boards(d, gp(UW, 0), gp(UW, SIDE), 0, COUNTER, face, 0.36, 6, rnd, cond=cond)
+    if kind == "fancy" and cond:
+        # The red paint flakes off the boards as they wear.
+        for _ in range(7 * cond):
+            p = lerp(gp(0, 0), gp(UW, 0), rnd.uniform(0.04, 0.96))
+            h, r = rnd.uniform(2.5, 9.5), rnd.uniform(0.5, 1.1)
+            d.polygon(sc([(p[0] - r, p[1] - h), (p[0] + r * 0.6, p[1] - h - r), (p[0] + r, p[1] - h + r * 0.5), (p[0], p[1] - h + r)]), fill=B.ramp(wood, 0.6))
+    wear(d, random.Random(KINDS[kind] + 80), face, cond)
     if closed:
         # Shutters let down over both counters, up to the eaves.
-        shutter(d, gp(0, 0), gp(UW, 0), wood, 0.56, rnd)
-        shutter(d, gp(UW, 0), gp(UW, SIDE), wood, 0.33, rnd)
-    counter_top(d, "left", wood)
-    counter_top(d, "right", wood)
+        shutter(d, gp(0, 0), gp(UW, 0), wood, 0.56, random.Random(KINDS[kind] + 81), cond)
+        shutter(d, gp(UW, 0), gp(UW, SIDE), wood, 0.33, random.Random(KINDS[kind] + 82), cond)
+    counter_top(d, "left", wood, cond)
+    counter_top(d, "right", wood, cond)
     if not closed:
-        counter_goods(d, rnd)
-    post(d, UW, SIDE, wood, 0.48)
-    post(d, UW, 0, wood, 0.58)
+        counter_goods(d, random.Random(KINDS[kind] + 83), kind)
+    post(d, UW, SIDE, wood, 0.48, lean=0.4, cond=cond)
+    post(d, UW, 0, wood, 0.58, lean=0.5, cond=cond)
     if not closed:
-        front_hangings(d, rnd)
-    roof(d, kind, random.Random(KINDS[kind] + 60))
+        # Knee braces under the eaves, clear of the keeper and the door.
+        x, y = gp(0, 0, H - 9.0)
+        brace(d, (x + 1.2, y), gp(5.6, 0, H - 1.2), wood, 0.5)
+        x, y = gp(UW, 0, H - 9.0)
+        brace(d, (x + 1.4, y), gp(UW, 6.0, H - 1.2), wood, 0.36)
+        front_hangings(d, random.Random(KINDS[kind] + 84), kind)
+    roof(d, kind, random.Random(KINDS[kind] + 60), cond)
 
 
-def shutter(d, a, b, wood, tone, rnd):
-    """A shutter over a counter, from ground points a to b, COUNTER to H:
-    six boards with dark gaps between them, two battens across the boards
-    near its ends, an iron strap hinge on each batten at the top."""
-    boards(d, a, b, COUNTER, H, wood, tone, 6, rnd, horizontal=True)
-    for k in range(1, 6):
-        h = COUNTER + (H - COUNTER) * k / 6
-        d.line(sc([(a[0], a[1] - h), (b[0], b[1] - h)]), fill=B.ramp(wood, tone - 0.45), width=width(0.5))
-    for t in (0.1, 0.9):
-        p = lerp(a, b, t)
-        d.rectangle(((p[0] - 0.9) * P.S, (p[1] - H + 0.6) * P.S, (p[0] + 0.9) * P.S, (p[1] - COUNTER - 0.6) * P.S),
-                    fill=B.ramp(wood, tone + 0.12))
-        d.rectangle(((p[0] - 0.9) * P.S, (p[1] - H + 0.6) * P.S, (p[0] - 0.4) * P.S, (p[1] - COUNTER - 0.6) * P.S),
-                    fill=B.ramp(wood, tone + 0.3))
-        d.rectangle(((p[0] - 1.1) * P.S, (p[1] - H + 2.0) * P.S, (p[0] + 1.1) * P.S, (p[1] - H + 3.0) * P.S),
-                    fill=B.ramp(IRON, 0.5))
+def shutter(d, a, b, wood, tone, rnd, cond=SOUND):
+    """A shutter over a counter, from ground points a to b, COUNTER to H: uneven
+    boards with dark gaps between them, two battens across them near its ends,
+    an iron strap hinge on each at the top. It hangs a little off level, more as
+    it wears; the dark behind it always shows through, never the street."""
+    d.polygon(sc([(a[0], a[1] - COUNTER), (b[0], b[1] - COUNTER), (b[0], b[1] - H), (a[0], a[1] - H)]), fill=B.ramp(wood, 0.0))
+    drop = 0.5 + 0.9 * cond
+    a2, b2 = (a[0], a[1] + 0.0), (b[0], b[1] + drop)
+    boards(d, a2, b2, COUNTER + drop, H, wood, tone, 6, rnd, horizontal=True, cond=cond, gaps=0.6)
+    for t in (0.1 + rnd.uniform(0, 0.04), 0.9 - rnd.uniform(0, 0.04)):
+        p = lerp(a2, b2, t)
+        k = rnd.uniform(-0.5, 0.5)
+        for x0, x1, tn in ((-0.9, 0.9, 0.12), (-0.9, -0.4, 0.3)):
+            d.polygon(sc([(p[0] + x0, p[1] - H + 0.8), (p[0] + x1, p[1] - H + 0.8), (p[0] + x1 + k, p[1] - COUNTER - 0.9 - drop),
+                          (p[0] + x0 + k, p[1] - COUNTER - 0.9 - drop)]), fill=B.ramp(wood, tone + tn))
+        d.rectangle(((p[0] - 1.1) * P.S, (p[1] - H + 2.0) * P.S, (p[0] + 1.1) * P.S, (p[1] - H + 3.0) * P.S), fill=B.ramp(IRON, 0.5))
 
 
-def counter_goods(d, rnd):
+def counter_goods(d, rnd, kind="wood"):
     """A linen cloth along the long counter's far end with apples, a cheese
     and loaves on it; on the side counter a crock, a basket of eggs, a jug
     and a sack. All clear of the keeper's column (pack x 24-40)."""
@@ -485,33 +629,51 @@ def counter_goods(d, rnd):
         p = lerp(a, b, t)
         d.line(sc([(p[0] + out[0], p[1] + out[1] + 0.3), (p[0] + out[0], p[1] + out[1] + 3.0)]),
                fill=B.ramp(LINEN, 0.05), width=width(0.3))
-    x, y = gp(3.2, 0.9, COUNTER)
-    basket(d, x, y)
-    x, y = gp(6.6, 0.9, COUNTER)
-    cheese(d, x, y)
-    x, y = gp(9.2, 1.0, COUNTER)
-    loaf(d, x, y)
-    for v, what in ((2.6, "crock"), (5.6, "eggs"), (8.6, "jug"), (SIDE - 5.2, "sack")):
+    # Each booth's own goods, so the three are not copies.
+    far = {"wood": ("apples", "cheese", "loaf"), "tiled": ("cabbage", "loaf", "eggs"), "fancy": ("cloth", "cheese", "apples")}[kind]
+    side = {"wood": ("crock", "eggs", "jug", "sack"), "tiled": ("sack", "crock", "cheese", "cabbage"), "fancy": ("crock", "cloth", "jug", "loaf")}[kind]
+    for u, what in zip((3.2, 6.6, 9.2), far):
+        x, y = gp(u, 0.9, COUNTER)
+        good(d, x, y, what)
+    for v, what in zip((2.6, 5.6, 8.6, SIDE - 5.2), side):
         x, y = gp(UW - 0.6, v, COUNTER)
-        if what == "crock":
-            jar(d, x, y, GOODS[0:4], 0.7, w=1.6, h=4.0)
-        elif what == "jug":
-            jar(d, x, y, STONEWARE, 0.65, w=1.2, h=4.4)
-        elif what == "eggs":
-            basket(d, x, y, fruit=LINEN[1:], n=6)
-        else:
-            sack(d, x, y + 0.6)
+        good(d, x, y, what)
 
 
-def front_hangings(d, rnd):
+def good(d, x, y, what):
+    """One ware standing on a counter at (x, y)."""
+    if what == "apples":
+        basket(d, x, y)
+    elif what == "eggs":
+        basket(d, x, y, fruit=LINEN[1:], n=6)
+    elif what == "cheese":
+        cheese(d, x, y)
+    elif what == "loaf":
+        loaf(d, x, y, 0.6)
+    elif what == "crock":
+        jar(d, x, y, GOODS[0:4], 0.7, w=1.6, h=4.0)
+    elif what == "jug":
+        jar(d, x, y, STONEWARE, 0.65, w=1.2, h=4.4)
+    elif what == "sack":
+        sack(d, x, y + 0.6)
+    elif what == "cabbage":
+        for dx, dy in ((-1.4, 0.0), (1.4, -0.1), (0.0, -1.8)):
+            d.ellipse(((x + dx - 1.6) * P.S, (y + dy - 2.6) * P.S, (x + dx + 1.6) * P.S, (y + dy + 0.2) * P.S), fill=B.ramp(HERB, 0.5))
+            d.ellipse(((x + dx - 1.2) * P.S, (y + dy - 2.4) * P.S, (x + dx + 0.4) * P.S, (y + dy - 0.9) * P.S), fill=B.ramp(HERB, 0.95))
+    else:       # folded cloth
+        for k, cols in enumerate((SPANISH, LINEN, HERB)):
+            d.rectangle(((x - 2.2) * P.S, (y - 1.4 * (k + 1)) * P.S, (x + 2.2) * P.S, (y - 1.4 * k - 0.2) * P.S), fill=B.ramp(cols, 0.65))
+
+
+def front_hangings(d, rnd, kind="wood"):
     """Bundles hung under the front eave: three along the long face's far
     end and two over the side counter, all clear of the keeper's head."""
-    for u, what in ((2.5, "herb"), (5.6, "onion"), (8.7, "herb")):
+    for u, what in zip((2.5, 5.6, 8.7), {"wood": ("herb", "onion", "herb"), "tiled": ("onion", "onion", "herb"), "fancy": ("herb", "herb", "onion")}[kind]):
         x, y = gp(u, 0.6, H - 1.0)
-        hang(d, x, y, what, rnd)
-    for v, what in ((5.0, "onion"), (9.0, "herb"), (13.0, "herb")):
+        hang(d, x, y, what, rnd, length=rnd.uniform(4.8, 7.4))
+    for v, what in zip((5.0, 9.0, 13.0), {"wood": ("onion", "herb", "herb"), "tiled": ("herb", "onion", "onion"), "fancy": ("herb", "herb", "onion")}[kind]):
         x, y = gp(UW - 0.6, v, H - 1.0)
-        hang(d, x, y, what, rnd, length=5.5)
+        hang(d, x, y, what, rnd, length=rnd.uniform(4.2, 6.2))
 
 
 # ---------------------------------------------------------------- frames
@@ -524,23 +686,23 @@ def canvas():
     return lay, ImageDraw.Draw(lay), shade, ImageDraw.Draw(shade)
 
 
-def paint(kind, layer, seed):
-    """One frame, by its LAYERS name. The back pictures carry the booth's
+def paint(kind, layer, seed, cond=SOUND):
+    """One frame, by its LAYERS name and the booth's condition. The back pictures carry the booth's
     ground shadow: in the front one it would fall over the side wall."""
     lay, d, shade, sd = canvas()
     if layer in ("front", "closed"):
         # One seed for both, so nothing but the shutters and goods changes
         # when a stall opens or closes.
-        front(kind, layer == "closed", random.Random(KINDS[kind]), d, sd)
+        front(kind, layer == "closed", random.Random(KINDS[kind]), d, sd, cond)
         return F.shrink_shaded(lay, shade, palette(kind, layer))
     # The side wall is snapped on its own, so its boards and door are the same
     # pixels open and closed (the inside's palette has the earth floor too).
     ground_shadow(sd)
     wall, wd, wall_shade, _wsd = canvas()
-    side_wall(kind, random.Random(KINDS[kind] + 50), wd)
+    side_wall(kind, random.Random(KINDS[kind] + 50), wd, cond)
     if layer == "closed-side":
         return F.shrink_shaded(wall, shade, palette(kind, layer))
-    inside(kind, random.Random(seed), d)
+    inside(kind, random.Random(seed), d, cond)
     out = F.shrink_shaded(lay, shade, palette(kind, layer))
     out.alpha_composite(F.shrink_shaded(wall, wall_shade, palette(kind, "closed-side")))
     return out
@@ -557,11 +719,14 @@ LAYERS = ("front", "closed", "inside", "closed-side")
 
 
 def build_sheet(kind):
-    frames = [paint(kind, layer, KINDS[kind] + 3 * i) for i, layer in enumerate(LAYERS)]
-    fw, fh = frames[0].size
-    sheet = Image.new("RGBA", (fw * len(frames), fh), (0, 0, 0, 0))
-    for i, f in enumerate(frames):
-        sheet.paste(f, (i * fw, 0))
+    """LAYERS across, the booth's condition down (SOUND, WORN, BAD). The state
+    rects in the database point at the first row."""
+    rows = [[paint(kind, layer, KINDS[kind] + 3 * i, cond) for i, layer in enumerate(LAYERS)] for cond in (SOUND, WORN, BAD)]
+    fw, fh = rows[0][0].size
+    sheet = Image.new("RGBA", (fw * len(LAYERS), fh * len(rows)), (0, 0, 0, 0))
+    for j, frames in enumerate(rows):
+        for i, f in enumerate(frames):
+            sheet.paste(f, (i * fw, j * fh))
     return sheet
 
 
@@ -602,12 +767,12 @@ def check(out_dir):
             print("%s: the saved sheet differs from a fresh paint (rerun stalls.py)" % name)
             ok = False
             continue
-        if sheet.size != (FW * 2 * len(LAYERS), FH * 2):
-            print("%s: sheet %dx%d is not %d %dx%d frames" % (name, sheet.width, sheet.height, len(LAYERS), FW * 2, FH * 2))
+        if sheet.size != (FW * 2 * len(LAYERS), FH * 2 * 3):
+            print("%s: sheet %dx%d is not three rows of %d %dx%d frames" % (name, sheet.width, sheet.height, len(LAYERS), FW * 2, FH * 2))
             ok = False
             continue
-        for i, label in enumerate(LAYERS):
-            frame = sheet.crop((i * FW * 2, 0, (i + 1) * FW * 2, FH * 2))
+        for j, i, label in [(j, i, "%s" % l) for j in range(3) for i, l in enumerate(LAYERS)]:
+            frame = sheet.crop((i * FW * 2, j * FH * 2, (i + 1) * FW * 2, (j + 1) * FH * 2))
             if any(F.edges_touched(frame)):
                 print("%s %s: art on the frame edge" % (name, label))
                 ok = False
