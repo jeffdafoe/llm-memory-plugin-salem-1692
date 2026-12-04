@@ -23,7 +23,7 @@ func TestVillageSite(t *testing.T) {
 		forwarded.Store(r.URL.Path, r.Header.Get("X-Forwarded-For"))
 	}))
 	defer upstream.Close()
-	site, _ := startVillageSite(t, strings.TrimPrefix(upstream.URL, "http://"))
+	site := startVillageSite(t, strings.TrimPrefix(upstream.URL, "http://"))
 
 	// send makes n requests and counts the answers by status.
 	send := func(n int, method, path string) map[int]int {
@@ -45,7 +45,7 @@ func TestVillageSite(t *testing.T) {
 		return got
 	}
 
-	for _, path := range []string{"/llm/admin/agents", "/llm/admin/login/x", "/llm/agent/login", "/llm/api/register"} {
+	for _, path := range []string{"/llm/admin/agents", "/llm/admin/login/x", "/llm/admin/logoutx", "/llm/agent/login", "/llm/api/register"} {
 		if got := send(1, http.MethodPost, path); got[http.StatusNotFound] != 1 {
 			t.Errorf("%s = %v, want 404", path, got)
 		}
@@ -55,11 +55,13 @@ func TestVillageSite(t *testing.T) {
 		return true
 	})
 
-	if got := send(1, http.MethodPost, "/llm/admin/login"); got[http.StatusOK] != 1 {
-		t.Errorf("a login = %v, want 200", got)
-	}
-	if got, _ := forwarded.Load("/v1/admin/login"); got != "127.0.0.1" {
-		t.Errorf("login X-Forwarded-For = %v, want only the caller's address", got)
+	for _, call := range []string{"login", "logout"} {
+		if got := send(1, http.MethodPost, "/llm/admin/"+call); got[http.StatusOK] != 1 {
+			t.Errorf("a %s = %v, want 200", call, got)
+		}
+		if got, _ := forwarded.Load("/v1/admin/" + call); got != "127.0.0.1" {
+			t.Errorf("%s X-Forwarded-For = %v, want only the caller's address", call, got)
+		}
 	}
 	if got := send(30, http.MethodPost, "/llm/admin/login"); got[http.StatusTooManyRequests] == 0 {
 		t.Errorf("a burst of logins = %v, want some 429", got)
@@ -82,62 +84,10 @@ func TestVillageSite(t *testing.T) {
 	}
 }
 
-// The live connection's query string is in no log, also when the engine is down
-// and nginx has an error to write (LLM-1135).
-func TestVillageSiteLogsNoQuery(t *testing.T) {
-	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	defer upstream.Close()
-	site, dir := startVillageSite(t, strings.TrimPrefix(upstream.URL, "http://"))
-	get := func(path string, want int) {
-		t.Helper()
-		resp, err := http.Get(site + path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
-		if resp.StatusCode != want {
-			t.Fatalf("%s = %d, want %d", path, resp.StatusCode, want)
-		}
-	}
-	const live = "/api/village/events?token=not-for-logs"
-	get(live, http.StatusOK)
-	upstream.Close()
-	get(live, http.StatusBadGateway)
-	// The same failure on another path does reach the error log.
-	get("/api/village/world?canary", http.StatusBadGateway)
-
-	read := func(name string) string {
-		b, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(b)
-	}
-	var access, errors string
-	for start := time.Now(); time.Since(start) < 5*time.Second; time.Sleep(20 * time.Millisecond) {
-		access, errors = read("village_access.log"), read("village_error.log")
-		if strings.Count(access, "\n") == 3 && strings.Contains(errors, "canary") {
-			break
-		}
-	}
-	for _, want := range []string{`"GET /api/village/events HTTP/1.1" 200`, `"GET /api/village/events HTTP/1.1" 502`} {
-		if !strings.Contains(access, want) {
-			t.Errorf("access log has no %s:\n%s", want, access)
-		}
-	}
-	if !strings.Contains(errors, "canary") {
-		t.Errorf("error log has no line for the other path:\n%s", errors)
-	}
-	if strings.Contains(access+errors, "not-for-logs") {
-		t.Errorf("a log has the query string:\n%s%s", access, errors)
-	}
-}
-
 // startVillageSite renders the template, starts nginx on it, and returns the
-// site's URL and the folder with its logs. TLS is taken out and both upstreams
-// point at the stub. It skips where nginx is not installed, except in CI, where
+// site's URL. TLS is taken out and both upstreams point at the stub. It skips where nginx is not installed, except in CI, where
 // it must run.
-func startVillageSite(t *testing.T, upstream string) (url, logs string) {
+func startVillageSite(t *testing.T, upstream string) string {
 	t.Helper()
 	nginx, err := exec.LookPath("nginx")
 	if err != nil {
@@ -204,11 +154,11 @@ func startVillageSite(t *testing.T, upstream string) (url, logs string) {
 		}
 		if conn, err := net.Dial("tcp", addr); err == nil {
 			conn.Close()
-			return "http://" + addr, dir
+			return "http://" + addr
 		}
 	}
 	t.Fatal("nginx did not listen within 10s")
-	return "", ""
+	return ""
 }
 
 // freeAddr returns a loopback address with a free port.

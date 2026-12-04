@@ -124,12 +124,12 @@ func (s *Server) handleUmbilicalTurns(w http.ResponseWriter, r *http.Request) {
 	upstream.Header.Set("Content-Type", "application/json")
 	// Forward the operator's own bearer token. requireOperator already validated
 	// it (salem realm + plugins/administer), so it's present and well-formed here;
-	// bearerToken returns the RAW token (scheme stripped + trimmed — see auth.go),
+	// sessionToken returns the RAW token (scheme stripped + trimmed — see auth.go),
 	// so we reconstruct a single canonical "Bearer <token>" header rather than
 	// relaying the inbound Authorization header verbatim. The empty check is pure
 	// defense-in-depth: we never forward an empty credential downstream even if a
 	// future auth path were to reach this handler without one.
-	token := bearerToken(r)
+	token := sessionToken(r)
 	if token == "" {
 		writeError(w, http.StatusUnauthorized, "missing bearer token")
 		return

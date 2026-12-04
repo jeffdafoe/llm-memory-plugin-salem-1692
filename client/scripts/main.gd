@@ -989,8 +989,10 @@ func _on_edit_toggled(active: bool) -> void:
         editor.set_mode(editor.Mode.SELECT)
 
 func _on_logout() -> void:
-    Auth.logout()
-    _show_login_screen("")
+    if await Auth.logout():
+        _show_login_screen("")
+    else:
+        Toast.notice("Could not log out. Try again.")
 
 ## Called when the server rejects our token mid-session. Reuses the logout
 ## UI flip and surfaces a message so the user knows why they're back here.

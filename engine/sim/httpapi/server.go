@@ -382,7 +382,7 @@ func (s *Server) SetAssetRefreshDefaultWriter(wr AssetRefreshDefaultWriter) {
 // command channel — see write_handlers.go.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	// Every REST read is wrapped in requireAuth (Bearer token → verify →
+	// Every REST read is wrapped in requireAuth (session token → verify →
 	// salem-realm gate). The WS /events handler does its own token verify (see
 	// eventsToken), before the upgrade.
 	mux.HandleFunc("GET /api/village/world", s.requireAuth(s.handleWorld))
