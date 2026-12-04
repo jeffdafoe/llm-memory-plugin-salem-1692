@@ -12,48 +12,53 @@ import (
 // normally waits for the keeper's deliver_order. A lodger who holds the room
 // already has nothing to be handed, so the room sweep gives them the night itself.
 
-// PaidNightContinuesStay reports whether the lodging order o lengthens the stay of
+// PaidNightContinuesStay reports whether the lodging order o lengthens a stay of
 // lodgerID that ends on the date checkoutDate: they bought it for themselves, it
-// has not been handed over, and no unpaid night lies between. An order for a night
-// before checkoutDate counts too. That happens to a player whose room was held free
-// while they were away (RebookLodgersDue): the night they paid for is still owed.
+// starts that night, and it has been neither handed over nor lapsed.
 //
 // Dates are midnight UTC of a village calendar date (orderDateUTC). The caller
 // checks that o is a lodging order and that its seller works at the inn. Exported
 // for perception, which must not call this night a room still to be handed over.
-func PaidNightContinuesStay(o *Order, lodgerID ActorID, checkoutDate time.Time) bool {
+func PaidNightContinuesStay(o *Order, lodgerID ActorID, checkoutDate, now time.Time) bool {
 	return o != nil && o.State == OrderStateReady && o.BuyerID == lodgerID &&
-		slices.Equal(o.ConsumerIDs, []ActorID{lodgerID}) && !o.ReadyBy.After(checkoutDate)
+		slices.Equal(o.ConsumerIDs, []ActorID{lodgerID}) && o.ReadyBy.Equal(checkoutDate) &&
+		(o.ExpiresAt.IsZero() || now.Before(o.ExpiresAt))
 }
 
 // paidNightFor returns the order that continues lodgerID's stay at inn past
-// checkout, or nil. The earliest night wins when several qualify: it lapses first.
-// MUST run on the world goroutine.
+// checkout, or nil. The lowest order id wins when several qualify. MUST run on the
+// world goroutine.
 func paidNightFor(w *World, lodgerID ActorID, inn StructureID, checkout, now time.Time) *Order {
 	date := orderDateUTC(checkout, w.Settings.Location)
 	var found *Order
 	for _, o := range w.Orders {
-		if !PaidNightContinuesStay(o, lodgerID, date) || !itemHasCapability(w, o.Item, "lodging") {
+		if !PaidNightContinuesStay(o, lodgerID, date, now) || !itemHasCapability(w, o.Item, "lodging") {
 			continue
 		}
 		seller := w.Actors[o.SellerID]
 		if seller == nil || seller.WorkStructureID != inn {
 			continue
 		}
-		if !o.ExpiresAt.IsZero() && !now.Before(o.ExpiresAt) {
-			continue // lapsed; the order sweep refunds it
-		}
-		// A stay that ended while the engine was down is continued only by nights
-		// that are not over too.
-		until := ComputeLodgerUntil(o.ReadyBy, o.Qty, w.Settings.LodgingCheckOutHour, w.Settings.Location)
-		if !checkout.After(now) && !until.After(now) {
+		// An order saved without an expiry never lapses. Its nights can be long over.
+		if !ComputeLodgerUntil(o.ReadyBy, o.Qty, w.Settings.LodgingCheckOutHour, w.Settings.Location).After(now) {
 			continue
 		}
-		if found == nil || o.ReadyBy.Before(found.ReadyBy) || (o.ReadyBy.Equal(found.ReadyBy) && o.ID < found.ID) {
+		if found == nil || o.ID < found.ID {
 			found = o
 		}
 	}
 	return found
+}
+
+// deferPaidNight moves a paid night to the date an absent player's free hold now runs
+// to, with its lapse date, so the night waits for their return with the room. Left on
+// its own date it would lapse while they are away.
+func deferPaidNight(w *World, o *Order, heldUntil time.Time) {
+	o.ReadyBy = orderDateUTC(heldUntil, w.Settings.Location)
+	o.ExpiresAt = orderExpiresAt(w, o.Item, o.ReadyBy, o.CreatedAt)
+	if le := w.PayLedger[o.LedgerID]; le != nil {
+		le.ReadyBy = o.ReadyBy
+	}
 }
 
 // ContinuePaidStaysResult lists the orders whose nights were given this sweep.
@@ -68,9 +73,11 @@ type ContinuePaidStaysResult struct {
 // It runs in the renewal window, hours before checkout, because at the checkout
 // instant itself the grant stops counting at once: the sleep sweep could wake a
 // player out of bed before this sweep came round. It runs after RebookLodgersDue, so
-// an offline player's free hold comes first and their paid night is not spent while
-// they are away. A grant already past checkout but not swept yet (the engine was
-// down) is picked up too.
+// an offline player's free hold comes first and their paid night waits for them.
+//
+// A grant already past checkout but not swept yet (the engine was down) is picked up
+// too. The free hold cannot help there, so an absent player's paid night is used: the
+// other outcome is that they lose the room.
 func ContinuePaidStays(now time.Time) Command {
 	return Command{
 		Fn: func(w *World) (any, error) {

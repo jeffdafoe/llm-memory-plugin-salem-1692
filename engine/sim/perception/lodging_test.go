@@ -85,8 +85,9 @@ func TestBuildLodgingView_RenewalInFlight_PendingOffer(t *testing.T) {
 func TestBuildLodgingView_PaidAhead(t *testing.T) {
 	for name, tc := range map[string]struct {
 		daysAhead int
+		lapsed    bool
 		due       bool
-	}{"next night": {0, false}, "a later night": {1, true}} {
+	}{"next night": {0, false, false}, "a later night": {1, false, true}, "lapsed, not swept yet": {0, true, true}} {
 		snap, subj := renewalSnap()
 		snap.LocalDateStartsAt = lodgingNow.Truncate(24 * time.Hour)
 		snap.LocalDateUTC = snap.LocalDateStartsAt
@@ -95,6 +96,9 @@ func TestBuildLodgingView_PaidAhead(t *testing.T) {
 		snap.Orders = map[sim.OrderID]*sim.Order{
 			5: {ID: 5, State: sim.OrderStateReady, BuyerID: "ezekiel", SellerID: "other0", Item: "nights_stay", Qty: 1,
 				ConsumerIDs: []sim.ActorID{"ezekiel"}, ReadyBy: checkout.Truncate(24*time.Hour).AddDate(0, 0, tc.daysAhead)},
+		}
+		if tc.lapsed {
+			snap.Orders[5].ExpiresAt = lodgingNow
 		}
 		v := buildLodgingView(snap, "ezekiel", subj, nil)
 		if v == nil || v.RenewalInFlight || v.RenewalDue != tc.due {

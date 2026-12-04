@@ -656,7 +656,7 @@ func orderContinuesStay(snap *sim.Snapshot, o *sim.Order) bool {
 		}
 		s := structureForRoom(snap, ra.RoomID)
 		if s != nil && s.ID == seller.WorkStructureID &&
-			sim.PaidNightContinuesStay(o, o.BuyerID, checkoutDate(snap, *ra.ExpiresAt)) {
+			sim.PaidNightContinuesStay(o, o.BuyerID, checkoutDate(snap, *ra.ExpiresAt), snap.PublishedAt) {
 			return true
 		}
 	}

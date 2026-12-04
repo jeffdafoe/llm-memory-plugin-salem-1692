@@ -159,17 +159,26 @@ func TestPaidNightSendsNoHandover(t *testing.T) {
 	}
 }
 
-// An absent player's room is held free (LLM-450) and the paid night is kept for their
-// return. Broke by then, they still have the room they paid for.
+// An absent player's room is held free (LLM-450), and the paid night moves with it, past
+// the date it would have lapsed on and over a restart. Broke by their return, they still
+// have the night they paid for.
 func TestPaidNightOfAnOfflinePlayer(t *testing.T) {
 	w, lodger, keeper, o := bookedRebookWorld(paidStayNight(24), 1)
+	w.PayLedger = map[LedgerID]*PayLedgerEntry{o.LedgerID: {ID: o.LedgerID, ReadyBy: o.ReadyBy}}
 	lodger.Coins = 0
-	sweepThrough(t, w, lodger, paidStayNight(24), bookedRebookCheckout.Add(time.Hour), false)
-	if grant := paidStayGrant(lodger); !grant.Active || !grant.ExpiresAt.Equal(bookedRebookCheckout.AddDate(0, 0, 1)) || o.State != OrderStateReady {
-		t.Fatalf("while away: active=%v until %v order %q, want held one night and the order ready", grant.Active, grant.ExpiresAt, o.State)
+	back := bookedRebookCheckout.AddDate(0, 0, 2).Add(3 * time.Hour) // D+2, 14:00
+	sweepThrough(t, w, lodger, paidStayNight(24), back, false)
+	restartExpirePendingOrders(w, back)
+	if grant := paidStayGrant(lodger); !grant.Active || !grant.ExpiresAt.Equal(bookedRebookCheckout.AddDate(0, 0, 3)) {
+		t.Fatalf("while away: active=%v until %v, want held to D+3", grant.Active, grant.ExpiresAt)
 	}
-	sweepThrough(t, w, lodger, bookedRebookCheckout.Add(2*time.Hour), bookedRebookCheckout.AddDate(0, 0, 1).Add(time.Hour), true)
-	if grant := paidStayGrant(lodger); !grant.Active || !grant.ExpiresAt.Equal(bookedRebookCheckout.AddDate(0, 0, 2)) || o.State != OrderStateDelivered {
+	if o.State != OrderStateReady || !o.ReadyBy.Equal(paidStayNight(27)) || !w.PayLedger[o.LedgerID].ReadyBy.Equal(paidStayNight(27)) ||
+		!o.ExpiresAt.Equal(bookedRebookCheckout.AddDate(0, 0, 4)) {
+		t.Fatalf("while away: order %q for %v lapsing %v, want it waiting for D+3", o.State, o.ReadyBy, o.ExpiresAt)
+	}
+
+	sweepThrough(t, w, lodger, back, bookedRebookCheckout.AddDate(0, 0, 3).Add(time.Hour), true)
+	if grant := paidStayGrant(lodger); !grant.Active || !grant.ExpiresAt.Equal(bookedRebookCheckout.AddDate(0, 0, 4)) || o.State != OrderStateDelivered {
 		t.Errorf("after the return: active=%v until %v order %q, want the paid night used", grant.Active, grant.ExpiresAt, o.State)
 	}
 	if lodger.Coins != 0 || keeper.Coins != 0 {

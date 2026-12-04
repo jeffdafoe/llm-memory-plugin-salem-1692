@@ -60,11 +60,11 @@ func TestRebook_NextNightAlreadyBooked(t *testing.T) {
 		}},
 		// The next night itself is still unpaid in these.
 		"booked for the night after": {readyBy: night(25), nights: 1, charged: true},
-		// Paid for and never had (the room was held free for an absent player):
-		// ContinuePaidStays gives it now.
-		"overdue booking for the night just past": {readyBy: night(23), nights: 1},
+		// Never handed over, and it lapses at the same checkout as the grant: to
+		// skip the renewal would leave the player with neither.
+		"overdue booking for the night just past": {readyBy: night(23), nights: 1, charged: true},
 		// A row saved without an expiry loads with a far-future one.
-		"overdue booking that never expires": {readyBy: night(23), nights: 1, change: func(_ *World, o *Order) {
+		"overdue booking that never expires": {readyBy: night(23), nights: 1, charged: true, change: func(_ *World, o *Order) {
 			o.ExpiresAt = time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
 		}},
 		"overdue booking beside the next night's": {readyBy: night(24), nights: 1, change: func(w *World, o *Order) {
