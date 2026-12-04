@@ -14,6 +14,7 @@ from PIL import ImageChops
 import accessories as _A
 import face as F
 import hair as _H
+import heads as HD
 import hats as _T
 import outer as _O
 import rig as R
@@ -47,7 +48,8 @@ def body(pose):
     c = R.Canvas()
     dressed(c, pose, R.PARTS, "skin", 0.0, 1.6, 1.0)
     img = R.finish(c.img, R.SLOTS["skin"] + [R.OUTLINE], R.darkest("skin"))
-    return F.stamp(img, pose, FACE)
+    # The head and face are hand-pixelled (heads.py, LLM-1067), not painted.
+    return HD.replace_head(img, pose)
 
 
 def hair_collar(pose):
@@ -417,7 +419,27 @@ ORDER = ([("cloak_back", _O.cloak_back), ("body", body), ("stockings", stockings
           ("buckled_shoes", buckled_shoes), ("breeches", breeches), ("boots", boots),
           ("cuffed_boots", cuffed_boots), ("shirt", shirt), ("belt", belt), ("skirt", skirt), ("bodice", bodice),
           ("waistcoat", waistcoat), ("cloak", _O.cloak), ("cape", _O.cape), ("neckerchief", neckerchief),
-          ("gloves", gloves), ("hair", hair_collar)]
-         + [(name, _H.layer(style)) for name, style in _H.STYLES]
-         + [("coif", _A.coif), ("spectacles", _A.spectacles)]
+          ("gloves", gloves), ("hair", HD.layer("hair"))]
+         + [(name, HD.layer(name) if name in HD.PIECES else _H.layer(style)) for name, style in _H.STYLES]
+         + [("coif", HD.layer("coif")), ("spectacles", _A.spectacles)]
          + _T.STYLES)
+
+
+def _no_apron(pose):
+    """No painted apron exists; outside the hand-drawn frames it is bare."""
+    from PIL import Image
+    return Image.new("RGBA", (R.CELL, R.CELL), (0, 0, 0, 0))
+
+
+# LLM-1067 pilot: idle and walk frames come from the hand-drawn target
+# (hand.py) for the layers it draws; every other pose stays painted. The
+# apron (hand-drawn only so far) stacks over the waistcoat, as LLM-966
+# slice 3 placed it (a smith's apron over his waistcoat); the hand-drawn
+# apron holds only what shows, so it never paints over the bodice's point.
+import hand as _HAND  # noqa: E402
+
+_i = [n for n, _ in ORDER].index("waistcoat") + 1
+ORDER = ORDER[:_i] + [("apron", _no_apron)] + ORDER[_i:]
+HAND_LAYERS = ("body", "shirt", "waistcoat", "breeches", "stockings", "shoes", "buckled_shoes", "boots",
+               "cuffed_boots", "belt", "gloves", "skirt", "bodice", "apron")
+ORDER = [(n, _HAND.wrap(n, fn)) if n in HAND_LAYERS else (n, fn) for n, fn in ORDER]

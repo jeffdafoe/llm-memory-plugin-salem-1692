@@ -62,6 +62,10 @@
    "sheet": "layers/waistcoat.png",
    "curved": "layers/waistcoat_curved.png"
   },
+  "apron": {
+   "sheet": "layers/apron.png",
+   "curved": "layers/apron_curved.png"
+  },
   "cloak": {
    "sheet": "layers/cloak.png",
    "curved": "layers/cloak_curved.png"

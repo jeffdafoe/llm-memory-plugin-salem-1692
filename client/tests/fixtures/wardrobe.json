@@ -73,7 +73,7 @@
       "layers": [
         {
           "sheet": "res://assets/characters/layers/hair.png",
-          "order": 17
+          "order": 18
         }
       ],
       "slots": [
@@ -87,7 +87,7 @@
       "layers": [
         {
           "sheet": "res://assets/characters/layers/hair_cropped.png",
-          "order": 18
+          "order": 19
         }
       ],
       "slots": [
@@ -101,7 +101,7 @@
       "layers": [
         {
           "sheet": "res://assets/characters/layers/hair_bushy.png",
-          "order": 19
+          "order": 20
         }
       ],
       "slots": [
@@ -115,7 +115,7 @@
       "layers": [
         {
           "sheet": "res://assets/characters/layers/hair_bound.png",
-          "order": 20
+          "order": 21
         }
       ],
       "slots": [
@@ -129,7 +129,7 @@
       "layers": [
         {
           "sheet": "res://assets/characters/layers/hair_bob.png",
-          "order": 21
+          "order": 22
         }
       ],
       "slots": [
@@ -143,7 +143,7 @@
       "layers": [
         {
           "sheet": "res://assets/characters/layers/hair_bob_fringe.png",
-          "order": 22
+          "order": 23
         }
       ],
       "slots": [
@@ -158,7 +158,7 @@
         {
           "sheet": "res://assets/characters/layers/hair_long.png",
           "curved": "res://assets/characters/layers/hair_long_curved.png",
-          "order": 23
+          "order": 24
         }
       ],
       "slots": [
@@ -172,7 +172,7 @@
       "layers": [
         {
           "sheet": "res://assets/characters/layers/coif.png",
-          "order": 24
+          "order": 25
         }
       ],
       "slots": [
@@ -187,7 +187,7 @@
       "layers": [
         {
           "sheet": "res://assets/characters/layers/hat_soft.png",
-          "order": 27
+          "order": 28
         }
       ],
       "slots": [
@@ -203,7 +203,7 @@
       "layers": [
         {
           "sheet": "res://assets/characters/layers/hat_low.png",
-          "order": 28
+          "order": 29
         }
       ],
       "slots": [
@@ -219,7 +219,7 @@
       "layers": [
         {
           "sheet": "res://assets/characters/layers/hat_straw.png",
-          "order": 29
+          "order": 30
         }
       ],
       "slots": [
@@ -308,7 +308,7 @@
         {
           "sheet": "res://assets/characters/layers/cloak.png",
           "curved": "res://assets/characters/layers/cloak_curved.png",
-          "order": 13
+          "order": 14
         }
       ],
       "slots": [
@@ -330,12 +330,12 @@
         {
           "sheet": "res://assets/characters/layers/cloak.png",
           "curved": "res://assets/characters/layers/cloak_curved.png",
-          "order": 13
+          "order": 14
         },
         {
           "sheet": "res://assets/characters/layers/cape.png",
           "curved": "res://assets/characters/layers/cape_curved.png",
-          "order": 14
+          "order": 15
         }
       ],
       "slots": [
@@ -351,7 +351,7 @@
         {
           "sheet": "res://assets/characters/layers/cape.png",
           "curved": "res://assets/characters/layers/cape_curved.png",
-          "order": 14
+          "order": 15
         }
       ],
       "slots": [
@@ -367,7 +367,7 @@
         {
           "sheet": "res://assets/characters/layers/neckerchief.png",
           "curved": "res://assets/characters/layers/neckerchief_curved.png",
-          "order": 15
+          "order": 16
         }
       ],
       "slots": [
@@ -382,7 +382,7 @@
       "layers": [
         {
           "sheet": "res://assets/characters/layers/spectacles.png",
-          "order": 25
+          "order": 26
         }
       ],
       "slots": [],
@@ -492,7 +492,7 @@
         {
           "sheet": "res://assets/characters/layers/gloves.png",
           "curved": "res://assets/characters/layers/gloves_curved.png",
-          "order": 16
+          "order": 17
         }
       ],
       "slots": [

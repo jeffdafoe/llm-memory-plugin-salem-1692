@@ -42,6 +42,19 @@ SLOTS = {
 }
 EYE_WHITE = hexrgb("f8f8f8")
 
+# Three more skin placeholders for the hand-drawn heads (LLM-1067, heads.py):
+# a soft shadow between the ramp's middle and dark, a blush, and a skin-coloured
+# outline. The painter never snaps to them (SLOTS["skin"] stays the 3-ramp);
+# each skin ramp in farmer_palettes.gd carries the matching three, derived
+# from its own colours by skin_extras.py, so they dye with the skin.
+SKIN_SHADOW = hexrgb("b4705c")
+SKIN_BLUSH = hexrgb("e48c80")
+SKIN_LINE = hexrgb("5c3430")
+
+# Every placeholder the palette swap replaces, per slot, in RAMPS order.
+SWAP_SLOTS = dict(SLOTS)
+SWAP_SLOTS["skin"] = SLOTS["skin"] + [SKIN_SHADOW, SKIN_BLUSH, SKIN_LINE]
+
 
 def ramp3(slot):
     """(light, base, shade) from a slot's ramp: the 3-ramps as they are, the

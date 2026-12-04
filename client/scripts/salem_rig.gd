@@ -40,6 +40,7 @@ const LAYERS := {
     "skirt": {"sheet": "res://assets/characters/layers/skirt.png", "curved": "res://assets/characters/layers/skirt_curved.png"},
     "bodice": {"sheet": "res://assets/characters/layers/bodice.png", "curved": "res://assets/characters/layers/bodice_curved.png"},
     "waistcoat": {"sheet": "res://assets/characters/layers/waistcoat.png", "curved": "res://assets/characters/layers/waistcoat_curved.png"},
+    "apron": {"sheet": "res://assets/characters/layers/apron.png", "curved": "res://assets/characters/layers/apron_curved.png"},
     "cloak": {"sheet": "res://assets/characters/layers/cloak.png", "curved": "res://assets/characters/layers/cloak_curved.png"},
     "cape": {"sheet": "res://assets/characters/layers/cape.png", "curved": "res://assets/characters/layers/cape_curved.png"},
     "neckerchief": {"sheet": "res://assets/characters/layers/neckerchief.png", "curved": "res://assets/characters/layers/neckerchief_curved.png"},

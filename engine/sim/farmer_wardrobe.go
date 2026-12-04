@@ -50,7 +50,7 @@ const (
 // against the packed rig.json.
 var salemLayerOrder = []string{
 	"cloak_back", "body", "stockings", "shoes", "buckled_shoes", "breeches", "boots",
-	"cuffed_boots", "shirt", "belt", "skirt", "bodice", "waistcoat", "cloak", "cape",
+	"cuffed_boots", "shirt", "belt", "skirt", "bodice", "waistcoat", "apron", "cloak", "cape",
 	"neckerchief", "gloves", "hair", "hair_cropped", "hair_bushy", "hair_bound",
 	"hair_bob", "hair_bob_fringe", "hair_long", "coif", "spectacles",
 	"hat_felt", "hat_soft", "hat_low", "hat_straw",

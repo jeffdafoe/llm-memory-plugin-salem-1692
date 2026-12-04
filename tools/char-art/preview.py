@@ -44,7 +44,7 @@ def recolour(im, dyes):
     table = {}
     for slot, idx in dyes.items():
         family = "c3" if slot == "c3b" else slot
-        for a, b in zip(R.SLOTS[slot], RAMPS[family][idx]):
+        for a, b in zip(R.SWAP_SLOTS[slot], RAMPS[family][idx]):
             table[a] = R.hexrgb(b)
     out = im.copy()
     px = out.load()
