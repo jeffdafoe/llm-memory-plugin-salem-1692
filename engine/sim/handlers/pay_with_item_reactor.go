@@ -269,9 +269,9 @@ func handleServeHandoverWarrants(w *sim.World, evt sim.Event) {
 	}
 
 	// A sale handed over on the spot leaves its order Delivered, or has no order
-	// at all. One still Ready is owed (LLM-1183).
+	// at all. One still Ready was paid for ahead (LLM-1183).
 	order := w.Orders[sim.OrderID(resolved.LedgerID)]
-	owed := order != nil && order.State == sim.OrderStateReady
+	paidAhead := order != nil && order.State == sim.OrderStateReady
 
 	now := time.Now().UTC()
 	meta := sim.WarrantMeta{
@@ -284,7 +284,7 @@ func handleServeHandoverWarrants(w *sim.World, evt sim.Event) {
 			Qty:             resolved.QtyPerConsumer,
 			Amount:          resolved.Amount,
 			Deposit:         deposit,
-			Owed:            owed,
+			PaidAhead:       paidAhead,
 			ConsumeNow:      resolved.ConsumeNow,
 			Lines:           cloneQuoteLines(resolved.Lines),
 			ResolvedEventID: resolved.EventID(),

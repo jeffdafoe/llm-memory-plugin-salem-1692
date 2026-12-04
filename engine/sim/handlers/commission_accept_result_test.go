@@ -258,10 +258,10 @@ func TestSubscriber_ServeHandover_CarriesDeposit(t *testing.T) {
 	t.Fatalf("no ServeHandover warrant on bob: %+v", w.Actors["bob"].Warrants)
 }
 
-// LLM-1183: the handover cue says whether the goods are still owed. Bob makes
+// LLM-1183: the handover cue says whether the goods were paid for ahead. Bob makes
 // nails. With none on hand the take leaves an open order; with enough he hands
 // them over at once.
-func TestSubscriber_ServeHandover_CarriesOwed(t *testing.T) {
+func TestSubscriber_ServeHandover_CarriesPaidAhead(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		nailsHeld int
@@ -285,8 +285,8 @@ func TestSubscriber_ServeHandover_CarriesOwed(t *testing.T) {
 			}
 			for _, meta := range w.Actors["bob"].Warrants {
 				if r, ok := meta.Reason.(sim.ServeHandoverWarrantReason); ok {
-					if r.Owed != tc.want {
-						t.Errorf("handover Owed = %v, want %v", r.Owed, tc.want)
+					if r.PaidAhead != tc.want {
+						t.Errorf("handover PaidAhead = %v, want %v", r.PaidAhead, tc.want)
 					}
 					return
 				}
