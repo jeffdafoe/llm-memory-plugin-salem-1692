@@ -33,11 +33,11 @@ class Frame:
     """One figure in one pose: px {(x, y): character}, how far its head and
     shoulders are from standing (lean, drop), and what it holds."""
 
-    def __init__(self, px, facing, lean=0, drop=0, shut=False, closed=False, sway=0, meta=None):
+    def __init__(self, px, facing, lean=0, drop=0, shut=False, closed=False, sway=0, kick=(0, 0), meta=None):
         self.prop = {p: ch for p, ch in px.items() if isinstance(ch, K.Tool)}
         self.px = {p: ch for p, ch in px.items() if not isinstance(ch, K.Tool)}
         self.facing, self.lean, self.drop = facing, lean, drop
-        self.shut, self.closed, self.sway = shut, closed, sway
+        self.shut, self.closed, self.sway, self.kick = shut, closed, sway, kick
         self.hands = (meta or {}).get("hands", [])
         self.tool = (meta or {}).get("tool")
         self.arms = self._arms()
@@ -109,8 +109,9 @@ def catalogue():
     for f in ("south", "north", "east"):
         m, w = getattr(W, "man_" + f)(), getattr(W, "woman_" + f)()
         sway = W.SWAY if f != "east" else (0, -1, -1, 0, -1, -1)
-        out[f + "_walk"] = [(Frame(_plain(a), f, drop=-W.BOB[i], closed=True, sway=sway[i]),
-                             Frame(_plain(b), f, drop=-W.BOB[i], closed=True, sway=sway[i]), WALK_MS) for i, (a, b) in enumerate(zip(m, w))]
+        kick = W.KICK.get(f, [(0, 0)] * 6)
+        out[f + "_walk"] = [tuple(Frame(_plain(g), f, drop=-W.BOB[i], closed=True, sway=sway[i], kick=kick[i]) for g in pair) + (WALK_MS,)
+                            for i, pair in enumerate(zip(m, w))]
     for name, facings in (("chop", "south north east"), ("scythe", "south north east"), ("pull", "south north east"),
                           ("pick", "south north east")):
         for f in facings.split():
@@ -257,7 +258,7 @@ def _outer(fr):
     f, raised = fr.facing, {p for p in fr.arms}
     out = {}
     if fr.closed:
-        out["cloak"] = _stamp(X.cloak(f, "wool", fr.sway), worn.WOOL, fr)
+        out["cloak"] = _stamp(X.cloak(f, "wool", fr.sway, fr.kick), worn.WOOL, fr)
         out["cloak_back"] = {}
         out["cape"] = _stamp(X.cape(f), worn.WOOL, fr)
     else:
