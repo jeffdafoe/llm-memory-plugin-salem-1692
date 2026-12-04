@@ -16,6 +16,9 @@ extends SceneTree
 ##  6. A frame that comes while an /agents read is on its way is not undone
 ##     by that read's older answer.
 ##  7. A freed container still in the lookup is treated as absent.
+##  8. A player at their own standing tent hangs the lantern on it, also while
+##     inside; they take it back when they walk off or the tent is packed, and
+##     a tent that changes state keeps it.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --import
@@ -32,6 +35,9 @@ const TESTS := [
     "_test_light_follows_a_replaced_character",
     "_test_resync_drops_a_lantern_no_longer_lit",
     "_test_a_freed_container_left_in_the_lookup",
+    "_test_hangs_on_the_players_own_tent",
+    "_test_a_hung_lantern_comes_back_in_hand",
+    "_test_a_tent_changing_state_keeps_the_lantern",
     "_test_light_during_an_agents_read_survives_it",
     "_test_put_out_during_an_agents_read_survives_it",
     "_test_a_failed_agents_read_stops_keeping_frames",
@@ -54,6 +60,7 @@ var _current := ""
 class StubWorld:
     extends Node2D
     var placed_npcs: Dictionary = {}
+    var placed_objects: Dictionary = {}
     var _phase_pos := 1.0
     var _gradient := GradientTexture2D.new()
 
@@ -233,6 +240,82 @@ func _test_a_freed_container_left_in_the_lookup() -> void:
     var new_pc := stub.add_npc("pc")
     _lights.refresh(NOW, 1.0)
     _check("the replacement carries the light", _live_lights(new_pc).size() == 1)
+    _teardown_world(stub)
+    _done()
+
+## A player ("pc") with a lit lantern, and their tent at the origin.
+func _camper(stub: StubWorld) -> Array:
+    var pc := stub.add_npc("pc")
+    pc.set_meta("home_structure_id", "tent")
+    var tent := Node2D.new()
+    tent.set_meta("asset_id", Camp.TENT_ASSET_ID)
+    tent.set_meta("current_state", "closed")
+    stub.add_child(tent)
+    stub.placed_objects["tent"] = tent
+    _lights.apply_changed({"id": "pc", "lit_until": LIT_ISO})
+    return [pc, tent]
+
+func _test_hangs_on_the_players_own_tent() -> void:
+    var stub := _setup_world()
+    var pair := _camper(stub)
+    var pc: Node2D = pair[0]
+    var tent: Node2D = pair[1]
+    pc.position = Vector2(96, 96)      # on the stool by the fire
+    _lights.refresh(NOW, 1.0)
+    _check("at the camp it hangs on the tent", _live_lights(tent).size() == 1 and _live_lights(pc).is_empty())
+    _check("with the lantern drawn on the hook", _live_lights(tent)[0].get_child_count() == 1)
+    pc.position = Vector2(3200, 0)
+    pc.set_meta("inside_structure_id", "tent")
+    _lights.refresh(NOW, 1.0)
+    _check("inside the tent it hangs outside", _live_lights(tent).size() == 1)
+    pc.position = Vector2.ZERO
+    pc.set_meta("inside_structure_id", "")
+    pc.set_meta("home_structure_id", "house")
+    _lights.refresh(NOW, 1.0)
+    _check("beside somebody else's tent it stays in hand", _live_lights(tent).is_empty() and _live_lights(pc).size() == 1)
+    _check("with no lantern drawn", _live_lights(pc)[0].get_child_count() == 0)
+    _teardown_world(stub)
+    _done()
+
+func _test_a_hung_lantern_comes_back_in_hand() -> void:
+    var stub := _setup_world()
+    var pair := _camper(stub)
+    var pc: Node2D = pair[0]
+    var tent: Node2D = pair[1]
+    pc.position = Vector2(4.5 * 32.0, 0)
+    _lights.refresh(NOW, 1.0)
+    _check("coming near, not hung yet at 4.5 tiles", _live_lights(tent).is_empty())
+    pc.position = Vector2.ZERO
+    _lights.refresh(NOW, 1.0)
+    pc.position = Vector2(4.5 * 32.0, 0)
+    _lights.refresh(NOW, 1.0)
+    _check("walking off, still hung at 4.5 tiles", _live_lights(tent).size() == 1)
+    pc.position = Vector2(6.0 * 32.0, 0)
+    _lights.refresh(NOW, 1.0)
+    _check("farther off it is in hand", _live_lights(tent).is_empty() and _live_lights(pc).size() == 1)
+    pc.position = Vector2.ZERO
+    _lights.refresh(NOW, 1.0)
+    tent.set_meta("current_state", "packed")
+    _lights.refresh(NOW, 1.0)
+    _check("packing the tent puts it in hand", _live_lights(tent).is_empty() and _live_lights(pc).size() == 1)
+    tent.set_meta("current_state", "closed")
+    _lights.refresh(NOW, 1.0)
+    tent.free()
+    _lights.refresh(NOW, 1.0)
+    _check("a tent gone from the village puts it in hand", _live_lights(pc).size() == 1)
+    _teardown_world(stub)
+    _done()
+
+func _test_a_tent_changing_state_keeps_the_lantern() -> void:
+    var stub := _setup_world()
+    var tent: Node2D = _camper(stub)[1]
+    _lights.refresh(NOW, 1.0)
+    var world: Node2D = load("res://scripts/world.gd").new()
+    world.attach_state_light(tent, {"state": "open"})
+    _check("the state change takes the light off", _live_lights(tent).is_empty())
+    _lights.refresh(NOW, 1.0)
+    _check("the next frame hangs it again", _live_lights(tent).size() == 1)
+    world.free()
     _teardown_world(stub)
     _done()
 
