@@ -35,9 +35,10 @@ import (
 //   - the quote's scene observes the PC's huddle (predicate 3's scene gate)
 //   - public, or targeted at this PC (predicate 2)
 //   - seller co-huddled with the PC (predicate 3's huddle gate)
-//   - no quotes that name people (non-empty ConsumerIDs): the row cannot say who
+//   - no quotes for anyone besides this PC (ConsumerIDs): the row cannot say who
 //     gets the goods, and PC group orders aren't a real surface today.
-//     Deliberate V1 scope, not an oversight.
+//     Deliberate V1 scope, not an oversight. A quote that names only this PC is
+//     the same offer as one with no names, and its take needs no consumers.
 //
 // pcQuoteLineDTO is one item line of a quote (LLM-101): the wire item kind +
 // catalog DisplayLabel (falls back to Item) + per-consumer qty. A single-item
@@ -131,7 +132,7 @@ func (s *Server) handlePCQuotes(w http.ResponseWriter, r *http.Request) {
 		if q.SellerID == pcID {
 			continue
 		}
-		if len(q.ConsumerIDs) > 0 {
+		if !quoteForBuyerAlone(q, pcID) {
 			continue
 		}
 		seller := snap.Actors[q.SellerID]
@@ -198,6 +199,15 @@ func (s *Server) handlePCQuotes(w http.ResponseWriter, r *http.Request) {
 	})
 
 	writeJSON(w, resp)
+}
+
+// quoteForBuyerAlone reports whether the goods of a quote go to its buyer and no
+// one else. An empty consumer list means the buyer.
+func quoteForBuyerAlone(q *sim.SceneQuote, buyerID sim.ActorID) bool {
+	if len(q.ConsumerIDs) == 0 {
+		return true
+	}
+	return len(q.ConsumerIDs) == 1 && q.ConsumerIDs[0] == buyerID
 }
 
 // huddlePeerNameAmbiguous reports whether any OTHER actor in the huddle
