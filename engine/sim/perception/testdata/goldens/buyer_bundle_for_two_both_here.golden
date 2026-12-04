@@ -1,0 +1,23 @@
+## Who you are
+You are Patience Walker.
+
+# Your turn
+
+## Since your last turn
+(nothing specific — this is a routine check-in)
+
+
+## You
+Coins in your purse: 28.
+
+## Around you
+You are inside the General Store, with the farmer, Josiah Thorne.
+The afternoon wears on.
+It is about 3:15 in the afternoon.
+
+## Coin between you and those here, this past week
+- No coin has passed between you and Josiah Thorne.
+
+## Offers made to you
+1. Josiah Thorne has 2 flour and 1 bread set out for you at 12 coins — it still stands. To take the whole bundle, call pay_with_item with quote_id 5 and amount 12 — it settles at once. Say your piece in the same breath — pass it in the call's say; don't speak first, because speaking ends your turn and the quote goes unpaid. If you want only part of the bundle, or at another price, don't use that quote_id — make your own offer instead: call pay_with_item with no quote_id, naming the one good you want, its qty, and your coins, one good at a time; they can accept or counter.
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

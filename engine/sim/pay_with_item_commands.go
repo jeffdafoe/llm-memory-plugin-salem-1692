@@ -1371,6 +1371,11 @@ func runPayWithItemFastPath(
 	var deliverLines []QuoteLine
 
 	if bundle {
+		// The buyer's own consumer list is not read here, so nothing else has
+		// checked the people the quote names (LLM-1126).
+		if err := bundleConsumersRefusal(w, buyer, quote); err != nil {
+			return nil, err
+		}
 		entryConsumeNow = quote.ConsumeNow
 		entryConsumerIDs = quote.ConsumerIDs
 		entryLines = cloneQuoteLines(quote.Lines)
@@ -1617,7 +1622,8 @@ func runPayWithItemFastPath(
 	if err != nil {
 		// Theoretically unreachable — predicates 6 covered every
 		// mutation failure mode. If it ever fires, that's a bug, not
-		// a domain error.
+		// a domain error. No sale was made, so none stays on record.
+		delete(w.PayLedger, id)
 		return nil, fmt.Errorf("PayWithItem fast-path transfer: %w", err)
 	}
 	// LLM-188: record any needs-clamp surplus pocketed to the buyer so the
@@ -1686,6 +1692,47 @@ func runPayWithItemFastPath(
 		FeltAfter:       out.feltAfter,
 		MealMinutes:     out.mealMinutes,
 	}, nil
+}
+
+// bundleConsumersRefusal returns why buyer cannot take a bundle that names who
+// gets the goods, or nil: the buyer must be one of them, and all of them must be
+// in the buyer's conversation, as for an accepted offer (acceptPendingOffer
+// gate 9).
+func bundleConsumersRefusal(w *World, buyer *Actor, quote *SceneQuote) error {
+	const ownOffer = "To buy for yourself, make your own offer: call pay_with_item with no quote_id, naming the seller, one good, its qty and your coins."
+	if !BundleOpenTo(quote.Lines, quote.ConsumerIDs, buyer.ID) {
+		return fmt.Errorf(
+			"quote %d is for %s, not for you. %s",
+			quote.ID, consumerNames(w, quote.ConsumerIDs), ownOffer,
+		)
+	}
+	var missing []ActorID
+	for _, cid := range quote.ConsumerIDs {
+		if !allConsumersInHuddle(w, buyer.CurrentHuddleID, []ActorID{cid}) {
+			missing = append(missing, cid)
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf(
+			"quote %d can only be taken with everyone it is for in this conversation; missing: %s. %s",
+			quote.ID, consumerNames(w, missing), ownOffer,
+		)
+	}
+	return nil
+}
+
+// consumerNames lists the named people for a model to read. Someone no longer in
+// the world has no name left to show.
+func consumerNames(w *World, ids []ActorID) string {
+	names := make([]string, 0, len(ids))
+	for _, id := range ids {
+		name := actorDisplayName(w, id)
+		if name == "" {
+			name = "someone who has gone"
+		}
+		names = append(names, name)
+	}
+	return joinWithAnd(names)
 }
 
 // AcceptPay returns the Command for the seller's accept-pending-offer
@@ -2645,6 +2692,9 @@ func activeBundleQuoteFrom(w *World, buyer *Actor, sellerID ActorID, sceneID Sce
 		if q.TargetBuyer != "" && q.TargetBuyer != buyer.ID {
 			continue
 		}
+		if bundleConsumersRefusal(w, buyer, q) != nil {
+			continue
+		}
 		if best == nil || q.ID > best.ID {
 			best = q
 		}
@@ -3364,6 +3414,45 @@ func preflightWrightServiceEntry(w *World, buyer, seller *Actor, entry *PayLedge
 	return nil
 }
 
+// preflightBundleEntry rejects, before commitPayTransfer mutates anything, a
+// bundle that deliverBundleLines could not deliver (LLM-1126): the coins move
+// first, and an error after that does not give them back.
+func preflightBundleEntry(w *World, buyer, seller *Actor, entry *PayLedgerEntry) error {
+	if len(entry.Lines) == 0 {
+		return nil
+	}
+	recipients := make([]*Actor, 0, len(entry.ConsumerIDs)+1)
+	for _, cid := range entry.ConsumerIDs {
+		consumer := w.Actors[cid]
+		if consumer == nil {
+			return fmt.Errorf("commitPayTransfer: ledger %d bundle is for %q, who is not in the world", entry.ID, cid)
+		}
+		recipients = append(recipients, consumer)
+	}
+	if len(recipients) == 0 {
+		recipients = append(recipients, buyer)
+	}
+	for _, ln := range entry.Lines {
+		need := ln.Qty * len(recipients)
+		if have := seller.Inventory[ln.ItemKind]; have < need {
+			return fmt.Errorf("commitPayTransfer: ledger %d bundle needs %d %s, seller %q has %d", entry.ID, need, ln.ItemKind, seller.ID, have)
+		}
+		if entry.ConsumeNow {
+			// The buyer gets what the others cannot eat, at most all of it.
+			if _, err := addChecked(buyer.Inventory[ln.ItemKind], need); err != nil {
+				return fmt.Errorf("commitPayTransfer: ledger %d bundle would overflow buyer %q %s", entry.ID, buyer.ID, ln.ItemKind)
+			}
+			continue
+		}
+		for _, r := range recipients {
+			if _, err := addChecked(r.Inventory[ln.ItemKind], ln.Qty); err != nil {
+				return fmt.Errorf("commitPayTransfer: ledger %d bundle would overflow %q %s", entry.ID, r.ID, ln.ItemKind)
+			}
+		}
+	}
+	return nil
+}
+
 // isAdvanceLodgingBooking reports whether a lodging entry is booked for a FUTURE
 // night (ready_by past today) rather than a same-day walk-in. A same-day room is
 // granted at the pay accept (LLM-84); a future reservation stays a deferred Order
@@ -3652,6 +3741,9 @@ func commitPayTransfer(
 		return payTransferOutcome{}, err
 	}
 	if err := preflightWrightServiceEntry(w, buyer, seller, entry); err != nil {
+		return payTransferOutcome{}, err
+	}
+	if err := preflightBundleEntry(w, buyer, seller, entry); err != nil {
 		return payTransferOutcome{}, err
 	}
 	// Two-way swap (ZBBS-HOME-393): the buyer pays with coins AND/OR goods.
@@ -4099,9 +4191,9 @@ func commitPayTransfer(
 //
 // Lines hold distinct canonical kinds (merged at quote creation), so per-line
 // buyer-inventory pockets never alias. The fast-path gates already validated
-// per-line stock, so the seller-drain / transfer errors here are substrate
-// invariant violations, not domain failures. consumers is the resolved list
-// (normalized to [buyer] when the offer was sole-consumer).
+// per-line stock and preflightBundleEntry every way this can fail, so the errors
+// here are substrate invariant violations, not domain failures. consumers is the
+// resolved list (normalized to [buyer] when the offer was sole-consumer).
 func deliverBundleLines(w *World, buyer, seller *Actor, entry *PayLedgerEntry, consumers []ActorID, at time.Time) (payTransferOutcome, error) {
 	var out payTransferOutcome
 	if entry.ConsumeNow {

@@ -103,6 +103,7 @@ func sceneQuoteWarrantMeta(created *sim.SceneQuoteCreated, overheard bool) sim.W
 			Amount:      created.Amount,
 			ConsumeNow:  created.ConsumeNow,
 			MakeToOrder: created.MakeToOrder,
+			ConsumerIDs: created.ConsumerIDs,
 			ExpiresAt:   created.ExpiresAt,
 			Overheard:   overheard,
 		},
@@ -129,6 +130,8 @@ func sceneQuoteWarrantMeta(created *sim.SceneQuoteCreated, overheard bool) sim.W
 //     tick can only command-fail; it re-discovers the quote via perception
 //     when it arrives).
 //   - the seller is never stamped.
+//   - a peer who may not take the quote (a bundle for other people, LLM-1126) is
+//     skipped: the warrant line tells its reader how to take it.
 //
 // A seller in no huddle (or a concluded one) stamps nothing — the pull-based
 // perception render still surfaces fresh scene quotes to whoever ticks.
@@ -154,6 +157,9 @@ func fanOutPublicQuoteWarrants(w *sim.World, created *sim.SceneQuoteCreated) {
 			continue
 		}
 		if peer.MoveIntent != nil {
+			continue
+		}
+		if !sim.BundleOpenTo(created.Lines, created.ConsumerIDs, peerID) {
 			continue
 		}
 		if _, err := sim.StampWarrant(peerID, sceneQuoteWarrantMeta(created, true), now).Fn(w); err != nil {

@@ -3910,6 +3910,7 @@ func NamesCoPresentSeller(p Payload) bool {
 // turn (PayAvailability), and her huddle peers, since a quote settles only between
 // buyer and seller in one huddle.
 type quoteTakeAbility struct {
+	self      sim.ActorID
 	canBarter bool
 	pay       PayAvailability
 	peers     map[sim.ActorID]bool
@@ -3920,7 +3921,7 @@ func quoteAbility(p Payload) quoteTakeAbility {
 	for _, m := range p.Surroundings.HuddleMembers {
 		peers[m.ID] = true
 	}
-	return quoteTakeAbility{canBarter: CanOfferTrade(p), pay: payAvailabilityOf(p), peers: peers}
+	return quoteTakeAbility{self: p.ActorID, canBarter: CanOfferTrade(p), pay: payAvailabilityOf(p), peers: peers}
 }
 
 // forSeller narrows the ability to one quote's seller (code_review, LLM-1007): the
@@ -3931,6 +3932,24 @@ func quoteAbility(p Payload) quoteTakeAbility {
 func (a quoteTakeAbility) forSeller(seller sim.ActorID) quoteTakeAbility {
 	if a.pay != PayWithheld && !a.peers[seller] {
 		a.pay = PayWithheld
+	}
+	return a
+}
+
+// forPeople narrows the ability to the people a bundle names (LLM-1126): the buyer
+// must be one of them, and the take is refused while another of them is out of
+// her conversation. A warrant can outlive the moment its quote was posted, so this
+// is asked at render.
+func (a quoteTakeAbility) forPeople(lines []sim.QuoteLine, consumerIDs []sim.ActorID) quoteTakeAbility {
+	if !sim.BundleOpenTo(lines, consumerIDs, a.self) {
+		a.pay = PayWithheld
+	}
+	if len(lines) > 1 {
+		for _, id := range consumerIDs {
+			if id != a.self && !a.peers[id] {
+				a.pay = PayWithheld
+			}
+		}
 	}
 	return a
 }
@@ -4578,7 +4597,7 @@ func renderStandingQuotesToMe(
 		if q.EatHere {
 			disposition = ", to eat here (it can't be carried away)"
 		}
-		take := quoteTakeInstruction(q.QuoteID, q.Lines, q.Amount, ability)
+		take := quoteTakeInstruction(q.QuoteID, q.Lines, q.Amount, ability.forPeople(q.Lines, q.ConsumerIDs))
 		switch buyQuoteRedundancyReason(q.Lines, buyRedundancy) {
 		case "produced":
 			take = " But these are wares you make yourself — there's no reason to buy them. Decline and tend to your own work."
@@ -5336,7 +5355,7 @@ func renderQuoteWarrantLine(n int, seller string, r sim.SceneQuoteTargetedWarran
 	// livelocks re-announcing the same deal (Nathaniel Cole ↔ John Ellis, porridge
 	// quote open ~13m, 2026-07-17). Folding the utterance into pay's say is the one
 	// move that both speaks and settles.
-	take := quoteTakeInstruction(r.QuoteID, r.Lines, r.Amount, ability.forSeller(r.SellerID))
+	take := quoteTakeInstruction(r.QuoteID, r.Lines, r.Amount, ability.forSeller(r.SellerID).forPeople(r.Lines, r.ConsumerIDs))
 	// LLM-171: the buyer makes or is at cap on every quoted good — withhold the
 	// take entirely and steer them to decline, so a mis-pitched quote can't drive
 	// a buy-back of their own ware or an over-cap purchase.

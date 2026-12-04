@@ -5697,6 +5697,7 @@ func buildStandingQuotesToMe(
 			Amount:      q.Amount,
 			EatHere:     eatHere,
 			MakeToOrder: q.MakeToOrder,
+			ConsumerIDs: q.ConsumerIDs,
 		})
 	}
 	return views

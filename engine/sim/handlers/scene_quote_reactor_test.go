@@ -349,3 +349,27 @@ func TestRegisterSceneQuoteHandlers_NilWorldPanics(t *testing.T) {
 	}()
 	handlers.RegisterSceneQuoteHandlers(nil)
 }
+
+// TestSceneQuoteReactor_PublicBundle_WarrantsOnlyItsPeople: LLM-1126 — the
+// warrant line says how to take the quote, so a bundle that names who gets the
+// goods goes only to the people it names.
+func TestSceneQuoteReactor_PublicBundle_WarrantsOnlyItsPeople(t *testing.T) {
+	w, stop := buildSceneQuoteReactorWorld(t,
+		sceneQuoteReactorActor{id: "aldous", displayName: "Aldous", kind: sim.KindNPCStateful, huddleID: "h1", inventory: map[sim.ItemKind]int{"ale": 5, "bread": 5}},
+		sceneQuoteReactorActor{id: "bea", displayName: "Bea", kind: sim.KindNPCStateful, huddleID: "h1"},
+		sceneQuoteReactorActor{id: "dan", displayName: "Dan", kind: sim.KindNPCStateful, huddleID: "h1"},
+	)
+	defer stop()
+	seedQuoteTestHuddle(t, w, "h1", false, "aldous", "bea", "dan")
+
+	lines := []sim.QuoteLineInput{{ItemName: "ale", Qty: 1}, {ItemName: "bread", Qty: 1}}
+	if _, err := w.Send(sim.SceneQuoteCreate("aldous", lines, 8, true, "", []string{"Bea"}, time.Now().UTC())); err != nil {
+		t.Fatalf("SceneQuoteCreate: %v", err)
+	}
+	if got := len(peekActorWarrantsForQuoteTest(t, w, "bea")); got != 1 {
+		t.Errorf("bea got %d warrant(s), want 1", got)
+	}
+	if got := len(peekActorWarrantsForQuoteTest(t, w, "dan")); got != 0 {
+		t.Errorf("dan got %d warrant(s), want 0 — he cannot take it", got)
+	}
+}
