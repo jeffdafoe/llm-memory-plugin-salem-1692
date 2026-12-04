@@ -385,3 +385,42 @@ func TestFindPathToAdjacent(t *testing.T) {
 		t.Errorf("returned neighbor %+v != last tile %+v", a.neighbor, last)
 	}
 }
+
+// TestFindPathMiddleOfTheRoad: a walk along a three-tile-wide road that starts and
+// ends at its edge uses the middle lane.
+func TestFindPathMiddleOfTheRoad(t *testing.T) {
+	repo, handles := mem.NewRepository()
+	ter := makeAllGrassTerrain()
+	for x := sim.PadX; x < sim.PadX+30; x++ {
+		for y := sim.PadY + 5; y <= sim.PadY+7; y++ {
+			ter.Data[y*sim.MapW+x] = sim.TerrainDirt
+		}
+	}
+	handles.Terrain.Seed(ter)
+	w, _ := sim.LoadWorld(context.Background(), repo)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go w.Run(ctx)
+
+	for _, edge := range []int{sim.PadY + 5, sim.PadY + 7} {
+		res, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+			g, err := sim.BuildWalkGrid(world)
+			if err != nil {
+				return nil, err
+			}
+			return sim.FindPath(g, sim.GridPoint{X: sim.PadX + 2, Y: edge}, sim.GridPoint{X: sim.PadX + 27, Y: edge}), nil
+		}})
+		if err != nil {
+			t.Fatalf("FindPath: %v", err)
+		}
+		middle := 0
+		for _, p := range res.([]sim.GridPoint) {
+			if p.Y == sim.PadY+6 {
+				middle++
+			}
+		}
+		if middle < 20 {
+			t.Errorf("from row %d: %d tiles in the middle lane, want at least 20", edge, middle)
+		}
+	}
+}

@@ -561,7 +561,19 @@ func pickVisitorSlot(w *World, structureID StructureID, actor *Actor, grid *Walk
 	// tile or corridor, the only walkable ones) would attribute the visitor as
 	// inside the building it was turned away from.
 	inside := func(p Position) bool { return footprintContains(vobj, asset, p) }
-	return pickVisitorSlotAtPin(w, computeLoiterTile(vobj, asset), actor, grid, nil, inside, nil, string(structureID))
+	return pickVisitorSlotAtPin(w, computeLoiterTile(vobj, asset), actor, grid, nil, inside, counterTile(vobj, asset), string(structureID))
+}
+
+// counterTile is the tile a customer at a market stall wants to be near: the
+// stall's anchor, the front of its drawn counter. nil for any other building,
+// whose visitors have no counter to stand at. A stall is a see-through structure
+// with a place for its keeper to stand.
+func counterTile(vobj *VillageObject, asset *Asset) *Position {
+	if !asset.VisibleWhenInside || asset.StandOffsetX == nil || asset.StandOffsetY == nil {
+		return nil
+	}
+	anchor := vobj.Pos.Tile()
+	return &anchor
 }
 
 // pickObjectVisitorSlot is the object-keyed sibling of pickVisitorSlot: it
@@ -647,8 +659,8 @@ func pickObjectVisitorSlotAvoiding(w *World, objID VillageObjectID, actor *Actor
 // toward, when non-nil, orders the eight slots nearest-first by Chebyshev
 // distance to that tile before the scan; the hash rotation still breaks ties,
 // so actors spread across slots at the same distance. An object visit passes
-// the object's anchor tile (pickObjectVisitorSlotAvoiding). nil keeps the plain
-// hash order (structure visits).
+// the object's anchor tile (pickObjectVisitorSlotAvoiding), a stall visit its
+// counter (counterTile). nil keeps the plain hash order (other structure visits).
 //
 // MUST be called from inside a Command.Fn. Unexported by design.
 func pickVisitorSlotAtPin(w *World, pin Position, actor *Actor, grid *WalkGrid, reserved map[Position]struct{}, excluded func(Position) bool, toward *Position, label string) (Position, bool) {

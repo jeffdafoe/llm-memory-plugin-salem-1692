@@ -35,8 +35,11 @@ import (
 // (3) but doesn't dominate distance — a single surcharge tile costs
 // about as much as a 2-tile grass detour.
 //
+// ROAD MIDDLE: a road tile at the road's edge costs a little more than one
+// inside it (stepCost), so walkers use the middle of a wide road.
+//
 // A* USES Manhattan heuristic, 4-connected neighbors. Heuristic is
-// admissible because min step cost is 1.
+// admissible because min step cost is pathCostScale.
 
 // OverhangSurcharge is the cost stamped on the 1-tile ring around an
 // obstacle's footprint. Higher than grass (3), lower than impassable.
@@ -63,6 +66,25 @@ func (g *WalkGrid) CostAt(x, y int) int {
 		return 0
 	}
 	return int(g.cost[y*MapW+x])
+}
+
+// pathCostScale is how many path-cost units one unit of tile cost is worth,
+// which leaves room for roadEdgeCost, a fraction of one.
+const pathCostScale = 4
+
+// roadEdgeCost is what stepping onto the edge of a road costs on top. At a
+// quarter of a road step, a walker moves to the middle when the stretch ahead is
+// long enough to repay the sidestep.
+const roadEdgeCost = 1
+
+// stepCost is the A* cost of entering (x, y), in path-cost units. A road tile
+// (cost 1) beside anything that is not road is the road's edge.
+func (g *WalkGrid) stepCost(x, y int) int {
+	c := g.CostAt(x, y)
+	if c == 1 && (g.CostAt(x, y-1) != 1 || g.CostAt(x, y+1) != 1 || g.CostAt(x-1, y) != 1 || g.CostAt(x+1, y) != 1) {
+		return pathCostScale + roadEdgeCost
+	}
+	return c * pathCostScale
 }
 
 // TerrainCost maps a terrain byte to its A* step cost.
@@ -306,7 +328,7 @@ func FindPath(g *WalkGrid, start, goal GridPoint) []GridPoint {
 		if dy < 0 {
 			dy = -dy
 		}
-		return dx + dy
+		return (dx + dy) * pathCostScale
 	}
 
 	openSet := &aStarQueue{}
@@ -341,7 +363,7 @@ func FindPath(g *WalkGrid, start, goal GridPoint) []GridPoint {
 			if !g.CanWalk(next.X, next.Y) {
 				continue
 			}
-			tentativeG := current.gCost + g.CostAt(next.X, next.Y)
+			tentativeG := current.gCost + g.stepCost(next.X, next.Y)
 			if existing, ok := gScore[next]; ok && tentativeG >= existing {
 				continue
 			}
