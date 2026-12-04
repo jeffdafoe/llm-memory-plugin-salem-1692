@@ -330,8 +330,7 @@ func SceneQuoteCreate(
 			}
 
 			// Naming the target buyer alone says what an empty list says. One form is
-			// kept, so a re-priced quote replaces the old one and a player still sees
-			// it (pc_quotes.go leaves out quotes that name people) (LLM-1188).
+			// kept, so a re-priced quote replaces the old one (LLM-1188).
 			if targetBuyerID != "" && sameConsumers(targetBuyerID, consumerIDs, nil) {
 				consumerIDs = nil
 			}
