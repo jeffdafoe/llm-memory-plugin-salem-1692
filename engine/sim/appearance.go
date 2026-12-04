@@ -11,9 +11,10 @@ import (
 // (the shift window, and the per-minute garment wear of garment_wear.go); nothing
 // here is stored.
 //
-// The client gets each actor's appearance with the rest of them when it loads
-// (AgentDTO), and NPCAppearanceChanged when it changes. The garment ticker looks
-// for changes once a minute, so a change can show up to a minute late.
+// The garment ticker samples it once a minute (AnnounceAppearances), so a change can
+// show up to a minute late. A client gets the last sample with the rest of an actor
+// when it loads (AgentDTO, from Snapshot.Appearances), and NPCAppearanceChanged when
+// a sample differs from the one before.
 
 // ClothesWear grades the clothes an actor has on, as the client draws them.
 type ClothesWear int

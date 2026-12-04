@@ -310,6 +310,11 @@ type Snapshot struct {
 	// world reads every warms garment as sound.
 	GarmentThreadbareFractionX100 int
 
+	// Appearances is each actor's clothes as last announced to clients (LLM-1067,
+	// AnnounceAppearances): what a client loading now is given, so the next change
+	// announced finds every client with the same. Replaced whole, never written.
+	Appearances map[ActorID]Appearance
+
 	// FarmUpkeepFloor / FarmUpkeepCoinsPerShovel mirror the WorldSettings knobs
 	// (LLM-215) so the owner upkeep cue derives the shovel obligation
 	// (FarmUpkeepObligation) on the SAME values assessFarmUpkeep enforces, pure over

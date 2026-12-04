@@ -404,15 +404,21 @@ const GarmentWearTickerInterval = time.Minute
 // not show pieces sold before a restart, and after each wear tick, which is
 // one of the ways a piece leaves a player's inventory.
 //
-// Last, it tells clients whose clothes look different now (AnnounceAppearances,
-// LLM-1067).
+// Last, at start and after each tick, it tells clients whose clothes look different
+// now (AnnounceAppearances, LLM-1067).
 func RunGarmentWearTicker(ctx context.Context, w *World) {
 	reconcileOutfits := func() {
 		if _, err := w.SendContext(ctx, ReconcilePCOutfits()); err != nil && ctx.Err() == nil {
 			log.Printf("sim/garment_wear: outfit reconcile failed: %v", err)
 		}
 	}
+	appearances := func() {
+		if _, err := w.SendContext(ctx, AnnounceAppearances()); err != nil && ctx.Err() == nil {
+			log.Printf("sim/garment_wear: appearances failed: %v", err)
+		}
+	}
 	reconcileOutfits()
+	appearances()
 	t := time.NewTicker(GarmentWearTickerInterval)
 	defer t.Stop()
 	for {
@@ -425,9 +431,7 @@ func RunGarmentWearTicker(ctx context.Context, w *World) {
 				log.Printf("sim/garment_wear: wear tick failed: %v", err)
 			}
 			reconcileOutfits()
-			if _, err := w.SendContext(ctx, AnnounceAppearances()); err != nil && ctx.Err() == nil {
-				log.Printf("sim/garment_wear: appearances failed: %v", err)
-			}
+			appearances()
 		}
 	}
 }

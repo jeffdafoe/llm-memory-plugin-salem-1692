@@ -27,6 +27,7 @@ const TESTS := [
     "_test_unstartable_sheet_request_drains",
     "_test_work_aim_points",
     "_test_work_clothes_and_wear",
+    "_test_outfit_change_keeps_the_look",
 ]
 
 var _world: Node2D = null
@@ -483,4 +484,30 @@ func _test_work_clothes_and_wear() -> void:
     _check("new cloth is not", FarmerDoll._faded(dye, 0.0), dye)
     smith.free()
     keeper.free()
+    _done()
+
+
+## A new outfit keeps how the clothes look now, even if that changed while its
+## sheets were loading; clothes made good again lose their patches.
+func _test_outfit_change_keeps_the_look() -> void:
+    var data := _sprite_data("straight")
+    for path in FarmerDoll.sheet_paths(data):
+        _world._npc_sheets[path] = load(path)
+    var c := Node2D.new()
+    c.set_meta("facing", "south")
+    c.set_meta("sprite_data", data)
+    c.add_child(_world._build_character_sprite(data))
+    _world.placed_npcs["look"] = c
+    var outfit := _sprite_data("straight")
+    outfit["layers"] = outfit["layers"].filter(func(l): return not str(l["sheet"]).contains("apron") and not str(l["sheet"]).contains("gloves"))
+    _world.apply_npc_appearance_changed({"id": "look", "work_clothes": "smithy", "clothes_wear": 2})
+    _world._swap_npc_sprite("look", outfit)
+    var doll: FarmerDoll = _world._npc_sprite(c)
+    _check("the new outfit, in the smith's leathers", [doll._work_clothes, c.get_meta("sprite_data")["clothes_wear"]], ["smithy", 2])
+    var shirt: AnimatedSprite2D = doll._layers.filter(func(l): return FarmerDoll._layer_name(doll._specs_of[l]) == "shirt")[0]
+    _check("threadbare: patched", shirt.material.get_shader_parameter("patched"), true)
+    _world.apply_npc_appearance_changed({"id": "look", "work_clothes": "", "clothes_wear": 0})
+    _check("good again: not", [shirt.has_meta("patch"), shirt.material.get_shader_parameter("patched")], [false, null])
+    _world.placed_npcs.erase("look")
+    c.free()
     _done()

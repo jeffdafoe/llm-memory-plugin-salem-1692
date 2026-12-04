@@ -452,9 +452,13 @@ func _sync_prop(prop_name: String, f: Dictionary, flip: bool) -> void:
     var x := int(p.get("x", 0))
     if flip:
         x = _cell - x - size
-        inset.x = size - inset.x - rect.size.x
-    _prop.position = Vector2(x, int(p.get("y", 0))) + inset
     _prop.flip_h = flip != bool(p.get("flip", false))
     _prop.flip_v = bool(p.get("flip_v", false))
+    # The art is cut to its edges: mirrored, its place in the cell is too.
+    if _prop.flip_h:
+        inset.x = size - inset.x - rect.size.x
+    if _prop.flip_v:
+        inset.y = size - inset.y - rect.size.y
+    _prop.position = Vector2(x, int(p.get("y", 0))) + inset
     _prop.show_behind_parent = bool(p.get("behind", false))
     _prop.visible = true

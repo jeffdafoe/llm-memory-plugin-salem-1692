@@ -23,6 +23,7 @@ const TESTS := [
     "_test_world_shared_bucket",
     "_test_world_removed_drinker",
     "_test_world_cranks",
+    "_test_world_hauler_leaves",
 ]
 
 const BODY := "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png"
@@ -260,14 +261,12 @@ func _test_world_shared_bucket() -> void:
     _check("counted at the well", _world._well_drinkers("w1"), 1)
 
     _drink(b, "w1")
-    _check("second drinker drinks, no haul, on the other side", doll_b.animation, &"east_kneel")
+    _check("second drinker waits for it, on the other side", doll_b.animation, &"east_idle")
     _check("two at the well", _world._well_drinkers("w1"), 2)
 
     # The haul is over: the hauler drinks too.
-    a.set_meta("well_haul_until_ms", 0)
-    _world._apply_activity_animation(a)
-    _check("hauler drinks after the haul", doll_a.animation, &"west_kneel")
     _finish(bucket)
+    _check("the bucket is up: both drink", [doll_a.animation, doll_b.animation], [&"west_kneel", &"east_kneel"])
 
     _stop(a)
     _check("first done: back to idle", doll_a.animation, &"west_idle")
@@ -345,8 +344,6 @@ func _test_world_cranks() -> void:
     _check("the crank is off the well while they turn it", (art.texture as AtlasTexture).region.position.x, 192.0)
     _finish(bucket)
     _check("and back on it after", art.texture, whole)
-    a.set_meta("well_haul_until_ms", 0)
-    _world._apply_activity_animation(a)
     _check("then drinks", doll.animation, &"west_kneel")
     _check("at the place nearest it", a.get_meta("well_place"), 0)
     _stop(a)
@@ -354,4 +351,38 @@ func _test_world_cranks() -> void:
     _world.placed_objects.erase("w1")
     a.free()
     well.free()
+    _done()
+
+
+## The hauler goes while the bucket is still rising: it sinks, and the next one
+## there brings it up and drinks. The same when the hauler is removed.
+func _test_world_hauler_leaves() -> void:
+    for removed in [false, true]:
+        var well := _well()
+        _world.placed_objects["w1"] = well
+        var a := _drinker()
+        var b := _drinker()
+        _world.placed_npcs["a"] = a
+        _world.placed_npcs["b"] = b
+        _drink(a, "w1")
+        _drink(b, "w1")
+        var doll: AnimatedSprite2D = b.get_node("CharacterSprite")
+        var bucket = well.get_node("WellBucket")
+        bucket.tween.custom_step(0.5)
+        if removed:
+            _world.remove_npc_by_id("a")
+        else:
+            _stop(a)
+        _check("the next one hauls (removed: %s)" % removed, [bucket.state, str(doll.animation).ends_with("_pull")], [WellBucket.State.RISING, true])
+        _finish(bucket)
+        _check("and drinks", [bucket.state, str(doll.animation).ends_with("_kneel")], [WellBucket.State.UP, true])
+        _stop(b)
+        _check("last one gone: it goes down", bucket.state, WellBucket.State.SINKING)
+        _world.placed_npcs.erase("a")
+        _world.placed_npcs.erase("b")
+        _world.placed_objects.erase("w1")
+        if not removed:
+            a.free()
+        b.free()
+        well.free()
     _done()

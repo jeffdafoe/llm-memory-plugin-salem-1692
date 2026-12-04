@@ -568,10 +568,6 @@ func apply_npc_sprite_change(data: Dictionary) -> void:
     var sprite_data = data.get("sprite", null)
     if sprite_data == null:
         return
-    # The change is the outfit: how the clothes look stays (LLM-1067).
-    for key in ["work_clothes", "clothes_wear"]:
-        if (container.get_meta("sprite_data", {}) as Dictionary).has(key):
-            sprite_data[key] = container.get_meta("sprite_data")[key]
     # Defer to the shared sheet cache. If every sheet is cached, the swap runs
     # synchronously; otherwise once the last download lands.
     _load_sprite_sheets(sprite_data, func():
@@ -582,6 +578,12 @@ func _swap_npc_sprite(npc_id: String, sprite_data: Dictionary) -> void:
     var container: Node2D = placed_npcs.get(npc_id, null)
     if container == null:
         return
+    # The change is the outfit: how the clothes look stays (LLM-1067). Read now,
+    # not when the sheets were asked for: it may have changed since.
+    var worn: Dictionary = container.get_meta("sprite_data", {})
+    for key in ["work_clothes", "clothes_wear"]:
+        if worn.has(key):
+            sprite_data[key] = worn[key]
     var sheet: Texture2D = _npc_sheets.get(str(sprite_data.get("sheet", "")), null)
     var new_sprite := _build_character_sprite(sprite_data)
     if new_sprite == null:
@@ -1049,6 +1051,7 @@ func remove_npc_by_id(npc_id: String) -> void:
     placed_npcs.erase(npc_id)
     var well := str(container.get_meta("well_drink_at", ""))
     if well != "":
+        _drop_haul(container, well)
         _settle_well_bucket(well)
         _reaim_well_drinkers(well, null)
     container.queue_free()
@@ -1406,49 +1409,64 @@ func _well_drink_target(container: Node2D) -> String:
     return id if _worked_refresh(container, "attribute") == "thirst" else ""
 
 ## Keep the container's place among a well's drinkers ("well_drink_at") in step
-## with its activity. The first to start drinking at a well whose bucket is down
-## hauls it up until "well_haul_until_ms", then drinks. A drinker who
-## stops, at the well they leave, lowers the bucket if they were the last.
+## with its activity. The first there while the bucket is down hauls it up
+## (_haul_bucket), then drinks. A drinker who stops lowers the bucket if they were
+## the last, or were still hauling it: then the next one there hauls it up.
 func _sync_well_drink(container: Node2D) -> void:
     var was := str(container.get_meta("well_drink_at", ""))
     var now := _well_drink_target(container)
     if was == now:
+        if now != "":
+            _haul_bucket(container, now)
         return
+    if was != "":
+        _drop_haul(container, was)
     if now == "":
         container.remove_meta("well_drink_at")
-        container.remove_meta("well_haul_until_ms")
+        container.remove_meta("well_hauls")
     else:
         container.set_meta("well_drink_at", now)
     container.remove_meta("well_place")
     if was != "":
         _settle_well_bucket(was)
         _reaim_well_drinkers(was, container)
-    if now == "":
-        return
+    if now != "":
+        _haul_bucket(container, now)
+
+## Have this drinker bring the well's bucket up, unless it is up or on its way.
+func _haul_bucket(container: Node2D, now: String) -> void:
     var bucket = _well_bucket(now)
     if bucket == null or bucket.is_up():
-        container.remove_meta("well_haul_until_ms")
         return
     # The hauler has the place beside the crank, and hauls once they have walked
     # up to it.
-    container.set_meta("well_haul_until_ms", Time.get_ticks_msec() + int(WellBucket.HAUL * 1000.0))
+    container.set_meta("well_hauls", true)
     if _can_crank(container) and not _well_taken(container).has(0):
         container.set_meta("well_place", 0)
-    var walk := _well_walk_seconds(container, now)
-    bucket.raise(walk, _can_crank(container))
-    var until := Time.get_ticks_msec() + int((walk + WellBucket.HAUL) * 1000.0)
-    container.set_meta("well_haul_until_ms", until)
-    if is_inside_tree():
-        get_tree().create_timer(walk + WellBucket.HAUL).timeout.connect(func() -> void:
-            if is_instance_valid(container) and not container.is_queued_for_deletion() \
-                    and int(container.get_meta("well_haul_until_ms", 0)) == until:
-                # The timer can run out a moment before the clock does.
-                container.remove_meta("well_haul_until_ms")
-                _apply_activity_animation(container))
+    bucket.raise(_well_walk_seconds(container, now), _can_crank(container))
+
+## The well's bucket is up: the hauler drinks, and so do those who came while it
+## was rising.
+func _on_bucket_up(well_id: String) -> void:
+    for npc_id in placed_npcs:
+        var c: Node2D = placed_npcs[npc_id]
+        if is_instance_valid(c) and str(c.get_meta("well_drink_at", "")) == well_id:
+            c.remove_meta("well_hauls")
+    _reaim_well_drinkers(well_id, null)
+
+## A drinker leaving the well while still hauling lets the bucket back down.
+func _drop_haul(container: Node2D, well_id: String) -> void:
+    if not _hauling(container):
+        return
+    var well: Node2D = placed_objects.get(well_id, null)
+    var bucket = well.get_node_or_null("WellBucket") if well != null and is_instance_valid(well) else null
+    container.remove_meta("well_hauls")
+    if bucket != null:
+        bucket.lower()
 
 ## Whether the drinker is still bringing the well's bucket up.
 func _hauling(container: Node2D) -> bool:
-    return Time.get_ticks_msec() < int(container.get_meta("well_haul_until_ms", 0))
+    return container.has_meta("well_hauls")
 
 ## Whether the drinker's sprite can turn the well's crank.
 func _can_crank(container: Node2D) -> bool:
@@ -1507,7 +1525,10 @@ func _well_bucket(well_id: String):
     var well: Node2D = placed_objects.get(well_id, null)
     if well == null or not is_instance_valid(well):
         return null
-    return WellBucket.of(well, _well_drinkers.bind(well_id))
+    var bucket = WellBucket.of(well, _well_drinkers.bind(well_id))
+    if bucket != null:
+        bucket.risen = _on_bucket_up.bind(well_id)
+    return bucket
 
 ## Play the work animation of the container's in-flight source activity (or
 ## its outdoor rest), or drop a finished one back to idle. The activity closes
@@ -1571,7 +1592,10 @@ func _apply_activity_animation(container: Node2D) -> void:
             if _walk_to_well(container, sprite, step):
                 return
             container.set_meta("facing", facing)
-            play_npc_animation(container, facing, work)
+            # Nothing to drink yet while someone else is bringing the bucket up.
+            var bucket = well.get_node_or_null("WellBucket") if well != null else null
+            var rising: bool = bucket != null and bucket.state == WellBucket.State.RISING
+            play_npc_animation(container, facing, "idle" if work == "kneel" and rising else work)
             _step_work_sprite(sprite, step)
             return
     if work != "" and work != "chop" and work != "reach" and sprite.sprite_frames.has_animation(facing + "_" + work):

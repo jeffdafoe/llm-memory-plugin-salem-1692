@@ -717,7 +717,7 @@ func agentsFromSnapshot(s *sim.Snapshot, sprites map[sim.SpriteID]*sim.Sprite) [
 			saBeat = a.SourceActivityBeat
 			saTarget = &campTargetWireDTO{X: a.SourceActivityTarget.X, Y: a.SourceActivityTarget.Y}
 		}
-		look := sim.SnapshotAppearance(s, a)
+		look := s.Appearances[id]
 		out = append(out, AgentDTO{
 			WorkClothes:            look.WorkClothes,
 			ClothesWear:            int(look.Clothes),

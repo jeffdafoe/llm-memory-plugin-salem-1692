@@ -2793,6 +2793,7 @@ func (w *World) republish() {
 		HearthLowMinutes:              w.Settings.HearthLowMinutes,
 		StokeWoodPerStoke:             w.Settings.StokeWoodPerStoke,
 		GarmentThreadbareFractionX100: w.Settings.GarmentThreadbareFractionX100,
+		Appearances:                   w.appearances,
 		FarmUpkeepFloor:               w.Settings.FarmUpkeepFloor,
 		FarmUpkeepCoinsPerShovel:      w.Settings.FarmUpkeepCoinsPerShovel,
 		EstateRateFloor:               w.Settings.EstateRateFloor,
