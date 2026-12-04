@@ -27,9 +27,10 @@ import (
 )
 
 // Defaults for the live-tunable PC repair settings. Each sized so the game
-// takes about 2–3 minutes; the gap is a floor well under an honest round.
+// takes about 2–3 minutes; the gap is a floor well under an honest round. A well is
+// three steps, each a different game in the client (LLM-1173), and takes under one.
 const (
-	DefaultPCRepairWellSteps         = 10
+	DefaultPCRepairWellSteps         = 3
 	DefaultPCRepairWellStepGapMs     = 4000
 	DefaultPCRepairBusinessSteps     = 12
 	DefaultPCRepairBusinessStepGapMs = 3000

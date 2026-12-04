@@ -33,9 +33,13 @@ extends Control
 ## bolt in the close-up itself (the plumb game), a plumb bob hanging from it
 ## over a marked stake, and between rounds it rests a little truer each time.
 ##
-## THE GAMES draw from the same art: a plank, nails and a hammer; a bar with a
-## gold zone, a peg and a windlass wheel; a log end-on with a saw across it; and
-## for the signpost only the progress pips, the game being in the picture. The
+## THE WELL (LLM-1173) is a different game each step, all played on the well itself:
+## its new post sways in the close-up, its beam is pegged on close up, and its bucket
+## is wound up the shaft with the well cut open. tools/repair-art/wells.py draws it.
+##
+## THE GAMES draw from the same art: a plank, nails and a hammer; a log end-on with
+## a saw across it; and for the signpost only the progress pips, the game being in
+## the picture. The
 ## crate's lid and the shop's ladder (LLM-721) are drawn in code, pixel by
 ## pixel, the lid's nails and hammer from the same art.
 
@@ -66,7 +70,7 @@ const C_GOLD := Color8(242, 210, 120)
 const C_TEXT := Color8(242, 222, 170)
 const C_SHADE := Color(0, 0, 0, 0.28)
 
-# The gold inlay that marks the windlass zone and the saw's wanted side.
+# The gold that marks where to strike, and the saw's wanted side.
 const C_ZONE := Color8(192, 160, 64)
 const C_ZONE_HI := Color8(240, 224, 96)
 const C_ZONE_LO := Color8(126, 94, 38)
@@ -95,12 +99,13 @@ const ROAD_ROUNDS := [
 # SIGN_ARM_FRAMES frames, one per whole degree from SIGN_ARM_MIN_DEG, each with
 # the hinge at SIGN_ARM_PIVOT; the hinge sits at SIGN_HINGE on the post.
 ## The staged close-ups (LLM-713) mend a piece at a time. Each has strips from
-## tools/repair-art/build.ps1 — `<site>-states` (the picture after 0..N beats)
+## tools/repair-art (wells.py the wells', build.ps1 the others') — `<site>-states` (the picture after 0..N beats)
 ## and per beat `-between` (the pieces taken away gone, none put in yet), `-in`
 ## (what the beat puts in) and `-out` (what it takes away) — and here one entry
 ## per beat, as many as the generator's: `in`, the offset (picture px) the new
 ## pieces fly in from; `out`, where the old ones go as they fade; `nails`, the
-## new pieces are nails (they pop in with sparks); `say`, the pop.
+## new pieces are nails (they pop in with sparks); `stands`, they are already in
+## place (the well's post, set by its game); `say`, the pop.
 const STAGED := {
     "fence": [
         {"in": Vector2(0, 26), "out": Vector2(0, 4), "say": "Up she goes!"},
@@ -110,16 +115,20 @@ const STAGED := {
         {"nails": true, "say": "Nailed fast!"},
     ],
     "well": [
-        {"out": Vector2(-6, -20), "say": "Cleared!"},
-        {"in": Vector2(0, 40), "out": Vector2(0, 6), "say": "New post!"},
-        {"out": Vector2(0, -28), "say": "Heave!"},
-        {"in": Vector2(0, -18), "say": "Beam up!"},
-        {"out": Vector2(-8, -10), "say": "Coiled!"},
-        {"out": Vector2(-30, 0), "say": "Roll it!"},
-        {"in": Vector2(0, -20), "say": "Drum in!"},
-        {"in": Vector2(14, 0), "say": "Crank on!"},
-        {"in": Vector2(0, -16), "say": "Rope down!"},
-        {"in": Vector2(0, 18), "out": Vector2(10, -8), "say": "Bucket up!"},
+        {"out": Vector2(-20, -14), "say": "Heave!"},
+        {"in": Vector2.ZERO, "stands": true, "say": "New post!"},
+        {"in": Vector2(0, -18), "out": Vector2(0, 8), "say": "Beam up!"},
+        {"in": Vector2(0, -10), "out": Vector2(-24, -16), "say": "Rope down!"},
+        {"in": Vector2(0, 10), "say": "Bucket up!"},
+        {"out": Vector2(-24, 0), "say": "Tidied!"},
+    ],
+    "well-roofed": [
+        {"out": Vector2(-12, -26), "say": "Heave!"},
+        {"in": Vector2.ZERO, "stands": true, "say": "New post!"},
+        {"in": Vector2(0, -20), "out": Vector2(0, 8), "say": "Roof on!"},
+        {"in": Vector2(0, -10), "out": Vector2(-24, -16), "say": "Rope down!"},
+        {"in": Vector2(0, 10), "say": "Bucket up!"},
+        {"out": Vector2(0, 14), "say": "Swept!"},
     ],
     "shop": [
         {"out": Vector2(-20, -14), "say": "Heave!"},
@@ -176,6 +185,7 @@ const C_CORD := Color8(225, 205, 165)
 const HAMMER_FRAME_W := 28
 const HAMMER_FRAME_H := 32
 const HAMMER_REST := 3
+const HAMMER_SLIDE := 420.0  # px a second it moves along to the next nail
 const SWING_DOWN := 0.06
 const SWING_HOLD := 0.06
 const SWING_UP := 0.21
@@ -212,6 +222,9 @@ const LADDER_BLOW_EVERY := 0.6  # seconds of steady work between hammer blows
 static var _art_cache := {}
 
 var title := ""
+## What is being mended (Games.game_kind), and the game this step plays: the
+## same, unless the work changes game as it goes (Games.ROUNDS).
+var work_kind := "hammer"
 var game_kind := "hammer"
 var game = null  # a repair_games.gd Game, or null before play
 var broken: Array = []
@@ -221,7 +234,8 @@ var steps_done := 0
 var playing := false
 ## The engine's game difficulty for this repair, 0..1 (LLM-712).
 var difficulty := 0.0
-## The close-up drawn ("fence", "well", "shop", "crate", "sign", "road"), or
+## The close-up drawn ("fence", "well", "well-roofed", "shop", "crate", "sign",
+## "road"), or
 ## "" for the village sprites.
 var site := ""
 
@@ -255,6 +269,9 @@ var _swing_sprung := false
 ## px), what the strike was (Hammer.last_kind), and whether it splits the
 ## board when it lands.
 var _swing_x := 0.0
+## Where the fence's hammer is along the board, play px: over the nail standing, at a
+## strike, and between nails wherever it last was.
+var _hammer_x := 0.0
 var _swing_kind := ""
 var _swing_split := false
 ## The hammer blows heard so far from the ladder's work this round.
@@ -380,8 +397,8 @@ static func object_scale_for(bbox_size: Vector2, area: Vector2) -> int:
 
 
 ## The close-up for a site: its form first (a minor work), then its kind. ""
-## when there is none.
-static func site_key(site_kind: String, form: String) -> String:
+## when there is none. `roofed` is which of the two wells it is.
+static func site_key(site_kind: String, form: String, roofed := false) -> String:
     match form:
         "fence":
             return "fence"
@@ -391,7 +408,7 @@ static func site_key(site_kind: String, form: String) -> String:
             return "sign"
     match site_kind:
         "well":
-            return "well"
+            return "well-roofed" if roofed else "well"
         "business":
             return "shop"
         "road":
@@ -433,12 +450,13 @@ static func road_cut_x(done: int, total: int) -> int:
 ## sprites).
 func setup(title_text: String, kind: String, broken_layers: Array, sound_layers: Array, total_steps: int, done: int, closeup := "") -> void:
     title = title_text
-    game_kind = kind
+    work_kind = kind
     site = closeup
     broken = broken_layers
     sound = sound_layers
     steps = maxi(1, total_steps)
     steps_done = clampi(done, 0, steps)
+    game_kind = _round_kind()
     _shown_progress = float(steps_done) / steps
     _beat_queue.clear()
     _beat_t = 0.0
@@ -464,10 +482,26 @@ func setup(title_text: String, kind: String, broken_layers: Array, sound_layers:
     queue_redraw()
 
 
-## Begin play: the game for this kind, from a fresh state.
+## Begin play: the game for this step, from a fresh state.
 func start_game() -> void:
     _rng.randomize()
+    game_kind = _round_kind()
     game = Games.make(game_kind, _rng, difficulty)
+    if work_kind == "well" and site != "":
+        title = {"post": "Set the New Post", "hammer": "Peg the Roof" if site == "well-roofed" else "Peg the Beam", "winch": "Wind the Bucket Up"}[game_kind]
+        if game_kind == "hammer":
+            game.what = "peg"
+        elif game_kind == "post" and _beats_shown < POST_BEAT:
+            # The wreck is cleared first: the post stands where it lay.
+            while _beats_shown < POST_BEAT:
+                _beat_queue.append(_beats_shown)
+                _beats_shown += 1
+            game.still_left = BEAT_TIME
+    _held_by = ""
+    _winch_notch = 0
+    _swing_t = -1.0
+    if game_kind == "hammer":
+        _hammer_x = game.BOARD_X + game.BOARD_W / 2.0
     game.set_progress(steps_done, steps)
     _saw_depth = 0.0
     playing = true
@@ -504,8 +538,25 @@ func set_progress(done: int) -> void:
     _queue_beats()
 
 
+## The game this step plays. With no close-up a well has nothing to play its own games
+## on, and plays the plain hammer.
+func _round_kind() -> String:
+    if work_kind == "well" and site == "":
+        return "hammer"
+    return Games.round_kind(work_kind, steps_done, steps)
+
+
+## Whether the next round is a different game from the one just won.
+func changes_game() -> bool:
+    return _round_kind() != game_kind
+
+
 func release_round() -> void:
-    if game != null:
+    if game == null:
+        return
+    if changes_game():
+        start_game()
+    else:
         game.release()
 
 
@@ -529,15 +580,40 @@ func pop(text: String, at: Vector2) -> void:
 
 
 ## A key press plays the round (keyboard and accessibility). `pick` is the
-## nail or side a key chose (an int), or null for a bare key press.
-func press_key(pick: Variant = null) -> void:
-    _handle_press(pick)
+## nail or side a key chose (an int), or null for a bare key press; `key` is which
+## key, for lift().
+func press_key(pick: Variant = null, key := "key") -> void:
+    _handle_press(pick, key)
 
 
 func _gui_input(event: InputEvent) -> void:
-    if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+    if not (event is InputEventMouseButton) or event.button_index != MOUSE_BUTTON_LEFT:
+        return
+    if event.pressed:
         accept_event()
-        _handle_press(_to_play(event.position))
+        _handle_press(_to_play(event.position), "mouse")
+    else:
+        lift("mouse")
+
+
+## What is holding the press down ("mouse" or a key), so that only letting go of that
+## one ends it. A press the game was not ready for holds nothing.
+var _held_by := ""
+
+
+## The press let go, by the pointer or a key, or ("") lost.
+func lift(by := "") -> void:
+    if by != "" and by != _held_by:
+        return
+    _held_by = ""
+    if game != null:
+        game.lift()
+
+
+func _notification(what: int) -> void:
+    # The release of a press held as the window loses focus never arrives.
+    if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+        lift()
 
 
 ## A local (UI unit) point to play-area art px.
@@ -556,13 +632,15 @@ func _play_h() -> int:
     return 10 if game_kind == "plumb" else Games.PLAY_H
 
 
-func _handle_press(pos: Variant) -> void:
-    if not playing or game == null:
+func _handle_press(pos: Variant, by: String) -> void:
+    if not playing or game == null or _not_shown_yet():
         return
     # The fence's hammer must land one strike before it can make the next
     # (LLM-786): every strike the game judges is a swing the player sees land.
     if game_kind == "hammer" and _swing_t >= 0.0 and _swing_t < SWING_DOWN:
         return
+    if _held_by == "":
+        _held_by = by
     _apply(game.press(pos))
 
 
@@ -573,17 +651,16 @@ func _apply(r: int) -> void:
         Games.Result.HIT:
             var perfect := false
             match game_kind:
-                "windlass":
-                    var center: float = game.zone_x + game.zone_w / 2.0
-                    perfect = absf(game.marker - center) <= game.zone_w * 0.18
                 "plumb":
                     perfect = absf(game.hit_off) <= game.tolerance * 0.35
                 "crosswise":
                     perfect = game.springs == 0
                 "ladder":
                     perfect = game.falls == 0
-                "hammer":
+                "hammer", "post":
                     perfect = game.clean
+                "winch":
+                    perfect = game.water == game.WATER
                 "fire":
                     perfect = game.spent == 0
             _on_hit(perfect)
@@ -596,6 +673,8 @@ func _apply(r: int) -> void:
                     _on_nudge()
                 "fire":
                     _on_fire_progress()
+                "post":
+                    _on_tamp()
                 _:
                     _on_stroke()
             stroke.emit()
@@ -604,6 +683,12 @@ func _apply(r: int) -> void:
                 _start_swing(false, false)
             elif game_kind == "saw":
                 _on_bind()
+            elif game_kind == "winch":
+                _on_spill()
+            elif game_kind == "post":
+                _shake = maxf(_shake, 0.15)
+                _sound("hammer_miss")
+                _sound("windlass_turn")
             else:
                 _shake = maxf(_shake, 0.12)
             missed.emit()
@@ -620,6 +705,10 @@ func _apply(r: int) -> void:
                     _swing_split = true
                 "fire":
                     _on_fire_out()
+                "post":
+                    _on_post_down()
+                "winch":
+                    _on_empty()
                 _:
                     _on_stuck()
             missed.emit()
@@ -688,6 +777,44 @@ func _on_fall() -> void:
     pop("It fell!", foot + Vector2(0, -LADDER_H / 2.0))
 
 
+## Earth tamped in round the well's post (LLM-1173).
+func _on_tamp() -> void:
+    _burst(_anchor() + POST_FOOT, 4, [C_EARTH, C_EARTH_HI])
+    _shake = maxf(_shake, 0.08)
+    _sound("section_drop")
+
+
+## The post comes down (LLM-1173).
+func _on_post_down() -> void:
+    _shake = 0.35
+    _sound("section_drop")
+    _sound("board_split")
+    var at := _anchor() + POST_FOOT
+    _burst(at + Vector2(game.down_to * 24.0, 0), 10, [C_EARTH, C_EARTH_HI, C_WOOD_HI])
+    pop("It fell!", at + Vector2(0, -26))
+
+
+## The bucket knocks on a root (LLM-1173): a crack, and water spilled.
+func _on_spill() -> void:
+    _shake = maxf(_shake, 0.2)
+    _sound("hammer_miss")
+    var at := _anchor() + _winch_pail()
+    _burst(at, 10, [C_SPLASH, C_SPLASH, Color.WHITE, C_IRON_LIGHT])
+    pop("Splash!", at + Vector2(0, -12))
+
+
+## The last of the water is spilled (LLM-1173): the rope runs out and the bucket drops.
+func _on_empty() -> void:
+    _shake = 0.35
+    _winch_notch = 0
+    _sound("hammer_miss")
+    _sound("saw_flex")
+    _sound("section_drop")
+    var at := _anchor() + _winch_pail()
+    _burst(at, 12, [C_SPLASH, Color.WHITE, C_IRON_LIGHT])
+    pop("Empty!", at + Vector2(0, -12))
+
+
 func _on_hit(perfect: bool) -> void:
     if game_kind == "hammer" or game_kind == "crosswise":
         # The strike lands when the swing comes down (_land_swing).
@@ -702,17 +829,19 @@ func _on_hit(perfect: bool) -> void:
             at += LADDER_FOOT + Vector2(roundf(LADDER_H * sin(a)), -roundf(LADDER_H * cos(a)))
             _burst(at, 10, [C_GOLD, Color.WHITE, C_WOOD_HI])
             _sound("hammer_hit")
-        "windlass":
-            var wl = game
-            at += Vector2(wl.BAR_X + wl.marker, wl.BAR_Y)
-            _burst(at, 6, [C_IRON_LIGHT, C_WOOD_HI])
-            _sound("windlass_click")
-            _sound("windlass_turn")
         "plumb":
             # The arm is nailed home at its bolt.
             at = _anchor() + SIGN_HINGE + Vector2(2, 8)
             _burst(at, 7, [C_GOLD, Color.WHITE, C_IRON_LIGHT])
             _sound("hammer_hit")
+        "post":
+            at = _anchor() + POST_FOOT
+            _burst(at, 12, [C_EARTH, C_EARTH_HI, C_GOLD])
+            _sound("hammer_hit")
+        "winch":
+            at = _anchor() + _winch_pail()
+            _burst(at, 12, [C_SPLASH, Color.WHITE, C_GOLD])
+            _sound("windlass_click")
         "fire":
             # The tinder catches: flame off the ember, and over the ring above.
             at += FIRE_EMBER
@@ -750,6 +879,7 @@ func _start_swing(hit: bool, perfect: bool, force := false) -> void:
     # The fence's hammer: the game kept the strike it just judged.
     _swing_slot = maxi(g.last_slot, 0)
     _swing_x = g.last_x
+    _hammer_x = _swing_x
     _swing_kind = g.last_kind
     _swing_nail_h = g.last_h if hit or _swing_kind == "bend" else 0.0
 
@@ -892,6 +1022,129 @@ func _draw_fire(o: Vector2) -> void:
         draw_rect(Rect2(bx + g.BAR_W / 2.0 - g.breaths_needed * 4 + i * 8, by + 9, 5, 2), pip)
 
 
+# The well's games (LLM-1173).
+const POST_BEAT := 1  # the beats played when the post is set: it is the next one's piece
+const POST_FOOT := Vector2(41, 74)  # picture px
+# The winding (LLM-1173) is played in the whole panel, the well cut open from its rim to
+# the water: its own crank turns, and the bucket swings on the rope. Picture px, from
+# the close-up's top-left (tools/repair-art/wells.py CUT_Y, CRANK_BOX).
+const WINCH_BEAT := 4  # the beats played when the winding starts
+const WINCH_CRANK := Vector2(140, 14)
+const WINCH_CRANK_SIZE := Vector2(34, 42)
+const WINCH_FRAMES := 16
+const WINCH_TURNS := 5  # turns of the crank from the water to the rim
+const WINCH_DROP := 0.5  # seconds an empty bucket takes to fall
+const WINCH_CUT_Y := 56
+const WINCH_ROPE_TOP := Vector2(88, 40)
+const WINCH_WATER_Y := 138  # the middle of the bucket's body, in the water
+const WINCH_ROOT := Vector2(84, 48)  # a frame; in the shaft the root runs along row 18
+const WINCH_ROOT_IN := 54  # from the panel's edge to the shaft's
+const WINCH_NOTCHES := 8  # creaks of the roller from the water to the rim
+const C_EARTH := Color8(92, 70, 48)
+const C_EARTH_HI := Color8(138, 108, 74)
+const C_SPLASH := Color8(92, 159, 216)
+const C_ROPE := Color8(184, 164, 108)
+var _winch_notch := 0
+
+
+## The post game, in the close-up: the post its step puts in (its pixels in the `-in`
+## strip) swaying about its foot, the stones tamped in round it, and dotted lines
+## where it stands when it is upright, gold while it does.
+func _draw_post(anchor: Vector2) -> void:
+    var g = game
+    var strip := art(site + "-in")
+    var at := strip_used_rect(site + "-in", POST_BEAT)
+    if strip == null or not at.has_area():
+        return
+    var src := Vector2(POST_BEAT * closeup_width(), 0)
+    var foot := at.end.y
+    if g.down_left > 0.0:
+        # Down in the grass in front of the well (a transposed draw takes the size
+        # unturned).
+        draw_texture_rect_region(strip, Rect2(anchor + Vector2(8, 80), at.size), Rect2(src + Vector2(at.position), at.size), Color.WHITE, true)
+        return
+    var up: bool = g.is_upright()
+    for y in range(at.position.y, foot - 4, 4):
+        for x in [at.position.x - 2, at.end.x + 1]:
+            draw_rect(Rect2(anchor + Vector2(x, y), Vector2(1, 2)), C_ZONE_HI if up else Color(C_TEXT, 0.45))
+    for y in range(at.position.y, foot):
+        var lean := roundf(g.lean * (foot - y) / g.HEIGHT)
+        draw_texture_rect_region(strip, Rect2(anchor + Vector2(at.position.x + lean, y), Vector2(at.size.x, 1)),
+            Rect2(src + Vector2(at.position.x, y), Vector2(at.size.x, 1)))
+    for i in g.tamps_needed:
+        if i < g.tamps or g.holding:
+            var sx: float = at.position.x - 5 - 5 * (i / 2) if i % 2 == 0 else at.end.x + 5 * (i / 2)
+            var stone := Rect2(anchor + Vector2(sx, foot - 4), Vector2(5, 4))
+            draw_rect(stone, C_OUTLINE)
+            draw_rect(Rect2(stone.position, Vector2(4, 3)), C_IRON_LIGHT.darkened(0.35))
+            draw_rect(Rect2(stone.position, Vector2(4, 1)), C_IRON_LIGHT.darkened(0.1))
+
+
+## Whether the well is shown cut open: while its bucket is wound up.
+func _well_open() -> bool:
+    return game_kind == "winch" and game != null and playing and _beat_queue.is_empty() and _beats_shown >= WINCH_BEAT
+
+
+## Whether the winding waits for the last pieces to fly in: until the well is cut open
+## there is no bucket to see, and a press then is not taken.
+func _not_shown_yet() -> bool:
+    return game_kind == "winch" and not game.holding and not _well_open()
+
+
+## How far up the bucket is drawn, art px: an empty one drops fast, spinning the crank
+## back, then lies in the water until the round starts over.
+func _winch_up() -> float:
+    var g = game
+    if g.drop_left > 0.0:
+        return g.dropped_from * maxf(0.0, 1.0 - (g.DROP_TIME - g.drop_left) / WINCH_DROP)
+    return g.up
+
+
+## The bucket's middle, from the close-up's top-left.
+func _winch_pail() -> Vector2:
+    return Vector2(88 + roundf(game.offset()), WINCH_WATER_Y - roundf(_winch_up()))
+
+
+## The winding game: the well cut open under its frame, the roots grown into the
+## shaft, the bucket swinging on its rope, the crank, and the water left in the bucket.
+func _draw_winch(o: Vector2) -> void:
+    var g = game
+    var a := _anchor()
+    if not _well_open():
+        return
+    var root := art("winch-root")
+    if root != null and g.drop_left == 0.0:
+        for s in g.roots:
+            # Out of the wall as far as the game says, its tip at the frame's inner end.
+            var w := float(s["reach"]) + WINCH_ROOT_IN
+            var y: float = a.y + WINCH_WATER_Y - roundf(s["at"]) - 18
+            var frame: int = s["look"] * 2 + (0 if s["side"] < 0 else 1)
+            var src := Rect2(frame * WINCH_ROOT.x, 0, w, WINCH_ROOT.y)
+            var x: float = a.x + 88 + g.HALF_W + WINCH_ROOT_IN - w
+            if s["side"] < 0:
+                src.position.x += WINCH_ROOT.x - w
+                x = a.x + 88 - g.HALF_W - WINCH_ROOT_IN
+            draw_texture_rect_region(root, Rect2(Vector2(x, y), src.size), src)
+    var pail := a + _winch_pail()
+    var top := a + WINCH_ROPE_TOP
+    var rows := maxi(1, int(pail.y - 8 - top.y))
+    for r in rows:
+        draw_rect(Rect2(roundf(lerpf(top.x, pail.x, float(r) / rows)) - 1, top.y + r, 2, 1), C_ROPE if r % 3 else C_ROPE.darkened(0.25))
+    _tex("winch-pail", pail - Vector2(6, 10))
+    var crank := art("winch-crank")
+    if crank != null:
+        var frame := posmod(int(_winch_up() / g.RISE * WINCH_TURNS * WINCH_FRAMES), WINCH_FRAMES)
+        draw_texture_rect_region(crank, Rect2(a + WINCH_CRANK, WINCH_CRANK_SIZE),
+            Rect2(Vector2(frame * WINCH_CRANK_SIZE.x, 0), WINCH_CRANK_SIZE))
+    # A drop for each knock the water will still stand.
+    for i in g.WATER:
+        var at := Vector2(o.x + 9 + i * 10, o.y + 43)
+        var col := C_SPLASH if i < g.water and g.drop_left == 0.0 else Color(C_OUTLINE, 0.9)
+        for row in [[2, 1], [2, 1], [1, 3], [0, 5], [0, 5], [0, 5], [1, 3]]:
+            draw_rect(Rect2(at + Vector2(row[0], 0), Vector2(row[1], 1)), col)
+            at.y += 1
+
+
 ## Play a sound through the Sound autoload (LLM-703). Looked up by node path,
 ## not by its global name: the repair tests preload this script before the
 ## tree — and so the autoload — exists, and the global name does not compile
@@ -924,10 +1177,15 @@ func _burst(at: Vector2, n: int, colors: Array) -> void:
 
 
 func _process(delta: float) -> void:
-    if game != null and playing:
+    if game != null and playing and not _not_shown_yet():
         game.update(delta)
         for r in game.take_events():
             _apply(r)
+        if game_kind == "hammer":
+            if _swing_t >= 0.0:
+                _hammer_x = _swing_x
+            elif game.up >= 0:
+                _hammer_x = move_toward(_hammer_x, game.slot_x(game.up), delta * HAMMER_SLIDE)
         if game_kind == "ladder":
             # The work goes on up the ladder: a hammer blow every so often
             # while it stands steady.
@@ -935,6 +1193,12 @@ func _process(delta: float) -> void:
             if blows > _ladder_blows and not game.holding:
                 _sound("hammer_hit")
             _ladder_blows = blows
+        if game_kind == "winch" and not game.holding:
+            # The roller creaks a notch at a time.
+            var notch := floori(game.up / game.RISE * WINCH_NOTCHES)
+            if notch > _winch_notch:
+                _sound("windlass_turn")
+            _winch_notch = notch
         if game_kind == "saw":
             var want: float = float(game.strokes) / game.strokes_needed * 38.0
             _saw_depth = move_toward(_saw_depth, want, delta * 60.0)
@@ -1244,7 +1508,12 @@ func _queue_beats() -> void:
 ## and fading over the picture between, the new ones flying in.
 func _draw_staged(anchor: Vector2) -> void:
     if _beat_queue.is_empty():
+        if _well_open() and art(site + "-winch") != null:
+            _tex(site + "-winch", anchor)
+            return
         _draw_frame(site + "-states", _beats_shown, anchor, 1.0)
+        if game_kind == "post" and game != null and playing and _beats_shown == POST_BEAT:
+            _draw_post(anchor)
         return
     var b: int = _beat_queue[0]
     var m: Dictionary = STAGED[site][b]
@@ -1257,7 +1526,9 @@ func _draw_staged(anchor: Vector2) -> void:
     if w > 0.0:
         var from: Vector2 = m.get("in", NAIL_FROM if m.get("nails", false) else PIECE_FROM)
         var e := ease_out_back(minf(w, 1.0))
-        _draw_frame(site + "-in", b, anchor + from * (1.0 - e), clampf(w * 5.0, 0.0, 1.0))
+        _draw_frame(site + "-in", b, anchor + from * (1.0 - e), 1.0 if m.get("stands", false) else clampf(w * 5.0, 0.0, 1.0))
+    elif m.get("stands", false):
+        _draw_frame(site + "-in", b, anchor, 1.0)
 
 
 ## One frame of a strip at `at` (whole art px), clipped to the object area.
@@ -1370,18 +1641,25 @@ func _draw_play() -> void:
     var o := _play_origin()
     var play_h := _play_h()
     draw_rect(Rect2(o, Vector2(Games.PLAY_W, play_h)), Color(0, 0, 0, 0.22))
+    if work_kind == "well" and site != "" and game_kind != "hammer":
+        # The ground under the well, cut open; it joins the close-up above. While the
+        # bucket is wound up the well's own wall is cut open too.
+        if _well_open():
+            _tex("winch-cut", _anchor() + Vector2(0, WINCH_CUT_Y))
+        else:
+            _tex("winch-ground", o - Vector2(0, GAP))
     # Progress pips: one per step, filled as the work lands.
     var pip_w := 6
     var total_w := steps * (pip_w + 2) - 2
     var px := o.x + (Games.PLAY_W - total_w) / 2.0
+    if work_kind == "well":
+        draw_rect(Rect2(floorf(px) - 2, o.y + play_h - 7, total_w + 4, 7), C_OUTLINE)
     for i in steps:
         var col := C_GOLD if i < steps_done else Color(C_WOOD_DARK, 0.8)
         draw_rect(Rect2(floorf(px + i * (pip_w + 2)), o.y + play_h - 5, pip_w, 3), col)
     if game == null:
         return
     match game_kind:
-        "windlass":
-            _draw_windlass(o)
         "saw":
             _draw_saw(o)
         "plumb":
@@ -1392,6 +1670,10 @@ func _draw_play() -> void:
             _draw_ladder(o)
         "fire":
             _draw_fire(o)
+        "post":
+            pass  # played in the close-up
+        "winch":
+            _draw_winch(o)
         _:
             _draw_hammer(o)
 
@@ -1403,28 +1685,6 @@ func _tex(piece: String, at: Vector2) -> void:
         draw_texture(t, at.floor())
 
 
-func _draw_windlass(o: Vector2) -> void:
-    var g = game
-    var bx: float = o.x + g.BAR_X
-    var by: float = o.y + g.BAR_Y
-    # The bar: a beam with iron caps; the zone is a gold inlay set into it.
-    _tex("bar", Vector2(bx - 2, by - 2))
-    var zx: float = bx + g.zone_x
-    draw_rect(Rect2(zx, by + 1, g.zone_w, 5), C_ZONE)
-    draw_rect(Rect2(zx, by + 1, g.zone_w, 1), C_ZONE_HI)
-    draw_rect(Rect2(zx, by + 5, g.zone_w, 1), C_ZONE_LO)
-    draw_rect(Rect2(zx - 1, by, 1, 7), C_OUTLINE)
-    draw_rect(Rect2(zx + g.zone_w, by, 1, 7), C_OUTLINE)
-    # The peg: an iron pin with a ring head, riding the bar.
-    _tex("peg", Vector2(floorf(bx + g.marker) - 2, by - 11))
-    # The windlass wheel above the bar's left end, a notch (an eighth of a
-    # turn) per hit.
-    var wheel := art("wheel")
-    if wheel != null:
-        var frame := posmod(int(g.notch), 8)
-        draw_texture_rect_region(wheel, Rect2(Vector2(bx + 4 - 11, by - 16 - 11), Vector2(23, 23)), Rect2(frame * 23, 0, 23, 23))
-
-
 ## The fence's board (LLM-786): the plank with its dents (and its crack once
 ## split), the nails driven flush, the one standing — leaning or true — and a
 ## bent one folded over, then the hammer. Whatever a strike does shows when
@@ -1432,7 +1692,10 @@ func _draw_windlass(o: Vector2) -> void:
 func _draw_hammer(o: Vector2) -> void:
     var g = game
     var top: float = o.y + g.BOARD_Y
-    _tex("plank", Vector2(o.x + g.BOARD_X - 4, top))
+    if g.what == "peg":
+        _tex("well-beam", Vector2(o.x, top))
+    else:
+        _tex("plank", Vector2(o.x + g.BOARD_X - 4, top))
     var swinging := _swing_t >= 0.0 and _swing_t < SWING_DOWN
     var split: bool = g.split_left > 0.0 and g.t - g.split_at >= SWING_DOWN
     # The split's nails stay in until the hammer lands.
@@ -1446,7 +1709,8 @@ func _draw_hammer(o: Vector2) -> void:
         for x in range(g.BOARD_X - 2, g.BOARD_X + g.BOARD_W + 2):
             var wander: int = SPLIT_WANDER[posmod(x, SPLIT_WANDER.size())]
             draw_rect(Rect2(o.x + x, top + 5 + wander, 1, 1), C_OUTLINE)
-    var nail := art("nail")
+    # A well is pegged, not nailed.
+    var nail := art("well-peg" if g.what == "peg" else "nail")
     if nail == null:
         return
     for i in g.SLOTS:
@@ -1458,7 +1722,7 @@ func _draw_hammer(o: Vector2) -> void:
             _draw_nail(nail, x, top, g.height(), g.lean())
         elif g.driven[i] or (popping and g.popped.has(i)):
             # Driven flush: just the head.
-            _tex("nail-driven", Vector2(x - 3, top))
+            _tex("well-peg-driven" if g.what == "peg" else "nail-driven", Vector2(x - 3, top))
             draw_rect(Rect2(x - 3, top + 2, 7, 1), C_SHADE)
     if not g.bent.is_empty():
         var b: Dictionary = g.bent
@@ -1468,9 +1732,7 @@ func _draw_hammer(o: Vector2) -> void:
             _draw_nail(nail, bx, top, b["h"], b["lean"])
         elif age < BENT_SHOW:
             _draw_bent_nail(nail, bx, top, b["h"], signi(b["lean"]))
-    # The hammer hangs raised over the nail standing (or swings where struck).
-    var at: Vector2 = _swing_surface() if _swing_t >= 0.0 else Vector2(g.slot_x(maxi(g.up, 0)), g.BOARD_Y)
-    _draw_hammer_over(o + at)
+    _draw_hammer_over(o + Vector2(roundf(_hammer_x), g.BOARD_Y))
 
 
 ## A standing nail, `standing` px of shank proud of the board top at x, its

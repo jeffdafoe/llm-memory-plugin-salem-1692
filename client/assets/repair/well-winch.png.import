@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bon84hrsbjr86"
-path="res://.godot/imported/bar.png-1399cc498c3a672cb9ea5f86a04d4c75.ctex"
+uid="uid://bnkihj2e85rxp"
+path="res://.godot/imported/well-winch.png-910644c54734fdd710bf68a14d3b5861.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/repair/bar.png"
-dest_files=["res://.godot/imported/bar.png-1399cc498c3a672cb9ea5f86a04d4c75.ctex"]
+source_file="res://assets/repair/well-winch.png"
+dest_files=["res://.godot/imported/well-winch.png-910644c54734fdd710bf68a14d3b5861.ctex"]
 
 [params]
 

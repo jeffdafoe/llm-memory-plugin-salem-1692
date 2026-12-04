@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://qixfskhpy16d"
-path="res://.godot/imported/wheel.png-58b838827141bd639f45c53fac05972e.ctex"
+uid="uid://clatrandp3qcw"
+path="res://.godot/imported/well-roofed-states.png-74a4e498879c6124de02a2da944758e1.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/repair/wheel.png"
-dest_files=["res://.godot/imported/wheel.png-58b838827141bd639f45c53fac05972e.ctex"]
+source_file="res://assets/repair/well-roofed-states.png"
+dest_files=["res://.godot/imported/well-roofed-states.png-74a4e498879c6124de02a2da944758e1.ctex"]
 
 [params]
 

@@ -1,5 +1,6 @@
 # Builds the repair panel's close-up art (LLM-696): the picture of each damaged
-# site, broken and mended, and the pieces of the three mini-games. Every pixel
+# site but the wells (wells.py), broken and mended, and the pieces of the
+# mini-games. Every pixel
 # is drawn here — no pack art is copied — in the Mana Seed packs' colours, at
 # one stage pixel per art pixel (repair_stage.gd draws them at that scale).
 #
@@ -375,249 +376,6 @@ function NailDriven([int]$x, [int]$boardY) {
     Rect ($x - 2) $boardY 5 1 $I3
     Rect ($x - 3) ($boardY + 2) 7 1 (C '000000' 80)
 }
-
-
-# Stone ramp and rope, from the bucket well sprite.
-$S0 = C '2A2222'; $S1 = C '43382E'; $S2 = C '606050'; $S3 = C '787868'; $S4 = C 'A1A181'; $S5 = C 'BDBD9E'
-$R0 = C 'A78548'; $R1 = C 'C3A672'; $R2 = C 'E1CDA5'
-$WATER = C '24323A'
-# Gold ramp (Mana Seed tool ramps) for the windlass zone.
-$G0 = C '7E5E26'; $G1 = C 'C0A040'; $G2 = C 'F0E060'
-
-$cx = 96
-
-# The stone curb: front wall of stone courses, then the rim ring, then the
-# dark opening. Drawn per pixel from two ellipses.
-function Curb([int]$cy, [int]$rx, [int]$ry, [int]$rxi, [int]$ryi, [int]$wallH) {
-    SeedAt @($cy, $rx, $ry, $wallH, 11)
-    $vary = @{}
-    for ($y = $cy - $ry - 1; $y -le $cy + $ry + $wallH + 1; $y++) {
-        for ($x = $cx - $rx - 1; $x -le $cx + $rx + 1; $x++) {
-            $u = ($x - $cx) / $rx
-            if ([Math]::Abs($u) -gt 1) { continue }
-            $low = $cy + $ry * [Math]::Sqrt(1 - $u * $u)
-            # Front wall.
-            if ($y -gt $low -and $y -le $low + $wallH) {
-                $d = $y - $low
-                $row = [int][Math]::Floor($d / 6)
-                $bx = $x + $row * 7
-                $key = "$row/$([int][Math]::Floor($bx / 13))"
-                if (-not $vary.ContainsKey($key)) { $vary[$key] = $rng.Next(0, 3) }
-                $col = $S3
-                $au = [Math]::Abs($u)
-                if ($au -gt 0.82) { $col = $S2 } elseif ($au -lt 0.4 -and $vary[$key] -gt 0) { $col = $S4 } elseif ($vary[$key] -eq 2) { $col = $S4 }
-                if ($u -gt 0.55) { $col = $(if ($col -eq $S4) { $S3 } else { $S2 }) }
-                if (([int][Math]::Floor($d)) % 6 -eq 0 -or ($bx % 13) -eq 0) { $col = $S1 }
-                if (([int][Math]::Floor($d)) % 6 -eq 1 -and ($bx % 13) -ne 0 -and $col -ne $S2) { $col = $S5 }
-                if ($y -ge $low + $wallH - 0.5 -or $au -gt 0.985) { $col = $S0 }
-                Px $x $y $col
-            }
-        }
-    }
-    for ($y = $cy - $ry - 1; $y -le $cy + $ry + 1; $y++) {
-        for ($x = $cx - $rx - 1; $x -le $cx + $rx + 1; $x++) {
-            $dx = $x - $cx; $dy = $y - $cy
-            $o = ($dx / $rx) * ($dx / $rx) + ($dy / $ry) * ($dy / $ry)
-            $i = ($dx / $rxi) * ($dx / $rxi) + ($dy / $ryi) * ($dy / $ryi)
-            if ($o -gt 1) { continue }
-            if ($i -le 1) {
-                # The opening: dark, a dull glint of water low in it.
-                $col = $S0
-                if ($dy -gt $ryi * 0.25 -and $i -lt 0.7) { $col = $WATER }
-                if ($i -gt 0.82) { $col = $S0 }
-                Px $x $y $col
-                continue
-            }
-            $ang = [Math]::Atan2($dy * $rx / $ry, $dx)
-            $seg = ($ang + [Math]::PI) / (2 * [Math]::PI) * 16
-            $frac = $seg - [Math]::Floor($seg)
-            $col = $S4
-            if ($dy -lt 0) { $col = $S3 }
-            if ($i -lt 1.25) { $col = $(if ($dy -lt 0) { $S2 } else { $S5 }) }
-            if ($frac -lt 0.07) { $col = $S1 }
-            if ($o -gt 0.9) { $col = $S0 }
-            if ($i -lt 1.08) { $col = $S0 }
-            Px $x $y $col
-        }
-    }
-}
-
-# A wooden beam lying at any slope: rows outline/highlight/body/shadow.
-function Beam([int]$x0, [int]$y0, [int]$x1, [int]$y1, [int]$h, [string]$jag = '') {
-    $n = $x1 - $x0
-    $grain = @{}
-    for ($i = 0; $i -le $n; $i++) {
-        $y = [int][Math]::Round($y0 + ($y1 - $y0) * $i / [Math]::Max(1, $n))
-        for ($r = 0; $r -lt $h; $r++) {
-            $col = $MID
-            if ($r -eq 0 -or $r -eq $h - 1) { $col = $OUT }
-            elseif ($r -eq 1) { $col = $HI }
-            elseif ($r -ge $h - 3) { $col = $DARK }
-            elseif ((($i + $r * 5) % 11) -eq 0 -or (($i * 3 + $r) % 17) -eq 0) { $col = $DARK }
-            Px ($x0 + $i) ($y + $r) $col
-        }
-    }
-    if ($jag -ne '') {
-        $ex = $(if ($jag -eq 'R') { $x1 } else { $x0 })
-        $ey = [int]$(if ($jag -eq 'R') { $y1 } else { $y0 })
-        $d = $(if ($jag -eq 'R') { 1 } else { -1 })
-        for ($r = 0; $r -lt $h; $r++) {
-            $len = @(1, 3, 2, 4, 1, 2, 3, 1)[$r % 8]
-            for ($j = 1; $j -le $len; $j++) { Px ($ex + $d * $j) ($ey + $r) $(if ($r -eq 1) { $HI2 } else { $MID }) }
-            Px ($ex + $d * ($len + 1)) ($ey + $r) $OUT
-        }
-    }
-}
-
-# A post standing upright, with a jagged top when snapped.
-function WellPost([int]$x, [int]$top, [int]$foot, [bool]$snapped) {
-    Post $x $top $foot 8
-    if ($snapped) {
-        $teeth = @(0, 3, 1, 4, 2, 5, 1, 0)
-        for ($c = 0; $c -lt 8; $c++) {
-            for ($r = 0; $r -lt 5; $r++) { Px ($x + $c) ($top + $r) (C '1E2A22') }
-            for ($r = 5 - $teeth[$c]; $r -lt 5; $r++) { Px ($x + $c) ($top + $r) $(if ($c -gt 0 -and $c -lt 7) { $HI2 } else { $OUT }) }
-            Px ($x + $c) ($top + 4 - $teeth[$c]) $OUT
-        }
-    }
-}
-
-# The drum: a horizontal log with rope wound round it.
-function Drum([int]$x, [int]$y, [int]$w, [int]$h, [int]$ropeFrom, [int]$ropeTo) {
-    Beam $x $y ($x + $w) $y $h
-    for ($i = $ropeFrom; $i -lt $ropeTo; $i++) {
-        for ($r = 1; $r -lt $h - 1; $r++) {
-            $p = ($i + $r) % 4
-            $col = $(if ($p -eq 0) { $R0 } elseif ($p -eq 3) { $R2 } else { $R1 })
-            Px ($x + $i) ($y + $r) $col
-        }
-    }
-    Rect ($x + $ropeFrom) $y ($ropeTo - $ropeFrom) 1 $OUT
-    Rect ($x + $ropeFrom) ($y + $h - 1) ($ropeTo - $ropeFrom) 1 $OUT
-    # End grain discs.
-    foreach ($ex in @($x, ($x + $w))) { Rect ($ex - 1) ($y + 1) 3 ($h - 2) $HI; Px $ex ($y + [int]($h / 2)) $MID }
-}
-
-function Rope([int]$x, [int]$y0, [int]$y1) {
-    for ($y = $y0; $y -le $y1; $y++) {
-        Px $x $y $(if ($y % 3 -eq 0) { $R0 } else { $R1 })
-        Px ($x + 1) $y $(if ($y % 3 -eq 1) { $R2 } else { $R0 })
-    }
-}
-
-# A bucket: tapered staves, two iron hoops, a bail.
-function Bucket([int]$x, [int]$y, [bool]$onSide) {
-    if (-not $onSide) {
-        for ($r = 0; $r -lt 12; $r++) {
-            $inset = [int][Math]::Floor($r / 6)
-            $w = 12 - 2 * $inset
-            for ($c = 0; $c -lt $w; $c++) {
-                $col = $(if ($c % 3 -eq 0) { $DARK } elseif ($c -eq 1) { $HI } else { $MID })
-                if ($r -eq 2 -or $r -eq 8) { $col = $(if ($c -lt 3) { $I3 } else { $I2 }) }
-                if ($c -eq 0 -or $c -eq $w - 1 -or $r -eq 11) { $col = $OUT }
-                Px ($x + $inset + $c) ($y + $r) $col
-            }
-        }
-        Rect $x $y 12 1 $OUT
-        Rect ($x + 1) ($y + 1) 10 1 $S0
-        # Bail.
-        for ($c = 1; $c -lt 11; $c++) { $by = $y - 4 + [int][Math]::Round(([Math]::Pow(($c - 5.5) / 5.5, 2)) * 4); Px ($x + $c) $by $I1 }
-    } else {
-        for ($c = 0; $c -lt 12; $c++) {
-            $inset = [int][Math]::Floor($c / 6)
-            $h = 12 - 2 * $inset
-            for ($r = 0; $r -lt $h; $r++) {
-                $col = $(if ($r % 3 -eq 0) { $DARK } elseif ($r -eq 1) { $HI } else { $MID })
-                if ($c -eq 2 -or $c -eq 8) { $col = $(if ($r -lt 3) { $I3 } else { $I2 }) }
-                if ($r -eq 0 -or $r -eq $h - 1 -or $c -eq 11) { $col = $OUT }
-                Px ($x + $c) ($y + $inset + $r) $col
-            }
-        }
-        # Mouth facing left: dark ellipse.
-        Rect ($x - 1) ($y + 1) 2 10 $OUT
-        Rect $x ($y + 2) 1 8 $S0
-    }
-}
-
-function Crank([int]$x, [int]$y) {
-    # Iron arm out from the drum's end, then the wooden grip.
-    Rect $x $y 3 2 $I2; Rect $x ($y + 2) 3 1 $I1
-    Rect ($x + 2) ($y - 9) 2 11 $I2; Rect ($x + 2) ($y - 9) 1 11 $I3
-    Rect ($x + 4) ($y - 10) 5 3 $W1; Rect ($x + 4) ($y - 10) 5 1 $W2; Rect ($x + 8) ($y - 10) 1 3 $W0
-}
-
-# The well from its piece flags ($f): broken, the right post is snapped
-# (post-snapped) with its top in the grass (post-top), the beam has fallen
-# across the rim (beam-fallen), the drum rolled into the grass (drum-grass),
-# slack rope lies over the rim (rope-slack), the bucket lies on its side in the
-# grass (bucket-grass), with splinters; mended, the post stands whole
-# (post-whole) under the beam, with the drum, crank, rope and bucket hung.
-function WellCloseup([int]$ax, [int]$ay, [int]$aw, [int]$ah, $f) {
-    Rect $ax $ay $aw $ah (C '1E2A22')
-    $groundH = 30
-    Ground $ax ($ay + $ah - $groundH) $aw $groundH
-    $cy = $ay + 58
-    $foot = $cy + 4
-    $lx = $cx - 50; $rxp = $cx + 42
-    $beamY = $ay + 7
-    # Posts behind the curb, the frame above it.
-    WellPost $lx ($beamY + 3) $foot $false
-    if ($f.ContainsKey('post-whole')) { WellPost $rxp ($beamY + 3) $foot $false }
-    if ($f.ContainsKey('post-snapped')) { WellPost $rxp ($cy - 20) $foot $true }
-    Curb $cy 52 15 37 10 22
-    if ($f.ContainsKey('beam')) { Beam ($lx - 4) $beamY ($rxp + 12) $beamY 7 }
-    if ($f.ContainsKey('drum')) { Drum ($lx + 8) ($beamY + 22) ($rxp - $lx - 8) 10 30 58 }
-    if ($f.ContainsKey('crank')) { Crank ($rxp + 8) ($beamY + 26) }
-    if ($f.ContainsKey('rope')) { Rope ($cx - 1) ($beamY + 32) ($cy - 6) }
-    if ($f.ContainsKey('bucket')) { Bucket ($cx - 6) ($cy - 6) $false }
-    # The beam fell: one end on the rim, the other in the grass.
-    if ($f.ContainsKey('beam-fallen')) { Beam ($lx + 10) ($cy - 12) ($rxp + 14) ($cy + 22) 7 }
-    # The snapped top of the right post, down in the grass.
-    if ($f.ContainsKey('post-top')) { Beam ($rxp - 34) ($ay + $ah - 13) ($rxp - 2) ($ay + $ah - 15) 8 'L' }
-    # The drum rolled off; slack rope across the rim.
-    if ($f.ContainsKey('drum-grass')) { Drum ($ax + 6) ($ay + $ah - 18) 34 10 10 22 }
-    if ($f.ContainsKey('rope-slack')) {
-        for ($i = 0; $i -lt 40; $i++) { $ry = $cy - 13 + [int]([Math]::Sin($i / 5.0) * 2) + [int]($i / 6); Px ($lx + 16 + $i) $ry $R1; Px ($lx + 16 + $i) ($ry + 1) $R0 }
-    }
-    if ($f.ContainsKey('bucket-grass')) { Bucket ($cx + 44) ($ay + $ah - 16) $true }
-    if ($f.ContainsKey('splinters')) {
-        foreach ($s in @(@(-10, -6), @(-6, -4), @(4, -7))) { Px ($rxp + $s[0]) ($ay + $ah + $s[1]) $HI2; Px ($rxp + $s[0] + 1) ($ay + $ah + $s[1]) $MID }
-    }
-}
-
-# --- the windlass game, at the panel's resolution ---------------------------
-
-function Wheel([int]$wx, [int]$wy, [double]$turn) {
-    for ($y = -11; $y -le 11; $y++) {
-        for ($x = -11; $x -le 11; $x++) {
-            $d = [Math]::Sqrt($x * $x + $y * $y)
-            if ($d -le 10.6 -and $d -ge 7.6) {
-                $col = $MID
-                if ($d -ge 9.8) { $col = $OUT } elseif ($d -le 8.4) { $col = $DARK } elseif ($y -lt 0) { $col = $HI }
-                Px ($wx + $x) ($wy + $y) $col
-            }
-        }
-    }
-    for ($s = 0; $s -lt 4; $s++) {
-        $a = $turn + $s * [Math]::PI / 2
-        for ($t = 2; $t -le 8; $t++) {
-            $px = [int][Math]::Round($wx + [Math]::Cos($a) * $t)
-            $py = [int][Math]::Round($wy + [Math]::Sin($a) * $t)
-            Px $px $py $MID; Px ($px + 1) $py $HI
-        }
-        # A handle peg on one spoke.
-        if ($s -eq 0) { $hx = [int][Math]::Round($wx + [Math]::Cos($a) * 9); $hy = [int][Math]::Round($wy + [Math]::Sin($a) * 9); Rect ($hx - 1) ($hy - 1) 3 3 $W1; Px ($hx - 1) ($hy - 1) $W2 }
-    }
-    Rect ($wx - 2) ($wy - 2) 5 5 $I1; Rect ($wx - 1) ($wy - 1) 3 3 $I2; Px ($wx - 1) ($wy - 1) $I3
-}
-
-function Peg([int]$x, [int]$y) {
-    # An iron pin with a ring head, riding the bar.
-    Rect ($x - 1) ($y - 6) 3 18 $I0
-    Rect $x ($y - 5) 1 16 $I3
-    Rect ($x - 2) ($y - 10) 5 5 $I0; Rect ($x - 1) ($y - 9) 3 3 $I2; Px $x ($y - 8) $I0; Px ($x - 1) ($y - 9) $I3
-}
-
 
 
 # Bark ramp, from the fallen chestnut.
@@ -1360,8 +1118,7 @@ function Bob([int]$x, [int]$y) {
     }
 }
 
-# --- the game pieces drawn above are the bar, peg and wheel (windlass), and the
-# arm frames, stake and bob (the signpost) ------------------------------------
+# --- the game pieces drawn above are the arm frames, stake and bob (the signpost) ---
 
 
 
@@ -1376,25 +1133,13 @@ foreach ($broken in @($true, $false)) {
 }
 
 # The staged close-ups, a beat per round at the default step counts (fence and
-# crate 5, well 10, shop 12). Each beat's motion is STAGED in repair_stage.gd.
+# crate 5, shop 12; the wells' are wells.py's). Each beat's motion is STAGED in repair_stage.gd.
 StagedSite 'fence' 176 72 { param($f) CloseupFence 0 0 176 72 $f } @('low-fallen', 'mid-left', 'mid-right', 'splinters') @(
     @{ remove = @('low-fallen', 'splinters'); add = @('low-set') },
     @{ remove = @(); add = @('low-nails') },
     @{ remove = @('mid-left', 'mid-right'); add = @() },
     @{ remove = @(); add = @('mid-set') },
     @{ remove = @(); add = @('mid-nails') }
-)
-StagedSite 'well' 176 96 { param($f) WellCloseup 0 0 176 96 $f } @('post-snapped', 'post-top', 'beam-fallen', 'drum-grass', 'rope-slack', 'bucket-grass', 'splinters') @(
-    @{ remove = @('post-top', 'splinters'); add = @() },
-    @{ remove = @('post-snapped'); add = @('post-whole') },
-    @{ remove = @('beam-fallen'); add = @() },
-    @{ remove = @(); add = @('beam') },
-    @{ remove = @('rope-slack'); add = @() },
-    @{ remove = @('drum-grass'); add = @() },
-    @{ remove = @(); add = @('drum') },
-    @{ remove = @(); add = @('crank') },
-    @{ remove = @(); add = @('rope') },
-    @{ remove = @('bucket-grass'); add = @('bucket') }
 )
 StagedSite 'shop' 176 88 { param($f) ShopCloseup 0 0 176 88 $f } @('board1', 'board2', 'board3', 'board4', 'shingles-a1', 'shingles-a2', 'shingles-b', 'heap-dust', 'crack', 'shutter-hanging', 'strap-loose', 'sign-hanging') @(
     @{ remove = @('board4'); add = @() },
@@ -1466,17 +1211,6 @@ for ($f = 0; $f -lt $HAMMER_ANGLES.Count; $f++) {
     DrawMapTurned $HAMMER $HAMMER_GRIP_X $HAMMER_GRIP_Y $HAMMER_ANGLES[$f] ($fx + $HAMMER_FRAME_GRIP_X) $HAMMER_FRAME_GRIP_Y $fx 0 $HAMMER_FRAME_W $HAMMER_FRAME_H
 }
 SavePng 'hammer'
-
-# Windlass game: the bar (a 144 x 9 beam with iron caps; origin 2 px left of
-# and 2 px above the bar), the peg, and the wheel turned through eight notches.
-NewCanvas 148 11
-Plank 2 1 144 9
-foreach ($ex in @(0, 144)) { Rect $ex 0 4 11 $I1; Rect ($ex + 1) 1 1 9 $I3 }
-SavePng 'bar'
-NewCanvas 5 22; Peg 2 10; SavePng 'peg'
-NewCanvas 184 23
-for ($f = 0; $f -lt 8; $f++) { Wheel (11 + 23 * $f) 11 ($f * [Math]::PI / 4) }
-SavePng 'wheel'
 
 # Saw game: the log end-on (the receding body, then the sawn face; the face's
 # centre is at (19, 27) in the back and (19, 19) in the face), the blade.
