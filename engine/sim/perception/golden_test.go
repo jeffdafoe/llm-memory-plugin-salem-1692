@@ -1989,6 +1989,26 @@ var perceptionScenarios = []perceptionScenario{
 		},
 	},
 	{
+		name: "villager_greeted_by_someone_she_never_spoke_with",
+		summary: "LLM-1196: the only word between the pair is the hello spoken this moment. Renders no " +
+			"contact line. Live, Anne Walker's scene counted the hello she was being asked to answer " +
+			"as a talk already had, and she walked out on it. Byte-identical to constable_at_a_villagers_door.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+			snap, actorID, warrants := constableAtAVillagersDoor()
+			return withContacts(snap, actorID, "prudence", 0), actorID, warrants
+		},
+	},
+	{
+		name: "constable_greeted_after_two_earlier_talks",
+		summary: "LLM-1196: two talks inside the brake window, then a new hello this moment. The hello is " +
+			"not counted but the two earlier talks are, so the line still reads 'twice'. Byte-identical to " +
+			"constable_called_on_her_twice_this_round.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+			snap, actorID, warrants := constableAtAVillagersDoor()
+			return withContacts(snap, actorID, "prudence", 75*time.Minute, 20*time.Minute, 0), actorID, warrants
+		},
+	},
+	{
 		name: "constable_had_his_word_with_her_earlier_today",
 		summary: "LLM-547 continuity: one call 5 hours back — past the 2h brake, inside the 8h recall " +
 			"horizon. The SAME record now does the opposite rhetorical job: not 'hold off' but 'you " +

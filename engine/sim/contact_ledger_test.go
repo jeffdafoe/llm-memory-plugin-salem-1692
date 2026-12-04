@@ -12,8 +12,9 @@ import (
 func TestContactTierBoundaries(t *testing.T) {
 	now := time.Date(2026, 7, 27, 19, 0, 0, 0, time.UTC)
 	const (
-		brake   = 2 * time.Hour
-		horizon = 8 * time.Hour
+		sameTalk = 5 * time.Minute
+		brake    = 2 * time.Hour
+		horizon  = 8 * time.Hour
 	)
 	cases := []struct {
 		name      string
@@ -52,7 +53,20 @@ func TestContactTierBoundaries(t *testing.T) {
 			// The live shape: Ward at 20:44, 21:09 and 21:19. By the third approach
 			// the scene should already have been arguing against it.
 			name:      "three inside the brake window still weigh, and the count follows",
-			ages:      []time.Duration{35 * time.Minute, 10 * time.Minute, time.Minute},
+			ages:      []time.Duration{45 * time.Minute, 20 * time.Minute, 10 * time.Minute},
+			wantTier:  ContactTierBrakeWeighted,
+			wantCount: 3,
+		},
+		{
+			// LLM-1196: the hello being answered is not a talk already had.
+			name:     "the talk going on now is not history",
+			ages:     []time.Duration{0},
+			wantTier: ContactTierNone,
+		},
+		{
+			// The other half: a new hello must not wipe the talks before it.
+			name:      "earlier talks still weigh once a new one starts",
+			ages:      []time.Duration{90 * time.Minute, 60 * time.Minute, 30 * time.Minute, time.Minute},
 			wantTier:  ContactTierBrakeWeighted,
 			wantCount: 3,
 		},
@@ -87,7 +101,7 @@ func TestContactTierBoundaries(t *testing.T) {
 			for _, age := range tc.ages {
 				rec.At = append(rec.At, now.Add(-age))
 			}
-			gotTier, gotCount := rec.tier(now, brake, horizon)
+			gotTier, gotCount := rec.tier(now, sameTalk, brake, horizon)
 			if gotTier != tc.wantTier {
 				t.Errorf("tier = %v, want %v", gotTier, tc.wantTier)
 			}
@@ -103,7 +117,7 @@ func TestContactTierBoundaries(t *testing.T) {
 // an edge case.
 func TestContactTierNilRecordIsSilent(t *testing.T) {
 	var rec *ContactRecord
-	if tier, count := rec.tier(time.Now(), time.Hour, 8*time.Hour); tier != ContactTierNone || count != 0 {
+	if tier, count := rec.tier(time.Now(), 5*time.Minute, time.Hour, 8*time.Hour); tier != ContactTierNone || count != 0 {
 		t.Fatalf("nil record: got (%v, %d), want (ContactTierNone, 0)", tier, count)
 	}
 }
@@ -114,7 +128,8 @@ func TestRecordContactWritesBothWaysAndGuards(t *testing.T) {
 	w := &World{}
 	now := time.Now()
 
-	w.RecordContact("gideon", "prudence", now)
+	// Spoken ten minutes before the read, so the talk is over and counts.
+	w.RecordContact("gideon", "prudence", now.Add(-10*time.Minute))
 	if tier, _ := w.ContactTierFor("gideon", "prudence", now); tier != ContactTierBrakeQuiet {
 		t.Errorf("subject→peer: tier = %v, want ContactTierBrakeQuiet", tier)
 	}
@@ -160,10 +175,30 @@ func TestRecordContactPrunesOnWrite(t *testing.T) {
 
 	// The per-pair cap holds even for a burst well inside the horizon.
 	for i := 0; i < MaxContactsPerPair*3; i++ {
-		w.RecordContact("gideon", "prudence", base.Add(time.Duration(i)*time.Minute))
+		w.RecordContact("gideon", "prudence", base.Add(time.Duration(i)*10*time.Minute))
 	}
 	if got := len(w.contactRecord("gideon", "prudence").At); got > MaxContactsPerPair {
 		t.Errorf("trail length = %d, want <= %d", got, MaxContactsPerPair)
+	}
+}
+
+// The tiers count talks, so the lines of one talk are one entry, holding its latest
+// word. A line after the talk has gone quiet starts a new one.
+func TestRecordContactMergesLinesOfOneTalk(t *testing.T) {
+	w := &World{}
+	base := time.Date(2026, 12, 4, 17, 0, 0, 0, time.UTC)
+
+	// Four lines, three minutes apart: longer than the window end to end, but never
+	// quiet for as long as the window.
+	for i := 0; i < 4; i++ {
+		w.RecordContact("anne", "ezekiel", base.Add(time.Duration(i)*3*time.Minute))
+	}
+	w.RecordContact("anne", "ezekiel", base.Add(time.Hour))
+
+	got := w.contactRecord("anne", "ezekiel").At
+	want := []time.Time{base.Add(9 * time.Minute), base.Add(time.Hour)}
+	if len(got) != 2 || !got[0].Equal(want[0]) || !got[1].Equal(want[1]) {
+		t.Errorf("trail = %v, want %v", got, want)
 	}
 }
 
@@ -295,7 +330,7 @@ func TestRecordContactToleratesOutOfOrderWrites(t *testing.T) {
 	// unsorted slice. Write newest-first so an unsorted cap would keep the wrong end.
 	w2 := &World{}
 	for i := 0; i < MaxContactsPerPair*2; i++ {
-		w2.RecordContact("a", "b", base.Add(-time.Duration(i)*time.Minute))
+		w2.RecordContact("a", "b", base.Add(-time.Duration(i)*10*time.Minute))
 	}
 	got := w2.contactRecord("a", "b").At
 	if len(got) != MaxContactsPerPair {
