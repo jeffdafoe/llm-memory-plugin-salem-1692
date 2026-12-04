@@ -43,6 +43,7 @@ const TreelineFigureScript = preload("res://scripts/treeline_figure.gd")
 const WorkAim = preload("res://scripts/work_aim.gd")
 const WorkChipsScript = preload("res://scripts/work_chips.gd")
 const WellBucket = preload("res://scripts/well_bucket.gd")
+const StallDoors = preload("res://scripts/stall_doors.gd")
 const DoorPanelScript = preload("res://scripts/door_panel.gd")
 
 ## When the player last knocked at each door (sid -> Time.get_ticks_msec()), set
@@ -381,6 +382,7 @@ func world_ready_pending_summary() -> String:
 # Sprite sheets are cached per path so multiple NPCs sharing a sheet share
 # one texture.
 var placed_npcs: Dictionary = {}    # id -> Node2D (sprite container)
+var stall_doors := StallDoors.new(self)
 var _npc_sheets: Dictionary = {}    # sheet_path -> Texture2D (an ImageTexture downloaded, or a packed CompressedTexture2D)
 var _failed_sheets: Dictionary = {} # sheet_path -> true; downloads/decodes that
                                     # permanently failed. _render_pending_npcs
@@ -806,12 +808,15 @@ func apply_npc_inside_change(data: Dictionary) -> void:
     # missed walk hide the NPC at home instead, and seats a see-through
     # structure's occupant on the real tile. x/y are engine padded-grid tiles;
     # guarded so a pre-464 frame without them is a no-op.
-    if data.has("x") and data.has("y"):
+    # A keeper on the way through their stall's door is placed by that walk.
+    var on_foot: bool = stall_doors.on_foot(container, inside_structure_id)
+    if data.has("x") and data.has("y") and not on_foot:
         container.position = VillageApi.tile_to_world(int(data.get("x", 0)), int(data.get("y", 0)))
     container.set_meta("inside", inside)
     container.set_meta("inside_structure_id", inside_structure_id)
     container.visible = _compute_npc_visible(inside, inside_structure_id) and not in_outhouse(container)
-    _apply_stand_offset_if_applicable(container, inside, inside_structure_id)
+    if not on_foot:
+        _apply_stand_offset_if_applicable(container, inside, inside_structure_id)
     _set_room_square(container, data.get("room_square", null))
     # Into or out of a building: its common room (LLM-801).
     _set_room(container, "")
@@ -878,25 +883,30 @@ func _compute_npc_visible(inside: bool, inside_structure_id: String) -> bool:
 ## structure doesn't have a stand offset set (fall back to the arrival
 ## position, which is the door tile).
 func _apply_stand_offset_if_applicable(container: Node2D, inside: bool, inside_structure_id: String) -> void:
-    if not inside or inside_structure_id == "":
-        return
-    if not placed_objects.has(inside_structure_id):
-        return
-    var structure: Node2D = placed_objects[inside_structure_id]
+    var stand = inside_point(inside_structure_id, "stand") if inside else null
+    if stand != null:
+        container.position = stand
+
+## Where a see-through structure's "stand" or "door" offset is, world px, or
+## null when it is not one or has no such offset.
+func inside_point(structure_id: String, which: String) -> Variant:
+    if not placed_objects.has(structure_id):
+        return null
+    var structure: Node2D = placed_objects[structure_id]
     var asset_id: String = structure.get_meta("asset_id", "")
     var asset: Dictionary = Catalog.assets.get(asset_id, {})
     if not bool(asset.get("visible_when_inside", false)):
-        return
-    var sx = asset.get("stand_offset_x", null)
-    var sy = asset.get("stand_offset_y", null)
+        return null
+    var sx = asset.get(which + "_offset_x", null)
+    var sy = asset.get(which + "_offset_y", null)
     if sx == null or sy == null:
-        return
+        return null
     # Snap to tile center so the sprite sits visually aligned with the
     # structure tiles rather than at the anchor corner.
     const TILE: float = 32.0
     var anchor_tile_x: int = int(floor(structure.position.x / TILE))
     var anchor_tile_y: int = int(floor(structure.position.y / TILE))
-    container.position = Vector2(
+    return Vector2(
         (anchor_tile_x + int(sx)) * TILE + TILE / 2.0,
         (anchor_tile_y + int(sy)) * TILE + TILE / 2.0,
     )
@@ -1992,6 +2002,7 @@ func _process(delta: float) -> void:
         var container: Node2D = placed_npcs[npc_id]
         if container.has_meta("walking"):
             _tick_npc_walk(container)
+    stall_doors.tick(delta)
 
 ## Test seam (LLM-640): when >= 0, _tick_npc_walk reads this instead of the
 ## real clock, so the headless harness can assert exact interpolation points
@@ -3091,6 +3102,7 @@ func sync_back_layer(container: Node2D) -> void:
     var sort_y: float = tile_centre_y - container.position.y + _back_layer_sort_offset(asset)
     var back := Node2D.new()
     back.set_meta("back_layer_of", container.get_meta("object_id", null))
+    back.set_meta("sheet", str(back_info.get("sheet", "")))
     back.z_index = container.z_index
     back.position = container.position + Vector2(0.0, sort_y)
     # No snow: the inside is under the roof.
@@ -3110,6 +3122,7 @@ func sync_back_layer(container: Node2D) -> void:
     if not container.has_meta("back_layer_hooked"):
         container.set_meta("back_layer_hooked", true)
         container.tree_exiting.connect(_free_back_layer.bind(container))
+    stall_doors.draw(container)
 
 const BACK_LAYER_FOLLOW := "BackLayerFollow"
 

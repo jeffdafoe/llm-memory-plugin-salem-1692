@@ -10,7 +10,8 @@ stall-fancy.png: rows of four 160x240 frames (80x120 pack px drawn at density
 2, shown at render_scale 1), in LAYERS order, one row for each condition the
 booth's wear puts it in (SOUND, WORN, BAD). The database points at the first
 row; the client picks the row (Catalog.worn_look) from the condition the engine
-sends (sim.BusinessCondition).
+sends (sim.BusinessCondition). Also stall-door-wood.png, stall-door-tiled.png and
+stall-door-fancy.png: the side door swinging open, in the same rows (DOOR_BOX).
 
 Nothing in a booth is ruled straight or quite like the next one (Jeff,
 2026-12-04: they were "a bit too perfect"): hewn posts, uneven boards and
@@ -57,6 +58,7 @@ to dry, a barrel outside.
 """
 
 import argparse
+import functools
 import math
 import os
 import random
@@ -89,6 +91,11 @@ COUNTER = 11.0
 # The keeper's door in the side's boarded half: v along the side, its height.
 DOOR = (19.8, 29.4)
 DOOR_H = 36.0
+# How far open it stands in each step of its swing, degrees, as in the stall's
+# close-up (tools/interior-art/stalls.py): inward, on hinges at its back jamb.
+# The leaf fills the doorway until it is nearly square to the wall, so the steps
+# are late ones: each is narrower than the last, or it reads as sliding.
+DOOR_ANGLES = (48, 88, 106)
 
 
 def gp(u, v, h=0.0):
@@ -505,13 +512,14 @@ def inside(kind, rnd, d, cond=SOUND):
         sack(d, x, y, 0.55)
 
 
-def side_wall(kind, rnd, d, cond=SOUND):
+def side_wall(kind, rnd, d, cond=SOUND, angle=0, inside_shows=False):
     """The boarded back half of the side facing us, drawn under a keeper at
     the door: clapboards between the middle post and the far one, and the
     door: a frame standing proud of the boards, upright planks, two strap
-    hinges, a latch and a stone step. The boards run up behind the gable."""
+    hinges, a latch and a stone step. The boards run up behind the gable.
+    `angle` degrees open, the doorway is left empty where the booth's inside
+    shows through it, or is the dark of a shut booth."""
     wood = WOODS[kind]
-    leaf = SPANISH if kind == "fancy" else wood
     boards(d, gp(UW, SIDE), gp(UW, VD), 0, H + 1.5, wood, 0.36, 10, rnd, horizontal=True, cond=cond)
     v0, v1 = DOOR
 
@@ -520,19 +528,52 @@ def side_wall(kind, rnd, d, cond=SOUND):
 
     d.polygon(q(v0 - 1.7, v1 + 1.7, 0, DOOR_H + 1.9), fill=B.ramp(wood, 0.82))
     d.polygon(q(v0 - 0.3, v1 + 0.3, 0, DOOR_H + 0.4), fill=B.ramp(wood, 0.0))
-    n = 4
-    for k in range(n):
-        a, b = v0 + (v1 - v0) * k / n, v0 + (v1 - v0) * (k + 1) / n
-        d.polygon(q(a + 0.12, b - 0.3, 0.6, DOOR_H), fill=B.ramp(leaf, 0.56 + rnd.uniform(-0.05, 0.05)))
-    # Iron worn bright along its upper edge, so it reads as metal at night too.
-    for h in (6.5, 27.5):
-        d.polygon(q(v0 + 0.6, v1 - 2.8, h, h + 1.2), fill=B.ramp(IRON, 0.2))
-        d.polygon(q(v0 + 0.6, v1 - 2.8, h + 1.2, h + 1.8), fill=B.ramp(LIME, 0.0))
-    d.polygon(q(v1 - 2.6, v1 - 0.6, 16.0, 19.4), fill=B.ramp(IRON, 0.2))
-    d.polygon(q(v1 - 2.2, v1 - 1.0, 17.2, 18.8), fill=B.ramp(LIME, 0.0))
+    tones = [0.56 + rnd.uniform(-0.05, 0.05) for _ in range(4)]
+    if angle:
+        way = q(v0 - 0.3, v1 + 0.3, 0, DOOR_H + 0.4)
+        if inside_shows:
+            d.polygon(way, fill=(0, 0, 0, 0))
+        # The leaf shows only through the doorway.
+        leaf_lay = Image.new("RGBA", (P.W, P.H), (0, 0, 0, 0))
+        door_leaf(kind, ImageDraw.Draw(leaf_lay), tones, angle)
+        hole = Image.new("L", (P.W, P.H), 0)
+        ImageDraw.Draw(hole).polygon(way, fill=255)
+        hole.paste(0, mask=leaf_lay.split()[3].point(lambda a: 255 - a))
+        d._image.paste(leaf_lay, (0, 0), hole)
+        d.line([way[0], way[3]], fill=B.ramp(wood, 0.1), width=width(0.7))      # the front jamb's inner edge
+    else:
+        door_leaf(kind, d, tones)
     post(d, UW, VD, wood, 0.42, cond=cond)
     a, b = gp(UW, v0 - 1.0), gp(UW, v1 + 1.0)
     d.polygon(sc([a, b, (b[0] + 2.6, b[1] + 2.2), (a[0] + 2.6, a[1] + 2.2)]), fill=B.ramp(CREAM, 0.1))
+
+
+def door_leaf(kind, d, tones, angle=0):
+    """The door's leaf, `angle` degrees open into the booth on its hinges at
+    the back jamb: we see its outer face all the way round."""
+    leaf = SPANISH if kind == "fancy" else WOODS[kind]
+    v0, v1 = DOOR
+    turn = math.radians(angle)
+    away, along = math.sin(turn) * UW / VD, math.cos(turn)
+    shade = 0.12 * math.sin(turn)       # out of the light, inside
+
+    def q(fa, fb, ha, hb):
+        """fa..fb from the hinge out, in the v it covers when shut."""
+        return sc([gp(UW - f * away, v1 - f * along, h) for f, h in ((fa, ha), (fb, ha), (fb, hb), (fa, hb))])
+
+    w, n = v1 - v0, 4
+    if angle:
+        d.polygon(q(0, w, 0.3, DOOR_H), fill=B.ramp(leaf, 0.0))
+    for k, t in enumerate(tones):
+        d.polygon(q(w * k / n + 0.3, w * (k + 1) / n - 0.12, 0.6, DOOR_H), fill=B.ramp(leaf, t - shade))
+    if angle:
+        d.polygon(q(w - 1.5, w, 0.6, DOOR_H), fill=B.ramp(WOODS[kind], 1.0))      # the free edge, in the light
+    # Iron worn bright along its upper edge, so it reads as metal at night too.
+    for h in (6.5, 27.5):
+        d.polygon(q(0.6, w - 2.8, h, h + 1.2), fill=B.ramp(IRON, 0.2))
+        d.polygon(q(0.6, w - 2.8, h + 1.2, h + 1.8), fill=B.ramp(LIME, 0.0))
+    d.polygon(q(w - 2.6, w - 0.6, 16.0, 19.4), fill=B.ramp(IRON, 0.2))
+    d.polygon(q(w - 2.2, w - 1.0, 17.2, 18.8), fill=B.ramp(LIME, 0.0))
 
 
 # ---------------------------------------------------------------- the front
@@ -695,9 +736,10 @@ def canvas():
     return lay, ImageDraw.Draw(lay), shade, ImageDraw.Draw(shade)
 
 
-def paint(kind, layer, seed, cond=SOUND):
+def paint(kind, layer, seed, cond=SOUND, angle=0):
     """One frame, by its LAYERS name and the booth's condition. The back pictures carry the booth's
-    ground shadow: in the front one it would fall over the side wall."""
+    ground shadow: in the front one it would fall over the side wall. `angle` is
+    how far open the side door stands in them."""
     lay, d, shade, sd = canvas()
     if layer in ("front", "closed"):
         # One seed for both, so nothing but the shutters and goods changes
@@ -708,7 +750,7 @@ def paint(kind, layer, seed, cond=SOUND):
     # pixels open and closed (the inside's palette has the earth floor too).
     ground_shadow(sd)
     wall, wd, wall_shade, _wsd = canvas()
-    side_wall(kind, random.Random(KINDS[kind] + 50), wd, cond)
+    side_wall(kind, random.Random(KINDS[kind] + 50), wd, cond, angle, layer == "inside")
     if layer == "closed-side":
         return F.shrink_shaded(wall, shade, palette(kind, layer))
     inside(kind, random.Random(seed), d, cond)
@@ -739,7 +781,37 @@ def build_sheet(kind):
     return sheet
 
 
+# The side door standing open (LLM-1189): the part of a back picture it changes,
+# pack px of the frame. The client (stall_doors.gd) draws it over that picture
+# while the keeper comes or goes.
+DOOR_BOX = (56, 42, 72, 90)
+
+
+@functools.lru_cache(maxsize=None)
+def door_frames(kind, cond):
+    """DOOR_ANGLES with the booth open, then with it shut: (frame, back) each,
+    `back` the whole back picture the frame is cut from."""
+    out = []
+    for layer in ("inside", "closed-side"):
+        for angle in DOOR_ANGLES:
+            back = paint(kind, layer, KINDS[kind] + 3 * LAYERS.index(layer), cond, angle)
+            out.append((back.crop(tuple(v * 2 for v in DOOR_BOX)), back))
+    return out
+
+
+def build_door_sheet(kind):
+    """door_frames across, the booth's condition down, as build_sheet."""
+    rows = [[f for f, _ in door_frames(kind, cond)] for cond in (SOUND, WORN, BAD)]
+    fw, fh = rows[0][0].size
+    sheet = Image.new("RGBA", (fw * len(rows[0]), fh * len(rows)), (0, 0, 0, 0))
+    for j, frames in enumerate(rows):
+        for i, f in enumerate(frames):
+            sheet.paste(f, (i * fw, j * fh))
+    return sheet
+
+
 SHEETS = {"stall-" + k: (lambda k=k: build_sheet(k)) for k in KINDS}
+DOOR_SHEETS = {"stall-door-" + k: (lambda k=k: build_door_sheet(k)) for k in KINDS}
 
 # The keeper's window, in pack px of the frame: what shows of the keeper
 # standing on the stand tile (feet at KEEPER_FEET), from the top of the head
@@ -764,7 +836,7 @@ def window_alpha(frame, window=KEEPER_WINDOW):
 
 def check(out_dir):
     """Each sheet is exactly what this script paints now, four frames of
-    160x240; no frame has art on its outer rows or columns; the keeper's
+    160x240; an open door changes nothing outside its own frame; no frame has art on its outer rows or columns; the keeper's
     window is empty in the open front and covered in the closed front and the
     inside; the door's window is empty in both fronts and covered in both
     backs."""
@@ -795,6 +867,24 @@ def check(out_dir):
                 if label in covered and not all(a == 255 for a in alpha):
                     print("%s %s: the %s window is not fully covered (%d px)" % (name, label, what, sum(1 for a in alpha if a != 255)))
                     ok = False
+    for name, build in DOOR_SHEETS.items():
+        sheet = Image.open(os.path.join(out_dir, name + ".png")).convert("RGBA")
+        fresh = build()
+        if sheet.size != fresh.size or sheet.tobytes() != fresh.tobytes():
+            print("%s: the saved sheet differs from a fresh paint (rerun stalls.py)" % name)
+            ok = False
+    box = tuple(v * 2 for v in DOOR_BOX)
+    for kind in KINDS:
+        for cond in (SOUND, WORN, BAD):
+            for k, (_frame, back) in enumerate(door_frames(kind, cond)):
+                layer = ("inside", "closed-side")[k // len(DOOR_ANGLES)]
+                shut = paint(kind, layer, KINDS[kind] + 3 * LAYERS.index(layer), cond)
+                back = back.copy()
+                for img in (back, shut):
+                    img.paste((0, 0, 0, 0), box)
+                if back.tobytes() != shut.tobytes():
+                    print("%s: its open door changes the %s picture outside DOOR_BOX" % (kind, layer))
+                    ok = False
     return ok
 
 
@@ -806,7 +896,7 @@ def main():
     if args.check:
         sys.exit(0 if check(args.out) else 1)
     os.makedirs(args.out, exist_ok=True)
-    for name, build in SHEETS.items():
+    for name, build in list(SHEETS.items()) + list(DOOR_SHEETS.items()):
         build().save(os.path.join(args.out, name + ".png"))
         print("painted", name)
 
