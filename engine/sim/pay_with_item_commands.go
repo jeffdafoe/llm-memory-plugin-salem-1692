@@ -1136,11 +1136,9 @@ func PayWithItem(
 			// acceptance. A pending offer staked against an on-break or
 			// out-of-stock seller is harmless — it resolves at accept
 			// time, or is withdrawn / expires first.
-			if err := payOfferShortfall(w, buyer, amount, qty, resolvedPayItems); err != nil {
-				return nil, err
-			}
-
-			id := w.nextLedgerSeq()
+			//
+			// The entry is built first so the check asks for what accept would
+			// charge for this offer (LLM-1127: a deposit that will be honored).
 			ttl := effectivePayLedgerTTL(w.Settings)
 			expiresAt := at.Add(ttl)
 			depth, parentRefForLineage := 0, LedgerID(0)
@@ -1151,7 +1149,6 @@ func PayWithItem(
 				}
 			}
 			entry := &PayLedgerEntry{
-				ID:          id,
 				BuyerID:     buyerID,
 				SellerID:    sellerID,
 				ItemKind:    kind,
@@ -1171,6 +1168,11 @@ func PayWithItem(
 				SceneID:     sceneID,
 				HuddleID:    buyer.CurrentHuddleID,
 			}
+			if err := payOfferShortfall(w, buyer, seller, entry); err != nil {
+				return nil, err
+			}
+			id := w.nextLedgerSeq()
+			entry.ID = id
 			w.PayLedger[id] = entry
 
 			evt := &PayOfferReceived{
@@ -1550,23 +1552,11 @@ func runPayWithItemFastPath(
 			return nil, err
 		}
 	}
-	if !buyerCanAfford(buyer, amount) {
-		return nil, fmt.Errorf(
-			"insufficient coins (have %d to spend, need %d) — quote a smaller offer.",
-			buyer.SpendableCoins(), amount,
-		)
-	}
-	if seller.Coins > math.MaxInt-amount {
-		return nil, fmt.Errorf(
-			"PayWithItem: would overflow seller balance (have %d, adding %d)",
-			seller.Coins, amount,
-		)
-	}
 
-	// All six predicates passed. Mint entry directly in Accepted state
-	// (skips Pending). The entry's CreatedAt and ResolvedAt are both
-	// `at` to capture the fast-path's single-instant resolution.
-	id := w.nextLedgerSeq()
+	// The entry goes directly to Accepted (skips Pending). Its CreatedAt and
+	// ResolvedAt are both `at` to capture the fast-path's single-instant
+	// resolution. It is built before the funds check, which asks for what this
+	// take charges (LLM-1127), and recorded only once that passes.
 	depth, parentRefForLineage := 0, LedgerID(0)
 	if parentID != 0 {
 		if parent := w.PayLedger[parentID]; parent != nil {
@@ -1575,7 +1565,6 @@ func runPayWithItemFastPath(
 		}
 	}
 	entry := &PayLedgerEntry{
-		ID:          id,
 		BuyerID:     buyer.ID,
 		SellerID:    sellerID,
 		ItemKind:    entryItemKind,
@@ -1598,6 +1587,26 @@ func runPayWithItemFastPath(
 		SceneID:  sceneID,
 		HuddleID: buyer.CurrentHuddleID,
 	}
+	charge := depositChargeForEntry(w, seller, entry)
+	if !buyerCanAfford(buyer, charge) {
+		if charge < amount {
+			return nil, depositShortfallError(buyer, charge)
+		}
+		return nil, fmt.Errorf(
+			"insufficient coins (have %d to spend, need %d) — quote a smaller offer.",
+			buyer.SpendableCoins(), amount,
+		)
+	}
+	if seller.Coins > math.MaxInt-charge {
+		return nil, fmt.Errorf(
+			"PayWithItem: would overflow seller balance (have %d, adding %d)",
+			seller.Coins, charge,
+		)
+	}
+
+	// All six predicates passed.
+	id := w.nextLedgerSeq()
+	entry.ID = id
 	w.PayLedger[id] = entry
 
 	// Atomic transfer. Coin debit first (smaller blast radius if a
@@ -2792,8 +2801,17 @@ func spokenForShortfall(w *World, holder *Actor, payItems []ItemKindQty) []ItemK
 // line already read, so the tool refuses only what the prompt said was
 // not for trade. Gate 12 at accept asks the same question
 // (buyerCanSparePayItems), and counter_pay asks it of the buyer up front.
-func payOfferShortfall(w *World, buyer *Actor, amount, qty int, payItems []ItemKindQty) error {
-	if !buyerCanAfford(buyer, amount) {
+//
+// The coin leg asks for what accept would charge right now
+// (depositChargeForEntry, as gate 11 does): the deposit when it will be honored,
+// else the full price (LLM-1127).
+func payOfferShortfall(w *World, buyer, seller *Actor, entry *PayLedgerEntry) error {
+	amount, qty := entry.Amount, entry.Qty
+	charge := depositChargeForEntry(w, seller, entry)
+	if !buyerCanAfford(buyer, charge) {
+		if charge < amount {
+			return depositShortfallError(buyer, charge)
+		}
 		// Name the quantity the purse actually covers at the offered unit price,
 		// so the model lowers the QUANTITY rather than just the coins
 		// (ZBBS-HOME-459). The old "offer fewer coins" steer pointed at the wrong
@@ -2823,7 +2841,7 @@ func payOfferShortfall(w *World, buyer *Actor, amount, qty int, payItems []ItemK
 		)
 	}
 	spokenFor := SpokenFor(w.ItemKinds, w.Recipes, LiveBarterHolder(w, buyer))
-	for _, pi := range payItems {
+	for _, pi := range entry.PayItems {
 		held := buyer.Inventory[pi.Kind]
 		if held < pi.Qty {
 			return fmt.Errorf(
@@ -2839,6 +2857,15 @@ func payOfferShortfall(w *World, buyer *Actor, amount, qty int, payItems []ItemK
 		}
 	}
 	return nil
+}
+
+// depositShortfallError refuses a buyer who cannot cover the deposit they named.
+// The price and the quantity are not what they are short of, so it names neither.
+func depositShortfallError(buyer *Actor, deposit int) error {
+	return fmt.Errorf(
+		"insufficient coins for the deposit (have %d to spend, need %d) — put down only what you can pay now.",
+		buyer.SpendableCoins(), deposit,
+	)
 }
 
 // spokenForClause is the terse reason a spoken-for good is refused as
