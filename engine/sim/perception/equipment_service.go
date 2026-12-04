@@ -500,6 +500,13 @@ func buildWrightJobs(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		if obj == nil {
 			continue
 		}
+		// Nor a repair someone else is doing right now (LLM-1128): StartRepair
+		// refuses a second person, and the order closes when their mend lands.
+		if svc.Capability == sim.CapabilityBusinessRepair {
+			if mender, _ := sim.SnapshotStallMender(snap, obj.ID, actorID); mender != "" {
+				continue
+			}
+		}
 		owner := string(o.BuyerID)
 		if a := snap.Actors[o.BuyerID]; a != nil && a.DisplayName != "" {
 			owner = a.DisplayName

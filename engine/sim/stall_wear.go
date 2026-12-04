@@ -306,6 +306,11 @@ func maybeStampHiredRepairWarrant(w *World, worker, employer *Actor, at time.Tim
 	if repairReservedForWright(w, stall) {
 		return
 	}
+	// LLM-1128: someone is mending it already. If they give it up, the
+	// hired-repair backstop wakes the hand.
+	if stallMender(w, stall.ID, worker.ID) != nil {
+		return
+	}
 	tryStampWarrant(w, worker, WarrantMeta{
 		TriggerActorID: worker.ID,
 		Reason:         StallRepairHiredWarrantReason{StallID: stall.ID},

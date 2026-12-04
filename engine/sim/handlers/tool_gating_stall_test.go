@@ -119,3 +119,17 @@ func TestGateTools_DegradedKeeper_KeepsCustomerServiceTools(t *testing.T) {
 		}
 	}
 }
+
+// LLM-1128: while someone else is mending the business the cue still renders, to say
+// so, but the repair tool is not offered.
+func TestGateTools_NoRepairWhileSomeoneElseMends(t *testing.T) {
+	r := gatingTestRegistry(t)
+	if err := RegisterRepair(r); err != nil {
+		t.Fatalf("RegisterRepair: %v", err)
+	}
+	p := payOfferPayload(17)
+	p.StallRepair = &perception.StallRepairView{HasEnoughNails: true, NailsNeeded: 5, NailsHeld: 5, MendingBy: "Lewis Walker"}
+	if got := specNameSet(gateTools(r, p, nil)); got["repair"] != 0 {
+		t.Errorf("repair offered while Lewis Walker is mending; count %d", got["repair"])
+	}
+}

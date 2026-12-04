@@ -210,6 +210,10 @@ func hiredRepairBackstopEligible(w *World, a *Actor, now time.Time) (*VillageObj
 	if repairReservedForWright(w, stall) {
 		return nil, false
 	}
+	// LLM-1128: StartRepair refuses a second person while someone is mending it.
+	if stallMender(w, stall.ID, a.ID) != nil {
+		return nil, false
+	}
 	// Must be AT the business to lift the hammer (the same co-location gate StartRepair
 	// enforces). An off-post hired worker is the return-to-post backstop's case, not
 	// this one — the two partition by location so they never double-fire.
