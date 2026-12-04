@@ -108,8 +108,18 @@ func TestGiveItems_OwedGoodsReject(t *testing.T) {
 	if ledger := readPayLedger(t, w); len(ledger) != 0 {
 		t.Fatalf("a refused gift minted a ledger entry: %+v", ledger)
 	}
-	if _, err := w.Send(sim.GiveItems("alice", "Bob", giftLine("bread", 1), "", at)); err != nil {
+	res, err := w.Send(sim.GiveItems("alice", "Bob", giftLine("bread", 1), "", at))
+	if err != nil {
 		t.Fatalf("the loaf nobody is owed should be free to give: %v", err)
+	}
+	if _, err := w.Send(sim.AcceptGift("bob", res.(sim.PayWithItemResult).LedgerID, at.Add(time.Second))); err != nil {
+		t.Fatalf("AcceptGift: %v", err)
+	}
+	if h := readHoldings(t, w, "alice"); h.inv["bread"] != 2 {
+		t.Errorf("alice.bread = %d, want the 2 owed loaves", h.inv["bread"])
+	}
+	if h := readHoldings(t, w, "bob"); h.inv["bread"] != 1 {
+		t.Errorf("bob.bread = %d, want 1", h.inv["bread"])
 	}
 }
 
