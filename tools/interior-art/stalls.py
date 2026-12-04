@@ -28,10 +28,9 @@ stall's counter, the Inn's desk, the Tavern's bar), so it has a density of
 its own, not a room's.
 
 The close-up is the inside of the booths the map draws (tools/tree-art/
-stalls.py), seen from the customers' side: the booth's back wall behind the
-keeper, its door in the keeper's column, shelved with stock on the plain
-stall (LLM-1118: it showed the market through an open back before, and the
-house and fence there read as a stable and paddock); the roof's underside
+stalls.py), seen over the long counter: the booth's back wall behind the
+keeper, shelved with stock on the plain stall; on the right the boarded back
+half of the side, with the keeper's door in it (LLM-1164); the roof's underside
 across the top (riven boards on Wood, cedar shingles on Tiled and Fancy);
 the booth's own timber (grey-brown oak, brown oak, dressed pine); the
 counter's front in that timber, or Spanish brown on the Fancy stall;
@@ -86,7 +85,7 @@ KEEPER = spot(64, 66, "south")
 HANDS = [spot(30, 66, "south"), spot(98, 66, "south")]
 DOOR = spot(64, 108, "north")
 SPOTS = [spot(18, 106, "north"), spot(110, 106, "north"), spot(40, 109, "north"), spot(88, 109, "north")]
-FLOOR_SLOTS = [2, 18, 34, 78, 94, 110]
+FLOOR_SLOTS = [2, 18, 34, 78, 94]   # the right end is the side door's
 FLOOR_Y = 62                    # where the floor piles stand
 COUNTER_SLOTS = [4, 20, 36, 76, 92, 108]
 COUNTER_Y = 76                  # where the goods on the counter stand
@@ -104,7 +103,7 @@ TRADES = {
         "hands": [spot(44, 66, "south"), spot(162, 66, "south")],
         "door": spot(128, 108, "north"),
         "spots": [spot(82, 106, "north"), spot(174, 106, "north"), spot(104, 109, "north"), spot(152, 109, "north")],
-        "floor_slots": [66, 82, 98, 142, 158, 174],
+        "floor_slots": [66, 82, 98, 142, 158],
         "counter_slots": [68, 84, 100, 140, 156, 172],
     },
 }
@@ -222,12 +221,10 @@ def fieldstone(room, x0, y0, x1, y1, rnd, tone=0.42, size=(3.5, 6.5)):
         y = t0
 
 
-def back_wall(room, kind, x0, x1, top, bottom, door_x, rnd):
+def back_wall(room, kind, x0, x1, top, bottom, rnd):
     """The booth's back wall behind the keeper, in the roof's shade (the
     map's booth has it too, tools/tree-art/stalls.py): upright boards with
-    their seams and a knot or two, a girt across them; the back door the
-    keeper comes in by, centred on door_x: planks in a frame, two strap
-    hinges, a latch."""
+    their seams and a knot or two, a girt across them."""
     wood = wood_of(kind)
     dressed = kind == "fancy"
     room.rect(x0, top, x1, bottom, ramp(wood, 0.12))
@@ -246,29 +243,6 @@ def back_wall(room, kind, x0, x1, top, bottom, door_x, rnd):
         room.rect(x, top, x + 0.35, bottom, ramp(wood, 0.04))
         x += bw
     beam(room, x0, top + 11.0, x1, top + 12.6, wood, 0.34, rnd, dressed)
-    # The door: its frame, then the planks, hinges and latch.
-    # Wider than the keeper standing in front of it, so its frame, a hinge
-    # and the latch show either side of them.
-    dx0, dx1, dtop = door_x - 12.0, door_x + 12.0, top + 2.0
-    room.rect(dx0 - 2.2, dtop - 2.2, dx1 + 2.2, bottom, ramp(C.SOOT, 0.5))
-    beam(room, dx0 - 1.4, dtop - 1.6, dx1 + 1.4, dtop, wood, 0.4, rnd, dressed)
-    for px in (dx0 - 1.4, dx1):
-        beam(room, px, dtop, px + 1.4, bottom, wood, 0.4, rnd, dressed)
-    for k in range(4):
-        a, b = dx0 + k * 6.0, dx0 + (k + 1) * 6.0
-        t = 0.44 + rnd.uniform(-0.04, 0.04)
-        room.rect(a, dtop, b, bottom, ramp(wood, t))
-        room.rect(a, dtop, a + 0.35, bottom, ramp(wood, 0.1))
-        room.rect(a + 0.35, dtop, a + 0.8, bottom, ramp(wood, t + 0.1))
-    for hy in (dtop + 4.0, bottom - 6.0):
-        room.rect(dx0, hy, dx0 + 10.0, hy + 1.4, ramp(C.IRON, 0.2))
-        room.rect(dx0, hy, dx0 + 10.0, hy + 0.45, ramp(C.IRON, 0.6))
-        room.ellipse(dx0 + 9.0, hy - 0.4, dx0 + 11.0, hy + 1.8, ramp(C.IRON, 0.2))
-    # The latch: a bar across the meeting boards, its keeper on the frame, a
-    # ring to lift it.
-    room.rect(dx1 - 5.0, top + 12.0, dx1 + 1.2, top + 13.2, ramp(C.IRON, 0.25))
-    room.rect(dx1 - 5.0, top + 12.0, dx1 + 1.2, top + 12.4, ramp(C.IRON, 0.65))
-    ring(room, dx1 - 3.6, top + 13.8, dx1 - 0.8, top + 16.8, ramp(C.IRON, 0.85), 0.55)
 
 
 def wall_shelf(room, kind, x0, x1, y, rnd, stock=True, keep_clear=()):
@@ -387,22 +361,52 @@ def roof_underside(room, kind, x0, x1, rnd):
     beam(room, x0, 18.4, x1, 22.4, wood, 0.48, rnd, dressed)
 
 
-def gable(room, kind, x, rnd):
-    """The booth's gable end at the right, seen from inside and edge on in
-    the corner between the back post (x) and the front post: boards (Wood,
-    Tiled) or lime-washed (Fancy), under the roof's slope."""
+# The right-hand side wall, from its back corner SIDE_W left of the sheet's
+# right edge to the front post.
+SIDE_W = 22.0
+
+
+def side_wall(room, kind, w, rnd):
+    """The booth's right-hand side, receding from the front post to the back
+    corner: the boarded back half of the side the map shows from outside,
+    with the keeper's door in it (tools/tree-art/stalls.py side_wall). Its
+    open front half is out of sight in front of the counter's end. Clapboards
+    closing toward the back, the door in a lighter frame: planks, two strap
+    hinges, a latch; red on the Fancy stall, as outside."""
     wood = wood_of(kind)
-    pts = [(x, 22.4), (x, 12), (x + 6.4, 2.0), (x + 6.4, 22.4)]
-    if kind == "fancy":
-        room.poly(pts, ramp(BOOTH.LIME, 0.62))
-        room.speckle(x, 3, x + 6.4, 22, 18, BOOTH.LIME, (0.4, 0.8), rnd, (0.3, 0.6))
-        room.line([(x + 3.2, 7.0), (x + 3.2, 22.4)], ramp(wood, 0.36), 0.9)
-    else:
-        room.poly(pts, ramp(wood, 0.3))
-        for k in range(1, 4):
-            bx = x + k * 1.6
-            room.line([(bx, 22.4), (bx, 12 - k * 2.6)], ramp(wood, 0.16), 0.3)
-    room.line([(x, 12), (x + 6.4, 2.0)], ramp(wood, 0.5), 0.9)
+    leaf = OCHRE if kind == "fancy" else wood
+    x0, x1 = w - SIDE_W, w - 4.0
+
+    def at(t, h):
+        """t 0..1 from the back corner to the front post, h 0..1 from the
+        floor up to the eaves."""
+        foot, top = 47.0 + 22.0 * t, 20.4 - 16.4 * t
+        return x0 + (x1 - x0) * t, foot + (top - foot) * h
+
+    def quad(t0, t1, h0, h1):
+        return [at(t0, h0), at(t1, h0), at(t1, h1), at(t0, h1)]
+
+    room.poly(quad(0, 1, 0, 1), ramp(wood, 0.06))
+    n = 9
+    for k in range(n):
+        room.poly(quad(0, 1, k / n + 0.012, (k + 1) / n - 0.012), ramp(wood, 0.36 + rnd.uniform(-0.04, 0.04)))
+    # The eave plate along the top, the corner where it meets the back wall.
+    room.line([at(0, 1), at(1, 1)], ramp(wood, 0.6), 1.4)
+    room.line([at(0, 0), at(0, 1)], ramp(wood, 0.04), 0.8)
+    # The door.
+    t0, t1, top = 0.2, 0.82, 0.8
+    room.poly(quad(t0 - 0.09, t1 + 0.09, 0, top + 0.05), ramp(wood, 0.74))
+    room.poly(quad(t0, t1, 0, top), ramp(wood, 0.02))
+    for k in range(3):
+        a, b = t0 + (t1 - t0) * k / 3, t0 + (t1 - t0) * (k + 1) / 3
+        room.poly(quad(a + 0.015, b - 0.02, 0.01, top - 0.015), ramp(leaf, 0.75 if kind == "fancy" else 0.56 + rnd.uniform(-0.04, 0.04)))
+    for h in (0.14, 0.6):
+        room.poly(quad(t0 + 0.02, t1 - 0.14, h, h + 0.035), ramp(C.IRON, 0.2))
+        room.poly(quad(t0 + 0.02, t1 - 0.14, h + 0.035, h + 0.05), ramp(C.IRON, 0.9))
+    room.poly(quad(t1 - 0.13, t1 - 0.04, 0.36, 0.43), ramp(C.IRON, 0.2))
+    room.poly(quad(t1 - 0.11, t1 - 0.06, 0.375, 0.415), ramp(C.IRON, 1.0))
+    # In the roof's shade like the back wall, not the floor's.
+    room.sd.polygon([(x * C.S, y * C.S) for x, y in quad(0, 1, 0, 1)], fill=60)
 
 
 def back_post(room, kind, x, rnd, top=19, foot=47):
@@ -558,66 +562,62 @@ def counter_shadow(room, x0, x1, y):
     room.shadow(x0 + 2, y - 1, x1 + 4, y + 4, 170)
 
 
-def booth(kind, w, seed, door_x, sell_from=0, rails=True):
+def booth(kind, w, seed, sell_from=0, rails=True):
     """The plain stall's backdrop, `w` wide, its selling side (the counter,
-    the floor piles) from x `sell_from`, the back door behind the keeper at
-    door_x; returns the canvas so a trade can dress it before the shrink.
-    Under the roof is in shade, deepest at the back of the booth's floor;
-    the ground in front of the counter is in daylight. rails: the back rail
-    the pegs hang from runs the selling side's width; 'ends' keeps it to the
-    two ends, clear of the shelves between."""
+    the floor piles) from x `sell_from`, the side wall with the keeper's door
+    at the right; returns the canvas so a trade can dress it before the
+    shrink. Under the roof is in shade, deepest at the back of the booth's
+    floor; the ground in front of the counter is in daylight. rails: the back
+    rail the pegs hang from runs to the back corner; 'end' keeps it to the
+    left end, clear of the shelves."""
     rnd = random.Random(seed)
     room = C.Room(w, H)
-    back_wall(room, kind, 0, w, 22, 47, door_x, rnd)
+    back_wall(room, kind, 0, w, 22, 47, rnd)
     booth_floor(room, 0, w, 47, 92, rnd)
     front_ground(room, 0, w, 92, H, rnd)
     roof_underside(room, kind, 0, w, rnd)
-    gable(room, kind, w - 6.4, rnd)
-    # The back posts at the stall's ends, a brace at each, the sill along
-    # the back where the booth's floor ends.
-    for x, side in ((sell_from + 6.6, 1), (w - 10.0, -1)):
-        knee_brace(room, kind, x, side, rnd)
-        back_post(room, kind, x, rnd)
+    # The back posts, a brace at the left one, the sill along the back where
+    # the booth's floor ends.
+    knee_brace(room, kind, sell_from + 6.6, 1, rnd)
+    back_post(room, kind, sell_from + 6.6, rnd)
+    back_post(room, kind, w - SIDE_W - 4.0, rnd)
     beam(room, sell_from, 45.4, w, 47.4, wood_of(kind), 0.36, rnd, kind == "fancy")
-    if rails == "ends":
+    if rails == "end":
         back_rail(room, kind, sell_from + 3, sell_from + 21, 31, rnd)
-        back_rail(room, kind, w - 23, w - 3, 31, rnd)
     elif rails:
-        back_rail(room, kind, sell_from + 3, w - 3, 31, rnd)
+        back_rail(room, kind, sell_from + 3, w - SIDE_W - 4, 31, rnd)
     for y in range(47 * 4, 92 * 4):
         f = (y / 4 - 47) / 45
         room.sd.rectangle((0, y * C.S // 4, w * C.S, (y + 1) * C.S // 4), fill=int(170 - 90 * f))
     room.sd.rectangle((0, 0, w * C.S, 22 * C.S), fill=70)
     room.sd.rectangle((0, 22 * C.S, w * C.S, 47 * C.S), fill=60)
     counter_shadow(room, sell_from, w, 93)
+    side_wall(room, kind, w, rnd)
     return room, rnd
 
 
 def dress_plain(room, kind, w, rnd, sell_from=0):
-    """The plain stall's dressing, clear of the keeper (x 52-76) and above
-    the floor piles: two shelves of stock on the back wall either side of
-    the door, bare under the balance's pans; a balance hung from the ridge
-    beam beside the keeper, a lantern from a rafter, strings of onions and
-    dried apples from the front eave plate at the ends; a market basket,
-    herbs and a coil of rope on the back rail by the posts; a besom leaning
-    on the right back post."""
+    """The plain stall's dressing, clear of the keeper (x 52-76), above the
+    floor piles and clear of the side door: two shelves of stock on the back
+    wall either side of the keeper, bare under the balance's pans; a balance
+    hung from the ridge beam, a lantern from a rafter, strings of onions and
+    dried apples from the front eave plate; a market basket and herbs on the
+    back rail by the left post."""
+    right = w - SIDE_W - 5
     for y in (29.6, 39.6):
         wall_shelf(room, kind, sell_from + 22, sell_from + 52, y, rnd, keep_clear=((sell_from + 36, sell_from + 52),) if y < 30 else ())
-        wall_shelf(room, kind, w - 52, w - 22, y, rnd)
+        wall_shelf(room, kind, sell_from + 77, right, y, rnd)
     hanging(room, sell_from + 44, 12.4, "scale", rnd)
     hanging(room, sell_from + 88, 12.4, "lantern", rnd)
     hanging(room, sell_from + 9, 5.6, "onions", rnd)
     hanging(room, sell_from + 14, 5.6, "apples", rnd)
-    hanging(room, w - 12, 5.6, "onions", rnd)
+    hanging(room, right - 2, 5.6, "onions", rnd)
     hanging(room, sell_from + 8, 32.6, "basket", rnd)
     hanging(room, sell_from + 16, 32.6, "herbs", rnd)
-    hanging(room, w - 20, 32.6, "herbs", rnd)
-    hanging(room, w - 10, 32.6, "rope", rnd)
-    C.broom(room, w - 7, 47, 26)
 
 
 def stall_sheet(kind):
-    room, rnd = booth(kind, W, 9690 + ROOFS.index(kind), KEEPER["x"], rails="ends")
+    room, rnd = booth(kind, W, 9690 + ROOFS.index(kind), rails="end")
     dress_plain(room, kind, W, rnd)
     return C.shrink(room, scene_palette(kind))
 
@@ -827,12 +827,12 @@ def dress_smithy(room, kind, rnd):
     hanging(room, 70, 32.6, "tongs", rnd)
     hanging(room, 78, 32.6, "shoes", rnd)
     hanging(room, 112, 12.4, "lantern", rnd)
-    hanging(room, 184, 32.6, "tongs", rnd)
-    hanging(room, 176, 32.6, "shoes", rnd)
+    hanging(room, 160, 32.6, "tongs", rnd)
+    hanging(room, 151, 32.6, "shoes", rnd)
 
 
 def smithy_sheet(kind):
-    room, rnd = booth(kind, SMITHY_W, 9790 + ROOFS.index(kind), SMITHY["keeper"]["x"], sell_from=SMITHY["counter_from"])
+    room, rnd = booth(kind, SMITHY_W, 9790 + ROOFS.index(kind), sell_from=SMITHY["counter_from"])
     dress_smithy(room, kind, rnd)
     return C.shrink(room, scene_palette(kind))
 
@@ -900,7 +900,7 @@ def counter(kind, w, start, seed):
         # The front posts at the ends, the full height of the booth (not at
         # a trade's counter_from: a smithy's hand pulls the bellows there,
         # in front of the counter's end).
-        posts = [w - 4.2] if start > 0 else [0.2, w - 4.2]
+        posts = [w - 4.0] if start > 0 else [0.0, w - 4.0]
         if start > 0:
             # The counter's open end: the top board's end grain over its
             # end frame.
@@ -910,7 +910,7 @@ def counter(kind, w, start, seed):
             room.rect(start - 1.6, top, start, top + 0.5, ramp(wood, 0.9))
         for px in posts:
             beam(room, px, 0, px + 4.0, foot + 1, wood, 0.5, rnd, dressed)
-            room.rect(px - 0.2, foot + 0.2, px + 4.0, foot + 1.4, ramp(EARTH, 0.12))
+            room.rect(px, foot + 0.2, px + 4.0, foot + 1.4, ramp(EARTH, 0.12))
     art, _c = G.guarded(w, H, paint, scene_palette(kind), "stall_counter_%s (%d wide)" % (kind, w), outline=0.3)
     return art
 
