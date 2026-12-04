@@ -41,10 +41,10 @@ var acceptOptions = &websocket.AcceptOptions{
 // its session token as the next name: "bearer, <token>".
 const eventsSubprotocol = "bearer"
 
-// eventsToken is the session token of a GET /api/village/events request. A
-// browser cannot set an Authorization header on a WebSocket, but it can set the
-// list of subprotocols, so the client sends its token there. A token in the URL
-// is ignored: URLs are written to logs.
+// eventsToken is the session token of a GET /api/village/events request. The
+// game in a browser sends the session cookie. A client without one sends its
+// token as a subprotocol, because WebSocket clients cannot all set an
+// Authorization header. A token in the URL is ignored: URLs are written to logs.
 func eventsToken(r *http.Request) string {
 	// A list header can come as several lines; together they are one list.
 	names := strings.Split(strings.Join(r.Header.Values("Sec-WebSocket-Protocol"), ","), ",")
@@ -53,7 +53,7 @@ func eventsToken(r *http.Request) string {
 			return strings.TrimSpace(names[i+1])
 		}
 	}
-	return ""
+	return sessionToken(r)
 }
 
 // handleEvents authenticates, upgrades the connection to a WebSocket, and

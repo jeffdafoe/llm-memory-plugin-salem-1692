@@ -267,14 +267,19 @@ func userFromContext(ctx context.Context) *AuthUser {
 	return u
 }
 
-// requireAuth wraps a REST handler, requiring a valid salem-realm bearer token.
-// The token rides in the Authorization: Bearer header (the WS /events handler
-// reads it with eventsToken, since browsers can't set that header on a WS).
+// requireAuth wraps a REST handler, requiring a valid salem-realm session token
+// (see sessionToken).
 func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		res := s.auth.Verify(bearerToken(r))
+		res := s.auth.Verify(sessionToken(r))
 		if !res.Valid {
 			writeAuthError(w, res.Reason)
+			return
+		}
+		// All tabs of a browser share the cookie. A tab that still shows the
+		// player who was logged in before must not act as the new one.
+		if player := r.Header.Get(playerHeader); player != "" && player != res.User.Username {
+			writeAuthError(w, "invalid")
 			return
 		}
 		next(w, r.WithContext(context.WithValue(r.Context(), userCtxKey, res.User)))
@@ -341,15 +346,46 @@ func (s *Server) requireOperator(next http.HandlerFunc) http.HandlerFunc {
 	})
 }
 
-// bearerToken pulls the token from an Authorization: Bearer header. Tolerant of
+// playerHeader is the login name of the player a game page shows.
+const playerHeader = "X-Village-Player"
+
+// sessionCookie is set by llm-memory's login, which the village site forwards
+// (LLM-1136). Page scripts cannot read it.
+const sessionCookie = "__Host-llm_session"
+
+// sessionToken is the request's session token: from an Authorization: Bearer
+// header, or from a browser's cookie when there is no such header. Tolerant of
 // surrounding whitespace and a case-insensitive scheme ("Bearer"/"bearer"); a
 // header with no token after the scheme yields "" (→ the missing-token path).
-func bearerToken(r *http.Request) string {
-	typ, tok, ok := strings.Cut(strings.TrimSpace(r.Header.Get("Authorization")), " ")
-	if !ok || !strings.EqualFold(typ, "Bearer") {
+func sessionToken(r *http.Request) string {
+	if header := strings.TrimSpace(r.Header.Get("Authorization")); header != "" {
+		typ, tok, ok := strings.Cut(header, " ")
+		if !ok || !strings.EqualFold(typ, "Bearer") {
+			return ""
+		}
+		return strings.TrimSpace(tok)
+	}
+	c, err := r.Cookie(sessionCookie)
+	if err != nil || !fromOwnPage(r) {
 		return ""
 	}
-	return strings.TrimSpace(tok)
+	return c.Value
+}
+
+// fromOwnPage reports whether a page of this same site made the request. The
+// browser also attaches the cookie to requests from a page on llm-memory.net,
+// which is the same site to SameSite. Browsers set both headers themselves, and
+// a page cannot change them: Origin on every POST and WebSocket, Sec-Fetch-Site
+// on the GETs, which have no Origin.
+func fromOwnPage(r *http.Request) bool {
+	if origin := r.Header.Get("Origin"); origin != "" {
+		scheme := r.Header.Get("X-Forwarded-Proto") // from nginx, which ends the TLS
+		if scheme == "" {
+			scheme = "http"
+		}
+		return origin == scheme+"://"+r.Host
+	}
+	return r.Header.Get("Sec-Fetch-Site") == "same-origin"
 }
 
 // writeAuthError maps a VerifyResult.Reason to an HTTP error response.

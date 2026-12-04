@@ -45,7 +45,7 @@ func TestVillageSite(t *testing.T) {
 		return got
 	}
 
-	for _, path := range []string{"/llm/admin/agents", "/llm/admin/login/x", "/llm/agent/login", "/llm/api/register"} {
+	for _, path := range []string{"/llm/admin/agents", "/llm/admin/login/x", "/llm/admin/logoutx", "/llm/agent/login", "/llm/api/register"} {
 		if got := send(1, http.MethodPost, path); got[http.StatusNotFound] != 1 {
 			t.Errorf("%s = %v, want 404", path, got)
 		}
@@ -55,11 +55,13 @@ func TestVillageSite(t *testing.T) {
 		return true
 	})
 
-	if got := send(1, http.MethodPost, "/llm/admin/login"); got[http.StatusOK] != 1 {
-		t.Errorf("a login = %v, want 200", got)
-	}
-	if got, _ := forwarded.Load("/v1/admin/login"); got != "127.0.0.1" {
-		t.Errorf("login X-Forwarded-For = %v, want only the caller's address", got)
+	for _, call := range []string{"login", "logout"} {
+		if got := send(1, http.MethodPost, "/llm/admin/"+call); got[http.StatusOK] != 1 {
+			t.Errorf("a %s = %v, want 200", call, got)
+		}
+		if got, _ := forwarded.Load("/v1/admin/" + call); got != "127.0.0.1" {
+			t.Errorf("%s X-Forwarded-For = %v, want only the caller's address", call, got)
+		}
 	}
 	if got := send(30, http.MethodPost, "/llm/admin/login"); got[http.StatusTooManyRequests] == 0 {
 		t.Errorf("a burst of logins = %v, want some 429", got)

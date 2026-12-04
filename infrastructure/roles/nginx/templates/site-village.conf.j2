@@ -37,12 +37,13 @@ server {
 
     limit_req_status 429;
 
-    # The login is the only llm-memory endpoint the game uses. X-Forwarded-For is
-    # the caller's address alone, which is what llm-memory counts logins by.
-    location = /llm/admin/login {
+    # The login and the logout are the only llm-memory endpoints the game uses.
+    # X-Forwarded-For is the caller's address alone, which is what llm-memory
+    # counts logins by.
+    location ~ ^/llm/admin/(?<village_auth_call>login|logout)$ {
         limit_req zone=village_login burst=10 nodelay;
 
-        proxy_pass http://127.0.0.1:3100/v1/admin/login;
+        proxy_pass http://127.0.0.1:3100/v1/admin/$village_auth_call;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $remote_addr;
