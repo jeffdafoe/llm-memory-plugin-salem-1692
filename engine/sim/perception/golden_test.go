@@ -8207,6 +8207,7 @@ func TestWaresWorthCueOnlyInCompanyWithOwnTrade(t *testing.T) {
 			sc.name == "keeper_views_carter" || // carter: the miller in company with the carter, priced own flour
 			sc.name == "smith_offered_three_shovels_holds_none" || // LLM-1026: producer in company with the buyer, priced own shovels
 			sc.name == "smith_owes_three_shovels_commission" || // LLM-1026: same fixture, after the accept
+			sc.name == "smith_quote_taken_with_deposit" || // LLM-1124: same fixture, the order taken on a deposit
 			strings.HasPrefix(sc.name, "miller_") && strings.Contains(sc.name, "_hand_") // idle-hand: the miller in company with a hand, priced own flour (incidental to the hire line they test)
 		if has := strings.Contains(got, marker); has != want {
 			t.Errorf("scenario %q: wares-worth cue present=%v, want %v", sc.name, has, want)

@@ -545,6 +545,7 @@ type ServeHandoverWarrantReason struct {
 	ItemKind   ItemKind
 	Qty        int
 	Amount     int
+	Deposit    int // the part of Amount paid now, the rest to come later; 0 when it was all paid (LLM-1124)
 	ConsumeNow bool
 	// Lines are the goods of a bundle quote-take, as on
 	// PayResolvedWarrantReason.Lines (LLM-867).

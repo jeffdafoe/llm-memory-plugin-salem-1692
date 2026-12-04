@@ -186,13 +186,14 @@ type PayWithItemResult struct {
 	LodgedNow       bool // same-day walk-in room granted on the spot (LLM-84)
 	MendedNow       bool // worn garments mended on the spot (LLM-625)
 	ServiceBooked   bool // the wright's work booked as an open order, done later on site (LLM-1092)
-	// ServiceBalanceDue is, for a booked wright service paid by deposit, the
-	// balance the job will take from the buyer when it lands (up to what the
-	// buyer then holds); 0 for a full prepay or any other sale (LLM-1092).
-	ServiceBalanceDue int
-	Commissioned      bool    // paid for goods the seller has yet to make; a commission Order holds them
-	SatisfiesNeed     NeedKey // primary need the consumed item satisfies ("" when n/a)
-	FeltAfter         string  // buyer's post-meal felt label(s) for the item's needs; "" = sated
+	// BalanceDue is, for a sale paid by deposit, what the buyer has still to pay:
+	// on a commission when the goods are handed over, on the wright's work when
+	// the job lands (up to what the buyer then holds). 0 for a full prepay or any
+	// other sale (LLM-1092, LLM-1124).
+	BalanceDue    int
+	Commissioned  bool    // paid for goods the seller has yet to make; a commission Order holds them
+	SatisfiesNeed NeedKey // primary need the consumed item satisfies ("" when n/a)
+	FeltAfter     string  // buyer's post-meal felt label(s) for the item's needs; "" = sated
 	// MealMinutes is the buyer's eat-here dwell duration in minutes when this
 	// settle started a sit-down meal/drink (0 otherwise — take-home, immediate-
 	// only items, or eating-while-walking). The slow-burn payoff is collected
@@ -1040,7 +1041,7 @@ func PayWithItem(
 				res, fastErr := runPayWithItemFastPath(
 					w, buyer, seller, sellerID, sceneID, kind, qty,
 					amount, consumeNow, consumerIDs, needed, quoteID,
-					parentID, forText, at, readyBy,
+					parentID, forText, at, readyBy, depositForEntry,
 				)
 				if fastErr != nil {
 					return nil, fastErr
@@ -1070,7 +1071,7 @@ func PayWithItem(
 					res, fastErr := runPayWithItemFastPath(
 						w, buyer, seller, sellerID, sceneID, kind, qty,
 						amount, consumeNow, consumerIDs, needed, matchID,
-						parentID, forText, at, readyBy,
+						parentID, forText, at, readyBy, depositForEntry,
 					)
 					if fastErr == nil {
 						return stampEatHereClamped(res, eatHereClamped), nil
@@ -1315,6 +1316,7 @@ func runPayWithItemFastPath(
 	forText string,
 	at time.Time,
 	readyBy time.Time,
+	deposit int,
 ) (any, error) {
 	quote, ok := w.Quotes[quoteID]
 	if !ok || quote == nil {
@@ -1583,6 +1585,7 @@ func runPayWithItemFastPath(
 		Lines:       entryLines,
 		ReadyBy:     readyBy,
 		Amount:      amount,
+		Deposit:     deposit, // charged alone only on goods or work still to come (depositChargeForEntry)
 		QuoteID:     quoteID,
 		ParentID:    parentRefForLineage,
 		Depth:       depth,
@@ -1654,25 +1657,25 @@ func runPayWithItemFastPath(
 	withdrawCrossingOffers(w, entry, at)
 
 	return PayWithItemResult{
-		LedgerID:          id,
-		State:             PayLedgerStateAccepted,
-		FastPath:          true,
-		Lines:             cloneQuoteLines(entryLines),
-		SellerName:        seller.DisplayName,
-		ItemKind:          deliverLines[0].ItemKind,
-		Qty:               deliverLines[0].Qty,
-		BuyerAte:          out.buyerAte,
-		KeptToInventory:   out.keptToInventory,
-		TookHome:          out.tookHome,
-		Booked:            out.booked,
-		LodgedNow:         out.lodgedNow,
-		MendedNow:         out.mendedNow,
-		ServiceBooked:     out.serviceBooked,
-		ServiceBalanceDue: out.serviceBalance,
-		Commissioned:      out.commissioned,
-		SatisfiesNeed:     out.satisfiesNeed,
-		FeltAfter:         out.feltAfter,
-		MealMinutes:       out.mealMinutes,
+		LedgerID:        id,
+		State:           PayLedgerStateAccepted,
+		FastPath:        true,
+		Lines:           cloneQuoteLines(entryLines),
+		SellerName:      seller.DisplayName,
+		ItemKind:        deliverLines[0].ItemKind,
+		Qty:             deliverLines[0].Qty,
+		BuyerAte:        out.buyerAte,
+		KeptToInventory: out.keptToInventory,
+		TookHome:        out.tookHome,
+		Booked:          out.booked,
+		LodgedNow:       out.lodgedNow,
+		MendedNow:       out.mendedNow,
+		ServiceBooked:   out.serviceBooked,
+		BalanceDue:      out.balanceDue,
+		Commissioned:    out.commissioned,
+		SatisfiesNeed:   out.satisfiesNeed,
+		FeltAfter:       out.feltAfter,
+		MealMinutes:     out.mealMinutes,
 	}, nil
 }
 
@@ -3260,7 +3263,7 @@ type payTransferOutcome struct {
 	lodgedNow       bool    // same-day walk-in room granted on the spot (LLM-84)
 	mendedNow       bool    // worn garments mended on the spot (LLM-625)
 	serviceBooked   bool    // the wright's work booked as an open order, done later on site (LLM-1092)
-	serviceBalance  int     // the balance a deposit-paid wright service will collect at the job (LLM-1092)
+	balanceDue      int     // the balance a deposit-paid order has still to collect (LLM-1092, LLM-1124)
 	commissioned    bool    // commission Order minted: paid for, the seller has yet to make it
 	satisfiesNeed   NeedKey // primary need the consumed item satisfies
 	feltAfter       string  // buyer's post-consume felt label(s); "" = sated
@@ -3972,7 +3975,7 @@ func commitPayTransfer(
 		orderMinted = w.Orders[bookedID] != nil
 		out.serviceBooked = orderMinted
 		if o := w.Orders[bookedID]; o != nil {
-			out.serviceBalance = orderBalanceDue(o)
+			out.balanceDue = orderBalanceDue(o)
 		}
 	} else if isCommissionOrder(w, seller, entry) {
 		// Commission (LLM-338): the seller MAKES this good but doesn't hold enough
@@ -3998,6 +4001,7 @@ func commitPayTransfer(
 			if entry.Deposit > 0 && entry.Deposit < entry.Amount {
 				o.Deposit = entry.Deposit
 			}
+			out.balanceDue = orderBalanceDue(o)
 		}
 		orderMinted = w.Orders[bookedID] != nil
 		out.commissioned = orderMinted

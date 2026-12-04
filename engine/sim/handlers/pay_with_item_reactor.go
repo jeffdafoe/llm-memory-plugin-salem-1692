@@ -263,6 +263,11 @@ func handleServeHandoverWarrants(w *sim.World, evt sim.Event) {
 		return // PC / decorative seller — no reactor deliberation
 	}
 
+	deposit := 0
+	if resolved.Charged > 0 && resolved.Charged < resolved.Amount {
+		deposit = resolved.Charged
+	}
+
 	now := time.Now().UTC()
 	meta := sim.WarrantMeta{
 		TriggerActorID: resolved.BuyerID,
@@ -273,6 +278,7 @@ func handleServeHandoverWarrants(w *sim.World, evt sim.Event) {
 			ItemKind:        resolved.ItemKind,
 			Qty:             resolved.QtyPerConsumer,
 			Amount:          resolved.Amount,
+			Deposit:         deposit,
 			ConsumeNow:      resolved.ConsumeNow,
 			Lines:           cloneQuoteLines(resolved.Lines),
 			ResolvedEventID: resolved.EventID(),
