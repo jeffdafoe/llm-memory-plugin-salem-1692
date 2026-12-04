@@ -85,7 +85,7 @@ KEEPER = spot(64, 66, "south")
 HANDS = [spot(30, 66, "south"), spot(98, 66, "south")]
 DOOR = spot(64, 108, "north")
 SPOTS = [spot(18, 106, "north"), spot(110, 106, "north"), spot(40, 109, "north"), spot(88, 109, "north")]
-FLOOR_SLOTS = [2, 18, 34, 78, 94]   # the right end is the side door's
+FLOOR_SLOTS = [2, 18, 34, 76, 92]   # the right end is the side door's
 FLOOR_Y = 62                    # where the floor piles stand
 COUNTER_SLOTS = [4, 20, 36, 76, 92, 108]
 COUNTER_Y = 76                  # where the goods on the counter stand
@@ -103,7 +103,7 @@ TRADES = {
         "hands": [spot(44, 66, "south"), spot(162, 66, "south")],
         "door": spot(128, 108, "north"),
         "spots": [spot(82, 106, "north"), spot(174, 106, "north"), spot(104, 109, "north"), spot(152, 109, "north")],
-        "floor_slots": [66, 82, 98, 142, 158],
+        "floor_slots": [66, 82, 98, 140, 156],
         "counter_slots": [68, 84, 100, 140, 156, 172],
     },
 }
@@ -163,10 +163,10 @@ def beam(room, x0, y0, x1, y1, wood, tone, rnd, dressed=False):
         t = tone + rnd.choice((-0.12, -0.07, 0.08))
         if horizontal:
             gy, gx = rnd.uniform(y0 + 0.5, y1 - 0.5), rnd.uniform(x0, x1 - 3)
-            room.rect(gx, gy, gx + rnd.uniform(3, 12), gy + 0.25, ramp(wood, t))
+            room.rect(gx, gy, min(x1, gx + rnd.uniform(3, 12)), gy + 0.25, ramp(wood, t))
         else:
             gx, gy = rnd.uniform(x0 + 0.5, x1 - 0.5), rnd.uniform(y0, y1 - 3)
-            room.rect(gx, gy, gx + 0.25, gy + rnd.uniform(3, 12), ramp(wood, t))
+            room.rect(gx, gy, gx + 0.25, min(y1, gy + rnd.uniform(3, 12)), ramp(wood, t))
     if not dressed:
         for _ in range(int(length / 6)):
             if horizontal:
@@ -396,13 +396,17 @@ def side_wall(room, kind, w, rnd):
     # The door.
     t0, t1, top = 0.2, 0.82, 0.8
     room.poly(quad(t0 - 0.09, t1 + 0.09, 0, top + 0.05), ramp(wood, 0.74))
+    # The jamb at the back, in its own shade: the door is set into the wall.
+    room.poly(quad(t0 - 0.09, t0 - 0.01, 0, top + 0.05), ramp(wood, 0.48))
     room.poly(quad(t0, t1, 0, top), ramp(wood, 0.02))
     for k in range(3):
         a, b = t0 + (t1 - t0) * k / 3, t0 + (t1 - t0) * (k + 1) / 3
         room.poly(quad(a + 0.015, b - 0.02, 0.01, top - 0.015), ramp(leaf, 0.75 if kind == "fancy" else 0.56 + rnd.uniform(-0.04, 0.04)))
+    room.poly(quad(t0 + 0.02, t0 + 0.07, 0.01, top - 0.015), ramp(leaf, 1.0))
+    # Short strap hinges from the back jamb: long ones read as a slit.
     for h in (0.14, 0.6):
-        room.poly(quad(t0 + 0.02, t1 - 0.14, h, h + 0.035), ramp(C.IRON, 0.2))
-        room.poly(quad(t0 + 0.02, t1 - 0.14, h + 0.035, h + 0.05), ramp(C.IRON, 0.9))
+        room.poly(quad(t0 + 0.0, t0 + 0.26, h, h + 0.035), ramp(C.IRON, 0.35))
+        room.poly(quad(t0 + 0.0, t0 + 0.26, h + 0.035, h + 0.05), ramp(C.IRON, 0.95))
     room.poly(quad(t1 - 0.13, t1 - 0.04, 0.36, 0.43), ramp(C.IRON, 0.2))
     room.poly(quad(t1 - 0.11, t1 - 0.06, 0.375, 0.415), ramp(C.IRON, 1.0))
     # In the roof's shade like the back wall, not the floor's.

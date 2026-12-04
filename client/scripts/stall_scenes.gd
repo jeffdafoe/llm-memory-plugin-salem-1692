@@ -57,7 +57,7 @@ const TRADES := {
             {"x": 104, "y": 109, "facing": "north"},
             {"x": 152, "y": 109, "facing": "north"},
         ],
-        "floor_slots": [66, 82, 98, 142, 158],
+        "floor_slots": [66, 82, 98, 140, 156],
         "counter_slots": [68, 84, 100, 140, 156, 172],
     },
 }
@@ -85,8 +85,9 @@ const SPOTS := [
 
 ## Goods slots: a pile stands on the floor behind the counter, either side of
 ## the keeper; a few of a good (or one) lie on the counter top. x is the left
-## edge of a 16 x 32 goods cell, y its bottom.
-const FLOOR_SLOTS := [2, 18, 34, 78, 94]
+## edge of a 16 x 32 goods cell, y its bottom. The floor's right end is the
+## side door's (LLM-1164).
+const FLOOR_SLOTS := [2, 18, 34, 76, 92]
 const FLOOR_Y := 62
 const COUNTER_SLOTS := [4, 20, 36, 76, 92, 108]
 const COUNTER_Y := 76
