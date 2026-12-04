@@ -1,7 +1,9 @@
 -- LLM-971 down: the pack rows and the farmer_base rig value back, so that the
 -- downs of earlier migrations that name them still run. The deleted sprites do
 -- not come back: their art is off the server for good (LLM-962). Nor do the
--- painted assets' old pack ids, which were wrong.
+-- painted assets' old pack ids, which were wrong. So this does not undo the
+-- migrations before it that moved people off those sprites (LLM-966, LLM-1067,
+-- LLM-1071): going back past them means restoring a dump from before the deploy.
 
 BEGIN;
 

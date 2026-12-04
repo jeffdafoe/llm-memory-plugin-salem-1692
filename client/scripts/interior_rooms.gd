@@ -7,13 +7,9 @@ class_name InteriorRooms
 ## square (container meta `room_square`). with_layout() merges the plan into
 ## the art as the spots the window draws at.
 ##
-## Keyed by structure id, or for homes by the plan's art (LLM-782). The art
-## lives in the tiles repo (tilesets/interiors/) and on the VPS beside the
-## other tilesets.
-##
-## The pack rooms' art lives in the tiles repo; a room painted for LLM-969
-## (tools/interior-art/) is packed into the client (res://assets/interiors/)
-## and drawn at `density` art pixels per room pixel (2: twice the detail at
+## Keyed by structure id, or for homes by the plan's art (LLM-782). The art is
+## painted by tools/interior-art/, packed into the client
+## (res://assets/interiors/) and drawn at `density` art pixels per room pixel (2: twice the detail at
 ## the same size). Every rect, line and position here is in room pixels
 ## whatever the density; the window scales the sheets.
 ##

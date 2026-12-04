@@ -6,12 +6,13 @@
 --
 -- WHAT THIS DOES:
 --   1. Refuses to run while anything in the village still draws one of the
---      packs' sheets: an actor's sprite, or any asset state. That is art a
+--      packs' sheets: an actor's sprite, a look visitors arrive in (found by
+--      name, so worn by nobody now), or any asset state. That is art a
 --      migration missed, not art to delete.
---   2. Deletes the character sprites still on the packs (their animations go
+--   2. Deletes the character sprites drawn from the packs (their animations go
 --      with them). Nobody wears one.
---   3. Takes the packs off our own painted assets, which were repainted in
---      place and kept the old pack's id and the name of its sheet.
+--   3. Takes the packs off our own art, which kept the old pack's id and the
+--      name of its sheet when it was repainted in place.
 --   4. Deletes the packs, and the packs' name from the two others that were
 --      filed under it by mistake.
 --   5. Leaves salem_base as the only character rig.
@@ -30,7 +31,6 @@ CREATE TEMP TABLE llm971_sprite ON COMMIT DROP AS
     SELECT id FROM public.npc_sprite
      WHERE sheet LIKE '/tilesets/mana-seed/%' OR sheet LIKE '/tilesets/seliel%'
         OR layers::text LIKE '%/tilesets/mana-seed/%' OR layers::text LIKE '%/tilesets/seliel%'
-        OR pack_id IN (SELECT id FROM llm971_pack)
         OR rig = 'farmer_base';
 
 DO $$
@@ -40,6 +40,10 @@ BEGIN
     SELECT string_agg(what, ', ') INTO left_on_packs FROM (
         SELECT 'actor ' || a.display_name AS what
           FROM public.actor a JOIN llm971_sprite s ON s.id = a.sprite_id
+        UNION ALL
+        SELECT 'visitor look ' || n.name
+          FROM public.npc_sprite n JOIN llm971_sprite s ON s.id = n.id
+         WHERE n.name LIKE 'Visitor %'
         UNION ALL
         SELECT DISTINCT 'asset ' || a.name
           FROM public.asset_state st JOIN public.asset a ON a.id = st.asset_id
@@ -51,6 +55,8 @@ BEGIN
 END $$;
 
 DELETE FROM public.npc_sprite WHERE id IN (SELECT id FROM llm971_sprite);
+
+UPDATE public.npc_sprite SET pack_id = NULL WHERE pack_id IN (SELECT id FROM llm971_pack);
 
 UPDATE public.asset
    SET pack_id = NULL,
