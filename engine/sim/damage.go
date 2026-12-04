@@ -726,10 +726,23 @@ func RepairSiteViewAt(s *Snapshot, obj *VillageObject) *RepairSiteView {
 // name to show for them — "", "" when nobody has one. The repair hover and the
 // town's-works cue both read it, so they name the same hand.
 func SnapshotPublicWorksMender(s *Snapshot, siteID VillageObjectID, except ActorID) (ActorID, string) {
+	return snapshotRepairerOn(s, siteID, except, true)
+}
+
+// SnapshotStallMender is stallMender over the snapshot: the actor mending the
+// wear of a business, other than except, and the name to show for them. A window
+// past its end reads as over here up to a second before the sweep lands it; the
+// stallMender check in StartRepair still refuses in that second.
+func SnapshotStallMender(s *Snapshot, stallID VillageObjectID, except ActorID) (ActorID, string) {
+	return snapshotRepairerOn(s, stallID, except, false)
+}
+
+// snapshotRepairerOn is repairerOn over the snapshot.
+func snapshotRepairerOn(s *Snapshot, siteID VillageObjectID, except ActorID, publicWorks bool) (ActorID, string) {
 	var mender ActorID
 	var name string
 	for id, a := range s.Actors {
-		if id == except || a == nil || a.SourceActivityKind != SourceActivityRepair || !a.SourceActivityPublicWorks || a.SourceActivityObjectID != siteID {
+		if id == except || a == nil || a.SourceActivityKind != SourceActivityRepair || a.SourceActivityPublicWorks != publicWorks || a.SourceActivityObjectID != siteID {
 			continue
 		}
 		if mender == "" || id < mender {
@@ -902,13 +915,27 @@ func objectUnderRepair(w *World, objID VillageObjectID, except ActorID) bool {
 // objectRepairer returns the actor with a live town repair window on obj, other
 // than except, or nil. Lowest id wins if, against the start gate, two have one.
 func objectRepairer(w *World, objID VillageObjectID, except ActorID) *Actor {
+	return repairerOn(w, objID, except, true)
+}
+
+// stallMender returns the actor mending the wear of a business, other than
+// except, or nil (LLM-1128): its owner, a hired hand, or the wright on a paid
+// repair. The town's repair of the same business is separate work and does not
+// count.
+func stallMender(w *World, objID VillageObjectID, except ActorID) *Actor {
+	return repairerOn(w, objID, except, false)
+}
+
+// repairerOn is the actor with a repair window on obj, other than except, or nil:
+// the town's work when publicWorks is true, a mend of the wear when it is false.
+func repairerOn(w *World, objID VillageObjectID, except ActorID, publicWorks bool) *Actor {
 	var best *Actor
 	for id, a := range w.Actors {
 		if id == except || a == nil || a.SourceActivity == nil {
 			continue
 		}
 		act := a.SourceActivity
-		if act.Kind == SourceActivityRepair && act.PublicWorks && act.ObjectID == objID {
+		if act.Kind == SourceActivityRepair && act.PublicWorks == publicWorks && act.ObjectID == objID {
 			if best == nil || id < best.ID {
 				best = a
 			}

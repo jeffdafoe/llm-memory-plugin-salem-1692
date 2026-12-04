@@ -3,6 +3,7 @@ package perception
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -103,6 +104,10 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// spared it. Complements the seller-side creation gate
 	// (scene_quote_commands.go), which can only pre-check a targeted quote.
 	p.Warrants = filterHomedLodgingQuoteWarrants(p.Warrants, snap, actorSnap)
+
+	// LLM-1128: drop a "needs mending, go and repair it" wake while someone else is
+	// already mending the business — StartRepair refuses a second person.
+	p.Warrants = filterMendInHandWarrants(p.Warrants, snap, actorID)
 
 	// LLM-276: the seek-work backstop stamps a tend-need warrant (in place of the
 	// go-earn one) when a workless idle worker has grown hungry/thirsty and can
@@ -6808,6 +6813,31 @@ func filterStalePayOfferWarrants(warrants []sim.WarrantMeta, snap *sim.Snapshot)
 		}
 	}
 	return out
+}
+
+// filterMendInHandWarrants drops the repair wakes (the owner's and the hired
+// hand's) for a business someone other than the subject is mending right now
+// (LLM-1128). The standing repair cue says who is at it.
+func filterMendInHandWarrants(warrants []sim.WarrantMeta, snap *sim.Snapshot, actorID sim.ActorID) []sim.WarrantMeta {
+	inHand := func(w sim.WarrantMeta) bool {
+		var stallID sim.VillageObjectID
+		switch r := w.Reason.(type) {
+		case sim.StallRepairWarrantReason:
+			stallID = r.StallID
+		case sim.StallRepairHiredWarrantReason:
+			stallID = r.StallID
+		default:
+			return false
+		}
+		mender, _ := sim.SnapshotStallMender(snap, stallID, actorID)
+		return mender != ""
+	}
+	// slices.ContainsFunc first: the common case has nothing to drop and keeps
+	// the caller's slice. DeleteFunc edits in place, so it works on a copy.
+	if !slices.ContainsFunc(warrants, inHand) {
+		return warrants
+	}
+	return slices.DeleteFunc(slices.Clone(warrants), inHand)
 }
 
 // filterHomedLodgingQuoteWarrants drops a scene-quote warrant advertising a

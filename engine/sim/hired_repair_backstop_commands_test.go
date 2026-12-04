@@ -267,3 +267,21 @@ func TestHiredRepairBackstop_TickInFlightDoesNotPace(t *testing.T) {
 		t.Errorf("a tick-in-flight skip must not pace the backoff: nextAt=%v level=%d", worker.HiredRepairNextWarrantAt, worker.HiredRepairBackoffLevel)
 	}
 }
+
+// LLM-1128: while the owner is mending the business herself, StartRepair refuses the
+// hired hand, so neither the wake at the start of the job nor the backstop calls on
+// them. When the owner stops, the backstop does.
+func TestHiredRepair_NotWokenWhileOwnerMends(t *testing.T) {
+	w, worker, employer := hrWorld(hrNow)
+	employer.SourceActivity = &SourceActivity{Kind: SourceActivityRepair, ObjectID: "store", Until: hrNow.Add(time.Minute)}
+
+	maybeStampHiredRepairWarrant(w, worker, employer, hrNow)
+	if tm := evalHiredRepair(t, w, hrNow); tm.Stamped != 0 || hasHiredRepairWarrant(worker.Warrants) {
+		t.Fatalf("the hand was woken to mend while the owner is at it; telemetry=%+v warrants=%+v", tm, worker.Warrants)
+	}
+
+	employer.SourceActivity = nil
+	if tm := evalHiredRepair(t, w, hrNow); tm.Stamped != 1 {
+		t.Errorf("Stamped=%d after the owner stopped, want 1; telemetry=%+v", tm.Stamped, tm)
+	}
+}

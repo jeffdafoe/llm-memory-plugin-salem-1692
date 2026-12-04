@@ -65,6 +65,19 @@ type StallRepairView struct {
 	// can", since a reachable input is still a valid step toward re-arming.
 	NailInputsShort      []string
 	NailInputsSourceable int
+
+	// MendingBy (LLM-1128) names the person already mending this business, ""
+	// when nobody is. StartRepair refuses a second person then, so the cue says who
+	// is at it instead of asking for a mend, and the repair tool is not offered
+	// (OffersRepair).
+	MendingBy string
+}
+
+// OffersRepair reports whether the cue hands the subject the repair tool. The
+// tool gate reads this, so the tool appears only when the mend is theirs to
+// start. Nil-safe.
+func (v *StallRepairView) OffersRepair() bool {
+	return v != nil && v.MendingBy == ""
 }
 
 // ownerBusinessDegraded reports whether the actor owns a wearable business worn
@@ -129,6 +142,10 @@ func buildStallRepair(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 		NailsHeld:      held,
 		HasEnoughNails: held >= needed,
 		Name:           resolveDwellPinLabel(snap, stall.ID),
+	}
+	if _, mender := sim.SnapshotStallMender(snap, stall.ID, actorID); mender != "" {
+		view.MendingBy = mender
+		return view // no nails to find and no mend to start
 	}
 	// LLM-446: a nail-producing owner (the smith) is steered to forge their own
 	// rather than handed a buy errand — checked before the vendor scan since
@@ -242,7 +259,9 @@ func renderStallRepair(b *strings.Builder, v *StallRepairView) {
 	default:
 		fmt.Fprintf(b, "Your %s is showing hard use and needs mending. ", name)
 	}
-	if v.HasEnoughNails {
+	if v.MendingBy != "" {
+		renderMendInHand(b, v.MendingBy)
+	} else if v.HasEnoughNails {
 		fmt.Fprintf(b, "You carry enough nails (%d) to mend it — use the repair tool now to fix it, hammer in hand, on site (it takes a short while).\n", v.NailsHeld)
 	} else if v.MakesNails && len(v.NailInputsShort) > 0 {
 		// LLM-635: the owner forges nails themselves but is out of a nail input,
@@ -296,6 +315,12 @@ func renderStallRepair(b *strings.Builder, v *StallRepairView) {
 	}
 }
 
+// renderMendInHand closes the repair cue, the owner's or the hired hand's, while
+// someone else is mending the business (LLM-1128).
+func renderMendInHand(b *strings.Builder, mender string) {
+	fmt.Fprintf(b, "%s is mending it now — the work is in hand, and there is nothing for you to do on it.\n", sanitizeInline(mender))
+}
+
 // renderHiredStallRepair writes the repair cue for a worker hired to labor at the
 // business (LLM-271): the same actionable mend, framed as the premises they were
 // taken on to help with rather than their own ("## The business you're working
@@ -313,7 +338,9 @@ func renderHiredStallRepair(b *strings.Builder, v *StallRepairView, name string)
 	default:
 		fmt.Fprintf(b, "The %s you're working at is showing hard use and needs mending. ", name)
 	}
-	if v.HasEnoughNails {
+	if v.MendingBy != "" {
+		renderMendInHand(b, v.MendingBy)
+	} else if v.HasEnoughNails {
 		fmt.Fprintf(b, "You carry enough nails (%d) to mend it — use the repair tool now to fix it, hammer in hand, on site (it takes a short while).\n", v.NailsHeld)
 	} else {
 		fmt.Fprintf(b, "Mending takes %d nails and you have %d — you'd need more from the smith first.\n", v.NailsNeeded, v.NailsHeld)
@@ -460,6 +487,9 @@ func buildStallRepairBuy(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim
 	}
 	if repairIsWrightsWork(snap, stall) {
 		return nil // LLM-1092: the wright brings his own nails; the owner has none to buy
+	}
+	if mender, _ := sim.SnapshotStallMender(snap, stall.ID, actorID); mender != "" {
+		return nil // LLM-1128: someone is mending it already, so no nails are needed
 	}
 	needed := snap.StallNailsPerRepair
 	if needed <= 0 {

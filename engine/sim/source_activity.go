@@ -491,6 +491,9 @@ func StartRepair(actorID ActorID) Command {
 			if !atStall || !StallRepairable(stall, w.Settings.StallWearRepairThreshold, w.Settings.StallWearDegradeThreshold) {
 				repairSvc := WrightService{Capability: CapabilityBusinessRepair, Material: NailItemKind, Activity: SourceActivityRepair}
 				if o, obj := wrightJobHere(w, actor, repairSvc, now); o != nil {
+					if mender := stallMender(w, obj.ID, actorID); mender != nil {
+						return nil, alreadyMendingError(mender)
+					}
 					return startWrightJob(w, actor, o, obj, repairSvc, now)
 				}
 			}
@@ -515,6 +518,12 @@ func StartRepair(actorID ActorID) Command {
 					return nil, errors.New("the damage here is the town's to mend — it pays a hand for the work, so it is not yours to fix.")
 				}
 				return nil, errors.New("your stall doesn't need mending yet.")
+			}
+			// LLM-1128: one person mends a business at a time. Checked before any
+			// nails are taken — the second mend would only clear wear the first had
+			// already cleared.
+			if mender := stallMender(w, objID, actorID); mender != nil {
+				return nil, alreadyMendingError(mender)
 			}
 			// LLM-1092 decision 2: between the repair and degrade thresholds, while
 			// the village has a wright, the repair is his paid work — the owner and a
@@ -567,6 +576,16 @@ func StartRepair(actorID ActorID) Command {
 			}, nil
 		},
 	}
+}
+
+// alreadyMendingError refuses a second mend of a business that mender is already
+// mending (LLM-1128).
+func alreadyMendingError(mender *Actor) error {
+	name := mender.DisplayName
+	if name == "" {
+		name = "someone"
+	}
+	return ModelFacingError{Msg: name + " is already mending it — leave them to finish."}
 }
 
 // emitRepairNarration surfaces a started mend to co-present PCs as a live

@@ -8727,6 +8727,7 @@ func TestStallRepairCueOnlyAtOwnWornStall(t *testing.T) {
 	const marker = "## Your business"
 	ownWornBusiness := map[string]bool{
 		"owner_degraded_mends_own_with_wright":              true, // LLM-1092: past degrade the owner mends his own again, wright or no
+		"owner_degraded_while_wright_mends":                 true, // LLM-1128: the cue names the wright at the mending
 		"owner_at_worn_stall":                               true,
 		"owner_at_worn_stall_with_nail_supplier":            true, // LLM-274: owner short of nails WITH a resolvable supplier
 		"owner_at_worn_stall_nail_keeper_copresent":         true, // LLM-504: supplier's keeper standing with the buyer — the named-bullet arm

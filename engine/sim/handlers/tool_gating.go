@@ -323,10 +323,10 @@ const moveToToolName = "move_to"
 const craftToolName = "produce"
 
 // repairToolName — the business owner's "mend your worn premises" tool (LLM-118,
-// generalized LLM-247). Advertised ONLY when the "## Your business" cue is present
-// (payload.StallRepair non-nil), which itself fires only when the owner stands at
-// their own business and it is mendable (worn to the repair threshold, or
-// degraded). Reading the SAME
+// generalized LLM-247). Advertised ONLY when the "## Your business" cue offers the
+// mend (payload.StallRepair.OffersRepair): the owner stands at their own business,
+// it is mendable (worn to the repair threshold, or degraded), and nobody else is
+// mending it already (LLM-1128). Reading the SAME
 // signal the cue renders from keeps the tool and its cue in lockstep (the
 // discussion-109 invariant). Deliberately NOT gated on carrying enough nails: the
 // affordance stays visible so the model knows mending is the way out, the cue
@@ -522,7 +522,7 @@ func gateTools(r *Registry, payload perception.Payload, snap *sim.Snapshot) []ll
 	// repair: the owner's worn stall, a hand standing at a broken well the
 	// town has posted work for (LLM-654), or the wright at a business whose
 	// owner paid him to mend it (LLM-1092) — each gated on the cue it renders from.
-	offerRepair := payload.StallRepair != nil || payload.PublicWorks.OffersRepair() || payload.WrightRounds.StartsRepair()
+	offerRepair := payload.StallRepair.OffersRepair() || payload.PublicWorks.OffersRepair() || payload.WrightRounds.StartsRepair()
 	// service_equipment (LLM-1092): the wright inside a business whose owner paid
 	// him for the equipment work, stone in hand — the rounds cue's start line.
 	offerServiceEquipment := payload.WrightRounds.StartsEquipment()
