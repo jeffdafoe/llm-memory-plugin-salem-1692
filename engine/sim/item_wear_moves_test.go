@@ -154,31 +154,42 @@ func TestWearGoesWithTheGoods_EveryWayTheyChangeHands(t *testing.T) {
 	}
 }
 
-// The smith hands over the one he made, not the worn one he took in meanwhile.
+// The smith hands over the one he made, not a worn one he took in meanwhile. If
+// the worn one is all he has left, it arrives as new.
 func TestMadeToOrder_IsNew(t *testing.T) {
-	w, stop := wornGoodsWorld(t, 1)
-	defer stop()
-	at := time.Now().UTC()
-	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-		a := world.Actors["alice"]
-		a.Inventory["skillet"] = 3 // 2 uses left on her own, a worn spare, and the new one
-		a.WornSpares = map[sim.ItemKind][]int{"skillet": {5}}
-		world.Orders[9] = &sim.Order{
-			ID: 9, State: sim.OrderStateReady, Item: "skillet", Qty: 1, SellerID: "alice", BuyerID: "bob",
-			ConsumerIDs: []sim.ActorID{"bob"}, CreatedAt: at, ExpiresAt: at.Add(time.Hour),
-		}
-		return nil, nil
-	}}); err != nil {
-		t.Fatalf("seed the order: %v", err)
+	for name, c := range map[string]struct {
+		held  int
+		keeps []int
+	}{
+		"the new one is there": {3, []int{2, 5}},
+		"only worn ones left":  {2, []int{2}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, stop := wornGoodsWorld(t, 1)
+			defer stop()
+			at := time.Now().UTC()
+			if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+				a := world.Actors["alice"]
+				a.Inventory["skillet"] = c.held // 2 uses left on her own, and a worn spare
+				a.WornSpares = map[sim.ItemKind][]int{"skillet": {5}}
+				world.Orders[9] = &sim.Order{
+					ID: 9, State: sim.OrderStateReady, Item: "skillet", Qty: 1, SellerID: "alice", BuyerID: "bob",
+					ConsumerIDs: []sim.ActorID{"bob"}, CreatedAt: at, ExpiresAt: at.Add(time.Hour),
+				}
+				return nil, nil
+			}}); err != nil {
+				t.Fatalf("seed the order: %v", err)
+			}
+			if _, err := w.Send(sim.DeliverOrder("alice", 9, at.Add(time.Minute))); err != nil {
+				t.Fatalf("DeliverOrder: %v", err)
+			}
+			if h := readHoldings(t, w, "bob"); h.inv["skillet"] != 1 {
+				t.Fatalf("bob holds %d skillets, want 1", h.inv["skillet"])
+			}
+			wantWorn(t, w, "bob", "skillet")
+			wantWorn(t, w, "alice", "skillet", c.keeps...)
+		})
 	}
-	if _, err := w.Send(sim.DeliverOrder("alice", 9, at.Add(time.Minute))); err != nil {
-		t.Fatalf("DeliverOrder: %v", err)
-	}
-	if h := readHoldings(t, w, "bob"); h.inv["skillet"] != 1 {
-		t.Fatalf("bob holds %d skillets, want 1", h.inv["skillet"])
-	}
-	wantWorn(t, w, "bob", "skillet")
-	wantWorn(t, w, "alice", "skillet", 2, 5)
 }
 
 // A worn one paid toward another of its kind is not the one handed back.

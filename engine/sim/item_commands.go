@@ -58,8 +58,8 @@ func (a *Actor) removeStock(kind ItemKind) {
 
 // takeStock takes qty of kind out of the pack, which must hold that many, and
 // returns the wear left on each worn one among them, for putStock. Worn spares
-// go first and the one in use goes last, so an item that is given away and given
-// back is the same item (LLM-1192).
+// go first and the one in use goes last, so a worn item that is given away and
+// given back is the same item (LLM-1192).
 func (a *Actor) takeStock(kind ItemKind, qty int) []int {
 	var worn []int
 	if spares := a.WornSpares[kind]; len(spares) > 0 {
@@ -78,7 +78,9 @@ func (a *Actor) takeStock(kind ItemKind, qty int) []int {
 	return worn
 }
 
-// takeNewStock is takeStock for goods made to order: the fresh ones go first.
+// takeNewStock is takeStock for goods made to order, which always arrive new. The
+// fresh ones go first. If a worn one has to go too, its maker has made it as new:
+// the order counts any unit he holds, so refusing it here would leave him stuck.
 func (a *Actor) takeNewStock(kind ItemKind, qty int) []int {
 	fresh := a.Inventory[kind] - len(a.WornSpares[kind])
 	if a.ToolWear[kind]+a.GarmentWear[kind] > 0 {
@@ -86,7 +88,8 @@ func (a *Actor) takeNewStock(kind ItemKind, qty int) []int {
 	}
 	fresh = min(max(fresh, 0), qty)
 	a.Inventory[kind] -= fresh
-	return a.takeStock(kind, qty-fresh)
+	a.takeStock(kind, qty-fresh)
+	return nil
 }
 
 // putStock puts qty of kind into the pack. worn is what takeStock returned; the
