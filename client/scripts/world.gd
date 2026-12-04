@@ -2947,18 +2947,18 @@ func _build_sprite_node(state_info: Dictionary, texture: AtlasTexture, anchor_x:
 ## shelves and stock), the state "<state>-back" tagged back_layer, and its
 ## front (counters, posts, roof), the state on show. The container draws the
 ## front at the anchor; the back is a node of its own in the same y-sorted
-## layer, sorting half a tile in front of the stand tile's centre (between it
-## and the door row behind). The keeper and the door row stand on tile
-## centres, so the sort point is taken from the anchor tile's centre, not the
-## placement's own y: wherever the stall sits in its tile, the keeper on the
-## stand tile is drawn over the back and under the front, and a villager on
-## the door row or further back under both.
+## layer, sorting half a tile behind the stand tile's centre (between it and
+## the row behind). People stand on tile centres, so the sort point is taken
+## from the anchor tile's centre, not the placement's own y: wherever the stall
+## sits in its tile, anyone on the stand tile's row (the keeper at the counter,
+## or walking up to the side door, LLM-1162) is drawn over the back and under
+## the front, and a villager further back under both.
 ##
 ## The back follows the container through a RemoteTransform2D child, so a move
 ## (the editor's drag) carries it along; object_moved calls this again to
 ## retake the sort point from the new tile. It is freed when the container
 ## leaves the tree. Called on placement, on every state change (a state
-## without a back layer, a closed stall, clears it) and on every move.
+## without a back layer clears it) and on every move.
 func sync_back_layer(container: Node2D) -> void:
     _free_back_layer(container)
     var follow: Node = container.get_node_or_null(BACK_LAYER_FOLLOW)
@@ -2979,7 +2979,7 @@ func sync_back_layer(container: Node2D) -> void:
     var asset: Dictionary = Catalog.assets.get(asset_id, {})
     var anchor_x: float = asset.get("anchorX", asset.get("anchor_x", 0.5))
     var anchor_y: float = asset.get("anchorY", asset.get("anchor_y", 0.85))
-    # World px from the container, to half a tile in front of the stand tile.
+    # World px from the container, to half a tile behind the stand tile.
     var tile_centre_y: float = floor(container.position.y / 32.0) * 32.0 + 16.0
     var sort_y: float = tile_centre_y - container.position.y + _back_layer_sort_offset(asset)
     var back := Node2D.new()
@@ -3007,7 +3007,7 @@ func sync_back_layer(container: Node2D) -> void:
 const BACK_LAYER_FOLLOW := "BackLayerFollow"
 
 ## Where the back layer sorts, world px from the anchor tile's centre: half a
-## tile in front of the stand tile's centre (the anchor's row when there is no
+## tile behind the stand tile's centre (the anchor's row when there is no
 ## stand tile).
 func _back_layer_sort_offset(asset: Dictionary) -> float:
     var sy = asset.get("stand_offset_y", null)
@@ -3115,6 +3115,9 @@ func add_object(asset_id: String, world_pos: Vector2) -> Node2D:
     container.add_child(sprite_node)
     attach_state_light(container, state_info)
     objects_node.add_child(container)
+    # A stall's side wall is its back layer's (LLM-1162).
+    container.set_meta("current_state", state_info.get("state", default_state))
+    sync_back_layer(container)
     # Force visual refresh — same HTML5 y-sort renderer bug as drag-to-move
     container.visible = false
     container.visible = true

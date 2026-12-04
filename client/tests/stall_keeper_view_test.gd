@@ -1,23 +1,23 @@
 extends SceneTree
 
-## Headless harness for the painted market stalls (LLM-968h, LLM-1118): a
-## keeper inside a stall is seen between the booth's inside and its front.
-## Places each painted stall the way world.gd does (_place_object, the catalog
-## values migration LLM-1118-deep-stalls sets) with a keeper inside
-## (_apply_stand_offset_if_applicable) and checks what the look depends on:
-##   - the keeper stands on the stand tile, a row behind the stall's anchor;
-##   - the keeper's y is less than the stall's, so the y-sorted layer they
-##     share (z_index 10 both) draws the keeper first, under the front (on
-##     the anchor's own row the two would tie, and a tie goes to tree order,
-##     which draws villagers last);
-##   - over the keeper (head to counter) the front's own pixels are empty when
-##     it is open (the keeper shows) and solid when it is closed (the
-##     shutters are up);
-##   - open, the inside (state open-back, tagged back_layer) is a node of its
-##     own in the objects layer, sorting between the door row and the
-##     keeper, its art lined up with the front's and solid behind the keeper;
-##     it follows the stall when the stall moves, goes when the stall closes,
-##     and goes with the stall when the stall is freed. Closed has none.
+## Headless harness for the painted market stalls (LLM-968h, LLM-1118,
+## LLM-1162): a keeper at a stall is seen between the booth's back picture and
+## its front one, at the counter and at the side door. Places each painted
+## stall the way world.gd does (_place_object, the catalog values migration
+## LLM-1162-twice-as-deep-stalls sets) and checks what the look depends on:
+##   - the keeper inside stands on the stand tile, a row behind the anchor, so
+##     the y-sorted layer they share (z_index 10 both) draws them under the
+##     front (on the anchor's own row the two would tie, and a tie goes to tree
+##     order, which draws villagers last);
+##   - over the keeper (head to counter) the front is empty when it is open and
+##     solid when it is closed (the shutters are up);
+##   - over a person on the door tile the front is empty and the back solid,
+##     open and closed, so they are seen whole against the door;
+##   - the back (state "<state>-back", tagged back_layer) is a node of its own
+##     in the objects layer, sorting between the row behind and the keeper's,
+##     its art lined up with the front's; it follows the stall when it moves,
+##     changes with its state, is cleared by a state without one, and goes with
+##     the stall when the stall is freed.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/stall_keeper_view_test.gd
@@ -30,15 +30,19 @@ const TESTS := [
 ]
 
 const KINDS := ["wood", "tiled", "fancy"]
-## As migration LLM-1118-deep-stalls sets them.
-const ANCHOR_Y := 100.0 / 120.0
-const FRAME := Vector2i(128, 240)
+## As migration LLM-1162-twice-as-deep-stalls sets them.
+const ANCHOR := Vector2(32.0 / 80.0, 100.0 / 120.0)
+const FRAME := Vector2i(160, 240)
+const DOOR := Vector2i(2, -1)
 const STAND := Vector2i(0, -1)
-const DOOR_ROW := -2
+const BEHIND_ROW := -2
 ## What shows of the keeper, world px from their feet: from the top of the
 ## head (62 px up; a tall hat's crown may tuck under the eave) to the long
 ## counter's top, between the posts. tools/tree-art/stalls.py KEEPER_WINDOW.
 const KEEPER := Rect2i(-12, -62, 22, 32)
+## A person on the door tile, world px from their feet, right of the middle
+## post. tools/tree-art/stalls.py DOOR_WINDOW.
+const AT_DOOR := Rect2i(-10, -62, 26, 54)
 ## The stall's anchor tile.
 const TILE := Vector2i(3, 5)
 
@@ -81,25 +85,28 @@ func _register(catalog: Node, kind: String) -> String:
     var sheet: String = "res://assets/trees/stall-%s.png" % kind
     catalog.sheet_cache[sheet] = load(sheet)
     var asset_id: String = "stall-" + kind
-    catalog.assets[asset_id] = {"anchor_x": 0.5, "anchor_y": ANCHOR_Y, "render_scale": 1.0,
+    catalog.assets[asset_id] = {"anchor_x": ANCHOR.x, "anchor_y": ANCHOR.y, "render_scale": 1.0,
         "visible_when_inside": true, "stand_offset_x": STAND.x, "stand_offset_y": STAND.y,
         "states": [
             {"state": "open", "sheet": sheet, "src_x": 0, "src_y": 0, "src_w": FRAME.x, "src_h": FRAME.y, "tags": ["occupied"]},
             {"state": "closed", "sheet": sheet, "src_x": FRAME.x, "src_y": 0, "src_w": FRAME.x, "src_h": FRAME.y, "tags": ["unoccupied"]},
-            {"state": "open-back", "sheet": sheet, "src_x": FRAME.x * 2, "src_y": 0, "src_w": FRAME.x, "src_h": FRAME.y, "tags": ["back_layer"]}]}
+            {"state": "open-back", "sheet": sheet, "src_x": FRAME.x * 2, "src_y": 0, "src_w": FRAME.x, "src_h": FRAME.y, "tags": ["back_layer"]},
+            {"state": "closed-back", "sheet": sheet, "src_x": FRAME.x * 3, "src_y": 0, "src_w": FRAME.x, "src_h": FRAME.y, "tags": ["back_layer"]},
+            # No stall has it: a state without a back layer.
+            {"state": "bare", "sheet": sheet, "src_x": 0, "src_y": 0, "src_w": FRAME.x, "src_h": FRAME.y, "tags": []}]}
     return asset_id
 
 
-## Counts of empty and solid pixels of `sprite` under the keeper's rect.
+## Counts of empty and solid pixels of `sprite` under `rect` at `feet`.
 ## `holder` is the node whose position the sprite's is relative to.
-func _coverage(holder: Node2D, sprite: Sprite2D, keeper: Vector2) -> Vector2i:
+func _coverage(holder: Node2D, sprite: Sprite2D, feet: Vector2, rect: Rect2i = KEEPER) -> Vector2i:
     var tex: AtlasTexture = sprite.texture
     var img: Image = tex.atlas.get_image()
     var empty := 0
     var solid := 0
-    for dy in range(KEEPER.position.y, KEEPER.end.y):
-        for dx in range(KEEPER.position.x, KEEPER.end.x):
-            var p: Vector2 = keeper + Vector2(dx, dy) - holder.position - sprite.position
+    for dy in range(rect.position.y, rect.end.y):
+        for dx in range(rect.position.x, rect.end.x):
+            var p: Vector2 = feet + Vector2(dx, dy) - holder.position - sprite.position
             var px := Vector2i(p) + Vector2i(tex.region.position)
             var a: float = img.get_pixelv(px).a
             if a == 0.0:
@@ -132,19 +139,27 @@ func _test_keeper_between_the_layers() -> void:
             var back = stall.get_meta("back_layer") if stall.has_meta("back_layer") else null
             if state == "open":
                 _check("%s: the keeper is clear of the front" % label, front.x, area)
-                _check("%s: an inside layer" % label, back != null, true)
-                if back != null:
-                    var door_y := float((TILE.y + DOOR_ROW) * 32 + 16)
-                    _check("%s: the inside sorts before the keeper" % label, back.position.y < keeper.position.y, true)
-                    _check("%s: the inside sorts after the door row" % label, back.position.y > door_y, true)
-                    _check("%s: the inside is in the objects layer" % label, back.get_parent() == world.objects_node, true)
-                    var inner: Sprite2D = back.get_child(0)
-                    _check("%s: the inside lines up with the front" % label,
-                        back.position + inner.position, stall.position + (stall.get_child(0) as Sprite2D).position)
-                    _check("%s: the inside fills behind the keeper" % label, _coverage(back, inner, keeper.position).y, area)
             else:
                 _check("%s: the shutters cover where the keeper would be" % label, front.y, area)
-                _check("%s: no inside layer" % label, back == null, true)
+            _check("%s: a back layer" % label, back != null, true)
+            if back != null:
+                var behind_y := float((TILE.y + BEHIND_ROW) * 32 + 16)
+                _check("%s: the back sorts before the keeper" % label, back.position.y < keeper.position.y, true)
+                _check("%s: the back sorts after the row behind" % label, back.position.y > behind_y, true)
+                _check("%s: the back is in the objects layer" % label, back.get_parent() == world.objects_node, true)
+                var inner: Sprite2D = back.get_child(0)
+                _check("%s: the back lines up with the front" % label,
+                    back.position + inner.position, stall.position + (stall.get_child(0) as Sprite2D).position)
+                _check("%s: the back's frame" % label, int(inner.texture.region.position.x), FRAME.x * (2 if state == "open" else 3))
+                if state == "open":
+                    _check("%s: the inside fills behind the keeper" % label, _coverage(back, inner, keeper.position).y, area)
+                # Someone arriving at the side door, on the stand tile's row.
+                var at_door := Vector2((TILE.x + DOOR.x) * 32 + 16, (TILE.y + DOOR.y) * 32 + 16)
+                var door_area := AT_DOOR.size.x * AT_DOOR.size.y
+                _check("%s: at the door, drawn over the back and under the front" % label,
+                    back.position.y < at_door.y and at_door.y < stall.position.y, true)
+                _check("%s: at the door, clear of the front" % label, _coverage(stall, stall.get_child(0), at_door, AT_DOOR).x, door_area)
+                _check("%s: at the door, the wall and door behind" % label, _coverage(back, inner, at_door, AT_DOOR).y, door_area)
             keeper.free()
             world.objects_node.free()
             world.free()
@@ -180,9 +195,9 @@ func _test_back_layer_lifecycle() -> void:
         if back == null:
             continue
         var keeper_y := float((TILE.y + 1 + STAND.y) * 32 + 16)
-        var door_y := float((TILE.y + 1 + DOOR_ROW) * 32 + 16)
+        var behind_y := float((TILE.y + 1 + BEHIND_ROW) * 32 + 16)
         _check("lifecycle: the inside sorts before the keeper (edge %d)" % edge, back.position.y < keeper_y, true)
-        _check("lifecycle: the inside sorts after the door row (edge %d)" % edge, back.position.y > door_y, true)
+        _check("lifecycle: the inside sorts after the row behind (edge %d)" % edge, back.position.y > behind_y, true)
         var inner: Sprite2D = back.get_child(0)
         _check("lifecycle: the inside lines up after the move (edge %d)" % edge,
             back.position + inner.position, stall.position + (stall.get_child(0) as Sprite2D).position)
@@ -192,9 +207,22 @@ func _test_back_layer_lifecycle() -> void:
     events._on_object_state_changed({"id": "s1", "state": "closed"})
     await process_frame
     _check("lifecycle: closing frees the inside", is_instance_valid(first), false)
-    _check("lifecycle: closed has no inside", stall.has_meta("back_layer"), false)
-    _check("lifecycle: closed has no follower", stall.get_node_or_null(world.BACK_LAYER_FOLLOW), null)
     _check("lifecycle: closed shows the closed frame", _front_region_x(stall), FRAME.x)
+    _check("lifecycle: closed has its side wall", stall.has_meta("back_layer"), true)
+    if stall.has_meta("back_layer"):
+        _check("lifecycle: closed's back frame", int((stall.get_meta("back_layer").get_child(0) as Sprite2D).texture.region.position.x), FRAME.x * 3)
+    # Straight from closed to open, as a keeper arriving does.
+    var wall: Node2D = stall.get_meta("back_layer")
+    events._on_object_state_changed({"id": "s1", "state": "open"})
+    await process_frame
+    _check("lifecycle: opening frees the closed side wall", is_instance_valid(wall), false)
+    _check("lifecycle: one back after opening", world.objects_node.get_children().filter(func(c): return c.has_meta("back_layer_of")).size(), 1)
+    _check("lifecycle: opening shows the inside", int((stall.get_meta("back_layer").get_child(0) as Sprite2D).texture.region.position.x), FRAME.x * 2)
+    _check("lifecycle: one follower after opening",stall.get_children().filter(func(c): return c is RemoteTransform2D).size(), 1)
+    events._on_object_state_changed({"id": "s1", "state": "bare"})
+    await process_frame
+    _check("lifecycle: a state without a back layer clears it", stall.has_meta("back_layer"), false)
+    _check("lifecycle: and its follower", stall.get_node_or_null(world.BACK_LAYER_FOLLOW), null)
     events._on_object_state_changed({"id": "s1", "state": "open"})
     await process_frame
     _check("lifecycle: reopening makes an inside", stall.has_meta("back_layer"), true)
