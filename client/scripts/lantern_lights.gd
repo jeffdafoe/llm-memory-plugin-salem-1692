@@ -45,6 +45,9 @@ var world: Node2D = null
 var lit_until: Dictionary = {}
 ## Actor id -> the PointLight2D on that actor's container.
 var _lights: Dictionary = {}
+## Actor id -> the id of the tent their lantern hangs on. Kept apart from the
+## light, which a tent's change of state or a resync takes away.
+var _hung: Dictionary = {}
 var _time := 0.0
 ## Frames that came while an /agents read was on its way. The read may predate
 ## them, so they are applied again, in order, over its answer.
@@ -103,31 +106,31 @@ func refresh(now_unix: float, night: float) -> void:
         for id in lit_until.keys():
             if now_unix >= float(lit_until[id]):
                 lit_until.erase(id)
-    var holders := {}
-    for id in lit_until:
-        holders[id] = _holder(id)
     for id in _lights.keys():
+        if not lit_until.has(id):
+            _drop_light(id)
+    for id in _hung.keys():
+        if not lit_until.has(id):
+            _hung.erase(id)
+    for id in lit_until:
         # Untyped, light and holder both: a holder's own queue_free can free
         # them before this runs, and a typed variable refuses a freed instance.
-        # A tent's change of state takes its lights off (attach_state_light).
-        var light = _lights[id]
-        var holder = holders.get(id, null)
-        if not is_instance_valid(light) or light.is_queued_for_deletion() or light.get_parent() != holder:
-            if is_instance_valid(light):
-                light.queue_free()
-            _lights.erase(id)
-    for id in lit_until:
-        var holder = holders[id]
+        var container = _container(id)
+        var tent = _tent_hung_on(id, container)
+        var holder = tent if tent != null else container
+        var light = _lights.get(id, null)
+        if light != null and (not is_instance_valid(light) or light.is_queued_for_deletion() or holder == null or light.get_parent() != holder):
+            _drop_light(id)
+            light = null
         if holder == null:
             continue
-        var light = _lights.get(id, null)
         if light == null:
             light = PointLight2D.new()
             light.name = "Lantern"
             light.texture = world._get_light_gradient()
             light.texture_scale = RADIUS_PX / 128.0
             light.color = COLOR
-            if holder != _container(id):
+            if tent != null:
                 _hang(light)
             holder.add_child(light)
             _lights[id] = light
@@ -135,24 +138,31 @@ func refresh(now_unix: float, night: float) -> void:
         light.energy = ENERGY * night * wobble
         light.enabled = night > 0.0
 
-## What carries the actor's lantern: their own tent while they are at it, else
-## the actor. Null when the actor is absent.
-func _holder(id: String):
-    var container = _container(id)
+func _drop_light(id: String) -> void:
+    var light = _lights.get(id, null)
+    if is_instance_valid(light):
+        light.queue_free()
+    _lights.erase(id)
+
+## The actor's own tent while their lantern hangs on it, else null. It hangs
+## while they are at the tent (HANG_TILES to hang it, TAKE_TILES to take it down)
+## or inside it.
+func _tent_hung_on(id: String, container):
     if container == null:
         return null
     var tent_id := str(container.get_meta("home_structure_id", ""))
     var tent = world.placed_objects.get(tent_id, null)
-    if tent == null or not is_instance_valid(tent) or tent.is_queued_for_deletion():
-        return container
-    if str(tent.get_meta("asset_id", "")) != Camp.TENT_ASSET_ID or str(tent.get_meta("current_state", "")) == "packed":
-        return container
-    if str(container.get_meta("inside_structure_id", "")) == tent_id:
-        return tent
-    var light = _lights.get(id, null)
-    var hung: bool = is_instance_valid(light) and light.get_parent() == tent
-    var off: Vector2 = (container.global_position - tent.global_position).abs() / TILE
-    return tent if maxf(off.x, off.y) <= (TAKE_TILES if hung else HANG_TILES) else container
+    if _is_pitched_tent(tent):
+        var off: Vector2 = (container.global_position - tent.global_position).abs() / TILE
+        var reach: float = TAKE_TILES if _hung.get(id, "") == tent_id else HANG_TILES
+        if str(container.get_meta("inside_structure_id", "")) == tent_id or maxf(off.x, off.y) <= reach:
+            _hung[id] = tent_id
+            return tent
+    _hung.erase(id)
+    return null
+
+static func _is_pitched_tent(node) -> bool:
+    return is_instance_valid(node) and not node.is_queued_for_deletion()             and str(node.get_meta("asset_id", "")) == Camp.TENT_ASSET_ID             and str(node.get_meta("current_state", "")) != "packed"
 
 ## Make light a lantern hanging on a tent: its art on the hook, its light on
 ## the ground below.

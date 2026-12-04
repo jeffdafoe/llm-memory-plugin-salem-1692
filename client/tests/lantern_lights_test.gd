@@ -135,6 +135,7 @@ func _setup_world() -> StubWorld:
     _lights.world = stub
     _lights.lit_until.clear()
     _lights._lights.clear()
+    _lights._hung.clear()
     _lights._loading = false
     _lights._during_load.clear()
     return stub
@@ -143,6 +144,7 @@ func _teardown_world(stub: StubWorld) -> void:
     _lights.world = null
     _lights.lit_until.clear()
     _lights._lights.clear()
+    _lights._hung.clear()
     stub.free()
 
 ## The lights on a container that are not on their way out.
@@ -263,7 +265,7 @@ func _test_hangs_on_the_players_own_tent() -> void:
     pc.position = Vector2(96, 96)      # on the stool by the fire
     _lights.refresh(NOW, 1.0)
     _check("at the camp it hangs on the tent", _live_lights(tent).size() == 1 and _live_lights(pc).is_empty())
-    _check("with the lantern drawn on the hook", _live_lights(tent)[0].get_child_count() == 1)
+    _check("with the lantern drawn on the hook", _drawn(tent) == 1)
     pc.position = Vector2(3200, 0)
     pc.set_meta("inside_structure_id", "tent")
     _lights.refresh(NOW, 1.0)
@@ -273,7 +275,7 @@ func _test_hangs_on_the_players_own_tent() -> void:
     pc.set_meta("home_structure_id", "house")
     _lights.refresh(NOW, 1.0)
     _check("beside somebody else's tent it stays in hand", _live_lights(tent).is_empty() and _live_lights(pc).size() == 1)
-    _check("with no lantern drawn", _live_lights(pc)[0].get_child_count() == 0)
+    _check("with no lantern drawn", _drawn(pc) == 0)
     _teardown_world(stub)
     _done()
 
@@ -306,18 +308,43 @@ func _test_a_hung_lantern_comes_back_in_hand() -> void:
     _teardown_world(stub)
     _done()
 
+## At 4.5 tiles a lantern already hung stays hung, and one not hung yet does not
+## go up: so a lantern forgotten by a state change or a resync would show here.
 func _test_a_tent_changing_state_keeps_the_lantern() -> void:
     var stub := _setup_world()
-    var tent: Node2D = _camper(stub)[1]
+    var pair := _camper(stub)
+    var pc: Node2D = pair[0]
+    var tent: Node2D = pair[1]
     _lights.refresh(NOW, 1.0)
+    pc.position = Vector2(4.5 * 32.0, 0)
+    _lights.refresh(NOW, 1.0)
+    _check("hung, and still hung at 4.5 tiles", _drawn(tent) == 1)
     var world: Node2D = load("res://scripts/world.gd").new()
     world.attach_state_light(tent, {"state": "open"})
     _check("the state change takes the light off", _live_lights(tent).is_empty())
     _lights.refresh(NOW, 1.0)
-    _check("the next frame hangs it again", _live_lights(tent).size() == 1)
+    _check("while it is on its way out, the next frame hangs it again", _drawn(tent) == 1 and _live_lights(pc).is_empty())
+    for light in _live_lights(tent):
+        light.free()
+    _lights.refresh(NOW, 1.0)
+    _check("once it is gone, the next frame hangs it again", _drawn(tent) == 1 and _live_lights(pc).is_empty())
+    var new_tent := Node2D.new()
+    new_tent.set_meta("asset_id", Camp.TENT_ASSET_ID)
+    new_tent.set_meta("current_state", "closed")
+    stub.add_child(new_tent)
+    stub.placed_objects["tent"] = new_tent
+    _lights.refresh(NOW, 1.0)
+    _check("a replaced tent has the lantern, and nothing else has",
+        _drawn(new_tent) == 1 and _live_lights(tent).is_empty() and _live_lights(pc).is_empty())
     world.free()
     _teardown_world(stub)
     _done()
+
+## How many lantern sprites a container's one light draws; -1 when it does not
+## have exactly one light.
+func _drawn(container: Node2D) -> int:
+    var lights := _live_lights(container)
+    return lights[0].get_child_count() if lights.size() == 1 else -1
 
 func _test_light_during_an_agents_read_survives_it() -> void:
     var stub := _setup_world()

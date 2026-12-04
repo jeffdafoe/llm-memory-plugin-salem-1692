@@ -232,14 +232,13 @@ def grime(d, rnd, point, span):
 
 
 def lantern(d, x, y):
-    """A small tin lantern with horn panes, hanging at (x, y)."""
+    """A small tin lantern with horn panes in a dark iron frame, hanging at
+    (x, y)."""
     S = P.S
-    d.line(scaled([(x, y - 1.6), (x, y)]), fill=B.ramp(IRON, 0.3), width=max(1, int(0.4 * S)))
-    d.polygon(scaled([(x - 1.4, y + 1.2), (x + 1.4, y + 1.2), (x + 0.4, y), (x - 0.4, y)]), fill=B.ramp(IRON, 0.5))
-    d.rectangle(((x - 1.3) * S, (y + 1.2) * S, (x + 1.3) * S, (y + 4.2) * S), fill=B.ramp(HORN, 0.85))
-    for px in (x - 1.3, x + 1.3):
-        d.line(scaled([(px, y + 1.2), (px, y + 4.4)]), fill=B.ramp(IRON, 0.25), width=max(1, int(0.5 * S)))
-    d.rectangle(((x - 1.6) * S, (y + 4.1) * S, (x + 1.6) * S, (y + 4.9) * S), fill=B.ramp(IRON, 0.4))
+    d.line(scaled([(x, y - 1.6), (x, y)]), fill=B.ramp(IRON, 0.3), width=max(1, int(0.5 * S)))
+    d.polygon(scaled([(x - 1.9, y + 1.5), (x + 1.9, y + 1.5), (x + 0.5, y - 0.2), (x - 0.5, y - 0.2)]), fill=B.ramp(IRON, 0.35))
+    d.rectangle(((x - 2.0) * S, (y + 1.3) * S, (x + 2.0) * S, (y + 5.4) * S), fill=B.ramp(IRON, 0.1))
+    d.rectangle(((x - 1.1) * S, (y + 1.9) * S, (x + 1.1) * S, (y + 4.6) * S), fill=B.ramp(HORN, 0.97))
 
 
 def paint_lantern():
@@ -269,13 +268,14 @@ def knapsack(d, sd, x, base):
 
 
 def kettle(d, sd, x, base):
-    """An iron kettle, its bail fallen to one side."""
+    """An iron kettle: a pale rim round its dark mouth, its bail standing up."""
     S = P.S
     sd.ellipse(((x - 1.4) * S, (base - 0.8) * S, (x + 3.8) * S, (base + 0.8) * S), fill=255)
-    d.arc(((x - 2.0) * S, (base - 5.2) * S, (x + 2.0) * S, (base - 1.6) * S), 180, 360, fill=B.ramp(IRON, 0.55), width=max(1, int(0.5 * S)))
-    d.ellipse(((x - 2.3) * S, (base - 3.6) * S, (x + 2.3) * S, base * S), fill=B.ramp(IRON, 0.3))
-    d.ellipse(((x - 1.8) * S, (base - 3.8) * S, (x + 1.8) * S, (base - 2.6) * S), fill=B.ramp(IRON, 0.05))
-    d.line(scaled([(x - 1.6, base - 2.2), (x - 1.3, base - 1.2)]), fill=B.ramp(IRON, 0.95), width=max(1, int(0.5 * S)))
+    d.arc(((x - 2.2) * S, (base - 6.4) * S, (x + 2.2) * S, (base - 1.6) * S), 180, 360, fill=B.ramp(IRON, 0.97), width=max(1, int(0.7 * S)))
+    d.ellipse(((x - 2.6) * S, (base - 3.9) * S, (x + 2.6) * S, base * S), fill=B.ramp(IRON, 0.35))
+    d.ellipse(((x - 2.4) * S, (base - 4.2) * S, (x + 2.4) * S, (base - 2.4) * S), fill=B.ramp(IRON, 0.97))
+    d.ellipse(((x - 1.6) * S, (base - 3.7) * S, (x + 1.6) * S, (base - 2.8) * S), fill=B.ramp(IRON, 0.0))
+    d.line(scaled([(x - 1.7, base - 1.9), (x - 1.2, base - 1.0)]), fill=B.ramp(IRON, 0.8), width=max(1, int(0.6 * S)))
 
 
 def guy(d, a, b):
@@ -354,9 +354,11 @@ def paint_tent(state, seed):
         guy(d, g, (s[0], s[1] - 1.6))
         stake(d, s)
     # What the camper has put down beside the door, left of the way in.
-    # The hook the lantern hangs on, empty in the art.
-    d.line(scaled([(front[0] - 0.6, front[1] - 0.6), (HOOK[0] - 0.2, HOOK[1] - 1.5)]), fill=B.ramp(WOOD, 0.35), width=max(1, int(0.7 * S)))
-    d.line(scaled([(HOOK[0], HOOK[1] - 1.5), (HOOK[0], HOOK[1] - 0.7)]), fill=B.ramp(IRON, 0.3), width=max(1, int(0.5 * S)))
+    # The hook the lantern hangs on, empty in the art: a wooden arm with a
+    # short iron hook under its end.
+    d.line(scaled([(front[0] - 0.6, front[1] - 0.8), (HOOK[0] - 0.6, HOOK[1] - 1.9)]), fill=B.ramp(WOOD, 0.25), width=max(1, int(1.0 * S)))
+    d.line(scaled([(HOOK[0], HOOK[1] - 1.8), (HOOK[0], HOOK[1] + 0.2), (HOOK[0] - 0.9, HOOK[1] + 0.5), (HOOK[0] - 1.2, HOOK[1] - 0.3)]),
+           fill=B.ramp(IRON, 0.1), width=max(1, int(0.6 * S)))
     knapsack(d, sd, 11.5, 50.0)
     kettle(d, sd, 13.5, 56.5)
     return F.shrink_shaded(lay, shade, LINEN + ROPE + WOOD + CUT + DARK + MUD + INDIGO + MADDER + HORN + IRON + LEATHER + HEMP + WOOL)
