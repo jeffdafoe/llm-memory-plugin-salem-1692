@@ -17,16 +17,25 @@ extends Sprite2D
 ## script loads instead of leaving an invisible bucket.
 const PAIL: Texture2D = preload("res://assets/trees/well-pail.png")
 const REGION := Rect2(0, 0, 32, 32)
-## Hanging on the rope in the mouth of the shaft, low enough that a drinker's
-## head at the rim meets its bottom rather than sitting under it (Jeff).
-const MOUTH := Vector2(32, 80)
-## The shaft and the rim stones round it: a drinker kneels with their face on
-## its edge (world.gd _well_aim), at the front rim just under the bucket.
-const LIP := Rect2(28, 76, 40, 36)
+## Hanging on the rope in the mouth of the shaft, where a dipper reaches it.
+const MOUTH := Vector2(32, 87)
+## Where drinkers stand: beside the well, one to each side, near enough to reach
+## a dipper into the bucket. Feet in the art's pixels. Anyone else waits.
+const PLACES := [
+    {"at": Vector2(95, 129), "facing": "west"},
+    {"at": Vector2(1, 129), "facing": "east"},
+]
+## Where the hauler stands to turn the crank on the end of the roller, before
+## stepping in to drink at the first place.
+const CRANK := {"at": Vector2(110, 123), "facing": "west"}
+## The frame of the painted wells' sheets with the crank off the roller: shown
+## while a villager turns it, since their sprite draws it.
+const CRANKED_FRAME := 2
 ## How far down the shaft the bucket comes up from, and goes back down to.
 const DEPTH := 12.0
-## Seconds the hauler pulls the bucket up to the mouth.
-const HAUL := 0.9
+## Seconds the hauler takes to bring the bucket up to the mouth: two turns of
+## the crank.
+const HAUL := 1.44
 const LOWER := 0.5
 ## Seconds between a raised bucket's checks for drinkers.
 const CHECK := 0.5
@@ -40,6 +49,9 @@ var drinkers := Callable()
 ## The well's art: where the bucket's places are measured from.
 var _art: Node2D = null
 var _check: Timer = null
+## The art's own texture while the well is shown with its crank off.
+var _still: AtlasTexture = null
+var _cranked: AtlasTexture = null
 
 
 ## Whether node is a well: it carries a pail to draw water with (the engine's
@@ -81,11 +93,17 @@ static func of(well: Node2D, counter: Callable) -> Node:
     return bucket
 
 
+## Whether the bucket is up, or on its way up: nobody need haul it.
+func is_up() -> bool:
+    return state == State.RISING or state == State.UP
+
+
 ## Haul the bucket up, from the bottom of the shaft or from wherever it has sunk
-## to. Returns true when this starts a haul — the drinker who called it pulls the
-## rope for HAUL seconds — and false when the bucket is already up or coming up.
-func raise() -> bool:
-    if state == State.RISING or state == State.UP:
+## to. Returns true when this starts a haul — the drinker who called it hauls for
+## HAUL seconds, once they have walked up to the well (after) — and false when
+## the bucket is already up or coming up. cranked: they turn the crank.
+func raise(after: float = 0.0, cranked: bool = false) -> bool:
+    if is_up():
         return false
     if state == State.DOWN:
         position = _at(MOUTH + Vector2(0, DEPTH))
@@ -94,9 +112,15 @@ func raise() -> bool:
     visible = true
     _start_checks()
     _new_tween()
+    if after > 0.0:
+        tween.tween_interval(after)
+    if cranked:
+        tween.tween_callback(_take_crank)
     tween.tween_property(self, "position", _at(MOUTH), HAUL)
     tween.parallel().tween_property(self, "modulate:a", 1.0, HAUL)
-    tween.tween_callback(func() -> void: state = State.UP)
+    tween.tween_callback(func() -> void:
+        state = State.UP
+        _hang_crank())
     return true
 
 
@@ -105,6 +129,7 @@ func lower() -> void:
     if state == State.DOWN or state == State.SINKING:
         return
     state = State.SINKING
+    _hang_crank()
     _new_tween()
     tween.tween_property(self, "position", _at(MOUTH + Vector2(0, DEPTH)), LOWER)
     tween.parallel().tween_property(self, "modulate:a", 0.0, LOWER)
@@ -117,17 +142,40 @@ func lower() -> void:
 
 ## Lower the bucket once nobody is drinking at the well.
 func check_drinkers() -> void:
-    if (state == State.RISING or state == State.UP) and drinkers.is_valid() and int(drinkers.call()) == 0:
+    if is_up() and drinkers.is_valid() and int(drinkers.call()) == 0:
         lower()
 
 
-## The well's LIP in the coordinates the well is placed in (where actors
-## stand), or an empty Rect2 when the well has no art.
-static func lip_rect(well: Node2D) -> Rect2:
+## The place someone at feet (in the coordinates the well is placed in) would
+## take, of those not taken: its index in PLACES, or -1 with all taken.
+static func free_place(well: Node2D, feet: Vector2, taken: Array) -> int:
+    var best := -1
+    var least := INF
+    for i in PLACES.size():
+        if taken.has(i):
+            continue
+        var cost := feet.distance_to(place(well, i)["at"])
+        if cost < least:
+            least = cost
+            best = i
+    return best
+
+
+## Place i in the coordinates the well is placed in, {at, facing}. A well with no
+## art yet has its places about the point it is placed at.
+static func place(well: Node2D, i: int) -> Dictionary:
+    return _on_map(well, PLACES[i])
+
+
+## Where the crank is turned from, likewise.
+static func crank_place(well: Node2D) -> Dictionary:
+    return _on_map(well, CRANK)
+
+
+static func _on_map(well: Node2D, spot: Dictionary) -> Dictionary:
     var art := _art_of(well)
-    if art == null:
-        return Rect2()
-    return Rect2(well.position + art.position + LIP.position * art.scale, LIP.size * art.scale)
+    var origin := well.position + (art.position if art != null else Vector2(-48, -136))
+    return {"at": origin + spot["at"] * (art.scale if art != null else Vector2.ONE), "facing": spot["facing"]}
 
 
 ## The well's art: its first sprite, never the bucket drawn over it.
@@ -136,6 +184,28 @@ static func _art_of(well: Node2D) -> Node2D:
         if (child is Sprite2D or child is AnimatedSprite2D) and child.name != "WellBucket":
             return child
     return null
+
+
+## Show the well with its crank off, where its art has that frame and it stands
+## whole.
+func _take_crank() -> void:
+    if _still != null or not (is_instance_valid(_art) and _art is Sprite2D and _art.texture is AtlasTexture):
+        return
+    var still: AtlasTexture = _art.texture
+    var region := still.region
+    if region.position.x != 0.0 or still.atlas == null or still.atlas.get_width() < region.size.x * (CRANKED_FRAME + 1):
+        return
+    _still = still
+    _cranked = still.duplicate()
+    _cranked.region.position.x = region.size.x * CRANKED_FRAME
+    _art.texture = _cranked
+
+
+## Back to its own frame, unless the well has been drawn anew since.
+func _hang_crank() -> void:
+    if _still != null and is_instance_valid(_art) and _art.texture == _cranked:
+        _art.texture = _still
+    _still = null
 
 
 ## A place on the well's art, in the well's coordinates.

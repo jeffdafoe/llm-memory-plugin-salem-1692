@@ -21,8 +21,7 @@ const TESTS := [
     "_test_debris_is_the_mark",
     "_test_reach_is_side_on",
     "_test_world_reach_steps_to_the_bush",
-    "_test_kneel_lands_on_the_rim",
-    "_test_world_well_kneel_steps_in_and_queues",
+    "_test_world_well_drinkers_step_up_and_queue",
 ]
 
 const SCALE := 2.0
@@ -459,26 +458,9 @@ func _test_never_the_north_chop() -> void:
     _done()
 
 
-## A drinker kneels at a well's rim from any side: below it faces north and
-## the face lands on the rim's front edge; beside it, a side kneel.
-func _test_kneel_lands_on_the_rim() -> void:
-    # A well drawn (-20,-34)-(20,6), inset (-16,-30)-(16,2).
-    var rim := Rect2(-20, -34, 40, 40)
-    var below: Dictionary = _aim.aim(Vector2(0, 64), rim, SCALE, MAX_STEP, _aim.KNEEL, _aim.KNEEL_FACINGS)
-    _check("two tiles below: kneels north", below.get("facing"), "north")
-    # North face (0,-36) from (0,64) is (0,28); the rim's inset edge is y 2.
-    _check("two tiles below: face to the rim", below.get("step"), Vector2(0, -26))
-    var beside: Dictionary = _aim.aim(Vector2(64, -10), rim, SCALE, MAX_STEP, _aim.KNEEL, _aim.KNEEL_FACINGS)
-    _check("two tiles right: kneels west", beside.get("facing"), "west")
-    _check("kneel mirrored west in the rig", FarmerDoll.rig_animations().has("west_kneel"), true)
-    _done()
-
-
-## world.gd end to end: Jeff knelt two tiles out from the well, at the foot of
-## its ground stones. A drinker below the well steps in until the face is on the
-## front rim (WellBucket.LIP), past the chop's 1.5-tile cap; a drinker straight
-## behind them stops a tile behind and steps in once the first is done.
-func _test_world_well_kneel_steps_in_and_queues() -> void:
+## world.gd end to end: each drinker at a well has a place of their own round it
+## (WellBucket.PLACES), kept while they drink and free again once they stop.
+func _test_world_well_drinkers_step_up_and_queue() -> void:
     var world = load("res://scripts/world.gd").new()
     var blank := ImageTexture.create_from_image(Image.create(1024, 1024, false, Image.FORMAT_RGBA8))
     var sheets := {BODY: blank}
@@ -506,9 +488,9 @@ func _test_world_well_kneel_steps_in_and_queues() -> void:
     var back: AnimatedSprite2D = people[1].get_node("CharacterSprite")
 
     # A painted 96x160 well drawn whole at 1x, anchored at (0.5, 0.85): at
-    # (0, 0) its art is (-48,-136)-(48,24) and its lip (-20,-60)-(20,-24), inset
-    # (-16,-56)-(16,-28). Off the map (objects_node is off the tree), so no
-    # bucket comes up and nobody hauls: both kneel.
+    # (0, 0) its art is (-48,-136)-(48,24), the places beside
+    # it (47, -7) and (-47, -7). Off the map (objects_node is off the tree), so no
+    # bucket comes up and nobody hauls: both drink.
     var img := Image.create(96, 160, false, Image.FORMAT_RGBA8)
     img.fill(Color.WHITE)
     var catalog: Node = root.get_node("Catalog")
@@ -522,31 +504,44 @@ func _test_world_well_kneel_steps_in_and_queues() -> void:
         npc.set_meta("source_activity_kind", "refresh")
         npc.set_meta("source_activity_object_id", "w1")
         world._apply_activity_animation(npc)
-    _check("front drinker kneels north", front.animation, &"north_kneel")
-    _check("back drinker kneels north", back.animation, &"north_kneel")
+    _check("the first stands beside it", front.animation, &"west_kneel")
+    _check("the second on the other side", back.animation, &"east_kneel")
     await create_timer(0.35).timeout
-    # North face (0,-36) from (0,64) is (0,28); the lip's inset front edge is y -28.
-    _check("front: stepped in, face on the rim", front.position.is_equal_approx(base + Vector2(0, -56)), true)
-    _check("back: stops a tile behind the front drinker", back.position.is_equal_approx(base), true)
+    _check("first: in their place", front.position.is_equal_approx(base + Vector2(47, -7) - people[0].position), true)
+    _check("second: in theirs", back.position.is_equal_approx(base + Vector2(-47, -7) - people[1].position), true)
 
-    # The front drinker is done: back to the stand, and the one behind steps
-    # in (the full 88 px is capped at 2.5 tiles, 80).
+    # Both places taken: the next waits, looking at the well.
+    var third := Node2D.new()
+    var doll := FarmerDoll.new()
+    doll.setup({"id": "s1", "name": "Farmer", "sheet": BODY, "rig": "farmer_base",
+        "frame_width": 64, "frame_height": 64, "render_scale": 2.0,
+        "layers": [{"sheet": BODY, "ramps": {}}], "animations": []}, sheets)
+    doll.name = "CharacterSprite"
+    third.add_child(doll)
+    third.position = Vector2(0, 64)
+    root.add_child(third)
+    world.placed_npcs["third"] = third
+    third.set_meta("source_activity_kind", "refresh")
+    third.set_meta("source_activity_object_id", "w1")
+    world._apply_activity_animation(third)
+    _check("both taken: waits, looking at the well", doll.animation, &"north_idle")
+
+    # The first is done: back where they stood, and the one waiting takes over.
     people[0].set_meta("source_activity_kind", "")
     people[0].set_meta("source_activity_object_id", "")
     world._apply_activity_animation(people[0])
+    _check("one freed: the next drinks there", doll.animation, &"west_kneel")
     await create_timer(0.35).timeout
-    _check("front done: back on the stand", front.position.is_equal_approx(base), true)
-    _check("back: now steps in, capped", back.position.is_equal_approx(base + Vector2(0, -80)), true)
+    _check("first done: back on their tile", front.position.is_equal_approx(base), true)
 
-    # Removed, not cleared: the one behind still gets the way in.
+    # Removed, not cleared: a place comes free all the same.
     people[0].set_meta("source_activity_kind", "refresh")
     people[0].set_meta("source_activity_object_id", "w1")
     world._apply_activity_animation(people[0])
-    await create_timer(0.35).timeout
-    _check("front back again: the one behind steps back", back.position.is_equal_approx(base), true)
-    world.remove_npc_by_id("front")
-    await create_timer(0.35).timeout
-    _check("front removed: the one behind steps in", back.position.is_equal_approx(base + Vector2(0, -80)), true)
+    _check("first again: waits now", str(front.animation).ends_with("_idle"), true)
+    world.remove_npc_by_id("third")
+    _check("one removed: the next drinks", front.animation, &"west_kneel")
+    people[0].queue_free()
 
     people[1].queue_free()
     world.objects_node.free()

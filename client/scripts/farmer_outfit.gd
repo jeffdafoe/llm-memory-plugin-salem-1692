@@ -250,7 +250,7 @@ static func first_colours(wardrobe: Dictionary, item: Dictionary) -> Dictionary:
 
 ## How likely a random outfit wears each optional category.
 const WEAR_CHANCE := {
-    "hair": 0.9, "head": 0.4, "shirt": 0.9, "over": 0.4, "belt": 0.3, "neck": 0.25, "face": 0.1,
+    "hair": 0.9, "beard": 0.25, "head": 0.4, "shirt": 0.9, "over": 0.4, "belt": 0.3, "neck": 0.25, "face": 0.1,
     "lower": 1.0, "legs": 0.5, "feet": 0.9, "hands": 0.15,
 }
 
@@ -271,6 +271,12 @@ static func random_picks(wardrobe: Dictionary, rng: RandomNumberGenerator) -> Di
             var offered := open_colours(wardrobe, str(slot))
             ramps[str(slot)] = offered[rng.randi_range(0, offered.size() - 1)] if not offered.is_empty() else 0
         picks["items"][id] = {"item": str(item.get("id", "")), "ramps": ramps}
+    # A beard goes with the hair, on the straight figure.
+    if picks["items"].has("beard"):
+        if picks["figure"] == CURVED:
+            picks["items"].erase("beard")
+        elif picks["items"].has("hair"):
+            picks["items"]["beard"]["ramps"] = picks["items"]["hair"]["ramps"].duplicate()
     return picks
 
 ## A FarmerDoll sprite payload for a layer list, for the creator's preview:

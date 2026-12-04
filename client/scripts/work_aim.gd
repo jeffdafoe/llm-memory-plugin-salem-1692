@@ -39,33 +39,18 @@ const REACH := {
 }
 const REACH_FACINGS := ["east", "west"]
 
-## A drinker's face and hands at a well's rim on the kneel (farmer_rig.gd
-## *_kneel, cells 130 / 146 / 162), in body-cell px from the feet, measured
-## from the body sheet: the front of the crouch for each facing. The haul up
-## (pull) takes the same step, so the hauler is at the rim too.
-const KNEEL := {
-    "south": Vector2(0.0, 5.0),
-    "east": Vector2(16.0, -10.0),
-    "west": Vector2(-16.0, -10.0),
-    "north": Vector2(0.0, -18.0),
-}
-const KNEEL_FACINGS := ["south", "east", "west", "north"]
-
 ## Our own rig (LLM-966) draws these from SalemRig.POINTS, the points each
 ## frame was painted from, per figure: built once per figure and kind.
 static var _salem_points: Dictionary = {}
 
 
-## The strike, reach or kneel points for sprite: the constants above for a
+## The strike or reach points for sprite: the constants above for a
 ## farmer-base or pack sprite, the rig's own points for a salem_base doll.
 static func strike_points(sprite: Node) -> Dictionary:
     return _points_for(sprite, "strike", STRIKE)
 
 static func reach_points(sprite: Node) -> Dictionary:
     return _points_for(sprite, "reach", REACH)
-
-static func kneel_points(sprite: Node) -> Dictionary:
-    return _points_for(sprite, "kneel", KNEEL)
 
 
 static func _points_for(sprite: Node, kind: String, fallback: Dictionary) -> Dictionary:
@@ -81,9 +66,6 @@ static func _points_for(sprite: Node, kind: String, fallback: Dictionary) -> Dic
 ## kind's points on our own rig for figure, west mirrored from east:
 ##   strike — the axe's edge on the chop's STRIKE_FRAME;
 ##   reach  — the front hand at the reach's farthest frame;
-##   kneel  — the front of the crouch: the front knee facing south, the front
-##            hand or knee facing east, the head facing north (bent over the
-##            rim).
 static func salem_points(figure: String, kind: String) -> Dictionary:
     var anims: Dictionary = SalemRig.POINTS.get(figure, SalemRig.POINTS["straight"])
     var out := {}
@@ -98,14 +80,6 @@ static func salem_points(figure: String, kind: String) -> Dictionary:
                     if float(p[0]) > best.x:
                         best = _vec(p)
             out["east"] = best
-        "kneel":
-            out["south"] = Vector2(0.0, _front(anims["south_kneel"][0]["knees"], 1))
-            var east := Vector2(-INF, 0)
-            for p in anims["east_kneel"][0]["hands"] + anims["east_kneel"][0]["knees"]:
-                if float(p[0]) > east.x:
-                    east = _vec(p)
-            out["east"] = east
-            out["north"] = _vec(anims["north_kneel"][0]["head"])
     if out.has("east"):
         out["west"] = Vector2(-out["east"].x, out["east"].y)
     return out

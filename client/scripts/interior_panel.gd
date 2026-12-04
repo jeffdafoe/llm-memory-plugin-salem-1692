@@ -196,19 +196,18 @@ const CARRY_SIDE := 5.0
 ## A bundle's goods (LLM-770) stand BUNDLE_STEP art px apart, in hand and on
 ## the table.
 const BUNDLE_STEP := 10.0
-## A diner with a dish in front of them dips EAT_DIP art px toward it for
-## EAT_DOWN seconds of every EAT_PERIOD — spooning, sipping. A finished meal's
-## dish shows its empty picture (EMPTY_DISH, the goods sheet's kinds) until it
-## is cleared.
-const EAT_PERIOD := 1.4
-const EAT_DOWN := 0.35
-const EAT_DIP := 1.0
 ## How far (room art px) a farmer-base sleeper's doze frame is lifted in bed so
 ## their face clears the cover (LLM-782).
 const DOZE_LIFT := 3.0
+## A salem_base sleeper is drawn lying on the pillow: this far down.
+const DOZE_DROP := 4.0
 ## Drinks a farmer-base guest at the bar holds rather than leaves on it
 ## (LLM-781).
 const BAR_DRINKS := ["ale", "small_ale", "mulled_ale"]
+## What nobody eats with a spoon: someone served it at a table sits still.
+const DRINKS := BAR_DRINKS + ["water", "water_from_the_well", "water_from_well", "well_water", "milk", "coca_tea", "calming_draught"]
+## A finished meal's dish shows its empty picture (the goods sheet's kinds)
+## until it is cleared.
 const EMPTY_DISH := {"porridge": "porridge_empty", "stew": "stew_empty",
     "ale": "ale_empty", "small_ale": "ale_empty", "mulled_ale": "ale_empty",
     "fried_meat": "plate_empty", "journeycake": "plate_empty"}
@@ -296,7 +295,6 @@ var _goods_front: Node2D = null
 ## counter, under the people; `_anim_time` runs while the window is open.
 var _anims: Node2D = null
 var _anim_time := 0.0
-var _eat_time := 0.0
 ## Goods changing hands over the counter, above the goods on it — and in a
 ## room the dishes on the tables (meta "buyer" and "item").
 var _handoff: Node2D = null
@@ -650,7 +648,7 @@ func _process(delta: float) -> void:
     _retry_sheet(delta)
     if not is_stall():
         _carry_follow()
-        _eat(delta)
+        _eat()
     if is_stall():
         _wares_left -= delta
         if _wares_left <= 0.0:
@@ -664,7 +662,6 @@ func _process(delta: float) -> void:
             _flicker_left = _fire_rng.randf_range(FLICKER_STEP_MIN, FLICKER_STEP_MAX)
             _flicker = _fire_rng.randf_range(FLICKER_MIN, FLICKER_MAX)
         _fire.modulate.a = maxf(_flare * FLARE_ALPHA, _flicker)
-    # After _eat: a mender's dip is set last.
     _mend(delta)
 
 
@@ -942,10 +939,10 @@ func _draw_people(cast: Dictionary) -> void:
         _pose(spr, facing, str(spot.get("pose", "stand")))
         var asleep := str(spot.get("pose", "")) == "sleep"
         if asleep:
-            # The doze frame's head sits lower in its cell than a standing
-            # pack sprite's: up a little, so the face clears the cover.
+            # The farmer-base doze frame's head sits lower in its cell than a
+            # standing pack sprite's: up a little, so the face clears the cover.
             if spr.animation == &"south_doze":
-                spr.position.y -= DOZE_LIFT
+                spr.position.y += DOZE_DROP if spr is FarmerDoll and (spr as FarmerDoll).rig_name == SalemRig.RIG else -DOZE_LIFT
             holder.set_meta("bed", str(spot.get("id", "")))
             _tuck_in(holder)
         # The keeper hammering at the anvil keeps at it; one on the way there
@@ -2081,6 +2078,7 @@ func _draw_anims() -> void:
             spr.region_enabled = true
             spr.region_rect = _sheet_rect(int(p.get("x", 0)), int(p.get("y", 0)), int(p.get("w", 0)), int(p.get("h", 0)))
             _people.add_child(spr)
+    _draw_seats()
     # Sleepers drawn before the sheet landed get their covers now.
     for child in _people.get_children():
         if child.has_meta("bed"):
@@ -2119,6 +2117,32 @@ func _draw_anims() -> void:
         spr.set_meta("fps", float(anim.get("fps", 6.0)))
         (_people if sorted else _anims).add_child(spr)
     _animate(0.0)
+
+
+## The room's chairs and benches (InteriorRooms `seats`): what is behind the
+## sitter sorts just above their feet, what is in front of them just below.
+func _draw_seats() -> void:
+    var sheet := _texture(InteriorRooms.SEATS_SHEET) if room.has("seats") else null
+    if sheet == null:
+        return
+    for seat in room["seats"]:
+        var art: Dictionary = InteriorRooms.SEATS[seat["kind"]]
+        var feet := Vector2(int(seat["x"]), int(seat["y"]))
+        for i in 2:
+            var spr := Sprite2D.new()
+            spr.centered = false
+            spr.texture = sheet
+            spr.region_enabled = true
+            spr.region_rect = Rect2(art["rect"].position + Vector2(art["rect"].size.x * i, 0), art["rect"].size)
+            spr.flip_h = bool(seat.get("west", false))
+            spr.scale = Vector2.ONE / InteriorRooms.SEATS_DENSITY
+            var sort := Vector2(0, -1 if i == 0 else 1)
+            spr.position = feet + sort
+            spr.offset = art["offset"] - sort * InteriorRooms.SEATS_DENSITY
+            spr.set_meta("piece", true)
+            spr.set_meta("seat", true)
+            spr.z_index = i if seat["kind"] == "bench" else 0     # over a sitter lifted over their dish (_eat)
+            _people.add_child(spr)
 
 
 ## A sleeper lies in their bed (LLM-782): the bed's cover — `covers` on the
@@ -2793,18 +2817,12 @@ func _show_empty(dish: Node2D) -> void:
             spr.texture = cell
 
 
-## Everyone with a dish in front of them eats from it: now and then a dip
-## toward it, each diner on their own beat. The rest stand as drawn.
-func _eat(delta: float) -> void:
-    _eat_time += delta
-    var eating := {}
-    # A drink on the bar in front of its buyer (LLM-781): buyer -> dish.
-    var drinks := {}
+## Everyone with a dish in front of them eats it (_meal_motion); whoever has no
+## drawn motion for it stays still.
+func _eat() -> void:
+    var served := {}
     for dish in _dishes():
-        var buyer := str(dish.get_meta("buyer"))
-        eating[buyer] = true
-        if dish.has_meta("at_bar") and BAR_DRINKS.has(str(dish.get_meta("item"))):
-            drinks[buyer] = dish
+        served[str(dish.get_meta("buyer"))] = dish
     var in_hand := {}
     for entry in _hits:
         var holder: Node2D = entry["holder"]
@@ -2814,22 +2832,22 @@ func _eat(delta: float) -> void:
         if spr == null:
             continue
         var id := str(entry["id"])
-        if not spr.has_meta("rest_y"):
-            spr.set_meta("rest_y", spr.position.y)
-        var drinking := drinks.has(id) and _drink_at_bar(holder, spr, id)
-        if drinking:
-            in_hand[drinks[id]] = true
-        elif holder.has_meta("drinking"):
-            # Done (or walked off): they stand as their place has them.
-            holder.remove_meta("drinking")
+        var anim := _meal_motion(holder, spr, id, served[id]) if served.has(id) else ""
+        # Someone eating with their back to us is nearer than their dish, which
+        # otherwise lies over everyone (the bench's near side is nearer still).
+        holder.z_index = 1 if anim == "north_eat" else 0
+        if anim != "":
+            holder.set_meta("eating", true)
+            if spr.animation != anim:
+                spr.play(anim)
+            if anim.ends_with("_drink"):
+                in_hand[served[id]] = true
+        elif holder.has_meta("eating"):
+            # Done (or walked off): they stand or sit as their place has them.
+            holder.remove_meta("eating")
             if not holder.has_meta("walking"):
                 var spot: Dictionary = _spot_of.get(id, {})
                 _pose(spr, str(spot.get("facing", "south")), str(spot.get("pose", "stand")))
-        var dip := 0.0
-        if eating.has(id) and not drinking:
-            var beat := float(absi(hash(id)) % 100) / 100.0 * EAT_PERIOD
-            dip = EAT_DIP if fmod(_eat_time + beat, EAT_PERIOD) < EAT_DOWN else 0.0
-        spr.position.y = float(spr.get_meta("rest_y")) + dip
     # A drink in hand is off the bar; every other dish shows (the empty once
     # it is done).
     for child in _handoff.get_children():
@@ -2837,27 +2855,28 @@ func _eat(delta: float) -> void:
             child.visible = not in_hand.has(child)
 
 
+## How someone eats what is in front of them, facing it: a drink standing at the
+## bar is held and drunk, food there is eaten from the hand (`snack`), food at a
+## table with a spoon (`eat`). "" on the move, elsewhere, or with a sprite that
+## lacks the motion.
+func _meal_motion(holder: Node2D, spr: AnimatedSprite2D, id: String, dish: Node2D) -> String:
+    var spot: Dictionary = _spot_of.get(id, {})
+    var item := str(dish.get_meta("item"))
+    var motion := ""
+    if str(spot.get("pose", "")) == "seat":
+        motion = "" if DRINKS.has(item) else "eat"
+    elif _bar_place(spot) and dish.has_meta("at_bar"):
+        motion = "drink" if BAR_DRINKS.has(item) else "" if DRINKS.has(item) else "snack"
+    if motion == "" or spr.sprite_frames == null or holder.has_meta("walking")             or holder.has_meta("entering") or holder.has_meta("leaving"):
+        return ""
+    var anim := "%s_%s" % [spot.get("facing", "east"), motion]
+    return anim if spr.sprite_frames.has_animation(anim) else ""
+
+
 ## Whether `spot` is a place to stand at the bar (LLM-781).
 func _bar_place(spot: Dictionary) -> bool:
     var use = spot.get("use", [])
     return use is Array and (use as Array).has("drink")
-
-
-## A farmer-base guest standing at their bar place drinks what is in front of
-## them: the drink-standing pose, facing the bar. False (and nothing played)
-## for anyone else — on the move, elsewhere, or a sprite without the pose.
-func _drink_at_bar(holder: Node2D, spr: AnimatedSprite2D, id: String) -> bool:
-    var spot: Dictionary = _spot_of.get(id, {})
-    if not _bar_place(spot) or spr.sprite_frames == null or holder.has_meta("walking") \
-            or holder.has_meta("entering") or holder.has_meta("leaving"):
-        return false
-    var anim := str(spot.get("facing", "east")) + "_drink"
-    if not spr.sprite_frames.has_animation(anim):
-        return false
-    holder.set_meta("drinking", true)
-    if spr.animation != anim:
-        spr.play(anim)
-    return true
 
 
 ## A new meal of another good takes the place of the one running: the old

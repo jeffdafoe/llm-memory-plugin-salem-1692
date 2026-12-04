@@ -1,0 +1,781 @@
+"""LLM-1067: the work poses, for both figures.
+
+The head and torso are the approved pixels (views.py), moved in whole pixels: a
+lean shifts each row of the torso by its own whole number. Arms, bent legs and
+tools are drawn here at final size by limb() and poly(), which colour each pixel
+once: an outline, and light from the upper left.
+
+A figure is a dict {(x, y): character} in the standing grid's coordinates, so a
+raised axe can run off the 32x64 grid. Each pose is a function -> [(figure, ms)].
+"""
+import math
+
+import rest as RS
+import seat as S
+import views as V
+import walk as W
+
+RAMPS = {            # outline, light, middle, dark
+    "sleeve": "1432", "sleeve_far": "1322", "skin": "klSs", "skin_far": "kSss",
+    "breeches": "qytr", "breeches_far": "qtrr", "stocking": "uzxv", "stocking_far": "uvvv",
+    "shoe": "cffd", "shoe_far": "cddd", "metal": "MQPN", "wood": "TWWU", "skirt": "FJIG",
+}
+
+
+class Arm(str):
+    """A pixel of an arm (frames.py cuts the other garments round it)."""
+
+
+class Hand(Arm):
+    """A pixel of a hand, or of a glove on it."""
+
+
+class Tool(str):
+    """A pixel of what is held: the game draws it as a prop of its own."""
+
+
+# What each figure dict was drawn with, by id: {"head": (lean, drop), "hands":
+# [...], "tool": (x, y)}. frames.py reads it; the dicts must be kept alive.
+META = {}
+
+
+def meta(f):
+    return META.setdefault(id(f), {"head": (0, 0), "hands": [], "tool": None})
+
+
+def _kind(ramp):
+    if ramp.split("_")[0] in ("sleeve", "skin"):
+        return Arm
+    return Tool if ramp in ("metal", "wood", "crust") else str
+
+
+def put(f, pixels):
+    f.update(pixels)
+
+
+def _edge(inside, p):
+    x, y = p
+    return any(q not in inside for q in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)))
+
+
+def limb(f, pts, radii, ramp, outline=True):
+    """A tapering limb along the points pts, radius radii[i] at each."""
+    out, light, mid, dark = (_kind(ramp)(c) for c in RAMPS[ramp])
+    inside = {}
+    x0, x1 = min(p[0] for p in pts) - 6, max(p[0] for p in pts) + 6
+    y0, y1 = min(p[1] for p in pts) - 6, max(p[1] for p in pts) + 6
+    for y in range(math.floor(y0), math.ceil(y1) + 1):
+        for x in range(math.floor(x0), math.ceil(x1) + 1):
+            best = None
+            for (a, b), (ra, rb) in zip(zip(pts, pts[1:]), zip(radii, radii[1:])):
+                dx, dy = b[0] - a[0], b[1] - a[1]
+                n = dx * dx + dy * dy
+                t = max(0.0, min(1.0, ((x - a[0]) * dx + (y - a[1]) * dy) / n)) if n else 0.0
+                cx, cy, r = a[0] + t * dx, a[1] + t * dy, ra + t * (rb - ra)
+                d = math.hypot(x - cx, y - cy) - r
+                if best is None or d < best[0]:
+                    best = (d, ((cx - x) * 0.75 + (cy - y) * 0.65) / r)
+            if best[0] <= 0:
+                inside[(x, y)] = best[1]
+    for p, lit in inside.items():
+        if outline and _edge(inside, p):
+            f[p] = out
+        else:
+            f[p] = light if lit > 0.15 else mid if lit > -0.35 else dark
+
+
+def poly(f, pts, ramp):
+    """A filled polygon with an outline, lit along its upper left."""
+    out, light, mid, dark = (_kind(ramp)(c) for c in RAMPS[ramp])
+    inside = set()
+    ys = [p[1] for p in pts]
+    for y in range(math.floor(min(ys)), math.ceil(max(ys)) + 1):
+        xs = []
+        for (ax, ay), (bx, by) in zip(pts, pts[1:] + pts[:1]):
+            if (ay <= y < by) or (by <= y < ay):
+                xs.append(ax + (y - ay) * (bx - ax) / (by - ay))
+        for a, b in zip(sorted(xs)[::2], sorted(xs)[1::2]):
+            inside |= {(x, y) for x in range(round(a), round(b) + 1)}
+    for x, y in inside:
+        if _edge(inside, (x, y)):
+            f[(x, y)] = out
+        else:
+            f[(x, y)] = light if (x - 2, y) not in inside or (x, y - 2) not in inside else mid
+
+
+def stick(f, a, b, ramp="wood", thick=2):
+    """A haft thick px wide from a to b, with an outline."""
+    n = max(abs(b[0] - a[0]), abs(b[1] - a[1]))
+    flat = abs(b[0] - a[0]) > abs(b[1] - a[1])
+    out, light, mid, dark = (Tool(c) for c in RAMPS[ramp])
+    core = {}
+    for i in range(int(n) + 1):
+        x, y = round(a[0] + (b[0] - a[0]) * i / n), round(a[1] + (b[1] - a[1]) * i / n)
+        for k in range(thick):
+            core[(x, y + k) if flat else (x + k, y)] = light if k == 0 else dark
+    for x, y in core:
+        for q in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+            if q not in core:
+                f.setdefault(q, None)
+                f[q] = out
+    f.update(core)
+
+
+# ---- bodies without arms -------------------------------------------------------
+
+GRIDS = {("man", "south"): V.MAN_SOUTH, ("man", "north"): V.MAN_NORTH, ("man", "east"): W.TORSO_E,
+         ("woman", "south"): V.WOMAN_SOUTH, ("woman", "north"): V.WOMAN_NORTH}
+
+
+def _woman_e():
+    rows = list(V.WOMAN_EAST)
+    for y in range(21, 38):
+        rows[y] = W._inpaint(rows[y], {x for x in range(10, 21) if rows[y][x] in W.ARM_CH and y < 34 and 12 <= x <= 18
+                                       or rows[y][x] in W.SKIN and y > 28})
+    return rows
+
+
+GRIDS[("woman", "east")] = _woman_e()
+WAIST = {"man": 38, "woman": 33}
+
+
+def upper(f, who, facing, drop=0, lean=0):
+    """Head and torso, without arms: lowered by drop, leaning lean px at the
+    head (a whole-pixel shift per row, none at the waist)."""
+    meta(f)["head"] = (lean, drop)
+    grid = GRIDS[(who, facing)]
+    last = WAIST[who]
+    lo, hi = (0, 31) if facing == "east" else ((7, 24) if who == "man" else (8, 23))
+    for y in range(last + 1):
+        dx = lean if y <= 20 else round(lean * (last - y) / (last - 20))
+        for x, ch in enumerate(grid[y]):
+            if ch != "." and (y <= 20 or lo <= x <= hi):
+                f[(x + dx, y + drop)] = ch
+    if who == "woman" and facing == "south":                 # the bodice's point over the apron
+        for y in range(34, 39):
+            for x, ch in enumerate(grid[y]):
+                if ch in "ABCD":
+                    f[(x, y + drop)] = ch
+
+
+def rows(f, grid, y0, y1, dy=0, dx=0, keep=None):
+    for y in range(y0, y1 + 1):
+        for x, ch in enumerate(grid[y]):
+            if ch != "." and (keep is None or keep(x, y, ch)):
+                f[(x + dx, y + dy)] = ch
+
+
+def segs(f, items, dy=0, dx=0):
+    for y, x, s in items:
+        for i, ch in enumerate(s):
+            if ch != ".":
+                f[(x + i + dx, y + dy)] = ch
+
+
+def legs(f, who, facing, drop=0, idle=False):
+    """Standing legs or skirt; a low drop shortens them from the top."""
+    if who == "woman":
+        skirt(f, facing, drop)
+    elif facing == "east" and idle:
+        segs(f, W.LEG_STRAIGHT)
+        segs(f, W.SEAT)
+    elif facing == "east":                                   # a working stance, the near foot ahead
+        segs(f, [(y, x - 1, "".join(W.DARKER.get(c, c) for c in t)) for y, x, t in W.LEG_BACK])
+        segs(f, W.LEG_FWD)
+        segs(f, W.SEAT)
+    else:
+        rows(f, V.MAN_SOUTH if facing == "south" else V.MAN_NORTH, 39, 63)
+
+
+def skirt(f, facing, drop=0):
+    """Her skirt from the waist, its straight middle rows left out by drop."""
+    grid = {"south": V.WOMAN_SOUTH, "north": V.WOMAN_NORTH, "east": V.WOMAN_EAST}[facing]
+    body = (lambda x, y, ch: ch not in "kSsl" and not (facing != "east" and ch in "ABCD"))
+    cut = 42
+    for y in range(34, 64):
+        if cut <= y < cut + drop:
+            continue
+        row = grid[y]
+        if facing == "east" and y < 38:
+            row = W._inpaint(row, {x for x in range(12, 21) if row[x] in W.SKIN})
+        for x, ch in enumerate(row):
+            if ch != "." and body(x, y, ch):
+                f[(x, y + (drop if y < cut else 0))] = ch
+
+
+# ---- arms ----------------------------------------------------------------------
+
+SHOULDER = {("man", "south"): ((4, 25), (27, 25)), ("woman", "south"): ((4, 25), (27, 25)),
+            ("man", "north"): ((4, 25), (27, 25)), ("woman", "north"): ((4, 25), (27, 25)),
+            ("man", "east"): ((15, 25), (17, 25)), ("woman", "east"): ((15, 25), (17, 25))}
+
+
+def elbow(a, b, bend, length=15.0):
+    """The middle joint between shoulder a and hand b, out to the side bend."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    d = math.hypot(dx, dy) or 1.0
+    h = math.sqrt(max(0.0, (length / 2) ** 2 - (d / 2) ** 2)) * bend
+    return ((a[0] + b[0]) / 2 - dy / d * h, (a[1] + b[1]) / 2 + dx / d * h)
+
+
+def arm(f, who, sh, hand, bend=1, far=False, dark=False, el=None):
+    """An arm from sh to hand. bend is the side the elbow goes to; far the arm
+    beyond the body; dark the one on the shaded side."""
+    el = el or elbow(sh, hand, bend)
+    tone = "_far" if far or dark else ""
+    dx, dy = hand[0] - el[0], hand[1] - el[1]
+    d = math.hypot(dx, dy) or 1.0
+    wrist = (hand[0] - dx / d * 2.5, hand[1] - dy / d * 2.5)
+    meta(f)["hands"].append(hand)
+    if who == "man":
+        limb(f, [wrist, hand], [2.0, 2.5], "skin" + tone)
+        limb(f, [sh, el, wrist], [3.6, 3.1, 2.4], "sleeve" + tone)
+    else:
+        # Fuller below the elbow, narrow at the wrist, then the hand.
+        full = (el[0] + (wrist[0] - el[0]) * 0.35, el[1] + (wrist[1] - el[1]) * 0.35)
+        fore = lambda: limb(f, [el, full, wrist, hand], [2.6 if raised else 3.0, 3.1, 2.0, 2.8], "skin" + tone)
+        raised = hand[1] < el[1] - 3
+        if not raised:
+            fore()
+        limb(f, [sh, (sh[0] + (el[0] - sh[0]) * 0.55, sh[1] + (el[1] - sh[1]) * 0.55)], [3.9, 3.9], "sleeve" + tone)
+        if raised:
+            fore()
+    for y in range(math.floor(hand[1]) - 4, math.ceil(hand[1]) + 5):
+        for x in range(math.floor(hand[0]) - 4, math.ceil(hand[0]) + 5):
+            ch = f.get((x, y))
+            if isinstance(ch, Arm) and ch in "klSs" and math.hypot(x - hand[0], y - hand[1]) < 3.6:
+                f[(x, y)] = Hand(ch)
+
+
+def back_arm(f, who, sh, el, dark=False):
+    """An arm seen from behind whose forearm is beyond the body: to the elbow,
+    a woman's bare below her short sleeve."""
+    tone = "_far" if dark else ""
+    if who == "man":
+        limb(f, [sh, el], [3.8, 3.1], "sleeve" + tone)
+        return
+    mid = (sh[0] + (el[0] - sh[0]) * 0.55, sh[1] + min(7.0, (el[1] - sh[1]) * 0.55))
+    limb(f, [mid, el], [2.9, 2.4], "skin" + tone)
+    limb(f, [sh, mid], [3.9, 3.8], "sleeve" + tone)
+
+
+def fist(f, at, far=False):
+    limb(f, [at, at], [2.5, 2.5], "skin_far" if far else "skin")
+
+
+# ---- chopping ------------------------------------------------------------------
+
+def axe(f, a, b):
+    meta(f)["tool"] = b
+    _axe(f, a, b)
+
+
+def _axe(f, a, b):
+    """An axe: the haft from its butt a to its head b, the bit to the clockwise
+    side of the swing."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    d = math.hypot(dx, dy)
+    ux, uy = dx / d, dy / d
+    nx, ny = -uy, ux
+    stick(f, a, b)
+
+    def at(u, n):
+        return (b[0] + ux * u + nx * n, b[1] + uy * u + ny * n)
+    poly(f, [at(-2.5, -2), at(1.5, -2), at(2.5, 3), at(4, 7), at(-5, 7), at(-3, 3)], "metal")
+
+
+def chop_east(who):
+    out = []
+    # Shouldered with the weight back; over the top; down, the back bent into
+    # it; held; lifted; swung up again. Frame 2 is the blow (WorkAim).
+    for lean, drop, hand, head, ms in ((-3, 0, (23, 13), (7, -3), 220), (1, 0, (29, 17), (37, -3), 70), (6, 3, (30, 36), (41, 50), 80),
+                                       (5, 3, (30, 35), (41, 49), 260), (3, 1, (30, 29), (44, 32), 130), (-1, 0, (28, 17), (32, -5), 130)):
+        f = {}
+        legs(f, who, "east", drop)
+        (sx, sy), (fx, fy) = SHOULDER[(who, "east")]
+        sx, fx = sx + lean, fx + lean
+        arm(f, who, (fx, fy + drop), (hand[0] + 1, hand[1] + 1), -1, far=True)
+        upper(f, who, "east", drop, lean)
+        butt = (hand[0] - (head[0] - hand[0]) * 0.25, hand[1] - (head[1] - hand[1]) * 0.25)
+        axe(f, butt, head)
+        arm(f, who, (sx, sy + drop), hand, -1)
+        out.append((f, ms))
+    return out
+
+
+def chop_south(who):
+    out = []
+    #       drop hand      axe head   butt      far hand   far elbow  near elbow
+    for drop, hand, head, butt, far, el, near_el, ms in (
+            (0, (9, 25), (-4, 7), (20, 38), (18, 35), (28, 32), (2, 32), 220), (0, (12, 25), (4, 3), (17, 38), (16, 33), (27, 33), (3, 32), 70),
+            (4, (14, 44), (15, 60), (15, 38), (17, 41), (26, 36), (5, 36), 80), (3, (14, 43), (15, 59), (15, 37), (17, 40), (26, 36), (5, 36), 260),
+            (1, (13, 37), (10, 52), (16, 32), (17, 34), (27, 33), (4, 33), 130), (0, (10, 29), (-2, 17), (20, 38), (18, 35), (28, 32), (2, 33), 130)):
+        f = {}
+        legs(f, who, "south", drop)
+        upper(f, who, "south", drop)
+        (lx, ly), (rx, ry) = SHOULDER[(who, "south")]
+        axe(f, butt, head)
+        arm(f, who, (rx, ry + drop), far, dark=True, el=el)
+        arm(f, who, (lx, ly + drop), hand, el=near_el)
+        out.append((f, ms))
+    return out
+
+
+# ---- eating --------------------------------------------------------------------
+
+def spoon(f, a, b):
+    """A pewter spoon from the hand a to its bowl b: bright, no outline, so it
+    shows against a dark table."""
+    n = max(abs(b[0] - a[0]), abs(b[1] - a[1]))
+    for i in range(int(n) + 1):
+        f[(round(a[0] + (b[0] - a[0]) * i / n), round(a[1] + (b[1] - a[1]) * i / n))] = Tool("P")
+    x, y = round(b[0]), round(b[1])
+    for q in ((x, y), (x + 1, y), (x, y - 1), (x + 1, y - 1)):
+        f[q] = Tool("Q")
+    f[(x, y + 1)] = f[(x + 1, y + 1)] = Tool("N")
+
+
+def bread(f, a, b):
+    limb(f, [a, b], [2.6, 2.6], "crust")
+
+
+def mug(f, a, b):
+    x, y = round(a[0]) + 1, round(a[1]) - 4
+    for i, r in enumerate(("MMMMMM", "MNNNNM", "MQPPNM", "MQPPNM", "MQPPNM", "MPNNNM", "MMMMMM")):
+        segs(f, [(y + i, x, r)])
+
+
+RAMPS["crust"] = "TWWU"
+# From the dish to the mouth and back: the elbow, the hand, the spoon's bowl.
+# Standing grid rows; a seated diner's are DROP lower.
+BITES = [((21, 31), (29, 34), (35, 36), 500), ((20, 32), (28, 28), (33, 25), 120), ((19, 31), (27, 23), (24, 18), 500),
+         ((20, 32), (28, 28), (33, 25), 120)]
+
+
+def eat_east(who, seated=True, food=spoon):
+    """Spoon to the mouth and back; the body stays still."""
+    out = []
+    dy = S.DROP if seated else 0
+    for el, hand, tip, ms in BITES:
+        f = {}
+        if seated:
+            rows(f, getattr(S, who + "_east")(arm=False), 0, 63)
+        else:
+            legs(f, who, "east", idle=True)
+            upper(f, who, "east")
+        hand, tip = (hand[0], hand[1] + dy), (tip[0], tip[1] + dy)
+        sx, sy = SHOULDER[(who, "east")][0]
+        food(f, hand, tip)
+        arm(f, who, (sx, sy + dy), hand, el=(el[0], el[1] + dy))
+        out.append((f, ms))
+    return out
+
+
+def eat_bar(who):
+    return eat_east(who, seated=False, food=bread)
+
+
+def eat_bread(who):
+    return eat_east(who, food=bread)
+
+
+def eat_north(who):
+    """On the bench, from behind: the elbow comes out and up as the hand, out
+    of sight, goes to the mouth."""
+    out = []
+    grid = getattr(S, who + "_north")()
+    for out_, up, ms in ((0, 0, 450), (1, 1, 120), (2, 3, 450), (1, 1, 120)):
+        f = {}
+        rows(f, grid, 0, len(grid) - 1, keep=lambda x, y, ch: not (x >= (25 if who == "man" else 24) and 28 < y < 43))
+        sh = (27, 33)
+        el = (28 + out_, 39 - up)
+        back_arm(f, who, sh, el, dark=True)
+        out.append((f, ms))
+    return out
+
+
+# ---- the low poses -------------------------------------------------------------
+
+CROUCH = {"east": 10, "south": 8, "north": 8}       # the man's, so hair and hats sit alike on both
+
+
+def settled(f, facing):
+    """Her skirt settled on the ground as she crouches: the one she sits in,
+    its upright rows repeated to the height of her waist."""
+    grid = getattr(RS, "woman_sit_" + facing)(arms=False)
+    top, want, have = 34 + CROUCH[facing], 64 - 34 - CROUCH[facing], 64 - 51
+    for y in range(want):
+        src = 51 + (y if y < 4 else max(4, y - (want - have)))
+        for x, ch in enumerate(grid[src]):
+            if ch != ".":                                    # the bodice's point is drawn with her body
+                f[(x, top + y)] = "4" if src < 60 and ch in "ABCDE" and facing == "south" else ch
+
+
+def squat(f, who, facing):
+    """Legs bent low (or a skirt settling); returns how far the body drops."""
+    if who == "woman":
+        settled(f, facing)
+        return CROUCH[facing]
+    if facing == "east":                                     # one knee down, the near foot ahead
+        limb(f, [(14, 51), (17, 59)], [4.0, 3.4], "breeches_far")
+        limb(f, [(16, 60), (7, 61)], [2.8, 2.4], "stocking_far")
+        limb(f, [(6, 59), (5, 62)], [2.2, 1.8], "shoe_far")
+        limb(f, [(23, 52), (23, 59)], [3.3, 2.8], "stocking")
+        segs(f, [(60, 20, "cdddjc"), (61, 19, "cddfffddcc"), (62, 19, "cdffddddddc"), (63, 19, "ccccccccccc")])
+        limb(f, [(13, 52), (23, 51)], [5.0, 4.0], "breeches")
+        return 10
+    if facing == "south":
+        segs(f, S.LEGS_SOUTH)
+    else:
+        segs(f, [(y, x, "uxvvvvvu") for x in (7, 17) for y in range(54, 61)])
+        rows(f, V.MAN_NORTH, 60, 63)
+        segs(f, [(47, 7, "qyyttttttttttttrrq"), (48, 7, "qyttttttttttttttrq"), (49, 6, "qyytttttttrtttttrrrq"),
+                 (50, 5, "qyyttttttttrttttttrrrq"), (51, 5, "qyttttttttrrrttttttrrq"), (52, 4, "qyyttttttttrqrttttttrrrq"),
+                 (53, 4, "qytttttttrrqqqrrttttrrrq"), (54, 4, "qytttttrrrq..qrrtttttrrq"), (55, 5, "qrrrrrrrq....qrrrrrrrq"),
+                 (56, 6, "qqqqqqqq....qqqqqqqq")])
+    return 8
+
+
+def _sides(f, who, facing, drop, left, right, before=False):
+    """Both arms of a front or back view: each (hand, elbow)."""
+    (lx, ly), (rx, ry) = SHOULDER[(who, facing)]
+    arm(f, who, (lx, ly + drop), left[0], el=left[1])
+    arm(f, who, (rx, ry + drop), right[0], el=right[1], dark=True)
+
+
+def _mir(hand, el):
+    return (31 - hand[0], hand[1]), (31 - el[0], el[1])
+
+
+def _front(who, facing, frames):
+    """Front and back views of two-handed work: (how low, hand, elbow, ms), the
+    other arm mirrored. From behind the arms are beyond the body."""
+    out = []
+    for low, hand, el, ms in frames:
+        f = {}
+        if facing == "north":
+            g = {}
+            drop = squat({}, who, facing) if low == "squat" else low
+            _sides(g, who, facing, drop, (hand, el), _mir(hand, el))
+            f.update(g)
+        if low == "squat":
+            drop = squat(f, who, facing)
+        else:
+            drop = low
+            legs(f, who, facing, low)
+        upper(f, who, facing, drop)
+        if facing == "south":
+            _sides(f, who, facing, drop, (hand, el), _mir(hand, el))
+        else:                                                # the upper arms show beside the back
+            for sh, e in ((SHOULDER[(who, facing)][0], el), (SHOULDER[(who, facing)][1], _mir(hand, el)[1])):
+                back_arm(f, who, (sh[0], sh[1] + drop), e, dark=sh[0] > 16)
+        out.append((f, ms))
+    return out
+
+
+def _side(who, frames, tool=None):
+    """Side views: (low, lean, near hand, near elbow, far hand, ms)."""
+    out = []
+    for low, lean, hand, el, far, ms in frames:
+        f = {}
+        if low == "squat":
+            drop = squat(f, who, "east")
+        else:
+            drop = low
+            legs(f, who, "east", low)
+        (sx, sy), (fx, fy) = SHOULDER[(who, "east")]
+        arm(f, who, (fx + lean, fy + drop), far, -1, far=True)
+        upper(f, who, "east", drop, lean)
+        if tool:
+            tool(f, len(out), hand)
+        arm(f, who, (sx + lean, sy + drop), hand, -1, el=el)
+        out.append((f, ms))
+    return out
+
+
+def pull_east(who):
+    mid = (1, 1, (28, 38), None, (30, 37), 110)
+    return _side(who, [(3, 5, (32, 41), None, (34, 40), 260), mid, (1, -4, (21, 34), (9, 36), (24, 33), 320), mid])
+
+
+def pull_south(who):
+    mid = (1, (13, 39), (3, 34), 110)
+    return _front(who, "south", [(3, (13, 43), (5, 37), 260), mid, (0, (12, 30), (2, 36), 320), mid])
+
+
+def pull_north(who):
+    mid = (1, (12, 34), (3, 35), 110)
+    return _front(who, "north", [(3, (12, 40), (4, 37), 260), mid, (0, (10, 30), (2, 35), 320), mid])
+
+
+# Picking is one-handed: the near arm (from the front and back, the one on the
+# viewer's left) goes down to the plant and brings the pick up; the other hand
+# rests on the knee, then hangs.
+
+def pick_east(who):
+    knee = (24, 49) if who == "man" else (19, 44)
+    return _side(who, [("squat", 5, (29, 57), (25, 45), knee, 380), (6, 5, (28, 49), (22, 43), (19, 45), 120), (1, 1, (26, 33), (19, 39), (18, 40), 380),
+                       (6, 5, (28, 49), (22, 43), (19, 45), 120)])
+
+
+def _pick(who, facing):
+    out = []
+    for low, hand, el, rest, rest_el, ms in (("squat", (12, 57), (2, 45), (25, 49), (29, 42), 380),
+                                             (5, (12, 49), (2, 42), (27, 45), (29, 38), 120), (1, (13, 34), (4, 36), (27, 41), (28, 33), 380),
+                                             (5, (12, 49), (2, 42), (27, 45), (29, 38), 120)):
+        f, drop = {}, low
+        if low == "squat":
+            drop = squat(f, who, facing)
+        else:
+            legs(f, who, facing, low)
+        upper(f, who, facing, drop)
+        (lx, ly), (rx, ry) = SHOULDER[(who, facing)]
+        arm(f, who, (rx, ry + drop), rest, el=rest_el, dark=True)
+        if facing == "south":
+            arm(f, who, (lx, ly + drop), hand, el=el)
+        else:                                                # from behind, the forearm is beyond the body
+            back_arm(f, who, (lx, ly + drop), (el[0], el[1] - 1))
+        out.append((f, ms))
+    return out
+
+
+def pick_south(who):
+    return _pick(who, "south")
+
+
+def pick_north(who):
+    return _pick(who, "north")
+
+
+# At a well: standing beside it, a long-handled dipper into the shared bucket and
+# up to the mouth. (The rig calls it kneel, the pose it replaces.)
+
+def dipper(f, a, b):
+    """A long-handled dipper from its handle's end a to its cup, whose middle is b."""
+    meta(f)["tool"] = b
+    stick(f, a, b, "wood", 1)
+    x, y = round(b[0]), round(b[1])
+    for i, r in enumerate(("MMMMM", "MNNNM", "MQPNM", "MQPNM", ".MMM.")):
+        for k, ch in enumerate(r):
+            if ch != ".":
+                f[(x - 2 + k, y - 2 + i)] = Tool(ch)
+
+
+def crank_east(who):
+    """Winding a well's windlass: both hands on the crank's handle, round and
+    round, the back going down with it. The crank is a prop: it is fitted to
+    the roller, whose end is at HUB, and seen a little from behind, so it
+    turns through a narrow ring."""
+    hub = (36, 28)
+    out = []
+    #       crank's end   low lean
+    turn = [((-1, -8), 0, 2), ((3, -5), 0, 3), ((4, 3), 1, 5), ((1, 8), 3, 6), ((-3, 6), 3, 4), ((-4, -3), 1, 2)]
+    for (dx, dy), low, lean in turn:
+        end = (hub[0] + dx, hub[1] + dy)
+        hand = (end[0] - 8, end[1])
+        f = {}
+        legs(f, who, "east", low)
+        (sx, sy), (fx, fy) = SHOULDER[(who, "east")]
+        upper(f, who, "east", low, lean)
+        stick(f, hub, end, "wood", 3)
+        stick(f, (end[0] - 10, end[1]), (end[0] + 1, end[1]), "wood", 2)
+        for x, y in ((0, 0), (1, 0), (0, 1), (1, 1)):          # the roller's iron pin
+            f[(hub[0] + x, hub[1] + y)] = Tool("N")
+        arm(f, who, (fx + lean, fy + low), (hand[0] + 4, hand[1]), -1, far=True)
+        arm(f, who, (sx + lean, sy + low), hand, -1)
+        meta(f)["tool"] = hub
+        out.append((f, 120))
+    return out
+
+
+def kneel_east(who):
+    #        hand      handle's end  cup
+    held = [((33, 31), (31, 30), (59, 34)), ((31, 27), (30, 30), (49, 19)), ((30, 23), (40, 29), (25, 17)), ((31, 27), (30, 30), (49, 19))]
+    return _side(who, [(2, 6, held[0][0], (25, 35), (17, 38), 650), (1, 3, held[1][0], (22, 35), (17, 38), 180),
+                       (0, 0, held[2][0], (21, 33), (16, 38), 900), (1, 3, held[3][0], (22, 35), (17, 38), 180)],
+                 lambda f, i, hand: dipper(f, held[i][1], held[i][2]))
+
+
+def kneel_south(who):
+    out = []
+    #                       drop hand      elbow    cup
+    for drop, hand, el, cup, ms in ((3, (10, 41), (2, 36), (12, 50), 650), (1, (8, 32), (1, 35), (15, 34), 160),
+                                    (0, (7, 25), (1, 33), (15, 19), 900), (1, (8, 32), (1, 35), (15, 34), 160)):
+        f = {}
+        legs(f, who, "south", drop)
+        upper(f, who, "south", drop)
+        (lx, ly), (rx, ry) = SHOULDER[(who, "south")]
+        arm(f, who, (rx, ry + drop), (27, 40), el=(28, 32), dark=True)
+        dipper(f, hand, cup)
+        arm(f, who, (lx, ly + drop), hand, el=el)
+        out.append((f, ms))
+    return out
+
+
+def kneel_north(who):
+    """From behind, the arm reaches over the rim and comes back to the mouth."""
+    out = []
+    for drop, el, ms in ((3, (29, 35), 650), (1, (30, 34), 160), (0, (31, 31), 900), (1, (30, 34), 160)):
+        f = {}
+        meta(f)["tool"] = (20, 26)
+        legs(f, who, "north", drop)
+        upper(f, who, "north", drop)
+        (lx, ly), (rx, ry) = SHOULDER[(who, "north")]
+        arm(f, who, (lx, ly + drop), (4, 40), el=(3, 32))
+        back_arm(f, who, (rx, ry + drop), el, dark=True)
+        out.append((f, ms))
+    return out
+
+
+def reach_east(who):
+    return _side(who, [(0, 5, (34, 22), (25, 30), (17, 36), 420), (0, 3, (31, 28), (22, 34), (17, 36), 110),
+                       (0, 0, (25, 33), (18, 37), (16, 36), 320), (0, 3, (31, 28), (22, 34), (17, 36), 110)])
+
+
+def milk_east(who):
+    return _side(who, [("squat", 5, (32, 52), None, (34, 45), 170), ("squat", 5, (32, 49), None, (34, 48), 90),
+                       ("squat", 5, (32, 45), None, (34, 52), 170), ("squat", 5, (32, 49), None, (34, 48), 90)])
+
+
+# ---- hammering -----------------------------------------------------------------
+
+def _hammer(f, a, b):
+    meta(f)["tool"] = b
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    d = math.hypot(dx, dy)
+    ux, uy, nx, ny = dx / d, dy / d, -dy / d, dx / d
+    stick(f, a, b)
+
+    def at(u, n):
+        return (b[0] + ux * u + nx * n, b[1] + uy * u + ny * n)
+    poly(f, [at(-2.5, -4), at(2.5, -4), at(2.5, 6), at(-2.5, 6)], "metal")
+
+
+# Raised, coming down, the blow, half raised, a second blow, resting, lifted. The
+# blow is frame 2, where the client rings the anvil (SMITH_STRIKE_FRAME).
+BLOWS = [((24, 12), (14, 1)), ((29, 21), (36, 9)), ((30, 36), (41, 41)), ((28, 24), (30, 11)), ((30, 36), (41, 41)), ((28, 32), (39, 33)),
+         ((27, 20), (28, 7))]
+
+
+def smith_east(who):
+    def tool(f, i, hand):
+        # The far hand's tongs hold the hot iron on the anvil.
+        stick(f, (32, 37), (39, 43), "metal", 1)
+        for x in range(39, 46):
+            f[(x, 43)], f[(x, 44)] = Tool("g"), Tool("8")
+        _hammer(f, BLOWS[i][0], BLOWS[i][1])
+    iron = (31, 36)
+    return _side(who, [(0, -2, BLOWS[0][0], None, iron, 220), (1, 1, BLOWS[1][0], None, iron, 60), (2, 4, BLOWS[2][0], None, iron, 110),
+                       (0, 1, BLOWS[3][0], None, iron, 150), (2, 4, BLOWS[4][0], None, iron, 110), (1, 3, BLOWS[5][0], None, iron, 280),
+                       (0, 0, BLOWS[6][0], None, iron, 120)], tool)
+
+
+# ---- mowing --------------------------------------------------------------------
+
+def blade(f, heel, tip, bow):
+    """A scythe's blade: a thin crescent from heel to tip, bowed to one side."""
+    dx, dy = tip[0] - heel[0], tip[1] - heel[1]
+    d = math.hypot(dx, dy)
+    nx, ny = -dy / d * bow, dx / d * bow
+    pts = [(heel[0] + dx * t + nx * 4 * t * (1 - t) * 4, heel[1] + dy * t + ny * 4 * t * (1 - t) * 4) for t in (0, .25, .5, .75, 1)]
+    limb(f, pts, [2.4, 2.4, 2.2, 1.7, 0.8], "metal")
+
+
+def scythe_east(who):
+    out = []
+    #      top of the snath, heel, tip, lean, behind her
+    for top, heel, tip, lean, behind, ms in (((11, 23), (27, 62), (44, 67), -1, False, 200), ((17, 23), (38, 60), (53, 56), 2, False, 90),
+                                             ((22, 24), (40, 51), (47, 39), 4, True, 90), ((22, 24), (39, 49), (45, 37), 4, True, 260),
+                                             ((19, 22), (39, 50), (53, 45), 2, False, 130), ((14, 22), (34, 55), (50, 54), 0, False, 130)):
+        f = {}
+        meta(f)["tool"] = tip
+        if behind:
+            blade(f, heel, tip, 0.5)
+        legs(f, who, "east", 0)
+
+        def on(t):
+            return (top[0] + (heel[0] - top[0]) * t, top[1] + (heel[1] - top[1]) * t)
+        (sx, sy), (fx, fy) = SHOULDER[(who, "east")]
+        upper(f, who, "east", 0, lean)
+        stick(f, top, heel)
+        if not behind:
+            blade(f, heel, tip, -0.5)
+        arm(f, who, (fx + lean, fy), on(0.55), -1, far=True)
+        arm(f, who, (sx + lean, sy), on(0.28), -1)
+        out.append((f, ms))
+    return out
+
+
+def _mow(who, facing, frames):
+    out = []
+    for sway, top, heel, tip, bow, ms in frames:
+        f = {}
+        meta(f)["tool"] = tip
+
+        def on(t):
+            return (top[0] + (heel[0] - top[0]) * t, top[1] + (heel[1] - top[1]) * t)
+        tool = {}
+        blade(tool, heel, tip, bow)
+        stick(tool, top, heel)
+        if facing == "north":
+            f.update(tool)
+        legs(f, who, facing, 1)
+        upper(f, who, facing, 1, sway)
+        (lx, ly), (rx, ry) = SHOULDER[(who, facing)]
+        lx, rx = lx + sway, rx + sway
+        left = heel[0] < 15
+        a, b = (on(0.6), on(0.33)) if left else (on(0.33), on(0.6))
+        if facing == "south":
+            f.update(tool)
+            arm(f, who, (rx, ry + 1), b, el=(29, 33), dark=True)
+            arm(f, who, (lx, ly + 1), a, el=(2, 33))
+        else:
+            back_arm(f, who, (lx, ly + 1), (2 if left else 4, 35))
+            back_arm(f, who, (rx, ry + 1), (27 if left else 29, 35), dark=True)
+        out.append((f, ms))
+    return out
+
+
+def scythe_south(who):
+    return _mow(who, "south", [(-2, (19, 28), (-3, 58), (-11, 68), 0.4, 200), (-1, (18, 28), (7, 63), (21, 70), 0.4, 90),
+                               (2, (13, 28), (28, 63), (43, 63), 0.4, 90), (2, (13, 28), (31, 60), (46, 59), 0.4, 260),
+                               (1, (15, 27), (24, 58), (39, 60), 0.4, 130), (-1, (17, 27), (8, 58), (2, 70), 0.4, 130)])
+
+
+def scythe_north(who):
+    return _mow(who, "north", [(2, (12, 28), (34, 54), (43, 46), -0.4, 200), (1, (14, 28), (25, 50), (39, 46), -0.4, 90),
+                               (-2, (19, 28), (3, 50), (-11, 48), 0.4, 90), (-2, (19, 28), (-1, 52), (-16, 52), 0.4, 260),
+                               (-1, (17, 28), (8, 49), (-6, 46), 0.4, 130), (1, (15, 28), (24, 49), (36, 42), -0.4, 130)])
+
+
+def chop_north(who):
+    """From behind the swing is out of sight beyond the body: the elbows lift
+    and drop. (The client turns a chop to the north sideways, WorkAim.)"""
+    return _front(who, "north", [(0, (12, 22), (2, 28), 220), (0, (12, 26), (2, 30), 70), (4, (12, 44), (4, 39), 80), (3, (12, 43), (4, 38), 260),
+                                  (1, (12, 36), (4, 34), 130), (0, (12, 28), (2, 31), 130)])
+
+
+# ---- drinking from a mug --------------------------------------------------------
+
+def _mug_at(f, segs_, dx, dy):
+    for y, x, t in segs_:
+        for i, ch in enumerate(t):
+            f[(x + i + dx, y + dy)] = Tool(ch)
+
+
+def drink_half(who, facing):
+    """The mug halfway between the mouth and the chest."""
+    f = {}
+    if facing == "east":
+        legs(f, who, "east", idle=True)
+        upper(f, who, "east")
+        _mug_at(f, RS.MUG_E_LOW, 0, -4)
+        arm(f, who, SHOULDER[(who, "east")][0], (24, 23), el=(19, 31))
+    else:
+        legs(f, who, "south")
+        upper(f, who, "south")
+        (lx, ly), (rx, ry) = SHOULDER[(who, "south")]
+        arm(f, who, (rx, ry), (27, 37), el=(28, 31), dark=True)
+        _mug_at(f, RS.MUG_LOW, 0, -4)
+        arm(f, who, (lx, ly), (11, 25), el=(3, 32))
+    return f

@@ -1,26 +1,13 @@
-"""Hand-pixelled head pieces (LLM-1067): the skull with its face, the
-collar-length and cropped hair, and the coif. They are cut from the approved
-target (target/views.py: whole villagers drawn pixel by pixel at final size)
-and stamped on a pose's head joint in whole pixels, never shrunk, scaled or
-rotated. The rig still decides where the head is (the pose) and what is in
-front of it (rig.nearer_cover); only the pixels come from the target.
+"""Head pieces (LLM-1067): the skull with its face, the collar-length and cropped
+hair, and the coif, cut from the approved drawings (target/views.py).
 
-The target grids are 32x64 figures standing as the rig's idle figure does:
-grid (0, 0) is cell (48, 26), and the idle head joint is (64, 38) facing
-south and north, (65.2, 38) facing east. ORIGIN is a grid's top-left
-relative to the rounded head joint, so a piece follows the head in every
-frame (the walk's 1 px bob, a bow).
-
-Each target character becomes a placeholder colour of the layer's slot, so
-the dye system recolours the pieces like any painted layer: hair in the
-5-colour hair ramp, the coif in the 4-colour c4 ramp, the skull in the skin
-ramp plus the three head colours of rig.SWAP_SLOTS["skin"], the eyes in the
-fixed outline black and eye white.
+Each target character becomes a placeholder colour of the layer's slot, so the
+dye system recolours the pieces like any other layer: hair in the 5-colour hair
+ramp, the coif in the 4-colour c4 ramp, the skull in the skin ramp plus the three
+head colours of rig.py, the eyes in the fixed outline black and eye white.
 """
 import os
 import sys
-
-from PIL import Image
 
 import rig as R
 
@@ -28,7 +15,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "target"))
 import views as V  # noqa: E402
 
-ORIGIN = {"south": (-16, -12), "north": (-16, -12), "east": (-17, -12)}
 
 HAIR = "*LHho"                     # target hair, light to dark
 HAIR_MAP = dict(zip(HAIR, R.SLOTS["hair"]))
@@ -66,6 +52,31 @@ def _skull(facing):
             skin[(x, y)] = "l"
         else:
             skin[(x, y)] = "S"
+    if facing != "east":
+        bald = {1: (12, 19), 2: (10, 21), 3: (9, 22), 4: (8, 23), 5: (8, 23), 6: (7, 24)}
+    else:
+        bald = {1: (12, 19), 2: (10, 21), 3: (8, 22), 4: (7, 23), 5: (7, 24), 6: (6, 24), 7: (6, 24)}
+    for y, (a, b) in bald.items():                           # a full round crown, not an egg's
+        for x in range(a, b + 1):
+            top = x < bald.get(y - 1, (99, -1))[0] or x > bald.get(y - 1, (99, -1))[1]
+            skin[(x, y)] = "k" if x in (a, b) or top else "l" if x < a + 2 or y == 2 or ((x - 12) / 3.2) ** 2 + ((y - 4.6) / 1.6) ** 2 < 1 else "S"
+        for x in [q for q, r in list(skin) if r == y and not a <= q <= b]:
+            del skin[(x, y)]
+    if facing == "east":
+        for y in range(15, 18):                              # no seam down from the ear ...
+            skin[(14, y)] = "s" if y == 17 else "S"
+        for x in range(9, 15):                               # ... and the nape runs on into the neck
+            skin[(x, 18)] = "k" if x < 12 else "s"
+        for y, x0 in ((19, 12), (20, 13)):
+            for x in range(x0, 18):
+                skin[(x, y)] = "k" if x == x0 else "s"
+        skin[(15, 10)] = skin[(16, 10)] = "k"                # the top of the ear, which short hair hides
+        skin[(6, 8)], skin[(7, 8)], skin[(15, 18)] = "k", "l", "s"
+        for q in ((24, 8), (25, 9)):                         # the brow, upright over the eye
+            skin[q] = "k"
+    else:
+        for x in range(13, 18) if facing == "north" else ():  # the nape's hollow
+            skin[(x, 18)] = "s"
     return [(x, y, ch) for (x, y), ch in sorted(skin.items(), key=lambda kv: (kv[0][1], kv[0][0]))]
 
 
@@ -76,6 +87,7 @@ PIECES = {
     "hair_cropped": {f: _pick(_grid("MAN_CROP", f), HAIR, 20) for f in FACINGS},
     "coif": {f: _pick(_grid("WOMAN", f), "1234", 20) for f in FACINGS},
 }
+PIECES["hair_cropped"]["east"] += [(14, y, "o") for y in (15, 16, 17)]
 COLOURS = {"skull": SKIN_MAP, "hair": HAIR_MAP, "hair_cropped": HAIR_MAP, "coif": COIF_MAP}
 
 # Facing south the eyes are rows 12-15 of the grid; asleep (doze) they shut
@@ -83,68 +95,3 @@ COLOURS = {"skull": SKIN_MAP, "hair": HAIR_MAP, "hair_cropped": HAIR_MAP, "coif"
 LID_ROW = 14
 
 
-def _small(mask):
-    """A paint-scale mask brought to art px: covered where most of the pixel is."""
-    m = mask.resize((R.CELL, R.CELL), Image.BOX)
-    return m.point(lambda v: 255 if v > 127 else 0)
-
-
-def head_cover(pose):
-    """Art-px mask of what is nearer the viewer than the head (a raised hand,
-    a mug): the pieces are cut there, as painted layers are."""
-    return _small(R.nearer_cover(pose, "head")).load()
-
-
-def stamp(img, pose, piece, cover=None):
-    """Stamp piece on img at pose's head joint, cut by cover."""
-    hx, hy = round(pose.j["head"][0]), round(pose.j["head"][1])
-    ox, oy = ORIGIN[pose.facing]
-    colours = COLOURS[piece]
-    shut = piece == "skull" and pose.extra.get("eyes") == "shut"
-    px = img.load()
-    for x, y, ch in PIECES[piece][pose.facing]:
-        if shut and ch in "ew":
-            ch = "k" if y == LID_ROW else "S"
-        cx, cy = hx + ox + x, hy + oy + y
-        if not (0 <= cx < R.CELL and 0 <= cy < R.CELL):
-            continue
-        if cover is not None and cover[cx, cy]:
-            continue
-        px[cx, cy] = colours[ch] + (255,)
-    return img
-
-
-def layer(piece):
-    """A layer function (pose -> image) drawing one head piece alone."""
-    def draw(pose):
-        # Not cut by a raised arm, as the painted hair and coif never were:
-        # the curved figure's arms sit nearer in, so a cut would need a second
-        # sheet, and the engine shares these layers between the figures
-        # (salemSharedLayers).
-        img = Image.new("RGBA", (R.CELL, R.CELL), (0, 0, 0, 0))
-        return stamp(img, pose, piece)
-    draw.__name__ = piece
-    return draw
-
-
-def replace_head(img, pose):
-    """The painted body layer with its head swapped for the skull: the painted
-    head (and its outline ring) is cleared, then the skull is stamped. What is
-    nearer than the head stays painted, so a hand in front of the face keeps
-    its place."""
-    cover = head_cover(pose)
-    old = _small(R.part_shape(pose, "head", 1.5)).load()
-    # part_shape's inflate leaves the side view's nose its own size, so its
-    # outline is cleared by a grown mask, in front of the face only (the same
-    # growth under the chin would cut the neck).
-    nose = _small(R.grow(R.part_shape(pose, "head"), 2)).load()
-    face = pose.j["head"][0] + 7 if pose.facing == "east" else R.CELL
-    neck = _small(R.part_shape(pose, "neck", 0.0)).load()
-    hy = round(pose.j["head"][1])
-    px = img.load()
-    for y in range(R.CELL):
-        for x in range(R.CELL):
-            # Keep the neck below the chin; the skull carries its own chin.
-            if (old[x, y] or (x > face and y < hy + 7 and nose[x, y])) and not cover[x, y] and not (neck[x, y] and y > hy + 8):
-                px[x, y] = (0, 0, 0, 0)
-    return stamp(img, pose, "skull", cover)

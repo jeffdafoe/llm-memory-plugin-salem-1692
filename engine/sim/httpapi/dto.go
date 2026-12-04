@@ -270,6 +270,13 @@ type AgentDTO struct {
 	// frame carries, so a client loading mid-pitch faces the player right.
 	SourceActivityBeat   string             `json:"source_activity_beat,omitempty"`
 	SourceActivityTarget *campTargetWireDTO `json:"source_activity_target,omitempty"`
+
+	// WorkClothes and ClothesWear are how the actor's clothes look (LLM-1067): the
+	// trade whose working things they have on ("tavern", "smithy"...), and 0 sound,
+	// 1 worn, 2 threadbare. Both omitted at zero. Live changes ride
+	// npc_appearance_changed.
+	WorkClothes string `json:"work_clothes,omitempty"`
+	ClothesWear int    `json:"clothes_wear,omitempty"`
 }
 
 // LivestockDTO is what a milking animal gives and what she is fed.

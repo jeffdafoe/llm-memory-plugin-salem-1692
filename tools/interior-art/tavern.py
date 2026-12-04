@@ -636,11 +636,6 @@ def round_table(room, x, y, w, h, rnd):
     room.rect(x + 17.0, y + 12.4, x + 18.0, y + 12.9, ramp(C.SOOT, 0.3))
 
 
-def _chair(back_left):
-    # The kit's chair, its finial 4 px below the rect's top as the pack's was.
-    return lambda room, x, y, w, h, rnd: C.ladder_chair(room, x, y + 4, w, h - 4, back_left=back_left)
-
-
 # ---------------------------------------------------------------- the hall
 
 def plank_door(room, x, y, w, h, rnd):
@@ -1010,9 +1005,7 @@ def plank_bed(room, x, y, w, h, rnd):
     for k in range(6):
         sx = x + inset_head + rnd.uniform(0, w - 2 * inset_head)
         room.line([(sx, head_bot - 0.6), (sx + rnd.uniform(-1.2, 1.2), head_bot - 2.0)], ramp(C.STRAW, 0.8), 0.3)
-    room.ellipse(x + 8, head_bot - 0.6, x + w - 9, head_bot + 4.6, ramp(C.LINEN, 0.44))
-    room.ellipse(x + 9.5, head_bot - 0.1, x + w - 13, head_bot + 2.4, ramp(C.LINEN, 0.66))
-    room.ellipse(x + 9, head_bot + 3.4, x + w - 10, head_bot + 4.6, ramp(C.LINEN, 0.24))
+    C.pillow(room, x + w / 2, y + 4, C.LINEN, -0.2)
     room.rect(x + inset_head - 0.2, y + 12, x + w - inset_head + 0.2, y + 13.2, ramp(DINGY, 0.66))
     room.rect(x + inset_head - 0.2, y + 12.8, x + w - inset_head + 0.2, y + 13.4, ramp(DINGY, 0.3))
     room.rect(x + 0.5, foot_top, x + w - 0.5, foot_top + 1.0, ramp(C.OAK, 0.8))
@@ -1113,15 +1106,7 @@ def store(room, x, y, w, h, rnd):
     barrel(room, x + 1, y + 26, w - 2, h - 27)
 
 
-def stool(room, x, y, w, h, rnd):
-    """A three-legged stool: a thick round seat, splayed legs, a stretcher."""
-    room.line([(x + 2.5, y + 4), (x + 0.8, y + h - 0.6)], ramp(C.OAK, 0.4), 1.1)
-    room.line([(x + w - 2.5, y + 4), (x + w - 0.8, y + h - 0.6)], ramp(C.OAK, 0.3), 1.1)
-    room.line([(x + w / 2, y + 4), (x + w / 2 + 0.4, y + h - 2.0)], ramp(C.OAK, 0.22), 1.0)
-    room.rect(x + 2.0, y + h - 6, x + w - 2.0, y + h - 5.2, ramp(C.OAK, 0.3))
-    room.ellipse(x, y + 2.2, x + w, y + 6.4, ramp(C.OAK, 0.3))
-    room.ellipse(x, y + 1.4, x + w, y + 5.4, ramp(C.OAK, 0.66))
-    room.ellipse(x + 1.4, y + 1.8, x + w * 0.6, y + 3.6, ramp(C.OAK, 0.84))
+
 
 
 def bucket(room, x, y, w, h, rnd):
@@ -1165,10 +1150,8 @@ ROOMS = {
         "sheets": ("tavern_common", "tavern_pieces", None),
         "size": (128, 112),
         "pieces": [
-            ((82, 50, 48, 30, 79), _BAR),
+            ((82, 50, 48, 30, 77), _BAR),
             ((82, 80, 48, 30, 99), _BAR),
-            ((8, 70, 14, 32, 95), _chair(True)),
-            ((50, 70, 13, 32, 95), _chair(False)),
             ((22, 72, 28, 32, 96), _paint(round_table)),
         ],
         "covers": {},
@@ -1194,7 +1177,6 @@ ROOMS = {
             ((16, 88, 32, 32, 119), _paint(crates)),
             ((48, 25, 16, 45, 69), _paint(nightstand)),
             ((96, 30, 16, 50, 79), _paint(store)),
-            ((81, 91, 14, 16, 101), _paint(stool)),
             ((3, 100, 13, 16, 115), _paint(bucket)),
         ],
         "covers": {"bed": (16, 56, 32, 32)},

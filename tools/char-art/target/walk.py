@@ -23,7 +23,7 @@ def blank():
 
 
 def put(g, y, x, s, shade=False):
-    if not 0 <= y < 64:
+    if not 0 <= y < len(g):
         return
     for i, ch in enumerate(s):
         if ch != "." and 0 <= x + i < 32:

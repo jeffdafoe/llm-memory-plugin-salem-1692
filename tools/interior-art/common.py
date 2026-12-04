@@ -720,6 +720,17 @@ def coverlet(room, x0, y0, x1, y1, cols, rnd, pattern="check"):
     room.rect(x1 - 0.8, y0, x1, y1, ramp(cols, 0.2))
 
 
+def pillow(room, cx, y, cols, tone=0.0):
+    """A fat pillow 21 px wide and 8.5 deep, propped on the headboard, for a
+    whole sleeper's head: a dark edge, a lit top, the hollow the head leaves."""
+    def slab(x0, y0, x1, y1, r, t):
+        room.d.rounded_rectangle(((cx + x0) * S, (y + y0) * S, (cx + x1) * S, (y + y1) * S), radius=int(r * S), fill=ramp(cols, t + tone))
+    slab(-10.5, 0, 10.5, 8.5, 3.2, 0.2)
+    slab(-10, 0.5, 10, 8.0, 2.8, 0.72)
+    slab(-9, 1.0, 6.5, 4.5, 2.0, 0.97)
+    slab(-6, 3.0, 6, 7.0, 2.0, 0.6)
+
+
 def rope_bed(room, x, y, w, h, cover, rnd, pattern="check"):
     """A joined oak bed in the rooms' view, head to the back wall, seen from
     above at a slant: the tall panelled headboard against the wall; the
@@ -796,11 +807,7 @@ def rope_bed(room, x, y, w, h, cover, rnd, pattern="check"):
 
     # The pillow and bolster on the mattress's head end, linen, seen from
     # above: lit tops, a shadow along their foot side.
-    room.d.rounded_rectangle(((x + inset_head + 0.2) * S, (head_bot - 0.8) * S, (x + w - inset_head - 0.2) * S,
-                              (head_bot + 2.6) * S), radius=int(1.7 * S), fill=ramp(LINEN, 0.55))
-    room.ellipse(x + 7.5, head_bot - 0.4, x + w - 7.5, head_bot + 5.0, ramp(LINEN, 0.78))
-    room.ellipse(x + 9, head_bot + 0.1, x + w - 11, head_bot + 2.2, ramp(LINEN, 0.97))
-    room.ellipse(x + 9, head_bot + 3.6, x + w - 9, head_bot + 5.0, ramp(LINEN, 0.42))
+    pillow(room, x + w / 2, y + 4, LINEN)
     # The sheet turned down over the coverlet's top edge.
     room.rect(x + inset_head - 0.2, y + 12, x + w - inset_head + 0.2, y + 14, ramp(LINEN, 0.88))
     room.rect(x + inset_head - 0.2, y + 13.4, x + w - inset_head + 0.2, y + 14, ramp(LINEN, 0.48))
@@ -863,37 +870,6 @@ def trestle_table(room, x, y, w, h, rnd=None, things=True):
         room.ellipse(jx - 2.2, y + 1.0, jx + 2.2, y + 7.0, ramp(REDWARE, 0.5))
         room.ellipse(jx - 1.6, y + 1.4, jx - 0.2, y + 4.0, ramp(REDWARE, 0.85))
         room.rect(jx - 1.1, y + 0.2, jx + 1.1, y + 1.4, ramp(REDWARE, 0.42))
-
-
-def ladder_chair(room, x, y, w, h, back_left=True):
-    """A ladder-back chair seen from the side at a slant: the tall back posts
-    with three arched slats on the back side (left when back_left), the rush
-    seat across, the turned legs and stretchers. A sitter sits on the seat in
-    front of the back."""
-    seat_y = y + h * 0.55
-    bx = x + 1 if back_left else x + w - 3
-    room.rect(bx - 0.4, y + 1.4, bx + 2.4, y + h - 1, ramp(OAK, 0.32))
-    room.rect(bx - 0.4, y + 1.4, bx + 0.8, y + h - 1, ramp(OAK, 0.66))
-    room.ellipse(bx - 0.5, y, bx + 2.5, y + 2.6, ramp(OAK, 0.8))
-    room.ellipse(bx - 0.1, y + 0.3, bx + 1.1, y + 1.3, ramp(OAK, 0.98))
-    for sy in (y + 4, y + 7, y + 10):
-        sl0, sl1 = max(x, bx - 1.3), min(x + w, bx + 3.3)
-        room.rect(sl0, sy, sl1, sy + 1.9, ramp(OAK, 0.74))
-        room.rect(sl0, sy, sl1, sy + 0.5, ramp(OAK, 0.95))
-        room.rect(sl0, sy + 1.4, sl1, sy + 1.9, ramp(OAK, 0.28))
-    sx0, sx1 = (bx + 2, x + w - 0.4) if back_left else (x + 0.4, bx)
-    room.rect(sx0, seat_y - 3.2, sx1, seat_y + 0.5, ramp(STRAW, 0.6))
-    for k in range(int((sx1 - sx0) * 2)):
-        room.rect(sx0 + k * 0.5, seat_y - 3.2, sx0 + k * 0.5 + 0.25, seat_y + 0.5, ramp(STRAW, 0.32 if k % 2 else 0.75))
-    room.rect(sx0, seat_y - 3.2, sx1, seat_y - 2.6, ramp(STRAW, 0.92))
-    room.rect(sx0, seat_y + 0.5, sx1, seat_y + 2.0, ramp(OAK, 0.56))
-    room.rect(sx0, seat_y + 1.5, sx1, seat_y + 2.0, ramp(OAK, 0.24))
-    fx = sx1 - 1.8 if back_left else sx0
-    room.rect(fx, seat_y + 2.0, fx + 1.8, y + h - 1, ramp(OAK, 0.46))
-    room.rect(fx, seat_y + 2.0, fx + 0.6, y + h - 1, ramp(OAK, 0.74))
-    for ty in (seat_y + 4.5, seat_y + 7.0):
-        room.rect(fx - 0.2, ty, fx + 2.0, ty + 0.6, ramp(OAK, 0.3))
-    room.rect(min(fx, bx), y + h - 4.6, max(fx, bx) + 2, y + h - 3.6, ramp(OAK, 0.38))
 
 
 def blanket_chest(room, x, y, w, h):

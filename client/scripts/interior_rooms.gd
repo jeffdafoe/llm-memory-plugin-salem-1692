@@ -22,12 +22,26 @@ class_name InteriorRooms
 ## furniture is `pieces` (LLM-767): each a rect {x, y, w, h} of `pieces_sheet`,
 ## which holds every piece where it stands in the room, drawn among the people
 ## and sorted by its `sort_y` — whoever's feet are above that line is drawn
-## behind the piece, anyone below it in front. A seat's furniture sorts just
-## above its sitter's feet, so they sit on it. `anims` are strips of `frames`
+## behind the piece, anyone below it in front. `seats` are the chairs: each a
+## SEATS kind where its sitter's feet are (a plan's seat station; the bench its
+## middle), `west` mirrored. `anims` are strips of `frames`
 ## equal frames side by side, top-left at x/y, played at `fps`; with a
 ## `sort_y` they sort like a piece, without one they are part of the wall.
 ## `bar` is where a sale is set down (the good's bottom middle) and `reach`
 ## where the keeper steps to set it there.
+
+## The seats (LLM-1067, tools/interior-art/seats.py), each in two pictures of
+## SEATS_SHEET: what is behind its sitter, at `rect`, and right of it what is in
+## front of them. `offset` is the pictures' top-left from the sitter's feet. All
+## in the sheet's pixels, SEATS_DENSITY to a room pixel.
+const SEATS_SHEET := "res://assets/interiors/seats.png"
+const SEATS_DENSITY := 2
+const SEATS := {
+    "ladder": {"rect": Rect2(0, 0, 40, 72), "offset": Vector2(-20, -62)},
+    "great": {"rect": Rect2(80, 0, 40, 72), "offset": Vector2(-20, -62)},
+    "stool": {"rect": Rect2(160, 0, 40, 72), "offset": Vector2(-20, -62)},
+    "bench": {"rect": Rect2(0, 72, 96, 30), "offset": Vector2(-48, -16)},
+}
 
 const ROOMS := {
     # The Tavern ("Black House (Medium)", footprint 8 x 7 tiles). The keeper
@@ -46,14 +60,16 @@ const ROOMS := {
         "bar": {"x": 90, "y": 94},
         "reach": {"x": 102, "y": 80},
         "pieces": [
-            {"x": 82, "y": 50, "w": 48, "h": 30, "sort_y": 79},
+            {"x": 82, "y": 50, "w": 48, "h": 30, "sort_y": 77},
             {"x": 82, "y": 80, "w": 48, "h": 30, "sort_y": 99},
-            {"x": 8, "y": 70, "w": 14, "h": 32, "sort_y": 95},
-            {"x": 50, "y": 70, "w": 13, "h": 32, "sort_y": 95},
             {"x": 22, "y": 72, "w": 28, "h": 32, "sort_y": 96},
         ],
         "anims": [
             {"sheet": "res://assets/interiors/tavern_fire.png", "frames": 4, "fps": 8.0, "x": 40, "y": 46},
+        ],
+        "seats": [
+            {"kind": "ladder", "x": 16, "y": 98},
+            {"kind": "ladder", "x": 56, "y": 98, "west": true},
         ],
     },
     # The Inn ("Blue House (Medium)", footprint 8 x 7 tiles): an entry hall.
@@ -73,19 +89,19 @@ const ROOMS := {
         "pieces": [
             # The desk; the keeper stands behind it.
             {"x": 20, "y": 54, "w": 48, "h": 36, "sort_y": 89},
-            # Table and bench: the bench sitters sort in front of both. The
-            # table stops where the bench begins (rects are disjoint: the
-            # window cuts each piece from its own pixels).
-            {"x": 74, "y": 74, "w": 48, "h": 24, "sort_y": 104},
-            {"x": 74, "y": 98, "w": 48, "h": 14, "sort_y": 109},
-            # The great chair, clear of the desk, and the work basket below it.
-            {"x": 0, "y": 78, "w": 20, "h": 32, "sort_y": 101},
+            # The table the bench stands at.
+            {"x": 74, "y": 74, "w": 48, "h": 24, "sort_y": 103},
+            # The work basket.
             {"x": 26, "y": 90, "w": 16, "h": 22, "sort_y": 111},
         ],
         "anims": [
             {"sheet": "res://assets/interiors/inn_fire.png", "frames": 4, "fps": 8.0, "x": 96, "y": 38},
             {"sheet": "res://assets/interiors/inn_pot.png", "frames": 4, "fps": 5.0, "x": 66, "y": 50, "sort_y": 81},
             {"sheet": "res://assets/interiors/inn_candle.png", "frames": 4, "fps": 6.0, "x": 24, "y": 44, "sort_y": 90},
+        ],
+        "seats": [
+            {"kind": "great", "x": 14, "y": 102},
+            {"kind": "bench", "x": 98, "y": 105},
         ],
     },
     # Homes (LLM-782): one room per house type, keyed by the plan's `art` — every
@@ -103,7 +119,6 @@ const ROOMS := {
             {"x": 80, "y": 44, "w": 32, "h": 44, "sort_y": 71},
             {"x": 0, "y": 62, "w": 32, "h": 48, "sort_y": 88},
             {"x": 48, "y": 70, "w": 32, "h": 25, "sort_y": 88},
-            {"x": 32, "y": 68, "w": 14, "h": 27, "sort_y": 89},
             {"x": 80, "y": 96, "w": 32, "h": 16, "sort_y": 111},
         ],
         "covers": {
@@ -112,6 +127,9 @@ const ROOMS := {
         },
         "anims": [
             {"sheet": "res://assets/interiors/home_fire.png", "frames": 4, "fps": 8.0, "x": 12, "y": 36},
+        ],
+        "seats": [
+            {"kind": "ladder", "x": 40, "y": 92},
         ],
     },
     "home_red_small": {
@@ -124,7 +142,6 @@ const ROOMS := {
             {"x": 64, "y": 62, "w": 32, "h": 44, "sort_y": 89},
             {"x": 0, "y": 60, "w": 32, "h": 48, "sort_y": 86},
             {"x": 0, "y": 114, "w": 29, "h": 25, "sort_y": 132},
-            {"x": 29, "y": 112, "w": 14, "h": 27, "sort_y": 133},
             {"x": 64, "y": 112, "w": 32, "h": 10, "sort_y": 127},
             {"x": 68, "y": 122, "w": 12, "h": 17, "sort_y": 139},
             {"x": 80, "y": 122, "w": 16, "h": 21, "sort_y": 143},
@@ -135,6 +152,9 @@ const ROOMS := {
         },
         "anims": [
             {"sheet": "res://assets/interiors/home_fire.png", "frames": 4, "fps": 8.0, "x": 12, "y": 36},
+        ],
+        "seats": [
+            {"kind": "ladder", "x": 36, "y": 136, "west": true},
         ],
     },
     # Painted (LLM-969): tools/interior-art/homes.py, at twice the room's
@@ -148,8 +168,6 @@ const ROOMS := {
             {"x": 80, "y": 44, "w": 32, "h": 44, "sort_y": 71},
             {"x": 80, "y": 98, "w": 32, "h": 44, "sort_y": 125},
             {"x": 32, "y": 70, "w": 29, "h": 25, "sort_y": 88},
-            {"x": 16, "y": 68, "w": 14, "h": 27, "sort_y": 89},
-            {"x": 61, "y": 68, "w": 14, "h": 27, "sort_y": 89},
             {"x": 0, "y": 96, "w": 16, "h": 48, "sort_y": 143},
             {"x": 16, "y": 128, "w": 32, "h": 16, "sort_y": 143},
         ],
@@ -159,6 +177,10 @@ const ROOMS := {
         },
         "anims": [
             {"sheet": "res://assets/interiors/home_fire.png", "frames": 4, "fps": 8.0, "x": 12, "y": 36},
+        ],
+        "seats": [
+            {"kind": "ladder", "x": 24, "y": 92},
+            {"kind": "ladder", "x": 68, "y": 92, "west": true},
         ],
     },
     "home_blue_tiny": {
@@ -170,8 +192,6 @@ const ROOMS := {
             {"x": 80, "y": 44, "w": 32, "h": 44, "sort_y": 71},
             {"x": 80, "y": 98, "w": 32, "h": 44, "sort_y": 125},
             {"x": 32, "y": 70, "w": 29, "h": 25, "sort_y": 88},
-            {"x": 16, "y": 68, "w": 14, "h": 27, "sort_y": 89},
-            {"x": 61, "y": 68, "w": 14, "h": 27, "sort_y": 89},
             {"x": 0, "y": 96, "w": 16, "h": 48, "sort_y": 143},
             {"x": 16, "y": 128, "w": 32, "h": 16, "sort_y": 143},
         ],
@@ -181,6 +201,10 @@ const ROOMS := {
         },
         "anims": [
             {"sheet": "res://assets/interiors/home_fire.png", "frames": 4, "fps": 8.0, "x": 12, "y": 36},
+        ],
+        "seats": [
+            {"kind": "ladder", "x": 24, "y": 92},
+            {"kind": "ladder", "x": 68, "y": 92, "west": true},
         ],
     },
     # The Inn upstairs (LLM-801), keyed by the room plans' `art`. The hall is
@@ -214,11 +238,13 @@ const ROOMS := {
             {"x": 16, "y": 102, "w": 32, "h": 16, "sort_y": 117},
             {"x": 48, "y": 32, "w": 16, "h": 36, "sort_y": 67},
             {"x": 96, "y": 24, "w": 16, "h": 48, "sort_y": 71},
-            {"x": 81, "y": 80, "w": 14, "h": 27, "sort_y": 101},
         ],
         "covers": {
             "bed": {"x": 16, "y": 56, "w": 32, "h": 32},
         },
+        "seats": [
+            {"kind": "ladder", "x": 88, "y": 104, "west": true},
+        ],
     },
     # The Tavern upstairs (LLM-807): the Inn's plans in the Tavern's stone and
     # logs, the stairs straight down from the gap, and a shabbier guest room.
@@ -245,12 +271,14 @@ const ROOMS := {
             {"x": 16, "y": 88, "w": 32, "h": 32, "sort_y": 119},
             {"x": 48, "y": 25, "w": 16, "h": 45, "sort_y": 69},
             {"x": 96, "y": 30, "w": 16, "h": 50, "sort_y": 79},
-            {"x": 81, "y": 91, "w": 14, "h": 16, "sort_y": 101},
             {"x": 3, "y": 100, "w": 13, "h": 16, "sort_y": 115},
         ],
         "covers": {
             "bed": {"x": 16, "y": 56, "w": 32, "h": 32},
         },
+        "seats": [
+            {"kind": "stool", "x": 88, "y": 104, "west": true},
+        ],
     },
     "home_blue_small": {
         "sheet": "res://assets/interiors/home_blue_small_common.png",
@@ -262,8 +290,6 @@ const ROOMS := {
             {"x": 80, "y": 60, "w": 32, "h": 44, "sort_y": 87},
             {"x": 80, "y": 114, "w": 32, "h": 44, "sort_y": 141},
             {"x": 32, "y": 86, "w": 29, "h": 25, "sort_y": 104},
-            {"x": 16, "y": 84, "w": 14, "h": 27, "sort_y": 105},
-            {"x": 61, "y": 84, "w": 14, "h": 27, "sort_y": 105},
             {"x": 0, "y": 112, "w": 16, "h": 48, "sort_y": 159},
             {"x": 16, "y": 144, "w": 32, "h": 16, "sort_y": 159},
         ],
@@ -273,6 +299,10 @@ const ROOMS := {
         },
         "anims": [
             {"sheet": "res://assets/interiors/home_fire.png", "frames": 4, "fps": 8.0, "x": 12, "y": 36},
+        ],
+        "seats": [
+            {"kind": "ladder", "x": 24, "y": 108},
+            {"kind": "ladder", "x": 68, "y": 108, "west": true},
         ],
     },
     # The player's tent (LLM-798): the Traveler's Camp interior, the bedroll

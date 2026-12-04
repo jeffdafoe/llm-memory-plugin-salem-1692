@@ -28,6 +28,7 @@ const TESTS := [
     "_test_missing_goods",
     "_test_without_locked",
     "_test_preview_sprite_is_the_salem_rig",
+    "_test_beards",
 ]
 
 const ROOT := "res://assets/characters/layers/"
@@ -327,4 +328,27 @@ func _test_preview_sprite_is_the_salem_rig() -> void:
     _check("preview — drawn on our rig", [sprite["rig"], sprite["frame_width"], sprite["frame_height"]],
         [SalemRig.RIG, SalemRig.CELL_SIZE, SalemRig.CELL_SIZE])
     _check("preview — FarmerDoll takes it as a rig sprite", FarmerDoll.is_rig_sprite(sprite), true)
+    _done()
+
+
+## LLM-1067: a random beard goes with the hair, on the straight figure only, and a
+## bearded, balding villager reads back whole, so dressing them keeps both.
+func _test_beards() -> void:
+    var wardrobe: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/wardrobe.json"))
+    var rng := RandomNumberGenerator.new()
+    rng.seed = 1067
+    var seen := 0
+    var wrong := 0
+    for i in 400:
+        var picks := FarmerOutfit.random_picks(wardrobe, rng)
+        if not picks["items"].has("beard"):
+            continue
+        seen += 1
+        var hair: Dictionary = picks["items"].get("hair", {})
+        if picks["figure"] == FarmerOutfit.CURVED or (not hair.is_empty() and hair["ramps"] != picks["items"]["beard"]["ramps"]):
+            wrong += 1
+    _check("beards seen, none out of place", [seen > 10, wrong], [true, 0])
+    var joseph := [{"sheet": ROOT + "body.png", "ramps": {"skin": 3}}, {"sheet": ROOT + "beard.png", "ramps": {"hair": 58}},
+        {"sheet": ROOT + "hair_balding.png", "ramps": {"hair": 58}}]
+    _check("read back and saved the same", FarmerOutfit.compose(wardrobe, FarmerOutfit.decompose(wardrobe, joseph)), joseph)
     _done()

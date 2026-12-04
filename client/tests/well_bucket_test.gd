@@ -2,7 +2,7 @@ extends SceneTree
 
 ## Headless harness for the well's shared bucket (well_bucket.gd) and the
 ## drinkers world.gd counts at it: the first drinker hauls the bucket up and
-## then kneels, later drinkers kneel, the bucket stays up while anyone drinks
+## then drinks, later drinkers drink, the bucket stays up while anyone drinks
 ## and goes down after the last one.
 ##
 ## Run headless (CI and local):
@@ -22,6 +22,7 @@ const TESTS := [
     "_test_check_drinkers",
     "_test_world_shared_bucket",
     "_test_world_removed_drinker",
+    "_test_world_cranks",
 ]
 
 const BODY := "/tilesets/mana-seed/farmer/sheets/01body/fbas_01body_human_00.png"
@@ -161,17 +162,15 @@ func _test_bucket_places() -> void:
     var art: Sprite2D = well.get_child(0)
     _check("mouth place in the well's coordinates", bucket._at(WellBucket.MOUTH), art.position + WellBucket.MOUTH)
     well.position = Vector2(100, 200)
-    _check("lip where the well is placed", WellBucket.lip_rect(well),
-        Rect2(Vector2(100, 200) + art.position + WellBucket.LIP.position, WellBucket.LIP.size))
-    # The painted well's places land where the pack well's did (its 48x80 art
-    # at 2x, the mouth at (16, 40) and the lip (14, 38) 20x18 in its pixels),
-    # so a drinker kneels and the pail hangs on the same world spots.
-    _check("mouth on the pack well's world spot", art.position + WellBucket.MOUTH, Vector2(-48, -136) + Vector2(16, 40) * 2.0)
-    _check("lip on the pack well's world spot", Rect2(art.position + WellBucket.LIP.position, WellBucket.LIP.size),
-        Rect2(Vector2(-48, -136) + Vector2(14, 38) * 2.0, Vector2(20, 18) * 2.0))
+    var at: Vector2 = well.position
+    _check("its first place: beside it, turned to it", WellBucket.place(well, 0), {"at": at + Vector2(47, -7), "facing": "west"})
+    _check("from the right: the place on the right", WellBucket.free_place(well, at + Vector2(64, 0), []), 0)
+    _check("from the left: the one on the left", WellBucket.free_place(well, at + Vector2(-64, 0), []), 1)
+    _check("a place taken is not given again", WellBucket.free_place(well, at + Vector2(64, 0), [0]), 1)
+    _check("both taken: none", WellBucket.free_place(well, at, [0, 1]), -1)
     var bare := Node2D.new()
     root.add_child(bare)
-    _check("no art: no lip", WellBucket.lip_rect(bare), Rect2())
+    _check("no art yet: its places stand about it all the same", WellBucket.place(bare, 0)["at"], Vector2(47, -7))
     _check("no art: no bucket", WellBucket.of(bare, func() -> int: return 1), null)
     bare.free()
     var off := _well()
@@ -256,22 +255,22 @@ func _test_world_shared_bucket() -> void:
     _check("first drinker brings the bucket", bucket != null, true)
     _check("its sheet: the packed pail", bucket.texture != null and bucket.texture == WellBucket.PAIL, true)
     _check("coming up", bucket.state, WellBucket.State.RISING)
-    _check("first drinker hauls", doll_a.animation, &"north_pull")
-    _check("faces the well", a.get_meta("facing"), "north")
+    _check("first drinker hauls, beside the well", doll_a.animation, &"west_pull")
+    _check("faces the well", a.get_meta("facing"), "west")
     _check("counted at the well", _world._well_drinkers("w1"), 1)
 
     _drink(b, "w1")
-    _check("second drinker kneels, no haul", doll_b.animation, &"north_kneel")
+    _check("second drinker drinks, no haul, on the other side", doll_b.animation, &"east_kneel")
     _check("two at the well", _world._well_drinkers("w1"), 2)
 
-    # The haul is over: the hauler kneels too.
+    # The haul is over: the hauler drinks too.
     a.set_meta("well_haul_until_ms", 0)
     _world._apply_activity_animation(a)
-    _check("hauler kneels after the haul", doll_a.animation, &"north_kneel")
+    _check("hauler drinks after the haul", doll_a.animation, &"west_kneel")
     _finish(bucket)
 
     _stop(a)
-    _check("first done: back to idle", doll_a.animation, &"north_idle")
+    _check("first done: back to idle", doll_a.animation, &"west_idle")
     _check("one still drinking: bucket stays up", bucket.state, WellBucket.State.UP)
     _stop(b)
     _check("last done: bucket goes down", bucket.state, WellBucket.State.SINKING)
@@ -279,7 +278,7 @@ func _test_world_shared_bucket() -> void:
 
     # The next drinker hauls it up again.
     _drink(b, "w1")
-    _check("bucket down: the next drinker hauls", doll_b.animation, &"north_pull")
+    _check("bucket down: the next drinker hauls", doll_b.animation, &"west_pull")
     _stop(b)
 
     # Eating, or a harvest at the well (carrying water off), brings no bucket up.
@@ -310,5 +309,49 @@ func _test_world_removed_drinker() -> void:
     _world.remove_npc_by_id("a")
     _check("the only drinker removed: bucket goes down", bucket.state, WellBucket.State.SINKING)
     _world.placed_objects.erase("w1")
+    well.free()
+    _done()
+
+
+## A villager whose sprite can turns the crank beside the roller, from whichever
+## side they came, then steps in and drinks.
+func _test_world_cranks() -> void:
+    var well := _well()
+    var art: Sprite2D = well.get_child(0)
+    var whole := AtlasTexture.new()
+    whole.atlas = load("res://assets/trees/well-roofed.png")
+    whole.region = Rect2(0, 0, 96, 160)
+    art.texture = whole
+    _world.placed_objects["w1"] = well
+    var body := str(SalemRig.LAYERS["body"]["sheet"])
+    _world._npc_sheets[body] = load(body)
+    for prop in SalemRig.PROPS.values():
+        _world._npc_sheets[prop["sheet"]] = load(prop["sheet"])
+    var a := Node2D.new()
+    var doll: AnimatedSprite2D = _world._build_character_sprite({
+        "id": "s2", "name": "Villager", "sheet": body, "rig": SalemRig.RIG,
+        "frame_width": 128, "frame_height": 128, "render_scale": 1.0,
+        "layers": [{"sheet": body, "ramps": {}}], "animations": [],
+    })
+    a.add_child(doll)
+    a.position = Vector2(-64, 0)
+    _world.placed_npcs["a"] = a
+    _drink(a, "w1")
+    _check("hauls at the crank", doll.animation, &"west_crank")
+    _check("from beside the roller's end", _world._well_aim(a, well),
+        {"facing": "west", "step": well.position + Vector2(-48, -136) + WellBucket.CRANK["at"] - a.position})
+    var bucket = well.get_node("WellBucket")
+    bucket.tween.custom_step(0.1)
+    _check("the crank is off the well while they turn it", (art.texture as AtlasTexture).region.position.x, 192.0)
+    _finish(bucket)
+    _check("and back on it after", art.texture, whole)
+    a.set_meta("well_haul_until_ms", 0)
+    _world._apply_activity_animation(a)
+    _check("then drinks", doll.animation, &"west_kneel")
+    _check("at the place nearest it", a.get_meta("well_place"), 0)
+    _stop(a)
+    _world.placed_npcs.erase("a")
+    _world.placed_objects.erase("w1")
+    a.free()
     well.free()
     _done()
