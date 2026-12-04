@@ -7,8 +7,9 @@
 --
 -- village_object has no foreign key to asset, so a placement of a dropped asset
 -- would be left pointing at nothing. The migration fails if there is one (or a
--- slot or refresh default). A fresh database has no catalog, and a rerun finds
--- the rows gone: both delete nothing.
+-- slot or refresh default), and unless all 48 are here as the down restores
+-- them: one 'default' state each, no tags or lights. A fresh database has no
+-- catalog, and a rerun finds the rows gone: both delete nothing.
 --
 -- ENGINE-OWNED data (the catalog), read at boot; deploy.sh runs stop ->
 -- migrate -> start.
@@ -66,7 +67,7 @@ INSERT INTO llm1193_asset VALUES
     ('a31396dd-e93c-4182-b948-674f7be49785', 'Water Rock 3'),
     ('0e6be259-3b36-499e-9b26-7389f3a145bc', 'Water Rock 4');
 
-LOCK TABLE asset, asset_state, asset_slot, asset_refresh_default, village_object IN SHARE ROW EXCLUSIVE MODE;
+LOCK TABLE asset, asset_state, asset_state_tag, asset_state_light, asset_slot, asset_refresh_default, village_object IN SHARE ROW EXCLUSIVE MODE;
 
 DO $$
 DECLARE
@@ -90,6 +91,20 @@ BEGIN
      WHERE a.name <> d.name OR a.pack_id IS DISTINCT FROM 'tiny-swords';
     IF bad > 0 THEN
         RAISE EXCEPTION 'LLM-1193: % asset(s) are not the Tiny Swords piece expected', bad;
+    END IF;
+
+    SELECT count(*) INTO bad FROM asset WHERE id IN (SELECT id FROM llm1193_asset);
+    IF bad NOT IN (0, 48) THEN
+        RAISE EXCEPTION 'LLM-1193: only % of the 48 assets are here', bad;
+    END IF;
+    SELECT count(*) INTO bad
+      FROM asset_state s
+     WHERE s.asset_id IN (SELECT id FROM llm1193_asset)
+       AND (s.state <> 'default'
+            OR EXISTS (SELECT 1 FROM asset_state_tag t WHERE t.state_id = s.id)
+            OR EXISTS (SELECT 1 FROM asset_state_light l WHERE l.state_id = s.id));
+    IF bad > 0 THEN
+        RAISE EXCEPTION 'LLM-1193: % state(s) the down could not restore', bad;
     END IF;
 
     DELETE FROM asset_state WHERE asset_id IN (SELECT id FROM llm1193_asset);

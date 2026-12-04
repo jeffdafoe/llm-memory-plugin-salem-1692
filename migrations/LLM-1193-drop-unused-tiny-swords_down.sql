@@ -2,7 +2,8 @@
 -- live catalog had on 2026-12-04 (GET /api/village/assets). That list leaves out
 -- is_obstacle, so every one comes back blocking its footprint; the columns not
 -- named here take their defaults. The images must be put back too (private tiles
--- repo history, then the server's tilesets folder).
+-- repo history, then the server's tilesets folder). It fails if any of them is
+-- already here.
 
 BEGIN;
 
@@ -62,8 +63,7 @@ SELECT v.id::uuid, v.name, v.category, v.anchor_x, v.anchor_y, v.layer, v.z_inde
     ('0e6be259-3b36-499e-9b26-7389f3a145bc', 'Water Rock 4', 'water-features', 0.5, 0.7, 'objects', 10, 0, 0, 0, 0, NULL, NULL, 2)
        ) AS v(id, name, category, anchor_x, anchor_y, layer, z_index, fl, fr, ft, fb, door_x, door_y, render_scale)
  -- A database without the pack has no catalog to restore into.
- WHERE EXISTS (SELECT 1 FROM tileset_pack WHERE id = 'tiny-swords')
-ON CONFLICT (id) DO NOTHING;
+ WHERE EXISTS (SELECT 1 FROM tileset_pack WHERE id = 'tiny-swords');
 
 INSERT INTO asset_state (asset_id, state, sheet, src_x, src_y, src_w, src_h, frame_count, frame_rate)
 SELECT v.asset_id::uuid, v.state, v.sheet, v.src_x, v.src_y, v.src_w, v.src_h, v.frame_count, v.frame_rate
@@ -117,7 +117,6 @@ SELECT v.asset_id::uuid, v.state, v.sheet, v.src_x, v.src_y, v.src_w, v.src_h, v
     ('a31396dd-e93c-4182-b948-674f7be49785', 'default', '/tilesets/tiny-swords/decorations/water-rocks/water-rock-3.png', 0, 0, 64, 64, 16, 8),
     ('0e6be259-3b36-499e-9b26-7389f3a145bc', 'default', '/tilesets/tiny-swords/decorations/water-rocks/water-rock-4.png', 0, 0, 64, 64, 16, 8)
        ) AS v(asset_id, state, sheet, src_x, src_y, src_w, src_h, frame_count, frame_rate)
- WHERE v.asset_id::uuid IN (SELECT id FROM asset)
-ON CONFLICT (asset_id, state) DO NOTHING;
+ WHERE v.asset_id::uuid IN (SELECT id FROM asset);
 
 COMMIT;
