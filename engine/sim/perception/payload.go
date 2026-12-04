@@ -1135,6 +1135,8 @@ type StandingQuoteToMeView struct {
 	// MakeToOrder: the quote allows deferred fulfilment if stock is short at take
 	// time (SceneQuote.MakeToOrder).
 	MakeToOrder bool
+	// ConsumerIDs are the people the quote names (SceneQuote.ConsumerIDs).
+	ConsumerIDs []sim.ActorID
 }
 
 // UncoverableOfferView is one of the subject's OWN sell lots that JUST fell

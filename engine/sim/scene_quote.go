@@ -1,6 +1,9 @@
 package sim
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // scene_quote.go — Phase 3 PR S3 substrate. Carries the SceneQuote
 // aggregate (a vendor-posted offer-to-sell visible to a scene's
@@ -275,6 +278,15 @@ type SceneQuote struct {
 	// is slated for PR S5 alongside pay-offer warrants).
 	RootEventID   EventID
 	SourceEventID EventID
+}
+
+// BundleOpenTo reports whether buyer may take a quote with these lines and
+// consumers. A bundle is taken whole, so the payer cannot say who gets the goods
+// the way an order's consumers or a gift's recipient does. A bundle that names
+// people is therefore for one of them to take (LLM-1126). A single good is open:
+// its take must name the same consumers as the quote.
+func BundleOpenTo(lines []QuoteLine, consumerIDs []ActorID, buyer ActorID) bool {
+	return len(lines) < 2 || len(consumerIDs) == 0 || slices.Contains(consumerIDs, buyer)
 }
 
 // CloneSceneQuote returns a deep copy suitable for the published

@@ -329,6 +329,15 @@ func SceneQuoteCreate(
 				}
 			}
 
+			// Nobody could take such a bundle (LLM-1126).
+			if targetBuyerID != "" && !BundleOpenTo(resolvedLines, consumerIDs, targetBuyerID) {
+				target := actorDisplayName(w, targetBuyerID)
+				return nil, fmt.Errorf(
+					"a bundle can only be bought by someone it is for, and %s is not in consumers — add %s to consumers, or leave consumers out.",
+					target, target,
+				)
+			}
+
 			// LLM-208: seller-side homed-guest lodging gate. A homed buyer can't
 			// take a room — the buyer-side pay_with_item guard rejects it
 			// (pay_with_item_commands.go, LLM-182) — so a nights_stay quote aimed
