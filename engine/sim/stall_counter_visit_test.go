@@ -25,9 +25,10 @@ func addCustomers(t *testing.T, w *sim.World, at []sim.Position) []sim.ActorID {
 }
 
 // TestStallVisit_CustomerStopsAtTheCounter: from any side, a customer walks up to
-// the stall's counter, not just onto the first tile of its customer area.
+// the stall's counter, not just onto the first tile of its customer area. The last
+// one starts at the far edge of that area.
 func TestStallVisit_CustomerStopsAtTheCounter(t *testing.T) {
-	for _, from := range [][2]int{{-8, 0}, {-8, 6}, {-3, 6}, {0, 8}, {8, 3}, {-2, -8}} {
+	for _, from := range [][2]int{{-8, 0}, {-8, 6}, {-3, 6}, {0, 8}, {8, 3}, {-2, -8}, {-3, 1}} {
 		t.Run(fmt.Sprintf("%v", from), func(t *testing.T) {
 			w, cancel, anchor := buildSideDoorStallWorld(t)
 			defer cancel()

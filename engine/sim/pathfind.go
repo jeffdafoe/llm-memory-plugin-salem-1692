@@ -74,7 +74,7 @@ const pathCostScale = 4
 
 // roadEdgeCost is what stepping onto the edge of a road costs on top. At a
 // quarter of a road step, a walker moves to the middle when the stretch ahead is
-// long enough to repay the sidestep, and never takes a detour for it.
+// long enough to repay the sidestep.
 const roadEdgeCost = 1
 
 // stepCost is the A* cost of entering (x, y), in path-cost units. A road tile
