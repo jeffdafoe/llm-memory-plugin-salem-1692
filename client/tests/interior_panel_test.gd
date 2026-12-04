@@ -48,6 +48,7 @@ const TESTS := [
     "_test_walk_out",
     "_test_walk_in",
     "_test_staff_use_the_side_door",
+    "_test_side_door_is_open_in_time",
     "_test_smith_leaves_round_the_counter",
     "_test_shut_stall_waits_for_its_keeper",
     "_test_keeper_bustles",
@@ -1716,6 +1717,31 @@ func _test_staff_use_the_side_door() -> void:
                 StallScenes.DOORWAY["frame"].x * StallScenes.DOORWAY["frames"], StallScenes.DOORWAY["frame"].y) * StallScenes.DENSITY, true)
             _panel._textures.erase(str(scene["door_art"]))
     _panel.texture_hook = t_hook
+    _done()
+
+
+## The door swings through its steps as someone walks up, and is open by the
+## time they are at the sill.
+func _test_side_door_is_open_in_time() -> void:
+    _clear_people()
+    _place_stall()
+    _panel.close()
+    _panel.wares_hook = func(_s: String) -> Array: return []
+    _person("keeper", _farmer(), STALL, {"work_structure_id": STALL})
+    _panel.open(STALL)
+    _world.placed_npcs["keeper"].set_meta("inside", false)
+    _panel.refresh()
+    var ghost: Node2D = _panel._leaving("keeper")
+    var tween: Tween = ghost.get_meta("walking")
+    var seen := []
+    while ghost.position.x < _panel._door_sill().x - 0.5:
+        tween.custom_step(0.02)
+        _panel._swing_door(0.02)
+        if _panel._side_door.visible and not seen.has(_panel._side_door.frame):
+            seen.append(_panel._side_door.frame)
+    _check("each step of the swing, all before the sill", seen, range(StallScenes.DOORWAY["frames"]))
+    _panel.close()
+    _panel.wares_hook = Callable()
     _done()
 
 

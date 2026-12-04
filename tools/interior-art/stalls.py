@@ -496,7 +496,7 @@ def door_open(room, kind, angle, rnd):
 
     # Its shadow on the floor under it.
     (hx, hy), (fx, fy) = on_leaf(0, 0), on_leaf(1, 0)
-    room.poly([(hx, hy), (fx, fy), (fx + 1.2, fy + 1.4), (hx + 0.6, hy + 1.2)], ramp(EARTH, 0.02))
+    room.poly([(hx, hy), (fx, fy), (fx + 0.6, fy + 0.9), (hx + 0.4, hy + 0.8)], ramp(EARTH, 0.1))
     piece(0, 1, 0, 1, ramp(leaf, 0.04))
     for k, tone in enumerate((0.5, 0.42, 0.54)):
         piece(k / 3 + 0.02, (k + 1) / 3 - 0.03, 0.015, 0.985, ramp(leaf, tone + (0.2 if kind == "fancy" else 0.0)))
@@ -506,6 +506,12 @@ def door_open(room, kind, angle, rnd):
         piece(0.03, 0.95, h, h + 0.06, ramp(leaf, 0.92 if kind == "fancy" else 0.72))
         piece(0.03, 0.95, h - 0.012, h, ramp(leaf, 0.04))
     piece(0.92, 1, 0.01, 0.99, ramp(leaf, 0.98))
+    # The hinges, iron, on to the back jamb, and the gap's dark line there.
+    piece(0, 0.05, 0, 1, ramp(leaf, 0.04))
+    for h in (0.12, 0.81):
+        piece(0, 0.3, h, h + 0.08, ramp(C.IRON, 0.2))
+        (jx, jy), (_x, jy1) = on_leaf(0, h), on_leaf(0, h + 0.08)
+        room.rect(jx - 0.2, jy1, jx + 1.2, jy, ramp(C.IRON, 0.3))
     piece(0.78, 0.9, 0.42, 0.5, ramp(C.IRON, 0.2))
 
 
