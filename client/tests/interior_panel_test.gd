@@ -2029,7 +2029,7 @@ func _test_smithy_anvil_interrupted() -> void:
 
     # A redraw on the second leg, in the work area.
     _check("off again", _start_anvil_trip(keeper), true)
-    (keeper.get_meta("walking") as Tween).custom_step(4.0)
+    (keeper.get_meta("walking") as Tween).custom_step(3.5)
     was_at = keeper.position
     _check("past the counter's end", was_at.x < end, true)
     _toggle_pc()
@@ -2055,7 +2055,7 @@ func _test_smithy_anvil_interrupted() -> void:
     keeper = _panel._tending()
     _finish_walk(keeper)
     _check("off once more", _start_anvil_trip(keeper), true)
-    (keeper.get_meta("walking") as Tween).custom_step(4.0)
+    (keeper.get_meta("walking") as Tween).custom_step(3.5)
     _at_tile("buyer", _farmer(), Vector2i(8, 21) + Vector2i(1, 1))
     _panel.refresh()
     keeper = _panel._tending()
