@@ -234,8 +234,7 @@ def notice(d, rnd, x, y, w, h, tilt, age, kind):
 
     edge = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
     if kind == "torn":
-        edge = [(x, y), (x + w, y), (x + w, y + h * 0.55), (x + w * 0.82, y + h * 0.62), (x + w * 0.86, y + h * 0.76),
-                (x + w * 0.62, y + h * 0.8), (x + w * 0.58, y + h), (x, y + h * 0.96)]
+        edge = [(x, y), (x + w, y), (x + w, y + h * 0.6), (x + w * 0.7, y + h * 0.72), (x + w * 0.62, y + h), (x, y + h * 0.94)]
     sheet = [rot(*q) for q in edge]
     d.polygon(scaled([(px + 0.7, py + 0.8) for px, py in sheet]), fill=B.ramp(WOOD, 0.1))
     d.polygon(scaled(sheet), fill=paper(age, 0.74 + rnd.uniform(-0.06, 0.06)))
@@ -247,21 +246,22 @@ def notice(d, rnd, x, y, w, h, tilt, age, kind):
         d.line(scaled([rot(x + w - c, y + h), rot(x + w, y + h - c)]), fill=paper(age, 0.98), width=max(1, int(0.4 * S)))
 
     def text(y0, y1, gap=1.55):
-        ly, k = y0, 0
+        ly = y0
         while ly < y1:
             lw = (w - 2.2) * rnd.uniform(0.5, 0.95)
             d.line(scaled([rot(x + 1.1, ly), rot(x + 1.1 + lw, ly)]), fill=B.ramp(INK, 0.75), width=max(1, int(0.35 * S)))
-            ly, k = ly + gap, k + 1
+            ly += gap
 
-    d.line(scaled([rot(x + w * 0.22, y + 1.9), rot(x + w * 0.78, y + 1.9)]), fill=B.ramp(INK, 0.15), width=max(1, int(0.75 * S)))
+    if kind != "woodcut":
+        d.line(scaled([rot(x + w * 0.22, y + 1.9), rot(x + w * 0.78, y + 1.9)]), fill=B.ramp(INK, 0.15), width=max(1, int(0.75 * S)))
     if kind == "woodcut":
-        # A picture of a ship, the size of a thumb, over the words.
-        x0, y0, x1, y1 = x + 1.6, y + 2.9, x + w - 1.6, y + 6.0
-        d.polygon(scaled([rot(x0, y1 - 0.9), rot(x1, y1 - 0.9), rot(x1 - 1.0, y1), rot(x0 + 1.0, y1)]), fill=B.ramp(INK, 0.1))
-        mx = (x0 + x1) / 2
-        d.polygon(scaled([rot(mx - 0.2, y0), rot(mx + 2.0, y1 - 1.4), rot(mx - 0.2, y1 - 1.4)]), fill=B.ramp(INK, 0.35))
-        d.polygon(scaled([rot(mx - 0.6, y0 + 0.5), rot(mx - 0.6, y1 - 1.4), rot(mx - 2.1, y1 - 1.4)]), fill=B.ramp(INK, 0.35))
-        text(y + 7.2, y + h - 1.0)
+        # A picture of a ship over two lines of words.
+        x0, x1, keel = x + 2.0, x + w - 2.0, y + 6.6
+        d.polygon(scaled([rot(x0, keel - 1.3), rot(x1, keel - 1.3), rot(x1 - 1.1, keel), rot(x0 + 1.1, keel)]), fill=B.ramp(INK, 0.1))
+        mx = (x0 + x1) / 2 + 0.2
+        d.polygon(scaled([rot(mx, keel - 4.4), rot(mx + 2.2, keel - 1.9), rot(mx, keel - 1.9)]), fill=B.ramp(INK, 0.1))
+        d.polygon(scaled([rot(mx - 0.6, keel - 3.8), rot(mx - 0.6, keel - 1.9), rot(mx - 2.0, keel - 1.9)]), fill=B.ramp(INK, 0.3))
+        text(y + 7.9, y + h - 0.6, 1.5)
     elif kind == "seal":
         text(y + 3.6, y + h - 3.0)
         q = rot(x + w * 0.3, y + h - 1.6)
@@ -269,7 +269,7 @@ def notice(d, rnd, x, y, w, h, tilt, age, kind):
         d.ellipse(((q[0] - 0.8) * S, (q[1] - 0.9) * S, (q[0] + 0.1) * S, (q[1] - 0.1) * S), fill=B.ramp(WAX, 0.99))
     else:
         text(y + 3.5, y + h * (0.7 if kind == "torn" else 0.88))
-    for nx in ((cx,) if kind in ("loose", "woodcut") else (x + 0.9, x + w - 0.9)):
+    for nx in ((cx,) if kind in ("loose", "woodcut", "torn") else (x + 0.9, x + w - 0.9)):
         nail(d, *rot(nx, y + 0.7))
 
 
@@ -280,7 +280,7 @@ def nail(d, x, y):
 
 def hood(d, rnd, x0, x1, ridge, eave):
     """The board's little roof: hand-split shingles, none quite in line, on a
-    ridge that has sagged; one slipped, two newer, moss at the damp end."""
+    ridge that has sagged, a few slipped or newer, moss at the damp end."""
     S = P.S
 
     def at(s_, t, up=0.0):
@@ -295,21 +295,23 @@ def hood(d, rnd, x0, x1, ridge, eave):
     d.polygon(scaled(top + [at(k / n, 0) for k in range(n, -1, -1)]), fill=B.ramp(SHINGLE, 0.28))
     d.line(scaled([at(k / n, 0, 1.9 + 0.2 * math.sin(k)) for k in range(n + 1)]), fill=B.ramp(SHINGLE, 0.14), width=max(1, int(0.4 * S)))
     d.polygon(scaled([at(k / n, 0.05) for k in range(n + 1)] + [at(k / n, 0.97) for k in range(n, -1, -1)]), fill=B.ramp(SHINGLE, 0.08))
-    rows = 4
+    rows = 3
     for r in range(rows):
+        t0, t1 = 0.05 + r / rows * 0.92, 0.05 + (r + 1) / rows * 0.92
         s_ = -0.03 * (r % 2)
         while s_ < 1.0:
-            w = rnd.uniform(0.05, 0.095)
-            a, b = max(0.0, s_), min(1.0, s_ + w - 0.008)
+            w = rnd.uniform(0.055, 0.085)
+            a, b = max(0.0, s_), min(1.0, s_ + w)
             if b - a > 0.015:
-                slip = rnd.uniform(-0.02, 0.05) + (0.09 if rnd.random() < 0.05 else 0.0)
-                t0, t1 = 0.05 + r / rows * 0.92, 0.05 + (r + 1) / rows * 0.92 + slip
-                tone = 0.5 + 0.07 * r / rows + rnd.uniform(-0.15, 0.12) + (0.26 if rnd.random() < 0.05 else 0.0)
-                quad(a, b, t0, t1, B.ramp(SHINGLE, tone))
-                d.line(scaled([at(a, t1), at(b, t1 + rnd.uniform(-0.02, 0.02))]), fill=B.ramp(SHINGLE, 0.08), width=max(1, int(0.5 * S)))
+                slip = rnd.uniform(-0.015, 0.03) + (0.09 if rnd.random() < 0.04 else 0.0)
+                tone = 0.52 + 0.06 * r / rows + rnd.uniform(-0.06, 0.06) + (0.2 if rnd.random() < 0.04 else 0.0)
+                quad(a, b, t0, t1 + slip, B.ramp(SHINGLE, tone))
+                d.line(scaled([at(a, t0 + 0.03), at(a, t1 + slip)]), fill=B.ramp(SHINGLE, 0.2), width=max(1, int(0.45 * S)))
             s_ += w
+        # Each course's butt edge shades the one under it.
+        d.line(scaled([at(k / n, t1 + 0.02) for k in range(n + 1)]), fill=B.ramp(SHINGLE, 0.06), width=max(1, int(0.7 * S)))
     for _ in range(3):      # moss
-        cs, ct = abs(rnd.gauss(0.03, 0.08)), rnd.uniform(0.35, 0.95)
+        cs, ct = abs(rnd.gauss(0.03, 0.08)), rnd.uniform(0.25, 0.7)
         for _ in range(4):
             x, y = at(min(0.3, cs + abs(rnd.gauss(0, 0.02))), ct + rnd.gauss(0, 0.08))
             r = rnd.uniform(0.6, 1.1)
@@ -382,19 +384,19 @@ def paint_board(count, seed=621):
         d.line(scaled([(x + 0.4, by0), (x + 0.4 + skew, end)]), fill=B.ramp(WOOD, t + 0.15), width=max(1, int(0.4 * S)))
         for _ in range(3):
             gx, gy = rnd.uniform(x + 0.8, x1 - 0.6), rnd.uniform(by0 + 2, by1 - 5)
-            d.line(scaled([(gx, gy), (gx + rnd.uniform(-0.2, 0.2), gy + rnd.uniform(2, 5))]), fill=B.ramp(WOOD, t - 0.2), width=max(1, int(0.35 * S)))
+            d.line(scaled([(gx, gy), (gx + rnd.uniform(-0.2, 0.2), min(end - 1.0, gy + rnd.uniform(2, 5)))]), fill=B.ramp(WOOD, t - 0.2), width=max(1, int(0.35 * S)))
         x = x1
     # What years of notices left: pale patches where the paper kept the weather
     # off, old nail holes, scraps still under their nails.
-    for px, py, w, h in ((13.0, 21.0, 6.6, 8.6), (29.4, 31.6, 6.0, 8.0), (21.6, 20.4, 5.8, 7.0)):
-        d.rectangle((px * S, py * S, (px + w) * S, (py + h) * S), fill=B.ramp(WOOD, 0.66))
+    for px, py, w, h in ((13.6, 21.6, 5.4, 7.0), (29.8, 32.2, 5.0, 6.4)):
+        d.rectangle((px * S, py * S, (px + w) * S, (py + h) * S), fill=B.ramp(WOOD, 0.58))
         for k in range(1, 3):
             d.line(scaled([(px + w * k / 3, py), (px + w * k / 3, py + h)]), fill=B.ramp(WOOD, 0.5), width=max(1, int(0.4 * S)))
-    for _ in range(22):
+    for _ in range(12):
         hx, hy = rnd.uniform(bx0 + 1, bx1 - 1), rnd.uniform(by0 + 2.5, by1 - 3)
         d.rectangle(((hx - 0.25) * S, (hy - 0.25) * S, (hx + 0.25) * S, (hy + 0.25) * S), fill=B.ramp(WOOD, 0.05))
-    for px, py in ((24.6, 21.2), (35.6, 26.6), (17.2, 41.2), (26.8, 41.8), (11.2, 30.8)):
-        d.polygon(scaled([(px - 1.3, py - 0.4), (px + 1.1, py - 0.6), (px + 0.5, py + 1.6), (px - 0.4, py + 0.9), (px - 0.9, py + 1.5)]), fill=paper(0.9, 0.62))
+    for px, py in ((24.6, 21.2), (17.2, 41.2)):
+        d.polygon(scaled([(px - 0.9, py - 0.3), (px + 0.8, py - 0.4), (px + 0.3, py + 1.1), (px - 0.6, py + 0.9)]), fill=paper(0.9, 0.62))
         nail(d, px, py)
     for y, drop in ((by0 + 0.4, 0.4), (by1 - 2.4, -0.5)):
         d.polygon(scaled([(bx0 - 0.6, y), (bx1 + 0.6, y + drop), (bx1 + 0.6, y + drop + 1.7), (bx0 - 0.6, y + 1.7)]), fill=B.ramp(WOOD, 0.38))
