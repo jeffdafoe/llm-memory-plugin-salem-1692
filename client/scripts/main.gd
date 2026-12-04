@@ -1940,12 +1940,20 @@ func _sync_interior() -> void:
     # Before the same-structure return: a reconnect can bring a new actor id
     # while the character is still in the same room.
     interior_panel_layer.pc_actor_id = _pc_actor_id
+    # A stall that shuts while the character stands at its counter keeps its
+    # window until the keeper is out of the door (LLM-1179); walking away from
+    # it closes it at once.
+    var still_there: bool = sid == "" and interior_panel_layer.structure_id == _local_pc_counter()
     if sid == _interior_structure_id and in_room == _interior_room:
+        if interior_panel_layer.is_shutting() and not still_there:
+            interior_panel_layer.close()
         return
     _interior_structure_id = sid
     _interior_room = in_room
     if sid != "":
         interior_panel_layer.open(sid, in_room)
+    elif still_there:
+        interior_panel_layer.close_when_out()
     else:
         interior_panel_layer.close()
 
@@ -1975,10 +1983,16 @@ func _local_pc_place() -> String:
         return inside_sid
     if inside_sid != "" or _pc_actor_id == "" or not world.placed_npcs.has(_pc_actor_id):
         return ""
-    var stall := StallScenes.stall_at(world, Catalog.assets, StallScenes.standing_tile(world.placed_npcs[_pc_actor_id]))
+    var stall := _local_pc_counter()
     if stall != "" and StallScenes.shut(Catalog.assets, world.placed_objects[stall]):
         return ""
     return stall
+
+## The stall whose counter the character stands at, open or shut, or "".
+func _local_pc_counter() -> String:
+    if _pc_actor_id == "" or not world.placed_npcs.has(_pc_actor_id):
+        return ""
+    return StallScenes.stall_at(world, Catalog.assets, StallScenes.standing_tile(world.placed_npcs[_pc_actor_id]))
 
 ## Put the room one layer under the talk panel (which sets its own layer in
 ## _ready), so talk opened from the room comes up in front of it and the room
