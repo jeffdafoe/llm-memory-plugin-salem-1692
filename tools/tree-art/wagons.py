@@ -297,7 +297,9 @@ COVERED_PALETTE = PALETTE + C.MUD + C.MADDER + C.HEMP + F.STONE
 # the linen hangs between them.
 HOOPS = ((0.0, 16.6), (0.30, 15.4), (0.65, 17.4), (1.0, 16.2))
 SAG = 2.1
-ROPES = 4                               # the cover is tied down at this many gaps
+ROPES = 4                               # spans between the ropes that tie the cover down
+# The points the cover's folds fan out from: each rope, at the near hem.
+PULLS = [(40.0 * k / ROPES, 27.0, 9, 0.15, 8) for k in range(ROPES + 1)]
 
 
 def hoop_at(a):
@@ -325,9 +327,8 @@ def cover_of(box, top):
 
 def cover_tone(a, b):
     _, s = hoop_at(a)
-    pulls = [(40.0 * k / ROPES, 27.0, 9, 0.15, 8) for k in range(ROPES + 1)]
     ribs = 0.12 * math.exp(-(min(s, 1 - s) / 0.1) ** 2) - 0.09 * math.sin(math.pi * s)
-    return 0.46 + 0.26 * math.sin(math.pi * b) - 0.15 * math.cos(math.pi * b) + ribs + C.folds(a * 40, b * 27, pulls)
+    return 0.46 + 0.26 * math.sin(math.pi * b) - 0.15 * math.cos(math.pi * b) + ribs + C.folds(a * 40, b * 27, PULLS)
 
 
 def rounded(d, x, y, w, h, col):
@@ -403,7 +404,7 @@ def timber(d, pts, w0, w1, tone):
 
 def paint_tongue(d, box, bed):
     """The tongue the oxen pull on: a thick hewn pole that drops from the front
-    axle and bends along the ground, braced to the axle on both sides, with the
+    axle and bends along the ground, braced to the wagon's front on both sides, with the
     harness's crossbar and an iron-bound end."""
     S = P.S
     mid = box.Wd / 2
@@ -462,7 +463,7 @@ def paint_covered(seed=1692):
     d.line(scaled([p(15, 0, top - 1.5), p(25, 0, top - 1.7)]), fill=B.ramp(CUT, 0.1), width=max(1, int(0.4 * S)))
     C.grime(d, rnd, lambda a, b: p(box.L * a, 0, top - side * b), (0.0, 1.0))
     C.grime(d, rnd, lambda a, b: p(0, box.Wd * a, top - side * b), (0.0, 1.0))
-    # The cover: folds, two seams, two patches, rain stains below the hoops.
+    # The cover: folds, three seams, two patches, rain stains below the hoops.
     cover = cover_of(box, top)
     C.drape(d, cover, cover_tone, n=60)
     for a in (0.15, 0.48, 0.83):
