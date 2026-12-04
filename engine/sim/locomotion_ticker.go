@@ -311,7 +311,7 @@ func advanceActorLocomotion(w *World, actor *Actor, grid *WalkGrid, now time.Tim
 		actor.MoveIntent = nil
 		return
 	}
-	if arrivedAtDestination(w, actor, dest) {
+	if walkFinished(w, actor, dest, target) {
 		finishArrival(w, actor, dest, attemptID, now)
 		return
 	}
@@ -396,7 +396,7 @@ func advanceActorLocomotion(w *World, actor *Actor, grid *WalkGrid, now time.Tim
 
 		checkHuddleDriftAfterPositionMutation(w, actor.ID, now)
 
-		if arrivedAtDestination(w, actor, dest) {
+		if walkFinished(w, actor, dest, target) {
 			finishArrival(w, actor, dest, attemptID, now)
 		}
 		return
@@ -442,7 +442,7 @@ func advanceActorLocomotion(w *World, actor *Actor, grid *WalkGrid, now time.Tim
 	// (e.g. a future displacement that mutates position without a leave).
 	checkHuddleDriftAfterPositionMutation(w, actor.ID, now)
 
-	if arrivedAtDestination(w, actor, dest) {
+	if walkFinished(w, actor, dest, target) {
 		finishArrival(w, actor, dest, attemptID, now)
 	}
 }
@@ -542,7 +542,7 @@ func advanceActorViaReroute(w *World, actor *Actor, dest MoveDestination, attemp
 
 			checkHuddleDriftAfterPositionMutation(w, actor.ID, now)
 
-			if arrivedAtDestination(w, actor, dest) {
+			if walkFinished(w, actor, dest, target) {
 				finishArrival(w, actor, dest, attemptID, now)
 			}
 			return
@@ -614,7 +614,7 @@ func advanceActorViaReroute(w *World, actor *Actor, dest MoveDestination, attemp
 
 		checkHuddleDriftAfterPositionMutation(w, actor.ID, now)
 
-		if arrivedAtDestination(w, actor, dest) {
+		if walkFinished(w, actor, dest, target) {
 			finishArrival(w, actor, dest, attemptID, now)
 		}
 		return
@@ -717,9 +717,35 @@ func advanceActorViaReroute(w *World, actor *Actor, dest MoveDestination, attemp
 
 	checkHuddleDriftAfterPositionMutation(w, actor.ID, now)
 
-	if arrivedAtDestination(w, actor, dest) {
+	if walkFinished(w, actor, dest, target) {
 		finishArrival(w, actor, dest, attemptID, now)
 	}
+}
+
+// walkFinished reports whether the actor's walk to dest ends on its current tile.
+// target is the tile resolvePathTarget chose this tick.
+//
+// For most destinations that is arrivedAtDestination. A customer at a market
+// stall also has to be as near the counter as the spot chosen for them: arrival
+// counts anywhere in the 3x3 around the loiter pin, so without this they stop at
+// its far edge, out on the grass (LLM-1187). Comparing distances, not tiles, lets
+// them stop on any equally near spot, and stop where they are when someone else
+// takes the last nearer one.
+//
+// MUST be called from inside a Command.Fn.
+func walkFinished(w *World, actor *Actor, dest MoveDestination, target Position) bool {
+	if !arrivedAtDestination(w, actor, dest) {
+		return false
+	}
+	if dest.Kind != MoveDestinationStructureVisit {
+		return true
+	}
+	vobj, asset, ok := villageObjectForStructure(w, *dest.StructureID)
+	if !ok {
+		return true
+	}
+	counter := counterTile(vobj, asset)
+	return counter == nil || actor.Pos.Chebyshev(*counter) <= target.Chebyshev(*counter)
 }
 
 // arrivedAtDestination reports whether the actor has reached dest.
