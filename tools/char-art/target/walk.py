@@ -249,7 +249,7 @@ def _recolour(rows, idx, cols, src_ch, dst_ch):
         rows[idx] = "".join(r)
 
 
-def _knee(leg, raise_, facing):
+def _knee(leg, facing):
     """Light and shade on a leg swinging through (rows: breeches 0-4 with the
     knee band at 4, stockings from 5). Facing the viewer the bent knee comes
     forward into the light and the shin below it falls back into shade; from
@@ -287,7 +287,7 @@ def _walk_front_man(grid, facing="south"):
         for side, ((a, b), raise_) in enumerate(zip(MAN_LEGS, STEP[facing][f])):
             leg = _slice(grid, 43, 63, a, b)
             if side == AIR[f]:
-                leg = _knee(leg, raise_, facing)
+                leg = _knee(leg, facing)
                 leg.pop(1)                        # the thigh, seen end on
             leg = _stretch(leg, 21 - raise_ + bob, 9)
             _place(g, leg, 43 - bob, a)
