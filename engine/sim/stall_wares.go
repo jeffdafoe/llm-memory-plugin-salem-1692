@@ -30,21 +30,22 @@ type StallWare struct {
 // WorkStructureID is the structure) holds it, supplies it at first hand
 // (FirstHandSupplier), and it is a good that can change hands at all
 // (KindBarterable — not a service, not eaten where it is served). Spare is the
-// held units less what the keeper keeps to work with: the larger of the
-// spoken-for claim (SpokenFor — bought-in makings, the worn garment) and the
-// recipe-input floor (ReorderFloors — the LLM-609 floor the wares cue and the
-// restock warrant read), so a smith's water above his forge's floor is a ware
-// and the floor itself is not. A good with nothing spare is left off.
+// held units less the ones a buyer is owed on a Ready order (LLM-1125) and less
+// what the keeper keeps to work with: the larger of the spoken-for claim
+// (SpokenFor — bought-in makings, the worn garment) and the recipe-input floor
+// (ReorderFloors — the LLM-609 floor the wares cue and the restock warrant read),
+// so a smith's water above his forge's floor is a ware and the floor itself is
+// not. A good with nothing spare is left off.
 func StallWares(snap *Snapshot, structureID StructureID) []StallWare {
 	if snap == nil || structureID == "" {
 		return nil
 	}
 	spare := map[ItemKind]int{}
-	for _, a := range snap.Actors {
+	for id, a := range snap.Actors {
 		if a == nil || a.Kind == KindPC || a.WorkStructureID != structureID {
 			continue
 		}
-		spokenFor := SpokenFor(snap.ItemKinds, snap.Recipes, SnapshotBarterHolder(snap, a))
+		spokenFor := SpokenFor(snap.ItemKinds, snap.Recipes, SnapshotBarterHolder(snap, id, a))
 		floors := ReorderFloors(snap.Recipes, a.RestockPolicy)
 		for kind, held := range a.Inventory {
 			if held <= 0 || !FirstHandSupplier(snap.VillageObjects, a.WorkStructureID, a.RestockPolicy, kind) {
@@ -53,12 +54,11 @@ func StallWares(snap *Snapshot, structureID StructureID) []StallWare {
 			if !KindBarterable(snap.ItemKinds[kind]) {
 				continue
 			}
-			keep := spokenFor[kind].Qty
-			if floors[kind] > keep {
-				keep = floors[kind]
-			}
-			if held > keep {
-				spare[kind] += held - keep
+			claim := spokenFor[kind]
+			free := held - claim.Owed
+			keep := max(claim.Qty-claim.Owed, floors[kind])
+			if free > keep {
+				spare[kind] += free - keep
 			}
 		}
 	}

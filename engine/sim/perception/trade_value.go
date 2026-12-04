@@ -218,10 +218,16 @@ type TradeValueItem struct {
 	// recipe names them) and render phrases the claim from the reason instead, so
 	// this cue can never price as wares what the line above it just said was
 	// not. SpokenForNone when the reservation is the LLM-609 recipe floor alone.
+	//
+	// Owed is how many held units a buyer is waiting for on an order (LLM-1125).
+	// ReserveHeld leaves them out, so they never count as units beyond the
+	// reservation. Owed units alone make no reservation line: the good is still
+	// his ware, and the price anchors the next one he makes.
 	ReserveFloor  int
 	ReserveHeld   int
 	ReserveMakes  []string
 	ReserveReason sim.SpokenForReason
+	Owed          int
 
 	// WholesaleTo, when non-empty, marks this as a wholesale producer's OWN
 	// produce (sim.IsOwnProduce) and names the village distributor it sells to —
@@ -279,7 +285,7 @@ func buildTradeValue(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 	// LLM-636: the wider spoken-for reservation — the same map the carry line and
 	// the pay_with_item intake gate read — so a non-recipe making (thread, salt)
 	// and the worn garment are held back here too, not just the recipe floors.
-	holder := sim.SnapshotBarterHolder(snap, actorSnap)
+	holder := sim.SnapshotBarterHolder(snap, actorID, actorSnap)
 	spokenFor := sim.SpokenFor(snap.ItemKinds, snap.Recipes, holder)
 	// Built before the item walk so a good already earmarked for a mend can't also
 	// pick up a bench reservation and render two claims on the same stock.
@@ -533,17 +539,19 @@ func buildTradeValue(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		var reserveMakes []string
 		reserveReason := sim.SpokenForNone
 		mendClaimed := reserve != nil && item == sim.NailItemKind
+		claim := spokenFor[item]
+		held := actorSnap.Inventory[item] - claim.Owed
 		if floor := floors[item]; floor > 0 && !mendClaimed {
-			if held := actorSnap.Inventory[item]; held > 0 {
+			if held > 0 {
 				reserveFloor, reserveHeld = floor, held
 				reserveMakes = reservedMakings(snap, actorSnap.RestockPolicy, item)
 			}
-		} else if c := spokenFor[item]; c.Qty > 0 && !mendClaimed {
+		} else if kept := claim.Qty - claim.Owed; kept > 0 && !mendClaimed {
 			// LLM-636: no recipe floors it, but the shared reservation does — a
 			// making the actor only uses, or the garment on its back. The claim's
 			// qty is the floor; ReserveMakes stays nil and the reason carries the
 			// phrasing.
-			reserveFloor, reserveHeld, reserveReason = c.Qty, actorSnap.Inventory[item], c.Reason
+			reserveFloor, reserveHeld, reserveReason = kept, held, claim.Reason
 		}
 		seen[item] = true
 		items = append(items, TradeValueItem{
@@ -565,6 +573,7 @@ func buildTradeValue(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 			ReserveHeld:       reserveHeld,
 			ReserveMakes:      reserveMakes,
 			ReserveReason:     reserveReason,
+			Owed:              claim.Owed,
 			WholesaleTo:       wholesaleTo,
 			BulkUnit:          bulkUnit,
 			BulkObserved:      bulkObserved,
@@ -770,23 +779,27 @@ func renderTradeValue(b *strings.Builder, v *TradeValueView) {
 		// making no recipe names (ReserveMakes nil, ReserveReason makings) and the
 		// garment on the actor's back (ReserveReason garment) — phrased from the
 		// reason, since there is no "for making your own X" to say.
+		carried := "you carry"
+		if it.Owed > 0 {
+			carried = "you carry beyond what you hold for buyers' orders"
+		}
 		if it.ReserveHeld > 0 && it.ReserveHeld <= it.ReserveFloor {
 			switch {
 			case len(it.ReserveMakes) > 0:
-				fmt.Fprintf(b, "- %s: the %d you carry are for making your own %s — makings, not wares. Selling them leaves you nothing to work with.\n",
-					sanitizeInline(it.ItemLabel), it.ReserveHeld, makingsList(it.ReserveMakes))
+				fmt.Fprintf(b, "- %s: the %d %s are for making your own %s — makings, not wares. Selling them leaves you nothing to work with.\n",
+					sanitizeInline(it.ItemLabel), it.ReserveHeld, carried, makingsList(it.ReserveMakes))
 				continue
 			case it.ReserveReason == sim.SpokenForGarment:
-				fmt.Fprintf(b, "- %s: the %d you carry are your own clothes, not wares.\n",
-					sanitizeInline(it.ItemLabel), it.ReserveHeld)
+				fmt.Fprintf(b, "- %s: the %d %s are your own clothes, not wares.\n",
+					sanitizeInline(it.ItemLabel), it.ReserveHeld, carried)
 				continue
 			case it.ReserveReason == sim.SpokenForUpkeep:
-				fmt.Fprintf(b, "- %s: the %d you carry are for the farm's upkeep, not wares.\n",
-					sanitizeInline(it.ItemLabel), it.ReserveHeld)
+				fmt.Fprintf(b, "- %s: the %d %s are for the farm's upkeep, not wares.\n",
+					sanitizeInline(it.ItemLabel), it.ReserveHeld, carried)
 				continue
 			case it.ReserveReason == sim.SpokenForMakings:
-				fmt.Fprintf(b, "- %s: the %d you carry you keep to work with — makings, not wares. Selling them leaves you nothing to work with.\n",
-					sanitizeInline(it.ItemLabel), it.ReserveHeld)
+				fmt.Fprintf(b, "- %s: the %d %s you keep to work with — makings, not wares. Selling them leaves you nothing to work with.\n",
+					sanitizeInline(it.ItemLabel), it.ReserveHeld, carried)
 				continue
 			}
 		}

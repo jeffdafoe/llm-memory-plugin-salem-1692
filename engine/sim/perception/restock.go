@@ -962,7 +962,7 @@ func findItemVendors(snap *sim.Snapshot, buyerID sim.ActorID, buyerSnap *sim.Act
 	// (LLM-406), and the goods it keeps to work with excluded likewise (the
 	// spoken-for reservation, LLM-636). Same predicate the warrant reads
 	// (sim.buyerCanTransact).
-	hasGoods := sim.HoldsBarterableGoodsExcept(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, buyerSnap), itemKind)
+	hasGoods := sim.HoldsBarterableGoodsExcept(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, buyerID, buyerSnap), itemKind)
 	// LLM-504: buyer-side co-presence anchors, for naming a keeper who is standing
 	// with the buyer on that keeper's walk-to bullet (CoPresentKeeper). Same
 	// huddle-or-scope pair coPresentSellerForItem resolves through.

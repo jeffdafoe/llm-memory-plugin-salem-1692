@@ -1175,7 +1175,7 @@ func buildActorView(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapsho
 		InFlightMove:           buildInFlightMove(snap, a),
 		InFlightSourceActivity: buildInFlightSourceActivity(snap, actorID, a),
 		Rounds:                 buildRounds(snap, a),
-		Inventory:              buildInventoryView(snap, a),
+		Inventory:              buildInventoryView(snap, actorID, a),
 		PackBoundHome:          travelerPackBoundHome(snap, a),
 		HoursAwake:             computeHoursAwake(snap.LocalMinuteOfDay, a.ScheduleStartMin, a.ScheduleEndMin),
 		InFlightProduction:     buildInFlightProduction(snap, actorID, a),
@@ -1320,16 +1320,16 @@ func buildInFlightSourceActivity(snap *sim.Snapshot, actorID sim.ActorID, a *sim
 // sorted by label then ItemKind so the line is deterministic (Inventory is a
 // map). Returns nil for an empty inventory so Render omits the line.
 // ZBBS-HOME-361.
-func buildInventoryView(snap *sim.Snapshot, a *sim.ActorSnapshot) []InventoryItem {
+func buildInventoryView(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapshot) []InventoryItem {
 	if len(a.Inventory) == 0 {
 		return nil
 	}
 	out := make([]InventoryItem, 0, len(a.Inventory))
-	// LLM-636: the goods this pack keeps to work with, and the garment on its
-	// back — the same reservation the barter steers and the pay_with_item intake
+	// LLM-636: the goods this pack keeps to work with, the garment on its back,
+	// and the units a buyer is owed on an order — the same reservation the barter steers and the pay_with_item intake
 	// gate read, so the carry line names as "not for trade" exactly what the tool
 	// will refuse.
-	spokenFor := sim.SpokenFor(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, a))
+	spokenFor := sim.SpokenFor(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, actorID, a))
 	for kind, qty := range a.Inventory {
 		if qty <= 0 {
 			continue
@@ -1357,6 +1357,7 @@ func buildInventoryView(snap *sim.Snapshot, a *sim.ActorSnapshot) []InventoryIte
 			EatHere:    def.EatHereOnly(),
 			Spare:      sim.SpareQty(a.Inventory, spokenFor, kind),
 			SpokenFor:  spokenFor[kind].Reason,
+			Owed:       spokenFor[kind].Owed,
 			Barterable: sim.KindBarterable(def) && sim.SpareQty(a.Inventory, spokenFor, kind) > 0,
 			kind:       kind,
 		})
@@ -5852,16 +5853,14 @@ func buildLaborOffersForMe(snap *sim.Snapshot, subject sim.ActorID) []LaborOffer
 		return nil
 	}
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
-	// Employer holdings for the in-kind affordability mirror (LLM-225). Only
-	// meaningful when the subject IS the employer: their snapshot inventory is
-	// then the same map accept_work's gate 8 will check (buyerHoldsPayItems). A
+	// What the employer can spare, for the in-kind affordability mirror (LLM-225).
+	// Only meaningful when the subject IS the employer: this is then the same
+	// answer accept_work's gate 8 will get (buyerCanSparePayItems). A
 	// worker weighing an offered job cannot see the keeper's purse, so the
 	// affordability steer is employer-side only.
 	subjectSnap := snap.Actors[subject]
-	var employerInv map[sim.ItemKind]int
-	if subjectSnap != nil {
-		employerInv = subjectSnap.Inventory
-	}
+	employer := sim.SnapshotBarterHolder(snap, subject, subjectSnap)
+	spokenFor := sim.SpokenFor(snap.ItemKinds, snap.Recipes, employer)
 	out := make([]LaborOfferView, 0, len(ids))
 	for _, id := range ids {
 		o := snap.LaborLedger[id]
@@ -5869,7 +5868,7 @@ func buildLaborOffersForMe(snap *sim.Snapshot, subject sim.ActorID) []LaborOffer
 		var missing []sim.ItemKindQty
 		if subjectIsEmployer {
 			for _, ri := range o.RewardItems {
-				if employerInv[ri.Kind] < ri.Qty {
+				if sim.SpareQty(employer.Inventory, spokenFor, ri.Kind) < ri.Qty {
 					missing = append(missing, ri)
 				}
 			}

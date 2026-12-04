@@ -1,6 +1,9 @@
 package sim
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 // stall_wares_test.go — LLM-753 coverage of the stall shelf: which held goods
 // are wares, and how much of each is spare.
@@ -137,6 +140,26 @@ func TestFirstHandSupplier(t *testing.T) {
 	for _, c := range cases {
 		if got := FirstHandSupplier(objects, c.work, c.p, c.kind); got != c.want {
 			t.Errorf("%s: FirstHandSupplier = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// Units a buyer is owed are off the shelf, on top of the recipe-input floor the
+// keeper holds back (LLM-1125).
+func TestStallWares_OwedUnitsAreOffTheShelf(t *testing.T) {
+	snap := stallWaresSnapshot()
+	snap.Orders = map[OrderID]*Order{
+		1: {ID: 1, State: OrderStateReady, SellerID: "smith", Item: "nail", Qty: 10, ConsumerIDs: []ActorID{"player"}},
+		2: {ID: 2, State: OrderStateReady, SellerID: "smith", Item: "water", Qty: 5, ConsumerIDs: []ActorID{"player"}},
+		3: {ID: 3, State: OrderStateReady, SellerID: "shopkeeper", Item: "cheese", Qty: 6, ConsumerIDs: []ActorID{"player"}},
+	}
+	want := []StallWare{{Kind: "nail", Spare: 16 + 2 - 10}, {Kind: "water", Spare: 21 - 2 - 5}}
+	if got := StallWares(snap, "smithy"); !slices.Equal(got, want) {
+		t.Errorf("StallWares(smithy) = %+v, want %+v", got, want)
+	}
+	for _, ware := range StallWares(snap, "store") {
+		if ware.Kind == "cheese" {
+			t.Errorf("the shopkeeper's cheese is all owed, but the shelf shows %d", ware.Spare)
 		}
 	}
 }

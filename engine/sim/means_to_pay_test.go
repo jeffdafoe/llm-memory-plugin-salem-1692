@@ -1,6 +1,9 @@
 package sim
 
-import "testing"
+import (
+	"maps"
+	"testing"
+)
 
 // means_to_pay_test.go — LLM-445 coverage of the shared barterable-goods
 // predicate: which held goods count as means to pay. The per-leg reject
@@ -133,6 +136,37 @@ func TestSpokenFor_GarmentSpareUnitStaysTradeable(t *testing.T) {
 	}
 	if s := SpareQty(h.Inventory, got, "homespun"); s != 1 {
 		t.Errorf("SpareQty(homespun) = %d, want 1 (the fresh spare)", s)
+	}
+}
+
+// Units owed on a Ready order come out first, and the holder's own use claims
+// only what is left (LLM-1125).
+func TestSpokenFor_OwedUnits(t *testing.T) {
+	kinds, recipes, policy := spokenForFixture()
+	inv := map[ItemKind]int{"flour": 6, "thread": 2, "homespun": 3, "iron": 5}
+	h := BarterHolder{Policy: policy, Inventory: inv, Owed: map[ItemKind]int{
+		"flour":    1, // beside a recipe floor of 4: one unit stays spare
+		"thread":   9, // more owed than held, so nothing is left to keep
+		"homespun": 2, // and the third is on her back
+		"cheese":   1, // owed, not made yet
+		"iron":     3, // no line of hers
+	}}
+	want := map[ItemKind]SpokenForClaim{
+		"flour":    {Qty: 5, Owed: 1, Reason: SpokenForMakings},
+		"thread":   {Qty: 2, Owed: 2, Reason: SpokenForOrder},
+		"homespun": {Qty: 3, Owed: 2, Reason: SpokenForGarment},
+		"iron":     {Qty: 3, Owed: 3, Reason: SpokenForOrder},
+	}
+	if got := SpokenFor(kinds, recipes, h); !maps.Equal(got, want) {
+		t.Errorf("SpokenFor = %+v, want %+v", got, want)
+	}
+
+	// A stockholder keeps nothing for its own use, but it still owes its buyers.
+	h.Stockholder = true
+	h.Owed = map[ItemKind]int{"thread": 1}
+	want = map[ItemKind]SpokenForClaim{"thread": {Qty: 1, Owed: 1, Reason: SpokenForOrder}}
+	if got := SpokenFor(kinds, recipes, h); !maps.Equal(got, want) {
+		t.Errorf("stockholder SpokenFor = %+v, want %+v", got, want)
 	}
 }
 

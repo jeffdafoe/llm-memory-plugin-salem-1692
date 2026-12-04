@@ -2303,7 +2303,7 @@ func CounterPay(callerID ActorID, ledgerID LedgerID, counterAmount int, counterP
 						return nil, fmt.Errorf(
 							"%s can spare only %d of their %d %s — %s. Counter for goods they can spare, or coins.",
 							buyer.DisplayName, SpareQty(buyer.Inventory, spokenFor, short.Kind), held, short.Kind,
-							theirSpokenForClause(spokenFor[short.Kind].Reason),
+							theirSpokenForClause(spokenFor[short.Kind]),
 						)
 					}
 				}
@@ -2902,7 +2902,7 @@ func payOfferShortfall(w *World, buyer, seller *Actor, entry *PayLedgerEntry) er
 		if spare := SpareQty(buyer.Inventory, spokenFor, pi.Kind); spare < pi.Qty {
 			return fmt.Errorf(
 				"you can spare only %d of your %d %s — %s. Offer goods you can spare.",
-				spare, held, pi.Kind, spokenForClause(spokenFor[pi.Kind].Reason),
+				spare, held, pi.Kind, spokenForClause(spokenFor[pi.Kind]),
 			)
 		}
 	}
@@ -2921,26 +2921,40 @@ func depositShortfallError(buyer *Actor, deposit int) error {
 // spokenForClause is the terse reason a spoken-for good is refused as
 // payment, keyed on the SpokenFor claim (LLM-636) — second person, for the
 // holder's own offer.
-func spokenForClause(reason SpokenForReason) string {
-	if reason == SpokenForGarment {
-		return "the rest is your own clothes"
+func spokenForClause(claim SpokenForClaim) string {
+	owed := ""
+	if claim.Owed > 0 {
+		owed = fmt.Sprintf("you hold %d for buyers' orders, and ", claim.Owed)
 	}
-	if reason == SpokenForUpkeep {
-		return "the rest is for your farm's upkeep"
+	switch claim.Reason {
+	case SpokenForOrder:
+		return "the rest is held for a buyer's order"
+	case SpokenForGarment:
+		return owed + "the rest is your own clothes"
+	case SpokenForUpkeep:
+		return owed + "the rest is for your farm's upkeep"
+	default:
+		return owed + "the rest you keep to work with"
 	}
-	return "the rest you keep to work with"
 }
 
 // theirSpokenForClause is spokenForClause in the third person, for a seller
 // whose counter named the buyer's spoken-for goods.
-func theirSpokenForClause(reason SpokenForReason) string {
-	if reason == SpokenForGarment {
-		return "the rest is their own clothes"
+func theirSpokenForClause(claim SpokenForClaim) string {
+	owed := ""
+	if claim.Owed > 0 {
+		owed = fmt.Sprintf("they hold %d for buyers' orders, and ", claim.Owed)
 	}
-	if reason == SpokenForUpkeep {
-		return "the rest is for their farm's upkeep"
+	switch claim.Reason {
+	case SpokenForOrder:
+		return "the rest is held for a buyer's order"
+	case SpokenForGarment:
+		return owed + "the rest is their own clothes"
+	case SpokenForUpkeep:
+		return owed + "the rest is for their farm's upkeep"
+	default:
+		return owed + "the rest they keep to work with"
 	}
-	return "the rest they keep to work with"
 }
 
 // resolvePayItems resolves a barter offer's free-text goods lines to

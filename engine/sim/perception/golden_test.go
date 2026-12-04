@@ -3324,7 +3324,7 @@ var perceptionScenarios = []perceptionScenario{
 		summary: "The same in-kind solicitation, but the subject does NOT hold the asked porridge (coins are ample) — " +
 			"the goods-leg half of the LLM-158 affordability steer (LLM-225). accept_work's gate 8 now spans both legs " +
 			"(employerCanCoverLaborReward), so an accept would only flip the offer to failed_unavailable and the deal " +
-			"would die in silence. The golden pins the missing-goods decline steer ('You do not hold the 1 porridge " +
+			"would die in silence. The golden pins the missing-goods decline steer ('You cannot spare the 1 porridge " +
 			"they ask to be paid in') and the suppressed footer (no affordable offer remains).",
 		build: employerMissingRewardItemsSteer,
 	},
@@ -8208,6 +8208,7 @@ func TestWaresWorthCueOnlyInCompanyWithOwnTrade(t *testing.T) {
 			sc.name == "smith_offered_three_shovels_holds_none" || // LLM-1026: producer in company with the buyer, priced own shovels
 			sc.name == "smith_owes_three_shovels_commission" || // LLM-1026: same fixture, after the accept
 			sc.name == "smith_quote_taken_with_deposit" || // LLM-1124: same fixture, the order taken on a deposit
+			sc.name == "smith_holds_owed_shovels_hand_asks_for_one" || // LLM-1125: same fixture, the owed shovels made
 			strings.HasPrefix(sc.name, "miller_") && strings.Contains(sc.name, "_hand_") // idle-hand: the miller in company with a hand, priced own flour (incidental to the hire line they test)
 		if has := strings.Contains(got, marker); has != want {
 			t.Errorf("scenario %q: wares-worth cue present=%v, want %v", sc.name, has, want)
@@ -9530,7 +9531,7 @@ func TestGoldensNoBuyCueWithoutMeansToPay(t *testing.T) {
 		t.Run(sc.name, func(t *testing.T) {
 			snap, actorID, _ := sc.build()
 			a := snap.Actors[actorID]
-			if a == nil || a.Coins != 0 || holdsBarterableGoods(snap, a) {
+			if a == nil || a.Coins != 0 || holdsBarterableGoods(snap, actorID, a) {
 				return // has some means to pay — invariant N/A here
 			}
 			sawBroke = true
@@ -9547,7 +9548,7 @@ func TestGoldensNoBuyCueWithoutMeansToPay(t *testing.T) {
 			// half from silently going vacuous if its fixture is ever dropped.
 			if h := snap.Huddles[a.CurrentHuddleID]; h != nil {
 				for peerID := range h.Members {
-					if p := snap.Actors[peerID]; peerID != actorID && p != nil && p.Kind != sim.KindPC && holdsBarterableGoods(snap, p) {
+					if p := snap.Actors[peerID]; peerID != actorID && p != nil && p.Kind != sim.KindPC && holdsBarterableGoods(snap, peerID, p) {
 						sawPeerArm = true
 					}
 				}
@@ -9587,7 +9588,7 @@ func TestGoldensNoBarterSteerWithoutSpareGoods(t *testing.T) {
 		t.Run(sc.name, func(t *testing.T) {
 			snap, actorID, _ := sc.build()
 			a := snap.Actors[actorID]
-			if a == nil || a.Coins != 0 || holdsBarterableGoods(snap, a) {
+			if a == nil || a.Coins != 0 || holdsBarterableGoods(snap, actorID, a) {
 				return // has some means to pay — invariant N/A here
 			}
 			// Only a subject that HOLDS something is interesting: an empty pack is
@@ -9660,7 +9661,7 @@ func TestGoldensCoinPoorEmployerStaysSolicitable(t *testing.T) {
 				// IN KIND — 0 coins AND holds goods. A destitute peer (no goods) is not
 				// covered; it may legitimately dead-end. holdsBarterableGoods is the same
 				// predicate the sim gate (employerCanHireInKind) uses.
-				if peer == nil || peer.Coins != 0 || !holdsBarterableGoods(snap, peer) {
+				if peer == nil || peer.Coins != 0 || !holdsBarterableGoods(snap, peerID, peer) {
 					continue
 				}
 				// Coin-independent "could hire you" test, mirroring isSolicitableEmployer
@@ -9714,7 +9715,7 @@ func TestEmptyPurseCannotPayCueTracksActorCoins(t *testing.T) {
 		// A purse below zero (LLM-993: a lapsed order refunded out of coins
 		// already spent) is as empty as zero for paying.
 		empty := actor.Coins <= 0
-		hasGoods := holdsBarterableGoods(snap, actor)
+		hasGoods := holdsBarterableGoods(snap, actorID, actor)
 		wantCannotPay := empty && !hasGoods
 		wantBarter := empty && hasGoods
 		if has := strings.Contains(out, cannotPayMarker); has != wantCannotPay {
