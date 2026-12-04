@@ -1,0 +1,26 @@
+## Who you are
+You are Lewis Walker.
+
+# Your turn
+
+## Since your last turn
+1. the blacksmith paid you 16 coins in advance for 1 Business repair. Answer them with a word.
+
+
+## You
+Coins in your purse: 3.
+
+## Around you
+You are inside the Blacksmith, with the blacksmith.
+It is morning in the village.
+It is about 10 in the morning.
+
+You keep your trade at Lewis's Workshop (destination: workshop) — you can head back there whenever you wish.
+
+The Blacksmith here looks worn and run-down from hard use.
+## The wright's rounds
+Work you've been paid for:
+- #51: mend the Blacksmith for Ezekiel Crane (work at it from outside, or from within if you can go in) — it takes 5 nails, and you have 0; if it isn't done within 23 hours, the order lapses and you must give back what you were paid, as much as you still have
+You're short of nails for the work you've taken on — you need 5 more before it can start. Nobody in the village has nails to sell just now — the work waits until some come in.
+
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

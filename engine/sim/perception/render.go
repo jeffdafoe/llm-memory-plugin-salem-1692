@@ -5524,9 +5524,9 @@ func renderPayResolvedWarrantLine(n int, seller string, r sim.PayResolvedWarrant
 
 // renderServeHandoverWarrantLine renders, to the SELLER, the moment a buyer
 // instantly took their posted quote (ZBBS-WORK-423). The settle already
-// happened — coins and goods have changed hands — so this isn't a decision
-// cue; it states the sale and steers the handover BEAT. The instant quote-take
-// is the one serving path that never ticks the seller, so unlike deliver_order
+// happened — the coins have changed hands, and the goods too unless they were
+// paid for ahead — so this isn't a decision cue; it states the sale and steers
+// the handover BEAT. The instant quote-take is the one serving path that never ticks the seller, so unlike deliver_order
 // (whose tool description steers "pair with a brief speak") there's nothing
 // else asking the keeper to acknowledge the customer. "Hand it over with a
 // word" is that steer, kept to a greeting beat — not a re-pitch (a greeting is
@@ -5549,6 +5549,9 @@ func renderServeHandoverWarrantLine(n int, buyer string, r sim.ServeHandoverWarr
 			depositUnit = "coin"
 		}
 		return fmt.Sprintf("%d. %s paid you a deposit of %d %s for %s; the other %d are still to settle. Answer them with a word.\n", n, buyer, r.Deposit, depositUnit, qty, r.Amount-r.Deposit)
+	}
+	if r.PaidAhead {
+		return fmt.Sprintf("%d. %s paid you %d %s in advance for %s. Answer them with a word.\n", n, buyer, r.Amount, unit, qty)
 	}
 	// ConsumeNow is the buyer's disposition term (ZBBS-WORK-402): when they're
 	// eating on the spot, say so, so the keeper's line fits a sit-down serve
