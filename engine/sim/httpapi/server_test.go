@@ -952,8 +952,15 @@ func TestObjectsFromSnapshot_Condition(t *testing.T) {
 			"sound": stall("sound", 10), "worn": stall("worn", 200), "bad": stall("bad", 300),
 		},
 	}
-	for _, o := range objectsFromSnapshot(snap, nil) {
-		want := map[string]string{"sound": "", "worn": sim.BusinessWorn, "bad": sim.BusinessBadlyWorn}[o.ID]
+	objects := objectsFromSnapshot(snap, nil)
+	if len(objects) != 3 {
+		t.Fatalf("%d objects, want the three stalls", len(objects))
+	}
+	for _, o := range objects {
+		want, known := map[string]string{"sound": "", "worn": sim.BusinessWorn, "bad": sim.BusinessBadlyWorn}[o.ID]
+		if !known {
+			t.Fatalf("unexpected object %q", o.ID)
+		}
 		if o.Condition != want {
 			t.Errorf("%s condition = %q, want %q", o.ID, o.Condition, want)
 		}

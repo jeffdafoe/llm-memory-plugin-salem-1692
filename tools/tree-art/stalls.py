@@ -337,8 +337,11 @@ def roof(d, kind, rnd, cond=SOUND):
         for t in (0.3, 0.75):
             d.line(sc([at(k / 10, t + 0.012 * math.sin(k * 1.7 + t * 9)) for k in range(11)]), fill=B.ramp(pal, 0.34), width=width(0.8))
         # A board nailed over a leak.
-        d.polygon(sc([at(0.42, 0.42), at(0.60, 0.38), at(0.61, 0.50), at(0.43, 0.54)]), fill=B.ramp(wood, 0.95))
-        d.line(sc([at(0.42, 0.42), at(0.60, 0.38)]), fill=B.ramp(pal, 0.08), width=width(0.5))
+        d.polygon(sc([at(0.44, 0.40), at(0.585, 0.39), at(0.59, 0.56), at(0.45, 0.57)]), fill=B.ramp(wood, 0.72))
+        d.line(sc([at(0.44, 0.40), at(0.585, 0.39)]), fill=B.ramp(pal, 0.1), width=width(0.5))
+        for s_, t in ((0.455, 0.44), (0.575, 0.43), (0.46, 0.53), (0.58, 0.52)):
+            x, y = at(s_, t)
+            d.ellipse(((x - 0.35) * P.S, (y - 0.35) * P.S, (x + 0.35) * P.S, (y + 0.35) * P.S), fill=B.ramp(IRON, 0.4))
     else:
         rows, n = 8, 11
         gone = (0.0, 0.06, 0.17)[cond]
@@ -354,12 +357,14 @@ def roof(d, kind, rnd, cond=SOUND):
                 t0, t1 = max(0.0, r / rows + slip), (r + 1) / rows + 0.05
                 tone = 0.6 + rnd.uniform(-0.13, 0.11) - 0.04 * cond + (0.22 if rnd.random() < 0.05 else 0.0)
                 if rnd.random() < gone and 0 < r < rows - 1:
-                    d.polygon(sc([at(s0, t0), at(s1, t0), at(s1, t1 - 0.04), at(s0, t1 - 0.04)]), fill=B.ramp(pal, 0.0))
+                    d.polygon(sc([at(s0, t0), at(s1, t0), at(s1, t1 - 0.04), at(s0, t1 - 0.04)]), fill=B.ramp(pal, 0.26))
+                    m0, m1 = s0 + (s1 - s0) * 0.25, s1 - (s1 - s0) * 0.2
+                    d.polygon(sc([at(m0, t0 + 0.035), at(m1, t0 + 0.03), at(m1, t1 - 0.075), at(m0, t1 - 0.065)]), fill=B.ramp(pal, 0.0))
                     continue
                 d.polygon(sc([at(s0, max(0.0, t0 + tilt)), at(s1, max(0.0, t0 - tilt)), at(s1, min(1.0, t1)), at(s0, min(1.0, t1))]), fill=B.ramp(pal, tone))
                 d.line(sc([at(s0, max(0.0, t0 + tilt)), at(s1, max(0.0, t0 - tilt))]), fill=B.ramp(pal, 0.12), width=width(0.45))
     # Moss, low on the slope's far end, where it stays damp.
-    for _ in range(3 + 2 * cond):
+    for _ in range(1 + 3 * cond):
         s_, t = min(0.9, abs(rnd.gauss(0.04, 0.22))), min(0.7, 0.06 + abs(rnd.gauss(0.0, 0.16)))
         for _ in range(5):
             x, y = at(min(0.97, max(0.0, s_ + rnd.gauss(0, 0.025))), max(0.03, t + rnd.gauss(0, 0.05)))
@@ -570,11 +575,15 @@ def front(kind, closed, rnd, d, sd, cond=SOUND):
     boards(d, gp(0, 0), gp(UW, 0), 0, COUNTER, face, 0.6, 9, rnd, cond=cond)
     boards(d, gp(UW, 0), gp(UW, SIDE), 0, COUNTER, face, 0.36, 6, rnd, cond=cond)
     if kind == "fancy" and cond:
-        # The red paint flakes off the boards as they wear.
-        for _ in range(7 * cond):
-            p = lerp(gp(0, 0), gp(UW, 0), rnd.uniform(0.04, 0.96))
-            h, r = rnd.uniform(2.5, 9.5), rnd.uniform(0.5, 1.1)
-            d.polygon(sc([(p[0] - r, p[1] - h), (p[0] + r * 0.6, p[1] - h - r), (p[0] + r, p[1] - h + r * 0.5), (p[0], p[1] - h + r)]), fill=B.ramp(wood, 0.6))
+        # The red paint wears off the boards in a few patches, where hands and
+        # knees rub.
+        rub = random.Random(KINDS[kind] + 85)
+        for _ in range(2 + 2 * cond):
+            c, ch = rub.uniform(0.12, 0.88), rub.uniform(4.0, 8.0)
+            for _ in range(5):
+                p = lerp(gp(0, 0), gp(UW, 0), c + rub.gauss(0, 0.02))
+                h, r = ch + rub.gauss(0, 0.8), rub.uniform(0.6, 1.3)
+                d.ellipse(((p[0] - r) * P.S, (p[1] - h - r * 0.8) * P.S, (p[0] + r) * P.S, (p[1] - h + r * 0.8) * P.S), fill=B.ramp(wood, rub.uniform(0.22, 0.4)))
     wear(d, random.Random(KINDS[kind] + 80), face, cond)
     if closed:
         # Shutters let down over both counters, up to the eaves.

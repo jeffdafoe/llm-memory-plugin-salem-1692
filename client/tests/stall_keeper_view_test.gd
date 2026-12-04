@@ -262,15 +262,17 @@ func _test_wear_shows_on_both_layers() -> void:
         var stall: Node2D = world.placed_objects["s1"]
         _check("%s: worn on load" % kind, _rows(stall), [1, 1])
         for step in [["badly_worn", 2], ["", 0], ["worn", 1]]:
-            events._on_object_condition_changed({"id": "s1", "condition": step[0]})
+            events._handle_message(JSON.stringify({"type": "object_condition_changed", "data": {"id": "s1", "condition": step[0]}}))
             await process_frame
             _check("%s: condition '%s'" % [kind, step[0]], _rows(stall), [step[1], step[1]])
             var keeper := Vector2((TILE.x + STAND.x) * 32 + 16, (TILE.y + STAND.y) * 32 + 16)
             _check("%s: the keeper in view, condition '%s'" % [kind, step[0]],
                 _coverage(stall, _front(stall), keeper).x, KEEPER.size.x * KEEPER.size.y)
-        events._on_object_state_changed({"id": "s1", "state": "closed"})
-        await process_frame
-        _check("%s: still worn when it closes" % kind, _rows(stall), [1, 1])
+        for state in [["closed", 1, 3], ["open", 0, 2]]:
+            events._on_object_state_changed({"id": "s1", "state": state[0]})
+            await process_frame
+            _check("%s: still worn when %s" % [kind, state[0]], _rows(stall), [1, 1])
+            _check("%s: the %s frames" % [kind, state[0]], _columns(stall), [state[1], state[2]])
         events._on_object_condition_changed({"id": "gone", "condition": "worn"})
         events.free()
         world.objects_node.queue_free()
@@ -286,6 +288,12 @@ func _front(stall: Node2D) -> Sprite2D:
         if c is Sprite2D and not c.is_queued_for_deletion():
             return c
     return null
+
+
+## The sheet columns (LAYERS) of a stall's front and back pictures.
+func _columns(stall: Node2D) -> Array:
+    var back: Sprite2D = stall.get_meta("back_layer").get_child(0)
+    return [int(_front(stall).texture.region.position.x) / FRAME.x, int(back.texture.region.position.x) / FRAME.x]
 
 
 ## The sheet rows of a stall's front and back pictures.

@@ -355,6 +355,7 @@ func TestWrightJob_RepairAtBusiness(t *testing.T) {
 	defer done()
 	id := bookWrightJob(t, w, sim.BusinessRepairKind, 16, 0)
 	giveLewis(t, w, sim.NailItemKind, 7)
+	conditions := businessConditions(t, w, "stall")
 
 	// Away from the business: no job here.
 	mustSend(t, w, func(world *sim.World) {
@@ -394,6 +395,9 @@ func TestWrightJob_RepairAtBusiness(t *testing.T) {
 	}
 	if got := objectOf(t, w, "stall").Wear; got != 0 {
 		t.Errorf("wear = %d after the job, want 0", got)
+	}
+	if got := conditions(); len(got) != 1 || got[0] != "" {
+		t.Errorf("announced conditions %q, want one: sound again", got)
 	}
 	if o := orderOf(t, w, id); o != nil && o.State != sim.OrderStateDelivered {
 		t.Errorf("order state = %s, want delivered (or pruned)", o.State)
