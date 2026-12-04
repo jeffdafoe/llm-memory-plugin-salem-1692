@@ -67,7 +67,19 @@ const (
 const (
 	RefreshActivityDuration = 3 * time.Second
 	HarvestActivityDuration = 5 * time.Second
+	// WellDrinkDuration is a drink at a well (LLM-1182). The client draws the
+	// drinker walking up to the crank, hauling the bucket up and then drinking
+	// (world.gd, WellBucket.HAUL); a shorter window ends before the drinking.
+	WellDrinkDuration = 7 * time.Second
 )
+
+// refreshDuration is how long eating or drinking at obj takes.
+func refreshDuration(obj *VillageObject) time.Duration {
+	if obj.HasTag(TagWell) {
+		return WellDrinkDuration
+	}
+	return RefreshActivityDuration
+}
 
 // SourceActivity is an actor's in-flight timed action at a village object. See
 // Actor.SourceActivity. Value struct (no nested pointers) so CloneActor copies
@@ -330,7 +342,7 @@ func startRefreshHere(w *World, actorID ActorID, actor *Actor, only VillageObjec
 		Kind:      SourceActivityRefresh,
 		ObjectID:  objID,
 		StartedAt: now,
-		Until:     now.Add(RefreshActivityDuration),
+		Until:     now.Add(refreshDuration(obj)),
 	}
 	w.emit(&SourceActivityStarted{
 		ActorID:  actorID,

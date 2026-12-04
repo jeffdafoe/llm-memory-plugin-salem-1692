@@ -39,13 +39,16 @@ func TestFinishedWellRepairStartsTheMendersDrink(t *testing.T) {
 		act := world.Actors["anne"].SourceActivity
 		if act == nil || act.Kind != sim.SourceActivityRefresh || act.ObjectID != "well-a" {
 			t.Errorf("after the repair SourceActivity = %+v, want the drink at well-a", act)
+		} else if got := act.Until.Sub(act.StartedAt); got != sim.WellDrinkDuration {
+			// LLM-1182: long enough for the drawn haul and drink.
+			t.Errorf("drink at the well lasts %v, want %v", got, sim.WellDrinkDuration)
 		}
 		if got := world.Actors["anne"].Needs["thirst"]; got != 20 {
 			t.Errorf("thirst = %d before the drink lands, want 20", got)
 		}
 	})
 	mustSend(t, w, func(world *sim.World) {
-		sim.CompleteDueSourceActivities(world, now.Add(sim.RefreshActivityDuration+time.Second))
+		sim.CompleteDueSourceActivities(world, now.Add(sim.WellDrinkDuration+time.Second))
 	})
 	mustSend(t, w, func(world *sim.World) {
 		anne := world.Actors["anne"]
@@ -88,4 +91,31 @@ func TestFinishedRepairElsewhereStartsNoDrink(t *testing.T) {
 			t.Errorf("SourceActivity = %+v, want none — the drink starts only at the mended well", anne.SourceActivity)
 		}
 	})
+}
+
+// TestWellDrinkOutlastsAnEat (LLM-1182): a drink begun by arriving at a well is
+// still going when an eat would have ended, and lands once its own window ends.
+func TestWellDrinkOutlastsAnEat(t *testing.T) {
+	w, cancel := buildDamageWorld(t)
+	defer cancel()
+	placeAt(t, w, "anne", "well-a")
+	setNeed(t, w, "anne", "thirst", 20)
+	if _, err := w.Send(sim.StartRefreshAtArrival("anne")); err != nil {
+		t.Fatalf("StartRefreshAtArrival: %v", err)
+	}
+	start := liveActivity(t, w, "anne").StartedAt
+	for _, step := range []struct {
+		after time.Duration
+		want  int
+	}{
+		{sim.RefreshActivityDuration + time.Second, 20},
+		{sim.WellDrinkDuration, 12},
+	} {
+		mustSend(t, w, func(world *sim.World) {
+			sim.CompleteDueSourceActivities(world, start.Add(step.after))
+		})
+		if got := needOf(t, w, "anne", "thirst"); got != step.want {
+			t.Errorf("thirst = %d after %v, want %d", got, step.after, step.want)
+		}
+	}
 }

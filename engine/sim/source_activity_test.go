@@ -121,6 +121,9 @@ func TestStartRefresh_DefersThenCompletes(t *testing.T) {
 	if !sr.Started || sr.Kind != sim.SourceActivityRefresh || sr.ObjectID != "bush" {
 		t.Fatalf("start result = %+v, want Started refresh @ bush", sr)
 	}
+	if act := liveActivity(t, w, "hannah"); act == nil || act.Until.Sub(act.StartedAt) != sim.RefreshActivityDuration {
+		t.Errorf("eating at a bush = %+v, want a window of %v", act, sim.RefreshActivityDuration)
+	}
 	// Deferred: nothing applied yet.
 	if got := needOf(t, w, "hannah", "hunger"); got != 8 {
 		t.Errorf("hunger = %d, want 8 (effect deferred, not applied at start)", got)
