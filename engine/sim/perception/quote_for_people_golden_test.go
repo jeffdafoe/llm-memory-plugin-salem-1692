@@ -1,6 +1,9 @@
 package perception
 
 import (
+	"strings"
+	"testing"
+
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 )
 
@@ -57,4 +60,30 @@ func flourForPatienceAndJohn() (*sim.Snapshot, sim.ActorID, *sim.SceneQuote) {
 	quote := snap.Quotes[5]
 	quote.Lines = quote.Lines[:1]
 	return snap, patienceID, quote
+}
+
+// Patience makes flour herself, which is no reason to keep John from his.
+func TestQuoteForAnother_PayersOwnStockIsNoReasonToDecline(t *testing.T) {
+	makesIt := func(sim.ItemKind) (produced, atCap bool) { return true, true }
+	nameOf := func(sim.ActorID) string { return "John Ellis" }
+	ability := quoteTakeAbility{
+		self: "patience", peers: map[sim.ActorID]bool{"josiah": true, "john": true},
+		peerNames: map[sim.ActorID]string{"john": "John Ellis"},
+	}
+	lines := []sim.QuoteLine{{ItemKind: "flour", Qty: 2}}
+	forJohn := []sim.ActorID{"john"}
+
+	var standing strings.Builder
+	renderStandingQuotesToMe(&standing, []StandingQuoteToMeView{
+		{QuoteID: 5, SellerName: "Josiah", Lines: lines, Amount: 4, ConsumerIDs: forJohn},
+	}, makesIt, ability, nameOf, nil)
+	announced := renderQuoteWarrantLine(1, "Josiah", sim.SceneQuoteTargetedWarrantReason{
+		QuoteID: 5, SellerID: "josiah", Lines: lines, Amount: 4, ConsumerIDs: forJohn,
+	}, false, "produced", ability, nameOf, nil)
+
+	for name, got := range map[string]string{"standing": standing.String(), "announced": announced} {
+		if !strings.Contains(got, `consumers ["John Ellis"]`) || strings.Contains(got, "Decline") {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
 }

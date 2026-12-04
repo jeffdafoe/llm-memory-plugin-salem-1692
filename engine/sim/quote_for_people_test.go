@@ -88,6 +88,9 @@ func TestQuoteForPeople_BuyerTakesForAll(t *testing.T) {
 	if bea.inv["blueberries"] != 2 || cyrus.inv["blueberries"] != 2 {
 		t.Errorf("blueberries: bea=%d cyrus=%d, want 2 each", bea.inv["blueberries"], cyrus.inv["blueberries"])
 	}
+	if pru := readBundleActorState(t, w, "pru"); pru.coins != 8 || pru.inv["blueberries"] != 1 {
+		t.Errorf("Prudence = %+v, want 8 coins and 1 blueberry left", pru)
+	}
 }
 
 // The stock must cover everyone the quote names, not the buyer alone.
@@ -217,14 +220,18 @@ func TestSceneQuoteCreate_NamingOnlyTheTargetReprices(t *testing.T) {
 	if _, err := w.Send(sim.SceneQuoteCreate("aldous", ale, 3, true, "Bea", []string{"Bea"}, at)); err != nil {
 		t.Fatal(err)
 	}
-	active := 0
+	var active []sim.SceneQuote
 	for _, q := range readLiveQuotes(t, w).Quotes {
 		if q.State == sim.SceneQuoteStateActive {
-			active++
+			active = append(active, q)
 		}
 	}
-	if active != 1 {
-		t.Errorf("active quotes = %d, want 1", active)
+	if len(active) != 1 || active[0].Amount != 3 {
+		t.Fatalf("active quotes = %+v, want the one at 3 coins", active)
+	}
+	// GET /pc/quotes leaves out a quote that names people, so this one must not.
+	if len(active[0].ConsumerIDs) != 0 {
+		t.Errorf("ConsumerIDs = %v, want none", active[0].ConsumerIDs)
 	}
 }
 

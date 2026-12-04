@@ -329,6 +329,13 @@ func SceneQuoteCreate(
 				}
 			}
 
+			// Naming the target buyer alone says what an empty list says. One form is
+			// kept, so a re-priced quote replaces the old one and a player still sees
+			// it (pc_quotes.go leaves out quotes that name people) (LLM-1188).
+			if targetBuyerID != "" && sameConsumers(targetBuyerID, consumerIDs, nil) {
+				consumerIDs = nil
+			}
+
 			// Nobody could take such a bundle (LLM-1126).
 			if targetBuyerID != "" && !BundleOpenTo(resolvedLines, consumerIDs, targetBuyerID) {
 				target := actorDisplayName(w, targetBuyerID)
@@ -340,7 +347,7 @@ func SceneQuoteCreate(
 
 			// A room or a mend is only ever for its buyer, so nobody could buy one
 			// for the people named here (LLM-1188).
-			if buyerOnlyService(w, resolvedLines[0].ItemKind) && !sameConsumers(targetBuyerID, consumerIDs, nil) {
+			if len(consumerIDs) > 0 && buyerOnlyService(w, resolvedLines[0].ItemKind) {
 				return nil, fmt.Errorf(
 					"%s is only ever for the person who buys it — leave consumers out, and make each person an offer of their own with target_buyer.",
 					resolvedLines[0].ItemKind,
@@ -732,7 +739,7 @@ func supersedeMatchingQuotes(
 		if !quoteLinesEqual(q.Lines, lines) {
 			continue
 		}
-		if !sameConsumers(targetBuyerID, q.ConsumerIDs, consumerIDs) {
+		if !actorIDSetsEqual(q.ConsumerIDs, consumerIDs) {
 			continue
 		}
 		flipQuoteTerminal(w, scene, q, SceneQuoteStateSuperseded, SceneQuoteExpiredReasonSuperseded, at)

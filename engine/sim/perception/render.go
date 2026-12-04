@@ -4622,8 +4622,13 @@ func renderStandingQuotesToMe(
 		if q.EatHere {
 			disposition = ", to eat here (it can't be carried away)"
 		}
-		take := quoteTakeInstruction(q.QuoteID, q.Lines, q.Amount, ability.forPeople(q.Lines, q.ConsumerIDs))
-		switch buyQuoteRedundancyReason(q.Lines, buyRedundancy) {
+		forThis := ability.forPeople(q.Lines, q.ConsumerIDs)
+		take := quoteTakeInstruction(q.QuoteID, q.Lines, q.Amount, forThis)
+		redundancy := buyQuoteRedundancyReason(q.Lines, buyRedundancy)
+		if len(forThis.buyFor) > 0 {
+			redundancy = "" // what she makes or holds says nothing about the others
+		}
+		switch redundancy {
 		case "produced":
 			take = " But these are wares you make yourself — there's no reason to buy them. Decline and tend to your own work."
 		case "atcap":
@@ -5381,7 +5386,11 @@ func renderQuoteWarrantLine(n int, seller string, r sim.SceneQuoteTargetedWarran
 	// livelocks re-announcing the same deal (Nathaniel Cole ↔ John Ellis, porridge
 	// quote open ~13m, 2026-07-17). Folding the utterance into pay's say is the one
 	// move that both speaks and settles.
-	take := quoteTakeInstruction(r.QuoteID, r.Lines, r.Amount, ability.forSeller(r.SellerID).forPeople(r.Lines, r.ConsumerIDs))
+	ability = ability.forSeller(r.SellerID).forPeople(r.Lines, r.ConsumerIDs)
+	take := quoteTakeInstruction(r.QuoteID, r.Lines, r.Amount, ability)
+	if len(ability.buyFor) > 0 {
+		redundancy = "" // what she makes or holds says nothing about the others
+	}
 	// LLM-171: the buyer makes or is at cap on every quoted good — withhold the
 	// take entirely and steer them to decline, so a mis-pitched quote can't drive
 	// a buy-back of their own ware or an over-cap purchase.
