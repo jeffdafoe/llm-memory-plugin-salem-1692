@@ -2069,7 +2069,15 @@ func acceptPendingOffer(w *World, seller *Actor, entry *PayLedgerEntry, at time.
 	// uncoverable offer, but the buyer's holdings can change between
 	// mint and accept. Flip to the goods-specific terminal so admin /
 	// telemetry can distinguish a goods shortfall from a coin one.
-	if !buyerCanSparePayItems(w, buyer, entry.PayItems) {
+	// A gift asks the question GiveItems asked instead (giftShortfall): it may
+	// hand over goods the giver keeps for its own use (LLM-1129).
+	var goodsCovered bool
+	if entry.IsGift {
+		goodsCovered = giftShortfall(w, buyer, entry.PayItems) == nil
+	} else {
+		goodsCovered = buyerCanSparePayItems(w, buyer, entry.PayItems)
+	}
+	if !goodsCovered {
 		return finalizePayLedgerTerminal(w, entry, PayTerminalStateFailedInsufficientGoods, "", at), nil
 	}
 	// Seller balance overflow guard — symmetric with PR B's Pay
@@ -2794,29 +2802,18 @@ func buyerCanAfford(buyer *Actor, amount int) bool {
 	return buyer.SpendableCoins() >= amount
 }
 
-// buyerHoldsPayItems reports whether the buyer currently holds every goods
-// line they offered to pay WITH (the barter leg, ZBBS-HOME-393). The
-// goods counterpart to buyerCanAfford. Like the coin check, the ACTION on
-// false differs by lifecycle stage (mint → tool-error reject; accept →
-// failed_insufficient_goods terminal), so only the predicate is shared.
-// An empty list (pure-coin offer) trivially holds.
-func buyerHoldsPayItems(buyer *Actor, payItems []ItemKindQty) bool {
-	for _, pi := range payItems {
-		if buyer.Inventory[pi.Kind] < pi.Qty {
-			return false
-		}
-	}
-	return true
-}
-
-// buyerCanSparePayItems is buyerHoldsPayItems with the spoken-for reservation
-// (LLM-636): every goods line must be covered by the buyer's SPARE units, not
-// merely held. This is the one goods-coverage question every trade path asks —
+// buyerCanSparePayItems reports whether the buyer can cover every goods line they
+// offered to pay WITH (the barter leg, ZBBS-HOME-393) from their SPARE units, not
+// merely from what they hold (the spoken-for reservation, LLM-636). The goods
+// counterpart to buyerCanAfford. Like the coin check, the ACTION on false differs
+// by lifecycle stage (mint → tool-error reject; accept → failed_insufficient_goods
+// terminal), so only the predicate is shared. An empty list (pure-coin offer) is
+// trivially covered. This is the one goods-coverage question every trade path asks —
 // pay_with_item mint and accept (gate 12), counter_pay naming the buyer's
 // goods, and the labor wage in kind (employerCanCoverLaborReward) — so a
 // making or the garment on someone's back can never enter a trade by any
 // door once the carry line has called it "not for trade". A gift (give) is
-// deliberately not a trade and stays on the raw holdings check (LLM-544).
+// deliberately not a trade and asks giftShortfall instead (LLM-544).
 func buyerCanSparePayItems(w *World, buyer *Actor, payItems []ItemKindQty) bool {
 	return len(spokenForShortfall(w, buyer, payItems)) == 0
 }

@@ -110,14 +110,10 @@ func GiveItems(
 					"a gift must include at least one item to give — name the goods you want to hand over.",
 				)
 			}
-			// The giver must currently hold every gift good. Point-in-time, not
-			// a reservation — acceptPendingOffer gate 12 revalidates at accept
-			// and flips to failed_insufficient_goods if the giver no longer
-			// holds them (the same backstop a barter pay-with leg gets).
-			if !buyerHoldsPayItems(giver, resolvedGiftItems) {
-				return nil, errors.New(
-					"you don't hold all of those goods to give — check your pack.",
-				)
+			// Point-in-time, not a reservation — acceptPendingOffer gate 12 asks
+			// giftShortfall again at accept and flips to failed_insufficient_goods.
+			if err := giftShortfall(w, giver, resolvedGiftItems); err != nil {
+				return nil, err
 			}
 
 			// One pending gift per (giver, recipient) at a time — the gift
@@ -191,6 +187,33 @@ func GiveItems(
 			}, nil
 		},
 	}
+}
+
+// giftShortfall returns the steer for the first goods line the giver cannot give
+// away, or nil when every line can go. The offer and the accept (gate 12) both
+// ask it, so a gift that could be offered is not refused for a reason that was
+// already true then (LLM-1129).
+//
+// A gift is not a trade (LLM-544): it may hand over the giver's makings or the
+// clothes on their back, which SpokenFor keeps out of a barter. It may not hand
+// over units owed on a Ready order, because a buyer has already paid for those
+// (LLM-1125).
+func giftShortfall(w *World, giver *Actor, items []ItemKindQty) error {
+	owed := ReadyOrderQtyBySeller(w.Orders, giver.ID)
+	for _, it := range items {
+		held := giver.Inventory[it.Kind]
+		if held < it.Qty {
+			return errors.New("you don't hold all of those goods to give — check your pack.")
+		}
+		// A commission is owed before it is made, so owed can be more than held.
+		if free := max(held-owed[it.Kind], 0); free < it.Qty {
+			return fmt.Errorf(
+				"you can give only %d of your %d %s — the rest is held for a buyer's order.",
+				free, held, it.Kind,
+			)
+		}
+	}
+	return nil
 }
 
 // AcceptGift is the recipient's accept for a one-way gift (LLM-138). It shares
