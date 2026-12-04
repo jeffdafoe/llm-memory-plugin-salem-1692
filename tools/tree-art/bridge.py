@@ -62,6 +62,7 @@ LEG = 7.0                  # how far the bents show below the stringer
 RAIL = 5.0                 # the north rail's height
 NEAR_RAIL = 2.6            # the south rail's: low, so a villager in front of it stays clear
 LANDING = 15.0             # how far in from each end the deck is worn by the step up
+NARROWEST = 1.9            # the narrowest plank
 WAY_Y = 27.5               # the middle of the way across, between the rails
 
 
@@ -229,6 +230,11 @@ def planks(d, rnd):
         cuts.append(cuts[-1] + rnd.choice((2.6, 3.2, 3.6, 4.2, 4.8)) + rnd.uniform(-0.2, 0.2))
     cuts.append(DECK_X1)
     cuts[1] = max(cuts[1], DECK_X0 + 4.0)       # a plank wide enough to wear
+    # No slivers: a cut too near the first or the last one is left out.
+    if cuts[2] - cuts[1] < NARROWEST:
+        del cuts[2]
+    if cuts[-1] - cuts[-2] < NARROWEST:
+        del cuts[-2]
     # The outer planks' free edges are more askew, so the deck's ends aren't square.
     skews = [0.7] + [rnd.uniform(-0.4, 0.4) for _ in cuts[2:]] + [0.6]
     newer = set(rnd.sample(range(2, len(cuts) - 3), 2))
@@ -240,8 +246,9 @@ def planks(d, rnd):
         bot = DECK_Y1 + sag(mid) + rnd.uniform(-0.5, 1.5)
         s0, s1 = skews[i], skews[i + 1]
         gap = rnd.uniform(0.45, 0.8)
-        # Whole steps of the ramp, never the neighbour's, so the palette
-        # doesn't pull a plank toward stone grey and no two planks merge.
+        # Whole steps of the ramp, so the palette doesn't pull a plank toward
+        # stone grey. Never the neighbour's, so no two merge (two newer planks
+        # side by side may match).
         choices = [c for c in ((TIMBER, 3), (TIMBER, 4), (TIMBER, 4), (WOOD, 4), (TIMBER, 5)) if c != shade_of]
         shade_of = (WOOD, 5) if i in newer else rnd.choice(choices)
         cols, tone = shade_of[0], shade_of[1] * step
