@@ -96,6 +96,8 @@ const TESTS := [
     "_test_tavern_bar_places",
     "_test_tavern_serves_stew_at_the_bar",
     "_test_tavern_drink_at_the_bar",
+    "_test_tavern_eating",
+    "_test_seats_at_their_stations",
     "_test_tavern_pack_guest_drinks_from_the_bar",
     "_test_tavern_bar_reopen",
     "_test_stall_keeper_mends",
@@ -2027,7 +2029,7 @@ func _test_smithy_anvil_interrupted() -> void:
 
     # A redraw on the second leg, in the work area.
     _check("off again", _start_anvil_trip(keeper), true)
-    (keeper.get_meta("walking") as Tween).custom_step(4.0)
+    (keeper.get_meta("walking") as Tween).custom_step(3.5)
     was_at = keeper.position
     _check("past the counter's end", was_at.x < end, true)
     _toggle_pc()
@@ -2053,7 +2055,7 @@ func _test_smithy_anvil_interrupted() -> void:
     keeper = _panel._tending()
     _finish_walk(keeper)
     _check("off once more", _start_anvil_trip(keeper), true)
-    (keeper.get_meta("walking") as Tween).custom_step(4.0)
+    (keeper.get_meta("walking") as Tween).custom_step(3.5)
     _at_tile("buyer", _farmer(), Vector2i(8, 21) + Vector2i(1, 1))
     _panel.refresh()
     keeper = _panel._tending()
@@ -2386,13 +2388,13 @@ func _test_no_handoff() -> void:
 ## The Tavern with its keeper behind the bar and `guest` at spot `spot`. With
 ## `way_out` the keeper can get out from behind the bar (LLM-769: they walk a
 ## sale to the buyer); without, the bar is closed and a sale is served across.
-func _tavern_with_guest(spot: int, way_out := false) -> void:
+func _tavern_with_guest(spot: int, way_out := false, sprite := {}) -> void:
     _clear_people()
     _panel.close()
     _world.meals = {}
     _way_out(_sid, way_out)
     _person("keeper", _farmer(), _sid, {"work_structure_id": _sid})
-    _person("guest", _farmer(), _sid)
+    _person("guest", sprite if not sprite.is_empty() else _farmer(), _sid)
     _panel.open(_sid)
     _seat("guest", spot)
     _panel._signature = ""
@@ -3187,7 +3189,7 @@ func _drawn(layer: Node2D) -> Array:
 func _pieces() -> Array:
     var out: Array = []
     for child in _panel._people.get_children():
-        if child.has_meta("piece"):
+        if child.has_meta("piece") and not child.has_meta("seat"):
             out.append(child)
     return out
 
@@ -3453,9 +3455,11 @@ func _test_room_pieces() -> void:
     var keeper: Node2D = _panel._tending()
     _check("the keeper stands between the bar's arms", [keeper.position.y > back.position.y, keeper.position.y < front.position.y], [true, true])
     var guest: Node2D = _panel._people.get_node("guest")
-    var chair := _piece_at(8, 70)
     var table := _piece_at(22, 72)
-    _check("the diner sits in front of their chair and the table", [guest.position.y > chair.position.y, guest.position.y > table.position.y], [true, true])
+    _check("the diner sits in front of the table", guest.position.y > table.position.y, true)
+    # LLM-1067: a seat's back is behind its sitter, its near side in front.
+    var chair: Array = _panel._people.get_children().filter(func(n): return n.has_meta("seat") and n.position.x == guest.position.x)
+    _check("the diner sits in their chair", chair.map(func(n): return n.position.y > guest.position.y), [false, true])
     # A tap on furniture finds nobody; a person over furniture is still found.
     _panel.k = 4
     _panel._stretch = Vector2.ONE
@@ -4082,6 +4086,44 @@ func _test_tavern_drink_at_the_bar() -> void:
     _done()
 
 
+## LLM-1067: a villager on our rig eats what they are served: with a spoon at a
+## table, from the hand standing at the bar. A drink at a table they sit still
+## over.
+func _test_tavern_eating() -> void:
+    for c in [[0, "stew", &"east_eat", &"east_seat"], [3, "bread", &"east_snack", &"east_idle"], [0, "milk", &"east_seat", &"east_seat"]]:
+        _tavern_with_guest(c[0], true, _salem())
+        _world.apply_npc_meal_started({"id": "guest", "item": c[1], "structure_id": _sid, "credits": 1})
+        _panel._lay_running_meals()
+        _panel._eat()
+        _check("%s served at spot %d" % [c[1], c[0]], _anim(_panel._holder("guest")), c[2])
+        _world.apply_npc_meal_ended({"id": "guest", "item": c[1], "structure_id": _sid})
+        _panel._eat()
+        _check("%s done" % c[1], _anim(_panel._holder("guest")), c[3])
+        _panel.close()
+    _done()
+
+
+## LLM-1067: every chair stands where its plan's seat station puts the sitter,
+## turned their way, and the bench between its two.
+func _test_seats_at_their_stations() -> void:
+    var plans: Array = JSON.parse_string(FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://").path_join("../engine/sim/roomlayout/layouts.json")))["rooms"]
+    var checked := 0
+    for plan in plans:
+        var art: Dictionary = InteriorRooms.ROOMS.get(str(plan.get("art", plan.get("structure_id", ""))), {})
+        var want := []
+        for st in plan.get("stations", []):
+            if str(st.get("pose", "")) == "seat" and str(st["facing"]) != "north":
+                want.append([int(st["at"][0]), int(st["at"][1]), str(st["facing"]) == "west"])
+        var got := []
+        for seat in art.get("seats", []):
+            if seat["kind"] != "bench":
+                got.append([int(seat["x"]), int(seat["y"]), bool(seat.get("west", false))])
+        _check("%s: a chair at each seat" % art.get("sheet", plan.get("art", "")), got, want)
+        checked += want.size()
+    _check("chairs found", checked > 10, true)
+    _done()
+
+
 ## LLM-781: a one-sheet pack sprite at the bar has no drinking pose: the ale
 ## stays on the bar in front of them and they stand still, as with stew.
 func _test_tavern_pack_guest_drinks_from_the_bar() -> void:
@@ -4671,12 +4713,9 @@ func _test_painted_room_density() -> void:
     _check("a tap on the bare table finds nothing", _panel.thing_at(_at_art(Vector2(48, 74))), {})
     var sat: Node2D = _panel._holder("abel")
     var tap := (sat.position + Vector2(0, -8)) if sat else Vector2.ZERO
-    var chair: Dictionary = {}
-    for pc in art["pieces"]:
-        if int(pc["x"]) == 16 and int(pc["y"]) == 68:
-            chair = pc
-    var on_chair := Rect2(int(chair["x"]), int(chair["y"]), int(chair["w"]), int(chair["h"])).has_point(tap)
-    _check("seated on the west chair, the tap point is on the chair's piece too",
+    var ladder: Dictionary = InteriorRooms.SEATS["ladder"]
+    var on_chair := sat != null and Rect2(sat.position + ladder["offset"] / 2, ladder["rect"].size / 2).has_point(tap)
+    _check("seated on the west chair, the tap point is on the chair too",
         [sat != null and sat.position == Vector2(int(seat["at"][0]), int(seat["at"][1])), on_chair], [true, true])
     _check("a tap on someone seated over the furniture finds them", str(_panel.thing_at(_at_art(tap)).get("id", "")), "abel")
     _panel.close()

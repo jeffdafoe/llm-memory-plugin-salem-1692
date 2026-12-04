@@ -199,9 +199,13 @@ const BUNDLE_STEP := 10.0
 ## How far (room art px) a farmer-base sleeper's doze frame is lifted in bed so
 ## their face clears the cover (LLM-782).
 const DOZE_LIFT := 3.0
+## A salem_base sleeper is drawn lying on the pillow: this far down.
+const DOZE_DROP := 4.0
 ## Drinks a farmer-base guest at the bar holds rather than leaves on it
 ## (LLM-781).
 const BAR_DRINKS := ["ale", "small_ale", "mulled_ale"]
+## What nobody eats with a spoon: someone served it at a table sits still.
+const DRINKS := BAR_DRINKS + ["water", "water_from_the_well", "water_from_well", "well_water", "milk", "coca_tea", "calming_draught"]
 ## A finished meal's dish shows its empty picture (the goods sheet's kinds)
 ## until it is cleared.
 const EMPTY_DISH := {"porridge": "porridge_empty", "stew": "stew_empty",
@@ -935,10 +939,10 @@ func _draw_people(cast: Dictionary) -> void:
         _pose(spr, facing, str(spot.get("pose", "stand")))
         var asleep := str(spot.get("pose", "")) == "sleep"
         if asleep:
-            # The doze frame's head sits lower in its cell than a standing
-            # pack sprite's: up a little, so the face clears the cover.
+            # The farmer-base doze frame's head sits lower in its cell than a
+            # standing pack sprite's: up a little, so the face clears the cover.
             if spr.animation == &"south_doze":
-                spr.position.y -= DOZE_LIFT
+                spr.position.y += DOZE_DROP if spr is FarmerDoll and (spr as FarmerDoll).rig_name == SalemRig.RIG else -DOZE_LIFT
             holder.set_meta("bed", str(spot.get("id", "")))
             _tuck_in(holder)
         # The keeper hammering at the anvil keeps at it; one on the way there
@@ -1318,14 +1322,16 @@ func _start_pull(hand: Node2D) -> void:
         return
     hand.set_meta("pulling", _bustle_rng.randf_range(PULL_MIN, PULL_MAX))
     hand.set_meta("pull_frame", -1)
-    spr.play(str(room.get("bellows", {}).get("facing", "north")) + "_pull")
+    # Our rig hauls on the rope overhead; the farmer base pulls as at a crop.
+    var facing := str(room.get("bellows", {}).get("facing", "north"))
+    spr.play(facing + ("_haul" if spr.sprite_frames.has_animation(facing + "_haul") else "_pull"))
 
 
 ## Pulling: each pull down (the animation's second frame) presses the bellows
 ## and flares the fire; time up, back to their spot.
 func _pull(hand: Node2D, delta: float) -> void:
     var spr := _sprite_of(hand)
-    if spr != null and str(spr.animation).ends_with("_pull"):
+    if spr != null and (str(spr.animation).ends_with("_pull") or str(spr.animation).ends_with("_haul")):
         _bellows_art.frame = 1 if spr.frame == 1 else 0
         if spr.frame == 1 and int(hand.get_meta("pull_frame", -1)) != 1:
             _flare = 1.0
@@ -2074,6 +2080,7 @@ func _draw_anims() -> void:
             spr.region_enabled = true
             spr.region_rect = _sheet_rect(int(p.get("x", 0)), int(p.get("y", 0)), int(p.get("w", 0)), int(p.get("h", 0)))
             _people.add_child(spr)
+    _draw_seats()
     # Sleepers drawn before the sheet landed get their covers now.
     for child in _people.get_children():
         if child.has_meta("bed"):
@@ -2112,6 +2119,32 @@ func _draw_anims() -> void:
         spr.set_meta("fps", float(anim.get("fps", 6.0)))
         (_people if sorted else _anims).add_child(spr)
     _animate(0.0)
+
+
+## The room's chairs and benches (InteriorRooms `seats`): what is behind the
+## sitter sorts just above their feet, what is in front of them just below.
+func _draw_seats() -> void:
+    var sheet := _texture(InteriorRooms.SEATS_SHEET) if room.has("seats") else null
+    if sheet == null:
+        return
+    for seat in room["seats"]:
+        var art: Dictionary = InteriorRooms.SEATS[seat["kind"]]
+        var feet := Vector2(int(seat["x"]), int(seat["y"]))
+        for i in 2:
+            var spr := Sprite2D.new()
+            spr.centered = false
+            spr.texture = sheet
+            spr.region_enabled = true
+            spr.region_rect = Rect2(art["rect"].position + Vector2(art["rect"].size.x * i, 0), art["rect"].size)
+            spr.flip_h = bool(seat.get("west", false))
+            spr.scale = Vector2.ONE / InteriorRooms.SEATS_DENSITY
+            var sort := Vector2(0, -1 if i == 0 else 1)
+            spr.position = feet + sort
+            spr.offset = art["offset"] - sort * InteriorRooms.SEATS_DENSITY
+            spr.set_meta("piece", true)
+            spr.set_meta("seat", true)
+            spr.z_index = i if seat["kind"] == "bench" else 0     # over a sitter lifted over their dish (_eat)
+            _people.add_child(spr)
 
 
 ## A sleeper lies in their bed (LLM-782): the bed's cover — `covers` on the
@@ -2786,14 +2819,12 @@ func _show_empty(dish: Node2D) -> void:
             spr.texture = cell
 
 
-## Everyone with a dish in front of them stays still as drawn, except a guest
-## drinking at the bar (_drink_at_bar).
+## Everyone with a dish in front of them eats it (_meal_motion); whoever has no
+## drawn motion for it stays still.
 func _eat() -> void:
-    # A drink on the bar in front of its buyer (LLM-781): buyer -> dish.
-    var drinks := {}
+    var served := {}
     for dish in _dishes():
-        if dish.has_meta("at_bar") and BAR_DRINKS.has(str(dish.get_meta("item"))):
-            drinks[str(dish.get_meta("buyer"))] = dish
+        served[str(dish.get_meta("buyer"))] = dish
     var in_hand := {}
     for entry in _hits:
         var holder: Node2D = entry["holder"]
@@ -2803,11 +2834,19 @@ func _eat() -> void:
         if spr == null:
             continue
         var id := str(entry["id"])
-        if drinks.has(id) and _drink_at_bar(holder, spr, id):
-            in_hand[drinks[id]] = true
-        elif holder.has_meta("drinking"):
-            # Done (or walked off): they stand as their place has them.
-            holder.remove_meta("drinking")
+        var anim := _meal_motion(holder, spr, id, served[id]) if served.has(id) else ""
+        # Someone eating with their back to us is nearer than their dish, which
+        # otherwise lies over everyone (the bench's near side is nearer still).
+        holder.z_index = 1 if anim == "north_eat" else 0
+        if anim != "":
+            holder.set_meta("eating", true)
+            if spr.animation != anim:
+                spr.play(anim)
+            if anim.ends_with("_drink"):
+                in_hand[served[id]] = true
+        elif holder.has_meta("eating"):
+            # Done (or walked off): they stand or sit as their place has them.
+            holder.remove_meta("eating")
             if not holder.has_meta("walking"):
                 var spot: Dictionary = _spot_of.get(id, {})
                 _pose(spr, str(spot.get("facing", "south")), str(spot.get("pose", "stand")))
@@ -2818,27 +2857,28 @@ func _eat() -> void:
             child.visible = not in_hand.has(child)
 
 
+## How someone eats what is in front of them, facing it: a drink standing at the
+## bar is held and drunk, food there is eaten from the hand (`snack`), food at a
+## table with a spoon (`eat`). "" on the move, elsewhere, or with a sprite that
+## lacks the motion.
+func _meal_motion(holder: Node2D, spr: AnimatedSprite2D, id: String, dish: Node2D) -> String:
+    var spot: Dictionary = _spot_of.get(id, {})
+    var item := str(dish.get_meta("item"))
+    var motion := ""
+    if str(spot.get("pose", "")) == "seat":
+        motion = "" if DRINKS.has(item) else "eat"
+    elif _bar_place(spot) and dish.has_meta("at_bar"):
+        motion = "drink" if BAR_DRINKS.has(item) else "" if DRINKS.has(item) else "snack"
+    if motion == "" or spr.sprite_frames == null or holder.has_meta("walking")             or holder.has_meta("entering") or holder.has_meta("leaving"):
+        return ""
+    var anim := "%s_%s" % [spot.get("facing", "east"), motion]
+    return anim if spr.sprite_frames.has_animation(anim) else ""
+
+
 ## Whether `spot` is a place to stand at the bar (LLM-781).
 func _bar_place(spot: Dictionary) -> bool:
     var use = spot.get("use", [])
     return use is Array and (use as Array).has("drink")
-
-
-## A farmer-base guest standing at their bar place drinks what is in front of
-## them: the drink-standing pose, facing the bar. False (and nothing played)
-## for anyone else — on the move, elsewhere, or a sprite without the pose.
-func _drink_at_bar(holder: Node2D, spr: AnimatedSprite2D, id: String) -> bool:
-    var spot: Dictionary = _spot_of.get(id, {})
-    if not _bar_place(spot) or spr.sprite_frames == null or holder.has_meta("walking") \
-            or holder.has_meta("entering") or holder.has_meta("leaving"):
-        return false
-    var anim := str(spot.get("facing", "east")) + "_drink"
-    if not spr.sprite_frames.has_animation(anim):
-        return false
-    holder.set_meta("drinking", true)
-    if spr.animation != anim:
-        spr.play(anim)
-    return true
 
 
 ## A new meal of another good takes the place of the one running: the old

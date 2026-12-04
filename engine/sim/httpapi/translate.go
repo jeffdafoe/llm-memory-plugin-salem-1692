@@ -406,6 +406,12 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 			ID:    string(e.ActorID),
 			Coins: e.Coins,
 		}}, true
+	case *sim.NPCAppearanceChanged:
+		return WireFrame{Type: "npc_appearance_changed", Data: npcAppearanceChangedWireDTO{
+			ID:          string(e.ActorID),
+			WorkClothes: e.Appearance.WorkClothes,
+			ClothesWear: int(e.Appearance.Clothes),
+		}}, true
 	case *sim.PayOfferReceived:
 		return WireFrame{Type: "pay_offer", Data: payOfferWireDTO{
 			LedgerID:   uint64(e.LedgerID),
@@ -1240,6 +1246,14 @@ type npcSpriteChangedWireDTO struct {
 type npcDormancyChangedWireDTO struct {
 	ID    string `json:"id"`
 	State string `json:"state"`
+}
+
+// npcAppearanceChangedWireDTO is the npc_appearance_changed payload: AgentDTO's
+// work_clothes and clothes_wear, always both.
+type npcAppearanceChangedWireDTO struct {
+	ID          string `json:"id"`
+	WorkClothes string `json:"work_clothes"`
+	ClothesWear int    `json:"clothes_wear"`
 }
 
 // npcCoinsChangedWireDTO is the npc_coins_changed payload — an actor's purse

@@ -578,6 +578,12 @@ func _swap_npc_sprite(npc_id: String, sprite_data: Dictionary) -> void:
     var container: Node2D = placed_npcs.get(npc_id, null)
     if container == null:
         return
+    # The change is the outfit: how the clothes look stays (LLM-1067). Read now,
+    # not when the sheets were asked for: it may have changed since.
+    var worn: Dictionary = container.get_meta("sprite_data", {})
+    for key in ["work_clothes", "clothes_wear"]:
+        if worn.has(key):
+            sprite_data[key] = worn[key]
     var sheet: Texture2D = _npc_sheets.get(str(sprite_data.get("sheet", "")), null)
     var new_sprite := _build_character_sprite(sprite_data)
     if new_sprite == null:
@@ -1045,6 +1051,7 @@ func remove_npc_by_id(npc_id: String) -> void:
     placed_npcs.erase(npc_id)
     var well := str(container.get_meta("well_drink_at", ""))
     if well != "":
+        _drop_haul(container, well)
         _settle_well_bucket(well)
         _reaim_well_drinkers(well, null)
     container.queue_free()
@@ -1302,10 +1309,10 @@ func play_npc_animation(container: Node2D, facing: String, kind: String) -> void
 ## stall or a fence, or clearing a road, swings a hatchet (chop). A harvest
 ## picks its motion by the crop (HARVEST_ANIMATIONS, else pick); a bush or a
 ## tree is reached into, and so is a bush eaten at — any other source eaten at
-## picks; drinking at a well hauls its bucket up (pull) or kneels at it on
-## the rim, and anywhere else drinks; a villager on a break, or anyone stopped
+## picks; drinking at a well hauls its bucket up (crank, or pull on a
+## sprite that has no crank) or dips into it beside the well (kneel), and anywhere else drinks; a villager on a break, or anyone stopped
 ## at an outdoor rest spot, sits (LLM-765).
-const WORK_ANIMATIONS := ["chop", "scythe", "pull", "pick", "reach", "drink", "kneel", "sit", "milk"]
+const WORK_ANIMATIONS := ["chop", "scythe", "pull", "pick", "reach", "drink", "kneel", "crank", "sit", "milk"]
 const HARVEST_ANIMATIONS := {"wheat": "scythe", "carrots": "pull",
     "blueberries": "reach", "raspberries": "reach", "sage": "reach", "apples": "reach"}
 ## The need a rest spot (the Picnic Area, a Shade Tree) eases.
@@ -1330,7 +1337,9 @@ func _work_animation(container: Node2D) -> String:
             if need == "hunger":
                 return "reach" if HARVEST_ANIMATIONS.get(_worked_refresh(container, "gather_item"), "") == "reach" else "pick"
             if container.has_meta("well_drink_at"):
-                return "pull" if Time.get_ticks_msec() < int(container.get_meta("well_haul_until_ms", 0)) else "kneel"
+                if not _hauling(container):
+                    return "kneel"
+                return "crank" if _can_crank(container) else "pull"
             return "drink"
         "pitch", "strike":
             var into := (Time.get_ticks_msec() - int(container.get_meta("source_activity_beat_msec", 0))) / 1000.0
@@ -1400,64 +1409,89 @@ func _well_drink_target(container: Node2D) -> String:
     return id if _worked_refresh(container, "attribute") == "thirst" else ""
 
 ## Keep the container's place among a well's drinkers ("well_drink_at") in step
-## with its activity. The first to start drinking at a well whose bucket is down
-## hauls it up: they pull until "well_haul_until_ms", then kneel. A drinker who
-## stops, at the well they leave, lowers the bucket if they were the last.
+## with its activity. The first there while the bucket is down hauls it up
+## (_haul_bucket), then drinks. A drinker who stops lowers the bucket if they were
+## the last, or were still hauling it: then the next one there hauls it up.
 func _sync_well_drink(container: Node2D) -> void:
     var was := str(container.get_meta("well_drink_at", ""))
     var now := _well_drink_target(container)
     if was == now:
+        if now != "":
+            _haul_bucket(container, now)
         return
+    if was != "":
+        _drop_haul(container, was)
     if now == "":
         container.remove_meta("well_drink_at")
-        container.remove_meta("well_haul_until_ms")
     else:
         container.set_meta("well_drink_at", now)
+    container.remove_meta("well_place")
     if was != "":
         _settle_well_bucket(was)
         _reaim_well_drinkers(was, container)
-    if now == "":
-        return
-    _reaim_well_drinkers(now, container)
-    var bucket = _well_bucket(now)
-    if bucket == null or not bucket.raise():
-        container.remove_meta("well_haul_until_ms")
-        return
-    var until := Time.get_ticks_msec() + int(WellBucket.HAUL * 1000.0)
-    container.set_meta("well_haul_until_ms", until)
-    if is_inside_tree():
-        get_tree().create_timer(WellBucket.HAUL).timeout.connect(func() -> void:
-            if is_instance_valid(container) and not container.is_queued_for_deletion() \
-                    and int(container.get_meta("well_haul_until_ms", 0)) == until:
-                _apply_activity_animation(container))
+    if now != "":
+        _haul_bucket(container, now)
 
-## Re-aim everyone else drinking at the well: one who came or went may be the
-## drinker another stops behind (_well_step).
+## Have this drinker bring the well's bucket up, unless it is up or on its way.
+func _haul_bucket(container: Node2D, now: String) -> void:
+    var bucket = _well_bucket(now)
+    if bucket == null or bucket.is_up():
+        return
+    # The hauler has the place beside the crank, and hauls once they have walked
+    # up to it.
+    bucket.hauler = container
+    if _can_crank(container) and not _well_taken(container).has(0):
+        container.set_meta("well_place", 0)
+    bucket.raise(_well_walk_seconds(container, now), _can_crank(container))
+
+## The well's bucket is up: the hauler drinks, and so do those who came while it
+## was rising.
+func _on_bucket_up(well_id: String) -> void:
+    _reaim_well_drinkers(well_id, null)
+
+## A drinker leaving the well while still hauling lets the bucket back down.
+func _drop_haul(container: Node2D, well_id: String) -> void:
+    if _hauling(container):
+        placed_objects[well_id].get_node("WellBucket").lower()
+
+## Whether the drinker is still bringing the well's bucket up.
+func _hauling(container: Node2D) -> bool:
+    var well: Node2D = placed_objects.get(str(container.get_meta("well_drink_at", "")), null)
+    var bucket = well.get_node_or_null("WellBucket") if well != null and is_instance_valid(well) else null
+    return bucket != null and bucket.hauler == container
+
+## Whether the drinker's sprite can turn the well's crank.
+func _can_crank(container: Node2D) -> bool:
+    var sprite := _npc_sprite(container)
+    return sprite != null and sprite.sprite_frames != null \
+        and sprite.sprite_frames.has_animation(str(WellBucket.CRANK["facing"]) + "_crank")
+
+## Draw everyone else at the well again: one who left may free a place for
+## someone waiting (_well_place).
 func _reaim_well_drinkers(well_id: String, except: Node2D) -> void:
     for npc_id in placed_npcs:
         var c: Node2D = placed_npcs[npc_id]
         if is_instance_valid(c) and c != except and str(c.get_meta("well_drink_at", "")) == well_id:
             _apply_activity_animation(c)
 
-## The drawn step that takes a drinker from their stand in to the well's rim
-## (WorkAim.KNEEL), cut short so they stop a tile behind another drinker at the
-## same well who stands in the way: a queue stays a queue.
-func _well_step(container: Node2D, step: Vector2) -> Vector2:
-    var length := step.length()
-    if length == 0.0:
-        return step
-    var along := step / length
-    var well := str(container.get_meta("well_drink_at", ""))
-    var tile := float(VillageApi.tile_size)
+## The place round the well this drinker has (WellBucket.PLACES), taken when they
+## start and kept until they stop; -1 while every place is taken.
+func _well_place(container: Node2D, well: Node2D) -> int:
+    var have := int(container.get_meta("well_place", -1))
+    if have >= 0:
+        return have
+    have = WellBucket.free_place(well, container.position, _well_taken(container))
+    container.set_meta("well_place", have)
+    return have
+
+## The places the others at this drinker's well have.
+func _well_taken(container: Node2D) -> Array:
+    var taken := []
     for npc_id in placed_npcs:
         var c: Node2D = placed_npcs[npc_id]
-        if not is_instance_valid(c) or c == container or str(c.get_meta("well_drink_at", "")) != well:
-            continue
-        var to := c.position - container.position
-        var ahead := to.dot(along)
-        if ahead > 0.0 and absf(to.cross(along)) < tile * 0.5:
-            length = minf(length, maxf(ahead - tile, 0.0))
-    return along * length
+        if is_instance_valid(c) and c != container and str(c.get_meta("well_drink_at", "")) == str(container.get_meta("well_drink_at", "")):
+            taken.append(int(c.get_meta("well_place", -1)))
+    return taken
 
 ## How many are drinking at the well.
 func _well_drinkers(well_id: String) -> int:
@@ -1483,7 +1517,10 @@ func _well_bucket(well_id: String):
     var well: Node2D = placed_objects.get(well_id, null)
     if well == null or not is_instance_valid(well):
         return null
-    return WellBucket.of(well, _well_drinkers.bind(well_id))
+    var bucket = WellBucket.of(well, _well_drinkers.bind(well_id))
+    if bucket != null:
+        bucket.risen = _on_bucket_up.bind(well_id)
+    return bucket
 
 ## Play the work animation of the container's in-flight source activity (or
 ## its outdoor rest), or drop a finished one back to idle. The activity closes
@@ -1529,20 +1566,29 @@ func _apply_activity_animation(container: Node2D) -> void:
             play_npc_animation(container, facing, "reach")
             _step_work_sprite(sprite, reach.get("step", Vector2.ZERO))
             return
-    if (work == "kneel" or work == "pull") and container.has_meta("well_drink_at"):
-        # A drinker's stand can be a tile or two out from the well: haul and
-        # kneel at the rim, the drawn sprite stepped in so the face lands on it.
+    if work in ["kneel", "pull", "crank"] and container.has_meta("well_drink_at"):
+        # A drinker's tile can be a tile or two out from the well: they walk the
+        # rest, then haul, or drink with the dipper, beside it.
         var well: Node2D = placed_objects.get(str(container.get_meta("well_drink_at")), null)
-        var at := _well_aim(container, sprite, well)
-        if not at.is_empty():
-            facing = str(at["facing"])
-        elif well != null:
-            # Nothing drawn to aim at yet: face the well and kneel where we stand.
+        var at := _well_aim(container, well)
+        if at.get("waiting", false):
+            # Every place is taken: wait, looking at the well.
             facing = facing_from_vec(well.position - container.position)
-        if sprite.sprite_frames.has_animation(facing + "_" + work):
             container.set_meta("facing", facing)
-            play_npc_animation(container, facing, work)
-            _step_work_sprite(sprite, _well_step(container, at.get("step", Vector2.ZERO)))
+            play_npc_animation(container, facing, "idle")
+            _step_work_sprite(sprite, Vector2.ZERO)
+            return
+        facing = str(at.get("facing", facing))
+        if sprite.sprite_frames.has_animation(facing + "_" + work):
+            var step: Vector2 = at.get("step", Vector2.ZERO)
+            if _walk_to_well(container, sprite, step):
+                return
+            container.set_meta("facing", facing)
+            # Nothing to drink yet while someone else is bringing the bucket up.
+            var bucket = well.get_node_or_null("WellBucket") if well != null else null
+            var rising: bool = bucket != null and bucket.state == WellBucket.State.RISING
+            play_npc_animation(container, facing, "idle" if work == "kneel" and rising else work)
+            _step_work_sprite(sprite, step)
             return
     if work != "" and work != "chop" and work != "reach" and sprite.sprite_frames.has_animation(facing + "_" + work):
         # Face the worked object, or the rest spot (a break away from one keeps
@@ -1608,18 +1654,54 @@ func _work_aim(container: Node2D, sprite: AnimatedSprite2D,
     var rect := object_map_rect(target)
     return WorkAim.aim(container.position, rect, sprite.scale.x, WORK_MAX_STEP_TILES * VillageApi.tile_size, points, facings)
 
-## The farthest a well drinker is drawn from their stand tile, in tiles: the
-## stand ring round a well's loiter pin reaches past the chop's step.
-const WELL_MAX_STEP_TILES := 2.5
+## A well drinker this close to their place (px) steps to it; farther, they walk.
+const WELL_WALK_MIN := 10.0
 
-## The facing and drawn step that put a drinker's face on the well's rim
-## (WellBucket.lip_rect): the kneel aimed at the shaft, not the whole well,
-## whose box runs down to the ground stones. {} when the well is not on hand.
-func _well_aim(container: Node2D, sprite: AnimatedSprite2D, well: Node2D) -> Dictionary:
+## The facing and drawn step that put a drinker in their place round the well, or
+## {waiting: true} while they have none. {} when the well is not on hand.
+func _well_aim(container: Node2D, well: Node2D) -> Dictionary:
     if well == null or not is_instance_valid(well):
         return {}
-    return WorkAim.aim(container.position, WellBucket.lip_rect(well), sprite.scale.x,
-        WELL_MAX_STEP_TILES * VillageApi.tile_size, WorkAim.kneel_points(sprite), WorkAim.KNEEL_FACINGS)
+    var i := _well_place(container, well)
+    if i < 0:
+        return {"waiting": true}
+    var place: Dictionary = WellBucket.place(well, i)
+    if i == 0 and _hauling(container) and _can_crank(container):
+        place = WellBucket.crank_place(well)
+    return {"facing": place["facing"], "step": (place["at"] as Vector2) - container.position}
+
+## Walk the drawn villager to their place beside the well, then start again:
+## true while they are on the way. Off the tree (tests) nobody walks.
+func _walk_to_well(container: Node2D, sprite: AnimatedSprite2D, step: Vector2) -> bool:
+    if not is_inside_tree():
+        return false
+    var base: Vector2 = sprite.get_meta("work_base", sprite.position)
+    var left := base + step - sprite.position
+    if left.length() < WELL_WALK_MIN:
+        return false
+    if sprite.get_meta("well_walk", Vector2.INF) == step:
+        return true
+    sprite.set_meta("work_base", base)
+    sprite.set_meta("well_walk", step)
+    if sprite.has_meta("work_tween"):
+        var old = sprite.get_meta("work_tween")
+        if old is Tween and old.is_valid():
+            old.kill()
+    play_npc_animation(container, facing_from_vec(left), "walk")
+    var tween := sprite.create_tween()
+    tween.tween_property(sprite, "position", base + step, left.length() / VillageApi.walk_speed_px_per_s())
+    tween.tween_callback(func() -> void:
+        sprite.remove_meta("well_walk")
+        _apply_activity_animation(container))
+    sprite.set_meta("work_tween", tween)
+    return true
+
+## How long that walk takes, seconds.
+func _well_walk_seconds(container: Node2D, well_id: String) -> float:
+    if not is_inside_tree():
+        return 0.0
+    var length := (_well_aim(container, placed_objects.get(well_id, null)).get("step", Vector2.ZERO) as Vector2).length()
+    return length / VillageApi.walk_speed_px_per_s() if length >= WELL_WALK_MIN else 0.0
 
 ## What the swing lands on: the worked object's debris overlay when it has one
 ## (a damaged business's storm branches or split boards, drawn attached to the
@@ -1640,6 +1722,8 @@ func _work_target(container: Node2D) -> Node2D:
 ## offset, kept as the "work_base" meta while stepped). A zero step eases back
 ## and drops the meta.
 func _step_work_sprite(sprite: AnimatedSprite2D, step: Vector2) -> void:
+    if sprite.has_meta("well_walk"):
+        sprite.remove_meta("well_walk")
     if not sprite.has_meta("work_base"):
         if step == Vector2.ZERO:
             return
@@ -1815,12 +1899,11 @@ func terrain_at(world_pos: Vector2) -> int:
         return -1
     return map_data[ay][ax]
 
-# Ground-decal cell coordinates in the derived duck sheet (see
-# llm-memory-village-tiles tools/extend-duck-sheets.ps1 — the layout contract
-# lives there): two ripple frames at row 4 cols 3-4, the shadow at row 4
-# col 5. Variant-independent (every plumage carries identical decal art).
-const _DECAL_RIPPLE_FRAMES := [Rect2(96, 128, 32, 32), Rect2(128, 128, 32, 32)]
-const _DECAL_SHADOW_FRAME := Rect2(160, 128, 32, 32)
+# Ground-decal cells (column, row) in a duck sheet, in its own frames: two
+# ripple frames and the shadow, beside the one standing frame facing south
+# (tools/char-art/animalpack.py; every plumage carries the same decals).
+const _DECAL_RIPPLE_CELLS := [Vector2(3, 4), Vector2(4, 4)]
+const _DECAL_SHADOW_CELL := Vector2(5, 4)
 
 ## Build (or rebuild) the ground decal under a waterfowl container; remove it
 ## when the sprite isn't a waterfowl (a live sprite swap duck -> villager).
@@ -1844,20 +1927,21 @@ func _ensure_ground_decal(container: Node2D, sprite_data: Dictionary, sheet: Tex
         existing.queue_free()
     var fw: int = int(sprite_data.get("frame_width", 32))
     var fh: int = int(sprite_data.get("frame_height", 32))
+    var cell := Vector2(fw, fh)
     var frames := SpriteFrames.new()
     frames.add_animation("ripple")
     frames.set_animation_speed("ripple", 2.0)
     frames.set_animation_loop("ripple", true)
-    for rect in _DECAL_RIPPLE_FRAMES:
+    for at in _DECAL_RIPPLE_CELLS:
         var atlas := AtlasTexture.new()
         atlas.atlas = sheet
-        atlas.region = rect
+        atlas.region = Rect2(at * cell, cell)
         frames.add_frame("ripple", atlas)
     frames.add_animation("shadow")
     frames.set_animation_speed("shadow", 1.0)
     var shadow_atlas := AtlasTexture.new()
     shadow_atlas.atlas = sheet
-    shadow_atlas.region = _DECAL_SHADOW_FRAME
+    shadow_atlas.region = Rect2(_DECAL_SHADOW_CELL * cell, cell)
     frames.add_frame("shadow", shadow_atlas)
 
     var decal := AnimatedSprite2D.new()
@@ -4090,6 +4174,21 @@ func apply_npc_needs_changed(data: Dictionary) -> void:
     if data.has("tiredness"):
         container.set_meta("tiredness", int(data.get("tiredness", 0)))
     npc_metadata_changed.emit(npc_id)
+
+## WS event — how an actor's clothes look changed (LLM-1067): the working clothes
+## they have on, and how worn everything is.
+func apply_npc_appearance_changed(data: Dictionary) -> void:
+    var container: Node2D = placed_npcs.get(str(data.get("id", "")), null)
+    if container == null:
+        return
+    # A copy: the room window compares it with the one it drew.
+    var sprite_data: Dictionary = (container.get_meta("sprite_data", {}) as Dictionary).duplicate()
+    sprite_data["work_clothes"] = str(data.get("work_clothes", ""))
+    sprite_data["clothes_wear"] = int(data.get("clothes_wear", 0))
+    container.set_meta("sprite_data", sprite_data)
+    var sprite := _npc_sprite(container)
+    if sprite is FarmerDoll:
+        (sprite as FarmerDoll).set_look(sprite_data["work_clothes"], sprite_data["clothes_wear"])
 
 ## WS event — an NPC's coin balance changed (a pay / sell / order / grant
 ## transaction). Patch the container's coins meta and emit npc_metadata_changed so

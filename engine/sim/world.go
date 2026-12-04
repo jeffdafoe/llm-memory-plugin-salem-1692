@@ -1742,6 +1742,11 @@ type World struct {
 	cmds      chan Command
 	published atomic.Pointer[Snapshot]
 
+	// appearances is each actor's clothes as last announced to clients
+	// (AnnounceAppearances, LLM-1067). World goroutine only; empty after a restart,
+	// when every client loads afresh.
+	appearances map[ActorID]Appearance
+
 	// runCtx is the lifecycle context the world goroutine is running
 	// under. Set by Run on entry and INTENTIONALLY RETAINED after Run
 	// exits, so callbacks firing post-shutdown observe the cancelled
@@ -2788,6 +2793,7 @@ func (w *World) republish() {
 		HearthLowMinutes:              w.Settings.HearthLowMinutes,
 		StokeWoodPerStoke:             w.Settings.StokeWoodPerStoke,
 		GarmentThreadbareFractionX100: w.Settings.GarmentThreadbareFractionX100,
+		Appearances:                   w.appearances,
 		FarmUpkeepFloor:               w.Settings.FarmUpkeepFloor,
 		FarmUpkeepCoinsPerShovel:      w.Settings.FarmUpkeepCoinsPerShovel,
 		EstateRateFloor:               w.Settings.EstateRateFloor,

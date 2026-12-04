@@ -88,7 +88,7 @@ def red_tiny_room(seed=969):
     C.rag_rug(room, 26, 106, 72, 120, rnd)
     # Each piece's shadow on the floor, compact and dark under its feet and
     # lower edge.
-    for (x, y, pw, ph, _sort), _painter in ROOMS["home_red_tiny"]["pieces"]:
+    for x, y, pw, ph in [r[:4] for r, _painter in ROOMS["home_red_tiny"]["pieces"]] + seat_rects("home_red_tiny"):
         room.shadow(x + 1, y + ph - 3, x + pw + 1, y + ph + 0.5, 220)
     return C.shrink(room, C.ROOM_PALETTE)
 
@@ -108,7 +108,13 @@ def firebox(key):
 
 def shadows(room, key, strength=170):
     """Each declared piece's soft shadow on the floor."""
-    K.piece_shadows(room, [(x, y, w, h) for (x, y, w, h, _s), _p in ROOMS[key]["pieces"]], strength)
+    K.piece_shadows(room, [(x, y, w, h) for (x, y, w, h, _s), _p in ROOMS[key]["pieces"]] + seat_rects(key), strength)
+
+
+def seat_rects(key):
+    """Each chair (seats.py draws it), by where its sitter's feet are, as the
+    rect its shadow falls from."""
+    return [(x - 7, y - 24, 13, 27) for x, y in ROOMS[key].get("seats", ())]
 
 
 def pieces_sheet(key, seed, palette=None, outline=0.35, ring=0.18):
@@ -253,10 +259,6 @@ def _bed(cover, pattern):
     return lambda room, x, y, w, h, rnd: C.rope_bed(room, x, y, w, h, cover, rnd, pattern)
 
 
-def _chair(back_left):
-    return lambda room, x, y, w, h, rnd: C.ladder_chair(room, x, y, w, h, back_left=back_left)
-
-
 def _pallet(cover, stripe):
     return lambda room, x, y, w, h, rnd: K.straw_pallet(room, x, y, w, h, cover, stripe, rnd)
 
@@ -296,14 +298,11 @@ ROOMS = {
         "pieces": [
             ((80, 44, 32, 44, 71), _bed(C.INDIGO, "overshot")),
             ((80, 98, 32, 44, 125), _bed(C.MADDER, "check")),
-            # The table ends where the east chair begins (the pack's rects
-            # overlapped by 3 px, which would cut tabletop into the chair).
             ((32, 70, 29, 25, 88), lambda room, x, y, w, h, rnd: C.trestle_table(room, x, y, w, h, rnd)),
-            ((16, 68, 14, 27, 89), _chair(True)),
-            ((61, 68, 14, 27, 89), _chair(False)),
             ((0, 96, 16, 48, 143), lambda room, x, y, w, h, rnd: C.cupboard(room, x, y, w, h)),
             ((16, 128, 32, 16, 143), lambda room, x, y, w, h, rnd: C.blanket_chest(room, x, y, w, h)),
         ],
+        "seats": ((24, 92), (68, 92)),
         "covers": {"bed_north": (80, 56, 32, 32), "bed_south": (80, 110, 32, 32)},
         "anims": [FIRE],
     },
@@ -315,9 +314,9 @@ ROOMS = {
             ((80, 44, 32, 44, 71), _bed(C.MADDER, "overshot")),
             ((0, 62, 32, 48, 88), _pallet(C.INDIGO, C.MADDER)),
             ((48, 70, 32, 25, 88), _table),
-            ((32, 68, 14, 27, 89), _chair(True)),
             ((80, 96, 32, 16, 111), _chest),
         ],
+        "seats": ((40, 92),),
         "covers": {"bed": (80, 56, 32, 32), "pallet": (0, 74, 32, 36)},
         "anims": [FIRE],
     },
@@ -329,11 +328,11 @@ ROOMS = {
             ((64, 62, 32, 44, 89), _bed(C.INDIGO, "check")),
             ((0, 60, 32, 48, 86), _pallet(C.MADDER, C.INDIGO)),
             ((0, 114, 29, 25, 132), _table),
-            ((29, 112, 14, 27, 133), _chair(False)),
             ((64, 112, 32, 10, 127), _chest),
             ((68, 122, 12, 17, 139), _sack(False)),
             ((80, 122, 16, 21, 143), _sack(True)),
         ],
+        "seats": ((36, 136),),
         "covers": {"bed": (64, 74, 32, 32), "pallet": (0, 72, 32, 36)},
         "anims": [FIRE],
     },
@@ -344,11 +343,10 @@ ROOMS = {
             ((80, 44, 32, 44, 71), _bed(K.GREEN, "overshot")),
             ((80, 98, 32, 44, 125), _bed(K.BUTTERNUT, "check")),
             ((32, 70, 29, 25, 88), _table),
-            ((16, 68, 14, 27, 89), _chair(True)),
-            ((61, 68, 14, 27, 89), _chair(False)),
             ((0, 96, 16, 48, 143), _cupboard),
             ((16, 128, 32, 16, 143), _chest),
         ],
+        "seats": ((24, 92), (68, 92)),
         "covers": {"bed_north": (80, 56, 32, 32), "bed_south": (80, 110, 32, 32)},
         "anims": [FIRE],
     },
@@ -360,11 +358,10 @@ ROOMS = {
             ((80, 60, 32, 44, 87), _bed(K.BUTTERNUT, "overshot")),
             ((80, 114, 32, 44, 141), _bed(K.GREEN, "check")),
             ((32, 86, 29, 25, 104), _table),
-            ((16, 84, 14, 27, 105), _chair(True)),
-            ((61, 84, 14, 27, 105), _chair(False)),
             ((0, 112, 16, 48, 159), _cupboard),
             ((16, 144, 32, 16, 159), _chest),
         ],
+        "seats": ((24, 108), (68, 108)),
         "covers": {"bed_north": (80, 72, 32, 32), "bed_south": (80, 126, 32, 32)},
         "anims": [FIRE],
     },

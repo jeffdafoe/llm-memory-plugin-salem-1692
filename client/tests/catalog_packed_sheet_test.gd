@@ -168,8 +168,8 @@ const LAMPS := {
 # well's default and damaged looks (96x160 frames), and the pail that
 # well_bucket.gd draws whole (32x32).
 const WELLS := {
-    "res://assets/trees/well-bucket.png": Vector2i(192, 160),
-    "res://assets/trees/well-roofed.png": Vector2i(192, 160),
+    "res://assets/trees/well-bucket.png": Vector2i(288, 160),
+    "res://assets/trees/well-roofed.png": Vector2i(288, 160),
     "res://assets/trees/well-pail.png": Vector2i(32, 32),
 }
 # migrations/LLM-968g-painted-crates_up.sql (tools/tree-art/crates.py): the

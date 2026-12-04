@@ -10,6 +10,10 @@
       "label": "Hair"
     },
     {
+      "id": "beard",
+      "label": "Beard"
+    },
+    {
       "id": "head",
       "label": "Hat and coif"
     },
@@ -73,7 +77,7 @@
       "layers": [
         {
           "sheet": "res://assets/characters/layers/hair.png",
-          "order": 17
+          "order": 21
         }
       ],
       "slots": [
@@ -87,7 +91,7 @@
       "layers": [
         {
           "sheet": "res://assets/characters/layers/hair_cropped.png",
-          "order": 18
+          "order": 22
         }
       ],
       "slots": [
@@ -101,7 +105,7 @@
       "layers": [
         {
           "sheet": "res://assets/characters/layers/hair_bushy.png",
-          "order": 19
+          "order": 23
         }
       ],
       "slots": [
@@ -115,7 +119,7 @@
       "layers": [
         {
           "sheet": "res://assets/characters/layers/hair_bound.png",
-          "order": 20
+          "order": 24
         }
       ],
       "slots": [
@@ -129,7 +133,7 @@
       "layers": [
         {
           "sheet": "res://assets/characters/layers/hair_bob.png",
-          "order": 21
+          "order": 25
         }
       ],
       "slots": [
@@ -143,7 +147,7 @@
       "layers": [
         {
           "sheet": "res://assets/characters/layers/hair_bob_fringe.png",
-          "order": 22
+          "order": 26
         }
       ],
       "slots": [
@@ -158,7 +162,49 @@
         {
           "sheet": "res://assets/characters/layers/hair_long.png",
           "curved": "res://assets/characters/layers/hair_long_curved.png",
-          "order": 23
+          "order": 27
+        }
+      ],
+      "slots": [
+        "hair"
+      ]
+    },
+    {
+      "id": "balding",
+      "category": "hair",
+      "label": "Balding",
+      "layers": [
+        {
+          "sheet": "res://assets/characters/layers/hair_balding.png",
+          "order": 29
+        }
+      ],
+      "slots": [
+        "hair"
+      ]
+    },
+    {
+      "id": "beard_short",
+      "category": "beard",
+      "label": "Short beard",
+      "layers": [
+        {
+          "sheet": "res://assets/characters/layers/beard_short.png",
+          "order": 20
+        }
+      ],
+      "slots": [
+        "hair"
+      ]
+    },
+    {
+      "id": "beard_long",
+      "category": "beard",
+      "label": "Long beard",
+      "layers": [
+        {
+          "sheet": "res://assets/characters/layers/beard.png",
+          "order": 19
         }
       ],
       "slots": [
@@ -172,7 +218,7 @@
       "layers": [
         {
           "sheet": "res://assets/characters/layers/coif.png",
-          "order": 24
+          "order": 30
         }
       ],
       "slots": [
@@ -187,7 +233,7 @@
       "layers": [
         {
           "sheet": "res://assets/characters/layers/hat_soft.png",
-          "order": 27
+          "order": 33
         }
       ],
       "slots": [
@@ -203,7 +249,7 @@
       "layers": [
         {
           "sheet": "res://assets/characters/layers/hat_low.png",
-          "order": 28
+          "order": 34
         }
       ],
       "slots": [
@@ -219,7 +265,7 @@
       "layers": [
         {
           "sheet": "res://assets/characters/layers/hat_straw.png",
-          "order": 29
+          "order": 35
         }
       ],
       "slots": [
@@ -308,7 +354,7 @@
         {
           "sheet": "res://assets/characters/layers/cloak.png",
           "curved": "res://assets/characters/layers/cloak_curved.png",
-          "order": 13
+          "order": 16
         }
       ],
       "slots": [
@@ -330,12 +376,12 @@
         {
           "sheet": "res://assets/characters/layers/cloak.png",
           "curved": "res://assets/characters/layers/cloak_curved.png",
-          "order": 13
+          "order": 16
         },
         {
           "sheet": "res://assets/characters/layers/cape.png",
           "curved": "res://assets/characters/layers/cape_curved.png",
-          "order": 14
+          "order": 17
         }
       ],
       "slots": [
@@ -351,7 +397,7 @@
         {
           "sheet": "res://assets/characters/layers/cape.png",
           "curved": "res://assets/characters/layers/cape_curved.png",
-          "order": 14
+          "order": 17
         }
       ],
       "slots": [
@@ -367,7 +413,7 @@
         {
           "sheet": "res://assets/characters/layers/neckerchief.png",
           "curved": "res://assets/characters/layers/neckerchief_curved.png",
-          "order": 15
+          "order": 18
         }
       ],
       "slots": [
@@ -382,7 +428,7 @@
       "layers": [
         {
           "sheet": "res://assets/characters/layers/spectacles.png",
-          "order": 25
+          "order": 31
         }
       ],
       "slots": [],
@@ -492,7 +538,7 @@
         {
           "sheet": "res://assets/characters/layers/gloves.png",
           "curved": "res://assets/characters/layers/gloves_curved.png",
-          "order": 16
+          "order": 15
         }
       ],
       "slots": [

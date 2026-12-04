@@ -194,4 +194,9 @@ func normalize_agent(dto: Dictionary) -> Dictionary:
     # animations) — pass it through. Absent for actors with no sprite.
     if dto.get("sprite", null) != null:
         out["sprite"] = dto["sprite"]
+        # How their clothes look (LLM-1067) rides the sprite: every window that
+        # draws the actor builds them from it.
+        if out["sprite"] is Dictionary:
+            out["sprite"]["work_clothes"] = str(dto.get("work_clothes", ""))
+            out["sprite"]["clothes_wear"] = int(dto.get("clothes_wear", 0))
     return out

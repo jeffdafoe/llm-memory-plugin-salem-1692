@@ -26,6 +26,8 @@ const TESTS := [
     "_test_first_load_drains_a_salem_villager",
     "_test_unstartable_sheet_request_drains",
     "_test_work_aim_points",
+    "_test_work_clothes_and_wear",
+    "_test_outfit_change_keeps_the_look",
 ]
 
 var _world: Node2D = null
@@ -110,7 +112,6 @@ func _doll(figure: String) -> FarmerDoll:
 
 
 func _test_table_fits_sheets() -> void:
-    var cell := SalemRig.CELL_SIZE
     var top := 0
     for anim in SalemRig.ANIMATIONS.values():
         for f in anim["frames"]:
@@ -122,11 +123,9 @@ func _test_table_fits_sheets() -> void:
             _check("%s packed" % path, tex != null, true)
             if tex == null:
                 continue
-            _check("%s is SHEET_COLUMNS cells wide" % path, tex.get_width(), SalemRig.SHEET_COLUMNS * cell)
-            _check("%s holds the last cell" % path, (top / SalemRig.SHEET_COLUMNS + 1) * cell <= tex.get_height(), true)
+            _check_cells(path, tex, top + 1)
     for prop_name in SalemRig.PROPS:
         var prop: Dictionary = SalemRig.PROPS[prop_name]
-        var size := int(prop["cell_size"])
         var poses := 0
         for anim in SalemRig.ANIMATIONS.values():
             if str(anim.get("prop", "")) != prop_name:
@@ -141,9 +140,18 @@ func _test_table_fits_sheets() -> void:
             _check("%s %s packed" % [prop_name, key], tex != null, true)
             if tex == null:
                 continue
-            var columns := tex.get_width() / size
-            _check("%s %s holds every pose" % [prop_name, key], ceili(float(poses) / columns) * size <= tex.get_height(), true)
+            _check_cells(str(prop[key]), tex, poses)
     _done()
+
+
+## A packed sheet has every cell, each on the sheet and inside the rig's cell.
+func _check_cells(path: String, tex: Texture2D, count: int) -> void:
+    var cells := FarmerDoll.cells_of(path)
+    _check("%s has every cell" % path, cells.size() >= count, true)
+    var on_sheet := Rect2(Vector2.ZERO, tex.get_size())
+    var in_cell := Rect2(0, 0, SalemRig.CELL_SIZE, SalemRig.CELL_SIZE)
+    var bad := cells.filter(func(c): return not c[0].has_area() or not on_sheet.encloses(c[0]) or not in_cell.encloses(Rect2(c[1], c[0].size)))
+    _check("%s: every cell on the sheet and in its place" % path, bad, [])
 
 
 ## Everything world.gd can play on a farmer-base villager has a salem_base
@@ -186,7 +194,8 @@ func _test_doll_straight() -> void:
     _check("one child per layer above the body, and the prop", doll.get_child_count(), SalemRig.LAYERS.size())
     var tex: AtlasTexture = doll.sprite_frames.get_frame_texture("east_walk", 1)
     var cell: int = SalemRig.ANIMATIONS["east_walk"]["frames"][1]["cell"]
-    _check("cell region", tex.region, Rect2((cell % SalemRig.SHEET_COLUMNS) * 128, (cell / SalemRig.SHEET_COLUMNS) * 128, 128, 128))
+    var at: Array = FarmerDoll.cells_of(str(SalemRig.LAYERS["body"]["sheet"]))[cell]
+    _check("the cell's art in its place", [tex.region, tex.margin.position, tex.get_size()], [at[0], at[1], Vector2(128, 128)])
     _check("straight prop sheet", doll._prop_textures["axe"], load(SalemRig.PROPS["axe"]["sheet"]))
     doll.free()
     _done()
@@ -300,7 +309,8 @@ func _test_west_frame_mirrors_layers_and_prop() -> void:
     var prop: Sprite2D = doll.get_node("Prop")
     _check("prop shown", prop.visible, true)
     _check("prop mirrored", prop.flip_h, true)
-    _check("prop cell mirrored about the cell", prop.position.x, float(128 - int(f["prop"]["x"]) - 128))
+    var at: Array = FarmerDoll.cells_of(str(SalemRig.PROPS["axe"]["sheet"]))[int(f["prop"]["pose"])]
+    _check("prop mirrored about the cell", prop.position.x, 128.0 - int(f["prop"]["x"]) - at[1].x - at[0].size.x)
     doll.animation = "east_chop"
     doll.frame = 2
     _check("east not mirrored", [doll.flip_h, prop.flip_h], [false, false])
@@ -424,18 +434,80 @@ func _test_work_aim_points() -> void:
         for facing in WorkAim.REACH_FACINGS:
             _check("%s reach %s" % [figure, facing], reach.has(facing), true)
         _check("%s reach is out in front" % figure, reach["east"].x > 0.0 and reach["west"].x < 0.0, true)
-        var kneel: Dictionary = WorkAim.kneel_points(doll)
-        for facing in WorkAim.KNEEL_FACINGS:
-            _check("%s kneel %s" % [figure, facing], kneel.has(facing), true)
-        _check("%s kneel north is above the south" % figure, kneel["north"].y < kneel["south"].y, true)
         _check("%s strike point uses the rig" % figure,
             WorkAim.strike_point(Vector2.ZERO, Vector2.ZERO, "east", 1.0, strike), Vector2(east[0], east[1]))
         doll.free()
     var farmer := FarmerDoll.new()
     _check("a farmer-base doll keeps the measured points", WorkAim.strike_points(farmer), WorkAim.STRIKE)
-    _check("a farmer-base doll keeps the kneel", WorkAim.kneel_points(farmer), WorkAim.KNEEL)
     farmer.free()
     var pack_sprite := AnimatedSprite2D.new()
     _check("a pack sprite keeps the measured points", WorkAim.reach_points(pack_sprite), WorkAim.REACH)
     pack_sprite.free()
+    _done()
+
+
+## LLM-1067: working clothes go on where the rig stacks them and come off again;
+## an apron someone already wears is not put on twice; worn cloth fades and skin
+## and outlines do not.
+func _test_work_clothes_and_wear() -> void:
+    var worn := func(names: Array) -> FarmerDoll:
+        var layers := []
+        for n in names:
+            layers.append({"sheet": SalemRig.LAYERS[n]["sheet"], "ramps": {"c4": 25} if n == "shirt" else {}})
+        var data := {"sheet": layers[0]["sheet"], "rig": SalemRig.RIG, "layers": layers}
+        var doll := FarmerDoll.new()
+        doll.setup(data, _sheets(data))
+        return doll
+    var names := func(doll: FarmerDoll) -> Array:
+        return doll._layers.map(func(l): return FarmerDoll._layer_name(doll._specs_of[l]))
+    # Listed out of order: stacked as the rig does.
+    var smith: FarmerDoll = worn.call(["body", "hat_felt", "shirt", "breeches"])
+    _check("stacked in the rig's order", names.call(smith), ["breeches", "shirt", "hat_felt"])
+    var off: Array = smith.get_children()
+    smith.set_look("smithy", 0)
+    _check("leathers on, under the hat", names.call(smith), ["breeches", "shirt", "apron_bib", "gloves", "hat_felt"])
+    _check("drawn in that order, the tool on top", smith.get_children().slice(0, 5) + [smith._prop], smith._layers + [smith.get_child(5)])
+    smith.set_look("smithy", 0)
+    _check("already on: nothing added", smith._layers.size(), 5)
+    smith.set_look("shop", 0)
+    _check("another trade's instead", names.call(smith), ["breeches", "shirt", "apron_bib", "hat_felt"])
+    smith.set_look("", 0)
+    _check("off again", smith.get_children(), off)
+    smith.set_look("a trade with none", 0)
+    _check("no such clothes: none on", smith.get_children(), off)
+    var keeper: FarmerDoll = worn.call(["body", "shirt", "apron"])
+    keeper.set_look("tavern", 0)
+    _check("her own apron is enough", names.call(keeper), ["shirt", "apron"])
+    var dye: Array = FarmerPalettes.RAMPS["c4"][37]
+    var faded: Array = FarmerDoll._faded(dye, 0.72)
+    _check("worn cloth is faded, its outline not", [faded[0] != dye[0], faded[3]], [true, dye[3]])
+    _check("new cloth is not", FarmerDoll._faded(dye, 0.0), dye)
+    smith.free()
+    keeper.free()
+    _done()
+
+
+## A new outfit keeps how the clothes look now, even if that changed while its
+## sheets were loading; clothes made good again lose their patches.
+func _test_outfit_change_keeps_the_look() -> void:
+    var data := _sprite_data("straight")
+    for path in FarmerDoll.sheet_paths(data):
+        _world._npc_sheets[path] = load(path)
+    var c := Node2D.new()
+    c.set_meta("facing", "south")
+    c.set_meta("sprite_data", data)
+    c.add_child(_world._build_character_sprite(data))
+    _world.placed_npcs["look"] = c
+    var outfit := _sprite_data("straight")
+    outfit["layers"] = outfit["layers"].filter(func(l): return not str(l["sheet"]).contains("apron") and not str(l["sheet"]).contains("gloves"))
+    _world.apply_npc_appearance_changed({"id": "look", "work_clothes": "smithy", "clothes_wear": 2})
+    _world._swap_npc_sprite("look", outfit)
+    var doll: FarmerDoll = _world._npc_sprite(c)
+    _check("the new outfit, in the smith's leathers", [doll._work_clothes, c.get_meta("sprite_data")["clothes_wear"]], ["smithy", 2])
+    var shirt: AnimatedSprite2D = doll._layers.filter(func(l): return FarmerDoll._layer_name(doll._specs_of[l]) == "shirt")[0]
+    _check("threadbare: patched", shirt.material.get_shader_parameter("patched"), true)
+    _world.apply_npc_appearance_changed({"id": "look", "work_clothes": "", "clothes_wear": 0})
+    _check("good again: not", [shirt.has_meta("patch"), shirt.material.get_shader_parameter("patched")], [false, null])
+    _world.placed_npcs.erase("look")
+    c.free()
     _done()

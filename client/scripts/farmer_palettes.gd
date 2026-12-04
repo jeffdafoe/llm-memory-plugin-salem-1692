@@ -9,7 +9,7 @@ class_name FarmerPalettes
 ## Placeholder colours per slot, light to dark. c3b is the second 3-colour
 ## ramp of a "00c" sheet.
 const BASE := {
-    "skin": ["f8d8b8", "d89878", "885848"],
+    "skin": ["f8d8b8", "d89878", "885848", "b4705c", "e48c80", "5c3430"],
     "hair": ["f8f0e0", "c8c8b8", "8898a0", "686878", "503850"],
     "c4": ["fab6c1", "d76ea2", "b7437b", "5b2a54"],
     "c3": ["58e0a0", "289860", "205040"],
@@ -29,28 +29,29 @@ const FAMILY := {
 ## The last of three families are our own (LLM-966), all undyed: hair 58
 ## white (our rig paints hair mostly in its middle steps, where the pack's
 ## white and pale grey are already grey), c3 48 a muted tan (the pack's c4 27
-## without its darkest step; no c3 ramp of the pack has one), c4 59 charcoal.
+## without its darkest step; no c3 ramp of the pack has one), c4 59 charcoal,
+## and c4 60 the green baize of a shopkeeper's apron (LLM-1067).
 ## Tools read this constant as JSON: no comments inside it.
 const RAMPS := {
     "skin": [
-        ["f8d8b8", "d89878", "885848"],
-        ["f8c8b0", "d08878", "805058"],
-        ["f8c0a8", "d07870", "8a5050"],
-        ["f8c0b0", "d08070", "9b4326"],
-        ["ffd39c", "d68a63", "8c5139"],
-        ["f0c090", "c88058", "785030"],
-        ["f8b880", "c08050", "784020"],
-        ["ffc784", "de864b", "8c4131"],
-        ["f0c080", "c88028", "804828"],
-        ["deb57b", "ad8452", "634a29"],
-        ["d5aa72", "a56d51", "58331b"],
-        ["dea05b", "a36039", "6b3112"],
-        ["f7a273", "b56131", "633416"],
-        ["e09060", "ab5544", "772a1b"],
-        ["a5845a", "735a42", "422921"],
-        ["b28246", "7c5834", "4b2d26"],
-        ["b07040", "774a2f", "502828"],
-        ["bc6633", "8e321e", "502018"],
+        ["f8ceab", "e8aa8a", "a3524c", "c88067", "e29180", "5c302a"],
+        ["f2bc9d", "e29b7f", "9f4b46", "c3755f", "dc8476", "5a2c27"],
+        ["e6bb8d", "d79a72", "974a3f", "b97455", "d1846a", "552c23"],
+        ["e9ba94", "da9978", "9a4a42", "bc745a", "d48370", "562c25"],
+        ["f7c1a4", "e6a084", "a24d49", "c77863", "e0887b", "5b2d28"],
+        ["e2b788", "d3976e", "95493c", "b77252", "ce8166", "542b22"],
+        ["dfaf86", "d1916c", "93463b", "b46d51", "cb7b65", "532921"],
+        ["efb999", "df997c", "9d4944", "c1735c", "d98273", "592b26"],
+        ["dfb383", "d0946a", "93473a", "b4704f", "cb7e63", "532a20"],
+        ["d7a67b", "c98963", "8d4237", "ad674a", "c3755d", "50271e"],
+        ["cc946c", "bf7a57", "873b30", "a55c41", "ba6851", "4c231b"],
+        ["bf935d", "b3794b", "7e3a29", "9a5b38", "ae6746", "472217"],
+        ["cb9a6d", "be7f58", "863d30", "a46042", "b96c52", "4b241b"],
+        ["bb845e", "af6d4c", "7b342a", "975239", "aa5d46", "451f17"],
+        ["9a7349", "905f3b", "652e21", "7c472c", "8c5137", "391b12"],
+        ["9c6f4d", "915c3e", "662c22", "7e452f", "8e4e3a", "3a1a13"],
+        ["8e6047", "854f3a", "5d2620", "723b2b", "814336", "351612"],
+        ["81613f", "795033", "55271c", "683c26", "75442f", "30170f"],
     ],
     "hair": [
         ["f8f0e0", "dcdccb", "a7b5a7", "7c8989", "52525f"],
@@ -77,7 +78,7 @@ const RAMPS := {
         ["f8f0e0", "c3e0a7", "8fc06e", "5c8667", "374650"],
         ["f8f0e0", "c7d6a8", "8e9e76", "5c7455", "3a4232"],
         ["f8f0e0", "d2d9c8", "a4ab99", "72725f", "463f37"],
-        ["f8f0e0", "d0e0b8", "a2b391", "717a5e", "4c4831"],
+        ["f4ecd8", "d8ccae", "b0a280", "7a6c50", "463c2c"],
         ["f8f0e0", "e5e5b4", "c3c097", "a08e66", "645444"],
         ["f8f0e0", "dcdcab", "afaf7e", "7d7d57", "4b4137"],
         ["f8f0e0", "e8d0b0", "b8a080", "786850", "403020"],
@@ -190,8 +191,8 @@ const RAMPS := {
         ["c7d6a8", "8e9e76", "5c7455", "3a4232"],
         ["d2d9c8", "a4ab99", "72725f", "463f37"],
         ["d0e0b8", "a2b391", "717a5e", "4c4831"],
-        ["e5e5b4", "c3c097", "a08e66", "645444"],
-        ["dcdcab", "afaf7e", "7d7d57", "4b4137"],
+        ["eee8d6", "d2cab2", "a9a18c", "4a463e"],
+        ["e2d8bc", "c2b693", "968a6c", "4a4234"],
         ["e8d0b0", "b8a080", "786850", "403020"],
         ["dedeac", "b8b374", "927a40", "5c4a37"],
         ["dddd86", "bda565", "8e6a43", "5a3d32"],
@@ -225,6 +226,7 @@ const RAMPS := {
         ["eaaae9", "9b7ad8", "4356a7", "212d4d"],
         ["ebaac7", "a380bc", "585187", "272751"],
         ["8c8c94", "5c5c66", "3c3c46", "24242c"],
+        ["557e62", "3e644c", "2c4a38", "16241c"],
     ],
     "tool_metal": [
         ["ffffff", "dee1ec", "ada2c1", "6f659b", "463f5f"],
@@ -233,6 +235,7 @@ const RAMPS := {
         ["ffffff", "b7b5af", "82807d", "54504e", "332c28"],
         ["ffffff", "c7e7e7", "8ac3d9", "4f8eb4", "444d67"],
         ["ffffff", "d7c448", "cd9217", "945816", "542600"],
+        ["e4e4e8", "b8b8bc", "929498", "6a6c71", "2c2e33"],
     ],
     "tool_wood": [
         ["e7a054", "be602b", "722d19"],
@@ -241,6 +244,7 @@ const RAMPS := {
         ["9b704b", "7c3e1d", "461f0e"],
         ["d58464", "8a4f57", "452538"],
         ["90a0b0", "586870", "304050"],
+        ["c49a64", "a67c48", "74512f"],
     ],
     "tool_accent": [
         ["58e0a0", "289860", "205040"],

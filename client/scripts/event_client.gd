@@ -300,6 +300,9 @@ func _handle_message(data: String) -> void:
         "npc_dormancy_changed":
             if world != null:
                 world.apply_npc_dormancy_changed(event_data)
+        "npc_appearance_changed":
+            if world != null:
+                world.apply_npc_appearance_changed(event_data)
         "npc_coins_changed":
             if world != null:
                 world.apply_npc_coins_changed(event_data)

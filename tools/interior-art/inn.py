@@ -338,7 +338,7 @@ def common_room(seed=1692):
     room.speckle(74.6, 75.2, 98.4, 83, 60, C.STONE, (0.38, 0.6), rnd)
     room.line([(85, 74.4), (86.4, 83.4)], ramp(C.STONE, 0.25), 0.3)
     # Shadows, cast down and right: the desk, table, form, chair, basket.
-    for x0, y0, x1, y1 in ((23, 86, 72, 92), (77, 94, 125, 99.5), (77, 109, 126, 113), (2, 102, 22, 108),
+    for x0, y0, x1, y1 in ((23, 86, 72, 92), (77, 94, 125, 99.5), (76, 108, 124, 112), (8, 103, 22, 108),
                            (30, 107, 45, 112)):
         room.shadow(x0, y0, x1, y1, 235)
     return C.shrink(room, ROOM_PALETTE)
@@ -495,62 +495,6 @@ def joined_table(room, x, y, w, h, rnd):
     tankard(room, x + 28, top0 + 5.6)
     room.line([(x + 39, top0 + 4.5), (x + 45, top0 + 3.2)], ramp(C.LINEN, 0.9), 0.5)
     room.ellipse(x + 38, top0 + 3.8, x + 40.2, top0 + 5.6, ramp(C.LINEN, 0.75))
-
-
-def form(room, x, y, w, h, rnd):
-    """A joined form (a long bench) seen from the front at a slant: the seat
-    board's top, its moulded edge and the rail under it, splayed turned legs."""
-    for lx in (x + 4.0, x + w - 4.0):
-        turned(room, lx, y + 8.6, y + h - 0.5, 1.3, 0.5)
-    room.rect(x + 4, y + h - 4.5, x + w - 4, y + h - 3.4, ramp(C.OAK, 0.36))
-    room.rect(x + 0.5, y + 1, x + w - 0.5, y + 6, ramp(C.OAK, 0.74))
-    for _ in range(6):
-        length = rnd.uniform(4, 12)
-        gy, gx = rnd.uniform(y + 1.4, y + 5.6), rnd.uniform(x + 0.5, x + w - 0.5 - length)
-        room.rect(gx, gy, gx + length, gy + 0.25, ramp(C.OAK, rnd.choice((0.6, 0.88))))
-    room.rect(x + 0.5, y + 1, x + w - 0.5, y + 1.6, ramp(C.OAK, 0.98))
-    room.rect(x + 0.2, y + 6, x + w - 0.2, y + 7.1, ramp(C.OAK, 0.86))
-    room.rect(x + 0.2, y + 7.1, x + w - 0.2, y + 7.9, ramp(C.OAK, 0.24))
-    room.rect(x + 2.2, y + 7.9, x + w - 2.2, y + 9.6, ramp(C.OAK, 0.4))
-
-
-def great_chair(room, x, y, w, h, rnd):
-    """A turned great chair, the master's chair by the stair, seen side on
-    facing right (its sitter faces east): two tall back posts with finials
-    and spindles between them, a rush seat with a madder cushion, an arm to
-    a front post, turned legs and stretchers."""
-    seat = y + 15.2               # the seat's top
-    legs = y + 27.5               # the feet on the floor
-    bx = x + 3.4                  # the back posts
-    fx = x + 16.2                 # the front posts
-    # Stretchers low down, then the far legs.
-    room.rect(bx, legs - 5.0, fx, legs - 4.2, ramp(C.OAK, 0.34))
-    room.rect(bx, legs - 2.4, fx, legs - 1.6, ramp(C.OAK, 0.3))
-    turned(room, fx, seat + 1.8, legs, 1.1, 0.48)
-    # The back: two posts (the far one darker) and three turned spindles.
-    turned(room, bx + 2.6, y + 1.2, legs - 0.5, 1.0, 0.36)
-    for k in range(3):
-        sy = y + 4.0 + k * 3.4
-        room.rect(bx - 0.6, sy, bx + 3.6, sy + 1.2, ramp(C.OAK, 0.72))
-        room.rect(bx - 0.6, sy, bx + 3.6, sy + 0.4, ramp(C.OAK, 0.92))
-    turned(room, bx, y + 1.5, legs, 1.2, 0.55, profile=[(0, 0.9), (0.05, 1.0), (0.08, 0.6), (0.12, 0.9), (1, 0.9)])
-    room.ellipse(bx - 1.3, y + 0.2, bx + 1.3, y + 2.6, ramp(C.OAK, 0.72))
-    room.ellipse(bx - 0.8, y + 0.5, bx + 0.2, y + 1.4, ramp(C.OAK, 0.98))
-    # The rush seat and its cushion.
-    room.rect(bx + 0.8, seat - 2.6, fx + 0.8, seat + 0.6, ramp(C.STRAW, 0.6))
-    for k in range(int((fx - bx) * 2)):
-        room.rect(bx + 0.8 + k * 0.5, seat - 2.6, bx + 1.05 + k * 0.5, seat + 0.6, ramp(C.STRAW, 0.32 if k % 2 else 0.74))
-    room.d.rounded_rectangle(((bx + 1.4) * C.S, (seat - 4.4) * C.S, (fx - 0.6) * C.S, (seat - 1.2) * C.S),
-                             radius=int(1.2 * C.S), fill=ramp(C.MADDER, 0.42))
-    room.rect(bx + 2.0, seat - 4.2, fx - 1.4, seat - 3.6, ramp(C.MADDER, 0.75))
-    room.rect(bx + 2.0, seat - 1.8, fx - 1.0, seat - 1.2, ramp(C.MADDER, 0.15))
-    room.rect(bx + 0.8, seat + 0.6, fx + 0.8, seat + 1.9, ramp(C.OAK, 0.5))
-    room.rect(bx + 0.8, seat + 1.5, fx + 0.8, seat + 1.9, ramp(C.OAK, 0.22))
-    # The arm, from the back post to the near front post.
-    room.rect(bx, seat - 8.4, fx + 1.6, seat - 7.0, ramp(C.OAK, 0.7))
-    room.rect(bx, seat - 8.4, fx + 1.6, seat - 7.9, ramp(C.OAK, 0.95))
-    room.ellipse(fx - 0.4, seat - 9.0, fx + 2.6, seat - 6.6, ramp(C.OAK, 0.78))
-    turned(room, fx + 1.0, seat - 7.0, legs, 1.15, 0.56)
 
 
 def work_basket(room, x, y, w, h, rnd):
@@ -1085,10 +1029,6 @@ POT = "res://assets/interiors/inn_pot.png"
 CANDLE = "res://assets/interiors/inn_candle.png"
 
 
-def _ladder_chair(back_left):
-    return lambda room, x, y, w, h, rnd: C.ladder_chair(room, x, y, w, h, back_left=back_left)
-
-
 # Each room's geometry, declared once: the painters draw from it and --check
 # requires its interior_rooms.gd entry to say exactly the same. pieces are
 # ((x, y, w, h, sort_y), painter), the rects and sort lines the engine's
@@ -1107,13 +1047,8 @@ ROOMS = {
             ((20, 54, 48, 36, 89), keeper_desk),
             # The table stops where the form begins (the pack's rects
             # overlapped by 8 px).
-            ((74, 74, 48, 24, 104), joined_table),
-            # The form's rect ends at the room's bottom edge (y 112).
-            ((74, 98, 48, 14, 109), form),
-            # The great chair stops where the desk begins and the basket
-            # starts below the desk (the pack's chair and basket overlapped
-            # the desk and each other).
-            ((0, 78, 20, 32, 101), great_chair),
+            ((74, 74, 48, 24, 103), joined_table),
+            # The basket starts below the desk.
             ((26, 90, 16, 22, 111), work_basket),
         ],
         "covers": {},
@@ -1135,7 +1070,6 @@ ROOMS = {
             ((16, 102, 32, 16, 117), trunk),
             ((48, 32, 16, 36, 67), candle_stand),
             ((96, 24, 16, 48, 71), chest_of_drawers),
-            ((81, 80, 14, 27, 101), _ladder_chair(False)),
         ],
         "covers": {"bed": (16, 56, 32, 32)},
         "anims": [],

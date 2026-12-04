@@ -32,7 +32,7 @@ import (
 const SalemRig = "salem_base"
 
 // SalemSheetRoot is where the client packs the rig's layer sheets
-// (client/assets/characters/layers/, written by tools/char-art/pack.py).
+// (client/assets/characters/layers/, written by tools/char-art/handpack.py).
 const SalemSheetRoot = "res://assets/characters/layers/"
 
 // The rig's cell, its draw scale, and where its feet sit as a fraction of the
@@ -45,14 +45,14 @@ const (
 )
 
 // salemLayerOrder is the rig's layer stacking order, bottom to top
-// (tools/char-art layers.ORDER, the key order of rig.json's "layers"). A
+// (tools/char-art handpack.ORDER, the key order of rig.json's "layers"). A
 // layer's Order is its index here. TestWardrobe_MatchesThePack checks it
 // against the packed rig.json.
 var salemLayerOrder = []string{
 	"cloak_back", "body", "stockings", "shoes", "buckled_shoes", "breeches", "boots",
-	"cuffed_boots", "shirt", "belt", "skirt", "bodice", "waistcoat", "cloak", "cape",
-	"neckerchief", "gloves", "hair", "hair_cropped", "hair_bushy", "hair_bound",
-	"hair_bob", "hair_bob_fringe", "hair_long", "coif", "spectacles",
+	"cuffed_boots", "shirt", "belt", "skirt", "bodice", "waistcoat", "apron", "apron_bib",
+	"gloves", "cloak", "cape", "neckerchief", "beard", "beard_short", "hair", "hair_cropped",
+	"hair_bushy", "hair_bound", "hair_bob", "hair_bob_fringe", "hair_long", "hair_shorn", "hair_balding", "coif", "spectacles",
 	"hat_felt", "hat_soft", "hat_low", "hat_straw",
 }
 
@@ -60,7 +60,7 @@ var salemLayerOrder = []string{
 // _curved sheet for them (rig.json gives no "curved").
 var salemSharedLayers = map[string]bool{
 	"hair": true, "hair_cropped": true, "hair_bushy": true, "hair_bound": true,
-	"hair_bob": true, "hair_bob_fringe": true, "coif": true, "spectacles": true,
+	"hair_bob": true, "hair_bob_fringe": true, "hair_shorn": true, "hair_balding": true, "beard": true, "beard_short": true, "coif": true, "spectacles": true,
 	"hat_felt": true, "hat_soft": true, "hat_low": true, "hat_straw": true,
 }
 
@@ -152,6 +152,7 @@ type FarmerWardrobe struct {
 var farmerWardrobeCategories = []FarmerWardrobeCategory{
 	{ID: "body", Label: "Body", Required: true},
 	{ID: "hair", Label: "Hair"},
+	{ID: "beard", Label: "Beard"},
 	{ID: "head", Label: "Hat and coif"},
 	{ID: "shirt", Label: "Shirt"},
 	{ID: "over", Label: "Waistcoat and bodice"},
@@ -272,6 +273,10 @@ var farmerWardrobeItems = []FarmerWardrobeItem{
 	wardrobeItem("hair", "bob", "Bob", slotsHair, "hair_bob"),
 	wardrobeItem("hair", "bob_fringe", "Bob with fringe", slotsHair, "hair_bob_fringe"),
 	wardrobeItem("hair", "long", "Long", slotsHair, "hair_long"),
+	wardrobeItem("hair", "balding", "Balding", slotsHair, "hair_balding"),
+
+	wardrobeItem("beard", "beard_short", "Short beard", slotsHair, "beard_short"),
+	wardrobeItem("beard", "beard_long", "Long beard", slotsHair, "beard"),
 
 	sold("headscarf", wardrobeItem("head", "coif", "Coif", slotsC4, "coif")),
 	sold("felt_hat", wardrobeItem("head", "soft_hat", "Felt hat", slotsC4C3, "hat_soft")),

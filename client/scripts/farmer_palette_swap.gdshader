@@ -12,6 +12,17 @@ uniform int swap_count = 0;
 uniform vec3 swap_from[MAX_SWAPS];
 uniform vec3 swap_to[MAX_SWAPS];
 
+// Worn clothes (LLM-1067): the patches and torn hem of one garment, a cell of
+// patches.png at patch_at, laid over the cloth. patch_from is where that cell
+// lies on the garment's own sheet for this frame. Magenta is cloth gone,
+// where torn. The dark outline is never patched.
+const vec2 PATCH_CELL = vec2(64.0, 80.0);
+uniform bool patched = false;
+uniform bool torn = false;
+uniform sampler2D patches : filter_nearest;
+uniform vec2 patch_at;
+uniform vec2 patch_from;
+
 // COLOR in vertex() carries modulate * self_modulate. Overwriting COLOR in
 // fragment() would drop it (the sleep dimming tints villagers through
 // modulate), so it is carried across and re-applied.
@@ -31,6 +42,19 @@ void fragment() {
         if (distance(texel.rgb, swap_from[i]) < 0.01) {
             rgb = swap_to[i];
             break;
+        }
+    }
+    if (patched) {
+        vec2 at = floor(UV / TEXTURE_PIXEL_SIZE) - patch_from;
+        if (at.x >= 0.0 && at.y >= 0.0 && at.x < PATCH_CELL.x && at.y < PATCH_CELL.y) {
+            vec4 scrap = texelFetch(patches, ivec2(patch_at + at), 0);
+            if (scrap.a > 0.5) {
+                if (scrap.r > 0.9 && scrap.g < 0.1 && scrap.b > 0.9) {
+                    texel.a = torn ? 0.0 : texel.a;
+                } else if (rgb.r + rgb.g + rgb.b > 0.59) {
+                    rgb = scrap.rgb;
+                }
+            }
         }
     }
     COLOR = vec4(rgb, texel.a) * modulate_color;

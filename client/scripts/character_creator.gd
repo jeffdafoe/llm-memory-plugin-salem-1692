@@ -581,11 +581,13 @@ func _cycle(category: String, step: int) -> void:
     _rebuild_preview()
 
 ## Colours for an item switched to: what the category last wore, slot by slot,
-## else the first offered colour.
+## else the first offered colour. A first beard takes the hair's colour.
 func _colours_for_switch(category: String, item_id: String) -> Dictionary:
     var item: Dictionary = FarmerOutfit.items_by_id(_wardrobe).get(item_id, {})
     var ramps := FarmerOutfit.first_colours(_wardrobe, item)
     var before: Dictionary = _remembered.get(category, {})
+    if category == "beard" and before.is_empty():
+        before = _picks.get("items", {}).get("hair", {}).get("ramps", {})
     for slot in ramps:
         if before.has(slot):
             ramps[slot] = int(before[slot])

@@ -95,7 +95,7 @@ TRADES = {
     "smithy": {
         "size": (192, 112),
         "bellows": spot(57, 57, "north"),
-        "anvil": spot(36, 84, "west"),
+        "anvil": spot(36, 79, "west"),
         "fire": (1, 32, 26, 19),
         "bellows_art": {"sheet": res("stall_smithy_bellows"), "x": 30, "y": 24},
         "counter_from": 64,
@@ -701,7 +701,7 @@ def quench_tub(room, x0, y0, x1, y1, rnd):
 
 def anvil(room, rnd):
     """The anvil on its oak stump, its horn toward the keeper at
-    StallScenes' anvil spot (36, 84) who hammers facing west."""
+    StallScenes' anvil spot (36, 79) who hammers facing west."""
     # The stump: a section of trunk, its cut top under the anvil.
     sx0, sx1, top, foot = 13, 29, 79, 89
     room.shadow(sx0 + 1, foot - 2, sx1 + 5, foot + 2, 210)

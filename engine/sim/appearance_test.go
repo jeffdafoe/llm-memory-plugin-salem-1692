@@ -1,0 +1,118 @@
+package sim
+
+import (
+	"testing"
+	"time"
+)
+
+func appearanceSnap(minute int) *Snapshot {
+	return &Snapshot{
+		VillageObjects: map[VillageObjectID]*VillageObject{
+			"tavern": {Tags: []string{"business", "lodging", "tavern"}},
+			"mill":   {Tags: []string{"business"}},
+		},
+		PublishedAt:                   time.Date(1692, 6, 1, 12, 0, 0, 0, time.UTC),
+		LocalMinuteOfDay:              &minute,
+		GarmentThreadbareFractionX100: 20,
+		ItemKinds: map[ItemKind]*ItemKindDef{
+			"vest":  {Name: "vest", WearMinutes: 100},
+			"shirt": {Name: "shirt", WearMinutes: 100},
+			"cloak": {Name: "cloak", WearMinutes: 100, Capabilities: []string{CapabilityWarms}},
+		},
+	}
+}
+
+func TestSnapshotAppearance_WorkClothes(t *testing.T) {
+	start, end := 900, 180 // the tavern's hours: past midnight
+	later := appearanceSnap(0).PublishedAt.Add(time.Hour)
+	for _, c := range []struct {
+		name   string
+		minute int
+		change func(*ActorSnapshot)
+		want   string
+	}{
+		{"in hours", 1000, nil, "tavern"},
+		{"after midnight", 100, nil, "tavern"},
+		{"out of hours", 600, nil, ""},
+		{"asleep in hours", 1000, func(a *ActorSnapshot) { a.State = StateSleeping }, ""},
+		{"on a break", 1000, func(a *ActorSnapshot) { a.State = StateResting }, ""},
+		{"closed early", 1000, func(a *ActorSnapshot) { a.ClosedUntil = &later }, ""},
+		{"hours but no post", 1000, func(a *ActorSnapshot) { a.WorkStructureID = "" }, ""},
+		{"a post with no such clothes", 1000, func(a *ActorSnapshot) { a.WorkStructureID = "mill" }, ""},
+		{"a player", 1000, func(a *ActorSnapshot) { a.Kind = KindPC }, ""},
+	} {
+		a := &ActorSnapshot{Kind: KindNPCStateful, WorkStructureID: "tavern", ScheduleStartMin: &start, ScheduleEndMin: &end}
+		if c.change != nil {
+			c.change(a)
+		}
+		if got := SnapshotAppearance(appearanceSnap(c.minute), a).WorkClothes; got != c.want {
+			t.Errorf("%s: work clothes %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestSnapshotAppearance_Clothes(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		inv  map[ItemKind]int
+		left map[ItemKind]int
+		post StructureID
+		want ClothesWear
+	}{
+		{"fresh", map[ItemKind]int{"vest": 1}, nil, "", ClothesSound},
+		{"half gone is still sound", map[ItemKind]int{"vest": 1}, map[ItemKind]int{"vest": 50}, "", ClothesSound},
+		{"under half", map[ItemKind]int{"vest": 1}, map[ItemKind]int{"vest": 49}, "", ClothesWorn},
+		{"the last fifth", map[ItemKind]int{"vest": 1}, map[ItemKind]int{"vest": 19}, "", ClothesThreadbare},
+		{"a spare does not hide it", map[ItemKind]int{"vest": 2}, map[ItemKind]int{"vest": 19}, "", ClothesThreadbare},
+		{"the most worn shows", map[ItemKind]int{"vest": 1, "shirt": 1}, map[ItemKind]int{"shirt": 30}, "", ClothesWorn},
+		{"a cloak is not day clothes", map[ItemKind]int{"vest": 1, "cloak": 1}, map[ItemKind]int{"cloak": 5}, "", ClothesSound},
+		{"none, no post: not kept track of", nil, nil, "", ClothesSound},
+		{"none, with a post: worn out", nil, nil, "tavern", ClothesThreadbare},
+	} {
+		a := &ActorSnapshot{Kind: KindNPCStateful, WorkStructureID: c.post, Inventory: c.inv, GarmentWear: c.left}
+		if got := SnapshotAppearance(appearanceSnap(0), a).Clothes; got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+	// A visiting clothier's stock is not what he has on.
+	factor := &ActorSnapshot{Kind: KindNPCShared, VisitorState: &VisitorState{Trade: &TradeErrand{}},
+		Inventory: map[ItemKind]int{"vest": 1}, GarmentWear: map[ItemKind]int{"vest": 5}}
+	if got := SnapshotAppearance(appearanceSnap(0), factor).Clothes; got != ClothesSound {
+		t.Errorf("a clothing seller: %v, want sound", got)
+	}
+}
+
+// Each change is announced once.
+func TestAnnounceAppearances(t *testing.T) {
+	start, end := 0, 1000
+	snap := appearanceSnap(500)
+	snap.Actors = map[ActorID]*ActorSnapshot{
+		"john": {Kind: KindNPCStateful, WorkStructureID: "tavern", ScheduleStartMin: &start, ScheduleEndMin: &end, Inventory: map[ItemKind]int{"vest": 1}},
+		"idle": {Kind: KindNPCStateful},
+	}
+	w := &World{}
+	w.published.Store(snap)
+	var got []ActorID
+	w.Subscribe(SubscriberFunc(func(_ *World, evt Event) {
+		if e, ok := evt.(*NPCAppearanceChanged); ok {
+			got = append(got, e.ActorID)
+		}
+	}))
+	run := func() int {
+		n, err := AnnounceAppearances().Fn(w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n.(int)
+	}
+	if n := run(); n != 1 || len(got) != 1 || got[0] != "john" {
+		t.Fatalf("first: %d changes, %v", n, got)
+	}
+	if n := run(); n != 0 {
+		t.Fatalf("nothing changed, %d announced", n)
+	}
+	*snap.LocalMinuteOfDay = 1200 // off at the end of the day
+	if n := run(); n != 1 {
+		t.Fatalf("shift over: %d changes, want 1", n)
+	}
+}
