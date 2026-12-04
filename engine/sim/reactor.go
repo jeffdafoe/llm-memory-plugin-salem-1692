@@ -2,6 +2,7 @@ package sim
 
 import (
 	mathrand "math/rand/v2"
+	"sort"
 	"time"
 )
 
@@ -993,6 +994,7 @@ func tryStampWarrant(w *World, actor *Actor, meta WarrantMeta, now time.Time) bo
 	}
 	t := now
 	actor.WarrantedSince = &t
+	actor.AdmissionWaitSince = time.Time{}
 	due := now.Add(pickWarrantJitter(w.Settings, now))
 	actor.WarrantDueAt = &due
 	actor.Warrants = []WarrantMeta{meta}
@@ -1171,6 +1173,34 @@ func actorReactorDue(a *Actor, now time.Time) bool {
 		return false
 	}
 	return !now.Before(*a.WarrantDueAt)
+}
+
+// reactorScanOrder lists the actors due for a tick, those the pool has already
+// turned away first, longest wait first. Without it a freed slot goes to whoever
+// Go's random map order reaches first, and under a steady backlog one actor can
+// lose that draw for minutes. The rest keep the map's order.
+//
+// The place in line is the time since the first refusal, not WarrantedSince: an
+// ambient cycle that the pacing gates held back for minutes has not been waiting
+// for a slot, and must not jump ahead of someone who has.
+//
+// The list is fixed when the scan starts. An actor that comes due while the scan
+// runs is picked up by the next one.
+func reactorScanOrder(w *World, now time.Time) []ActorID {
+	var due []ActorID
+	for id, actor := range w.Actors {
+		if actorReactorDue(actor, now) {
+			due = append(due, id)
+		}
+	}
+	sort.SliceStable(due, func(i, j int) bool {
+		a, b := w.Actors[due[i]].AdmissionWaitSince, w.Actors[due[j]].AdmissionWaitSince
+		if a.IsZero() || b.IsZero() {
+			return !a.IsZero() && b.IsZero()
+		}
+		return a.Before(b)
+	})
+	return due
 }
 
 // actorCanReactNow is the context-aware eligibility check the reactor

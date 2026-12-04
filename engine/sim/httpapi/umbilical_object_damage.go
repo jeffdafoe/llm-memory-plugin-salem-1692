@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math/rand/v2"
 	"net/http"
 	"strings"
@@ -44,7 +45,7 @@ func (s *Server) handleUmbilicalObjectDamage(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusBadRequest, "id is required")
 		return
 	}
-	auditUmbilical(user.Username, "object.damage."+req.Action, id)
+	auditUmbilical(user.Username, "object.damage."+req.Action, fmt.Sprintf("id=%q", id))
 
 	res, err := s.world.SendContext(r.Context(), sim.SetObjectDamage(sim.VillageObjectID(id), req.Action))
 	if err != nil {
@@ -151,7 +152,7 @@ func (s *Server) handleUmbilicalMinorDamage(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	id := strings.TrimSpace(req.ID)
-	auditUmbilical(user.Username, "minor.damage", "id="+id+" form="+req.Form)
+	auditUmbilical(user.Username, "minor.damage", fmt.Sprintf("id=%q form=%q", id, req.Form))
 
 	res, err := s.world.SendContext(r.Context(), sim.ForceMinorWork(sim.VillageObjectID(id), req.Form, globalDamageRoller{}))
 	if err != nil {

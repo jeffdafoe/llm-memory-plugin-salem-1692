@@ -91,12 +91,12 @@ const INBOUND_MAX_PACKETS := 8192
 # _process delta can be clamped by the engine, so measure time ourselves.
 var _last_process_ticks: int = 0
 
-# Token currently bound to the open / opening connection. Used to make
-# connect_to_server idempotent — calling it twice with the same token
+# Auth.session of the open / opening connection. Used to make
+# connect_to_server idempotent — calling it twice in the same session
 # (which happens when both auth_ready and logged_in fire on a single
 # verify) is a no-op rather than a teardown + reconnect race that
 # leaves the server logging spurious 401s.
-var _connected_token: String = ""
+var _connected_session := -1
 
 # LLM-881: handlers for client_trigger frames, keyed by kind. The engine sends
 # a client_trigger only to this player's sockets, to run a client-only effect
@@ -123,17 +123,16 @@ func _on_client_trigger(data) -> void:
     handler.call(detail if detail is Dictionary else {})
 
 func connect_to_server() -> void:
-    # No token → no point connecting. Auth.session_expired handler will bring
+    # Not logged in → no point connecting. Auth.session_expired handler will bring
     # us back here once the user re-authenticates.
-    if Auth.session_token == "":
+    if not Auth.is_authenticated():
         if _socket != null:
             _socket.close()
         _socket = null
-        _connected_token = ""
         return
 
-    # Already connecting / connected with the same token — leave alone.
-    if _socket != null and _connected_token == Auth.session_token:
+    # Already connecting / connected in this session — leave alone.
+    if _socket != null and _connected_session == Auth.session:
         var state = _socket.get_ready_state()
         if state == WebSocketPeer.STATE_OPEN or state == WebSocketPeer.STATE_CONNECTING:
             return
@@ -147,21 +146,19 @@ func connect_to_server() -> void:
     else:
         base = "http://zbbs.local"
 
-    # Convert http(s) to ws(s). Token rides in the URL because browsers can't
-    # set custom headers on WebSocket handshakes; rebuilt on every connect so
-    # reconnects after re-login pick up the fresh token.
+    # Convert http(s) to ws(s).
     _url = base.replace("https://", "wss://").replace("http://", "ws://") \
-        + "/api/village/events?token=" + Auth.session_token.uri_encode()
+        + "/api/village/events"
 
-    _connected_token = Auth.session_token
+    _connected_session = Auth.session
     _socket = WebSocketPeer.new()
     _socket.inbound_buffer_size = INBOUND_BUFFER_BYTES
     _socket.max_queued_packets = INBOUND_MAX_PACKETS
+    _socket.supported_protocols = Auth.socket_protocols()
     var err = _socket.connect_to_url(_url)
     if err != OK:
         push_error("WebSocket connect failed: " + str(err))
         _socket = null
-        _connected_token = ""
         _reconnect_timer = RECONNECT_DELAY
 
 func _process(delta: float) -> void:
@@ -623,6 +620,8 @@ func _on_object_moved(data: Dictionary) -> void:
     node.visible = false
     node.position = new_pos
     node.visible = true
+    # A stall's inside retakes its sort point from the new tile (LLM-1118).
+    world.sync_back_layer(node)
 
 func _on_object_owner_changed(data: Dictionary) -> void:
     if world == null:
@@ -727,6 +726,9 @@ func _on_object_state_changed(data: Dictionary) -> void:
 
     var new_sprite: Node2D = world._create_sprite_node(state_info, texture, anchor_x, anchor_y, world._asset_render_scale(asset), asset)
     node.add_child(new_sprite)
+    # A stall's back layer follows its state: its inside when it opens, its
+    # side wall alone when it closes (LLM-1118, LLM-1162).
+    world.sync_back_layer(node)
 
     # State flipped — update the light to match. Lit states get a glow, unlit
     # states strip it. This also drives the day/night lamp cycle via the bulk

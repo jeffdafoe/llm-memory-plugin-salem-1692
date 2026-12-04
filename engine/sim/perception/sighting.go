@@ -47,6 +47,14 @@ import (
 // Wendell"), not his display name with the calling ("Caleb Wendell the
 // provisioner"), so the calling's words are never read as a name.
 //
+// A TRAVELER THE SUBJECT NEVER MET (LLM-1116). A villager learns a traveler's
+// name by sharing a conversation with him; until then the scene shows him only
+// as "a provisioner lately come from Boston". A last-saw line would tie the
+// spoken name to that stranger, so the subject gets this instead, whether or not
+// he saw the man:
+//
+//	You know no one by the name of Caleb Wendell.
+//
 // PRESENT PEOPLE get no line (they are in the scene), and neither does the
 // subject. A "have not seen" line needs a coverage start (Snapshot.
 // SightingsSince); before the first sweep the engine knows nothing either way,
@@ -80,8 +88,12 @@ type SightingWhen struct {
 
 // SightingView is one fact line.
 type SightingView struct {
-	// Name is the person's exact display name.
+	// Name is the person's exact display name; on a NoSuchName line, the name as
+	// the conversation spoke it.
 	Name string
+	// NoSuchName is true for a traveler the subject never met: the line says only
+	// that he knows no one by that name. The fields below are then not used.
+	NoSuchName bool
 	// Seen is true when the subject saw them inside the window.
 	Seen bool
 	// Place is the rendered place phrase of the sighting ("at the Inn", "near
@@ -123,9 +135,15 @@ func buildSightings(snap *sim.Snapshot, subjectID sim.ActorID, subject *sim.Acto
 		if n.id == subjectID || present[n.id] {
 			continue
 		}
-		v, ok := sightingViewFor(snap, subjectID, n.id, n.name)
-		if !ok {
-			continue
+		var v SightingView
+		if n.traveler && neverMetTraveler(subject, n.name) {
+			v = SightingView{Name: n.said, NoSuchName: true}
+		} else {
+			var ok bool
+			v, ok = sightingViewFor(snap, subjectID, n.id, n.name)
+			if !ok {
+				continue
+			}
 		}
 		out = append(out, v)
 		if len(out) == maxSightingLines {
@@ -133,6 +151,26 @@ func buildSightings(snap *sim.Snapshot, subjectID sim.ActorID, subject *sim.Acto
 		}
 	}
 	return out
+}
+
+// neverMetTraveler reports whether a resident subject has never shared a
+// conversation with the traveler of this persona name. Acquaintances are keyed by
+// display name, and a traveler's carries the calling of that visit ("Caleb
+// Wendell the provisioner", next time "the cheese-buyer"), so any calling counts.
+// A bare "Caleb Wendell" does not: that is a resident or player of the same name.
+//
+// Always false for a subject who is himself a traveler: he starts every visit
+// with no acquaintances, so an empty list does not mean he never met the man.
+func neverMetTraveler(subject *sim.ActorSnapshot, personaName string) bool {
+	if subject.VisitorState != nil {
+		return false
+	}
+	for known := range subject.Acquaintances {
+		if strings.HasPrefix(known, personaName+" the ") {
+			return false
+		}
+	}
+	return true
 }
 
 // sightingViewFor builds the line for one absent person. ok=false when the
@@ -318,6 +356,9 @@ func renderSightings(b *strings.Builder, lines []SightingView) {
 
 // sightingLine renders one fact line.
 func sightingLine(v SightingView) string {
+	if v.NoSuchName {
+		return fmt.Sprintf("You know no one by the name of %s.", v.Name)
+	}
 	if v.Seen {
 		parts := []string{"You last saw", v.Name}
 		if v.Place != "" {
@@ -490,6 +531,22 @@ func coreNameWords(words []string) []string {
 type namedPerson struct {
 	id   sim.ActorID
 	name string
+	// said is the part of the name the conversation spoke: all of it, or the lone
+	// first name or surname ("Wendell").
+	said string
+	// traveler is true for a visitor persona, in the village now or not.
+	traveler bool
+}
+
+// spokenNameWord returns the word of name that a lone spoken word matched, as
+// name spells it.
+func spokenNameWord(name, word string) string {
+	for _, w := range strings.FieldsFunc(name, func(r rune) bool { return !unicode.IsLetter(r) }) {
+		if strings.EqualFold(w, word) {
+			return w
+		}
+	}
+	return name
 }
 
 // namedActors returns the people the texts name, in order of first mention
@@ -506,6 +563,7 @@ func namedActors(snap *sim.Snapshot, texts []string) []namedPerson {
 		core  []string // without leading titles
 	}
 	var cands []candidate
+	travelers := make(map[sim.ActorID]bool)
 	add := func(id sim.ActorID, name string) {
 		words := nameWords(name)
 		if len(words) == 0 {
@@ -530,6 +588,7 @@ func namedActors(snap *sim.Snapshot, texts []string) []namedPerson {
 		if a.VisitorState != nil {
 			name = sanitizeInline(travelerPersonaName(a.DisplayName))
 			liveTravelerNames[name] = true
+			travelers[id] = true
 		}
 		add(id, name)
 	}
@@ -541,6 +600,7 @@ func namedActors(snap *sim.Snapshot, texts []string) []namedPerson {
 		if _, live := snap.Actors[persona.ID]; live {
 			continue
 		}
+		travelers[persona.ID] = true
 		add(persona.ID, name)
 	}
 	// Map order is random; sort so ties resolve the same way every render.
@@ -588,9 +648,11 @@ func namedActors(snap *sim.Snapshot, texts []string) []namedPerson {
 		nameOf[c.id] = c.name
 	}
 	firstHit := make(map[sim.ActorID]int)
-	note := func(id sim.ActorID, at int) {
+	saidOf := make(map[sim.ActorID]string)
+	note := func(id sim.ActorID, at int, said string) {
 		if _, seen := firstHit[id]; !seen {
 			firstHit[id] = at
+			saidOf[id] = said
 		}
 	}
 	pos := 0
@@ -623,7 +685,7 @@ func namedActors(snap *sim.Snapshot, texts []string) []namedPerson {
 			}
 			if longest > 0 {
 				if len(matched) == 1 {
-					note(matched[0], pos+i)
+					note(matched[0], pos+i, nameOf[matched[0]])
 				}
 				i += longest
 				continue
@@ -633,7 +695,7 @@ func namedActors(snap *sim.Snapshot, texts []string) []namedPerson {
 			t := toks[i]
 			if t.capitalized && !t.sentenceStart {
 				if ids := single[t.lower]; len(ids) == 1 {
-					note(ids[0], pos+i)
+					note(ids[0], pos+i, spokenNameWord(nameOf[ids[0]], t.lower))
 				}
 			}
 			i++
@@ -652,7 +714,7 @@ func namedActors(snap *sim.Snapshot, texts []string) []namedPerson {
 	})
 	out := make([]namedPerson, len(hits))
 	for i, h := range hits {
-		out[i] = namedPerson{id: h.id, name: nameOf[h.id]}
+		out[i] = namedPerson{id: h.id, name: nameOf[h.id], said: saidOf[h.id], traveler: travelers[h.id]}
 	}
 	return out
 }

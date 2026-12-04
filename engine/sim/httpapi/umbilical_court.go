@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -117,7 +118,7 @@ func (s *Server) handleUmbilicalCourtFile(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "filed_by is required")
 		return
 	}
-	auditUmbilical(user.Username, "court.file", req.FiledBy)
+	auditUmbilical(user.Username, "court.file", fmt.Sprintf("filed_by=%q", req.FiledBy))
 
 	res, err := s.world.SendContext(r.Context(), sim.CourtResolveVillager(req.FiledBy))
 	if err != nil {

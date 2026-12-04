@@ -371,7 +371,10 @@ func advanceActorLocomotion(w *World, actor *Actor, grid *WalkGrid, now time.Tim
 	// next tick stamps the true post-step distance — no assumption about how a
 	// given destination kind measures arrival vs. path length — and the
 	// watchdog gets a fresh window.
-	if soft && mi.NoProgressTicks >= LivelockNoProgressThreshold {
+	//
+	// A mover already pushing through (MoveIntent.PushingThrough) takes the same
+	// step with no window, until it stands on a free tile again.
+	if soft && (mi.PushingThrough || mi.NoProgressTicks >= LivelockNoProgressThreshold) {
 		from := actor.Pos
 		fromStructure := actor.InsideStructureID
 		actor.Pos = nextTile
@@ -379,6 +382,7 @@ func advanceActorLocomotion(w *World, actor *Actor, grid *WalkGrid, now time.Tim
 		mi.StuckTicks = 0
 		mi.NoProgressTicks = 0
 		mi.BestRemaining = -1
+		mi.PushingThrough = true
 
 		w.emit(&ActorMoved{
 			ActorID:           actor.ID,
@@ -418,6 +422,7 @@ func advanceActorLocomotion(w *World, actor *Actor, grid *WalkGrid, now time.Tim
 	actor.Pos = nextTile
 	reconcileInsideAndNarrateDeparture(w, actor, now)
 	actor.MoveIntent.StuckTicks = 0
+	actor.MoveIntent.PushingThrough = false
 
 	w.emit(&ActorMoved{
 		ActorID:           actor.ID,
@@ -698,6 +703,7 @@ func advanceActorViaReroute(w *World, actor *Actor, dest MoveDestination, attemp
 	actor.Pos = occupiedNext
 	reconcileInsideAndNarrateDeparture(w, actor, now)
 	actor.MoveIntent.StuckTicks = 0
+	actor.MoveIntent.PushingThrough = true
 
 	w.emit(&ActorMoved{
 		ActorID:           actor.ID,

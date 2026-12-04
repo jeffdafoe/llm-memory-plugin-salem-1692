@@ -169,6 +169,13 @@ type MoveIntent struct {
 	// blocker the reroute keeps detouring past. See advanceActorLocomotion.
 	BestRemaining   int
 	NoProgressTicks int
+
+	// PushingThrough is set when the mover steps onto a tile another actor is
+	// standing on, and cleared by its next step onto a free tile. While set, a
+	// further actor in the way is pushed through as well. Detouring from there
+	// would lead back to the tile the mover came from, and the block would start
+	// over: two people standing one behind the other held a walker for good.
+	PushingThrough bool
 }
 
 // cloneMoveIntent deep-copies a MoveIntent (nil-safe). Wired into

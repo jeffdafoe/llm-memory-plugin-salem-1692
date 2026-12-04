@@ -38,6 +38,10 @@ const PCStarterCoins = 100
 // the catalog. Exported so the httpapi handler maps it to 400 by identity.
 var ErrUnknownSprite = errors.New("unknown sprite_id")
 
+// ErrSpriteNotForPlayers is returned when the sprite_id is in the catalog but
+// is not one a player may wear (playerMayWear). → 400 at the HTTP layer.
+var ErrSpriteNotForPlayers = errors.New("sprite_id is not open to players")
+
 // CreatePCResult reports the outcome of a CreatePC command.
 type CreatePCResult struct {
 	ActorID            ActorID
@@ -51,8 +55,15 @@ type CreatePCResult struct {
 func CreatePC(loginUsername, characterName, spriteID string, now time.Time) Command {
 	return Command{
 		Fn: func(w *World) (any, error) {
-			if spriteID != "" && w.Sprites[SpriteID(spriteID)] == nil {
-				return CreatePCResult{}, ErrUnknownSprite
+			existingID, exists := findPCByLoginUsername(w, loginUsername) // "" for a new player
+			if spriteID != "" {
+				sprite := w.Sprites[SpriteID(spriteID)]
+				if sprite == nil {
+					return CreatePCResult{}, ErrUnknownSprite
+				}
+				if !playerMayWear(w, existingID, sprite) {
+					return CreatePCResult{}, ErrSpriteNotForPlayers
+				}
 			}
 
 			// Same name validation every other name-write path applies
@@ -66,19 +77,21 @@ func CreatePC(loginUsername, characterName, spriteID string, now time.Time) Comm
 
 			// Idempotent update path: an existing PC for this login keeps its
 			// row + lodging; we just refresh name/sprite and ensure needs.
-			if existingID, ok := findPCByLoginUsername(w, loginUsername); ok {
+			if exists {
 				a := w.Actors[existingID]
-				// Refuse a rename onto another driven actor's name BEFORE
-				// mutating, so a rejected rename leaves the PC untouched
-				// (LLM-588). A PC is driven (login_username set), so a
-				// duplicate wouldn't fail here — it fails the next CHECKPOINT
-				// against actor_display_name_excl, killing durability for the
-				// whole village (the LLM-580 incident). Keeping one's own name
-				// is a no-op success, as SetActorDisplayName does; a name held
-				// only by decoratives stays allowed (displayNameInUse mirrors
-				// the constraint's driven-only predicate).
-				if a.DisplayName != name && displayNameInUse(w, name) {
-					return CreatePCResult{}, ErrDisplayNameTaken
+				// Refuse a rename onto a name that is taken BEFORE mutating, so
+				// a rejected rename leaves the PC untouched (LLM-588). A PC is
+				// driven (login_username set), so an exact duplicate wouldn't
+				// fail here — it fails the next CHECKPOINT against
+				// actor_display_name_excl, killing durability for the whole
+				// village (the LLM-580 incident). Keeping one's own name is a
+				// no-op success, as SetActorDisplayName does: the rules apply
+				// to a new name only, so a player named before a rule existed
+				// keeps the character (LLM-1150).
+				if a.DisplayName != name {
+					if err := checkNewPlayerName(w, existingID, name); err != nil {
+						return CreatePCResult{}, err
+					}
 				}
 				a.DisplayName = name
 				if spriteID != "" {
@@ -92,8 +105,8 @@ func CreatePC(loginUsername, characterName, spriteID string, now time.Time) Comm
 
 			// The fresh PC is born driven, so it enters the constraint's
 			// predicate the same way — gate before minting anything.
-			if displayNameInUse(w, name) {
-				return CreatePCResult{}, ErrDisplayNameTaken
+			if err := checkNewPlayerName(w, "", name); err != nil {
+				return CreatePCResult{}, err
 			}
 
 			id := mintPCActorID(w)

@@ -180,12 +180,13 @@ const CRATES := {
     "res://assets/trees/crate-light.png": Vector2i(160, 80),
     "res://assets/trees/notice-board.png": Vector2i(480, 128),
 }
-# migrations/LLM-968h-painted-stalls_up.sql (tools/tree-art/stalls.py): each
-# market stall open then closed (128x224 frames).
+# migrations/LLM-1162-twice-as-deep-stalls_up.sql (tools/tree-art/stalls.py):
+# each market stall's open front, closed front, open inside, then closed side
+# wall (160x240 frames).
 const STALLS := {
-    "res://assets/trees/stall-wood.png": Vector2i(256, 224),
-    "res://assets/trees/stall-tiled.png": Vector2i(256, 224),
-    "res://assets/trees/stall-fancy.png": Vector2i(256, 224),
+    "res://assets/trees/stall-wood.png": Vector2i(640, 240),
+    "res://assets/trees/stall-tiled.png": Vector2i(640, 240),
+    "res://assets/trees/stall-fancy.png": Vector2i(640, 240),
 }
 # migrations/LLM-968i-painted-camp_up.sql (tools/tree-art/camp.py): the tent
 # (closed, open, packed; 128x128), the fire (unlit, burning x4, dying x4,

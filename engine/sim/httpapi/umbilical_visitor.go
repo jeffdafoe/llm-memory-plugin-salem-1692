@@ -45,7 +45,7 @@ func (s *Server) handleUmbilicalDepartVisitor(w http.ResponseWriter, r *http.Req
 		writeError(w, http.StatusBadRequest, "actor_id is required")
 		return
 	}
-	auditUmbilical(user.Username, "visitor.depart", fmt.Sprintf("actor=%s", req.ActorID))
+	auditUmbilical(user.Username, "visitor.depart", fmt.Sprintf("actor=%q", req.ActorID))
 
 	res, err := s.world.SendContext(r.Context(), sim.DepartVisitor(sim.ActorID(req.ActorID), time.Now().UTC()))
 	if err != nil {
@@ -99,7 +99,7 @@ func (s *Server) handleUmbilicalSpawnVisitor(w http.ResponseWriter, r *http.Requ
 	if !decodeUmbilicalBody(w, r, &req) {
 		return
 	}
-	auditUmbilical(user.Username, "visitor.spawn", fmt.Sprintf("kind=%s", req.Kind))
+	auditUmbilical(user.Username, "visitor.spawn", fmt.Sprintf("kind=%q", req.Kind))
 
 	res, err := s.world.SendContext(r.Context(), sim.ForceVisitorSpawn(req.Kind, time.Now().UTC(), nil))
 	if err != nil {

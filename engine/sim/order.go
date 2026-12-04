@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"math"
+	"slices"
 	"time"
 )
 
@@ -417,6 +418,13 @@ func finalizeOrderTerminal(w *World, o *Order, terminal OrderState, at time.Time
 		return
 	}
 
+	// A checked-in room is the same case (LLM-1119): the guest's room grant lands
+	// at the next actor checkpoint, so the two are saved together and a crash in
+	// between brings the booking back with the room still to hand over.
+	if itemHasCapability(w, o.Item, "lodging") {
+		return
+	}
+
 	// Slice 6: write-through + prune. Skip entirely when no sink is
 	// installed (legacy no-prune behavior; tests, pre-cutover builds).
 	sink := w.terminalOrderSink
@@ -813,40 +821,59 @@ func sellerCoverableStock(w *World, seller *Actor, item ItemKind) (coverable, re
 	return seller.Inventory[item] - reserved, reserved
 }
 
-// undeliveredLodgingOrderFor returns the ID of a Ready (accepted but
-// not-yet-delivered) lodging order this seller owes this buyer, and true, or
-// (0, false) when none. A nights_stay grant is created only at the keeper's
-// deliver_order; between accept and deliver the buyer holds no grant, so nothing
-// in the world stops the keeper accepting a SECOND room offer from the same
-// buyer and minting a duplicate order that double-charges them for one stay
-// (LLM-89). The gate-10 stock reservation that catches this for goods is skipped
-// for service items like nights_stay, so lodging needs its own guard. The buyer
-// counts when they are the order's BuyerID or appear in ConsumerIDs; only
-// "lodging"-capability orders qualify.
+// undeliveredLodgingOrderFor returns the Ready (accepted but not yet delivered)
+// lodging order that stands in the way of this seller selling this buyer a room
+// for `nights` nights from firstNight, or nil. A booked room is granted only at
+// the keeper's deliver_order; until then the buyer holds no grant, so nothing
+// else in the world stops a second sale of the same night (LLM-89, LLM-1119). The
+// gate-10 stock reservation that catches this for goods is skipped for service
+// items like nights_stay. The buyer counts when they are the order's BuyerID or
+// appear in ConsumerIDs. The lowest order id wins when several qualify.
 //
 // MUST be called from inside a Command.Fn (world goroutine) — iterates
 // w.Orders without coordination.
-func undeliveredLodgingOrderFor(w *World, sellerID, buyerID ActorID) (OrderID, bool) {
+func undeliveredLodgingOrderFor(w *World, sellerID, buyerID ActorID, firstNight time.Time, nights int, at time.Time) *Order {
 	if w == nil {
-		return 0, false
+		return nil
 	}
+	today := orderDateUTC(at, w.Settings.Location)
+	var found *Order
 	for _, o := range w.Orders {
-		if o == nil || o.State != OrderStateReady || o.SellerID != sellerID {
+		if o == nil || !itemHasCapability(w, o.Item, "lodging") || (found != nil && o.ID > found.ID) {
 			continue
 		}
-		if !itemHasCapability(w, o.Item, "lodging") {
-			continue
-		}
-		if o.BuyerID == buyerID {
-			return o.ID, true
-		}
-		for _, cid := range o.ConsumerIDs {
-			if cid == buyerID {
-				return o.ID, true
-			}
+		if RoomOrderInTheWay(o, sellerID, buyerID, firstNight, nights, today) {
+			found = o
 		}
 	}
-	return 0, false
+	return found
+}
+
+// RoomOrderInTheWay reports whether the lodging order o, sold by sellerID to
+// buyerID and not yet handed over, rules out another sale of `nights` nights from
+// firstNight:
+//
+//   - the booking is due (its date is today or past): the keeper can hand that
+//     room over now, so there is nothing to sell;
+//   - or the two stays share a night.
+//
+// A booking for later nights does not rule out a room for tonight. All dates are
+// midnight UTC of a village calendar date (orderDateUTC). The caller checks that
+// o is a lodging order. Exported for perception, whose cues must agree with the
+// gate.
+func RoomOrderInTheWay(o *Order, sellerID, buyerID ActorID, firstNight time.Time, nights int, today time.Time) bool {
+	if o == nil || o.State != OrderStateReady || o.SellerID != sellerID {
+		return false
+	}
+	if o.BuyerID != buyerID && !slices.Contains(o.ConsumerIDs, buyerID) {
+		return false
+	}
+	if !o.ReadyBy.After(today) {
+		return true
+	}
+	booked := o.ReadyBy.AddDate(0, 0, clampInt(o.Qty, 1, MaxLodgingNights))
+	wanted := firstNight.AddDate(0, 0, clampInt(nights, 1, MaxLodgingNights))
+	return o.ReadyBy.Before(wanted) && firstNight.Before(booked)
 }
 
 // restartExpirePendingOrders walks World.Orders at LoadWorld time and

@@ -125,6 +125,11 @@ func TestPayWithItem_Bundle_TakeHome_GrantsEachLine(t *testing.T) {
 	if len(events.Resolved) != 1 || len(events.Resolved[0].Lines) != 2 {
 		t.Errorf("resolved event lines = %v, want one event with 2 lines", events.Resolved)
 	}
+	// LLM-1117: Charged is the coin that moved — the action log, the coin tally
+	// and the seller's "bought … for N coins" line all read it.
+	if len(events.Resolved) == 1 && events.Resolved[0].Charged != 8 {
+		t.Errorf("resolved Charged = %d, want 8 (the bundle price that moved)", events.Resolved[0].Charged)
+	}
 	// The accepted ledger entry carries the lines; no other entry minted.
 	ledger := readPayLedger(t, w)
 	if len(ledger) != 1 {
@@ -159,9 +164,14 @@ func TestPayWithItem_Bundle_EatHere_ConsumesEachLine(t *testing.T) {
 		ExpiresAt:  at.Add(10 * time.Minute),
 	})
 
+	events := capturePayWithItemEvents(t, w)
 	res, err := w.Send(sim.PayWithItem("jeff", "Prudence", "ale", 1, 6, true, nil, nil, 9, 0, "", at))
 	if err != nil {
 		t.Fatalf("PayWithItem (eat-here bundle): %v", err)
+	}
+	// LLM-1117: the eat-here bundle (the live stew-and-bread case) reported 0.
+	if len(events.Resolved) != 1 || events.Resolved[0].Charged != 6 {
+		t.Errorf("resolved events = %+v, want one with Charged 6", events.Resolved)
 	}
 	out := res.(sim.PayWithItemResult)
 	if !out.FastPath || out.TookHome {

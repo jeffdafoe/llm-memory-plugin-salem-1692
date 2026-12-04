@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
@@ -65,7 +66,7 @@ func (s *Server) handleUmbilicalNPCSetSchedule(w http.ResponseWriter, r *http.Re
 		writeError(w, http.StatusBadRequest, "npc_id is required")
 		return
 	}
-	auditUmbilical(user.Username, "npc.set-schedule", req.NPCID)
+	auditUmbilical(user.Username, "npc.set-schedule", fmt.Sprintf("npc=%q", req.NPCID))
 
 	res, err := s.world.SendContext(r.Context(), sim.SetActorSchedule(
 		sim.ActorID(req.NPCID), req.ScheduleStartMin, req.ScheduleEndMin,

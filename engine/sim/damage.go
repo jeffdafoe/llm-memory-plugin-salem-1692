@@ -54,6 +54,7 @@ package sim
 import (
 	"errors"
 	"log"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -267,7 +268,8 @@ func (ObjectRepaired) isSimEvent() {}
 // business's use factor is its stall wear.
 func accrueDamageUse(obj *VillageObject, units int) {
 	if units > 0 && obj.IsWell() && !obj.Damaged() {
-		obj.UseSinceRepair += units
+		// The column is an INTEGER; a full counter stays full (LLM-1148).
+		obj.UseSinceRepair = clampInt(obj.UseSinceRepair+units, 0, math.MaxInt32)
 	}
 }
 
@@ -459,7 +461,8 @@ func soundAssetState(a *Asset) *AssetState {
 	var best *AssetState
 	for i := range a.States {
 		s := &a.States[i]
-		if stateHasTag(s, TagDamaged) {
+		// A back layer (LLM-1118) is never a state an object shows on its own.
+		if stateHasTag(s, TagDamaged) || stateHasTag(s, TagBackLayer) {
 			continue
 		}
 		if best == nil || s.ID < best.ID {

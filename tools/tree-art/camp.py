@@ -13,12 +13,21 @@ THE TENT (tent.png: closed, open, packed; 128x128 frames, anchor 0.5/0.85
 as the pack art). A linen wedge tent seen corner-on like the buildings: the
 ridge runs back up-right, the entrance gable faces down-left, onto the
 anchor tile, which is the tent's door (the engine walks the owner to it and
-the camp layout puts the player's stand tile in front of it, camp.go). Two
-poles hold the ridge, guy ropes run fore and aft to stakes, and each corner
-is staked down. Closed, the entrance flaps are laced shut; open (someone
-inside and awake), one flap is tied back on the dark inside. Packed (the
-bundle on the ground while the camp goes up or comes down) is the canvas
-rolled and roped, the poles beside it, on the anchor.
+the camp layout puts the player's stand tile in front of it, camp.go). The
+canvas hangs from two leaning poles and is held down by its stakes, so
+nothing in it is straight (Jeff, 2026-12-04: the first one was "a bit
+geometric and has no detail"): folds fan out from each point it is pulled
+from, strips of cloth are sewn together, two patches, a damp hem. A pack and a
+kettle stand left of the door, on tiles the tent's footprint blocks. Closed,
+the flaps are laced; open (someone inside and awake), one is tied back on the
+dark inside and the end of a bedroll. Packed (the bundle on the ground while
+the camp goes up or comes down) is the canvas rolled and roped, the poles
+beside it, on the anchor.
+
+THE LANTERN (tent-lantern.png: one 16x20 frame) hangs on the hook at the
+tent's front pole while its owner's own lantern burns there. The client
+draws it and its light (client/scripts/lantern_lights.gd); the tent's art has
+only the empty hook.
 
 THE FIRE (camp-fire.png: unlit, burning x4, dying x4, ashes; 64x64 frames,
 anchor 0.5/0.85): split logs laid in a ring of fieldstones. Burning: flames
@@ -64,6 +73,10 @@ STONE = F.STONE
 LINEN = ["4e4636", "6a604c", "877c64", "a49880", "bfb49a", "d6ccb2", "e8e0c8"]
 ROPE = ["4a3a22", "6e5a38", "94804e", "b8a46c"]
 DARK = ["0e0c0a", "1a1612", "262018"]
+MUD = ["4a3a28", "5e4a32", "74603f"]
+INDIGO = ["2c3846", "40505e", "586a78", "72848e"]
+MADDER = ["4a1c16", "6e2c20", "8e4030", "ac5c44"]
+HORN = ["7a6238", "a88444", "dca850", "ffdc80"]
 FIRE = LP.FIRE
 EMBER = ["3a1206", "6a1e08", "a8320a", "e0601a"]
 ASH = ["2a2724", "403c38", "5a5550", "77716a", "948e86", "b2aca2"]
@@ -112,16 +125,166 @@ def stake(d, p, lean=0.6):
     d.line(scaled([(x - 0.5, y), (x - 0.3 + lean, y - 2.8)]), fill=B.ramp(WOOD, 0.75), width=max(1, int(0.3 * S)))
 
 
-def rope(d, a, b, sag=0.6):
-    """A rope from a to b, sagging a little."""
-    m = lerp(a, b, 0.5)
-    m = (m[0], m[1] + sag)
-    d.line(scaled([a, m, b]), fill=B.ramp(ROPE, 0.55), width=max(1, int(0.35 * P.S)))
-
-
 def tent_shadow(sd):
     g = [tp(0, 0), tp(TW, 0), tp(TW, TD), tp(0, TD)]
     sd.polygon(scaled([(x + 6.0, y + 1.6) for x, y in g]), fill=255)
+
+
+# The canvas hangs from the two pole tops and is held down by its stakes, so
+# nothing in it is straight: the ridge dips, the slopes' edges draw in, and
+# the hem lifts between the stakes.
+RIDGE_DIP = 1.9
+HEM_LIFT = 1.5
+DRAW_IN = 1.3
+
+
+# The lantern's top, hanging on its hook, and the top left of the lantern's own
+# frame (both in the tent's frame).
+HOOK = (21.0, 26.5)
+LANTERN_AT = (17.0, 24.0)
+
+
+def slope(t, h):
+    """A point of the canvas slope facing us: t along the ridge from the front
+    (0) to the back (1), h down from the ridge (0) to the hem (1)."""
+    front, back = tp(TW / 2, 0, RIDGE), tp(TW / 2, TD, RIDGE)
+    top, hem = lerp(front, back, t), lerp(tp(TW, 0), tp(TW, TD), t)
+    top = (top[0], top[1] + RIDGE_DIP * math.sin(math.pi * t))
+    hem = (hem[0], hem[1] - HEM_LIFT * abs(math.sin(2 * math.pi * t)))     # a stake at each end and one midway
+    x, y = lerp(top, hem, h)
+    pull = DRAW_IN * math.sin(math.pi * h) * (1 - 2 * t)
+    return x + pull * 0.9, y - pull * 0.4
+
+
+def gable(u, h):
+    """A point of the entrance gable: u across from the left corner (0) to the
+    near one (1), h down from the peak (0) to the hem (1)."""
+    front, left = tp(TW / 2, 0, RIDGE), tp(0, 0)
+    x, y = lerp(front, left, h)
+    a = (x + DRAW_IN * 0.8 * math.sin(math.pi * h), y + 0.3 * math.sin(math.pi * h))
+    p = lerp(a, slope(0, h), u)
+    return p[0], p[1] - 0.9 * h ** 4 * abs(math.sin(2 * math.pi * u))
+
+
+def folds(x, y, pulls):
+    """Light and dark folds at (x, y), fanning out from each point the canvas
+    is pulled from: (px, py, number of folds, depth, reach)."""
+    v = 0.0
+    for px, py, n, depth, reach in pulls:
+        r = math.hypot(x - px, y - py)
+        v += depth * math.cos(n * math.atan2(y - py, x - px) + px) * math.exp(-r / reach) * min(1.0, r / 2.5)
+    return v
+
+
+def drape(d, point, tone, cols=LINEN, span=(0.0, 1.0, 0.0, 1.0), n=44):
+    """Fills a piece of canvas in small patches, each its own tone(a, b)."""
+    a0, a1, b0, b1 = span
+    for i in range(n):
+        for j in range(n):
+            qa, qb = [a0 + (a1 - a0) * k / n for k in (i, i + 1.15)], [b0 + (b1 - b0) * k / n for k in (j, j + 1.15)]
+            qa, qb = [min(q, a1) for q in qa], [min(q, b1) for q in qb]
+            quad = [point(qa[0], qb[0]), point(qa[1], qb[0]), point(qa[1], qb[1]), point(qa[0], qb[1])]
+            d.polygon(scaled(quad), fill=B.ramp(cols, tone((qa[0] + qa[1]) / 2, (qb[0] + qb[1]) / 2)))
+
+
+def slope_tone(t, h):
+    x, y = t * 21, h * 36
+    v = folds(x, y, ((0, 0, 9, 0.20, 13), (21, 0, 9, 0.18, 13), (0, 36, 10, 0.24, 11), (10.5, 36, 11, 0.24, 10), (21, 36, 10, 0.2, 11)))
+    return 0.56 + 0.17 * (1 - h) ** 3 - 0.07 * t - 0.05 * h + v
+
+
+def gable_tone(u, h):
+    x, y = (u - 0.5) * 26 * h, h * 26
+    v = folds(x, y, ((0, 0, 12, 0.16, 12), (-13, 26, 9, 0.2, 10), (13, 26, 9, 0.2, 10)))
+    return 0.76 - 0.08 * u + v
+
+
+def seam(d, point, a, b, tone):
+    """A sewn seam from a to b on the canvas: a dark line with a lit edge."""
+    pts = [point(*lerp(a, b, k / 12)) for k in range(13)]
+    d.line(scaled(pts), fill=B.ramp(LINEN, tone - 0.24), width=max(1, int(0.5 * P.S)))
+    d.line(scaled([(x - 0.45, y) for x, y in pts]), fill=B.ramp(LINEN, tone + 0.16), width=max(1, int(0.4 * P.S)))
+
+
+def patch(d, point, corners, cols, tone):
+    """A patch of other cloth sewn on, its stitches showing round the edge."""
+    d.polygon(scaled([point(*c) for c in corners]), fill=B.ramp(cols, tone))
+    for a, b in zip(corners, corners[1:] + corners[:1]):
+        for k in range(4):
+            p, q = point(*lerp(a, b, (k + 0.2) / 4)), point(*lerp(a, b, (k + 0.65) / 4))
+            d.line(scaled([p, q]), fill=B.ramp(LINEN, 0.97), width=max(1, int(0.5 * P.S)))
+
+
+def grime(d, rnd, point, span):
+    """Damp and mud drawn up into the canvas from the ground: an uneven
+    tidemark along the hem, with a few splashes above it."""
+    a0, a1 = span
+    n = max(3, int((a1 - a0) * 24))
+    rise = [rnd.uniform(0.025, 0.075) for _ in range(n + 1)]
+    for k, up in enumerate(rise[:-1]):
+        q0, q1 = a0 + (a1 - a0) * k / n, a0 + (a1 - a0) * (k + 1) / n
+        for grow, tone in ((1.0, 0.95), (0.45, 0.45)):
+            d.polygon(scaled([point(q0, 1 - up * grow), point(q1, 1 - rise[k + 1] * grow), point(q1, 1.0), point(q0, 1.0)]),
+                      fill=B.ramp(MUD, tone))
+    for _ in range(int((a1 - a0) * 9)):
+        x, y = point(rnd.uniform(a0, a1), 1 - rnd.uniform(0.08, 0.17))
+        d.ellipse(((x - 0.35) * P.S, (y - 0.3) * P.S, (x + 0.35) * P.S, (y + 0.3) * P.S), fill=B.ramp(MUD, 0.95))
+
+
+def lantern(d, x, y):
+    """A small tin lantern with horn panes in a dark iron frame, hanging at
+    (x, y)."""
+    S = P.S
+    d.line(scaled([(x, y - 1.6), (x, y)]), fill=B.ramp(IRON, 0.3), width=max(1, int(0.5 * S)))
+    d.polygon(scaled([(x - 1.9, y + 1.5), (x + 1.9, y + 1.5), (x + 0.5, y - 0.2), (x - 0.5, y - 0.2)]), fill=B.ramp(IRON, 0.35))
+    d.rectangle(((x - 2.0) * S, (y + 1.3) * S, (x + 2.0) * S, (y + 5.4) * S), fill=B.ramp(IRON, 0.1))
+    d.rectangle(((x - 1.1) * S, (y + 1.9) * S, (x + 1.1) * S, (y + 4.6) * S), fill=B.ramp(HORN, 0.97))
+
+
+def paint_lantern():
+    """The player's lantern as it hangs on the tent's hook (tent-lantern.png).
+    The client puts it there, with its light, while the player's own lantern
+    burns (client/scripts/lantern_lights.gd HUNG_ART_AT: this frame's top left
+    from the tent's anchor)."""
+    P.use_frame(8, 10, density=DENSITY)
+    lay, d, shade, _ = new_layers()
+    lantern(d, HOOK[0] - LANTERN_AT[0], HOOK[1] - LANTERN_AT[1])
+    return F.shrink_shaded(lay, shade, HORN + IRON)
+
+
+def knapsack(d, sd, x, base):
+    """A canvas pack sitting on the ground: full at the bottom, a leather flap
+    buckled over its front, a grey blanket rolled on top."""
+    S = P.S
+    sd.ellipse(((x - 2.0) * S, (base - 0.9) * S, (x + 5.0) * S, (base + 0.9) * S), fill=255)
+    d.polygon(scaled([(x - 2.3, base - 5.6), (x + 2.3, base - 5.6), (x + 3.0, base - 2.0), (x + 2.7, base - 0.2), (x + 1.8, base + 0.2),
+                      (x - 1.9, base + 0.2), (x - 2.9, base - 0.3), (x - 3.1, base - 2.0)]), fill=B.ramp(HEMP, 0.42))
+    d.line(scaled([(x - 2.3, base - 2.4), (x - 2.2, base - 0.7)]), fill=B.ramp(HEMP, 0.8), width=max(1, int(0.8 * S)))
+    d.polygon(scaled([(x - 2.4, base - 5.6), (x + 2.4, base - 5.6), (x + 2.6, base - 3.2), (x + 1.4, base - 2.3), (x - 1.4, base - 2.3), (x - 2.7, base - 3.2)]),
+              fill=B.ramp(LEATHER, 0.72))
+    d.line(scaled([(x, base - 3.2), (x, base - 1.3)]), fill=B.ramp(LEATHER, 0.0), width=max(1, int(0.6 * S)))
+    d.rounded_rectangle(((x - 2.8) * S, (base - 7.4) * S, (x + 2.8) * S, (base - 5.2) * S), radius=int(1.0 * S), fill=B.ramp(WOOL, 0.6))
+    d.line(scaled([(x - 2.2, base - 6.9), (x + 2.0, base - 6.9)]), fill=B.ramp(WOOL, 0.95), width=max(1, int(0.5 * S)))
+
+
+def kettle(d, sd, x, base):
+    """An iron kettle: a pale rim round its dark mouth, its bail standing up."""
+    S = P.S
+    sd.ellipse(((x - 1.4) * S, (base - 0.8) * S, (x + 3.8) * S, (base + 0.8) * S), fill=255)
+    d.arc(((x - 2.2) * S, (base - 6.4) * S, (x + 2.2) * S, (base - 1.6) * S), 180, 360, fill=B.ramp(IRON, 0.97), width=max(1, int(0.7 * S)))
+    d.ellipse(((x - 2.6) * S, (base - 3.9) * S, (x + 2.6) * S, base * S), fill=B.ramp(IRON, 0.35))
+    d.ellipse(((x - 2.4) * S, (base - 4.2) * S, (x + 2.4) * S, (base - 2.4) * S), fill=B.ramp(IRON, 0.97))
+    d.ellipse(((x - 1.6) * S, (base - 3.7) * S, (x + 1.6) * S, (base - 2.8) * S), fill=B.ramp(IRON, 0.0))
+    d.line(scaled([(x - 1.7, base - 1.9), (x - 1.2, base - 1.0)]), fill=B.ramp(IRON, 0.8), width=max(1, int(0.6 * S)))
+
+
+def guy(d, a, b):
+    """A guy rope from a to the stake at b: thick enough to see, lit along
+    its top, with its knot at the stake."""
+    m = lerp(a, b, 0.5)
+    pts = [a, (m[0], m[1] + 0.7), b]
+    d.line(scaled([(x + 0.25, y + 0.35) for x, y in pts]), fill=B.ramp(ROPE, 0.1), width=max(1, int(0.5 * P.S)))
+    d.line(scaled(pts), fill=B.ramp(ROPE, 0.85), width=max(1, int(0.6 * P.S)))
 
 
 def paint_tent(state, seed):
@@ -133,66 +296,72 @@ def paint_tent(state, seed):
     if state == "packed":
         return paint_packed(lay, d, shade, sd)
     tent_shadow(sd)
-    front, back = tp(TW / 2, 0, RIDGE), tp(TW / 2, TD, RIDGE)
-    # The back guy rope and stake, and the far corner's, behind the tent.
-    bstake = tp(TW / 2, TD + 7)
+    front, back = gable(0, 0), slope(1, 0)
+    # Behind the tent: the back guy rope and the poles, whose tops stand
+    # clear of the ridge and lean.
+    bstake = tp(TW / 2 + 1.5, TD + 7)
     stake(d, bstake)
-    rope(d, (back[0], back[1] - 1.0), (bstake[0], bstake[1] - 2.0), 1.2)
-    stake(d, tp(-2.0, TD + 1.5))
-    # The left slope, lit (it faces up and to the left), then the right
-    # slope in shade, then the entrance gable.
-    L, N, R, Fr = tp(0, 0), tp(TW, 0), tp(TW, TD), tp(0, TD)
-    d.polygon(scaled([L, Fr, back, front]), fill=B.ramp(LINEN, 0.78))
-    d.polygon(scaled([N, R, back, front]), fill=B.ramp(LINEN, 0.5))
-    # Folds in the canvas: lines down each slope from the ridge.
-    for k in range(1, 6):
-        t = k / 6
-        top = lerp(front, back, t)
-        d.line(scaled([top, lerp(L, Fr, t)]), fill=B.ramp(LINEN, 0.64), width=max(1, int(0.3 * S)))
-        d.line(scaled([top, lerp(N, R, t)]), fill=B.ramp(LINEN, 0.36), width=max(1, int(0.3 * S)))
-    # The hem along the bottom edges, a darker band where the canvas meets
-    # the ground.
-    d.line(scaled([N, R]), fill=B.ramp(LINEN, 0.28), width=max(1, int(0.7 * S)))
-    d.line(scaled([L, Fr]), fill=B.ramp(LINEN, 0.55), width=max(1, int(0.6 * S)))
-    # The ridge seam.
-    d.line(scaled([front, back]), fill=B.ramp(LINEN, 0.9), width=max(1, int(0.5 * S)))
-    # The entrance gable.
-    d.polygon(scaled([L, N, front]), fill=B.ramp(LINEN, 0.64))
-    mid = lerp(L, N, 0.5)
+    guy(d, (back[0], back[1] - 1.0), (bstake[0], bstake[1] - 2.0))
+    for (x, y), lean in ((front, -0.7), (back, 0.8)):
+        d.line(scaled([(x, y + 1.0), (x + lean, y - 2.8)]), fill=B.ramp(WOOD, 0.4), width=max(1, int(1.1 * S)))
+        d.line(scaled([(x - 0.3, y + 1.0), (x + lean - 0.3, y - 2.8)]), fill=B.ramp(WOOD, 0.8), width=max(1, int(0.4 * S)))
+    # The slope facing us: strips of canvas sewn together, patched, muddy.
+    drape(d, slope, slope_tone)
+    seam(d, slope, (0.34, 0.03), (0.32, 0.98), 0.54)
+    seam(d, slope, (0.68, 0.03), (0.7, 0.98), 0.5)
+    patch(d, slope, [(0.42, 0.50), (0.62, 0.47), (0.64, 0.65), (0.44, 0.68)], INDIGO, 0.6)
+    patch(d, slope, [(0.10, 0.72), (0.25, 0.74), (0.24, 0.85), (0.11, 0.84)], HEMP, 0.35)
+    grime(d, rnd, slope, (0.0, 1.0))
+    # The ridge, worn pale where the canvas lies over the pole's line.
+    d.line(scaled([slope(k / 16, 0.0) for k in range(17)]), fill=B.ramp(LINEN, 0.95), width=max(1, int(0.6 * S)))
+    # The entrance.
+    drape(d, gable, gable_tone)
     if state == "open":
-        # One flap tied back to the left: the dark inside shows in the right
-        # half of the doorway, the rolled flap a bulge on the left.
-        d.polygon(scaled([mid, lerp(L, N, 0.9), lerp(front, N, 0.25)]), fill=B.ramp(DARK, 0.5))
-        d.polygon(scaled([lerp(L, N, 0.25), mid, lerp(front, mid, 0.35)]), fill=B.ramp(DARK, 0.6))
-        roll = lerp(lerp(L, N, 0.3), front, 0.45)
-        d.ellipse(((roll[0] - 1.6) * S, (roll[1] - 3.2) * S, (roll[0] + 1.6) * S, (roll[1] + 3.2) * S),
+        opening = [gable(0.52, 0.16), gable(0.34, 0.55), gable(0.24, 0.995), gable(0.86, 0.995), gable(0.72, 0.55)]
+        d.polygon(scaled(opening), fill=B.ramp(DARK, 0.45))
+        # Inside: the end of a bedroll on the ground, catching the light.
+        bx, by = gable(0.6, 0.88)
+        d.ellipse(((bx - 2.6) * S, (by - 2.4) * S, (bx + 2.6) * S, (by + 1.8) * S), fill=B.ramp(MADDER, 0.35))
+        d.arc(((bx - 2.2) * S, (by - 2.0) * S, (bx + 2.2) * S, (by + 1.4) * S), 150, 350, fill=B.ramp(MADDER, 0.98), width=max(1, int(0.8 * S)))
+        d.arc(((bx - 1.0) * S, (by - 1.0) * S, (bx + 1.0) * S, (by + 0.5) * S), 0, 220, fill=B.ramp(MADDER, 0.98), width=max(1, int(0.6 * S)))
+        # The left flap, gathered and tied back, spilling below its tie.
+        tie = gable(0.16, 0.6)
+        d.polygon(scaled([gable(0.5, 0.16), gable(0.3, 0.5), (tie[0] + 1.2, tie[1]), gable(0.33, 0.97), gable(0.02, 0.98), (tie[0] - 1.3, tie[1])]),
                   fill=B.ramp(LINEN, 0.82))
-        d.line(scaled([(roll[0] - 1.6, roll[1]), (roll[0] + 1.6, roll[1])]), fill=B.ramp(ROPE, 0.4),
-               width=max(1, int(0.4 * S)))
+        for q in (0.1, 0.19, 0.27):
+            d.line(scaled([tie, gable(q, 0.96)]), fill=B.ramp(LINEN, 0.45), width=max(1, int(0.45 * S)))
+        d.line(scaled([gable(0.49, 0.2), tie]), fill=B.ramp(LINEN, 0.5), width=max(1, int(0.45 * S)))
+        d.line(scaled([(tie[0] - 1.4, tie[1] - 0.3), (tie[0] + 1.4, tie[1] + 0.3)]), fill=B.ramp(ROPE, 0.25), width=max(1, int(0.9 * S)))
     else:
-        # The two flaps laced shut down the middle.
-        d.line(scaled([front, mid]), fill=B.ramp(LINEN, 0.38), width=max(1, int(0.5 * S)))
-        for k in range(1, 6):
-            p = lerp(front, mid, k / 6)
-            d.line(scaled([(p[0] - 0.7, p[1] - 0.3), (p[0] + 0.7, p[1] + 0.3)]), fill=B.ramp(ROPE, 0.5),
-                   width=max(1, int(0.3 * S)))
-    # Gable edges, lit along the left one.
-    d.line(scaled([L, front]), fill=B.ramp(LINEN, 0.92), width=max(1, int(0.4 * S)))
-    d.line(scaled([N, front]), fill=B.ramp(LINEN, 0.45), width=max(1, int(0.4 * S)))
-    # The poles' tops above the ridge ends, the front pole's foot showing at
-    # the doorway's top.
-    for top in (front, back):
-        d.line(scaled([(top[0], top[1] + 0.5), (top[0], top[1] - 2.2)]), fill=B.ramp(WOOD, 0.55),
-               width=max(1, int(0.8 * S)))
-    # The front guy rope to its stake, and the near corners' stakes.
+        # The flaps overlap and are laced; the corner of the upper one has
+        # worked loose at the foot.
+        d.polygon(scaled([gable(0.5, 0.80), gable(0.42, 0.995), gable(0.58, 0.995)]), fill=B.ramp(DARK, 0.7))
+        edge = [gable(0.5 + 0.03 * math.sin(k), 0.04 + 0.76 * k / 10) for k in range(11)]
+        d.line(scaled(edge), fill=B.ramp(LINEN, 0.2), width=max(1, int(0.7 * S)))
+        for k in range(2, 10, 2):
+            x, y = edge[k]
+            d.line(scaled([(x - 1.2, y - 0.8), (x + 1.2, y + 0.6)]), fill=B.ramp(ROPE, 0.2), width=max(1, int(0.6 * S)))
+    for span in ((0.0, 0.3), (0.87, 1.0)) if state == "open" else ((0.0, 0.42), (0.58, 1.0)):
+        grime(d, rnd, gable, span)
+    d.line(scaled([gable(0, k / 12) for k in range(13)]), fill=B.ramp(LINEN, 0.97), width=max(1, int(0.5 * S)))
+    d.line(scaled([slope(0, k / 12) for k in range(13)]), fill=B.ramp(LINEN, 0.3), width=max(1, int(0.5 * S)))
+    # The front guy rope, and a stake at each point the hem is held.
     fstake = tp(TW / 2 - 1.0, -7.0)
-    rope(d, (front[0], front[1] - 1.5), (fstake[0], fstake[1] - 2.0), 1.5)
+    guy(d, (front[0] - 0.4, front[1] - 1.5), (fstake[0], fstake[1] - 2.0))
     stake(d, fstake)
-    for g, out in ((L, (-1.6, 0.6)), (N, (1.0, 1.6)), (R, (1.8, 0.2))):
+    for g, out in ((gable(0, 1), (-1.8, 0.8)), (slope(0, 1), (0.8, 1.6)), (slope(0.5, 1), (1.2, 1.4)), (slope(1, 1), (1.9, 0.4))):
         s = (g[0] + out[0], g[1] + out[1])
-        rope(d, g, (s[0], s[1] - 2.0), 0.2)
+        guy(d, g, (s[0], s[1] - 1.6))
         stake(d, s)
-    return F.shrink_shaded(lay, shade, LINEN + ROPE + WOOD + CUT + DARK)
+    # What the camper has put down beside the door, left of the way in.
+    # The hook the lantern hangs on, empty in the art: a wooden arm with a
+    # short iron hook under its end.
+    d.line(scaled([(front[0] - 0.6, front[1] - 0.8), (HOOK[0] - 0.6, HOOK[1] - 1.9)]), fill=B.ramp(WOOD, 0.25), width=max(1, int(1.0 * S)))
+    d.line(scaled([(HOOK[0], HOOK[1] - 1.8), (HOOK[0], HOOK[1] + 0.2), (HOOK[0] - 0.9, HOOK[1] + 0.5), (HOOK[0] - 1.2, HOOK[1] - 0.3)]),
+           fill=B.ramp(IRON, 0.1), width=max(1, int(0.6 * S)))
+    knapsack(d, sd, 11.5, 50.0)
+    kettle(d, sd, 13.5, 56.5)
+    return F.shrink_shaded(lay, shade, LINEN + ROPE + WOOD + CUT + DARK + MUD + INDIGO + MADDER + HORN + IRON + LEATHER + HEMP + WOOL)
 
 
 def paint_packed(lay, d, shade, sd):
@@ -503,6 +672,7 @@ def row(frames):
 
 SHEETS = {
     "tent": lambda: row([paint_tent(s, 801) for s in ("closed", "open", "packed")]),
+    "tent-lantern": lambda: paint_lantern(),
     "camp-fire": lambda: row([paint_fire("unlit", 0, 811)]
                              + [paint_fire("burning", k, 811) for k in range(FIRE_FRAMES)]
                              + [paint_fire("dying", k, 811) for k in range(FIRE_FRAMES)]
@@ -513,7 +683,7 @@ SHEETS = {
 }
 # Frame size and the exact number of frames each sheet holds (the migration's
 # rects index into these).
-FRAMES = {"tent": (128, 128, 3), "camp-fire": (64, 64, 10), "camp-small": (32, 32, 3), "camp-gear": (64, 64, 5)}
+FRAMES = {"tent": (128, 128, 3), "tent-lantern": (16, 20, 1), "camp-fire": (64, 64, 10), "camp-small": (32, 32, 3), "camp-gear": (64, 64, 5)}
 
 
 def check(out_dir):

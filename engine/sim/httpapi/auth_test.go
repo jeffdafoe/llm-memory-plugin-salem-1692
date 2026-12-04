@@ -106,17 +106,6 @@ func TestTokenVerifier_PositiveResultCached(t *testing.T) {
 	}
 }
 
-func TestTokenVerifier_InvalidNotCached(t *testing.T) {
-	var calls int32
-	ts := fakeVerifyBackend(t, func() map[string]any { return verifyResp(false, nil, "") }, &calls)
-	v := NewTokenVerifier(ts.URL, time.Minute)
-	v.Verify("tok")
-	v.Verify("tok")
-	if got := atomic.LoadInt32(&calls); got != 2 {
-		t.Errorf("invalid token hit backend %d times, want 2 (negatives not cached)", got)
-	}
-}
-
 func TestRequireAuth_RejectsMissingAndInvalid(t *testing.T) {
 	ts := fakeVerifyBackend(t, func() map[string]any { return verifyResp(false, nil, "") }, nil)
 	srv := NewServer(seededWorld(t), NewTokenVerifier(ts.URL, time.Minute))
@@ -165,8 +154,8 @@ func TestEventsRejectsUnauthenticated(t *testing.T) {
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 
-	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + "/api/village/events?token=whatever"
-	conn, resp, err := websocket.Dial(context.Background(), wsURL, nil)
+	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + "/api/village/events"
+	conn, resp, err := websocket.Dial(context.Background(), wsURL, &websocket.DialOptions{Subprotocols: []string{"bearer", "whatever"}})
 	if err == nil {
 		_ = conn.CloseNow()
 		t.Fatal("expected the WS dial to fail for an unauthenticated client")

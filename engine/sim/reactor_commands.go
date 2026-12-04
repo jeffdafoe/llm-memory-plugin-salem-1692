@@ -632,6 +632,7 @@ func reopenWarrants(w *World, actor *Actor, metas []WarrantMeta, now time.Time) 
 	if actor.WarrantedSince == nil {
 		t := now
 		actor.WarrantedSince = &t
+		actor.AdmissionWaitSince = time.Time{}
 		due := now.Add(pickWarrantJitter(w.Settings, now))
 		actor.WarrantDueAt = &due
 	}
@@ -660,8 +661,9 @@ func reopenWarrants(w *World, actor *Actor, metas []WarrantMeta, now time.Time) 
 //
 //  3. TickAdmissionController.CanAdmit gates on downstream capacity in the
 //     cycle's lane (WarrantCycleLane, LLM-723) (Option A — admit before consume). A "no" pushes WarrantDueAt by
-//     AdmissionBackoff, writes a `deferred` telemetry record, and emits
-//     nothing — the warrants stay OPEN. Force does NOT bypass this:
+//     AdmissionBackoff, writes a `deferred` telemetry record for the first
+//     refusal, and emits nothing — the warrants stay OPEN, and the actor keeps
+//     its place in line (reactorScanOrder). Force does NOT bypass this:
 //     admission is real capacity, not pacing.
 //
 //  4. Warrant is consumed at EMIT time (clearWarrant) — see reactor.go.
@@ -686,7 +688,10 @@ func EvaluateReactors(now time.Time) Command {
 			// decides whether a given actor is actually paced.
 			ecoEngaged := ecoModeEngaged(w, now)
 
-			for _, actor := range w.Actors {
+			for _, id := range reactorScanOrder(w, now) {
+				// Checked again: a tick emitted earlier in this scan runs its
+				// subscribers inline, and they can change or remove this actor.
+				actor := w.Actors[id]
 				if !actorReactorDue(actor, now) {
 					continue
 				}
@@ -963,7 +968,9 @@ func EvaluateReactors(now time.Time) Command {
 				// stay OPEN, so no signal is lost. Force does NOT bypass
 				// this: admission is real downstream capacity, not pacing;
 				// emitting into a full pool would drop the job. A `deferred`
-				// telemetry record is written so the deferral is visible.
+				// telemetry record is written so the deferral is visible — one
+				// per wait, not one per scan: at four scans a second the repeats
+				// pushed everything else out of the telemetry ring.
 				//
 				// LLM-723: admission is per lane — a cycle a player caused is
 				// checked against the pool's player queue, so a full village
@@ -976,6 +983,10 @@ func EvaluateReactors(now time.Time) Command {
 					}
 					next := now.Add(backoff)
 					actor.WarrantDueAt = &next
+					if !actor.AdmissionWaitSince.IsZero() {
+						continue
+					}
+					actor.AdmissionWaitSince = now
 					if w.repo.TickTelemetry != nil {
 						w.repo.TickTelemetry.WriteTickTelemetry(TickTelemetryRecord{
 							At:      now,

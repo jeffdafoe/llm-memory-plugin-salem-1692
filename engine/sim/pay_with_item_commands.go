@@ -719,6 +719,10 @@ func PayWithItem(
 			// inherits both guards. Matches deliver_order's own capability
 			// check at order_commands.go.
 			if itemHasCapability(w, kind, "lodging") {
+				if err := checkLodgingNights(w, kind, qty); err != nil {
+					return nil, err
+				}
+
 				// LLM-391 — a room is delivered as an Order + RoomAccess grant,
 				// never eaten on the spot, so consume_now is meaningless for
 				// lodging. Normalize it to the booking shape HERE, before the
@@ -975,6 +979,22 @@ func PayWithItem(
 				// restart-load filter that made a w.Orders scan a no-op in prod.
 				if itemHasCapability(w, kind, "lodging") {
 					readyBy = advancePastHeldLodging(w, buyerID, sellerID, readyBy, at)
+					// LLM-1119: the buyer may also have paid for a night they have
+					// not been given yet. Every way to buy a room passes here: an
+					// offer, a quote take (named or auto-matched) and an answer to
+					// a counter.
+					if prior := undeliveredLodgingOrderFor(w, sellerID, buyerID, readyBy, qty, at); prior != nil {
+						if prior.ReadyBy.After(orderDateUTC(at, w.Settings.Location)) {
+							return nil, fmt.Errorf(
+								"you already have a room booked with %s for %s (order #%d), and this stay would pay for that night again — choose nights that leave it out.",
+								seller.DisplayName, prior.ReadyBy.Format("Mon Jan 2"), prior.ID,
+							)
+						}
+						return nil, fmt.Errorf(
+							"you have already paid %s for a room (order #%d) and not been given it yet — ask them for it; do not pay again.",
+							seller.DisplayName, prior.ID,
+						)
+					}
 					// LLM-84: a SAME-DAY walk-in room may be paid with goods
 					// (barter) — it is granted at accept (commitPayTransfer) with
 					// no un-occupied booking window that could expire, so there is
@@ -1751,30 +1771,6 @@ func acceptPayCommand(callerID ActorID, ledgerID LedgerID, at time.Time, expectG
 				)
 			}
 
-			// Gate 4b: no duplicate undelivered room (LLM-89). A nights_stay
-			// grant is created only at deliver_order, so between accept and
-			// deliver the buyer holds no grant and nothing else stops the
-			// keeper accepting a SECOND room offer from the same buyer —
-			// minting a duplicate order that double-charges them for one stay
-			// (gate 10's stock reservation is skipped for service items, so it
-			// can't catch this). Reject while an undelivered room from this
-			// keeper to this buyer is still outstanding; hand that one over
-			// first. Idempotent reject (NO transition) — the offer stays
-			// pending so it can be accepted once the prior is delivered (a
-			// genuine next night).
-			if itemHasCapability(w, entry.ItemKind, "lodging") {
-				if priorID, dup := undeliveredLodgingOrderFor(w, callerID, entry.BuyerID); dup {
-					who := string(entry.BuyerID)
-					if b := w.Actors[entry.BuyerID]; b != nil && b.DisplayName != "" {
-						who = b.DisplayName
-					}
-					return nil, fmt.Errorf(
-						"AcceptPay: %s already holds an undelivered room from you (order #%d) — hand that over with deliver_order before selling another night.",
-						who, priorID,
-					)
-				}
-			}
-
 			// Gates 5-11 + the atomic transfer / flip / emit live in
 			// acceptPendingOffer, shared with CounterPay's
 			// non-increasing-counter coercion (a seller counter at or
@@ -1827,6 +1823,35 @@ func acceptPendingOffer(w *World, seller *Actor, entry *PayLedgerEntry, at time.
 	// transitions rather than idempotent rejects.
 	if !entry.ExpiresAt.IsZero() && !at.Before(entry.ExpiresAt) {
 		return finalizePayLedgerTerminal(w, entry, PayTerminalStateExpired, "", at), nil
+	}
+
+	// Gate 5b: no duplicate undelivered room (LLM-89). The buyer's offer was
+	// checked when it was made; this catches one that was already pending when
+	// another booking was accepted. Idempotent reject (NO transition) — the offer
+	// stays pending so it can be accepted once the prior room is handed over (a
+	// genuine next night). Here rather than in AcceptPay, so a counter_pay that
+	// resolves as an accept passes it too (LLM-1119).
+	if itemHasCapability(w, entry.ItemKind, "lodging") {
+		firstNight := entry.ReadyBy
+		if firstNight.IsZero() {
+			firstNight = orderDateUTC(at, w.Settings.Location)
+		}
+		if prior := undeliveredLodgingOrderFor(w, entry.SellerID, entry.BuyerID, firstNight, entry.Qty, at); prior != nil {
+			who := actorDisplayName(w, entry.BuyerID)
+			if who == "" {
+				who = string(entry.BuyerID)
+			}
+			if prior.ReadyBy.After(orderDateUTC(at, w.Settings.Location)) {
+				return entry.State, fmt.Errorf(
+					"%s already has a room booked with you for %s (order #%d), and this offer pays for that night again — decline it with decline_pay.",
+					who, prior.ReadyBy.Format("Mon Jan 2"), prior.ID,
+				)
+			}
+			return entry.State, fmt.Errorf(
+				"%s already holds an undelivered room from you (order #%d) — hand that over with deliver_order before selling another night.",
+				who, prior.ID,
+			)
+		}
 	}
 
 	// Gate 6: co-presence. Both buyer and seller must still be
@@ -3712,6 +3737,9 @@ func commitPayTransfer(
 		if bundleErr != nil {
 			return payTransferOutcome{}, bundleErr
 		}
+		// LLM-1117: deliverBundleLines builds its outcome from zero, so carry the
+		// coin already moved above; without it the sale logs as "at no charge".
+		bundleOut.charged = out.charged
 		out = bundleOut
 	} else if _, isWrightService := wrightServiceFor(w, entry.ItemKind); entry.ConsumeNow && !itemHasCapability(w, entry.ItemKind, "lodging") && !itemHasCapability(w, entry.ItemKind, CapabilityMending) && !isWrightService {
 		// Eat-on-the-spot: stock leaves seller, consumer needs

@@ -288,7 +288,7 @@ func TestDisplayNameUniquenessDrivenActors(t *testing.T) {
 
 	// The gate reads the persisted columns, not Kind, so it holds for a PC too
 	// — a login is the other half of the constraint's OR.
-	if _, err := w.Send(sim.CreatePC("player-1", "Wendy", string(duckSpriteID), now)); err != nil {
+	if _, err := w.Send(sim.CreatePC("player-1", "Wendy", "", now)); err != nil {
 		t.Fatalf("create PC: %v", err)
 	}
 	if !sim.ActorIsDriven(actorOf(t, w, ezekiel)) {

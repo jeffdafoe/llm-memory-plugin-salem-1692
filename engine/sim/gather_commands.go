@@ -19,10 +19,14 @@ import (
 // `gather` tool and the PC pc/gather route; the actor kind doesn't matter
 // here (gating happens at the tool/route layer).
 
-// MaxGatherQty bounds qty accepted by the Gather Command — defense in depth
-// against int wrap on inventory math from a non-handler caller (Gather is
-// exported). Gameplay-reasonable caps belong at the handler/route layer.
+// MaxGatherQty bounds the qty a gather request may carry — the wire-level
+// integer range the handler and the route check.
 const MaxGatherQty = math.MaxInt32
+
+// MaxGatherPerTrip is how many units one Gather may ask for (LLM-1148). The
+// fullest source in the village holds 20. An NPC's gather takes what the source
+// holds and names no amount (StartHarvest).
+const MaxGatherPerTrip = 50
 
 var (
 	// ErrNoGatherSource — the actor isn't loitering at a gatherable source
@@ -75,7 +79,7 @@ func findGatherableObjectNear(w *World, actor *Actor) (VillageObjectID, *Village
 // the actor is loitering at into their inventory.
 //
 // Pre-conditions (Gather is exported — non-handler callers must not bypass):
-//   - qty defaults to 1 when < 1 (v1 behavior); rejected when > MaxGatherQty
+//   - qty defaults to 1 when < 1 (v1 behavior); rejected when > MaxGatherPerTrip
 //   - actorID resolves to a real actor in w.Actors
 //   - actor.MoveIntent == nil (not walk-in-flight — must have arrived)
 //   - the actor is loitering at a gatherable source (ErrNoGatherSource)
@@ -99,8 +103,8 @@ func Gather(actorID ActorID, qty int, at time.Time) Command {
 			if requested < 1 {
 				requested = 1
 			}
-			if requested > MaxGatherQty {
-				return nil, fmt.Errorf("Gather: qty exceeds maximum (got %d, max %d)", requested, MaxGatherQty)
+			if requested > MaxGatherPerTrip {
+				return nil, fmt.Errorf("you can gather at most %d at a time (asked for %d)", MaxGatherPerTrip, requested)
 			}
 
 			actor, ok := w.Actors[actorID]

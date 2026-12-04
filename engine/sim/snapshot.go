@@ -108,7 +108,7 @@ type Snapshot struct {
 
 	// ActionLog is the published snapshot of World.ActionLog — the
 	// append-only audit trail of committed agent + engine-source
-	// actions, value-copied via CloneActionLog. Consumed by the
+	// actions, shared via publishedActionLog. Consumed by the
 	// atmosphere refresh cascade and per-actor narrative
 	// consolidation. See engine/sim/action_log.go for the entry
 	// shape. nil for an empty log.

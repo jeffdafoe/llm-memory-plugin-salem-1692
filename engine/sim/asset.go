@@ -173,6 +173,12 @@ type AssetState struct {
 	Light      *AssetLight
 }
 
+// TagBackLayer marks a state that is a see-through structure's back layer
+// (LLM-1118): the client draws state "S-back" under the keeper of an object
+// showing S. Never an object's own current_state (SetVillageObjectState
+// refuses it).
+const TagBackLayer = "back_layer"
+
 // HasTag returns true if this state carries tag.
 func (s *AssetState) HasTag(tag string) bool {
 	for _, t := range s.Tags {

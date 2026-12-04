@@ -1210,6 +1210,11 @@ type Actor struct {
 	WarrantDueAt   *time.Time
 	Warrants       []WarrantMeta
 
+	// AdmissionWaitSince is when the open cycle was first turned away because the
+	// tick pool was full: the actor's place in line. Zero = not turned away.
+	// Cleared when a new cycle opens.
+	AdmissionWaitSince time.Time
+
 	// TickInFlight gates the evaluator from re-emitting an actor whose LLM
 	// call is pending. TickAttemptID is the generation that disambiguates
 	// stale completions — a late-arriving completion from a timed-out
@@ -1877,6 +1882,10 @@ type ActorSnapshot struct {
 	// scanning the published snapshot, instead of a command-channel round trip
 	// into live world state for a pure read.
 	LoginUsername string
+
+	// IsAdmin mirrors the live Actor's admin flag, so the HTTP surface can turn
+	// a caller without it away before a command runs (httpapi requireAdmin).
+	IsAdmin bool
 
 	// LastPCSeenAt mirrors the live Actor's presence stamp (nil for NPCs and for a
 	// PC no client has attached this session). Carried so read-path

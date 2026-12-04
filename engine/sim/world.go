@@ -2750,7 +2750,7 @@ func (w *World) republish() {
 		Quotes:                        make(map[QuoteID]*SceneQuote, len(w.Quotes)),
 		PayLedger:                     make(map[LedgerID]*PayLedgerEntry, len(w.PayLedger)),
 		LaborLedger:                   make(map[LaborID]*LaborOffer, len(w.LaborLedger)),
-		ActionLog:                     CloneActionLog(w.ActionLog),
+		ActionLog:                     publishedActionLog(w.ActionLog), // shared: never changed in place
 		ContactLedger:                 CloneContactLedger(w.ContactLedger),
 		ContactBrakeWindow:            w.ContactBrakeWindow(),
 		ContactRecallHorizon:          w.ContactRecallHorizon(),
@@ -3143,6 +3143,7 @@ func snapshotActor(a *Actor, atTick uint64, degeneracyEnabled bool) *ActorSnapsh
 		Role:                       a.Role,
 		LLMAgent:                   a.LLMAgent,
 		LoginUsername:              a.LoginUsername,
+		IsAdmin:                    a.IsAdmin,
 		LastPCSeenAt:               lastPCSeenAt,
 		InsideStructureID:          a.InsideStructureID,
 		InsideRoomID:               a.InsideRoomID,
