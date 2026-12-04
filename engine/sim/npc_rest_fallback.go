@@ -88,6 +88,7 @@ func RouteHomelessToRest(now time.Time) Command {
 //   - holds no active ledger lodging (a lodger beds at its rented inn);
 //   - not already resting, warranted (mid-deliberation), or tick-in-flight;
 //   - not in an active huddle (don't yank someone out of a conversation);
+//   - not at the town's repair work (LLM-1120), which the walk would cancel;
 //   - tiredness at or past the red/exhausted threshold;
 //   - off-shift — outside its own schedule, or outside the dawn/dusk day
 //     window for an unscheduled NPC (so unscheduled NPCs rest at night and an
@@ -109,6 +110,9 @@ func needsRestFallback(w *World, a *Actor, now time.Time, nowMinute, redThreshol
 		return false
 	}
 	if actorInActiveHuddle(w, a) {
+		return false
+	}
+	if a.SourceActivity.IsHandTownRepair() {
 		return false
 	}
 	if a.Needs[restFallbackTirednessNeed] < redThreshold {

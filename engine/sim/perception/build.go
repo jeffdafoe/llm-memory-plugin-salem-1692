@@ -3904,6 +3904,7 @@ func closedForDay(snap *sim.Snapshot, a *sim.ActorSnapshot) bool {
 //     the meal mid-dwell; the cue re-fires once the dwell ends.
 //   - an unlapsed stay_open "open until" commitment — the keeper has chosen to
 //     stay open, so suppress the routine wind-down.
+//   - the town's repair work in progress (LLM-1120) — walking off would cancel it.
 //   - a batch in the works while standing at its own post (LLM-707) — under the
 //     LLM-319 pause model the batch only advances there, and the warrant already
 //     leaves such a keeper alone. Without this the cue alone said "head home"
@@ -3919,6 +3920,9 @@ func closedForDay(snap *sim.Snapshot, a *sim.ActorSnapshot) bool {
 // When this runs, the actor is always sub-red.
 func windDownSuppressed(a *sim.ActorSnapshot, snap *sim.Snapshot) bool {
 	if sim.HasActiveItemDwell(a.DwellCredits) {
+		return true
+	}
+	if a.SourceActivityKind == sim.SourceActivityRepair && a.SourceActivityPublicWorks {
 		return true
 	}
 	if a.OpenUntil != nil && a.OpenUntil.After(snap.PublishedAt) {

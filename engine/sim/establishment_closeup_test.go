@@ -396,3 +396,60 @@ func TestFireEstablishmentCloseup_StaleTimerNoOp(t *testing.T) {
 		t.Error("the live timer did not consume the deadline entry")
 	}
 }
+
+// TestFireEstablishmentCloseup_TownRepair (LLM-1120): a hand at the town's repair
+// work inside stays until it lands, and the timer is armed again for the turn-out
+// afterwards. A player's stepped repair does not hold the close-up back.
+func TestFireEstablishmentCloseup_TownRepair(t *testing.T) {
+	now := time.Date(2026, 6, 24, 4, 0, 0, 0, time.UTC)
+	repair := func(steps int) *SourceActivity {
+		return &SourceActivity{
+			Kind: SourceActivityRepair, ObjectID: "tavern", PublicWorks: true,
+			Steps: steps, Until: now.Add(time.Hour),
+		}
+	}
+	// fire runs the current timer and reports whether another one was armed.
+	fire := func(t *testing.T, w *World) bool {
+		t.Helper()
+		armed := w.establishmentCloseupDeadline["tavern"]
+		if _, err := fireEstablishmentCloseup("tavern", armed).Fn(w); err != nil {
+			t.Fatalf("fireEstablishmentCloseup: %v", err)
+		}
+		_, again := w.establishmentCloseupDeadline["tavern"]
+		return again
+	}
+	world := func(hand *Actor, others ...*Actor) *World {
+		actors := append([]*Actor{hand}, others...)
+		w := keeperTavernWorld(true, actors...)
+		for _, a := range actors {
+			placeInside(w, "tavern", a.ID)
+		}
+		w.establishmentCloseupDeadline = map[StructureID]time.Time{"tavern": now}
+		return w
+	}
+
+	hand := &Actor{ID: "hand", Kind: KindNPCShared, SourceActivity: repair(0)}
+	w := world(hand)
+	if !fire(t, w) {
+		t.Fatal("the close-up was not armed again for the hand at the repair")
+	}
+	if hand.SourceActivity == nil {
+		t.Error("the close-up cancelled the repair")
+	}
+	hand.SourceActivity = nil
+	if fire(t, w) {
+		t.Error("armed again after the repair was done")
+	}
+
+	// The keeper is back and awake when the retry fires: nothing more is armed.
+	w = world(&Actor{ID: "hand", Kind: KindNPCShared, SourceActivity: repair(0)}, closeupKeeper("john"))
+	if fire(t, w) {
+		t.Error("armed again with the house open")
+	}
+
+	// A player's stepped repair: the close-up runs as before.
+	w = world(&Actor{ID: "player", Kind: KindPC, SourceActivity: repair(3)})
+	if fire(t, w) {
+		t.Error("a player's stepped repair held the close-up back")
+	}
+}
