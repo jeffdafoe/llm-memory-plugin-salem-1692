@@ -549,6 +549,10 @@ type ServeHandoverWarrantReason struct {
 	Amount     int
 	Deposit    int // the part of Amount paid now, the rest to come later; 0 when it was all paid (LLM-1124)
 	ConsumeNow bool
+	// Owed is set when the take left an open order: the seller has yet to make the
+	// good, do the work or check the guest in, so he has nothing to hand over now
+	// (LLM-1183).
+	Owed bool
 	// Lines are the goods of a bundle quote-take, as on
 	// PayResolvedWarrantReason.Lines (LLM-867).
 	Lines           []QuoteLine

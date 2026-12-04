@@ -257,3 +257,41 @@ func TestSubscriber_ServeHandover_CarriesDeposit(t *testing.T) {
 	}
 	t.Fatalf("no ServeHandover warrant on bob: %+v", w.Actors["bob"].Warrants)
 }
+
+// LLM-1183: the handover cue says whether the goods are still owed. Bob makes
+// nails. With none on hand the take leaves an open order; with enough he hands
+// them over at once.
+func TestSubscriber_ServeHandover_CarriesOwed(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		nailsHeld int
+		want      bool
+	}{
+		{"made to order", 0, true},
+		{"goods on hand", 5, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := buildCommissionResponseWorld(t, tc.nailsHeld)
+			RegisterPayWithItemHandlers(w)
+			now := time.Now().UTC()
+			if _, err := sim.EnsureColocatedHuddle("alice", now).Fn(w); err != nil {
+				t.Fatalf("EnsureColocatedHuddle: %v", err)
+			}
+			if _, err := sim.SceneQuoteCreate("bob", []sim.QuoteLineInput{{ItemName: "nail", Qty: 2}}, 12, false, "", nil, now).Fn(w); err != nil {
+				t.Fatalf("SceneQuoteCreate: %v", err)
+			}
+			if _, err := sim.PayWithItem("alice", "Bob", "nail", 2, 12, false, nil, nil, 0, 0, "", now).Fn(w); err != nil {
+				t.Fatalf("PayWithItem: %v", err)
+			}
+			for _, meta := range w.Actors["bob"].Warrants {
+				if r, ok := meta.Reason.(sim.ServeHandoverWarrantReason); ok {
+					if r.Owed != tc.want {
+						t.Errorf("handover Owed = %v, want %v", r.Owed, tc.want)
+					}
+					return
+				}
+			}
+			t.Fatalf("no ServeHandover warrant on bob: %+v", w.Actors["bob"].Warrants)
+		})
+	}
+}
