@@ -412,13 +412,16 @@ def paint_tongue(d, box, bed):
         return box.p(2.0 - 14.0 * t, mid - 1.3 * math.sin(math.pi * t), 1.6 + (bed - 3.4) * (1 - t) ** 1.9)
     for v in (mid - 6.0, mid + 6.0):        # the braces
         a, b = box.p(1.0, v, bed - 2.0), along(0.42)
-        timber(d, [lerp(a, b, k / 4) for k in range(5)], 1.5, 1.3, 0.45)
+        timber(d, [lerp(a, b, k / 4) for k in range(5)], 1.4, 1.2, 0.3)
     timber(d, [along(k / 12) for k in range(13)], 3.6, 2.5, 0.6)
     # The crossbar, pinned over the tongue, a hook at each end.
     x, y = along(0.5)
     across = box.axes[1]
     ends = [(x + across[0] * k, y + across[1] * k - 1.4) for k in (-5.6, 5.6)]
-    timber(d, [lerp(ends[0], ends[1], k / 4) for k in range(5)], 1.9, 1.9, 0.72)
+    # Paler than the tongue, with its shadow on it, so it reads as lying across.
+    d.line(scaled([(q[0] + 0.3, q[1] + 1.3) for q in ends]), fill=B.ramp(OAK, 0.05), width=max(1, int(1.1 * S)))
+    d.line(scaled(ends), fill=B.ramp(WHEELWOOD, 0.35), width=max(1, int(2.2 * S)))
+    d.line(scaled([(q[0] - 0.2, q[1] - 0.5) for q in ends]), fill=B.ramp(WHEELWOOD, 0.85), width=max(1, int(0.9 * S)))
     for q in ends:
         d.ellipse(((q[0] - 0.8) * S, (q[1] - 0.2) * S, (q[0] + 0.8) * S, (q[1] + 1.7) * S), outline=B.ramp(IRON, 0.35), width=max(1, int(0.6 * S)))
     d.ellipse(((x - 0.6) * S, (y - 2.0) * S, (x + 0.6) * S, (y - 0.8) * S), fill=B.ramp(IRON, 0.8))
@@ -489,13 +492,15 @@ def paint_covered(seed=1692):
     d.line(scaled([(x - 3.6, y + 0.3), (x + 3.6, y + 0.3)]), fill=B.ramp(OAK, 0.1), width=max(1, int(1.1 * S)))
     barrel(d, x, y, 6.4, 8.0)
     d.line(scaled([(x - 3.4, y - 4.4), (x + 3.4, y - 4.0)]), fill=B.ramp(ROPE, 0.9), width=max(1, int(0.6 * S)))
-    x, y = p(23.6, -0.6, 2.8)
-    d.line(scaled([p(23.6, -0.6, bed), (x, y - 3.2)]), fill=B.ramp(ROPE, 0.6), width=max(1, int(0.5 * S)))
+    x, y = p(24.4, -0.6, 2.4)
+    d.line(scaled([p(24.4, -0.6, bed), (x, y - 3.2)]), fill=B.ramp(ROPE, 0.6), width=max(1, int(0.5 * S)))
     d.polygon(scaled([(x - 1.9, y - 3.4), (x + 1.9, y - 3.4), (x + 1.4, y), (x - 1.4, y)]), fill=B.ramp(OAK, 0.7))
     d.line(scaled([(x - 1.8, y - 2.3), (x + 1.8, y - 2.3)]), fill=B.ramp(IRON, 0.3), width=max(1, int(0.5 * S)))
-    x, y = p(-0.3, box.Wd * 0.62, top - 3.6)
-    for r in (2.5, 1.7):
-        d.ellipse(((x - r * 0.8) * S, (y - r) * S, (x + r * 0.8) * S, (y + r) * S), outline=B.ramp(ROPE, 0.9 if r > 2 else 0.4), width=max(1, int(0.7 * S)))
+    # The coil hangs slack and uneven, its loose end dangling, so it doesn't read as a wheel.
+    x, y = p(-0.3, box.Wd * 0.62, top - 4.0)
+    for dx, dy, rx, ry, tone in ((0.3, 0.5, 1.5, 2.9, 0.35), (-0.3, 0.0, 1.8, 2.5, 0.6)):
+        d.ellipse(((x + dx - rx) * S, (y + dy - ry) * S, (x + dx + rx) * S, (y + dy + ry) * S), outline=B.ramp(ROPE, tone), width=max(1, int(0.7 * S)))
+    d.line(scaled([(x + 1.2, y + 1.6), (x + 1.9, y + 3.2), (x + 1.5, y + 5.0)]), fill=B.ramp(ROPE, 0.6), width=max(1, int(0.7 * S)))
     return F.shrink_shaded(lay, shade, COVERED_PALETTE)
 
 
