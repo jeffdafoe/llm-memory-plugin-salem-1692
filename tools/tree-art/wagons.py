@@ -18,8 +18,11 @@ THE WAGON: a plain oak box wagon, its sides two boards high between
 standards, on four iron-tyred spoked wheels, the rear pair taller than the
 front; the bed's floor boards show inside.
 
-THE COVERED WAGON: the same wagon under a linen tilt stretched over four
-hoops and roped to the sides, its front drawn in round a dark opening.
+THE COVERED WAGON: the same wagon, loaded and travelled (Jeff, 2026-12-04),
+and turned counterclockwise from the stalls' angle. A linen cover hangs between
+uneven hoops and is roped to the sides; its front is drawn open on the load; a
+water barrel, a bucket and a coil of rope hang on it; the tongue is a thick,
+bent timber with a crossbar for the harness.
 
 THE CART: a two-wheeled handcart, a small box on one axle, two handles out
 of the front resting on the ground and a leg under its front.
@@ -40,6 +43,7 @@ from PIL import Image, ImageDraw
 import build as B
 import plants as P
 import fences as F
+import camp as C
 
 OUT_DIR = B.OUT_DIR
 DENSITY = 2
@@ -61,8 +65,6 @@ PALETTE = OAK + WOOD + CUT + IRON + LINEN + ROPE + DARK + WHEELWOOD
 # (pack px each).
 A = (-1.0, -0.86)
 BV = (1.0, -0.46)
-AL = math.hypot(*A)
-AHAT = (A[0] / AL, A[1] / AL)
 
 
 def scaled(pts):
@@ -76,16 +78,19 @@ def lerp(a, b, t):
 class Box:
     """A wagon box: u runs from the front end (0) back to the rear (L)
     along A, v across from the near side (0) to the far one (Wd) along BV;
-    the box's ground middle sits on the anchor."""
+    the box's ground middle sits on the anchor. axes are the ground axes it
+    stands on; ahat is the first one's direction on the screen."""
 
-    def __init__(self, anchor, L, Wd):
-        self.L, self.Wd = L, Wd
-        self.near = (anchor[0] - (L / 2) * A[0] - (Wd / 2) * BV[0],
-                     anchor[1] - (L / 2) * A[1] - (Wd / 2) * BV[1])
+    def __init__(self, anchor, L, Wd, axes=(A, BV)):
+        self.L, self.Wd, self.axes = L, Wd, axes
+        a, bv = axes
+        self.ahat = (a[0] / math.hypot(*a), a[1] / math.hypot(*a))
+        self.near = (anchor[0] - (L / 2) * a[0] - (Wd / 2) * bv[0],
+                     anchor[1] - (L / 2) * a[1] - (Wd / 2) * bv[1])
 
     def p(self, u, v, h=0.0):
-        n = self.near
-        return (n[0] + u * A[0] + v * BV[0], n[1] + u * A[1] + v * BV[1] - h)
+        n, (a, bv) = self.near, self.axes
+        return (n[0] + u * a[0] + v * bv[0], n[1] + u * a[1] + v * bv[1] - h)
 
 
 def quad(d, pts, col):
@@ -99,7 +104,7 @@ def wheel(d, box, u, v, r, tone, spokes=8):
     c = box.p(u, v, r)
 
     def ring(rad, n=36):
-        return [(c[0] + rad * math.cos(t) * AHAT[0], c[1] + rad * math.cos(t) * AHAT[1] - rad * math.sin(t))
+        return [(c[0] + rad * math.cos(t) * box.ahat[0], c[1] + rad * math.cos(t) * box.ahat[1] - rad * math.sin(t))
                 for t in (2 * math.pi * k / n for k in range(n))]
     # The tyre and the felloes as rings: between the spokes the wheel is
     # open, and whatever stands behind it shows through. A dark edge round
@@ -114,7 +119,7 @@ def wheel(d, box, u, v, r, tone, spokes=8):
     d.line(scaled(inner + inner[:1]), fill=B.ramp(WHEELWOOD, 0.3 * tone + 0.05), width=max(1, int(0.35 * P.S)))
     for k in range(spokes):
         t = 2 * math.pi * (k + 0.25) / spokes
-        e = (c[0] + (r - 1.6) * math.cos(t) * AHAT[0], c[1] + (r - 1.6) * math.cos(t) * AHAT[1] - (r - 1.6) * math.sin(t))
+        e = (c[0] + (r - 1.6) * math.cos(t) * box.ahat[0], c[1] + (r - 1.6) * math.cos(t) * box.ahat[1] - (r - 1.6) * math.sin(t))
         d.line(scaled([c, e]), fill=B.ramp(WHEELWOOD, 0.48 * tone + 0.16), width=max(1, int(0.95 * S)))
     hr = r * 0.22
     d.ellipse(((c[0] - hr) * S, (c[1] - hr) * S, (c[0] + hr) * S, (c[1] + hr) * S), fill=B.ramp(WHEELWOOD, 0.36 * tone + 0.16))
@@ -222,54 +227,6 @@ def paint_body(d, box, bed, side):
            fill=B.ramp(OAK, 0.85), width=max(1, int(0.45 * P.S)))
 
 
-def paint_tilt(d, box, top, rise):
-    """The linen tilt over the hoops: a half round along the box from the
-    front hoop to the rear one, shaded by how each strip faces the light,
-    the hoops as ribs, ropes down to the side, then the front drawn in round
-    a dark opening."""
-    L, Wd = box.L, box.Wd
-    u0, u1 = 1.2, L - 0.6
-    half = Wd / 2 + 0.6
-
-    def at(u, phi):
-        return box.p(u, Wd / 2 + half * math.cos(phi), top - 0.8 + rise * math.sin(phi))
-    n = 24
-    for k in range(n):
-        a, b = math.pi * k / n, math.pi * (k + 1) / n
-        m = (a + b) / 2
-        tone = 0.5 + 0.3 * math.sin(m) - 0.16 * math.cos(m)
-        quad(d, [at(u0, a), at(u1, a), at(u1, b), at(u0, b)], B.ramp(LINEN, tone))
-    # The hoops showing through as ribs, a sag between them.
-    for u in (u0 + 0.2, u0 + (u1 - u0) / 3, u0 + 2 * (u1 - u0) / 3, u1 - 0.3):
-        d.line(scaled([at(u, math.pi * k / 20) for k in range(6, 21)]), fill=B.ramp(LINEN, 0.42),
-               width=max(1, int(0.45 * P.S)))
-    # Folds in the linen between the hoops, down the lit side.
-    for k in range(9):
-        u = u0 + (u1 - u0) * (k + 0.5) / 9
-        d.line(scaled([at(u + 0.6, math.pi * 0.62), at(u - 0.4, math.pi * 0.97)]), fill=B.ramp(LINEN, 0.55),
-               width=max(1, int(0.3 * P.S)))
-    # The hem along the near side and its ropes down to the box.
-    d.line(scaled([at(u0, math.pi), at(u1, math.pi)]), fill=B.ramp(LINEN, 0.35), width=max(1, int(0.6 * P.S)))
-    for t in (0.12, 0.38, 0.62, 0.88):
-        u = u0 + (u1 - u0) * t
-        d.line(scaled([at(u, math.pi), box.p(u, -0.2, top - 2.2)]), fill=B.ramp(ROPE, 0.55),
-               width=max(1, int(0.4 * P.S)))
-    # The front: the end hoop's arch in linen, drawn in on its cord round a
-    # dark opening.
-    arch = [at(u0, math.pi * k / 24) for k in range(25)]
-    d.polygon(scaled(arch), fill=B.ramp(LINEN, 0.46))
-    c = box.p(u0, Wd / 2, top + rise * 0.3)
-    hole = [(c[0] + 4.0 * math.cos(t) * BV[0] / math.hypot(*BV), c[1] + 4.0 * math.cos(t) * BV[1] / math.hypot(*BV)
-             - 5.6 * math.sin(t)) for t in (2 * math.pi * k / 24 for k in range(24))]
-    d.polygon(scaled(hole), fill=B.ramp(LINEN, 0.08))
-    d.polygon(scaled([lerp(c, q, 0.8) for q in hole]), fill=B.ramp(DARK, 0.9))
-    # The gathers: creases from the cord out to the arch.
-    for k in range(2, 23, 3):
-        e = arch[k]
-        d.line(scaled([lerp(c, e, 0.42), lerp(c, e, 0.92)]), fill=B.ramp(LINEN, 0.3), width=max(1, int(0.3 * P.S)))
-    d.line(scaled(arch), fill=B.ramp(LINEN, 0.7), width=max(1, int(0.4 * P.S)))
-
-
 # ---------------------------------------------------------------- pieces
 
 WAGON_FRAME = (96, 96)
@@ -279,7 +236,7 @@ CART_FRAME = (64, 48)
 CART_ANCHOR = (26.0, 27.0)
 
 
-def paint_wagon(covered):
+def paint_wagon():
     P.use_frame(*WAGON_FRAME, density=DENSITY)
     lay = Image.new("RGBA", (P.W, P.H), (0, 0, 0, 0))
     shade = Image.new("L", (P.W, P.H), 0)
@@ -287,11 +244,9 @@ def paint_wagon(covered):
     box = Box(WAGON_ANCHOR, *WAGON_BOX)
     bed, side = 9.5, 8.5
     wheels = [(8.0, 8.0), (box.L - 8.5, 9.5)]
-    box_shadow(sd, box, bed + side + (17.0 if covered else 0.0))
+    box_shadow(sd, box, bed + side)
     paint_running_gear(d, box, bed, wheels, 14.0)
     paint_body(d, box, bed, side)
-    if covered:
-        paint_tilt(d, box, bed + side, 17.0)
     for u, r in wheels:
         wheel(d, box, u, -1.4, r, 1.0)
     return F.shrink_shaded(lay, shade, PALETTE)
@@ -320,6 +275,230 @@ def paint_cart():
     return F.shrink_shaded(lay, shade, PALETTE)
 
 
+# ---------------------------------------------------------------- the covered wagon
+
+# The covered wagon stands turned from the other wagons (Jeff, 2026-12-04: at the
+# stalls' angle it "looks weird"): its ground axes are theirs turned TURN degrees
+# counterclockwise on the ground, which the view shows foreshortened by GROUND_Y.
+TURN = 15.0
+GROUND_Y = math.sqrt(A[1] * BV[1])      # what makes A and BV square on the ground
+
+
+def turned(axis, degrees):
+    x, y = axis[0], -axis[1] / GROUND_Y
+    c, s = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    return x * c - y * s, -(x * s + y * c) * GROUND_Y
+
+
+COVERED_AXES = (turned(A, TURN), turned(BV, TURN))
+COVERED_PALETTE = PALETTE + C.MUD + C.MADDER + C.HEMP + F.STONE
+
+# The hoops, from the rear (0) to the front (1), each bent to its own height:
+# the linen hangs between them.
+HOOPS = ((0.0, 16.6), (0.30, 15.4), (0.65, 17.4), (1.0, 16.2))
+SAG = 2.1
+ROPES = 4                               # the cover is tied down at this many gaps
+
+
+def hoop_at(a):
+    """The cover's height at a, and how far it is between two hoops (0..1)."""
+    for (a0, h0), (a1, h1) in zip(HOOPS, HOOPS[1:]):
+        if a <= a1:
+            s = (a - a0) / (a1 - a0)
+            return h0 + (h1 - h0) * s, s
+    return HOOPS[-1][1], 1.0
+
+
+def cover_of(box, top):
+    """The linen cover as a surface: a from the rear (0) to the front (1), b from
+    the far hem (0) over the top to the near one (1)."""
+    def cover(a, b):
+        h, s = hoop_at(a)
+        hang = math.sin(math.pi * s)
+        arc = max(0.0, math.sin(math.pi * b))
+        half = box.Wd / 2 + 0.7 - 0.9 * hang * arc
+        lift = 1.5 * b ** 10 * abs(math.sin(math.pi * ROPES * a))       # the hem rides up between its ropes
+        return box.p(box.L - 0.6 - (box.L - 1.8) * a, box.Wd / 2 + half * math.cos(math.pi * b),
+                     top - 0.8 + (h - SAG * hang) * arc + lift)
+    return cover
+
+
+def cover_tone(a, b):
+    _, s = hoop_at(a)
+    pulls = [(40.0 * k / ROPES, 27.0, 9, 0.15, 8) for k in range(ROPES + 1)]
+    ribs = 0.12 * math.exp(-(min(s, 1 - s) / 0.1) ** 2) - 0.09 * math.sin(math.pi * s)
+    return 0.46 + 0.26 * math.sin(math.pi * b) - 0.15 * math.cos(math.pi * b) + ribs + C.folds(a * 40, b * 27, pulls)
+
+
+def rounded(d, x, y, w, h, col):
+    d.ellipse(((x - w / 2) * P.S, (y - h) * P.S, (x + w / 2) * P.S, y * P.S), fill=col)
+
+
+def barrel(d, x, base, w, h):
+    """A small barrel of pale new staves, so it stands off the oak: bulging, two
+    iron hoops, lit on the left, its lid seen a little from above."""
+    S = P.S
+    sides = [(x - w / 2 * (0.8 + 0.2 * math.sin(math.pi * k / 8)), base - h * k / 8) for k in range(9)]
+    d.polygon(scaled(sides + [(2 * x - q[0], q[1]) for q in sides[::-1]]), fill=B.ramp(WHEELWOOD, 0.5))
+    d.polygon(scaled(sides + [(q[0] + w * 0.3, q[1]) for q in sides[::-1]]), fill=B.ramp(WHEELWOOD, 0.8))
+    d.polygon(scaled([(2 * x - q[0], q[1]) for q in sides] + [(2 * x - q[0] - w * 0.22, q[1]) for q in sides[::-1]]), fill=B.ramp(WHEELWOOD, 0.2))
+    d.ellipse(((x - w * 0.4) * S, (base - h - 1.0) * S, (x + w * 0.4) * S, (base - h + 1.0) * S), fill=B.ramp(WHEELWOOD, 0.1))
+    d.ellipse(((x - w * 0.32) * S, (base - h - 0.7) * S, (x + w * 0.32) * S, (base - h + 0.7) * S), fill=B.ramp(WHEELWOOD, 0.95))
+    for t in (0.24, 0.76):
+        bulge = w / 2 * (0.8 + 0.2 * math.sin(math.pi * t))
+        d.line(scaled([(x - bulge, base - h * t), (x, base - h * t + 0.5), (x + bulge, base - h * t)]), fill=B.ramp(IRON, 0.2), width=max(1, int(0.7 * S)))
+
+
+def paint_front(d, box, top, cover):
+    """The cover drawn open at the front: the load inside (a crate, a barrel and
+    two sacks against the dark), then the gathered linen round the opening."""
+    S = P.S
+    arch = [cover(1.0, k / 24) for k in range(25)]
+    c = lerp(arch[0], arch[-1], 0.5)
+    c = (c[0], c[1] - 1.0)
+    inner = [lerp(c, q, 0.80) for q in arch]
+    d.polygon(scaled(arch), fill=B.ramp(LINEN, 0.5))
+    d.polygon(scaled(inner), fill=B.ramp(DARK, 0.5))
+
+    def at(v, h):
+        return box.p(1.2, v * box.Wd, top + h)
+    x, y = at(0.66, 0.2)
+    d.polygon(scaled([(x - 2.4, y), (x + 2.2, y - 2.0), (x + 2.2, y - 8.2), (x - 2.4, y - 6.4)]), fill=B.ramp(WOOD, 0.62))
+    for k in (0.33, 0.66):
+        d.line(scaled([(x - 2.4, y - 6.4 * k), (x + 2.2, y - 2.0 - 6.2 * k)]), fill=B.ramp(WOOD, 0.2), width=max(1, int(0.5 * S)))
+    x, y = at(0.36, 0.4)
+    barrel(d, x, y, 5.0, 7.0)
+    for v, w, tone in ((0.2, 4.6, 0.62), (0.56, 5.0, 0.78)):
+        x, y = at(v, -0.2)
+        rounded(d, x, y, w, 4.4, B.ramp(C.HEMP, tone))
+        rounded(d, x - 0.5, y - 1.2, w * 0.55, 2.4, B.ramp(C.HEMP, tone + 0.2))
+    # The linen gathered round the opening: creases from its edge, and the two
+    # sides tied back.
+    for k in range(1, 24):
+        d.line(scaled([inner[k], lerp(inner[k], arch[k], 0.85)]), fill=B.ramp(LINEN, 0.3 if k % 2 else 0.78), width=max(1, int(0.5 * S)))
+    for k in (2, 22):
+        q = lerp(inner[k], arch[k], 0.35)
+        d.ellipse(((q[0] - 1.3) * S, (q[1] - 2.1) * S, (q[0] + 1.3) * S, (q[1] + 2.1) * S), fill=B.ramp(LINEN, 0.72))
+        d.line(scaled([(q[0] - 1.3, q[1]), (q[0] + 1.3, q[1])]), fill=B.ramp(ROPE, 0.2), width=max(1, int(0.8 * S)))
+    d.line(scaled(arch), fill=B.ramp(LINEN, 0.95), width=max(1, int(0.5 * S)))
+
+
+def timber(d, pts, w0, w1, tone):
+    """A hewn timber along pts, w0 thick at its start and w1 at its end, lit along
+    its top."""
+    n, top, bot, lit = len(pts), [], [], []
+    for i, (x, y) in enumerate(pts):
+        a, b = pts[max(0, i - 1)], pts[min(n - 1, i + 1)]
+        size = math.hypot(b[0] - a[0], b[1] - a[1]) or 1.0
+        nx, ny = (b[1] - a[1]) / size, -(b[0] - a[0]) / size
+        if ny > 0:
+            nx, ny = -nx, -ny
+        half = (w0 + (w1 - w0) * i / (n - 1)) / 2 * (1 + 0.1 * math.sin(i * 1.9))      # adzed, not turned
+        top.append((x + nx * half, y + ny * half))
+        bot.append((x - nx * half, y - ny * half))
+        lit.append((x + nx * half * 0.3, y + ny * half * 0.3))
+    d.polygon(scaled(top + bot[::-1]), fill=B.ramp(OAK, tone - 0.22))
+    d.polygon(scaled(top + lit[::-1]), fill=B.ramp(OAK, tone + 0.2))
+
+
+def paint_tongue(d, box, bed):
+    """The tongue the oxen pull on: a thick hewn pole that drops from the front
+    axle and bends along the ground, braced to the axle on both sides, with the
+    harness's crossbar and an iron-bound end."""
+    S = P.S
+    mid = box.Wd / 2
+
+    def along(t):
+        return box.p(2.0 - 14.0 * t, mid - 1.3 * math.sin(math.pi * t), 1.6 + (bed - 3.4) * (1 - t) ** 1.9)
+    for v in (mid - 6.0, mid + 6.0):        # the braces
+        a, b = box.p(1.0, v, bed - 2.0), along(0.42)
+        timber(d, [lerp(a, b, k / 4) for k in range(5)], 1.5, 1.3, 0.45)
+    timber(d, [along(k / 12) for k in range(13)], 3.6, 2.5, 0.6)
+    # The crossbar, pinned over the tongue, a hook at each end.
+    x, y = along(0.5)
+    across = box.axes[1]
+    ends = [(x + across[0] * k, y + across[1] * k - 1.4) for k in (-5.6, 5.6)]
+    timber(d, [lerp(ends[0], ends[1], k / 4) for k in range(5)], 1.9, 1.9, 0.72)
+    for q in ends:
+        d.ellipse(((q[0] - 0.8) * S, (q[1] - 0.2) * S, (q[0] + 0.8) * S, (q[1] + 1.7) * S), outline=B.ramp(IRON, 0.35), width=max(1, int(0.6 * S)))
+    d.ellipse(((x - 0.6) * S, (y - 2.0) * S, (x + 0.6) * S, (y - 0.8) * S), fill=B.ramp(IRON, 0.8))
+    # The iron band and the ring at its end.
+    a, b = along(0.9), along(1.0)
+    d.line(scaled([(a[0] + 0.7, a[1] - 1.4), (a[0] - 0.5, a[1] + 1.3)]), fill=B.ramp(IRON, 0.3), width=max(1, int(0.9 * S)))
+    d.ellipse(((b[0] - 0.4) * S, (b[1] - 1.1) * S, (b[0] + 2.0) * S, (b[1] + 1.3) * S), outline=B.ramp(IRON, 0.45), width=max(1, int(0.7 * S)))
+
+
+def muddy(d, rnd, box, u, v, r):
+    """Dried mud on a wheel's tyre, thickest where it meets the ground."""
+    c = box.p(u, v, r)
+    for _ in range(22):
+        t = math.radians(rnd.gauss(270, 40))
+        q = (c[0] + (r - 0.9) * math.cos(t) * box.ahat[0], c[1] + (r - 0.9) * math.cos(t) * box.ahat[1] - (r - 0.9) * math.sin(t))
+        s = rnd.uniform(0.4, 0.95)
+        d.ellipse(((q[0] - s) * P.S, (q[1] - s) * P.S, (q[0] + s) * P.S, (q[1] + s) * P.S), fill=B.ramp(C.MUD, rnd.uniform(0.4, 0.99)))
+
+
+def paint_covered(seed=1692):
+    P.use_frame(*WAGON_FRAME, density=DENSITY)
+    S = P.S
+    lay = Image.new("RGBA", (P.W, P.H), (0, 0, 0, 0))
+    shade = Image.new("L", (P.W, P.H), 0)
+    d, sd = ImageDraw.Draw(lay), ImageDraw.Draw(shade)
+    rnd = random.Random(seed)
+    box = Box(WAGON_ANCHOR, *WAGON_BOX, axes=COVERED_AXES)
+    p = box.p
+    bed, side = 9.5, 8.5
+    top = bed + side
+    wheels = [(8.0, 8.0), (box.L - 8.5, 9.5)]
+    box_shadow(sd, box, top + 17.0)
+    paint_running_gear(d, box, bed, wheels, 0)
+    paint_tongue(d, box, bed)
+    paint_body(d, box, bed, side)
+    # One newer board in the side, and mud thrown up along the lower ones.
+    quad(d, [p(14.4, 0, top - 2.6), p(26.4, 0, top - 2.6), p(26.4, 0, top - 0.5), p(14.4, 0, top - 0.5)], B.ramp(CUT, 0.45))
+    d.line(scaled([p(15, 0, top - 1.5), p(25, 0, top - 1.7)]), fill=B.ramp(CUT, 0.1), width=max(1, int(0.4 * S)))
+    C.grime(d, rnd, lambda a, b: p(box.L * a, 0, top - side * b), (0.0, 1.0))
+    C.grime(d, rnd, lambda a, b: p(0, box.Wd * a, top - side * b), (0.0, 1.0))
+    # The cover: folds, two seams, two patches, rain stains below the hoops.
+    cover = cover_of(box, top)
+    C.drape(d, cover, cover_tone, n=60)
+    for a in (0.15, 0.48, 0.83):
+        C.seam(d, cover, (a, 0.35), (a + 0.01, 0.99), 0.62)
+    C.patch(d, cover, [(0.54, 0.62), (0.62, 0.61), (0.625, 0.77), (0.55, 0.78)], C.MADDER, 0.75)
+    C.patch(d, cover, [(0.20, 0.74), (0.265, 0.75), (0.26, 0.87), (0.205, 0.86)], C.HEMP, 0.45)
+    for _ in range(9):
+        a, b = rnd.uniform(0.04, 0.96), rnd.uniform(0.5, 0.66)
+        d.line(scaled([cover(a, b), cover(a + rnd.uniform(-0.01, 0.01), b + rnd.uniform(0.08, 0.2))]), fill=B.ramp(LINEN, 0.52), width=max(1, int(0.5 * S)))
+    d.line(scaled([cover(k / 48, 1.0) for k in range(49)]), fill=B.ramp(LINEN, 0.22), width=max(1, int(0.7 * S)))
+    for k in range(ROPES + 1):
+        a = min(0.985, max(0.015, k / ROPES))
+        q = cover(a, 1.0)
+        d.line(scaled([q, (q[0], q[1] + 3.2)]), fill=B.ramp(ROPE, 0.8), width=max(1, int(0.6 * S)))
+    paint_front(d, box, top, cover)
+    # The near wheels, muddy, and a stone wedged under the rear one.
+    for u, r in wheels:
+        wheel(d, box, u, -1.4, r, 1.0)
+        muddy(d, rnd, box, u, -1.4, r)
+    x, y = p(wheels[1][0] - 3.6, -1.8)
+    sd.ellipse(((x - 1.5) * S, (y - 0.8) * S, (x + 3.8) * S, (y + 0.9) * S), fill=255)
+    rounded(d, x, y + 0.4, 4.6, 3.2, B.ramp(F.STONE, 0.4))
+    rounded(d, x - 0.5, y - 0.8, 3.0, 1.8, B.ramp(F.STONE, 0.75))
+    # Lashed on and hung up: a water barrel on the side, a bucket under the bed,
+    # a coil of rope on the front.
+    x, y = p(18.0, -2.4, bed - 0.6)
+    d.line(scaled([(x - 3.6, y + 0.3), (x + 3.6, y + 0.3)]), fill=B.ramp(OAK, 0.1), width=max(1, int(1.1 * S)))
+    barrel(d, x, y, 6.4, 8.0)
+    d.line(scaled([(x - 3.4, y - 4.4), (x + 3.4, y - 4.0)]), fill=B.ramp(ROPE, 0.9), width=max(1, int(0.6 * S)))
+    x, y = p(23.6, -0.6, 2.8)
+    d.line(scaled([p(23.6, -0.6, bed), (x, y - 3.2)]), fill=B.ramp(ROPE, 0.6), width=max(1, int(0.5 * S)))
+    d.polygon(scaled([(x - 1.9, y - 3.4), (x + 1.9, y - 3.4), (x + 1.4, y), (x - 1.4, y)]), fill=B.ramp(OAK, 0.7))
+    d.line(scaled([(x - 1.8, y - 2.3), (x + 1.8, y - 2.3)]), fill=B.ramp(IRON, 0.3), width=max(1, int(0.5 * S)))
+    x, y = p(-0.3, box.Wd * 0.62, top - 3.6)
+    for r in (2.5, 1.7):
+        d.ellipse(((x - r * 0.8) * S, (y - r) * S, (x + r * 0.8) * S, (y + r) * S), outline=B.ramp(ROPE, 0.9 if r > 2 else 0.4), width=max(1, int(0.7 * S)))
+    return F.shrink_shaded(lay, shade, COVERED_PALETTE)
+
+
 # ---------------------------------------------------------------- sheets
 
 def row(frames):
@@ -331,7 +510,7 @@ def row(frames):
 
 
 SHEETS = {
-    "wagons": lambda: row([paint_wagon(False), paint_wagon(True)]),
+    "wagons": lambda: row([paint_wagon(), paint_covered()]),
     "cart": lambda: row([paint_cart()]),
 }
 # Frame size and the exact number of frames each sheet holds (the migration's
@@ -386,8 +565,8 @@ def migration_problems(path=MIGRATION):
         want = expected_row(asset_id, sheet, frame, anchor, frame_size, footprint, obstacle)
         if rows.get(asset_id) != want:
             out.append("%s: the migration writes %s, not %s" % (name, rows.get(asset_id), want))
-    box = Box(WAGON_ANCHOR, *WAGON_BOX)
-    ground = [box.p(u, v) for u in (0, box.L) for v in (-1.4, box.Wd + 1.2)]
+    ground = [box.p(u, v) for box in (Box(WAGON_ANCHOR, *WAGON_BOX), Box(WAGON_ANCHOR, *WAGON_BOX, axes=COVERED_AXES))
+              for u in (0, box.L) for v in (-1.4, box.Wd + 1.2)]
     fl, fr, ft, fb = WAGON_FOOTPRINT
     for x, y in ground:
         # Pack px from the anchor, 16 to a tile; from the tile's centre the
