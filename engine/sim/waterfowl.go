@@ -34,9 +34,14 @@ import (
 // WATER TRAVERSAL. The shared walk grid keeps water impassable — that is
 // how villagers stay out of the lake. Waterfowl path on their own grid
 // (buildWaterfowlWalkGrid): water costs 1, everything else keeps the
-// standard cost, obstacles/passages/doors stamp identically. Grid
-// selection is per-actor via walkGridForActor, used by MoveActor,
-// SetActorPosition, and the locomotion tick.
+// standard cost, obstacles/doors stamp identically. Grid selection is
+// per-actor via walkGridForActor, used by MoveActor, SetActorPosition, and
+// the locomotion tick.
+//
+// BRIDGES (LLM-1191). A duck swims under a bridge, and the client draws it
+// below the deck. It never walks on the deck (buildWaterfowlWalkGrid) and
+// never picks a tile under it to rest on, where nobody could see it
+// (bridgeDeckTiles).
 
 const (
 	// WaterfowlTickInterval is the decision-ticker cadence. Movement pacing
@@ -225,6 +230,31 @@ func isWaterTile(w *World, x, y int) bool {
 	}
 	b := w.Terrain.Data[y*MapW+x]
 	return b == TerrainShallowWater || b == TerrainDeepWater
+}
+
+// bridgeDeckTiles returns every tile a bridge's deck covers, water and land.
+//
+// MUST be called from inside a Command.Fn.
+func bridgeDeckTiles(w *World) map[GridPoint]bool {
+	tiles := map[GridPoint]bool{}
+	for _, obj := range w.VillageObjects {
+		if obj == nil || obj.AttachedTo != "" {
+			continue // overlay attachments don't stamp, mirroring the standard pass
+		}
+		asset := w.Assets[obj.AssetID]
+		if asset == nil || !asset.IsPassage {
+			continue
+		}
+		anchor := obj.Pos.Tile()
+		for ty := anchor.Y - asset.FootprintTop; ty <= anchor.Y+asset.FootprintBottom; ty++ {
+			for tx := anchor.X - asset.FootprintLeft; tx <= anchor.X+asset.FootprintRight; tx++ {
+				if tx >= 0 && tx < MapW && ty >= 0 && ty < MapH {
+					tiles[GridPoint{X: tx, Y: ty}] = true
+				}
+			}
+		}
+	}
+	return tiles
 }
 
 // RunWaterfowlTicker owns the waterfowl decision ticker's periodic
@@ -518,16 +548,18 @@ func waterfowlShore(w *World, region []GridPoint) []GridPoint {
 }
 
 // pickWaterfowlTarget draws a random candidate within WaterfowlSwimRange
-// of the duck that isn't the tile it is standing on. A handful of draws
+// of the duck that isn't the tile it is standing on or one under a bridge. A
+// handful of draws
 // beats filtering the whole slice — the range covers most of a small
 // pond anyway, and a miss just means the duck dwells another beat.
 func pickWaterfowlTarget(w *World, a *Actor, candidates []GridPoint) (GridPoint, bool) {
 	if len(candidates) == 0 {
 		return GridPoint{}, false
 	}
+	deck := bridgeDeckTiles(w)
 	for try := 0; try < 8; try++ {
 		p := candidates[mathrand.Int64N(int64(len(candidates)))]
-		if p.X == a.Pos.X && p.Y == a.Pos.Y {
+		if (p.X == a.Pos.X && p.Y == a.Pos.Y) || deck[p] {
 			continue
 		}
 		dx, dy := p.X-a.Pos.X, p.Y-a.Pos.Y

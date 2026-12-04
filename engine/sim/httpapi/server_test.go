@@ -97,7 +97,8 @@ func seededWorld(t *testing.T) *sim.World {
 				},
 				Slots: []sim.AssetSlot{{SlotName: "sign", OffsetX: 4, OffsetY: -8}},
 			},
-			// Engine-only fields populated to prove they DON'T leak to the wire.
+			// Engine-only fields populated to prove they DON'T leak to the wire
+			// (IsPassage is not one: the client draws by it).
 			"asset-y": {
 				ID: "asset-y", Name: "Bush", Category: "nature", DefaultState: "default",
 				Layer: "objects", IsObstacle: true, IsPassage: true,
@@ -757,10 +758,18 @@ func TestHandleAssets(t *testing.T) {
 		t.Fatalf("decode raw: %v", err)
 	}
 	bush := raw[1]
-	for _, k := range []string{"rotation_algo", "transition_spread_seconds", "occupied_min_count", "occupied_night_only", "is_obstacle", "is_passage"} {
+	for _, k := range []string{"rotation_algo", "transition_spread_seconds", "occupied_min_count", "occupied_night_only", "is_obstacle"} {
 		if _, present := bush[k]; present {
 			t.Errorf("engine-only key %q leaked to the wire", k)
 		}
+	}
+	// The client draws ducks below a bridge (LLM-1191), so is_passage is sent,
+	// and only for a bridge.
+	if bush["is_passage"] != true {
+		t.Errorf("is_passage = %v on a passage, want true", bush["is_passage"])
+	}
+	if _, present := raw[0]["is_passage"]; present {
+		t.Errorf("is_passage should be omitted for an asset that is not a passage")
 	}
 	// asset-y has no slots and no door offset → those keys are omitted entirely.
 	if _, present := bush["slots"]; present {

@@ -26,6 +26,8 @@ var (
 	ActorIsWaterfowl            = actorIsWaterfowl
 	WaterfowlRegion             = waterfowlRegion
 	WaterfowlShore              = waterfowlShore
+	PickWaterfowlTarget         = pickWaterfowlTarget
+	PickFamiliarSpot            = pickFamiliarSpot
 	EvaluateWaterfowl           = evaluateWaterfowl
 	MaxDwellMinutes             = maxDwellMinutes
 	FinishOuthouseStay          = finishOuthouseStay
