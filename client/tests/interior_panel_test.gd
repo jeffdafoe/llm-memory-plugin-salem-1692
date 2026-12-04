@@ -47,6 +47,10 @@ const TESTS := [
     "_test_close_glyph_in_font",
     "_test_walk_out",
     "_test_walk_in",
+    "_test_staff_use_the_side_door",
+    "_test_side_door_is_open_in_time",
+    "_test_smith_leaves_round_the_counter",
+    "_test_shut_stall_waits_for_its_keeper",
     "_test_keeper_bustles",
     "_test_name_tags",
     "_test_stall_hands",
@@ -1633,6 +1637,198 @@ func _press(at: Vector2) -> InputEventMouseButton:
     return e
 
 
+## LLM-1179: whoever works behind a stall's counter comes and goes by the door
+## in its side: over the sill, out past the scene's edge, cut off at the door's
+## front jamb, never fading. The door stands open while they are at it.
+func _test_staff_use_the_side_door() -> void:
+    _clear_people()
+    _place_stall()
+    _panel.close()
+    _panel.wares_hook = func(_s: String) -> Array: return []
+    _person("keeper", _farmer(), STALL, {"work_structure_id": STALL})
+    _panel.open(STALL)
+    var edge := float(StallScenes.SIZE.x)
+    var sill: Vector2 = _panel._door_sill()
+    var jamb := edge - float(StallScenes.DOORWAY["jamb"])
+    _panel._swing_door(1.0)
+    _check("nobody at the door: shut", _panel._side_door.visible, false)
+    _check("the door's picture", str(_panel.room["door_art"]), str(_panel.room["sheet"]).replace("/stall_", "/stall_door_"))
+
+    _world.placed_npcs["keeper"].set_meta("inside", false)
+    _world.placed_npcs["keeper"].set_meta("inside_structure_id", "")
+    _panel.refresh()
+    var ghost: Node2D = _panel._leaving("keeper")
+    _check("out by the sill, then past the edge", ghost.get_meta("route_left"), [sill, _panel._beyond_door()])
+    _panel._swing_door(1.0)
+    _check("still shut as they set off", _panel._side_door.visible, false)
+    var tween: Tween = ghost.get_meta("walking")
+    tween.custom_step(ghost.position.distance_to(sill) / _panel.WALK_SPEED)
+    _panel._swing_door(0.1)
+    _check("part open as they reach it", [_panel._side_door.visible, _panel._side_door.frame], [true, 0])
+    _panel._swing_door(1.0)
+    _check("then open", _panel._side_door.frame, StallScenes.DOORWAY["frames"] - 1)
+    tween.custom_step(0.5)
+    _panel._swing_door(0.1)
+    var cut: Control = ghost.get_node(_panel.DOOR_CUT)
+    _check("past the sill, not faded", [ghost.position.x > sill.x, ghost.modulate.a], [true, 1.0])
+    _check("cut off at the jamb", is_equal_approx(ghost.position.x + cut.position.x + cut.size.x, jamb), true)
+    _finish_walk(ghost)
+    _check("gone, out of sight", [ghost.is_queued_for_deletion(), ghost.position.x > edge], [true, true])
+    ghost.free()
+    _panel._swing_door(1.0)
+    _check("the door shuts behind them", _panel._side_door.visible, false)
+
+    # Back again, the same way; a greeting does not stop them in the doorway.
+    _world.placed_npcs["keeper"].set_meta("inside", true)
+    _world.placed_npcs["keeper"].set_meta("inside_structure_id", STALL)
+    _panel.refresh()
+    var keeper: Node2D = _panel._holder("keeper")
+    _check("in from beyond the door", [keeper.position, keeper.modulate.a], [_panel._beyond_door(), 1.0])
+    _panel.say("keeper", "Good day to you.")
+    _check("speaking, they walk on in", keeper.has_meta("walking"), true)
+    _finish_walk(keeper)
+    _panel._swing_door(1.0)
+    _check("at the counter, drawn whole", [keeper.position, keeper.has_node(_panel.DOOR_CUT), _panel._sprite_of(keeper) != null],
+        [keeper.get_meta("home"), false, true])
+
+    # Leaving again before they are over the sill: straight back out.
+    _world.placed_npcs["keeper"].set_meta("inside", false)
+    _panel.refresh()
+    _finish_walk(_panel._leaving("keeper"))
+    _panel._leaving("keeper").free()
+    _world.placed_npcs["keeper"].set_meta("inside", true)
+    _panel.refresh()
+    _world.placed_npcs["keeper"].set_meta("inside", false)
+    _panel.refresh()
+    _check("caught outside the sill: no turning in", _panel._leaving("keeper").get_meta("route_left"), [_panel._beyond_door()])
+    _panel.close()
+    _panel.wares_hook = Callable()
+
+    # Every stall's open door is in the package, and so is the smithy's.
+    var t_hook: Callable = _panel.texture_hook
+    _panel.texture_hook = Callable()
+    for name in StallScenes.SHEETS:
+        for tags in [[], ["smithy"]]:
+            _assets()[STALL_ASSET] = {"name": name}
+            _world.placed_objects[STALL].set_meta("tags", tags)
+            var scene := StallScenes.scene_for(_world, _assets(), STALL)
+            var door_art: Texture2D = _panel._texture(str(scene["door_art"]))
+            _check("%s %s: the open door loads, all its frames" % [name, tags], door_art != null and door_art.get_size() == Vector2(
+                StallScenes.DOORWAY["frame"].x * StallScenes.DOORWAY["frames"], StallScenes.DOORWAY["frame"].y) * StallScenes.DENSITY, true)
+            _panel._textures.erase(str(scene["door_art"]))
+    _panel.texture_hook = t_hook
+    _done()
+
+
+## The door swings through its steps as someone walks up, and is open by the
+## time they are at the sill.
+func _test_side_door_is_open_in_time() -> void:
+    _clear_people()
+    _place_stall()
+    _panel.close()
+    _panel.wares_hook = func(_s: String) -> Array: return []
+    _person("keeper", _farmer(), STALL, {"work_structure_id": STALL})
+    _panel.open(STALL)
+    _world.placed_npcs["keeper"].set_meta("inside", false)
+    _panel.refresh()
+    var ghost: Node2D = _panel._leaving("keeper")
+    var tween: Tween = ghost.get_meta("walking")
+    var seen := []
+    while ghost.position.x < _panel._door_sill().x - 0.5:
+        tween.custom_step(0.02)
+        _panel._swing_door(0.02)
+        if _panel._side_door.visible and not seen.has(_panel._side_door.frame):
+            seen.append(_panel._side_door.frame)
+    _check("each step of the swing, all before the sill", seen, range(StallScenes.DOORWAY["frames"]))
+    _panel.close()
+    _panel.wares_hook = Callable()
+    _done()
+
+
+## A smith who leaves from the anvil goes round the counter's end to the door.
+func _test_smith_leaves_round_the_counter() -> void:
+    _open_smithy()
+    var layout: Dictionary = StallScenes.TRADES["smithy"]
+    var keeper: Node2D = _panel._tending()
+    keeper.position = Vector2(layout["anvil"]["x"], layout["anvil"]["y"])
+    var id := str(keeper.name)
+    _world.placed_npcs[id].set_meta("inside", false)
+    _world.placed_npcs[id].set_meta("inside_structure_id", "")
+    _panel.refresh()
+    var gate := Vector2(float(layout["counter_from"]) - _panel.GATE_IN, float(layout["keeper"]["y"]))
+    _check("round the counter's end, then out", _panel._leaving(id).get_meta("route_left"),
+        [gate, _panel._door_sill(), _panel._beyond_door()])
+    _panel.close()
+    _panel.wares_hook = Callable()
+    _done()
+
+
+## A lone keeper leaving shuts the stall, and the engine says so before it says
+## they left: the window stays until they are out and the door has shut. It
+## closes at once when the player walks away, and soon when the keeper only lay
+## down inside.
+func _test_shut_stall_waits_for_its_keeper() -> void:
+    _clear_people()
+    _place_stall()
+    _panel.close()
+    _panel.wares_hook = func(_s: String) -> Array: return []
+    var catalog: Node = root.get_node("Catalog")
+    catalog.assets[STALL_ASSET]["states"] = [
+        {"state": "closed", "tags": ["unoccupied"]},
+        {"state": "open", "tags": ["occupied"]},
+    ]
+    var stall: Node2D = _world.placed_objects[STALL]
+    var main: Node2D = load("res://scripts/main.gd").new()
+    main.world = _world
+    main.interior_panel_layer = _panel
+    main._pc_actor_id = "pc"
+    _person("keeper", _farmer(), STALL, {"work_structure_id": STALL})
+    var keeper: Node2D = _world.placed_npcs["keeper"]
+    _at_tile("pc", _farmer(), Vector2i(8, 22))
+    var shut := func() -> void:
+        stall.set_meta("current_state", "open")
+        keeper.set_meta("inside", true)
+        keeper.set_meta("inside_structure_id", STALL)
+        main._sync_interior()
+        stall.set_meta("current_state", "closed")
+        main._sync_interior()
+
+    shut.call()
+    _check("shut: still open for the keeper to leave", _panel.is_shutting(), true)
+    keeper.set_meta("inside", false)
+    keeper.set_meta("inside_structure_id", "")
+    _panel._shut(_panel.SHUT_WAIT)
+    var ghost: Node2D = _panel._leaving("keeper")
+    _check("the keeper is on the way out", [ghost != null, _panel.is_open()], [true, true])
+    main._sync_interior()
+    _check("another sync leaves it", _panel.is_open(), true)
+    _panel._door_swing = 1.0
+    ghost.free()
+    _panel._shut(0.1)
+    _check("out, the door still open", _panel.is_open(), true)
+    _panel._door_swing = 0.0
+    _panel._shut(0.1)
+    _check("the door shut: closed", _panel.is_open(), false)
+
+    # The keeper went to bed in there.
+    shut.call()
+    _panel._shut(_panel.SHUT_WAIT / 2.0)
+    _check("asleep inside: a moment", _panel.is_open(), true)
+    _panel._shut(_panel.SHUT_WAIT)
+    _check("then closed", _panel.is_open(), false)
+
+    # The player walks away meanwhile.
+    shut.call()
+    _world.placed_npcs["pc"].position = Vector2(60, 60) * StallScenes.TILE
+    main._sync_interior()
+    _check("walking away closes it at once", _panel.is_open(), false)
+
+    main.free()
+    catalog.assets[STALL_ASSET].erase("states")
+    _panel.wares_hook = Callable()
+    _done()
+
+
 ## Someone else coming or going mid-entrance redraws everyone: a newcomer
 ## partway in carries on walking in from there — in front of the counter
 ## and behind it.
@@ -1656,7 +1852,8 @@ func _test_walk_in_survives_a_redraw() -> void:
         var h: Node2D = _panel._holder(id)
         _check("%s: picked up where the redraw found them" % id, h.position, part_way[id])
         _check("%s: still walking in" % id, [h.has_meta("walking"), h.has_meta("entering")], [true, true])
-        _check("%s: still fading in" % id, h.modulate.a < 1.0, true)
+        # Behind the counter they come in by the side door, not fading.
+        _check("%s: still fading in" % id, h.modulate.a < 1.0, id == "first")
         _finish_walk(h)
         _check("%s: at their spot" % id, h.position, h.get_meta("home"))
         _check("%s: in" % id, [h.modulate.a, h.has_meta("entering")], [1.0, false])

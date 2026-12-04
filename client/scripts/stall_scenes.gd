@@ -67,6 +67,12 @@ const TRADES := {
 const GOODS_SHEET := "res://assets/interiors/stall_goods.png"
 const GOODS_DENSITY := 2
 
+## The keeper's door in the booth's right-hand side (LLM-1179): the size and
+## number of the frames it swings open in, drawn against the scene's right edge;
+## where someone steps over the sill, and the front jamb that hides them past
+## it, both in from the right.
+const DOORWAY := {"frame": Vector2i(38, 70), "frames": 3, "sill": Vector2i(14, 59), "jamb": 7}
+
 const KEEPER := {"x": 64, "y": 66, "facing": "south"}
 ## Hands working in the stall beside the keeper (LLM-759), either side of
 ## them behind the counter.
@@ -131,6 +137,7 @@ static func scene_for(world: Node, assets: Dictionary, sid: String) -> Dictionar
         "door": DOOR,
         "spots": SPOTS,
         "pin": pin_tile(node),
+        "door_art": sheet.get_base_dir().path_join("stall_door_" + sheet.get_file().trim_prefix("stall_")),
     }
     var trade := trade_of(node)
     if trade != "":

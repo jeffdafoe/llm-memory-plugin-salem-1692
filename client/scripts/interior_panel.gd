@@ -24,7 +24,8 @@ extends CanvasLayer
 ##
 ## People come and go on foot (LLM-754): once the window is open, someone who
 ## leaves turns and walks out — a stall's nearer side, a room's door — fading
-## as they go, and a newcomer walks in the same way. The one tending a stall
+## as they go, and a newcomer walks in the same way. Whoever works behind a
+## stall's counter comes and goes by the door in its side (LLM-1179). The one tending a stall
 ## bustles along the counter every few seconds and stops, facing the
 ## customers, to speak. Clicks find people where they stand now.
 ##
@@ -112,6 +113,18 @@ const WARES_SECONDS := 5.0
 const WALK_OFF := 40.0
 const WALK_SPEED := 24.0
 const FADE_SECONDS := 0.5
+## The door in a stall's side (LLM-1179) opens for whoever is within DOOR_REACH
+## art px of its sill or past it, in DOOR_SWING seconds, and they walk on until
+## DOOR_PAST art px beyond the scene's edge, out of sight.
+const DOOR_REACH := 24.0
+const DOOR_SWING := 0.45
+const DOOR_PAST := 8.0
+## The node that cuts someone off at the door's front jamb, and how far it
+## reaches left of and above their feet.
+const DOOR_CUT := "DoorCut"
+const DOOR_CUT_ROOM := Vector2(64, 96)
+## How long a stall that has just shut waits to hear that its keeper left.
+const SHUT_WAIT := 0.5
 const LEAVING_PREFIX := "leaving_"
 ## The one tending a stall bustles behind the counter (LLM-754): every
 ## BUSTLE_MIN..BUSTLE_MAX seconds a walk to a point up to BUSTLE_REACH either
@@ -282,6 +295,13 @@ var _flicker_left := 0.0
 var _fire_rng := RandomNumberGenerator.new()
 ## A smithy's bellows (`bellows_art`): frame 0 open, 1 pressed.
 var _bellows_art: Sprite2D = null
+## A stall's side door standing open, and how far (0 shut .. 1 open).
+var _side_door: Sprite2D = null
+var _door_swing := 0.0
+## The stall has shut: the window closes once nobody is on the way out by the
+## door (close_when_out).
+var _shutting := false
+var _shut_wait := 0.0
 ## Stall layers (empty for a room): floor piles, the keeper, the counter, the
 ## goods on it. A room's people all go in _people, as do a stall's customers.
 var _goods_back: Node2D = null
@@ -427,6 +447,12 @@ func _build_ui() -> void:
     _bellows_art.centered = false
     _bellows_art.hframes = 2
     _scene.add_child(_bellows_art)
+    _side_door = Sprite2D.new()
+    _side_door.name = "SideDoor"
+    _side_door.centered = false
+    _side_door.hframes = StallScenes.DOORWAY["frames"]
+    _side_door.visible = false
+    _scene.add_child(_side_door)
     _fire = Sprite2D.new()
     _fire.name = "Fire"
     _fire.centered = false
@@ -554,6 +580,9 @@ func open(sid: String, in_room := "") -> void:
     if is_stall():
         _scene.move_child(_people, -1)
     _press = {}
+    _shutting = false
+    _door_swing = 0.0
+    _side_door.visible = false
     _centre_pan = true
     title_label.text = str(room.get("title", ""))
     _apply_textures()
@@ -604,9 +633,40 @@ func close() -> void:
     if not visible:
         return
     visible = false
+    _shutting = false
     hide_tag()
     set_process(false)
     closed.emit()
+
+
+## The stall has shut while the player stands at its counter: close the window
+## once its keeper is out of the door and it has shut behind them. The stall
+## shuts a moment before the word that the keeper left arrives, so someone still
+## behind the counter gets SHUT_WAIT to set off. Best effort: word that comes
+## later than that finds the window closed. A keeper who only lay down in there
+## never sets off.
+func close_when_out() -> void:
+    if not visible or not is_stall() or _staff.get_child_count() == 0:
+        close()
+        return
+    _shutting = true
+    _shut_wait = SHUT_WAIT
+
+
+func is_shutting() -> bool:
+    return visible and _shutting
+
+
+func _shut(delta: float) -> void:
+    _shut_wait -= delta
+    if _shut_wait > 0.0:
+        return
+    refresh()
+    for holder in _staff.get_children():
+        if holder.has_meta("leaving"):
+            return
+    if _door_swing <= 0.0:
+        close()
 
 
 func is_open() -> bool:
@@ -653,6 +713,7 @@ func _process(delta: float) -> void:
             _request_wares()
         _bustle(delta)
         _hands_turn(delta)
+        _swing_door(delta)
         _flare = maxf(0.0, _flare - delta / FLARE_SECONDS)
         _flicker_left -= delta
         if _flicker_left <= 0.0:
@@ -660,6 +721,8 @@ func _process(delta: float) -> void:
             _flicker = _fire_rng.randf_range(FLICKER_MIN, FLICKER_MAX)
         _fire.modulate.a = maxf(_flare * FLARE_ALPHA, _flicker)
     _mend(delta)
+    if _shutting:
+        _shut(delta)
 
 
 ## A smithy's forge fire gets its glow: drawn in code, an art-pixel radial
@@ -1008,14 +1071,15 @@ func _sprite(sprite_data: Dictionary) -> AnimatedSprite2D:
 
 
 func _sprite_of(holder: Node2D) -> AnimatedSprite2D:
-    for child in holder.get_children():
+    var cut := holder.get_node_or_null(DOOR_CUT)
+    for child in holder.get_children() + (cut.get_child(0).get_children() if cut != null else []):
         if child is AnimatedSprite2D:
             return child
     return null
 
 
 ## Where someone at `at` comes in from and goes out to: a stall's nearer side
-## (the keeper behind the counter too), a room's door — or, for a room's
+## (whoever is behind its counter goes by _by_door instead), a room's door — or, for a room's
 ## keeper, the room's `keeper_door` when it has one (the Inn's stairs).
 func _doorway(at: Vector2, keeper := false) -> Vector2:
     if is_stall() or not room.has("door"):
@@ -1031,6 +1095,16 @@ func _doorway(at: Vector2, keeper := false) -> Vector2:
 ## The holder carries an "entering" meta until they are there.
 func _walk_in(holder: Node2D, spot: Dictionary, from_doorway: bool) -> void:
     var home: Vector2 = holder.get_meta("home")
+    if _by_door(holder):
+        if from_doorway:
+            holder.position = _beyond_door()
+        holder.set_meta("entering", true)
+        _cut_at_door(holder)
+        var way: Array = [_door_sill()] if holder.position.x > _door_sill().x else []
+        holder.set_meta("via", way + _route(holder, home).slice(0, -1))
+        _walk(holder, home, WALK_SPEED, str(spot.get("facing", "south")), str(spot.get("pose", "stand")),
+            func(): holder.remove_meta("entering"))
+        return
     if from_doorway:
         holder.position = _doorway(home, holder.has_meta("keeper"))
         holder.modulate.a = 0.0
@@ -1078,10 +1152,92 @@ func _walk_out(id: String, was: Dictionary) -> void:
     ghost.position = was["position"]
     ghost.add_child(spr)
     (_staff if bool(was["behind"]) else _people).add_child(ghost)
+    if _by_door(ghost):
+        ghost.modulate.a = 1.0
+        _cut_at_door(ghost)
+        # Already at the door (caught on the way in): straight on out.
+        if ghost.position.x < _door_sill().x:
+            ghost.set_meta("via", _route(ghost, _door_sill()))
+        _walk(ghost, _beyond_door(), WALK_SPEED, "east", "stand", ghost.queue_free)
+        return
     var to := _doorway(ghost.position, bool(was["keeper"]))
     var seconds := ghost.position.distance_to(to) / WALK_SPEED
     _walk(ghost, to, WALK_SPEED, "south", "stand", ghost.queue_free,
         0.0, maxf(0.0, seconds - FADE_SECONDS), minf(FADE_SECONDS, seconds))
+
+
+## Whether someone comes and goes by the door in a stall's side: the keeper and
+## the hands, behind the counter.
+func _by_door(holder: Node2D) -> bool:
+    return is_stall() and holder.get_parent() == _staff
+
+
+## Where they step over its sill, and where they are out of sight beyond it.
+func _door_sill() -> Vector2:
+    var sill: Vector2i = StallScenes.DOORWAY["sill"]
+    return Vector2(room["size"].x - sill.x, sill.y)
+
+
+func _beyond_door() -> Vector2:
+    return Vector2(room["size"].x + DOOR_PAST, _door_sill().y)
+
+
+## Draw someone only as far right as the door's front jamb: past it they are
+## outside, behind the booth's side. Their sprite goes into a clipping node of
+## their own, so a speech bubble over them stays whole.
+func _cut_at_door(holder: Node2D) -> void:
+    var spr := _sprite_of(holder)
+    if spr == null or holder.has_node(DOOR_CUT):
+        return
+    var cut := Control.new()
+    cut.name = DOOR_CUT
+    cut.clip_contents = true
+    cut.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    cut.position = -DOOR_CUT_ROOM
+    var feet := Node2D.new()
+    feet.position = DOOR_CUT_ROOM
+    cut.add_child(feet)
+    holder.remove_child(spr)
+    feet.add_child(spr)
+    holder.add_child(cut)
+    holder.move_child(cut, 0)
+    _cut_here(holder)
+
+
+func _cut_here(holder: Node2D) -> void:
+    var jamb := float(room["size"].x - int(StallScenes.DOORWAY["jamb"]))
+    (holder.get_node(DOOR_CUT) as Control).size = DOOR_CUT_ROOM * 2.0 \
+        + Vector2(minf(0.0, jamb - holder.position.x - DOOR_CUT_ROOM.x), 0.0)
+
+
+func _uncut(holder: Node2D) -> void:
+    var cut := holder.get_node_or_null(DOOR_CUT)
+    if cut == null:
+        return
+    var spr := _sprite_of(holder)
+    spr.get_parent().remove_child(spr)
+    holder.add_child(spr)
+    holder.move_child(spr, 0)
+    holder.remove_child(cut)
+    cut.queue_free()
+
+
+## Keep everyone at the side door cut at its jamb, and swing it open while
+## someone is at it. A newcomer clear of it is drawn whole again.
+func _swing_door(delta: float) -> void:
+    var wanted := false
+    for holder in _staff.get_children():
+        if not holder.has_node(DOOR_CUT):
+            continue
+        if holder.position.x > _door_sill().x - DOOR_REACH:
+            wanted = true
+        elif not holder.has_meta("leaving"):
+            _uncut(holder)
+            continue
+        _cut_here(holder)
+    _door_swing = move_toward(_door_swing, 1.0 if wanted else 0.0, delta / DOOR_SWING)
+    _side_door.visible = _door_swing > 0.0
+    _side_door.frame = clampi(int(_door_swing * _side_door.hframes), 0, _side_door.hframes - 1)
 
 
 ## Walk a drawn person to `to` at `speed` art px a second, walking the way
@@ -1640,9 +1796,11 @@ func say(npc_id: String, text: String) -> void:
                 _pose(hand_spr, "south", "stand")
             holder.set_meta("turn_left", SPEAK_HOLD)
     # The one tending a stall stops to speak, facing the customers — but not
-    # in the middle of handing something over. From a smithy's anvil (or on
-    # the way there) they come back to the counter to speak.
-    elif is_stall() and holder.get_parent() == _staff and holder.has_meta("keeper") and not holder.has_meta("leaving") and _handoff_now.is_empty():
+    # in the middle of handing something over, nor on the way in by the side
+    # door (they would stand in it). From a smithy's anvil (or on the way
+    # there) they come back to the counter to speak.
+    elif is_stall() and holder.get_parent() == _staff and holder.has_meta("keeper") and not holder.has_meta("leaving") \
+            and _handoff_now.is_empty() and not (holder.has_meta("entering") and holder.has_meta("walking")):
         if holder.has_meta("walking"):
             (holder.get_meta("walking") as Tween).kill()
             holder.remove_meta("walking")
@@ -2033,9 +2191,11 @@ func _apply_textures() -> void:
     var bellows: Dictionary = room.get("bellows_art", {})
     _bellows_art.texture = _texture(str(bellows.get("sheet", "")))
     _bellows_art.position = Vector2(int(bellows.get("x", 0)), int(bellows.get("y", 0)))
+    _side_door.texture = _texture(str(room.get("door_art", "")))
+    _side_door.position = Vector2(room.get("size", Vector2i.ZERO).x - StallScenes.DOORWAY["frame"].x, 0)
     _counter.texture = _texture(str(room.get("counter", ""))) if room.has("counter") else null
     var shrink := Vector2.ONE / _density()
-    for spr in [_background, _bellows_art, _counter]:
+    for spr in [_background, _bellows_art, _side_door, _counter]:
         spr.scale = shrink
     _draw_anims()
 
