@@ -1059,19 +1059,26 @@ func deepFatigueDominatesNeeds(needs map[sim.NeedKey]int, thresholds sim.NeedThr
 // tail reads "— not for trade" off that clause instead of restating the
 // makings reason it already gave.
 func spokenForAnnotation(it InventoryItem, afterUse bool) string {
+	// Some held for buyers and the rest for the holder's own use: name both.
+	rest := ", "
+	if it.Owed > 0 {
+		rest = fmt.Sprintf(", %d held for buyers' orders, the rest ", it.Owed)
+	}
 	switch {
 	case it.SpokenFor == sim.SpokenForNone || it.Spare >= it.Qty:
 		return ""
 	case it.Spare > 0:
 		return fmt.Sprintf(", %d to spare", it.Spare)
+	case it.SpokenFor == sim.SpokenForOrder:
+		return ", held for a buyer's order — not for trade"
 	case it.SpokenFor == sim.SpokenForGarment:
-		return ", your own clothes — not for trade"
+		return rest + "your own clothes — not for trade"
 	case it.SpokenFor == sim.SpokenForUpkeep:
-		return ", for the farm's upkeep — not for trade"
-	case afterUse:
+		return rest + "for the farm's upkeep — not for trade"
+	case afterUse && it.Owed == 0:
 		return " — not for trade"
 	default:
-		return ", kept to work with — not for trade"
+		return rest + "kept to work with — not for trade"
 	}
 }
 
@@ -4127,7 +4134,7 @@ func renderLaborOffersIdle(b *strings.Builder, offers []LaborOfferView, employer
 		// `say` (LLM-350), not a second speak call, which being terminal would
 		// have skipped the decline or been skipped by it. The two checks here
 		// mirror gate 8's two legs exactly — Coins < Reward, and the
-		// build-time MissingRewardItems holdings scan — so the cue and the
+		// build-time MissingRewardItems spare-goods scan — so the cue and the
 		// substrate never disagree. LLM-158; goods leg LLM-225.
 		shortOnCoins := employerCoins < o.Reward
 		missing := o.MissingRewardItems
@@ -4135,10 +4142,10 @@ func renderLaborOffersIdle(b *strings.Builder, offers []LaborOfferView, employer
 			anyUnaffordable = true
 			switch {
 			case shortOnCoins && len(missing) > 0:
-				fmt.Fprintf(b, "You only have %s and do not hold the %s they ask to be paid in, so you cannot pay for this — call decline_work (offer id %d), telling them in say that you cannot pay what they ask.\n",
+				fmt.Fprintf(b, "You only have %s and cannot spare the %s they ask to be paid in, so you cannot pay for this — call decline_work (offer id %d), telling them in say that you cannot pay what they ask.\n",
 					coinsPhrase(employerCoins), formatOfferPayment(0, missing, nouns), o.LaborID)
 			case len(missing) > 0:
-				fmt.Fprintf(b, "You do not hold the %s they ask to be paid in, so you cannot pay for this — call decline_work (offer id %d), telling them in say that you cannot pay what they ask.\n",
+				fmt.Fprintf(b, "You cannot spare the %s they ask to be paid in, so you cannot pay for this — call decline_work (offer id %d), telling them in say that you cannot pay what they ask.\n",
 					formatOfferPayment(0, missing, nouns), o.LaborID)
 			default:
 				fmt.Fprintf(b, "You only have %s, so you cannot pay for this — call decline_work (offer id %d), telling them in say that you have not enough coin to take them on.\n",

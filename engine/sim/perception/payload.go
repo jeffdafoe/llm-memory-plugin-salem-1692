@@ -1258,11 +1258,11 @@ type LaborOfferView struct {
 	// EMPLOYER hands over at settle — LLM-225). At least one is non-empty.
 	Reward      int
 	RewardItems []sim.ItemKindQty
-	// MissingRewardItems is the subset of RewardItems the employer does NOT
-	// currently hold in full, resolved at build time against the subject's
-	// snapshot inventory — the goods half of accept_work's gate-8 mirror
+	// MissingRewardItems is the subset of RewardItems the employer cannot cover
+	// from SPARE units (sim.SpareQty), resolved at build time against the
+	// subject's snapshot — the goods half of accept_work's gate-8 mirror
 	// (the coin half stays a render-side Coins comparison, LLM-158). Non-nil
-	// drives the "you do not hold what they ask" decline steer.
+	// drives the "you cannot spare what they ask" decline steer.
 	//
 	// Populated ONLY when the subject is the employer: it is built from the
 	// subject's own inventory, and a worker weighing an offered job cannot see
@@ -1700,12 +1700,14 @@ type InventoryItem struct {
 	// with Use (Use is inedibles-only; EatHere is consumables-only).
 	EatHere bool
 	// Spare is how many held units are up for barter, and SpokenFor why the rest
-	// are not (sim.SpokenFor, LLM-636): the makings a keeper works with, or the
-	// one garment on its back. Render annotates a kind with no spare unit "not
+	// are not (sim.SpokenFor, LLM-636): the makings a keeper works with, the one
+	// garment on its back, or a buyer's order (LLM-1125). Owed is the part of the
+	// rest held for buyers' orders. Render annotates a kind with no spare unit "not
 	// for trade" and a partly-reserved one with its spare count, so the carry
 	// line says what the pay_with_item intake gate will refuse. Spare == Qty and
 	// SpokenForNone for an unreserved good.
 	Spare     int
+	Owed      int
 	SpokenFor sim.SpokenForReason
 	// Barterable is whether this good could go up in a pay_items / offer_trade /
 	// labor-reward bundle right now: its kind is tradeable at all

@@ -790,6 +790,25 @@ func ReadyOrderQtyReservedExcept(orders map[OrderID]*Order, sellerID ActorID, it
 	return total
 }
 
+// ReadyOrderQtyBySeller is ReadyOrderQtyReserved for every kind the seller owes
+// on a Ready order, keyed by kind. nil when it owes nothing. Pure over the map.
+func ReadyOrderQtyBySeller(orders map[OrderID]*Order, sellerID ActorID) map[ItemKind]int {
+	var owed map[ItemKind]int
+	for _, o := range orders {
+		if o == nil || o.State != OrderStateReady || o.SellerID != sellerID {
+			continue
+		}
+		if _, done := owed[o.Item]; done {
+			continue
+		}
+		if owed == nil {
+			owed = make(map[ItemKind]int)
+		}
+		owed[o.Item] = ReadyOrderQtyReserved(orders, sellerID, o.Item)
+	}
+	return owed
+}
+
 // sellerCoverableStock returns how many units of item the seller can actually
 // deliver right now (coverable = on-hand inventory minus the units already
 // earmarked for a Ready order awaiting handover) plus that reserved count. This

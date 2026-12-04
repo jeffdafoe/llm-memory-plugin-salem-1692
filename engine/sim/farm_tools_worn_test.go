@@ -162,7 +162,7 @@ func TestSpokenFor_UpkeepShovels(t *testing.T) {
 	// agree on what she may put up: 2 spare, so a 2-shovel bundle passes and a
 	// 3-shovel bundle is refused.
 	snap := &Snapshot{VillageObjects: w.VillageObjects, Actors: map[ActorID]*ActorSnapshot{owner.ID: sa}}
-	snapClaims := SpokenFor(nil, nil, SnapshotBarterHolder(snap, sa))
+	snapClaims := SpokenFor(nil, nil, SnapshotBarterHolder(snap, owner.ID, sa))
 	if spare := SpareQty(sa.Inventory, snapClaims, ShovelItemKind); spare != 2 {
 		t.Errorf("snapshot-side spare shovels = %d, want 2", spare)
 	}

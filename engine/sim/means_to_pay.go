@@ -79,6 +79,10 @@ type BarterHolder struct {
 	// UpkeepShovels is how many held shovels a farm owner's upkeep obligation
 	// claims (LLM-1005, FarmUpkeepReserve); 0 for anyone else.
 	UpkeepShovels int
+	// Owed is how many units of each kind the holder still has to hand over on
+	// Ready orders, as their seller (ReadyOrderQtyBySeller, LLM-1125). It can be
+	// more than is held: a commission is owed before it is made.
+	Owed map[ItemKind]int
 }
 
 // LiveBarterHolder is the BarterHolder view of a live actor.
@@ -91,12 +95,14 @@ func LiveBarterHolder(w *World, a *Actor) BarterHolder {
 		Inventory:     a.Inventory,
 		Stockholder:   ActorHasTradeErrand(a) || ActorIsDistributor(w.VillageObjects, a.WorkStructureID),
 		UpkeepShovels: liveFarmUpkeepReserve(w, a),
+		Owed:          ReadyOrderQtyBySeller(w.Orders, a.ID),
 	}
 }
 
 // SnapshotBarterHolder is the BarterHolder view of an actor snapshot — the same
-// two role facts SnapshotWearsGarments reads.
-func SnapshotBarterHolder(snap *Snapshot, a *ActorSnapshot) BarterHolder {
+// two role facts SnapshotWearsGarments reads. id is the key a sits under in
+// snap.Actors; the snapshot does not carry it, and the orders are keyed on it.
+func SnapshotBarterHolder(snap *Snapshot, id ActorID, a *ActorSnapshot) BarterHolder {
 	if snap == nil || a == nil {
 		return BarterHolder{}
 	}
@@ -105,6 +111,7 @@ func SnapshotBarterHolder(snap *Snapshot, a *ActorSnapshot) BarterHolder {
 		Inventory:     a.Inventory,
 		Stockholder:   (a.VisitorState != nil && a.VisitorState.Trade != nil) || ActorIsDistributor(snap.VillageObjects, a.WorkStructureID),
 		UpkeepShovels: a.FarmUpkeepReserve,
+		Owed:          ReadyOrderQtyBySeller(snap.Orders, id),
 	}
 }
 
@@ -117,18 +124,50 @@ const (
 	SpokenForMakings                 // stock the holder keeps to work with — a buy line it consumes rather than sells on
 	SpokenForGarment                 // the one garment unit the holder is wearing
 	SpokenForUpkeep                  // shovels a farm owner holds against the farm's upkeep (LLM-1005)
+	SpokenForOrder                   // units a buyer has already bought and not yet collected (LLM-1125)
 )
 
 // SpokenForClaim is one kind's reservation: how many held units are not spare,
-// and why.
+// and why. Owed is the part of Qty held for buyers' orders. Reason names the
+// rest of Qty, and is SpokenForOrder only when there is no rest.
 type SpokenForClaim struct {
 	Qty    int
+	Owed   int
 	Reason SpokenForReason
 }
 
 // SpokenFor returns, per kind the holder carries, how many units are NOT up for
 // barter — the goods a pay_with_item / offer_trade bundle must leave in the
-// pack. nil when nothing is reserved. LLM-636.
+// pack. nil when nothing is reserved. Two things reserve a unit: the holder uses
+// it (keptForUse), or a buyer is owed it on a Ready order (LLM-1125). The owed
+// units come first, and what the holder keeps for use is claimed from the units
+// left over. A stockholder uses none of its goods, but it owes its buyers like
+// anyone else.
+func SpokenFor(kinds map[ItemKind]*ItemKindDef, recipes map[ItemKind]*ItemRecipe, h BarterHolder) map[ItemKind]SpokenForClaim {
+	out := keptForUse(kinds, recipes, h)
+	for kind, owed := range h.Owed {
+		held := h.Inventory[kind]
+		owed = min(owed, held)
+		if owed <= 0 {
+			continue
+		}
+		if out == nil {
+			out = make(map[ItemKind]SpokenForClaim)
+		}
+		c := out[kind]
+		used := min(c.Qty, held-owed)
+		if used <= 0 {
+			c.Reason = SpokenForOrder
+		}
+		c.Owed = owed
+		c.Qty = used + owed
+		out[kind] = c
+	}
+	return out
+}
+
+// keptForUse is the part of SpokenFor the holder keeps for itself, per kind. nil
+// when it keeps nothing. LLM-636.
 //
 // The rule generalises the `except` carve-out HoldsBarterableGoodsExcept always
 // had ("a good is not payment for itself") to the goods the holder is going to
@@ -170,7 +209,7 @@ type SpokenForClaim struct {
 // Produce and forage lines make no claim — they are the holder's OWN wares, and
 // exactly what a coin-broke maker should be putting up. Nor does anything the
 // policy does not cover (a laborer's loaf, a found pelt).
-func SpokenFor(kinds map[ItemKind]*ItemKindDef, recipes map[ItemKind]*ItemRecipe, h BarterHolder) map[ItemKind]SpokenForClaim {
+func keptForUse(kinds map[ItemKind]*ItemKindDef, recipes map[ItemKind]*ItemRecipe, h BarterHolder) map[ItemKind]SpokenForClaim {
 	if h.Stockholder || len(h.Inventory) == 0 {
 		return nil
 	}
