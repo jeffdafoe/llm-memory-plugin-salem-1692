@@ -3171,6 +3171,7 @@ func snapshotActor(a *Actor, atTick uint64, degeneracyEnabled bool) *ActorSnapsh
 		Inventory:                  inventoryCopy,
 		ToolWear:                   toolWearCopy,
 		GarmentWear:                garmentWearCopy,
+		WornSpares:                 cloneWornSpares(a.WornSpares),
 		Wearing:                    append([]ItemKind(nil), a.Wearing...),
 		FamiliarOf:                 a.FamiliarOf,
 		LanternLitUntil:            a.LanternLitUntil,

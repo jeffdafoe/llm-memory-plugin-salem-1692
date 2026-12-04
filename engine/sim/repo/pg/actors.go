@@ -146,7 +146,7 @@ SELECT actor_id::text, key, value
 // sibling (LLM-422) — worked minutes left on the in-use garment unit, NULL for
 // a fresh garment and every non-garment.
 const loadAllInventorySQLA = `
-SELECT actor_id::text, item_kind, quantity, uses_left, worn_minutes_left
+SELECT actor_id::text, item_kind, quantity, uses_left, worn_minutes_left, worn_spares
   FROM actor_inventory`
 
 // upsertSQLA writes one actor row. Column list = v2-owned subset only
@@ -271,14 +271,15 @@ ON CONFLICT (actor_id, key) DO UPDATE SET
 // garment sibling (LLM-422), NULL for a fresh garment / non-garment.
 const upsertInventorySQLA = `
 INSERT INTO actor_inventory (
-    actor_id, item_kind, quantity, uses_left, worn_minutes_left, snapshot_gen
+    actor_id, item_kind, quantity, uses_left, worn_minutes_left, worn_spares, snapshot_gen
 ) VALUES (
-    $1, $2, $3, $4, $5, $6
+    $1, $2, $3, $4, $5, $6, $7
 )
 ON CONFLICT (actor_id, item_kind) DO UPDATE SET
     quantity          = EXCLUDED.quantity,
     uses_left         = EXCLUDED.uses_left,
     worn_minutes_left = EXCLUDED.worn_minutes_left,
+    worn_spares       = EXCLUDED.worn_spares,
     snapshot_gen      = EXCLUDED.snapshot_gen`
 
 const deleteStaleSQLA = `DELETE FROM actor             WHERE snapshot_gen < $1`
@@ -812,8 +813,9 @@ func (r *ActorsRepo) loadAllInventory(ctx context.Context, actors map[sim.ActorI
 			quantity int
 			usesLeft *int
 			wornLeft *int
+			spares   []int
 		)
-		if err := rows.Scan(&actorID, &itemKind, &quantity, &usesLeft, &wornLeft); err != nil {
+		if err := rows.Scan(&actorID, &itemKind, &quantity, &usesLeft, &wornLeft, &spares); err != nil {
 			return fmt.Errorf("pg actors LoadAll inventory scan: %w", err)
 		}
 		parent, ok := actors[sim.ActorID(actorID)]
@@ -839,6 +841,12 @@ func (r *ActorsRepo) loadAllInventory(ctx context.Context, actors map[sim.ActorI
 				parent.GarmentWear = make(map[sim.ItemKind]int)
 			}
 			parent.GarmentWear[sim.ItemKind(itemKind)] = *wornLeft
+		}
+		if len(spares) > 0 {
+			if parent.WornSpares == nil {
+				parent.WornSpares = make(map[sim.ItemKind][]int)
+			}
+			parent.WornSpares[sim.ItemKind(itemKind)] = spares
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -1870,12 +1878,13 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 				wornLeft = wear
 			}
 			if _, err := tx.Exec(ctx, upsertInventorySQLA,
-				string(a.ID), // $1 actor_id
-				string(kind), // $2 item_kind
-				qty,          // $3 quantity
-				usesLeft,     // $4 uses_left (nil → NULL)
-				wornLeft,     // $5 worn_minutes_left (nil → NULL)
-				invGen,       // $6 snapshot_gen
+				string(a.ID),       // $1 actor_id
+				string(kind),       // $2 item_kind
+				qty,                // $3 quantity
+				usesLeft,           // $4 uses_left (nil → NULL)
+				wornLeft,           // $5 worn_minutes_left (nil → NULL)
+				a.WornSpares[kind], // $6 worn_spares (nil → NULL)
+				invGen,             // $7 snapshot_gen
 			); err != nil {
 				return fmt.Errorf("pg actors SaveSnapshot: upsert inventory actor=%s item=%s: %w", a.ID, kind, err)
 			}

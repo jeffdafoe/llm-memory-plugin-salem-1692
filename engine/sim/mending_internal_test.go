@@ -39,7 +39,7 @@ func TestWornGarmentKinds(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := len(WornGarmentKinds(kinds, tc.inventory, tc.wear)); got != tc.want {
+			if got := len(WornGarmentKinds(kinds, tc.inventory, tc.wear, nil)); got != tc.want {
 				t.Errorf("WornGarmentKinds = %d kinds, want %d", got, tc.want)
 			}
 		})

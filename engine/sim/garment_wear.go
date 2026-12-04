@@ -3,6 +3,7 @@ package sim
 import (
 	"context"
 	"log"
+	"slices"
 	"time"
 )
 
@@ -15,10 +16,10 @@ import (
 //
 // The model, mirroring tool wear:
 //   - A kind whose catalog def carries WearMinutes > 0 is a wearable garment.
-//   - Wear is per KIND on the actor's IN-USE unit (Actor.GarmentWear): inventory
-//     has no item instances (map[ItemKind]int), so diegetically the worker wears
-//     one coat threadbare while the spares on the shelf stay fresh. A missing
-//     entry means no unit has been taken up — all on-hand units are fresh.
+//   - Each garment keeps its own wear. Actor.GarmentWear is the unit IN USE, the
+//     only one that wears; a worn spare keeps its wear in Actor.WornSpares, and
+//     the rest are fresh. A missing GarmentWear entry means the unit in use is
+//     fresh, or that none has been taken up.
 //   - A per-minute sweep (RunGarmentWearTicker) draws GarmentWearPerMinute worked
 //     minutes off the in-use unit of every garment a WORKING actor holds. At 0 the
 //     unit is spent (inventory -1, delete-on-zero), the next use takes up a fresh
@@ -97,6 +98,18 @@ func garmentUnitThreadbare(budget, remaining, fractionX100 int) bool {
 	return remaining*100 < budget*fractionX100
 }
 
+// soundUnitHeld reports whether any of the qty units of a garment kind is above
+// the threadbare line: a fresh one, the one in use, or a worn spare.
+func soundUnitHeld(budget, qty, inUse int, wornSpares []int, fractionX100 int) bool {
+	worn := wornSpares
+	if inUse > 0 {
+		worn = append([]int{inUse}, wornSpares...)
+	}
+	return qty > len(worn) || slices.ContainsFunc(worn, func(left int) bool {
+		return !garmentUnitThreadbare(budget, left, fractionX100)
+	})
+}
+
 // IsWorkGarment reports whether kind is a working garment — a wearable garment
 // (WearMinutes > 0) that does NOT carry `warms` (LLM-589). The split is what
 // keeps the two clothing cues from covering the same ground: outerwear
@@ -115,12 +128,12 @@ func IsWorkGarment(kinds map[ItemKind]*ItemKindDef, kind ItemKind) bool {
 
 // ResolveWorkGarmentTier grades whether the actor has something fit to work in,
 // accounting for wear (LLM-589). Same shape and the same tiers as
-// ResolveWarmGarmentTier — best across every working kind held, a fresh spare
-// (qty >= 2) or an in-use unit above the threadbare line reads SOUND — so the
+// ResolveWarmGarmentTier — best across every working kind held, any unit above
+// the threadbare line reads SOUND — so the
 // two clothing surfaces grade wear identically and can never disagree about what
 // "worn thin" means. Pure over the maps + threshold so the perception build and
 // any live read resolve the same tier from the same inputs.
-func ResolveWorkGarmentTier(kinds map[ItemKind]*ItemKindDef, inventory, garmentWear map[ItemKind]int, thresholdFractionX100 int) WarmGarmentTier {
+func ResolveWorkGarmentTier(kinds map[ItemKind]*ItemKindDef, inventory, garmentWear map[ItemKind]int, wornSpares map[ItemKind][]int, thresholdFractionX100 int) WarmGarmentTier {
 	best := WarmGarmentNone
 	for kind, qty := range inventory {
 		if qty <= 0 || !IsWorkGarment(kinds, kind) {
@@ -129,7 +142,7 @@ func ResolveWorkGarmentTier(kinds map[ItemKind]*ItemKindDef, inventory, garmentW
 		if best < WarmGarmentThreadbare {
 			best = WarmGarmentThreadbare
 		}
-		if qty >= 2 || !garmentUnitThreadbare(kinds[kind].WearMinutes, garmentWear[kind], thresholdFractionX100) {
+		if soundUnitHeld(kinds[kind].WearMinutes, qty, garmentWear[kind], wornSpares[kind], thresholdFractionX100) {
 			return WarmGarmentSound
 		}
 	}
@@ -138,13 +151,12 @@ func ResolveWorkGarmentTier(kinds map[ItemKind]*ItemKindDef, inventory, garmentW
 
 // ResolveWarmGarmentTier grades the cold relief the actor's warms garments give,
 // accounting for wear (LLM-422). The best tier across every warms kind held wins:
-// a kind is SOUND if there's a fresh spare (qty >= 2 — only the in-use unit wears)
-// or the single in-use unit is above the threadbare line; THREADBARE if held but
-// only as worn-thin single units; NONE if no warms garment at all. Pure over the
-// three maps + the threshold fraction so the live sweep (actorWarmGarmentTier)
+// a kind is SOUND if any unit held is above the threadbare line; THREADBARE if
+// held but only as worn-thin units; NONE if no warms garment at all. Pure over the
+// maps + the threshold fraction so the live sweep (actorWarmGarmentTier)
 // and perception (actorSnapWarmGarmentTier) resolve the SAME tier from the same
 // inputs — the shared-predicate posture (sim.AtBusiness).
-func ResolveWarmGarmentTier(kinds map[ItemKind]*ItemKindDef, inventory, garmentWear map[ItemKind]int, thresholdFractionX100 int) WarmGarmentTier {
+func ResolveWarmGarmentTier(kinds map[ItemKind]*ItemKindDef, inventory, garmentWear map[ItemKind]int, wornSpares map[ItemKind][]int, thresholdFractionX100 int) WarmGarmentTier {
 	best := WarmGarmentNone
 	for kind, qty := range inventory {
 		if qty <= 0 {
@@ -158,10 +170,8 @@ func ResolveWarmGarmentTier(kinds map[ItemKind]*ItemKindDef, inventory, garmentW
 		if best < WarmGarmentThreadbare {
 			best = WarmGarmentThreadbare
 		}
-		// Sound if a fresh spare exists (qty >= 2) or the in-use unit is still
-		// above the threadbare line (or unworn — no wear entry). Sound is the top
-		// tier, so the first sound kind short-circuits.
-		if qty >= 2 || !garmentUnitThreadbare(def.WearMinutes, garmentWear[kind], thresholdFractionX100) {
+		// Sound is the top tier, so the first sound kind short-circuits.
+		if soundUnitHeld(def.WearMinutes, qty, garmentWear[kind], wornSpares[kind], thresholdFractionX100) {
 			return WarmGarmentSound
 		}
 	}
@@ -172,7 +182,7 @@ func ResolveWarmGarmentTier(kinds map[ItemKind]*ItemKindDef, inventory, garmentW
 // world catalog + settings — the sim-side read behind coldRatePerMinuteX100's
 // tiered outdoor-storm cap (LLM-422).
 func actorWarmGarmentTier(w *World, a *Actor) WarmGarmentTier {
-	return ResolveWarmGarmentTier(w.ItemKinds, a.Inventory, a.GarmentWear, w.Settings.GarmentThreadbareFractionX100)
+	return ResolveWarmGarmentTier(w.ItemKinds, a.Inventory, a.GarmentWear, a.WornSpares, w.Settings.GarmentThreadbareFractionX100)
 }
 
 // garmentWearResult reports one sweep's wear on one garment kind, for the sweep's
@@ -204,9 +214,10 @@ func applyGarmentWear(a *Actor, kind ItemKind, budget, minutes int) garmentWearR
 		a.GarmentWear = make(map[ItemKind]int)
 	}
 	wear := a.GarmentWear[kind]
-	if wear <= 0 || wear > budget {
-		wear = budget // fresh in-use unit (or clamp a live-retune-down)
+	if wear <= 0 {
+		wear = a.takeUpUnit(kind, onHand, budget)
 	}
+	wear = min(wear, budget) // a live retune down
 	spent := 0
 	for minutes > 0 {
 		if minutes < wear {
@@ -221,7 +232,7 @@ func applyGarmentWear(a *Actor, kind ItemKind, budget, minutes int) garmentWearR
 			wear = 0
 			break
 		}
-		wear = budget // take up the next unit
+		wear = a.takeUpUnit(kind, onHand-spent, budget)
 	}
 	if spent > 0 {
 		a.Inventory[kind] -= spent

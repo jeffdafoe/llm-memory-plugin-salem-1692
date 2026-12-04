@@ -15,11 +15,9 @@ package sim
 // economy through the untouched restock loop — the count drop trips the
 // reorder floor and the keeper rebuys from the smith.
 //
-// Wear is per KIND, not per instance — inventory has no item instances
-// (map[ItemKind]int). Diegetically: the keeper cooks on their worn skillet and
-// the spares on the shelf stay fresh. Selling stock never moves wear to the
-// buyer; when the last unit leaves the pack its wear entry goes too
-// (removeStock), so a replacement starts fresh.
+// Each tool keeps its own wear. ToolWear is the one the keeper cooks on; a worn
+// spare keeps its wear in WornSpares, and the rest are fresh. The wear goes with
+// the tool when it changes hands (takeStock, putStock).
 // A wear entry above the kind's current durability (an operator retuned N
 // down live) clamps at next use. Retuning durability to 0 returns the kind to
 // plain consumed-input semantics on the next execution; an existing wear
@@ -69,7 +67,7 @@ func applyToolWear(a *Actor, kind ItemKind, durability, uses int) toolWearResult
 	spent := 0
 	for i := 0; i < uses; i++ {
 		if wear <= 0 {
-			wear = durability // take up a fresh unit
+			wear = a.takeUpUnit(kind, a.Inventory[kind]-spent, durability)
 		}
 		wear--
 		if wear == 0 {
@@ -91,20 +89,23 @@ func applyToolWear(a *Actor, kind ItemKind, durability, uses int) toolWearResult
 }
 
 // ToolRunwayUses is how many more USES the actor's stock of a durable tool
-// kind can back: full durability for every spare unit plus the wear remaining
-// on the in-use one (a missing/zero wear entry means no unit has been taken up
-// — all units are fresh; an entry above durability clamps, matching
-// applyToolWear). 0 when nothing is on hand. int64 so a corrupt/imported
+// kind can back: the wear remaining on the in-use unit and on each worn spare,
+// and full durability for every other one (an entry above durability clamps,
+// matching applyToolWear). 0 when nothing is on hand. int64 so a corrupt/imported
 // catalog with huge on-hand or durability values can't overflow before the
 // caller's clamp — the same posture the perception runway math takes. Shared
 // by the "## Keeping up production" cue's tool runway so perception and the
 // wear mechanics can't drift on what the stock is worth.
-func ToolRunwayUses(onHand, wearRemaining, durability int) int64 {
+func ToolRunwayUses(onHand, wearRemaining int, wornSpares []int, durability int) int64 {
 	if onHand <= 0 || durability <= 0 {
 		return 0
 	}
-	if wearRemaining <= 0 || wearRemaining > durability {
-		wearRemaining = durability
+	uses := int64(onHand) * int64(durability)
+	if wearRemaining > 0 {
+		uses -= int64(max(durability-wearRemaining, 0))
 	}
-	return int64(onHand-1)*int64(durability) + int64(wearRemaining)
+	for _, left := range wornSpares {
+		uses -= int64(max(durability-left, 0))
+	}
+	return uses
 }

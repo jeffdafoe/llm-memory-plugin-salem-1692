@@ -828,6 +828,10 @@ type LoadedVisitor struct {
 	Inventory  map[ItemKind]int
 	Coins      int
 	RoomAccess map[RoomAccessKey]*RoomAccess
+
+	// The wear on the garments and tools in the pack (LLM-1192).
+	GarmentWear map[ItemKind]int
+	WornSpares  map[ItemKind][]int
 }
 
 // cloneVisitorState deep-copies a VisitorState pointer. The scalar fields
@@ -949,8 +953,7 @@ type Actor struct {
 
 	// ToolWear is the per-kind wear state of this actor's durable tools
 	// (LLM-330): uses REMAINING on the in-use unit of each tool kind. A
-	// missing entry means no unit has been taken up — all on-hand units are
-	// fresh. Worn by applyToolWear once per produce execution; the entry
+	// missing entry means no unit has been taken up. Worn by applyToolWear once per produce execution; the entry
 	// clears when the unit is spent (and its inventory count drops). Only
 	// kinds with catalog DurabilityUses > 0 ever get entries. Checkpointed as
 	// actor_inventory.uses_left on the kind's inventory row. removeStock drops
@@ -960,7 +963,7 @@ type Actor struct {
 	// GarmentWear is the per-kind wear state of this actor's wearable garments
 	// (LLM-422): worked MINUTES remaining on the in-use unit of each garment
 	// kind. The worked-minute sibling of ToolWear — same in-use-unit model (a
-	// missing entry = no unit taken up, all on-hand units fresh; the entry
+	// missing entry = no unit taken up; the entry
 	// clears when the unit is spent and its inventory count drops), but drawn by
 	// applyGarmentWear on the per-minute garment-wear sweep while the bearer is
 	// in a working posture (actorWearsGarments), not per produce execution. Only
@@ -970,6 +973,12 @@ type Actor struct {
 	// both). removeStock drops the entry when the last unit leaves the pack
 	// (LLM-1190).
 	GarmentWear map[ItemKind]int
+
+	// WornSpares is the wear left on each worn garment or tool in the pack that is
+	// not in use (LLM-1192): a worn one received from someone else. The held units
+	// that are in neither this nor ToolWear / GarmentWear are fresh. Checkpointed as
+	// actor_inventory.worn_spares.
+	WornSpares map[ItemKind][]int
 
 	// Wearing is the item kinds this actor has on (LLM-800) — a pendant put on
 	// with the Your Pack Wear button. Each kind at most once, and only a kind
@@ -1684,6 +1693,7 @@ func CloneActor(a *Actor) *Actor {
 			cp.GarmentWear[k] = v
 		}
 	}
+	cp.WornSpares = cloneWornSpares(a.WornSpares)
 	cp.Wearing = append([]ItemKind(nil), a.Wearing...)
 	if a.BreakUntil != nil {
 		t := *a.BreakUntil
@@ -2280,6 +2290,9 @@ type ActorSnapshot struct {
 	// map copied per-entry by snapshotActor, the same posture as ToolWear.
 	// Empty/nil for actors that have never worn a garment.
 	GarmentWear map[ItemKind]int
+
+	// WornSpares mirrors the live Actor's WornSpares (LLM-1192).
+	WornSpares map[ItemKind][]int
 
 	// Wearing mirrors the live Actor's Wearing (LLM-800) so /pc/me can offer
 	// Wear or Remove per pack row. Copied by snapshotActor.

@@ -865,7 +865,7 @@ func PayWithItem(
 				// paying to mend a wardrobe with nothing worn buys nothing, and
 				// wear only accrues, so this can't self-resolve within the
 				// offer's TTL.
-				if len(WornGarmentKinds(w.ItemKinds, buyer.Inventory, buyer.GarmentWear)) == 0 {
+				if len(WornGarmentKinds(w.ItemKinds, buyer.Inventory, buyer.GarmentWear, buyer.WornSpares)) == 0 {
 					return nil, errors.New(
 						"your clothes have no wear worth paying to mend yet.",
 					)
@@ -1529,7 +1529,7 @@ func runPayWithItemFastPath(
 				seller.DisplayName,
 			)
 		}
-		if len(WornGarmentKinds(w.ItemKinds, buyer.Inventory, buyer.GarmentWear)) == 0 {
+		if len(WornGarmentKinds(w.ItemKinds, buyer.Inventory, buyer.GarmentWear, buyer.WornSpares)) == 0 {
 			return nil, errors.New(
 				"your clothes have no wear worth paying to mend yet.",
 			)
@@ -2065,7 +2065,7 @@ func acceptPendingOffer(w *World, seller *Actor, entry *PayLedgerEntry, at time.
 			}
 			return finalizePayLedgerTerminal(w, entry, PayTerminalStateFailedInsufficientStock, "", at), nil
 		}
-		if len(WornGarmentKinds(w.ItemKinds, buyer.Inventory, buyer.GarmentWear)) == 0 {
+		if len(WornGarmentKinds(w.ItemKinds, buyer.Inventory, buyer.GarmentWear, buyer.WornSpares)) == 0 {
 			return finalizePayLedgerTerminal(w, entry, PayTerminalStateFailedUnavailable, "", at), nil
 		}
 	}
@@ -3798,11 +3798,6 @@ func commitPayTransfer(
 	// guarded by the caller's gates; buyer-holds was revalidated at gate 12,
 	// but re-check here defensively — a subscriber firing mid-accept could
 	// have moved the buyer's holdings.
-	type payItemMove struct {
-		kind          ItemKind
-		buyerPostQty  int // >= 0, validated
-		sellerPostQty int // overflow-checked
-	}
 	// Aggregate by kind FIRST. resolvePayItems rejects duplicate canonical
 	// kinds at intake, but commitPayTransfer is the atomicity boundary and
 	// takes ledger data directly (seeded entries, future persisted reloads),
@@ -3828,17 +3823,14 @@ func commitPayTransfer(
 		}
 		totals[pi.Kind] = next
 	}
-	moves := make([]payItemMove, 0, len(totals))
 	for kind, qty := range totals {
 		have := buyer.Inventory[kind]
 		if have < qty {
 			return payTransferOutcome{}, fmt.Errorf("commitPayTransfer: buyer %q lacks %d %s mid-commit (have %d)", buyer.ID, qty, kind, have)
 		}
-		sellerPost, err := addChecked(seller.Inventory[kind], qty)
-		if err != nil {
+		if _, err := addChecked(seller.Inventory[kind], qty); err != nil {
 			return payTransferOutcome{}, fmt.Errorf("commitPayTransfer: seller %q %s balance would overflow", seller.ID, kind)
 		}
-		moves = append(moves, payItemMove{kind: kind, buyerPostQty: have - qty, sellerPostQty: sellerPost})
 	}
 
 	// All legs validated — apply coins + goods together. Coin overflow
@@ -3862,18 +3854,14 @@ func commitPayTransfer(
 		Amount:    entry.Amount,
 		Charge:    charge,
 	}, at)
-	for _, m := range moves {
-		if m.buyerPostQty == 0 {
-			buyer.removeStock(m.kind) // delete-on-zero invariant
-		} else {
-			buyer.Inventory[m.kind] = m.buyerPostQty
-		}
-		if seller.Inventory == nil {
-			seller.Inventory = make(map[ItemKind]int)
-		}
-		seller.Inventory[m.kind] = m.sellerPostQty
-		recordVisitorProvenance(buyer, seller, m.kind, totals[m.kind])
-		creditSellErrand(buyer, seller, m.kind, totals[m.kind])
+	for kind, qty := range totals {
+		worn := buyer.takeStock(kind, qty)
+		// The seller gets the payment when this function returns, after the bought
+		// goods have left his pack. Otherwise a worn coat paid toward a coat would be
+		// the first one he hands back (LLM-1192).
+		defer seller.putStock(kind, qty, worn)
+		recordVisitorProvenance(buyer, seller, kind, qty)
+		creditSellErrand(buyer, seller, kind, qty)
 	}
 
 	// LLM-138: a gift ends here. The PayItems swap above already moved the
@@ -4000,26 +3988,20 @@ func commitPayTransfer(
 			// nights_stay is the sole service kind today and is excluded from
 			// this branch by the lodging guard above (LLM-391), so this handles
 			// a hypothetical future non-lodging service kind.
+			var worn []int
 			if !itemHasCapability(w, entry.ItemKind, "service") {
-				have := seller.Inventory[entry.ItemKind]
-				if have < entry.Qty {
+				if seller.Inventory[entry.ItemKind] < entry.Qty {
 					// Defensive — gate 10 ensured `seller.Inventory[kind]
 					// >= Qty * effectiveConsumers`. If a subscriber fired
 					// mid-loop somehow drained inventory, abort transfer.
 					return payTransferOutcome{}, fmt.Errorf("commitPayTransfer: seller %q inventory drained mid-commit", seller.ID)
 				}
-				seller.Inventory[entry.ItemKind] = have - entry.Qty
-				if seller.Inventory[entry.ItemKind] == 0 {
-					seller.removeStock(entry.ItemKind)
-				}
+				worn = seller.takeStock(entry.ItemKind, entry.Qty)
 			}
 			if kept > 0 {
-				if buyer.Inventory == nil {
-					buyer.Inventory = make(map[ItemKind]int)
-				}
 				// Preflighted above against totalKept; per-split adds can't
 				// overflow if the total didn't.
-				buyer.Inventory[entry.ItemKind] += kept
+				buyer.putStock(entry.ItemKind, kept, worn)
 			}
 			recordConsumeNowProvenance(seller, buyer, consumer, entry.ItemKind, eat, kept)
 			applied := applyConsumeSatisfactions(consumer, def, eat)
@@ -4271,19 +4253,12 @@ func deliverBundleLines(w *World, buyer, seller *Actor, entry *PayLedgerEntry, c
 			}
 			out.keptToInventory += totalKept
 			for _, sp := range splits {
-				have := seller.Inventory[ln.ItemKind]
-				if have < ln.Qty {
+				if seller.Inventory[ln.ItemKind] < ln.Qty {
 					return payTransferOutcome{}, fmt.Errorf("deliverBundleLines: seller %q %s drained mid-commit", seller.ID, ln.ItemKind)
 				}
-				seller.Inventory[ln.ItemKind] = have - ln.Qty
-				if seller.Inventory[ln.ItemKind] == 0 {
-					seller.removeStock(ln.ItemKind)
-				}
+				worn := seller.takeStock(ln.ItemKind, ln.Qty)
 				if sp.kept > 0 {
-					if buyer.Inventory == nil {
-						buyer.Inventory = make(map[ItemKind]int)
-					}
-					buyer.Inventory[ln.ItemKind] += sp.kept
+					buyer.putStock(ln.ItemKind, sp.kept, worn)
 				}
 				recordConsumeNowProvenance(seller, buyer, sp.consumer, ln.ItemKind, sp.eat, sp.kept)
 				applied := applyConsumeSatisfactions(sp.consumer, def, sp.eat)

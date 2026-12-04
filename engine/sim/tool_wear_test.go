@@ -227,7 +227,7 @@ func TestToolRunwayUses(t *testing.T) {
 		{"huge values do not overflow", math.MaxInt32, 0, math.MaxInt32, (int64(math.MaxInt32)-1)*int64(math.MaxInt32) + int64(math.MaxInt32)},
 	}
 	for _, c := range cases {
-		if got := sim.ToolRunwayUses(c.onHand, c.wear, c.durability); got != c.want {
+		if got := sim.ToolRunwayUses(c.onHand, c.wear, nil, c.durability); got != c.want {
 			t.Errorf("%s: ToolRunwayUses(%d, %d, %d) = %d, want %d", c.name, c.onHand, c.wear, c.durability, got, c.want)
 		}
 	}

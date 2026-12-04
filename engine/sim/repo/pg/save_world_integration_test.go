@@ -13,6 +13,7 @@ package pg
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -209,6 +210,35 @@ func TestIntegration_SaveWorld_ProductionActivityRoundTrip(t *testing.T) {
 	}
 	if bare.ProductionActivity != nil {
 		t.Errorf("idle ProductionActivity = %+v after reload, want nil (the '' / 0 / 0 sentinel)", bare.ProductionActivity)
+	}
+}
+
+// LLM-1192: a restart does not make a worn spare new.
+func TestIntegration_SaveWorld_WornSparesRoundTrip(t *testing.T) {
+	f := newFixture(t)
+	repo := NewRepository(f.Pool)
+	const id = sim.ActorID("dddddddd-0000-0000-0000-000000001192")
+	// actor_inventory.item_kind FKs to item_kind(name).
+	if _, err := f.Pool.Exec(t.Context(),
+		`INSERT INTO item_kind (name, display_label, category) VALUES ('coat', 'Coat', 'clothing'), ('bread', 'Bread', 'food')`,
+	); err != nil {
+		t.Fatalf("seed item_kind: %v", err)
+	}
+	w := checkpointableWorld(repo)
+	w.Actors = map[sim.ActorID]*sim.Actor{
+		id: {ID: id, DisplayName: "John", State: sim.StateIdle,
+			Inventory:  map[sim.ItemKind]int{"coat": 3, "bread": 1},
+			WornSpares: map[sim.ItemKind][]int{"coat": {5, 90}}},
+	}
+	if err := SaveWorld(t.Context(), repo, w.BuildCheckpointSnapshot()); err != nil {
+		t.Fatalf("SaveWorld: %v", err)
+	}
+	loaded, err := LoadWorld(t.Context(), repo, true /*requireAllImpl*/)
+	if err != nil {
+		t.Fatalf("LoadWorld: %v", err)
+	}
+	if got := loaded.Actors[id].WornSpares; len(got) != 1 || !slices.Equal(got["coat"], []int{5, 90}) {
+		t.Errorf("WornSpares = %v after reload, want coat:[5 90]", got)
 	}
 }
 

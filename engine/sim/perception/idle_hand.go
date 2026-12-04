@@ -289,7 +289,7 @@ func buildWorkInHand(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 				if durability := sim.DurableToolUses(snap.ItemKinds, in.Item); durability > 0 {
 					uses, seen := toolUses[in.Item]
 					if !seen {
-						uses = sim.ToolRunwayUses(inv[in.Item], actorSnap.ToolWear[in.Item], durability)
+						uses = sim.ToolRunwayUses(inv[in.Item], actorSnap.ToolWear[in.Item], actorSnap.WornSpares[in.Item], durability)
 					}
 					uses -= int64(in.Qty)
 					if uses < 0 {

@@ -706,8 +706,12 @@ func transferOrderGoods(w *World, o *Order, seller *Actor, consumers []*Actor, a
 				o.ID, n, seller.Inventory[o.Item], required)
 		}
 	}
+	take := (*Actor).takeStock
+	if o.CreatedAt.Before(at) {
+		take = (*Actor).takeNewStock // handed over later than it was bought: made to order
+	}
 	for _, consumer := range consumers {
-		if err := transferItem(w, seller, consumer, o.Item, o.Qty); err != nil {
+		if err := transferUnits(seller, consumer, o.Item, o.Qty, take); err != nil {
 			// A substrate invariant violation, not a domain failure — the
 			// gates + preflight should have caught it.
 			return fmt.Errorf("order %d: transferItem to %q: %w", o.ID, consumer.ID, err)
