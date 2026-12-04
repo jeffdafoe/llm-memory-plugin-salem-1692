@@ -1562,8 +1562,8 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 		}
 		// Tool wear (LLM-330): entries must be positive — applyToolWear
 		// deletes at zero, so a non-positive entry is a mechanics bug. A
-		// wear entry for a kind with no inventory row is tolerated (the
-		// sold-every-unit corner); it simply isn't persisted.
+		// wear entry for a kind with no inventory row is tolerated; it simply
+		// isn't persisted.
 		for kind, wear := range a.ToolWear {
 			if strings.TrimSpace(string(kind)) == "" {
 				return fmt.Errorf("pg actors SaveSnapshot: id=%s has empty tool-wear item kind", a.ID)
@@ -1575,8 +1575,8 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 		}
 		// Garment wear (LLM-422): same positive invariant — applyGarmentWear
 		// deletes at zero, so a non-positive entry is a mechanics bug. A wear
-		// entry for a kind with no inventory row is tolerated (the sold-every-
-		// unit corner); it simply isn't persisted.
+		// entry for a kind with no inventory row is tolerated; it simply isn't
+		// persisted.
 		for kind, wear := range a.GarmentWear {
 			if strings.TrimSpace(string(kind)) == "" {
 				return fmt.Errorf("pg actors SaveSnapshot: id=%s has empty garment-wear item kind", a.ID)

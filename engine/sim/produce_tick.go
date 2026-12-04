@@ -486,7 +486,7 @@ func landProductionCycle(w *World, actorID ActorID, actor *Actor, act *Productio
 			}
 			actor.Inventory[bi.Item] -= bi.Qty
 			if actor.Inventory[bi.Item] <= 0 {
-				delete(actor.Inventory, bi.Item)
+				actor.removeStock(bi.Item)
 			}
 			total += bonus
 		}

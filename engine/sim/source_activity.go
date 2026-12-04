@@ -554,7 +554,7 @@ func StartRepair(actorID ActorID) Command {
 			// Consume the nails up front (delete-on-zero inventory invariant).
 			actor.Inventory[NailItemKind] -= need
 			if actor.Inventory[NailItemKind] == 0 {
-				delete(actor.Inventory, NailItemKind)
+				actor.removeStock(NailItemKind)
 			}
 			actor.SourceActivity = &SourceActivity{
 				Kind:      SourceActivityRepair,
@@ -862,7 +862,7 @@ func applyCompletedSourceActivity(w *World, actorID ActorID, actor *Actor, act *
 			omen = OmenFlatBread
 			actor.Inventory[BakeBreadItem] -= minted
 			if actor.Inventory[BakeBreadItem] <= 0 {
-				delete(actor.Inventory, BakeBreadItem)
+				actor.removeStock(BakeBreadItem)
 			}
 			minted = 0
 		}

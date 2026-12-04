@@ -255,7 +255,7 @@ func completeHomeBake(w *World, actorID ActorID, actor *Actor, home StructureID)
 	}
 	actor.Inventory[BakeFlourItem] -= session.FlourCost
 	if actor.Inventory[BakeFlourItem] == 0 {
-		delete(actor.Inventory, BakeFlourItem)
+		actor.removeStock(BakeFlourItem)
 	}
 	actor.Inventory[BakeBreadItem] += session.BatchQty
 	return session.BatchQty

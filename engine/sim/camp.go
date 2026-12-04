@@ -337,7 +337,7 @@ func PitchTent(actorID ActorID, now time.Time) Command {
 
 			actor.Inventory[TentItemKind]--
 			if actor.Inventory[TentItemKind] == 0 {
-				delete(actor.Inventory, TentItemKind)
+				actor.removeStock(TentItemKind)
 			}
 			tent := newVillageObject(TentAssetID, tentAsset, campPiecePos(stand, campLayout[0]), "", "", TentStatePacked)
 			tent.OwnerActorID = actorID

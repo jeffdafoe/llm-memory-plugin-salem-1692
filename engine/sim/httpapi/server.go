@@ -1016,9 +1016,10 @@ func assetDTO(id sim.AssetID, a *sim.Asset) AssetDTO {
 			Top:    a.FootprintTop,
 			Bottom: a.FootprintBottom,
 		},
-		FitsSlot: a.FitsSlot,
-		States:   assetStatesDTO(a.States),
-		Slots:    assetSlotsDTO(a.Slots),
+		IsPassage: a.IsPassage,
+		FitsSlot:  a.FitsSlot,
+		States:    assetStatesDTO(a.States),
+		Slots:     assetSlotsDTO(a.Slots),
 	}
 	if a.Pack != nil {
 		dto.Pack = &TilesetPackDTO{

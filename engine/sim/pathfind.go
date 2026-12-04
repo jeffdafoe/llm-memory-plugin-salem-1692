@@ -131,11 +131,22 @@ func buildWalkGrid(w *World) (*WalkGrid, error) {
 }
 
 // buildWaterfowlWalkGrid is buildWalkGrid with water opened for waterfowl
-// (LLM-579). Everything except the terrain base costs — obstacle stamping,
-// overhang surcharge, passages, door carve-outs — is identical, so the two
-// grids can never disagree about structures.
+// (LLM-579). Obstacle stamping, overhang surcharge and door carve-outs are
+// identical, so the two grids can never disagree about buildings. A bridge is
+// the exception (LLM-1191): a duck swims under the deck, so the deck's water
+// tiles stay open and its ends on land are closed to it. A duck on the planks
+// would drop through them at the water.
 func buildWaterfowlWalkGrid(w *World) (*WalkGrid, error) {
-	return buildWalkGridWithTerrainCost(w, waterfowlTerrainCost)
+	grid, err := buildWalkGridWithTerrainCost(w, waterfowlTerrainCost)
+	if err != nil {
+		return nil, err
+	}
+	for p := range bridgeDeckTiles(w) {
+		if !isWaterTile(w, p.X, p.Y) {
+			grid.cost[p.Y*MapW+p.X] = 0
+		}
+	}
+	return grid, nil
 }
 
 // buildWalkGridWithTerrainCost is the shared grid assembly, parameterized on

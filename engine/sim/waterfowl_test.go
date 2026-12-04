@@ -637,3 +637,124 @@ func TestWaterfowlWandersOutOfAHuddle(t *testing.T) {
 		t.Error("a decorative leaving a huddle must not make its peer speak")
 	}
 }
+
+// TestWaterfowlSwimUnderBridges — a bridge across the pond: the water under
+// the deck stays open to a duck, the deck's ends on land are closed to it
+// (and stay open to a villager), and a duck never picks a tile to rest on under
+// the deck or on the row its front edge hangs over (LLM-1191).
+func TestWaterfowlSwimUnderBridges(t *testing.T) {
+	repo, handles := mem.NewRepository()
+	handles.Terrain.Seed(makePondTerrain())
+	seedDuckSprite(handles)
+	// One row of deck across the pond's middle, one tile onto each bank.
+	deckY := pondMinY + 3
+	handles.Assets.Seed(map[sim.AssetID]*sim.Asset{
+		"bridge": {ID: "bridge", IsPassage: true, FootprintRight: pondMaxX - pondMinX + 2},
+	})
+	coord := sim.TileToWorld(sim.GridPoint{X: pondMinX - 1, Y: deckY})
+	handles.VillageObjects.Seed(map[sim.VillageObjectID]*sim.VillageObject{
+		"bridge-1": {ID: "bridge-1", AssetID: "bridge", Pos: sim.WorldPos{X: coord.X, Y: coord.Y}},
+	})
+	const duckID sim.ActorID = "duck-actor-0001"
+	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
+		duckID: {
+			ID: duckID, DisplayName: "Duck",
+			Kind:     sim.KindDecorative,
+			SpriteID: duckSpriteID,
+			Pos:      sim.Position{X: pondMinX + 2, Y: deckY - 1},
+			Facing:   "south",
+		},
+	})
+	w, err := sim.LoadWorld(context.Background(), repo)
+	if err != nil {
+		t.Fatalf("LoadWorld: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go w.Run(ctx)
+
+	type result struct {
+		err                             error
+		villagerEnd, duckEnd, duckUnder bool
+		underPicks, picks               int
+		hiddenPotters, potters          int
+		familiarSpot                    sim.TilePos
+		familiarOK                      bool
+		path                            []sim.GridPoint
+	}
+	res := runOn(t, w, func(world *sim.World) (any, error) {
+		var out result
+		std, err := sim.BuildWalkGrid(world)
+		if err != nil {
+			out.err = err
+			return out, nil
+		}
+		duckGrid, err := sim.BuildWaterfowlWalkGrid(world)
+		if err != nil {
+			out.err = err
+			return out, nil
+		}
+		out.villagerEnd = std.CanWalk(pondMinX-1, deckY) && std.CanWalk(pondMaxX+1, deckY)
+		out.duckEnd = duckGrid.CanWalk(pondMinX-1, deckY) || duckGrid.CanWalk(pondMaxX+1, deckY)
+		out.duckUnder = duckGrid.CanWalk(pondMinX+2, deckY)
+		out.path = sim.FindPath(duckGrid,
+			sim.GridPoint{X: pondMinX + 2, Y: deckY - 1}, sim.GridPoint{X: pondMinX + 2, Y: deckY + 1})
+		duck := world.Actors[duckID]
+		region := sim.WaterfowlRegion(world, duck)
+		// A familiar just south of the deck, its owner one tile east: the
+		// nearest tile is the one it is on, which the bridge hides.
+		out.familiarSpot, out.familiarOK = sim.PickFamiliarSpot(world, "",
+			sim.TilePos{X: pondMinX + 3, Y: deckY + 1}, sim.TilePos{X: pondMinX + 4, Y: deckY + 1})
+		// The owner one row north of the deck: the potter ring crosses the row
+		// south of it.
+		for range 200 {
+			p, ok := sim.PickPotterSpot(world, duck, sim.TilePos{X: pondMinX + 4, Y: deckY - 1})
+			if !ok {
+				continue
+			}
+			out.potters++
+			if p.Y == deckY || p.Y == deckY+1 {
+				out.hiddenPotters++
+			}
+		}
+		for range 500 {
+			p, ok := sim.PickWaterfowlTarget(world, duck, region)
+			if !ok {
+				continue
+			}
+			out.picks++
+			if p.Y == deckY || p.Y == deckY+1 {
+				out.underPicks++
+			}
+		}
+		return out, nil
+	}).(result)
+
+	if res.err != nil {
+		t.Fatalf("build walk grid: %v", res.err)
+	}
+	if !res.villagerEnd {
+		t.Error("the deck's ends should be walkable for a villager")
+	}
+	if res.duckEnd {
+		t.Error("the deck's ends on land should be closed to a duck")
+	}
+	if !res.duckUnder {
+		t.Error("the water under the deck should be open to a duck")
+	}
+	if len(res.path) != 3 {
+		t.Errorf("path across the deck row = %v, want straight under it (3 tiles)", res.path)
+	}
+	if !res.familiarOK || res.familiarSpot.Y == deckY || res.familiarSpot.Y == deckY+1 {
+		t.Errorf("familiar spot = %v (found %v), want one clear of the bridge", res.familiarSpot, res.familiarOK)
+	}
+	if res.potters == 0 || res.hiddenPotters > 0 {
+		t.Errorf("%d of %d potter spots are hidden by the bridge, want some spots and none hidden", res.hiddenPotters, res.potters)
+	}
+	if res.picks == 0 {
+		t.Fatal("no target picked")
+	}
+	if res.underPicks > 0 {
+		t.Errorf("%d of %d picked targets are hidden by the bridge, want none", res.underPicks, res.picks)
+	}
+}

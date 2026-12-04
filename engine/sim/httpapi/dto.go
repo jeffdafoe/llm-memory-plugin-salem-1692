@@ -410,7 +410,7 @@ type TerrainDTO struct {
 // definition of a placeable thing (a tree, a market stall, a building). It is
 // the render graph the client needs to draw + animate an object instance;
 // engine-only behavior fields (rotation_algo, transition_spread_seconds,
-// occupied_*, is_obstacle, is_passage) are intentionally absent. This is the
+// occupied_*, is_obstacle) are intentionally absent. This is the
 // object/terrain catalog only — character sprites live in a separate catalog
 // (SpriteDTO, served at GET /api/village/sprites + inlined onto AgentDTO).
 type AssetDTO struct {
@@ -429,7 +429,8 @@ type AssetDTO struct {
 	DoorOffsetX       *int            `json:"door_offset_x,omitempty"`
 	DoorOffsetY       *int            `json:"door_offset_y,omitempty"`
 	Footprint         FootprintDTO    `json:"footprint"`
-	FitsSlot          *string         `json:"fits_slot,omitempty"` // overlay assets: which slot they snap into
+	IsPassage         bool            `json:"is_passage,omitempty"` // a bridge: swimming ducks draw below it (LLM-1191)
+	FitsSlot          *string         `json:"fits_slot,omitempty"`  // overlay assets: which slot they snap into
 	Pack              *TilesetPackDTO `json:"pack,omitempty"`
 	States            []AssetStateDTO `json:"states"`
 	Slots             []AssetSlotDTO  `json:"slots,omitempty"`

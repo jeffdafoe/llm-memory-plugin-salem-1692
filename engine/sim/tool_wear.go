@@ -17,9 +17,9 @@ package sim
 //
 // Wear is per KIND, not per instance — inventory has no item instances
 // (map[ItemKind]int). Diegetically: the keeper cooks on their worn skillet and
-// the spares on the shelf stay fresh. Selling stock never moves wear; the one
-// corner (selling every unit while wear remains, then rebuying) carries the
-// old wear onto the replacement and self-corrects within one tool's life.
+// the spares on the shelf stay fresh. Selling stock never moves wear to the
+// buyer; when the last unit leaves the pack its wear entry goes too
+// (removeStock), so a replacement starts fresh.
 // A wear entry above the kind's current durability (an operator retuned N
 // down live) clamps at next use. Retuning durability to 0 returns the kind to
 // plain consumed-input semantics on the next execution; an existing wear
@@ -79,7 +79,7 @@ func applyToolWear(a *Actor, kind ItemKind, durability, uses int) toolWearResult
 	if spent > 0 {
 		a.Inventory[kind] -= spent
 		if a.Inventory[kind] <= 0 {
-			delete(a.Inventory, kind)
+			a.removeStock(kind)
 		}
 	}
 	if wear > 0 {

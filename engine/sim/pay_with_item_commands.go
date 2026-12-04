@@ -3830,7 +3830,7 @@ func commitPayTransfer(
 	}, at)
 	for _, m := range moves {
 		if m.buyerPostQty == 0 {
-			delete(buyer.Inventory, m.kind) // delete-on-zero invariant
+			buyer.removeStock(m.kind) // delete-on-zero invariant
 		} else {
 			buyer.Inventory[m.kind] = m.buyerPostQty
 		}
@@ -3976,7 +3976,7 @@ func commitPayTransfer(
 				}
 				seller.Inventory[entry.ItemKind] = have - entry.Qty
 				if seller.Inventory[entry.ItemKind] == 0 {
-					delete(seller.Inventory, entry.ItemKind)
+					seller.removeStock(entry.ItemKind)
 				}
 			}
 			if kept > 0 {
@@ -4243,7 +4243,7 @@ func deliverBundleLines(w *World, buyer, seller *Actor, entry *PayLedgerEntry, c
 				}
 				seller.Inventory[ln.ItemKind] = have - ln.Qty
 				if seller.Inventory[ln.ItemKind] == 0 {
-					delete(seller.Inventory, ln.ItemKind)
+					seller.removeStock(ln.ItemKind)
 				}
 				if sp.kept > 0 {
 					if buyer.Inventory == nil {

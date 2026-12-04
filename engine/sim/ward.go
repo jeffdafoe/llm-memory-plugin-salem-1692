@@ -142,7 +142,7 @@ func placeWard(w *World, a *Actor, kind ItemKind, now time.Time) error {
 	}
 	a.Inventory[kind]--
 	if a.Inventory[kind] <= 0 {
-		delete(a.Inventory, kind)
+		a.removeStock(kind)
 	}
 	log.Printf("sim/ward: %s placed %s at tent %s", a.ID, kind, camp.Tent.ID)
 	w.emit(&WardPlaced{ActorID: a.ID, Item: kind, ObjectID: camp.Tent.ID, Text: wk.Placed, At: now})
