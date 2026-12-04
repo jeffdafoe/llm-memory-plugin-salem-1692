@@ -6,8 +6,8 @@ import (
 )
 
 // lodger_rebook_booked_test.go — LLM-1123. A player who buys the next night the
-// evening before holds a Ready order until the keeper hands the room over. The
-// auto-renewal must not charge for that night again.
+// evening before holds a Ready order for it. The auto-renewal must not charge for
+// that night again; ContinuePaidStays gives it to them (lodger_paid_stay_test.go).
 
 // bookedRebookCheckout is the checkout the lodger's grant runs to: day D, 11:00.
 var bookedRebookCheckout = time.Date(2026, 5, 24, 11, 0, 0, 0, time.UTC)

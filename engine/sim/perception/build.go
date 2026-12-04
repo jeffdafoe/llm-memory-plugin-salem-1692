@@ -4860,6 +4860,9 @@ func buildPendingOrderViews(snap *sim.Snapshot, subject sim.ActorID) (fromMe, to
 		if o == nil || o.State != sim.OrderStateReady {
 			continue
 		}
+		if orderContinuesStay(snap, o) {
+			continue // the guest keeps the room they are in; nothing is handed over (LLM-1181)
+		}
 		if o.SellerID == subject {
 			// LLM-1092: the wright's service orders are not handed over with
 			// deliver_order — they are done on site, and his rounds list them

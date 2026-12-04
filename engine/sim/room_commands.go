@@ -364,6 +364,7 @@ const RoomSweepInterval = time.Minute
 // RunRoomSweep owns the room-access sweep goroutine. Wakes every
 // RoomSweepInterval and submits, in order: RebookLodgersDue (renew grants in
 // their 6h-pre-expiry window — must run before they're expired), then
+// ContinuePaidStays (give a lodger the next night they have paid for), then
 // ExpireRoomAccess (flag truly-lapsed grants), then EvictExpiredOccupants
 // (teleport PCs out of lapsed private rooms).
 //
@@ -387,6 +388,9 @@ func RunRoomSweep(ctx context.Context, w *World) {
 				log.Printf("sim/room_sweep: rebook failed: %v", err)
 				// Non-fatal — fall through to expire/evict so a rebook
 				// hiccup doesn't strand lapsed grants un-swept.
+			}
+			if _, err := w.SendContext(ctx, ContinuePaidStays(now)); err != nil && ctx.Err() == nil {
+				log.Printf("sim/room_sweep: continue paid stays failed: %v", err)
 			}
 			if _, err := w.SendContext(ctx, ExpireRoomAccess(now)); err != nil && ctx.Err() == nil {
 				log.Printf("sim/room_sweep: expire failed: %v", err)

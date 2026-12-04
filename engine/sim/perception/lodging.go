@@ -53,16 +53,15 @@ type LodgingView struct {
 	// read: the lodger only "knows" the desk was shut if it was actually there.
 	DeskRememberedShut bool
 
-	// RenewalInFlight is true when the lodger already has a renewal moving to the
-	// keeper of this inn — a still-pending pay_with_item offer, or an accepted
-	// order awaiting hand-over (OrderStateReady). The grant only extends on
-	// delivery, so in the accept→deliver window the expiry-driven renewal cue is
-	// stale-by-construction; render replaces it with a wait-steer so the lodger
-	// doesn't pay a second time. Clears once the order delivers. LLM-81.
+	// RenewalInFlight is true when the lodger has a pay_with_item offer for a room
+	// pending with the keeper of this inn. The grant has not been extended yet, so
+	// the expiry-driven renewal cue is stale; render replaces it with a wait-steer so
+	// the lodger doesn't pay a second time. LLM-81.
 	RenewalInFlight bool
 
 	// RenewalDue is true when the stay is into its final night before checkout
-	// (snapshot clock >= ExpiresAt - lodgingRenewalWindow). While false the lodger
+	// (snapshot clock >= ExpiresAt - lodgingRenewalWindow) and the next night is not
+	// paid for yet. While false the lodger
 	// is settled and the cue must not invite a re-buy — confirm the room and stop;
 	// while true the lodger is steered to renew. Computed at build against
 	// snap.PublishedAt (like TenureLabel) so the rendered cue is deterministic and
@@ -113,6 +112,7 @@ func buildLodgingView(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 	innName := "the inn"
 	rememberedShut := false
 	renewalInFlight := false
+	paidAhead := false
 	atInn := false
 	if s := structureForRoom(snap, best.RoomID); s != nil {
 		innName = innLabel(s) // shared with the recovery-options inn finder
@@ -124,9 +124,12 @@ func buildLodgingView(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 		rememberedShut = businessRememberedShut(snap, actorSnap, s.ID)
 		// LLM-81: defer the renewal cue when a renewal is already moving to this keeper.
 		renewalInFlight = lodgingRenewalInFlight(snap, actorID, keeper)
+		paidAhead = stayPaidAhead(snap, actorID, s.ID)
 		atInn = actorSnap.InsideStructureID == s.ID
 	}
-	renewalDue := !now.Before(best.ExpiresAt.Add(-lodgingRenewalWindow(snap)))
+	// A lodger who has paid for the next night keeps the room at checkout
+	// (sim.ContinuePaidStays): they are settled, with nothing to renew (LLM-1181).
+	renewalDue := !paidAhead && !now.Before(best.ExpiresAt.Add(-lodgingRenewalWindow(snap)))
 	return &LodgingView{
 		InnName:             innName,
 		ExpiresAt:           *best.ExpiresAt,
@@ -558,12 +561,10 @@ func renderLodging(b *strings.Builder, v *LodgingView) {
 		return
 	}
 	b.WriteString("## Your lodging\n")
-	// LLM-81: a renewal is already in flight to the keeper (a pending offer, or an
-	// accepted order awaiting hand-over). The grant only extends on delivery, so the
-	// renewal line below is stale-by-construction in this window and fights the
-	// in-flight order — drop it, the rate hint, and the shortfall cue for a positive
-	// wait-steer, so the lodger bides instead of paying twice. Clears once the order
-	// delivers and the grant extends. Mirrors LLM-64.
+	// LLM-81: a renewal offer is already with the keeper. The renewal line below is
+	// stale in this window and fights that offer — drop it, the rate hint, and the
+	// shortfall cue for a positive wait-steer, so the lodger bides instead of paying
+	// twice. Mirrors LLM-64.
 	if v.RenewalInFlight {
 		fmt.Fprintf(b, "Your renewal at %s is paid and with the keeper — they will bring you the room shortly. Do not pay for it again; wait here for them.\n\n", sanitizeInline(v.InnName))
 		return
@@ -596,15 +597,11 @@ func renderLodging(b *strings.Builder, v *LodgingView) {
 	b.WriteString("\n")
 }
 
-// lodgingRenewalInFlight reports whether `lodger` already has a room renewal at
-// this inn moving — either a still-pending pay_with_item offer to `keeper` for a
-// lodging-capability item, or an accepted-but-undelivered order (OrderStateReady)
-// from `keeper` for one. The lodging grant only extends on delivery, so between
-// accept and deliver the expiry-driven "## Your lodging" cue is stale-by-
-// construction; this is the signal renderLodging uses to defer that cue rather
-// than let a weak model pay twice. Mirrors the LLM-64 buy-cue deferral, but spans
-// the whole accept→deliver window (not just the Pending state, since the duplicate
-// fires after accept). Pure over the snapshot. LLM-81.
+// lodgingRenewalInFlight reports whether `lodger` has a still-pending pay_with_item
+// offer to `keeper` for a lodging-capability item. The expiry-driven "## Your
+// lodging" cue is stale until the keeper answers; this is the signal renderLodging
+// uses to defer it rather than let a weak model pay twice. Once the keeper accepts,
+// stayPaidAhead speaks for the paid night. Pure over the snapshot. LLM-81.
 func lodgingRenewalInFlight(snap *sim.Snapshot, lodger, keeper sim.ActorID) bool {
 	if snap == nil || lodger == "" || keeper == "" {
 		return false
@@ -625,18 +622,41 @@ func lodgingRenewalInFlight(snap *sim.Snapshot, lodger, keeper sim.ActorID) bool
 			return true
 		}
 	}
+	return false
+}
+
+// stayPaidAhead reports whether lodger has paid someone working at inn for a night
+// that continues the stay they have there now.
+func stayPaidAhead(snap *sim.Snapshot, lodger sim.ActorID, inn sim.StructureID) bool {
 	for _, o := range snap.Orders {
-		if o == nil || o.State != sim.OrderStateReady || o.SellerID != keeper {
+		if o == nil || o.BuyerID != lodger || !orderContinuesStay(snap, o) {
 			continue
 		}
-		consumes := o.BuyerID == lodger
-		for _, cid := range o.ConsumerIDs {
-			if cid == lodger {
-				consumes = true
-				break
-			}
+		if seller := snap.Actors[o.SellerID]; seller != nil && seller.WorkStructureID == inn {
+			return true
 		}
-		if consumes && itemGrantsLodging(snap, o.Item) {
+	}
+	return false
+}
+
+// orderContinuesStay reports whether o is a paid night that its buyer gets without a
+// hand-over, because they hold a room at the seller's inn up to that night. It is the
+// snapshot side of sim.ContinuePaidStays, on the same rule (sim.PaidNightContinuesStay).
+func orderContinuesStay(snap *sim.Snapshot, o *sim.Order) bool {
+	if o == nil || o.State != sim.OrderStateReady || !itemGrantsLodging(snap, o.Item) || snap.LocalDateStartsAt.IsZero() {
+		return false
+	}
+	buyer, seller := snap.Actors[o.BuyerID], snap.Actors[o.SellerID]
+	if buyer == nil || seller == nil || seller.WorkStructureID == "" {
+		return false
+	}
+	for _, ra := range buyer.RoomAccess {
+		if !sim.IsActiveLedgerGrant(ra, snap.PublishedAt) {
+			continue
+		}
+		s := structureForRoom(snap, ra.RoomID)
+		if s != nil && s.ID == seller.WorkStructureID &&
+			sim.PaidNightContinuesStay(o, o.BuyerID, checkoutDate(snap, *ra.ExpiresAt), snap.PublishedAt) {
 			return true
 		}
 	}

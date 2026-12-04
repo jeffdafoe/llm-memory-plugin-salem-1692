@@ -16,10 +16,6 @@ You're at your workplace.
 
 It is your working hours and you are at your post — stay and look after your work; you close at 10 at night.
 
-## Upcoming bookings
-- #77: 1 a night's stay for Ezekiel Crane — booked for Fri Jun 26
-These aren't due yet — don't hand them over until the booked day arrives.
-
 ## How you can rest
 For a place you can go to now, call move_to with the destination listed for it.
 - Tavern — rent a room (item nights_stay) for a full night's proper rest, ask the keeper (destination: tavern)
