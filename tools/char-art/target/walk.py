@@ -189,13 +189,26 @@ def man_crop_east():
     return _walk_e(_torso_e(V.MAN_CROP_EAST))
 
 
-# ---- facing south and north: a leg lifts, the arms swing -------------------------
-# Frames 1-2 the viewer's left leg lifts (2 px, then 1) and frames 4-5 the
-# right; the arm on the other side swings forward (its hand 1 px lower) and
-# the arm on the lifting side back (1 px higher).
+# ---- facing south and north: the legs step, the arms swing ----------------------
+# The same step as facing east: frame 0 contact (the viewer's left foot ahead),
+# 1 and 2 the right leg swinging through, 3 contact (right ahead), 4 and 5 the
+# left. The ground is seen from above, so the foot nearer the viewer is lower on
+# the screen: coming, that is the one ahead; going, the one behind.
 
-LIFT = [(0, 0), (2, 0), (1, 0), (0, 0), (0, 2), (0, 1)]       # (left, right) foot raise
-SWING = [(0, 0), (-1, 1), (-1, 1), (0, 0), (1, -1), (1, -1)]   # (left, right) arm: +1 longer
+# (left, right) how far each foot is above the standing ground line, in px.
+STEP = {"south": [(-1, 3), (0, 5), (1, 4), (3, -1), (5, 0), (4, 1)],
+        "north": [(2, 0), (1, 4), (0, 5), (0, 2), (4, 1), (5, 0)]}
+# The foot in the air in each frame: 0 the left, 1 the right, None neither.
+AIR = [None, 1, 1, None, 0, 0]
+# (left, right) how much longer each arm is drawn. The arm opposite the foot
+# ahead swings ahead: coming, it is nearer and longer; going, shorter.
+SWING = {"south": [(-2, 2), (-1, 1), (1, -1), (2, -2), (1, -1), (-1, 1)],
+         "north": [(2, -2), (1, -1), (-1, 1), (-2, 2), (-1, 1), (1, -1)]}
+# How far a skirt's or a cloak's hem swings to the side, a step behind the legs.
+SWAY = [1, -1, -2, -1, 1, 2]
+# (left, right) how far a cloak's hem is kicked up over each leg.
+KICK = {"south": [(0, 1), (0, 3), (0, 2), (1, 0), (3, 0), (2, 0)],
+        "north": [(0, 1), (0, 4), (0, 4), (1, 0), (4, 0), (4, 0)]}
 
 
 def _slice(grid, y0, y1, x0, x1, keep=None):
@@ -237,27 +250,24 @@ def _recolour(rows, idx, cols, src_ch, dst_ch):
 
 
 def _knee(leg, raise_, facing):
-    """Light and shade that move with a lifting leg (rows: breeches 0-4 with
-    the knee band at 4, stockings from 5). Facing the viewer the bent knee
-    comes forward into the light and the shin below it falls back into
-    shade; from behind a crease shows behind the knee and the calf catches
-    the light."""
+    """Light and shade on a leg swinging through (rows: breeches 0-4 with the
+    knee band at 4, stockings from 5). Facing the viewer the bent knee comes
+    forward into the light and the shin below it falls back into shade; from
+    behind a crease shows behind the knee, the calf catches the light and the
+    sole turns up."""
     leg = list(leg)
-    if not raise_:
-        return leg
     if facing == "south":
-        _recolour(leg, 3, (3, 4) if raise_ == 1 else (2, 3, 4, 5), "t", "y")
-        if raise_ == 2:
-            _recolour(leg, 2, (3, 4), "t", "y")
-            _recolour(leg, 6, (3, 4), "x", "z")
-            _recolour(leg, 7, (2, 3, 4, 5), "xz", "v")
-        _recolour(leg, 5, (3, 4), "x", "z")
+        for i in (1, 2, 3):
+            _recolour(leg, i, (2, 3, 4, 5), "tr", "y")
+        for i in range(6, len(leg) - 4):
+            _recolour(leg, i, range(2, 7), "xz", "v")
     else:
         _recolour(leg, 3, (2, 3, 4, 5, 6), "ty", "r")
         _recolour(leg, 5, (2, 3, 4, 5), "xz", "v")
-        if raise_ == 2:
-            _recolour(leg, 7, (3, 4), "x", "z")
-            _recolour(leg, 8, (3, 4), "x", "z")
+        for i in (7, 8):
+            _recolour(leg, i, (3, 4), "x", "z")
+        for i in (-3, -2):
+            _recolour(leg, len(leg) + i, range(9), "f", "d")
     return leg
 
 
@@ -265,7 +275,7 @@ def _walk_front_man(grid, facing="south"):
     frames = []
     for f in range(6):
         bob = BOB[f]
-        g = blank()
+        g = blank() + [["."] * 32]                # the near foot comes a row lower
         # Head, body and seat, without the arms and the legs below the seat.
         for y in range(0, 43):
             row = list(grid[y])
@@ -274,12 +284,14 @@ def _walk_front_man(grid, facing="south"):
                     for x in range(a, b + 1):
                         row[x] = "."
             put(g, y - bob, 0, "".join(row))
-        for (a, b), raise_ in zip(MAN_LEGS, LIFT[f]):
+        for side, ((a, b), raise_) in enumerate(zip(MAN_LEGS, STEP[facing][f])):
             leg = _slice(grid, 43, 63, a, b)
-            leg = _stretch(leg, 21 - raise_ + bob, 10)
-            leg = _knee(leg, raise_, facing)
+            if side == AIR[f]:
+                leg = _knee(leg, raise_, facing)
+                leg.pop(1)                        # the thigh, seen end on
+            leg = _stretch(leg, 21 - raise_ + bob, 9)
             _place(g, leg, 43 - bob, a)
-        for (a, b), swing in zip(MAN_ARMS, SWING[f]):
+        for (a, b), swing in zip(MAN_ARMS, SWING[facing][f]):
             arm = _slice(grid, 22, 38, a, b)
             arm = _stretch(arm, 17 + swing, 8)
             _place(g, arm, 22 - bob, a)
@@ -295,45 +307,69 @@ def man_north():
     return _walk_front_man(V.MAN_NORTH, "north")
 
 
-# The woman: her legs are under the petticoat. The skirt's lower half sways
-# 1 px toward the planted foot, and a lifted foot shows less under the hem.
+# The woman: her legs are under the petticoat. The foot nearer the viewer shows
+# whole below the hem, which rides up over it, and the other hardly at all; the
+# knee ahead presses a light fold into the cloth, and the hem swings.
 ARM_CH = set("1234kSsl")
 WOMAN_ARMS = ((0, 7), (24, 31))
-WOMAN_FEET = ((9, "cdffdc", "cccccc", "uxxu"), (17, "cddfdc", "cccccc", "uxxu"))
-SWAY = [0, 1, 1, 0, -1, -1]
+WOMAN_FEET = (8, 16)
+# A foot by how many rows of it show.
+FOOT = {0: [], 1: [".cddddc."], 2: [".cdffdc.", ".cccccc."], 3: [".cddddc.", "cddffddc", "cccccccc"]}
+SHOWN = {"south": [(3, 1), (2, 0), (2, 1), (1, 3), (0, 2), (1, 2)],
+         "north": [(1, 3), (1, 2), (2, 1), (3, 1), (2, 1), (1, 2)]}
+PRESS = [0, None, 1, 1, None, 0]                 # the side whose knee is in the cloth
+# (left, right) how far the hem rides up over each foot.
+HEM = {"south": [(2, 0), (1, 0), (0, 1), (0, 2), (0, 1), (1, 0)],
+       "north": [(0, 2), (0, 2), (0, 1), (2, 0), (2, 0), (1, 0)]}
 
 
-def _walk_front_woman(grid):
+def _hem(grid, lifts, sway):
+    """The skirt with its lowest rows raised over each foot, the edges of the
+    raised part a row lower. The skirt is moved by sway afterwards."""
+    g = [list(r) for r in grid]
+    for foot, up in zip(WOMAN_FEET, lifts):
+        x0 = foot - sway
+        for x in range(x0, x0 + 8):
+            k = up - (1 if x in (x0, x0 + 7) else 0)
+            if k > 0:
+                col = [g[y][x] for y in range(64)]
+                for y in range(57, 62):
+                    g[y][x] = col[y + k] if y + k <= 61 else "."
+    return ["".join(r) for r in g]
+
+
+def _walk_front_woman(grid, facing="south"):
     frames = []
     for f in range(6):
         bob = BOB[f]
-        g = blank()
+        g = blank() + [["."] * 32]
         # Feet first: the skirt is drawn over them.
-        for (x, top, sole, ankle), raise_ in zip(WOMAN_FEET, LIFT[f]):
-            if raise_ == 0:
-                put(g, 62, x, top)
-                put(g, 63, x, sole)
-                if bob:
-                    put(g, 61, x + 1, ankle)
-            elif raise_ == 1:
-                put(g, 61, x, top)
-                put(g, 62, x, sole)
-            else:
-                put(g, 61, x, sole)
+        for x, shown, up in zip(WOMAN_FEET, SHOWN[facing][f], HEM[facing][f]):
+            rows = FOOT[shown]
+            if shown:
+                above = bob + up
+                # All shoe: a bare ankle would show the ground through it.
+                rows = ["cddddddc" if up else ".cddddc."] * above + rows
+                _place(g, rows, 62 - above, x)
+        skirt = _hem(grid, HEM[facing][f], SWAY[f])
         for y in range(0, 62):
-            row = list(grid[y])
+            row = list(skirt[y])
             if 22 <= y <= 37:
                 for a, b in WOMAN_ARMS:
                     for x in range(a, b + 1):
                         if row[x] in ARM_CH:
                             row[x] = "."
+            if facing == "south" and PRESS[f] is not None and 47 <= y <= 55:
+                for x in ((11, 12) if PRESS[f] == 0 else (18, 19)):
+                    row[x] = {"2": "4", "3": "4", "I": "J", "G": "I"}.get(row[x], row[x])
             s = "".join(row)
-            if y >= 52 and SWAY[f]:
-                s = ("." + s[:-1]) if SWAY[f] > 0 else (s[1:] + ".")
+            by = 0 if y < 46 else SWAY[f] if abs(SWAY[f]) < 2 or y >= 53 else SWAY[f] // abs(SWAY[f])
+            if by:
+                s = ("." * by + s[:-by]) if by > 0 else (s[-by:] + "." * -by)
             put(g, y - bob, 0, s)
-        for (a, b), swing in zip(WOMAN_ARMS, SWING[f]):
+        for (a, b), swing in zip(WOMAN_ARMS, SWING[facing][f]):
             arm = _slice(grid, 22, 37, a, b, keep=ARM_CH)
-            arm = _stretch(arm, 16 + swing, 9)
+            arm = _stretch(arm, 16 + max(-1, swing), 9)
             _place(g, arm, 22 - bob, a)
         frames.append(["".join(r) for r in g])
     return frames
@@ -344,7 +380,7 @@ def woman_south():
 
 
 def woman_north():
-    return _walk_front_woman(V.WOMAN_NORTH)
+    return _walk_front_woman(V.WOMAN_NORTH, "north")
 
 
 # ---- the woman facing east --------------------------------------------------------

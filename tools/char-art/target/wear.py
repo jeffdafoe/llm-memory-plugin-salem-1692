@@ -368,9 +368,10 @@ def cape(facing, ramp="wool"):
     return f
 
 
-def cloak(facing, ramp="wool", sway=0):
+def cloak(facing, ramp="wool", sway=0, kick=(0, 0)):
     """A long cloak over the shoulders and arms, open down the front; its hem
-    is curved and sways as the skirt's does."""
+    is curved, sways as the skirt's does, and is kicked up over a lifted leg
+    (left, right), in px."""
     y0, y1 = 21, 59
     if facing == "east":
         m = set()
@@ -388,8 +389,10 @@ def cloak(facing, ramp="wool", sway=0):
         i = y - y0
         h = half[i] if i < 3 else 15.5 - (1 if 8 < i < 16 else 0) + (1 if i > 28 else 0)
         for x in range(math.ceil(15.5 - h), math.floor(15.5 + h) + 1):
-            if y <= y1 - round(2.6 * (abs(x - 15.5) / 16) ** 3) - (1 if (x // 4) % 2 == 0 else 0):
-                m.add((x + (sway if y > 48 else 0), y))
+            up = max(round(k * max(0, 1 - max(0, abs(x - at) - 3) / 5)) for k, at in zip(kick, (11, 20)))
+            if y <= y1 - round(2.6 * (abs(x - 15.5) / 16) ** 3) - (1 if (x // 4) % 2 == 0 else 0) - up:
+                by = 0 if y < 44 else sway if abs(sway) < 2 or y > 55 else sway // abs(sway)
+                m.add((x + by, y))
     if facing == "south":
         m = {(x, y) for x, y in m if y < 24 or abs(x - 15.5) > 3 + (y - 24) * 0.11}
         f = wool(m, ramp, [(4, -0.03, 28), (9, -0.06, 25), (22, 0.06, 25), (27, 0.03, 28)], y0)
