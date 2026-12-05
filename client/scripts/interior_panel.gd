@@ -549,6 +549,8 @@ func open(sid: String, in_room := "") -> void:
         world.pay_resolved.connect(on_pay_resolved)
     if world != null and world.has_signal("npc_meal_started") and not world.npc_meal_started.is_connected(_on_meal_started):
         world.npc_meal_started.connect(_on_meal_started)
+    if world != null and world.has_signal("world_ready") and not world.world_ready.is_connected(_on_world_ready):
+        world.world_ready.connect(_on_world_ready)
     if world != null and world.has_signal("npc_meal_ended") and not world.npc_meal_ended.is_connected(_on_meal_ended):
         world.npc_meal_ended.connect(_on_meal_ended)
     var was_open := visible
@@ -2919,6 +2921,14 @@ func _clear_arrived(dish: Node2D) -> void:
     dish.set_meta("tween", t)
 
 
+## The village was loaded again under an open window (a reconnect): everyone was
+## taken away and put back, and their dishes cleared with them.
+func _on_world_ready() -> void:
+    if visible and not is_stall():
+        refresh()
+        _lay_running_meals()
+
+
 ## Lay the dish of every running meal (world.meals) at the table of whoever
 ## is seated eating it — the window opened partway through.
 func _lay_running_meals() -> void:
@@ -2929,6 +2939,8 @@ func _lay_running_meals() -> void:
         var spot: Dictionary = _spot_of.get(id, {})
         var item: String = world.meal_of(id, structure_id)
         if not spot.has("serve") or not StallScenes.GOODS.has(item):
+            continue
+        if _dishes().any(func(d): return str(d.get_meta("buyer")) == id and str(d.get_meta("item")) == item):
             continue
         var dish := _handoff_good(item, 1, _spot_point(spot["serve"]))
         if dish != null:

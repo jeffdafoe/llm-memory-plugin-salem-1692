@@ -114,6 +114,11 @@ type pcMeResponse struct {
 	// non-stale dwell credit right now, so the HUD pulse engages immediately on
 	// bootstrap rather than waiting for client-side decrease detection.
 	DwellingAttributes []string `json:"dwelling_attributes,omitempty"`
+
+	// SleepingUntil is when the PC wakes at the latest (pc_sleep_started's
+	// wake_at, RFC3339), so a client that connects during the sleep shows it.
+	// Omitted when awake.
+	SleepingUntil string `json:"sleeping_until,omitempty"`
 	// SpriteID is nil until the player picks one — the client uses the nil
 	// state to open the sprite picker on first login. Sprite inlines the
 	// resolved catalog row (same shape as AgentDTO.Sprite) so a fresh client
@@ -317,6 +322,9 @@ func (s *Server) handlePCMe(w http.ResponseWriter, r *http.Request) {
 		resp.NeedThresholds = th
 	}
 	resp.DwellingAttributes = pcDwellingAttributes(pc, snap.PublishedAt)
+	if !pc.SleepingUntil.IsZero() {
+		resp.SleepingUntil = pc.SleepingUntil.UTC().Format(time.RFC3339)
+	}
 
 	if pc.SpriteID != "" {
 		id := string(pc.SpriteID)

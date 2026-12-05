@@ -2795,6 +2795,13 @@ func _test_tavern_reopen_lays_a_running_meal() -> void:
         _check("the stew, in front of the guest", [str(dish.get_meta("buyer")), str(dish.get_meta("item")), dish.position], ["guest", "stew", _panel._cell_at(table)])
         _world.apply_npc_meal_started({"id": "guest", "item": "porridge", "structure_id": _sid, "credits": 1})
         _check("porridge in place of the stew: the stew is cleared", dish.has_meta("clearing"), true)
+    # Loaded again under the open window (LLM-1201): one dish, not two.
+    _world.meals = {"guest": {"item": "stew", "structure_id": _sid, "left": 1}}
+    for dish in _panel._dishes():
+        _panel._clear_dish(dish)
+    _world.world_ready.emit()
+    _world.world_ready.emit()
+    _check("a reconnect lays the running meal again, once", _panel._dishes().map(func(d): return str(d.get_meta("item"))), ["stew"])
     _world.meals = {"guest": {"item": "stew", "structure_id": "another-place", "left": 1}}
     _panel.open(_sid)
     _check("a meal somewhere else: no dish here", _panel._dishes().size(), 0)

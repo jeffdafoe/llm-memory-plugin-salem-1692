@@ -3106,7 +3106,11 @@ func snapshotActor(a *Actor, atTick uint64, degeneracyEnabled bool) *ActorSnapsh
 	var moveDestStructureID StructureID
 	var moveDestObjectID VillageObjectID
 	var moveDestPos TilePos
+	var walkPath []GridPoint
+	var walkAttemptID MovementAttemptID
 	if a.MoveIntent != nil {
+		walkPath = a.MoveIntent.Path
+		walkAttemptID = a.MoveIntent.AttemptID
 		d := a.MoveIntent.Destination
 		moveDestKind = d.Kind
 		if d.StructureID != nil {
@@ -3125,6 +3129,10 @@ func snapshotActor(a *Actor, atTick uint64, degeneracyEnabled bool) *ActorSnapsh
 	if a.LastPCSeenAt != nil {
 		t := *a.LastPCSeenAt
 		lastPCSeenAt = &t
+	}
+	var sleepingUntil time.Time
+	if a.SleepingUntil != nil {
+		sleepingUntil = *a.SleepingUntil
 	}
 	// In-flight production cycle (LLM-319): mirror the scalar view perception
 	// renders from. Item == "" means idle (no activity).
@@ -3161,6 +3169,9 @@ func snapshotActor(a *Actor, atTick uint64, degeneracyEnabled bool) *ActorSnapsh
 		MoveDestStructureID:        moveDestStructureID,
 		MoveDestObjectID:           moveDestObjectID,
 		MoveDestPos:                moveDestPos,
+		WalkPath:                   walkPath,
+		WalkAttemptID:              walkAttemptID,
+		SleepingUntil:              sleepingUntil,
 		AttributeSlugs:             attributeSlugs,
 		HomeStructureID:            a.HomeStructureID,
 		WorkStructureID:            a.WorkStructureID,

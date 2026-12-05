@@ -290,6 +290,7 @@ func MoveActor(actorID ActorID, dest MoveDestination, leaveHuddleFirst bool, now
 			actor.MoveIntent = &MoveIntent{
 				Destination:   cloneMoveDestination(dest),
 				AttemptID:     attemptID,
+				Path:          path,
 				BestRemaining: -1, // unset — first tick stamps the real distance
 			}
 			// A waterfowl's slow-walk beat re-arms per accepted movement
