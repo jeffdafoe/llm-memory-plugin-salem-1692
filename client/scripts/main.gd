@@ -1006,6 +1006,13 @@ func _on_edit_toggled(active: bool) -> void:
 
 func _on_logout() -> void:
     if await Auth.logout():
+        # The web build starts over from a fresh page (LLM-1221). A login on
+        # this page would find the last player's village and PC still loaded:
+        # load_objects() would skip, world_ready would never fire again, and
+        # the curtain would stay up for good.
+        if OS.has_feature("web"):
+            JavaScriptBridge.eval("window.location.reload()")
+            return
         _show_login_screen("")
     else:
         Toast.notice("Could not log out. Try again.")
