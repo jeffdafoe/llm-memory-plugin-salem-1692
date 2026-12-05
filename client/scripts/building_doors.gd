@@ -53,10 +53,18 @@ static func door_of(asset_id: String) -> Dictionary:
     return DOORS.get(asset_id, {})
 
 
-## A building was placed: keep it if it has a door.
+## A building was placed: keep it if it has a door. A new node under an id
+## already kept (a resync, a redraw from scratch) starts shut: the old one's
+## swing and hold go with it, as does the id if the new one has no door.
 func placed(node: Node2D) -> void:
-    if not door_of(str(node.get_meta("asset_id", ""))).is_empty():
-        _buildings[str(node.get_meta("object_id", ""))] = node
+    var sid := str(node.get_meta("object_id", ""))
+    if _buildings.get(sid) != node:
+        _swing.erase(sid)
+        _hold.erase(sid)
+    if door_of(str(node.get_meta("asset_id", ""))).is_empty():
+        _buildings.erase(sid)
+    else:
+        _buildings[sid] = node
 
 
 ## Someone went in or came out of `sid` ("" or a building with no door: no-op).

@@ -75,7 +75,7 @@ PEAK = 40.0         # the ridge over the eaves: a steep roof
 DOOR = (69.5, 79.5, 38.0)          # u, u, its head: toward the east end, where the common room has it (LLM-1225)
 XG = (2.0, 34.0, 30.0)             # the cross gable's u, u, and its rise
 CHIMNEY = (55.0, 68.0)             # u, u
-SIGN_POST = (110.0, -8.0)          # u, v: off the near (east) corner, in the square
+SIGN_POST = (114.0, -8.0)          # u, v: off the near (east) corner, in the square, clear of the doorway
 
 
 def gp(u, v, h=0.0):
@@ -477,7 +477,7 @@ def open_door(d, rnd, lit, angle):
         for k in range(6):
             a, b = 4.0 + (top - 4.0) * k / 6, 4.0 + (top - 4.0) * (k + 1) / 6
             quad(d, f, u0, u1, a, b, B.ramp(LIT, 0.72 - 0.11 * k))
-        quad(d, f, u0, u1, 4.0, 7.0, B.ramp(WARM, 0.75))
+        quad(d, f, u0, u1, 4.0, 7.0, B.ramp(WARM, 0.5))
     else:
         # By day: the dim room, and the daylight the doorway lets in lying on
         # the floorboards just inside, so the door reads as open.
@@ -493,7 +493,9 @@ def open_door(d, rnd, lit, angle):
     def at(t, h):
         """A point t of the way across the leaf from its hinge, at height h."""
         return gp(u0 + t * wide * math.cos(turn), t * wide * math.sin(turn), h)
-    shade = 0.5 - 0.3 * math.sin(turn)
+    # Lit by the street on its outer face as it turns: lighter than the dark
+    # room behind it, so it reads as a leaf, not a slab across the doorway.
+    shade = 0.66 - 0.22 * math.sin(turn)
     cuts = [0.0, 0.27, 0.52, 0.77, 1.0]
     for k in range(4):
         a, b = cuts[k] + 0.02, cuts[k + 1] - 0.02
@@ -503,11 +505,20 @@ def open_door(d, rnd, lit, angle):
     for h in (11.0, 31.0):        # the strap hinges, along the leaf from the jamb
         ld.line(sc([at(0.0, h), at(0.7, h + 0.3)]), fill=B.ramp(IRON, 0.25), width=width(1.1))
     # Its free edge catches the light from the room (lit) or the street.
-    ld.line(sc([at(1.0, 4.5), at(1.0, top - 0.4)]), fill=B.ramp(WARM, 0.8) if lit else B.ramp(OAK, 0.62), width=width(0.5))
+    ld.line(sc([at(1.0, 4.5), at(1.0, top - 0.4)]), fill=B.ramp(WARM, 0.8) if lit else B.ramp(BARREL, 0.85), width=width(0.7))
+    # The hinge edge, dark against the jamb: the pivot holds still.
+    ld.line(sc([at(0.0, 4.5), at(0.0, top - 0.4)]), fill=B.ramp(OAK, 0.0), width=width(0.5))
     mask = Image.new("L", img.size, 0)
     ImageDraw.Draw(mask).polygon(sc(way), fill=255)
     leaf.putalpha(ImageChops.multiply(leaf.getchannel("A"), mask))
     img.alpha_composite(leaf)
+    if lit:
+        # Firelight out through the doorway: the far jamb's edge, and a
+        # spill on the step that fades from the sill.
+        d.line(sc([f(u1 + 0.3, 5.0), f(u1 + 0.3, top - 3.0)]), fill=B.ramp(WARM, 0.62), width=width(0.5))
+        s0, s1 = gp(u0 + 1.0, -0.4, 0.7), gp(u1 - 0.6, -0.4, 0.7)
+        s2, s3 = gp(u1 - 2.2, -3.4, 0.7), gp(u0 + 2.4, -3.4, 0.7)
+        d.polygon(sc([s0, s1, s2, s3]), fill=B.ramp(WARM, 0.55))
 
 
 def door(d, rnd, lit=False, angle=0):
@@ -975,7 +986,9 @@ def build_sheet():
 # The door standing open (LLM-1225): degrees in each step of its swing, inward
 # on its west hinges. The client (building_doors.gd) draws the step over the
 # Tavern's picture while someone comes or goes.
-DOOR_ANGLES = (35, 70, 100)
+# Late steps: the leaf fills the doorway until it is nearly square to the
+# wall, so the steps are wide ones, each narrower than the last.
+DOOR_ANGLES = (70, 100, 122)
 DOOR_ART = os.path.join(B.ROOT, "client", "scripts", "building_doors.gd")
 
 

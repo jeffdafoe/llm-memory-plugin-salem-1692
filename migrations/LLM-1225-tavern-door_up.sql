@@ -12,7 +12,10 @@
 --     (-8, 52);
 --   * the Tavern placement's visitors' pin, (-4, 1) -> (-1, 2), in the square
 --     south-west of the new door, clear of the door's corridor (1, 2);
---   * the torch, off that pin: (1488, 720) -> (1424, 720).
+--   * the torch, off that pin: (1488, 720) -> (1424, 720);
+--   * the lit state's light, a pair 40 px each side of (-30, -40) (was 50
+--     each side of (-20, -40)): one at the relocated lantern by the door,
+--     one at the taproom's windows.
 -- The pin and the torch move only from where LLM-1224 left them (a rerun
 -- finds them moved already); a pin set to anything else fails the migration,
 -- and a torch moved since is left where it is.
@@ -22,7 +25,7 @@
 
 BEGIN;
 
-LOCK TABLE asset, asset_slot, village_object IN SHARE ROW EXCLUSIVE MODE;
+LOCK TABLE asset, asset_state, asset_state_light, asset_slot, village_object IN SHARE ROW EXCLUSIVE MODE;
 
 DO $$
 DECLARE
@@ -35,6 +38,8 @@ BEGIN
     END IF;
     UPDATE asset SET door_offset_x = 1, door_offset_y = 1 WHERE id = tavern_art;
     UPDATE asset_slot SET offset_x = -8, offset_y = 52 WHERE asset_id = tavern_art AND slot_name = 'debris';
+    UPDATE asset_state_light l SET offset_x = -30, offset_y = -40, pair_offset_x = 40
+      FROM asset_state s WHERE s.id = l.state_id AND s.asset_id = tavern_art AND s.state = 'lit';
 
     IF EXISTS (SELECT 1 FROM village_object WHERE id = tavern AND asset_id = tavern_art) THEN
         IF EXISTS (SELECT 1 FROM village_object WHERE id = tavern
@@ -52,6 +57,10 @@ BEGIN
     END IF;
     IF (SELECT count(*) FROM asset_slot WHERE asset_id = tavern_art AND slot_name = 'debris' AND offset_x = -8 AND offset_y = 52) <> 1 THEN
         RAISE EXCEPTION 'LLM-1225: the Tavern has no debris slot at (-8, 52)';
+    END IF;
+    IF (SELECT count(*) FROM asset_state_light l JOIN asset_state s ON s.id = l.state_id
+         WHERE s.asset_id = tavern_art AND s.state = 'lit' AND l.offset_x = -30 AND l.offset_y = -40 AND l.pair_offset_x = 40) <> 1 THEN
+        RAISE EXCEPTION 'LLM-1225: the Tavern''s lit light is not the pair at (-30, -40)';
     END IF;
 END $$;
 

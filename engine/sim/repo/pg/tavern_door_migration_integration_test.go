@@ -87,6 +87,33 @@ func TestTavernDoorMigration_Integration(t *testing.T) {
 		t.Errorf("down: %+v, want %+v", got, before)
 	}
 
+	// A pin edited since is kept on the way down; the torch still goes back.
+	run(up, "up")
+	exec(`UPDATE village_object SET loiter_offset_x = 0, loiter_offset_y = 3 WHERE id = $1`, tavern)
+	run(down, "down with the pin edited")
+	if got := read3(); got.pinX != 0 || got.pinY != 3 || got.torchX != 1488 || got.torchY != 720 {
+		t.Errorf("down with the pin edited: pin (%d, %d), torch (%v, %v); want the pin kept at (0, 3) and the torch back at (1488, 720)", got.pinX, got.pinY, got.torchX, got.torchY)
+	}
+	exec(`UPDATE village_object SET loiter_offset_x = -4, loiter_offset_y = 1 WHERE id = $1`, tavern)
+
+	// The lit light moves with the lantern, and back.
+	light := func() (x, y, pair int) {
+		t.Helper()
+		if err := f.Pool.QueryRow(ctx, `SELECT l.offset_x, l.offset_y, l.pair_offset_x FROM asset_state_light l JOIN asset_state s ON s.id = l.state_id
+		                                 WHERE s.asset_id = $1 AND s.state = 'lit'`, tavernArt).Scan(&x, &y, &pair); err != nil {
+			t.Fatalf("read the light: %v", err)
+		}
+		return
+	}
+	run(up, "up")
+	if x, y, pair := light(); x != -30 || y != -40 || pair != 40 {
+		t.Errorf("up: light (%d, %d) pair %d, want (-30, -40) pair 40", x, y, pair)
+	}
+	run(down, "down")
+	if x, y, pair := light(); x != -20 || y != -40 || pair != 50 {
+		t.Errorf("down: light (%d, %d) pair %d, want (-20, -40) pair 50", x, y, pair)
+	}
+
 	// A torch moved elsewhere since is left there, both ways.
 	exec(`UPDATE village_object SET x = 1300, y = 800 WHERE id = $1`, torch)
 	run(up, "up with the torch moved")

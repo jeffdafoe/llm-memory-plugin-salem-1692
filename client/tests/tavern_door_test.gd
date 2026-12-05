@@ -12,7 +12,13 @@ extends SceneTree
 ##   - someone going in or coming out (an inside change) holds it open a moment,
 ##     then it shuts;
 ##   - the door shows the day look or the lit one with the building, and stays
-##     over the picture when the building is drawn anew.
+##     over the picture when the building is drawn anew;
+##   - driven through the engine frames and world._process (npc_walking, the
+##     walk tick, npc_arrived, the inside change), a villager walking in opens
+##     it as they come, it stays open through their going in, and shuts; the
+##     same coming out;
+##   - a Tavern placed anew under the same id while its door stands open
+##     starts shut.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/tavern_door_test.gd
@@ -23,6 +29,8 @@ const TESTS := [
     "_test_walk_in_opens_it",
     "_test_going_in_holds_it_open",
     "_test_lit_look_and_redraw",
+    "_test_walk_in_and_out_through_the_handlers",
+    "_test_a_replacement_starts_shut",
 ]
 
 ## Loaded when the run starts: the script uses the Catalog autoload, which a
@@ -222,5 +230,106 @@ func _test_lit_look_and_redraw() -> void:
     _check("redrawn: the door over the new picture", tavern.get_children().find(holder) > tavern.get_children().find(pictures[0]), true)
     var art: Sprite2D = holder.get_child(0)
     _check("lit: the lit look", int(art.region_rect.position.y), int(Doors.TAVERN_DOOR_FRAME.y))
+    _free(world, events)
+    _done()
+
+
+const STEP := 1.0 / 30.0
+## The door tile, and three tiles south of it, as tile coordinates (unpadded).
+const DOOR_T := Vector2i(48, 21)
+
+
+func _padded(tile: Vector2i) -> Dictionary:
+    var api: Node = root.get_node("VillageApi")
+    return {"x": api.pad_x + tile.x, "y": api.pad_y + tile.y}
+
+
+## A villager the way the walk code expects one: a sprite to animate.
+func _villager(world, at: Vector2) -> Node2D:
+    var v := Node2D.new()
+    v.position = at
+    v.set_meta("facing", "north")
+    v.set_meta("inside", false)
+    v.set_meta("inside_structure_id", "")
+    var sprite := AnimatedSprite2D.new()
+    sprite.name = "CharacterSprite"
+    sprite.sprite_frames = SpriteFrames.new()
+    v.add_child(sprite)
+    world.objects_node.add_child(v)
+    world.placed_npcs["v"] = v
+    return v
+
+
+## Let `seconds` pass through world._process; whether the door was ever shown,
+## and whether it is at the end.
+func _pass(world, tavern: Node2D, seconds: float) -> Dictionary:
+    var ever := false
+    for _i in range(int(round(seconds / STEP))):
+        world._walk_clock_override_s += STEP
+        world._process(STEP)
+        ever = ever or _shown(tavern)
+    return {"ever": ever, "now": _shown(tavern)}
+
+
+func _test_walk_in_and_out_through_the_handlers() -> void:
+    var parts := _setup()
+    var world = parts[0]
+    var events = parts[1]
+    var tavern: Node2D = parts[2]
+    world._walk_clock_override_s = 1000.0
+    var api: Node = root.get_node("VillageApi")
+    var start := DOOR_T + Vector2i(0, 3)
+    var v := _villager(world, api.tile_to_world(api.pad_x + start.x, api.pad_y + start.y))
+    # In: npc_walking up to the door tile.
+    var path := []
+    for k in range(3, -1, -1):
+        path.append(_padded(DOOR_T + Vector2i(0, k)))
+    events._on_npc_walking({"id": "v", "path": path, "attempt_id": 1})
+    v.get_meta("walking")["started_at_s"] = world._walk_clock_override_s
+    var first := _pass(world, tavern, 0.2)
+    _check("walking in, three tiles off: shut", first["ever"], false)
+    var coming := _pass(world, tavern, 4.0)
+    _check("walking in: the door opened as they came", coming["ever"], true)
+    # Arrived: npc_arrived, then the engine puts them inside (hidden).
+    events._on_npc_arrived(_padded(DOOR_T).merged({"id": "v", "structure_id": "tavern", "attempt_id": 1}))
+    world.apply_npc_inside_change(_padded(DOOR_T).merged({"id": "v", "inside": true, "inside_structure_id": "tavern"}))
+    var handoff := _pass(world, tavern, 0.3)
+    _check("going in: still open through the handoff", handoff["now"], true)
+    var after := _pass(world, tavern, 3.0)
+    _check("in: shut behind them", after["now"], false)
+    # Out: the engine puts them outside on the door tile, then they walk off.
+    world.apply_npc_inside_change(_padded(DOOR_T).merged({"id": "v", "inside": false, "inside_structure_id": ""}))
+    var out_path := []
+    for k in range(0, 4):
+        out_path.append(_padded(DOOR_T + Vector2i(0, k)))
+    events._on_npc_walking({"id": "v", "path": out_path, "attempt_id": 2})
+    v.get_meta("walking")["started_at_s"] = world._walk_clock_override_s
+    var leaving := _pass(world, tavern, 0.3)
+    _check("coming out: the door opens", leaving["now"], true)
+    var gone := _pass(world, tavern, 5.0)
+    _check("out and away: shut", gone["now"], false)
+    world.placed_npcs.erase("v")
+    v.free()
+    _free(world, events)
+    _done()
+
+
+func _test_a_replacement_starts_shut() -> void:
+    var parts := _setup()
+    var world = parts[0]
+    var events = parts[1]
+    var old: Node2D = parts[2]
+    world.building_doors.passed("tavern")
+    world.building_doors.tick(1.0)
+    _check("the old Tavern's door stands open", _shown(old), true)
+    # A resync places it anew under the same id, the old node not yet freed.
+    world._place_object({"id": "tavern", "asset_id": TAVERN, "x": AT.x, "y": AT.y, "current_state": "default",
+        "tags": ["business", "lodging", "tavern", "hearth"]})
+    var fresh: Node2D = world.placed_objects["tavern"]
+    _check("a new node", fresh != old, true)
+    world.building_doors.tick(0.1)
+    _check("the new Tavern's door starts shut", _shown(fresh), false)
+    _check("no swing carried over", world.building_doors.swing_of("tavern"), 0.0)
+    old.queue_free()
     _free(world, events)
     _done()
