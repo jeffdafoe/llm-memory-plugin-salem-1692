@@ -15,6 +15,9 @@ const SLEEP_FADE_SECONDS := 1.5
 ## Set by main.gd: the world, and whether the player's character is asleep.
 var world: Node2D = null
 var asleep := false
+## Set by main.gd: whether the room window shows the fiddler still walking up to
+## play (LLM-1222). The engine starts the music as he comes in.
+var fiddler_on_the_way := func() -> bool: return false
 
 
 func _process(_delta: float) -> void:
@@ -38,7 +41,11 @@ func levels(me: Node2D) -> Vector2:
     if bool(me.get_meta("inside", false)):
         if str(me.get_meta("inside_structure_id", "")) != world.music_at:
             return Vector2.ZERO
-        return Vector2(1.0, 0.0) if str(me.get_meta("room", "")) == "" else Vector2(0.0, UPSTAIRS)
+        if str(me.get_meta("room", "")) != "":
+            return Vector2(0.0, UPSTAIRS)
+        # In the room the tune starts when he is at his place to play, not as he
+        # walks in; outside nobody sees him walk.
+        return Vector2.ZERO if fiddler_on_the_way.call() else Vector2(1.0, 0.0)
     var tiles := me.global_position.distance_to(_door(house)) / TILE_PX
     return Vector2(0.0, db_to_linear(Sound.distance_db(tiles, REACH_TILES)))
 

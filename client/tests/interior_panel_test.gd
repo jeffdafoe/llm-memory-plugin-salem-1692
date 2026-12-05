@@ -103,6 +103,7 @@ const TESTS := [
     "_test_tavern_drink_at_the_bar",
     "_test_tavern_eating",
     "_test_tavern_dancing",
+    "_test_fiddler_on_the_way",
     "_test_seats_at_their_stations",
     "_test_back_to_us_at_the_long_table",
     "_test_tavern_pack_guest_drinks_from_the_bar",
@@ -4410,6 +4411,27 @@ func _test_tavern_drink_at_the_bar() -> void:
     var empty := StallScenes.cell_rect(2 * StallScenes.goods_index("ale_empty"))
     _check("done: they stand, facing the bar", _anim(guest), &"east_idle")
     _check("the empty on the bar for the keeper", [good.visible, good.has_meta("clearing"), (good.get_child(0).texture as AtlasTexture).region], [true, true, empty])
+    _panel.close()
+    _done()
+
+
+## LLM-1222: the room's music waits while its fiddler is drawn walking in.
+func _test_fiddler_on_the_way() -> void:
+    _tavern_with_guest(0, true, _salem())
+    _world.music_at = _sid
+    _world.music_by = "guest"
+    var guest: Node2D = _panel._holder("guest")
+    guest.remove_meta("entering")
+    _check("at their place", _panel.fiddler_on_the_way(), false)
+    guest.set_meta("walking", create_tween())
+    _check("walking", _panel.fiddler_on_the_way(), true)
+    (guest.get_meta("walking") as Tween).kill()
+    guest.remove_meta("walking")
+    _world.music_by = "keeper"
+    guest.set_meta("entering", true)
+    _check("someone else walking in", _panel.fiddler_on_the_way(), false)
+    _world.music_by = ""
+    _world.music_at = ""
     _panel.close()
     _done()
 
