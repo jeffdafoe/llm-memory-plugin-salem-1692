@@ -553,11 +553,13 @@ def felt_hat(room, cx, y):
     room.rect(cx - 2.7, y + 2.8, cx + 2.7, y + 3.6, ramp(C.SOOT, 0.3))
 
 
-def coin_hat(room, cx, foot):
+def coin_hat(room, x, y, w, h, rnd):
     """The fiddler's felt hat stood on its crown on the floor: the tall crown
     with its red band below, the soft brim turned up round the opening, and
-    the coins dropped in it."""
-    room.shadow(cx - 4.5, foot - 1.6, cx + 7.0, foot + 1.6, 200)
+    the coins dropped in it. A piece of its own: it is out only while somebody
+    plays."""
+    cx, foot = x + 8, y + 12
+    room.ellipse(cx - 3.4, foot - 0.9, cx + 4.8, foot + 0.9, ramp(C.OAK, 0.2))
     rim = foot - 8.6
     for k in range(34):
         f = k / 34
@@ -636,7 +638,6 @@ def common_room(seed=1692):
     C.wall_foot(room, X + STAIR_W, w, wall)
     stage(room, 33, 24, wall, rnd)
     wash(room, "ellipse", (2, wall - 6, 46, wall + 16), C.FIRE[4], 34, 4)
-    coin_hat(room, 29, 85)
     # The doorstep: a worn stone slab where the door opens below.
     room.rect(X + 54, 105, X + 74, h, ramp(C.STONE, 0.15))
     room.rect(X + 54.5, 105.5, X + 73.5, h, ramp(C.STONE, 0.58))
@@ -1401,6 +1402,7 @@ ROOMS = {
             ((WING + 22, 72, 28, 32, 96), _paint(round_table)),
             ((50, 74, 100, 26, 101), _paint(long_table)),
             ((44, 17, 13, 27, 1), _paint(fiddle)),
+            ((21, 73, 16, 15, 85), _paint(coin_hat)),
         ],
         "covers": {},
         "anims": [FIRE],

@@ -88,6 +88,9 @@ const DRAG_START := 6.0
 ## Art px one wheel notch pans.
 const WHEEL_STEP := 16.0
 const REFRESH_SECONDS := 0.5
+## How long the fiddler plays to one side of the room before turning (LLM-1205).
+## The stage is in its corner, so they only face it ahead or beside them.
+const FIDDLE_TURN := Vector2(8.0, 18.0)
 ## The dimming world.gd gives a resting villager.
 const RESTING_DIM := Color(0.58, 0.62, 0.75, 1.0)
 ## Room pixels per world pixel: a room is drawn at one 16 px art tile per
@@ -335,6 +338,8 @@ var _spot_of: Dictionary = {}
 ## A stall's hands' spots beside the keeper, sticky like _assigned.
 var _assigned_hands: Dictionary = {}
 var _signature := ""
+var _fiddle_facing := "south"
+var _fiddle_left := FIDDLE_TURN.x
 var _refresh_left := 0.0
 var _hits: Array = []
 var _fetching: Dictionary = {}
@@ -716,6 +721,7 @@ func _process(delta: float) -> void:
     if not is_stall():
         _carry_follow()
         _eat()
+        _turn_fiddler(delta)
         _chores(delta)
     if is_stall():
         _wares_left -= delta
@@ -904,11 +910,43 @@ func _in_bed(c: Node2D) -> bool:
 ## to either redraws the room.
 func _entry(id: String, spot: Dictionary) -> Dictionary:
     var c: Node2D = world.placed_npcs[id]
-    var look := "%d|%s" % [hash(JSON.stringify(c.get_meta("sprite_data", {}))), str(c.get_meta("dormant", ""))]
+    # The fiddler faces the room and plays (LLM-1205).
+    if id == world.music_by and structure_id == world.music_at:
+        spot = spot.merged({"facing": "south", "pose": "fiddle"}, true)
+    var look := "%d|%s|%s" % [hash(JSON.stringify(c.get_meta("sprite_data", {}))), str(c.get_meta("dormant", "")), str(spot.get("pose", ""))]
     return {"id": id, "spot": spot, "look": look, "walk": int(c.get_meta("room_walk", 0))}
 
 
+func _turn_fiddler(delta: float) -> void:
+    var holder := _holder(world.music_by) if world != null and world.music_at == structure_id else null
+    if holder == null:
+        return
+    var spr := holder.get_child(0) as AnimatedSprite2D
+    if spr == null or not String(spr.animation).ends_with("_fiddle"):
+        return
+    _fiddle_left -= delta
+    if _fiddle_left > 0.0:
+        return
+    _fiddle_left = _bustle_rng.randf_range(FIDDLE_TURN.x, FIDDLE_TURN.y)
+    _fiddle_facing = "east" if _fiddle_facing == "south" else "south"
+    # Mid-stroke: both ways are drawn to the same bow strokes.
+    var frame := spr.frame
+    var progress := spr.frame_progress
+    _pose(spr, "south", "fiddle")
+    spr.set_frame_and_progress(frame, progress)
+
+
+## While someone here plays, the fiddle is off its peg on the wall and the hat for
+## coins is out (LLM-1205).
+func _set_for_music() -> void:
+    var now := "music" if world != null and world.music_by != "" and world.music_at == structure_id else "silence"
+    for child in _people.get_children():
+        if child.has_meta("when"):
+            child.visible = str(child.get_meta("when")) == now
+
+
 func _draw_people(cast: Dictionary) -> void:
+    _set_for_music()
     # A good in a keeper's hands rides on their node, which is about to be
     # freed: back on the goods layer; _carry_follow puts it on the new one.
     if _carrying():
@@ -1714,7 +1752,9 @@ func _sound(sound_name: String) -> void:
 func _pose(spr: AnimatedSprite2D, facing: String, pose: String) -> void:
     if spr.sprite_frames == null:
         return
-    var wanted := facing + "_" + ("seat" if pose == "seat" else "idle")
+    if pose == "fiddle":
+        facing = _fiddle_facing
+    var wanted := facing + "_" + (pose if pose in ["seat", "fiddle"] else "idle")
     if pose == "sleep":
         wanted = "south_doze"
     for anim in [wanted, facing + "_idle", "south_idle"]:
@@ -2300,7 +2340,10 @@ func _draw_anims() -> void:
             var spr := _piece(sheet, int(p.get("x", 0)), int(p.get("y", 0)), int(p.get("sort_y", 0)))
             spr.region_enabled = true
             spr.region_rect = _sheet_rect(int(p.get("x", 0)), int(p.get("y", 0)), int(p.get("w", 0)), int(p.get("h", 0)))
+            if p.has("when"):
+                spr.set_meta("when", p["when"])
             _people.add_child(spr)
+    _set_for_music()
     _draw_seats()
     # Sleepers drawn before the sheet landed get their covers now.
     for child in _people.get_children():

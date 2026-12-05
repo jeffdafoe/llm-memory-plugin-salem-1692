@@ -91,7 +91,7 @@ func musicNow(w *World, now time.Time) Music {
 	}
 	var players []ActorID
 	for id, a := range w.Actors {
-		if _, ok := a.Attributes[AttrFiddler]; ok && isAgentNPC(a) && inTavernRoom(w, a, now) {
+		if _, ok := a.Attributes[AttrFiddler]; ok && isAgentNPC(a) && !eatingOrDrinking(a) && inTavernRoom(w, a, now) {
 			players = append(players, id)
 		}
 	}

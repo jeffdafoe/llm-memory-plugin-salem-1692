@@ -294,6 +294,7 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 		// LLM-1205: the fiddle started or stopped; an empty structure is silence.
 		return WireFrame{Type: "music_changed", Data: musicChangedWireDTO{
 			MusicAt: string(e.Music.StructureID),
+			MusicBy: string(e.Music.ActorID),
 		}}, true
 	case *sim.AgentTicksPausedChanged:
 		return WireFrame{Type: "agent_ticks_paused_changed", Data: agentTicksPausedChangedWireDTO{
@@ -1121,6 +1122,7 @@ type snowTierChangedWireDTO struct {
 // musicChangedWireDTO is the music_changed payload (LLM-1205).
 type musicChangedWireDTO struct {
 	MusicAt string `json:"music_at"`
+	MusicBy string `json:"music_by"`
 }
 
 // nightColorChangedWireDTO is the night_color_changed payload (LLM-842).

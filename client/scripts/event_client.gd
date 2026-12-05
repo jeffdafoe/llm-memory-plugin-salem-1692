@@ -379,6 +379,7 @@ func _handle_message(data: String) -> void:
             # The fiddle in the Tavern started or stopped (LLM-1205).
             if world != null:
                 world.music_at = str(event_data.get("music_at", ""))
+                world.music_by = str(event_data.get("music_by", ""))
         "snow_tier_changed":
             # The snow lying on the village changed tier (LLM-850).
             if world != null:
