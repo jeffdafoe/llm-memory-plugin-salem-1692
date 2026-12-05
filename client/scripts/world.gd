@@ -44,7 +44,9 @@ const WorkAim = preload("res://scripts/work_aim.gd")
 const WorkChipsScript = preload("res://scripts/work_chips.gd")
 const WellBucket = preload("res://scripts/well_bucket.gd")
 const StallDoors = preload("res://scripts/stall_doors.gd")
+const StallLamp = preload("res://scripts/stall_lamp.gd")
 const OuthouseDoor = preload("res://scripts/outhouse_door.gd")
+const ChimneySmoke = preload("res://scripts/chimney_smoke.gd")
 const DoorPanelScript = preload("res://scripts/door_panel.gd")
 
 ## When the player last knocked at each door (sid -> Time.get_ticks_msec()), set
@@ -2964,7 +2966,7 @@ func _place_object(data: Dictionary) -> void:
     # A worn business's look ("" while it is sound), kept current by
     # object_condition_changed.
     var condition := str(data.get("condition", ""))
-    state_info = Catalog.worn_look(state_info, condition)
+    state_info = Catalog.placed_look(state_info, condition, data.get("tags", []))
 
     var texture: AtlasTexture = Catalog.get_sprite_texture(state_info)
     if texture == null:
@@ -3158,7 +3160,7 @@ func sync_back_layer(container: Node2D) -> void:
     var back_info = Catalog.get_back_layer_state(asset_id, str(container.get_meta("current_state", "")))
     if back_info == null:
         return
-    back_info = Catalog.worn_look(back_info, str(container.get_meta("condition", "")))
+    back_info = Catalog.placed_look(back_info, str(container.get_meta("condition", "")), container.get_meta("tags", []))
     var texture: AtlasTexture = Catalog.get_sprite_texture(back_info)
     if texture == null:
         return
@@ -3178,6 +3180,10 @@ func sync_back_layer(container: Node2D) -> void:
     # The node sorts at sort_y; the art still lines up with the front's.
     sprite.position.y -= sort_y
     back.add_child(sprite)
+    if not StallScenes.shut(Catalog.assets, container):
+        var lamp := StallLamp.new(self, str(container.get_meta("object_id", "")))
+        lamp.position.y = -sort_y
+        back.add_child(lamp)
     objects_node.add_child(back)
     container.set_meta("back_layer", back)
     var follower := RemoteTransform2D.new()
@@ -3191,7 +3197,22 @@ func sync_back_layer(container: Node2D) -> void:
         container.set_meta("back_layer_hooked", true)
         container.tree_exiting.connect(_free_back_layer.bind(container))
     stall_doors.draw(container)
+    _sync_smoke(container)
 
+## A smithy's chimney smokes while its stall is open (the forge is lit).
+func _sync_smoke(container: Node2D) -> void:
+    var smoke: Node2D = container.get_node_or_null(CHIMNEY_SMOKE)
+    var lit: bool = StallScenes.trade_of(container) == "smithy" and not StallScenes.shut(Catalog.assets, container)
+    if smoke == null:
+        if not lit:
+            return
+        smoke = ChimneySmoke.new()
+        smoke.name = CHIMNEY_SMOKE
+        smoke.z_index = 1       # over whoever walks behind the stall
+        container.add_child(smoke)
+    smoke.light(lit)
+
+const CHIMNEY_SMOKE := "ChimneySmoke"
 const BACK_LAYER_FOLLOW := "BackLayerFollow"
 
 ## Where the back layer sorts, world px from the anchor tile's centre: half a

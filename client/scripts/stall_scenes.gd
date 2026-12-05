@@ -175,7 +175,10 @@ static func shut(assets: Dictionary, node: Node2D) -> bool:
 ## The stall's trade, from the tags set on it in the editor: the first of
 ## TRADES it carries, or "".
 static func trade_of(node: Node2D) -> String:
-    var tags = node.get_meta("tags", [])
+    return trade_in(node.get_meta("tags", []))
+
+
+static func trade_in(tags: Variant) -> String:
     if not tags is Array:
         return ""
     for trade in TRADES:
