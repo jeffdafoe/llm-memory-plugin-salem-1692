@@ -260,15 +260,17 @@ func _villager(world, at: Vector2) -> Node2D:
     return v
 
 
-## Let `seconds` pass through world._process; whether the door was ever shown,
-## and whether it is at the end.
+## Let `seconds` pass through world._process; whether the door was shown on
+## any tick, on every tick, and on the last.
 func _pass(world, tavern: Node2D, seconds: float) -> Dictionary:
     var ever := false
+    var always := true
     for _i in range(int(round(seconds / STEP))):
         world._walk_clock_override_s += STEP
         world._process(STEP)
         ever = ever or _shown(tavern)
-    return {"ever": ever, "now": _shown(tavern)}
+        always = always and _shown(tavern)
+    return {"ever": ever, "always": always, "now": _shown(tavern)}
 
 
 func _test_walk_in_and_out_through_the_handlers() -> void:
@@ -290,11 +292,12 @@ func _test_walk_in_and_out_through_the_handlers() -> void:
     _check("walking in, three tiles off: shut", first["ever"], false)
     var coming := _pass(world, tavern, 4.0)
     _check("walking in: the door opened as they came", coming["ever"], true)
+    _check("walking in: open as they reach it", coming["now"], true)
     # Arrived: npc_arrived, then the engine puts them inside (hidden).
     events._on_npc_arrived(_padded(DOOR_T).merged({"id": "v", "structure_id": "tavern", "attempt_id": 1}))
     world.apply_npc_inside_change(_padded(DOOR_T).merged({"id": "v", "inside": true, "inside_structure_id": "tavern"}))
     var handoff := _pass(world, tavern, 0.3)
-    _check("going in: still open through the handoff", handoff["now"], true)
+    _check("going in: open on every tick of the handoff", handoff["always"], true)
     var after := _pass(world, tavern, 3.0)
     _check("in: shut behind them", after["now"], false)
     # Out: the engine puts them outside on the door tile, then they walk off.
