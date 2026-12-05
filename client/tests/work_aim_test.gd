@@ -22,6 +22,9 @@ const TESTS := [
     "_test_reach_is_side_on",
     "_test_world_reach_steps_to_the_bush",
     "_test_world_well_drinkers_step_up_and_queue",
+    "_test_well_walk_back_then_map_walk",
+    "_test_map_walk_then_well_clears",
+    "_test_well_redrink_during_walk_back",
 ]
 
 ## The aim and its points, apart from any rig's art.
@@ -489,12 +492,22 @@ func _test_world_well_drinkers_step_up_and_queue() -> void:
     _check("both taken: waits, looking at the well", doll.animation, &"north_idle")
 
     # The first is done: back where they stood, and the one waiting takes over.
+    # LLM-1231: the way back from their place (47,-71 off their tile, ~85 px) is
+    # walked at walking speed, not eased in WORK_STEP_TIME.
     people[0].set_meta("source_activity_kind", "")
     people[0].set_meta("source_activity_object_id", "")
     world._apply_activity_animation(people[0])
     _check("one freed: the next drinks there", doll.animation, &"west_kneel")
+    _check("first done: walks back", front.animation, &"south_walk")
     await create_timer(0.35).timeout
+    _check("first done: not slid back", front.position.distance_to(BASE) > 50.0, true)
+    # A re-apply on the way (a reaim, a sprite swap) keeps the walk going.
+    world._apply_activity_animation(people[0])
+    _check("first done: still walking", front.animation, &"south_walk")
+    await create_timer(1.6).timeout
     _check("first done: back on their tile", front.position.is_equal_approx(BASE), true)
+    _check("first done: stands there", front.animation, &"south_idle")
+    _check("first done: no stand offset left", front.has_meta("work_base"), false)
 
     # Removed, not cleared: a place comes free all the same.
     people[0].set_meta("source_activity_kind", "refresh")
@@ -510,4 +523,144 @@ func _test_world_well_drinkers_step_up_and_queue() -> void:
     catalog.assets.erase("test-well")
     catalog.sheet_cache.erase("test://well")
     world.free()
+    _done()
+
+
+## LLM-1231 rig: one villager drinking at a well, driven through the real
+## movement path (event_client's npc_walking / npc_arrived handlers). She stands
+## on tile (60,114), world (16,80); the well's art at (0,0) puts her place beside
+## it at (47,-7), so her drawn sprite is stepped (31,-87) off her tile. Off the
+## map (objects_node is off the tree), so she steps there rather than walking.
+const DRINK_STEP := Vector2(31, -87)
+
+func _well_drinker_rig() -> Dictionary:
+    var world = load("res://scripts/world.gd").new()
+    var events = load("res://scripts/event_client.gd").new()
+    events.world = world
+    var doll := _villager()
+    var npc := Node2D.new()
+    npc.position = root.get_node("VillageApi").tile_to_world(60, 114)
+    npc.add_child(doll)
+    root.add_child(npc)
+    world.placed_npcs["d1"] = npc
+    npc.set_meta("facing", "south")
+    var img := Image.create(96, 160, false, Image.FORMAT_RGBA8)
+    img.fill(Color.WHITE)
+    var catalog: Node = root.get_node("Catalog")
+    catalog.sheet_cache["test://well"] = ImageTexture.create_from_image(img)
+    catalog.assets["test-well"] = {"anchor_x": 0.5, "anchor_y": 0.85, "render_scale": 1.0,
+        "states": [{"state": "default", "sheet": "test://well", "src_x": 0, "src_y": 0, "src_w": 96, "src_h": 160}]}
+    world.objects_node = Node2D.new()
+    world._place_object({"id": "w1", "asset_id": "test-well", "x": 0.0, "y": 0.0, "display_name": "Well",
+        "refreshes": [{"attribute": "thirst", "gather_item": ""}, {"attribute": "", "gather_item": "water"}]})
+    _start_drink(world, npc)
+    return {"world": world, "events": events, "npc": npc, "doll": doll}
+
+func _start_drink(world, npc: Node2D) -> void:
+    npc.set_meta("source_activity_kind", "refresh")
+    npc.set_meta("source_activity_object_id", "w1")
+    world._apply_activity_animation(npc)
+
+func _end_drink(world, npc: Node2D) -> void:
+    npc.set_meta("source_activity_kind", "")
+    npc.set_meta("source_activity_object_id", "")
+    world._apply_activity_animation(npc)
+
+## Two tiles east from her tile, as the engine sends a walk.
+func _walk_east(events) -> void:
+    events._on_npc_walking({"id": "d1", "path": [{"x": 60, "y": 114}, {"x": 61, "y": 114}, {"x": 62, "y": 114}]})
+
+## Move the map walk's clock to `seconds` into the walk and tick it once.
+func _tick_walk(world, npc: Node2D, seconds: float) -> void:
+    world._walk_clock_override_s = float(npc.get_meta("walking")["started_at_s"]) + seconds
+    world._tick_npc_walk(npc)
+
+func _free_well_rig(rig: Dictionary) -> void:
+    rig["npc"].queue_free()
+    rig["events"].free()
+    rig["world"].objects_node.free()
+    rig["world"].free()
+    var catalog: Node = root.get_node("Catalog")
+    catalog.assets.erase("test-well")
+    catalog.sheet_cache.erase("test://well")
+
+## The drink ends and she starts back; then the engine sends her off on a map
+## walk. The map walk takes the sprite over: its facing and walk animation, the
+## way back cut to the short ease, no flag left; on arrival she stands idle.
+func _test_well_walk_back_then_map_walk() -> void:
+    var rig := _well_drinker_rig()
+    var world = rig["world"]
+    var npc: Node2D = rig["npc"]
+    var doll: AnimatedSprite2D = rig["doll"]
+    await create_timer(0.35).timeout
+    _check("drinking in her place", doll.position.is_equal_approx(BASE + DRINK_STEP), true)
+    _end_drink(world, npc)
+    _check("done: walks back", doll.animation, &"south_walk")
+    await create_timer(0.3).timeout
+    _walk_east(rig["events"])
+    _check("map walk: its own facing", doll.animation, &"east_walk")
+    _check("map walk: the way back given up", doll.has_meta("well_walk_back"), false)
+    await create_timer(0.35).timeout
+    _tick_walk(world, npc, 0.5)
+    _check("map walk: still walking east", doll.animation, &"east_walk")
+    _check("map walk: sprite back on the container", doll.position.is_equal_approx(BASE), true)
+    _check("map walk: no stand offset left", doll.has_meta("work_base"), false)
+    # The old walk back's end never comes to stand her up mid-walk.
+    await create_timer(2.0).timeout
+    _check("map walk: not stood up by the old walk back", doll.animation, &"east_walk")
+    _tick_walk(world, npc, 5.0)
+    rig["events"]._on_npc_arrived({"id": "d1", "x": 62, "y": 114})
+    _check("arrived: idle", doll.animation, &"east_idle")
+    _check("arrived: on the container", doll.position.is_equal_approx(BASE), true)
+    _check("arrived: no flag", doll.has_meta("well_walk_back"), false)
+    world._walk_clock_override_s = -1.0
+    _free_well_rig(rig)
+    _done()
+
+## The engine sends the map walk first and closes the drink after it: she
+## never turns back toward her tile; the map walk's facing and animation hold,
+## and the step off her tile eases away.
+func _test_map_walk_then_well_clears() -> void:
+    var rig := _well_drinker_rig()
+    var world = rig["world"]
+    var npc: Node2D = rig["npc"]
+    var doll: AnimatedSprite2D = rig["doll"]
+    await create_timer(0.35).timeout
+    _walk_east(rig["events"])
+    _check("map walk: walking east", doll.animation, &"east_walk")
+    _end_drink(world, npc)
+    _check("drink closed: still the map walk", doll.animation, &"east_walk")
+    _check("drink closed: no walk back", doll.has_meta("well_walk_back"), false)
+    _check("drink closed: facing kept", npc.get_meta("facing"), "east")
+    await create_timer(0.35).timeout
+    _tick_walk(world, npc, 0.5)
+    _check("map walk: sprite back on the container", doll.position.is_equal_approx(BASE), true)
+    _check("map walk: no stand offset left", doll.has_meta("work_base"), false)
+    _tick_walk(world, npc, 5.0)
+    rig["events"]._on_npc_arrived({"id": "d1", "x": 62, "y": 114})
+    _check("arrived: idle", doll.animation, &"east_idle")
+    _check("arrived: no flag", doll.has_meta("well_walk_back"), false)
+    world._walk_clock_override_s = -1.0
+    _free_well_rig(rig)
+    _done()
+
+## A new drink at the same well starts while she is walking back: she takes her
+## place again, and the old walk back neither pulls her to her tile nor stands
+## her up when it would have ended.
+func _test_well_redrink_during_walk_back() -> void:
+    var rig := _well_drinker_rig()
+    var world = rig["world"]
+    var npc: Node2D = rig["npc"]
+    var doll: AnimatedSprite2D = rig["doll"]
+    await create_timer(0.35).timeout
+    _end_drink(world, npc)
+    _check("done: walks back", doll.animation, &"south_walk")
+    await create_timer(0.5).timeout
+    _start_drink(world, npc)
+    _check("again: kneels in her place", doll.animation, &"west_kneel")
+    _check("again: the way back given up", doll.has_meta("well_walk_back"), false)
+    await create_timer(2.5).timeout
+    _check("again: still kneeling", doll.animation, &"west_kneel")
+    _check("again: in her place, not on her tile", doll.position.is_equal_approx(BASE + DRINK_STEP), true)
+    _free_well_rig(rig)
     _done()
