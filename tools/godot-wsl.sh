@@ -41,20 +41,49 @@ EOF
     exit 2
 fi
 
+# --kill-after: a Godot that ignores TERM must not hang the wrapper either.
+run_godot() {
+    local seconds="$1"
+    shift
+    timeout --kill-after=10s "$seconds" "$GODOT" "$@"
+}
+
+new_log() {
+    if ! log="$(mktemp)"; then
+        echo "godot-wsl: mktemp failed" >&2
+        exit 2
+    fi
+}
+
+# grep exits 0 on a match and 1 on none; anything else means the log could not
+# be read, which must not pass as "no errors".
+scan_log() {
+    local scan=0
+    grep -E "$1" "$log" >/dev/null || scan=$?
+    if [ "$scan" -gt 1 ]; then
+        echo "godot-wsl: could not read ${log} (grep exit ${scan})" >&2
+        exit 2
+    fi
+    return "$scan"
+}
+
 mode="${1:-}"
 shift || true
 
 case "$mode" in
     import)
-        timeout 600 "$GODOT" --headless --path client --import
+        run_godot 600 --headless --path client --import
         ;;
     lint)
         # The exit code alone misses parse errors; the error lines are the signal.
-        log="$(mktemp)"
+        new_log
         status=0
-        timeout 600 "$GODOT" --headless --path client --editor --quit >"$log" 2>&1 || status=$?
-        if grep -E "SCRIPT ERROR|Parse Error|Compile Error" "$log"; then
+        run_godot 600 --headless --path client --editor --quit >"$log" 2>&1 || status=$?
+        if scan_log "SCRIPT ERROR|Parse Error|Compile Error" && [ "$status" -eq 0 ]; then
             status=1
+        fi
+        if [ "$status" -ne 0 ]; then
+            cat "$log"
         fi
         rm -f "$log"
         echo "lint: exit ${status}"
@@ -65,14 +94,21 @@ case "$mode" in
         # only the function it happens in and the run can still exit 0, so a
         # SCRIPT ERROR line fails the suite too.
         if [ $# -eq 0 ]; then
-            set -- $(cd client/tests && ls *_test.gd)
+            shopt -s nullglob
+            suites=(client/tests/*_test.gd)
+            shopt -u nullglob
+            if [ "${#suites[@]}" -eq 0 ]; then
+                echo "godot-wsl: no client/tests/*_test.gd found" >&2
+                exit 2
+            fi
+            set -- "${suites[@]##*/}"
         fi
         failed=0
         for name in "$@"; do
-            log="$(mktemp)"
+            new_log
             status=0
-            timeout 300 "$GODOT" --headless --path client --script "res://tests/${name}" >"$log" 2>&1 || status=$?
-            if [ "$status" -ne 0 ] || grep -q "SCRIPT ERROR" "$log"; then
+            run_godot 300 --headless --path client --script "res://tests/${name}" >"$log" 2>&1 || status=$?
+            if [ "$status" -ne 0 ] || scan_log "SCRIPT ERROR"; then
                 echo "FAIL ${name} (exit ${status})"
                 cat "$log"
                 failed=$((failed + 1))
@@ -85,7 +121,7 @@ case "$mode" in
         [ "$failed" -eq 0 ]
         ;;
     --)
-        timeout 600 "$GODOT" "$@"
+        run_godot 600 "$@"
         ;;
     *)
         echo "usage: godot-wsl.sh import | lint | tests [name_test.gd ...] | -- <godot args>" >&2
