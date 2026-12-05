@@ -170,6 +170,9 @@ func tick(delta: float) -> void:
     for sid in wanted:
         if not _swing.has(sid):
             _swing[sid] = 0.0
+            var stall = _world.placed_objects.get(sid)
+            if is_instance_valid(stall):
+                _world.play_sound_at("outhouse_door", stall.global_position)
     for sid in _swing.keys():
         _swing[sid] = move_toward(_swing[sid], 1.0 if wanted.has(sid) else 0.0, delta / SWING)
         if _swing[sid] <= 0.0 and not wanted.has(sid):
