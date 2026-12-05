@@ -1860,18 +1860,19 @@ func _opens_left_at(holder: Node) -> bool:
 func _on_npc_spoke(npc_id: String, _name: String, text: String, _kind: String, _at: String,
         _structure_id: String, _mentions: Array, _speaker_x: float, _speaker_y: float, _room_id: String,
         _addressee_id: String, _addressee_name: String, _mention_prices: Dictionary, _huddle_scoped: bool,
-        _recipient_ids: Array) -> void:
-    _heed(npc_id)
+        recipient_ids: Array) -> void:
+    _heed(npc_id, recipient_ids)
     say(npc_id, text)
 
 
-## Who stops work for a line (LLM-1208): everyone for the player's, until there
-## has been time to answer; the speaker for their own, a moment — or as long
-## again when they are talking with the player.
-func _heed(speaker: String) -> void:
+## Who stops work for a line (LLM-1208): whoever the player's is said to (its
+## `heard` ids; everyone when there are none), until there has been time to
+## answer; the speaker for their own, a moment — or as long again when they are
+## talking with the player.
+func _heed(speaker: String, heard: Array) -> void:
     if speaker == pc_actor_id and pc_actor_id != "":
         for entry in _hits:
-            if str(entry["id"]) != pc_actor_id:
+            if str(entry["id"]) != pc_actor_id and (heard.is_empty() or heard.has(str(entry["id"]))):
                 _talk_hold[str(entry["id"])] = TALK_HOLD
     elif _holder(speaker) != null:
         _talk_hold[speaker] = TALK_HOLD if _talk_hold.has(speaker) else SPEAK_HOLD

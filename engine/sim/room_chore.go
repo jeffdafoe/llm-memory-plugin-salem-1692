@@ -179,11 +179,15 @@ func takeRoomChore(w *World, a *Actor, layout *roomlayout.Layout, who string, co
 			}
 		}
 	}
-	if len(options) == 0 {
-		return false
+	if len(options) > 0 {
+		pick := options[rng.Intn(len(options))]
+		if walkToWork(w, a, pick.at, pick.id) != nil {
+			return true
+		}
 	}
-	pick := options[rng.Intn(len(options))]
-	return walkToWork(w, a, pick.at, pick.id) != nil
+	// Nothing else to do: the old work may be over (the batch done).
+	clearRoomChore(w, a)
+	return false
 }
 
 // leaveRoomChore: a stops work — the keeper back to their place, anyone else
@@ -197,6 +201,11 @@ func leaveRoomChore(w *World, a *Actor) {
 	if a.SourceActivity == nil {
 		keeperBackToPlace(w, a)
 	}
+	clearRoomChore(w, a)
+}
+
+// clearRoomChore: a stops work where they stand.
+func clearRoomChore(w *World, a *Actor) {
 	if a.RoomChore != "" {
 		a.RoomChore = ""
 		w.emit(&ActorRoomSquareChanged{ActorID: a.ID, StructureID: a.InsideStructureID, Room: a.RoomSquareRoom, Square: copyRoomSquare(a.RoomSquare)})

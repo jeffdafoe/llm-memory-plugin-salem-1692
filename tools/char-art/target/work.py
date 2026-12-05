@@ -796,13 +796,25 @@ def broom(f, top, foot):
         f[(round(neck[0]) + x, round(neck[1]) + 2)] = Tool("T")
 
 
-def rag(f, at):
-    """A folded cloth under the hand at `at`."""
-    x, y = round(at[0]), round(at[1])
-    for i, r in enumerate(("..MMMMMMM..", ".MQQQPQQQM.", "MQQPQQQPQQM", "MPQQQPQQPNM", ".MMMMMMMMM.")):
+def _held(f, x, y, rows_):
+    """A held thing's pixels, its top left at (x, y)."""
+    for i, r in enumerate(rows_):
         for k, ch in enumerate(r):
             if ch != ".":
-                f[(x - 5 + k, y + i)] = Tool(ch)
+                f[(x + k, y + i)] = Tool(ch)
+
+
+def rag(f, at):
+    """A linen cloth under the hand at `at`."""
+    _held(f, round(at[0]) - 5, round(at[1]),
+          ("..1111111...", ".144444441..", "14443444431.", "144444434431", ".1334443331.", "..11111111.."))
+
+
+def ladle(f, a, b):
+    """A long ladle from its handle's end a to its bowl, whose middle is b."""
+    meta(f)["tool"] = b
+    stick(f, a, b)
+    _held(f, round(b[0]) - 3, round(b[1]) - 2, (".MMMMM.", "MQQPPNM", "MQPPNNM", ".MNNNM.", "..MMM.."))
 
 
 def sweep_east(who):
@@ -866,8 +878,8 @@ def wipe_south(who):
 
 def stir_east(who):
     #        hand      ladle's cup
-    at = [((31, 28), (45, 39)), ((34, 29), (49, 38)), ((33, 31), (47, 41)), ((29, 30), (42, 41))]
-    return _side(who, [(0, 4, h, None, (25, 38), 190) for h, _ in at], lambda f, i, hand: dipper(f, (hand[0] - 2, hand[1] - 4), at[i][1]))
+    at = [((30, 23), (44, 35)), ((33, 23), (48, 34)), ((32, 25), (47, 36)), ((29, 25), (43, 36))]
+    return _side(who, [(0, 4, h, None, (25, 38), 190) for h, _ in at], lambda f, i, hand: ladle(f, (hand[0] - 3, hand[1] - 3), at[i][1]))
 
 
 # ---- drinking from a mug --------------------------------------------------------

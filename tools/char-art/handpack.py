@@ -27,10 +27,11 @@ ORDER = ("cloak_back", "body", "stockings", "shoes", "buckled_shoes", "breeches"
          "coif", "spectacles", "hat_felt", "hat_soft", "hat_low", "hat_straw")
 METAL, WOOD = R.SLOTS["tool_metal"], R.SLOTS["tool_wood"]
 TOOL = {"Q": METAL[1], "P": METAL[2], "N": METAL[3], "M": METAL[4], "W": WOOD[1], "U": WOOD[2], "T": R.hexrgb("2c1c10"),
-        "g": R.hexrgb("f0b040"), "8": R.hexrgb("c8602c")}                  # the last two, hot iron
+        "g": R.hexrgb("f0b040"), "8": R.hexrgb("c8602c"),
+        "1": R.hexrgb("4a463e"), "4": R.hexrgb("eee8d6"), "3": R.hexrgb("d2cab2"), "2": R.hexrgb("a9a18c")}        # hot iron, then linen
 RAMPS = {"axe": {"tool_metal": 6, "tool_wood": 6}, "scythe": {"tool_metal": 6, "tool_wood": 6}, "hammer": {"tool_metal": 6, "tool_wood": 6},
          "mug": {"tool_metal": 6}, "spoon": {"tool_metal": 6}, "bread": {"tool_wood": 6}, "dipper": {"tool_metal": 6, "tool_wood": 6},
-         "crank": {"tool_metal": 6, "tool_wood": 6}, "broom": {"tool_wood": 6}, "rag": {"tool_metal": 6}}
+         "crank": {"tool_metal": 6, "tool_wood": 6}, "broom": {"tool_wood": 6}, "rag": {}, "ladle": {"tool_metal": 6, "tool_wood": 6}}
 # The engine names a sheet per figure for these even when they match
 # (farmer_wardrobe.go salemSharedLayers lists the layers it does not).
 PER_FIGURE = ("cloak_back", "hair_long")

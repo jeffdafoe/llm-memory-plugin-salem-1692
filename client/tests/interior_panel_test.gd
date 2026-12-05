@@ -3921,6 +3921,10 @@ func _test_room_work() -> void:
     _check("stands for the player's words", String(spr.animation).ends_with("_idle"), true)
     _panel._chores(_panel.TALK_HOLD)
     _check("and goes back to work", spr.animation, &"west_stir")
+    _panel._on_npc_spoke("pc", "", "Good day, Hannah.", "pc", "", inn, [], 0.0, 0.0, "", "", "", {}, true, ["pc", "keeper"])
+    _panel._chores(0.1)
+    _check("not for words said to someone else", spr.animation, &"west_stir")
+    _panel._chores(_panel.TALK_HOLD)
 
     # A chore in place: no walk, the same square.
     _world.apply_npc_room_square_change({"id": "keeper", "structure_id": inn, "square": [2, 4], "chore": "desk"})
@@ -3930,7 +3934,22 @@ func _test_room_work() -> void:
     _panel._chores(0.1)
     _check("the keeper wipes the desk", _panel._sprite_of(_panel._holder("keeper")).animation, &"south_wipe")
     _check("the hand sweeps the floor", String(_panel._sprite_of(_panel._holder("hand")).animation).ends_with("_sweep"), true)
-    _check("a keeper at a chore still serves", _panel._serving_keeper() != null, true)
+
+    # A sale calls the keeper from the pot, and they go back to it.
+    _world.apply_npc_room_square_change({"id": "keeper", "structure_id": inn, "square": [6, 4], "path": [[2, 4], [3, 4], [4, 4], [5, 4], [6, 4]], "chore": "pot"})
+    _panel.refresh()
+    var keeper: Node2D = _panel._holder("keeper")
+    _finish_walk(keeper)
+    _panel._chores(0.1)
+    _check("the keeper stirs the pot", _panel._sprite_of(keeper).animation, &"west_stir")
+    _panel.on_pay_resolved(_sale("keeper", "hand", "porridge", "accepted", 1, false))
+    _panel._chores(0.1)
+    _check("leaves it for a sale", [keeper.has_meta("walking"), _panel._sprite_of(keeper).animation != &"west_stir"], [true, true])
+    _panel._handoff_now = {}
+    _panel._keeper_back("keeper")
+    _finish_walk(keeper)
+    _panel._chores(0.1)
+    _check("and goes back to it after", [keeper.position, _panel._sprite_of(keeper).animation], [Vector2(103, 79), &"west_stir"])
 
     _world.apply_npc_room_square_change({"id": "hand", "structure_id": inn, "square": [3, 5]})
     _panel.refresh()

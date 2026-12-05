@@ -160,7 +160,7 @@ def catalogue():
 
 
 PROP = {"chop": "axe", "scythe": "scythe", "drink": "mug", "smith": "hammer", "eat": "spoon", "snack": "bread", "kneel": "dipper", "crank": "crank",
-        "sweep": "broom", "wipe": "rag", "stir": "dipper"}
+        "sweep": "broom", "wipe": "rag", "stir": "ladle"}
 
 # ---- cutting -------------------------------------------------------------------
 
