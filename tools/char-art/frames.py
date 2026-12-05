@@ -155,10 +155,14 @@ def catalogue():
                 fr.drop = low
                 fr.arms = fr._arms()
         out[name] = frames
+    for name in ("south_sweep", "east_sweep", "south_wipe", "east_wipe", "east_stir"):
+        f, motion = name.split("_")
+        out[name] = _work(_keep(getattr(K, "%s_%s" % (motion, f))), f)
     return out
 
 
-PROP = {"chop": "axe", "scythe": "scythe", "drink": "mug", "smith": "hammer", "eat": "spoon", "snack": "bread", "kneel": "dipper", "crank": "crank", "fiddle": "fiddle"}
+PROP = {"chop": "axe", "scythe": "scythe", "drink": "mug", "smith": "hammer", "eat": "spoon", "snack": "bread", "kneel": "dipper", "crank": "crank",
+        "sweep": "broom", "wipe": "rag", "stir": "ladle", "fiddle": "fiddle"}
 
 # ---- cutting -------------------------------------------------------------------
 

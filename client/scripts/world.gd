@@ -846,7 +846,13 @@ func apply_npc_inside_change(data: Dictionary) -> void:
 ## `room_square` [x, y] on the room's floor plan, removed when there is none
 ## (outdoors, asleep, a structure without a plan). The room window draws them
 ## there. A square set this way is not walked to: any path is dropped.
-func _set_room_square(container: Node2D, square) -> void:
+## `chore` is the work they are seen at there (LLM-1208): meta `room_chore`, a
+## chore's id in the plan, removed for none.
+func _set_room_square(container: Node2D, square, chore := "") -> void:
+    if chore != "":
+        container.set_meta("room_chore", chore)
+    elif container.has_meta("room_chore"):
+        container.remove_meta("room_chore")
     if container.has_meta("room_path"):
         container.remove_meta("room_path")
     if square is Array and square.size() == 2:
@@ -873,7 +879,7 @@ func apply_npc_room_square_change(data: Dictionary) -> void:
     if container == null:
         return
     _set_room(container, str(data.get("room", "")))
-    _set_room_square(container, data.get("square", null))
+    _set_room_square(container, data.get("square", null), str(data.get("chore", "")))
     var path = data.get("path", null)
     if path is Array and path.size() >= 2 and container.has_meta("room_square"):
         container.set_meta("room_path", path.duplicate())
@@ -1298,7 +1304,7 @@ func _render_npc(npc: Dictionary) -> void:
     container.set_meta("inside_structure_id", inside_structure_id)
     container.visible = _compute_npc_visible(inside, inside_structure_id)
     container.position = Vector2(npc.get("current_x", 0.0), npc.get("current_y", 0.0))
-    _set_room_square(container, npc.get("room_square", null))
+    _set_room_square(container, npc.get("room_square", null), str(npc.get("room_chore", "")))
     _set_room(container, str(npc.get("room", "")))
     # Stand offset overrides the server-provided current_x/y when inside
     # a visible_when_inside structure — NPCs render behind the counter

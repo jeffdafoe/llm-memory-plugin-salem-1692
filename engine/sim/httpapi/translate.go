@@ -110,6 +110,7 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 			Room:        e.Room,
 			Square:      e.Square,
 			Path:        e.Path,
+			Chore:       e.Chore,
 		}}, true
 	case *sim.ActorTeleported:
 		// An operator teleport (ZBBS-HOME-448) reuses the npc_arrived frame —
@@ -935,6 +936,8 @@ type roomSquareChangedWireDTO struct {
 	Square      *roomlayout.Square `json:"square,omitempty"`
 	// Path: the squares walked, both ends included, when they walked there.
 	Path []roomlayout.Square `json:"path,omitempty"`
+	// Chore: the work they are at there (LLM-1208); absent for none.
+	Chore string `json:"chore,omitempty"`
 }
 
 // spokeWireDTO is the npc_spoke payload — one utterance the client renders as a

@@ -85,6 +85,9 @@ func RegisterProductionCascades(ctx context.Context, w *sim.World, client llm.Cl
 	// Idle guests in a room drift a step or three now and then (LLM-768) —
 	// mechanical, no LLM call.
 	RegisterRoomDrift(ctx, w)
+	// The keeper and hired hands are seen working while a player is in the room
+	// (LLM-1208) — mechanical, no LLM call.
+	RegisterRoomChores(ctx, w)
 
 	// Single-subscriber engine cascades that drive engine-authored
 	// speech / state, no LLM call but a richer-than-substrate role.

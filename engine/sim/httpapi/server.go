@@ -737,6 +737,7 @@ func agentsFromSnapshot(s *sim.Snapshot, sprites map[sim.SpriteID]*sim.Sprite) [
 			FamiliarOf:             string(a.FamiliarOf),
 			LanternLitUntil:        lanternLitUntilWire(a.LanternLitUntil, s.PublishedAt),
 			RoomSquare:             a.RoomSquare,
+			RoomChore:              a.RoomChore,
 			Room:                   a.Room,
 			Sprite:                 resolveAgentSprite(a.SpriteID, sprites),
 			Hunger:                 hunger,

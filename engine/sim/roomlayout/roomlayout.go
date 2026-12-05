@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
+	"slices"
 	"sort"
 )
 
@@ -139,6 +140,61 @@ type Layout struct {
 	Keeper      *Station  `json:"keeper,omitempty"`
 	KeeperDoor  *Station  `json:"keeper_door,omitempty"`
 	Stations    []Station `json:"stations"`
+	// Chores are the places work is seen done while a player is in the room
+	// (LLM-1208): by the room's keeper and by hands hired there.
+	Chores []Chore `json:"chores,omitempty"`
+}
+
+// Chore is one place in a room where someone works, and what the work looks
+// like. Several may share a square.
+type Chore struct {
+	ID string `json:"id"`
+	// Do is the motion: DoWipe, DoStir or DoSweep.
+	Do string `json:"do"`
+	// Who does it: ByKeeper, ByHand, or both.
+	Who    []string `json:"who"`
+	Square Square   `json:"square"`
+	// At is where the feet go, in room art px; absent, wherever someone on the
+	// square is drawn.
+	At     *Point `json:"at,omitempty"`
+	Facing string `json:"facing"`
+}
+
+const (
+	DoWipe  = "wipe"
+	DoStir  = "stir" // only while the keeper has a batch on
+	DoSweep = "sweep"
+
+	ByKeeper = "keeper"
+	ByHand   = "hand"
+)
+
+// For reports whether the chore is `who`'s to do.
+func (c Chore) For(who string) bool {
+	return slices.Contains(c.Who, who)
+}
+
+func (l *Layout) validateChores() error {
+	seen := map[string]bool{}
+	for _, c := range l.Chores {
+		if c.ID == "" || seen[c.ID] {
+			return fmt.Errorf("room %s: chore %q has no id of its own", l.label(), c.ID)
+		}
+		seen[c.ID] = true
+		if c.Do != DoWipe && c.Do != DoStir && c.Do != DoSweep {
+			return fmt.Errorf("room %s: chore %q does %q", l.label(), c.ID, c.Do)
+		}
+		if !c.For(ByKeeper) && !c.For(ByHand) {
+			return fmt.Errorf("room %s: chore %q is nobody's", l.label(), c.ID)
+		}
+		if c.For(ByKeeper) && (l.Keeper == nil || l.KeeperPath(l.Keeper.Square, c.Square) == nil) {
+			return fmt.Errorf("room %s: chore %q at %v cannot be walked to from the keeper's place", l.label(), c.ID, c.Square)
+		}
+		if c.For(ByHand) && l.Path(l.Door.Square, c.Square) == nil {
+			return fmt.Errorf("room %s: chore %q at %v cannot be walked to from the door", l.label(), c.ID, c.Square)
+		}
+	}
+	return nil
 }
 
 // Width and Height of the grid in squares.
@@ -538,7 +594,7 @@ func (l *Layout) validate() error {
 			return fmt.Errorf("room %s: station %q at %v cannot be walked to from the keeper's place", l.label(), st.ID, st.Square)
 		}
 	}
-	return nil
+	return l.validateChores()
 }
 
 // assetKey is the key a house-type plan is kept under, beside the structure

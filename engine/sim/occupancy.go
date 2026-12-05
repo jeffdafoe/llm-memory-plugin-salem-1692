@@ -3,8 +3,9 @@ package sim
 // occupancy.go — derived structure occupancy state (ZBBS-070 port of legacy
 // engine/world_phase.go + npc_behaviors.go occupancy logic).
 //
-// Some structures have an "occupied" visual variant: a tavern's windows glow
-// when patrons are inside, an inn lights up at night when guests are sleeping.
+// Some structures have an "occupied" visual variant: a market stall stands open
+// while its keeper is inside. (The Tavern's night glow is not one: it follows
+// the day/night switch, LLM-1215.)
 // The occupied flag is DERIVED from the headcount inside the structure plus two
 // per-asset knobs, and drives which AssetState the placed object renders.
 //

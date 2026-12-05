@@ -945,7 +945,7 @@ def room_entry(key, path=ROOMS_GD):
     body = m.group(1)
     num = r"(-?\d+)"
     pieces = [tuple(int(v) for v in p) for p in re.findall(
-        r'\{"x": %s, "y": %s, "w": %s, "h": %s, "sort_y": %s\}' % (num, num, num, num, num),
+        r'\{"x": %s, "y": %s, "w": %s, "h": %s, "sort_y": %s(?:, "when": "\w+")?\}' % (num, num, num, num, num),
         body.split('"covers"')[0].split('"anims"')[0])]
     covers = {k: tuple(int(v) for v in r) for k, *r in re.findall(
         r'"(\w+)": \{"x": %s, "y": %s, "w": %s, "h": %s\}' % (num, num, num, num),

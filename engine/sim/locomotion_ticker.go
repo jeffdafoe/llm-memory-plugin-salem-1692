@@ -1186,6 +1186,7 @@ func setActorInsideStructure(w *World, actor *Actor, structureID StructureID) {
 	actor.RoomSquare = pickRoomSquare(w, actor, false)
 	actor.RoomSquareRoom = actorPlanRoom(w, actor)
 	actor.RoomDriftAt = time.Time{}
+	actor.RoomChore, actor.RoomChoreUntil = "", time.Time{}
 	w.emit(&ActorInsideChanged{ActorID: actor.ID, InsideStructureID: structureID, X: actor.Pos.X, Y: actor.Pos.Y,
 		RoomSquare: copyRoomSquare(actor.RoomSquare)})
 }

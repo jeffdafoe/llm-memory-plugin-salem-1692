@@ -181,10 +181,13 @@ func pickRoomSquare(w *World, a *Actor, rising bool) *roomlayout.Square {
 // with a room window (a plan for its common room): nobody draws the rest.
 func setRoomSquare(w *World, a *Actor, sq *roomlayout.Square) {
 	room := actorPlanRoom(w, a)
-	if sameRoomSquare(a.RoomSquare, sq) && a.RoomSquareRoom == room {
+	// Given another place, they are no longer at their work.
+	worked := a.RoomChore != ""
+	a.RoomChore = ""
+	if sameRoomSquare(a.RoomSquare, sq) && a.RoomSquareRoom == room && !worked {
 		return
 	}
-	squareChanged := !sameRoomSquare(a.RoomSquare, sq)
+	squareChanged := worked || !sameRoomSquare(a.RoomSquare, sq)
 	a.RoomSquare = sq
 	a.RoomSquareRoom = room
 	if squareChanged || roomPlan(w, a.InsideStructureID) != nil {
