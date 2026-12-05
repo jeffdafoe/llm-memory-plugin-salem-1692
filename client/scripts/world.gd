@@ -3090,6 +3090,9 @@ func _place_object(data: Dictionary) -> void:
             container.add_to_group(BRIDGE_GROUP)
         objects_node.add_child(container)
         sync_back_layer(container)
+        # A hearth's fire (LLM-1224), kept current by object_hearth_changed.
+        container.set_meta("hearth_lit_until", _iso_to_unix(str(data.get("hearth_lit_until", ""))))
+        sync_hearth_smoke(container)
 
     placed_objects[obj_id] = container
     # An unread door note (LLM-19) pins a paper to the door; live changes ride
@@ -3242,6 +3245,34 @@ func _sync_smoke(container: Node2D) -> void:
     smoke.light(lit)
 
 const CHIMNEY_SMOKE := "ChimneySmoke"
+
+## A building with a hearth chimney (ChimneySmoke.HEARTH_FLUES: the Tavern)
+## smokes while its fire burns (LLM-1224): from the hearth_lit_until meta until
+## that time on the engine clock. Before the first world read gives the clock,
+## a fire with a burn-out time counts as burning.
+func sync_hearth_smoke(container: Node2D) -> void:
+    var flue = ChimneySmoke.hearth_flue(str(container.get_meta("asset_id", "")))
+    var smoke: Node2D = container.get_node_or_null(HEARTH_SMOKE)
+    if flue == null:
+        return
+    var until: float = float(container.get_meta("hearth_lit_until", 0.0))
+    var now := engine_now_unix()
+    var lit: bool = until > 0.0 and (now <= 0.0 or now < until)
+    if smoke == null:
+        if not lit:
+            return
+        smoke = ChimneySmoke.new()
+        smoke.name = HEARTH_SMOKE
+        smoke.z_index = 1       # over whoever walks behind the building
+        smoke.flue = flue
+        smoke.soot = ChimneySmoke.WOOD_SMOKE
+        smoke.thin = ChimneySmoke.WOOD_THIN
+        smoke.clock = engine_now_unix
+        container.add_child(smoke)
+    smoke.out_at = until
+    smoke.light(lit)
+
+const HEARTH_SMOKE := "HearthSmoke"
 const BACK_LAYER_FOLLOW := "BackLayerFollow"
 
 ## Where the back layer sorts, world px from the anchor tile's centre: half a

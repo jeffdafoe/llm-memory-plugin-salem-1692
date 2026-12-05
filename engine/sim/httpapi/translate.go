@@ -493,6 +493,15 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 			Reason:      e.Reason.String(),
 			At:          e.At.UTC().Format(time.RFC3339),
 		}}, true
+	case *sim.HearthChanged:
+		// LLM-1224: a hearth stoked. Every viewer draws the smoke, so the
+		// frame is not login-scoped. Burning down on the clock sends nothing;
+		// the client stops the smoke at lit_until.
+		return WireFrame{Type: "object_hearth_changed", Data: hearthChangedWireDTO{
+			ID:       string(e.ObjectID),
+			LitUntil: lanternLitUntilWire(e.LitUntil, e.At),
+			At:       e.At.UTC().Format(time.RFC3339),
+		}}, true
 	case *sim.LanternChanged:
 		// LLM-846: a lantern lit or put out. Every viewer draws the light, so
 		// the frame is not login-scoped. Burning out on the clock sends
@@ -1451,8 +1460,16 @@ type lanternChangedWireDTO struct {
 	At       string `json:"at"`
 }
 
-// lanternLitUntilWire is the RFC3339 burn-out time of a lantern lit as of now,
-// or "" when it is out.
+// hearthChangedWireDTO is the object_hearth_changed payload (LLM-1224):
+// lit_until is when the hearth's fire burns out, omitted when it is out.
+type hearthChangedWireDTO struct {
+	ID       string `json:"id"`
+	LitUntil string `json:"lit_until,omitempty"`
+	At       string `json:"at"`
+}
+
+// lanternLitUntilWire is the RFC3339 burn-out time of a lantern (or a hearth's
+// fire, LLM-1224) lit as of now, or "" when it is out.
 func lanternLitUntilWire(litUntil, now time.Time) string {
 	if !litUntil.After(now) {
 		return ""

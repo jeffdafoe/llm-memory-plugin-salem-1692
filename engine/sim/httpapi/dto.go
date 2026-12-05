@@ -380,6 +380,12 @@ type ObjectDTO struct {
 	// object_condition_changed.
 	Condition string `json:"condition,omitempty"`
 
+	// HearthLitUntil is when a hearth's fire burns out (LLM-1224), RFC3339;
+	// omitted when the object is no hearth or its fire is out. Live changes
+	// ride object_hearth_changed; burning down sends nothing, so the client
+	// compares the time on the engine clock.
+	HearthLitUntil string `json:"hearth_lit_until,omitempty"`
+
 	// Noticeboard content (ZBBS-HOME-291) — the cascade-authored prose for a
 	// notice board, surfaced for the editor's content modal. Both omitempty so a
 	// non-noticeboard (or a board with no authored content yet) carries neither.
