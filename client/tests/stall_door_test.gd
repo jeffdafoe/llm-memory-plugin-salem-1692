@@ -123,11 +123,14 @@ func _inside_changed(sid: String, tile: Vector2i) -> void:
     _world.apply_npc_inside_change(_padded(tile).merged({"id": "k", "inside": sid != "", "inside_structure_id": sid}))
 
 
+## The engine's npc_arrived frame. A walk it starts is put on the test clock. Told
+## apart by the walk itself: two start times can fall in the same millisecond.
 func _arrived(sid: String, tile: Vector2i, attempt: int) -> void:
-    var was = _keeper.get_meta("walking", {}).get("started_at_s")
+    var was: Dictionary = _keeper.get_meta("walking", {})
     _events._on_npc_arrived(_padded(tile).merged({"id": "k", "structure_id": sid, "attempt_id": attempt}))
-    if _keeper.has_meta("walking") and _keeper.get_meta("walking")["started_at_s"] != was:
-        _keeper.get_meta("walking")["started_at_s"] = _world._walk_clock_override_s
+    var walk: Dictionary = _keeper.get_meta("walking", {})
+    if not walk.is_empty() and not is_same(walk, was):
+        walk["started_at_s"] = _world._walk_clock_override_s
 
 
 ## Let `seconds` pass. Returns the furthest they moved in one frame, and whether
