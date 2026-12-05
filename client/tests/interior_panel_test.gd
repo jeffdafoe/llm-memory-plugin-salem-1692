@@ -1701,10 +1701,21 @@ func _check_bed_and_door(beds: Array, went: Array, walked: Array) -> void:
     _check("the door: walk to it", [went, walked], [[], [Vector2i(3, 5), Vector2i(4, 7)]])
     _arrive_at(Vector2i(4, 7))
     _check("at the door: the hall", went, ["hall"])
+    # Their own figure in the doorway does not hide the door (code_review).
+    var me: Node2D = _panel._holder("pc")
+    var on_me: Vector2 = me.position + _panel.HIT_BOX.get_center()
+    _check("the tap falls on their own figure", str(_panel.thing_at(on_me * 4).get("id", "")), "pc")
+    _panel._on_stage_input(_press(on_me * 4))
+    _check("standing in the doorway: a tap on themself goes through", went, ["hall", "hall"])
     _check("the door is tagged", _panel._way_tag(Vector2(72, 120) * 4).get("text", ""), "To the hall")
     _panel.asleep = true
     _panel._on_stage_input(_press(Vector2(32, 66) * 4))
     _check("asleep, the bed: woken", [woke, beds], [[true], [true]])
+    # Asleep their figure lies on the bed: a tap on it wakes them (code_review).
+    me.position = Vector2(32, 72)
+    var in_bed: Vector2 = me.position + _panel.HIT_BOX.get_center()
+    _panel._on_stage_input(_press(in_bed * 4))
+    _check("asleep, a tap on themself in bed: woken", woke, [true, true])
     _panel._on_stage_input(_press(Vector2(88, 104) * 4))
     _check("asleep, the floor: walks there (the engine wakes them)", walked.back(), Vector2i(5, 6))
     _panel.asleep = false
@@ -4911,10 +4922,12 @@ func _test_upstairs() -> void:
     _panel._holder("pc").position = Vector2(128, 78)
     _panel._on_stage_input(_press(Vector2(176, 30) * 4))
     _panel.walk_refused()
-    _check("a refused walk: through all the same", went, ["common", "bedroom_3", "bedroom_3"])
+    _check("a refused walk: they stay, and are told why", [went, _panel._after_walk, _panel.tag_name.text],
+        [["common", "bedroom_3"], {}, _panel.WAY_BLOCKED])
+    _panel.hide_tag()
     _panel._on_stage_input(_press(Vector2(176, 30) * 4))
     _panel._walk_then(_panel.AFTER_WALK_SECONDS + 0.1)
-    _check("a walk never seen: through when the wait is up", went.size(), 4)
+    _check("a walk never seen: they stay, the wait dropped", [went.size(), _panel._after_walk], [2, {}])
     went.clear()
     walked.clear()
     _panel._on_stage_input(_press(Vector2(176, 30) * 4))

@@ -242,8 +242,10 @@ const EMPTY_DISH := {"porridge": "porridge_empty", "stew": "stew_empty",
 ## wrapped to TAG_TEXT_WIDTH, and the tag stays until the next tap.
 const TAG_SECONDS := 2.5
 ## How long a tap on a door, the stairs or the bed waits for the walk there
-## before it goes all the same (LLM-1226): longer than any walk across a room.
+## before it gives up (LLM-1226): longer than any walk across a room.
 const AFTER_WALK_SECONDS := 12.0
+## What a door or the stairs says when someone stands on it (LLM-1226).
+const WAY_BLOCKED := "Someone is in the way."
 const TAG_TEXT_WIDTH := 200.0
 const GOOD_BOX := Rect2(0, 12, 16, 20)
 const TAG_BG := Color(0.10, 0.08, 0.06, 0.92)
@@ -615,8 +617,9 @@ func open(sid: String, in_room := "") -> void:
     room_name = in_room
     room = r
     # A room has no × (LLM-1226): its doors are the way through and out. A
-    # stall has no inside to leave, so its window keeps one.
-    close_button.visible = is_stall()
+    # stall has no inside to leave, so its window keeps one — as does a room
+    # whose floor plan has not landed, which has no door to tap yet.
+    close_button.visible = is_stall() or not room.has("door")
     # Goods changing hands: at a stall under the customers in front of the
     # counter; in a room over everyone, as they lie on the bar and tables,
     # which now sort among the people (LLM-767).
@@ -2047,8 +2050,7 @@ func _on_stage_input(event: InputEvent) -> void:
         # A tap's tag runs its time out: a touch screen sends motion with a
         # tap, and may send no motion or exit after it to take a hover down.
         if _tag_left <= 0.0:
-            var thing := thing_at(event.position)
-            _show_tag(thing if not thing.is_empty() else _way_tag(event.position), 0.0)
+            _show_tag(_hover_thing(event.position), 0.0)
     elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
         stage.accept_event()
         if event.pressed and scrolls():
@@ -2078,11 +2080,8 @@ func _on_stage_input(event: InputEvent) -> void:
 ## tap on a person opens talk. In a room the player's character is drawn in,
 ## a tap on the floor or a free seat walks them there (floor_tapped).
 func _tap(local: Vector2) -> void:
-    var thing := thing_at(local)
-    if thing.is_empty():
-        _show_tag(_way_tag(local), TAG_SECONDS)
-    else:
-        _show_tag(thing, TAG_SECONDS)
+    var thing := _other_than_me(thing_at(local))
+    _show_tag(_hover_thing(local), TAG_SECONDS)
     if str(thing.get("kind", "")) == "person":
         person_clicked.emit(str(thing["id"]))
     elif thing.is_empty() and not is_stall() and pc_actor_id != "" and _holder(pc_actor_id) != null:
@@ -2110,7 +2109,8 @@ func _tap(local: Vector2) -> void:
 
 ## Walk the character to `square`, then go through to `to` — or lie down, for
 ## "" (LLM-1226). Asleep, the walk wakes them first (the engine's move_inside).
-## Already standing there, or with nowhere to walk to, they go at once.
+## Already standing there they go at once; a bed with no floor free beside it
+## they lie down on from where they are.
 func _walk_there_then(square: Vector2i, to: String) -> void:
     _after_walk = {"square": square, "to": to, "left": AFTER_WALK_SECONDS}
     if square == Vector2i(-1, -1) or (not asleep and _standing_on(square)):
@@ -2119,23 +2119,47 @@ func _walk_there_then(square: Vector2i, to: String) -> void:
     floor_tapped.emit(square)
 
 
-## The engine would not walk them there (main.gd, a refused move_inside): the
-## square is someone else's or out of reach. They go through all the same, as
-## before there was a walk.
+## The engine would not walk them there (main.gd, a refused move_inside):
+## someone stands on the door or the stairs. They stay; the line says why,
+## where they tapped, and a tap once the way is clear tries again.
 func walk_refused() -> void:
-    if not _after_walk.is_empty():
-        _go_now()
+    if _after_walk.is_empty():
+        return
+    _after_walk = {}
+    show_line(WAY_BLOCKED)
 
 
 ## Each frame in a room: once the character's walk has brought them to the
-## square, do what waits on it. A walk that never shows (a frame lost) gives up
-## waiting after AFTER_WALK_SECONDS and goes all the same.
+## square, do what waits on it. A walk that never shows (a frame lost) stops
+## waiting after AFTER_WALK_SECONDS: they stay, and a new tap tries again.
 func _walk_then(delta: float) -> void:
     if _after_walk.is_empty():
         return
     _after_walk["left"] = float(_after_walk["left"]) - delta
-    if _standing_on(_after_walk["square"]) or float(_after_walk["left"]) <= 0.0:
+    if _standing_on(_after_walk["square"]):
         _go_now()
+    elif float(_after_walk["left"]) <= 0.0:
+        _after_walk = {}
+
+
+## What a hover or tap at a stage-local point tags: the person or good there,
+## else the way (door, stairs) under it. Their own character names them, except
+## standing on a way, which it would hide (LLM-1226).
+func _hover_thing(local: Vector2) -> Dictionary:
+    var thing := thing_at(local)
+    var way := _way_tag(local)
+    if thing.is_empty() or (_other_than_me(thing).is_empty() and not way.is_empty()):
+        return way
+    return thing
+
+
+## A tap or hover on the player's own character is on what is under them —
+## the door they stand in, the bed they lie in (LLM-1226). Their own figure
+## would otherwise hide the way out and the bed that wakes them.
+func _other_than_me(thing: Dictionary) -> Dictionary:
+    if pc_actor_id != "" and str(thing.get("kind", "")) == "person" and str(thing.get("id", "")) == pc_actor_id:
+        return {}
+    return thing
 
 
 func _go_now() -> void:
