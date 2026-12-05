@@ -4573,10 +4573,10 @@ func renderStandingQuotesFromMe(b *strings.Builder, quotes []StandingQuoteView, 
 	// stock to spare can legitimately offer the same kind to a second seeker
 	// (the two-room scene this fixes). So the close names the listed offers, not
 	// "the same goods" (which the buyer-side close uses, where double-buying a
-	// single need IS wrong). The price exception is load-bearing: a seller who had
+	// single need IS wrong). The exception is load-bearing: a seller who had
 	// misspoken his price read a flat "do not post it again" as "I cannot correct
 	// it" (LLM-1207).
-	b.WriteString("Bide for an answer; an offer listed above already stands — post it again only to change its price.\n")
+	b.WriteString("Bide for an answer; an offer listed above already stands — post it again only to change its price or goods.\n")
 }
 
 // renderStandingQuotesToMe renders the buyer-side "## Offers made to you"
