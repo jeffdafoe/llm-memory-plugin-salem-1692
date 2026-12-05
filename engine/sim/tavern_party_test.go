@@ -21,9 +21,13 @@ func partyWorld(t *testing.T, people ...*sim.Actor) (*sim.World, time.Time) {
 		"house": {ID: "house", Category: "structure", DoorOffsetX: intp(0), DoorOffsetY: intp(2)},
 	})
 	handles.VillageObjects.Seed(map[sim.VillageObjectID]*sim.VillageObject{
-		"tavern": {ID: "tavern", AssetID: "house", Pos: sim.WorldPos{X: 320, Y: 320}, Tags: []string{sim.VisitorTagTavern}},
+		"tavern":  {ID: "tavern", AssetID: "house", Pos: sim.WorldPos{X: 320, Y: 320}, Tags: []string{sim.VisitorTagTavern}},
+		"cottage": {ID: "cottage", AssetID: "house", Pos: sim.WorldPos{X: 960, Y: 320}},
 	})
-	handles.Structures.Seed(map[sim.StructureID]*sim.Structure{"tavern": {ID: "tavern", DisplayName: "Tavern"}})
+	handles.Structures.Seed(map[sim.StructureID]*sim.Structure{
+		"tavern":  {ID: "tavern", DisplayName: "Tavern"},
+		"cottage": {ID: "cottage", DisplayName: "Cottage"},
+	})
 	actors := map[sim.ActorID]*sim.Actor{
 		"john": {ID: "john", DisplayName: "John Ellis", Kind: sim.KindNPCStateful, InsideStructureID: "tavern",
 			WorkStructureID: "tavern", HomeStructureID: "tavern", ScheduleStartMin: intp(900), ScheduleEndMin: intp(180),
@@ -121,5 +125,22 @@ func TestStartTavernPartyNeedsAKeeper(t *testing.T) {
 	}
 	if m := moveIntentOf(t, w, "anne"); m != nil {
 		t.Error("anne was set walking")
+	}
+}
+
+// Ending the party turns back a guest still on the way.
+func TestEndTavernPartyTurnsBackWhoIsOnTheWay(t *testing.T) {
+	anne := villager("anne")
+	anne.HomeStructureID = "cottage"
+	w, now := partyWorld(t, anne)
+	if _, err := w.Send(sim.StartTavernParty(9, time.Hour, now)); err != nil {
+		t.Fatalf("StartTavernParty: %v", err)
+	}
+	if _, err := w.Send(sim.EndTavernParty(now)); err != nil {
+		t.Fatalf("EndTavernParty: %v", err)
+	}
+	m := moveIntentOf(t, w, "anne")
+	if m == nil || m.Destination.StructureID == nil || *m.Destination.StructureID != "cottage" {
+		t.Errorf("anne is not walking home: %+v", m)
 	}
 }

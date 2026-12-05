@@ -20,6 +20,7 @@ func TestUmbilicalTavernGather(t *testing.T) {
 		{"no tavern", h, gather, `{}`, http.StatusConflict},
 		{"too many guests", h, gather, `{"guests":40}`, http.StatusBadRequest},
 		{"no time at all", h, gather, `{"minutes":0}`, http.StatusBadRequest},
+		{"more minutes than a Duration holds", h, gather, `{"minutes":153722868}`, http.StatusBadRequest},
 		{"nothing to end", h, gather + "/end", `{}`, http.StatusConflict},
 		{"not an operator", gated, gather, `{}`, http.StatusForbidden},
 		{"not an operator, end", gated, gather + "/end", `{}`, http.StatusForbidden},

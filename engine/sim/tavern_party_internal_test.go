@@ -121,7 +121,17 @@ func TestPartyListeners(t *testing.T) {
 			t.Fatalf("a villager to the room: %v, want one villager", got)
 		}
 	}
+	for range 20 {
+		w := partyRoom(now)
+		w.Actors["lewis"].SourceActivity = &SourceActivity{}
+		if got := PartyListeners(w, &Spoke{SpeakerID: "anne", HuddleID: "hud", RecipientIDs: []ActorID{"lewis", "moses"}, At: now}); !slices.Equal(got, []ActorID{"moses"}) {
+			t.Fatalf("with Lewis at his meal: %v, want Moses", got)
+		}
+	}
 	w := partyRoom(now)
+	if got := PartyListeners(w, &Spoke{SpeakerID: "jeff", HuddleID: "hud", AddressedID: "moses", RecipientIDs: []ActorID{"anne"}, At: now}); len(got) != 0 {
+		t.Errorf("to somebody out of earshot: %v, want nobody", got)
+	}
 	if got := PartyListeners(w, &Spoke{SpeakerID: "jeff", HuddleID: "hud", AddressedID: "moses", RecipientIDs: everyone, At: now}); !slices.Equal(got, []ActorID{"moses"}) {
 		t.Errorf("a player to Moses: %v", got)
 	}

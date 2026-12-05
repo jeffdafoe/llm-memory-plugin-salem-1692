@@ -43,20 +43,20 @@ func (s *Server) handleUmbilicalTavernGather(w http.ResponseWriter, r *http.Requ
 	if !decodeUmbilicalBody(w, r, &req) {
 		return
 	}
-	guests, length := sim.TavernPartyGuests, sim.TavernPartyLength
+	guests, minutes := sim.TavernPartyGuests, int(sim.TavernPartyLength/time.Minute)
 	if req.Guests != nil {
 		guests = *req.Guests
 	}
 	if req.Minutes != nil {
-		length = time.Duration(*req.Minutes) * time.Minute
+		minutes = *req.Minutes
 	}
-	if guests < 1 || guests > maxPartyGuests || length < time.Minute || length > maxPartyMinutes*time.Minute {
+	if guests < 1 || guests > maxPartyGuests || minutes < 1 || minutes > maxPartyMinutes {
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("guests must be 1-%d and minutes 1-%d", maxPartyGuests, maxPartyMinutes))
 		return
 	}
-	auditUmbilical(user.Username, "tavern.gather", fmt.Sprintf("guests=%d length=%s", guests, length))
+	auditUmbilical(user.Username, "tavern.gather", fmt.Sprintf("guests=%d minutes=%d", guests, minutes))
 
-	res, err := s.world.SendContext(r.Context(), sim.StartTavernParty(guests, length, time.Now().UTC()))
+	res, err := s.world.SendContext(r.Context(), sim.StartTavernParty(guests, time.Duration(minutes)*time.Minute, time.Now().UTC()))
 	if err != nil {
 		writePartyError(w, err)
 		return

@@ -225,14 +225,21 @@ func tendTavernParty(w *World, now time.Time) {
 	}
 }
 
-// endTavernParty lets everyone go home, and gives the guests still there a
-// reason to.
+// endTavernParty lets everyone go home: it gives the guests still there a reason
+// to, and turns back those still on their way.
 func endTavernParty(w *World, now time.Time) {
 	p := w.party
 	w.party = nil
 	for id := range p.Guests {
-		if a := w.Actors[id]; a != nil && a.InsideStructureID == p.At {
+		a := w.Actors[id]
+		if a == nil {
+			continue
+		}
+		if a.InsideStructureID == p.At {
 			pull(w, a, partyOverPull, now)
+		} else if home, ok := windDownTarget(w, a, now); ok && headingInto(a, p.At) {
+			// No way home is no harm: they arrive to an ordinary evening.
+			_, _ = MoveActor(a.ID, NewStructureEnterDestination(home), true, now).Fn(w)
 		}
 	}
 }
@@ -306,17 +313,29 @@ func PartyListeners(w *World, s *Spoke) []ActorID {
 		return s.RecipientIDs
 	}
 	if s.AddressedID != "" {
+		if !slices.Contains(s.RecipientIDs, s.AddressedID) {
+			return nil
+		}
 		return []ActorID{s.AddressedID}
 	}
+	speaker := w.Actors[s.SpeakerID]
+	player := speaker != nil && speaker.Kind == KindPC
 	var able []*Actor
 	for _, id := range s.RecipientIDs {
-		if a := w.Actors[id]; a != nil && isAgentNPC(a) && a.MoveIntent == nil && !actorIsResting(a, s.At) {
-			able = append(able, a)
+		a := w.Actors[id]
+		if a == nil || !isAgentNPC(a) || a.MoveIntent != nil || actorIsResting(a, s.At) {
+			continue
 		}
+		// A villager at their meal or a job has no turn for another villager's
+		// words (actorCanReactNow), so asking them would leave a silence.
+		if !player && (a.SourceActivity != nil || laborPinsWorker(w, a, s.At)) {
+			continue
+		}
+		able = append(able, a)
 	}
 	rand.Shuffle(len(able), func(i, j int) { able[i], able[j] = able[j], able[i] })
 	answers := 1
-	if sp := w.Actors[s.SpeakerID]; sp != nil && sp.Kind == KindPC {
+	if player {
 		answers = 2
 		if i := slices.IndexFunc(able, func(a *Actor) bool { return actorIsEstablishmentKeeper(a, w.party.At) }); i > 0 {
 			able[0], able[i] = able[i], able[0]
