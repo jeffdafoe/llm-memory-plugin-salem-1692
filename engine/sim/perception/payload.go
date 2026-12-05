@@ -1992,6 +1992,8 @@ type SurroundingsView struct {
 
 	// PlayingFiddle: the subject is the one playing (Snapshot.Music, LLM-1205).
 	PlayingFiddle bool
+	// Dancing: on the dance floor while the fiddle plays (LLM-1217).
+	Dancing bool
 
 	// Month is the village month (Snapshot.LocalDateUTC), zero with no village
 	// date. weatherProse reads a storm in winter as snow (LLM-850).
@@ -2243,6 +2245,8 @@ type HuddleMember struct {
 
 	// PlayingFiddle: the room hears their fiddle (Snapshot.Music, LLM-1205).
 	PlayingFiddle bool
+	// Dancing: on the dance floor while the fiddle plays (LLM-1217).
+	Dancing bool
 
 	// Traveler marks a co-present transient traveler (salem-visitor). When set and
 	// the observer does not yet know them by name (not Acquainted), "## Around you"

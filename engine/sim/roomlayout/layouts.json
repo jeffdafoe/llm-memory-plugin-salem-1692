@@ -33,7 +33,11 @@
                 {"id": "near_2", "kind": "seat", "square": [5, 6], "at": [87, 105], "facing": "north", "pose": "seat", "serve": [87, 89]},
                 {"id": "near_3", "kind": "seat", "square": [7, 6], "at": [113, 105], "facing": "north", "pose": "seat", "serve": [113, 89]},
                 {"id": "near_4", "kind": "seat", "square": [8, 6], "at": [137, 105], "facing": "north", "pose": "seat", "serve": [137, 89]},
-                {"id": "stage", "kind": "stand", "square": [0, 4], "at": [12, 69], "facing": "south", "use": ["fiddle"]}
+                {"id": "stage", "kind": "stand", "square": [0, 4], "at": [12, 69], "facing": "south", "use": ["fiddle"]},
+                {"id": "dance_1", "kind": "stand", "square": [0, 6], "at": [14, 102], "facing": "east", "use": ["dance"]},
+                {"id": "dance_2", "kind": "stand", "square": [1, 6], "at": [30, 102], "facing": "west", "use": ["dance"]},
+                {"id": "dance_3", "kind": "stand", "square": [11, 4], "at": [184, 78], "facing": "east", "use": ["dance"]},
+                {"id": "dance_4", "kind": "stand", "square": [12, 4], "at": [200, 78], "facing": "west", "use": ["dance"]}
             ],
             "chores": [
                 {"id": "bar", "do": "wipe", "who": ["keeper"], "square": [17, 5], "at": [268, 90], "facing": "south"},

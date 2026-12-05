@@ -443,7 +443,8 @@ static func walkable(room: Dictionary, square: Vector2i) -> bool:
 ## TAP_REACH of it, `held` being the squares others stand on; (-1, -1) when
 ## there is none (a tap high on the wall).
 static func square_at(room: Dictionary, art: Vector2, held := {}) -> Vector2i:
-    for spot in [room.get("door", {})] + room.get("spots", []):
+    var marked := _marked_spots(room)
+    for spot in marked:
         var at := Vector2(int(spot.get("x", -999)), int(spot.get("y", -999)))
         if Rect2(at + STATION_BOX.position, STATION_BOX.size).has_point(art):
             return spot.get("square", Vector2i(-1, -1))
@@ -453,7 +454,7 @@ static func square_at(room: Dictionary, art: Vector2, held := {}) -> Vector2i:
     # Seats and standing places first (a tap on the table is a chair), plain
     # floor only when none is in reach.
     var places: Array = []
-    for spot in [room.get("door", {})] + room.get("spots", []):
+    for spot in marked:
         places.append(spot.get("square", Vector2i(-1, -1)))
     var best := _nearest_free(room, art, places, held)
     if best != Vector2i(-1, -1):
@@ -464,6 +465,12 @@ static func square_at(room: Dictionary, art: Vector2, held := {}) -> Vector2i:
         for x in str(grid[y]).length():
             floor.append(Vector2i(x, y))
     return _nearest_free(room, art, floor, held)
+
+## The door, and the seats and standing places with a picture of their own. The
+## dance floor (LLM-1217) is open floor, tapped as such.
+static func _marked_spots(room: Dictionary) -> Array:
+    var spots: Array = (room.get("spots", []) as Array).filter(func(s): return not (s.get("use", []) as Array).has("dance"))
+    return [room.get("door", {})] + spots
 
 ## Of `squares`, the walkable one not in `held` drawn nearest `art` within
 ## TAP_REACH, or (-1, -1).

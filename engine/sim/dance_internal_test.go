@@ -1,0 +1,124 @@
+package sim
+
+import (
+	"fmt"
+	mathrand "math/rand"
+	"testing"
+	"time"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/roomlayout"
+)
+
+// danceRoom is the Tavern at night with Lewis playing and `guests` more in it.
+func danceRoom(t *testing.T, guests int) (*World, []*Actor) {
+	t.Helper()
+	lewis := outdoors("lewis", KindNPCStateful)
+	lewis.Attributes = map[string][]byte{AttrFiddler: nil}
+	all := []*Actor{lewis}
+	for i := range guests {
+		all = append(all, outdoors(ActorID(fmt.Sprint("guest", i)), KindNPCStateful))
+	}
+	w, _ := squareWorld(all...)
+	w.Phase = PhaseNight
+	w.VillageObjects = map[VillageObjectID]*VillageObject{VillageObjectID(squareTavern): {ID: VillageObjectID(squareTavern), Tags: []string{VisitorTagTavern}}}
+	for _, a := range all {
+		setActorInsideStructure(w, a, squareTavern)
+	}
+	return w, all
+}
+
+func dancers(w *World) map[ActorID]bool {
+	out := map[ActorID]bool{}
+	for id, a := range w.Actors {
+		if onDanceFloor(w, a) {
+			out[id] = true
+		}
+	}
+	return out
+}
+
+// With half the idle guests left to watch, couples dance while the fiddle plays,
+// another set takes the floor when their time is up, and it clears when the
+// music stops.
+func TestDancersTakeTurns(t *testing.T) {
+	now := time.Date(2026, 12, 4, 1, 0, 0, 0, time.UTC)
+	w, _ := danceRoom(t, 10)
+	reconcileDance(w, now)
+	if n := len(dancers(w)); n != 0 {
+		t.Fatalf("%d dancing before the music", n)
+	}
+	reconcileMusic(w, now)
+	reconcileDance(w, now)
+	first := dancers(w)
+	if len(first) != 4 || first["lewis"] {
+		t.Fatalf("dancing: %v, want two couples and not the fiddler", first)
+	}
+	reconcileDance(w, now.Add(danceLength/2))
+	for id := range dancers(w) {
+		if !first[id] {
+			t.Errorf("%s joined in the middle of a turn", id)
+		}
+	}
+	reconcileDance(w, now.Add(danceLength))
+	for id := range dancers(w) {
+		if first[id] {
+			t.Errorf("%s danced again with six guests waiting", id)
+		}
+	}
+	if n := len(dancers(w)); n != 4 {
+		t.Errorf("%d on the floor for the second turn, want 4", n)
+	}
+	w.Phase = PhaseDay
+	reconcileMusic(w, now)
+	reconcileDance(w, now)
+	if n := len(dancers(w)); n != 0 {
+		t.Errorf("%d still on the floor after the music stopped", n)
+	}
+}
+
+// A villager at their meal is not brought out, and one guest alone does not dance.
+func TestWhoIsAskedToDance(t *testing.T) {
+	now := time.Date(2026, 12, 4, 1, 0, 0, 0, time.UTC)
+	w, all := danceRoom(t, 3)
+	all[1].DwellCredits = map[DwellCreditKey]*DwellCredit{{Source: DwellSourceItem}: {}}
+	reconcileMusic(w, now)
+	reconcileDance(w, now)
+	if d := dancers(w); len(d) != 2 || d[all[1].ID] {
+		t.Errorf("dancing: %v, want the two who are not eating", d)
+	}
+	w, _ = danceRoom(t, 1)
+	reconcileMusic(w, now)
+	reconcileDance(w, now)
+	if d := dancers(w); len(d) != 0 {
+		t.Errorf("dancing alone: %v", d)
+	}
+}
+
+// Idle guests drift about the room, never onto the dance floor.
+func TestNobodyDriftsOntoTheDanceFloor(t *testing.T) {
+	guest := outdoors("guest", KindNPCStateful)
+	w, _ := squareWorld(guest)
+	setActorInsideStructure(w, guest, squareTavern)
+	layout := roomlayout.For(string(squareTavern))
+	beside := roomlayout.Square{X: 0, Y: 5}
+	rng := mathrand.New(mathrand.NewSource(1))
+	for range 200 {
+		guest.RoomSquare = &beside
+		if to, ok := roomDriftSquare(w, guest, layout, rng); ok && layout.SetAside(to) {
+			t.Fatalf("a guest drifted onto %v", to)
+		}
+	}
+}
+
+// Each couple's two places are side by side.
+func TestDanceFloorIsForCouples(t *testing.T) {
+	floor := roomlayout.For(string(squareTavern)).Places(roomlayout.UseDance)
+	if len(floor) != 4 {
+		t.Fatalf("%d dance places, want 4", len(floor))
+	}
+	for i := 0; i < len(floor); i += 2 {
+		if floor[i+1].X-floor[i].X != 1 || floor[i+1].Y != floor[i].Y {
+			t.Errorf("%v and %v are not side by side", floor[i], floor[i+1])
+		}
+	}
+}

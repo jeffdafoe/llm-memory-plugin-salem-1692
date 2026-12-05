@@ -2230,6 +2230,17 @@ var perceptionScenarios = []perceptionScenario{
 		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return fiddleInTheTavern("lewis") },
 	},
 	{
+		name: "fiddler_sees_a_dancer",
+		summary: "LLM-1217: the same evening with Goodwife Bishop on the dance floor, on the fiddler's turn. The golden pins " +
+			"'(dancing)' on her name in his company line.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return danceInTheTavern("lewis") },
+	},
+	{
+		name:    "dancer_in_the_tavern",
+		summary: "LLM-1217: the dancer's own turn. The golden pins the one line that tells her she is dancing.",
+		build:   func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return danceInTheTavern("bishop") },
+	},
+	{
 		name: "traveler_returner_self_preface",
 		summary: "LLM-372: a returning traveler (Elias Drum the peddler, back for his 3rd visit) perceives its OWN turn. " +
 			"The golden pins the returner continuity that closes the self-preface — 'You have come through Salem a few " +
@@ -17500,6 +17511,13 @@ func fiddleInTheTavern(subject sim.ActorID) (*sim.Snapshot, sim.ActorID, []sim.W
 		Structures: map[sim.StructureID]*sim.Structure{tavern: plainStructure(tavern, "Tavern")},
 		Music:      sim.Music{ActorID: "lewis", StructureID: tavern},
 	}, subject, nil
+}
+
+// danceInTheTavern is fiddleInTheTavern with Goodwife Bishop dancing (LLM-1217).
+func danceInTheTavern(subject sim.ActorID) (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	snap, id, warrants := fiddleInTheTavern(subject)
+	snap.Actors["bishop"].Dancing = true
+	return snap, id, warrants
 }
 
 // travelerReturnerSelfPreface is the LLM-372 fixture: the same traveler as
