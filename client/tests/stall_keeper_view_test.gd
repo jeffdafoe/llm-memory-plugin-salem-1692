@@ -435,9 +435,14 @@ func _test_editor_click_picks_the_stall() -> void:
     _check("pick: the stall has a back layer", back != null, true)
     var editor = load("res://scripts/editor.gd").new()
     editor.world = world
-    # On the back's own sort point, where it is the nearer of the two.
-    for at in [back.position, stall.position, stall.position + Vector2(0.0, -40.0)]:
-        _check("pick: %s selects the stall" % str(at), editor._find_object_at_world(at), stall)
+    var tooltip = load("res://scripts/object_tooltip.gd").new()
+    tooltip.world = world
+    if back != null:
+        # On the back's own sort point, where it is the nearer of the two.
+        for at in [back.position, stall.position, stall.position + Vector2(0.0, -40.0)]:
+            _check("pick: %s selects the stall" % str(at), editor._find_object_at_world(at), stall)
+            _check("pick: %s hovers the stall" % str(at), tooltip._find_object_at_world(at), stall)
     editor.free()
+    tooltip.free()
     world.free()
     _done()

@@ -322,7 +322,9 @@ func _hide_tooltip() -> void:
 ## Find the object at a screen position using bounding box hit detection.
 ## Same logic as editor.gd:_find_object_at.
 func _find_object_at(screen_pos: Vector2) -> Node2D:
-    var world_pos: Vector2 = _screen_to_world(screen_pos)
+    return _find_object_at_world(_screen_to_world(screen_pos))
+
+func _find_object_at_world(world_pos: Vector2) -> Node2D:
     var best_node: Node2D = null
     var best_dist: float = INF
 
