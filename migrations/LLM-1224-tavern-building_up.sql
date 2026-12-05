@@ -31,9 +31,11 @@
 -- gable end) and a crate (east, out from behind the roof).
 --
 -- The Black House asset stays in the catalog, unused. A database without the
--- Tavern placement (a fresh one) gets the asset and nothing else; each prop
--- moves only if it exists. Everything is checked after it is written; any
--- difference fails the migration.
+-- Tavern placement (a fresh one) gets the asset and nothing else. The props
+-- move only with the Tavern, and only from where they stood (a rerun finds
+-- them already moved); a prop anywhere else fails the migration rather than be
+-- moved from a place nobody checked. Everything is checked after it is
+-- written; any difference fails the migration.
 --
 -- ENGINE-OWNED data (the catalog, village_object), read at boot; deploy.sh
 -- runs stop -> migrate -> start. Convergent: a rerun ends in the same place.
@@ -51,6 +53,7 @@ DECLARE
     board       CONSTANT uuid := '019da70b-75c7-75e2-8511-c88c30fb7853';
     crate       CONSTANT uuid := '620d0bf0-006a-4099-b136-a10b49eb2cb6';
     bad integer;
+    p record;
 BEGIN
     INSERT INTO asset (id, name, category, default_state, anchor_x, anchor_y, layer, pack_id, interior, fits_slot,
                        source_file, rotation_algo, transition_spread_seconds, is_obstacle, is_passage, z_index,
@@ -121,10 +124,20 @@ BEGIN
         UPDATE village_object
            SET asset_id = tavern_art, x = 1520, y = 656, loiter_offset_x = -4, loiter_offset_y = 1
          WHERE id = tavern;
+        FOR p IN SELECT v.id, v.old_x, v.old_y, v.new_x, v.new_y, o.x, o.y
+                   FROM (VALUES (torch, 1540.62536621094::float8, 682.675659179688::float8, 1488::float8, 720::float8),
+                              (board, 1634.90148925781::float8, 649.563354492188::float8, 1712::float8, 656::float8),
+                              (crate, 1661.84375::float8, 461.835266113281::float8, 1716::float8, 462::float8))
+                      AS v(id, old_x, old_y, new_x, new_y)
+                   JOIN village_object o ON o.id = v.id
+        LOOP
+            IF abs(p.x - p.old_x) < 0.01 AND abs(p.y - p.old_y) < 0.01 THEN
+                UPDATE village_object SET x = p.new_x, y = p.new_y WHERE id = p.id;
+            ELSIF NOT (abs(p.x - p.new_x) < 0.01 AND abs(p.y - p.new_y) < 0.01) THEN
+                RAISE EXCEPTION 'LLM-1224: prop % stands at (%, %), neither where it stood nor where this moves it', p.id, p.x, p.y;
+            END IF;
+        END LOOP;
     END IF;
-    UPDATE village_object SET x = 1488, y = 720 WHERE id = torch;
-    UPDATE village_object SET x = 1712, y = 656 WHERE id = board;
-    UPDATE village_object SET x = 1716, y = 462 WHERE id = crate;
 
     -- Checks.
     SELECT count(*) INTO bad FROM asset a

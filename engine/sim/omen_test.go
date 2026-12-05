@@ -139,6 +139,7 @@ func TestOmen_ColdHearthGuttersTheStoke(t *testing.T) {
 	defer cancel()
 	mustSend(t, w, func(world *sim.World) { world.Actors["hannah"].Kind = sim.KindNPCShared })
 	rec := recordOmenEvents(t, w)
+	changes := recordHearthChanges(t, w)
 	armOmen(t, w, sim.OmenColdHearth, "hannah")
 
 	res, err := w.Send(sim.StartStoke("hannah"))
@@ -153,6 +154,10 @@ func TestOmen_ColdHearthGuttersTheStoke(t *testing.T) {
 	}
 	if lit := hearthLitUntilOf(t, w, "tavern"); !lit.Equal(after.Add(15 * time.Minute)) {
 		t.Errorf("HearthLitUntil = %v, want %v (the fire only catches briefly)", lit, after.Add(15*time.Minute))
+	}
+	// Clients hear the cut-short fire, not the full stoke (LLM-1224).
+	if got := changes(); len(got) != 1 || !got[0].LitUntil.Equal(after.Add(15*time.Minute)) {
+		t.Errorf("HearthChanged = %+v, want one, lit until %v", got, after.Add(15*time.Minute))
 	}
 	if got := inventoryOf(t, w, "hannah", sim.FirewoodItemKind); got != 2 {
 		t.Errorf("firewood = %d, want 2 (the wood is spent all the same)", got)

@@ -12,7 +12,10 @@ extends SceneTree
 ##   - the smoke stops by itself when the engine clock passes lit_until;
 ##   - before the first world read gives the engine clock, a fire with a
 ##     burn-out time smokes;
-##   - a building with no hearth chimney gets no smoke from the frame.
+##   - a building with no hearth chimney gets no smoke from the frame;
+##   - a resync (world.reset_world_state, then the objects placed again) from a
+##     burning read and then a cold one leaves one smoke while it burns and
+##     none after, the old Tavern's smoke gone with it.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/tavern_smoke_test.gd
@@ -22,6 +25,7 @@ const TESTS := [
     "_test_flue_is_the_chimney",
     "_test_smoke_follows_the_fire",
     "_test_no_chimney_no_smoke",
+    "_test_resync_replaces_the_smoke",
 ]
 
 const ChimneySmoke = preload("res://scripts/chimney_smoke.gd")
@@ -164,6 +168,37 @@ func _test_smoke_follows_the_fire() -> void:
     _check("before the clock: smokes", _smoking(tavern), true)
     await process_frame
     _check("before the clock: still smokes a frame later", _smoking(tavern), true)
+    _free(world)
+    _done()
+
+
+## The smoke emitters anywhere under the objects layer.
+func _emitters(world) -> int:
+    return world.objects_node.find_children(HEARTH_SMOKE_NAME, "", true, false).filter(
+        func(n): return is_instance_valid(n) and not n.is_queued_for_deletion()).size()
+
+const HEARTH_SMOKE_NAME := "HearthSmoke"
+
+
+## A resync rebuilds the village from a fresh read: the old Tavern and its
+## smoke go, and the new one smokes only if the read says the fire burns.
+func _test_resync_replaces_the_smoke() -> void:
+    _register(root.get_node("Catalog"))
+    var world = _world(NOW)
+    var first := _place(world, _iso(NOW + 3600.0))
+    _check("before the resync: one smoke", _emitters(world), 1)
+    world.reset_world_state()
+    var burning := _place(world, _iso(NOW + 3600.0))
+    await process_frame
+    _check("the old Tavern is freed", is_instance_valid(first), false)
+    _check("a burning read: one smoke", _emitters(world), 1)
+    _check("a burning read: the new Tavern smokes", _smoking(burning), true)
+    world.reset_world_state()
+    var cold := _place(world, "")
+    await process_frame
+    _check("the burning Tavern is freed", is_instance_valid(burning), false)
+    _check("a cold read: no smoke", _emitters(world), 0)
+    _check("a cold read: the new Tavern has no smoke node", cold.get_node_or_null(HEARTH_SMOKE_NAME), null)
     _free(world)
     _done()
 

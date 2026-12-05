@@ -100,6 +100,31 @@ func TestStoke_CompletionAnnouncesTheFire(t *testing.T) {
 	w, cancel := buildHearthTestWorld(t)
 	defer cancel()
 
+	changes := recordHearthChanges(t, w)
+	res, err := w.Send(sim.StartStoke("hannah"))
+	if err != nil {
+		t.Fatalf("StartStoke: %v", err)
+	}
+	after := res.(sim.SourceActivityStartResult).Until.Add(time.Second)
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		return sim.CompleteDueSourceActivities(world, after), nil
+	}}); err != nil {
+		t.Fatalf("complete sweep: %v", err)
+	}
+	got := changes()
+	if len(got) != 1 {
+		t.Fatalf("HearthChanged events = %d, want 1 (at the completion, none at the start)", len(got))
+	}
+	if lit := hearthLitUntilOf(t, w, "tavern"); got[0].ObjectID != "tavern" || !got[0].LitUntil.Equal(lit) || !got[0].At.Equal(after) {
+		t.Errorf("event = %+v, want tavern lit until %v at %v", got[0], lit, after)
+	}
+}
+
+// recordHearthChanges records the HearthChanged events the world emits from
+// now on. The caller reads them through the returned func, which syncs with
+// the world goroutine first.
+func recordHearthChanges(t *testing.T, w *sim.World) func() []*sim.HearthChanged {
+	t.Helper()
 	var got []*sim.HearthChanged
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		world.Subscribe(sim.SubscriberFunc(func(_ *sim.World, evt sim.Event) {
@@ -111,25 +136,16 @@ func TestStoke_CompletionAnnouncesTheFire(t *testing.T) {
 	}}); err != nil {
 		t.Fatalf("subscribe: %v", err)
 	}
-	res, err := w.Send(sim.StartStoke("hannah"))
-	if err != nil {
-		t.Fatalf("StartStoke: %v", err)
-	}
-	after := res.(sim.SourceActivityStartResult).Until.Add(time.Second)
-	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-		return sim.CompleteDueSourceActivities(world, after), nil
-	}}); err != nil {
-		t.Fatalf("complete sweep: %v", err)
-	}
-	// Read back on the world goroutine, after the sweep's emits.
-	if _, err := w.Send(sim.Command{Fn: func(*sim.World) (any, error) { return nil, nil }}); err != nil {
-		t.Fatalf("sync: %v", err)
-	}
-	if len(got) != 1 {
-		t.Fatalf("HearthChanged events = %d, want 1 (at the completion, none at the start)", len(got))
-	}
-	if lit := hearthLitUntilOf(t, w, "tavern"); got[0].ObjectID != "tavern" || !got[0].LitUntil.Equal(lit) || !got[0].At.Equal(after) {
-		t.Errorf("event = %+v, want tavern lit until %v at %v", got[0], lit, after)
+	return func() []*sim.HearthChanged {
+		t.Helper()
+		var out []*sim.HearthChanged
+		if _, err := w.Send(sim.Command{Fn: func(*sim.World) (any, error) {
+			out = append(out, got...)
+			return nil, nil
+		}}); err != nil {
+			t.Fatalf("read hearth changes: %v", err)
+		}
+		return out
 	}
 }
 

@@ -75,17 +75,32 @@ func TestTavernBuildingMigration_Integration(t *testing.T) {
 		t.Fatalf("down left the Tavern asset")
 	}
 
-	// The live world before LLM-1224: the Tavern in the Black House, lit, the
-	// three props where they stood.
+	// The props exist on their own first: with no Tavern to convert, the up
+	// leaves them where they stand.
+	type prop struct {
+		id         string
+		oldX, oldY float64
+		newX, newY float64
+	}
+	props := []prop{
+		{torch, 1540.62536621094, 682.675659179688, 1488, 720},
+		{board, 1634.90148925781, 649.563354492188, 1712, 656},
+		{crate, 1661.84375, 461.835266113281, 1716, 462},
+	}
 	exec(`INSERT INTO asset (id, name, category) VALUES ($1, 'Black House (Medium)', 'structure')`, oldArt)
+	for _, p := range props {
+		exec(`INSERT INTO village_object (id, x, y, asset_id) VALUES ($1, $2, $3, $4)`, p.id, p.oldX, p.oldY, oldArt)
+	}
+	run(up, "up with no Tavern")
+	for _, p := range props {
+		if x, y := at(p.id); x != p.oldX || y != p.oldY {
+			t.Errorf("no Tavern: %s moved to (%v, %v)", p.id, x, y)
+		}
+	}
+
+	// The live world before LLM-1224: the Tavern in the Black House, lit.
 	exec(`INSERT INTO village_object (id, x, y, asset_id, current_state, loiter_offset_x, loiter_offset_y, tags)
 	      VALUES ($1, 1503.38696289062, 635.536071777344, $2, 'lit', -3, 1, '{business,lodging,tavern,hearth}')`, tavern, oldArt)
-	for _, p := range []struct {
-		id   string
-		x, y float64
-	}{{torch, 1540.62536621094, 682.675659179688}, {board, 1634.90148925781, 649.563354492188}, {crate, 1661.84375, 461.835266113281}} {
-		exec(`INSERT INTO village_object (id, x, y, asset_id) VALUES ($1, $2, $3, $4)`, p.id, p.x, p.y, oldArt)
-	}
 
 	for pass := 1; pass <= 2; pass++ { // the rerun converges
 		run(up, "up")
@@ -100,9 +115,9 @@ func TestTavernBuildingMigration_Integration(t *testing.T) {
 			t.Errorf("pass %d: the Tavern stands in %s at (%v, %v), waits at (%d, %d), shows %s; want the new art at (1520, 656), (-4, 1), still lit",
 				pass, asset, x, y, lx, ly, state)
 		}
-		for id, want := range map[string][2]float64{torch: {1488, 720}, board: {1712, 656}, crate: {1716, 462}} {
-			if x, y := at(id); x != want[0] || y != want[1] {
-				t.Errorf("pass %d: %s at (%v, %v), want %v", pass, id, x, y, want)
+		for _, p := range props {
+			if x, y := at(p.id); x != p.newX || y != p.newY {
+				t.Errorf("pass %d: %s at (%v, %v), want (%v, %v)", pass, p.id, x, y, p.newX, p.newY)
 			}
 		}
 		if n := count(`SELECT count(*) FROM asset_state_tag x JOIN asset_state s ON s.id = x.state_id WHERE s.asset_id = $1`, tavernArt); n != 2 {
@@ -113,21 +128,44 @@ func TestTavernBuildingMigration_Integration(t *testing.T) {
 		}
 	}
 
-	// Down puts it all back.
+	// Down with a second placement in the Tavern art refuses, and changes nothing.
+	exec(`INSERT INTO village_object (id, x, y, asset_id) VALUES ('11111111-1224-4000-8000-000000000001', 0, 0, $1)`, tavernArt)
+	if _, err := f.Pool.Exec(ctx, down); err == nil || !strings.Contains(err.Error(), "another placement stands in the Tavern art") {
+		t.Errorf("down with a second Tavern placement: err = %v, want the refusal", err)
+	}
+	if x, _ := at(torch); x != 1488 {
+		t.Errorf("refused down moved the torch to x %v", x)
+	}
+	exec(`DELETE FROM village_object WHERE id = '11111111-1224-4000-8000-000000000001'`)
+
+	// A prop moved in the editor since stays where it was put; the rest go back.
+	exec(`UPDATE village_object SET x = 1800, y = 700 WHERE id = $1`, crate)
 	run(down, "down")
 	var asset string
-	if err := f.Pool.QueryRow(ctx, `SELECT asset_id::text FROM village_object WHERE id = $1`, tavern).Scan(&asset); err != nil {
+	var lx, ly int
+	if err := f.Pool.QueryRow(ctx, `SELECT asset_id::text, loiter_offset_x, loiter_offset_y FROM village_object WHERE id = $1`, tavern).Scan(&asset, &lx, &ly); err != nil {
 		t.Fatalf("read the Tavern: %v", err)
 	}
-	if x, y := at(tavern); asset != oldArt || x != 1503.38696289062 || y != 635.536071777344 {
-		t.Errorf("down: the Tavern stands in %s at (%v, %v), want the Black House where it stood", asset, x, y)
+	if x, y := at(tavern); asset != oldArt || x != 1503.38696289062 || y != 635.536071777344 || lx != -3 || ly != 1 {
+		t.Errorf("down: the Tavern stands in %s at (%v, %v), waits at (%d, %d); want the Black House where it stood, (-3, 1)", asset, x, y, lx, ly)
 	}
-	if x, y := at(torch); x != 1540.62536621094 || y != 682.675659179688 {
-		t.Errorf("down: torch at (%v, %v), want where it stood", x, y)
+	for _, p := range props[:2] {
+		if x, y := at(p.id); x != p.oldX || y != p.oldY {
+			t.Errorf("down: %s at (%v, %v), want where it stood", p.id, x, y)
+		}
+	}
+	if x, y := at(crate); x != 1800 || y != 700 {
+		t.Errorf("down: the crate moved since went to (%v, %v), want it left at (1800, 700)", x, y)
 	}
 	if n := count(`SELECT count(*) FROM asset WHERE id = $1`, tavernArt); n != 0 {
 		t.Errorf("down left the Tavern asset")
 	}
+
+	// A prop somewhere nobody checked stops the up.
+	if _, err := f.Pool.Exec(ctx, up); err == nil || !strings.Contains(err.Error(), "neither where it stood") {
+		t.Errorf("up with the crate moved: err = %v, want the refusal", err)
+	}
+	exec(`UPDATE village_object SET x = $2, y = $3 WHERE id = $1`, crate, props[2].oldX, props[2].oldY)
 
 	// A Tavern placement standing in some other art stops the up.
 	exec(`UPDATE village_object SET asset_id = gen_random_uuid() WHERE id = $1`, tavern)
