@@ -130,7 +130,7 @@ func StartTavernParty(guests int, length time.Duration, now time.Time) Command {
 				w.party = nil
 				return nil, ErrTavernPartyNoGuest
 			}
-			for party.Places > 0 && len(party.Waiting) > 0 && w.Actors[party.Waiting[0]].InsideStructureID == at {
+			for party.Places > 0 && len(party.Waiting) > 0 && inTavernRoom(w, w.Actors[party.Waiting[0]], now) {
 				nextPartyGuest(w, now)
 			}
 			return out, nil
