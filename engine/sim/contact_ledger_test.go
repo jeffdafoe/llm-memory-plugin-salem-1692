@@ -195,6 +195,9 @@ func TestRecordContactMergesLinesOfOneTalk(t *testing.T) {
 	}
 	w.RecordContact("anne", "ezekiel", base.Add(time.Hour))
 
+	// A line that arrives late still joins the talk it belongs to.
+	w.RecordContact("anne", "ezekiel", base.Add(4*time.Minute))
+
 	got := w.contactRecord("anne", "ezekiel").At
 	want := []time.Time{base.Add(9 * time.Minute), base.Add(time.Hour)}
 	if len(got) != 2 || !got[0].Equal(want[0]) || !got[1].Equal(want[1]) {

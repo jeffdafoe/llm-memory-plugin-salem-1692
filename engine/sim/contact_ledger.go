@@ -124,9 +124,8 @@ func contactPartner(addressedID ActorID, peerIDs []ActorID) ActorID {
 // Called from the Speak commit path for the speaker and contactPartner, in both
 // directions: Ward addressed the constable and he addressed her; either counts.
 //
-// A contact inside ContactSameTalkWindow of the trail's newest entry is another
-// line of the same talk, so it moves that entry instead of adding one. The tiers
-// count talks.
+// Contacts inside ContactSameTalkWindow of each other are lines of one talk and
+// fold into one entry. The tiers count talks.
 //
 // Self-pairs and empty ids are dropped rather than erroring — this runs after
 // the utterance has already emitted, so there is nothing useful a caller could
@@ -167,13 +166,7 @@ func (w *World) RecordContact(subjectID, peerID ActorID, at time.Time) {
 		rec = &ContactRecord{}
 		byPeer[peerID] = rec
 	}
-	if n := len(rec.At); n > 0 && at.Sub(rec.At[n-1]).Abs() <= w.ContactSameTalkWindow() {
-		if at.After(rec.At[n-1]) {
-			rec.At[n-1] = at
-		}
-	} else {
-		rec.At = append(rec.At, at)
-	}
+	rec.At = append(rec.At, at)
 	// Restore chronological order before pruning. `at` is the caller's clock (see
 	// the contract above), so an out-of-order append is possible even though the
 	// production caller is in order. Both prune steps below select by
@@ -188,12 +181,27 @@ func (w *World) RecordContact(subjectID, peerID ActorID, at time.Time) {
 	if len(rec.At) > 1 && rec.At[len(rec.At)-1].Before(rec.At[len(rec.At)-2]) {
 		sort.SliceStable(rec.At, func(i, j int) bool { return rec.At[i].Before(rec.At[j]) })
 	}
+	rec.mergeTalks(w.ContactSameTalkWindow())
 	// Measure the horizon from the NEWEST entry in the trail, not from `at`.
 	// They are the same for an in-order write, but for a late-arriving older one
 	// `at` is not "now" — using it would push the cutoff backwards and let
 	// entries the trail had already outlived survive. The newest contact known is
 	// the best estimate of the present this function has.
 	rec.prune(rec.At[len(rec.At)-1].Add(-w.ContactRecallHorizon()))
+}
+
+// mergeTalks folds entries no further apart than sameTalk into one, keeping the
+// later moment. Requires a chronologically ordered trail, as prune does.
+func (r *ContactRecord) mergeTalks(sameTalk time.Duration) {
+	merged := r.At[:0]
+	for _, t := range r.At {
+		if n := len(merged); n > 0 && t.Sub(merged[n-1]) <= sameTalk {
+			merged[n-1] = t
+			continue
+		}
+		merged = append(merged, t)
+	}
+	r.At = merged
 }
 
 // prune drops entries older than `cutoff` and enforces the per-pair cap, keeping

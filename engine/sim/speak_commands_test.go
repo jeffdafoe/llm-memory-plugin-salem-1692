@@ -481,6 +481,56 @@ func TestSpeak_ContactLedgerCreditsOnlyThePersonSpokenTo(t *testing.T) {
 	}
 }
 
+// TestSpeak_FirstHelloIsNotHistory replays Anne Walker's evening (LLM-1196) through
+// real Speak commits: two lines to her employer with a player standing by, then the
+// player's first hello, which must reach her with no "had your word" line beside it.
+func TestSpeak_FirstHelloIsNotHistory(t *testing.T) {
+	w, stop := buildSpeakTestWorld(t,
+		actorSpec{id: "anne", displayName: "Anne Walker", kind: sim.KindNPCShared, huddleID: "h1"},
+		actorSpec{id: "ezekiel", displayName: "Ezekiel Crane", kind: sim.KindNPCStateful, huddleID: "h1"},
+		actorSpec{id: "player", displayName: "Jefferey", kind: sim.KindPC, huddleID: "h1"},
+	)
+	defer stop()
+
+	now := time.Now().UTC()
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		world.Actors["anne"].Acquaintances = map[string]sim.Acquaintance{"Jefferey": {}}
+		// Present at the keyboard, or her scene only says he has stepped away.
+		world.Actors["player"].LastPCSeenAt = &now
+		world.Huddles["h1"] = &sim.Huddle{
+			ID:             "h1",
+			Members:        map[sim.ActorID]struct{}{"anne": {}, "ezekiel": {}, "player": {}},
+			StartedAt:      now,
+			LastActivityAt: now,
+		}
+		return nil, nil
+	}}); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	for _, line := range []struct {
+		by   sim.ActorID
+		to   string
+		text string
+		ago  time.Duration
+	}{
+		{"anne", "Ezekiel Crane", "I'll not leave the forge mid-task.", 70 * time.Minute},
+		{"anne", "Ezekiel Crane", "Then I'll step out and back sharp.", 60 * time.Minute},
+		{"player", "", "Hi Anne, why are you here so late?", 0},
+	} {
+		if _, err := w.Send(sim.SpeakTo(line.by, line.text, line.to, nil, true, now.Add(-line.ago))); err != nil {
+			t.Fatalf("SpeakTo %q: %v", line.text, err)
+		}
+	}
+
+	got := perception.Render(perception.Build(w.Published(), "anne", nil), perception.DefaultRenderConfig())
+	if strings.Contains(got.EphemeralText, "your word with Jefferey") {
+		t.Errorf("Anne is told she already talked with a player who has just said his first hello:\n%s", got.EphemeralText)
+	}
+	if strings.Contains(got.EphemeralText, "Jefferey has stepped away") {
+		t.Errorf("the player does not count as present, so the check above proves nothing:\n%s", got.EphemeralText)
+	}
+}
+
 // TestSpeak_ContactLedgerReachesPerception is the end-to-end seam: a REAL Speak
 // commit, then perception built off the PUBLISHED snapshot, asserting the
 // rendered sentence.
