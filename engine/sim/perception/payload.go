@@ -614,8 +614,9 @@ type Payload struct {
 	// HireableWorkers are the co-present actors the subject could take on for an
 	// odd job right now: AttrWorker carriers in the subject's audience who share
 	// neither its household nor its workplace, hold no live job or unanswered
-	// offer, and have not just refused the subject (LLM-346). Ordered by display
-	// name for a stable prompt.
+	// offer, and have not just refused the subject (LLM-346). Empty while the
+	// subject is away from its own shut post (LLM-1203). Ordered by display name
+	// for a stable prompt.
 	//
 	// A non-empty slice IS the offer_work gate: renderOfferWorkAffordance names
 	// these actors and gateTools advertises the tool off the same field, so the
