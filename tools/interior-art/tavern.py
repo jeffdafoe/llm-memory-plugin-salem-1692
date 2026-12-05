@@ -14,7 +14,8 @@ and the kit.
 The Tavern is the Black House: a rougher public house than the Inn. Walls of
 hewn logs, smoke-dark, chinked with daub; a big fieldstone hearth; a plank
 bar in a C with casks behind it, pewter tankards and green onion bottles; a
-round table worn by elbows; sanded boards stained with ale. Upstairs, a dark
+round table worn by elbows; sanded boards stained with ale. West of the stairs
+a long table on trestles, and a fiddler's stage in the corner. Upstairs, a dark
 log hall of plank doors with chalked numbers, and a shabby guest room: a
 plank bed with a patched blanket over a straw tick, crates for a chest, a
 barrel and a sack, the shutters closed, cobwebs.

@@ -1,7 +1,8 @@
 class_name InteriorRooms
 ## Building interiors (LLM-750): the room a player sees when their character
-## is inside a structure that has one. A room is drawn at the building's own
-## size (its footprint, one 16 px art tile per map tile). This holds the art; where people stand is the engine's (LLM-768): each
+## is inside a structure that has one. A room is drawn one 16 px art tile to a
+## map tile: at the building's own size (its footprint), but for the Tavern's,
+## which is wider than the building (LLM-1213). This holds the art; where people stand is the engine's (LLM-768): each
 ## room's floor plan (Catalog.rooms, from /api/village/rooms) — a grid of
 ## squares, the door, the keeper's place and the stations — and each person's
 ## square (container meta `room_square`). with_layout() merges the plan into
@@ -39,10 +40,11 @@ const SEATS := {
 }
 
 const ROOMS := {
-    # The Tavern ("Black House (Medium)", footprint 8 x 7 tiles). The keeper
-    # stands in the gap inside the C bar: its back arm sorts behind them, its
-    # front arm in front. The stairs up climb through the back wall at the
-    # left; the keeper comes and goes by them (the plan's keeper_door).
+    # The Tavern ("Black House (Medium)"): 18 x 7 tiles. The keeper stands in
+    # the gap inside the C bar: its back arm sorts behind them, its front arm
+    # in front. The stairs up climb through the back wall; the keeper comes and
+    # goes by them (the plan's keeper_door). West of them are the long table
+    # and, in the corner, the fiddler's stage.
     "019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9": {
         "title": "Tavern",
         # Painted (LLM-969): tools/interior-art/tavern.py, at twice the
