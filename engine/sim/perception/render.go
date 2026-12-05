@@ -2484,6 +2484,16 @@ func renderEveningLeisure(b *strings.Builder, v *EveningLeisureView) {
 	// is the argument. The closing clause is the load-bearing one — it answers, in the
 	// diegesis rather than as an instruction, the coda's "obligations before idle
 	// matters", whose plain reading at seven in the evening sent the lingerer home.
+	if v.PartyBound {
+		fmt.Fprintf(b, "Somebody came knocking with word of a merry night at %s, and you are on your way there to join it.\n\n",
+			anchorPlace(v.VenueLabel, "the tavern"))
+		return
+	}
+	if v.SettledIn && v.Party {
+		fmt.Fprintf(b, "Word went round the village of a merry night at %s, and here you are among the company. It is a night for songs, tall tales and teasing, not for business. Whatever the morning asks of you can wait for the morning.\n\n",
+			anchorPlace(v.VenueLabel, "the tavern"))
+		return
+	}
 	if v.SettledIn {
 		fmt.Fprintf(b, "Your day's work is behind you, and here you are inside %s of an evening — the fire lit, the room warm. Whatever the morning asks of you can wait for the morning.\n\n",
 			anchorPlace(v.VenueLabel, "the tavern"))

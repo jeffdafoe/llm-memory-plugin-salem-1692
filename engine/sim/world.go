@@ -1628,7 +1628,8 @@ type World struct {
 	locomotionTick     locomotionTickerState
 	waterfowlTick      waterfowlTickerState
 	familiarTick       familiarTickerState
-	music              Music // who is playing the fiddle (fiddle.go)
+	music              Music        // who is playing the fiddle (fiddle.go)
+	party              *tavernParty // the villagers are called to the Tavern (tavern_party.go)
 	sightingTick       sightingTickerState
 	grazerTick         grazerTickerState
 	sceneQuoteSweep    sceneQuoteSweepState
@@ -3251,6 +3252,7 @@ func (w *World) publishedActorSnapshot(a *Actor, now time.Time, ledgerLoopHuddle
 	// wait the pacing imposes. Computed here rather than in snapshotActor for
 	// the same reason as Returner above — it needs WorldSettings.
 	sa.ReplyPacingWindow = replyPacedCadence(w, a, now)
+	sa.PartyAt = partyPlace(w, a.ID)
 	// Co-presence for the unhuddled (ZBBS-WORK-407): precompute who an
 	// unhuddled conversational NPC would reach if it spoke now, so perception's
 	// "## Around you" line and the speak no-audience gate share one scope rule

@@ -504,6 +504,11 @@ func shiftDutyTarget(w *World, a *Actor, nowMinute int, now time.Time) (target S
 		}
 		return a.WorkStructureID, true, true
 	case !onShift:
+		// A guest at the Tavern party is not sent home (LLM-1214), short of real
+		// tiredness.
+		if partyPlace(w, a.ID) != "" && !atRedTiredness(w, a) {
+			return "", false, false
+		}
 		// Off-shift wind-down. The target is housing-dependent (ZBBS-WORK-387):
 		// a homed NPC heads home; a lodger heads to the inn it rents. A homeless
 		// NPC has no engine target (windDownTarget ok=false) — its wind-down is a

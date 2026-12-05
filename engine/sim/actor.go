@@ -2058,6 +2058,10 @@ type ActorSnapshot struct {
 	// state, so the rendered line and the reject agree.
 	ReplyPacingWindow time.Duration
 
+	// PartyAt is the tavern an operator has called this villager to, or ""
+	// (tavern_party.go, LLM-1214). A per-publish projection, like the one above.
+	PartyAt StructureID
+
 	// ColocatedAudienceIDs are the conversational actors an UNHUDDLED actor would
 	// reach if it spoke from its current position — the non-mutating read mirror
 	// of the audience the speak path assembles (EnsureColocatedHuddle forms/joins
