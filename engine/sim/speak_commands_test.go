@@ -418,9 +418,9 @@ func TestSpeak_ContactLedgerIgnoresTheRelationshipKindGate(t *testing.T) {
 				t.Fatalf("Speak: %v", err)
 			}
 			snap := w.Published()
-			// Both directions: having your word with someone means being in the
-			// conversation, not being named in it. The listener has as much reason
-			// not to re-open the subject as the speaker does.
+			// Both directions: the listener has as much reason not to re-open the
+			// subject as the speaker does. Read once the talk has gone quiet.
+			now = now.Add(10 * time.Minute)
 			if tier, _ := snap.ContactTierFor("s", "p", now); tier != sim.ContactTierBrakeQuiet {
 				t.Errorf("speaker→peer tier = %v, want ContactTierBrakeQuiet — the contact ledger must "+
 					"credit every kind pairing, unlike the relationship write", tier)
@@ -432,43 +432,107 @@ func TestSpeak_ContactLedgerIgnoresTheRelationshipKindGate(t *testing.T) {
 	}
 }
 
-// TestSpeak_ContactLedgerCreditsEveryHuddlePeer — one utterance credits the whole
-// huddle, not only the resolved addressee.
+// TestSpeak_ContactLedgerCreditsOnlyThePersonSpokenTo (LLM-1196) — a bystander has
+// not been talked with.
 //
-// The live case is the argument: Ward addressed the constable and he addressed
-// her, and either should count as having had their word. Crediting only the
-// addressee would leave a silent participant looking un-spoken-to, and the
-// constable would re-open with them as though newly met.
-func TestSpeak_ContactLedgerCreditsEveryHuddlePeer(t *testing.T) {
+// The live case: Anne Walker spoke twice to her employer while a player stood by.
+// When he said his first hello an hour later, her scene said the two of them had
+// little left unsaid, and she walked out without a word.
+func TestSpeak_ContactLedgerCreditsOnlyThePersonSpokenTo(t *testing.T) {
+	cases := []struct {
+		name       string
+		to         string
+		text       string
+		wantSpoken bool
+	}{
+		{"said to the employer", "Ezekiel Crane", "I'll step out and back sharp.", true},
+		{"said to nobody in a crowd", "", "The fire wants wood.", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w, stop := buildSpeakTestWorld(t,
+				actorSpec{id: "anne", displayName: "Anne Walker", kind: sim.KindNPCShared, huddleID: "h1"},
+				actorSpec{id: "ezekiel", displayName: "Ezekiel Crane", kind: sim.KindNPCStateful, huddleID: "h1"},
+				actorSpec{id: "player", displayName: "Jefferey", kind: sim.KindPC, huddleID: "h1"},
+			)
+			defer stop()
+
+			at := time.Now().UTC()
+			if _, err := w.Send(sim.SpeakTo("anne", tc.text, tc.to, nil, true, at)); err != nil {
+				t.Fatalf("SpeakTo: %v", err)
+			}
+			// Read once the talk has gone quiet, so it counts as history.
+			snap, later := w.Published(), at.Add(10*time.Minute)
+			wantEzekiel := sim.ContactTierNone
+			if tc.wantSpoken {
+				wantEzekiel = sim.ContactTierBrakeQuiet
+			}
+			for _, pair := range [][2]sim.ActorID{{"anne", "ezekiel"}, {"ezekiel", "anne"}} {
+				if tier, _ := snap.ContactTierFor(pair[0], pair[1], later); tier != wantEzekiel {
+					t.Errorf("%s→%s tier = %v, want %v", pair[0], pair[1], tier, wantEzekiel)
+				}
+			}
+			for _, pair := range [][2]sim.ActorID{{"anne", "player"}, {"player", "anne"}, {"ezekiel", "player"}} {
+				if tier, _ := snap.ContactTierFor(pair[0], pair[1], later); tier != sim.ContactTierNone {
+					t.Errorf("%s→%s tier = %v, want ContactTierNone — he only overheard", pair[0], pair[1], tier)
+				}
+			}
+		})
+	}
+}
+
+// TestSpeak_FirstHelloIsNotHistory replays Anne Walker's evening (LLM-1196) through
+// real Speak commits: two lines to her employer with a player standing by, then the
+// player's first hello, which must reach her with no "had your word" line beside it.
+func TestSpeak_FirstHelloIsNotHistory(t *testing.T) {
 	w, stop := buildSpeakTestWorld(t,
-		actorSpec{id: "s", displayName: "Speaker", kind: sim.KindNPCStateful, huddleID: "h1"},
-		actorSpec{id: "addressed", displayName: "Prudence Ward", kind: sim.KindNPCStateful, huddleID: "h1"},
-		actorSpec{id: "silent", displayName: "Josiah Thorne", kind: sim.KindNPCStateful, huddleID: "h1"},
+		actorSpec{id: "anne", displayName: "Anne Walker", kind: sim.KindNPCShared, huddleID: "h1"},
+		actorSpec{id: "ezekiel", displayName: "Ezekiel Crane", kind: sim.KindNPCStateful, huddleID: "h1"},
+		actorSpec{id: "player", displayName: "Jefferey", kind: sim.KindPC, huddleID: "h1"},
 	)
 	defer stop()
 
 	now := time.Now().UTC()
-	// Addressed explicitly, so the addressee resolves to one peer while the other
-	// says nothing at all.
-	if _, err := w.Send(sim.SpeakTo("s", "Prudence Ward, good day to you.", "addressed", nil, true, now)); err != nil {
-		t.Fatalf("SpeakTo: %v", err)
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		world.Actors["anne"].Acquaintances = map[string]sim.Acquaintance{"Jefferey": {}}
+		// Present at the keyboard, or her scene only says he has stepped away.
+		world.Actors["player"].LastPCSeenAt = &now
+		world.Huddles["h1"] = &sim.Huddle{
+			ID:             "h1",
+			Members:        map[sim.ActorID]struct{}{"anne": {}, "ezekiel": {}, "player": {}},
+			StartedAt:      now,
+			LastActivityAt: now,
+		}
+		return nil, nil
+	}}); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	for _, line := range []struct {
+		by   sim.ActorID
+		to   string
+		text string
+		ago  time.Duration
+	}{
+		{"anne", "Ezekiel Crane", "I'll not leave the forge mid-task.", 70 * time.Minute},
+		{"anne", "Ezekiel Crane", "Then I'll step out and back sharp.", 60 * time.Minute},
+		{"player", "Anne Walker", "Hi Anne, why are you here so late?", 0},
+	} {
+		if _, err := w.Send(sim.SpeakTo(line.by, line.text, line.to, nil, true, now.Add(-line.ago))); err != nil {
+			t.Fatalf("SpeakTo %q: %v", line.text, err)
+		}
 	}
 
-	snap := w.Published()
-	for _, peerID := range []sim.ActorID{"addressed", "silent"} {
-		if tier, _ := snap.ContactTierFor("s", peerID, now); tier != sim.ContactTierBrakeQuiet {
-			t.Errorf("speaker→%s tier = %v, want ContactTierBrakeQuiet — every huddle peer is credited, "+
-				"not only the resolved addressee", peerID, tier)
-		}
-		if tier, _ := snap.ContactTierFor(peerID, "s", now); tier != sim.ContactTierBrakeQuiet {
-			t.Errorf("%s→speaker tier = %v, want ContactTierBrakeQuiet", peerID, tier)
-		}
+	// The hello itself is on record, so the silence below is the live talk being
+	// left out, not a missing credit.
+	if rec := w.Published().ContactLedger["anne"]["player"]; rec == nil || len(rec.At) != 1 {
+		t.Fatalf("anne→player record = %+v, want exactly the hello", rec)
 	}
-	// The two peers did not speak to EACH OTHER — only the speaker did. A pass
-	// that credited the huddle as a clique rather than per-pair would fail here.
-	if tier, _ := snap.ContactTierFor("addressed", "silent", now); tier != sim.ContactTierNone {
-		t.Errorf("peer→peer tier = %v, want ContactTierNone — a contact is with the SPEAKER, "+
-			"not among every pair co-present", tier)
+	got := perception.Render(perception.Build(w.Published(), "anne", nil), perception.DefaultRenderConfig())
+	if strings.Contains(got.EphemeralText, "your word with Jefferey") {
+		t.Errorf("Anne is told she already talked with a player who has just said his first hello:\n%s", got.EphemeralText)
+	}
+	if strings.Contains(got.EphemeralText, "Jefferey has stepped away") {
+		t.Errorf("the player does not count as present, so the check above proves nothing:\n%s", got.EphemeralText)
 	}
 }
 
@@ -517,7 +581,8 @@ func TestSpeak_ContactLedgerReachesPerception(t *testing.T) {
 		t.Fatalf("seed huddle: %v", err)
 	}
 
-	if _, err := w.Send(sim.Speak("s", "Goodwife Ward, good day to you.", now)); err != nil {
+	// Spoken ten minutes ago, so the talk is over and reads as history.
+	if _, err := w.Send(sim.Speak("s", "Goodwife Ward, good day to you.", now.Add(-10*time.Minute))); err != nil {
 		t.Fatalf("Speak: %v", err)
 	}
 

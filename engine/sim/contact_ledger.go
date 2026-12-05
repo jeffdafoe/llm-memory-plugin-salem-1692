@@ -37,15 +37,16 @@ import (
 // durability rides the existing 1-minute checkpointer, so nothing is added to
 // the speech hot path.
 
-// ContactRecord is one ordered pair's conversational history: the times the
-// subject and the peer were in the same conversation while one of them spoke.
+// ContactRecord is one ordered pair's conversational history: the talks in which
+// one of them spoke to the other.
 //
 // Ordered, not symmetric — the ledger holds both directions and each is written
 // independently. They will normally agree, but nothing depends on that, and
 // keeping them separate means a read never has to canonicalize the key.
 type ContactRecord struct {
 	// At is the contact trail, oldest-first, capped at
-	// MaxContactsPerPair and pruned to the recall horizon on write.
+	// MaxContactsPerPair and pruned to the recall horizon on write. One entry per
+	// TALK, not per line: it holds the moment of the talk's latest word.
 	//
 	// A trail rather than a bare last-seen timestamp because the tiers count:
 	// "twice already this round" is a different line from "already this round",
@@ -100,11 +101,31 @@ func (w *World) ContactRecallHorizon() time.Duration {
 	return DefaultContactRecallHorizon
 }
 
+// ContactSameTalkWindow is how close two lines must be to belong to one talk. It
+// is the huddle's own liveness window, so "still talking" means one thing.
+func (w *World) ContactSameTalkWindow() time.Duration {
+	return EffectiveHuddleLiveWindow(w.Settings)
+}
+
+// contactPartner picks the one peer a spoken line counts as a talk with: the
+// person it was said to, or, for a line said to nobody in particular, the only
+// other person there. Empty when the line belongs to nobody — a bystander who
+// only overhears has not been talked with (LLM-1196: a player who stood by while
+// a villager spoke to her employer was then refused his first hello).
+func contactPartner(addressedID ActorID, peerIDs []ActorID) ActorID {
+	if addressedID == "" && len(peerIDs) == 1 {
+		return peerIDs[0]
+	}
+	return addressedID
+}
+
 // RecordContact credits one ordered pair with a conversational contact at `at`.
 //
-// Called from the Speak commit path for every huddle peer, in both directions:
-// having your word with someone means being in the conversation, not being
-// named in it. Ward addressed the constable and he addressed her; either counts.
+// Called from the Speak commit path for the speaker and contactPartner, in both
+// directions: Ward addressed the constable and he addressed her; either counts.
+//
+// Contacts inside ContactSameTalkWindow of each other are lines of one talk and
+// fold into one entry. The tiers count talks.
 //
 // Self-pairs and empty ids are dropped rather than erroring — this runs after
 // the utterance has already emitted, so there is nothing useful a caller could
@@ -160,12 +181,27 @@ func (w *World) RecordContact(subjectID, peerID ActorID, at time.Time) {
 	if len(rec.At) > 1 && rec.At[len(rec.At)-1].Before(rec.At[len(rec.At)-2]) {
 		sort.SliceStable(rec.At, func(i, j int) bool { return rec.At[i].Before(rec.At[j]) })
 	}
+	rec.mergeTalks(w.ContactSameTalkWindow())
 	// Measure the horizon from the NEWEST entry in the trail, not from `at`.
 	// They are the same for an in-order write, but for a late-arriving older one
 	// `at` is not "now" — using it would push the cutoff backwards and let
 	// entries the trail had already outlived survive. The newest contact known is
 	// the best estimate of the present this function has.
 	rec.prune(rec.At[len(rec.At)-1].Add(-w.ContactRecallHorizon()))
+}
+
+// mergeTalks folds entries no further apart than sameTalk into one, keeping the
+// later moment. Requires a chronologically ordered trail, as prune does.
+func (r *ContactRecord) mergeTalks(sameTalk time.Duration) {
+	merged := r.At[:0]
+	for _, t := range r.At {
+		if n := len(merged); n > 0 && t.Sub(merged[n-1]) <= sameTalk {
+			merged[n-1] = t
+			continue
+		}
+		merged = append(merged, t)
+	}
+	r.At = merged
 }
 
 // prune drops entries older than `cutoff` and enforces the per-pair cap, keeping
@@ -220,7 +256,7 @@ func (w *World) ContactTierFor(subjectID, peerID ActorID, now time.Time) (Contac
 	if rec == nil {
 		return ContactTierNone, 0
 	}
-	return rec.tier(now, w.ContactBrakeWindow(), w.ContactRecallHorizon())
+	return rec.tier(now, w.ContactSameTalkWindow(), w.ContactBrakeWindow(), w.ContactRecallHorizon())
 }
 
 // ContactTierFor derives the tier off a published snapshot — the form
@@ -234,14 +270,17 @@ func (s *Snapshot) ContactTierFor(subjectID, peerID ActorID, now time.Time) (Con
 	if !ok {
 		return ContactTierNone, 0
 	}
-	brake, horizon := s.ContactBrakeWindow, s.ContactRecallHorizon
+	sameTalk, brake, horizon := s.HuddleLiveWindow, s.ContactBrakeWindow, s.ContactRecallHorizon
+	if sameTalk <= 0 {
+		sameTalk = HuddleLiveWindowDefault
+	}
 	if brake <= 0 {
 		brake = DefaultContactBrakeWindow
 	}
 	if horizon <= 0 {
 		horizon = DefaultContactRecallHorizon
 	}
-	return byPeer[peerID].tier(now, brake, horizon)
+	return byPeer[peerID].tier(now, sameTalk, brake, horizon)
 }
 
 func (w *World) contactRecord(subjectID, peerID ActorID) *ContactRecord {
@@ -258,15 +297,24 @@ func (w *World) contactRecord(subjectID, peerID ActorID) *ContactRecord {
 // tier classifies a trail. recentCount is the number of contacts inside the
 // brake window — returned alongside the tier because the weighted line wants to
 // say "twice", and a caller that re-derived it could drift from the tier.
-func (r *ContactRecord) tier(now time.Time, brake, horizon time.Duration) (ContactTier, int) {
+//
+// The newest entry is left out while it is inside sameTalk: that is the talk going
+// on now, not history. Without this the hello an actor is being asked to answer
+// counts as a talk already had. Earlier talks still count, so a person who keeps
+// coming back is still met with the brake.
+func (r *ContactRecord) tier(now time.Time, sameTalk, brake, horizon time.Duration) (ContactTier, int) {
 	if r == nil {
 		return ContactTierNone, 0
+	}
+	past := r.At
+	if n := len(past); n > 0 && now.Sub(past[n-1]) <= sameTalk {
+		past = past[:n-1]
 	}
 	horizonCutoff := now.Add(-horizon)
 	brakeCutoff := now.Add(-brake)
 
 	within, recent := 0, 0
-	for _, t := range r.At {
+	for _, t := range past {
 		if t.Before(horizonCutoff) {
 			continue
 		}
