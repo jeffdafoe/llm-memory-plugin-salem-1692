@@ -3,7 +3,9 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/llm"
@@ -126,5 +128,44 @@ func TestHarness_ConsumeRepeat_NotBlockedByGenericGuard(t *testing.T) {
 	}
 	if len(actLog) != 2 {
 		t.Errorf("CommitFn invocations: got %d, want 2 — an identical consume repeat must reach dispatch now, not be blocked by the syntactic guard", len(actLog))
+	}
+}
+
+// LLM-1219: food refused to someone not hungry is not tried twice in a turn. The
+// fake command returns the refusal sim.Consume gives; the second identical call
+// must not reach the world. It needs the integration fixture: the unit harness
+// above never runs a command.
+func TestHarness_ConsumeRefusedNotHungry_NotRetried(t *testing.T) {
+	r := NewRegistry()
+	var calls atomic.Int32
+	consumeFn := func(in HandlerInput) (sim.Command, error) {
+		return sim.Command{Fn: func(*sim.World) (any, error) {
+			calls.Add(1)
+			return nil, sim.ErrNotHungry
+		}}, nil
+	}
+	if err := r.RegisterCommit("consume", consumeSchema, DecodeConsumeArgs, consumeFn, false); err != nil {
+		t.Fatalf("register consume: %v", err)
+	}
+	if err := r.RegisterTerminal("done"); err != nil {
+		t.Fatalf("register done: %v", err)
+	}
+	const args = `{"item":"stew","qty":1}`
+	client := llm.NewFakeClient(
+		llm.ScriptedTurn{Response: llm.Response{ToolCalls: []llm.RawToolCall{newToolCall("c1", 0, "consume", args)}}},
+		llm.ScriptedTurn{Response: llm.Response{ToolCalls: []llm.RawToolCall{newToolCall("c2", 0, "consume", args)}}},
+		llm.ScriptedTurn{Response: llm.Response{ToolCalls: []llm.RawToolCall{newToolCall("c3", 0, "done", `{}`)}}},
+	)
+	f := newIntegrationFixture(t, r, client)
+	defer f.stop()
+
+	now := time.Now()
+	seedDueWarrant(t, f.world, now)
+	if _, err := f.world.Send(sim.EvaluateReactors(now)); err != nil {
+		t.Fatalf("EvaluateReactors: %v", err)
+	}
+	f.waitForTerminalTelemetry(t)
+	if got := calls.Load(); got != 1 {
+		t.Errorf("consume ran %d times, want 1 — the refused food must not be tried again this turn", got)
 	}
 }

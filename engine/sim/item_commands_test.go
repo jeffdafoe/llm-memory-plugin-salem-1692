@@ -307,11 +307,9 @@ func TestConsume_DrinkEasingHunger_VerbFromCategory(t *testing.T) {
 	}
 }
 
-// TestConsume_NotHungry_AppliedEmpty: consume an item where the actor's
-// matching need is already 0. Applied is empty (no needs moved), inventory
-// decrements regardless (the consume succeeded), event still emits for
-// audit/replay.
-func TestConsume_NotHungry_AppliedEmpty(t *testing.T) {
+// TestConsume_NotHungry_Refused (LLM-1219): food that would ease no need is
+// refused and kept, so a villager with nothing to do cannot eat bowl after bowl.
+func TestConsume_NotHungry_Refused(t *testing.T) {
 	w, stop := buildConsumeTestWorld(t,
 		[]consumeActorSpec{{
 			id:          "hannah",
@@ -324,17 +322,33 @@ func TestConsume_NotHungry_AppliedEmpty(t *testing.T) {
 	defer stop()
 
 	captured := captureItemConsumed(t, w)
-	if _, err := w.Send(sim.Consume("hannah", "bread", 1, time.Now().UTC())); err != nil {
-		t.Fatalf("Consume: %v", err)
+	if _, err := w.Send(sim.Consume("hannah", "bread", 1, time.Now().UTC())); err == nil || !strings.Contains(err.Error(), "not hungry") {
+		t.Fatalf("Consume error = %v, want a not-hungry refusal", err)
 	}
+	if len(*captured) != 0 {
+		t.Errorf("ItemConsumed events = %d, want 0", len(*captured))
+	}
+	if got := readLiveActor(t, w, "hannah").Inventory["bread"]; got != 1 {
+		t.Errorf("inventory bread = %d, want 1 (kept)", got)
+	}
+}
 
-	got := (*captured)[0]
-	if len(got.Applied) != 0 {
-		t.Errorf("Applied = %v, want empty (no needs moved)", got.Applied)
-	}
-	view := readLiveActor(t, w, "hannah")
-	if v, present := view.Inventory["bread"]; present {
-		t.Errorf("bread still in inventory: %d (delete-on-zero failed)", v)
+// TestConsume_HungerOne_Eats (LLM-1219): the refusal is for zero hunger, not for
+// hunger the villager does not feel yet (under 10).
+func TestConsume_HungerOne_Eats(t *testing.T) {
+	w, stop := buildConsumeTestWorld(t,
+		[]consumeActorSpec{{
+			id:          "hannah",
+			displayName: "Hannah",
+			inventory:   map[sim.ItemKind]int{"bread": 1},
+			needs:       map[sim.NeedKey]int{"hunger": 1},
+		}},
+		nil,
+	)
+	defer stop()
+
+	if _, err := w.Send(sim.Consume("hannah", "bread", 1, time.Now().UTC())); err != nil {
+		t.Fatalf("Consume at hunger 1: %v, want it eaten", err)
 	}
 }
 
@@ -942,19 +956,19 @@ func TestConsume_ClampToNeed_KeepsSurplus(t *testing.T) {
 	}
 }
 
-// TestConsume_ZeroNeed_EatsOneKeepsRest: the clamp floors at one unit — a
-// consume was asked for, so one unit is eaten even when no need moves; the
+// TestConsume_ZeroNeedDrink_DrinksOneKeepsRest: the clamp floors at one unit — a
+// consume was asked for, so one unit is drunk even when no need moves (food is refused, LLM-1219); the
 // surplus stays. Applied stays empty (no need moved), matching the no-beat
 // contract for sated consumes. EasedNeed is false even though Consumed==1 (the
 // wasted unit) — this is the LLM-107 signal the harness no-op guard arms on.
-func TestConsume_ZeroNeed_EatsOneKeepsRest(t *testing.T) {
+func TestConsume_ZeroNeedDrink_DrinksOneKeepsRest(t *testing.T) {
 	w, stop := buildConsumeTestWorld(t, []consumeActorSpec{
-		{id: "a1", displayName: "Sated", inventory: map[sim.ItemKind]int{"bread": 3}},
+		{id: "a1", displayName: "Sated", inventory: map[sim.ItemKind]int{"ale": 3}},
 	}, nil)
 	defer stop()
 	events := captureItemConsumed(t, w)
 
-	res, err := w.Send(sim.Consume("a1", "bread", 3, time.Now().UTC()))
+	res, err := w.Send(sim.Consume("a1", "ale", 3, time.Now().UTC()))
 	if err != nil {
 		t.Fatalf("Consume: %v", err)
 	}
@@ -963,8 +977,8 @@ func TestConsume_ZeroNeed_EatsOneKeepsRest(t *testing.T) {
 		t.Errorf("ConsumeResult = %+v, want Consumed 1 Kept 2 EasedNeed false (sated consume wastes a unit but eases nothing)", result)
 	}
 	view := readLiveActor(t, w, "a1")
-	if got := view.Inventory["bread"]; got != 2 {
-		t.Errorf("inventory bread = %d, want 2", got)
+	if got := view.Inventory["ale"]; got != 2 {
+		t.Errorf("inventory ale = %d, want 2", got)
 	}
 	if len(*events) != 1 {
 		t.Fatalf("ItemConsumed events = %d, want 1", len(*events))

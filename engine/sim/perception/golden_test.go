@@ -4951,6 +4951,13 @@ var perceptionScenarios = []perceptionScenario{
 		build: cookAtColdHearthNothingOn,
 	},
 	{
+		name: "cook_at_cold_hearth_shelves_full",
+		summary: "LLM-1219: the cold hearth and empty pot of cook_at_cold_hearth_nothing_on, but her porridge is at its cap, " +
+			"so there is no batch to start and no produce tool. '## The fire and your cooking' is SILENT. Live case: John Ellis, " +
+			"told of an empty pot he had no way to fill, ate stew all evening and did none of his chores.",
+		build: cookAtColdHearthShelvesFull,
+	},
+	{
 		name: "cook_at_cold_hearth_nothing_on_storm",
 		summary: "LLM-778 (code_review): the same cold hearth and empty pot under a storm. The fire has work now, so '## Your " +
 			"hearth' asks for it and offers stoke; the cooking line beside it is scoped to the pot ('the empty pot needs no " +

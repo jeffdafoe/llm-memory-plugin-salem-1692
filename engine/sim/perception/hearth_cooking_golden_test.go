@@ -61,6 +61,11 @@ func cookAtHearth(litUntil time.Duration, hearthTagged bool, wood int, batchOn b
 		Inventory:         inventory,
 		RestockPolicy:     producePolicy("porridge", 20),
 	}
+	if !batchOn {
+		// The makings for a batch: with an empty pot the cooking line speaks only
+		// of dishes she could start now (LLM-1219).
+		inventory["flour"], inventory["water"] = 2, 5
+	}
 	if batchOn {
 		hannah.ProductionItem = "porridge"
 		hannah.ProductionBatchQty = 10
@@ -132,6 +137,16 @@ func cookAtEbbingHearthNothingOn() (*sim.Snapshot, sim.ActorID, []sim.WarrantMet
 // "striker" he was waiting on.
 func cookAtColdHearthNothingOn() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	return cookAtHearth(-time.Hour, true, 6, false)
+}
+
+// cookAtColdHearthShelvesFull (LLM-1219): the same cold hearth and empty pot,
+// with the makings in hand but no room for another batch. The produce tool is not
+// offered, so nothing may speak of the pot: John Ellis, told of an empty pot he
+// could not fill, ate bowl after bowl of stew instead.
+func cookAtColdHearthShelvesFull() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	snap, id, warrants := cookAtHearth(-time.Hour, true, 6, false)
+	snap.Actors[id].Inventory["porridge"] = 18 // cap 20, and a batch makes 10
+	return snap, id, warrants
 }
 
 // cookAtColdHearthNothingOnStorm (LLM-778, code_review): the same cold hearth

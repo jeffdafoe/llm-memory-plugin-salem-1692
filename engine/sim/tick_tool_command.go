@@ -104,7 +104,7 @@ func RunTickToolCommand(actorID ActorID, attemptID TickAttemptID, rootEventID Ev
 			// A failed command made no mutation, so PostActorSnapshot stays nil
 			// (and the harness ignores the result on the error path anyway); the
 			// envelope just keeps the success/error returns one type.
-			return TickToolResult{Result: res}, ModelFacingError{Msg: err.Error()}
+			return TickToolResult{Result: res}, ModelFacingError{Msg: err.Error(), Err: err}
 		}
 		// LLM-88: capture the acting actor's post-commit self-state alongside the
 		// tool's result. The Fn just ran on the world goroutine, so a re-read of
@@ -129,7 +129,14 @@ func RunTickToolCommand(actorID ActorID, attemptID TickAttemptID, rootEventID Ev
 // label (so stale/actor-not-found/nil-command/invalid-root/context errors never
 // leak into the prompt). Compared on type via errors.As, so it survives %w
 // wrapping.
-type ModelFacingError struct{ Msg string }
+//
+// Err is the command's own error, when there is one, so the harness can test its
+// cause (sim.ErrNotHungry). Only Msg is ever shown. There is no Unwrap, so errors.Is
+// and errors.As on the whole error never match a cause inside a command.
+type ModelFacingError struct {
+	Msg string
+	Err error
+}
 
 func (e ModelFacingError) Error() string { return e.Msg }
 
