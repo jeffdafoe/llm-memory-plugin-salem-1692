@@ -12,12 +12,13 @@ the sills and the step).
 
 A two-storey house of the 1680s, after Salem's John Ward House (1684): a steep
 roof of cedar shingles, the upper storey jettied out over the lower on the
-front, a cross gable over the door, diamond-paned casements, and a big brick
+front, a cross gable at the west end, diamond-paned casements, and a big brick
 chimney on the ridge. Jeff (2026-12-05) asked for a darker timber frame so it
 looks "taverny and inviting": dark oak framing over lime-washed infill, which
 sets it apart from the grey clapboard of the houses and stalls. The door is on
-the lit front, near its west (left) end, facing the square. The sign hangs
-from the arm of a post beside the door, turned to face the square, as tavern
+the lit front toward its east (right) end, where the common room has it
+(tools/interior-art/tavern.py; LLM-1225, Jeff). The sign hangs from the arm of
+a post off the near corner, by the door, turned to face the square, as tavern
 signs stood by the road: hung square to the wall it is seen edge-on from here
 and the tankard on it does not read.
 
@@ -39,7 +40,7 @@ import os
 import random
 import sys
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 import build as B
 import plants as P
@@ -71,10 +72,10 @@ PEAK = 40.0         # the ridge over the eaves: a steep roof
 
 # The door, u along the front; the cross gable over it; the chimney's place on
 # the ridge; the sign post's foot.
-DOOR = (11.5, 21.5, 38.0)          # u, u, its head
+DOOR = (69.5, 79.5, 38.0)          # u, u, its head: toward the east end, where the common room has it (LLM-1225)
 XG = (2.0, 34.0, 30.0)             # the cross gable's u, u, and its rise
 CHIMNEY = (55.0, 68.0)             # u, u
-SIGN_POST = (-9.0, -12.0)          # u, v: off the west end, in the square
+SIGN_POST = (110.0, -8.0)          # u, v: off the near (east) corner, in the square
 
 
 def gp(u, v, h=0.0):
@@ -417,36 +418,36 @@ def gable_end(d, rnd, lit=False):
     member(d, f, (3.0, E + 4.5), (VD - 3.0, E + 4.0), 1.4, tone, rnd)       # the collar
 
 
-def front_lower(d, rnd, lit=False):
+def front_lower(d, rnd, lit=False, angle=0):
     """The ground storey's front: footing, daub, the frame, the door and the
     windows, and the shade the jetty throws on it."""
     f = front(0)
     footing(d, f, 0, UW, LIGHT, rnd)
     daub(d, f, 0, UW, 4, G, LIGHT, rnd)
     # Newer daub over an old repair, not square and not quite the old colour.
-    blob(d, f, 70.0, 12.0, 3.6, 3.0, B.ramp(DAUB, LIGHT + 0.12), random.Random(5), 9)
-    blob(d, f, 71.2, 13.0, 2.0, 1.6, B.ramp(DAUB, LIGHT + 0.2), random.Random(6), 7)
+    blob(d, f, 55.5, 12.0, 3.6, 3.0, B.ramp(DAUB, LIGHT + 0.12), random.Random(5), 9)
+    blob(d, f, 56.7, 13.0, 2.0, 1.6, B.ramp(DAUB, LIGHT + 0.2), random.Random(6), 7)
     damp_foot(d, f, 0, UW, 4, rnd, skip=((DOOR[0], DOOR[1]),))
-    # No two windows alike: the taproom's wide one, a narrow one by the near
-    # corner with only a candle behind it.
-    windows = ((31.0, 42.0, 18.5, 30.0, ("", "figure"), 0.0), (50.5, 65.0, 17.0, 31.0, ("cloth", ""), 0.0),
-               (77.0, 84.5, 20.0, 29.0, ("", ""), 0.45))
+    # No two windows alike: a narrow one at the west end with only a candle
+    # behind it, the taproom's wide one, and one more west of the door.
+    windows = ((3.5, 11.0, 20.0, 29.0, ("", ""), 0.45), (17.0, 30.0, 17.0, 31.0, ("cloth", ""), 0.0),
+               (36.5, 48.0, 18.5, 30.0, ("", "figure"), 0.0))
     for s0, s1, h0, h1, inside, dim in windows:
         window(d, f, s0, s1, h0, h1, LIGHT, rnd, lit, inside=inside, dim=dim)
         drips(d, f, s0 - 1.0, s1 + 1.0, h0 - 1.0, LIGHT, rnd)
     for s in (0.0, UW):
         corner_wear(d, f, s, 4.0, G, LIGHT, rnd)
-    door(d, rnd, lit)
+    door(d, rnd, lit, angle)
     # The frame: posts at the corners, the door and the bays, a brace at each
     # end, one stud. Plain, nothing for show.
     tone = FRAME_TONE
     member(d, f, (0, 4.4), (UW, 4.6), 2.0, tone, rnd)
-    for s, w in ((0.9, 2.4), (DOOR[0] - 1.4, 2.0), (DOOR[1] + 1.3, 2.0), (47.6, 1.8), (73.0, 1.6), (UW - 0.6, 2.6)):
+    for s, w in ((0.9, 2.4), (14.0, 1.8), (33.2, 1.6), (51.5, 1.8), (DOOR[0] - 1.4, 2.0), (DOOR[1] + 1.3, 2.0), (UW - 0.6, 2.6)):
         member(d, f, (s, 4.4), (s + rnd.uniform(-0.6, 0.6), G), w, tone + rnd.uniform(-0.04, 0.04), rnd)
     member(d, f, (DOOR[0] - 1.4, DOOR[2] + 0.8), (DOOR[1] + 1.3, DOOR[2] + 1.2), 1.8, tone + 0.05, rnd)       # the lintel
-    member(d, f, (26.5, 5.4), (27.4, G - 1), 1.2, tone, rnd)
-    member(d, f, (1.6, 6.0), (DOOR[0] - 2.4, G - 2.0), 1.4, tone, rnd, bow=1.8)          # a long brace from the corner's foot
-    member(d, f, (UW - 1.6, G - 13.0), (UW - 9.0, G - 1.5), 1.2, tone, rnd, bow=0.4)    # a short one up under the girt
+    member(d, f, (60.5, 5.4), (61.3, G - 1), 1.2, tone, rnd)
+    member(d, f, (1.6, G - 13.0), (9.0, G - 1.5), 1.2, tone, rnd, bow=0.4)              # a short brace up under the girt
+    member(d, f, (UW - 1.6, 6.0), (UW - 8.5, G - 2.0), 1.4, tone, rnd, bow=1.8)         # a long one from the corner's foot
     # The shadow the jetty casts on the wall under it: the light comes from
     # the upper left, so it reaches down about as far as the jetty stands out,
     # a little further to the right, its edge ragged.
@@ -455,10 +456,65 @@ def front_lower(d, rnd, lit=False):
         d.polygon(sc([f(0, G), f(UW, G)] + edge), fill=B.ramp(DAUB, LIGHT - 0.34))
 
 
-def door(d, rnd, lit=False):
+def doorway():
+    """The doorway's outline on the frame, pack px: what an open door shows."""
+    u0, u1, top = DOOR
+    f = front(0)
+    return [f(u0 - 0.1, 4.0), f(u1 + 0.1, 4.0), f(u1 + 0.1, top + 0.1), f(u0 - 0.1, top + 0.1)]
+
+
+def open_door(d, rnd, lit, angle):
+    """The door standing `angle` degrees open, swung inward on its hinges at the
+    doorway's west jamb, seen through the doorway: the room beyond (dim by
+    day, daylight on the floor inside; firelit when the house is lit) and the
+    leaf turned in toward us, darker the further it turns from the light. The
+    leaf is painted on a layer of its own and laid in through the doorway, so
+    nothing outside the doorway changes."""
+    u0, u1, top = DOOR
+    f = front(0)
+    way = doorway()
+    if lit:
+        for k in range(6):
+            a, b = 4.0 + (top - 4.0) * k / 6, 4.0 + (top - 4.0) * (k + 1) / 6
+            quad(d, f, u0, u1, a, b, B.ramp(LIT, 0.72 - 0.11 * k))
+        quad(d, f, u0, u1, 4.0, 7.0, B.ramp(WARM, 0.75))
+    else:
+        # By day: the dim room, and the daylight the doorway lets in lying on
+        # the floorboards just inside, so the door reads as open.
+        quad(d, f, u0, u1, 4.0, top, B.ramp(OAK, 0.12))
+        d.polygon(sc([f(u0, 4.0), f(u1, 4.0), f(u1 - 1.2, 10.0), f(u0 + 1.6, 10.0)]), fill=B.ramp(BARREL, 0.85))
+        d.polygon(sc([f(u0 + 1.6, 10.0), f(u1 - 1.2, 10.0), f(u1 - 2.2, 13.0), f(u0 + 2.6, 13.0)]), fill=B.ramp(BARREL, 0.55))
+    img = d._image
+    leaf = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    ld = ImageDraw.Draw(leaf)
+    turn = math.radians(angle)
+    wide = u1 - u0
+
+    def at(t, h):
+        """A point t of the way across the leaf from its hinge, at height h."""
+        return gp(u0 + t * wide * math.cos(turn), t * wide * math.sin(turn), h)
+    shade = 0.5 - 0.3 * math.sin(turn)
+    cuts = [0.0, 0.27, 0.52, 0.77, 1.0]
+    for k in range(4):
+        a, b = cuts[k] + 0.02, cuts[k + 1] - 0.02
+        t = shade + (0.05, -0.03, 0.06, -0.02)[k]
+        ld.polygon(sc([at(a, 4.3), at(b, 4.3), at(b, top - 0.3), at(a, top - 0.3)]), fill=B.ramp(OAK, t))
+        ld.line(sc([at(a, 4.6), at(a, top - 0.5)]), fill=B.ramp(OAK, t + 0.14), width=width(0.35))
+    for h in (11.0, 31.0):        # the strap hinges, along the leaf from the jamb
+        ld.line(sc([at(0.0, h), at(0.7, h + 0.3)]), fill=B.ramp(IRON, 0.25), width=width(1.1))
+    # Its free edge catches the light from the room (lit) or the street.
+    ld.line(sc([at(1.0, 4.5), at(1.0, top - 0.4)]), fill=B.ramp(WARM, 0.8) if lit else B.ramp(OAK, 0.62), width=width(0.5))
+    mask = Image.new("L", img.size, 0)
+    ImageDraw.Draw(mask).polygon(sc(way), fill=255)
+    leaf.putalpha(ImageChops.multiply(leaf.getchannel("A"), mask))
+    img.alpha_composite(leaf)
+
+
+def door(d, rnd, lit=False, angle=0):
     """The door: oak boards, iron strap hinges, a ring to lift the latch, worn
     pale where hands push it; a worn stone step before it. Lit, the lantern
-    warms the step and the door's edge, and firelight shows under it."""
+    warms the step and the door's edge, and firelight shows under it. `angle`
+    above 0: standing that far open (open_door)."""
     u0, u1, top = DOOR
     f = front(0)
     quad(d, f, u0 - 0.4, u1 + 0.4, 4.0, top + 0.4, B.ramp(OAK, 0.05))
@@ -477,6 +533,10 @@ def door(d, rnd, lit=False):
     if lit:
         quad(d, f, u0 + 0.2, u1 - 0.2, 4.0, 4.9, B.ramp(LIT, 0.7))
         d.line(sc([f(u1 + 0.1, 6.0), f(u1 + 0.1, top * 0.5)]), fill=B.ramp(WARM, 0.4), width=width(0.4))
+    # Open, it is painted over the shut door: the shut one is still drawn
+    # first, so every random draw after it, and the house, stay the same.
+    if angle:
+        open_door(d, rnd, lit, angle)
     # The step: a flat stone, hollowed where feet land.
     g0, g1, g2, g3 = gp(u0 - 1.2, -5.5, 0.6), gp(u1 + 1.6, -5.2, 0.6), gp(u1 + 1.4, 0, 0.6), gp(u0 - 1.0, 0, 0.6)
     d.polygon(sc([g0, g1, (g1[0], g1[1] + 1.4), (g0[0], g0[1] + 1.4)]), fill=B.ramp(STONE, 0.25))
@@ -510,7 +570,7 @@ def front_upper(d, rnd, lit=False):
     # girt, and the floor joists' ends in a row under it, the shadowed wall
     # showing between them.
     if J:
-        for s, seed in ((0.9, 1), (DOOR[1] + 1.3, 2), (47.6, 3), (73.0, 4), (UW - 0.6, 5)):
+        for s, seed in ((0.9, 1), (14.0, 2), (51.5, 3), (DOOR[1] + 1.3, 4), (UW - 0.6, 5)):
             member(d, side(s), (0.0, G - 12.0), (-J + 0.8, G - 1.2), 1.9, tone + 0.06, random.Random(seed), bow=1.6)
     s = 2.2
     while J and s < UW - 1.0:
@@ -724,24 +784,24 @@ def chimney(d, rnd):
 
 
 def sign(d, sd, rnd):
-    """The tavern's sign: a post in the square off the house's west end, its
-    arm reaching back toward the door, the board hung from it on two rings and
+    """The tavern's sign: a post in the square off the house's near corner,
+    its arm reaching back toward the door, the board hung from it on two rings and
     turned to face the square. Red ochre with a cream tankard filling it,
     outlined dark so it reads from across the square; the paint flaked at one
     corner, clear of the tankard."""
     x0, y0 = gp(*SIGN_POST)
     sd.ellipse(((x0 - 1.5) * P.S, (y0 - 0.8) * P.S, (x0 + 4.0) * P.S, (y0 + 1.6) * P.S), fill=200)
     top = y0 - 52.0
-    # The post, hewn, leaning a hair; the arm out to the right with a brace.
+    # The post, hewn, leaning a hair; the arm out to the left with a brace.
     d.polygon(sc([(x0 - 1.4, y0), (x0 + 1.3, y0), (x0 + 1.1, top), (x0 - 1.0, top)]), fill=B.ramp(OAK, 0.4))
     d.polygon(sc([(x0 - 1.4, y0), (x0 - 0.5, y0), (x0 - 0.3, top), (x0 - 1.0, top)]), fill=B.ramp(OAK, 0.6))
     d.polygon(sc([(x0 - 1.4, y0), (x0 + 1.3, y0), (x0 + 1.3, y0 - 3.0), (x0 - 1.4, y0 - 2.4)]), fill=B.ramp(OAK, 0.18))
-    ax0, ax1, ay = x0 - 1.0, x0 + 25.0, top + 2.0
+    ax0, ax1, ay = x0 + 1.0, x0 - 25.0, top + 2.0
     d.polygon(sc([(ax0, ay - 1.2), (ax1, ay - 0.6), (ax1, ay + 0.9), (ax0, ay + 1.0)]), fill=B.ramp(OAK, 0.36))
     d.line(sc([(ax1, ay - 0.6), (ax0, ay - 1.2)]), fill=B.ramp(OAK, 0.6), width=width(0.45))
-    d.line(sc([(x0 + 0.6, ay + 9.0), (x0 + 7.0, ay + 1.0)]), fill=B.ramp(OAK, 0.3), width=width(1.3))
+    d.line(sc([(x0 - 0.6, ay + 9.0), (x0 - 7.0, ay + 1.0)]), fill=B.ramp(OAK, 0.3), width=width(1.3))
     # The board under the arm on two iron rings.
-    bx0, bx1 = ax1 - 22.0, ax1 - 1.0
+    bx0, bx1 = ax1 + 1.0, ax1 + 22.0
     by0, by1 = ay + 3.4, ay + 20.5
     for x in (bx0 + 2.2, bx1 - 2.2):
         d.line(sc([(x, ay + 0.9), (x, by0 + 0.4)]), fill=B.ramp(IRON, 0.4), width=width(0.5))
@@ -773,7 +833,7 @@ def lantern(d, lit=False):
     """An iron lantern on a hook by the door; lit, its horn panes glow. The pool
     of light round it is the lit state's own light in the game, not paint."""
     f = front(-1.8)
-    s, h = DOOR[1] + 3.6, DOOR[2] + 3.0
+    s, h = DOOR[0] - 3.4, DOOR[2] + 3.0
     d.line(sc([gp(s, 0, h + 3.0), f(s, h + 3.0), f(s, h + 1.4)]), fill=B.ramp(IRON, 0.3), width=width(0.5))
     x, y = f(s, h)
     d.polygon(sc([(x - 1.4, y - 1.2), (x + 1.4, y - 1.2), (x + 0.4, y - 2.2), (x - 0.4, y - 2.2)]), fill=B.ramp(IRON, 0.3))
@@ -785,7 +845,7 @@ def lantern(d, lit=False):
 def belongings(d, sd, rnd):
     """A bench along the front for drinkers in fine weather, a rain barrel at
     the near corner, a broom by the door."""
-    a, b = 50.0, 66.0
+    a, b = 35.5, 49.5
     for s in (a + 1.2, (a + b) / 2 + 0.6, b - 1.2):
         quad(d, front(-4.6), s - 0.5, s + 0.5, 0, 5.6, B.ramp(OAK, 0.3))
     sd.polygon(sc([gp(a, -5.4), gp(b, -5.4), gp(b + 2.0, -1.0), gp(a + 2.0, -1.0)]), fill=200)
@@ -805,7 +865,7 @@ def belongings(d, sd, rnd):
     d.ellipse(((x - w) * P.S, (y - h - 1.2) * P.S, (x + w) * P.S, (y - h + 1.2) * P.S), fill=B.ramp(BARREL, 0.3))
     d.ellipse(((x - w + 0.8) * P.S, (y - h - 0.6) * P.S, (x + w - 0.8) * P.S, (y - h + 0.8) * P.S), fill=B.ramp(GLASS, 0.3))
     # The broom, leant by the door.
-    b0, b1 = gp(DOOR[0] - 3.6, -1.0), gp(DOOR[0] - 2.6, -0.2, 24.0)
+    b0, b1 = gp(DOOR[1] + 3.2, -1.0), gp(DOOR[1] + 2.2, -0.2, 24.0)
     d.line(sc([b0, b1]), fill=B.ramp(OAK, 0.6), width=width(0.6))
     d.polygon(sc([(b0[0] - 1.6, b0[1]), (b0[0] + 1.4, b0[1]), (b0[0] + 0.7, b0[1] - 4.6), (b0[0] - 0.5, b0[1] - 4.6)]), fill=B.ramp(CREAM, 0.35))
 
@@ -822,11 +882,11 @@ def canvas():
 SEED = 1224
 
 
-def paint_house(lit=False):
+def paint_house(lit=False, angle=0):
     lay, d, shade, sd = canvas()
     shadow(sd)
     gable_end(d, random.Random(SEED + 1), lit)
-    front_lower(d, random.Random(SEED + 2), lit)
+    front_lower(d, random.Random(SEED + 2), lit, angle)
     belongings(d, sd, random.Random(SEED + 3))
     front_upper(d, random.Random(SEED + 4), lit)
     main_roof(d, random.Random(SEED + 6))
@@ -870,18 +930,18 @@ def snap(lay, palette):
     return out
 
 
-def paint_day():
-    lay, shade = paint_house()
+def paint_day(angle=0):
+    lay, shade = paint_house(angle=angle)
     return finish(lay, shade)
 
 
-def paint_lit():
+def paint_lit(angle=0):
     """The day frame with what the lit paint changes laid over it (the glass,
     the lantern and the warm edges they throw), so nothing else changes
     between the two."""
-    day = paint_day()
-    lit_lay, _ = paint_house(lit=True)
-    dark_lay, _ = paint_house()
+    day = paint_day(angle)
+    lit_lay, _ = paint_house(lit=True, angle=angle)
+    dark_lay, _ = paint_house(angle=angle)
     lp, dp = lit_lay.load(), dark_lay.load()
     mask = Image.new("L", lit_lay.size, 0)
     mp = mask.load()
@@ -910,6 +970,52 @@ def build_sheet():
     for i, f in enumerate(frames):
         sheet.paste(f, (i * fw, 0))
     return sheet
+
+
+# The door standing open (LLM-1225): degrees in each step of its swing, inward
+# on its west hinges. The client (building_doors.gd) draws the step over the
+# Tavern's picture while someone comes or goes.
+DOOR_ANGLES = (35, 70, 100)
+DOOR_ART = os.path.join(B.ROOT, "client", "scripts", "building_doors.gd")
+
+
+def door_box():
+    """The part of a frame the open door changes, frame px (density 2): the
+    doorway and a pixel round it."""
+    P.use_frame(FW, FH, density=DENSITY)
+    xs = [x for x, _ in doorway()]
+    ys = [y for _, y in doorway()]
+    return (math.floor(min(xs)) * DENSITY - DENSITY, math.floor(min(ys)) * DENSITY - DENSITY,
+            math.ceil(max(xs)) * DENSITY + DENSITY, math.ceil(max(ys)) * DENSITY + DENSITY)
+
+
+def door_frames():
+    """For the day look then the lit one: the frame shut, and at each of
+    DOOR_ANGLES the whole frame and the door box cut from it."""
+    box = door_box()
+    out = []
+    for paint in (paint_day, paint_lit):
+        shut = paint()
+        out.append((shut, [(full, full.crop(box)) for full in (paint(a) for a in DOOR_ANGLES)]))
+    return out
+
+
+def build_door_sheet(frames=None):
+    """DOOR_ANGLES across, the day look and the lit one down."""
+    frames = frames or door_frames()
+    fw, fh = frames[0][1][0][1].size
+    sheet = Image.new("RGBA", (fw * len(DOOR_ANGLES), fh * 2), (0, 0, 0, 0))
+    for j, (_shut, steps) in enumerate(frames):
+        for i, (_full, cut) in enumerate(steps):
+            sheet.paste(cut, (i * fw, j * fh))
+    return sheet
+
+
+def door_at():
+    """Where the door box lies from the anchor, world px, and its size: the
+    client's TAVERN_DOOR_AT and TAVERN_DOOR_FRAME."""
+    x0, y0, x1, y1 = door_box()
+    return (x0 - ANCHOR_PX[0], y0 - ANCHOR_PX[1]), (x1 - x0, y1 - y0)
 
 
 def flue_offset():
@@ -953,6 +1059,34 @@ def check(out_dir):
     if text.count(anchor) != 2:
         print("migration: the anchor is not %s in both the insert and the check" % anchor)
         ok = False
+    # The door: its sheet is a fresh paint; an open door changes nothing
+    # outside its box; the client draws the box where it is.
+    frames = door_frames()
+    door_sheet = Image.open(os.path.join(out_dir, "tavern-door.png")).convert("RGBA")
+    fresh = build_door_sheet(frames)
+    if door_sheet.size != fresh.size or door_sheet.tobytes() != fresh.tobytes():
+        print("tavern-door: the saved sheet differs from a fresh paint (rerun tavern.py)")
+        ok = False
+    box = door_box()
+    for look, (shut, steps) in zip(FRAMES, frames):
+        base = shut.copy()
+        base.paste((0, 0, 0, 0), box)
+        for angle, (full, _cut) in zip(DOOR_ANGLES, steps):
+            other = full.copy()
+            other.paste((0, 0, 0, 0), box)
+            if other.tobytes() != base.tobytes():
+                print("tavern-door %s %d: the open door changes the frame outside its box" % (look, angle))
+                ok = False
+            if full.crop(box).tobytes() == shut.crop(box).tobytes():
+                print("tavern-door %s %d: the door does not open" % (look, angle))
+                ok = False
+    (ax, ay), (bw, bh) = door_at()
+    client = open(DOOR_ART, encoding="utf-8").read()
+    for const in ("TAVERN_DOOR_AT := Vector2(%d, %d)" % (ax, ay), "TAVERN_DOOR_FRAME := Vector2(%d, %d)" % (bw, bh),
+                  "TAVERN_DOOR_STEPS := %d" % len(DOOR_ANGLES)):
+        if const not in client:
+            print("building_doors.gd: no %s" % const)
+            ok = False
     return ok
 
 
@@ -965,7 +1099,9 @@ def main():
         sys.exit(0 if check(args.out) else 1)
     os.makedirs(args.out, exist_ok=True)
     build_sheet().save(os.path.join(args.out, "tavern.png"))
-    print("painted tavern; the flue is", flue_offset(), "world px from the anchor")
+    build_door_sheet().save(os.path.join(args.out, "tavern-door.png"))
+    at, size = door_at()
+    print("painted tavern; the flue is", flue_offset(), "world px from the anchor; the door box is at", at, "size", size)
 
 
 if __name__ == "__main__":

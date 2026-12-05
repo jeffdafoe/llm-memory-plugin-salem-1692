@@ -1,0 +1,157 @@
+extends RefCounted
+## A building's front door on the map (LLM-1225): the Tavern's swings inward
+## for whoever goes in or comes out and shuts behind them. The engine has them
+## on the door tile (the asset's door offset) as they pass; nothing here moves
+## anyone.
+##
+## The door is open while anyone shown whose walk ends or starts on the door
+## tile is within REACH of it (a walk past the door leaves it shut), and for
+## HOLD seconds after someone goes in or comes out (passed(),
+## from world.gd's inside change): a villager who steps in is hidden on the door
+## tile at once, and one who comes out shows there before their walk starts.
+## world.gd registers each placed building (placed()), ticks this every frame,
+## and calls draw() when it draws a building anew.
+
+## The Tavern (migration LLM-1224-tavern-building) and its door sheet
+## (tools/tree-art/tavern.py build_door_sheet): TAVERN_DOOR_STEPS frames of the
+## swing across, the day look then the lit one down, each a box over the
+## doorway that lies TAVERN_DOOR_AT world px from the anchor. tavern.py --check
+## reads these three lines.
+const TAVERN := "c0931ece-b4ae-4e51-9ba8-a095b7687300"
+const TAVERN_DOOR_AT := Vector2(14, -40)
+const TAVERN_DOOR_FRAME := Vector2(26, 80)
+const TAVERN_DOOR_STEPS := 3
+const DOORS := {
+    TAVERN: {"art": preload("res://assets/trees/tavern-door.png"), "at": TAVERN_DOOR_AT,
+        "frame": TAVERN_DOOR_FRAME, "steps": TAVERN_DOOR_STEPS},
+}
+## The state whose look is the door sheet's second row.
+const LIT_STATE := "lit"
+## A Node2D holds the door's sprite: redrawing a building frees its Sprite2D
+## children, and the holder must outlive that.
+const ART_NODE := "FrontDoor"
+const TILE := 32.0
+const REACH := 48.0
+const SWING := 0.45
+const HOLD := 1.2
+
+var _world: Node2D
+## Placed buildings with a door, by object id -> their node.
+var _buildings := {}
+## How far open each door is, 0 to 1, while it is not shut.
+var _swing := {}
+## Seconds each door stays open for someone who has just gone through.
+var _hold := {}
+
+
+func _init(world: Node2D) -> void:
+    _world = world
+
+
+## The door a placed building's asset has, or {}.
+static func door_of(asset_id: String) -> Dictionary:
+    return DOORS.get(asset_id, {})
+
+
+## A building was placed: keep it if it has a door.
+func placed(node: Node2D) -> void:
+    if not door_of(str(node.get_meta("asset_id", ""))).is_empty():
+        _buildings[str(node.get_meta("object_id", ""))] = node
+
+
+## Someone went in or came out of `sid` ("" or a building with no door: no-op).
+func passed(sid: String) -> void:
+    if _buildings.has(sid):
+        _hold[sid] = HOLD
+
+
+## Where a building's door tile's centre is, world px: its anchor tile plus the
+## asset's door offset.
+func door_point(node: Node2D) -> Vector2:
+    var asset: Dictionary = Catalog.assets.get(str(node.get_meta("asset_id", "")), {})
+    var off := Vector2(float(asset.get("door_offset_x", 0)), float(asset.get("door_offset_y", 0)))
+    var tile := (node.position / TILE).floor() + off
+    return tile * TILE + Vector2(TILE, TILE) / 2.0
+
+
+## How far open the door of `sid` is, 0 (shut) to 1.
+func swing_of(sid: String) -> float:
+    return _swing.get(sid, 0.0)
+
+
+func tick(delta: float) -> void:
+    for sid in _buildings.keys():
+        if not is_instance_valid(_buildings[sid]):
+            _buildings.erase(sid)
+            _swing.erase(sid)
+            _hold.erase(sid)
+    var wanted := {}
+    for sid in _hold.keys():
+        _hold[sid] -= delta
+        if _hold[sid] > 0.0:
+            wanted[sid] = true
+        else:
+            _hold.erase(sid)
+    for sid in _buildings:
+        if wanted.has(sid):
+            continue
+        var at := door_point(_buildings[sid])
+        for id in _world.placed_npcs:
+            var person = _world.placed_npcs[id]
+            if is_instance_valid(person) and person.visible and _through(person, at) \
+                    and person.position.distance_to(at) <= REACH:
+                wanted[sid] = true
+                break
+    for sid in wanted:
+        if not _swing.has(sid):
+            _swing[sid] = 0.0
+            _world.play_sound_at("outhouse_door", door_point(_buildings[sid]))
+    for sid in _swing.keys():
+        _swing[sid] = move_toward(_swing[sid], 1.0 if wanted.has(sid) else 0.0, delta / SWING)
+        if _swing[sid] <= 0.0 and not wanted.has(sid):
+            _swing.erase(sid)
+        draw(_buildings[sid])
+
+
+## Whether someone is on a walk in or out by the door at `at`: it ends there,
+## or set out from there.
+func _through(person: Node2D, at: Vector2) -> bool:
+    var walk = person.get_meta("walking") if person.has_meta("walking") else null
+    if not (walk is Dictionary):
+        return false
+    var path: Array = walk.get("path", [])
+    var start = walk.get("start_pos", null)
+    return (not path.is_empty() and (path[-1] as Vector2).distance_to(at) < 1.0) \
+        or (start is Vector2 and (start as Vector2).distance_to(at) < 1.0)
+
+
+## Draw a building's door as far open as it is, in the look of the state it
+## shows, over its picture. world.gd calls it too when it draws the building
+## anew, which puts the picture back on top.
+func draw(node: Node2D) -> void:
+    var door := door_of(str(node.get_meta("asset_id", "")))
+    if door.is_empty():
+        return
+    var holder: Node2D = node.get_node_or_null(ART_NODE)
+    var swing: float = _swing.get(str(node.get_meta("object_id", "")), 0.0)
+    if swing <= 0.0:
+        if holder != null:
+            holder.visible = false
+        return
+    if holder == null:
+        holder = Node2D.new()
+        holder.name = ART_NODE
+        var art := Sprite2D.new()
+        art.texture = door["art"]
+        art.centered = false
+        art.region_enabled = true
+        art.position = door["at"]
+        holder.add_child(art)
+        node.add_child(holder)
+    # Over the building's picture, whichever was drawn last.
+    node.move_child(holder, -1)
+    var frame: Vector2 = door["frame"]
+    var column := mini(int(swing * door["steps"]), door["steps"] - 1)
+    var row := 1 if str(node.get_meta("current_state", "")) == LIT_STATE else 0
+    (holder.get_child(0) as Sprite2D).region_rect = Rect2(Vector2(column, row) * frame, frame)
+    holder.visible = true
