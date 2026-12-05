@@ -125,6 +125,7 @@ const TESTS := [
     "_test_painted_room_density",
     "_test_packed_room_sheets",
     "_test_packed_stall_sheets",
+    "_test_windows_follow_daylight",
 ]
 
 const STALL := "stall-1"
@@ -5185,7 +5186,7 @@ func _test_packed_room_sheets() -> void:
         var room: Dictionary = InteriorRooms.ROOMS[key]
         var d := int(room.get("density", 1))
         var size: Vector2i = room["size"]
-        for field in ["sheet", "pieces_sheet"]:
+        for field in ["sheet", "pieces_sheet", "daylight"]:
             var path := str(room.get(field, ""))
             if not path.begins_with("res://"):
                 continue
@@ -5203,6 +5204,63 @@ func _test_packed_room_sheets() -> void:
             if tex != null:
                 _check("%s anim %s: whole frames" % [key, path], tex.get_width() % int(anim.get("frames", 1)), 0)
     _check("at least the red tiny home is packed", packed >= 2, true)
+    _done()
+
+
+## LLM-1212: a room's windows show the light outside. The daylight sheet is
+## drawn over the backdrop (the room at night) at the room's density, as
+## opaque as world.window_light says: full at day, gone at night, partly
+## through dusk, halved in a storm, never tinted; a sudden change eases in over WINDOW_EASE;
+## a room with no window has no daylight.
+func _test_windows_follow_daylight() -> void:
+    _clear_people()
+    _panel.close()
+    var t_hook: Callable = _panel.texture_hook
+    var art: Dictionary = InteriorRooms.ROOMS[_sid]
+    var daylight_tex := _blank(576, 224)
+    _panel.texture_hook = func(path: String) -> Texture2D:
+        return daylight_tex if path == str(art.get("daylight", "")) else _blank(576, 224)
+    _check("the Tavern has a daylight sheet", art.has("daylight"), true)
+    _world._phase_pos = 0.0
+    _world.current_weather = "clear"
+    _panel.open(_sid)
+    var lit: Sprite2D = _panel._daylight
+    _check("drawn over the backdrop, at the room's density",
+        [lit.texture == daylight_tex, lit.get_index() == _panel._background.get_index() + 1, lit.scale],
+        [true, true, Vector2.ONE / int(art.get("density", 1))])
+    _check("full day: the daylight as painted", lit.modulate, Color.WHITE)
+    # Dusk: half the light, not the map's tint (that would darken the light
+    # on the floor below the bare floor).
+    _world._phase_pos = 0.5
+    _panel._light_windows(0.0)
+    _check("dusk: half the light, untinted", lit.modulate, Color(1, 1, 1, 0.5))
+    _world._phase_pos = 1.0
+    _panel._light_windows(0.0)
+    _check("full night: no daylight", lit.modulate.a, 0.0)
+    # A storm by day halves the light, eased in over WINDOW_EASE seconds.
+    _world._phase_pos = 0.0
+    _panel._light_windows(0.0)
+    _world.current_weather = "storm"
+    _panel._light_windows(_panel.WINDOW_EASE / 4.0)
+    # WINDOW_EASE is the time for the whole way (0 to 1), so a quarter of it
+    # moves a quarter: halfway from day (1) to the storm's light (0.5).
+    _check("a storm eases in: halfway after a quarter of WINDOW_EASE", is_equal_approx(lit.modulate.a, 0.75), true)
+    _panel._light_windows(_panel.WINDOW_EASE)
+    _check("a storm by day: half the light", is_equal_approx(lit.modulate.a, _world.STORM_WINDOW_LIGHT), true)
+    # The window follows the light while it is open (_process).
+    _world.current_weather = "clear"
+    _world._phase_pos = 1.0
+    for i in 5:
+        _panel._process(_panel.WINDOW_EASE / 4.0)
+    _check("while open, the panes follow the night", lit.modulate.a, 0.0)
+    _panel.close()
+    _world._phase_pos = 0.0
+    # A room with no window: no daylight drawn.
+    _panel.room = {"sheet": "res://assets/interiors/inn_hall_common.png", "size": Vector2i(256, 128), "density": 2}
+    _panel._apply_textures()
+    _check("a room with no window has no daylight", _panel._daylight.texture, null)
+    _panel.room = {}
+    _panel.texture_hook = t_hook
     _done()
 
 

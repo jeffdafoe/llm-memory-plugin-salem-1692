@@ -229,7 +229,7 @@ def casement(room, x0, y0, x1, y1, step=3.6):
     room.rect(x0 - 0.6, y0 - 0.6, x1 + 0.6, y1 + 0.6, ramp(C.TIMBER, 0.08))
     for k in range(int((y1 - y0) * 4)):
         yy = y0 + k / 4
-        room.rect(x0, yy, x1, yy + 0.25, ramp(C.DAYLIGHT, 0.92 - 0.75 * (yy - y0) / (y1 - y0)))
+        room.rect(x0, yy, x1, yy + 0.25, C.pane(0.92 - 0.75 * (yy - y0) / (y1 - y0)))
     k = x0 - (y1 - y0)
     while k < x1:
         room.line([(max(x0, k), y0 + max(0, x0 - k)), (min(x1, k + (y1 - y0)), y0 + min(y1 - y0, x1 - k))],
@@ -1106,7 +1106,7 @@ def shutters(room, x0, y0, x1, y1, rnd):
             room.rect(a, by, b, by + 1.4, ramp(C.OAK, 0.48))
             room.rect(a, by, b, by + 0.4, ramp(C.OAK, 0.66))
         room.line([(a + 0.6, y1 - 2.2), (b - 0.6, y0 + 3.2)], ramp(C.OAK, 0.46), 0.9)
-    room.rect(mid - 0.2, y0 + 0.6, mid + 0.2, y1 - 0.6, ramp(C.DAYLIGHT, 0.7))
+    room.rect(mid - 0.2, y0 + 0.6, mid + 0.2, y1 - 0.6, C.pane(0.7))
     room.rect(x0 - 1, (y0 + y1) / 2 - 0.6, x1 + 1, (y0 + y1) / 2 + 0.6, ramp(C.IRON, 0.35))
     room.rect(x0 - 1, (y0 + y1) / 2 - 0.6, x1 + 1, (y0 + y1) / 2 - 0.2, ramp(C.IRON, 0.6))
     room.rect(x0 - 2.4, y1 + 1.0, x1 + 2.4, y1 + 2.6, ramp(C.TIMBER, 0.5))
@@ -1395,6 +1395,7 @@ _BAR = _paint(c_bar)
 ROOMS = {
     COMMON_KEY: {
         "sheets": ("tavern_common", "tavern_pieces", None),
+        "daylight": "tavern_daylight",
         "size": (WING + 128, 112),
         "pieces": [
             ((WING + 82, 50, 48, 30, 77), _BAR),
@@ -1421,6 +1422,7 @@ ROOMS = {
     },
     "tavern_guest": {
         "sheets": ("tavern_guest_common", "tavern_guest_pieces", None),
+        "daylight": "tavern_guest_daylight",
         "size": (112, 128),
         "pieces": [
             ((16, 44, 32, 44, 71), _paint(plank_bed)),
@@ -1478,21 +1480,23 @@ def pieces_sheet(key, seed):
 
 
 SHEETS = {
-    "tavern_common": common_room,
+    "tavern_common": lambda: C.split_daylight(common_room)[0],
+    "tavern_daylight": lambda: C.split_daylight(common_room)[1],
     "tavern_pieces": lambda: pieces_sheet(COMMON_KEY, 1693),
     "tavern_fire": lambda: fire_strip(*FIRE_FRAME, FIRE["frames"], seed=17),
     "tavern_hall_common": hall_room,
     "tavern_hall_pieces": lambda: pieces_sheet("tavern_hall", 808),
     "tavern_hall_door_open": hall_door_open,
-    "tavern_guest_common": guest_room,
+    "tavern_guest_common": lambda: C.split_daylight(guest_room)[0],
+    "tavern_guest_daylight": lambda: C.split_daylight(guest_room)[1],
     "tavern_guest_pieces": lambda: pieces_sheet("tavern_guest", 1691),
 }
 # Art px: the rooms at twice their room px, the open door 32 x 32 room px (a
 # hall door), the fire 4 frames of 24 x 18 room px.
 SIZES = {
-    "tavern_common": (576, 224), "tavern_pieces": (576, 224), "tavern_fire": (192, 36),
+    "tavern_common": (576, 224), "tavern_pieces": (576, 224), "tavern_daylight": (576, 224), "tavern_fire": (192, 36),
     "tavern_hall_common": (512, 256), "tavern_hall_pieces": (512, 256), "tavern_hall_door_open": (64, 64),
-    "tavern_guest_common": (224, 256), "tavern_guest_pieces": (224, 256),
+    "tavern_guest_common": (224, 256), "tavern_guest_pieces": (224, 256), "tavern_guest_daylight": (224, 256),
 }
 
 
@@ -1609,6 +1613,9 @@ def check(out_dir):
             if sheets[name].size != (spec["size"][0] * d, spec["size"][1] * d):
                 print("%s: %s is %s, not the room's size at density %d" % (key, name, sheets[name].size, d))
                 ok = False
+        for f in C.check_daylight(key, spec, sheets, entry):
+            print(f)
+            ok = False
         alpha = sheets[pieces].split()[3]
         for (x, y, w, h, _s), _p in spec["pieces"]:
             if alpha.crop((x * d, y * d, (x + w) * d, (y + h) * d)).getbbox() is None:

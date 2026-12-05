@@ -1013,7 +1013,8 @@ def guest_pieces():
 # ---------------------------------------------------------------- sheets and checks
 
 SHEETS = {
-    "inn_common": common_room,
+    "inn_common": lambda: C.split_daylight(common_room)[0],
+    "inn_daylight": lambda: C.split_daylight(common_room)[1],
     "inn_pieces": common_pieces,
     "inn_fire": inn_fire,
     "inn_pot": pot_strip,
@@ -1021,7 +1022,8 @@ SHEETS = {
     "inn_hall_common": hall_room,
     "inn_hall_pieces": hall_pieces,
     "inn_hall_door_open": hall_door_open,
-    "inn_guest_common": guest_room,
+    "inn_guest_common": lambda: C.split_daylight(guest_room)[0],
+    "inn_guest_daylight": lambda: C.split_daylight(guest_room)[1],
     "inn_guest_pieces": guest_pieces,
 }
 FIRE = "res://assets/interiors/inn_fire.png"
@@ -1040,6 +1042,7 @@ CANDLE = "res://assets/interiors/inn_candle.png"
 ROOMS = {
     INN_KEY: {
         "sheets": ("inn_common", "inn_pieces"),
+        "daylight": "inn_daylight",
         "size": (128, 112),
         "bar": (50, 70),
         "reach": (48, 66),
@@ -1064,6 +1067,7 @@ ROOMS = {
     },
     "inn_guest": {
         "sheets": ("inn_guest_common", "inn_guest_pieces"),
+        "daylight": "inn_guest_daylight",
         "size": (112, 128),
         "pieces": [
             ((16, 44, 32, 44, 71), guest_bed),
@@ -1078,10 +1082,10 @@ ROOMS = {
 # Art px: the rooms at twice their room px; each anim strip its frames of
 # the frame's room px at twice; the open door 32 x 32 room px at twice.
 SIZES = {
-    "inn_common": (256, 224), "inn_pieces": (256, 224),
+    "inn_common": (256, 224), "inn_pieces": (256, 224), "inn_daylight": (256, 224),
     "inn_fire": (4 * 32, 32), "inn_pot": (4 * 64, 64), "inn_candle": (4 * 32, 64),
     "inn_hall_common": (512, 256), "inn_hall_pieces": (512, 256), "inn_hall_door_open": (64, 64),
-    "inn_guest_common": (224, 256), "inn_guest_pieces": (224, 256),
+    "inn_guest_common": (224, 256), "inn_guest_pieces": (224, 256), "inn_guest_daylight": (224, 256),
 }
 # Each anim's frame in room px.
 FRAMES = {"inn_fire": (16, 16), "inn_pot": (32, 32), "inn_candle": (16, 32)}
@@ -1214,6 +1218,9 @@ def check(out_dir):
             if sheets[name].size != (spec["size"][0] * d, spec["size"][1] * d):
                 print("%s: %s is %s, not the room's size at density %d" % (key, name, sheets[name].size, d))
                 ok = False
+        for f in C.check_daylight(key, spec, sheets, entry):
+            print(f)
+            ok = False
         if door and sheets[door].size != (DOOR_OPEN_PX[0] * d, DOOR_OPEN_PX[1] * d):
             print("%s: %s is not %s room px at density %d" % (key, door, DOOR_OPEN_PX, d))
             ok = False
