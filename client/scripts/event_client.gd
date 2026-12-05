@@ -776,6 +776,8 @@ func _redraw_object(node: Node2D) -> void:
     # states strip it. This also drives the day/night lamp cycle via the bulk
     # UPDATE in the engine's phase transition.
     world.attach_state_light(node, state_info)
+    # A front door standing open goes back over the new picture (LLM-1225).
+    world.building_doors.draw(node)
 
 func _on_world_phase_changed(data: Dictionary) -> void:
     if world == null:

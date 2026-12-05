@@ -44,6 +44,7 @@ const WorkAim = preload("res://scripts/work_aim.gd")
 const WorkChipsScript = preload("res://scripts/work_chips.gd")
 const WellBucket = preload("res://scripts/well_bucket.gd")
 const StallDoors = preload("res://scripts/stall_doors.gd")
+const BuildingDoors = preload("res://scripts/building_doors.gd")
 const StallLamp = preload("res://scripts/stall_lamp.gd")
 const OuthouseDoor = preload("res://scripts/outhouse_door.gd")
 const ChimneySmoke = preload("res://scripts/chimney_smoke.gd")
@@ -399,6 +400,8 @@ func world_ready_pending_summary() -> String:
 # one texture.
 var placed_npcs: Dictionary = {}    # id -> Node2D (sprite container)
 var stall_doors := StallDoors.new(self)
+## Front doors that open for people going in and out (LLM-1225).
+var building_doors := BuildingDoors.new(self)
 var outhouse_door := OuthouseDoor.new(self)
 var _npc_sheets: Dictionary = {}    # sheet_path -> Texture2D (an ImageTexture downloaded, or a packed CompressedTexture2D)
 var _failed_sheets: Dictionary = {} # sheet_path -> true; downloads/decodes that
@@ -832,6 +835,11 @@ func apply_npc_inside_change(data: Dictionary) -> void:
     var on_foot: bool = stall_doors.on_foot(container, inside_structure_id)
     if data.has("x") and data.has("y") and not on_foot:
         container.position = VillageApi.tile_to_world(int(data.get("x", 0)), int(data.get("y", 0)))
+    # Going in or coming out: a building's door opens for them (LLM-1225).
+    var was_inside_id := str(container.get_meta("inside_structure_id", ""))
+    if was_inside_id != inside_structure_id:
+        building_doors.passed(was_inside_id)
+        building_doors.passed(inside_structure_id)
     container.set_meta("inside", inside)
     container.set_meta("inside_structure_id", inside_structure_id)
     container.visible = _compute_npc_visible(inside, inside_structure_id) \
@@ -2075,6 +2083,7 @@ func _process(delta: float) -> void:
         if container.has_meta("walking"):
             _tick_npc_walk(container)
     stall_doors.tick(delta)
+    building_doors.tick(delta)
     outhouse_door.tick(delta)
 
 ## Test seam (LLM-640): when >= 0, _tick_npc_walk reads this instead of the
@@ -3093,6 +3102,7 @@ func _place_object(data: Dictionary) -> void:
         # A hearth's fire (LLM-1224), kept current by object_hearth_changed.
         container.set_meta("hearth_lit_until", _iso_to_unix(str(data.get("hearth_lit_until", ""))))
         sync_hearth_smoke(container)
+        building_doors.placed(container)
 
     placed_objects[obj_id] = container
     # An unread door note (LLM-19) pins a paper to the door; live changes ride
