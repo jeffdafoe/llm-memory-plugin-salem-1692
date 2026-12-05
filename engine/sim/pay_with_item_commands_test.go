@@ -236,6 +236,10 @@ func TestPayWithItem_SlowPath_HappyPath(t *testing.T) {
 	if len(events.Offer) != 1 {
 		t.Fatalf("PayOfferReceived events = %d, want 1", len(events.Offer))
 	}
+	// LLM-1206: every frame the talk log words names its goods.
+	if len(events.Offer) == 1 && events.Offer[0].Goods == "" {
+		t.Error("Offer event carries no Goods")
+	}
 	if got := events.Offer[0]; got.BuyerID != "alice" || got.SellerID != "bob" ||
 		got.ItemKind != "stew" || got.QtyPerConsumer != 1 || got.Amount != 4 ||
 		got.HuddleID != "h1" || got.SceneID != "sc1" {
@@ -1262,6 +1266,10 @@ func TestAcceptPay_HappyPath(t *testing.T) {
 	if len(events.Resolved) != 1 || events.Resolved[0].TerminalState != sim.PayTerminalStateAccepted {
 		t.Errorf("PayWithItemResolved = %+v", events.Resolved)
 	}
+	// LLM-1206: every frame the talk log words names its goods.
+	if len(events.Resolved) == 1 && events.Resolved[0].Goods == "" {
+		t.Error("Resolved event carries no Goods")
+	}
 	// ZBBS-WORK-420: a slow-path seller-accept of a buyer's pending offer is NOT
 	// a quote-take, so the flag stays false (client keeps "they accepted your offer").
 	if len(events.Resolved) == 1 && events.Resolved[0].BuyerTookQuote {
@@ -1822,6 +1830,10 @@ func TestDeclinePay_HappyPath(t *testing.T) {
 	}
 	if len(events.Resolved) != 1 || events.Resolved[0].TerminalState != sim.PayTerminalStateDeclined {
 		t.Errorf("PayWithItemResolved = %+v", events.Resolved)
+	}
+	// LLM-1206: every frame the talk log words names its goods.
+	if len(events.Resolved) == 1 && events.Resolved[0].Goods == "" {
+		t.Error("Resolved event carries no Goods")
 	}
 	// Bidirectional relationship facts — both shared NPCs.
 	snap := w.Published()

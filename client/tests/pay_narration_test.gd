@@ -1,11 +1,9 @@
 extends SceneTree
 
-## Headless regression for LLM-770: the talk panel's line for a settled sale
-## names what was bought. A bundle (several goods taken on one quote) comes on
-## pay_resolved with no single item and its goods in `lines`; the line read
-## "3 coins for an item" (Wendy's raspberries and ale at the Tavern). Calls the
-## panel's static TalkPanel.goods_phrase, which _on_pay_resolved words its
-## line with.
+## Headless regression for LLM-770 and LLM-1206: the talk panel's line for an
+## offer or a sale names the goods as the engine words them (`goods` on the
+## frame), never by the item key. Calls the panel's static TalkPanel.goods_phrase,
+## which words those lines.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/pay_narration_test.gd
@@ -48,13 +46,8 @@ func _check(label: String, got, want) -> void:
 
 
 func _test_goods_phrase() -> void:
-    _check("one good", _talk.goods_phrase({"item": "stew", "qty": 1}), "stew")
-    _check("one good, several", _talk.goods_phrase({"item": "stew", "qty": 3}), "3 stew")
-    _check("the live bundle", _talk.goods_phrase({"item": "", "qty": 0,
-        "lines": [{"item": "raspberries", "qty": 1}, {"item": "ale", "qty": 1}]}), "raspberries and ale")
-    _check("three goods", _talk.goods_phrase({"item": "", "qty": 0,
-        "lines": [{"item": "bread", "qty": 2}, {"item": "cheese", "qty": 1}, {"item": "ale", "qty": 1}]}), "2 bread, cheese and ale")
-    _check("one line", _talk.goods_phrase({"item": "", "lines": [{"item": "ale", "qty": 1}]}), "ale")
-    _check("no item, no lines: as before", _talk.goods_phrase({"item": "", "qty": 0}), "an item")
-    _check("empty lines: the item", _talk.goods_phrase({"item": "ale", "qty": 1, "lines": []}), "ale")
+    _check("one good", _talk.goods_phrase({"item": "horn_lantern", "qty": 1, "goods": "a horn lantern"}), "a horn lantern")
+    _check("a bundle", _talk.goods_phrase({"item": "", "qty": 0, "goods": "a horn lantern and a tallow candle",
+        "lines": [{"item": "horn_lantern", "qty": 1}, {"item": "tallow_candle", "qty": 1}]}), "a horn lantern and a tallow candle")
+    _check("no goods named", _talk.goods_phrase({"item": "", "qty": 0}), "an item")
     _completed[_current] = true

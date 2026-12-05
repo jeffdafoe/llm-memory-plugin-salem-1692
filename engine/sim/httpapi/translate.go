@@ -419,6 +419,7 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 			SellerID:   string(e.SellerID),
 			Item:       string(e.ItemKind),
 			Qty:        e.QtyPerConsumer,
+			Goods:      e.Goods,
 			Amount:     e.Amount,
 			ConsumeNow: e.ConsumeNow,
 			HuddleID:   string(e.HuddleID),
@@ -451,6 +452,7 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 			Item:           string(e.ItemKind),
 			Qty:            e.QtyPerConsumer,
 			Lines:          lines,
+			Goods:          e.Goods,
 			Amount:         e.Amount,
 			ConsumeNow:     e.ConsumeNow,
 			TerminalState:  string(e.TerminalState),
@@ -1342,12 +1344,14 @@ type assetStateTagsUpdatedWireDTO struct {
 // distinguishes eat-now from a take-home order. Only the slow path emits
 // this — a quote fast-path match resolves instantly and emits pay_resolved
 // directly. No coins move on a pay_offer (pending reserves nothing).
+// goods names the item in plain words ("3 bowls of stew") for the talk log.
 type payOfferWireDTO struct {
 	LedgerID   uint64 `json:"ledger_id"`
 	BuyerID    string `json:"buyer_id"`
 	SellerID   string `json:"seller_id"`
 	Item       string `json:"item"`
 	Qty        int    `json:"qty"`
+	Goods      string `json:"goods,omitempty"`
 	Amount     int    `json:"amount"`
 	ConsumeNow bool   `json:"consume_now"`
 	HuddleID   string `json:"huddle_id,omitempty"`
@@ -1392,6 +1396,7 @@ type payCounteredWireDTO struct {
 // eaten here on the buyer's table and hands a take-home good over (LLM-758).
 // lines is a bundle's goods (a quote-take of several lines, LLM-101), where
 // item is empty — the window hands them all over (LLM-770); absent otherwise.
+// goods names all of it in plain words for the talk log, as on pay_offer.
 type payResolvedWireDTO struct {
 	LedgerID       uint64           `json:"ledger_id"`
 	BuyerID        string           `json:"buyer_id"`
@@ -1399,6 +1404,7 @@ type payResolvedWireDTO struct {
 	Item           string           `json:"item"`
 	Qty            int              `json:"qty"`
 	Lines          []payLineWireDTO `json:"lines,omitempty"`
+	Goods          string           `json:"goods,omitempty"`
 	Amount         int              `json:"amount"`
 	ConsumeNow     bool             `json:"consume_now"`
 	TerminalState  string           `json:"terminal_state"`
