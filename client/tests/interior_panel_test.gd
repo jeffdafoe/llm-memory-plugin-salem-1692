@@ -119,6 +119,7 @@ const TESTS := [
     "_test_dismiss_walks_out_of_a_room",
     "_test_upstairs",
     "_test_tavern_upstairs",
+    "_test_hall_doors_swing",
     "_test_tent_bedroll_tap",
     "_test_sleep_tint",
     "_test_packed_room_art",
@@ -4918,6 +4919,8 @@ func _test_upstairs() -> void:
     _panel._walk_then(0.1)
     _check("on the way: not through yet", went, ["common"])
     _arrive_at(Vector2i(11, 3))
+    _check("at the door: it opens first (LLM-1227)", went, ["common"])
+    _panel._walk_then(_panel.HALL_DOOR_SWING + 0.01)
     _check("at the door: through it", went, ["common", "bedroom_3"])
     _panel._holder("pc").position = Vector2(128, 78)
     _panel._on_stage_input(_press(Vector2(176, 30) * 4))
@@ -4946,7 +4949,8 @@ func _test_upstairs() -> void:
     _check("at the door", _panel._tag_on.get("at", Vector2.ZERO), Vector2(32, 30))
     _panel.hide_tag()
 
-    # Vacant rooms stand open.
+    # Vacant rooms stand open (the door swung above shut first).
+    _panel._shut_doors(_panel.HALL_DOOR_HOLD + 0.1)
     _panel.set_vacant_rooms(["bedroom_4", "bedroom_2"])
     var open_at: Array = []
     for child in _panel._anims.get_children():
@@ -5012,6 +5016,96 @@ func _test_upstairs() -> void:
 ## LLM-807: the Tavern's upstairs, the Inn's plans in its own art — the stairs
 ## at the back left of the common room (the keeper's way in too), the hall with
 ## the stairs straight down from the gap, a shabbier guest room.
+## LLM-1227: a hall door swings open for whoever comes out of the room behind
+## it or goes in, creaks, and shuts HALL_DOOR_HOLD after; a window opening on
+## someone at a door swings nothing; the player's own door opens before they
+## step through, and the one they came out of swings behind them. The stairs
+## never swing.
+func _test_hall_doors_swing() -> void:
+    _clear_people()
+    _panel.close()
+    var hall: Dictionary = _catalog().room_plan(INN, "hall")
+    var pc := _person("pc", _farmer(), INN)
+    pc.set_meta("room", "hall")
+    pc.set_meta("room_square", hall["door"]["square"])
+    var silas := _person("silas", _farmer(), INN)
+    silas.set_meta("room", "hall")
+    silas.set_meta("room_square", [5, 3])
+    _panel.open(INN, "hall")
+    _panel.refresh()
+    _check("opened on someone at a door: it stays shut", _open_hall_doors(), [])
+    silas.set_meta("room", "bedroom_2")
+    _panel.refresh()
+    _check("gone in by it: the door swings", _open_hall_doors(), ["bedroom_2"])
+    _panel._shut_doors(_panel.HALL_DOOR_HOLD / 2.0)
+    _check("still open in its hold", _open_hall_doors(), ["bedroom_2"])
+    _panel._shut_doors(_panel.HALL_DOOR_HOLD)
+    _check("and shut after", _open_hall_doors(), [])
+    silas.set_meta("room", "hall")
+    silas.set_meta("room_square", [5, 3])
+    _panel.refresh()
+    _check("come out of a room: its door swings", _open_hall_doors(), ["bedroom_2"])
+    _panel._shut_doors(_panel.HALL_DOOR_HOLD + 0.1)
+    silas.set_meta("room_square", [12, 4])
+    _panel.refresh()
+    _check("walking off a door: no swing", _open_hall_doors(), [])
+    silas.set_meta("room_square", [11, 3])
+    _panel.refresh()
+    silas.remove_meta("room_square")
+    _panel.refresh()
+    silas.set_meta("room_square", [11, 3])
+    _panel.refresh()
+    _check("a square lost and found on a door, still in the hall: no swing", _open_hall_doors(), [])
+    silas.set_meta("room", "bedroom_4")
+    silas.set_meta("room_square", [2, 4])
+    _panel.refresh()
+    _check("gone to a room by another way than the door he stood at: no swing", _open_hall_doors(), [])
+    silas.set_meta("room", "hall")
+    silas.set_meta("room_square", [11, 3])
+    _panel.refresh()
+    _check("back from a room at another room's door: no swing", _open_hall_doors(), [])
+    _check("the stairs never swing", _panel._swings("common"), false)
+
+    # The player goes in by their own door: it opens, then they step through.
+    var went := []
+    var on_way := func(to: String): went.append(to)
+    _panel.room_tapped.connect(on_way)
+    var spot := InteriorRooms.spot_at(_panel.room, Vector2i(2, 3))
+    _panel._holder("pc").position = Vector2(int(spot["x"]), int(spot["y"]))
+    _panel._walk_there_then(Vector2i(2, 3), "bedroom_1")
+    _check("at their door: it opens, not through yet", [_open_hall_doors(), went], [["bedroom_1"], []])
+    _panel._walk_then(_panel.HALL_DOOR_SWING + 0.01)
+    _check("then through", went, ["bedroom_1"])
+    # Moved off the door while it opened: they stay.
+    _panel._shut_doors(_panel.HALL_DOOR_HOLD + 0.1)
+    _panel._walk_there_then(Vector2i(2, 3), "bedroom_1")
+    _panel._holder("pc").position = Vector2(200, 70)
+    _panel._walk_then(_panel.HALL_DOOR_SWING + 0.01)
+    _check("off the door when it has opened: not through", [went, _panel._after_walk], [["bedroom_1"], {}])
+    _panel.room_tapped.disconnect(on_way)
+
+    # Back out of their room into the hall: its door swings behind them.
+    pc.set_meta("room", "bedroom_1")
+    _panel.open(INN, "bedroom_1")
+    pc.set_meta("room", "hall")
+    pc.set_meta("room_square", [2, 3])
+    _panel.open(INN, "hall")
+    _check("out of their room: its door swings behind them", _open_hall_doors(), ["bedroom_1"])
+    _panel.close()
+    _clear_people()
+    _done()
+
+
+## The hall doors drawn swung open now (LLM-1227), not the vacant ones'.
+func _open_hall_doors() -> Array:
+    var out: Array = []
+    for child in _panel._anims.get_children():
+        if child.has_meta("hall_door") and not _panel.vacant_rooms.has(str(child.get_meta("hall_door"))):
+            out.append(str(child.get_meta("hall_door")))
+    out.sort()
+    return out
+
+
 func _test_tavern_upstairs() -> void:
     _clear_people()
     _panel.close()
