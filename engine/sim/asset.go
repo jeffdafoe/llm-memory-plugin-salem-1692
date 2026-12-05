@@ -223,6 +223,7 @@ type AssetLight struct {
 	Energy           float64 // brightness multiplier
 	OffsetX          int     // light center offset from sprite origin
 	OffsetY          int
+	PairOffsetX      int     // 0 = one light; N = two, N px left and right of the offset
 	FlickerAmplitude float64 // 0 = steady
 	FlickerPeriodMs  int
 }
