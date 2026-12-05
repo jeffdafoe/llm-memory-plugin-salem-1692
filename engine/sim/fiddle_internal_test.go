@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"math/rand"
 	"testing"
 	"time"
 
@@ -74,5 +75,33 @@ func TestReconcileMusicTellsClientsOnChangeOnly(t *testing.T) {
 	reconcileMusic(w, now)
 	if len(heard) != 2 || heard[0] != "tavern" || heard[1] != "" {
 		t.Errorf("heard %q, want the tavern and then silence", heard)
+	}
+}
+
+// The fiddler walks to the Tavern's place for playing, and does not drift off it.
+func TestFiddlerWalksToTheirPlace(t *testing.T) {
+	const tavern = "019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9"
+	now := time.Date(2026, 12, 4, 1, 0, 0, 0, time.UTC)
+	layout := roomlayout.For(tavern)
+	seat := layout.Stations[0].Square
+	lewis := &Actor{ID: "lewis", Kind: KindNPCStateful, Attributes: map[string][]byte{AttrFiddler: nil}, RoomSquare: &seat}
+	guest := &Actor{ID: "guest", Kind: KindNPCStateful, RoomSquare: &layout.Stations[1].Square}
+	w := keeperTavernWorld(false, lewis, guest)
+	w.Structures[tavern] = &Structure{ID: tavern, DisplayName: "Tavern"}
+	w.Phase = PhaseNight
+	w.VillageObjects = map[VillageObjectID]*VillageObject{tavern: {ID: tavern, Tags: []string{VisitorTagTavern}}}
+	placeInside(w, tavern, lewis.ID, guest.ID)
+	reconcileMusic(w, now)
+	place := layout.StationFor(roomlayout.UseFiddle).Square
+	if lewis.RoomSquare == nil || *lewis.RoomSquare != place {
+		t.Fatalf("the fiddler is at %v, want their place %v", lewis.RoomSquare, place)
+	}
+	for i := 0; i < 20; i++ {
+		if _, err := DriftInRooms(now.Add(time.Duration(i)*10*time.Minute), rand.New(rand.NewSource(int64(i)))).Fn(w); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if *lewis.RoomSquare != place {
+		t.Errorf("the fiddler drifted to %v", *lewis.RoomSquare)
 	}
 }
