@@ -3707,6 +3707,13 @@ var perceptionScenarios = []perceptionScenario{
 		build: keeperAtPostOnShift,
 	},
 	{
+		name: "customer_joins_keeper_at_post",
+		summary: "A customer walks in on a keeper at his own store during business hours and says nothing " +
+			"(LLM-1218). The golden pins that the trade-conduct block asks for a greeting on the arrival itself, " +
+			"not only when the customer greets first.",
+		build: customerJoinsKeeperAtPost,
+	},
+	{
 		name: "keeper_at_closed_post_offshift_night",
 		summary: "The same keeper stands at his own CLOSED store late at night, off shift (the LLM-123 bug shape: " +
 			"Ezekiel told to 'tend to your trade' at midnight). The golden pins that the 'How you trade:' block is ABSENT " +
@@ -9352,6 +9359,8 @@ func TestVendorOperatingCueOnlyDuringOperatingHours(t *testing.T) {
 	operating := map[string]bool{
 		"keeper_at_post_onshift":       true,
 		"keeper_staying_open_offshift": true,
+		// LLM-1218: the same keeper with a customer just come in.
+		"customer_joins_keeper_at_post": true,
 		// LLM-171: John keeps his tavern on shift, at post — legitimately operating.
 		"keeper_not_pitching_makers_own_ware": true,
 		// LLM-231: John keeps his tavern on shift, at post, with a laboring peer present.
@@ -9489,6 +9498,7 @@ func TestVendorConcessionLineOnlyWhenTradeSlow(t *testing.T) {
 		// No seller-side sales on record in these fixtures → a slow week.
 		"keeper_at_post_onshift":               true,
 		"keeper_staying_open_offshift":         true,
+		"customer_joins_keeper_at_post":        true,
 		"keeper_not_pitching_makers_own_ware":  true,
 		"seller_huddled_with_laboring_peer":    true,
 		"seller_employing_own_laboring_worker": true,
@@ -18887,6 +18897,31 @@ func operatingKeeperSnapshot(nowMin int, stayOpen bool) (*sim.Snapshot, sim.Acto
 // "How you trade:" block renders (LLM-123 positive case).
 func keeperAtPostOnShift() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	return operatingKeeperSnapshot(600, false) // 10:00 — on shift, open for trade
+}
+
+// customerJoinsKeeperAtPost: the same keeper, with a player who has just come in
+// and said nothing yet.
+func customerJoinsKeeperAtPost() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	const customerID = sim.ActorID("jefferey")
+	snap, keeperID, _ := operatingKeeperSnapshot(600, false)
+	keeper := snap.Actors[keeperID]
+	keeper.CurrentHuddleID = "h1"
+	keeper.Acquaintances = map[string]sim.Acquaintance{"Jefferey": {}}
+	snap.Actors[customerID] = &sim.ActorSnapshot{
+		Kind:              sim.KindPC,
+		DisplayName:       "Jefferey",
+		State:             sim.StateIdle,
+		InsideStructureID: keeper.InsideStructureID,
+		CurrentHuddleID:   "h1",
+		Needs:             map[sim.NeedKey]int{},
+	}
+	snap.Huddles = map[sim.HuddleID]*sim.Huddle{
+		"h1": {ID: "h1", Members: map[sim.ActorID]struct{}{keeperID: {}, customerID: {}}},
+	}
+	return snap, keeperID, []sim.WarrantMeta{{
+		TriggerActorID: customerID,
+		Reason:         sim.BasicWarrantReason{K: sim.WarrantKindHuddlePeerJoined},
+	}}
 }
 
 // keeperAtClosedPostOffshiftNight: keeper at his own CLOSED store late at night,
