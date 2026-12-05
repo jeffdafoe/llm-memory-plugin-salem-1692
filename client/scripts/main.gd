@@ -166,6 +166,9 @@ var login_layer: CanvasLayer = null
 # fire from Auth (auth_ready + logged_in both run on a single verify).
 # _pc_bootstrap_done flips after the first /pc/me lands.
 var _pc_bootstrap_done: bool = false
+# Set when the session expires mid-play. The next successful login reloads the
+# page instead of reusing this one's loaded world (LLM-1223). Web build only.
+var _reload_on_next_login: bool = false
 var _pc_exists: bool = false
 # world_ready watchdog (ZBBS-WORK-333). If world_ready doesn't fire within the
 # timeout after auth, the boot stalled (a load-chain fetch or sheet wedged a
@@ -305,6 +308,14 @@ func _on_auth_ready() -> void:
     # If not authenticated, the login screen is already visible
 
 func _on_authenticated() -> void:
+    # A login after a session expiry starts over from a fresh page (LLM-1223):
+    # this page still holds the last session's village and PC, so
+    # load_objects() would skip and the curtain would never come down. The
+    # login has set the cookie, so the reloaded page boots logged in.
+    if _reload_on_next_login and OS.has_feature("web"):
+        JavaScriptBridge.eval("window.location.reload()")
+        return
+
     # ZBBS-HOME-210: hide just the login form; the dark Background
     # ColorRect inside LoginScreen stays visible as a curtain while
     # the village fetches + renders. Fades in _on_world_ready once
@@ -1020,6 +1031,9 @@ func _on_logout() -> void:
 ## Called when the server rejects our token mid-session. Reuses the logout
 ## UI flip and surfaces a message so the user knows why they're back here.
 func _on_session_expired() -> void:
+    # The page reloads once the player logs back in, not now, so that the
+    # message below stays up until then (LLM-1223).
+    _reload_on_next_login = true
     _show_login_screen("Session expired — please log in again.")
 
 func _show_login_screen(message: String) -> void:
