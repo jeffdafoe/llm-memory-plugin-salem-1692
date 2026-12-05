@@ -240,7 +240,7 @@ func expectActorSaveSnapshotChildTails(mock pgxmock.PgxPoolIface, needGen, invGe
 func dwellCreditColumns() []string {
 	return []string{
 		"actor_id", "object_id", "attribute", "source",
-		"last_credited_at", "remaining_ticks", "dwell_delta", "dwell_period_minutes",
+		"last_credited_at", "remaining_ticks", "dwell_delta", "dwell_period_minutes", "item_kind",
 	}
 }
 
@@ -1912,8 +1912,7 @@ func TestActorsRepo_SaveSnapshot_AcquaintanceOverLongRunes(t *testing.T) {
 
 // TestActorsRepo_LoadAll_Slice3 — round-trips one of each Slice 3 child
 // onto a bare actor: an object-source and an item-source dwell credit
-// (covering the remaining_ticks NULL/non-NULL pairing + the Kind-not-
-// persisted gap), a ledger room-access grant and a staff one (covering the
+// (covering the remaining_ticks NULL/non-NULL pairing and the food), a ledger room-access grant and a staff one (covering the
 // Source derivation from granted_via_ledger_id), and a raw attribute blob.
 func TestActorsRepo_LoadAll_Slice3(t *testing.T) {
 	mock, repo := newMockPoolA(t)
@@ -1926,8 +1925,8 @@ func TestActorsRepo_LoadAll_Slice3(t *testing.T) {
 	rem := 3
 	mock.ExpectQuery(`FROM actor_dwell_credit\b`).
 		WillReturnRows(pgxmock.NewRows(dwellCreditColumns()).
-			AddRow(actA, objX, "tiredness", "object", tsTickedAt, (*int)(nil), -2, 10).
-			AddRow(actA, objX, "hunger", "item", tsBreak, &rem, -1, 5))
+			AddRow(actA, objX, "tiredness", "object", tsTickedAt, (*int)(nil), -2, 10, "").
+			AddRow(actA, objX, "hunger", "item", tsBreak, &rem, -1, 5, "stew"))
 	mock.ExpectQuery(`FROM room_access\b`).
 		WillReturnRows(pgxmock.NewRows(roomAccessColumns()).
 			AddRow(actA, int64(42), ptrInt64(77), tsEntered, &tsSleep, true).
@@ -1960,8 +1959,8 @@ func TestActorsRepo_LoadAll_Slice3(t *testing.T) {
 		if dc.RemainingTicks == nil || *dc.RemainingTicks != 3 {
 			t.Errorf("item dwell remaining = %v, want 3", dc.RemainingTicks)
 		}
-		if dc.Kind != "" {
-			t.Errorf("item dwell Kind = %q, want empty (not persisted)", dc.Kind)
+		if dc.Kind != "stew" {
+			t.Errorf("item dwell Kind = %q, want stew", dc.Kind)
 		}
 	}
 
@@ -1993,7 +1992,7 @@ func TestActorsRepo_LoadAll_OrphanDwellCredit(t *testing.T) {
 	expectLoadAllContinuityEmpty(mock)
 	mock.ExpectQuery(`FROM actor_dwell_credit\b`).
 		WillReturnRows(pgxmock.NewRows(dwellCreditColumns()).
-			AddRow(actA, objX, "hunger", "object", tsTickedAt, (*int)(nil), -1, 5))
+			AddRow(actA, objX, "hunger", "object", tsTickedAt, (*int)(nil), -1, 5, ""))
 
 	_, err := repo.LoadAll(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "orphan dwell credit") {
@@ -2014,7 +2013,7 @@ func TestActorsRepo_LoadAll_DwellCreditShapeRejected(t *testing.T) {
 	bad := 4
 	mock.ExpectQuery(`FROM actor_dwell_credit\b`).
 		WillReturnRows(pgxmock.NewRows(dwellCreditColumns()).
-			AddRow(actA, objX, "hunger", "object", tsTickedAt, &bad, -1, 5))
+			AddRow(actA, objX, "hunger", "object", tsTickedAt, &bad, -1, 5, ""))
 
 	_, err := repo.LoadAll(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "non-nil remaining_ticks") {
@@ -2134,7 +2133,7 @@ func TestActorsRepo_SaveSnapshot_Slice3(t *testing.T) {
 	mock.ExpectQuery(`SELECT nextval\('actor_dwell_credit_snapshot_gen_seq`).
 		WillReturnRows(pgxmock.NewRows([]string{"nextval"}).AddRow(int64(1110)))
 	mock.ExpectExec(`INSERT INTO actor_dwell_credit `).
-		WithArgs(actA, objX, "hunger", "item", tsTickedAt, &rem, -1, 5, int64(1110)).
+		WithArgs(actA, objX, "hunger", "item", tsTickedAt, &rem, -1, 5, int64(1110), "stew").
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 	mock.ExpectExec(`DELETE FROM actor_dwell_credit .*WHERE snapshot_gen < \$1`).
 		WithArgs(int64(1110)).
@@ -2173,7 +2172,7 @@ func TestActorsRepo_SaveSnapshot_Slice3(t *testing.T) {
 			DwellCredits: map[sim.DwellCreditKey]*sim.DwellCredit{
 				{ObjectID: objX, Attribute: "hunger", Source: sim.DwellSourceItem}: {
 					ObjectID: objX, Attribute: "hunger", Source: sim.DwellSourceItem,
-					LastCreditedAt: tsTickedAt, RemainingTicks: &rem, DwellDelta: -1, DwellPeriodMinutes: 5,
+					LastCreditedAt: tsTickedAt, RemainingTicks: &rem, DwellDelta: -1, DwellPeriodMinutes: 5, Kind: "stew",
 				},
 			},
 			// LastProgressAt rides along in memory but has no column — the load

@@ -1877,31 +1877,11 @@ func _pc_is_party(buyer_id: String, seller_id: String) -> bool:
     return pc_actor_id == buyer_id or pc_actor_id == seller_id
 
 
-## "stew" / "3 stew". The wire carries the raw item kind, not a display
-## label; good enough for a narration line.
-static func _item_phrase(item: String, qty: int) -> String:
-    if item.is_empty():
-        return "an item"
-    if qty > 1:
-        return "%d %s" % [qty, item]
-    return item
-
-
-## What a pay_resolved frame was for: a bundle's goods (`lines`, several taken
-## on one quote, LLM-770) as "raspberries and ale" / "bread, cheese and ale",
-## else its one item (_item_phrase).
+## What a pay frame was for, in the engine's words ("a horn lantern and a tallow
+## candle"). A gift carries none.
 static func goods_phrase(data: Dictionary) -> String:
-    var lines = data.get("lines", null)
-    var parts: Array = []
-    if lines is Array:
-        for line in lines:
-            if line is Dictionary:
-                parts.append(_item_phrase(str(line.get("item", "")), int(line.get("qty", 1))))
-    if parts.is_empty():
-        return _item_phrase(str(data.get("item", "")), int(data.get("qty", 1)))
-    if parts.size() == 1:
-        return str(parts[0])
-    return ", ".join(parts.slice(0, parts.size() - 1)) + " and " + str(parts.back())
+    var goods := str(data.get("goods", ""))
+    return goods if goods != "" else "an item"
 
 
 func _coins_phrase(n: int) -> String:
@@ -1917,7 +1897,7 @@ func _on_pay_offer(data: Dictionary) -> void:
         pay_panel.note_pay_offer(data)
     if not _pc_is_party(buyer_id, seller_id):
         return
-    var item_phrase := _item_phrase(str(data.get("item", "")), int(data.get("qty", 1)))
+    var item_phrase := goods_phrase(data)
     var coins := _coins_phrase(int(data.get("amount", 0)))
     var at := str(data.get("at", ""))
     var text: String

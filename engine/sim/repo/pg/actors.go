@@ -394,16 +394,13 @@ const nextGenAcquaintanceSQLA = `SELECT nextval('npc_acquaintance_snapshot_gen_s
 
 // --- Slice 3 final tier (dwell credit / produce state / room access / attribute) ---
 
-// loadAllDwellCreditsSQLA selects every actor_dwell_credit row. The
-// in-memory DwellCredit.Kind field has NO column in the v1 schema —
-// item-source credits store object_id (the structure-as-object id) but
-// not the originating item kind (see engine/dwell.go's INSERT). Faithful
-// port: Kind is left empty on load, matching v1 (which has nowhere to
-// read it from either). It regenerates only on the next item consume.
+// loadAllDwellCreditsSQLA selects every actor_dwell_credit row. item_kind is the
+// food of an item-source credit, ” for an object-source one (LLM-1201).
 const loadAllDwellCreditsSQLA = `
 SELECT
     actor_id::text, object_id::text, attribute, source,
-    last_credited_at, remaining_ticks, dwell_delta, dwell_period_minutes
+    last_credited_at, remaining_ticks, dwell_delta, dwell_period_minutes,
+    item_kind
   FROM actor_dwell_credit`
 
 // loadAllRoomAccessSQLA selects every room_access row. `kind` is NOT
@@ -441,18 +438,19 @@ const upsertDwellCreditSQLA = `
 INSERT INTO actor_dwell_credit (
     actor_id, object_id, attribute, source,
     last_credited_at, remaining_ticks, dwell_delta, dwell_period_minutes,
-    snapshot_gen
+    snapshot_gen, item_kind
 ) VALUES (
     $1, $2, $3, $4,
     $5, $6, $7, $8,
-    $9
+    $9, $10
 )
 ON CONFLICT (actor_id, object_id, attribute, source) DO UPDATE SET
     last_credited_at     = EXCLUDED.last_credited_at,
     remaining_ticks      = EXCLUDED.remaining_ticks,
     dwell_delta          = EXCLUDED.dwell_delta,
     dwell_period_minutes = EXCLUDED.dwell_period_minutes,
-    snapshot_gen         = EXCLUDED.snapshot_gen`
+    snapshot_gen         = EXCLUDED.snapshot_gen,
+    item_kind            = EXCLUDED.item_kind`
 
 // upsertRoomAccessSQLA writes one room_access row. PK is
 // (room_id, actor_id) — so an actor holds at most ONE row per room
@@ -1047,10 +1045,12 @@ func (r *ActorsRepo) loadAllDwellCredits(ctx context.Context, actors map[sim.Act
 			remainingTicks     *int
 			dwellDelta         int
 			dwellPeriodMinutes int
+			itemKind           string
 		)
 		if err := rows.Scan(
 			&actorID, &objectID, &attribute, &source,
 			&lastCreditedAt, &remainingTicks, &dwellDelta, &dwellPeriodMinutes,
+			&itemKind,
 		); err != nil {
 			return fmt.Errorf("pg actors LoadAll dwell credits scan: %w", err)
 		}
@@ -1075,7 +1075,7 @@ func (r *ActorsRepo) loadAllDwellCredits(ctx context.Context, actors map[sim.Act
 			RemainingTicks:     remainingTicks,
 			DwellDelta:         dwellDelta,
 			DwellPeriodMinutes: dwellPeriodMinutes,
-			// Kind is not persisted (no column); see loadAllDwellCreditsSQLA.
+			Kind:               sim.ItemKind(itemKind),
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -2019,6 +2019,7 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 				dc.DwellDelta,         // $7 dwell_delta (< 0)
 				dc.DwellPeriodMinutes, // $8 dwell_period_minutes
 				dwellGen,              // $9 snapshot_gen
+				string(dc.Kind),       // $10 item_kind
 			); err != nil {
 				return fmt.Errorf("pg actors SaveSnapshot: upsert dwell credit actor=%s obj=%s attr=%s: %w", a.ID, dk.ObjectID, dk.Attribute, err)
 			}

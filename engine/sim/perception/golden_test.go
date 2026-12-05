@@ -4228,6 +4228,14 @@ var perceptionScenarios = []perceptionScenario{
 		build: sellerWithTakenQuoteAtPost,
 	},
 	{
+		name: "seller_whose_posted_offer_was_taken",
+		summary: "LLM-1207: Jefferey has just taken Josiah Thorne's posted offer of a lantern and a candle for 8 coins; the " +
+			"goods and the coins have both moved. The golden pins that his sale line says nothing is left to hand over. " +
+			"The old line, 'Hand it over with a word', had him offer the same goods again with the give tool, and John " +
+			"Ellis gave away a second ale that way twice.",
+		build: sellerWhosePostedOfferWasTaken,
+	},
+	{
 		name: "seller_with_shortfall_lot_at_post",
 		summary: "LLM-409: a farmer (Josiah Thorne) at his post offered John Ellis two sheaves of wheat and then spent the " +
 			"wheat out from under his own lot, so the coverage reconcile flipped that lot to SceneQuoteStateShortfall while a " +
@@ -7064,6 +7072,57 @@ func buyerOfferSetAsideForLot() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) 
 		},
 	}}
 	return snap, johnID, warrants
+}
+
+// sellerWhosePostedOfferWasTaken: a keeper whose buyer has just taken his posted
+// offer, so his only news is the sale line (LLM-1207).
+func sellerWhosePostedOfferWasTaken() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	const (
+		josiahID   = sim.ActorID("josiah")
+		jeffereyID = sim.ActorID("jefferey")
+		store      = sim.StructureID("general_store")
+	)
+	now := 1185 // 19:45
+	at := time.Date(2026, 12, 5, 0, 52, 30, 0, time.UTC)
+	lines := []sim.QuoteLine{{ItemKind: "horn_lantern", Qty: 1}, {ItemKind: "tallow_candle", Qty: 1}}
+	josiah := &sim.ActorSnapshot{
+		Kind:              sim.KindNPCStateful,
+		DisplayName:       "Josiah Thorne",
+		Role:              "shopkeeper",
+		State:             sim.StateIdle,
+		InsideStructureID: store,
+		WorkStructureID:   store,
+		CurrentHuddleID:   "h1",
+		Coins:             253,
+		Needs:             map[sim.NeedKey]int{},
+		Inventory:         map[sim.ItemKind]int{"horn_lantern": 2, "tallow_candle": 14},
+		Acquaintances:     map[string]sim.Acquaintance{"Jefferey": {}},
+	}
+	jefferey := &sim.ActorSnapshot{
+		Kind: sim.KindPC, DisplayName: "Jefferey", InsideStructureID: store, CurrentHuddleID: "h1",
+		Needs: map[sim.NeedKey]int{},
+	}
+	snap := &sim.Snapshot{
+		LocalMinuteOfDay: &now,
+		NeedThresholds:   sim.NeedThresholds{},
+		Actors:           map[sim.ActorID]*sim.ActorSnapshot{josiahID: josiah, jeffereyID: jefferey},
+		Quotes:           map[sim.QuoteID]*sim.SceneQuote{},
+		PayLedger:        map[sim.LedgerID]*sim.PayLedgerEntry{},
+		Scenes:           map[sim.SceneID]*sim.Scene{},
+		Huddles: map[sim.HuddleID]*sim.Huddle{
+			"h1": {ID: "h1", Members: map[sim.ActorID]struct{}{josiahID: {}, jeffereyID: {}}},
+		},
+		Structures:  map[sim.StructureID]*sim.Structure{store: plainStructure(store, "General Store")},
+		PublishedAt: at,
+		CoinRecord: map[sim.ActorID]map[sim.ActorID]*sim.CoinPairRecord{
+			josiahID: {jeffereyID: {Received: []sim.CoinPayment{{At: at, Amount: 8, Kind: sim.CoinPaymentForGoods}}}},
+		},
+		CoinRecordWindow: sim.DefaultCoinRecordWindow,
+	}
+	return snap, josiahID, []sim.WarrantMeta{{
+		TriggerActorID: jeffereyID,
+		Reason:         sim.ServeHandoverWarrantReason{LedgerID: 1, Buyer: jeffereyID, Amount: 8, Lines: lines},
+	}}
 }
 
 // sellerWithTakenQuoteAtPost is the LLM-189 perception regression fixture: a

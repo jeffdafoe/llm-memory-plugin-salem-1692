@@ -143,7 +143,7 @@ func TestRenderStandingQuotesFromMe_TargetedLine(t *testing.T) {
 		"## Offers you've put out",
 		"You have offered Jefferey 1 nights_stay for 4 coins",
 		"they have yet to answer",
-		"do not post it again",
+		"post it again only to change its price or goods",
 	} {
 		if !strings.Contains(out, must) {
 			t.Errorf("missing %q\n--- output ---\n%s", must, out)

@@ -66,6 +66,9 @@ var dismissed_quotes: Dictionary = {}
 ## Counters to the player's own offers, keyed by the countered ledger id:
 ## {ledger_id, seller, item, qty, amount, original, consume_now, at_ms}.
 var counters: Dictionary = {}
+## Counters answered or dismissed, by ledger id: GET pc/quotes may list one still.
+var done_counters: Dictionary = {}
+var _quotes_asked_ms := 0
 ## consume_now of the player's own pending offers, keyed by ledger id, so a
 ## counter's answer keeps the disposition the player first asked for.
 var _offer_consume_now: Dictionary = {}
@@ -192,6 +195,7 @@ func refresh() -> void:
 ## their own offers do not carry over.
 func reset_huddle() -> void:
     dismissed_quotes.clear()
+    done_counters.clear()
     _offer_consume_now.clear()
 
 
@@ -227,8 +231,39 @@ func note_resolved(data: Dictionary) -> void:
     var id := int(data.get("ledger_id", 0))
     _offer_consume_now.erase(id)
     if counters.has(id):
-        counters.erase(id)
+        _drop_counter(id)
         refresh()
+
+
+func _drop_counter(id: int) -> void:
+    counters.erase(id)
+    done_counters[id] = true
+
+
+## The counters that can be answered, as GET pc/quotes lists them (LLM-1201): a
+## pay_countered frame may have been missed, and an offer is forgotten when the
+## engine restarts. A counter made since the question was asked stays.
+func _sync_counters(listed: Variant) -> void:
+    if typeof(listed) != TYPE_ARRAY:
+        return
+    var ids: Array = listed.map(func(c): return int(c.get("ledger_id", 0)) if typeof(c) == TYPE_DICTIONARY else 0)
+    for id in counters.keys():
+        if not ids.has(id) and int(counters[id]["at_ms"]) < _quotes_asked_ms:
+            counters.erase(id)
+    for c in listed:
+        var id := int(c.get("ledger_id", 0)) if typeof(c) == TYPE_DICTIONARY else 0
+        if id == 0 or counters.has(id) or done_counters.has(id):
+            continue
+        counters[id] = {
+            "ledger_id": id,
+            "seller": str(c.get("seller", "")),
+            "item": str(c.get("item", "")),
+            "qty": int(c.get("qty", 1)),
+            "amount": int(c.get("amount", 0)),
+            "original": int(c.get("original", 0)),
+            "consume_now": bool(c.get("consume_now", true)),
+            "at_ms": Time.get_ticks_msec() - int(c.get("age_seconds", 0)) * 1000,
+        }
 
 
 ## The catalog label for an item name, else the name itself.
@@ -387,7 +422,7 @@ func visible_counters() -> Array:
         var c: Dictionary = counters[id]
         # Too old to answer, or the seller has gone: the counter is over.
         if now - int(c.get("at_ms", 0)) > COUNTER_WINDOW_MS or not _has_name(here, str(c.get("seller", ""))):
-            counters.erase(id)
+            _drop_counter(id)
             continue
         out.append(c)
     return out
@@ -611,7 +646,7 @@ func _on_quote_dismiss(quote_id: int) -> void:
 
 
 func _on_counter_dismiss(ledger_id: int) -> void:
-    counters.erase(ledger_id)
+    _drop_counter(ledger_id)
     _rebuild_offers()
 
 
@@ -919,6 +954,8 @@ func _post_pay(body: Dictionary, kind: String, seller: String, counter_id: int) 
 
 
 func _send(route: String, body: Dictionary = {}) -> bool:
+    if route == "quotes":
+        _quotes_asked_ms = Time.get_ticks_msec()
     if send_hook.is_valid():
         send_hook.call(route, body)
         return true
@@ -1011,7 +1048,7 @@ func _on_pay_response(result: int, code: int, _h: PackedStringArray, body: Packe
         _set_status("The answer was unclear. Check the talk log before you pay again.")
         return
     if kind == "counter":
-        counters.erase(_busy_counter)
+        _drop_counter(_busy_counter)
     if state == "pending":
         offer_pending.emit(_busy_seller)
     # Only a quote take can settle as a commission; a counter answer is a
@@ -1061,6 +1098,7 @@ func _on_quotes_response(result: int, code: int, _h: PackedStringArray, body: Pa
     if typeof(parsed) != TYPE_DICTIONARY or typeof(parsed.get("quotes", null)) != TYPE_ARRAY:
         return
     quotes = parsed["quotes"]
+    _sync_counters(parsed.get("counters", []))
     refresh()
 
 

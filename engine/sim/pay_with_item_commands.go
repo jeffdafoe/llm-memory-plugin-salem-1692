@@ -1186,6 +1186,7 @@ func PayWithItem(
 				ConsumeNow:     consumeNow,
 				ConsumerIDs:    cloneActorIDs(consumerIDs),
 				Amount:         amount,
+				Goods:          saleGoodsPhrase(w, kind, qty, nil),
 				PayItems:       cloneItemKindQtys(resolvedPayItems),
 				QuoteID:        0,
 				ParentID:       parentRefForLineage,
@@ -1650,6 +1651,7 @@ func runPayWithItemFastPath(
 		ConsumeNow:     entryConsumeNow,
 		ConsumerIDs:    cloneActorIDs(entryConsumerIDs),
 		Lines:          cloneQuoteLines(entryLines), // LLM-101: bundle lines (audit / action log)
+		Goods:          saleGoodsPhrase(w, entryItemKind, entryQty, entryLines),
 		Amount:         amount,
 		Charged:        out.charged,                       // LLM-1015: the coin that actually moved
 		PayItems:       cloneItemKindQtys(entry.PayItems), // LLM-105: settled barter goods (audit)
@@ -2148,6 +2150,7 @@ func acceptPendingOffer(w *World, seller *Actor, entry *PayLedgerEntry, at time.
 		QtyPerConsumer: entry.Qty,
 		ConsumeNow:     entry.ConsumeNow,
 		ConsumerIDs:    cloneActorIDs(entry.ConsumerIDs),
+		Goods:          saleGoodsPhrase(w, entry.ItemKind, entry.Qty, nil),
 		Amount:         entry.Amount,
 		Charged:        out.charged,                       // LLM-1015: the coin that actually moved
 		PayItems:       cloneItemKindQtys(entry.PayItems), // LLM-105: settled barter goods (audit)
@@ -3333,6 +3336,7 @@ func finalizePayLedgerTerminal(
 		QtyPerConsumer: entry.Qty,
 		ConsumeNow:     entry.ConsumeNow,
 		ConsumerIDs:    cloneActorIDs(entry.ConsumerIDs),
+		Goods:          saleGoodsPhrase(w, entry.ItemKind, entry.Qty, nil),
 		Amount:         entry.Amount,
 		PayItems:       cloneItemKindQtys(entry.PayItems), // LLM-105: barter goods snapshot (mirrors entry; only Accepted drives the audit row)
 		TerminalState:  terminal,

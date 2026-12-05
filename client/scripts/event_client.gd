@@ -885,6 +885,16 @@ func _on_npc_walking(data: Dictionary) -> void:
     world.play_npc_animation(container, facing, "walk")
     npc_walking.emit(npc_id)
 
+## The rest of a walk someone was on when this client loaded (an /agents row's
+## `walk`, LLM-1201). Its npc_arrived may have come while they were not drawn
+## yet, so they stop at the end by themselves.
+func resume_walk(data: Dictionary) -> void:
+    _on_npc_walking(data)
+    var container = world.placed_npcs.get(str(data.get("id", "")), null) if world != null else null
+    if container != null and container.has_meta("walking"):
+        container.get_meta("walking")["finish_idle"] = true
+
+
 ## Server says the NPC arrived at its destination. Snap position + facing,
 ## clear walking meta, switch to idle animation. Also re-emits as
 ## `npc_arrived` so listeners (main.gd's notice-board flow) can react

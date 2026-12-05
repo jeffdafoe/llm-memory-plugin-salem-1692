@@ -1971,6 +1971,13 @@ type ActorSnapshot struct {
 	MoveDestStructureID StructureID
 	MoveDestObjectID    VillageObjectID
 	MoveDestPos         TilePos
+	// WalkPath and WalkAttemptID are the walk as announced to the clients
+	// (MoveIntent.Path), for one that loads partway through it (LLM-1201).
+	WalkPath      []GridPoint
+	WalkAttemptID MovementAttemptID
+
+	// SleepingUntil mirrors Actor.SleepingUntil; zero when awake.
+	SleepingUntil time.Time
 
 	// Editor read-path config — mirrors the live Actor's anchors + schedules
 	// at snapshot time so the client read surface (httpapi AgentDTO) can show
