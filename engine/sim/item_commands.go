@@ -513,6 +513,14 @@ func Consume(actorID ActorID, itemName string, qty int, at time.Time) Command {
 				return nil, fmt.Errorf("you only have %d of those to consume, not %d: %w", have, qty, ErrInsufficientInventory)
 			}
 
+			// LLM-1219: food that would ease nothing is refused, as it is for a
+			// player (eatFromPack, which checks before it gets here). A keeper with
+			// nothing to do ate bowl after bowl, and a meal holds him in place. Drinks
+			// stay open: people drink for company.
+			if !def.IsDrink() && !packGoodEasesANeed(actor, def) {
+				return nil, errors.New("you are not hungry; keep the food for later")
+			}
+
 			// ZBBS-WORK-391: consume only what the actor's needs can absorb;
 			// the surplus stays in inventory rather than burning into an
 			// already-zeroed need. Shares consumableUnits with the

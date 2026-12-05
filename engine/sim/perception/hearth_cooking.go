@@ -46,7 +46,7 @@ type HearthCookingView struct {
 // buildHearthCooking returns the cook's fire line, or nil. Pure over the
 // snapshot; PublishedAt is the fire clock, matching buildHearth and the
 // sim-side landing check (recipeBoostStateMet).
-func buildHearthCooking(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot) *HearthCookingView {
+func buildHearthCooking(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, forge *ForgeChoiceView) *HearthCookingView {
 	if snap == nil || actorSnap == nil || actorSnap.RestockPolicy == nil || snap.Recipes == nil {
 		return nil
 	}
@@ -61,6 +61,10 @@ func buildHearthCooking(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot) *Heart
 	if hearth == nil {
 		return nil // no fireplace here — every non-hearth kitchen stays silent
 	}
+	inPot := ""
+	if item := boostedBatchOn(snap, actorSnap, work); item != "" {
+		inPot = itemDisplayLabel(snap, item)
+	}
 	var dishes []string
 	for _, pe := range actorSnap.RestockPolicy.ProduceEntries() {
 		recipe := snap.Recipes[pe.Item]
@@ -70,16 +74,18 @@ func buildHearthCooking(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot) *Heart
 		if !recipeHasHearthBoost(recipe) {
 			continue
 		}
+		// With the pot empty the line is about the next batch, so it names only
+		// what the produce tool is offered for (LLM-1219). John Ellis, his shelves
+		// full, was told of an empty pot he had no way to fill and ate instead.
+		if inPot == "" && !forge.offers(pe.Item) {
+			continue
+		}
 		dishes = append(dishes, itemDisplayLabel(snap, pe.Item))
 	}
 	if len(dishes) == 0 {
-		return nil // nothing they make here cares about the fire
+		return nil // nothing they make here, or can start now, cares about the fire
 	}
 	now := snap.PublishedAt
-	inPot := ""
-	if item := boostedBatchOn(snap, actorSnap, work); item != "" {
-		inPot = itemDisplayLabel(snap, item)
-	}
 	return &HearthCookingView{
 		Lit:          sim.HearthLit(hearth, now),
 		NeedsStoking: sim.HearthNeedsStoking(hearth, now, snap.HearthLowMinutes),

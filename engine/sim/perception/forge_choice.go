@@ -101,6 +101,20 @@ type ForgeShortage struct {
 	Days  int
 }
 
+// offers reports whether a batch of kind can be started now. Nil-safe: no view,
+// nothing to start.
+func (v *ForgeChoiceView) offers(kind sim.ItemKind) bool {
+	if v == nil {
+		return false
+	}
+	for _, it := range v.Items {
+		if it.itemKind == kind {
+			return true
+		}
+	}
+	return false
+}
+
 // buildForgeChoice builds the trade-scene view for a producer AT its
 // workplace with nothing in the works, else nil. Pure over the snapshot.
 // Gated on: a RestockPolicy with at least one recipe-backed produce entry, the

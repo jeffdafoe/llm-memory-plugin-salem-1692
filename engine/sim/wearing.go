@@ -106,8 +106,8 @@ func ItemActions(def *ItemKindDef, st PackState, now time.Time) []string {
 
 // eatFromPack consumes one unit of a pack good for a player (LLM-888). The
 // refusals come first so Consume never sees a walking actor (its error is
-// worded for an NPC's tool call) and a sated one never wastes a unit — a
-// one-unit Consume eats it even at zero need.
+// worded for an NPC's tool call) and a sated one never wastes a unit — Consume
+// refuses food at zero need, but not a drink.
 func eatFromPack(w *World, a *Actor, def *ItemKindDef, kind ItemKind, now time.Time) error {
 	verb := ConsumeVerb(def)
 	if a.MoveIntent != nil {
