@@ -136,6 +136,9 @@ func _on_catalog_loaded(result: int, response_code: int, headers: PackedStringAr
             var sheet: String = state.get("sheet", "")
             if sheet != "" and not unique_sheets.has(sheet):
                 unique_sheets[sheet] = true
+                for trade in StallScenes.TRADES:
+                    if trade_sheet(sheet, trade) != "":
+                        unique_sheets[trade_sheet(sheet, trade)] = true
 
     _pending_sheets = unique_sheets.size()
     if _pending_sheets == 0:
@@ -542,9 +545,27 @@ const WORN_SHEETS := [
     "res://assets/trees/stall-wood.png",
     "res://assets/trees/stall-tiled.png",
     "res://assets/trees/stall-fancy.png",
+    "res://assets/trees/stall-wood-smithy.png",
+    "res://assets/trees/stall-tiled-smithy.png",
+    "res://assets/trees/stall-fancy-smithy.png",
 ]
 ## The row of each condition the engine reports (sim.BusinessCondition).
 const WORN_ROWS := {"worn": 1, "badly_worn": 2}
+
+## state_info as one placed object looks (LLM-1198): a market stall tagged with a
+## trade (StallScenes.TRADES) has that trade's exterior, the same frames on a
+## sheet of its own (stall-wood.png, stall-wood-smithy.png); then its condition.
+static func placed_look(state_info: Dictionary, condition: String, tags: Variant) -> Dictionary:
+    var sheet := trade_sheet(str(state_info.get("sheet", "")), StallScenes.trade_in(tags))
+    if sheet != "":
+        state_info = state_info.duplicate()
+        state_info["sheet"] = sheet
+    return worn_look(state_info, condition)
+
+## The sheet of a trade's exterior for the stall on `sheet`, or "" when it has none.
+static func trade_sheet(sheet: String, trade: String) -> String:
+    var own := sheet.replace(".png", "-%s.png" % trade)
+    return own if trade != "" and WORN_SHEETS.has(own) else ""
 
 ## state_info as it looks in `condition`: its frame on the condition's row, when
 ## its sheet has worn looks. Else state_info itself.

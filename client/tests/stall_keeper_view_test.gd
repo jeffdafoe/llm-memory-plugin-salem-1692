@@ -19,7 +19,10 @@ extends SceneTree
 ##     changes with its state, is cleared by a state without one, and goes with
 ##     the stall when the stall is freed;
 ##   - a worn stall shows the row of its condition on both layers, with the
-##     keeper still in view.
+##     keeper still in view;
+##   - a stall tagged with a trade has that trade's exterior on both layers;
+##   - an open stall has a lit lantern at night and none by day, and a shut one
+##     has none (LLM-1211).
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/stall_keeper_view_test.gd
@@ -30,7 +33,11 @@ const TESTS := [
     "_test_back_layer_lifecycle",
     "_test_fallback_skips_the_back_layer",
     "_test_wear_shows_on_both_layers",
+    "_test_a_trade_has_its_own_exterior",
+    "_test_lamp_in_an_open_stall_at_night",
 ]
+
+const StallLamp = preload("res://scripts/stall_lamp.gd")
 
 const KINDS := ["wood", "tiled", "fancy"]
 ## As migration LLM-1162-twice-as-deep-stalls sets them.
@@ -282,6 +289,57 @@ func _test_wear_shows_on_both_layers() -> void:
     _done()
 
 
+## The smithy tag gives a stall the smithy's exterior, through wear and a change
+## of state, and taking the tag off gives the market's back.
+func _test_a_trade_has_its_own_exterior() -> void:
+    var catalog: Node = root.get_node("Catalog")
+    for kind in KINDS:
+        var asset_id := _register(catalog, kind)
+        catalog.assets[asset_id]["name"] = "Market Stall (%s)" % kind.capitalize()
+        var plain := "res://assets/trees/stall-%s.png" % kind
+        var smithy := "res://assets/trees/stall-%s-smithy.png" % kind
+        _check("%s: the smithy's sheet" % kind, catalog.trade_sheet(plain, "smithy"), smithy)
+        # The database names only the market's sheet: loading the catalog brings
+        # the trade's.
+        catalog.sheet_cache.clear()
+        var entry: Dictionary = catalog.assets[asset_id].duplicate()
+        entry.merge({"id": asset_id, "category": "structure"})
+        catalog._on_catalog_loaded(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(),
+            JSON.stringify([entry]).to_utf8_buffer(), HTTPRequest.new())
+        _check("%s: the catalog loads the smithy's sheet" % kind, catalog.sheet_cache.has(smithy), true)
+        var world = load("res://scripts/world.gd").new()
+        world.objects_node = Node2D.new()
+        root.add_child(world.objects_node)
+        var events = load("res://scripts/event_client.gd").new()
+        events.world = world
+        var at := Vector2(TILE.x * 32 + 16, TILE.y * 32 + 16)
+        world._place_object({"id": "s1", "asset_id": asset_id, "x": at.x, "y": at.y,
+            "current_state": "open", "condition": "worn", "tags": ["business", "smithy"]})
+        var stall: Node2D = world.placed_objects["s1"]
+        _check("%s: a smithy on load" % kind, _sheets(stall), [smithy, smithy])
+        _check("%s: and worn" % kind, _rows(stall), [1, 1])
+        _check("%s: its chimney smokes" % kind, stall.get_node("ChimneySmoke").lit, true)
+        events._on_object_state_changed({"id": "s1", "state": "closed"})
+        await process_frame
+        _check("%s: a smithy when shut" % kind, _sheets(stall), [smithy, smithy])
+        _check("%s: the fire out when shut" % kind, stall.get_node("ChimneySmoke").lit, false)
+        for step in [[["business"], plain], [["smithy"], smithy]]:
+            events._handle_message(JSON.stringify({"type": "village_object_tags_updated", "data": {"id": "s1", "tags": step[0]}}))
+            await process_frame
+            _check("%s: tagged %s" % [kind, step[0]], _sheets(stall), [step[1], step[1]])
+        events.free()
+        world.objects_node.queue_free()
+        world.free()
+    _check("a stall with no exterior for the trade keeps its own", catalog.trade_sheet("res://assets/trees/well.png", "smithy"), "")
+    _done()
+
+
+## The sheets a stall's front and back pictures are cut from.
+func _sheets(stall: Node2D) -> Array:
+    var back: Sprite2D = stall.get_meta("back_layer").get_child(0)
+    return [_front(stall).texture.atlas.resource_path, back.texture.atlas.resource_path]
+
+
 ## The live front sprite of a stall.
 func _front(stall: Node2D) -> Sprite2D:
     for c in stall.get_children():
@@ -322,4 +380,35 @@ func _test_fallback_skips_the_back_layer() -> void:
     _check("fallback: the back layer by its own name", catalog.get_state("back-first", "open-back").get("state", ""), "open-back")
     _check("fallback: the back layer for open", catalog.get_back_layer_state("back-first", "open").get("state", ""), "open-back")
     catalog.assets.erase("back-first")
+    _done()
+
+
+func _lamp_of(stall: Node2D) -> Node2D:
+    for child in (stall.get_meta("back_layer") as Node2D).get_children():
+        if child is StallLamp:
+            return child
+    return null
+
+
+func _test_lamp_in_an_open_stall_at_night() -> void:
+    var asset_id := _register(root.get_node("Catalog"), "tiled")
+    var world = load("res://scripts/world.gd").new()
+    world.objects_node = Node2D.new()
+    world._phase_pos = 1.0
+    world._place_object({"id": "s1", "asset_id": asset_id, "x": 112.0, "y": 176.0,
+        "current_state": "open", "display_name": "Stall"})
+    var stall: Node2D = world.placed_objects["s1"]
+    var lamp := _lamp_of(stall)
+    _check("open: a lantern", lamp != null, true)
+    _check("open: lined up with the stall", lamp.position.y + (stall.get_meta("back_layer") as Node2D).position.y, stall.position.y)
+    _check("night: lit", lamp.visible and lamp.light.enabled and lamp.light.energy > 1.0, true)
+    world._phase_pos = 0.0
+    lamp._process(0.0)
+    _check("day: no lantern, no light", lamp.visible or lamp.light.enabled, false)
+    world._phase_pos = 1.0
+    stall.set_meta("current_state", "closed")
+    world.sync_back_layer(stall)
+    _check("shut: no lantern", _lamp_of(stall), null)
+    world.objects_node.free()
+    world.free()
     _done()

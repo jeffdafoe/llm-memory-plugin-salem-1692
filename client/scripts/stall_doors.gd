@@ -14,6 +14,9 @@ const ART := {
     "res://assets/trees/stall-wood.png": preload("res://assets/trees/stall-door-wood.png"),
     "res://assets/trees/stall-tiled.png": preload("res://assets/trees/stall-door-tiled.png"),
     "res://assets/trees/stall-fancy.png": preload("res://assets/trees/stall-door-fancy.png"),
+    "res://assets/trees/stall-wood-smithy.png": preload("res://assets/trees/stall-door-wood-smithy.png"),
+    "res://assets/trees/stall-tiled-smithy.png": preload("res://assets/trees/stall-door-tiled-smithy.png"),
+    "res://assets/trees/stall-fancy-smithy.png": preload("res://assets/trees/stall-door-fancy-smithy.png"),
 }
 const STEPS := 3
 const FRAME := Vector2(32, 96)
