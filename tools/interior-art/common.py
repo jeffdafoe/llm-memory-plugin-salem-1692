@@ -40,6 +40,7 @@ import os
 import random
 import re
 import sys
+import tempfile
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
@@ -82,14 +83,29 @@ def split_daylight(build):
             day = build()
         finally:
             DAYLIGHT_ON = True
-        changed = ImageChops.difference(night, day).convert("L").point(lambda v: 255 if v else 0)
-        lit = Image.new("RGBA", day.size, (0, 0, 0, 0))
-        lit.paste(day, (0, 0), changed)
-        _SPLITS[build] = (night, lit)
+        _SPLITS[build] = (night, daylight_layer(night, day))
     return _SPLITS[build]
 
 
 _SPLITS = {}
+
+
+def daylight_layer(night, day):
+    """The day paint's pixels that differ from the night paint in any
+    channel, alone (transparent elsewhere). The client lays it over the
+    night sheet source-over, which cannot make a pixel less opaque, so both
+    paints must have the same alpha everywhere, and a changed pixel must be
+    opaque: ValueError otherwise."""
+    if night.getchannel("A").tobytes() != day.getchannel("A").tobytes():
+        raise ValueError("the night and day paints differ in opacity")
+    diff = ImageChops.difference(night.convert("RGB"), day.convert("RGB"))
+    r, g, b = diff.split()
+    changed = ImageChops.lighter(ImageChops.lighter(r, g), b).point(lambda v: 255 if v else 0)
+    if ImageChops.multiply(changed, ImageChops.invert(day.getchannel("A"))).getbbox() is not None:
+        raise ValueError("the daylight changes a pixel that is not opaque")
+    lit = Image.new("RGBA", day.size, (0, 0, 0, 0))
+    lit.paste(day, (0, 0), changed)
+    return lit
 
 
 # ---------------------------------------------------------------- palettes
@@ -321,6 +337,41 @@ def selftest():
     err = run(mark)
     if err is not None:
         fails.append("a mark inside its rect is refused: %s" % err)
+    fails += _daylight_selftest()
+    return fails
+
+
+def _daylight_selftest():
+    """daylight_layer and room_entry's daylight (LLM-1212): a one-step
+    change in blue alone is kept, so the night with the layer over it is the
+    day again; a change of opacity is refused; a commented-out "daylight" in
+    an entry is not read as the room's."""
+    fails = []
+    night = Image.new("RGBA", (4, 2), (40, 50, 60, 255))
+    day = night.copy()
+    day.putpixel((1, 0), (40, 50, 61, 255))
+    day.putpixel((2, 1), (200, 190, 150, 255))
+    if Image.alpha_composite(night, daylight_layer(night, day)).tobytes() != day.tobytes():
+        fails.append("the night with its daylight layer over it is not the day (a one-step blue change lost?)")
+    faded = day.copy()
+    faded.putpixel((3, 0), (40, 50, 60, 128))
+    try:
+        daylight_layer(night, faded)
+        fails.append("a daylight that changes a pixel's opacity is not refused")
+    except ValueError:
+        pass
+    lines = ['const ROOMS := {', '    "x": {', '        "sheet": "res://a.png",',
+             '        %s"daylight": "res://b.png",', '        "size": Vector2i(4, 2),', '    },', '}', '']
+    for prefix, want in (("", "res://b.png"), ("# ", None)):
+        text = "\n".join(lines) % prefix
+        with tempfile.NamedTemporaryFile("w", suffix=".gd", delete=False, encoding="utf-8") as f:
+            f.write(text)
+        try:
+            got = room_entry("x", f.name)["daylight"]
+        finally:
+            os.remove(f.name)
+        if got != want:
+            fails.append("room_entry reads %r as the daylight of an entry with %r" % (got, lines[3] % prefix))
     return fails
 
 
@@ -1005,7 +1056,9 @@ def room_entry(key, path=ROOMS_GD):
         sheets.setdefault(k, v)
     size = tuple(int(v) for v in re.search(r'"size": Vector2i\((\d+), (\d+)\)', body).groups())
     dm = re.search(r'"density": (\d+)', body)
-    lm = re.search(r'"daylight": "([^"]+)"', body)
+    # The entry's own field, a line of its own at the entry's indent: not a
+    # commented-out one, nor one nested deeper.
+    lm = re.search(r'^        "daylight": "([^"]+)",?$', body, re.M)
     return {"pieces": pieces, "covers": covers, "anims": anims, "sheets": sheets, "size": size,
             "density": int(dm.group(1)) if dm else 1, "daylight": lm.group(1) if lm else None}
 

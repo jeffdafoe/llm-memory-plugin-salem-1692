@@ -5216,15 +5216,17 @@ func _test_windows_follow_daylight() -> void:
     _clear_people()
     _panel.close()
     var t_hook: Callable = _panel.texture_hook
-    _panel.texture_hook = func(_path: String) -> Texture2D: return _blank(576, 224)
     var art: Dictionary = InteriorRooms.ROOMS[_sid]
+    var daylight_tex := _blank(576, 224)
+    _panel.texture_hook = func(path: String) -> Texture2D:
+        return daylight_tex if path == str(art.get("daylight", "")) else _blank(576, 224)
     _check("the Tavern has a daylight sheet", art.has("daylight"), true)
     _world._phase_pos = 0.0
     _world.current_weather = "clear"
     _panel.open(_sid)
     var lit: Sprite2D = _panel._daylight
     _check("drawn over the backdrop, at the room's density",
-        [lit.texture != null, lit.get_index() == _panel._background.get_index() + 1, lit.scale],
+        [lit.texture == daylight_tex, lit.get_index() == _panel._background.get_index() + 1, lit.scale],
         [true, true, Vector2.ONE / int(art.get("density", 1))])
     _check("full day: the daylight as painted", lit.modulate, Color.WHITE)
     # Dusk: half the light, not the map's tint (that would darken the light
@@ -5240,7 +5242,9 @@ func _test_windows_follow_daylight() -> void:
     _panel._light_windows(0.0)
     _world.current_weather = "storm"
     _panel._light_windows(_panel.WINDOW_EASE / 4.0)
-    _check("a storm eases in: a quarter of the way after a quarter of WINDOW_EASE", is_equal_approx(lit.modulate.a, 0.75), true)
+    # WINDOW_EASE is the time for the whole way (0 to 1), so a quarter of it
+    # moves a quarter: halfway from day (1) to the storm's light (0.5).
+    _check("a storm eases in: halfway after a quarter of WINDOW_EASE", is_equal_approx(lit.modulate.a, 0.75), true)
     _panel._light_windows(_panel.WINDOW_EASE)
     _check("a storm by day: half the light", is_equal_approx(lit.modulate.a, _world.STORM_WINDOW_LIGHT), true)
     # The window follows the light while it is open (_process).
