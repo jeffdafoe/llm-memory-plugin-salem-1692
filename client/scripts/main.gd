@@ -169,6 +169,7 @@ var _pc_bootstrap_done: bool = false
 # Set when the session expires mid-play. The next successful login reloads the
 # page instead of reusing this one's loaded world (LLM-1223). Web build only.
 var _reload_on_next_login: bool = false
+var _reload_requested: bool = false
 var _pc_exists: bool = false
 # world_ready watchdog (ZBBS-WORK-333). If world_ready doesn't fire within the
 # timeout after auth, the boot stalled (a load-chain fetch or sheet wedged a
@@ -312,8 +313,12 @@ func _on_authenticated() -> void:
     # this page still holds the last session's village and PC, so
     # load_objects() would skip and the curtain would never come down. The
     # login has set the cookie, so the reloaded page boots logged in.
+    # auth_ready and logged_in both land here for one login: ask for the
+    # reload once, but return on both, so the second never boots this page.
     if _reload_on_next_login and OS.has_feature("web"):
-        JavaScriptBridge.eval("window.location.reload()")
+        if not _reload_requested:
+            _reload_requested = true
+            JavaScriptBridge.eval("window.location.reload()")
         return
 
     # ZBBS-HOME-210: hide just the login form; the dark Background
