@@ -6565,8 +6565,11 @@ func markAtYourDoor(members []HuddleMember, atDoor []sim.ActorID) {
 // co-present), because offer_work needs a huddle peer at the substrate and the
 // tool's huddle bootstrap forms one from a co-present walk-in. Sorted by display
 // name so the prompt is stable across ticks.
+//
+// Nobody is hireable while the subject's own business is shut and the subject is
+// away from it (awayFromShutPost).
 func buildHireableWorkers(snap *sim.Snapshot, subjectID sim.ActorID, subject *sim.ActorSnapshot, surr SurroundingsView) []sim.ActorID {
-	if snap == nil || subject == nil {
+	if snap == nil || subject == nil || awayFromShutPost(snap, subject) {
 		return nil
 	}
 	seen := make(map[sim.ActorID]struct{})
@@ -6587,6 +6590,30 @@ func buildHireableWorkers(snap *sim.Snapshot, subjectID sim.ActorID, subject *si
 		return snap.Actors[out[i]].DisplayName < snap.Actors[out[j]].DisplayName
 	})
 	return out
+}
+
+// awayFromShutPost reports whether the subject keeps a work post, is not at it, and
+// is outside its operating hours (off shift with no stay_open, or closed early). A
+// hire made then has nowhere to happen: accept_work sends the worker to the post at
+// once, and with no employer there the job is voided unpaid (LLM-1203). The engine
+// cannot book work for the next morning.
+//
+// An owner still at the post after hours can hire, because the job starts in place.
+// A live closed-early mark settles it without the clock. Otherwise the answer is
+// false when the clock or the hours cannot be resolved: only a post known to be shut
+// takes the affordance away.
+func awayFromShutPost(snap *sim.Snapshot, subject *sim.ActorSnapshot) bool {
+	if subject.WorkStructureID == "" ||
+		sim.ActorAtWorkpost(snap.VillageObjects, snap.Assets, subject.InsideStructureID, subject.Pos, subject.WorkStructureID) {
+		return false
+	}
+	if closedForDay(snap, subject) {
+		return true
+	}
+	if _, _, ok := shiftWindowBounds(snap, subject); !ok || snap.LocalMinuteOfDay == nil {
+		return false
+	}
+	return !keeperOperating(snap, subject)
 }
 
 // isHireableWorker reports whether candidate is someone the subject could take on
