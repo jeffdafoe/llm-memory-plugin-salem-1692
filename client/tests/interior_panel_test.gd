@@ -4928,6 +4928,8 @@ func _test_upstairs() -> void:
     _panel._on_stage_input(_press(Vector2(176, 30) * 4))
     _panel._walk_then(_panel.AFTER_WALK_SECONDS + 0.1)
     _check("a walk never seen: they stay, the wait dropped", [went.size(), _panel._after_walk], [2, {}])
+    _panel._walk_there_then(Vector2i(-1, -1), "bedroom_3")
+    _check("a way with no square to stand on: not gone through", [went.size(), _panel._after_walk], [2, {}])
     went.clear()
     walked.clear()
     _panel._on_stage_input(_press(Vector2(176, 30) * 4))

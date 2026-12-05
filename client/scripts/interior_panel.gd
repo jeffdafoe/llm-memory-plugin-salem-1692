@@ -2113,7 +2113,15 @@ func _tap(local: Vector2) -> void:
 ## they lie down on from where they are.
 func _walk_there_then(square: Vector2i, to: String) -> void:
     _after_walk = {"square": square, "to": to, "left": AFTER_WALK_SECONDS}
-    if square == Vector2i(-1, -1) or (not asleep and _standing_on(square)):
+    if square == Vector2i(-1, -1):
+        # Only a bed lies down from where they are; a way with no square to
+        # stand on is not gone through.
+        if to == "":
+            _go_now()
+        else:
+            _after_walk = {}
+        return
+    if not asleep and _standing_on(square):
         _go_now()
         return
     floor_tapped.emit(square)
