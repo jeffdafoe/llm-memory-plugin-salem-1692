@@ -845,6 +845,8 @@ func _build_ui() -> void:
     tavern_music.set_script(TavernMusicScript)
     add_child(tavern_music)
     tavern_music.world = world
+    tavern_music.fiddler_on_the_way = func() -> bool:
+        return interior_panel_layer != null and interior_panel_layer.fiddler_on_the_way()
     familiar_quack = Node.new()
     familiar_quack.set_script(FamiliarQuackScript)
     add_child(familiar_quack)

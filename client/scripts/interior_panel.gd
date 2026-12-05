@@ -1891,6 +1891,15 @@ func say(npc_id: String, text: String) -> void:
     bubble.setup(text)
 
 
+## Whether the fiddler of this room is drawn walking, on the way to play
+## (LLM-1222): the music in here waits for them.
+func fiddler_on_the_way() -> bool:
+    if not visible or world == null or str(world.music_at) != structure_id or structure_id == "":
+        return false
+    var holder := _holder(str(world.music_by))
+    return holder != null and (holder.has_meta("walking") or holder.has_meta("entering"))
+
+
 ## The drawn person `id`, in front of the counter or behind it, or null.
 func _holder(id: String) -> Node2D:
     var holder := _people.get_node_or_null(NodePath(id)) as Node2D

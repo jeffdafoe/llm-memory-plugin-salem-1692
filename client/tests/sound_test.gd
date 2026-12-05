@@ -192,8 +192,15 @@ func _test_where_the_player_hears_the_music() -> void:
     me.set_meta("inside", true)
     me.set_meta("inside_structure_id", "tavern")
     _check("in the common room — clear", music.levels(me) == Vector2(1.0, 0.0))
+    music.fiddler_on_the_way = func() -> bool: return true
+    _check("the fiddler still walking up — not yet", music.levels(me) == Vector2.ZERO)
+    me.set_meta("inside", false)
+    me.position = Vector2(tile * 2.0, 0.0)
+    _check("outside, nobody sees him walk — muffled", music.levels(me).y > 0.0)
+    me.set_meta("inside", true)
     me.set_meta("room", "bedroom_2")
     var up: Vector2 = music.levels(me)
+    music.fiddler_on_the_way = func() -> bool: return false
     _check("upstairs — muffled, quieter than the door", up.x == 0.0 and up.y > 0.0 and up.y < 1.0)
     me.set_meta("inside_structure_id", "inn")
     _check("at the Inn — silence", music.levels(me) == Vector2.ZERO)
