@@ -360,6 +360,16 @@ def _daylight_selftest():
         fails.append("a daylight that changes a pixel's opacity is not refused")
     except ValueError:
         pass
+    # Half-transparent in both paints but a different colour: the same alpha,
+    # so only the changed-pixel guard can refuse it.
+    see_through_night, see_through_day = night.copy(), day.copy()
+    see_through_night.putpixel((0, 1), (40, 50, 60, 128))
+    see_through_day.putpixel((0, 1), (200, 190, 150, 128))
+    try:
+        daylight_layer(see_through_night, see_through_day)
+        fails.append("a daylight that changes a half-transparent pixel is not refused")
+    except ValueError:
+        pass
     lines = ['const ROOMS := {', '    "x": {', '        "sheet": "res://a.png",',
              '        %s"daylight": "res://b.png",', '        "size": Vector2i(4, 2),', '    },', '}', '']
     for prefix, want in (("", "res://b.png"), ("# ", None)):
