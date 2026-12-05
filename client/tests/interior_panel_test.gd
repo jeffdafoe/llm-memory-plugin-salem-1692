@@ -5173,6 +5173,7 @@ func _test_near_door() -> void:
     # Stepped off the door while it opened: they stay (code_review).
     _panel._shut_doors(_panel.HALL_DOOR_HOLD + _panel.HALL_DOOR_SWING + 0.1)
     _panel._walk_there_then(door_square, InteriorRooms.OUTSIDE)
+    _check("it began to open", bool(_panel._after_walk.get("opening", false)), true)
     _panel._holder("pc").position += Vector2(-16, 0)
     _panel._walk_then(_panel.HALL_DOOR_SWING + 0.01)
     _check("off the front door when it has opened: not out", [went, _panel._after_walk], [[InteriorRooms.OUTSIDE], {}])
