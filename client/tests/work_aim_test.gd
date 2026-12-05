@@ -489,12 +489,22 @@ func _test_world_well_drinkers_step_up_and_queue() -> void:
     _check("both taken: waits, looking at the well", doll.animation, &"north_idle")
 
     # The first is done: back where they stood, and the one waiting takes over.
+    # LLM-1231: the way back from their place (47,-71 off their tile, ~85 px) is
+    # walked at walking speed, not eased in WORK_STEP_TIME.
     people[0].set_meta("source_activity_kind", "")
     people[0].set_meta("source_activity_object_id", "")
     world._apply_activity_animation(people[0])
     _check("one freed: the next drinks there", doll.animation, &"west_kneel")
+    _check("first done: walks back", front.animation, &"south_walk")
     await create_timer(0.35).timeout
+    _check("first done: not slid back", front.position.distance_to(BASE) > 50.0, true)
+    # A re-apply on the way (a reaim, a sprite swap) keeps the walk going.
+    world._apply_activity_animation(people[0])
+    _check("first done: still walking", front.animation, &"south_walk")
+    await create_timer(1.6).timeout
     _check("first done: back on their tile", front.position.is_equal_approx(BASE), true)
+    _check("first done: stands there", front.animation, &"south_idle")
+    _check("first done: no stand offset left", front.has_meta("work_base"), false)
 
     # Removed, not cleared: a place comes free all the same.
     people[0].set_meta("source_activity_kind", "refresh")

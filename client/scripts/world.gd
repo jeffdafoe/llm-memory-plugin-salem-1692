@@ -1608,6 +1608,8 @@ func _well_bucket(well_id: String):
 func _apply_activity_animation(container: Node2D) -> void:
     # The tooltip's "Eating" / "Drinking" reads this, for every sprite.
     container.set_meta("source_activity_need", _worked_refresh(container, "attribute"))
+    # Read before the sync below drops it: a drinker done at a well walks back.
+    var was_at_well := container.has_meta("well_drink_at")
     # The well's bucket comes up for any drinker, whatever their sprite.
     _sync_well_drink(container)
     var sprite := _npc_sprite(container)
@@ -1708,6 +1710,8 @@ func _apply_activity_animation(container: Node2D) -> void:
         _step_work_sprite(sprite, aim.get("step", Vector2.ZERO))
         _watch_work_strikes(container, sprite)
         return
+    if _walk_back_from_well(container, sprite, was_at_well):
+        return
     _step_work_sprite(sprite, Vector2.ZERO)
     for kind in WORK_ANIMATIONS:
         if sprite.animation.ends_with("_" + str(kind)):
@@ -1761,6 +1765,7 @@ func _walk_to_well(container: Node2D, sprite: AnimatedSprite2D, step: Vector2) -
         return true
     sprite.set_meta("work_base", base)
     sprite.set_meta("well_walk", step)
+    sprite.remove_meta("well_walk_back")
     if sprite.has_meta("work_tween"):
         var old = sprite.get_meta("work_tween")
         if old is Tween and old.is_valid():
@@ -1772,6 +1777,39 @@ func _walk_to_well(container: Node2D, sprite: AnimatedSprite2D, step: Vector2) -
         sprite.remove_meta("well_walk")
         _apply_activity_animation(container))
     sprite.set_meta("work_tween", tween)
+    return true
+
+## A drinker done at a well walks back to the tile they stand on (LLM-1231): the
+## walk up to the crank or their place can be a few tiles, and the short ease
+## every other work uses (_step_work_sprite) read as a slide over that. True
+## while on the way; a step back shorter than WELL_WALK_MIN is left to the ease.
+func _walk_back_from_well(container: Node2D, sprite: AnimatedSprite2D, was_at_well: bool) -> bool:
+    if sprite.has_meta("well_walk_back"):
+        return true
+    if not was_at_well or not sprite.has_meta("work_base"):
+        return false
+    var base: Vector2 = sprite.get_meta("work_base")
+    var left := base - sprite.position
+    if left.length() < WELL_WALK_MIN:
+        return false
+    sprite.remove_meta("well_walk")
+    if sprite.has_meta("work_tween"):
+        var old = sprite.get_meta("work_tween")
+        if old is Tween and old.is_valid():
+            old.kill()
+    var facing := facing_from_vec(left)
+    container.set_meta("facing", facing)
+    play_npc_animation(container, facing, "walk")
+    var tween := sprite.create_tween()
+    tween.tween_property(sprite, "position", base, left.length() / VillageApi.walk_speed_px_per_s())
+    tween.tween_callback(func() -> void:
+        sprite.remove_meta("well_walk_back")
+        sprite.remove_meta("work_base")
+        # A walk on the map that began meanwhile owns the sprite now.
+        if not container.has_meta("walking"):
+            play_npc_animation(container, str(container.get_meta("facing", facing)), "idle"))
+    sprite.set_meta("work_tween", tween)
+    sprite.set_meta("well_walk_back", true)
     return true
 
 ## How long that walk takes, seconds.
@@ -1802,6 +1840,7 @@ func _work_target(container: Node2D) -> Node2D:
 func _step_work_sprite(sprite: AnimatedSprite2D, step: Vector2) -> void:
     if sprite.has_meta("well_walk"):
         sprite.remove_meta("well_walk")
+    sprite.remove_meta("well_walk_back")
     if not sprite.has_meta("work_base"):
         if step == Vector2.ZERO:
             return
