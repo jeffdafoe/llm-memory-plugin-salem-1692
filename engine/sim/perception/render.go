@@ -2001,6 +2001,7 @@ func renderSurroundings(b *strings.Builder, s SurroundingsView) {
 			label += laboringPhrase(m)
 			label += eatingPhrase(m)
 			label += busyActivityPhrase(m)
+			label += fiddlingPhrase(m)
 			names[i] = label
 		}
 		verb := "is"
@@ -2065,6 +2066,10 @@ func renderSurroundings(b *strings.Builder, s SurroundingsView) {
 	if prose := weatherProse(s.Weather, s.Month); prose != "" {
 		b.WriteString(prose)
 		b.WriteString("\n")
+	}
+
+	if s.PlayingFiddle {
+		b.WriteString("You are playing your fiddle for the room.\n")
 	}
 
 	// A player's camp in view (LLM-798), part of the ambient scene.
@@ -2511,7 +2516,7 @@ func joinHuddleMembers(members []HuddleMember) string {
 }
 
 func renderHuddleMember(m HuddleMember) string {
-	return sanitizeInline(descriptorLabel(m.DisplayName, m.Role, m.Acquainted)) + atYourDoorPhrase(m) + laborTiePhrase(m.SolicitTie) + laboringPhrase(m) + eatingPhrase(m) + busyActivityPhrase(m)
+	return sanitizeInline(descriptorLabel(m.DisplayName, m.Role, m.Acquainted)) + atYourDoorPhrase(m) + laborTiePhrase(m.SolicitTie) + laboringPhrase(m) + eatingPhrase(m) + busyActivityPhrase(m) + fiddlingPhrase(m)
 }
 
 // atYourDoorPhrase places a knocker outside (LLM-20): a member of the
@@ -2579,6 +2584,15 @@ func eatingPhrase(m HuddleMember) string {
 		return fmt.Sprintf(" (eating %s just now)", sanitizeInline(m.EatingItemLabel))
 	}
 	return " (eating here just now)"
+}
+
+// fiddlingPhrase notes the one whose fiddle the room hears (LLM-1205). It carries
+// no "cannot answer": a fiddler talks between tunes.
+func fiddlingPhrase(m HuddleMember) string {
+	if !m.PlayingFiddle {
+		return ""
+	}
+	return " (playing the fiddle)"
 }
 
 // busyActivityPhrase annotates a co-present member mid a timed source activity as

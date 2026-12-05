@@ -2218,6 +2218,18 @@ var perceptionScenarios = []perceptionScenario{
 		build: travelerObservedByVillager,
 	},
 	{
+		name: "fiddle_heard_in_the_tavern",
+		summary: "LLM-1205: Lewis Walker plays the fiddle in the Tavern on a winter evening and Goodwife Bishop is there. " +
+			"The golden pins '(playing the fiddle)' on his name in her company line, so she can speak of it.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return fiddleInTheTavern("bishop") },
+	},
+	{
+		name: "fiddler_plays_in_the_tavern",
+		summary: "LLM-1205: the same evening on the fiddler's own turn. The golden pins the one line that tells him he is " +
+			"playing; it offers no tool, because the playing needs none.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return fiddleInTheTavern("lewis") },
+	},
+	{
 		name: "traveler_returner_self_preface",
 		summary: "LLM-372: a returning traveler (Elias Drum the peddler, back for his 3rd visit) perceives its OWN turn. " +
 			"The golden pins the returner continuity that closes the self-preface — 'You have come through Salem a few " +
@@ -17391,6 +17403,31 @@ func travelerObservedByVillager() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta
 		},
 	}
 	return snap, bishopID, nil
+}
+
+// fiddleInTheTavern is the LLM-1205 fixture: Lewis Walker (playing) and Goodwife
+// Bishop in the Tavern at 20:00, on the subject's turn.
+func fiddleInTheTavern(subject sim.ActorID) (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	const tavern = sim.StructureID("tavern")
+	now := 20 * 60
+	person := func(name, role string, other sim.ActorID, knows string) *sim.ActorSnapshot {
+		return &sim.ActorSnapshot{
+			Kind: sim.KindNPCStateful, DisplayName: name, Role: role, State: sim.StateIdle,
+			InsideStructureID: tavern, Coins: 30, Needs: map[sim.NeedKey]int{},
+			ColocatedAudienceIDs: []sim.ActorID{other},
+			Acquaintances:        map[string]sim.Acquaintance{knows: {}},
+		}
+	}
+	return &sim.Snapshot{
+		LocalMinuteOfDay: &now,
+		NeedThresholds:   sim.NeedThresholds{},
+		Actors: map[sim.ActorID]*sim.ActorSnapshot{
+			"bishop": person("Goodwife Bishop", "goodwife", "lewis", "Lewis Walker"),
+			"lewis":  person("Lewis Walker", "wright", "bishop", "Goodwife Bishop"),
+		},
+		Structures: map[sim.StructureID]*sim.Structure{tavern: plainStructure(tavern, "Tavern")},
+		Music:      sim.Music{ActorID: "lewis", StructureID: tavern},
+	}, subject, nil
 }
 
 // travelerReturnerSelfPreface is the LLM-372 fixture: the same traveler as

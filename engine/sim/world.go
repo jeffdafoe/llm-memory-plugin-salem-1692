@@ -1628,6 +1628,7 @@ type World struct {
 	locomotionTick     locomotionTickerState
 	waterfowlTick      waterfowlTickerState
 	familiarTick       familiarTickerState
+	music              Music // who is playing the fiddle (fiddle.go)
 	sightingTick       sightingTickerState
 	grazerTick         grazerTickerState
 	sceneQuoteSweep    sceneQuoteSweepState
@@ -2808,6 +2809,7 @@ func (w *World) republish() {
 		ZoomMinRegular:                w.Settings.ZoomMinRegular,
 		NightColor:                    w.Settings.NightColor,
 		SnowTier:                      SnowTierNow(w),
+		Music:                         w.music,
 		// Resolved (default-applied) conversation turn-state windows, so
 		// perception build reads the same expiry the sim.Speak backstop uses.
 		PCAwaitReplyWindow:  w.awaitReplyWindow(KindPC),

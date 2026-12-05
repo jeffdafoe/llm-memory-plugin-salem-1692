@@ -14,6 +14,8 @@ extends SceneTree
 ##     the PC walks, the surface from the terrain under it, and the PC's inside
 ##     flag reaching Sound.
 ##  4. The volume and mute settings surviving a reload.
+##  5. The Tavern's music (LLM-1205): the tunes one after another, clear in the
+##     common room, muffled upstairs and outside, silent elsewhere.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --import
@@ -36,6 +38,9 @@ const TESTS := [
     "_test_inside_flag_reaches_sound",
     "_test_removed_pc_clears_indoors",
     "_test_volume_and_mute_survive_a_reload",
+    "_test_the_music_s_tunes_exist_and_follow_one_another",
+    "_test_the_music_plays_while_heard",
+    "_test_where_the_player_hears_the_music",
 ]
 
 ## Loaded at run time, not preloaded: footsteps.gd names the Sound autoload,
@@ -114,6 +119,99 @@ func _check(label: String, ok: bool) -> void:
     if not ok:
         _failures += 1
         print("  FAIL: ", label)
+
+
+## A fake world for tavern_music.gd: the Tavern at the origin, the player's
+## character in placed_npcs.
+const MUSIC_WORLD_SOURCE := """
+extends Node2D
+var placed_npcs := {}
+var placed_objects := {}
+var pc_actor_id := "pc-1"
+var music_at := "tavern"
+func door_note_local_position(_at: Vector2, _asset: Dictionary):
+    return null
+"""
+
+
+func _test_the_music_s_tunes_exist_and_follow_one_another() -> void:
+    for tune: String in _sound.TUNES:
+        for file in [tune + ".ogg", tune + "_muffled.ogg"]:
+            _check("%s is there" % file, ResourceLoader.exists(_sound.DIR + file))
+    var gap: float = _sound.TUNE_GAP_SECONDS
+    _check("the first tune", _sound.tune_at(3.0, [10.0, 20.0]) == [0, 3.0])
+    _check("the pause after it", _sound.tune_at(10.0 + gap / 2.0, [10.0, 20.0])[0] == -1)
+    _check("the second tune", _sound.tune_at(10.0 + gap + 4.0, [10.0, 20.0]) == [1, 4.0])
+    _check("round again", _sound.tune_at(30.0 + 2.0 * gap + 1.0, [10.0, 20.0]) == [0, 1.0])
+    _check("no tunes at all", _sound.tune_at(5.0, [])[0] == -1)
+    _done()
+
+
+func _test_the_music_plays_while_heard() -> void:
+    _sound.set_music(Vector2(1.0, 0.0), 1.0)
+    _sound._drive_music(1.0, 5.0)
+    _check("clear in the room", _sound._music == Vector2(1.0, 0.0) and _sound._tune == 0)
+    _check("both files run together", _sound._is_running(_sound._music_clear) and _sound._is_running(_sound._music_muffled))
+    _check("the muffled one silent", _sound._music_muffled.volume_db <= -80.0)
+    var first: float = _sound._stream(_sound.TUNES[0] + ".ogg").get_length()
+    _sound._drive_music(0.1, first + _sound.TUNE_GAP_SECONDS / 2.0)
+    _check("the pause between tunes is silent", not _sound._is_running(_sound._music_clear))
+    _sound._drive_music(0.1, first + _sound.TUNE_GAP_SECONDS + 1.0)
+    _check("then the next tune", _sound._tune == 1 and _sound._is_running(_sound._music_clear))
+    _sound.set_music(Vector2.ZERO, 1.0)
+    _sound._drive_music(2.0)
+    _check("silence stops both", _sound._tune == -1 and not _sound._is_running(_sound._music_clear) and not _sound._is_running(_sound._music_muffled))
+    _done()
+
+
+func _test_where_the_player_hears_the_music() -> void:
+    var script := GDScript.new()
+    script.source_code = MUSIC_WORLD_SOURCE
+    script.reload()
+    var world := Node2D.new()
+    world.set_script(script)
+    root.add_child(world)
+    var house := Node2D.new()
+    var me := Node2D.new()
+    world.add_child(house)
+    world.add_child(me)
+    world.placed_objects["tavern"] = house
+    world.placed_npcs["pc-1"] = me
+    var music: Node = load("res://scripts/tavern_music.gd").new()
+    music.world = world
+    var tile: float = music.TILE_PX
+
+    me.position = Vector2(tile * 2.0, 0.0)
+    _check("at the door — muffled, full", music.levels(me) == Vector2(0.0, 1.0))
+    me.position = Vector2(tile * 9.0, 0.0)
+    var half: Vector2 = music.levels(me)
+    _check("further off — muffled, quieter", half.x == 0.0 and half.y > 0.0 and half.y < 1.0)
+    me.position = Vector2(tile * 30.0, 0.0)
+    _check("out of reach — silence", music.levels(me) == Vector2.ZERO)
+
+    me.set_meta("inside", true)
+    me.set_meta("inside_structure_id", "tavern")
+    _check("in the common room — clear", music.levels(me) == Vector2(1.0, 0.0))
+    me.set_meta("room", "bedroom_2")
+    var up: Vector2 = music.levels(me)
+    _check("upstairs — muffled, quieter than the door", up.x == 0.0 and up.y > 0.0 and up.y < 1.0)
+    me.set_meta("inside_structure_id", "inn")
+    _check("at the Inn — silence", music.levels(me) == Vector2.ZERO)
+
+    me.set_meta("inside_structure_id", "tavern")
+    me.set_meta("room", "")
+    music._process(0.0)
+    _check("awake — heard", _sound._music_target == Vector2(1.0, 0.0))
+    music.asleep = true
+    music._process(0.0)
+    _check("asleep — silence", _sound._music_target == Vector2.ZERO)
+    music.asleep = false
+    world.music_at = ""
+    music._process(0.0)
+    _check("nobody playing — silence", _sound._music_target == Vector2.ZERO)
+    music.free()
+    world.free()
+    _done()
 
 
 # --- fixtures --------------------------------------------------------------------

@@ -29,6 +29,7 @@ const FeedPromptScript = preload("res://scripts/feed_prompt.gd")
 const ActivityReporterScript = preload("res://scripts/activity_reporter.gd")
 const StormFXScript = preload("res://scripts/storm_fx.gd")
 const FootstepsScript = preload("res://scripts/footsteps.gd")
+const TavernMusicScript = preload("res://scripts/tavern_music.gd")
 const FamiliarQuackScript = preload("res://scripts/familiar_quack.gd")
 
 @onready var world: Node2D = $World
@@ -98,6 +99,8 @@ var _pc_attend_http: HTTPRequest = null
 var storm_fx: CanvasLayer = null
 ## The player's footsteps (LLM-703). See client/scripts/footsteps.gd.
 var footsteps: Node = null
+## How the player hears the fiddle in the Tavern (LLM-1205).
+var tavern_music: Node = null
 ## The player's own duck quacking (LLM-800). See client/scripts/familiar_quack.gd.
 var familiar_quack: Node = null
 ## Dream-snippet rotator. While the local PC is sleeping, fires every
@@ -829,6 +832,10 @@ func _build_ui() -> void:
     add_child(footsteps)
     footsteps.world = world
     footsteps.pc_actor_id = _pc_actor_id
+    tavern_music = Node.new()
+    tavern_music.set_script(TavernMusicScript)
+    add_child(tavern_music)
+    tavern_music.world = world
     familiar_quack = Node.new()
     familiar_quack.set_script(FamiliarQuackScript)
     add_child(familiar_quack)
@@ -2284,6 +2291,8 @@ func _on_pc_sleep_started(actor_id: String, wake_at_iso: String) -> void:
     if familiar_quack != null:
         familiar_quack.pc_slept()
     _pc_sleep_structure_label = _resolve_local_pc_structure_label()
+    if tavern_music != null:
+        tavern_music.asleep = true
     if sleep_fade != null and sleep_fade.has_method("fade_to_sleep"):
         sleep_fade.fade_to_sleep()
     # The room window sits above the fade's layer; it darkens itself (LLM-890).
@@ -2314,6 +2323,8 @@ func _on_pc_sleep_started(actor_id: String, wake_at_iso: String) -> void:
 func _on_pc_sleep_ended(actor_id: String, _reason: String) -> void:
     if _pc_actor_id == "" or actor_id != _pc_actor_id:
         return
+    if tavern_music != null:
+        tavern_music.asleep = false
     if sleep_fade != null and sleep_fade.has_method("fade_to_awake"):
         sleep_fade.fade_to_awake()
     if interior_panel_layer != null:
