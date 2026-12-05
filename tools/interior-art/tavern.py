@@ -52,7 +52,8 @@ PIECE_PALETTE = C.PIECE_PALETTE + C.GLASS + C.SOOT + C.HERB + DINGY + C.FIRE[2:]
 # The hearth fire: its anim entry in interior_rooms.gd exactly (a wall anim,
 # so no sort_y), and the size of one frame in room px. tavern_fire.png is
 # painted from it and --check holds the entry to it.
-FIRE = {"sheet": "res://assets/interiors/tavern_fire.png", "frames": 4, "fps": 8.0, "x": 40, "y": 46}
+WING = 160                  # the common room's west end: the stage and more tables, left of the stairs
+FIRE = {"sheet": "res://assets/interiors/tavern_fire.png", "frames": 4, "fps": 8.0, "x": WING + 40, "y": 46}
 FIRE_FRAME = (24, 18)
 COMMON_KEY = "019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9"
 STAIR_W = 28                # the stair passage at the common room's left (build_rooms.gd TAVERN_STAIR_W)
@@ -429,52 +430,191 @@ def fowling_piece(room, x0, x1, y):
     room.rect(x0 + 11, y + 0.8, x1 - 5, y + 1.5, ramp(C.OAK, 0.56))
 
 
+def stage(room, along, down, back, rnd):
+    """The fiddler's stage: a low three-cornered platform fitted into the
+    room's corner, big enough for one. `along` the back wall and `down` the
+    side wall, its boards laid along the open edge and none of them quite
+    even; the open edge boarded in, scuffed, the middle pale with use."""
+    rise = 6.0
+    top = back - rise
+    def edge(f, x):
+        # The open edge's line, f of the way out from the corner.
+        return top + down * f * (1 - x / (along * f))
+    room.poly([(0, top), (along, top), (along, top + rise), (0, top + down + rise)], ramp(C.OAK, 0.06))
+    n = 7
+    for k in range(n, 0, -1):
+        f = k / n
+        t = 0.5 + (0.07, -0.05, 0.03, -0.02, 0.06, -0.06, 0.02)[k - 1]
+        wob = rnd.uniform(-0.5, 0.5)
+        room.poly([(0, top), (along * f, top), (0, top + down * f + wob)], ramp(C.OAK, 0.16))
+        f -= 0.018
+        room.poly([(0, top), (along * f, top), (0, top + down * f + wob)], ramp(C.OAK, t))
+        for _ in range(3):
+            x = rnd.uniform(1, max(1.5, along * f - 8))
+            g = f - rnd.uniform(0.03, 0.1)
+            if along * g > x + 5:
+                room.line([(x, edge(g, x)), (x + 4, edge(g, x + 4))], ramp(C.OAK, t + rnd.choice((-0.14, 0.12))), 0.3)
+    for _ in range(8):
+        sx, sy = rnd.uniform(5, 15), top + rnd.uniform(6, 11)
+        room.line([(sx, sy), (sx + rnd.uniform(1.2, 3), sy - rnd.uniform(0.2, 1.2))], ramp(C.OAK, 0.72), 0.3)
+    # The open edge: short upright boards under a worn lip.
+    x = 0.0
+    while x < along - 1:
+        b = min(along, x + rnd.uniform(3.6, 5.4))
+        t = 0.28 + rnd.uniform(-0.05, 0.05)
+        room.poly([(x + 0.3, edge(1, x) + 0.8), (b, edge(1, b) + 0.8), (b, edge(1, b) + rise), (x + 0.3, edge(1, x) + rise)],
+                  ramp(C.OAK, t))
+        room.line([(x + 0.5, edge(1, x) + 1.2), (x + 0.5, edge(1, x) + rise - 0.4)], ramp(C.OAK, t + 0.16), 0.35)
+        x = b
+    room.line([(0, edge(1, 0)), (along, edge(1, along))], ramp(C.OAK, 0.84), 0.8)
+
+
+def wall_cloth(room, x0, y0, x1, y1, rnd):
+    """An old wool cloth hung behind the stage from a pole on two pegs: it
+    sags between its ties, its folds run down it, the hem is uneven and worn
+    through in places; madder faded toward the middle."""
+    room.line([(x0 - 2.5, y0 + 0.2), (x1 + 2.5, y0 - 0.5)], ramp(C.OAK, 0.6), 1.1)
+    n = 44
+    for k in range(n):
+        a, b = x0 + (x1 - x0) * k / n, x0 + (x1 - x0) * (k + 1) / n
+        f = (k + 0.5) / n
+        head = y0 + 0.8 + 1.5 * abs(math.sin(f * math.pi * 4))
+        hem = y1 + 1.0 * math.sin(f * 9.0) + 0.7 * math.sin(f * 23.0 + 1)
+        fold = 0.11 * math.sin(f * 31) + 0.06 * math.sin(f * 13 + 2)
+        t = 0.36 + fold + 0.1 * (1 - abs(f - 0.45) * 2)
+        room.rect(a, head, b, hem, ramp(C.MADDER, t))
+        room.rect(a, hem - 5.2, b, hem - 3.8, ramp(C.LINEN, 0.36 + fold))
+        room.rect(a, hem - 0.7, b, hem, ramp(C.MADDER, t - 0.2))
+    for k in range(5):
+        tx = x0 + (x1 - x0) * k / 4
+        room.rect(tx - 0.5, y0 - 0.8, tx + 0.5, y0 + 2.2, ramp(C.LINEN, 0.6))
+    px = x0 + (x1 - x0) * 0.68
+    room.poly([(px, y0 + 17), (px + 5.4, y0 + 16.4), (px + 5.8, y0 + 21.6), (px + 0.5, y0 + 22.2)], ramp(C.INDIGO, 0.42))
+    for k in range(4):
+        room.rect(px + 0.6 + k * 1.4, y0 + 16.4, px + 1.1 + k * 1.4, y0 + 17.2, ramp(C.LINEN, 0.7))
+
+
+def lit_lantern(room, cx, y):
+    """The hall's lantern, lit: the glow on the logs round it, the flame
+    behind the horn."""
+    wash(room, "ellipse", (cx - 13, y - 2, cx + 13, y + 25), C.FIRE[4], 60, 4)
+    lantern(room, cx, y)
+    room.rect(cx - 2.8, y + 7.8, cx - 0.3, y + 15.4, ramp(C.FIRE, 0.84))
+    room.rect(cx + 0.3, y + 7.8, cx + 2.8, y + 15.4, ramp(C.FIRE, 0.74))
+    room.ellipse(cx - 1.2, y + 9.4, cx + 1.2, y + 14.6, ramp(C.FIRE, 0.98))
+
+
+def hung_cloak(room, cx, y, length, cols, rnd):
+    """A wool cloak hung by its collar from a peg: gathered at the neck, the
+    weight of it swung a little to one side, folds down it, a worn hem."""
+    lean, ph = rnd.uniform(-1.4, 1.4), rnd.uniform(0, 6)
+    n = int(length * 4)
+    for k in range(n):
+        f = k / n
+        half = 1.3 + 3.9 * f ** 0.55
+        mid = cx + lean * f * f
+        yy = y + k * 0.25
+        for j in range(12):
+            g = j / 11
+            if f > 0.94 + 0.05 * math.sin(g * 8 + ph):
+                continue
+            t = 0.62 - 0.4 * g + 0.17 * f * math.sin(g * 11 + ph)
+            a = mid - half + 2 * half * j / 12
+            room.rect(a, yy, a + half / 6, yy + 0.3, ramp(cols, t))
+    room.rect(cx - 0.5, y - 1.4, cx + 0.5, y + 0.6, ramp(C.OAK, 0.8))
+
+
+def felt_hat(room, cx, y):
+    """A broad felt hat hung on its peg, the brim gone soft on one side."""
+    room.rect(cx - 0.4, y - 1.2, cx + 0.4, y + 0.6, ramp(C.OAK, 0.8))
+    room.poly([(cx - 4.6, y + 4.4), (cx - 3.0, y + 3.2), (cx + 3.0, y + 3.0), (cx + 4.8, y + 5.4), (cx + 2.2, y + 5.0),
+               (cx - 2.4, y + 5.2)], ramp(C.TIMBER, 0.5))
+    room.ellipse(cx - 2.8, y - 0.4, cx + 2.8, y + 5.0, ramp(C.TIMBER, 0.4))
+    room.ellipse(cx - 2.2, y, cx + 0.2, y + 2.4, ramp(C.TIMBER, 0.66))
+    room.rect(cx - 2.7, y + 2.8, cx + 2.7, y + 3.6, ramp(C.SOOT, 0.3))
+
+
+def coin_hat(room, cx, cy):
+    """The fiddler's felt hat, set crown down on the floor: its crown under a
+    broad brim, a few coins in it."""
+    room.poly([(cx - 3.0, cy), (cx + 3.0, cy), (cx + 2.3, cy + 3.4), (cx - 2.3, cy + 3.4)], ramp(C.TIMBER, 0.34))
+    room.rect(cx - 2.9, cy + 1.2, cx + 2.9, cy + 1.9, ramp(C.SOOT, 0.3))
+    room.ellipse(cx - 5.0, cy - 2.0, cx + 5.0, cy + 1.8, ramp(C.TIMBER, 0.72))
+    room.ellipse(cx - 4.4, cy - 1.4, cx + 4.8, cy + 1.6, ramp(C.TIMBER, 0.5))
+    room.ellipse(cx - 2.7, cy - 1.1, cx + 2.7, cy + 0.9, ramp(C.TIMBER, 0.12))
+    for dx, dy in ((-1.2, 0.1), (0.3, -0.3), (1.3, 0.2)):
+        room.ellipse(cx + dx - 0.6, cy + dy - 0.4, cx + dx + 0.6, cy + dy + 0.4, ramp(C.PEWTER, 0.95))
+
+
 def common_room(seed=1692):
-    """The common room, 128 x 112: the back wall (to y 64) with the stairs up
-    at the left, the hearth, a small window, and behind the bar the casks and
-    a shelf of bottles; the floor below, the door at the bottom middle."""
-    w, h, wall = 128, 112, 64
+    """The common room, 288 x 112. The old room is its east end (from x =
+    WING): the back wall (to y 64) with the stairs up at its left, the hearth,
+    a small window, and behind the bar the casks and a shelf of bottles; the
+    floor below, the door at the bottom. West of the stairs: the fiddler's
+    stage in the corner by a lantern, a window, a shelf, and the
+    company's cloaks on their pegs."""
+    w, h, wall, X = WING + 128, 112, 64, WING
     rnd = random.Random(seed)
     room = C.Room(w, h)
     C.floorboards(room, 0, wall, w, h, rnd, board=6.0)
     grime(room, 0, wall, w, h, 64)
-    C.wear(room, 74, 92, 9, 16, 30)
-    C.wear(room, 64, 104, 12, 8, 26)
+    C.wear(room, X + 74, 92, 9, 16, 30)
+    C.wear(room, X + 64, 104, 12, 8, 26)
+    C.wear(room, 112, 72, 44, 4, 24)
+    C.wear(room, 26, 91, 18, 5, 34)          # where they dance
     # Firelight on the boards before the hearth.
-    wash(room, "ellipse", (30, wall - 2, 74, wall + 22), C.FIRE[4], 46, 5)
-    stains(room, ((72, 98, 3.5, 1.8), (40, 106, 3.0, 1.5), (10, 86, 2.5, 1.3), (76, 80, 2.2, 1.2), (100, 110, 3.0, 1.2)), rnd)
-    straw_bits(room, 0, wall + 3, w, h - 1, 40, rnd)
-    room.speckle(0, wall + 2, w, h, 120, C.STRAW, (0.55, 0.75), rnd, (0.25, 0.4))
+    wash(room, "ellipse", (X + 30, wall - 2, X + 74, wall + 22), C.FIRE[4], 46, 5)
+    stains(room, ((X + 72, 98, 3.5, 1.8), (X + 40, 106, 3.0, 1.5), (X + 10, 86, 2.5, 1.3), (X + 76, 80, 2.2, 1.2),
+                  (X + 100, 110, 3.0, 1.2), (110, 88, 3.2, 1.5), (62, 108, 2.6, 1.2), (118, 109, 2.2, 1.1)), rnd)
+    straw_bits(room, 0, wall + 3, w, h - 1, 88, rnd)
+    room.speckle(0, wall + 2, w, h, 270, C.STRAW, (0.55, 0.75), rnd, (0.25, 0.4))
     log_wall(room, 0, w, 4, wall - 2, rnd)
     C.timber(room, 0, 0, w, 4.6, 0.3, rnd)
-    stair_passage(room, 0, STAIR_W, 0, wall + 1, rnd)
+    # The west end's wall.
+    lit_lantern(room, 35, 12)
+    wall_cloth(room, 3, 10, 26, 46, rnd)
+    casement(room, 74, 17, 90, 33)
+    wall_shelf(room, 98, 121, 25, ("tankard", "jug", "tankard", "bottle"), 1.2)
+    room.rect(128, 18, 156, 19.8, ramp(C.OAK, 0.5))
+    room.rect(128, 18, 156, 18.5, ramp(C.OAK, 0.78))
+    hung_cloak(room, 133.5, 19, 25, DINGY, rnd)
+    felt_hat(room, 142.5, 18.5)
+    hung_cloak(room, 150.5, 19, 21, C.INDIGO, rnd)
+    stair_passage(room, X, X + STAIR_W, 0, wall + 1, rnd)
     fire_box = (FIRE["x"], FIRE["y"]) + FIRE_FRAME
-    C.hearth(room, 30, 72, 0, wall, fire_box, rnd)
-    rubble_breast(room, 30, 72, 0, wall, fire_box, rnd)
-    fowling_piece(room, 33, 69, 31)
+    C.hearth(room, X + 30, X + 72, 0, wall, fire_box, rnd)
+    rubble_breast(room, X + 30, X + 72, 0, wall, fire_box, rnd)
+    fowling_piece(room, X + 33, X + 69, 31)
     for cx in (41, 63):
-        candle(room, cx, 42.8, lit=True, h=4.4)
-    casement(room, 78, 17, 92, 33)
-    C.light_pool(room, 78, wall + 1, 92, wall + 18, 50)
+        candle(room, X + cx, 42.8, lit=True, h=4.4)
+    casement(room, X + 78, 17, X + 92, 33)
+    C.light_pool(room, X + 78, wall + 1, X + 92, wall + 18, 50)
     # Behind the bar: a shelf of bottles, tankards and a jug, and two casks
     # on their stillage (the counter hides the stillage's feet).
-    wall_shelf(room, 97, 127, 21, ("bottle", "tankard", "bottle", "jug", "bottle"), 1.3)
-    room.rect(97, 47.5, 127, 50, ramp(C.OAK, 0.38))
-    room.rect(97, 47.5, 127, 48.2, ramp(C.OAK, 0.62))
-    cask(room, 104.5, 41, 6.2, rnd)
-    cask(room, 119.5, 41, 6.2, rnd)
-    C.wall_foot(room, STAIR_W, w, wall)
+    wall_shelf(room, X + 97, X + 127, 21, ("bottle", "tankard", "bottle", "jug", "bottle"), 1.3)
+    room.rect(X + 97, 47.5, X + 127, 50, ramp(C.OAK, 0.38))
+    room.rect(X + 97, 47.5, X + 127, 48.2, ramp(C.OAK, 0.62))
+    cask(room, X + 104.5, 41, 6.2, rnd)
+    cask(room, X + 119.5, 41, 6.2, rnd)
+    C.wall_foot(room, 0, X, wall)
+    C.wall_foot(room, X + STAIR_W, w, wall)
+    stage(room, 33, 24, wall, rnd)
+    wash(room, "ellipse", (2, wall - 6, 46, wall + 16), C.FIRE[4], 34, 4)
+    coin_hat(room, 27, 80)
     # The doorstep: a worn stone slab where the door opens below.
-    room.rect(54, 105, 74, h, ramp(C.STONE, 0.15))
-    room.rect(54.5, 105.5, 73.5, h, ramp(C.STONE, 0.58))
-    room.rect(54.5, 105.5, 73.5, 106.4, ramp(C.STONE, 0.8))
-    room.speckle(55, 106.5, 73, h - 0.5, 60, C.STONE, (0.45, 0.7), rnd)
+    room.rect(X + 54, 105, X + 74, h, ramp(C.STONE, 0.15))
+    room.rect(X + 54.5, 105.5, X + 73.5, h, ramp(C.STONE, 0.58))
+    room.rect(X + 54.5, 105.5, X + 73.5, 106.4, ramp(C.STONE, 0.8))
+    room.speckle(X + 55, 106.5, X + 73, h - 0.5, 60, C.STONE, (0.45, 0.7), rnd)
     # The furniture's shadows on the floor, down and right; the well inside
     # the bar, where the keeper stands, in the counters' shade.
-    for x0, y0, x1, y1 in ((21, 99, 54, 105), (9, 99, 21, 103), (53, 99, 64, 103), (83, 105, 129, 111)):
+    for x0, y0, x1, y1 in ((X + 21, 99, X + 54, 105), (X + 9, 99, X + 21, 103), (X + 53, 99, X + 64, 103),
+                           (X + 83, 105, X + 129, 111), (47, 96, 155, 104), (36, 99, 50, 103), (150, 99, 164, 103),
+                           (50, 104, 101, 111), (100, 104, 151, 111)):
         room.shadow(x0, y0, x1, y1, 220)
-    room.sd.rectangle((96 * C.S, 71 * C.S, w * C.S, 82 * C.S), fill=150)
-    room.shadow(96, 70, 129, 76, 230)
+    room.sd.polygon([(x * C.S, y * C.S) for x, y in ((0, 88), (33, 64), (38, 64), (0, 92))], fill=170)
+    room.sd.rectangle(((X + 96) * C.S, 71 * C.S, w * C.S, 82 * C.S), fill=150)
+    room.shadow(X + 96, 70, X + 129, 76, 230)
     return C.shrink(room, ROOM_PALETTE)
 
 
@@ -634,6 +774,74 @@ def round_table(room, x, y, w, h, rnd):
     room.line([(x + 8, y + 14.6), (x + 17, y + 13.2)], ramp(C.LINEN, 0.9), 0.35)
     room.ellipse(x + 16.6, y + 12.2, x + 18.4, y + 14.0, ramp(C.LINEN, 0.75))
     room.rect(x + 17.0, y + 12.4, x + 18.0, y + 12.9, ramp(C.SOOT, 0.3))
+
+
+def long_table(room, x, y, w, h, rnd):
+    """The long table: three boards end to end on trestles, worn by years of
+    elbows, sawn uneven at both ends and patched at one joint. Candles, a jug,
+    a loaf, a hand of cards and dice stand between the places, which are kept
+    clear for what is served there."""
+    top, front = y + 1.0, y + 16.0
+    for tx in (x + 9, x + w / 2, x + w - 9):
+        room.line([(tx - 4.5, y + h - 1.2), (tx - 1.5, front)], ramp(C.OAK, 0.3), 1.9)
+        room.line([(tx + 4.5, y + h - 1.2), (tx + 1.5, front)], ramp(C.OAK, 0.42), 1.9)
+    room.rect(x + 8, y + h - 6.2, x + w - 8, y + h - 4.8, ramp(C.OAK, 0.28))
+    bh = (front - top) / 3
+    for k in range(3):
+        a, b = x + (0.5, 0.0, 0.5)[k], x + w - (0.0, 1.0, 0.5)[k]
+        joint = x + w * (0.36, 0.63, 0.46)[k]
+        yy = top + k * bh
+        for p, q, t in ((a, joint, 0.55 + rnd.uniform(-0.04, 0.04)), (joint, b, 0.55 + rnd.uniform(-0.04, 0.04))):
+            room.rect(p, yy, q, yy + bh, ramp(C.OAK, t))
+            for _ in range(int((q - p) / 4)):
+                gx, gy = rnd.uniform(p, q - 8), rnd.uniform(yy + 0.7, yy + bh - 0.4)
+                room.rect(gx, gy, gx + rnd.uniform(3, 8), gy + 0.25, ramp(C.OAK, t + rnd.choice((-0.12, 0.1))))
+        room.rect(a, yy, b, yy + 0.5, ramp(C.OAK, 0.3 if k else 0.66))
+        room.rect(joint - 0.25, yy, joint + 0.25, yy + bh, ramp(C.OAK, 0.2))
+    room.rect(x + 0.5, front, x + w - 0.5, front + 1.8, ramp(C.OAK, 0.3))
+    room.rect(x + 0.5, front, x + w - 0.5, front + 0.4, ramp(C.OAK, 0.72))
+    for rx, ry in ((18, 9), (44, 12), (69, 6), (83, 12)):
+        ring_stain(room, x + rx, y + ry, 1.5)
+    scores(room, x + 3, top, x + w - 5, front, 12, rnd)
+    for cx, cy in ((25, 9.6), (75.5, 8.6)):
+        candle(room, x + cx, y + cy, lit=True, h=2.0 if cx < 50 else 1.2)
+    jug(room, x + 48.6, y + 9.4, 1.0)
+    room.ellipse(x + 51.6, y + 8.8, x + 56.8, y + 11.8, ramp(C.STRAW, 0.4))
+    room.ellipse(x + 52.0, y + 8.8, x + 55.8, y + 10.6, ramp(C.STRAW, 0.72))
+    for k in range(3):
+        cx, cy = x + 28.0 + k * 1.3, y + 11.0 - k * 0.5
+        room.poly([(cx, cy), (cx + 2.3, cy - 0.5), (cx + 2.9, cy + 2.2), (cx + 0.6, cy + 2.7)], ramp(C.LINEN, 0.62 + 0.14 * k))
+    tankard(room, x + 21.0, y + 13.4, 0.95)
+    tankard(room, x + 79.2, y + 13.6, 0.95)
+    for dx, dy in ((72.0, 11.6), (73.8, 12.6)):
+        room.rect(x + dx, y + dy, x + dx + 1.0, y + dy + 1.0, ramp(C.LINEN, 0.95))
+
+
+def fiddle(room, x, y, w, h, rnd):
+    """The fiddle on its peg by the stage, its bow hung beside it: two bouts
+    and a waist, the strings from the scroll to the tailpiece. A piece of its
+    own, so it can be off the wall while it is played."""
+    cx = x + 4.8
+    room.rect(cx - 0.5, y + 0.4, cx + 0.5, y + 2.0, ramp(C.IRON, 0.5))
+    room.ellipse(cx - 1.0, y + 1.4, cx + 1.0, y + 3.4, ramp(C.OAK, 0.24))
+    room.rect(cx - 0.65, y + 2.8, cx + 0.65, y + 13.0, ramp(C.SOOT, 0.4))
+    for py in (y + 3.8, y + 5.0):
+        room.rect(cx - 1.7, py, cx + 1.7, py + 0.5, ramp(C.OAK, 0.2))
+    for grow, col in ((0.0, ramp(C.REDWARE, 0.24)), (-0.6, ramp(C.REDWARE, 0.56))):
+        room.ellipse(cx - 3.3 - grow * -1, y + 11.2 - grow, cx + 3.3 + grow, y + 17.6 + grow, col)
+        room.ellipse(cx - 4.0 - grow * -1, y + 16.4 - grow, cx + 4.0 + grow, y + 24.8 + grow, col)
+        room.rect(cx - 2.2 - grow * -1, y + 14.5, cx + 2.2 + grow, y + 19.5, col)
+    room.ellipse(cx - 2.6, y + 18.0, cx - 0.8, y + 21.6, ramp(C.REDWARE, 0.8))
+    room.ellipse(cx - 2.0, y + 12.4, cx - 0.8, y + 14.4, ramp(C.REDWARE, 0.78))
+    for side in (-1, 1):
+        room.rect(cx + side * 1.6 - 0.2, y + 16.6, cx + side * 1.6 + 0.2, y + 19.4, ramp(C.SOOT, 0.2))
+    room.rect(cx - 0.6, y + 11.0, cx + 0.6, y + 15.4, ramp(C.SOOT, 0.4))
+    room.rect(cx - 1.4, y + 18.6, cx + 1.4, y + 19.1, ramp(C.STRAW, 0.8))
+    room.rect(cx - 0.6, y + 20.6, cx + 0.6, y + 23.6, ramp(C.SOOT, 0.35))
+    room.rect(cx - 0.12, y + 4.0, cx + 0.12, y + 21.0, ramp(C.LINEN, 0.8))
+    room.line([(x + 10.6, y + 2.2), (x + 11.6, y + 12.0), (x + 10.9, y + 24.6)], ramp(C.OAK, 0.5), 0.6)
+    room.line([(x + 10.3, y + 2.8), (x + 10.3, y + 24.0)], ramp(C.LINEN, 0.85), 0.3)
+    room.rect(x + 10.0, y + 22.6, x + 11.2, y + 24.4, ramp(C.SOOT, 0.4))
 
 
 # ---------------------------------------------------------------- the hall
@@ -1148,16 +1356,18 @@ _BAR = _paint(c_bar)
 ROOMS = {
     COMMON_KEY: {
         "sheets": ("tavern_common", "tavern_pieces", None),
-        "size": (128, 112),
+        "size": (WING + 128, 112),
         "pieces": [
-            ((82, 50, 48, 30, 77), _BAR),
-            ((82, 80, 48, 30, 99), _BAR),
-            ((22, 72, 28, 32, 96), _paint(round_table)),
+            ((WING + 82, 50, 48, 30, 77), _BAR),
+            ((WING + 82, 80, 48, 30, 99), _BAR),
+            ((WING + 22, 72, 28, 32, 96), _paint(round_table)),
+            ((50, 74, 100, 26, 101), _paint(long_table)),
+            ((44, 17, 13, 27, 1), _paint(fiddle)),
         ],
         "covers": {},
         "anims": [FIRE],
-        "bar": (90, 94),
-        "reach": (102, 80),
+        "bar": (WING + 90, 94),
+        "reach": (WING + 102, 80),
     },
     "tavern_hall": {
         "sheets": ("tavern_hall_common", "tavern_hall_pieces", "tavern_hall_door_open"),
@@ -1240,7 +1450,7 @@ SHEETS = {
 # Art px: the rooms at twice their room px, the open door 32 x 32 room px (a
 # hall door), the fire 4 frames of 24 x 18 room px.
 SIZES = {
-    "tavern_common": (256, 224), "tavern_pieces": (256, 224), "tavern_fire": (192, 36),
+    "tavern_common": (576, 224), "tavern_pieces": (576, 224), "tavern_fire": (192, 36),
     "tavern_hall_common": (512, 256), "tavern_hall_pieces": (512, 256), "tavern_hall_door_open": (64, 64),
     "tavern_guest_common": (224, 256), "tavern_guest_pieces": (224, 256),
 }

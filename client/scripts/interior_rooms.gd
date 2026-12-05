@@ -50,21 +50,33 @@ const ROOMS := {
         "sheet": "res://assets/interiors/tavern_common.png",
         "pieces_sheet": "res://assets/interiors/tavern_pieces.png",
         "density": 2,
-        "size": Vector2i(128, 112),
+        "size": Vector2i(288, 112),
         # A sale is set on the bar's front arm (LLM-757).
-        "bar": {"x": 90, "y": 94},
-        "reach": {"x": 102, "y": 80},
+        "bar": {"x": 250, "y": 94},
+        "reach": {"x": 262, "y": 80},
         "pieces": [
-            {"x": 82, "y": 50, "w": 48, "h": 30, "sort_y": 77},
-            {"x": 82, "y": 80, "w": 48, "h": 30, "sort_y": 99},
-            {"x": 22, "y": 72, "w": 28, "h": 32, "sort_y": 96},
+            {"x": 242, "y": 50, "w": 48, "h": 30, "sort_y": 77},
+            {"x": 242, "y": 80, "w": 48, "h": 30, "sort_y": 99},
+            {"x": 182, "y": 72, "w": 28, "h": 32, "sort_y": 96},
+            # West of the stairs: the long table, and the fiddle on its peg by
+            # the stage.
+            {"x": 50, "y": 74, "w": 100, "h": 26, "sort_y": 101},
+            {"x": 44, "y": 17, "w": 13, "h": 27, "sort_y": 1},
         ],
         "anims": [
-            {"sheet": "res://assets/interiors/tavern_fire.png", "frames": 4, "fps": 8.0, "x": 40, "y": 46},
+            {"sheet": "res://assets/interiors/tavern_fire.png", "frames": 4, "fps": 8.0, "x": 200, "y": 46},
         ],
         "seats": [
-            {"kind": "ladder", "x": 16, "y": 98},
-            {"kind": "ladder", "x": 56, "y": 98, "west": true},
+            {"kind": "ladder", "x": 176, "y": 98},
+            {"kind": "ladder", "x": 216, "y": 98, "west": true},
+            {"kind": "ladder", "x": 43, "y": 98},
+            {"kind": "ladder", "x": 157, "y": 98, "west": true},
+            {"kind": "stool", "x": 63, "y": 84},
+            {"kind": "stool", "x": 87, "y": 84},
+            {"kind": "stool", "x": 113, "y": 84},
+            {"kind": "stool", "x": 137, "y": 84},
+            {"kind": "bench", "x": 75, "y": 105},
+            {"kind": "bench", "x": 125, "y": 105},
         ],
     },
     # The Inn ("Blue House (Medium)", footprint 8 x 7 tiles): an entry hall.
