@@ -432,11 +432,11 @@ func _test_occupants() -> void:
     _check("keeper behind the bar", cast["placed"][0]["spot"], _panel.room["keeper"])
     _check("PC at the door", cast["placed"][-1]["spot"], _panel.room["door"])
     _check("nobody over", cast["more"], 0)
-    # The Tavern has 5 stations and 5 open squares besides: 14 others, 4 over.
+    # The Tavern has 11 places for guests: 14 others, 3 over.
     for i in 12:
         _person("crowd%d" % i, _farmer(), _sid)
     cast = _panel.occupants()
-    _check("past the squares: and N more", cast["more"], 2 + 12 - 10)
+    _check("past the squares: and N more", cast["more"], 2 + 12 - 11)
     _done()
 
 
@@ -483,8 +483,8 @@ func _test_draws_people() -> void:
     _panel.refresh()
     _check("unchanged room is not rebuilt", _drawn(people)[0], before)
 
-    # Overflow shows the line: two seated and nine more, one past the ten places.
-    for i in 9:
+    # Overflow shows the line: two seated and ten more, one past the eleven places.
+    for i in 10:
         _person("crowd%d" % i, _farmer(), _sid)
     _panel.refresh()
     _check("and N more shown", _panel.more_label.visible, true)
@@ -3262,9 +3262,10 @@ func _spot_point_of(spot: Dictionary) -> Vector2:
 
 
 func _test_tavern_serves_standing_and_at_the_door() -> void:
-    _tavern_with_guest(4)
+    _tavern_with_guest(5)
+    _check("the guest is at the hearth", _panel.room["spots"][5]["id"], "hearth")
     var bar := Vector2(_panel.room["bar"]["x"], _panel.room["bar"]["y"])
-    var standing := Vector2(_panel.room["spots"][4]["x"], _panel.room["spots"][4]["y"] - 6)
+    var standing := Vector2(_panel.room["spots"][5]["x"], _panel.room["spots"][5]["y"] - 6)
     var serve: Dictionary = _panel._serve_to("guest", bar, true)
     _check("a standing guest: most of the way to them, then gone", serve, {"to": bar.lerp(standing, 0.6).round(), "stay": false})
     _person("pc", _farmer(), _sid)
@@ -3890,13 +3891,17 @@ func _test_keeper_walks_to_the_hearth() -> void:
 ## table its nearer chair; past TAP_REACH (high on the wall) nothing.
 func _test_tap_on_furniture() -> void:
     var room := InteriorRooms.with_layout(InteriorRooms.room_for(_sid), _catalog().rooms[_sid])
-    # Low on the counter's front: the lower bar place (LLM-781 put a second one
-    # above it, which a tap high on the counter's side reaches).
+    # Low on the counter's front: the lowest bar place (there are two more
+    # above it, which taps higher on the counter's side reach).
     var counter := Vector2(100, 100)
     _check("the counter is not floor", InteriorRooms.walkable(room, Vector2i(6, 5)), false)
     _check("a tap on the counter: the bar", InteriorRooms.square_at(room, counter), Vector2i(4, 5))
     _check("the bar held: the next place within reach", InteriorRooms.square_at(room, counter, {Vector2i(4, 5): true}), Vector2i(4, 4))
-    _check("a tap high on the counter: the upper bar place", InteriorRooms.square_at(room, Vector2(96, 74)), Vector2i(4, 4))
+    _check("a tap halfway up the counter: the middle bar place", InteriorRooms.square_at(room, Vector2(96, 82)), Vector2i(4, 4))
+    _check("a tap high on the counter: the upper bar place", InteriorRooms.square_at(room, Vector2(96, 62)), Vector2i(4, 3))
+    for spot in room["spots"]:
+        if _panel._bar_place(spot):
+            _check("a tap at the feet of %s is that place" % spot["id"], InteriorRooms.square_at(room, Vector2(spot["x"], spot["y"] - 1)), spot["square"])
     _check("a tap on the table: the nearer chair", InteriorRooms.square_at(room, Vector2(32, 88)), Vector2i(1, 6))
     _check("high on the wall: nothing", InteriorRooms.square_at(room, Vector2(40, 20)), Vector2i(-1, -1))
 
@@ -4202,7 +4207,7 @@ func _test_mender_speech_hold_outlasts_a_redraw() -> void:
     _done()
 
 
-## LLM-781: the Tavern's plan has two places at the bar, facing it, each with
+## LLM-781: the Tavern's plan has three places at the bar, facing it, each with
 ## a serve point on the bar top; the hearth is not one.
 func _test_tavern_bar_places() -> void:
     _tavern_with_guest(0)
@@ -4211,10 +4216,10 @@ func _test_tavern_bar_places() -> void:
     for spot in spots:
         if _panel._bar_place(spot):
             bar.append(spot)
-    _check("two bar places", bar.size(), 2)
+    _check("three bar places", bar.size(), 3)
     for spot in bar:
         _check("a bar place faces the bar, with a serve point", [str(spot["facing"]), spot.has("serve")], ["east", true])
-    _check("the hearth is no bar place", _panel._bar_place(spots[4]), false)
+    _check("the hearth is no bar place", spots.any(func(s): return s["id"] == "hearth" and not _panel._bar_place(s)), true)
     _panel.close()
     _done()
 

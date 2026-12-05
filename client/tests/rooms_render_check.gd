@@ -12,7 +12,7 @@ const TAVERN_ID := "019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9"
 const INN_ID := "019d98af-ac9b-7833-8e03-5a7015bb5b0c"
 # Room -> [station id, outfit row, what they are served, asleep].
 const SCENES := [
-    [TAVERN_ID, [["seat_west", 0, "stew"], ["seat_east", 6, "stew"], ["bar", 1, "bread"], ["bar_north", 2, "ale"]]],
+    [TAVERN_ID, [["seat_west", 0, "stew"], ["seat_east", 6, "stew"], ["bar", 1, "bread"], ["bar_middle", 2, "ale"], ["bar_north", 3, "stew"]]],
     [INN_ID, [["bench_west", 0, "porridge"], ["bench_east", 6, "porridge"], ["rocking_chair", 3, ""]]],
     ["home:home_blue_tiny", [["chair_west", 0, ""], ["chair_east", 6, ""], ["bed_north", 1, "", true], ["bed_south", 6, "", true]]],
     ["home:home_red_small", [["chair_east", 2, ""], ["bed", 6, "", true]]],
