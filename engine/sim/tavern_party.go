@@ -22,32 +22,44 @@ import (
 const (
 	// TavernPartyGuests and TavernPartyLength are what a call with no numbers gets.
 	TavernPartyGuests = 9
-	TavernPartyLength = 90 * time.Minute
+	TavernPartyLength = 2 * time.Hour
 
 	// partyPlayerGrace ends a party no player has been at for this long. It also
 	// gives the players that long to arrive.
 	partyPlayerGrace = 15 * time.Minute
 
-	// partyMomentGap is how often somebody is moved to liven up the room. It must
+	// partyMomentGap is how often somebody is moved to do something. It must
 	// stay under HuddleConversationWindDownDefault: each moment starts the room's
 	// conversation afresh, which is what keeps the wind-down from sending people home.
-	partyMomentGap = 6 * time.Minute
+	partyMomentGap = 3 * time.Minute
 	// partyFirstMoment leaves the guests time to walk there.
 	partyFirstMoment = 4 * time.Minute
 )
 
-// partyMoments are what a guest is moved to do, in turn. Each asks for speech
-// only: a wager or a round of drinks would be a promise no tool keeps. They
-// follow "You feel a strong, insistent pull: " in the prompt.
+// partyMoments are what a guest is moved to do, in turn. Each asks for one act,
+// speech or an order: speech alone must not be a wager or a round of drinks,
+// which no tool would keep. An order is an ordinary sale the keeper is paid for.
+// They follow "You feel a strong, insistent pull: " in the prompt.
 var partyMoments = []string{
 	"tell the whole room a tall tale, the stranger the better, and swear every word of it is true.",
+	partyDrink,
 	"raise your cup to somebody here by name, with a reason that will make the others laugh.",
+	partySupper,
 	"strike up a verse of a song the whole room can stamp to.",
+	partyDrink,
 	"pose the company a riddle and let nobody off until they have guessed at it.",
+	partySupper,
 	"draw out whoever has said the least tonight, and ask them for a story of their own.",
+	partyDrink,
 	"tease a neighbor here, kindly, and loud enough for everyone to enjoy it.",
+	partyDrink,
 	"lower your voice and tell them of the strangest thing ever seen in the woods by night.",
 }
+
+const (
+	partyDrink  = "order a drink from the keeper and drink it here with the company."
+	partySupper = "order something hot to eat from the keeper and eat it here with the company."
+)
 
 const partyOverPull = "the evening has run its course, and home is calling."
 
