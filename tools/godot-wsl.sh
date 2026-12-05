@@ -31,7 +31,8 @@ if [ -z "$VERSION" ]; then
     echo "godot-wsl: no godot_version in infrastructure/group_vars/all.yml" >&2
     exit 2
 fi
-GODOT="/opt/godot-${VERSION}/Godot_v${VERSION}-stable_linux.x86_64"
+# GODOT_WSL_BIN overrides the binary (a different install, or a stub in tests).
+GODOT="${GODOT_WSL_BIN:-/opt/godot-${VERSION}/Godot_v${VERSION}-stable_linux.x86_64}"
 if [ ! -x "$GODOT" ]; then
     cat >&2 <<EOF
 godot-wsl: Godot ${VERSION} is not installed at ${GODOT}
@@ -88,18 +89,29 @@ cache_stale_reason() {
         echo "no import yet in this checkout"
         return 0
     fi
+    # Each declaration must match a cache entry by name AND path: a moved
+    # script keeps its class_name and its file times, but the cache still
+    # points at the old path.
     local classes scan=0
-    classes="$(grep -rhoE '^class_name[[:space:]]+[A-Za-z_][A-Za-z0-9_]*' --include='*.gd' --exclude-dir=.godot client)" || scan=$?
+    classes="$(grep -rHoE '^class_name[[:space:]]+[A-Za-z_][A-Za-z0-9_]*' --include='*.gd' --exclude-dir=.godot client)" || scan=$?
     if [ "$scan" -gt 1 ]; then
         echo "could not scan the scripts for class_name"
         return 0
     fi
-    local line name
+    # The cache lists one entry per class, "class": &"Name" before
+    # "path": "res://...". Reduce it to Name|res://path lines.
+    local cached
+    if ! cached="$(awk -F'"' '/^"class": &"/ { name = $4 } /^"path": "/ { print name "|" $4 }' "$CLASS_CACHE")"; then
+        echo "could not read the class cache"
+        return 0
+    fi
+    local line file name
     while read -r line; do
         [ -n "$line" ] || continue
+        file="${line%%:*}"
         name="${line##*[[:space:]]}"
-        if ! grep -qF "&\"${name}\"" "$CLASS_CACHE"; then
-            echo "class ${name} is not in the class cache"
+        if ! grep -qxF "${name}|res://${file#client/}" <<<"$cached"; then
+            echo "class ${name} (${file}) is not in the class cache"
             return 0
         fi
     done <<<"$classes"
@@ -153,10 +165,14 @@ case "$mode" in
         fi
         if reason="$(cache_stale_reason)"; then
             echo "godot-wsl: importing first (${reason})"
-            if ! run_import >/dev/null 2>&1; then
-                echo "godot-wsl: import failed; run 'godot-wsl.sh import' to see why" >&2
+            new_log
+            if ! run_import >"$log" 2>&1; then
+                cat "$log"
+                rm -f "$log"
+                echo "godot-wsl: import failed" >&2
                 exit 2
             fi
+            rm -f "$log"
         fi
         failed=0
         for name in "$@"; do
