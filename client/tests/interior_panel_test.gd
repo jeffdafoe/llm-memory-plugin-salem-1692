@@ -4430,6 +4430,30 @@ func _test_fiddler_on_the_way() -> void:
     _world.music_by = "keeper"
     guest.set_meta("entering", true)
     _check("someone else walking in", _panel.fiddler_on_the_way(), false)
+    guest.remove_meta("entering")
+    # The engine walks them from a seat to the stage: on the way until they stop.
+    _world.music_by = "guest"
+    var c: Node2D = _world.placed_npcs["guest"]
+    var path := [[int(c.get_meta("room_square")[0]), int(c.get_meta("room_square")[1])]]
+    var stage: Array = []
+    for st in _catalog().rooms[_sid]["stations"]:
+        if (st.get("use", []) as Array).has("fiddle"):
+            stage = st["square"]
+    for x in range(path[0][0] - 1, -1, -1):
+        path.append([x, path[0][1]])
+    for y in range(path[0][1] - 1, int(stage[1]) - 1, -1):
+        path.append([0, y])
+    c.set_meta("room_square", stage)
+    c.set_meta("room_path", path)
+    c.set_meta("room_walk", int(c.get_meta("room_walk", 0)) + 1)
+    _panel.refresh()
+    _check("walking from the seat to the stage", _panel.fiddler_on_the_way(), true)
+    guest = _panel._holder("guest")
+    for i in 200:
+        if not guest.has_meta("walking"):
+            break
+        (guest.get_meta("walking") as Tween).custom_step(0.5)
+    _check("at the stage", [_panel.fiddler_on_the_way(), guest.position.distance_to(guest.get_meta("home")) < 1.0], [false, true])
     _world.music_by = ""
     _world.music_at = ""
     _panel.close()
