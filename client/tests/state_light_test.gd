@@ -62,6 +62,10 @@ func _test_one_light() -> void:
     _world.attach_state_light(post, _lamp(0))
     var lights := _lights(post)
     _check("one light, at its offset", lights.size() == 1 and lights[0].offset == Vector2(5, -7))
+    var lamp := _lamp(0)
+    lamp["light"].erase("pair_offset_x")
+    _world.attach_state_light(post, lamp)
+    _check("one light when the engine sends no pair_offset_x", _lights(post).size() == 1)
     post.free()
     _done()
 
