@@ -994,8 +994,9 @@ func _draw_people(cast: Dictionary) -> void:
                 if not room_route.is_empty():
                     room_route[-1] = home     # at work, not where the square's own spot is
             elif was[id]["route_left"] is Array and not was[id]["route_left"].is_empty() \
-                    and (was[id]["route_left"].back() as Vector2).distance_to(home) <= 0.5:
+                    and (was[id]["route_left"].back() as Vector2).distance_to(home) <= STEP_OVER:
                 room_route = was[id]["route_left"]
+                room_route[-1] = home
             elif (spot.has("do") or bool(was[id]["do"])) and str(_handoff_now.get("keeper", "")) != id                     and (was[id]["position"] as Vector2).distance_to(home) > 0.5                     and (was[id]["position"] as Vector2).distance_to(home) <= STEP_OVER:
                 room_route = [home]
         # A room's keeper on a handoff (out on the floor with a meal, LLM-769)

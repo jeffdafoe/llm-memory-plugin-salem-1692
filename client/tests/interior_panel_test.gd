@@ -3965,11 +3965,26 @@ func _test_room_work() -> void:
     _panel.on_pay_resolved(_sale("keeper", "hand", "porridge", "accepted", 1, false))
     _panel._chores(0.1)
     _check("leaves it for a sale", [keeper.has_meta("walking"), _panel._sprite_of(keeper).animation != &"west_stir"], [true, true])
-    _panel._handoff_now = {}
-    _panel._keeper_back("keeper")
+    _finish_walk(keeper)
+    _check("at the desk with it", keeper.position, Vector2(_panel.room["reach"]["x"], _panel.room["reach"]["y"]))
+    for i in 6:
+        _finish_handoff()
+    _check("the sale is done", _panel._handoff_now.is_empty(), true)
     _finish_walk(keeper)
     _panel._chores(0.1)
     _check("and goes back to it after", [keeper.position, _panel._sprite_of(keeper).animation], [Vector2(103, 79), &"west_stir"])
+
+    # Told to stop on the way to the pot: they walk on to the square, no jump.
+    _world.apply_npc_room_square_change({"id": "keeper", "structure_id": inn, "square": [2, 4], "path": [[6, 4], [5, 4], [4, 4], [3, 4], [2, 4]]})
+    _world.apply_npc_room_square_change({"id": "hand", "structure_id": inn, "square": [6, 4], "path": [[3, 5], [4, 5], [4, 4], [5, 4], [6, 4]], "chore": "pot"})
+    _panel.refresh()
+    var from: Vector2 = _panel._holder("hand").position
+    _world.apply_npc_room_square_change({"id": "hand", "structure_id": inn, "square": [6, 4]})
+    _panel.refresh()
+    hand = _panel._holder("hand")
+    _check("still on the way", [hand.position, hand.has_meta("walking")], [from, true])
+    _finish_walk(hand)
+    _check("to the square's own place", hand.position, Vector2(104, 78))
 
     _world.apply_npc_room_square_change({"id": "hand", "structure_id": inn, "square": [3, 5]})
     _panel.refresh()
