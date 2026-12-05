@@ -73,8 +73,8 @@ func TestIntegration_Assets_LoadAllHappyPath(t *testing.T) {
 		t.Fatalf("seed asset_state lit: %v", err)
 	}
 	if _, err := f.Pool.Exec(ctx, `
-		INSERT INTO asset_state_light (state_id, color, radius, energy, offset_x, offset_y, flicker_amplitude, flicker_period_ms)
-		VALUES ($1, '#ffcc00', 120, 1.5, 1, 2, 0.3, 800)`, litStateID); err != nil {
+		INSERT INTO asset_state_light (state_id, color, radius, energy, offset_x, offset_y, pair_offset_x, flicker_amplitude, flicker_period_ms)
+		VALUES ($1, '#ffcc00', 120, 1.5, 1, 2, 3, 0.3, 800)`, litStateID); err != nil {
 		t.Fatalf("seed asset_state_light: %v", err)
 	}
 	if _, err := f.Pool.Exec(ctx, `
@@ -160,7 +160,7 @@ func TestIntegration_Assets_LoadAllHappyPath(t *testing.T) {
 		t.Fatal("lit state should carry a Light")
 	}
 	if lit.Light.Color != "#ffcc00" || lit.Light.Radius != 120 || lit.Light.Energy != 1.5 ||
-		lit.Light.OffsetX != 1 || lit.Light.OffsetY != 2 ||
+		lit.Light.OffsetX != 1 || lit.Light.OffsetY != 2 || lit.Light.PairOffsetX != 3 ||
 		lit.Light.FlickerAmplitude != 0.3 || lit.Light.FlickerPeriodMs != 800 {
 		t.Errorf("light params: %+v", lit.Light)
 	}

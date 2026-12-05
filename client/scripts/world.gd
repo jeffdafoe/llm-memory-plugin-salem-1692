@@ -2646,10 +2646,12 @@ func _get_light_gradient() -> Texture2D:
     _light_gradient_texture = tex
     return tex
 
-## Attach (or re-attach) a PointLight2D to a container based on its current
-## state's light params. Removes any existing light first. No-op when the
-## state has no light data (most states). Called on object placement and
-## on object_state_changed.
+## Attach (or re-attach) the light of a container's current state. Removes any
+## existing light first. No-op when the state has no light data (most states).
+## Called on object placement and on object_state_changed.
+##
+## A light with a pair_offset_x is two equal lights, that far left and right of
+## its offset: the double lamp post glows as two single lamps (LLM-1210).
 func attach_state_light(container: Node2D, state_info: Dictionary) -> void:
     for child in container.get_children():
         if child is PointLight2D:
@@ -2659,6 +2661,14 @@ func attach_state_light(container: Node2D, state_info: Dictionary) -> void:
     if light_data == null or not (light_data is Dictionary):
         return
 
+    var pair_x: float = light_data.get("pair_offset_x", 0)
+    if pair_x == 0.0:
+        _add_state_light(container, light_data, 0.0)
+        return
+    _add_state_light(container, light_data, -pair_x)
+    _add_state_light(container, light_data, pair_x)
+
+func _add_state_light(container: Node2D, light_data: Dictionary, shift_x: float) -> void:
     var light = PointLight2D.new()
     light.texture = _get_light_gradient()
     var color_str: String = light_data.get("color", "#FFAA55")
@@ -2670,7 +2680,7 @@ func attach_state_light(container: Node2D, state_info: Dictionary) -> void:
     var radius: float = light_data.get("radius", 96)
     light.texture_scale = radius / 128.0
     light.offset = Vector2(
-        light_data.get("offset_x", 0),
+        light_data.get("offset_x", 0) + shift_x,
         light_data.get("offset_y", 0)
     )
     # Optional flicker: sinusoidal-ish tween on energy. Two-leg tween per cycle.
