@@ -12,10 +12,12 @@
 #   wsl bash /mnt/c/<checkout>/tools/godot-wsl.sh tests [name_test.gd ...]
 #   wsl bash /mnt/c/<checkout>/tools/godot-wsl.sh -- <godot args>
 #
-# import  writes the .godot import cache and new .import sidecars. A fresh
-#         checkout needs it before the tests: they load fonts and sounds.
+# import  writes the .godot import cache and new .import sidecars.
 # lint    parses every script in project context (autoloads resolve).
-# tests   every client/tests/*_test.gd, or the ones named.
+# tests   every client/tests/*_test.gd, or the ones named. It imports first
+#         when the cache is stale (a fresh checkout, a new class_name, or a
+#         changed non-script file since the last import); the suites load
+#         fonts and sounds and need the class list.
 # --      raw Godot arguments, run from the checkout root.
 set -uo pipefail
 
@@ -29,7 +31,8 @@ if [ -z "$VERSION" ]; then
     echo "godot-wsl: no godot_version in infrastructure/group_vars/all.yml" >&2
     exit 2
 fi
-GODOT="/opt/godot-${VERSION}/Godot_v${VERSION}-stable_linux.x86_64"
+# GODOT_WSL_BIN overrides the binary (a different install, or a stub in tests).
+GODOT="${GODOT_WSL_BIN:-/opt/godot-${VERSION}/Godot_v${VERSION}-stable_linux.x86_64}"
 if [ ! -x "$GODOT" ]; then
     cat >&2 <<EOF
 godot-wsl: Godot ${VERSION} is not installed at ${GODOT}
@@ -67,12 +70,69 @@ scan_log() {
     return "$scan"
 }
 
+STAMP=client/.godot/godot-wsl-import.stamp
+CLASS_CACHE=client/.godot/global_script_class_cache.cfg
+
+# The stamp marks when this checkout last imported successfully.
+run_import() {
+    run_godot 600 --headless --path client --import || return
+    touch "$STAMP"
+}
+
+# Prints why the import cache is stale and returns 0, or returns 1 when it is
+# current. A --script run never refreshes the cache itself: with a stale class
+# list every suite fails ("Identifier ... not declared") and can hang until its
+# timeout. Edits to existing .gd files need no import, so they do not count.
+# A check that cannot run counts as stale: an extra import only costs time.
+cache_stale_reason() {
+    if [ ! -f "$STAMP" ] || [ ! -f "$CLASS_CACHE" ]; then
+        echo "no import yet in this checkout"
+        return 0
+    fi
+    # Each declaration must match a cache entry by name AND path: a moved
+    # script keeps its class_name and its file times, but the cache still
+    # points at the old path.
+    local classes scan=0
+    classes="$(grep -rHoE '^class_name[[:space:]]+[A-Za-z_][A-Za-z0-9_]*' --include='*.gd' --exclude-dir=.godot client)" || scan=$?
+    if [ "$scan" -gt 1 ]; then
+        echo "could not scan the scripts for class_name"
+        return 0
+    fi
+    # The cache lists one entry per class, "class": &"Name" before
+    # "path": "res://...". Reduce it to Name|res://path lines.
+    local cached
+    if ! cached="$(awk -F'"' '/^"class": &"/ { name = $4 } /^"path": "/ { print name "|" $4 }' "$CLASS_CACHE")"; then
+        echo "could not read the class cache"
+        return 0
+    fi
+    local line file name
+    while read -r line; do
+        [ -n "$line" ] || continue
+        file="${line%%:*}"
+        name="${line##*[[:space:]]}"
+        if ! grep -qxF "${name}|res://${file#client/}" <<<"$cached"; then
+            echo "class ${name} (${file}) is not in the class cache"
+            return 0
+        fi
+    done <<<"$classes"
+    local newer
+    if ! newer="$(find client -path client/.godot -prune -o -type f ! -name '*.gd' -newer "$STAMP" -print -quit)"; then
+        echo "could not check client/ for changed files"
+        return 0
+    fi
+    if [ -n "$newer" ]; then
+        echo "${newer} changed since the last import"
+        return 0
+    fi
+    return 1
+}
+
 mode="${1:-}"
 shift || true
 
 case "$mode" in
     import)
-        run_godot 600 --headless --path client --import
+        run_import
         ;;
     lint)
         # The exit code alone misses parse errors; the error lines are the signal.
@@ -102,6 +162,17 @@ case "$mode" in
                 exit 2
             fi
             set -- "${suites[@]##*/}"
+        fi
+        if reason="$(cache_stale_reason)"; then
+            echo "godot-wsl: importing first (${reason})"
+            new_log
+            if ! run_import >"$log" 2>&1; then
+                cat "$log"
+                rm -f "$log"
+                echo "godot-wsl: import failed" >&2
+                exit 2
+            fi
+            rm -f "$log"
         fi
         failed=0
         for name in "$@"; do
