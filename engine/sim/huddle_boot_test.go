@@ -25,6 +25,7 @@ func TestReformHuddlesOnBoot(t *testing.T) {
 			w, cancel := buildHuddleTestWorld(t)
 			defer cancel()
 			now := time.Now().UTC()
+			boot := now.Add(time.Minute)
 			people := []sim.ActorID{"alice", "bob", "charlie"}
 			var before sim.HuddleID
 			sendT(t, w, sim.Command{Fn: func(world *sim.World) (any, error) {
@@ -36,12 +37,16 @@ func TestReformHuddlesOnBoot(t *testing.T) {
 					}
 					before = res.(sim.JoinHuddleResult).HuddleID
 				}
+				// What was said, and a loop it was in, do not carry over.
+				old := world.Huddles[before]
+				old.RecentUtterances = []sim.Utterance{{Text: "Good evening."}}
+				old.LoopingSince = &now
 				// The restart loses every pending turn.
 				for _, id := range people {
 					world.Actors[id].Warrants = nil
 				}
 				tc.change(world.Actors["charlie"])
-				sim.ReformHuddlesOnBoot(world, now.Add(time.Minute))
+				sim.ReformHuddlesOnBoot(world, boot)
 				return nil, nil
 			}})
 
@@ -66,14 +71,23 @@ func TestReformHuddlesOnBoot(t *testing.T) {
 			if _, member := snap.Huddles[id].Members["charlie"]; member != tc.in {
 				t.Errorf("charlie in the huddle's members = %v, want %v", member, tc.in)
 			}
+			h := snap.Huddles[id]
+			if len(h.RecentUtterances) != 0 || h.LoopingSince != nil || !h.LastActivityAt.Equal(boot) || !h.ConversationSince.Equal(boot) {
+				t.Errorf("new huddle = %+v, want an empty one that began at boot", h)
+			}
+			// Buying and selling need the huddle on the Tavern's scene.
 			onScene := false
 			for _, s := range snap.Scenes {
-				if _, ok := s.Huddles[id]; ok {
-					onScene = true
+				if s.Bound.StructureID == nil || *s.Bound.StructureID != "tavern" {
+					continue
+				}
+				_, onScene = s.Huddles[id]
+				if _, old := s.Huddles[before]; old {
+					t.Error("the old huddle is still on the Tavern's scene")
 				}
 			}
 			if !onScene {
-				t.Error("the new huddle is on no scene; buying and selling there would be refused")
+				t.Error("the new huddle is not on the Tavern's scene")
 			}
 			for _, p := range people {
 				for _, k := range []sim.WarrantKind{sim.WarrantKindHuddleJoined, sim.WarrantKindHuddlePeerJoined} {
