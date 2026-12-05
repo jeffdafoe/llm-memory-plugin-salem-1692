@@ -34,6 +34,15 @@
                 {"id": "near_3", "kind": "seat", "square": [7, 6], "at": [113, 105], "facing": "north", "pose": "seat", "serve": [113, 89]},
                 {"id": "near_4", "kind": "seat", "square": [8, 6], "at": [137, 105], "facing": "north", "pose": "seat", "serve": [137, 89]},
                 {"id": "stage", "kind": "stand", "square": [0, 4], "at": [12, 69], "facing": "south", "use": ["fiddle"]}
+            ],
+            "chores": [
+                {"id": "bar", "do": "wipe", "who": ["keeper"], "square": [17, 5], "at": [268, 90], "facing": "south"},
+                {"id": "pot", "do": "stir", "who": ["keeper", "hand"], "square": [13, 4], "at": [227, 70], "facing": "west"},
+                {"id": "long_table", "do": "wipe", "who": ["hand"], "square": [9, 5], "at": [151, 92], "facing": "west"},
+                {"id": "round_table", "do": "wipe", "who": ["hand"], "square": [10, 5], "at": [174, 93], "facing": "east"},
+                {"id": "sweep_hearth", "do": "sweep", "who": ["hand"], "square": [11, 4], "at": [180, 76], "facing": "west"},
+                {"id": "sweep_tables", "do": "sweep", "who": ["hand"], "square": [10, 6], "facing": "south"},
+                {"id": "sweep_stage", "do": "sweep", "who": ["hand"], "square": [1, 6], "facing": "south"}
             ]
         },
         {
@@ -58,6 +67,13 @@
                 {"id": "desk", "kind": "stand", "square": [3, 6], "at": [48, 100], "facing": "north"},
                 {"id": "fire", "kind": "stand", "square": [7, 4], "at": [112, 70], "facing": "north", "use": ["stoke"]},
                 {"id": "stair_foot", "kind": "stand", "square": [0, 5], "at": [12, 80], "facing": "east", "leads": "hall", "tap": [0, 0, 44, 70]}
+            ],
+            "chores": [
+                {"id": "desk", "do": "wipe", "who": ["keeper"], "square": [2, 4], "facing": "south"},
+                {"id": "pot", "do": "stir", "who": ["keeper", "hand"], "square": [6, 4], "at": [103, 79], "facing": "west"},
+                {"id": "table", "do": "wipe", "who": ["hand"], "square": [4, 5], "at": [69, 95], "facing": "east"},
+                {"id": "sweep_desk", "do": "sweep", "who": ["hand"], "square": [3, 5], "facing": "west"},
+                {"id": "sweep_floor", "do": "sweep", "who": ["hand"], "square": [4, 5], "facing": "west"}
             ]
         },
         {

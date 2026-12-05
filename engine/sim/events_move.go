@@ -293,6 +293,8 @@ type ActorRoomSquareChanged struct {
 	// Path is the way walked to Square, both ends included, when they walked
 	// there (a player's tap); nil for a square given or taken in place.
 	Path []roomlayout.Square
+	// Chore is the work they are at there (LLM-1208; Actor.RoomChore), "" for none.
+	Chore string
 }
 
 func (ActorRoomSquareChanged) isSimEvent() {}

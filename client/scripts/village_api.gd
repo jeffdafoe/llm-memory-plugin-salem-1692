@@ -188,6 +188,8 @@ func normalize_agent(dto: Dictionary) -> Dictionary:
         # room_square meta from it — dropped here, every room window read
         # everyone as unplaced until their next inside change.
         "room_square": dto.get("room_square", null),
+        # The work they are seen at there (LLM-1208).
+        "room_chore": str(dto.get("room_chore", "")),
         # The room of it they are in, "" for the common room (LLM-801).
         "room": str(dto.get("room", "")),
         # What they are in the middle of (LLM-1201): the rest of a walk and a

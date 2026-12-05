@@ -779,6 +779,109 @@ def chop_north(who):
                                   (1, (12, 36), (4, 34), 130), (0, (12, 28), (2, 31), 130)])
 
 
+# ---- housework ------------------------------------------------------------------
+
+def broom(f, top, foot):
+    """A besom: a stick from top down to a bundle of birch twigs, spread at foot."""
+    meta(f)["tool"] = foot
+    d = math.hypot(foot[0] - top[0], foot[1] - top[1])
+    ux, uy = (foot[0] - top[0]) / d, (foot[1] - top[1]) / d
+    neck = (foot[0] - ux * 12, foot[1] - uy * 12)
+    stick(f, top, neck)
+    poly(f, [(neck[0] - 2, neck[1]), (neck[0] + 2, neck[1]), (foot[0] + 5, foot[1]), (foot[0] + 1, foot[1] + 2), (foot[0] - 5, foot[1])], "wood")
+    for k in (-3, 0, 3):                                     # twigs, and the withy round them
+        for t in range(3, 12):
+            f[(round(neck[0] + ux * t + k * t / 12), round(neck[1] + uy * t))] = Tool("U" if t % 3 else "T")
+    for x in range(-2, 4):
+        f[(round(neck[0]) + x, round(neck[1]) + 2)] = Tool("T")
+
+
+def _held(f, x, y, rows_):
+    """A held thing's pixels, its top left at (x, y)."""
+    for i, r in enumerate(rows_):
+        for k, ch in enumerate(r):
+            if ch != ".":
+                f[(x + k, y + i)] = Tool(ch)
+
+
+def rag(f, at):
+    """A linen cloth under the hand at `at`."""
+    _held(f, round(at[0]) - 5, round(at[1]),
+          ("..1111111...", ".144444441..", "14443444431.", "144444434431", ".1334443331.", "..11111111.."))
+
+
+def ladle(f, a, b):
+    """A long ladle from its handle's end a to its bowl, whose middle is b."""
+    meta(f)["tool"] = b
+    stick(f, a, b)
+    _held(f, round(b[0]) - 3, round(b[1]) - 2, (".MMMMM.", "MQQPPNM", "MQPPNNM", ".MNNNM.", "..MMM.."))
+
+
+def sweep_east(who):
+    out = []
+    #                top      foot      lean
+    for top, foot, lean, ms in (((13, 22), (29, 61), 0, 220), ((17, 22), (38, 61), 2, 90), ((20, 23), (46, 60), 4, 240),
+                                ((18, 21), (40, 56), 2, 130), ((14, 20), (31, 56), 0, 130)):
+        f = {}
+        legs(f, who, "east", 0)
+        (sx, sy), (fx, fy) = SHOULDER[(who, "east")]
+        upper(f, who, "east", 0, lean)
+
+        def on(t):
+            return (top[0] + (foot[0] - top[0]) * t, top[1] + (foot[1] - top[1]) * t)
+        arm(f, who, (fx + lean, fy), on(0.45), -1, far=True)
+        broom(f, top, foot)
+        arm(f, who, (sx + lean, sy), on(0.2), -1)
+        out.append((f, ms))
+    return out
+
+
+def sweep_south(who):
+    out = []
+    for sway, top, foot, ms in ((-1, (20, 27), (-1, 60), 220), (0, (17, 27), (12, 64), 90), (1, (12, 27), (31, 61), 240),
+                                (0, (15, 26), (18, 60), 130), (-1, (18, 26), (5, 57), 130)):
+        f = {}
+        legs(f, who, "south", 0)
+        upper(f, who, "south", 0, sway)
+        (lx, ly), (rx, ry) = SHOULDER[(who, "south")]
+
+        def on(t):
+            return (top[0] + (foot[0] - top[0]) * t, top[1] + (foot[1] - top[1]) * t)
+        broom(f, top, foot)
+        low, high = on(0.42), on(0.16)
+        a, b = (low, high) if foot[0] < 15 else (high, low)
+        arm(f, who, (rx + sway, ry), b, el=(29, 33), dark=True)
+        arm(f, who, (lx + sway, ly), a, el=(2, 33))
+        out.append((f, ms))
+    return out
+
+
+def wipe_east(who):
+    at = [(35, 37), (31, 39), (26, 40), (31, 39)]
+    return _side(who, [(0, 4, at[0], None, (29, 40), 200), (0, 3, at[1], None, (28, 40), 110),
+                       (0, 1, at[2], None, (26, 40), 200), (0, 3, at[3], None, (28, 40), 110)], lambda f, i, hand: rag(f, hand))
+
+
+def wipe_south(who):
+    out = []
+    for lean, hand, el, ms in ((-1, (5, 41), (1, 34), 200), (0, (11, 42), (2, 35), 110), (1, (17, 41), (4, 36), 200), (0, (11, 40), (2, 35), 110)):
+        f = {}
+        legs(f, who, "south", 0)
+        upper(f, who, "south", 1, lean)
+        (lx, ly), (rx, ry) = SHOULDER[(who, "south")]
+        arm(f, who, (rx + lean, ry + 1), (26, 40), el=(30, 33), dark=True)
+        rag(f, hand)
+        arm(f, who, (lx + lean, ly + 1), hand, el=el)
+        out.append((f, ms))
+    return out
+
+
+def stir_east(who):
+    #        hand      ladle's cup
+    at = [((30, 23), (44, 35)), ((33, 23), (48, 34)), ((32, 25), (47, 36)), ((29, 25), (43, 36))]
+    return _side(who, [(0, 4, h, None, (25, 38), 190) for h, _ in at], lambda f, i, hand: ladle(f, (hand[0] - 3, hand[1] - 3), at[i][1]))
+
+
 # ---- drinking from a mug --------------------------------------------------------
 
 def _mug_at(f, segs_, dx, dy):

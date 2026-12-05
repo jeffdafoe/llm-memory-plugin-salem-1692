@@ -3159,6 +3159,7 @@ func snapshotActor(a *Actor, atTick uint64, degeneracyEnabled bool) *ActorSnapsh
 		InsideStructureID:          a.InsideStructureID,
 		InsideRoomID:               a.InsideRoomID,
 		RoomSquare:                 copyRoomSquare(a.RoomSquare),
+		RoomChore:                  a.RoomChore,
 		Pos:                        a.Pos,
 		CurrentHuddleID:            a.CurrentHuddleID,
 		GatherTargetObjectID:       a.GatherTargetObjectID,
