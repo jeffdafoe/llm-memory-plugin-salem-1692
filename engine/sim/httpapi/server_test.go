@@ -983,6 +983,55 @@ func TestObjectsFromSnapshot_Condition(t *testing.T) {
 	}
 }
 
+// LLM-1224: a client that connects late draws a burning hearth's smoke: a lit
+// hearth carries its burn-out time; a cold hearth and a non-hearth omit it.
+func TestObjectsFromSnapshot_HearthLitUntil(t *testing.T) {
+	now := time.Date(2026, 12, 5, 20, 0, 0, 0, time.UTC)
+	snap := &sim.Snapshot{
+		PublishedAt: now,
+		VillageObjects: map[sim.VillageObjectID]*sim.VillageObject{
+			"burning": {ID: "burning", Tags: []string{sim.TagHearth}, HearthLitUntil: now.Add(2 * time.Hour)},
+			"out":     {ID: "out", Tags: []string{sim.TagHearth}, HearthLitUntil: now.Add(-time.Minute)},
+			"cold":    {ID: "cold", Tags: []string{sim.TagHearth}},
+			"lamp":    {ID: "lamp", HearthLitUntil: now.Add(time.Hour)},
+		},
+	}
+	want := map[string]string{"burning": "2026-12-05T22:00:00Z", "out": "", "cold": "", "lamp": ""}
+	for _, o := range objectsFromSnapshot(snap, nil) {
+		if o.HearthLitUntil != want[o.ID] {
+			t.Errorf("%s hearth_lit_until = %q, want %q", o.ID, o.HearthLitUntil, want[o.ID])
+		}
+		b, err := json.Marshal(o)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		if has := strings.Contains(string(b), `"hearth_lit_until"`); has != (want[o.ID] != "") {
+			t.Errorf("%s json carries hearth_lit_until = %v, want %v", o.ID, has, want[o.ID] != "")
+		}
+	}
+}
+
+// LLM-1224: a stoke sends the new burn-out time to every client.
+func TestTranslateEvent_HearthChanged(t *testing.T) {
+	at := time.Date(2026, 12, 5, 20, 0, 0, 0, time.UTC)
+	frame, ok := TranslateEvent(&sim.HearthChanged{ObjectID: "tavern", LitUntil: at.Add(3 * time.Hour), At: at})
+	if !ok || frame.Type != "object_hearth_changed" {
+		t.Fatalf("frame = %+v (sent %v), want object_hearth_changed", frame, ok)
+	}
+	b, err := json.Marshal(frame.Data)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if got := string(b); got != `{"id":"tavern","lit_until":"2026-12-05T23:00:00Z","at":"2026-12-05T20:00:00Z"}` {
+		t.Errorf("payload = %s", got)
+	}
+	// A fire already out (an omen can gutter it at once) omits lit_until.
+	frame, _ = TranslateEvent(&sim.HearthChanged{ObjectID: "tavern", LitUntil: at, At: at})
+	if b, _ = json.Marshal(frame.Data); string(b) != `{"id":"tavern","at":"2026-12-05T20:00:00Z"}` {
+		t.Errorf("out payload = %s", b)
+	}
+}
+
 func TestTranslateEvent_BusinessConditionChanged(t *testing.T) {
 	frame, ok := TranslateEvent(&sim.BusinessConditionChanged{ObjectID: "stall", Condition: sim.BusinessWorn})
 	if !ok || frame.Type != "object_condition_changed" {

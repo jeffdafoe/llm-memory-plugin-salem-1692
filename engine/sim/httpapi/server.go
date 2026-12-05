@@ -952,6 +952,9 @@ func objectsFromSnapshot(s *sim.Snapshot, assets map[sim.AssetID]*sim.Asset) []O
 		}
 		dto.HasNote = sim.StructureHasUnreadNote(s.DoorNotes, sim.StructureID(id))
 		dto.Condition = sim.BusinessCondition(o, s.StallWearRepairThreshold, s.StallWearDegradeThreshold)
+		if sim.IsHearth(o) {
+			dto.HearthLitUntil = lanternLitUntilWire(o.HearthLitUntil, s.PublishedAt)
+		}
 		// Refresh policies for the editor panel (no standalone GET in v2).
 		// refreshRowsToWire returns a non-nil empty slice for no refreshes,
 		// which `omitempty` then drops from the wire.

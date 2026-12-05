@@ -42,6 +42,19 @@ const (
 	DefaultStokeDurationSeconds     = 30
 )
 
+// HearthChanged is emitted when a hearth's fire is stoked (LLM-1224), with the
+// time it now burns until. Burning down on the clock emits nothing: a client
+// that draws the fire (the Tavern's chimney smoke) compares the time itself, as
+// it does a lantern's (LanternChanged).
+type HearthChanged struct {
+	EventBase
+	ObjectID VillageObjectID
+	LitUntil time.Time
+	At       time.Time
+}
+
+func (HearthChanged) isSimEvent() {}
+
 // IsHearth reports whether obj is a hearth-bearing structure object — the
 // scope gate for all fire state, the stoke tool, and the hearth cues.
 // Nil-safe. Unlike IsWearableStall it does NOT require an owner: an ownerless

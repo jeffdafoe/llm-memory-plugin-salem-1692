@@ -834,6 +834,9 @@ func applyCompletedSourceActivity(w *World, actorID ActorID, actor *Actor, act *
 				hearth.HearthLitUntil = gutter
 			}
 		}
+		// LLM-1224: clients draw a lit hearth (chimney smoke); tell them how
+		// long this one now burns, after any omen has cut it short.
+		w.emit(&HearthChanged{ObjectID: hearth.ID, LitUntil: hearth.HearthLitUntil, At: now})
 		w.emit(&SourceActivityCompleted{
 			ActorID:    actorID,
 			ObjectID:   act.ObjectID,

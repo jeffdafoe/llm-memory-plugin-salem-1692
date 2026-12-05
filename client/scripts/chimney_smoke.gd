@@ -1,10 +1,19 @@
 extends Node2D
-## Smoke from a smithy's chimney on the map (LLM-1198): dark puffs leave the flue
-## while the forge is lit, swell, drift off on the wind and thin out. The node
-## stays while the last of them fade.
+## Smoke from a chimney on the map: dark puffs leave a smithy's flue while the
+## forge is lit (LLM-1198), paler wood smoke the Tavern's while its hearth burns
+## (LLM-1224). Puffs swell, drift off on the wind and thin out. The node stays
+## while the last of them fade.
 
-## The flue, from the stall's anchor, world px (tools/tree-art/stalls.py chimney).
+## The smithy's flue, from the stall's anchor, world px (tools/tree-art/stalls.py chimney).
 const FLUE := Vector2(-16, -174)
+## Buildings whose chimney smokes while their hearth burns: asset id -> the
+## flue from the anchor, world px (tools/tree-art/tavern.py flue_offset).
+const HEARTH_FLUES := {
+    "c0931ece-b4ae-4e51-9ba8-a095b7687300": Vector2(27, -261),     # the Tavern (LLM-1224)
+}
+## Wood smoke off a hearth: paler and thinner than the forge's coal smoke.
+const WOOD_SMOKE := Color(0.52, 0.5, 0.48, 0.6)
+const WOOD_THIN := Color(0.78, 0.77, 0.75, 0.0)
 const LIFE := 7.0
 const EVERY := 0.42
 const RISE := 17.0
@@ -19,6 +28,15 @@ const THIN := Color(0.34, 0.33, 0.33, 0.0)
 
 ## Whether the fire is burning.
 var lit := true
+## Where the puffs leave, and their colour new and fading.
+var flue := FLUE
+var soot := SOOT
+var thin := THIN
+## A hearth's fire goes out on the clock, with no word from the engine: the
+## engine time it burns out (0: no end) and the engine clock to read it on
+## (world.engine_now_unix, which is 0 until the first world read).
+var out_at := 0.0
+var clock := Callable()
 
 ## Puffs by radius, in two shapes each, made once.
 static var _shapes: Dictionary = {}
@@ -27,7 +45,16 @@ var _next := 0.0
 var _clock := 0.0
 
 
+## The flue of a building whose chimney smokes while its hearth burns, or null.
+static func hearth_flue(asset_id: String):
+    return HEARTH_FLUES.get(asset_id, null)
+
+
 func _process(delta: float) -> void:
+    if lit and out_at > 0.0 and clock.is_valid():
+        var now: float = clock.call()
+        if now > 0.0 and now >= out_at:
+            lit = false
     _next -= delta
     if lit and _next <= 0.0:
         _next = EVERY * randf_range(0.6, 1.5)
@@ -56,9 +83,9 @@ func _draw() -> void:
         var age: float = puff["age"]
         var at := Vector2(puff["x"] + sin(puff["sway"] + age * 1.3) * 4.0 * t, -RISE * age * (1.0 - 0.25 * t))
         var r := int(round(lerpf(SMALLEST, LARGEST, sqrt(t))))
-        var color := SOOT.lerp(THIN, t)
-        color.a = SOOT.a * minf(1.0, age / 0.3) * pow(1.0 - t, 1.2)
-        draw_texture(_puff(r, puff["shape"]), (FLUE + at).round() - Vector2(r + 1, r + 1), color)
+        var color := soot.lerp(thin, t)
+        color.a = soot.a * minf(1.0, age / 0.3) * pow(1.0 - t, 1.2)
+        draw_texture(_puff(r, puff["shape"]), (flue + at).round() - Vector2(r + 1, r + 1), color)
 
 
 ## A lumpy round puff of radius r, lighter up and to the left, as the village is lit.

@@ -247,6 +247,8 @@ func _handle_message(data: String) -> void:
             _on_object_state_changed(event_data)
         "object_condition_changed":
             _on_object_condition_changed(event_data)
+        "object_hearth_changed":
+            _on_object_hearth_changed(event_data)
         "terrain_updated":
             _on_terrain_updated(event_data)
         "world_phase_changed":
@@ -720,6 +722,17 @@ func _on_object_condition_changed(data: Dictionary) -> void:
         return
     node.set_meta("condition", str(data.get("condition", "")))
     _redraw_object(node)
+
+## A hearth was stoked (LLM-1224): it burns until lit_until (absent: out). The
+## Tavern's chimney smokes while it does.
+func _on_object_hearth_changed(data: Dictionary) -> void:
+    if world == null:
+        return
+    var node = world.placed_objects.get(data.get("id", ""), null)
+    if node == null or not is_instance_valid(node):
+        return
+    node.set_meta("hearth_lit_until", world._iso_to_unix(str(data.get("lit_until", ""))))
+    world.sync_hearth_smoke(node)
 
 ## Draw a placed object's sprite again, from its state and condition metas. A
 ## stall whose keeper is on the way out stays open until they are.
