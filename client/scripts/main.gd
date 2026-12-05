@@ -121,6 +121,10 @@ var _pc_move_inside_http: HTTPRequest = null
 ## resolvable. The label is purely for display — empty just renders
 ## "Sleeping — wake HH:MM" without the location.
 var _pc_sleep_structure_label: String = ""
+## The wake time the sleep screen shows; "" when it is down.
+var _pc_sleeping_until := ""
+## A sleep frame came after the last /pc/me request was sent: it is the newer.
+var _pc_sleep_frame := false
 
 ## Period-flavor dream snippets pushed into the village ticker while
 ## the local PC is sleeping. ZBBS-WORK-204 Stage B picks a static
@@ -418,6 +422,11 @@ func _on_ws_reconnected() -> void:
     world._load_world_phase()
     if Catalog.loaded:
         world.load_objects()
+    # Connecting answered the candle, if one was up: the engine counts it as
+    # activity, and a restarted engine has no candle to say so (LLM-1201).
+    _on_pc_idle_prompt_cleared(_pc_actor_id)
+    # Asleep or awake by now: /pc/me says which.
+    _bootstrap_pc_refetch()
 
 func _flush_unsaved_terrain_or_reload() -> void:
     var pending = world.get_unsaved_terrain()
@@ -1224,6 +1233,7 @@ func _bootstrap_pc() -> void:
         add_child(_pc_http_me)
         _pc_http_me.request_completed.connect(_on_pc_me_completed)
     var headers := Auth.auth_headers()
+    _pc_sleep_frame = false
     var err := _pc_http_me.request(Auth.api_base + "/api/village/pc/me",
         headers, HTTPClient.METHOD_POST, "")
     if err != OK:
@@ -1254,6 +1264,7 @@ func _on_pc_me_completed(result: int, code: int, _headers: PackedStringArray, bo
         actor_tooltip.pc_actor_id = _pc_actor_id
     if world != null:
         world.pc_actor_id = _pc_actor_id
+    _sync_sleep(str(data.get("sleeping_until", "")))
     # A character already inside at login opens its room (LLM-750).
     _sync_interior()
     # Slide camera to the PC's actual position on the first /pc/me that
@@ -1304,6 +1315,7 @@ func _bootstrap_pc_refetch() -> void:
         _bootstrap_pc()
         return
     var headers := Auth.auth_headers()
+    _pc_sleep_frame = false
     var err := _pc_http_me.request(Auth.api_base + "/api/village/pc/me",
         headers, HTTPClient.METHOD_POST, "")
     if err != OK:
@@ -2288,6 +2300,8 @@ func _on_world_ready_watchdog() -> void:
 func _on_pc_sleep_started(actor_id: String, wake_at_iso: String) -> void:
     if _pc_actor_id == "" or actor_id != _pc_actor_id:
         return
+    _pc_sleeping_until = wake_at_iso
+    _pc_sleep_frame = true
     if familiar_quack != null:
         familiar_quack.pc_slept()
     _pc_sleep_structure_label = _resolve_local_pc_structure_label()
@@ -2325,6 +2339,8 @@ func _on_pc_sleep_ended(actor_id: String, _reason: String) -> void:
         return
     if tavern_music != null:
         tavern_music.asleep = false
+    _pc_sleeping_until = ""
+    _pc_sleep_frame = true
     if sleep_fade != null and sleep_fade.has_method("fade_to_awake"):
         sleep_fade.fade_to_awake()
     if interior_panel_layer != null:
@@ -2334,6 +2350,17 @@ func _on_pc_sleep_ended(actor_id: String, _reason: String) -> void:
     if _dream_snippet_timer != null:
         _dream_snippet_timer.stop()
     _pc_sleep_structure_label = ""
+
+
+## The PC's sleep as /pc/me has it: the wake time, "" when awake (LLM-1201). A
+## client that connects during the sleep, or after it ended, missed the frame.
+func _sync_sleep(sleeping_until: String) -> void:
+    if _pc_sleep_frame or sleeping_until == _pc_sleeping_until:
+        return
+    if sleeping_until != "":
+        _on_pc_sleep_started(_pc_actor_id, sleeping_until)
+    else:
+        _on_pc_sleep_ended(_pc_actor_id, "resync")
 
 
 ## Top bar's Wake-up button → POST /api/village/pc/wake. Engine

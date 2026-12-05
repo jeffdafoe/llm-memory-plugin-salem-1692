@@ -280,3 +280,21 @@ func TestMovePCInRoomWithNoSquareStartsAtTheDoor(t *testing.T) {
 		t.Errorf("path = %v, want it to start at the door", path)
 	}
 }
+
+// LLM-1204: the Tavern's far bar place is reached only past the middle one,
+// so a guest standing there must not block it.
+func TestMovePCInRoomPastAGuestAtTheBar(t *testing.T) {
+	pc := outdoors("jeff", KindPC)
+	guest := outdoors("silas", KindNPCStateful)
+	w, _ := squareWorld(pc, guest)
+	setActorInsideStructure(w, pc, squareTavern)
+	setActorInsideStructure(w, guest, squareTavern)
+	middle, far := roomlayout.Square{X: 4, Y: 4}, roomlayout.Square{X: 4, Y: 3}
+	guest.RoomSquare = &middle
+	if _, err := MovePCInRoom(pc.ID, far).Fn(w); err != nil {
+		t.Fatalf("walk past the middle place: %v", err)
+	}
+	if *pc.RoomSquare != far || *guest.RoomSquare != (roomlayout.Square{X: 4, Y: 4}) {
+		t.Errorf("player on %v, guest on %v: want [4 3] and [4 4]", *pc.RoomSquare, *guest.RoomSquare)
+	}
+}

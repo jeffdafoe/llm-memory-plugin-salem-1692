@@ -280,6 +280,11 @@ type AgentDTO struct {
 	// npc_appearance_changed.
 	WorkClothes string `json:"work_clothes,omitempty"`
 	ClothesWear int    `json:"clothes_wear,omitempty"`
+
+	// Walk and Meal are what the actor is in the middle of (LLM-1201), for a
+	// client that missed npc_walking or npc_meal_started. Omitted otherwise.
+	Walk *walkWireDTO `json:"walk,omitempty"`
+	Meal *mealDTO     `json:"meal,omitempty"`
 }
 
 // LivestockDTO is what a milking animal gives and what she is fed.

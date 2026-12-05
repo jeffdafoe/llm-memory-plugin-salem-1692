@@ -7,7 +7,7 @@
                 "########",
                 "########",
                 "########",
-                ".#######",
+                ".###.###",
                 ".....###",
                 ".###.kk.",
                 "..#..###"
@@ -18,8 +18,9 @@
             "stations": [
                 {"id": "seat_west", "kind": "seat", "square": [1, 6], "at": [16, 98], "facing": "east", "pose": "seat", "serve": [27, 89]},
                 {"id": "seat_east", "kind": "seat", "square": [3, 6], "at": [56, 98], "facing": "west", "pose": "seat", "serve": [45, 89]},
+                {"id": "bar_north", "kind": "stand", "square": [4, 3], "at": [76, 68], "facing": "east", "serve": [90, 60], "use": ["drink"]},
+                {"id": "bar_middle", "kind": "stand", "square": [4, 4], "at": [76, 84], "facing": "east", "serve": [90, 76], "use": ["drink"]},
                 {"id": "bar", "kind": "stand", "square": [4, 5], "at": [76, 100], "facing": "east", "serve": [90, 92], "use": ["drink"]},
-                {"id": "bar_north", "kind": "stand", "square": [4, 4], "at": [76, 78], "facing": "east", "serve": [90, 78], "use": ["drink"]},
                 {"id": "hearth", "kind": "stand", "square": [3, 4], "at": [62, 68], "facing": "west", "use": ["stoke"]},
                 {"id": "stair_foot", "kind": "stand", "square": [0, 4], "at": [13, 68], "facing": "north", "leads": "hall", "tap": [0, 0, 28, 66]}
             ]

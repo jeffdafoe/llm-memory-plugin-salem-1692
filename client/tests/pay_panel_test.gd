@@ -27,6 +27,7 @@ const TESTS := [
     "_test_pages_build",
     "_test_seller_gone_hides_cards",
     "_test_counter_stays_gone_when_seller_returns",
+    "_test_missed_counter_comes_with_the_quotes",
     "_test_offer_page_follows_the_roster",
     "_test_reopen_during_pay_keeps_the_new_box",
     "_test_unclear_answer_keeps_the_box_open",
@@ -459,6 +460,32 @@ func _test_counter_stays_gone_when_seller_returns() -> void:
     _check("no card once he leaves", p.visible_counters().size(), 0)
     p.host.huddle_members = everyone
     _check("still none when he comes back", p.visible_counters().size(), 0)
+    _free(p)
+    _done()
+
+
+## LLM-1201: a counter whose pay_countered frame was missed.
+func _test_missed_counter_comes_with_the_quotes() -> void:
+    var p := _panel([])
+    var body := JSON.stringify({"quotes": [], "counters": [{"ledger_id": 60, "seller": "John Ellis", "item": "ale",
+        "qty": 1, "amount": 3, "original": 2, "consume_now": true, "age_seconds": 90}]}).to_utf8_buffer()
+    p._on_quotes_response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), body)
+    _check("its card shows", p.visible_counters().size(), 1)
+    var reply: Dictionary = p.counter_body(p.counters[60])
+    _check("and answers it", [reply["seller"], reply["amount"], reply["in_response_to"]], ["John Ellis", 3, 60])
+    p._on_counter_dismiss(60)
+    p._on_quotes_response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), body)
+    _check("dismissed: listed again, not shown", p.visible_counters().size(), 0)
+    var none := JSON.stringify({"quotes": []}).to_utf8_buffer()
+    var counter := {"ledger_id": 61, "buyer_id": "pc-1", "seller_id": "npc-j", "seller_name": "John Ellis",
+        "item": "ale", "qty": 1, "original_amount": 2, "counter_amount": 3}
+    p.note_countered(counter)
+    p._quotes_asked_ms = 0
+    p._on_quotes_response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), none)
+    _check("made since the list was asked for: stays", p.visible_counters().size(), 1)
+    p._quotes_asked_ms = Time.get_ticks_msec() + 1
+    p._on_quotes_response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), none)
+    _check("the engine no longer has it: the card goes", p.visible_counters().size(), 0)
     _free(p)
     _done()
 

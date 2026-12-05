@@ -125,6 +125,10 @@ func TestPayWithItem_Bundle_TakeHome_GrantsEachLine(t *testing.T) {
 	if len(events.Resolved) != 1 || len(events.Resolved[0].Lines) != 2 {
 		t.Errorf("resolved event lines = %v, want one event with 2 lines", events.Resolved)
 	}
+	// LLM-1206: and names it for the talk log.
+	if len(events.Resolved) == 1 && events.Resolved[0].Goods != "2 blueberries and 2 raspberries" {
+		t.Errorf("resolved Goods = %q, want %q", events.Resolved[0].Goods, "2 blueberries and 2 raspberries")
+	}
 	// LLM-1117: Charged is the coin that moved — the action log, the coin tally
 	// and the seller's "bought … for N coins" line all read it.
 	if len(events.Resolved) == 1 && events.Resolved[0].Charged != 8 {
