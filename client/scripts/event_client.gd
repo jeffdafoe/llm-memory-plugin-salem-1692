@@ -371,6 +371,10 @@ func _handle_message(data: String) -> void:
         "night_color_changed":
             if world != null:
                 world.apply_night_color(event_data)
+        "music_changed":
+            # The fiddle in the Tavern started or stopped (LLM-1205).
+            if world != null:
+                world.music_at = str(event_data.get("music_at", ""))
         "snow_tier_changed":
             # The snow lying on the village changed tier (LLM-850).
             if world != null:

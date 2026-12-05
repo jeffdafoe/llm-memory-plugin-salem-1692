@@ -39,6 +39,7 @@ var frameResync = map[string]string{
 	"asset_visible_when_inside_updated": "assets.visible_when_inside",
 	"damage_news_changed":               "world.damaged",
 	"door_note_changed":                 "objects.has_note",
+	"music_changed":                     "world.music_at",
 	"night_color_changed":               "world.night_color",
 	"noticeboard_content_changed":       "objects.content_text",
 	"npc_agent_changed":                 "agents.llm_memory_agent",

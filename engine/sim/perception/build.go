@@ -1604,6 +1604,7 @@ func buildSurroundings(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnap
 		Weather:           snap.Environment.Weather,
 		LocalMinuteOfDay:  snap.LocalMinuteOfDay,
 		OnRound:           actorOnRound(a),
+		PlayingFiddle:     snap.Music.ActorID != "" && snap.Music.ActorID == actorID,
 	}
 	// The village month, so a winter storm reads as snow (LLM-850), with the
 	// operator month override applied (LLM-889). A snapshot with no village
@@ -1727,7 +1728,7 @@ func buildSurroundings(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnap
 // map. Shared by the huddle roster and the co-presence line (ZBBS-WORK-407) so
 // both render with identical name-vs-descriptor gating.
 func resolveCoPresentMember(snap *sim.Snapshot, subjectID sim.ActorID, subj *sim.ActorSnapshot, memberID sim.ActorID) HuddleMember {
-	m := HuddleMember{ID: memberID}
+	m := HuddleMember{ID: memberID, PlayingFiddle: snap.Music.ActorID != "" && snap.Music.ActorID == memberID}
 	if peer := snap.Actors[memberID]; peer != nil {
 		m.DisplayName = peer.DisplayName
 		m.Role = peer.Role

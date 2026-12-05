@@ -26,3 +26,9 @@ Freesound (freesound.org), CC0, cut from the HQ previews with ffmpeg:
   fart_1.ogg        — 840755 "Fart #005" by bassimat. Silence trimmed both ends, mono (LLM-806).
   fart_2.ogg        — 777448 "WAV Fart Vegan 086" by frenkfurth. Silence trimmed both ends, 3 dB down, mono (LLM-806).
   fart_3.ogg        — 183551 "Juicy Fart5" by Zott820. Silence trimmed both ends, 7 dB down to match the others, mono (LLM-806).
+
+The Tavern's fiddle (LLM-1205), made by tools/tavern-music/render.py:
+  tavern_black_nag, tavern_childgrove, tavern_jamaica — dance tunes from John Playford's "The Dancing
+      Master" (1650s-1700s), long out of copyright, played from MIDI on the fiddle of the SoundFont
+      MuseScore General (MIT licence: Frank Wen, Michael Cowgill, S. Christian Collins), with a small room.
+      Each has a _muffled copy, low-passed, for outside and upstairs.
