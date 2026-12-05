@@ -35,7 +35,7 @@ func TestRenderVendorOperating_Gate(t *testing.T) {
 		t.Errorf("operating block missing the greet-is-not-a-sale rule, got: %q", got)
 	}
 	// LLM-1218: the greeting is owed to a customer who comes in without a word.
-	if !strings.Contains(got, "- Greet a customer who joins you") {
+	if !strings.Contains(got, "- When a customer has just joined you") {
 		t.Errorf("operating block missing the greet-on-arrival rule, got: %q", got)
 	}
 	// ZBBS-HOME-385: the "tend to your trade" working framing keeps vendors at
