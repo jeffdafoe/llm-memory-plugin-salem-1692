@@ -4310,7 +4310,7 @@ func _test_seats_at_their_stations() -> void:
             if seat.has("far"):
                 far.append(Vector2(seat["x"], seat["y"]))
         for st in plan.get("stations", []):
-            var on_far_bench := far.any(func(b): return b.y == st["at"][1] and absf(b.x - st["at"][0]) < 24.0)
+            var on_far_bench := far.any(func(b): return absf(b.y - st["at"][1]) < 8.0 and absf(b.x - st["at"][0]) < 24.0)
             if str(st.get("pose", "")) == "seat" and str(st["facing"]) != "north" and not on_far_bench:
                 want.append([int(st["at"][0]), int(st["at"][1]), str(st["facing"]) == "west"])
         var got := []

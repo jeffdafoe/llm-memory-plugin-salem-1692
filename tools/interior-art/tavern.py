@@ -534,16 +534,33 @@ def felt_hat(room, cx, y):
     room.rect(cx - 2.7, y + 2.8, cx + 2.7, y + 3.6, ramp(C.SOOT, 0.3))
 
 
-def coin_hat(room, cx, cy):
-    """The fiddler's felt hat, set crown down on the floor: its crown under a
-    broad brim, a few coins in it."""
-    room.poly([(cx - 3.0, cy), (cx + 3.0, cy), (cx + 2.3, cy + 3.4), (cx - 2.3, cy + 3.4)], ramp(DINGY, 0.5))
-    room.rect(cx - 2.9, cy + 1.2, cx + 2.9, cy + 1.9, ramp(C.SOOT, 0.3))
-    room.ellipse(cx - 5.0, cy - 2.0, cx + 5.0, cy + 1.8, ramp(DINGY, 1.0))
-    room.ellipse(cx - 4.4, cy - 1.4, cx + 4.8, cy + 1.6, ramp(DINGY, 0.75))
-    room.ellipse(cx - 2.7, cy - 1.1, cx + 2.7, cy + 0.9, ramp(DINGY, 0.1))
-    for dx, dy in ((-1.2, 0.1), (0.3, -0.3), (1.3, 0.2)):
-        room.ellipse(cx + dx - 0.6, cy + dy - 0.4, cx + dx + 0.6, cy + dy + 0.4, ramp(C.FIRE, 0.9))
+def coin_hat(room, cx, foot):
+    """The fiddler's felt hat stood on its crown on the floor: the tall crown
+    with its red band below, the soft brim turned up round the opening, and
+    the coins dropped in it."""
+    room.shadow(cx - 4.5, foot - 1.6, cx + 7.0, foot + 1.6, 200)
+    rim = foot - 8.6
+    for k in range(34):
+        f = k / 34
+        half = 3.9 - 0.7 * f - (0.9 * ((f - 0.86) / 0.14) if f > 0.86 else 0.0)
+        yy = rim + (foot - rim) * f
+        for m in range(8):
+            g = m / 7
+            a = cx - half + 2 * half * m / 8
+            cols, t = (C.MADDER, 0.75 - 0.5 * g) if 0.34 < f < 0.62 else (C.TIMBER, 0.5 - 0.36 * g)
+            room.rect(a, yy, a + half / 4, yy + 0.3, ramp(cols, t))
+    # The brim, sagging a little at the left.
+    room.ellipse(cx - 7.4, rim - 2.2, cx + 1.0, rim + 2.4, ramp(C.TIMBER, 0.1))
+    room.ellipse(cx - 6.6, rim - 2.8, cx + 7.2, rim + 2.0, ramp(C.TIMBER, 0.1))
+    room.ellipse(cx - 7.2, rim - 2.4, cx + 0.8, rim + 1.6, ramp(C.TIMBER, 0.3))
+    room.ellipse(cx - 6.4, rim - 2.9, cx + 7.0, rim + 1.2, ramp(C.TIMBER, 0.26))
+    room.ellipse(cx - 5.6, rim - 2.4, cx + 3.0, rim + 0.6, ramp(C.TIMBER, 0.4))
+    room.ellipse(cx - 3.7, rim - 1.8, cx + 3.7, rim + 0.8, ramp(C.SOOT, 0.3))
+    # Gold, each coin with its own dark edge so they do not run together into
+    # a glow; two have missed and lie on the brim.
+    for dx, dy in ((-1.9, -0.7), (0.2, -1.1), (2.1, -0.6), (-0.8, 0.2), (1.2, 0.2), (-5.0, -0.3), (4.9, 0.1)):
+        room.ellipse(cx + dx - 1.0, rim + dy - 0.5, cx + dx + 1.0, rim + dy + 0.9, ramp(C.STRAW, 0.1))
+        room.ellipse(cx + dx - 0.9, rim + dy - 0.6, cx + dx + 0.9, rim + dy + 0.5, ramp(C.FIRE, 0.86))
 
 
 def common_room(seed=1692):
@@ -600,7 +617,7 @@ def common_room(seed=1692):
     C.wall_foot(room, X + STAIR_W, w, wall)
     stage(room, 33, 24, wall, rnd)
     wash(room, "ellipse", (2, wall - 6, 46, wall + 16), C.FIRE[4], 34, 4)
-    coin_hat(room, 27, 80)
+    coin_hat(room, 29, 85)
     # The doorstep: a worn stone slab where the door opens below.
     room.rect(X + 54, 105, X + 74, h, ramp(C.STONE, 0.15))
     room.rect(X + 54.5, 105.5, X + 73.5, h, ramp(C.STONE, 0.58))
@@ -786,6 +803,8 @@ def long_table(room, x, y, w, h, rnd):
         room.line([(tx - 4.5, y + h - 1.2), (tx - 1.5, front)], ramp(C.OAK, 0.3), 1.9)
         room.line([(tx + 4.5, y + h - 1.2), (tx + 1.5, front)], ramp(C.OAK, 0.42), 1.9)
     room.rect(x + 8, y + h - 6.2, x + w - 8, y + h - 4.8, ramp(C.OAK, 0.28))
+    # The dark between the far benches and the table, so they stand apart.
+    room.rect(x + 1, y, x + w - 1, y + 1.0, ramp(C.OAK, 0.1))
     bh = (front - top) / 3
     for k in range(3):
         a, b = x + (0.5, 0.0, 0.5)[k], x + w - (0.0, 1.0, 0.5)[k]
