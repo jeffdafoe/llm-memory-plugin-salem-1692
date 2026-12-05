@@ -288,9 +288,11 @@ var asleep := false
 ## The hall's doors swinging open (LLM-1227): the room a door leads to ->
 ## seconds before it shuts.
 var _door_open_left: Dictionary = {}
-## Who was drawn on which square at the last redraw, to see someone come out
-## of a door or go in by it (LLM-1227). Primed (false until then) at the first
-## redraw of a room, so a window opening on someone at a door swings nothing.
+## Everyone inside this building at the last redraw: id -> {"room": the room
+## they were in, "square": where they were drawn in this one, or (-1, -1)} —
+## to see someone come out of a door or go in by it (LLM-1227). Primed (false
+## until then) at the first redraw of a room, so a window opening on someone at
+## a door swings nothing.
 var _doorway_seen: Dictionary = {}
 var _doorway_primed := false
 var room: Dictionary = {}
@@ -2171,8 +2173,13 @@ func _walk_then(delta: float) -> void:
         return
     _after_walk["left"] = float(_after_walk["left"]) - delta
     if bool(_after_walk.get("opening", false)):
+        # Still at the door when it has opened: through it. Moved off it in the
+        # meantime: they stay, and the door shuts on its own.
         if float(_after_walk["left"]) <= 0.0:
-            _go_now()
+            if _standing_on(_after_walk["square"]):
+                _go_now()
+            else:
+                _after_walk = {}
         return
     if _standing_on(_after_walk["square"]):
         _go_now()
@@ -2205,7 +2212,8 @@ func _go_now() -> void:
     # A hall door opens before they step through it (LLM-1227).
     if _swings(to) and not bool(_after_walk.get("opening", false)):
         _swing_open(to)
-        _after_walk = {"to": to, "opening": true, "left": HALL_DOOR_SWING}
+        _after_walk = {"to": to, "square": _after_walk.get("square", Vector2i(-1, -1)),
+            "opening": true, "left": HALL_DOOR_SWING}
         return
     _after_walk = {}
     if to == "":
@@ -2292,21 +2300,30 @@ func _shut_doors(delta: float) -> void:
         _draw_open_doors()
 
 
-## After a redraw: anyone newly drawn on a hall door's square came out of the
-## room behind it, and anyone gone from one went in (LLM-1227). Their door
-## swings. The engine puts someone coming out on their door's square, and
-## takes someone going in from it.
+## After a redraw: someone now in this room on the square of the door to the
+## room they were in came out of it, and someone who stood on a door's square
+## here and is now in the room behind it went in (LLM-1227). Their door swings.
+## The engine puts someone coming out on their door's square, and takes
+## someone going in from it. A square lost or found without a change of room
+## swings nothing.
 func _note_doorways() -> void:
     var now := {}
-    for id in _spot_of:
-        now[id] = _spot_of[id].get("square", Vector2i(-1, -1))
+    for id in world.placed_npcs:
+        var c: Node2D = world.placed_npcs[id]
+        if not is_instance_valid(c) or not bool(c.get_meta("inside", false)) \
+                or str(c.get_meta("inside_structure_id", "")) != structure_id:
+            continue
+        var drawn: Dictionary = _spot_of.get(id, {})
+        now[id] = {"room": str(c.get_meta("room", "")), "square": drawn.get("square", Vector2i(-1, -1))}
     if _doorway_primed:
         for id in now:
-            if not _doorway_seen.has(id):
-                _swing_open(_door_leading_from(now[id]))
-        for id in _doorway_seen:
-            if not now.has(id):
-                _swing_open(_door_leading_from(_doorway_seen[id]))
+            var was: Dictionary = _doorway_seen.get(id, {})
+            if was.is_empty() or str(was["room"]) == str(now[id]["room"]):
+                continue
+            if str(now[id]["room"]) == room_name and _door_leading_from(now[id]["square"]) == str(was["room"]):
+                _swing_open(str(was["room"]))
+            elif str(was["room"]) == room_name and _door_leading_from(was["square"]) == str(now[id]["room"]):
+                _swing_open(str(now[id]["room"]))
     _doorway_seen = now
     _doorway_primed = true
 
