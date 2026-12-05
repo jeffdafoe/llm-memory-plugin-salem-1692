@@ -1038,7 +1038,8 @@ func apply_outhouse_used(data: Dictionary) -> void:
     var door_opens := maxf(seconds - (OuthouseDoor.WAY_OUT if walks else 0.0), 0.0)
     get_tree().create_timer(door_opens).timeout.connect(func() -> void:
         if _outhouse_visits.get(actor_id, 0) == visit:
-            outhouse_door.let_out(house_id)
+            if is_instance_valid(who) and outhouse_door.is_in(house_id, who):
+                outhouse_door.let_out(house_id)
             play_sound_at("outhouse_door", at))
     var farts_end := Time.get_ticks_msec() / 1000.0 + door_opens - OUTHOUSE_EXIT_QUIET
     get_tree().create_timer(OUTHOUSE_FIRST_FART).timeout.connect(_outhouse_fart.bind(at, farts_end, actor_id, visit))
@@ -1046,6 +1047,8 @@ func apply_outhouse_used(data: Dictionary) -> void:
         if _outhouse_visits.get(actor_id, 0) != visit:
             return
         _outhouse_visits.erase(actor_id)
+        if walks and is_instance_valid(who) and outhouse_door.is_in(house_id, who):
+            outhouse_door.finish(house_id)
         if who != null and is_instance_valid(who):
             who.remove_meta("outhouse_until_ms")
             who.visible = _compute_npc_visible(bool(who.get_meta("inside", false)), str(who.get_meta("inside_structure_id", ""))))

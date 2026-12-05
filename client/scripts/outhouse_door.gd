@@ -19,8 +19,8 @@ const AT := Vector2(-16, 0)
 ## World px from the house: its sill, where a player stands inside, and the
 ## ground before the door, where they turn to it.
 const SILL := 12.0
-const INSIDE := Vector2(-5, 4)
-const STEP := Vector2(-5, 30)
+const INSIDE := Vector2(-7, 4)
+const STEP := Vector2(-7, 30)
 ## The door swings in SWING seconds, and is open for anyone within REACH world px
 ## of INSIDE.
 const SWING := 0.4
@@ -31,10 +31,11 @@ const WAY_OUT := 1.8
 ## Drawn further from the door than this, they do not walk in: they are hidden.
 const NEAR := 96.0
 
-enum { GOING_IN, INSIDE_IT, COMING_OUT, AWAY }
+enum { GOING_IN, INSIDE_IT, COMING_OUT, GOING_HOME, LET_GO }
 
 var _world: Node2D
 ## Stays by outhouse id: {house, who, home (where the engine has them), stage}.
+## One lasts until finish(), whatever becomes of the player.
 var _stays := {}
 ## How far open each door is, 0 to 1, while it is not shut, by outhouse id, and
 ## what it is drawn with: [the inside, the front].
@@ -46,32 +47,50 @@ func _init(world: Node2D) -> void:
     _world = world
 
 
-## Walk a player in. False when they are drawn too far off for that.
+## Walk a player in. False when they are out of sight or drawn too far off.
 func go_in(id: String, house: Node2D, who: Node2D) -> bool:
-    if who == null or not is_instance_valid(who) or not who.visible:
+    for old in _stays.keys():
+        if old == id or _stays[old]["who"] == who:
+            finish(old)
+    if who == null or not is_instance_valid(who) or not who.visible or who.position.distance_to(house.position) > NEAR:
         return false
     # They may still be on the last steps of the walk here.
-    var home := who.position
-    if who.has_meta("walking"):
-        home = who.get_meta("walking")["path"][-1]
-    if who.position.distance_to(house.position) > NEAR:
-        return false
+    var home: Vector2 = who.get_meta("walking")["path"][-1] if who.has_meta("walking") else who.position
     _stays[id] = {"house": house, "who": who, "home": home, "stage": GOING_IN}
     _walk(who, _by_the_step(house, home) + [house.position + INSIDE])
     return true
 
 
+## Whether the stay at an outhouse is this player's: the next one can go in just
+## as the last one's time is up.
+func is_in(id: String, who: Node2D) -> bool:
+    return _stays.has(id) and _stays[id]["who"] == who
+
+
 ## Open the door for whoever is inside.
 func let_out(id: String) -> void:
-    var stay: Dictionary = _stays.get(id, {})
-    if stay.is_empty() or not is_instance_valid(stay["who"]) or not is_instance_valid(stay["house"]):
+    var stay: Dictionary = _stays[id]
+    if not _holds(stay):
         return
     var who: Node2D = stay["who"]
-    stay["stage"] = COMING_OUT
+    who.remove_meta("walking")
     who.position = stay["house"].position + INSIDE
-    who.set_meta("facing", "south")
-    _world.play_npc_animation(who, "south", "idle")
+    stay["stage"] = COMING_OUT
+    _idle(who)
     who.visible = true
+
+
+## End a stay: a player still in it is put back where the engine has them.
+func finish(id: String) -> void:
+    var stay: Dictionary = _stays.get(id, {})
+    _stays.erase(id)
+    if stay.is_empty() or not is_instance_valid(stay["who"]) or not _holds(stay):
+        return
+    var who: Node2D = stay["who"]
+    who.remove_meta("walking")
+    who.position = stay["home"]
+    _idle(who)
+    who.visible = _world._compute_npc_visible(bool(who.get_meta("inside", false)), str(who.get_meta("inside_structure_id", "")))
 
 
 ## Whether a player in an outhouse is out of sight: not on the way in or out.
@@ -80,6 +99,26 @@ func hides(who: Node2D) -> bool:
         if _stays[id]["who"] == who:
             return _stays[id]["stage"] == INSIDE_IT and not _swing.has(id)
     return true
+
+
+## Whether the player is still where this put them: on its walk, or standing in
+## the outhouse. Once the engine has moved them they are its own again.
+func _holds(stay: Dictionary) -> bool:
+    var who: Node2D = stay["who"]
+    if stay["stage"] == LET_GO:
+        return false
+    if who.has_meta("walking"):
+        return who.get_meta("walking").has("outhouse")
+    if stay["stage"] == GOING_HOME:
+        return false
+    if not is_instance_valid(stay["house"]):
+        return true
+    return who.position.distance_to(stay["house"].position + INSIDE) < 1.0
+
+
+func _idle(who: Node2D) -> void:
+    who.set_meta("facing", "south")
+    _world.play_npc_animation(who, "south", "idle")
 
 
 ## Someone who stands to one side goes round by the ground before the door.
@@ -108,13 +147,10 @@ func tick(delta: float) -> void:
     var wanted := {}
     for id in _stays.keys():
         var stay: Dictionary = _stays[id]
-        if not is_instance_valid(stay["house"]) or not is_instance_valid(stay["who"]):
-            _stays.erase(id)
-            continue
-        if _open_for(id, stay):
+        if not is_instance_valid(stay["who"]) or not is_instance_valid(stay["house"]):
+            finish(id)
+        elif _open_for(id, stay):
             wanted[id] = true
-        elif stay["stage"] == AWAY:
-            _stays.erase(id)
     for id in wanted:
         if not _swing.has(id):
             _swing[id] = 0.0
@@ -128,9 +164,8 @@ func tick(delta: float) -> void:
         else:
             _draw(id, house)
     for id in _stays:
-        var stay: Dictionary = _stays[id]
-        if stay["stage"] == INSIDE_IT and not _swing.has(id):
-            stay["who"].visible = false
+        if _stays[id]["stage"] == INSIDE_IT and not _swing.has(id):
+            _stays[id]["who"].visible = false
 
 
 ## Move a stay on to its next stage when it is due, and say whether the door
@@ -138,30 +173,30 @@ func tick(delta: float) -> void:
 func _open_for(id: String, stay: Dictionary) -> bool:
     var who: Node2D = stay["who"]
     var house: Node2D = stay["house"]
-    var walk = who.get_meta("walking") if who.has_meta("walking") else null
-    # The engine has sent them somewhere: that walk places them now.
-    if walk != null and not walk.has("outhouse"):
-        stay["stage"] = AWAY
-        return false
+    if stay["stage"] != GOING_HOME and stay["stage"] != LET_GO and not _holds(stay):
+        stay["stage"] = LET_GO
+        who.visible = _world._compute_npc_visible(bool(who.get_meta("inside", false)), str(who.get_meta("inside_structure_id", "")))
     match stay["stage"]:
         GOING_IN:
-            if walk != null:
+            if who.has_meta("walking"):
                 return true
             stay["stage"] = INSIDE_IT
-            who.set_meta("facing", "south")
-            _world.play_npc_animation(who, "south", "idle")
+            _idle(who)
         COMING_OUT:
             if _swing.get(id, 0.0) >= 1.0:
-                stay["stage"] = AWAY
+                stay["stage"] = GOING_HOME
                 _walk(who, _by_the_step(house, stay["home"]) + [stay["home"]])
             return true
-        AWAY:
-            return walk != null and who.position.distance_to(house.position + INSIDE) <= REACH
+        GOING_HOME:
+            return _holds(stay) and who.position.distance_to(house.position + INSIDE) <= REACH
     return false
 
 
 ## Draw a house's door as far open as it is.
 func _draw(id: String, house: Node2D) -> void:
+    # A house placed anew under the same id took the old one's inside with it.
+    if _layers.has(id) and not is_instance_valid(_layers[id][0]):
+        _undraw(id)
     if not _layers.has(id):
         var pictures := house.get_children().filter(func(c): return c is Sprite2D)
         if pictures.is_empty():

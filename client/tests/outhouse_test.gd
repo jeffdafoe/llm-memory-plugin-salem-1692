@@ -241,6 +241,59 @@ func _test_in_and_out_by_the_door() -> void:
     _check("the stay over — back where they stood", them.position.distance_to(home) < 1.0)
     _check("the stay over — the door is shut", not _world.outhouse_door._layers.has("oh"))
 
+    # Into another outhouse before the first stay ends: the first one's door no
+    # longer hides them.
+    var other := Node2D.new()
+    other.position = house.position + Vector2(400, 0)
+    _world.get_node("Objects").add_child(other)
+    _world.placed_objects["oh2"] = other
+    _world.apply_outhouse_used({"object_id": "oh", "actor_id": "pc-them", "seconds": way_out + 2.2})
+    await create_timer(1.8).timeout
+    _check("inside the first — out of sight", not them.visible)
+    _world.apply_outhouse_used({"object_id": "oh2", "actor_id": "pc-them", "seconds": STAY})
+    await create_timer(STAY + 0.15).timeout
+    _check("the second stay over — in view", them.visible)
+    _world.placed_objects.erase("oh2")
+    other.queue_free()
+
+    # The engine moves them while they are inside: they are shown there, and the
+    # stay's end leaves them be.
+    them.position = home
+    _world.apply_outhouse_used({"object_id": "oh", "actor_id": "pc-them", "seconds": way_out + 1.8})
+    await create_timer(1.7).timeout
+    _check("inside again — out of sight", not them.visible)
+    var elsewhere := home + Vector2(64, 64)
+    them.position = elsewhere
+    await create_timer(0.1).timeout
+    _check("moved by the engine — in view", them.visible)
+    await create_timer(way_out + 0.2).timeout
+    _check("moved by the engine — left there", them.position == elsewhere)
+
+    # A stay too short for the walk out still ends where they stood.
+    them.position = home
+    _world.apply_outhouse_used({"object_id": "oh", "actor_id": "pc-them", "seconds": 0.5})
+    await create_timer(0.6).timeout
+    _check("a short stay over — back where they stood", them.position.distance_to(home) < 1.0 and them.visible)
+    _check("a short stay over — not walking", not them.has_meta("walking"))
+
+    # The next player goes in just before the last one's time is up: that end is
+    # not theirs.
+    var next := Node2D.new()
+    next.position = home
+    _world.add_child(next)
+    _world.placed_npcs["pc-next"] = next
+    them.position = home
+    _world.apply_outhouse_used({"object_id": "oh", "actor_id": "pc-them", "seconds": 0.4})
+    await create_timer(0.35).timeout
+    _world.apply_outhouse_used({"object_id": "oh", "actor_id": "pc-next", "seconds": way_out + 2.2})
+    await create_timer(0.2).timeout
+    _check("the next one — still going in", _world.outhouse_door.is_in("oh", next))
+    _check("the last one — back where they stood", them.position.distance_to(home) < 1.0 and them.visible)
+    _world.outhouse_door.finish("oh")
+    _world.placed_npcs.erase("pc-next")
+    next.queue_free()
+    await create_timer(0.5).timeout
+
     # The house goes (the editor) while its door is open: the open door goes too.
     _world.apply_outhouse_used({"object_id": "oh", "actor_id": "pc-them", "seconds": way_out + 2.2})
     await create_timer(0.3).timeout

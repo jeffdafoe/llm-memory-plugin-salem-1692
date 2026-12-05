@@ -47,12 +47,12 @@ PALETTE = WOOD + NEWER + ROOF + MOSS + DAMP + LEATHER + STONE
 FRAME = (32, 64)
 
 # The front face and the side, frame px, before the lean.
-FX0, FX1 = 3.0, 23.4          # the front wall's left and right
-DEPTH = (4.4, -4.2)           # the side wall, from front to back
+FX0, FX1 = 2.2, 22.4          # the front wall's left and right
+DEPTH = (4.0, -4.2)           # the side wall, from front to back
 BASE = 60.5                   # the front's foot, room under it for the cast shadow
 TOP_L, TOP_R = 19.0, 14.6     # the front wall's top, left and right (the shed roof's slope)
 LEAN = 2.3                    # how far the top has gone over to the right
-DOOR = (6.4, 20.2, 28.0)      # the doorway's left, right and top
+DOOR = (5.5, 19.2, 28.0)      # the doorway's left, right and top
 
 # The door's sheet: its frame reaches further left and lower than the house's,
 # for the open door.
@@ -113,19 +113,22 @@ def house(d, rnd):
     d.polygon(sc(side), fill=B.ramp(WOOD, 0.05))
     cuts = [0.0, 0.28, 0.66, 1.0]
     for k in range(3):
-        a, b = cuts[k] + 0.04, cuts[k + 1] - 0.05
+        a, b = cuts[k] + 0.04, cuts[k + 1] - (0.05 if k < 2 else 0.0)
         foot = (0.4, 2.8, 0.2)[k]
         head = (0.0, 0.6, 2.4)[k]
         q = [(FX1 + DEPTH[0] * a, top_at(FX1) + y1 * a + head), (FX1 + DEPTH[0] * b, top_at(FX1) + y1 * b + head),
              (FX1 + DEPTH[0] * b, BASE + y1 * b - foot), (FX1 + DEPTH[0] * a, BASE + y1 * a - foot - 0.8)]
-        d.polygon(sc(q), fill=B.ramp(WOOD, (0.36, 0.27, 0.33)[k]))
+        d.polygon(sc(q), fill=B.ramp(WOOD, (0.36, 0.27, 0.4)[k]))
     # The front: dark behind, then boards of every width.
     d.polygon(sc([(FX0, top_at(FX0)), (FX1, top_at(FX1)), (FX1, BASE - 1), (FX0, BASE - 1)]), fill=B.ramp(WOOD, 0.03))
-    for x0, xb, foot, tone in ((FX0, 5.9, BASE - 0.2, 0.62), (20.9, FX1, BASE, 0.5)):
+    for x0, xb, foot, tone in ((FX0, 5.0, BASE - 0.2, 0.62), (19.8, FX1, BASE, 0.5)):
         board(d, rnd, x0, xb, top_at(x0) - 0.2, foot, tone, rot=2.4, grain=3)
-    for x0, xb, foot, tone in ((6.2, 9.3, dy0 - 0.4, 0.5), (9.7, 12.0, dy0 - 1.6, 0.6), (12.5, 16.4, dy0 - 0.2, 0.46),
-                               (16.8, 20.5, dy0 - 1.0, 0.56)):
+    for x0, xb, foot, tone in ((5.3, 8.4, dy0 - 0.4, 0.5), (8.8, 11.1, dy0 - 1.6, 0.6), (11.6, 15.5, dy0 - 0.2, 0.46),
+                               (15.9, 19.5, dy0 - 1.0, 0.56)):
         board(d, rnd, x0, xb, top_at(x0) - 0.2, foot, tone, rot=0.8, grain=1)
+    # The jambs' worn edges, pale against the doorway.
+    d.line(sc([(dx0 - 0.5, dy0), (dx0 - 0.5, BASE - 4)]), fill=B.ramp(WOOD, 0.86), width=width(0.5))
+    d.line(sc([(dx1 + 0.6, dy0), (dx1 + 0.6, BASE - 4)]), fill=B.ramp(WOOD, 0.76), width=width(0.5))
     # The lintel, split, one end dropped.
     d.polygon(sc([(FX0 + 0.8, dy0 - 1.9), (FX1 - 0.8, dy0 - 2.9), (FX1 - 0.4, dy0 - 0.8), (FX0 + 1.1, dy0 + 0.3)]), fill=B.ramp(WOOD, 0.66))
     d.line(sc([(FX0 + 0.8, dy0 - 1.8), (FX1 - 0.8, dy0 - 2.8)]), fill=B.ramp(WOOD, 0.92), width=width(0.45))
@@ -133,11 +136,11 @@ def house(d, rnd):
     nail(d, FX0 + 2.0, dy0 - 0.8)
     nail(d, FX1 - 1.6, dy0 - 1.8)
     # A board nailed over a hole, crooked: the newest thing on the place.
-    d.polygon(sc([(14.2, 19.4), (22.4, 21.6), (21.9, 24.2), (13.8, 21.9)]), fill=B.ramp(NEWER, 0.55))
-    d.line(sc([(14.2, 19.4), (22.4, 21.6)]), fill=B.ramp(NEWER, 0.98), width=width(0.4))
-    d.line(sc([(13.8, 21.9), (21.9, 24.2)]), fill=B.ramp(WOOD, 0.05), width=width(0.5))
-    nail(d, 15.0, 20.8)
-    nail(d, 21.2, 22.7)
+    d.polygon(sc([(13.3, 19.4), (21.4, 21.6), (20.9, 24.2), (12.9, 21.9)]), fill=B.ramp(NEWER, 0.55))
+    d.line(sc([(13.3, 19.4), (21.4, 21.6)]), fill=B.ramp(NEWER, 0.98), width=width(0.4))
+    d.line(sc([(12.9, 21.9), (20.9, 24.2)]), fill=B.ramp(WOOD, 0.05), width=width(0.5))
+    nail(d, 14.1, 20.8)
+    nail(d, 20.2, 22.7)
 
 
 def leaf(d, rnd, angle=0):
@@ -151,10 +154,10 @@ def leaf(d, rnd, angle=0):
 
     def at(u, y):
         reach = math.sin(turn) * u
-        return (dx0 + 0.3 + math.cos(turn) * u + toward[0] * reach * 0.8, y + toward[1] * reach + sag * u / 13.2)
+        return (dx0 + 0.6 + math.cos(turn) * u + toward[0] * reach * 0.8, y + toward[1] * reach + sag * u / 13.2)
 
     inner = angle > 78      # past edge-on we see the inside of it
-    wide = dx1 - dx0 - 0.7
+    wide = dx1 - dx0 - 1.1
     top, foot = dy0 + 0.3, BASE - 1.5
     cuts = [0.0, 0.23, 0.55, 0.74, 1.0]
     dark = 0.2 if inner else 0.07 * math.sin(turn)
@@ -163,7 +166,7 @@ def leaf(d, rnd, angle=0):
     for k in range(4):
         u0, u1 = wide * cuts[k] + 0.22, wide * cuts[k + 1] - 0.22
         head, end = (0.0, 0.9, -0.4, 0.3)[k], (0.3, 0.0, 7.4, 1.4)[k]
-        tone = (0.5, 0.64, 0.46, 0.57)[k] - dark
+        tone = (0.6, 0.72, 0.56, 0.67)[k] - dark
         teeth = [at(u1 + (u0 - u1) * j / 4, foot - end - rnd.uniform(0, 1.8)) for j in range(5)]
         d.polygon(sc([at(u0, top + head), at(u1, top + head + 0.3)] + teeth), fill=B.ramp(WOOD, tone))
         d.line(sc([at(u0 + 0.2, top + head), at(u0 + 0.2, foot - end - 1.8)]), fill=B.ramp(WOOD, tone + 0.16), width=width(0.4))
@@ -220,17 +223,16 @@ def roof(d, rnd):
 
 def prop(d):
     """The pole that keeps it from going over."""
-    a, b = (30.6, BASE - 1.6), (FX1 + 3.6, 35.0)
-    b = (w(*b)[0] - _shift, b[1])
-    mid = ((a[0] + b[0]) / 2 + 0.5, (a[1] + b[1]) / 2)
-    d.line(sc([a, mid, b], False), fill=B.ramp(WOOD, 0.08), width=width(1.9), joint="curve")
-    d.line(sc([a, mid, b], False), fill=B.ramp(NEWER, 0.35), width=width(1.2), joint="curve")
+    a, b = (30.3, BASE - 1.6), (w(FX1 + DEPTH[0] - 0.6, 41.0)[0] - _shift, 41.0)
+    mid = ((a[0] + b[0]) / 2 + 0.4, (a[1] + b[1]) / 2)
+    d.line(sc([a, mid, b], False), fill=B.ramp(WOOD, 0.05), width=width(2.2), joint="curve")
+    d.line(sc([a, mid, b], False), fill=B.ramp(NEWER, 0.7), width=width(1.3), joint="curve")
 
 
 def damp(d, rnd):
     """Green damp creeping up from the ground, and weeds nobody pulls."""
     for _ in range(26):
-        x = rnd.choice((rnd.uniform(FX0, 6.0), rnd.uniform(20.6, FX1), rnd.uniform(FX0, FX1)))
+        x = rnd.choice((rnd.uniform(FX0, 5.1), rnd.uniform(19.6, FX1), rnd.uniform(FX0, FX1)))
         y = BASE - 1.5 - abs(rnd.gauss(0, 3.0))
         if DOOR[0] < x < DOOR[1]:
             continue
@@ -255,11 +257,11 @@ def inside(d):
     and the seat."""
     dx0, dx1, dy0 = DOOR
     d.polygon(sc(doorway()), fill=B.ramp(WOOD, 0.0))
-    for x, y0, y1 in ((9.2, 31.0, 43.0), (13.6, 30.0, 38.0), (17.4, 33.0, 44.0)):
+    for x, y0, y1 in ((8.3, 31.0, 43.0), (12.7, 30.0, 38.0), (16.5, 33.0, 44.0)):
         d.line(sc([(x, y0), (x, y1)]), fill=B.ramp(WOOD, 0.4), width=width(0.55))
     d.polygon(sc([(dx0, 46.2), (dx1, 46.2), (dx1, 49.6), (dx0, 49.6)]), fill=B.ramp(WOOD, 0.36))
     d.polygon(sc([(dx0, 49.6), (dx1, 49.6), (dx1, BASE - 4.5), (dx0, BASE - 4.5)]), fill=B.ramp(WOOD, 0.16))
-    d.ellipse(sc([(10.8, 46.7), (15.8, 49.1)]), fill=B.ramp(WOOD, 0.0))
+    d.ellipse(sc([(9.9, 46.7), (14.9, 49.1)]), fill=B.ramp(WOOD, 0.0))
     d.polygon(sc([(dx0, BASE - 4.5), (dx1, BASE - 4.5), (dx1, BASE - 0.6), (dx0, BASE - 0.6)]), fill=B.ramp(WOOD, 0.22))
 
 
