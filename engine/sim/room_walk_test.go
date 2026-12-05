@@ -88,7 +88,7 @@ func TestStokeWalkEdges(t *testing.T) {
 
 	// A hired hand (not the keeper) walks to the fire and stays there after.
 	if onSquare(guest, hearth) {
-		guest.RoomSquare = &roomlayout.Square{X: 0, Y: 4}
+		guest.RoomSquare = &roomlayout.Square{X: 10, Y: 4}
 	}
 	w.emit(&SourceActivityStarted{ActorID: hand.ID, Kind: SourceActivityStoke})
 	if !onSquare(hand, hearth) {
@@ -123,11 +123,11 @@ func TestDinerWalksToAFreeSeat(t *testing.T) {
 		setActorInsideStructure(w, a, squareTavern)
 	}
 	// Standing at the window: the nearest seat is the east one.
-	diner.RoomSquare = &roomlayout.Square{X: 4, Y: 4}
+	diner.RoomSquare = &roomlayout.Square{X: 14, Y: 4}
 	*events = nil
 	w.emit(&DwellStarted{ActorID: diner.ID, Kind: "stew"})
-	if !onSquare(diner, roomlayout.Square{X: 3, Y: 6}) {
-		t.Errorf("diner on %v, want the nearest seat [3,6]", diner.RoomSquare)
+	if !onSquare(diner, roomlayout.Square{X: 13, Y: 6}) {
+		t.Errorf("diner on %v, want the nearest seat [13,6]", diner.RoomSquare)
 	}
 	// Already seated: no walk.
 	*events = nil
@@ -138,17 +138,23 @@ func TestDinerWalksToAFreeSeat(t *testing.T) {
 	// Players and keepers are not moved to eat.
 	w.emit(&DwellStarted{ActorID: pc.ID, Kind: "stew"})
 	w.emit(&DwellStarted{ActorID: keeper.ID, Kind: "stew"})
-	if walkCount(*events) != 0 || onSquare(pc, roomlayout.Square{X: 1, Y: 6}) {
+	if walkCount(*events) != 0 || onSquare(pc, roomlayout.Square{X: 11, Y: 6}) {
 		t.Errorf("a player or keeper was walked to a seat")
 	}
 	// Every seat held: the diner eats where they stand.
-	other := outdoors("other", KindNPCStateful)
-	w.Actors[other.ID] = other
-	w.outdoorActors[other.ID] = struct{}{}
-	setActorInsideStructure(w, other, squareTavern)
-	other.RoomSquare = &roomlayout.Square{X: 1, Y: 6}
-	diner.RoomSquare = &roomlayout.Square{X: 4, Y: 4}
-	pc.RoomSquare = &roomlayout.Square{X: 3, Y: 6}
+	for _, st := range roomlayout.For(string(squareTavern)).Stations {
+		if st.Kind != "seat" || st.ID == "seat_east" { // the player has that one
+			continue
+		}
+		other := outdoors(ActorID(st.ID), KindNPCStateful)
+		w.Actors[other.ID] = other
+		w.outdoorActors[other.ID] = struct{}{}
+		setActorInsideStructure(w, other, squareTavern)
+		seat := st.Square
+		other.RoomSquare = &seat
+	}
+	diner.RoomSquare = &roomlayout.Square{X: 14, Y: 4}
+	pc.RoomSquare = &roomlayout.Square{X: 13, Y: 6}
 	*events = nil
 	w.emit(&DwellStarted{ActorID: diner.ID, Kind: "stew"})
 	if walkCount(*events) != 0 {
