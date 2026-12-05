@@ -2295,7 +2295,9 @@ func _draw_seats() -> void:
             spr.offset = art["offset"] - sort * InteriorRooms.SEATS_DENSITY
             spr.set_meta("piece", true)
             spr.set_meta("seat", true)
-            spr.z_index = i if seat["kind"] == "bench" else 0     # over a sitter lifted over their dish (_eat)
+            # A near bench's front is over a sitter lifted over a dish (_eat);
+            # a far one's is behind its table.
+            spr.z_index = i if seat["kind"] == "bench" and not seat.has("far") else 0
             _people.add_child(spr)
 
 
@@ -2997,9 +2999,10 @@ func _eat() -> void:
             continue
         var id := str(entry["id"])
         var anim := _meal_motion(holder, spr, id, served[id]) if served.has(id) else ""
-        # Someone eating with their back to us is nearer than their dish, which
-        # otherwise lies over everyone (the bench's near side is nearer still).
-        holder.z_index = 1 if anim == "north_eat" else 0
+        # Someone sitting with their back to us is nearer than the dishes past
+        # them, which otherwise lie over everyone (the bench's near side is
+        # nearer still).
+        holder.z_index = 1 if anim == "north_eat" or _before_a_dish(holder, id, served) else 0
         if anim != "":
             holder.set_meta("eating", true)
             if spr.animation != anim:
@@ -3017,6 +3020,21 @@ func _eat() -> void:
     for child in _handoff.get_children():
         if child.has_meta("buyer"):
             child.visible = not in_hand.has(child)
+
+
+## Whether someone sits with their back to us in front of a dish: their own, or
+## one served across the table.
+func _before_a_dish(holder: Node2D, id: String, served: Dictionary) -> bool:
+    var spot: Dictionary = _spot_of.get(id, {})
+    if str(spot.get("pose", "")) != "seat" or str(spot.get("facing", "")) != "north" or holder.has_meta("walking"):
+        return false
+    for buyer in served:
+        var theirs: Dictionary = _spot_of.get(buyer, {})
+        if theirs.has("serve"):
+            var dish := _spot_point(theirs["serve"])
+            if absf(dish.x - float(spot["x"])) < 16.0 and dish.y < float(spot["y"]):
+                return true
+    return false
 
 
 ## How someone eats what is in front of them, facing it: a drink standing at the

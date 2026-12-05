@@ -1,7 +1,8 @@
 // Package roomlayout holds the floor plans of the rooms people are drawn in
 // (LLM-768): for each structure with a room window — or, for homes, each house
 // type (LLM-782) — a grid of squares — one
-// per tile of the building's footprint — saying which squares can be stood
+// per map tile, as many as the building's footprint (the Tavern's room is
+// wider, LLM-1213) — saying which squares can be stood
 // on, and its stations: the door, the keeper's place, and the seats and
 // standing places a guest is put at. The plans are a seed file compiled into
 // the engine (layouts.json); the client reads them from the engine and draws a
@@ -23,7 +24,7 @@ import (
 var seed []byte
 
 // SquarePx is the art size of one square: the room art is drawn one 16 px
-// tile per footprint tile.
+// tile per map tile.
 const SquarePx = 16
 
 // Square is a square of a room's grid: X across from the left, Y down from
@@ -85,6 +86,10 @@ const UseStoke = "stoke"
 // UseDrink: a place to stand at the bar (LLM-781). It carries a Serve point
 // on the bar top, so an order is set down in front of the guest there.
 const UseDrink = "drink"
+
+// UseFiddle: the stage, where whoever plays the fiddle stands (LLM-1213). Nobody
+// else is put there.
+const UseFiddle = "fiddle"
 
 // UseSleep: a bed (LLM-782). It stands on a bed square ('b' on the grid),
 // which nobody walks on; only someone asleep in the room is put there.
@@ -310,7 +315,7 @@ const (
 // A station where the keeper works (the hearth they stoke) is taken only when
 // every other station is full, so guests sit or stand at the bar
 // before they stand in the middle of the room (LLM-781). Guests are never put
-// on the door, the keeper's place or the keeper's way in.
+// on the stage, the door, the keeper's place or the keeper's way in.
 func (l *Layout) Place(role Role, id string, taken map[Square]bool) (Square, bool) {
 	switch role {
 	case RoleKeeper:
@@ -329,7 +334,7 @@ func (l *Layout) Place(role Role, id string, taken map[Square]bool) (Square, boo
 		for _, work := range []bool{false, true} {
 			for i := 0; i < n; i++ {
 				st := &l.Stations[(start+i)%n]
-				if st.has(UseSleep) {
+				if st.has(UseSleep) || st.has(UseFiddle) {
 					continue
 				}
 				if st.has(UseStoke) == work && !taken[st.Square] {
