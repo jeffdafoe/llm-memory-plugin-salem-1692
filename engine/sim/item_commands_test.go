@@ -333,6 +333,25 @@ func TestConsume_NotHungry_Refused(t *testing.T) {
 	}
 }
 
+// TestConsume_HungerOne_Eats (LLM-1219): the refusal is for zero hunger, not for
+// hunger the villager does not feel yet (under 10).
+func TestConsume_HungerOne_Eats(t *testing.T) {
+	w, stop := buildConsumeTestWorld(t,
+		[]consumeActorSpec{{
+			id:          "hannah",
+			displayName: "Hannah",
+			inventory:   map[sim.ItemKind]int{"bread": 1},
+			needs:       map[sim.NeedKey]int{"hunger": 1},
+		}},
+		nil,
+	)
+	defer stop()
+
+	if _, err := w.Send(sim.Consume("hannah", "bread", 1, time.Now().UTC())); err != nil {
+		t.Fatalf("Consume at hunger 1: %v, want it eaten", err)
+	}
+}
+
 // TestConsume_CaseInsensitiveResolve: model emits "Ale" (capitalized),
 // resolves to canonical "ale".
 func TestConsume_CaseInsensitiveResolve(t *testing.T) {

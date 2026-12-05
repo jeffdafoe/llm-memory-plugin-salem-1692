@@ -145,7 +145,7 @@ func cookAtColdHearthNothingOn() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta)
 // could not fill, ate bowl after bowl of stew instead.
 func cookAtColdHearthShelvesFull() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, id, warrants := cookAtHearth(-time.Hour, true, 6, false)
-	snap.Actors[id].Inventory["porridge"] = 20
+	snap.Actors[id].Inventory["porridge"] = 18 // cap 20, and a batch makes 10
 	return snap, id, warrants
 }
 

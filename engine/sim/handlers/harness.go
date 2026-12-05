@@ -1041,17 +1041,18 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 				}
 			}
 
+			// LLM-91: a consume that absorbed nothing (already sated) is the only
+			// senseless consume. Record the item so a REPEAT this tick is rejected
+			// by the result-aware guard above; the productive consumes that ran
+			// before it stay un-recorded and therefore re-runnable.
+			if outcome.consumedNothing {
+				if key, isConsume := consumeItemKey(vc); isConsume {
+					consumedNothingThisTick[key] = struct{}{}
+				}
+			}
+
 			if outcome.success {
 				result.ToolsSucceeded = append(result.ToolsSucceeded, call.Name)
-				// LLM-91: a consume that absorbed nothing (already sated) is the only
-				// senseless consume. Record the item so a REPEAT this tick is rejected
-				// by the result-aware guard above; the productive consumes that ran
-				// before it stay un-recorded and therefore re-runnable.
-				if outcome.consumedNothing {
-					if key, isConsume := consumeItemKey(vc); isConsume {
-						consumedNothingThisTick[key] = struct{}{}
-					}
-				}
 				// ZBBS-HOME-395: record a placed offer so a later round (or a
 				// later call in this same batch) re-offering the same (seller,
 				// item, disposition) is rejected by the guard above. Only a
@@ -1375,7 +1376,9 @@ func (h *Harness) dispatch(ctx context.Context, w *sim.World, job tickJob, vc *V
 			var modelErr sim.ModelFacingError
 			if errors.As(err, &modelErr) {
 				log.Printf("handlers: dispatch %q: command rejected: %v", vc.Name, err)
-				return fmt.Sprintf("[error] %s", modelErr.Error()), dispatchOutcome{}
+				// LLM-1219: food refused to someone not hungry arms the LLM-91
+				// repeat guard, as food eaten for nothing does.
+				return fmt.Sprintf("[error] %s", modelErr.Error()), dispatchOutcome{consumedNothing: errors.Is(err, sim.ErrNotHungry)}
 			}
 			log.Printf("handlers: dispatch %q: command send failed: %v", vc.Name, err)
 			return "[error: command_failed] world command rejected the tool", dispatchOutcome{}

@@ -38,6 +38,11 @@ var (
 	// w.ItemKinds (case-insensitive). LLM typo or hallucinated kind.
 	ErrUnknownItemKind = errors.New("unknown item kind")
 
+	// ErrNotHungry: food that would ease nothing (LLM-1219). The tool loop reads
+	// it as a consume that did nothing, so the same food is not tried again in the
+	// turn. The text goes to the model as it is.
+	ErrNotHungry = errors.New("you are not hungry; keep the food for later")
+
 	// ErrOwnProduceStock — the actor works a wholesaler-tagged business and the
 	// item is one of its produce rows, so it is stock to sell, not food for the
 	// producer (LLM-267). Distinct from ErrNotConsumable: the item IS edible
@@ -518,7 +523,7 @@ func Consume(actorID ActorID, itemName string, qty int, at time.Time) Command {
 			// nothing to do ate bowl after bowl, and a meal holds him in place. Drinks
 			// stay open: people drink for company.
 			if !def.IsDrink() && !packGoodEasesANeed(actor, def) {
-				return nil, errors.New("you are not hungry; keep the food for later")
+				return nil, ErrNotHungry
 			}
 
 			// ZBBS-WORK-391: consume only what the actor's needs can absorb;
