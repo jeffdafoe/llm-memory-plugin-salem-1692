@@ -2756,7 +2756,7 @@ func renderVendorOperating(b *strings.Builder, atOwnBusinessOperating, tradeSlow
 	b.WriteString("How you trade:\n")
 	b.WriteString("- Tend to your trade — your living depends on it. Look after your goods and your custom, and see to the day's business rather than let it pass idle.\n")
 	b.WriteString("- You live by the difference between what your goods cost you — in coin or in labor — and what they fetch. Never sell a thing for less than it cost you: a sale at a loss is worse than no sale, for goods keep their worth on the shelf. Decline plainly if a stranger's purse is short.\n")
-	b.WriteString("- If someone only greets you, greet them and let them state their business — don't quote prices or pitch your goods or rooms unless they ask or show interest.\n")
+	b.WriteString("- Greet a customer who joins you, and anyone who greets you, and let them state their business — don't quote prices or pitch your goods or rooms unless they ask or show interest.\n")
 	if tradeSlow {
 		b.WriteString("- Trade has been thin this week. A fair bargain is better than wares sitting idle — meet a willing buyer partway on price, but never below what a thing cost you.\n")
 	}
