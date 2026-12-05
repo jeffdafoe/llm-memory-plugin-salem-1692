@@ -355,6 +355,13 @@ const STATION_BOX := Rect2(-8, -24, 16, 26)
 ## How far (room art px, to where the feet go) a tap on furniture looks for a
 ## place to stand: about two and a half squares.
 const TAP_REACH := 40.0
+## What a room's front door leads to (LLM-1226): out of the building. The client
+## leaves by it itself; the engine is never asked to go to a room of that name.
+const OUTSIDE := "outside"
+## A front door's tap rect around where the feet go (room art px), when the plan
+## gives it none — the size of the guest room's door to the hall, on the room's
+## bottom edge.
+const OUT_TAP := Rect2(-12, -16, 24, 20)
 
 ## The room's art: by the structure's id (the Tavern, the Inn), else by its
 ## plan's `art` (a home, LLM-782), titled with the plan's name — the home's.
@@ -388,6 +395,15 @@ static func with_layout(art: Dictionary, plan: Dictionary) -> Dictionary:
     if plan.is_empty():
         return room
     room["door"] = _spot(plan.get("door", {}))
+    # A ground-floor room's front door leads nowhere on the plan: it is the way
+    # out to the village (LLM-1226). A room has no × to leave by, so a tap on
+    # its foot is how the player goes out.
+    var door: Dictionary = room["door"]
+    if str(door.get("leads", "")) == "" and door.get("square", Vector2i(-1, -1)) != Vector2i(-1, -1):
+        door["leads"] = OUTSIDE
+        if not door.has("tap"):
+            door["tap"] = Rect2(int(door["x"]) + OUT_TAP.position.x, int(door["y"]) + OUT_TAP.position.y,
+                OUT_TAP.size.x, OUT_TAP.size.y)
     room["keeper"] = _spot(plan.get("keeper", {}))
     if plan.get("keeper_door", null) is Dictionary:
         room["keeper_door"] = _spot(plan["keeper_door"])
@@ -632,6 +648,31 @@ static func way_at(room: Dictionary, art: Vector2) -> String:
         if tap is Rect2 and str(spot.get("leads", "")) != "" and (tap as Rect2).has_point(art):
             return str(spot["leads"])
     return ""
+
+## The square a way is stood on to go through it (LLM-1226): that of the door or
+## stairs that leads to `to`. (-1, -1) for none.
+static func way_square(room: Dictionary, to: String) -> Vector2i:
+    for spot in [room.get("door", {})] + room.get("spots", []):
+        if str(spot.get("leads", "")) == to:
+            return spot.get("square", Vector2i(-1, -1))
+    return Vector2i(-1, -1)
+
+## Where the player stands before they lie down on a bed tapped at `art`
+## (LLM-1226): the room's bedside (a guest room's `rise` place), else the free
+## floor drawn nearest the tap. (-1, -1) when there is none: they lie down from
+## where they are.
+static func bedside(room: Dictionary, art: Vector2, held := {}) -> Vector2i:
+    for spot in room.get("spots", []):
+        if (spot.get("use", []) as Array).has("rise"):
+            var square: Vector2i = spot.get("square", Vector2i(-1, -1))
+            if not held.has(square) and walkable(room, square):
+                return square
+    var floor: Array = []
+    var grid: Array = room.get("grid", [])
+    for y in grid.size():
+        for x in str(grid[y]).length():
+            floor.append(Vector2i(x, y))
+    return _nearest_free(room, art, floor, held)
 
 ## Whether a tap at `art` falls on one of the room's beds — its cover and the
 ## pillow above it (LLM-801).

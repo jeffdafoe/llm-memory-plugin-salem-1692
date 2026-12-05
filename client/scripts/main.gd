@@ -745,6 +745,7 @@ func _build_ui() -> void:
     interior_panel_layer.floor_tapped.connect(_on_interior_floor_tapped)
     interior_panel_layer.room_tapped.connect(_on_interior_room_tapped)
     interior_panel_layer.bed_tapped.connect(_on_interior_bed_tapped)
+    interior_panel_layer.wake_tapped.connect(_on_wake_pressed)
     if talk_panel_layer != null and talk_panel_layer.has_signal("vacant_rooms_changed"):
         talk_panel_layer.vacant_rooms_changed.connect(interior_panel_layer.set_vacant_rooms)
     if talk_panel_layer != null and talk_panel_layer.has_signal("my_room_changed"):
@@ -1749,9 +1750,10 @@ func _walk_out_tile(sid: String, stall: bool) -> Vector2i:
     var pin := StallScenes.pin_tile(house)
     return VillageApi.world_to_tile_padded((Vector2(pin) + Vector2(0.5, 0.5)) * StallScenes.TILE)
 
-## The player closed a room's window (LLM-787): they leave — walk out the
-## door to just outside it (the building's loiter pin), as a click on the
-## ground there would. A stall has no inside, so its window just closes.
+## The player leaves a room by its front door (LLM-1226; LLM-787 left by the
+## window's ×): walk out the door to just outside it (the building's loiter
+## pin), as a click on the ground there would. A stall has no inside: closing
+## its window walks nowhere.
 func _on_interior_dismissed(sid: String, stall: bool) -> void:
     var tile := _walk_out_tile(sid, stall)
     if tile == NO_TILE:
@@ -2066,7 +2068,11 @@ func _on_interior_floor_tapped(square: Vector2i) -> void:
         add_child(_pc_move_inside_http)
         _pc_move_inside_http.request_completed.connect(func(_r, code, _h, _b):
             if Auth.check_response(code) and (code < 200 or code >= 300):
-                push_warning("/pc/move_inside non-2xx: code=%s" % code))
+                push_warning("/pc/move_inside non-2xx: code=%s" % code)
+                # A walk to a door, the stairs or the bed that cannot happen:
+                # they go through from where they are (LLM-1226).
+                if interior_panel_layer != null:
+                    interior_panel_layer.walk_refused())
     _pc_move_inside_http.cancel_request()
     var err := _pc_move_inside_http.request(Auth.api_base + "/api/village/pc/move_inside",
         Auth.auth_headers(), HTTPClient.METHOD_POST, JSON.stringify({"square": [square.x, square.y]}))
@@ -2080,6 +2086,14 @@ func _on_interior_floor_tapped(square: Vector2i) -> void:
 ## where they tapped.
 func _on_interior_room_tapped(to: String) -> void:
     if not Auth.is_authenticated():
+        return
+    # The front door (LLM-1226): they have walked to it; now out of the
+    # building to just outside it, as the room window's × did before rooms lost
+    # it. The window closes as they leave (_sync_interior).
+    if to == InteriorRooms.OUTSIDE:
+        var sid := _local_pc_place()
+        if sid != "":
+            _on_interior_dismissed(sid, false)
         return
     if _pc_go_room_http == null:
         _pc_go_room_http = HTTPRequest.new()
