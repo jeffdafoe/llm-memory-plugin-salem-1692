@@ -2414,6 +2414,19 @@ var perceptionScenarios = []perceptionScenario{
 		build: farmOwnerSettledInTavernEvening,
 	},
 	{
+		name: "guest_at_the_tavern_party",
+		summary: "LLM-1214: the same farm owner in the Tavern, called there by an operator, at 22:30 — past the evening " +
+			"window, when the go-home steer would speak. The golden pins the party's scene in its place, no steer home, no " +
+			"'## Farm upkeep', and the pull that moves a guest to liven up the room.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return tavernPartyGuest("tavern") },
+	},
+	{
+		name: "guest_walking_to_the_tavern_party",
+		summary: "LLM-1214: the same guest at 22:30, on the way there. The golden pins the line that accounts for the walk " +
+			"the engine started, and no steer home.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return tavernPartyGuest("") },
+	},
+	{
 		name: "homed_worker_evening_batch_holds_leisure",
 		summary: "LLM-335: the SAME homed day-shift agent and evening as homed_worker_evening_tavern_open (Ezekiel at his " +
 			"forge at 20:30, inside the [shift-end, 22:00) window, flush enough for a drink), but with a Cheese batch in the " +
@@ -18268,6 +18281,24 @@ func farmOwnerSettledInTavernEvening() (*sim.Snapshot, sim.ActorID, []sim.Warran
 		},
 	}
 	return snap, actorID, nil
+}
+
+// tavernPartyGuest is the LLM-1214 fixture: Elizabeth Ellis called to the Tavern,
+// at 22:30, in it or on her way.
+func tavernPartyGuest(inside sim.StructureID) (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	snap, id, _ := farmOwnerSettledInTavernEvening()
+	now := 1350
+	snap.LocalMinuteOfDay = &now
+	a := snap.Actors[id]
+	a.PartyAt, a.InsideStructureID = "tavern", inside
+	if inside == "" {
+		a.Pos = sim.WorldPos{X: 1600, Y: 1600}.Tile()
+		a.MoveDestKind, a.MoveDestStructureID = sim.MoveDestinationStructureEnter, "tavern"
+		return snap, id, nil
+	}
+	return snap, id, []sim.WarrantMeta{{Force: true, Reason: sim.AdminDirectiveWarrantReason{
+		Message: "tell the whole room a tall tale, the stranger the better, and swear every word of it is true.",
+	}}}
 }
 
 // homedWorkerEveningBatchHoldsLeisure is the LLM-335 case: the SAME homed day-shift

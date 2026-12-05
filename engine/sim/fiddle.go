@@ -6,9 +6,10 @@ import (
 )
 
 // fiddle.go — LLM-1205. A villager who carries AttrFiddler plays the fiddle in
-// the Tavern at night, while somebody else in the common room can hear it. The
-// engine only says who is playing and where: each client plays the tune (muffled
-// outside and upstairs), and the people in the room read it in their prompt.
+// the Tavern at night (or at a party there, LLM-1214), while somebody else in the
+// common room can hear it. The engine only says who is playing and where: each
+// client plays the tune (muffled outside and upstairs), and the people in the room
+// read it in their prompt.
 //
 // Nothing is stored: World.music is worked out again every familiar tick, so a
 // restart finds the same player within a second or two.
@@ -44,7 +45,7 @@ func reconcileMusic(w *World, now time.Time) {
 // musicNow is the playing fiddler, by id when there are several, so the answer
 // does not flicker with the map order.
 func musicNow(w *World, now time.Time) Music {
-	if w.Phase != PhaseNight {
+	if w.Phase != PhaseNight && w.party == nil {
 		return Music{}
 	}
 	var players []ActorID

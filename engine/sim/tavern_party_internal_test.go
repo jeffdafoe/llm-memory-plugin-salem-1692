@@ -1,0 +1,142 @@
+package sim
+
+import (
+	"slices"
+	"testing"
+	"time"
+)
+
+// partyRoom is a party of three in the Tavern with John Ellis (its keeper) and a
+// player, all in one conversation.
+func partyRoom(now time.Time) *World {
+	people := []*Actor{
+		{ID: "john", Kind: KindNPCStateful, WorkStructureID: "tavern", BusinessownerState: &BusinessownerState{}},
+		{ID: "lewis", Kind: KindNPCStateful, Attributes: map[string][]byte{AttrFiddler: nil}},
+		{ID: "anne", Kind: KindNPCStateful},
+		{ID: "moses", Kind: KindNPCStateful},
+		{ID: "jeff", Kind: KindPC, LastPCSeenAt: &now},
+	}
+	w := keeperTavernWorld(false, people...)
+	w.VillageObjects = map[VillageObjectID]*VillageObject{"tavern": {ID: "tavern", Tags: []string{VisitorTagTavern}}}
+	h := &Huddle{ID: "hud", StructureID: "tavern", Members: map[ActorID]struct{}{}, ConversationSince: now.Add(-time.Hour)}
+	for _, a := range people {
+		placeInside(w, "tavern", a.ID)
+		a.CurrentHuddleID = "hud"
+		h.Members[a.ID] = struct{}{}
+	}
+	w.Huddles = map[HuddleID]*Huddle{"hud": h}
+	w.party = &tavernParty{
+		At: "tavern", Guests: map[ActorID]struct{}{"lewis": {}, "anne": {}, "moses": {}},
+		Until: now.Add(time.Hour), LastPlayerAt: now, NextMoment: now.Add(time.Minute),
+	}
+	return w
+}
+
+func urged(w *World) int {
+	n := 0
+	for _, a := range w.Actors {
+		for _, m := range a.Warrants {
+			if _, ok := m.Reason.(AdminDirectiveWarrantReason); ok {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// Every few minutes one guest is moved to liven up the room, and the age of the
+// conversation starts over.
+func TestTavernPartyMoment(t *testing.T) {
+	now := time.Date(2026, 12, 4, 20, 0, 0, 0, time.UTC)
+	w := partyRoom(now)
+	tendTavernParty(w, now)
+	if n := urged(w); n != 0 {
+		t.Fatalf("%d guests moved before the first moment is due", n)
+	}
+	at := now.Add(time.Minute)
+	w.Actors["jeff"].LastPCSeenAt = &at
+	tendTavernParty(w, at)
+	if n := urged(w); n != 1 {
+		t.Errorf("%d guests moved, want 1", n)
+	}
+	if got := w.Huddles["hud"].ConversationSince; !got.Equal(at) {
+		t.Errorf("ConversationSince = %v, want %v", got, at)
+	}
+}
+
+func TestTavernPartyEnds(t *testing.T) {
+	now := time.Date(2026, 12, 4, 20, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name   string
+		change func(w *World)
+		after  time.Duration
+		over   bool
+	}{
+		{"under way", func(*World) {}, 10 * time.Second, false},
+		{"its time is up", func(*World) {}, time.Hour, true},
+		{"the player has just left", func(w *World) { delete(w.actorsByStructure["tavern"], "jeff") }, 14 * time.Minute, false},
+		{"the player is long gone", func(w *World) { delete(w.actorsByStructure["tavern"], "jeff") }, 15 * time.Minute, true},
+		{"every guest has left", func(w *World) {
+			for id := range w.party.Guests {
+				w.Actors[id].InsideStructureID = ""
+			}
+		}, 10 * time.Second, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := partyRoom(now)
+			tc.change(w)
+			at := now.Add(tc.after)
+			tendTavernParty(w, at)
+			if over := w.party == nil; over != tc.over {
+				t.Errorf("over = %v, want %v", over, tc.over)
+			}
+		})
+	}
+}
+
+// A guest on the way in stays a guest; one who walked out is let go.
+func TestTavernPartyLetsGuestsLeave(t *testing.T) {
+	now := time.Date(2026, 12, 4, 20, 0, 0, 0, time.UTC)
+	w := partyRoom(now)
+	w.Actors["anne"].InsideStructureID = ""
+	w.Actors["anne"].MoveIntent = &MoveIntent{Destination: NewStructureEnterDestination("tavern")}
+	w.Actors["moses"].InsideStructureID = ""
+	w.Actors["moses"].MoveIntent = &MoveIntent{Destination: NewStructureEnterDestination("home")}
+	tendTavernParty(w, now)
+	if partyPlace(w, "anne") != "tavern" || partyPlace(w, "moses") != "" {
+		t.Errorf("guests = %v, want anne and not moses", w.party.Guests)
+	}
+}
+
+// Nobody answers for the whole room.
+func TestPartyListeners(t *testing.T) {
+	now := time.Date(2026, 12, 4, 20, 0, 0, 0, time.UTC)
+	everyone := []ActorID{"john", "lewis", "anne", "moses"}
+	for range 20 { // the answerers are drawn at random
+		w := partyRoom(now)
+		if got := PartyListeners(w, &Spoke{SpeakerID: "jeff", HuddleID: "hud", RecipientIDs: everyone, At: now}); len(got) != 2 || got[0] != "john" {
+			t.Fatalf("a player to the room: %v, want the keeper and one more", got)
+		}
+		if got := PartyListeners(w, &Spoke{SpeakerID: "anne", HuddleID: "hud", RecipientIDs: []ActorID{"john", "lewis", "moses", "jeff"}, At: now}); len(got) != 1 || got[0] == "jeff" {
+			t.Fatalf("a villager to the room: %v, want one villager", got)
+		}
+	}
+	w := partyRoom(now)
+	if got := PartyListeners(w, &Spoke{SpeakerID: "jeff", HuddleID: "hud", AddressedID: "moses", RecipientIDs: everyone, At: now}); !slices.Equal(got, []ActorID{"moses"}) {
+		t.Errorf("a player to Moses: %v", got)
+	}
+	w.party = nil
+	if got := PartyListeners(w, &Spoke{SpeakerID: "jeff", HuddleID: "hud", RecipientIDs: everyone, At: now}); !slices.Equal(got, everyone) {
+		t.Errorf("an ordinary evening: %v, want everybody", got)
+	}
+}
+
+// The fiddle plays at a party before dark too.
+func TestMusicAtAPartyByDay(t *testing.T) {
+	now := time.Date(2026, 12, 4, 17, 0, 0, 0, time.UTC)
+	w := partyRoom(now)
+	w.Phase = PhaseDay
+	if got := musicNow(w, now); got.ActorID != "lewis" {
+		t.Errorf("musicNow = %+v, want Lewis playing", got)
+	}
+}

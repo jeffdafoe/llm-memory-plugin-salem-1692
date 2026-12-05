@@ -130,6 +130,7 @@ func EvaluateFamiliarTick(now time.Time) Command {
 // works out who is playing the fiddle (LLM-1205).
 // MUST be called from inside a Command.Fn.
 func evaluateFamiliars(w *World, now time.Time) {
+	tendTavernParty(w, now)
 	reconcileMusic(w, now)
 	for _, a := range w.Actors {
 		if LanternLit(a, now) {

@@ -86,7 +86,7 @@ func handleSpokeWarrants(w *sim.World, evt sim.Event) {
 	if sp, ok := w.Actors[spoke.SpeakerID]; ok && sp.Kind == sim.KindPC {
 		speakerIsPC = true
 	}
-	for _, peerID := range spoke.RecipientIDs {
+	for _, peerID := range sim.PartyListeners(w, spoke) {
 		if peerID == spoke.SpeakerID {
 			// Defensive — sim.Speak filters speaker out of RecipientIDs.
 			continue

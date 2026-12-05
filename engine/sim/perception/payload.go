@@ -2567,6 +2567,9 @@ type EveningLeisureView struct {
 	BatchItemLabel string // the batch good's display label, for the hold line ("the batch of Cheese …")
 
 	SettledIn bool // LLM-345: inside the venue, passing the evening — render the room, not the invitation
+
+	Party      bool // LLM-1214: with SettledIn, the room is a party the villagers were called to
+	PartyBound bool // LLM-1214: on the way to that party
 }
 
 // Invitation reports whether the view is the movement invitation ("the tavern's
@@ -2577,7 +2580,7 @@ type EveningLeisureView struct {
 // a tick for them would restore the constant idle deliberation each was added to
 // remove. Nil-safe so callers can test a possibly-absent view in one expression.
 func (v *EveningLeisureView) Invitation() bool {
-	return v != nil && !v.BatchHold && !v.SettledIn
+	return v != nil && !v.BatchHold && !v.SettledIn && !v.PartyBound
 }
 
 // SceneView describes the primary scene and, when a baseline could be

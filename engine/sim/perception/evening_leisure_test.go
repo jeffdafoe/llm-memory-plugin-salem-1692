@@ -757,7 +757,11 @@ func TestGoldensNoWorkErrandCuesInsideLeisureVenue(t *testing.T) {
 			// render branch silently dropped out from under a correct build.
 			if v := Build(snap, actorID, warrants).EveningLeisure; v != nil && v.SettledIn {
 				rooms++
-				if !strings.Contains(out, "of an evening — the fire lit, the room warm") {
+				room := "of an evening — the fire lit, the room warm"
+				if v.Party { // LLM-1214: a party has a room of its own
+					room = "here you are among the company"
+				}
+				if !strings.Contains(out, room) {
 					t.Errorf("scenario %q: the payload carries the settled-in view but the rendered prompt has no room — the evening must not evaporate at the threshold (LLM-345)", sc.name)
 				}
 			}

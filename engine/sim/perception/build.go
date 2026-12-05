@@ -574,7 +574,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// unmodified views; the steer is nil here regardless (inEveningLeisure suppresses
 	// its off-shift arm), but the ordering keeps that a coincidence rather than a
 	// dependency.
-	if settledAtLeisureVenue(snap, actorSnap) {
+	if settledAtLeisureVenue(snap, actorSnap) || (actorSnap.PartyAt != "" && headingToLeisureVenue(snap, actorSnap)) {
 		p.FarmUpkeep = p.FarmUpkeep.LossOnly() // LLM-1005: the errand goes, the loss line stays
 		p.Restocking = nil
 		p.StallRepairBuy = nil
@@ -3105,6 +3105,9 @@ func subjectNightPlace(snap *sim.Snapshot, a *sim.ActorSnapshot) (sim.StructureI
 // he ever went near the tavern. They key on tookEveningLeisure instead: on having
 // actually gone to the pub.
 func inEveningLeisure(snap *sim.Snapshot, a *sim.ActorSnapshot) bool {
+	if a != nil && a.PartyAt != "" {
+		return true // called to the Tavern by an operator, whatever the hour (LLM-1214)
+	}
 	_, _, hasNightPlace := subjectNightPlace(snap, a)
 	return hasNightPlace && inEveningWindow(snap, a)
 }
@@ -3187,7 +3190,7 @@ func settledAtLeisureVenue(snap *sim.Snapshot, a *sim.ActorSnapshot) bool {
 // does not require a night-place: physically being at the pub is the signal, and the seek-work
 // gates it feeds are already worker-scoped.
 func tookEveningLeisure(snap *sim.Snapshot, a *sim.ActorSnapshot) bool {
-	return inEveningWindow(snap, a) && (insideLeisureVenue(snap, a) || headingToLeisureVenue(snap, a))
+	return (inEveningWindow(snap, a) || a.PartyAt != "") && (insideLeisureVenue(snap, a) || headingToLeisureVenue(snap, a))
 }
 
 // nearestTaggedVenue returns the structure id + display label of the nearest
@@ -3268,6 +3271,21 @@ func buildEveningLeisure(snap *sim.Snapshot, a *sim.ActorSnapshot, anchors *Anch
 	// the meeting the same way home did in the live incident.
 	if summonsActive(snap, a) {
 		return nil
+	}
+	// LLM-1214: called to a party at the tavern. One line for the walk there, one
+	// for the room; a guest already walking out gets neither.
+	if a.PartyAt != "" {
+		if hasRedNeed(a, snap) {
+			return nil
+		}
+		label, _ := resolveStructureLabel(snap, a.PartyAt)
+		if a.InsideStructureID == a.PartyAt {
+			if leavingLeisureVenue(a) {
+				return nil
+			}
+			return &EveningLeisureView{SettledIn: true, Party: true, VenueLabel: label}
+		}
+		return &EveningLeisureView{PartyBound: true, VenueLabel: label}
 	}
 	// Transient traveler (LLM-373): a homeless visitor has no night-place of its
 	// own, so the resident subjectNightPlace / inEveningLeisure gates below exclude
