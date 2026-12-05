@@ -910,8 +910,10 @@ func _turn_fiddler(delta: float) -> void:
     if holder == null:
         return
     var spr := holder.get_child(0) as AnimatedSprite2D
+    if spr == null or not String(spr.animation).ends_with("_fiddle"):
+        return
     _fiddle_left -= delta
-    if _fiddle_left > 0.0 or spr == null or not String(spr.animation).ends_with("_fiddle"):
+    if _fiddle_left > 0.0:
         return
     _fiddle_left = _bustle_rng.randf_range(FIDDLE_TURN.x, FIDDLE_TURN.y)
     _fiddle_facing = "east" if _fiddle_facing == "south" else "south"
