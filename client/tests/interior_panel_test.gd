@@ -508,6 +508,15 @@ func _test_draws_people() -> void:
         sit_spr = people.get_node("sitter").get_child(0)
         _check("playing '%s'" % who, sit_spr.animation, &"south_fiddle" if who != "" else StringName(str(spots[seat]["facing"]) + "_seat"))
         var pegs := people.get_children().filter(func(c: Node) -> bool: return c.has_meta("fiddle"))
+        if who != "":
+            _panel._fiddle_left = 0.0
+            _panel._turn_fiddler(0.1)
+            _check("they turn to the rest of the room", sit_spr.animation, &"east_fiddle")
+            _panel._turn_fiddler(0.1)
+            _check("and stay turned a while", sit_spr.animation, &"east_fiddle")
+            _panel._fiddle_left = 0.0
+            _panel._turn_fiddler(0.1)
+            _check("and turn back", sit_spr.animation, &"south_fiddle")
         _check("the fiddle is off the wall while it is played", [pegs.size(), pegs[0].visible if pegs.size() > 0 else null], [1, who == ""])
     _check("redraw only on change", _panel._signature != "", true)
     var before: Node = _drawn(people)[0]
