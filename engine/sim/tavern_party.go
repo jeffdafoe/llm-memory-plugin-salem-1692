@@ -292,19 +292,21 @@ func refreshPartyTalk(w *World, now time.Time) {
 	h.LoopingReason = ""
 }
 
-// partyMoment moves one guest in the room to do the next of partyMoments.
+// partyMoment moves one guest in the room to do the next of partyMoments. An
+// order needs a guest in conversation: only they have the buying tool.
 func partyMoment(w *World, now time.Time) {
+	urge := partyMoments[w.party.Moments%len(partyMoments)]
+	w.party.Moments++
+	order := urge == partyDrink || urge == partySupper
 	var here []*Actor
 	for id := range w.party.Guests {
-		if a := w.Actors[id]; a != nil && a.MoveIntent == nil && inTavernRoom(w, a, now) {
+		if a := w.Actors[id]; a != nil && a.MoveIntent == nil && inTavernRoom(w, a, now) && !(order && a.CurrentHuddleID == "") {
 			here = append(here, a)
 		}
 	}
-	if len(here) == 0 {
-		return
+	if len(here) > 0 {
+		pull(w, here[rand.IntN(len(here))], urge, now)
 	}
-	pull(w, here[rand.IntN(len(here))], partyMoments[w.party.Moments%len(partyMoments)], now)
-	w.party.Moments++
 }
 
 // pull gives a an urge on a turn of its own, as the umbilical's nudge does.

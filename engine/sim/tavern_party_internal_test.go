@@ -64,6 +64,22 @@ func TestTavernPartyMoment(t *testing.T) {
 	}
 }
 
+// Food and drink are ordered by somebody who has the buying tool: a guest in
+// conversation.
+func TestTavernPartyOrderNeedsConversation(t *testing.T) {
+	now := time.Date(2026, 12, 4, 20, 0, 0, 0, time.UTC)
+	for range 20 {
+		w := partyRoom(now)
+		w.party.Moments = 1 // partyDrink
+		w.party.NextMoment = now
+		w.Actors["lewis"].CurrentHuddleID, w.Actors["anne"].CurrentHuddleID = "", ""
+		tendTavernParty(w, now)
+		if len(w.Actors["moses"].Warrants) != 1 || urged(w) != 1 {
+			t.Fatalf("the order did not go to Moses, the guest in conversation")
+		}
+	}
+}
+
 func TestTavernPartyEnds(t *testing.T) {
 	now := time.Date(2026, 12, 4, 20, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {
