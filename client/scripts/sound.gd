@@ -68,7 +68,8 @@ const SOUNDS := {
     "quack_alarm": {"files": ["duck_alarm_1.ogg", "duck_alarm_2.ogg"], "db": -16.0, "pitch": 0.04},
     # A cow fed sage (LLM-797), heard from where she stands.
     "cow_moo": {"files": ["cow_moo.ogg"], "db": -16.0, "pitch": 0.06, "reach": 16.0},
-    # A player in an outhouse (LLM-806): its door, and what goes on inside.
+    # A player in an outhouse (LLM-806): its door, and what goes on inside. The
+    # stalls' side doors creak the same until LLM-1199 finds door sounds.
     "outhouse_door": {"files": ["creak1.ogg", "creak2.ogg", "creak3.ogg"], "db": -16.0, "pitch": 0.05, "base": 1.2, "reach": 12.0},
     "fart": {"files": ["fart_1.ogg", "fart_2.ogg", "fart_3.ogg"], "db": -10.0, "pitch": 0.04, "reach": 20.0},
     "windlass_turn": {"files": ["creak1.ogg", "creak2.ogg", "creak3.ogg"], "db": -18.0, "pitch": 0.0},

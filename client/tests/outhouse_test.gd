@@ -13,6 +13,9 @@ extends SceneTree
 ##     inside-change frame during the stay does not show them, the end of an
 ##     earlier stay does not show a player who went back in, and the door is
 ##     heard on going in.
+##  4. The door: a player standing at it walks in, it shuts behind them and they
+##     are out of sight, it opens to let them out, and they are back where they
+##     stood, in view, when the stay ends. One drawn far off is hidden at once.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --import
@@ -27,6 +30,7 @@ const TESTS := [
     "_test_distance_falloff",
     "_test_play_at_by_distance",
     "_test_outhouse_stay",
+    "_test_in_and_out_by_the_door",
 ]
 
 ## A stay short enough to wait out, long enough to read between.
@@ -158,7 +162,9 @@ func _test_outhouse_stay() -> void:
     _world.add_child(me)
     _world.placed_npcs["pc-me"] = me
     _world.pc_actor_id = "pc-me"
+    # Too far off to be seen walking in: hidden for the whole stay.
     var them := Node2D.new()
+    them.position = Vector2(0, 400)
     _world.add_child(them)
     _world.placed_npcs["pc-them"] = them
 
@@ -194,5 +200,55 @@ func _test_outhouse_stay() -> void:
 
     _world.placed_objects.erase("oh")
     _world.placed_npcs.erase("pc-me")
+    _world.placed_npcs.erase("pc-them")
+    _done()
+
+
+func _test_in_and_out_by_the_door() -> void:
+    var way_out: float = _world.OuthouseDoor.WAY_OUT
+    var house := Node2D.new()
+    house.position = Vector2(320, 320)
+    var picture := Sprite2D.new()
+    picture.position = Vector2(-32, -108.8)
+    house.add_child(picture)
+    _world.get_node("Objects").add_child(house)
+    _world.placed_objects["oh"] = house
+    var home := house.position + Vector2(0, 32)
+    var them := Node2D.new()
+    them.position = home
+    _world.add_child(them)
+    _world.placed_npcs["pc-them"] = them
+
+    _world.apply_outhouse_used({"object_id": "oh", "actor_id": "pc-them", "seconds": way_out + 2.2})
+    await create_timer(0.3).timeout
+    _check("going in — in view on the way", them.visible and them.position.y < home.y)
+    _check("going in — the door is open", _world.outhouse_door._layers.has("oh"))
+    _world.apply_npc_inside_change({"id": "pc-them", "inside": false})
+    _check("an inside-change frame on the way in — still in view", them.visible)
+
+    await create_timer(1.5).timeout
+    _check("inside — out of sight", not them.visible)
+    _check("inside — the door is shut", not _world.outhouse_door._layers.has("oh"))
+    _world.apply_npc_inside_change({"id": "pc-them", "inside": false})
+    _check("an inside-change frame while inside — still out of sight", not them.visible)
+
+    await create_timer(0.7).timeout
+    _check("coming out — in view", them.visible)
+    _check("coming out — the door is open", _world.outhouse_door._layers.has("oh"))
+
+    await create_timer(way_out).timeout
+    _check("the stay over — in view", them.visible)
+    _check("the stay over — back where they stood", them.position.distance_to(home) < 1.0)
+    _check("the stay over — the door is shut", not _world.outhouse_door._layers.has("oh"))
+
+    # The house goes (the editor) while its door is open: the open door goes too.
+    _world.apply_outhouse_used({"object_id": "oh", "actor_id": "pc-them", "seconds": way_out + 2.2})
+    await create_timer(0.3).timeout
+    var front: Node2D = _world.outhouse_door._layers["oh"][1]
+    _world.placed_objects.erase("oh")
+    house.queue_free()
+    await create_timer(0.1).timeout
+    _check("the house gone — no open door left behind", not is_instance_valid(front))
+
     _world.placed_npcs.erase("pc-them")
     _done()

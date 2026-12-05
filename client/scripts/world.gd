@@ -44,6 +44,7 @@ const WorkAim = preload("res://scripts/work_aim.gd")
 const WorkChipsScript = preload("res://scripts/work_chips.gd")
 const WellBucket = preload("res://scripts/well_bucket.gd")
 const StallDoors = preload("res://scripts/stall_doors.gd")
+const OuthouseDoor = preload("res://scripts/outhouse_door.gd")
 const DoorPanelScript = preload("res://scripts/door_panel.gd")
 
 ## When the player last knocked at each door (sid -> Time.get_ticks_msec()), set
@@ -56,7 +57,7 @@ const SPEECH_BUBBLE_NODE_NAME := "SpeechBubble"
 ## first fart after the door shuts, the pause between farts, the quiet before
 ## the door opens, the shortest fart file, and the length assumed for a fart
 ## this client does not hear (out of reach) so the sequence still runs on.
-const OUTHOUSE_FIRST_FART := 1.5
+const OUTHOUSE_FIRST_FART := 2.4
 const OUTHOUSE_FART_GAP := Vector2(0.4, 1.4)
 const OUTHOUSE_EXIT_QUIET := 0.8
 const OUTHOUSE_SHORTEST_FART := 1.8
@@ -388,6 +389,7 @@ func world_ready_pending_summary() -> String:
 # one texture.
 var placed_npcs: Dictionary = {}    # id -> Node2D (sprite container)
 var stall_doors := StallDoors.new(self)
+var outhouse_door := OuthouseDoor.new(self)
 var _npc_sheets: Dictionary = {}    # sheet_path -> Texture2D (an ImageTexture downloaded, or a packed CompressedTexture2D)
 var _failed_sheets: Dictionary = {} # sheet_path -> true; downloads/decodes that
                                     # permanently failed. _render_pending_npcs
@@ -819,7 +821,8 @@ func apply_npc_inside_change(data: Dictionary) -> void:
         container.position = VillageApi.tile_to_world(int(data.get("x", 0)), int(data.get("y", 0)))
     container.set_meta("inside", inside)
     container.set_meta("inside_structure_id", inside_structure_id)
-    container.visible = _compute_npc_visible(inside, inside_structure_id) and not in_outhouse(container)
+    container.visible = _compute_npc_visible(inside, inside_structure_id) \
+        and not (in_outhouse(container) and outhouse_door.hides(container))
     if not on_foot:
         _apply_stand_offset_if_applicable(container, inside, inside_structure_id)
     _set_room_square(container, data.get("room_square", null))
@@ -1009,8 +1012,9 @@ func play_sound_at(sound_name: String, at: Vector2) -> float:
     return Sound.play_at(sound_name, at, me.global_position)
 
 ## Apply an outhouse_used broadcast (LLM-806): a player went into an outhouse.
-## They are hidden for the stay, the door creaks, the farts follow one after
-## another, and the door creaks again as they come out.
+## They go in by its door (outhouse_door.gd) and are hidden for the stay; the door
+## creaks, the farts follow one after another, and the door creaks again as they
+## come out. They are back where they stood when the stay ends.
 func apply_outhouse_used(data: Dictionary) -> void:
     var house: Node2D = placed_objects.get(str(data.get("object_id", "")), null)
     if house == null or not is_instance_valid(house):
@@ -1026,9 +1030,17 @@ func apply_outhouse_used(data: Dictionary) -> void:
     _outhouse_visits[actor_id] = visit
     if who != null and is_instance_valid(who):
         who.set_meta("outhouse_until_ms", Time.get_ticks_msec() + int(seconds * 1000.0))
+    var house_id := str(data["object_id"])
+    var walks: bool = outhouse_door.go_in(house_id, house, who)
+    if not walks and who != null and is_instance_valid(who):
         who.visible = false
     play_sound_at("outhouse_door", at)
-    var farts_end := Time.get_ticks_msec() / 1000.0 + seconds - OUTHOUSE_EXIT_QUIET
+    var door_opens := maxf(seconds - (OuthouseDoor.WAY_OUT if walks else 0.0), 0.0)
+    get_tree().create_timer(door_opens).timeout.connect(func() -> void:
+        if _outhouse_visits.get(actor_id, 0) == visit:
+            outhouse_door.let_out(house_id)
+            play_sound_at("outhouse_door", at))
+    var farts_end := Time.get_ticks_msec() / 1000.0 + door_opens - OUTHOUSE_EXIT_QUIET
     get_tree().create_timer(OUTHOUSE_FIRST_FART).timeout.connect(_outhouse_fart.bind(at, farts_end, actor_id, visit))
     get_tree().create_timer(seconds).timeout.connect(func() -> void:
         if _outhouse_visits.get(actor_id, 0) != visit:
@@ -1036,8 +1048,7 @@ func apply_outhouse_used(data: Dictionary) -> void:
         _outhouse_visits.erase(actor_id)
         if who != null and is_instance_valid(who):
             who.remove_meta("outhouse_until_ms")
-            who.visible = _compute_npc_visible(bool(who.get_meta("inside", false)), str(who.get_meta("inside_structure_id", "")))
-        play_sound_at("outhouse_door", at))
+            who.visible = _compute_npc_visible(bool(who.get_meta("inside", false)), str(who.get_meta("inside_structure_id", ""))))
 
 ## One fart, then the next after a pause, while there is still room before
 ## farts_end (seconds on the ticks clock) for the shortest one, and while the
@@ -2039,6 +2050,7 @@ func _process(delta: float) -> void:
         if container.has_meta("walking"):
             _tick_npc_walk(container)
     stall_doors.tick(delta)
+    outhouse_door.tick(delta)
 
 ## Test seam (LLM-640): when >= 0, _tick_npc_walk reads this instead of the
 ## real clock, so the headless harness can assert exact interpolation points
