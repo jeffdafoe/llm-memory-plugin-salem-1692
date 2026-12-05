@@ -127,7 +127,8 @@ func EvaluateFamiliarTick(now time.Time) Command {
 // evaluateFamiliars runs one pass: take off pendants no longer held, give each
 // wearer without a duck one beside them, and move every duck along. The same
 // pass puts out a lit lantern its carrier no longer holds (LLM-846), and first
-// works out who is playing the fiddle (LLM-1205).
+// sees to the Tavern party (LLM-1214) and works out who is playing the fiddle
+// (LLM-1205).
 // MUST be called from inside a Command.Fn.
 func evaluateFamiliars(w *World, now time.Time) {
 	tendTavernParty(w, now)
