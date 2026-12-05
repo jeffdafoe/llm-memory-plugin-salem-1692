@@ -325,6 +325,10 @@ func _handle_message(data: String) -> void:
         "village_object_tags_updated":
             if world != null:
                 world.apply_object_tags_updated(event_data)
+                # A trade's tag changes a stall's exterior.
+                var tagged = world.placed_objects.get(str(event_data.get("id", "")))
+                if is_instance_valid(tagged) and StallScenes.sheet_for(Catalog.assets, tagged) != "":
+                    _redraw_object(tagged)
         "noticeboard_content_changed":
             if world != null:
                 world.apply_object_content_changed(event_data)
@@ -719,7 +723,7 @@ func _redraw_object(node: Node2D) -> void:
     var state_info = Catalog.get_state(asset_id, str(node.get_meta("current_state", "")))
     if state_info == null:
         return
-    state_info = Catalog.worn_look(state_info, str(node.get_meta("condition", "")))
+    state_info = Catalog.placed_look(state_info, str(node.get_meta("condition", "")), node.get_meta("tags", []))
     var texture = Catalog.get_sprite_texture(state_info)
     if texture == null:
         return

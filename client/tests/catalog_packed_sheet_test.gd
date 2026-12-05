@@ -187,6 +187,10 @@ const STALLS := {
     "res://assets/trees/stall-wood.png": Vector2i(640, 720),
     "res://assets/trees/stall-tiled.png": Vector2i(640, 720),
     "res://assets/trees/stall-fancy.png": Vector2i(640, 720),
+    # A smithy's exterior (LLM-1198).
+    "res://assets/trees/stall-wood-smithy.png": Vector2i(640, 720),
+    "res://assets/trees/stall-tiled-smithy.png": Vector2i(640, 720),
+    "res://assets/trees/stall-fancy-smithy.png": Vector2i(640, 720),
 }
 # migrations/LLM-968i-painted-camp_up.sql (tools/tree-art/camp.py): the tent
 # (closed, open, packed; 128x128), the fire (unlit, burning x4, dying x4,
