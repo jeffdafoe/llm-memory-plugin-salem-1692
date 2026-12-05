@@ -105,6 +105,7 @@ func TestEveryFrameIsResynced(t *testing.T) {
 		t.Fatal(err)
 	}
 	frame := regexp.MustCompile(`WireFrame\{\s*Type:\s*"([a-z_]+)"`)
+	anyFrame := regexp.MustCompile(`WireFrame\{\s*[^}\s]`)
 	sent := map[string]bool{}
 	for _, f := range files {
 		if strings.HasSuffix(f, "_test.go") {
@@ -114,19 +115,22 @@ func TestEveryFrameIsResynced(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, m := range frame.FindAllStringSubmatch(string(src), -1) {
+		named := frame.FindAllStringSubmatch(string(src), -1)
+		if n := len(anyFrame.FindAll(src, -1)); n != len(named) {
+			t.Errorf("%s makes %d frames and names the type of %d: write the type as a string there, so this test can read it", f, n, len(named))
+		}
+		for _, m := range named {
 			sent[m[1]] = true
 		}
 	}
-	if len(sent) < 50 {
-		t.Fatalf("found %d frame types in the source; the pattern no longer matches how frames are made", len(sent))
-	}
 	// normalize_agent is a whitelist: an agents field it does not copy never
 	// reaches the villager (LLM-768, LLM-810).
-	normalize, err := os.ReadFile("../../../client/scripts/village_api.gd")
+	api, err := os.ReadFile("../../../client/scripts/village_api.gd")
 	if err != nil {
 		t.Fatal(err)
 	}
+	_, normalize, _ := strings.Cut(string(api), "\nfunc normalize_agent(")
+	normalize, _, _ = strings.Cut(normalize, "\nfunc ")
 	for name := range sent {
 		where, ok := frameResync[name]
 		if !ok {
@@ -141,7 +145,7 @@ func TestEveryFrameIsResynced(t *testing.T) {
 		if !ok || !hasJSONField(reflect.TypeOf(dto), field) {
 			t.Errorf("frame %q: no field %q in the resync reads", name, where)
 		}
-		if read == "agents" && !rawAgentFields[field] && !strings.Contains(string(normalize), `dto.get("`+field+`"`) && !strings.Contains(string(normalize), `dto["`+field+`"]`) {
+		if read == "agents" && !rawAgentFields[field] && !strings.Contains(normalize, `dto.get("`+field+`"`) && !strings.Contains(normalize, `dto["`+field+`"]`) {
 			t.Errorf("frame %q: village_api.gd normalize_agent drops %q", name, field)
 		}
 	}

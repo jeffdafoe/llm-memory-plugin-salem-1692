@@ -476,6 +476,16 @@ func _test_missed_counter_comes_with_the_quotes() -> void:
     p._on_counter_dismiss(60)
     p._on_quotes_response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), body)
     _check("dismissed: listed again, not shown", p.visible_counters().size(), 0)
+    var none := JSON.stringify({"quotes": []}).to_utf8_buffer()
+    var counter := {"ledger_id": 61, "buyer_id": "pc-1", "seller_id": "npc-j", "seller_name": "John Ellis",
+        "item": "ale", "qty": 1, "original_amount": 2, "counter_amount": 3}
+    p.note_countered(counter)
+    p._quotes_asked_ms = 0
+    p._on_quotes_response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), none)
+    _check("made since the list was asked for: stays", p.visible_counters().size(), 1)
+    p._quotes_asked_ms = Time.get_ticks_msec() + 1
+    p._on_quotes_response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), none)
+    _check("the engine no longer has it: the card goes", p.visible_counters().size(), 0)
     _free(p)
     _done()
 

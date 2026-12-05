@@ -149,9 +149,20 @@ func _test_pc_me_says_whether_the_player_sleeps() -> void:
     main._pc_initial_camera_centered = true
     var me := {"exists": true, "actor_id": "pc", "sprite_id": "s", "sleeping_until": "2026-12-05T11:00:00Z"}
     main._on_pc_me_completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), _answer(me))
-    _check("loaded asleep: the sleep screen is up", main._pc_asleep, true)
+    _check("loaded asleep: the sleep screen is up", main._pc_sleeping_until, "2026-12-05T11:00:00Z")
+    main._pc_sleep_frame = false  # as a new request does
+    me["sleeping_until"] = "2026-12-05T13:00:00Z"
+    main._on_pc_me_completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), _answer(me))
+    _check("woke and slept again while disconnected: the new wake time", main._pc_sleeping_until, "2026-12-05T13:00:00Z")
+    main._pc_sleep_frame = false
+    main._on_pc_sleep_ended("pc", "manual")
+    main._on_pc_me_completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), _answer(me))
+    _check("woke while the answer was on its way: stays awake", main._pc_sleeping_until, "")
+    main._pc_sleep_frame = false
+    main._on_pc_me_completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), _answer(me))
+    main._pc_sleep_frame = false
     me.erase("sleeping_until")
     main._on_pc_me_completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), _answer(me))
-    _check("woke while disconnected: it is down", main._pc_asleep, false)
+    _check("woke while disconnected: it is down", main._pc_sleeping_until, "")
     main.free()
     _done()
