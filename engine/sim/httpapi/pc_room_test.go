@@ -70,9 +70,9 @@ func TestHandlePCMoveInside_PCNotFound(t *testing.T) {
 	}
 }
 
-// A sleeping PC is refused before the input stamp: the tap neither wakes them
-// nor moves them (code_review).
-func TestHandlePCMoveInside_SleepingRefused(t *testing.T) {
+// A sleeping PC is woken by the tap and walked to the square (LLM-1226): a tap
+// anywhere in the room while asleep gets them up and over there.
+func TestHandlePCMoveInside_SleepingWakesAndWalks(t *testing.T) {
 	w := seededWorld(t)
 	seedTavernPC(t, w, "tester")
 	_, _ = w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
@@ -82,14 +82,16 @@ func TestHandlePCMoveInside_SleepingRefused(t *testing.T) {
 		return nil, nil
 	}})
 	srv := NewServer(w, okAuth{})
-	if rec := post(t, srv, "/api/village/pc/move_inside", `{"square": [3, 6]}`); rec.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("status = %d, want 422; body=%s", rec.Code, rec.Body.String())
+	if rec := post(t, srv, "/api/village/pc/move_inside", `{"square": [13, 6]}`); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
 	}
 	res, _ := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		pc := world.Actors["pc-guest"]
-		return []any{pc.State, pc.SleepingUntil != nil, pc.RoomSquare == nil}, nil
+		return []any{pc.State, pc.SleepingUntil != nil, pc.RoomSquare}, nil
 	}})
-	if got := res.([]any); got[0] != sim.StateSleeping || got[1] != true || got[2] != true {
-		t.Errorf("after the refused tap: state %v, sleeping-until set %v, no square %v — want still asleep, no square", got[0], got[1], got[2])
+	got := res.([]any)
+	square, _ := got[2].(*roomlayout.Square)
+	if got[0] == sim.StateSleeping || got[1] != false || square == nil || *square != (roomlayout.Square{X: 13, Y: 6}) {
+		t.Errorf("after the tap: state %v, sleeping-until set %v, square %v — want awake on [13,6]", got[0], got[1], got[2])
 	}
 }

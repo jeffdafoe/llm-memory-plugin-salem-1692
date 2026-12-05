@@ -73,6 +73,8 @@ signal room_tapped(to: String)
 ## A tap on the bed of the room upstairs the player's character is in
 ## (LLM-801): main.gd puts them to bed.
 signal bed_tapped
+## A tap on the bed they lie asleep in (LLM-1226): main.gd wakes them.
+signal wake_tapped
 
 const FONT_PATH := "res://assets/fonts/IMFellEnglish-Regular.ttf"
 const MAX_PIXEL_SCALE := 4
@@ -239,6 +241,11 @@ const EMPTY_DISH := {"porridge": "porridge_empty", "stew": "stew_empty",
 ## A tap on a good with a description (LLM-894) adds the description,
 ## wrapped to TAG_TEXT_WIDTH, and the tag stays until the next tap.
 const TAG_SECONDS := 2.5
+## How long a tap on a door, the stairs or the bed waits for the walk there
+## before it gives up (LLM-1226): longer than any walk across a room.
+const AFTER_WALK_SECONDS := 12.0
+## What a door or the stairs says when someone stands on it (LLM-1226).
+const WAY_BLOCKED := "Someone is in the way."
 const TAG_TEXT_WIDTH := 200.0
 const GOOD_BOX := Rect2(0, 12, 16, 20)
 const TAG_BG := Color(0.10, 0.08, 0.06, 0.92)
@@ -261,6 +268,15 @@ var my_room := ""
 ## Where the last tap on a door or the stairs fell (room art px): a refusal's
 ## line is shown there.
 var _way_tap := Vector2.ZERO
+## A tap on a door, the stairs or the bed walks the character there first
+## (LLM-1226); this is what they do on arriving: {"square": the square they
+## walk to, "to": the room they go through to (InteriorRooms.OUTSIDE out of
+## the building, "" to lie down), "left": seconds before it goes anyway}. {}
+## for nothing waiting. A newer tap replaces it.
+var _after_walk: Dictionary = {}
+## The player's character is asleep (set_asleep): a tap on their bed wakes
+## them, a tap anywhere else wakes them and walks them there (LLM-1226).
+var asleep := false
 var room: Dictionary = {}
 var k := 1
 
@@ -596,9 +612,14 @@ func open(sid: String, in_room := "") -> void:
         _assigned_hands = {}
         _spot_of = {}
         _wares = []
+        _after_walk = {}
     structure_id = sid
     room_name = in_room
     room = r
+    # A room has no × (LLM-1226): its doors are the way through and out. A
+    # stall has no inside to leave, so its window keeps one — as does a room
+    # whose floor plan has not landed, which has no door to tap yet.
+    close_button.visible = is_stall() or not room.has("door")
     # Goods changing hands: at a stall under the customers in front of the
     # counter; in a room over everyone, as they lie on the bar and tables,
     # which now sort among the people (LLM-767).
@@ -660,6 +681,7 @@ func close() -> void:
         return
     visible = false
     _shutting = false
+    _after_walk = {}
     hide_tag()
     set_process(false)
     closed.emit()
@@ -703,15 +725,16 @@ func is_open() -> bool:
 ## this with sleep_fade.gd's fade, and the window fades with the world. A
 ## closed window takes the change at once, so one opened while asleep comes up
 ## dark with no fade-in.
-func set_asleep(asleep: bool) -> void:
+func set_asleep(lying_down: bool) -> void:
+    asleep = lying_down
     if _sleep_tween != null and _sleep_tween.is_valid():
         _sleep_tween.kill()
     _sleep_tween = null
-    var to := 1.0 if asleep else 0.0
+    var to := 1.0 if lying_down else 0.0
     if not visible:
         _sleep_tint.modulate.a = to
         return
-    var seconds := SleepFade.FADE_IN_DURATION if asleep else SleepFade.FADE_OUT_DURATION
+    var seconds := SleepFade.FADE_IN_DURATION if lying_down else SleepFade.FADE_OUT_DURATION
     _sleep_tween = create_tween()
     _sleep_tween.tween_property(_sleep_tint, "modulate:a", to, seconds)
 
@@ -741,6 +764,7 @@ func _process(delta: float) -> void:
     _retry_sheet(delta)
     _light_windows(delta)
     if not is_stall():
+        _walk_then(delta)
         _carry_follow()
         _eat()
         _turn_fiddler(delta)
@@ -2026,7 +2050,7 @@ func _on_stage_input(event: InputEvent) -> void:
         # A tap's tag runs its time out: a touch screen sends motion with a
         # tap, and may send no motion or exit after it to take a hover down.
         if _tag_left <= 0.0:
-            _show_tag(thing_at(event.position), 0.0)
+            _show_tag(_hover_thing(event.position), 0.0)
     elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
         stage.accept_event()
         if event.pressed and scrolls():
@@ -2056,25 +2080,145 @@ func _on_stage_input(event: InputEvent) -> void:
 ## tap on a person opens talk. In a room the player's character is drawn in,
 ## a tap on the floor or a free seat walks them there (floor_tapped).
 func _tap(local: Vector2) -> void:
-    var thing := thing_at(local)
-    _show_tag(thing, TAG_SECONDS)
+    var thing := _other_than_me(thing_at(local))
+    _show_tag(_hover_thing(local), TAG_SECONDS)
     if str(thing.get("kind", "")) == "person":
         person_clicked.emit(str(thing["id"]))
     elif thing.is_empty() and not is_stall() and pc_actor_id != "" and _holder(pc_actor_id) != null:
         var art := _art_at(local)
-        # A door or the stairs takes them through (LLM-801); their own bed,
-        # upstairs, puts them to bed.
+        # A door or the stairs takes them through (LLM-801), the front door out
+        # of the building; their own bed, upstairs, puts them to bed. They walk
+        # there first (LLM-1226).
         var way := InteriorRooms.way_at(room, art)
         if way != "":
             _way_tap = art
-            room_tapped.emit(way)
+            _walk_there_then(InteriorRooms.way_square(room, way), way)
             return
         if (room_name != "" or _in_own_home()) and InteriorRooms.bed_at(room, art):
-            bed_tapped.emit()
+            _after_walk = {}
+            if asleep:
+                wake_tapped.emit()
+            else:
+                _walk_there_then(InteriorRooms.bedside(room, art, _held_squares()), "")
             return
         var square := InteriorRooms.square_at(room, art, _held_squares())
         if square != Vector2i(-1, -1):
+            _after_walk = {}
             floor_tapped.emit(square)
+
+
+## Walk the character to `square`, then go through to `to` — or lie down, for
+## "" (LLM-1226). Asleep, the walk wakes them first (the engine's move_inside).
+## Already standing there they go at once; a bed with no floor free beside it
+## they lie down on from where they are.
+func _walk_there_then(square: Vector2i, to: String) -> void:
+    _after_walk = {"square": square, "to": to, "left": AFTER_WALK_SECONDS}
+    if square == Vector2i(-1, -1):
+        # Only a bed lies down from where they are; a way with no square to
+        # stand on is not gone through.
+        if to == "":
+            _go_now()
+        else:
+            _after_walk = {}
+        return
+    if not asleep and _standing_on(square):
+        _go_now()
+        return
+    floor_tapped.emit(square)
+
+
+## The engine would not walk them there (main.gd, a refused move_inside):
+## someone stands on the door or the stairs. They stay; the line says why,
+## where they tapped, and a tap once the way is clear tries again.
+func walk_refused() -> void:
+    if _after_walk.is_empty():
+        return
+    _after_walk = {}
+    show_line(WAY_BLOCKED)
+
+
+## Each frame in a room: once the character's walk has brought them to the
+## square, do what waits on it. A walk that never shows (a frame lost) stops
+## waiting after AFTER_WALK_SECONDS: they stay, and a new tap tries again.
+func _walk_then(delta: float) -> void:
+    if _after_walk.is_empty():
+        return
+    _after_walk["left"] = float(_after_walk["left"]) - delta
+    if _standing_on(_after_walk["square"]):
+        _go_now()
+    elif float(_after_walk["left"]) <= 0.0:
+        _after_walk = {}
+
+
+## What a hover or tap at a stage-local point tags: the person or good there,
+## else the way (door, stairs) under it. Their own character names them, except
+## standing on a way, which it would hide (LLM-1226).
+func _hover_thing(local: Vector2) -> Dictionary:
+    var thing := thing_at(local)
+    var way := _way_tag(local)
+    if thing.is_empty() or (_other_than_me(thing).is_empty() and not way.is_empty()):
+        return way
+    return thing
+
+
+## A tap or hover on the player's own character is on what is under them —
+## the door they stand in, the bed they lie in (LLM-1226). Their own figure
+## would otherwise hide the way out and the bed that wakes them.
+func _other_than_me(thing: Dictionary) -> Dictionary:
+    if pc_actor_id != "" and str(thing.get("kind", "")) == "person" and str(thing.get("id", "")) == pc_actor_id:
+        return {}
+    return thing
+
+
+func _go_now() -> void:
+    var to := str(_after_walk.get("to", ""))
+    _after_walk = {}
+    if to == "":
+        bed_tapped.emit()
+    else:
+        room_tapped.emit(to)
+
+
+## Whether the player's character is drawn standing still on `square`: not
+## walking, at the place a person on it is drawn.
+func _standing_on(square: Vector2i) -> bool:
+    var holder := _holder(pc_actor_id)
+    if holder == null or holder.has_meta("walking") or holder.has_meta("bed"):
+        return false
+    var spot := InteriorRooms.spot_at(room, square)
+    if spot.is_empty():
+        return false
+    return holder.position.distance_to(Vector2(int(spot["x"]), int(spot["y"]))) <= 1.0
+
+
+## The tag a door or the stairs under a stage-local point shows (LLM-1226):
+## where it goes. {} for none, and in a stall.
+func _way_tag(local: Vector2) -> Dictionary:
+    if is_stall():
+        return {}
+    var art := _art_at(local)
+    var text := way_label(InteriorRooms.way_at(room, art), room_name)
+    if text == "":
+        return {}
+    return {"kind": "line", "text": text, "at": art}
+
+
+## What a way leading to `to` from the room `from` ("" the common room) says.
+static func way_label(to: String, from: String) -> String:
+    if to == "":
+        return ""
+    if to == InteriorRooms.OUTSIDE:
+        return "Outside"
+    if to == "common":
+        return "Downstairs"
+    if to == "hall":
+        return "Upstairs" if from == "" else "To the hall"
+    if to == "keeper_quarters":
+        return "The keeper's room"
+    if to.begins_with("bedroom_"):
+        return "Room " + to.trim_prefix("bedroom_")
+    return ""
+
 
 
 ## Whether the room shown is the player's own home — their pitched tent
@@ -2314,14 +2458,18 @@ func _place_tag() -> void:
         clampf(at.y - size.y, 4.0, maxf(4.0, view.y - size.y - 4.0)))
 
 
+## A click on the dimmed village, or Esc, closes a stall's window. A room's
+## stays (LLM-1226): its doors are the way out. The click is still taken, so
+## it does not reach the village under the window.
 func _on_backdrop_input(event: InputEvent) -> void:
     if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-        dismiss()
+        if is_stall():
+            dismiss()
         get_viewport().set_input_as_handled()
 
 
 func _unhandled_input(event: InputEvent) -> void:
-    if visible and event.is_action_pressed("ui_cancel"):
+    if visible and is_stall() and event.is_action_pressed("ui_cancel"):
         dismiss()
         get_viewport().set_input_as_handled()
 

@@ -1678,6 +1678,50 @@ func _motion(at: Vector2) -> InputEventMouseMotion:
     return e
 
 
+## The player's character has walked to `square` (LLM-1226): drawn standing on
+## it, and the window sees it.
+func _arrive_at(square: Vector2i) -> void:
+    var spot := InteriorRooms.spot_at(_panel.room, square)
+    _panel._holder("pc").position = Vector2(int(spot["x"]), int(spot["y"]))
+    _panel._walk_then(0.016)
+
+
+## In their room upstairs, standing at its door (LLM-1226): the bed walks them
+## to the bedside, then to bed; the door — the one they stand at — to the hall
+## at once; asleep, a tap on the bed wakes them and one on the floor walks them.
+func _check_bed_and_door(beds: Array, went: Array, walked: Array) -> void:
+    var woke := []
+    var on_wake := func(): woke.append(true)
+    _panel.wake_tapped.connect(on_wake)
+    _panel._on_stage_input(_press(Vector2(32, 66) * 4))
+    _check("the bed: to the bedside first", [beds, walked], [[], [Vector2i(3, 5)]])
+    _arrive_at(Vector2i(3, 5))
+    _check("by the bed: to bed", beds, [true])
+    _panel._on_stage_input(_press(Vector2(82, 126) * 4))
+    _check("the door: walk to it", [went, walked], [[], [Vector2i(3, 5), Vector2i(4, 7)]])
+    _arrive_at(Vector2i(4, 7))
+    _check("at the door: the hall", went, ["hall"])
+    # Their own figure in the doorway does not hide the door (code_review).
+    var me: Node2D = _panel._holder("pc")
+    var on_me: Vector2 = me.position + _panel.HIT_BOX.get_center()
+    _check("the tap falls on their own figure", str(_panel.thing_at(on_me * 4).get("id", "")), "pc")
+    _panel._on_stage_input(_press(on_me * 4))
+    _check("standing in the doorway: a tap on themself goes through", went, ["hall", "hall"])
+    _check("the door is tagged", _panel._way_tag(Vector2(72, 120) * 4).get("text", ""), "To the hall")
+    _panel.asleep = true
+    _panel._on_stage_input(_press(Vector2(32, 66) * 4))
+    _check("asleep, the bed: woken", [woke, beds], [[true], [true]])
+    # Asleep their figure lies on the bed: a tap on it wakes them (code_review).
+    me.position = Vector2(32, 72)
+    var in_bed: Vector2 = me.position + _panel.HIT_BOX.get_center()
+    _panel._on_stage_input(_press(in_bed * 4))
+    _check("asleep, a tap on themself in bed: woken", woke, [true, true])
+    _panel._on_stage_input(_press(Vector2(88, 104) * 4))
+    _check("asleep, the floor: walks there (the engine wakes them)", walked.back(), Vector2i(5, 6))
+    _panel.asleep = false
+    _panel.wake_tapped.disconnect(on_wake)
+
+
 func _press(at: Vector2) -> InputEventMouseButton:
     var e := InputEventMouseButton.new()
     e.position = at
@@ -4737,25 +4781,40 @@ func _test_dismiss_walks_out_of_a_room() -> void:
     var on_dismissed := func(sid: String, stall: bool): log.append([sid, stall])
     _panel.dismissed.connect(on_dismissed)
     _person("pc", _farmer(), _sid)
+    # LLM-1226: a room has no ×, and Esc and a click on the dimmed village
+    # leave it open — its doors are the way out.
     _panel.open(_sid)
-    _panel.close_button.pressed.emit()
-    _check("×: closed and dismissed", [_panel.is_open(), log], [false, [[_sid, false]]])
-    _panel.open(_sid)
+    _check("a room: no ×", _panel.close_button.visible, false)
     var esc := InputEventAction.new()
     esc.action = "ui_cancel"
     esc.pressed = true
     _panel._unhandled_input(esc)
-    _check("Esc: dismissed", log.size(), 2)
-    _panel.open(_sid)
     var click := InputEventMouseButton.new()
     click.button_index = MOUSE_BUTTON_LEFT
     click.pressed = true
     _panel._on_backdrop_input(click)
-    _check("backdrop: dismissed", log.size(), 3)
-    _panel.open(_sid)
+    _check("a room: Esc and the backdrop leave it open", [_panel.is_open(), log], [true, []])
     _panel.close()
-    _check("walking away closes it without a dismissal", log.size(), 3)
+    _check("walking away closes it without a dismissal", log, [])
+    # A stall keeps them all.
+    _place_stall()
+    var wares_was: Callable = _panel.wares_hook
+    _panel.wares_hook = func(_s: String) -> Array: return []
+    _panel.open(STALL)
+    _check("a stall: the ×", _panel.close_button.visible, true)
+    _panel.close_button.pressed.emit()
+    _check("×: closed and dismissed", [_panel.is_open(), log], [false, [[STALL, true]]])
+    _panel.open(STALL)
+    _panel._unhandled_input(esc)
+    _check("Esc: dismissed", log.size(), 2)
+    _panel.open(STALL)
+    _panel._on_backdrop_input(click)
+    _check("backdrop: dismissed", log.size(), 3)
     _panel.dismissed.disconnect(on_dismissed)
+    _panel.wares_hook = wares_was
+    for id in _world.placed_objects.keys():
+        _world.placed_objects[id].free()
+    _world.placed_objects.clear()
 
     var main: Node2D = load("res://scripts/main.gd").new()
     main.world = _world
@@ -4848,10 +4907,37 @@ func _test_upstairs() -> void:
     var beds := []
     var on_bed := func(): beds.append(true)
     _panel.bed_tapped.connect(on_bed)
+    # LLM-1226: a door walks them to it first, and they go through on
+    # arriving; the stairs they stand at take them at once; a newer tap drops
+    # the one waiting.
     _panel._on_stage_input(_press(Vector2(176, 30) * 4))
+    _check("a door: walk to it first", [went, walked], [[], [Vector2i(11, 3)]])
     _panel._on_stage_input(_press(Vector2(128, 110) * 4))
+    _check("the stairs they stand at: down at once, the door forgotten", [went, _panel._after_walk], [["common"], {}])
+    _panel._on_stage_input(_press(Vector2(176, 30) * 4))
+    _panel._walk_then(0.1)
+    _check("on the way: not through yet", went, ["common"])
+    _arrive_at(Vector2i(11, 3))
+    _check("at the door: through it", went, ["common", "bedroom_3"])
+    _panel._holder("pc").position = Vector2(128, 78)
+    _panel._on_stage_input(_press(Vector2(176, 30) * 4))
+    _panel.walk_refused()
+    _check("a refused walk: they stay, and are told why", [went, _panel._after_walk, _panel.tag_name.text],
+        [["common", "bedroom_3"], {}, _panel.WAY_BLOCKED])
+    _panel.hide_tag()
+    _panel._on_stage_input(_press(Vector2(176, 30) * 4))
+    _panel._walk_then(_panel.AFTER_WALK_SECONDS + 0.1)
+    _check("a walk never seen: they stay, the wait dropped", [went.size(), _panel._after_walk], [2, {}])
+    _panel._walk_there_then(Vector2i(-1, -1), "bedroom_3")
+    _check("a way with no square to stand on: not gone through", [went.size(), _panel._after_walk], [2, {}])
+    went.clear()
+    walked.clear()
+    _panel._on_stage_input(_press(Vector2(176, 30) * 4))
     _panel._on_stage_input(_press(Vector2(200, 70) * 4))
-    _check("doors and stairs go through; the walkway walks", [went, walked], [["bedroom_3", "common"], [Vector2i(12, 4)]])
+    _check("the walkway walks, the door forgotten", [walked, _panel._after_walk], [[Vector2i(11, 3), Vector2i(12, 4)], {}])
+    _check("the tags say where a way goes", [_panel._way_tag(Vector2(176, 30) * 4).get("text", ""),
+        _panel._way_tag(Vector2(128, 110) * 4).get("text", ""), _panel._way_tag(Vector2(128, 30) * 4).get("text", ""),
+        _panel._way_tag(Vector2(200, 70) * 4).is_empty()], ["Room 3", "Downstairs", "The keeper's room", true])
 
     # A refused door says why, where it was tapped.
     _panel._on_stage_input(_press(Vector2(32, 30) * 4))
@@ -4903,9 +4989,8 @@ func _test_upstairs() -> void:
     _panel._scene.position = Vector2.ZERO
     _check("the window is their room", _panel.room.get("title", ""), "Your room")
     went.clear()
-    _panel._on_stage_input(_press(Vector2(32, 66) * 4))
-    _panel._on_stage_input(_press(Vector2(82, 126) * 4))
-    _check("the bed is bed; the door the hall", [beds, went], [[true], ["hall"]])
+    walked.clear()
+    _check_bed_and_door(beds, went, walked)
 
     # The world keeps who is in which room.
     _world.apply_npc_room_square_change({"id": "silas", "structure_id": INN, "room": "hall", "square": hall["door"]["square"]})
@@ -4937,6 +5022,10 @@ func _test_tavern_upstairs() -> void:
     _panel.open(_sid)
     _check("the stairs at the back left lead up", InteriorRooms.way_at(_panel.room, Vector2(174, 30)), "hall")
     _check("the hearth beside them leads nowhere", InteriorRooms.way_at(_panel.room, Vector2(210, 40)), "")
+    # LLM-1226: with no × on the window, the front door is the way out.
+    _check("the front door leads out", InteriorRooms.way_at(_panel.room, Vector2(224, 104)), InteriorRooms.OUTSIDE)
+    _check("tagged so", _panel.way_label(InteriorRooms.OUTSIDE, ""), "Outside")
+    _check("the stairs are tagged up", _panel.way_label("hall", ""), "Upstairs")
     _check("the keeper comes and goes by the stairs", _panel.room.has("keeper_door"), true)
 
     var hall: Dictionary = _catalog().room_plan(_sid, "hall")
@@ -4972,11 +5061,13 @@ func _test_tavern_upstairs() -> void:
     var beds := []
     var on_bed := func(): beds.append(true)
     _panel.bed_tapped.connect(on_bed)
-    _panel._on_stage_input(_press(Vector2(32, 66) * 4))
-    _panel._on_stage_input(_press(Vector2(82, 126) * 4))
-    _check("the bed is bed; the door the hall", [beds, went], [[true], ["hall"]])
+    var walked := []
+    var on_floor := func(sq: Vector2i): walked.append(sq)
+    _panel.floor_tapped.connect(on_floor)
+    _check_bed_and_door(beds, went, walked)
     _panel.room_tapped.disconnect(on_way)
     _panel.bed_tapped.disconnect(on_bed)
+    _panel.floor_tapped.disconnect(on_floor)
     _panel.close()
     _clear_people()
     _done()
@@ -4999,6 +5090,8 @@ func _test_tent_bedroll_tap() -> void:
     var on_bed := func(): beds.append(true)
     _panel.bed_tapped.connect(on_bed)
     _panel._on_stage_input(_press(Vector2(28, 80) * 4))
+    _check("own tent: the bedroll walks them beside it first", [beds, _panel._after_walk.get("to", "?")], [[], ""])
+    _arrive_at(_panel._after_walk["square"])
     _check("own tent: the bedroll is bed", beds, [true])
     beds.clear()
     pc.set_meta("home_structure_id", "someone-elses-tent")

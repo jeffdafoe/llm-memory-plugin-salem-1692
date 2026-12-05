@@ -151,9 +151,11 @@ func (s *Server) handlePCGoRoom(w http.ResponseWriter, r *http.Request) {
 
 // moveInsidePCCommand resolves username → PC actor on the world goroutine and
 // delegates to sim.MovePCInRoom. A deliberate act, so it stamps the input
-// cursor first, like the other action routes — but a sleeping PC is refused
-// before that, since the stamp would wake them (they are upstairs, not in the
-// room, and a tap there cannot reach them).
+// cursor first, like the other action routes. A sleeping PC is in bed in the
+// room the player sees (their room upstairs, their home): the stamp wakes them
+// there, by the bed, and they walk to the square from it (LLM-1226). One who
+// wakes in another room than they slept in is not walked: the square was
+// tapped on the room they left.
 func moveInsidePCCommand(username string, to roomlayout.Square) sim.Command {
 	return sim.Command{
 		Fn: func(world *sim.World) (any, error) {
@@ -161,10 +163,12 @@ func moveInsidePCCommand(username string, to roomlayout.Square) sim.Command {
 			if !ok {
 				return nil, errPCNotFound
 			}
-			if world.Actors[actorID].State == sim.StateSleeping {
+			a := world.Actors[actorID]
+			roomBefore := a.InsideRoomID
+			sim.TouchPCInput(world, actorID, time.Now().UTC())
+			if a.InsideRoomID != roomBefore {
 				return nil, sim.ErrRoomSquareRefused
 			}
-			sim.TouchPCInput(world, actorID, time.Now().UTC())
 			return sim.MovePCInRoom(actorID, to).Fn(world)
 		},
 	}
