@@ -205,12 +205,24 @@ func seedQuote(t *testing.T, w *sim.World, quote sim.SceneQuote) {
 // PayWithItem — slow path
 // ============================================================
 
+// giveStewItsCountingNouns sets the live catalog's nouns, which the test seed
+// lacks, so a test can tell the item's name from its key.
+func giveStewItsCountingNouns(t *testing.T, w *sim.World) {
+	t.Helper()
+	mustSend(t, w, func(world *sim.World) {
+		def := *world.ItemKinds["stew"]
+		def.DisplayLabelSingular, def.DisplayLabelPlural = "bowl of stew", "bowls of stew"
+		world.ItemKinds["stew"] = &def
+	})
+}
+
 func TestPayWithItem_SlowPath_HappyPath(t *testing.T) {
 	w, stop := buildPayWithItemWorld(t, "h1", "sc1", []pwiActor{
 		{id: "alice", displayName: "Alice", kind: sim.KindNPCShared, huddleID: "h1", coins: 10},
 		{id: "bob", displayName: "Bob", kind: sim.KindNPCShared, huddleID: "h1", inventory: map[sim.ItemKind]int{"stew": 5}},
 	})
 	defer stop()
+	giveStewItsCountingNouns(t, w)
 
 	events := capturePayWithItemEvents(t, w)
 	at := time.Now().UTC()
@@ -236,9 +248,9 @@ func TestPayWithItem_SlowPath_HappyPath(t *testing.T) {
 	if len(events.Offer) != 1 {
 		t.Fatalf("PayOfferReceived events = %d, want 1", len(events.Offer))
 	}
-	// LLM-1206: every frame the talk log words names its goods.
-	if len(events.Offer) == 1 && events.Offer[0].Goods == "" {
-		t.Error("Offer event carries no Goods")
+	// LLM-1206: the goods in plain words, for the talk log.
+	if len(events.Offer) == 1 && events.Offer[0].Goods != "a bowl of stew" {
+		t.Errorf("Goods = %q, want %q", events.Offer[0].Goods, "a bowl of stew")
 	}
 	if got := events.Offer[0]; got.BuyerID != "alice" || got.SellerID != "bob" ||
 		got.ItemKind != "stew" || got.QtyPerConsumer != 1 || got.Amount != 4 ||
@@ -1245,6 +1257,7 @@ func TestAcceptPay_HappyPath(t *testing.T) {
 		{id: "bob", displayName: "Bob", kind: sim.KindNPCShared, huddleID: "h1", inventory: map[sim.ItemKind]int{"stew": 5}},
 	})
 	defer stop()
+	giveStewItsCountingNouns(t, w)
 	at := time.Now().UTC()
 	seedLedgerEntry(t, w, sim.PayLedgerEntry{
 		ID: 1, BuyerID: "alice", SellerID: "bob",
@@ -1266,9 +1279,9 @@ func TestAcceptPay_HappyPath(t *testing.T) {
 	if len(events.Resolved) != 1 || events.Resolved[0].TerminalState != sim.PayTerminalStateAccepted {
 		t.Errorf("PayWithItemResolved = %+v", events.Resolved)
 	}
-	// LLM-1206: every frame the talk log words names its goods.
-	if len(events.Resolved) == 1 && events.Resolved[0].Goods == "" {
-		t.Error("Resolved event carries no Goods")
+	// LLM-1206: the goods in plain words, for the talk log.
+	if len(events.Resolved) == 1 && events.Resolved[0].Goods != "a bowl of stew" {
+		t.Errorf("Goods = %q, want %q", events.Resolved[0].Goods, "a bowl of stew")
 	}
 	// ZBBS-WORK-420: a slow-path seller-accept of a buyer's pending offer is NOT
 	// a quote-take, so the flag stays false (client keeps "they accepted your offer").
@@ -1809,6 +1822,7 @@ func TestDeclinePay_HappyPath(t *testing.T) {
 		{id: "bob", displayName: "Bob", kind: sim.KindNPCShared, huddleID: "h1"},
 	})
 	defer stop()
+	giveStewItsCountingNouns(t, w)
 	at := time.Now().UTC()
 	seedLedgerEntry(t, w, sim.PayLedgerEntry{
 		ID: 1, BuyerID: "alice", SellerID: "bob",
@@ -1831,9 +1845,9 @@ func TestDeclinePay_HappyPath(t *testing.T) {
 	if len(events.Resolved) != 1 || events.Resolved[0].TerminalState != sim.PayTerminalStateDeclined {
 		t.Errorf("PayWithItemResolved = %+v", events.Resolved)
 	}
-	// LLM-1206: every frame the talk log words names its goods.
-	if len(events.Resolved) == 1 && events.Resolved[0].Goods == "" {
-		t.Error("Resolved event carries no Goods")
+	// LLM-1206: the goods in plain words, for the talk log.
+	if len(events.Resolved) == 1 && events.Resolved[0].Goods != "a bowl of stew" {
+		t.Errorf("Goods = %q, want %q", events.Resolved[0].Goods, "a bowl of stew")
 	}
 	// Bidirectional relationship facts — both shared NPCs.
 	snap := w.Published()
