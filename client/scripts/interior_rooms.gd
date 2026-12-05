@@ -42,6 +42,16 @@ const SEATS := {
     "bench": {"rect": Rect2(0, 72, 96, 30), "offset": Vector2(-48, -16)},
 }
 
+## A room with `near_door` has a door in its near wall (LLM-1233): the room's
+## sheet carries the wall's sill beam along the bottom with the doorway cut in
+## it, and the window draws this door in the gap, centred on the plan's door,
+## swinging it as people go through (tools/interior-art/near_door.py paints it
+## and NEAR_DOOR_SHADE, its see-through floor shadow, NEAR_DOOR_FRAMES frames
+## of NEAR_DOOR_FRAME room px: shut, half, open).
+const NEAR_DOOR_SHADE := "res://assets/interiors/near_door_shade.png"
+const NEAR_DOOR_FRAMES := 3
+const NEAR_DOOR_FRAME := Vector2i(32, 24)
+
 const ROOMS := {
     # The Tavern ("Black House (Medium)"): 18 x 7 tiles. The keeper stands in
     # the gap inside the C bar: its back arm sorts behind them, its front arm
@@ -55,6 +65,7 @@ const ROOMS := {
         "sheet": "res://assets/interiors/tavern_common.png",
         "pieces_sheet": "res://assets/interiors/tavern_pieces.png",
         "daylight": "res://assets/interiors/tavern_daylight.png",
+        "near_door": "res://assets/interiors/near_door.png",
         "density": 2,
         "size": Vector2i(288, 112),
         # A sale is set on the bar's front arm (LLM-757).
@@ -97,6 +108,7 @@ const ROOMS := {
         "sheet": "res://assets/interiors/inn_common.png",
         "pieces_sheet": "res://assets/interiors/inn_pieces.png",
         "daylight": "res://assets/interiors/inn_daylight.png",
+        "near_door": "res://assets/interiors/near_door.png",
         "density": 2,
         "size": Vector2i(128, 112),
         "bar": {"x": 50, "y": 70},
@@ -128,6 +140,7 @@ const ROOMS := {
         "sheet": "res://assets/interiors/home_red_medium_common.png",
         "pieces_sheet": "res://assets/interiors/home_red_medium_pieces.png",
         "daylight": "res://assets/interiors/home_red_medium_daylight.png",
+        "near_door": "res://assets/interiors/near_door.png",
         "density": 2,
         "size": Vector2i(112, 112),
         "pieces": [
@@ -152,6 +165,7 @@ const ROOMS := {
         "sheet": "res://assets/interiors/home_red_small_common.png",
         "pieces_sheet": "res://assets/interiors/home_red_small_pieces.png",
         "daylight": "res://assets/interiors/home_red_small_daylight.png",
+        "near_door": "res://assets/interiors/near_door.png",
         "density": 2,
         "size": Vector2i(96, 144),
         "pieces": [
@@ -180,6 +194,7 @@ const ROOMS := {
         "sheet": "res://assets/interiors/home_red_tiny_common.png",
         "pieces_sheet": "res://assets/interiors/home_red_tiny_pieces.png",
         "daylight": "res://assets/interiors/home_red_tiny_daylight.png",
+        "near_door": "res://assets/interiors/near_door.png",
         "density": 2,
         "size": Vector2i(112, 144),
         "pieces": [
@@ -205,6 +220,7 @@ const ROOMS := {
         "sheet": "res://assets/interiors/home_blue_tiny_common.png",
         "pieces_sheet": "res://assets/interiors/home_blue_tiny_pieces.png",
         "daylight": "res://assets/interiors/home_blue_tiny_daylight.png",
+        "near_door": "res://assets/interiors/near_door.png",
         "density": 2,
         "size": Vector2i(112, 144),
         "pieces": [
@@ -251,6 +267,7 @@ const ROOMS := {
         "sheet": "res://assets/interiors/inn_guest_common.png",
         "pieces_sheet": "res://assets/interiors/inn_guest_pieces.png",
         "daylight": "res://assets/interiors/inn_guest_daylight.png",
+        "near_door": "res://assets/interiors/near_door.png",
         "density": 2,
         "size": Vector2i(112, 128),
         "pieces": [
@@ -285,6 +302,7 @@ const ROOMS := {
         "sheet": "res://assets/interiors/tavern_guest_common.png",
         "pieces_sheet": "res://assets/interiors/tavern_guest_pieces.png",
         "daylight": "res://assets/interiors/tavern_guest_daylight.png",
+        "near_door": "res://assets/interiors/near_door.png",
         "density": 2,
         "size": Vector2i(112, 128),
         "pieces": [
@@ -305,6 +323,7 @@ const ROOMS := {
         "sheet": "res://assets/interiors/home_blue_small_common.png",
         "pieces_sheet": "res://assets/interiors/home_blue_small_pieces.png",
         "daylight": "res://assets/interiors/home_blue_small_daylight.png",
+        "near_door": "res://assets/interiors/near_door.png",
         "density": 2,
         "size": Vector2i(112, 160),
         "pieces": [

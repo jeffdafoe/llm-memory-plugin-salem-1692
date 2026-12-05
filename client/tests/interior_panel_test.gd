@@ -120,6 +120,7 @@ const TESTS := [
     "_test_upstairs",
     "_test_tavern_upstairs",
     "_test_hall_doors_swing",
+    "_test_near_door",
     "_test_tent_bedroll_tap",
     "_test_sleep_tint",
     "_test_packed_room_art",
@@ -1679,6 +1680,16 @@ func _motion(at: Vector2) -> InputEventMouseMotion:
     return e
 
 
+## The animations drawn as part of the wall, not counting the near door and
+## its shadow (LLM-1233).
+func _wall_anim_count() -> int:
+    var n := 0
+    for child in _panel._anims.get_children():
+        if child != _panel._near_door and child != _panel._near_shade:
+            n += 1
+    return n
+
+
 ## The player's character has walked to `square` (LLM-1226): drawn standing on
 ## it, and the window sees it.
 func _arrive_at(square: Vector2i) -> void:
@@ -1701,12 +1712,15 @@ func _check_bed_and_door(beds: Array, went: Array, walked: Array) -> void:
     _panel._on_stage_input(_press(Vector2(82, 126) * 4))
     _check("the door: walk to it", [went, walked], [[], [Vector2i(3, 5), Vector2i(4, 7)]])
     _arrive_at(Vector2i(4, 7))
+    _check("at the door: it opens first (LLM-1233)", went, [])
+    _panel._walk_then(_panel.HALL_DOOR_SWING + 0.01)
     _check("at the door: the hall", went, ["hall"])
     # Their own figure in the doorway does not hide the door (code_review).
     var me: Node2D = _panel._holder("pc")
     var on_me: Vector2 = me.position + _panel.HIT_BOX.get_center()
     _check("the tap falls on their own figure", str(_panel.thing_at(on_me * 4).get("id", "")), "pc")
     _panel._on_stage_input(_press(on_me * 4))
+    _panel._walk_then(_panel.HALL_DOOR_SWING + 0.01)
     _check("standing in the doorway: a tap on themself goes through", went, ["hall", "hall"])
     _check("the door is tagged", _panel._way_tag(Vector2(72, 120) * 4).get("text", ""), "To the hall")
     _panel.asleep = true
@@ -3561,7 +3575,7 @@ func _test_inn_animations() -> void:
             pot_spec = a
         if not a.has("sort_y"):
             wall += 1
-    _check("the fire is part of the wall", _panel._anims.get_child_count(), wall)
+    _check("the fire is part of the wall", _wall_anim_count(), wall)
     var pot := _piece_at(int(pot_spec["x"]), int(pot_spec["y"]))
     _check("the pot is drawn among the furniture", pot != null, true)
     if pot != null:
@@ -3583,7 +3597,7 @@ func _test_inn_animations() -> void:
     for p in _pieces():
         if p.has_meta("fps"):
             playing += 1
-    _check("the Tavern's fire only, on the wall", [_panel._anims.get_child_count(), playing], [1, 0])
+    _check("the Tavern's fire only, on the wall", [_wall_anim_count(), playing], [1, 0])
     # Upstairs straight from the common room: a room without anims has none,
     # and the fire did not stay behind.
     _panel.open(_sid, "hall")
@@ -5096,6 +5110,77 @@ func _test_hall_doors_swing() -> void:
     _done()
 
 
+## LLM-1233: a room with a door in its near wall draws it in the gap its
+## sheet cuts in the wall's beam — the door and its floor shadow, three frames,
+## centred on the plan's door at the room's bottom edge — and swings it shut
+## to open to shut as someone comes in from the village or goes out; the
+## player's own way out opens it before they step through, and coming in it
+## swings behind them. A room with no near door (the hall) draws none.
+func _test_near_door() -> void:
+    _clear_people()
+    _panel.close()
+    var plan: Dictionary = _catalog().room_plan(_sid, "")
+    var door_square: Vector2i = InteriorRooms.square_of(plan["door"]["square"])
+    var pc := _person("pc", _farmer(), _sid)
+    pc.set_meta("room_square", [door_square.x, door_square.y])
+    _panel.open(_sid)
+    var door: Sprite2D = _panel._near_door
+    _check("the near door is drawn", door != null and _panel._near_shade != null, true)
+    var size: Vector2i = _panel.room["size"]
+    _check("in the gap at the bottom, three frames at the room's density",
+        [door.position, door.hframes, door.scale],
+        [Vector2(int(_panel.room["door"]["x"]) - 16, size.y - 24), 3, Vector2.ONE / 2.0])
+    _check("in from the village: it swings behind them", _panel._near_hold > 0.0, true)
+    _panel._shut_doors(_panel.HALL_DOOR_HOLD + _panel.HALL_DOOR_SWING + 0.1)
+    _panel._shut_doors(_panel.HALL_DOOR_SWING + 0.1)
+    _check("and shuts", [door.frame, _panel._near_swing], [0, 0.0])
+
+    # Someone in from the village onto the door square: it swings open
+    # through its frames, holds, and shuts.
+    var silas := _person("silas", _farmer(), "")
+    _panel.refresh()
+    silas.set_meta("inside", true)
+    silas.set_meta("inside_structure_id", _sid)
+    silas.set_meta("room_square", [door_square.x, door_square.y])
+    pc.set_meta("room_square", [door_square.x - 1, door_square.y])
+    _panel.refresh()
+    _check("someone in by it: it opens", _panel._near_hold > 0.0, true)
+    _panel._shut_doors(_panel.HALL_DOOR_SWING / 2.0)
+    _check("half open on the way", door.frame, 1)
+    _panel._shut_doors(_panel.HALL_DOOR_SWING / 2.0 + 0.01)
+    _check("open", door.frame, 2)
+    _panel._shut_doors(_panel.HALL_DOOR_HOLD)
+    _panel._shut_doors(_panel.HALL_DOOR_SWING + 0.01)
+    _check("shut again after its hold", door.frame, 0)
+    # Out again by it.
+    silas.set_meta("inside", false)
+    silas.remove_meta("room_square")
+    _panel.refresh()
+    _check("someone out by it: it opens", _panel._near_hold > 0.0, true)
+    _panel._shut_doors(_panel.HALL_DOOR_HOLD + _panel.HALL_DOOR_SWING + 0.1)
+    _panel._shut_doors(_panel.HALL_DOOR_SWING + 0.1)
+
+    # The player's own way out: it opens, then they go.
+    var went := []
+    var on_way := func(to: String): went.append(to)
+    _panel.room_tapped.connect(on_way)
+    var spot := InteriorRooms.spot_at(_panel.room, door_square)
+    _panel._holder("pc").position = Vector2(int(spot["x"]), int(spot["y"]))
+    _panel._walk_there_then(door_square, InteriorRooms.OUTSIDE)
+    _check("at the front door: it opens, not out yet", [_panel._near_hold > 0.0, went], [true, []])
+    _panel._walk_then(_panel.HALL_DOOR_SWING + 0.01)
+    _check("then out", went, [InteriorRooms.OUTSIDE])
+    _panel.room_tapped.disconnect(on_way)
+
+    # The hall has no near door.
+    pc.set_meta("room", "hall")
+    _panel.open(_sid, "hall")
+    _check("no near door in the hall", _panel._near_door == null, true)
+    _panel.close()
+    _clear_people()
+    _done()
+
+
 ## The hall doors drawn swung open now (LLM-1227), not the vacant ones'.
 func _open_hall_doors() -> Array:
     var out: Array = []
@@ -5391,6 +5476,21 @@ func _test_packed_room_sheets() -> void:
             if tex != null:
                 _check("%s anim %s: whole frames" % [key, path], tex.get_width() % int(anim.get("frames", 1)), 0)
     _check("at least the red tiny home is packed", packed >= 2, true)
+    # The near door and its shadow (LLM-1233): packed, NEAR_DOOR_FRAMES frames
+    # of NEAR_DOOR_FRAME room px at density 2, and named by the rooms that
+    # have one.
+    var near := 0
+    for path in ["res://assets/interiors/near_door.png", InteriorRooms.NEAR_DOOR_SHADE]:
+        var tex := load(path) as Texture2D
+        _check("%s: packed" % path, tex != null, true)
+        if tex != null:
+            _check("%s: its frames at density 2" % path, Vector2i(tex.get_width(), tex.get_height()),
+                Vector2i(InteriorRooms.NEAR_DOOR_FRAME.x * InteriorRooms.NEAR_DOOR_FRAMES, InteriorRooms.NEAR_DOOR_FRAME.y) * 2)
+    for key in InteriorRooms.ROOMS:
+        if InteriorRooms.ROOMS[key].has("near_door"):
+            near += 1
+            _check("%s: the near door at density 2" % key, int(InteriorRooms.ROOMS[key].get("density", 1)), 2)
+    _check("nine rooms have a near door", near, 9)
     _done()
 
 
