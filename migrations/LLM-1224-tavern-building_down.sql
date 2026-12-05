@@ -30,20 +30,21 @@ BEGIN
         UPDATE village_object
            SET asset_id = old_art, x = 1503.38696289062, y = 635.536071777344, loiter_offset_x = -3, loiter_offset_y = 1
          WHERE id = tavern;
+        -- The props go back with the Tavern, and only those still where the up left them.
+        FOR p IN SELECT v.id, v.old_x, v.old_y, v.new_x, v.new_y, o.x, o.y
+                   FROM (VALUES (torch, 1540.62536621094::float8, 682.675659179688::float8, 1488::float8, 720::float8),
+                                  (board, 1634.90148925781::float8, 649.563354492188::float8, 1712::float8, 656::float8),
+                                  (crate, 1661.84375::float8, 461.835266113281::float8, 1716::float8, 462::float8))
+                          AS v(id, old_x, old_y, new_x, new_y)
+                   JOIN village_object o ON o.id = v.id
+        LOOP
+            IF abs(p.x - p.new_x) < 0.01 AND abs(p.y - p.new_y) < 0.01 THEN
+                UPDATE village_object SET x = p.old_x, y = p.old_y WHERE id = p.id;
+            ELSIF NOT (abs(p.x - p.old_x) < 0.01 AND abs(p.y - p.old_y) < 0.01) THEN
+                RAISE NOTICE 'LLM-1224 down: prop % was moved since, to (%, %); left there', p.id, p.x, p.y;
+            END IF;
+        END LOOP;
     END IF;
-    FOR p IN SELECT v.id, v.old_x, v.old_y, v.new_x, v.new_y, o.x, o.y
-               FROM (VALUES (torch, 1540.62536621094::float8, 682.675659179688::float8, 1488::float8, 720::float8),
-                              (board, 1634.90148925781::float8, 649.563354492188::float8, 1712::float8, 656::float8),
-                              (crate, 1661.84375::float8, 461.835266113281::float8, 1716::float8, 462::float8))
-                      AS v(id, old_x, old_y, new_x, new_y)
-               JOIN village_object o ON o.id = v.id
-    LOOP
-        IF abs(p.x - p.new_x) < 0.01 AND abs(p.y - p.new_y) < 0.01 THEN
-            UPDATE village_object SET x = p.old_x, y = p.old_y WHERE id = p.id;
-        ELSIF NOT (abs(p.x - p.old_x) < 0.01 AND abs(p.y - p.old_y) < 0.01) THEN
-            RAISE NOTICE 'LLM-1224 down: prop % was moved since, to (%, %); left there', p.id, p.x, p.y;
-        END IF;
-    END LOOP;
 
     DELETE FROM asset_slot WHERE asset_id = tavern_art;
     DELETE FROM asset_state_tag t USING asset_state s WHERE s.id = t.state_id AND s.asset_id = tavern_art;

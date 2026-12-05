@@ -97,6 +97,15 @@ func TestTavernBuildingMigration_Integration(t *testing.T) {
 			t.Errorf("no Tavern: %s moved to (%v, %v)", p.id, x, y)
 		}
 	}
+	// A prop that happens to stand where the up would put it: with no Tavern
+	// converted, neither the down nor the up touches it.
+	exec(`UPDATE village_object SET x = $2, y = $3 WHERE id = $1`, torch, props[0].newX, props[0].newY)
+	run(down, "down with no Tavern")
+	run(up, "up again with no Tavern")
+	if x, y := at(torch); x != props[0].newX || y != props[0].newY {
+		t.Errorf("no Tavern: the down/up moved the torch to (%v, %v), want it left at (%v, %v)", x, y, props[0].newX, props[0].newY)
+	}
+	exec(`UPDATE village_object SET x = $2, y = $3 WHERE id = $1`, torch, props[0].oldX, props[0].oldY)
 
 	// The live world before LLM-1224: the Tavern in the Black House, lit.
 	exec(`INSERT INTO village_object (id, x, y, asset_id, current_state, loiter_offset_x, loiter_offset_y, tags)
@@ -164,6 +173,19 @@ func TestTavernBuildingMigration_Integration(t *testing.T) {
 	// A prop somewhere nobody checked stops the up.
 	if _, err := f.Pool.Exec(ctx, up); err == nil || !strings.Contains(err.Error(), "neither where it stood") {
 		t.Errorf("up with the crate moved: err = %v, want the refusal", err)
+	}
+	// The refusal rolled back the whole up: the Tavern and the props it had
+	// already moved are where they were.
+	if err := f.Pool.QueryRow(ctx, `SELECT asset_id::text FROM village_object WHERE id = $1`, tavern).Scan(&asset); err != nil {
+		t.Fatalf("read the Tavern: %v", err)
+	}
+	if x, y := at(tavern); asset != oldArt || x != 1503.38696289062 || y != 635.536071777344 {
+		t.Errorf("refused up: the Tavern stands in %s at (%v, %v), want the Black House where it stood", asset, x, y)
+	}
+	for _, p := range props[:2] {
+		if x, y := at(p.id); x != p.oldX || y != p.oldY {
+			t.Errorf("refused up: %s at (%v, %v), want where it stood", p.id, x, y)
+		}
 	}
 	exec(`UPDATE village_object SET x = $2, y = $3 WHERE id = $1`, crate, props[2].oldX, props[2].oldY)
 
