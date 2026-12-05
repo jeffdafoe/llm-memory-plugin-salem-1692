@@ -4341,6 +4341,11 @@ func _test_back_to_us_at_the_long_table() -> void:
     _check("served across the table", _panel._dishes().size(), 1)
     _check("whoever has their back to us is over the dish", _panel._holder("guest").z_index, 1)
     _check("the drinker is not", _panel._holder("across").z_index, 0)
+    # The far benches: both pictures of each behind the table.
+    var table := _piece_at(50, 74)
+    var benches: Array = _panel._people.get_children().filter(func(n): return n.has_meta("seat") and absf(n.position.y - 78.0) <= 1.0)
+    _check("the far benches are drawn", benches.size(), 4)
+    _check("behind the table, front and all", benches.all(func(n): return n.z_index == table.z_index and n.position.y < table.position.y), true)
     _world.meals = {}
     _panel.close()
     _done()

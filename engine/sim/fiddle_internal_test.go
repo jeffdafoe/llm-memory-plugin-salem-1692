@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"fmt"
 	"math/rand"
 	"testing"
 	"time"
@@ -117,11 +118,40 @@ func TestTheFiddlerTakesTheStage(t *testing.T) {
 		t.Errorf("done eating: on %v, want back on the stage", lewis.RoomSquare)
 	}
 
-	// The music stops: back among the guests.
+	// The music stops in the middle of a meal on the stage (every seat was
+	// held): they finish it there.
+	lewis.DwellCredits = map[DwellCreditKey]*DwellCredit{{Source: DwellSourceItem}: {}}
 	w.Phase = PhaseDay
 	reconcileMusic(w, now)
-	if onSquare(lewis, stage) || lewis.RoomSquare == nil {
-		t.Errorf("the music stopped: on %v, want a guest's place", lewis.RoomSquare)
+	if !onSquare(lewis, stage) {
+		t.Errorf("the music stopped mid-meal: on %v, want left on the stage", lewis.RoomSquare)
+	}
+	lewis.DwellCredits = nil
+
+	// Every other place is held: they wait on the stage for one.
+	var crowd []*Actor
+	for {
+		taken := takenRoomSquares(w, squareTavern, "", "")
+		sq, ok := roomlayout.For(string(squareTavern)).Place(roomlayout.RoleGuest, "crowd", taken)
+		if !ok {
+			break
+		}
+		a := outdoors(ActorID(fmt.Sprint("crowd", len(crowd))), KindNPCStateful)
+		w.Actors[a.ID] = a
+		w.outdoorActors[a.ID] = struct{}{}
+		setActorInsideStructure(w, a, squareTavern)
+		a.RoomSquare = &sq
+		crowd = append(crowd, a)
+	}
+	reconcileMusic(w, now)
+	if !onSquare(lewis, stage) {
+		t.Errorf("a full room: on %v, want left on the stage", lewis.RoomSquare)
+	}
+	free := *crowd[0].RoomSquare
+	setActorInsideStructure(w, crowd[0], "")
+	reconcileMusic(w, now)
+	if !onSquare(lewis, free) {
+		t.Errorf("a place came free: on %v, want %v", lewis.RoomSquare, free)
 	}
 }
 

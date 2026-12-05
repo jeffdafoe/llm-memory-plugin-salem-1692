@@ -480,9 +480,11 @@ def wall_cloth(room, x0, y0, x1, y1, rnd):
         a, b = x0 + (x1 - x0) * k / n, x0 + (x1 - x0) * (k + 1) / n
         f = (k + 0.5) / n
         head = y0 + 0.8 + 1.5 * abs(math.sin(f * math.pi * 4))
-        hem = y1 + 1.0 * math.sin(f * 9.0) + 0.7 * math.sin(f * 23.0 + 1)
-        fold = 0.11 * math.sin(f * 31) + 0.06 * math.sin(f * 13 + 2)
-        t = 0.36 + fold + 0.1 * (1 - abs(f - 0.45) * 2)
+        hem = y1 + 1.0 * math.sin(f * 9.0) + 0.7 * math.sin(f * 23.0 + 1) - (4.5 * (f - 0.8) / 0.2 if f > 0.8 else 0.0)
+        # Folds of uneven width, deepest where it hangs from a tie.
+        warp = f + 0.06 * math.sin(f * 7.0 + 1)
+        fold = 0.1 * math.sin(warp * 27) + 0.07 * math.sin(warp * 11 + 2)
+        t = 0.3 + fold + 0.12 * (1 - abs(f - 0.42) * 2)
         room.rect(a, head, b, hem, ramp(C.MADDER, t))
         room.rect(a, hem - 5.2, b, hem - 3.8, ramp(C.LINEN, 0.36 + fold))
         room.rect(a, hem - 0.7, b, hem, ramp(C.MADDER, t - 0.2))
@@ -493,6 +495,22 @@ def wall_cloth(room, x0, y0, x1, y1, rnd):
     room.poly([(px, y0 + 17), (px + 5.4, y0 + 16.4), (px + 5.8, y0 + 21.6), (px + 0.5, y0 + 22.2)], ramp(C.INDIGO, 0.42))
     for k in range(4):
         room.rect(px + 0.6 + k * 1.4, y0 + 16.4, px + 1.1 + k * 1.4, y0 + 17.2, ramp(C.LINEN, 0.7))
+
+
+def odds_shelf(room, x0, x1, y):
+    """A small shelf of odds and ends, its plank sagging a little: a jug, a
+    bottle pushed up against it, two wooden bowls one in the other."""
+    room.poly([(x0, y), (x1, y + 0.8), (x1, y + 2.2), (x0, y + 1.4)], ramp(C.OAK, 0.52))
+    room.line([(x0, y + 0.2), (x1, y + 1.0)], ramp(C.OAK, 0.82), 0.4)
+    for bx, by in ((x0 + 2.5, y + 1.4), (x1 - 4.0, y + 2.0)):
+        room.poly([(bx, by), (bx + 1.2, by), (bx + 1.2, by + 3.6)], ramp(C.OAK, 0.4))
+    jug(room, x0 + 3.6, y + 0.6, 1.25)
+    bottle(room, x0 + 9.6, y + 0.8, 1.15)
+    bx, by = x1 - 4.4, y + 1.2
+    room.ellipse(bx - 3.2, by - 3.0, bx + 3.2, by + 0.2, ramp(C.OAK, 0.4))
+    room.ellipse(bx - 3.2, by - 4.0, bx + 3.2, by - 1.4, ramp(C.OAK, 0.72))
+    room.ellipse(bx - 2.6, by - 3.8, bx + 2.6, by - 2.0, ramp(C.OAK, 0.28))
+    room.ellipse(bx - 2.2, by - 4.6, bx + 1.8, by - 2.6, ramp(C.OAK, 0.6))
 
 
 def lit_lantern(room, cx, y):
@@ -592,7 +610,7 @@ def common_room(seed=1692):
     lit_lantern(room, 35, 12)
     wall_cloth(room, 3, 10, 26, 46, rnd)
     casement(room, 74, 17, 90, 33)
-    wall_shelf(room, 98, 121, 25, ("tankard", "jug", "tankard", "bottle"), 1.2)
+    odds_shelf(room, 98, 121, 25)
     room.rect(128, 18, 156, 19.8, ramp(C.OAK, 0.5))
     room.rect(128, 18, 156, 18.5, ramp(C.OAK, 0.78))
     hung_cloak(room, 133.5, 19, 25, DINGY, rnd)
