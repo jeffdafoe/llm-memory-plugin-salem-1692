@@ -44,6 +44,7 @@ const WorkAim = preload("res://scripts/work_aim.gd")
 const WorkChipsScript = preload("res://scripts/work_chips.gd")
 const WellBucket = preload("res://scripts/well_bucket.gd")
 const StallDoors = preload("res://scripts/stall_doors.gd")
+const StallLamp = preload("res://scripts/stall_lamp.gd")
 const OuthouseDoor = preload("res://scripts/outhouse_door.gd")
 const ChimneySmoke = preload("res://scripts/chimney_smoke.gd")
 const DoorPanelScript = preload("res://scripts/door_panel.gd")
@@ -3176,6 +3177,10 @@ func sync_back_layer(container: Node2D) -> void:
     # The node sorts at sort_y; the art still lines up with the front's.
     sprite.position.y -= sort_y
     back.add_child(sprite)
+    if not StallScenes.shut(Catalog.assets, container):
+        var lamp := StallLamp.new(self, str(container.get_meta("object_id", "")))
+        lamp.position.y = -sort_y
+        back.add_child(lamp)
     objects_node.add_child(back)
     container.set_meta("back_layer", back)
     var follower := RemoteTransform2D.new()
