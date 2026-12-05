@@ -236,7 +236,7 @@ func roomDriftWait(rng *rand.Rand) time.Duration {
 // beside someone else (LLM-788).
 func roomDriftSquare(w *World, a *Actor, layout *roomlayout.Layout, rng *rand.Rand) (roomlayout.Square, bool) {
 	taken := takenRoomSquares(w, a.InsideStructureID, actorPlanRoom(w, a), a.ID)
-	stage := layout.StationFor(roomlayout.UsePlay)
+	stage := layout.StationFor(roomlayout.UseFiddle)
 	var near []roomlayout.Square
 	for y := 0; y < layout.Height(); y++ {
 		for x := 0; x < layout.Width(); x++ {

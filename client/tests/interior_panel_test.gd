@@ -334,7 +334,7 @@ func _deal_square(id: String, c: Node2D, sid: String) -> void:
     for st in plan["stations"]:
         reserved[InteriorRooms.square_of(st["square"])] = true
         # A bed is a sleeper's alone (LLM-782), the stage the fiddler's (LLM-1213).
-        if not (st.get("use", []) as Array).has("sleep") and not (st.get("use", []) as Array).has("play"):
+        if not (st.get("use", []) as Array).has("sleep") and not (st.get("use", []) as Array).has("fiddle"):
             first.append(st["square"])
     for y in plan["grid"].size():
         var row: String = plan["grid"][y]
@@ -360,7 +360,7 @@ func _guest_places(sid: String) -> int:
         if at is Dictionary:
             places.erase(InteriorRooms.square_of(at["square"]))
     for st in plan["stations"]:
-        if (st.get("use", []) as Array).has("play"):
+        if (st.get("use", []) as Array).has("fiddle"):
             places.erase(InteriorRooms.square_of(st["square"]))
     return places.size()
 

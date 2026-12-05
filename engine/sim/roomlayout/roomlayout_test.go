@@ -43,7 +43,7 @@ func TestPlaceKeeperPCAndGuests(t *testing.T) {
 	}
 	// Guests fill the stations first — each its own, but for the stage — then
 	// plain floor.
-	stage := l.StationFor(UsePlay).Square
+	stage := l.StationFor(UseFiddle).Square
 	for i := 0; i < len(l.Stations)-1; i++ {
 		s, ok := l.Place(RoleGuest, "guest"+string(rune('a'+i)), taken)
 		if !ok || !stations[s] || taken[s] || s == stage {

@@ -87,9 +87,9 @@ const UseStoke = "stoke"
 // on the bar top, so an order is set down in front of the guest there.
 const UseDrink = "drink"
 
-// UsePlay: the stage, where whoever plays the fiddle stands (LLM-1213). Nobody
+// UseFiddle: the stage, where whoever plays the fiddle stands (LLM-1213). Nobody
 // else is put there.
-const UsePlay = "play"
+const UseFiddle = "fiddle"
 
 // UseSleep: a bed (LLM-782). It stands on a bed square ('b' on the grid),
 // which nobody walks on; only someone asleep in the room is put there.
@@ -334,7 +334,7 @@ func (l *Layout) Place(role Role, id string, taken map[Square]bool) (Square, boo
 		for _, work := range []bool{false, true} {
 			for i := 0; i < n; i++ {
 				st := &l.Stations[(start+i)%n]
-				if st.has(UseSleep) || st.has(UsePlay) {
+				if st.has(UseSleep) || st.has(UseFiddle) {
 					continue
 				}
 				if st.has(UseStoke) == work && !taken[st.Square] {

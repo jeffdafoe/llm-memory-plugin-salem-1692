@@ -86,7 +86,7 @@ func TestTheFiddlerTakesTheStage(t *testing.T) {
 	w, events := squareWorld(lewis, guest)
 	w.Phase = PhaseNight
 	w.VillageObjects = map[VillageObjectID]*VillageObject{VillageObjectID(squareTavern): {ID: VillageObjectID(squareTavern), Tags: []string{VisitorTagTavern}}}
-	stage := roomlayout.For(string(squareTavern)).StationFor(roomlayout.UsePlay).Square
+	stage := roomlayout.For(string(squareTavern)).StationFor(roomlayout.UseFiddle).Square
 	setActorInsideStructure(w, lewis, squareTavern)
 	if onSquare(lewis, stage) {
 		t.Fatal("not playing yet, and already on the stage")
@@ -161,7 +161,7 @@ func TestNobodyDriftsOntoTheStage(t *testing.T) {
 	w, _ := squareWorld(guest)
 	setActorInsideStructure(w, guest, squareTavern)
 	layout := roomlayout.For(string(squareTavern))
-	stage := layout.StationFor(roomlayout.UsePlay).Square
+	stage := layout.StationFor(roomlayout.UseFiddle).Square
 	beside := roomlayout.Square{X: stage.X, Y: stage.Y + 1}
 	rng := rand.New(rand.NewSource(1))
 	for i := 0; i < 200; i++ {

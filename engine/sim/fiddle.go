@@ -79,7 +79,7 @@ func stageOf(w *World, a *Actor) *roomlayout.Station {
 	if layout == nil {
 		return nil
 	}
-	return layout.StationFor(roomlayout.UsePlay)
+	return layout.StationFor(roomlayout.UseFiddle)
 }
 
 // musicNow is the playing fiddler, by id when there are several, so the answer
