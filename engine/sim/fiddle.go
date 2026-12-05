@@ -3,6 +3,8 @@ package sim
 import (
 	"sort"
 	"time"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/roomlayout"
 )
 
 // fiddle.go — LLM-1205. A villager who carries AttrFiddler plays the fiddle in
@@ -39,6 +41,45 @@ func reconcileMusic(w *World, now time.Time) {
 		w.music = next
 		w.emit(&MusicChanged{Music: next})
 	}
+	takeStage(w, w.Actors[w.music.ActorID])
+	for id, a := range w.Actors {
+		if _, ok := a.Attributes[AttrFiddler]; ok && id != w.music.ActorID {
+			leaveStage(w, a)
+		}
+	}
+}
+
+// takeStage: whoever plays walks to the room's stage (LLM-1213) and stays there
+// but for a meal, which they eat at a seat. With someone else on the stage, or
+// no stage, they play from where they are.
+func takeStage(w *World, a *Actor) {
+	if stage := stageOf(w, a); stage != nil && (a.RoomSquare == nil || *a.RoomSquare != stage.Square) {
+		walkInRoom(w, a, stage.Square)
+	}
+}
+
+// leaveStage: a fiddler on the stage who is not playing walks back among the
+// guests, once they are done eating and there is a place for them. Looked at
+// every pass, so it needs no memory of who played last.
+func leaveStage(w *World, a *Actor) {
+	if stage := stageOf(w, a); stage != nil && a.RoomSquare != nil && *a.RoomSquare == stage.Square {
+		if sq := pickRoomSquare(w, a, false); sq != nil {
+			walkInRoom(w, a, *sq)
+		}
+	}
+}
+
+// stageOf is the stage in the room a is in, or nil: none there, or a is eating
+// or busy and stays where they are.
+func stageOf(w *World, a *Actor) *roomlayout.Station {
+	if a == nil || eatingOrDrinking(a) || a.SourceActivity != nil {
+		return nil
+	}
+	layout := actorRoomPlan(w, a)
+	if layout == nil {
+		return nil
+	}
+	return layout.StationFor(roomlayout.UseFiddle)
 }
 
 // musicNow is the playing fiddler, by id when there are several, so the answer

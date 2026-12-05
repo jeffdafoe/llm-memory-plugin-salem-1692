@@ -9,13 +9,15 @@ const tavern = "019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9"
 const inn = "019d98af-ac9b-7833-8e03-5a7015bb5b0c"
 
 func TestSeedParses(t *testing.T) {
-	for _, id := range []string{tavern, inn} {
+	// The Inn's room is its footprint; the Tavern's runs on west of the stairs
+	// (LLM-1213).
+	for id, width := range map[string]int{tavern: 18, inn: 8} {
 		l := For(id)
 		if l == nil {
 			t.Fatalf("no plan for %s", id)
 		}
-		if l.Width() != 8 || l.Height() != 7 {
-			t.Errorf("%s: grid %dx%d, want 8x7 (the footprint)", l.Name, l.Width(), l.Height())
+		if l.Width() != width || l.Height() != 7 {
+			t.Errorf("%s: grid %dx%d, want %dx7", l.Name, l.Width(), l.Height(), width)
 		}
 	}
 	if For("nowhere") != nil {
@@ -39,10 +41,12 @@ func TestPlaceKeeperPCAndGuests(t *testing.T) {
 	for _, st := range l.Stations {
 		stations[st.Square] = true
 	}
-	// Guests fill the stations first — each its own — then plain floor.
-	for i := 0; i < len(l.Stations); i++ {
+	// Guests fill the stations first — each its own, but for the stage — then
+	// plain floor.
+	stage := l.StationFor(UseFiddle).Square
+	for i := 0; i < len(l.Stations)-1; i++ {
 		s, ok := l.Place(RoleGuest, "guest"+string(rune('a'+i)), taken)
-		if !ok || !stations[s] || taken[s] {
+		if !ok || !stations[s] || taken[s] || s == stage {
 			t.Fatalf("guest %d placed at %v %v: want a free station", i, s, ok)
 		}
 		taken[s] = true
@@ -51,13 +55,13 @@ func TestPlaceKeeperPCAndGuests(t *testing.T) {
 	if !ok || stations[floor] || floor == l.Door.Square || floor == l.Keeper.Square || !l.Open(floor) {
 		t.Fatalf("with the stations full a guest went to %v %v: want plain open floor", floor, ok)
 	}
-	// A guest is never put on the door or the keeper's place, even free.
+	// A guest is never put on the stage, the door or the keeper's place, even free.
 	for {
 		s, ok := l.Place(RoleGuest, "crowd", taken)
 		if !ok {
 			break
 		}
-		if s == l.Door.Square || s == l.Keeper.Square {
+		if s == l.Door.Square || s == l.Keeper.Square || s == stage {
 			t.Fatalf("a guest was put on %v", s)
 		}
 		taken[s] = true
@@ -112,7 +116,7 @@ func TestPlaceGuestsSeatsAndBarBeforeTheHearth(t *testing.T) {
 		}
 	}
 	taken := map[Square]bool{}
-	for i := 0; i < len(l.Stations)-1; i++ {
+	for i := 0; i < len(l.Stations)-2; i++ { // all but the hearth and the stage
 		s, ok := l.Place(RoleGuest, "g"+string(rune('a'+i)), taken)
 		if !ok || s == hearth.Square {
 			t.Fatalf("guest %d went to %v %v before the other stations were full", i, s, ok)
@@ -147,10 +151,10 @@ func TestParseRejectsBadPlans(t *testing.T) {
 
 func TestPathWalksTheFloor(t *testing.T) {
 	l := For(tavern)
-	// Door to the west seat: up the gap by the bar, behind the table, down
-	// the west wall — one step at a time, never through a wall or the table.
-	path := l.Path(l.Door.Square, Square{1, 6})
-	if path == nil || path[0] != l.Door.Square || path[len(path)-1] != (Square{1, 6}) {
+	// Door to the round table's west seat: up the gap by the bar, behind the
+	// table, down by the stairs — one step at a time, never through a wall or the table.
+	path := l.Path(l.Door.Square, Square{11, 6})
+	if path == nil || path[0] != l.Door.Square || path[len(path)-1] != (Square{11, 6}) {
 		t.Fatalf("door to west seat = %v", path)
 	}
 	for i := 1; i < len(path); i++ {
@@ -169,7 +173,7 @@ func TestPathWalksTheFloor(t *testing.T) {
 	if got := l.Path(l.Door.Square, l.Keeper.Square); got != nil {
 		t.Errorf("a path to the keeper's place: %v", got)
 	}
-	if got := l.Path(l.Door.Square, Square{2, 6}); got != nil {
+	if got := l.Path(l.Door.Square, Square{12, 6}); got != nil {
 		t.Errorf("a path onto the table: %v", got)
 	}
 	for _, id := range []string{inn, tavern} {

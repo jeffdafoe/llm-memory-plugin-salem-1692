@@ -207,9 +207,9 @@ func TestMovePCInRoom(t *testing.T) {
 	setActorInsideStructure(w, guest, squareTavern)
 	*events = nil
 
-	west := roomlayout.Square{X: 1, Y: 6}
+	west := roomlayout.Square{X: 11, Y: 6}
 	if *guest.RoomSquare == west {
-		guest.RoomSquare = &roomlayout.Square{X: 3, Y: 6}
+		guest.RoomSquare = &roomlayout.Square{X: 13, Y: 6}
 	}
 	res, err := MovePCInRoom(pc.ID, west).Fn(w)
 	if err != nil {
@@ -238,8 +238,8 @@ func TestMovePCInRoom(t *testing.T) {
 	for name, to := range map[string]roomlayout.Square{
 		"someone else's square": *guest.RoomSquare,
 		"the keeper's place":    plan.Keeper.Square,
-		"the table":             {X: 2, Y: 6},
-		"off the grid":          {X: 9, Y: 9},
+		"the table":             {X: 12, Y: 6},
+		"off the grid":          {X: 99, Y: 9},
 	} {
 		if _, err := MovePCInRoom(pc.ID, to).Fn(w); !errors.Is(err, ErrRoomSquareRefused) {
 			t.Errorf("%s: err %v, want refused", name, err)
@@ -272,7 +272,7 @@ func TestMovePCInRoomWithNoSquareStartsAtTheDoor(t *testing.T) {
 	setActorInsideStructure(w, pc, squareTavern)
 	pc.RoomSquare = nil
 	plan := roomlayout.For(string(squareTavern))
-	res, err := MovePCInRoom(pc.ID, roomlayout.Square{X: 3, Y: 6}).Fn(w)
+	res, err := MovePCInRoom(pc.ID, roomlayout.Square{X: 13, Y: 6}).Fn(w)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,12 +289,12 @@ func TestMovePCInRoomPastAGuestAtTheBar(t *testing.T) {
 	w, _ := squareWorld(pc, guest)
 	setActorInsideStructure(w, pc, squareTavern)
 	setActorInsideStructure(w, guest, squareTavern)
-	middle, far := roomlayout.Square{X: 4, Y: 4}, roomlayout.Square{X: 4, Y: 3}
+	middle, far := roomlayout.Square{X: 14, Y: 4}, roomlayout.Square{X: 14, Y: 3}
 	guest.RoomSquare = &middle
 	if _, err := MovePCInRoom(pc.ID, far).Fn(w); err != nil {
 		t.Fatalf("walk past the middle place: %v", err)
 	}
-	if *pc.RoomSquare != far || *guest.RoomSquare != (roomlayout.Square{X: 4, Y: 4}) {
-		t.Errorf("player on %v, guest on %v: want [4 3] and [4 4]", *pc.RoomSquare, *guest.RoomSquare)
+	if *pc.RoomSquare != far || *guest.RoomSquare != (roomlayout.Square{X: 14, Y: 4}) {
+		t.Errorf("player on %v, guest on %v: want [14 3] and [14 4]", *pc.RoomSquare, *guest.RoomSquare)
 	}
 }

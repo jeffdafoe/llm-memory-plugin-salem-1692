@@ -169,7 +169,7 @@ type RoomDriftResult struct {
 
 // DriftInRooms is one pass of the idle drift: each idle guest in a room with a
 // plan — a villager, not the room's keeper, awake, not eating, not busy at a
-// task, not on their way out — steps to a free square one to three steps away
+// task, not playing the fiddle, not on their way out — steps to a free square one to three steps away
 // when their time comes, then waits 3 to 8 minutes for the next. The first
 // pass that sees a guest only sets their time. rng picks the square and the
 // wait (a seeded one in tests).
@@ -193,7 +193,7 @@ func DriftInRooms(now time.Time, rng *rand.Rand) Command {
 				sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
 				for _, id := range ids {
 					a := w.Actors[id]
-					if a == nil || !roomDriftIdle(a, sid) {
+					if a == nil || !roomDriftIdle(a, sid) || id == w.music.ActorID {
 						continue
 					}
 					layout := actorRoomPlan(w, a)
@@ -223,12 +223,17 @@ func roomDriftIdle(a *Actor, sid StructureID) bool {
 		a.SourceActivity != nil || roomRole(a, sid) == roomlayout.RoleKeeper {
 		return false
 	}
+	return !eatingOrDrinking(a)
+}
+
+// eatingOrDrinking reports whether a has food or drink going.
+func eatingOrDrinking(a *Actor) bool {
 	for key := range a.DwellCredits {
 		if key.Source == DwellSourceItem {
-			return false
+			return true
 		}
 	}
-	return true
+	return false
 }
 
 func roomDriftWait(rng *rand.Rand) time.Duration {
@@ -236,15 +241,16 @@ func roomDriftWait(rng *rand.Rand) time.Duration {
 }
 
 // roomDriftSquare picks a free square one to roomDriftSteps steps from the
-// guest — never the door (stepping onto it reads as leaving), never right
+// guest — never the door (stepping onto it reads as leaving) or the stage, never right
 // beside someone else (LLM-788).
 func roomDriftSquare(w *World, a *Actor, layout *roomlayout.Layout, rng *rand.Rand) (roomlayout.Square, bool) {
 	taken := takenRoomSquares(w, a.InsideStructureID, actorPlanRoom(w, a), a.ID)
+	stage := layout.StationFor(roomlayout.UseFiddle)
 	var near []roomlayout.Square
 	for y := 0; y < layout.Height(); y++ {
 		for x := 0; x < layout.Width(); x++ {
 			s := roomlayout.Square{X: x, Y: y}
-			if s == *a.RoomSquare || s == layout.Door.Square || taken[s] || !layout.Walkable(s) {
+			if s == *a.RoomSquare || s == layout.Door.Square || taken[s] || !layout.Walkable(s) || (stage != nil && s == stage.Square) {
 				continue
 			}
 			if p := layout.Path(*a.RoomSquare, s); p != nil && len(p)-1 <= roomDriftSteps {
