@@ -92,7 +92,7 @@ func seededWorld(t *testing.T) *sim.World {
 					{
 						ID: 2, State: "lit", Sheet: "town.png", SrcX: 64, SrcY: 0, SrcW: 64, SrcH: 96,
 						FrameCount: 2, FrameRate: 4, Tags: []string{"night-active"},
-						Light: &sim.AssetLight{Color: "#ffaa33", Radius: 80, Energy: 1.2, OffsetX: 0, OffsetY: -16, FlickerAmplitude: 0.1, FlickerPeriodMs: 600},
+						Light: &sim.AssetLight{Color: "#ffaa33", Radius: 80, Energy: 1.2, OffsetX: 0, OffsetY: -16, PairOffsetX: 32, FlickerAmplitude: 0.1, FlickerPeriodMs: 600},
 					},
 				},
 				Slots: []sim.AssetSlot{{SlotName: "sign", OffsetX: 4, OffsetY: -8}},
@@ -741,7 +741,7 @@ func TestHandleAssets(t *testing.T) {
 	if len(lit.Tags) != 1 || lit.Tags[0] != "night-active" {
 		t.Errorf("lit tags = %v", lit.Tags)
 	}
-	if lit.Light == nil || lit.Light.Color != "#ffaa33" || lit.Light.Radius != 80 || lit.Light.FlickerPeriodMs != 600 {
+	if lit.Light == nil || lit.Light.Color != "#ffaa33" || lit.Light.Radius != 80 || lit.Light.PairOffsetX != 32 || lit.Light.FlickerPeriodMs != 600 {
 		t.Errorf("lit light wrong: %+v", lit.Light)
 	}
 	if tavern.States[0].Light != nil {
