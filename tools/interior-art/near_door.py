@@ -116,6 +116,23 @@ def sheets():
     return {"near_door": door, "near_door_shade": shade}
 
 
+def off_bottom(path=LAYOUTS):
+    """The near doors (plan_doors' plans) whose square is not on the plan's
+    bottom row or whose feet are not on it: the client draws the near door at
+    the room's bottom edge, so a door anywhere else would be drawn where it
+    is not."""
+    bad = []
+    for plan in json.load(open(path, encoding="utf-8"))["rooms"]:
+        door = plan["door"]
+        if door.get("leads") == "common" or plan.get("art") == "tent":
+            continue
+        rows = len(plan["grid"])
+        sq, at = door["square"], door["at"]
+        if sq[1] != rows - 1 or not (rows - 1) * 16 <= at[1] <= rows * 16:
+            bad.append((plan.get("art") or plan["structure_id"], sq, at))
+    return bad
+
+
 def plan_doors(path=LAYOUTS):
     """{ROOMS key: door x} for every floor plan whose door is on its bottom
     edge and leads out of the room it is in — the street door of a common
@@ -165,6 +182,9 @@ def check(out_dir):
     plans = plan_doors()
     if plans != C.NEAR_DOORS:
         print("common.NEAR_DOORS %s is not the floor plans' bottom-edge doors %s" % (C.NEAR_DOORS, plans))
+        ok = False
+    for key, sq, at in off_bottom():
+        print("%s: the door (square %s, at %s) is not on the plan's bottom row" % (key, sq, at))
         ok = False
     entries = entry_near_doors()
     if entries != sorted(C.NEAR_DOORS):

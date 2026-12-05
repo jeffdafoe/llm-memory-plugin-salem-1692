@@ -5170,12 +5170,38 @@ func _test_near_door() -> void:
     _check("at the front door: it opens, not out yet", [_panel._near_hold > 0.0, went], [true, []])
     _panel._walk_then(_panel.HALL_DOOR_SWING + 0.01)
     _check("then out", went, [InteriorRooms.OUTSIDE])
+    # Stepped off the door while it opened: they stay (code_review).
+    _panel._shut_doors(_panel.HALL_DOOR_HOLD + _panel.HALL_DOOR_SWING + 0.1)
+    _panel._walk_there_then(door_square, InteriorRooms.OUTSIDE)
+    _panel._holder("pc").position += Vector2(-16, 0)
+    _panel._walk_then(_panel.HALL_DOOR_SWING + 0.01)
+    _check("off the front door when it has opened: not out", [went, _panel._after_walk], [[InteriorRooms.OUTSIDE], {}])
     _panel.room_tapped.disconnect(on_way)
+    # A square lost and found on the door, still inside: no swing.
+    _panel._shut_doors(_panel.HALL_DOOR_HOLD + _panel.HALL_DOOR_SWING + 0.1)
+    silas.set_meta("inside", true)
+    silas.set_meta("inside_structure_id", _sid)
+    silas.set_meta("room_square", [door_square.x, door_square.y - 1])
+    _panel.refresh()
+    _panel._shut_doors(_panel.HALL_DOOR_HOLD + _panel.HALL_DOOR_SWING + 0.1)
+    silas.set_meta("room_square", [door_square.x, door_square.y])
+    _panel.refresh()
+    silas.remove_meta("room_square")
+    _panel.refresh()
+    silas.set_meta("room_square", [door_square.x, door_square.y])
+    _panel.refresh()
+    _check("a square lost and found on the door, still inside: no swing", _panel._near_hold, 0.0)
 
     # The hall has no near door.
     pc.set_meta("room", "hall")
     _panel.open(_sid, "hall")
     _check("no near door in the hall", _panel._near_door == null, true)
+    # The window opening on the common room while the player is in another
+    # room on the same square swings nothing (code_review).
+    _panel.close()
+    pc.set_meta("room_square", [door_square.x, door_square.y])
+    _panel.open(_sid)
+    _check("the player upstairs on the same square: no swing", _panel._near_hold, 0.0)
     _panel.close()
     _clear_people()
     _done()

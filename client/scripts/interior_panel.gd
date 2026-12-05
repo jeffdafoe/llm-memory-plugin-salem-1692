@@ -2332,28 +2332,38 @@ func _shut_doors(delta: float) -> void:
 ## someone going in from it. A square lost or found without a change of room
 ## swings nothing.
 func _note_doorways() -> void:
+    # Who is in this building now: id -> {room, drawn square}.
     var now := {}
     for id in world.placed_npcs:
         var c: Node2D = world.placed_npcs[id]
-        if not is_instance_valid(c):
-            continue
-        # Anyone not in this building is outside it, as far as its front
-        # door goes (LLM-1233).
-        if not bool(c.get_meta("inside", false)) or str(c.get_meta("inside_structure_id", "")) != structure_id:
-            now[id] = {"room": InteriorRooms.OUTSIDE, "square": Vector2i(-1, -1)}
+        if not is_instance_valid(c) or not bool(c.get_meta("inside", false)) \
+                or str(c.get_meta("inside_structure_id", "")) != structure_id:
             continue
         var drawn: Dictionary = _spot_of.get(id, {})
         now[id] = {"room": str(c.get_meta("room", "")), "square": drawn.get("square", Vector2i(-1, -1))}
     if _doorway_primed:
+        # Someone who was not in the building and is now on its front door's
+        # square came in by it; someone who stood on it and is no longer in the
+        # building went out by it (LLM-1233). Within the building, a change of
+        # room through the door between them (LLM-1227).
+        var outside := InteriorRooms.OUTSIDE
         for id in now:
-            # Someone not seen before (a visitor just arrived) was outside.
-            var was: Dictionary = _doorway_seen.get(id, {"room": InteriorRooms.OUTSIDE, "square": Vector2i(-1, -1)})
-            if str(was["room"]) == str(now[id]["room"]):
+            var here: Dictionary = now[id]
+            if not _doorway_seen.has(id):
+                if str(here["room"]) == room_name and _door_leading_from(here["square"]) == outside:
+                    _swing_open(outside)
                 continue
-            if str(now[id]["room"]) == room_name and _door_leading_from(now[id]["square"]) == str(was["room"]):
+            var was: Dictionary = _doorway_seen[id]
+            if str(was["room"]) == str(here["room"]):
+                continue
+            if str(here["room"]) == room_name and _door_leading_from(here["square"]) == str(was["room"]):
                 _swing_open(str(was["room"]))
-            elif str(was["room"]) == room_name and _door_leading_from(was["square"]) == str(now[id]["room"]):
-                _swing_open(str(now[id]["room"]))
+            elif str(was["room"]) == room_name and _door_leading_from(was["square"]) == str(here["room"]):
+                _swing_open(str(here["room"]))
+        for id in _doorway_seen:
+            var was: Dictionary = _doorway_seen[id]
+            if not now.has(id) and str(was["room"]) == room_name and _door_leading_from(was["square"]) == outside:
+                _swing_open(outside)
     _doorway_seen = now
     _doorway_primed = true
 
@@ -2432,6 +2442,10 @@ func _pc_on_door() -> bool:
     if world == null or pc_actor_id == "" or not world.placed_npcs.has(pc_actor_id):
         return false
     var c: Node2D = world.placed_npcs[pc_actor_id]
+    # In this building and this room: a room square means nothing elsewhere.
+    if not is_instance_valid(c) or not bool(c.get_meta("inside", false)) \
+            or str(c.get_meta("inside_structure_id", "")) != structure_id or str(c.get_meta("room", "")) != room_name:
+        return false
     var square := InteriorRooms.square_of(c.get_meta("room_square") if c.has_meta("room_square") else null)
     return square != Vector2i(-1, -1) and square == room.get("door", {}).get("square", Vector2i(-2, -2))
 
