@@ -102,21 +102,27 @@ func fillDanceFloor(w *World, at StructureID, danced map[ActorID]bool, now time.
 		couples = 2
 	}
 	floor := roomPlan(w, at).Places(roomlayout.UseDance)
-	for i := 0; i+1 < len(floor); i += 2 {
-		pair := floor[i : i+2]
-		free := slices.DeleteFunc(slices.Clone(pair), func(sq roomlayout.Square) bool { return danceFloorHeld(w, at, sq) != nil })
-		switch {
-		case len(idle) < len(free):
-			continue
-		case len(free) == 2 && couples > 0:
-			couples--
-		case len(free) == 1 && playerDancing(w, at, pair):
-		default:
-			continue
-		}
-		for _, sq := range free {
-			walkInRoom(w, idle[0], sq)
-			idle = idle[1:]
+	// The players' partners first, then couples on what is left of the floor.
+	for _, partners := range []bool{true, false} {
+		for i := 0; i+1 < len(floor); i += 2 {
+			pair := floor[i : i+2]
+			free := slices.DeleteFunc(slices.Clone(pair), func(sq roomlayout.Square) bool { return danceFloorHeld(w, at, sq) != nil })
+			if len(idle) < len(free) {
+				continue
+			}
+			if partners {
+				if len(free) != 1 || !playerDancing(w, at, pair) {
+					continue
+				}
+			} else if len(free) != 2 || couples == 0 {
+				continue
+			} else {
+				couples--
+			}
+			for _, sq := range free {
+				walkInRoom(w, idle[0], sq)
+				idle = idle[1:]
+			}
 		}
 	}
 }

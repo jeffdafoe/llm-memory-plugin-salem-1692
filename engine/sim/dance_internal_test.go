@@ -118,8 +118,24 @@ func TestAPlayerGetsAPartner(t *testing.T) {
 	}
 }
 
+// With only enough villagers for one, the player gets their partner, not an empty
+// pair a couple.
+func TestAPlayersPartnerComesFirst(t *testing.T) {
+	now := time.Date(2026, 12, 4, 1, 0, 0, 0, time.UTC)
+	w, all := danceRoom(t, 3)
+	floor := roomlayout.For(string(squareTavern)).Places(roomlayout.UseDance)
+	player := all[3]
+	player.Kind = KindPC
+	player.RoomSquare = &floor[2]
+	reconcileMusic(w, now)
+	reconcileDance(w, now)
+	if a := danceFloorHeld(w, squareTavern, floor[3]); a == nil {
+		t.Error("the player's partner did not come out")
+	}
+}
+
 // When the music stops, a dancer who is at their meal leaves the floor once it is
-// done, and one with no free place leaves when one opens.
+// done.
 func TestDancersLeaveTheFloorWhenTheyCan(t *testing.T) {
 	now := time.Date(2026, 12, 4, 1, 0, 0, 0, time.UTC)
 	w, _ := danceRoom(t, 10)
