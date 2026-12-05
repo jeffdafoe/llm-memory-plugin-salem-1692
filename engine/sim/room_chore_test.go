@@ -141,6 +141,14 @@ func TestRoomWorkWaitsOnTalkAndOtherBusiness(t *testing.T) {
 		t.Errorf("eats and is at %q", r.hand.RoomChore)
 	}
 	r.hand.DwellCredits = nil
+	// Playing the fiddle: the stage is theirs.
+	r.w.music = Music{ActorID: r.hand.ID, StructureID: squareInn}
+	r.sweep(t)
+	if r.hand.RoomChore != "" {
+		t.Errorf("plays the fiddle and is at %q", r.hand.RoomChore)
+	}
+	r.w.music = Music{}
+	r.sweep(t)
 	// The hire over, they are a guest again.
 	r.w.LaborLedger[1].State = LaborStateCompleted
 	r.sweep(t)

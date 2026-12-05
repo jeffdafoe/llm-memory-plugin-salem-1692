@@ -60,7 +60,7 @@ func WorkInRooms(now time.Time, rng *rand.Rand) Command {
 						continue
 					}
 					who := ""
-					if watched && !roomChoreBusy(a) {
+					if watched && !roomChoreBusy(w, a) {
 						who = roomWorker(w, a, sid, now)
 					}
 					if who == "" {
@@ -116,17 +116,11 @@ func roomWorker(w *World, a *Actor, sid StructureID, now time.Time) string {
 	return ""
 }
 
-// roomChoreBusy: asleep or resting, leaving, at a timed task (stoking, mending), or eating.
-func roomChoreBusy(a *Actor) bool {
-	if a.State == StateSleeping || a.State == StateResting || a.MoveIntent != nil || a.SourceActivity != nil {
-		return true
-	}
-	for key := range a.DwellCredits {
-		if key.Source == DwellSourceItem {
-			return true
-		}
-	}
-	return false
+// roomChoreBusy: asleep or resting, leaving, at a timed task (stoking, mending),
+// eating, or playing the fiddle.
+func roomChoreBusy(w *World, a *Actor) bool {
+	return a.State == StateSleeping || a.State == StateResting || a.MoveIntent != nil || a.SourceActivity != nil ||
+		eatingOrDrinking(a) || a.ID == w.music.ActorID
 }
 
 // playerSpokeWith: a player said something in a's conversation a moment ago.

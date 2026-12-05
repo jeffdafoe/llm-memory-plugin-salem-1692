@@ -135,6 +135,8 @@ const BUSTLE_MIN := 2.5
 const BUSTLE_MAX := 6.0
 const BUSTLE_REACH := 34.0
 const BUSTLE_SPEED := 16.0
+## A shift within a square (to a chore's own place, or back) is stepped, not jumped.
+const STEP_OVER := 16.0
 const SPEAK_HOLD := 4.0
 ## How long someone at work in a room stands for the player's words (LLM-1208):
 ## longer than an answer takes to come.
@@ -936,6 +938,7 @@ func _draw_people(cast: Dictionary) -> void:
             "keeper": child.has_meta("keeper"),
             "sprite_data": child.get_meta("sprite_data", {}), "hand": child.has_meta("hand"),
             "turn_left": child.get_meta("turn_left") if child.has_meta("turn_left") else null,
+            "do": child.has_meta("do"),
             "facing": child.get_meta("facing") if child.has_meta("facing") else null,
             "smithing": child.get_meta("smithing") if child.has_meta("smithing") else null,
             "anvil_trip": child.has_meta("anvil_trip"), "walk": int(child.get_meta("walk", 0)),
@@ -962,6 +965,8 @@ func _draw_people(cast: Dictionary) -> void:
         holder.position = home
         holder.set_meta("home", home)
         holder.set_meta("sprite_data", sprite_data)
+        if spot.has("do"):
+            holder.set_meta("do", true)
         if bool(entry.get("keeper", false)):
             holder.set_meta("keeper", true)
         var hand := bool(entry.get("hand", false))
@@ -991,6 +996,8 @@ func _draw_people(cast: Dictionary) -> void:
             elif was[id]["route_left"] is Array and not was[id]["route_left"].is_empty() \
                     and (was[id]["route_left"].back() as Vector2).distance_to(home) <= 0.5:
                 room_route = was[id]["route_left"]
+            elif (spot.has("do") or bool(was[id]["do"])) and str(_handoff_now.get("keeper", "")) != id                     and (was[id]["position"] as Vector2).distance_to(home) > 0.5                     and (was[id]["position"] as Vector2).distance_to(home) <= STEP_OVER:
+                room_route = [home]
         # A room's keeper on a handoff (out on the floor with a meal, LLM-769)
         # carries on from where they had got to.
         var errand := stays and not is_stall() and bool(entry.get("keeper", false)) and str(_handoff_now.get("keeper", "")) == id
