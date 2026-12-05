@@ -705,7 +705,7 @@ def tent_shell(room, w, h, back, apex, shoulders, eaves, rnd):
             room.ellipse(lap - 1.2, ty - 1.1, lap + 1.2, ty + 1.1, ramp(ROPE, 0.5))
             room.rect(lap - 0.7, ty - 0.8, lap + 0.2, ty - 0.2, ramp(ROPE, 0.95))
     # Daylight through the crack at the very top, where the flaps part.
-    room.poly([(ax + 1.4, ay + 1.6), (ax + 3.0, ay + 3.0), (ax + 2.0, ay + 6.0)], ramp(C.DAYLIGHT, 0.85))
+    room.poly([(ax + 1.4, ay + 1.6), (ax + 3.0, ay + 3.0), (ax + 2.0, ay + 6.0)], C.pane(0.85))
     room.line([(lx, ly), (rx, ry)], ramp(CANVAS, 0.2), 0.7)
     # The back pole, from the ground up to the apex, and the ridge pole
     # coming toward us overhead, each with a dark edge.

@@ -120,6 +120,9 @@ const PHASE_CURVE: Array[Color] = [DAY_COLOR, GOLDEN_COLOR, DUSK_COLOR, BLUE_HOU
 # visibly responds. Scheduled dawn/dusk keeps PHASE_TRANSITION_DURATION.
 const FORCED_PHASE_TWEEN_DURATION := 8.0
 
+# How much of the daylight a room's windows still show in a storm (LLM-1212).
+const STORM_WINDOW_LIGHT := 0.5
+
 var _phase_tween: Tween = null
 # Where we are on PHASE_CURVE right now (0.0 day .. 1.0 night). The tween
 # animates this scalar (via _apply_phase_pos), not the color directly, so the
@@ -2288,6 +2291,16 @@ func _apply_phase_pos(pos: float) -> void:
     _phase_pos = clampf(pos, 0.0, 1.0)
     if canvas_modulate != null:
         canvas_modulate.color = _sample_phase_curve(_phase_pos)
+
+## How much daylight a room's windows let in now (LLM-1212): 1 at full day,
+## 0 at full night, through dusk and dawn as the map's tint goes; a storm
+## halves it (STORM_WINDOW_LIGHT). An amount only, not the map's tint: the
+## tint would make the light on a room's floor darker than the bare floor.
+func window_light() -> float:
+    var light := 1.0 - _phase_pos
+    if current_weather == "storm":
+        light *= STORM_WINDOW_LIGHT
+    return light
 
 ## Piecewise-linear sample of PHASE_CURVE at pos ∈ [0, 1], with the live
 ## night colour as the last stop.

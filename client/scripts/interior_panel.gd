@@ -88,6 +88,9 @@ const DRAG_START := 6.0
 ## Art px one wheel notch pans.
 const WHEEL_STEP := 16.0
 const REFRESH_SECONDS := 0.5
+## How long the windows take to follow a sudden change of light outside (a
+## storm), in seconds for the whole way from dark to full day (LLM-1212).
+const WINDOW_EASE := 4.0
 ## How long the fiddler plays to one side of the room before turning (LLM-1205).
 ## The stage is in its corner, so they only face it ahead or beside them.
 const FIDDLE_TURN := Vector2(8.0, 18.0)
@@ -294,6 +297,10 @@ var _centre_pan := false
 ## A press on a scrolling stage, waiting to be a tap or a drag: {at, drag}.
 var _press: Dictionary = {}
 var _background: Sprite2D = null
+## The daylight in the room's windows and on its floor (the room's `daylight`
+## sheet, LLM-1212), over the backdrop, which is the room at night: as opaque
+## as there is light outside (world.window_light).
+var _daylight: Sprite2D = null
 ## The glow over a smithy's forge fire, and how bright it is now (0..1).
 var _fire: Sprite2D = null
 var _flare := 0.0
@@ -454,6 +461,10 @@ func _build_ui() -> void:
     _background = Sprite2D.new()
     _background.centered = false
     _scene.add_child(_background)
+    _daylight = Sprite2D.new()
+    _daylight.name = "Daylight"
+    _daylight.centered = false
+    _scene.add_child(_daylight)
     _bellows_art = Sprite2D.new()
     _bellows_art.name = "Bellows"
     _bellows_art.centered = false
@@ -705,6 +716,16 @@ func set_asleep(asleep: bool) -> void:
     _sleep_tween.tween_property(_sleep_tint, "modulate:a", to, seconds)
 
 
+## The windows take the light outside (world.window_light). Dusk and dawn
+## move it slowly; a storm coming or going changes it at once, so the panes
+## ease to it over WINDOW_EASE seconds. delta 0 (a room put up) sets it.
+func _light_windows(delta: float) -> void:
+    if _daylight == null or world == null or not world.has_method("window_light"):
+        return
+    var want: float = world.window_light()
+    _daylight.modulate.a = want if delta <= 0.0 else move_toward(_daylight.modulate.a, want, delta / WINDOW_EASE)
+
+
 func _fit_sleep_tint() -> void:
     _sleep_tint.global_position = sheet.global_position
     _sleep_tint.size = sheet.size
@@ -718,6 +739,7 @@ func _process(delta: float) -> void:
     _update_tag(delta)
     _animate(delta)
     _retry_sheet(delta)
+    _light_windows(delta)
     if not is_stall():
         _carry_follow()
         _eat()
@@ -2309,6 +2331,8 @@ func _unhandled_input(event: InputEvent) -> void:
 ## sheet). A picture still downloading leaves its layer blank until it lands.
 func _apply_textures() -> void:
     _background.texture = _texture(str(room.get("sheet", "")))
+    _daylight.texture = _texture(str(room.get("daylight", ""))) if room.has("daylight") else null
+    _light_windows(0.0)
     var bellows: Dictionary = room.get("bellows_art", {})
     _bellows_art.texture = _texture(str(bellows.get("sheet", "")))
     _bellows_art.position = Vector2(int(bellows.get("x", 0)), int(bellows.get("y", 0)))
@@ -2316,7 +2340,7 @@ func _apply_textures() -> void:
     _side_door.position = Vector2(room.get("size", Vector2i.ZERO).x - StallScenes.DOORWAY["frame"].x, 0)
     _counter.texture = _texture(str(room.get("counter", ""))) if room.has("counter") else null
     var shrink := Vector2.ONE / _density()
-    for spr in [_background, _bellows_art, _side_door, _counter]:
+    for spr in [_background, _daylight, _bellows_art, _side_door, _counter]:
         spr.scale = shrink
     _draw_anims()
 

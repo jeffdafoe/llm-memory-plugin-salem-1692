@@ -23,6 +23,9 @@ class_name InteriorRooms
 ## middle), `west` mirrored. `anims` are strips of `frames`
 ## equal frames side by side, top-left at x/y, played at `fps`; with a
 ## `sort_y` they sort like a piece, without one they are part of the wall.
+## A room with a window has a `daylight` sheet (LLM-1212): the light in its
+## panes and on its floor, alone. Its `sheet` is the room at night, and the
+## window draws the daylight over it as bright as the day outside.
 ## `bar` is where a sale is set down (the good's bottom middle) and `reach`
 ## where the keeper steps to set it there.
 
@@ -51,6 +54,7 @@ const ROOMS := {
         # room's pixels.
         "sheet": "res://assets/interiors/tavern_common.png",
         "pieces_sheet": "res://assets/interiors/tavern_pieces.png",
+        "daylight": "res://assets/interiors/tavern_daylight.png",
         "density": 2,
         "size": Vector2i(288, 112),
         # A sale is set on the bar's front arm (LLM-757).
@@ -92,6 +96,7 @@ const ROOMS := {
         "title": "Inn",
         "sheet": "res://assets/interiors/inn_common.png",
         "pieces_sheet": "res://assets/interiors/inn_pieces.png",
+        "daylight": "res://assets/interiors/inn_daylight.png",
         "density": 2,
         "size": Vector2i(128, 112),
         "bar": {"x": 50, "y": 70},
@@ -122,6 +127,7 @@ const ROOMS := {
     "home_red_medium": {
         "sheet": "res://assets/interiors/home_red_medium_common.png",
         "pieces_sheet": "res://assets/interiors/home_red_medium_pieces.png",
+        "daylight": "res://assets/interiors/home_red_medium_daylight.png",
         "density": 2,
         "size": Vector2i(112, 112),
         "pieces": [
@@ -145,6 +151,7 @@ const ROOMS := {
     "home_red_small": {
         "sheet": "res://assets/interiors/home_red_small_common.png",
         "pieces_sheet": "res://assets/interiors/home_red_small_pieces.png",
+        "daylight": "res://assets/interiors/home_red_small_daylight.png",
         "density": 2,
         "size": Vector2i(96, 144),
         "pieces": [
@@ -172,6 +179,7 @@ const ROOMS := {
     "home_red_tiny": {
         "sheet": "res://assets/interiors/home_red_tiny_common.png",
         "pieces_sheet": "res://assets/interiors/home_red_tiny_pieces.png",
+        "daylight": "res://assets/interiors/home_red_tiny_daylight.png",
         "density": 2,
         "size": Vector2i(112, 144),
         "pieces": [
@@ -196,6 +204,7 @@ const ROOMS := {
     "home_blue_tiny": {
         "sheet": "res://assets/interiors/home_blue_tiny_common.png",
         "pieces_sheet": "res://assets/interiors/home_blue_tiny_pieces.png",
+        "daylight": "res://assets/interiors/home_blue_tiny_daylight.png",
         "density": 2,
         "size": Vector2i(112, 144),
         "pieces": [
@@ -241,6 +250,7 @@ const ROOMS := {
         "title": "Your room",
         "sheet": "res://assets/interiors/inn_guest_common.png",
         "pieces_sheet": "res://assets/interiors/inn_guest_pieces.png",
+        "daylight": "res://assets/interiors/inn_guest_daylight.png",
         "density": 2,
         "size": Vector2i(112, 128),
         "pieces": [
@@ -274,6 +284,7 @@ const ROOMS := {
         "title": "Your room",
         "sheet": "res://assets/interiors/tavern_guest_common.png",
         "pieces_sheet": "res://assets/interiors/tavern_guest_pieces.png",
+        "daylight": "res://assets/interiors/tavern_guest_daylight.png",
         "density": 2,
         "size": Vector2i(112, 128),
         "pieces": [
@@ -293,6 +304,7 @@ const ROOMS := {
     "home_blue_small": {
         "sheet": "res://assets/interiors/home_blue_small_common.png",
         "pieces_sheet": "res://assets/interiors/home_blue_small_pieces.png",
+        "daylight": "res://assets/interiors/home_blue_small_daylight.png",
         "density": 2,
         "size": Vector2i(112, 160),
         "pieces": [
@@ -321,6 +333,7 @@ const ROOMS := {
     "tent": {
         "sheet": "res://assets/interiors/tent_common.png",
         "pieces_sheet": "res://assets/interiors/tent_pieces.png",
+        "daylight": "res://assets/interiors/tent_daylight.png",
         "density": 2,
         "size": Vector2i(96, 112),
         "pieces": [

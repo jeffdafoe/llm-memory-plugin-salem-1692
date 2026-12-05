@@ -292,6 +292,7 @@ def _chest(room, x, y, w, h, rnd):
 ROOMS = {
     "home_red_tiny": {
         "sheets": ("home_red_tiny_common", "home_red_tiny_pieces"),
+        "daylight": "home_red_tiny_daylight",
         "size": (112, 144),
         # ((x, y, w, h, sort_y), painter): the rects and sort lines the
         # floor plan's stations were laid out against.
@@ -308,6 +309,7 @@ ROOMS = {
     },
     "home_red_medium": {
         "sheets": ("home_red_medium_common", "home_red_medium_pieces"),
+        "daylight": "home_red_medium_daylight",
         "size": (112, 112),
         "pieces": [
             ((64, 28, 16, 37, 65), _ladder),
@@ -322,6 +324,7 @@ ROOMS = {
     },
     "home_red_small": {
         "sheets": ("home_red_small_common", "home_red_small_pieces"),
+        "daylight": "home_red_small_daylight",
         "size": (96, 144),
         "pieces": [
             ((80, 28, 16, 34, 65), _ladder),
@@ -338,6 +341,7 @@ ROOMS = {
     },
     "home_blue_tiny": {
         "sheets": ("home_blue_tiny_common", "home_blue_tiny_pieces"),
+        "daylight": "home_blue_tiny_daylight",
         "size": (112, 144),
         "pieces": [
             ((80, 44, 32, 44, 71), _bed(K.GREEN, "overshot")),
@@ -352,6 +356,7 @@ ROOMS = {
     },
     "home_blue_small": {
         "sheets": ("home_blue_small_common", "home_blue_small_pieces"),
+        "daylight": "home_blue_small_daylight",
         "size": (112, 160),
         "pieces": [
             ((96, 28, 16, 32, 65), _ladder),
@@ -367,6 +372,7 @@ ROOMS = {
     },
     "tent": {
         "sheets": ("tent_common", "tent_pieces"),
+        "daylight": "tent_daylight",
         "size": (96, 112),
         "pieces": [
             ((12, 58, 32, 44, 89), lambda room, x, y, w, h, rnd: K.bedroll(room, x, y, w, h, rnd)),
@@ -383,24 +389,30 @@ def home_fire():
 
 
 SHEETS = {
-    "home_red_tiny_common": red_tiny_room,
+    "home_red_tiny_common": lambda: C.split_daylight(red_tiny_room)[0],
+    "home_red_tiny_daylight": lambda: C.split_daylight(red_tiny_room)[1],
     "home_red_tiny_pieces": red_tiny_pieces,
-    "home_red_medium_common": red_medium_room,
+    "home_red_medium_common": lambda: C.split_daylight(red_medium_room)[0],
+    "home_red_medium_daylight": lambda: C.split_daylight(red_medium_room)[1],
     "home_red_medium_pieces": lambda: pieces_sheet("home_red_medium", 972),
-    "home_red_small_common": red_small_room,
+    "home_red_small_common": lambda: C.split_daylight(red_small_room)[0],
+    "home_red_small_daylight": lambda: C.split_daylight(red_small_room)[1],
     "home_red_small_pieces": lambda: pieces_sheet("home_red_small", 974),
-    "home_blue_tiny_common": blue_tiny_room,
+    "home_blue_tiny_common": lambda: C.split_daylight(blue_tiny_room)[0],
+    "home_blue_tiny_daylight": lambda: C.split_daylight(blue_tiny_room)[1],
     "home_blue_tiny_pieces": lambda: pieces_sheet("home_blue_tiny", 976),
-    "home_blue_small_common": blue_small_room,
+    "home_blue_small_common": lambda: C.split_daylight(blue_small_room)[0],
+    "home_blue_small_daylight": lambda: C.split_daylight(blue_small_room)[1],
     "home_blue_small_pieces": lambda: pieces_sheet("home_blue_small", 978),
-    "tent_common": tent_room,
+    "tent_common": lambda: C.split_daylight(tent_room)[0],
+    "tent_daylight": lambda: C.split_daylight(tent_room)[1],
     "tent_pieces": lambda: pieces_sheet("tent", 980, K.TENT_PIECE_PALETTE, outline=0.3, ring=0.15),
     "home_fire": home_fire,
 }
 # Art px: each room at twice its room px, the fire 4 frames of 16 x 16 room px.
 SIZES = {"home_fire": (128, 32)}
 for _key, _spec in ROOMS.items():
-    for _sheet in _spec["sheets"]:
+    for _sheet in _spec["sheets"] + (_spec["daylight"],):
         SIZES[_sheet] = (_spec["size"][0] * 2, _spec["size"][1] * 2)
 
 
@@ -477,6 +489,9 @@ def check(out_dir):
             if sheets[name].size != (spec["size"][0] * d, spec["size"][1] * d):
                 print("%s: %s is %s, not the room's size at density %d" % (key, name, sheets[name].size, d))
                 ok = False
+        for f in C.check_daylight(key, spec, sheets, entry):
+            print(f)
+            ok = False
         alpha = sheets[pieces].split()[3]
         for bed, (x, y, w, h) in spec["covers"].items():
             inside = any(px <= x and py <= y and x + w <= px + pw and y + h <= py + ph

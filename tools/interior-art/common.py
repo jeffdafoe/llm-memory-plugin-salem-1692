@@ -22,6 +22,11 @@ Each room writes three kinds of sheet to client/assets/interiors/:
                       (the room's size, transparent between pieces); the
                       client cuts each piece and each bed's cover out of it
   <anim>.png          an animation strip, frames side by side
+A room with a window also writes
+  <room>_daylight.png the daylight in its windows and on its floor, alone
+                      (the room's size, transparent elsewhere); the common
+                      sheet is the room at night, so the client fades this
+                      over it as the light outside changes (LLM-1212)
 
 The kit: palettes (1690s New England materials), the canvas (Room), wall and
 floor painters, set dressing (things on the walls and floor), furniture
@@ -53,6 +58,38 @@ def set_density(d):
     """Paint at d art px per room px from here on."""
     global DENSITY, S
     DENSITY, S = d, 4 * d
+
+
+# Whether the windows paint daylight (the panes lit, the light on the floor)
+# or night (dark panes, no light on the floor). Only split_daylight sets it.
+DAYLIGHT_ON = True
+
+
+def split_daylight(build):
+    """(night, daylight): build() painted at night, and the pixels the
+    daylight changes, alone, painted by day. The client draws the daylight
+    over the night sheet, faded by the light outside: at full day the two
+    give back the day paint pixel for pixel. A painter must draw the same
+    thing both times but for its windows (each room seeds its own random),
+    so the two paints differ only where the light falls. Both are kept by
+    build, so a room's two sheets cost one pair of paints."""
+    global DAYLIGHT_ON
+    if build not in _SPLITS:
+        try:
+            DAYLIGHT_ON = False
+            night = build()
+            DAYLIGHT_ON = True
+            day = build()
+        finally:
+            DAYLIGHT_ON = True
+        changed = ImageChops.difference(night, day).convert("L").point(lambda v: 255 if v else 0)
+        lit = Image.new("RGBA", day.size, (0, 0, 0, 0))
+        lit.paste(day, (0, 0), changed)
+        _SPLITS[build] = (night, lit)
+    return _SPLITS[build]
+
+
+_SPLITS = {}
 
 
 # ---------------------------------------------------------------- palettes
@@ -415,7 +452,7 @@ def casement(room, x0, y0, x1, y1):
     timber(room, x0 - 1.6, y0 - 1.6, x1 + 1.6, y1 + 1.6, 0.42)
     for y in range(int(y0 * 4), int(y1 * 4)):
         yy = y / 4
-        room.rect(x0, yy, x1, yy + 0.25, ramp(DAYLIGHT, 0.9 - 0.7 * (yy - y0) / (y1 - y0)))
+        room.rect(x0, yy, x1, yy + 0.25, pane(0.9 - 0.7 * (yy - y0) / (y1 - y0)))
     # The diamond quarrels: leading at 45 degrees both ways.
     step = 2.6
     k = x0 - (y1 - y0)
@@ -436,9 +473,18 @@ def casement(room, x0, y0, x1, y1):
     room.rect(cx - 0.45, y1 - 6.0, cx + 0.45, y1 - 2.6, ramp(LINEN, 0.9))
 
 
+def pane(t):
+    """A pane's colour, t from 0 (low in the window) to 1 (high): the
+    daylight beyond the glass by day, and by night the dark sky, a little
+    less dark high up."""
+    return ramp(DAYLIGHT, t) if DAYLIGHT_ON else ramp(INDIGO, 0.05 + 0.3 * t)
+
+
 def light_pool(room, x0, y0, x1, y1, strength=70):
     """Daylight from a window lying on the floor: a pale patch angled down
-    and right, soft at its edges, fading toward its far end."""
+    and right, soft at its edges, fading toward its far end. None at night."""
+    if not DAYLIGHT_ON:
+        return
     glow = Image.new("L", room.lay.size, 0)
     ImageDraw.Draw(glow).polygon([(x0 * S, y0 * S), (x1 * S, y0 * S), ((x1 + 10) * S, y1 * S), ((x0 + 10) * S, y1 * S)],
                                  fill=strength)
@@ -937,7 +983,7 @@ def room_entry(key, path=ROOMS_GD):
     """The room's pieces, covers and anims from interior_rooms.gd, as
     {"pieces": [(x, y, w, h, sort_y)], "covers": {bed: (x, y, w, h)},
     "anims": [(sheet, frames, x, y)], "sheets": {sheet, pieces_sheet},
-    "size": (w, h), "density": d}."""
+    "size": (w, h), "density": d, "daylight": its daylight sheet or None}."""
     text = open(path, encoding="utf-8").read()
     m = re.search(r'\n    "%s": \{(.*?)\n    \},' % re.escape(key), text, re.S)
     if not m:
@@ -959,5 +1005,30 @@ def room_entry(key, path=ROOMS_GD):
         sheets.setdefault(k, v)
     size = tuple(int(v) for v in re.search(r'"size": Vector2i\((\d+), (\d+)\)', body).groups())
     dm = re.search(r'"density": (\d+)', body)
+    lm = re.search(r'"daylight": "([^"]+)"', body)
     return {"pieces": pieces, "covers": covers, "anims": anims, "sheets": sheets, "size": size,
-            "density": int(dm.group(1)) if dm else 1}
+            "density": int(dm.group(1)) if dm else 1, "daylight": lm.group(1) if lm else None}
+
+
+def check_daylight(key, spec, sheets, entry):
+    """What is wrong with a room's daylight (split_daylight): its entry in
+    interior_rooms.gd names the sheet the room declares ("daylight"), or
+    none if it declares none; the sheet is the room's size; it holds some
+    light, and no more than a window's worth of the room (a painter that
+    drew anything else differently the second time would show here)."""
+    name = spec.get("daylight")
+    want = "res://assets/interiors/%s.png" % name if name else None
+    if entry["daylight"] != want:
+        return ["%s: interior_rooms.gd daylight is %s, the painted %s" % (key, entry["daylight"], want)]
+    if not name:
+        return []
+    lit = sheets[name]
+    w, h = spec["size"][0] * DENSITY, spec["size"][1] * DENSITY
+    if lit.size != (w, h):
+        return ["%s: %s is %s, not the room's size at density %d" % (key, name, lit.size, DENSITY)]
+    n = w * h - lit.getchannel("A").histogram()[0]
+    if n == 0:
+        return ["%s: %s holds no daylight" % (key, name)]
+    if n > w * h // 5:
+        return ["%s: %s changes %d of %d pixels, more than windows light" % (key, name, n, w * h)]
+    return []
