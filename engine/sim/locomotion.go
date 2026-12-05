@@ -149,6 +149,12 @@ type MoveIntent struct {
 	Destination MoveDestination
 	AttemptID   MovementAttemptID
 
+	// Path is the tile path announced when the walk began (ActorMoveStarted),
+	// kept for a client that loads partway through it (LLM-1201). Locomotion
+	// plans its own steps and never reads it. Never changed after it is set, so
+	// clones and snapshots share it.
+	Path []GridPoint
+
 	// StuckTicks counts consecutive locomotion ticks during which the mover
 	// soft-blocked AND the re-plan with the occupant tile masked off found
 	// no advanceable next tile. Reset to 0 on any successful one-tile step.
