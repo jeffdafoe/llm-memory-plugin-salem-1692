@@ -69,24 +69,7 @@ def mix(a, b, t=0.5):
     return "".join("%02x" % round(int(a[i:i + 2], 16) * (1 - t) + int(b[i:i + 2], 16) * t) for i in (0, 2, 4))
 
 
-def head_side(f, c, hx, hy, blink=False, chew=0):
-    """Facing east; (hx, hy) is the head's middle."""
-    skull = egg(hx, hy, 12.5, 11) | egg(hx + 6, hy + 3, 9, 8)
-    line = mix(c[0], c[1], 0.45)
-    for x, y in {(x + dx, y + dy) for x, y in skull for dx, dy in ((-1, 0), (0, -1), (-2, 0), (-1, -1), (-1, 1), (-2, 1), (0, 1))} - skull:
-        if f.get((x, y), c[0]) != c[0] and (x, y) in f:      # her head's shadow on her neck and shoulder
-            f[(x, y)] = mix(f[(x, y)], c[0], 0.28)
-    ball(f, skull, c[1:5], hx, hy, 13, 11, c[0], line)
-    for x, y in egg(hx + 8, hy - 4, 3.6, 7):                 # the blaze down her face
-        if (x, y) in skull and not _edge(skull, (x, y)):
-            f[(x, y)] = c[7]
-    muzzle = egg(hx + 11, hy + 6 + chew * 0.5, 7.4, 5.8)
-    ball(f, muzzle, PINK[1:], hx + 11, hy + 6, 7.4, 6, PINK[0])
-    for q in ((hx + 15, hy + 4), (hx + 15, hy + 5), (hx + 14, hy + 4)):
-        f[q] = PINK[0]
-    for i, dy in enumerate((0, 1, 1, 1, 0)):                 # the smile
-        f[(hx + 8 + i, hy + 8 + dy + chew)] = PINK[0]
-    ex, ey = hx + 2, hy - 1
+def eye_side(f, ex, ey, blink):
     if blink:
         for i in range(5):
             f[(ex + i, ey + 3 + (1 if i in (1, 2, 3) else 0))] = EYE
@@ -98,6 +81,32 @@ def head_side(f, c, hx, hy, blink=False, chew=0):
                 f[(ex + x, ey + y)] = EYE
         for q in ((ex + 1, ey + 1), (ex + 2, ey + 1), (ex + 1, ey + 2), (ex + 2, ey + 2), (ex + 3, ey + 4)):
             f[q] = WHITE
+
+
+def head_shadow(f, c, skull):
+    """Her head's shadow on her neck and shoulder."""
+    for x, y in {(x + dx, y + dy) for x, y in skull for dx, dy in ((-1, 0), (0, -1), (-2, 0), (-1, -1), (-1, 1), (-2, 1), (0, 1))} - skull:
+        if f.get((x, y), c[0]) != c[0] and (x, y) in f:
+            f[(x, y)] = mix(f[(x, y)], c[0], 0.28)
+
+
+def head_side(f, c, hx, hy, blink=False, chew=0):
+    """Facing east; (hx, hy) is the head's middle."""
+    skull = egg(hx, hy, 12.5, 11) | egg(hx + 6, hy + 3, 9, 8)
+    line = mix(c[0], c[1], 0.45)
+    head_shadow(f, c, skull)
+    ball(f, skull, c[1:5], hx, hy, 13, 11, c[0], line)
+    for x, y in egg(hx + 8, hy - 4, 3.6, 7):                 # the blaze down her face
+        if (x, y) in skull and not _edge(skull, (x, y)):
+            f[(x, y)] = c[7]
+    muzzle = egg(hx + 11, hy + 6 + chew * 0.5, 7.4, 5.8)
+    ball(f, muzzle, PINK[1:], hx + 11, hy + 6, 7.4, 6, PINK[0])
+    for q in ((hx + 15, hy + 4), (hx + 15, hy + 5), (hx + 14, hy + 4)):
+        f[q] = PINK[0]
+    for i, dy in enumerate((0, 1, 1, 1, 0)):                 # the smile
+        f[(hx + 8 + i, hy + 8 + dy + chew)] = PINK[0]
+    ex, ey = hx + 2, hy - 1
+    eye_side(f, ex, ey, blink)
     for q in ((ex - 1, ey + 7), (ex, ey + 7), (ex + 1, ey + 7), (ex, ey + 8)):
         f[q] = PINK[1]                                       # a blush
     for dx, back in ((5, True), (0, False)):                 # the far horn, then the near one
@@ -112,6 +121,34 @@ def head_side(f, c, hx, hy, blink=False, chew=0):
             f[(hx + 2 + i, hy - 10 + k + i // 2)] = c[2] if k < n - 1 else c[1]
 
 
+def head_down(f, c, hx, hy, blink=False, chew=0):
+    """Grazing, facing east: the head tipped nose-down about its middle (hx, hy)."""
+    skull = egg(hx, hy, 11.5, 11.5) | egg(hx + 2, hy + 6, 8.6, 8)
+    head_shadow(f, c, skull)
+    for dx in (3, 0):                                        # the far horn, then the near one
+        bx, by = hx + 7 + dx, hy - 8 + dx // 2
+        horn = egg(bx, by, 2, 2) | egg(bx + 2, by - 1, 2, 2) | {(bx + 3 + i, by - 5 + j) for i in range(3) for j in range(4)}
+        ball(f, horn, (HORN[1],) * 4 if dx else HORN[1:], bx + 2, by - 2, 3, 3, HORN[0])
+    ball(f, skull, c[1:5], hx, hy, 12, 13, c[0], mix(c[0], c[1], 0.45))
+    for x, y in egg(hx + 8, hy + 2, 4, 7):                   # the blaze down her face
+        if (x, y) in skull and not _edge(skull, (x, y)):
+            f[(x, y)] = c[7]
+    ball(f, egg(hx + 3, hy + 12 + chew * 0.5, 7.2, 6.2), PINK[1:], hx + 3, hy + 12, 7.2, 6.4, PINK[0])
+    for q in ((7, 13), (7, 14), (6, 14)):                    # the nostril
+        f[(hx + q[0], hy + q[1])] = PINK[0]
+    for dx, dy in ((-1, 11), (-1, 12), (0, 13), (1, 14), (2, 14)):   # the smile
+        f[(hx + dx - chew, hy + dy)] = PINK[0]
+    eye_side(f, hx, hy, blink)
+    for q in ((-4, 5), (-3, 5), (-4, 6), (-3, 6)):
+        f[(hx + q[0], hy + q[1])] = PINK[1]                  # a blush
+    for i, n in enumerate((3, 5, 6, 5, 3)):                  # the forelock
+        for k in range(n):
+            f[(hx + 3 + i, hy - 10 + k + i // 2)] = c[2] if k < n - 1 else c[1]
+    ball(f, egg(hx - 6, hy - 7, 6.2, 3.6), c[1:5], hx - 6, hy - 7, 6, 4, c[0])
+    for q in egg(hx - 6, hy - 6, 3.2, 1.4):
+        f[q] = PINK[2]
+
+
 def tail(f, c, x, y, flick=0):
     pts = [(x, y), (x - 2, y + 2), (x - 3, y + 5), (x - 4 - flick, y + 9), (x - 4 - 2 * flick, y + 13)]
     for (ax, ay), (bx, by) in zip(pts, pts[1:]):
@@ -123,6 +160,7 @@ def tail(f, c, x, y, flick=0):
     ball(f, egg(ex, ey + 3, 2, 3) | egg(ex, ey + 4, 1, 4) | egg(ex, ey + 4, 3, 1), c[5:8], ex, ey + 3, 3, 4, c[0])
 
 
+GRAZE = (65, 42)               # the middle of a grazing head
 SPOTS = [(22, 32, 9, 7), (43, 45, 8, 6), (38, 26, 6, 4), (12, 45, 4, 5)]
 
 
@@ -148,9 +186,9 @@ def east(coat="white", legs=((0, 0, 0),) * 4, bob=0, graze=0, chew=0, blink=Fals
     leg(f, c, 40, 45, 63 - nf[1], reach=nf[0], bend=nf[2])
     leg(f, c, 12, 44, 63 - nh[1], reach=nh[0], bend=-nh[2] - 1)
     if graze:
-        neck = egg(55, 37, 9, 9) | egg(58, 42, 8, 8)
+        neck = egg(54, 35, 9, 10) | egg(58, 37, 8, 8)
         ball(f, neck, c[1:5], 54, 35, 13, 15, c[0], c[2])
-        head_side(f, c, 64, 49, blink, chew)
+        head_down(f, c, *GRAZE, blink, chew)
     else:
         head_side(f, c, 60, 27 + by + nod, blink, chew)
     return f
