@@ -475,6 +475,7 @@ type AssetLightDTO struct {
 	Energy           float64 `json:"energy"`
 	OffsetX          int     `json:"offset_x"`
 	OffsetY          int     `json:"offset_y"`
+	PairOffsetX      int     `json:"pair_offset_x"`     // 0 = one light; N = two, N px left and right of the offset
 	FlickerAmplitude float64 `json:"flicker_amplitude"` // 0 = steady
 	FlickerPeriodMs  int     `json:"flicker_period_ms"`
 }

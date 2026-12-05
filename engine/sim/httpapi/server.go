@@ -1056,6 +1056,7 @@ func assetStatesDTO(states []sim.AssetState) []AssetStateDTO {
 				Energy:           st.Light.Energy,
 				OffsetX:          st.Light.OffsetX,
 				OffsetY:          st.Light.OffsetY,
+				PairOffsetX:      st.Light.PairOffsetX,
 				FlickerAmplitude: st.Light.FlickerAmplitude,
 				FlickerPeriodMs:  st.Light.FlickerPeriodMs,
 			}

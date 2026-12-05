@@ -69,7 +69,7 @@ SELECT id, name, category, default_state, anchor_x, anchor_y, layer,
 const loadAllStatesSQL = `
 SELECT s.asset_id, s.id, s.state, s.sheet, s.src_x, s.src_y, s.src_w, s.src_h,
        s.frame_count, s.frame_rate,
-       l.color, l.radius, l.energy, l.offset_x, l.offset_y,
+       l.color, l.radius, l.energy, l.offset_x, l.offset_y, l.pair_offset_x,
        l.flicker_amplitude, l.flicker_period_ms,
        COALESCE(array_agg(t.tag ORDER BY t.tag) FILTER (WHERE t.tag IS NOT NULL), '{}')
   FROM asset_state s
@@ -230,6 +230,7 @@ func (r *AssetsRepo) attachStates(ctx context.Context, assets map[sim.AssetID]*s
 			lightRadius                *int
 			lightEnergy                *float64
 			lightOffsetX, lightOffsetY *int
+			lightPairOffsetX           *int
 			lightFlickerAmp            *float64
 			lightFlickerPeriod         *int
 		)
@@ -237,7 +238,7 @@ func (r *AssetsRepo) attachStates(ctx context.Context, assets map[sim.AssetID]*s
 			&assetID, &stateID, &s.State, &s.Sheet,
 			&s.SrcX, &s.SrcY, &s.SrcW, &s.SrcH, &s.FrameCount, &s.FrameRate,
 			&lightColor, &lightRadius, &lightEnergy,
-			&lightOffsetX, &lightOffsetY,
+			&lightOffsetX, &lightOffsetY, &lightPairOffsetX,
 			&lightFlickerAmp, &lightFlickerPeriod,
 			&s.Tags,
 		); err != nil {
@@ -254,7 +255,7 @@ func (r *AssetsRepo) attachStates(ctx context.Context, assets map[sim.AssetID]*s
 		// into a loud error rather than a nil-pointer panic on deref.
 		if lightColor != nil {
 			if lightRadius == nil || lightEnergy == nil || lightOffsetX == nil || lightOffsetY == nil ||
-				lightFlickerAmp == nil || lightFlickerPeriod == nil {
+				lightPairOffsetX == nil || lightFlickerAmp == nil || lightFlickerPeriod == nil {
 				return fmt.Errorf("pg assets LoadAll: asset_state %d has a partial asset_state_light row (color set, other columns NULL)", stateID)
 			}
 			s.Light = &sim.AssetLight{
@@ -263,6 +264,7 @@ func (r *AssetsRepo) attachStates(ctx context.Context, assets map[sim.AssetID]*s
 				Energy:           *lightEnergy,
 				OffsetX:          *lightOffsetX,
 				OffsetY:          *lightOffsetY,
+				PairOffsetX:      *lightPairOffsetX,
 				FlickerAmplitude: *lightFlickerAmp,
 				FlickerPeriodMs:  *lightFlickerPeriod,
 			}
