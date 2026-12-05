@@ -3263,6 +3263,7 @@ func _spot_point_of(spot: Dictionary) -> Vector2:
 
 func _test_tavern_serves_standing_and_at_the_door() -> void:
     _tavern_with_guest(5)
+    _check("the guest is at the hearth", _panel.room["spots"][5]["id"], "hearth")
     var bar := Vector2(_panel.room["bar"]["x"], _panel.room["bar"]["y"])
     var standing := Vector2(_panel.room["spots"][5]["x"], _panel.room["spots"][5]["y"] - 6)
     var serve: Dictionary = _panel._serve_to("guest", bar, true)
@@ -4218,7 +4219,7 @@ func _test_tavern_bar_places() -> void:
     _check("three bar places", bar.size(), 3)
     for spot in bar:
         _check("a bar place faces the bar, with a serve point", [str(spot["facing"]), spot.has("serve")], ["east", true])
-    _check("the hearth is no bar place", _panel._bar_place(spots[5]), false)
+    _check("the hearth is no bar place", spots.any(func(s): return s["id"] == "hearth" and not _panel._bar_place(s)), true)
     _panel.close()
     _done()
 
