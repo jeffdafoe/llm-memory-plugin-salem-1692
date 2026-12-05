@@ -595,6 +595,9 @@ def common_room(seed=1692):
     rnd = random.Random(seed)
     room = C.Room(w, h)
     C.floorboards(room, 0, wall, w, h, rnd, board=6.0)
+    # The floor worn at the door (LLM-1233): the cue for the way out.
+    C.way_wear(room, C.NEAR_DOORS[COMMON_KEY], h - 4, -1, seed + 1233)
+    C.way_wear(room, X + STAIR_W / 2, wall + 7, -1, seed + 1234)
     grime(room, 0, wall, w, h, 64)
     C.wear(room, X + 74, 92, 9, 16, 30)
     C.wear(room, X + 64, 104, 12, 8, 26)
@@ -638,11 +641,6 @@ def common_room(seed=1692):
     C.wall_foot(room, X + STAIR_W, w, wall)
     stage(room, 33, 24, wall, rnd)
     wash(room, "ellipse", (2, wall - 6, 46, wall + 16), C.FIRE[4], 34, 4)
-    # The doorstep: a worn stone slab where the door opens below.
-    room.rect(X + 54, 105, X + 74, h, ramp(C.STONE, 0.15))
-    room.rect(X + 54.5, 105.5, X + 73.5, h, ramp(C.STONE, 0.58))
-    room.rect(X + 54.5, 105.5, X + 73.5, 106.4, ramp(C.STONE, 0.8))
-    room.speckle(X + 55, 106.5, X + 73, h - 0.5, 60, C.STONE, (0.45, 0.7), rnd)
     # The furniture's shadows on the floor, down and right; the well inside
     # the bar, where the keeper stands, in the counters' shade.
     for x0, y0, x1, y1 in ((X + 21, 99, X + 54, 105), (X + 9, 99, X + 21, 103), (X + 53, 99, X + 64, 103),
@@ -652,6 +650,8 @@ def common_room(seed=1692):
     room.sd.polygon([(x * C.S, y * C.S) for x, y in ((0, 88), (33, 64), (38, 64), (0, 92))], fill=170)
     room.sd.rectangle(((X + 96) * C.S, 71 * C.S, w * C.S, 82 * C.S), fill=150)
     room.shadow(X + 96, 70, X + 129, 76, 230)
+    # The near wall cut at the floor, the door's gap in it (LLM-1233).
+    C.near_wall(room, COMMON_KEY, w, h, rnd, 0.3)
     return C.shrink(room, ROOM_PALETTE)
 
 
@@ -984,6 +984,8 @@ def hall_room(seed=807):
     C.floorboards(room, 0, wall, w, HALL_EDGE, rnd, board=6.0)
     grime(room, 0, wall, w, HALL_EDGE, 56)
     C.wear(room, 128, 62, 110, 5, 28)
+    # The head of the stairs worn where everyone steps on and off (LLM-1233).
+    C.way_wear(room, 128, HALL_EDGE - 3, 1, seed + 1234)
     stains(room, ((40, 70, 3, 1.4), (182, 74, 2.6, 1.2), (226, 56, 2.2, 1.0)), rnd)
     straw_bits(room, 0, wall + 3, w, HALL_EDGE - 2, 30, rnd)
     log_wall(room, 0, w, 3.6, wall - 2, rnd)
@@ -1121,6 +1123,8 @@ def guest_room(seed=1690):
     rnd = random.Random(seed)
     room = C.Room(w, h)
     C.floorboards(room, 0, wall, w, h, rnd, board=6.0)
+    # The floor worn at the door (LLM-1233): the cue for the way out.
+    C.way_wear(room, C.NEAR_DOORS["tavern_guest"], h - 4, -1, seed + 1233)
     grime(room, 0, wall, w, h, 64)
     C.wear(room, 66, 108, 12, 16, 22)
     stains(room, ((30, 98, 3.0, 1.2), (70, 70, 2.6, 1.0), (88, 114, 3.4, 1.3), (52, 119, 2.0, 1.0), (8, 66, 2.0, 1.0),
@@ -1136,11 +1140,11 @@ def guest_room(seed=1690):
     cobweb(room, 0, 3.8, 1)
     cobweb(room, w, 3.8, -1)
     C.wall_foot(room, 0, w, wall)
-    room.rect(62, 125, 82, h, ramp(C.OAK, 0.4))
-    room.rect(62, 125, 82, 125.6, ramp(C.OAK, 0.7))
     for x0, y0, x1, y1 in ((17, 85, 49, 91), (17, 117, 49, 121), (49, 66, 64, 71), (97, 76, 112, 81), (82, 103, 96, 107),
                            (4, 112, 16, 116)):
         room.shadow(x0, y0, x1, y1, 220)
+    # The near wall cut at the floor, the door's gap in it (LLM-1233).
+    C.near_wall(room, "tavern_guest", w, h, rnd, 0.28)
     return C.shrink(room, ROOM_PALETTE)
 
 

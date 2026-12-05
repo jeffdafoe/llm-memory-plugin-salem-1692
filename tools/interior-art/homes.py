@@ -66,6 +66,8 @@ def red_tiny_room(seed=969):
     rnd = random.Random(seed)
     room = C.Room(w, h)
     C.floorboards(room, 0, wall, w, h, rnd)
+    # The floor worn at the door (LLM-1233): the cue for the way out.
+    C.way_wear(room, C.NEAR_DOORS["home_red_tiny"], h - 4, -1, seed + 1233)
     C.plaster_wall(room, 0, w, 0, wall - 2, rnd)
     # The frame: a girt across under the ceiling, posts between the hearth
     # and the window and at the right.
@@ -90,6 +92,8 @@ def red_tiny_room(seed=969):
     # lower edge.
     for x, y, pw, ph in [r[:4] for r, _painter in ROOMS["home_red_tiny"]["pieces"]] + seat_rects("home_red_tiny"):
         room.shadow(x + 1, y + ph - 3, x + pw + 1, y + ph + 0.5, 220)
+    # The near wall cut at the floor, the door's gap in it (LLM-1233).
+    C.near_wall(room, "home_red_tiny", w, h, rnd, 0.42)
     return C.shrink(room, C.ROOM_PALETTE)
 
 
@@ -150,6 +154,8 @@ def red_medium_room(seed=971):
     rnd = random.Random(seed)
     room = C.Room(w, h)
     C.floorboards(room, 0, wall, w, h, rnd)
+    # The floor worn at the door (LLM-1233): the cue for the way out.
+    C.way_wear(room, C.NEAR_DOORS["home_red_medium"], h - 4, -1, seed + 1233)
     back_wall(room, w, wall, rnd, (40, 86))
     K.loft_hatch(room, 60, 84, 22, rnd)
     K.ladder_rails(room, 64, 16, 16, 28)
@@ -165,6 +171,8 @@ def red_medium_room(seed=971):
     C.broom(room, 42, 47, 18)
     shadows(room, "home_red_medium")
     K.lying_shadow(room, 0, 62, 32, 48, **K.PALLET)
+    # The near wall cut at the floor, the door's gap in it (LLM-1233).
+    C.near_wall(room, "home_red_medium", w, h, rnd, 0.42)
     return C.shrink(room, RED_PALETTE)
 
 
@@ -175,6 +183,8 @@ def red_small_room(seed=973):
     rnd = random.Random(seed)
     room = C.Room(w, h)
     K.flagstones(room, 0, wall, w, h, rnd)
+    # The floor worn at the door (LLM-1233): the cue for the way out.
+    C.way_wear(room, C.NEAR_DOORS["home_red_small"], h - 4, -1, seed + 1233)
     back_wall(room, w, wall, rnd, (40, 70))
     K.loft_hatch(room, 78, 96, 22, rnd)
     K.ladder_rails(room, 80, 16, 16, 28)
@@ -187,6 +197,8 @@ def red_small_room(seed=973):
     C.broom(room, 66, 47, 18)
     shadows(room, "home_red_small")
     K.lying_shadow(room, 0, 60, 32, 48, **K.PALLET)
+    # The near wall cut at the floor, the door's gap in it (LLM-1233).
+    C.near_wall(room, "home_red_small", w, h, rnd, 0.42)
     return C.shrink(room, RED_PALETTE)
 
 
@@ -199,6 +211,8 @@ def blue_tiny_room(seed=975):
     rnd = random.Random(seed)
     room = C.Room(w, h)
     C.floorboards(room, 0, wall, w, h, rnd)
+    # The floor worn at the door (LLM-1233): the cue for the way out.
+    C.way_wear(room, C.NEAR_DOORS["home_blue_tiny"], h - 4, -1, seed + 1233)
     back_wall(room, w, wall, rnd, (40, 104), blue=True)
     C.casement(room, 66, 11, 82, 27)
     C.wear(room, 56, 126, 16, 14)
@@ -210,6 +224,8 @@ def blue_tiny_room(seed=975):
     K.spinning_wheel(room, 43, 50, rnd)
     C.peg_rail(room, 86, 102, 13, rnd, ("basket", "hat"))
     shadows(room, "home_blue_tiny")
+    # The near wall cut at the floor, the door's gap in it (LLM-1233).
+    C.near_wall(room, "home_blue_tiny", w, h, rnd, 0.42)
     return C.shrink(room, BLUE_PALETTE)
 
 
@@ -221,6 +237,8 @@ def blue_small_room(seed=977):
     rnd = random.Random(seed)
     room = C.Room(w, h)
     C.floorboards(room, 0, wall, w, h, rnd)
+    # The floor worn at the door (LLM-1233): the cue for the way out.
+    C.way_wear(room, C.NEAR_DOORS["home_blue_small"], h - 4, -1, seed + 1233)
     back_wall(room, w, wall, rnd, (40, 87), blue=True)
     K.loft_hatch(room, 94, 112, 22, rnd)
     K.ladder_rails(room, 96, 16, 16, 28)
@@ -234,6 +252,8 @@ def blue_small_room(seed=977):
     K.lantern(room, 42, 13, lit=False)
     K.corn_braid(room, 89, 12, rnd, 4)
     shadows(room, "home_blue_small")
+    # The near wall cut at the floor, the door's gap in it (LLM-1233).
+    C.near_wall(room, "home_blue_small", w, h, rnd, 0.42)
     return C.shrink(room, BLUE_PALETTE + K.CORN)
 
 

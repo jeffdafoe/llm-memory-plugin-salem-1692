@@ -308,6 +308,9 @@ def common_room(seed=1692):
     rnd = random.Random(seed)
     room = C.Room(w, h)
     C.floorboards(room, 0, wall, w, h, rnd)
+    # The floor worn at the door (LLM-1233): the cue for the way out.
+    C.way_wear(room, C.NEAR_DOORS[INN_KEY], h - 4, -1, seed + 1233)
+    C.way_wear(room, 14, wall + 14, 1, seed + 1234)
     C.plaster_wall(room, 0, w, 0, wall - 2, rnd)
     wainscot(room, 0, w, 33, wall - 2, rnd)
     girt_and_joists(room, 0, w, rnd, gaps=((26, 44),))
@@ -341,6 +344,8 @@ def common_room(seed=1692):
     for x0, y0, x1, y1 in ((23, 86, 72, 92), (77, 94, 125, 99.5), (76, 108, 124, 112), (8, 103, 22, 108),
                            (30, 107, 45, 112)):
         room.shadow(x0, y0, x1, y1, 235)
+    # The near wall cut at the floor, the door's gap in it (LLM-1233).
+    C.near_wall(room, INN_KEY, w, h, rnd, 0.42)
     return C.shrink(room, ROOM_PALETTE)
 
 
@@ -708,6 +713,8 @@ def hall_room(seed=801):
         sd.rectangle((0, y0 * C.S, w * C.S, (y0 + 1) * C.S), fill=int(235 - i * 7))
     room.lay.paste(Image.new("RGBA", room.lay.size, C.B.rgb(C.SOOT[0])), (0, 0), shade)
     C.floorboards(room, 0, wall, w, 81, rnd)
+    # The head of the stairs worn where everyone steps on and off (LLM-1233).
+    C.way_wear(room, 128, 77, 1, seed + 1234)
     C.plaster_wall(room, 0, w, 0, wall - 2, rnd)
     wainscot(room, 0, w, 33, wall - 2, rnd)
     girt_and_joists(room, 0, w, rnd)
@@ -864,6 +871,8 @@ def guest_room(seed=847):
     rnd = random.Random(seed)
     room = C.Room(w, h)
     C.floorboards(room, 0, wall, w, h, rnd)
+    # The floor worn at the door (LLM-1233): the cue for the way out.
+    C.way_wear(room, C.NEAR_DOORS["inn_guest"], h - 4, -1, seed + 1233)
     C.plaster_wall(room, 0, w, 0, wall - 2, rnd)
     wainscot(room, 0, w, 33, wall - 2, rnd)
     girt_and_joists(room, 0, w, rnd)
@@ -876,12 +885,11 @@ def guest_room(seed=847):
     C.light_pool(room, 48, wall + 1, 62, wall + 22, 74)
     C.wear(room, 60, 100, 16, 12, 34)
     braided_rug(room, 50, 76, 78, 92, rnd)
-    # The threshold of the door to the hall.
-    room.rect(62, 124.5, 82, 128, ramp(C.TIMBER, 0.45))
-    room.rect(62, 124.5, 82, 125.2, ramp(C.TIMBER, 0.75))
     for x0, y0, x1, y1 in ((18, 86, 51, 91), (18, 115, 50, 120), (50, 65, 66, 70), (98, 69, 112, 74),
                            (83, 103, 97, 108)):
         room.shadow(x0, y0, x1, y1, 240)
+    # The near wall cut at the floor, the door's gap in it (LLM-1233).
+    C.near_wall(room, "inn_guest", w, h, rnd, 0.42)
     return C.shrink(room, ROOM_PALETTE)
 
 

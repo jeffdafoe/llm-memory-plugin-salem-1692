@@ -288,6 +288,12 @@ var asleep := false
 ## The hall's doors swinging open (LLM-1227): the room a door leads to ->
 ## seconds before it shuts.
 var _door_open_left: Dictionary = {}
+## The door in the room's near wall (LLM-1233): how far open it is, 0 shut to
+## 1 open, and the seconds it stays open; its sprite and its floor shadow's.
+var _near_swing := 0.0
+var _near_hold := 0.0
+var _near_door: Sprite2D = null
+var _near_shade: Sprite2D = null
 ## Everyone inside this building at the last redraw: id -> {"room": the room
 ## they were in, "square": where they were drawn in this one, or (-1, -1)} —
 ## to see someone come out of a door or go in by it (LLM-1227). Primed (false
@@ -632,11 +638,15 @@ func open(sid: String, in_room := "") -> void:
         _wares = []
         _after_walk = {}
         _door_open_left = {}
+        _near_swing = 0.0
+        _near_hold = 0.0
         _doorway_seen = {}
         _doorway_primed = false
     # Out of a room upstairs into the hall: its door swings shut behind them
     # (LLM-1227).
     var came_out_of := room_name if visible and sid == structure_id and in_room != room_name else ""
+    # In from the village (LLM-1233): the window opens on a new building.
+    var came_in := not visible or sid != structure_id
     structure_id = sid
     room_name = in_room
     room = r
@@ -657,6 +667,8 @@ func open(sid: String, in_room := "") -> void:
     _centre_pan = true
     if came_out_of != "":
         _swing_open(came_out_of)
+    elif came_in and _pc_on_door():
+        _swing_open(InteriorRooms.OUTSIDE)
     title_label.text = str(room.get("title", ""))
     _apply_textures()
     _lay_fire()
@@ -2242,6 +2254,7 @@ func _draw_open_doors() -> void:
     for child in _anims.get_children():
         if child.has_meta("hall_door"):
             child.free()
+    _draw_near_door()
     var open_door := _texture(str(room.get("door_open", ""))) if room.has("door_open") else null
     if open_door == null:
         return
@@ -2264,7 +2277,11 @@ func _draw_open_doors() -> void:
 ## Whether the way to `to` is a door of the hall that swings (LLM-1227): one
 ## with an open picture, off the hall's walkway. Not the stairs.
 func _swings(to: String) -> bool:
-    if to == "" or not room.has("door_open"):
+    if to == "":
+        return false
+    if room.has("near_door") and str(room.get("door", {}).get("leads", "")) == to:
+        return true
+    if not room.has("door_open"):
         return false
     for spot in room.get("spots", []):
         if str(spot.get("leads", "")) == to and spot.get("tap", null) is Rect2:
@@ -2277,10 +2294,17 @@ func _swings(to: String) -> bool:
 func _swing_open(to: String) -> void:
     if not _swings(to):
         return
-    var shut := not _door_open_left.has(to) and not vacant_rooms.has(to)
-    _door_open_left[to] = HALL_DOOR_HOLD
+    var shut: bool
+    if _is_near_door(to):
+        # The near door swings through its frames (_shut_doors), not at once.
+        shut = _near_swing <= 0.0 and _near_hold <= 0.0
+        _near_hold = HALL_DOOR_HOLD
+    else:
+        shut = not _door_open_left.has(to) and not vacant_rooms.has(to)
+        _door_open_left[to] = HALL_DOOR_HOLD
+        if shut:
+            _draw_open_doors()
     if shut:
-        _draw_open_doors()
         var sound := get_node_or_null("/root/Sound")
         if sound != null and visible:
             sound.play(HALL_DOOR_SOUND)
@@ -2288,6 +2312,7 @@ func _swing_open(to: String) -> void:
 
 ## Each frame in a room: a swung door shuts once its hold runs out (LLM-1227).
 func _shut_doors(delta: float) -> void:
+    _swing_near_door(delta)
     if _door_open_left.is_empty():
         return
     var shut := false
@@ -2307,6 +2332,7 @@ func _shut_doors(delta: float) -> void:
 ## someone going in from it. A square lost or found without a change of room
 ## swings nothing.
 func _note_doorways() -> void:
+    # Who is in this building now: id -> {room, drawn square}.
     var now := {}
     for id in world.placed_npcs:
         var c: Node2D = world.placed_npcs[id]
@@ -2316,24 +2342,112 @@ func _note_doorways() -> void:
         var drawn: Dictionary = _spot_of.get(id, {})
         now[id] = {"room": str(c.get_meta("room", "")), "square": drawn.get("square", Vector2i(-1, -1))}
     if _doorway_primed:
+        # Someone who was not in the building and is now on its front door's
+        # square came in by it; someone who stood on it and is no longer in the
+        # building went out by it (LLM-1233). Within the building, a change of
+        # room through the door between them (LLM-1227).
+        var outside := InteriorRooms.OUTSIDE
         for id in now:
-            var was: Dictionary = _doorway_seen.get(id, {})
-            if was.is_empty() or str(was["room"]) == str(now[id]["room"]):
+            var here: Dictionary = now[id]
+            if not _doorway_seen.has(id):
+                if str(here["room"]) == room_name and _door_leading_from(here["square"]) == outside:
+                    _swing_open(outside)
                 continue
-            if str(now[id]["room"]) == room_name and _door_leading_from(now[id]["square"]) == str(was["room"]):
+            var was: Dictionary = _doorway_seen[id]
+            if str(was["room"]) == str(here["room"]):
+                continue
+            if str(here["room"]) == room_name and _door_leading_from(here["square"]) == str(was["room"]):
                 _swing_open(str(was["room"]))
-            elif str(was["room"]) == room_name and _door_leading_from(was["square"]) == str(now[id]["room"]):
-                _swing_open(str(now[id]["room"]))
+            elif str(was["room"]) == room_name and _door_leading_from(was["square"]) == str(here["room"]):
+                _swing_open(str(here["room"]))
+        for id in _doorway_seen:
+            var was: Dictionary = _doorway_seen[id]
+            if not now.has(id) and str(was["room"]) == room_name and _door_leading_from(was["square"]) == outside:
+                _swing_open(outside)
     _doorway_seen = now
     _doorway_primed = true
 
 
-## The room the door on `square` leads to, "" for none.
+## The room the door on `square` leads to, "" for none: a hall's doors, or
+## the room's own door — the front door out, a guest room's to the hall.
 func _door_leading_from(square: Vector2i) -> String:
+    var door: Dictionary = room.get("door", {})
+    if door.get("square", Vector2i(-1, -1)) == square and str(door.get("leads", "")) != "":
+        return str(door["leads"])
     for spot in room.get("spots", []):
         if spot.get("square", Vector2i(-1, -1)) == square and str(spot.get("leads", "")) != "":
             return str(spot["leads"])
     return ""
+
+
+## Whether `to` is where the room's near-wall door leads (LLM-1233).
+func _is_near_door(to: String) -> bool:
+    return to != "" and room.has("near_door") and str(room.get("door", {}).get("leads", "")) == to
+
+
+## The door in the near wall (LLM-1233): its floor shadow and the door, in
+## the gap the room's sheet cuts in the wall's beam, centred on the plan's
+## door, at the room's bottom edge; the frame for how far open it is. Part of
+## the wall, under everyone.
+func _draw_near_door() -> void:
+    for node in [_near_shade, _near_door]:
+        if node != null and is_instance_valid(node):
+            node.free()
+    _near_door = null
+    _near_shade = null
+    var door: Dictionary = room.get("door", {})
+    if not room.has("near_door") or door.is_empty():
+        return
+    var art := _texture(str(room["near_door"]))
+    if art == null:
+        return
+    var size: Vector2i = room.get("size", Vector2i(128, 112))
+    var at := Vector2(int(door.get("x", 0)) - InteriorRooms.NEAR_DOOR_FRAME.x / 2.0,
+        size.y - InteriorRooms.NEAR_DOOR_FRAME.y)
+    var shade := _texture(InteriorRooms.NEAR_DOOR_SHADE)
+    for pair in [[shade, "_near_shade"], [art, "_near_door"]]:
+        if pair[0] == null:
+            continue
+        var spr := Sprite2D.new()
+        spr.centered = false
+        spr.texture = pair[0]
+        spr.hframes = InteriorRooms.NEAR_DOOR_FRAMES
+        spr.scale = Vector2.ONE / _density()
+        spr.position = at
+        _anims.add_child(spr)
+        set(pair[1], spr)
+    _near_frame()
+
+
+## Each frame in a room: the near door swings open while it is held open and
+## shuts after, through its frames over HALL_DOOR_SWING seconds.
+func _swing_near_door(delta: float) -> void:
+    if _near_hold <= 0.0 and _near_swing <= 0.0:
+        return
+    _near_hold = maxf(0.0, _near_hold - delta)
+    _near_swing = move_toward(_near_swing, 1.0 if _near_hold > 0.0 else 0.0, delta / HALL_DOOR_SWING)
+    _near_frame()
+
+
+func _near_frame() -> void:
+    var f := clampi(roundi(_near_swing * (InteriorRooms.NEAR_DOOR_FRAMES - 1)), 0, InteriorRooms.NEAR_DOOR_FRAMES - 1)
+    for spr in [_near_shade, _near_door]:
+        if spr != null and is_instance_valid(spr):
+            spr.frame = f
+
+
+## Whether the player's character stands on the room's door square — just in
+## from the village (LLM-1233).
+func _pc_on_door() -> bool:
+    if world == null or pc_actor_id == "" or not world.placed_npcs.has(pc_actor_id):
+        return false
+    var c: Node2D = world.placed_npcs[pc_actor_id]
+    # In this building and this room: a room square means nothing elsewhere.
+    if not is_instance_valid(c) or not bool(c.get_meta("inside", false)) \
+            or str(c.get_meta("inside_structure_id", "")) != structure_id or str(c.get_meta("room", "")) != room_name:
+        return false
+    var square := InteriorRooms.square_of(c.get_meta("room_square") if c.has_meta("room_square") else null)
+    return square != Vector2i(-1, -1) and square == room.get("door", {}).get("square", Vector2i(-2, -2))
 
 
 ## The tag a door or the stairs under a stage-local point shows (LLM-1226):

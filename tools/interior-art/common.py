@@ -499,6 +499,84 @@ def wear(room, cx, cy, rx, ry, strength=40):
     room.lay.paste(Image.new("RGBA", room.lay.size, B.rgb(FLOOR[-2])), (0, 0), glow)
 
 
+# ---------------------------------------------------------------- the near wall and its door (LLM-1233)
+
+# The near wall is cut away so the room shows; what is left of it is its sill
+# beam, cut at the floor, across the whole bottom of the room, in the room's
+# own top timber (Jeff: "nearly the same color as the top beam on the
+# opposite wall"). The room's bottom-edge door is a gap cut in the beam with
+# a sill in it; the client draws the door itself (near_door.py) in the gap.
+NEAR_BEAM = 4.0            # the beam's depth, room px
+NEAR_GAP = 20.0            # the doorway's width, room px
+# Each room's bottom-edge door, by its ROOMS key (a structure id or a house
+# type's art): the x of its middle, the plan's door `at` x
+# (engine/sim/roomlayout/layouts.json; near_door.py --check holds them equal).
+NEAR_DOORS = {
+    "019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9": 224,    # the Tavern's common room: the street door
+    "tavern_guest": 72,                             # a Tavern guest room: the door to the hall
+    "019d98af-ac9b-7833-8e03-5a7015bb5b0c": 64,     # the Inn's entry hall: the street door
+    "inn_guest": 72,                                # an Inn guest room: the door to the hall
+    "home_red_tiny": 56,
+    "home_red_medium": 56,
+    "home_red_small": 56,
+    "home_blue_tiny": 56,
+    "home_blue_small": 56,
+}
+
+
+def near_wall(room, key, w, h, rnd, tone=0.42):
+    """The near wall's sill beam along the bottom (y h - NEAR_BEAM to h) with
+    the doorway of NEAR_DOORS[key] cut in it: a hewn timber in the room's top
+    timber tone, its upper edge a little uneven so it reads as a log and not
+    a border; in the gap a worn plank sill, its inner edge dark and uneven,
+    and past it the dark of the way through. Paint it last, over the floor."""
+    by = h - NEAR_BEAM
+    cx = NEAR_DOORS[key]
+    lx0, lx1 = cx - NEAR_GAP / 2, cx + NEAR_GAP / 2
+    for x0, x1 in ((0, lx0), (lx1, w)):
+        timber(room, x0, by, x1, h, tone, rnd)
+        x = x0
+        while x < x1:
+            nx = min(x1, x + rnd.uniform(3, 8))
+            bump = rnd.uniform(-0.5, 0.6)
+            if bump > 0:
+                room.rect(x, by - bump, nx, by, ramp(TIMBER, tone + 0.18))
+            else:
+                room.rect(x, by, nx, by - bump, ramp(FLOOR, 0.3))
+            x = nx
+    # The beam's cut ends at the doorway: the left lit, the right in shade.
+    room.rect(lx0 - 0.6, by, lx0, h, ramp(TIMBER, tone + 0.3))
+    room.rect(lx1, by, lx1 + 0.6, h, ramp(TIMBER, max(0.0, tone - 0.18)))
+    # The sill, worn lighter through the middle, and the dark beyond it.
+    sill_y = by + 0.6
+    room.rect(lx0, h - 1.2, lx1, h, ramp(SOOT, 0.12))
+    room.rect(lx0, sill_y, lx1, h - 1.2, ramp(OAK, 0.36))
+    room.poly([(lx0 + 4, sill_y + 0.6), (lx1 - 4, sill_y + 0.6), (lx1 - 6, h - 1.2), (lx0 + 6, h - 1.2)], ramp(OAK, 0.5))
+    room.line([(lx0 + 2, sill_y + 1.6), (lx0 + 6, sill_y + 1.3)], ramp(OAK, 0.2), 0.25)
+    x = lx0
+    while x < lx1:
+        nx = min(lx1, x + rnd.uniform(1.6, 3.2))
+        room.rect(x, by - 0.1 + rnd.uniform(0, 0.4), nx, sill_y + 0.2, ramp(OAK, 0.16))
+        x = nx
+
+
+def way_wear(room, cx, cy, toward, seed):
+    """The floor worn where everyone passes through a way at (cx, cy) — a
+    door, the foot or the head of the stairs — the one cue for the places
+    that are not otherwise obvious (Jeff): a soft pale patch, a stronger one
+    right at the way, and scuffs along the boards thinning out into the room
+    (toward: -1 the room is up the picture, +1 down). Paint it with the
+    floor, before the walls and stairs, so they cover what reaches them."""
+    wear(room, cx, cy + toward * 4, 11, 12, 150)
+    wear(room, cx, cy, 8, 6, 170)
+    sr = random.Random(seed)
+    for _ in range(46):
+        dy = sr.triangular(0.0, 13.0, 0.0)
+        sx = cx + sr.gauss(0, 4.2 + dy * 0.35)
+        sy = cy + toward * dy
+        room.rect(sx, sy, sx + sr.uniform(0.8, 2.8), sy + 0.35, ramp(FLOOR, sr.uniform(0.62, 0.86)))
+
+
 def wall_foot(room, x0, x1, y):
     """The sill timber where the back wall meets the floor, and the shadow
     line under it."""
