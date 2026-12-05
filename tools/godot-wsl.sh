@@ -108,7 +108,7 @@ case "$mode" in
             new_log
             status=0
             run_godot 300 --headless --path client --script "res://tests/${name}" >"$log" 2>&1 || status=$?
-            if [ "$status" -ne 0 ] || scan_log "SCRIPT ERROR"; then
+            if scan_log "SCRIPT ERROR" || [ "$status" -ne 0 ]; then
                 echo "FAIL ${name} (exit ${status})"
                 cat "$log"
                 failed=$((failed + 1))
