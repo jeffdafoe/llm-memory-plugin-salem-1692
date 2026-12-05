@@ -82,20 +82,32 @@ run_import() {
 # current. A --script run never refreshes the cache itself: with a stale class
 # list every suite fails ("Identifier ... not declared") and can hang until its
 # timeout. Edits to existing .gd files need no import, so they do not count.
+# A check that cannot run counts as stale: an extra import only costs time.
 cache_stale_reason() {
     if [ ! -f "$STAMP" ] || [ ! -f "$CLASS_CACHE" ]; then
         echo "no import yet in this checkout"
         return 0
     fi
-    local name
-    while read -r name; do
+    local classes scan=0
+    classes="$(grep -rhoE '^class_name[[:space:]]+[A-Za-z_][A-Za-z0-9_]*' --include='*.gd' --exclude-dir=.godot client)" || scan=$?
+    if [ "$scan" -gt 1 ]; then
+        echo "could not scan the scripts for class_name"
+        return 0
+    fi
+    local line name
+    while read -r line; do
+        [ -n "$line" ] || continue
+        name="${line##*[[:space:]]}"
         if ! grep -qF "&\"${name}\"" "$CLASS_CACHE"; then
             echo "class ${name} is not in the class cache"
             return 0
         fi
-    done < <(grep -rhoE '^class_name[[:space:]]+[A-Za-z_][A-Za-z0-9_]*' --include='*.gd' --exclude-dir=.godot client | awk '{print $2}')
+    done <<<"$classes"
     local newer
-    newer="$(find client -path client/.godot -prune -o -type f ! -name '*.gd' -newer "$STAMP" -print -quit)"
+    if ! newer="$(find client -path client/.godot -prune -o -type f ! -name '*.gd' -newer "$STAMP" -print -quit)"; then
+        echo "could not check client/ for changed files"
+        return 0
+    fi
     if [ -n "$newer" ]; then
         echo "${newer} changed since the last import"
         return 0
