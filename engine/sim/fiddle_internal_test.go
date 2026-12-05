@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"fmt"
 	"math/rand"
 	"testing"
 	"time"
@@ -36,7 +37,7 @@ func TestMusicNow(t *testing.T) {
 		{"not a tavern", func(w *World, _, _ *Actor) { w.VillageObjects["tavern"].Tags = nil }, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			lewis := &Actor{ID: "lewis", Kind: KindNPCStateful, Attributes: map[string][]byte{AttrFiddler: nil}, RoomSquare: &roomlayout.Square{}}
+			lewis := &Actor{ID: "lewis", Kind: KindNPCStateful, Attributes: map[string][]byte{AttrFiddler: nil}}
 			guest := &Actor{ID: "guest", Kind: KindNPCStateful}
 			w := keeperTavernWorld(false, lewis, guest)
 			w.Phase = PhaseNight
@@ -57,7 +58,7 @@ func TestMusicNow(t *testing.T) {
 // The clients hear of a change once, and of the silence after it.
 func TestReconcileMusicTellsClientsOnChangeOnly(t *testing.T) {
 	now := time.Date(2026, 12, 4, 1, 0, 0, 0, time.UTC)
-	lewis := &Actor{ID: "lewis", Kind: KindNPCStateful, Attributes: map[string][]byte{AttrFiddler: nil}, RoomSquare: &roomlayout.Square{}}
+	lewis := &Actor{ID: "lewis", Kind: KindNPCStateful, Attributes: map[string][]byte{AttrFiddler: nil}}
 	guest := &Actor{ID: "guest", Kind: KindNPCStateful}
 	w := keeperTavernWorld(false, lewis, guest)
 	w.Phase = PhaseNight
@@ -78,30 +79,98 @@ func TestReconcileMusicTellsClientsOnChangeOnly(t *testing.T) {
 	}
 }
 
-// The fiddler walks to the Tavern's place for playing, and does not drift off it.
-func TestFiddlerWalksToTheirPlace(t *testing.T) {
-	const tavern = "019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9"
+// LLM-1213: whoever plays stands on the Tavern's stage, leaves it for a meal,
+// and goes back among the guests when the music stops. Nobody drifts onto it.
+func TestTheFiddlerTakesTheStage(t *testing.T) {
 	now := time.Date(2026, 12, 4, 1, 0, 0, 0, time.UTC)
-	layout := roomlayout.For(tavern)
-	seat := layout.Stations[0].Square
-	lewis := &Actor{ID: "lewis", Kind: KindNPCStateful, Attributes: map[string][]byte{AttrFiddler: nil}, RoomSquare: &seat}
-	guest := &Actor{ID: "guest", Kind: KindNPCStateful, RoomSquare: &layout.Stations[1].Square}
-	w := keeperTavernWorld(false, lewis, guest)
-	w.Structures[tavern] = &Structure{ID: tavern, DisplayName: "Tavern"}
+	lewis := outdoors("lewis", KindNPCStateful)
+	lewis.Attributes = map[string][]byte{AttrFiddler: nil}
+	guest := outdoors("guest", KindNPCStateful)
+	w, events := squareWorld(lewis, guest)
 	w.Phase = PhaseNight
-	w.VillageObjects = map[VillageObjectID]*VillageObject{tavern: {ID: tavern, Tags: []string{VisitorTagTavern}}}
-	placeInside(w, tavern, lewis.ID, guest.ID)
+	w.VillageObjects = map[VillageObjectID]*VillageObject{VillageObjectID(squareTavern): {ID: VillageObjectID(squareTavern), Tags: []string{VisitorTagTavern}}}
+	stage := roomlayout.For(string(squareTavern)).StationFor(roomlayout.UseFiddle).Square
+	setActorInsideStructure(w, lewis, squareTavern)
+	if onSquare(lewis, stage) {
+		t.Fatal("not playing yet, and already on the stage")
+	}
+	setActorInsideStructure(w, guest, squareTavern)
+
+	*events = nil
 	reconcileMusic(w, now)
-	place := layout.StationFor(roomlayout.UseFiddle).Square
-	if lewis.RoomSquare == nil || *lewis.RoomSquare != place {
-		t.Fatalf("the fiddler is at %v, want their place %v", lewis.RoomSquare, place)
+	if walk := lastWalk(*events, lewis.ID); !onSquare(lewis, stage) || walk == nil || len(walk.Path) < 2 {
+		t.Fatalf("playing: on %v, walk %+v, want a walk to the stage %v", lewis.RoomSquare, walk, stage)
 	}
-	for i := 0; i < 20; i++ {
-		if _, err := DriftInRooms(now.Add(time.Duration(i)*10*time.Minute), rand.New(rand.NewSource(int64(i)))).Fn(w); err != nil {
-			t.Fatal(err)
+	*events = nil
+	reconcileMusic(w, now)
+	if walkCount(*events) != 0 {
+		t.Error("already on the stage, and walked again")
+	}
+
+	// A meal takes them to a seat, and they stay there until it is done.
+	seat := roomlayout.Square{X: 11, Y: 6}
+	lewis.DwellCredits = map[DwellCreditKey]*DwellCredit{{Source: DwellSourceItem}: {}}
+	walkInRoom(w, lewis, seat)
+	reconcileMusic(w, now)
+	if !onSquare(lewis, seat) {
+		t.Errorf("eating: on %v, want left at the seat %v", lewis.RoomSquare, seat)
+	}
+	lewis.DwellCredits = nil
+	reconcileMusic(w, now)
+	if !onSquare(lewis, stage) {
+		t.Errorf("done eating: on %v, want back on the stage", lewis.RoomSquare)
+	}
+
+	// The music stops in the middle of a meal on the stage (every seat was
+	// held): they finish it there.
+	lewis.DwellCredits = map[DwellCreditKey]*DwellCredit{{Source: DwellSourceItem}: {}}
+	w.Phase = PhaseDay
+	reconcileMusic(w, now)
+	if !onSquare(lewis, stage) {
+		t.Errorf("the music stopped mid-meal: on %v, want left on the stage", lewis.RoomSquare)
+	}
+	lewis.DwellCredits = nil
+
+	// Every other place is held: they wait on the stage for one.
+	var crowd []*Actor
+	for {
+		taken := takenRoomSquares(w, squareTavern, "", "")
+		sq, ok := roomlayout.For(string(squareTavern)).Place(roomlayout.RoleGuest, "crowd", taken)
+		if !ok {
+			break
 		}
+		a := outdoors(ActorID(fmt.Sprint("crowd", len(crowd))), KindNPCStateful)
+		w.Actors[a.ID] = a
+		w.outdoorActors[a.ID] = struct{}{}
+		setActorInsideStructure(w, a, squareTavern)
+		a.RoomSquare = &sq
+		crowd = append(crowd, a)
 	}
-	if *lewis.RoomSquare != place {
-		t.Errorf("the fiddler drifted to %v", *lewis.RoomSquare)
+	reconcileMusic(w, now)
+	if !onSquare(lewis, stage) {
+		t.Errorf("a full room: on %v, want left on the stage", lewis.RoomSquare)
+	}
+	free := *crowd[0].RoomSquare
+	setActorInsideStructure(w, crowd[0], "")
+	reconcileMusic(w, now)
+	if !onSquare(lewis, free) {
+		t.Errorf("a place came free: on %v, want %v", lewis.RoomSquare, free)
+	}
+}
+
+// Idle guests drift about the room, never onto the stage.
+func TestNobodyDriftsOntoTheStage(t *testing.T) {
+	guest := outdoors("guest", KindNPCStateful)
+	w, _ := squareWorld(guest)
+	setActorInsideStructure(w, guest, squareTavern)
+	layout := roomlayout.For(string(squareTavern))
+	stage := layout.StationFor(roomlayout.UseFiddle).Square
+	beside := roomlayout.Square{X: stage.X, Y: stage.Y + 1}
+	rng := rand.New(rand.NewSource(1))
+	for i := 0; i < 200; i++ {
+		guest.RoomSquare = &beside
+		if to, ok := roomDriftSquare(w, guest, layout, rng); ok && to == stage {
+			t.Fatal("a guest drifted onto the stage")
+		}
 	}
 }

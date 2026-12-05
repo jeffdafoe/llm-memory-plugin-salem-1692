@@ -39,7 +39,7 @@ func TestHandlePCMoveInside(t *testing.T) {
 	seedTavernPC(t, w, "tester")
 	srv := NewServer(w, okAuth{})
 
-	rec := post(t, srv, "/api/village/pc/move_inside", `{"square": [3, 6]}`)
+	rec := post(t, srv, "/api/village/pc/move_inside", `{"square": [13, 6]}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
 	}
@@ -47,13 +47,13 @@ func TestHandlePCMoveInside(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatalf("decode %s: %v", rec.Body.String(), err)
 	}
-	want := []roomlayout.Square{{X: 4, Y: 6}, {X: 3, Y: 6}}
-	if got.Square != (roomlayout.Square{X: 3, Y: 6}) || len(got.Path) != 2 || got.Path[0] != want[0] || got.Path[1] != want[1] {
-		t.Errorf("response = %+v, want square [3,6] by %v", got, want)
+	want := []roomlayout.Square{{X: 14, Y: 6}, {X: 13, Y: 6}}
+	if got.Square != (roomlayout.Square{X: 13, Y: 6}) || len(got.Path) != 2 || got.Path[0] != want[0] || got.Path[1] != want[1] {
+		t.Errorf("response = %+v, want square [13,6] by %v", got, want)
 	}
 
 	// The table is not floor: refused, not moved.
-	if rec := post(t, srv, "/api/village/pc/move_inside", `{"square": [2, 6]}`); rec.Code != http.StatusUnprocessableEntity {
+	if rec := post(t, srv, "/api/village/pc/move_inside", `{"square": [12, 6]}`); rec.Code != http.StatusUnprocessableEntity {
 		t.Errorf("onto the table: status = %d, want 422", rec.Code)
 	}
 	for _, body := range []string{``, `{}`, `{"square": [1]}`, `{"square": [1, 2], "x": 1}`} {

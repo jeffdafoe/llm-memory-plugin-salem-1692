@@ -1,7 +1,8 @@
 // Package roomlayout holds the floor plans of the rooms people are drawn in
 // (LLM-768): for each structure with a room window — or, for homes, each house
 // type (LLM-782) — a grid of squares — one
-// per tile of the building's footprint — saying which squares can be stood
+// per map tile, as many as the building's footprint (the Tavern's room is
+// wider, LLM-1213) — saying which squares can be stood
 // on, and its stations: the door, the keeper's place, and the seats and
 // standing places a guest is put at. The plans are a seed file compiled into
 // the engine (layouts.json); the client reads them from the engine and draws a
@@ -23,7 +24,7 @@ import (
 var seed []byte
 
 // SquarePx is the art size of one square: the room art is drawn one 16 px
-// tile per footprint tile.
+// tile per map tile.
 const SquarePx = 16
 
 // Square is a square of a room's grid: X across from the left, Y down from
@@ -82,12 +83,13 @@ const CommonRoom = "common"
 // UseStoke: the station where the room's fire is fed.
 const UseStoke = "stoke"
 
-// UseFiddle: where a fiddler stands to play (LLM-1205).
-const UseFiddle = "fiddle"
-
 // UseDrink: a place to stand at the bar (LLM-781). It carries a Serve point
 // on the bar top, so an order is set down in front of the guest there.
 const UseDrink = "drink"
+
+// UseFiddle: the stage, where whoever plays the fiddle stands (LLM-1213). Nobody
+// else is put there.
+const UseFiddle = "fiddle"
 
 // UseSleep: a bed (LLM-782). It stands on a bed square ('b' on the grid),
 // which nobody walks on; only someone asleep in the room is put there.
@@ -310,11 +312,10 @@ const (
 // else — a free station, starting from the one the id hashes to so people do
 // not all pile onto the first, then the free plain square with the most room
 // round it (Roomiest, LLM-788), so people do not stand on top of each other.
-// Nobody is put on the fiddler's place, which is left for them to walk to. A
-// station where the keeper works (the hearth they stoke) is taken only when
+// A station where the keeper works (the hearth they stoke) is taken only when
 // every other station is full, so guests sit or stand at the bar
 // before they stand in the middle of the room (LLM-781). Guests are never put
-// on the door, the keeper's place or the keeper's way in.
+// on the stage, the door, the keeper's place or the keeper's way in.
 func (l *Layout) Place(role Role, id string, taken map[Square]bool) (Square, bool) {
 	switch role {
 	case RoleKeeper:

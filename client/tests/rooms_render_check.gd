@@ -13,7 +13,7 @@ const INN_ID := "019d98af-ac9b-7833-8e03-5a7015bb5b0c"
 # Room -> [station id, outfit row, what they are served, asleep].
 const SCENES := [
     [TAVERN_ID, [["seat_west", 0, "stew"], ["seat_east", 6, "stew"], ["bar", 1, "bread"], ["bar_middle", 2, "ale"], ["bar_north", 3, "stew"]]],
-    [TAVERN_ID, [["fiddler", 3, ""], ["seat_west", 0, "stew"], ["bar", 6, "ale"], ["bar_north", 7, ""]]],     # Lewis Walker plays (LLM-1205)
+    [TAVERN_ID, [["stage", 3, ""], ["seat_west", 0, "stew"], ["bar", 6, "ale"], ["bar_north", 7, ""]]],     # Lewis Walker plays (LLM-1205)
     [INN_ID, [["bench_west", 0, "porridge"], ["bench_east", 6, "porridge"], ["rocking_chair", 3, ""]]],
     ["home:home_blue_tiny", [["chair_west", 0, ""], ["chair_east", 6, ""], ["bed_north", 1, "", true], ["bed_south", 6, "", true]]],
     ["home:home_red_small", [["chair_east", 2, ""], ["bed", 6, "", true]]],
@@ -52,7 +52,7 @@ func _open(scene: Array) -> void:
         for st in _catalog().rooms[scene[0]]["stations"]:
             if str(st["id"]) == who[0]:
                 _world.placed_npcs[id].set_meta("room_square", st["square"])
-        if who[0] == "fiddler":
+        if who[0] == "stage":
             _world.music_at = scene[0]
             _world.music_by = id
     for i in scene[1].size():

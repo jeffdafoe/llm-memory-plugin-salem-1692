@@ -1,7 +1,8 @@
 class_name InteriorRooms
 ## Building interiors (LLM-750): the room a player sees when their character
-## is inside a structure that has one. A room is drawn at the building's own
-## size (its footprint, one 16 px art tile per map tile). This holds the art; where people stand is the engine's (LLM-768): each
+## is inside a structure that has one. A room is drawn one 16 px art tile to a
+## map tile: at the building's own size (its footprint), but for the Tavern's,
+## which is wider than the building (LLM-1213). This holds the art; where people stand is the engine's (LLM-768): each
 ## room's floor plan (Catalog.rooms, from /api/village/rooms) — a grid of
 ## squares, the door, the keeper's place and the stations — and each person's
 ## square (container meta `room_square`). with_layout() merges the plan into
@@ -39,10 +40,11 @@ const SEATS := {
 }
 
 const ROOMS := {
-    # The Tavern ("Black House (Medium)", footprint 8 x 7 tiles). The keeper
-    # stands in the gap inside the C bar: its back arm sorts behind them, its
-    # front arm in front. The stairs up climb through the back wall at the
-    # left; the keeper comes and goes by them (the plan's keeper_door).
+    # The Tavern ("Black House (Medium)"): 18 x 7 tiles. The keeper stands in
+    # the gap inside the C bar: its back arm sorts behind them, its front arm
+    # in front. The stairs up climb through the back wall; the keeper comes and
+    # goes by them (the plan's keeper_door). West of them are the long table
+    # and, in the corner, the fiddler's stage.
     "019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9": {
         "title": "Tavern",
         # Painted (LLM-969): tools/interior-art/tavern.py, at twice the
@@ -50,21 +52,32 @@ const ROOMS := {
         "sheet": "res://assets/interiors/tavern_common.png",
         "pieces_sheet": "res://assets/interiors/tavern_pieces.png",
         "density": 2,
-        "size": Vector2i(128, 112),
+        "size": Vector2i(288, 112),
         # A sale is set on the bar's front arm (LLM-757).
-        "bar": {"x": 90, "y": 94},
-        "reach": {"x": 102, "y": 80},
+        "bar": {"x": 250, "y": 94},
+        "reach": {"x": 262, "y": 80},
         "pieces": [
-            {"x": 82, "y": 50, "w": 48, "h": 30, "sort_y": 77},
-            {"x": 82, "y": 80, "w": 48, "h": 30, "sort_y": 99},
-            {"x": 22, "y": 72, "w": 28, "h": 32, "sort_y": 96},
+            {"x": 242, "y": 50, "w": 48, "h": 30, "sort_y": 77},
+            {"x": 242, "y": 80, "w": 48, "h": 30, "sort_y": 99},
+            {"x": 182, "y": 72, "w": 28, "h": 32, "sort_y": 96},
+            # West of the stairs: the long table, and the fiddle on its peg by
+            # the stage.
+            {"x": 50, "y": 74, "w": 100, "h": 26, "sort_y": 101},
+            {"x": 44, "y": 17, "w": 13, "h": 27, "sort_y": 1, "fiddle": true},
         ],
         "anims": [
-            {"sheet": "res://assets/interiors/tavern_fire.png", "frames": 4, "fps": 8.0, "x": 40, "y": 46},
+            {"sheet": "res://assets/interiors/tavern_fire.png", "frames": 4, "fps": 8.0, "x": 200, "y": 46},
         ],
         "seats": [
-            {"kind": "ladder", "x": 16, "y": 98},
-            {"kind": "ladder", "x": 56, "y": 98, "west": true},
+            {"kind": "ladder", "x": 176, "y": 98},
+            {"kind": "ladder", "x": 216, "y": 98, "west": true},
+            {"kind": "ladder", "x": 43, "y": 98},
+            {"kind": "ladder", "x": 157, "y": 98, "west": true},
+            # The far side's benches: the table stands before them.
+            {"kind": "bench", "x": 75, "y": 78, "far": true},
+            {"kind": "bench", "x": 125, "y": 78, "far": true},
+            {"kind": "bench", "x": 75, "y": 105},
+            {"kind": "bench", "x": 125, "y": 105},
         ],
     },
     # The Inn ("Blue House (Medium)", footprint 8 x 7 tiles): an entry hall.

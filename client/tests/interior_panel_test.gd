@@ -102,6 +102,7 @@ const TESTS := [
     "_test_tavern_drink_at_the_bar",
     "_test_tavern_eating",
     "_test_seats_at_their_stations",
+    "_test_back_to_us_at_the_long_table",
     "_test_tavern_pack_guest_drinks_from_the_bar",
     "_test_tavern_bar_reopen",
     "_test_stall_keeper_mends",
@@ -294,7 +295,7 @@ func _load_room_plans() -> void:
 ## 3), per room: the grid row that has it. A test sets it with _way_out, so it
 ## means the same whatever the seed holds now.
 const WAY_OUT := {
-    "019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9": [5, ".###.kk."],
+    "019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9": [5, "...######..###.kk."],
     "019d98af-ac9b-7833-8e03-5a7015bb5b0c": [4, ".#.k...."],
 }
 
@@ -332,8 +333,8 @@ func _deal_square(id: String, c: Node2D, sid: String) -> void:
         reserved[InteriorRooms.square_of(plan["keeper_door"]["square"])] = true
     for st in plan["stations"]:
         reserved[InteriorRooms.square_of(st["square"])] = true
-        # A bed is a sleeper's alone (LLM-782).
-        if not (st.get("use", []) as Array).has("sleep"):
+        # A bed is a sleeper's alone (LLM-782), the stage the fiddler's (LLM-1213).
+        if not (st.get("use", []) as Array).has("sleep") and not (st.get("use", []) as Array).has("fiddle"):
             first.append(st["square"])
     for y in plan["grid"].size():
         var row: String = plan["grid"][y]
@@ -344,6 +345,24 @@ func _deal_square(id: String, c: Node2D, sid: String) -> void:
         if not taken.has(InteriorRooms.square_of(sq)):
             c.set_meta("room_square", [int(sq[0]), int(sq[1])])
             return
+
+
+## How many guests room `sid` holds: its stations but the stage, and the plain
+## floor (_deal_square).
+func _guest_places(sid: String) -> int:
+    var plan: Dictionary = _catalog().rooms[sid]
+    var places := {}
+    for y in plan["grid"].size():
+        for x in str(plan["grid"][y]).length():
+            if plan["grid"][y][x] == ".":
+                places[Vector2i(x, y)] = true
+    for at in [plan["door"], plan["keeper"], plan.get("keeper_door", null)]:
+        if at is Dictionary:
+            places.erase(InteriorRooms.square_of(at["square"]))
+    for st in plan["stations"]:
+        if (st.get("use", []) as Array).has("fiddle"):
+            places.erase(InteriorRooms.square_of(st["square"]))
+    return places.size()
 
 
 ## Put `id` on the room's station `i` (in plan order), as if the engine had.
@@ -432,11 +451,12 @@ func _test_occupants() -> void:
     _check("keeper behind the bar", cast["placed"][0]["spot"], _panel.room["keeper"])
     _check("PC at the door", cast["placed"][-1]["spot"], _panel.room["door"])
     _check("nobody over", cast["more"], 0)
-    # The Tavern has 11 places for guests: 14 others, 3 over.
-    for i in 12:
+    # Two guests and one more than the Tavern's places: 3 over.
+    var places := _guest_places(_sid)
+    for i in places + 1:
         _person("crowd%d" % i, _farmer(), _sid)
     cast = _panel.occupants()
-    _check("past the squares: and N more", cast["more"], 2 + 12 - 11)
+    _check("past the squares: and N more", cast["more"], 3)
     _done()
 
 
@@ -487,13 +507,15 @@ func _test_draws_people() -> void:
         _finish_walk(people.get_node("sitter"))
         sit_spr = people.get_node("sitter").get_child(0)
         _check("playing '%s'" % who, sit_spr.animation, &"south_fiddle" if who != "" else StringName(str(spots[seat]["facing"]) + "_seat"))
+        var pegs := people.get_children().filter(func(c: Node) -> bool: return c.has_meta("fiddle"))
+        _check("the fiddle is off the wall while it is played", [pegs.size(), pegs[0].visible if pegs.size() > 0 else null], [1, who == ""])
     _check("redraw only on change", _panel._signature != "", true)
     var before: Node = _drawn(people)[0]
     _panel.refresh()
     _check("unchanged room is not rebuilt", _drawn(people)[0], before)
 
-    # Overflow shows the line: two seated and ten more, one past the eleven places.
-    for i in 10:
+    # Overflow shows the line: two seated and the rest, one past the places.
+    for i in _guest_places(_sid) - 1:
         _person("crowd%d" % i, _farmer(), _sid)
     _panel.refresh()
     _check("and N more shown", _panel.more_label.visible, true)
@@ -695,13 +717,13 @@ func _test_speech_bubbles() -> void:
     _world.npc_spoke.emit("guest", "Guest", "Evening.", "speak", "", "", [], 0.0, 0.0, "", "", "", {}, true, [])
     _check("npc_spoke puts a bubble over the guest",
         _panel._people.get_node("guest").get_node_or_null(_panel.BUBBLE_NODE) != null, true)
-    # The character at the door, in the middle of the room, opens right.
+    # The character at the door, in the room's right half, opens left.
     _panel.pc_actor_id = "pc"
     _person("pc", _farmer(), _sid)
     _panel.refresh()
     _panel.say("pc", "Evening.")
     var pc_bubble: Node2D = _panel._people.get_node("pc").get_node(_panel.BUBBLE_NODE)
-    _check("the character at the door opens right", pc_bubble.opens_left, false)
+    _check("the character at the door opens left", pc_bubble.opens_left, true)
     _panel.close()
     _done()
 
@@ -2823,26 +2845,26 @@ func _test_tavern_reopen_lays_a_running_meal() -> void:
 func _test_keeper_path_and_serve_square() -> void:
     _way_out(_sid, true)
     var room := InteriorRooms.with_layout(InteriorRooms.room_for(_sid), _catalog().rooms[_sid])
-    _check("the keeper's way is the keeper's", [InteriorRooms.keeper_walkable(room, Vector2i(5, 5)), InteriorRooms.walkable(room, Vector2i(5, 5))], [true, false])
-    _check("their own place too", InteriorRooms.keeper_walkable(room, Vector2i(7, 5)), true)
-    _check("never the bar itself", InteriorRooms.keeper_walkable(room, Vector2i(6, 4)), false)
+    _check("the keeper's way is the keeper's", [InteriorRooms.keeper_walkable(room, Vector2i(15, 5)), InteriorRooms.walkable(room, Vector2i(15, 5))], [true, false])
+    _check("their own place too", InteriorRooms.keeper_walkable(room, Vector2i(17, 5)), true)
+    _check("never the bar itself", InteriorRooms.keeper_walkable(room, Vector2i(16, 4)), false)
     _check("out from behind the bar and round the back of the table",
-        InteriorRooms.keeper_path(room, Vector2i(7, 5), Vector2i(1, 4)),
-        [Vector2i(7, 5), Vector2i(6, 5), Vector2i(5, 5), Vector2i(4, 5), Vector2i(4, 4), Vector2i(3, 4), Vector2i(2, 4), Vector2i(1, 4)])
-    _check("a blocked square: no path", InteriorRooms.keeper_path(room, Vector2i(7, 5), Vector2i(2, 5)), [])
-    _check("from where they are mid-walk", InteriorRooms.keeper_path(room, Vector2i(4, 4), Vector2i(4, 4)), [Vector2i(4, 4)])
-    var west_seat := Vector2(31, 87)
-    _check("serving the west seat: from behind the table", InteriorRooms.serve_square(room, west_seat, {}), Vector2i(1, 4))
-    _check("a square held: the next nearest", InteriorRooms.serve_square(room, west_seat, {Vector2i(1, 4): true}), Vector2i(2, 4))
+        InteriorRooms.keeper_path(room, Vector2i(17, 5), Vector2i(11, 4)),
+        [Vector2i(17, 5), Vector2i(16, 5), Vector2i(15, 5), Vector2i(14, 5), Vector2i(14, 4), Vector2i(13, 4), Vector2i(12, 4), Vector2i(11, 4)])
+    _check("a blocked square: no path", InteriorRooms.keeper_path(room, Vector2i(17, 5), Vector2i(12, 5)), [])
+    _check("from where they are mid-walk", InteriorRooms.keeper_path(room, Vector2i(14, 4), Vector2i(14, 4)), [Vector2i(14, 4)])
+    var west_seat := Vector2(191, 87)
+    _check("serving the west seat: from behind the table", InteriorRooms.serve_square(room, west_seat, {}), Vector2i(11, 4))
+    _check("a square held: the next nearest", InteriorRooms.serve_square(room, west_seat, {Vector2i(11, 4): true}), Vector2i(12, 4))
     var everywhere := {}
     for y in 7:
-        for x in 8:
+        for x in 18:
             everywhere[Vector2i(x, y)] = true
     _check("all held: nowhere to stand (served across)", InteriorRooms.serve_square(room, west_seat, everywhere), Vector2i(-1, -1))
-    _check("a seat is never stood on", InteriorRooms.serve_square(room, Vector2(16, 98), {}) != Vector2i(1, 6), true)
+    _check("a seat is never stood on", InteriorRooms.serve_square(room, Vector2(176, 98), {}) != Vector2i(11, 6), true)
     _way_out(_sid, false)
     room = InteriorRooms.with_layout(InteriorRooms.room_for(_sid), _catalog().rooms[_sid])
-    _check("no way out: no path, nowhere to stand", [InteriorRooms.keeper_path(room, Vector2i(7, 5), Vector2i(1, 4)), InteriorRooms.serve_square(room, west_seat, {})], [[], Vector2i(-1, -1)])
+    _check("no way out: no path, nowhere to stand", [InteriorRooms.keeper_path(room, Vector2i(17, 5), Vector2i(11, 4)), InteriorRooms.serve_square(room, west_seat, {})], [[], Vector2i(-1, -1)])
     # The Inn: open floor below the keeper's place, in front of the desk —
     # with a way out they leave and come back only by it, never through the
     # desk (the engine's keeperStep).
@@ -2893,8 +2915,8 @@ func _test_tavern_keeper_walks_a_meal_to_the_table() -> void:
     _check("down on the bar", [bowl.modulate.a, keeper.has_meta("walking")], [1.0, false])
     t.custom_step(_panel.PICK_UP_HOLD)
     var carry: Dictionary = _panel._handoff_now.get("carry", {})
-    _check("taken up, to stand behind the table", carry.get("stand", null), Vector2(24, 78))
-    _check("out by the keeper's way", (keeper.get_meta("route_left") as Array).slice(0, 3), [Vector2(88, 94), Vector2(72, 94), Vector2(72, 78)])
+    _check("taken up, to stand behind the table", carry.get("stand", null), Vector2(184, 78))
+    _check("out by the keeper's way", (keeper.get_meta("route_left") as Array).slice(0, 3), [Vector2(248, 94), Vector2(232, 94), Vector2(232, 78)])
     (keeper.get_meta("walking") as Tween).custom_step(1.0)
     _panel._carry_follow()
     var side: float = {"east": _panel.CARRY_SIDE, "west": -_panel.CARRY_SIDE}.get(_panel._facing_of(keeper), 0.0)
@@ -2905,7 +2927,7 @@ func _test_tavern_keeper_walks_a_meal_to_the_table() -> void:
     (bowl.get_meta("tween") as Tween).custom_step(5.0)
     _check("set down on the table in front of the guest", [bowl.position, bowl.get_meta("buyer", ""), bowl.is_queued_for_deletion()], [_panel._cell_at(table), "guest", false])
     _check("the bar is free, the keeper walks back", [_panel._handoff_now, keeper.has_meta("walking")], [{}, true])
-    _check("back the way they came", (keeper.get_meta("route_left") as Array).has(Vector2(88, 94)), true)
+    _check("back the way they came", (keeper.get_meta("route_left") as Array).has(Vector2(248, 94)), true)
     _finish_walk(keeper)
     _check("behind the bar again", keeper.position, home)
 
@@ -2913,7 +2935,7 @@ func _test_tavern_keeper_walks_a_meal_to_the_table() -> void:
 
     _world.apply_npc_meal_ended({"id": "guest", "item": "porridge", "structure_id": _sid})
     _check("finished: the empty bowl", (bowl.get_child(0).texture as AtlasTexture).region, StallScenes.cell_rect(2 * StallScenes.GOODS["porridge_empty"]))
-    _check("the keeper comes to the table for it", [_panel._handoff_now.get("clear") == bowl, _panel._handoff_now.get("stop"), keeper.has_meta("walking")], [true, Vector2(24, 78), true])
+    _check("the keeper comes to the table for it", [_panel._handoff_now.get("clear") == bowl, _panel._handoff_now.get("stop"), keeper.has_meta("walking")], [true, Vector2(184, 78), true])
     _finish_walk(keeper)
     _check("takes it up and carries it back", [_panel._carrying(), keeper.has_meta("walking")], [true, true])
     _finish_walk(keeper)
@@ -2941,8 +2963,8 @@ func _test_tavern_keeper_hands_to_a_standing_buyer() -> void:
     (bowl.get_meta("tween") as Tween).custom_step(_panel.PICK_UP_HOLD + 0.2)
     var carry: Dictionary = _panel._handoff_now.get("carry", {})
     var door := Vector2(_panel.room["door"]["x"], _panel.room["door"]["y"])
-    _check("to stand at the bar beside the door, not on it", [carry.get("stand"), carry.get("stay")], [Vector2(76, 100), false])
-    _check("facing them", carry.get("facing"), str(_world.facing_from_vec(door - Vector2(76, 100))))
+    _check("to stand at the bar beside the door, not on it", [carry.get("stand"), carry.get("stay")], [Vector2(236, 100), false])
+    _check("facing them", carry.get("facing"), str(_world.facing_from_vec(door - Vector2(236, 100))))
     _finish_walk(keeper)
     var t: Tween = bowl.get_meta("tween")
     var hands: Vector2 = _panel._cell_at(door + Vector2(0, -_panel.CARRY_LIFT))
@@ -3648,8 +3670,8 @@ func _test_room_pieces() -> void:
     _tavern_with_guest(0)
     var pieces: Array = _panel.room["pieces"]
     _check("one sprite per piece", _pieces().size(), pieces.size())
-    var back := _piece_at(82, 50)
-    var front := _piece_at(82, 80)
+    var back := _piece_at(242, 50)
+    var front := _piece_at(242, 80)
     _check("the bar is two pieces", back != null and front != null, true)
     if back == null or front == null:
         _done()
@@ -3661,7 +3683,7 @@ func _test_room_pieces() -> void:
     var keeper: Node2D = _panel._tending()
     _check("the keeper stands between the bar's arms", [keeper.position.y > back.position.y, keeper.position.y < front.position.y], [true, true])
     var guest: Node2D = _panel._people.get_node("guest")
-    var table := _piece_at(22, 72)
+    var table := _piece_at(182, 72)
     _check("the diner sits in front of the table", guest.position.y > table.position.y, true)
     # LLM-1067: a seat's back is behind its sitter, its near side in front.
     var chair: Array = _panel._people.get_children().filter(func(n): return n.has_meta("seat") and n.position.x == guest.position.x)
@@ -3678,9 +3700,9 @@ func _test_room_pieces() -> void:
     var on_art := func(at: Vector2) -> bool: return art.get_pixelv(Vector2i(at * d)).a > 0.5
     var over_bar := keeper.position + Vector2(0, -16)
     _check("the probes are on the bar's, the table's and the bar's art behind the keeper",
-        [on_art.call(Vector2(126, 104)), on_art.call(Vector2(36, 74)), on_art.call(over_bar)], [true, true, true])
-    _check("a tap on the bar's bare end finds nothing", _panel.thing_at(Vector2(126, 104) * 4), {})
-    _check("a tap on the table's far side finds nothing", _panel.thing_at(Vector2(36, 74) * 4), {})
+        [on_art.call(Vector2(286, 104)), on_art.call(Vector2(196, 74)), on_art.call(over_bar)], [true, true, true])
+    _check("a tap on the bar's bare end finds nothing", _panel.thing_at(Vector2(286, 104) * 4), {})
+    _check("a tap on the table's far side finds nothing", _panel.thing_at(Vector2(196, 74) * 4), {})
     _check("a tap on the keeper over the bar finds them", str(_panel.thing_at(over_bar * 4).get("id", "")), "keeper")
     # A newcomer redraws the people; the furniture stays as it was.
     var before := _pieces()
@@ -3785,17 +3807,17 @@ func _test_room_walk() -> void:
             west = st
     var west_sq := InteriorRooms.square_of(west["square"])
     var west_at := Vector2(int(west["at"][0]), int(west["at"][1]))
-    _check("open floor is walkable", InteriorRooms.walkable(room, Vector2i(0, 4)), true)
-    _check("the table is not", InteriorRooms.walkable(room, Vector2i(2, 6)), false)
+    _check("open floor is walkable", InteriorRooms.walkable(room, Vector2i(10, 4)), true)
+    _check("the table is not", InteriorRooms.walkable(room, Vector2i(12, 6)), false)
     _check("the keeper's place is not", InteriorRooms.walkable(room, InteriorRooms.square_of(plan["keeper"]["square"])), false)
-    _check("off the grid is not", InteriorRooms.walkable(room, Vector2i(8, 0)), false)
+    _check("off the grid is not", InteriorRooms.walkable(room, Vector2i(18, 0)), false)
     _check("a tap on a seat is its square", InteriorRooms.square_at(room, west_at + Vector2(0, -12)), west_sq)
-    _check("a tap on open floor is that square", InteriorRooms.square_at(room, Vector2(8, 66)), Vector2i(0, 4))
-    _check("a tap on the wall is nothing", InteriorRooms.square_at(room, Vector2(40, 20)), Vector2i(-1, -1))
-    var path := [[4, 6], [4, 5], [4, 4], [3, 4], [2, 4], [1, 4], [0, 4], [0, 5], [0, 6], [1, 6]]
+    _check("a tap on open floor is that square", InteriorRooms.square_at(room, Vector2(168, 66)), Vector2i(10, 4))
+    _check("a tap on the wall is nothing", InteriorRooms.square_at(room, Vector2(200, 20)), Vector2i(-1, -1))
+    var path := [[14, 6], [14, 5], [14, 4], [13, 4], [12, 4], [11, 4], [10, 4], [10, 5], [10, 6], [11, 6]]
     var points := InteriorRooms.route(room, path)
     _check("a route: a point per square after the first", points.size(), 9)
-    _check("square middles on the way", [points[0], points[5]], [Vector2(72, 94), Vector2(8, 78)])
+    _check("square middles on the way", [points[0], points[5]], [Vector2(232, 94), Vector2(168, 78)])
     _check("the seat's own point at the end", points[-1], west_at)
 
     _clear_people()
@@ -3812,13 +3834,13 @@ func _test_room_walk() -> void:
     var on_talk := func(id: String): talked.append(id)
     _panel.person_clicked.connect(on_talk)
     _panel._on_stage_input(_press((west_at + Vector2(0, -12)) * 4))
-    _panel._on_stage_input(_press(Vector2(40, 20) * 4))
+    _panel._on_stage_input(_press(Vector2(200, 20) * 4))
     var keeper_at := Vector2(_panel.room["keeper"]["x"], _panel.room["keeper"]["y"])
     _panel._on_stage_input(_press((keeper_at + Vector2(0, -10)) * 4))
     _check("a tap on the seat asks for it; the wall asks nothing; a person is talk", [tapped, talked], [[west_sq], ["keeper"]])
     # Not drawn in this room (the character is elsewhere): no walking.
     _panel.pc_actor_id = "someone-else"
-    _panel._on_stage_input(_press(Vector2(8, 66) * 4))
+    _panel._on_stage_input(_press(Vector2(168, 66) * 4))
     _check("not here: a tap asks nothing", tapped.size(), 1)
     _panel.pc_actor_id = "pc"
 
@@ -3873,12 +3895,12 @@ func _test_keeper_walks_to_the_hearth() -> void:
             hearth = st
     _check("the plan names a stoke station", hearth.is_empty(), false)
     var keeper_sq := InteriorRooms.square_of(plan["keeper"]["square"])
-    _check("the keeper's way is not the player's", InteriorRooms.walkable(room, Vector2i(5, 5)), false)
+    _check("the keeper's way is not the player's", InteriorRooms.walkable(room, Vector2i(15, 5)), false)
 
     _clear_people()
     _person("keeper", _farmer(), _sid, {"work_structure_id": _sid})
     _panel.open(_sid)
-    var path := [[7, 5], [6, 5], [5, 5], [4, 5], [4, 4], [3, 4]]
+    var path := [[17, 5], [16, 5], [15, 5], [14, 5], [14, 4], [13, 4]]
     _world.apply_npc_room_square_change({"id": "keeper", "structure_id": _sid, "square": hearth["square"], "path": path})
     _panel.refresh()
     var k: Node2D = _panel._people.get_node("keeper")
@@ -3886,7 +3908,7 @@ func _test_keeper_walks_to_the_hearth() -> void:
         [Vector2(_panel.room["keeper"]["x"], _panel.room["keeper"]["y"]), true])
     # Behind the bar's front arm (its depth line, sort 99) on the way out.
     (k.get_meta("walking") as Tween).custom_step(0.8)
-    _check("on the keeper's way, behind the bar's front", k.position.y < 99.0 and k.position.x > 82.0, true)
+    _check("on the keeper's way, behind the bar's front", k.position.y < 99.0 and k.position.x > 242.0, true)
     _finish_walk(k)
     var spr: AnimatedSprite2D = k.get_child(0)
     _check("at the hearth, facing the fire", [k.position, spr.animation],
@@ -3909,17 +3931,17 @@ func _test_tap_on_furniture() -> void:
     var room := InteriorRooms.with_layout(InteriorRooms.room_for(_sid), _catalog().rooms[_sid])
     # Low on the counter's front: the lowest bar place (there are two more
     # above it, which taps higher on the counter's side reach).
-    var counter := Vector2(100, 100)
-    _check("the counter is not floor", InteriorRooms.walkable(room, Vector2i(6, 5)), false)
-    _check("a tap on the counter: the bar", InteriorRooms.square_at(room, counter), Vector2i(4, 5))
-    _check("the bar held: the next place within reach", InteriorRooms.square_at(room, counter, {Vector2i(4, 5): true}), Vector2i(4, 4))
-    _check("a tap halfway up the counter: the middle bar place", InteriorRooms.square_at(room, Vector2(96, 82)), Vector2i(4, 4))
-    _check("a tap high on the counter: the upper bar place", InteriorRooms.square_at(room, Vector2(96, 62)), Vector2i(4, 3))
+    var counter := Vector2(260, 100)
+    _check("the counter is not floor", InteriorRooms.walkable(room, Vector2i(16, 5)), false)
+    _check("a tap on the counter: the bar", InteriorRooms.square_at(room, counter), Vector2i(14, 5))
+    _check("the bar held: the next place within reach", InteriorRooms.square_at(room, counter, {Vector2i(14, 5): true}), Vector2i(14, 4))
+    _check("a tap halfway up the counter: the middle bar place", InteriorRooms.square_at(room, Vector2(256, 82)), Vector2i(14, 4))
+    _check("a tap high on the counter: the upper bar place", InteriorRooms.square_at(room, Vector2(256, 62)), Vector2i(14, 3))
     for spot in room["spots"]:
         if _panel._bar_place(spot):
             _check("a tap at the feet of %s is that place" % spot["id"], InteriorRooms.square_at(room, Vector2(spot["x"], spot["y"] - 1)), spot["square"])
-    _check("a tap on the table: the nearer chair", InteriorRooms.square_at(room, Vector2(32, 88)), Vector2i(1, 6))
-    _check("high on the wall: nothing", InteriorRooms.square_at(room, Vector2(40, 20)), Vector2i(-1, -1))
+    _check("a tap on the table: the nearer chair", InteriorRooms.square_at(room, Vector2(192, 88)), Vector2i(11, 6))
+    _check("high on the wall: nothing", InteriorRooms.square_at(room, Vector2(200, 20)), Vector2i(-1, -1))
 
     _clear_people()
     _person("pc", _farmer(), _sid)
@@ -3934,12 +3956,12 @@ func _test_tap_on_furniture() -> void:
     _panel._on_stage_input(_press(counter * 4))
     # Someone now stands at the bar: the same tap goes to the next place.
     _person("drinker", _farmer(), _sid)
-    _world.placed_npcs["drinker"].set_meta("room_square", [4, 5])
+    _world.placed_npcs["drinker"].set_meta("room_square", [14, 5])
     _panel._signature = ""
     _panel.refresh()
     _finish_walk(_panel._people.get_node("drinker"))
     _panel._on_stage_input(_press(counter * 4))
-    _check("taps on the counter, free then held", tapped, [Vector2i(4, 5), Vector2i(4, 4)])
+    _check("taps on the counter, free then held", tapped, [Vector2i(14, 5), Vector2i(14, 4)])
     _panel.floor_tapped.disconnect(on_tap)
     _panel.close()
     _done()
@@ -4313,6 +4335,33 @@ func _test_tavern_eating() -> void:
     _done()
 
 
+## LLM-1213: at the Tavern's long table, what is served to someone across the
+## table lies behind whoever sits with their back to us, not over their head.
+func _test_back_to_us_at_the_long_table() -> void:
+    var ids: Array = _catalog().rooms[_sid]["stations"].map(func(st): return st["id"])
+    _tavern_with_guest(ids.find("near_2"))
+    _person("across", _farmer(), _sid)
+    _seat("across", ids.find("far_2"))
+    _world.meals = {"across": {"item": "ale", "structure_id": _sid, "left": 1}}
+    _panel._signature = ""
+    _panel.refresh()
+    _finish_walk(_panel._people.get_node("guest"))
+    _finish_walk(_panel._people.get_node("across"))
+    _panel._lay_running_meals()
+    _panel._eat()
+    _check("served across the table", _panel._dishes().size(), 1)
+    _check("whoever has their back to us is over the dish", _panel._holder("guest").z_index, 1)
+    _check("the drinker is not", _panel._holder("across").z_index, 0)
+    # The far benches: both pictures of each behind the table.
+    var table := _piece_at(50, 74)
+    var benches: Array = _panel._people.get_children().filter(func(n): return n.has_meta("seat") and absf(n.position.y - 78.0) <= 1.0)
+    _check("the far benches are drawn", benches.size(), 4)
+    _check("behind the table, front and all", benches.all(func(n): return n.z_index == table.z_index and n.position.y < table.position.y), true)
+    _world.meals = {}
+    _panel.close()
+    _done()
+
+
 ## LLM-1067: every chair stands where its plan's seat station puts the sitter,
 ## turned their way, and the bench between its two.
 func _test_seats_at_their_stations() -> void:
@@ -4321,8 +4370,13 @@ func _test_seats_at_their_stations() -> void:
     for plan in plans:
         var art: Dictionary = InteriorRooms.ROOMS.get(str(plan.get("art", plan.get("structure_id", ""))), {})
         var want := []
+        var far := []
+        for seat in art.get("seats", []):
+            if seat.has("far"):
+                far.append(Vector2(seat["x"], seat["y"]))
         for st in plan.get("stations", []):
-            if str(st.get("pose", "")) == "seat" and str(st["facing"]) != "north":
+            var on_far_bench := far.any(func(b): return absf(b.y - st["at"][1]) < 8.0 and absf(b.x - st["at"][0]) < 24.0)
+            if str(st.get("pose", "")) == "seat" and str(st["facing"]) != "north" and not on_far_bench:
                 want.append([int(st["at"][0]), int(st["at"][1]), str(st["facing"]) == "west"])
         var got := []
         for seat in art.get("seats", []):
@@ -4698,8 +4752,8 @@ func _test_tavern_upstairs() -> void:
     _check("no plan for the keeper's quarters", _catalog().room_plan(_sid, "keeper_quarters").is_empty(), true)
 
     _panel.open(_sid)
-    _check("the stairs at the back left lead up", InteriorRooms.way_at(_panel.room, Vector2(14, 30)), "hall")
-    _check("the hearth beside them leads nowhere", InteriorRooms.way_at(_panel.room, Vector2(50, 40)), "")
+    _check("the stairs at the back left lead up", InteriorRooms.way_at(_panel.room, Vector2(174, 30)), "hall")
+    _check("the hearth beside them leads nowhere", InteriorRooms.way_at(_panel.room, Vector2(210, 40)), "")
     _check("the keeper comes and goes by the stairs", _panel.room.has("keeper_door"), true)
 
     var hall: Dictionary = _catalog().room_plan(_sid, "hall")
