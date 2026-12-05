@@ -537,13 +537,13 @@ def felt_hat(room, cx, y):
 def coin_hat(room, cx, cy):
     """The fiddler's felt hat, set crown down on the floor: its crown under a
     broad brim, a few coins in it."""
-    room.poly([(cx - 3.0, cy), (cx + 3.0, cy), (cx + 2.3, cy + 3.4), (cx - 2.3, cy + 3.4)], ramp(C.TIMBER, 0.34))
+    room.poly([(cx - 3.0, cy), (cx + 3.0, cy), (cx + 2.3, cy + 3.4), (cx - 2.3, cy + 3.4)], ramp(DINGY, 0.5))
     room.rect(cx - 2.9, cy + 1.2, cx + 2.9, cy + 1.9, ramp(C.SOOT, 0.3))
-    room.ellipse(cx - 5.0, cy - 2.0, cx + 5.0, cy + 1.8, ramp(C.TIMBER, 0.72))
-    room.ellipse(cx - 4.4, cy - 1.4, cx + 4.8, cy + 1.6, ramp(C.TIMBER, 0.5))
-    room.ellipse(cx - 2.7, cy - 1.1, cx + 2.7, cy + 0.9, ramp(C.TIMBER, 0.12))
+    room.ellipse(cx - 5.0, cy - 2.0, cx + 5.0, cy + 1.8, ramp(DINGY, 1.0))
+    room.ellipse(cx - 4.4, cy - 1.4, cx + 4.8, cy + 1.6, ramp(DINGY, 0.75))
+    room.ellipse(cx - 2.7, cy - 1.1, cx + 2.7, cy + 0.9, ramp(DINGY, 0.1))
     for dx, dy in ((-1.2, 0.1), (0.3, -0.3), (1.3, 0.2)):
-        room.ellipse(cx + dx - 0.6, cy + dy - 0.4, cx + dx + 0.6, cy + dy + 0.4, ramp(C.PEWTER, 0.95))
+        room.ellipse(cx + dx - 0.6, cy + dy - 0.4, cx + dx + 0.6, cy + dy + 0.4, ramp(C.FIRE, 0.9))
 
 
 def common_room(seed=1692):

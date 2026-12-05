@@ -81,7 +81,7 @@ func TestPlaceSpreadsGuests(t *testing.T) {
 	}
 }
 
-// LLM-781: guests take the Tavern's seats and its two bar places before the
+// LLM-781: guests take the Tavern's seats and its three bar places before the
 // hearth (the keeper's work place, in the middle of the room) — whatever their
 // id hashes to — and the hearth only once those are full.
 func TestPlaceGuestsSeatsAndBarBeforeTheHearth(t *testing.T) {
@@ -96,11 +96,14 @@ func TestPlaceGuestsSeatsAndBarBeforeTheHearth(t *testing.T) {
 			bar++
 			if st.Serve == nil || st.Facing != "east" {
 				t.Errorf("bar place %q: serve %v facing %q, want a serve point and facing the bar (east)", st.ID, st.Serve, st.Facing)
+			} else if up := st.At.Y - st.Serve.Y; up != 8 {
+				// The client's eating hand reaches a dish 8 px above the feet (LLM-1204).
+				t.Errorf("bar place %q: served %d px above the feet, want 8", st.ID, up)
 			}
 		}
 	}
-	if bar != 2 {
-		t.Fatalf("the Tavern has %d bar places, want 2", bar)
+	if bar != 3 {
+		t.Fatalf("the Tavern has %d bar places, want 3", bar)
 	}
 	for i := 0; i < 50; i++ {
 		id := "guest" + string(rune('a'+i%26)) + string(rune('a'+i/26))

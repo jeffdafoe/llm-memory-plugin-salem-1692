@@ -71,10 +71,9 @@ const ROOMS := {
             {"kind": "ladder", "x": 216, "y": 98, "west": true},
             {"kind": "ladder", "x": 43, "y": 98},
             {"kind": "ladder", "x": 157, "y": 98, "west": true},
-            {"kind": "stool", "x": 63, "y": 84},
-            {"kind": "stool", "x": 87, "y": 84},
-            {"kind": "stool", "x": 113, "y": 84},
-            {"kind": "stool", "x": 137, "y": 84},
+            # The far side's benches: the table stands before them.
+            {"kind": "bench", "x": 75, "y": 79, "far": true},
+            {"kind": "bench", "x": 125, "y": 79, "far": true},
             {"kind": "bench", "x": 75, "y": 105},
             {"kind": "bench", "x": 125, "y": 105},
         ],

@@ -4573,8 +4573,10 @@ func renderStandingQuotesFromMe(b *strings.Builder, quotes []StandingQuoteView, 
 	// stock to spare can legitimately offer the same kind to a second seeker
 	// (the two-room scene this fixes). So the close names the listed offers, not
 	// "the same goods" (which the buyer-side close uses, where double-buying a
-	// single need IS wrong).
-	b.WriteString("Bide for an answer; an offer listed above already stands — do not post it again.\n")
+	// single need IS wrong). The exception is load-bearing: a seller who had
+	// misspoken his price read a flat "do not post it again" as "I cannot correct
+	// it" (LLM-1207).
+	b.WriteString("Bide for an answer; an offer listed above already stands — post it again only to change its price or goods.\n")
 }
 
 // renderStandingQuotesToMe renders the buyer-side "## Offers made to you"
@@ -5590,9 +5592,10 @@ func renderPayResolvedWarrantLine(n int, seller string, r sim.PayResolvedWarrant
 // paid for ahead — so this isn't a decision cue; it states the sale and steers
 // the handover BEAT. The instant quote-take is the one serving path that never ticks the seller, so unlike deliver_order
 // (whose tool description steers "pair with a brief speak") there's nothing
-// else asking the keeper to acknowledge the customer. "Hand it over with a
-// word" is that steer, kept to a greeting beat — not a re-pitch (a greeting is
-// not a sale). The model voices the line in character; the engine doesn't
+// else asking the keeper to acknowledge the customer. "Answer them with a word"
+// is that steer, kept to a greeting beat — not a re-pitch (a greeting is not a
+// sale). "Nothing is left to hand over" is load-bearing: told to hand the goods
+// over, sellers gave them a second time with the give tool (LLM-1207). The model voices the line in character; the engine doesn't
 // supply the words. buyer is pre-resolved by the caller.
 func renderServeHandoverWarrantLine(n int, buyer string, r sim.ServeHandoverWarrantReason, nouns itemNouns) string {
 	if buyer == "" {
@@ -5619,9 +5622,9 @@ func renderServeHandoverWarrantLine(n int, buyer string, r sim.ServeHandoverWarr
 	// eating on the spot, say so, so the keeper's line fits a sit-down serve
 	// rather than a counter handoff.
 	if r.ConsumeNow {
-		return fmt.Sprintf("%d. %s paid you %d %s for %s, to eat here now. Hand it over with a word.\n", n, buyer, r.Amount, unit, qty)
+		return fmt.Sprintf("%d. %s paid you %d %s for %s, to eat here now. Nothing is left to hand over; answer them with a word.\n", n, buyer, r.Amount, unit, qty)
 	}
-	return fmt.Sprintf("%d. %s paid you %d %s for %s. Hand it over with a word.\n", n, buyer, r.Amount, unit, qty)
+	return fmt.Sprintf("%d. %s paid you %d %s for %s. Nothing is left to hand over; answer them with a word.\n", n, buyer, r.Amount, unit, qty)
 }
 
 // renderNarrationWarrantLine renders a felt-language self-perception beat
