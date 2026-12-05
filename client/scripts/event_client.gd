@@ -371,6 +371,10 @@ func _handle_message(data: String) -> void:
         "night_color_changed":
             if world != null:
                 world.apply_night_color(event_data)
+        "music_changed":
+            # The fiddle in the Tavern started or stopped (LLM-1205).
+            if world != null:
+                world.music_at = str(event_data.get("music_at", ""))
         "snow_tier_changed":
             # The snow lying on the village changed tier (LLM-850).
             if world != null:
@@ -880,6 +884,16 @@ func _on_npc_walking(data: Dictionary) -> void:
     container.set_meta("facing", facing)
     world.play_npc_animation(container, facing, "walk")
     npc_walking.emit(npc_id)
+
+## The rest of a walk someone was on when this client loaded (an /agents row's
+## `walk`, LLM-1201). Its npc_arrived may have come while they were not drawn
+## yet, so they stop at the end by themselves.
+func resume_walk(data: Dictionary) -> void:
+    _on_npc_walking(data)
+    var container = world.placed_npcs.get(str(data.get("id", "")), null) if world != null else null
+    if container != null and container.has_meta("walking"):
+        container.get_meta("walking")["finish_idle"] = true
+
 
 ## Server says the NPC arrived at its destination. Snap position + facing,
 ## clear walking meta, switch to idle animation. Also re-emits as

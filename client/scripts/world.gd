@@ -214,6 +214,9 @@ var village_month_overridden: bool = false
 # "deep", from the world read's snow_tier and the snow_tier_changed frame. It
 # picks the ground sheet and the snow on the top edges of placed objects.
 var snow_tier: String = "none"
+## The building somebody plays the fiddle in, "" in silence (LLM-1205). Heard
+## through tavern_music.gd.
+var music_at: String = ""
 
 # The snow on top edges (snow_cover.gdshader): one material shared by every
 # placed sprite whose asset has no season art of its own, set on them only
@@ -429,7 +432,10 @@ func _on_npcs_loaded(result: int, response_code: int, _headers: PackedStringArra
     # sprite passthrough) via the VillageApi seam before rendering.
     var npcs: Array = []
     for dto in json:
-        npcs.append(VillageApi.normalize_agent(dto))
+        var npc := VillageApi.normalize_agent(dto)
+        npcs.append(npc)
+        if npc["meal"] is Dictionary:
+            _set_meal(npc["id"], npc["meal"])
     if lantern_lights != null:
         lantern_lights.load_agents(json)
 
@@ -1326,6 +1332,9 @@ func _render_npc(npc: Dictionary) -> void:
     # (snapshot load carries source_activity_kind seeded above); live
     # transitions after this ride apply_npc_source_activity_changed.
     _apply_activity_animation(container)
+    # Already walking when this client loaded (LLM-1201).
+    if npc.get("walk", null) is Dictionary and event_client != null:
+        event_client.resume_walk(npc["walk"])
     npc_list_changed.emit()
 
 ## Facing direction from a movement vector. |dx| vs |dy| picks the dominant
@@ -2562,6 +2571,7 @@ func _on_world_phase_loaded(result: int, response_code: int, headers: PackedStri
     # The snow tier sets the ground with the season (LLM-850), and the season
     # turns a storm to snow — so both land before the weather below.
     set_snow_tier(str(json.get("snow_tier", "none")))
+    music_at = str(json.get("music_at", ""))
     var refresh_at := village_refresh_at(str(json.get("village_date_ends_at", "")), str(json.get("village_utc_offset_until", "")))
     _schedule_village_date_refresh(refresh_at, str(json.get("now", "")))
 
@@ -3967,11 +3977,15 @@ func apply_npc_meal_started(data: Dictionary) -> void:
     var item := str(data.get("item", ""))
     if id == "" or item == "":
         return
-    # A second helping refreshes the credits and resends the frame: the count
-    # is set, never added to.
-    meals[id] = {"item": item, "structure_id": str(data.get("structure_id", "")),
-        "left": maxi(1, int(data.get("credits", 1)))}
+    _set_meal(id, data)
     npc_meal_started.emit(id, item)
+
+
+## A meal running, from npc_meal_started or an /agents row. A second helping
+## refreshes the credits and resends the frame: the count is set, never added to.
+func _set_meal(id: String, data: Dictionary) -> void:
+    meals[id] = {"item": str(data.get("item", "")), "structure_id": str(data.get("structure_id", "")),
+        "left": maxi(1, int(data.get("credits", 1)))}
 
 
 func apply_npc_meal_ended(data: Dictionary) -> void:

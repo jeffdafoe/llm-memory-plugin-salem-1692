@@ -654,6 +654,7 @@ func worldStateFromSnapshot(s *sim.Snapshot) WorldStateDTO {
 		ZoomMinRegular: s.ZoomMinRegular,
 		NightColor:     s.NightColor,
 		SnowTier:       s.SnowTier.String(),
+		MusicAt:        string(s.Music.StructureID),
 		Build:          BuildCommit,
 	}
 	for _, line := range sim.DamageTickerLines(s) {
@@ -753,6 +754,8 @@ func agentsFromSnapshot(s *sim.Snapshot, sprites map[sim.SpriteID]*sim.Sprite) [
 			Livestock:              livestockDTO(a),
 			SourceActivityBeat:     saBeat,
 			SourceActivityTarget:   saTarget,
+			Walk:                   agentWalk(id, a),
+			Meal:                   agentMeal(a),
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })

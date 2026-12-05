@@ -408,6 +408,9 @@ type Snapshot struct {
 	// read cannot reach.
 	SnowTier SnowTier
 
+	// Music is who is playing the fiddle, and where (fiddle.go, LLM-1205).
+	Music Music
+
 	// PCAwaitReplyWindow / NPCAwaitReplyWindow are the resolved conversation
 	// turn-state liveness windows (ZBBS-WORK-370), copied from WorldSettings at
 	// publish with the Default*AwaitReplyWindow fallback already applied (via

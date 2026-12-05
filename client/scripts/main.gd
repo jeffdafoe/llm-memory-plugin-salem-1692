@@ -29,6 +29,7 @@ const FeedPromptScript = preload("res://scripts/feed_prompt.gd")
 const ActivityReporterScript = preload("res://scripts/activity_reporter.gd")
 const StormFXScript = preload("res://scripts/storm_fx.gd")
 const FootstepsScript = preload("res://scripts/footsteps.gd")
+const TavernMusicScript = preload("res://scripts/tavern_music.gd")
 const FamiliarQuackScript = preload("res://scripts/familiar_quack.gd")
 
 @onready var world: Node2D = $World
@@ -98,6 +99,8 @@ var _pc_attend_http: HTTPRequest = null
 var storm_fx: CanvasLayer = null
 ## The player's footsteps (LLM-703). See client/scripts/footsteps.gd.
 var footsteps: Node = null
+## How the player hears the fiddle in the Tavern (LLM-1205).
+var tavern_music: Node = null
 ## The player's own duck quacking (LLM-800). See client/scripts/familiar_quack.gd.
 var familiar_quack: Node = null
 ## Dream-snippet rotator. While the local PC is sleeping, fires every
@@ -118,6 +121,10 @@ var _pc_move_inside_http: HTTPRequest = null
 ## resolvable. The label is purely for display — empty just renders
 ## "Sleeping — wake HH:MM" without the location.
 var _pc_sleep_structure_label: String = ""
+## The wake time the sleep screen shows; "" when it is down.
+var _pc_sleeping_until := ""
+## A sleep frame came after the last /pc/me request was sent: it is the newer.
+var _pc_sleep_frame := false
 
 ## Period-flavor dream snippets pushed into the village ticker while
 ## the local PC is sleeping. ZBBS-WORK-204 Stage B picks a static
@@ -415,6 +422,11 @@ func _on_ws_reconnected() -> void:
     world._load_world_phase()
     if Catalog.loaded:
         world.load_objects()
+    # Connecting answered the candle, if one was up: the engine counts it as
+    # activity, and a restarted engine has no candle to say so (LLM-1201).
+    _on_pc_idle_prompt_cleared(_pc_actor_id)
+    # Asleep or awake by now: /pc/me says which.
+    _bootstrap_pc_refetch()
 
 func _flush_unsaved_terrain_or_reload() -> void:
     var pending = world.get_unsaved_terrain()
@@ -829,6 +841,10 @@ func _build_ui() -> void:
     add_child(footsteps)
     footsteps.world = world
     footsteps.pc_actor_id = _pc_actor_id
+    tavern_music = Node.new()
+    tavern_music.set_script(TavernMusicScript)
+    add_child(tavern_music)
+    tavern_music.world = world
     familiar_quack = Node.new()
     familiar_quack.set_script(FamiliarQuackScript)
     add_child(familiar_quack)
@@ -1217,6 +1233,7 @@ func _bootstrap_pc() -> void:
         add_child(_pc_http_me)
         _pc_http_me.request_completed.connect(_on_pc_me_completed)
     var headers := Auth.auth_headers()
+    _pc_sleep_frame = false
     var err := _pc_http_me.request(Auth.api_base + "/api/village/pc/me",
         headers, HTTPClient.METHOD_POST, "")
     if err != OK:
@@ -1247,6 +1264,7 @@ func _on_pc_me_completed(result: int, code: int, _headers: PackedStringArray, bo
         actor_tooltip.pc_actor_id = _pc_actor_id
     if world != null:
         world.pc_actor_id = _pc_actor_id
+    _sync_sleep(str(data.get("sleeping_until", "")))
     # A character already inside at login opens its room (LLM-750).
     _sync_interior()
     # Slide camera to the PC's actual position on the first /pc/me that
@@ -1297,6 +1315,7 @@ func _bootstrap_pc_refetch() -> void:
         _bootstrap_pc()
         return
     var headers := Auth.auth_headers()
+    _pc_sleep_frame = false
     var err := _pc_http_me.request(Auth.api_base + "/api/village/pc/me",
         headers, HTTPClient.METHOD_POST, "")
     if err != OK:
@@ -2281,9 +2300,13 @@ func _on_world_ready_watchdog() -> void:
 func _on_pc_sleep_started(actor_id: String, wake_at_iso: String) -> void:
     if _pc_actor_id == "" or actor_id != _pc_actor_id:
         return
+    _pc_sleeping_until = wake_at_iso
+    _pc_sleep_frame = true
     if familiar_quack != null:
         familiar_quack.pc_slept()
     _pc_sleep_structure_label = _resolve_local_pc_structure_label()
+    if tavern_music != null:
+        tavern_music.asleep = true
     if sleep_fade != null and sleep_fade.has_method("fade_to_sleep"):
         sleep_fade.fade_to_sleep()
     # The room window sits above the fade's layer; it darkens itself (LLM-890).
@@ -2314,6 +2337,10 @@ func _on_pc_sleep_started(actor_id: String, wake_at_iso: String) -> void:
 func _on_pc_sleep_ended(actor_id: String, _reason: String) -> void:
     if _pc_actor_id == "" or actor_id != _pc_actor_id:
         return
+    if tavern_music != null:
+        tavern_music.asleep = false
+    _pc_sleeping_until = ""
+    _pc_sleep_frame = true
     if sleep_fade != null and sleep_fade.has_method("fade_to_awake"):
         sleep_fade.fade_to_awake()
     if interior_panel_layer != null:
@@ -2323,6 +2350,17 @@ func _on_pc_sleep_ended(actor_id: String, _reason: String) -> void:
     if _dream_snippet_timer != null:
         _dream_snippet_timer.stop()
     _pc_sleep_structure_label = ""
+
+
+## The PC's sleep as /pc/me has it: the wake time, "" when awake (LLM-1201). A
+## client that connects during the sleep, or after it ended, missed the frame.
+func _sync_sleep(sleeping_until: String) -> void:
+    if _pc_sleep_frame or sleeping_until == _pc_sleeping_until:
+        return
+    if sleeping_until != "":
+        _on_pc_sleep_started(_pc_actor_id, sleeping_until)
+    else:
+        _on_pc_sleep_ended(_pc_actor_id, "resync")
 
 
 ## Top bar's Wake-up button → POST /api/village/pc/wake. Engine

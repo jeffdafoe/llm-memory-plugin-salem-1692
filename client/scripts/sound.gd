@@ -138,6 +138,14 @@ const DEFAULT_REACH_TILES := 16.0
 const TILE_PX := 32.0
 const WORLD_INDOOR_DB := -8.0
 
+## The Tavern's music (LLM-1205): the tunes, one after another, made by
+## tools/tavern-music. Each has a clear file and a muffled one (see Web above),
+## which play together so the two can crossfade. Levels are the game's volume.
+const TUNES := ["tavern_black_nag", "tavern_childgrove", "tavern_jamaica"]
+const TUNE_GAP_SECONDS := 2.0
+const MUSIC_DB := -12.0
+const MUSIC_MUFFLED_DB := -14.0
+
 const SETTINGS_PATH := "user://sound.cfg"
 const DEFAULT_VOLUME := 0.8
 
@@ -163,6 +171,16 @@ var _indoor_target := 0.0
 var indoors := false
 
 
+## How loud the music is, clear and muffled, each 0..1, easing to its target.
+var _music := Vector2.ZERO
+var _music_target := Vector2.ZERO
+var _music_fade := 1.0
+var _music_clear: AudioStreamPlayer = null
+var _music_muffled: AudioStreamPlayer = null
+## The tune now playing: an index into TUNES, -1 for none.
+var _tune := -1
+
+
 func _ready() -> void:
     process_mode = Node.PROCESS_MODE_ALWAYS
     _rng.randomize()
@@ -172,6 +190,8 @@ func _ready() -> void:
         _voices.append(p)
     _rain = _make_loop(RAIN_FILE)
     _rain_muffled = _make_loop(RAIN_MUFFLED_FILE)
+    _music_clear = _make_player()
+    _music_muffled = _make_player()
     _load_settings()
     _apply_master()
 
@@ -229,11 +249,11 @@ static func distance_db(tiles: float, reach: float) -> float:
 ## quits right after a sound reports it as leaked. Everything up to here still
 ## runs, so tests still cover the table and the file lookups. There the player
 ## is only marked running (_dummy_running), so the loop logic reads the same.
-func _start(p: AudioStreamPlayer) -> void:
+func _start(p: AudioStreamPlayer, from := 0.0) -> void:
     if AudioServer.get_driver_name() == "Dummy":
         _dummy_running[p] = true
         return
-    p.play()
+    p.play(from)
 
 
 func _stop(p: AudioStreamPlayer) -> void:
@@ -269,6 +289,60 @@ func thunder() -> void:
         play(sound_name, THUNDER_INDOOR_DB if indoors else 0.0))
 
 
+## How loud the Tavern's music is where the player is: x clear, y muffled, each
+## 0..1. It reaches the new level over fade seconds.
+func set_music(levels: Vector2, fade: float) -> void:
+    _music_target = levels
+    _music_fade = fade
+
+
+## Which tune plays at a moment, and how far in, as [index, seconds]; [-1, 0] in
+## the pause after a tune. Everyone's clock gives the same answer, so two players
+## in the Tavern hear the same music.
+static func tune_at(unix_time: float, lengths: Array) -> Array:
+    var total := 0.0
+    for l in lengths:
+        total += float(l) + TUNE_GAP_SECONDS
+    if total <= 0.0:
+        return [-1, 0.0]
+    var at := fposmod(unix_time, total)
+    for i in lengths.size():
+        if at < float(lengths[i]):
+            return [i, at]
+        at -= float(lengths[i]) + TUNE_GAP_SECONDS
+        if at < 0.0:
+            return [-1, 0.0]
+    return [-1, 0.0]
+
+
+func _drive_music(delta: float, unix_time := Time.get_unix_time_from_system()) -> void:
+    _music = _music.move_toward(_music_target, delta / _music_fade)
+    if _music == Vector2.ZERO:
+        _play_tune(-1, 0.0)
+        return
+    var lengths := TUNES.map(func(t: String) -> float:
+        var s := _stream(t + ".ogg")
+        return s.get_length() if s != null else 0.0)
+    var now := tune_at(unix_time, lengths)
+    _play_tune(int(now[0]), float(now[1]))
+    _music_clear.volume_db = MUSIC_DB + linear_to_db(_music.x) if _music.x > 0.0 else -80.0
+    _music_muffled.volume_db = MUSIC_MUFFLED_DB + linear_to_db(_music.y) if _music.y > 0.0 else -80.0
+
+
+## Start tune `index` from `from` seconds in, or stop with -1. No-op while it is
+## already the one playing.
+func _play_tune(index: int, from: float) -> void:
+    if index == _tune:
+        return
+    _tune = index
+    for p: AudioStreamPlayer in [_music_clear, _music_muffled]:
+        _stop(p)
+        if index >= 0:
+            p.stream = _stream(TUNES[index] + ("_muffled" if p == _music_muffled else "") + ".ogg")
+            if p.stream != null:
+                _start(p, from)
+
+
 func set_volume(v: float) -> void:
     volume = clampf(v, 0.0, 1.0)
     _apply_master()
@@ -286,6 +360,7 @@ func _process(delta: float) -> void:
     _indoor_mix = move_toward(_indoor_mix, _indoor_target, delta / INDOOR_FADE_SECONDS)
     _drive_loop(_rain, _rain_level * (1.0 - _indoor_mix), RAIN_DB)
     _drive_loop(_rain_muffled, _rain_level * _indoor_mix, RAIN_MUFFLED_DB)
+    _drive_music(delta)
 
 
 ## Set a loop's volume from a 0..1 level. Both loops run whenever it rains at
@@ -306,14 +381,19 @@ func _drive_loop(p: AudioStreamPlayer, level: float, db: float) -> void:
     p.volume_db = db + linear_to_db(level) if level > 0.0 else -80.0
 
 
-func _make_loop(file: String) -> AudioStreamPlayer:
+func _make_player() -> AudioStreamPlayer:
     var p := AudioStreamPlayer.new()
     p.volume_db = -80.0
+    add_child(p)
+    return p
+
+
+func _make_loop(file: String) -> AudioStreamPlayer:
+    var p := _make_player()
     var stream := _stream(file)
     if stream is AudioStreamOggVorbis:
         stream.loop = true
     p.stream = stream
-    add_child(p)
     return p
 
 

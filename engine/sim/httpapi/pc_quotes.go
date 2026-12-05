@@ -87,8 +87,60 @@ type pcQuoteDTO struct {
 	createdAt int64
 }
 
+// pcCounterDTO is a seller's counter to the PC's own offer that can still be
+// answered (LLM-1201), for a client that missed the pay_countered frame.
+type pcCounterDTO struct {
+	LedgerID   uint64 `json:"ledger_id"`
+	Seller     string `json:"seller"`
+	Item       string `json:"item"`
+	Qty        int    `json:"qty"`
+	Amount     int    `json:"amount"`   // what the seller asks
+	Original   int    `json:"original"` // what the PC offered
+	ConsumeNow bool   `json:"consume_now"`
+	AgeSeconds int    `json:"age_seconds"`
+}
+
 type pcQuotesResponse struct {
-	Quotes []pcQuoteDTO `json:"quotes"`
+	Quotes   []pcQuoteDTO   `json:"quotes"`
+	Counters []pcCounterDTO `json:"counters,omitempty"`
+}
+
+// openCounters lists the counters to the PC's offers it can still answer: the
+// seller is in its conversation, the counter is inside the window validateInResponseTo
+// allows, and no answer was made.
+func openCounters(snap *sim.Snapshot, pcID sim.ActorID, pc *sim.ActorSnapshot) []pcCounterDTO {
+	out := []pcCounterDTO{}
+	answered := map[sim.LedgerID]bool{}
+	for _, e := range snap.PayLedger {
+		if e != nil && e.ParentID != 0 {
+			answered[e.ParentID] = true
+		}
+	}
+	for id, e := range snap.PayLedger {
+		if e == nil || e.State != sim.PayLedgerStateCountered || e.BuyerID != pcID || answered[id] {
+			continue
+		}
+		age := snap.PublishedAt.Sub(e.ResolvedAt)
+		if e.ResolvedAt.IsZero() || age > sim.PayLedgerInResponseToWindow {
+			continue
+		}
+		seller := snap.Actors[e.SellerID]
+		if seller == nil || seller.CurrentHuddleID != pc.CurrentHuddleID {
+			continue
+		}
+		out = append(out, pcCounterDTO{
+			LedgerID:   uint64(id),
+			Seller:     seller.DisplayName,
+			Item:       string(e.ItemKind),
+			Qty:        e.Qty,
+			Amount:     e.CounterAmount,
+			Original:   e.Amount,
+			ConsumeNow: e.ConsumeNow,
+			AgeSeconds: max(0, int(age.Seconds())),
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].LedgerID < out[j].LedgerID })
+	return out
 }
 
 func (s *Server) handlePCQuotes(w http.ResponseWriter, r *http.Request) {
@@ -111,6 +163,8 @@ func (s *Server) handlePCQuotes(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, resp)
 		return
 	}
+
+	resp.Counters = openCounters(snap, pcID, pc)
 
 	for id, q := range snap.Quotes {
 		if q == nil || q.State != sim.SceneQuoteStateActive {

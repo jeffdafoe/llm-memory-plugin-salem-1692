@@ -137,6 +137,9 @@ type WorldStateDTO struct {
 	// "light" | "deep" (LLM-850). Live changes ride the snow_tier_changed frame.
 	// Additive — no contract_version bump.
 	SnowTier string `json:"snow_tier"`
+	// MusicAt is the building somebody plays the fiddle in (LLM-1205), absent in
+	// silence. Live changes ride music_changed. Additive — no contract_version bump.
+	MusicAt string `json:"music_at,omitempty"`
 }
 
 // WorldConfigDTO is the GET /api/village/config response — the admin-only
@@ -277,6 +280,11 @@ type AgentDTO struct {
 	// npc_appearance_changed.
 	WorkClothes string `json:"work_clothes,omitempty"`
 	ClothesWear int    `json:"clothes_wear,omitempty"`
+
+	// Walk and Meal are what the actor is in the middle of (LLM-1201), for a
+	// client that missed npc_walking or npc_meal_started. Omitted otherwise.
+	Walk *walkWireDTO `json:"walk,omitempty"`
+	Meal *mealDTO     `json:"meal,omitempty"`
 }
 
 // LivestockDTO is what a milking animal gives and what she is fed.

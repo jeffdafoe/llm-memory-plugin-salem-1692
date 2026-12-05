@@ -1990,6 +1990,9 @@ type SurroundingsView struct {
 	// line, WORK-374) is what puts the weather in front of a deciding NPC. LLM-364.
 	Weather string
 
+	// PlayingFiddle: the subject is the one playing (Snapshot.Music, LLM-1205).
+	PlayingFiddle bool
+
 	// Month is the village month (Snapshot.LocalDateUTC), zero with no village
 	// date. weatherProse reads a storm in winter as snow (LLM-850).
 	Month time.Month
@@ -2237,6 +2240,9 @@ type HuddleMember struct {
 	DisplayName string
 	Role        string
 	Acquainted  bool
+
+	// PlayingFiddle: the room hears their fiddle (Snapshot.Music, LLM-1205).
+	PlayingFiddle bool
 
 	// Traveler marks a co-present transient traveler (salem-visitor). When set and
 	// the observer does not yet know them by name (not Acquainted), "## Around you"

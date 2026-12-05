@@ -188,6 +188,12 @@ func normalize_agent(dto: Dictionary) -> Dictionary:
         # room_square meta from it — dropped here, every room window read
         # everyone as unplaced until their next inside change.
         "room_square": dto.get("room_square", null),
+        # The room of it they are in, "" for the common room (LLM-801).
+        "room": str(dto.get("room", "")),
+        # What they are in the middle of (LLM-1201): the rest of a walk and a
+        # meal, in the shapes npc_walking and npc_meal_started send; null if none.
+        "walk": dto.get("walk", null),
+        "meal": dto.get("meal", null),
     }
     # Sprite is already inlined on the v2 DTO in the exact render subset the
     # renderer expects (sheet / frame_width / frame_height / id / name /
