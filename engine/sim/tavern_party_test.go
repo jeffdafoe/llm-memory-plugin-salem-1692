@@ -62,8 +62,8 @@ func villager(id sim.ActorID) *sim.Actor {
 	return &sim.Actor{ID: id, DisplayName: string(id), Kind: sim.KindNPCStateful, State: sim.StateIdle}
 }
 
-// A call wakes the sleeping fiddler, sets him and the others walking into the
-// Tavern, and leaves whoever is at work or in urgent need alone.
+// A call wakes the sleeping fiddler and sets them walking into the Tavern. The
+// others follow later, and whoever is at work or in urgent need is left alone.
 func TestStartTavernPartyCallsWhoIsFree(t *testing.T) {
 	asleepUntil := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
 	lewis := villager("lewis")
@@ -86,11 +86,18 @@ func TestStartTavernPartyCallsWhoIsFree(t *testing.T) {
 	if want := []string{"lewis", "anne"}; !slices.Equal(out.Guests, want) {
 		t.Errorf("guests = %v, want %v (the fiddler first)", out.Guests, want)
 	}
-	for _, id := range []sim.ActorID{"lewis", "anne"} {
+	headingIn := func(id sim.ActorID) bool {
 		m := moveIntentOf(t, w, id)
-		if m == nil || m.Destination.StructureID == nil || *m.Destination.StructureID != "tavern" {
-			t.Errorf("%s is not walking into the tavern: %+v", id, m)
-		}
+		return m != nil && m.Destination.StructureID != nil && *m.Destination.StructureID == "tavern"
+	}
+	if !headingIn("lewis") || headingIn("anne") {
+		t.Errorf("walking into the tavern: lewis %v, anne %v, want the fiddler alone", headingIn("lewis"), headingIn("anne"))
+	}
+	if _, err := w.Send(sim.EvaluateFamiliarTick(now.Add(time.Minute))); err != nil {
+		t.Fatal(err)
+	}
+	if !headingIn("anne") {
+		t.Error("a minute later anne has not set off")
 	}
 	for _, id := range []sim.ActorID{"josiah", "moses", "traveler", "john"} {
 		if m := moveIntentOf(t, w, id); m != nil {

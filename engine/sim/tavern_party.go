@@ -34,6 +34,10 @@ const (
 	partyMomentGap = 3 * time.Minute
 	// partyFirstMoment leaves the guests time to walk there.
 	partyFirstMoment = 4 * time.Minute
+
+	// One guest sets off after another, this far apart and up to as long again
+	// (nine guests take about five minutes).
+	partyArrivalGap = 25 * time.Second
 )
 
 // partyMoments are what a guest is moved to do, in turn. Each asks for one act,
@@ -72,15 +76,21 @@ var (
 
 // tavernParty is the party under way (World.party); nil when there is none.
 type tavernParty struct {
-	At           StructureID
-	Guests       map[ActorID]struct{}
+	At     StructureID
+	Guests map[ActorID]struct{}
+	// Waiting is who may still be asked to come, in order, and Places how many of
+	// them there is room for. They are not guests until they set off.
+	Waiting      []ActorID
+	Places       int
+	NextArrival  time.Time
 	Until        time.Time
 	LastPlayerAt time.Time
 	NextMoment   time.Time
 	Moments      int
 }
 
-// TavernPartyResult is what a call did.
+// TavernPartyResult is what a call did. Guests are those asked; one who is busy
+// when their turn comes gives way to the next villager who is free.
 type TavernPartyResult struct {
 	At     StructureID
 	Until  time.Time
@@ -88,8 +98,8 @@ type TavernPartyResult struct {
 }
 
 // StartTavernParty calls up to guests villagers to the Tavern for length. A
-// fiddler who is free comes first, then whoever is there already, then a mix
-// that differs from call to call.
+// fiddler who is free sets off at once and whoever is there already joins in; the
+// rest, a mix that differs from call to call, follow one by one.
 func StartTavernParty(guests int, length time.Duration, now time.Time) Command {
 	return Command{
 		Fn: func(w *World) (any, error) {
@@ -106,26 +116,23 @@ func StartTavernParty(guests int, length time.Duration, now time.Time) Command {
 				Until:        now.Add(length),
 				LastPlayerAt: now,
 				NextMoment:   now.Add(partyFirstMoment),
+				Places:       guests,
 			}
 			out := TavernPartyResult{At: at, Until: party.Until}
-			for _, a := range partyInvitees(w, at, now) {
-				if len(party.Guests) >= guests {
-					break
+			for i, a := range partyInvitees(w, at, now) {
+				party.Waiting = append(party.Waiting, a.ID)
+				if i < guests {
+					out.Guests = append(out.Guests, a.DisplayName)
 				}
-				// The walk is what wakes a sleeper, one in a room upstairs too.
-				if a.InsideStructureID != at || !inTavernRoom(w, a, now) {
-					// A villager with no way there is passed over for the next.
-					if _, err := MoveActor(a.ID, NewStructureEnterDestination(at), true, now).Fn(w); err != nil {
-						continue
-					}
-				}
-				party.Guests[a.ID] = struct{}{}
-				out.Guests = append(out.Guests, a.DisplayName)
-			}
-			if len(party.Guests) == 0 {
-				return nil, ErrTavernPartyNoGuest
 			}
 			w.party = party
+			if !nextPartyGuest(w, now) {
+				w.party = nil
+				return nil, ErrTavernPartyNoGuest
+			}
+			for party.Places > 0 && len(party.Waiting) > 0 && inTavernRoom(w, w.Actors[party.Waiting[0]], now) {
+				nextPartyGuest(w, now)
+			}
 			return out, nil
 		},
 	}
@@ -142,6 +149,30 @@ func EndTavernParty(now time.Time) Command {
 			return nil, nil
 		},
 	}
+}
+
+// nextPartyGuest sets off the next of those waiting who can come, and says when
+// the one after may follow. False when nobody could.
+func nextPartyGuest(w *World, now time.Time) bool {
+	p := w.party
+	p.NextArrival = now.Add(partyArrivalGap + rand.N(partyArrivalGap))
+	for len(p.Waiting) > 0 {
+		a := w.Actors[p.Waiting[0]]
+		p.Waiting = p.Waiting[1:]
+		if !mayJoinParty(w, a, now) {
+			continue
+		}
+		// The walk is what wakes a sleeper, one in a room upstairs too.
+		if a.InsideStructureID != p.At || !inTavernRoom(w, a, now) {
+			if _, err := MoveActor(a.ID, NewStructureEnterDestination(p.At), true, now).Fn(w); err != nil {
+				continue // no way there
+			}
+		}
+		p.Guests[a.ID] = struct{}{}
+		p.Places--
+		return true
+	}
+	return false
 }
 
 // attendedTavern is the tavern with a keeper up and about in it, by id when
@@ -223,9 +254,13 @@ func tendTavernParty(w *World, now time.Time) {
 	if player {
 		p.LastPlayerAt = now
 	}
-	if len(p.Guests) == 0 || !now.Before(p.Until) || now.Sub(p.LastPlayerAt) >= partyPlayerGrace {
+	coming := p.Places > 0 && len(p.Waiting) > 0
+	if len(p.Guests) == 0 && !coming || !now.Before(p.Until) || now.Sub(p.LastPlayerAt) >= partyPlayerGrace {
 		endTavernParty(w, now)
 		return
+	}
+	if coming && !now.Before(p.NextArrival) {
+		nextPartyGuest(w, now)
 	}
 	if now.Before(p.NextMoment) {
 		return

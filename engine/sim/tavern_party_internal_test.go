@@ -110,6 +110,33 @@ func TestTavernPartyEnds(t *testing.T) {
 	}
 }
 
+// Those waiting come one by one while there is room. Until then they are no
+// guests, and the party does not end for want of any.
+func TestTavernPartyGuestsArriveOneByOne(t *testing.T) {
+	now := time.Date(2026, 12, 4, 20, 0, 0, 0, time.UTC)
+	w := partyRoom(now)
+	w.party.Guests = map[ActorID]struct{}{}
+	w.party.Waiting = []ActorID{"anne", "lewis", "moses"}
+	w.party.Places = 2
+	w.party.NextArrival = now.Add(time.Second)
+	// Anne has taken a job since the call.
+	w.LaborLedger = map[LaborID]*LaborOffer{1: {ID: 1, WorkerID: "anne", State: LaborStateWorking}}
+	tendTavernParty(w, now)
+	if w.party == nil || len(w.party.Guests) != 0 {
+		t.Fatalf("before the first is due: %+v", w.party)
+	}
+	at := now.Add(time.Second)
+	tendTavernParty(w, at)
+	tendTavernParty(w, at)
+	if partyPlace(w, "lewis") == "" || partyPlace(w, "anne") != "" || len(w.party.Guests) != 1 {
+		t.Fatalf("guests = %v, want Lewis alone", w.party.Guests)
+	}
+	tendTavernParty(w, at.Add(2*partyArrivalGap))
+	if partyPlace(w, "moses") == "" {
+		t.Errorf("guests = %v, want Moses too", w.party.Guests)
+	}
+}
+
 // A guest on the way in stays a guest; one who walked out is let go.
 func TestTavernPartyLetsGuestsLeave(t *testing.T) {
 	now := time.Date(2026, 12, 4, 20, 0, 0, 0, time.UTC)
