@@ -515,13 +515,18 @@ func TestSpeak_FirstHelloIsNotHistory(t *testing.T) {
 	}{
 		{"anne", "Ezekiel Crane", "I'll not leave the forge mid-task.", 70 * time.Minute},
 		{"anne", "Ezekiel Crane", "Then I'll step out and back sharp.", 60 * time.Minute},
-		{"player", "", "Hi Anne, why are you here so late?", 0},
+		{"player", "Anne Walker", "Hi Anne, why are you here so late?", 0},
 	} {
 		if _, err := w.Send(sim.SpeakTo(line.by, line.text, line.to, nil, true, now.Add(-line.ago))); err != nil {
 			t.Fatalf("SpeakTo %q: %v", line.text, err)
 		}
 	}
 
+	// The hello itself is on record, so the silence below is the live talk being
+	// left out, not a missing credit.
+	if rec := w.Published().ContactLedger["anne"]["player"]; rec == nil || len(rec.At) != 1 {
+		t.Fatalf("anne→player record = %+v, want exactly the hello", rec)
+	}
 	got := perception.Render(perception.Build(w.Published(), "anne", nil), perception.DefaultRenderConfig())
 	if strings.Contains(got.EphemeralText, "your word with Jefferey") {
 		t.Errorf("Anne is told she already talked with a player who has just said his first hello:\n%s", got.EphemeralText)
