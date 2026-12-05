@@ -335,6 +335,9 @@ func _find_object_at(screen_pos: Vector2) -> Node2D:
             continue
         if child.has_meta("npc_id"):
             continue
+        # A stall's back layer: the stall's own container answers for it.
+        if child.has_meta("back_layer_of"):
+            continue
         var sprite_node: Node2D = null
         for grandchild in child.get_children():
             if grandchild is Sprite2D or grandchild is AnimatedSprite2D:

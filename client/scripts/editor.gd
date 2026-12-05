@@ -696,12 +696,20 @@ func _place_npc_at_mouse(screen_pos: Vector2) -> void:
     set_mode(Mode.SELECT)
 
 func _find_object_at(screen_pos: Vector2) -> Node2D:
-    var world_pos: Vector2 = _screen_to_world(screen_pos)
+    return _find_object_at_world(_screen_to_world(screen_pos))
+
+## The placed object under a world point: of those whose sprite rect holds it,
+## the one whose position is nearest.
+func _find_object_at_world(world_pos: Vector2) -> Node2D:
     var best_node: Node2D = null
     var best_dist: float = INF
 
     for child in world.get_node("Objects").get_children():
         if child.get_child_count() == 0:
+            continue
+        # A stall's back layer (world.sync_back_layer) is a sibling node with
+        # no asset or object id; the stall's own container covers the same art.
+        if child.has_meta("back_layer_of"):
             continue
         var sprite_node: Node2D = _get_sprite_child(child)
         if sprite_node == null:
