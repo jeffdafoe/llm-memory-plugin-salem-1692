@@ -131,16 +131,14 @@ func RunTickToolCommand(actorID ActorID, attemptID TickAttemptID, rootEventID Ev
 // wrapping.
 //
 // Err is the command's own error, when there is one, so the harness can test its
-// cause with errors.Is (sim.ErrNotHungry). Only Msg is ever shown.
+// cause (sim.ErrNotHungry). Only Msg is ever shown. There is no Unwrap, so errors.Is
+// and errors.As on the whole error never match a cause inside a command.
 type ModelFacingError struct {
 	Msg string
 	Err error
 }
 
 func (e ModelFacingError) Error() string { return e.Msg }
-
-// Unwrap is what errors.Is and errors.As follow to reach the cause.
-func (e ModelFacingError) Unwrap() error { return e.Err }
 
 // TerminalNoOpError marks an AGENT-TICK COMMAND no-op that should END THE
 // CURRENT TICK: the actor asked for something it already has — walk to the

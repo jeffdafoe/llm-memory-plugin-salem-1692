@@ -1378,7 +1378,7 @@ func (h *Harness) dispatch(ctx context.Context, w *sim.World, job tickJob, vc *V
 				log.Printf("handlers: dispatch %q: command rejected: %v", vc.Name, err)
 				// LLM-1219: food refused to someone not hungry arms the LLM-91
 				// repeat guard, as food eaten for nothing does.
-				return fmt.Sprintf("[error] %s", modelErr.Error()), dispatchOutcome{consumedNothing: errors.Is(err, sim.ErrNotHungry)}
+				return fmt.Sprintf("[error] %s", modelErr.Error()), dispatchOutcome{consumedNothing: errors.Is(modelErr.Err, sim.ErrNotHungry)}
 			}
 			log.Printf("handlers: dispatch %q: command send failed: %v", vc.Name, err)
 			return "[error: command_failed] world command rejected the tool", dispatchOutcome{}
