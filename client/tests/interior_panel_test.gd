@@ -478,6 +478,15 @@ func _test_draws_people() -> void:
     _finish_walk(people.get_node("sitter"))
     var sit_spr: AnimatedSprite2D = people.get_node("sitter").get_child(0)
     _check("a farmer in a seat sits", sit_spr.animation, StringName(str(spots[seat]["facing"]) + "_seat"))
+    # While they play the fiddle they face the room with it, and sit again after
+    # (LLM-1205).
+    for who in ["sitter", ""]:
+        _world.music_by = who
+        _world.music_at = _sid if who != "" else ""
+        _panel.refresh()
+        _finish_walk(people.get_node("sitter"))
+        sit_spr = people.get_node("sitter").get_child(0)
+        _check("playing '%s'" % who, sit_spr.animation, &"south_fiddle" if who != "" else StringName(str(spots[seat]["facing"]) + "_seat"))
     _check("redraw only on change", _panel._signature != "", true)
     var before: Node = _drawn(people)[0]
     _panel.refresh()

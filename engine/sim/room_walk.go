@@ -184,7 +184,7 @@ func DriftInRooms(now time.Time, rng *rand.Rand) Command {
 				sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
 				for _, id := range ids {
 					a := w.Actors[id]
-					if a == nil || !roomDriftIdle(a, sid) {
+					if a == nil || id == w.music.ActorID || !roomDriftIdle(a, sid) {
 						continue
 					}
 					layout := actorRoomPlan(w, a)

@@ -143,6 +143,7 @@ def catalogue():
     out["east_milk"] = _work(_keep(K.milk_east), "east")
     out["east_crank"] = _work(_keep(K.crank_east), "east")
     out["north_haul"] = _work(_keep(K.haul_north), "north")
+    out["south_fiddle"] = _work(_keep(K.fiddle_south), "south")
     out["south_doze"] = [(Frame(_plain(V.MAN_SOUTH), "south", shut=True), Frame(_plain(V.WOMAN_SOUTH), "south", shut=True), 0)]
     # Eating: at a table, on a bench from behind, and standing at the bar.
     for name, fn, f, low in (("east_eat", K.eat_east, "east", S.DROP), ("north_eat", K.eat_north, "north", S.DROP),
@@ -156,7 +157,7 @@ def catalogue():
     return out
 
 
-PROP = {"chop": "axe", "scythe": "scythe", "drink": "mug", "smith": "hammer", "eat": "spoon", "snack": "bread", "kneel": "dipper", "crank": "crank"}
+PROP = {"chop": "axe", "scythe": "scythe", "drink": "mug", "smith": "hammer", "eat": "spoon", "snack": "bread", "kneel": "dipper", "crank": "crank", "fiddle": "fiddle"}
 
 # ---- cutting -------------------------------------------------------------------
 

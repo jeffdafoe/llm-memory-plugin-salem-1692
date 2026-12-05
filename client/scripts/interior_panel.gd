@@ -892,7 +892,10 @@ func _in_bed(c: Node2D) -> bool:
 ## to either redraws the room.
 func _entry(id: String, spot: Dictionary) -> Dictionary:
     var c: Node2D = world.placed_npcs[id]
-    var look := "%d|%s" % [hash(JSON.stringify(c.get_meta("sprite_data", {}))), str(c.get_meta("dormant", ""))]
+    # The fiddler faces the room and plays (LLM-1205).
+    if id == world.music_by and structure_id == world.music_at:
+        spot = spot.merged({"facing": "south", "pose": "fiddle"}, true)
+    var look := "%d|%s|%s" % [hash(JSON.stringify(c.get_meta("sprite_data", {}))), str(c.get_meta("dormant", "")), str(spot.get("pose", ""))]
     return {"id": id, "spot": spot, "look": look, "walk": int(c.get_meta("room_walk", 0))}
 
 
@@ -1694,7 +1697,7 @@ func _sound(sound_name: String) -> void:
 func _pose(spr: AnimatedSprite2D, facing: String, pose: String) -> void:
     if spr.sprite_frames == null:
         return
-    var wanted := facing + "_" + ("seat" if pose == "seat" else "idle")
+    var wanted := facing + "_" + (pose if pose in ["seat", "fiddle"] else "idle")
     if pose == "sleep":
         wanted = "south_doze"
     for anim in [wanted, facing + "_idle", "south_idle"]:

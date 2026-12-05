@@ -3,6 +3,8 @@ package sim
 import (
 	"sort"
 	"time"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/roomlayout"
 )
 
 // fiddle.go — LLM-1205. A villager who carries AttrFiddler plays the fiddle in
@@ -11,7 +13,8 @@ import (
 // outside and upstairs), and the people in the room read it in their prompt.
 //
 // Nothing is stored: World.music is worked out again every familiar tick, so a
-// restart finds the same player within a second or two.
+// restart finds the same player within a second or two. The fiddler walks to the
+// room's place for it, and stops to eat.
 
 // AttrFiddler is the presence-only attribute of a villager who plays the fiddle
 // (migration LLM-1205 gives it to Lewis Walker).
@@ -39,6 +42,20 @@ func reconcileMusic(w *World, now time.Time) {
 		w.music = next
 		w.emit(&MusicChanged{Music: next})
 	}
+	walkToFiddle(w, w.Actors[w.music.ActorID])
+}
+
+// walkToFiddle: the fiddler goes to the room's place for playing, and plays from
+// where they are while someone stands on it.
+func walkToFiddle(w *World, a *Actor) {
+	if a == nil {
+		return
+	}
+	if layout := actorRoomPlan(w, a); layout != nil {
+		if st := layout.StationFor(roomlayout.UseFiddle); st != nil && (a.RoomSquare == nil || *a.RoomSquare != st.Square) {
+			walkInRoom(w, a, st.Square)
+		}
+	}
 }
 
 // musicNow is the playing fiddler, by id when there are several, so the answer
@@ -49,7 +66,7 @@ func musicNow(w *World, now time.Time) Music {
 	}
 	var players []ActorID
 	for id, a := range w.Actors {
-		if _, ok := a.Attributes[AttrFiddler]; ok && isAgentNPC(a) && inTavernRoom(w, a, now) {
+		if _, ok := a.Attributes[AttrFiddler]; ok && isAgentNPC(a) && roomDriftIdle(a, a.InsideStructureID) && inTavernRoom(w, a, now) {
 			players = append(players, id)
 		}
 	}

@@ -140,6 +140,8 @@ type WorldStateDTO struct {
 	// MusicAt is the building somebody plays the fiddle in (LLM-1205), absent in
 	// silence. Live changes ride music_changed. Additive — no contract_version bump.
 	MusicAt string `json:"music_at,omitempty"`
+	// MusicBy is who plays it (absent in silence).
+	MusicBy string `json:"music_by,omitempty"`
 }
 
 // WorldConfigDTO is the GET /api/village/config response — the admin-only

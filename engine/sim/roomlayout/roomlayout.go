@@ -82,6 +82,9 @@ const CommonRoom = "common"
 // UseStoke: the station where the room's fire is fed.
 const UseStoke = "stoke"
 
+// UseFiddle: where a fiddler stands to play (LLM-1205).
+const UseFiddle = "fiddle"
+
 // UseDrink: a place to stand at the bar (LLM-781). It carries a Serve point
 // on the bar top, so an order is set down in front of the guest there.
 const UseDrink = "drink"
@@ -307,7 +310,8 @@ const (
 // else — a free station, starting from the one the id hashes to so people do
 // not all pile onto the first, then the free plain square with the most room
 // round it (Roomiest, LLM-788), so people do not stand on top of each other.
-// A station where the keeper works (the hearth they stoke) is taken only when
+// Nobody is put on the fiddler's place, which is left for them to walk to. A
+// station where the keeper works (the hearth they stoke) is taken only when
 // every other station is full, so guests sit or stand at the bar
 // before they stand in the middle of the room (LLM-781). Guests are never put
 // on the door, the keeper's place or the keeper's way in.
@@ -329,7 +333,7 @@ func (l *Layout) Place(role Role, id string, taken map[Square]bool) (Square, boo
 		for _, work := range []bool{false, true} {
 			for i := 0; i < n; i++ {
 				st := &l.Stations[(start+i)%n]
-				if st.has(UseSleep) {
+				if st.has(UseSleep) || st.has(UseFiddle) {
 					continue
 				}
 				if st.has(UseStoke) == work && !taken[st.Square] {

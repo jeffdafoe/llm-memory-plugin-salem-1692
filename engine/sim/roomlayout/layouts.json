@@ -22,7 +22,8 @@
                 {"id": "bar_middle", "kind": "stand", "square": [4, 4], "at": [76, 84], "facing": "east", "serve": [90, 76], "use": ["drink"]},
                 {"id": "bar", "kind": "stand", "square": [4, 5], "at": [76, 100], "facing": "east", "serve": [90, 92], "use": ["drink"]},
                 {"id": "hearth", "kind": "stand", "square": [3, 4], "at": [62, 68], "facing": "west", "use": ["stoke"]},
-                {"id": "stair_foot", "kind": "stand", "square": [0, 4], "at": [13, 68], "facing": "north", "leads": "hall", "tap": [0, 0, 28, 66]}
+                {"id": "stair_foot", "kind": "stand", "square": [0, 4], "at": [13, 68], "facing": "north", "leads": "hall", "tap": [0, 0, 28, 66]},
+                {"id": "fiddler", "kind": "stand", "square": [2, 4], "at": [30, 68], "facing": "south", "use": ["fiddle"]}
             ]
         },
         {

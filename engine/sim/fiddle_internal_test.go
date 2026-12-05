@@ -3,6 +3,8 @@ package sim
 import (
 	"testing"
 	"time"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/roomlayout"
 )
 
 // The fiddle plays at night while the fiddler and one more person are up in the
@@ -26,11 +28,14 @@ func TestMusicNow(t *testing.T) {
 		{"the guest sleeps", func(_ *World, _, guest *Actor) { guest.SleepingUntil = &later }, false},
 		{"the fiddler sleeps", func(_ *World, lewis, _ *Actor) { lewis.SleepingUntil = &later }, false},
 		{"the fiddler is upstairs", func(_ *World, lewis, _ *Actor) { lewis.InsideRoomID = 3 }, false},
+		{"the fiddler eats", func(_ *World, lewis, _ *Actor) {
+			lewis.DwellCredits = map[DwellCreditKey]*DwellCredit{{Source: DwellSourceItem}: {}}
+		}, false},
 		{"not a fiddler", func(_ *World, lewis, _ *Actor) { lewis.Attributes = nil }, false},
 		{"not a tavern", func(w *World, _, _ *Actor) { w.VillageObjects["tavern"].Tags = nil }, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			lewis := &Actor{ID: "lewis", Kind: KindNPCStateful, Attributes: map[string][]byte{AttrFiddler: nil}}
+			lewis := &Actor{ID: "lewis", Kind: KindNPCStateful, Attributes: map[string][]byte{AttrFiddler: nil}, RoomSquare: &roomlayout.Square{}}
 			guest := &Actor{ID: "guest", Kind: KindNPCStateful}
 			w := keeperTavernWorld(false, lewis, guest)
 			w.Phase = PhaseNight
@@ -51,7 +56,7 @@ func TestMusicNow(t *testing.T) {
 // The clients hear of a change once, and of the silence after it.
 func TestReconcileMusicTellsClientsOnChangeOnly(t *testing.T) {
 	now := time.Date(2026, 12, 4, 1, 0, 0, 0, time.UTC)
-	lewis := &Actor{ID: "lewis", Kind: KindNPCStateful, Attributes: map[string][]byte{AttrFiddler: nil}}
+	lewis := &Actor{ID: "lewis", Kind: KindNPCStateful, Attributes: map[string][]byte{AttrFiddler: nil}, RoomSquare: &roomlayout.Square{}}
 	guest := &Actor{ID: "guest", Kind: KindNPCStateful}
 	w := keeperTavernWorld(false, lewis, guest)
 	w.Phase = PhaseNight

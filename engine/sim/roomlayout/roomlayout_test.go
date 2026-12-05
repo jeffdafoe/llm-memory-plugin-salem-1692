@@ -40,7 +40,8 @@ func TestPlaceKeeperPCAndGuests(t *testing.T) {
 		stations[st.Square] = true
 	}
 	// Guests fill the stations first — each its own — then plain floor.
-	for i := 0; i < len(l.Stations); i++ {
+	// (Not the fiddler's place: nobody is put there.)
+	for i := 0; i < len(l.Stations)-1; i++ {
 		s, ok := l.Place(RoleGuest, "guest"+string(rune('a'+i)), taken)
 		if !ok || !stations[s] || taken[s] {
 			t.Fatalf("guest %d placed at %v %v: want a free station", i, s, ok)
@@ -112,7 +113,8 @@ func TestPlaceGuestsSeatsAndBarBeforeTheHearth(t *testing.T) {
 		}
 	}
 	taken := map[Square]bool{}
-	for i := 0; i < len(l.Stations)-1; i++ {
+	// All but the hearth and the fiddler's place, which nobody is ever put on.
+	for i := 0; i < len(l.Stations)-2; i++ {
 		s, ok := l.Place(RoleGuest, "g"+string(rune('a'+i)), taken)
 		if !ok || s == hearth.Square {
 			t.Fatalf("guest %d went to %v %v before the other stations were full", i, s, ok)
