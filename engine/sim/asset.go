@@ -105,12 +105,9 @@ type Asset struct {
 	// OccupiedMinCount / OccupiedNightOnly refine structure occupancy
 	// state-flipping (ZBBS-070) for assets with 'occupied'/'unoccupied'
 	// tagged states. OccupiedMinCount is the minimum headcount inside
-	// before the structure flips to its occupied state (tavern sets 2 so
-	// the keeper alone doesn't light the hearth). OccupiedNightOnly
+	// before the structure flips to its occupied state. OccupiedNightOnly
 	// suppresses the occupied state during day phase regardless of
-	// headcount (tavern goes dark at dawn). The v2 occupancy reactor that
-	// reads these is still stubbed (see world_phase.go); loaded now so the
-	// port doesn't have to re-touch this repo.
+	// headcount. Read by refreshStructureOccupancyState (occupancy.go).
 	OccupiedMinCount  int
 	OccupiedNightOnly bool
 
