@@ -22,7 +22,9 @@ extends SceneTree
 ##     keeper still in view;
 ##   - a stall tagged with a trade has that trade's exterior on both layers;
 ##   - an open stall has a lit lantern at night and none by day, and a shut one
-##     has none (LLM-1211).
+##     has none (LLM-1211);
+##   - a click on a stall in the editor selects the stall, not its back layer
+##     (LLM-1232).
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/stall_keeper_view_test.gd
@@ -35,6 +37,7 @@ const TESTS := [
     "_test_wear_shows_on_both_layers",
     "_test_a_trade_has_its_own_exterior",
     "_test_lamp_in_an_open_stall_at_night",
+    "_test_editor_click_picks_the_stall",
 ]
 
 const StallLamp = preload("res://scripts/stall_lamp.gd")
@@ -410,5 +413,36 @@ func _test_lamp_in_an_open_stall_at_night() -> void:
     world.sync_back_layer(stall)
     _check("shut: no lantern", _lamp_of(stall), null)
     world.objects_node.free()
+    world.free()
+    _done()
+
+
+## LLM-1232: a click on a stall in the editor selects the stall, never its
+## back layer. The back is a sibling node in the objects layer with a sprite of
+## its own, sorting lower than the stall, so a nearest-node pick landed on it
+## for most clicks on the booth: no asset id (a 0x0 outline at the wrong place)
+## and no object id (no loiter pin).
+func _test_editor_click_picks_the_stall() -> void:
+    var asset_id := _register(root.get_node("Catalog"), "tiled")
+    var world = load("res://scripts/world.gd").new()
+    world.objects_node = Node2D.new()
+    world.objects_node.name = "Objects"
+    world.add_child(world.objects_node)
+    world._place_object({"id": "s1", "asset_id": asset_id, "x": 112.0, "y": 176.0,
+        "current_state": "open", "display_name": "Stall"})
+    var stall: Node2D = world.placed_objects["s1"]
+    var back: Node2D = stall.get_meta("back_layer") if stall.has_meta("back_layer") else null
+    _check("pick: the stall has a back layer", back != null, true)
+    var editor = load("res://scripts/editor.gd").new()
+    editor.world = world
+    var tooltip = load("res://scripts/object_tooltip.gd").new()
+    tooltip.world = world
+    if back != null:
+        # On the back's own sort point, where it is the nearer of the two.
+        for at in [back.position, stall.position, stall.position + Vector2(0.0, -40.0)]:
+            _check("pick: %s selects the stall" % str(at), editor._find_object_at_world(at), stall)
+            _check("pick: %s hovers the stall" % str(at), tooltip._find_object_at_world(at), stall)
+    editor.free()
+    tooltip.free()
     world.free()
     _done()
