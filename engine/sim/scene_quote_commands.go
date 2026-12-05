@@ -697,6 +697,12 @@ func resolveQuoteConsumers(w *World, seller *Actor, names []string) ([]ActorID, 
 // use case. Per scene-quote-design § 4 the consumer-set match is
 // order-independent.
 //
+// An offer to a named buyer also replaces the seller's earlier offer to them for
+// the same goods in another mix (offerRestates, LLM-1207): one lantern for 15,
+// then a lantern and a candle for 8. Left open, the old price stayed payable
+// after the sale. An offer to the room replaces only identical goods, since two
+// lot sizes for a room are two offers.
+//
 // Emits SceneQuoteExpired{Reason: "superseded"} for each replaced
 // quote BEFORE the caller's subsequent mint emits
 // SceneQuoteCreated, so admin replay sees the displacement in
@@ -735,7 +741,7 @@ func supersedeMatchingQuotes(
 		}
 		// Bundle line set must match (order-independent, LLM-101) — the
 		// multi-line analogue of the old ItemKind+Qty scalar key.
-		if !quoteLinesEqual(q.Lines, lines) {
+		if !quoteLinesEqual(q.Lines, lines) && !(targetBuyerID != "" && offerRestates(q.Lines, lines)) {
 			continue
 		}
 		if !actorIDSetsEqual(q.ConsumerIDs, consumerIDs) {
@@ -743,6 +749,28 @@ func supersedeMatchingQuotes(
 		}
 		flipQuoteTerminal(w, scene, q, SceneQuoteStateSuperseded, SceneQuoteExpiredReasonSuperseded, at)
 	}
+}
+
+// offerRestates reports whether one offer's goods include every kind in the
+// other's, whatever the quantities: the buyer asked for more, fewer, or one
+// thing besides. Offers for different goods stand side by side.
+func offerRestates(a, b []QuoteLine) bool {
+	if len(a) > len(b) {
+		a, b = b, a
+	}
+	if len(a) == 0 {
+		return false
+	}
+	kinds := make(map[ItemKind]bool, len(b))
+	for _, ln := range b {
+		kinds[ln.ItemKind] = true
+	}
+	for _, ln := range a {
+		if !kinds[ln.ItemKind] {
+			return false
+		}
+	}
+	return true
 }
 
 // displaceQuotesIfAtCap counts active quotes in (sellerID, scene) and,

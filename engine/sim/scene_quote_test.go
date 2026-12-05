@@ -572,6 +572,61 @@ func TestSceneQuoteCreate_DuplicateKey_Supersedes(t *testing.T) {
 	}
 }
 
+// LLM-1207: an offer to a named buyer replaces the earlier offer to them for the
+// same goods in another mix. Offers for other goods, to someone else, and to the
+// room stand beside it. Live shape: a lantern for 15 (misspoken), then a lantern
+// and a candle for 8 — the 15 stayed payable after the sale.
+func TestSceneQuoteCreate_TargetedOfferReplacesRestatedGoods(t *testing.T) {
+	ale := sim.QuoteLineInput{ItemName: "ale", Qty: 1}
+	ales := sim.QuoteLineInput{ItemName: "ale", Qty: 3}
+	bread := sim.QuoteLineInput{ItemName: "bread", Qty: 1}
+	stew := sim.QuoteLineInput{ItemName: "stew", Qty: 1}
+	cases := []struct {
+		name                    string
+		first, second           []sim.QuoteLineInput
+		firstBuyer, secondBuyer string
+		want                    sim.SceneQuoteState
+		secondToGo              bool     // the second offer is take-home; the first is eat-here
+		secondFor               []string // the second offer's consumers; the first names none
+	}{
+		{"one thing added", []sim.QuoteLineInput{ale}, []sim.QuoteLineInput{ale, bread}, "Bea", "Bea", sim.SceneQuoteStateSuperseded, false, nil},
+		{"one thing dropped", []sim.QuoteLineInput{ale, bread}, []sim.QuoteLineInput{ale}, "Bea", "Bea", sim.SceneQuoteStateSuperseded, false, nil},
+		{"fewer asked for", []sim.QuoteLineInput{ales}, []sim.QuoteLineInput{ale}, "Bea", "Bea", sim.SceneQuoteStateSuperseded, false, nil},
+		{"different goods", []sim.QuoteLineInput{ale}, []sim.QuoteLineInput{bread}, "Bea", "Bea", sim.SceneQuoteStateActive, false, nil},
+		{"another buyer", []sim.QuoteLineInput{ale}, []sim.QuoteLineInput{ale, bread}, "Bea", "Cyrus", sim.SceneQuoteStateActive, false, nil},
+		{"goods in common, neither covers the other", []sim.QuoteLineInput{ale, bread}, []sim.QuoteLineInput{ale, stew}, "Bea", "Bea", sim.SceneQuoteStateActive, false, nil},
+		{"one here and one to carry", []sim.QuoteLineInput{ale}, []sim.QuoteLineInput{ale, bread}, "Bea", "Bea", sim.SceneQuoteStateActive, true, nil},
+		{"for other people too", []sim.QuoteLineInput{ale}, []sim.QuoteLineInput{ale, bread}, "Bea", "Bea", sim.SceneQuoteStateActive, false, []string{"Bea", "Cyrus"}},
+		{"to the room", []sim.QuoteLineInput{ales}, []sim.QuoteLineInput{ale}, "", "", sim.SceneQuoteStateActive, false, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w, stop := buildQuoteTestWorld(t, "h1", "sc1", []quoteTestActor{
+				{id: "aldous", displayName: "Aldous", kind: sim.KindNPCStateful, huddleID: "h1", inventory: map[sim.ItemKind]int{"ale": 9, "bread": 9, "stew": 9}},
+				{id: "bea", displayName: "Bea", kind: sim.KindNPCStateful, huddleID: "h1"},
+				{id: "cyrus", displayName: "Cyrus", kind: sim.KindNPCStateful, huddleID: "h1"},
+			})
+			defer stop()
+			at := time.Now().UTC()
+			res1, err := w.Send(sim.SceneQuoteCreate("aldous", tc.first, 15, true, tc.firstBuyer, nil, at))
+			if err != nil {
+				t.Fatalf("first offer: %v", err)
+			}
+			res2, err := w.Send(sim.SceneQuoteCreate("aldous", tc.second, 8, !tc.secondToGo, tc.secondBuyer, tc.secondFor, at))
+			if err != nil {
+				t.Fatalf("second offer: %v", err)
+			}
+			view := readLiveQuotes(t, w)
+			if got := view.Quotes[res1.(sim.SceneQuoteCreateResult).QuoteID].State; got != tc.want {
+				t.Errorf("first offer state = %q, want %q", got, tc.want)
+			}
+			if got := view.Quotes[res2.(sim.SceneQuoteCreateResult).QuoteID].State; got != sim.SceneQuoteStateActive {
+				t.Errorf("second offer state = %q, want active", got)
+			}
+		})
+	}
+}
+
 func TestSceneQuoteCreate_CapHit_DisplacesOldest(t *testing.T) {
 	w, stop := buildQuoteTestWorld(t, "h1", "sc1", []quoteTestActor{
 		{id: "aldous", displayName: "Aldous", kind: sim.KindNPCStateful, huddleID: "h1", inventory: map[sim.ItemKind]int{"ale": 100, "bread": 100, "stew": 100}},

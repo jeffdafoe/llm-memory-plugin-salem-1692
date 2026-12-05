@@ -926,9 +926,9 @@ func TestRender_ServeHandoverWarrantLine(t *testing.T) {
 		notWant    []string
 	}{
 		{"eat_here", 1, 8, true,
-			[]string{"Jefferey paid you 8 coins for 1 stew, to eat here now.", "Hand it over with a word."}, nil},
+			[]string{"Jefferey paid you 8 coins for 1 stew, to eat here now.", "Nothing is left to hand over; answer them with a word."}, nil},
 		{"take_home", 1, 8, false,
-			[]string{"Jefferey paid you 8 coins for 1 stew.", "Hand it over with a word."},
+			[]string{"Jefferey paid you 8 coins for 1 stew.", "Nothing is left to hand over; answer them with a word."},
 			[]string{"to eat here now"}},
 		{"plural_qty_singular_coin", 2, 1, true,
 			[]string{"Jefferey paid you 1 coin for 2 stew, to eat here now."},
