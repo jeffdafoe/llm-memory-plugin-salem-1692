@@ -710,6 +710,7 @@ func TestTranslateEvent_PayOffer(t *testing.T) {
 		SellerID:       "bob",
 		ItemKind:       "stew",
 		QtyPerConsumer: 2,
+		Goods:          "2 bowls of stew",
 		Amount:         5,
 		ConsumeNow:     true,
 		HuddleID:       "huddle-1",
@@ -728,7 +729,7 @@ func TestTranslateEvent_PayOffer(t *testing.T) {
 	}
 	want := payOfferWireDTO{
 		LedgerID: 42, BuyerID: "alice", SellerID: "bob", Item: "stew",
-		Qty: 2, Amount: 5, ConsumeNow: true, HuddleID: "huddle-1", SceneID: "sc1",
+		Qty: 2, Goods: "2 bowls of stew", Amount: 5, ConsumeNow: true, HuddleID: "huddle-1", SceneID: "sc1",
 		At: at.UTC().Format(time.RFC3339),
 	}
 	if d != want {
@@ -780,6 +781,7 @@ func TestTranslateEvent_PayResolved(t *testing.T) {
 		SellerID:       "bob",
 		ItemKind:       "stew",
 		QtyPerConsumer: 1,
+		Goods:          "a bowl of stew",
 		Amount:         4,
 		TerminalState:  sim.PayTerminalStateDeclined,
 		Message:        "not today",
@@ -798,7 +800,7 @@ func TestTranslateEvent_PayResolved(t *testing.T) {
 		t.Fatalf("data type = %T, want payResolvedWireDTO", frame.Data)
 	}
 	want := payResolvedWireDTO{
-		LedgerID: 42, BuyerID: "alice", SellerID: "bob", Item: "stew", Qty: 1, Amount: 4,
+		LedgerID: 42, BuyerID: "alice", SellerID: "bob", Item: "stew", Qty: 1, Goods: "a bowl of stew", Amount: 4,
 		TerminalState: string(sim.PayTerminalStateDeclined), Message: "not today",
 		HuddleID: "huddle-1", SceneID: "sc1", At: at.UTC().Format(time.RFC3339),
 	}

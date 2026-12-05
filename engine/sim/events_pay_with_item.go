@@ -77,6 +77,11 @@ type PayOfferReceived struct {
 	ConsumerIDs    []ActorID
 	Amount         int
 
+	// Goods names the bought good in plain words for the player's talk log
+	// (saleGoodsPhrase). Set at the emit because the wire translator has no
+	// catalog. Empty for a gift.
+	Goods string
+
 	// PayItems are the goods the buyer offers to pay WITH (barter leg,
 	// ZBBS-HOME-393). Empty for a pure-coin offer. Snapshotted from the
 	// entry so the pay-offer warrant subscriber can stamp them onto the
@@ -218,6 +223,9 @@ type PayWithItemResolved struct {
 	// single-item terminal (use ItemKind/QtyPerConsumer there). Carried so the
 	// action-log for-text and any settlement audit can describe the bundle.
 	Lines []QuoteLine
+
+	// Goods names the bought goods in plain words, as on PayOfferReceived.
+	Goods string
 
 	// PayItems are the goods the buyer paid WITH in the settled barter leg
 	// (LLM-105). Empty for a pure-coin pay. Snapshotted from the accepted entry
