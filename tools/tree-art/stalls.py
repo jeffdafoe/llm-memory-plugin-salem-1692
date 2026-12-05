@@ -13,6 +13,9 @@ row; the client picks the row (Catalog.worn_look) from the condition the engine
 sends (sim.BusinessCondition). Also stall-door-wood.png, stall-door-tiled.png and
 stall-door-fancy.png: the side door swinging open, in the same rows (DOOR_BOX).
 
+Each also has a smithy's exterior, in the same frames: stall-wood-smithy.png and
+so on (TRADES, LLM-1198). The client draws it for a placed stall with that tag.
+
 Nothing in a booth is ruled straight or quite like the next one (Jeff,
 2026-12-04: they were "a bit too perfect"): hewn posts, uneven boards and
 shingles, a sagging ridge, moss, and each kind its own goods and clutter. Worn,
@@ -146,12 +149,18 @@ STONEWARE = ["2e3850", "4a587a", "6c7c9c", "9ca8c0"]
 EARTH = ["3c2a1a", "5a3e26", "76563a", "92704e"]
 # Hoops, hinges, a latch: near black.
 IRON = ["141210", "24201c", "34302a"]
+# The smithy's own: fieldstone, iron worn bright, soot and fire.
+STONE = ["35332f", "4c4a45", "66635c", "827e75", "9e998e"]
+BRIGHT_IRON = ["45433f", "66645f", "909090", "c0c4c4"]
+FIRE = ["3a120a", "7c2410", "c4481a", "ee8a2a", "ffd060"]
 
 
-def palette(kind, layer="front"):
+def palette(kind, layer="front", trade=""):
     """The colours a frame snaps to. Only the inside has the earth floor:
     left in the others' palette, a board in shade snaps to it."""
     pal = WOODS[kind] + ROOFS[kind] + SPANISH + LIME + CREAM + GOODS + HERB + ONION + BREAD + LINEN + STONEWARE + IRON + F.WOOD
+    if trade == "smithy" and layer != "closed-side":
+        pal = pal + STONE + BRIGHT_IRON + (FIRE if layer == "inside" else [])
     return pal + EARTH if layer == "inside" else pal
 
 
@@ -484,7 +493,7 @@ def ground_shadow(sd):
     sd.polygon(sc([(x + 4.0, y + 1.6) for x, y in g]), fill=255)
 
 
-def inside(kind, rnd, d, cond=SOUND):
+def inside(kind, rnd, d, cond=SOUND, trade=""):
     """The open booth's inside, drawn under the keeper: the earth floor, the
     back wall (v VD) with two shelves of stock, the end wall (u 0) with a
     shelf and herbs and onions hung over it, the far post, and a barrel and
@@ -496,6 +505,11 @@ def inside(kind, rnd, d, cond=SOUND):
         t = k / 7
         d.line(sc([lerp(g[0], g[3], t), lerp(g[1], g[2], t)]), fill=B.rgb(EARTH[1]), width=width(0.3))
     boards(d, gp(0, VD), gp(UW, VD), 0, H, wood, 0.26, 11, rnd)
+    if trade == "smithy":
+        boards(d, gp(0, 0), gp(0, VD), 0, H, wood, 0.32, 8, rnd, horizontal=True)
+        post(d, 0, VD, wood, 0.35)
+        smithy_inside(d, rnd, wood)
+        return
     for h in (17.0, 28.0):
         shelf(d, gp(1.0, VD), gp(UW - 0.6, VD), h, wood, (-BV[0] / 1.1, -BV[1] / 1.1), rnd)
     a, b = gp(0, 0), gp(0, VD)
@@ -576,14 +590,173 @@ def door_leaf(kind, d, tones, angle=0):
     d.polygon(q(w - 2.2, w - 1.0, 17.2, 18.8), fill=B.ramp(LIME, 0.0))
 
 
+# ---------------------------------------------------------------- the smithy
+
+def stones(d, a, b, h0, h1, tone, rnd):
+    """Fieldstone on a face from ground points a to b, heights h0..h1 (each a
+    height, or a pair: at a and at b): rubble laid in rough courses, no two
+    stones alike, a big one here and there."""
+    h0, h1 = [h if isinstance(h, tuple) else (h, h) for h in (h0, h1)]
+
+    def at(t, f):
+        t, f = min(1.0, max(0.0, t)), min(1.0, max(0.0, f))
+        x, y = lerp(a, b, t)
+        lo, hi = h0[0] + (h0[1] - h0[0]) * t, h1[0] + (h1[1] - h1[0]) * t
+        return x, y - lo - (hi - lo) * f
+    d.polygon(sc([at(0, 0), at(1, 0), at(1, 1), at(0, 1)]), fill=B.ramp(STONE, tone - 0.26))
+    wide = abs(b[0] - a[0])
+    rows = uneven(max(1, round((max(h1) - min(h0)) / 3.4)), rnd)
+    for k in range(len(rows) - 1):
+        f0, f1 = rows[k], rows[k + 1]
+        cuts = uneven(max(1, round(wide / 3.6) + rnd.choice((0, 0, 1))), rnd)
+        for j in range(len(cuts) - 1):
+            t0, t1 = cuts[j], cuts[j + 1]
+            ct, cf = (t0 + t1) / 2, (f0 + f1) / 2 + (f1 - f0) * rnd.uniform(-0.14, 0.14)
+            rt, rf = (t1 - t0) * rnd.uniform(0.46, 0.6), (f1 - f0) * rnd.uniform(0.42, 0.62)
+            t = tone + rnd.uniform(-0.14, 0.16)
+            ring = []
+            for n in range(9):      # a lump, squarer than round
+                w = 2 * math.pi * n / 9 + 0.3
+                c, v = math.cos(w), math.sin(w)
+                q = rnd.uniform(0.86, 1.06) / max(abs(c), abs(v)) ** 0.6
+                ring.append(at(ct + rt * c * q, cf + rf * v * q))
+            d.polygon(sc(ring), fill=B.ramp(STONE, t))
+            d.line(sc([ring[4], ring[3], ring[2], ring[1]]), fill=B.ramp(STONE, t + 0.16), width=width(0.35))
+
+
+# The forge: against the far end, its mouth to the customers, left of the keeper.
+FORGE = (0.6, 12.2, 1.2, 9.0)       # u, u, v, v
+BED = 15.0                          # the hearth's height, over the counter's
+MOUTH = (2.8, 10.6, 28.0)           # u, u, the hood's lower edge
+
+
+def forge(d, rnd):
+    """A fieldstone hearth with a hood over it and the fire in its mouth."""
+    u0, u1, v0, v1 = FORGE
+    m0, m1, top = MOUTH
+    stones(d, gp(u1, v0), gp(u1, v1), 0, H, 0.36, rnd)
+    stones(d, gp(u0, v0), gp(u1, v0), 0, H, 0.62, rnd)
+    # The mouth: soot above, the back wall warmed by the fire.
+    for k in range(7):
+        a, b = BED + (top - BED) * k / 7, BED + (top - BED) * (k + 1) / 7
+        d.polygon(sc([gp(m0, v0, a), gp(m1, v0, a), gp(m1, v0, b), gp(m0, v0, b)]), fill=B.ramp(FIRE, 0.36 - 0.06 * k) if k < 5 else B.rgb(IRON[0]))
+    # Coals, and flames over them.
+    for k in range(12):
+        x, y = gp(m0 + 0.5 + (m1 - m0 - 1.0) * k / 11, v0, BED + 0.7 + rnd.uniform(0, 1.0))
+        d.ellipse(((x - 0.9) * P.S, (y - 0.7) * P.S, (x + 0.9) * P.S, (y + 0.7) * P.S), fill=B.ramp(FIRE, 0.55 if k % 3 else 0.15))
+    for t, h in ((0.22, 5.0), (0.42, 8.4), (0.62, 7.0), (0.8, 4.4)):
+        x, y = gp(m0 + (m1 - m0) * t, v0, BED + 1.0)
+        for w, f, tone in ((1.5, 1.0, 0.6), (1.0, 0.72, 0.78), (0.5, 0.42, 1.0)):
+            d.polygon(sc([(x - w, y), (x + w, y), (x + w * 0.5, y - h * f * 0.55), (x + 0.2, y - h * f), (x - w * 0.7, y - h * f * 0.5)]), fill=B.ramp(FIRE, tone))
+    # The hearth's lip, lit, and the hood's lintel.
+    d.polygon(sc([gp(u0, v0 - 0.8, BED + 0.4), gp(u1 + 0.4, v0 - 0.8, BED + 0.4), gp(u1 + 0.4, v0 - 0.8, BED - 1.2), gp(u0, v0 - 0.8, BED - 1.2)]), fill=B.ramp(STONE, 0.85))
+    d.line(sc([gp(m0 - 0.8, v0, top + 0.6), gp(m1 + 0.8, v0, top + 0.6)]), fill=B.ramp(BRIGHT_IRON, 0.25), width=width(1.4))
+
+
+def slope(v):
+    """The front slope's height over v."""
+    return H + PEAK * (v + OVER) / (VD / 2 + OVER)
+
+
+def chimney(d, kind, rnd):
+    """The forge's chimney, out through the front slope: a fieldstone stack,
+    a little out of true, with rough capstones and soot round the flue."""
+    u0, u1, v0, v1, top = 3.8, 9.8, 2.8, 7.8, 62.0
+    # Its shadow on the roof, and the dark where the roof meets it.
+    foot = [gp(u0 - 0.5, v0 - 0.5, slope(v0) - 2.6), gp(u1 + 0.6, v0 - 0.5, slope(v0) - 2.6)]
+    d.polygon(sc([foot[1], gp(u1 + 2.6, v0 + 0.6, slope(v0 + 0.6) - 2.2), gp(u1 + 2.2, v1 + 0.6, slope(v1 + 0.6) - 2.0), gp(u1, v1, slope(v1) - 2.0)]), fill=B.ramp(ROOFS[kind], 0.3))
+    d.line(sc(foot), fill=B.rgb(IRON[1]), width=width(1.0))
+    stones(d, gp(u1, v0), gp(u1, v1), (slope(v0) - 2.4, slope(v1) - 2.4), (top - 0.5, top + 0.4), 0.2, rnd)
+    stones(d, gp(u0, v0), gp(u1, v0), slope(v0) - 2.4, (top + 0.5, top - 0.5), 0.78, rnd)
+    # The top: capstones of their own sizes round the dark of the flue.
+    rim = [gp(u, v, top + h) for u, v, h in ((u0, v0, 0.5), (u1, v0, -0.4), (u1, v1, 0.5), (u0, v1, 0.9))]
+    d.polygon(sc(rim), fill=B.ramp(STONE, 0.3))
+    mid = (sum(p[0] for p in rim) / 4, sum(p[1] for p in rim) / 4)
+    d.polygon(sc([lerp(mid, p, 0.66) for p in rim]), fill=B.rgb(IRON[0]))
+    for k in range(4):
+        for t in (0.14, 0.5, 0.86):
+            x, y = lerp(rim[k], rim[(k + 1) % 4], t + rnd.uniform(-0.06, 0.06))
+            w, h = rnd.uniform(1.0, 1.6), rnd.uniform(0.7, 1.3)
+            d.ellipse(((x - w) * P.S, (y - h) * P.S, (x + w) * P.S, (y + h * 0.7) * P.S), fill=B.ramp(STONE, rnd.uniform(0.35, 0.8)))
+
+
+def horseshoe(d, x, y, r=1.5, tone=0.75):
+    """A horseshoe hung by its toe from (x, y)."""
+    box = ((x - r) * P.S, y * P.S, (x + r) * P.S, (y + r * 2.5) * P.S)
+    d.arc(box, 130, 50, fill=B.ramp(BRIGHT_IRON, tone), width=width(0.9))
+
+
+def anvil(d, x, y):
+    """An anvil on its stump, the stump's foot at (x, y)."""
+    d.rectangle(((x - 2.8) * P.S, (y - 5.6) * P.S, (x + 2.8) * P.S, y * P.S), fill=B.ramp(F.WOOD, 0.35))
+    d.rectangle(((x - 2.8) * P.S, (y - 5.6) * P.S, (x - 1.4) * P.S, y * P.S), fill=B.ramp(F.WOOD, 0.6))
+    d.ellipse(((x - 2.8) * P.S, (y - 6.8) * P.S, (x + 2.8) * P.S, (y - 4.6) * P.S), fill=B.ramp(F.WOOD, 0.8))
+    d.polygon(sc([(x - 2.2, y - 5.6), (x + 2.2, y - 5.6), (x + 1.0, y - 7.4), (x + 1.6, y - 8.8), (x - 1.6, y - 8.8), (x - 1.0, y - 7.4)]), fill=B.ramp(BRIGHT_IRON, 0.05))
+    d.polygon(sc([(x - 3.4, y - 10.6), (x + 2.8, y - 10.6), (x + 5.2, y - 10.0), (x + 2.6, y - 8.4), (x - 3.0, y - 8.4)]), fill=B.ramp(BRIGHT_IRON, 0.3))
+    d.line(sc([(x - 3.4, y - 10.4), (x + 2.8, y - 10.4), (x + 4.8, y - 10.0)]), fill=B.ramp(BRIGHT_IRON, 1.0), width=width(0.8))
+
+
+def smithy_inside(d, rnd, wood):
+    """The smith's workplace: the quench tub and the anvil, seen past the keeper
+    through the side, and the forge."""
+    x, y = gp(8.6, 24.0)
+    barrel(d, x, y, wood)
+    d.ellipse(((x - 2.4) * P.S, (y - 7.8) * P.S, (x + 2.4) * P.S, (y - 6.2) * P.S), fill=B.ramp(STONEWARE, 0.75))
+    x, y = gp(17.5, 19.0)
+    anvil(d, x, y)
+    forge(d, rnd)
+
+
+def smithy_goods(d):
+    """The smith's wares on the side counter: a keg of nails, a skillet stood on
+    edge, horseshoes, a hammer. The long counter's far end is kept low, under
+    the forge's fire: a hammer and a shoe."""
+    x, y = gp(UW - 0.6, 3.0, COUNTER)
+    d.rectangle(((x - 1.9) * P.S, (y - 3.8) * P.S, (x + 1.9) * P.S, y * P.S), fill=B.ramp(F.WOOD, 0.5))
+    d.ellipse(((x - 1.9) * P.S, (y - 4.8) * P.S, (x + 1.9) * P.S, (y - 2.9) * P.S), fill=B.ramp(BRIGHT_IRON, 0.6))
+    for dx in (-0.9, 0.2, 1.1):
+        d.line(sc([(x + dx, y - 3.6), (x + dx + 0.5, y - 4.9)]), fill=B.ramp(BRIGHT_IRON, 1.0), width=width(0.4))
+    x, y = gp(UW - 0.6, 7.0, COUNTER)
+    d.ellipse(((x - 2.1) * P.S, (y - 4.2) * P.S, (x + 2.1) * P.S, y * P.S), fill=B.ramp(BRIGHT_IRON, 0.1))
+    d.ellipse(((x - 1.5) * P.S, (y - 3.6) * P.S, (x + 1.5) * P.S, (y - 0.6) * P.S), fill=B.ramp(BRIGHT_IRON, 0.4))
+    d.line(sc([(x + 1.2, y - 3.4), (x + 3.0, y - 6.6)]), fill=B.ramp(BRIGHT_IRON, 0.2), width=width(0.8))
+    x, y = gp(UW - 0.6, 11.6, COUNTER)
+    for k in range(2):
+        horseshoe(d, x - 0.8 + 1.8 * k, y - 3.6 + 0.4 * k, 1.4, 0.95 - 0.2 * k)
+    for u, v in ((2.6, 0.2), (6.4, 0.2)):
+        x, y = gp(u, v, COUNTER)
+        if u < 5:
+            d.line(sc([(x - 1.6, y - 0.4), (x + 2.2, y + 1.4)]), fill=B.ramp(F.WOOD, 0.85), width=width(0.7))
+            d.rectangle(((x - 2.4) * P.S, (y - 1.4) * P.S, (x - 0.8) * P.S, (y + 0.6) * P.S), fill=B.ramp(BRIGHT_IRON, 0.5))
+        else:
+            horseshoe(d, x, y - 1.2, 1.2, 0.9)
+
+
+def smithy_hangings(d):
+    """Horseshoes hung under the eave over the side counter."""
+    for v, drop in ((4.6, 1.0), (8.2, 2.2), (11.8, 1.0)):
+        x, y = gp(UW - 0.6, v, H - 1.0)
+        d.line(sc([(x, y), (x, y + drop)]), fill=B.ramp(ONION, 0.35), width=width(0.4))
+        horseshoe(d, x, y + drop, 1.6, 0.9)
+
+
 # ---------------------------------------------------------------- the front
 
-def outside(d, sd, kind, wood):
+def outside(d, sd, kind, wood, trade=""):
     """What stands outside the far end, each booth its own: a barrel; a crate with
-    a sack on it; a big redware crock with a broom leaning by it."""
+    a sack on it; a big redware crock with a broom leaning by it; at a smithy, a
+    cartwheel waiting for its iron tyre."""
     x, y = gp(-4.6, -1.6)
     sd.ellipse(((x - 2) * P.S, (y - 1) * P.S, (x + 6) * P.S, (y + 2) * P.S), fill=255)
-    if kind == "wood":
+    if trade == "smithy":
+        cx, cy, rx, ry = x + 0.6, y - 5.0, 4.2, 5.0
+        for dx, tone in ((0.9, 0.0), (0.0, 0.55)):
+            d.ellipse(((cx + dx - rx) * P.S, (cy - ry) * P.S, (cx + dx + rx) * P.S, (cy + ry) * P.S), outline=B.ramp(BREAD, tone), width=width(1.5))
+        for k in range(6):
+            w = math.pi * k / 3 + 0.25
+            d.line(sc([(cx, cy), (cx + (rx - 0.8) * math.cos(w), cy + (ry - 0.8) * math.sin(w))]), fill=B.ramp(BREAD, 0.4), width=width(0.9))
+        d.ellipse(((cx - 1.3) * P.S, (cy - 1.4) * P.S, (cx + 1.3) * P.S, (cy + 1.4) * P.S), fill=B.ramp(BREAD, 0.3))
+    elif kind == "wood":
         barrel(d, x, y, wood)
     elif kind == "tiled":
         d.polygon(sc([(x - 3.0, y - 4.6), (x + 2.9, y - 4.9), (x + 3.0, y), (x - 2.9, y + 0.2)]), fill=B.ramp(wood, 0.5))
@@ -602,7 +775,7 @@ def brace(d, a, b, wood, tone):
     d.line(sc([(a[0] - 0.2, a[1] - 0.35), (b[0] - 0.2, b[1] - 0.35)]), fill=B.ramp(wood, tone + 0.1), width=width(0.7))
 
 
-def front(kind, closed, rnd, d, sd, cond=SOUND):
+def front(kind, closed, rnd, d, sd, cond=SOUND, trade=""):
     """What stands in front of the keeper: the left, near and middle posts,
     the counters (boards up to COUNTER) with their wear, goods heaped at both
     ends clear of the keeper and a cloth under them, bundles hung under the
@@ -611,7 +784,7 @@ def front(kind, closed, rnd, d, sd, cond=SOUND):
     boarded half is the back picture's: left empty here."""
     wood = WOODS[kind]
     face = SPANISH if kind == "fancy" else wood
-    outside(d, sd, kind, wood)
+    outside(d, sd, kind, wood, trade)
     post(d, 0, 0, wood, 0.55, lean=-0.5 if cond == BAD else 0.3, cond=cond)
     boards(d, gp(0, 0), gp(UW, 0), 0, COUNTER, face, 0.6, 9, rnd, cond=cond)
     boards(d, gp(UW, 0), gp(UW, SIDE), 0, COUNTER, face, 0.36, 6, rnd, cond=cond)
@@ -633,7 +806,10 @@ def front(kind, closed, rnd, d, sd, cond=SOUND):
     counter_top(d, "left", wood, cond)
     counter_top(d, "right", wood, cond)
     if not closed:
-        counter_goods(d, random.Random(KINDS[kind] + 83), kind)
+        if trade == "smithy":
+            smithy_goods(d)
+        else:
+            counter_goods(d, random.Random(KINDS[kind] + 83), kind)
     post(d, UW, SIDE, wood, 0.48, lean=0.4, cond=cond)
     post(d, UW, 0, wood, 0.58, lean=0.5, cond=cond)
     if not closed:
@@ -642,8 +818,13 @@ def front(kind, closed, rnd, d, sd, cond=SOUND):
         brace(d, (x + 1.2, y), gp(5.6, 0, H - 1.2), wood, 0.5)
         x, y = gp(UW, 0, H - 9.0)
         brace(d, (x + 1.4, y), gp(UW, 6.0, H - 1.2), wood, 0.36)
-        front_hangings(d, random.Random(KINDS[kind] + 84), kind)
+        if trade == "smithy":
+            smithy_hangings(d)
+        else:
+            front_hangings(d, random.Random(KINDS[kind] + 84), kind)
     roof(d, kind, random.Random(KINDS[kind] + 60), cond)
+    if trade == "smithy":
+        chimney(d, kind, random.Random(KINDS[kind] + 86))
 
 
 def shutter(d, a, b, wood, tone, rnd, cond=SOUND):
@@ -736,7 +917,7 @@ def canvas():
     return lay, ImageDraw.Draw(lay), shade, ImageDraw.Draw(shade)
 
 
-def paint(kind, layer, seed, cond=SOUND, angle=0):
+def paint(kind, layer, seed, cond=SOUND, angle=0, trade=""):
     """One frame, by its LAYERS name and the booth's condition. The back pictures carry the booth's
     ground shadow: in the front one it would fall over the side wall. `angle` is
     how far open the side door stands in them."""
@@ -744,8 +925,8 @@ def paint(kind, layer, seed, cond=SOUND, angle=0):
     if layer in ("front", "closed"):
         # One seed for both, so nothing but the shutters and goods changes
         # when a stall opens or closes.
-        front(kind, layer == "closed", random.Random(KINDS[kind]), d, sd, cond)
-        return F.shrink_shaded(lay, shade, palette(kind, layer))
+        front(kind, layer == "closed", random.Random(KINDS[kind]), d, sd, cond, trade)
+        return F.shrink_shaded(lay, shade, palette(kind, layer, trade))
     # The side wall is snapped on its own, so its boards and door are the same
     # pixels open and closed (the inside's palette has the earth floor too).
     ground_shadow(sd)
@@ -753,8 +934,8 @@ def paint(kind, layer, seed, cond=SOUND, angle=0):
     side_wall(kind, random.Random(KINDS[kind] + 50), wd, cond, angle, layer == "inside")
     if layer == "closed-side":
         return F.shrink_shaded(wall, shade, palette(kind, layer))
-    inside(kind, random.Random(seed), d, cond)
-    out = F.shrink_shaded(lay, shade, palette(kind, layer))
+    inside(kind, random.Random(seed), d, cond, trade)
+    out = F.shrink_shaded(lay, shade, palette(kind, layer, trade))
     out.alpha_composite(F.shrink_shaded(wall, wall_shade, palette(kind, "closed-side")))
     return out
 
@@ -769,10 +950,10 @@ KINDS = {"wood": 701, "tiled": 711, "fancy": 721}
 LAYERS = ("front", "closed", "inside", "closed-side")
 
 
-def build_sheet(kind):
+def build_sheet(kind, trade=""):
     """LAYERS across, the booth's condition down (SOUND, WORN, BAD). The state
     rects in the database point at the first row."""
-    rows = [[paint(kind, layer, KINDS[kind] + 3 * i, cond) for i, layer in enumerate(LAYERS)] for cond in (SOUND, WORN, BAD)]
+    rows = [[paint(kind, layer, KINDS[kind] + 3 * i, cond, trade=trade) for i, layer in enumerate(LAYERS)] for cond in (SOUND, WORN, BAD)]
     fw, fh = rows[0][0].size
     sheet = Image.new("RGBA", (fw * len(LAYERS), fh * len(rows)), (0, 0, 0, 0))
     for j, frames in enumerate(rows):
@@ -788,20 +969,20 @@ DOOR_BOX = (56, 42, 72, 90)
 
 
 @functools.lru_cache(maxsize=None)
-def door_frames(kind, cond):
+def door_frames(kind, cond, trade=""):
     """DOOR_ANGLES with the booth open, then with it shut: (frame, back) each,
     `back` the whole back picture the frame is cut from."""
     out = []
     for layer in ("inside", "closed-side"):
         for angle in DOOR_ANGLES:
-            back = paint(kind, layer, KINDS[kind] + 3 * LAYERS.index(layer), cond, angle)
+            back = paint(kind, layer, KINDS[kind] + 3 * LAYERS.index(layer), cond, angle, trade)
             out.append((back.crop(tuple(v * 2 for v in DOOR_BOX)), back))
     return out
 
 
-def build_door_sheet(kind):
+def build_door_sheet(kind, trade=""):
     """door_frames across, the booth's condition down, as build_sheet."""
-    rows = [[f for f, _ in door_frames(kind, cond)] for cond in (SOUND, WORN, BAD)]
+    rows = [[f for f, _ in door_frames(kind, cond, trade)] for cond in (SOUND, WORN, BAD)]
     fw, fh = rows[0][0].size
     sheet = Image.new("RGBA", (fw * len(rows[0]), fh * len(rows)), (0, 0, 0, 0))
     for j, frames in enumerate(rows):
@@ -810,8 +991,13 @@ def build_door_sheet(kind):
     return sheet
 
 
-SHEETS = {"stall-" + k: (lambda k=k: build_sheet(k)) for k in KINDS}
-DOOR_SHEETS = {"stall-door-" + k: (lambda k=k: build_door_sheet(k)) for k in KINDS}
+# A stall is dressed as a market's, or for a trade of its own: the client takes
+# stall-<kind>-<trade>.png for a placed stall tagged with the trade
+# (Catalog.placed_look), as its close-up does.
+TRADES = ("", "smithy")
+LOOKS = {"-".join(filter(None, (k, t))): (k, t) for k in KINDS for t in TRADES}
+SHEETS = {"stall-" + n: (lambda look=look: build_sheet(*look)) for n, look in LOOKS.items()}
+DOOR_SHEETS = {"stall-door-" + n: (lambda look=look: build_door_sheet(*look)) for n, look in LOOKS.items()}
 
 # The keeper's window, in pack px of the frame: what shows of the keeper
 # standing on the stand tile (feet at KEEPER_FEET), from the top of the head
@@ -874,16 +1060,16 @@ def check(out_dir):
             print("%s: the saved sheet differs from a fresh paint (rerun stalls.py)" % name)
             ok = False
     box = tuple(v * 2 for v in DOOR_BOX)
-    for kind in KINDS:
+    for name, (kind, trade) in LOOKS.items():
         for cond in (SOUND, WORN, BAD):
-            for k, (_frame, back) in enumerate(door_frames(kind, cond)):
+            for k, (_frame, back) in enumerate(door_frames(kind, cond, trade)):
                 layer = ("inside", "closed-side")[k // len(DOOR_ANGLES)]
-                shut = paint(kind, layer, KINDS[kind] + 3 * LAYERS.index(layer), cond)
+                shut = paint(kind, layer, KINDS[kind] + 3 * LAYERS.index(layer), cond, trade=trade)
                 back = back.copy()
                 for img in (back, shut):
                     img.paste((0, 0, 0, 0), box)
                 if back.tobytes() != shut.tobytes():
-                    print("%s: its open door changes the %s picture outside DOOR_BOX" % (kind, layer))
+                    print("%s: its open door changes the %s picture outside DOOR_BOX" % (name, layer))
                     ok = False
     return ok
 
