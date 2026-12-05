@@ -281,9 +281,10 @@ func main() {
 	// goroutine starts. A conversation is transient state — a standing huddle
 	// "resuming" hours later across a restart is meaningless, and reloading them
 	// is what let a structure's huddle live for days. Durable scenes are kept.
+	// The people of each indoor one start a new, empty huddle (LLM-1200).
 	// Safe to mutate directly here: World.Run hasn't started, so the world is
 	// single-threaded in this boot window.
-	sim.ClearConversationalHuddlesOnBoot(world)
+	sim.ReformHuddlesOnBoot(world, time.Now().UTC())
 
 	// Install the durable terminal-order sink. Without it, finalizeOrderTerminal
 	// runs its legacy no-prune path: terminal Orders are never written through to
