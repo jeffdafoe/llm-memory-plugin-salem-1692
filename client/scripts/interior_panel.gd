@@ -723,6 +723,7 @@ func _process(delta: float) -> void:
         _eat()
         _turn_fiddler(delta)
         _chores(delta)
+        _dance()
     if is_stall():
         _wares_left -= delta
         if _wares_left <= 0.0:
@@ -3165,6 +3166,49 @@ func _meal_motion(holder: Node2D, spr: AnimatedSprite2D, id: String, dish: Node2
         return ""
     var anim := "%s_%s" % [spot.get("facing", "east"), motion]
     return anim if spr.sprite_frames.has_animation(anim) else ""
+
+
+## Whoever stands on the dance floor while the fiddle plays here dances; anyone
+## else who was dancing stands still (LLM-1217). Their places face each other, so
+## the couple's middle is ahead of them.
+func _dance() -> void:
+    var music := world != null and str(world.music_at) == structure_id and structure_id != ""
+    for holder in _people.get_children():
+        var spot: Dictionary = _spot_of.get(str(holder.name), {})
+        var use = spot.get("use", [])
+        var busy := holder.has_meta("walking") or holder.has_meta("entering") or holder.has_meta("leaving")                 or holder.has_meta("eating") or holder.has_meta("piece")
+        if not music or busy or not (use is Array and (use as Array).has("dance")):
+            if holder.has_meta("dancing"):
+                _stop_dancing(holder, spot)
+            continue
+        var spr := holder.get_child(0) as AnimatedSprite2D
+        if spr == null or spr.sprite_frames == null:
+            continue
+        if not holder.has_meta("dancing"):
+            holder.set_meta("dancing", spr.position.y)
+        var west := str(spot.get("facing", "east")) == "east"
+        var middle: Vector2 = (holder.get_meta("home") as Vector2) + Vector2(Dance.PLACE if west else -Dance.PLACE, 0)
+        # Each couple is at its own point in the dance.
+        var step := Dance.step(Time.get_unix_time_from_system() + middle.x, west)
+        holder.position = middle + step["at"]
+        spr.position.y = float(holder.get_meta("dancing")) - float(step["hop"])
+        var anim := str(step["facing"]) + "_walk"
+        if spr.sprite_frames.has_animation(anim) and (spr.animation != anim or not spr.is_playing()):
+            spr.play(anim, Dance.WALK_SPEED)
+
+
+## The hop ends at once. What they do next has its own place and pose: a walk starts
+## from where they danced, a meal is eaten at their place.
+func _stop_dancing(holder: Node2D, spot: Dictionary) -> void:
+    var spr := holder.get_child(0) as AnimatedSprite2D
+    if spr != null:
+        spr.position.y = float(holder.get_meta("dancing"))
+    holder.remove_meta("dancing")
+    if holder.has_meta("walking") or holder.has_meta("entering") or holder.has_meta("leaving"):
+        return
+    holder.position = holder.get_meta("home")
+    if spr != null and not holder.has_meta("eating"):
+        _pose(spr, str(spot.get("facing", "south")), str(spot.get("pose", "stand")))
 
 
 ## Whether `spot` is a place to stand at the bar (LLM-781).

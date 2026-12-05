@@ -1605,6 +1605,7 @@ func buildSurroundings(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnap
 		LocalMinuteOfDay:  snap.LocalMinuteOfDay,
 		OnRound:           actorOnRound(a),
 		PlayingFiddle:     snap.Music.ActorID != "" && snap.Music.ActorID == actorID,
+		Dancing:           a.Dancing,
 	}
 	// The village month, so a winter storm reads as snow (LLM-850), with the
 	// operator month override applied (LLM-889). A snapshot with no village
@@ -1732,6 +1733,7 @@ func resolveCoPresentMember(snap *sim.Snapshot, subjectID sim.ActorID, subj *sim
 	if peer := snap.Actors[memberID]; peer != nil {
 		m.DisplayName = peer.DisplayName
 		m.Role = peer.Role
+		m.Dancing = peer.Dancing
 		m.SolicitTie = laborTieFor(subj, peer)
 		// LLM-547: what the subject's own history with this member says. Attached
 		// HERE, in the one builder both the huddle roster and the co-presence line

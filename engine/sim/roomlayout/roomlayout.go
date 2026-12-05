@@ -92,6 +92,10 @@ const UseDrink = "drink"
 // else is put there.
 const UseFiddle = "fiddle"
 
+// UseDance: a place on the dance floor (LLM-1217), two beside each other for a
+// couple. Nobody else is put there.
+const UseDance = "dance"
+
 // UseSleep: a bed (LLM-782). It stands on a bed square ('b' on the grid),
 // which nobody walks on; only someone asleep in the room is put there.
 const UseSleep = "sleep"
@@ -102,6 +106,28 @@ const PoseSleep = "sleep"
 // UseRise: where someone getting out of the room's bed stands (LLM-801) — by
 // the bed, not at the door they would otherwise be put at.
 const UseRise = "rise"
+
+// setAside reports whether the station is kept for the fiddler or the dancers.
+func (st *Station) setAside() bool {
+	return st.has(UseFiddle) || st.has(UseDance)
+}
+
+// SetAside reports whether s is the stage or on the dance floor: nobody is put
+// there or drifts there.
+func (l *Layout) SetAside(s Square) bool {
+	return slices.ContainsFunc(l.Stations, func(st Station) bool { return st.Square == s && st.setAside() })
+}
+
+// Places is the squares of every station whose Use names `use`, in plan order.
+func (l *Layout) Places(use string) []Square {
+	var out []Square
+	for _, st := range l.Stations {
+		if st.has(use) {
+			out = append(out, st.Square)
+		}
+	}
+	return out
+}
 
 // has reports whether the station's Use names use.
 func (st *Station) has(use string) bool {
@@ -371,7 +397,8 @@ const (
 // A station where the keeper works (the hearth they stoke) is taken only when
 // every other station is full, so guests sit or stand at the bar
 // before they stand in the middle of the room (LLM-781). Guests are never put
-// on the stage, the door, the keeper's place or the keeper's way in.
+// on the stage, the dance floor, the door, the keeper's place or the keeper's way
+// in.
 func (l *Layout) Place(role Role, id string, taken map[Square]bool) (Square, bool) {
 	switch role {
 	case RoleKeeper:
@@ -390,7 +417,7 @@ func (l *Layout) Place(role Role, id string, taken map[Square]bool) (Square, boo
 		for _, work := range []bool{false, true} {
 			for i := 0; i < n; i++ {
 				st := &l.Stations[(start+i)%n]
-				if st.has(UseSleep) || st.has(UseFiddle) {
+				if st.has(UseSleep) || st.setAside() {
 					continue
 				}
 				if st.has(UseStoke) == work && !taken[st.Square] {

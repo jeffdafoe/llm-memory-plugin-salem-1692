@@ -102,6 +102,7 @@ const TESTS := [
     "_test_tavern_serves_stew_at_the_bar",
     "_test_tavern_drink_at_the_bar",
     "_test_tavern_eating",
+    "_test_tavern_dancing",
     "_test_seats_at_their_stations",
     "_test_back_to_us_at_the_long_table",
     "_test_tavern_pack_guest_drinks_from_the_bar",
@@ -334,8 +335,9 @@ func _deal_square(id: String, c: Node2D, sid: String) -> void:
         reserved[InteriorRooms.square_of(plan["keeper_door"]["square"])] = true
     for st in plan["stations"]:
         reserved[InteriorRooms.square_of(st["square"])] = true
-        # A bed is a sleeper's alone (LLM-782), the stage the fiddler's (LLM-1213).
-        if not (st.get("use", []) as Array).has("sleep") and not (st.get("use", []) as Array).has("fiddle"):
+        # A bed is a sleeper's alone (LLM-782), the stage the fiddler's (LLM-1213),
+        # the dance floor the dancers' (LLM-1217).
+        if not (st.get("use", []) as Array).any(func(u): return u in ["sleep", "fiddle", "dance"]):
             first.append(st["square"])
     for y in plan["grid"].size():
         var row: String = plan["grid"][y]
@@ -348,7 +350,8 @@ func _deal_square(id: String, c: Node2D, sid: String) -> void:
             return
 
 
-## How many guests room `sid` holds: its stations but the stage, and the plain
+## How many guests room `sid` holds: its stations but the stage and the dance
+## floor, and the plain
 ## floor (_deal_square).
 func _guest_places(sid: String) -> int:
     var plan: Dictionary = _catalog().rooms[sid]
@@ -361,7 +364,7 @@ func _guest_places(sid: String) -> int:
         if at is Dictionary:
             places.erase(InteriorRooms.square_of(at["square"]))
     for st in plan["stations"]:
-        if (st.get("use", []) as Array).has("fiddle"):
+        if (st.get("use", []) as Array).any(func(u): return u in ["fiddle", "dance"]):
             places.erase(InteriorRooms.square_of(st["square"]))
     return places.size()
 
@@ -4407,6 +4410,46 @@ func _test_tavern_drink_at_the_bar() -> void:
     var empty := StallScenes.cell_rect(2 * StallScenes.goods_index("ale_empty"))
     _check("done: they stand, facing the bar", _anim(guest), &"east_idle")
     _check("the empty on the bar for the keeper", [good.visible, good.has_meta("clearing"), (good.get_child(0).texture as AtlasTexture).region], [true, true, empty])
+    _panel.close()
+    _done()
+
+
+## LLM-1217: whoever stands on the dance floor dances while the fiddle plays there,
+## and stands at their place again when it stops.
+func _test_tavern_dancing() -> void:
+    var place := -1
+    for i in _catalog().rooms[_sid]["stations"].size():
+        if str(_catalog().rooms[_sid]["stations"][i]["id"]) == "dance_1":
+            place = i
+    _tavern_with_guest(place, true, _salem())
+    var guest: Node2D = _panel._holder("guest")
+    var home: Vector2 = guest.position
+    _world.music_at = ""
+    _panel._dance()
+    _check("silence: they stand", [_anim(guest), guest.position], [&"east_idle", home])
+    _world.music_at = _sid
+    _panel._dance()
+    _check("the fiddle plays: they step", str(_anim(guest)).ends_with("_walk"), true)
+    # A walk off the floor goes on from where they danced.
+    var spr: AnimatedSprite2D = guest.get_child(0)
+    var feet: float = guest.get_meta("dancing")
+    guest.position = home + Vector2(3, 0)
+    spr.position.y = feet - 2.0
+    guest.set_meta("walking", create_tween())
+    _panel._dance()
+    _check("a walk off the floor: no hop, and no jump back", [spr.position.y, guest.position], [feet, home + Vector2(3, 0)])
+    (guest.get_meta("walking") as Tween).kill()
+    guest.remove_meta("walking")
+    _panel._dance()
+    _world.music_at = ""
+    _panel._dance()
+    _check("it stops: they stand at their place", [_anim(guest), guest.position], [&"east_idle", home])
+    # A couple starts a step either side of their middle, and each turns to face
+    # the other.
+    var left: Dictionary = Dance.step(0.0, true)
+    var right: Dictionary = Dance.step(0.0, false)
+    _check("a couple, facing each other", [left["at"], left["facing"], right["at"], right["facing"]],
+        [Vector2(-Dance.HALF, 0), "east", Vector2(Dance.HALF, 0), "west"])
     _panel.close()
     _done()
 

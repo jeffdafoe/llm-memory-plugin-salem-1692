@@ -2062,6 +2062,9 @@ type ActorSnapshot struct {
 	// (tavern_party.go, LLM-1214). A per-publish projection, like the one above.
 	PartyAt StructureID
 
+	// Dancing: on the dance floor while the fiddle plays (dance.go, LLM-1217).
+	Dancing bool
+
 	// ColocatedAudienceIDs are the conversational actors an UNHUDDLED actor would
 	// reach if it spoke from its current position — the non-mutating read mirror
 	// of the audience the speak path assembles (EnsureColocatedHuddle forms/joins

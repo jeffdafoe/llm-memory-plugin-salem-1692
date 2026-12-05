@@ -41,12 +41,12 @@ func TestPlaceKeeperPCAndGuests(t *testing.T) {
 	for _, st := range l.Stations {
 		stations[st.Square] = true
 	}
-	// Guests fill the stations first — each its own, but for the stage — then
-	// plain floor.
-	stage := l.StationFor(UseFiddle).Square
-	for i := 0; i < len(l.Stations)-1; i++ {
+	// Guests fill the stations first — each its own, but for the stage and the
+	// dance floor — then plain floor.
+	kept := 1 + len(l.Places(UseDance))
+	for i := 0; i < len(l.Stations)-kept; i++ {
 		s, ok := l.Place(RoleGuest, "guest"+string(rune('a'+i)), taken)
-		if !ok || !stations[s] || taken[s] || s == stage {
+		if !ok || !stations[s] || taken[s] || l.SetAside(s) {
 			t.Fatalf("guest %d placed at %v %v: want a free station", i, s, ok)
 		}
 		taken[s] = true
@@ -55,13 +55,13 @@ func TestPlaceKeeperPCAndGuests(t *testing.T) {
 	if !ok || stations[floor] || floor == l.Door.Square || floor == l.Keeper.Square || !l.Open(floor) {
 		t.Fatalf("with the stations full a guest went to %v %v: want plain open floor", floor, ok)
 	}
-	// A guest is never put on the stage, the door or the keeper's place, even free.
+	// A guest is never put on the stage, the dance floor, the door or the keeper's place, even free.
 	for {
 		s, ok := l.Place(RoleGuest, "crowd", taken)
 		if !ok {
 			break
 		}
-		if s == l.Door.Square || s == l.Keeper.Square || s == stage {
+		if s == l.Door.Square || s == l.Keeper.Square || l.SetAside(s) {
 			t.Fatalf("a guest was put on %v", s)
 		}
 		taken[s] = true
@@ -116,7 +116,7 @@ func TestPlaceGuestsSeatsAndBarBeforeTheHearth(t *testing.T) {
 		}
 	}
 	taken := map[Square]bool{}
-	for i := 0; i < len(l.Stations)-2; i++ { // all but the hearth and the stage
+	for i := 0; i < len(l.Stations)-2-len(l.Places(UseDance)); i++ { // all but the hearth, the stage and the dance floor
 		s, ok := l.Place(RoleGuest, "g"+string(rune('a'+i)), taken)
 		if !ok || s == hearth.Square {
 			t.Fatalf("guest %d went to %v %v before the other stations were full", i, s, ok)
