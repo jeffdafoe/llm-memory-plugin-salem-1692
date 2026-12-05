@@ -913,6 +913,12 @@ type Actor struct {
 	// the structure's common room, else the room's name ("hall", "bedroom_2").
 	// Set with RoomSquare, so a square never outlives a change of room.
 	RoomSquareRoom string
+	// RoomChore is the work they are seen at in the room (LLM-1208,
+	// room_chore.go): a chore's id in the room's plan, or "" for none.
+	// RoomChoreUntil is when they go on to the next thing. Memory only.
+	RoomChore      string
+	RoomChoreUntil time.Time
+
 	// RoomDriftAt: when an idle guest next drifts a step or three in the room
 	// (room_walk.go); zero until the drift sweep first sees them inside. Memory
 	// only, cleared on every inside change.
@@ -1917,6 +1923,8 @@ type ActorSnapshot struct {
 	CurrentHuddleID HuddleID
 	// RoomSquare: LLM-768; see Actor.RoomSquare.
 	RoomSquare *roomlayout.Square
+	// RoomChore: LLM-1208; see Actor.RoomChore.
+	RoomChore string
 	// Room names the room of the structure the actor is in, for the room
 	// window (LLM-801): "" for the common room (or none), else its name — "hall",
 	// "bedroom_2", "keeper_quarters".

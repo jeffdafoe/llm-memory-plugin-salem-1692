@@ -31,7 +31,15 @@ const (
 // ends included (just their square when already there). Nil when they are not
 // awake in a room with a plan, are on their way out (MoveIntent), someone else
 // holds `to`, or there is no way.
+//
+// Whatever they walk to, they leave the work they were at.
 func walkInRoom(w *World, a *Actor, to roomlayout.Square) []roomlayout.Square {
+	return walkToWork(w, a, to, "")
+}
+
+// walkToWork is walkInRoom to a chore (LLM-1208): `chore` is the work they are
+// at once there, "" for none.
+func walkToWork(w *World, a *Actor, to roomlayout.Square, chore string) []roomlayout.Square {
 	layout := actorRoomPlan(w, a)
 	if layout == nil || a.InsideStructureID == "" || a.State == StateSleeping || a.MoveIntent != nil {
 		return nil
@@ -55,11 +63,12 @@ func walkInRoom(w *World, a *Actor, to roomlayout.Square) []roomlayout.Square {
 	if path == nil {
 		return nil
 	}
-	if a.RoomSquare == nil || *a.RoomSquare != to {
+	if a.RoomSquare == nil || *a.RoomSquare != to || a.RoomChore != chore {
 		sq := to
 		a.RoomSquare = &sq
+		a.RoomChore = chore
 		a.RoomSquareRoom = actorPlanRoom(w, a)
-		w.emit(&ActorRoomSquareChanged{ActorID: a.ID, StructureID: a.InsideStructureID, Room: a.RoomSquareRoom, Square: copyRoomSquare(&sq), Path: path})
+		w.emit(&ActorRoomSquareChanged{ActorID: a.ID, StructureID: a.InsideStructureID, Room: a.RoomSquareRoom, Square: copyRoomSquare(&sq), Path: path, Chore: chore})
 	}
 	return path
 }
@@ -210,7 +219,7 @@ func DriftInRooms(now time.Time, rng *rand.Rand) Command {
 }
 
 func roomDriftIdle(a *Actor, sid StructureID) bool {
-	if a.Kind == KindPC || a.State == StateSleeping || a.RoomSquare == nil || a.MoveIntent != nil ||
+	if a.Kind == KindPC || a.State == StateSleeping || a.RoomSquare == nil || a.MoveIntent != nil || a.RoomChore != "" ||
 		a.SourceActivity != nil || roomRole(a, sid) == roomlayout.RoleKeeper {
 		return false
 	}

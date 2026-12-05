@@ -136,6 +136,9 @@ const BUSTLE_MAX := 6.0
 const BUSTLE_REACH := 34.0
 const BUSTLE_SPEED := 16.0
 const SPEAK_HOLD := 4.0
+## How long someone at work in a room stands for the player's words (LLM-1208):
+## longer than an answer takes to come.
+const TALK_HOLD := 20.0
 ## A hand working beside the keeper (LLM-759) stays put and turns between the
 ## goods and the customers every BUSTLE_MIN..BUSTLE_MAX seconds; the keeper's
 ## bustle keeps HAND_CLEAR art px from a hand's spot.
@@ -340,6 +343,8 @@ var _http_wares: HTTPRequest = null
 ## who is here is someone coming or going.
 var _entrances := false
 var _bustle_left := 0.0
+## Who is standing to talk instead of working: id -> seconds left (_chores).
+var _talk_hold := {}
 ## A mender who spoke stops the work this many seconds more (id -> seconds).
 ## Kept here, not on the holder, so a redraw does not cut it short.
 var _mend_hold: Dictionary = {}
@@ -565,6 +570,7 @@ func open(sid: String, in_room := "") -> void:
     _handoffs = []
     _handoff_now = {}
     _mend_hold = {}
+    _talk_hold = {}
     _sheet_retries = 0
     _sheet_retry_left = SHEET_RETRY_SECONDS
     if sid != structure_id or in_room != room_name:
@@ -708,6 +714,7 @@ func _process(delta: float) -> void:
     if not is_stall():
         _carry_follow()
         _eat()
+        _chores(delta)
     if is_stall():
         _wares_left -= delta
         if _wares_left <= 0.0:
@@ -812,7 +819,10 @@ func occupants() -> Dictionary:
     var more := 0
     for id in order:
         var c: Node2D = world.placed_npcs[id]
-        var spot := InteriorRooms.spot_at(room, InteriorRooms.square_of(c.get_meta("room_square") if c.has_meta("room_square") else null))
+        var square := InteriorRooms.square_of(c.get_meta("room_square") if c.has_meta("room_square") else null)
+        var spot := InteriorRooms.chore_spot(room, str(c.get_meta("room_chore")), square) if c.has_meta("room_chore") else {}
+        if spot.is_empty():
+            spot = InteriorRooms.spot_at(room, square)
         if spot.is_empty():
             more += 1
             continue
@@ -976,6 +986,8 @@ func _draw_people(cast: Dictionary) -> void:
         if stays and not is_stall() and not bool(was[id]["entering"]):
             if walk != int(was[id]["walk"]) and c.has_meta("room_path"):
                 room_route = InteriorRooms.route(room, c.get_meta("room_path"))
+                if not room_route.is_empty():
+                    room_route[-1] = home     # at work, not where the square's own spot is
             elif was[id]["route_left"] is Array and not was[id]["route_left"].is_empty() \
                     and (was[id]["route_left"].back() as Vector2).distance_to(home) <= 0.5:
                 room_route = was[id]["route_left"]
@@ -1372,13 +1384,13 @@ func _tending() -> Node2D:
 ## The one who makes a handoff: _tending(), except a room's keeper whom the
 ## engine has walked away from their place (to stoke the fire, LLM-768) —
 ## that walk is theirs, so a sale meanwhile goes as with nobody behind the
-## bar.
+## bar. One away at a chore (LLM-1208) leaves it to serve.
 func _serving_keeper() -> Node2D:
     var keeper := _tending()
     if keeper == null or is_stall() or world == null:
         return keeper
     var c: Node2D = world.placed_npcs.get(str(keeper.name), null)
-    if c != null and c.has_meta("room_square") \
+    if c != null and c.has_meta("room_square") and not c.has_meta("room_chore") \
             and InteriorRooms.square_of(c.get_meta("room_square")) != room.get("keeper", {}).get("square", Vector2i(-1, -1)):
         return null
     return keeper
@@ -1849,7 +1861,55 @@ func _on_npc_spoke(npc_id: String, _name: String, text: String, _kind: String, _
         _structure_id: String, _mentions: Array, _speaker_x: float, _speaker_y: float, _room_id: String,
         _addressee_id: String, _addressee_name: String, _mention_prices: Dictionary, _huddle_scoped: bool,
         _recipient_ids: Array) -> void:
+    _heed(npc_id)
     say(npc_id, text)
+
+
+## Who stops work for a line (LLM-1208): everyone for the player's, until there
+## has been time to answer; the speaker for their own, a moment — or as long
+## again when they are talking with the player.
+func _heed(speaker: String) -> void:
+    if speaker == pc_actor_id and pc_actor_id != "":
+        for entry in _hits:
+            if str(entry["id"]) != pc_actor_id:
+                _talk_hold[str(entry["id"])] = TALK_HOLD
+    elif _holder(speaker) != null:
+        _talk_hold[speaker] = TALK_HOLD if _talk_hold.has(speaker) else SPEAK_HOLD
+
+
+## Everyone seen at work in a room (LLM-1208) — their spot's `do` — works while
+## they stand there: not on the move, serving, mending, eating or talking.
+## Talking, they face the player.
+func _chores(delta: float) -> void:
+    for id in _talk_hold.keys():
+        _talk_hold[id] = float(_talk_hold[id]) - delta
+        if float(_talk_hold[id]) <= 0.0:
+            _talk_hold.erase(id)
+    for entry in _hits:
+        var holder: Node2D = entry["holder"]
+        if not is_instance_valid(holder):
+            continue
+        var id := str(entry["id"])
+        var spot: Dictionary = _spot_of.get(id, {})
+        var spr := _sprite_of(holder)
+        if spr == null or spr.sprite_frames == null or not spot.has("do"):
+            continue
+        # A walk, a sale, mending and a meal have motions of their own.
+        if holder.has_meta("walking") or holder.has_meta("entering") or holder.has_meta("leaving") \
+                or holder.has_meta("mend") or holder.has_meta("eating") or str(_handoff_now.get("keeper", "")) == id:
+            continue
+        var anim := "%s_%s" % [spot["facing"], spot["do"]]
+        # Side on, they reach over the table's end (_eat puts everyone back).
+        if str(spot["do"]) == "wipe" and str(spot["facing"]) != "south":
+            holder.z_index = 1
+        if _talk_hold.has(id) or not spr.sprite_frames.has_animation(anim):
+            var pc := _holder(pc_actor_id) if pc_actor_id != "" else null
+            var facing := str(spot["facing"])
+            if _talk_hold.has(id):
+                facing = str(world.facing_from_vec(pc.position - holder.position)) if pc != null else "south"
+            anim = facing + "_idle"
+        if spr.animation != anim and spr.sprite_frames.has_animation(anim):
+            spr.play(anim)
 
 
 ## The person under a stage-local point (the nearest one in front wins), or "".

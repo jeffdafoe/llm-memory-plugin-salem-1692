@@ -47,6 +47,13 @@
                 {"id": "desk", "kind": "stand", "square": [3, 6], "at": [48, 100], "facing": "north"},
                 {"id": "fire", "kind": "stand", "square": [7, 4], "at": [112, 70], "facing": "north", "use": ["stoke"]},
                 {"id": "stair_foot", "kind": "stand", "square": [0, 5], "at": [12, 80], "facing": "east", "leads": "hall", "tap": [0, 0, 44, 70]}
+            ],
+            "chores": [
+                {"id": "desk", "do": "wipe", "who": ["keeper"], "square": [2, 4], "facing": "south"},
+                {"id": "pot", "do": "stir", "who": ["keeper", "hand"], "square": [6, 4], "at": [103, 79], "facing": "west"},
+                {"id": "table", "do": "wipe", "who": ["hand"], "square": [4, 5], "at": [69, 95], "facing": "east"},
+                {"id": "sweep_desk", "do": "sweep", "who": ["hand"], "square": [3, 5], "facing": "west"},
+                {"id": "sweep_floor", "do": "sweep", "who": ["hand"], "square": [4, 5], "facing": "west"}
             ]
         },
         {

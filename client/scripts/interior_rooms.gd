@@ -368,7 +368,28 @@ static func with_layout(art: Dictionary, plan: Dictionary) -> Dictionary:
         spots.append(_spot(st))
     room["spots"] = spots
     room["grid"] = plan.get("grid", [])
+    room["chores"] = plan.get("chores", [])
     return room
+
+## Where someone at the work `chore` on `square` is drawn (LLM-1208): the spot
+## there with `do`, the motion of the work ("wipe", "stir", "sweep"). The plan's
+## chore says which way they face and may say where their feet go. {} for work
+## the plan does not have.
+static func chore_spot(room: Dictionary, chore: String, square: Vector2i) -> Dictionary:
+    var spot := spot_at(room, square).duplicate()
+    if spot.is_empty():
+        return {}
+    spot["pose"] = "stand"
+    for c in room.get("chores", []):
+        if str(c.get("id", "")) != chore:
+            continue
+        spot["do"] = str(c.get("do", ""))
+        spot["facing"] = str(c.get("facing", "south"))
+        if c.get("at", null) is Array:
+            spot["x"] = int(c["at"][0])
+            spot["y"] = int(c["at"][1])
+        return spot
+    return {}
 
 ## Where someone on `square` is drawn: the door, the keeper's place, the
 ## keeper's way in or a station on that square, else the square's own floor —

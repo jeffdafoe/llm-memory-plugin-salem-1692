@@ -96,6 +96,7 @@ const TESTS := [
     "_test_room_squares",
     "_test_room_walk",
     "_test_keeper_walks_to_the_hearth",
+    "_test_room_work",
     "_test_tap_on_furniture",
     "_test_tavern_bar_places",
     "_test_tavern_serves_stew_at_the_bar",
@@ -3889,6 +3890,52 @@ func _test_keeper_walks_to_the_hearth() -> void:
     k = _panel._people.get_node("keeper")
     _finish_walk(k)
     _check("back behind the bar", k.position, Vector2(_panel.room["keeper"]["x"], _panel.room["keeper"]["y"]))
+    _panel.close()
+    _done()
+
+
+## LLM-1208: someone the engine has at a chore works there, with the motion and
+## the way the plan gives; they stand for the player's words, and a sale calls a
+## keeper from it.
+func _test_room_work() -> void:
+    _clear_people()
+    var inn := "019d98af-ac9b-7833-8e03-5a7015bb5b0c"
+    var sprite := _salem()
+    _person("keeper", sprite, inn, {"work_structure_id": inn})
+    _person("hand", sprite, inn)
+    _person("pc", sprite, inn)
+    _world.placed_npcs["hand"].set_meta("room_square", [4, 4])
+    _panel.open(inn)
+    _world.apply_npc_room_square_change({"id": "hand", "structure_id": inn, "square": [6, 4], "path": [[4, 4], [5, 4], [6, 4]], "chore": "pot"})
+    _panel.refresh()
+    var hand: Node2D = _panel._holder("hand")
+    var spr: AnimatedSprite2D = _panel._sprite_of(hand)
+    _panel._chores(0.1)
+    _check("no work on the way there", String(spr.animation).ends_with("_stir"), false)
+    _finish_walk(hand)
+    _panel._chores(0.1)
+    _check("at the pot's side, stirring it", [hand.position, spr.animation], [Vector2(103, 79), &"west_stir"])
+
+    _panel._on_npc_spoke("pc", "", "How goes the work?", "pc", "", inn, [], 0.0, 0.0, "", "", "", {}, true, [])
+    _panel._chores(0.1)
+    _check("stands for the player's words", String(spr.animation).ends_with("_idle"), true)
+    _panel._chores(_panel.TALK_HOLD)
+    _check("and goes back to work", spr.animation, &"west_stir")
+
+    # A chore in place: no walk, the same square.
+    _world.apply_npc_room_square_change({"id": "keeper", "structure_id": inn, "square": [2, 4], "chore": "desk"})
+    _world.apply_npc_room_square_change({"id": "hand", "structure_id": inn, "square": [3, 5], "path": [[6, 4], [5, 4], [4, 4], [4, 5], [3, 5]], "chore": "sweep_desk"})
+    _panel.refresh()
+    _finish_walk(_panel._holder("hand"))
+    _panel._chores(0.1)
+    _check("the keeper wipes the desk", _panel._sprite_of(_panel._holder("keeper")).animation, &"south_wipe")
+    _check("the hand sweeps the floor", String(_panel._sprite_of(_panel._holder("hand")).animation).ends_with("_sweep"), true)
+    _check("a keeper at a chore still serves", _panel._serving_keeper() != null, true)
+
+    _world.apply_npc_room_square_change({"id": "hand", "structure_id": inn, "square": [3, 5]})
+    _panel.refresh()
+    _panel._chores(0.1)
+    _check("the work over, they stand", String(_panel._sprite_of(_panel._holder("hand")).animation).ends_with("_idle"), true)
     _panel.close()
     _done()
 

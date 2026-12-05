@@ -30,7 +30,7 @@ TOOL = {"Q": METAL[1], "P": METAL[2], "N": METAL[3], "M": METAL[4], "W": WOOD[1]
         "g": R.hexrgb("f0b040"), "8": R.hexrgb("c8602c")}                  # the last two, hot iron
 RAMPS = {"axe": {"tool_metal": 6, "tool_wood": 6}, "scythe": {"tool_metal": 6, "tool_wood": 6}, "hammer": {"tool_metal": 6, "tool_wood": 6},
          "mug": {"tool_metal": 6}, "spoon": {"tool_metal": 6}, "bread": {"tool_wood": 6}, "dipper": {"tool_metal": 6, "tool_wood": 6},
-         "crank": {"tool_metal": 6, "tool_wood": 6}}
+         "crank": {"tool_metal": 6, "tool_wood": 6}, "broom": {"tool_wood": 6}, "rag": {"tool_metal": 6}}
 # The engine names a sheet per figure for these even when they match
 # (farmer_wardrobe.go salemSharedLayers lists the layers it does not).
 PER_FIGURE = ("cloak_back", "hair_long")
