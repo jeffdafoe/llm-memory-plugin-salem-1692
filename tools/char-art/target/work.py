@@ -35,12 +35,13 @@ class Tool(str):
 
 
 # What each figure dict was drawn with, by id: {"head": (lean, drop), "hands":
-# [...], "tool": (x, y)}. frames.py reads it; the dicts must be kept alive.
+# [...], "tool": (x, y)}. frames.py reads it. It keeps each dict, so that a new one
+# never gets a dead one's id, and its hands with it.
 META = {}
 
 
 def meta(f):
-    return META.setdefault(id(f), {"head": (0, 0), "hands": [], "tool": None})
+    return META.setdefault(id(f), ({"head": (0, 0), "hands": [], "tool": None}, f))[0]
 
 
 def _kind(ramp):
@@ -906,3 +907,101 @@ def drink_half(who, facing):
         _mug_at(f, RS.MUG_LOW, 0, -4)
         arm(f, who, (lx, ly), (11, 25), el=(3, 32))
     return f
+
+# ---- the fiddle ----------------------------------------------------------------
+
+# Held on the far shoulder, the neck coming out to the hand: from the chin end,
+# which way it points, its two round bouts (how far along, radius), where the
+# scroll is, and how flat it is seen. Then the bow: where it crosses the strings,
+# which way it points, its length.
+FRONT = {"chin": (17.5, 22.5), "axis": (0.76, 0.65), "bouts": ((5.0, 5.7), (12.3, 4.5)), "scroll": 25, "flat": 1.0,
+         "cross": (24.0, 28.5), "bow": (0.96, -0.28), "length": 27}
+SIDE = {"chin": (19.5, 23.0), "axis": (0.97, 0.24), "bouts": ((4.2, 4.9), (10.4, 3.9)), "scroll": 21, "flat": 0.74,
+        "cross": (28.5, 26.0), "bow": (0.2, -0.98), "length": 23}
+RAMPS["neck"] = "TTRR"                                      # a dark fingerboard
+
+
+def fiddle(f, hold):
+    (ax, ay), (ux, uy), flat, end = hold["chin"], hold["axis"], hold["flat"], hold["scroll"]
+    long = end / 25                                          # the details keep their places along it
+
+    def at(u, n=0.0):
+        return round(ax + u * ux - n * flat * uy), round(ay + u * uy + n * flat * ux)
+    stick(f, at(14 * long), at(end), "neck", 2)
+    inside = {}
+    for y in range(10, 52):
+        for x in range(6, 48):
+            u, n = (x - ax) * ux + (y - ay) * uy, ((y - ay) * ux - (x - ax) * uy) / flat
+            if any(math.hypot(u - c, n) <= r for c, r in hold["bouts"]):
+                inside[(x, y)] = n
+    for p, n in inside.items():
+        f[p] = Tool("T" if _edge(inside, p) else "K" if n < -1.6 else "O" if n < 2.4 else "R")
+    for u in range(round(9 * long), round(15 * long)):       # the fingerboard, over the body
+        f[at(u)] = Tool("T")
+    for n in (-1, 0, 1):                                     # the bridge
+        f[at(6.4 * long, n)] = Tool("p")
+    for n in (-3, 3):                                        # the sound holes
+        f[at(7.6 * long, n)] = Tool("T")
+    x, y = at(end)
+    for q, ch in (((x, y), "O"), ((x + 1, y), "O"), ((x, y + 1), "R"), ((x + 1, y + 1), "R"), ((x + 2, y), "T"), ((x + 2, y + 1), "T"),
+                  ((x, y + 2), "T"), ((x + 1, y + 2), "T"), ((x + 1, y - 1), "T")):
+        f[q] = Tool(ch)
+
+
+def bow(f, hold, far):
+    """The bow, the hand far px back from the strings: pale hair, dark stick."""
+    (cx, cy), (dx, dy) = hold["cross"], hold["bow"]
+    stick_at = (0, -1) if abs(dx) > abs(dy) else (-1, 0)
+    for i in range(hold["length"] + 1):
+        x, y = round(cx + (i - far) * dx), round(cy + (i - far) * dy)
+        f[(x, y)] = Tool("p")
+        f[(x + stick_at[0], y + stick_at[1])] = Tool("T")
+    return round(cx - far * dx), round(cy - far * dy)
+
+
+# How far back the hand is, how low the body, ms: drawn down, pushed up, and the
+# body dips on the beat.
+STROKES = ((9, 0, 130), (13, 0, 80), (18, 1, 160), (14, 0, 80), (10, 0, 110), (15, 0, 80), (18, 1, 130), (13, 0, 80))
+
+
+# The fingertips on the neck: the hand is under it, and only they come up over
+# the strings.
+FINGERS = ((31, 33, "k"), (32, 34, "S"), (33, 33, "k"), (33, 34, "k"), (33, 35, "S"), (34, 35, "k"), (34, 36, "S"), (35, 36, "k"))
+FINGERS_SIDE = ((33, 25, "k"), (34, 26, "S"), (35, 25, "k"), (36, 26, "S"), (37, 26, "k"))
+
+
+def fiddle_south(who):
+    out = []
+    for far, low, ms in STROKES:
+        f, g = {}, {}
+        legs(f, who, "south")
+        upper(f, who, "south", low)
+        (lx, ly), (rx, ry) = SHOULDER[(who, "south")]
+        fiddle(g, FRONT)
+        hand = bow(g, FRONT, far)
+        arm(f, who, (rx, ry + low), (31, 38 + low), el=(35, 32 + low), dark=True)
+        f.update({(x, y + low): ch for (x, y), ch in g.items()})
+        for x, y, ch in FINGERS:
+            f[(x, y + low)] = Hand(ch)
+        arm(f, who, (lx, ly + low), (hand[0], hand[1] + low), el=(1 - (far > 12) * 2, 33 + low - (far > 16)))
+        out.append((f, ms))
+    return out
+
+
+def fiddle_east(who):
+    """Side on: the near arm bows, the far one is out under the neck."""
+    out = []
+    for far, low, ms in STROKES:
+        f, g = {}, {}
+        legs(f, who, "east", idle=True)
+        (sx, sy), (fx, fy) = SHOULDER[(who, "east")]
+        arm(f, who, (fx, fy + low), (34, 30 + low), el=(27, 34 + low), far=True)
+        upper(f, who, "east", low)
+        fiddle(g, SIDE)
+        hand = bow(g, SIDE, far - 3)
+        f.update({(x, y + low): ch for (x, y), ch in g.items()})
+        for x, y, ch in FINGERS_SIDE:
+            f[(x, y + low)] = Hand(ch)
+        arm(f, who, (sx, sy + low), (hand[0], hand[1] + low), el=(15, 36 + low))
+        out.append((f, ms))
+    return out

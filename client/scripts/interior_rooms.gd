@@ -60,10 +60,12 @@ const ROOMS := {
             {"x": 242, "y": 50, "w": 48, "h": 30, "sort_y": 77},
             {"x": 242, "y": 80, "w": 48, "h": 30, "sort_y": 99},
             {"x": 182, "y": 72, "w": 28, "h": 32, "sort_y": 96},
-            # West of the stairs: the long table, and the fiddle on its peg by
-            # the stage.
+            # West of the stairs: the long table, and by the stage the fiddle on
+            # its peg and the hat for coins. `when`: shown in silence, or while
+            # somebody plays.
             {"x": 50, "y": 74, "w": 100, "h": 26, "sort_y": 101},
-            {"x": 44, "y": 17, "w": 13, "h": 27, "sort_y": 1},
+            {"x": 44, "y": 17, "w": 13, "h": 27, "sort_y": 1, "when": "silence"},
+            {"x": 21, "y": 73, "w": 16, "h": 15, "sort_y": 85, "when": "music"},
         ],
         "anims": [
             {"sheet": "res://assets/interiors/tavern_fire.png", "frames": 4, "fps": 8.0, "x": 200, "y": 46},

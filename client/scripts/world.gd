@@ -219,6 +219,8 @@ var snow_tier: String = "none"
 ## The building somebody plays the fiddle in, "" in silence (LLM-1205). Heard
 ## through tavern_music.gd.
 var music_at: String = ""
+## Who plays it: the room window draws them with their fiddle.
+var music_by: String = ""
 
 # The snow on top edges (snow_cover.gdshader): one material shared by every
 # placed sprite whose asset has no season art of its own, set on them only
@@ -2580,6 +2582,7 @@ func _on_world_phase_loaded(result: int, response_code: int, headers: PackedStri
     # turns a storm to snow — so both land before the weather below.
     set_snow_tier(str(json.get("snow_tier", "none")))
     music_at = str(json.get("music_at", ""))
+    music_by = str(json.get("music_by", ""))
     var refresh_at := village_refresh_at(str(json.get("village_date_ends_at", "")), str(json.get("village_utc_offset_until", "")))
     _schedule_village_date_refresh(refresh_at, str(json.get("now", "")))
 

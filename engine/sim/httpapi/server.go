@@ -655,6 +655,7 @@ func worldStateFromSnapshot(s *sim.Snapshot) WorldStateDTO {
 		NightColor:     s.NightColor,
 		SnowTier:       s.SnowTier.String(),
 		MusicAt:        string(s.Music.StructureID),
+		MusicBy:        string(s.Music.ActorID),
 		Build:          BuildCommit,
 	}
 	for _, line := range sim.DamageTickerLines(s) {
