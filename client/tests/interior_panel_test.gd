@@ -4430,7 +4430,17 @@ func _test_tavern_dancing() -> void:
     _world.music_at = _sid
     _panel._dance()
     _check("the fiddle plays: they step", str(_anim(guest)).ends_with("_walk"), true)
-    # A player who is in the room and not on the floor stands where they are.
+    # A walk off the floor goes on from where they danced.
+    var spr: AnimatedSprite2D = guest.get_child(0)
+    var feet: float = guest.get_meta("dancing")
+    guest.position = home + Vector2(3, 0)
+    spr.position.y = feet - 2.0
+    guest.set_meta("walking", create_tween())
+    _panel._dance()
+    _check("a walk off the floor: no hop, and no jump back", [spr.position.y, guest.position], [feet, home + Vector2(3, 0)])
+    (guest.get_meta("walking") as Tween).kill()
+    guest.remove_meta("walking")
+    _panel._dance()
     _world.music_at = ""
     _panel._dance()
     _check("it stops: they stand at their place", [_anim(guest), guest.position], [&"east_idle", home])

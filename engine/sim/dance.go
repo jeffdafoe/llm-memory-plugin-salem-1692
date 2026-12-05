@@ -24,23 +24,30 @@ type danceTurn struct {
 	Until time.Time
 }
 
-// reconcileDance changes the couples when their time is up, the music moves or
-// it stops. It runs on the familiar tick, after the music is worked out.
+// reconcileDance changes the couples when their time is up, or the music moves
+// or stops. It runs on the familiar tick, after the music is worked out.
 // MUST be called from inside a Command.Fn.
 func reconcileDance(w *World, now time.Time) {
 	at := w.music.StructureID
-	if at == w.dance.At && (at == "" || now.Before(w.dance.Until)) {
+	if at != "" && at == w.dance.At && now.Before(w.dance.Until) || at == "" && w.dance.At == "" {
 		return
 	}
 	danced := clearDanceFloor(w, w.dance.At)
-	w.dance = danceTurn{At: at, Until: now.Add(danceLength)}
-	if at != "" {
-		fillDanceFloor(w, at, danced, now)
+	if at == "" {
+		// Looked at again every pass until the floor is clear: a dancer may be
+		// eating, or have nowhere to go.
+		w.dance.Until = time.Time{}
+		if !villagerOnDanceFloor(w, w.dance.At) {
+			w.dance.At = ""
+		}
+		return
 	}
+	w.dance = danceTurn{At: at, Until: now.Add(danceLength)}
+	fillDanceFloor(w, at, danced, now)
 }
 
 // clearDanceFloor sends the dancers back among the guests, and returns them.
-// One who is eating or at a task stays where they are.
+// One who is eating or at a task, or has no free place to go, stays.
 func clearDanceFloor(w *World, at StructureID) map[ActorID]bool {
 	danced := map[ActorID]bool{}
 	for id := range w.actorsByStructure[at] {
@@ -56,8 +63,18 @@ func clearDanceFloor(w *World, at StructureID) map[ActorID]bool {
 	return danced
 }
 
-// fillDanceFloor brings out couples, and leaves at least half the idle guests to
-// watch. Those who have just danced go last.
+func villagerOnDanceFloor(w *World, at StructureID) bool {
+	for id := range w.actorsByStructure[at] {
+		if a := w.Actors[id]; a != nil && isAgentNPC(a) && onDanceFloor(w, a) {
+			return true
+		}
+	}
+	return false
+}
+
+// fillDanceFloor brings out a couple when two idle guests are in the room, and a
+// second when six are. A player already on one of a couple's places gets a
+// partner. Those who have just danced go last.
 func fillDanceFloor(w *World, at StructureID, danced map[ActorID]bool, now time.Time) {
 	var idle []*Actor
 	for id := range w.actorsByStructure[at] {
@@ -77,11 +94,48 @@ func fillDanceFloor(w *World, at StructureID, danced map[ActorID]bool, now time.
 		}
 		return 1
 	})
-	floor := roomPlan(w, at).Places(roomlayout.UseDance)
-	couples := min(len(floor)/2, (len(idle)+2)/4)
-	for i := range couples * 2 {
-		walkInRoom(w, idle[i], floor[i])
+	couples := 0
+	if len(idle) >= 2 {
+		couples = 1
 	}
+	if len(idle) >= 6 {
+		couples = 2
+	}
+	floor := roomPlan(w, at).Places(roomlayout.UseDance)
+	for i := 0; i+1 < len(floor); i += 2 {
+		pair := floor[i : i+2]
+		free := slices.DeleteFunc(slices.Clone(pair), func(sq roomlayout.Square) bool { return danceFloorHeld(w, at, sq) != nil })
+		switch {
+		case len(idle) < len(free):
+			continue
+		case len(free) == 2 && couples > 0:
+			couples--
+		case len(free) == 1 && playerDancing(w, at, pair):
+		default:
+			continue
+		}
+		for _, sq := range free {
+			walkInRoom(w, idle[0], sq)
+			idle = idle[1:]
+		}
+	}
+}
+
+// danceFloorHeld is whoever in the building's common room has the square.
+func danceFloorHeld(w *World, at StructureID, sq roomlayout.Square) *Actor {
+	for id := range w.actorsByStructure[at] {
+		if a := w.Actors[id]; a != nil && a.RoomSquareRoom == "" && a.RoomSquare != nil && *a.RoomSquare == sq {
+			return a
+		}
+	}
+	return nil
+}
+
+func playerDancing(w *World, at StructureID, pair []roomlayout.Square) bool {
+	return slices.ContainsFunc(pair, func(sq roomlayout.Square) bool {
+		a := danceFloorHeld(w, at, sq)
+		return a != nil && a.Kind == KindPC
+	})
 }
 
 // onDanceFloor reports whether a stands on one of the room's dance places.

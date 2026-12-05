@@ -3197,16 +3197,18 @@ func _dance() -> void:
             spr.play(anim, Dance.WALK_SPEED)
 
 
+## The hop ends at once. What they do next has its own place and pose: a walk starts
+## from where they danced, a meal is eaten at their place.
 func _stop_dancing(holder: Node2D, spot: Dictionary) -> void:
     var spr := holder.get_child(0) as AnimatedSprite2D
     if spr != null:
         spr.position.y = float(holder.get_meta("dancing"))
-        # A walk off the floor starts from where they danced and has its own steps.
-        if not holder.has_meta("walking") and not holder.has_meta("leaving"):
-            _pose(spr, str(spot.get("facing", "south")), str(spot.get("pose", "stand")))
-    if not holder.has_meta("walking") and not holder.has_meta("leaving"):
-        holder.position = holder.get_meta("home")
     holder.remove_meta("dancing")
+    if holder.has_meta("walking") or holder.has_meta("entering") or holder.has_meta("leaving"):
+        return
+    holder.position = holder.get_meta("home")
+    if spr != null and not holder.has_meta("eating"):
+        _pose(spr, str(spot.get("facing", "south")), str(spot.get("pose", "stand")))
 
 
 ## Whether `spot` is a place to stand at the bar (LLM-781).

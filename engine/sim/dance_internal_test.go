@@ -37,8 +37,7 @@ func dancers(w *World) map[ActorID]bool {
 	return out
 }
 
-// With half the idle guests left to watch, couples dance while the fiddle plays,
-// another set takes the floor when their time is up, and it clears when the
+// Couples dance while the fiddle plays, another set takes the floor when their time is up, and it clears when the
 // music stops.
 func TestDancersTakeTurns(t *testing.T) {
 	now := time.Date(2026, 12, 4, 1, 0, 0, 0, time.UTC)
@@ -91,6 +90,56 @@ func TestWhoIsAskedToDance(t *testing.T) {
 	reconcileDance(w, now)
 	if d := dancers(w); len(d) != 0 {
 		t.Errorf("dancing alone: %v", d)
+	}
+}
+
+// A player on the floor gets a partner, and a couple's places are filled together
+// or not at all.
+func TestAPlayerGetsAPartner(t *testing.T) {
+	now := time.Date(2026, 12, 4, 1, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		kind ActorKind
+		want int
+	}{{KindPC, 1}, {KindNPCStateful, 0}} {
+		w, all := danceRoom(t, 3)
+		floor := roomlayout.For(string(squareTavern)).Places(roomlayout.UseDance)
+		first := all[3]
+		first.Kind = tc.kind
+		first.RoomSquare = &floor[0]
+		if tc.kind != KindPC {
+			first.DwellCredits = map[DwellCreditKey]*DwellCredit{{Source: DwellSourceItem}: {}}
+		}
+		reconcileMusic(w, now)
+		reconcileDance(w, now)
+		partner := danceFloorHeld(w, squareTavern, floor[1])
+		if got := partner != nil; got != (tc.want == 1) {
+			t.Errorf("kind %v on the first place: a villager on the second = %v", tc.kind, got)
+		}
+	}
+}
+
+// When the music stops, a dancer who is at their meal leaves the floor once it is
+// done, and one with no free place leaves when one opens.
+func TestDancersLeaveTheFloorWhenTheyCan(t *testing.T) {
+	now := time.Date(2026, 12, 4, 1, 0, 0, 0, time.UTC)
+	w, _ := danceRoom(t, 10)
+	reconcileMusic(w, now)
+	reconcileDance(w, now)
+	var eater *Actor
+	for id := range dancers(w) {
+		eater = w.Actors[id]
+	}
+	eater.DwellCredits = map[DwellCreditKey]*DwellCredit{{Source: DwellSourceItem}: {}}
+	w.Phase = PhaseDay
+	reconcileMusic(w, now)
+	reconcileDance(w, now)
+	if d := dancers(w); len(d) != 1 || !d[eater.ID] {
+		t.Fatalf("on the floor after the music stopped: %v, want the one at their meal", d)
+	}
+	eater.DwellCredits = nil
+	reconcileDance(w, now)
+	if d := dancers(w); len(d) != 0 {
+		t.Errorf("done eating, still on the floor: %v", d)
 	}
 }
 
