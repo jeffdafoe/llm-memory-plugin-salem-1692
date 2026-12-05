@@ -897,6 +897,8 @@ func _on_npc_walking(data: Dictionary) -> void:
         "doors": doors,
     }
     container.set_meta("walking", walk)
+    # A drinker still walking back from a well stops that walk (LLM-1231).
+    world.end_well_walk_back(container)
 
     # Kick off walk animation in the first leg's direction.
     var first_dir: Vector2 = waypoints[0] - origin

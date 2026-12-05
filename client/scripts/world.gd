@@ -1783,10 +1783,13 @@ func _walk_to_well(container: Node2D, sprite: AnimatedSprite2D, step: Vector2) -
 ## walk up to the crank or their place can be a few tiles, and the short ease
 ## every other work uses (_step_work_sprite) read as a slide over that. True
 ## while on the way; a step back shorter than WELL_WALK_MIN is left to the ease.
+## A walk on the map owns the sprite in either order: one already under way
+## leaves the way back to the ease (no turn, no walk of its own), and one that
+## starts later ends this walk (end_well_walk_back).
 func _walk_back_from_well(container: Node2D, sprite: AnimatedSprite2D, was_at_well: bool) -> bool:
     if sprite.has_meta("well_walk_back"):
         return true
-    if not was_at_well or not sprite.has_meta("work_base"):
+    if not was_at_well or not sprite.has_meta("work_base") or container.has_meta("walking"):
         return false
     var base: Vector2 = sprite.get_meta("work_base")
     var left := base - sprite.position
@@ -1811,6 +1814,14 @@ func _walk_back_from_well(container: Node2D, sprite: AnimatedSprite2D, was_at_we
     sprite.set_meta("work_tween", tween)
     sprite.set_meta("well_walk_back", true)
     return true
+
+## A walk on the map is starting (event_client._on_npc_walking): it takes the
+## sprite over from a walk back from a well still on its way, easing the rest of
+## the way back onto the container while the map walk animates.
+func end_well_walk_back(container: Node2D) -> void:
+    var sprite := _npc_sprite(container)
+    if sprite != null and sprite.has_meta("well_walk_back"):
+        _step_work_sprite(sprite, Vector2.ZERO)
 
 ## How long that walk takes, seconds.
 func _well_walk_seconds(container: Node2D, well_id: String) -> float:
