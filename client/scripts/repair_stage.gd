@@ -71,10 +71,10 @@ const C_TEXT := Color8(242, 222, 170)
 const C_SHADE := Color(0, 0, 0, 0.28)
 
 # The gold that marks where to strike, and the saw's wanted side.
-const C_ZONE := Color8(192, 160, 64)
-const C_ZONE_HI := Color8(240, 224, 96)
-const C_ZONE_LO := Color8(126, 94, 38)
-const C_OUTLINE := Color8(42, 34, 34)
+const C_ZONE := Color8(192, 160, 65)
+const C_ZONE_HI := Color8(240, 224, 97)
+const C_ZONE_LO := Color8(126, 94, 39)
+const C_OUTLINE := Color8(42, 34, 35)
 
 const ART_DIR := "res://assets/repair/"
 

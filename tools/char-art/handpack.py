@@ -35,7 +35,7 @@ RAMPS = {"axe": {"tool_metal": 6, "tool_wood": 6}, "scythe": {"tool_metal": 6, "
          "mug": {"tool_metal": 6}, "spoon": {"tool_metal": 6}, "bread": {"tool_wood": 6}, "dipper": {"tool_metal": 6, "tool_wood": 6},
          "crank": {"tool_metal": 6, "tool_wood": 6}, "broom": {"tool_wood": 6}, "rag": {}, "ladle": {"tool_metal": 6, "tool_wood": 6}, "fiddle": {}}
 # The engine names a sheet per figure for these even when they match
-# (farmer_wardrobe.go salemSharedLayers lists the layers it does not).
+# (wardrobe.go salemSharedLayers lists the layers it does not).
 PER_FIGURE = ("cloak_back", "hair_long")
 KNEES, ANKLES = [[4.4, -10.5], [-4.4, -10.5]], [[4.6, -3.0], [-4.6, -3.0]]
 

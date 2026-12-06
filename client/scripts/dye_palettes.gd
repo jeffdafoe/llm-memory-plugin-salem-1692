@@ -1,4 +1,4 @@
-class_name FarmerPalettes
+class_name DyePalettes
 ## The dye palettes of a villager's layers and props. Every sheet is drawn in
 ## placeholder ramps (BASE, the colours tools/char-art/rig.py paints); a layer
 ## recolours a slot by naming an index into that slot's family in RAMPS. The

@@ -1,7 +1,7 @@
-class_name FarmerOutfit
+class_name Outfit
 ## The character creator's outfit model (LLM-691): turns picks from the
 ## engine's wardrobe (POST /api/village/pc/wardrobe) into a layer list for
-## FarmerDoll and POST /api/village/pc/outfit, and reads a saved layer list
+## PaperDoll and POST /api/village/pc/outfit, and reads a saved layer list
 ## back into picks. The wardrobe is our own rig, salem_base (LLM-966). The
 ## engine validates what is allowed; this file owns how the picks compose —
 ## body first, a cloak's back half behind it, then the front layers in the
@@ -279,7 +279,7 @@ static func random_picks(wardrobe: Dictionary, rng: RandomNumberGenerator) -> Di
             picks["items"]["beard"]["ramps"] = picks["items"]["hair"]["ramps"].duplicate()
     return picks
 
-## A FarmerDoll sprite payload for a layer list, for the creator's preview:
+## A PaperDoll sprite payload for a layer list, for the creator's preview:
 ## the salem_base rig, as the engine saves an outfit (sim.NewOutfitSprite).
 static func preview_sprite(layers: Array) -> Dictionary:
     return {

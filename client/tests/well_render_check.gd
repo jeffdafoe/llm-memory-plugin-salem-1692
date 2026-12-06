@@ -73,13 +73,13 @@ func _build() -> void:
     for i in DRINKERS.size():
         var data := {"rig": "salem_base", "layers": rows[[0, 6, 1, 2, 9][i]]["layers"]}
         var sheets := {}
-        for path in FarmerDoll.sheet_paths(data):
+        for path in PaperDoll.sheet_paths(data):
             sheets[path] = load(path)
-        var doll := FarmerDoll.new()
+        var doll := PaperDoll.new()
         doll.setup(data, sheets)
         doll.name = "CharacterSprite"
         doll.centered = false
-        doll.position = -Vector2(128 * FarmerDoll.ANCHOR.x, 128 * FarmerDoll.ANCHOR.y)
+        doll.position = -Vector2(128 * PaperDoll.ANCHOR.x, 128 * PaperDoll.ANCHOR.y)
         doll.play("south_idle")
         var c := Node2D.new()
         c.position = DRINKERS[i][0] * 32.0

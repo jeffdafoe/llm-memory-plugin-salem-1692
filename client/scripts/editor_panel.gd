@@ -1383,7 +1383,7 @@ func _on_npc_sprites_loaded(result: int, code: int, _headers: PackedStringArray,
     for sprite in json:
         # A villager's outfit is theirs alone (LLM-691): only the stock looks
         # are offered, to be dressed once placed.
-        if not (sprite is Dictionary) or not FarmerDoll.is_offered(sprite):
+        if not (sprite is Dictionary) or not PaperDoll.is_offered(sprite):
             continue
         # The thumbnail waits for the sheets; the callback fires at once when
         # they are cached.

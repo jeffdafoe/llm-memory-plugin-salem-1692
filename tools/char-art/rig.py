@@ -1,6 +1,6 @@
 """What every layer of a villager is drawn to (LLM-966): the 128 px cell, where the
 feet stand in it, and the placeholder colours the client's dye system recolours
-(client/scripts/farmer_palettes.gd BASE).
+(client/scripts/dye_palettes.gd BASE).
 """
 
 
@@ -14,7 +14,7 @@ def hexrgb(h):
     return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
 
 
-# Placeholder ramps, light to dark (farmer_palettes.gd BASE).
+# Placeholder ramps, light to dark (dye_palettes.gd BASE).
 SLOTS = {
     "skin": [hexrgb(h) for h in ("f8d8b9", "d89879", "885849")],
     "hair": [hexrgb(h) for h in ("f8f0e1", "c8c8b9", "8898a1", "686879", "503851")],
@@ -28,7 +28,7 @@ EYE_WHITE = hexrgb("f8f8f8")
 
 # Three more skin placeholders for the hand-drawn heads (LLM-1067, heads.py):
 # a soft shadow between the ramp's middle and dark, a blush, and a skin-coloured
-# outline. Each skin ramp in farmer_palettes.gd carries the matching three, so
+# outline. Each skin ramp in dye_palettes.gd carries the matching three, so
 # they dye with the skin.
 SKIN_SHADOW = hexrgb("b4705c")
 SKIN_BLUSH = hexrgb("e48c80")

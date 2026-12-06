@@ -21,6 +21,6 @@ static func sprite(pieces: Array = []) -> Dictionary:
 ## Every sheet a payload needs, by path.
 static func sheets(sprite_data: Dictionary = sprite()) -> Dictionary:
     var out := {}
-    for path in FarmerDoll.sheet_paths(sprite_data):
+    for path in PaperDoll.sheet_paths(sprite_data):
         out[path] = load(path)
     return out

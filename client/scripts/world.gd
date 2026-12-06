@@ -699,8 +699,8 @@ func _build_npc_sprite_frames(sprite_data: Dictionary, sheet: Texture2D) -> Spri
 ## Every sheet a sprite needs before it can render (LLM-691): its one sheet for
 ## an animal, every layer plus the prop sheets for a villager.
 func _sprite_sheet_paths(sprite_data: Dictionary) -> Array:
-    if FarmerDoll.is_rig_sprite(sprite_data):
-        return FarmerDoll.sheet_paths(sprite_data)
+    if PaperDoll.is_rig_sprite(sprite_data):
+        return PaperDoll.sheet_paths(sprite_data)
     var sheet_path: String = str(sprite_data.get("sheet", ""))
     return [sheet_path] if sheet_path != "" else []
 
@@ -733,26 +733,26 @@ func _load_sprite_sheets(sprite_data: Dictionary, callback: Callable) -> void:
     var remaining := {"count": paths.size()}
     var finished := func():
         remaining.count -= 1
-        if remaining.count == 0 and (FarmerDoll.is_rig_sprite(sprite_data) or _sprite_sheets_ready(sprite_data)):
+        if remaining.count == 0 and (PaperDoll.is_rig_sprite(sprite_data) or _sprite_sheets_ready(sprite_data)):
             callback.call()
     for sheet_path in paths:
         get_or_load_npc_sheet(sheet_path, func(_tex: Texture2D): finished.call(), finished)
 
 ## Build an NPC's CharacterSprite from its sprite payload, scaled and anchored
 ## so its feet sit at the container's position. A layered villager becomes a
-## FarmerDoll (LLM-691); anything else is the one-sheet AnimatedSprite2D.
+## PaperDoll (LLM-691); anything else is the one-sheet AnimatedSprite2D.
 ## Returns null when nothing can be drawn yet (the sheet is not cached).
 func _build_character_sprite(sprite_data: Dictionary) -> AnimatedSprite2D:
     var anim_sprite: AnimatedSprite2D
     var anchor := Vector2(0.5, _sprite_anchor_y(sprite_data))
-    if FarmerDoll.is_rig_sprite(sprite_data):
-        var doll := FarmerDoll.new()
+    if PaperDoll.is_rig_sprite(sprite_data):
+        var doll := PaperDoll.new()
         doll.setup(sprite_data, _npc_sheets)
         if doll.sprite_frames == null:
             doll.free()
             return null
         anim_sprite = doll
-        anchor = FarmerDoll.ANCHOR
+        anchor = PaperDoll.ANCHOR
     else:
         var sheet: Texture2D = _npc_sheets.get(str(sprite_data.get("sheet", "")), null)
         if sheet == null:
@@ -781,7 +781,7 @@ func sprite_picture(sprite_data: Dictionary, size: float) -> Control:
     # margin above and beside.
     var frame := Vector2(float(sprite_data.get("frame_width", 32)), float(sprite_data.get("frame_height", 32))) * spr.scale
     var drawn := Rect2(spr.position, frame)
-    if spr is FarmerDoll:
+    if spr is PaperDoll:
         var top := (SalemRig.GROUND.y - SalemRig.HEAD_ROOM) * spr.scale.y
         drawn = Rect2(-top / 2.0, -top, top, top + 2.0)
     var fit := minf(2.0, size / maxf(drawn.size.x, drawn.size.y))
@@ -1233,7 +1233,7 @@ func _render_pending_npcs() -> void:
         if not _sprite_sheets_resolved(sprite):
             still_pending.append(npc)
             continue
-        if _sprite_sheets_ready(sprite) or FarmerDoll.is_rig_sprite(sprite):
+        if _sprite_sheets_ready(sprite) or PaperDoll.is_rig_sprite(sprite):
             _render_npc(npc)
     _pending_npcs = still_pending
     # ZBBS-HOME-210: NPC drain milestone. Once the response has been
@@ -4509,8 +4509,8 @@ func apply_npc_appearance_changed(data: Dictionary) -> void:
     sprite_data["clothes_wear"] = int(data.get("clothes_wear", 0))
     container.set_meta("sprite_data", sprite_data)
     var sprite := _npc_sprite(container)
-    if sprite is FarmerDoll:
-        (sprite as FarmerDoll).set_look(sprite_data["work_clothes"], sprite_data["clothes_wear"])
+    if sprite is PaperDoll:
+        (sprite as PaperDoll).set_look(sprite_data["work_clothes"], sprite_data["clothes_wear"])
 
 ## WS event — an NPC's coin balance changed (a pay / sell / order / grant
 ## transaction). Patch the container's coins meta and emit npc_metadata_changed so
@@ -4604,7 +4604,7 @@ func _zzz_marker_position(spr: AnimatedSprite2D) -> Vector2:
 ## fills its frame to the top edge; a villager's cell (LLM-691) has a band of
 ## empty rows above even a hat, so above-head markers drop by that much.
 func _head_room(spr: AnimatedSprite2D) -> float:
-    return SalemRig.HEAD_ROOM * spr.scale.y if spr is FarmerDoll else 0.0
+    return SalemRig.HEAD_ROOM * spr.scale.y if spr is PaperDoll else 0.0
 
 ## The character AnimatedSprite2D of an NPC container, or null — the same child
 ## play_npc_animation drives. Since LLM-579 an NPC container can hold a SECOND

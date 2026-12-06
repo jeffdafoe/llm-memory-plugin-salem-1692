@@ -1,14 +1,14 @@
 extends SceneTree
 
 ## Headless harness for the LLM-691 character creator's outfit model
-## (FarmerOutfit): picks from the engine's wardrobe compose into the
+## (Outfit): picks from the engine's wardrobe compose into the
 ## salem_base layer list the engine's ValidateFarmerOutfit accepts — body
 ## first, a cloak's back half behind it, front layers in the rig's layer
 ## order, the curved figure's sheets, an item's fixed ramps — and a saved list
 ## reads back into the same picks, even where two items share sheets.
 ##
 ## Run headless (CI and local):
-##   godot --headless --path client --script res://tests/farmer_outfit_test.gd
+##   godot --headless --path client --script res://tests/outfit_test.gd
 ## Exits 0 when every check passes, 1 if any check fails.
 ##
 ## The wardrobe here is a small fixture in the shape POST /pc/wardrobe
@@ -47,9 +47,9 @@ func _run_once() -> void:
     _check_test_list()
     _run_all()
     _check_all_tests_ran()
-    print("\n[farmer_outfit_test] %d checks, %d failure(s)" % [_checks, _failures])
+    print("\n[outfit_test] %d checks, %d failure(s)" % [_checks, _failures])
     if _failures == 0:
-        print("[farmer_outfit_test] ALL PASS")
+        print("[outfit_test] ALL PASS")
     quit(1 if _failures > 0 else 0)
 
 
@@ -170,7 +170,7 @@ func _dressed() -> Dictionary:
 
 
 func _test_compose_orders_layers() -> void:
-    var layers := FarmerOutfit.compose(_wardrobe(), _dressed())
+    var layers := Outfit.compose(_wardrobe(), _dressed())
     _check("compose — body first, cloak back behind it, then the rig's layer order",
         _sheets(layers), ["body.png", "cloak_back.png", "breeches.png", "boots.png", "shirt.png", "belt.png",
             "cloak.png", "hair.png", "hat_straw.png"])
@@ -184,8 +184,8 @@ func _test_compose_orders_layers() -> void:
 
 func _test_compose_curved_figure() -> void:
     var picks := _dressed()
-    picks["figure"] = FarmerOutfit.CURVED
-    var sheets := _sheets(FarmerOutfit.compose(_wardrobe(), picks))
+    picks["figure"] = Outfit.CURVED
+    var sheets := _sheets(Outfit.compose(_wardrobe(), picks))
     _check("curved — the body uses its curved sheet, which sets the figure", sheets[0], "body_curved.png")
     _check("curved — the shirt uses its curved sheet", sheets.has("shirt_curved.png"), true)
     _check("curved — the cloak back too", sheets[1], "cloak_back_curved.png")
@@ -194,25 +194,25 @@ func _test_compose_curved_figure() -> void:
 
 
 func _test_compose_adds_fixed_ramps() -> void:
-    var layers := FarmerOutfit.compose(_wardrobe(), _dressed())
+    var layers := Outfit.compose(_wardrobe(), _dressed())
     _check("fixed — the belt carries its iron beside the chosen colour", layers[5]["ramps"], {"c3": 32, "tool_metal": 1})
     var picks := _dressed()
     picks["items"]["belt"]["ramps"]["tool_metal"] = 4
-    _check("fixed — a pick cannot change it", FarmerOutfit.compose(_wardrobe(), picks)[5]["ramps"], {"c3": 32, "tool_metal": 1})
+    _check("fixed — a pick cannot change it", Outfit.compose(_wardrobe(), picks)[5]["ramps"], {"c3": 32, "tool_metal": 1})
     _done()
 
 
 func _test_decompose_round_trip() -> void:
     var wardrobe := _wardrobe()
-    for figure in [FarmerOutfit.STRAIGHT, FarmerOutfit.CURVED]:
+    for figure in [Outfit.STRAIGHT, Outfit.CURVED]:
         var picks := _dressed()
         picks["figure"] = figure
-        var layers := FarmerOutfit.compose(wardrobe, picks)
-        var back := FarmerOutfit.decompose(wardrobe, layers)
+        var layers := Outfit.compose(wardrobe, picks)
+        var back := Outfit.decompose(wardrobe, layers)
         _check("round trip (%s) — figure" % figure, back["figure"], figure)
         _check("round trip (%s) — picks" % figure, back["items"], picks["items"])
         _check("round trip (%s) — layers" % figure,
-            JSON.stringify(FarmerOutfit.compose(wardrobe, back)), JSON.stringify(layers))
+            JSON.stringify(Outfit.compose(wardrobe, back)), JSON.stringify(layers))
     _done()
 
 
@@ -223,11 +223,11 @@ func _test_decompose_shared_sheets() -> void:
     for item in ["cloak", "cloak_cape", "cape"]:
         var picks := _picks("straight", {"body": {"item": "human", "ramps": {"skin": 1}},
             "neck": {"item": item, "ramps": {"c3": 32}}})
-        var back := FarmerOutfit.decompose(wardrobe, FarmerOutfit.compose(wardrobe, picks))
+        var back := Outfit.decompose(wardrobe, Outfit.compose(wardrobe, picks))
         _check("shared sheets — %s reads back" % item, back["items"], picks["items"])
     # Half a cloak is no item: the category reads as worn with nothing, as the
     # engine leaves it unresolved.
-    var half := FarmerOutfit.decompose(wardrobe, [{"sheet": ROOT + "body.png", "ramps": {"skin": 1}},
+    var half := Outfit.decompose(wardrobe, [{"sheet": ROOT + "body.png", "ramps": {"skin": 1}},
         {"sheet": ROOT + "cloak.png", "ramps": {"c3": 32}}])
     _check("shared sheets — half a cloak is not picked", half["items"].keys(), ["body"])
     _done()
@@ -236,7 +236,7 @@ func _test_decompose_shared_sheets() -> void:
 func _test_decompose_drops_unknown_sheets() -> void:
     # A sheet the wardrobe does not offer (a visitor's felt hat) is dropped:
     # a villager's outfit opens with what the wardrobe knows.
-    var back := FarmerOutfit.decompose(_wardrobe(), [
+    var back := Outfit.decompose(_wardrobe(), [
         {"sheet": ROOT + "body.png", "ramps": {"skin": 1}},
         {"sheet": ROOT + "hat_felt.png", "ramps": {"c4": 37, "c3": 3}},
     ])
@@ -245,7 +245,7 @@ func _test_decompose_drops_unknown_sheets() -> void:
 
 
 func _test_default_picks() -> void:
-    var picks := FarmerOutfit.default_picks(_wardrobe())
+    var picks := Outfit.default_picks(_wardrobe())
     _check("default — wears body, hair, shirt, breeches, shoes",
         _sorted(picks["items"].keys()), ["body", "feet", "hair", "lower", "shirt"])
     _check("default — brown breeches", picks["items"]["lower"]["ramps"], {"c3": 32})
@@ -255,7 +255,7 @@ func _test_default_picks() -> void:
     var wardrobe := _wardrobe()
     wardrobe["colours"]["c4"] = [2]
     _check("default — withdrawn colour falls back",
-        FarmerOutfit.default_picks(wardrobe)["items"]["feet"]["ramps"], {"c4": 2})
+        Outfit.default_picks(wardrobe)["items"]["feet"]["ramps"], {"c4": 2})
     _done()
 
 
@@ -266,15 +266,15 @@ func _test_random_picks_offered_only() -> void:
     var locked_seen := false
     var ok := true
     for i in 200:
-        var picks := FarmerOutfit.random_picks(wardrobe, rng)
-        if not FarmerOutfit.missing_goods(wardrobe, picks).is_empty():
+        var picks := Outfit.random_picks(wardrobe, rng)
+        if not Outfit.missing_goods(wardrobe, picks).is_empty():
             locked_seen = true
         if not picks["items"].has("body"):
             ok = false
         for category in picks["items"]:
             var ramps: Dictionary = picks["items"][category]["ramps"]
             for slot in ramps:
-                if not FarmerOutfit.open_colours(wardrobe, slot).has(ramps[slot]):
+                if not Outfit.open_colours(wardrobe, slot).has(ramps[slot]):
                     ok = false
     _check("random — always a body, only open colours", ok, true)
     _check("random — never a piece or dye the player lacks", locked_seen, false)
@@ -289,24 +289,24 @@ func _sorted(a: Array) -> Array:
 
 func _test_locks() -> void:
     var wardrobe := _wardrobe()
-    var by_id := FarmerOutfit.items_by_id(wardrobe)
-    _check("locks — boots are sold", FarmerOutfit.item_locked(wardrobe, by_id["boots"]), true)
-    _check("locks — shoes are free", FarmerOutfit.item_locked(wardrobe, by_id["shoes"]), false)
-    _check("locks — a madder colour needs madder", FarmerOutfit.dye_for(wardrobe, "c3", 34), "madder")
-    _check("locks — undyed colours are open", FarmerOutfit.open_colours(wardrobe, "c3"), [0, 32])
+    var by_id := Outfit.items_by_id(wardrobe)
+    _check("locks — boots are sold", Outfit.item_locked(wardrobe, by_id["boots"]), true)
+    _check("locks — shoes are free", Outfit.item_locked(wardrobe, by_id["shoes"]), false)
+    _check("locks — a madder colour needs madder", Outfit.dye_for(wardrobe, "c3", 34), "madder")
+    _check("locks — undyed colours are open", Outfit.open_colours(wardrobe, "c3"), [0, 32])
     wardrobe["held"] = ["boots", "madder"]
-    _check("locks — held boots open", FarmerOutfit.item_locked(wardrobe, by_id["boots"]), false)
-    _check("locks — held madder opens its colour", FarmerOutfit.open_colours(wardrobe, "c3"), [0, 32, 34])
+    _check("locks — held boots open", Outfit.item_locked(wardrobe, by_id["boots"]), false)
+    _check("locks — held madder opens its colour", Outfit.open_colours(wardrobe, "c3"), [0, 32, 34])
     _done()
 
 
 func _test_missing_goods() -> void:
     var wardrobe := _wardrobe()
     _check("missing — the dressed fixture needs boots, the belt, madder and a straw hat (the cloak is held)",
-        _sorted(FarmerOutfit.missing_goods(wardrobe, _dressed())), ["boots", "madder", "straw_hat", "suspenders"])
+        _sorted(Outfit.missing_goods(wardrobe, _dressed())), ["boots", "madder", "straw_hat", "suspenders"])
     wardrobe["held"] = ["boots", "cloak", "madder", "straw_hat", "suspenders"]
-    _check("missing — nothing once all are held", FarmerOutfit.missing_goods(wardrobe, _dressed()), [])
-    _check("missing — labels and prices", [FarmerOutfit.good_label(wardrobe, "madder"), FarmerOutfit.good_price(wardrobe, "madder")], ["Madder", 6])
+    _check("missing — nothing once all are held", Outfit.missing_goods(wardrobe, _dressed()), [])
+    _check("missing — labels and prices", [Outfit.good_label(wardrobe, "madder"), Outfit.good_price(wardrobe, "madder")], ["Madder", 6])
     _done()
 
 
@@ -314,7 +314,7 @@ func _test_without_locked() -> void:
     var wardrobe := _wardrobe()
     var picks := _dressed()
     picks["items"]["lower"]["ramps"] = {"c3": 34}
-    var open := FarmerOutfit.without_locked(wardrobe, picks)
+    var open := Outfit.without_locked(wardrobe, picks)
     _check("without locked — the boots, belt and straw hat come off",
         _sorted(open["items"].keys()), ["body", "hair", "lower", "neck", "shirt"])
     _check("without locked — a madder colour falls back to the first open one",
@@ -324,10 +324,10 @@ func _test_without_locked() -> void:
 
 
 func _test_preview_sprite_is_the_salem_rig() -> void:
-    var sprite := FarmerOutfit.preview_sprite([])
+    var sprite := Outfit.preview_sprite([])
     _check("preview — drawn on our rig", [sprite["rig"], sprite["frame_width"], sprite["frame_height"]],
         [SalemRig.RIG, SalemRig.CELL_SIZE, SalemRig.CELL_SIZE])
-    _check("preview — FarmerDoll takes it as a rig sprite", FarmerDoll.is_rig_sprite(sprite), true)
+    _check("preview — PaperDoll takes it as a rig sprite", PaperDoll.is_rig_sprite(sprite), true)
     _done()
 
 
@@ -340,15 +340,15 @@ func _test_beards() -> void:
     var seen := 0
     var wrong := 0
     for i in 400:
-        var picks := FarmerOutfit.random_picks(wardrobe, rng)
+        var picks := Outfit.random_picks(wardrobe, rng)
         if not picks["items"].has("beard"):
             continue
         seen += 1
         var hair: Dictionary = picks["items"].get("hair", {})
-        if picks["figure"] == FarmerOutfit.CURVED or (not hair.is_empty() and hair["ramps"] != picks["items"]["beard"]["ramps"]):
+        if picks["figure"] == Outfit.CURVED or (not hair.is_empty() and hair["ramps"] != picks["items"]["beard"]["ramps"]):
             wrong += 1
     _check("beards seen, none out of place", [seen > 10, wrong], [true, 0])
     var joseph := [{"sheet": ROOT + "body.png", "ramps": {"skin": 3}}, {"sheet": ROOT + "beard.png", "ramps": {"hair": 58}},
         {"sheet": ROOT + "hair_balding.png", "ramps": {"hair": 58}}]
-    _check("read back and saved the same", FarmerOutfit.compose(wardrobe, FarmerOutfit.decompose(wardrobe, joseph)), joseph)
+    _check("read back and saved the same", Outfit.compose(wardrobe, Outfit.decompose(wardrobe, joseph)), joseph)
     _done()

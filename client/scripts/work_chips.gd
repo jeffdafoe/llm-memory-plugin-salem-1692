@@ -7,7 +7,7 @@ const LIFE := 0.6
 const GRAVITY := 420.0
 const COUNT := 10
 
-const BARK := [Color8(92, 64, 40), Color8(124, 88, 52)]
+const BARK := [Color8(92, 64, 40), Color8(124, 88, 53)]
 const LEAF := [Color8(86, 128, 52)]
 const STONE := [Color8(140, 140, 150), Color8(108, 108, 120)]
 const WOOD := [Color8(168, 124, 78), Color8(130, 92, 56), Color8(196, 160, 110)]

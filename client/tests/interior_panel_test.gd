@@ -866,7 +866,7 @@ func _ready_layer_of(path: String) -> int:
 
 
 func _test_seat_animations() -> void:
-    var anims := FarmerDoll.rig_animations()
+    var anims := PaperDoll.rig_animations()
     for f in ["south", "north", "east", "west"]:
         _check("%s_seat exists" % f, anims.has(f + "_seat"), true)
     _done()

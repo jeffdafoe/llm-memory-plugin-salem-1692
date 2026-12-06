@@ -65,10 +65,10 @@ var _error: Label = null
 var _save_button: Button = null
 var _cancel_button: Button = null
 var _preview_box: Control = null
-var _doll: FarmerDoll = null
+var _doll: PaperDoll = null
 var _village_box: Control = null
 var _village_caption: Label = null
-var _village_doll: FarmerDoll = null
+var _village_doll: PaperDoll = null
 var _buy_panel: PanelContainer = null
 var _buy_box: VBoxContainer = null
 var _buy_scroll: ScrollContainer = null
@@ -259,7 +259,7 @@ func open(pc_exists: bool, character_name: String, current_sprite: Dictionary) -
     _pc_exists = pc_exists
     _current_name = character_name
     _cancellable = pc_exists
-    _current_layers = current_sprite.get("layers", []) if FarmerDoll.is_rig_sprite(current_sprite) else []
+    _current_layers = current_sprite.get("layers", []) if PaperDoll.is_rig_sprite(current_sprite) else []
     _title.text = "Dress your character" if pc_exists else "Make your character"
     _cancel_button.visible = _cancellable
     _name_edit.text = character_name if character_name != "" else str(Auth.username)
@@ -271,7 +271,7 @@ func open(pc_exists: bool, character_name: String, current_sprite: Dictionary) -
 func open_for_npc(npc_id: String, display_name: String, current_sprite: Dictionary) -> void:
     _npc_id = npc_id
     _cancellable = true
-    _current_layers = current_sprite.get("layers", []) if FarmerDoll.is_rig_sprite(current_sprite) else []
+    _current_layers = current_sprite.get("layers", []) if PaperDoll.is_rig_sprite(current_sprite) else []
     _title.text = "Dress " + display_name
     _cancel_button.visible = true
     _name_edit.visible = false
@@ -353,16 +353,16 @@ func _start_from_current() -> void:
     var chosen = _wardrobe.get("outfit", null)
     if _npc_id == "" and chosen is Array and not chosen.is_empty():
         layers = chosen
-    _picks = FarmerOutfit.decompose(_wardrobe, layers) if not layers.is_empty() else {}
-    _picks = FarmerOutfit.without_locked(_wardrobe, _picks)
+    _picks = Outfit.decompose(_wardrobe, layers) if not layers.is_empty() else {}
+    _picks = Outfit.without_locked(_wardrobe, _picks)
     if not _picks.get("items", {}).has("body"):
-        _picks = FarmerOutfit.default_picks(_wardrobe)
+        _picks = Outfit.default_picks(_wardrobe)
     _remembered = {}
     _rebuild_rows()
     _rebuild_preview()
 
 func _on_randomize() -> void:
-    _picks = FarmerOutfit.random_picks(_wardrobe, _rng)
+    _picks = Outfit.random_picks(_wardrobe, _rng)
     _rebuild_rows()
     _rebuild_preview()
 
@@ -402,9 +402,9 @@ func _category_row(category: Dictionary) -> Control:
     head.add_child(next)
 
     var pick: Dictionary = _picks.get("items", {}).get(id, {})
-    var item: Dictionary = FarmerOutfit.items_by_id(_wardrobe).get(str(pick.get("item", "")), {})
+    var item: Dictionary = Outfit.items_by_id(_wardrobe).get(str(pick.get("item", "")), {})
     var good := str(item.get("good", ""))
-    if _npc_id == "" and good != "" and not FarmerOutfit.holds(_wardrobe, good):
+    if _npc_id == "" and good != "" and not Outfit.holds(_wardrobe, good):
         current.add_theme_color_override("font_color", COLOR_TO_BUY)
         current.tooltip_text = "Not yours yet. Buy it below."
         current.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -438,7 +438,7 @@ func _buy_goods() -> Array:
     var goods: Array = []
     if _npc_id != "":
         return goods
-    var by_id := FarmerOutfit.items_by_id(_wardrobe)
+    var by_id := Outfit.items_by_id(_wardrobe)
     var items: Dictionary = _picks.get("items", {})
     for category in _wardrobe.get("categories", []):
         var pick: Dictionary = items.get(str(category.get("id", "")), {})
@@ -456,8 +456,8 @@ func _buy_goods() -> Array:
 ## is known.
 func _buy_summary() -> String:
     var total := 0
-    for good in FarmerOutfit.missing_goods(_wardrobe, _picks):
-        total += FarmerOutfit.good_price(_wardrobe, good)
+    for good in Outfit.missing_goods(_wardrobe, _picks):
+        total += Outfit.good_price(_wardrobe, good)
     var parts: Array = []
     if total > 0:
         parts.append("About %d coins in all." % total)
@@ -472,7 +472,7 @@ func _buy_summary() -> String:
 func _refresh_save() -> void:
     var missing: Array = []
     if _npc_id == "" and _wardrobe_loaded:
-        missing = FarmerOutfit.missing_goods(_wardrobe, _picks)
+        missing = Outfit.missing_goods(_wardrobe, _picks)
     var buyable := not missing.is_empty()
     for good in missing:
         if not _buyable_here(good):
@@ -491,11 +491,11 @@ func _store_goods(item: Dictionary, pick: Dictionary) -> Array:
     var wanted: Array = [str(item.get("good", ""))]
     var ramps: Dictionary = pick.get("ramps", {})
     for slot in ramps:
-        wanted.append(FarmerOutfit.dye_for(_wardrobe, str(slot), int(ramps[slot])))
+        wanted.append(Outfit.dye_for(_wardrobe, str(slot), int(ramps[slot])))
     for good in wanted:
         if good == "" or goods.has(good):
             continue
-        if not FarmerOutfit.holds(_wardrobe, good) or str(_buys.get(good, {}).get("state", "")) == "bought":
+        if not Outfit.holds(_wardrobe, good) or str(_buys.get(good, {}).get("state", "")) == "bought":
             goods.append(good)
     return goods
 
@@ -520,8 +520,8 @@ func _store_line(good: String) -> Control:
     return line
 
 func _store_text(good: String) -> String:
-    var label := FarmerOutfit.good_label(_wardrobe, good)
-    var price := FarmerOutfit.good_price(_wardrobe, good)
+    var label := Outfit.good_label(_wardrobe, good)
+    var price := Outfit.good_price(_wardrobe, good)
     var about := ", about %d coins" % price if price > 0 else ""
     var buy: Dictionary = _buys.get(good, {})
     var seller := str(buy.get("seller", ""))
@@ -556,16 +556,16 @@ func _seller_for(good: String) -> String:
 ## The body row cycles the figure; every other row cycles its items plus none.
 func _choice_label(category: String) -> String:
     if category == "body":
-        return "Curved" if _picks.get("figure", "") == FarmerOutfit.CURVED else "Straight"
+        return "Curved" if _picks.get("figure", "") == Outfit.CURVED else "Straight"
     var pick: Dictionary = _picks.get("items", {}).get(category, {})
-    var item: Dictionary = FarmerOutfit.items_by_id(_wardrobe).get(str(pick.get("item", "")), {})
+    var item: Dictionary = Outfit.items_by_id(_wardrobe).get(str(pick.get("item", "")), {})
     return str(item.get("label", "None")) if not item.is_empty() else "None"
 
 func _cycle(category: String, step: int) -> void:
     if category == "body":
-        _picks["figure"] = FarmerOutfit.STRAIGHT if _picks.get("figure", "") == FarmerOutfit.CURVED else FarmerOutfit.CURVED
+        _picks["figure"] = Outfit.STRAIGHT if _picks.get("figure", "") == Outfit.CURVED else Outfit.CURVED
     else:
-        var options := FarmerOutfit.items_in(_wardrobe, category)
+        var options := Outfit.items_in(_wardrobe, category)
         var ids: Array = [""]
         for item in options:
             ids.append(str(item.get("id", "")))
@@ -583,8 +583,8 @@ func _cycle(category: String, step: int) -> void:
 ## Colours for an item switched to: what the category last wore, slot by slot,
 ## else the first offered colour. A first beard takes the hair's colour.
 func _colours_for_switch(category: String, item_id: String) -> Dictionary:
-    var item: Dictionary = FarmerOutfit.items_by_id(_wardrobe).get(item_id, {})
-    var ramps := FarmerOutfit.first_colours(_wardrobe, item)
+    var item: Dictionary = Outfit.items_by_id(_wardrobe).get(item_id, {})
+    var ramps := Outfit.first_colours(_wardrobe, item)
     var before: Dictionary = _remembered.get(category, {})
     if category == "beard" and before.is_empty():
         before = _picks.get("items", {}).get("hair", {}).get("ramps", {})
@@ -597,12 +597,12 @@ func _swatch_row(category: String, slot: String, selected: int) -> Control:
     var flow := HFlowContainer.new()
     flow.add_theme_constant_override("h_separation", 4)
     flow.add_theme_constant_override("v_separation", 4)
-    var family: Array = FarmerPalettes.RAMPS.get(FarmerPalettes.FAMILY.get(slot, ""), [])
+    var family: Array = DyePalettes.RAMPS.get(DyePalettes.FAMILY.get(slot, ""), [])
     var size := float(OrientationGuard.text_size(18))
     # The colours the player may wear first, then the dyed ones to try on.
-    var open := FarmerOutfit.open_colours(_wardrobe, slot)
+    var open := Outfit.open_colours(_wardrobe, slot)
     var order: Array[int] = open.duplicate()
-    for index in FarmerOutfit.colours_for(_wardrobe, slot):
+    for index in Outfit.colours_for(_wardrobe, slot):
         if not open.has(index):
             order.append(index)
     for index in order:
@@ -612,9 +612,9 @@ func _swatch_row(category: String, slot: String, selected: int) -> Control:
         var tone: int = mini(int(SWATCH_TONE.get(slot, 1)), ramp.size() - 1)
         var swatch := Panel.new()
         if not open.has(index):
-            var dye := FarmerOutfit.dye_for(_wardrobe, slot, index)
+            var dye := Outfit.dye_for(_wardrobe, slot, index)
             swatch.modulate.a = LOCKED_SWATCH_ALPHA
-            swatch.tooltip_text = FarmerOutfit.good_label(_wardrobe, dye) + " — sold at the Store"
+            swatch.tooltip_text = Outfit.good_label(_wardrobe, dye) + " — sold at the Store"
         swatch.custom_minimum_size = Vector2(size, size)
         swatch.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
         var style := StyleBoxFlat.new()
@@ -661,7 +661,7 @@ func _on_buy_quotes(result: int, code: int, _headers: PackedStringArray, body: P
         return
     var seller := str(_buys.get(good, {}).get("seller", ""))
     var terms := {"seller": seller, "item": good, "qty": 1,
-        "amount": maxi(1, FarmerOutfit.good_price(_wardrobe, good)), "consume_now": false}
+        "amount": maxi(1, Outfit.good_price(_wardrobe, good)), "consume_now": false}
     # A failed quote read is no reason to stop: the list-price offer still works.
     var data = JSON.parse_string(body.get_string_from_utf8()) if code == 200 else null
     if result == HTTPRequest.RESULT_SUCCESS and code == 200 and data is Dictionary:
@@ -864,7 +864,7 @@ func _place_doll() -> void:
 ## Centre the figure in the box, which crops the empty rows around it: the
 ## figure spans the cell from HEAD_ROOM (a hat's top) down to the feet on
 ## GROUND, a little above the cell's middle.
-func _place_in(doll: FarmerDoll, box: Control, s: float) -> void:
+func _place_in(doll: PaperDoll, box: Control, s: float) -> void:
     if doll == null:
         return
     var cell := SalemRig.CELL_SIZE * s
@@ -875,8 +875,8 @@ func _place_in(doll: FarmerDoll, box: Control, s: float) -> void:
 func _rebuild_preview() -> void:
     _preview_gen += 1
     var gen := _preview_gen
-    var sprite := FarmerOutfit.preview_sprite(FarmerOutfit.compose(_wardrobe, _picks))
-    var paths := FarmerDoll.sheet_paths(sprite)
+    var sprite := Outfit.preview_sprite(Outfit.compose(_wardrobe, _picks))
+    var paths := PaperDoll.sheet_paths(sprite)
     var remaining := {"count": paths.size()}
     var settle := func():
         remaining.count -= 1
@@ -903,8 +903,8 @@ func _show_doll(sprite: Dictionary) -> void:
     _play_preview()
     _turn_timer.start()
 
-func _make_doll(sprite: Dictionary, box: Control, s: float) -> FarmerDoll:
-    var doll := FarmerDoll.new()
+func _make_doll(sprite: Dictionary, box: Control, s: float) -> PaperDoll:
+    var doll := PaperDoll.new()
     doll.setup(sprite, _preview_sheets)
     if doll.sprite_frames == null:
         doll.free()
@@ -936,11 +936,11 @@ func _on_save() -> void:
     if character_name == "":
         _error.text = "Enter a name."
         return
-    var missing := FarmerOutfit.missing_goods(_wardrobe, _picks)
+    var missing := Outfit.missing_goods(_wardrobe, _picks)
     if not missing.is_empty():
         var labels: Array = []
         for good in missing:
-            labels.append(FarmerOutfit.good_label(_wardrobe, good))
+            labels.append(Outfit.good_label(_wardrobe, good))
         _error.text = "You do not have: %s. Buy them first." % ", ".join(labels)
         return
     _saving = true
@@ -969,7 +969,7 @@ func _on_create_done(result: int, code: int, _headers: PackedStringArray, _body:
     _send_outfit(character_name)
 
 func _send_outfit(character_name: String) -> void:
-    var layers := FarmerOutfit.compose(_wardrobe, _picks)
+    var layers := Outfit.compose(_wardrobe, _picks)
     if not _post("/api/village/pc/outfit", JSON.stringify({"layers": layers}), _on_outfit_done.bind(character_name, layers)):
         _fail("The village did not answer. Try again.")
 
@@ -1000,7 +1000,7 @@ func _save_npc() -> void:
     _saving = true
     _save_button.disabled = true
     _error.text = ""
-    var layers := FarmerOutfit.compose(_wardrobe, _picks)
+    var layers := Outfit.compose(_wardrobe, _picks)
     if not _post("/api/village/admin/npc/outfit", JSON.stringify({"npc_id": _npc_id, "layers": layers}), _on_npc_outfit_done.bind(layers)):
         _fail("The village did not answer. Try again.")
 

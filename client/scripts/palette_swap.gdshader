@@ -1,7 +1,7 @@
 shader_type canvas_item;
 
 // Palette swap for a villager's clothes (LLM-691). Each layer sheet is
-// drawn in placeholder ramps; FarmerDoll fills swap_from with the placeholder
+// drawn in placeholder ramps; PaperDoll fills swap_from with the placeholder
 // colours the layer uses and swap_to with the chosen ramp, so one shared sheet
 // renders in any colourway. Pixels matching no entry (outline, eye white) pass
 // through unchanged.

@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-// farmer_wardrobe.go — what a player may wear (LLM-691). The character creator
+// wardrobe.go — what a player may wear (LLM-691). The character creator
 // dresses a player on a paper-doll rig: it picks items from this wardrobe,
 // composes their layer sheets into a layer list, and sends it to pc/outfit.
 // The client owns the composition (layer order, the figure variants, an item's
@@ -128,7 +128,7 @@ type FarmerWardrobeSeller struct {
 }
 
 // FarmerWardrobe is the pc/wardrobe payload. Colours maps a ramp slot to the
-// indexes (into the client's FarmerPalettes family for that slot) the creator
+// indexes (into the client's DyePalettes family for that slot) the creator
 // shows; Dyes says which of them need a dye. Goods prices every wardrobe good
 // and dye; Held lists the ones the caller's PC holds; Outfit is the PC's own
 // chosen layer list, which can name pieces it no longer holds. Sellers lists,
@@ -165,7 +165,7 @@ var farmerWardrobeCategories = []FarmerWardrobeCategory{
 // farmerColours: skin takes all 18 ramps; hair, c3 and c4 keep the natural
 // ones (earth tones, greys, muted blues and greens — Jeff, 10-07). White hair
 // (hair 58), a muted tan (c3 48) and charcoal (c4 59) are our own ramps
-// (LLM-966, client FarmerPalettes), all undyed.
+// (LLM-966, client DyePalettes), all undyed.
 var farmerColours = map[string][]int{
 	"skin": {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17},
 	"hair": {0, 1, 2, 3, 4, 5, 7, 16, 17, 19, 22, 23, 24, 26, 27, 29, 30, 31, 34, 36, 37, 39, 43, 45, 50, 53, 58},
@@ -186,7 +186,7 @@ func wardrobeItem(category, id, label string, slots []string, layers ...string) 
 		}
 		layer.Order = slices.Index(salemLayerOrder, name)
 		if layer.Order < 0 {
-			panic("sim/farmer_wardrobe: " + name + " is not a rig layer")
+			panic("sim/wardrobe: " + name + " is not a rig layer")
 		}
 		layer.Sheet = SalemSheetRoot + name + ".png"
 		if !salemSharedLayers[name] {

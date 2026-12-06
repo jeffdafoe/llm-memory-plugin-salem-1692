@@ -78,7 +78,7 @@ func _test_tent_raised() -> void:
 
 ## A villager in a container, as world.gd draws one.
 func _farmer(world) -> Array:
-    var doll := FarmerDoll.new()
+    var doll := PaperDoll.new()
     doll.setup(Villager.sprite(), Villager.sheets())
     doll.name = "CharacterSprite"
     doll.speed_scale = 0.0

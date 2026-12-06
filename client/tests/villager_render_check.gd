@@ -4,7 +4,7 @@ extends SceneTree
 ## the headless renderer draws nothing). Runs windowed, by hand:
 ##   godot_console --path client --script res://tests/villager_render_check.gd
 ## Builds every outfit in ROWS (a JSON dump of the live salem_base npc_sprite
-## rows) with the client's own FarmerDoll on the real terrain, and saves the six
+## rows) with the client's own PaperDoll on the real terrain, and saves the six
 ## walk frames as OUT_DIR/crowd-<zoom>-<frame>.png, the dolls facing south,
 ## east, north and west in turn. With "-- poses" after the script each doll
 ## plays another of the rig's motions instead (poses-<zoom>-<frame>.png). Run
@@ -89,18 +89,18 @@ func _add(layers: Array, i: int) -> String:
     var data := {"rig": "salem_base", "layers": layers}
     var sheets := {}
     var missing := ""
-    for path in FarmerDoll.sheet_paths(data):
+    for path in PaperDoll.sheet_paths(data):
         sheets[path] = load(path) if ResourceLoader.exists(path) else null
         if sheets[path] == null and missing == "":
             missing = path
-    var doll := FarmerDoll.new()
+    var doll := PaperDoll.new()
     doll.setup(data, sheets)
     if doll.sprite_frames == null:
         doll.free()
         return missing if missing != "" else "body"
     doll.centered = false
     var at := Vector2(W * 16 + (i % COLUMNS - COLUMNS / 2) * 66, H * 16 + (i / COLUMNS - 1) * 110 + 40)
-    doll.position = at - Vector2(128 * FarmerDoll.ANCHOR.x, 128 * FarmerDoll.ANCHOR.y)
+    doll.position = at - Vector2(128 * PaperDoll.ANCHOR.x, 128 * PaperDoll.ANCHOR.y)
     get_root().add_child(doll)
     doll.animation = POSES[i % POSES.size()] if _poses else ["south", "east", "north", "west"][i % 4] + "_walk"
     doll.pause()

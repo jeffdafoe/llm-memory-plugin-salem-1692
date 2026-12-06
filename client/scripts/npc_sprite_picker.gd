@@ -153,7 +153,7 @@ func _on_sprites_loaded(result: int, code: int, _headers: PackedStringArray, bod
     if json == null or not (json is Array):
         return
     # A villager's own outfit (LLM-691) is not a look to pick.
-    _sprites = json.filter(func(s): return s is Dictionary and FarmerDoll.is_offered(s))
+    _sprites = json.filter(func(s): return s is Dictionary and PaperDoll.is_offered(s))
     _sprites_loaded = true
     _rebuild_grid()
 
