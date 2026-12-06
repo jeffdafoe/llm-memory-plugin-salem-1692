@@ -516,12 +516,22 @@ func _test_outfit_change_keeps_the_look() -> void:
     _world.placed_npcs["look"] = c
     var outfit := _sprite_data("straight")
     outfit["layers"] = outfit["layers"].filter(func(l): return not str(l["sheet"]).contains("apron") and not str(l["sheet"]).contains("gloves"))
+    for l in outfit["layers"]:
+        if str(l["sheet"]).get_file() == "shirt.png":
+            l["ramps"] = {"c4": 3}     # a dye, so wear has something to fade
     _world.apply_npc_appearance_changed({"id": "look", "work_clothes": "smithy", "clothes_wear": 2})
     _world._swap_npc_sprite("look", outfit)
     var doll: FarmerDoll = _world._npc_sprite(c)
     _check("the new outfit, in the smith's leathers", [doll._work_clothes, c.get_meta("sprite_data")["clothes_wear"]], ["smithy", 2])
     var shirt: AnimatedSprite2D = doll._layers.filter(func(l): return FarmerDoll._layer_name(doll._specs_of[l]) == "shirt")[0]
     _check("threadbare: patched", shirt.material.get_shader_parameter("patched"), true)
+    _world.apply_npc_appearance_changed({"id": "look", "work_clothes": "", "clothes_wear": 1})
+    _check("worn: faded but not patched", [shirt.has_meta("patch"), shirt.material.get_shader_parameter("patched")], [false, null])
+    var ramps: Dictionary = doll._specs_of[shirt].get("ramps", {})
+    var dyed: PackedVector3Array = shirt.material.get_shader_parameter("swap_to")
+    _check("worn: the light fade", [dyed == FarmerDoll._swap_material(ramps, 0.2).get_shader_parameter("swap_to"),
+        dyed == FarmerDoll._swap_material(ramps, 0.45).get_shader_parameter("swap_to"),
+        dyed == FarmerDoll._swap_material(ramps, 0.0).get_shader_parameter("swap_to")], [true, false, false])
     _world.apply_npc_appearance_changed({"id": "look", "work_clothes": "", "clothes_wear": 0})
     _check("good again: not", [shirt.has_meta("patch"), shirt.material.get_shader_parameter("patched")], [false, null])
     _world.placed_npcs.erase("look")
