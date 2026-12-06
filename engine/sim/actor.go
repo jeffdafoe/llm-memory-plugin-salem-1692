@@ -1363,6 +1363,12 @@ type Actor struct {
 	// in flight or the turn had no scope. Ephemeral: wiped on LoadWorld.
 	inFlightScope string
 
+	// promptScope is the conversation scope the in-flight turn claimed when its
+	// prompt was built (ClaimTickScope, LLM-1230). Held until the turn completes,
+	// even if the actor moves on. "" until claimed, or when the turn had no
+	// scope. Ephemeral: wiped on LoadWorld.
+	promptScope string
+
 	// recentlyConsumedSourceKeys is the bounded per-actor set of warrant
 	// source keys whose tick attempt addressed them — tryStampWarrant's
 	// third dedup path, suppressing a delayed duplicate of an already-

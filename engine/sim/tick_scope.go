@@ -13,12 +13,23 @@ import "time"
 // in flight from emit, when it is queued, until CompleteReactorTick, so the gate
 // covers a queued turn as well as a running one.
 //
-// An in-flight turn holds two scopes: the one it was queued in (inFlightScope,
-// recorded at emit) and the one its actor stands in now. The first keeps the
-// conversation reserved if the actor leaves it mid-turn — a walk already under
-// way can carry it out while the turn still answers that conversation. The
-// second covers an actor whose walk carries it INTO a conversation before its
-// prompt is built.
+// An in-flight turn holds up to three scopes: the one it was queued in
+// (inFlightScope, recorded at emit), the one its prompt was built in
+// (promptScope, claimed by ClaimTickScope), and the one its actor stands in
+// now. The first two keep the conversation reserved if the actor leaves it
+// mid-turn — a walk already under way can carry it out while the turn still
+// answers that conversation. The third holds back new turns in a conversation
+// the actor has walked into.
+//
+// The evaluator's gate runs when a turn is queued, and a queued turn can wait
+// a while for a worker. A villager queued outdoors whose walk carries it into
+// the Tavern would then build a Tavern prompt while another Tavern turn is
+// still running. So the harness claims the scope again just before it builds
+// the prompt (ClaimTickScope, on the world goroutine): if another turn has
+// already claimed that conversation for its prompt, this turn goes back for a
+// retry (StaleStageScopeBusy) with its warrants reopened, and the evaluator's
+// gate holds the retry until that turn completes. The claim checks only other
+// prompt claims, so two queued turns never wait on each other there.
 //
 // Not covered: two turns already running when the engine itself puts both
 // actors into one conversation (an outdoor arrival encounter huddling two
@@ -60,7 +71,7 @@ func tickScopeKey(w *World, a *Actor) string {
 }
 
 // tickScopeBusy reports whether another actor holds a turn in flight in a's
-// conversation, by either of the scopes described above. The in-flight check
+// conversation, by any of the scopes described above. The in-flight check
 // comes first, so scope keys (conversationalScopeStructure resolves a loiter
 // pin) are computed only for the few actors with a turn in flight. MUST run on
 // the world goroutine.
@@ -78,7 +89,7 @@ func tickScopeBusy(w *World, a *Actor) bool {
 				return false
 			}
 		}
-		if other.inFlightScope == key || tickScopeKey(w, other) == key {
+		if other.inFlightScope == key || other.promptScope == key || tickScopeKey(w, other) == key {
 			return true
 		}
 	}
@@ -115,4 +126,43 @@ func deferForTickCapacity(w *World, actor *Actor, now time.Time, gate string, la
 			Detail:  map[string]string{"gate": gate, "lane": lane.String()},
 		})
 	}
+}
+
+// TickScopeClaim is ClaimTickScope's reply.
+type TickScopeClaim struct {
+	// Busy: another turn has claimed this actor's conversation for its prompt
+	// and has not completed. Build no prompt; retry later.
+	Busy bool
+
+	// Tick is World.TickCounter when the claim ran. A published snapshot with
+	// AtTick > Tick reflects the world at or after the claim, so a prompt built
+	// from it sees every turn that completed before the claim.
+	Tick uint64
+}
+
+// ClaimTickScope is the prompt-build half of the scope gate (LLM-1230). The
+// harness sends it after the turn is taken off the queue and before it reads
+// the snapshot it builds the prompt from. It claims the conversation the actor
+// stands in NOW for this attempt, unless another in-flight turn has already
+// claimed the same one. A missing actor or a superseded attempt claims nothing
+// and is not Busy: the harness's preflight stale check reports those.
+func ClaimTickScope(actorID ActorID, attemptID TickAttemptID) Command {
+	return Command{Fn: func(w *World) (any, error) {
+		claim := TickScopeClaim{Tick: w.TickCounter}
+		a := w.Actors[actorID]
+		if a == nil || !a.TickInFlight || a.TickAttemptID != attemptID {
+			return claim, nil
+		}
+		key := tickScopeKey(w, a)
+		if key != "" {
+			for id, other := range w.Actors {
+				if id != actorID && other != nil && other.TickInFlight && other.promptScope == key {
+					claim.Busy = true
+					return claim, nil
+				}
+			}
+		}
+		a.promptScope = key
+		return claim, nil
+	}}
 }

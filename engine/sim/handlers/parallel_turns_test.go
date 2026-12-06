@@ -84,6 +84,11 @@ func newParallelFixture(t *testing.T, ids []sim.ActorID, workerCount int, client
 		// Short backoff so a turn the scope gate holds back is retried
 		// within the test's time.
 		world.Settings.AdmissionBackoff = 5 * time.Millisecond
+		// Short pacing, so a retried turn (scope_busy) comes due again
+		// within the test's time rather than after the 5 s per-actor gap.
+		world.Settings.MinReactorTickGap = time.Millisecond
+		world.Settings.ReactorJitterMin = time.Millisecond
+		world.Settings.ReactorJitterMax = 2 * time.Millisecond
 		return nil, nil
 	}}); err != nil {
 		cancelWorld()
@@ -177,14 +182,53 @@ func TestParallelTurns_OneConversationTakesTurns(t *testing.T) {
 	}
 }
 
+// sayRegistry registers a terminal `say` tool that puts "the line from <actor>"
+// into the speaker's conversation, the way a spoken line lands in the huddle's
+// recent-conversation ring.
+func sayRegistry(t *testing.T) *Registry {
+	t.Helper()
+	r := NewRegistry()
+	say := func(in HandlerInput) (sim.Command, error) {
+		return sim.Command{Fn: func(world *sim.World) (any, error) {
+			a := world.Actors[in.ActorID]
+			h := world.Huddles[a.CurrentHuddleID]
+			h.AppendUtterance(a.ID, a.DisplayName, "the line from "+string(a.ID), time.Now(), 0)
+			return nil, nil
+		}}, nil
+	}
+	if err := r.RegisterCommit("say", json.RawMessage(`{"type":"object"}`), passthroughDecode, say, true); err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	return r
+}
+
+// requestText is everything a request showed the model: the per-turn context
+// (where the "## Recent conversation here" section goes) and the messages.
+func requestText(req llm.Request) string {
+	var b strings.Builder
+	b.WriteString(req.EphemeralContext)
+	for _, m := range req.Messages {
+		b.WriteString(m.Content)
+	}
+	return b.String()
+}
+
 // speakFirstClient answers the first call with one `say` tool call and every
 // later call with nothing, and keeps every request, so a test can read what the
-// second turn's prompt showed.
+// second turn's prompt showed. The first call waits for release when it is set,
+// else for hold; later calls wait for hold.
 type speakFirstClient struct {
-	hold time.Duration
+	hold    time.Duration
+	release chan struct{}
 
 	mu       sync.Mutex
 	requests []llm.Request
+}
+
+func (c *speakFirstClient) requestCount() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.requests)
 }
 
 func (c *speakFirstClient) Complete(ctx context.Context, req llm.Request) (llm.Response, error) {
@@ -192,7 +236,12 @@ func (c *speakFirstClient) Complete(ctx context.Context, req llm.Request) (llm.R
 	c.requests = append(c.requests, req)
 	first := len(c.requests) == 1
 	c.mu.Unlock()
+	var released <-chan struct{}
+	if first {
+		released = c.release
+	}
 	select {
+	case <-released:
 	case <-time.After(c.hold):
 	case <-ctx.Done():
 	}
@@ -209,18 +258,7 @@ func (c *speakFirstClient) Complete(ctx context.Context, req llm.Request) (llm.R
 // snapshot and the second never sees the first's reply.
 func TestParallelTurns_NextTurnSeesTheReply(t *testing.T) {
 	ids := []sim.ActorID{"bea", "cal"}
-	r := NewRegistry()
-	say := func(in HandlerInput) (sim.Command, error) {
-		return sim.Command{Fn: func(world *sim.World) (any, error) {
-			a := world.Actors[in.ActorID]
-			h := world.Huddles[a.CurrentHuddleID]
-			h.AppendUtterance(a.ID, a.DisplayName, "the line from "+string(a.ID), time.Now(), 0)
-			return nil, nil
-		}}, nil
-	}
-	if err := r.RegisterCommit("say", json.RawMessage(`{"type":"object"}`), passthroughDecode, say, true); err != nil {
-		t.Fatalf("register: %v", err)
-	}
+	r := sayRegistry(t)
 	client := &speakFirstClient{hold: 20 * time.Millisecond}
 	w, tel, _ := newParallelFixture(t, ids, 3, client, r)
 
@@ -255,14 +293,87 @@ func TestParallelTurns_NextTurnSeesTheReply(t *testing.T) {
 	if len(client.requests) < 2 {
 		t.Fatalf("model calls = %d, want at least 2", len(client.requests))
 	}
-	// The conversation section is part of the per-turn context, sent beside
-	// the messages.
-	var prompt strings.Builder
-	prompt.WriteString(client.requests[1].EphemeralContext)
-	for _, m := range client.requests[1].Messages {
-		prompt.WriteString(m.Content)
+	if prompt := requestText(client.requests[1]); !strings.Contains(prompt, "the line from ") {
+		t.Errorf("the second turn's prompt does not carry the first turn's reply:\n%s", prompt)
 	}
-	if !strings.Contains(prompt.String(), "the line from ") {
-		t.Errorf("the second turn's prompt does not carry the first turn's reply:\n%s", prompt.String())
+}
+
+// TestParallelTurns_WalkedInWhileQueuedRetries: Cal is at the model in the
+// Tavern. Bea's turn is queued while she is outdoors — no conversation, so the
+// evaluator lets it through — and her walk carries her into the Tavern
+// conversation before her prompt is built. At prompt build the scope claim finds
+// Cal's turn holding the Tavern, so Bea's turn goes back for a retry without
+// reaching the model. Once Cal's reply has landed, Bea's retried turn runs and
+// its prompt carries that reply.
+func TestParallelTurns_WalkedInWhileQueuedRetries(t *testing.T) {
+	ids := []sim.ActorID{"bea", "cal"}
+	client := &speakFirstClient{hold: 10 * time.Second, release: make(chan struct{})}
+	w, tel, _ := newParallelFixture(t, ids, 3, client, sayRegistry(t))
+
+	now := time.Now()
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		world.Structures["tavern"] = &sim.Structure{ID: "tavern", DisplayName: "Tavern"}
+		world.Actors["cal"].InsideStructureID = "tavern"
+		for _, id := range ids {
+			world.Actors[id].Kind = sim.KindNPCStateful
+		}
+		// Bea's walk-in, timed to land after her turn is queued and before
+		// its worker reads the world: this subscriber runs inline in the
+		// same emit that queued the job, so the worker's first world command
+		// sees her already inside and in the conversation.
+		moved := false
+		world.Subscribe(sim.SubscriberFunc(func(world *sim.World, evt sim.Event) {
+			if e, ok := evt.(*sim.ReactorTickDue); ok && e.ActorID == "bea" && !moved {
+				moved = true
+				world.Actors["bea"].InsideStructureID = "tavern"
+				if _, err := sim.JoinHuddle("bea", "tavern", "", time.Now()).Fn(world); err != nil {
+					t.Errorf("bea JoinHuddle: %v", err)
+				}
+			}
+		}))
+		return nil, nil
+	}}); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	if _, err := w.Send(sim.JoinHuddle("cal", "tavern", "", now)); err != nil {
+		t.Fatalf("JoinHuddle(cal): %v", err)
+	}
+
+	// Cal's turn reaches the model and is held there.
+	seedDueWarrantFor(t, w, "cal", now)
+	if _, err := w.Send(sim.EvaluateReactors(now)); err != nil {
+		t.Fatalf("EvaluateReactors: %v", err)
+	}
+	eventually(t, "cal at the model", func() bool { return client.requestCount() == 1 })
+
+	// Bea's turn is queued from outdoors, then sent back at prompt build.
+	seedDueWarrantFor(t, w, "bea", time.Now())
+	if _, err := w.Send(sim.EvaluateReactors(time.Now())); err != nil {
+		t.Fatalf("EvaluateReactors: %v", err)
+	}
+	eventually(t, "bea's turn sent back for a retry", func() bool {
+		for _, r := range tel.snapshot() {
+			if r.ActorID == "bea" && r.Detail["stale_stage"] == "scope_busy" {
+				return true
+			}
+		}
+		return false
+	})
+	if got := client.requestCount(); got != 1 {
+		t.Fatalf("model calls while cal's turn is held = %d, want 1 (bea must not reach the model)", got)
+	}
+
+	// Cal speaks; Bea's retried turn then runs and sees the line.
+	close(client.release)
+	eventually(t, "bea's retried turn ran", func() bool {
+		if _, err := w.Send(sim.EvaluateReactors(time.Now())); err != nil {
+			t.Fatalf("EvaluateReactors: %v", err)
+		}
+		return client.requestCount() == 2 && finishedActors(tel)["cal"]
+	})
+	client.mu.Lock()
+	defer client.mu.Unlock()
+	if prompt := requestText(client.requests[1]); !strings.Contains(prompt, "the line from cal") {
+		t.Errorf("bea's prompt does not carry cal's reply:\n%s", prompt)
 	}
 }

@@ -333,3 +333,62 @@ func TestEvaluateReactors_ScopeGate_StallPin(t *testing.T) {
 		t.Errorf("served = %s, want %s (buyer1 at the pin waits for the keeper)", got, want)
 	}
 }
+
+// claimFor sends ClaimTickScope for the actor's current attempt.
+func claimFor(t *testing.T, w *sim.World, id sim.ActorID) sim.TickScopeClaim {
+	t.Helper()
+	v, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		return world.Actors[id].TickAttemptID, nil
+	}})
+	if err != nil {
+		t.Fatalf("read attempt: %v", err)
+	}
+	reply, err := w.Send(sim.ClaimTickScope(id, v.(sim.TickAttemptID)))
+	if err != nil {
+		t.Fatalf("ClaimTickScope(%s): %v", id, err)
+	}
+	return reply.(sim.TickScopeClaim)
+}
+
+// TestClaimTickScope: the prompt-build claim. Two turns queued in one
+// conversation (Bea's walk carried her in after hers was queued) do not wait on
+// each other at the claim — the first to build its prompt claims the
+// conversation, the second is sent back while the first runs, and claims once
+// it completes. A superseded attempt claims nothing.
+func TestClaimTickScope(t *testing.T) {
+	w, adm, _, served := buildAdmissionWaitWorld(t, []sim.ActorID{"bea", "cal"})
+	addStructures(t, w, "tavern")
+	joinAt(t, w, "tavern", "cal")
+	clearCycles(t, w)
+	now := time.Now().UTC()
+
+	// Both queued: Bea from outdoors, Cal in the Tavern.
+	openDueCycle(t, w, "bea", now, now)
+	openDueCycle(t, w, "cal", now, now)
+	scanWithSlots(t, w, adm, 2, now)
+	if len(*served) != 2 {
+		t.Fatalf("queued = %v, want both", *served)
+	}
+	joinAt(t, w, "tavern", "bea") // her walk carries her in while queued
+
+	if c := claimFor(t, w, "cal"); c.Busy {
+		t.Fatalf("cal's claim with no other claim in the Tavern was Busy")
+	}
+	if c := claimFor(t, w, "bea"); !c.Busy {
+		t.Errorf("bea's claim while cal's turn holds the Tavern was not Busy")
+	}
+	finishTick(t, w, "cal")
+	if c := claimFor(t, w, "bea"); c.Busy {
+		t.Errorf("bea's claim after cal's turn finished was Busy")
+	}
+
+	// A superseded attempt claims nothing and is not Busy: the harness's own
+	// stale check reports it.
+	reply, err := w.Send(sim.ClaimTickScope("cal", "no-such-attempt"))
+	if err != nil {
+		t.Fatalf("ClaimTickScope: %v", err)
+	}
+	if reply.(sim.TickScopeClaim).Busy {
+		t.Errorf("a superseded attempt's claim was Busy")
+	}
+}

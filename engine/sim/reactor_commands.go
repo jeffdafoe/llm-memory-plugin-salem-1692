@@ -139,6 +139,14 @@ const (
 	// stages above (it means "world goroutine lagging, re-attempt", not
 	// "the actor moved on"). The LLM was not called.
 	StaleStageSnapshotLag
+
+	// StaleStageScopeBusy — NOT a genuine supersession either (LLM-1230). At
+	// prompt build, ClaimTickScope found another running turn holding the
+	// conversation this actor now stands in (it walked in while its turn was
+	// queued). The consumed batch carries forward for a retry, which the
+	// evaluator's scope gate holds until that turn completes. The LLM was not
+	// called.
+	StaleStageScopeBusy
 )
 
 // String renders the stage as a stable lowercase label.
@@ -154,6 +162,8 @@ func (s StaleStage) String() string {
 		return "at_complete"
 	case StaleStageSnapshotLag:
 		return "snapshot_lag"
+	case StaleStageScopeBusy:
+		return "scope_busy"
 	default:
 		return "unknown"
 	}
@@ -351,6 +361,7 @@ func CompleteReactorTick(actorID ActorID, attemptID TickAttemptID, result TickRe
 			actor.TickAttemptID = ""
 			actor.inFlightSourceKeys = nil
 			actor.inFlightScope = ""
+			actor.promptScope = ""
 
 			// Degeneracy observer (LLM-94): fold this completion's yield into
 			// the actor's futility streak. No-op unless explicitly enabled.
@@ -1041,6 +1052,7 @@ func EvaluateReactors(now time.Time) Command {
 				// LLM-1230: reserve the conversation for this turn until it
 				// completes (see tickScopeBusy).
 				actor.inFlightScope = tickScopeKey(w, actor)
+				actor.promptScope = ""
 				recordReactorTick(actor, now, rateCap)
 				// LLM-156: count this tick toward the shared-VA's per-agent window
 				// too, so the slug's aggregate pacing sees it. No-op for an

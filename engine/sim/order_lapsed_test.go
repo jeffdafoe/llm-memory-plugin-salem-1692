@@ -614,7 +614,14 @@ func TestOrderLapsed_SleepingSellerGetsItOnWaking(t *testing.T) {
 	})
 
 	// The waking turn: emitted by the evaluator, built from the published
-	// snapshot the way the worker builds it, answered, acknowledged.
+	// snapshot the way the worker builds it, answered, acknowledged. Alice is
+	// due too, in the same conversation, and one conversation takes one turn
+	// at a time (LLM-1230) — so drop her cycle, or the scan holds the smith
+	// back whenever it reaches her first.
+	mustSend(t, w, func(world *sim.World) {
+		a := world.Actors["alice"]
+		a.Warrants, a.WarrantedSince, a.WarrantDueAt = nil, nil, nil
+	})
 	attempt, batch := emitTick(t, w, "smith", wake.Add(time.Minute))
 	rendered := renderFor(t, w, "smith", batch)
 	sellerLine := sim.OrderLapsedSellerNarration("Alice", "1 nail", 6, 6, false, false)

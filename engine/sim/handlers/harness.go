@@ -323,7 +323,41 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 	// short sleeps) until the snapshot reaches past our dispatch tick, so the
 	// stale check below only ever runs against a snapshot fresh enough to
 	// witness it (LLM-275).
-	snap, fresh, wait := h.waitForFreshSnapshot(ctx, w, job.dispatchTick)
+	//
+	// LLM-1230: before reading that snapshot, claim the conversation the actor
+	// stands in now (sim.ClaimTickScope, on the world goroutine). With more
+	// than one worker, another member of that conversation may already be
+	// deliberating; this turn then retries instead of answering the same line
+	// from the same view. The freshness wait then targets the claim's tick, so
+	// the prompt sees every turn that completed before the claim — the reply
+	// of the turn this one waited for included.
+	claimReply, err := w.SendContext(ctx, sim.ClaimTickScope(job.actorID, job.attemptID))
+	if err != nil {
+		if ctx.Err() != nil {
+			// Shutdown before this tick rendered — same handling as the
+			// cancelled freshness wait below.
+			result.TerminalStatus = sim.TickStatusShutdown
+			result.LLMErrorClass = llm.ErrorContextCancelled.String()
+			result.UnaddressedWarrants = copyWarrants(job.warrants)
+			return result
+		}
+		return failBeforeRender(result, job, "")
+	}
+	claim, _ := claimReply.(sim.TickScopeClaim)
+	if claim.Busy {
+		// Not a supersession: the batch carries forward whole, and the
+		// evaluator's scope gate holds the retry until the claiming turn
+		// completes. No LLM call happened.
+		result.TerminalStatus = sim.TickStatusStale
+		result.StaleStage = sim.StaleStageScopeBusy
+		result.UnaddressedWarrants = copyWarrants(job.warrants)
+		return result
+	}
+	freshAfter := job.dispatchTick
+	if claim.Tick > freshAfter {
+		freshAfter = claim.Tick
+	}
+	snap, fresh, wait := h.waitForFreshSnapshot(ctx, w, freshAfter)
 	result.PreflightWait = wait
 	if snap == nil {
 		// Defensive: a missing published snapshot means the world has not
