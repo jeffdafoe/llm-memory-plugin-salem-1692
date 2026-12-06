@@ -90,6 +90,8 @@ def spot(x, y, facing):
 DENSITY = 2
 SIZE = (128, 112)
 SCENES = {"Market Stall (%s)" % k.capitalize(): res("stall_%s" % k) for k in ROOFS}
+# The Blacksmith's own object (LLM-1264): the wood booth, turned on the map.
+SCENES["Smithy"] = res("stall_wood")
 KEEPER = spot(64, 66, "south")
 HANDS = [spot(30, 66, "south"), spot(98, 66, "south")]
 DOOR = spot(64, 108, "north")
