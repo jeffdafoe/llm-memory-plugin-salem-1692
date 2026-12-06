@@ -46,6 +46,7 @@ const WellBucket = preload("res://scripts/well_bucket.gd")
 const StallDoors = preload("res://scripts/stall_doors.gd")
 const BuildingDoors = preload("res://scripts/building_doors.gd")
 const StallLamp = preload("res://scripts/stall_lamp.gd")
+const ForgeFire = preload("res://scripts/forge_fire.gd")
 const OuthouseDoor = preload("res://scripts/outhouse_door.gd")
 const ChimneySmoke = preload("res://scripts/chimney_smoke.gd")
 const DoorPanelScript = preload("res://scripts/door_panel.gd")
@@ -3346,6 +3347,11 @@ func sync_back_layer(container: Node2D) -> void:
     sprite.position.y -= sort_y
     back.add_child(sprite)
     if not StallScenes.shut(Catalog.assets, container):
+        # The forge fire goes under the lantern, which hangs over its corner.
+        var fire: Sprite2D = ForgeFire.over(str(back_info.get("sheet", "")))
+        if fire != null:
+            fire.position.y -= sort_y
+            back.add_child(fire)
         var lamp := StallLamp.new(self, str(container.get_meta("object_id", "")))
         lamp.position.y = -sort_y
         back.add_child(lamp)

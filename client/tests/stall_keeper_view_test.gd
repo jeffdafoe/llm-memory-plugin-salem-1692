@@ -21,6 +21,8 @@ extends SceneTree
 ##   - a worn stall shows the row of its condition on both layers, with the
 ##     keeper still in view;
 ##   - a stall tagged with a trade has that trade's exterior on both layers;
+##   - an open smithy's forge fire moves, over its mouth in the inside picture,
+##     and a shut one has none (LLM-1247);
 ##   - an open stall has a lit lantern at night and none by day, and a shut one
 ##     has none (LLM-1211);
 ##   - a click on a stall in the editor selects the stall, not its back layer
@@ -41,6 +43,7 @@ const TESTS := [
 ]
 
 const StallLamp = preload("res://scripts/stall_lamp.gd")
+const ForgeFire = preload("res://scripts/forge_fire.gd")
 
 const KINDS := ["wood", "tiled", "fancy"]
 ## As migration LLM-1162-twice-as-deep-stalls sets them.
@@ -322,10 +325,12 @@ func _test_a_trade_has_its_own_exterior() -> void:
         _check("%s: a smithy on load" % kind, _sheets(stall), [smithy, smithy])
         _check("%s: and worn" % kind, _rows(stall), [1, 1])
         _check("%s: its chimney smokes" % kind, stall.get_node("ChimneySmoke").lit, true)
+        _check_forge_fire(kind, stall)
         events._on_object_state_changed({"id": "s1", "state": "closed"})
         await process_frame
         _check("%s: a smithy when shut" % kind, _sheets(stall), [smithy, smithy])
         _check("%s: the fire out when shut" % kind, stall.get_node("ChimneySmoke").lit, false)
+        _check("%s: no forge fire when shut" % kind, _fire_of(stall), null)
         for step in [[["business"], plain], [["smithy"], smithy]]:
             events._handle_message(JSON.stringify({"type": "village_object_tags_updated", "data": {"id": "s1", "tags": step[0]}}))
             await process_frame
@@ -335,6 +340,36 @@ func _test_a_trade_has_its_own_exterior() -> void:
         world.free()
     _check("a stall with no exterior for the trade keeps its own", catalog.trade_sheet("res://assets/trees/well.png", "smithy"), "")
     _done()
+
+
+## An open smithy's forge fire: its own frames, lined up over the forge's mouth
+## in the inside picture (stalls.py FIRE_BOX, frame px (30, 96)), a different
+## frame at each step and every frame in turn.
+func _check_forge_fire(kind: String, stall: Node2D) -> void:
+    var fire: Sprite2D = _fire_of(stall)
+    _check("%s: a forge fire" % kind, fire != null, true)
+    if fire == null:
+        return
+    var back: Sprite2D = stall.get_meta("back_layer").get_child(0)
+    _check("%s: the fire's frames" % kind, fire.texture.resource_path, "res://assets/trees/stall-fire-%s-smithy.png" % kind)
+    _check("%s: the fire over the forge's mouth" % kind, fire.position - back.position, Vector2(30, 96))
+    _check("%s: under the lantern" % kind, fire.get_index() < _lamp_of(stall).get_index(), true)
+    var seen := {fire.frame: true}
+    var repeats := 0
+    for i in 60:
+        var was := fire.frame
+        fire._process(1.0)
+        repeats += 1 if fire.frame == was else 0
+        seen[fire.frame] = true
+    _check("%s: never the same frame twice running" % kind, repeats, 0)
+    _check("%s: every frame shows" % kind, seen.size(), ForgeFire.FRAMES)
+
+
+func _fire_of(stall: Node2D) -> Sprite2D:
+    for child in (stall.get_meta("back_layer") as Node2D).get_children():
+        if child.get_script() == ForgeFire:
+            return child
+    return null
 
 
 ## The sheets a stall's front and back pictures are cut from.
@@ -403,6 +438,7 @@ func _test_lamp_in_an_open_stall_at_night() -> void:
     var stall: Node2D = world.placed_objects["s1"]
     var lamp := _lamp_of(stall)
     _check("open: a lantern", lamp != null, true)
+    _check("open: a market stall has no forge fire", _fire_of(stall), null)
     _check("open: lined up with the stall", lamp.position.y + (stall.get_meta("back_layer") as Node2D).position.y, stall.position.y)
     _check("night: lit", lamp.visible and lamp.light.enabled and lamp.light.energy > 1.0, true)
     world._phase_pos = 0.0

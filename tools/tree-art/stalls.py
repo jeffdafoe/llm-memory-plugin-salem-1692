@@ -15,6 +15,8 @@ stall-door-fancy.png: the side door swinging open, in the same rows (DOOR_BOX).
 
 Each also has a smithy's exterior, in the same frames: stall-wood-smithy.png and
 so on (TRADES, LLM-1198). The client draws it for a placed stall with that tag.
+The smithy's forge fire moves: stall-fire-wood-smithy.png and so on, the
+forge's mouth in FIRE_FRAMES pictures (FIRE_BOX, LLM-1247).
 
 Nothing in a booth is ruled straight or quite like the next one (Jeff,
 2026-12-04: they were "a bit too perfect"): hewn posts, uneven boards and
@@ -493,7 +495,7 @@ def ground_shadow(sd):
     sd.polygon(sc([(x + 4.0, y + 1.6) for x, y in g]), fill=255)
 
 
-def inside(kind, rnd, d, cond=SOUND, trade=""):
+def inside(kind, rnd, d, cond=SOUND, trade="", flicker=None):
     """The open booth's inside, drawn under the keeper: the earth floor, the
     back wall (v VD) with two shelves of stock, the end wall (u 0) with a
     shelf and herbs and onions hung over it, the far post, and a barrel and
@@ -508,7 +510,7 @@ def inside(kind, rnd, d, cond=SOUND, trade=""):
     if trade == "smithy":
         boards(d, gp(0, 0), gp(0, VD), 0, H, wood, 0.32, 8, rnd, horizontal=True)
         post(d, 0, VD, wood, 0.35)
-        smithy_inside(d, rnd, wood)
+        smithy_inside(d, rnd, wood, flicker)
         return
     for h in (17.0, 28.0):
         shelf(d, gp(1.0, VD), gp(UW - 0.6, VD), h, wood, (-BV[0] / 1.1, -BV[1] / 1.1), rnd)
@@ -630,24 +632,40 @@ BED = 15.0                          # the hearth's height, over the counter's
 MOUTH = (2.8, 10.6, 28.0)           # u, u, the hood's lower edge
 
 
-def forge(d, rnd):
-    """A fieldstone hearth with a hood over it and the fire in its mouth."""
+def forge(d, rnd, flicker=None):
+    """A fieldstone hearth with a hood over it and the fire in its mouth.
+    `flicker` (a Random) draws one of the fire's moving frames: the flames of
+    other heights and leaning, the coals and the warmed back wall a little
+    brighter or dimmer. Without it, the fire as the inside picture has it."""
     u0, u1, v0, v1 = FORGE
     m0, m1, top = MOUTH
     stones(d, gp(u1, v0), gp(u1, v1), 0, H, 0.36, rnd)
     stones(d, gp(u0, v0), gp(u1, v0), 0, H, 0.62, rnd)
     # The mouth: soot above, the back wall warmed by the fire.
+    glow = flicker.uniform(-0.07, 0.07) if flicker else 0.0
     for k in range(7):
         a, b = BED + (top - BED) * k / 7, BED + (top - BED) * (k + 1) / 7
-        d.polygon(sc([gp(m0, v0, a), gp(m1, v0, a), gp(m1, v0, b), gp(m0, v0, b)]), fill=B.ramp(FIRE, 0.36 - 0.06 * k) if k < 5 else B.rgb(IRON[0]))
-    # Coals, and flames over them.
+        d.polygon(sc([gp(m0, v0, a), gp(m1, v0, a), gp(m1, v0, b), gp(m0, v0, b)]), fill=B.ramp(FIRE, 0.36 - 0.06 * k + glow * (1 - k / 7)) if k < 5 else B.rgb(IRON[0]))
+    # Coals, and flames over them. rnd places the coals in every frame alike.
     for k in range(12):
         x, y = gp(m0 + 0.5 + (m1 - m0 - 1.0) * k / 11, v0, BED + 0.7 + rnd.uniform(0, 1.0))
-        d.ellipse(((x - 0.9) * P.S, (y - 0.7) * P.S, (x + 0.9) * P.S, (y + 0.7) * P.S), fill=B.ramp(FIRE, 0.55 if k % 3 else 0.15))
-    for t, h in ((0.22, 5.0), (0.42, 8.4), (0.62, 7.0), (0.8, 4.4)):
+        if flicker:
+            tone = flicker.choice((0.4, 0.55, 0.62, 0.7)) if flicker.random() < 0.7 else flicker.choice((0.12, 0.2))
+        else:
+            tone = 0.55 if k % 3 else 0.15
+        d.ellipse(((x - 0.9) * P.S, (y - 0.7) * P.S, (x + 0.9) * P.S, (y + 0.7) * P.S), fill=B.ramp(FIRE, tone))
+    tongues = [(0.22, 5.0), (0.42, 8.4), (0.62, 7.0), (0.8, 4.4)]
+    if flicker and flicker.random() < 0.5:
+        tongues.append((flicker.choice((0.32, 0.52, 0.7)), 3.4))
+    for t, h in tongues:
+        lean = 0.0
+        if flicker:
+            t += flicker.uniform(-0.035, 0.035)
+            h *= flicker.uniform(0.62, 1.22)
+            lean = flicker.uniform(-0.7, 0.7)
         x, y = gp(m0 + (m1 - m0) * t, v0, BED + 1.0)
         for w, f, tone in ((1.5, 1.0, 0.6), (1.0, 0.72, 0.78), (0.5, 0.42, 1.0)):
-            d.polygon(sc([(x - w, y), (x + w, y), (x + w * 0.5, y - h * f * 0.55), (x + 0.2, y - h * f), (x - w * 0.7, y - h * f * 0.5)]), fill=B.ramp(FIRE, tone))
+            d.polygon(sc([(x - w, y), (x + w, y), (x + w * 0.5 + lean * f * 0.5, y - h * f * 0.55), (x + 0.2 + lean * f, y - h * f), (x - w * 0.7 + lean * f * 0.5, y - h * f * 0.5)]), fill=B.ramp(FIRE, tone))
     # The hearth's lip, lit, and the hood's lintel.
     d.polygon(sc([gp(u0, v0 - 0.8, BED + 0.4), gp(u1 + 0.4, v0 - 0.8, BED + 0.4), gp(u1 + 0.4, v0 - 0.8, BED - 1.2), gp(u0, v0 - 0.8, BED - 1.2)]), fill=B.ramp(STONE, 0.85))
     d.line(sc([gp(m0 - 0.8, v0, top + 0.6), gp(m1 + 0.8, v0, top + 0.6)]), fill=B.ramp(BRIGHT_IRON, 0.25), width=width(1.4))
@@ -696,15 +714,15 @@ def anvil(d, x, y):
     d.line(sc([(x - 3.4, y - 10.4), (x + 2.8, y - 10.4), (x + 4.8, y - 10.0)]), fill=B.ramp(BRIGHT_IRON, 1.0), width=width(0.8))
 
 
-def smithy_inside(d, rnd, wood):
+def smithy_inside(d, rnd, wood, flicker=None):
     """The smith's workplace: the quench tub and the anvil, seen past the keeper
-    through the side, and the forge."""
+    through the side, and the forge (its fire `flicker`'s frame, see forge)."""
     x, y = gp(8.6, 24.0)
     barrel(d, x, y, wood)
     d.ellipse(((x - 2.4) * P.S, (y - 7.8) * P.S, (x + 2.4) * P.S, (y - 6.2) * P.S), fill=B.ramp(STONEWARE, 0.75))
     x, y = gp(17.5, 19.0)
     anvil(d, x, y)
-    forge(d, rnd)
+    forge(d, rnd, flicker)
 
 
 def smithy_goods(d):
@@ -917,10 +935,11 @@ def canvas():
     return lay, ImageDraw.Draw(lay), shade, ImageDraw.Draw(shade)
 
 
-def paint(kind, layer, seed, cond=SOUND, angle=0, trade=""):
+def paint(kind, layer, seed, cond=SOUND, angle=0, trade="", flicker=None):
     """One frame, by its LAYERS name and the booth's condition. The back pictures carry the booth's
     ground shadow: in the front one it would fall over the side wall. `angle` is
-    how far open the side door stands in them."""
+    how far open the side door stands in them, `flicker` the forge fire's frame
+    in a smithy's inside (see forge)."""
     lay, d, shade, sd = canvas()
     if layer in ("front", "closed"):
         # One seed for both, so nothing but the shutters and goods changes
@@ -934,7 +953,7 @@ def paint(kind, layer, seed, cond=SOUND, angle=0, trade=""):
     side_wall(kind, random.Random(KINDS[kind] + 50), wd, cond, angle, layer == "inside")
     if layer == "closed-side":
         return F.shrink_shaded(wall, shade, palette(kind, layer))
-    inside(kind, random.Random(seed), d, cond, trade)
+    inside(kind, random.Random(seed), d, cond, trade, flicker)
     out = F.shrink_shaded(lay, shade, palette(kind, layer, trade))
     out.alpha_composite(F.shrink_shaded(wall, wall_shade, palette(kind, "closed-side")))
     return out
@@ -998,6 +1017,36 @@ TRADES = ("", "smithy")
 LOOKS = {"-".join(filter(None, (k, t))): (k, t) for k in KINDS for t in TRADES}
 SHEETS = {"stall-" + n: (lambda look=look: build_sheet(*look)) for n, look in LOOKS.items()}
 DOOR_SHEETS = {"stall-door-" + n: (lambda look=look: build_door_sheet(*look)) for n, look in LOOKS.items()}
+
+
+# The smithy's forge fire moving (LLM-1247): FIRE_FRAMES pictures of the forge's
+# mouth, cut from the open inside at FIRE_BOX (pack px of the frame). The
+# inside is the same there in every condition of wear, so one row serves them
+# all. The client (forge_fire.gd) draws them over the inside in turn while the
+# stall is open.
+FIRE_BOX = (15, 48, 25, 66)
+FIRE_FRAMES = 6
+
+
+@functools.lru_cache(maxsize=None)
+def fire_frames(kind):
+    """FIRE_FRAMES whole inside pictures of a smithy, each with its own fire."""
+    seed = KINDS[kind] + 3 * LAYERS.index("inside")
+    return tuple(paint(kind, "inside", seed, trade="smithy", flicker=random.Random(900 + i)) for i in range(FIRE_FRAMES))
+
+
+def build_fire_sheet(kind):
+    """fire_frames cut to FIRE_BOX, across."""
+    box = tuple(v * 2 for v in FIRE_BOX)
+    frames = [f.crop(box) for f in fire_frames(kind)]
+    fw, fh = frames[0].size
+    sheet = Image.new("RGBA", (fw * len(frames), fh), (0, 0, 0, 0))
+    for i, f in enumerate(frames):
+        sheet.paste(f, (i * fw, 0))
+    return sheet
+
+
+FIRE_SHEETS = {"stall-fire-" + n: (lambda kind=kind: build_fire_sheet(kind)) for n, (kind, trade) in LOOKS.items() if trade == "smithy"}
 
 # The keeper's window, in pack px of the frame: what shows of the keeper
 # standing on the stand tile (feet at KEEPER_FEET), from the top of the head
@@ -1071,6 +1120,27 @@ def check(out_dir):
                 if back.tobytes() != shut.tobytes():
                     print("%s: its open door changes the %s picture outside DOOR_BOX" % (name, layer))
                     ok = False
+    for name, build in FIRE_SHEETS.items():
+        sheet = Image.open(os.path.join(out_dir, name + ".png")).convert("RGBA")
+        fresh = build()
+        if sheet.size != fresh.size or sheet.tobytes() != fresh.tobytes():
+            print("%s: the saved sheet differs from a fresh paint (rerun stalls.py)" % name)
+            ok = False
+    box = tuple(v * 2 for v in FIRE_BOX)
+    for kind in KINDS:
+        seed = KINDS[kind] + 3 * LAYERS.index("inside")
+        rows = [paint(kind, "inside", seed, cond, trade="smithy") for cond in (SOUND, WORN, BAD)]
+        if any(r.crop(box).tobytes() != rows[0].crop(box).tobytes() for r in rows):
+            print("%s smithy: the inside differs in FIRE_BOX from one condition to another" % kind)
+            ok = False
+        still = rows[0].copy()
+        still.paste((0, 0, 0, 0), box)
+        for frame in fire_frames(kind):
+            frame = frame.copy()
+            frame.paste((0, 0, 0, 0), box)
+            if frame.tobytes() != still.tobytes():
+                print("%s smithy: a fire frame changes the inside outside FIRE_BOX" % kind)
+                ok = False
     return ok
 
 
@@ -1082,7 +1152,7 @@ def main():
     if args.check:
         sys.exit(0 if check(args.out) else 1)
     os.makedirs(args.out, exist_ok=True)
-    for name, build in list(SHEETS.items()) + list(DOOR_SHEETS.items()):
+    for name, build in list(SHEETS.items()) + list(DOOR_SHEETS.items()) + list(FIRE_SHEETS.items()):
         build().save(os.path.join(args.out, name + ".png"))
         print("painted", name)
 
