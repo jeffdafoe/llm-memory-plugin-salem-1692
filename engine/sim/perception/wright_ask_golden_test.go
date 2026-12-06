@@ -251,12 +251,15 @@ func TestGoldensWrightCallCarriesACoinFigure(t *testing.T) {
 			walk++
 		}
 		services := 0
-		if c.Equipment != nil {
-			services++
-		}
-		if c.Repair != nil {
-			services++
-			repairs++
+		// LLM-1255: each other owner here is a call of its own, with its own asks.
+		for _, call := range append([]*WrightCallView{c}, p.WrightRounds.AlsoHere...) {
+			if call.Equipment != nil {
+				services++
+			}
+			if call.Repair != nil {
+				services++
+				repairs++
+			}
 		}
 		out := renderScenario(sc)
 		i := strings.Index(out, "## The wright's rounds")
