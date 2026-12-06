@@ -1,9 +1,9 @@
 """Paints salem's wagons (LLM-968): the Wagon, the Covered Wagon and the
 Cart. Every pixel is drawn here, no pack art.
 
-    python tools/tree-art/wagons.py
-    python tools/tree-art/wagons.py --out DIR   # elsewhere (prototypes)
-    python tools/tree-art/wagons.py --check     # margins, sizes, a fresh paint
+    python tools/landscape-art/wagons.py
+    python tools/landscape-art/wagons.py --out DIR   # elsewhere (prototypes)
+    python tools/landscape-art/wagons.py --check     # margins, sizes, a fresh paint
 
 Writes client/assets/trees/wagons.png (wagon, covered wagon; 192x192
 frames) and cart.png (128x96), drawn at twice the pack art's size and shown

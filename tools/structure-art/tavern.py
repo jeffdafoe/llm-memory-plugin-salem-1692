@@ -1,9 +1,9 @@
 """Paints salem's Tavern building (LLM-1224). Every pixel is drawn here, no
 pack art.
 
-    python tools/tree-art/tavern.py
-    python tools/tree-art/tavern.py --out DIR   # elsewhere (prototypes)
-    python tools/tree-art/tavern.py --check     # a fresh paint, margins, the anchor, the migration's rects
+    python tools/structure-art/tavern.py
+    python tools/structure-art/tavern.py --out DIR   # elsewhere (prototypes)
+    python tools/structure-art/tavern.py --check     # a fresh paint, margins, the anchor, the migration's rects
 
 Writes client/assets/trees/tavern.png: two 352x400 frames (176x200 pack px
 drawn at density 2, shown at render_scale 1), the day look and the lit look
@@ -42,7 +42,9 @@ import sys
 
 from PIL import Image, ImageChops, ImageDraw
 
-import build as B
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "landscape-art"))
+
+import build as B       # noqa: E402  (the kit is on the path above)
 import plants as P
 import fences as F
 

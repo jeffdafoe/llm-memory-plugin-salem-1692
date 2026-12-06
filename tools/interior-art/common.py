@@ -48,7 +48,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 OUT_DIR = os.path.join(ROOT, "client", "assets", "interiors")
 ROOMS_GD = os.path.join(ROOT, "client", "scripts", "interior_rooms.gd")
-sys.path.insert(0, os.path.join(ROOT, "tools", "tree-art"))
+sys.path.insert(0, os.path.join(ROOT, "tools", "landscape-art"))
 import build as B  # noqa: E402  (the tree art's colour helpers: rgb, ramp, mix, nearest)
 
 DENSITY = 1                 # art px per room px

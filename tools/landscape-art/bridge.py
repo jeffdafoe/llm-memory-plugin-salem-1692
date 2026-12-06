@@ -1,8 +1,8 @@
 """Paints salem's bridge (LLM-968). Every pixel is drawn here, no pack art.
 
-    python tools/tree-art/bridge.py
-    python tools/tree-art/bridge.py --out DIR   # elsewhere (prototypes)
-    python tools/tree-art/bridge.py --check     # margins, size, a fresh paint
+    python tools/landscape-art/bridge.py
+    python tools/landscape-art/bridge.py --out DIR   # elsewhere (prototypes)
+    python tools/landscape-art/bridge.py --check     # margins, size, a fresh paint
 
 Writes client/assets/trees/bridge.png (one 192x128 frame), drawn at twice
 the pack art's size and shown at render_scale 1.

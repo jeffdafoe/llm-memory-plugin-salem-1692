@@ -1,9 +1,9 @@
 """Paints salem's debris heap (LLM-968): the Debris overlay a damaged
 business carries by its door. Every pixel is drawn here, no pack art.
 
-    python tools/tree-art/debris.py
-    python tools/tree-art/debris.py --out DIR   # elsewhere (prototypes)
-    python tools/tree-art/debris.py --check     # margins, sizes, a fresh paint
+    python tools/landscape-art/debris.py
+    python tools/landscape-art/debris.py --out DIR   # elsewhere (prototypes)
+    python tools/landscape-art/debris.py --check     # margins, sizes, a fresh paint
 
 Writes client/assets/trees/debris-heap.png: one row of two frames, each
 64x40 pack px drawn at density 2 (128x80 on the sheet) and shown at

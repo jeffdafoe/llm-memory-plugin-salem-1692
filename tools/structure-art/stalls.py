@@ -1,9 +1,9 @@
 """Paints salem's market stalls (LLM-968, LLM-1118, LLM-1162): Market Stall
 (Wood), (Tiled) and (Fancy). Every pixel is drawn here, no pack art.
 
-    python tools/tree-art/stalls.py
-    python tools/tree-art/stalls.py --out DIR   # elsewhere (prototypes)
-    python tools/tree-art/stalls.py --check     # keeper and door windows, margins, sizes, a fresh paint
+    python tools/structure-art/stalls.py
+    python tools/structure-art/stalls.py --out DIR   # elsewhere (prototypes)
+    python tools/structure-art/stalls.py --check     # keeper and door windows, margins, sizes, a fresh paint
 
 Writes client/assets/trees/stall-wood.png, stall-tiled.png and
 stall-fancy.png: rows of four 160x240 frames (80x120 pack px drawn at density
@@ -71,7 +71,9 @@ import sys
 
 from PIL import Image, ImageDraw
 
-import build as B
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "landscape-art"))
+
+import build as B       # noqa: E402  (the kit is on the path above)
 import plants as P
 import fences as F
 

@@ -8,7 +8,7 @@ extends RefCounted
 ## [{stall, at (the door, world px), leaving}]. world.gd ticks this every frame.
 
 ## The door standing open, by the sheet of the stall it is in
-## (tools/tree-art/stalls.py): STEPS frames of the swing for an open stall, then
+## (tools/structure-art/stalls.py): STEPS frames of the swing for an open stall, then
 ## for a shut one, on a row for each condition of wear.
 const ART := {
     "res://assets/trees/stall-wood.png": preload("res://assets/trees/stall-door-wood.png"),

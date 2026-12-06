@@ -1,8 +1,8 @@
 """Paints salem's millstone (LLM-968). Every pixel is drawn here, no pack art.
 
-    python tools/tree-art/millstone.py
-    python tools/tree-art/millstone.py --out DIR   # elsewhere (prototypes)
-    python tools/tree-art/millstone.py --check     # margins, size, a fresh paint
+    python tools/landscape-art/millstone.py
+    python tools/landscape-art/millstone.py --out DIR   # elsewhere (prototypes)
+    python tools/landscape-art/millstone.py --check     # margins, size, a fresh paint
 
 Writes client/assets/trees/millstone.png (one 64x64 frame), drawn at twice
 the pack art's size and shown at render_scale 1 (the same size in the world,

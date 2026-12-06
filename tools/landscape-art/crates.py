@@ -2,9 +2,9 @@
 Crate (Light), each shut and with its lid loose, and the Notice Board's five
 variants. Every pixel is drawn here, no pack art.
 
-    python tools/tree-art/crates.py
-    python tools/tree-art/crates.py --out DIR   # elsewhere (prototypes)
-    python tools/tree-art/crates.py --check     # margins, sizes, a fresh paint
+    python tools/landscape-art/crates.py
+    python tools/landscape-art/crates.py --out DIR   # elsewhere (prototypes)
+    python tools/landscape-art/crates.py --check     # margins, sizes, a fresh paint
 
 Writes client/assets/trees/crate-dark.png and crate-light.png (160x80: shut,
 lid loose; 80x80 frames) and notice-board.png (480x128: variant-1 .. 5, 96x128

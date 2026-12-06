@@ -1,9 +1,9 @@
 """Paints salem's field crops (LLM-968): wheat and carrots, each through the
 six growth stages the engine shows. Every pixel is drawn here, no pack art.
 
-    python tools/tree-art/crops.py
-    python tools/tree-art/crops.py --out DIR   # elsewhere (prototypes)
-    python tools/tree-art/crops.py --check     # every frame inside its frame, sheets their size
+    python tools/landscape-art/crops.py
+    python tools/landscape-art/crops.py --out DIR   # elsewhere (prototypes)
+    python tools/landscape-art/crops.py --check     # every frame inside its frame, sheets their size
 
 Writes client/assets/trees/<crop>.png: one row of six 32x64 frames, left to
 right growth-1 .. growth-6, shown at render_scale 1 (twice the pack art's

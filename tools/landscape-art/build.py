@@ -1,8 +1,8 @@
 """Paints salem's trees (LLM-967): every pixel is drawn here, no pack art.
 
-    python tools/tree-art/build.py
-    python tools/tree-art/build.py --species birch --out DIR   # one species, elsewhere
-    python tools/tree-art/build.py --check   # every frame on its anchor, inside its frame
+    python tools/landscape-art/build.py
+    python tools/landscape-art/build.py --species birch --out DIR   # one species, elsewhere
+    python tools/landscape-art/build.py --check   # every frame on its anchor, inside its frame
 
 Writes client/assets/trees/<species>-1.png, -2, -3 for every species in
 SPECIES (maple, chestnut, birch, apple, and the blueberry, raspberry and sage

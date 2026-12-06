@@ -1,9 +1,9 @@
 """Paints salem's water edge (LLM-967): reeds, lily pads, a floating vine and a
 sunk barrel. Every pixel is drawn here, no pack art.
 
-    python tools/tree-art/water.py
-    python tools/tree-art/water.py --out DIR   # elsewhere (prototypes)
-    python tools/tree-art/water.py --check     # every frame inside its frame, sheets their size
+    python tools/landscape-art/water.py
+    python tools/landscape-art/water.py --out DIR   # elsewhere (prototypes)
+    python tools/landscape-art/water.py --check     # every frame inside its frame, sheets their size
 
 Writes client/assets/trees/<piece>.png (cattails-1..3, water-plant-1..3,
 lily-pad, light-lily-pad, small-lily-pad, tiny-lily-pad, water-vine,

@@ -1,9 +1,9 @@
 """Paints salem's outhouse (LLM-968): Outhouse 1. Every pixel is drawn here,
 no pack art.
 
-    python tools/tree-art/outhouse.py
-    python tools/tree-art/outhouse.py --out DIR   # elsewhere (prototypes)
-    python tools/tree-art/outhouse.py --check     # margins, sizes, a fresh paint
+    python tools/structure-art/outhouse.py
+    python tools/structure-art/outhouse.py --out DIR   # elsewhere (prototypes)
+    python tools/structure-art/outhouse.py --check     # margins, sizes, a fresh paint
 
 Writes client/assets/trees/outhouse.png, one 64x128 frame (32x64 pack px
 drawn at density 2, shown at render_scale 1), and outhouse-door.png, the door
@@ -27,7 +27,9 @@ import sys
 
 from PIL import Image, ImageDraw
 
-import build as B
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "landscape-art"))
+
+import build as B       # noqa: E402  (the kit is on the path above)
 import plants as P
 import fences as F
 

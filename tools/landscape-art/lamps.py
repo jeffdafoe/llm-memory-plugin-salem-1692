@@ -1,9 +1,9 @@
 """Paints salem's lamps (LLM-968): Lamp Post, Lamp Post 2, Lamp Post (Sign)
 and the Torch. Every pixel is drawn here, no pack art.
 
-    python tools/tree-art/lamps.py
-    python tools/tree-art/lamps.py --out DIR   # elsewhere (prototypes)
-    python tools/tree-art/lamps.py --check     # margins, sizes, a fresh paint
+    python tools/landscape-art/lamps.py
+    python tools/landscape-art/lamps.py --out DIR   # elsewhere (prototypes)
+    python tools/landscape-art/lamps.py --check     # margins, sizes, a fresh paint
 
 Writes client/assets/trees/lamp-post.png, lamp-post-2.png, lamp-post-sign.png
 and torch.png, drawn at twice the pack art's size and shown at render_scale 1

@@ -1,9 +1,9 @@
 """Paints salem's fish (LLM-967): small schools seen from above, just under
 the surface. Every pixel is drawn here, no pack art.
 
-    python tools/tree-art/fish.py
-    python tools/tree-art/fish.py --out DIR   # elsewhere (prototypes)
-    python tools/tree-art/fish.py --check     # every frame inside its frame, sheets their size
+    python tools/landscape-art/fish.py
+    python tools/landscape-art/fish.py --out DIR   # elsewhere (prototypes)
+    python tools/landscape-art/fish.py --check     # every frame inside its frame, sheets their size
 
 Writes client/assets/trees/<piece>.png. Each sheet is one row: a seamless
 FRAMES-long swim at FPS, left to right, at the piece's frame size. The water

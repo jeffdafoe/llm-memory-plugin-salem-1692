@@ -7,7 +7,7 @@ extends Sprite2D
 ## track of (removed, re-rendered) never leaves it up for good.
 ##
 ## Places are in the well sprite's own pixels, measured against the painted
-## wells (tools/tree-art/wells.py: 96x160 frames shown at render_scale 1; the
+## wells (tools/landscape-art/wells.py: 96x160 frames shown at render_scale 1; the
 ## bucket and the roofed well share the stone well, its shaft where the pack
 ## well's was, so these are the pack places doubled and land on the same
 ## world spots).

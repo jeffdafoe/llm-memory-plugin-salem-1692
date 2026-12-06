@@ -1,9 +1,9 @@
 """Paints salem's rocks (LLM-967): pebbles, stones, boulders and the river
 rock. Every pixel is drawn here, no pack art.
 
-    python tools/tree-art/rocks.py
-    python tools/tree-art/rocks.py --out DIR   # elsewhere (prototypes)
-    python tools/tree-art/rocks.py --check     # every frame inside its frame, sheets their size
+    python tools/landscape-art/rocks.py
+    python tools/landscape-art/rocks.py --out DIR   # elsewhere (prototypes)
+    python tools/landscape-art/rocks.py --check     # every frame inside its frame, sheets their size
 
 Writes client/assets/trees/<piece>.png (pebble, tiny-rock, medium-rocks,
 large-rocks, boulder-pair, flat-rock, small-rock, river-rock). Each sheet has

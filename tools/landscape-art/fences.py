@@ -2,9 +2,9 @@
 four three-cell breaks, the ranch fence gate and the high stone gate. Every
 pixel is drawn here, no pack art.
 
-    python tools/tree-art/fences.py
-    python tools/tree-art/fences.py --out DIR   # elsewhere (prototypes)
-    python tools/tree-art/fences.py --check     # joins, margins, sizes, a fresh paint
+    python tools/landscape-art/fences.py
+    python tools/landscape-art/fences.py --out DIR   # elsewhere (prototypes)
+    python tools/landscape-art/fences.py --check     # joins, margins, sizes, a fresh paint
 
 Writes client/assets/trees/ranch-fence.png, ranch-fence-gate.png and
 stone-gate.png, drawn at twice the pack art's size and shown at

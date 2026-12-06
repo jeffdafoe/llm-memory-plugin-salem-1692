@@ -2,9 +2,9 @@
 stumps, its fallen logs, the sawn stumps by the village and the camp's seat.
 Every pixel is drawn here, no pack art.
 
-    python tools/tree-art/stumps.py
-    python tools/tree-art/stumps.py --out DIR   # elsewhere (prototypes)
-    python tools/tree-art/stumps.py --check     # every frame inside its frame, sheets their size
+    python tools/landscape-art/stumps.py
+    python tools/landscape-art/stumps.py --out DIR   # elsewhere (prototypes)
+    python tools/landscape-art/stumps.py --check     # every frame inside its frame, sheets their size
 
 Writes client/assets/trees/<piece>.png (big-stump, fallen-log, birch-log,
 tree-stump, broken-trunk, small-stump, axe-stump, camp-stump). A forest

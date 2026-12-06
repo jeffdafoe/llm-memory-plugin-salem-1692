@@ -7,7 +7,7 @@ and falls on the ground past the counters. It is worked out from the booth's own
 geometry (stalls.py), so the roof and the outside of the boards stay dark: a
 plain round light would light the roof from above.
 
-    python tools/tree-art/stall_glow.py [--out DIR]
+    python tools/structure-art/stall_glow.py [--out DIR]
 """
 
 import argparse

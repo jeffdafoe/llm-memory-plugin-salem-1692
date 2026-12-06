@@ -54,10 +54,10 @@ const STAND := Vector2i(0, -1)
 const BEHIND_ROW := -2
 ## What shows of the keeper, world px from their feet: from the top of the
 ## head (62 px up; a tall hat's crown may tuck under the eave) to the long
-## counter's top, between the posts. tools/tree-art/stalls.py KEEPER_WINDOW.
+## counter's top, between the posts. tools/structure-art/stalls.py KEEPER_WINDOW.
 const KEEPER := Rect2i(-12, -62, 22, 32)
 ## A person on the door tile, world px from their feet, right of the middle
-## post. tools/tree-art/stalls.py DOOR_WINDOW.
+## post. tools/structure-art/stalls.py DOOR_WINDOW.
 const AT_DOOR := Rect2i(-10, -62, 26, 54)
 ## The stall's anchor tile.
 const TILE := Vector2i(3, 5)

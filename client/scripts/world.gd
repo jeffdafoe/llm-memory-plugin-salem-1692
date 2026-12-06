@@ -4360,7 +4360,7 @@ func apply_object_content_changed(data: Dictionary) -> void:
 ## --- Door notes (LLM-19) -----------------------------------------------------
 ## A note a player left at a door nobody answered shows as a small paper pinned
 ## to that door until the recipient reads it. The paper is our own painted art
-## (tools/tree-art/ui.py, LLM-970) in the client; if it is missing, a plain
+## (tools/landscape-art/ui.py, LLM-970) in the client; if it is missing, a plain
 ## cream slip stands in.
 
 const DOOR_NOTE_PATH := "res://assets/ui/door-note.png"

@@ -1,9 +1,9 @@
 """Paints salem's woodpiles (LLM-968): Wood Pile (Large) and the Wood
 Shelter. Every pixel is drawn here, no pack art.
 
-    python tools/tree-art/wood.py
-    python tools/tree-art/wood.py --out DIR   # elsewhere (prototypes)
-    python tools/tree-art/wood.py --check     # margins, sizes, a fresh paint
+    python tools/landscape-art/wood.py
+    python tools/landscape-art/wood.py --out DIR   # elsewhere (prototypes)
+    python tools/landscape-art/wood.py --check     # margins, sizes, a fresh paint
 
 Writes client/assets/trees/wood-pile.png and wood-shelter.png, one 64x64
 frame each (32x32 pack px drawn at density 2, shown at render_scale 1: the

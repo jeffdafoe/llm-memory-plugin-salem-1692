@@ -13,7 +13,7 @@ left), in room px.
   The tent:        tent_shell (canvas, poles, ground), pole_hook, snapsack
 
 The tent's canvas, rope, wool, leather and hemp are the painted camp's
-(tools/tree-art/camp.py), so the tent seen from inside is the tent outside.
+(tools/landscape-art/camp.py), so the tent seen from inside is the tent outside.
 """
 
 import contextlib
@@ -23,7 +23,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 import common as C
 from common import ramp
-import camp as K  # tools/tree-art (common puts it on the path)
+import camp as K  # tools/landscape-art (common puts it on the path)
 
 # ---------------------------------------------------------------- palettes
 # Limewash tinted with yellow ochre, the blue houses' walls.

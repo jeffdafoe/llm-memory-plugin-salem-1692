@@ -2,9 +2,9 @@
 Camp Stool, Camp Woodpile) and the scenery set. Every pixel is drawn here,
 no pack art.
 
-    python tools/tree-art/camp.py
-    python tools/tree-art/camp.py --out DIR   # elsewhere (prototypes)
-    python tools/tree-art/camp.py --check     # margins, sizes, a fresh paint
+    python tools/landscape-art/camp.py
+    python tools/landscape-art/camp.py --out DIR   # elsewhere (prototypes)
+    python tools/landscape-art/camp.py --check     # margins, sizes, a fresh paint
 
 Drawn at twice the pack art's size and shown at render_scale 1 (the same
 size in the world, twice the detail).

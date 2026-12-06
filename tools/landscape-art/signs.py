@@ -1,9 +1,9 @@
 """Paints salem's signs (LLM-968): the Wood Sign Post (straight and crooked)
 and the Sign Board. Every pixel is drawn here, no pack art.
 
-    python tools/tree-art/signs.py
-    python tools/tree-art/signs.py --out DIR   # elsewhere (prototypes)
-    python tools/tree-art/signs.py --check     # margins, sizes, a fresh paint
+    python tools/landscape-art/signs.py
+    python tools/landscape-art/signs.py --out DIR   # elsewhere (prototypes)
+    python tools/landscape-art/signs.py --check     # margins, sizes, a fresh paint
 
 Writes client/assets/trees/sign-post.png and sign-board.png, drawn at twice
 the pack art's size and shown at render_scale 1 (the same size in the world,

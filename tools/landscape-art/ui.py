@@ -1,9 +1,9 @@
 """Paints salem's small UI art (LLM-970): the speech bubble and the note pinned
 to a door. Every pixel is drawn here, no pack art.
 
-    python tools/tree-art/ui.py
-    python tools/tree-art/ui.py --out DIR   # elsewhere (prototypes)
-    python tools/tree-art/ui.py --check     # the bubble's 9-slice contract, sizes, a fresh paint
+    python tools/landscape-art/ui.py
+    python tools/landscape-art/ui.py --out DIR   # elsewhere (prototypes)
+    python tools/landscape-art/ui.py --check     # the bubble's 9-slice contract, sizes, a fresh paint
 
 Writes client/assets/ui/:
 

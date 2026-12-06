@@ -1,9 +1,9 @@
 """Paints salem's storm damage (LLM-967): the snapped trees that fall across a
 road, the stumps they leave, and the broken log. Every pixel is drawn here.
 
-    python tools/tree-art/fallen.py
-    python tools/tree-art/fallen.py --out DIR   # elsewhere (prototypes)
-    python tools/tree-art/fallen.py --check     # sheets match the geometry, stumps clear of the logs
+    python tools/landscape-art/fallen.py
+    python tools/landscape-art/fallen.py --out DIR   # elsewhere (prototypes)
+    python tools/landscape-art/fallen.py --check     # sheets match the geometry, stumps clear of the logs
 
 Writes, under client/assets/trees/:
   fallen-tops.png   the snapped tops: a row per species and pose (maple,
@@ -379,7 +379,7 @@ def log_frame(look):
 def build_all():
     """(sheets by file name, geometry dict)."""
     trees = snapped_trees()
-    geo = {"source": "tools/tree-art/fallen.py", "stumps": [], "tops": [], "trunk": {}}
+    geo = {"source": "tools/landscape-art/fallen.py", "stumps": [], "tops": [], "trunk": {}}
     # stumps: one shared frame round every stump, anchored at the foot
     stumps = [(name + "-" + state, trees[name][state][0]) for name in SPECIES for state, _ in STATES]
     foot = trees[SPECIES[0]][STATES[0][0]][1]

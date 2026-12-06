@@ -1,6 +1,6 @@
 extends Sprite2D
 ## A smithy stall's forge fire on the map, moving (LLM-1247): the forge's mouth in
-## FRAMES pictures (tools/tree-art/stalls.py FIRE_BOX), drawn over the stall's open
+## FRAMES pictures (tools/structure-art/stalls.py FIRE_BOX), drawn over the stall's open
 ## inside picture, a new one at uneven steps and in no set order, never the same
 ## one twice running. Looks only: nothing in the engine reads it.
 ##

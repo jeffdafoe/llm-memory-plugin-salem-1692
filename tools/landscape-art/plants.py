@@ -2,9 +2,9 @@
 and the small things lying on the forest floor. Every pixel is drawn here, no
 pack art.
 
-    python tools/tree-art/plants.py
-    python tools/tree-art/plants.py --out DIR   # elsewhere (prototypes)
-    python tools/tree-art/plants.py --check     # every frame inside its frame, sheets their size
+    python tools/landscape-art/plants.py
+    python tools/landscape-art/plants.py --out DIR   # elsewhere (prototypes)
+    python tools/landscape-art/plants.py --check     # every frame inside its frame, sheets their size
 
 Writes client/assets/trees/<piece>.png. Each sheet has one row per look, top
 to bottom: summer, autumn, winter, winter-snowy; a row is the look's frames,

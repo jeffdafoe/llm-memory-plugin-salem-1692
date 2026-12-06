@@ -35,7 +35,7 @@ Tavern's is.
 
 Seen corner-on like every building, with the Tavern's turn: the long front
 faces down and left, in the light; the gable end faces down and right, in
-shade. The painting kit (build, plants, fences) lives in tools/tree-art.
+shade. The painting kit (build, plants, fences) lives in tools/landscape-art.
 """
 
 import argparse
@@ -46,7 +46,7 @@ import sys
 
 from PIL import Image, ImageChops, ImageDraw
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tree-art"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "landscape-art"))
 
 import build as B       # noqa: E402  (the kit is on the path above)
 import plants as P      # noqa: E402

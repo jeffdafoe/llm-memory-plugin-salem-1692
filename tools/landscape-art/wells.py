@@ -1,9 +1,9 @@
 """Paints salem's wells (LLM-968): Well (Bucket), Well (Roofed) and the pail
 that comes up their shafts. Every pixel is drawn here, no pack art.
 
-    python tools/tree-art/wells.py
-    python tools/tree-art/wells.py --out DIR   # elsewhere (prototypes)
-    python tools/tree-art/wells.py --check     # margins, sizes, a fresh paint
+    python tools/landscape-art/wells.py
+    python tools/landscape-art/wells.py --out DIR   # elsewhere (prototypes)
+    python tools/landscape-art/wells.py --check     # margins, sizes, a fresh paint
 
 Writes client/assets/trees/well-bucket.png and well-roofed.png (192x160: the
 default look, then the storm-damaged look, 96x160 frames) and well-pail.png

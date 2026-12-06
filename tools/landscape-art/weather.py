@@ -1,8 +1,8 @@
 """Paints salem's storm weather (LLM-970). Every pixel is drawn here, no pack art.
 
-    python tools/tree-art/weather.py
-    python tools/tree-art/weather.py --out DIR   # elsewhere (prototypes)
-    python tools/tree-art/weather.py --check     # sizes, seams, a fresh paint
+    python tools/landscape-art/weather.py
+    python tools/landscape-art/weather.py --out DIR   # elsewhere (prototypes)
+    python tools/landscape-art/weather.py --check     # sizes, seams, a fresh paint
 
 Writes client/assets/weather/:
 
