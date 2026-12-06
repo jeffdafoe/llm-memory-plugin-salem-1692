@@ -27,6 +27,7 @@ const TESTS := [
     "_test_work_aim_points",
     "_test_work_clothes_and_wear",
     "_test_outfit_change_keeps_the_look",
+    "_test_lean_moves_patches_above_the_waist_only",
 ]
 
 var _world: Node2D = null
@@ -464,6 +465,41 @@ func _test_work_clothes_and_wear() -> void:
     _check("new cloth is not", FarmerDoll._faded(dye, 0.0), dye)
     smith.free()
     keeper.free()
+    _done()
+
+
+## LLM-1243: a lean moves the head and chest, not the legs, so in a leaning frame
+## a shirt's patches move sideways with the head and a pair of breeches' do not.
+func _test_lean_moves_patches_above_the_waist_only() -> void:
+    var layers := []
+    for n in ["body", "shirt", "breeches"]:
+        layers.append({"sheet": SalemRig.LAYERS[n]["sheet"], "ramps": {}})
+    var data := {"sheet": layers[0]["sheet"], "rig": SalemRig.RIG, "layers": layers}
+    var doll := FarmerDoll.new()
+    doll.setup(data, _sheets(data))
+    doll.set_look("", 2)
+    var lean := 0.0
+    var lean_frame := 0
+    var poses: Array = SalemRig.POINTS["straight"]["east_sweep"]
+    for i in poses.size():
+        if absf(poses[i]["head"][0]) > absf(lean):
+            lean = poses[i]["head"][0]
+            lean_frame = i
+    _check("east_sweep has a leaning frame", lean != 0.0, true)
+    var stood: Array = SalemRig.POINTS["straight"]["south_idle"][0]["head"]
+    var drop: float = poses[lean_frame]["head"][1] - stood[1]
+    for at in ["east_sweep", "west_sweep"]:
+        doll.animation = at
+        doll.frame = lean_frame
+        var shift := {}
+        for layer in doll._layers:
+            var garment := FarmerDoll._layer_name(doll._specs_of[layer])
+            var drawn: AtlasTexture = layer.sprite_frames.get_frame_texture(layer.animation, layer.frame)
+            var from: Vector2 = layer.material.get_shader_parameter("patch_from")
+            shift[garment] = from - (drawn.region.position - drawn.margin.position + FarmerDoll.PATCH_ORIGIN)
+        _check(at + ": the shirt's patches lean with the head", shift["shirt"], Vector2(lean, drop).round())
+        _check(at + ": the breeches' patches stay over the legs", shift["breeches"], Vector2(0, drop).round())
+    doll.free()
     _done()
 
 

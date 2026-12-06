@@ -818,6 +818,9 @@ def ladle(f, a, b):
     _held(f, round(b[0]) - 3, round(b[1]) - 2, (".MMMMM.", "MQQPPNM", "MQPPNNM", ".MNNNM.", "..MMM.."))
 
 
+NEAR_GRIP = 10.5                                         # px from the shoulder to the near hand on the broom
+
+
 def sweep_east(who):
     out = []
     #                top      foot      lean
@@ -830,9 +833,13 @@ def sweep_east(who):
 
         def on(t):
             return (top[0] + (foot[0] - top[0]) * t, top[1] + (foot[1] - top[1]) * t)
-        arm(f, who, (fx + lean, fy), on(0.45), -1, far=True)
+        # The near hand grips the handle a forearm's reach from the shoulder, so the
+        # elbow hangs at her side; nearer, it juts out behind or above her.
+        near = (sx + lean, sy)
+        grip = next((on(i / 100) for i in range(101) if math.dist(on(i / 100), near) >= NEAR_GRIP), foot)
+        arm(f, who, (fx + lean, fy), on(0.45), 1, far=True)
         broom(f, top, foot)
-        arm(f, who, (sx + lean, sy), on(0.2), -1)
+        arm(f, who, near, grip, 1)
         out.append((f, ms))
     return out
 

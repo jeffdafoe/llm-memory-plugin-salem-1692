@@ -44,6 +44,8 @@ const PATCHED := ["shirt", "waistcoat", "bodice", "breeches", "skirt", "cloak", 
 const PATCH_FACINGS := ["south", "north", "east"]
 const PATCH_CELL := Vector2(64, 80)
 const PATCH_ORIGIN := Vector2(32, 20)
+## The patched garments below the waist, which a lean does not move.
+const BELOW_WAIST := ["breeches", "skirt", "stockings"]
 ## How far each grade of wear fades a garment, and what it fades toward.
 const CLOTHES_FADE := [0.0, 0.45, 0.72]
 const DUST := Color("a8967a")
@@ -311,7 +313,10 @@ static func _cloth_mean(ramp: Array) -> float:
     return mean
 
 ## Keep the patches on the cloth: for the way the figure faces, and moved as its
-## head has from where it stands. A hem is torn only where it hangs straight.
+## head has from where it stands. A lean moves only the head and chest, never the
+## legs or skirt (tools/char-art/target/work.py upper()), so the patches below the
+## waist go up and down with the figure but not sideways. A hem is torn only where
+## it hangs straight.
 func _sync_patches() -> void:
     var at := str(animation)
     var facing := PATCH_FACINGS.find(at.get_slice("_", 0).replace("west", "east"))
@@ -326,7 +331,9 @@ func _sync_patches() -> void:
             var cell: Vector2 = layer.get_meta("patch") + Vector2(0, facing * 4)
             layer.material.set_shader_parameter("patch_at", cell * PATCH_CELL)
             var drawn: AtlasTexture = layer.sprite_frames.get_frame_texture(layer.animation, layer.frame)
-            layer.material.set_shader_parameter("patch_from", drawn.region.position - drawn.margin.position + PATCH_ORIGIN + shift)
+            var below: bool = BELOW_WAIST.has(PATCHED[int(cell.x)])
+            var moved := Vector2(0, shift.y) if below else shift
+            layer.material.set_shader_parameter("patch_from", drawn.region.position - drawn.margin.position + PATCH_ORIGIN + moved)
             layer.material.set_shader_parameter("torn", at.ends_with("_idle") or at.ends_with("_walk"))
 
 ## A dye washed out by wear: its colours drawn together, toward dust. The dark
