@@ -907,15 +907,17 @@ type Actor struct {
 	// RoomSquare is where the actor stands in a room with a floor plan
 	// (LLM-768, room_square.go) — asleep, the bed they lie in (LLM-782): nil
 	// outdoors, in a structure without a plan, asleep upstairs or in the loft, or
-	// with every square taken. Memory only — placed afresh at boot.
+	// with every square taken. Saved by the checkpoint and restored at boot
+	// when still valid (LLM-1250, placeRoomSquaresOnLoad).
 	RoomSquare *roomlayout.Square
 	// RoomSquareRoom names the room RoomSquare is a square of (LLM-801): "" for
 	// the structure's common room, else the room's name ("hall", "bedroom_2").
 	// Set with RoomSquare, so a square never outlives a change of room.
 	RoomSquareRoom string
 	// RoomChore is the work they are seen at in the room (LLM-1208,
-	// room_chore.go): a chore's id in the room's plan, or "" for none.
-	// RoomChoreUntil is when they go on to the next thing. Memory only.
+	// room_chore.go): a chore's id in the room's plan, or "" for none. Saved
+	// with RoomSquare (LLM-1250). RoomChoreUntil is when they go on to the next
+	// thing; memory only, so after a restart the first sweep picks new work.
 	RoomChore      string
 	RoomChoreUntil time.Time
 
@@ -1695,6 +1697,8 @@ func CloneActor(a *Actor) *Actor {
 	cp.ScheduleStartMin = copyIntPtr(a.ScheduleStartMin)
 	cp.ScheduleEndMin = copyIntPtr(a.ScheduleEndMin)
 	cp.Yield = cloneLivestockYield(a.Yield)
+	// The checkpoint writes the square off the world goroutine (LLM-1250).
+	cp.RoomSquare = copyRoomSquare(a.RoomSquare)
 
 	if a.Needs != nil {
 		cp.Needs = make(map[NeedKey]int, len(a.Needs))

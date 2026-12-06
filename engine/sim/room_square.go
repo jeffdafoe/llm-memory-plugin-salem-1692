@@ -3,17 +3,20 @@ package sim
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
+	"time"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/roomlayout"
 )
 
 // room_square.go — LLM-768. Where a person stands inside a room that has a
-// floor plan (roomlayout): Actor.RoomSquare, held in memory only. It is set
-// when they enter (setActorInsideStructure), changed for a bed when they go
-// to sleep in a room that has beds (LLM-782) — a sleeper upstairs or in the
-// loft holds none, never a seat — taken again when they wake, and dealt out to everyone already inside at boot. A restart
-// loses nothing that matters: everyone is placed afresh.
+// floor plan (roomlayout): Actor.RoomSquare. It is set when they enter
+// (setActorInsideStructure), changed for a bed when they go to sleep in a room
+// that has beds (LLM-782) — a sleeper upstairs or in the loft holds none, never
+// a seat — and taken again when they wake. The checkpoint saves it, and a
+// restart puts everyone back on it when it is still theirs to hold (LLM-1250,
+// placeRoomSquaresOnLoad); anyone else is placed afresh at boot.
 //
 // The client draws each person at their square; the engine owns it so every
 // viewer sees the same room, and so later slices can move people square to
@@ -229,14 +232,30 @@ func reclaimRoomSquare(w *World, a *Actor) {
 	setRoomSquare(w, a, pickRoomSquare(w, a, inBed))
 }
 
-// placeRoomSquaresOnLoad deals a square to everyone awake inside a room at
-// boot: keepers first so they get their place, then players, then the rest,
-// each group by id so a boot is repeatable. No frames — the clients' first
-// snapshot carries the squares.
+// placeRoomSquaresOnLoad gives a square to everyone inside a room at boot.
+// Everyone goes back to the square the checkpoint saved for them, with the
+// work they were at there, when it is still theirs to hold (savedRoomSquareHolds,
+// LLM-1250): a restart does not move anyone. The rest get a fresh square as on
+// entering: keepers first so they get their place, then players, then the
+// rest. Both passes go in that order, each group by id, so a boot is
+// repeatable and a square two people saved goes to the first of them. Fresh
+// squares come second so they never take a square someone saved. No frames —
+// the clients' first snapshot carries the squares.
 func (w *World) placeRoomSquaresOnLoad() {
+	type savedSquare struct {
+		square *roomlayout.Square
+		room   string
+		chore  string
+	}
+	saved := map[ActorID]savedSquare{}
 	ids := make([]ActorID, 0)
 	for id, a := range w.Actors {
+		if a.RoomSquare != nil {
+			saved[id] = savedSquare{copyRoomSquare(a.RoomSquare), a.RoomSquareRoom, a.RoomChore}
+		}
 		a.RoomSquare = nil
+		a.RoomChore = ""
+		a.RoomChoreUntil = time.Time{}
 		a.RoomSquareRoom = actorPlanRoom(w, a)
 		if a.InsideStructureID != "" && actorRoomPlan(w, a) != nil {
 			ids = append(ids, id)
@@ -258,10 +277,59 @@ func (w *World) placeRoomSquaresOnLoad() {
 		}
 		return ids[i] < ids[j]
 	})
+	var fresh []ActorID
 	for _, id := range ids {
+		a := w.Actors[id]
+		s, ok := saved[id]
+		if ok && savedRoomSquareHolds(w, a, *s.square, s.room, s.chore) {
+			a.RoomSquare = s.square
+			a.RoomChore = s.chore
+			continue
+		}
+		fresh = append(fresh, id)
+	}
+	for _, id := range fresh {
 		a := w.Actors[id]
 		a.RoomSquare = pickRoomSquare(w, a, false)
 	}
+}
+
+// savedRoomSquareHolds reports whether a saved square (and the chore saved
+// with it) is still one the actor may hold in the room they are in at boot:
+// a square of that same room, in its plan as it is now — a bed for a sleeper;
+// for anyone awake an open square that is not a bed, and not the keeper's
+// place or way in unless they are its keeper — that no one placed before them
+// holds. A chore must still be in the plan at that square: one gone from the
+// plan would leave them standing at work no sweep ends. A plan changed by a
+// release, or a room changed while the engine was down, so gets a fresh
+// square instead of a wrong one. A square of another building is dropped
+// before this, by the loader (repo/pg actors.go), since every common room's
+// name is "".
+func savedRoomSquareHolds(w *World, a *Actor, sq roomlayout.Square, room, chore string) bool {
+	if room != actorPlanRoom(w, a) {
+		return false
+	}
+	layout := actorRoomPlan(w, a)
+	if layout == nil {
+		return false
+	}
+	if a.State == StateSleeping {
+		if !layout.IsBed(sq) || chore != "" {
+			return false
+		}
+	} else if layout.IsBed(sq) {
+		return false
+	} else if roomRole(a, a.InsideStructureID) == roomlayout.RoleKeeper {
+		if !layout.Open(sq) {
+			return false
+		}
+	} else if !layout.Walkable(sq) {
+		return false
+	}
+	if chore != "" && !slices.ContainsFunc(layout.Chores, func(c roomlayout.Chore) bool { return c.ID == chore && c.Square == sq }) {
+		return false
+	}
+	return !takenRoomSquares(w, a.InsideStructureID, room, a.ID)[sq]
 }
 
 func sameRoomSquare(a, b *roomlayout.Square) bool {
