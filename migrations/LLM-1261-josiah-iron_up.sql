@@ -76,9 +76,11 @@ BEGIN
         END IF;
     END LOOP;
 
-    -- The whetstone / service pair moves together or not at all.
-    SELECT wholesale_price, retail_price INTO stone_w, stone_r FROM item_recipe WHERE output_item = 'whetstone';
-    SELECT wholesale_price, retail_price INTO svc_w,   svc_r   FROM item_recipe WHERE output_item = 'equipment_service';
+    -- The whetstone / service pair moves together or not at all. Both rows are
+    -- locked before the check so nothing can reprice one between the check and
+    -- the update.
+    SELECT wholesale_price, retail_price INTO stone_w, stone_r FROM item_recipe WHERE output_item = 'whetstone' FOR UPDATE;
+    SELECT wholesale_price, retail_price INTO svc_w,   svc_r   FROM item_recipe WHERE output_item = 'equipment_service' FOR UPDATE;
     IF stone_w = 2 AND stone_r = 4 AND svc_w = 6 AND svc_r = 10 THEN
         UPDATE item_recipe SET wholesale_price = 7, retail_price = 9, updated_at = now()
          WHERE output_item = 'whetstone';
@@ -92,14 +94,11 @@ BEGIN
             stone_w, stone_r, svc_w, svc_r;
     END IF;
 
-    -- The distributor's iron line.
-    SELECT vo.owner_actor_id::uuid INTO distributor_id
-      FROM village_object vo
-     WHERE 'distributor' = ANY(vo.tags)
-       AND vo.owner_actor_id IS NOT NULL
-     LIMIT 1;
-
-    IF distributor_id IS NULL THEN
+    -- Josiah's iron line. Pinned to his actor id rather than "whoever keeps the
+    -- distributor-tagged object", so a second tagged object or a change of keeper
+    -- can never send the line (or its rollback) to someone else.
+    distributor_id := '019dcac2-e78a-715e-91b7-101f339b0891';
+    IF NOT EXISTS (SELECT 1 FROM actor WHERE id = distributor_id) THEN
         -- Fresh schema-only database (the integration harness) - nothing to do.
         RETURN;
     END IF;

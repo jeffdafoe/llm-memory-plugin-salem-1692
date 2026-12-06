@@ -36,8 +36,8 @@ BEGIN
         END IF;
     END LOOP;
 
-    SELECT wholesale_price, retail_price INTO stone_w, stone_r FROM item_recipe WHERE output_item = 'whetstone';
-    SELECT wholesale_price, retail_price INTO svc_w,   svc_r   FROM item_recipe WHERE output_item = 'equipment_service';
+    SELECT wholesale_price, retail_price INTO stone_w, stone_r FROM item_recipe WHERE output_item = 'whetstone' FOR UPDATE;
+    SELECT wholesale_price, retail_price INTO svc_w,   svc_r   FROM item_recipe WHERE output_item = 'equipment_service' FOR UPDATE;
     IF stone_w = 7 AND stone_r = 9 AND svc_w = 6 AND svc_r = 15 THEN
         UPDATE item_recipe SET wholesale_price = 2, retail_price = 4, updated_at = now()
          WHERE output_item = 'whetstone';
@@ -48,13 +48,9 @@ BEGIN
             stone_w, stone_r, svc_w, svc_r;
     END IF;
 
-    SELECT vo.owner_actor_id::uuid INTO distributor_id
-      FROM village_object vo
-     WHERE 'distributor' = ANY(vo.tags)
-       AND vo.owner_actor_id IS NOT NULL
-     LIMIT 1;
-
-    IF distributor_id IS NULL THEN
+    -- Josiah, by actor id: the same pin as the up.
+    distributor_id := '019dcac2-e78a-715e-91b7-101f339b0891';
+    IF NOT EXISTS (SELECT 1 FROM actor WHERE id = distributor_id) THEN
         RETURN;
     END IF;
 
@@ -73,7 +69,11 @@ BEGIN
        AND aa.slug = 'merchant'
        AND EXISTS (SELECT 1 FROM jsonb_array_elements(aa.params->'restock') e
                     WHERE e = jsonb_build_object('item', 'iron', 'source', 'buy', 'max', 20));
-    RAISE NOTICE 'LLM-1261 down: iron entries removed from the distributor: %', CASE WHEN FOUND THEN 1 ELSE 0 END;
+    IF FOUND THEN
+        RAISE NOTICE 'LLM-1261 down: Josiah''s merchant restock updated (iron line removed)';
+    ELSE
+        RAISE NOTICE 'LLM-1261 down: Josiah''s merchant restock has no matching iron line; left alone';
+    END IF;
 END $$;
 
 COMMIT;
