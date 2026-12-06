@@ -36,7 +36,7 @@ the near corner is the west one, so the west end with its wheel faces down
 and left, in the light, and the long front faces down and right, in shade.
 The generic pieces (casements, clapboard, shingles, the stone sill wall, the
 shrink) are the Inn's (inn.py), the cart wheel the Workshop's; the painting
-kit lives in tools/tree-art.
+kit lives in tools/landscape-art.
 """
 
 import argparse
@@ -48,7 +48,7 @@ import sys
 from PIL import Image, ImageChops, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "tree-art"))
+sys.path.insert(0, os.path.join(HERE, "..", "landscape-art"))
 sys.path.insert(0, HERE)
 
 import build as B       # noqa: E402  (the kit is on the path above)
