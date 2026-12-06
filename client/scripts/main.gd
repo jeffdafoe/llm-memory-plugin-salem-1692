@@ -371,6 +371,7 @@ func _on_authenticated() -> void:
             if _pc_actor_id != "" and npc_id == _pc_actor_id:
                 _sync_interior())
         event_client.object_state_changed.connect(_on_event_object_state_changed)
+        event_client.object_condition_changed.connect(_on_event_object_condition_changed)
         event_client.pc_sleep_started.connect(_on_pc_sleep_started)
         event_client.pc_sleep_ended.connect(_on_pc_sleep_ended)
         event_client.pc_needs_changed.connect(_on_event_pc_needs_changed)
@@ -2010,6 +2011,12 @@ func _sync_interior() -> void:
 ## window (LLM-885); any other object's change leaves the window as it is.
 func _on_event_object_state_changed(_obj_id: String) -> void:
     _sync_interior()
+
+## A building's wear changed (LLM-1263): the room open in it is drawn in its
+## new condition.
+func _on_event_object_condition_changed(obj_id: String) -> void:
+    if interior_panel_layer != null:
+        interior_panel_layer.on_condition_changed(obj_id)
 
 ## The room of `sid` the character is in, for the window (LLM-801): their
 ## `room` meta when that room has a plan to draw it — the Inn's hall, their

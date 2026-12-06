@@ -19,6 +19,9 @@ signal npc_walking(npc_id: String)
 ## An object's state changed — main.gd opens or closes the stall window when
 ## the stall at the player's counter opens or shuts.
 signal object_state_changed(obj_id: String)
+## A business crossed into another condition of wear, or was mended —
+## main.gd redraws the room open in it (LLM-1263).
+signal object_condition_changed(obj_id: String)
 
 ## Sleep lifecycle (ZBBS-WORK-204 Stage B). Engine broadcasts
 ## pc_sleep_started when /pc/sleep or auto-bed transitions a PC into
@@ -722,6 +725,7 @@ func _on_object_condition_changed(data: Dictionary) -> void:
         return
     node.set_meta("condition", str(data.get("condition", "")))
     _redraw_object(node)
+    object_condition_changed.emit(str(data.get("id", "")))
 
 ## A hearth was stoked (LLM-1224): it burns until lit_until (absent: out). The
 ## Tavern's chimney smokes while it does.

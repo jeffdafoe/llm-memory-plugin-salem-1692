@@ -131,6 +131,7 @@ const TESTS := [
     "_test_packed_stall_sheets",
     "_test_windows_follow_daylight",
     "_test_mill_gearing_turns_with_the_wheel",
+    "_test_room_wear",
 ]
 
 const STALL := "stall-1"
@@ -5966,6 +5967,15 @@ func _test_packed_room_sheets() -> void:
             _check("%s %s: packed" % [key, field], tex != null, true)
             if tex != null:
                 _check("%s %s: the room's size at density %d" % [key, field, d], Vector2i(tex.get_width(), tex.get_height()), size * d)
+        # The sheets for each condition of wear (LLM-1263).
+        for condition in room.get("wear", {}):
+            for field in ["sheet", "pieces_sheet", "daylight"]:
+                var path := str(room["wear"][condition].get(field, ""))
+                packed += 1
+                var tex := load(path) as Texture2D
+                _check("%s %s %s: packed" % [key, condition, field], tex != null, true)
+                if tex != null:
+                    _check("%s %s %s: the room's size at density %d" % [key, condition, field, d], Vector2i(tex.get_width(), tex.get_height()), size * d)
         for anim in room.get("anims", []):
             var path := str(anim.get("sheet", ""))
             if not path.begins_with("res://"):
@@ -6121,4 +6131,94 @@ func _test_mill_gearing_turns_with_the_wheel() -> void:
     _world.building_doors._buildings.erase(MILL_ID)
     _world.building_doors._wheel_at.erase(MILL_ID)
     mill.free()
+    _done()
+
+
+## LLM-1263: a room is drawn as worn as its building. The structure's
+## `condition` meta (the engine's sim.BusinessCondition) picks the room's
+## sheets from its `wear` — the backdrop, the furniture and the daylight; a
+## sound building has the room as painted. An object_condition_changed frame
+## while the room is open (event_client → main → the panel) redraws it in the
+## new condition, with the same people where they stood and the same floor
+## plan; a frame for another building leaves it alone; the world reloading
+## catches a change it missed. A room with no worn sheets (the Inn's hall) is
+## as painted in any condition.
+func _test_room_wear() -> void:
+    _clear_people()
+    _panel.close()
+    var t_hook: Callable = _panel.texture_hook
+    var made := {}
+    _panel.texture_hook = func(path: String) -> Texture2D:
+        if not made.has(path):
+            made[path] = _blank(576, 224)
+        return made[path]
+    var art: Dictionary = InteriorRooms.ROOMS[_sid]
+    _check("the Tavern is painted worn and badly worn", art.get("wear", {}).keys(), ["worn", "badly_worn"])
+    var building := Node2D.new()
+    _world.placed_objects[_sid] = building
+    var main: Node2D = load("res://scripts/main.gd").new()
+    main.world = _world
+    main.interior_panel_layer = _panel
+    var events: Node = load("res://scripts/event_client.gd").new()
+    events.world = _world
+    events.object_condition_changed.connect(main._on_event_object_condition_changed)
+    var frame := func(id: String, condition: String) -> void:
+        events._handle_message(JSON.stringify({"type": "object_condition_changed", "data": {"id": id, "condition": condition}}))
+    var drawn := func() -> Array:
+        var pieces: Array = []
+        for child in _panel._people.get_children():
+            if child.has_meta("piece") and not child.has_meta("seat"):
+                pieces.append(child.texture)
+        return [_panel._background.texture, _panel._daylight.texture, pieces.size() > 0 and pieces.all(func(t): return t == pieces[0]), pieces[0] if pieces.size() > 0 else null]
+    var looks := func(sheets: Dictionary) -> Array:
+        return [made.get(sheets["sheet"]), made.get(sheets["daylight"]), true, made.get(sheets["pieces_sheet"])]
+    var plan := func() -> Array:
+        return [_panel.room.get("door"), _panel.room.get("keeper"), _panel.room.get("spots"), _panel.room.get("grid")]
+    _panel.open(_sid)
+    _check("sound: the room as painted", drawn.call(), looks.call(art))
+    _panel.close()
+    building.set_meta("condition", "worn")
+    _person("guest", _pack(), _sid)
+    _panel.open(_sid)
+    _check("worn: the worn sheets", drawn.call(), looks.call(art["wear"]["worn"]))
+    var guest: Node2D = _panel._people.get_node("guest")
+    var stood := guest.position
+    # The same node, not one drawn again in its place (a freed one reads false).
+    var same_guest := func() -> Array:
+        var kept: bool = is_instance_valid(guest) and _panel._people.get_node_or_null("guest") == guest
+        return [kept, guest.position if kept else Vector2(-1, -1)]
+    var laid: Array = plan.call()
+    _check("the guest is drawn", guest != null and laid[0] != null, true)
+    var other := Node2D.new()
+    _world.placed_objects["another-building"] = other
+    frame.call("another-building", "badly_worn")
+    _check("another building's frame: its condition set", other.get_meta("condition", ""), "badly_worn")
+    _check("another building's frame: the room unchanged", drawn.call(), looks.call(art["wear"]["worn"]))
+    _world.placed_objects.erase("another-building")
+    other.free()
+    frame.call(_sid, "badly_worn")
+    _check("the frame sets the building's condition", building.get_meta("condition", ""), "badly_worn")
+    _check("worn further while open: the badly worn sheets", drawn.call(), looks.call(art["wear"]["badly_worn"]))
+    _check("worn further while open: the same guest where they stood",
+        same_guest.call(), [true, stood])
+    _check("worn further while open: the same floor plan", plan.call(), laid)
+    frame.call(_sid, "")
+    _check("mended while open: the room as painted", drawn.call(), looks.call(art))
+    _check("mended while open: the same guest where they stood",
+        same_guest.call(), [true, stood])
+    # A frame missed while the world reloaded: the reload catches up.
+    building.set_meta("condition", "worn")
+    _panel._on_world_ready()
+    _check("the world reloaded: the room in the building's condition", drawn.call(), looks.call(art["wear"]["worn"]))
+    _panel.close()
+    _clear_people()
+    events.free()
+    main.free()
+    # Upstairs at the Inn: the hall has no worn sheets.
+    _world.placed_objects.erase(_sid)
+    building.free()
+    var hall: Dictionary = InteriorRooms.ROOMS["inn_hall"]
+    _check("the hall: no worn sheets", InteriorRooms.in_condition(hall, "badly_worn"), hall)
+    _check("a condition with no sheets: the room as painted", InteriorRooms.in_condition(art, "ruined"), art)
+    _panel.texture_hook = t_hook
     _done()

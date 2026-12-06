@@ -36,6 +36,7 @@ import sys
 from PIL import Image, ImageDraw, ImageFilter
 
 import common as C
+import wear
 from common import ramp
 
 C.set_density(2)
@@ -61,6 +62,15 @@ STAIR_W = 28                # the stair passage at the common room's left (build
 HALL_PLATES = ("I", "II", "", "III", "IV")   # doors x = 16 + 48 i; the keeper's quarters in the middle
 HALL_EDGE = 80              # the walkway's front edge
 HALL_GAP = (112, 144)       # the head of the stairs, between the banisters
+# The ways people walk the common room, trodden paler as it wears
+# (wear.paths): door to the bar, door to the stairs past the round table,
+# along the long table, and before the hearth.
+PATHS = [
+    [(224, 108), (232, 98), (240, 92)],
+    [(224, 108), (216, 92), (214, 80), (196, 70), (176, 69)],
+    [(220, 107), (190, 107), (160, 105), (120, 106), (70, 106)],
+    [(206, 69), (232, 69)],
+]
 
 
 # ---------------------------------------------------------------- shared tavern painters
@@ -82,11 +92,13 @@ def log_wall(room, x0, x1, top, bottom, rnd, tone=0.42):
     logs of uneven length and height, butted end to end; each face lit along
     its top and shaded under it, with long grain, a few adze marks, a check,
     now and then a knot; dark seams between the courses, the daub left in
-    them only here and there."""
+    them only here and there. Returns each seam's top y (wear.split_log)."""
+    seams = []
     y = top
     while y < bottom - 0.5:
         h = min(rnd.uniform(5.4, 8.2), bottom - y)
         room.rect(x0, y, x1, y + 0.9, ramp(LOG, 0.03))
+        seams.append(y)
         ly = y + 0.9
         x = x0 - rnd.uniform(0, 60)
         while x < x1:
@@ -121,6 +133,7 @@ def log_wall(room, x0, x1, top, bottom, rnd, tone=0.42):
             dx = rnd.uniform(x0, x1 - 4)
             room.rect(dx, y + 0.1, dx + rnd.uniform(2, 5), y + 0.9, ramp(C.PLASTER, rnd.uniform(0.22, 0.34)))
         y += h
+    return seams
 
 
 def grime(room, x0, y0, x1, y1, alpha):
@@ -190,12 +203,15 @@ def tankard(room, cx, by, s=1.0):
 
 def bottle(room, cx, by, s=1.0):
     """A green onion bottle: a squat round body lit on its upper left, a
-    short thick neck, a string rim."""
+    short thick neck, a string rim. Dirtier as the house wears (wear.grime)."""
+    box = (cx - 2.6 * s, by - 6.6 * s, cx + 2.6 * s, by + 0.6)
+    before = wear.snapshot(room, box)
     room.ellipse(cx - 2.0 * s, by - 3.4 * s, cx + 2.0 * s, by, ramp(C.GLASS, 0.14))
     room.ellipse(cx - 1.4 * s, by - 3.0 * s, cx - 0.2 * s, by - 1.6 * s, ramp(C.GLASS, 0.62))
     room.rect(cx - 0.6 * s, by - 5.6 * s, cx + 0.6 * s, by - 3.0 * s, ramp(C.GLASS, 0.24))
     room.rect(cx - 0.6 * s, by - 5.6 * s, cx - 0.1 * s, by - 3.2 * s, ramp(C.GLASS, 0.5))
     room.rect(cx - 0.8 * s, by - 6.0 * s, cx + 0.8 * s, by - 5.3 * s, ramp(C.GLASS, 0.4))
+    wear.grime(room, before, box, "bottle", cx, by, s)
 
 
 def jug(room, cx, by, s=1.0):
@@ -312,6 +328,7 @@ def stair_passage(room, x0, x1, top, bottom, rnd):
             # The tread worn hollow in the middle, the boots' path.
             room.rect((a + b) / 2 - 3, tread[0] + 0.5, (a + b) / 2 + 3, tread[1] - 0.6, ramp(C.OAK, 0.14 + 0.72 * light))
             room.rect(b - 0.8, riser[0], b, riser[1], ramp(C.OAK, 0.05 + 0.2 * light))
+        wear.tread_wear(room, a, b, tread[0], tread[1], light, k)
     fade = Image.new("L", room.lay.size, 0)
     fd = ImageDraw.Draw(fade)
     for i in range(24):
@@ -332,7 +349,10 @@ def cask(room, cx, cy, r, rnd):
     """A cask on its side on the stillage, its head to us: its bulging body
     behind the head seen from above, the staves and two iron hoops round it;
     the head ringed by its chime, its boards, a wooden tap, the light on its
-    upper left, the keeper's chalked count."""
+    upper left, the keeper's chalked count. Dirtier as the house wears
+    (wear.grime)."""
+    box = (cx - r * 1.2, cy - r - 6.0, cx + r * 1.2, cy + r + 5.0)
+    before = wear.snapshot(room, box)
     bt = cy - r - 5.0
     room.ellipse(cx - r * 1.08, bt, cx + r * 1.08, cy + 1.0, ramp(C.OAK, 0.34))
     for sx in (-0.7, -0.35, 0.0, 0.35, 0.7):
@@ -354,6 +374,7 @@ def cask(room, cx, cy, r, rnd):
     for k in range(rnd.randint(2, 4)):
         sx = cx + r * 0.2 + k * 0.9
         room.line([(sx, cy - r * 0.6), (sx, cy - r * 0.2)], ramp(C.LINEN, 0.85), 0.22)
+    wear.grime(room, before, box, "cask", cx, cy, r)
 
 
 def wall_shelf(room, x0, x1, y, wares, s=1.0):
@@ -473,7 +494,10 @@ def stage(room, along, down, back, rnd):
 def wall_cloth(room, x0, y0, x1, y1, rnd):
     """An old wool cloth hung behind the stage from a pole on two pegs: it
     sags between its ties, its folds run down it, the hem is uneven and worn
-    through in places; madder faded toward the middle."""
+    through in places; madder faded toward the middle. Ragged as the house
+    wears (wear.ragged): what shows through a tear is the wall behind."""
+    box = (x0 - 3, y0 - 2, x1 + 3, y1 + 6)
+    wall = wear.snapshot(room, box)
     room.line([(x0 - 2.5, y0 + 0.2), (x1 + 2.5, y0 - 0.5)], ramp(C.OAK, 0.6), 1.1)
     n = 44
     for k in range(n):
@@ -495,6 +519,7 @@ def wall_cloth(room, x0, y0, x1, y1, rnd):
     room.poly([(px, y0 + 17), (px + 5.4, y0 + 16.4), (px + 5.8, y0 + 21.6), (px + 0.5, y0 + 22.2)], ramp(C.INDIGO, 0.42))
     for k in range(4):
         room.rect(px + 0.6 + k * 1.4, y0 + 16.4, px + 1.1 + k * 1.4, y0 + 17.2, ramp(C.LINEN, 0.7))
+    wear.ragged(room, wall, box, x0, y0, x1, y1, C.MADDER)
 
 
 def odds_shelf(room, x0, x1, y):
@@ -584,6 +609,25 @@ def coin_hat(room, x, y, w, h, rnd):
         room.ellipse(cx + dx - 0.9, rim + dy - 0.6, cx + dx + 0.9, rim + dy + 0.5, ramp(C.FIRE, 0.86))
 
 
+def wear_marks(room, boards, seams, wall):
+    """The common room's damage as it wears (Jeff's pick, Tavern "B";
+    the use wear is painted with what it is on). Worn: a log split along its
+    length on the west wall, a stage-front board leaning out at its foot.
+    Badly worn, besides: two more split logs, a chunk rotted out of a low
+    log, a second stage board gone, a short broken-out floorboard between
+    the long table and the round table, and a plank over the west window."""
+    if C.WEAR >= 1:
+        wear.split_log(room, seams, 94, 124, 40, LOG, 1263)
+        wear.stage_board(room, 33, 24, wall, 13.5, 17.8)
+    if C.WEAR >= 2:
+        wear.split_log(room, seams, 60, 96, 52, LOG, 1264)
+        wear.split_log(room, seams, 128, 156, 4, LOG, 1265)
+        wear.stage_board(room, 33, 24, wall, 21.0, 26.0, gone=True)
+        wear.rot_hole(room, 100, 57.5, 4.5, 2.8, LOG, 1266)
+        wear.broken_board(room, boards, 163, 170, 86, 1267)
+        wear.board_over_window(room, 75, 18, 89, 32, 1268)
+
+
 def common_room(seed=1692):
     """The common room, 288 x 112. The old room is its east end (from x =
     WING): the back wall (to y 64) with the stairs up at its left, the hearth,
@@ -594,10 +638,11 @@ def common_room(seed=1692):
     w, h, wall, X = WING + 128, 112, 64, WING
     rnd = random.Random(seed)
     room = C.Room(w, h)
-    C.floorboards(room, 0, wall, w, h, rnd, board=6.0)
+    boards = C.floorboards(room, 0, wall, w, h, rnd, board=6.0)
     # The floor worn at the door (LLM-1233): the cue for the way out.
     C.way_wear(room, C.NEAR_DOORS[COMMON_KEY], h - 4, -1, seed + 1233)
     C.way_wear(room, X + STAIR_W / 2, wall + 7, -1, seed + 1234)
+    wear.paths(room, PATHS, seed + 1263)
     grime(room, 0, wall, w, h, 64)
     C.wear(room, X + 74, 92, 9, 16, 30)
     C.wear(room, X + 64, 104, 12, 8, 26)
@@ -609,7 +654,7 @@ def common_room(seed=1692):
                   (X + 100, 110, 3.0, 1.2), (110, 88, 3.2, 1.5), (62, 108, 2.6, 1.2), (118, 109, 2.2, 1.1)), rnd)
     straw_bits(room, 0, wall + 3, w, h - 1, 88, rnd)
     room.speckle(0, wall + 2, w, h, 270, C.STRAW, (0.55, 0.75), rnd, (0.25, 0.4))
-    log_wall(room, 0, w, 4, wall - 2, rnd)
+    seams = log_wall(room, 0, w, 4, wall - 2, rnd)
     C.timber(room, 0, 0, w, 4.6, 0.3, rnd)
     # The west end's wall.
     lit_lantern(room, 35, 12)
@@ -625,6 +670,7 @@ def common_room(seed=1692):
     fire_box = (FIRE["x"], FIRE["y"]) + FIRE_FRAME
     C.hearth(room, X + 30, X + 72, 0, wall, fire_box, rnd)
     rubble_breast(room, X + 30, X + 72, 0, wall, fire_box, rnd)
+    wear.soot(room, X + 30, X + 72, fire_box[0] - 1, fire_box[0] + fire_box[2] + 1, fire_box[1] - 1.5, seed + 71)
     fowling_piece(room, X + 33, X + 69, 31)
     for cx in (41, 63):
         candle(room, X + cx, 42.8, lit=True, h=4.4)
@@ -640,6 +686,7 @@ def common_room(seed=1692):
     C.wall_foot(room, 0, X, wall)
     C.wall_foot(room, X + STAIR_W, w, wall)
     stage(room, 33, 24, wall, rnd)
+    wear.stage_wear(room, 33, 24, wall, seed + 9)
     wash(room, "ellipse", (2, wall - 6, 46, wall + 16), C.FIRE[4], 34, 4)
     # The furniture's shadows on the floor, down and right; the well inside
     # the bar, where the keeper stands, in the counters' shade.
@@ -650,6 +697,7 @@ def common_room(seed=1692):
     room.sd.polygon([(x * C.S, y * C.S) for x, y in ((0, 88), (33, 64), (38, 64), (0, 92))], fill=170)
     room.sd.rectangle(((X + 96) * C.S, 71 * C.S, w * C.S, 82 * C.S), fill=150)
     room.shadow(X + 96, 70, X + 129, 76, 230)
+    wear_marks(room, boards, seams, wall)
     # The near wall cut at the floor, the door's gap in it (LLM-1233).
     C.near_wall(room, COMMON_KEY, w, h, rnd, 0.3)
     return C.shrink(room, ROOM_PALETTE)
@@ -765,6 +813,9 @@ def c_bar(room, x, y, w, h, rnd):
         ring_stain(room, cx, cy)
     scores(room, L, T + 1, R, T + 10, 8, rnd)
     scores(room, L + 16, T + 33, R, T + 45, 8, rnd)
+    wear.top_wear(room, (L, T + 1, R, T + 10))
+    wear.top_wear(room, (L + 16, T + 33, R, T + 45))
+    wear.bar_end_wear(room, (L, T + 1, inner, T + 46))
     # On the counter: a lit candle at the back arm's far end, a flagon;
     # tankards along the front arm away from the sale's place.
     candle(room, L + 42, T + 9.4, lit=True, h=2.8)
@@ -804,6 +855,7 @@ def round_table(room, x, y, w, h, rnd):
     ImageDraw.Draw(mask).ellipse((x * C.S, (y + 0.6) * C.S, (x + w) * C.S - 1, (y + top_h + 0.6) * C.S - 1), fill=255)
     room.lay.paste(planks, (0, 0), mask)
     room.d = ImageDraw.Draw(room.lay)
+    wear.round_table_wear(room, x, y, w, h)
     ring_stain(room, x + 22, y + 13)
     tankard(room, x + 9, y + 11.4, 1.0)
     tankard(room, x + 24, y + 9.0, 1.0)
@@ -842,6 +894,7 @@ def long_table(room, x, y, w, h, rnd):
     for rx, ry in ((18, 9), (44, 12), (69, 6), (83, 12)):
         ring_stain(room, x + rx, y + ry, 1.5)
     scores(room, x + 3, top, x + w - 5, front, 12, rnd)
+    wear.top_wear(room, (x + 3, top, x + w - 5, front))
     for cx, cy in ((25, 9.6), (75.5, 8.6)):
         candle(room, x + cx, y + cy, lit=True, h=2.0 if cx < 50 else 1.2)
     jug(room, x + 48.6, y + 9.4, 1.0)
@@ -1483,10 +1536,21 @@ def pieces_sheet(key, seed):
                                          for r, p in piece_groups(spec["pieces"])], PIECE_PALETTE)
 
 
+# The common room worn and badly worn (LLM-1263): kept as names, so
+# split_daylight's cache sees one builder each.
+COMMON_WORN = C.wearing(1, common_room)
+COMMON_BADLY_WORN = C.wearing(2, common_room)
+
 SHEETS = {
     "tavern_common": lambda: C.split_daylight(common_room)[0],
     "tavern_daylight": lambda: C.split_daylight(common_room)[1],
     "tavern_pieces": lambda: pieces_sheet(COMMON_KEY, 1693),
+    "tavern_common_worn": lambda: C.split_daylight(COMMON_WORN)[0],
+    "tavern_daylight_worn": lambda: C.split_daylight(COMMON_WORN)[1],
+    "tavern_pieces_worn": C.wearing(1, lambda: pieces_sheet(COMMON_KEY, 1693)),
+    "tavern_common_badly_worn": lambda: C.split_daylight(COMMON_BADLY_WORN)[0],
+    "tavern_daylight_badly_worn": lambda: C.split_daylight(COMMON_BADLY_WORN)[1],
+    "tavern_pieces_badly_worn": C.wearing(2, lambda: pieces_sheet(COMMON_KEY, 1693)),
     "tavern_fire": lambda: fire_strip(*FIRE_FRAME, FIRE["frames"], seed=17),
     "tavern_hall_common": hall_room,
     "tavern_hall_pieces": lambda: pieces_sheet("tavern_hall", 808),
@@ -1499,6 +1563,8 @@ SHEETS = {
 # hall door), the fire 4 frames of 24 x 18 room px.
 SIZES = {
     "tavern_common": (576, 224), "tavern_pieces": (576, 224), "tavern_daylight": (576, 224), "tavern_fire": (192, 36),
+    "tavern_common_worn": (576, 224), "tavern_pieces_worn": (576, 224), "tavern_daylight_worn": (576, 224),
+    "tavern_common_badly_worn": (576, 224), "tavern_pieces_badly_worn": (576, 224), "tavern_daylight_badly_worn": (576, 224),
     "tavern_hall_common": (512, 256), "tavern_hall_pieces": (512, 256), "tavern_hall_door_open": (64, 64),
     "tavern_guest_common": (224, 256), "tavern_guest_pieces": (224, 256), "tavern_guest_daylight": (224, 256),
 }
@@ -1585,6 +1651,18 @@ def check(out_dir):
             print("%s: %dx%d, not %dx%d" % ((name,) + sheet.size + SIZES[name]))
             ok = False
         sheets[name] = sheet
+    # Each worn room and pieces sheet differs from its clean one (LLM-1263): a
+    # wear level that stopped reaching the painters would paint them the
+    # same as clean, and the fresh-paint check above would still pass. (Not
+    # the daylight: a worn room's light can be the clean room's.)
+    for name in sheets:
+        level = next((lv for lv in ("_badly_worn", "_worn") if name.endswith(lv)), None)
+        if level is None or "_daylight" in name:
+            continue
+        base = name[:-len(level)]
+        if base in sheets and sheets[name].tobytes() == sheets[base].tobytes():
+            print("%s: painted the same as %s" % (name, base))
+            ok = False
     d = C.DENSITY
     for key, spec in ROOMS.items():
         entry = C.room_entry(key)
@@ -1618,6 +1696,9 @@ def check(out_dir):
                 print("%s: %s is %s, not the room's size at density %d" % (key, name, sheets[name].size, d))
                 ok = False
         for f in C.check_daylight(key, spec, sheets, entry):
+            print(f)
+            ok = False
+        for f in C.check_wear(key, common, pieces, spec.get("daylight"), sheets, entry):
             print(f)
             ok = False
         alpha = sheets[pieces].split()[3]

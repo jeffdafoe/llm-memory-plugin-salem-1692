@@ -90,6 +90,28 @@ def split_daylight(build):
 _SPLITS = {}
 
 
+# How worn a business's room is painted (LLM-1263): 0 sound, 1 worn, 2 badly
+# worn, after the engine's sim.BusinessCondition. The client picks the
+# sheets by the building's condition. Only wearing() sets it; wear.py's
+# painters read it, and draw nothing at 0, so a sound room's sheets are
+# unchanged by them.
+WEAR = 0
+
+
+def wearing(level, build):
+    """A builder that paints build() at wear `level`. Keep the returned
+    builder (a module-level name), so split_daylight's cache sees the same
+    object each time."""
+    def worn():
+        global WEAR
+        try:
+            WEAR = level
+            return build()
+        finally:
+            WEAR = 0
+    return worn
+
+
 def daylight_layer(night, day):
     """The day paint's pixels that differ from the night paint in any
     channel, alone (transparent elsewhere). The client lays it over the
@@ -454,7 +476,9 @@ def timber(room, x0, y0, x1, y1, tone=0.45, rnd=None):
 def floorboards(room, x0, y0, x1, y1, rnd, board=6.5):
     """Wide pine boards running left to right, joints staggered, each board
     its own shade: grain lines, knots, a few nail heads, wear in the middle
-    of the room."""
+    of the room. Returns each board's rect (x0, y0, x1, y1), for marks
+    that must sit on one board (wear.broken_board)."""
+    boards = []
     y = y0
     while y < y1:
         h = min(board + rnd.uniform(-0.8, 0.8), y1 - y)
@@ -465,6 +489,7 @@ def floorboards(room, x0, y0, x1, y1, rnd, board=6.5):
             if b - a > 0.5:
                 t = 0.5 + rnd.uniform(-0.09, 0.09)
                 room.rect(a, y, b, y + h, ramp(FLOOR, t))
+                boards.append((a, y, b, y + h))
                 # Grain: long thin streaks, a little wavy.
                 for _ in range(int((b - a) * h / 14)):
                     gy = y + rnd.uniform(0.6, h - 0.6)
@@ -489,6 +514,7 @@ def floorboards(room, x0, y0, x1, y1, rnd, board=6.5):
         # The seam between boards.
         room.rect(x0, y + h - 0.4, x1, y + h, ramp(FLOOR, 0.16))
         y += h
+    return boards
 
 
 def wear(room, cx, cy, rx, ry, strength=40):
@@ -1124,7 +1150,8 @@ def room_entry(key, path=ROOMS_GD):
     """The room's pieces, covers and anims from interior_rooms.gd, as
     {"pieces": [(x, y, w, h, sort_y)], "covers": {bed: (x, y, w, h)},
     "anims": [(sheet, frames, x, y)], "sheets": {sheet, pieces_sheet},
-    "size": (w, h), "density": d, "daylight": its daylight sheet or None}."""
+    "size": (w, h), "density": d, "daylight": its daylight sheet or None,
+    "wear": {condition: {sheet, pieces_sheet, daylight}}}."""
     text = open(path, encoding="utf-8").read()
     m = re.search(r'\n    "%s": \{(.*?)\n    \},' % re.escape(key), text, re.S)
     if not m:
@@ -1150,7 +1177,58 @@ def room_entry(key, path=ROOMS_GD):
     # commented-out one, nor one nested deeper.
     lm = re.search(r'^        "daylight": "([^"]+)",?$', body, re.M)
     return {"pieces": pieces, "covers": covers, "anims": anims, "sheets": sheets, "size": size,
-            "density": int(dm.group(1)) if dm else 1, "daylight": lm.group(1) if lm else None}
+            "density": int(dm.group(1)) if dm else 1, "daylight": lm.group(1) if lm else None,
+            "wear": _wear_entry(key, body)}
+
+
+def _wear_entry(key, body):
+    """The entry's own `wear` field (LLM-1263) as {condition: {field: sheet}}:
+    a line of its own at the entry's indent, its conditions a line each
+    inside it, each {"field": "sheet", ...} in any order; {} without one. A
+    line in the block that is not a condition raises, so nothing in it goes
+    unread."""
+    m = re.search(r'^        "wear": \{\n(.*?)^        \},?$', body, re.M | re.S)
+    if not m:
+        return {}
+    wear = {}
+    for line in m.group(1).splitlines():
+        cm = re.fullmatch(r'            "(\w+)": \{(.*)\},?', line)
+        if cm is None:
+            if line.strip() and not line.strip().startswith("#"):
+                raise ValueError("%s: a line in wear that is not a condition: %r" % (key, line))
+            continue
+        pairs = re.findall(r'"(\w+)": "([^"]+)"', cm.group(2))
+        fields = dict(pairs)
+        # Every field a "field": "sheet" pair, each once: nothing else in it.
+        rest = re.sub(r'"\w+": "[^"]+"', "", cm.group(2)).replace(",", "").strip()
+        if cm.group(1) in wear or not fields or rest or len(fields) != len(pairs):
+            raise ValueError("%s: wear condition %s twice, with no sheets, or with a field that is not one" % (key, cm.group(1)))
+        wear[cm.group(1)] = fields
+    return wear
+
+
+def check_wear(key, common, pieces, daylight, sheets, entry):
+    """What is wrong with a room's sheets for wear (LLM-1263): a condition
+    painted at all (any of its `<sheet>_<condition>` sheets) is painted
+    whole, the room's, pieces' and daylight's (when the room has daylight);
+    and its entry in interior_rooms.gd names exactly those, and no others."""
+    res = "res://assets/interiors/%s.png"
+    faults = []
+    want = {}
+    for condition in ("worn", "badly_worn"):
+        names = {"sheet": common, "pieces_sheet": pieces}
+        if daylight:
+            names["daylight"] = daylight
+        names = {field: "%s_%s" % (name, condition) for field, name in names.items()}
+        painted = [n for n in names.values() if n in sheets]
+        if not painted:
+            continue
+        if len(painted) < len(names):
+            faults.append("%s: %s painted only as %s, not all of %s" % (key, condition, painted, sorted(names.values())))
+        want[condition] = {field: res % n for field, n in names.items()}
+    if entry["wear"] != want:
+        faults.append("%s: interior_rooms.gd wear is %s, the painted %s" % (key, entry["wear"], want))
+    return faults
 
 
 def check_daylight(key, spec, sheets, entry):
