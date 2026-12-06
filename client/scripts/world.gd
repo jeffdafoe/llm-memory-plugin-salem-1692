@@ -3352,7 +3352,7 @@ func sync_back_layer(container: Node2D) -> void:
         if fire != null:
             fire.position.y -= sort_y
             back.add_child(fire)
-        var lamp := StallLamp.new(self, str(container.get_meta("object_id", "")))
+        var lamp := StallLamp.new(self, str(container.get_meta("object_id", "")), str(back_info.get("sheet", "")))
         lamp.position.y = -sort_y
         back.add_child(lamp)
     objects_node.add_child(back)
@@ -3379,6 +3379,9 @@ func _sync_smoke(container: Node2D) -> void:
             return
         smoke = ChimneySmoke.new()
         smoke.name = CHIMNEY_SMOKE
+        var back = container.get_meta("back_layer") if container.has_meta("back_layer") else null
+        if is_instance_valid(back):
+            smoke.flue = ChimneySmoke.forge_flue(str(back.get_meta("sheet", "")))
         smoke.z_index = 1       # over whoever walks behind the stall
         container.add_child(smoke)
     smoke.light(lit)

@@ -113,6 +113,60 @@ def gp(u, v, h=0.0):
     return (N[0] + du * A[0] + v * BV[0], N[1] + du * A[1] + v * BV[1] - h)
 
 
+# THE SMITHY (LLM-1264): the Blacksmith's own catalog object, the wood booth
+# dressed as a smithy and turned SMITHY_TURN degrees (counterclockwise seen from
+# above), so it does not stand at the market stalls' angle. The view squashes the
+# ground: the plan's two axes are square once their height is scaled back up by
+# 1 / k, so the turn is made there and squashed again. Turned, the booth is wider,
+# so its frame has SMITHY_MARGIN more pack px each side. Its tiles are the
+# stall's: the door's foot stays on the door tile's centre (DOOR_FOOT), where a
+# person at the door is drawn, and the side's open counter is shorter
+# (SMITHY_SIDE), or its post would stand in front of them.
+SMITHY_TURN = -20.0
+SMITHY_MARGIN = 6
+SMITHY_SIDE = 13.0
+DOOR_FOOT = (64.0, 84.0)
+# Where its door and its forge fire change its pictures, pack px of its frame,
+# with a margin as the stall's boxes have (DOOR_BOXES, FIRE_BOXES).
+SMITHY_DOOR_BOX = (64, 42, 80, 90)
+SMITHY_FIRE_BOX = (18, 59, 32, 76)
+
+
+def turned(a, bv, deg):
+    """The axes a and bv turned `deg` degrees on the ground."""
+    k = math.sqrt(-(a[1] * bv[1]) / (a[0] * bv[0]))
+    t = math.radians(deg)
+
+    def turn(p):
+        x, y = p[0], p[1] / k
+        return (x * math.cos(t) - y * math.sin(t), (x * math.sin(t) + y * math.cos(t)) * k)
+    return turn(a), turn(bv)
+
+
+def smithy_shape(stall):
+    """The Smithy's shape, from the stall's."""
+    a, bv = turned(stall["A"], stall["BV"], SMITHY_TURN)
+    v = (DOOR[0] + DOOR[1]) / 2
+    # gp(UW, v) = N + v * BV: N puts the door's foot on DOOR_FOOT, moved by the margin.
+    n = (DOOR_FOOT[0] + SMITHY_MARGIN - v * bv[0], DOOR_FOOT[1] - v * bv[1])
+    return {"A": a, "BV": bv, "N": n, "FW": stall["FW"] + 2 * SMITHY_MARGIN, "SIDE": SMITHY_SIDE, "MARGIN": SMITHY_MARGIN}
+
+
+SHAPES = {"stall": {"A": A, "BV": BV, "N": N, "FW": FW, "SIDE": SIDE, "MARGIN": 0}}
+SHAPES["smithy"] = smithy_shape(SHAPES["stall"])
+SHAPE = "stall"
+
+
+def use_shape(shape):
+    """Paint the booth in `shape` from now on: gp() and the painters read
+    these module values. Returns the shape it was in."""
+    global A, BV, N, FW, SIDE, SHAPE
+    was, SHAPE = SHAPE, shape
+    s = SHAPES[shape]
+    A, BV, N, FW, SIDE = s["A"], s["BV"], s["N"], s["FW"], s["SIDE"]
+    return was
+
+
 def sc(pts):
     return [(x * P.S, y * P.S) for x, y in pts]
 
@@ -678,10 +732,20 @@ def slope(v):
     return H + PEAK * (v + OVER) / (VD / 2 + OVER)
 
 
+# The forge's chimney on the plan: u0, u1, v0, v1 and its top's height.
+CHIMNEY = (3.8, 9.8, 2.8, 7.8, 62.0)
+
+
+def chimney_rim():
+    """The four corners of the chimney's top, each a little out of level."""
+    u0, u1, v0, v1, top = CHIMNEY
+    return [gp(u, v, top + h) for u, v, h in ((u0, v0, 0.5), (u1, v0, -0.4), (u1, v1, 0.5), (u0, v1, 0.9))]
+
+
 def chimney(d, kind, rnd):
     """The forge's chimney, out through the front slope: a fieldstone stack,
     a little out of true, with rough capstones and soot round the flue."""
-    u0, u1, v0, v1, top = 3.8, 9.8, 2.8, 7.8, 62.0
+    u0, u1, v0, v1, top = CHIMNEY
     # Its shadow on the roof, and the dark where the roof meets it.
     foot = [gp(u0 - 0.5, v0 - 0.5, slope(v0) - 2.6), gp(u1 + 0.6, v0 - 0.5, slope(v0) - 2.6)]
     d.polygon(sc([foot[1], gp(u1 + 2.6, v0 + 0.6, slope(v0 + 0.6) - 2.2), gp(u1 + 2.2, v1 + 0.6, slope(v1 + 0.6) - 2.0), gp(u1, v1, slope(v1) - 2.0)]), fill=B.ramp(ROOFS[kind], 0.3))
@@ -689,7 +753,7 @@ def chimney(d, kind, rnd):
     stones(d, gp(u1, v0), gp(u1, v1), (slope(v0) - 2.4, slope(v1) - 2.4), (top - 0.5, top + 0.4), 0.2, rnd)
     stones(d, gp(u0, v0), gp(u1, v0), slope(v0) - 2.4, (top + 0.5, top - 0.5), 0.78, rnd)
     # The top: capstones of their own sizes round the dark of the flue.
-    rim = [gp(u, v, top + h) for u, v, h in ((u0, v0, 0.5), (u1, v0, -0.4), (u1, v1, 0.5), (u0, v1, 0.9))]
+    rim = chimney_rim()
     d.polygon(sc(rim), fill=B.ramp(STONE, 0.3))
     mid = (sum(p[0] for p in rim) / 4, sum(p[1] for p in rim) / 4)
     d.polygon(sc([lerp(mid, p, 0.66) for p in rim]), fill=B.rgb(IRON[0]))
@@ -937,11 +1001,12 @@ def canvas():
     return lay, ImageDraw.Draw(lay), shade, ImageDraw.Draw(shade)
 
 
-def paint(kind, layer, seed, cond=SOUND, angle=0, trade="", flicker=None):
+def paint(kind, layer, seed, cond=SOUND, angle=0, trade="", flicker=None, shape="stall"):
     """One frame, by its LAYERS name and the booth's condition. The back pictures carry the booth's
     ground shadow: in the front one it would fall over the side wall. `angle` is
     how far open the side door stands in them, `flicker` the forge fire's frame
-    in a smithy's inside (see forge)."""
+    in a smithy's inside (see forge), `shape` the booth's SHAPES entry."""
+    use_shape(shape)
     lay, d, shade, sd = canvas()
     if layer in ("front", "closed"):
         # One seed for both, so nothing but the shutters and goods changes
@@ -971,10 +1036,10 @@ KINDS = {"wood": 701, "tiled": 711, "fancy": 721}
 LAYERS = ("front", "closed", "inside", "closed-side")
 
 
-def build_sheet(kind, trade=""):
+def build_sheet(kind, trade="", shape="stall"):
     """LAYERS across, the booth's condition down (SOUND, WORN, BAD). The state
     rects in the database point at the first row."""
-    rows = [[paint(kind, layer, KINDS[kind] + 3 * i, cond, trade=trade) for i, layer in enumerate(LAYERS)] for cond in (SOUND, WORN, BAD)]
+    rows = [[paint(kind, layer, KINDS[kind] + 3 * i, cond, trade=trade, shape=shape) for i, layer in enumerate(LAYERS)] for cond in (SOUND, WORN, BAD)]
     fw, fh = rows[0][0].size
     sheet = Image.new("RGBA", (fw * len(LAYERS), fh * len(rows)), (0, 0, 0, 0))
     for j, frames in enumerate(rows):
@@ -984,26 +1049,26 @@ def build_sheet(kind, trade=""):
 
 
 # The side door standing open (LLM-1189): the part of a back picture it changes,
-# pack px of the frame. The client (stall_doors.gd) draws it over that picture
-# while the keeper comes or goes.
-DOOR_BOX = (56, 42, 72, 90)
+# pack px of the frame, by shape. The client (stall_doors.gd) draws it over that
+# picture while the keeper comes or goes.
+DOOR_BOXES = {"stall": (56, 42, 72, 90), "smithy": SMITHY_DOOR_BOX}
 
 
 @functools.lru_cache(maxsize=None)
-def door_frames(kind, cond, trade=""):
+def door_frames(kind, cond, trade="", shape="stall"):
     """DOOR_ANGLES with the booth open, then with it shut: (frame, back) each,
     `back` the whole back picture the frame is cut from."""
     out = []
     for layer in ("inside", "closed-side"):
         for angle in DOOR_ANGLES:
-            back = paint(kind, layer, KINDS[kind] + 3 * LAYERS.index(layer), cond, angle, trade)
-            out.append((back.crop(tuple(v * 2 for v in DOOR_BOX)), back))
+            back = paint(kind, layer, KINDS[kind] + 3 * LAYERS.index(layer), cond, angle, trade, shape=shape)
+            out.append((back.crop(tuple(v * 2 for v in DOOR_BOXES[shape])), back))
     return out
 
 
-def build_door_sheet(kind, trade=""):
+def build_door_sheet(kind, trade="", shape="stall"):
     """door_frames across, the booth's condition down, as build_sheet."""
-    rows = [[f for f, _ in door_frames(kind, cond, trade)] for cond in (SOUND, WORN, BAD)]
+    rows = [[f for f, _ in door_frames(kind, cond, trade, shape)] for cond in (SOUND, WORN, BAD)]
     fw, fh = rows[0][0].size
     sheet = Image.new("RGBA", (fw * len(rows[0]), fh * len(rows)), (0, 0, 0, 0))
     for j, frames in enumerate(rows):
@@ -1014,11 +1079,21 @@ def build_door_sheet(kind, trade=""):
 
 # A stall is dressed as a market's, or for a trade of its own: the client takes
 # stall-<kind>-<trade>.png for a placed stall tagged with the trade
-# (Catalog.placed_look), as its close-up does.
+# (Catalog.placed_look), as its close-up does. The Smithy object (LLM-1264) has
+# its own sheets, smithy.png and the rest: the wood booth as a smithy, turned.
 TRADES = ("", "smithy")
-LOOKS = {"-".join(filter(None, (k, t))): (k, t) for k in KINDS for t in TRADES}
-SHEETS = {"stall-" + n: (lambda look=look: build_sheet(*look)) for n, look in LOOKS.items()}
-DOOR_SHEETS = {"stall-door-" + n: (lambda look=look: build_door_sheet(*look)) for n, look in LOOKS.items()}
+LOOKS = {"stall-" + "-".join(filter(None, (k, t))): (k, t, "stall") for k in KINDS for t in TRADES}
+LOOKS["smithy"] = ("wood", "smithy", "smithy")
+
+
+def part(name, what):
+    """The sheet of a look's door or fire: stall-door-wood for stall-wood,
+    smithy-door for smithy."""
+    return "stall-%s-%s" % (what, name[len("stall-"):]) if name.startswith("stall-") else "%s-%s" % (name, what)
+
+
+SHEETS = {n: (lambda look=look: build_sheet(*look)) for n, look in LOOKS.items()}
+DOOR_SHEETS = {part(n, "door"): (lambda look=look: build_door_sheet(*look)) for n, look in LOOKS.items()}
 
 
 # The smithy's forge fire moving (LLM-1247): FIRE_FRAMES pictures of the forge's
@@ -1026,21 +1101,21 @@ DOOR_SHEETS = {"stall-door-" + n: (lambda look=look: build_door_sheet(*look)) fo
 # inside is the same there in every condition of wear, so one row serves them
 # all. The client (forge_fire.gd) draws them over the inside in turn while the
 # stall is open.
-FIRE_BOX = (15, 48, 25, 66)
+FIRE_BOXES = {"stall": (15, 48, 25, 66), "smithy": SMITHY_FIRE_BOX}
 FIRE_FRAMES = 6
 
 
 @functools.lru_cache(maxsize=None)
-def fire_frames(kind):
+def fire_frames(kind, shape="stall"):
     """FIRE_FRAMES whole inside pictures of a smithy, each with its own fire."""
     seed = KINDS[kind] + 3 * LAYERS.index("inside")
-    return tuple(paint(kind, "inside", seed, trade="smithy", flicker=random.Random(900 + i)) for i in range(FIRE_FRAMES))
+    return tuple(paint(kind, "inside", seed, trade="smithy", flicker=random.Random(900 + i), shape=shape) for i in range(FIRE_FRAMES))
 
 
-def build_fire_sheet(kind):
-    """fire_frames cut to FIRE_BOX, across."""
-    box = tuple(v * 2 for v in FIRE_BOX)
-    frames = [f.crop(box) for f in fire_frames(kind)]
+def build_fire_sheet(kind, shape="stall"):
+    """fire_frames cut to the shape's FIRE_BOXES, across."""
+    box = tuple(v * 2 for v in FIRE_BOXES[shape])
+    frames = [f.crop(box) for f in fire_frames(kind, shape)]
     fw, fh = frames[0].size
     sheet = Image.new("RGBA", (fw * len(frames), fh), (0, 0, 0, 0))
     for i, f in enumerate(frames):
@@ -1048,7 +1123,7 @@ def build_fire_sheet(kind):
     return sheet
 
 
-FIRE_SHEETS = {"stall-fire-" + n: (lambda kind=kind: build_fire_sheet(kind)) for n, (kind, trade) in LOOKS.items() if trade == "smithy"}
+FIRE_SHEETS = {part(n, "fire"): (lambda kind=kind, shape=shape: build_fire_sheet(kind, shape)) for n, (kind, trade, shape) in LOOKS.items() if trade == "smithy"}
 
 # The keeper's window, in pack px of the frame: what shows of the keeper
 # standing on the stand tile (feet at KEEPER_FEET), from the top of the head
@@ -1063,6 +1138,75 @@ KEEPER_WINDOW = (26, 53, 37, 69)
 # the top of the head down, right of the middle post. Empty in both fronts, so
 # they are drawn whole against the door; covered in both backs.
 DOOR_WINDOW = (59, 53, 72, 80)
+
+# The windows by shape, in pack px of its frame. The Smithy's are the stall's
+# moved by its margin; its door window is a pixel narrower each way, as its door
+# wall is turned more steeply and ends sooner behind them.
+WINDOWS = {
+    "stall": (KEEPER_WINDOW, DOOR_WINDOW),
+    "smithy": ((KEEPER_WINDOW[0] + SMITHY_MARGIN, KEEPER_WINDOW[1], KEEPER_WINDOW[2] + SMITHY_MARGIN, KEEPER_WINDOW[3]),
+               (DOOR_WINDOW[0] + SMITHY_MARGIN, DOOR_WINDOW[1], DOOR_WINDOW[2] - 2 + SMITHY_MARGIN, DOOR_WINDOW[3] - 1)),
+}
+
+
+# The Smithy's catalog anchor, frame px: the stall's anchor tile centre, moved by
+# the margin (migration LLM-1264-smithy-object).
+SMITHY_ANCHOR_PX = (64 + 2 * SMITHY_MARGIN, 200)
+SMITHY_MIGRATION = os.path.join(B.ROOT, "migrations", "LLM-1264-smithy-object_up.sql")
+CLIENT = os.path.join(B.ROOT, "client", "scripts")
+
+
+def smithy_flue():
+    """The middle of the Smithy's chimney top from its anchor, world px."""
+    was = use_shape("smithy")
+    rim = chimney_rim()
+    use_shape(was)
+    x, y = sum(p[0] for p in rim) / 4, sum(p[1] for p in rim) / 4
+    return (round(x * 2 - SMITHY_ANCHOR_PX[0]), round(y * 2 - SMITHY_ANCHOR_PX[1]))
+
+
+def smithy_client():
+    """What the client must say about the Smithy's art, by script: where its
+    door, fire, smoke and lantern are."""
+    import stall_glow       # it imports this module: imported here, when both are loaded
+    ax, ay = SMITHY_ANCHOR_PX
+    door, fire = SMITHY_DOOR_BOX, SMITHY_FIRE_BOX
+    _name, (left, top), (lx, ly) = stall_glow.LIGHTS["smithy"]
+    # The lantern's picture is 16 x 20 world px, hung by its middle top (stall_lamp.gd).
+    return {
+        "stall_doors.gd": ["Vector2(%d, %d), Vector2(%d, %d)" % (door[0] * 2, door[1] * 2, (door[2] - door[0]) * 2, (door[3] - door[1]) * 2)],
+        "forge_fire.gd": ["SMITHY_AT := Vector2(%d.0, %d.0)" % (fire[0] * 2 - ax, fire[1] * 2 - ay)],
+        "chimney_smoke.gd": ["SMITHY_FLUE := Vector2(%d, %d)" % smithy_flue()],
+        "stall_lamp.gd": ["SMITHY_LANTERN_AT := Vector2(%d.0, %d.0)" % (lx * 2 - ax - 8, ly * 2 - ay - 10),
+                          "SMITHY_GLOW_AT := Vector2(%d.0, %d.0)" % (left * 2 - ax, top * 2 - ay)],
+    }
+
+
+def check_smithy_client():
+    """The client draws the Smithy's door, fire, smoke and lantern where its art
+    has them, and the migration anchors it where the art is painted round."""
+    ok = True
+    for script, consts in smithy_client().items():
+        text = open(os.path.join(CLIENT, script), encoding="utf-8").read()
+        for const in consts:
+            if const not in text:
+                print("%s: no %s" % (script, const))
+                ok = False
+    fw = SHAPES["smithy"]["FW"] * 2
+    anchor = "(%d.0 / %d.0)::double precision, (%d.0 / %d.0)::double precision" % (SMITHY_ANCHOR_PX[0], fw, SMITHY_ANCHOR_PX[1], FH * 2)
+    text = open(SMITHY_MIGRATION, encoding="utf-8").read()
+    if "smithy_png CONSTANT text := 'res://assets/structures/smithy.png';" not in text:
+        print("migration: the Smithy's sheet is not smithy.png")
+        ok = False
+    if text.count(anchor) != 2:
+        print("migration: the Smithy's anchor is not %s in both the insert and the check" % anchor)
+        ok = False
+    for i, state in enumerate(("open", "closed", "open-back", "closed-back")):
+        row = "('%s', smithy_png, %d, 0, %d, %d, 1, 0::double precision)" % (state, i * fw, fw, FH * 2)
+        if row not in text:
+            print("migration: no state row %s" % row)
+            ok = False
+    return ok
 
 
 def window_alpha(frame, window=KEEPER_WINDOW):
@@ -1079,24 +1223,27 @@ def check(out_dir):
     backs."""
     ok = True
     for name, build in SHEETS.items():
+        shape = LOOKS[name][2]
+        fw = SHAPES[shape]["FW"]
+        keeper_window, door_window = WINDOWS[shape]
         sheet = Image.open(os.path.join(out_dir, name + ".png")).convert("RGBA")
         fresh = build()
         if sheet.size != fresh.size or sheet.tobytes() != fresh.tobytes():
             print("%s: the saved sheet differs from a fresh paint (rerun stalls.py)" % name)
             ok = False
             continue
-        if sheet.size != (FW * 2 * len(LAYERS), FH * 2 * 3):
-            print("%s: sheet %dx%d is not three rows of %d %dx%d frames" % (name, sheet.width, sheet.height, len(LAYERS), FW * 2, FH * 2))
+        if sheet.size != (fw * 2 * len(LAYERS), FH * 2 * 3):
+            print("%s: sheet %dx%d is not three rows of %d %dx%d frames" % (name, sheet.width, sheet.height, len(LAYERS), fw * 2, FH * 2))
             ok = False
             continue
         for j, i, label in [(j, i, "%s" % l) for j in range(3) for i, l in enumerate(LAYERS)]:
-            frame = sheet.crop((i * FW * 2, j * FH * 2, (i + 1) * FW * 2, (j + 1) * FH * 2))
+            frame = sheet.crop((i * fw * 2, j * FH * 2, (i + 1) * fw * 2, (j + 1) * FH * 2))
             if any(F.edges_touched(frame)):
                 print("%s %s: art on the frame edge" % (name, label))
                 ok = False
             for what, window, empty, covered in (
-                    ("keeper's", KEEPER_WINDOW, ("front",), ("closed", "inside")),
-                    ("door's", DOOR_WINDOW, ("front", "closed"), ("inside", "closed-side"))):
+                    ("keeper's", keeper_window, ("front",), ("closed", "inside")),
+                    ("door's", door_window, ("front", "closed"), ("inside", "closed-side"))):
                 alpha = window_alpha(frame, window)
                 if label in empty and any(alpha):
                     print("%s %s: %d pixels of art in the %s window" % (name, label, sum(1 for a in alpha if a), what))
@@ -1110,17 +1257,17 @@ def check(out_dir):
         if sheet.size != fresh.size or sheet.tobytes() != fresh.tobytes():
             print("%s: the saved sheet differs from a fresh paint (rerun stalls.py)" % name)
             ok = False
-    box = tuple(v * 2 for v in DOOR_BOX)
-    for name, (kind, trade) in LOOKS.items():
+    for name, (kind, trade, shape) in LOOKS.items():
+        box = tuple(v * 2 for v in DOOR_BOXES[shape])
         for cond in (SOUND, WORN, BAD):
-            for k, (_frame, back) in enumerate(door_frames(kind, cond, trade)):
+            for k, (_frame, back) in enumerate(door_frames(kind, cond, trade, shape)):
                 layer = ("inside", "closed-side")[k // len(DOOR_ANGLES)]
-                shut = paint(kind, layer, KINDS[kind] + 3 * LAYERS.index(layer), cond, trade=trade)
+                shut = paint(kind, layer, KINDS[kind] + 3 * LAYERS.index(layer), cond, trade=trade, shape=shape)
                 back = back.copy()
                 for img in (back, shut):
                     img.paste((0, 0, 0, 0), box)
                 if back.tobytes() != shut.tobytes():
-                    print("%s: its open door changes the %s picture outside DOOR_BOX" % (name, layer))
+                    print("%s: its open door changes the %s picture outside its door box" % (name, layer))
                     ok = False
     for name, build in FIRE_SHEETS.items():
         sheet = Image.open(os.path.join(out_dir, name + ".png")).convert("RGBA")
@@ -1128,22 +1275,24 @@ def check(out_dir):
         if sheet.size != fresh.size or sheet.tobytes() != fresh.tobytes():
             print("%s: the saved sheet differs from a fresh paint (rerun stalls.py)" % name)
             ok = False
-    box = tuple(v * 2 for v in FIRE_BOX)
-    for kind in KINDS:
+    for name, (kind, trade, shape) in LOOKS.items():
+        if trade != "smithy":
+            continue
+        box = tuple(v * 2 for v in FIRE_BOXES[shape])
         seed = KINDS[kind] + 3 * LAYERS.index("inside")
-        rows = [paint(kind, "inside", seed, cond, trade="smithy") for cond in (SOUND, WORN, BAD)]
+        rows = [paint(kind, "inside", seed, cond, trade="smithy", shape=shape) for cond in (SOUND, WORN, BAD)]
         if any(r.crop(box).tobytes() != rows[0].crop(box).tobytes() for r in rows):
-            print("%s smithy: the inside differs in FIRE_BOX from one condition to another" % kind)
+            print("%s: the inside differs in its fire box from one condition to another" % name)
             ok = False
         still = rows[0].copy()
         still.paste((0, 0, 0, 0), box)
-        for frame in fire_frames(kind):
+        for frame in fire_frames(kind, shape):
             frame = frame.copy()
             frame.paste((0, 0, 0, 0), box)
             if frame.tobytes() != still.tobytes():
-                print("%s smithy: a fire frame changes the inside outside FIRE_BOX" % kind)
+                print("%s: a fire frame changes the inside outside its fire box" % name)
                 ok = False
-    return ok
+    return check_smithy_client() and ok
 
 
 def main():

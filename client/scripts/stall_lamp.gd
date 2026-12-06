@@ -15,6 +15,13 @@ const GLOW := preload("res://assets/structures/stall-glow.png")
 ## World px from the stall's anchor (the frame's (64, 200), tools/structure-art/stalls.py).
 const LANTERN_AT := Vector2(-16.0, -114.0)
 const GLOW_AT := Vector2(-112.0, -184.0)
+## The Smithy's (LLM-1264), turned: the lantern at the stall's spot on its turned
+## plan, and its own light (stall_glow.py LIGHTS), from its anchor at the
+## frame's (76, 200).
+const SMITHY := "res://assets/structures/smithy.png"
+const SMITHY_GLOW := preload("res://assets/structures/smithy-glow.png")
+const SMITHY_LANTERN_AT := Vector2(-15.0, -98.0)
+const SMITHY_GLOW_AT := Vector2(-112.0, -184.0)
 
 const COLOR := Color(1.0, 0.72, 0.38)
 const ENERGY := 1.5
@@ -29,21 +36,23 @@ var _world: Node2D
 var _seed := 0.0
 
 
-func _init(world: Node2D, stall_id: String) -> void:
+## `sheet`: the stall's back picture's sheet, which says which booth it is.
+func _init(world: Node2D, stall_id: String, sheet := "") -> void:
+    var smithy := sheet == SMITHY
     _world = world
     _seed = float(hash(stall_id) % 628) / 100.0
     var art := Sprite2D.new()
     art.texture = ART
     art.centered = false
-    art.position = LANTERN_AT
+    art.position = SMITHY_LANTERN_AT if smithy else LANTERN_AT
     # Its own colours: the night would dim the flame, and its light tints it green.
     var own := CanvasItemMaterial.new()
     own.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
     art.material = own
     add_child(art)
-    light.texture = GLOW
+    light.texture = SMITHY_GLOW if smithy else GLOW
     light.color = COLOR
-    light.position = GLOW_AT + GLOW.get_size() / 2.0
+    light.position = (SMITHY_GLOW_AT if smithy else GLOW_AT) + light.texture.get_size() / 2.0
     add_child(light)
     _burn()
 

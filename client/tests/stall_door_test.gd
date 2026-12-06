@@ -19,10 +19,14 @@ const TESTS := [
     "_test_no_walk_to_make",
     "_test_a_passer_by",
     "_test_open_door_art",
+    "_test_smithy_fire_and_smoke",
 ]
 
 const KINDS := ["wood", "tiled", "fancy"]
 const FRAME := Vector2i(160, 240)
+## The Smithy (LLM-1264): its own sheet, a wider frame for the turned booth, on
+## the stall's tiles, tagged with its trade as the Blacksmith is.
+const SMITHY_FRAME := Vector2i(184, 240)
 const TILE := Vector2i(10, 10)          # the stall's anchor tile
 const STAND := Vector2(10 * 32 + 16, 9 * 32 + 16)
 const DOOR := Vector2(12 * 32 + 16, 9 * 32 + 16)
@@ -69,13 +73,15 @@ func _done() -> void:
 ## A stall in `state` and a villager at `at`, inside it or not.
 func _set_up(state: String, at: Vector2, inside: bool, kind := "wood", condition := "") -> void:
     var catalog: Node = root.get_node("Catalog")
-    var sheet: String = "res://assets/structures/stall-%s.png" % kind
+    var smithy := kind == "smithy"
+    var sheet: String = "res://assets/structures/smithy.png" if smithy else "res://assets/structures/stall-%s.png" % kind
+    var frame := SMITHY_FRAME if smithy else FRAME
     catalog.sheet_cache[sheet] = load(sheet)
     var states := []
     for s in [["open", "occupied"], ["closed", "unoccupied"], ["open-back", "back_layer"], ["closed-back", "back_layer"]]:
-        states.append({"state": s[0], "sheet": sheet, "src_x": FRAME.x * states.size(), "src_y": 0,
-            "src_w": FRAME.x, "src_h": FRAME.y, "tags": [s[1]]})
-    catalog.assets["door-stall"] = {"anchor_x": 0.4, "anchor_y": 100.0 / 120.0, "render_scale": 1.0,
+        states.append({"state": s[0], "sheet": sheet, "src_x": frame.x * states.size(), "src_y": 0,
+            "src_w": frame.x, "src_h": frame.y, "tags": [s[1]]})
+    catalog.assets["door-stall"] = {"anchor_x": 76.0 / 184.0 if smithy else 0.4, "anchor_y": 100.0 / 120.0, "render_scale": 1.0,
         "visible_when_inside": true, "stand_offset_x": 0, "stand_offset_y": -1,
         "door_offset_x": 2, "door_offset_y": -1, "states": states}
     _world = load("res://scripts/world.gd").new()
@@ -84,7 +90,7 @@ func _set_up(state: String, at: Vector2, inside: bool, kind := "wood", condition
     _events = load("res://scripts/event_client.gd").new()
     _events.world = _world
     _world._place_object({"id": "s1", "asset_id": "door-stall", "x": TILE.x * 32 + 16, "y": TILE.y * 32 + 16,
-        "current_state": state, "condition": condition})
+        "current_state": state, "condition": condition, "tags": ["smithy"] if smithy else []})
     _stall = _world.placed_objects["s1"]
     _keeper = Node2D.new()
     _keeper.position = at
@@ -314,7 +320,7 @@ func _test_a_passer_by() -> void:
 ## The open door lies over its place in the back picture, on the stall's row for
 ## its wear: the frame's left column (the post by the door) is the picture's own.
 func _test_open_door_art() -> void:
-    for kind in KINDS:
+    for kind in KINDS + ["smithy"]:
         for look in [["", 0], ["worn", 1], ["badly_worn", 2]]:
             for state in ["open", "closed"]:
                 _set_up(state, DOOR, false, kind, look[0])
@@ -327,6 +333,8 @@ func _test_open_door_art() -> void:
                 var label := "%s %s %s" % [kind, look[0], state]
                 _check("%s: the frame" % label, art.region_rect.position,
                     Vector2(64 if state == "open" else 160, 96 * look[1]))
+                if kind == "smithy":
+                    _check("%s: the door's art" % label, art.texture.resource_path, "res://assets/structures/smithy-door.png")
                 var door_img: Image = art.texture.get_image()
                 var back_img: Image = picture.texture.atlas.get_image()
                 var off := 0
@@ -341,4 +349,45 @@ func _test_open_door_art() -> void:
                             off += 1
                 _check("%s: lies on the picture" % label, off, 0)
                 _tear_down()
+    _done()
+
+
+## The Smithy's forge fire, lantern and smoke are its own, where its turned art
+## has them: the fire's frames lie on the inside picture (their rim is its own
+## pixels), and the chimney smokes from its flue.
+func _test_smithy_fire_and_smoke() -> void:
+    _set_up("open", STAND, true, "smithy")
+    var back: Node2D = _stall.get_meta("back_layer")
+    var picture: Sprite2D = back.get_child(0)
+    var fire: Sprite2D = null
+    var lamp: Node2D = null
+    for child in back.get_children():
+        if child is Sprite2D and child.texture != null and child.texture.resource_path.ends_with("smithy-fire.png"):
+            fire = child
+        elif child.get_script() == load("res://scripts/stall_lamp.gd"):
+            lamp = child
+    _check("the fire is the Smithy's", fire != null, true)
+    _check("the lantern hangs", lamp != null, true)
+    if fire != null:
+        var fire_img: Image = fire.texture.get_image()
+        var back_img: Image = picture.texture.atlas.get_image()
+        var size := Vector2i(fire.texture.get_size()) / Vector2i(fire.hframes, 1)
+        var off := 0
+        for y in range(size.y):
+            for x in [0, size.x - 1]:
+                var p := Vector2i(x, y)
+                var q := Vector2i(picture.texture.region.position + fire.position - picture.position) + Vector2i(x, y)
+                var here := fire_img.get_pixelv(p)
+                var there := back_img.get_pixelv(q)
+                if here != there and here.a + there.a > 0.0:
+                    off += 1
+        _check("the fire lies on the inside picture", off, 0)
+    if lamp != null:
+        var light: PointLight2D = lamp.light
+        _check("the lantern's light is the Smithy's", light.texture.resource_path, "res://assets/structures/smithy-glow.png")
+    var smoke: Node2D = _stall.get_node_or_null(_world.CHIMNEY_SMOKE)
+    _check("the forge smokes", smoke != null, true)
+    if smoke != null:
+        _check("from the Smithy's flue", smoke.flue, load("res://scripts/chimney_smoke.gd").SMITHY_FLUE)
+    _tear_down()
     _done()

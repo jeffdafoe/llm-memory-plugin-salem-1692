@@ -30,8 +30,8 @@ const TAVERN_DOOR_STEPS := 3
 ## (tools/structure-art/inn.py build_door_sheet); inn.py --check reads these
 ## four lines.
 const INN := "cc041321-f924-4204-ad41-0e6688cafb0e"
-const INN_DOOR_AT := Vector2(-44, -48)
-const INN_DOOR_FRAME := Vector2(24, 74)
+const INN_DOOR_AT := Vector2(-30, -42)
+const INN_DOOR_FRAME := Vector2(26, 70)
 const INN_DOOR_STEPS := 3
 ## The Workshop (migration LLM-1246-workshop-building) and its barn doors'
 ## sheet (tools/structure-art/workshop.py build_door_sheet), the same way;

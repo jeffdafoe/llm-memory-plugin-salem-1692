@@ -17,12 +17,18 @@ const ART := {
     "res://assets/structures/stall-wood-smithy.png": preload("res://assets/structures/stall-door-wood-smithy.png"),
     "res://assets/structures/stall-tiled-smithy.png": preload("res://assets/structures/stall-door-tiled-smithy.png"),
     "res://assets/structures/stall-fancy-smithy.png": preload("res://assets/structures/stall-door-fancy-smithy.png"),
+    "res://assets/structures/smithy.png": preload("res://assets/structures/smithy-door.png"),
 }
 const STEPS := 3
 const FRAME := Vector2(32, 96)
 ## Where a frame lies in the stall's back picture, and the back picture of a
 ## shut stall: its column in the stall's sheet.
 const AT := Vector2(112, 84)
+## A sheet whose door lies elsewhere in its picture: [AT, FRAME] for it. The
+## Smithy (LLM-1264) is turned, its frame wider (stalls.py SMITHY_DOOR_BOX).
+const PLACES := {
+    "res://assets/structures/smithy.png": [Vector2(128, 84), Vector2(32, 96)],
+}
 const SHUT_COLUMN := 3
 const ART_NODE := "SideDoor"
 ## The door is open for anyone going through it within REACH world px of it, and
@@ -201,7 +207,10 @@ func draw(node: Node2D) -> void:
         return
     var art: Sprite2D = back.get_node_or_null(ART_NODE)
     var swing: float = _swing.get(str(node.get_meta("object_id", "")), 0.0)
-    var sheet: Texture2D = ART.get(str(back.get_meta("sheet", "")))
+    var sheet_path := str(back.get_meta("sheet", ""))
+    var sheet: Texture2D = ART.get(sheet_path)
+    var place: Array = PLACES.get(sheet_path, [AT, FRAME])
+    var frame: Vector2 = place[1]
     if swing <= 0.0 or sheet == null:
         if art != null:
             art.visible = false
@@ -214,11 +223,11 @@ func draw(node: Node2D) -> void:
         art.centered = false
         art.region_enabled = true
         art.scale = picture.scale
-        art.position = picture.position + AT * picture.scale
+        art.position = picture.position + place[0] * picture.scale
         back.add_child(art)
     var region: Rect2 = (picture.texture as AtlasTexture).region
     var column := mini(int(swing * STEPS), STEPS - 1) + (STEPS if _drawn_shut(node) else 0)
-    art.region_rect = Rect2(Vector2(column, region.position.y / region.size.y) * FRAME, FRAME)
+    art.region_rect = Rect2(Vector2(column, region.position.y / region.size.y) * frame, frame)
     art.visible = true
 
 
