@@ -4269,7 +4269,7 @@ func _test_room_work() -> void:
     _person("pc", sprite, inn)
     _world.placed_npcs["hand"].set_meta("room_square", [4, 4])
     _panel.open(inn)
-    _world.apply_npc_room_square_change({"id": "hand", "structure_id": inn, "square": [6, 4], "path": [[4, 4], [5, 4], [6, 4]], "chore": "pot"})
+    _world.apply_npc_room_square_change({"id": "hand", "structure_id": inn, "square": [5, 4], "path": [[4, 4], [5, 4]], "chore": "pot"})
     _panel.refresh()
     var hand: Node2D = _panel._holder("hand")
     var spr: AnimatedSprite2D = _panel._sprite_of(hand)
@@ -4277,7 +4277,7 @@ func _test_room_work() -> void:
     _check("no work on the way there", String(spr.animation).ends_with("_stir"), false)
     _finish_walk(hand)
     _panel._chores(0.1)
-    _check("at the pot's side, stirring it", [hand.position, spr.animation], [Vector2(103, 79), &"west_stir"])
+    _check("at the pot's side, stirring it", [hand.position, spr.animation], [Vector2(94, 64), &"west_stir"])
 
     _panel._on_npc_spoke("pc", "", "How goes the work?", "pc", "", inn, [], 0.0, 0.0, "", "", "", {}, true, [])
     _panel._chores(0.1)
@@ -4291,7 +4291,7 @@ func _test_room_work() -> void:
 
     # A chore in place: no walk, the same square.
     _world.apply_npc_room_square_change({"id": "keeper", "structure_id": inn, "square": [2, 4], "chore": "desk"})
-    _world.apply_npc_room_square_change({"id": "hand", "structure_id": inn, "square": [3, 5], "path": [[6, 4], [5, 4], [4, 4], [4, 5], [3, 5]], "chore": "sweep_desk"})
+    _world.apply_npc_room_square_change({"id": "hand", "structure_id": inn, "square": [3, 5], "path": [[5, 4], [4, 4], [4, 5], [3, 5]], "chore": "sweep_desk"})
     _panel.refresh()
     _finish_walk(_panel._holder("hand"))
     _panel._chores(0.1)
@@ -4299,7 +4299,7 @@ func _test_room_work() -> void:
     _check("the hand sweeps the floor", String(_panel._sprite_of(_panel._holder("hand")).animation).ends_with("_sweep"), true)
 
     # A sale calls the keeper from the pot, and they go back to it.
-    _world.apply_npc_room_square_change({"id": "keeper", "structure_id": inn, "square": [6, 4], "path": [[2, 4], [3, 4], [4, 4], [5, 4], [6, 4]], "chore": "pot"})
+    _world.apply_npc_room_square_change({"id": "keeper", "structure_id": inn, "square": [5, 4], "path": [[2, 4], [3, 4], [4, 4], [5, 4]], "chore": "pot"})
     _panel.refresh()
     var keeper: Node2D = _panel._holder("keeper")
     _finish_walk(keeper)
@@ -4315,19 +4315,19 @@ func _test_room_work() -> void:
     _check("the sale is done", _panel._handoff_now.is_empty(), true)
     _finish_walk(keeper)
     _panel._chores(0.1)
-    _check("and goes back to it after", [keeper.position, _panel._sprite_of(keeper).animation], [Vector2(103, 79), &"west_stir"])
+    _check("and goes back to it after", [keeper.position, _panel._sprite_of(keeper).animation], [Vector2(94, 64), &"west_stir"])
 
     # Told to stop on the way to the pot: they walk on to the square, no jump.
-    _world.apply_npc_room_square_change({"id": "keeper", "structure_id": inn, "square": [2, 4], "path": [[6, 4], [5, 4], [4, 4], [3, 4], [2, 4]]})
-    _world.apply_npc_room_square_change({"id": "hand", "structure_id": inn, "square": [6, 4], "path": [[3, 5], [4, 5], [4, 4], [5, 4], [6, 4]], "chore": "pot"})
+    _world.apply_npc_room_square_change({"id": "keeper", "structure_id": inn, "square": [2, 4], "path": [[5, 4], [4, 4], [3, 4], [2, 4]]})
+    _world.apply_npc_room_square_change({"id": "hand", "structure_id": inn, "square": [5, 4], "path": [[3, 5], [4, 5], [4, 4], [5, 4]], "chore": "pot"})
     _panel.refresh()
     var from: Vector2 = _panel._holder("hand").position
-    _world.apply_npc_room_square_change({"id": "hand", "structure_id": inn, "square": [6, 4]})
+    _world.apply_npc_room_square_change({"id": "hand", "structure_id": inn, "square": [5, 4]})
     _panel.refresh()
     hand = _panel._holder("hand")
     _check("still on the way", [hand.position, hand.has_meta("walking")], [from, true])
     _finish_walk(hand)
-    _check("to the square's own place", hand.position, Vector2(104, 78))
+    _check("to the square's own place", hand.position, Vector2(88, 78))
 
     _world.apply_npc_room_square_change({"id": "hand", "structure_id": inn, "square": [3, 5]})
     _panel.refresh()
@@ -4346,11 +4346,11 @@ func _test_room_work_rhythm() -> void:
     var sprite := _salem()
     _person("keeper", sprite, inn, {"work_structure_id": inn})
     _person("hand", sprite, inn)
-    _world.placed_npcs["hand"].set_meta("room_square", [6, 4])
+    _world.placed_npcs["hand"].set_meta("room_square", [5, 4])
     _panel.open(inn)
     _panel._chore_rng.seed = 1242
     _world.apply_npc_room_square_change({"id": "keeper", "structure_id": inn, "square": [2, 4], "chore": "desk"})
-    _world.apply_npc_room_square_change({"id": "hand", "structure_id": inn, "square": [6, 4], "chore": "pot"})
+    _world.apply_npc_room_square_change({"id": "hand", "structure_id": inn, "square": [5, 4], "chore": "pot"})
     _panel.refresh()
     var keeper: Node2D = _panel._holder("keeper")
     var spr: AnimatedSprite2D = _panel._sprite_of(keeper)
@@ -4399,7 +4399,7 @@ func _test_room_work_rhythm() -> void:
         [false, false, midway, true])
 
     # New work close by in the same square: they go to its spot, not stay put.
-    _world.apply_npc_room_square_change({"id": "hand", "structure_id": inn, "square": [4, 5], "path": [[6, 4], [5, 4], [4, 4], [4, 5]], "chore": "table"})
+    _world.apply_npc_room_square_change({"id": "hand", "structure_id": inn, "square": [4, 5], "path": [[5, 4], [4, 4], [4, 5]], "chore": "table"})
     _panel.refresh()
     _finish_walk(_panel._holder("hand"))
     _check("at the table", _panel._holder("hand").position, Vector2(69, 95))
@@ -4427,7 +4427,7 @@ func _test_room_work_rhythm() -> void:
     walker.free()
 
     var hand: Node2D = _panel._holder("hand")
-    _world.apply_npc_room_square_change({"id": "hand", "structure_id": inn, "square": [6, 4], "path": [[4, 5], [4, 4], [5, 4], [6, 4]], "chore": "pot"})
+    _world.apply_npc_room_square_change({"id": "hand", "structure_id": inn, "square": [5, 4], "path": [[4, 5], [4, 4], [5, 4]], "chore": "pot"})
     _panel.refresh()
     hand = _panel._holder("hand")
     _finish_walk(hand)

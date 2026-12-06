@@ -334,12 +334,13 @@ def common_room(seed=1692):
     C.shelf(room, 87, 124, 31, rnd, ("plate", "jug", "plate", "plate", "jug"))
     room.rect(87, 31, 124, 31.5, ramp(C.OAK, 0.98))
     stair_up(room, 0, 40, 58, 0, 11, rnd)
-    # The hearthstone the brazier stands on, clear of the desk.
-    room.rect(74.4, 74.4, 99.4, 84.4, ramp(C.STONE, 0.05))
-    room.rect(74, 74, 99, 83.6, ramp(C.STONE, 0.5))
-    room.rect(74, 74, 99, 74.8, ramp(C.STONE, 0.74))
-    room.speckle(74.6, 75.2, 98.4, 83, 60, C.STONE, (0.38, 0.6), rnd)
-    room.line([(85, 74.4), (86.4, 83.4)], ramp(C.STONE, 0.25), 0.3)
+    # The hearthstone the brazier stands on, against the back wall between
+    # the casement and the hearth, clear of the desk.
+    room.rect(67.4, 50.4, 88.4, 61.4, ramp(C.STONE, 0.05))
+    room.rect(67, 50, 88, 60.6, ramp(C.STONE, 0.5))
+    room.rect(67, 50, 88, 50.8, ramp(C.STONE, 0.74))
+    room.speckle(67.6, 51.2, 87.4, 60, 50, C.STONE, (0.38, 0.6), rnd)
+    room.line([(77, 50.4), (78.4, 60.4)], ramp(C.STONE, 0.25), 0.3)
     # Shadows, cast down and right: the desk, table, form, chair, basket.
     for x0, y0, x1, y1 in ((23, 86, 72, 92), (77, 94, 125, 99.5), (76, 108, 124, 112), (8, 103, 22, 108),
                            (30, 107, 45, 112)):
@@ -1063,7 +1064,7 @@ ROOMS = {
             ((26, 90, 16, 22, 111), work_basket),
         ],
         "covers": {},
-        "anims": [(FIRE, 4, 8.0, 96, 38, None), (POT, 4, 5.0, 66, 50, 81), (CANDLE, 4, 6.0, 24, 44, 90)],
+        "anims": [(FIRE, 4, 8.0, 96, 38, None), (POT, 4, 5.0, 57, 25, 56), (CANDLE, 4, 6.0, 24, 44, 90)],
     },
     "inn_hall": {
         "sheets": ("inn_hall_common", "inn_hall_pieces"),
