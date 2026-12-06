@@ -1,8 +1,8 @@
 """Paints salem's bridge (LLM-968). Every pixel is drawn here, no pack art.
 
-    python tools/landscape-art/bridge.py
-    python tools/landscape-art/bridge.py --out DIR   # elsewhere (prototypes)
-    python tools/landscape-art/bridge.py --check     # margins, size, a fresh paint
+    python tools/structure-art/bridge.py
+    python tools/structure-art/bridge.py --out DIR   # elsewhere (prototypes)
+    python tools/structure-art/bridge.py --check     # margins, size, a fresh paint
 
 Writes client/assets/trees/bridge.png (one 192x128 frame), drawn at twice
 the pack art's size and shown at render_scale 1.
@@ -31,7 +31,9 @@ import sys
 
 from PIL import Image, ImageDraw
 
-import build as B
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "landscape-art"))
+
+import build as B       # noqa: E402  (the kit is on the path above)
 import plants as P
 import fences as F
 

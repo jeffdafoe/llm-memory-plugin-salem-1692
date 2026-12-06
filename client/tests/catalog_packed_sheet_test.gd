@@ -207,7 +207,7 @@ const CAMP := {
 const WAGONS := {
     "res://assets/trees/wagons.png": Vector2i(384, 192),
     "res://assets/trees/cart.png": Vector2i(128, 96),
-    # migrations/LLM-968k-painted-bridge_up.sql (tools/landscape-art/bridge.py).
+    # migrations/LLM-968k-painted-bridge_up.sql (tools/structure-art/bridge.py).
     "res://assets/trees/bridge.png": Vector2i(192, 128),
     # migrations/LLM-968l-painted-millstone_up.sql (tools/landscape-art/millstone.py).
     "res://assets/trees/millstone.png": Vector2i(64, 64),
