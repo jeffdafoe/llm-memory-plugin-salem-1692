@@ -983,13 +983,6 @@ def flames(room, frame, roaring):
         if h > 0.6:
             # The tips stay under the hood's iron lintel (frame-local y 4.6).
             flame_tongue(room, bx + 0.6 * math.sin(t + phase * 1.3), base, w * (1.15 if roaring else 1.0), min(h, base - 5.0), lean, cols)
-    if roaring:
-        # Sparks thrown up by the blast, two a frame, rising as the frames go.
-        rnd = random.Random(1248)
-        for k in range(2):
-            x = rnd.uniform(5, 19) if frame == 0 else 6 + ((frame * 5 + k * 7) % 13)
-            y = base - 5 - ((frame * 3 + k * 5) % 6) * 0.8
-            room.rect(x, max(0.2, y), x + 0.6, max(0.8, y + 0.6), ramp(C.FIRE, 0.95))
 
 
 def flames_sheet():
@@ -1009,66 +1002,79 @@ def flames_sheet():
 # The work on the tongs (LLM-1248), drawn by hand at art px, the jaw's end on
 # the left at the middle row: # outline, d dark, o middle, h light.
 WORK_ART = {
-    "bar": ["#########.",
-            "hhhhhhhhh#",
-            "ddddddddd#",
-            "#########."],
-    "rough": ["#######...",
-              "hhhhhhh###",
-              "dooooooohh#",
-              "ddddddddddd#",
-              "##########."],
-    "horseshoe": ["...########.",
-                  "..#hhhhhhhh#",
-                  "##hoo######.",
-                  "hhoo#.......",
-                  "dood#.......",
-                  "##do######..",
-                  "..#ddddddd#.",
-                  "...#######.."],
-    "nail": ["........##",
-             "#######h#",
-             "hhhhhhhho#",
-             "#######d#",
-             "........##"],
-    "shovel": ["....########",
-               "...#hhhhhhhh#",
-               "####hoooooooo#",
-               "hhhhooooooooo#",
-               "ddddodddddddd#",
-               "####dddddddd#.",
-               "...#########.."],
-    "skillet": [".........######.",
-                "........#hhhhhh#",
-                "#########ooooooo#",
-                "hhhhhhhhhooooooo#",
-                "dddddddddddddddd#",
-                "#########ddddddd#",
-                "........#######."],
-    "axe": [".......####",
-            "......#hhh#",
-            "#######hoo#",
-            "hhhhhhhooo#",
-            "dddddddddd#",
-            "#######ddd#",
-            "......#ddd#",
-            ".......###."],
-    "hammer": [".......###.",
-               "......#hhh#",
-               "#######ooo#",
-               "hhhhhhhooo#",
-               "dddddddddd#",
-               "#######ddd#",
-               "......#ddd#",
-               ".......###."],
+    "bar": ["###########.",
+            "hhhhhhhhhhh#",
+            "ddddddddddd#",
+            "###########."],
+    "rough": ["#########.....",
+              "hhhhhhhhh####.",
+              "ooooooooohhhh#",
+              "ddddddddooooo#",
+              "dddddddddddd#.",
+              "############.."],
+    # Open to the right, the gap through the middle left clear so the anvil
+    # shows dark through it.
+    "horseshoe": ["....###########.",
+                  "..##hhhhhhhhhhh#",
+                  ".#hhooooooooooo#",
+                  "#hoo###########.",
+                  "#ho#............",
+                  "#ho#............",
+                  "#do#............",
+                  "#do#............",
+                  "#ddo###########.",
+                  ".#ddddddddddddd#",
+                  "..##ddddddddddd#",
+                  "....###########."],
+    "nail": ["..........#.",
+             ".........#h#",
+             "#########hh#",
+             "hhhhhhhhhhh#",
+             "#########dd#",
+             ".........#d#",
+             "..........#."],
+    "shovel": ["......#########",
+               ".....#hhhhhhhhh#",
+               "######hoooooooooo#",
+               "hhhhhhooooooooooo#",
+               "ddddddodddddddddd#",
+               "######ddddddddddd#",
+               ".....#dddddddddd#",
+               "......#########"],
+    "skillet": ["..........#######.",
+                ".........#hhhhhhh#",
+                "##########ooooooooo#",
+                "hhhhhhhhhhooooooooo#",
+                "ddddddddddddddddddd#",
+                "##########ddddddddd#",
+                ".........#ddddddd#",
+                "..........#######"],
+    "axe": ["........####",
+            ".......#hhh#",
+            "#######hhooo#",
+            "hhhhhhhoooooo#",
+            "ddddddddooooo#",
+            "#######dddddd#",
+            ".......#ddddd#",
+            "........#ddd#",
+            ".........###"],
+    "hammer": ["......######.",
+               ".....#hhhhhh#",
+               "######hooooo#",
+               "hhhhhhoooooo#",
+               "dddddddddddd#",
+               "######dddddd#",
+               ".....#dddddd#",
+               "......######."],
 }
 # Heat colours, then iron's.
 WORK_HOT = {"#": C.FIRE[1], "d": C.FIRE[2], "o": C.FIRE[4], "h": C.FIRE[5]}
-WORK_COLD = {"#": C.IRON[0], "d": C.IRON[1], "o": C.IRON[2], "h": C.IRON[4]}
-# The tongs alone: hanging (the hand at the top, the jaw at the foot) and
-# lying in the fire (the jaw at the left, the reins out and down to the right).
-TONGS_HANG = ["#", "h", "#h", "#h#", "#h#", "#h#", "#h#", "#h#", "#h#", "#h#", "#h#", "#h#", "#h#", "#h#", "#h#", "#h#",
-              "#h#", "#hh#", "##h#", ".##"]
+# Cold iron a step lighter than the anvil, so work left on it stands apart.
+WORK_COLD = {"#": C.IRON[0], "d": C.IRON[2], "o": C.IRON[3], "h": C.IRON[4]}
+# The tongs alone: hanging (the hand round the handles at the top, the reins
+# apart down to the rivet, the jaws at the foot) and lying in the fire (the
+# jaw at the left, the reins out and down to the right).
+TONGS_HANG = ["..##..", ".#hh#.", ".#hh#.", "#h##h#"] + ["#h..h#"] * 11 + [".#hh#.", "..##..", ".#hh#.", "#h..h#", "#h..h#"]
 TONGS_REST = [17, 9]    # the reins' far end from the jaw, art px right and down
 
 
@@ -1094,7 +1100,7 @@ def work_sheet():
     for y, line in enumerate(TONGS_HANG):
         for x, c in enumerate(line):
             if c != ".":
-                px[hx - 1 + x, 2 * ch + hy + y] = B.rgb(iron[c])
+                px[hx - 3 + x, 2 * ch + hy + y] = B.rgb(iron[c])
     # Lying in the fire: two reins from the jaw, opening apart toward their
     # far ends.
     x0, y0 = cw + jx, 2 * ch + jy

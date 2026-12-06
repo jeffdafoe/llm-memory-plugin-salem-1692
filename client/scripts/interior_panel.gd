@@ -2103,19 +2103,22 @@ func _show_work() -> void:
         piece.rotation = 0.0
         piece.position = _jaw_offset(keeper, SMITH_JAW if step == "smith" else _tool_point(keeper))
         _shape_piece(piece, facing == "west")
+        # In the tub the work is under the water; held over it, it shows.
+        if step == "quench" and _sprite_of(keeper).frame != 0:
+            piece.visible = false
         keeper.move_child(_held, -1)
         return
-    # Walking: the tongs hang from the hand at arm's length, the work at
-    # their foot, pointing down.
+    # Walking: the tongs hang from the hand at arm's length, the work held
+    # in their jaws at the foot, out the way they walk.
     var hold := Vector2(work.get("hold", Vector2i.ZERO))
     var hand := _jaw_offset(keeper, _hand_point(keeper))
     tongs.visible = tongs.texture != null
     tongs.region_enabled = true
     tongs.region_rect = Rect2(Vector2(0, 2 * cell.y), cell)
     tongs.position = hand - hold
-    piece.position = hand + Vector2(0, float(TONGS_REACH))
-    piece.rotation = PI / 2.0
-    _shape_piece(piece, false)
+    piece.position = hand + Vector2(0, TONGS_REACH)
+    piece.rotation = 0.0
+    _shape_piece(piece, facing == "west")
     keeper.move_child(_held, 0 if facing == "north" else -1)
 
 

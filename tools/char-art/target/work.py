@@ -732,8 +732,8 @@ def tongs_east(who):
 def quench_east(who):
     """The finished work into the quench tub at their feet: held over the
     water, plunged, swirled."""
-    return _tongs_frames(who, [(1, 3, (29, 40), (25, 38), (39, 44), 300), (3, 5, (30, 43), (26, 41), (41, 50), 800),
-                               (2, 4, (30, 42), (26, 40), (42, 49), 500)])
+    return _tongs_frames(who, [(1, 3, (29, 37), (25, 35), (40, 40), 300), (3, 5, (30, 39), (26, 37), (40, 46), 800),
+                               (2, 4, (30, 38), (26, 36), (41, 46), 500)])
 
 
 # ---- mowing --------------------------------------------------------------------
