@@ -1734,7 +1734,8 @@ func _work_aim(container: Node2D, sprite: AnimatedSprite2D,
     if points.is_empty():
         points = WorkAim.strike_points(sprite)
     var rect := object_map_rect(target)
-    return WorkAim.aim(container.position, rect, sprite.scale.x, WORK_MAX_STEP_TILES * VillageApi.tile_size, points, facings)
+    var wood: PackedVector2Array = object_map_wood(target).get("points", PackedVector2Array())
+    return WorkAim.aim(container.position, rect, sprite.scale.x, WORK_MAX_STEP_TILES * VillageApi.tile_size, points, facings, wood)
 
 ## A well drinker this close to their place (px) steps to it; farther, they walk.
 const WELL_WALK_MIN := 10.0
@@ -1898,7 +1899,13 @@ func _on_work_frame(container: Node2D, sprite: AnimatedSprite2D) -> void:
     if sprite.has_meta("work_base"):
         step = sprite.position - (sprite.get_meta("work_base") as Vector2)
     var at := WorkAim.strike_point(Vector2.ZERO, step, facing, sprite.scale.x, WorkAim.strike_points(sprite))
-    if not object_map_rect(target).grow(WorkAim.BITE).has_point(container.position + at):
+    # The blow lands on the wood it was aimed at; a capped step leaves it short.
+    var hit := container.position + at
+    var wood := object_map_wood(target)
+    if wood.is_empty():
+        if not object_map_rect(target).grow(WorkAim.BITE).has_point(hit):
+            return
+    elif WorkAim.nearest(hit, wood["points"]).distance_to(hit) > WorkAim.BITE + float(wood["spacing"]):
         return
     var chips := WorkChipsScript.new()
     chips.position = at
@@ -1965,11 +1972,58 @@ func object_visible_rect(container: Node2D) -> Rect2:
 ## relative to the parent until the parents' positions are added.
 func object_map_rect(container: Node2D) -> Rect2:
     var rect := object_visible_rect(container)
+    rect.position += _map_offset(container)
+    return rect
+
+## What to add to a placed object's own coordinates to put them on the map:
+## the positions of the objects it is attached to.
+func _map_offset(container: Node2D) -> Vector2:
+    var offset := Vector2.ZERO
     var parent := container.get_parent()
     while parent is Node2D and parent.has_meta("asset_id"):
-        rect.position += (parent as Node2D).position
+        offset += (parent as Node2D).position
         parent = parent.get_parent()
-    return rect
+    return offset
+
+## WorkAim.wood_texels per texture and inset, each read once.
+var _wood_texels: Dictionary = {}
+
+## Where on a placed object a blow lands, in map coordinates: its drawn pixels,
+## WorkAim.BITE inside the drawing (WorkAim.wood_texels). {points, spacing}:
+## spacing is the grid between points, world px. {} when the texture cannot be
+## read; the aim then takes object_map_rect.
+func object_map_wood(container: Node2D) -> Dictionary:
+    var sprite_node: Node2D = null
+    for child in container.get_children():
+        if child is Sprite2D or child is AnimatedSprite2D:
+            sprite_node = child
+            break
+    if sprite_node == null:
+        return {}
+    var full := compute_object_hit_rect(container, sprite_node)
+    var tex: Texture2D = null
+    if sprite_node is Sprite2D:
+        tex = sprite_node.texture
+    elif sprite_node.sprite_frames != null and sprite_node.sprite_frames.has_animation(sprite_node.animation):
+        tex = sprite_node.sprite_frames.get_frame_texture(sprite_node.animation, sprite_node.frame)
+    if not full.has_area() or tex == null:
+        return {}
+    var px := full.size / tex.get_size()
+    var inset := maxi(0, roundi(WorkAim.BITE / px.x))
+    var key := "%d/%d" % [tex.get_instance_id(), inset]
+    if not _wood_texels.has(key):
+        var img := tex.get_image()
+        _wood_texels[key] = WorkAim.wood_texels(img, inset) if img != null and not img.is_empty() and not img.is_compressed() else {}
+    var cached: Dictionary = _wood_texels[key]
+    var texels: PackedVector2Array = cached.get("texels", PackedVector2Array())
+    if texels.is_empty():
+        return {}
+    var origin := full.position + _map_offset(container)
+    var points := PackedVector2Array()
+    points.resize(texels.size())
+    for i in texels.size():
+        points[i] = origin + texels[i] * px
+    return {"points": points, "spacing": float(cached["stride"]) * px.x}
 
 ## Whether the sprite this container renders carries the waterfowl behavior
 ## (LLM-579). Behaviors arrive on the sprite payload and are stashed as meta

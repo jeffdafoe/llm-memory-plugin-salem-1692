@@ -79,11 +79,13 @@ static func _front(points: Array, axis: int) -> float:
 
 ## The facing and drawn step (world px) that land the axe head (or the facing's
 ## point in points) on rect, for a sprite drawn at draw_scale with its feet at
-## feet. Each facing's step moves its point to the nearest point of rect (inset
-## by BITE); the shortest step wins, a tie going to the facing that points at
-## rect's centre. The step is capped at max_step. {} for a rect with no area.
+## feet. Each facing's step moves its point to the nearest point of wood (the
+## drawn pixels, object_map_wood) or, with no wood, of rect (inset by BITE); the
+## shortest step wins, a tie going to the facing that points at rect's centre.
+## The step is capped at max_step. {} for a rect with no area.
 static func aim(feet: Vector2, rect: Rect2, draw_scale: float, max_step: float,
-        points: Dictionary, facings: Array = AIM_FACINGS) -> Dictionary:
+        points: Dictionary, facings: Array = AIM_FACINGS,
+        wood: PackedVector2Array = PackedVector2Array()) -> Dictionary:
     if not rect.has_area():
         return {}
     var inner := rect.grow(-BITE)
@@ -95,7 +97,8 @@ static func aim(feet: Vector2, rect: Rect2, draw_scale: float, max_step: float,
     var best_dot := -INF
     for facing in facings:
         var strike: Vector2 = feet + points[facing] * draw_scale
-        var landed := Vector2(clampf(strike.x, inner.position.x, inner.end.x), clampf(strike.y, inner.position.y, inner.end.y))
+        var landed := nearest(strike, wood) if not wood.is_empty() \
+            else Vector2(clampf(strike.x, inner.position.x, inner.end.x), clampf(strike.y, inner.position.y, inner.end.y))
         var step := landed - strike
         var dot: float = FACING_DIR[facing].dot(to_center)
         var length := step.length()
@@ -105,6 +108,58 @@ static func aim(feet: Vector2, rect: Rect2, draw_scale: float, max_step: float,
             best_dot = dot
     best["step"] = (best["step"] as Vector2).limit_length(max_step)
     return best
+
+
+## The point of points nearest p; p itself when points is empty.
+static func nearest(p: Vector2, points: PackedVector2Array) -> Vector2:
+    var best := p
+    var best_d := INF
+    for q in points:
+        var d := p.distance_squared_to(q)
+        if d < best_d:
+            best = q
+            best_d = d
+    return best
+
+
+## The most points wood_texels keeps of one sprite; a bigger drawing is sampled
+## on a coarser grid.
+const WOOD_POINTS := 2048
+
+## Where a blow may land on img (LLM-1239): its drawn texels with every texel
+## within inset of them drawn too, so the blade bites in, sampled every stride
+## texels (WOOD_POINTS at most). A drawing thinner than that everywhere keeps
+## its drawn texels. {texels: texel positions, stride}; no texels when nothing
+## is drawn. A diagonal log's box is mostly empty ground, which the box aim
+## struck.
+static func wood_texels(img: Image, inset: int) -> Dictionary:
+    var used := img.get_used_rect()
+    if not used.has_area():
+        return {"texels": PackedVector2Array(), "stride": 1}
+    var stride := maxi(1, ceili(sqrt(float(used.get_area()) / WOOD_POINTS)))
+    var inner := PackedVector2Array()
+    var drawn := PackedVector2Array()
+    for y in range(used.position.y, used.end.y, stride):
+        for x in range(used.position.x, used.end.x, stride):
+            if img.get_pixel(x, y).a <= 0.0:
+                continue
+            drawn.append(Vector2(x, y))
+            if _drawn_around(img, x, y, inset):
+                inner.append(Vector2(x, y))
+    return {"texels": inner if not inner.is_empty() else drawn, "stride": stride}
+
+
+## Whether every texel within r of (x, y) is drawn.
+static func _drawn_around(img: Image, x: int, y: int, r: int) -> bool:
+    for dy in range(-r, r + 1):
+        for dx in range(-r, r + 1):
+            var tx := x + dx
+            var ty := y + dy
+            if tx < 0 or ty < 0 or tx >= img.get_width() or ty >= img.get_height():
+                return false
+            if img.get_pixel(tx, ty).a <= 0.0:
+                return false
+    return true
 
 
 ## Where the axe head lands, world px: the feet, the drawn step, and the
