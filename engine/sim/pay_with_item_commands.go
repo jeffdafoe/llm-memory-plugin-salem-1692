@@ -1477,6 +1477,11 @@ func runPayWithItemFastPath(
 					seller.DisplayName, ln.ItemKind, seller.Inventory[ln.ItemKind], reserved, need,
 				)
 			}
+			// LLM-1255: the take re-checks what the seller keeps for use, as
+			// create did — his spare can be used up after the lot was posted.
+			if spare, _ := sellerSpareStock(w, seller, ln.ItemKind); spare < need {
+				return nil, quoteTakeKeptForUseError(seller, ln.ItemKind)
+			}
 		}
 	} else if !itemHasCapability(w, kind, "service") && !(quote.MakeToOrder && quoteCommissionable(w, seller, deliverLines, entryConsumeNow)) {
 		// A take of a lot posted to be made to order skips the stock check:
@@ -1498,6 +1503,10 @@ func runPayWithItemFastPath(
 				"%s doesn't have enough %s (have %d, reserved %d, need %d)",
 				seller.DisplayName, kind, seller.Inventory[kind], reserved, needed,
 			)
+		}
+		// LLM-1255: as the bundle arm above.
+		if spare, _ := sellerSpareStock(w, seller, kind); spare < needed {
+			return nil, quoteTakeKeptForUseError(seller, kind)
 		}
 	}
 	// LLM-84: a same-day lodging quote-take grants the room at this accept (the
@@ -4517,4 +4526,14 @@ func payCounteredFactText(buyerName, sellerName string, originalAmount int, orig
 	}
 	b.WriteString(".")
 	return b.String()
+}
+
+// quoteTakeKeptForUseError refuses a quote take whose goods the seller now
+// keeps for his own use (LLM-1255). Nothing has moved yet: the take gates run
+// before any coin or goods transfer.
+func quoteTakeKeptForUseError(seller *Actor, kind ItemKind) error {
+	return fmt.Errorf(
+		"%s can no longer spare the %s on that offer — they are not for trade now. Nothing was paid.",
+		seller.DisplayName, kind,
+	)
 }

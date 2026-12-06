@@ -114,6 +114,10 @@ func quoteStillCoverable(w *World, q *SceneQuote) bool {
 		if coverable, _ := sellerCoverableStock(w, seller, ln.ItemKind); coverable < ln.Qty*effConsumers {
 			return false
 		}
+		// LLM-1255: a lot whose goods he now keeps for use is withdrawn too.
+		if spare, _ := sellerSpareStock(w, seller, ln.ItemKind); spare < ln.Qty*effConsumers {
+			return false
+		}
 	}
 	return true
 }

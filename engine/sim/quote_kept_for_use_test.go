@@ -77,3 +77,52 @@ func TestQuoteKeptForUse_OwnProduceSells(t *testing.T) {
 		t.Fatalf("smith's own nails: %v", err)
 	}
 }
+
+// code_review: a lot posted from spare units is re-checked at the take. Lewis
+// holds 12 and keeps 10; his quote for the 2 spare posts. A job then uses those
+// 2 before Hannah takes it. The take is refused, and nothing moves.
+func TestQuoteKeptForUse_TakeRechecksSpare(t *testing.T) {
+	at := time.Now().UTC()
+	w, stop := keptNailsWorld(t, 12, sim.RestockEntry{Item: "nail", Source: sim.RestockSourceBuy, Max: 10})
+	defer stop()
+
+	res, err := w.Send(sim.SceneQuoteCreate("lewis", []sim.QuoteLineInput{{ItemName: "nail", Qty: 2}}, 4, false, "Hannah", nil, at))
+	if err != nil {
+		t.Fatalf("quote of the 2 spare nails: %v", err)
+	}
+	qid := res.(sim.SceneQuoteCreateResult).QuoteID
+
+	// One command, so the reconcile between commands cannot withdraw the lot
+	// first: this pins the take's own gate.
+	mustSend(t, w, func(world *sim.World) {
+		world.Actors["lewis"].Inventory["nail"] = 10
+		_, err := sim.PayWithItem("hannah", "Lewis", "nail", 2, 4, false, nil, nil, qid, 0, "", at).Fn(world)
+		if err == nil || !strings.Contains(err.Error(), "can no longer spare") {
+			t.Errorf("take err = %v, want a refusal that he can no longer spare them", err)
+		}
+		if n := world.Actors["lewis"].Inventory["nail"]; n != 10 {
+			t.Errorf("Lewis nails = %d, want 10 (nothing moved)", n)
+		}
+		if h := world.Actors["hannah"]; h.Coins != 50 || h.Inventory["nail"] != 0 {
+			t.Errorf("Hannah = %d coins, %d nails; want 50 and 0 (nothing moved)", h.Coins, h.Inventory["nail"])
+		}
+	})
+}
+
+// code_review: the commission exemption covers only the forge. The smith makes
+// widgets (a wearable kind here) and wears his only one. A quote for one is not
+// sold off his back: it posts as made to order.
+func TestQuoteKeptForUse_CommissionGoesToTheForge(t *testing.T) {
+	w, stop := buildCommissionWorld(t, produceNailAndWidget(), map[sim.ItemKind]int{"widget": 1}, 50, nil)
+	defer stop()
+	at := time.Now().UTC()
+	mustSend(t, w, func(world *sim.World) {
+		world.ItemKinds["widget"].WearMinutes = 600
+	})
+
+	qid := postQuote(t, w, []sim.QuoteLineInput{{ItemName: "widget", Qty: 1}}, 6, at)
+	q, ok := readQuote(t, w, qid)
+	if !ok || !q.MakeToOrder {
+		t.Fatalf("quote = %+v (found %v), want a make-to-order lot — the widget he holds is the one he wears", q, ok)
+	}
+}

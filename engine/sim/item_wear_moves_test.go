@@ -120,6 +120,8 @@ func TestWearGoesWithTheGoods_EveryWayTheyChangeHands(t *testing.T) {
 		},
 		"bundle": func(t *testing.T, w *sim.World) {
 			at := time.Now().UTC()
+			// A spare homespun to sell: the one she wears is not for sale (LLM-1255).
+			setPack(t, w, "alice", "homespun", 2, 5)
 			seedQuote(t, w, sim.SceneQuote{
 				ID: 7, SceneID: "sc1", SellerID: "alice", Amount: 4, State: sim.SceneQuoteStateActive, ExpiresAt: at.Add(10 * time.Minute),
 				Lines: []sim.QuoteLine{{ItemKind: "homespun", Qty: 1}, {ItemKind: "skillet", Qty: 1}},
