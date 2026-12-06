@@ -1452,3 +1452,29 @@ func TestRouteStopReached_LoiterStopCountsFromInside(t *testing.T) {
 		t.Error("a dispatched route answered on location; it must keep its dispatch-only arrival")
 	}
 }
+
+// TestBeatRoute_PublishesRoundStart pins the seam perception's "this round" count
+// rests on (LLM-1253): the published snapshot carries the install time of the
+// round now under way, and a fresh dispatch moves it. The goldens seed
+// RouteStartedAt directly, so they would stay green if the republish dropped it.
+func TestBeatRoute_PublishesRoundStart(t *testing.T) {
+	w, cancel := buildRouteTestWorld(t)
+	defer cancel()
+
+	homeDest := sim.NewStructureEnterDestination("home")
+	first := time.Date(2026, 12, 6, 15, 9, 29, 0, time.UTC)
+	if _, err := w.Send(sim.StartNPCRoute("lamp", sim.AttrConstable, homeDest, sampleLampCandidates(), first)); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	if got := w.Published().Actors["lamp"].RouteStartedAt; !got.Equal(first) {
+		t.Errorf("published RouteStartedAt = %v, want the install time %v", got, first)
+	}
+
+	second := first.Add(2 * time.Hour)
+	if _, err := w.Send(sim.StartNPCRoute("lamp", sim.AttrConstable, homeDest, sampleLampCandidates(), second)); err != nil {
+		t.Fatalf("re-dispatch: %v", err)
+	}
+	if got := w.Published().Actors["lamp"].RouteStartedAt; !got.Equal(second) {
+		t.Errorf("published RouteStartedAt after re-dispatch = %v, want %v", got, second)
+	}
+}

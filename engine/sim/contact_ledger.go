@@ -190,6 +190,25 @@ func (w *World) RecordContact(subjectID, peerID ActorID, at time.Time) {
 	rec.prune(rec.At[len(rec.At)-1].Add(-w.ContactRecallHorizon()))
 }
 
+// ExtendContact keeps the subject's talk with peer open when the PEER speaks, without
+// crediting the subject (LLM-1253). Only the speaker is credited, so in an exchange
+// A, B, A the gap between A's two lines can exceed the same-talk window although
+// the talk never stopped; B's line in between is what keeps it one talk. So when
+// the peer speaks inside the window of the subject's newest entry, that entry moves
+// up to the peer's line — one entry per talk, at its latest word, as RecordContact
+// keeps it. A subject with no entry in the window (never spoke, or spoke in an
+// earlier talk) gets nothing: being spoken to is not having your word.
+func (w *World) ExtendContact(subjectID, peerID ActorID, at time.Time) {
+	rec := w.contactRecord(subjectID, peerID)
+	if rec == nil || len(rec.At) == 0 {
+		return
+	}
+	newest := &rec.At[len(rec.At)-1]
+	if at.After(*newest) && at.Sub(*newest) <= w.ContactSameTalkWindow() {
+		*newest = at
+	}
+}
+
 // mergeTalks folds entries no further apart than sameTalk into one, keeping the
 // later moment. Requires a chronologically ordered trail, as prune does.
 func (r *ContactRecord) mergeTalks(sameTalk time.Duration) {

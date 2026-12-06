@@ -648,6 +648,55 @@ func TestSpeak_BeingSpokenToIsNotHavingYourWord(t *testing.T) {
 	}
 }
 
+// TestSpeak_AlternatingExchangeIsOneTalkEach is the regression code_review caught
+// in LLM-1253. With only the speaker credited, A's two lines in A, B, A are eight
+// minutes apart, past the five-minute same-talk window, although the talk never
+// stopped. B's line must keep A's talk open. While the exchange is live neither
+// side has a finished talk; once it goes quiet each has exactly one; a silent
+// listener has none.
+func TestSpeak_AlternatingExchangeIsOneTalkEach(t *testing.T) {
+	w, stop := buildSpeakTestWorld(t,
+		actorSpec{id: "a", displayName: "Gideon Marsh", kind: sim.KindNPCStateful, huddleID: "h1"},
+		actorSpec{id: "b", displayName: "Josiah Thorne", kind: sim.KindNPCStateful, huddleID: "h1"},
+		actorSpec{id: "c", displayName: "Prudence Ward", kind: sim.KindNPCStateful, huddleID: "h1"},
+	)
+	defer stop()
+
+	start := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	for _, line := range []struct {
+		by, to string
+		at     time.Duration
+	}{
+		{"a", "Josiah Thorne", 0},
+		{"b", "Gideon Marsh", 4 * time.Minute},
+		{"a", "Josiah Thorne", 8 * time.Minute},
+	} {
+		if _, err := w.Send(sim.SpeakTo(sim.ActorID(line.by), "A word.", line.to, nil, true, start.Add(line.at))); err != nil {
+			t.Fatalf("SpeakTo by %s: %v", line.by, err)
+		}
+	}
+	snap := w.Published()
+
+	live := start.Add(9 * time.Minute)
+	for _, pair := range [][2]sim.ActorID{{"a", "b"}, {"b", "a"}} {
+		if tier, _ := snap.ContactTierFor(pair[0], pair[1], live); tier != sim.ContactTierNone {
+			t.Errorf("while live: %s→%s tier = %v, want ContactTierNone — the talk is still going on", pair[0], pair[1], tier)
+		}
+	}
+
+	quiet := start.Add(30 * time.Minute)
+	for _, pair := range [][2]sim.ActorID{{"a", "b"}, {"b", "a"}} {
+		if tier, n := snap.ContactTierFor(pair[0], pair[1], quiet); tier != sim.ContactTierBrakeQuiet || n != 1 {
+			t.Errorf("after: %s→%s = %v (%d talks), want ContactTierBrakeQuiet with one talk", pair[0], pair[1], tier, n)
+		}
+	}
+	for _, pair := range [][2]sim.ActorID{{"c", "a"}, {"c", "b"}} {
+		if tier, _ := snap.ContactTierFor(pair[0], pair[1], quiet); tier != sim.ContactTierNone {
+			t.Errorf("%s→%s tier = %v, want ContactTierNone — she said nothing", pair[0], pair[1], tier)
+		}
+	}
+}
+
 // --- TestSpeak_WalkInFlight_Rejected: actor.MoveIntent != nil rejects.
 // The error message should mention "walking" so the model can read it.
 func TestSpeak_WalkInFlight_Rejected(t *testing.T) {

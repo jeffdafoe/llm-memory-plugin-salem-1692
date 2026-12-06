@@ -373,9 +373,11 @@ func SpeakTo(speakerID ActorID, text, to string, mentions []SpeakMention, hasNew
 			// had had his word with the smith twice, with little left unsaid, when
 			// only the smith had spoken — and he walked off without raising the
 			// matter he had come about. In a real exchange both sides speak, so
-			// both trails fill anyway.
+			// both trails fill anyway. ExtendContact keeps the listener's own talk
+			// open across this line, so A, B, A stays one talk on A's side.
 			partner := contactPartner(addressedID, peerIDs)
 			w.RecordContact(speakerID, partner, at)
+			w.ExtendContact(partner, speakerID, at)
 
 			// ZBBS-WORK-370 turn-state edges. The speaker now awaits a reply
 			// from its resolved addressee (no-op when it addressed the whole
