@@ -14,7 +14,9 @@
 -- The client that ships with this has the sheets only at the new paths, so
 -- the two go out together. A database without these assets (a fresh one
 -- before their migrations) changes nothing. The check after the update fails
--- the migration if any state is still on an old path.
+-- the migration if any state names one of the 21 moved files at its old
+-- path (the six above, or a trade, door, fire or glow sheet, which no
+-- state should name).
 --
 -- ENGINE-OWNED data (the catalog), read at boot; deploy.sh runs stop ->
 -- migrate -> start. Convergent: a rerun finds nothing on the old paths.
@@ -38,7 +40,29 @@ DECLARE
 BEGIN
     SELECT count(*) INTO bad
       FROM asset_state
-     WHERE sheet ~ '^res://assets/trees/(tavern|stall-|outhouse|bridge)';
+     WHERE sheet IN (SELECT moved.sheet FROM (VALUES
+                    ('res://assets/trees/tavern.png'),
+                    ('res://assets/trees/tavern-door.png'),
+                    ('res://assets/trees/outhouse.png'),
+                    ('res://assets/trees/outhouse-door.png'),
+                    ('res://assets/trees/bridge.png'),
+                    ('res://assets/trees/stall-glow.png'),
+                    ('res://assets/trees/stall-wood.png'),
+                    ('res://assets/trees/stall-wood-smithy.png'),
+                    ('res://assets/trees/stall-door-wood.png'),
+                    ('res://assets/trees/stall-door-wood-smithy.png'),
+                    ('res://assets/trees/stall-fire-wood-smithy.png'),
+                    ('res://assets/trees/stall-tiled.png'),
+                    ('res://assets/trees/stall-tiled-smithy.png'),
+                    ('res://assets/trees/stall-door-tiled.png'),
+                    ('res://assets/trees/stall-door-tiled-smithy.png'),
+                    ('res://assets/trees/stall-fire-tiled-smithy.png'),
+                    ('res://assets/trees/stall-fancy.png'),
+                    ('res://assets/trees/stall-fancy-smithy.png'),
+                    ('res://assets/trees/stall-door-fancy.png'),
+                    ('res://assets/trees/stall-door-fancy-smithy.png'),
+                    ('res://assets/trees/stall-fire-fancy-smithy.png')
+            ) AS moved (sheet));
     IF bad > 0 THEN
         RAISE EXCEPTION 'LLM-1257: % catalog state(s) still on a building sheet under assets/trees/', bad;
     END IF;
