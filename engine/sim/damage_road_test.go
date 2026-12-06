@@ -245,16 +245,17 @@ func TestRoadClearingByAHand(t *testing.T) {
 		if o.AssetID != sim.FallenMapleAssetID || o.CurrentState != "winter" {
 			t.Fatalf("obstacle = %+v, want the winter Fallen maple", o)
 		}
-		// The loiter pin is the row just below the footprint (bottom 2) —
-		// where move_to parks a hand, close enough that the drawn axe
-		// reaches the wood. A hand two rows lower is not at the tree
-		// (LLM-1239: the building default left her swinging short).
+		// The loiter pin is the bottom row of the footprint (bottom 2), so
+		// a hand is at the tree only on the row just below the log, close
+		// enough that the drawn axe reaches the wood. Two rows below the
+		// log is not at the tree (LLM-1239: the building default's pin
+		// let a hand stop there, swinging short).
 		a := o.Pos.Tile()
 		asset := world.Assets[o.AssetID]
 		if !sim.AtRoadObstacle(sim.TilePos{X: a.X, Y: a.Y + 3}, o, asset) {
 			t.Error("a hand on the row below the footprint is not at the tree")
 		}
-		if sim.AtRoadObstacle(sim.TilePos{X: a.X, Y: a.Y + 5}, o, asset) {
+		if sim.AtRoadObstacle(sim.TilePos{X: a.X, Y: a.Y + 4}, o, asset) {
 			t.Error("a hand two rows below the footprint counts as at the tree")
 		}
 		world.Actors["anne"].Pos = sim.TilePos{X: a.X, Y: a.Y + 3}
@@ -612,6 +613,15 @@ func TestHandWalksToTheFallenTreeAndClearsIt(t *testing.T) {
 		t.Fatalf("move_to the fallen tree by id: %v", err)
 	}
 	driveToArrival(t, w, "anne", now, 40)
+	// LLM-1239: the walk ends on the row just below the footprint (bottom 2),
+	// beside the pin, where the drawn axe reaches the wood — not on the ring's
+	// far row.
+	mustSend(t, w, func(world *sim.World) {
+		a := world.VillageObjects[id].Pos.Tile()
+		if got := world.Actors["anne"].Pos; got.Y != a.Y+3 {
+			t.Errorf("hand parked at %+v, want the row below the footprint (y %d)", got, a.Y+3)
+		}
+	})
 	if _, err := w.Send(sim.StartRepair("anne")); err != nil {
 		t.Fatalf("StartRepair after walking to the fallen tree: %v", err)
 	}

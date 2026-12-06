@@ -87,10 +87,14 @@ func villageObjectForStructureOnly(w *World, structureID StructureID) (*VillageO
 //     from the door through the wall it opens on (doorLoiterTile).
 //  3. Else (0, FootprintBottom + 2) — two tiles below the visible
 //     footprint. A road obstacle (a fallen tree, the broken log) takes
-//     (0, FootprintBottom + 1) instead: a building's footprint takes the
-//     ground row below its art, so the extra row keeps visitors off it,
-//     but a log has no ground row, and a hand one more row down swings
-//     short of the wood (LLM-1239). The site rule keeps that row open.
+//     (0, FootprintBottom) instead, the bottom row of the log itself
+//     (LLM-1239). A walk ends on the first tile within a tile of the pin
+//     (arrivedAtDestination), and the drawn axe reaches only about a
+//     tile and a half, so a hand must stop on the row just below the
+//     log, never a row further down. With the pin on the log, the ring
+//     row above it and the pin's own row are footprint (unwalkable), and
+//     the ring's walkable tiles are that one row. The site rule keeps it
+//     open.
 //
 // Pure function (no world access) so a future v2 editor port can share
 // the exact computation the engine uses — the green loiter pin the
@@ -109,7 +113,7 @@ func computeLoiterTile(vobj *VillageObject, asset *Asset) Position {
 	case asset.DoorOffsetX != nil && asset.DoorOffsetY != nil:
 		return doorLoiterTile(anchor, asset)
 	case vobj.IsRoadObstacle():
-		return Position{X: anchor.X, Y: anchor.Y + asset.FootprintBottom + 1}
+		return Position{X: anchor.X, Y: anchor.Y + asset.FootprintBottom}
 	default:
 		return Position{X: anchor.X, Y: anchor.Y + asset.FootprintBottom + 2}
 	}

@@ -307,20 +307,42 @@ func _test_aims_at_the_wood_not_the_box() -> void:
 
 func _test_wood_texels() -> void:
     var img := Image.create(10, 10, false, Image.FORMAT_RGBA8)
-    _check("nothing drawn: no texels", (_aim.wood_texels(img, 1)["texels"] as PackedVector2Array).size(), 0)
+    _check("nothing drawn: no texels", _aim.wood_texels(_aim.drawing(img), 1).size(), 0)
     img.fill_rect(Rect2i(2, 2, 6, 6), Color.WHITE)
-    _check("inset 0: every drawn texel", (_aim.wood_texels(img, 0)["texels"] as PackedVector2Array).size(), 36)
-    var inner: PackedVector2Array = _aim.wood_texels(img, 1)["texels"]
+    _check("inset 0: every drawn texel", _aim.wood_texels(_aim.drawing(img), 0).size(), 36)
+    var inner: PackedVector2Array = _aim.wood_texels(_aim.drawing(img), 1)
     _check("inset 1: one texel in from the edge", inner.size(), 16)
     _check("inset 1: starts one in", inner[0], Vector2(3, 3))
     var line := Image.create(10, 10, false, Image.FORMAT_RGBA8)
     line.fill_rect(Rect2i(0, 4, 10, 1), Color.WHITE)
-    _check("thinner than the inset: the drawn texels", (_aim.wood_texels(line, 2)["texels"] as PackedVector2Array).size(), 10)
-    var big := Image.create(100, 100, false, Image.FORMAT_RGBA8)
-    big.fill(Color.WHITE)
-    var sampled: Dictionary = _aim.wood_texels(big, 0)
-    _check("big drawing: a coarser grid", sampled["stride"], 3)
-    _check("big drawing: WOOD_POINTS at most", (sampled["texels"] as PackedVector2Array).size() <= _aim.WOOD_POINTS, true)
+    _check("thinner than the inset: the drawn texels", _aim.wood_texels(_aim.drawing(line), 2).size(), 10)
+    # A one-texel anti-diagonal: no grid of rows and columns may skip it.
+    var diagonal := Image.create(101, 101, false, Image.FORMAT_RGBA8)
+    for x in 101:
+        diagonal.set_pixel(x, 100 - x, Color.WHITE)
+    var across: PackedVector2Array = _aim.wood_texels(_aim.drawing(diagonal), 1)
+    _check("anti-diagonal: every texel", across.size(), 101)
+    # Cut to 20 points, still spread along the whole line.
+    var cut: PackedVector2Array = _aim.wood_texels(_aim.drawing(diagonal), 1, 20)
+    _check("anti-diagonal cut: at most 20", cut.size() <= 20 and cut.size() > 0, true)
+    var lo := INF
+    var hi := -INF
+    for p in cut:
+        _check("anti-diagonal cut: on the line", p.x + p.y, 100.0)
+        lo = minf(lo, p.x)
+        hi = maxf(hi, p.x)
+    _check("anti-diagonal cut: from one end", lo < 10.0, true)
+    _check("anti-diagonal cut: to the other", hi > 90.0, true)
+    var solid := Image.create(65, 125, false, Image.FORMAT_RGBA8)
+    solid.fill(Color.WHITE)
+    _check("big drawing: WOOD_POINTS at most", _aim.wood_texels(_aim.drawing(solid), 0).size() <= _aim.WOOD_POINTS, true)
+    # The drawing reads any format's alpha.
+    var rgb := Image.create(4, 4, false, Image.FORMAT_LA8)
+    rgb.set_pixel(1, 2, Color(1, 1, 1, 1))
+    var d: Dictionary = _aim.drawing(rgb)
+    _check("drawing: a drawn texel", _aim.on_drawing(d, Vector2(1, 2)), true)
+    _check("drawing: its far corner", _aim.on_drawing(d, Vector2(1.99, 2.99)), true)
+    _check("drawing: half a texel off", _aim.on_drawing(d, Vector2(0.5, 2.5)), false)
     _done()
 
 
@@ -366,6 +388,14 @@ func _test_world_chops_a_diagonal_log() -> void:
     _check("the blow lands on the drawn band", on_band, true)
     _strike(doll)
     _check("the blow on the wood throws chips", _chip_count(npc), 1)
+    # A blow in the box but off the band (one px above it, where a tolerance
+    # around the nearest drawn point still took it) does not land; on the
+    # band it does. Column 30 of the band is texel rows 17..22; the sprite's
+    # texel (0, 0) is at map (-30, -20).
+    var band := Vector2(30.5, 17.5) + Vector2(-30, -20)
+    _check("blow on the band lands", world._blow_lands(log_node, band), true)
+    _check("blow one px off the band misses", world._blow_lands(log_node, band + Vector2(0, -1)), false)
+    _check("blow in the box's empty corner misses", world._blow_lands(log_node, Vector2(-25, 15)), false)
 
     npc.queue_free()
     world.objects_node.free()

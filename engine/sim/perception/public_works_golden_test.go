@@ -90,7 +90,7 @@ func init() {
 		},
 		perceptionScenario{
 			name: "hand_at_fallen_tree_offered_repair",
-			summary: "LLM-677: Anne stands at the fallen maple's loiter pin, just south of it on the road. The cue names " +
+			summary: "LLM-677: Anne stands on the road just south of the fallen maple, at its loiter pin (LLM-1239). The cue names " +
 				"only that site and switches to 'Call repair' — the signal that hands her the repair tool.",
 			build: handAtFallenTreeScenario,
 		},
@@ -654,7 +654,8 @@ func TestPublicWorksSilentWhileBusy(t *testing.T) {
 // fallenTreeSnapshot is publicWorksSnapshot with both wells sound and a fallen
 // maple (LLM-677, LLM-678) lying across the road about twelve tiles south of the
 // Mill, on the road terms (10 coins, an hour). The asset carries the live 3x3
-// footprint, so its loiter pin is three tiles south of the anchor.
+// footprint, so its loiter pin is the footprint's bottom row, a tile south of
+// the anchor, and a hand stands at it on the row below (LLM-1239).
 func fallenTreeSnapshot(chest int) *sim.Snapshot {
 	snap := publicWorksSnapshot(chest)
 	snap.VillageObjects["mill_well"].DamagedAt = time.Time{}
@@ -678,7 +679,7 @@ func handAtFallenTreeScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) 
 	snap := fallenTreeSnapshot(100)
 	a := snap.Actors[pwAnne]
 	anchor := snap.VillageObjects["fallen_maple"].Pos.Tile()
-	a.Pos = sim.TilePos{X: anchor.X, Y: anchor.Y + 3}
+	a.Pos = sim.TilePos{X: anchor.X, Y: anchor.Y + 2}
 	a.InsideStructureID = ""
 	return snap, pwAnne, nil
 }

@@ -1899,13 +1899,7 @@ func _on_work_frame(container: Node2D, sprite: AnimatedSprite2D) -> void:
     if sprite.has_meta("work_base"):
         step = sprite.position - (sprite.get_meta("work_base") as Vector2)
     var at := WorkAim.strike_point(Vector2.ZERO, step, facing, sprite.scale.x, WorkAim.strike_points(sprite))
-    # The blow lands on the wood it was aimed at; a capped step leaves it short.
-    var hit := container.position + at
-    var wood := object_map_wood(target)
-    if wood.is_empty():
-        if not object_map_rect(target).grow(WorkAim.BITE).has_point(hit):
-            return
-    elif WorkAim.nearest(hit, wood["points"]).distance_to(hit) > WorkAim.BITE + float(wood["spacing"]):
+    if not _blow_lands(target, container.position + at):
         return
     var chips := WorkChipsScript.new()
     chips.position = at
@@ -1985,13 +1979,15 @@ func _map_offset(container: Node2D) -> Vector2:
         parent = parent.get_parent()
     return offset
 
-## WorkAim.wood_texels per texture and inset, each read once.
+## Per texture and inset: the texture's drawing (WorkAim.drawing) and the
+## texels a blow may land on (WorkAim.wood_texels), each read once.
 var _wood_texels: Dictionary = {}
 
 ## Where on a placed object a blow lands, in map coordinates: its drawn pixels,
-## WorkAim.BITE inside the drawing (WorkAim.wood_texels). {points, spacing}:
-## spacing is the grid between points, world px. {} when the texture cannot be
-## read; the aim then takes object_map_rect.
+## WorkAim.BITE inside the drawing (WorkAim.wood_texels). {points, origin,
+## texel, drawing}: origin is the map point of texel (0, 0), texel the world px
+## per texel. {} when the texture cannot be read; the aim then takes
+## object_map_rect.
 func object_map_wood(container: Node2D) -> Dictionary:
     var sprite_node: Node2D = null
     for child in container.get_children():
@@ -2013,7 +2009,11 @@ func object_map_wood(container: Node2D) -> Dictionary:
     var key := "%d/%d" % [tex.get_instance_id(), inset]
     if not _wood_texels.has(key):
         var img := tex.get_image()
-        _wood_texels[key] = WorkAim.wood_texels(img, inset) if img != null and not img.is_empty() and not img.is_compressed() else {}
+        if img == null or img.is_empty() or img.is_compressed():
+            _wood_texels[key] = {}
+        else:
+            var d := WorkAim.drawing(img)
+            _wood_texels[key] = {"drawing": d, "texels": WorkAim.wood_texels(d, inset)}
     var cached: Dictionary = _wood_texels[key]
     var texels: PackedVector2Array = cached.get("texels", PackedVector2Array())
     if texels.is_empty():
@@ -2023,7 +2023,16 @@ func object_map_wood(container: Node2D) -> Dictionary:
     points.resize(texels.size())
     for i in texels.size():
         points[i] = origin + texels[i] * px
-    return {"points": points, "spacing": float(cached["stride"]) * px.x}
+    return {"points": points, "origin": origin, "texel": px, "drawing": cached["drawing"]}
+
+## Whether a blow at hit (map coordinates) lands on target: on a drawn pixel
+## of its sprite, else (texture unreadable) within WorkAim.BITE of its visible
+## rect.
+func _blow_lands(target: Node2D, hit: Vector2) -> bool:
+    var wood := object_map_wood(target)
+    if wood.is_empty():
+        return object_map_rect(target).grow(WorkAim.BITE).has_point(hit)
+    return WorkAim.on_drawing(wood["drawing"], (hit - (wood["origin"] as Vector2)) / (wood["texel"] as Vector2))
 
 ## Whether the sprite this container renders carries the waterfowl behavior
 ## (LLM-579). Behaviors arrive on the sprite payload and are stashed as meta

@@ -122,44 +122,103 @@ static func nearest(p: Vector2, points: PackedVector2Array) -> Vector2:
     return best
 
 
-## The most points wood_texels keeps of one sprite; a bigger drawing is sampled
-## on a coarser grid.
+## The most points wood_texels keeps of one drawing.
 const WOOD_POINTS := 2048
+## How far, in texels, a blow may fall from a drawn texel and still land: room
+## for a step's float error, not a reach.
+const CONTACT := 0.01
 
-## Where a blow may land on img (LLM-1239): its drawn texels with every texel
-## within inset of them drawn too, so the blade bites in, sampled every stride
-## texels (WOOD_POINTS at most). A drawing thinner than that everywhere keeps
-## its drawn texels. {texels: texel positions, stride}; no texels when nothing
-## is drawn. A diagonal log's box is mostly empty ground, which the box aim
-## struck.
-static func wood_texels(img: Image, inset: int) -> Dictionary:
-    var used := img.get_used_rect()
-    if not used.has_area():
-        return {"texels": PackedVector2Array(), "stride": 1}
-    var stride := maxi(1, ceili(sqrt(float(used.get_area()) / WOOD_POINTS)))
+## A sprite's drawing: its alpha as one byte per texel, row by row, 1 drawn and
+## 0 not. {mask, width, height}.
+static func drawing(img: Image) -> Dictionary:
+    var rgba := img
+    if rgba.get_format() != Image.FORMAT_RGBA8:
+        rgba = img.duplicate()
+        rgba.convert(Image.FORMAT_RGBA8)
+    var w := rgba.get_width()
+    var h := rgba.get_height()
+    var data := rgba.get_data()
+    var mask := PackedByteArray()
+    mask.resize(w * h)
+    for i in w * h:
+        mask[i] = 1 if data[i * 4 + 3] > 0 else 0
+    return {"mask": mask, "width": w, "height": h}
+
+
+## Where a blow may land on a drawing (LLM-1239): its drawn texels with every
+## texel within inset of them drawn too, so the blade bites in; the drawn
+## texels when nothing is that thick. Spread over max_points at most (thin).
+## Texel positions; none when nothing is drawn. A diagonal log's box is mostly
+## empty ground, which the box aim struck.
+static func wood_texels(d: Dictionary, inset: int, max_points: int = WOOD_POINTS) -> PackedVector2Array:
+    var w: int = d["width"]
+    var h: int = d["height"]
+    var mask: PackedByteArray = d["mask"]
+    # A summed-area table of the mask, one row and column of zeros ahead: the
+    # drawn count of any square in four reads.
+    var sw := w + 1
+    var sat := PackedInt32Array()
+    sat.resize(sw * (h + 1))
+    for y in h:
+        var row := 0
+        for x in w:
+            row += mask[y * w + x]
+            sat[(y + 1) * sw + x + 1] = sat[y * sw + x + 1] + row
+    var whole := (2 * inset + 1) * (2 * inset + 1)
     var inner := PackedVector2Array()
     var drawn := PackedVector2Array()
-    for y in range(used.position.y, used.end.y, stride):
-        for x in range(used.position.x, used.end.x, stride):
-            if img.get_pixel(x, y).a <= 0.0:
+    for y in h:
+        for x in w:
+            if mask[y * w + x] == 0:
                 continue
             drawn.append(Vector2(x, y))
-            if _drawn_around(img, x, y, inset):
+            if x < inset or y < inset or x + inset >= w or y + inset >= h:
+                continue
+            var x0 := x - inset
+            var y0 := y - inset
+            var x1 := x + inset + 1
+            var y1 := y + inset + 1
+            if sat[y1 * sw + x1] - sat[y0 * sw + x1] - sat[y1 * sw + x0] + sat[y0 * sw + x0] == whole:
                 inner.append(Vector2(x, y))
-    return {"texels": inner if not inner.is_empty() else drawn, "stride": stride}
+    return thin(inner if not inner.is_empty() else drawn, max_points)
 
 
-## Whether every texel within r of (x, y) is drawn.
-static func _drawn_around(img: Image, x: int, y: int, r: int) -> bool:
-    for dy in range(-r, r + 1):
-        for dx in range(-r, r + 1):
-            var tx := x + dx
-            var ty := y + dy
-            if tx < 0 or ty < 0 or tx >= img.get_width() or ty >= img.get_height():
-                return false
-            if img.get_pixel(tx, ty).a <= 0.0:
-                return false
-    return true
+## points cut to max_points at most: one per cell of the finest square grid
+## that keeps within it, so a thin line keeps points all along its length.
+static func thin(points: PackedVector2Array, max_points: int) -> PackedVector2Array:
+    if points.size() <= max_points:
+        return points
+    var cell := maxi(2, ceili(sqrt(float(points.size()) / max_points)))
+    var out := _one_per_cell(points, cell)
+    while out.size() > max_points:
+        cell += 1
+        out = _one_per_cell(points, cell)
+    return out
+
+
+## The first of points in each cell of a grid cell texels square.
+static func _one_per_cell(points: PackedVector2Array, cell: int) -> PackedVector2Array:
+    var seen := {}
+    var out := PackedVector2Array()
+    for p in points:
+        var key := Vector2i(floori(p.x / cell), floori(p.y / cell))
+        if not seen.has(key):
+            seen[key] = true
+            out.append(p)
+    return out
+
+
+## Whether p, in texel coordinates, falls on a drawn texel of the drawing
+## (within CONTACT).
+static func on_drawing(d: Dictionary, p: Vector2) -> bool:
+    var w: int = d["width"]
+    var h: int = d["height"]
+    var mask: PackedByteArray = d["mask"]
+    for y in range(floori(p.y - CONTACT), floori(p.y + CONTACT) + 1):
+        for x in range(floori(p.x - CONTACT), floori(p.x + CONTACT) + 1):
+            if x >= 0 and y >= 0 and x < w and y < h and mask[y * w + x] == 1:
+                return true
+    return false
 
 
 ## Where the axe head lands, world px: the feet, the drawn step, and the
