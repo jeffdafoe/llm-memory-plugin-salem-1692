@@ -132,6 +132,39 @@ func TestHouseWestSmallMigration_Integration(t *testing.T) {
 		t.Errorf("only the Warren Residence: the down left it %+v, want %+v", got, oldWarren)
 	}
 
+	// Who is about: inside a home, residents stand on its door tile (actor
+	// tiles: world tile + (60, 112)); the old door tile is (0, -8) from the
+	// anchor tile. Ruth is inside the Colby Residence and Sarah inside the
+	// Warren Residence, on their old door tiles; Abraham is inside another
+	// building on the Warren's old door tile's coordinates, and a passer-by
+	// stands outdoors on the Colby's old door tile: neither moves.
+	const (
+		ruth    = "11111111-1259-4000-8000-0000000000a1"
+		sarah   = "11111111-1259-4000-8000-0000000000a2"
+		abraham = "11111111-1259-4000-8000-0000000000a3"
+		passer  = "11111111-1259-4000-8000-0000000000a4"
+	)
+	for _, a := range []struct {
+		id, name, inside string
+		x, y             float64
+	}{{ruth, "Ruth", colby, 110, 55}, {sarah, "Sarah", warren, 73, 39}, {abraham, "Abraham", "elsewhere", 73, 39}, {passer, "Passer-by", "", 110, 55}} {
+		exec(`INSERT INTO actor (id, display_name, current_x, current_y, inside_structure_id) VALUES ($1, $2, $3, $4, NULLIF($5, ''))`, a.id, a.name, a.x, a.y, a.inside)
+	}
+	actorAt := func(id string) [2]float64 {
+		t.Helper()
+		var p [2]float64
+		if err := f.Pool.QueryRow(ctx, `SELECT current_x, current_y FROM actor WHERE id = $1`, id).Scan(&p[0], &p[1]); err != nil {
+			t.Fatalf("read actor %s: %v", id, err)
+		}
+		return p
+	}
+	actors := func() [4][2]float64 {
+		t.Helper()
+		return [4][2]float64{actorAt(ruth), actorAt(sarah), actorAt(abraham), actorAt(passer)}
+	}
+	before := [4][2]float64{{110, 55}, {73, 39}, {73, 39}, {110, 55}}
+	after := [4][2]float64{{108, 63}, {71, 47}, {73, 39}, {110, 55}}
+
 	// The live world before LLM-1259: both homes in the Red House (Tiny),
 	// with no pin.
 	seed(colby, oldColby)
@@ -154,6 +187,14 @@ func TestHouseWestSmallMigration_Integration(t *testing.T) {
 	exec(`UPDATE village_object SET x = $2, current_state = 'lit' WHERE id = $1`, warren, oldWarren.x)
 	refused(up, "up with the Warren Residence lit on the old art", "Warren Residence is not where it stood")
 	exec(`UPDATE village_object SET current_state = 'default' WHERE id = $1`, warren)
+	// Someone inside a home stood on a tile the new art leaves outdoors (not
+	// the old door tile): the up refuses rather than leave them outside.
+	exec(`UPDATE actor SET current_y = 52 WHERE id = $1`, ruth)
+	refused(up, "up with Ruth inside off the door tile", "someone inside the Colby Residence stands outside")
+	if got := actorAt(ruth); got != [2]float64{110, 52} {
+		t.Errorf("the refused up moved Ruth to %v", got)
+	}
+	exec(`UPDATE actor SET current_y = 55 WHERE id = $1`, ruth)
 	exec(`UPDATE village_object SET y = y - 32 WHERE id = $1`, colby)
 	refused(up, "up with the Colby Residence moved", "Colby Residence is not where it stood")
 	exec(`UPDATE village_object SET y = $2 WHERE id = $1`, colby, oldColby.y)
@@ -171,6 +212,9 @@ func TestHouseWestSmallMigration_Integration(t *testing.T) {
 		}
 		if n := count(`SELECT count(*) FROM asset_slot WHERE asset_id = $1 AND slot_name = 'debris'`, houseArt); n != 1 {
 			t.Errorf("pass %d: %d debris slots, want 1", pass, n)
+		}
+		if got := actors(); got != after {
+			t.Errorf("pass %d: Ruth, Sarah, Abraham and the passer-by at %v, want %v", pass, got, after)
 		}
 	}
 	// The old asset stays in the catalog, unused.
@@ -198,6 +242,9 @@ func TestHouseWestSmallMigration_Integration(t *testing.T) {
 	run(down, "down")
 	if got := both(); got != [2]placed{oldColby, oldWarren} {
 		t.Errorf("down: the homes are %+v, want %+v", got, [2]placed{oldColby, oldWarren})
+	}
+	if got := actors(); got != before {
+		t.Errorf("down: Ruth, Sarah, Abraham and the passer-by at %v, want %v", got, before)
 	}
 	if n := count(`SELECT count(*) FROM asset WHERE id = $1`, houseArt); n != 0 {
 		t.Errorf("down left the House West (Small) asset")

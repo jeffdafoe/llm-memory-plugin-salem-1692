@@ -1,5 +1,6 @@
 -- LLM-1259 down: the Colby and Warren Residences back in the Red House (Tiny),
--- each where it stood, with no visitors' pin. The House West (Small) asset goes; if
+-- each where it stood, with no visitors' pin, and whoever is inside on the new
+-- door tile back on the old one. The House West (Small) asset goes; if
 -- anything other than those two placements stands in it (placed in the editor
 -- since), this fails rather than leave that placement without art. So does a
 -- home moved or re-pinned since the up, rather than lose that edit.
@@ -43,15 +44,21 @@ BEGIN
     END LOOP;
     FOR home IN
         SELECT * FROM (VALUES
-            (colby, 1613.68188476562::double precision, -1551.52282714844::double precision),
-            (warren, 426.861694335938::double precision, -2074.95385742188::double precision)
-        ) AS h (id, old_x, old_y)
+            (colby, 1613.68188476562::double precision, -1551.52282714844::double precision,
+             110::double precision, 55::double precision, 108::double precision, 63::double precision),
+            (warren, 426.861694335938::double precision, -2074.95385742188::double precision,
+             73::double precision, 39::double precision, 71::double precision, 47::double precision)
+        ) AS h (id, old_x, old_y, old_door_x, old_door_y, new_door_x, new_door_y)
     LOOP
+        CONTINUE WHEN NOT EXISTS (SELECT 1 FROM village_object WHERE id = home.id AND asset_id = house_art);
         -- The old art has only its default state.
         UPDATE village_object
            SET asset_id = old_art, x = home.old_x, y = home.old_y, loiter_offset_x = NULL, loiter_offset_y = NULL,
                current_state = 'default'
-         WHERE id = home.id AND asset_id = house_art;
+         WHERE id = home.id;
+        -- Whoever is inside on the new door tile goes back to the old one.
+        UPDATE actor SET current_x = home.old_door_x, current_y = home.old_door_y
+         WHERE inside_structure_id = home.id::text AND current_x = home.new_door_x AND current_y = home.new_door_y;
     END LOOP;
 
     DELETE FROM asset_slot WHERE asset_id = house_art;
