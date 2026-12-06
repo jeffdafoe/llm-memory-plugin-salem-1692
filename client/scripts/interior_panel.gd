@@ -149,6 +149,23 @@ const SPEAK_HOLD := 4.0
 ## How long someone at work in a room stands for the player's words (LLM-1208):
 ## longer than an answer takes to come.
 const TALK_HOLD := 20.0
+## Work in a room goes in bouts (LLM-1242): CHORE_BOUT_MIN..MAX seconds at it,
+## then CHORE_PAUSE_MIN..MAX seconds stood still, now and then (GLANCE_CHANCE)
+## looking up at the room. After a pause a wiper or sweeper steps over to a new
+## place near the chore's spot: a wiper along the counter or table, a sweeper
+## about a small patch of floor (CHORE_ROAM_* px either way of the spot), at
+## least CHORE_STEP_MIN px from where they were and CHORE_CLEAR px from anyone
+## else.
+const CHORE_BOUT_MIN := 3.0
+const CHORE_BOUT_MAX := 6.0
+const CHORE_PAUSE_MIN := 1.5
+const CHORE_PAUSE_MAX := 3.5
+const GLANCE_CHANCE := 0.35
+const CHORE_ROAM_ALONG := 8.0
+const CHORE_ROAM_SIDE := 3.0
+const CHORE_ROAM_SWEEP := Vector2(8.0, 4.0)
+const CHORE_STEP_MIN := 3.0
+const CHORE_CLEAR := 12.0
 ## A hand working beside the keeper (LLM-759) stays put and turns between the
 ## goods and the customers every BUSTLE_MIN..BUSTLE_MAX seconds; the keeper's
 ## bustle keeps HAND_CLEAR art px from a hand's spot.
@@ -399,6 +416,12 @@ var _entrances := false
 var _bustle_left := 0.0
 ## Who is standing to talk instead of working: id -> seconds left (_chores).
 var _talk_hold := {}
+## Where each worker is in their bout of work (LLM-1242): id -> {"working",
+## "left" (seconds), "glance", "node" (the drawn holder's instance id)}. Gone
+## while they walk, talk or do anything else, so they come back to it with a
+## fresh bout.
+var _chore_beat := {}
+var _chore_rng := RandomNumberGenerator.new()
 ## A mender who spoke stops the work this many seconds more (id -> seconds).
 ## Kept here, not on the holder, so a redraw does not cut it short.
 var _mend_hold: Dictionary = {}
@@ -629,6 +652,7 @@ func open(sid: String, in_room := "") -> void:
     _handoff_now = {}
     _mend_hold = {}
     _talk_hold = {}
+    _chore_beat = {}
     _sheet_retries = 0
     _sheet_retry_left = SHEET_RETRY_SECONDS
     if sid != structure_id or in_room != room_name:
@@ -1113,6 +1137,7 @@ func _draw_people(cast: Dictionary) -> void:
         var walk := int(entry.get("walk", 0))
         holder.set_meta("walk", walk)
         var room_route: Array = []
+        var keep_place := false
         if stays and not is_stall() and not bool(was[id]["entering"]):
             if walk != int(was[id]["walk"]) and c.has_meta("room_path"):
                 room_route = InteriorRooms.route(room, c.get_meta("room_path"))
@@ -1122,6 +1147,9 @@ func _draw_people(cast: Dictionary) -> void:
                     and (was[id]["route_left"].back() as Vector2).distance_to(home) <= STEP_OVER:
                 room_route = was[id]["route_left"]
                 room_route[-1] = home
+            # One stepped along at their work (LLM-1242) keeps their place at it.
+            elif spot.has("do") and bool(was[id]["do"]) and str(_handoff_now.get("keeper", "")) != id                     and (was[id]["position"] as Vector2).distance_to(home) <= CHORE_ROAM_ALONG + 0.5:
+                keep_place = true
             elif (spot.has("do") or bool(was[id]["do"])) and str(_handoff_now.get("keeper", "")) != id                     and (was[id]["position"] as Vector2).distance_to(home) > 0.5                     and (was[id]["position"] as Vector2).distance_to(home) <= STEP_OVER:
                 room_route = [home]
         # A room's keeper on a handoff (out on the floor with a meal, LLM-769)
@@ -1130,7 +1158,7 @@ func _draw_people(cast: Dictionary) -> void:
         # The keeper carries on from where they bustled to, a newcomer from
         # partway in, a walker from where they had got to; anyone else (a hand
         # too) stands at their (maybe new) spot.
-        if stays and ((behind and not hand) or bool(was[id]["entering"]) or moves or back or errand or not room_route.is_empty()):
+        if stays and ((behind and not hand) or bool(was[id]["entering"]) or moves or back or errand or keep_place or not room_route.is_empty()):
             holder.position = was[id]["position"]
             holder.modulate.a = was[id]["alpha"]
         # A stall's keeper stands behind the counter, which is drawn over them.
@@ -2024,7 +2052,9 @@ func _heed(speaker: String, heard: Array) -> void:
 
 ## Everyone seen at work in a room (LLM-1208) — their spot's `do` — works while
 ## they stand there: not on the move, serving, mending, eating or talking.
-## Talking, they face the player.
+## Talking — held for the player's words, or their own line still up over them
+## (LLM-1242) — they face the player. The work goes in bouts with pauses, and a
+## wiper or sweeper moves along between them (_chore_step).
 func _chores(delta: float) -> void:
     for id in _talk_hold.keys():
         _talk_hold[id] = float(_talk_hold[id]) - delta
@@ -2038,23 +2068,96 @@ func _chores(delta: float) -> void:
         var spot: Dictionary = _spot_of.get(id, {})
         var spr := _sprite_of(holder)
         if spr == null or spr.sprite_frames == null or not spot.has("do"):
+            _chore_beat.erase(id)
             continue
         # A walk, a sale, mending and a meal have motions of their own.
-        if holder.has_meta("walking") or holder.has_meta("entering") or holder.has_meta("leaving") \
-                or holder.has_meta("mend") or holder.has_meta("eating") or str(_handoff_now.get("keeper", "")) == id:
+        if holder.has_meta("walking") or holder.has_meta("entering") or holder.has_meta("leaving")                 or holder.has_meta("mend") or holder.has_meta("eating") or str(_handoff_now.get("keeper", "")) == id:
+            _chore_beat.erase(id)
             continue
         var anim := "%s_%s" % [spot["facing"], spot["do"]]
         # Side on, they reach over the table's end (_eat puts everyone back).
         if str(spot["do"]) == "wipe" and str(spot["facing"]) != "south":
             holder.z_index = 1
-        if _talk_hold.has(id) or not spr.sprite_frames.has_animation(anim):
-            var pc := _holder(pc_actor_id) if pc_actor_id != "" else null
-            var facing := str(spot["facing"])
-            if _talk_hold.has(id):
-                facing = str(world.facing_from_vec(pc.position - holder.position)) if pc != null else "south"
+        var pc := _holder(pc_actor_id) if pc_actor_id != "" else null
+        var facing := str(spot["facing"])
+        var toward_pc := str(world.facing_from_vec(pc.position - holder.position)) if pc != null else "south"
+        if _talk_hold.has(id) or _speaking(holder):
+            _chore_beat.erase(id)
+            anim = toward_pc + "_idle"
+        elif not spr.sprite_frames.has_animation(anim):
             anim = facing + "_idle"
+        elif not _chore_beat.has(id) or int(_chore_beat[id]["node"]) != holder.get_instance_id():
+            # First seen at it, back to it, or redrawn (at it or at new work):
+            # a fresh bout.
+            _chore_beat[id] = _new_bout(holder)
+        else:
+            var beat: Dictionary = _chore_beat[id]
+            beat["left"] = float(beat["left"]) - delta
+            if float(beat["left"]) <= 0.0 and bool(beat["working"]):
+                beat["working"] = false
+                beat["left"] = _chore_rng.randf_range(CHORE_PAUSE_MIN, CHORE_PAUSE_MAX)
+                beat["glance"] = _chore_rng.randf() < GLANCE_CHANCE
+            elif float(beat["left"]) <= 0.0:
+                # The pause over: on to the next bit of the work. A step there
+                # starts the next bout when it ends (the beat is gone by then).
+                _chore_beat.erase(id)
+                if _chore_step(holder, spot):
+                    continue
+                _chore_beat[id] = _new_bout(holder)
+            beat = _chore_beat[id]
+            if not bool(beat["working"]):
+                anim = (toward_pc if bool(beat["glance"]) else facing) + "_idle"
         if spr.animation != anim and spr.sprite_frames.has_animation(anim):
             spr.play(anim)
+
+
+## A bout of work starting now for `holder`, the node they are drawn as.
+func _new_bout(holder: Node2D) -> Dictionary:
+    return {"working": true, "left": _chore_rng.randf_range(CHORE_BOUT_MIN, CHORE_BOUT_MAX), "glance": false,
+        "node": holder.get_instance_id()}
+
+
+## Whether `holder`'s line is still up over them.
+func _speaking(holder: Node2D) -> bool:
+    var bubble := holder.get_node_or_null(BUBBLE_NODE)
+    return bubble != null and not bubble.is_queued_for_deletion()
+
+
+## A wiper steps along the counter (facing it) or the table's end (side on), a
+## sweeper about the floor, to a new place near the chore's spot (LLM-1242):
+## at least CHORE_STEP_MIN px from where they stand, and no nearer anyone else
+## than CHORE_CLEAR (or than they are now). Whether they set off; stirring
+## stays at the pot.
+func _chore_step(holder: Node2D, spot: Dictionary) -> bool:
+    var reach := Vector2.ZERO
+    if str(spot["do"]) == "wipe":
+        reach = Vector2(CHORE_ROAM_ALONG, 0.0) if str(spot["facing"]) == "south" else Vector2(0.0, CHORE_ROAM_SIDE)
+    elif str(spot["do"]) == "sweep":
+        reach = CHORE_ROAM_SWEEP
+    if reach == Vector2.ZERO:
+        return false
+    var home: Vector2 = holder.get_meta("home", holder.position)
+    var size := Vector2(room.get("size", Vector2i(128, 112)))
+    for _try in 6:
+        var to := (home + Vector2(_chore_rng.randf_range(-reach.x, reach.x), _chore_rng.randf_range(-reach.y, reach.y))).round()
+        to = to.clamp(Vector2(4.0, 8.0), size - Vector2(4.0, 2.0))
+        if to.distance_to(holder.position) < CHORE_STEP_MIN or _crowded(holder, to):
+            continue
+        # Straight there, not round by the keeper's way (_route).
+        _walk_along(holder, [to], str(spot["facing"]), "stand")
+        return true
+    return false
+
+
+## Whether `to` puts `holder` too close to someone else drawn here.
+func _crowded(holder: Node2D, to: Vector2) -> bool:
+    for h in _hits:
+        var other: Node2D = h["holder"]
+        if not is_instance_valid(other) or other == holder:
+            continue
+        if other.position.distance_to(to) < minf(CHORE_CLEAR, other.position.distance_to(holder.position)):
+            return true
+    return false
 
 
 ## The person under a stage-local point (the nearest one in front wins), or "".

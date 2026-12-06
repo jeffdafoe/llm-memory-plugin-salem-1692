@@ -97,6 +97,7 @@ const TESTS := [
     "_test_room_walk",
     "_test_keeper_walks_to_the_hearth",
     "_test_room_work",
+    "_test_room_work_rhythm",
     "_test_tap_on_furniture",
     "_test_tavern_bar_places",
     "_test_tavern_serves_stew_at_the_bar",
@@ -4077,6 +4078,60 @@ func _test_room_work() -> void:
     _panel.refresh()
     _panel._chores(0.1)
     _check("the work over, they stand", String(_panel._sprite_of(_panel._holder("hand")).animation).ends_with("_idle"), true)
+    _panel.close()
+    _done()
+
+
+## LLM-1242: a worker stops for as long as their own line is up, works in bouts
+## with pauses, and steps along the counter between them; a redraw keeps the
+## place they stepped to, and stirring stays at the pot.
+func _test_room_work_rhythm() -> void:
+    _clear_people()
+    var inn := "019d98af-ac9b-7833-8e03-5a7015bb5b0c"
+    var sprite := _salem()
+    _person("keeper", sprite, inn, {"work_structure_id": inn})
+    _person("hand", sprite, inn)
+    _world.placed_npcs["hand"].set_meta("room_square", [6, 4])
+    _panel.open(inn)
+    _panel._chore_rng.seed = 1242
+    _world.apply_npc_room_square_change({"id": "keeper", "structure_id": inn, "square": [2, 4], "chore": "desk"})
+    _world.apply_npc_room_square_change({"id": "hand", "structure_id": inn, "square": [6, 4], "chore": "pot"})
+    _panel.refresh()
+    var keeper: Node2D = _panel._holder("keeper")
+    var spr: AnimatedSprite2D = _panel._sprite_of(keeper)
+    _panel._chores(0.1)
+    _check("wipes the desk", spr.animation, &"south_wipe")
+    # A long bout, so only her line can stand her (not a pause).
+    _panel._chore_beat["keeper"]["left"] = 100.0
+
+    _panel._on_npc_spoke("keeper", "", "Good morrow to you, and welcome to the inn. Porridge is hot and the beds are aired.", "npc", "", inn, [], 0.0, 0.0, "", "", "", {}, true, [])
+    _panel._chores(_panel.SPEAK_HOLD + 1.0)
+    _check("still stands while her line is up", String(spr.animation).ends_with("_idle"), true)
+    keeper.get_node(_panel.BUBBLE_NODE).free()
+    _panel._chores(0.1)
+    _check("back to work when it is gone", spr.animation, &"south_wipe")
+
+    _panel._chores(_panel.CHORE_BOUT_MAX)
+    _check("a pause after a bout", [String(spr.animation).ends_with("_idle"), keeper.has_meta("walking")], [true, false])
+    var was := keeper.position
+    _panel._chores(_panel.CHORE_PAUSE_MAX)
+    _check("then steps along the desk", keeper.has_meta("walking"), true)
+    _finish_walk(keeper)
+    var moved := keeper.position - was
+    _check("along it, not off it", [moved.y, absf(moved.x) >= _panel.CHORE_STEP_MIN, absf(keeper.position.x - (keeper.get_meta("home") as Vector2).x) <= _panel.CHORE_ROAM_ALONG],
+        [0.0, true, true])
+    _panel._chores(0.1)
+    _check("and works there", spr.animation, &"south_wipe")
+
+    var stepped := keeper.position
+    _person("guest", sprite, inn)
+    _world.placed_npcs["guest"].set_meta("room_square", [5, 6])
+    _panel.refresh()
+    keeper = _panel._holder("keeper")
+    _check("a redraw keeps her place", [keeper.position, keeper.has_meta("walking")], [stepped, false])
+
+    var hand: Node2D = _panel._holder("hand")
+    _check("stirring stays at the pot", _panel._chore_step(hand, _panel._spot_of["hand"]), false)
     _panel.close()
     _done()
 
