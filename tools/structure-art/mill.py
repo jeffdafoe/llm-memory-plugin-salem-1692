@@ -26,8 +26,8 @@ floats dipping into the river that drives it; up the race the sluice gate in
 its frame, the rack to lift it. The door in the middle of the front, flour
 worn white into its sill and the ground before it; a beam out over the door
 with the sack rope on its sheave; one casement west of the door, over the
-stones inside (tools/interior-art/mill.py). In the yard, sacks of grain on a
-hand barrow come for grinding.
+stones inside (tools/interior-art/mill.py). In the yard, sacks of grain
+stacked by the door come for grinding.
 
 Seen corner-on like every building, but turned the other way from the Inn's:
 the near corner is the west one, so the west gable end with its wheel faces
@@ -128,7 +128,7 @@ LIGHT, SHADE = 0.7, 0.36
 def shadow(sd):
     """The mill's shadow down and right off the front."""
     a, b = gp(0, 0), gp(UW, 0)
-    for grow, v in ((1.0, 110), (0.72, 170), (0.45, 255)):
+    for grow, v in ((1.3, 110), (0.9, 170), (0.55, 255)):
         sd.polygon(sc([a, b, (b[0] + 6 * grow, b[1] + 6 * grow), (a[0] + 4 * grow, a[1] + 7 * grow)]), fill=v)
 
 
@@ -199,11 +199,21 @@ def race(d, rnd):
     # The water in the race, between the base and the outer wall, its own
     # surface a shade darker than the open river.
     pts = [gp(-0.2, RV0, 0), gp(-0.2, RV1, 0), gp(ROUT, RV1, 0), gp(ROUT, RV0, 0)]
-    d.polygon(sc(pts), fill=B.ramp(WATER, 0.2))
-    for _ in range(26):
-        v, u = rnd.uniform(RV0, RV1), rnd.uniform(ROUT + 0.4, -0.6)
-        x, y = gp(u, v, 0)
-        d.line(sc([(x, y), (x - 1.2, y - 1.0)]), fill=B.ramp(WATER, rnd.uniform(0.35, 0.6)), width=width(0.3))
+    d.polygon(sc(pts), fill=B.ramp(WATER, 0.12))
+    # The outer wall's shadow on the water along it.
+    d.polygon(sc([gp(ROUT + 1.6, RV0, 0), gp(ROUT + 1.6, RV1, 0), gp(ROUT, RV1, 0), gp(ROUT, RV0, 0)]), fill=B.ramp(WATER, 0.0))
+    # The flow: streaks running down the race toward the front.
+    for _ in range(30):
+        v, u = rnd.uniform(RV0, RV1), rnd.uniform(ROUT + 1.8, -0.8)
+        d.line(sc([gp(u, v, 0), gp(u + rnd.uniform(-0.2, 0.2), v - rnd.uniform(1.5, 3.5), 0)]),
+               fill=B.ramp(WATER, rnd.uniform(0.3, 0.5)), width=width(0.3))
+    # Where the race runs out into the river: its water spreading in a fan
+    # of ripples past the walls' ends.
+    for k in range(5):
+        r_ = 1.6 + k * 1.5
+        arc = [gp((WIN + ROUT) / 2 + r_ * 0.9 * math.cos(a), RV0 - r_ * math.sin(a), 0)
+               for a in [math.pi * j / 10 for j in range(1, 10)]]
+        d.line(sc(arc), fill=B.ramp(WATER, 0.5 - 0.06 * k), width=width(0.3))
 
 
 def race_wall(d, rnd):
@@ -211,9 +221,9 @@ def race_wall(d, rnd):
     their edge between posts, wet and weedy at the waterline."""
     f = gable(ROUT)
     s0, s1 = VD - RV1, VD - RV0
-    hh = 2.2
+    hh = 3.4
     quad(d, f, s0, s1, 0, hh, B.ramp(I.OAK, 0.45))
-    for h0, h1 in ((0.0, 1.1), (1.1, hh)):
+    for h0, h1 in ((0.0, 1.2), (1.2, 2.3), (2.3, hh)):
         s = s0
         while s < s1:
             w = rnd.uniform(5, 11)
@@ -223,8 +233,11 @@ def race_wall(d, rnd):
                       fill=B.ramp(I.OAK, t))
             d.line(sc([f(s + 0.1, h1 - 0.1), f(b - 0.1, h1 - 0.1)]), fill=B.ramp(I.OAK, t + 0.2), width=width(0.3))
             s = b
+    # The cap: a squared timber along the top, lit, its outer face dark.
+    d.polygon(sc([gp(ROUT, RV0, hh), gp(ROUT, RV1, hh), gp(ROUT - 1.4, RV1, hh), gp(ROUT - 1.4, RV0, hh)]), fill=B.ramp(I.WOOD, 0.62))
+    d.line(sc([gp(ROUT - 1.4, RV0, hh), gp(ROUT - 1.4, RV1, hh)]), fill=B.ramp(I.OAK, 0.1), width=width(0.4))
     for s in (s0 + 1.0, VD - (WV - WR) + 1.5, VD - WV, VD - (GV + 3.0), s1 - 1.0):
-        board(d, f, (s, -0.2), (s + rnd.uniform(-0.2, 0.2), hh + 1.0), 1.2, 0.5, rnd, pal=I.OAK)
+        board(d, f, (s, -0.2), (s + rnd.uniform(-0.2, 0.2), hh + 1.2), 1.4, 0.5, rnd, pal=I.OAK)
     for _ in range(14):
         s = rnd.uniform(s0, s1)
         blob(d, f, s, 0.3, rnd.uniform(0.8, 1.8), rnd.uniform(0.3, 0.7), B.ramp(SLIME, rnd.uniform(0.2, 1.0)), rnd, 6)
@@ -338,7 +351,7 @@ def wheel(d, rnd, angle, up, step):
         face = 0.48 + 0.3 * math.sin(a + 0.6)
         pts = [at(WIN + 0.3, a, r0), at(WOUT - 0.3, a, r0), at(WOUT - 0.3, a, r1), at(WIN + 0.3, a, r1)]
         d.polygon(sc(pts), fill=B.ramp(I.WOOD, face))
-        d.line(sc([at(WOUT - 0.3, a, r0), at(WOUT - 0.3, a, r1)]), fill=B.ramp(I.WOOD, face - 0.3), width=width(0.35))
+        d.line(sc([at(WOUT - 0.3, a, r0), at(WOUT - 0.3, a, r1)]), fill=B.ramp(I.OAK, 0.08), width=width(0.45))
         if r1 >= WR - 0.01:
             d.line(sc([at(WIN + 0.3, a, r1), at(WOUT - 0.3, a, r1)]), fill=B.ramp(I.WOOD, face + 0.2), width=width(0.35))
     # The near rim and its arms, in the light, the hub on them.
@@ -347,8 +360,9 @@ def wheel(d, rnd, angle, up, step):
         a = base + 2 * math.pi * k / ARMS
         spoke(u, a, B.ramp(I.WOOD, 0.4), 1.1)
         spoke(u, a, B.ramp(I.WOOD, 0.62), 0.35)
-    ring(u, r_rim, B.ramp(I.WOOD, 0.3), 1.6)
-    ring(u, r_rim + 0.5, B.ramp(I.WOOD, 0.62), 0.4, 12, 44)
+    ring(u, r_rim + 0.9, B.ramp(I.OAK, 0.05), 0.6)
+    ring(u, r_rim, B.ramp(I.WOOD, 0.36), 1.6)
+    ring(u, r_rim + 0.5, B.ramp(I.WOOD, 0.78), 0.45, 20, 52)
     # Eight-sided, so it looks the same after one step of the sheet's cycle.
     hub = [at(u - 0.2, base + math.pi / 8 + math.pi / 4 * k, 2.2) for k in range(9)]
     d.polygon(sc(hub), fill=B.ramp(I.WOOD, 0.4))
@@ -359,20 +373,20 @@ def wheel(d, rnd, angle, up, step):
     # run downstream when driven; when the gate is shut only a ripple round
     # the floats standing in it.
     r = random.Random(step * 17 + (3 if up else 11))
-    n = 60 if up else 10
+    n = 40 if up else 8
     for _ in range(n):
-        v = WV + r.gauss(-3.0 if up else 0.0, WR * (0.4 if up else 0.25))
-        u = r.uniform(WOUT - 0.5, WIN + 0.2)
+        v = WV + r.gauss(-2.0 if up else 0.0, WR * (0.28 if up else 0.2))
+        u = r.uniform(WOUT - 0.3, WIN + 0.1)
         x, y = gp(u, v, 0.1)
-        rr = r.uniform(0.3, 0.9) if up else r.uniform(0.25, 0.6)
+        rr = r.uniform(0.3, 0.8) if up else r.uniform(0.25, 0.5)
         d.ellipse(((x - rr) * P.S, (y - rr * 0.5) * P.S, (x + rr) * P.S, (y + rr * 0.5) * P.S),
-                  fill=B.ramp(WATER, r.uniform(0.75, 1.0) if up else r.uniform(0.55, 0.85)))
+                  fill=B.ramp(WATER, r.uniform(0.55, 0.85) if up else r.uniform(0.45, 0.65)))
     if up:
-        # The tail water running off downstream, streaked.
-        for _ in range(14):
-            v0 = WV - WR - r.uniform(-1, 4)
+        # The tail water running off down the race, streaked.
+        for _ in range(9):
+            v0 = WV - WR * 0.6 - r.uniform(-1, 3)
             u = r.uniform(WOUT, WIN)
-            d.line(sc([gp(u, v0, 0.05), gp(u, v0 - r.uniform(2, 5), 0.05)]), fill=B.ramp(WATER, r.uniform(0.6, 0.95)), width=width(0.35))
+            d.line(sc([gp(u, v0, 0.05), gp(u, v0 - r.uniform(2, 4), 0.05)]), fill=B.ramp(WATER, r.uniform(0.5, 0.75)), width=width(0.35))
 
 
 def front_wall(d, rnd, lit=False, angle=0):
@@ -443,10 +457,9 @@ def leaf(d, at, top, tone, rnd):
         d.line(sc([at(0.04, h + 0.8), at(0.96, h + 0.8)]), fill=B.ramp(I.TRIM, tone + 0.26), width=width(0.3))
         d.line(sc([at(-0.02, h), at(0.55, h + 0.2)]), fill=B.ramp(I.IRON, 0.2), width=width(0.8))
     d.line(sc([at(0.1, SILL + 4.4), at(0.9, top - 4.4)]), fill=B.ramp(I.TRIM, tone + 0.12), width=width(1.2))
-    for _ in range(6):
-        blob(d, at, rnd.uniform(0.1, 0.9), SILL + abs(rnd.gauss(0, 2.6)), rnd.uniform(0.05, 0.12), rnd.uniform(0.6, 1.4),
-             B.ramp(FLOUR, rnd.uniform(0.0, 0.4)), rnd, 6)
-    blob(d, at, 0.82, 16.0, 0.08, 1.6, B.ramp(FLOUR, 0.1), rnd, 6)
+    for _ in range(3):
+        blob(d, at, rnd.uniform(0.15, 0.85), SILL + abs(rnd.gauss(0, 1.6)), rnd.uniform(0.04, 0.08), rnd.uniform(0.4, 0.8),
+             B.ramp(I.TRIM, tone + 0.22), rnd, 6)
 
 
 def doorway():
@@ -504,10 +517,14 @@ def door(d, rnd, lit=False, angle=0):
     for k in range(8, -1, -1):
         pts.append(gp(u0 - 1.5 + (u1 - u0 + 3.0) * k / 8, -5.0 - rnd.uniform(0, 2.5) * math.sin(math.pi * k / 8), 0.1))
     d.polygon(sc(pts), fill=B.ramp(EARTH, 0.7))
-    for _ in range(16):
-        x, y = gp(rnd.uniform(u0 - 1, u1 + 1), -rnd.uniform(0.6, 5.0), 0.1)
-        rr = rnd.uniform(0.4, 1.0)
-        d.ellipse(((x - rr) * P.S, (y - rr * 0.5) * P.S, (x + rr) * P.S, (y + rr * 0.5) * P.S), fill=B.ramp(FLOUR, rnd.uniform(0.0, 0.7)))
+    # Meal trodden into the ground before the door: a pale wash, a few
+    # flecks in it.
+    x, y = gp((u0 + u1) / 2, -2.4, 0.1)
+    d.ellipse(((x - 4.0) * P.S, (y - 1.3) * P.S, (x + 4.0) * P.S, (y + 1.3) * P.S), fill=B.ramp(EARTH, 0.95))
+    for _ in range(6):
+        x, y = gp(rnd.uniform(u0, u1), -rnd.uniform(0.6, 4.0), 0.1)
+        rr = rnd.uniform(0.3, 0.6)
+        d.ellipse(((x - rr) * P.S, (y - rr * 0.5) * P.S, (x + rr) * P.S, (y + rr * 0.5) * P.S), fill=B.ramp(FLOUR, rnd.uniform(0.0, 0.35)))
     board(d, f, (u0 - 1.1, SILL), (u0 - 1.0, top + 0.8), 2.0, SHADE + 0.04, rnd)
     board(d, f, (u1 + 1.0, SILL), (u1 + 1.1, top + 0.8), 2.0, SHADE, rnd)
     board(d, f, (u0 - 2.6, top + 1.6), (u1 + 2.6, top + 1.9), 2.4, SHADE + 0.06, rnd, vertical=False)
@@ -598,35 +615,43 @@ def sack(d, sd, u, v, h, rnd, tone=0.55, tall=6.6, wide=4.2, lean=0.0, floury=Fa
                  B.ramp(FLOUR, rnd.uniform(0.0, 0.3)), rnd, 6)
 
 
-def barrow(d, sd, rnd):
-    """A hand barrow east of the door: two long handles and a slatted bed,
-    three sacks of grain on it come for grinding, a fourth on the ground."""
-    u0, u1, v = DOOR[1] + 6.0, DOOR[1] + 15.0, -6.0
-    x0, y0 = gp((u0 + u1) / 2, v)
-    sd.ellipse(((x0 - 6.0) * P.S, (y0 - 1.0) * P.S, (x0 + 7.0) * P.S, (y0 + 2.2) * P.S), fill=200)
-    hb = 2.2
-    # The legs, the handles out past each end, the slatted bed.
-    for vv in (v - 2.4, v + 2.4):
-        for uu in (u0 + 1.0, u1 - 1.0):
-            board(d, front(vv), (uu, 0), (uu, hb), 0.7, 0.3 if vv > v else 0.45, rnd, pal=I.OAK)
-    for vv, t in ((v + 2.6, 0.35), (v - 2.6, 0.55)):
-        d.line(sc([gp(u0 - 3.0, vv, hb + 0.2), gp(u1 + 3.0, vv, hb + 0.6)]), fill=B.ramp(I.OAK, t), width=width(0.9))
-    for k in range(5):
-        uu = u0 + (u1 - u0) * (k + 0.5) / 5
-        d.line(sc([gp(uu, v - 2.6, hb + 0.4), gp(uu, v + 2.6, hb + 0.4)]), fill=B.ramp(I.WOOD, 0.45 + 0.04 * (k % 2)), width=width(0.7))
-    sack(d, sd, u0 + 2.4, v + 1.0, hb + 0.4, random.Random(11), tone=0.5, tall=6.0)
-    sack(d, sd, u1 - 2.2, v + 1.2, hb + 0.4, random.Random(12), tone=0.6, tall=5.4, lean=-0.6)
-    sack(d, sd, (u0 + u1) / 2, v - 0.8, hb + 0.4, random.Random(13), tone=0.56, tall=6.2, lean=0.4)
-    sack(d, sd, u1 + 4.6, v - 2.6, 0.0, random.Random(14), tone=0.52, tall=6.4, lean=-0.3)
+def grain_sacks(d, sd, rnd):
+    """Sacks of grain brought for grinding, stacked east of the door: three
+    stood up against the front, two more laid across in front of them."""
+    base = DOOR[1] + 5.0
+    x0, y0 = gp(base + 6.0, -3.0)
+    sd.ellipse(((x0 - 8.0) * P.S, (y0 - 1.4) * P.S, (x0 + 8.0) * P.S, (y0 + 2.8) * P.S), fill=210)
+    for k, (du, t, tall) in enumerate(((0.0, 0.5, 9.2), (5.0, 0.6, 8.6), (10.0, 0.46, 9.0))):
+        sack(d, sd, base + du, -2.2, 0.0, random.Random(11 + k), tone=t, tall=tall, wide=5.2, lean=0.2 * (k - 1))
+    for k, (du, t) in enumerate(((2.4, 0.56), (7.8, 0.64))):
+        lying(d, base + du, -6.4, random.Random(31 + k), t)
+
+
+def lying(d, u, v, rnd, tone):
+    """A sack laid on its side along the front: a long soft bolster, its
+    tied neck to the east, lit along its top."""
+    f = front(v)
+    ln, ht = 6.4, 3.6
+    body = [f(u + ln / 2 * math.cos(math.pi * k / 12), ht / 2 + ht / 2 * math.sin(math.pi * k / 12)) for k in range(25)]
+    body = [f(u - ln / 2 + 0.6, 0.0), f(u + ln / 2 - 0.8, 0.0)] + [f(u + ln / 2 - 0.8 + 0.8 * math.sin(math.pi * k / 8), ht * k / 8) for k in range(9)] +            [f(u - ln / 2 + 0.6 - 0.8 * math.sin(math.pi * k / 8), ht * k / 8) for k in range(8, -1, -1)]
+    d.polygon(sc(body), fill=B.ramp(SACK, tone))
+    quad(d, f, u - ln / 2 + 0.6, u + ln / 2 - 0.8, ht * 0.62, ht - 0.2, B.ramp(SACK, tone + 0.16))
+    d.line(sc([f(u - ln / 2 + 0.4, 0.2), f(u + ln / 2 - 0.6, 0.2)]), fill=B.ramp(SACK, tone - 0.3), width=width(0.4))
+    # The tied neck and its ears at the east end.
+    nx = u + ln / 2 - 0.2
+    d.polygon(sc([f(nx, ht * 0.4), f(nx + 1.4, ht * 0.2), f(nx + 1.6, ht * 0.8), f(nx, ht * 0.62)]), fill=B.ramp(SACK, tone - 0.06))
+    d.line(sc([f(nx + 0.1, ht * 0.36), f(nx + 0.1, ht * 0.66)]), fill=B.ramp(I.CREAM, 0.05), width=width(0.45))
+    a = rnd.uniform(-1.0, 1.0)
+    d.line(sc([f(u + a - 1.0, ht * 0.25), f(u + a + 0.4, ht * 0.75)]), fill=B.ramp(SACK, tone - 0.12), width=width(0.3))
 
 
 def door_sacks(d, sd, rnd):
     """Two sacks of meal against the front west of the door, ground and
     waiting, dusted white."""
-    for k, (u, t) in enumerate(((DOOR[0] - 7.6, 0.62), (DOOR[0] - 3.4, 0.55))):
+    for k, (u, t) in enumerate(((DOOR[0] - 9.0, 0.62), (DOOR[0] - 3.8, 0.55))):
         x0, y0 = gp(u, -1.6)
         sd.ellipse(((x0 - 1.2) * P.S, (y0 - 0.5) * P.S, (x0 + 3.4) * P.S, (y0 + 1.4) * P.S), fill=210)
-        sack(d, sd, u, -1.6, 0.0, random.Random(21 + k), tone=t, tall=6.4 - k * 0.6, wide=4.0, lean=0.3 * k, floury=True)
+        sack(d, sd, u, -2.0, 0.0, random.Random(21 + k), tone=t, tall=9.0 - k * 0.8, wide=5.4, lean=0.3 * k, floury=True)
 
 
 # ---------------------------------------------------------------- frames
@@ -660,7 +685,7 @@ def paint_mill(lit=False, angle=0, step=None, up=True):
     roof(d, random.Random(SEED + 4))
     lantern(d, lit)
     door_sacks(d, sd, random.Random(SEED + 5))
-    barrow(d, sd, random.Random(SEED + 6))
+    grain_sacks(d, sd, random.Random(SEED + 6))
     return lay, shade
 
 

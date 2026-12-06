@@ -239,8 +239,9 @@ def hurst(room, x, y, w, h, rnd, step=0):
     # view... seen edge on, the cogs climb and drop away over its crown).
     rim_x = x0 + 7
     room.poly([(rim_x - 2.2, foot), (rim_x - 2.0, fr + 6), (rim_x - 0.6, fr + 2.6), (rim_x + 1.4, fr + 2.2),
-               (rim_x + 2.4, fr + 5), (rim_x + 2.4, foot)], ramp(C.OAK, 0.4))
-    room.line([(rim_x - 2.0, foot), (rim_x - 1.8, fr + 6), (rim_x - 0.6, fr + 2.8)], ramp(C.OAK, 0.62), 0.4)
+               (rim_x + 2.4, fr + 5), (rim_x + 2.4, foot)], ramp(C.OAK, 0.52))
+    room.line([(rim_x - 2.0, foot), (rim_x - 1.8, fr + 6), (rim_x - 0.6, fr + 2.8), (rim_x + 1.2, fr + 2.4)], ramp(C.OAK, 0.82), 0.5)
+    room.line([(rim_x + 2.4, fr + 5), (rim_x + 2.4, foot)], ramp(C.OAK, 0.28), 0.4)
     pitch = 3.0
     off = (turn / TURN) * pitch * 2
     for k in range(-1, 12):
@@ -249,11 +250,11 @@ def hurst(room, x, y, w, h, rnd, step=0):
             continue
         # Over the crown a cog shows shorter, turning away from us.
         short = 0.5 if cy < fr + 5 else 1.0
-        room.rect(rim_x + 2.4, cy - 0.6, rim_x + 2.4 + 2.2 * short, cy + 0.6, ramp(C.OAK, 0.58))
-        room.rect(rim_x + 2.4, cy - 0.6, rim_x + 2.4 + 2.2 * short, cy - 0.2, ramp(C.OAK, 0.78))
+        room.rect(rim_x + 2.4, cy - 0.6, rim_x + 2.4 + 2.2 * short, cy + 0.6, ramp(C.OAK, 0.62))
+        room.rect(rim_x + 2.4, cy - 0.6, rim_x + 2.4 + 2.2 * short, cy - 0.2, ramp(C.OAK, 0.9))
     # The lantern pinion: two oak discs on the spindle and the staves
     # between them, sliding round as it turns.
-    px, pr = x0 + 17, 5.0
+    px, pr = x0 + 19, 4.6
     p0, p1 = fr + 6, fr + 18
     room.rect(px - 0.9, fr, px + 0.9, foot - 4, ramp(C.IRON, 0.45))
     room.ellipse(px - pr - 0.6, p1 - 1.4, px + pr + 0.6, p1 + 1.4, ramp(C.OAK, 0.35))
@@ -263,9 +264,11 @@ def hurst(room, x, y, w, h, rnd, step=0):
         if math.sin(a) < 0:
             continue
         sx = px + pr * math.cos(a)
-        t = 0.4 + 0.35 * math.sin(a) * (0.6 + 0.4 * -math.cos(a))
+        t = 0.5 + 0.4 * math.sin(a) * (0.6 + 0.4 * -math.cos(a))
         room.rect(sx - 0.5, p0, sx + 0.5, p1, ramp(C.OAK, t))
-    room.ellipse(px - pr - 0.6, p0 - 1.4, px + pr + 0.6, p0 + 1.4, ramp(C.OAK, 0.55))
+        room.rect(sx - 0.5, p0, sx - 0.1, p1, ramp(C.OAK, min(1.0, t + 0.2)))
+    room.ellipse(px - pr - 0.6, p0 - 1.4, px + pr + 0.6, p0 + 1.4, ramp(C.OAK, 0.66))
+    room.line([(px - pr - 0.4, p0 - 0.2), (px - pr * 0.3, p0 - 1.3)], ramp(C.OAK, 0.88), 0.35)
     room.ellipse(px - 1.0, p0 - 0.6, px + 1.0, p0 + 0.6, ramp(C.IRON, 0.3))
     # The posts and the stage: its front beam, its top seen from above.
     for lx in (x0, x1 - 4):
@@ -297,16 +300,23 @@ def hurst(room, x, y, w, h, rnd, step=0):
     # The meal spout: out of the tun's front, a square wooden chute down
     # over the stage's front edge, its mouth over the ark below; the meal
     # falling from it while the stones run.
-    sx0, sy0 = cx + 6, cy + 9
-    sx1, sy1 = SPOUT_X, y + h - 4
-    room.poly([(sx0 - 2.0, sy0), (sx0 + 2.0, sy0), (sx1 + 2.0, sy1), (sx1 - 2.0, sy1)], ramp(C.OAK, 0.52))
-    room.line([(sx0 - 2.0, sy0), (sx1 - 2.0, sy1)], ramp(C.OAK, 0.74), 0.4)
-    room.line([(sx0 + 2.0, sy0), (sx1 + 2.0, sy1)], ramp(C.OAK, 0.28), 0.4)
-    room.rect(sx1 - 2.0, sy1 - 1.0, sx1 + 2.0, sy1, ramp(C.OAK, 0.3))
-    room.rect(sx1 - 1.2, sy1 - 1.0, sx1 + 1.2, sy1, ramp(MEAL, 0.6))
-    for k in range(int(y + h - sy1)):
+    sx0, sy0 = cx - 2, cy + 8
+    sx1, sy1 = SPOUT_X, y + h - 5
+    # Its shaded east side, then its lit front face over it, angled out and
+    # down across the stage's front.
+    room.poly([(sx0 + 1.6, sy0), (sx0 + 3.0, sy0 + 0.6), (sx1 + 2.4, sy1 + 0.6), (sx1 + 1.0, sy1)], ramp(C.OAK, 0.26))
+    room.poly([(sx0 - 1.6, sy0), (sx0 + 1.6, sy0), (sx1 + 1.0, sy1), (sx1 - 2.2, sy1)], ramp(C.OAK, 0.56))
+    room.line([(sx0 - 1.6, sy0), (sx1 - 2.2, sy1)], ramp(C.OAK, 0.8), 0.4)
+    for k in range(1, 4):
+        t = k / 4
+        room.line([(sx0 - 1.6 + (sx1 - sx0 - 0.6) * t, sy0 + (sy1 - sy0) * t), (sx0 + 1.6 + (sx1 - sx0 - 0.6) * t, sy0 + (sy1 - sy0) * t)],
+                  ramp(C.OAK, 0.36), 0.25)
+    # Its mouth, white with meal, and the meal falling from it.
+    room.rect(sx1 - 2.2, sy1 - 0.4, sx1 + 2.4, sy1 + 0.8, ramp(C.OAK, 0.3))
+    room.rect(sx1 - 1.2, sy1 + 0.2, sx1 + 1.2, sy1 + 0.8, ramp(MEAL, 0.5))
+    for k in range(int(y + h - sy1 - 1)):
         wob = 0.25 * math.sin(k * 1.3 + step * 0.8)
-        room.rect(sx1 - 0.7 + wob, sy1 + k, sx1 + 0.7 + wob, sy1 + k + 1, ramp(MEAL, 0.7 + 0.2 * ((k + step) % 3 == 0)))
+        room.rect(sx1 - 0.6 + wob, sy1 + 1 + k, sx1 + 0.6 + wob, sy1 + 2 + k, ramp(MEAL, 0.45 + 0.2 * ((k + step) % 3 == 0)))
     # The horse: four legs from the lid up to the hopper's frame.
     hx, hy = cx, y + 3
     for lx, ly in ((cx - 10, cy + 2), (cx + 10, cy + 2), (cx - 7, cy - 3), (cx + 7, cy - 3)):
@@ -357,7 +367,7 @@ def ark(room, x, y, w, h, rnd):
     room.rect(x, front1, x + 1.0, y + h - 1, ramp(C.OAK, 0.7))
     # The stream from the spout, into the heap.
     sx = SPOUT_X
-    room.rect(sx - 0.7, y, sx + 0.7, top + 1, ramp(MEAL, 0.75))
+    room.rect(sx - 0.6, y, sx + 0.6, top + 1, ramp(MEAL, 0.55))
     # A scoop in the meal.
     room.ellipse(x + 4, top + 1, x + 9, front1 - 1, ramp(C.OAK, 0.6))
     room.rect(x + 8.5, top + 2.0, x + 12, top + 2.8, ramp(C.OAK, 0.5))
