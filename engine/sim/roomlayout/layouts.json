@@ -74,7 +74,7 @@
             ],
             "chores": [
                 {"id": "desk", "do": "wipe", "who": ["keeper"], "square": [2, 4], "facing": "south"},
-                {"id": "pot", "do": "stir", "who": ["keeper", "hand"], "square": [6, 4], "at": [103, 79], "facing": "west"},
+                {"id": "pot", "do": "stir", "who": ["keeper", "hand"], "square": [5, 4], "at": [94, 64], "facing": "west"},
                 {"id": "table", "do": "wipe", "who": ["hand"], "square": [4, 5], "at": [69, 95], "facing": "east"},
                 {"id": "sweep_desk", "do": "sweep", "who": ["hand"], "square": [3, 5], "facing": "west"},
                 {"id": "sweep_floor", "do": "sweep", "who": ["hand"], "square": [4, 5], "facing": "west"}
