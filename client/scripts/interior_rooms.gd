@@ -124,7 +124,7 @@ const ROOMS := {
         ],
         "anims": [
             {"sheet": "res://assets/interiors/inn_fire.png", "frames": 4, "fps": 8.0, "x": 96, "y": 38},
-            {"sheet": "res://assets/interiors/inn_pot.png", "frames": 4, "fps": 5.0, "x": 66, "y": 50, "sort_y": 81},
+            {"sheet": "res://assets/interiors/inn_pot.png", "frames": 4, "fps": 5.0, "x": 57, "y": 25, "sort_y": 56},
             {"sheet": "res://assets/interiors/inn_candle.png", "frames": 4, "fps": 6.0, "x": 24, "y": 44, "sort_y": 90},
         ],
         "seats": [

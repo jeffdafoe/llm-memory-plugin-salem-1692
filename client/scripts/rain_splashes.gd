@@ -28,7 +28,7 @@ extends Node2D
 ## by the day/night + storm CanvasModulate like everything else on the ground.
 ##
 ## Art: our own painted impact sheet (assets/weather/, made by
-## tools/tree-art/weather.py, LLM-970) — 8 frames of 32x32, the drop landing on
+## tools/landscape-art/weather.py, LLM-970) — 8 frames of 32x32, the drop landing on
 ## the frame's centre, at the village's density 2: drawn at render scale 1.0
 ## like the painted props. Missing art degrades to no splashes; the storm's
 ## rain, tint and lightning are untouched.

@@ -96,6 +96,9 @@ type WrightRoundsView struct {
 	// or when he has paid work waiting and that owner is not here (he does the
 	// paid work before he walks off to sell more).
 	Call *WrightCallView
+	// AlsoHere are the other owners in his huddle whose business is due for
+	// his work, after Call (LLM-1255). Set only when Call's owner is here too.
+	AlsoHere []*WrightCallView
 }
 
 // WrightJobView is one open service order as the wright sees it.
@@ -462,7 +465,7 @@ func buildWrightRounds(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.A
 			v.WalkTo = stocked
 		}
 	}
-	v.Call = buildWrightCall(snap, actorID, actorSnap, members)
+	v.Call, v.AlsoHere = buildWrightCall(snap, actorID, actorSnap, members)
 	// With paid work waiting he does it before he walks off to sell more; a
 	// call stays only when its owner is here to be offered the work.
 	if v.Call != nil && !v.Call.CoPresent && len(v.Jobs) > 0 {
@@ -579,7 +582,11 @@ func walkPhrase(from sim.TilePos, to sim.TilePos) string {
 // huddle wins (the offer is in reach now); else the business furthest past its
 // line, measured as a share of its threshold so the two scales compare (tie:
 // lowest object id).
-func buildWrightCall(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSnapshot, members []HuddleMember) *WrightCallView {
+//
+// alsoHere (LLM-1255) is every OTHER due business whose owner is in his huddle,
+// in the same order. One call left the second owner off his page, so when she
+// asked his rate he had no line for her work, and sold her his job nails.
+func buildWrightCall(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSnapshot, members []HuddleMember) (call *WrightCallView, alsoHere []*WrightCallView) {
 	settings := wrightSettings(snap)
 	inHuddle := make(map[sim.ActorID]bool, len(members))
 	for _, m := range members {
@@ -591,19 +598,18 @@ func buildWrightCall(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		repair    bool
 		score     int
 	}
-	var best *candidate
-	better := func(c *candidate) bool {
-		if best == nil {
-			return true
-		}
-		cp, bp := inHuddle[c.obj.OwnerActorID], inHuddle[best.obj.OwnerActorID]
-		if cp != bp {
+	var candidates []*candidate
+	// ranksBefore orders two candidates: owner here first, then furthest past
+	// the line, then lowest object id.
+	ranksBefore := func(c, d *candidate) bool {
+		cp, dp := inHuddle[c.obj.OwnerActorID], inHuddle[d.obj.OwnerActorID]
+		if cp != dp {
 			return cp
 		}
-		if c.score != best.score {
-			return c.score > best.score
+		if c.score != d.score {
+			return c.score > d.score
 		}
-		return c.obj.ID < best.obj.ID
+		return c.obj.ID < d.obj.ID
 	}
 	for _, obj := range snap.VillageObjects {
 		if obj == nil || obj.OwnerActorID == "" || obj.OwnerActorID == actorID {
@@ -651,44 +657,58 @@ func buildWrightCall(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		if !c.equipment && !c.repair {
 			continue
 		}
-		if better(c) {
-			best = c
+		candidates = append(candidates, c)
+	}
+	sort.Slice(candidates, func(i, j int) bool { return ranksBefore(candidates[i], candidates[j]) })
+	toView := func(c *candidate) *WrightCallView {
+		owner := snap.Actors[c.obj.OwnerActorID]
+		if owner == nil {
+			return nil
+		}
+		label, ok := resolveStructureLabel(snap, sim.StructureID(c.obj.ID))
+		if !ok || label == "" {
+			label = c.obj.DisplayName
+		}
+		v := &WrightCallView{
+			OwnerName: owner.DisplayName,
+			Business:  label,
+			CoPresent: inHuddle[c.obj.OwnerActorID],
+		}
+		if c.equipment {
+			s := &WrightCallService{
+				Gear:         equipmentGearPhrase(c.obj),
+				Overdue:      equipmentOverdue(c.obj.EquipmentUse, snap.EquipmentServiceDueThreshold),
+				MaterialWord: "stone",
+			}
+			s.WrightAsk = wrightServiceAsk(snap, actorID, sim.CapabilityEquipmentService)
+			v.Equipment = s
+		}
+		if c.repair {
+			s := &WrightCallService{MaterialWord: "nails"}
+			s.WrightAsk = wrightServiceAsk(snap, actorID, sim.CapabilityBusinessRepair)
+			v.Repair = s
+		}
+		if !v.CoPresent {
+			v.Walk = walkPhrase(actorSnap.Pos, c.obj.Pos.Tile())
+		}
+		return v
+	}
+	if len(candidates) == 0 {
+		return nil, nil
+	}
+	call = toView(candidates[0])
+	if call == nil || !call.CoPresent {
+		return call, nil
+	}
+	for _, c := range candidates[1:] {
+		if !inHuddle[c.obj.OwnerActorID] {
+			break // sorted: the owners here come first
+		}
+		if v := toView(c); v != nil {
+			alsoHere = append(alsoHere, v)
 		}
 	}
-	if best == nil {
-		return nil
-	}
-	owner := snap.Actors[best.obj.OwnerActorID]
-	if owner == nil {
-		return nil
-	}
-	label, ok := resolveStructureLabel(snap, sim.StructureID(best.obj.ID))
-	if !ok || label == "" {
-		label = best.obj.DisplayName
-	}
-	v := &WrightCallView{
-		OwnerName: owner.DisplayName,
-		Business:  label,
-		CoPresent: inHuddle[best.obj.OwnerActorID],
-	}
-	if best.equipment {
-		s := &WrightCallService{
-			Gear:         equipmentGearPhrase(best.obj),
-			Overdue:      equipmentOverdue(best.obj.EquipmentUse, snap.EquipmentServiceDueThreshold),
-			MaterialWord: "stone",
-		}
-		s.WrightAsk = wrightServiceAsk(snap, actorID, sim.CapabilityEquipmentService)
-		v.Equipment = s
-	}
-	if best.repair {
-		s := &WrightCallService{MaterialWord: "nails"}
-		s.WrightAsk = wrightServiceAsk(snap, actorID, sim.CapabilityBusinessRepair)
-		v.Repair = s
-	}
-	if !v.CoPresent {
-		v.Walk = walkPhrase(actorSnap.Pos, best.obj.Pos.Tile())
-	}
-	return v
+	return call, alsoHere
 }
 
 // wrightServiceAsk is the cost-anchored ask for one job of a service (LLM-984,
@@ -916,7 +936,7 @@ func renderWrightRounds(b *strings.Builder, v *WrightRoundsView) {
 		}
 	}
 	if v.Call != nil {
-		renderWrightCall(b, v.Call)
+		renderWrightCall(b, v.Call, v.AlsoHere)
 	}
 	b.WriteString("\n")
 }
@@ -966,43 +986,24 @@ func renderWrightJobStart(b *strings.Builder, j *WrightJobView) {
 // renderWrightCall writes the call: the offer imperative when the owner is
 // here, else the walk steer. The ask rides every arm (LLM-984): before the
 // offer imperative when he is with the owner, after the walk steer when he is
-// not, so he arrives with his rate in mind.
-func renderWrightCall(b *strings.Builder, c *WrightCallView) {
+// not, so he arrives with his rate in mind. alsoHere (LLM-1255) are the other
+// owners in his huddle with work due; each gets its own line and ask before the
+// one offer imperative, so whichever owner asks, his page names her work.
+func renderWrightCall(b *strings.Builder, c *WrightCallView, alsoHere []*WrightCallView) {
 	owner := sanitizeInline(c.OwnerName)
 	business := sanitizeInline(c.Business)
-	place := sim.WithDefiniteArticle(business)
-	var due []string
-	if s := c.Equipment; s != nil {
-		urgency := "due for your attention"
-		if s.Overdue {
-			urgency = "long past due — they'll be feeling it in every batch"
-		}
-		due = append(due, fmt.Sprintf("the %s at %s are %s", sanitizeInline(s.Gear), place, urgency))
-	}
-	if c.Repair != nil {
-		due = append(due, fmt.Sprintf("%s itself is worn and wants mending", place))
-	}
-	what := strings.Join(due, ", and ")
-	// With both services due, each ask names its own work.
-	both := c.Equipment != nil && c.Repair != nil
-	var asks []string
-	if both {
-		if a := wrightAskClause(c.Equipment, "for the equipment"); a != "" {
-			asks = append(asks, a)
-		}
-		if a := wrightAskClause(c.Repair, "for the mending"); a != "" {
-			asks = append(asks, a)
-		}
-	} else if a := wrightAskClause(c.Equipment, ""); a != "" {
-		asks = append(asks, a)
-	} else if a := wrightAskClause(c.Repair, ""); a != "" {
-		asks = append(asks, a)
-	}
-	ask := strings.Join(asks, " ")
+	what, ask := wrightCallDue(c)
 	if c.CoPresent {
 		fmt.Fprintf(b, "You're with %s now, and %s. ", owner, what)
 		if ask != "" {
 			b.WriteString(ask + " ")
+		}
+		for _, o := range alsoHere {
+			oWhat, oAsk := wrightCallDue(o)
+			fmt.Fprintf(b, "%s is here too, and %s. ", sanitizeInline(o.OwnerName), oWhat)
+			if oAsk != "" {
+				b.WriteString(oAsk + " ")
+			}
 		}
 		b.WriteString("Offer your work — tell them your rate (speak). They pay now, all of it or part down with the rest when the work is done, and you come and do it after.\n")
 		return
@@ -1018,4 +1019,39 @@ func renderWrightCall(b *strings.Builder, c *WrightCallView) {
 		b.WriteString(" " + ask)
 	}
 	b.WriteString("\n")
+}
+
+// wrightCallDue is one call's due phrase ("the Inn itself is worn and wants
+// mending") and its ask sentence ("" when the ask is silent).
+func wrightCallDue(c *WrightCallView) (what, ask string) {
+	place := sim.WithDefiniteArticle(sanitizeInline(c.Business))
+	var due []string
+	if s := c.Equipment; s != nil {
+		urgency := "due for your attention"
+		if s.Overdue {
+			urgency = "long past due — they'll be feeling it in every batch"
+		}
+		due = append(due, fmt.Sprintf("the %s at %s are %s", sanitizeInline(s.Gear), place, urgency))
+	}
+	if c.Repair != nil {
+		due = append(due, fmt.Sprintf("%s itself is worn and wants mending", place))
+	}
+	what = strings.Join(due, ", and ")
+	// With both services due, each ask names its own work.
+	both := c.Equipment != nil && c.Repair != nil
+	var asks []string
+	if both {
+		if a := wrightAskClause(c.Equipment, "for the equipment"); a != "" {
+			asks = append(asks, a)
+		}
+		if a := wrightAskClause(c.Repair, "for the mending"); a != "" {
+			asks = append(asks, a)
+		}
+	} else if a := wrightAskClause(c.Equipment, ""); a != "" {
+		asks = append(asks, a)
+	} else if a := wrightAskClause(c.Repair, ""); a != "" {
+		asks = append(asks, a)
+	}
+	ask = strings.Join(asks, " ")
+	return what, ask
 }

@@ -10,8 +10,8 @@ extends RefCounted
 ## sill.
 
 ## The inside, then the front at each step of the door's swing
-## (tools/tree-art/outhouse.py).
-const ART := preload("res://assets/trees/outhouse-door.png")
+## (tools/structure-art/outhouse.py).
+const ART := preload("res://assets/structures/outhouse-door.png")
 const FRAME := Vector2(80, 136)
 const STEPS := 3
 ## Where a frame lies from the house's picture.

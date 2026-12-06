@@ -69,7 +69,7 @@ func _done() -> void:
 ## A stall in `state` and a villager at `at`, inside it or not.
 func _set_up(state: String, at: Vector2, inside: bool, kind := "wood", condition := "") -> void:
     var catalog: Node = root.get_node("Catalog")
-    var sheet: String = "res://assets/trees/stall-%s.png" % kind
+    var sheet: String = "res://assets/structures/stall-%s.png" % kind
     catalog.sheet_cache[sheet] = load(sheet)
     var states := []
     for s in [["open", "occupied"], ["closed", "unoccupied"], ["open-back", "back_layer"], ["closed-back", "back_layer"]]:

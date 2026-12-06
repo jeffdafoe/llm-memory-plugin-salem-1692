@@ -1,6 +1,6 @@
 extends Sprite2D
 ## A smithy stall's forge fire on the map, moving (LLM-1247): the forge's mouth in
-## FRAMES pictures (tools/tree-art/stalls.py FIRE_BOX), drawn over the stall's open
+## FRAMES pictures (tools/structure-art/stalls.py FIRE_BOX), drawn over the stall's open
 ## inside picture, a new one at uneven steps and in no set order, never the same
 ## one twice running. Looks only: nothing in the engine reads it.
 ##
@@ -10,9 +10,9 @@ extends Sprite2D
 ## The frames, by the sheet of the stall they go over: the inside is the same
 ## there in every condition of wear, so one row serves every row of the sheet.
 const ART := {
-    "res://assets/trees/stall-wood-smithy.png": preload("res://assets/trees/stall-fire-wood-smithy.png"),
-    "res://assets/trees/stall-tiled-smithy.png": preload("res://assets/trees/stall-fire-tiled-smithy.png"),
-    "res://assets/trees/stall-fancy-smithy.png": preload("res://assets/trees/stall-fire-fancy-smithy.png"),
+    "res://assets/structures/stall-wood-smithy.png": preload("res://assets/structures/stall-fire-wood-smithy.png"),
+    "res://assets/structures/stall-tiled-smithy.png": preload("res://assets/structures/stall-fire-tiled-smithy.png"),
+    "res://assets/structures/stall-fancy-smithy.png": preload("res://assets/structures/stall-fire-fancy-smithy.png"),
 }
 const FRAMES := 6
 ## Where the frames lie, world px from the stall's anchor (the frame's (64, 200)):

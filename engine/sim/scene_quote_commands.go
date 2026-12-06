@@ -314,6 +314,17 @@ func SceneQuoteCreate(
 						seller.Inventory[ln.ItemKind], ln.ItemKind, reserved, needed,
 					)
 				}
+				// LLM-1255: enough held past the buyers' orders, but not past
+				// what he keeps for his own use (sellerSpareStock). A good he
+				// makes to order goes on the forge, as when he is short;
+				// anything else is refused.
+				if spare, reason := sellerSpareStock(w, seller, ln.ItemKind); spare < needed {
+					if commission {
+						makeToOrder = true
+						continue
+					}
+					return nil, quoteKeptForUseError(ln.ItemKind, seller.Inventory[ln.ItemKind], spare, reason)
+				}
 			}
 
 			// Gate 5: TargetBuyer resolution. Empty stays empty
@@ -1005,4 +1016,48 @@ func quoteLinesEqual(a, b []QuoteLine) bool {
 		}
 	}
 	return len(counts) == 0
+}
+
+// sellerSpareStock is how many units of kind the seller can sell: what he holds
+// less the units owed on Ready orders AND the units he keeps for his own use —
+// makings, the garment on his back, a farm's upkeep shovels (SpokenFor,
+// keptForUse). His carry line calls those "not for trade", and barter and labor
+// pay already refuse them (spokenForShortfall). LLM-1255: the sell door did
+// not, and the wright sold his job nails as "the mending of the Inn". Quote
+// create, the quote take and the reconcile all read this, so the three agree.
+// reason names why units are held back, for the refusal text.
+func sellerSpareStock(w *World, seller *Actor, kind ItemKind) (spare int, reason SpokenForReason) {
+	if seller == nil {
+		return 0, SpokenForNone
+	}
+	spokenFor := SpokenFor(w.ItemKinds, w.Recipes, LiveBarterHolder(w, seller))
+	return SpareQty(seller.Inventory, spokenFor, kind), spokenFor[kind].Reason
+}
+
+// keptForUseWhy is the carry line's words for a reason units are held back
+// (perception.spokenForAnnotation), so the refusal and the prompt agree.
+func keptForUseWhy(reason SpokenForReason) string {
+	switch reason {
+	case SpokenForGarment:
+		return "your own clothes"
+	case SpokenForUpkeep:
+		return "for the farm's upkeep"
+	}
+	return "kept to work with"
+}
+
+// quoteKeptForUseError is the sell refusal for goods the seller keeps for his
+// own use (LLM-1255), naming how many he can spare when some are.
+func quoteKeptForUseError(kind ItemKind, held, spare int, reason SpokenForReason) error {
+	why := keptForUseWhy(reason)
+	if spare <= 0 {
+		return fmt.Errorf(
+			"the %d %s you carry are %s — not for trade, so you cannot offer them.",
+			held, kind, why,
+		)
+	}
+	return fmt.Errorf(
+		"you can spare only %d %s — the rest you carry are %s, not for trade. Quote %d or fewer.",
+		spare, kind, why, spare,
+	)
 }

@@ -6,7 +6,7 @@ and Well (Roofed), mending a piece at a time, and the pieces of the well's games
     python tools/repair-art/wells.py --check     # the saved PNGs are a fresh paint
 
 Writes client/assets/repair/. The close-ups use the village wells' own painters
-and colours (tools/tree-art/wells.py), drawn larger and seen from lower down, with
+and colours (tools/landscape-art/wells.py), drawn larger and seen from lower down, with
 shorter posts, so a tall well fits the wide panel. The rest of the folder is
 tools/repair-art/build.ps1's.
 
@@ -30,7 +30,7 @@ import sys
 from PIL import Image, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "tree-art"))
+sys.path.insert(0, os.path.join(HERE, "..", "landscape-art"))
 import build as B          # noqa: E402
 import plants as P         # noqa: E402
 import wells as W          # noqa: E402

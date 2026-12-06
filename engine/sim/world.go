@@ -3156,10 +3156,12 @@ func snapshotActor(a *Actor, atTick uint64, degeneracyEnabled bool) *ActorSnapsh
 	var productionItem ItemKind
 	var productionBatchQty int
 	var productionRemainingSeconds int64
+	var productionTotalSeconds int64
 	if pa := a.ProductionActivity; pa != nil {
 		productionItem = pa.Item
 		productionBatchQty = pa.BatchQty
 		productionRemainingSeconds = pa.RemainingSeconds
+		productionTotalSeconds = pa.TotalSeconds
 	}
 	return &ActorSnapshot{
 		AtTick:                     atTick,
@@ -3228,6 +3230,7 @@ func snapshotActor(a *Actor, atTick uint64, degeneracyEnabled bool) *ActorSnapsh
 		ProductionItem:             productionItem,
 		ProductionBatchQty:         productionBatchQty,
 		ProductionRemainingSeconds: productionRemainingSeconds,
+		ProductionTotalSeconds:     productionTotalSeconds,
 		RecentProduce:              append([]ProduceEvent(nil), a.RecentProduce...),
 		TickInFlight:               a.TickInFlight,
 		TickAttemptID:              a.TickAttemptID,
