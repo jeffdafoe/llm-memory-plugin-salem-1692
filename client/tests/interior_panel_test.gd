@@ -4161,6 +4161,16 @@ func _test_room_work_rhythm() -> void:
     _panel.refresh()
     _check("the corner kept", _panel._holder("hand").position, sweep_home + _panel.CHORE_ROAM_SWEEP)
 
+    # A step's way keeps off blocked squares, a corner clipped between two
+    # points on it too: (0, 5) to (1, 6) on the Inn's plan passes the corner
+    # of the wall square (1, 5).
+    var walker := Node2D.new()
+    walker.position = Vector2(12.0, 93.5)
+    _check("the wall's corner is not floor", InteriorRooms.walkable(_panel.room, Vector2i(1, 5)), false)
+    _check("a way that clips it is refused", _panel._clear_way(walker, Vector2(72, 94), Vector2(20.0, 97.5)), false)
+    _check("a way down the open side is not", _panel._clear_way(walker, Vector2(72, 94), Vector2(12.0, 100.0)), true)
+    walker.free()
+
     var hand: Node2D = _panel._holder("hand")
     _world.apply_npc_room_square_change({"id": "hand", "structure_id": inn, "square": [6, 4], "path": [[4, 5], [4, 4], [5, 4], [6, 4]], "chore": "pot"})
     _panel.refresh()

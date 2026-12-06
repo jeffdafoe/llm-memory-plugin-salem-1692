@@ -2176,20 +2176,23 @@ func _chore_step(holder: Node2D, spot: Dictionary) -> bool:
     return false
 
 
-## Whether every square on the straight way from `holder` to `to` is floor they
-## may stand on — the keeper's squares too for the keeper — or the work's own
-## square (a chore's spot may sit at the edge of the counter).
+## Whether the straight way from `holder` to `to` keeps to floor they may stand
+## on — the keeper's squares too for the keeper — or the work's own square (a
+## chore's spot may sit at the edge of the counter). A step is short, so every
+## square in the box the way spans is checked: stricter than the squares the
+## line crosses, and no corner of a blocked one is missed.
 func _clear_way(holder: Node2D, home: Vector2, to: Vector2) -> bool:
     var own := InteriorRooms.square_under(home)
     var keeper := holder.has_meta("keeper")
-    var from := holder.position
-    var n := maxi(1, ceili(from.distance_to(to) / 4.0))
-    for i in range(n + 1):
-        var square := InteriorRooms.square_under(from.lerp(to, float(i) / float(n)))
-        if square == own:
-            continue
-        if not (InteriorRooms.keeper_walkable(room, square) if keeper else InteriorRooms.walkable(room, square)):
-            return false
+    var low := InteriorRooms.square_under(holder.position.min(to))
+    var high := InteriorRooms.square_under(holder.position.max(to))
+    for x in range(low.x, high.x + 1):
+        for y in range(low.y, high.y + 1):
+            var square := Vector2i(x, y)
+            if square == own:
+                continue
+            if not (InteriorRooms.keeper_walkable(room, square) if keeper else InteriorRooms.walkable(room, square)):
+                return false
     return true
 
 
