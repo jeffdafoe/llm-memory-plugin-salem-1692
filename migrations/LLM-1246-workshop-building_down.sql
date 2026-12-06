@@ -3,7 +3,9 @@
 -- asset goes; if anything other than the Workshop placement stands in it
 -- (placed in the editor since), this fails rather than leave that placement
 -- without art. So does a Workshop moved or re-pinned since the up, rather
--- than lose that edit. A crate moved since the up stays where it is.
+-- than lose that edit. The crate goes back to its old place on the map only
+-- with the Workshop's revert, and only from where the up put it; a crate
+-- moved since stays where it is.
 --
 -- ENGINE-OWNED data; deploy.sh runs stop -> migrate -> start.
 
@@ -34,8 +36,12 @@ BEGIN
            SET asset_id = old_art, x = 2605.25244140625, y = 502.080535888672, loiter_offset_x = NULL, loiter_offset_y = NULL,
                current_state = 'default'
          WHERE id = shop;
+        -- The crate back to its old place on the map, with the Workshop:
+        -- whenever it is still where the up put it (the up took it from
+        -- there on the live map; a rerun found it there). Moved since, it
+        -- stays where it is.
+        UPDATE village_object SET x = 2701, y = 502 WHERE id = crate AND x = 2768 AND y = 512;
     END IF;
-    UPDATE village_object SET x = 2701, y = 502 WHERE id = crate AND x = 2768 AND y = 512;
 
     DELETE FROM asset_slot WHERE asset_id = shop_art;
     DELETE FROM asset_state_tag t USING asset_state s WHERE s.id = t.state_id AND s.asset_id = shop_art;

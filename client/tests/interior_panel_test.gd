@@ -4776,6 +4776,7 @@ func _test_seats_at_their_stations() -> void:
             if str(st["id"]) in art.get("piece_seats", []):
                 var feet := Vector2(st["at"][0], st["at"][1])
                 var on_piece: bool = art.get("pieces", []).any(func(p): return Rect2(p["x"], p["y"], p["w"], p["h"]).has_point(feet) and int(p["sort_y"]) < int(feet.y))
+                _check("%s: %s is a seat" % [art.get("sheet", ""), st["id"]], str(st.get("pose", "")), "seat")
                 _check("%s: %s sits on a piece of the room" % [art.get("sheet", ""), st["id"]], on_piece, true)
                 continue
             if str(st.get("pose", "")) == "seat" and str(st["facing"]) != "north" and not on_far_bench:

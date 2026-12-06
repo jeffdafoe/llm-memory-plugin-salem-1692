@@ -26,8 +26,9 @@
 --     40 px each side of (-26, -18): one at the window, one at the lantern by
 --     the doors. Default: day-active. The old asset had no lit state.
 --   * Debris slot: in front of the doors, for the storm heap.
--- The Dark Crate that stood at (2701, 502) is under the new lean-to: it moves
--- east, clear of the art, to (2768, 512), only from where it stood.
+-- The Dark Crate that stood at (2701, 502) is under the new lean-to: with the
+-- Workshop there, it moves east, clear of the art, to (2768, 512), only from
+-- where it stood. Without the Workshop the crate is not touched.
 -- The placement converts only from where it stood with no pin; a rerun finds
 -- it on the new art where this put it and changes nothing; anything else
 -- (moved or re-pinned in the editor since) fails the migration rather than be
@@ -136,17 +137,18 @@ BEGIN
                            AND (x, y, loiter_offset_x, loiter_offset_y) IS NOT DISTINCT FROM (2608::double precision, 496::double precision, -3, 2)) THEN
             RAISE EXCEPTION 'LLM-1246: the Workshop stands in the new art but not where this put it';
         END IF;
-    END IF;
-
-    -- The crate under the new lean-to, if this database has it: moved only
-    -- from where it stood, or already where this put it.
-    IF EXISTS (SELECT 1 FROM village_object WHERE id = crate) THEN
-        IF EXISTS (SELECT 1 FROM village_object WHERE id = crate AND x = 2701 AND y = 502) THEN
-            UPDATE village_object SET x = 2768, y = 512 WHERE id = crate;
-        ELSIF NOT EXISTS (SELECT 1 FROM village_object WHERE id = crate AND x = 2768 AND y = 512) THEN
-            RAISE EXCEPTION 'LLM-1246: the crate by the Workshop is neither where it stood nor where this put it';
+        -- The crate under the new lean-to, only with the Workshop there and
+        -- only if this database has it: moved only from where it stood, or
+        -- already where this put it (a rerun).
+        IF EXISTS (SELECT 1 FROM village_object WHERE id = crate) THEN
+            IF EXISTS (SELECT 1 FROM village_object WHERE id = crate AND x = 2701 AND y = 502) THEN
+                UPDATE village_object SET x = 2768, y = 512 WHERE id = crate;
+            ELSIF NOT EXISTS (SELECT 1 FROM village_object WHERE id = crate AND x = 2768 AND y = 512) THEN
+                RAISE EXCEPTION 'LLM-1246: the crate by the Workshop is neither where it stood nor where this put it';
+            END IF;
         END IF;
     END IF;
+
 
     -- Checks.
     SELECT count(*) INTO bad FROM asset a
@@ -184,7 +186,8 @@ BEGIN
                 AND (asset_id, x, y, loiter_offset_x, loiter_offset_y) IS DISTINCT FROM (shop_art, 2608::double precision, 496::double precision, -3, 2)) THEN
         RAISE EXCEPTION 'LLM-1246: the Workshop placement did not move to the new art';
     END IF;
-    IF EXISTS (SELECT 1 FROM village_object WHERE id = crate AND (x, y) IS DISTINCT FROM (2768::double precision, 512::double precision)) THEN
+    IF EXISTS (SELECT 1 FROM village_object WHERE id = shop)
+       AND EXISTS (SELECT 1 FROM village_object WHERE id = crate AND (x, y) IS DISTINCT FROM (2768::double precision, 512::double precision)) THEN
         RAISE EXCEPTION 'LLM-1246: the crate did not move clear of the Workshop';
     END IF;
 END $$;

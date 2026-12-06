@@ -13,7 +13,8 @@ extends SceneTree
 ##     that ends there throws the doors open, in the lit look at night;
 ##   - the doors stand open the whole time the Workshop's keeper (a villager
 ##     whose work_structure_id is it) is inside, and shut once he has gone; a
-##     customer inside alone does not hold them.
+##     customer inside alone does not hold them; a keeper already inside when
+##     the world's snapshot is drawn (no one passing the door) opens them.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/workshop_building_test.gd
@@ -23,6 +24,7 @@ const TESTS := [
     "_test_box_lines_up_with_the_picture",
     "_test_walk_in_opens_them",
     "_test_open_while_the_keeper_is_in",
+    "_test_open_for_a_keeper_in_the_snapshot",
 ]
 
 ## Loaded when the run starts: the script uses the Catalog autoload, which a
@@ -205,5 +207,38 @@ func _test_open_while_the_keeper_is_in() -> void:
     _check("the keeper gone: shut", _ticks(world, shop, 5.0)["now"], false)
     world.placed_npcs.erase("c")
     customer.free()
+    _free(world)
+    _done()
+
+
+const NPC_SHEET := "/tilesets/test/villager.png"
+
+
+## A one-sheet sprite in the render subset, its sheet seeded so it builds.
+func _sprite() -> Dictionary:
+    var anims := []
+    var row := 0
+    for d in ["south", "east", "north", "west"]:
+        anims.append({"direction": d, "animation": "idle", "row_index": row, "frame_count": 1})
+        row += 1
+    return {"id": "p", "sheet": NPC_SHEET, "frame_width": 32, "frame_height": 32, "render_scale": 2.0, "animations": anims}
+
+
+## Lewis is in his shop when the world is first drawn: the snapshot's row goes
+## through VillageApi.normalize_agent and world._render_npc as on login, no
+## inside change and no passed() follow, and the doors open and stay open.
+func _test_open_for_a_keeper_in_the_snapshot() -> void:
+    var parts := _setup("default")
+    var world = parts[0]
+    var shop: Node2D = parts[1]
+    world._npc_sheets = {NPC_SHEET: ImageTexture.create_from_image(Image.create(128, 128, false, Image.FORMAT_RGBA8))}
+    var api: Node = root.get_node("VillageApi")
+    var row := {"id": "lewis", "display_name": "Lewis Walker", "kind": "npc_stateful", "state": "idle", "x": 80, "y": 16,
+        "facing": "south", "inside_structure_id": "shop", "work_structure_id": "shop", "sprite": _sprite()}
+    world._render_npc(api.normalize_agent(JSON.parse_string(JSON.stringify(row))))
+    _check("Lewis is placed from the snapshot", world.placed_npcs.has("lewis"), true)
+    var held := _ticks(world, shop, 30.0)
+    _check("Lewis in from the start: the doors open", held["now"], true)
+    _check("Lewis in from the start: wide open", world.building_doors.swing_of("shop"), 1.0)
     _free(world)
     _done()

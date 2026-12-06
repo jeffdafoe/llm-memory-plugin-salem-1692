@@ -114,12 +114,51 @@ func TestWorkshopBuildingMigration_Integration(t *testing.T) {
 		t.Fatalf("down left the Workshop asset")
 	}
 
-	// The live world before LLM-1246: the Workshop in the Red House (Small),
-	// with no pin, and the crate where the lean-to now goes.
+	// A database with the crate but no Workshop: neither the up nor the down
+	// touches the crate, wherever it stands.
 	exec(`INSERT INTO asset (id, name, category) VALUES ($1, 'Red House (Small)', 'structure')`, oldArt)
+	crateAt := func() [2]float64 {
+		t.Helper()
+		var p [2]float64
+		if err := f.Pool.QueryRow(ctx, `SELECT x, y FROM village_object WHERE id = $1`, crate).Scan(&p[0], &p[1]); err != nil {
+			t.Fatalf("read the crate: %v", err)
+		}
+		return p
+	}
+	for _, at := range [][2]float64{{2701, 502}, {2768, 512}, {2650, 540}} {
+		exec(`INSERT INTO village_object (id, x, y, asset_id) VALUES ($1, $2, $3, $4)`, crate, at[0], at[1], oldArt)
+		run(up, "up with only the crate")
+		if got := crateAt(); got != at {
+			t.Errorf("no Workshop, crate at %v: the up moved it to %v", at, got)
+		}
+		run(down, "down with only the crate")
+		if got := crateAt(); got != at {
+			t.Errorf("no Workshop, crate at %v: the down moved it to %v", at, got)
+		}
+		exec(`DELETE FROM village_object WHERE id = $1`, crate)
+	}
+
+	// The Workshop with the crate already standing where the up puts it: the
+	// up leaves the crate there, and the down, by its stated contract, puts
+	// it at its old place on the map with the Workshop's revert.
 	exec(`INSERT INTO village_object (id, x, y, asset_id, current_state, tags)
 	      VALUES ($1, $2, $3, $4, 'default', '{business,wright}')`, shop, oldX, oldY, oldArt)
-	exec(`INSERT INTO village_object (id, x, y, asset_id) VALUES ($1, 2701, 502, $2)`, crate, oldArt)
+	exec(`INSERT INTO village_object (id, x, y, asset_id) VALUES ($1, 2768, 512, $2)`, crate, oldArt)
+	run(up, "up with the crate already moved")
+	if got := crateAt(); got != [2]float64{2768, 512} {
+		t.Errorf("crate already where the up puts it: the up moved it to %v", got)
+	}
+	run(down, "down after the crate was already moved")
+	if got := crateAt(); got != [2]float64{2701, 502} {
+		t.Errorf("the down left the crate at %v, want its old place (2701, 502)", got)
+	}
+
+	// The live world before LLM-1246, as the down just left it: the Workshop
+	// in the Red House (Small), with no pin, and the crate where the lean-to
+	// now goes.
+	if got := read1(); got != (placed{asset: oldArt, x: oldX, y: oldY, lx: -99, ly: -99, state: "default", crateX: 2701, crateY: 502}) {
+		t.Fatalf("the world before LLM-1246: %+v", got)
+	}
 
 	// Moved, or pinned, since the art was measured against the village: the
 	// up refuses and changes nothing.
