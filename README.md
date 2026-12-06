@@ -32,8 +32,14 @@ It is a plugin for [llm-memory](https://github.com/jeffdafoe/llm-memory-api), wh
 | `infrastructure/` | Ansible roles for the server |
 | `tools/` | Art pipeline scripts |
 
+## Free art
+
+All the art made by the pipeline scripts in `tools/` is free to use in anything: commercial or not, changed or not, with no credit needed. That includes the full character system (bodies, poses and clothing), the animals, the buildings and interiors, and the landscape: terrain, trees, crops and props. It is dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). See [`client/assets/LICENSE-ART`](client/assets/LICENSE-ART) for the folders it covers. The scripts themselves are code, under the MIT License with the rest of the repository.
+
+Fonts and sounds are not covered. They come from other authors and carry their own licenses.
+
 ## Credits
 
 Heavily inspired by [Brunnfeld Agentic World](https://github.com/Dominien/brunnfeld-agentic-world).
 
-Released under the [MIT License](LICENSE).
+The code is released under the [MIT License](LICENSE). The art is CC0, as above.
