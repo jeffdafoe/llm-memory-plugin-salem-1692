@@ -116,7 +116,7 @@ func TestValidateFarmerOutfit_Rejects(t *testing.T) {
 
 // TestPlayerWardrobe_Consistent: every item names a known category, only
 // slots that offer colours and fixed ramps apart from them; every offered
-// colour indexes a real ramp (the client's FarmerPalettes family sizes); every
+// colour indexes a real ramp (the client's DyePalettes family sizes); every
 // sheet is a rig layer under SalemSheetRoot with the order of that layer; the
 // items that share a sheet share its category; and no two items draw the
 // same sheets.

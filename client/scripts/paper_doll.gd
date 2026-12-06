@@ -1,4 +1,4 @@
-class_name FarmerDoll
+class_name PaperDoll
 extends AnimatedSprite2D
 ## A layered villager (LLM-691, LLM-966), dressed at render time from its
 ## sprite's layer list. Each layer is one AnimatedSprite2D over a shared sheet,
@@ -17,11 +17,11 @@ extends AnimatedSprite2D
 ## Sprite payload shape (engine npc_sprite.rig / npc_sprite.layers):
 ##   rig: "salem_base"
 ##   layers: [{sheet, ramps: {slot: index}, behind?}, ...] body first, then
-##     bottom to top. A slot names a FarmerPalettes.BASE ramp the sheet is
+##     bottom to top. A slot names a DyePalettes.BASE ramp the sheet is
 ##     drawn in; the index picks the replacement from that slot's family.
 ##     behind = draw under the body (the back half of a cloak).
 
-const SWAP_SHADER := preload("res://scripts/farmer_palette_swap.gdshader")
+const SWAP_SHADER := preload("res://scripts/palette_swap.gdshader")
 const MAX_SWAPS := 12
 
 ## Where the feet sit in the cell, as a fraction of it.
@@ -271,13 +271,13 @@ static func _swap_material(ramps, fade: float = 0.0) -> ShaderMaterial:
     var to: Array = []
     if ramps is Dictionary:
         for slot in ramps:
-            if not FarmerPalettes.BASE.has(slot):
+            if not DyePalettes.BASE.has(slot):
                 continue
-            var family: Array = FarmerPalettes.RAMPS.get(FarmerPalettes.FAMILY.get(slot, ""), [])
+            var family: Array = DyePalettes.RAMPS.get(DyePalettes.FAMILY.get(slot, ""), [])
             var index := int(ramps[slot])
             if index < 0 or index >= family.size():
                 continue
-            var src: Array = FarmerPalettes.BASE[slot]
+            var src: Array = DyePalettes.BASE[slot]
             var dst: Array = _faded(family[index], fade)
             for c in min(src.size(), dst.size()):
                 if from.size() < MAX_SWAPS:
@@ -297,7 +297,7 @@ static func _swap_material(ramps, fade: float = 0.0) -> ShaderMaterial:
 ## How light a garment's dye is, 0 to 1, its outline apart.
 static func _lightness(ramps: Dictionary) -> float:
     for slot in ramps:
-        var family: Array = FarmerPalettes.RAMPS.get(FarmerPalettes.FAMILY.get(slot, ""), [])
+        var family: Array = DyePalettes.RAMPS.get(DyePalettes.FAMILY.get(slot, ""), [])
         var index := int(ramps[slot])
         if index >= 0 and index < family.size():
             return _cloth_mean(family[index])

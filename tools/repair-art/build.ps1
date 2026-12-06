@@ -1,7 +1,7 @@
 # Builds the repair panel's close-up art (LLM-696): the picture of each damaged
 # site but the wells (wells.py), broken and mended, and the pieces of the
 # mini-games. Every pixel
-# is drawn here — no pack art is copied — in the Mana Seed packs' colours, at
+# is drawn here, in this script's own colours, at
 # one stage pixel per art pixel (repair_stage.gd draws them at that scale).
 #
 #   pwsh tools/repair-art/build.ps1            # writes client/assets/repair/*.png
@@ -21,11 +21,11 @@ function C([string]$hex, [int]$a = 255) {
 }
 
 # Wood: the ranch fence's four colours plus one lighter tone.
-$OUT = C '2A2222'; $DARK = C '44392E'; $MID = C '774827'; $HI = C 'A07030'; $HI2 = C 'C8934A'
-# The Mana Seed tool ramps: warm iron, and tool-handle wood.
-$I0 = C '332C28'; $I1 = C '54504E'; $I2 = C '82807D'; $I3 = C 'B7B5AF'; $I4 = C 'FFFFFF'
-$W0 = C '461F0E'; $W1 = C '7C3E1D'; $W2 = C '9B704B'
-$PANEL = C '2E2016'
+$OUT = C '2A2223'; $DARK = C '44392F'; $MID = C '774828'; $HI = C 'A07031'; $HI2 = C 'C8934B'
+# Tool ramps: warm iron, and tool-handle wood.
+$I0 = C '332C29'; $I1 = C '54504F'; $I2 = C '82807E'; $I3 = C 'B7B5B0'; $I4 = C 'FFFFFF'
+$W0 = C '461F0F'; $W1 = C '7C3E1E'; $W2 = C '9B704C'
+$PANEL = C '2E2017'
 $CLEAR = [System.Drawing.Color]::FromArgb(0, 0, 0, 0)
 
 $script:bmp = $null
@@ -71,7 +71,7 @@ function SeedAt([int[]]$v) {
 # Grass along the foot of a picture, with a soft shade at its top edge.
 function Ground([int]$x, [int]$y, [int]$w, [int]$h) {
     GrassFill $x $y $w $h ($x * 7 + $y)
-    Rect $x $y $w 1 (C '000000' 60)
+    Rect $x $y $w 1 (C '000001' 60)
 }
 
 # A ground strip: dirt for a street front, else grass.
@@ -86,18 +86,18 @@ function RoadGround([int]$ax, [int]$ay, [int]$aw, [int]$ah, [int]$roadX, [int]$r
     for ($y = $ay; $y -lt $ay + $ah; $y++) {
         $l = @(0, 1, 2, 1, 0, 2, 3, 1)[($y * 7) % 8]
         $r = @(1, 0, 2, 3, 1, 0, 1, 2)[($y * 5) % 8]
-        for ($i = 0; $i -lt $l; $i++) { Px ($roadX + $i) $y (C '6E8E3A') }
-        Px ($roadX + $l) $y (C '4D4A2C')
-        for ($i = 0; $i -lt $r; $i++) { Px ($roadX + $roadW - 1 - $i) $y (C '6E8E3A') }
-        Px ($roadX + $roadW - 1 - $r) $y (C '4D4A2C')
+        for ($i = 0; $i -lt $l; $i++) { Px ($roadX + $i) $y (C '6E8E3B') }
+        Px ($roadX + $l) $y (C '4D4A2D')
+        for ($i = 0; $i -lt $r; $i++) { Px ($roadX + $roadW - 1 - $i) $y (C '6E8E3B') }
+        Px ($roadX + $roadW - 1 - $r) $y (C '4D4A2D')
     }
 }
 
 
 # --- original ground fills (no pack pixels): grass tufts and dirt -------------
 
-$GR0 = C '426848'; $GR1 = C '647645'; $GR2 = C '939250'; $GR3 = C 'A8AB5C'
-$DT0 = C '423734'; $DT1 = C '5B4B41'; $DT2 = C '7A6251'; $DT3 = C '897762'; $DT4 = C 'A38762'; $DT5 = C 'B2A381'
+$GR0 = C '426849'; $GR1 = C '647646'; $GR2 = C '939251'; $GR3 = C 'A8AB5D'
+$DT0 = C '423735'; $DT1 = C '5B4B42'; $DT2 = C '7A6252'; $DT3 = C '897763'; $DT4 = C 'A38763'; $DT5 = C 'B2A382'
 
 # Tuft stamps: 1 = blade, 2 = lit tip, 3 = shadow at the root.
 $TUFTS = @(
@@ -233,7 +233,7 @@ function NailHead([int]$x, [int]$y) {
 # are up (low-set, mid-set) and nailed (low-nails, mid-nails).
 function CloseupFence([int]$ax, [int]$ay, [int]$aw, [int]$ah, $f) {
     # Backdrop: a dim sky wash, then ground.
-    Rect $ax $ay $aw $ah (C '1E2A22')
+    Rect $ax $ay $aw $ah (C '1E2A23')
     $groundH = 12
     $foot = $ay + $ah - $groundH + 3
     Ground $ax ($ay + $ah - $groundH) $aw $groundH
@@ -241,7 +241,7 @@ function CloseupFence([int]$ax, [int]$ay, [int]$aw, [int]$ah, $f) {
     $posts = @(($ax + 10), ($ax + 83), ($ax + 156))
     $rails = @(($top + 9), ($top + 22), ($top + 35))
     # Shadows on the grass.
-    foreach ($p in $posts) { Rect ($p - 2) ($foot - 1) 14 2 (C '000000' 70) }
+    foreach ($p in $posts) { Rect ($p - 2) ($foot - 1) 14 2 (C '000001' 70) }
     # Left bay: whole.
     foreach ($ry in $rails) { Rail ($posts[0] + 10) $ry ($posts[1] - 1) $ry }
     Rail ($posts[1] + 10) $rails[0] ($posts[2] - 1) $rails[0]
@@ -368,21 +368,21 @@ function Nail([int]$x, [int]$boardY, [int]$h) {
     Rect ($x - 3) ($boardY - $h - 2) 7 1 $I2
     Rect ($x - 3) ($boardY - $h - 1) 7 1 $I1
     Px ($x - 3) ($boardY - $h - 3) $I0; Px ($x + 3) ($boardY - $h - 3) $I0
-    Rect ($x - 2) $boardY 5 1 (C '000000' 90)
+    Rect ($x - 2) $boardY 5 1 (C '000001' 90)
 }
 
 function NailDriven([int]$x, [int]$boardY) {
     Rect ($x - 3) $boardY 7 2 $I2
     Rect ($x - 2) $boardY 5 1 $I3
-    Rect ($x - 3) ($boardY + 2) 7 1 (C '000000' 80)
+    Rect ($x - 3) ($boardY + 2) 7 1 (C '000001' 80)
 }
 
 
 # Bark ramp, from the fallen chestnut.
-$B0 = C '292129'; $B1 = C '442B28'; $B2 = C '67453E'; $B3 = C '80594F'; $B4 = C '937267'; $B5 = C 'AF9485'
+$B0 = C '29212A'; $B1 = C '442B29'; $B2 = C '67453F'; $B3 = C '805950'; $B4 = C '937268'; $B5 = C 'AF9486'
 # Cut wood (end grain).
-$E0 = C 'A07030'; $E1 = C 'C8934A'; $E2 = C 'E0B878'; $E3 = C 'F0D29A'
-$G0 = C '7E5E26'; $G1 = C 'C0A040'; $G2 = C 'F0E060'
+$E0 = C 'A07031'; $E1 = C 'C8934B'; $E2 = C 'E0B879'; $E3 = C 'F0D29B'
+$G0 = C '7E5E27'; $G1 = C 'C0A041'; $G2 = C 'F0E061'
 
 # Ground: grass verges either side of a dirt road running top to bottom.
 function LogBody([int]$x0, [int]$x1, [int]$y, [int]$h) {
@@ -411,7 +411,7 @@ function LogBody([int]$x0, [int]$x1, [int]$y, [int]$h) {
         }
     }
     # Shadow on the ground.
-    Rect ($x0 + 2) ($y + $h) ($x1 - $x0 - 2) 2 (C '000000' 80)
+    Rect ($x0 + 2) ($y + $h) ($x1 - $x0 - 2) 2 (C '000001' 80)
 }
 
 # A sawn face: an upright ellipse of end grain with rings, bark round it.
@@ -485,7 +485,7 @@ function Stump([int]$x, [int]$y) {
         for ($r = 1; $r -le $teeth[$c]; $r++) { Px ($x + $c) ($y - $r) $(if ($r -eq $teeth[$c]) { $B0 } elseif ($c -gt 1 -and $c -lt 14) { $E2 } else { $B3 }) }
     }
     Rect ($x + 1) $y 14 2 $E1
-    Rect ($x - 2) ($y + 13) 20 2 (C '000000' 80)
+    Rect ($x - 2) ($y + 13) 20 2 (C '000001' 80)
 }
 
 function RoadCloseup([int]$ax, [int]$ay, [int]$aw, [int]$ah, [int]$cutTo, [bool]$cleared) {
@@ -602,11 +602,11 @@ function SawBladeBent([int]$x, [int]$y, [int]$len, [int]$amp) {
 }
 
 # Plaster, shingle and stone ramps for a half-timbered shop front.
-$PL0 = C 'A08C65'; $PL1 = C 'C9B48C'; $PL2 = C 'E3D3AE'; $PL3 = C 'F0E4C6'
-$SH0 = C '3A3046'; $SH1 = C '5A4E6B'; $SH2 = C '7E7090'; $SH3 = C 'A497B4'
-$S0 = C '2A2222'; $S1 = C '43382E'; $S2 = C '606050'; $S3 = C '787868'; $S4 = C 'A1A181'
-$E1 = C 'C8934A'; $E2 = C 'E0B878'
-$STRAW0 = C 'A78548'; $STRAW1 = C 'D9BE6E'
+$PL0 = C 'A08C66'; $PL1 = C 'C9B48D'; $PL2 = C 'E3D3AF'; $PL3 = C 'F0E4C7'
+$SH0 = C '3A3047'; $SH1 = C '5A4E6C'; $SH2 = C '7E7091'; $SH3 = C 'A497B5'
+$S0 = C '2A2223'; $S1 = C '43382F'; $S2 = C '606051'; $S3 = C '787869'; $S4 = C 'A1A182'
+$E1 = C 'C8934B'; $E2 = C 'E0B879'
+$STRAW0 = C 'A78549'; $STRAW1 = C 'D9BE6F'
 function Timber([int]$x, [int]$y, [int]$w, [int]$h) {
     SeedAt @($x, $y, $w, $h, 4)
     Rect $x $y $w $h $DARK
@@ -680,9 +680,9 @@ function Shutter([int]$x, [int]$y, [int]$w, [int]$h, [double]$tilt) {
 # hinge, askew) or 'none'.
 function Window([int]$x, [int]$y, [int]$w, [int]$h, [string]$right = 'hung') {
     Rect ($x - 1) ($y - 1) ($w + 2) ($h + 2) $OUT
-    Rect $x $y $w $h (C '1C1A22')
+    Rect $x $y $w $h (C '1C1A23')
     Rect ($x + [int]($w / 2)) $y 1 $h $DARK; Rect $x ($y + [int]($h / 2)) $w 1 $DARK
-    Rect ($x + 1) ($y + 1) 3 2 (C '4A5868'); Rect ($x + [int]($w / 2) + 2) ($y + 1) 3 2 (C '4A5868')
+    Rect ($x + 1) ($y + 1) 3 2 (C '4A5869'); Rect ($x + [int]($w / 2) + 2) ($y + 1) 3 2 (C '4A5869')
     Timber ($x - 3) ($y + $h + 1) ($w + 6) 4
     Shutter ($x - 12) $y 11 $h 0
     if ($right -eq 'hanging') {
@@ -746,7 +746,7 @@ function Board([int]$x0, [int]$y0, [int]$x1, [int]$y1, [int]$h) {
 # foot (board2, board3, board4), slipped shingles between them (shingles-a1,
 # shingles-a2, shingles-b), and its shadow and splinters (heap-dust).
 function Heap([int]$x, [int]$y, $f) {
-    if ($f.ContainsKey('heap-dust')) { Rect ($x - 8) ($y + 16) 84 3 (C '000000' 80) }
+    if ($f.ContainsKey('heap-dust')) { Rect ($x - 8) ($y + 16) 84 3 (C '000001' 80) }
     if ($f.ContainsKey('board1')) { Board ($x + 8) ($y + 14) ($x + 26) ($y - 22) 6 }
     if ($f.ContainsKey('board2')) { Board ($x - 6) ($y + 12) ($x + 46) ($y - 4) 7 }
     if ($f.ContainsKey('shingles-a1')) { Shingle ($x + 2) ($y + 4); Shingle ($x + 10) ($y + 9) }
@@ -803,14 +803,14 @@ function CrateBox([int]$x, [int]$y, [int]$w, [int]$h, [int]$topH) {
     Rect $x ($y + $topH + $h - 1) $w 1 $OUT
     # Nails in the battens.
     foreach ($bx in @(($x + 2), ($x + $w - 4))) { foreach ($ny in @(($y + $topH + 3), ($y + $topH + $h - 6))) { NailHead $bx $ny } }
-    Rect ($x + 2) ($y + $topH + $h) ($w - 2) 3 (C '000000' 80)
+    Rect ($x + 2) ($y + $topH + $h) ($w - 2) 3 (C '000001' 80)
 }
 
 function CrateTop([int]$x, [int]$y, [int]$w, [int]$h) {
     SeedAt @($x, $y, $w, $h, 8)
     # The open top: dark inside, straw packing.
     Rect $x $y $w $h $OUT
-    Rect ($x + 2) ($y + 1) ($w - 4) ($h - 1) (C '1C1610')
+    Rect ($x + 2) ($y + 1) ($w - 4) ($h - 1) (C '1C1611')
     for ($i = 0; $i -lt 40; $i++) {
         $sx = $x + 3 + $rng.Next(0, $w - 8); $sy = $y + 2 + $rng.Next(0, $h - 3)
         Rect $sx $sy ($rng.Next(2, 5)) 1 $(if ($rng.Next(0, 2) -eq 0) { $STRAW0 } else { $STRAW1 })
@@ -836,7 +836,7 @@ function Lid([int]$x, [int]$y, [int]$w, [int]$h, [double]$tilt) {
 # nailed down each side (nails-left, nails-right). The open top's straw is
 # always drawn — the lid covers it.
 function CrateCloseup([int]$ax, [int]$ay, [int]$aw, [int]$ah, $f) {
-    Rect $ax $ay $aw $ah (C '1E2A22')
+    Rect $ax $ay $aw $ah (C '1E2A23')
     Strip $ax ($ay + $ah - 26) $aw 26 'grass'
     $w = 70; $h = 42; $topH = 12
     $x = $ax + [int](($aw - $w) / 2); $y = $ay + $ah - 18 - $h - $topH
@@ -949,9 +949,9 @@ function StagedSite([string]$key, [int]$w, [int]$h, [scriptblock]$draw, [string[
 }
 
 
-$S0 = C '2A2222'; $S1 = C '43382E'; $S2 = C '606050'; $S3 = C '787868'; $S4 = C 'A1A181'
-$PAINT = C 'CFD0A0'
-$G0 = C '7E5E26'; $G1 = C 'C0A040'; $G2 = C 'F0E060'
+$S0 = C '2A2223'; $S1 = C '43382F'; $S2 = C '606051'; $S3 = C '787869'; $S4 = C 'A1A182'
+$PAINT = C 'CFD0A1'
+$G0 = C '7E5E27'; $G1 = C 'C0A041'; $G2 = C 'F0E061'
 
 $GLYPHS = @{
     'S' = @('111', '100', '111', '001', '111'); 'A' = @('010', '101', '111', '101', '101')
@@ -1037,7 +1037,7 @@ function Footing([int]$x, [int]$y, [int]$w, [int]$h) {
 $SIGN_PX = 36; $SIGN_PW = 12; $SIGN_HY = 12
 
 function SignBase([int]$ax, [int]$ay, [int]$aw, [int]$ah) {
-    Rect $ax $ay $aw $ah (C '1E2A22')
+    Rect $ax $ay $aw $ah (C '1E2A23')
     Ground $ax ($ay + $ah - 16) $aw 16
     $px = $ax + $SIGN_PX; $pw = $SIGN_PW
     $foot = $ay + $ah - 10

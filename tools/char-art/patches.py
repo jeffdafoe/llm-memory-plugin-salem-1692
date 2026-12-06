@@ -1,6 +1,6 @@
 """Pack what wear does to cloth (LLM-1067): the patches and torn hems of
 target/trades.py, as a sheet the client lays over a garment as it draws it
-(client/scripts/farmer_palette_swap.gdshader, FarmerDoll PATCH_*).
+(client/scripts/palette_swap.gdshader, PaperDoll PATCH_*).
 
     python tools/char-art/patches.py client/assets/characters
 

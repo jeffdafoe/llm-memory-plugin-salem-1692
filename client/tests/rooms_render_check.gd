@@ -45,7 +45,7 @@ func _open(scene: Array) -> void:
         var who: Array = scene[1][i]
         var data := {"id": "s%d" % i, "sheet": rows[who[1]]["layers"][0]["sheet"], "rig": SalemRig.RIG, "frame_width": 128,
             "frame_height": 128, "render_scale": 1.0, "layers": rows[who[1]]["layers"], "animations": []}
-        for path in FarmerDoll.sheet_paths(data):
+        for path in PaperDoll.sheet_paths(data):
             _world._npc_sheets[path] = load(path)
         var id := "p%d" % i
         _person(id, data, scene[0], {"dormant": "sleeping"} if who.size() > 3 else {})

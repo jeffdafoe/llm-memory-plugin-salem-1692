@@ -27,9 +27,9 @@ func _initialize() -> void:
         for j in 4:
             var data := {"rig": "salem_base", "layers": row["layers"], "work_clothes": WHO[i][1] if j > 0 else "", "clothes_wear": maxi(0, j - 1)}
             var sheets := {}
-            for path in FarmerDoll.sheet_paths(data):
+            for path in PaperDoll.sheet_paths(data):
                 sheets[path] = load(path)
-            var doll := FarmerDoll.new()
+            var doll := PaperDoll.new()
             doll.setup(data, sheets)
             doll.scale = Vector2(2, 2)
             doll.position = Vector2(i * 236 - 64 + j % 2 * 112 - 56 + 40, j / 2 * 270 - 40)

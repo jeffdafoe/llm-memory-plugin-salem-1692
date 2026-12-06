@@ -54,7 +54,7 @@ func _dressed(who: String, trade := "") -> Dictionary:
     var row: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(ROWS)).filter(func(r): return r["name"] == who)[0]
     var data := {"id": who, "sheet": row["layers"][0]["sheet"], "rig": SalemRig.RIG, "frame_width": 128, "frame_height": 128,
         "render_scale": 1.0, "layers": row["layers"], "animations": [], "work_clothes": trade}
-    for path in FarmerDoll.sheet_paths(data):
+    for path in PaperDoll.sheet_paths(data):
         _world._npc_sheets[path] = load(path)
     return data
 

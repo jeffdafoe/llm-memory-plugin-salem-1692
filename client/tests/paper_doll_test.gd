@@ -1,12 +1,12 @@
 extends SceneTree
 
-## Headless harness for the layered villager (LLM-691): FarmerDoll stacks one
+## Headless harness for the layered villager (LLM-691): PaperDoll stacks one
 ## AnimatedSprite2D per clothing layer over the shared SalemRig cell table, and
 ## world.gd builds it from a sprite payload and swaps it onto work animations
 ## while a source activity runs. The rig's own art is salem_rig_test's.
 ##
 ## Run headless (CI and local):
-##   godot --headless --path client --script res://tests/farmer_doll_test.gd
+##   godot --headless --path client --script res://tests/paper_doll_test.gd
 ## Exits 0 when every check passes, 1 if any check fails.
 ##
 ## world.gd is instantiated off-tree via .new() so _ready() never fires.
@@ -48,9 +48,9 @@ func _run_once() -> void:
     _run_all()
     _check_all_tests_ran()
     _world.free()
-    print("\n[farmer_doll_test] %d checks, %d failure(s)" % [_checks, _failures])
+    print("\n[paper_doll_test] %d checks, %d failure(s)" % [_checks, _failures])
     if _failures == 0:
-        print("[farmer_doll_test] ALL PASS")
+        print("[paper_doll_test] ALL PASS")
     quit(1 if _failures > 0 else 0)
 
 
@@ -112,49 +112,49 @@ func _sheets() -> Dictionary:
     return Villager.sheets(_sprite_data(_three_layers()))
 
 
-func _doll(layers: Array, sheets: Dictionary) -> FarmerDoll:
-    var doll := FarmerDoll.new()
+func _doll(layers: Array, sheets: Dictionary) -> PaperDoll:
+    var doll := PaperDoll.new()
     doll.setup(_sprite_data(layers), sheets)
     return doll
 
 
-func _prop(doll: FarmerDoll) -> Sprite2D:
+func _prop(doll: PaperDoll) -> Sprite2D:
     return doll.get_node("Prop")
 
 
-func _layer_children(doll: FarmerDoll) -> Array:
+func _layer_children(doll: PaperDoll) -> Array:
     return doll.get_children().filter(func(c): return c is AnimatedSprite2D)
 
 
 func _test_sheet_paths() -> void:
     var layers := _three_layers()
     layers.append({"sheet": SHIRT, "ramps": {"c3": 0}})
-    var paths := FarmerDoll.sheet_paths(_sprite_data(layers))
+    var paths := PaperDoll.sheet_paths(_sprite_data(layers))
     _check("layers first, in order", paths.slice(0, 3), [BODY, SHIRT, HAT])
     _check("repeated sheet listed once", paths.count(SHIRT), 1)
     _check("prop sheet listed", paths.has(SalemRig.PROPS["axe"]["sheet"]), true)
-    var junk := FarmerDoll.sheet_paths(_sprite_data([null, "bad", 7, {"sheet": BODY}]))
+    var junk := PaperDoll.sheet_paths(_sprite_data([null, "bad", 7, {"sheet": BODY}]))
     _check("malformed layer entries skipped", junk.slice(0, 1), [BODY])
-    _check("an outfit is not offered to others", FarmerDoll.is_offered(_sprite_data(layers)), false)
+    _check("an outfit is not offered to others", PaperDoll.is_offered(_sprite_data(layers)), false)
     var stock := _sprite_data(layers)
     stock["stock"] = true
-    _check("a stock look is", FarmerDoll.is_offered(stock), true)
-    _check("an animal is", FarmerDoll.is_offered({"sheet": "res://assets/animals/sheep.png", "animal": true}), true)
-    _check("a one-sheet sprite is not a rig sprite", FarmerDoll.is_rig_sprite({"sheet": BODY}), false)
+    _check("a stock look is", PaperDoll.is_offered(stock), true)
+    _check("an animal is", PaperDoll.is_offered({"sheet": "res://assets/animals/sheep.png", "animal": true}), true)
+    _check("a one-sheet sprite is not a rig sprite", PaperDoll.is_rig_sprite({"sheet": BODY}), false)
     _done()
 
 
 func _test_swap_material() -> void:
-    var mat := FarmerDoll._swap_material({"c3": 19, "nope": 1, "skin": 999})
+    var mat := PaperDoll._swap_material({"c3": 19, "nope": 1, "skin": 999})
     _check("only the valid slot swaps", mat.get_shader_parameter("swap_count"), 3)
     var from: PackedVector3Array = mat.get_shader_parameter("swap_from")
     var to: PackedVector3Array = mat.get_shader_parameter("swap_to")
-    _check("uniform arrays padded", from.size(), FarmerDoll.MAX_SWAPS)
-    var want_from := Color.html(FarmerPalettes.BASE["c3"][0])
-    var want_to := Color.html(FarmerPalettes.RAMPS["c3"][19][0])
+    _check("uniform arrays padded", from.size(), PaperDoll.MAX_SWAPS)
+    var want_from := Color.html(DyePalettes.BASE["c3"][0])
+    var want_to := Color.html(DyePalettes.RAMPS["c3"][19][0])
     _check("placeholder light", from[0].is_equal_approx(Vector3(want_from.r, want_from.g, want_from.b)), true)
     _check("ramp 19 light", to[0].is_equal_approx(Vector3(want_to.r, want_to.g, want_to.b)), true)
-    var hat := FarmerDoll._swap_material({"c4": 37, "c3": 3})
+    var hat := PaperDoll._swap_material({"c4": 37, "c3": 3})
     _check("two slots swap 4 + 3 colours", hat.get_shader_parameter("swap_count"), 7)
     _done()
 
@@ -184,7 +184,7 @@ func _test_layers_follow_body() -> void:
 func _test_prop_follows_frame() -> void:
     var doll := _doll(_three_layers(), _sheets())
     var prop := _prop(doll)
-    var cells := FarmerDoll.cells_of(str(SalemRig.PROPS["axe"]["sheet"]))
+    var cells := PaperDoll.cells_of(str(SalemRig.PROPS["axe"]["sheet"]))
     doll.play("east_chop")
     doll.frame = 2
     var f: Dictionary = SalemRig.ANIMATIONS["east_chop"]["frames"][2]["prop"]
@@ -215,7 +215,7 @@ func _test_missing_layer_sheet() -> void:
     _check("no body, no doll (clothes would float)", floating.sprite_frames, null)
     _check("no body, no layers built", _layer_children(floating).size(), 0)
     floating.free()
-    var bare := FarmerDoll.new()
+    var bare := PaperDoll.new()
     bare.setup(_sprite_data([{"sheet": "/nowhere.png"}]), {})
     _check("no layer at all builds nothing", bare.sprite_frames, null)
     bare.free()
@@ -228,7 +228,7 @@ func _test_world_builds_doll() -> void:
     var data := _sprite_data(_three_layers())
     _check("all sheets ready", _world._sprite_sheets_ready(data), true)
     var spr: AnimatedSprite2D = _world._build_character_sprite(data)
-    _check("rig sprite builds a FarmerDoll", spr is FarmerDoll, true)
+    _check("rig sprite builds a PaperDoll", spr is PaperDoll, true)
     _check("named CharacterSprite", spr.name, &"CharacterSprite")
     _check("anchored on the feet", spr.position, -SalemRig.GROUND)
     spr.free()
@@ -352,7 +352,7 @@ func _test_world_activity_animation() -> void:
 ## with the cow not drawn the milker kneels east. Ending it stands her up.
 func _test_world_milking_faces_the_cow() -> void:
     _world._npc_sheets = _sheets()
-    var anims := FarmerDoll.rig_animations()
+    var anims := PaperDoll.rig_animations()
     _check("milk drawn east", anims.has("east_milk"), true)
     _check("milk mirrored west", anims.has("west_milk"), true)
     _check("no north milk", anims.has("north_milk"), false)
@@ -499,8 +499,8 @@ func _test_world_swap_partial_sheets() -> void:
     _world._npc_sheets = no_shirt
     _world._swap_npc_sprite("abe", data)
     var doll: AnimatedSprite2D = c.get_node_or_null("CharacterSprite")
-    _check("swap lands without the failed shirt", doll is FarmerDoll, true)
-    if doll is FarmerDoll:
+    _check("swap lands without the failed shirt", doll is PaperDoll, true)
+    if doll is PaperDoll:
         _check("one layer over the body", _layer_children(doll).size(), 1)
 
     var no_prop := _sheets()
@@ -508,8 +508,8 @@ func _test_world_swap_partial_sheets() -> void:
     _world._npc_sheets = no_prop
     _world._swap_npc_sprite("abe", data)
     var swung: AnimatedSprite2D = c.get_node_or_null("CharacterSprite")
-    _check("swap lands without the prop sheet", swung is FarmerDoll and swung != doll, true)
-    if swung is FarmerDoll:
+    _check("swap lands without the prop sheet", swung is PaperDoll and swung != doll, true)
+    if swung is PaperDoll:
         swung.play("east_chop")
         swung.frame = 2
         _check("no prop drawn without its sheet", (swung.get_node("Prop") as Sprite2D).visible, false)

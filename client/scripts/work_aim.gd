@@ -36,7 +36,7 @@ static func reach_points(sprite: Node) -> Dictionary:
 
 
 static func _points_for(sprite: Node, kind: String) -> Dictionary:
-    var figure: String = (sprite as FarmerDoll).figure if sprite is FarmerDoll else "straight"
+    var figure: String = (sprite as PaperDoll).figure if sprite is PaperDoll else "straight"
     var key := figure + "/" + kind
     if not _salem_points.has(key):
         _salem_points[key] = salem_points(figure, kind)

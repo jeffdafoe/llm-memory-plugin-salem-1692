@@ -2,7 +2,7 @@ extends SceneTree
 
 ## Headless harness for our own character rig (LLM-966): the generated
 ## SalemRig table against the sheets packed under res://assets/characters/,
-## FarmerDoll drawing a salem_base sprite (figure, anchor, props, west
+## PaperDoll drawing a salem_base sprite (figure, anchor, props, west
 ## mirrored from east), world.gd loading packed sheets and building the doll,
 ## and WorkAim's points read from the rig.
 ##
@@ -99,14 +99,14 @@ func _sprite_data(figure: String) -> Dictionary:
 
 func _sheets(data: Dictionary) -> Dictionary:
     var out := {}
-    for path in FarmerDoll.sheet_paths(data):
+    for path in PaperDoll.sheet_paths(data):
         out[path] = load(path)
     return out
 
 
-func _doll(figure: String) -> FarmerDoll:
+func _doll(figure: String) -> PaperDoll:
     var data := _sprite_data(figure)
-    var doll := FarmerDoll.new()
+    var doll := PaperDoll.new()
     doll.setup(data, _sheets(data))
     return doll
 
@@ -146,7 +146,7 @@ func _test_table_fits_sheets() -> void:
 
 ## A packed sheet has every cell, each on the sheet and inside the rig's cell.
 func _check_cells(path: String, tex: Texture2D, count: int) -> void:
-    var cells := FarmerDoll.cells_of(path)
+    var cells := PaperDoll.cells_of(path)
     _check("%s has every cell" % path, cells.size() >= count, true)
     var on_sheet := Rect2(Vector2.ZERO, tex.get_size())
     var in_cell := Rect2(0, 0, SalemRig.CELL_SIZE, SalemRig.CELL_SIZE)
@@ -158,7 +158,7 @@ func _test_west_mirrors_east() -> void:
     # The feet stand on the cell's centre line, so a mirrored cell keeps them
     # where they were.
     _check("feet on the centre line", SalemRig.GROUND.x, SalemRig.CELL_SIZE / 2.0)
-    var anims := FarmerDoll.rig_animations()
+    var anims := PaperDoll.rig_animations()
     for anim_name in SalemRig.ANIMATIONS:
         if not str(anim_name).begins_with("east_"):
             continue
@@ -177,11 +177,11 @@ func _test_west_mirrors_east() -> void:
 func _test_doll_straight() -> void:
     var doll := _doll("straight")
     _check("figure", doll.figure, "straight")
-    _check("anchored on the feet", FarmerDoll.ANCHOR, Vector2(0.5, 88.0 / 128.0))
+    _check("anchored on the feet", PaperDoll.ANCHOR, Vector2(0.5, 88.0 / 128.0))
     _check("one child per layer above the body, and the prop", doll.get_child_count(), SalemRig.LAYERS.size())
     var tex: AtlasTexture = doll.sprite_frames.get_frame_texture("east_walk", 1)
     var cell: int = SalemRig.ANIMATIONS["east_walk"]["frames"][1]["cell"]
-    var at: Array = FarmerDoll.cells_of(str(SalemRig.LAYERS["body"]["sheet"]))[cell]
+    var at: Array = PaperDoll.cells_of(str(SalemRig.LAYERS["body"]["sheet"]))[cell]
     _check("the cell's art in its place", [tex.region, tex.margin.position, tex.get_size()], [at[0], at[1], Vector2(128, 128)])
     _check("straight prop sheet", doll._prop_textures["axe"], load(SalemRig.PROPS["axe"]["sheet"]))
     doll.free()
@@ -190,8 +190,8 @@ func _test_doll_straight() -> void:
 
 func _test_doll_curved() -> void:
     var data := _sprite_data("curved")
-    _check("curved body names the figure", FarmerDoll.figure_of(data), "curved")
-    var paths := FarmerDoll.sheet_paths(data)
+    _check("curved body names the figure", PaperDoll.figure_of(data), "curved")
+    var paths := PaperDoll.sheet_paths(data)
     _check("curved axe listed", paths.has(SalemRig.PROPS["axe"]["curved"]), true)
     _check("straight axe not listed", paths.has(SalemRig.PROPS["axe"]["sheet"]), false)
     _check("a shared prop is listed once", paths.has(SalemRig.PROPS["hammer"]["sheet"]), true)
@@ -228,8 +228,8 @@ func _real_wardrobe() -> Dictionary:
     return parsed if parsed is Dictionary else {}
 
 
-## The creator's real payload: an outfit composed by FarmerOutfit from the
-## engine's wardrobe, drawn by FarmerDoll from the packed sheets. The body is
+## The creator's real payload: an outfit composed by Outfit from the
+## engine's wardrobe, drawn by PaperDoll from the packed sheets. The body is
 ## the doll itself and the cloak's back half is the only layer under it, in
 ## both figures (LLM-966 2b code_review: the builder must keep this contract).
 func _test_composed_outfit_draws_cloak_back_under_the_body() -> void:
@@ -244,8 +244,8 @@ func _test_composed_outfit_draws_cloak_back_under_the_body() -> void:
             "over": {"item": "bodice", "ramps": {"c3": 29}},
             "neck": {"item": "cloak_cape", "ramps": {"c3": 32}},
         }}
-        var data := FarmerOutfit.preview_sprite(FarmerOutfit.compose(wardrobe, picks))
-        var doll := FarmerDoll.new()
+        var data := Outfit.preview_sprite(Outfit.compose(wardrobe, picks))
+        var doll := PaperDoll.new()
         doll.setup(data, _sheets(data))
         _check("composed (%s) — the doll draws that figure" % figure, doll.figure, figure)
         var behind := {}
@@ -296,7 +296,7 @@ func _test_west_frame_mirrors_layers_and_prop() -> void:
     var prop: Sprite2D = doll.get_node("Prop")
     _check("prop shown", prop.visible, true)
     _check("prop mirrored", prop.flip_h, true)
-    var at: Array = FarmerDoll.cells_of(str(SalemRig.PROPS["axe"]["sheet"]))[int(f["prop"]["pose"])]
+    var at: Array = PaperDoll.cells_of(str(SalemRig.PROPS["axe"]["sheet"]))[int(f["prop"]["pose"])]
     _check("prop mirrored about the cell", prop.position.x, 128.0 - int(f["prop"]["x"]) - at[1].x - at[0].size.x)
     doll.animation = "east_chop"
     doll.frame = 2
@@ -332,7 +332,7 @@ func _test_world_builds_salem_doll() -> void:
     _world._load_sprite_sheets(data, func(): loaded["done"] = true)
     _check("every sheet loaded from the package", loaded.has("done"), true)
     var spr: AnimatedSprite2D = _world._build_character_sprite(data)
-    _check("salem sprite builds a FarmerDoll", spr is FarmerDoll, true)
+    _check("salem sprite builds a PaperDoll", spr is PaperDoll, true)
     _check("drawn at scale 1", spr.scale, Vector2.ONE)
     _check("anchored on the feet", spr.position, Vector2(-64.0, -88.0))
     _check("head room above the head", _world._head_room(spr), SalemRig.HEAD_ROOM)
@@ -431,18 +431,18 @@ func _test_work_aim_points() -> void:
 ## an apron someone already wears is not put on twice; worn cloth fades and skin
 ## and outlines do not.
 func _test_work_clothes_and_wear() -> void:
-    var worn := func(names: Array) -> FarmerDoll:
+    var worn := func(names: Array) -> PaperDoll:
         var layers := []
         for n in names:
             layers.append({"sheet": SalemRig.LAYERS[n]["sheet"], "ramps": {"c4": 25} if n == "shirt" else {}})
         var data := {"sheet": layers[0]["sheet"], "rig": SalemRig.RIG, "layers": layers}
-        var doll := FarmerDoll.new()
+        var doll := PaperDoll.new()
         doll.setup(data, _sheets(data))
         return doll
-    var names := func(doll: FarmerDoll) -> Array:
-        return doll._layers.map(func(l): return FarmerDoll._layer_name(doll._specs_of[l]))
+    var names := func(doll: PaperDoll) -> Array:
+        return doll._layers.map(func(l): return PaperDoll._layer_name(doll._specs_of[l]))
     # Listed out of order: stacked as the rig does.
-    var smith: FarmerDoll = worn.call(["body", "hat_felt", "shirt", "breeches"])
+    var smith: PaperDoll = worn.call(["body", "hat_felt", "shirt", "breeches"])
     _check("stacked in the rig's order", names.call(smith), ["breeches", "shirt", "hat_felt"])
     var off: Array = smith.get_children()
     smith.set_look("smithy", 0)
@@ -456,13 +456,13 @@ func _test_work_clothes_and_wear() -> void:
     _check("off again", smith.get_children(), off)
     smith.set_look("a trade with none", 0)
     _check("no such clothes: none on", smith.get_children(), off)
-    var keeper: FarmerDoll = worn.call(["body", "shirt", "apron"])
+    var keeper: PaperDoll = worn.call(["body", "shirt", "apron"])
     keeper.set_look("tavern", 0)
     _check("her own apron is enough", names.call(keeper), ["shirt", "apron"])
-    var dye: Array = FarmerPalettes.RAMPS["c4"][37]
-    var faded: Array = FarmerDoll._faded(dye, 0.72)
+    var dye: Array = DyePalettes.RAMPS["c4"][37]
+    var faded: Array = PaperDoll._faded(dye, 0.72)
     _check("worn cloth is faded, its outline not", [faded[0] != dye[0], faded[3]], [true, dye[3]])
-    _check("new cloth is not", FarmerDoll._faded(dye, 0.0), dye)
+    _check("new cloth is not", PaperDoll._faded(dye, 0.0), dye)
     smith.free()
     keeper.free()
     _done()
@@ -475,7 +475,7 @@ func _test_lean_moves_patches_above_the_waist_only() -> void:
     for n in ["body", "shirt", "breeches"]:
         layers.append({"sheet": SalemRig.LAYERS[n]["sheet"], "ramps": {}})
     var data := {"sheet": layers[0]["sheet"], "rig": SalemRig.RIG, "layers": layers}
-    var doll := FarmerDoll.new()
+    var doll := PaperDoll.new()
     doll.setup(data, _sheets(data))
     doll.set_look("", 2)
     var lean := 0.0
@@ -493,10 +493,10 @@ func _test_lean_moves_patches_above_the_waist_only() -> void:
         doll.frame = lean_frame
         var shift := {}
         for layer in doll._layers:
-            var garment := FarmerDoll._layer_name(doll._specs_of[layer])
+            var garment := PaperDoll._layer_name(doll._specs_of[layer])
             var drawn: AtlasTexture = layer.sprite_frames.get_frame_texture(layer.animation, layer.frame)
             var from: Vector2 = layer.material.get_shader_parameter("patch_from")
-            shift[garment] = from - (drawn.region.position - drawn.margin.position + FarmerDoll.PATCH_ORIGIN)
+            shift[garment] = from - (drawn.region.position - drawn.margin.position + PaperDoll.PATCH_ORIGIN)
         _check(at + ": the shirt's patches lean with the head", shift["shirt"], Vector2(lean, drop).round())
         _check(at + ": the breeches' patches stay over the legs", shift["breeches"], Vector2(0, drop).round())
     doll.free()
@@ -507,7 +507,7 @@ func _test_lean_moves_patches_above_the_waist_only() -> void:
 ## sheets were loading; clothes made good again lose their patches.
 func _test_outfit_change_keeps_the_look() -> void:
     var data := _sprite_data("straight")
-    for path in FarmerDoll.sheet_paths(data):
+    for path in PaperDoll.sheet_paths(data):
         _world._npc_sheets[path] = load(path)
     var c := Node2D.new()
     c.set_meta("facing", "south")
@@ -521,17 +521,17 @@ func _test_outfit_change_keeps_the_look() -> void:
             l["ramps"] = {"c4": 3}     # a dye, so wear has something to fade
     _world.apply_npc_appearance_changed({"id": "look", "work_clothes": "smithy", "clothes_wear": 2})
     _world._swap_npc_sprite("look", outfit)
-    var doll: FarmerDoll = _world._npc_sprite(c)
+    var doll: PaperDoll = _world._npc_sprite(c)
     _check("the new outfit, in the smith's leathers", [doll._work_clothes, c.get_meta("sprite_data")["clothes_wear"]], ["smithy", 2])
-    var shirt: AnimatedSprite2D = doll._layers.filter(func(l): return FarmerDoll._layer_name(doll._specs_of[l]) == "shirt")[0]
+    var shirt: AnimatedSprite2D = doll._layers.filter(func(l): return PaperDoll._layer_name(doll._specs_of[l]) == "shirt")[0]
     _check("threadbare: patched", shirt.material.get_shader_parameter("patched"), true)
     _world.apply_npc_appearance_changed({"id": "look", "work_clothes": "", "clothes_wear": 1})
     _check("worn: faded but not patched", [shirt.has_meta("patch"), shirt.material.get_shader_parameter("patched")], [false, null])
     var ramps: Dictionary = doll._specs_of[shirt].get("ramps", {})
     var dyed: PackedVector3Array = shirt.material.get_shader_parameter("swap_to")
-    _check("worn: the light fade", [dyed == FarmerDoll._swap_material(ramps, 0.2).get_shader_parameter("swap_to"),
-        dyed == FarmerDoll._swap_material(ramps, 0.45).get_shader_parameter("swap_to"),
-        dyed == FarmerDoll._swap_material(ramps, 0.0).get_shader_parameter("swap_to")], [true, false, false])
+    _check("worn: the light fade", [dyed == PaperDoll._swap_material(ramps, 0.2).get_shader_parameter("swap_to"),
+        dyed == PaperDoll._swap_material(ramps, 0.45).get_shader_parameter("swap_to"),
+        dyed == PaperDoll._swap_material(ramps, 0.0).get_shader_parameter("swap_to")], [true, false, false])
     _world.apply_npc_appearance_changed({"id": "look", "work_clothes": "", "clothes_wear": 0})
     _check("good again: not", [shirt.has_meta("patch"), shirt.material.get_shader_parameter("patched")], [false, null])
     _world.placed_npcs.erase("look")

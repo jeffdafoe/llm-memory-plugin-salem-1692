@@ -164,8 +164,8 @@ const Villager = preload("res://tests/villager_fixture.gd")
 const BASE := -SalemRig.GROUND
 
 
-func _villager() -> FarmerDoll:
-    var doll := FarmerDoll.new()
+func _villager() -> PaperDoll:
+    var doll := PaperDoll.new()
     doll.setup(Villager.sprite(), Villager.sheets())
     doll.name = "CharacterSprite"
     doll.position = BASE
@@ -511,7 +511,7 @@ func _test_reach_is_side_on() -> void:
             facings[aim.get("facing", "")] = true
     _check("every bush position: east or west only", facings.keys().all(func(f): return f in ["east", "west"]), true)
     _check("the axe turns to the work below", _aim.aim(Vector2.ZERO, Rect2(-20, 30, 40, 30), SCALE, MAX_STEP, STRIKE).get("facing"), "south")
-    _check("reach mirrored west in the rig", FarmerDoll.rig_animations().has("west_reach"), true)
+    _check("reach mirrored west in the rig", PaperDoll.rig_animations().has("west_reach"), true)
     _done()
 
 

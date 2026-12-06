@@ -354,7 +354,7 @@ func _save_omens(omens: ConfigFile) -> void:
 ## feet at the node's origin.
 func _build_body() -> Node2D:
     var path := str(SalemRig.LAYERS["body"]["sheet"])
-    var cell: Array = FarmerDoll.cells_of(path)[int(SalemRig.ANIMATIONS["south_idle"]["frames"][0]["cell"])]
+    var cell: Array = PaperDoll.cells_of(path)[int(SalemRig.ANIMATIONS["south_idle"]["frames"][0]["cell"])]
     var art: Rect2i = cell[0]
     var sheet: Image = (load(path) as Texture2D).get_image()
     var image := Image.create(art.size.x + BODY_PAD * 2, art.size.y + BODY_PAD * 2, false, sheet.get_format())

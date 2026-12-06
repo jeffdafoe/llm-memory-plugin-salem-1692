@@ -6,9 +6,9 @@ class_name SalemRig
 ## Every layer sheet has the same CELL_SIZE cells, numbered alike, the feet on
 ## GROUND, but holds only their art, cut out and packed: CELLS gives, for each sheet
 ## and cell, where it is on the sheet and where it goes in the cell (x, y, w, h,
-## left, top; FarmerDoll.cells_of reads it). South, north and east are drawn;
+## left, top; PaperDoll.cells_of reads it). South, north and east are drawn;
 ## a west animation is east mirrored about the cell's centre line, which is
-## the feet's x, so FarmerDoll derives it. A frame's prop is a full cell of
+## the feet's x, so PaperDoll derives it. A frame's prop is a full cell of
 ## its prop sheet laid over the body cell at x, y.
 ##
 ## LAYERS and PROPS name each sheet per figure: "sheet" for the straight

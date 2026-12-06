@@ -21,13 +21,13 @@ func _initialize() -> void:
     for i in rows.size():
         var data := {"rig": "salem_base", "layers": rows[i]["layers"]}
         var sheets := {}
-        for path in FarmerDoll.sheet_paths(data):
+        for path in PaperDoll.sheet_paths(data):
             sheets[path] = load(path)
             if sheets[path] == null:
                 print("FAIL %s: no sheet %s" % [rows[i]["name"], path])
         var at := Vector2(i % COLUMNS * 212 + 6, i / COLUMNS * 116)
         for j in 3:
-            var doll := FarmerDoll.new()
+            var doll := PaperDoll.new()
             doll.setup(data, sheets)
             doll.position = at + Vector2(j * 64 - 32, -4)
             get_root().add_child(doll)
