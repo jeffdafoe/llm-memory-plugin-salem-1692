@@ -516,6 +516,7 @@ NEAR_DOORS = {
     "tavern_guest": 72,                             # a Tavern guest room: the door to the hall
     "019d98af-ac9b-7833-8e03-5a7015bb5b0c": 64,     # the Inn's entry hall: the street door
     "inn_guest": 72,                                # an Inn guest room: the door to the hall
+    "019e0e3c-56fb-71a2-96b3-0f0740b6077b": 56,     # Lewis's Workshop: the shop's doors
     "home_red_tiny": 56,
     "home_red_medium": 56,
     "home_red_small": 56,

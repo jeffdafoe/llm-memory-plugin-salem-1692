@@ -4770,6 +4770,15 @@ func _test_seats_at_their_stations() -> void:
                 far.append(Vector2(seat["x"], seat["y"]))
         for st in plan.get("stations", []):
             var on_far_bench := far.any(func(b): return absf(b.y - st["at"][1]) < 8.0 and absf(b.x - st["at"][0]) < 24.0)
+            # A seat that is one of the room's own pieces (the Workshop's
+            # shaving horse, LLM-1246) has no chair: its sitter's feet stand on
+            # that piece, which sorts just behind them.
+            if str(st["id"]) in art.get("piece_seats", []):
+                var feet := Vector2(st["at"][0], st["at"][1])
+                var on_piece: bool = art.get("pieces", []).any(func(p): return Rect2(p["x"], p["y"], p["w"], p["h"]).has_point(feet) and int(p["sort_y"]) < int(feet.y))
+                _check("%s: %s is a seat" % [art.get("sheet", ""), st["id"]], str(st.get("pose", "")), "seat")
+                _check("%s: %s sits on a piece of the room" % [art.get("sheet", ""), st["id"]], on_piece, true)
+                continue
             if str(st.get("pose", "")) == "seat" and str(st["facing"]) != "north" and not on_far_bench:
                 want.append([int(st["at"][0]), int(st["at"][1]), str(st["facing"]) == "west"])
         var got := []
@@ -5669,7 +5678,7 @@ func _test_packed_room_sheets() -> void:
         if InteriorRooms.ROOMS[key].has("near_door"):
             near += 1
             _check("%s: the near door at density 2" % key, int(InteriorRooms.ROOMS[key].get("density", 1)), 2)
-    _check("nine rooms have a near door", near, 9)
+    _check("ten rooms have a near door", near, 10)
     _done()
 
 

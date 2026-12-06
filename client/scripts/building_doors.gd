@@ -1,7 +1,8 @@
 extends RefCounted
 ## A building's front door on the map (LLM-1225): the Tavern's and the Inn's
 ## (LLM-1241) swing inward for whoever goes in or comes out and shut behind
-## them. The engine has them
+## them; the Workshop's barn doors (LLM-1246) swing out, and stand open while
+## its keeper is in. The engine has them
 ## on the door tile (the asset's door offset) as they pass; nothing here moves
 ## anyone.
 ##
@@ -10,6 +11,9 @@ extends RefCounted
 ## HOLD seconds after someone goes in or comes out (passed(),
 ## from world.gd's inside change): a villager who steps in is hidden on the door
 ## tile at once, and one who comes out shows there before their walk starts.
+## A door with `keeper_holds` is also open the whole time the building's keeper
+## (a villager whose work_structure_id is it) is inside: Lewis at work in his
+## shop has the doors thrown back.
 ## world.gd registers each placed building (placed()), ticks this every frame,
 ## and calls draw() when it draws a building anew.
 
@@ -29,11 +33,20 @@ const INN := "cc041321-f924-4204-ad41-0e6688cafb0e"
 const INN_DOOR_AT := Vector2(-44, -48)
 const INN_DOOR_FRAME := Vector2(24, 74)
 const INN_DOOR_STEPS := 3
+## The Workshop (migration LLM-1246-workshop-building) and its barn doors'
+## sheet (tools/structure-art/workshop.py build_door_sheet), the same way;
+## workshop.py --check reads these four lines.
+const WORKSHOP := "6d5f8a2a-e5e8-4bb8-a867-40d96b2435ca"
+const WORKSHOP_DOOR_AT := Vector2(-64, -44)
+const WORKSHOP_DOOR_FRAME := Vector2(78, 78)
+const WORKSHOP_DOOR_STEPS := 3
 const DOORS := {
     TAVERN: {"art": preload("res://assets/trees/tavern-door.png"), "at": TAVERN_DOOR_AT,
         "frame": TAVERN_DOOR_FRAME, "steps": TAVERN_DOOR_STEPS},
     INN: {"art": preload("res://assets/structures/inn-door.png"), "at": INN_DOOR_AT,
         "frame": INN_DOOR_FRAME, "steps": INN_DOOR_STEPS},
+    WORKSHOP: {"art": preload("res://assets/structures/workshop-door.png"), "at": WORKSHOP_DOOR_AT,
+        "frame": WORKSHOP_DOOR_FRAME, "steps": WORKSHOP_DOOR_STEPS, "keeper_holds": true},
 }
 ## The state whose look is the door sheet's second row.
 const LIT_STATE := "lit"
@@ -113,6 +126,9 @@ func tick(delta: float) -> void:
     for sid in _buildings:
         if wanted.has(sid):
             continue
+        if door_of(str(_buildings[sid].get_meta("asset_id", ""))).get("keeper_holds", false) and _keeper_in(sid):
+            wanted[sid] = true
+            continue
         var at := door_point(_buildings[sid])
         for id in _world.placed_npcs:
             var person = _world.placed_npcs[id]
@@ -129,6 +145,15 @@ func tick(delta: float) -> void:
         if _swing[sid] <= 0.0 and not wanted.has(sid):
             _swing.erase(sid)
         draw(_buildings[sid])
+
+
+## Whether the keeper of `sid` (a villager who works there) is inside it.
+func _keeper_in(sid: String) -> bool:
+    for id in _world.placed_npcs:
+        var person = _world.placed_npcs[id]
+        if is_instance_valid(person) and bool(person.get_meta("inside", false))                 and str(person.get_meta("inside_structure_id", "")) == sid                 and str(person.get_meta("work_structure_id", "")) == sid:
+            return true
+    return false
 
 
 ## Whether someone is on a walk in or out by the door at `at`: it ends there,

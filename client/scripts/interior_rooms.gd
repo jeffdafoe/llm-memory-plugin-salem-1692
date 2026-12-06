@@ -20,7 +20,8 @@ class_name InteriorRooms
 ## and sorted by its `sort_y` — whoever's feet are above that line is drawn
 ## behind the piece, anyone below it in front. `seats` are the chairs: each a
 ## SEATS kind where its sitter's feet are (a plan's seat station; the bench its
-## middle), `west` mirrored. `anims` are strips of `frames`
+## middle), `west` mirrored. `piece_seats` names seat stations whose seat is one
+## of the room's own pieces (the Workshop's shaving horse): they have no chair. `anims` are strips of `frames`
 ## equal frames side by side, top-left at x/y, played at `fps`; with a
 ## `sort_y` they sort like a piece, without one they are part of the wall.
 ## A room with a window has a `daylight` sheet (LLM-1212): the light in its
@@ -130,6 +131,36 @@ const ROOMS := {
             {"kind": "great", "x": 14, "y": 102},
             {"kind": "bench", "x": 98, "y": 105},
         ],
+    },
+    # Lewis's Workshop (LLM-1246), the wright's shop: 7 x 7 tiles, its own
+    # room (tools/interior-art/workshop.py) where it borrowed the small red
+    # house's. The bench under the window against the back wall, Lewis's place
+    # before it; the grindstone at the right, cranked from its west side; a
+    # wheel half spoked on its stool; the shaving horse (a seat station); a
+    # keg of nails.
+    "019e0e3c-56fb-71a2-96b3-0f0740b6077b": {
+        "title": "Workshop",
+        "sheet": "res://assets/interiors/workshop_common.png",
+        "pieces_sheet": "res://assets/interiors/workshop_pieces.png",
+        "daylight": "res://assets/interiors/workshop_daylight.png",
+        "near_door": "res://assets/interiors/near_door.png",
+        "density": 2,
+        "size": Vector2i(112, 112),
+        "pieces": [
+            # The bench against the back wall; Lewis stands before it.
+            {"x": 2, "y": 38, "w": 62, "h": 26, "sort_y": 63},
+            # The grindstone.
+            {"x": 80, "y": 46, "w": 30, "h": 32, "sort_y": 77},
+            # The wheel on its stool.
+            {"x": 64, "y": 78, "w": 34, "h": 20, "sort_y": 95},
+            # The shaving horse; its sitter is drawn on it.
+            {"x": 4, "y": 82, "w": 30, "h": 18, "sort_y": 93},
+            # The keg of nails.
+            {"x": 98, "y": 82, "w": 12, "h": 16, "sort_y": 97},
+        ],
+        "anims": [],
+        # The shaving horse is the seat: a piece of the room, with no chair.
+        "piece_seats": ["shaving_horse"],
     },
     # Homes (LLM-782): one room per house type, keyed by the plan's `art` — every
     # home placed as that type shares it; the title is the home's name. Built

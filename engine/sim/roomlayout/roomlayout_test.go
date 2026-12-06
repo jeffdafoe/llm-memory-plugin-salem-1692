@@ -1,17 +1,19 @@
 package roomlayout
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
 
 const tavern = "019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9"
 const inn = "019d98af-ac9b-7833-8e03-5a7015bb5b0c"
+const workshop = "019e0e3c-56fb-71a2-96b3-0f0740b6077b"
 
 func TestSeedParses(t *testing.T) {
 	// The Inn's room is its footprint; the Tavern's runs on west of the stairs
-	// (LLM-1213).
-	for id, width := range map[string]int{tavern: 18, inn: 8} {
+	// (LLM-1213); the Workshop has its own shop (LLM-1246).
+	for id, width := range map[string]int{tavern: 18, inn: 8, workshop: 7} {
 		l := For(id)
 		if l == nil {
 			t.Fatalf("no plan for %s", id)
@@ -23,8 +25,8 @@ func TestSeedParses(t *testing.T) {
 	if For("nowhere") != nil {
 		t.Error("a structure without a room has a plan")
 	}
-	if got := len(All()); got != 2 {
-		t.Errorf("All() = %d plans, want 2", got)
+	if got := len(All()); got != 3 {
+		t.Errorf("All() = %d plans, want 3", got)
 	}
 }
 
@@ -399,5 +401,34 @@ func TestPlaceSpreadsOnPlainFloor(t *testing.T) {
 	}
 	if got := Roomiest([]Square{{X: 1, Y: 0}, {X: 5, Y: 0}}, map[Square]bool{{X: 0, Y: 0}: true}); got != (Square{X: 5, Y: 0}) {
 		t.Errorf("Roomiest = %v, want the far square", got)
+	}
+}
+
+// LLM-1246: the wright's chores, turning the grindstone and hammering, are
+// drawn only facing east (the figures' east_crank and east_smith), so a plan
+// with one facing any other way is refused; the Workshop's own are east.
+func TestCrankAndSmithChoresFaceEast(t *testing.T) {
+	room := `{"structure_id": "s", "grid": ["..", ".."], "door": {"square": [0, 1], "at": [8, 30]}, "keeper": {"square": [1, 0], "at": [24, 14]}, "stations": [], "chores": [{"id": "c", "do": "%s", "who": ["keeper"], "square": [0, 0], "facing": "%s"}]}`
+	for _, do := range []string{DoCrank, DoSmith} {
+		if _, err := Parse([]byte(`{"rooms": [` + fmt.Sprintf(room, do, "west") + `]}`)); err == nil {
+			t.Errorf("a %s chore facing west parsed", do)
+		}
+		if _, err := Parse([]byte(`{"rooms": [` + fmt.Sprintf(room, do, "east") + `]}`)); err != nil {
+			t.Errorf("a %s chore facing east was refused: %v", do, err)
+		}
+	}
+	if _, err := Parse([]byte(`{"rooms": [` + fmt.Sprintf(room, "plane", "east") + `]}`)); err == nil {
+		t.Error("a chore with an unknown motion parsed")
+	}
+	l := For(workshop)
+	got := map[string]bool{}
+	for _, c := range l.Chores {
+		got[c.Do] = true
+		if c.For(ByKeeper) && l.KeeperPath(l.Keeper.Square, c.Square) == nil {
+			t.Errorf("the Workshop's %s chore cannot be reached from Lewis's place", c.ID)
+		}
+	}
+	if !got[DoCrank] || !got[DoSmith] || !got[DoSweep] {
+		t.Errorf("the Workshop's chores do %v, want crank, smith and sweep", got)
 	}
 }
