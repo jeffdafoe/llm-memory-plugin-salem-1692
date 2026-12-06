@@ -3,12 +3,15 @@
 
     python tools/structure-art/ironmaster_cottage.py
     python tools/structure-art/ironmaster_cottage.py --out DIR   # elsewhere (prototypes)
-    python tools/structure-art/ironmaster_cottage.py --check     # a fresh paint, margins, the anchor, the migration
+    python tools/structure-art/ironmaster_cottage.py --check     # a fresh paint, margins, the anchor, the catalog manifest
 
 Writes client/assets/structures/ironmaster_cottage.png: two frames (FW x FH
 pack px drawn at density 2, shown at render_scale 1), the day look and the
-lit look (firelight in the casement, light under the door). --check holds the
-catalog rows (migration LLM-1261-bloomery-art) to the art.
+lit look (firelight in the casement, light under the door), and
+ironmaster_cottage.json beside this script, the catalog manifest: what the
+art dictates for its rows in migration LLM-1261-bloomery-art. --check holds
+the sheet and the manifest to a fresh paint; the engine's integration test
+holds the migrated rows to the manifest.
 
 A plain one-room cottage of the 1690s, a single man's home: one storey under
 a steep roof of cedar shingles, clapboard gone grey on the oak frame, a
@@ -26,6 +29,7 @@ Bloomery's (bloomery.py); the painting kit lives in tools/landscape-art.
 """
 
 import argparse
+import json
 import math
 import os
 import random
@@ -397,7 +401,34 @@ def build_sheet():
 # The catalog's anchor, frame px: the middle of the cottage's ground plan,
 # gp(UW / 2, VD / 2) at density 2, to the whole pixel (migration LLM-1261).
 ANCHOR_PX = (106, 124)
-MIGRATION = os.path.join(B.ROOT, "migrations", "LLM-1261-bloomery-art_up.sql")
+CATALOG = os.path.join(HERE, NAME + ".json")
+ASSET_ID = "df8c4075-715e-4750-a9af-1fba98ee7390"
+
+
+def catalog():
+    """What the art dictates for its catalog rows (migration
+    LLM-1261-bloomery-art): the sheet, each state's frame on it and its tag,
+    the anchor, the render scale and where the lit state's light sits (the casement). Written beside this script as
+    NAME.json; the engine's integration test holds the migrated rows to it."""
+    fw, fh = FW * DENSITY, FH * DENSITY
+    out = {
+        "asset_id": ASSET_ID,
+        "name": "Ironmaster's Cottage",
+        "sheet_file": 'client/assets/structures/ironmaster_cottage.png',
+        "sheet": 'res://assets/structures/ironmaster_cottage.png',
+        "render_scale": 1,
+        "frame": [fw, fh],
+        "anchor_px": list(ANCHOR_PX),
+        "states": [{"state": s, "src_x": i * fw, "src_y": 0, "src_w": fw, "src_h": fh, "tag": t}
+                   for i, (s, t) in enumerate(zip(FRAMES, ("day-active", "night-active")))],
+    }
+    wx, wy = window_offset()
+    out["light"] = {"state": "lit", "offset_x": wx, "offset_y": wy}
+    return out
+
+
+def catalog_text():
+    return json.dumps(catalog(), indent=4) + "\n"
 
 
 def window_offset():
@@ -419,8 +450,7 @@ def flue_offset():
 def check(out_dir):
     """The sheet is exactly what this script paints now, the frames of their
     size with no art on their outer rows or columns; the anchor is still the
-    ground plan's middle; the migration points the states at the frames, the
-    asset at the anchor and the light at the casement."""
+    ground plan's middle; the catalog manifest is what the art dictates."""
     ok = True
     sheet = Image.open(os.path.join(out_dir, NAME + ".png")).convert("RGBA")
     fresh = build_sheet()
@@ -439,23 +469,8 @@ def check(out_dir):
     if abs(ax * DENSITY - ANCHOR_PX[0]) > 1 or abs(ay * DENSITY - ANCHOR_PX[1]) > 1:
         print("ironmaster_cottage: ANCHOR_PX %s is not the ground plan's middle (%.1f, %.1f)" % (ANCHOR_PX, ax * DENSITY, ay * DENSITY))
         ok = False
-    if os.path.exists(MIGRATION):
-        text = open(MIGRATION, encoding="utf-8").read()
-        for i, name in enumerate(FRAMES):
-            row = "(cottage, '%s', 'res://assets/structures/ironmaster_cottage.png', %d, 0, %d, %d, 1, 0, '" % (name, i * fw, fw, fh)
-            if row not in text:
-                print("migration: no state row %s" % row)
-                ok = False
-        anchor = "(%d.0 / %d.0)::double precision, (%d.0 / %d.0)::double precision" % (ANCHOR_PX[0], fw, ANCHOR_PX[1], fh)
-        if text.count(anchor) != 2:
-            print("migration: the anchor is not %s in both the insert and the check" % anchor)
-            ok = False
-        wx, wy = window_offset()
-        if "'#FFB872', 110, 1, %d, %d" % (wx, wy) not in text:
-            print("migration: the lit state's light is not at the casement (%d, %d)" % (wx, wy))
-            ok = False
-    else:
-        print("migration %s: missing" % MIGRATION)
+    if not os.path.exists(CATALOG) or open(CATALOG, encoding="utf-8").read() != catalog_text():
+        print("ironmaster_cottage: %s is not what the art dictates (rerun the painter)" % os.path.basename(CATALOG))
         ok = False
     return ok
 
@@ -468,6 +483,9 @@ def main():
     if args.check:
         sys.exit(0 if check(args.out) else 1)
     os.makedirs(args.out, exist_ok=True)
+    if args.out == OUT_DIR:
+        with open(CATALOG, "w", encoding="utf-8", newline="\n") as f:
+            f.write(catalog_text())
     build_sheet().save(os.path.join(args.out, NAME + ".png"))
     print("painted ironmaster_cottage; the casement is", window_offset(), "and the flue", flue_offset(), "world px from the anchor")
 

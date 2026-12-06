@@ -2,12 +2,18 @@
 -- the bog ore pit, as three catalog assets. Nothing is placed here: the
 -- placements, the ironmaster and the recipe come in a later change.
 --
--- All three are painted by our own tools, no pack art:
+-- All three are painted by our own tools, no pack art. Each painter writes a
+-- catalog manifest beside itself (tools/structure-art/bloomery.json,
+-- ironmaster_cottage.json, tools/landscape-art/bog_ore_pit.json) with the
+-- values below that come from the art: the sheet, the frames, the anchor and
+-- the light's place. The painter's --check holds the manifest to the art and
+-- engine/sim/repo/pg/bloomery_art_migration_integration_test.go holds the
+-- rows this writes to the manifests.
 --   * "Bloomery" (235f7d16-…), tools/structure-art/bloomery.py:
 --     client/assets/structures/bloomery.png, two 208x192 frames (default,
 --     lit) shown at render_scale 1. An open-sided timber shed over a
 --     fieldstone furnace, its stack up through the roof, the bellows beside
---     it, the ore heap, firewood, anvil and slag heap in the yard.
+--     it, the ore heap, firewood, anvil, bars and slag heap in the yard.
 --       Anchor: the middle of the shed's ground plan, frame px (103, 142).
 --       Footprint L3 R3 T4 B1, measured from the art's solid pixels as the
 --       Workshop's was; an obstacle. Door tile (-1, 1), on the footprint's
@@ -36,11 +42,12 @@
 --     gather and the dug look while it is spent. Its gatherable stock
 --     (asset_refresh_default) comes with the placement, not here.
 --
--- Everything is checked after it is written; any difference fails the
--- migration.
+-- Every column this authors is checked after it is written, from the same
+-- tables it was written from; any difference fails the migration.
 --
 -- ENGINE-OWNED data (the catalog), read at boot; deploy.sh runs
--- stop -> migrate -> start. Convergent: a rerun ends in the same place.
+-- stop -> migrate -> start. Convergent: a rerun ends in the same place, and
+-- repairs a hand edit of these rows.
 
 BEGIN;
 
@@ -51,24 +58,30 @@ DECLARE
     bloomery CONSTANT uuid := '235f7d16-af53-474f-a8ce-d5fd868caf2d';
     cottage  CONSTANT uuid := 'df8c4075-715e-4750-a9af-1fba98ee7390';
     pit      CONSTANT uuid := 'e36933ce-6874-42bf-8a8e-79be9432878a';
-    bad integer;
 BEGIN
+    -- The three assets as authored: the columns that differ between them.
+    -- The rest are the same for all three, written and checked below.
+    CREATE TEMP TABLE llm1261_asset ON COMMIT DROP AS
+    SELECT * FROM (VALUES
+        (bloomery, 'Bloomery', 'structure', 'default', (103.0 / 208.0)::double precision, (142.0 / 192.0)::double precision,
+         3, 3, 4, 1, -1, 1, true, true),
+        (cottage, 'Ironmaster''s Cottage', 'structure', 'default', (106.0 / 188.0)::double precision, (124.0 / 164.0)::double precision,
+         3, 2, 4, 1, -1, 1, false, true),
+        (pit, 'Bog Ore Pit', 'nature', 'stocked', (62.0 / 120.0)::double precision, (49.0 / 80.0)::double precision,
+         0, 0, 0, 0, NULL::integer, NULL::integer, false, false)
+    ) AS v (id, name, category, default_state, anchor_x, anchor_y,
+            footprint_left, footprint_right, footprint_top, footprint_bottom, door_offset_x, door_offset_y,
+            visible_when_inside, is_obstacle);
+
     INSERT INTO asset (id, name, category, default_state, anchor_x, anchor_y, layer, pack_id, interior, fits_slot,
                        source_file, rotation_algo, transition_spread_seconds, is_obstacle, is_passage, z_index,
                        footprint_left, footprint_right, footprint_top, footprint_bottom, door_offset_x, door_offset_y,
                        visible_when_inside, stand_offset_x, stand_offset_y, occupied_min_count, occupied_night_only, render_scale)
-    VALUES (bloomery, 'Bloomery', 'structure', 'default', (103.0 / 208.0)::double precision, (142.0 / 192.0)::double precision, 'objects', NULL, false, NULL,
-            NULL, 'random_per_object', 0, true, false, 10,
-            3, 3, 4, 1, -1, 1,
-            true, NULL, NULL, 1, false, 1),
-           (cottage, 'Ironmaster''s Cottage', 'structure', 'default', (106.0 / 188.0)::double precision, (124.0 / 164.0)::double precision, 'objects', NULL, false, NULL,
-            NULL, 'random_per_object', 0, true, false, 10,
-            3, 2, 4, 1, -1, 1,
-            false, NULL, NULL, 1, false, 1),
-           (pit, 'Bog Ore Pit', 'nature', 'stocked', (62.0 / 120.0)::double precision, (49.0 / 80.0)::double precision, 'objects', NULL, false, NULL,
-            NULL, 'random_per_object', 0, false, false, 10,
-            0, 0, 0, 0, NULL, NULL,
-            false, NULL, NULL, 1, false, 1)
+    SELECT id, name, category, default_state, anchor_x, anchor_y, 'objects', NULL, false, NULL,
+           NULL, 'random_per_object', 0, is_obstacle, false, 10,
+           footprint_left, footprint_right, footprint_top, footprint_bottom, door_offset_x, door_offset_y,
+           visible_when_inside, NULL, NULL, 1, false, 1
+      FROM llm1261_asset
     ON CONFLICT (id) DO UPDATE
        SET name = EXCLUDED.name, category = EXCLUDED.category, default_state = EXCLUDED.default_state,
            anchor_x = EXCLUDED.anchor_x, anchor_y = EXCLUDED.anchor_y, layer = EXCLUDED.layer,
@@ -96,11 +109,19 @@ BEGIN
         (pit, 'stocked', 'res://assets/trees/bog_ore_pit.png', 0, 0, 120, 80, 1, 0, 'berries'),
         (pit, 'dug', 'res://assets/trees/bog_ore_pit.png', 120, 0, 120, 80, 1, 0, 'bare');
 
+    -- The lit states' lights: the Bloomery's at its furnace mouth, the
+    -- cottage's at its casement.
+    CREATE TEMP TABLE llm1261_light ON COMMIT DROP AS
+    SELECT * FROM (VALUES
+        (bloomery, 'lit', '#FFA050', 150, 1.0::double precision, -25, -4, 0.18::double precision, 900, 0),
+        (cottage, 'lit', '#FFB872', 110, 1.0::double precision, 4, -18, 0.1::double precision, 1500, 0)
+    ) AS v (asset_id, state, color, radius, energy, offset_x, offset_y, flicker_amplitude, flicker_period_ms, pair_offset_x);
+
     DELETE FROM asset_state_tag t USING asset_state s
      WHERE s.id = t.state_id AND s.asset_id IN (bloomery, cottage, pit);
     DELETE FROM asset_state_light l USING asset_state s
      WHERE s.id = l.state_id AND s.asset_id IN (bloomery, cottage, pit)
-       AND NOT (s.asset_id IN (bloomery, cottage) AND s.state = 'lit');
+       AND NOT EXISTS (SELECT 1 FROM llm1261_light n WHERE n.asset_id = s.asset_id AND n.state = s.state);
     DELETE FROM asset_state s
      WHERE s.asset_id IN (bloomery, cottage, pit)
        AND NOT EXISTS (SELECT 1 FROM llm1261_state n WHERE n.asset_id = s.asset_id AND n.state = s.state);
@@ -115,16 +136,9 @@ BEGIN
     INSERT INTO asset_state_tag (state_id, tag)
     SELECT s.id, n.tag FROM asset_state s JOIN llm1261_state n ON n.asset_id = s.asset_id AND n.state = s.state;
 
-    -- The lit states' lights: the Bloomery's at its furnace mouth, the
-    -- cottage's at its casement.
     INSERT INTO asset_state_light (state_id, color, radius, energy, offset_x, offset_y, flicker_amplitude, flicker_period_ms, pair_offset_x)
-    SELECT s.id, v.color, v.radius, v.energy, v.offset_x, v.offset_y, v.flicker_amplitude, v.flicker_period_ms, 0
-      FROM asset_state s
-      JOIN (VALUES (bloomery, '#FFA050', 150, 1, -25, -4, 0.18, 900),
-                   (cottage, '#FFB872', 110, 1, 4, -18, 0.1, 1500))
-           AS v (asset_id, color, radius, energy, offset_x, offset_y, flicker_amplitude, flicker_period_ms)
-        ON v.asset_id = s.asset_id
-     WHERE s.state = 'lit'
+    SELECT s.id, n.color, n.radius, n.energy, n.offset_x, n.offset_y, n.flicker_amplitude, n.flicker_period_ms, n.pair_offset_x
+      FROM asset_state s JOIN llm1261_light n ON n.asset_id = s.asset_id AND n.state = s.state
     ON CONFLICT (state_id) DO UPDATE
        SET color = EXCLUDED.color, radius = EXCLUDED.radius, energy = EXCLUDED.energy,
            offset_x = EXCLUDED.offset_x, offset_y = EXCLUDED.offset_y,
@@ -135,25 +149,17 @@ BEGIN
     DELETE FROM asset_slot WHERE asset_id IN (bloomery, cottage, pit);
     INSERT INTO asset_slot (slot_name, offset_x, offset_y, asset_id) VALUES ('debris', -24, 46, bloomery), ('debris', 0, 40, cottage);
 
-    -- Checks.
-    -- IS NOT DISTINCT FROM, so the NULL offsets compare as authored.
-    SELECT count(*) INTO bad FROM asset a
-     WHERE (a.id = bloomery AND (a.name, a.category, a.default_state, a.anchor_x, a.anchor_y, a.is_obstacle, a.render_scale,
-                                 a.footprint_left, a.footprint_right, a.footprint_top, a.footprint_bottom, a.door_offset_x, a.door_offset_y,
-                                 a.visible_when_inside, a.stand_offset_x, a.stand_offset_y)
-            IS NOT DISTINCT FROM ('Bloomery', 'structure', 'default', (103.0 / 208.0)::double precision, (142.0 / 192.0)::double precision, true, 1::double precision,
-                                  3, 3, 4, 1, -1, 1, true, NULL::integer, NULL::integer))
-        OR (a.id = cottage AND (a.name, a.category, a.default_state, a.anchor_x, a.anchor_y, a.is_obstacle, a.render_scale,
-                                a.footprint_left, a.footprint_right, a.footprint_top, a.footprint_bottom, a.door_offset_x, a.door_offset_y,
-                                a.visible_when_inside, a.stand_offset_x, a.stand_offset_y)
-            IS NOT DISTINCT FROM ('Ironmaster''s Cottage', 'structure', 'default', (106.0 / 188.0)::double precision, (124.0 / 164.0)::double precision, true, 1::double precision,
-                                  3, 2, 4, 1, -1, 1, false, NULL::integer, NULL::integer))
-        OR (a.id = pit AND (a.name, a.category, a.default_state, a.anchor_x, a.anchor_y, a.is_obstacle, a.render_scale,
-                            a.footprint_left, a.footprint_right, a.footprint_top, a.footprint_bottom, a.door_offset_x, a.door_offset_y,
-                            a.visible_when_inside, a.stand_offset_x, a.stand_offset_y)
-            IS NOT DISTINCT FROM ('Bog Ore Pit', 'nature', 'stocked', (62.0 / 120.0)::double precision, (49.0 / 80.0)::double precision, false, 1::double precision,
-                                  0, 0, 0, 0, NULL::integer, NULL::integer, false, NULL::integer, NULL::integer));
-    IF bad <> 3 THEN
+    -- Checks: every authored column, against what it was written from.
+    IF (SELECT count(*) FROM asset a JOIN llm1261_asset n ON n.id = a.id
+         WHERE (a.name, a.category, a.default_state, a.anchor_x, a.anchor_y, a.layer, a.pack_id, a.interior, a.fits_slot,
+                a.source_file, a.rotation_algo, a.transition_spread_seconds, a.is_obstacle, a.is_passage, a.z_index,
+                a.footprint_left, a.footprint_right, a.footprint_top, a.footprint_bottom, a.door_offset_x, a.door_offset_y,
+                a.visible_when_inside, a.stand_offset_x, a.stand_offset_y, a.occupied_min_count, a.occupied_night_only, a.render_scale)
+               IS NOT DISTINCT FROM
+               (n.name, n.category, n.default_state, n.anchor_x, n.anchor_y, 'objects', NULL::text, false, NULL::text,
+                NULL::text, 'random_per_object', 0, n.is_obstacle, false, 10,
+                n.footprint_left, n.footprint_right, n.footprint_top, n.footprint_bottom, n.door_offset_x, n.door_offset_y,
+                n.visible_when_inside, NULL::integer, NULL::integer, 1, false, 1::double precision)) <> 3 THEN
         RAISE EXCEPTION 'LLM-1261: the asset rows are not as authored';
     END IF;
     IF (SELECT count(*) FROM asset_state s JOIN llm1261_state n ON n.asset_id = s.asset_id AND n.state = s.state
@@ -169,9 +175,9 @@ BEGIN
         RAISE EXCEPTION 'LLM-1261: the state tags are not as authored';
     END IF;
     IF (SELECT count(*) FROM asset_state_light l JOIN asset_state s ON s.id = l.state_id
-         WHERE s.state = 'lit'
-           AND ((s.asset_id = bloomery AND (l.color, l.radius, l.offset_x, l.offset_y) = ('#FFA050', 150, -25, -4))
-             OR (s.asset_id = cottage AND (l.color, l.radius, l.offset_x, l.offset_y) = ('#FFB872', 110, 4, -18)))) <> 2
+          JOIN llm1261_light n ON n.asset_id = s.asset_id AND n.state = s.state
+         WHERE (l.color, l.radius, l.energy, l.offset_x, l.offset_y, l.flicker_amplitude, l.flicker_period_ms, l.pair_offset_x)
+               = (n.color, n.radius, n.energy, n.offset_x, n.offset_y, n.flicker_amplitude, n.flicker_period_ms, n.pair_offset_x)) <> 2
        OR (SELECT count(*) FROM asset_state_light l JOIN asset_state s ON s.id = l.state_id
             WHERE s.asset_id IN (bloomery, cottage, pit)) <> 2 THEN
         RAISE EXCEPTION 'LLM-1261: the lights are not one on each building''s lit state, as authored';

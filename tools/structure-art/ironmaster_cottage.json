@@ -1,0 +1,38 @@
+{
+    "asset_id": "df8c4075-715e-4750-a9af-1fba98ee7390",
+    "name": "Ironmaster's Cottage",
+    "sheet_file": "client/assets/structures/ironmaster_cottage.png",
+    "sheet": "res://assets/structures/ironmaster_cottage.png",
+    "render_scale": 1,
+    "frame": [
+        188,
+        164
+    ],
+    "anchor_px": [
+        106,
+        124
+    ],
+    "states": [
+        {
+            "state": "default",
+            "src_x": 0,
+            "src_y": 0,
+            "src_w": 188,
+            "src_h": 164,
+            "tag": "day-active"
+        },
+        {
+            "state": "lit",
+            "src_x": 188,
+            "src_y": 0,
+            "src_w": 188,
+            "src_h": 164,
+            "tag": "night-active"
+        }
+    ],
+    "light": {
+        "state": "lit",
+        "offset_x": 4,
+        "offset_y": -18
+    }
+}

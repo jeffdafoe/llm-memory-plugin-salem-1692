@@ -4,7 +4,7 @@ art.
 
     python tools/landscape-art/bog_ore_pit.py
     python tools/landscape-art/bog_ore_pit.py --out DIR   # elsewhere (prototypes)
-    python tools/landscape-art/bog_ore_pit.py --check     # a fresh paint, margins, the migration
+    python tools/landscape-art/bog_ore_pit.py --check     # a fresh paint, margins, the catalog manifest
 
 Writes client/assets/trees/bog_ore_pit.png: one row of two FW x FH frames
 (pack px drawn at density 2, shown at render_scale 1), left to right the
@@ -40,6 +40,7 @@ outline.
 """
 
 import argparse
+import json
 import math
 import os
 import random
@@ -51,6 +52,7 @@ import build as B
 import fences as F
 import plants as P
 
+HERE_DIR = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = B.OUT_DIR
 NAME = "bog_ore_pit"
 FRAME = (60, 40)          # pack px; drawn at density 2 (120x80)
@@ -310,13 +312,38 @@ def build_sheet():
 # The catalog's anchor, as a share of the frame: the pit's middle, where a
 # digger stands over it.
 ANCHOR = (PIT[0] / FRAME[0], PIT[1] / FRAME[1])
-MIGRATION = os.path.join(B.ROOT, "migrations", "LLM-1261-bloomery-art_up.sql")
+CATALOG = os.path.join(HERE_DIR, NAME + ".json")
+ASSET_ID = "e36933ce-6874-42bf-8a8e-79be9432878a"
+
+
+def catalog():
+    """What the art dictates for its catalog rows (migration
+    LLM-1261-bloomery-art): the sheet, each state's frame on it and its tag,
+    the anchor, the render scale. Written beside this script as
+    NAME.json; the engine's integration test holds the migrated rows to it."""
+    fw, fh = FRAME[0] * DENSITY, FRAME[1] * DENSITY
+    out = {
+        "asset_id": ASSET_ID,
+        "name": 'Bog Ore Pit',
+        "sheet_file": 'client/assets/trees/bog_ore_pit.png',
+        "sheet": 'res://assets/trees/bog_ore_pit.png',
+        "render_scale": 1,
+        "frame": [fw, fh],
+        "anchor_px": list((round(ANCHOR[0] * fw), round(ANCHOR[1] * fh))),
+        "states": [{"state": s, "src_x": i * fw, "src_y": 0, "src_w": fw, "src_h": fh, "tag": t}
+                   for i, (s, t) in enumerate(zip(LOOKS, ("berries", "bare")))],
+    }
+    return out
+
+
+def catalog_text():
+    return json.dumps(catalog(), indent=4) + "\n"
 
 
 def check(out_dir):
     """The sheet is exactly what this script paints now, each frame clear of
-    its edges; the migration points the two states at the frames and the
-    asset at the anchor."""
+    its edges; the catalog manifest (bog_ore_pit.json) is what the art
+    dictates."""
     ok = True
     sheet = Image.open(os.path.join(out_dir, NAME + ".png")).convert("RGBA")
     fresh = build_sheet()
@@ -328,19 +355,8 @@ def check(out_dir):
         if any(F.edges_touched(sheet.crop((i * fw, 0, (i + 1) * fw, fh)))):
             print("bog_ore_pit %s: art on the frame edge" % look)
             ok = False
-    if os.path.exists(MIGRATION):
-        text = open(MIGRATION, encoding="utf-8").read()
-        for i, look in enumerate(LOOKS):
-            row = "(pit, '%s', 'res://assets/trees/bog_ore_pit.png', %d, 0, %d, %d, 1, 0, '" % (look, i * fw, fw, fh)
-            if row not in text:
-                print("migration: no state row %s" % row)
-                ok = False
-        anchor = "(%d.0 / %d.0)::double precision, (%d.0 / %d.0)::double precision" % (round(ANCHOR[0] * fw), fw, round(ANCHOR[1] * fh), fh)
-        if text.count(anchor) != 2:
-            print("migration: the anchor is not %s in both the insert and the check" % anchor)
-            ok = False
-    else:
-        print("migration %s: missing" % MIGRATION)
+    if not os.path.exists(CATALOG) or open(CATALOG, encoding="utf-8").read() != catalog_text():
+        print("bog_ore_pit: %s is not what the art dictates (rerun the painter)" % os.path.basename(CATALOG))
         ok = False
     return ok
 
@@ -353,6 +369,9 @@ def main():
     if args.check:
         sys.exit(0 if check(args.out) else 1)
     os.makedirs(args.out, exist_ok=True)
+    if args.out == OUT_DIR:
+        with open(CATALOG, "w", encoding="utf-8", newline="\n") as f:
+            f.write(catalog_text())
     build_sheet().save(os.path.join(args.out, NAME + ".png"))
     print("painted bog_ore_pit")
 

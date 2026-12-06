@@ -3,14 +3,16 @@
 
     python tools/structure-art/bloomery.py
     python tools/structure-art/bloomery.py --out DIR   # elsewhere (prototypes)
-    python tools/structure-art/bloomery.py --check     # a fresh paint, margins, the anchor, the migration
+    python tools/structure-art/bloomery.py --check     # a fresh paint, margins, the anchor, the catalog manifest
 
 Writes client/assets/structures/bloomery.png: two frames (FW x FH pack px
 drawn at density 2, shown at render_scale 1), the day look and the lit look
 (the fire bright inside the furnace's arch, a little of its light on the
 floor before it and on the nearest posts, a glow and sparks over the
-stack). --check
-holds the catalog rows (migration LLM-1261-bloomery-art) to the art.
+stack), and bloomery.json beside this script, the catalog manifest: what
+the art dictates for its rows in migration LLM-1261-bloomery-art. --check
+holds the sheet and the manifest to a fresh paint; the engine's
+integration test holds the migrated rows to the manifest.
 
 A country bloomery of the 1690s, the kind a Saugus-trained hand would build
 by a bog: a squat furnace of fieldstone laid in clay, wider at the foot, its
@@ -33,6 +35,7 @@ ironmaster's cottage shares (ironmaster_cottage.py).
 """
 
 import argparse
+import json
 import math
 import os
 import random
@@ -291,12 +294,12 @@ def furnace(d, rnd, lit=False):
         # Banked by day, never let out: dark in the throat, a bed of dull red
         # coals across the floor of the mouth, a red glow over them.
         d.polygon(sc(hole), fill=B.ramp(SOOT, 0.1))
-        glow = [fr(m0 + 1.0, 0.3)] + [fr(m + (m1 - m0 - 2.0) / 2 * math.cos(math.pi * j / 8), crown * 0.38 + 1.0 * math.sin(math.pi * j / 8)) for j in range(8, -1, -1)] + [fr(m1 - 1.0, 0.3)]
-        d.polygon(sc(glow), fill=B.ramp(ORE, 0.4))
-        quad(d, fr, m0 + 1.2, m1 - 1.2, 0.3, 1.6, B.ramp(ORE, 0.75))
+        glow = [fr(m0 + 1.0, 0.3)] + [fr(m + (m1 - m0 - 2.0) / 2 * math.cos(math.pi * j / 8), crown * 0.48 + 1.0 * math.sin(math.pi * j / 8)) for j in range(8, -1, -1)] + [fr(m1 - 1.0, 0.3)]
+        d.polygon(sc(glow), fill=B.ramp(ORE, 0.6))
+        quad(d, fr, m0 + 1.2, m1 - 1.2, 0.3, 2.0, B.ramp(ORE, 0.92))
         for k in range(5):
-            x, y = fr(m0 + 1.6 + k * (m1 - m0 - 3.2) / 4, 1.0 + 0.3 * (k % 2))
-            d.ellipse(((x - 0.45) * P.S, (y - 0.35) * P.S, (x + 0.45) * P.S, (y + 0.35) * P.S), fill=B.ramp(I.LIT, 0.42))
+            x, y = fr(m0 + 1.6 + k * (m1 - m0 - 3.2) / 4, 1.1 + 0.4 * (k % 2))
+            d.ellipse(((x - 0.5) * P.S, (y - 0.4) * P.S, (x + 0.5) * P.S, (y + 0.4) * P.S), fill=B.ramp(I.LIT, 0.6))
     # The lintel: one long stone over the arch.
     quad(d, fr, m0 - 2.0, m1 + 2.0, crown + 1.4, crown + 3.0, B.ramp(FIELD, 0.52))
     d.line(sc([fr(m0 - 2.0, crown + 3.0), fr(m1 + 2.0, crown + 3.0)]), fill=B.ramp(FIELD, 0.78), width=width(0.4))
@@ -412,7 +415,7 @@ def roof(d, rnd):
         I.rough_line(d, [(apex[0], apex[1] - 0.5), (end[0], end[1] - 0.5)], B.ramp(I.TRIM, 0.6), 0.5, rnd)
 
 
-def rough_shingles(d, at, rnd, n=30):
+def rough_shingles(d, at, rnd, n=55):
     """Over a slope the Inn's slope_shingles laid, mapped by at(s, t): break
     its courses up. Odd shingles laid over the rows, of their own widths and
     lengths and shades, some newer, some slipped; the eave course ragged,
@@ -425,11 +428,22 @@ def rough_shingles(d, at, rnd, n=30):
     s_ = rnd.uniform(0.0, 0.03)
     while s_ < 0.98:
         w = rnd.uniform(0.015, 0.05)
-        if rnd.random() < 0.55:
-            drop = rnd.uniform(-0.05, 0.03)
+        if rnd.random() < 0.8:
+            drop = rnd.uniform(-0.07, 0.04)
             shingle(s_, min(1.0, s_ + w), drop, drop + rnd.uniform(0.07, 0.13), I.NEWER if rnd.random() < 0.08 else I.SHINGLE,
                     0.58 + rnd.uniform(-0.14, 0.1))
-        s_ += w + rnd.uniform(0.0, 0.03)
+        s_ += w + rnd.uniform(0.0, 0.025)
+    # A few course edges stepped out of line: a run of shingles laid a
+    # little high or low across part of a course.
+    for _ in range(7):
+        t = rnd.uniform(0.12, 0.85)
+        s_ = rnd.uniform(0.0, 0.8)
+        end = s_ + rnd.uniform(0.06, 0.18)
+        step = rnd.uniform(-0.03, 0.03)
+        while s_ < min(0.99, end):
+            w = rnd.uniform(0.015, 0.04)
+            shingle(s_, min(1.0, s_ + w), t + step, t + step + rnd.uniform(0.07, 0.1), I.SHINGLE, 0.6 + rnd.uniform(-0.12, 0.1))
+            s_ += w + rnd.uniform(0.0, 0.012)
     # Odd shingles over the field, fewer toward the middle.
     for _ in range(n):
         t = min(0.92, max(0.08, rnd.choice((rnd.uniform(0.08, 0.3), rnd.uniform(0.3, 0.75), rnd.uniform(0.75, 0.92)))))
@@ -440,9 +454,9 @@ def rough_shingles(d, at, rnd, n=30):
     s_ = 0.0
     while s_ < 0.98:
         w = rnd.uniform(0.02, 0.06)
-        t0 = rnd.uniform(0.88, 0.93)
+        t0 = rnd.uniform(0.82, 0.93)
         shingle(s_, min(1.0, s_ + w), t0, 1.0, I.SHINGLE, 0.62 + rnd.uniform(-0.12, 0.1))
-        s_ += w
+        s_ += w + (rnd.uniform(0.005, 0.02) if rnd.random() < 0.3 else 0.0)
 
 
 FLUE = None
@@ -577,16 +591,24 @@ def anvil(d, sd, rnd):
     d.polygon(sc([(x + r + 0.6, y + 0.2), (x + r + 2.6, y - 0.2), (x + r + 2.6, y + 0.8), (x + r + 0.6, y + 1.0)]), fill=B.ramp(I.IRON, 0.35))
     # The bars, the week's make, laid side by side across two bearers:
     # long, square, dark iron with a lit top edge, an outline so they read.
-    bu, bv = 46.0, -4.5
+    bu, bv, bh = 46.0, -4.5, 1.8
+    v0, v1 = bv - 3.2, bv + 3.2
+    # The bearers: two squared timbers across under the bars, their faces
+    # lit, their shadow on the ground.
     for k in (0, 1):
-        x0, y0 = gp(bu - 3.5 + 8.5 * k, bv - 0.5)
-        d.line(sc([(x0 - 0.6, y0 - 1.8), (x0 + 0.9, y0 + 1.6)]), fill=B.ramp(I.OAK, 0.35), width=width(1.0))
-    for k in range(4):
-        v = bv - 1.6 + k * 1.1
-        a_, b_ = gp(bu - 5.5, v, 0.9), gp(bu + 6.5, v, 0.9)
-        d.line(sc([a_, b_]), fill=B.ramp(I.IRON, 0.0), width=width(1.5))
-        d.line(sc([a_, b_]), fill=B.ramp(I.SHOE, 0.35), width=width(0.9))
-        d.line(sc([(a_[0], a_[1] - 0.35), (b_[0], b_[1] - 0.35)]), fill=B.ramp(I.SHOE, 0.8), width=width(0.35))
+        u = bu - 3.5 + 8.0 * k
+        a_, b_ = gp(u, v0), gp(u, v1)
+        sd.polygon(sc([a_, b_, (b_[0] + 1.2, b_[1] + 0.6), (a_[0] + 1.2, a_[1] + 0.6)]), fill=200)
+        quad(d, side(u + 0.7), v0, v1, 0, bh, B.ramp(I.OAK, 0.3))
+        quad(d, front(v0), u - 0.7, u + 0.7, 0, bh, B.ramp(I.OAK, 0.55))
+        d.polygon(sc([gp(u - 0.7, v0, bh), gp(u + 0.7, v0, bh), gp(u + 0.7, v1, bh), gp(u - 0.7, v1, bh)]), fill=B.ramp(I.WOOD, 0.62))
+    # The bars, far one first, a clear gap of ground between each.
+    for k in range(3, -1, -1):
+        v = bv - 2.4 + k * 1.6
+        a_, b_ = gp(bu - 5.5, v, bh + 0.5), gp(bu + 6.5, v, bh + 0.5)
+        d.line(sc([a_, b_]), fill=B.ramp(I.IRON, 0.0), width=width(1.4))
+        d.line(sc([a_, b_]), fill=B.ramp(I.SHOE, 0.4), width=width(0.8))
+        d.line(sc([(a_[0], a_[1] - 0.4), (b_[0], b_[1] - 0.4)]), fill=B.ramp(I.SHOE, 0.98), width=width(0.4))
 
 
 # ---------------------------------------------------------------- frames
@@ -666,7 +688,34 @@ def build_sheet():
 # The catalog's anchor, frame px: the middle of the shed's ground plan,
 # gp(UW / 2, VD / 2) at density 2, to the whole pixel (migration LLM-1261).
 ANCHOR_PX = (103, 142)
-MIGRATION = os.path.join(B.ROOT, "migrations", "LLM-1261-bloomery-art_up.sql")
+CATALOG = os.path.join(HERE, NAME + ".json")
+ASSET_ID = "235f7d16-af53-474f-a8ce-d5fd868caf2d"
+
+
+def catalog():
+    """What the art dictates for its catalog rows (migration
+    LLM-1261-bloomery-art): the sheet, each state's frame on it and its tag,
+    the anchor, the render scale and where the lit state's light sits (the furnace mouth). Written beside this script as
+    NAME.json; the engine's integration test holds the migrated rows to it."""
+    fw, fh = FW * DENSITY, FH * DENSITY
+    out = {
+        "asset_id": ASSET_ID,
+        "name": 'Bloomery',
+        "sheet_file": 'client/assets/structures/bloomery.png',
+        "sheet": 'res://assets/structures/bloomery.png',
+        "render_scale": 1,
+        "frame": [fw, fh],
+        "anchor_px": list(ANCHOR_PX),
+        "states": [{"state": s, "src_x": i * fw, "src_y": 0, "src_w": fw, "src_h": fh, "tag": t}
+                   for i, (s, t) in enumerate(zip(FRAMES, ("day-active", "night-active")))],
+    }
+    mx, my = mouth_offset()
+    out["light"] = {"state": "lit", "offset_x": mx, "offset_y": my}
+    return out
+
+
+def catalog_text():
+    return json.dumps(catalog(), indent=4) + "\n"
 
 
 def mouth_offset():
@@ -689,8 +738,7 @@ def flue_offset():
 def check(out_dir):
     """The sheet is exactly what this script paints now, the frames of their
     size with no art on their outer rows or columns; the anchor is still the
-    ground plan's middle; the migration points the states at the frames and
-    the asset at the anchor."""
+    ground plan's middle; the catalog manifest is what the art dictates."""
     ok = True
     sheet = Image.open(os.path.join(out_dir, NAME + ".png")).convert("RGBA")
     fresh = build_sheet()
@@ -709,23 +757,8 @@ def check(out_dir):
     if abs(ax * DENSITY - ANCHOR_PX[0]) > 1 or abs(ay * DENSITY - ANCHOR_PX[1]) > 1:
         print("bloomery: ANCHOR_PX %s is not the ground plan's middle (%.1f, %.1f)" % (ANCHOR_PX, ax * DENSITY, ay * DENSITY))
         ok = False
-    if os.path.exists(MIGRATION):
-        text = open(MIGRATION, encoding="utf-8").read()
-        for i, name in enumerate(FRAMES):
-            row = "(bloomery, '%s', 'res://assets/structures/bloomery.png', %d, 0, %d, %d, 1, 0, '" % (name, i * fw, fw, fh)
-            if row not in text:
-                print("migration: no state row %s" % row)
-                ok = False
-        anchor = "(%d.0 / %d.0)::double precision, (%d.0 / %d.0)::double precision" % (ANCHOR_PX[0], fw, ANCHOR_PX[1], fh)
-        if text.count(anchor) != 2:
-            print("migration: the anchor is not %s in both the insert and the check" % anchor)
-            ok = False
-        mx, my = mouth_offset()
-        if "'#FFA050', 150, 1, %d, %d" % (mx, my) not in text:
-            print("migration: the lit state's light is not at the furnace mouth (%d, %d)" % (mx, my))
-            ok = False
-    else:
-        print("migration %s: missing" % MIGRATION)
+    if not os.path.exists(CATALOG) or open(CATALOG, encoding="utf-8").read() != catalog_text():
+        print("bloomery: %s is not what the art dictates (rerun the painter)" % os.path.basename(CATALOG))
         ok = False
     return ok
 
@@ -738,6 +771,9 @@ def main():
     if args.check:
         sys.exit(0 if check(args.out) else 1)
     os.makedirs(args.out, exist_ok=True)
+    if args.out == OUT_DIR:
+        with open(CATALOG, "w", encoding="utf-8", newline="\n") as f:
+            f.write(catalog_text())
     build_sheet().save(os.path.join(args.out, NAME + ".png"))
     print("painted bloomery; the mouth is", mouth_offset(), "and the flue", flue_offset(), "world px from the anchor")
 
