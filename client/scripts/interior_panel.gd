@@ -3681,6 +3681,10 @@ func _draw_anims() -> void:
             spr.remove_meta("piece")
         spr.hframes = maxi(1, int(anim.get("frames", 1)))
         spr.set_meta("fps", float(anim.get("fps", 6.0)))
+        # The Mill's gearing (LLM-1258) turns with the wheel outside, not on
+        # its own clock.
+        if anim.has("turns_with"):
+            spr.set_meta("turns_with", str(anim["turns_with"]))
         (_people if sorted else _anims).add_child(spr)
     _animate(0.0)
 
@@ -3761,7 +3765,9 @@ func _sheet_rect(x: int, y: int, w: int, h: int) -> Rect2:
 func _animate(delta: float) -> void:
     _anim_time += delta
     for spr in _anims.get_children() + _people.get_children():
-        if spr.has_meta("fps"):
+        if spr.has_meta("turns_with"):
+            spr.frame = world.building_doors.wheel_step(structure_id, spr.hframes) if world != null else 0
+        elif spr.has_meta("fps"):
             spr.frame = int(_anim_time * float(spr.get_meta("fps"))) % spr.hframes
 
 

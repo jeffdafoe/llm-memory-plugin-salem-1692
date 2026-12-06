@@ -162,6 +162,39 @@ const ROOMS := {
         # The shaving horse is the seat: a piece of the room, with no chair.
         "piece_seats": ["shaving_horse"],
     },
+    # Joseph's Mill (LLM-1258), the stone floor: 10 x 9 tiles, its own room
+    # (tools/interior-art/mill.py). The stage (the hurst) across the back
+    # carries two pairs of stones; under it the gear train turns with the
+    # wheel outside (the anim `turns_with` the building's wheel,
+    # building_doors.gd): the pit wheel, the wallower, the great spur wheel
+    # and a stone nut under each pair. The meal ark under the west spout,
+    # Joseph's place at its west end; a sack filling under the east spout;
+    # steps up to the stage with the sack rope; a spare runner stone on the
+    # floor for dressing.
+    "b6f5fdfb-ca48-492d-978e-55239b8e53a1": {
+        "title": "Mill",
+        "sheet": "res://assets/interiors/mill_common.png",
+        "pieces_sheet": "res://assets/interiors/mill_pieces.png",
+        "daylight": "res://assets/interiors/mill_daylight.png",
+        "near_door": "res://assets/interiors/near_door.png",
+        "density": 2,
+        "size": Vector2i(160, 144),
+        "pieces": [
+            # The stage: the stones, hoppers, crane and the gear train under it.
+            {"x": 0, "y": 0, "w": 136, "h": 80, "sort_y": 79},
+            # The meal ark under the west spout.
+            {"x": 22, "y": 80, "w": 42, "h": 20, "sort_y": 99},
+            # A sack filling under the east spout, two full ones by it.
+            {"x": 96, "y": 80, "w": 30, "h": 22, "sort_y": 101},
+            # The steps up to the stage and the sack rope.
+            {"x": 136, "y": 18, "w": 24, "h": 94, "sort_y": 111},
+            # The spare runner stone on its blocks.
+            {"x": 40, "y": 104, "w": 32, "h": 22, "sort_y": 124},
+        ],
+        "anims": [
+            {"sheet": "res://assets/interiors/mill_gear.png", "frames": 48, "fps": 0.0, "x": 4, "y": 46, "sort_y": 80, "turns_with": "wheel"},
+        ],
+    },
     # Homes (LLM-782): one room per house type, keyed by the plan's `art` — every
     # home placed as that type shares it; the title is the home's name. Built
     # by build_rooms.gd's HOMES, which prints these. `covers` is each bed's

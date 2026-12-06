@@ -40,7 +40,7 @@ def figure():
 def plan_for(art):
     data = json.load(open(os.path.join(C.ROOT, "engine", "sim", "roomlayout", "layouts.json"), encoding="utf-8"))
     for r in data["rooms"]:
-        if r.get("art") == art:
+        if r.get("art") == art or r.get("structure_id") == art:
             return r
     return {}
 
@@ -65,7 +65,11 @@ def render(key, sheet_dir, villager=None, density=None):
     body = body.resize((body.width * d, body.height * d), Image.NEAREST)
     plan = plan_for(key)
     items = [(sy, "piece", (x, y, w, h)) for x, y, w, h, sy in entry["pieces"]]
-    for st in plan.get("stations", []):
+    # Everyone the plan places: its stations, the keeper's place and each
+    # chore's spot that gives one.
+    spots = list(plan.get("stations", [])) + ([plan["keeper"]] if "keeper" in plan else [])
+    spots += [c for c in plan.get("chores", []) if "at" in c]
+    for st in spots:
         ax, ay = st["at"]
         items.append((ay + 0.5, "person", (ax, ay, st.get("id", ""), st.get("pose", ""))))
     for _sy, kind, v in sorted(items, key=lambda t: t[0]):
