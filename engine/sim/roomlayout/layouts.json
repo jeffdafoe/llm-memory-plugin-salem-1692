@@ -182,7 +182,7 @@
             ]
         },
         {
-            "assets": ["Red House (Tiny)"],
+            "assets": ["Red House (Tiny)", "House West (Small)"],
             "art": "home_red_tiny",
             "name": "Home",
             "grid": [

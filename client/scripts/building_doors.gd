@@ -1,8 +1,8 @@
 extends RefCounted
 ## A building's front door on the map (LLM-1225): the Tavern's and the Inn's
 ## (LLM-1241) swing inward for whoever goes in or comes out and shut behind
-## them; the Workshop's barn doors (LLM-1246) swing out, and stand open while
-## its keeper is in. The engine has them
+## them, as does House West (Small)'s (LLM-1259); the Workshop's barn doors (LLM-1246)
+## swing out, and stand open while its keeper is in. The engine has them
 ## on the door tile (the asset's door offset) as they pass; nothing here moves
 ## anyone.
 ##
@@ -59,6 +59,13 @@ const MILL_DOOR_STEPS := 3
 const MILL_WHEEL_AT := Vector2(-134, -65)
 const MILL_WHEEL_FRAME := Vector2(102, 126)
 const MILL_WHEEL_STEPS := 16
+## House West (Small) (migration LLM-1259-house-west-small), the small homes
+## whose door is in the west gable end, and its door sheet (tools/structure-art/house.py
+## build_door_sheet), the same way; house.py --check reads these four lines.
+const HOUSE_WEST_SMALL := "247ac978-d75a-44c9-8287-4aa6c0840d8d"
+const HOUSE_WEST_SMALL_DOOR_AT := Vector2(-56, -60)
+const HOUSE_WEST_SMALL_DOOR_FRAME := Vector2(16, 74)
+const HOUSE_WEST_SMALL_DOOR_STEPS := 3
 const DOORS := {
     TAVERN: {"art": preload("res://assets/structures/tavern-door.png"), "at": TAVERN_DOOR_AT,
         "frame": TAVERN_DOOR_FRAME, "steps": TAVERN_DOOR_STEPS},
@@ -70,6 +77,8 @@ const DOORS := {
         "frame": MILL_DOOR_FRAME, "steps": MILL_DOOR_STEPS,
         "wheel": {"art": preload("res://assets/structures/mill-wheel.png"), "at": MILL_WHEEL_AT,
             "frame": MILL_WHEEL_FRAME, "steps": MILL_WHEEL_STEPS}},
+    HOUSE_WEST_SMALL: {"art": preload("res://assets/structures/house_west_small-door.png"), "at": HOUSE_WEST_SMALL_DOOR_AT,
+        "frame": HOUSE_WEST_SMALL_DOOR_FRAME, "steps": HOUSE_WEST_SMALL_DOOR_STEPS},
 }
 ## The state whose look is the door sheet's second row.
 const LIT_STATE := "lit"
