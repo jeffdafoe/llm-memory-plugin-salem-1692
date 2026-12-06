@@ -5882,7 +5882,7 @@ func _test_packed_room_sheets() -> void:
         if InteriorRooms.ROOMS[key].has("near_door"):
             near += 1
             _check("%s: the near door at density 2" % key, int(InteriorRooms.ROOMS[key].get("density", 1)), 2)
-    _check("ten rooms have a near door", near, 10)
+    _check("eleven rooms have a near door", near, 11)
     _done()
 
 

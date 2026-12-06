@@ -9,11 +9,13 @@ import (
 const tavern = "019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9"
 const inn = "019d98af-ac9b-7833-8e03-5a7015bb5b0c"
 const workshop = "019e0e3c-56fb-71a2-96b3-0f0740b6077b"
+const mill = "b6f5fdfb-ca48-492d-978e-55239b8e53a1"
 
 func TestSeedParses(t *testing.T) {
 	// The Inn's room is its footprint; the Tavern's runs on west of the stairs
-	// (LLM-1213); the Workshop has its own shop (LLM-1246).
-	for id, width := range map[string]int{tavern: 18, inn: 8, workshop: 7} {
+	// (LLM-1213); the Workshop has its own shop (LLM-1246), the Mill its stone
+	// floor (LLM-1258).
+	for id, width := range map[string]int{tavern: 18, inn: 8, workshop: 7, mill: 8} {
 		l := For(id)
 		if l == nil {
 			t.Fatalf("no plan for %s", id)
@@ -25,8 +27,8 @@ func TestSeedParses(t *testing.T) {
 	if For("nowhere") != nil {
 		t.Error("a structure without a room has a plan")
 	}
-	if got := len(All()); got != 3 {
-		t.Errorf("All() = %d plans, want 3", got)
+	if got := len(All()); got != 4 {
+		t.Errorf("All() = %d plans, want 4", got)
 	}
 }
 
@@ -430,5 +432,25 @@ func TestCrankAndSmithChoresFaceEast(t *testing.T) {
 	}
 	if !got[DoCrank] || !got[DoSmith] || !got[DoSweep] {
 		t.Errorf("the Workshop's chores do %v, want crank, smith and sweep", got)
+	}
+}
+
+// LLM-1258: the Mill's chores, dressing the spare stone and turning the sack
+// hoist, are the wright's motions facing east, and Joseph reaches every one
+// he does from his place by the spout.
+func TestMillChoresReachable(t *testing.T) {
+	l := For(mill)
+	if l == nil {
+		t.Fatal("no plan for the Mill")
+	}
+	got := map[string]bool{}
+	for _, c := range l.Chores {
+		got[c.Do] = true
+		if c.For(ByKeeper) && l.KeeperPath(l.Keeper.Square, c.Square) == nil {
+			t.Errorf("the Mill's %s chore cannot be reached from Joseph's place", c.ID)
+		}
+	}
+	if !got[DoCrank] || !got[DoSmith] || !got[DoSweep] {
+		t.Errorf("the Mill's chores do %v, want crank, smith and sweep", got)
 	}
 }

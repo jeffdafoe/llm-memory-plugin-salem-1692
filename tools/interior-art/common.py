@@ -517,6 +517,7 @@ NEAR_DOORS = {
     "019d98af-ac9b-7833-8e03-5a7015bb5b0c": 64,     # the Inn's entry hall: the street door
     "inn_guest": 72,                                # an Inn guest room: the door to the hall
     "019e0e3c-56fb-71a2-96b3-0f0740b6077b": 56,     # Lewis's Workshop: the shop's doors
+    "b6f5fdfb-ca48-492d-978e-55239b8e53a1": 88,     # Joseph's Mill: the door under the sack beam
     "home_red_tiny": 56,
     "home_red_medium": 56,
     "home_red_small": 56,

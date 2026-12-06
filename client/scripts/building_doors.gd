@@ -14,6 +14,13 @@ extends RefCounted
 ## A door with `keeper_holds` is also open the whole time the building's keeper
 ## (a villager whose work_structure_id is it) is inside: Lewis at work in his
 ## shop has the doors thrown back.
+##
+## A building with a `wheel` (the Mill's water wheel, LLM-1258) has it drawn
+## over its picture always (the building's own frames have no wheel): it turns
+## at WHEEL_RUN steps a second with the sluice gate up while the keeper is in,
+## and at WHEEL_LEAK, the gate shut but leaking, while they are out, easing
+## between the two. Its sheet's rows, down: the gate up then shut, by day,
+## then the same lit. The Mill's room turns its gearing with it (wheel_step).
 ## world.gd registers each placed building (placed()), ticks this every frame,
 ## and calls draw() when it draws a building anew.
 
@@ -40,6 +47,18 @@ const WORKSHOP := "6d5f8a2a-e5e8-4bb8-a867-40d96b2435ca"
 const WORKSHOP_DOOR_AT := Vector2(-64, -44)
 const WORKSHOP_DOOR_FRAME := Vector2(78, 78)
 const WORKSHOP_DOOR_STEPS := 3
+## The Mill (migration LLM-1258-mill-building), its door sheet and its wheel
+## sheet (tools/structure-art/mill.py build_door_sheet, build_wheel_sheet):
+## MILL_WHEEL_STEPS steps of the wheel's turn from one arm to the next across,
+## four rows down, each a box that lies MILL_WHEEL_AT world px from the anchor.
+## mill.py --check reads these seven lines.
+const MILL := "1d3b6a52-6f0e-4c58-9a4e-5b8c1e7f2a61"
+const MILL_DOOR_AT := Vector2(2, -59)
+const MILL_DOOR_FRAME := Vector2(42, 74)
+const MILL_DOOR_STEPS := 3
+const MILL_WHEEL_AT := Vector2(-92, -51)
+const MILL_WHEEL_FRAME := Vector2(74, 98)
+const MILL_WHEEL_STEPS := 16
 const DOORS := {
     TAVERN: {"art": preload("res://assets/trees/tavern-door.png"), "at": TAVERN_DOOR_AT,
         "frame": TAVERN_DOOR_FRAME, "steps": TAVERN_DOOR_STEPS},
@@ -47,12 +66,24 @@ const DOORS := {
         "frame": INN_DOOR_FRAME, "steps": INN_DOOR_STEPS},
     WORKSHOP: {"art": preload("res://assets/structures/workshop-door.png"), "at": WORKSHOP_DOOR_AT,
         "frame": WORKSHOP_DOOR_FRAME, "steps": WORKSHOP_DOOR_STEPS, "keeper_holds": true},
+    MILL: {"art": preload("res://assets/structures/mill-door.png"), "at": MILL_DOOR_AT,
+        "frame": MILL_DOOR_FRAME, "steps": MILL_DOOR_STEPS,
+        "wheel": {"art": preload("res://assets/structures/mill-wheel.png"), "at": MILL_WHEEL_AT,
+            "frame": MILL_WHEEL_FRAME, "steps": MILL_WHEEL_STEPS}},
 }
 ## The state whose look is the door sheet's second row.
 const LIT_STATE := "lit"
 ## A Node2D holds the door's sprite: redrawing a building frees its Sprite2D
 ## children, and the holder must outlive that.
 const ART_NODE := "FrontDoor"
+const WHEEL_NODE := "Wheel"
+## The wheel's pace, steps of its sheet a second: driven (MILL_WHEEL_STEPS
+## steps are an eighth of a turn, so 12 is about five and a half turns a
+## minute), and with the gate shut, the leak barely moving it. It eases from
+## one to the other at WHEEL_EASE steps a second, every second.
+const WHEEL_RUN := 12.0
+const WHEEL_LEAK := 0.6
+const WHEEL_EASE := 6.0
 const TILE := 32.0
 const REACH := 48.0
 const SWING := 0.45
@@ -65,6 +96,9 @@ var _buildings := {}
 var _swing := {}
 ## Seconds each door stays open for someone who has just gone through.
 var _hold := {}
+## Each wheel's place in its sheet's cycle (steps, fractional) and its pace.
+var _wheel_at := {}
+var _wheel_pace := {}
 
 
 func _init(world: Node2D) -> void:
@@ -84,6 +118,7 @@ func placed(node: Node2D) -> void:
     if _buildings.get(sid) != node:
         _swing.erase(sid)
         _hold.erase(sid)
+        _wheel_pace.erase(sid)
     if door_of(str(node.get_meta("asset_id", ""))).is_empty():
         _buildings.erase(sid)
     else:
@@ -116,6 +151,8 @@ func tick(delta: float) -> void:
             _buildings.erase(sid)
             _swing.erase(sid)
             _hold.erase(sid)
+            _wheel_at.erase(sid)
+            _wheel_pace.erase(sid)
     var wanted := {}
     for sid in _hold.keys():
         _hold[sid] -= delta
@@ -145,6 +182,29 @@ func tick(delta: float) -> void:
         if _swing[sid] <= 0.0 and not wanted.has(sid):
             _swing.erase(sid)
         draw(_buildings[sid])
+    for sid in _buildings:
+        var wheel: Dictionary = door_of(str(_buildings[sid].get_meta("asset_id", ""))).get("wheel", {})
+        if wheel.is_empty():
+            continue
+        # A wheel first seen starts at the pace it should have, so one that
+        # comes into view while Joseph is in is already turning.
+        var want := WHEEL_RUN if _keeper_in(sid) else WHEEL_LEAK
+        var pace: float = move_toward(_wheel_pace.get(sid, want), want, WHEEL_EASE * delta)
+        _wheel_pace[sid] = pace
+        _wheel_at[sid] = fmod(_wheel_at.get(sid, 0.0) + pace * delta, float(wheel["steps"]))
+        _draw_wheel(_buildings[sid], wheel)
+
+
+## Which step of its cycle the wheel of `sid` is at, 0 to `steps` - 1 (a
+## building without one, or not yet ticked: 0). The Mill's room turns its
+## gearing to it, `steps` being its own strip's frames.
+func wheel_step(sid: String, steps: int) -> int:
+    var wheel: Dictionary = {}
+    if _buildings.has(sid) and is_instance_valid(_buildings[sid]):
+        wheel = door_of(str(_buildings[sid].get_meta("asset_id", ""))).get("wheel", {})
+    if wheel.is_empty() or steps <= 0:
+        return 0
+    return int(_wheel_at.get(sid, 0.0) / float(wheel["steps"]) * steps) % steps
 
 
 ## Whether the keeper of `sid` (a villager who works there) is inside it.
@@ -175,6 +235,8 @@ func draw(node: Node2D) -> void:
     var door := door_of(str(node.get_meta("asset_id", "")))
     if door.is_empty():
         return
+    if door.has("wheel"):
+        _draw_wheel(node, door["wheel"])
     var holder: Node2D = node.get_node_or_null(ART_NODE)
     var swing: float = _swing.get(str(node.get_meta("object_id", "")), 0.0)
     if swing <= 0.0:
@@ -198,3 +260,27 @@ func draw(node: Node2D) -> void:
     var row := 1 if str(node.get_meta("current_state", "")) == LIT_STATE else 0
     (holder.get_child(0) as Sprite2D).region_rect = Rect2(Vector2(column, row) * frame, frame)
     holder.visible = true
+
+
+## Draw a building's wheel at its step, in the row for its gate and its
+## state's look, over its picture (in its own holder, as the door's).
+func _draw_wheel(node: Node2D, wheel: Dictionary) -> void:
+    var holder: Node2D = node.get_node_or_null(WHEEL_NODE)
+    if holder == null:
+        holder = Node2D.new()
+        holder.name = WHEEL_NODE
+        var art := Sprite2D.new()
+        art.texture = wheel["art"]
+        art.centered = false
+        art.region_enabled = true
+        art.position = wheel["at"]
+        holder.add_child(art)
+        node.add_child(holder)
+    # Over the building's picture: a redraw puts a new picture on top.
+    if holder.get_index() < node.get_child_count() - 1:
+        node.move_child(holder, -1)
+    var sid := str(node.get_meta("object_id", ""))
+    var frame: Vector2 = wheel["frame"]
+    var column := int(_wheel_at.get(sid, 0.0)) % int(wheel["steps"])
+    var row := (2 if str(node.get_meta("current_state", "")) == LIT_STATE else 0) + (0 if _keeper_in(sid) else 1)
+    (holder.get_child(0) as Sprite2D).region_rect = Rect2(Vector2(column, row) * frame, frame)

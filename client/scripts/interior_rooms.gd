@@ -162,6 +162,37 @@ const ROOMS := {
         # The shaving horse is the seat: a piece of the room, with no chair.
         "piece_seats": ["shaving_horse"],
     },
+    # Joseph's Mill (LLM-1258), the stone floor: 8 x 7 tiles, its own room
+    # (tools/interior-art/mill.py). The hurst with the stones at the left,
+    # toward the wheel outside, its gearing turning with the wheel (the
+    # anim `turns_with` the building's wheel, building_doors.gd); the meal
+    # ark under the spout, Joseph's place beside it; sacks against the back
+    # wall; the sack hoist's windlass at the right, cranked from its west
+    # end; a spare runner stone on the floor for dressing.
+    "b6f5fdfb-ca48-492d-978e-55239b8e53a1": {
+        "title": "Mill",
+        "sheet": "res://assets/interiors/mill_common.png",
+        "pieces_sheet": "res://assets/interiors/mill_pieces.png",
+        "daylight": "res://assets/interiors/mill_daylight.png",
+        "near_door": "res://assets/interiors/near_door.png",
+        "density": 2,
+        "size": Vector2i(128, 112),
+        "pieces": [
+            # The hurst: the stage, the stones' tun, the hopper, the gearing.
+            {"x": 2, "y": 14, "w": 60, "h": 64, "sort_y": 77},
+            # The meal ark under the spout.
+            {"x": 28, "y": 78, "w": 32, "h": 20, "sort_y": 96},
+            # Sacks of meal against the back wall.
+            {"x": 66, "y": 28, "w": 28, "h": 22, "sort_y": 49},
+            # The sack hoist's windlass.
+            {"x": 98, "y": 26, "w": 28, "h": 46, "sort_y": 70},
+            # The spare runner stone on its blocks.
+            {"x": 82, "y": 82, "w": 30, "h": 20, "sort_y": 98},
+        ],
+        "anims": [
+            {"sheet": "res://assets/interiors/mill_gear.png", "frames": 16, "fps": 0.0, "x": 2, "y": 14, "sort_y": 78, "turns_with": "wheel"},
+        ],
+    },
     # Homes (LLM-782): one room per house type, keyed by the plan's `art` — every
     # home placed as that type shares it; the title is the home's name. Built
     # by build_rooms.gd's HOMES, which prints these. `covers` is each bed's
