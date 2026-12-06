@@ -1356,6 +1356,13 @@ type Actor struct {
 	// of the observable reactor contract. Ephemeral: wiped on LoadWorld.
 	inFlightSourceKeys map[WarrantSourceKey]struct{}
 
+	// inFlightScope is the conversation scope (tickScopeKey) the actor's
+	// in-flight turn was queued in — recorded at ReactorTickDue emit, read by
+	// the scope gate (LLM-1230) so the conversation stays reserved for the turn
+	// even if the actor leaves it before the turn completes. "" when no tick is
+	// in flight or the turn had no scope. Ephemeral: wiped on LoadWorld.
+	inFlightScope string
+
 	// recentlyConsumedSourceKeys is the bounded per-actor set of warrant
 	// source keys whose tick attempt addressed them — tryStampWarrant's
 	// third dedup path, suppressing a delayed duplicate of an already-

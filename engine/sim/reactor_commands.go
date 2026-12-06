@@ -350,6 +350,7 @@ func CompleteReactorTick(actorID ActorID, attemptID TickAttemptID, result TickRe
 			actor.TickInFlight = false
 			actor.TickAttemptID = ""
 			actor.inFlightSourceKeys = nil
+			actor.inFlightScope = ""
 
 			// Degeneracy observer (LLM-94): fold this completion's yield into
 			// the actor's futility streak. No-op unless explicitly enabled.
@@ -1037,6 +1038,9 @@ func EvaluateReactors(now time.Time) Command {
 				// in-flight dedup path reads this set, and CompleteReactorTick
 				// resolves it under the terminal-status policy.
 				actor.inFlightSourceKeys = sourceKeySet(warrantsCopy)
+				// LLM-1230: reserve the conversation for this turn until it
+				// completes (see tickScopeBusy).
+				actor.inFlightScope = tickScopeKey(w, actor)
 				recordReactorTick(actor, now, rateCap)
 				// LLM-156: count this tick toward the shared-VA's per-agent window
 				// too, so the slug's aggregate pacing sees it. No-op for an

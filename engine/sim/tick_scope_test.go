@@ -238,3 +238,98 @@ func TestEvaluateReactors_ScopeGate_GateChangeLogged(t *testing.T) {
 		t.Errorf("cal's admission deferrals = %d, want 1", got)
 	}
 }
+
+// TestEvaluateReactors_ScopeGate_LeftMidTurnStaysReserved: Bea's turn was queued
+// in the Tavern conversation. She walks out before it completes, but her turn
+// still answers that conversation, so Cal waits for it.
+func TestEvaluateReactors_ScopeGate_LeftMidTurnStaysReserved(t *testing.T) {
+	w, adm, _, served := buildAdmissionWaitWorld(t, []sim.ActorID{"bea", "cal"})
+	addStructures(t, w, "tavern")
+	joinAt(t, w, "tavern", "bea", "cal")
+	clearCycles(t, w)
+	now := time.Now().UTC()
+
+	openDueCycle(t, w, "bea", now, now)
+	scanWithSlots(t, w, adm, 2, now)
+	if _, err := w.Send(sim.LeaveHuddle("bea", now)); err != nil {
+		t.Fatalf("LeaveHuddle: %v", err)
+	}
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		world.Actors["bea"].InsideStructureID = ""
+		return nil, nil
+	}}); err != nil {
+		t.Fatalf("walk out: %v", err)
+	}
+
+	openDueCycle(t, w, "cal", now, now)
+	scanWithSlots(t, w, adm, 2, now.Add(time.Second))
+	if got, want := fmt.Sprint(*served), "[bea]"; got != want {
+		t.Fatalf("served while bea's Tavern turn is in flight = %s, want %s", got, want)
+	}
+	finishTick(t, w, "bea")
+	scanWithSlots(t, w, adm, 2, now.Add(2*time.Second))
+	if got, want := fmt.Sprint(*served), "[bea cal]"; got != want {
+		t.Errorf("served after bea's turn finished = %s, want %s", got, want)
+	}
+}
+
+// TestEvaluateReactors_ScopeGate_WalkedInMidTurnHolds: Bea's turn was queued
+// outdoors with no conversation; her walk carries her into the Tavern before it
+// runs. Her prompt will be built in the Tavern, so Cal waits for it.
+func TestEvaluateReactors_ScopeGate_WalkedInMidTurnHolds(t *testing.T) {
+	w, adm, _, served := buildAdmissionWaitWorld(t, []sim.ActorID{"bea", "cal"})
+	addStructures(t, w, "tavern")
+	joinAt(t, w, "tavern", "cal")
+	clearCycles(t, w)
+	now := time.Now().UTC()
+
+	openDueCycle(t, w, "bea", now, now)
+	scanWithSlots(t, w, adm, 2, now)
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		world.Actors["bea"].InsideStructureID = "tavern"
+		return nil, nil
+	}}); err != nil {
+		t.Fatalf("walk in: %v", err)
+	}
+
+	openDueCycle(t, w, "cal", now, now)
+	scanWithSlots(t, w, adm, 2, now.Add(time.Second))
+	if got, want := fmt.Sprint(*served), "[bea]"; got != want {
+		t.Errorf("served while bea's turn is in flight in the Tavern = %s, want %s", got, want)
+	}
+}
+
+// TestEvaluateReactors_ScopeGate_StallPin: a customer standing at an open
+// stall's loiter pin, not yet in a conversation, would join the keeper's
+// conversation on speaking, so they wait for the keeper's turn. A villager off
+// the pin is in no conversation and goes at once.
+func TestEvaluateReactors_ScopeGate_StallPin(t *testing.T) {
+	w, pin, stop := buildStallEncounterWorld(t, sim.StateIdle)
+	defer stop()
+	adm := &slotAdmission{}
+	served := &[]sim.ActorID{}
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		world.Settings.ReactorEvaluatorCadence = time.Hour
+		world.SetTickAdmissionController(adm)
+		world.Actors["buyer2"].Pos = sim.TilePos{X: pin.X + 20, Y: pin.Y + 20} // well off the pin
+		world.Subscribe(sim.SubscriberFunc(func(_ *sim.World, evt sim.Event) {
+			if e, ok := evt.(*sim.ReactorTickDue); ok {
+				adm.slots--
+				*served = append(*served, e.ActorID)
+			}
+		}))
+		return nil, nil
+	}}); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	now := time.Now().UTC()
+
+	openDueCycle(t, w, "keeper", now, now)
+	scanWithSlots(t, w, adm, 3, now)
+	openDueCycle(t, w, "buyer1", now, now)
+	openDueCycle(t, w, "buyer2", now, now)
+	scanWithSlots(t, w, adm, 3, now.Add(time.Second))
+	if got, want := fmt.Sprint(*served), "[keeper buyer2]"; got != want {
+		t.Errorf("served = %s, want %s (buyer1 at the pin waits for the keeper)", got, want)
+	}
+}

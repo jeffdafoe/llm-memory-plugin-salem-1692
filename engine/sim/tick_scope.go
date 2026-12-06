@@ -8,10 +8,30 @@ import "time"
 // Turns in one conversation must stay one at a time: two members deliberating
 // at once from the same snapshot both answer the same line, and neither sees the
 // other's reply. Turns in different conversations, or with no conversation, are
-// independent and may run side by side. EvaluateReactors holds a turn back when
-// another actor with the same scope key has TickInFlight set. TickInFlight is
-// set at emit, when the turn is queued, so the gate covers a queued turn as well
-// as a running one.
+// independent and may run side by side. EvaluateReactors holds a turn back while
+// another actor's turn is in flight (TickInFlight) in the same scope. A turn is
+// in flight from emit, when it is queued, until CompleteReactorTick, so the gate
+// covers a queued turn as well as a running one.
+//
+// An in-flight turn holds two scopes: the one it was queued in (inFlightScope,
+// recorded at emit) and the one its actor stands in now. The first keeps the
+// conversation reserved if the actor leaves it mid-turn — a walk already under
+// way can carry it out while the turn still answers that conversation. The
+// second covers an actor whose walk carries it INTO a conversation before its
+// prompt is built.
+//
+// Not covered: two turns already running when the engine itself puts both
+// actors into one conversation (an outdoor arrival encounter huddling two
+// walkers, both mid-turn). Both prompts were built before the conversation
+// existed. The window is one turn's latency and needs both actors in flight at
+// the moment of the meeting.
+//
+// A flag that never clears would hold a whole conversation, not one actor. The
+// worker reports every turn it runs through CompleteReactorTick, failures and
+// model timeouts included (RunTick always returns a result), and the subscriber
+// panics rather than drop a job. The only turns that end without a completion
+// are those still queued or running when the pool stops, and the pool stops
+// only at engine shutdown; LoadWorld clears every flag on the next start.
 
 // tickScopeKey names the conversation a turn by a belongs to, or "" when it
 // belongs to none. Two actors with the same non-empty key must not be in flight
@@ -39,11 +59,11 @@ func tickScopeKey(w *World, a *Actor) string {
 	return ""
 }
 
-// tickScopeBusy reports whether another actor in a's conversation has a turn
-// queued or running. The in-flight check comes first, so the scope keys
-// (conversationalScopeStructure resolves a loiter pin) are computed only when
-// some other turn is in flight — a handful of actors at most. MUST run on the
-// world goroutine.
+// tickScopeBusy reports whether another actor holds a turn in flight in a's
+// conversation, by either of the scopes described above. The in-flight check
+// comes first, so scope keys (conversationalScopeStructure resolves a loiter
+// pin) are computed only for the few actors with a turn in flight. MUST run on
+// the world goroutine.
 func tickScopeBusy(w *World, a *Actor) bool {
 	key := ""
 	keyed := false
@@ -58,7 +78,7 @@ func tickScopeBusy(w *World, a *Actor) bool {
 				return false
 			}
 		}
-		if tickScopeKey(w, other) == key {
+		if other.inFlightScope == key || tickScopeKey(w, other) == key {
 			return true
 		}
 	}
