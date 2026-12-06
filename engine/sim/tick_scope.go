@@ -24,12 +24,14 @@ import "time"
 // The evaluator's gate runs when a turn is queued, and a queued turn can wait
 // a while for a worker. A villager queued outdoors whose walk carries it into
 // the Tavern would then build a Tavern prompt while another Tavern turn is
-// still running. So the harness claims the scope again just before it builds
-// the prompt (ClaimTickScope, on the world goroutine): if another turn has
-// already claimed that conversation for its prompt, this turn goes back for a
-// retry (StaleStageScopeBusy) with its warrants reopened, and the evaluator's
-// gate holds the retry until that turn completes. The claim checks only other
-// prompt claims, so two queued turns never wait on each other there.
+// still running. So the harness claims the scope again when it builds the
+// prompt (ClaimTickScope, on the world goroutine): if another turn has already
+// claimed that conversation for its prompt, this turn goes back for a retry
+// (StaleStageScopeBusy) with its warrants reopened, and the evaluator's gate
+// holds the retry until that turn completes. The claim checks only other prompt
+// claims, so two queued turns never wait on each other there. The same command
+// builds the snapshot the prompt is rendered from, so the scope claimed is the
+// scope the prompt shows — a walk cannot slip in between the two.
 //
 // Not covered: two turns already running when the engine itself puts both
 // actors into one conversation (an outdoor arrival encounter huddling two
@@ -134,35 +136,44 @@ type TickScopeClaim struct {
 	// and has not completed. Build no prompt; retry later.
 	Busy bool
 
-	// Tick is World.TickCounter when the claim ran. A published snapshot with
-	// AtTick > Tick reflects the world at or after the claim, so a prompt built
-	// from it sees every turn that completed before the claim.
-	Tick uint64
+	// Snapshot is the world as the claim saw it, built in the same command —
+	// the snapshot the harness renders the prompt from. It reflects every turn
+	// that completed before the claim. Nil when Busy.
+	Snapshot *Snapshot
 }
 
 // ClaimTickScope is the prompt-build half of the scope gate (LLM-1230). The
-// harness sends it after the turn is taken off the queue and before it reads
-// the snapshot it builds the prompt from. It claims the conversation the actor
-// stands in NOW for this attempt, unless another in-flight turn has already
-// claimed the same one. A missing actor or a superseded attempt claims nothing
-// and is not Busy: the harness's preflight stale check reports those.
+// harness sends it when a worker takes the turn off the queue. It claims the
+// conversation the actor stands in NOW for this attempt, unless another
+// in-flight turn has already claimed the same one, and returns the snapshot to
+// build the prompt from. A missing actor or a superseded attempt claims nothing
+// and is not Busy; the snapshot shows it, and the harness's preflight stale
+// check reports it.
+//
+// The snapshot is built here rather than read from the next publish: any
+// command between the two could move the actor into a conversation the claim
+// never checked. The claim changes nothing a snapshot shows, so this one equals
+// what the command loop publishes right after it. The quote-coverage pass runs
+// first, as before every publish (LLM-409).
 func ClaimTickScope(actorID ActorID, attemptID TickAttemptID) Command {
 	return Command{Fn: func(w *World) (any, error) {
-		claim := TickScopeClaim{Tick: w.TickCounter}
 		a := w.Actors[actorID]
-		if a == nil || !a.TickInFlight || a.TickAttemptID != attemptID {
-			return claim, nil
-		}
-		key := tickScopeKey(w, a)
-		if key != "" {
-			for id, other := range w.Actors {
-				if id != actorID && other != nil && other.TickInFlight && other.promptScope == key {
-					claim.Busy = true
-					return claim, nil
+		if a != nil && a.TickInFlight && a.TickAttemptID == attemptID {
+			key := tickScopeKey(w, a)
+			if key != "" {
+				for id, other := range w.Actors {
+					if id != actorID && other != nil && other.TickInFlight && other.promptScope == key {
+						return TickScopeClaim{Busy: true}, nil
+					}
 				}
 			}
+			a.promptScope = key
 		}
-		a.promptScope = key
-		return claim, nil
+		w.reconcileQuoteCoverage(time.Now())
+		snap := w.buildPublishedSnapshot()
+		// Stamp it as the publish after this command will be: the command loop
+		// increments TickCounter after Fn, before it republishes.
+		snap.AtTick = w.TickCounter + 1
+		return TickScopeClaim{Snapshot: snap}, nil
 	}}
 }

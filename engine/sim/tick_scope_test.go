@@ -392,3 +392,37 @@ func TestClaimTickScope(t *testing.T) {
 		t.Errorf("a superseded attempt's claim was Busy")
 	}
 }
+
+// TestClaimTickScope_SnapshotIsTheClaimedView: the prompt is rendered from the
+// snapshot the claim built in the same command, so a walk that lands right after
+// the claim — Bea stepping into the Tavern while Cal's turn holds it — is not in
+// the view the claim checked and returned. Reading the next published snapshot
+// instead would show her inside a conversation the claim never checked.
+func TestClaimTickScope_SnapshotIsTheClaimedView(t *testing.T) {
+	w, adm, _, _ := buildAdmissionWaitWorld(t, []sim.ActorID{"bea"})
+	addStructures(t, w, "tavern")
+	now := time.Now().UTC()
+	openDueCycle(t, w, "bea", now, now)
+	scanWithSlots(t, w, adm, 1, now)
+
+	claim := claimFor(t, w, "bea")
+	if claim.Busy || claim.Snapshot == nil {
+		t.Fatalf("claim = %+v, want a snapshot", claim)
+	}
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		world.Actors["bea"].InsideStructureID = "tavern"
+		return nil, nil
+	}}); err != nil {
+		t.Fatalf("walk in: %v", err)
+	}
+
+	if got := claim.Snapshot.Actors["bea"].InsideStructureID; got != "" {
+		t.Errorf("claim snapshot shows bea inside %q; want her outdoors, as the claim saw her", got)
+	}
+	if got := w.Published().Actors["bea"].InsideStructureID; got != "tavern" {
+		t.Errorf("published snapshot shows bea inside %q; want tavern (the walk landed)", got)
+	}
+	if !claim.Snapshot.Actors["bea"].TickInFlight {
+		t.Errorf("claim snapshot does not show bea's turn in flight")
+	}
+}

@@ -129,15 +129,16 @@ const (
 	// staged StaleStage on the telemetry record.
 	StaleStageAtComplete
 
-	// StaleStageSnapshotLag — NOT a genuine supersession. The preflight
-	// freshness wait expired with the newest published snapshot still
-	// predating this attempt's dispatch (AtTick <= dispatchTick), so the
-	// snapshot could not witness a stale/superseded verdict either way — a
-	// snapshot older than our own dispatch reflects nothing at or after it
-	// (LLM-275). The consumed batch carries forward for a clean retry;
-	// telemetry consumers MUST treat this separately from the real-stale
-	// stages above (it means "world goroutine lagging, re-attempt", not
-	// "the actor moved on"). The LLM was not called.
+	// StaleStageSnapshotLag — NOT a genuine supersession. The preflight's
+	// snapshot predated this attempt's dispatch (AtTick <= dispatchTick).
+	// Since LLM-1230 the snapshot is built by ClaimTickScope after the
+	// dispatch, so the pipeline no longer produces this stage; the check
+	// stays as a guard. Such a snapshot could not witness a stale/superseded
+	// verdict either way — a snapshot older than our own dispatch reflects
+	// nothing at or after it (LLM-275). The consumed batch carries forward
+	// for a clean retry; telemetry consumers MUST treat this separately from
+	// the real-stale stages above (it means "re-attempt", not "the actor
+	// moved on"). The LLM was not called.
 	StaleStageSnapshotLag
 
 	// StaleStageScopeBusy — NOT a genuine supersession either (LLM-1230). At
@@ -252,12 +253,11 @@ type TickResult struct {
 	// through final return). Telemetry consumes it directly.
 	Duration time.Duration
 
-	// PreflightWait is how long RunTick spent waiting for the published
-	// snapshot to catch up to this attempt's dispatch (the freshness wait —
-	// see the harness preflight and LLM-275). Zero when the first read was
-	// already fresh. Telemetry surfaces it so the wait ceiling can be tuned:
-	// a StaleStageSnapshotLag whose PreflightWait sits at the ceiling means
-	// the ceiling is too low for the world goroutine's lag under load.
+	// PreflightWait is how long RunTick waited for the world goroutine to run
+	// its scope claim and build the prompt snapshot (sim.ClaimTickScope,
+	// LLM-1230) — the queue ahead of it on the world goroutine plus one
+	// snapshot build. Telemetry surfaces it (preflight_wait_ms): a long wait
+	// means a saturated world goroutine.
 	PreflightWait time.Duration
 
 	// UnaddressedWarrants are warrants the turn consumed but could not
