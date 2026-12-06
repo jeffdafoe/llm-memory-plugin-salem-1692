@@ -1603,7 +1603,6 @@ func buildSurroundings(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnap
 		Atmosphere:        snap.Environment.Atmosphere,
 		Weather:           snap.Environment.Weather,
 		LocalMinuteOfDay:  snap.LocalMinuteOfDay,
-		OnRound:           actorOnRound(a),
 		PlayingFiddle:     snap.Music.ActorID != "" && snap.Music.ActorID == actorID,
 		Dancing:           a.Dancing,
 	}
@@ -1747,11 +1746,14 @@ func resolveCoPresentMember(snap *sim.Snapshot, subjectID sim.ActorID, subj *sim
 		// renders nothing at all unless the peer is actually in the scene, because
 		// this function only ever runs for someone who is.
 		m.ContactTier, m.ContactRecentCount = snap.ContactTierFor(subjectID, memberID, snap.PublishedAt)
+		if actorOnRound(subj) {
+			m.ContactRoundCount = snap.ContactCountSince(subjectID, memberID, subj.RouteStartedAt, snap.PublishedAt)
+		}
 		if bringsGoodsTo(subj, memberID) {
 			// "Little left unsaid" beside a rounds cue that says "offer it" is a scene
 			// arguing with itself, and the small model sides with the brake: the
 			// carter walked off with the smith's iron still in his pack.
-			m.ContactTier, m.ContactRecentCount = sim.ContactTierNone, 0
+			m.ContactTier, m.ContactRecentCount, m.ContactRoundCount = sim.ContactTierNone, 0, 0
 		}
 		// LLM-231: a peer fulfilling a hired job is dropped from the seller
 		// offer/quote cue (m.Laboring, set for every observer — even the employer

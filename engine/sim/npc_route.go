@@ -382,6 +382,11 @@ type NPCRoute struct {
 	// across two reads is how an operator tells "still the same round" from "he has
 	// been re-dispatched since". World-goroutine-only; never persisted.
 	Gen uint64
+	// StartedAt is when this route was installed. Perception uses it to say "this
+	// round" only of talks the constable had since the round began (LLM-1253) — a
+	// talk from the round before is not part of this one, and a restart starts a
+	// fresh round at boot. In-memory only, like the rest of the route.
+	StartedAt time.Time
 }
 
 // InFlight reports whether the route is actively carrying the actor — i.e. the
@@ -742,6 +747,7 @@ func StartNPCRoute(actorID ActorID, label string, homeDest MoveDestination, cand
 				Phase:           phase,
 				HomeDestination: cloneMoveDestination(homeDest),
 				Gen:             w.routeInstallSeq,
+				StartedAt:       now,
 			}
 			if w.ActiveRoutes == nil {
 				w.ActiveRoutes = map[ActorID]*NPCRoute{}

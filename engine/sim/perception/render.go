@@ -1815,9 +1815,10 @@ const maxRenderedContactLines = 3
 // the peer's state through the clause instead.
 func contactRecencyLines(s SurroundingsView) []string {
 	type fact struct {
-		tier  sim.ContactTier
-		count int
-		name  string
+		tier       sim.ContactTier
+		count      int
+		roundCount int
+		name       string
 	}
 	var facts []fact
 	seen := make(map[sim.ActorID]struct{})
@@ -1848,7 +1849,7 @@ func contactRecencyLines(s SurroundingsView) []string {
 				continue
 			}
 			seen[m.ID] = struct{}{}
-			facts = append(facts, fact{tier: m.ContactTier, count: m.ContactRecentCount, name: m.DisplayName})
+			facts = append(facts, fact{tier: m.ContactTier, count: m.ContactRecentCount, roundCount: m.ContactRoundCount, name: m.DisplayName})
 		}
 	}
 	if len(facts) == 0 {
@@ -1866,7 +1867,7 @@ func contactRecencyLines(s SurroundingsView) []string {
 	}
 	out := make([]string, 0, len(facts))
 	for _, f := range facts {
-		if line := contactRecencyLine(f.tier, f.count, f.name, s.OnRound); line != "" {
+		if line := contactRecencyLine(f.tier, f.count, f.roundCount, f.name); line != "" {
 			out = append(out, line)
 		}
 	}
@@ -1875,10 +1876,12 @@ func contactRecencyLines(s SurroundingsView) []string {
 
 // contactRecencyLine maps one tier to its sentence.
 //
-// "this round" only when a round is actually under way; otherwise a bare time
-// phrase, so an actor with no circuit is never told about a round it does not
-// have.
-func contactRecencyLine(tier sim.ContactTier, count int, name string, onRound bool) string {
+// "this round" only when every talk the line counts happened in the CURRENT round
+// (roundCount covers them all); otherwise a bare time phrase. So an actor with no
+// circuit is never told about a round it does not have, and a talk from the
+// round before — or from before a restart started a fresh one — is never passed
+// off as part of this one (LLM-1253).
+func contactRecencyLine(tier sim.ContactTier, count, roundCount int, name string) string {
 	name = sanitizeInline(name)
 	if name == "" {
 		return ""
@@ -1888,7 +1891,7 @@ func contactRecencyLine(tier sim.ContactTier, count int, name string, onRound bo
 		// Not lately — history to build on rather than a reason to hold off.
 		return fmt.Sprintf("You had your word with %s earlier today.", name)
 	case sim.ContactTierBrakeQuiet:
-		if onRound {
+		if roundCount >= 1 {
 			return fmt.Sprintf("You have already had your word with %s this round.", name)
 		}
 		return fmt.Sprintf("You had your word with %s a short while ago.", name)
@@ -1897,7 +1900,7 @@ func contactRecencyLine(tier sim.ContactTier, count int, name string, onRound bo
 		// there is nothing left to draw out of them. Ward's rebuke landed on the
 		// third approach; the scene should let him feel it before she delivers it.
 		when := "in this short while"
-		if onRound {
+		if roundCount >= count {
 			when = "already this round"
 		}
 		return fmt.Sprintf("You have had your word with %s %s %s — there was little left unsaid by the end of it.",

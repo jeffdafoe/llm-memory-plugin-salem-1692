@@ -468,3 +468,66 @@ func TestContactWindowsFallBackToDefaults(t *testing.T) {
 		t.Errorf("configured recall horizon = %v, want 1h", got)
 	}
 }
+
+// TestContactCountSinceCountsOnlyTheCurrentRound pins the "this round" count
+// (LLM-1253). It counts talks at or after the round's start, never more than the
+// brake window holds, never the talk going on now, and nothing at all when the
+// round's start is unknown.
+func TestContactCountSinceCountsOnlyTheCurrentRound(t *testing.T) {
+	now := time.Date(2026, 12, 6, 15, 14, 0, 0, time.UTC)
+	ago := func(d time.Duration) time.Time { return now.Add(-d) }
+	cases := []struct {
+		name       string
+		ages       []time.Duration
+		roundStart time.Time
+		want       int
+	}{
+		{
+			// The live case: both talks were before a round that a restart started.
+			name:       "talks before the round began are not this round",
+			ages:       []time.Duration{61 * time.Minute, 11 * time.Minute},
+			roundStart: ago(5 * time.Minute),
+			want:       0,
+		},
+		{
+			name:       "only the talks after the round began count",
+			ages:       []time.Duration{75 * time.Minute, 20 * time.Minute},
+			roundStart: ago(30 * time.Minute),
+			want:       1,
+		},
+		{
+			name:       "a round older than the brake window is capped by the window",
+			ages:       []time.Duration{3 * time.Hour, 40 * time.Minute},
+			roundStart: ago(4 * time.Hour),
+			want:       1,
+		},
+		{
+			name:       "the talk going on now is not counted",
+			ages:       []time.Duration{20 * time.Minute, 0},
+			roundStart: ago(30 * time.Minute),
+			want:       1,
+		},
+		{
+			name:       "an unknown round start counts nothing",
+			ages:       []time.Duration{20 * time.Minute},
+			roundStart: time.Time{},
+			want:       0,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := &ContactRecord{}
+			for _, a := range tc.ages {
+				rec.At = append(rec.At, ago(a))
+			}
+			snap := &Snapshot{
+				ContactLedger:        map[ActorID]map[ActorID]*ContactRecord{"gideon": {"ezekiel": rec}},
+				ContactBrakeWindow:   DefaultContactBrakeWindow,
+				ContactRecallHorizon: DefaultContactRecallHorizon,
+			}
+			if got := snap.ContactCountSince("gideon", "ezekiel", tc.roundStart, now); got != tc.want {
+				t.Errorf("ContactCountSince = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}

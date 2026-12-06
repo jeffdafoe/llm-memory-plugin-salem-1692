@@ -1989,6 +1989,31 @@ var perceptionScenarios = []perceptionScenario{
 		},
 	},
 	{
+		name: "constable_spoke_with_her_before_this_round_began",
+		summary: "LLM-1253: one talk with Ward 40 minutes back, but this round began 10 minutes ago — a " +
+			"restart starts a fresh round at boot. The talk is inside the brake window, so the quiet brake " +
+			"still renders, but with the bare time phrase ('a short while ago'), not 'this round'. Live, the " +
+			"constable was told he had had his word with the smith 'twice already this round' about talks " +
+			"from before the round began, and he dropped the matter he had come to raise.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+			snap, actorID, warrants := constableAtAVillagersDoor()
+			snap.Actors[actorID].RouteStartedAt = snap.PublishedAt.Add(-10 * time.Minute)
+			return withContacts(snap, actorID, "prudence", 40*time.Minute), actorID, warrants
+		},
+	},
+	{
+		name: "constable_spoke_with_her_once_before_and_once_inside_this_round",
+		summary: "LLM-1253: two talks with Ward inside the brake window (75 and 20 minutes back), but this " +
+			"round began 30 minutes ago, so only the second is in it. The weighted brake still renders — " +
+			"two talks in a short while is true — but 'in this short while', not 'twice already this " +
+			"round': the round phrase is used only when every talk the line counts is in the round.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+			snap, actorID, warrants := constableAtAVillagersDoor()
+			snap.Actors[actorID].RouteStartedAt = snap.PublishedAt.Add(-30 * time.Minute)
+			return withContacts(snap, actorID, "prudence", 75*time.Minute, 20*time.Minute), actorID, warrants
+		},
+	},
+	{
 		name: "villager_greeted_by_someone_she_never_spoke_with",
 		summary: "LLM-1196: the only word between the pair is the hello spoken this moment. Renders no " +
 			"contact line. Live, Anne Walker's scene counted the hello she was being asked to answer " +
@@ -16872,6 +16897,10 @@ func constableAtAVillagersDoor() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta)
 		RouteStopObjectID:     sim.VillageObjectID(apothecary),
 		RouteNextStopObjectID: sim.VillageObjectID(inn),
 		RouteStopsAhead:       1,
+		// The round began 90 minutes back, before every talk the "this round"
+		// scenarios stamp (75 minutes at the oldest). Only talks at or after it are
+		// called "this round" (LLM-1253); the before-this-round scenarios move it.
+		RouteStartedAt: published.Add(-90 * time.Minute),
 		// Ward is within earshot and known by name. Acquaintance matters for the
 		// register invariant: the line must render her VERBATIM DisplayName, which
 		// is also the token resolveAddressee matches on.
@@ -16912,9 +16941,8 @@ func constableAtAVillagersDoor() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta)
 // expressed as ages BEFORE the snapshot clock so a scenario reads in the same
 // units the tiers are defined in ("90 minutes ago", not an absolute timestamp).
 //
-// Writes only the subject→peer direction. Production writes both, but perception
-// reads exactly one, and pinning the direction the read uses keeps a scenario
-// from passing on the strength of the wrong row.
+// Writes only the subject→peer direction — the one production writes when the
+// subject speaks (LLM-1253) and the one perception reads.
 func withContacts(snap *sim.Snapshot, subjectID, peerID sim.ActorID, ages ...time.Duration) *sim.Snapshot {
 	if snap.ContactLedger == nil {
 		snap.ContactLedger = make(map[sim.ActorID]map[sim.ActorID]*sim.ContactRecord)

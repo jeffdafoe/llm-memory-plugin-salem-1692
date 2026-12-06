@@ -3327,6 +3327,7 @@ func (w *World) publishedActorSnapshot(a *Actor, now time.Time, ledgerLoopHuddle
 	// effect through the object states they flip, not through route membership.
 	if r := w.ActiveRoutes[a.ID]; r != nil && r.Label == AttrConstable {
 		sa.RouteLabel = r.Label
+		sa.RouteStartedAt = r.StartedAt
 		// What he still OWES and where to go next are projected UNCONDITIONALLY —
 		// no arrival requirement (LLM-548). The cue's job is to keep a standing
 		// obligation legible wherever he happens to be, and nothing else tells
