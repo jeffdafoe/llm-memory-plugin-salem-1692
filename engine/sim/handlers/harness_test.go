@@ -207,35 +207,20 @@ func TestHarness_Preflight_AttemptIDMismatch(t *testing.T) {
 	}
 }
 
-// newTestHarnessWithWaitMax builds a harness with an explicit preflight
-// freshness-wait ceiling — used by the snapshot-lag tests to bound the wait
-// tightly so they don't spend the default 75ms sleeping.
-func newTestHarnessWithWaitMax(t *testing.T, client llm.Client, waitMax time.Duration) *Harness {
-	t.Helper()
-	tr := newTestRegistry(t)
-	h, err := NewHarness(HarnessConfig{Client: client, Registry: tr.r, PreflightSnapshotWaitMax: waitMax})
-	if err != nil {
-		t.Fatalf("NewHarness: %v", err)
-	}
-	return h
-}
-
-// A published snapshot that never catches up to the job's dispatch (a wedged /
-// saturated world goroutine) must NOT be read as a supersession: it predates
-// the dispatch and cannot witness one. RunTick returns a snapshot-lag retry
-// (TickStatusStale + StaleStageSnapshotLag) with the full batch carried
-// forward and never calls the LLM — distinct from a genuine before-render
-// stale. dispatchTick is max uint64, so the published AtTick can never exceed
-// it and the freshness wait must time out (also proving the wait is bounded:
-// an unbounded wait would hang and trip the test timeout). Regression guard
-// for LLM-275.
+// A snapshot that predates the job's dispatch must NOT be read as a
+// supersession: it cannot witness one. RunTick returns a snapshot-lag retry
+// (TickStatusStale + StaleStageSnapshotLag) with the full batch carried forward
+// and never calls the LLM — distinct from a genuine before-render stale. Since
+// LLM-1230 the prompt snapshot is built by sim.ClaimTickScope after the
+// dispatch, so the pipeline cannot produce one; dispatchTick = max uint64
+// forces the guard. Regression guard for LLM-275.
 func TestHarness_Preflight_SnapshotLag_LiveAttempt(t *testing.T) {
 	w, cancel := newHarnessWorld(t, "attempt-A") // alice genuinely in-flight under attempt-A
 	defer cancel()
 
 	// No scripted turns: if the harness reached the LLM this fake would error,
 	// but the snapshot-lag return happens before render, so it is never called.
-	h := newTestHarnessWithWaitMax(t, llm.NewFakeClient(), 2*time.Millisecond)
+	h, _ := newTestHarness(t, llm.NewFakeClient(), 0, 0)
 
 	warrants := []sim.WarrantMeta{{TriggerActorID: "bob", Reason: sim.BasicWarrantReason{K: sim.WarrantKindNPCSpoke}}}
 	job := tickJob{actorID: "alice", attemptID: "attempt-A", rootEventID: 42, warrants: warrants, dispatchTick: ^uint64(0)}
@@ -253,20 +238,18 @@ func TestHarness_Preflight_SnapshotLag_LiveAttempt(t *testing.T) {
 	if len(result.UnaddressedWarrants) != 1 {
 		t.Errorf("UnaddressedWarrants: got %d, want 1 (full carry-forward)", len(result.UnaddressedWarrants))
 	}
-	if result.PreflightWait <= 0 {
-		t.Errorf("PreflightWait: got %v, want > 0 (the wait was measured)", result.PreflightWait)
-	}
 }
 
-// Actor absence is only authoritative from a FRESH snapshot. When the snapshot
-// still predates the dispatch, a missing actor is snapshot lag, not a deleted
-// actor — RunTick must retry (StaleStageSnapshotLag), NOT fail-before-render.
-// Guards that the freshness gate runs BEFORE the actor-presence check (LLM-275).
+// Actor absence is only authoritative from a snapshot that reflects the
+// dispatch. From one that predates it, a missing actor is snapshot lag, not a
+// deleted actor — RunTick must retry (StaleStageSnapshotLag), NOT
+// fail-before-render. Guards that the freshness check runs BEFORE the
+// actor-presence check (LLM-275).
 func TestHarness_Preflight_SnapshotLag_ActorMissingIsNotGone(t *testing.T) {
 	w, cancel := newHarnessWorld(t, "attempt-A")
 	defer cancel()
 
-	h := newTestHarnessWithWaitMax(t, llm.NewFakeClient(), 2*time.Millisecond)
+	h, _ := newTestHarness(t, llm.NewFakeClient(), 0, 0)
 	job := tickJob{actorID: "ghost", attemptID: "attempt-A", rootEventID: 1, dispatchTick: ^uint64(0)}
 
 	result := h.RunTick(context.Background(), w, job)
@@ -276,16 +259,14 @@ func TestHarness_Preflight_SnapshotLag_ActorMissingIsNotGone(t *testing.T) {
 	}
 }
 
-// A cancelled worker context (pool shutdown) must interrupt the freshness wait
-// promptly rather than sit out the ceiling, and classify as Shutdown, not a
-// snapshot-lag retry. Uses a 1h ceiling + a never-fresh snapshot so the wait
-// would block ~forever if it ignored ctx; the pre-cancelled ctx must make
-// RunTick return immediately. Guards the worker-starvation-on-shutdown concern.
-func TestHarness_Preflight_ContextCanceledDuringWaitIsShutdown(t *testing.T) {
+// A cancelled worker context (pool shutdown) before the preflight must return
+// promptly and classify as Shutdown, not a retry. Guards the
+// worker-starvation-on-shutdown concern.
+func TestHarness_Preflight_ContextCanceledIsShutdown(t *testing.T) {
 	w, cancel := newHarnessWorld(t, "attempt-A")
 	defer cancel()
 
-	h := newTestHarnessWithWaitMax(t, llm.NewFakeClient(), time.Hour)
+	h, _ := newTestHarness(t, llm.NewFakeClient(), 0, 0)
 
 	ctx, cancelCtx := context.WithCancel(context.Background())
 	cancelCtx() // cancelled before RunTick even starts
@@ -303,7 +284,7 @@ func TestHarness_Preflight_ContextCanceledDuringWaitIsShutdown(t *testing.T) {
 			t.Errorf("cancelled preflight must not be classified snapshot_lag")
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("RunTick did not return promptly on a cancelled ctx — the freshness wait ignored cancellation")
+		t.Fatal("RunTick did not return promptly on a cancelled ctx")
 	}
 }
 

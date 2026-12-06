@@ -36,9 +36,8 @@ func (p *TickWorkerPool) handleEvent(w *sim.World, evt sim.Event) {
 		emittedAt:      due.EmittedAt,
 		// Captured on the world goroutine (this subscriber runs inline during
 		// the dispatching command's emit, before its post-Fn TickCounter++ /
-		// republish). The worker's preflight uses it to wait out the
-		// enqueue→republish lag instead of false-classifying the tick Stale
-		// against a pre-dispatch snapshot. See tickJob.dispatchTick + RunTick.
+		// republish). The worker's preflight checks its prompt snapshot
+		// reflects this dispatch. See tickJob.dispatchTick + RunTick.
 		dispatchTick: w.TickCounter,
 	}
 	// due.Lane is the lane the evaluator's CanAdmit checked, so the invariant

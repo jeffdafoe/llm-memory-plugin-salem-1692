@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,38 +15,6 @@ import (
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/llm"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/perception"
-)
-
-// Preflight snapshot freshness wait (LLM-275). RunTick must not classify a
-// tick stale/superseded from a published snapshot that predates the tick's
-// own dispatch: such a snapshot reflects nothing at or after the dispatch, so
-// a "not in flight" / mismatched-attempt reading off it is just pre-dispatch
-// state, not evidence of supersession. waitForFreshSnapshot waits for AtTick
-// to pass dispatchTick before any preflight stale decision is made.
-//
-// The wait is a fast path of runtime.Gosched() yields — the dispatching
-// command's republish is normally microseconds away on the world goroutine,
-// which Gosched yields to — followed, if that doesn't resolve, by short
-// sleeps up to a ceiling. Gosched alone is unsound as a bound: it yields but
-// does not force the (possibly saturated) world goroutine to be scheduled, so
-// a fixed spin count can expire in microseconds under exactly the high-churn
-// load where the snapshot lags most (the false-stale storm LLM-275 fixed).
-// Sleeping parks the worker so the scheduler runs the world goroutine.
-const (
-	// preflightSnapshotGoschedSpins is how many Gosched yields the freshness
-	// wait tries before switching to sleeps.
-	preflightSnapshotGoschedSpins = 16
-
-	// preflightSnapshotSleepStep is the per-iteration sleep once the Gosched
-	// fast path is exhausted, applied until the wait ceiling.
-	preflightSnapshotSleepStep = 200 * time.Microsecond
-
-	// DefaultPreflightSnapshotWaitMax is the default ceiling on the freshness
-	// wait (HarnessConfig.PreflightSnapshotWaitMax overrides). A tick's LLM
-	// call dominates total latency, so tens of ms spent letting a lagging
-	// snapshot catch up is cheap next to the seconds a false-stale retry
-	// costs via re-emit + reactor jitter.
-	DefaultPreflightSnapshotWaitMax = 75 * time.Millisecond
 )
 
 // Per-tick default budgets. Settle exact values empirically during PR 3d
@@ -114,13 +81,6 @@ type HarnessConfig struct {
 	// Zero → no harness-imposed timeout beyond the parent ctx.
 	ToolDispatchTimeout time.Duration
 
-	// PreflightSnapshotWaitMax caps how long RunTick's preflight waits for
-	// the published snapshot to catch up to the tick's dispatch before it
-	// gives up and treats the tick as a snapshot-lag retry (LLM-275). Zero →
-	// DefaultPreflightSnapshotWaitMax. A worker-side timing knob, kept here
-	// (like ToolDispatchTimeout) rather than in world-goroutine WorldSettings.
-	PreflightSnapshotWaitMax time.Duration
-
 	// PromptSink, when set, receives each tick's rendered deliberation prompt
 	// for the operator-gated umbilical debug surface (ZBBS-HOME-360). Nil (the
 	// umbilical-disabled default) means prompts are not captured — zero cost.
@@ -149,12 +109,11 @@ type Harness struct {
 	registry  *Registry
 	validator *Validator
 
-	iterationBudget          int
-	maxObservationRounds     int
-	maxToolCallsPerResponse  int
-	renderConfig             perception.RenderConfig
-	toolDispatchTimeout      time.Duration
-	preflightSnapshotWaitMax time.Duration
+	iterationBudget         int
+	maxObservationRounds    int
+	maxToolCallsPerResponse int
+	renderConfig            perception.RenderConfig
+	toolDispatchTimeout     time.Duration
 
 	// promptSink captures rendered deliberation prompts for the umbilical
 	// (ZBBS-HOME-360); nil when the umbilical is disabled.
@@ -190,102 +149,23 @@ func NewHarness(cfg HarnessConfig) (*Harness, error) {
 	if cfg.MaxToolCallsPerResponse <= 0 {
 		cfg.MaxToolCallsPerResponse = DefaultMaxToolCallsPerResponse
 	}
-	if cfg.PreflightSnapshotWaitMax <= 0 {
-		cfg.PreflightSnapshotWaitMax = DefaultPreflightSnapshotWaitMax
-	}
 	clk := cfg.Clock
 	if clk == nil {
 		clk = time.Now
 	}
 	return &Harness{
-		client:                   cfg.Client,
-		registry:                 cfg.Registry,
-		validator:                v,
-		iterationBudget:          cfg.IterationBudget,
-		maxObservationRounds:     cfg.MaxObservationRounds,
-		maxToolCallsPerResponse:  cfg.MaxToolCallsPerResponse,
-		renderConfig:             cfg.PerceptionRenderConfig,
-		toolDispatchTimeout:      cfg.ToolDispatchTimeout,
-		preflightSnapshotWaitMax: cfg.PreflightSnapshotWaitMax,
-		promptSink:               cfg.PromptSink,
-		chatSink:                 cfg.ChatSink,
-		clock:                    clk,
+		client:                  cfg.Client,
+		registry:                cfg.Registry,
+		validator:               v,
+		iterationBudget:         cfg.IterationBudget,
+		maxObservationRounds:    cfg.MaxObservationRounds,
+		maxToolCallsPerResponse: cfg.MaxToolCallsPerResponse,
+		renderConfig:            cfg.PerceptionRenderConfig,
+		toolDispatchTimeout:     cfg.ToolDispatchTimeout,
+		promptSink:              cfg.PromptSink,
+		chatSink:                cfg.ChatSink,
+		clock:                   clk,
 	}, nil
-}
-
-// waitForFreshSnapshot returns the newest published snapshot together with
-// whether it is fresh enough to make a preflight stale/superseded decision
-// for a job dispatched at dispatchTick — i.e. its AtTick is strictly past
-// dispatchTick, so it reflects world state at or after this attempt's
-// dispatch. A snapshot at or below dispatchTick predates the dispatch and
-// therefore cannot witness a supersession of this attempt; classifying the
-// attempt stale from it is the LLM-275 false positive.
-//
-// The wait starts with runtime.Gosched() yields (the dispatching command's
-// republish is normally microseconds away on the world goroutine, which
-// Gosched yields to, so this resolves without sleeping in the common case),
-// then backs off to short sleeps up to h.preflightSnapshotWaitMax. Sleeping —
-// unlike Gosched, which merely offers to yield — parks the worker so the
-// scheduler runs a saturated world goroutine. The returned duration is how
-// long the wait took, surfaced on TickResult.PreflightWait for tuning.
-//
-// ctx cancellation (worker-pool shutdown) is observed once the snapshot has
-// been read and is still not fresh, so a cancelled worker returns within at
-// most one sleep step (preflightSnapshotSleepStep) instead of sitting out the
-// whole ceiling — which matters because PreflightSnapshotWaitMax is
-// operator-configurable. The check follows the Published() read so the
-// returned snap is non-nil (letting the caller reach the shutdown branch
-// rather than the missing-snapshot branch); a ready-fresh snapshot always
-// wins, since RunTick's own iteration loop then observes the cancellation. A
-// cancelled wait returns fresh=false; the caller distinguishes it from a plain
-// lag timeout via ctx.Err() and maps it to TickStatusShutdown. The small fixed
-// sleep step keeps cancel latency tight without allocating a timer per
-// iteration (a lag spell can be hundreds of iterations, all on the hot path).
-//
-// dispatchTick == 0 marks a hand-built test job with no real dispatch: there
-// is nothing to wait for, so the current snapshot is reported fresh.
-func (h *Harness) waitForFreshSnapshot(ctx context.Context, w *sim.World, dispatchTick uint64) (snap *sim.Snapshot, fresh bool, waited time.Duration) {
-	waitMax := h.preflightSnapshotWaitMax
-	if waitMax <= 0 {
-		waitMax = DefaultPreflightSnapshotWaitMax
-	}
-	start := h.clock()
-	deadline := start.Add(waitMax)
-	for spins := 0; ; spins++ {
-		snap = w.Published()
-		if snap == nil {
-			return nil, false, h.clock().Sub(start)
-		}
-		if dispatchTick == 0 || snap.AtTick > dispatchTick {
-			return snap, true, h.clock().Sub(start)
-		}
-		// Not fresh yet — bail if the worker is being shut down. DELIBERATE:
-		// cancellation is observed only between sleeps (not mid-sleep), so
-		// post-cancel latency is at most one preflightSnapshotSleepStep. This
-		// trades ~200µs of shutdown latency for zero per-iteration timer
-		// allocation — a lag spell is hundreds of iterations on the tick hot
-		// path. Do NOT "fix" this into a per-iteration time.NewTimer/select;
-		// if immediate cancellation is ever needed, reuse ONE timer across the
-		// whole loop and keep the step small.
-		if ctx.Err() != nil {
-			return snap, false, h.clock().Sub(start)
-		}
-		now := h.clock()
-		if !now.Before(deadline) {
-			return snap, false, now.Sub(start)
-		}
-		if spins < preflightSnapshotGoschedSpins {
-			runtime.Gosched()
-			continue
-		}
-		// Clamp the final sleep so the wait never overshoots the ceiling by
-		// more than scheduler slop.
-		sleep := preflightSnapshotSleepStep
-		if remaining := deadline.Sub(now); remaining < sleep {
-			sleep = remaining
-		}
-		time.Sleep(sleep)
-	}
 }
 
 // RunTick implements the tickRunner interface. Always returns a populated
@@ -310,50 +190,69 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 		TerminalStatus: sim.TickStatusUnknown,
 	}
 
-	// --- preflight: snapshot read + stale check ---
-	// Cheap: no world goroutine round-trip, no LLM tokens spent.
+	// --- preflight: scope claim + snapshot + stale check ---
+	// One world-goroutine round trip, no LLM tokens spent.
 	//
-	// This job was enqueued from inside the dispatching command's synchronous
-	// emit (subscriber.go's handleEvent runs inline on the world goroutine),
-	// but the snapshot reflecting our TickInFlight dispatch is not republished
-	// until that command returns (world.go command loop: Fn → TickCounter++ →
-	// republish). Until then the newest published snapshot still shows the
-	// PRE-dispatch actor state (TickInFlight=false), which must NOT be read as
-	// a supersession. waitForFreshSnapshot blocks (Gosched fast path, then
-	// short sleeps) until the snapshot reaches past our dispatch tick, so the
-	// stale check below only ever runs against a snapshot fresh enough to
-	// witness it (LLM-275).
-	snap, fresh, wait := h.waitForFreshSnapshot(ctx, w, job.dispatchTick)
-	result.PreflightWait = wait
-	if snap == nil {
-		// Defensive: a missing published snapshot means the world has not
-		// been initialized for snapshots, which is a wiring bug. Carry the
-		// batch forward as before-render.
+	// LLM-1230: claim the conversation the actor stands in now
+	// (sim.ClaimTickScope). With more than one worker, another member of that
+	// conversation may already be deliberating; this turn then retries instead
+	// of answering the same line from the same view. The same command builds
+	// the snapshot the prompt is rendered from, so the scope claimed is the
+	// scope the prompt shows, and the prompt sees every turn that completed
+	// before the claim — the reply of the turn this one waited for included.
+	//
+	// That snapshot is also fresh by construction (LLM-275): this job was
+	// enqueued from inside the dispatching command, and the claim command runs
+	// after it on the same goroutine, so the snapshot always witnesses this
+	// attempt's dispatch. Before LLM-1230 the harness read the latest published
+	// snapshot and had to wait for it to catch up past the dispatch.
+	// Worker-pool shutdown / cancellation before this tick rendered is
+	// classified as shutdown (mirroring the iteration-loop cancellation path
+	// below), NOT a retry — the world is going away. The batch carries forward
+	// for symmetry with the other before-render exits; the completion won't
+	// land anyway (SendContext fails on the dead ctx) and post-restart
+	// re-engagement re-warrants the actor. Checked before the claim too:
+	// SendContext may still deliver a command on an already-cancelled ctx.
+	shutdown := func() sim.TickResult {
+		result.TerminalStatus = sim.TickStatusShutdown
+		result.LLMErrorClass = llm.ErrorContextCancelled.String()
+		result.UnaddressedWarrants = copyWarrants(job.warrants)
+		return result
+	}
+	if ctx.Err() != nil {
+		return shutdown()
+	}
+	claimStart := h.clock()
+	claimReply, err := w.SendContext(ctx, sim.ClaimTickScope(job.actorID, job.attemptID))
+	result.PreflightWait = h.clock().Sub(claimStart)
+	if err != nil {
+		if ctx.Err() != nil {
+			return shutdown()
+		}
 		return failBeforeRender(result, job, "")
 	}
-	if !fresh {
-		if ctx.Err() != nil {
-			// Worker-pool shutdown / cancellation interrupted the freshness
-			// wait before this tick rendered. Classify as shutdown (mirroring
-			// the iteration-loop cancellation path below), NOT a snapshot-lag
-			// retry — the world is going away. Carry the consumed batch
-			// forward for symmetry with the other before-render exits; the
-			// completion won't land anyway (SendContext fails on the dead
-			// ctx) and post-restart re-engagement re-warrants the actor.
-			result.TerminalStatus = sim.TickStatusShutdown
-			result.LLMErrorClass = llm.ErrorContextCancelled.String()
-			result.UnaddressedWarrants = copyWarrants(job.warrants)
-			return result
-		}
-		// The freshness wait expired with the snapshot still predating our
-		// dispatch — the world goroutine is lagging (a high-churn actor
-		// saturates it). A snapshot older than our own dispatch cannot
-		// witness a supersession of this attempt, so reading TickInFlight /
+	claim, _ := claimReply.(sim.TickScopeClaim)
+	if claim.Busy {
+		// Not a supersession: the batch carries forward whole, and the
+		// evaluator's scope gate holds the retry until the claiming turn
+		// completes. No LLM call happened.
+		result.TerminalStatus = sim.TickStatusStale
+		result.StaleStage = sim.StaleStageScopeBusy
+		result.UnaddressedWarrants = copyWarrants(job.warrants)
+		return result
+	}
+	snap := claim.Snapshot
+	if snap == nil {
+		// Defensive: a claim that is not Busy always carries a snapshot.
+		return failBeforeRender(result, job, "")
+	}
+	if snap.AtTick <= job.dispatchTick {
+		// Cannot happen in the pipeline (see above); kept so a snapshot that
+		// predates this attempt's dispatch is never read as a supersession.
+		// Such a snapshot cannot witness one, so reading TickInFlight /
 		// TickAttemptID / actor-presence off it would be a false-positive
 		// stale (the LLM-275 storm). Carry the whole consumed batch forward
-		// for a clean retry under a distinct label; the world-goroutine guards
-		// (RunTickToolCommand, CompleteReactorTick) remain the authoritative
-		// supersession protection. No LLM call happened; nothing was addressed.
+		// for a clean retry under a distinct label. No LLM call happened.
 		result.TerminalStatus = sim.TickStatusStale
 		result.StaleStage = sim.StaleStageSnapshotLag
 		result.UnaddressedWarrants = copyWarrants(job.warrants)

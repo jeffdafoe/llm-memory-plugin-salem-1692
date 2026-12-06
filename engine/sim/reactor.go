@@ -1002,6 +1002,7 @@ func tryStampWarrant(w *World, actor *Actor, meta WarrantMeta, now time.Time) bo
 	t := now
 	actor.WarrantedSince = &t
 	actor.AdmissionWaitSince = time.Time{}
+	actor.AdmissionWaitGate = ""
 	due := now.Add(pickWarrantJitter(w.Settings, now))
 	actor.WarrantDueAt = &due
 	actor.Warrants = []WarrantMeta{meta}
@@ -1124,6 +1125,8 @@ func resetReactorStateOnLoad(a *Actor) {
 	a.TickAttemptID = ""
 	a.RecentReactorTicks = nil
 	a.inFlightSourceKeys = nil
+	a.inFlightScope = ""
+	a.promptScope = ""
 	a.recentlyConsumedSourceKeys = nil
 	a.awaitingReplyFrom = nil // ZBBS-WORK-370 turn-state — ephemeral
 	// Red-need backstop pacing (ZBBS-HOME-363) — ephemeral, like the

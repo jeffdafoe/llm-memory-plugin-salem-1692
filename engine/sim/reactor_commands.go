@@ -129,16 +129,25 @@ const (
 	// staged StaleStage on the telemetry record.
 	StaleStageAtComplete
 
-	// StaleStageSnapshotLag — NOT a genuine supersession. The preflight
-	// freshness wait expired with the newest published snapshot still
-	// predating this attempt's dispatch (AtTick <= dispatchTick), so the
-	// snapshot could not witness a stale/superseded verdict either way — a
-	// snapshot older than our own dispatch reflects nothing at or after it
-	// (LLM-275). The consumed batch carries forward for a clean retry;
-	// telemetry consumers MUST treat this separately from the real-stale
-	// stages above (it means "world goroutine lagging, re-attempt", not
-	// "the actor moved on"). The LLM was not called.
+	// StaleStageSnapshotLag — NOT a genuine supersession. The preflight's
+	// snapshot predated this attempt's dispatch (AtTick <= dispatchTick).
+	// Since LLM-1230 the snapshot is built by ClaimTickScope after the
+	// dispatch, so the pipeline no longer produces this stage; the check
+	// stays as a guard. Such a snapshot could not witness a stale/superseded
+	// verdict either way — a snapshot older than our own dispatch reflects
+	// nothing at or after it (LLM-275). The consumed batch carries forward
+	// for a clean retry; telemetry consumers MUST treat this separately from
+	// the real-stale stages above (it means "re-attempt", not "the actor
+	// moved on"). The LLM was not called.
 	StaleStageSnapshotLag
+
+	// StaleStageScopeBusy — NOT a genuine supersession either (LLM-1230). At
+	// prompt build, ClaimTickScope found another running turn holding the
+	// conversation this actor now stands in (it walked in while its turn was
+	// queued). The consumed batch carries forward for a retry, which the
+	// evaluator's scope gate holds until that turn completes. The LLM was not
+	// called.
+	StaleStageScopeBusy
 )
 
 // String renders the stage as a stable lowercase label.
@@ -154,6 +163,8 @@ func (s StaleStage) String() string {
 		return "at_complete"
 	case StaleStageSnapshotLag:
 		return "snapshot_lag"
+	case StaleStageScopeBusy:
+		return "scope_busy"
 	default:
 		return "unknown"
 	}
@@ -242,12 +253,11 @@ type TickResult struct {
 	// through final return). Telemetry consumes it directly.
 	Duration time.Duration
 
-	// PreflightWait is how long RunTick spent waiting for the published
-	// snapshot to catch up to this attempt's dispatch (the freshness wait —
-	// see the harness preflight and LLM-275). Zero when the first read was
-	// already fresh. Telemetry surfaces it so the wait ceiling can be tuned:
-	// a StaleStageSnapshotLag whose PreflightWait sits at the ceiling means
-	// the ceiling is too low for the world goroutine's lag under load.
+	// PreflightWait is how long RunTick waited for the world goroutine to run
+	// its scope claim and build the prompt snapshot (sim.ClaimTickScope,
+	// LLM-1230) — the queue ahead of it on the world goroutine plus one
+	// snapshot build. Telemetry surfaces it (preflight_wait_ms): a long wait
+	// means a saturated world goroutine.
 	PreflightWait time.Duration
 
 	// UnaddressedWarrants are warrants the turn consumed but could not
@@ -350,6 +360,8 @@ func CompleteReactorTick(actorID ActorID, attemptID TickAttemptID, result TickRe
 			actor.TickInFlight = false
 			actor.TickAttemptID = ""
 			actor.inFlightSourceKeys = nil
+			actor.inFlightScope = ""
+			actor.promptScope = ""
 
 			// Degeneracy observer (LLM-94): fold this completion's yield into
 			// the actor's futility streak. No-op unless explicitly enabled.
@@ -633,6 +645,7 @@ func reopenWarrants(w *World, actor *Actor, metas []WarrantMeta, now time.Time) 
 		t := now
 		actor.WarrantedSince = &t
 		actor.AdmissionWaitSince = time.Time{}
+		actor.AdmissionWaitGate = ""
 		due := now.Add(pickWarrantJitter(w.Settings, now))
 		actor.WarrantDueAt = &due
 	}
@@ -962,6 +975,21 @@ func EvaluateReactors(now time.Time) Command {
 					}
 				}
 
+				lane := WarrantCycleLane(w, actor.Warrants)
+
+				// Scope gate (LLM-1230): one turn at a time per conversation.
+				// With more than one tick worker, two members of one
+				// conversation would otherwise deliberate at once from the
+				// same snapshot, both answer the same line, and neither see
+				// the other's reply. Same loss-free wait as admission below;
+				// Force does not bypass it, and neither does the player lane
+				// (a player-caused turn waits only for the one turn already
+				// queued or running in its conversation).
+				if tickScopeBusy(w, actor) {
+					deferForTickCapacity(w, actor, now, "scope", lane)
+					continue
+				}
+
 				// Tick admission control (Option A — admit before consume).
 				// If downstream capacity is unavailable, push the warrant
 				// out by AdmissionBackoff and emit nothing — the warrants
@@ -975,26 +1003,8 @@ func EvaluateReactors(now time.Time) Command {
 				// LLM-723: admission is per lane — a cycle a player caused is
 				// checked against the pool's player queue, so a full village
 				// queue cannot hold back a turn a player is waiting on.
-				lane := WarrantCycleLane(w, actor.Warrants)
 				if !w.tickAdmission.CanAdmit(lane) {
-					backoff := w.Settings.AdmissionBackoff
-					if backoff <= 0 {
-						backoff = defaultAdmissionBackoff
-					}
-					next := now.Add(backoff)
-					actor.WarrantDueAt = &next
-					if !actor.AdmissionWaitSince.IsZero() {
-						continue
-					}
-					actor.AdmissionWaitSince = now
-					if w.repo.TickTelemetry != nil {
-						w.repo.TickTelemetry.WriteTickTelemetry(TickTelemetryRecord{
-							At:      now,
-							ActorID: actor.ID,
-							Kind:    "deferred",
-							Detail:  map[string]string{"gate": "admission", "lane": lane.String()},
-						})
-					}
+					deferForTickCapacity(w, actor, now, "admission", lane)
 					continue
 				}
 
@@ -1039,6 +1049,10 @@ func EvaluateReactors(now time.Time) Command {
 				// in-flight dedup path reads this set, and CompleteReactorTick
 				// resolves it under the terminal-status policy.
 				actor.inFlightSourceKeys = sourceKeySet(warrantsCopy)
+				// LLM-1230: reserve the conversation for this turn until it
+				// completes (see tickScopeBusy).
+				actor.inFlightScope = tickScopeKey(w, actor)
+				actor.promptScope = ""
 				recordReactorTick(actor, now, rateCap)
 				// LLM-156: count this tick toward the shared-VA's per-agent window
 				// too, so the slug's aggregate pacing sees it. No-op for an

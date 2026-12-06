@@ -2716,6 +2716,14 @@ func (w *World) ForEachOutdoorActor(fn func(*Actor) bool) {
 // copy-on-write per-entity scheme — same external Snapshot type, lower
 // allocation pressure.
 func (w *World) republish() {
+	w.published.Store(w.buildPublishedSnapshot())
+}
+
+// buildPublishedSnapshot builds the immutable Snapshot of the world as it
+// stands now, without publishing it. republish stores it; ClaimTickScope
+// (LLM-1230) hands one to the harness so a turn's prompt is built from the
+// exact state its scope claim saw. MUST run on the world goroutine.
+func (w *World) buildPublishedSnapshot() *Snapshot {
 	// Local wall-clock minute-of-day in the village timezone, for time-of-day
 	// perception (ZBBS-HOME-351) and schedule-aware steering (ZBBS-HOME-352).
 	// Computed once here so the snapshot carries it without the village
@@ -2913,7 +2921,7 @@ func (w *World) republish() {
 			snap.StoryViews[actorID] = BuildStoryView(w.StoryMissions, rows, actor.Standing, actor.StandingRankSeen, ranks, w.Environment.Omens.Popups[actorID])
 		}
 	}
-	w.published.Store(snap)
+	return snap
 }
 
 // emitNeedsDeltas broadcasts an NPCNeedsChanged for every actor whose

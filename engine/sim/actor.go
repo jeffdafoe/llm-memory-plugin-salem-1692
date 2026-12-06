@@ -1228,8 +1228,16 @@ type Actor struct {
 
 	// AdmissionWaitSince is when the open cycle was first turned away because the
 	// tick pool was full: the actor's place in line. Zero = not turned away.
-	// Cleared when a new cycle opens.
+	// Cleared when a new cycle opens. The scope gate (LLM-1230) sets it too: a
+	// turn held back because another member of its conversation is in flight
+	// has also been ready and turned away, and keeps its place the same way.
 	AdmissionWaitSince time.Time
+
+	// AdmissionWaitGate is the gate ("admission" or "scope") that last turned the
+	// open cycle away. A `deferred` telemetry record is written when the wait
+	// starts or the gate changes, not on every scan. Cleared with
+	// AdmissionWaitSince.
+	AdmissionWaitGate string
 
 	// TickInFlight gates the evaluator from re-emitting an actor whose LLM
 	// call is pending. TickAttemptID is the generation that disambiguates
@@ -1347,6 +1355,19 @@ type Actor struct {
 	// tick is in flight. Unexported — internal dedup bookkeeping, not part
 	// of the observable reactor contract. Ephemeral: wiped on LoadWorld.
 	inFlightSourceKeys map[WarrantSourceKey]struct{}
+
+	// inFlightScope is the conversation scope (tickScopeKey) the actor's
+	// in-flight turn was queued in — recorded at ReactorTickDue emit, read by
+	// the scope gate (LLM-1230) so the conversation stays reserved for the turn
+	// even if the actor leaves it before the turn completes. "" when no tick is
+	// in flight or the turn had no scope. Ephemeral: wiped on LoadWorld.
+	inFlightScope string
+
+	// promptScope is the conversation scope the in-flight turn claimed when its
+	// prompt was built (ClaimTickScope, LLM-1230). Held until the turn completes,
+	// even if the actor moves on. "" until claimed, or when the turn had no
+	// scope. Ephemeral: wiped on LoadWorld.
+	promptScope string
 
 	// recentlyConsumedSourceKeys is the bounded per-actor set of warrant
 	// source keys whose tick attempt addressed them — tryStampWarrant's
