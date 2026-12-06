@@ -147,6 +147,13 @@ func TestHouseWestSmallMigration_Integration(t *testing.T) {
 	exec(`UPDATE village_object SET x = $2, loiter_offset_x = -2, loiter_offset_y = 1 WHERE id = $1`, warren, oldWarren.x)
 	refused(up, "up with a pin set", "Warren Residence is not where it stood")
 	exec(`UPDATE village_object SET loiter_offset_x = NULL, loiter_offset_y = NULL WHERE id = $1`, warren)
+	// Off by a hair, or lit, on the old art: the down could not put it back
+	// exactly, so the up refuses.
+	exec(`UPDATE village_object SET x = x + 0.005 WHERE id = $1`, warren)
+	refused(up, "up with the Warren Residence a hair off", "Warren Residence is not where it stood")
+	exec(`UPDATE village_object SET x = $2, current_state = 'lit' WHERE id = $1`, warren, oldWarren.x)
+	refused(up, "up with the Warren Residence lit on the old art", "Warren Residence is not where it stood")
+	exec(`UPDATE village_object SET current_state = 'default' WHERE id = $1`, warren)
 	exec(`UPDATE village_object SET y = y - 32 WHERE id = $1`, colby)
 	refused(up, "up with the Colby Residence moved", "Colby Residence is not where it stood")
 	exec(`UPDATE village_object SET y = $2 WHERE id = $1`, colby, oldColby.y)

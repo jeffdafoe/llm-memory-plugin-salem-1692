@@ -33,7 +33,8 @@
 --     The old asset had no lit state.
 --   * Debris slot: in the yard before the south wall, for the storm heap.
 -- Nothing else stands within the new art at either home, so no prop moves.
--- Each placement converts only from where it stood with no pin; a rerun finds
+-- Each placement converts only from exactly where it stood, in its default
+-- state with no pin, so the down can put it back exactly; a rerun finds
 -- it on the new art where this put it and changes nothing; anything else
 -- (moved or re-pinned in the editor since) fails the migration rather than be
 -- moved from a place nobody checked.
@@ -132,10 +133,12 @@ BEGIN
             RAISE EXCEPTION 'LLM-1259: the % placement shows a state the new art has not got', home.label;
         END IF;
         IF EXISTS (SELECT 1 FROM village_object WHERE id = home.id AND asset_id = old_art) THEN
+            -- Exactly where it stood, in the old art's one state, so the down
+            -- puts back exactly what this took.
             IF NOT EXISTS (SELECT 1 FROM village_object WHERE id = home.id
-                            AND abs(x - home.old_x) < 0.01 AND abs(y - home.old_y) < 0.01
+                            AND x = home.old_x AND y = home.old_y AND current_state = 'default'
                             AND loiter_offset_x IS NULL AND loiter_offset_y IS NULL) THEN
-                RAISE EXCEPTION 'LLM-1259: the % is not where it stood, with no pin, when the new art was measured against the village', home.label;
+                RAISE EXCEPTION 'LLM-1259: the % is not where it stood, in its default state with no pin, when the new art was measured against the village', home.label;
             END IF;
             UPDATE village_object
                SET asset_id = house_art, x = home.new_x, y = home.new_y, loiter_offset_x = -3, loiter_offset_y = 1
