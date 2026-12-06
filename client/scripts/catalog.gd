@@ -548,6 +548,7 @@ const WORN_SHEETS := [
     "res://assets/structures/stall-wood-smithy.png",
     "res://assets/structures/stall-tiled-smithy.png",
     "res://assets/structures/stall-fancy-smithy.png",
+    "res://assets/structures/smithy.png",
 ]
 ## The row of each condition the engine reports (sim.BusinessCondition).
 const WORN_ROWS := {"worn": 1, "badly_worn": 2}

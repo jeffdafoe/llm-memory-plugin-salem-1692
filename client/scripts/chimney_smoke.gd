@@ -6,6 +6,9 @@ extends Node2D
 
 ## The smithy's flue, from the stall's anchor, world px (tools/structure-art/stalls.py chimney).
 const FLUE := Vector2(-16, -174)
+## The Smithy's (LLM-1264), turned: from its anchor (stalls.py smithy_flue).
+const SMITHY_FLUE := Vector2(-19, -156)
+const SMITHY := "res://assets/structures/smithy.png"
 ## Buildings whose chimney smokes while their hearth burns: asset id -> the
 ## flue from the anchor, world px (tools/structure-art/tavern.py and
 ## tools/structure-art/inn.py flue_offset).
@@ -45,6 +48,11 @@ static var _shapes: Dictionary = {}
 var _puffs: Array = []      # {age, x, sway, shape}
 var _next := 0.0
 var _clock := 0.0
+
+
+## The forge flue of a smithy stall drawn from `sheet`.
+static func forge_flue(sheet: String) -> Vector2:
+    return SMITHY_FLUE if sheet == SMITHY else FLUE
 
 
 ## The flue of a building whose chimney smokes while its hearth burns, or null.

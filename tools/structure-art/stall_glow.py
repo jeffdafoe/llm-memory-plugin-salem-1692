@@ -26,6 +26,15 @@ DENSITY = 2
 # The lantern: where it hangs (client/scripts/stall_lamp.gd LANTERN_AT), pack px.
 LANTERN = (28.0, 48.0)
 
+# Each booth shape (stalls.py SHAPES) has its own light: the picture's name, its
+# left top corner and the lantern, pack px of the shape's frame. The Smithy's
+# lantern hangs at the stall's spot on its own turned plan, gp(12, 4, 32.26),
+# to the half pixel; its picture is moved by its frame's margin.
+LIGHTS = {
+    "stall": ("stall-glow", (LEFT, TOP), LANTERN),
+    "smithy": ("smithy-glow", (LEFT + ST.SMITHY_MARGIN, TOP), (34.5, 56.0)),
+}
+
 # How bright the openings are at the lantern, and at their far corners.
 NEAR, FAR = 1.0, 0.62
 REACH = 46.0
@@ -70,7 +79,10 @@ def ground(x, y):
     return np.where(out > 0, lit * ends, 0.0)
 
 
-def paint():
+def paint(shape="stall"):
+    global LEFT, TOP, LANTERN
+    _name, (LEFT, TOP), LANTERN = LIGHTS[shape]
+    ST.use_shape(shape)
     x, y = grid()
     away = np.clip(np.hypot(x - LANTERN[0], y - LANTERN[1]) / REACH, 0, 1)
     inside = openings() * (NEAR + (FAR - NEAR) * away)
@@ -86,8 +98,9 @@ def main():
     parser.add_argument("--out", default=ST.OUT_DIR, help="where the picture goes (default client/assets/structures)")
     args = parser.parse_args()
     os.makedirs(args.out, exist_ok=True)
-    paint().save(os.path.join(args.out, "stall-glow.png"))
-    print("painted stall-glow")
+    for shape, (name, _corner, _lantern) in LIGHTS.items():
+        paint(shape).save(os.path.join(args.out, name + ".png"))
+        print("painted", name)
 
 
 if __name__ == "__main__":

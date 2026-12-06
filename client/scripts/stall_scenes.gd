@@ -22,6 +22,8 @@ const SHEETS := {
     "Market Stall (Wood)": "res://assets/interiors/stall_wood.png",
     "Market Stall (Tiled)": "res://assets/interiors/stall_tiled.png",
     "Market Stall (Fancy)": "res://assets/interiors/stall_fancy.png",
+    # The Blacksmith's own object (LLM-1264): the wood booth, turned on the map.
+    "Smithy": "res://assets/interiors/stall_wood.png",
 }
 ## Trade backdrops (LLM-762): a stall tagged with a trade in the editor draws
 ## its roof's stall dressed for that trade — stall_<roof>_<trade>.png, painted
