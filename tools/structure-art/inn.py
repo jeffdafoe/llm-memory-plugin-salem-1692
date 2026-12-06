@@ -33,7 +33,8 @@ and the art shows the ward the engine counts. The sign, a bed, hangs from the
 arm of a post in the yard by the door, turned to face the viewer as the
 Tavern's is.
 
-Seen corner-on like every building, with the Tavern's turn: the long front
+Seen corner-on like every building, turned 15 degrees from the Tavern so the
+front faces the viewer more and the gable end less: the long front
 faces down and left, in the light; the gable end faces down and right, in
 shade. The painting kit (build, plants, fences) lives in tools/landscape-art.
 """
@@ -58,10 +59,14 @@ FW, FH = 176, 200
 
 # The house on the ground (pack px): near corner N, and the two directions its
 # faces run in. A runs along the front from the near corner to the left one, BV
-# along the gable end from the front to the back.
-N = (106.0, 180.0)
-A = (-1.0, -0.30)
-BV = (0.60, -0.50)
+# along the gable end from the front to the back. The Tavern's axes, A (-1.0,
+# -0.30) and BV (0.60, -0.50), turned 15 degrees counterclockwise seen from
+# above (LLM-1264: two big buildings at one angle look odd): the view squashes
+# the ground to half its height, so the plan is turned unsquashed and squashed
+# again. N keeps the plan's middle, the anchor, where it was.
+N = (117.42, 177.17)
+A = (-1.121, -0.160)
+BV = (0.321, -0.561)
 # Three bays (Jeff, 2026-12-06): the Inn's common room is under half the
 # Tavern's, so the house is narrower than the Tavern's 92.
 UW, VD = 64.0, 54.0

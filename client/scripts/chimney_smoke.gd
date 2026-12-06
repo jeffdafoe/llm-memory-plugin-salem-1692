@@ -11,7 +11,7 @@ const FLUE := Vector2(-16, -174)
 ## tools/structure-art/inn.py flue_offset).
 const HEARTH_FLUES := {
     "c0931ece-b4ae-4e51-9ba8-a095b7687300": Vector2(27, -261),     # the Tavern (LLM-1224)
-    "cc041321-f924-4204-ad41-0e6688cafb0e": Vector2(27, -227),     # the Inn (LLM-1241)
+    "cc041321-f924-4204-ad41-0e6688cafb0e": Vector2(37, -231),     # the Inn (LLM-1241, LLM-1264)
 }
 ## Wood smoke off a hearth: paler and thinner than the forge's coal smoke.
 const WOOD_SMOKE := Color(0.52, 0.5, 0.48, 0.6)
