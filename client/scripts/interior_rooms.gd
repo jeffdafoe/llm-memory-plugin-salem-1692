@@ -27,6 +27,9 @@ class_name InteriorRooms
 ## A room with a window has a `daylight` sheet (LLM-1212): the light in its
 ## panes and on its floor, alone. Its `sheet` is the room at night, and the
 ## window draws the daylight over it as bright as the day outside.
+## A room with `wear` is painted again for its building's wear (LLM-1263):
+## by the engine's condition ("worn", "badly_worn") the sheet, pieces_sheet
+## and daylight to draw instead, with every piece where it stands.
 ## `bar` is where a sale is set down (the good's bottom middle) and `reach`
 ## where the keeper steps to set it there.
 
@@ -67,6 +70,12 @@ const ROOMS := {
         "pieces_sheet": "res://assets/interiors/tavern_pieces.png",
         "daylight": "res://assets/interiors/tavern_daylight.png",
         "near_door": "res://assets/interiors/near_door.png",
+        # Worn by use and neglect (LLM-1263): the room's sheets in each of the
+        # engine's conditions of wear (in_condition).
+        "wear": {
+            "worn": {"sheet": "res://assets/interiors/tavern_common_worn.png", "pieces_sheet": "res://assets/interiors/tavern_pieces_worn.png", "daylight": "res://assets/interiors/tavern_daylight_worn.png"},
+            "badly_worn": {"sheet": "res://assets/interiors/tavern_common_badly_worn.png", "pieces_sheet": "res://assets/interiors/tavern_pieces_badly_worn.png", "daylight": "res://assets/interiors/tavern_daylight_badly_worn.png"},
+        },
         "density": 2,
         "size": Vector2i(288, 112),
         # A sale is set on the bar's front arm (LLM-757).
@@ -110,6 +119,12 @@ const ROOMS := {
         "pieces_sheet": "res://assets/interiors/inn_pieces.png",
         "daylight": "res://assets/interiors/inn_daylight.png",
         "near_door": "res://assets/interiors/near_door.png",
+        # Worn by use and neglect (LLM-1263): the room's sheets in each of the
+        # engine's conditions of wear (in_condition).
+        "wear": {
+            "worn": {"sheet": "res://assets/interiors/inn_common_worn.png", "pieces_sheet": "res://assets/interiors/inn_pieces_worn.png", "daylight": "res://assets/interiors/inn_daylight_worn.png"},
+            "badly_worn": {"sheet": "res://assets/interiors/inn_common_badly_worn.png", "pieces_sheet": "res://assets/interiors/inn_pieces_badly_worn.png", "daylight": "res://assets/interiors/inn_daylight_badly_worn.png"},
+        },
         "density": 2,
         "size": Vector2i(128, 112),
         "bar": {"x": 50, "y": 70},
@@ -464,6 +479,18 @@ static func room_for(structure_id: String, plan := {}) -> Dictionary:
     var room: Dictionary = ROOMS[art].duplicate()
     room["title"] = str(plan.get("name", ""))
     return room
+
+## The room as worn as its building (LLM-1263): `condition` is the engine's
+## (sim.BusinessCondition, the structure's `condition` meta): "" sound, "worn"
+## or "badly_worn". A room painted in that condition (`wear`) takes its sheets
+## for it; any other room, or a condition it has no sheets for, is as it is.
+static func in_condition(room: Dictionary, condition: String) -> Dictionary:
+    var sheets: Dictionary = room.get("wear", {}).get(condition, {})
+    if sheets.is_empty():
+        return room
+    var worn := room.duplicate()
+    worn.merge(sheets, true)
+    return worn
 
 static func has_room(structure_id: String, plan := {}) -> bool:
     return not room_for(structure_id, plan).is_empty()

@@ -748,10 +748,7 @@ func _label(font_size: int, color: Color) -> Label:
 ## Show the room — or the stall — of `sid`: its common room, or with `in_room`
 ## one of its rooms upstairs (LLM-801). Anything else is a no-op.
 func open(sid: String, in_room := "") -> void:
-    var plan := Catalog.room_plan(sid, in_room)
-    var r := InteriorRooms.room_for(sid, plan)
-    if not r.is_empty():
-        r = InteriorRooms.with_layout(r, plan)
+    var r := _room_of(sid, in_room)
     if r.is_empty() and in_room == "":
         r = StallScenes.scene_for(world, Catalog.assets, sid)
     if r.is_empty():
@@ -852,6 +849,36 @@ func open(sid: String, in_room := "") -> void:
     set_process(true)
     if not was_open:
         opened.emit()
+
+
+## The room of `sid` (in_room: one upstairs) with its floor plan, painted for
+## the building's wear (LLM-1263); {} when it has no room.
+func _room_of(sid: String, in_room: String) -> Dictionary:
+    var plan := Catalog.room_plan(sid, in_room)
+    var r := InteriorRooms.room_for(sid, plan)
+    if r.is_empty():
+        return r
+    return InteriorRooms.in_condition(InteriorRooms.with_layout(r, plan), _condition_of(sid))
+
+
+## The engine's condition of wear for the building `sid` (its `condition`
+## meta): "" sound, "worn" or "badly_worn".
+func _condition_of(sid: String) -> String:
+    var node: Node = world.placed_objects.get(sid, null) if world != null else null
+    return str(node.get_meta("condition", "")) if is_instance_valid(node) else ""
+
+
+## A building crossed into another condition of wear, or was mended
+## (event_client object_condition_changed): the room open in it is redrawn
+## in its new condition, its people left where they are.
+func on_condition_changed(obj_id: String) -> void:
+    if not visible or obj_id != structure_id or is_stall():
+        return
+    var r := _room_of(structure_id, room_name)
+    if r.is_empty():
+        return
+    room = r
+    _apply_textures()
 
 
 func is_stall() -> bool:
@@ -4344,6 +4371,8 @@ func _clear_arrived(dish: Node2D) -> void:
 ## taken away and put back, and their dishes cleared with them.
 func _on_world_ready() -> void:
     if visible and not is_stall():
+        # A change of wear missed while the world was reloading (LLM-1263).
+        on_condition_changed(structure_id)
         refresh()
         _lay_running_meals()
 

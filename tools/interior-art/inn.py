@@ -39,12 +39,21 @@ import sys
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 import common as C
+import wear
 from common import ramp
 
 # Painted at twice the room's pixels (interior_rooms.gd entry "density": 2).
 C.set_density(2)
 
 INN_KEY = "019d98af-ac9b-7833-8e03-5a7015bb5b0c"
+# The ways people walk the common room, trodden paler as it wears
+# (wear.paths): door to the desk, the stairs, the fire and the form.
+PATHS = [
+    [(64, 108), (56, 102), (50, 100)],
+    [(62, 106), (46, 94), (28, 90), (14, 84)],
+    [(66, 106), (72, 96), (76, 88), (100, 72), (112, 70)],
+    [(66, 107), (86, 106)],
+]
 
 # ---------------------------------------------------------------- palettes
 # The Inn's woodwork paint: a soft blue-grey (the house is the Blue House),
@@ -300,6 +309,24 @@ def inn_hearth(room, x0, x1, top, wall_bottom, fire_box, rnd):
     room.ellipse(ax1 - 2.0, wall_bottom - 10.8, ax1 + 0.2, wall_bottom - 9.4, ramp(C.IRON, 0.6))
 
 
+def wear_marks(room, boards):
+    """The common room's damage as it wears (Jeff's pick, Inn "C"; the
+    use wear is painted with what it is on). Worn: a crack beside the
+    window, a wainscot board sprung loose. Badly worn, besides: the plaster
+    fallen behind the stair with the lath showing, a second crack on the
+    stair wall, a small hole by the hearth, and a short broken-out
+    floorboard between the desk and the table. Nothing lies on the floor
+    under a wall hole."""
+    if C.WEAR >= 1:
+        wear.crack(room, 51, 8, 32, 1263)
+        wear.loose_wainscot(room, 57, 62, 33.5, 46, PAINT)
+    if C.WEAR >= 2:
+        wear.crack(room, 30, 6, 28, 1264)
+        wear.fallen_plaster(room, 13, 17, 6, 4.5, 1265)
+        wear.fallen_plaster(room, 74, 30, 3.5, 2.6, 1266)
+        wear.broken_board(room, boards, 64, 71, 97, 1267)
+
+
 def common_room(seed=1692):
     """The Inn's entry hall and common room, 128 x 112: the back wall (rows
     0-2), the stair up at the left, the casement, the hearth at the right;
@@ -307,10 +334,11 @@ def common_room(seed=1692):
     w, h, wall = 128, 112, 48
     rnd = random.Random(seed)
     room = C.Room(w, h)
-    C.floorboards(room, 0, wall, w, h, rnd)
+    boards = C.floorboards(room, 0, wall, w, h, rnd)
     # The floor worn at the door (LLM-1233): the cue for the way out.
     C.way_wear(room, C.NEAR_DOORS[INN_KEY], h - 4, -1, seed + 1233)
     C.way_wear(room, 14, wall + 14, 1, seed + 1234)
+    wear.paths(room, PATHS, seed + 1263)
     C.plaster_wall(room, 0, w, 0, wall - 2, rnd)
     wainscot(room, 0, w, 33, wall - 2, rnd)
     girt_and_joists(room, 0, w, rnd, gaps=((26, 44),))
@@ -328,12 +356,14 @@ def common_room(seed=1692):
     # The firebox is where the fire anim plays (ROOMS anims).
     fire = ROOMS[INN_KEY]["anims"][0]
     inn_hearth(room, 84, 127, 0, wall, (fire[3], fire[4], 16, 16), rnd)
+    wear.soot(room, 84, 127, fire[3] - 1, fire[3] + 17, fire[4] - 2.0, seed + 72)
     # A mantel board on the breast with the house's pewter, its shadow on
     # the stone under it.
     room.rect(87, 32.6, 124, 34.4, ramp(C.SOOT, 0.3))
     C.shelf(room, 87, 124, 31, rnd, ("plate", "jug", "plate", "plate", "jug"))
     room.rect(87, 31, 124, 31.5, ramp(C.OAK, 0.98))
     stair_up(room, 0, 40, 58, 0, 11, rnd)
+    wear.side_stair_wear(room, 0, 40, 58, 0, 11, seed + 7)
     # The hearthstone the brazier stands on, against the back wall between
     # the casement and the hearth, clear of the desk.
     room.rect(67.4, 50.4, 88.4, 61.4, ramp(C.STONE, 0.05))
@@ -345,6 +375,7 @@ def common_room(seed=1692):
     for x0, y0, x1, y1 in ((23, 86, 72, 92), (77, 94, 125, 99.5), (76, 108, 124, 112), (8, 103, 22, 108),
                            (30, 107, 45, 112)):
         room.shadow(x0, y0, x1, y1, 235)
+    wear_marks(room, boards)
     # The near wall cut at the floor, the door's gap in it (LLM-1233).
     C.near_wall(room, INN_KEY, w, h, rnd, 0.42)
     return C.shrink(room, ROOM_PALETTE)
@@ -426,6 +457,7 @@ def keeper_desk(room, x, y, w, h, rnd):
     room.rect(x, top0, x + 0.7, top1, ramp(C.OAK, 0.94))
     room.rect(x + w - 2.0, top0, x + w, top1, ramp(C.OAK, 0.6))
     top_light(room, x, top0, x + w, top1, rnd)
+    wear.top_wear(room, (x, top0, x + w, top1), col=C.OAK[4])
     # The moulded front edge: a lit round, a dark cove under it.
     room.rect(x, top1, x + w, top1 + 1.2, ramp(C.OAK, 0.84))
     room.rect(x, top1 + 1.2, x + w, top1 + 2.4, ramp(C.OAK, 0.3))
@@ -494,6 +526,7 @@ def joined_table(room, x, y, w, h, rnd):
     room.rect(x, top0, x + 0.7, top1, ramp(C.OAK, 0.9))
     room.rect(x + w - 2.0, top0, x + w, top1, ramp(C.OAK, 0.6))
     top_light(room, x, top0, x + w, top1, rnd)
+    wear.top_wear(room, (x, top0, x + w, top1), col=C.OAK[4])
     room.rect(x, top1, x + w, top1 + 1.0, ramp(C.OAK, 0.9))
     room.rect(x, top1 + 1.0, x + w, top1 + 1.8, ramp(C.OAK, 0.2))
     room.rect(x + w - 1.5, top1 + 1.8, x + w - 0.2, top1 + 4.8, ramp(C.OAK, 0.18))
@@ -1021,10 +1054,21 @@ def guest_pieces():
 
 # ---------------------------------------------------------------- sheets and checks
 
+# The common room worn and badly worn (LLM-1263): kept as names, so
+# split_daylight's cache sees one builder each.
+COMMON_WORN = C.wearing(1, common_room)
+COMMON_BADLY_WORN = C.wearing(2, common_room)
+
 SHEETS = {
     "inn_common": lambda: C.split_daylight(common_room)[0],
     "inn_daylight": lambda: C.split_daylight(common_room)[1],
     "inn_pieces": common_pieces,
+    "inn_common_worn": lambda: C.split_daylight(COMMON_WORN)[0],
+    "inn_daylight_worn": lambda: C.split_daylight(COMMON_WORN)[1],
+    "inn_pieces_worn": C.wearing(1, common_pieces),
+    "inn_common_badly_worn": lambda: C.split_daylight(COMMON_BADLY_WORN)[0],
+    "inn_daylight_badly_worn": lambda: C.split_daylight(COMMON_BADLY_WORN)[1],
+    "inn_pieces_badly_worn": C.wearing(2, common_pieces),
     "inn_fire": inn_fire,
     "inn_pot": pot_strip,
     "inn_candle": candle_strip,
@@ -1092,6 +1136,8 @@ ROOMS = {
 # the frame's room px at twice; the open door 32 x 32 room px at twice.
 SIZES = {
     "inn_common": (256, 224), "inn_pieces": (256, 224), "inn_daylight": (256, 224),
+    "inn_common_worn": (256, 224), "inn_pieces_worn": (256, 224), "inn_daylight_worn": (256, 224),
+    "inn_common_badly_worn": (256, 224), "inn_pieces_badly_worn": (256, 224), "inn_daylight_badly_worn": (256, 224),
     "inn_fire": (4 * 32, 32), "inn_pot": (4 * 64, 64), "inn_candle": (4 * 32, 64),
     "inn_hall_common": (512, 256), "inn_hall_pieces": (512, 256), "inn_hall_door_open": (64, 64),
     "inn_guest_common": (224, 256), "inn_guest_pieces": (224, 256), "inn_guest_daylight": (224, 256),
@@ -1195,6 +1241,18 @@ def check(out_dir):
             print("%s: %dx%d, not %dx%d" % ((name,) + sheet.size + SIZES[name]))
             ok = False
         sheets[name] = sheet
+    # Each worn room and pieces sheet differs from its clean one (LLM-1263): a
+    # wear level that stopped reaching the painters would paint them the
+    # same as clean, and the fresh-paint check above would still pass. (Not
+    # the daylight: a worn room's light can be the clean room's.)
+    for name in sheets:
+        level = next((lv for lv in ("_badly_worn", "_worn") if name.endswith(lv)), None)
+        if level is None or "_daylight" in name:
+            continue
+        base = name[:-len(level)]
+        if base in sheets and sheets[name].tobytes() == sheets[base].tobytes():
+            print("%s: painted the same as %s" % (name, base))
+            ok = False
     d = C.DENSITY
     res = "res://assets/interiors/%s.png"
     for key, spec in ROOMS.items():
@@ -1228,6 +1286,9 @@ def check(out_dir):
                 print("%s: %s is %s, not the room's size at density %d" % (key, name, sheets[name].size, d))
                 ok = False
         for f in C.check_daylight(key, spec, sheets, entry):
+            print(f)
+            ok = False
+        for f in C.check_wear(key, common, pieces, spec.get("daylight"), sheets, entry):
             print(f)
             ok = False
         if door and sheets[door].size != (DOOR_OPEN_PX[0] * d, DOOR_OPEN_PX[1] * d):
