@@ -339,7 +339,7 @@ def common_room(seed=1692):
     room.rect(67.4, 50.4, 88.4, 61.4, ramp(C.STONE, 0.05))
     room.rect(67, 50, 88, 60.6, ramp(C.STONE, 0.5))
     room.rect(67, 50, 88, 50.8, ramp(C.STONE, 0.74))
-    room.speckle(67.6, 51.2, 87.4, 60, 50, C.STONE, (0.38, 0.6), rnd)
+    room.speckle(67.6, 51.2, 87.4, 60, 60, C.STONE, (0.38, 0.6), rnd)
     room.line([(77, 50.4), (78.4, 60.4)], ramp(C.STONE, 0.25), 0.3)
     # Shadows, cast down and right: the desk, table, form, chair, basket.
     for x0, y0, x1, y1 in ((23, 86, 72, 92), (77, 94, 125, 99.5), (76, 108, 124, 112), (8, 103, 22, 108),
