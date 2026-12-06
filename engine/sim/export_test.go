@@ -14,6 +14,21 @@ import (
 //
 // If you find yourself wanting one of these in a non-test production
 // caller, that's a signal you should be issuing a Command instead.
+// PlaceActorRaw sets an actor's tile with nothing else: no walkability
+// check, no attribution, no event. For a test that needs a state the engine's
+// own paths do not make (LLM-1244: someone inside off the door tile after
+// boot).
+func PlaceActorRaw(id ActorID, pos Position) Command {
+	return Command{Fn: func(w *World) (any, error) {
+		a, ok := w.Actors[id]
+		if !ok {
+			return nil, ErrActorNotFound
+		}
+		a.Pos = pos
+		return nil, nil
+	}}
+}
+
 var (
 	SettleUnfinishedCampsOnLoad = settleUnfinishedCampsOnLoad
 	PCRestFloor                 = pcRestFloor

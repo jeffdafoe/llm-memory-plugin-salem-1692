@@ -2203,7 +2203,7 @@ func (w *World) FinalizeLoad(ctx context.Context) error {
 	// down (a migration) goes onto the current door tile, or no walk out can
 	// start. After visitors, who can be inside too; before the room squares,
 	// which read who is inside.
-	moveInsideActorsToDoors(w, false, time.Now().UTC())
+	moveInsideActorsToDoors(w, nil, false, time.Now().UTC())
 	// LLM-768: squares in the rooms are memory only — deal them to everyone
 	// awake inside, visitors included, before the first snapshot publishes.
 	w.placeRoomSquaresOnLoad()
