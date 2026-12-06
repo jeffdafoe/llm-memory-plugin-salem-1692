@@ -1,0 +1,38 @@
+{
+    "asset_id": "235f7d16-af53-474f-a8ce-d5fd868caf2d",
+    "name": "Bloomery",
+    "sheet_file": "client/assets/structures/bloomery.png",
+    "sheet": "res://assets/structures/bloomery.png",
+    "render_scale": 1,
+    "frame": [
+        208,
+        196
+    ],
+    "anchor_px": [
+        102,
+        144
+    ],
+    "states": [
+        {
+            "state": "default",
+            "src_x": 0,
+            "src_y": 0,
+            "src_w": 208,
+            "src_h": 196,
+            "tag": "day-active"
+        },
+        {
+            "state": "lit",
+            "src_x": 208,
+            "src_y": 0,
+            "src_w": 208,
+            "src_h": 196,
+            "tag": "night-active"
+        }
+    ],
+    "light": {
+        "state": "lit",
+        "offset_x": -27,
+        "offset_y": -6
+    }
+}

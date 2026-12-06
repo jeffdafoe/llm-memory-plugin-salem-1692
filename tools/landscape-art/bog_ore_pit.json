@@ -1,0 +1,33 @@
+{
+    "asset_id": "e36933ce-6874-42bf-8a8e-79be9432878a",
+    "name": "Bog Ore Pit",
+    "sheet_file": "client/assets/trees/bog_ore_pit.png",
+    "sheet": "res://assets/trees/bog_ore_pit.png",
+    "render_scale": 1,
+    "frame": [
+        120,
+        80
+    ],
+    "anchor_px": [
+        62,
+        49
+    ],
+    "states": [
+        {
+            "state": "stocked",
+            "src_x": 0,
+            "src_y": 0,
+            "src_w": 120,
+            "src_h": 80,
+            "tag": "berries"
+        },
+        {
+            "state": "dug",
+            "src_x": 120,
+            "src_y": 0,
+            "src_w": 120,
+            "src_h": 80,
+            "tag": "bare"
+        }
+    ]
+}
