@@ -8,7 +8,7 @@ hall and the guest room. Every pixel is drawn here, no pack art.
 Writes client/assets/interiors/tavern_*.png: for each room its _common and
 _pieces sheets, the hall's _door_open (a vacant room's door standing open,
 drawn over the closed door at its tap rect) and tavern_fire.png, the hearth
-fire (4 frames of 24 x 18 room px). See common.py for the view, the sheets
+fire (its three layers, 24 x 18 room px each). See common.py for the view, the sheets
 and the kit.
 
 The Tavern is the Black House: a rougher public house than the Inn. Walls of
@@ -55,7 +55,7 @@ PIECE_PALETTE = C.PIECE_PALETTE + C.GLASS + C.SOOT + C.HERB + DINGY + C.FIRE[2:]
 # so no sort_y), and the size of one frame in room px. tavern_fire.png is
 # painted from it and --check holds the entry to it.
 WING = 160                  # the common room's west end: the stage and more tables, left of the stairs
-FIRE = {"sheet": "res://assets/interiors/tavern_fire.png", "frames": 4, "fps": 8.0, "x": WING + 40, "y": 46}
+FIRE = {"sheet": "res://assets/interiors/tavern_fire.png", "frames": 3, "fps": 8.0, "x": WING + 40, "y": 46, "kind": "fire"}
 FIRE_FRAME = (24, 18)
 COMMON_KEY = "019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9"
 STAIR_W = 28                # the stair passage at the common room's left (build_rooms.gd TAVERN_STAIR_W)
@@ -259,43 +259,47 @@ def casement(room, x0, y0, x1, y1, step=3.6):
     room.rect(x0 - 2.8, y1 + 3.3, x1 + 2.8, y1 + 3.8, ramp(C.TIMBER, 0.15))
 
 
-def fire_strip(w, h, frames=4, seed=0):
-    """The hearth fire, `frames` frames of w x h room px side by side: logs
-    on andirons over a bed of embers, and broad rounded tongues of flame,
-    each layered from dark red at its edge to a pale heart, swaying a little
-    differently each frame; a compact bright core low in the middle."""
-    out = Image.new("RGBA", (w * C.DENSITY * frames, h * C.DENSITY), (0, 0, 0, 0))
-    tongues = ((0.27, 0.5), (0.5, 0.82), (0.73, 0.56), (0.39, 0.66), (0.62, 0.62))
-    for k in range(frames):
-        room = C.Room(w, h)
-        rnd = random.Random(seed * 31 + k)
-        for ax in (2.5, w - 3.5):
-            room.rect(ax, h - 4.5, ax + 1.2, h - 0.5, ramp(C.IRON, 0.35))
-            room.rect(ax - 0.4, h - 5.2, ax + 1.6, h - 4.4, ramp(C.IRON, 0.6))
-        room.rect(1, h - 2.8, w - 1, h - 0.6, ramp(C.FIRE, 0.22))
-        room.speckle(1.5, h - 2.6, w - 1.5, h - 0.8, 26, C.FIRE, (0.45, 0.7, 0.85), rnd, (0.3, 0.7))
-        room.line([(2, h - 2.4), (w - 4, h - 4.6)], ramp(C.OAK, 0.2), 2.0)
-        room.line([(4, h - 4.6), (w - 2, h - 2.6)], ramp(C.OAK, 0.28), 2.0)
-        room.ellipse(w - 4.2, h - 4.2, w - 1.8, h - 1.8, ramp(C.FIRE, 0.55))
-        room.ellipse(1.6, h - 3.6, 3.6, h - 1.6, ramp(C.FIRE, 0.5))
-        ph = 2 * math.pi * k / frames
-        base = h - 3.6
-        # All the tongues' outer layers first, then each brighter layer over
-        # them, so a neighbour's dark edge never covers a bright heart.
-        for scale, tone in ((1.0, 0.3), (0.74, 0.52), (0.5, 0.74), (0.28, 0.92)):
-            for i, (fx, fh) in enumerate(tongues):
-                sway = 1.1 * math.sin(ph + i * 1.9)
-                hh = h * fh * (0.86 + 0.14 * math.sin(ph + i * 2.3)) * scale
-                cx = w * fx + sway * 0.3
-                half = (3.4 + (0.8 if i == 1 else 0)) * scale + 0.4
-                room.ellipse(cx - half, base - hh * 0.62, cx + half, base + 0.8, ramp(C.FIRE, tone))
-                room.poly([(cx - half * 0.72, base - hh * 0.4), (cx + half * 0.72, base - hh * 0.4),
-                           (cx + sway * 0.8, base - hh)], ramp(C.FIRE, tone))
-        room.ellipse(w * 0.36, base - 3.2, w * 0.64, base + 0.6, ramp(C.FIRE, 1.0))
-        sx, sy = rnd.uniform(4, w - 5), rnd.uniform(1, h * 0.25)
-        room.rect(sx, sy, sx + 0.6, sy + 0.6, ramp(C.FIRE, 0.95))
-        out.paste(C.shrink(room, C.FIRE_PALETTE), (k * w * C.DENSITY, 0))
-    return out
+def fire_strip(w, h, seed=0):
+    """The hearth fire, w x h room px (C.fire_layers), a bigger fire than a
+    home's: the back a deep ash bed, two logs laid up behind and the
+    andirons' rear legs; the embers a wide bed of coals, glowing cracks along
+    the back logs and their burnt ends; the front a thick log across, its end
+    glowing and its bark split, a brand fallen forward, and the andirons'
+    front legs and brass-capped knobs, and the trammel and pot over it
+    (C.trammel_pot). The flames (the client's shader) rise among the logs and
+    behind the pot."""
+    rnd = random.Random(seed)
+    bed = h * C.FIRE_BED
+    back, embers, front = C.Room(w, h), C.Room(w, h), C.Room(w, h)
+    back.rect(1, h - 3.0, w - 1, h - 0.4, ramp(C.SOOT, 0.12))
+    for ax in (2.5, w - 3.7):
+        back.rect(ax + 0.3, h - 4.6, ax + 1.0, h - 0.6, ramp(C.IRON, 0.2))
+    back.line([(2.0, bed + 0.6), (w - 3.0, bed - 1.8)], ramp(C.OAK, 0.16), 2.2)
+    back.line([(2.2, bed - 0.1), (w - 3.2, bed - 2.5)], ramp(C.OAK, 0.3), 0.5)
+    back.line([(5.0, bed - 2.4), (w - 1.6, bed + 0.2)], ramp(C.OAK, 0.22), 2.0)
+    back.line([(5.2, bed - 3.0), (w - 1.8, bed - 0.4)], ramp(C.OAK, 0.36), 0.5)
+    embers.speckle(1.6, h - 2.8, w - 1.6, h - 0.6, w * 3.0, C.FIRE, (0.3, 0.55, 0.8), rnd, (0.35, 0.75))
+    embers.rect(2.4, h - 1.5, w - 2.4, h - 0.6, ramp(C.FIRE, 0.4))
+    embers.line([(4.0, bed - 0.1), (w - 6.0, bed - 1.4)], ramp(C.FIRE, 0.55), 0.4)
+    embers.line([(8.0, bed - 1.6), (w - 3.4, bed - 0.2)], ramp(C.FIRE, 0.5), 0.4)
+    embers.ellipse(w - 3.8, bed - 3.0, w - 1.4, bed - 0.6, ramp(C.FIRE, 0.7))
+    embers.ellipse(1.4, bed - 0.6, 3.4, bed + 1.4, ramp(C.FIRE, 0.62))
+    front.line([(2.8, h - 1.4), (w - 4.0, h - 4.0)], ramp(C.OAK, 0.24), 2.4)
+    front.line([(3.0, h - 2.4), (w - 4.2, h - 4.9)], ramp(C.OAK, 0.42), 0.5)
+    for k in range(3):
+        sx = 6.0 + k * 4.6 + rnd.uniform(-0.6, 0.6)
+        sy = h - 1.9 - (sx - 2.8) * 2.6 / (w - 6.8)
+        front.line([(sx, sy - 0.6), (sx + 1.2, sy - 0.9)], ramp(C.FIRE, 0.45), 0.3)
+    front.ellipse(1.6, h - 2.8, 3.8, h - 0.4, ramp(C.FIRE, 0.6))
+    front.ellipse(2.2, h - 2.2, 3.2, h - 1.0, ramp(C.FIRE, 0.88))
+    front.line([(w * 0.55, h - 0.6), (w * 0.72, h - 1.6)], ramp(C.OAK, 0.2), 1.0)
+    front.rect(w * 0.7, h - 1.9, w * 0.73, h - 1.3, ramp(C.FIRE, 0.75))
+    for ax in (2.5, w - 3.7):
+        front.rect(ax, h - 3.4, ax + 1.0, h - 0.4, ramp(C.IRON, 0.35))
+        front.ellipse(ax - 0.4, h - 5.2, ax + 1.4, h - 3.3, ramp(C.IRON, 0.55))
+        front.rect(ax + 0.1, h - 4.9, ax + 0.5, h - 4.4, ramp(C.IRON, 0.85))
+    C.trammel_pot(front, w)
+    return C.fire_layers(back, embers, front)
 
 
 # ---------------------------------------------------------------- the common room (room sheet)
@@ -1551,7 +1555,7 @@ SHEETS = {
     "tavern_common_badly_worn": lambda: C.split_daylight(COMMON_BADLY_WORN)[0],
     "tavern_daylight_badly_worn": lambda: C.split_daylight(COMMON_BADLY_WORN)[1],
     "tavern_pieces_badly_worn": C.wearing(2, lambda: pieces_sheet(COMMON_KEY, 1693)),
-    "tavern_fire": lambda: fire_strip(*FIRE_FRAME, FIRE["frames"], seed=17),
+    "tavern_fire": lambda: fire_strip(*FIRE_FRAME, seed=17),
     "tavern_hall_common": hall_room,
     "tavern_hall_pieces": lambda: pieces_sheet("tavern_hall", 808),
     "tavern_hall_door_open": hall_door_open,
@@ -1560,9 +1564,9 @@ SHEETS = {
     "tavern_guest_pieces": lambda: pieces_sheet("tavern_guest", 1691),
 }
 # Art px: the rooms at twice their room px, the open door 32 x 32 room px (a
-# hall door), the fire 4 frames of 24 x 18 room px.
+# hall door), the fire its 3 layers of 24 x 18 room px.
 SIZES = {
-    "tavern_common": (576, 224), "tavern_pieces": (576, 224), "tavern_daylight": (576, 224), "tavern_fire": (192, 36),
+    "tavern_common": (576, 224), "tavern_pieces": (576, 224), "tavern_daylight": (576, 224), "tavern_fire": (144, 36),
     "tavern_common_worn": (576, 224), "tavern_pieces_worn": (576, 224), "tavern_daylight_worn": (576, 224),
     "tavern_common_badly_worn": (576, 224), "tavern_pieces_badly_worn": (576, 224), "tavern_daylight_badly_worn": (576, 224),
     "tavern_hall_common": (512, 256), "tavern_hall_pieces": (512, 256), "tavern_hall_door_open": (64, 64),

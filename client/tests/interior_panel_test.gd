@@ -89,6 +89,7 @@ const TESTS := [
     "_test_stall_bundle_handed_over_together",
     "_test_inn_keeper_behind_the_desk",
     "_test_inn_animations",
+    "_test_hearth_fire_in_the_room",
     "_test_inn_serves_porridge_to_the_bench",
     "_test_room_open_fetches_the_goods_sheet",
     "_test_inn_sale_waits_for_the_goods_sheet",
@@ -142,6 +143,8 @@ const STALL_ASSET := "asset-stall"
 const Villager = preload("res://tests/villager_fixture.gd")
 ## A one-sheet sprite, with no poses but standing.
 const PACK := "/tilesets/test/one-sheet.png"
+## An engine clock reading for the hearth checks.
+const NOW_HEARTH := 1796500000.0
 
 var _world: Node2D = null
 var _panel: CanvasLayer = null
@@ -3974,6 +3977,70 @@ func _test_inn_animations() -> void:
     _done()
 
 
+## LLM-1262: every room's hearth fire is a HearthFire, not a strip played in
+## order; the window runs it on the day in its windows and its building's
+## hearth_lit_until (object_hearth_changed), so a stoke flares it; a stir
+## at the pot over it pokes it, a stir elsewhere does not.
+func _test_hearth_fire_in_the_room() -> void:
+    _clear_people()
+    _panel.close()
+    for key in InteriorRooms.ROOMS:
+        for anim in InteriorRooms.ROOMS[key].get("anims", []):
+            if str(anim.get("sheet", "")).contains("_fire"):
+                _check("%s: its fire is a hearth fire" % key, str(anim.get("kind", "")), "fire")
+    _panel.open(_sid)
+    var hearths: Array = _panel._hearths()
+    _check("the Tavern has one hearth fire", hearths.size(), 1)
+    if hearths.size() != 1:
+        _panel.close()
+        _done()
+        return
+    var fire: HearthFire = hearths[0]
+    _check("on the wall, not among the furniture", fire.get_parent(), _panel._anims)
+    _check("no strip played in order for it", fire.has_meta("fps"), false)
+    var flames: Sprite2D = fire.get_node("Flames")
+    _check("its flames drawn by the fire shader", (flames.material as ShaderMaterial).shader, HearthFire.SHADER)
+    var building := Node2D.new()
+    _world.placed_objects[_sid] = building
+    building.set_meta("hearth_lit_until", NOW_HEARTH + 600.0)
+    _panel._tend_hearths(0.016)
+    _check("the hearth as the window opened is no stoke", fire._flare, 0.0)
+    building.set_meta("hearth_lit_until", NOW_HEARTH + 4000.0)
+    _panel._tend_hearths(0.016)
+    _check("object_hearth_changed's later burn-out time flares it", fire._flare > 0.9, true)
+    # The building off the map a while (its hearth not known), then placed
+    # again, a new node under the same id with the same burn-out time: no
+    # stoke, the time was never out.
+    fire._flare = 0.0
+    _world.placed_objects.erase(_sid)
+    building.free()
+    _panel._tend_hearths(0.016)
+    building = Node2D.new()
+    building.set_meta("hearth_lit_until", NOW_HEARTH + 4000.0)
+    _world.placed_objects[_sid] = building
+    _panel._tend_hearths(0.016)
+    _check("placed again at the same burn-out time: no stoke", fire._flare, 0.0)
+    building.set_meta("hearth_lit_until", NOW_HEARTH + 5000.0)
+    _panel._tend_hearths(0.016)
+    _check("and wood on it after: a stoke", fire._flare > 0.9, true)
+    fire._flare = 0.0
+    var stirrer := Node2D.new()
+    stirrer.position = fire.coals() + Vector2(15, 10)
+    _panel._new_bout(stirrer, "stir")
+    _check("a stir at the pot over it pokes it", fire._flare, HearthFire.POKE)
+    fire._flare = 0.0
+    _panel._new_bout(stirrer, "wipe")
+    _check("wiping by it does not", fire._flare, 0.0)
+    stirrer.position = fire.coals() + Vector2(_panel.POKE_REACH + 5, 0)
+    _panel._new_bout(stirrer, "stir")
+    _check("a stir across the room does not", fire._flare, 0.0)
+    stirrer.free()
+    _world.placed_objects.erase(_sid)
+    building.free()
+    _panel.close()
+    _done()
+
+
 ## A bowl of porridge sold at the desk is set on it; the keeper takes it up,
 ## comes out by the way out (LLM-769) and sets it on the table in front of the
 ## bench where the guest sits. The finished bowl is empty and fetched back.
@@ -5877,7 +5944,7 @@ func _test_painted_room_density() -> void:
     _check("the red tiny home is painted at density 2", int(art.get("density", 1)), 2)
     var t_hook: Callable = _panel.texture_hook
     _panel.texture_hook = func(path: String) -> Texture2D:
-        return _blank(128, 32) if path.ends_with("home_fire.png") else _blank(224, 288)
+        return _blank(HearthFire.LAYERS * 32, 32) if path.ends_with("home_fire.png") else _blank(224, 288)
     var plan: Dictionary = _catalog().rooms[sid]
     var bed := {}
     for st in plan["stations"]:
@@ -5908,12 +5975,10 @@ func _test_painted_room_density() -> void:
          cover.position if cover else Vector2.ZERO],
         [true, Rect2(int(c["x"]) * 2, int(c["y"]) * 2, int(c["w"]) * 2, int(c["h"]) * 2), Vector2(0.5, 0.5),
          Vector2(int(c["x"]), int(c["y"])) - (held.get_meta("home") as Vector2) if held else Vector2.ZERO])
-    var fire: Sprite2D = null
-    for child in _panel._anims.get_children():
-        if child is Sprite2D and (child as Sprite2D).hframes == 4:
-            fire = child
+    var hearths: Array = _panel._hearths()
+    var fire: Sprite2D = hearths[0].get_node("Flames") if hearths.size() == 1 else null
     _check("the hearth fire at half scale, at its room spot",
-        [fire != null, fire.scale if fire else Vector2.ZERO, fire.position if fire else Vector2.ZERO],
+        [fire != null, fire.scale if fire else Vector2.ZERO, hearths[0].position if fire else Vector2.ZERO],
         [true, Vector2(0.5, 0.5), Vector2(12, 36)])
     # Taps work in room pixels whatever the density: a tap on the bare table
     # finds nobody; a tap on someone seated on a chair, at a point that is

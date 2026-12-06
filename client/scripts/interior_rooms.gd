@@ -23,7 +23,10 @@ class_name InteriorRooms
 ## middle), `west` mirrored. `piece_seats` names seat stations whose seat is one
 ## of the room's own pieces (the Workshop's shaving horse): they have no chair. `anims` are strips of `frames`
 ## equal frames side by side, top-left at x/y, played at `fps`; with a
-## `sort_y` they sort like a piece, without one they are part of the wall.
+## `sort_y` they sort like a piece, without one they are part of the wall. One
+## with `"kind": "fire"` is a hearth fire (HearthFire, LLM-1262): its `frames`
+## are the fire's layers (back, embers, front), its flames drawn between them
+## by hearth_fire.gdshader and its light on the room; `fps` is not used.
 ## A room with a window has a `daylight` sheet (LLM-1212): the light in its
 ## panes and on its floor, alone. Its `sheet` is the room at night, and the
 ## window draws the daylight over it as bright as the day outside.
@@ -93,7 +96,7 @@ const ROOMS := {
             {"x": 21, "y": 73, "w": 16, "h": 15, "sort_y": 85, "when": "music"},
         ],
         "anims": [
-            {"sheet": "res://assets/interiors/tavern_fire.png", "frames": 4, "fps": 8.0, "x": 200, "y": 46},
+            {"sheet": "res://assets/interiors/tavern_fire.png", "frames": 3, "fps": 8.0, "x": 200, "y": 46, "kind": "fire"},
         ],
         "seats": [
             {"kind": "ladder", "x": 176, "y": 98},
@@ -138,7 +141,7 @@ const ROOMS := {
             {"x": 26, "y": 90, "w": 16, "h": 22, "sort_y": 111},
         ],
         "anims": [
-            {"sheet": "res://assets/interiors/inn_fire.png", "frames": 4, "fps": 8.0, "x": 96, "y": 38},
+            {"sheet": "res://assets/interiors/inn_fire.png", "frames": 3, "fps": 8.0, "x": 96, "y": 38, "kind": "fire"},
             {"sheet": "res://assets/interiors/inn_pot.png", "frames": 4, "fps": 5.0, "x": 57, "y": 25, "sort_y": 56},
             {"sheet": "res://assets/interiors/inn_candle.png", "frames": 4, "fps": 6.0, "x": 24, "y": 44, "sort_y": 90},
         ],
@@ -234,7 +237,7 @@ const ROOMS := {
             "pallet": {"x": 0, "y": 74, "w": 32, "h": 36},
         },
         "anims": [
-            {"sheet": "res://assets/interiors/home_fire.png", "frames": 4, "fps": 8.0, "x": 12, "y": 36},
+            {"sheet": "res://assets/interiors/home_fire.png", "frames": 3, "fps": 8.0, "x": 12, "y": 36, "kind": "fire"},
         ],
         "seats": [
             {"kind": "ladder", "x": 40, "y": 92},
@@ -261,7 +264,7 @@ const ROOMS := {
             "pallet": {"x": 0, "y": 72, "w": 32, "h": 36},
         },
         "anims": [
-            {"sheet": "res://assets/interiors/home_fire.png", "frames": 4, "fps": 8.0, "x": 12, "y": 36},
+            {"sheet": "res://assets/interiors/home_fire.png", "frames": 3, "fps": 8.0, "x": 12, "y": 36, "kind": "fire"},
         ],
         "seats": [
             {"kind": "ladder", "x": 36, "y": 136, "west": true},
@@ -288,7 +291,7 @@ const ROOMS := {
             "bed_south": {"x": 80, "y": 110, "w": 32, "h": 32},
         },
         "anims": [
-            {"sheet": "res://assets/interiors/home_fire.png", "frames": 4, "fps": 8.0, "x": 12, "y": 36},
+            {"sheet": "res://assets/interiors/home_fire.png", "frames": 3, "fps": 8.0, "x": 12, "y": 36, "kind": "fire"},
         ],
         "seats": [
             {"kind": "ladder", "x": 24, "y": 92},
@@ -314,7 +317,7 @@ const ROOMS := {
             "bed_south": {"x": 80, "y": 110, "w": 32, "h": 32},
         },
         "anims": [
-            {"sheet": "res://assets/interiors/home_fire.png", "frames": 4, "fps": 8.0, "x": 12, "y": 36},
+            {"sheet": "res://assets/interiors/home_fire_kettle.png", "frames": 3, "fps": 8.0, "x": 12, "y": 36, "kind": "fire"},
         ],
         "seats": [
             {"kind": "ladder", "x": 24, "y": 92},
@@ -418,7 +421,7 @@ const ROOMS := {
             "bed_south": {"x": 80, "y": 126, "w": 32, "h": 32},
         },
         "anims": [
-            {"sheet": "res://assets/interiors/home_fire.png", "frames": 4, "fps": 8.0, "x": 12, "y": 36},
+            {"sheet": "res://assets/interiors/home_fire_kettle.png", "frames": 3, "fps": 8.0, "x": 12, "y": 36, "kind": "fire"},
         ],
         "seats": [
             {"kind": "ladder", "x": 24, "y": 108},

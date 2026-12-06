@@ -166,6 +166,8 @@ const CHORE_ROAM_SIDE := 3.0
 const CHORE_ROAM_SWEEP := Vector2(8.0, 4.0)
 const CHORE_STEP_MIN := 3.0
 const CHORE_CLEAR := 12.0
+## A stir this near a hearth fire's coals (room px) pokes it (LLM-1262).
+const POKE_REACH := 40.0
 ## A hand working beside the keeper (LLM-759) stays put and turns between the
 ## goods and the customers every BUSTLE_MIN..BUSTLE_MAX seconds; the keeper's
 ## bustle keeps HAND_CLEAR art px from a hand's spot.
@@ -981,6 +983,7 @@ func _process(delta: float) -> void:
         refresh()
     _update_tag(delta)
     _animate(delta)
+    _tend_hearths(delta)
     _retry_sheet(delta)
     _light_windows(delta)
     if not is_stall():
@@ -2838,7 +2841,7 @@ func _chores(delta: float) -> void:
         elif not _chore_beat.has(id) or int(_chore_beat[id]["node"]) != holder.get_instance_id():
             # First seen at it, back to it, or redrawn (at it or at new work):
             # a fresh bout.
-            _chore_beat[id] = _new_bout(holder)
+            _chore_beat[id] = _new_bout(holder, str(spot["do"]))
         else:
             var beat: Dictionary = _chore_beat[id]
             beat["left"] = float(beat["left"]) - delta
@@ -2852,7 +2855,7 @@ func _chores(delta: float) -> void:
                 _chore_beat.erase(id)
                 if _chore_step(holder, spot):
                     continue
-                _chore_beat[id] = _new_bout(holder)
+                _chore_beat[id] = _new_bout(holder, str(spot["do"]))
             beat = _chore_beat[id]
             if not bool(beat["working"]):
                 anim = (toward_pc if bool(beat["glance"]) else facing) + "_idle"
@@ -2860,8 +2863,11 @@ func _chores(delta: float) -> void:
             spr.play(anim)
 
 
-## A bout of work starting now for `holder`, the node they are drawn as.
-func _new_bout(holder: Node2D) -> Dictionary:
+## A bout of work starting now for `holder`, the node they are drawn as, at
+## the work `work` (a stir pokes the fire it is over).
+func _new_bout(holder: Node2D, work := "") -> Dictionary:
+    if work == "stir":
+        _poke_hearth(holder.position)
     return {"working": true, "left": _chore_rng.randf_range(CHORE_BOUT_MIN, CHORE_BOUT_MAX), "glance": false,
         "node": holder.get_instance_id()}
 
@@ -3702,6 +3708,11 @@ func _draw_anims() -> void:
         var strip := _texture(str(anim.get("sheet", "")))
         if strip == null:
             continue
+        if str(anim.get("kind", "")) == "fire":
+            var fire := HearthFire.new()
+            fire.setup(strip, anim, _density(), Rect2(Vector2.ZERO, Vector2(room.get("size", Vector2i(128, 112)))))
+            _anims.add_child(fire)
+            continue
         var sorted: bool = anim.has("sort_y")
         var spr := _piece(strip, int(anim.get("x", 0)), int(anim.get("y", 0)), int(anim.get("sort_y", anim.get("y", 0))))
         if not sorted:
@@ -3796,6 +3807,48 @@ func _animate(delta: float) -> void:
             spr.frame = world.building_doors.wheel_step(structure_id, spr.hframes) if world != null else 0
         elif spr.has_meta("fps"):
             spr.frame = int(_anim_time * float(spr.get_meta("fps"))) % spr.hframes
+
+
+## The room's hearth fires (HearthFire, LLM-1262) run on, lit by the day in
+## the windows and kept by the hearth's own fire: the building's
+## hearth_lit_until (object_hearth_changed) on the engine clock. While the
+## building is not placed its hearth is not known (-1), not out: finding it
+## again with the same time is no stoke.
+func _tend_hearths(delta: float) -> void:
+    var lit_until := -1.0
+    var now := 0.0
+    if world != null:
+        var node = world.placed_objects.get(structure_id, null)
+        if node != null and is_instance_valid(node):
+            lit_until = float(node.get_meta("hearth_lit_until", 0.0))
+        if world.has_method("engine_now_unix"):
+            now = world.engine_now_unix()
+    var daylight := _daylight.modulate.a if _daylight != null and _daylight.texture != null else 0.0
+    for fire in _hearths():
+        fire.tick(delta, daylight, lit_until, now)
+
+
+## The hearth fires drawn in the room.
+func _hearths() -> Array:
+    var out := []
+    if _anims == null:
+        return out
+    for child in _anims.get_children():
+        if child is HearthFire:
+            out.append(child)
+    return out
+
+
+## Someone set to work at `at` (room px) over a fire — stirring the pot hung
+## in it — pokes it: the nearest hearth fire within POKE_REACH flares a
+## little.
+func _poke_hearth(at: Vector2) -> void:
+    var nearest: HearthFire = null
+    for fire in _hearths():
+        if fire.coals().distance_to(at) <= POKE_REACH and (nearest == null or fire.coals().distance_to(at) < nearest.coals().distance_to(at)):
+            nearest = fire
+    if nearest != null:
+        nearest.poke()
 
 
 ## The goods on the stall's shelf changed (or their sheet arrived): lay them
