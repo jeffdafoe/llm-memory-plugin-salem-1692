@@ -1321,7 +1321,8 @@ func _walk_out(id: String, was: Dictionary) -> void:
     _walk(ghost, to, WALK_SPEED, "south", "stand", ghost.queue_free,
         0.0, maxf(0.0, seconds - FADE_SECONDS), minf(FADE_SECONDS, seconds))
     # Out of the building, the front door opens as they reach it: fully open
-    # when they start to fade. The tween lives on the ghost, so it goes with them.
+    # when they start to fade, or on a walk too short for that, opening at once.
+    # The tween lives on the ghost, so it goes with them.
     if not within:
         var opens := ghost.create_tween()
         opens.tween_callback(_swing_open.bind(InteriorRooms.OUTSIDE)) \

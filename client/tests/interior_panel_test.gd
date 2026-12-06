@@ -3579,13 +3579,33 @@ func _test_inn_keeper_behind_the_desk() -> void:
     ghost = _panel._leaving("keeper")
     _check("the keeper walks out to the village", ghost != null and ghost.has_meta("door_swing"), true)
     if ghost != null and ghost.has_meta("door_swing"):
-        _check("the door not open before they reach it", _panel._near_hold, 0.0)
-        (ghost.get_meta("door_swing") as Tween).custom_step(600.0)
-        _check("then it opens", _panel._near_hold > 0.0, true)
+        # The walk, the door's timer and the door's swing run together: shut
+        # on the way, fully open as they begin to fade (code_review).
+        var walk: Tween = ghost.get_meta("walking")
+        var opens: Tween = ghost.get_meta("door_swing")
+        var seconds: float = ghost.position.distance_to(door) / _panel.WALK_SPEED
+        var fade_at: float = seconds - _panel.FADE_SECONDS
+        _check("a walk long enough to open the door first", fade_at > _panel.HALL_DOOR_SWING, true)
+        var before: float = fade_at - _panel.HALL_DOOR_SWING - 0.05
+        walk.custom_step(before)
+        opens.custom_step(before)
+        _panel._shut_doors(before)
+        _check("the door shut on the way to it", [_panel._near_hold, door_frame()], [0.0, 0])
+        var rest: float = 0.05 + _panel.HALL_DOOR_SWING + 0.01
+        walk.custom_step(rest)
+        opens.custom_step(rest)
+        _panel._shut_doors(_panel.HALL_DOOR_SWING + 0.01)
+        _check("fully open as they begin to fade",
+            [door_frame(), ghost.modulate.a > 0.95, ghost.modulate.a < 1.0], [2, true, true])
         _finish_walk(ghost)
         _check("out by the front door", ghost.position, door)
     _panel.close()
     _done()
+
+
+## The near door's frame: 0 shut, 2 fully open.
+func door_frame() -> int:
+    return _panel._near_door.frame if _panel._near_door != null else -1
 
 
 ## Let the near door run through its hold and swing shut.
