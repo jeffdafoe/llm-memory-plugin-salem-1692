@@ -132,6 +132,9 @@ func TestHandlePCStall_Making(t *testing.T) {
 			ProductionActivity: &sim.ProductionActivity{Item: "nail", BatchQty: 20, RemainingSeconds: 600}}
 		world.Actors["npc-hand-2"] = &sim.Actor{ID: "npc-hand-2", Kind: sim.KindNPCStateful, WorkStructureID: "stall",
 			ProductionActivity: &sim.ProductionActivity{Item: "skillet", BatchQty: 1, RemainingSeconds: 600}}
+		// A player assigned to the stall with a batch of their own: not a keeper.
+		world.Actors["pc-smith"] = &sim.Actor{ID: "pc-smith", Kind: sim.KindPC, WorkStructureID: "stall",
+			ProductionActivity: &sim.ProductionActivity{Item: "axe", BatchQty: 1, RemainingSeconds: 600}}
 		world.Actors["npc-other"] = &sim.Actor{ID: "npc-other", Kind: sim.KindNPCStateful, WorkStructureID: "elsewhere",
 			ProductionActivity: &sim.ProductionActivity{Item: "horseshoe", BatchQty: 4, RemainingSeconds: 600}}
 		return nil, nil

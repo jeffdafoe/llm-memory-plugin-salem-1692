@@ -1017,12 +1017,12 @@ WORK_ART = {
     "horseshoe": ["....###########.",
                   "..##hhhhhhhhhhh#",
                   ".#hhooooooooooo#",
-                  "#hoo###########.",
-                  "#ho#............",
-                  "#ho#............",
-                  "#do#............",
-                  "#do#............",
-                  "#ddo###########.",
+                  "#hoohhhhhhhhhh#.",
+                  "#hoh............",
+                  "#hoh............",
+                  "#doo............",
+                  "#doo............",
+                  "#ddooooooooooo#.",
                   ".#ddddddddddddd#",
                   "..##ddddddddddd#",
                   "....###########."],
@@ -1070,11 +1070,11 @@ WORK_ART = {
 # Heat colours, then iron's.
 WORK_HOT = {"#": C.FIRE[1], "d": C.FIRE[2], "o": C.FIRE[4], "h": C.FIRE[5]}
 # Cold iron a step lighter than the anvil, so work left on it stands apart.
-WORK_COLD = {"#": C.IRON[0], "d": C.IRON[2], "o": C.IRON[3], "h": C.IRON[4]}
+WORK_COLD = {"#": C.IRON[1], "d": C.IRON[3], "o": C.IRON[4], "h": "aeaeb6"}
 # The tongs alone: hanging (the hand round the handles at the top, the reins
 # apart down to the rivet, the jaws at the foot) and lying in the fire (the
 # jaw at the left, the reins out and down to the right).
-TONGS_HANG = ["..##..", ".#hh#.", ".#hh#.", "#h##h#"] + ["#h..h#"] * 11 + [".#hh#.", "..##..", ".#hh#.", "#h..h#", "#h..h#"]
+TONGS_HANG = ["..##..", ".#hh#.", ".#hh#.", "#h##h#"] + ["#h..h#"] * 8 + [".#hh#.", "..##..", ".#hh#.", "#h..h#", "#h..h#"]
 TONGS_REST = [17, 9]    # the reins' far end from the jaw, art px right and down
 
 
