@@ -140,6 +140,8 @@ def catalogue():
         out[f + "_seat"] = [(Frame(_plain(getattr(S, "man_" + f)()), f, drop=S.DROP), Frame(_plain(getattr(S, "woman_" + f)()), f, drop=S.DROP), 0)]
     out["east_reach"] = _work(_keep(K.reach_east), "east")
     out["east_smith"] = _work(_keep(K.smith_east), "east")
+    out["east_tongs"] = _work(_keep(K.tongs_east), "east")
+    out["east_quench"] = _work(_keep(K.quench_east), "east")
     out["east_milk"] = _work(_keep(K.milk_east), "east")
     out["east_crank"] = _work(_keep(K.crank_east), "east")
     out["north_haul"] = _work(_keep(K.haul_north), "north")
@@ -161,7 +163,7 @@ def catalogue():
     return out
 
 
-PROP = {"chop": "axe", "scythe": "scythe", "drink": "mug", "smith": "hammer", "eat": "spoon", "snack": "bread", "kneel": "dipper", "crank": "crank",
+PROP = {"chop": "axe", "scythe": "scythe", "drink": "mug", "smith": "hammer", "tongs": "tongs", "quench": "tongs", "eat": "spoon", "snack": "bread", "kneel": "dipper", "crank": "crank",
         "sweep": "broom", "wipe": "rag", "stir": "ladle", "fiddle": "fiddle"}
 
 # ---- cutting -------------------------------------------------------------------

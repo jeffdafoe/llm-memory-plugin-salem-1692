@@ -100,3 +100,46 @@ func TestStallStockTier(t *testing.T) {
 		}
 	}
 }
+
+// LLM-1248: making lists the kinds the stall's keepers have a batch of in the
+// works — sorted, each once — and is an empty list, not null, when nothing is.
+func TestHandlePCStall_Making(t *testing.T) {
+	w := stallWorld(t)
+	read := func() []string {
+		t.Helper()
+		rec := get(t, NewServer(w, okAuth{}), "/api/village/pc/stall?structure_id=stall")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+		}
+		var raw map[string]json.RawMessage
+		if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		var making []string
+		if string(raw["making"]) == "null" || json.Unmarshal(raw["making"], &making) != nil {
+			t.Fatalf("making = %s, want a list", raw["making"])
+		}
+		return making
+	}
+	if got := read(); len(got) != 0 {
+		t.Fatalf("idle stall: making = %v, want []", got)
+	}
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		world.Actors["npc-keeper"].ProductionActivity = &sim.ProductionActivity{Item: "skillet", BatchQty: 1, RemainingSeconds: 600}
+		// A second worker at the stall making nails, another making skillets
+		// (listed once), and a smith elsewhere whose batch is not this stall's.
+		world.Actors["npc-hand"] = &sim.Actor{ID: "npc-hand", Kind: sim.KindNPCStateful, WorkStructureID: "stall",
+			ProductionActivity: &sim.ProductionActivity{Item: "nail", BatchQty: 20, RemainingSeconds: 600}}
+		world.Actors["npc-hand-2"] = &sim.Actor{ID: "npc-hand-2", Kind: sim.KindNPCStateful, WorkStructureID: "stall",
+			ProductionActivity: &sim.ProductionActivity{Item: "skillet", BatchQty: 1, RemainingSeconds: 600}}
+		world.Actors["npc-other"] = &sim.Actor{ID: "npc-other", Kind: sim.KindNPCStateful, WorkStructureID: "elsewhere",
+			ProductionActivity: &sim.ProductionActivity{Item: "horseshoe", BatchQty: 4, RemainingSeconds: 600}}
+		return nil, nil
+	}}); err != nil {
+		t.Fatalf("start batches: %v", err)
+	}
+	got := read()
+	if len(got) != 2 || got[0] != "nail" || got[1] != "skillet" {
+		t.Errorf("making = %v, want [nail skillet]", got)
+	}
+}

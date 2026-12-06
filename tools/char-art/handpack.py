@@ -31,6 +31,7 @@ TOOL = {"Q": METAL[1], "P": METAL[2], "N": METAL[3], "M": METAL[4], "W": WOOD[1]
         "1": R.hexrgb("4a463e"), "4": R.hexrgb("eee8d6"), "3": R.hexrgb("d2cab2"), "2": R.hexrgb("a9a18c"),        # hot iron, then linen
         "K": R.hexrgb("cc8a4e"), "O": R.hexrgb("9c5c30"), "R": R.hexrgb("6c3a1e"), "p": R.hexrgb("efe6d0")}     # the fiddle and its bow
 RAMPS = {"axe": {"tool_metal": 6, "tool_wood": 6}, "scythe": {"tool_metal": 6, "tool_wood": 6}, "hammer": {"tool_metal": 6, "tool_wood": 6},
+         "tongs": {"tool_metal": 6},
          "mug": {"tool_metal": 6}, "spoon": {"tool_metal": 6}, "bread": {"tool_wood": 6}, "dipper": {"tool_metal": 6, "tool_wood": 6},
          "crank": {"tool_metal": 6, "tool_wood": 6}, "broom": {"tool_wood": 6}, "rag": {}, "ladle": {"tool_metal": 6, "tool_wood": 6}, "fiddle": {}}
 # The engine names a sheet per figure for these even when they match

@@ -38,9 +38,8 @@ const TESTS := [
     "_test_stall_draws",
     "_test_smithy_layout",
     "_test_smithy_bellows",
-    "_test_smithy_anvil",
-    "_test_smithy_anvil_interrupted",
-    "_test_smithy_anvil_rings",
+    "_test_smithy_forge_cycle",
+    "_test_smithy_forge_interrupted",
     "_test_scrolling_stage",
     "_test_main_sync_stall",
     "_test_main_sync_stall_on_state_events",
@@ -2087,13 +2086,14 @@ func _test_smithy_layout() -> void:
 
 
 ## A smithy open with a farmer-base keeper and the given hands behind the
-## counter, the given customers at the pin, and its shelf.
-func _open_smithy_crew(hands: Array, customers: Array) -> void:
+## counter, the given customers at the pin, its shelf, and the batch in the
+## works (`making`).
+func _open_smithy_crew(hands: Array, customers: Array, making: Array = ["horseshoe"]) -> void:
     _clear_people()
     _place_stall()
     _world.placed_objects[STALL].set_meta("tags", ["smithy"])
     _panel.close()
-    _panel.wares_hook = func(_s: String) -> Array: return [{"item": "nail", "stock": "plenty"}]
+    _panel.wares_hook = func(_s: String) -> Dictionary: return {"wares": [{"item": "nail", "stock": "plenty"}], "making": making}
     _person("keeper", _farmer(), STALL, {"work_structure_id": STALL})
     for id in hands:
         _person(id, _farmer(), STALL)
@@ -2234,145 +2234,216 @@ func _pack_holder() -> Node2D:
     return holder
 
 
-## LLM-764: between customers a farmer-base keeper now and then walks round
-## the counter's end to the anvil and hammers; a sale or speech brings them
-## back.
-func _test_smithy_anvil() -> void:
-    _open_smithy_crew([], [])
+## LLM-1248: between customers, while a batch is in the works, a farmer-base
+## keeper takes a bar to the forge, heats it (a hand called to the bellows),
+## carries it glowing to the anvil and hammers it (a ring and sparks at each
+## blow, cooling, a new shape halfway), heats and hammers it again into the
+## item being made, quenches it (a hiss and steam) and goes back to the
+## counter. No batch, no forge work.
+func _test_smithy_forge_cycle() -> void:
+    _open_smithy_crew(["hand"], [], [])
     var layout: Dictionary = StallScenes.TRADES["smithy"]
+    var forge := Vector2(layout["forge"]["x"], layout["forge"]["y"])
     var anvil := Vector2(layout["anvil"]["x"], layout["anvil"]["y"])
     var keeper: Node2D = _panel._tending()
+    var hand: Node2D = _panel._staff.get_node("hand")
     var home: Vector2 = keeper.get_meta("home")
     var gate := Vector2(float(layout["counter_from"]) - _panel.GATE_IN, home.y)
-    _check("to the anvil: round the counter's end", _panel._route(keeper, anvil), [gate, anvil])
-    _check("along the counter: straight", _panel._route(keeper, home + Vector2(10, 0)), [home + Vector2(10, 0)])
-    _panel._bustle_rng.seed = 11
-    _check("the keeper goes to the anvil", _send_to_anvil(keeper), true)
-    _check("hammering at the anvil, facing it", [keeper.position, _anim(keeper)], [anvil, &"west_smith"])
-    var seconds := float(keeper.get_meta("smithing"))
-    _check("for a few seconds", seconds >= _panel.SMITH_MIN and seconds <= _panel.SMITH_MAX, true)
-    _panel._bustle(1.0)
-    _check("still at it, no bustle", [keeper.has_meta("smithing"), keeper.has_meta("walking")], [true, false])
-
-    # A redraw keeps them at it.
-    _at_tile("pc", _farmer(), Vector2i(8, 21))
-    _panel.refresh()
-    keeper = _panel._tending()
-    _check("a redraw: still at the anvil, hammering", [keeper.position, keeper.has_meta("smithing"), _anim(keeper)], [anvil, true, &"west_smith"])
-
-    # Time up: back round the counter's end to their spot.
-    _panel._bustle(_panel.SMITH_MAX + 1.0)
-    _check("time up: walking back", [keeper.has_meta("smithing"), keeper.has_meta("walking")], [false, true])
-    _finish_walk(keeper)
-    _check("at their spot, facing the customers", [keeper.position, _anim(keeper)], [home, &"south_idle"])
-
-    # Speech brings them back to the counter.
-    _check("off to the anvil again", _send_to_anvil(keeper), true)
-    _panel.say("keeper", "With you directly.")
-    _check("speaking: walking back to the counter", [keeper.has_meta("smithing"), keeper.has_meta("walking")], [false, true])
-    _finish_walk(keeper)
-    _check("there", keeper.position, home)
-
-    # A sale brings them back to hand it over.
-    _check("and again", _send_to_anvil(keeper), true)
-    _panel.on_pay_resolved(_sale("keeper", "pc", "nail"))
-    _check("a sale: off the anvil, walking to the counter", [keeper.has_meta("smithing"), keeper.has_meta("walking")], [false, true])
-    _finish_handoff()
-    _check("over the counter", keeper.position.x >= float(layout["counter_from"]), true)
-
-    # Not while a customer waits at the counter.
-    _open_smithy_crew([], ["buyer"])
-    keeper = _panel._tending()
+    _check("to the forge: round the counter's end", _panel._route(keeper, forge), [gate, forge])
     _panel._bustle_rng.seed = 11
     var went := false
     for i in 60:
         _panel._bustle_left = 0.0
         _panel._bustle(0.01)
-        went = went or keeper.has_meta("smithing") or keeper.position.x < float(layout["counter_from"])
+        went = went or keeper.has_meta("forge")
         _finish_walk(keeper)
-        went = went or keeper.has_meta("smithing")
+    _check("no batch in the works: no forge work", went, false)
+
+    _open_smithy_crew(["hand"], [])
+    keeper = _panel._tending()
+    hand = _panel._staff.get_node("hand")
+    _listen()
+    _panel._bustle_rng.seed = 11
+    _check("a batch in the works: the keeper takes up the work", _start_forge(keeper), true)
+    _check("a fresh bar, cold, in the tongs, to the fire", [_panel._work, keeper.get_meta("forge")],
+        [{"where": "hand", "stage": 0, "heat": 0.0, "passes": 0}, "to_fire"])
+    _panel._show_work()
+    _check("carried hanging in the tongs", [_panel._held.get_parent() == keeper, _panel._held.get_node("Tongs").visible, _panel._held.get_node("Piece").visible], [true, true, true])
+    _finish_walk(keeper)
+    _check("at the forge, the work in the coals", [keeper.position, keeper.get_meta("forge"), _anim(keeper)], [forge, "heat", &"west_tongs"])
+    var seconds: float = float(keeper.get_meta("forge_left"))
+    _check("for a few seconds", seconds >= _panel.HEAT_MIN and seconds <= _panel.HEAT_MAX, true)
+    _check("a hand called to the bellows", hand.has_meta("bellows"), true)
+    _panel._show_work()
+    _check("the pose draws the tongs; the work at their jaw", [_panel._held.get_node("Tongs").visible, _panel._held.get_node("Piece").visible], [false, true])
+    _panel._bustle(_panel.HEAT_MIN / 2.0)
+    _check("heating", is_equal_approx(float(_panel._work["heat"]), 0.5), true)
+    _panel._bustle(_panel.HEAT_MAX)
+    _check("hot: out of the fire, to the anvil", [float(_panel._work["heat"]), keeper.get_meta("forge"), keeper.has_meta("walking")], [1.0, "to_anvil", true])
+    _finish_walk(keeper)
+    _check("at the anvil, hammering", [keeper.position, keeper.get_meta("forge"), _anim(keeper)], [anvil, "smith", &"west_smith"])
+
+    # A ring and sparks as each blow lands; none between.
+    var spr: AnimatedSprite2D = _panel._sprite_of(keeper)
+    var heard: Array = []
+    var flying: Array = []
+    for frame in [0, 1, 2, 2, 3, 4, 0, 1, 2]:
+        spr.frame = frame
+        _panel._bustle(0.01)
+        heard.append(_knocks.size())
+        flying.append(_panel._fx.get_child_count())
+    _check("a ring on reaching the strike frame, not while on it or on the others", heard, [0, 0, 1, 1, 1, 1, 1, 1, 2])
+    _check("the anvil's sound", _knocks, [_panel.SMITH_SOUND, _panel.SMITH_SOUND])
+    _check("sparks with each blow", [flying[1], flying[2], flying[8]], [0, _panel.SPARKS, 2 * _panel.SPARKS])
+    var total: float = float(keeper.get_meta("forge_total"))
+    _check("hammering, the work cools", float(_panel._work["heat"]) < 1.0, true)
+    _check("still a bar", [_panel._work["stage"], _panel._work_piece()], [0, "bar"])
+    _panel._bustle(float(keeper.get_meta("forge_left")) - total / 2.0 + 0.01)
+    _check("halfway: drawn rough", [_panel._work["stage"], _panel._work_piece()], [1, "rough"])
+    _panel._bustle(total)
+    _check("the heat's hammering done: back to the fire", [_panel._work["passes"], keeper.get_meta("forge")], [1, "to_fire"])
+    _finish_walk(keeper)
+    _check("into the fire again", [keeper.position, keeper.get_meta("forge")], [forge, "heat"])
+    _panel._bustle(_panel.HEAT_MAX + 0.1)
+    _finish_walk(keeper)
+    total = float(keeper.get_meta("forge_total"))
+    _panel._bustle(total / 2.0 + 0.01)
+    _check("the second heat: the item being made", [_panel._work["stage"], _panel._work_piece()], [2, "horseshoe"])
+    _panel._bustle(total)
+    _check("done: to the tub", [_panel._work["passes"], keeper.get_meta("forge")], [2, "to_quench"])
+    _finish_walk(keeper)
+    _check("at the forge spot, quenching", [keeper.position, keeper.get_meta("forge"), _anim(keeper)], [forge, "quench", &"west_quench"])
+    _knocks = []
+    spr.frame = 0
+    _panel._bustle(0.01)
+    _check("held over the water: quiet", _knocks, [])
+    spr.frame = _panel.QUENCH_PLUNGE_FRAME
+    var before: int = _panel._fx.get_child_count()
+    _panel._bustle(0.01)
+    _check("in the water: a hiss, steam, the work black", [_knocks, _panel._fx.get_child_count() - before, float(_panel._work["heat"])],
+        [[_panel.QUENCH_SOUND], _panel.STEAM_PUFFS, 0.0])
+    spr.frame = 2
+    _panel._bustle(0.01)
+    spr.frame = _panel.QUENCH_PLUNGE_FRAME
+    _panel._bustle(0.01)
+    _check("once", _knocks.size(), 1)
+    _panel._bustle(_panel.QUENCH_SECONDS)
+    _check("quenched: set by, back to the counter", [_panel._work["where"], keeper.has_meta("forge"), keeper.has_meta("walking")], ["", false, true])
+    _finish_walk(keeper)
+    _check("at their spot, facing the customers", [keeper.position, _anim(keeper)], [home, &"south_idle"])
+    _panel._show_work()
+    _check("nothing in the fire, on the anvil or in hand", [_panel._fire_tongs.visible, _panel._anvil_piece.visible, _panel._held.visible], [false, false, false])
+
+    # Not while a customer waits at the counter.
+    _open_smithy_crew([], ["buyer"])
+    keeper = _panel._tending()
+    _panel._bustle_rng.seed = 11
+    went = false
+    for i in 60:
+        _panel._bustle_left = 0.0
+        _panel._bustle(0.01)
+        went = went or keeper.has_meta("forge")
+        _finish_walk(keeper)
     _check("a customer waiting: the keeper stays at the counter", went, false)
     var pack := _pack_holder()
-    _check("a pack keeper cannot smith", _panel._can_work(pack, layout["anvil"], "smith"), false)
+    _check("a pack keeper cannot do the forge work", _panel._can_work(pack, layout["forge"], "tongs"), false)
     pack.free()
+    _panel.sound_hook = Callable()
     _panel.close()
     _panel.wares_hook = Callable()
     _done()
 
 
-## LLM-764 (code_review): a redraw on either leg of the way to the anvil
-## carries the trip on; a customer arriving on the way or while hammering calls
-## the keeper back to the counter.
-func _test_smithy_anvil_interrupted() -> void:
+## LLM-1248: the keeper called away puts the work down where it is — in the
+## coals it stays (the tongs lying in it) and heats; in the tongs it goes on
+## the anvil and cools — and next time takes it up from there. A redraw
+## carries the work on; the batch over, work left lying is cleared.
+func _test_smithy_forge_interrupted() -> void:
     _open_smithy_crew([], [])
     var layout: Dictionary = StallScenes.TRADES["smithy"]
+    var forge := Vector2(layout["forge"]["x"], layout["forge"]["y"])
     var anvil := Vector2(layout["anvil"]["x"], layout["anvil"]["y"])
-    var end := float(layout["counter_from"])
     var keeper: Node2D = _panel._tending()
     var home: Vector2 = keeper.get_meta("home")
     _panel._bustle_rng.seed = 11
+    _check("off to the forge", _start_forge(keeper), true)
 
-    # A redraw on the first leg, still along the counter.
-    _check("off to the anvil", _start_anvil_trip(keeper), true)
+    # A redraw on the way: on from there.
     (keeper.get_meta("walking") as Tween).custom_step(1.0)
     var was_at := keeper.position
-    _check("partway along the counter", was_at.x > end and was_at.x < home.x, true)
     _toggle_pc()
     keeper = _panel._tending()
-    _check("a redraw on the first leg: on from there, still bound for the anvil", [keeper.position, keeper.has_meta("anvil_trip"), keeper.has_meta("walking")], [was_at, true, true])
+    _check("a redraw on the way: on from there, still bound for the fire", [keeper.position, keeper.get_meta("forge"), keeper.has_meta("walking")], [was_at, "to_fire", true])
     _finish_walk(keeper)
-    _check("there, hammering", [keeper.position, keeper.has_meta("smithing"), keeper.has_meta("anvil_trip")], [anvil, true, false])
-    _panel._bustle(_panel.SMITH_MAX + 1.0)
-    _finish_walk(keeper)
-
-    # A redraw on the second leg, in the work area.
-    _check("off again", _start_anvil_trip(keeper), true)
-    (keeper.get_meta("walking") as Tween).custom_step(3.5)
-    was_at = keeper.position
-    _check("past the counter's end", was_at.x < end, true)
+    _panel._bustle(1.0)
+    var left: float = float(keeper.get_meta("forge_left"))
     _toggle_pc()
     keeper = _panel._tending()
-    _check("a redraw on the second leg: on from there, still bound for the anvil", [keeper.position, keeper.has_meta("anvil_trip"), keeper.has_meta("walking")], [was_at, true, true])
-    _finish_walk(keeper)
-    _check("there, hammering", [keeper.position, keeper.has_meta("smithing")], [anvil, true])
+    _check("a redraw at the fire: still heating, the time it had left", [keeper.position, keeper.get_meta("forge"), float(keeper.get_meta("forge_left")), _anim(keeper)],
+        [forge, "heat", left, &"west_tongs"])
 
-    # A customer arrives while they hammer.
+    # A customer comes while the work is in the coals: it stays there.
     _at_tile("buyer", _farmer(), Vector2i(8, 21) + Vector2i(1, 1))
     _panel.refresh()
     keeper = _panel._tending()
-    _check("still hammering after the redraw", keeper.has_meta("smithing"), true)
     _panel._bustle(0.01)
-    _check("a customer: back to the counter", [keeper.has_meta("smithing"), keeper.has_meta("walking")], [false, true])
+    _check("a customer: back to the counter, the work left in the fire", [keeper.has_meta("forge"), keeper.has_meta("walking"), _panel._work["where"]], [false, true, "fire"])
+    _panel._show_work()
+    _check("the tongs lying in the fire, the work in them", [_panel._fire_tongs.visible, _panel._fire_piece.visible, _panel._held.visible], [true, true, false])
+    _panel._work_lies(_panel.HEAT_MIN)
+    _check("it heats there", float(_panel._work["heat"]), 1.0)
     _finish_walk(keeper)
-    _check("at their spot", keeper.position, home)
-
-    # A customer arrives while they are on the way.
     _world.placed_npcs["buyer"].free()
     _world.placed_npcs.erase("buyer")
     _panel.refresh()
     keeper = _panel._tending()
+
+    # Next time: back to the fire for it, a short heat.
+    _check("taking it up again", _start_forge(keeper), true)
+    _check("back to the fire for it", [keeper.get_meta("forge"), _panel._work["where"]], ["to_fire", "fire"])
     _finish_walk(keeper)
-    _check("off once more", _start_anvil_trip(keeper), true)
-    (keeper.get_meta("walking") as Tween).custom_step(3.5)
-    _at_tile("buyer", _farmer(), Vector2i(8, 21) + Vector2i(1, 1))
-    _panel.refresh()
-    keeper = _panel._tending()
-    _panel._bustle(0.01)
-    _check("a customer on the way: turned back", [keeper.has_meta("anvil_trip"), keeper.has_meta("walking")], [false, true])
+    _check("taken out after a short heat", [_panel._work["where"], float(keeper.get_meta("forge_left"))], ["hand", _panel.REHEAT])
+    _panel._bustle(_panel.REHEAT + 0.01)
     _finish_walk(keeper)
-    _check("at their spot, not hammering", [keeper.position, keeper.has_meta("smithing")], [home, false])
+    _check("hammering", keeper.get_meta("forge"), "smith")
+
+    # Speech at the anvil: the work laid on it, cooling.
+    _panel.say("keeper", "With you directly.")
+    _check("speaking: back to the counter, the work on the anvil", [keeper.has_meta("forge"), keeper.has_meta("walking"), _panel._work["where"]], [false, true, "anvil"])
+    _panel._show_work()
+    _check("drawn on the anvil", [_panel._anvil_piece.visible, _panel._fire_tongs.visible, _panel._held.visible], [true, false, false])
+    var hot: float = float(_panel._work["heat"])
+    _panel._work_lies(1.0)
+    _check("cooling there", float(_panel._work["heat"]) < hot, true)
+    _finish_walk(keeper)
+
+    # Next time: fetched from the anvil, then to the fire.
+    _check("taking it up again", _start_forge(keeper), true)
+    _check("to the anvil for it", keeper.get_meta("forge"), "fetch")
+    _finish_walk(keeper)
+    _check("there, takes it, to the fire", [keeper.get_meta("forge"), _panel._work["where"]], ["to_fire", "hand"])
+
+    # A sale on the way: the work laid on the anvil.
+    _panel.on_pay_resolved(_sale("keeper", "pc", "nail"))
+    _check("a sale: off the forge work, the work on the anvil", [keeper.has_meta("forge"), _panel._work["where"]], [false, "anvil"])
+    _finish_handoff()
+
+    # The batch over: work left lying is cleared away.
+    _panel._making = []
+    _panel._work_lies(0.01)
+    _check("no batch: the work cleared", _panel._work["where"], "")
     _panel.close()
     _panel.wares_hook = Callable()
     _done()
 
 
-## Run the keeper's bustle until they set off for the anvil (bounded); other
+## Run the keeper's bustle until they take up the forge work (bounded); other
 ## bustle walks are run to their end.
-func _start_anvil_trip(keeper: Node2D) -> bool:
+func _start_forge(keeper: Node2D) -> bool:
     for i in 60:
         _panel._bustle_left = 0.0
         _panel._bustle(0.01)
-        if keeper.has_meta("anvil_trip"):
+        if keeper.has_meta("forge"):
             return true
         _finish_walk(keeper)
     return false
@@ -2386,47 +2457,6 @@ func _toggle_pc() -> void:
     else:
         _at_tile("pc", _farmer(), Vector2i(8, 21))
     _panel.refresh()
-
-
-## LLM-857: each time the smith animation reaches the hammer on the iron the
-## anvil rings, once; no ring on the other frames, or once they leave off.
-func _test_smithy_anvil_rings() -> void:
-    _open_smithy_crew([], [])
-    var keeper: Node2D = _panel._tending()
-    _panel._bustle_rng.seed = 11
-    _check("the keeper goes to the anvil", _send_to_anvil(keeper), true)
-    _listen()
-    var spr: AnimatedSprite2D = _panel._sprite_of(keeper)
-    var heard: Array = []
-    for frame in [0, 1, 2, 2, 3, 4, 0, 1, 2]:
-        spr.frame = frame
-        _panel._bustle(0.01)
-        heard.append(_knocks.size())
-    _check("a ring on reaching the strike frame, not while on it or on the others",
-        heard, [0, 0, 1, 1, 1, 1, 1, 1, 2])
-    _check("the anvil's sound", _knocks, [_panel.SMITH_SOUND, _panel.SMITH_SOUND])
-    _panel._bustle(_panel.SMITH_MAX + 1.0)
-    _check("time up: off the anvil", keeper.has_meta("smithing"), false)
-    spr.frame = 1
-    _panel._bustle(0.01)
-    spr.frame = _panel.SMITH_STRIKE_FRAME
-    _panel._bustle(0.01)
-    _check("walking back: no ring", _knocks.size(), 2)
-    _panel.sound_hook = Callable()
-    _panel.close()
-    _panel.wares_hook = Callable()
-    _done()
-
-
-## Run the keeper's bustle until they are at the anvil, hammering (bounded).
-func _send_to_anvil(keeper: Node2D) -> bool:
-    for i in 60:
-        _panel._bustle_left = 0.0
-        _panel._bustle(0.01)
-        _finish_walk(keeper)
-        if keeper.has_meta("smithing"):
-            return true
-    return false
 
 
 ## LLM-763: a room too big for the window at 2x scrolls — clipped, panned by
@@ -4444,8 +4474,8 @@ func _test_pack_keeper_mends_by_stand_in() -> void:
     _done()
 
 
-## LLM-780: at a smithy, a repair calls the keeper back from the anvil and a
-## hand back from the bellows; each mends at their spot once there.
+## LLM-780: at a smithy, a repair calls the keeper back from the forge work
+## and a hand back from the bellows; each mends at their spot once there.
 func _test_smithy_crew_leaves_off_to_mend() -> void:
     _open_smithy_crew(["hand"], [])
     _listen()
@@ -4454,14 +4484,15 @@ func _test_smithy_crew_leaves_off_to_mend() -> void:
     var keeper_home: Vector2 = keeper.get_meta("home")
     var hand_home: Vector2 = hand.get_meta("home")
     _panel._bustle_rng.seed = 11
-    _check("the keeper off to the anvil", _send_to_anvil(keeper), true)
+    _check("the keeper off to the forge work", _start_forge(keeper), true)
+    _finish_walk(keeper)
     _check("the hand off to the bellows", _send_to_bellows(hand), true)
     _finish_walk(hand)
     _set_mending("keeper", STALL)
     _set_mending("hand", STALL)
     _panel._bustle(0.01)
     _panel._hands_turn(0.01)
-    _check("both leave off and walk back", [keeper.has_meta("smithing"), keeper.has_meta("walking"), hand.has_meta("pulling"), hand.has_meta("walking")], [false, true, false, true])
+    _check("both leave off and walk back", [keeper.has_meta("forge"), keeper.has_meta("walking"), hand.has_meta("pulling"), hand.has_meta("walking")], [false, true, false, true])
     _panel._mend(0.01)
     _check("no work on the way", [keeper.has_meta("mend"), hand.has_meta("mend")], [false, false])
     _finish_walk(keeper)
@@ -4474,7 +4505,7 @@ func _test_smithy_crew_leaves_off_to_mend() -> void:
         _panel._bustle(0.01)
         hand.set_meta("turn_left", 0.0)
         _panel._hands_turn(0.01)
-    _check("no anvil, no bellows while mending", [keeper.has_meta("anvil_trip"), keeper.has_meta("smithing"), hand.has_meta("bellows")], [false, false, false])
+    _check("no forge work, no bellows while mending", [keeper.has_meta("forge"), hand.has_meta("bellows")], [false, false])
     _panel.sound_hook = Callable()
     _panel.close()
     _panel.wares_hook = Callable()

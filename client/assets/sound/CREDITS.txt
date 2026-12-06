@@ -26,6 +26,8 @@ Freesound (freesound.org), CC0, cut from the HQ previews with ffmpeg:
   fart_1.ogg        — 840755 "Fart #005" by bassimat. Silence trimmed both ends, mono (LLM-806).
   fart_2.ogg        — 777448 "WAV Fart Vegan 086" by frenkfurth. Silence trimmed both ends, 3 dB down, mono (LLM-806).
   fart_3.ogg        — 183551 "Juicy Fart5" by Zott820. Silence trimmed both ends, 7 dB down to match the others, mono (LLM-806).
+  quench.ogg        — 436470 "ShovelSizzle8_mod.MP3" by rabban625. Hot iron into water: 0.05-3.38 s, faded out over
+      the last 0.12 s (a cricket chirps after it), peak to -3 dB, mono (LLM-1248).
 
 The Tavern's fiddle (LLM-1205), made by tools/tavern-music/render.py:
   tavern_black_nag, tavern_childgrove, tavern_jamaica — dance tunes from John Playford's "The Dancing
