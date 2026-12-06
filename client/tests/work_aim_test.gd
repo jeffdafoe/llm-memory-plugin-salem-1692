@@ -25,6 +25,9 @@ const TESTS := [
     "_test_well_walk_back_then_map_walk",
     "_test_map_walk_then_well_clears",
     "_test_well_redrink_during_walk_back",
+    "_test_aims_at_the_wood_not_the_box",
+    "_test_wood_texels",
+    "_test_world_chops_a_diagonal_log",
 ]
 
 ## The aim and its points, apart from any rig's art.
@@ -282,6 +285,136 @@ func _chip_count(npc: Node2D) -> int:
     return n
 
 
+## LLM-1239: a log lying corner to corner leaves its box's bottom-left corner
+## empty ground. A worker below that corner aimed at the box struck the ground;
+## aimed at the wood, the blow lands on a drawn point.
+func _test_aims_at_the_wood_not_the_box() -> void:
+    var box := Rect2(-60, -100, 120, 80)
+    # The log: from the box's top-left corner to its bottom-right.
+    var wood := PackedVector2Array()
+    for i in 31:
+        wood.append(Vector2(-56 + 4 * i, -96 + 2.4 * i))
+    var feet := Vector2(-40, 0)
+    var by_box: Dictionary = _aim.aim(feet, box, SCALE, 1000.0, STRIKE)
+    var at_box: Vector2 = _aim.strike_point(feet, by_box["step"], by_box["facing"], SCALE, STRIKE)
+    _check("box aim: lands off the wood", _aim.nearest(at_box, wood).distance_to(at_box) > 10.0, true)
+    var by_wood: Dictionary = _aim.aim(feet, box, SCALE, 1000.0, STRIKE, _aim.AIM_FACINGS, wood)
+    var at_wood: Vector2 = _aim.strike_point(feet, by_wood["step"], by_wood["facing"], SCALE, STRIKE)
+    _check("wood aim: lands on a drawn point", wood.has(at_wood.round()) or _aim.nearest(at_wood, wood).distance_to(at_wood) < 0.01, true)
+    _check("no wood: the box aim", _aim.aim(feet, box, SCALE, 1000.0, STRIKE, _aim.AIM_FACINGS, PackedVector2Array()), by_box)
+    _done()
+
+
+func _test_wood_texels() -> void:
+    var img := Image.create(10, 10, false, Image.FORMAT_RGBA8)
+    _check("nothing drawn: no texels", _aim.wood_texels(_aim.drawing(img), 1).size(), 0)
+    img.fill_rect(Rect2i(2, 2, 6, 6), Color.WHITE)
+    _check("inset 0: every drawn texel", _aim.wood_texels(_aim.drawing(img), 0).size(), 36)
+    var inner: PackedVector2Array = _aim.wood_texels(_aim.drawing(img), 1)
+    _check("inset 1: one texel in from the edge", inner.size(), 16)
+    _check("inset 1: starts one in", inner[0], Vector2(3, 3))
+    var line := Image.create(10, 10, false, Image.FORMAT_RGBA8)
+    line.fill_rect(Rect2i(0, 4, 10, 1), Color.WHITE)
+    _check("thinner than the inset: the drawn texels", _aim.wood_texels(_aim.drawing(line), 2).size(), 10)
+    # A one-texel anti-diagonal: no grid of rows and columns may skip it.
+    var diagonal := Image.create(101, 101, false, Image.FORMAT_RGBA8)
+    for x in 101:
+        diagonal.set_pixel(x, 100 - x, Color.WHITE)
+    var across: PackedVector2Array = _aim.wood_texels(_aim.drawing(diagonal), 1)
+    _check("anti-diagonal: every texel", across.size(), 101)
+    # Cut to 20 points, still spread along the whole line.
+    var cut: PackedVector2Array = _aim.wood_texels(_aim.drawing(diagonal), 1, 20)
+    _check("anti-diagonal cut: at most 20", cut.size() <= 20 and cut.size() > 0, true)
+    var lo := INF
+    var hi := -INF
+    for p in cut:
+        _check("anti-diagonal cut: on the line", p.x + p.y, 100.0)
+        lo = minf(lo, p.x)
+        hi = maxf(hi, p.x)
+    _check("anti-diagonal cut: from one end", lo < 10.0, true)
+    _check("anti-diagonal cut: to the other", hi > 90.0, true)
+    _check("no budget: no points", _aim.thin(across, 0).size(), 0)
+    var solid := Image.create(65, 125, false, Image.FORMAT_RGBA8)
+    solid.fill(Color.WHITE)
+    _check("big drawing: WOOD_POINTS at most", _aim.wood_texels(_aim.drawing(solid), 0).size() <= _aim.WOOD_POINTS, true)
+    # The drawing reads any format's alpha.
+    var rgb := Image.create(4, 4, false, Image.FORMAT_LA8)
+    rgb.set_pixel(1, 2, Color(1, 1, 1, 1))
+    var d: Dictionary = _aim.drawing(rgb)
+    _check("drawing: a drawn texel", _aim.on_drawing(d, Vector2(1, 2)), true)
+    _check("drawing: its far corner", _aim.on_drawing(d, Vector2(1.99, 2.99)), true)
+    _check("drawing: half a texel off", _aim.on_drawing(d, Vector2(0.5, 2.5)), false)
+    _done()
+
+
+## world.gd end to end on a diagonal log: the worker stands below the empty
+## corner of its box; the blow lands on the drawn band and throws chips.
+func _test_world_chops_a_diagonal_log() -> void:
+    var world = load("res://scripts/world.gd").new()
+    var catalog: Node = root.get_node("Catalog")
+    # A 60x40 sprite: a band 6 texels thick from top-left to bottom-right.
+    var img := Image.create(60, 40, false, Image.FORMAT_RGBA8)
+    for x in 60:
+        var y := int(x * 34.0 / 60.0)
+        img.fill_rect(Rect2i(x, y, 1, 6), Color.WHITE)
+    catalog.sheet_cache["test://log"] = ImageTexture.create_from_image(img)
+    catalog.assets["test-log"] = {"anchor_x": 0.5, "anchor_y": 0.5, "render_scale": 1.0,
+        "states": [{"state": "default", "sheet": "test://log", "src_x": 0, "src_y": 0, "src_w": 60, "src_h": 40}]}
+    world.objects_node = Node2D.new()
+    world._place_object({"id": "log", "asset_id": "test-log", "x": 0.0, "y": 0.0})
+    var log_node: Node2D = world.placed_objects["log"]
+    var wood: PackedVector2Array = world.object_map_wood(log_node)
+    _check("wood: read off the texture", wood.is_empty(), false)
+    _check("wood: inside the visible rect", world.object_map_rect(log_node).has_point(wood[0]), true)
+
+    var doll := _villager()
+    doll.speed_scale = 0.0
+    var npc := Node2D.new()
+    # Below the box's empty bottom-left corner (the box is (-30,-20)-(30,20)).
+    npc.position = Vector2(-22, 34)
+    npc.add_child(doll)
+    root.add_child(npc)
+    world.placed_npcs["n1"] = npc
+    npc.set_meta("facing", "south")
+    npc.set_meta("source_activity_kind", "repair")
+    npc.set_meta("source_activity_object_id", "log")
+    world._apply_activity_animation(npc)
+    await create_timer(0.35).timeout
+    var facing := str(npc.get_meta("facing"))
+    var step: Vector2 = doll.position - (doll.get_meta("work_base", doll.position) as Vector2)
+    var at: Vector2 = npc.position + _aim.strike_point(Vector2.ZERO, step, facing, doll.scale.x, _aim.strike_points(doll))
+    var tx := int(floor(at.x + 30))
+    var ty := int(floor(at.y + 20))
+    var on_band := tx >= 0 and tx < 60 and ty >= 0 and ty < 40 and img.get_pixel(tx, ty).a > 0.0
+    _check("the blow lands on the drawn band", on_band, true)
+    _strike(doll)
+    _check("the blow on the wood throws chips", _chip_count(npc), 1)
+    # A blow in the box but off the band (one px above it, where a tolerance
+    # around the nearest drawn point still took it) does not land; on the
+    # band it does. Column 30 of the band is texel rows 17..22; the sprite's
+    # texel (0, 0) is at map (-30, -20).
+    var band := Vector2(30.5, 17.5) + Vector2(-30, -20)
+    _check("blow on the band lands", world._blow_lands(log_node, band), true)
+    _check("blow one px off the band misses", world._blow_lands(log_node, band + Vector2(0, -1)), false)
+    _check("blow in the box's empty corner misses", world._blow_lands(log_node, Vector2(-25, 15)), false)
+    # A frame that draws nothing takes no blow, though its rect is all there is.
+    catalog.sheet_cache["test://bare"] = ImageTexture.create_from_image(Image.create(20, 20, false, Image.FORMAT_RGBA8))
+    catalog.assets["test-bare"] = {"anchor_x": 0.5, "anchor_y": 0.5, "render_scale": 1.0,
+        "states": [{"state": "default", "sheet": "test://bare", "src_x": 0, "src_y": 0, "src_w": 20, "src_h": 20}]}
+    world._place_object({"id": "bare", "asset_id": "test-bare", "x": 200.0, "y": 0.0})
+    _check("blank frame: no wood", world.object_map_wood(world.placed_objects["bare"]).is_empty(), true)
+    _check("blank frame: a blow in its rect misses", world._blow_lands(world.placed_objects["bare"], Vector2(200, 0)), false)
+    catalog.assets.erase("test-bare")
+    catalog.sheet_cache.erase("test://bare")
+
+    npc.queue_free()
+    world.objects_node.free()
+    catalog.assets.erase("test-log")
+    catalog.sheet_cache.erase("test://log")
+    world.free()
+    _done()
+
+
 ## A damaged business: the swing's mark is its debris overlay (attached to the
 ## building, so drawn relative to it), not the building's nearest edge; the
 ## overlay arriving after the worker re-aims them; chips fly as branches for
@@ -326,8 +459,10 @@ func _test_debris_is_the_mark() -> void:
     _check("debris arrives: it is the mark", world._work_target(npc), debris)
     _check("debris arrives: faces it", npc.get_meta("facing"), "east")
     await create_timer(0.35).timeout
-    # East strike from (240,30) lands at (265.5,17); the debris inset is (294..306, -13..-1).
-    _check("debris arrives: stepped onto it", doll.position.is_equal_approx(BASE + Vector2(28.5, -18)), true)
+    # East strike from (240,30) lands at (265.5,17); the debris's wood is its
+    # texels 4 in from the edge, (294..305, -13..-2) (a texel's far edge is one
+    # in from the box's).
+    _check("debris arrives: stepped onto it", doll.position.is_equal_approx(BASE + Vector2(28.5, -19)), true)
     _strike(doll)
     var chips: Array = []
     for child in npc.get_children():
@@ -409,8 +544,8 @@ func _test_world_reach_steps_to_the_bush() -> void:
     _check("bush appears: reaching west", doll.animation, &"west_reach")
     _check("bush appears: turned west", npc.get_meta("facing"), "west")
     await create_timer(0.35).timeout
-    # West hands at (-18.5,-41) land on the inset corner (-64,-30).
-    _check("stepped in: hands on the bush", doll.position.is_equal_approx(BASE + Vector2(-45.5, 11)), true)
+    # West hands at (-18.5,-41) land on the wood's corner (-65,-30).
+    _check("stepped in: hands on the bush", doll.position.is_equal_approx(BASE + Vector2(-46.5, 11)), true)
 
     npc.set_meta("source_activity_kind", "")
     world._apply_activity_animation(npc)
