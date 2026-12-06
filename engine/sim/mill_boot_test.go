@@ -9,10 +9,11 @@ import (
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/repo/mem"
 )
 
-// LLM-1258: the migration moves the Mill onto the river bank, into its own
-// art (footprint L3 R3 T4 B1, door (1, 1), visitors' pin (3, 2)) at world
-// (2704, -2096), while the engine is down. Joseph, inside the Mill at the
-// restart, still stands on the old tower's door tile far to the east; at boot
+// LLM-1258: the migration moves the Mill a tile west, onto its race, into its own
+// art (footprint L4 R4 T7 B1, door (1, 1), visitors' pin (3, 2)) at world
+// (2928, -2064), while the engine is down. Joseph, inside the Mill at the
+// restart, still stands on the old tower's door tile, now inside the new
+// footprint and impassable; at boot
 // he goes to the new door tile (LLM-1244) and walks out south from it, though
 // a visitor already waits on the pin beside the door's way.
 func TestMillMovedAtBootJosephWalksOut(t *testing.T) {
@@ -22,17 +23,17 @@ func TestMillMovedAtBootJosephWalksOut(t *testing.T) {
 		"mill-asset": {
 			ID: "mill-asset", Category: "structure",
 			IsObstacle:    true,
-			FootprintLeft: 3, FootprintRight: 3, FootprintTop: 4, FootprintBottom: 1,
+			FootprintLeft: 4, FootprintRight: 4, FootprintTop: 7, FootprintBottom: 1,
 			DoorOffsetX: intp(1), DoorOffsetY: intp(1),
 		},
 	})
 	handles.VillageObjects.Seed(map[sim.VillageObjectID]*sim.VillageObject{
-		"mill": {ID: "mill", AssetID: "mill-asset", Pos: sim.WorldPos{X: 2704, Y: -2096}},
+		"mill": {ID: "mill", AssetID: "mill-asset", Pos: sim.WorldPos{X: 2928, Y: -2064}},
 	})
 	handles.Structures.Seed(map[sim.StructureID]*sim.Structure{
 		"mill": {ID: "mill", DisplayName: "Mill"},
 	})
-	anchor := sim.WorldToTile(2704, -2096)
+	anchor := sim.WorldToTile(2928, -2064)
 	door := sim.Position{X: anchor.X + 1, Y: anchor.Y + 1}
 	pin := sim.Position{X: anchor.X + 3, Y: anchor.Y + 2}
 	// Where the old tower's door was: the anchor tile (152, 47), door (0, 0).

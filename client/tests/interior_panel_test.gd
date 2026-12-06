@@ -6000,16 +6000,17 @@ func _test_mill_gearing_turns_with_the_wheel() -> void:
             gear = p
     _check("the Mill's gearing is drawn among the furniture", gear != null, true)
     if gear != null:
-        _check("its strip in frames", gear.hframes, 16)
+        # 48 frames to the wheel's cycle of 16 steps: three to a step.
+        _check("its strip in frames", gear.hframes, 48)
         _world.building_doors._wheel_at[MILL_ID] = 5.4
         _panel._animate(0.5)
-        _check("at the wheel's step", gear.frame, 5)
+        _check("at the wheel's step", gear.frame, 16)
         _world.building_doors._wheel_at[MILL_ID] = 12.9
         _panel._animate(0.5)
-        _check("following the wheel round", gear.frame, 12)
+        _check("following the wheel round", gear.frame, 38)
         _panel._anim_time = 100.0
         _panel._animate(0.0)
-        _check("not on the window's own clock", gear.frame, 12)
+        _check("not on the window's own clock", gear.frame, 38)
     _panel.close()
     _world.building_doors._buildings.erase(MILL_ID)
     _world.building_doors._wheel_at.erase(MILL_ID)

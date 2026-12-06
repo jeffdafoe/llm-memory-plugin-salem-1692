@@ -5,14 +5,18 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
 
 // TestMillBuildingMigration_Integration replays the LLM-1258 migration over a
-// seeded Mill placement. The fixture migrates an EMPTY database, where
-// neither the Yellow Tower art nor the Mill placement exists, so without this
-// the repoint and move, their guards and the down would ship untested.
+// seeded Mill placement, the torch and a terrain grid. The fixture migrates an
+// EMPTY database, where neither the Yellow Tower art, the Mill placement, the
+// torch nor a terrain grid exists, so without this the repoint and move, the
+// torch's move, the race dug into the terrain, their guards and the down
+// would ship untested.
 func TestMillBuildingMigration_Integration(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
@@ -55,7 +59,37 @@ func TestMillBuildingMigration_Integration(t *testing.T) {
 		mill    = "b6f5fdfb-ca48-492d-978e-55239b8e53a1"
 		oldX    = 2968.2734375
 		oldY    = -2048.52978515625
+		torch   = "81807497-c868-4edd-a692-35d0f3b355e7"
+		torchX  = 2839.93994140625
+		torchY  = -2036.3212890625
 	)
+	// The race's tiles as the migration lists them: [index into the 200 x 180
+	// grid, the ground it was].
+	var race [][2]int
+	for _, m := range regexp.MustCompile(`\[(\d+), (\d+)\],?  -- tile`).FindAllStringSubmatch(up, -1) {
+		i, _ := strconv.Atoi(m[1])
+		g, _ := strconv.Atoi(m[2])
+		race = append(race, [2]int{i, g})
+	}
+	if len(race) != 33 {
+		t.Fatalf("read %d race tiles from the up, want 33", len(race))
+	}
+	terrain := func() []byte {
+		t.Helper()
+		var b []byte
+		if err := f.Pool.QueryRow(ctx, `SELECT data FROM village_terrain WHERE id = 1`).Scan(&b); err != nil {
+			t.Fatalf("read the terrain: %v", err)
+		}
+		return b
+	}
+	torchAt := func() [2]float64 {
+		t.Helper()
+		var p [2]float64
+		if err := f.Pool.QueryRow(ctx, `SELECT x, y FROM village_object WHERE id = $1`, torch).Scan(&p[0], &p[1]); err != nil {
+			t.Fatalf("read the torch: %v", err)
+		}
+		return p
+	}
 	// Where the Mill stands, in which art, where its visitors wait (-99 for
 	// no pin), and the state it shows.
 	type placed struct {
@@ -108,8 +142,19 @@ func TestMillBuildingMigration_Integration(t *testing.T) {
 	}
 
 	// The live world before LLM-1258: the Mill in the Yellow Tower, its pin
-	// (0, 2).
+	// (0, 2); the torch where it stood; a terrain grid of light grass with the
+	// race's tiles as the ground they were.
 	exec(`INSERT INTO asset (id, name, category) VALUES ($1, 'Yellow Tower', 'structure')`, oldArt)
+	grid := make([]byte, 200*180)
+	for i := range grid {
+		grid[i] = 2
+	}
+	for _, r := range race {
+		grid[r[0]] = byte(r[1])
+	}
+	exec(`DELETE FROM village_terrain`)
+	exec(`INSERT INTO village_terrain (id, width, height, data) VALUES (1, 200, 180, $1)`, grid)
+	exec(`INSERT INTO village_object (id, x, y, asset_id) VALUES ($1, $2, $3, $4)`, torch, torchX, torchY, oldArt)
 	exec(`INSERT INTO village_object (id, x, y, asset_id, current_state, tags, loiter_offset_x, loiter_offset_y)
 	      VALUES ($1, $2, $3, $4, 'default', '{business,wholesaler}', 0, 2)`, mill, oldX, oldY, oldArt)
 	before := placed{asset: oldArt, x: oldX, y: oldY, lx: 0, ly: 2, state: "default"}
@@ -127,7 +172,17 @@ func TestMillBuildingMigration_Integration(t *testing.T) {
 		t.Fatalf("the world before LLM-1258: %+v", got)
 	}
 
-	want := placed{asset: millArt, x: 2704, y: -2096, lx: 3, ly: 2, state: "default"}
+	// A race tile somebody has made something else since the art was
+	// measured: the up refuses rather than flood it.
+	exec(`UPDATE village_terrain SET data = set_byte(data, 8548, 4)`)
+	refused(up, "up with a race tile cobbled", "neither the ground it was")
+	exec(`UPDATE village_terrain SET data = set_byte(data, 8548, 2)`)
+	// The torch moved since: the up refuses.
+	exec(`UPDATE village_object SET y = y + 32 WHERE id = $1`, torch)
+	refused(up, "up with the torch moved", "neither where it stood nor where this put it")
+	exec(`UPDATE village_object SET y = $2 WHERE id = $1`, torch, torchY)
+
+	want := placed{asset: millArt, x: 2928, y: -2064, lx: 3, ly: 2, state: "default"}
 	for pass := 1; pass <= 2; pass++ { // the rerun converges
 		run(up, "up")
 		if got := read1(); got != want {
@@ -142,6 +197,18 @@ func TestMillBuildingMigration_Integration(t *testing.T) {
 		if n := count(`SELECT count(*) FROM asset_slot WHERE asset_id = $1 AND slot_name = 'debris'`, millArt); n != 1 {
 			t.Errorf("pass %d: %d debris slots, want 1", pass, n)
 		}
+		if got := torchAt(); got != [2]float64{2928, -2000} {
+			t.Errorf("pass %d: the torch at %v, want (2928, -2000)", pass, got)
+		}
+		g := terrain()
+		for _, r := range race {
+			if g[r[0]] != 5 {
+				t.Errorf("pass %d: race tile %d is terrain %d, want shallow water", pass, r[0], g[r[0]])
+			}
+		}
+		if g[0] != 2 || g[8349] != 2 {
+			t.Errorf("pass %d: the up changed terrain off the race", pass)
+		}
 	}
 	// The Yellow Tower stays in the catalog.
 	if n := count(`SELECT count(*) FROM asset WHERE id = $1`, oldArt); n != 1 {
@@ -150,10 +217,10 @@ func TestMillBuildingMigration_Integration(t *testing.T) {
 
 	// Moved or re-pinned in the editor since the up: neither a rerun nor the
 	// down overwrites the edit.
-	exec(`UPDATE village_object SET y = -2064 WHERE id = $1`, mill)
+	exec(`UPDATE village_object SET y = -2032 WHERE id = $1`, mill)
 	refused(up, "rerun up with the Mill moved since", "not where this put it")
 	refused(down, "down with the Mill moved since", "moved or re-pinned since the up")
-	exec(`UPDATE village_object SET y = -2096, loiter_offset_y = 3 WHERE id = $1`, mill)
+	exec(`UPDATE village_object SET y = -2064, loiter_offset_y = 3 WHERE id = $1`, mill)
 	refused(down, "down with the pin edited since", "moved or re-pinned since the up")
 	exec(`UPDATE village_object SET loiter_offset_y = 2 WHERE id = $1`, mill)
 
@@ -163,11 +230,24 @@ func TestMillBuildingMigration_Integration(t *testing.T) {
 	exec(`DELETE FROM village_object WHERE id = '11111111-1258-4000-8000-000000000001'`)
 
 	// Down at night puts the Mill back where it stood, in the Yellow Tower's
-	// one state, with its old pin.
+	// one state, with its old pin; the torch back where it stood; the race's
+	// tiles back to their ground, but one edited since (no longer water)
+	// left as it is.
 	exec(`UPDATE village_object SET current_state = 'lit' WHERE id = $1`, mill)
+	exec(`UPDATE village_terrain SET data = set_byte(data, 10149, 1)`)
 	run(down, "down")
 	if got := read1(); got != before {
 		t.Errorf("down: the Mill is %+v, want %+v", got, before)
+	}
+	if got := torchAt(); got != [2]float64{torchX, torchY} {
+		t.Errorf("down: the torch at %v, want where it stood", got)
+	}
+	g := terrain()
+	if g[8348] != 3 || g[8548] != 2 {
+		t.Errorf("down: race tiles are %d and %d, want the ground they were (3, 2)", g[8348], g[8548])
+	}
+	if g[10149] != 1 {
+		t.Errorf("down: the tile edited since is %d, want it left as edited (1)", g[10149])
 	}
 	if n := count(`SELECT count(*) FROM asset WHERE id = $1`, millArt); n != 0 {
 		t.Errorf("down left the Mill asset")

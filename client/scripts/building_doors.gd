@@ -53,11 +53,11 @@ const WORKSHOP_DOOR_STEPS := 3
 ## four rows down, each a box that lies MILL_WHEEL_AT world px from the anchor.
 ## mill.py --check reads these seven lines.
 const MILL := "1d3b6a52-6f0e-4c58-9a4e-5b8c1e7f2a61"
-const MILL_DOOR_AT := Vector2(2, -59)
-const MILL_DOOR_FRAME := Vector2(42, 74)
+const MILL_DOOR_AT := Vector2(22, -57)
+const MILL_DOOR_FRAME := Vector2(38, 70)
 const MILL_DOOR_STEPS := 3
-const MILL_WHEEL_AT := Vector2(-92, -51)
-const MILL_WHEEL_FRAME := Vector2(74, 98)
+const MILL_WHEEL_AT := Vector2(-134, -65)
+const MILL_WHEEL_FRAME := Vector2(102, 126)
 const MILL_WHEEL_STEPS := 16
 const DOORS := {
     TAVERN: {"art": preload("res://assets/trees/tavern-door.png"), "at": TAVERN_DOOR_AT,

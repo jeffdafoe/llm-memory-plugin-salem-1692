@@ -14,14 +14,14 @@ const mill = "b6f5fdfb-ca48-492d-978e-55239b8e53a1"
 func TestSeedParses(t *testing.T) {
 	// The Inn's room is its footprint; the Tavern's runs on west of the stairs
 	// (LLM-1213); the Workshop has its own shop (LLM-1246), the Mill its stone
-	// floor (LLM-1258).
-	for id, width := range map[string]int{tavern: 18, inn: 8, workshop: 7, mill: 8} {
+	// floor (LLM-1258), two rows deeper for the stage across its back.
+	for id, size := range map[string][2]int{tavern: {18, 7}, inn: {8, 7}, workshop: {7, 7}, mill: {10, 9}} {
 		l := For(id)
 		if l == nil {
 			t.Fatalf("no plan for %s", id)
 		}
-		if l.Width() != width || l.Height() != 7 {
-			t.Errorf("%s: grid %dx%d, want %dx7", l.Name, l.Width(), l.Height(), width)
+		if l.Width() != size[0] || l.Height() != size[1] {
+			t.Errorf("%s: grid %dx%d, want %dx%d", l.Name, l.Width(), l.Height(), size[0], size[1])
 		}
 	}
 	if For("nowhere") != nil {
@@ -435,9 +435,9 @@ func TestCrankAndSmithChoresFaceEast(t *testing.T) {
 	}
 }
 
-// LLM-1258: the Mill's chores, dressing the spare stone and turning the sack
-// hoist, are the wright's motions facing east, and Joseph reaches every one
-// he does from his place by the spout.
+// LLM-1258: the Mill's chores, dressing the spare stone (the wright's
+// hammering, facing east) and sweeping, are each reachable from Joseph's
+// place at the ark.
 func TestMillChoresReachable(t *testing.T) {
 	l := For(mill)
 	if l == nil {
@@ -450,7 +450,7 @@ func TestMillChoresReachable(t *testing.T) {
 			t.Errorf("the Mill's %s chore cannot be reached from Joseph's place", c.ID)
 		}
 	}
-	if !got[DoCrank] || !got[DoSmith] || !got[DoSweep] {
-		t.Errorf("the Mill's chores do %v, want crank, smith and sweep", got)
+	if !got[DoSmith] || !got[DoSweep] {
+		t.Errorf("the Mill's chores do %v, want smith and sweep", got)
 	}
 }

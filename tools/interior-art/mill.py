@@ -9,7 +9,7 @@ Writes to client/assets/interiors/:
   mill_common.png, mill_pieces.png, mill_daylight.png
                                           the stone floor (the Mill's own
                                           structure id in interior_rooms.gd)
-  mill_gear.png                           the stage and its gear train, GEAR_STEPS
+  mill_gear.png                           the gear train under the stage, GEAR_STEPS
                                           frames: the room's anim, turned with
                                           the wheel outside (building_doors.gd)
 all at density 2. See common.py for the view, the sheets and the kit.
@@ -64,7 +64,17 @@ BUHR = ["3a3632", "524c46", "6c655c", "877f74", "a29a8c", "bcb4a4"]
 ROOM_PALETTE = C.ROOM_PALETTE + BOARD + MEAL + GRAIN + SACK + BUHR
 PIECE_PALETTE = C.PIECE_PALETTE + BOARD + MEAL + GRAIN + SACK + BUHR
 
-GEAR_STEPS = 16
+# The gear train's strip: one cycle is one cycle of the wheel outside (one
+# arm of eight, 45 degrees), in GEAR_STEPS frames. Each gear turns by its
+# true ratio and comes back to the same look at the cycle's end: the pit
+# wheel, on the wheel's own shaft, 45 degrees (two of its sixteen cogs); the
+# wallower, driven by it (16 cogs to 6 staves), and the spur wheel on the
+# same upright shaft, 120 degrees (twelve of the spur's 36 cogs); each stone
+# nut (36 cogs to 6 staves) two whole turns.
+GEAR_STEPS = 48
+PIT_TURN = math.pi / 4
+SHAFT_TURN = 2 * math.pi / 3
+NUT_TURN = 4 * math.pi
 
 
 # ---------------------------------------------------------------- the room sheet
@@ -243,11 +253,11 @@ def mill_room(seed=1258):
 # it, the great spur wheel on the upright shaft drives a stone nut under each
 # pair; at the shaft's foot the wallower is driven by the pit wheel, which
 # the water wheel's shaft turns, coming in under the floor from the west. One
-# step of the strip turns every gear by 1/GEAR_STEPS of a pitch, so the cogs
+# step of the strip turns every gear by 1/GEAR_STEPS of its turn in a cycle, so the cogs
 # and staves stay in mesh and the strip loops.
 
 STAGE = (6.0, 135.4, 24.0, 48.0, 79.4)      # x0, x1, the top's back edge, its front edge, the floor at its foot
-SPUR = (71.0, 58.0, 30.0, 32)               # centre x, y, radius, cogs
+SPUR = (71.0, 58.0, 30.0, 36)               # centre x, y, radius, cogs
 NUT_R, NUT_STAVES = 5.4, 6
 WALLOWER = (71.0, 73.0, 5.4, 6)             # centre x, y, radius, staves
 PIT = (61.6, 84.0, 18.0, 16)                # rim x, centre y (under the floor), radius, cogs
@@ -259,10 +269,10 @@ def lantern(room, cx, top, bot, r, staves, turn, tone):
     the staves between them, those on the far side dark, sliding round as it
     turns by `turn` radians."""
     room.ellipse(cx - r - 0.7, bot - 1.4, cx + r + 0.7, bot + 1.4, ramp(C.OAK, tone - 0.12))
-    for k in range(staves * 2):
-        a = 2 * math.pi * k / (staves * 2) + turn
-        if k % 2:
-            continue
+    # In order of where they stand, not which stave they are: after a whole
+    # stave's turn the same places are drawn in the same order.
+    angles = sorted((2 * math.pi * k / staves + turn) % (2 * math.pi) for k in range(staves))
+    for a in angles:
         sx = cx + r * math.cos(a)
         near = math.sin(a) > 0
         t = tone + (0.25 * math.sin(a) if near else -0.2)
@@ -279,15 +289,14 @@ def spur_wheel(room, step, half):
     half: "far" draws the far half (behind the shaft), "near" the rest."""
     cx, cy, r, n = SPUR
     ry = r * 0.28
-    turn = 2 * math.pi / n * step / GEAR_STEPS
+    turn = SHAFT_TURN * step / GEAR_STEPS
     if half == "far":
         room.ellipse(cx - r, cy - ry, cx + r, cy + ry, ramp(C.OAK, 0.46))
         room.ellipse(cx - r + 3.6, cy - ry + 1.2, cx + r - 3.6, cy + ry - 1.2, ramp(C.SOOT, 0.45))
-        for k in range(4):
-            a = math.pi / 4 + math.pi / 2 * k + turn
+        for k in range(6):
+            a = math.pi / 6 + math.pi / 3 * k + turn
             room.line([(cx, cy), (cx + (r - 3) * math.cos(a), cy + (ry - 1) * math.sin(a))], ramp(C.OAK, 0.4), 1.4)
-    for k in range(n):
-        a = 2 * math.pi * k / n + turn
+    for a in sorted((2 * math.pi * k / n + turn) % (2 * math.pi) for k in range(n)):
         far = math.sin(a) < 0
         if (half == "far") != far:
             continue
@@ -306,12 +315,12 @@ def spur_wheel(room, step, half):
 def pit_wheel(room, step):
     """The pit wheel, upright on the water wheel's shaft, coming up through
     its slot in the floor: turned a little toward us, so its face shows as a
-    narrow oval, its four arms turning on the shaft and its cogs standing out
+    narrow oval, its eight arms turning on the shaft and its cogs standing out
     of its east face round the rim, those level with the wallower in among
     its staves."""
     rx, cy, r, n = PIT
     floor = STAGE[4] - 1.0
-    turn = 2 * math.pi / n * step / GEAR_STEPS
+    turn = PIT_TURN * step / GEAR_STEPS
     ex = 4.6                                   # the oval's half width
     def at(a, rr, dx=0.0):
         return (rx + dx + ex * rr / r * math.sin(a), cy - rr * math.cos(a))
@@ -322,14 +331,13 @@ def pit_wheel(room, step):
     room.poly(rim, ramp(C.OAK, 0.5))
     if len(inner) > 2:
         room.poly(inner, ramp(C.SOOT, 0.35))
-    for k in range(4):
-        a = math.pi / 4 + math.pi / 2 * k + turn
+    for k in range(8):
+        a = math.pi / 8 + math.pi / 4 * k + turn
         p0, p1 = at(a, 1.5), at(a, r - 3.0)
         if p0[1] <= floor and p1[1] <= floor:
             room.line([p0, p1], ramp(C.OAK, 0.45), 1.0)
     room.line([p for p in rim if p[0] <= rx], ramp(C.OAK, 0.8), 0.5)
-    for k in range(n):
-        a = 2 * math.pi * k / n + turn
+    for a in sorted((2 * math.pi * k / n + turn) % (2 * math.pi) for k in range(n)):
         x, y = at(a, r - 1.0, 1.8)
         if y > floor - 0.8:
             continue
@@ -347,7 +355,7 @@ def stage(room, x, y, w, h, rnd, step=0):
     great spur wheel and the two stone nuts it drives, the upright shaft
     down to the wallower and the pit wheel driving it. A meal spout out of
     each tun's front down over the stage's edge. step: how far round the
-    gears are (GEAR_STEPS to a pitch); the shoes shake with it."""
+    gears are (GEAR_STEPS to a cycle of the wheel outside)."""
     room = placed(room, x, y, HURST)
     x0, x1, tb, tf, floor = STAGE
     # The dark under the stage, the floor of the bay, the pit's slot.
@@ -362,14 +370,14 @@ def stage(room, x, y, w, h, rnd, step=0):
     room.rect(cx - 1.4, tf + 2, cx - 0.8, WALLOWER[1] + 2, ramp(C.OAK, 0.7))
     # The nuts mesh at the spur's east and west ends: a stave there moves
     # with the cog against it, so they turn the opposite way to the spur.
-    nut_turn = -2 * math.pi / NUT_STAVES * step / GEAR_STEPS
+    nut_turn = -NUT_TURN * step / GEAR_STEPS
     for sx in STONES:
         room.rect(sx - 0.8, tf + 2, sx + 0.8, cy + 4.5, ramp(C.IRON, 0.45))
         lantern(room, sx, cy - 3.6, cy + 3.6, NUT_R, NUT_STAVES, nut_turn, 0.5)
     spur_wheel(room, step, "near")
     # The wallower at the shaft's foot and the pit wheel driving it.
     wx, wy, wr, wn = WALLOWER
-    lantern(room, wx, wy - 3.0, wy + 3.0, wr, wn, -2 * math.pi / wn * step / GEAR_STEPS, 0.52)
+    lantern(room, wx, wy - 3.0, wy + 3.0, wr, wn, SHAFT_TURN * step / GEAR_STEPS, 0.52)
     pit_wheel(room, step)
     # The posts and the stage's front beam and floor.
     for px in (x0, 22.0, 117.0, x1 - 5):
@@ -395,7 +403,7 @@ def stage(room, x, y, w, h, rnd, step=0):
         yy = floor - 1 + (tf - 1 - (floor - 1)) * t
         room.line([(x0 + 7.0 + 2.0 * t, yy), (x0 + 13.0 + 2.0 * t, yy)], ramp(C.OAK, 0.6), 0.6)
     # The stones: each tun, hopper and horse, shoe and damsel.
-    shake = 0.6 * math.sin(2 * math.pi * step / GEAR_STEPS * 4 + 0.4)
+    shake = 0.0     # the shoes stand still in the picture: the strip covers only the gears
     for k, sx in enumerate(STONES):
         tun(room, sx, tb + 14.0, 14.0, shake * (1 if k == 0 else -1), step, rnd)
     crane(room, cx, tb + 10.0, rnd)
@@ -446,7 +454,7 @@ def tun(room, cx, cy, rx, shake, step, rnd):
     room.line([(s0[0] - 1.6, s0[1]), (s1[0] - 1.4, s1[1])], ramp(GRAIN, 0.7), 0.4)
     for k in range(3):
         gx = s1[0] - 0.6 + k * 0.6
-        room.rect(gx, s1[1] + 0.2 + (step + k) % 3 * 0.4, gx + 0.35, s1[1] + 0.6 + (step + k) % 3 * 0.4, ramp(GRAIN, 0.8))
+        room.rect(gx, s1[1] + 0.2 + k % 3 * 0.4, gx + 0.35, s1[1] + 0.6 + k % 3 * 0.4, ramp(GRAIN, 0.8))
     dx = cx - 0.4
     room.rect(dx - 0.4, cy - 7.0, dx + 0.4, cy, ramp(C.IRON, 0.5))
     room.line([(dx, cy - 5.6), (s0[0] + 1.0 + (s1[0] - s0[0]) * 0.5, cy - 5.4 + shake * 0.3)], ramp(C.IRON, 0.65), 0.35)
@@ -594,7 +602,7 @@ HURST = (0, 0, 136, 80, 79)
 ARK = (22, 80, 42, 20, 99)
 FILLING = (96, 80, 30, 22, 101)
 STAIR = (136, 18, 24, 94, 111)
-GEAR = (0, 0, 136, 80)
+GEAR = (4, 46, 132, 34)
 GEAR_SORT = 80
 
 

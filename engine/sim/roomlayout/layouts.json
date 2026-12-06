@@ -110,25 +110,26 @@
             "structure_id": "b6f5fdfb-ca48-492d-978e-55239b8e53a1",
             "name": "Mill",
             "grid": [
-                "########",
-                "########",
-                "########",
-                "####..##",
-                "####....",
-                ".###.##.",
-                "........"
+                "##########",
+                "##########",
+                "##########",
+                "##########",
+                "##########",
+                ".###..####",
+                "..###...##",
+                "..###.....",
+                ".........."
             ],
-            "door": {"square": [5, 6], "at": [88, 111], "facing": "north"},
-            "keeper": {"square": [4, 4], "at": [70, 76], "facing": "west"},
+            "door": {"square": [6, 8], "at": [104, 143], "facing": "north"},
+            "keeper": {"square": [0, 5], "at": [10, 92], "facing": "east"},
             "stations": [
-                {"id": "by_the_sacks", "kind": "stand", "square": [5, 3], "at": [86, 60], "facing": "south"},
-                {"id": "by_the_door", "kind": "stand", "square": [6, 6], "at": [106, 104], "facing": "west"}
+                {"id": "by_the_sacks", "kind": "stand", "square": [5, 5], "at": [88, 92], "facing": "east"},
+                {"id": "by_the_door", "kind": "stand", "square": [7, 8], "at": [120, 136], "facing": "west"}
             ],
             "chores": [
-                {"id": "dress_stone", "do": "smith", "who": ["keeper", "hand"], "square": [4, 5], "at": [74, 94], "facing": "east"},
-                {"id": "hoist", "do": "crank", "who": ["keeper", "hand"], "square": [5, 4], "at": [90, 76], "facing": "east"},
-                {"id": "sweep_hurst", "do": "sweep", "who": ["keeper", "hand"], "square": [0, 5], "facing": "south"},
-                {"id": "sweep_floor", "do": "sweep", "who": ["hand"], "square": [2, 6], "facing": "east"}
+                {"id": "dress_stone", "do": "smith", "who": ["keeper", "hand"], "square": [1, 7], "at": [30, 120], "facing": "east"},
+                {"id": "sweep_stage", "do": "sweep", "who": ["keeper", "hand"], "square": [5, 6], "facing": "south"},
+                {"id": "sweep_floor", "do": "sweep", "who": ["hand"], "square": [7, 7], "facing": "west"}
             ]
         },
         {

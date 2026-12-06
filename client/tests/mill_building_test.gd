@@ -42,14 +42,14 @@ var Doors: GDScript
 ## As migration LLM-1258-mill-building sets them.
 const MILL := "1d3b6a52-6f0e-4c58-9a4e-5b8c1e7f2a61"
 const SHEET := "res://assets/structures/mill.png"
-const FRAME := Vector2i(240, 224)
-const ANCHOR := Vector2(130.0 / 240.0, 157.0 / 224.0)
+const FRAME := Vector2i(312, 312)
+const ANCHOR := Vector2(158.0 / 312.0, 239.0 / 312.0)
 ## The anchor in frame px, whole.
-const ANCHOR_PX := Vector2i(130, 157)
+const ANCHOR_PX := Vector2i(158, 239)
 const DOOR := Vector2i(1, 1)
-const AT := Vector2(2704, -2096)
-## The anchor's tile (84, -66) plus the door offset: (85, -65).
-const DOOR_TILE_CENTRE := Vector2(2736, -2064)
+const AT := Vector2(2928, -2064)
+## The anchor's tile (91, -65) plus the door offset: (92, -64).
+const DOOR_TILE_CENTRE := Vector2(2960, -2032)
 const MILL_ID := "b6f5fdfb-ca48-492d-978e-55239b8e53a1"
 
 var _failures := 0
@@ -255,7 +255,8 @@ func _test_room_gearing_follows_the_wheel() -> void:
     var turning: Array = room.get("anims", []).filter(func(a): return str(a.get("turns_with", "")) == "wheel")
     _check("its gearing turns with the wheel", turning.size(), 1)
     if turning.size() == 1:
-        _check("the gearing has the wheel's steps", int(turning[0]["frames"]), Doors.MILL_WHEEL_STEPS)
+        # The room's strip is one cycle of the wheel, in frames of its own.
+        _check("the gearing's strip is a whole cycle of 48 frames", int(turning[0]["frames"]), 48)
     _free(world)
     _done()
 

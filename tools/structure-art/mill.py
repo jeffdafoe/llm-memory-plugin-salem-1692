@@ -340,10 +340,10 @@ def water_at_gate(d, up, step):
     if up:
         for k in range(12):
             u = u1 + (u0 - u1) * (k + 0.5) / 12
-            t = 0.42 + 0.3 * ((k * 7 + step * 3) % 5) / 5
+            t = 0.42 + 0.3 * ((k * 7 + step % WHEEL_STEPS * 3) % 5) / 5
             d.line(sc([gp(u, GV, 0.3), gp(u, GV - 3.0, 0.1)]), fill=B.ramp(WATER, t), width=width(0.6))
     else:
-        r = random.Random(step * 31 + 7)
+        r = random.Random(step % WHEEL_STEPS * 31 + 7)
         for k in range(4):
             u = u1 + (u0 - u1) * r.uniform(0.15, 0.85)
             d.line(sc([gp(u, GV, 0.3), gp(u + r.uniform(-0.3, 0.3), GV - r.uniform(1.0, 2.6), 0.1)]),
@@ -437,7 +437,7 @@ def wheel(d, angle, up, step):
     x, y = gp(u - 0.5, WV, WH)
     d.ellipse(((x - 0.9) * P.S, (y - 0.9) * P.S, (x + 0.9) * P.S, (y + 0.9) * P.S), fill=B.ramp(I.IRON, 0.15))
     # The water about the foot.
-    r = random.Random(step * 17 + (3 if up else 11))
+    r = random.Random(step % WHEEL_STEPS * 17 + (3 if up else 11))
     n = 56 if up else 10
     for _ in range(n):
         v = WV + r.gauss(-2.5 if up else 0.0, WR * (0.26 if up else 0.18))
@@ -721,8 +721,8 @@ def cart(d, sd, rnd):
     W.wheel(d, front(v1 + 0.6), cu, bed - 0.8, bed - 0.8, rnd, spokes=10, tone=0.45)
     # The tongue: from under the bed out east to the ground.
     m = (v0 + v1) / 2
-    d.line(sc([gp(u1 - 2.0, m, bed - 1.0), gp(u1 + 12.0, m, 0.6)]), fill=B.ramp(I.OAK, 0.35), width=width(1.3))
-    d.line(sc([gp(u1 - 2.0, m, bed - 0.6), gp(u1 + 12.0, m, 1.0)]), fill=B.ramp(I.OAK, 0.6), width=width(0.4))
+    d.line(sc([gp(u1 - 2.0, m, bed - 1.0), gp(u1 + 8.0, m, 0.6)]), fill=B.ramp(I.OAK, 0.35), width=width(1.3))
+    d.line(sc([gp(u1 - 2.0, m, bed - 0.6), gp(u1 + 8.0, m, 1.0)]), fill=B.ramp(I.OAK, 0.6), width=width(0.4))
     # The bed: its planks from above, its near side, its end.
     d.polygon(sc([gp(u0, v0, bed), gp(u1, v0, bed), gp(u1, v1, bed), gp(u0, v1, bed)]), fill=B.ramp(I.WOOD, 0.5))
     for k in range(1, 4):
@@ -894,7 +894,7 @@ def build_wheel_sheet(frames=None):
 
 # The catalog's anchor, frame px: the middle of the mill's ground plan,
 # gp(UW / 2, VD / 2) at density 2, to the whole pixel (migration LLM-1258).
-ANCHOR_PX = (130, 157)
+ANCHOR_PX = (158, 239)
 MIGRATION = os.path.join(B.ROOT, "migrations", "LLM-1258-mill-building_up.sql")
 DOOR_ART = os.path.join(B.ROOT, "client", "scripts", "building_doors.gd")
 ASSET_ID = "1d3b6a52-6f0e-4c58-9a4e-5b8c1e7f2a61"
