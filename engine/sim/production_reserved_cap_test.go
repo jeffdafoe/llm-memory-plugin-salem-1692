@@ -2,6 +2,7 @@ package sim_test
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -22,14 +23,41 @@ import (
 // No tickers run, so commands apply deterministically.
 func buildSmithWorld(t *testing.T, shovelCap int, inv map[sim.ItemKind]int, orders map[sim.OrderID]*sim.Order) (*sim.World, context.CancelFunc) {
 	t.Helper()
+	return buildSmithWorldWith(t, plainShovelRecipe(), false, shovelCap, inv, orders)
+}
+
+// plainShovelRecipe is the live shovel shape: 1 water → 1 shovel, 4 hours.
+func plainShovelRecipe() *sim.ItemRecipe {
+	return &sim.ItemRecipe{OutputItem: "shovel", OutputQty: 1, RateQty: 1, RatePerHours: 4, Inputs: []sim.RecipeInput{{Item: "water", Qty: 1}}}
+}
+
+// boostedShovelRecipe adds both booster kinds to the plain shovel: 1 iron for
+// +2 shovels (item booster) and a lit forge hearth for +2 more (state booster).
+func boostedShovelRecipe() *sim.ItemRecipe {
+	r := plainShovelRecipe()
+	r.BoostInputs = []sim.BoostInput{{Item: "iron", Qty: 1, BonusQty: 2}}
+	r.BoostState = []sim.BoostState{{State: sim.BoostStateHearthLit, BonusQty: 2}}
+	return r
+}
+
+// buildSmithWorldWith is buildSmithWorld with the shovel recipe given and,
+// when hearthLit, a lit hearth in the forge (the state booster's condition).
+func buildSmithWorldWith(t *testing.T, recipe *sim.ItemRecipe, hearthLit bool, shovelCap int, inv map[sim.ItemKind]int, orders map[sim.OrderID]*sim.Order) (*sim.World, context.CancelFunc) {
+	t.Helper()
 	repo, handles := mem.NewRepository()
 	handles.ItemKinds.Seed(map[sim.ItemKind]*sim.ItemKindDef{
 		"shovel": {Name: "shovel", DisplayLabel: "Shovel", DisplayLabelSingular: "shovel", DisplayLabelPlural: "shovels", Category: sim.ItemCategoryMaterial, SortOrder: 330},
 		"water":  {Name: "water", DisplayLabel: "Water", DisplayLabelSingular: "pail of water", DisplayLabelPlural: "water", Category: sim.ItemCategoryDrink, SortOrder: 20},
+		"iron":   {Name: "iron", DisplayLabel: "Bar iron", DisplayLabelSingular: "bar of iron", DisplayLabelPlural: "bars of iron", Category: sim.ItemCategoryMaterial, SortOrder: 300},
 	})
-	handles.Recipes.Seed(map[sim.ItemKind]*sim.ItemRecipe{
-		"shovel": {OutputItem: "shovel", OutputQty: 1, RateQty: 1, RatePerHours: 4, Inputs: []sim.RecipeInput{{Item: "water", Qty: 1}}},
-	})
+	handles.Recipes.Seed(map[sim.ItemKind]*sim.ItemRecipe{"shovel": recipe})
+	if hearthLit {
+		handles.VillageObjects.Seed(map[sim.VillageObjectID]*sim.VillageObject{
+			"forge": {ID: "forge", DisplayName: "Blacksmith", Pos: sim.WorldPos{X: 320, Y: 320},
+				Tags: []string{sim.TagBusiness, sim.TagHearth}, HearthLitUntil: time.Now().UTC().Add(12 * time.Hour)},
+		})
+		handles.Structures.Seed(map[sim.StructureID]*sim.Structure{"forge": {ID: "forge", DisplayName: "Blacksmith"}})
+	}
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
 		"smith": {
 			ID:                "smith",
@@ -158,5 +186,137 @@ func TestUnreservedStock(t *testing.T) {
 	}
 	if got := sim.UnreservedStock(saturated, "smith", "shovel", 10); got != 0 {
 		t.Errorf("saturated reservations: UnreservedStock = %d, want 0", got)
+	}
+}
+
+// landShovelCycle starts a shovel batch and lands it: the progress anchor is
+// rewound past the 4-hour cycle, then one produce tick credits the work.
+func landShovelCycle(t *testing.T, w *sim.World) {
+	t.Helper()
+	if _, err := w.Send(sim.StartProductionCycle("smith", "shovel", "", false)); err != nil {
+		t.Fatalf("StartProductionCycle: %v", err)
+	}
+	landStartedShovelCycle(t, w)
+}
+
+// landStartedShovelCycle lands a batch already started.
+func landStartedShovelCycle(t *testing.T, w *sim.World) {
+	t.Helper()
+	now := time.Now().UTC()
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		world.Actors["smith"].ProductionActivity.LastProgressAt = now.Add(-5 * time.Hour)
+		return nil, nil
+	}}); err != nil {
+		t.Fatalf("rewind anchor: %v", err)
+	}
+	if _, err := w.Send(sim.ApplyProduceTick(now)); err != nil {
+		t.Fatalf("tick: %v", err)
+	}
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		if world.Actors["smith"].ProductionActivity != nil {
+			return nil, fmt.Errorf("batch still in the works after the landing tick")
+		}
+		return nil, nil
+	}}); err != nil {
+		t.Fatalf("landing: %v", err)
+	}
+}
+
+// reservedShovels reads the smith's Ready shovel reservations off the world.
+func reservedShovels(t *testing.T, w *sim.World) int {
+	t.Helper()
+	res, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		return sim.ReadyOrderQtyReserved(world.Orders, "smith", "shovel"), nil
+	}})
+	if err != nil {
+		t.Fatalf("read reservations: %v", err)
+	}
+	return res.(int)
+}
+
+// TestReservedAtCapOrderForgedAndDelivered — the live case end to end: three
+// owed shovels at cap 3, the fourth is forged and lands, and the whole order
+// of four hands over, leaving nothing reserved and nothing on the shelf.
+func TestReservedAtCapOrderForgedAndDelivered(t *testing.T) {
+	w, cancel := buildSmithWorld(t, 3,
+		map[sim.ItemKind]int{"shovel": 3, "water": 5},
+		map[sim.OrderID]*sim.Order{17278: shovelOrder(17278, 4, sim.OrderStateReady)})
+	defer cancel()
+
+	landShovelCycle(t, w)
+	if got := inventoryOf(t, w, "smith", "shovel"); got != 4 {
+		t.Fatalf("shovels after landing = %d, want 4 (the fourth shovel forged past the cap)", got)
+	}
+	// deliver_order needs the buyer co-present: put both in one huddle.
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		world.Actors["smith"].CurrentHuddleID = "h1"
+		world.Actors["farmer"].CurrentHuddleID = "h1"
+		return nil, nil
+	}}); err != nil {
+		t.Fatalf("co-locate: %v", err)
+	}
+	if _, err := w.Send(sim.DeliverOrder("smith", 17278, time.Now().UTC())); err != nil {
+		t.Fatalf("deliver_order of all four: %v", err)
+	}
+	if got := inventoryOf(t, w, "farmer", "shovel"); got != 4 {
+		t.Errorf("farmer shovels = %d, want 4", got)
+	}
+	if got := inventoryOf(t, w, "smith", "shovel"); got != 0 {
+		t.Errorf("smith shovels = %d, want 0", got)
+	}
+	if got := reservedShovels(t, w); got != 0 {
+		t.Errorf("reserved after delivery = %d, want 0", got)
+	}
+}
+
+// TestReservedAtCapBoostersShareFreeHeadroom — both booster kinds compete for
+// the free shelf. Three held, all owed on an order for four, cap 3: free stock
+// is 0, the base batch of 1 takes one slot, the iron booster (+2) takes the
+// remaining two and is consumed, and the hearth booster (+2) finds no room and
+// adds nothing. 3 + 1 + 2 = 6 in hand, 4 of them owed, 2 free.
+func TestReservedAtCapBoostersShareFreeHeadroom(t *testing.T) {
+	w, cancel := buildSmithWorldWith(t, boostedShovelRecipe(), true, 3,
+		map[sim.ItemKind]int{"shovel": 3, "water": 5, "iron": 1},
+		map[sim.OrderID]*sim.Order{1: shovelOrder(1, 4, sim.OrderStateReady)})
+	defer cancel()
+
+	landShovelCycle(t, w)
+	if got := inventoryOf(t, w, "smith", "shovel"); got != 6 {
+		t.Errorf("shovels = %d, want 6 (3 held + base 1 + iron bonus 2; hearth bonus clamped to 0)", got)
+	}
+	if got := inventoryOf(t, w, "smith", "iron"); got != 0 {
+		t.Errorf("iron = %d, want 0 (consumed for its bonus)", got)
+	}
+}
+
+// TestReservedExpiresBeforeLanding — the reservation lapses mid-batch. The
+// base batch still lands (its headroom was checked at start), no bonus is
+// added because the free shelf is now full, the booster is not consumed, and
+// the next batch is refused.
+func TestReservedExpiresBeforeLanding(t *testing.T) {
+	w, cancel := buildSmithWorldWith(t, boostedShovelRecipe(), true, 3,
+		map[sim.ItemKind]int{"shovel": 3, "water": 5, "iron": 1},
+		map[sim.OrderID]*sim.Order{1: shovelOrder(1, 4, sim.OrderStateReady)})
+	defer cancel()
+
+	if _, err := w.Send(sim.StartProductionCycle("smith", "shovel", "", false)); err != nil {
+		t.Fatalf("StartProductionCycle: %v", err)
+	}
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		world.Orders[1].State = sim.OrderStateExpired
+		return nil, nil
+	}}); err != nil {
+		t.Fatalf("expire order: %v", err)
+	}
+	landStartedShovelCycle(t, w)
+	if got := inventoryOf(t, w, "smith", "shovel"); got != 4 {
+		t.Errorf("shovels = %d, want 4 (base batch lands, no bonus with the free shelf full)", got)
+	}
+	if got := inventoryOf(t, w, "smith", "iron"); got != 1 {
+		t.Errorf("iron = %d, want 1 (not consumed when no bonus fits)", got)
+	}
+	_, err := w.Send(sim.StartProductionCycle("smith", "shovel", "", false))
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "too full to fit another batch") {
+		t.Errorf("next batch: err = %v, want the headroom block", err)
 	}
 }
