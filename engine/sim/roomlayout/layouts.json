@@ -81,6 +81,32 @@
             ]
         },
         {
+            "structure_id": "019e0e3c-56fb-71a2-96b3-0f0740b6077b",
+            "name": "Workshop",
+            "grid": [
+                "#######",
+                "#######",
+                "#######",
+                "####.##",
+                ".....##",
+                "#...###",
+                "......."
+            ],
+            "door": {"square": [3, 6], "at": [56, 111], "facing": "north"},
+            "keeper": {"square": [2, 4], "at": [40, 72], "facing": "south"},
+            "stations": [
+                {"id": "shaving_horse", "kind": "seat", "square": [1, 5], "at": [24, 94], "facing": "east", "pose": "seat"},
+                {"id": "rack", "kind": "stand", "square": [4, 3], "at": [72, 60], "facing": "north"},
+                {"id": "wheel_side", "kind": "stand", "square": [2, 5], "at": [40, 94], "facing": "east"}
+            ],
+            "chores": [
+                {"id": "grindstone", "do": "crank", "who": ["keeper", "hand"], "square": [4, 4], "at": [74, 78], "facing": "east"},
+                {"id": "wheel", "do": "smith", "who": ["keeper", "hand"], "square": [3, 5], "at": [58, 92], "facing": "east"},
+                {"id": "sweep_bench", "do": "sweep", "who": ["keeper", "hand"], "square": [1, 4], "facing": "south"},
+                {"id": "sweep_floor", "do": "sweep", "who": ["hand"], "square": [4, 6], "facing": "east"}
+            ]
+        },
+        {
             "assets": ["Red House (Medium)"],
             "art": "home_red_medium",
             "name": "Home",

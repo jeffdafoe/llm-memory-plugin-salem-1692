@@ -3,13 +3,18 @@ Every pixel is drawn here, no pack art.
 
     python tools/structure-art/workshop.py
     python tools/structure-art/workshop.py --out DIR   # elsewhere (prototypes)
+    python tools/structure-art/workshop.py --check     # a fresh paint, margins, the anchor, the migration, the client's constants
 
 Writes client/assets/structures/workshop.png: two frames (FW x FH pack px
 drawn at density 2, shown at render_scale 1), the day look and the lit look
 (the front window lit from the bench inside, the lantern by the door, the
 warm light they throw), and workshop-door.png, the door's open steps: the
 three steps of both leaves' swing across, the day look then the lit one
-down, each the door box (the doorway and a pixel round it).
+down, each the door box (the doorway, the leaves' sweep and a pixel round it).
+The client (building_doors.gd) draws the step over the building while
+someone comes or goes, and the last step while Lewis is in; --check holds
+its constants, and the catalog rows (migration LLM-1246-workshop-building),
+to the art.
 
 A country wright's shop of the 1690s, plainer than the Inn or the Tavern so
 it reads as a place of work: one storey and a loft under a steep gable roof
@@ -683,8 +688,10 @@ def door_box():
     pts = doorway() + [p for a in DOOR_ANGLES for p in leaf_points(a)]
     xs = [x for x, _ in pts]
     ys = [y for _, y in pts]
-    return (math.floor(min(xs)) * DENSITY - DENSITY, math.floor(min(ys)) * DENSITY - DENSITY,
-            math.ceil(max(xs)) * DENSITY + DENSITY, math.ceil(max(ys)) * DENSITY + DENSITY)
+    # Two pack px round it: the swung leaves' outline reaches a pixel past
+    # their corners, and the box's rim must stay the picture's own.
+    return (math.floor(min(xs)) * DENSITY - 2 * DENSITY, math.floor(min(ys)) * DENSITY - 2 * DENSITY,
+            math.ceil(max(xs)) * DENSITY + 2 * DENSITY, math.ceil(max(ys)) * DENSITY + 2 * DENSITY)
 
 
 def door_frames():
@@ -706,20 +713,96 @@ def build_door_sheet(frames=None):
     return sheet
 
 
+# The catalog's anchor, frame px: the middle of the shop's ground plan,
+# gp(UW / 2, VD / 2) at density 2, to the whole pixel (migration LLM-1246).
+ANCHOR_PX = (142, 180)
+MIGRATION = os.path.join(B.ROOT, "migrations", "LLM-1246-workshop-building_up.sql")
+DOOR_ART = os.path.join(B.ROOT, "client", "scripts", "building_doors.gd")
+ASSET_ID = "6d5f8a2a-e5e8-4bb8-a867-40d96b2435ca"
+
+
+def door_at():
+    """Where the door box lies from the anchor, world px, and its size: the
+    client's WORKSHOP_DOOR_AT and WORKSHOP_DOOR_FRAME."""
+    x0, y0, x1, y1 = door_box()
+    return (x0 - ANCHOR_PX[0], y0 - ANCHOR_PX[1]), (x1 - x0, y1 - y0)
+
+
+def check(out_dir):
+    """The sheets are exactly what this script paints now, the frames of their
+    size with no art on their outer rows or columns; the anchor is still the
+    ground plan's middle; the migration points the states at the frames and
+    the asset at the anchor; an open door changes nothing outside its box;
+    the client draws the doors where the art has them."""
+    ok = True
+    sheet = Image.open(os.path.join(out_dir, "workshop.png")).convert("RGBA")
+    fresh = build_sheet()
+    if sheet.size != fresh.size or sheet.tobytes() != fresh.tobytes():
+        print("workshop: the saved sheet differs from a fresh paint (rerun workshop.py)")
+        return False
+    fw, fh = FW * DENSITY, FH * DENSITY
+    if sheet.size != (fw * len(FRAMES), fh):
+        print("workshop: sheet %dx%d is not %d %dx%d frames" % (sheet.width, sheet.height, len(FRAMES), fw, fh))
+        return False
+    for i, name in enumerate(FRAMES):
+        if any(F.edges_touched(sheet.crop((i * fw, 0, (i + 1) * fw, fh)))):
+            print("workshop %s: art on the frame edge" % name)
+            ok = False
+    ax, ay = gp(UW / 2, VD / 2)
+    if abs(ax * DENSITY - ANCHOR_PX[0]) > 1 or abs(ay * DENSITY - ANCHOR_PX[1]) > 1:
+        print("workshop: ANCHOR_PX %s is not the ground plan's middle (%.1f, %.1f)" % (ANCHOR_PX, ax * DENSITY, ay * DENSITY))
+        ok = False
+    text = open(MIGRATION, encoding="utf-8").read()
+    for i, name in enumerate(FRAMES):
+        row = "(shop_art, '%s', 'res://assets/structures/workshop.png', %d, 0, %d, %d, 1, 0)" % (name, i * fw, fw, fh)
+        if row not in text:
+            print("migration: no state row %s" % row)
+            ok = False
+    anchor = "(%d.0 / %d.0)::double precision, (%d.0 / %d.0)::double precision" % (ANCHOR_PX[0], fw, ANCHOR_PX[1], fh)
+    if text.count(anchor) != 2:
+        print("migration: the anchor is not %s in both the insert and the check" % anchor)
+        ok = False
+    frames = door_frames()
+    door_sheet = Image.open(os.path.join(out_dir, "workshop-door.png")).convert("RGBA")
+    fresh = build_door_sheet(frames)
+    if door_sheet.size != fresh.size or door_sheet.tobytes() != fresh.tobytes():
+        print("workshop-door: the saved sheet differs from a fresh paint (rerun workshop.py)")
+        ok = False
+    box = door_box()
+    for look, (shut, steps) in zip(FRAMES, frames):
+        base = shut.copy()
+        base.paste((0, 0, 0, 0), box)
+        for angle, (full, _cut) in zip(DOOR_ANGLES, steps):
+            other = full.copy()
+            other.paste((0, 0, 0, 0), box)
+            if other.tobytes() != base.tobytes():
+                print("workshop-door %s %d: the open doors change the frame outside their box" % (look, angle))
+                ok = False
+            if full.crop(box).tobytes() == shut.crop(box).tobytes():
+                print("workshop-door %s %d: the doors do not open" % (look, angle))
+                ok = False
+    (dx, dy), (bw, bh) = door_at()
+    client = open(DOOR_ART, encoding="utf-8").read()
+    for const in ('WORKSHOP := "%s"' % ASSET_ID, "WORKSHOP_DOOR_AT := Vector2(%d, %d)" % (dx, dy),
+                  "WORKSHOP_DOOR_FRAME := Vector2(%d, %d)" % (bw, bh), "WORKSHOP_DOOR_STEPS := %d" % len(DOOR_ANGLES)):
+        if const not in client:
+            print("building_doors.gd: no %s" % const)
+            ok = False
+    return ok
+
+
 def main():
     parser = argparse.ArgumentParser(description="Paint salem's Workshop.")
     parser.add_argument("--out", default=OUT_DIR, help="where the sheets go (default client/assets/structures)")
+    parser.add_argument("--check", action="store_true", help="check the sheets instead of painting them")
     args = parser.parse_args()
+    if args.check:
+        sys.exit(0 if check(args.out) else 1)
     os.makedirs(args.out, exist_ok=True)
-    sheet = build_sheet()
-    sheet.save(os.path.join(args.out, "workshop.png"))
+    build_sheet().save(os.path.join(args.out, "workshop.png"))
     build_door_sheet().save(os.path.join(args.out, "workshop-door.png"))
-    fw = FW * DENSITY
-    for i, name in enumerate(FRAMES):
-        if any(F.edges_touched(sheet.crop((i * fw, 0, (i + 1) * fw, FH * DENSITY)))):
-            print("workshop %s: art on the frame edge" % name)
-    ax, ay = gp(UW / 2, VD / 2)
-    print("painted workshop; the ground plan's middle is", (round(ax * DENSITY), round(ay * DENSITY)), "frame px; the door box is", door_box())
+    at, size = door_at()
+    print("painted workshop; the door box is at", at, "size", size)
 
 
 if __name__ == "__main__":

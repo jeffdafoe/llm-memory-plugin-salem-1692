@@ -175,7 +175,7 @@ type Layout struct {
 // like. Several may share a square.
 type Chore struct {
 	ID string `json:"id"`
-	// Do is the motion: DoWipe, DoStir or DoSweep.
+	// Do is the motion: DoWipe, DoStir, DoSweep, DoCrank or DoSmith.
 	Do string `json:"do"`
 	// Who does it: ByKeeper, ByHand, or both.
 	Who    []string `json:"who"`
@@ -190,6 +190,11 @@ const (
 	DoWipe  = "wipe"
 	DoStir  = "stir" // only while the keeper has a batch on
 	DoSweep = "sweep"
+	// The wright's shop (LLM-1246): turning the grindstone's crank and
+	// hammering at the bench or a wheel. The figures have these motions only
+	// facing east (east_crank, east_smith), so a chore with one must face east.
+	DoCrank = "crank"
+	DoSmith = "smith"
 
 	ByKeeper = "keeper"
 	ByHand   = "hand"
@@ -207,7 +212,13 @@ func (l *Layout) validateChores() error {
 			return fmt.Errorf("room %s: chore %q has no id of its own", l.label(), c.ID)
 		}
 		seen[c.ID] = true
-		if c.Do != DoWipe && c.Do != DoStir && c.Do != DoSweep {
+		switch c.Do {
+		case DoWipe, DoStir, DoSweep:
+		case DoCrank, DoSmith:
+			if c.Facing != "east" {
+				return fmt.Errorf("room %s: chore %q does %q facing %q; it is drawn only facing east", l.label(), c.ID, c.Do, c.Facing)
+			}
+		default:
 			return fmt.Errorf("room %s: chore %q does %q", l.label(), c.ID, c.Do)
 		}
 		if !c.For(ByKeeper) && !c.For(ByHand) {
