@@ -18,11 +18,11 @@
 -- snow every chain falls through to summer, which is `default`. The client stops
 -- putting the top-edge shader on them, since the asset now has season art.
 --
--- WHAT this does, when Tree 1 exists (a fresh database has no catalog; then this
--- does nothing): Tree 1 and Tree 2 each get a `winter-snowy` state copied from
--- their `default` state with the sheet `<default sheet>-winter-snowy.png`,
--- tagged exactly `season-winter-snowy`, with no light. Then both must hold
--- exactly, or the migration fails.
+-- WHAT this does, when the pines exist (a fresh database has no catalog; then
+-- this does nothing, and one pine without the other fails): Tree 1 and Tree 2
+-- each get a `winter-snowy` state copied from their `default` state with the
+-- sheet `tree-N-winter-snowy.png`, tagged exactly `season-winter-snowy`, with no
+-- light. Then both must hold exactly, or the migration fails.
 --
 -- ENGINE-OWNED data (catalog), read at boot; deploy.sh runs stop -> migrate ->
 -- start. Convergent: rerunning ends in the same place, and a rerun repairs a
@@ -36,20 +36,32 @@ DECLARE
     tree2 CONSTANT uuid := '947edda8-5601-4b7d-b81c-be28234a48e6';
     bad integer;
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM asset WHERE id = tree1) THEN
+    IF NOT EXISTS (SELECT 1 FROM asset WHERE id IN (tree1, tree2)) THEN
         RETURN;
     END IF;
-    IF (SELECT count(*) FROM asset_state WHERE asset_id IN (tree1, tree2) AND state = 'default') <> 2 THEN
-        RAISE EXCEPTION 'LLM-1240: Tree 1 / Tree 2 do not both have a default state';
+
+    -- Each pine's summer sheet and the snowy sheet built from it, by name, so a
+    -- default state on some other sheet fails here instead of pointing the
+    -- snowy state at a file that was never built.
+    CREATE TEMP TABLE llm1240_sheet (asset_id uuid PRIMARY KEY, summer text NOT NULL, snowy text NOT NULL) ON COMMIT DROP;
+    INSERT INTO llm1240_sheet VALUES
+        (tree1, '/tilesets/tiny-swords/resources/trees/tree-1.png', '/tilesets/tiny-swords/resources/trees/tree-1-winter-snowy.png'),
+        (tree2, '/tilesets/tiny-swords/resources/trees/tree-2.png', '/tilesets/tiny-swords/resources/trees/tree-2-winter-snowy.png');
+
+    IF (SELECT count(*) FROM asset_state s
+          JOIN llm1240_sheet p ON p.asset_id = s.asset_id
+          JOIN asset a ON a.id = s.asset_id
+         WHERE s.state = 'default' AND s.sheet = p.summer) <> 2 THEN
+        RAISE EXCEPTION 'LLM-1240: Tree 1 and Tree 2 must both exist with a default state on their summer sheet';
     END IF;
 
     -- The exact rows the two snowy states must end with.
     CREATE TEMP TABLE llm1240_expect ON COMMIT DROP AS
-    SELECT s.asset_id, 'winter-snowy'::varchar(30) AS state,
-           replace(s.sheet, '.png', '-winter-snowy.png')::varchar(200) AS sheet,
+    SELECT s.asset_id, 'winter-snowy'::varchar(30) AS state, p.snowy::varchar(200) AS sheet,
            s.src_x, s.src_y, s.src_w, s.src_h, s.frame_count, s.frame_rate
       FROM asset_state s
-     WHERE s.asset_id IN (tree1, tree2) AND s.state = 'default';
+      JOIN llm1240_sheet p ON p.asset_id = s.asset_id
+     WHERE s.state = 'default';
 
     INSERT INTO asset_state (asset_id, state, sheet, src_x, src_y, src_w, src_h, frame_count, frame_rate)
     SELECT asset_id, state, sheet, src_x, src_y, src_w, src_h, frame_count, frame_rate
