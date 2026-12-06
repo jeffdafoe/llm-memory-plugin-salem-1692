@@ -3534,14 +3534,17 @@ func _test_inn_keeper_behind_the_desk() -> void:
     _panel._scene.position = Vector2.ZERO
     _panel._clip.position = Vector2.ZERO
     _check("a tap on the keeper finds them", str(_panel.thing_at((keeper.position + Vector2(0, -16)) * 4).get("id", "")), "keeper")
-    # The keeper walks in down the stairs, behind the desk.
+    # In from the village, the keeper comes by the front door as anyone does,
+    # and it opens for them (LLM-1245).
     _clear_people()
     _panel._signature = ""
     _panel.refresh()
-    _person("keeper", _farmer(), INN, {"work_structure_id": INN})
+    _shut_near_door()
+    var kc := _person("keeper", _farmer(), INN, {"work_structure_id": INN})
     _panel.refresh()
     keeper = _panel._people.get_node_or_null("keeper")
-    _check("coming in from the stairs", keeper != null and keeper.position == stairs and keeper.has_meta("entering"), true)
+    _check("in from the village by the front door", keeper != null and keeper.position == door and keeper.has_meta("entering"), true)
+    _check("the front door opens for them", _panel._near_hold > 0.0, true)
     _finish_walk(keeper)
     _check("then at the desk", keeper.position, keeper.get_meta("home"))
     # Speaking does not stop the keeper as it stops a stall's bustle.
@@ -3549,17 +3552,46 @@ func _test_inn_keeper_behind_the_desk() -> void:
     _panel.say("keeper", "Welcome to the Inn.")
     _check("a room's keeper keeps walking while speaking", keeper.has_meta("walking"), true)
     _finish_walk(keeper)
-    # Leaving, the keeper goes back up the stairs, behind the desk.
-    _clear_people()
+    # Up to the hall, the keeper goes by the stairs, behind the desk, and the
+    # front door stays shut.
+    _shut_near_door()
+    kc.set_meta("room", "hall")
     _panel.refresh()
     var ghost: Node2D = _panel._leaving("keeper")
     _check("the keeper walks out", ghost != null, true)
     if ghost != null:
+        _check("no front door for the stairs", ghost.has_meta("door_swing"), false)
         _finish_walk(ghost)
         _check("up the stairs", ghost.position, stairs)
         _check("behind the desk", ghost.position.y < desk.position.y, true)
+    _check("the front door stays shut", _panel._near_hold, 0.0)
+    # Back down from the hall: down the stairs, the front door shut.
+    kc.remove_meta("room")
+    _panel.refresh()
+    keeper = _panel._people.get_node_or_null("keeper")
+    _check("back down the stairs", keeper != null and keeper.position == stairs and keeper.has_meta("entering"), true)
+    _check("the front door shut still", _panel._near_hold, 0.0)
+    _finish_walk(keeper)
+    # Out to the village: by the front door, which opens as they reach it.
+    kc.set_meta("inside", false)
+    kc.set_meta("inside_structure_id", "")
+    _panel.refresh()
+    ghost = _panel._leaving("keeper")
+    _check("the keeper walks out to the village", ghost != null and ghost.has_meta("door_swing"), true)
+    if ghost != null and ghost.has_meta("door_swing"):
+        _check("the door not open before they reach it", _panel._near_hold, 0.0)
+        (ghost.get_meta("door_swing") as Tween).custom_step(600.0)
+        _check("then it opens", _panel._near_hold > 0.0, true)
+        _finish_walk(ghost)
+        _check("out by the front door", ghost.position, door)
     _panel.close()
     _done()
+
+
+## Let the near door run through its hold and swing shut.
+func _shut_near_door() -> void:
+    _panel._shut_doors(_panel.HALL_DOOR_HOLD + _panel.HALL_DOOR_SWING + 0.1)
+    _panel._shut_doors(_panel.HALL_DOOR_SWING + 0.1)
 
 
 ## The fire, the pot and the candle play their strips: the fire as part of the

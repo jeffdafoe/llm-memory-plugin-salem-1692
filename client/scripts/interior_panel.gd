@@ -1253,8 +1253,14 @@ func _walk_in(holder: Node2D, spot: Dictionary, from_doorway: bool) -> void:
             func(): holder.remove_meta("entering"))
         return
     if from_doorway:
-        holder.position = _doorway(home, holder.has_meta("keeper"))
+        # A keeper comes down the stairs only from elsewhere in the building:
+        # in from the village, they use the front door, as anyone does (LLM-1245).
+        # (_doorway_seen still holds who was in the building before this redraw.)
+        var from_within := _doorway_seen.has(str(holder.name))
+        holder.position = _doorway(home, holder.has_meta("keeper") and from_within)
         holder.modulate.a = 0.0
+        if not from_within:
+            _swing_open(InteriorRooms.OUTSIDE)
     holder.set_meta("entering", true)
     _walk(holder, home, WALK_SPEED, str(spot.get("facing", "south")), str(spot.get("pose", "stand")),
         func(): holder.remove_meta("entering"), 1.0, 0.0, FADE_SECONDS * (1.0 - holder.modulate.a))
@@ -1307,10 +1313,30 @@ func _walk_out(id: String, was: Dictionary) -> void:
             ghost.set_meta("via", _route(ghost, _door_sill()))
         _walk(ghost, _beyond_door(), WALK_SPEED, "east", "stand", ghost.queue_free)
         return
-    var to := _doorway(ghost.position, bool(was["keeper"]))
+    # A keeper goes up the stairs only to elsewhere in the building: out to the
+    # village, they use the front door, as anyone does (LLM-1245).
+    var within := _in_building(id)
+    var to := _doorway(ghost.position, bool(was["keeper"]) and within)
     var seconds := ghost.position.distance_to(to) / WALK_SPEED
     _walk(ghost, to, WALK_SPEED, "south", "stand", ghost.queue_free,
         0.0, maxf(0.0, seconds - FADE_SECONDS), minf(FADE_SECONDS, seconds))
+    # Out of the building, the front door opens as they reach it: fully open
+    # when they start to fade. The tween lives on the ghost, so it goes with them.
+    if not within:
+        var opens := ghost.create_tween()
+        opens.tween_callback(_swing_open.bind(InteriorRooms.OUTSIDE)) \
+            .set_delay(maxf(0.0, seconds - FADE_SECONDS - HALL_DOOR_SWING))
+        ghost.set_meta("door_swing", opens)
+
+
+## Whether `id` is still in this building after leaving this room: upstairs, or
+## in a room with no plan (a keeper in their quarters) (LLM-1245).
+func _in_building(id: String) -> bool:
+    if world == null:
+        return false
+    var c: Variant = world.placed_npcs.get(id, null)
+    return is_instance_valid(c) and bool(c.get_meta("inside", false)) \
+        and str(c.get_meta("inside_structure_id", "")) == structure_id
 
 
 ## Whether someone comes and goes by the door in a stall's side: the keeper and
