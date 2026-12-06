@@ -35,8 +35,8 @@
 -- The race: 33 tiles of the terrain grid (village_terrain, row-major, 200
 -- wide) become shallow water, from the lake south past the mill's west end
 -- and west into the river, so the wheel stands in water; each only from the
--- ground it was (listed below), or already water on a rerun; anything else
--- fails the migration. The strip of bank between the race and the river is
+-- ground it was (listed below), or already water on a rerun; anything else,
+-- no terrain grid, or a grid not 200 x 180, fails the migration. The strip of bank between the race and the river is
 -- cut off on foot (water is not walked); nothing stands on it. The torch
 -- that stood in the race's way at (2839.94, -2036.32) moves to the mill's
 -- front west corner, (2928, -2000), only from where it stood.
@@ -106,6 +106,9 @@ DECLARE
         [10149, 3]  -- tile (149, 50)
     ];
     grid bytea;
+    gw integer;
+    gh integer;
+    fresh boolean := false;      -- the Mill converted by this run, not a rerun
     i integer;
     b integer;
     bad integer;
@@ -178,6 +181,7 @@ BEGIN
             RAISE EXCEPTION 'LLM-1258: the Mill placement shows a state the new art has not got';
         END IF;
         IF EXISTS (SELECT 1 FROM village_object WHERE id = mill AND asset_id = old_art) THEN
+            fresh := true;
             IF NOT EXISTS (SELECT 1 FROM village_object WHERE id = mill
                             AND abs(x - 2968.2734375) < 0.01 AND abs(y - -2048.52978515625) < 0.01
                             AND (loiter_offset_x, loiter_offset_y) IS NOT DISTINCT FROM (0, 2)) THEN
@@ -202,22 +206,27 @@ BEGIN
         END IF;
 
         -- The race in the terrain grid: each tile from the ground it was to
-        -- shallow water, or already water (a rerun).
-        SELECT data INTO grid FROM village_terrain WHERE id = 1 FOR UPDATE;
-        IF grid IS NOT NULL THEN
-            IF length(grid) <> 200 * 180 THEN
-                RAISE EXCEPTION 'LLM-1258: the terrain grid is % bytes, not 200 x 180', length(grid);
-            END IF;
-            FOR i IN 1 .. array_length(tiles, 1) LOOP
-                b := get_byte(grid, tiles[i][1]);
-                IF b = tiles[i][2] THEN
-                    grid := set_byte(grid, tiles[i][1], shallow);
-                ELSIF b <> shallow THEN
-                    RAISE EXCEPTION 'LLM-1258: race tile % is terrain %, neither the ground it was (%) nor water', tiles[i][1], b, tiles[i][2];
-                END IF;
-            END LOOP;
-            UPDATE village_terrain SET data = grid, updated_by = 'LLM-1258', updated_at = now() WHERE id = 1 AND data IS DISTINCT FROM grid;
+        -- shallow water. A rerun also finds it already water; the first
+        -- conversion requires every tile's own ground, so the down's restore
+        -- puts back only what this changed. The grid must be the 200 x 180
+        -- row-major one the tile indexes are into.
+        SELECT width, height, data INTO gw, gh, grid FROM village_terrain WHERE id = 1 FOR UPDATE;
+        IF grid IS NULL THEN
+            RAISE EXCEPTION 'LLM-1258: there is no terrain grid to dig the race in';
         END IF;
+        IF (gw, gh, length(grid)) IS DISTINCT FROM (200, 180, 200 * 180) THEN
+            RAISE EXCEPTION 'LLM-1258: the terrain grid is % x % (% bytes), not 200 x 180', gw, gh, length(grid);
+        END IF;
+        FOR i IN 1 .. array_length(tiles, 1) LOOP
+            b := get_byte(grid, tiles[i][1]);
+            IF b = tiles[i][2] THEN
+                grid := set_byte(grid, tiles[i][1], shallow);
+            ELSIF fresh OR b <> shallow THEN
+                RAISE EXCEPTION 'LLM-1258: race tile % is terrain %, not the ground it was (%)%', tiles[i][1], b, tiles[i][2],
+                    CASE WHEN fresh THEN '' ELSE ' nor water' END;
+            END IF;
+        END LOOP;
+        UPDATE village_terrain SET data = grid, updated_by = 'LLM-1258', updated_at = now() WHERE id = 1 AND data IS DISTINCT FROM grid;
     END IF;
 
     -- Checks.
@@ -262,13 +271,11 @@ BEGIN
     END IF;
     IF EXISTS (SELECT 1 FROM village_object WHERE id = mill) THEN
         SELECT data INTO grid FROM village_terrain WHERE id = 1;
-        IF grid IS NOT NULL THEN
-            FOR i IN 1 .. array_length(tiles, 1) LOOP
-                IF get_byte(grid, tiles[i][1]) <> shallow THEN
-                    RAISE EXCEPTION 'LLM-1258: race tile % is not water', tiles[i][1];
-                END IF;
-            END LOOP;
-        END IF;
+        FOR i IN 1 .. array_length(tiles, 1) LOOP
+            IF get_byte(grid, tiles[i][1]) <> shallow THEN
+                RAISE EXCEPTION 'LLM-1258: race tile % is not water', tiles[i][1];
+            END IF;
+        END LOOP;
     END IF;
 END $$;
 

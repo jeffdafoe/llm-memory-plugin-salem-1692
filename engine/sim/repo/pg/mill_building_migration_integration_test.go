@@ -1,6 +1,7 @@
 package pg
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"os"
@@ -82,12 +83,11 @@ func TestMillBuildingMigration_Integration(t *testing.T) {
 		}
 		return b
 	}
+	// Where the torch is; (0, 0) while the database has none.
 	torchAt := func() [2]float64 {
 		t.Helper()
 		var p [2]float64
-		if err := f.Pool.QueryRow(ctx, `SELECT x, y FROM village_object WHERE id = $1`, torch).Scan(&p[0], &p[1]); err != nil {
-			t.Fatalf("read the torch: %v", err)
-		}
+		_ = f.Pool.QueryRow(ctx, `SELECT x, y FROM village_object WHERE id = $1`, torch).Scan(&p[0], &p[1])
 		return p
 	}
 	// Where the Mill stands, in which art, where its visitors wait (-99 for
@@ -120,11 +120,22 @@ func TestMillBuildingMigration_Integration(t *testing.T) {
 	refused := func(sql, name, want string) {
 		t.Helper()
 		before, assets := read1(), count(`SELECT count(*) FROM asset WHERE id = $1`, millArt)
+		torchBefore := torchAt()
+		var gridBefore []byte
+		_ = f.Pool.QueryRow(ctx, `SELECT data FROM village_terrain WHERE id = 1`).Scan(&gridBefore)
 		if _, err := f.Pool.Exec(ctx, sql); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: err = %v, want the refusal %q", name, err, want)
 		}
 		if after := read1(); after != before {
 			t.Errorf("%s: the refused run changed the Mill from %+v to %+v", name, before, after)
+		}
+		if after := torchAt(); after != torchBefore {
+			t.Errorf("%s: the refused run moved the torch from %v to %v", name, torchBefore, after)
+		}
+		var gridAfter []byte
+		_ = f.Pool.QueryRow(ctx, `SELECT data FROM village_terrain WHERE id = 1`).Scan(&gridAfter)
+		if !bytes.Equal(gridAfter, gridBefore) {
+			t.Errorf("%s: the refused run changed the terrain", name)
 		}
 		if n := count(`SELECT count(*) FROM asset WHERE id = $1`, millArt); n != assets {
 			t.Errorf("%s: the refused run changed the Mill asset rows (%d -> %d)", name, assets, n)
@@ -175,8 +186,21 @@ func TestMillBuildingMigration_Integration(t *testing.T) {
 	// A race tile somebody has made something else since the art was
 	// measured: the up refuses rather than flood it.
 	exec(`UPDATE village_terrain SET data = set_byte(data, 8548, 4)`)
-	refused(up, "up with a race tile cobbled", "neither the ground it was")
+	refused(up, "up with a race tile cobbled", "not the ground it was")
+	// Already water at the first conversion: refused too, or the down would
+	// "restore" ground the up never changed.
+	exec(`UPDATE village_terrain SET data = set_byte(data, 8548, 5)`)
+	refused(up, "first up with a race tile already water", "not the ground it was")
 	exec(`UPDATE village_terrain SET data = set_byte(data, 8548, 2)`)
+	// A grid of the same length but other dimensions: its row stride is not
+	// the one the tile indexes are into.
+	exec(`UPDATE village_terrain SET width = 180, height = 200`)
+	refused(up, "up over a 180 x 200 grid", "not 200 x 180")
+	exec(`UPDATE village_terrain SET width = 200, height = 180`)
+	// No grid at all: the race cannot be dug, so nothing moves.
+	exec(`DELETE FROM village_terrain`)
+	refused(up, "up with no terrain grid", "no terrain grid")
+	exec(`INSERT INTO village_terrain (id, width, height, data) VALUES (1, 200, 180, $1)`, grid)
 	// The torch moved since: the up refuses.
 	exec(`UPDATE village_object SET y = y + 32 WHERE id = $1`, torch)
 	refused(up, "up with the torch moved", "neither where it stood nor where this put it")
@@ -206,8 +230,12 @@ func TestMillBuildingMigration_Integration(t *testing.T) {
 				t.Errorf("pass %d: race tile %d is terrain %d, want shallow water", pass, r[0], g[r[0]])
 			}
 		}
-		if g[0] != 2 || g[8349] != 2 {
-			t.Errorf("pass %d: the up changed terrain off the race", pass)
+		dug := append([]byte(nil), grid...)
+		for _, r := range race {
+			dug[r[0]] = 5
+		}
+		if !bytes.Equal(g, dug) {
+			t.Errorf("pass %d: the terrain is not the seed with exactly the race's tiles watered", pass)
 		}
 	}
 	// The Yellow Tower stays in the catalog.
@@ -233,6 +261,9 @@ func TestMillBuildingMigration_Integration(t *testing.T) {
 	// one state, with its old pin; the torch back where it stood; the race's
 	// tiles back to their ground, but one edited since (no longer water)
 	// left as it is.
+	exec(`UPDATE village_terrain SET width = 180, height = 200`)
+	refused(down, "down over a 180 x 200 grid", "not the 200 x 180")
+	exec(`UPDATE village_terrain SET width = 200, height = 180`)
 	exec(`UPDATE village_object SET current_state = 'lit' WHERE id = $1`, mill)
 	exec(`UPDATE village_terrain SET data = set_byte(data, 10149, 1)`)
 	run(down, "down")
@@ -242,12 +273,10 @@ func TestMillBuildingMigration_Integration(t *testing.T) {
 	if got := torchAt(); got != [2]float64{torchX, torchY} {
 		t.Errorf("down: the torch at %v, want where it stood", got)
 	}
-	g := terrain()
-	if g[8348] != 3 || g[8548] != 2 {
-		t.Errorf("down: race tiles are %d and %d, want the ground they were (3, 2)", g[8348], g[8548])
-	}
-	if g[10149] != 1 {
-		t.Errorf("down: the tile edited since is %d, want it left as edited (1)", g[10149])
+	restored := append([]byte(nil), grid...)
+	restored[10149] = 1
+	if !bytes.Equal(terrain(), restored) {
+		t.Errorf("down: the terrain is not the seed back again with only the tile edited since left as edited")
 	}
 	if n := count(`SELECT count(*) FROM asset WHERE id = $1`, millArt); n != 0 {
 		t.Errorf("down left the Mill asset")

@@ -5,7 +5,8 @@
 -- rather than leave that placement without art. So does a Mill moved or
 -- re-pinned since the up, rather than lose that edit. The torch goes back
 -- only from where the up put it, and a race tile only while it is still the
--- shallow water the up made it: one edited since is left as it is.
+-- shallow water the up made it: one edited since is left as it is. A
+-- terrain grid not 200 x 180 fails it rather than restore the wrong tiles.
 --
 -- ENGINE-OWNED data; deploy.sh runs stop -> migrate -> start.
 
@@ -56,6 +57,8 @@ DECLARE
         [10149, 3]  -- tile (149, 50)
     ];
     grid bytea;
+    gw integer;
+    gh integer;
     i integer;
 BEGIN
     IF EXISTS (SELECT 1 FROM village_object WHERE asset_id = mill_art AND id <> mill) THEN
@@ -75,8 +78,11 @@ BEGIN
                current_state = 'default'
          WHERE id = mill;
         UPDATE village_object SET x = 2839.93994140625, y = -2036.3212890625 WHERE id = torch AND x = 2928 AND y = -2000;
-        SELECT data INTO grid FROM village_terrain WHERE id = 1 FOR UPDATE;
-        IF grid IS NOT NULL AND length(grid) = 200 * 180 THEN
+        SELECT width, height, data INTO gw, gh, grid FROM village_terrain WHERE id = 1 FOR UPDATE;
+        IF grid IS NOT NULL THEN
+            IF (gw, gh, length(grid)) IS DISTINCT FROM (200, 180, 200 * 180) THEN
+                RAISE EXCEPTION 'LLM-1258 down: the terrain grid is % x % (% bytes), not the 200 x 180 the race was dug in', gw, gh, length(grid);
+            END IF;
             FOR i IN 1 .. array_length(tiles, 1) LOOP
                 IF get_byte(grid, tiles[i][1]) = shallow THEN
                     grid := set_byte(grid, tiles[i][1], tiles[i][2]);
