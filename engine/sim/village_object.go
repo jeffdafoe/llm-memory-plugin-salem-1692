@@ -743,12 +743,18 @@ func MoveVillageObject(id VillageObjectID, x, y float64) Command {
 				return nil, ErrVillageObjectNotFound
 			}
 			obj.Pos = WorldPos{X: x, Y: y}
+			now := time.Now().UTC()
 			w.emit(&VillageObjectMoved{
 				ObjectID: id,
 				X:        x,
 				Y:        y,
-				At:       time.Now().UTC(),
+				At:       now,
 			})
+			// A building moved takes its door with it: the people inside go to
+			// the door tile where it now is (LLM-1244). Only this building's.
+			if _, ok := w.Structures[StructureID(id)]; ok {
+				moveInsideActorsToDoors(w, map[StructureID]bool{StructureID(id): true}, true, now)
+			}
 			return MoveObjectResult{ID: id, X: x, Y: y}, nil
 		},
 	}

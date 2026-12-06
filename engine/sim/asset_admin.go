@@ -93,12 +93,19 @@ func SetAssetDoorOffset(id AssetID, x, y *int) Command {
 			}
 			a.DoorOffsetX = copyIntPtr(x)
 			a.DoorOffsetY = copyIntPtr(y)
+			now := time.Now().UTC()
 			w.emit(&AssetDoorOffsetChanged{
 				AssetID: id,
 				X:       copyIntPtr(a.DoorOffsetX),
 				Y:       copyIntPtr(a.DoorOffsetY),
-				At:      time.Now().UTC(),
+				At:      now,
 			})
+			// The people inside a building of this asset go to its new door
+			// tile, or they could not walk out (LLM-1244). Only those
+			// buildings: everyone else's door is where it was.
+			if sids := structuresOfAsset(w, id); len(sids) > 0 {
+				moveInsideActorsToDoors(w, sids, true, now)
+			}
 			return AssetDoorOffsetResult{ID: id, X: copyIntPtr(a.DoorOffsetX), Y: copyIntPtr(a.DoorOffsetY)}, nil
 		},
 	}
