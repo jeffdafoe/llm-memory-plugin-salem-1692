@@ -11,6 +11,10 @@ extends SceneTree
 ##     both looks;
 ##   - the door tile is the asset's door offset from the anchor tile, and a walk
 ##     that ends there opens the door, in the lit look at night;
+##   - driven through the engine frames and world._process (npc_walking, the
+##     walk tick, npc_arrived, the inside change), a villager walking up from
+##     the south opens it as they come, it stays open as they go in and shuts;
+##     coming out and walking off south opens it and it shuts behind them;
 ##   - the flue the client puffs from is the dark mouth of the chimney painted
 ##     on the sheet (tools/structure-art/inn.py), and a burning hearth smokes
 ##     from it.
@@ -22,6 +26,7 @@ extends SceneTree
 const TESTS := [
     "_test_box_lines_up_with_the_picture",
     "_test_walk_in_opens_it",
+    "_test_walk_in_and_out_through_the_handlers",
     "_test_smoke_leaves_the_chimney",
 ]
 
@@ -173,4 +178,95 @@ func _test_smoke_leaves_the_chimney() -> void:
     if smoke != null:
         _check("from the Inn's flue", smoke.flue, flue)
     _free(parts[0])
+    _done()
+
+
+const STEP := 1.0 / 30.0
+## The door tile, as tile coordinates (unpadded): the anchor's tile (71, 18)
+## plus the door offset.
+const DOOR_T := Vector2i(70, 19)
+
+
+func _padded(tile: Vector2i) -> Dictionary:
+    var api: Node = root.get_node("VillageApi")
+    return {"x": api.pad_x + tile.x, "y": api.pad_y + tile.y}
+
+
+## A villager the way the walk code expects one: a sprite to animate.
+func _villager(world, at: Vector2) -> Node2D:
+    var v := Node2D.new()
+    v.position = at
+    v.set_meta("facing", "north")
+    v.set_meta("inside", false)
+    v.set_meta("inside_structure_id", "")
+    var sprite := AnimatedSprite2D.new()
+    sprite.name = "CharacterSprite"
+    sprite.sprite_frames = SpriteFrames.new()
+    v.add_child(sprite)
+    world.objects_node.add_child(v)
+    world.placed_npcs["v"] = v
+    return v
+
+
+func _shown(inn: Node2D) -> bool:
+    var h: Node2D = inn.get_node_or_null(Doors.ART_NODE)
+    return h != null and h.visible
+
+
+## Let `seconds` pass through world._process; whether the door was shown on
+## any tick, on every tick, and on the last.
+func _pass(world, inn: Node2D, seconds: float) -> Dictionary:
+    var ever := false
+    var always := true
+    for _i in range(int(round(seconds / STEP))):
+        world._walk_clock_override_s += STEP
+        world._process(STEP)
+        ever = ever or _shown(inn)
+        always = always and _shown(inn)
+    return {"ever": ever, "always": always, "now": _shown(inn)}
+
+
+func _test_walk_in_and_out_through_the_handlers() -> void:
+    var parts := _setup("default")
+    var world = parts[0]
+    var inn: Node2D = parts[1]
+    var events = load("res://scripts/event_client.gd").new()
+    events.world = world
+    world._walk_clock_override_s = 1000.0
+    var api: Node = root.get_node("VillageApi")
+    _check("the door tile is under the door", api.tile_to_world(api.pad_x + DOOR_T.x, api.pad_y + DOOR_T.y), DOOR_TILE_CENTRE)
+    var start := DOOR_T + Vector2i(0, 3)
+    var v := _villager(world, api.tile_to_world(api.pad_x + start.x, api.pad_y + start.y))
+    # In: npc_walking up from the south to the door tile.
+    var path := []
+    for k in range(3, -1, -1):
+        path.append(_padded(DOOR_T + Vector2i(0, k)))
+    events._on_npc_walking({"id": "v", "path": path, "attempt_id": 1})
+    v.get_meta("walking")["started_at_s"] = world._walk_clock_override_s
+    var first := _pass(world, inn, 0.2)
+    _check("walking in, three tiles off: shut", first["ever"], false)
+    var coming := _pass(world, inn, 4.0)
+    _check("walking in: the door opened as they came", coming["ever"], true)
+    _check("walking in: open as they reach it", coming["now"], true)
+    events._on_npc_arrived(_padded(DOOR_T).merged({"id": "v", "structure_id": "inn", "attempt_id": 1}))
+    world.apply_npc_inside_change(_padded(DOOR_T).merged({"id": "v", "inside": true, "inside_structure_id": "inn"}))
+    var handoff := _pass(world, inn, 0.3)
+    _check("going in: open on every tick of the handoff", handoff["always"], true)
+    var after := _pass(world, inn, 3.0)
+    _check("in: shut behind them", after["now"], false)
+    # Out: the engine puts them outside on the door tile, then they walk off south.
+    world.apply_npc_inside_change(_padded(DOOR_T).merged({"id": "v", "inside": false, "inside_structure_id": ""}))
+    var out_path := []
+    for k in range(0, 4):
+        out_path.append(_padded(DOOR_T + Vector2i(0, k)))
+    events._on_npc_walking({"id": "v", "path": out_path, "attempt_id": 2})
+    v.get_meta("walking")["started_at_s"] = world._walk_clock_override_s
+    var leaving := _pass(world, inn, 0.3)
+    _check("coming out: the door opens", leaving["now"], true)
+    var gone := _pass(world, inn, 5.0)
+    _check("out and away: shut", gone["now"], false)
+    world.placed_npcs.erase("v")
+    v.free()
+    events.free()
+    _free(world)
     _done()

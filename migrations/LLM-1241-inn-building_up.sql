@@ -28,7 +28,10 @@
 --     the east windows. Default: day-active. The old asset had no lit state.
 --   * Debris slot: in front of the door's right, for the storm heap.
 -- Nothing else stands where the new building stands (checked against the live
--- village, 2026-12-06), so no prop moves.
+-- village, 2026-12-06), so no prop moves. The placement converts only from
+-- where it stood with its old pin; a rerun finds it on the new art where this
+-- put it and changes nothing; anything else (moved or re-pinned in the editor
+-- since) fails the migration rather than be moved from a place nobody checked.
 --
 -- The Blue House (Medium) asset stays in the catalog, unused. A database
 -- without the Inn placement (a fresh one) gets the asset and nothing else.
@@ -115,9 +118,19 @@ BEGIN
         IF NOT EXISTS (SELECT 1 FROM village_object WHERE id = inn AND current_state IN ('default', 'lit')) THEN
             RAISE EXCEPTION 'LLM-1241: the Inn placement shows a state the new art has not got';
         END IF;
-        UPDATE village_object
-           SET asset_id = inn_art, x = 2288, y = 592, loiter_offset_x = -3, loiter_offset_y = 2
-         WHERE id = inn;
+        IF EXISTS (SELECT 1 FROM village_object WHERE id = inn AND asset_id = old_art) THEN
+            IF NOT EXISTS (SELECT 1 FROM village_object WHERE id = inn
+                            AND abs(x - 2277.73168945312) < 0.01 AND abs(y - 603.4873046875) < 0.01
+                            AND (loiter_offset_x, loiter_offset_y) IS NOT DISTINCT FROM (-2, 1)) THEN
+                RAISE EXCEPTION 'LLM-1241: the Inn is not where it stood, with its pin (-2, 1), when the new art was measured against the village';
+            END IF;
+            UPDATE village_object
+               SET asset_id = inn_art, x = 2288, y = 592, loiter_offset_x = -3, loiter_offset_y = 2
+             WHERE id = inn;
+        ELSIF NOT EXISTS (SELECT 1 FROM village_object WHERE id = inn
+                           AND (x, y, loiter_offset_x, loiter_offset_y) IS NOT DISTINCT FROM (2288::double precision, 592::double precision, -3, 2)) THEN
+            RAISE EXCEPTION 'LLM-1241: the Inn stands in the new art but not where this put it';
+        END IF;
     END IF;
 
     -- Checks.

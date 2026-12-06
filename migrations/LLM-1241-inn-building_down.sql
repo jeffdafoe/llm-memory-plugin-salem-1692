@@ -1,7 +1,8 @@
 -- LLM-1241 down: the Inn back in the Blue House (Medium), where it stood, with
 -- its old visitors' pin. The Inn asset goes; if anything other than the Inn
 -- placement stands in it (placed in the editor since), this fails rather than
--- leave that placement without art.
+-- leave that placement without art. So does an Inn moved or re-pinned since
+-- the up, rather than lose that edit.
 --
 -- ENGINE-OWNED data; deploy.sh runs stop -> migrate -> start.
 
@@ -21,6 +22,10 @@ BEGIN
     IF EXISTS (SELECT 1 FROM village_object WHERE id = inn AND asset_id = inn_art) THEN
         IF NOT EXISTS (SELECT 1 FROM asset WHERE id = old_art) THEN
             RAISE EXCEPTION 'LLM-1241 down: the Blue House asset is gone; the Inn would have no art';
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM village_object WHERE id = inn
+                        AND (x, y, loiter_offset_x, loiter_offset_y) IS NOT DISTINCT FROM (2288::double precision, 592::double precision, -3, 2)) THEN
+            RAISE EXCEPTION 'LLM-1241 down: the Inn was moved or re-pinned since the up; put it back at (2288, 592) with pin (-3, 2) first';
         END IF;
         -- The old art has only its default state.
         UPDATE village_object
