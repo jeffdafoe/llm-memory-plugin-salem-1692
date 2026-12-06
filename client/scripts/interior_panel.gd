@@ -1087,7 +1087,9 @@ func _draw_people(cast: Dictionary) -> void:
             "keeper": child.has_meta("keeper"),
             "sprite_data": child.get_meta("sprite_data", {}), "hand": child.has_meta("hand"),
             "turn_left": child.get_meta("turn_left") if child.has_meta("turn_left") else null,
-            "do": child.has_meta("do"),
+            "do": child.has_meta("do"), "chore": str(child.get_meta("chore", "")),
+            "home": child.get_meta("home") if child.has_meta("home") else null,
+            "chore_step": child.has_meta("chore_step"),
             "facing": child.get_meta("facing") if child.has_meta("facing") else null,
             "smithing": child.get_meta("smithing") if child.has_meta("smithing") else null,
             "anvil_trip": child.has_meta("anvil_trip"), "walk": int(child.get_meta("walk", 0)),
@@ -1116,6 +1118,7 @@ func _draw_people(cast: Dictionary) -> void:
         holder.set_meta("sprite_data", sprite_data)
         if spot.has("do"):
             holder.set_meta("do", true)
+            holder.set_meta("chore", str(c.get_meta("room_chore", "")))
         if bool(entry.get("keeper", false)):
             holder.set_meta("keeper", true)
         var hand := bool(entry.get("hand", false))
@@ -1143,13 +1146,18 @@ func _draw_people(cast: Dictionary) -> void:
                 room_route = InteriorRooms.route(room, c.get_meta("room_path"))
                 if not room_route.is_empty():
                     room_route[-1] = home     # at work, not where the square's own spot is
+            # One stepped along at the same work (LLM-1242), or stepping when
+            # redrawn, keeps their place at it.
+            elif spot.has("do") and str(was[id]["chore"]) == str(c.get_meta("room_chore", "")) \
+                    and was[id]["home"] is Vector2 and (was[id]["home"] as Vector2) == home \
+                    and str(_handoff_now.get("keeper", "")) != id \
+                    and _within_reach(spot, (was[id]["position"] as Vector2) - home) \
+                    and (bool(was[id]["chore_step"]) or not (was[id]["route_left"] is Array) or was[id]["route_left"].is_empty()):
+                keep_place = true
             elif was[id]["route_left"] is Array and not was[id]["route_left"].is_empty() \
                     and (was[id]["route_left"].back() as Vector2).distance_to(home) <= STEP_OVER:
                 room_route = was[id]["route_left"]
                 room_route[-1] = home
-            # One stepped along at their work (LLM-1242) keeps their place at it.
-            elif spot.has("do") and bool(was[id]["do"]) and str(_handoff_now.get("keeper", "")) != id                     and (was[id]["position"] as Vector2).distance_to(home) <= CHORE_ROAM_ALONG + 0.5:
-                keep_place = true
             elif (spot.has("do") or bool(was[id]["do"])) and str(_handoff_now.get("keeper", "")) != id                     and (was[id]["position"] as Vector2).distance_to(home) > 0.5                     and (was[id]["position"] as Vector2).distance_to(home) <= STEP_OVER:
                 room_route = [home]
         # A room's keeper on a handoff (out on the floor with a meal, LLM-769)
@@ -2070,8 +2078,13 @@ func _chores(delta: float) -> void:
         if spr == null or spr.sprite_frames == null or not spot.has("do"):
             _chore_beat.erase(id)
             continue
+        # A line stops a step along the work where they are; any other walk
+        # goes on.
+        if holder.has_meta("chore_step") and (_talk_hold.has(id) or _speaking(holder)):
+            _stop_chore_step(holder)
         # A walk, a sale, mending and a meal have motions of their own.
-        if holder.has_meta("walking") or holder.has_meta("entering") or holder.has_meta("leaving")                 or holder.has_meta("mend") or holder.has_meta("eating") or str(_handoff_now.get("keeper", "")) == id:
+        if holder.has_meta("walking") or holder.has_meta("entering") or holder.has_meta("leaving") \
+                or holder.has_meta("mend") or holder.has_meta("eating") or str(_handoff_now.get("keeper", "")) == id:
             _chore_beat.erase(id)
             continue
         var anim := "%s_%s" % [spot["facing"], spot["do"]]
@@ -2123,17 +2136,29 @@ func _speaking(holder: Node2D) -> bool:
     return bubble != null and not bubble.is_queued_for_deletion()
 
 
-## A wiper steps along the counter (facing it) or the table's end (side on), a
-## sweeper about the floor, to a new place near the chore's spot (LLM-1242):
-## at least CHORE_STEP_MIN px from where they stand, and no nearer anyone else
-## than CHORE_CLEAR (or than they are now). Whether they set off; stirring
-## stays at the pot.
+## How far either way of its spot the work `spot` moves its worker
+## (LLM-1242): a wiper along the counter (facing it) or the table's end (side
+## on), a sweeper about the floor. Zero for work done in one place (stirring).
+func _chore_reach(spot: Dictionary) -> Vector2:
+    if str(spot.get("do", "")) == "wipe":
+        return Vector2(CHORE_ROAM_ALONG, 0.0) if str(spot.get("facing", "south")) == "south" else Vector2(0.0, CHORE_ROAM_SIDE)
+    if str(spot.get("do", "")) == "sweep":
+        return CHORE_ROAM_SWEEP
+    return Vector2.ZERO
+
+
+## Whether `offset` from the work's spot is within its reach.
+func _within_reach(spot: Dictionary, offset: Vector2) -> bool:
+    var reach := _chore_reach(spot) + Vector2(0.5, 0.5)
+    return absf(offset.x) <= reach.x and absf(offset.y) <= reach.y
+
+
+## After a pause, a step to a new place within the work's reach (LLM-1242): at
+## least CHORE_STEP_MIN px from where they stand, no nearer anyone else than
+## CHORE_CLEAR (or than they are now), and over floor they may stand on all the
+## way (_clear_way). Whether they set off; up to 6 tries, else they stay.
 func _chore_step(holder: Node2D, spot: Dictionary) -> bool:
-    var reach := Vector2.ZERO
-    if str(spot["do"]) == "wipe":
-        reach = Vector2(CHORE_ROAM_ALONG, 0.0) if str(spot["facing"]) == "south" else Vector2(0.0, CHORE_ROAM_SIDE)
-    elif str(spot["do"]) == "sweep":
-        reach = CHORE_ROAM_SWEEP
+    var reach := _chore_reach(spot)
     if reach == Vector2.ZERO:
         return false
     var home: Vector2 = holder.get_meta("home", holder.position)
@@ -2141,12 +2166,39 @@ func _chore_step(holder: Node2D, spot: Dictionary) -> bool:
     for _try in 6:
         var to := (home + Vector2(_chore_rng.randf_range(-reach.x, reach.x), _chore_rng.randf_range(-reach.y, reach.y))).round()
         to = to.clamp(Vector2(4.0, 8.0), size - Vector2(4.0, 2.0))
-        if to.distance_to(holder.position) < CHORE_STEP_MIN or _crowded(holder, to):
+        if to.distance_to(holder.position) < CHORE_STEP_MIN or _crowded(holder, to) or not _clear_way(holder, home, to):
             continue
+        holder.set_meta("chore_step", true)
         # Straight there, not round by the keeper's way (_route).
-        _walk_along(holder, [to], str(spot["facing"]), "stand")
+        holder.set_meta("via", [])
+        _walk(holder, to, WALK_SPEED, str(spot["facing"]), "stand", func(): holder.remove_meta("chore_step"))
         return true
     return false
+
+
+## Whether every square on the straight way from `holder` to `to` is floor they
+## may stand on — the keeper's squares too for the keeper — or the work's own
+## square (a chore's spot may sit at the edge of the counter).
+func _clear_way(holder: Node2D, home: Vector2, to: Vector2) -> bool:
+    var own := InteriorRooms.square_under(home)
+    var keeper := holder.has_meta("keeper")
+    var from := holder.position
+    var n := maxi(1, ceili(from.distance_to(to) / 4.0))
+    for i in range(n + 1):
+        var square := InteriorRooms.square_under(from.lerp(to, float(i) / float(n)))
+        if square == own:
+            continue
+        if not (InteriorRooms.keeper_walkable(room, square) if keeper else InteriorRooms.walkable(room, square)):
+            return false
+    return true
+
+
+## A step along the work cut short: they stand where they got to.
+func _stop_chore_step(holder: Node2D) -> void:
+    if holder.has_meta("walking"):
+        (holder.get_meta("walking") as Tween).kill()
+    for key in ["walking", "route_left", "via", "chore_step"]:
+        holder.remove_meta(key)
 
 
 ## Whether `to` puts `holder` too close to someone else drawn here.

@@ -4130,7 +4130,42 @@ func _test_room_work_rhythm() -> void:
     keeper = _panel._holder("keeper")
     _check("a redraw keeps her place", [keeper.position, keeper.has_meta("walking")], [stepped, false])
 
+    # Her line cuts a step short: she stands where she got to.
+    spr = _panel._sprite_of(keeper)
+    _panel._chores(0.1)
+    _panel._chores(_panel.CHORE_BOUT_MAX)
+    _panel._chores(_panel.CHORE_PAUSE_MAX)
+    _check("steps again", keeper.has_meta("chore_step"), true)
+    (keeper.get_meta("walking") as Tween).custom_step(0.05)
+    var midway := keeper.position
+    _panel._on_npc_spoke("keeper", "", "A moment, sir.", "npc", "", inn, [], 0.0, 0.0, "", "", "", {}, true, [])
+    _panel._chores(0.1)
+    _check("her line stops the step", [keeper.has_meta("walking"), keeper.has_meta("chore_step"), keeper.position, String(spr.animation).ends_with("_idle")],
+        [false, false, midway, true])
+
+    # New work close by in the same square: they go to its spot, not stay put.
+    _world.apply_npc_room_square_change({"id": "hand", "structure_id": inn, "square": [4, 5], "path": [[6, 4], [5, 4], [4, 4], [4, 5]], "chore": "table"})
+    _panel.refresh()
+    _finish_walk(_panel._holder("hand"))
+    _check("at the table", _panel._holder("hand").position, Vector2(69, 95))
+    _world.apply_npc_room_square_change({"id": "hand", "structure_id": inn, "square": [4, 5], "chore": "sweep_floor"})
+    _panel.refresh()
+    var sweeper: Node2D = _panel._holder("hand")
+    _finish_walk(sweeper)
+    var sweep_home := Vector2(int(_panel._spot_of["hand"]["x"]), int(_panel._spot_of["hand"]["y"]))
+    _check("to the sweeping's own place", [sweep_home != Vector2(69, 95), sweeper.position], [true, sweep_home])
+    # A sweeper at the far corner of their patch keeps it over a redraw.
+    sweeper.position = sweep_home + _panel.CHORE_ROAM_SWEEP
+    _person("guest2", sprite, inn)
+    _world.placed_npcs["guest2"].set_meta("room_square", [6, 6])
+    _panel.refresh()
+    _check("the corner kept", _panel._holder("hand").position, sweep_home + _panel.CHORE_ROAM_SWEEP)
+
     var hand: Node2D = _panel._holder("hand")
+    _world.apply_npc_room_square_change({"id": "hand", "structure_id": inn, "square": [6, 4], "path": [[4, 5], [4, 4], [5, 4], [6, 4]], "chore": "pot"})
+    _panel.refresh()
+    hand = _panel._holder("hand")
+    _finish_walk(hand)
     _check("stirring stays at the pot", _panel._chore_step(hand, _panel._spot_of["hand"]), false)
     _panel.close()
     _done()
