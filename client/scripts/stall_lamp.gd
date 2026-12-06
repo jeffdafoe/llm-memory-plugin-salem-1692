@@ -10,7 +10,7 @@ extends Node2D
 
 const ART := preload("res://assets/trees/tent-lantern.png")
 ## The shape of the light, from the booth's geometry (tools/structure-art/stall_glow.py).
-const GLOW := preload("res://assets/trees/stall-glow.png")
+const GLOW := preload("res://assets/structures/stall-glow.png")
 
 ## World px from the stall's anchor (the frame's (64, 200), tools/structure-art/stalls.py).
 const LANTERN_AT := Vector2(-16.0, -114.0)

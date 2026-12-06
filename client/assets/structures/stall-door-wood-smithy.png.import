@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://boras7mcti71x"
-path="res://.godot/imported/stall-fire-wood-smithy.png-7716f661608c0ca28ddb1b7c9c276bed.ctex"
+uid="uid://c6fdb4dwtaih1"
+path="res://.godot/imported/stall-door-wood-smithy.png-f530fff9a1556569e3a855548c875f55.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/trees/stall-fire-wood-smithy.png"
-dest_files=["res://.godot/imported/stall-fire-wood-smithy.png-7716f661608c0ca28ddb1b7c9c276bed.ctex"]
+source_file="res://assets/structures/stall-door-wood-smithy.png"
+dest_files=["res://.godot/imported/stall-door-wood-smithy.png-f530fff9a1556569e3a855548c875f55.ctex"]
 
 [params]
 

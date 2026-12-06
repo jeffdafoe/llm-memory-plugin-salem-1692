@@ -41,7 +41,7 @@ const WORKSHOP_DOOR_AT := Vector2(-64, -44)
 const WORKSHOP_DOOR_FRAME := Vector2(78, 78)
 const WORKSHOP_DOOR_STEPS := 3
 const DOORS := {
-    TAVERN: {"art": preload("res://assets/trees/tavern-door.png"), "at": TAVERN_DOOR_AT,
+    TAVERN: {"art": preload("res://assets/structures/tavern-door.png"), "at": TAVERN_DOOR_AT,
         "frame": TAVERN_DOOR_FRAME, "steps": TAVERN_DOOR_STEPS},
     INN: {"art": preload("res://assets/structures/inn-door.png"), "at": INN_DOOR_AT,
         "frame": INN_DOOR_FRAME, "steps": INN_DOOR_STEPS},

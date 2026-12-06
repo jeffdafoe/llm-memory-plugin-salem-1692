@@ -5739,7 +5739,7 @@ func _test_packed_room_art() -> void:
     _panel.texture_hook = Callable()
     _panel.fetch_hook = func(path: String) -> void:
         asked.append(path)
-    var packed := "res://assets/trees/outhouse.png"
+    var packed := "res://assets/structures/outhouse.png"
     var tex: Texture2D = _panel._texture(packed)
     _check("a packed sheet loads at once", tex != null and tex.get_width() > 0, true)
     _check("and is cached", _panel._textures.get(packed) == tex, true)

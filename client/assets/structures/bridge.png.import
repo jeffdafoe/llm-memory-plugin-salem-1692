@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://da0wce3ump6q2"
-path="res://.godot/imported/outhouse.png-9b63e23b80efd3087c20c8819c857a8f.ctex"
+uid="uid://d12i3vtn3b5w3"
+path="res://.godot/imported/bridge.png-c7fc584a159b3b47410ee2e0e1a0d48c.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/trees/outhouse.png"
-dest_files=["res://.godot/imported/outhouse.png-9b63e23b80efd3087c20c8819c857a8f.ctex"]
+source_file="res://assets/structures/bridge.png"
+dest_files=["res://.godot/imported/bridge.png-c7fc584a159b3b47410ee2e0e1a0d48c.ctex"]
 
 [params]
 

@@ -184,13 +184,13 @@ const CRATES := {
 # each market stall's open front, closed front, open inside, then closed side
 # wall (160x240 frames), one row for each condition of wear.
 const STALLS := {
-    "res://assets/trees/stall-wood.png": Vector2i(640, 720),
-    "res://assets/trees/stall-tiled.png": Vector2i(640, 720),
-    "res://assets/trees/stall-fancy.png": Vector2i(640, 720),
+    "res://assets/structures/stall-wood.png": Vector2i(640, 720),
+    "res://assets/structures/stall-tiled.png": Vector2i(640, 720),
+    "res://assets/structures/stall-fancy.png": Vector2i(640, 720),
     # A smithy's exterior (LLM-1198).
-    "res://assets/trees/stall-wood-smithy.png": Vector2i(640, 720),
-    "res://assets/trees/stall-tiled-smithy.png": Vector2i(640, 720),
-    "res://assets/trees/stall-fancy-smithy.png": Vector2i(640, 720),
+    "res://assets/structures/stall-wood-smithy.png": Vector2i(640, 720),
+    "res://assets/structures/stall-tiled-smithy.png": Vector2i(640, 720),
+    "res://assets/structures/stall-fancy-smithy.png": Vector2i(640, 720),
 }
 # migrations/LLM-968i-painted-camp_up.sql (tools/landscape-art/camp.py): the tent
 # (closed, open, packed; 128x128), the fire (unlit, burning x4, dying x4,
@@ -208,7 +208,7 @@ const WAGONS := {
     "res://assets/trees/wagons.png": Vector2i(384, 192),
     "res://assets/trees/cart.png": Vector2i(128, 96),
     # migrations/LLM-968k-painted-bridge_up.sql (tools/structure-art/bridge.py).
-    "res://assets/trees/bridge.png": Vector2i(192, 128),
+    "res://assets/structures/bridge.png": Vector2i(192, 128),
     # migrations/LLM-968l-painted-millstone_up.sql (tools/landscape-art/millstone.py).
     "res://assets/trees/millstone.png": Vector2i(64, 64),
     # migrations/LLM-968n-painted-signs_up.sql (tools/landscape-art/signs.py).
@@ -221,7 +221,7 @@ const WAGONS := {
     # worn and storm, two 128x80 frames.
     "res://assets/trees/debris-heap.png": Vector2i(256, 80),
     # migrations/LLM-968p-painted-outhouse_up.sql (tools/structure-art/outhouse.py).
-    "res://assets/trees/outhouse.png": Vector2i(64, 128),
+    "res://assets/structures/outhouse.png": Vector2i(64, 128),
 }
 
 var _failures := 0

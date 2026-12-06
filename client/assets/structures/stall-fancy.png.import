@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://83pugau7xc46"
-path="res://.godot/imported/stall-door-tiled-smithy.png-752ef0a44015341f99370cdfb14430f2.ctex"
+uid="uid://bqje6sqqdgfrx"
+path="res://.godot/imported/stall-fancy.png-101346adddd7bf563716bcce83362215.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/trees/stall-door-tiled-smithy.png"
-dest_files=["res://.godot/imported/stall-door-tiled-smithy.png-752ef0a44015341f99370cdfb14430f2.ctex"]
+source_file="res://assets/structures/stall-fancy.png"
+dest_files=["res://.godot/imported/stall-fancy.png-101346adddd7bf563716bcce83362215.ctex"]
 
 [params]
 

@@ -542,12 +542,12 @@ func get_slots(asset_id: String) -> Array:
 ## Sheets that hold a worn look under each frame: the same frames again, one row
 ## lower for each worse condition (tools/structure-art/stalls.py).
 const WORN_SHEETS := [
-    "res://assets/trees/stall-wood.png",
-    "res://assets/trees/stall-tiled.png",
-    "res://assets/trees/stall-fancy.png",
-    "res://assets/trees/stall-wood-smithy.png",
-    "res://assets/trees/stall-tiled-smithy.png",
-    "res://assets/trees/stall-fancy-smithy.png",
+    "res://assets/structures/stall-wood.png",
+    "res://assets/structures/stall-tiled.png",
+    "res://assets/structures/stall-fancy.png",
+    "res://assets/structures/stall-wood-smithy.png",
+    "res://assets/structures/stall-tiled-smithy.png",
+    "res://assets/structures/stall-fancy-smithy.png",
 ]
 ## The row of each condition the engine reports (sim.BusinessCondition).
 const WORN_ROWS := {"worn": 1, "badly_worn": 2}

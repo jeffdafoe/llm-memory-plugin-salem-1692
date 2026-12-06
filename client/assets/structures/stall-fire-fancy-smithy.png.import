@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dlh3tgdf1c5re"
-path="res://.godot/imported/stall-glow.png-5898ea62c7d8d9addd964698082b471b.ctex"
+uid="uid://b158m63h6usxq"
+path="res://.godot/imported/stall-fire-fancy-smithy.png-bc7ac73fec56b0deec28ae475b264db4.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/trees/stall-glow.png"
-dest_files=["res://.godot/imported/stall-glow.png-5898ea62c7d8d9addd964698082b471b.ctex"]
+source_file="res://assets/structures/stall-fire-fancy-smithy.png"
+dest_files=["res://.godot/imported/stall-fire-fancy-smithy.png-bc7ac73fec56b0deec28ae475b264db4.ctex"]
 
 [params]
 

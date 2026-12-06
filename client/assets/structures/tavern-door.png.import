@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dvjmef2bgnqd7"
-path="res://.godot/imported/tavern.png-845255404338568b36f8e5bc0615696f.ctex"
+uid="uid://cjw3epf0usglx"
+path="res://.godot/imported/tavern-door.png-9021c0f641a75c62e696fff33a1f149d.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/trees/tavern.png"
-dest_files=["res://.godot/imported/tavern.png-845255404338568b36f8e5bc0615696f.ctex"]
+source_file="res://assets/structures/tavern-door.png"
+dest_files=["res://.godot/imported/tavern-door.png-9021c0f641a75c62e696fff33a1f149d.ctex"]
 
 [params]
 

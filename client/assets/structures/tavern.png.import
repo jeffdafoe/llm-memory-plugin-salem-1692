@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dle302wb06nf5"
-path="res://.godot/imported/outhouse-door.png-49b996acbb60cfea026847699a518c19.ctex"
+uid="uid://dvjmef2bgnqd7"
+path="res://.godot/imported/tavern.png-f77a7be4c0d414e54fd804e6017c653f.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/trees/outhouse-door.png"
-dest_files=["res://.godot/imported/outhouse-door.png-49b996acbb60cfea026847699a518c19.ctex"]
+source_file="res://assets/structures/tavern.png"
+dest_files=["res://.godot/imported/tavern.png-f77a7be4c0d414e54fd804e6017c653f.ctex"]
 
 [params]
 

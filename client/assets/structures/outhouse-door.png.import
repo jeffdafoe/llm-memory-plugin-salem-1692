@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://d1cw1b5h3fkhk"
-path="res://.godot/imported/stall-door-fancy.png-e40649c5ae06ecccfc7e8bd6bf1fa001.ctex"
+uid="uid://dle302wb06nf5"
+path="res://.godot/imported/outhouse-door.png-25b0f17227a90cd01a20c9a2fdc35378.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/trees/stall-door-fancy.png"
-dest_files=["res://.godot/imported/stall-door-fancy.png-e40649c5ae06ecccfc7e8bd6bf1fa001.ctex"]
+source_file="res://assets/structures/outhouse-door.png"
+dest_files=["res://.godot/imported/outhouse-door.png-25b0f17227a90cd01a20c9a2fdc35378.ctex"]
 
 [params]
 

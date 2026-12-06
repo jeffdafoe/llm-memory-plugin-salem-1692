@@ -5,7 +5,7 @@ no pack art.
     python tools/structure-art/outhouse.py --out DIR   # elsewhere (prototypes)
     python tools/structure-art/outhouse.py --check     # margins, sizes, a fresh paint
 
-Writes client/assets/trees/outhouse.png, one 64x128 frame (32x64 pack px
+Writes client/assets/structures/outhouse.png, one 64x128 frame (32x64 pack px
 drawn at density 2, shown at render_scale 1), and outhouse-door.png, the door
 swinging open (DOOR_STEPS), which client/scripts/outhouse_door.gd draws over it
 while a player goes in or comes out.
@@ -33,7 +33,7 @@ import build as B       # noqa: E402  (the kit is on the path above)
 import plants as P
 import fences as F
 
-OUT_DIR = B.OUT_DIR
+OUT_DIR = os.path.join(B.ROOT, "client", "assets", "structures")
 DENSITY = 2
 
 # Grey, long-weathered boards, colder than the fences'.
@@ -382,7 +382,9 @@ def migration_states(path=MIGRATION):
 
 def migration_problems(path=MIGRATION):
     """The migration must point the state at the sheet's one frame, still
-    (frame_count 1, frame_rate 0), and write no other state."""
+    (frame_count 1, frame_rate 0), and write no other state. The sheet is
+    where that migration put it, under trees/; LLM-1257 moves it to
+    structures/."""
     rows, out = migration_states(path)
     want = {(asset_id, state): ("res://assets/trees/%s.png" % name, 0, 0) + FRAMES[name] + (1, 0.0)
             for name, (asset_id, state, _) in LAYOUT.items()}
@@ -421,7 +423,7 @@ def check(out_dir):
 
 def main():
     parser = argparse.ArgumentParser(description="Paint salem's outhouse.")
-    parser.add_argument("--out", default=OUT_DIR, help="where the sheet goes (default client/assets/trees)")
+    parser.add_argument("--out", default=OUT_DIR, help="where the sheet goes (default client/assets/structures)")
     parser.add_argument("--check", action="store_true", help="check the sheet instead of painting it")
     args = parser.parse_args()
     if args.check:

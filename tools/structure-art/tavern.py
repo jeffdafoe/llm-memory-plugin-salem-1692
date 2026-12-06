@@ -5,7 +5,7 @@ pack art.
     python tools/structure-art/tavern.py --out DIR   # elsewhere (prototypes)
     python tools/structure-art/tavern.py --check     # a fresh paint, margins, the anchor, the migration's rects
 
-Writes client/assets/trees/tavern.png: two 352x400 frames (176x200 pack px
+Writes client/assets/structures/tavern.png: two 352x400 frames (176x200 pack px
 drawn at density 2, shown at render_scale 1), the day look and the lit look
 (firelit windows, the lantern by the door and the warm light they throw on
 the sills and the step).
@@ -48,7 +48,7 @@ import build as B       # noqa: E402  (the kit is on the path above)
 import plants as P
 import fences as F
 
-OUT_DIR = B.OUT_DIR
+OUT_DIR = os.path.join(B.ROOT, "client", "assets", "structures")
 DENSITY = 2
 FW, FH = 176, 200
 
@@ -1064,6 +1064,7 @@ def check(out_dir):
     if abs(ax * DENSITY - ANCHOR_PX[0]) > 1 or abs(ay * DENSITY - ANCHOR_PX[1]) > 1:
         print("tavern: ANCHOR_PX %s is not the ground plan's middle (%.1f, %.1f)" % (ANCHOR_PX, ax * DENSITY, ay * DENSITY))
         ok = False
+    # LLM-1224 wrote the sheet's old place under trees/; LLM-1257 moves it to structures/.
     text = open(MIGRATION, encoding="utf-8").read()
     for i, name in enumerate(FRAMES):
         row = "(tavern_art, '%s', 'res://assets/trees/tavern.png', %d, 0, %d, %d, 1, 0)" % (name, i * fw, fw, fh)
@@ -1107,7 +1108,7 @@ def check(out_dir):
 
 def main():
     parser = argparse.ArgumentParser(description="Paint salem's Tavern.")
-    parser.add_argument("--out", default=OUT_DIR, help="where the sheet goes (default client/assets/trees)")
+    parser.add_argument("--out", default=OUT_DIR, help="where the sheet goes (default client/assets/structures)")
     parser.add_argument("--check", action="store_true", help="check the sheet instead of painting it")
     args = parser.parse_args()
     if args.check:

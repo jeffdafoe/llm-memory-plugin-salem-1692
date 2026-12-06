@@ -1,5 +1,5 @@
 """Paints the light of the lantern in an open market stall (LLM-1211):
-client/assets/trees/stall-glow.png, the texture of one Godot light
+client/assets/structures/stall-glow.png, the texture of one Godot light
 (client/scripts/stall_lamp.gd), white with its strength in alpha.
 
 The light fills the booth's two openings, between the counters and the eaves,
@@ -83,7 +83,7 @@ def paint():
 
 def main():
     parser = argparse.ArgumentParser(description="Paint the light of an open stall's lantern.")
-    parser.add_argument("--out", default=ST.OUT_DIR, help="where the picture goes (default client/assets/trees)")
+    parser.add_argument("--out", default=ST.OUT_DIR, help="where the picture goes (default client/assets/structures)")
     args = parser.parse_args()
     os.makedirs(args.out, exist_ok=True)
     paint().save(os.path.join(args.out, "stall-glow.png"))

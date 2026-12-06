@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b158m63h6usxq"
-path="res://.godot/imported/stall-fire-fancy-smithy.png-af6af66f3bc3baae359ebfe1c68de82b.ctex"
+uid="uid://da0wce3ump6q2"
+path="res://.godot/imported/outhouse.png-92ae35e0a073e2b3c91b9ccef5ef97e1.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/trees/stall-fire-fancy-smithy.png"
-dest_files=["res://.godot/imported/stall-fire-fancy-smithy.png-af6af66f3bc3baae359ebfe1c68de82b.ctex"]
+source_file="res://assets/structures/outhouse.png"
+dest_files=["res://.godot/imported/outhouse.png-92ae35e0a073e2b3c91b9ccef5ef97e1.ctex"]
 
 [params]
 

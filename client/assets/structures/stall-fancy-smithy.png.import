@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://ie777e0aw7tu"
-path="res://.godot/imported/stall-wood.png-7d494a094eb7b3a370395257392a1943.ctex"
+uid="uid://be7g68hqol3va"
+path="res://.godot/imported/stall-fancy-smithy.png-3c84c48c513834488c3bfcb5ed5af5c3.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/trees/stall-wood.png"
-dest_files=["res://.godot/imported/stall-wood.png-7d494a094eb7b3a370395257392a1943.ctex"]
+source_file="res://assets/structures/stall-fancy-smithy.png"
+dest_files=["res://.godot/imported/stall-fancy-smithy.png-3c84c48c513834488c3bfcb5ed5af5c3.ctex"]
 
 [params]
 

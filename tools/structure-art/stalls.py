@@ -5,7 +5,7 @@
     python tools/structure-art/stalls.py --out DIR   # elsewhere (prototypes)
     python tools/structure-art/stalls.py --check     # keeper and door windows, margins, sizes, a fresh paint
 
-Writes client/assets/trees/stall-wood.png, stall-tiled.png and
+Writes client/assets/structures/stall-wood.png, stall-tiled.png and
 stall-fancy.png: rows of four 160x240 frames (80x120 pack px drawn at density
 2, shown at render_scale 1), in LAYERS order, one row for each condition the
 booth's wear puts it in (SOUND, WORN, BAD). The database points at the first
@@ -77,7 +77,7 @@ import build as B       # noqa: E402  (the kit is on the path above)
 import plants as P
 import fences as F
 
-OUT_DIR = B.OUT_DIR
+OUT_DIR = os.path.join(B.ROOT, "client", "assets", "structures")
 
 FW, FH = 80, 120
 # The object's position: the anchor tile's centre, a tile (16 pack px) below
@@ -1148,7 +1148,7 @@ def check(out_dir):
 
 def main():
     parser = argparse.ArgumentParser(description="Paint salem's market stalls.")
-    parser.add_argument("--out", default=OUT_DIR, help="where the sheets go (default client/assets/trees)")
+    parser.add_argument("--out", default=OUT_DIR, help="where the sheets go (default client/assets/structures)")
     parser.add_argument("--check", action="store_true", help="check the sheets instead of painting them")
     args = parser.parse_args()
     if args.check:

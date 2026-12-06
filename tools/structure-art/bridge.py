@@ -4,7 +4,7 @@
     python tools/structure-art/bridge.py --out DIR   # elsewhere (prototypes)
     python tools/structure-art/bridge.py --check     # margins, size, a fresh paint
 
-Writes client/assets/trees/bridge.png (one 192x128 frame), drawn at twice
+Writes client/assets/structures/bridge.png (one 192x128 frame), drawn at twice
 the pack art's size and shown at render_scale 1.
 
 A timber bridge of the kind New England towns built by hand: a deck of
@@ -37,7 +37,7 @@ import build as B       # noqa: E402  (the kit is on the path above)
 import plants as P
 import fences as F
 
-OUT_DIR = B.OUT_DIR
+OUT_DIR = os.path.join(B.ROOT, "client", "assets", "structures")
 DENSITY = 2
 
 WOOD = F.WOOD
@@ -335,7 +335,8 @@ def migration_problems(path=MIGRATION):
     """The migration must write this script's anchor fraction, footprint and
     frame rect: in its asset and state updates, and in the postcondition
     checks after them. Comments are dropped first, so a stale comment can't
-    stand in for the SQL."""
+    stand in for the SQL. The sheet is where that migration put it, under
+    trees/; LLM-1257 moves it to structures/."""
     sql = re.sub(r"--[^\n]*", "", open(path, encoding="utf-8").read())
     sql = " ".join(sql.split())
     fw, fh, _ = FRAMES["bridge"]
@@ -389,7 +390,7 @@ def check(out_dir):
 
 def main():
     parser = argparse.ArgumentParser(description="Paint salem's bridge.")
-    parser.add_argument("--out", default=OUT_DIR, help="where the sheet goes (default client/assets/trees)")
+    parser.add_argument("--out", default=OUT_DIR, help="where the sheet goes (default client/assets/structures)")
     parser.add_argument("--check", action="store_true", help="check the sheet instead of painting it")
     args = parser.parse_args()
     if args.check:

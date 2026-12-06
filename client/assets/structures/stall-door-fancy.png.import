@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://d12i3vtn3b5w3"
-path="res://.godot/imported/bridge.png-c6ca1a101765aef9a606a1c59397a0ae.ctex"
+uid="uid://d1cw1b5h3fkhk"
+path="res://.godot/imported/stall-door-fancy.png-f4e7ee4f19442af4494a54fe7fd44cf0.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/trees/bridge.png"
-dest_files=["res://.godot/imported/bridge.png-c6ca1a101765aef9a606a1c59397a0ae.ctex"]
+source_file="res://assets/structures/stall-door-fancy.png"
+dest_files=["res://.godot/imported/stall-door-fancy.png-f4e7ee4f19442af4494a54fe7fd44cf0.ctex"]
 
 [params]
 

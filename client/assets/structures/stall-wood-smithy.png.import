@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cjw3epf0usglx"
-path="res://.godot/imported/tavern-door.png-8346f0d5b0e820774a59d1262298df67.ctex"
+uid="uid://cftd0fmkb54nd"
+path="res://.godot/imported/stall-wood-smithy.png-bf7411959053370f73ddb3c93a9f2788.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/trees/tavern-door.png"
-dest_files=["res://.godot/imported/tavern-door.png-8346f0d5b0e820774a59d1262298df67.ctex"]
+source_file="res://assets/structures/stall-wood-smithy.png"
+dest_files=["res://.godot/imported/stall-wood-smithy.png-bf7411959053370f73ddb3c93a9f2788.ctex"]
 
 [params]
 

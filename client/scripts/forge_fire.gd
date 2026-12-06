@@ -10,9 +10,9 @@ extends Sprite2D
 ## The frames, by the sheet of the stall they go over: the inside is the same
 ## there in every condition of wear, so one row serves every row of the sheet.
 const ART := {
-    "res://assets/trees/stall-wood-smithy.png": preload("res://assets/trees/stall-fire-wood-smithy.png"),
-    "res://assets/trees/stall-tiled-smithy.png": preload("res://assets/trees/stall-fire-tiled-smithy.png"),
-    "res://assets/trees/stall-fancy-smithy.png": preload("res://assets/trees/stall-fire-fancy-smithy.png"),
+    "res://assets/structures/stall-wood-smithy.png": preload("res://assets/structures/stall-fire-wood-smithy.png"),
+    "res://assets/structures/stall-tiled-smithy.png": preload("res://assets/structures/stall-fire-tiled-smithy.png"),
+    "res://assets/structures/stall-fancy-smithy.png": preload("res://assets/structures/stall-fire-fancy-smithy.png"),
 }
 const FRAMES := 6
 ## Where the frames lie, world px from the stall's anchor (the frame's (64, 200)):
