@@ -114,6 +114,7 @@ func actorParentColumns() []string {
 		"estate_rate_paid_coins", "estate_rate_paid_by", "estate_rate_paid_at",
 		"wright_job_kind", "wright_job_order_id",
 		"room_square_x", "room_square_y", "room_square_room", "room_chore",
+		"room_square_structure_id",
 	}
 }
 
@@ -176,7 +177,7 @@ func oneBareActorRows() *pgxmock.Rows {
 		(*int)(nil), (*time.Time)(nil), // farm_tools_worn — no upkeep loss (LLM-1005)
 		(*int)(nil), (*string)(nil), (*time.Time)(nil), // estate_rate_paid — none (LLM-1016)
 		"", int64(0), // wright_job_kind / wright_job_order_id — no job (LLM-1092)
-		nil, nil, "", "", // room_square_x / room_square_y / room_square_room / room_chore — no square (LLM-1250)
+		nil, nil, "", "", "", // room_square_x / _y / _room / room_chore / room_square_structure_id — no square (LLM-1250)
 	)
 }
 
@@ -352,7 +353,7 @@ func TestActorsRepo_LoadAll_HappyPath(t *testing.T) {
 				func() *int { v := 3; return &v }(), &tsSleep, // farm_tools_worn — 3 shovels worn (LLM-1005)
 				func() *int { v := 38; return &v }(), func() *string { v := "Constable Gideon Marsh"; return &v }(), &tsSleep, // estate_rate_paid (LLM-1016)
 				"", int64(0), // wright_job_kind / wright_job_order_id — no job (LLM-1092)
-				func() *int { v := 11; return &v }(), func() *int { v := 6; return &v }(), "hall", "sweep", // a square in the hall, at a chore (LLM-1250)
+				func() *int { v := 11; return &v }(), func() *int { v := 6; return &v }(), "hall", "sweep", insideStr, // a square in the hall of the building they are in, at a chore (LLM-1250)
 			).
 			AddRow(
 				actB, "Bare", 0, 0,
@@ -374,7 +375,7 @@ func TestActorsRepo_LoadAll_HappyPath(t *testing.T) {
 				(*int)(nil), (*time.Time)(nil), // farm_tools_worn — no upkeep loss (LLM-1005)
 				(*int)(nil), (*string)(nil), (*time.Time)(nil), // estate_rate_paid — none (LLM-1016)
 				"", int64(0), // wright_job_kind / wright_job_order_id — no job (LLM-1092)
-				nil, nil, "", "", // room_square_x / room_square_y / room_square_room / room_chore — no square (LLM-1250)
+				nil, nil, "", "", "", // room_square_x / _y / _room / room_chore / room_square_structure_id — no square (LLM-1250)
 			))
 
 	mock.ExpectQuery(`FROM actor_need\b`).
@@ -693,7 +694,7 @@ func TestActorsRepo_SaveSnapshot_FullActor(t *testing.T) {
 			3, tsSleep, // farm_tools_worn — 3 shovels worn (LLM-1005)
 			38, "Constable Gideon Marsh", tsSleep, // estate_rate_paid (LLM-1016)
 			"", int64(0), // wright_job_kind / wright_job_order_id — no job (LLM-1092)
-			2, 5, "", "wipe_bar", // the keeper at work in the common room (LLM-1250)
+			2, 5, "", "wipe_bar", "00000000-0000-0000-0000-1111aaaaaaaa", // the keeper at work in the common room of the building they are in (LLM-1250)
 		).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 
@@ -796,7 +797,7 @@ func TestActorsRepo_SaveSnapshot_BareActor(t *testing.T) {
 			nil, nil, // farm_tools_worn — no upkeep loss (LLM-1005)
 			nil, nil, nil, // estate_rate_paid — none (LLM-1016)
 			"", int64(0), // wright_job_kind / wright_job_order_id — no job (LLM-1092)
-			nil, nil, "", "", // room_square_x / room_square_y / room_square_room / room_chore — no square (LLM-1250)
+			nil, nil, "", "", "", // room_square_x / _y / _room / room_chore / room_square_structure_id — no square (LLM-1250)
 		).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 	mock.ExpectExec(`DELETE FROM actor .*WHERE snapshot_gen < \$1`).
@@ -947,7 +948,7 @@ func TestActorsRepo_SaveSnapshot_ZeroQtyInventoryDropped(t *testing.T) {
 			nil, nil, // farm_tools_worn — no upkeep loss (LLM-1005)
 			nil, nil, nil, // estate_rate_paid — none (LLM-1016)
 			"", int64(0), // wright_job_kind / wright_job_order_id — no job (LLM-1092)
-			nil, nil, "", "", // room_square_x / room_square_y / room_square_room / room_chore — no square (LLM-1250)
+			nil, nil, "", "", "", // room_square_x / _y / _room / room_chore / room_square_structure_id — no square (LLM-1250)
 		).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 	mock.ExpectExec(`DELETE FROM actor .*WHERE snapshot_gen < \$1`).
@@ -1024,7 +1025,7 @@ func TestActorsRepo_SaveSnapshot_ToolWearUsesLeft(t *testing.T) {
 			nil, nil, // farm_tools_worn — no upkeep loss (LLM-1005)
 			nil, nil, nil, // estate_rate_paid — none (LLM-1016)
 			"", int64(0), // wright_job_kind / wright_job_order_id — no job (LLM-1092)
-			nil, nil, "", "", // room_square_x / room_square_y / room_square_room / room_chore — no square (LLM-1250)
+			nil, nil, "", "", "", // room_square_x / _y / _room / room_chore / room_square_structure_id — no square (LLM-1250)
 		).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 	mock.ExpectExec(`DELETE FROM actor .*WHERE snapshot_gen < \$1`).
@@ -1356,7 +1357,7 @@ func TestActorsRepo_LoadAll_Continuity(t *testing.T) {
 				(*int)(nil), (*time.Time)(nil), // farm_tools_worn — no upkeep loss (LLM-1005)
 				(*int)(nil), (*string)(nil), (*time.Time)(nil), // estate_rate_paid — none (LLM-1016)
 				"", int64(0), // wright_job_kind / wright_job_order_id — no job (LLM-1092)
-				nil, nil, "", "", // room_square_x / room_square_y / room_square_room / room_chore — no square (LLM-1250)
+				nil, nil, "", "", "", // room_square_x / _y / _room / room_chore / room_square_structure_id — no square (LLM-1250)
 			))
 	mock.ExpectQuery(`FROM actor_need\b`).WillReturnRows(emptyNeedRows())
 	mock.ExpectQuery(`FROM actor_inventory\b`).WillReturnRows(emptyInvRows())
@@ -1566,7 +1567,7 @@ func TestActorsRepo_SaveSnapshot_Continuity(t *testing.T) {
 			nil, nil, // farm_tools_worn — no upkeep loss (LLM-1005)
 			nil, nil, nil, // estate_rate_paid — none (LLM-1016)
 			"", int64(0), // wright_job_kind / wright_job_order_id — no job (LLM-1092)
-			nil, nil, "", "", // room_square_x / room_square_y / room_square_room / room_chore — no square (LLM-1250)
+			nil, nil, "", "", "", // room_square_x / _y / _room / room_chore / room_square_structure_id — no square (LLM-1250)
 		).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 	mock.ExpectExec(`DELETE FROM actor .*WHERE snapshot_gen < \$1`).
@@ -1680,7 +1681,7 @@ func TestActorsRepo_SaveSnapshot_EmptySalientFacts(t *testing.T) {
 			nil, nil, // farm_tools_worn — no upkeep loss (LLM-1005)
 			nil, nil, nil, // estate_rate_paid — none (LLM-1016)
 			"", int64(0), // wright_job_kind / wright_job_order_id — no job (LLM-1092)
-			nil, nil, "", "", // room_square_x / room_square_y / room_square_room / room_chore — no square (LLM-1250)
+			nil, nil, "", "", "", // room_square_x / _y / _room / room_chore / room_square_structure_id — no square (LLM-1250)
 		).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 	mock.ExpectExec(`DELETE FROM actor .*WHERE snapshot_gen < \$1`).
@@ -1866,7 +1867,7 @@ func TestActorsRepo_SaveSnapshot_AcquaintanceMultibyteWithinLimit(t *testing.T) 
 			nil, nil, // farm_tools_worn — no upkeep loss (LLM-1005)
 			nil, nil, nil, // estate_rate_paid — none (LLM-1016)
 			"", int64(0), // wright_job_kind / wright_job_order_id — no job (LLM-1092)
-			nil, nil, "", "", // room_square_x / room_square_y / room_square_room / room_chore — no square (LLM-1250)
+			nil, nil, "", "", "", // room_square_x / _y / _room / room_chore / room_square_structure_id — no square (LLM-1250)
 		).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 	mock.ExpectExec(`DELETE FROM actor .*WHERE snapshot_gen < \$1`).
@@ -2141,7 +2142,7 @@ func TestActorsRepo_SaveSnapshot_Slice3(t *testing.T) {
 			nil, nil, // farm_tools_worn — no upkeep loss (LLM-1005)
 			nil, nil, nil, // estate_rate_paid — none (LLM-1016)
 			"", int64(0), // wright_job_kind / wright_job_order_id — no job (LLM-1092)
-			nil, nil, "", "", // room_square_x / room_square_y / room_square_room / room_chore — no square (LLM-1250)
+			nil, nil, "", "", "", // room_square_x / _y / _room / room_chore / room_square_structure_id — no square (LLM-1250)
 		).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 	mock.ExpectExec(`DELETE FROM actor .*WHERE snapshot_gen < \$1`).

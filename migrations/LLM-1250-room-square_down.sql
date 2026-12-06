@@ -8,6 +8,7 @@ BEGIN;
 ALTER TABLE actor DROP CONSTRAINT IF EXISTS actor_room_square_pair;
 ALTER TABLE actor DROP COLUMN IF EXISTS room_square_x;
 ALTER TABLE actor DROP COLUMN IF EXISTS room_square_y;
+ALTER TABLE actor DROP COLUMN IF EXISTS room_square_structure_id;
 ALTER TABLE actor DROP COLUMN IF EXISTS room_square_room;
 ALTER TABLE actor DROP COLUMN IF EXISTS room_chore;
 

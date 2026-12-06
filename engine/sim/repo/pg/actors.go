@@ -136,7 +136,8 @@ SELECT
     room_square_x,
     room_square_y,
     room_square_room,
-    room_chore
+    room_chore,
+    room_square_structure_id
   FROM actor`
 
 // loadAllNeedsSQLA selects every actor_need row. Joined to actors in
@@ -188,7 +189,8 @@ INSERT INTO actor (
     farm_tools_worn_qty, farm_tools_worn_at,
     estate_rate_paid_coins, estate_rate_paid_by, estate_rate_paid_at,
     wright_job_kind, wright_job_order_id,
-    room_square_x, room_square_y, room_square_room, room_chore
+    room_square_x, room_square_y, room_square_room, room_chore,
+    room_square_structure_id
 ) VALUES (
     $1, $2, $3, $4,
     $5, $6, $7,
@@ -208,7 +210,8 @@ INSERT INTO actor (
     $40, $41,
     $42, $43, $44,
     $45, $46,
-    $47, $48, $49, $50
+    $47, $48, $49, $50,
+    $51
 )
 ON CONFLICT (id) DO UPDATE SET
     display_name           = EXCLUDED.display_name,
@@ -259,7 +262,8 @@ ON CONFLICT (id) DO UPDATE SET
     room_square_x          = EXCLUDED.room_square_x,
     room_square_y          = EXCLUDED.room_square_y,
     room_square_room       = EXCLUDED.room_square_room,
-    room_chore             = EXCLUDED.room_chore`
+    room_chore             = EXCLUDED.room_chore,
+    room_square_structure_id = EXCLUDED.room_square_structure_id`
 
 // upsertNeedSQLA writes one actor_need row. PK is (actor_id, key)
 // per the table definition — UPSERT inserts new (actor, need)
@@ -622,6 +626,7 @@ func (r *ActorsRepo) LoadAll(ctx context.Context) (map[sim.ActorID]*sim.Actor, e
 			roomSquareY          *int
 			roomSquareRoom       string
 			roomChore            string
+			roomSquareStructure  string
 		)
 		if err := rows.Scan(
 			&id, &displayName, &currentX, &currentY,
@@ -645,6 +650,7 @@ func (r *ActorsRepo) LoadAll(ctx context.Context) (map[sim.ActorID]*sim.Actor, e
 			&estateRatePaidCoins, &estateRatePaidBy, &estateRatePaidAt,
 			&wrightJobKind, &wrightJobOrderID,
 			&roomSquareX, &roomSquareY, &roomSquareRoom, &roomChore,
+			&roomSquareStructure,
 		); err != nil {
 			return nil, fmt.Errorf("pg actors LoadAll scan: %w", err)
 		}
@@ -683,6 +689,15 @@ func (r *ActorsRepo) LoadAll(ctx context.Context) (map[sim.ActorID]*sim.Actor, e
 			// best-effort recovery state, not substrate. Log and drop it.
 			log.Printf("pg actors LoadAll: actor %s: dropping malformed move_destination: %v", id, err)
 			resumeDest = nil
+		}
+
+		// A square of another building than the one they are in now (the row
+		// edited while the engine was down) is not theirs (LLM-1250): every
+		// common room's name is "", so boot's room check alone would take it.
+		roomSquare := roomSquareFromSQL(roomSquareX, roomSquareY)
+		if roomSquare != nil && roomSquareStructure != deref(insideStructureID) {
+			log.Printf("pg actors LoadAll: actor %s: dropping room square of %q, now inside %q", id, roomSquareStructure, deref(insideStructureID))
+			roomSquare, roomSquareRoom, roomChore = nil, "", ""
 		}
 
 		var roomID sim.RoomID
@@ -745,7 +760,7 @@ func (r *ActorsRepo) LoadAll(ctx context.Context) (map[sim.ActorID]*sim.Actor, e
 			KnownPlaces:          make(map[sim.PlaceRef]*sim.KnownPlace),
 			// The square they held in the room (LLM-1250). Boot checks it against
 			// the room's plan before keeping it (placeRoomSquaresOnLoad).
-			RoomSquare:     roomSquareFromSQL(roomSquareX, roomSquareY),
+			RoomSquare:     roomSquare,
 			RoomSquareRoom: roomSquareRoom,
 			RoomChore:      roomChore,
 		}
@@ -1832,6 +1847,7 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 			roomSquareYArg(a.RoomSquare),                 // $48 room_square_y (LLM-1250)
 			a.RoomSquareRoom,                             // $49 room_square_room (LLM-1250)
 			a.RoomChore,                                  // $50 room_chore (LLM-1250)
+			roomSquareStructureArg(a),                    // $51 room_square_structure_id (LLM-1250)
 		); err != nil {
 			return fmt.Errorf("pg actors SaveSnapshot: upsert actor id=%s: %w", a.ID, err)
 		}
@@ -2213,6 +2229,15 @@ func roomSquareYArg(sq *roomlayout.Square) any {
 		return nil
 	}
 	return sq.Y
+}
+
+// roomSquareStructureArg names the building the room square is of: the one
+// the actor is in (a square is always of it), "" when they hold none.
+func roomSquareStructureArg(a *sim.Actor) string {
+	if a.RoomSquare == nil {
+		return ""
+	}
+	return string(a.InsideStructureID)
 }
 
 func nilOnEmpty(s string) any {

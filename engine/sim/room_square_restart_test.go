@@ -69,6 +69,23 @@ func TestPlaceRoomSquaresOnLoadKeepsSavedSquares(t *testing.T) {
 	}
 }
 
+// The keeper's way in is open floor only for the keeper: saved there, the
+// keeper keeps it (a guest's test, Walkable, would refuse it), and would
+// otherwise go to their place.
+func TestPlaceRoomSquaresOnLoadKeepsKeeperOnTheirWayIn(t *testing.T) {
+	plan := roomlayout.For(string(squareTavern))
+	way := plan.KeeperDoor.Square
+	keeper := savedAt(inTavern("zz-john", KindNPCStateful), way.X, way.Y, "", "")
+	keeper.WorkStructureID = squareTavern
+	guest := savedAt(inTavern("aa-silas", KindNPCStateful), way.X, way.Y, "", "")
+	loadWorldWith(keeper, guest)
+
+	wantSquare(t, "keeper", keeper, way.X, way.Y)
+	if guest.RoomSquare == nil || *guest.RoomSquare == way {
+		t.Errorf("guest saved on the keeper's way in now at %v, want a square of their own", guest.RoomSquare)
+	}
+}
+
 // A saved square that is no longer theirs to hold is dropped for a fresh one:
 // a wall, the keeper's place for a guest, a square of another room, a chore no
 // longer in the plan, and a sleeper's square that is not a bed.

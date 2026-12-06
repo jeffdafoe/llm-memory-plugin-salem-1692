@@ -302,7 +302,9 @@ func (w *World) placeRoomSquaresOnLoad() {
 // holds. A chore must still be in the plan at that square: one gone from the
 // plan would leave them standing at work no sweep ends. A plan changed by a
 // release, or a room changed while the engine was down, so gets a fresh
-// square instead of a wrong one.
+// square instead of a wrong one. A square of another building is dropped
+// before this, by the loader (repo/pg actors.go), since every common room's
+// name is "".
 func savedRoomSquareHolds(w *World, a *Actor, sq roomlayout.Square, room, chore string) bool {
 	if room != actorPlanRoom(w, a) {
 		return false
