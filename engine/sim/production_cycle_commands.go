@@ -200,6 +200,7 @@ func StartProductionCycle(id ActorID, itemName, say string, hasNewNews bool) Com
 				Item:             kind,
 				BatchQty:         batchQty,
 				RemainingSeconds: duration,
+				TotalSeconds:     duration,
 				LastProgressAt:   now,
 			}
 			w.emit(&ProductionCycleStarted{

@@ -41,6 +41,14 @@ type pcStallResponse struct {
 	// (sim.StallMaking, LLM-1248): the smithy window works the forge only
 	// while it is non-empty. Never null on the wire.
 	Making []string `json:"making"`
+	// MakingProgress is how far along each of Making's batches is, 0..1
+	// (sim.StallMakingProgress, LLM-1256): the smithy window's piece takes
+	// its shape by it. Never null on the wire.
+	MakingProgress map[string]float64 `json:"making_progress"`
+	// LastMade is when the latest batch of each good landed here, unix
+	// milliseconds (sim.StallLastMade, LLM-1256): the smithy window quenches
+	// its piece when this moves on. Never null on the wire.
+	LastMade map[string]int64 `json:"last_made"`
 }
 
 // stallStockTier maps a spare count (>= 1) to its shelf tier.
@@ -66,9 +74,16 @@ func (s *Server) handlePCStall(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "structure not found")
 		return
 	}
-	resp := pcStallResponse{StructureID: string(structureID), Wares: []pcStallWareDTO{}, Making: []string{}}
+	resp := pcStallResponse{StructureID: string(structureID), Wares: []pcStallWareDTO{}, Making: []string{},
+		MakingProgress: map[string]float64{}, LastMade: map[string]int64{}}
 	for _, kind := range sim.StallMaking(snap, structureID) {
 		resp.Making = append(resp.Making, string(kind))
+	}
+	for kind, progress := range sim.StallMakingProgress(snap, structureID) {
+		resp.MakingProgress[string(kind)] = progress
+	}
+	for kind, at := range sim.StallLastMade(snap, structureID) {
+		resp.LastMade[string(kind)] = at.UnixMilli()
 	}
 	for _, ware := range sim.StallWares(snap, structureID) {
 		label := string(ware.Kind)

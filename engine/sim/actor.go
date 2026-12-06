@@ -2377,6 +2377,8 @@ type ActorSnapshot struct {
 	ProductionItem             ItemKind
 	ProductionBatchQty         int
 	ProductionRemainingSeconds int64
+	// ProductionTotalSeconds mirrors ProductionActivity.TotalSeconds (LLM-1256).
+	ProductionTotalSeconds int64
 
 	// RecentProduce mirrors the live actor's recent-production ring (LLM-116) so
 	// the forge-choice cue can read "made N this past week" off the snapshot.
