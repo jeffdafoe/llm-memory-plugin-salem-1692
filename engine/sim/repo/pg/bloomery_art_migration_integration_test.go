@@ -122,10 +122,16 @@ func TestBloomeryArtMigration_Integration(t *testing.T) {
 		manifests = append(manifests, m)
 	}
 	ids := []any{manifests[0].AssetID, manifests[1].AssetID, manifests[2].AssetID}
+	bloomery, cottage, pit := ids[0], ids[1], ids[2]
 
 	// Each manifest's sheet on disk is its states' frames side by side, so a
 	// state's rectangle can only point at art that is there.
 	for _, m := range manifests {
+		// The res:// path the catalog gives Godot must name this very file:
+		// res:// is the client folder.
+		if want := "client/" + strings.TrimPrefix(m.Sheet, "res://"); !strings.HasPrefix(m.Sheet, "res://") || m.SheetFile != want {
+			t.Errorf("%s: sheet %q does not name the file %q", m.Name, m.Sheet, m.SheetFile)
+		}
 		fh, err := os.Open(filepath.Join(root, m.SheetFile))
 		if err != nil {
 			t.Fatalf("open %s: %v", m.SheetFile, err)
@@ -197,6 +203,21 @@ func TestBloomeryArtMigration_Integration(t *testing.T) {
 		if n := count(`SELECT count(*) FROM asset_slot WHERE asset_id IN ($1, $2, $3) AND slot_name = 'debris'`, ids...); n != 2 {
 			t.Errorf("%s: %d debris slots, want one on each building", when, n)
 		}
+		// What the game does with them, which the manifests do not carry:
+		// the pit shows its ore first, and is walkable with no footprint; the
+		// Bloomery keeps its worker in sight, the cottage does not; both
+		// buildings are obstacles with their door on the front row.
+		if n := count(`SELECT count(*) FROM asset WHERE id = $1 AND default_state = 'stocked' AND NOT is_obstacle
+		                AND footprint_left = 0 AND footprint_right = 0 AND footprint_top = 0 AND footprint_bottom = 0
+		                AND door_offset_x IS NULL AND door_offset_y IS NULL`, pit); n != 1 {
+			t.Errorf("%s: the pit's asset row is not as authored", when)
+		}
+		if n := count(`SELECT count(*) FROM asset WHERE is_obstacle AND default_state = 'default' AND (door_offset_x, door_offset_y) = (-1, 1)
+		                AND ((id = $1 AND visible_when_inside AND (footprint_left, footprint_right, footprint_top, footprint_bottom) = (3, 3, 4, 1))
+		                  OR (id = $2 AND NOT visible_when_inside AND (footprint_left, footprint_right, footprint_top, footprint_bottom) = (3, 2, 4, 1)))`,
+			bloomery, cottage); n != 2 {
+			t.Errorf("%s: the buildings' footprints, doors and visible_when_inside are not as authored", when)
+		}
 	}
 
 	check("fresh database")
@@ -206,7 +227,6 @@ func TestBloomeryArtMigration_Integration(t *testing.T) {
 	// Hand edits the rerun must undo: an asset column, a stray state, a
 	// stray tag, the lit light corrupted in every column, a light on a
 	// default state.
-	bloomery, cottage, pit := ids[0], ids[1], ids[2]
 	exec(`UPDATE asset SET footprint_left = 9, name = 'Forge', render_scale = 2, layer = 'ground', is_passage = true WHERE id = $1`, bloomery)
 	exec(`INSERT INTO asset_state (asset_id, state, sheet, src_x, src_y, src_w, src_h, frame_count, frame_rate)
 	      VALUES ($1, 'stray', 'res://x.png', 0, 0, 1, 1, 1, 0)`, pit)
@@ -221,12 +241,13 @@ func TestBloomeryArtMigration_Integration(t *testing.T) {
 		t.Errorf("the up did not repair the Bloomery's hand edit")
 	}
 
-	// snapshot is everything the down could change, to show a refused down
-	// changed nothing.
+	// snapshot is the rows the down could change, whole, to show a refused
+	// down changed nothing (check, run after it, covers the rest).
 	snapshot := func() string {
-		return lines(`SELECT 'a ' || count(*) FROM asset WHERE id IN ($1, $2, $3)
-		              UNION ALL SELECT 's ' || count(*) FROM asset_state WHERE asset_id IN ($1, $2, $3)
-		              UNION ALL SELECT 'r ' || count(*) FROM asset_refresh_default WHERE asset_id IN ($1, $2, $3)
+		return lines(`SELECT 'a ' || a::text FROM asset a WHERE id IN ($1, $2, $3)
+		              UNION ALL SELECT 's ' || s::text FROM asset_state s WHERE asset_id IN ($1, $2, $3)
+		              UNION ALL SELECT 'r ' || r::text FROM asset_refresh_default r WHERE asset_id IN ($1, $2, $3)
+		              UNION ALL SELECT 'o ' || o.id::text || ' ' || o.asset_id::text FROM village_object o WHERE asset_id IN ($1, $2, $3)
 		              ORDER BY 1`, ids...)
 	}
 	refused := func(name, want string) {

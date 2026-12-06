@@ -294,12 +294,12 @@ def furnace(d, rnd, lit=False):
         # Banked by day, never let out: dark in the throat, a bed of dull red
         # coals across the floor of the mouth, a red glow over them.
         d.polygon(sc(hole), fill=B.ramp(SOOT, 0.1))
-        glow = [fr(m0 + 1.0, 0.3)] + [fr(m + (m1 - m0 - 2.0) / 2 * math.cos(math.pi * j / 8), crown * 0.48 + 1.0 * math.sin(math.pi * j / 8)) for j in range(8, -1, -1)] + [fr(m1 - 1.0, 0.3)]
-        d.polygon(sc(glow), fill=B.ramp(ORE, 0.6))
-        quad(d, fr, m0 + 1.2, m1 - 1.2, 0.3, 2.0, B.ramp(ORE, 0.92))
+        glow = [fr(m0 + 0.9, 0.3)] + [fr(m + (m1 - m0 - 1.8) / 2 * math.cos(math.pi * j / 8), crown * 0.58 + 1.0 * math.sin(math.pi * j / 8)) for j in range(8, -1, -1)] + [fr(m1 - 0.9, 0.3)]
+        d.polygon(sc(glow), fill=B.ramp(ORE, 0.8))
+        quad(d, fr, m0 + 1.0, m1 - 1.0, 0.3, 2.4, B.ramp(I.LIT, 0.4))
         for k in range(5):
-            x, y = fr(m0 + 1.6 + k * (m1 - m0 - 3.2) / 4, 1.1 + 0.4 * (k % 2))
-            d.ellipse(((x - 0.5) * P.S, (y - 0.4) * P.S, (x + 0.5) * P.S, (y + 0.4) * P.S), fill=B.ramp(I.LIT, 0.6))
+            x, y = fr(m0 + 1.6 + k * (m1 - m0 - 3.2) / 4, 1.2 + 0.5 * (k % 2))
+            d.ellipse(((x - 0.55) * P.S, (y - 0.45) * P.S, (x + 0.55) * P.S, (y + 0.45) * P.S), fill=B.ramp(I.LIT, 0.74))
     # The lintel: one long stone over the arch.
     quad(d, fr, m0 - 2.0, m1 + 2.0, crown + 1.4, crown + 3.0, B.ramp(FIELD, 0.52))
     d.line(sc([fr(m0 - 2.0, crown + 3.0), fr(m1 + 2.0, crown + 3.0)]), fill=B.ramp(FIELD, 0.78), width=width(0.4))
