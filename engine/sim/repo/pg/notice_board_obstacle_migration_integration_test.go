@@ -54,13 +54,14 @@ func TestNoticeBoardObstacleMigration_Integration(t *testing.T) {
 		t.Fatalf("fresh database: %d Notice Board assets (err %v), want 0", n, err)
 	}
 
-	// The live board before LLM-1249: walk-through, its footprint authored.
+	// A walk-through board with a footprint other than the live one: the up
+	// sets only the flag and keeps whatever footprint the editor authored.
 	if _, err := f.Pool.Exec(ctx, `INSERT INTO asset (id, name, category, is_obstacle, footprint_left, footprint_right, footprint_top, footprint_bottom)
-	                               VALUES ($1, 'Notice Board', 'prop', false, 1, 1, 1, 0)`, board); err != nil {
+	                               VALUES ($1, 'Notice Board', 'prop', false, 2, 0, 3, 1)`, board); err != nil {
 		t.Fatalf("seed the Notice Board: %v", err)
 	}
 
-	want := shape{obstacle: true, l: 1, r: 1, t: 1, b: 0}
+	want := shape{obstacle: true, l: 2, r: 0, t: 3, b: 1}
 	for pass := 1; pass <= 2; pass++ { // the rerun converges
 		run(up, "up")
 		if got := read1(); got != want {
@@ -69,7 +70,7 @@ func TestNoticeBoardObstacleMigration_Integration(t *testing.T) {
 	}
 
 	run(down, "down")
-	if got, w := read1(), (shape{obstacle: false, l: 1, r: 1, t: 1, b: 0}); got != w {
+	if got, w := read1(), (shape{obstacle: false, l: 2, r: 0, t: 3, b: 1}); got != w {
 		t.Errorf("down: the Notice Board is %+v, want %+v", got, w)
 	}
 }

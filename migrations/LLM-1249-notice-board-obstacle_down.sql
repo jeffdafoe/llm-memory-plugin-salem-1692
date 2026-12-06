@@ -1,5 +1,5 @@
 -- LLM-1249 down: the Notice Board is walk-through again. The footprint stays;
--- the up wrote the values it already had.
+-- the up did not change it.
 
 BEGIN;
 
