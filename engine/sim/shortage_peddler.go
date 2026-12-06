@@ -168,7 +168,7 @@ func inputShortagesNow(w *World) []shortageKey {
 				continue
 			}
 			recipe := w.Recipes[e.Item]
-			if !batchFitsCap(a.Inventory[e.Item], e.Cap(), recipeBatchQty(recipe)) {
+			if !batchFitsCap(productionCapStock(w, a, e.Item), e.Cap(), recipeBatchQty(recipe)) {
 				continue // full shelves — the shortage costs him nothing today
 			}
 			for _, in := range recipe.Inputs {

@@ -2933,6 +2933,17 @@ var perceptionScenarios = []perceptionScenario{
 		build: smithNoInputReadinessBeat,
 	},
 	{
+		name: "smith_reserved_shovels_at_cap_can_forge",
+		summary: "LLM-1252. Ezekiel idle at his forge on shift, holding 3 shovels at a shovel cap of 3 — every one owed " +
+			"on Elizabeth's Ready commission for 4. deliver_order hands a whole order over at once, so the 4th shovel is " +
+			"the only way that order is ever delivered. Units held for a buyer take no room under the carry cap " +
+			"(sim.UnreservedStock), so '## Your trade' must OFFER a shovel batch, voiced as 'Every one of your shovels on " +
+			"hand is owed on an order', not drop shovels as a full store. The live 2026-12-06 case: the old count " +
+			"refused his shovel batch, he forged skillets instead and told Elizabeth his store was full. A regression " +
+			"drops the shovel paragraph from the diff.",
+		build: smithReservedShovelsAtCapCanForge,
+	},
+	{
 		name: "smith_batch_in_flight",
 		summary: "The same producer (Ezekiel) at his forge with a BATCH IN FLIGHT (nail, ~30 minutes of work left) — the " +
 			"steady state after a produce call (LLM-319: one-shot timed cycles replaced the continuous focus). The golden " +
@@ -7883,7 +7894,8 @@ func TestTradeCueOnlyForIdleProducerAtPost(t *testing.T) {
 					if batchQty < 1 {
 						batchQty = 1
 					}
-					fitsCap := e.Cap() <= 0 || a.Inventory[e.Item]+batchQty <= e.Cap()
+					// Units held for Ready orders take no room under the cap (LLM-1252).
+					fitsCap := e.Cap() <= 0 || sim.UnreservedStock(snap.Orders, actorID, e.Item, a.Inventory[e.Item])+batchQty <= e.Cap()
 					if fitsCap && sim.HasProduceInputs(r, a.Inventory) {
 						want = true // ≥1 craftable good — a producer with a real decision to grant (LLM-324)
 						break
@@ -7987,7 +7999,8 @@ func TestGoldensTradeCueOnlyCraftableGoods(t *testing.T) {
 					t.Errorf("scenario %q: trade cue lists %q that isn't in the actor's produce policy", sc.name, it.itemKind)
 					continue
 				}
-				if fitsCap := cap <= 0 || as.Inventory[it.itemKind]+batchQty <= cap; !fitsCap {
+				// Measured on unreserved stock, as craftableNow is (LLM-1252).
+				if fitsCap := cap <= 0 || sim.UnreservedStock(snap.Orders, actorID, it.itemKind, as.Inventory[it.itemKind])+batchQty <= cap; !fitsCap {
 					t.Errorf("scenario %q: trade cue lists %q but a whole batch overshoots the carry cap — the produce tool would reject it (LLM-324)", sc.name, it.itemKind)
 				}
 				if !sim.HasProduceInputs(r, as.Inventory) {
@@ -13034,6 +13047,83 @@ func smithNoInputReadinessBeat() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta)
 			"shovel": {OutputItem: "shovel", OutputQty: 1, RateQty: 1, RatePerHours: 4, WholesalePrice: 3, RetailPrice: 6},
 			// skillet: forged from iron — an inputs recipe, the "and you have the makings" branch.
 			"skillet": {OutputItem: "skillet", OutputQty: 1, RateQty: 1, RatePerHours: 3, Inputs: []sim.RecipeInput{{Item: "iron", Qty: 1}}, WholesalePrice: 5, RetailPrice: 10},
+		},
+	}
+	warrants := []sim.WarrantMeta{
+		{TriggerActorID: ezekielID, Reason: sim.ProductionChoiceWarrantReason{}, SourceEventID: 1},
+	}
+	return snap, ezekielID, warrants
+}
+
+// smithReservedShovelsAtCapCanForge is the LLM-1252 pin: a smith at cap with
+// every unit in hand reserved for a Ready order is still offered a batch, since
+// reserved units take no room under the carry cap. Elizabeth is away at her
+// farm, so the order book reads passively and no deliver cue renders.
+func smithReservedShovelsAtCapCanForge() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	const (
+		ezekielID   = sim.ActorID("ezekiel")
+		elizabethID = sim.ActorID("elizabeth")
+		forge       = sim.StructureID("blacksmith")
+		farm        = sim.StructureID("ellis_farm")
+	)
+	start, end := 420, 960 // 07:00–16:00
+	now := 600             // 10:00 — on shift
+	published := time.Date(2026, 12, 6, 15, 0, 0, 0, time.UTC)
+	ezekiel := &sim.ActorSnapshot{
+		Kind:              sim.KindNPCStateful,
+		DisplayName:       "Ezekiel Crane",
+		Role:              "blacksmith",
+		State:             sim.StateIdle,
+		WorkStructureID:   forge,
+		InsideStructureID: forge,
+		ScheduleStartMin:  &start,
+		ScheduleEndMin:    &end,
+		Coins:             144,
+		Needs:             map[sim.NeedKey]int{},
+		// Three shovels at a cap of three, all owed on order 1; water covers a batch.
+		Inventory: map[sim.ItemKind]int{"shovel": 3, "water": 4},
+		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
+			{Item: "shovel", Source: sim.RestockSourceProduce, Max: 3},
+		}},
+	}
+	elizabeth := &sim.ActorSnapshot{
+		Kind:              sim.KindNPCStateful,
+		DisplayName:       "Elizabeth Ellis",
+		Role:              "dairykeeper",
+		State:             sim.StateIdle,
+		InsideStructureID: farm,
+		Needs:             map[sim.NeedKey]int{},
+	}
+	snap := &sim.Snapshot{
+		PublishedAt:      published,
+		LocalDateUTC:     time.Date(2026, 12, 6, 0, 0, 0, 0, time.UTC),
+		LocalMinuteOfDay: &now,
+		NeedThresholds:   sim.NeedThresholds{},
+		Actors:           map[sim.ActorID]*sim.ActorSnapshot{ezekielID: ezekiel, elizabethID: elizabeth},
+		Structures: map[sim.StructureID]*sim.Structure{
+			forge: plainStructure(forge, "Blacksmith"),
+			farm:  plainStructure(farm, "Ellis Farm"),
+		},
+		Recipes: map[sim.ItemKind]*sim.ItemRecipe{
+			"shovel": {OutputItem: "shovel", OutputQty: 1, RateQty: 1, RatePerHours: 4, Inputs: []sim.RecipeInput{{Item: "water", Qty: 1}}, WholesalePrice: 6, RetailPrice: 12},
+		},
+		ItemKinds: map[sim.ItemKind]*sim.ItemKindDef{
+			"shovel": {Name: "shovel", DisplayLabel: "Shovel", DisplayLabelSingular: "shovel", DisplayLabelPlural: "shovels", Category: sim.ItemCategoryMaterial, SortOrder: 330},
+			"water":  {Name: "water", DisplayLabel: "Water", DisplayLabelSingular: "flask of water", DisplayLabelPlural: "flasks of water", Category: sim.ItemCategoryDrink, SortOrder: 20},
+		},
+		Orders: map[sim.OrderID]*sim.Order{
+			1: {
+				ID:          1,
+				State:       sim.OrderStateReady,
+				SellerID:    ezekielID,
+				BuyerID:     elizabethID,
+				Item:        "shovel",
+				Qty:         4,
+				Amount:      40,
+				ConsumerIDs: []sim.ActorID{elizabethID},
+				CreatedAt:   published.Add(-50 * time.Hour),
+				ExpiresAt:   published.Add(14 * time.Hour),
+			},
 		},
 	}
 	warrants := []sim.WarrantMeta{

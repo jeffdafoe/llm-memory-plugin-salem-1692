@@ -748,6 +748,24 @@ func ReadyOrderQtyReserved(orders map[OrderID]*Order, sellerID ActorID, item Ite
 	return ReadyOrderQtyReservedExcept(orders, sellerID, item, 0)
 }
 
+// UnreservedStock is how much of item the seller holds beyond what his Ready
+// orders have reserved, floored at 0 — the count the production carry cap is
+// measured against (LLM-1252). Units held for a buyer are owed goods waiting
+// for their handover, not shelf stock, so they take no room under the cap.
+// Counting them was a deadlock: deliver_order hands over a whole order at
+// once, so a commission larger than the cap could never be filled (the keeper
+// could never hold enough), and stacked orders that reached the cap stopped
+// production until a buyer happened by. A saturated reservation sum (corrupt
+// orders, see ReadyOrderQtyReservedExcept) reads as everything reserved.
+// Pure over the map, so the engine and perception share it.
+func UnreservedStock(orders map[OrderID]*Order, sellerID ActorID, item ItemKind, onHand int) int {
+	free := onHand - ReadyOrderQtyReserved(orders, sellerID, item)
+	if free < 0 {
+		return 0
+	}
+	return free
+}
+
 // ReadyOrderQtyReservedExcept is ReadyOrderQtyReserved leaving one order out
 // (0 leaves none out; no Order has ID 0). It answers "what do the OTHER orders
 // owe", so a reader asking how much stock is free for one order excludes that

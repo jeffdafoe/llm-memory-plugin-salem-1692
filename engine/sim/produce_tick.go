@@ -248,10 +248,21 @@ func craftableNow(w *World, a *Actor, entry RestockEntry) bool {
 	if !makeableRecipe(w, entry.Item) {
 		return false
 	}
-	if !batchFitsCap(a.Inventory[entry.Item], entry.Cap(), recipeBatchQty(w.Recipes[entry.Item])) {
+	if !batchFitsCap(productionCapStock(w, a, entry.Item), entry.Cap(), recipeBatchQty(w.Recipes[entry.Item])) {
 		return false
 	}
 	return HasProduceInputs(w.Recipes[entry.Item], a.Inventory)
+}
+
+// productionCapStock is the stock of item that counts against a's carry cap
+// for production: what he holds less what his Ready orders have reserved
+// (UnreservedStock, LLM-1252). Every production headroom test reads this one
+// count — the start gate, the landing booster clamp and the shortage peddler —
+// and perception reads the same UnreservedStock off the snapshot.
+//
+// MUST run on the world goroutine (reads w.Orders).
+func productionCapStock(w *World, a *Actor, item ItemKind) int {
+	return UnreservedStock(w.Orders, a.ID, item, a.Inventory[item])
 }
 
 // batchFitsCap reports whether a whole batch of batchQty lands at or under
@@ -468,6 +479,9 @@ func landProductionCycle(w *World, actorID ActorID, actor *Actor, act *Productio
 		if entry, ok := produceEntry(actor, act.Item); ok {
 			cap = entry.Cap()
 		}
+		// The bonus clamp measures headroom the way the start gate did:
+		// reserved units take no room (LLM-1252).
+		held := productionCapStock(w, actor, act.Item)
 		for _, bi := range recipe.BoostInputs {
 			if bi.Qty <= 0 || bi.BonusQty <= 0 {
 				continue
@@ -477,7 +491,7 @@ func landProductionCycle(w *World, actorID ActorID, actor *Actor, act *Productio
 			}
 			bonus := bi.BonusQty
 			if cap > 0 {
-				if room := cap - (actor.Inventory[act.Item] + total); bonus > room {
+				if room := cap - (held + total); bonus > room {
 					bonus = room
 				}
 			}
@@ -501,7 +515,7 @@ func landProductionCycle(w *World, actorID ActorID, actor *Actor, act *Productio
 			}
 			bonus := bs.BonusQty
 			if cap > 0 {
-				if room := cap - (actor.Inventory[act.Item] + total); bonus > room {
+				if room := cap - (held + total); bonus > room {
 					bonus = room
 				}
 			}

@@ -73,8 +73,9 @@ type ForgeChoiceItem struct {
 	Noun        string
 	itemKind    sim.ItemKind // unexported sort tiebreak
 	BatchQty    int
-	WorkPhrase  string // humanized cycle work ("an hour and a quarter")
-	Stock       StockTier
+	WorkPhrase  string    // humanized cycle work ("an hour and a quarter")
+	Stock       StockTier // measured on UNRESERVED stock (LLM-1252)
+	AllOwed     bool      // some in hand, every one held for a buyer's order: Stock reads Empty
 	Movement    MovementTier
 	HasInputs   bool           // the recipe requires inputs at all
 	InputsReady bool           // one batch's inputs are on hand (LLM-257); always true for a listed good — LLM-324 drops input-short ones
@@ -161,7 +162,7 @@ func buildForgeChoice(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 		// Craftability filter (LLM-324): a capped or input-short good is dropped so it
 		// never enters the menu that advertises the produce tool. produceBatchReady is
 		// the shared test (the idle-hand line reads it too).
-		batchQty, fitsCap, inputsReady := produceBatchReady(actorSnap, e, recipe)
+		batchQty, fitsCap, inputsReady := produceBatchReady(snap, actorID, actorSnap, e, recipe)
 		if !fitsCap || !inputsReady {
 			continue
 		}
@@ -171,7 +172,8 @@ func buildForgeChoice(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 			itemKind:    e.Item,
 			BatchQty:    batchQty,
 			WorkPhrase:  sim.HumanizeWorkDuration(sim.CycleDurationSeconds(recipe)),
-			Stock:       stockTier(actorSnap.Inventory[e.Item], e.Cap(), batchQty),
+			Stock:       stockTier(sim.UnreservedStock(snap.Orders, actorID, e.Item, actorSnap.Inventory[e.Item]), e.Cap(), batchQty),
+			AllOwed:     actorSnap.Inventory[e.Item] > 0 && sim.UnreservedStock(snap.Orders, actorID, e.Item, actorSnap.Inventory[e.Item]) == 0,
 			Movement:    movementTier(soldUnits, batchQty),
 			HasInputs:   len(recipe.Inputs) > 0,
 			InputsReady: inputsReady,
@@ -218,12 +220,17 @@ func buildForgeChoice(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 // short-circuits to StockEmpty at zero on hand, which would hide a batch larger
 // than the whole cap (batchQty > cap) and wrongly list a good the tool rejects
 // (code_review).
-func produceBatchReady(actorSnap *sim.ActorSnapshot, e sim.RestockEntry, recipe *sim.ItemRecipe) (batchQty int, fitsCap, inputsReady bool) {
+//
+// The stock measured against the cap is the UNRESERVED stock
+// (sim.UnreservedStock, LLM-1252) — what the engine's craftableNow measures —
+// so units held for a buyer's order never read as a full shelf.
+func produceBatchReady(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSnapshot, e sim.RestockEntry, recipe *sim.ItemRecipe) (batchQty int, fitsCap, inputsReady bool) {
 	batchQty = recipe.OutputQty
 	if batchQty < 1 {
 		batchQty = 1
 	}
-	fitsCap = e.Cap() <= 0 || actorSnap.Inventory[e.Item]+batchQty <= e.Cap()
+	free := sim.UnreservedStock(snap.Orders, actorID, e.Item, actorSnap.Inventory[e.Item])
+	fitsCap = e.Cap() <= 0 || free+batchQty <= e.Cap()
 	inputsReady = sim.HasProduceInputs(recipe, actorSnap.Inventory)
 	return batchQty, fitsCap, inputsReady
 }
@@ -421,7 +428,13 @@ func tradeGoodScene(it ForgeChoiceItem) string {
 	// "no room for another batch" tier here — a good with no headroom isn't offered.
 	switch it.Stock {
 	case StockEmpty:
-		s.WriteString("You have no " + noun + " on hand")
+		if it.AllOwed {
+			// LLM-1252: the stock in hand is all held for buyers' orders, so the
+			// shelf is bare even though the pack is not.
+			s.WriteString("Every one of your " + noun + " on hand is owed on an order")
+		} else {
+			s.WriteString("You have no " + noun + " on hand")
+		}
 	case StockLow:
 		s.WriteString("Your stock of " + noun + " is running low")
 	case StockAmple:

@@ -32,7 +32,7 @@ What your wares fetch in coin — use it to set a fair price or weigh a trade:
 To hand one of these over, call deliver_order with the order's number as order_id (the recipient must be here with you). The handover itself is silent, so say a word to them as you pass it across.
 
 ## Your trade
-Your stock of shovels is running low, and none sold this past week. A batch — 1 more — takes about 4 hours without bar iron to hasten it, and you have the makings.
+Every one of your shovels on hand is owed on an order, and none sold this past week. A batch — 1 more — takes about 4 hours without bar iron to hasten it, and you have the makings.
 Start a batch with produce, or see to other things.
 
 Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.
