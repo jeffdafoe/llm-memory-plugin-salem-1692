@@ -1002,6 +1002,7 @@ func tryStampWarrant(w *World, actor *Actor, meta WarrantMeta, now time.Time) bo
 	t := now
 	actor.WarrantedSince = &t
 	actor.AdmissionWaitSince = time.Time{}
+	actor.AdmissionWaitGate = ""
 	due := now.Add(pickWarrantJitter(w.Settings, now))
 	actor.WarrantDueAt = &due
 	actor.Warrants = []WarrantMeta{meta}

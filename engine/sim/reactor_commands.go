@@ -633,6 +633,7 @@ func reopenWarrants(w *World, actor *Actor, metas []WarrantMeta, now time.Time) 
 		t := now
 		actor.WarrantedSince = &t
 		actor.AdmissionWaitSince = time.Time{}
+		actor.AdmissionWaitGate = ""
 		due := now.Add(pickWarrantJitter(w.Settings, now))
 		actor.WarrantDueAt = &due
 	}
@@ -962,6 +963,21 @@ func EvaluateReactors(now time.Time) Command {
 					}
 				}
 
+				lane := WarrantCycleLane(w, actor.Warrants)
+
+				// Scope gate (LLM-1230): one turn at a time per conversation.
+				// With more than one tick worker, two members of one
+				// conversation would otherwise deliberate at once from the
+				// same snapshot, both answer the same line, and neither see
+				// the other's reply. Same loss-free wait as admission below;
+				// Force does not bypass it, and neither does the player lane
+				// (a player-caused turn waits only for the one turn already
+				// queued or running in its conversation).
+				if tickScopeBusy(w, actor) {
+					deferForTickCapacity(w, actor, now, "scope", lane)
+					continue
+				}
+
 				// Tick admission control (Option A — admit before consume).
 				// If downstream capacity is unavailable, push the warrant
 				// out by AdmissionBackoff and emit nothing — the warrants
@@ -975,26 +991,8 @@ func EvaluateReactors(now time.Time) Command {
 				// LLM-723: admission is per lane — a cycle a player caused is
 				// checked against the pool's player queue, so a full village
 				// queue cannot hold back a turn a player is waiting on.
-				lane := WarrantCycleLane(w, actor.Warrants)
 				if !w.tickAdmission.CanAdmit(lane) {
-					backoff := w.Settings.AdmissionBackoff
-					if backoff <= 0 {
-						backoff = defaultAdmissionBackoff
-					}
-					next := now.Add(backoff)
-					actor.WarrantDueAt = &next
-					if !actor.AdmissionWaitSince.IsZero() {
-						continue
-					}
-					actor.AdmissionWaitSince = now
-					if w.repo.TickTelemetry != nil {
-						w.repo.TickTelemetry.WriteTickTelemetry(TickTelemetryRecord{
-							At:      now,
-							ActorID: actor.ID,
-							Kind:    "deferred",
-							Detail:  map[string]string{"gate": "admission", "lane": lane.String()},
-						})
-					}
+					deferForTickCapacity(w, actor, now, "admission", lane)
 					continue
 				}
 

@@ -1228,8 +1228,16 @@ type Actor struct {
 
 	// AdmissionWaitSince is when the open cycle was first turned away because the
 	// tick pool was full: the actor's place in line. Zero = not turned away.
-	// Cleared when a new cycle opens.
+	// Cleared when a new cycle opens. The scope gate (LLM-1230) sets it too: a
+	// turn held back because another member of its conversation is in flight
+	// has also been ready and turned away, and keeps its place the same way.
 	AdmissionWaitSince time.Time
+
+	// AdmissionWaitGate is the gate ("admission" or "scope") that last turned the
+	// open cycle away. A `deferred` telemetry record is written when the wait
+	// starts or the gate changes, not on every scan. Cleared with
+	// AdmissionWaitSince.
+	AdmissionWaitGate string
 
 	// TickInFlight gates the evaluator from re-emitting an actor whose LLM
 	// call is pending. TickAttemptID is the generation that disambiguates
