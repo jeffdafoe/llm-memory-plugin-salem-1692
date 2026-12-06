@@ -32,7 +32,7 @@ const HANG_TILES := 4.0
 const TAKE_TILES := 5.0
 const TILE := 32.0
 ## Where the hung lantern's art sits from the tent's anchor (its hook,
-## tools/tree-art/camp.py HOOK), and the middle of its light on the ground below.
+## tools/landscape-art/camp.py HOOK), and the middle of its light on the ground below.
 const HUNG_ART := preload("res://assets/trees/tent-lantern.png")
 const HUNG_ART_AT := Vector2(-30.0, -60.8)
 const HUNG_LIGHT_AT := Vector2(-20.0, -28.0)

@@ -4,10 +4,10 @@ extends Node2D
 ## their hearth burns (LLM-1224, LLM-1241). Puffs swell, drift off on the wind and thin out. The node stays
 ## while the last of them fade.
 
-## The smithy's flue, from the stall's anchor, world px (tools/tree-art/stalls.py chimney).
+## The smithy's flue, from the stall's anchor, world px (tools/structure-art/stalls.py chimney).
 const FLUE := Vector2(-16, -174)
 ## Buildings whose chimney smokes while their hearth burns: asset id -> the
-## flue from the anchor, world px (tools/tree-art/tavern.py and
+## flue from the anchor, world px (tools/structure-art/tavern.py and
 ## tools/structure-art/inn.py flue_offset).
 const HEARTH_FLUES := {
     "c0931ece-b4ae-4e51-9ba8-a095b7687300": Vector2(27, -261),     # the Tavern (LLM-1224)

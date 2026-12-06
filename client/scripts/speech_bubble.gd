@@ -27,7 +27,7 @@
 ##
 ## Text is always the fallback font at UI size. The bubble around it has two
 ## looks. With the art (assets/ui/speech-bubble.png, painted by
-## tools/tree-art/ui.py, LLM-970): a 9-slice parchment bubble, one art pixel to
+## tools/landscape-art/ui.py, LLM-970): a 9-slice parchment bubble, one art pixel to
 ## ART_PIXEL_SCALE screen pixels at every window size, the text on a child
 ## layer at UI size inside it. Without it (a missing or unreadable sheet): a
 ## drawn bubble.

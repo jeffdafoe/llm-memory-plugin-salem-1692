@@ -54,10 +54,10 @@ const STAND := Vector2i(0, -1)
 const BEHIND_ROW := -2
 ## What shows of the keeper, world px from their feet: from the top of the
 ## head (62 px up; a tall hat's crown may tuck under the eave) to the long
-## counter's top, between the posts. tools/tree-art/stalls.py KEEPER_WINDOW.
+## counter's top, between the posts. tools/structure-art/stalls.py KEEPER_WINDOW.
 const KEEPER := Rect2i(-12, -62, 22, 32)
 ## A person on the door tile, world px from their feet, right of the middle
-## post. tools/tree-art/stalls.py DOOR_WINDOW.
+## post. tools/structure-art/stalls.py DOOR_WINDOW.
 const AT_DOOR := Rect2i(-10, -62, 26, 54)
 ## The stall's anchor tile.
 const TILE := Vector2i(3, 5)
@@ -98,7 +98,7 @@ func _done() -> void:
 
 ## The catalog entry migration LLM-1118 leaves for `kind`.
 func _register(catalog: Node, kind: String) -> String:
-    var sheet: String = "res://assets/trees/stall-%s.png" % kind
+    var sheet: String = "res://assets/structures/stall-%s.png" % kind
     catalog.sheet_cache[sheet] = load(sheet)
     var asset_id: String = "stall-" + kind
     catalog.assets[asset_id] = {"anchor_x": ANCHOR.x, "anchor_y": ANCHOR.y, "render_scale": 1.0,
@@ -302,8 +302,8 @@ func _test_a_trade_has_its_own_exterior() -> void:
     for kind in KINDS:
         var asset_id := _register(catalog, kind)
         catalog.assets[asset_id]["name"] = "Market Stall (%s)" % kind.capitalize()
-        var plain := "res://assets/trees/stall-%s.png" % kind
-        var smithy := "res://assets/trees/stall-%s-smithy.png" % kind
+        var plain := "res://assets/structures/stall-%s.png" % kind
+        var smithy := "res://assets/structures/stall-%s-smithy.png" % kind
         _check("%s: the smithy's sheet" % kind, catalog.trade_sheet(plain, "smithy"), smithy)
         # The database names only the market's sheet: loading the catalog brings
         # the trade's.
@@ -351,7 +351,7 @@ func _check_forge_fire(kind: String, stall: Node2D) -> void:
     if fire == null:
         return
     var back: Sprite2D = stall.get_meta("back_layer").get_child(0)
-    _check("%s: the fire's frames" % kind, fire.texture.resource_path, "res://assets/trees/stall-fire-%s-smithy.png" % kind)
+    _check("%s: the fire's frames" % kind, fire.texture.resource_path, "res://assets/structures/stall-fire-%s-smithy.png" % kind)
     _check("%s: the fire over the forge's mouth" % kind, fire.position - back.position, Vector2(30, 96))
     _check("%s: under the lantern" % kind, fire.get_index() < _lamp_of(stall).get_index(), true)
     var seen := {fire.frame: true}

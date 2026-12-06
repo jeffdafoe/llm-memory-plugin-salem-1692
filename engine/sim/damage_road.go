@@ -11,7 +11,7 @@ package sim
 // (bounty, cue, boards, ticker, PC thought) covers it through the same loop.
 //
 // The look (LLM-678/789, painted in LLM-967f; roadObstacleVariants): a snapped
-// tree — one of our own bare maples, chestnuts or birches (tools/tree-art/
+// tree — one of our own bare maples, chestnuts or birches (tools/landscape-art/
 // fallen.py; the "bare" and "winter" states are two different trees, not two
 // seasons) lying on the diagonal across the road, crown up-left or down-left,
 // broken low on the trunk, with its stump standing at the cut end — or the
@@ -65,7 +65,7 @@ type roadObstacleVariant struct {
 	// StumpState is the StormStumpAssetID state that stands at the cut end; ""
 	// for a variant with no stump. StumpDX/DY is the stump anchor's world offset
 	// from the top's anchor, measured off the art at render scale 2 by
-	// tools/tree-art/fallen.py, which writes testdata/fallen-trees-snapped.json;
+	// tools/landscape-art/fallen.py, which writes testdata/fallen-trees-snapped.json;
 	// TestRoadVariantsMatchTheArt holds these numbers to it. The painter puts
 	// the stump's foot on a tile centre, so every offset is whole tiles.
 	StumpState       string

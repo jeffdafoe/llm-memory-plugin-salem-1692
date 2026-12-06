@@ -31,7 +31,7 @@ the shop has no hearth.
 Seen corner-on like every building, with the Inn's and the Tavern's turn: the
 long front faces down and left, in the light; the gable end faces down and
 right, in shade. The generic pieces (casements, shingles, the stone sill wall,
-the shrink) are the Inn's (inn.py); the painting kit lives in tools/tree-art.
+the shrink) are the Inn's (inn.py); the painting kit lives in tools/landscape-art.
 """
 
 import argparse
@@ -43,7 +43,7 @@ import sys
 from PIL import Image, ImageChops, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "tree-art"))
+sys.path.insert(0, os.path.join(HERE, "..", "landscape-art"))
 sys.path.insert(0, HERE)
 
 import build as B       # noqa: E402  (the kit is on the path above)

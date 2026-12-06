@@ -39,7 +39,7 @@ var Doors: GDScript
 
 ## As migrations LLM-1224-tavern-building and LLM-1225-tavern-door set them.
 const TAVERN := "c0931ece-b4ae-4e51-9ba8-a095b7687300"
-const SHEET := "res://assets/trees/tavern.png"
+const SHEET := "res://assets/structures/tavern.png"
 const FRAME := Vector2i(352, 400)
 const ANCHOR := Vector2(182.0 / 352.0, 310.0 / 400.0)
 const DOOR := Vector2i(1, 1)
@@ -134,7 +134,7 @@ func _shown(tavern: Node2D) -> bool:
 ## looks.
 func _test_box_lines_up_with_the_picture() -> void:
     var picture: Image = load(SHEET).get_image()
-    var doors: Image = load("res://assets/trees/tavern-door.png").get_image()
+    var doors: Image = load("res://assets/structures/tavern-door.png").get_image()
     var origin := Vector2i(ANCHOR * Vector2(FRAME)) + Vector2i(Doors.TAVERN_DOOR_AT)
     var size := Vector2i(Doors.TAVERN_DOOR_FRAME)
     _check("the door sheet is the steps across, two looks down", doors.get_size(), Vector2i(size.x * Doors.TAVERN_DOOR_STEPS, size.y * 2))

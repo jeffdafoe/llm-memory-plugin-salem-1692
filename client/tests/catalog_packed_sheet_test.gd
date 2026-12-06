@@ -78,7 +78,7 @@ const WATER_EDGE := {
     "res://assets/trees/water-vine.png": [16, 16, 4, 1],
     "res://assets/trees/sunk-barrel.png": [16, 16, 1, 1],
 }
-# migrations/LLM-967i-rocks_up.sql (tools/tree-art/rocks.py): four looks
+# migrations/LLM-967i-rocks_up.sql (tools/landscape-art/rocks.py): four looks
 # (summer, autumn, winter, winter-snowy), the river rock 12 frames (its
 # ripples), the rest one. Sheet path -> [frame size, frames].
 const ROCKS := {
@@ -91,7 +91,7 @@ const ROCKS := {
     "res://assets/trees/small-rock.png": [32, 1],
     "res://assets/trees/river-rock.png": [32, 12],
 }
-# migrations/LLM-967j-stumps_up.sql (tools/tree-art/stumps.py): one still
+# migrations/LLM-967j-stumps_up.sql (tools/landscape-art/stumps.py): one still
 # frame per look, four looks for the forest pieces, one for the sawn stumps
 # and the camp's seat. Sheet path -> [frame width, frame height, looks].
 const STUMPS := {
@@ -104,14 +104,14 @@ const STUMPS := {
     "res://assets/trees/axe-stump.png": [32, 32, 1],
     "res://assets/trees/camp-stump.png": [16, 16, 1],
 }
-# migrations/LLM-967k-fish_up.sql (tools/tree-art/fish.py): one row, the
+# migrations/LLM-967k-fish_up.sql (tools/landscape-art/fish.py): one row, the
 # swim loop along it. Sheet path -> [frame size, frames].
 const FISH := {
     "res://assets/trees/shiners.png": [48, 48],
     "res://assets/trees/perch.png": [48, 48],
     "res://assets/trees/brook-trout.png": [48, 48],
 }
-# migrations/LLM-967l-ground-cover_up.sql (tools/tree-art/plants.py): four
+# migrations/LLM-967l-ground-cover_up.sql (tools/landscape-art/plants.py): four
 # looks (summer, autumn, winter, winter-snowy) at twice the pack art's size,
 # drawn at render_scale 1; the grasses and the fern rustle (36 frames), the
 # rest lie still. Sheet path -> [frame width, frame height, frames].
@@ -134,20 +134,20 @@ const GROUND_COVER := {
     "res://assets/trees/small-branch.png": [32, 32, 1],
     "res://assets/trees/seeds.png": [32, 32, 1],
 }
-# migrations/LLM-967f-fallen-trees_up.sql (tools/tree-art/fallen.py): the
+# migrations/LLM-967f-fallen-trees_up.sql (tools/landscape-art/fallen.py): the
 # storm damage's sheets, each the size its last rect ends at.
 const FALLEN := {
     "res://assets/trees/fallen-tops.png": Vector2i(160, 464),
     "res://assets/trees/storm-stumps.png": Vector2i(174, 24),
     "res://assets/trees/fallen-trunk.png": Vector2i(192, 32),
 }
-# migrations/LLM-968c-painted-crops_up.sql (tools/tree-art/crops.py): one row
+# migrations/LLM-968c-painted-crops_up.sql (tools/landscape-art/crops.py): one row
 # of six 32x64 still frames, growth-1 .. growth-6, at render_scale 1.
 const CROPS := {
     "res://assets/trees/wheat.png": Vector2i(192, 64),
     "res://assets/trees/carrot.png": Vector2i(192, 64),
 }
-# migrations/LLM-968d-painted-fences_up.sql (tools/tree-art/fences.py): the
+# migrations/LLM-968d-painted-fences_up.sql (tools/landscape-art/fences.py): the
 # ranch fence's 23 cells of 32x32 in one row, the ranch gate's one 128x96
 # frame, the stone gate's closed and open 128x128 frames.
 const FENCES := {
@@ -155,7 +155,7 @@ const FENCES := {
     "res://assets/trees/ranch-fence-gate.png": Vector2i(128, 96),
     "res://assets/trees/stone-gate.png": Vector2i(256, 128),
 }
-# migrations/LLM-968e-painted-lamps_up.sql (tools/tree-art/lamps.py): the two
+# migrations/LLM-968e-painted-lamps_up.sql (tools/landscape-art/lamps.py): the two
 # lamp posts unlit and lit (96x160 frames), the sign post's one frame, the
 # torch unlit then its four lit flame frames (32x96).
 const LAMPS := {
@@ -164,7 +164,7 @@ const LAMPS := {
     "res://assets/trees/lamp-post-sign.png": Vector2i(96, 160),
     "res://assets/trees/torch.png": Vector2i(160, 96),
 }
-# migrations/LLM-968f-painted-wells_up.sql (tools/tree-art/wells.py): each
+# migrations/LLM-968f-painted-wells_up.sql (tools/landscape-art/wells.py): each
 # well's default and damaged looks (96x160 frames), and the pail that
 # well_bucket.gd draws whole (32x32).
 const WELLS := {
@@ -172,7 +172,7 @@ const WELLS := {
     "res://assets/trees/well-roofed.png": Vector2i(288, 160),
     "res://assets/trees/well-pail.png": Vector2i(32, 32),
 }
-# migrations/LLM-968g-painted-crates_up.sql (tools/tree-art/crates.py): the
+# migrations/LLM-968g-painted-crates_up.sql (tools/landscape-art/crates.py): the
 # dark and light crates shut and lid loose (80x80 frames), the notice board's
 # five variants (96x128 frames).
 const CRATES := {
@@ -180,19 +180,19 @@ const CRATES := {
     "res://assets/trees/crate-light.png": Vector2i(160, 80),
     "res://assets/trees/notice-board.png": Vector2i(480, 128),
 }
-# migrations/LLM-1162-twice-as-deep-stalls_up.sql (tools/tree-art/stalls.py):
+# migrations/LLM-1162-twice-as-deep-stalls_up.sql (tools/structure-art/stalls.py):
 # each market stall's open front, closed front, open inside, then closed side
 # wall (160x240 frames), one row for each condition of wear.
 const STALLS := {
-    "res://assets/trees/stall-wood.png": Vector2i(640, 720),
-    "res://assets/trees/stall-tiled.png": Vector2i(640, 720),
-    "res://assets/trees/stall-fancy.png": Vector2i(640, 720),
+    "res://assets/structures/stall-wood.png": Vector2i(640, 720),
+    "res://assets/structures/stall-tiled.png": Vector2i(640, 720),
+    "res://assets/structures/stall-fancy.png": Vector2i(640, 720),
     # A smithy's exterior (LLM-1198).
-    "res://assets/trees/stall-wood-smithy.png": Vector2i(640, 720),
-    "res://assets/trees/stall-tiled-smithy.png": Vector2i(640, 720),
-    "res://assets/trees/stall-fancy-smithy.png": Vector2i(640, 720),
+    "res://assets/structures/stall-wood-smithy.png": Vector2i(640, 720),
+    "res://assets/structures/stall-tiled-smithy.png": Vector2i(640, 720),
+    "res://assets/structures/stall-fancy-smithy.png": Vector2i(640, 720),
 }
-# migrations/LLM-968i-painted-camp_up.sql (tools/tree-art/camp.py): the tent
+# migrations/LLM-968i-painted-camp_up.sql (tools/landscape-art/camp.py): the tent
 # (closed, open, packed; 128x128), the fire (unlit, burning x4, dying x4,
 # ashes; 64x64), the stool, woodpile and sack (32x32), the bedroll, spit and
 # tripod (64x64).
@@ -202,26 +202,26 @@ const CAMP := {
     "res://assets/trees/camp-small.png": Vector2i(96, 32),
     "res://assets/trees/camp-gear.png": Vector2i(320, 64),
 }
-# migrations/LLM-968j-painted-wagons_up.sql (tools/tree-art/wagons.py): the
+# migrations/LLM-968j-painted-wagons_up.sql (tools/landscape-art/wagons.py): the
 # wagon and the covered wagon (192x192), the cart (128x96).
 const WAGONS := {
     "res://assets/trees/wagons.png": Vector2i(384, 192),
     "res://assets/trees/cart.png": Vector2i(128, 96),
-    # migrations/LLM-968k-painted-bridge_up.sql (tools/tree-art/bridge.py).
-    "res://assets/trees/bridge.png": Vector2i(192, 128),
-    # migrations/LLM-968l-painted-millstone_up.sql (tools/tree-art/millstone.py).
+    # migrations/LLM-968k-painted-bridge_up.sql (tools/structure-art/bridge.py).
+    "res://assets/structures/bridge.png": Vector2i(192, 128),
+    # migrations/LLM-968l-painted-millstone_up.sql (tools/landscape-art/millstone.py).
     "res://assets/trees/millstone.png": Vector2i(64, 64),
-    # migrations/LLM-968n-painted-signs_up.sql (tools/tree-art/signs.py).
+    # migrations/LLM-968n-painted-signs_up.sql (tools/landscape-art/signs.py).
     "res://assets/trees/sign-post.png": Vector2i(192, 128),
     "res://assets/trees/sign-board.png": Vector2i(32, 32),
-    # migrations/LLM-968o-painted-wood_up.sql (tools/tree-art/wood.py).
+    # migrations/LLM-968o-painted-wood_up.sql (tools/landscape-art/wood.py).
     "res://assets/trees/wood-pile.png": Vector2i(64, 64),
     "res://assets/trees/wood-shelter.png": Vector2i(64, 64),
-    # migrations/LLM-968q-painted-debris_up.sql (tools/tree-art/debris.py):
+    # migrations/LLM-968q-painted-debris_up.sql (tools/landscape-art/debris.py):
     # worn and storm, two 128x80 frames.
     "res://assets/trees/debris-heap.png": Vector2i(256, 80),
-    # migrations/LLM-968p-painted-outhouse_up.sql (tools/tree-art/outhouse.py).
-    "res://assets/trees/outhouse.png": Vector2i(64, 128),
+    # migrations/LLM-968p-painted-outhouse_up.sql (tools/structure-art/outhouse.py).
+    "res://assets/structures/outhouse.png": Vector2i(64, 128),
 }
 
 var _failures := 0

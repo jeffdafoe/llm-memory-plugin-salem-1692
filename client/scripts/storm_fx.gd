@@ -17,7 +17,7 @@ extends CanvasLayer
 ## reading correctly, without two systems fighting over one CanvasModulate.
 ##
 ## Art: our own painted sheets (assets/weather/, made by
-## tools/tree-art/weather.py, LLM-970), at the village's density 2 like the
+## tools/landscape-art/weather.py, LLM-970), at the village's density 2 like the
 ## painted props. Rain is the two 8-frame sheets tiled across the screen, light
 ## over heavy at their own cadences. Lightning is a bolt sprite drawn ON TOP of
 ## the full-screen white flash — the flash is the part that sells it, so the

@@ -5,7 +5,7 @@ extends SceneTree
 ## (_place_object, the catalog values migration LLM-1224-tavern-building sets)
 ## and checks:
 ##   - the flue the client puffs from is the dark mouth of the chimney painted
-##     on the sheet (tools/tree-art/tavern.py), so the smoke leaves the chimney;
+##     on the sheet (tools/structure-art/tavern.py), so the smoke leaves the chimney;
 ##   - a fire burning at load (hearth_lit_until ahead of the engine clock)
 ##     smokes; a cold hearth and a fire that has already burned out do not;
 ##   - object_hearth_changed lights it, and one without lit_until puts it out;
@@ -32,7 +32,7 @@ const ChimneySmoke = preload("res://scripts/chimney_smoke.gd")
 
 ## As migration LLM-1224-tavern-building sets them.
 const TAVERN := "c0931ece-b4ae-4e51-9ba8-a095b7687300"
-const SHEET := "res://assets/trees/tavern.png"
+const SHEET := "res://assets/structures/tavern.png"
 const FRAME := Vector2i(352, 400)
 const ANCHOR := Vector2(182.0 / 352.0, 310.0 / 400.0)
 const AT := Vector2(1520, 656)

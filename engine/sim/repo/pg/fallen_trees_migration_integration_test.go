@@ -11,7 +11,7 @@ import (
 
 // TestSnappedFallenTreesMigration_Integration replays the fallen trees'
 // migrations. The fixture ran every up, so it starts on the painted art
-// (LLM-967f), which must match tools/tree-art/fallen.py's geometry
+// (LLM-967f), which must match tools/landscape-art/fallen.py's geometry
 // (testdata/fallen-trees-snapped.json). LLM-967f's down puts back the LLM-789
 // snapped pack art. Then LLM-789: its down refuses while a SW top is placed,
 // then puts the flat tops back, and its up converges. LLM-967f's up then
@@ -56,7 +56,7 @@ func TestSnappedFallenTreesMigration_Integration(t *testing.T) {
 		snapAsset = `SELECT count(*) FROM asset WHERE id::text LIKE '019e5f00-c401-7a10-9e00-000000789%'`
 	)
 	// The art's numbers: the painted art (testdata/fallen-trees-snapped.json,
-	// written by tools/tree-art/fallen.py) and, frozen, the pack art LLM-789
+	// written by tools/landscape-art/fallen.py) and, frozen, the pack art LLM-789
 	// placed (testdata/fallen-trees-snapped-llm789.json, written by the tiles
 	// repo's tools/fallen-trees).
 	type artFile struct {

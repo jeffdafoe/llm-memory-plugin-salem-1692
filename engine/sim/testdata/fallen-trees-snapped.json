@@ -1,5 +1,5 @@
 {
-  "source": "tools/tree-art/fallen.py",
+  "source": "tools/landscape-art/fallen.py",
   "stumps": [
     {
       "state": "maple-bare",

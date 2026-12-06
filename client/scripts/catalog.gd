@@ -151,7 +151,7 @@ func _on_catalog_loaded(result: int, response_code: int, headers: PackedStringAr
         _download_sheet(sheet_path)
 
 func _download_sheet(sheet_path: String) -> void:
-    # Our own art (LLM-967, tools/tree-art) is packed into the client, so a
+    # Our own art (LLM-967, tools/landscape-art) is packed into the client, so a
     # res:// sheet is loaded from the package, not requested.
     if sheet_path.begins_with("res://"):
         _load_packed_sheet(sheet_path)
@@ -540,14 +540,14 @@ func get_slots(asset_id: String) -> Array:
     return asset.get("slots", [])
 
 ## Sheets that hold a worn look under each frame: the same frames again, one row
-## lower for each worse condition (tools/tree-art/stalls.py).
+## lower for each worse condition (tools/structure-art/stalls.py).
 const WORN_SHEETS := [
-    "res://assets/trees/stall-wood.png",
-    "res://assets/trees/stall-tiled.png",
-    "res://assets/trees/stall-fancy.png",
-    "res://assets/trees/stall-wood-smithy.png",
-    "res://assets/trees/stall-tiled-smithy.png",
-    "res://assets/trees/stall-fancy-smithy.png",
+    "res://assets/structures/stall-wood.png",
+    "res://assets/structures/stall-tiled.png",
+    "res://assets/structures/stall-fancy.png",
+    "res://assets/structures/stall-wood-smithy.png",
+    "res://assets/structures/stall-tiled-smithy.png",
+    "res://assets/structures/stall-fancy-smithy.png",
 ]
 ## The row of each condition the engine reports (sim.BusinessCondition).
 const WORN_ROWS := {"worn": 1, "badly_worn": 2}

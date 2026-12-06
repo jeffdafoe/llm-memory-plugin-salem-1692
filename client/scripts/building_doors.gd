@@ -18,7 +18,7 @@ extends RefCounted
 ## and calls draw() when it draws a building anew.
 
 ## The Tavern (migration LLM-1224-tavern-building) and its door sheet
-## (tools/tree-art/tavern.py build_door_sheet): TAVERN_DOOR_STEPS frames of the
+## (tools/structure-art/tavern.py build_door_sheet): TAVERN_DOOR_STEPS frames of the
 ## swing across, the day look then the lit one down, each a box over the
 ## doorway that lies TAVERN_DOOR_AT world px from the anchor. tavern.py --check
 ## reads these three lines.
@@ -41,7 +41,7 @@ const WORKSHOP_DOOR_AT := Vector2(-64, -44)
 const WORKSHOP_DOOR_FRAME := Vector2(78, 78)
 const WORKSHOP_DOOR_STEPS := 3
 const DOORS := {
-    TAVERN: {"art": preload("res://assets/trees/tavern-door.png"), "at": TAVERN_DOOR_AT,
+    TAVERN: {"art": preload("res://assets/structures/tavern-door.png"), "at": TAVERN_DOOR_AT,
         "frame": TAVERN_DOOR_FRAME, "steps": TAVERN_DOOR_STEPS},
     INN: {"art": preload("res://assets/structures/inn-door.png"), "at": INN_DOOR_AT,
         "frame": INN_DOOR_FRAME, "steps": INN_DOOR_STEPS},

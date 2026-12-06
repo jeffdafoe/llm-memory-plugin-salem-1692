@@ -36,7 +36,7 @@ GOODS_DENSITY): the goods sheet is shared by every room that shows goods (a
 stall's counter, the Inn's desk, the Tavern's bar), so it has a density of
 its own, not a room's.
 
-The close-up is the inside of the booths the map draws (tools/tree-art/
+The close-up is the inside of the booths the map draws (tools/structure-art/
 stalls.py), seen over the long counter: the booth's back wall behind the
 keeper, shelved with stock on the plain stall; on the right the boarded back
 half of the side, with the keeper's door in it (LLM-1164); the roof's underside
@@ -67,7 +67,7 @@ ramp = C.ramp
 
 # The booths' own palettes, from the map art's painter. It is loaded under
 # another name: this module is stalls.py too.
-_spec = importlib.util.spec_from_file_location("booth_art", os.path.join(C.ROOT, "tools", "tree-art", "stalls.py"))
+_spec = importlib.util.spec_from_file_location("booth_art", os.path.join(C.ROOT, "tools", "structure-art", "stalls.py"))
 BOOTH = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(BOOTH)
 
@@ -258,7 +258,7 @@ def fieldstone(room, x0, y0, x1, y1, rnd, tone=0.42, size=(3.5, 6.5)):
 
 def back_wall(room, kind, x0, x1, top, bottom, rnd):
     """The booth's back wall behind the keeper, in the roof's shade (the
-    map's booth has it too, tools/tree-art/stalls.py): upright boards with
+    map's booth has it too, tools/structure-art/stalls.py): upright boards with
     their seams and a knot or two, a girt across them."""
     wood = wood_of(kind)
     dressed = kind == "fancy"
@@ -414,7 +414,7 @@ def side_at(x0, t, h):
 def side_wall(room, kind, w, rnd):
     """The booth's right-hand side, receding from the front post to the back
     corner: the boarded back half of the side the map shows from outside,
-    with the keeper's door in it (tools/tree-art/stalls.py side_wall). Its
+    with the keeper's door in it (tools/structure-art/stalls.py side_wall). Its
     open front half is out of sight in front of the counter's end. Clapboards
     closing toward the back, the door in a lighter frame: planks, two strap
     hinges, a latch; red on the Fancy stall, as outside."""
