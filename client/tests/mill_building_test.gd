@@ -15,7 +15,11 @@ extends SceneTree
 ##     WHEEL_RUN with it up while he is in, easing between, in the lit rows at
 ##     night;
 ##   - the room's gearing follows the wheel (wheel_step), and the room's entry
-##     says so.
+##     says so (interior_panel_test.gd drives the gearing sprite itself);
+##   - a state change redrawn through the event path keeps the same door and
+##     wheel holders over the new picture, the wheel in the lit rows, its
+##     phase kept;
+##   - a placement replaced under the same id starts its wheel afresh.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/mill_building_test.gd
@@ -27,6 +31,8 @@ const TESTS := [
     "_test_wheel_barely_turns_while_he_is_out",
     "_test_wheel_runs_while_he_is_in",
     "_test_room_gearing_follows_the_wheel",
+    "_test_redraw_keeps_door_and_wheel_on_top",
+    "_test_a_replaced_placement_starts_its_wheel_afresh",
 ]
 
 ## Loaded when the run starts: the script uses the Catalog autoload, which a
@@ -251,4 +257,84 @@ func _test_room_gearing_follows_the_wheel() -> void:
     if turning.size() == 1:
         _check("the gearing has the wheel's steps", int(turning[0]["frames"]), Doors.MILL_WHEEL_STEPS)
     _free(world)
+    _done()
+
+
+func _test_redraw_keeps_door_and_wheel_on_top() -> void:
+    _register()
+    var world = load("res://scripts/world.gd").new()
+    world.objects_node = Node2D.new()
+    root.add_child(world.objects_node)
+    var events = load("res://scripts/event_client.gd").new()
+    events.world = world
+    world._place_object({"id": "mill", "asset_id": MILL, "x": AT.x, "y": AT.y, "current_state": "default",
+        "tags": ["business", "wholesaler"]})
+    var mill: Node2D = world.placed_objects["mill"]
+    _joseph_in(world)
+    world.building_doors.passed("mill")
+    world.building_doors.tick(0.0)
+    world.building_doors.tick(1.0)
+    var wheel: Node2D = mill.get_node_or_null(Doors.WHEEL_NODE)
+    var door: Node2D = mill.get_node_or_null(Doors.ART_NODE)
+    var at: float = world.building_doors._wheel_at["mill"]
+    _check("before: the door is open", door != null and door.visible, true)
+    events._on_object_state_changed({"id": "mill", "state": "lit"})
+    await process_frame
+    _check("redrawn: the same wheel holder", mill.get_node_or_null(Doors.WHEEL_NODE) == wheel and is_instance_valid(wheel), true)
+    _check("redrawn: the same door holder", mill.get_node_or_null(Doors.ART_NODE) == door and is_instance_valid(door), true)
+    var pictures := mill.get_children().filter(func(c): return c is Sprite2D and not c.is_queued_for_deletion())
+    _check("redrawn: one picture", pictures.size(), 1)
+    if pictures.size() == 1:
+        var kids := mill.get_children()
+        _check("redrawn: the wheel over the new picture", kids.find(wheel) > kids.find(pictures[0]), true)
+        _check("redrawn: the door over the new picture", kids.find(door) > kids.find(pictures[0]), true)
+    _check("redrawn: the wheel's phase kept", world.building_doors._wheel_at["mill"], at)
+    _check("redrawn at night: the lit gate-up row", _wheel_cell(mill).position.y, 2 * Doors.MILL_WHEEL_FRAME.y)
+    world.building_doors.tick(0.1)
+    _check("ticked on: still the lit gate-up row", _wheel_cell(mill).position.y, 2 * Doors.MILL_WHEEL_FRAME.y)
+    for id in world.placed_npcs:
+        world.placed_npcs[id].free()
+    events.free()
+    world.objects_node.queue_free()
+    world.free()
+    _done()
+
+
+## A building node as world.gd's _place_object leaves one, for placed().
+func _node(asset: String) -> Node2D:
+    var n := Node2D.new()
+    n.position = AT
+    n.set_meta("object_id", "mill")
+    n.set_meta("asset_id", asset)
+    n.set_meta("current_state", "default")
+    return n
+
+
+func _test_a_replaced_placement_starts_its_wheel_afresh() -> void:
+    _register()
+    var world = load("res://scripts/world.gd").new()
+    var doors = world.building_doors
+    var first := _node(MILL)
+    doors.placed(first)
+    doors.tick(0.0)
+    doors.tick(5.0)
+    _check("the first Mill's wheel has turned", doors._wheel_at.get("mill", 0.0) > 0.0, true)
+    # Redrawn in place (the same node placed again): the wheel keeps its phase.
+    var at: float = doors._wheel_at["mill"]
+    doors.placed(first)
+    _check("the same node placed again: the phase kept", doors._wheel_at.get("mill", -1.0), at)
+    # Replaced under the same id by something with no door, then by a Mill
+    # again: no phase survives either change.
+    var plain := _node("not-a-door-asset")
+    doors.placed(plain)
+    _check("replaced by something doorless: no wheel phase left", doors._wheel_at.has("mill"), false)
+    _check("replaced by something doorless: no wheel pace left", doors._wheel_pace.has("mill"), false)
+    var second := _node(MILL)
+    doors.placed(second)
+    _check("a Mill again: no phase carried over", doors._wheel_at.has("mill"), false)
+    doors.tick(0.0)
+    _check("a Mill again: its wheel starts at the first step", doors.wheel_step("mill", Doors.MILL_WHEEL_STEPS), 0)
+    for n in [first, plain, second]:
+        n.free()
+    world.free()
     _done()

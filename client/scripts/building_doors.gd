@@ -118,6 +118,7 @@ func placed(node: Node2D) -> void:
     if _buildings.get(sid) != node:
         _swing.erase(sid)
         _hold.erase(sid)
+        _wheel_at.erase(sid)
         _wheel_pace.erase(sid)
     if door_of(str(node.get_meta("asset_id", ""))).is_empty():
         _buildings.erase(sid)
@@ -188,11 +189,12 @@ func tick(delta: float) -> void:
             continue
         # A wheel first seen starts at the pace it should have, so one that
         # comes into view while Joseph is in is already turning.
-        var want := WHEEL_RUN if _keeper_in(sid) else WHEEL_LEAK
+        var driven := _keeper_in(sid)
+        var want := WHEEL_RUN if driven else WHEEL_LEAK
         var pace: float = move_toward(_wheel_pace.get(sid, want), want, WHEEL_EASE * delta)
         _wheel_pace[sid] = pace
         _wheel_at[sid] = fmod(_wheel_at.get(sid, 0.0) + pace * delta, float(wheel["steps"]))
-        _draw_wheel(_buildings[sid], wheel)
+        _draw_wheel(_buildings[sid], wheel, driven)
 
 
 ## Which step of its cycle the wheel of `sid` is at, 0 to `steps` - 1 (a
@@ -236,7 +238,7 @@ func draw(node: Node2D) -> void:
     if door.is_empty():
         return
     if door.has("wheel"):
-        _draw_wheel(node, door["wheel"])
+        _draw_wheel(node, door["wheel"], _keeper_in(str(node.get_meta("object_id", ""))))
     var holder: Node2D = node.get_node_or_null(ART_NODE)
     var swing: float = _swing.get(str(node.get_meta("object_id", "")), 0.0)
     if swing <= 0.0:
@@ -262,9 +264,10 @@ func draw(node: Node2D) -> void:
     holder.visible = true
 
 
-## Draw a building's wheel at its step, in the row for its gate and its
-## state's look, over its picture (in its own holder, as the door's).
-func _draw_wheel(node: Node2D, wheel: Dictionary) -> void:
+## Draw a building's wheel at its step, in the row for its gate (up when
+## `driven`: its keeper is in) and its state's look, over its picture (in its
+## own holder, as the door's).
+func _draw_wheel(node: Node2D, wheel: Dictionary, driven: bool) -> void:
     var holder: Node2D = node.get_node_or_null(WHEEL_NODE)
     if holder == null:
         holder = Node2D.new()
@@ -282,5 +285,5 @@ func _draw_wheel(node: Node2D, wheel: Dictionary) -> void:
     var sid := str(node.get_meta("object_id", ""))
     var frame: Vector2 = wheel["frame"]
     var column := int(_wheel_at.get(sid, 0.0)) % int(wheel["steps"])
-    var row := (2 if str(node.get_meta("current_state", "")) == LIT_STATE else 0) + (0 if _keeper_in(sid) else 1)
+    var row := (2 if str(node.get_meta("current_state", "")) == LIT_STATE else 0) + (0 if driven else 1)
     (holder.get_child(0) as Sprite2D).region_rect = Rect2(Vector2(column, row) * frame, frame)

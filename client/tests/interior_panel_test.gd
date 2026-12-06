@@ -129,6 +129,7 @@ const TESTS := [
     "_test_packed_room_sheets",
     "_test_packed_stall_sheets",
     "_test_windows_follow_daylight",
+    "_test_mill_gearing_turns_with_the_wheel",
 ]
 
 const STALL := "stall-1"
@@ -5975,4 +5976,42 @@ func _test_packed_stall_sheets() -> void:
         last = maxi(last, StallScenes.OTHER)
         var pile := StallScenes.cell_rect(2 * last + 1)
         _check("every good's pile inside the sheet", pile.end.y <= goods.get_height() and pile.end.x <= goods.get_width(), true)
+    _done()
+
+
+## The Mill's gearing (LLM-1258) is an anim that `turns_with` the wheel: its
+## sprite shows the frame the Mill's wheel outside is at (building_doors.gd
+## wheel_step), not one of its own clock, and follows it as it turns.
+func _test_mill_gearing_turns_with_the_wheel() -> void:
+    const MILL_ID := "b6f5fdfb-ca48-492d-978e-55239b8e53a1"
+    const MILL_ART := "1d3b6a52-6f0e-4c58-9a4e-5b8c1e7f2a61"
+    _clear_people()
+    _panel.close()
+    var mill := Node2D.new()
+    mill.set_meta("object_id", MILL_ID)
+    mill.set_meta("asset_id", MILL_ART)
+    mill.set_meta("current_state", "default")
+    _world.building_doors.placed(mill)
+    _person("pc", _farmer(), MILL_ID)
+    _panel.open(MILL_ID)
+    var gear: Sprite2D = null
+    for p in _pieces():
+        if p.has_meta("turns_with"):
+            gear = p
+    _check("the Mill's gearing is drawn among the furniture", gear != null, true)
+    if gear != null:
+        _check("its strip in frames", gear.hframes, 16)
+        _world.building_doors._wheel_at[MILL_ID] = 5.4
+        _panel._animate(0.5)
+        _check("at the wheel's step", gear.frame, 5)
+        _world.building_doors._wheel_at[MILL_ID] = 12.9
+        _panel._animate(0.5)
+        _check("following the wheel round", gear.frame, 12)
+        _panel._anim_time = 100.0
+        _panel._animate(0.0)
+        _check("not on the window's own clock", gear.frame, 12)
+    _panel.close()
+    _world.building_doors._buildings.erase(MILL_ID)
+    _world.building_doors._wheel_at.erase(MILL_ID)
+    mill.free()
     _done()
