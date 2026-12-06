@@ -1,6 +1,7 @@
 extends RefCounted
-## A building's front door on the map (LLM-1225): the Tavern's swings inward
-## for whoever goes in or comes out and shuts behind them. The engine has them
+## A building's front door on the map (LLM-1225): the Tavern's and the Inn's
+## (LLM-1241) swing inward for whoever goes in or comes out and shut behind
+## them. The engine has them
 ## on the door tile (the asset's door offset) as they pass; nothing here moves
 ## anyone.
 ##
@@ -21,9 +22,18 @@ const TAVERN := "c0931ece-b4ae-4e51-9ba8-a095b7687300"
 const TAVERN_DOOR_AT := Vector2(14, -40)
 const TAVERN_DOOR_FRAME := Vector2(26, 80)
 const TAVERN_DOOR_STEPS := 3
+## The Inn (migration LLM-1241-inn-building) and its door sheet, the same way
+## (tools/structure-art/inn.py build_door_sheet); inn.py --check reads these
+## four lines.
+const INN := "cc041321-f924-4204-ad41-0e6688cafb0e"
+const INN_DOOR_AT := Vector2(-44, -48)
+const INN_DOOR_FRAME := Vector2(24, 74)
+const INN_DOOR_STEPS := 3
 const DOORS := {
     TAVERN: {"art": preload("res://assets/trees/tavern-door.png"), "at": TAVERN_DOOR_AT,
         "frame": TAVERN_DOOR_FRAME, "steps": TAVERN_DOOR_STEPS},
+    INN: {"art": preload("res://assets/structures/inn-door.png"), "at": INN_DOOR_AT,
+        "frame": INN_DOOR_FRAME, "steps": INN_DOOR_STEPS},
 }
 ## The state whose look is the door sheet's second row.
 const LIT_STATE := "lit"

@@ -1,15 +1,17 @@
 extends Node2D
 ## Smoke from a chimney on the map: dark puffs leave a smithy's flue while the
-## forge is lit (LLM-1198), paler wood smoke the Tavern's while its hearth burns
-## (LLM-1224). Puffs swell, drift off on the wind and thin out. The node stays
+## forge is lit (LLM-1198), paler wood smoke the Tavern's and the Inn's while
+## their hearth burns (LLM-1224, LLM-1241). Puffs swell, drift off on the wind and thin out. The node stays
 ## while the last of them fade.
 
 ## The smithy's flue, from the stall's anchor, world px (tools/tree-art/stalls.py chimney).
 const FLUE := Vector2(-16, -174)
 ## Buildings whose chimney smokes while their hearth burns: asset id -> the
-## flue from the anchor, world px (tools/tree-art/tavern.py flue_offset).
+## flue from the anchor, world px (tools/tree-art/tavern.py and
+## tools/structure-art/inn.py flue_offset).
 const HEARTH_FLUES := {
     "c0931ece-b4ae-4e51-9ba8-a095b7687300": Vector2(27, -261),     # the Tavern (LLM-1224)
+    "cc041321-f924-4204-ad41-0e6688cafb0e": Vector2(27, -227),     # the Inn (LLM-1241)
 }
 ## Wood smoke off a hearth: paler and thinner than the forge's coal smoke.
 const WOOD_SMOKE := Color(0.52, 0.5, 0.48, 0.6)
