@@ -76,6 +76,13 @@ func init() {
 			build: wrightCallBothServicesCopresentScenario,
 		},
 		perceptionScenario{
+			name: "wright_call_two_owners_copresent",
+			summary: "LLM-1255: Lewis with Ezekiel and Hannah, no orders yet; the Blacksmith (wear 230) and the Inn (wear 200) " +
+				"are both in the window. The call names Ezekiel's work, then 'Hannah Boggs is here too' with the Inn's mending " +
+				"and its own ask, and one offer imperative — so whichever owner asks his rate, his page has her work.",
+			build: wrightCallTwoOwnersCopresentScenario,
+		},
+		perceptionScenario{
 			name: "wright_repair_job_short_nails_owner_sells",
 			summary: "LLM-1092: Lewis at the Blacksmith with 2 of the 5 nails Ezekiel's paid repair takes, and Ezekiel — who " +
 				"makes nails — in his huddle with 10. The rounds list the job and give the co-present nail buy; no start line.",
@@ -255,6 +262,35 @@ func wrightCallBothServicesCopresentScenario() (*sim.Snapshot, sim.ActorID, []si
 	return snap, "lewis", nil
 }
 
+// wrightCallTwoOwnersCopresentScenario is the live 2026-12-06 shape (LLM-1255):
+// two owners with work due in the wright's huddle. Before, only the worse one
+// (here the Blacksmith) rendered, and the wright sold the other owner his job
+// nails when she asked his rate.
+func wrightCallTwoOwnersCopresentScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	snap := wrightVillageBase(230, 0)
+	huddleUp(snap)
+	zero := 0
+	snap.Actors["hannah"] = &sim.ActorSnapshot{
+		Kind:              sim.KindNPCShared,
+		DisplayName:       "Hannah Boggs",
+		Role:              "innkeeper",
+		State:             sim.StateIdle,
+		Pos:               sim.TilePos{X: 10, Y: 10},
+		WorkStructureID:   "inn",
+		InsideStructureID: "smithy",
+		CurrentHuddleID:   "h1",
+		Coins:             40,
+		Needs:             map[sim.NeedKey]int{},
+		Inventory:         map[sim.ItemKind]int{},
+	}
+	snap.Huddles["h1"].Members["hannah"] = struct{}{}
+	snap.Structures["inn"] = plainStructure("inn", "Inn")
+	snap.VillageObjects["inn"] = &sim.VillageObject{ID: "inn", DisplayName: "Inn", Pos: sim.WorldPos{X: 640, Y: 320},
+		OwnerActorID: "hannah", Tags: []string{sim.TagBusiness, "lodging"}, Wear: 200,
+		LoiterOffsetX: &zero, LoiterOffsetY: &zero}
+	return snap, "lewis", nil
+}
+
 func wrightRepairJobShortNailsOwnerSellsScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap := wrightVillageBase(200, 0)
 	bookWright(snap, 51, sim.BusinessRepairKind, 16, 0)
@@ -310,6 +346,11 @@ func TestWrightServiceGoldenTokens(t *testing.T) {
 		{"wright call both", wrightCallBothServicesCopresentScenario,
 			[]string{"You're with Ezekiel Crane now", "the bellows and anvil at the Blacksmith are due for your attention",
 				"the Blacksmith itself is worn and wants mending", "Offer your work — tell them your rate (speak)."},
+			[]string{"Work you've been paid for"}},
+		{"wright call two owners", wrightCallTwoOwnersCopresentScenario,
+			[]string{"You're with Ezekiel Crane now, and the Blacksmith itself is worn and wants mending.",
+				"Hannah Boggs is here too, and the Inn itself is worn and wants mending.",
+				"Offer your work — tell them your rate (speak)."},
 			[]string{"Work you've been paid for"}},
 		{"wright short nails", wrightRepairJobShortNailsOwnerSellsScenario,
 			[]string{"it takes 5 nails, and you have 2", "You're short of nails for the work you've taken on"},

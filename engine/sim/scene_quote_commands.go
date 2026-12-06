@@ -269,6 +269,12 @@ func SceneQuoteCreate(
 			// the seller never offered.
 			commission := quoteCommissionable(w, seller, resolvedLines, consumeNow)
 			makeToOrder := false
+			// LLM-1255: the goods the seller keeps for his own use (makings, the
+			// garment on his back, a farm's upkeep shovels — keptForUse) are not
+			// for trade. His carry line says so, and barter and labor pay already
+			// refuse them (spokenForShortfall); the quote must refuse them too, or
+			// the wright sells his job nails as "the repair".
+			spokenFor := SpokenFor(w.ItemKinds, w.Recipes, LiveBarterHolder(w, seller))
 			for _, ln := range resolvedLines {
 				// Overflow guard: Qty * effectiveConsumers must fit in int.
 				// Inputs are capped at MaxSceneQuoteQty (MaxInt32), so on a
@@ -313,6 +319,12 @@ func SceneQuoteCreate(
 						"insufficient stock (have %d %s, reserved %d, need %d) — quote a smaller quantity before posting.",
 						seller.Inventory[ln.ItemKind], ln.ItemKind, reserved, needed,
 					)
+				}
+				// Enough held past the buyers' orders, but not past what he
+				// keeps for use. A commission lot stands on the forge, so the
+				// held units are not what it sells.
+				if spare := SpareQty(seller.Inventory, spokenFor, ln.ItemKind); spare < needed && !commission {
+					return nil, quoteKeptForUseError(ln.ItemKind, seller.Inventory[ln.ItemKind], spare, spokenFor[ln.ItemKind].Reason)
 				}
 			}
 
@@ -1005,4 +1017,28 @@ func quoteLinesEqual(a, b []QuoteLine) bool {
 		}
 	}
 	return len(counts) == 0
+}
+
+// quoteKeptForUseError is the sell refusal for goods the seller keeps for his
+// own use (LLM-1255). It names the reason in the words his carry line uses
+// (perception.spokenForAnnotation), so the tool and the prompt agree, and says
+// how many he can spare when some are.
+func quoteKeptForUseError(kind ItemKind, held, spare int, reason SpokenForReason) error {
+	why := "kept to work with"
+	switch reason {
+	case SpokenForGarment:
+		why = "your own clothes"
+	case SpokenForUpkeep:
+		why = "for the farm's upkeep"
+	}
+	if spare <= 0 {
+		return fmt.Errorf(
+			"the %d %s you carry are %s — not for trade, so you cannot offer them.",
+			held, kind, why,
+		)
+	}
+	return fmt.Errorf(
+		"you can spare only %d %s — the rest you carry are %s, not for trade. Quote %d or fewer.",
+		spare, kind, why, spare,
+	)
 }
