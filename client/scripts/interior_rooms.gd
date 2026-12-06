@@ -20,7 +20,8 @@ class_name InteriorRooms
 ## and sorted by its `sort_y` — whoever's feet are above that line is drawn
 ## behind the piece, anyone below it in front. `seats` are the chairs: each a
 ## SEATS kind where its sitter's feet are (a plan's seat station; the bench its
-## middle), `west` mirrored. `anims` are strips of `frames`
+## middle), `west` mirrored. `piece_seats` names seat stations whose seat is one
+## of the room's own pieces (the Workshop's shaving horse): they have no chair. `anims` are strips of `frames`
 ## equal frames side by side, top-left at x/y, played at `fps`; with a
 ## `sort_y` they sort like a piece, without one they are part of the wall.
 ## A room with a window has a `daylight` sheet (LLM-1212): the light in its
@@ -158,6 +159,8 @@ const ROOMS := {
             {"x": 98, "y": 82, "w": 12, "h": 16, "sort_y": 97},
         ],
         "anims": [],
+        # The shaving horse is the seat: a piece of the room, with no chair.
+        "piece_seats": ["shaving_horse"],
     },
     # Homes (LLM-782): one room per house type, keyed by the plan's `art` — every
     # home placed as that type shares it; the title is the home's name. Built
