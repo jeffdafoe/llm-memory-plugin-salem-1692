@@ -306,10 +306,7 @@ func (r *ContactRecord) tier(now time.Time, sameTalk, brake, horizon time.Durati
 	if r == nil {
 		return ContactTierNone, 0
 	}
-	past := r.At
-	if n := len(past); n > 0 && now.Sub(past[n-1]) <= sameTalk {
-		past = past[:n-1]
-	}
+	past := r.pastTalks(now, sameTalk)
 	horizonCutoff := now.Add(-horizon)
 	brakeCutoff := now.Add(-brake)
 
@@ -333,6 +330,61 @@ func (r *ContactRecord) tier(now time.Time, sameTalk, brake, horizon time.Durati
 	default:
 		return ContactTierBrakeWeighted, recent
 	}
+}
+
+// pastTalks is the trail less the talk going on now (the newest entry while it
+// is inside sameTalk) — the rule tier states above. Shared with countSince so
+// the two can never disagree about which talks are history.
+func (r *ContactRecord) pastTalks(now time.Time, sameTalk time.Duration) []time.Time {
+	past := r.At
+	if n := len(past); n > 0 && now.Sub(past[n-1]) <= sameTalk {
+		past = past[:n-1]
+	}
+	return past
+}
+
+// countSince counts the past talks inside the brake window that are at or after
+// `since`. Bounded by the brake window as well, so it never exceeds the count
+// tier returns: a talk this function counts is always one the tier already
+// weighs as a brake.
+func (r *ContactRecord) countSince(since, now time.Time, sameTalk, brake time.Duration) int {
+	if r == nil {
+		return 0
+	}
+	floor := now.Add(-brake)
+	if since.After(floor) {
+		floor = since
+	}
+	n := 0
+	for _, t := range r.pastTalks(now, sameTalk) {
+		if !t.Before(floor) {
+			n++
+		}
+	}
+	return n
+}
+
+// ContactCountSince counts the subject's recent talks with peer that happened at
+// or after `since`, off a published snapshot (LLM-1253). Perception passes the
+// start of the subject's current round, so only talks inside THIS round are
+// called "this round". A zero `since` means the round's start is unknown and
+// counts nothing, rather than claiming every recent talk for the round.
+func (s *Snapshot) ContactCountSince(subjectID, peerID ActorID, since, now time.Time) int {
+	if s == nil || s.ContactLedger == nil || since.IsZero() {
+		return 0
+	}
+	byPeer, ok := s.ContactLedger[subjectID]
+	if !ok {
+		return 0
+	}
+	sameTalk, brake := s.HuddleLiveWindow, s.ContactBrakeWindow
+	if sameTalk <= 0 {
+		sameTalk = HuddleLiveWindowDefault
+	}
+	if brake <= 0 {
+		brake = DefaultContactBrakeWindow
+	}
+	return byPeer[peerID].countSince(since, now, sameTalk, brake)
 }
 
 // CloneContactLedger deep-copies the ledger for the published snapshot and the

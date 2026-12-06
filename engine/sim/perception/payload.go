@@ -1840,13 +1840,6 @@ type DwellCreditView struct {
 type SurroundingsView struct {
 	InsideStructureID sim.StructureID
 
-	// OnRound is true while the subject is carrying a rounds circuit. Used only
-	// to choose between "this round" and a bare time phrase in the LLM-547
-	// contact lines — the round itself is rendered from RoundsView, not here.
-	// Shares actorOnRound with the rounds cue so the two can never disagree
-	// about whether a round is under way.
-	OnRound bool
-
 	// StructureName is the structure's DisplayName, or empty when the
 	// actor is outdoors or the structure is absent from the snapshot.
 	StructureName string
@@ -2357,6 +2350,13 @@ type HuddleMember struct {
 	// window, carried so the weighted line can say "twice" without re-deriving a
 	// count that could drift from the tier. Zero below the brake tiers.
 	ContactRecentCount int
+
+	// ContactRoundCount is how many of those recent talks fall inside the
+	// subject's CURRENT round (LLM-1253): at or after the round's start. Zero
+	// when the subject is on no round. Render says "this round" only when the
+	// talks it counts are all in this round; a talk from the round before reads
+	// as "a short while ago". Never exceeds ContactRecentCount.
+	ContactRoundCount int
 }
 
 // AnchorsView carries the actor's own home and work structures as standing

@@ -357,7 +357,7 @@ func SpeakTo(speakerID ActorID, text, to string, mentions []SpeakMention, hasNew
 				}
 			}
 
-			// LLM-547: credit the per-pair contact ledger, both directions.
+			// LLM-547: credit the per-pair contact ledger.
 			// Deliberately NOT inside the RecordInteraction loop above: that
 			// command's kind gate (shared-VA only, visitors skipped both sides) is
 			// exactly what this ledger must not inherit — the constable and the
@@ -366,9 +366,16 @@ func SpeakTo(speakerID ActorID, text, to string, mentions []SpeakMention, hasNew
 			//
 			// Only the person spoken to is credited, not everyone in earshot
 			// (LLM-1196). RecordContact ignores an empty partner.
+			//
+			// The SPEAKER's trail only (LLM-1253). "You have had your word with X"
+			// means you said something to X. Crediting the listener too turned
+			// lines said AT someone into talks he had: the constable was told he
+			// had had his word with the smith twice, with little left unsaid, when
+			// only the smith had spoken — and he walked off without raising the
+			// matter he had come about. In a real exchange both sides speak, so
+			// both trails fill anyway.
 			partner := contactPartner(addressedID, peerIDs)
 			w.RecordContact(speakerID, partner, at)
-			w.RecordContact(partner, speakerID, at)
 
 			// ZBBS-WORK-370 turn-state edges. The speaker now awaits a reply
 			// from its resolved addressee (no-op when it addressed the whole

@@ -2195,6 +2195,11 @@ type ActorSnapshot struct {
 	RouteLabel        string
 	RouteStopObjectID VillageObjectID
 
+	// RouteStartedAt is when the rounds route now under way was installed
+	// (NPCRoute.StartedAt), set alongside RouteLabel. Perception counts only the
+	// talks at or after it as "this round" (LLM-1253). Zero when not on a round.
+	RouteStartedAt time.Time
+
 	// RouteStopsAhead is how many stops still lie ahead AFTER the one the actor is
 	// standing at — set only alongside RouteStopObjectID (i.e. only once arrived),
 	// 0 at the final stop. It lets the rounds cue carry the circuit forward

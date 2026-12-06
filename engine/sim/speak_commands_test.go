@@ -381,7 +381,7 @@ func TestSpeak_KindNPCSharedGate_Matrix(t *testing.T) {
 // TestSpeak_ContactLedgerIgnoresTheRelationshipKindGate is the LLM-547 mirror of
 // TestSpeak_KindNPCSharedGate_Matrix above, and the two are meant to be read
 // together: the SAME four kind pairings that make the relationship write drop out
-// must ALL credit the contact ledger, in both directions.
+// must ALL credit the contact ledger — the speaker's side of it (LLM-1253).
 //
 // This is the ticket's load-bearing design decision, so it gets a test rather
 // than a comment. RecordInteraction is gated to KindNPCShared because a stateful
@@ -418,15 +418,15 @@ func TestSpeak_ContactLedgerIgnoresTheRelationshipKindGate(t *testing.T) {
 				t.Fatalf("Speak: %v", err)
 			}
 			snap := w.Published()
-			// Both directions: the listener has as much reason not to re-open the
-			// subject as the speaker does. Read once the talk has gone quiet.
+			// Read once the talk has gone quiet. Only the speaker is credited: the
+			// peer was spoken to and said nothing (LLM-1253).
 			now = now.Add(10 * time.Minute)
 			if tier, _ := snap.ContactTierFor("s", "p", now); tier != sim.ContactTierBrakeQuiet {
 				t.Errorf("speaker→peer tier = %v, want ContactTierBrakeQuiet — the contact ledger must "+
 					"credit every kind pairing, unlike the relationship write", tier)
 			}
-			if tier, _ := snap.ContactTierFor("p", "s", now); tier != sim.ContactTierBrakeQuiet {
-				t.Errorf("peer→speaker tier = %v, want ContactTierBrakeQuiet", tier)
+			if tier, _ := snap.ContactTierFor("p", "s", now); tier != sim.ContactTierNone {
+				t.Errorf("peer→speaker tier = %v, want ContactTierNone — being spoken to is not having your word", tier)
 			}
 		})
 	}
@@ -467,12 +467,12 @@ func TestSpeak_ContactLedgerCreditsOnlyThePersonSpokenTo(t *testing.T) {
 			if tc.wantSpoken {
 				wantEzekiel = sim.ContactTierBrakeQuiet
 			}
-			for _, pair := range [][2]sim.ActorID{{"anne", "ezekiel"}, {"ezekiel", "anne"}} {
-				if tier, _ := snap.ContactTierFor(pair[0], pair[1], later); tier != wantEzekiel {
-					t.Errorf("%s→%s tier = %v, want %v", pair[0], pair[1], tier, wantEzekiel)
-				}
+			if tier, _ := snap.ContactTierFor("anne", "ezekiel", later); tier != wantEzekiel {
+				t.Errorf("anne→ezekiel tier = %v, want %v", tier, wantEzekiel)
 			}
-			for _, pair := range [][2]sim.ActorID{{"anne", "player"}, {"player", "anne"}, {"ezekiel", "player"}} {
+			// Ezekiel was spoken to and did not answer, so nothing is on his side
+			// (LLM-1253).
+			for _, pair := range [][2]sim.ActorID{{"ezekiel", "anne"}, {"anne", "player"}, {"player", "anne"}, {"ezekiel", "player"}} {
 				if tier, _ := snap.ContactTierFor(pair[0], pair[1], later); tier != sim.ContactTierNone {
 					t.Errorf("%s→%s tier = %v, want ContactTierNone — he only overheard", pair[0], pair[1], tier)
 				}
@@ -522,10 +522,10 @@ func TestSpeak_FirstHelloIsNotHistory(t *testing.T) {
 		}
 	}
 
-	// The hello itself is on record, so the silence below is the live talk being
-	// left out, not a missing credit.
-	if rec := w.Published().ContactLedger["anne"]["player"]; rec == nil || len(rec.At) != 1 {
-		t.Fatalf("anne→player record = %+v, want exactly the hello", rec)
+	// The hello itself is on record (on the player's side, since he said it), so
+	// the silence below is the live talk being left out, not a missing credit.
+	if rec := w.Published().ContactLedger["player"]["anne"]; rec == nil || len(rec.At) != 1 {
+		t.Fatalf("player→anne record = %+v, want exactly the hello", rec)
 	}
 	got := perception.Render(perception.Build(w.Published(), "anne", nil), perception.DefaultRenderConfig())
 	if strings.Contains(got.EphemeralText, "your word with Jefferey") {
@@ -552,12 +552,12 @@ func TestSpeak_ContactLedgerReachesPerception(t *testing.T) {
 	)
 	defer stop()
 
-	// The listener must KNOW the speaker by name, or the contact line is
+	// The speaker must KNOW the listener by name, or the contact line is
 	// withheld along with the name (an unacquainted peer renders as "a stranger",
 	// and this line cannot say "a stranger" — it must carry the verbatim
 	// DisplayName resolveAddressee matches on).
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-		world.Actors["p"].Acquaintances = map[string]sim.Acquaintance{"Gideon Marsh": {}}
+		world.Actors["s"].Acquaintances = map[string]sim.Acquaintance{"Prudence Ward": {}}
 		return nil, nil
 	}}); err != nil {
 		t.Fatalf("seed acquaintance: %v", err)
@@ -595,13 +595,56 @@ func TestSpeak_ContactLedgerReachesPerception(t *testing.T) {
 			snap.ContactBrakeWindow, snap.ContactRecallHorizon)
 	}
 
-	got := perception.Render(perception.Build(snap, "p", nil), perception.DefaultRenderConfig())
+	got := perception.Render(perception.Build(snap, "s", nil), perception.DefaultRenderConfig())
 	// EphemeralText carries "## Around you" — the contact line is per-tick
-	// decision support, not durable history the adapter replays. The listener is
+	// decision support, not durable history the adapter replays. The speaker is
 	// on no round, so the phrasing is the bare time form rather than "this round".
-	const want = "You had your word with Gideon Marsh a short while ago."
+	const want = "You had your word with Prudence Ward a short while ago."
 	if !strings.Contains(got.EphemeralText, want) {
-		t.Errorf("the listener's prompt does not carry the contact line.\nwant substring: %q\ngot:\n%s", want, got.EphemeralText)
+		t.Errorf("the speaker's prompt does not carry the contact line.\nwant substring: %q\ngot:\n%s", want, got.EphemeralText)
+	}
+}
+
+// TestSpeak_BeingSpokenToIsNotHavingYourWord replays the LLM-1253 live case
+// through real Speak commits. The smith spoke to the constable twice and the
+// constable never answered. Then the constable arrives at the forge: his scene
+// must not say he has had his word with the smith. Live it said "twice already
+// this round — there was little left unsaid", and he walked off without raising
+// the matter he had come about.
+func TestSpeak_BeingSpokenToIsNotHavingYourWord(t *testing.T) {
+	w, stop := buildSpeakTestWorld(t,
+		actorSpec{id: "gideon", displayName: "Gideon Marsh", kind: sim.KindNPCStateful, huddleID: "h1"},
+		actorSpec{id: "ezekiel", displayName: "Ezekiel Crane", kind: sim.KindNPCStateful, huddleID: "h1"},
+	)
+	defer stop()
+
+	now := time.Now().UTC()
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		world.Actors["gideon"].Acquaintances = map[string]sim.Acquaintance{"Ezekiel Crane": {}}
+		world.Huddles["h1"] = &sim.Huddle{
+			ID:             "h1",
+			Members:        map[sim.ActorID]struct{}{"gideon": {}, "ezekiel": {}},
+			StartedAt:      now,
+			LastActivityAt: now,
+		}
+		return nil, nil
+	}}); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	for _, ago := range []time.Duration{60 * time.Minute, 11 * time.Minute} {
+		if _, err := w.Send(sim.SpeakTo("ezekiel", "Constable, what brings you to my bench?", "Gideon Marsh", nil, true, now.Add(-ago))); err != nil {
+			t.Fatalf("SpeakTo: %v", err)
+		}
+	}
+
+	snap := w.Published()
+	if tier, _ := snap.ContactTierFor("ezekiel", "gideon", now); tier != sim.ContactTierBrakeWeighted {
+		t.Fatalf("ezekiel→gideon tier = %v, want ContactTierBrakeWeighted — the smith did speak twice, "+
+			"so without it the check below proves nothing", tier)
+	}
+	got := perception.Render(perception.Build(snap, "gideon", nil), perception.DefaultRenderConfig())
+	if strings.Contains(got.EphemeralText, "your word with Ezekiel Crane") {
+		t.Errorf("the constable is told he had his word with a smith he never spoke to:\n%s", got.EphemeralText)
 	}
 }
 
