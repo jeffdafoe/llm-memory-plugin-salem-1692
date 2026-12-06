@@ -125,4 +125,29 @@ func TestQuoteKeptForUse_CommissionGoesToTheForge(t *testing.T) {
 	if !ok || !q.MakeToOrder {
 		t.Fatalf("quote = %+v (found %v), want a make-to-order lot — the widget he holds is the one he wears", q, ok)
 	}
+
+	// The take pays for a widget yet to be made: the one he wears stays on him.
+	res, err := w.Send(sim.PayWithItem("alice", "Smith", "widget", 1, 6, false, nil, nil, qid, 0, "", at))
+	if err != nil {
+		t.Fatalf("take: %v", err)
+	}
+	if r := res.(sim.PayWithItemResult); r.State != sim.PayLedgerStateAccepted || !r.Commissioned || r.TookHome {
+		t.Fatalf("take result = %+v, want accepted and commissioned, nothing taken home", r)
+	}
+	alice, smith := readHoldings(t, w, "alice"), readHoldings(t, w, "smith")
+	if alice.Coins != 44 || smith.Coins != 6 {
+		t.Errorf("coins alice=%d smith=%d, want 44 / 6 (paid now)", alice.Coins, smith.Coins)
+	}
+	if alice.inv["widget"] != 0 || smith.inv["widget"] != 1 {
+		t.Errorf("widgets alice=%d smith=%d, want 0 / 1 (he keeps the one he wears)", alice.inv["widget"], smith.inv["widget"])
+	}
+	orders := readOrders(t, w)
+	if len(orders) != 1 {
+		t.Fatalf("orders = %+v, want one commission order", orders)
+	}
+	for _, o := range orders {
+		if o.State != sim.OrderStateReady || o.Item != "widget" || o.Qty != 1 || o.BuyerID != "alice" || o.SellerID != "smith" {
+			t.Errorf("order = %+v, want Ready widget×1 alice→smith", o)
+		}
+	}
 }

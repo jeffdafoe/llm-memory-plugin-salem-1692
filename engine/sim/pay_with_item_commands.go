@@ -3611,7 +3611,10 @@ func isCommissionOrder(w *World, seller *Actor, entry *PayLedgerEntry) bool {
 		return false
 	}
 	needed := entry.Qty * effConsumers
-	have := seller.Inventory[kind] - outstandingReadyOrderQty(w, seller.ID, kind)
+	// LLM-1255: count only the units he can spare — past his buyers' orders AND
+	// what he keeps for his own use (sellerSpareStock). Counting raw stock handed
+	// a maker's worn garment to a buyer whose quote was posted for the forge.
+	have, _ := sellerSpareStock(w, seller, kind)
 	return have < needed
 }
 
