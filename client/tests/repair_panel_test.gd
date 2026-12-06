@@ -1649,7 +1649,7 @@ func _test_sign_layers_match_the_stage() -> void:
         img.decompress()
     var mark := -1
     for y in img.get_height():
-        if img.get_pixel(0, y).is_equal_approx(Color8(240, 224, 97)):
+        if img.get_pixel(0, y).is_equal_approx(StageScript.C_ZONE_HI):
             mark = y
     _check("the stake has its notch", mark >= 0, true)
     var top := StageScript.sign_cord_top(0).floor()
