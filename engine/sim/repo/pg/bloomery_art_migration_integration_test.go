@@ -197,7 +197,7 @@ func TestBloomeryArtMigration_Integration(t *testing.T) {
 		                               || l.offset_x || ' ' || l.offset_y || ' ' || l.flicker_amplitude || ' ' || l.flicker_period_ms || ' ' || l.pair_offset_x
 		                          FROM asset_state_light l JOIN asset_state s ON s.id = l.state_id
 		                         WHERE s.asset_id IN ($1, $2, $3) ORDER BY 1`, ids...),
-			ids[0].(string)+" lit #FFA050 150 1 -25 -4 0.18 900 0\n"+ids[1].(string)+" lit #FFB872 110 1 4 -18 0.1 1500 0"; got != want {
+			ids[0].(string)+" lit #FFA050 150 1 -27 -6 0.18 900 0\n"+ids[1].(string)+" lit #FFB872 110 1 4 -18 0.1 1500 0"; got != want {
 			t.Errorf("%s: lights\n got %s\nwant %s", when, got, want)
 		}
 		if n := count(`SELECT count(*) FROM asset_slot WHERE asset_id IN ($1, $2, $3) AND slot_name = 'debris'`, ids...); n != 2 {

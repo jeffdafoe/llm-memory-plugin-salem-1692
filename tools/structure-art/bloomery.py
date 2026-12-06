@@ -26,9 +26,10 @@ ore by the mouth, split firewood stacked at the west end, a stump with an
 anvil on it to beat the bloom, a few finished bars by it, and the dark slag
 heap dumped beyond the east side.
 
-Seen corner-on like every building, with the Inn's and the Workshop's turn:
-the front faces down and left, in the light; the east end faces down and
-right, in shade. The generic pieces (shingles, rough lines, the shrink) are
+Seen corner-on like every building: the front faces down and left, in the
+light; the east end faces down and right, in shade. It is turned a few
+degrees clockwise from the common angle (TURN), so more of the east end
+shows. The generic pieces (shingles, rough lines, the shrink) are
 the Inn's (inn.py), the weathered boards the Workshop's (workshop.py); the
 painting kit lives in tools/landscape-art. stones() is the fieldstone the
 ironmaster's cottage shares (ironmaster_cottage.py).
@@ -56,12 +57,23 @@ import workshop as Wk   # noqa: E402  (the Workshop's weathered boards)
 OUT_DIR = os.path.join(B.ROOT, "client", "assets", "structures")
 NAME = "bloomery"
 DENSITY = 2
-FW, FH = 104, 96
+FW, FH = 104, 98
 
 # The shed on the ground (pack px): near corner N and the Inn's two directions.
-N = (67.0, 86.5)
-A = (-1.0, -0.30)
-BV = (0.60, -0.50)
+N = (61.5, 88.5)
+# The village's corner-on view gives every building the same two ground
+# directions, A = (-1, -0.30) along the front and BV = (0.60, -0.50) back
+# along the gable end: one ground basis, foreshortened by half going away.
+# TURN rotates that basis about the vertical, degrees, counterclockwise seen
+# from above positive (the front faces the viewer more, the end wall shows
+# less). The Bloomery is turned a little clockwise, so it does not sit on
+# the same angle as the Inn, the Workshop and the Tavern (Jeff, 2026-12-06).
+TURN = -9.0
+_L = math.hypot(1.0, 0.30 / 0.50)
+_BASE = math.atan2(-0.30 / 0.50, -1.0)
+_ANG = _BASE - math.radians(TURN)
+A = (_L * math.cos(_ANG), 0.5 * _L * math.sin(_ANG))
+BV = (-_L * math.sin(_ANG), 0.5 * _L * math.cos(_ANG))
 UW, VD = 50.0, 32.0         # the open front and the open east end
 E = 36.0                    # the eaves: high enough to show the furnace under them
 RV = VD / 2                 # the ridge over the middle
@@ -687,7 +699,7 @@ def build_sheet():
 
 # The catalog's anchor, frame px: the middle of the shed's ground plan,
 # gp(UW / 2, VD / 2) at density 2, to the whole pixel (migration LLM-1261).
-ANCHOR_PX = (103, 142)
+ANCHOR_PX = (102, 144)
 CATALOG = os.path.join(HERE, NAME + ".json")
 ASSET_ID = "235f7d16-af53-474f-a8ce-d5fd868caf2d"
 

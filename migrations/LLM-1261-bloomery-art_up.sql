@@ -10,18 +10,20 @@
 -- engine/sim/repo/pg/bloomery_art_migration_integration_test.go holds the
 -- rows this writes to the manifests.
 --   * "Bloomery" (235f7d16-…), tools/structure-art/bloomery.py:
---     client/assets/structures/bloomery.png, two 208x192 frames (default,
+--     client/assets/structures/bloomery.png, two 208x196 frames (default,
 --     lit) shown at render_scale 1. An open-sided timber shed over a
 --     fieldstone furnace, its stack up through the roof, the bellows beside
---     it, the ore heap, firewood, anvil, bars and slag heap in the yard.
---       Anchor: the middle of the shed's ground plan, frame px (103, 142).
+--     it, the ore heap, firewood, anvil, bars and slag heap in the yard;
+--     turned 9 degrees clockwise from the village's common corner-on angle,
+--     so it does not sit square with the Inn, the Workshop and the Tavern.
+--       Anchor: the middle of the shed's ground plan, frame px (102, 144).
 --       Footprint L3 R3 T4 B1, measured from the art's solid pixels as the
 --       Workshop's was; an obstacle. Door tile (-1, 1), on the footprint's
 --       front row before the furnace mouth. The shed is open, so the
 --       ironmaster stays in sight while he works: visible_when_inside, with
 --       no stand offset (he is drawn on the door tile, at the mouth).
 --       Lit state: night-active, its light (#FFA050, radius 150, flicker)
---       at the furnace mouth (-25, -4). Default: day-active.
+--       at the furnace mouth (-27, -6). Default: day-active.
 --       Debris slot before the mouth, clear of the ore heap and the anvil.
 --   * "Ironmaster's Cottage" (df8c4075-…), tools/structure-art/
 --     ironmaster_cottage.py: client/assets/structures/ironmaster_cottage.png,
@@ -63,7 +65,7 @@ BEGIN
     -- The rest are the same for all three, written and checked below.
     CREATE TEMP TABLE llm1261_asset ON COMMIT DROP AS
     SELECT * FROM (VALUES
-        (bloomery, 'Bloomery', 'structure', 'default', (103.0 / 208.0)::double precision, (142.0 / 192.0)::double precision,
+        (bloomery, 'Bloomery', 'structure', 'default', (102.0 / 208.0)::double precision, (144.0 / 196.0)::double precision,
          3, 3, 4, 1, -1, 1, true, true),
         (cottage, 'Ironmaster''s Cottage', 'structure', 'default', (106.0 / 188.0)::double precision, (124.0 / 164.0)::double precision,
          3, 2, 4, 1, -1, 1, false, true),
@@ -102,8 +104,8 @@ BEGIN
                                      frame_count integer NOT NULL, frame_rate double precision NOT NULL, tag text NOT NULL,
                                      PRIMARY KEY (asset_id, state)) ON COMMIT DROP;
     INSERT INTO llm1261_state VALUES
-        (bloomery, 'default', 'res://assets/structures/bloomery.png', 0, 0, 208, 192, 1, 0, 'day-active'),
-        (bloomery, 'lit', 'res://assets/structures/bloomery.png', 208, 0, 208, 192, 1, 0, 'night-active'),
+        (bloomery, 'default', 'res://assets/structures/bloomery.png', 0, 0, 208, 196, 1, 0, 'day-active'),
+        (bloomery, 'lit', 'res://assets/structures/bloomery.png', 208, 0, 208, 196, 1, 0, 'night-active'),
         (cottage, 'default', 'res://assets/structures/ironmaster_cottage.png', 0, 0, 188, 164, 1, 0, 'day-active'),
         (cottage, 'lit', 'res://assets/structures/ironmaster_cottage.png', 188, 0, 188, 164, 1, 0, 'night-active'),
         (pit, 'stocked', 'res://assets/trees/bog_ore_pit.png', 0, 0, 120, 80, 1, 0, 'berries'),
@@ -113,7 +115,7 @@ BEGIN
     -- cottage's at its casement.
     CREATE TEMP TABLE llm1261_light ON COMMIT DROP AS
     SELECT * FROM (VALUES
-        (bloomery, 'lit', '#FFA050', 150, 1.0::double precision, -25, -4, 0.18::double precision, 900, 0),
+        (bloomery, 'lit', '#FFA050', 150, 1.0::double precision, -27, -6, 0.18::double precision, 900, 0),
         (cottage, 'lit', '#FFB872', 110, 1.0::double precision, 4, -18, 0.1::double precision, 1500, 0)
     ) AS v (asset_id, state, color, radius, energy, offset_x, offset_y, flicker_amplitude, flicker_period_ms, pair_offset_x);
 
@@ -147,7 +149,7 @@ BEGIN
 
     -- Storm debris lands before the Bloomery's mouth and the cottage's door.
     DELETE FROM asset_slot WHERE asset_id IN (bloomery, cottage, pit);
-    INSERT INTO asset_slot (slot_name, offset_x, offset_y, asset_id) VALUES ('debris', -24, 46, bloomery), ('debris', 0, 40, cottage);
+    INSERT INTO asset_slot (slot_name, offset_x, offset_y, asset_id) VALUES ('debris', -36, 44, bloomery), ('debris', 0, 40, cottage);
 
     -- Checks: every authored column, against what it was written from.
     IF (SELECT count(*) FROM asset a JOIN llm1261_asset n ON n.id = a.id
@@ -183,7 +185,7 @@ BEGIN
         RAISE EXCEPTION 'LLM-1261: the lights are not one on each building''s lit state, as authored';
     END IF;
     IF (SELECT count(*) FROM asset_slot WHERE asset_id IN (bloomery, cottage, pit)) <> 2
-       OR NOT EXISTS (SELECT 1 FROM asset_slot WHERE asset_id = bloomery AND slot_name = 'debris' AND offset_x = -24 AND offset_y = 46)
+       OR NOT EXISTS (SELECT 1 FROM asset_slot WHERE asset_id = bloomery AND slot_name = 'debris' AND offset_x = -36 AND offset_y = 44)
        OR NOT EXISTS (SELECT 1 FROM asset_slot WHERE asset_id = cottage AND slot_name = 'debris' AND offset_x = 0 AND offset_y = 40) THEN
         RAISE EXCEPTION 'LLM-1261: the debris slots are not as authored';
     END IF;
