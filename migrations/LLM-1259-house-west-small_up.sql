@@ -33,9 +33,10 @@
 --     The old asset had no lit state.
 --   * Debris slot: in the yard before the south wall, for the storm heap.
 -- Nothing else stands within the new art at either home, so no prop moves.
--- Residents inside a home are stored on its door tile: those on the old one,
--- (0, -8), outside the new footprint, step onto the new one, (-2, 0); anyone
--- inside left outside the new footprint fails the migration.
+-- Nobody inside a home moves here: the residents stand on the old door tile,
+-- (0, -8), and at boot the engine puts everyone inside a structure onto its
+-- current door tile, the new (-2, 0) (LLM-1244, moveInsideActorsToDoors; the
+-- engine test TestHouseWestSmall_ResidentsAtBoot walks them out and back in).
 -- Each placement converts only from exactly where it stood, in its default
 -- state with no pin, so the down can put it back exactly; a rerun finds
 -- it on the new art where this put it and leaves the placement as it is;
@@ -123,16 +124,14 @@ BEGIN
     INSERT INTO asset_slot (slot_name, offset_x, offset_y, asset_id) VALUES ('debris', 10, 26, house_art);
 
     -- The placements, each if this database has it: where it stood on the old
-    -- art, and the tile centre it moves to; then, in actor tiles (the engine's
-    -- padded grid, world tile + (60, 112)), its anchor tile, the old door tile
-    -- (0, -8) and the new one (-2, 0).
+    -- art, and the tile centre it moves to.
     FOR home IN
         SELECT * FROM (VALUES
             ('019d9dd2-846d-7648-90ed-0744921c130f'::uuid, 'Colby Residence', 1613.68188476562::double precision, -1551.52282714844::double precision,
-             1616::double precision, -1552::double precision, 110, 63, 110::double precision, 55::double precision, 108::double precision, 63::double precision),
+             1616::double precision, -1552::double precision),
             ('019d9dd1-b776-7869-a6ff-d319f72d2278'::uuid, 'Warren Residence', 426.861694335938::double precision, -2074.95385742188::double precision,
-             432::double precision, -2064::double precision, 73, 47, 73::double precision, 39::double precision, 71::double precision, 47::double precision)
-        ) AS h (id, label, old_x, old_y, new_x, new_y, tile_x, tile_y, old_door_x, old_door_y, new_door_x, new_door_y)
+             432::double precision, -2064::double precision)
+        ) AS h (id, label, old_x, old_y, new_x, new_y)
     LOOP
         CONTINUE WHEN NOT EXISTS (SELECT 1 FROM village_object WHERE id = home.id);
         IF NOT EXISTS (SELECT 1 FROM village_object WHERE id = home.id AND asset_id IN (old_art, house_art)) THEN
@@ -159,16 +158,6 @@ BEGIN
         IF EXISTS (SELECT 1 FROM village_object WHERE id = home.id
                     AND (asset_id, x, y, loiter_offset_x, loiter_offset_y) IS DISTINCT FROM (house_art, home.new_x, home.new_y, -3, 1)) THEN
             RAISE EXCEPTION 'LLM-1259: the % placement did not move to the new art', home.label;
-        END IF;
-        -- Whoever is inside stands on the door tile; the old one, at the back,
-        -- is outside the new footprint, and the engine places an actor by
-        -- tile (structureContainingTile). Step them onto the new door tile.
-        UPDATE actor SET current_x = home.new_door_x, current_y = home.new_door_y
-         WHERE inside_structure_id = home.id::text AND current_x = home.old_door_x AND current_y = home.old_door_y;
-        IF EXISTS (SELECT 1 FROM actor WHERE inside_structure_id = home.id::text
-                    AND NOT (floor(current_x) BETWEEN home.tile_x - 2 AND home.tile_x + 2
-                             AND floor(current_y) BETWEEN home.tile_y - 4 AND home.tile_y + 1)) THEN
-            RAISE EXCEPTION 'LLM-1259: someone inside the % stands outside the new art''s footprint', home.label;
         END IF;
     END LOOP;
 
