@@ -26,7 +26,11 @@ BEGIN
                         AND (x, y) IS NOT DISTINCT FROM (752::double precision, 624::double precision)) THEN
             RAISE EXCEPTION 'LLM-1264 down: the Blacksmith was moved since the up; put it back at (752, 624) first';
         END IF;
-        -- The Wood stall has the same states, so current_state stays.
+        -- current_state stays, so the Wood stall must still have it.
+        IF NOT EXISTS (SELECT 1 FROM village_object o JOIN asset_state s ON s.asset_id = wood_art AND s.state = o.current_state
+                        WHERE o.id = smithy) THEN
+            RAISE EXCEPTION 'LLM-1264 down: the Wood stall has not got the Blacksmith''s state';
+        END IF;
         UPDATE village_object SET asset_id = wood_art WHERE id = smithy;
     END IF;
 

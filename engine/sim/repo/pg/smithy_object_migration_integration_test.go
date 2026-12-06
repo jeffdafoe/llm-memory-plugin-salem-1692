@@ -98,6 +98,9 @@ func TestSmithyObjectMigration_Integration(t *testing.T) {
 
 	// The live world before LLM-1264: the Blacksmith in the Wood stall.
 	exec(`INSERT INTO asset (id, name, category, default_state) VALUES ($1, 'Market Stall (Wood)', 'structure', 'open')`, woodArt)
+	exec(`INSERT INTO asset_state (asset_id, state, sheet, src_x, src_y, src_w, src_h) VALUES
+	        ($1, 'open', 'res://assets/structures/stall-wood.png', 0, 0, 160, 240),
+	        ($1, 'closed', 'res://assets/structures/stall-wood.png', 160, 0, 160, 240)`, woodArt)
 	exec(`INSERT INTO village_object (id, x, y, asset_id, current_state, tags) VALUES ($1, 752, 624, $2, 'open', '{business,smithy,market_stall}')`, smithy, woodArt)
 	run(up, "up")
 	if got, want := where(), (placed{smithyArt, 752, 624, "open"}); got != want {
@@ -125,13 +128,27 @@ func TestSmithyObjectMigration_Integration(t *testing.T) {
 		t.Errorf("the up rerun rewrote the Blacksmith")
 	}
 
-	// The down's refusals: another placement in the Smithy, a moved Blacksmith.
+	// A rerun writes the Smithy's catalog rows again as authored: an editor
+	// change to its debris slot is undone.
+	exec(`UPDATE asset_slot SET offset_x = 40 WHERE asset_id = $1`, smithyArt)
+	run(up, "up rerun over an edited slot")
+	if n := count(`SELECT count(*) FROM asset_slot WHERE asset_id = $1 AND (slot_name, offset_x, offset_y) = ('debris', 8, 22)`, smithyArt); n != 1 {
+		t.Errorf("the up rerun did not restore the Smithy's debris slot")
+	}
+
+	// The down's refusals: another placement in the Smithy, a moved Blacksmith,
+	// a Blacksmith in a state the Wood stall no longer has.
 	exec(`INSERT INTO village_object (id, x, y, asset_id, current_state) VALUES ('019e0000-0000-7000-8000-000000001264', 100, 100, $1, 'open')`, smithyArt)
 	refused(down, "down with another placement in the Smithy", "another placement stands in the Smithy")
 	exec(`DELETE FROM village_object WHERE id = '019e0000-0000-7000-8000-000000001264'`)
 	exec(`UPDATE village_object SET y = 640 WHERE id = $1`, smithy)
 	refused(down, "down with the Blacksmith moved", "was moved since the up")
 	exec(`UPDATE village_object SET y = 624 WHERE id = $1`, smithy)
+	exec(`UPDATE village_object SET current_state = 'closed' WHERE id = $1`, smithy)
+	exec(`DELETE FROM asset_state WHERE asset_id = $1 AND state = 'closed'`, woodArt)
+	refused(down, "down with the Wood stall's closed state gone", "has not got the Blacksmith's state")
+	exec(`INSERT INTO asset_state (asset_id, state, sheet, src_x, src_y, src_w, src_h) VALUES ($1, 'closed', 'res://assets/structures/stall-wood.png', 160, 0, 160, 240)`, woodArt)
+	exec(`UPDATE village_object SET current_state = 'open' WHERE id = $1`, smithy)
 
 	// The down puts it back in the Wood stall and removes the Smithy; a rerun
 	// changes nothing.

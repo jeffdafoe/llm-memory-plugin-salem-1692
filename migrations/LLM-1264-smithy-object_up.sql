@@ -25,7 +25,10 @@
 -- Blacksmith gets the asset and nothing else.
 --
 -- ENGINE-OWNED data (the catalog, village_object), read at boot; deploy.sh runs
--- stop -> migrate -> start. Convergent: a rerun ends in the same place.
+-- stop -> migrate -> start. Convergent: a rerun ends in the same place. It
+-- writes the Smithy's catalog rows (asset, states, tags, slot, no lights) again
+-- as authored here, undoing any editor change to them, as LLM-1241 does for the
+-- Inn; it does not write the Blacksmith placement again.
 
 BEGIN;
 

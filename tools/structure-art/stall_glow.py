@@ -82,7 +82,7 @@ def ground(x, y):
 def paint(shape="stall"):
     global LEFT, TOP, LANTERN
     _name, (LEFT, TOP), LANTERN = LIGHTS[shape]
-    ST.use_shape(shape)
+    was = ST.use_shape(shape)
     x, y = grid()
     away = np.clip(np.hypot(x - LANTERN[0], y - LANTERN[1]) / REACH, 0, 1)
     inside = openings() * (NEAR + (FAR - NEAR) * away)
@@ -90,6 +90,7 @@ def paint(shape="stall"):
     alpha = Image.fromarray(np.uint8(np.clip(light, 0, 1) * 255 + 0.5), "L")
     img = Image.new("RGBA", alpha.size, (255, 255, 255, 0))
     img.putalpha(alpha.filter(ImageFilter.GaussianBlur(0.8)))
+    ST.use_shape(was)
     return img
 
 

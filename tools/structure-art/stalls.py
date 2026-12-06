@@ -132,35 +132,39 @@ SMITHY_DOOR_BOX = (64, 42, 80, 90)
 SMITHY_FIRE_BOX = (18, 59, 32, 76)
 
 
-def turned(deg):
-    """A and BV turned `deg` degrees on the ground."""
-    k = math.sqrt(-(A[1] * BV[1]) / (A[0] * BV[0]))
+def turned(a, bv, deg):
+    """The axes a and bv turned `deg` degrees on the ground."""
+    k = math.sqrt(-(a[1] * bv[1]) / (a[0] * bv[0]))
     t = math.radians(deg)
 
     def turn(p):
         x, y = p[0], p[1] / k
         return (x * math.cos(t) - y * math.sin(t), (x * math.sin(t) + y * math.cos(t)) * k)
-    return turn(A), turn(BV)
+    return turn(a), turn(bv)
 
 
-def smithy_shape():
-    a, bv = turned(SMITHY_TURN)
+def smithy_shape(stall):
+    """The Smithy's shape, from the stall's."""
+    a, bv = turned(stall["A"], stall["BV"], SMITHY_TURN)
     v = (DOOR[0] + DOOR[1]) / 2
     # gp(UW, v) = N + v * BV: N puts the door's foot on DOOR_FOOT, moved by the margin.
     n = (DOOR_FOOT[0] + SMITHY_MARGIN - v * bv[0], DOOR_FOOT[1] - v * bv[1])
-    return {"A": a, "BV": bv, "N": n, "FW": FW + 2 * SMITHY_MARGIN, "SIDE": SMITHY_SIDE, "MARGIN": SMITHY_MARGIN}
+    return {"A": a, "BV": bv, "N": n, "FW": stall["FW"] + 2 * SMITHY_MARGIN, "SIDE": SMITHY_SIDE, "MARGIN": SMITHY_MARGIN}
 
 
 SHAPES = {"stall": {"A": A, "BV": BV, "N": N, "FW": FW, "SIDE": SIDE, "MARGIN": 0}}
-SHAPES["smithy"] = smithy_shape()
+SHAPES["smithy"] = smithy_shape(SHAPES["stall"])
+SHAPE = "stall"
 
 
 def use_shape(shape):
     """Paint the booth in `shape` from now on: gp() and the painters read
-    these module values."""
-    global A, BV, N, FW, SIDE
+    these module values. Returns the shape it was in."""
+    global A, BV, N, FW, SIDE, SHAPE
+    was, SHAPE = SHAPE, shape
     s = SHAPES[shape]
     A, BV, N, FW, SIDE = s["A"], s["BV"], s["N"], s["FW"], s["SIDE"]
+    return was
 
 
 def sc(pts):
@@ -1154,8 +1158,9 @@ CLIENT = os.path.join(B.ROOT, "client", "scripts")
 
 def smithy_flue():
     """The middle of the Smithy's chimney top from its anchor, world px."""
-    use_shape("smithy")
+    was = use_shape("smithy")
     rim = chimney_rim()
+    use_shape(was)
     x, y = sum(p[0] for p in rim) / 4, sum(p[1] for p in rim) / 4
     return (round(x * 2 - SMITHY_ANCHOR_PX[0]), round(y * 2 - SMITHY_ANCHOR_PX[1]))
 
