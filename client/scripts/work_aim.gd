@@ -186,6 +186,8 @@ static func wood_texels(d: Dictionary, inset: int, max_points: int = WOOD_POINTS
 ## points cut to max_points at most: one per cell of the finest square grid
 ## that keeps within it, so a thin line keeps points all along its length.
 static func thin(points: PackedVector2Array, max_points: int) -> PackedVector2Array:
+    if max_points <= 0:
+        return PackedVector2Array()
     if points.size() <= max_points:
         return points
     var cell := maxi(2, ceili(sqrt(float(points.size()) / max_points)))

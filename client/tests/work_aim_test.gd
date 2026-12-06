@@ -333,6 +333,7 @@ func _test_wood_texels() -> void:
         hi = maxf(hi, p.x)
     _check("anti-diagonal cut: from one end", lo < 10.0, true)
     _check("anti-diagonal cut: to the other", hi > 90.0, true)
+    _check("no budget: no points", _aim.thin(across, 0).size(), 0)
     var solid := Image.create(65, 125, false, Image.FORMAT_RGBA8)
     solid.fill(Color.WHITE)
     _check("big drawing: WOOD_POINTS at most", _aim.wood_texels(_aim.drawing(solid), 0).size() <= _aim.WOOD_POINTS, true)
@@ -362,9 +363,9 @@ func _test_world_chops_a_diagonal_log() -> void:
     world.objects_node = Node2D.new()
     world._place_object({"id": "log", "asset_id": "test-log", "x": 0.0, "y": 0.0})
     var log_node: Node2D = world.placed_objects["log"]
-    var wood: Dictionary = world.object_map_wood(log_node)
-    _check("wood: read off the texture", (wood.get("points", PackedVector2Array()) as PackedVector2Array).is_empty(), false)
-    _check("wood: inside the visible rect", world.object_map_rect(log_node).has_point(wood["points"][0]), true)
+    var wood: PackedVector2Array = world.object_map_wood(log_node)
+    _check("wood: read off the texture", wood.is_empty(), false)
+    _check("wood: inside the visible rect", world.object_map_rect(log_node).has_point(wood[0]), true)
 
     var doll := _villager()
     doll.speed_scale = 0.0
@@ -396,6 +397,15 @@ func _test_world_chops_a_diagonal_log() -> void:
     _check("blow on the band lands", world._blow_lands(log_node, band), true)
     _check("blow one px off the band misses", world._blow_lands(log_node, band + Vector2(0, -1)), false)
     _check("blow in the box's empty corner misses", world._blow_lands(log_node, Vector2(-25, 15)), false)
+    # A frame that draws nothing takes no blow, though its rect is all there is.
+    catalog.sheet_cache["test://bare"] = ImageTexture.create_from_image(Image.create(20, 20, false, Image.FORMAT_RGBA8))
+    catalog.assets["test-bare"] = {"anchor_x": 0.5, "anchor_y": 0.5, "render_scale": 1.0,
+        "states": [{"state": "default", "sheet": "test://bare", "src_x": 0, "src_y": 0, "src_w": 20, "src_h": 20}]}
+    world._place_object({"id": "bare", "asset_id": "test-bare", "x": 200.0, "y": 0.0})
+    _check("blank frame: no wood", world.object_map_wood(world.placed_objects["bare"]).is_empty(), true)
+    _check("blank frame: a blow in its rect misses", world._blow_lands(world.placed_objects["bare"], Vector2(200, 0)), false)
+    catalog.assets.erase("test-bare")
+    catalog.sheet_cache.erase("test://bare")
 
     npc.queue_free()
     world.objects_node.free()
