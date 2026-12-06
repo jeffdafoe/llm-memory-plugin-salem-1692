@@ -2525,6 +2525,43 @@ func _test_smithy_forge_holes() -> void:
     _check("then done", [_panel._work["where"], keeper.has_meta("forge")], ["", false])
     _finish_walk(keeper)
 
+    # Redraws while the keeper carries on: on both legs of a fetch, and in
+    # the tub after the hiss.
+    _check("off for the redraws", _start_forge(keeper), true)
+    _finish_walk(keeper)
+    _panel._bustle(_panel.HEAT_MAX + 0.1)
+    _finish_walk(keeper)
+    _panel.say("keeper", "Hm?")
+    _finish_walk(keeper)
+    _check("fetching it", [_start_forge(keeper), keeper.get_meta("forge")], [true, "fetch"])
+    (keeper.get_meta("walking") as Tween).custom_step(0.5)
+    _toggle_pc()
+    keeper = _panel._tending()
+    _check("a redraw on the way to fetch: still fetching", [keeper.get_meta("forge"), keeper.has_meta("walking")], ["fetch", true])
+    _finish_walk(keeper)
+    _check("there: on to the fire with it", [keeper.get_meta("forge"), _panel._work["where"]], ["to_fire", "hand"])
+    (keeper.get_meta("walking") as Tween).custom_step(0.3)
+    _toggle_pc()
+    keeper = _panel._tending()
+    _check("a redraw carrying it: still bound for the fire", [keeper.get_meta("forge"), keeper.has_meta("walking")], ["to_fire", true])
+    _finish_walk(keeper)
+    _check("in the fire", keeper.get_meta("forge"), "heat")
+    _panel._work["passes"] = _panel.PASSES
+    _panel._bustle(_panel.HEAT_MAX + 0.1)
+    _finish_walk(keeper)
+    _knocks = []
+    _panel._sprite_of(keeper).frame = _panel.QUENCH_PLUNGE_FRAME
+    _panel._bustle(0.01)
+    _check("in the tub: the hiss", _knocks, [_panel.QUENCH_SOUND])
+    _toggle_pc()
+    keeper = _panel._tending()
+    _check("a redraw in the tub: still quenching", keeper.get_meta("forge"), "quench")
+    _panel._sprite_of(keeper).frame = _panel.QUENCH_PLUNGE_FRAME
+    _panel._bustle(0.01)
+    _panel._bustle(_panel.QUENCH_SECONDS)
+    _check("quench done, no second hiss", [_knocks.size(), _panel._work["where"], keeper.has_meta("forge")], [1, "", false])
+    _finish_walk(keeper)
+
     # The batch ends on the way to fetch the work, and at the anvil.
     _check("off again", _start_forge(keeper), true)
     _finish_walk(keeper)
