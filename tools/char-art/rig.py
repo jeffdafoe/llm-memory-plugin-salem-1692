@@ -16,13 +16,13 @@ def hexrgb(h):
 
 # Placeholder ramps, light to dark (farmer_palettes.gd BASE).
 SLOTS = {
-    "skin": [hexrgb(h) for h in ("f8d8b8", "d89878", "885848")],
-    "hair": [hexrgb(h) for h in ("f8f0e0", "c8c8b8", "8898a0", "686878", "503850")],
-    "c4": [hexrgb(h) for h in ("fab6c1", "d76ea2", "b7437b", "5b2a54")],
-    "c3": [hexrgb(h) for h in ("58e0a0", "289860", "205040")],
-    "c3b": [hexrgb(h) for h in ("f8a070", "d84848", "942132")],
-    "tool_metal": [hexrgb(h) for h in ("ffffff", "dee1ec", "ada2c1", "6f659b", "463f5f")],
-    "tool_wood": [hexrgb(h) for h in ("e7a054", "be602b", "722d19")],
+    "skin": [hexrgb(h) for h in ("f8d8b9", "d89879", "885849")],
+    "hair": [hexrgb(h) for h in ("f8f0e1", "c8c8b9", "8898a1", "686879", "503851")],
+    "c4": [hexrgb(h) for h in ("fab6c2", "d76ea3", "b7437c", "5b2a55")],
+    "c3": [hexrgb(h) for h in ("58e0a1", "289861", "205041")],
+    "c3b": [hexrgb(h) for h in ("f8a071", "d84849", "942133")],
+    "tool_metal": [hexrgb(h) for h in ("ffffff", "dee1ed", "ada2c2", "6f659c", "463f60")],
+    "tool_wood": [hexrgb(h) for h in ("e7a055", "be602c", "722d1a")],
 }
 EYE_WHITE = hexrgb("f8f8f8")
 
