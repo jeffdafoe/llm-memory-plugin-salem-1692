@@ -9,22 +9,24 @@ Writes to client/assets/interiors/:
   mill_common.png, mill_pieces.png, mill_daylight.png
                                           the stone floor (the Mill's own
                                           structure id in interior_rooms.gd)
-  mill_gear.png                           the gearing and the shoe, GEAR_STEPS
+  mill_gear.png                           the stage and its gear train, GEAR_STEPS
                                           frames: the room's anim, turned with
                                           the wheel outside (building_doors.gd)
 all at density 2. See common.py for the view, the sheets and the kit.
 
-A country grist mill of the 1690s, one pair of stones. The wheel outside
-the west wall turns its shaft in under the floor at the left, where the pit
-wheel's cogs come up through a slot to drive the lantern pinion on the
-upright spindle; the spindle carries the runner stone, up on the hurst (the
-timber stage) in its round wooden tun. Over the tun the hopper on its horse,
-heaped with grain, and the shoe that the damsel shakes to feed the grain into
-the stone's eye; out of the tun's front the meal spout runs down into the
-meal ark. The walls are boards on a hewn frame, every ledge white with meal.
-At the right the sack hoist's windlass, its rope up to the loft with a sack
-on the hook; against the back wall sacks of meal ground and waiting; on the
-floor a spare runner stone laid on blocks for dressing, the mill bill on it.
+A grist mill of the later 1600s, two pairs of stones. The wheel outside the
+west wall turns its shaft in under the floor, where the pit wheel comes up
+through its slot and drives the wallower at the foot of the upright shaft;
+the great spur wheel on the shaft, flat under the stage, drives a stone nut
+under each pair of stones, cog against stave, all turning together with the
+wheel outside. On the stage (the hurst) across the back each pair sits in
+its round tun under its hopper and horse, the shoe and the damsel feeding
+the grain into the eye; the stone crane stands between them. A meal spout
+runs down from each tun: the west one into the meal ark, the east one into
+a sack hung open on its hooks. The loft's joists overhead, the sack rope
+down through its trap at the east end, steps up to the stage under it; the
+walls boards on a hewn frame, every ledge white with meal; on the floor a
+spare runner stone laid on blocks for dressing, the mill bill on it.
 
 The pieces stand exactly where interior_rooms.gd's entry says (rects, sort
 lines), and --check holds the two together; the engine's floor plan
@@ -63,7 +65,6 @@ ROOM_PALETTE = C.ROOM_PALETTE + BOARD + MEAL + GRAIN + SACK + BUHR
 PIECE_PALETTE = C.PIECE_PALETTE + BOARD + MEAL + GRAIN + SACK + BUHR
 
 GEAR_STEPS = 16
-TURN = 2 * math.pi / 8      # one cycle of the strip, as the wheel's: one arm to the next
 
 
 # ---------------------------------------------------------------- the room sheet
@@ -160,218 +161,331 @@ def meal_dust(room, x0, y0, x1, y1, n, rnd):
         room.rect(x, y, x + rnd.uniform(0.3, 0.9), y + 0.3, ramp(MEAL, rnd.uniform(0.0, 0.3)))
 
 
+class Shift:
+    """A room seen `dx`, `dy` room px over: the pieces kit paints each piece
+    on a padded canvas, at its rect's place plus the pad, and the painters
+    below draw at the room's own positions (the gear train, the stones and
+    the spouts line up across pieces)."""
+
+    def __init__(self, room, dx, dy):
+        self.room, self.dx, self.dy = room, dx, dy
+
+    def rect(self, x0, y0, x1, y1, col):
+        self.room.rect(x0 + self.dx, y0 + self.dy, x1 + self.dx, y1 + self.dy, col)
+
+    def poly(self, pts, col):
+        self.room.poly([(x + self.dx, y + self.dy) for x, y in pts], col)
+
+    def line(self, pts, col, w=1.0):
+        self.room.line([(x + self.dx, y + self.dy) for x, y in pts], col, w)
+
+    def ellipse(self, x0, y0, x1, y1, col):
+        self.room.ellipse(x0 + self.dx, y0 + self.dy, x1 + self.dx, y1 + self.dy, col)
+
+
+def placed(room, x, y, rect):
+    """The room shifted so a painter drawing at `rect`'s own place lands at
+    (x, y), where the kit asked for it."""
+    return Shift(room, x - rect[0], y - rect[1])
+
+
+def joists(room, w, rnd):
+    """The loft floor overhead: its joists' ends across the top of the
+    room, the boards over them, meal sifted down along them; the trap the
+    sack rope comes down through, at the right."""
+    room.rect(0, 0, w, 5, ramp(BOARD, 0.18))
+    x = 2.0
+    while x < w:
+        timber_w = rnd.uniform(3.2, 4.2)
+        C.timber(room, x, 0, x + timber_w, 6.5 + rnd.uniform(-0.3, 0.3), 0.36, rnd)
+        dusty(room, x, x + timber_w, 0.0, rnd, 0.4)
+        x += rnd.uniform(11, 14)
+    room.rect(140, 0, 156, 4.0, ramp(C.SOOT, 0.25))
+    room.rect(140, 4.0, 156, 5.0, ramp(BOARD, 0.5))
+
+
 def mill_room(seed=1258):
-    """The stone floor, 128 x 112: the back wall (rows 0-2) with the window
-    over the sacks, the peg rail; the floor below, deep in meal round the
-    hurst and the ark; the door in the near wall at the bottom."""
-    w, h, wall = 128, 112, 48
+    """The stone floor, 160 x 144: the loft's joists overhead, the back wall
+    (to y 56) with a high window, the peg rail; the floor below, deep in meal
+    round the stage, the ark and the spout; the door in the near wall."""
+    w, h, wall = 160, 144, 56
     rnd = random.Random(seed)
     room = C.Room(w, h)
     C.floorboards(room, 0, wall, w, h, rnd, board=7.0)
     C.way_wear(room, C.NEAR_DOORS[MILL_KEY], h - 4, -1, seed + 1)
-    C.wear(room, 72, 76, 10, 8, 60)           # where he stands at the spout
-    C.wear(room, 88, 76, 6, 6, 40)            # at the windlass
-    meal_dust(room, 0, 72, 70, 104, 260, rnd)  # round the hurst and the ark
-    meal_dust(room, 64, 50, 100, 66, 60, rnd)  # under the sacks
-    meal_dust(room, 76, 96, 124, 110, 40, rnd)
+    C.wear(room, 72, 92, 10, 8, 60)            # where he stands at the ark
+    C.wear(room, 30, 120, 8, 6, 40)            # at the stone he dresses
+    meal_dust(room, 0, 80, 80, 116, 300, rnd)  # round the ark and the stage
+    meal_dust(room, 90, 80, 130, 110, 120, rnd)
     board_wall(room, 0, w, 0, wall - 2, rnd)
-    # The frame: the plate under the loft floor, a girt, posts; meal on
-    # every ledge.
-    C.timber(room, 0, 0, w, 4, 0.42, rnd)
-    C.timber(room, 0, 30, w, 33, 0.4, rnd)
-    dusty(room, 0, w, 30, rnd)
-    dusty(room, 0, w, 3.2, rnd, 0.5)
-    for px in (0, 64, w - 4):
+    C.timber(room, 0, 36, w, 39, 0.4, rnd)
+    dusty(room, 0, w, 36, rnd)
+    for px in (0, 78, w - 4):
         C.timber(room, px, 0, px + 4, wall - 2, 0.4, rnd)
     for x in range(4, w - 4, 7):
-        room.rect(x, 31.2, x + 0.6, 31.8, ramp(C.IRON, 0.25))
-    C.casement(room, 72, 10, 88, 24)
-    dusty(room, 70, 90, 25.6, rnd, 0.6)
-    tools_on_wall(room, 92, 6, rnd)
-    cobweb(room, 4, 4, False, rnd)
-    cobweb(room, w - 4, 4, True, rnd)
-    C.light_pool(room, 70, wall + 1, 90, wall + 18, 60)
+        room.rect(x, 37.2, x + 0.6, 37.8, ramp(C.IRON, 0.25))
+    C.casement(room, 104, 12, 120, 28)
+    dusty(room, 102, 122, 29.6, rnd, 0.6)
+    tools_on_wall(room, 126, 10, rnd)
+    joists(room, w, rnd)
+    cobweb(room, 4, 7, False, rnd)
+    cobweb(room, w - 4, 7, True, rnd)
+    C.light_pool(room, 102, wall + 1, 122, wall + 18, 50)
     C.wall_foot(room, 0, w, wall)
-    # Shadows cast down and right: the hurst, the ark, the sacks, the
-    # windlass, the stone.
-    for x0, y0, x1, y1 in ((6, 72, 66, 82), (30, 92, 64, 100), (68, 46, 96, 52), (100, 66, 128, 74), (84, 94, 116, 104)):
+    for x0, y0, x1, y1 in ((4, 74, 140, 86), (24, 94, 68, 104), (96, 96, 128, 106), (136, 104, 160, 114), (40, 118, 76, 128)):
         room.shadow(x0, y0, x1, y1, 225)
     C.near_wall(room, MILL_KEY, w, h, rnd, 0.42)
     return C.shrink(room, ROOM_PALETTE)
 
 
-# ---------------------------------------------------------------- the pieces
+# ---------------------------------------------------------------- the gear train
+# The stage (the hurst) across the back carries two pairs of stones; under
+# it, the great spur wheel on the upright shaft drives a stone nut under each
+# pair; at the shaft's foot the wallower is driven by the pit wheel, which
+# the water wheel's shaft turns, coming in under the floor from the west. One
+# step of the strip turns every gear by 1/GEAR_STEPS of a pitch, so the cogs
+# and staves stay in mesh and the strip loops.
 
-def hurst(room, x, y, w, h, rnd, step=0):
-    """The hurst and its stones, seen from the front above: the timber
-    stage on four posts; under it, between the posts in the dark, the pit
-    wheel's rim coming up through the floor at the left with its cogs, and
-    the lantern pinion they drive on the upright spindle; on the stage the
-    round tun over the stones, the hopper on its horse over that, heaped
-    with grain, the shoe from the hopper to the eye with the damsel beside
-    it; the meal spout out of the tun's front, down past the stage's edge.
-    step: how far round the gearing is (GEAR_STEPS to a cycle); the shoe
-    shakes with it."""
-    turn = TURN * step / GEAR_STEPS
-    top, fr = y + 26, y + 32                   # the stage's top and its front beam's foot
-    foot = y + h - 1
-    x0, x1 = x + 2, x + w - 2
-    # The hurst is boarded in under the stage but for its west bay, open
-    # to the gearing: the dark in there, and the floor's slot for the pit
-    # wheel.
-    gap = x0 + 26
-    room.rect(x0 + 3, fr, gap, foot, ramp(C.SOOT, 0.55))
-    room.rect(x0 + 4, foot - 3, x0 + 14, foot, ramp(C.SOOT, 0.1))
-    bx = gap
-    while bx < x1 - 3:
-        bw = rnd.uniform(4.0, 6.5)
-        b1 = min(x1 - 3, bx + bw)
-        t = 0.44 + rnd.uniform(-0.08, 0.06)
-        room.rect(bx, fr, b1, foot, ramp(BOARD, t))
-        room.rect(bx, fr, bx + 0.5, foot, ramp(BOARD, t + 0.18))
-        room.rect(b1 - 0.4, fr, b1, foot, ramp(BOARD, 0.08))
-        bx = b1
-    room.rect(gap, fr, gap + 1.6, foot, ramp(C.OAK, 0.55))
-    meal_dust(room, gap, foot - 6, x1 - 3, foot, 40, rnd)
-    # The pit wheel's rim, edge-on, rising out of its slot: a curved oak
-    # band with its cogs standing out on its east face. The cogs run up the
-    # rim as it turns (the wheel's top runs east to west under the floor's
-    # view... seen edge on, the cogs climb and drop away over its crown).
-    rim_x = x0 + 7
-    room.poly([(rim_x - 2.2, foot), (rim_x - 2.0, fr + 6), (rim_x - 0.6, fr + 2.6), (rim_x + 1.4, fr + 2.2),
-               (rim_x + 2.4, fr + 5), (rim_x + 2.4, foot)], ramp(C.OAK, 0.52))
-    room.line([(rim_x - 2.0, foot), (rim_x - 1.8, fr + 6), (rim_x - 0.6, fr + 2.8), (rim_x + 1.2, fr + 2.4)], ramp(C.OAK, 0.82), 0.5)
-    room.line([(rim_x + 2.4, fr + 5), (rim_x + 2.4, foot)], ramp(C.OAK, 0.28), 0.4)
-    pitch = 3.0
-    off = (turn / TURN) * pitch * 2
-    for k in range(-1, 12):
-        cy = fr + 3.4 + ((k * pitch + off) % (pitch * 12))
-        if cy > foot - 0.6:
+STAGE = (6.0, 135.4, 24.0, 48.0, 79.4)      # x0, x1, the top's back edge, its front edge, the floor at its foot
+SPUR = (71.0, 58.0, 30.0, 32)               # centre x, y, radius, cogs
+NUT_R, NUT_STAVES = 5.4, 6
+WALLOWER = (71.0, 73.0, 5.4, 6)             # centre x, y, radius, staves
+PIT = (61.6, 84.0, 18.0, 16)                # rim x, centre y (under the floor), radius, cogs
+STONES = (SPUR[0] - SPUR[2] - NUT_R - 0.6, SPUR[0] + SPUR[2] + NUT_R + 0.6)
+
+
+def lantern(room, cx, top, bot, r, staves, turn, tone):
+    """A lantern pinion seen from the front: two oak discs on its spindle,
+    the staves between them, those on the far side dark, sliding round as it
+    turns by `turn` radians."""
+    room.ellipse(cx - r - 0.7, bot - 1.4, cx + r + 0.7, bot + 1.4, ramp(C.OAK, tone - 0.12))
+    for k in range(staves * 2):
+        a = 2 * math.pi * k / (staves * 2) + turn
+        if k % 2:
             continue
-        # Over the crown a cog shows shorter, turning away from us.
-        short = 0.5 if cy < fr + 5 else 1.0
-        room.rect(rim_x + 2.4, cy - 0.6, rim_x + 2.4 + 2.2 * short, cy + 0.6, ramp(C.OAK, 0.62))
-        room.rect(rim_x + 2.4, cy - 0.6, rim_x + 2.4 + 2.2 * short, cy - 0.2, ramp(C.OAK, 0.9))
-    # The lantern pinion: two oak discs on the spindle and the staves
-    # between them, sliding round as it turns.
-    px, pr = x0 + 19, 4.6
-    p0, p1 = fr + 6, fr + 18
-    room.rect(px - 0.9, fr, px + 0.9, foot - 4, ramp(C.IRON, 0.45))
-    room.ellipse(px - pr - 0.6, p1 - 1.4, px + pr + 0.6, p1 + 1.4, ramp(C.OAK, 0.35))
-    staves = 8
-    for k in range(staves):
-        a = 2 * math.pi * k / staves + turn * 2
-        if math.sin(a) < 0:
+        sx = cx + r * math.cos(a)
+        near = math.sin(a) > 0
+        t = tone + (0.25 * math.sin(a) if near else -0.2)
+        room.rect(sx - 0.55, top, sx + 0.55, bot, ramp(C.OAK, t))
+        if near:
+            room.rect(sx - 0.55, top, sx - 0.15, bot, ramp(C.OAK, min(1.0, t + 0.2)))
+    room.ellipse(cx - r - 0.7, top - 1.4, cx + r + 0.7, top + 1.4, ramp(C.OAK, tone + 0.12))
+    room.line([(cx - r - 0.5, top - 0.2), (cx - r * 0.3, top - 1.3)], ramp(C.OAK, min(1.0, tone + 0.35)), 0.35)
+
+
+def spur_wheel(room, step, half):
+    """The great spur wheel, flat on the upright shaft, seen from above at a
+    slant: its rim and four arms, its cogs standing up round the rim's edge.
+    half: "far" draws the far half (behind the shaft), "near" the rest."""
+    cx, cy, r, n = SPUR
+    ry = r * 0.28
+    turn = 2 * math.pi / n * step / GEAR_STEPS
+    if half == "far":
+        room.ellipse(cx - r, cy - ry, cx + r, cy + ry, ramp(C.OAK, 0.46))
+        room.ellipse(cx - r + 3.6, cy - ry + 1.2, cx + r - 3.6, cy + ry - 1.2, ramp(C.SOOT, 0.45))
+        for k in range(4):
+            a = math.pi / 4 + math.pi / 2 * k + turn
+            room.line([(cx, cy), (cx + (r - 3) * math.cos(a), cy + (ry - 1) * math.sin(a))], ramp(C.OAK, 0.4), 1.4)
+    for k in range(n):
+        a = 2 * math.pi * k / n + turn
+        far = math.sin(a) < 0
+        if (half == "far") != far:
             continue
-        sx = px + pr * math.cos(a)
-        t = 0.5 + 0.4 * math.sin(a) * (0.6 + 0.4 * -math.cos(a))
-        room.rect(sx - 0.5, p0, sx + 0.5, p1, ramp(C.OAK, t))
-        room.rect(sx - 0.5, p0, sx - 0.1, p1, ramp(C.OAK, min(1.0, t + 0.2)))
-    room.ellipse(px - pr - 0.6, p0 - 1.4, px + pr + 0.6, p0 + 1.4, ramp(C.OAK, 0.66))
-    room.line([(px - pr - 0.4, p0 - 0.2), (px - pr * 0.3, p0 - 1.3)], ramp(C.OAK, 0.88), 0.35)
-    room.ellipse(px - 1.0, p0 - 0.6, px + 1.0, p0 + 0.6, ramp(C.IRON, 0.3))
-    # The posts and the stage: its front beam, its top seen from above.
-    for lx in (x0, x1 - 4):
-        room.rect(lx, fr, lx + 4, foot, ramp(C.OAK, 0.42))
-        room.rect(lx, fr, lx + 1.0, foot, ramp(C.OAK, 0.62))
-        dusty(room, lx, lx + 4, foot - 1.0, rnd, 0.6)
-    room.rect(x0, top, x1, fr, ramp(C.OAK, 0.4))
-    room.rect(x0, top, x1, top + 0.6, ramp(C.OAK, 0.7))
-    room.rect(x0, top - 6, x1, top, ramp(C.OAK, 0.6))
-    dusty(room, x0, x1, top - 6, rnd, 1.6)
-    dusty(room, x0 + 1, x1 - 1, top - 0.6, rnd, 0.5)
-    # The tun: a round wooden case over the stones, its staves and hoops,
-    # its lid.
-    cx, cy, rx, ry = x0 + 26, top - 7, 15.0, 6.0
-    room.rect(cx - rx, cy, cx + rx, cy + 5, ramp(C.OAK, 0.5))
-    room.ellipse(cx - rx, cy + 5 - ry, cx + rx, cy + 5 + ry, ramp(C.OAK, 0.5))
-    for k in range(9):
-        sx = cx - rx + 2 + k * (2 * rx - 4) / 8
-        room.rect(sx, cy + 1, sx + 0.35, cy + 9, ramp(C.OAK, 0.32))
-    room.rect(cx - rx, cy + 4, cx + rx, cy + 4.8, ramp(C.IRON, 0.35))
-    room.ellipse(cx - rx, cy - ry, cx + rx, cy + ry, ramp(C.OAK, 0.66))
-    room.ellipse(cx - rx + 1.4, cy - ry + 0.8, cx + rx - 1.4, cy + ry - 0.8, ramp(C.OAK, 0.56))
+        x, y = cx + r * math.cos(a), cy + ry * math.sin(a)
+        t = 0.3 if far else 0.62 + 0.2 * math.cos(a + 2.4)
+        room.rect(x - 0.9, y - 2.8, x + 0.9, y + 0.2, ramp(C.OAK, t))
+        room.rect(x - 0.9, y - 2.8, x + 0.9, y - 2.2, ramp(C.OAK, min(1.0, t + 0.25)))
+    if half == "near":
+        # The rim's near edge, lit, over the cogs' feet.
+        pts = [(cx + r * math.cos(a), cy + ry * math.sin(a)) for a in [math.pi * j / 24 for j in range(0, 25)]]
+        room.line(pts, ramp(C.OAK, 0.62), 1.6)
+        room.line([(p[0], p[1] + 1.2) for p in pts], ramp(C.OAK, 0.3), 0.6)
+        room.line([(p[0], p[1] - 0.6) for p in pts], ramp(C.OAK, 0.85), 0.4)
+
+
+def pit_wheel(room, step):
+    """The pit wheel, upright on the water wheel's shaft, coming up through
+    its slot in the floor: turned a little toward us, so its face shows as a
+    narrow oval, its four arms turning on the shaft and its cogs standing out
+    of its east face round the rim, those level with the wallower in among
+    its staves."""
+    rx, cy, r, n = PIT
+    floor = STAGE[4] - 1.0
+    turn = 2 * math.pi / n * step / GEAR_STEPS
+    ex = 4.6                                   # the oval's half width
+    def at(a, rr, dx=0.0):
+        return (rx + dx + ex * rr / r * math.sin(a), cy - rr * math.cos(a))
+    rim = [at(2 * math.pi * k / 48, r) for k in range(49)]
+    rim = [p for p in rim if p[1] <= floor]
+    inner = [at(2 * math.pi * k / 48, r - 3.2) for k in range(49)]
+    inner = [p for p in inner if p[1] <= floor]
+    room.poly(rim, ramp(C.OAK, 0.5))
+    if len(inner) > 2:
+        room.poly(inner, ramp(C.SOOT, 0.35))
     for k in range(4):
-        a = math.pi * k / 4
-        room.line([(cx - (rx - 1.6) * math.cos(a), cy - (ry - 1) * math.sin(a)), (cx + (rx - 1.6) * math.cos(a), cy + (ry - 1) * math.sin(a))],
-                  ramp(C.OAK, 0.46), 0.25)
-    room.ellipse(cx - 4, cy - 1.8, cx + 4, cy + 1.8, ramp(MEAL, 0.5))
-    room.ellipse(cx - 1.6, cy - 0.8, cx + 1.6, cy + 0.8, ramp(C.SOOT, 0.3))
-    # The meal spout: out of the tun's front, a square wooden chute down
-    # over the stage's front edge, its mouth over the ark below; the meal
-    # falling from it while the stones run.
-    sx0, sy0 = cx - 2, cy + 8
-    sx1, sy1 = SPOUT_X, y + h - 5
-    # Its shaded east side, then its lit front face over it, angled out and
-    # down across the stage's front.
-    room.poly([(sx0 + 1.6, sy0), (sx0 + 3.0, sy0 + 0.6), (sx1 + 2.4, sy1 + 0.6), (sx1 + 1.0, sy1)], ramp(C.OAK, 0.26))
-    room.poly([(sx0 - 1.6, sy0), (sx0 + 1.6, sy0), (sx1 + 1.0, sy1), (sx1 - 2.2, sy1)], ramp(C.OAK, 0.56))
-    room.line([(sx0 - 1.6, sy0), (sx1 - 2.2, sy1)], ramp(C.OAK, 0.8), 0.4)
-    for k in range(1, 4):
-        t = k / 4
-        room.line([(sx0 - 1.6 + (sx1 - sx0 - 0.6) * t, sy0 + (sy1 - sy0) * t), (sx0 + 1.6 + (sx1 - sx0 - 0.6) * t, sy0 + (sy1 - sy0) * t)],
-                  ramp(C.OAK, 0.36), 0.25)
-    # Its mouth, white with meal, and the meal falling from it.
-    room.rect(sx1 - 2.2, sy1 - 0.4, sx1 + 2.4, sy1 + 0.8, ramp(C.OAK, 0.3))
-    room.rect(sx1 - 1.2, sy1 + 0.2, sx1 + 1.2, sy1 + 0.8, ramp(MEAL, 0.5))
-    for k in range(int(y + h - sy1 - 1)):
-        wob = 0.25 * math.sin(k * 1.3 + step * 0.8)
-        room.rect(sx1 - 0.6 + wob, sy1 + 1 + k, sx1 + 0.6 + wob, sy1 + 2 + k, ramp(MEAL, 0.45 + 0.2 * ((k + step) % 3 == 0)))
-    # The horse: four legs from the lid up to the hopper's frame.
-    hx, hy = cx, y + 3
-    for lx, ly in ((cx - 10, cy + 2), (cx + 10, cy + 2), (cx - 7, cy - 3), (cx + 7, cy - 3)):
-        room.line([(lx, ly), (hx + (lx - cx) * 0.75, hy + 6)], ramp(C.OAK, 0.5 if ly > cy else 0.36), 0.9)
-    # The hopper: a square funnel of boards, its far side seen inside over
-    # the grain heaped in it, its near side toward us.
-    hw, hb = 10.0, 2.2
-    room.poly([(hx - hw, hy + 3), (hx + hw, hy + 3), (hx + hb, hy + 15), (hx - hb, hy + 15)], ramp(C.OAK, 0.46))
-    room.poly([(hx - hw, hy + 3), (hx + hw, hy + 3), (hx + hw - 1.6, hy), (hx - hw + 1.6, hy)], ramp(C.OAK, 0.3))
-    room.poly([(hx - hw + 1.0, hy + 2.6), (hx + hw - 1.0, hy + 2.6), (hx + 3, hy - 0.6), (hx - 4, hy - 0.4)], ramp(GRAIN, 0.6))
+        a = math.pi / 4 + math.pi / 2 * k + turn
+        p0, p1 = at(a, 1.5), at(a, r - 3.0)
+        if p0[1] <= floor and p1[1] <= floor:
+            room.line([p0, p1], ramp(C.OAK, 0.45), 1.0)
+    room.line([p for p in rim if p[0] <= rx], ramp(C.OAK, 0.8), 0.5)
+    for k in range(n):
+        a = 2 * math.pi * k / n + turn
+        x, y = at(a, r - 1.0, 1.8)
+        if y > floor - 0.8:
+            continue
+        near = math.cos(a) > -0.2
+        t = 0.7 if near else 0.34
+        room.rect(x, y - 0.7, x + 2.4, y + 0.7, ramp(C.OAK, t))
+        room.rect(x, y - 0.7, x + 2.4, y - 0.2, ramp(C.OAK, min(1.0, t + 0.22)))
+
+
+def stage(room, x, y, w, h, rnd, step=0):
+    """The hurst: a heavy timber stage across the back on six posts, its top
+    floored, carrying two pairs of stones each in its round tun with its
+    hopper on its horse, the shoe and the damsel; the stone crane between
+    them. Under it, open between its posts, the gear train in the dark: the
+    great spur wheel and the two stone nuts it drives, the upright shaft
+    down to the wallower and the pit wheel driving it. A meal spout out of
+    each tun's front down over the stage's edge. step: how far round the
+    gears are (GEAR_STEPS to a pitch); the shoes shake with it."""
+    room = placed(room, x, y, HURST)
+    x0, x1, tb, tf, floor = STAGE
+    # The dark under the stage, the floor of the bay, the pit's slot.
+    room.rect(x0 + 4, tf + 3, x1 - 4, floor, ramp(C.SOOT, 0.5))
+    room.rect(x0 + 4, floor - 4, x1 - 4, floor, ramp(BOARD, 0.18))
+    room.rect(PIT[0] - 4, floor - 2.5, PIT[0] + 6, floor, ramp(C.SOOT, 0.05))
+    meal_dust(room, x0 + 6, floor - 4, x1 - 6, floor, 60, rnd)
+    # The far half of the spur wheel, the upright shaft, the nuts' spindles.
+    spur_wheel(room, step, "far")
+    cx, cy, r, n = SPUR
+    room.rect(cx - 1.4, tf + 2, cx + 1.4, WALLOWER[1] + 2, ramp(C.OAK, 0.46))
+    room.rect(cx - 1.4, tf + 2, cx - 0.8, WALLOWER[1] + 2, ramp(C.OAK, 0.7))
+    # The nuts mesh at the spur's east and west ends: a stave there moves
+    # with the cog against it, so they turn the opposite way to the spur.
+    nut_turn = -2 * math.pi / NUT_STAVES * step / GEAR_STEPS
+    for sx in STONES:
+        room.rect(sx - 0.8, tf + 2, sx + 0.8, cy + 4.5, ramp(C.IRON, 0.45))
+        lantern(room, sx, cy - 3.6, cy + 3.6, NUT_R, NUT_STAVES, nut_turn, 0.5)
+    spur_wheel(room, step, "near")
+    # The wallower at the shaft's foot and the pit wheel driving it.
+    wx, wy, wr, wn = WALLOWER
+    lantern(room, wx, wy - 3.0, wy + 3.0, wr, wn, -2 * math.pi / wn * step / GEAR_STEPS, 0.52)
+    pit_wheel(room, step)
+    # The posts and the stage's front beam and floor.
+    for px in (x0, 22.0, 117.0, x1 - 5):
+        room.rect(px, tf, px + 5, floor, ramp(C.OAK, 0.4))
+        room.rect(px, tf, px + 1.2, floor, ramp(C.OAK, 0.64))
+        room.rect(px + 4.2, tf, px + 5, floor, ramp(C.OAK, 0.22))
+        dusty(room, px, px + 5, floor - 1.0, rnd, 0.7)
+    room.rect(x0, tf, x1, tf + 4.0, ramp(C.OAK, 0.42))
+    room.rect(x0, tf, x1, tf + 0.7, ramp(C.OAK, 0.74))
+    room.rect(x0, tf + 3.4, x1, tf + 4.0, ramp(C.OAK, 0.2))
+    room.rect(x0, tb, x1, tf, ramp(BOARD, 0.55))
+    yy = tb
+    while yy < tf:
+        room.rect(x0, yy, x1, yy + 0.3, ramp(BOARD, 0.35))
+        yy += rnd.uniform(3.4, 4.6)
+    dusty(room, x0, x1, tf - 1.0, rnd, 1.0)
+    meal_dust(room, x0 + 2, tb + 2, x1 - 2, tf - 1, 40, rnd)
+    # A ladder up to the stage at its west end.
+    for lx in (x0 + 7.0, x0 + 13.0):
+        room.line([(lx, floor - 1), (lx + 2.0, tf - 1)], ramp(C.OAK, 0.5), 0.9)
+    for k in range(1, 7):
+        t = k / 7
+        yy = floor - 1 + (tf - 1 - (floor - 1)) * t
+        room.line([(x0 + 7.0 + 2.0 * t, yy), (x0 + 13.0 + 2.0 * t, yy)], ramp(C.OAK, 0.6), 0.6)
+    # The stones: each tun, hopper and horse, shoe and damsel.
+    shake = 0.6 * math.sin(2 * math.pi * step / GEAR_STEPS * 4 + 0.4)
+    for k, sx in enumerate(STONES):
+        tun(room, sx, tb + 14.0, 14.0, shake * (1 if k == 0 else -1), step, rnd)
+    crane(room, cx, tb + 10.0, rnd)
+
+
+def tun(room, cx, cy, rx, shake, step, rnd):
+    """A pair of stones in their round tun on the stage: the tun's staves and
+    hoops, its lid; the hopper on its horse over it heaped with grain, the
+    shoe slung from it to the eye, shaken by the damsel; the meal spout out of
+    the tun's front, down over the stage's edge, meal falling from it."""
+    ry = rx * 0.36
+    room.rect(cx - rx, cy, cx + rx, cy + 6, ramp(C.OAK, 0.5))
+    room.ellipse(cx - rx, cy + 6 - ry, cx + rx, cy + 6 + ry, ramp(C.OAK, 0.5))
+    for k in range(11):
+        sx = cx - rx + 1.5 + k * (2 * rx - 3) / 10
+        room.rect(sx, cy + 1, sx + 0.35, cy + 6 + ry * 0.8, ramp(C.OAK, 0.32))
+    for hh in (cy + 2.0, cy + 5.0):
+        room.rect(cx - rx, hh, cx + rx, hh + 0.7, ramp(C.IRON, 0.35))
+    room.ellipse(cx - rx, cy - ry, cx + rx, cy + ry, ramp(C.OAK, 0.66))
+    room.ellipse(cx - rx + 1.4, cy - ry + 0.7, cx + rx - 1.4, cy + ry - 0.7, ramp(C.OAK, 0.56))
+    room.ellipse(cx - 4, cy - 1.6, cx + 4, cy + 1.6, ramp(MEAL, 0.5))
+    room.ellipse(cx - 1.6, cy - 0.7, cx + 1.6, cy + 0.7, ramp(C.SOOT, 0.3))
+    # The spout: out of the tun's front, angled down over the stage's edge.
+    sx0, sy0 = cx + 4.0, cy + 6 + ry - 1.0
+    sx1, sy1 = cx + 7.0, STAGE[3] + 5.0
+    room.poly([(sx0 + 1.4, sy0), (sx0 + 2.8, sy0 + 0.6), (sx1 + 2.6, sy1 + 0.6), (sx1 + 1.2, sy1)], ramp(C.OAK, 0.26))
+    room.poly([(sx0 - 1.6, sy0), (sx0 + 1.4, sy0), (sx1 + 1.2, sy1), (sx1 - 1.8, sy1)], ramp(C.OAK, 0.56))
+    room.line([(sx0 - 1.6, sy0), (sx1 - 1.8, sy1)], ramp(C.OAK, 0.8), 0.4)
+    room.rect(sx1 - 1.8, sy1 - 0.4, sx1 + 2.6, sy1 + 0.8, ramp(C.OAK, 0.3))
+    # The horse and the hopper.
+    hy = cy - 22.0
+    for lx, ly in ((cx - 10, cy + 1), (cx + 10, cy + 1), (cx - 7, cy - 3), (cx + 7, cy - 3)):
+        room.line([(lx, ly), (cx + (lx - cx) * 0.8, hy + 6)], ramp(C.OAK, 0.5 if ly > cy else 0.36), 0.9)
+    hw, hb = 10.5, 2.4
+    room.poly([(cx - hw, hy + 3), (cx + hw, hy + 3), (cx + hb, hy + 15), (cx - hb, hy + 15)], ramp(C.OAK, 0.46))
+    room.poly([(cx - hw, hy + 3), (cx + hw, hy + 3), (cx + hw - 1.6, hy), (cx - hw + 1.6, hy)], ramp(C.OAK, 0.3))
+    room.poly([(cx - hw + 1.0, hy + 2.6), (cx + hw - 1.0, hy + 2.6), (cx + 3, hy - 0.8), (cx - 4, hy - 0.6)], ramp(GRAIN, 0.6))
     for _ in range(26):
-        gx, gy = hx + rnd.uniform(-7, 7), hy + rnd.uniform(0.0, 2.4)
+        gx, gy = cx + rnd.uniform(-7, 7), hy + rnd.uniform(0.0, 2.4)
         room.rect(gx, gy, gx + 0.4, gy + 0.3, ramp(GRAIN, rnd.choice((0.35, 0.85))))
-    room.line([(hx - hw, hy + 3), (hx + hw, hy + 3)], ramp(C.OAK, 0.72), 0.4)
+    room.line([(cx - hw, hy + 3), (cx + hw, hy + 3)], ramp(C.OAK, 0.72), 0.4)
     for k in (-1, 1):
-        room.line([(hx + k * hw * 0.5, hy + 3.4), (hx + k * hb * 0.5, hy + 14.6)], ramp(C.OAK, 0.36), 0.3)
-    # The shoe: a little trough slung under the hopper's mouth, sloping to
-    # the eye, shaken side to side by the damsel; grain trickling off its lip.
-    shake = 0.7 * math.sin(turn * 8 + 0.4)
-    s0 = (hx - 1.5 + shake, hy + 15.2)
+        room.line([(cx + k * hw * 0.5, hy + 3.4), (cx + k * hb * 0.5, hy + 14.6)], ramp(C.OAK, 0.36), 0.3)
+    # The shoe and the damsel.
+    s0 = (cx - 1.5 + shake, hy + 15.2)
     s1 = (cx + 3.2 + shake, cy - 0.6)
     room.poly([(s0[0] - 1.6, s0[1]), (s0[0] + 1.6, s0[1]), (s1[0] + 1.4, s1[1]), (s1[0] - 1.4, s1[1])], ramp(C.OAK, 0.58))
     room.line([(s0[0] - 1.6, s0[1]), (s1[0] - 1.4, s1[1])], ramp(GRAIN, 0.7), 0.4)
     for k in range(3):
         gx = s1[0] - 0.6 + k * 0.6
         room.rect(gx, s1[1] + 0.2 + (step + k) % 3 * 0.4, gx + 0.35, s1[1] + 0.6 + (step + k) % 3 * 0.4, ramp(GRAIN, 0.8))
-    # The damsel: an iron rod up out of the eye beside the shoe, its
-    # knocking arm against it.
     dx = cx - 0.4
     room.rect(dx - 0.4, cy - 7.0, dx + 0.4, cy, ramp(C.IRON, 0.5))
     room.line([(dx, cy - 5.6), (s0[0] + 1.0 + (s1[0] - s0[0]) * 0.5, cy - 5.4 + shake * 0.3)], ramp(C.IRON, 0.65), 0.35)
 
 
+def crane(room, cx, cy, rnd):
+    """The stone crane between the tuns, for lifting a runner off to dress
+    it: an oak post, the jib out from its head with a brace, the iron screw
+    and the bail hung from it."""
+    room.rect(cx - 1.4, cy - 30, cx + 1.4, cy + 4, ramp(C.OAK, 0.44))
+    room.rect(cx - 1.4, cy - 30, cx - 0.7, cy + 4, ramp(C.OAK, 0.7))
+    room.line([(cx, cy - 28), (cx + 12, cy - 27)], ramp(C.OAK, 0.5), 1.4)
+    room.line([(cx, cy - 18), (cx + 8, cy - 27)], ramp(C.OAK, 0.4), 0.9)
+    room.rect(cx + 10.6, cy - 27, cx + 11.4, cy - 16, ramp(C.IRON, 0.55))
+    room.line([(cx + 8, cy - 16), (cx + 8, cy - 12), (cx + 14, cy - 12), (cx + 14, cy - 16)], ramp(C.IRON, 0.4), 0.6)
+
+
 def ark(room, x, y, w, h, rnd):
-    """The meal ark: a long wooden bin under the spout, its lid propped up
-    against the stage behind, heaped with meal; the stream from the spout
+    """The meal ark under the west spout: a long wooden bin, its lid propped
+    up against the stage behind, heaped with meal; the stream from the spout
     falling into it, a scoop in it, meal spilled down its front."""
+    room = placed(room, x, y, ARK)
+    x, y = ARK[0], ARK[1]
     top, front1 = y + 6, y + 10
-    room.rect(x + 1, y, x + w - 1, top + 0.5, ramp(C.OAK, 0.36))       # the lid, up behind
+    room.rect(x + 1, y, x + w - 1, top + 0.5, ramp(C.OAK, 0.36))
     room.rect(x + 1, y, x + w - 1, y + 0.6, ramp(C.OAK, 0.6))
-    room.rect(x, top, x + w, front1, ramp(C.OAK, 0.6))                   # the rim, from above
+    room.rect(x, top, x + w, front1, ramp(C.OAK, 0.6))
     room.rect(x + 1.2, top + 0.8, x + w - 1.2, front1 - 0.6, ramp(MEAL, 0.55))
-    room.ellipse(x + w * 0.4, top - 0.6, x + w - 3, front1 - 0.2, ramp(MEAL, 0.85))
-    room.rect(x, front1, x + w, y + h - 1, ramp(C.OAK, 0.46))           # the front
+    room.ellipse(x + w * 0.25, top - 0.8, x + w * 0.75, front1 - 0.2, ramp(MEAL, 0.85))
+    room.rect(x, front1, x + w, y + h - 1, ramp(C.OAK, 0.46))
     room.rect(x, front1, x + w, front1 + 0.6, ramp(C.OAK, 0.72))
     for k in range(1, 4):
         room.rect(x, front1 + k * 2.4, x + w, front1 + k * 2.4 + 0.25, ramp(C.OAK, 0.32))
     room.rect(x, front1, x + 1.0, y + h - 1, ramp(C.OAK, 0.7))
-    # The stream from the spout, into the heap.
-    sx = SPOUT_X
+    room.rect(x + w - 1.0, front1, x + w, y + h - 1, ramp(C.OAK, 0.25))
+    sx = STONES[0] + 7.0
     room.rect(sx - 0.6, y, sx + 0.6, top + 1, ramp(MEAL, 0.55))
-    # A scoop in the meal.
     room.ellipse(x + 4, top + 1, x + 9, front1 - 1, ramp(C.OAK, 0.6))
     room.rect(x + 8.5, top + 2.0, x + 12, top + 2.8, ramp(C.OAK, 0.5))
-    # Meal spilled down the front and on the floor.
     for _ in range(4):
         mx = rnd.uniform(x + 2, x + w - 2)
         room.rect(mx, front1, mx + rnd.uniform(1.0, 3.0), front1 + rnd.uniform(0.6, 1.6), ramp(MEAL, rnd.uniform(0.1, 0.4)))
@@ -395,48 +509,50 @@ def sack(room, cx, foot, wd, ht, tone, rnd, tied=True):
     room.rect(cx - wd * 0.4, foot - ht * 0.3, cx + wd * 0.1, foot - ht * 0.3 + 0.5, ramp(MEAL, 0.5))
 
 
-def sacks(room, x, y, w, h, rnd):
-    """Sacks of meal against the back wall, ground and waiting: three stood
-    up, one laid on its side in front, an empty one folded on top."""
+def sack_filling(room, x, y, w, h, rnd):
+    """Under the east spout a sack hung open on two hooks of a little frame,
+    filling, the meal falling into its mouth; two full ones tied beside it."""
+    room = placed(room, x, y, FILLING)
+    x, y = FILLING[0], FILLING[1]
+    sx = STONES[1] + 7.0
     foot = y + h - 1
-    sack(room, x + 6, foot - 1.4, 9, 17, 0.5, rnd)
-    sack(room, x + 14, foot - 2.0, 9, 18, 0.6, rnd)
-    sack(room, x + 22, foot - 1.2, 8.5, 15, 0.45, rnd)
-    # One on its side in front of them.
-    room.ellipse(x + 3, foot - 5.4, x + 17, foot, ramp(SACK, 0.55))
-    room.ellipse(x + 4, foot - 5.0, x + 15, foot - 2.6, ramp(SACK, 0.68))
-    room.rect(x + 16, foot - 3.8, x + 18.4, foot - 1.6, ramp(SACK, 0.45))
-    room.line([(x + 15.6, foot - 4.0), (x + 15.6, foot - 1.4)], ramp(C.LINEN, 0.7), 0.4)
+    for px in (sx - 5.5, sx + 5.5):
+        room.rect(px - 0.6, y + 3, px + 0.6, foot, ramp(C.OAK, 0.45))
+    room.rect(sx - 6.0, y + 3, sx + 6.0, y + 4.0, ramp(C.OAK, 0.55))
+    room.rect(sx - 0.6, y, sx + 0.6, y + 7, ramp(MEAL, 0.55))
+    sack(room, sx, foot - 0.5, 9.0, 13.0, 0.56, rnd, tied=False)
+    room.ellipse(sx - 3.2, foot - 14.0, sx + 3.2, foot - 11.6, ramp(MEAL, 0.7))
+    sack(room, x + 4.5, foot - 0.5, 8.0, 15.0, 0.5, rnd)
+    sack(room, x + w - 4.6, foot - 0.2, 6.6, 13.5, 0.62, rnd)
 
 
-def windlass(room, x, y, w, h, rnd):
-    """The sack hoist: a wooden drum between two posts with the rope wound
-    on it, the rope up from it to the loft through the floor above, a sack
-    hooked on it halfway; the crank on the drum's west end where it is
-    turned."""
+def stair_hoist(room, x, y, w, h, rnd):
+    """At the east end: steps up to the stage, a hand rope beside them; the
+    sack rope down from the trap in the loft floor to a sack on its hook,
+    half way up; a coil of spare rope on the bottom step."""
+    room = placed(room, x, y, STAIR)
+    x, y = STAIR[0], STAIR[1]
     foot = y + h - 1
-    dy = y + 30
-    for lx in (x + 6, x + w - 5):
-        room.rect(lx, y + 26, lx + 3, foot, ramp(C.OAK, 0.42))
-        room.rect(lx, y + 26, lx + 0.9, foot, ramp(C.OAK, 0.64))
-        dusty(room, lx, lx + 3, y + 26, rnd, 0.5)
-    room.rect(x + 9, foot - 3, x + w - 5, foot - 1.6, ramp(C.OAK, 0.35))
-    # The drum and the rope round it.
-    room.rect(x + 8, dy - 3.2, x + w - 4, dy + 3.2, ramp(C.OAK, 0.5))
-    room.rect(x + 8, dy - 3.2, x + w - 4, dy - 2.2, ramp(C.OAK, 0.72))
-    for k in range(9):
-        rx = x + 10 + k * 1.4
-        room.line([(rx, dy - 3.2), (rx + 1.0, dy + 3.2)], ramp(C.LINEN, 0.45 + 0.1 * (k % 2)), 0.5)
-    # The crank on the west end.
-    room.rect(x + 3, dy - 0.6, x + 8, dy + 0.6, ramp(C.IRON, 0.45))
-    room.rect(x + 3, dy - 0.6, x + 4.2, dy + 6.0, ramp(C.IRON, 0.4))
-    room.rect(x + 1, dy + 5.0, x + 4.4, dy + 6.4, ramp(C.OAK, 0.6))
-    # The rope up off the drum to the top of the wall, and the sack on its
-    # hook.
-    rx = x + 18
-    room.line([(rx, dy - 3.2), (rx + 0.4, y)], ramp(C.LINEN, 0.6), 0.5)
-    sack(room, rx + 0.2, y + 20, 7.5, 13, 0.55, rnd, tied=True)
-    room.line([(rx - 0.5, y + 6.0), (rx + 0.8, y + 7.6), (rx, y + 8.4)], ramp(C.IRON, 0.5), 0.35)
+    steps = 9
+    for k in range(steps):
+        t = k / steps
+        sy = foot - (foot - (STAGE[3] + 2)) * (k + 1) / steps
+        sx0 = x + 2 + t * 3
+        room.rect(sx0, sy, x + w - 2, sy + 2.0, ramp(C.OAK, 0.52 + 0.04 * (k % 2)))
+        room.rect(sx0, sy, x + w - 2, sy + 0.5, ramp(C.OAK, 0.76))
+        room.rect(sx0, sy + 2.0, x + w - 2, sy + 2.6, ramp(C.OAK, 0.22))
+    room.line([(x + 1.5, foot), (x + 4.5, STAGE[3] + 2)], ramp(C.OAK, 0.4), 1.2)
+    room.line([(x + w - 1.5, foot), (x + w - 1.5, STAGE[3] - 6)], ramp(C.OAK, 0.32), 1.2)
+    room.line([(x + w - 2.2, foot - 14), (x + w - 2.2, STAGE[3] - 4)], ramp(C.LINEN, 0.55), 0.4)
+    # The sack rope from the trap, and its sack.
+    rx = x + w - 6.5
+    room.line([(rx, y), (rx + 0.3, y + 24)], ramp(C.LINEN, 0.6), 0.5)
+    room.line([(rx - 0.5, y + 24), (rx + 0.8, y + 25.6), (rx, y + 26.4)], ramp(C.IRON, 0.5), 0.35)
+    sack(room, rx + 0.2, y + 40, 7.5, 14, 0.55, rnd, tied=True)
+    # A coil of rope on the floor at the foot.
+    for k in range(3):
+        room.ellipse(x + 3 - k * 0.3, foot - 3.4 + k * 0.8, x + 12 + k * 0.3, foot - 0.6 + k * 0.3, ramp(C.LINEN, 0.45 + 0.1 * k))
+        room.ellipse(x + 5, foot - 2.8 + k * 0.6, x + 10, foot - 1.4 + k * 0.4, ramp(C.SOOT, 0.3))
 
 
 def spare_stone(room, x, y, w, h, rnd):
@@ -448,13 +564,10 @@ def spare_stone(room, x, y, w, h, rnd):
     for bx in (cx - 10, cx + 8):
         room.rect(bx, cy + 3, bx + 4, y + h - 1, ramp(C.OAK, 0.42))
         room.rect(bx, cy + 3, bx + 1, y + h - 1, ramp(C.OAK, 0.62))
-    # The stone's edge, its thickness, then its face.
     room.rect(cx - rx, cy, cx + rx, cy + 3.6, ramp(BUHR, 0.38))
     room.ellipse(cx - rx, cy + 3.6 - ry, cx + rx, cy + 3.6 + ry, ramp(BUHR, 0.36))
     room.ellipse(cx - rx, cy - ry, cx + rx, cy + ry, ramp(BUHR, 0.62))
     room.ellipse(cx - rx + 1.2, cy - ry + 0.6, cx + rx - 1.2, cy + ry - 0.6, ramp(BUHR, 0.56))
-    # The harps: in each of eight sectors, grooves parallel to the sector's
-    # master furrow.
     for k in range(8):
         a = 2 * math.pi * k / 8
         for j in range(3):
@@ -467,37 +580,36 @@ def spare_stone(room, x, y, w, h, rnd):
         px, py = cx + r * (rx - 1) * math.cos(a), cy + r * (ry - 0.5) * math.sin(a)
         room.rect(px, py, px + 0.4, py + 0.3, ramp(BUHR, rnd.choice((0.4, 0.8))))
     room.ellipse(cx - 2.0, cy - 0.9, cx + 2.0, cy + 0.9, ramp(C.SOOT, 0.3))
-    # The mill bill laid across it: the thrift (handle) and the iron pick.
     room.line([(cx + 3, cy + 2.4), (cx + 12, cy - 0.6)], ramp(C.OAK, 0.6), 1.0)
     room.rect(cx + 1.6, cy + 0.8, cx + 4.6, cy + 4.0, ramp(C.IRON, 0.6))
     room.rect(cx + 1.6, cy + 0.8, cx + 4.6, cy + 1.4, ramp(C.IRON, 0.85))
-    # Grit chipped off on the floor.
     for _ in range(16):
         gx, gy = rnd.uniform(x + 1, x + w - 1), rnd.uniform(cy + ry, y + h - 1)
         room.rect(gx, gy, gx + 0.4, gy + 0.3, ramp(BUHR, rnd.uniform(0.5, 0.9)))
 
 
-# Where the spout's mouth is, room px: the meal falls from it into the ark.
-SPOUT_X = 46
-# The hurst's rect and where its gearing anim lies in the room.
-HURST = (2, 14, 60, 64, 77)
-GEAR = (2, 14, 60, 64)
-GEAR_SORT = 78
+# The stage's rect and where the gear train's anim lies in the room: the
+# stage's whole rect, so every frame covers the piece where it lies.
+HURST = (0, 0, 136, 80, 79)
+ARK = (22, 80, 42, 20, 99)
+FILLING = (96, 80, 30, 22, 101)
+STAIR = (136, 18, 24, 94, 111)
+GEAR = (0, 0, 136, 80)
+GEAR_SORT = 80
 
 
 def hurst_sheet(step):
-    """The pieces sheet with only the hurst on it, its gearing at step."""
+    """The pieces sheet with only the stage on it, its gears at step."""
     w, h = ROOMS[MILL_KEY]["size"]
     rnd = random.Random(1259)
     x, y, pw, ph, _s = HURST
-    return C.paint_pieces(w, h, [((x, y, pw, ph), lambda room, px, py, qw, qh: hurst(room, px, py, qw, qh, rnd, step))],
+    return C.paint_pieces(w, h, [((x, y, pw, ph), lambda room, px, py, qw, qh: stage(room, px, py, qw, qh, rnd, step))],
                           PIECE_PALETTE, outline=0.45, ring=0.26)
 
 
 def gear_strip():
-    """The anim: the hurst at each step of its cycle, cut to GEAR, side by
-    side. Each frame is the whole hurst, so the frame covers the piece
-    exactly where it lies."""
+    """The anim: the stage at each step of its cycle, cut to GEAR, side by
+    side."""
     d = C.DENSITY
     x, y, w, h = GEAR
     strip = Image.new("RGBA", (w * d * GEAR_STEPS, h * d), (0, 0, 0, 0))
@@ -511,9 +623,9 @@ def pieces_sheet():
     spec = ROOMS[MILL_KEY]
     pieces = []
     for (x, y, w, h, _sort), painter in spec["pieces"]:
-        if painter is hurst:
+        if painter is stage:
             r = random.Random(1259)
-            pieces.append(((x, y, w, h), (lambda room, px, py, pw, ph, r=r: hurst(room, px, py, pw, ph, r, 0))))
+            pieces.append(((x, y, w, h), (lambda room, px, py, pw, ph, r=r: stage(room, px, py, pw, ph, r, 0))))
         else:
             pieces.append(((x, y, w, h), (lambda room, px, py, pw, ph, p=painter: p(room, px, py, pw, ph, rnd))))
     return C.paint_pieces(*spec["size"], pieces, PIECE_PALETTE, outline=0.45, ring=0.26)
@@ -526,34 +638,31 @@ SHEETS = {
     "mill_gear": gear_strip,
 }
 
-# The room's geometry, declared once (as inn.py's ROOMS): pieces are
-# ((x, y, w, h, sort_y), painter), disjoint, the rects the floor plan was
-# laid out against; anims (sheet, frames, fps, x, y, sort_y).
 ROOMS = {
     MILL_KEY: {
         "sheets": ("mill_common", "mill_pieces"),
         "daylight": "mill_daylight",
-        "size": (128, 112),
+        "size": (160, 144),
         "pieces": [
-            (HURST, hurst),
-            ((28, 78, 32, 20, 96), ark),
-            ((66, 28, 28, 22, 49), sacks),
-            ((98, 26, 28, 46, 70), windlass),
-            ((82, 82, 30, 20, 98), spare_stone),
+            (HURST, stage),
+            (ARK, ark),
+            (FILLING, sack_filling),
+            (STAIR, stair_hoist),
+            ((40, 104, 32, 22, 124), spare_stone),
         ],
         "covers": {},
         "anims": [("res://assets/interiors/mill_gear.png", GEAR_STEPS, 0.0, GEAR[0], GEAR[1], GEAR_SORT)],
     },
 }
-SIZES = {"mill_common": (256, 224), "mill_pieces": (256, 224), "mill_daylight": (256, 224),
+SIZES = {"mill_common": (320, 288), "mill_pieces": (320, 288), "mill_daylight": (320, 288),
          "mill_gear": (GEAR[2] * 2 * GEAR_STEPS, GEAR[3] * 2)}
 FRAMES = {"mill_gear": (GEAR[2], GEAR[3])}
 
 
 def check(out_dir):
     """inn.py's check over this room: a fresh paint, the sizes, the entry in
-    interior_rooms.gd, no stroke outside a rect; and the gearing's first
-    frame is the hurst piece as the pieces sheet has it."""
+    interior_rooms.gd, no stroke outside a rect; and the gear train's first
+    frame is the stage as the pieces sheet has it."""
     saved = INN.SHEETS, INN.ROOMS, INN.SIZES, INN.FRAMES
     INN.SHEETS, INN.ROOMS, INN.SIZES, INN.FRAMES = SHEETS, ROOMS, SIZES, FRAMES
     try:
@@ -565,7 +674,7 @@ def check(out_dir):
     pieces = Image.open(os.path.join(out_dir, "mill_pieces.png")).convert("RGBA")
     strip = Image.open(os.path.join(out_dir, "mill_gear.png")).convert("RGBA")
     if strip.crop((0, 0, w * d, h * d)).tobytes() != pieces.crop((x * d, y * d, (x + w) * d, (y + h) * d)).tobytes():
-        print("mill_gear: its first frame is not the hurst as the pieces sheet has it")
+        print("mill_gear: its first frame is not the stage as the pieces sheet has it")
         ok = False
     return ok
 
