@@ -132,7 +132,7 @@ func buildIdleHand(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Actor
 		// The same readiness test the "## Your trade" menu filters on. A good that
 		// passes both axes is a batch a hand could hurry, so the idle line is false
 		// and the work-in-hand line takes over.
-		_, fitsCap, inputsReady := produceBatchReady(actorSnap, e, recipe)
+		_, fitsCap, inputsReady := produceBatchReady(snap, actorID, actorSnap, e, recipe)
 		if fitsCap && inputsReady {
 			return buildWorkInHand(snap, actorID, actorSnap)
 		}
@@ -276,7 +276,9 @@ func buildWorkInHand(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 			if batchQty < 1 {
 				batchQty = 1
 			}
-			if e.Cap() > 0 && inv[e.Item]+batchQty > e.Cap() {
+			// Reserved units take no room under the cap (LLM-1252), as in
+			// produceBatchReady.
+			if e.Cap() > 0 && sim.UnreservedStock(snap.Orders, actorID, e.Item, inv[e.Item])+batchQty > e.Cap() {
 				continue // no room for a whole batch
 			}
 			if !sim.HasProduceInputs(recipe, inv) {
