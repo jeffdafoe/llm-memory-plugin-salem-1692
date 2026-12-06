@@ -55,6 +55,9 @@ const SOUNDS := {
         "files": ["impactMetal_heavy_000.ogg", "impactMetal_heavy_001.ogg", "impactMetal_heavy_002.ogg", "impactMetal_heavy_003.ogg", "impactMetal_heavy_004.ogg"],
         "db": -16.0, "pitch": 0.04, "base": 1.25,
     },
+    # The smith's work hissing into the quench tub, in the smithy window
+    # (LLM-1248, interior_panel.gd).
+    "quench": {"files": ["quench.ogg"], "db": -14.0, "pitch": 0.05},
     "windlass_click": {"files": ["metalClick.ogg"], "db": -16.0, "pitch": 0.04},
     # Knuckles on a cottage door: the player's knock landing at a door (LLM-20).
     "knock": {"files": ["knock.ogg"], "db": -12.0, "pitch": 0.03},

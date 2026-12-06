@@ -69,3 +69,27 @@ func StallWares(snap *Snapshot, structureID StructureID) []StallWare {
 	sort.Slice(out, func(i, j int) bool { return out[i].Kind < out[j].Kind })
 	return out
 }
+
+// StallMaking lists the goods structureID's keepers have a batch of in the
+// works (an open ProductionActivity, LLM-319), sorted, each once. The smithy
+// window plays its forge work only while this is non-empty, and shapes the
+// piece on the smith's tongs into the first of them (LLM-1248).
+func StallMaking(snap *Snapshot, structureID StructureID) []ItemKind {
+	if snap == nil || structureID == "" {
+		return nil
+	}
+	seen := map[ItemKind]bool{}
+	out := []ItemKind{}
+	for _, a := range snap.Actors {
+		if a == nil || a.Kind == KindPC || a.WorkStructureID != structureID {
+			continue
+		}
+		// ProductionItem mirrors ProductionActivity.Item; "" = no batch.
+		if kind := a.ProductionItem; kind != "" && !seen[kind] {
+			seen[kind] = true
+			out = append(out, kind)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out
+}

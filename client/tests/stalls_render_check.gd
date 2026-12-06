@@ -42,8 +42,9 @@ func _open_stall(smithy: bool) -> void:
     _panel.close()
     _place_stall()
     _world.placed_objects[STALL].set_meta("tags", ["smithy"] if smithy else ["shop"])
-    _panel.wares_hook = func(_s: String) -> Array:
-        return [{"item": "nail" if smithy else "apples", "stock": "plenty"}, {"item": "skillet", "stock": "few"}]
+    _panel.wares_hook = func(_s: String) -> Dictionary:
+        return {"wares": [{"item": "nail" if smithy else "apples", "stock": "plenty"}, {"item": "skillet", "stock": "few"}],
+            "making": ["horseshoe"] if smithy else []}
     _person("keeper", _dressed("Ezekiel Crane" if smithy else "Josiah Thorne", "smithy" if smithy else "shop"), STALL, {"work_structure_id": STALL})
     if smithy:
         _person("hand", _dressed("Abraham Warren"), STALL)
@@ -52,7 +53,7 @@ func _open_stall(smithy: bool) -> void:
         _at_tile("buyer2", _dressed("Solomon Colby"), Vector2i(7, 21))
     _panel.open(STALL)
     if smithy:
-        _panel._to_anvil(_panel._tending())
+        _panel._take_up_work(_panel._tending())
         for child in _panel._staff.get_children():
             if str(child.name) == "hand":
                 child.position = _panel._spot_point(_panel.room["bellows"])

@@ -684,15 +684,56 @@ BLOWS = [((24, 12), (14, 1)), ((29, 21), (36, 9)), ((30, 36), (41, 41)), ((28, 2
 
 def smith_east(who):
     def tool(f, i, hand):
-        # The far hand's tongs hold the hot iron on the anvil.
+        # The far hand's tongs hold the work on the anvil. The work itself
+        # (bar, rough shape or the item, hot or cold) is the client's
+        # (interior_panel.gd, LLM-1248), drawn where the jaw closes, so the
+        # piece can change shape and cool as he works it.
         stick(f, (32, 37), (39, 43), "metal", 1)
-        for x in range(39, 46):
-            f[(x, 43)], f[(x, 44)] = Tool("g"), Tool("8")
         _hammer(f, BLOWS[i][0], BLOWS[i][1])
     iron = (31, 36)
     return _side(who, [(0, -2, BLOWS[0][0], None, iron, 220), (1, 1, BLOWS[1][0], None, iron, 60), (2, 4, BLOWS[2][0], None, iron, 110),
                        (0, 1, BLOWS[3][0], None, iron, 150), (2, 4, BLOWS[4][0], None, iron, 110), (1, 3, BLOWS[5][0], None, iron, 280),
                        (0, 0, BLOWS[6][0], None, iron, 120)], tool)
+
+
+# ---- the forge (LLM-1248) ------------------------------------------------------
+
+def _tongs(f, hand, tip):
+    """Smith's tongs held at `hand`, the handle running back past it, the jaw
+    at `tip` (the frame's tool point: where the client draws the work)."""
+    meta(f)["tool"] = tip
+    dx, dy = tip[0] - hand[0], tip[1] - hand[1]
+    d = math.hypot(dx, dy)
+    tail = (hand[0] - dx / d * 4, hand[1] - dy / d * 4)
+    stick(f, tail, tip, "metal", 1)
+    # The jaw's lip, a px proud of the reins.
+    jx, jy = round(tip[0]), round(tip[1])
+    for q in ((jx, jy - 1), (jx + (1 if dx > 0 else -1), jy - 1)):
+        f[q] = Tool(RAMPS["metal"][1])
+
+
+def _tongs_frames(who, frames):
+    """Side view, both hands on the tongs: (low, lean, near hand, far hand,
+    jaw, ms)."""
+    tips = [t for _, _, _, _, t, _ in frames]
+
+    def tool(f, i, hand):
+        _tongs(f, hand, tips[i])
+    return _side(who, [(low, lean, near, None, far, ms) for low, lean, near, far, _, ms in frames], tool)
+
+
+def tongs_east(who):
+    """The work in the forge's coals: the tongs out level into the fire, a
+    push deeper, a turn of the work."""
+    return _tongs_frames(who, [(0, 3, (29, 33), (24, 35), (54, 22), 520), (1, 5, (31, 32), (26, 34), (56, 21), 360),
+                               (0, 3, (29, 32), (24, 34), (54, 21), 420)])
+
+
+def quench_east(who):
+    """The finished work into the quench tub at their feet: held over the
+    water, plunged, swirled."""
+    return _tongs_frames(who, [(1, 3, (29, 37), (25, 35), (40, 40), 300), (3, 5, (30, 39), (26, 37), (40, 46), 800),
+                               (2, 4, (30, 38), (26, 36), (41, 46), 500)])
 
 
 # ---- mowing --------------------------------------------------------------------

@@ -175,11 +175,27 @@ const HAND_CLEAR := 20.0
 ## PULL_MIN..PULL_MAX seconds, one hand at a time; each pull down presses the
 ## bellows and flares the fire, a glow that fades over FLARE_SECONDS. Between
 ## pulls the fire flickers, its glow FLICKER_MIN..FLICKER_MAX, a new one every
-## FLICKER_STEP_MIN..FLICKER_STEP_MAX seconds (LLM-795). When the keeper would bustle,
-## SMITH_CHANCE of the time a keeper walks to the anvil and
-## hammers for SMITH_MIN..SMITH_MAX seconds, SMITH_SOUND each time the smith
-## animation reaches SMITH_STRIKE_FRAME, the hammer on the iron (LLM-857). A
-## sale or speech brings the keeper back; speech stops a hand's pull.
+## FLICKER_STEP_MIN..FLICKER_STEP_MAX seconds (LLM-795). The flames (the
+## scene's `flames`, LLM-1248) step through their frames every
+## FLAME_STEP_MIN..FLAME_STEP_MAX seconds, roaring while the flare is above
+## FLAME_ROAR.
+##
+## The forge work (LLM-1248), only while a keeper has a batch in the works
+## (the stall's `making`): when the keeper would bustle, FORGE_CHANCE of the
+## time they take up the work — a fresh bar, or the piece they left in the
+## fire or on the anvil — and carry it in the tongs to the `forge` spot. There
+## the work goes into the coals for HEAT_MIN..HEAT_MAX seconds (REHEAT for
+## one left in the fire) while a free hand works the bellows; out glowing to
+## the anvil, hammered SMITH_MIN..SMITH_MAX seconds, SMITH_SOUND and sparks
+## each time the smith animation reaches SMITH_STRIKE_FRAME (LLM-857), cooling
+## at COOL_SECONDS from white heat toward black (HAMMER_COLDEST); halfway
+## through each of the PASSES heats it takes its next shape (bar, rough, the
+## item being made). Done, back
+## to the forge spot to quench it in the tub for QUENCH_SECONDS: QUENCH_SOUND
+## and steam as the tongs go in (QUENCH_PLUNGE_FRAME; at the latest when the
+## time is up, held QUENCH_AFTER more). A sale, speech, a
+## customer or mending brings the keeper back: work in the coals stays there
+## (the tongs left lying in it), work in the tongs is laid on the anvil.
 const BELLOWS_CHANCE := 0.3
 const PULL_MIN := 3.0
 const PULL_MAX := 6.0
@@ -191,11 +207,43 @@ const FLICKER_MIN := 0.12
 const FLICKER_MAX := 0.3
 const FLICKER_STEP_MIN := 0.08
 const FLICKER_STEP_MAX := 0.2
-const SMITH_CHANCE := 0.25
+const FLAME_STEP_MIN := 0.07
+const FLAME_STEP_MAX := 0.13
+const FLAME_ROAR := 0.35
+const FORGE_CHANCE := 0.35
+const HEAT_MIN := 3.0
+const HEAT_MAX := 5.0
+const REHEAT := 1.5
 const SMITH_MIN := 4.0
 const SMITH_MAX := 8.0
 const SMITH_STRIKE_FRAME := 2
 const SMITH_SOUND := "anvil_strike"
+const PASSES := 2
+const COOL_SECONDS := 10.0
+## Under the hammer the work never cools past dull red, so the quench always
+## hisses; laid on the anvil it goes black.
+const HAMMER_COLDEST := 0.25
+const QUENCH_SECONDS := 3.2
+const QUENCH_PLUNGE_FRAME := 1
+const QUENCH_AFTER := 1.5
+const QUENCH_SOUND := "quench"
+## Where tongs left in the fire hold the work (room px), the work running
+## into the coals; and the tongs' jaw in the smith frames, from the feet in
+## cell px facing east (tools/char-art/target/work.py smith_east: the reins
+## end at grid (39, 43), GROUND is cell (64, 88); the work sits 4 px higher,
+## on the anvil's face rather than level with it).
+const FIRE_JAW := Vector2(18, 47)
+const SMITH_JAW := Vector2(23, -23)
+## Sparks off a blow: SPARKS of them flung up to SPARK_REACH room px over
+## SPARK_SECONDS. Steam off the quench: STEAM_PUFFS rising STEAM_RISE room px
+## over STEAM_SECONDS.
+const SPARKS := 5
+const SPARK_REACH := 7.0
+const SPARK_SECONDS := 0.45
+const SPARK_COLOURS := [Color("fff4c4"), Color("fcd468"), Color("f6a032")]
+const STEAM_PUFFS := 14
+const STEAM_RISE := 14.0
+const STEAM_SECONDS := 1.4
 ## Mending (LLM-780). The swing faces the nearer side of the scene, east or
 ## west: the pack's north chop reads as a swing the wrong way (LLM-747), and a
 ## south one would chop at the customers. A sprite with no chop dips MEND_DIP
@@ -367,6 +415,29 @@ var _flicker_left := 0.0
 var _fire_rng := RandomNumberGenerator.new()
 ## A smithy's bellows (`bellows_art`): frame 0 open, 1 pressed.
 var _bellows_art: Sprite2D = null
+## The forge's flames (LLM-1248): the scene's `flames` sheet, a row at rest
+## and a row roaring; the frame shown and how long until the next.
+var _flames: Sprite2D = null
+var _flame_left := 0.0
+var _flame_rng := RandomNumberGenerator.new()
+## The forge work (LLM-1248): where the piece is ("" none, "hand" in the
+## keeper's tongs, "fire" left in the coals, "anvil" laid on the anvil), its
+## shape (0 the bar, 1 rough, 2 the item), how hot (0 black .. 1 white heat)
+## and the heats it has been hammered through.
+var _work := {"where": "", "stage": 0, "heat": 0.0, "passes": 0}
+## What the keepers have a batch of in the works (pc/stall `making`).
+var _making: Array = []
+## The work drawn off the keeper: the tongs lying in the fire and the piece
+## in them, the piece laid on the anvil. _held rides on the keeper: the tongs
+## hanging from their hand and the piece in them, or the piece alone at the
+## jaw of the tongs their pose draws.
+var _work_layer: Node2D = null
+var _fire_tongs: Sprite2D = null
+var _fire_piece: Node2D = null
+var _anvil_piece: Node2D = null
+var _held: Node2D = null
+## Sparks and steam, over the people.
+var _fx: Node2D = null
 ## A stall's side door standing open, and how far (0 shut .. 1 open).
 var _side_door: Sprite2D = null
 var _door_swing := 0.0
@@ -539,6 +610,29 @@ func _build_ui() -> void:
     _side_door.hframes = StallScenes.DOORWAY["frames"]
     _side_door.visible = false
     _scene.add_child(_side_door)
+    _work_layer = Node2D.new()
+    _work_layer.name = "Work"
+    _scene.add_child(_work_layer)
+    _fire_tongs = Sprite2D.new()
+    _fire_tongs.centered = false
+    _work_layer.add_child(_fire_tongs)
+    _fire_piece = _new_piece()
+    _work_layer.add_child(_fire_piece)
+    _anvil_piece = _new_piece()
+    _work_layer.add_child(_anvil_piece)
+    _held = Node2D.new()
+    _held.name = "Held"
+    var hanging := Sprite2D.new()
+    hanging.name = "Tongs"
+    hanging.centered = false
+    _held.add_child(hanging)
+    _held.add_child(_new_piece())
+    _work_layer.add_child(_held)
+    _flames = Sprite2D.new()
+    _flames.name = "Flames"
+    _flames.centered = false
+    _flames.visible = false
+    _scene.add_child(_flames)
     _fire = Sprite2D.new()
     _fire.name = "Fire"
     _fire.centered = false
@@ -554,6 +648,9 @@ func _build_ui() -> void:
     # The keeper at a smithy's anvil stands in front of a hand at the forge.
     _staff.y_sort_enabled = true
     _scene.add_child(_staff)
+    _fx = Node2D.new()
+    _fx.name = "Sparks"
+    _scene.add_child(_fx)
     _counter = Sprite2D.new()
     _counter.centered = false
     _scene.add_child(_counter)
@@ -660,6 +757,8 @@ func open(sid: String, in_room := "") -> void:
         _assigned_hands = {}
         _spot_of = {}
         _wares = []
+        _making = []
+        _work = {"where": "", "stage": 0, "heat": 0.0, "passes": 0}
         _after_walk = {}
         _door_open_left = {}
         _near_swing = 0.0
@@ -847,6 +946,9 @@ func _process(delta: float) -> void:
             _flicker_left = _fire_rng.randf_range(FLICKER_STEP_MIN, FLICKER_STEP_MAX)
             _flicker = _fire_rng.randf_range(FLICKER_MIN, FLICKER_MAX)
         _fire.modulate.a = maxf(_flare * FLARE_ALPHA, _flicker)
+        _dance_flames(delta)
+        _work_lies(delta)
+        _show_work()
     _mend(delta)
     if _shutting:
         _shut(delta)
@@ -861,6 +963,16 @@ func _lay_fire() -> void:
     _flicker_left = 0.0
     _fire.modulate.a = 0.0
     _bellows_art.frame = 0
+    var flames: Dictionary = room.get("flames", {})
+    _flames.visible = not flames.is_empty()
+    if _flames.visible:
+        _flames.hframes = int(flames.get("frames", 1))
+        _flames.vframes = 2
+        _flames.position = Vector2(int(flames.get("x", 0)), int(flames.get("y", 0)))
+        _flames.frame = _flame_rng.randi_range(0, _flames.hframes - 1)
+    _flame_left = 0.0
+    for child in _fx.get_children():
+        child.free()
     var rect = room.get("fire", null)
     _fire.visible = rect is Rect2i
     if not _fire.visible:
@@ -1062,6 +1174,10 @@ func _draw_people(cast: Dictionary) -> void:
     # freed: back on the goods layer; _carry_follow puts it on the new one.
     if _carrying():
         _carry_drop(_handoff_now["good"])
+    # The forge work in the keeper's tongs rides on their node too (LLM-1248).
+    if _held.get_parent() != _work_layer:
+        _held.get_parent().remove_child(_held)
+        _work_layer.add_child(_held)
     # A bubble outlives the redraw (someone came in mid-sentence): lift it off
     # the old person and put it back on the new one below.
     var bubbles := {}
@@ -1091,12 +1207,12 @@ func _draw_people(cast: Dictionary) -> void:
             "home": child.get_meta("home") if child.has_meta("home") else null,
             "chore_step": child.has_meta("chore_step"),
             "facing": child.get_meta("facing") if child.has_meta("facing") else null,
-            "smithing": child.get_meta("smithing") if child.has_meta("smithing") else null,
-            "anvil_trip": child.has_meta("anvil_trip"), "walk": int(child.get_meta("walk", 0)),
+            "forge": _forge_state(child), "walk": int(child.get_meta("walk", 0)),
             "route_left": child.get_meta("route_left") if child.has_meta("route_left") else null}
         child.free()
     _hits.clear()
     var drawn := {}
+    var resumed := {}
     for entry in cast["placed"]:
         var id := str(entry["id"])
         var spot: Dictionary = entry["spot"]
@@ -1186,12 +1302,10 @@ func _draw_people(cast: Dictionary) -> void:
                 spr.position.y += DOZE_DROP
             holder.set_meta("bed", str(spot.get("id", "")))
             _tuck_in(holder)
-        # The keeper hammering at the anvil keeps at it; one on the way there
-        # carries on.
-        if stays and behind and not hand and not moves and was[id]["smithing"] != null:
-            _start_smith(holder, float(was[id]["smithing"]))
-        elif stays and behind and not hand and not moves and bool(was[id]["anvil_trip"]):
-            _to_anvil(holder)
+        # The keeper at the forge work keeps at it, from where they were.
+        if stays and behind and not hand and not moves and was[id]["forge"] != null:
+            _forge_resume(holder, was[id]["forge"])
+            resumed[id] = true
         if str(c.get_meta("dormant", "")) == "resting":
             spr.modulate = RESTING_DIM
         # Someone found in bed was never seen walking to it: they are just there.
@@ -1207,6 +1321,11 @@ func _draw_people(cast: Dictionary) -> void:
             _walk(holder, home, WALK_SPEED, facing)
         _hits.append({"id": id, "holder": holder})
         drawn[id] = true
+    # A keeper at the forge work who is not carrying on with it (gone, or
+    # no longer the keeper) puts the work down as at that step.
+    for id in was:
+        if was[id]["forge"] != null and not resumed.has(id):
+            _park_work(str(was[id]["forge"]["step"]))
     if _entrances:
         for id in was:
             if not drawn.has(id):
@@ -1520,25 +1639,27 @@ func _route(holder: Node2D, to: Vector2) -> Array:
 
 ## The one tending a stall bustles behind the counter: now and then a walk to
 ## another point along it (or back to their spot), then a look at the goods
-## behind them or at the customers. At a smithy, now and then a
-## keeper goes to hammer at the anvil instead.
+## behind them or at the customers. At a smithy with a batch in the works,
+## now and then the keeper goes to the forge work instead (LLM-1248).
 func _bustle(delta: float) -> void:
     var holder := _tending()
     if holder == null or not _handoff_now.is_empty():
         return
-    # Mending: no bustle; from the anvil (or the way there) back to the counter
-    # to work at it.
+    # Mending: no bustle; from the forge work back to the counter to work at it.
     if _mending(holder):
-        if holder.has_meta("anvil_trip") or holder.has_meta("smithing"):
+        if holder.has_meta("forge"):
             _back_to_counter(holder)
         return
-    # On the way to the anvil or at it: a customer at the counter calls them
-    # back.
-    if holder.has_meta("anvil_trip") or holder.has_meta("smithing"):
-        if _customers_waiting():
+    # At the forge work: the batch over, they leave it and the work is
+    # cleared; a customer at the counter calls them back.
+    if holder.has_meta("forge"):
+        if _making.is_empty():
             _back_to_counter(holder)
-        elif holder.has_meta("smithing"):
-            _hammer(holder, delta)
+            _work = {"where": "", "stage": 0, "heat": 0.0, "passes": 0}
+        elif _customers_waiting():
+            _back_to_counter(holder)
+        else:
+            _forge_tick(holder, delta)
         return
     if holder.has_meta("walking"):
         return
@@ -1546,9 +1667,8 @@ func _bustle(delta: float) -> void:
     if _bustle_left > 0.0:
         return
     _bustle_left = _bustle_rng.randf_range(BUSTLE_MIN, BUSTLE_MAX)
-    var anvil: Dictionary = room.get("anvil", {})
-    if _can_work(holder, anvil, "smith") and not _customers_waiting() and _bustle_rng.randf() < SMITH_CHANCE:
-        _to_anvil(holder)
+    if _can_forge(holder) and not _customers_waiting() and _bustle_rng.randf() < FORGE_CHANCE:
+        _take_up_work(holder)
         return
     var home: Vector2 = holder.get_meta("home")
     var to := home
@@ -1628,9 +1748,7 @@ func _hands_turn(delta: float) -> void:
             var home: Vector2 = hand.get_meta("home")
             if hand.position.distance_to(home) <= 0.5 and _can_work(hand, bellows, "haul") \
                     and not _bellows_taken() and _bustle_rng.randf() < BELLOWS_CHANCE:
-                hand.set_meta("bellows", true)
-                _walk(hand, _spot_point(bellows), WALK_SPEED, str(bellows.get("facing", "north")), "stand",
-                    func(): _start_pull(hand))
+                _to_bellows(hand)
                 hand.set_meta("turn_left", left)
                 continue
             var facing := "north" if _bustle_rng.randf() < 0.5 else "south"
@@ -1662,6 +1780,27 @@ func _customers_waiting() -> bool:
         if not child.has_meta("leaving") and str(child.name) != pc_actor_id:
             return true
     return false
+
+
+## A hand sets off for the bellows (meta "bellows" until back at their spot).
+func _to_bellows(hand: Node2D) -> void:
+    var bellows: Dictionary = room.get("bellows", {})
+    hand.set_meta("bellows", true)
+    _walk(hand, _spot_point(bellows), WALK_SPEED, str(bellows.get("facing", "north")), "stand",
+        func(): _start_pull(hand))
+
+
+## The work goes into the fire (LLM-1248): a hand standing free at their spot
+## comes to the bellows, unless one is there already.
+func _call_bellows() -> void:
+    var bellows: Dictionary = room.get("bellows", {})
+    if _bellows_taken():
+        return
+    for hand in _hands():
+        if not hand.has_meta("walking") and not hand.has_meta("pulling") and not _mending(hand) \
+                and hand.position.distance_to(hand.get_meta("home")) <= 0.5 and _can_work(hand, bellows, "haul"):
+            _to_bellows(hand)
+            return
 
 
 ## Whether a hand is at the bellows or on the way.
@@ -1711,52 +1850,412 @@ func _stop_pull(hand: Node2D) -> void:
     _bellows_art.frame = 0
 
 
-## The keeper sets off for the anvil (meta "anvil_trip" until they get there).
-func _to_anvil(keeper: Node2D) -> void:
-    var anvil: Dictionary = room.get("anvil", {})
-    keeper.set_meta("anvil_trip", true)
-    _walk(keeper, _spot_point(anvil), WALK_SPEED, str(anvil.get("facing", "west")), "stand",
-        func(): _start_smith(keeper, _bustle_rng.randf_range(SMITH_MIN, SMITH_MAX)))
+## Whether the keeper can do the forge work (LLM-1248): a smithy with a forge
+## spot and an anvil, a batch in the works, and a sprite with the tongs and
+## the smith animations.
+func _can_forge(keeper: Node2D) -> bool:
+    return not _making.is_empty() and room.has("work") and _can_work(keeper, room.get("forge", {}), "tongs") \
+        and _can_work(keeper, room.get("forge", {}), "quench") and _can_work(keeper, room.get("anvil", {}), "smith")
 
 
-## At the anvil: hammer for `seconds` (meta "smithing", seconds left; meta
-## "smith_frame", the animation frame last seen).
-func _start_smith(keeper: Node2D, seconds: float) -> void:
-    keeper.remove_meta("anvil_trip")
-    var anvil: Dictionary = room.get("anvil", {})
+## The keeper takes up the work where it is: the piece laid on the anvil
+## (fetched from there), the piece left in the fire (back to the forge to
+## take it out), or a fresh bar in the tongs to the forge.
+func _take_up_work(keeper: Node2D) -> void:
+    match str(_work["where"]):
+        "anvil":
+            _forge_walk(keeper, "fetch")
+        "fire":
+            _forge_walk(keeper, "to_fire")
+        _:
+            _work = {"where": "hand", "stage": 0, "heat": 0.0, "passes": 0}
+            _forge_walk(keeper, "to_fire")
+
+
+## A walk in the forge work (meta "forge", the step): to the forge spot
+## ("to_fire", "to_quench") or the anvil ("to_anvil", "fetch"), facing the
+## work; there, _forge_arrive.
+func _forge_walk(keeper: Node2D, step: String) -> void:
+    var spot: Dictionary = room.get("anvil" if step in ["to_anvil", "fetch"] else "forge", {})
+    keeper.set_meta("forge", step)
+    keeper.remove_meta("forge_left")
+    _walk(keeper, _spot_point(spot), WALK_SPEED, str(spot.get("facing", "west")), "stand",
+        func(): _forge_arrive(keeper, step))
+
+
+func _forge_arrive(keeper: Node2D, step: String) -> void:
+    match step:
+        "fetch":
+            _work["where"] = "hand"
+            # Hammered through but called away before the tub: back to the
+            # quench, by the fire first if it has gone black on the anvil.
+            if _hammered() and float(_work["heat"]) >= HAMMER_COLDEST:
+                _forge_walk(keeper, "to_quench")
+            else:
+                _forge_walk(keeper, "to_fire")
+        "to_fire":
+            var reheat := str(_work["where"]) == "fire"
+            _work["where"] = "hand"
+            _forge_at(keeper, "heat", REHEAT if reheat else _bustle_rng.randf_range(HEAT_MIN, HEAT_MAX))
+            _call_bellows()
+        "to_anvil":
+            _forge_at(keeper, "smith", _bustle_rng.randf_range(SMITH_MIN, SMITH_MAX))
+        "to_quench":
+            _forge_at(keeper, "quench", QUENCH_SECONDS)
+
+
+## A timed step at a work spot (meta "forge" the step, "forge_left" the seconds
+## left of "forge_total", "forge_frame" the animation frame last seen):
+## "heat" the work in the coals, "smith" at the anvil, "quench" in the tub.
+func _forge_at(keeper: Node2D, step: String, seconds: float, total := -1.0) -> void:
+    var spot: Dictionary = room.get("anvil" if step == "smith" else "forge", {})
+    var anim: String = str(spot.get("facing", "west")) + "_" + str({"heat": "tongs", "smith": "smith", "quench": "quench"}[step])
     var spr := _sprite_of(keeper)
-    var anim := str(anvil.get("facing", "west")) + "_smith"
+    keeper.set_meta("forge", step)
     if spr == null or spr.sprite_frames == null or not spr.sprite_frames.has_animation(anim):
+        _back_to_counter(keeper)
         return
-    keeper.set_meta("smithing", seconds)
-    keeper.set_meta("smith_frame", -1)
+    keeper.set_meta("forge_left", seconds)
+    keeper.set_meta("forge_total", seconds if total < 0.0 else total)
+    keeper.set_meta("forge_frame", -1)
     spr.play(anim)
 
 
-## Hammering: a ring as the hammer lands; time up, back to their spot behind
-## the counter.
-func _hammer(keeper: Node2D, delta: float) -> void:
-    var spr := _sprite_of(keeper)
-    if spr != null:
-        if spr.frame == SMITH_STRIKE_FRAME and int(keeper.get_meta("smith_frame", -1)) != SMITH_STRIKE_FRAME:
-            _sound(SMITH_SOUND)
-        keeper.set_meta("smith_frame", spr.frame)
-    var left := float(keeper.get_meta("smithing")) - delta
-    if left > 0.0:
-        keeper.set_meta("smithing", left)
+## The forge work goes on: the work heats in the coals, takes the blows (a
+## ring and sparks as each lands, cooling, taking its next shape halfway) and
+## hisses in the tub; each step's time up moves to the next.
+func _forge_tick(keeper: Node2D, delta: float) -> void:
+    if not keeper.has_meta("forge_left"):
         return
-    _back_to_counter(keeper)
+    var step := str(keeper.get_meta("forge"))
+    var spr := _sprite_of(keeper)
+    var frame := spr.frame if spr != null else -1
+    var landed := frame != int(keeper.get_meta("forge_frame", -1))
+    keeper.set_meta("forge_frame", frame)
+    var total := float(keeper.get_meta("forge_total"))
+    var left := float(keeper.get_meta("forge_left")) - delta
+    match step:
+        "heat":
+            _work["heat"] = move_toward(float(_work["heat"]), 1.0, delta / HEAT_MIN)
+        "smith":
+            if landed and frame == SMITH_STRIKE_FRAME:
+                _sound(SMITH_SOUND)
+                _sparks(keeper.position + _jaw_offset(keeper, SMITH_JAW))
+            _work["heat"] = maxf(HAMMER_COLDEST, float(_work["heat"]) - delta / COOL_SECONDS)
+            # Halfway through the heat's hammering, the work takes this heat's
+            # shape: the bar drawn rough in the first, the item in the second.
+            # From the heats done, so a heat hammered again after an
+            # interruption gives the same shape, not the next.
+            if left <= total / 2.0:
+                _work["stage"] = maxi(int(_work["stage"]), mini(int(_work["passes"]) + 1, 2))
+        "quench":
+            # The work goes in once (it is black after): at the first tick on
+            # or past the plunge frame, or at the latest when the time is up,
+            # which then holds it in the water QUENCH_AFTER more.
+            if float(_work["heat"]) > 0.0 and (frame >= QUENCH_PLUNGE_FRAME or left <= 0.0):
+                _sound(QUENCH_SOUND)
+                _steam(keeper.position + _jaw_offset(keeper, _tool_point(keeper)))
+                _work["heat"] = 0.0
+                left = maxf(left, QUENCH_AFTER)
+    if left > 0.0:
+        keeper.set_meta("forge_left", left)
+        return
+    match step:
+        "heat":
+            _forge_walk(keeper, "to_quench" if _hammered() else "to_anvil")
+        "smith":
+            _work["passes"] = int(_work["passes"]) + 1
+            _forge_walk(keeper, "to_quench" if int(_work["passes"]) >= PASSES else "to_fire")
+        "quench":
+            # The finished piece is set by with the rest of the batch.
+            _work = {"where": "", "stage": 0, "heat": 0.0, "passes": 0}
+            _back_to_counter(keeper)
 
 
-## The keeper leaves the anvil (or the way there, or the work area) for their
-## spot behind the counter, facing the customers.
+## The keeper leaves the forge work (or the way there, or the work area) for
+## their spot behind the counter, facing the customers.
 func _back_to_counter(keeper: Node2D) -> void:
     if keeper.has_meta("walking"):
         (keeper.get_meta("walking") as Tween).kill()
         keeper.remove_meta("walking")
-    keeper.remove_meta("smithing")
-    keeper.remove_meta("anvil_trip")
+    _leave_work(keeper)
     _walk(keeper, keeper.get_meta("home"), WALK_SPEED, "south")
+
+
+## The keeper puts the forge work down where it is: work in the coals stays
+## there, the tongs left lying in it; work in the tongs is laid on the anvil
+## (quenched work is done and set by).
+func _leave_work(keeper: Node2D) -> void:
+    if not keeper.has_meta("forge"):
+        return
+    _park_work(str(keeper.get_meta("forge")))
+    for key in ["forge", "forge_left", "forge_total", "forge_frame"]:
+        keeper.remove_meta(key)
+
+
+## Work in the tongs put down by a keeper leaving off at `step`: in the
+## coals it stays there, quenched it is set by, else it goes on the anvil.
+func _park_work(step: String) -> void:
+    if str(_work["where"]) != "hand":
+        return
+    if step == "heat":
+        _work["where"] = "fire"
+    elif step == "quench" and float(_work["heat"]) <= 0.0:
+        _work = {"where": "", "stage": 0, "heat": 0.0, "passes": 0}
+    else:
+        _work["where"] = "anvil"
+
+
+## Whether the work has had all its heats under the hammer.
+func _hammered() -> bool:
+    return int(_work["passes"]) >= PASSES
+
+
+## The keeper's forge step to carry over a redraw: {step, left, total}, or
+## null when they are not at the forge work.
+func _forge_state(keeper: Node2D) -> Variant:
+    if not keeper.has_meta("forge"):
+        return null
+    return {"step": str(keeper.get_meta("forge")), "left": keeper.get_meta("forge_left") if keeper.has_meta("forge_left") else null,
+        "total": float(keeper.get_meta("forge_total", 0.0))}
+
+
+## A redrawn keeper carries on with the forge work from where they were.
+func _forge_resume(keeper: Node2D, state: Dictionary) -> void:
+    if state["left"] == null:
+        _forge_walk(keeper, str(state["step"]))
+    else:
+        _forge_at(keeper, str(state["step"]), float(state["left"]), float(state["total"]))
+
+
+## The work lying off the keeper: in the coals it heats; on the anvil it
+## cools. With no batch in the works any more, work nobody is at is cleared
+## away.
+func _work_lies(delta: float) -> void:
+    match str(_work["where"]):
+        "fire":
+            _work["heat"] = move_toward(float(_work["heat"]), 1.0, delta / HEAT_MIN)
+        "anvil":
+            _work["heat"] = move_toward(float(_work["heat"]), 0.0, delta / COOL_SECONDS)
+    var keeper := _tending()
+    var at_it := keeper != null and keeper.has_meta("forge")
+    # Work in the tongs with nobody at the forge work (their node redrawn
+    # away) is laid on the anvil.
+    if str(_work["where"]) == "hand" and not at_it:
+        _work["where"] = "anvil"
+    if _making.is_empty() and not at_it and str(_work["where"]) in ["fire", "anvil"]:
+        _work = {"where": "", "stage": 0, "heat": 0.0, "passes": 0}
+
+
+## The name of the piece the work is now: the bar, rough, or the item the
+## keepers are making (the first of `making` with a piece of its own; any
+## other stays rough).
+func _work_piece() -> String:
+    var pieces: Array = room.get("work", {}).get("pieces", [])
+    match int(_work["stage"]):
+        0:
+            return "bar"
+        1:
+            return "rough"
+    for item in _making:
+        if pieces.has(str(item)) and not str(item) in ["bar", "rough"]:
+            return str(item)
+    return "rough"
+
+
+## A piece of work: the cold iron, and over it the same piece at heat, as
+## clear as the work is cool. The jaw holds it at the node's origin.
+func _new_piece() -> Node2D:
+    var piece := Node2D.new()
+    piece.name = "Piece"
+    for part in ["Cold", "Hot"]:
+        var spr := Sprite2D.new()
+        spr.name = part
+        spr.centered = false
+        spr.region_enabled = true
+        piece.add_child(spr)
+    piece.visible = false
+    return piece
+
+
+## Shape a piece node as the work is now, the work running right of the jaw
+## (flip: left).
+func _shape_piece(piece: Node2D, flip: bool) -> void:
+    var work: Dictionary = room.get("work", {})
+    var sheet := _texture(str(work.get("sheet", "")))
+    var index: int = (work.get("pieces", []) as Array).find(_work_piece())
+    piece.visible = sheet != null and index >= 0
+    if not piece.visible:
+        return
+    var d := _density()
+    var cell: Vector2 = Vector2(work["cell"]) * d
+    var jaw: Vector2 = Vector2(work["jaw"])
+    # The sheet's first row is the work at heat, the second cold.
+    for row in 2:
+        var spr: Sprite2D = piece.get_node("Hot" if row == 0 else "Cold")
+        spr.texture = sheet
+        spr.region_rect = Rect2(Vector2(index * cell.x, row * cell.y), cell)
+        spr.scale = Vector2.ONE / d
+        spr.position = -jaw
+    (piece.get_node("Hot") as Sprite2D).modulate.a = float(_work["heat"])
+    piece.scale = Vector2(-1.0 if flip else 1.0, 1.0)
+
+
+## Draw the work where it is: lying in the fire with the tongs, laid on the
+## anvil, or with the keeper — at the jaw of the tongs their pose draws (in the
+## coals, on the anvil, in the tub), or hanging from their hand in the tongs as
+## they walk.
+func _show_work() -> void:
+    var where := str(_work["where"])
+    var keeper := _tending()
+    var holding := where == "hand" and keeper != null and keeper.has_meta("forge")
+    var work: Dictionary = room.get("work", {})
+    var cell := Vector2(work.get("cell", Vector2i.ZERO)) * _density()
+    var jaw := Vector2(work.get("jaw", Vector2i.ZERO))
+    _fire_tongs.visible = where == "fire" and _fire_tongs.texture != null
+    if _fire_tongs.visible:
+        _fire_tongs.region_enabled = true
+        _fire_tongs.region_rect = Rect2(Vector2(cell.x, 2 * cell.y), cell)
+        _fire_tongs.position = FIRE_JAW - jaw
+    _fire_piece.position = FIRE_JAW
+    _shape_piece(_fire_piece, true)
+    _fire_piece.visible = _fire_piece.visible and where == "fire"
+    var anvil: Dictionary = room.get("anvil", {})
+    _anvil_piece.position = _spot_point(anvil) + _facing_jaw(str(anvil.get("facing", "west")), SMITH_JAW * ROOM_PX_PER_WORLD_PX)
+    _shape_piece(_anvil_piece, str(anvil.get("facing", "west")) == "west")
+    _anvil_piece.visible = _anvil_piece.visible and where == "anvil"
+    if not holding:
+        if _held.get_parent() != _work_layer:
+            _held.get_parent().remove_child(_held)
+            _work_layer.add_child(_held)
+        _held.visible = false
+        return
+    if _held.get_parent() != keeper:
+        _held.get_parent().remove_child(_held)
+        keeper.add_child(_held)
+    _held.visible = true
+    _held.position = Vector2.ZERO
+    var tongs: Sprite2D = _held.get_node("Tongs")
+    var piece: Node2D = _held.get_node("Piece")
+    var step := str(keeper.get_meta("forge"))
+    var facing := _facing_of(keeper)
+    if keeper.has_meta("forge_left"):
+        # At work: the pose draws the tongs; the work is at their jaw.
+        tongs.visible = false
+        piece.rotation = 0.0
+        piece.position = _jaw_offset(keeper, SMITH_JAW if step == "smith" else _tool_point(keeper))
+        _shape_piece(piece, facing == "west")
+        # In the tub the work is under the water; held over it, it shows.
+        if step == "quench" and _sprite_of(keeper).frame != 0:
+            piece.visible = false
+        keeper.move_child(_held, -1)
+        return
+    # Walking: the tongs hang from the hand at arm's length, the work held
+    # in their jaws at the foot, out the way they walk.
+    var hold := Vector2(work.get("hold", Vector2i.ZERO))
+    var hand := _jaw_offset(keeper, _hand_point(keeper))
+    tongs.visible = tongs.texture != null
+    tongs.region_enabled = true
+    tongs.region_rect = Rect2(Vector2(0, 2 * cell.y), cell)
+    tongs.position = hand - hold
+    piece.rotation = 0.0
+    _shape_piece(piece, facing == "west")
+    piece.position = hand + Vector2(TONGS_GRIP if facing == "west" else -TONGS_GRIP, TONGS_REACH)
+    keeper.move_child(_held, 0 if facing == "north" else -1)
+
+
+## How far below the hand the hanging tongs hold the work (room px: the
+## hanging tongs' jaws in stall_smithy_work.png, from where they are held),
+## and how far back across the jaws the work reaches, so they grip it.
+const TONGS_REACH := 8.0
+const TONGS_GRIP := 2.5
+
+
+## A point given from the feet in cell px facing east (SalemRig.POINTS), from
+## the holder's origin as the keeper is drawn now (west mirrored).
+func _jaw_offset(keeper: Node2D, point: Vector2) -> Vector2:
+    var spr := _sprite_of(keeper)
+    var scale := absf(spr.scale.y) if spr != null else ROOM_PX_PER_WORLD_PX
+    return _facing_jaw(_facing_of(keeper), point * scale)
+
+
+## A point given facing east, for a figure facing `facing` (west mirrored).
+func _facing_jaw(facing: String, point: Vector2) -> Vector2:
+    return Vector2(-point.x if facing == "west" else point.x, point.y)
+
+
+## The tool point of the keeper's pose on the frame shown (cell px from the
+## feet, facing east), or the smith frames' jaw when there is none.
+func _tool_point(keeper: Node2D) -> Vector2:
+    var pose := _pose_points(keeper)
+    var tool = pose.get("tool", null)
+    return Vector2(tool[0], tool[1]) if tool is Array else SMITH_JAW
+
+
+## The keeper's near hand on the frame shown (cell px from the feet, facing
+## east).
+func _hand_point(keeper: Node2D) -> Vector2:
+    var hands: Array = _pose_points(keeper).get("hands", [])
+    return Vector2(hands[0][0], hands[0][1]) if not hands.is_empty() else Vector2(12, -27)
+
+
+func _pose_points(keeper: Node2D) -> Dictionary:
+    var spr := _sprite_of(keeper)
+    if spr == null:
+        return {}
+    var figure := str(spr.get("figure")) if spr.get("figure") != null else "straight"
+    var poses: Array = SalemRig.POINTS.get(figure, SalemRig.POINTS["straight"]).get(str(spr.animation).replace("west_", "east_"), [])
+    return poses[clampi(spr.frame, 0, poses.size() - 1)] if not poses.is_empty() else {}
+
+
+## The flames step through their frames, roaring while the bellows' blast
+## is up.
+func _dance_flames(delta: float) -> void:
+    if not _flames.visible or _flames.hframes < 1:
+        return
+    _flame_left -= delta
+    if _flame_left > 0.0:
+        return
+    _flame_left = _flame_rng.randf_range(FLAME_STEP_MIN, FLAME_STEP_MAX)
+    var column := (_flames.frame % _flames.hframes + 1) % _flames.hframes
+    _flames.frame = column + (_flames.hframes if _flare > FLAME_ROAR else 0)
+
+
+## Sparks off a blow at `at` (room px): bright motes flung up and out, falling
+## as they fade.
+func _sparks(at: Vector2) -> void:
+    for i in SPARKS:
+        var mote := ColorRect.new()
+        mote.size = Vector2.ONE * 0.5
+        mote.color = SPARK_COLOURS[i % SPARK_COLOURS.size()]
+        mote.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        mote.position = at
+        _fx.add_child(mote)
+        var out := Vector2(_flame_rng.randf_range(-1.0, 1.0), _flame_rng.randf_range(-1.0, -0.2)).normalized() * _flame_rng.randf_range(0.4, 1.0) * SPARK_REACH
+        var tween := mote.create_tween()
+        tween.set_parallel()
+        tween.tween_property(mote, "position", at + out, SPARK_SECONDS).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+        tween.tween_property(mote, "modulate:a", 0.0, SPARK_SECONDS).set_ease(Tween.EASE_IN)
+        tween.chain().tween_callback(mote.queue_free)
+
+
+## Steam off the quench at `at`: pale puffs rising, spreading and fading.
+func _steam(at: Vector2) -> void:
+    for i in STEAM_PUFFS:
+        var puff := ColorRect.new()
+        puff.size = Vector2.ONE * _flame_rng.randf_range(0.5, 1.0)
+        puff.color = Color(0.92, 0.92, 0.9, 0.55)
+        puff.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        puff.position = at + Vector2(_flame_rng.randf_range(-2.5, 2.5), _flame_rng.randf_range(-1.0, 0.5))
+        _fx.add_child(puff)
+        var delay := i * STEAM_SECONDS / (2.0 * STEAM_PUFFS)
+        var up := Vector2(_flame_rng.randf_range(-3.0, 3.0), -STEAM_RISE * _flame_rng.randf_range(0.6, 1.0))
+        var tween := puff.create_tween()
+        tween.set_parallel()
+        tween.tween_property(puff, "position", puff.position + up, STEAM_SECONDS).set_delay(delay).set_ease(Tween.EASE_OUT)
+        tween.tween_property(puff, "scale", Vector2.ONE * 1.5, STEAM_SECONDS).set_delay(delay)
+        tween.tween_property(puff, "modulate:a", 0.0, STEAM_SECONDS).set_delay(delay).set_ease(Tween.EASE_IN)
+        tween.chain().tween_callback(puff.queue_free)
 
 
 ## Whether the villager drawn as `holder` is at work on this business: the
@@ -2009,14 +2508,14 @@ func say(npc_id: String, text: String) -> void:
             holder.set_meta("turn_left", SPEAK_HOLD)
     # The one tending a stall stops to speak, facing the customers — but not
     # in the middle of handing something over, nor on the way in by the side
-    # door (they would stand in it). From a smithy's anvil (or on the way
-    # there) they come back to the counter to speak.
+    # door (they would stand in it). From a smithy's forge work (or on the
+    # way there) they come back to the counter to speak.
     elif is_stall() and holder.get_parent() == _staff and holder.has_meta("keeper") and not holder.has_meta("leaving") \
             and _handoff_now.is_empty() and not (holder.has_meta("entering") and holder.has_meta("walking")):
         if holder.has_meta("walking"):
             (holder.get_meta("walking") as Tween).kill()
             holder.remove_meta("walking")
-        if holder.has_meta("smithing") or holder.has_meta("anvil_trip") \
+        if holder.has_meta("forge") \
                 or holder.position.x < float(room.get("counter_from", 0)):
             _back_to_counter(holder)
         else:
@@ -2929,10 +3428,14 @@ func _apply_textures() -> void:
     _bellows_art.texture = _texture(str(bellows.get("sheet", "")))
     _bellows_art.position = Vector2(int(bellows.get("x", 0)), int(bellows.get("y", 0)))
     _side_door.texture = _texture(str(room.get("door_art", "")))
+    _flames.texture = _texture(str(room.get("flames", {}).get("sheet", "")))
+    var work_sheet := _texture(str(room.get("work", {}).get("sheet", "")))
+    _fire_tongs.texture = work_sheet
+    (_held.get_node("Tongs") as Sprite2D).texture = work_sheet
     _side_door.position = Vector2(room.get("size", Vector2i.ZERO).x - StallScenes.DOORWAY["frame"].x, 0)
     _counter.texture = _texture(str(room.get("counter", ""))) if room.has("counter") else null
     var shrink := Vector2.ONE / _density()
-    for spr in [_background, _daylight, _bellows_art, _side_door, _counter]:
+    for spr in [_background, _daylight, _bellows_art, _side_door, _counter, _flames, _fire_tongs, _held.get_node("Tongs")]:
         spr.scale = shrink
     _draw_anims()
 
@@ -3313,9 +3816,8 @@ func _handoff_walk() -> void:
     if keeper.has_meta("walking"):
         (keeper.get_meta("walking") as Tween).kill()
         keeper.remove_meta("walking")
-    # A sale calls them from the anvil, or the way there.
-    keeper.remove_meta("smithing")
-    keeper.remove_meta("anvil_trip")
+    # A sale calls them from the forge work, or the way there.
+    _leave_work(keeper)
     _walk(keeper, _handoff_now["stop"], WALK_SPEED, str(_handoff_now["facing"]), "stand", _handoff_arrived)
 
 
@@ -3868,7 +4370,13 @@ func _on_shelf(item: String) -> bool:
 func _request_wares(fresh := false) -> void:
     var sid := structure_id
     if wares_hook.is_valid():
-        set_wares(wares_hook.call(sid))
+        # A hook may answer the shelf alone, or {wares, making} as the server.
+        var got = wares_hook.call(sid)
+        if got is Dictionary:
+            _making = got.get("making", [])
+            set_wares(got.get("wares", []))
+        else:
+            set_wares(got)
         return
     if _http_wares == null:
         _http_wares = HTTPRequest.new()
@@ -3893,6 +4401,8 @@ func _on_wares(result: int, code: int, _headers: PackedStringArray, body: Packed
     if result != HTTPRequest.RESULT_SUCCESS or code != 200:
         return
     var data = JSON.parse_string(body.get_string_from_utf8())
+    if data is Dictionary and data.get("making", null) is Array:
+        _making = data["making"]
     if data is Dictionary and data.get("wares", null) is Array:
         set_wares(data["wares"])
 

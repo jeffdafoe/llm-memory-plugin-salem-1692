@@ -37,6 +37,10 @@ type pcStallWareDTO struct {
 type pcStallResponse struct {
 	StructureID string           `json:"structure_id"`
 	Wares       []pcStallWareDTO `json:"wares"`
+	// Making is the item kinds the keepers have a batch of in the works
+	// (sim.StallMaking, LLM-1248): the smithy window works the forge only
+	// while it is non-empty. Never null on the wire.
+	Making []string `json:"making"`
 }
 
 // stallStockTier maps a spare count (>= 1) to its shelf tier.
@@ -62,7 +66,10 @@ func (s *Server) handlePCStall(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "structure not found")
 		return
 	}
-	resp := pcStallResponse{StructureID: string(structureID), Wares: []pcStallWareDTO{}}
+	resp := pcStallResponse{StructureID: string(structureID), Wares: []pcStallWareDTO{}, Making: []string{}}
+	for _, kind := range sim.StallMaking(snap, structureID) {
+		resp.Making = append(resp.Making, string(kind))
+	}
 	for _, ware := range sim.StallWares(snap, structureID) {
 		label := string(ware.Kind)
 		description := ""

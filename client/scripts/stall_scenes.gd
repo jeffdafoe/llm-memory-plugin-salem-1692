@@ -40,10 +40,24 @@ const TRADES := {
         "size": Vector2i(192, 112),
         "bellows": {"x": 57, "y": 57, "facing": "north"},
         "anvil": {"x": 36, "y": 79, "facing": "west"},
+        # Where the smith works the fire and quenches (LLM-1248): the tongs
+        # reach the coals and the tub from here.
+        "forge": {"x": 36, "y": 68, "facing": "west"},
         "fire": Rect2i(1, 32, 26, 19),
+        # The work on the smith's tongs (LLM-1248): a cell per piece, hot in
+        # the first row and cold in the second; the jaw holds each at `jaw` in
+        # its cell (room px), the piece running right of it (west mirrors it).
+        # The third row is the tongs alone: hanging from a hand (held at
+        # `hold`, the jaw at the foot) and lying in the fire (jaw at `jaw`).
+        "work": {"sheet": "res://assets/interiors/stall_smithy_work.png", "cell": Vector2i(16, 16), "jaw": Vector2i(2, 8), "hold": Vector2i(8, 1),
+            "pieces": ["bar", "rough", "horseshoe", "nail", "shovel", "skillet", "axe", "hammer"]},
         # The bellows, open and pressed (LLM-795), hung from the beam over the
         # forge; the backdrop has none of its own.
         "bellows_art": {"sheet": "res://assets/interiors/stall_smithy_bellows.png", "x": 30, "y": 24},
+        # The flames over the firebed (LLM-1248): `frames` frames a row, the
+        # fire at rest in the first row, roaring under a bellows pull in the
+        # second; frame is one frame's size in room px, x, y its top left.
+        "flames": {"sheet": "res://assets/interiors/stall_smithy_flames.png", "x": 2, "y": 31, "frame": Vector2i(24, 17), "frames": 6},
         "counter_from": 64,
         "keeper": {"x": 128, "y": 66, "facing": "south"},
         "hands": [

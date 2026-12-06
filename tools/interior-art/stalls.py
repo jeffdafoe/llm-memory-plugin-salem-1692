@@ -21,6 +21,12 @@ Writes client/assets/interiors/:
   stall_smithy_bellows.png      the forge's bellows, open and pressed, side by
                                 side; drawn over the smithy at the place
                                 StallScenes.TRADES gives it
+  stall_smithy_flames.png       the forge's flames, a row at rest and a row
+                                roaring under the bellows, frames side by side;
+                                drawn over the coals at StallScenes.TRADES' flames
+  stall_smithy_work.png         the work on the smith's tongs, hot and cold
+                                (bar, rough, each smithy good), and the tongs
+                                hanging and lying in the fire
   stall_goods.png               16 x 32 room px cells, two per good in GOODS
                                 order: the good itself, then a pile of it
 
@@ -104,13 +110,28 @@ LEAF_W = 15.0
 # hides them past it, both in from the scene's right edge.
 DOORWAY = {"frame": DOOR_FRAME, "frames": len(DOOR_ANGLES), "sill": (14, 59), "jamb": 7}
 BELLOWS_FRAME = (32, 28)        # one of stall_smithy_bellows.png's two frames
+FLAME_FRAMES = 6                # each row of stall_smithy_flames.png: calm, then roaring
 TRADES = {
     "smithy": {
         "size": (192, 112),
         "bellows": spot(57, 57, "north"),
         "anvil": spot(36, 79, "west"),
+        # Where the smith works the fire and quenches (LLM-1248): the tongs
+        # reach the coals and the tub from here.
+        "forge": spot(36, 68, "west"),
         "fire": (1, 32, 26, 19),
+        # The work on the smith's tongs (LLM-1248): a cell per piece, hot in
+        # the first row and cold in the second; the jaw holds each at `jaw` in
+        # its cell (room px), the piece running right of it (west mirrors it).
+        # The third row is the tongs alone: hanging from a hand (held at
+        # `hold`, the jaw at the foot) and lying in the fire (jaw at `jaw`).
+        "work": {"sheet": res("stall_smithy_work"), "cell": (16, 16), "jaw": (2, 8), "hold": (8, 1),
+                 "pieces": ["bar", "rough", "horseshoe", "nail", "shovel", "skillet", "axe", "hammer"]},
         "bellows_art": {"sheet": res("stall_smithy_bellows"), "x": 30, "y": 24},
+        # The flames over the firebed (LLM-1248): FLAME_FRAMES frames a row,
+        # the fire at rest in the first row, roaring under a bellows pull in
+        # the second; frame is one frame's size in room px, x, y its top left.
+        "flames": {"sheet": res("stall_smithy_flames"), "x": 2, "y": 31, "frame": (24, 17), "frames": FLAME_FRAMES},
         "counter_from": 64,
         "keeper": spot(128, 66, "south"),
         "hands": [spot(44, 66, "south"), spot(162, 66, "south")],
@@ -124,6 +145,7 @@ W, H = SIZE
 SMITHY = TRADES["smithy"]
 SMITHY_W = SMITHY["size"][0]
 FIRE = SMITHY["fire"]
+QUENCH_TUB = (18, 57, 30, 68)   # the quench tub's box, room px
 BELLOWS_AT = (SMITHY["bellows_art"]["x"], SMITHY["bellows_art"]["y"])
 C.set_density(DENSITY)
 
@@ -789,15 +811,14 @@ def forge(room, rnd):
     room.ellipse(cx - 4.5, cy - 3.0, cx + 4.5, cy - 0.2, ramp(C.FIRE, 0.55))
     room.ellipse(cx - 2.2, cy - 2.4, cx + 2.4, cy - 0.8, ramp(C.FIRE, 0.82))
     room.speckle(cx - 10, cy - 3.6, cx + 10, cy + 0.8, 70, C.SOOT + C.FIRE, (0.05, 0.2, 0.55, 0.7), rnd, (0.3, 0.7))
-    for k in range(3):
-        px = cx - 4 + k * 4 + rnd.uniform(-1, 1)
-        room.poly([(px - 1.2, cy - 2), (px + 1.2, cy - 2), (px + 0.3, cy - 6 - k % 2 * 2)], ramp(C.FIRE, 0.7))
-        room.poly([(px - 0.5, cy - 2), (px + 0.5, cy - 2), (px + 0.1, cy - 4.2)], ramp(C.FIRE, 0.95))
+    # The flames over the coals are stall_smithy_flames.png's (LLM-1248), so
+    # they move.
     # A tuyere: the bellows' iron pipe into the fire from the right.
     room.rect(fx + fw - 2, cy - 3.0, 31, cy - 1.6, ramp(C.IRON, 0.35))
     room.rect(fx + fw - 2, cy - 3.0, 31, cy - 2.6, ramp(C.IRON, 0.6))
-    # The quench tub, staved and hooped, at the hearth's foot.
-    quench_tub(room, 3, 58, 17, 70, rnd)
+    # The quench tub, staved and hooped, at the hearth's foot on the right,
+    # in the reach of the tongs from StallScenes' forge spot (LLM-1248).
+    quench_tub(room, *QUENCH_TUB, rnd)
 
 
 def quench_tub(room, x0, y0, x1, y1, rnd):
@@ -923,6 +944,177 @@ def bellows_sheet():
     return frames
 
 
+def flame_tongue(room, bx, base, w, h, lean, cols):
+    """One tongue of flame from the coals: w wide at its foot on `base`, h
+    high, its tip leaning `lean`; three nested shapes, cols[0] outside,
+    cols[2] the core."""
+    for k, (sw, sh) in enumerate(((1.0, 1.0), (0.66, 0.72), (0.34, 0.42))):
+        ww, hh, ll = w * sw, h * sh, lean * sh
+        room.poly([(bx - ww / 2, base), (bx - ww * 0.42 + ll * 0.2, base - hh * 0.4), (bx - ww * 0.12 + ll * 0.7, base - hh * 0.8),
+                   (bx + ll, base - hh), (bx + ww * 0.2 + ll * 0.6, base - hh * 0.62), (bx + ww * 0.45 + ll * 0.15, base - hh * 0.3),
+                   (bx + ww / 2, base)], cols[k])
+
+
+# The tongues over the firebed, frame-local x of the foot and width: at rest
+# the outer two lick low and the middle one stands, roaring all five stand
+# tall. Heights move through a loop of FLAME_FRAMES, each tongue on its own
+# phase, so the frames played in turn read as a fire that never repeats a
+# shape side by side.
+FLAME_TONGUES = ((6.0, 4.4), (9.6, 4.8), (12.6, 5.6), (15.8, 4.8), (18.8, 4.2))
+
+
+def flames(room, frame, roaring):
+    """One flames frame (frame-local room px, FLAMES frame size): the coals'
+    top is at foot y; the tongues rise from it."""
+    fw, fh = SMITHY["flames"]["frame"]
+    base = fh - 2.4
+    t = frame / FLAME_FRAMES * 2 * math.pi
+    cols = (ramp(C.FIRE, 0.5), ramp(C.FIRE, 0.72), ramp(C.FIRE, 0.92))
+    for k, (bx, w) in enumerate(FLAME_TONGUES):
+        phase = k * 2.1
+        if roaring:
+            h = 7.4 + 2.2 * math.sin(t + phase) + (1.4 if k == 2 else 0.0)
+        else:
+            if k in (0, 4):
+                h = 1.8 + 1.2 * math.sin(t + phase)
+            else:
+                h = (6.4 if k == 2 else 3.8) + 1.8 * math.sin(t + phase)
+        lean = 1.4 * math.sin(t * 2 + phase * 0.7)
+        if h > 0.6:
+            # The tips stay under the hood's iron lintel (frame-local y 4.6).
+            flame_tongue(room, bx + 0.6 * math.sin(t + phase * 1.3), base, w * (1.15 if roaring else 1.0), min(h, base - 5.0), lean, cols)
+
+
+def flames_sheet():
+    """stall_smithy_flames.png: FLAME_FRAMES frames a row, the fire at rest,
+    then roaring; each frame painted guarded within the flames' frame rect,
+    transparent round the flames (the coals are the backdrop's)."""
+    fw, fh = SMITHY["flames"]["frame"]
+    sheet = Image.new("RGBA", (fw * FLAME_FRAMES * C.DENSITY, fh * 2 * C.DENSITY), (0, 0, 0, 0))
+    for row, roaring in enumerate((False, True)):
+        for k in range(FLAME_FRAMES):
+            art, _c = G.guarded(fw, fh, lambda r, k=k, roaring=roaring: flames(r, k, roaring), C.FIRE_PALETTE,
+                                "flames frame %d/%d" % (row, k))
+            sheet.paste(art, (k * fw * C.DENSITY, row * fh * C.DENSITY))
+    return sheet
+
+
+# The work on the tongs (LLM-1248), drawn by hand at art px, the jaw's end on
+# the left at the middle row: # outline, d dark, o middle, h light.
+WORK_ART = {
+    "bar": ["###########.",
+            "hhhhhhhhhhh#",
+            "ddddddddddd#",
+            "###########."],
+    "rough": ["#########.....",
+              "hhhhhhhhh####.",
+              "ooooooooohhhh#",
+              "ddddddddooooo#",
+              "dddddddddddd#.",
+              "############.."],
+    # Open to the right, the gap through the middle left clear so the anvil
+    # shows dark through it.
+    "horseshoe": ["....###########.",
+                  "..##hhhhhhhhhhh#",
+                  ".#hhooooooooooo#",
+                  "#hoohhhhhhhhhh#.",
+                  "#hoh............",
+                  "#hoh............",
+                  "#doo............",
+                  "#doo............",
+                  "#ddooooooooooo#.",
+                  ".#ddddddddddddd#",
+                  "..##ddddddddddd#",
+                  "....###########."],
+    "nail": ["..........#.",
+             ".........#h#",
+             "#########hh#",
+             "hhhhhhhhhhh#",
+             "#########dd#",
+             ".........#d#",
+             "..........#."],
+    "shovel": ["......#########",
+               ".....#hhhhhhhhh#",
+               "######hoooooooooo#",
+               "hhhhhhooooooooooo#",
+               "ddddddodddddddddd#",
+               "######ddddddddddd#",
+               ".....#dddddddddd#",
+               "......#########"],
+    "skillet": ["..........#######.",
+                ".........#hhhhhhh#",
+                "##########ooooooooo#",
+                "hhhhhhhhhhooooooooo#",
+                "ddddddddddddddddddd#",
+                "##########ddddddddd#",
+                ".........#ddddddd#",
+                "..........#######"],
+    "axe": ["........####",
+            ".......#hhh#",
+            "#######hhooo#",
+            "hhhhhhhoooooo#",
+            "ddddddddooooo#",
+            "#######dddddd#",
+            ".......#ddddd#",
+            "........#ddd#",
+            ".........###"],
+    "hammer": ["......######.",
+               ".....#hhhhhh#",
+               "######hooooo#",
+               "hhhhhhoooooo#",
+               "dddddddddddd#",
+               "######dddddd#",
+               ".....#dddddd#",
+               "......######."],
+}
+# Heat colours, then iron's.
+WORK_HOT = {"#": C.FIRE[1], "d": C.FIRE[2], "o": C.FIRE[4], "h": C.FIRE[5]}
+# Cold iron a step lighter than the anvil, so work left on it stands apart.
+WORK_COLD = {"#": C.IRON[1], "d": C.IRON[3], "o": C.IRON[4], "h": "aeaeb6"}
+# The tongs alone: hanging (the hand round the handles at the top, the reins
+# apart down to the rivet, the jaws at the foot) and lying in the fire (the
+# jaw at the left, the reins out and down to the right).
+TONGS_HANG = ["..##..", ".#hh#.", ".#hh#.", "#h##h#"] + ["#h..h#"] * 8 + [".#hh#.", "..##..", ".#hh#.", "#h..h#", "#h..h#"]
+TONGS_REST = [17, 9]    # the reins' far end from the jaw, art px right and down
+
+
+def work_sheet():
+    """stall_smithy_work.png: the work on the tongs, a row hot and a row
+    cold, a cell each (WORK_ART, in the order of TRADES' work pieces), then
+    the tongs hanging and lying in the fire (the third row)."""
+    work = SMITHY["work"]
+    cw, ch = work["cell"][0] * DENSITY, work["cell"][1] * DENSITY
+    jx, jy = work["jaw"][0] * DENSITY, work["jaw"][1] * DENSITY
+    sheet = Image.new("RGBA", (cw * len(work["pieces"]), ch * 3), (0, 0, 0, 0))
+    px = sheet.load()
+    for k, name in enumerate(work["pieces"]):
+        art = WORK_ART[name]
+        top = jy - len(art) // 2
+        for row, cols in enumerate((WORK_HOT, WORK_COLD)):
+            for y, line in enumerate(art):
+                for x, c in enumerate(line):
+                    if c != ".":
+                        px[k * cw + jx + x, row * ch + top + y] = B.rgb(cols[c])
+    iron = {"#": C.IRON[0], "h": C.IRON[3]}
+    hx, hy = work["hold"][0] * DENSITY, work["hold"][1] * DENSITY
+    for y, line in enumerate(TONGS_HANG):
+        for x, c in enumerate(line):
+            if c != ".":
+                px[hx - 3 + x, 2 * ch + hy + y] = B.rgb(iron[c])
+    # Lying in the fire: two reins from the jaw, opening apart toward their
+    # far ends.
+    x0, y0 = cw + jx, 2 * ch + jy
+    dx, dy = TONGS_REST
+    for k in range(max(dx, dy) + 1):
+        x, y = x0 + round(dx * k / max(dx, dy)), y0 + round(dy * k / max(dx, dy))
+        spread = k * 2 // max(dx, dy) + 1
+        px[x, y - 1] = B.rgb(C.IRON[0])
+        px[x, y] = B.rgb(C.IRON[3])
+        px[x, y + spread] = B.rgb(C.IRON[3])
+        px[x, y + spread + 1] = B.rgb(C.IRON[0])
+    return sheet
+
+
 def dress_smithy(room, kind, rnd):
     """The smithy's work area left of the counter (x 0-64): the forge, the
     anvil, cinders on the floor; the bellows hang where the bellows sheet
@@ -936,15 +1128,16 @@ def dress_smithy(room, kind, rnd):
     beam(room, 26, 22.4, 64, 24.4, wood, 0.44, rnd, kind == "fancy")
     forge(room, rnd)
     anvil(room, rnd)
-    # A basket of charcoal by the forge, a sledge leaning on it.
-    room.ellipse(31, 59, 41, 63, ramp(C.STRAW, 0.3))
-    room.rect(31, 61, 41, 66, ramp(C.STRAW, 0.42))
+    # A basket of charcoal at the hearth's foot on the left, a sledge
+    # leaning on it.
+    room.ellipse(3, 59, 13, 63, ramp(C.STRAW, 0.3))
+    room.rect(3, 61, 13, 66, ramp(C.STRAW, 0.42))
     for k in range(5):
-        room.rect(31.5 + k * 2, 61, 31.9 + k * 2, 66, ramp(C.STRAW, 0.22))
-    room.speckle(31.5, 58.6, 40.5, 61.6, 30, C.SOOT + C.IRON, (0.1, 0.4, 0.7), rnd, (0.5, 1.0))
-    room.shadow(32, 64, 44, 67, 200)
-    room.line([(30.6, 66), (28.4, 54)], ramp(C.OAK, 0.6), 0.6)
-    room.rect(26.6, 52.6, 30.6, 55.0, ramp(C.IRON, 0.35))
+        room.rect(3.5 + k * 2, 61, 3.9 + k * 2, 66, ramp(C.STRAW, 0.22))
+    room.speckle(3.5, 58.6, 12.5, 61.6, 30, C.SOOT + C.IRON, (0.1, 0.4, 0.7), rnd, (0.5, 1.0))
+    room.shadow(4, 64, 16, 67, 200)
+    room.line([(16.0, 66), (13.8, 54)], ramp(C.OAK, 0.6), 0.6)
+    room.rect(12.0, 52.6, 16.0, 55.0, ramp(C.IRON, 0.35))
     hanging(room, 70, 32.6, "tongs", rnd)
     hanging(room, 78, 32.6, "shoes", rnd)
     hanging(room, 112, 12.4, "lantern", rnd)
@@ -1054,6 +1247,8 @@ for _k in ROOFS:
     SHEETS["stall_counter_%s_smithy" % _k] = (lambda k: lambda: counter_smithy_sheet(k))(_k)
     SHEETS["stall_door_%s" % _k] = (lambda k: lambda: door_sheet(k))(_k)
 SHEETS["stall_smithy_bellows"] = bellows_sheet
+SHEETS["stall_smithy_flames"] = flames_sheet
+SHEETS["stall_smithy_work"] = work_sheet
 SHEETS["stall_goods"] = G.sheet
 
 # Art px: the scenes and counters at twice their room px, the bellows two
@@ -1066,6 +1261,8 @@ for _k in ROOFS:
     SIZES["stall_counter_%s_smithy" % _k] = (SMITHY_W * DENSITY, SMITHY["size"][1] * DENSITY)
     SIZES["stall_door_%s" % _k] = (DOOR_FRAME[0] * len(DOOR_ANGLES) * DENSITY, DOOR_FRAME[1] * DENSITY)
 SIZES["stall_smithy_bellows"] = (BELLOWS_FRAME[0] * 2 * DENSITY, BELLOWS_FRAME[1] * DENSITY)
+SIZES["stall_smithy_work"] = (SMITHY["work"]["cell"][0] * len(SMITHY["work"]["pieces"]) * DENSITY, SMITHY["work"]["cell"][1] * 3 * DENSITY)
+SIZES["stall_smithy_flames"] = (SMITHY["flames"]["frame"][0] * FLAME_FRAMES * DENSITY, SMITHY["flames"]["frame"][1] * 2 * DENSITY)
 SIZES["stall_goods"] = (G.COLUMNS * G.CELL[0] * G.DENSITY, G.ROWS * G.CELL[1] * G.DENSITY)
 
 
