@@ -46,8 +46,10 @@ const PATCH_CELL := Vector2(64, 80)
 const PATCH_ORIGIN := Vector2(32, 20)
 ## The patched garments below the waist, which a lean does not move.
 const BELOW_WAIST := ["breeches", "skirt", "stockings"]
-## How far each grade of wear fades a garment, and what it fades toward.
-const CLOTHES_FADE := [0.0, 0.45, 0.72]
+## How far each grade of wear fades a garment, and what it fades toward. Worn
+## is only a light fade: the wearer does not notice it yet (their clothes cue
+## starts at threadbare), so nobody has had them mended.
+const CLOTHES_FADE := [0.0, 0.2, 0.72]
 const DUST := Color("a8967a")
 ## Never faded; and faded only once threadbare.
 const KEEPS_COLOUR := ["body", "spectacles", "beard", "beard_short"]
@@ -243,7 +245,7 @@ func _dress_for_work(trade: String) -> void:
 
 ## How the clothes look now (LLM-1067; the engine's Appearance): the working
 ## clothes of work_clothes, a trade, and how worn everything is: 1 worn, 2
-## threadbare.
+## threadbare. Patches and torn hems come only with threadbare.
 func set_look(work_clothes: String, wear: int) -> void:
     _dress_for_work(work_clothes)
     for layer in _specs_of:
@@ -253,7 +255,7 @@ func set_look(work_clothes: String, wear: int) -> void:
         if KEEPS_COLOUR.has(layer_name) or layer_name.begins_with("hair") or (wear < 2 and FADES_LATE.has(layer_name)):
             fade = 0.0
         layer.material = _swap_material(spec.get("ramps", {}), fade)
-        if wear > 0 and PATCHED.has(layer_name):
+        if wear > 1 and PATCHED.has(layer_name):
             var pale := 1 if _lightness(spec.get("ramps", {})) > 0.5 else 0
             layer.material.set_shader_parameter("patched", true)
             layer.material.set_shader_parameter("patches", PATCHES)

@@ -522,6 +522,8 @@ func _test_outfit_change_keeps_the_look() -> void:
     _check("the new outfit, in the smith's leathers", [doll._work_clothes, c.get_meta("sprite_data")["clothes_wear"]], ["smithy", 2])
     var shirt: AnimatedSprite2D = doll._layers.filter(func(l): return FarmerDoll._layer_name(doll._specs_of[l]) == "shirt")[0]
     _check("threadbare: patched", shirt.material.get_shader_parameter("patched"), true)
+    _world.apply_npc_appearance_changed({"id": "look", "work_clothes": "", "clothes_wear": 1})
+    _check("worn: faded but not patched", [shirt.has_meta("patch"), shirt.material.get_shader_parameter("patched")], [false, null])
     _world.apply_npc_appearance_changed({"id": "look", "work_clothes": "", "clothes_wear": 0})
     _check("good again: not", [shirt.has_meta("patch"), shirt.material.get_shader_parameter("patched")], [false, null])
     _world.placed_npcs.erase("look")
