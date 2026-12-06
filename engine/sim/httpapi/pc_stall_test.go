@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 )
@@ -144,5 +145,87 @@ func TestHandlePCStall_Making(t *testing.T) {
 	got := read()
 	if len(got) != 2 || got[0] != "nail" || got[1] != "skillet" {
 		t.Errorf("making = %v, want [nail skillet]", got)
+	}
+}
+
+// LLM-1256: making_progress gives how far along each batch is; with two
+// keepers making the same good, the one further along; a batch whose total is
+// not known reads as just begun; an empty map, not null, when nothing is made.
+func TestHandlePCStall_MakingProgress(t *testing.T) {
+	w := stallWorld(t)
+	read := func() map[string]float64 {
+		t.Helper()
+		rec := get(t, NewServer(w, okAuth{}), "/api/village/pc/stall?structure_id=stall")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+		}
+		var raw map[string]json.RawMessage
+		if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		var progress map[string]float64
+		if string(raw["making_progress"]) == "null" || json.Unmarshal(raw["making_progress"], &progress) != nil {
+			t.Fatalf("making_progress = %s, want an object", raw["making_progress"])
+		}
+		return progress
+	}
+	if got := read(); len(got) != 0 {
+		t.Fatalf("idle stall: making_progress = %v, want {}", got)
+	}
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		world.Actors["npc-keeper"].ProductionActivity = &sim.ProductionActivity{Item: "skillet", BatchQty: 1, RemainingSeconds: 900, TotalSeconds: 1200}
+		world.Actors["npc-hand"] = &sim.Actor{ID: "npc-hand", Kind: sim.KindNPCStateful, WorkStructureID: "stall",
+			ProductionActivity: &sim.ProductionActivity{Item: "skillet", BatchQty: 1, RemainingSeconds: 300, TotalSeconds: 1200}}
+		world.Actors["npc-hand-2"] = &sim.Actor{ID: "npc-hand-2", Kind: sim.KindNPCStateful, WorkStructureID: "stall",
+			ProductionActivity: &sim.ProductionActivity{Item: "nail", BatchQty: 20, RemainingSeconds: 600}}
+		return nil, nil
+	}}); err != nil {
+		t.Fatalf("start batches: %v", err)
+	}
+	got := read()
+	if len(got) != 2 || got["skillet"] != 0.75 || got["nail"] != 0 {
+		t.Errorf("making_progress = %v, want skillet 0.75 (the hand further along), nail 0 (total not known)", got)
+	}
+}
+
+// LLM-1256: last_made gives when the latest batch of each good landed at the
+// stall, over all its keepers (a player's batches are not the stall's); an
+// empty object, not null, when none has.
+func TestHandlePCStall_LastMade(t *testing.T) {
+	w := stallWorld(t)
+	read := func() map[string]int64 {
+		t.Helper()
+		rec := get(t, NewServer(w, okAuth{}), "/api/village/pc/stall?structure_id=stall")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+		}
+		var raw map[string]json.RawMessage
+		if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		var made map[string]int64
+		if string(raw["last_made"]) == "null" || json.Unmarshal(raw["last_made"], &made) != nil {
+			t.Fatalf("last_made = %s, want an object", raw["last_made"])
+		}
+		return made
+	}
+	if got := read(); len(got) != 0 {
+		t.Fatalf("nothing made: last_made = %v, want {}", got)
+	}
+	early := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	late := early.Add(time.Hour)
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		world.Actors["npc-keeper"].RecentProduce = []sim.ProduceEvent{{Item: "skillet", Qty: 1, At: early}, {Item: "nail", Qty: 20, At: early}}
+		world.Actors["npc-hand"] = &sim.Actor{ID: "npc-hand", Kind: sim.KindNPCStateful, WorkStructureID: "stall",
+			RecentProduce: []sim.ProduceEvent{{Item: "skillet", Qty: 1, At: late}}}
+		world.Actors["pc-smith"] = &sim.Actor{ID: "pc-smith", Kind: sim.KindPC, WorkStructureID: "stall",
+			RecentProduce: []sim.ProduceEvent{{Item: "nail", Qty: 20, At: late}}}
+		return nil, nil
+	}}); err != nil {
+		t.Fatalf("record batches: %v", err)
+	}
+	got := read()
+	if len(got) != 2 || got["skillet"] != late.UnixMilli() || got["nail"] != early.UnixMilli() {
+		t.Errorf("last_made = %v, want skillet %d (the hand's, later), nail %d (not the player's)", got, late.UnixMilli(), early.UnixMilli())
 	}
 }

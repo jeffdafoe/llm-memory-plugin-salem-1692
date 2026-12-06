@@ -1,6 +1,9 @@
 package sim
 
-import "sort"
+import (
+	"sort"
+	"time"
+)
 
 // stall_wares.go — LLM-753. What a business's shelf holds: the goods its keepers
 // SELL, and how much of each is spare to sell. Read by the player's stall window
@@ -91,5 +94,49 @@ func StallMaking(snap *Snapshot, structureID StructureID) []ItemKind {
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out
+}
+
+// StallMakingProgress gives, for each good in StallMaking, how far along its
+// batch is (BatchProgress, 0..1); with two keepers making the same good, the
+// one further along. The smithy window shapes its one piece by it over the
+// whole batch (LLM-1256).
+func StallMakingProgress(snap *Snapshot, structureID StructureID) map[ItemKind]float64 {
+	out := map[ItemKind]float64{}
+	if snap == nil || structureID == "" {
+		return out
+	}
+	for _, a := range snap.Actors {
+		if a == nil || a.Kind == KindPC || a.WorkStructureID != structureID || a.ProductionItem == "" {
+			continue
+		}
+		p := BatchProgress(a.ProductionRemainingSeconds, a.ProductionTotalSeconds)
+		if was, ok := out[a.ProductionItem]; !ok || p > was {
+			out[a.ProductionItem] = p
+		}
+	}
+	return out
+}
+
+// StallLastMade gives, for each good structureID's keepers have landed a batch
+// of, when the latest landed (from each keeper's RecentProduce ring, which is
+// in memory only). The smithy window finishes its piece when this moves past
+// the time it saw as the piece was begun: a landing it can see even when
+// another batch of the same good keeps the good in StallMaking (LLM-1256).
+func StallLastMade(snap *Snapshot, structureID StructureID) map[ItemKind]time.Time {
+	out := map[ItemKind]time.Time{}
+	if snap == nil || structureID == "" {
+		return out
+	}
+	for _, a := range snap.Actors {
+		if a == nil || a.Kind == KindPC || a.WorkStructureID != structureID {
+			continue
+		}
+		for _, ev := range a.RecentProduce {
+			if ev.At.After(out[ev.Item]) {
+				out[ev.Item] = ev.At
+			}
+		}
+	}
 	return out
 }

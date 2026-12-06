@@ -1,6 +1,6 @@
 extends "res://tests/interior_panel_test.gd"
 
-## Rendered check of the smithy's forge work (LLM-1248; not a CI suite: the
+## Rendered check of the smithy's forge work (LLM-1248, LLM-1256; not a CI suite: the
 ## headless renderer draws nothing). Runs windowed, by hand:
 ##   godot_console --path client --resolution 1280x720 --script res://tests/forge_render_check.gd
 ## Ezekiel Crane making horseshoes, Abraham Warren his hand: each SHOTS state
@@ -9,10 +9,11 @@ extends "res://tests/interior_panel_test.gd"
 ## as OUT_DIR/flames-<n>.png.
 
 const ROWS := "C:/tmp/llm/llm1067/all26.json"
-const OUT_DIR := "C:/tmp/llm/llm1248/"
+const OUT_DIR := "C:/tmp/llm/llm1256/"
 const FLAMES := 12
 ## name, where the keeper stands (spot or a point between), animation, frame,
-## the work {where, stage, heat}, the hand pulling, a burst (sparks, steam).
+## the work {where, stage, heat} (a horseshoe), the hand pulling, a burst
+## (sparks, the quench's steam, the finished piece laid on the counter).
 const SHOTS := [
     ["heat", "forge", "west_tongs", 1, {"where": "hand", "stage": 0, "heat": 0.7}, true, ""],
     ["carry", "between", "south_walk", 2, {"where": "hand", "stage": 0, "heat": 1.0}, false, ""],
@@ -21,6 +22,8 @@ const SHOTS := [
     ["quench", "forge", "west_quench", 1, {"where": "hand", "stage": 2, "heat": 0.0}, false, "steam"],
     ["left_in_fire", "home", "south_idle", 0, {"where": "fire", "stage": 1, "heat": 1.0}, false, ""],
     ["left_on_anvil", "home", "south_idle", 0, {"where": "anvil", "stage": 1, "heat": 0.5}, false, ""],
+    ["first_dip", "forge", "west_quench", 0, {"where": "hand", "stage": 2, "heat": 0.4, "done": true}, false, "steam"],
+    ["laid", "home", "south_idle", 0, {"where": ""}, false, "laid"],
 ]
 
 var _shot := -1
@@ -80,8 +83,9 @@ func _pose(i: int) -> void:
     spr.play(StringName(shot[2]))
     spr.pause()
     spr.frame = int(shot[3])
-    _panel._work = shot[4].duplicate()
-    _panel._work["passes"] = 0
+    _panel._work = _panel._no_work()
+    _panel._work.merge(shot[4], true)
+    _panel._work["item"] = "horseshoe"
     hand.position = _panel._spot_point(room["bellows"]) if shot[5] else hand.get_meta("home")
     var hand_spr: AnimatedSprite2D = _panel._sprite_of(hand)
     if shot[5]:
@@ -99,7 +103,9 @@ func _pose(i: int) -> void:
         "sparks":
             _panel._sparks(keeper.position + _panel._jaw_offset(keeper, _panel.SMITH_JAW))
         "steam":
-            _panel._steam(keeper.position + _panel._jaw_offset(keeper, _panel._tool_point(keeper)))
+            _panel._steam(keeper.position + _panel._jaw_offset(keeper, _panel._tool_point(keeper)), _panel.QUENCH_STEAM)
+        "laid":
+            _panel._lay_on_counter()
 
 
 func _tick() -> void:
@@ -120,7 +126,8 @@ func _tick() -> void:
     var n := _shot - SHOTS.size()
     if n == 0:
         _pose(5)
-        _panel._work = {"where": "", "stage": 0, "heat": 0.0, "passes": 0}
+        _panel._work = _panel._no_work()
+        _panel._clear_laid()
         _panel._show_work()
         _panel.set_process(true)
     if (_ticks - 30) % 4 == 0:

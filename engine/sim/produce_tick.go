@@ -40,7 +40,7 @@ import (
 // ApplyProduceTick. Value struct (no nested pointers) so CloneActor copies it
 // shallowly.
 //
-// Item/BatchQty/RemainingSeconds are CHECKPOINTED (a cycle runs tens of
+// Item/BatchQty/RemainingSeconds/TotalSeconds are CHECKPOINTED (a cycle runs tens of
 // minutes and its inputs are already spent — losing it on restart would eat
 // the inputs). LastProgressAt is deliberately NOT: a reload leaves it zero, so
 // the first post-restart tick stamps the anchor without crediting and the
@@ -49,7 +49,25 @@ type ProductionActivity struct {
 	Item             ItemKind
 	BatchQty         int   // units the cycle mints at landing (recipe OutputQty captured at start)
 	RemainingSeconds int64 // work left at BASE rate; the labor boost shrinks it faster than wall time
-	LastProgressAt   time.Time
+	// TotalSeconds is RemainingSeconds as the cycle opened (after speed
+	// inputs), so a viewer can tell how far along the batch is (the smithy
+	// window shapes its piece by it, LLM-1256). 0 = not known (a cycle saved
+	// before it was kept); BatchProgress then reads the batch as just begun.
+	TotalSeconds   int64
+	LastProgressAt time.Time
+}
+
+// BatchProgress is how far along a cycle with remaining of total seconds of
+// work is, 0 (just begun) .. 1 (done). An unknown total (0, or less than the
+// remaining) reads as 0.
+func BatchProgress(remaining, total int64) float64 {
+	if total <= 0 || remaining >= total {
+		return 0
+	}
+	if remaining <= 0 {
+		return 1
+	}
+	return 1 - float64(remaining)/float64(total)
 }
 
 // DefaultLaborProduceBoostPct is the per-worker production boost (LLM-224):
