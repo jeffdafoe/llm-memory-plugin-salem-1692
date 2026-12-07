@@ -84,30 +84,16 @@ int nearest(vec3 c) {
     return best;
 }
 
-// Where picture k of the sheet has `at` (a share of one picture). TEXTURE is
-// read in fragment() itself: a built-in sampler passed to a function does
-// not compile everywhere.
-vec2 layer(vec2 at, float k) {
-    return vec2((at.x + k) / LAYERS, at.y);
-}
-
-void fragment() {
-    // This art px, and its middle as a share of the picture.
-    vec2 px = floor(vec2(UV.x * LAYERS, UV.y) * art);
+// The fire colour of the flames at art px `px`, or -1 where there is no
+// flame. The script runs the time (`t`), the burn and the swell.
+int flame(vec2 px) {
+    // A neighbour off the picture has no flame.
+    if (any(lessThan(px, vec2(0.0))) || any(greaterThanEqual(px, art))) {
+        return -1;
+    }
     vec2 c = (px + 0.5) / art;
     float tt = t + seed * 37.0;
-    vec4 col = texture(TEXTURE, layer(c, 0.0));
-
-    // The embers breathe: each glowing px a colour or two up or down, slowly,
-    // in patches; dimmer as the fire burns low.
-    vec4 ember = texture(TEXTURE, layer(c, 1.0));
-    if (ember.a > 0.5) {
-        float breath = noise(px * 0.35 + vec2(tt * 0.45, -tt * 0.3)) + 0.25 * (burn - 1.0);
-        int k = clamp(nearest(ember.rgb) + int(floor((breath - 0.5) * 3.2 + 0.5)), 0, 5);
-        col = vec4(FIRE[k], 1.0);
-    }
-
-    // The flames. v is the height over the bed, 1 at the reach.
+    // v is the height over the bed, 1 at the reach.
     float v = (bed - c.y) / reach;
     float lean = (noise(vec2(v * 2.2 - tt * 0.7, seed + 7.0)) - 0.5) * 0.22 * max(v, 0.0);
     float u = c.x + lean;
@@ -135,6 +121,39 @@ void fragment() {
     int f = level(heat);
     // Up in the licks no darkest red: no dark rims floating.
     if (f >= 1 || (f == 0 && v < 0.35)) {
+        return f;
+    }
+    return -1;
+}
+
+// Where picture k of the sheet has `at` (a share of one picture). TEXTURE is
+// read in fragment() itself: a built-in sampler passed to a function does
+// not compile everywhere.
+vec2 layer(vec2 at, float k) {
+    return vec2((at.x + k) / LAYERS, at.y);
+}
+
+void fragment() {
+    // This art px, and its middle as a share of the picture.
+    vec2 px = floor(vec2(UV.x * LAYERS, UV.y) * art);
+    vec2 c = (px + 0.5) / art;
+    float tt = t + seed * 37.0;
+    vec4 col = texture(TEXTURE, layer(c, 0.0));
+
+    // The embers breathe: each glowing px a colour or two up or down, slowly,
+    // in patches; dimmer as the fire burns low.
+    vec4 ember = texture(TEXTURE, layer(c, 1.0));
+    if (ember.a > 0.5) {
+        float breath = noise(px * 0.35 + vec2(tt * 0.45, -tt * 0.3)) + 0.25 * (burn - 1.0);
+        int k = clamp(nearest(ember.rgb) + int(floor((breath - 0.5) * 3.2 + 0.5)), 0, 5);
+        col = vec4(FIRE[k], 1.0);
+    }
+
+    // The flames. A lone px with no flame beside it on any side is a fleck,
+    // not fire: left out.
+    int f = flame(px);
+    if (f >= 0 && (flame(px + vec2(1.0, 0.0)) >= 0 || flame(px - vec2(1.0, 0.0)) >= 0
+            || flame(px + vec2(0.0, 1.0)) >= 0 || flame(px - vec2(0.0, 1.0)) >= 0)) {
         col = vec4(FIRE[f], 1.0);
     }
 
