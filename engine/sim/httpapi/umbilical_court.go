@@ -51,6 +51,14 @@ type umbilicalCourtCase struct {
 	AmountOrdered int                   `json:"amount_ordered,omitempty"`
 	AmountPaid    int                   `json:"amount_paid,omitempty"`
 	Words         string                `json:"words,omitempty"`
+	// EndedOrders are the open orders a pay ruling ended (LLM-1266).
+	EndedOrders []umbilicalCourtEndedOrder `json:"ended_orders,omitempty"`
+}
+
+type umbilicalCourtEndedOrder struct {
+	OrderID uint64 `json:"order_id"`
+	Goods   string `json:"goods"`
+	Paid    int    `json:"paid"`
 }
 
 func toUmbilicalCourtCase(c *sim.CourtCase) umbilicalCourtCase {
@@ -76,6 +84,9 @@ func toUmbilicalCourtCase(c *sim.CourtCase) umbilicalCourtCase {
 			out.Payee = c.PartyName(c.PayeeID)
 			out.AmountOrdered = c.AmountOrdered
 			out.AmountPaid = c.AmountPaid
+			for _, e := range c.EndedOrders {
+				out.EndedOrders = append(out.EndedOrders, umbilicalCourtEndedOrder{OrderID: uint64(e.OrderID), Goods: e.Goods, Paid: e.Paid})
+			}
 		}
 	}
 	return out

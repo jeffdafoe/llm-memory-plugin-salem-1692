@@ -466,3 +466,70 @@ func TestHear_RecoveryRefusesAPaymentThatDoesNotMatchTheRuling(t *testing.T) {
 		t.Fatalf("case %s purses %v rows %v; want untouched", c.Status, purses, sinkKinds(sink))
 	}
 }
+
+// TestHear_PayRulingEndsTheOrderItNames — LLM-1266 through a whole session: the
+// paired read lists the open order with its number, and a pay ruling naming it
+// in ends_orders closes it, so its lapse can never refund the buyer again.
+func TestHear_PayRulingEndsTheOrderItNames(t *testing.T) {
+	w, ctx, _ := courtTestWorld(t)
+	filed, err := w.Send(sim.FileCourtCase("gideon", []string{"Josiah Thorne", "Lewis Walker"}, "Josiah Thorne never made the shovels Lewis Walker paid for.", time.Now().UTC().Add(-time.Hour), true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	caseID := filed.(sim.CourtFileResult).Case.ID
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		world.Orders[9] = &sim.Order{ID: 9, LedgerID: 9, State: sim.OrderStateReady, SellerID: "josiah", BuyerID: "lewis",
+			Item: "shovel", Qty: 4, Amount: 12, ConsumerIDs: []sim.ActorID{"lewis"},
+			CreatedAt: time.Now().UTC().Add(-2 * time.Hour), ExpiresAt: time.Now().UTC().Add(48 * time.Hour)}
+		return nil, nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	client := llm.NewFakeClient(
+		llm.ScriptedTurn{Response: llm.Response{ToolCalls: []llm.RawToolCall{
+			call("p1", "read_record", map[string]string{"person": "Lewis Walker", "with": "Josiah Thorne"}),
+		}}},
+		llm.ScriptedTurn{Response: llm.Response{ToolCalls: []llm.RawToolCall{
+			call("p2", "rule", map[string]any{"result": "pay", "payer": "Josiah Thorne", "payee": "Lewis Walker", "amount": 12,
+				"ends_orders": []int{9}, "words": "Josiah Thorne shall hand Lewis Walker back the twelve coins for the shovels."}),
+		}}},
+	)
+	r := &Runner{ctx: ctx, w: w, client: client, records: &fakeRecords{}, notes: &fakeNotes{notes: map[string]string{}}, lastAttempt: map[sim.CourtCaseID]time.Time{}}
+	res, err := w.Send(sim.CourtCaseList())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range res.([]*sim.CourtCase) {
+		if c.ID == caseID {
+			r.hear(c)
+		}
+	}
+
+	reqs := client.Requests()
+	if len(reqs) != 2 {
+		t.Fatalf("%d model calls, want 2", len(reqs))
+	}
+	var read string
+	for _, m := range reqs[1].Messages {
+		if m.Role == llm.RoleTool && m.ToolCallID == "p1" {
+			read = m.Content
+		}
+	}
+	if !strings.Contains(read, "Order 9. ") || !strings.Contains(read, "name order 9 in ends_orders") {
+		t.Fatalf("the paired read does not list the open order:\n%s", read)
+	}
+	got, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		return [2]any{world.CourtCases[caseID].Clone(), world.Orders[9].State}, nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair := got.([2]any)
+	c, state := pair[0].(*sim.CourtCase), pair[1].(sim.OrderState)
+	if c.Status != sim.CourtCaseStatusRuled || len(c.EndedOrders) != 1 || c.EndedOrders[0].OrderID != 9 {
+		t.Fatalf("case after the session = %+v", c)
+	}
+	if state != sim.OrderStateClosedByCourt {
+		t.Fatalf("order 9 is %q, want closed_by_court", state)
+	}
+}

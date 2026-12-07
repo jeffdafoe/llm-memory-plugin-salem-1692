@@ -1,15 +1,18 @@
 package sim
 
 import (
+	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 )
 
-// court_orders_internal_test.go — LLM-1266: a court pay order ends the open
-// orders its payer owes its payee, so a later lapse cannot refund the same coin
-// a second time; and the court's paired read lists the open orders between two
-// villagers.
+// court_orders_internal_test.go — LLM-1266: a court pay ruling ends the open
+// orders the magistrate names (only ones the payer still owes the payee), so a
+// later lapse cannot refund the same coin a second time; recovery replays the
+// recorded list and never scans again; and the court's paired read lists the
+// open orders between two villagers, with their numbers.
 
 // courtOrdersWorld is courtWorld with a shovel and a room in the catalog and
 // coin enough on both sides that a lapse refund would show in the purses.
@@ -34,111 +37,249 @@ func addOpenOrder(w *World, id OrderID, seller, buyer ActorID, item ItemKind, qt
 	return o
 }
 
-func TestApplyCourtRuling_PayOrderClosesThePayersOpenOrdersToThePayee(t *testing.T) {
+func payRuling(amount int, ends ...OrderID) CourtRuling {
+	return CourtRuling{Result: CourtResultPay, Payer: "Josiah Thorne", Payee: "Lewis Walker", Amount: amount,
+		Words: "Josiah Thorne shall pay Lewis Walker for the shovels.", EndsOrders: ends}
+}
+
+func TestApplyCourtRuling_PayEndsOnlyTheNamedOrders(t *testing.T) {
 	w, _ := courtOrdersWorld()
 	ruledAt := courtMorning.Add(4 * time.Hour)
 	before := courtMorning.Add(-24 * time.Hour)
 	lapse := courtMorning.Add(48 * time.Hour)
 
-	owed := addOpenOrder(w, 1, "josiah", "lewis", "shovel", 4, 40, before, lapse)                  // the debt the ruling settles
-	reverse := addOpenOrder(w, 2, "lewis", "josiah", "shovel", 1, 5, before, time.Time{})          // the payee is the seller here
-	later := addOpenOrder(w, 3, "josiah", "lewis", "shovel", 1, 10, ruledAt.Add(time.Hour), lapse) // a new bargain after the ruling
-	room := addOpenOrder(w, 4, "josiah", "lewis", "room", 1, 6, before, time.Time{})               // a booking: no ruling takes a room back
-	elsewhere := addOpenOrder(w, 5, "josiah", "anne", "shovel", 1, 7, before, time.Time{})         // another buyer
+	named := addOpenOrder(w, 1, "josiah", "lewis", "shovel", 4, 40, before, lapse)
+	// Owed by the same payer to the same payee, but not part of the matter: the
+	// magistrate does not name it, so it runs its course.
+	unnamed := addOpenOrder(w, 6, "josiah", "lewis", "shovel", 1, 10, before, lapse)
 
 	c := fileCase(t, w, "gideon", []string{"Josiah Thorne", "Lewis Walker"}, courtMorning, false)
-	if _, err := ApplyCourtRuling(c.ID, CourtRuling{Result: CourtResultPay, Payer: "Josiah Thorne", Payee: "Lewis Walker", Amount: 49, Words: "Josiah Thorne shall pay Lewis Walker for the shovels."}, ruledAt).Fn(w); err != nil {
+	res, err := ApplyCourtRuling(c.ID, payRuling(40, 1), ruledAt).Fn(w)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if owed.State != OrderStateClosedByCourt {
-		t.Fatalf("the order the payer owed the payee is %q, want %q", owed.State, OrderStateClosedByCourt)
+	got := res.(CourtRulingApplied).Case
+	if named.State != OrderStateClosedByCourt {
+		t.Fatalf("the named order is %q, want %q", named.State, OrderStateClosedByCourt)
 	}
-	for _, o := range []*Order{reverse, later, room, elsewhere} {
-		if o.State != OrderStateReady {
-			t.Fatalf("order %d is %q, want it left Ready", o.ID, o.State)
-		}
+	if unnamed.State != OrderStateReady {
+		t.Fatalf("the unnamed order is %q, want it left Ready", unnamed.State)
 	}
-	if w.Actors["josiah"].Coins != 51 || w.Actors["lewis"].Coins != 93 {
-		t.Fatalf("after the ruling josiah=%d lewis=%d, want 51 and 93 (the court's 49 only)", w.Actors["josiah"].Coins, w.Actors["lewis"].Coins)
+	if len(got.EndedOrders) != 1 || got.EndedOrders[0] != (CourtEndedOrder{OrderID: 1, Goods: "4 shovels", Paid: 40}) {
+		t.Fatalf("case EndedOrders = %+v", got.EndedOrders)
+	}
+	if w.Actors["josiah"].Coins != 60 || w.Actors["lewis"].Coins != 84 {
+		t.Fatalf("after the ruling josiah=%d lewis=%d, want 60 and 84 (the court's 40 only)", w.Actors["josiah"].Coins, w.Actors["lewis"].Coins)
 	}
 
-	// The live case: the order's time runs out after the ruling. The closed
-	// order must not refund its 40 coins again; the later order lapses as usual.
+	// The live case: the orders' time runs out after the ruling. The ended
+	// order must not refund its 40 coins again; the unnamed one lapses as usual.
 	if _, err := EvaluateOrderSweep(lapse.Add(time.Minute)).Fn(w); err != nil {
 		t.Fatal(err)
 	}
-	if owed.State != OrderStateClosedByCourt {
-		t.Fatalf("the sweep moved the closed order to %q", owed.State)
+	if named.State != OrderStateClosedByCourt || unnamed.State != OrderStateExpired {
+		t.Fatalf("after the sweep named=%q unnamed=%q, want closed_by_court and expired", named.State, unnamed.State)
 	}
-	if later.State != OrderStateExpired {
-		t.Fatalf("the later order is %q, want it to lapse as usual", later.State)
-	}
-	if w.Actors["josiah"].Coins != 41 || w.Actors["lewis"].Coins != 103 {
-		t.Fatalf("after the sweep josiah=%d lewis=%d, want 41 and 103 (only the later order's 10 refunded)", w.Actors["josiah"].Coins, w.Actors["lewis"].Coins)
+	if w.Actors["josiah"].Coins != 50 || w.Actors["lewis"].Coins != 94 {
+		t.Fatalf("after the sweep josiah=%d lewis=%d, want 50 and 94 (only the unnamed order's 10 refunded)", w.Actors["josiah"].Coins, w.Actors["lewis"].Coins)
 	}
 }
 
-func TestApplyCourtRuling_PayOrderClosesOrdersEvenWhenThePayerHadNoCoin(t *testing.T) {
+func TestApplyCourtRuling_PayWithoutEndsOrdersLeavesOrdersOpen(t *testing.T) {
 	w, _ := courtOrdersWorld()
-	w.Actors["josiah"].Coins = 0
-	owed := addOpenOrder(w, 1, "josiah", "lewis", "shovel", 4, 40, courtMorning.Add(-time.Hour), courtMorning.Add(48*time.Hour))
+	o := addOpenOrder(w, 1, "josiah", "lewis", "shovel", 4, 40, courtMorning.Add(-time.Hour), courtMorning.Add(48*time.Hour))
 	c := fileCase(t, w, "gideon", []string{"Josiah Thorne", "Lewis Walker"}, courtMorning, false)
-	if _, err := ApplyCourtRuling(c.ID, CourtRuling{Result: CourtResultPay, Payer: "Josiah Thorne", Payee: "Lewis Walker", Amount: 40, Words: "Josiah Thorne shall pay Lewis Walker."}, courtMorning.Add(4*time.Hour)).Fn(w); err != nil {
+	res, err := ApplyCourtRuling(c.ID, payRuling(5), courtMorning.Add(4*time.Hour)).Fn(w)
+	if err != nil {
 		t.Fatal(err)
 	}
-	// The court asks no more of a payer who had nothing, so the order does not
-	// stay open to collect later through its lapse.
-	if owed.State != OrderStateClosedByCourt {
-		t.Fatalf("order is %q, want %q", owed.State, OrderStateClosedByCourt)
+	if o.State != OrderStateReady || len(res.(CourtRulingApplied).Case.EndedOrders) != 0 {
+		t.Fatalf("a pay ruling naming no orders ended one: state %q, ended %+v", o.State, res.(CourtRulingApplied).Case.EndedOrders)
 	}
 }
 
-func TestApplyCourtRuling_OnlyAPayOrderClosesOrders(t *testing.T) {
-	for _, r := range []CourtRuling{
-		{Result: CourtResultNoCase, Words: "There is no case."},
-		{Result: CourtResultFoundFor, FoundFor: "Josiah Thorne", Words: "The court finds for Josiah Thorne."},
-		{Result: CourtResultNoSuchCharge, Words: "This court hears no such charge."},
-	} {
-		t.Run(string(r.Result), func(t *testing.T) {
-			w, _ := courtOrdersWorld()
-			owed := addOpenOrder(w, 1, "josiah", "lewis", "shovel", 4, 40, courtMorning.Add(-time.Hour), courtMorning.Add(48*time.Hour))
+func TestApplyCourtRuling_EndsOrdersRefusals(t *testing.T) {
+	setup := func() *World {
+		w, _ := courtOrdersWorld()
+		before := courtMorning.Add(-time.Hour)
+		addOpenOrder(w, 1, "josiah", "lewis", "shovel", 4, 40, before, time.Time{})
+		addOpenOrder(w, 2, "lewis", "josiah", "shovel", 1, 5, before, time.Time{}) // the payee is the seller
+		addOpenOrder(w, 3, "josiah", "lewis", "room", 1, 6, before, time.Time{})   // a booking
+		addOpenOrder(w, 4, "josiah", "anne", "shovel", 1, 7, before, time.Time{})  // another buyer
+		done := addOpenOrder(w, 5, "josiah", "lewis", "shovel", 1, 9, before, time.Time{})
+		done.State = OrderStateDelivered
+		addOpenOrder(w, 7, "josiah", "lewis", "shovel", 1, 9, before, time.Time{})
+		w.Actors["josiah"].SourceActivity = &SourceActivity{OrderID: 7} // the work on it is under way
+		return w
+	}
+	cases := []struct {
+		name string
+		r    CourtRuling
+		want string
+	}{
+		{"not a pay ruling", CourtRuling{Result: CourtResultNoCase, Words: "No case.", EndsOrders: []OrderID{1}}, "only a pay order ends orders"},
+		{"the payee's own order", payRuling(5, 1, 2), "order 2 is not an open order"},
+		{"a room booking", payRuling(5, 3), "order 3 is not an open order"},
+		{"another buyer's order", payRuling(5, 4), "order 4 is not an open order"},
+		{"an order already delivered", payRuling(5, 5), "order 5 is not an open order"},
+		{"no such order", payRuling(5, 99), "order 99 is not an open order"},
+		{"an order being worked", payRuling(5, 7), "order 7 is not an open order"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := setup()
 			c := fileCase(t, w, "gideon", []string{"Josiah Thorne", "Lewis Walker"}, courtMorning, false)
-			if _, err := ApplyCourtRuling(c.ID, r, courtMorning.Add(4*time.Hour)).Fn(w); err != nil {
-				t.Fatal(err)
+			_, err := ApplyCourtRuling(c.ID, tc.r, courtMorning.Add(4*time.Hour)).Fn(w)
+			var mfe ModelFacingError
+			if !errors.As(err, &mfe) || !strings.Contains(mfe.Msg, tc.want) {
+				t.Fatalf("err = %v, want a model-facing refusal containing %q", err, tc.want)
 			}
-			if owed.State != OrderStateReady {
-				t.Fatalf("a %s ruling moved the order to %q", r.Result, owed.State)
+			if w.CourtCases[c.ID].Status != CourtCaseStatusPending || w.Orders[1].State != OrderStateReady || w.Actors["josiah"].Coins != 100 {
+				t.Fatalf("a refused ruling changed the world: case %s, order 1 %s, josiah %d", w.CourtCases[c.ID].Status, w.Orders[1].State, w.Actors["josiah"].Coins)
 			}
 		})
 	}
 }
 
-func TestApplyCourtRuling_RecoveredPayOrderClosesTheOrdersOfItsOwnTime(t *testing.T) {
-	w, _ := courtOrdersWorld()
-	decided := courtMorning.Add(4 * time.Hour)
-	owed := addOpenOrder(w, 1, "josiah", "lewis", "shovel", 4, 40, courtMorning.Add(-time.Hour), courtMorning.Add(48*time.Hour))
-	// Made after the ruling was given and before the engine came back up: the
-	// recovered ruling must not reach it.
-	after := addOpenOrder(w, 2, "josiah", "lewis", "shovel", 1, 10, decided.Add(time.Minute), courtMorning.Add(48*time.Hour))
+// rulingRowsAsRecorded returns the `ruled` payloads the sink holds, through a
+// JSON round trip — the shape LoadCourtRecord hands recovery (numbers as
+// float64, arrays as []any).
+func rulingRowsAsRecorded(t *testing.T, sink *recordingActionLogSink) []map[string]any {
+	t.Helper()
+	var out []map[string]any
+	for _, row := range sink.rows {
+		if row.ActionType != ActionTypeRuled {
+			continue
+		}
+		raw, err := json.Marshal(row.Payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var p map[string]any
+		if err := json.Unmarshal(raw, &p); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+func TestCourtRulingFromRecord_EndedOrders(t *testing.T) {
+	w, sink := courtOrdersWorld()
+	addOpenOrder(w, 1, "josiah", "lewis", "shovel", 4, 40, courtMorning.Add(-time.Hour), time.Time{})
+	addOpenOrder(w, 2, "josiah", "lewis", "shovel", 2, 18, courtMorning.Add(-time.Hour), time.Time{})
 	c := fileCase(t, w, "gideon", []string{"Josiah Thorne", "Lewis Walker"}, courtMorning, false)
-	if _, err := ApplyCourtRuling(c.ID, CourtRuling{
-		Result: CourtResultPay, Payer: "Josiah Thorne", Payee: "Lewis Walker", Amount: 49, Words: "Josiah Thorne shall pay Lewis Walker.",
-		DecidedAt: decided, Recovered: true, RecoveredPaid: 49,
-	}, decided.Add(10*time.Minute)).Fn(w); err != nil {
+	sink.rows = nil
+	if _, err := ApplyCourtRuling(c.ID, payRuling(58, 1, 2), courtMorning.Add(4*time.Hour)).Fn(w); err != nil {
 		t.Fatal(err)
 	}
-	if owed.State != OrderStateClosedByCourt {
-		t.Fatalf("recovered ruling left the owed order %q", owed.State)
+	rows := rulingRowsAsRecorded(t, sink)
+	if len(rows) != 3 {
+		t.Fatalf("%d ruled rows, want 3", len(rows))
 	}
-	if after.State != OrderStateReady {
-		t.Fatalf("recovered ruling closed an order made after it was given (%q)", after.State)
+	r, err := CourtRulingFromRecord(CourtRecord{Ruling: rows[0], Rulings: rows[1:]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []CourtEndedOrder{{OrderID: 1, Goods: "4 shovels", Paid: 40}, {OrderID: 2, Goods: "2 shovels", Paid: 18}}
+	if len(r.RecoveredEndedOrders) != 2 || r.RecoveredEndedOrders[0] != want[0] || r.RecoveredEndedOrders[1] != want[1] {
+		t.Fatalf("recovered ended orders = %+v, want %+v", r.RecoveredEndedOrders, want)
+	}
+
+	// A record from before LLM-1266 (no key) ends none.
+	legacy := map[string]any{}
+	for k, v := range rows[0] {
+		if k != "ended_orders" {
+			legacy[k] = v
+		}
+	}
+	if r, err := CourtRulingFromRecord(CourtRecord{Ruling: legacy}); err != nil || r.RecoveredEndedOrders != nil {
+		t.Fatalf("legacy record: ended %+v, err %v; want none", r.RecoveredEndedOrders, err)
+	}
+	// Rows that disagree on the orders refuse.
+	if _, err := CourtRulingFromRecord(CourtRecord{Ruling: rows[0], Rulings: []map[string]any{legacy}}); err == nil {
+		t.Fatal("rows disagreeing on ended_orders were accepted")
+	}
+	// Malformed values refuse rather than read as none.
+	for name, bad := range map[string]any{
+		"not an array":   "1",
+		"a fraction":     []any{map[string]any{"order_id": 1.5, "goods": "x", "paid": 1.0}},
+		"a zero id":      []any{map[string]any{"order_id": 0.0, "goods": "x", "paid": 1.0}},
+		"a negative pay": []any{map[string]any{"order_id": 1.0, "goods": "x", "paid": -1.0}},
+		"named twice":    []any{map[string]any{"order_id": 1.0, "goods": "x", "paid": 1.0}, map[string]any{"order_id": 1.0, "goods": "x", "paid": 1.0}},
+	} {
+		p := map[string]any{}
+		for k, v := range rows[0] {
+			p[k] = v
+		}
+		p["ended_orders"] = bad
+		if _, err := CourtRulingFromRecord(CourtRecord{Ruling: p}); err == nil {
+			t.Fatalf("%s: accepted", name)
+		}
+	}
+	// Only a pay ruling may carry the key.
+	noCase := map[string]any{"result": "no_case", "words": "No case.", "ended_orders": []any{}}
+	if _, err := CourtRulingFromRecord(CourtRecord{Ruling: noCase}); err == nil {
+		t.Fatal("a no_case record carrying ended_orders was accepted")
 	}
 }
 
-func TestCourtRulingNarration_PayOrderSaysTheOrdersEnd(t *testing.T) {
+func TestApplyCourtRuling_RecoveryEndsTheRecordedOrdersOnly(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		recorded []CourtEndedOrder
+		want1    OrderState
+	}{
+		{"recorded", []CourtEndedOrder{{OrderID: 1, Goods: "4 shovels", Paid: 40}}, OrderStateClosedByCourt},
+		{"legacy record", nil, OrderStateReady},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, _ := courtOrdersWorld()
+			decided := courtMorning.Add(4 * time.Hour)
+			one := addOpenOrder(w, 1, "josiah", "lewis", "shovel", 4, 40, courtMorning.Add(-time.Hour), time.Time{})
+			other := addOpenOrder(w, 6, "josiah", "lewis", "shovel", 1, 10, courtMorning.Add(-time.Hour), time.Time{})
+			c := fileCase(t, w, "gideon", []string{"Josiah Thorne", "Lewis Walker"}, courtMorning, false)
+			r := payRuling(40)
+			r.DecidedAt, r.Recovered, r.RecoveredPaid, r.RecoveredEndedOrders = decided, true, 40, tc.recorded
+			res, err := ApplyCourtRuling(c.ID, r, decided.Add(10*time.Minute)).Fn(w)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if one.State != tc.want1 {
+				t.Fatalf("order 1 is %q, want %q", one.State, tc.want1)
+			}
+			if other.State != OrderStateReady {
+				t.Fatalf("recovery ended an order the ruling never named (%q)", other.State)
+			}
+			if got := res.(CourtRulingApplied).Case.EndedOrders; len(got) != len(tc.recorded) {
+				t.Fatalf("case EndedOrders = %+v, want %+v", got, tc.recorded)
+			}
+		})
+	}
+}
+
+func TestApplyCourtRuling_RecoveryLeavesAnOrderThatMovedOn(t *testing.T) {
 	w, _ := courtOrdersWorld()
+	o := addOpenOrder(w, 1, "josiah", "lewis", "shovel", 4, 40, courtMorning.Add(-time.Hour), time.Time{})
+	o.State = OrderStateDelivered
 	c := fileCase(t, w, "gideon", []string{"Josiah Thorne", "Lewis Walker"}, courtMorning, false)
-	res, err := ApplyCourtRuling(c.ID, CourtRuling{Result: CourtResultPay, Payer: "Josiah Thorne", Payee: "Lewis Walker", Amount: 5, Words: "Josiah Thorne shall pay Lewis Walker."}, courtMorning.Add(4*time.Hour)).Fn(w)
+	r := payRuling(40)
+	r.DecidedAt, r.Recovered, r.RecoveredPaid = courtMorning.Add(4*time.Hour), true, 40
+	r.RecoveredEndedOrders = []CourtEndedOrder{{OrderID: 1, Goods: "4 shovels", Paid: 40}}
+	if _, err := ApplyCourtRuling(c.ID, r, courtMorning.Add(5*time.Hour)).Fn(w); err != nil {
+		t.Fatalf("recovery refused over an order that had moved on: %v", err)
+	}
+	if o.State != OrderStateDelivered {
+		t.Fatalf("recovery changed a delivered order to %q", o.State)
+	}
+}
+
+func TestCourtRulingNarration_NamesTheEndedOrders(t *testing.T) {
+	w, _ := courtOrdersWorld()
+	addOpenOrder(w, 1, "josiah", "lewis", "shovel", 4, 40, courtMorning.Add(-time.Hour), time.Time{})
+	addOpenOrder(w, 2, "josiah", "lewis", "shovel", 2, 18, courtMorning.Add(-time.Hour), time.Time{})
+	c := fileCase(t, w, "gideon", []string{"Josiah Thorne", "Lewis Walker"}, courtMorning, false)
+	res, err := ApplyCourtRuling(c.ID, payRuling(58, 1, 2), courtMorning.Add(4*time.Hour)).Fn(w)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,55 +288,64 @@ func TestCourtRulingNarration_PayOrderSaysTheOrdersEnd(t *testing.T) {
 		who  ActorID
 		want string
 	}{
-		{"josiah", "Any order you still owed Lewis Walker is ended by it"},
-		{"lewis", "Any order Josiah Thorne still owed you is ended by it"},
-		{"gideon", "Any order Josiah Thorne still owed Lewis Walker is ended by it"},
+		{"josiah", "The same ruling ended the orders you still owed Lewis Walker for the 4 shovels (40 coins paid) and the 2 shovels (18 coins paid): nothing more is owed on them, and no coin goes back on them."},
+		{"lewis", "The same ruling ended the orders Josiah Thorne still owed you for the 4 shovels"},
+		{"gideon", "The same ruling ended the orders Josiah Thorne still owed Lewis Walker for the 4 shovels"},
 	} {
 		if line := CourtRulingNarration(got, tc.who); !strings.Contains(line, tc.want) || !strings.HasSuffix(line, " The matter is closed.") {
 			t.Fatalf("%s's narration %q should contain %q and end with the closing sentence", tc.who, line, tc.want)
 		}
 	}
-	noCase := &CourtCase{Result: CourtResultNoCase, FiledByName: "Constable Gideon Marsh", Words: "No case."}
-	if line := CourtRulingNarration(noCase, "josiah"); strings.Contains(line, "is ended by it") {
-		t.Fatalf("a no_case ruling speaks of ended orders: %q", line)
+	one := got.Clone()
+	one.EndedOrders = one.EndedOrders[:1]
+	if line := CourtRulingNarration(one, "josiah"); !strings.Contains(line, "ended the order you still owed Lewis Walker for the 4 shovels (40 coins paid): nothing more is owed on it, and no coin goes back on it.") {
+		t.Fatalf("one ended order: %q", line)
+	}
+	none := got.Clone()
+	none.EndedOrders = nil
+	if line := CourtRulingNarration(none, "josiah"); strings.Contains(line, "ended the order") {
+		t.Fatalf("a pay ruling that ended none speaks of ended orders: %q", line)
 	}
 }
 
-func TestCourtOpenOrdersBetween_ListsBothWaysAndWhatAPayOrderEnds(t *testing.T) {
+func TestCourtOpenOrdersBetween_ListsBothWaysWithNumbers(t *testing.T) {
 	w, _ := courtOrdersWorld()
-	now := courtMorning
 	created := time.Date(2026, 10, 2, 12, 49, 0, 0, time.UTC)
-	addOpenOrder(w, 1, "josiah", "lewis", "shovel", 4, 40, created, time.Date(2026, 10, 5, 5, 49, 0, 0, time.UTC))
-	deposit := addOpenOrder(w, 2, "lewis", "josiah", "shovel", 3, 15, created.Add(time.Hour), time.Date(2026, 10, 6, 9, 0, 0, 0, time.UTC))
+	addOpenOrder(w, 17278, "josiah", "lewis", "shovel", 4, 40, created, time.Date(2026, 10, 5, 5, 49, 0, 0, time.UTC))
+	deposit := addOpenOrder(w, 17300, "lewis", "josiah", "shovel", 3, 15, created.Add(time.Hour), time.Date(2026, 10, 6, 9, 0, 0, 0, time.UTC))
 	deposit.Deposit = 5
+	addOpenOrder(w, 17400, "josiah", "lewis", "shovel", 1, 9, created.Add(2*time.Hour), time.Time{})
+	w.Actors["josiah"].SourceActivity = &SourceActivity{OrderID: 17400}
 	addOpenOrder(w, 3, "josiah", "lewis", "room", 1, 6, created, time.Time{})  // a booking is left out
 	addOpenOrder(w, 4, "josiah", "anne", "shovel", 1, 7, created, time.Time{}) // another buyer is left out
 	done := addOpenOrder(w, 5, "josiah", "lewis", "shovel", 2, 18, created, time.Time{})
 	done.State = OrderStateClosedByCourt // a closed order is no longer open
 
-	res, err := CourtOpenOrdersBetween("josiah", "lewis", now).Fn(w)
+	res, err := CourtOpenOrdersBetween("josiah", "lewis").Fn(w)
 	if err != nil {
 		t.Fatal(err)
 	}
 	text := res.(string)
 	for _, want := range []string{
 		"Orders still open between Josiah Thorne and Lewis Walker now:",
-		"- On Oct 2, 12:49 PM, Lewis Walker ordered 4 shovels from Josiah Thorne and paid 40 coins. Not yet handed over.",
+		"- Order 17278. On Oct 2, 12:49 PM, Lewis Walker ordered 4 shovels from Josiah Thorne and paid 40 coins. Not yet handed over.",
 		"If it is not handed over by Oct 5, 5:49 AM, the order ends and the 40 coins go back to Lewis Walker on their own, as far as Josiah Thorne's purse holds them.",
-		"A pay order from Josiah Thorne to Lewis Walker ends this order, and then nothing goes back on it.",
-		"- On Oct 2, 1:49 PM, Josiah Thorne ordered 3 shovels from Lewis Walker and paid 5 coins of the 15 coins agreed; the other 10 coins are due when they are handed over.",
+		"A ruling that Josiah Thorne pay Lewis Walker can end this order: name order 17278 in ends_orders",
+		"- Order 17300. On Oct 2, 1:49 PM, Josiah Thorne ordered 3 shovels from Lewis Walker and paid 5 coins of the 15 coins agreed; the other 10 coins are due when they are handed over.",
 		"the 5 coins go back to Josiah Thorne, unless the goods were ready and Josiah Thorne did not come for them, and then Lewis Walker keeps them.",
-		"A pay order from Lewis Walker to Josiah Thorne ends this order",
+		"A ruling that Lewis Walker pay Josiah Thorne can end this order: name order 17300 in ends_orders",
+		"- Order 17400.",
+		"The work on it is under way right now, so no ruling can end it.",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("open orders text is missing %q:\n%s", want, text)
 		}
 	}
-	if n := strings.Count(text, "\n- "); n != 2 {
-		t.Fatalf("%d orders listed, want 2 (no booking, no other buyer, no closed order):\n%s", n, text)
+	if n := strings.Count(text, "\n- "); n != 3 {
+		t.Fatalf("%d orders listed, want 3 (no booking, no other buyer, no closed order):\n%s", n, text)
 	}
 
-	res, err = CourtOpenOrdersBetween("josiah", "wendy", now).Fn(w)
+	res, err = CourtOpenOrdersBetween("josiah", "wendy").Fn(w)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -83,11 +83,11 @@ func CourtResolveVillager(name string) Command {
 // each handover but not which order a handover was for, nor that an open order
 // gives its coin back on its own when it runs out — so without this the court
 // can count an order twice, or order a payment the order's lapse then pays
-// again. Each line says what was paid, what is still owed, when the order runs
-// out and what happens then, and whether a pay order would end it
-// (courtClosesOrder, the same test ApplyCourtRuling applies). A room booking is
-// left out: no ruling ends one.
-func CourtOpenOrdersBetween(a, b ActorID, now time.Time) Command {
+// again. Each line gives the order's number, what was paid, what is still owed,
+// when the order runs out and what happens then, and whether a pay ruling can
+// end it (courtCanEndOrder, the same test ApplyCourtRuling applies to the
+// orders named in ends_orders). A room booking is left out: no ruling ends one.
+func CourtOpenOrdersBetween(a, b ActorID) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		loc := worldLocation(w)
 		var open []*Order
@@ -116,17 +116,17 @@ func CourtOpenOrdersBetween(a, b ActorID, now time.Time) Command {
 		}
 		var lines []string
 		for _, o := range open {
-			lines = append(lines, "- "+courtOpenOrderLine(w, o, name(o.BuyerID), name(o.SellerID), now, loc))
+			lines = append(lines, "- "+courtOpenOrderLine(w, o, name(o.BuyerID), name(o.SellerID), loc))
 		}
 		return fmt.Sprintf("Orders still open between %s and %s now:\n%s", name(a), name(b), strings.Join(lines, "\n")), nil
 	}}
 }
 
-func courtOpenOrderLine(w *World, o *Order, buyer, seller string, now time.Time, loc *time.Location) string {
+func courtOpenOrderLine(w *World, o *Order, buyer, seller string, loc *time.Location) string {
 	var b strings.Builder
 	goods := inputCountPhrase(w, o.Item, o.Qty*max(len(o.ConsumerIDs), 1))
 	paid := orderAmountPaidAtAccept(o)
-	fmt.Fprintf(&b, "On %s, %s ordered %s from %s and paid %s", o.CreatedAt.In(loc).Format("Jan 2, 3:04 PM"), buyer, goods, seller, coinCount(paid))
+	fmt.Fprintf(&b, "Order %d. On %s, %s ordered %s from %s and paid %s", o.ID, o.CreatedAt.In(loc).Format("Jan 2, 3:04 PM"), buyer, goods, seller, coinCount(paid))
 	if due := orderBalanceDue(o); due > 0 {
 		fmt.Fprintf(&b, " of the %s agreed; the other %s are due when they are handed over", coinCount(o.Amount), coinCount(due))
 	}
@@ -141,8 +141,10 @@ func courtOpenOrderLine(w *World, o *Order, buyer, seller string, now time.Time,
 				at, coinCount(paid), buyer, seller)
 		}
 	}
-	if courtClosesOrder(w, o, o.SellerID, o.BuyerID, now) {
-		fmt.Fprintf(&b, " A pay order from %s to %s ends this order, and then nothing goes back on it.", seller, buyer)
+	if courtCanEndOrder(w, o, o.SellerID, o.BuyerID) {
+		fmt.Fprintf(&b, " A ruling that %s pay %s can end this order: name order %d in ends_orders, and then nothing more is owed on it and no coin goes back on it.", seller, buyer, o.ID)
+	} else {
+		b.WriteString(" The work on it is under way right now, so no ruling can end it.")
 	}
 	return b.String()
 }
