@@ -186,6 +186,12 @@ func TestBloomeryArtMigration_Integration(t *testing.T) {
 			if m.Light != nil {
 				wantLight = fmt.Sprintf("%s %d %d", m.Light.State, m.Light.OffsetX, m.Light.OffsetY)
 			}
+			// The cottage's manifest is the turned art's (LLM-1261-cottage-turn
+			// moves its light); this migration writes the unturned light,
+			// which the whole-light check below holds.
+			if m.AssetID == cottage {
+				wantLight = "lit 4 -18"
+			}
 			gotLight := lines(`SELECT s.state || ' ' || l.offset_x || ' ' || l.offset_y
 			                     FROM asset_state_light l JOIN asset_state s ON s.id = l.state_id WHERE s.asset_id = $1 ORDER BY 1`, m.AssetID)
 			if gotLight != wantLight {
@@ -220,6 +226,10 @@ func TestBloomeryArtMigration_Integration(t *testing.T) {
 		}
 	}
 
+	// The fixture replayed every up, the cottage turn (a later migration)
+	// included. Undo the turn once, so this test holds what slice 2 itself
+	// writes: the cottage's door (-1, 1) and light (4, -18).
+	run(read("LLM-1261-cottage-turn_down.sql"), "undo the cottage turn")
 	check("fresh database")
 	run(up, "rerun")
 	check("rerun")

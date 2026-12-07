@@ -52,10 +52,21 @@ NAME = "ironmaster_cottage"
 DENSITY = 2
 FW, FH = 94, 82
 
-# The cottage on the ground (pack px): near corner N and the Inn's two directions.
-N = (65.5, 75.5)
-A = (-1.0, -0.30)
-BV = (0.60, -0.50)
+# The cottage on the ground (pack px): near corner N and the Inn's two
+# directions, turned. TURN rotates the village's ground basis about the
+# vertical, degrees, counterclockwise seen from above positive (the front
+# faces the viewer more, the gable end shows less); TURN 0 is the common
+# angle, A = (-1, -0.30) along the front and BV = (0.60, -0.50) back along the
+# gable, the same derivation as the Bloomery's (bloomery.py). The cottage is
+# turned well counterclockwise so it does not stand in a row with the Workshop
+# and the Bloomery at nearly one angle (Jeff, 2026-12-07).
+TURN = 22.0
+N = (74.65, 71.97)          # so the plan's middle stays on ANCHOR_PX in the same frame
+_L = math.hypot(1.0, 0.30 / 0.50)
+_BASE = math.atan2(-0.30 / 0.50, -1.0)
+_ANG = _BASE - math.radians(TURN)
+A = (_L * math.cos(_ANG), 0.5 * _L * math.sin(_ANG))
+BV = (-_L * math.sin(_ANG), 0.5 * _L * math.cos(_ANG))
 UW, VD = 42.0, 28.0         # the front and the gable end
 E = 33.0                    # the eaves: one storey
 RV = VD / 2                 # the ridge over the middle
