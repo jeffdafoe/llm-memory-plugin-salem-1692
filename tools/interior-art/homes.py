@@ -7,7 +7,7 @@ drawn here, no pack art.
     python tools/interior-art/homes.py --check     # a fresh paint, sizes, geometry
 
 Writes client/assets/interiors/<art>_common.png and <art>_pieces.png for each
-room here, and home_fire.png, the hearth fire (4 frames of 16x16 room px),
+room here, and home_fire.png, the hearth fire (its three layers, 16x16 room px each),
 all at density 2. See common.py for the view, the sheets and the kit, and
 homes_kit.py for the painters only these rooms use.
 
@@ -49,8 +49,11 @@ import homes_kit as K
 # entry "density": 2).
 C.set_density(2)
 
-# Every home's hearth fire: the whole anim record its entry must hold.
-FIRE = {"sheet": "res://assets/interiors/home_fire.png", "frames": 4, "fps": 8.0, "x": 12, "y": 36}
+# Every home's hearth fire: the whole anim record its entry must hold. The
+# red houses' fire has a pot hung over it, the blue houses' (KETTLE_FIRE) a
+# brass kettle.
+FIRE = {"sheet": "res://assets/interiors/home_fire.png", "frames": 3, "fps": 8.0, "x": 12, "y": 36, "kind": "fire"}
+KETTLE_FIRE = dict(FIRE, sheet="res://assets/interiors/home_fire_kettle.png")
 
 # The red houses' room sheets take in the corn; the blue houses' the ochre
 # limewash, the painted boards, the brick and the brass.
@@ -372,7 +375,7 @@ ROOMS = {
         ],
         "seats": ((24, 92), (68, 92)),
         "covers": {"bed_north": (80, 56, 32, 32), "bed_south": (80, 110, 32, 32)},
-        "anims": [FIRE],
+        "anims": [KETTLE_FIRE],
     },
     "home_blue_small": {
         "sheets": ("home_blue_small_common", "home_blue_small_pieces"),
@@ -388,7 +391,7 @@ ROOMS = {
         ],
         "seats": ((24, 108), (68, 108)),
         "covers": {"bed_north": (80, 72, 32, 32), "bed_south": (80, 126, 32, 32)},
-        "anims": [FIRE],
+        "anims": [KETTLE_FIRE],
     },
     "tent": {
         "sheets": ("tent_common", "tent_pieces"),
@@ -405,7 +408,11 @@ ROOMS = {
 
 
 def home_fire():
-    return C.fire_strip(16, 16, 4, seed=7)
+    return C.fire_strip(16, 16, seed=7)
+
+
+def home_fire_kettle():
+    return C.fire_strip(16, 16, seed=7, over=K.trammel_kettle, solid=C.FIRE_SOLID + K.BRASS)
 
 
 SHEETS = {
@@ -428,9 +435,10 @@ SHEETS = {
     "tent_daylight": lambda: C.split_daylight(tent_room)[1],
     "tent_pieces": lambda: pieces_sheet("tent", 980, K.TENT_PIECE_PALETTE, outline=0.3, ring=0.15),
     "home_fire": home_fire,
+    "home_fire_kettle": home_fire_kettle,
 }
-# Art px: each room at twice its room px, the fire 4 frames of 16 x 16 room px.
-SIZES = {"home_fire": (128, 32)}
+# Art px: each room at twice its room px, the fires three layers of 16 x 16 room px.
+SIZES = {"home_fire": (3 * 32, 32), "home_fire_kettle": (3 * 32, 32)}
 for _key, _spec in ROOMS.items():
     for _sheet in _spec["sheets"] + (_spec["daylight"],):
         SIZES[_sheet] = (_spec["size"][0] * 2, _spec["size"][1] * 2)
@@ -533,8 +541,9 @@ def check(out_dir):
     end = text.index("\n    },", start)
     entry = text[start:end]
     for label, changed in (("fps 9.0", entry.replace('"fps": 8.0', '"fps": 9.0')),
-                           ("a sort_y", entry.replace('"y": 36}', '"y": 36, "sort_y": 40}')),
-                           ("an extra true", entry.replace('"y": 36}', '"y": 36, "unexpected": true}'))):
+                           ("a sort_y", entry.replace('"kind": "fire"}', '"kind": "fire", "sort_y": 40}')),
+                           ("an extra true", entry.replace('"kind": "fire"}', '"kind": "fire", "unexpected": true}')),
+                           ("no kind", entry.replace(', "kind": "fire"}', '}'))):
         if changed == entry or entry_anims("home_red_tiny", text[:start] + changed + text[end:]) == ROOMS["home_red_tiny"]["anims"]:
             print("the anim check would pass an entry whose fire has %s" % label)
             ok = False

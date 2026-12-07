@@ -769,8 +769,9 @@ def rag_rug(room, x0, y0, x1, y1, rnd):
 def hearth(room, x0, x1, top, wall_bottom, fire_box, rnd):
     """A fieldstone hearth and chimney breast on the back wall, from x0 to x1,
     the breast rising to top; fire_box (x, y, w, h) is the opening the fire
-    strip plays in. An oak lintel over the mouth, a trammel hook with a pot
-    above the fire, tools by it, a stone apron on the floor."""
+    plays in. An oak lintel over the mouth, tools by it, a stone apron on
+    the floor. The trammel and pot over the fire hang in the fire's front
+    layer (trammel_pot), so its flames rise behind them."""
     fx, fy, fw, fh = fire_box
     room.rect(x0, top, x1, wall_bottom, ramp(MORTAR, 0.4))
     y = wall_bottom
@@ -806,15 +807,6 @@ def hearth(room, x0, x1, top, wall_bottom, fire_box, rnd):
     room.rect(fx, fy, fx + fw, fy + fh, ramp(SOOT, 0.3))
     room.rect(fx + 1, fy + 1, fx + fw - 1, fy + fh, ramp(SOOT, 0.05))
     timber(room, fx - 2.5, fy - 3.4, fx + fw + 2.5, fy, 0.45, rnd)
-    # The trammel: a ratcheted iron bar hanging from inside the flue, an S
-    # hook and a black pot over the fire.
-    tx = fx + fw / 2
-    room.rect(tx - 0.35, fy, tx + 0.35, fy + 4.2, ramp(IRON, 0.45))
-    for k in range(4):
-        room.rect(tx + 0.35, fy + 0.6 + k, tx + 0.8, fy + 1.0 + k, ramp(IRON, 0.6))
-    room.ellipse(tx - 2.8, fy + 4.0, tx + 2.8, fy + 8.2, ramp(IRON, 0.2))
-    room.ellipse(tx - 2.2, fy + 4.4, tx - 0.4, fy + 6.0, ramp(IRON, 0.6))
-    room.line([(tx - 2.6, fy + 4.6), (tx, fy + 3.4), (tx + 2.6, fy + 4.6)], ramp(IRON, 0.5), 0.3)
     # The stone apron on the floor in front of it: big flat slabs.
     ax0, ax1 = fx - 5, fx + fw + 5
     room.rect(ax0 - 0.6, wall_bottom, ax1 + 0.6, wall_bottom + 6.4, ramp(STONE, 0.15))
@@ -832,39 +824,71 @@ def hearth(room, x0, x1, top, wall_bottom, fire_box, rnd):
     room.ellipse(ax1 - 2.0, wall_bottom - 10.8, ax1 + 0.2, wall_bottom - 9.4, ramp(IRON, 0.6))
 
 
-def fire_strip(w, h, frames=4, seed=0):
-    """The fire in the firebox, `frames` frames of w x h room px side by side
-    (w x h x DENSITY art px each): logs on andirons, flames rising and
-    leaning a little differently each frame, embers under them, a spark.
-    The strip plays over the hearth's dark mouth."""
-    out = Image.new("RGBA", (w * DENSITY * frames, h * DENSITY), (0, 0, 0, 0))
-    for k in range(frames):
-        room = Room(w, h)
-        rnd = random.Random(seed * 31 + k)
-        # Andirons, embers, the logs (bark and their glowing ends).
-        for ax in (2.5, w - 3.5):
-            room.rect(ax, h - 4.5, ax + 1.0, h - 0.5, ramp(IRON, 0.35))
-            room.rect(ax - 0.4, h - 5.2, ax + 1.4, h - 4.4, ramp(IRON, 0.6))
-        room.rect(1, h - 2.8, w - 1, h - 0.6, ramp(FIRE, 0.22))
-        room.speckle(1.5, h - 2.6, w - 1.5, h - 0.8, 18, FIRE, (0.45, 0.7, 0.85), rnd, (0.3, 0.6))
-        room.line([(2, h - 2.6), (w - 3, h - 4.2)], ramp(OAK, 0.22), 1.8)
-        room.line([(3, h - 4.4), (w - 2, h - 2.8)], ramp(OAK, 0.3), 1.8)
-        room.ellipse(w - 3.6, h - 4.0, w - 1.6, h - 2.0, ramp(FIRE, 0.55))
-        # Flames: overlapping tongues from dark red at the edge to pale.
-        ph = 2 * math.pi * k / frames
-        for i, (cx, height) in enumerate(((w * 0.3, h * 0.6), (w * 0.52, h * 0.82), (w * 0.74, h * 0.52))):
-            sway = 1.0 * math.sin(ph + i * 1.7)
-            hh = height * (0.86 + 0.14 * math.sin(ph * 1.3 + i))
-            for scale, tone in ((1.0, 0.3), (0.74, 0.5), (0.5, 0.72), (0.28, 0.9), (0.12, 1.0)):
-                base = h - 3.2
-                half = 2.5 * scale
-                room.poly([(cx - half, base), (cx + half, base),
-                           (cx + sway * 0.6 + half * 0.35, base - hh * scale * 0.6),
-                           (cx + sway, base - hh * scale)], ramp(FIRE, tone))
-        sx, sy = rnd.uniform(3, w - 4), rnd.uniform(1, h * 0.3)
-        room.rect(sx, sy, sx + 0.6, sy + 0.6, ramp(FIRE, 0.95))
-        out.paste(shrink(room, FIRE_PALETTE), (k * w * DENSITY, 0))
+## A hearth fire's sheet is FIRE_LAYERS pictures of its firebox side by side:
+## the back, the embers and the front. The client draws the flames between the
+## embers and the front (hearth_fire.gdshader, LLM-1262), rising from FIRE_BED
+## of the picture's height down from its top.
+FIRE_LAYERS = 3
+FIRE_BED = 0.8
+FIRE_SOLID = FIRE_PALETTE + IRON
+
+
+def fire_layers(back, embers, front, solid=FIRE_SOLID):
+    """A fire's sheet from its three Rooms (each w x h room px): the back and
+    front in `solid`, the embers in FIRE alone, as the client's shader reads
+    them."""
+    pics = [shrink(back, solid), shrink(embers, FIRE), shrink(front, solid)]
+    w, h = pics[0].size
+    out = Image.new("RGBA", (w * FIRE_LAYERS, h), (0, 0, 0, 0))
+    for k, pic in enumerate(pics):
+        out.paste(pic, (k * w, 0))
     return out
+
+
+def trammel_pot(room, w):
+    """The trammel, a ratcheted iron bar down from inside the flue, an S hook
+    and a black pot on it: over a fire w room px wide (its front layer, in
+    the fire's room px)."""
+    tx = w / 2
+    room.rect(tx - 0.35, 0, tx + 0.35, 4.2, ramp(IRON, 0.45))
+    for k in range(4):
+        room.rect(tx + 0.35, 0.6 + k, tx + 0.8, 1.0 + k, ramp(IRON, 0.6))
+    room.ellipse(tx - 2.8, 4.0, tx + 2.8, 8.2, ramp(IRON, 0.2))
+    room.ellipse(tx - 2.2, 4.4, tx - 0.4, 6.0, ramp(IRON, 0.6))
+    room.line([(tx - 2.6, 4.6), (tx, 3.4), (tx + 2.6, 4.6)], ramp(IRON, 0.5), 0.3)
+
+
+def fire_strip(w, h, seed=0, over=trammel_pot, solid=FIRE_SOLID):
+    """A home's or the Inn's fire, w x h room px (fire_layers): the back an
+    ash bed, the back log and the andirons' rear legs; the embers a bed of
+    coals under it, a glowing crack along the back log and its burnt end; the
+    front a log across it, its end glowing, and the andirons' front legs and
+    knobs. `over(room, w)` hangs a pot over it on the front (trammel_pot,
+    in `solid` colours). The flames rise between the logs and behind the
+    pot."""
+    rnd = random.Random(seed)
+    bed = h * FIRE_BED
+    back, embers, front = Room(w, h), Room(w, h), Room(w, h)
+    back.rect(1, h - 2.6, w - 1, h - 0.4, ramp(SOOT, 0.12))
+    for ax in (2.5, w - 3.5):
+        back.rect(ax + 0.3, h - 4.0, ax + 0.9, h - 0.6, ramp(IRON, 0.2))
+    back.line([(1.6, bed + 0.4), (w - 2.4, bed - 1.2)], ramp(OAK, 0.18), 2.0)
+    back.line([(1.8, bed - 0.2), (w - 2.6, bed - 1.8)], ramp(OAK, 0.3), 0.5)
+    embers.speckle(1.6, h - 2.4, w - 1.6, h - 0.6, w * 2.2, FIRE, (0.3, 0.55, 0.75), rnd, (0.35, 0.7))
+    embers.rect(2.2, h - 1.4, w - 2.2, h - 0.6, ramp(FIRE, 0.4))
+    embers.line([(3.6, bed - 0.1), (w - 4.2, bed - 1.3)], ramp(FIRE, 0.55), 0.4)
+    embers.ellipse(w - 3.6, bed - 2.4, w - 1.8, bed - 0.4, ramp(FIRE, 0.7))
+    front.line([(2.4, h - 1.6), (w - 3.0, h - 3.6)], ramp(OAK, 0.24), 2.0)
+    front.line([(2.6, h - 2.4), (w - 3.2, h - 4.3)], ramp(OAK, 0.4), 0.5)
+    front.ellipse(1.4, h - 2.8, 3.4, h - 0.8, ramp(FIRE, 0.6))
+    front.ellipse(1.9, h - 2.3, 2.9, h - 1.3, ramp(FIRE, 0.85))
+    for ax in (2.5, w - 3.5):
+        front.rect(ax, h - 3.2, ax + 0.9, h - 0.4, ramp(IRON, 0.35))
+        front.ellipse(ax - 0.3, h - 4.6, ax + 1.2, h - 3.1, ramp(IRON, 0.55))
+        front.rect(ax + 0.1, h - 4.4, ax + 0.5, h - 4.0, ramp(IRON, 0.8))
+    if over is not None:
+        over(front, w)
+    return fire_layers(back, embers, front, solid)
 
 
 # ---------------------------------------------------------------- furniture

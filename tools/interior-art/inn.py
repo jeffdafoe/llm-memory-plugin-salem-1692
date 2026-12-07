@@ -8,7 +8,7 @@ upstairs hall and the guest room. Every pixel is drawn here, no pack art.
 Writes to client/assets/interiors/:
   inn_common.png, inn_pieces.png          the common room (the Inn's own
                                           structure id in interior_rooms.gd)
-  inn_fire.png                            its hearth fire, 4 frames of 16x16
+  inn_fire.png                            its hearth fire, 3 layers of 16x16
   inn_pot.png                             the pot on its brazier, 4 of 32x32
   inn_candle.png                          the desk candle, 4 frames of 16x32
   inn_hall_common.png, inn_hall_pieces.png, inn_hall_door_open.png
@@ -246,8 +246,9 @@ def inn_hearth(room, x0, x1, top, wall_bottom, fire_box, rnd):
     """The common room's hearth, wider than a home's: a breast of fieldstone
     laid up rough, stones of every size with uneven seams; a deep mouth
     under an oak lintel, its cheeks splaying in to the sooty back (the right
-    cheek lit by the fire); a trammel and pot; a stone apron and fire irons.
-    fire_box (x, y, w, h) is where the fire strip plays."""
+    cheek lit by the fire); a stone apron and fire irons. The trammel and pot
+    hang in the fire (C.trammel_pot).
+    fire_box (x, y, w, h) is where the fire plays."""
     fx, fy, fw, fh = fire_box
     room.rect(x0, top, x1, wall_bottom, ramp(C.MORTAR, 0.45))
     y = wall_bottom
@@ -285,13 +286,8 @@ def inn_hearth(room, x0, x1, top, wall_bottom, fire_box, rnd):
     room.rect(fx - 1.5, fy + fh - 1.6, fx + fw + 1.5, fy + fh, ramp(C.STONE, 0.18))
     C.timber(room, fx - 4.0, fy - 3.8, fx + fw + 4.0, fy, 0.45, rnd)
     room.rect(fx - 1.5, fy, fx + fw + 1.5, fy + 0.8, ramp(C.SOOT, 0.0))
-    tx = fx + fw / 2
-    room.rect(tx - 0.35, fy, tx + 0.35, fy + 4.2, ramp(C.IRON, 0.45))
-    for k in range(4):
-        room.rect(tx + 0.35, fy + 0.6 + k, tx + 0.8, fy + 1.0 + k, ramp(C.IRON, 0.6))
-    room.ellipse(tx - 2.8, fy + 4.0, tx + 2.8, fy + 8.2, ramp(C.IRON, 0.2))
-    room.ellipse(tx - 2.2, fy + 4.4, tx - 0.4, fy + 6.0, ramp(C.IRON, 0.6))
-    room.line([(tx - 2.6, fy + 4.6), (tx, fy + 3.4), (tx + 2.6, fy + 4.6)], ramp(C.IRON, 0.5), 0.3)
+    # The trammel and its pot hang in the fire's front layer (inn_fire), so
+    # the flames rise behind them.
     # The stone apron: big flat slabs on the floor.
     ax0, ax1 = fx - 6, fx + fw + 6
     room.rect(ax0 - 0.6, wall_bottom, ax1 + 0.6, wall_bottom + 6.4, ramp(C.STONE, 0.12))
@@ -582,7 +578,7 @@ def common_pieces():
 
 
 def inn_fire():
-    return C.fire_strip(16, 16, 4, seed=11)
+    return C.fire_strip(16, 16, seed=11)
 
 
 def pot_strip(frames=4):
@@ -1089,7 +1085,7 @@ CANDLE = "res://assets/interiors/inn_candle.png"
 # ((x, y, w, h, sort_y), painter), the rects and sort lines the engine's
 # floor plans were laid out against, disjoint because the client cuts each
 # sprite from its own pixels; anims (sheet, frames, fps, x, y, sort_y or
-# None);
+# None, kind or None: "fire" for the hearth fire, HearthFire's);
 # bar/reach where a sale is set on the desk and where the keeper steps to
 # set it there.
 ROOMS = {
@@ -1108,7 +1104,7 @@ ROOMS = {
             ((26, 90, 16, 22, 111), work_basket),
         ],
         "covers": {},
-        "anims": [(FIRE, 4, 8.0, 96, 38, None), (POT, 4, 5.0, 57, 25, 56), (CANDLE, 4, 6.0, 24, 44, 90)],
+        "anims": [(FIRE, 3, 8.0, 96, 38, None, "fire"), (POT, 4, 5.0, 57, 25, 56, None), (CANDLE, 4, 6.0, 24, 44, 90, None)],
     },
     "inn_hall": {
         "sheets": ("inn_hall_common", "inn_hall_pieces"),
@@ -1138,7 +1134,7 @@ SIZES = {
     "inn_common": (256, 224), "inn_pieces": (256, 224), "inn_daylight": (256, 224),
     "inn_common_worn": (256, 224), "inn_pieces_worn": (256, 224), "inn_daylight_worn": (256, 224),
     "inn_common_badly_worn": (256, 224), "inn_pieces_badly_worn": (256, 224), "inn_daylight_badly_worn": (256, 224),
-    "inn_fire": (4 * 32, 32), "inn_pot": (4 * 64, 64), "inn_candle": (4 * 32, 64),
+    "inn_fire": (3 * 32, 32), "inn_pot": (4 * 64, 64), "inn_candle": (4 * 32, 64),
     "inn_hall_common": (512, 256), "inn_hall_pieces": (512, 256), "inn_hall_door_open": (64, 64),
     "inn_guest_common": (224, 256), "inn_guest_pieces": (224, 256), "inn_guest_daylight": (224, 256),
 }
@@ -1152,7 +1148,7 @@ DOOR_OPEN_PX = (32, 32)
 def entry_extras(key, path=C.ROOMS_GD):
     """What C.room_entry does not read from the room's entry: bar, reach,
     door_open, and every anim record whole, each field read by its key,
-    as (sheet, frames, fps, x, y, sort_y or None)."""
+    as (sheet, frames, fps, x, y, sort_y or None, kind or None)."""
     text = open(path, encoding="utf-8").read()
     body = re.search(r'\n    "%s": \{(.*?)\n    \},' % re.escape(key), text, re.S).group(1)
 
@@ -1165,7 +1161,7 @@ def entry_extras(key, path=C.ROOMS_GD):
     block = re.search(r'"anims"\s*:\s*\[(.*?)\]', body, re.S)
     for record in re.findall(r'\{([^{}]*)\}', block.group(1) if block else ""):
         fields = anim_fields(record)
-        anims.append(tuple(fields.get(f) for f in ("sheet", "frames", "fps", "x", "y", "sort_y")))
+        anims.append(tuple(fields.get(f) for f in ("sheet", "frames", "fps", "x", "y", "sort_y", "kind")))
     return {"bar": point("bar"), "reach": point("reach"), "door_open": door.group(1) if door else None, "anims": anims}
 
 
@@ -1305,7 +1301,7 @@ def check(out_dir):
             if not inside or not filled:
                 print("%s: cover %s %s is not a covered part of a bed piece" % (key, bed, (x, y, w, h)))
                 ok = False
-        for path, frames, _fps, _x, _y, _sort in spec["anims"]:
+        for path, frames, _fps, _x, _y, _sort, _kind in spec["anims"]:
             name = os.path.splitext(os.path.basename(path))[0]
             fw, fh = FRAMES[name]
             if path != res % name or sheets[name].size != (frames * fw * d, fh * d):

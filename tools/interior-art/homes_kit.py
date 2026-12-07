@@ -206,12 +206,27 @@ def wainscot(room, x0, x1, top, bottom, rnd):
     room.rect(x0, top + 0.4, x1, top + 0.9, ramp(PAINT, 0.18))
 
 
+def trammel_kettle(room, w):
+    """The trammel and a brass kettle on it, its spout to the right: over a
+    fire w room px wide (its front layer, in the fire's room px)."""
+    tx = w / 2
+    room.rect(tx - 0.35, 0, tx + 0.35, 3.6, ramp(C.IRON, 0.45))
+    for k in range(3):
+        room.rect(tx + 0.35, 0.6 + k, tx + 0.8, 1.0 + k, ramp(C.IRON, 0.6))
+    room.ellipse(tx - 3.0, 3.8, tx + 3.0, 8.2, ramp(BRASS, 0.3))
+    room.ellipse(tx - 2.4, 4.2, tx - 0.6, 5.8, ramp(BRASS, 0.75))
+    room.rect(tx - 1.6, 3.2, tx + 1.6, 4.0, ramp(BRASS, 0.5))
+    room.line([(tx + 2.8, 5.0), (tx + 4.6, 3.6)], ramp(BRASS, 0.4), 0.45)
+    room.line([(tx - 2.6, 4.2), (tx, 2.8), (tx + 2.6, 4.2)], ramp(C.IRON, 0.5), 0.3)
+
+
 def brick_hearth(room, x0, x1, top, wall_bottom, fire_box, rnd):
     """A brick chimney breast on the back wall, from x0 to x1 up to top, in
     soft smoked brick laid in uneven courses with pale lime joints, worn
     limewash clinging here and there; fire_box (x, y, w, h) is the mouth the
-    fire strip plays in. An oak lintel over the mouth, a trammel and brass
-    kettle above the fire, a hearth of bricks laid flat in front, fire irons
+    fire plays in. An oak lintel over the mouth (the trammel and brass kettle
+    over the fire hang in its front layer, trammel_kettle), a hearth of
+    bricks laid flat in front, fire irons
     by it."""
     fx, fy, fw, fh = fire_box
     room.rect(x0, top, x1, wall_bottom, ramp(LIME, 0.4))
@@ -243,16 +258,6 @@ def brick_hearth(room, x0, x1, top, wall_bottom, fire_box, rnd):
     room.rect(fx, fy, fx + fw, fy + fh, ramp(C.SOOT, 0.3))
     room.rect(fx + 1, fy + 1, fx + fw - 1, fy + fh, ramp(C.SOOT, 0.05))
     C.timber(room, fx - 2.5, fy - 3.4, fx + fw + 2.5, fy, 0.45, rnd)
-    # The trammel and a brass kettle over the fire.
-    tx = fx + fw / 2
-    room.rect(tx - 0.35, fy, tx + 0.35, fy + 3.6, ramp(C.IRON, 0.45))
-    for k in range(3):
-        room.rect(tx + 0.35, fy + 0.6 + k, tx + 0.8, fy + 1.0 + k, ramp(C.IRON, 0.6))
-    room.ellipse(tx - 3.0, fy + 3.8, tx + 3.0, fy + 8.2, ramp(BRASS, 0.3))
-    room.ellipse(tx - 2.4, fy + 4.2, tx - 0.6, fy + 5.8, ramp(BRASS, 0.75))
-    room.rect(tx - 1.6, fy + 3.2, tx + 1.6, fy + 4.0, ramp(BRASS, 0.5))
-    room.line([(tx + 2.8, fy + 5.0), (tx + 4.6, fy + 3.6)], ramp(BRASS, 0.4), 0.45)
-    room.line([(tx - 2.6, fy + 4.2), (tx, fy + 2.8), (tx + 2.6, fy + 4.2)], ramp(C.IRON, 0.5), 0.3)
     # The hearth: bricks laid flat on the floor in front, seen from above.
     ax0, ax1 = fx - 5, fx + fw + 5
     room.rect(ax0 - 0.6, wall_bottom, ax1 + 0.6, wall_bottom + 6.4, ramp(LIME, 0.2))
