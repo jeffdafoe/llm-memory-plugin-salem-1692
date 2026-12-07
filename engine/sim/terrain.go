@@ -19,7 +19,7 @@ const (
 
 	// MapW / MapH are the internal grid dimensions in tiles. Matches the
 	// terrain blob's expected byte count (MapW * MapH).
-	MapW = 200
+	MapW = 220
 	MapH = 180
 )
 
