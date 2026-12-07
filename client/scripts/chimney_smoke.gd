@@ -1,8 +1,9 @@
 extends Node2D
 ## Smoke from a chimney on the map: dark puffs leave a smithy's flue while the
 ## forge is lit (LLM-1198), paler wood smoke the Tavern's and the Inn's while
-## their hearth burns (LLM-1224, LLM-1241). Puffs swell, drift off on the wind and thin out. The node stays
-## while the last of them fade.
+## their hearth burns (LLM-1224, LLM-1241), and the Bloomery's stack and a low
+## haze about its furnace while anyone works it (LLM-1261). Puffs swell, drift
+## off on the wind and thin out. The node stays while the last of them fade.
 
 ## The smithy's flue, from the stall's anchor, world px (tools/structure-art/stalls.py chimney).
 const FLUE := Vector2(-16, -174)
@@ -16,16 +17,52 @@ const HEARTH_FLUES := {
     "c0931ece-b4ae-4e51-9ba8-a095b7687300": Vector2(27, -261),     # the Tavern (LLM-1224)
     "cc041321-f924-4204-ad41-0e6688cafb0e": Vector2(37, -231),     # the Inn (LLM-1241, LLM-1264)
 }
+## The Bloomery (LLM-1261): coal smoke from its stack, and a haze rolling out of
+## the furnace mouth under the eaves and hanging low about the shed, while
+## anyone is inside working it. From the anchor, world px (tools/structure-art/
+## bloomery.py flue_offset and mouth_offset).
+const BLOOMERY := "235f7d16-af53-474f-a8ce-d5fd868caf2d"
+const BLOOMERY_STACK := Vector2(-11, -124)
+const BLOOMERY_MOUTH := Vector2(-27, -6)
+## The haze: big faint puffs that barely rise and hang long. It changes with
+## its own slow breeze: in a calm it pools at the furnace mouth, under the
+## eaves; as the breeze rises it spreads over the whole shed, fainter, and
+## drifts further. The breeze is the village's (village_breeze), so the haze
+## turns as a gust reaches the Bloomery. A puff keeps the shape it left with,
+## so a turn reads as a drift, not a jump.
+const HAZE_LIFE := 11.0
+const HAZE_EVERY := 0.22
+const HAZE_SMALLEST := 12
+## Calm, then breezy: where the puffs start (from the anchor), how far from
+## there, their colour new, how fast they rise, how big they grow, and how
+## much of the wind takes them.
+const HAZE_CALM := {"at": BLOOMERY_MOUTH, "spread": Vector2(56, 14), "soot": Color(0.6, 0.58, 0.55, 0.3), "rise": 3.5, "largest": 28, "drift": 0.3}
+const HAZE_BREEZY := {"at": Vector2(-6, -30), "spread": Vector2(84, 34), "soot": Color(0.62, 0.6, 0.57, 0.26), "rise": 6.0, "largest": 34, "drift": 1.0}
+const HAZE_THIN := Color(0.78, 0.77, 0.75, 0.0)
 ## Wood smoke off a hearth: paler and thinner than the forge's coal smoke.
 const WOOD_SMOKE := Color(0.52, 0.5, 0.48, 0.6)
 const WOOD_THIN := Color(0.78, 0.77, 0.75, 0.0)
 const LIFE := 7.0
 const EVERY := 0.42
 const RISE := 17.0
-## The wind's pace, and how far and how often it rises and drops.
-const WIND := 7.0
-const GUST := 0.9
-const GUST_SECONDS := 6.0
+## The wind (LLM-1261): one breeze for the whole village, 0 calm to 1 breezy,
+## that rolls across the map from west to east at BREEZE_SPEED, so a gust leans
+## the Tavern's smoke first and reaches the Bloomery a minute or two later.
+## Time is cut into BREEZE_SPELL-second spells, each calm, fresh or breezy by a
+## hash of its number, and the breeze takes BREEZE_TURN seconds to move from
+## one spell's to the next. Spells alike run together, so calms and blows last
+## one spell or several. It is read on the engine clock where there is one, so
+## every player sees the same gust at the same time.
+const BREEZE_SPEED := 40.0       # px a second, west to east
+const BREEZE_SPELL := 60.0
+const BREEZE_TURN := 15.0
+const BREEZE_LEVELS := [0.0, 0.0, 0.5, 1.0]
+## A puff's sideways pace at a calm and at a full breeze, and a quick flutter
+## on top so smoke never moves as one sheet.
+const WIND_CALM := 2.5
+const WIND_BREEZY := 15.0
+const FLUTTER := 0.25
+const FLUTTER_SECONDS := 6.0
 const SMALLEST := 3
 const LARGEST := 16
 const SOOT := Color(0.09, 0.08, 0.08, 0.8)
@@ -42,6 +79,21 @@ var thin := THIN
 ## (world.engine_now_unix, which is 0 until the first world read).
 var out_at := 0.0
 var clock := Callable()
+## How the puffs go: their life (s), how often one leaves (s), how fast they
+## rise (px/s), their radius new and old (px), how far from the flue they may
+## start (px each way), and how much of the wind takes them. The defaults are
+## a chimney's; the Bloomery's haze sets its own (haze()).
+var life := LIFE
+var every := EVERY
+var rise := RISE
+var smallest := SMALLEST
+var largest := LARGEST
+var spread := Vector2.ZERO
+var drift := 1.0
+## Whether this node is the Bloomery's haze (haze()), and the breeze held for
+## the render check (set_breeze; below 0: the village's).
+var _haze := false
+var _held_breeze := -1.0
 
 ## Puffs by radius, in two shapes each, made once.
 static var _shapes: Dictionary = {}
@@ -53,6 +105,52 @@ var _clock := 0.0
 ## The forge flue of a smithy stall drawn from `sheet`.
 static func forge_flue(sheet: String) -> Vector2:
     return SMITHY_FLUE if sheet == SMITHY else FLUE
+
+
+## Make this node the Bloomery's haze about the shed (see HAZE_CALM).
+func haze() -> void:
+    _haze = true
+    flue = Vector2.ZERO
+    thin = HAZE_THIN
+    life = HAZE_LIFE
+    every = HAZE_EVERY
+    smallest = HAZE_SMALLEST
+
+
+## Hold this node's breeze at b (0 calm, 1 breezy): for the render check.
+func set_breeze(b: float) -> void:
+    _held_breeze = b
+
+
+## The village's breeze at world x at time now (unix seconds): 0 calm to 1
+## breezy. The same everywhere for everyone at a given time and place; a gust
+## felt at x is felt at x + d, d / BREEZE_SPEED seconds later.
+static func village_breeze(x: float, now: float) -> float:
+    var t := now - x / BREEZE_SPEED
+    var spell := floori(t / BREEZE_SPELL)
+    var into := t - spell * BREEZE_SPELL
+    var was := _spell_level(spell - 1)
+    var to := _spell_level(spell)
+    return lerpf(was, to, smoothstep(0.0, BREEZE_TURN, into))
+
+
+static func _spell_level(spell: int) -> float:
+    # A small integer hash: the same spell gives the same level everywhere.
+    var h := (spell * 2654435761) & 0x7fffffff
+    h = ((h >> 13) ^ h) * 1274126177 & 0x7fffffff
+    return BREEZE_LEVELS[(h >> 7) % BREEZE_LEVELS.size()]
+
+
+## This node's breeze now: held, or the village's at its flue.
+func breeze_here() -> float:
+    if _held_breeze >= 0.0:
+        return _held_breeze
+    var now := 0.0
+    if clock.is_valid():
+        now = clock.call()
+    if now <= 0.0:
+        now = Time.get_unix_time_from_system()
+    return village_breeze(global_position.x + flue.x, now)
 
 
 ## The flue of a building whose chimney smokes while its hearth burns, or null.
@@ -67,15 +165,28 @@ func _process(delta: float) -> void:
             lit = false
     _next -= delta
     if lit and _next <= 0.0:
-        _next = EVERY * randf_range(0.6, 1.5)
-        _puffs.append({"age": 0.0, "x": 0.0, "sway": randf() * TAU, "shape": randi() % 2})
-    # The wind takes a puff as it leaves the chimney's lee.
+        _next = every * randf_range(0.6, 1.5)
+        var puff := {"age": 0.0, "x": 0.0, "sway": randf() * TAU, "shape": randi() % 2}
+        if _haze:
+            # The haze's puff takes its shape from the breeze as it leaves.
+            var k := smoothstep(0.0, 1.0, breeze_here())
+            var reach: Vector2 = HAZE_CALM["spread"].lerp(HAZE_BREEZY["spread"], k)
+            puff["start"] = HAZE_CALM["at"].lerp(HAZE_BREEZY["at"], k) + Vector2(randf_range(-reach.x, reach.x), randf_range(-reach.y, reach.y))
+            puff["soot"] = HAZE_CALM["soot"].lerp(HAZE_BREEZY["soot"], k)
+            puff["rise"] = lerpf(HAZE_CALM["rise"], HAZE_BREEZY["rise"], k)
+            puff["largest"] = lerpf(HAZE_CALM["largest"], HAZE_BREEZY["largest"], k)
+            puff["drift"] = lerpf(HAZE_CALM["drift"], HAZE_BREEZY["drift"], k)
+        else:
+            puff["start"] = Vector2(randf_range(-spread.x, spread.x), randf_range(-spread.y, spread.y))
+        _puffs.append(puff)
+    # The wind takes a puff as it leaves the chimney's lee: the village's
+    # breeze here, with a flutter.
     _clock += delta
-    var wind := WIND * (1.0 + GUST * sin(_clock * TAU / GUST_SECONDS))
+    var wind := lerpf(WIND_CALM, WIND_BREEZY, breeze_here()) * (1.0 + FLUTTER * sin(_clock * TAU / FLUTTER_SECONDS))
     for puff in _puffs:
         puff["age"] += delta
-        puff["x"] += wind * minf(1.0, puff["age"] / 1.5) * delta
-    _puffs = _puffs.filter(func(p): return p["age"] < LIFE)
+        puff["x"] += puff.get("drift", drift) * wind * minf(1.0, puff["age"] / 1.5) * delta
+    _puffs = _puffs.filter(func(p): return p["age"] < life)
     if not lit and _puffs.is_empty():
         set_process(false)
     queue_redraw()
@@ -89,12 +200,14 @@ func light(on: bool) -> void:
 
 func _draw() -> void:
     for puff in _puffs:         # the oldest, highest and largest, first
-        var t: float = puff["age"] / LIFE
+        var t: float = puff["age"] / life
         var age: float = puff["age"]
-        var at := Vector2(puff["x"] + sin(puff["sway"] + age * 1.3) * 4.0 * t, -RISE * age * (1.0 - 0.25 * t))
-        var r := int(round(lerpf(SMALLEST, LARGEST, sqrt(t))))
-        var color := soot.lerp(thin, t)
-        color.a = soot.a * minf(1.0, age / 0.3) * pow(1.0 - t, 1.2)
+        var at := Vector2(puff["x"] + sin(puff["sway"] + age * 1.3) * 4.0 * t, -puff.get("rise", rise) * age * (1.0 - 0.25 * t))
+        at += puff.get("start", Vector2.ZERO)
+        var r := int(round(lerpf(smallest, puff.get("largest", largest), sqrt(t))))
+        var new_colour: Color = puff.get("soot", soot)
+        var color := new_colour.lerp(thin, t)
+        color.a = new_colour.a * minf(1.0, age / 0.3) * pow(1.0 - t, 1.2)
         draw_texture(_puff(r, puff["shape"]), (flue + at).round() - Vector2(r + 1, r + 1), color)
 
 
