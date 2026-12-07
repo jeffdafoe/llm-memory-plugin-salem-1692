@@ -883,7 +883,7 @@ func _test_seat_animations() -> void:
 ## asset by name.
 func _place_stall() -> Node2D:
     var catalog: Node = root.get_node("Catalog")
-    catalog.assets[STALL_ASSET] = {"name": "Market Stall (Tiled)"}
+    catalog.assets[STALL_ASSET] = {"name": "Market Stall (Brown)"}
     catalog.assets["asset-well"] = {"name": "Well"}
     for id in _world.placed_objects.keys():
         _world.placed_objects[id].free()
@@ -963,7 +963,7 @@ func _test_stall_at() -> void:
     _check("beside the pin", StallScenes.stall_at(_world, _assets(), pin + Vector2i(1, 1)), STALL)
     _check("two away is not at the counter", StallScenes.stall_at(_world, _assets(), pin + Vector2i(2, 0)), "")
     _check("at a well is at no stall", StallScenes.stall_at(_world, _assets(), Vector2i(30, 21)), "")
-    _check("a stall has a scene", StallScenes.scene_for(_world, _assets(), STALL)["sheet"], StallScenes.SHEETS["Market Stall (Tiled)"])
+    _check("a stall has a scene", StallScenes.scene_for(_world, _assets(), STALL)["sheet"], StallScenes.SHEETS["Market Stall (Brown)"])
     _check("titled by its name", StallScenes.scene_for(_world, _assets(), STALL)["title"], "General Store")
     _check("a well has none", StallScenes.scene_for(_world, _assets(), "well"), {})
     _check("an untagged stall lays piles on both sides", StallScenes.scene_for(_world, _assets(), STALL)["floor_slots"], StallScenes.FLOOR_SLOTS)

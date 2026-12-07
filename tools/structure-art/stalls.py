@@ -1,5 +1,5 @@
 """Paints salem's market stalls (LLM-968, LLM-1118, LLM-1162): Market Stall
-(Wood), (Tiled) and (Fancy). Every pixel is drawn here, no pack art.
+(Grey), (Brown) and (Red), painted as the wood, tiled and fancy kinds. Every pixel is drawn here, no pack art.
 
     python tools/structure-art/stalls.py
     python tools/structure-art/stalls.py --out DIR   # elsewhere (prototypes)

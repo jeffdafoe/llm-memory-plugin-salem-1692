@@ -89,7 +89,9 @@ def spot(x, y, facing):
 # stall_scenes.gd's constants to say exactly this.
 DENSITY = 2
 SIZE = (128, 112)
-SCENES = {"Market Stall (%s)" % k.capitalize(): res("stall_%s" % k) for k in ROOFS}
+# Each kind's asset name (LLM-1267): named for its colour.
+NAMES = {"wood": "Market Stall (Grey)", "tiled": "Market Stall (Brown)", "fancy": "Market Stall (Red)"}
+SCENES = {NAMES[k]: res("stall_%s" % k) for k in ROOFS}
 # The Blacksmith's own object (LLM-1264): the wood booth, turned on the map.
 SCENES["Smithy"] = res("stall_wood")
 KEEPER = spot(64, 66, "south")
