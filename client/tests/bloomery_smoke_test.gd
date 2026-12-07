@@ -171,6 +171,9 @@ func _test_smoke_follows_the_workers() -> void:
     _go(world, "hand", "bloomery")
     _go(world, "malcolm", "")
     _check("Malcolm comes out, a hand still in: smokes", _smoking(bloomery), [true, true])
+    _go(world, "hand", "")
+    _check("the last worker walks out: the smoke stops", _smoking(bloomery), [false, false])
+    _go(world, "hand", "bloomery")
     _go(world, "malcolm", "bloomery")
     # Removed from the map while inside: no inside change comes for them.
     world.remove_npc_by_id("hand")
