@@ -7,8 +7,9 @@ extends SceneTree
 ## shows only in the editor, and a picture hidden for another reason stays
 ## hidden; a school on land keeps its picture and has no fish, unless it is on
 ## the bank; a long river is leashed round the home; painting the terrain
-## retakes the water, dry and wet again; a frame hitch crosses no land; a
-## redraw under the same id keeps one set of fish; removing the school takes
+## retakes the water, dry and wet again; a frame hitch crosses no land, nor
+## does a short move across a dry corner; the editor's save replacing the
+## echo under the same id keeps one set of fish; removing the school takes
 ## its fish.
 ##
 ## Run headless (CI and local):
@@ -47,6 +48,7 @@ func _run() -> void:
     _test_land()
     _test_river()
     _test_redraw()
+    _test_corner()
     _finished = true
     _check("ran to completion", _finished)
     print("\n[roaming_fish_test] %d checks, %d failure(s)" % [_checks, _failures])
@@ -357,27 +359,57 @@ func _test_river() -> void:
 
 
 func _test_redraw() -> void:
-    # The editor's own node replaces the echo of it under the same id
-    # (world._on_object_saved): the old node goes, the fish stay.
+    # The editor's own node replaces the echo of it under the same id, through
+    # world._on_object_saved: the echo goes, the fish stay with the new node.
     var world := _world(12, 12, [[2, 2, 8, 8]])
     var fish = world.roaming_fish
-    var old := _school(world, "d", RoamingFish.SHINERS, Vector2i(5, 5))
+    var echo := _school(world, "d", RoamingFish.SHINERS, Vector2i(5, 5))
+    world.placed_objects["d"] = echo
     for n in 10:
         fish.tick(STEP)
     var before: Array = []
     for f in fish.fish_of("d"):
         before.append(f.sprite)
-    var fresh := _school(world, "d", RoamingFish.SHINERS, Vector2i(5, 5))
-    old.queue_free()
+    var own := Node2D.new()
+    own.set_meta("asset_id", RoamingFish.SHINERS)
+    own.position = echo.position
+    own.add_child(Sprite2D.new())
+    world.objects_node.add_child(own)
+    var http := HTTPRequest.new()
+    world.add_child(http)
+    world._on_object_saved(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(),
+        JSON.stringify({"id": "d"}).to_utf8_buffer(), http, own)
+    _check("the save takes the echo away", echo.is_queued_for_deletion())
     fish.tick(STEP)
     var same: bool = fish.fish_of("d").size() == before.size()
     for i in before.size():
         same = same and fish.fish_of("d")[i].sprite == before[i]
-    _check("a redraw keeps the one set of fish", same)
-    _check("the new home is the one hidden", fish.hides(fresh) and not fresh.get_child(0).visible)
+    _check("the save keeps the one set of fish", same)
+    _check("the editor's node is the home now, hidden", fish.hides(own) and not own.get_child(0).visible)
     var live := 0
     for c in world.objects_node.get_children():
         if c is AnimatedSprite2D and not c.is_queued_for_deletion():
             live += 1
     _check("only five fish are drawn (%d)" % live, live == 5)
+    world.free()
+
+
+func _test_corner() -> void:
+    # Tiles (0,1), (1,0) and (1,1) are water, (0,0) is land: all one water,
+    # four ways round (1,1). A short move from (0.96, 1.02) to (1.02, 0.96),
+    # in tiles, starts and ends in water but cuts across the dry corner.
+    var world := _world(4, 4, [[1, 0, 1, 1], [0, 1, 1, 1]])
+    var fish = world.roaming_fish
+    _school(world, "c", RoamingFish.BROOK_TROUT, Vector2i(1, 1))
+    fish.tick(STEP)
+    var t := _tile()
+    _check("the corner water is one water", fish.water_of("c").size() == 3)
+    _check("a short move across a dry corner is refused",
+        not fish.clears("c", Vector2(0.96, 1.02) * t, Vector2(1.02, 0.96) * t))
+    _check("a line exactly through the dry corner is refused",
+        not fish.clears("c", Vector2(0.5, 1.5) * t, Vector2(1.5, 0.5) * t))
+    _check("round by the wet tile is clear",
+        fish.clears("c", Vector2(0.5, 1.5) * t, Vector2(1.5, 1.5) * t) and fish.clears("c", Vector2(1.5, 1.5) * t, Vector2(1.5, 0.5) * t))
+    _check("a move inside one tile is clear", fish.clears("c", Vector2(1.2, 1.2) * t, Vector2(1.8, 1.7) * t))
+    _check("a move onto land is refused", not fish.clears("c", Vector2(1.5, 0.5) * t, Vector2(0.5, 0.5) * t))
     world.free()

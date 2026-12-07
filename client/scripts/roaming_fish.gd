@@ -476,11 +476,55 @@ func _length(from: Vector2, route: Array) -> float:
     return total
 
 
-## Whether the straight line from a to b stays on the school's water, looked
-## at every eighth of a tile and at b.
+## Whether the straight line from a to b stays on the school's water: every
+## tile it enters, walked cell by cell along the grid (so a short move across
+## a dry corner is caught, not just its ends). A line through a grid corner
+## needs both tiles beside the corner to be water too.
 func _clear(school: Dictionary, a: Vector2, b: Vector2) -> bool:
-    var steps := maxi(1, int(ceil(a.distance_to(b) / (_tile_size() * 0.125))))
-    for k in range(1, steps + 1):
-        if not school.water.has(_tile_of(a.lerp(b, float(k) / steps))):
+    var water: Dictionary = school.water
+    var ts := _tile_size()
+    var p := a / ts
+    var d := b / ts - p
+    var cell := Vector2i(p.floor())
+    var end := Vector2i((b / ts).floor())
+    if not water.has(cell):
+        return false
+    var step := Vector2i(1 if d.x > 0.0 else -1, 1 if d.y > 0.0 else -1)
+    # How far along the line (0 at a, 1 at b) it next crosses a column or a
+    # row line, and how far one whole tile is in each direction.
+    var next_x := INF
+    var next_y := INF
+    var per_x := INF
+    var per_y := INF
+    if d.x != 0.0:
+        per_x = absf(1.0 / d.x)
+        next_x = (float(cell.x + (1 if d.x > 0.0 else 0)) - p.x) / d.x
+    if d.y != 0.0:
+        per_y = absf(1.0 / d.y)
+        next_y = (float(cell.y + (1 if d.y > 0.0 else 0)) - p.y) / d.y
+    var left := absi(end.x - cell.x) + absi(end.y - cell.y)
+    while cell != end and left > 0:
+        if absf(next_x - next_y) < 1e-9:
+            if not water.has(cell + Vector2i(step.x, 0)) or not water.has(cell + Vector2i(0, step.y)):
+                return false
+            cell += step
+            next_x += per_x
+            next_y += per_y
+            left -= 2
+        elif next_x < next_y:
+            cell.x += step.x
+            next_x += per_x
+            left -= 1
+        else:
+            cell.y += step.y
+            next_y += per_y
+            left -= 1
+        if not water.has(cell):
             return false
-    return true
+    return water.has(end)
+
+
+## Whether a school's fish may swim straight from a to b, for tests.
+func clears(object_id: String, a: Vector2, b: Vector2) -> bool:
+    var school: Dictionary = _schools.get(object_id, {})
+    return not school.is_empty() and _clear(school, a, b)
