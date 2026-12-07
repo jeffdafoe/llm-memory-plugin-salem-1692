@@ -3466,7 +3466,7 @@ func sync_furnace_smoke(container) -> void:
             if part == FURNACE_HAZE:
                 smoke.haze()
             else:
-                smoke.flue = ChimneySmoke.BLOOMERY_STACK
+                smoke.stack()
             container.add_child(smoke)
         smoke.light(lit)
 

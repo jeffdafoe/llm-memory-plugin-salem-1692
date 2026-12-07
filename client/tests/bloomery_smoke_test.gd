@@ -167,7 +167,12 @@ func _test_smoke_follows_the_workers() -> void:
     _check("a villager in another building: no smoke", _smoking(bloomery), [false, false])
     _go(world, "malcolm", "bloomery")
     _check("Malcolm goes in: stack and haze", _smoking(bloomery), [true, true])
-    _check("the stack leaves the painted flue", bloomery.get_node("FurnaceStack").flue, ChimneySmoke.BLOOMERY_STACK)
+    var stack = bloomery.get_node("FurnaceStack")
+    _check("the stack leaves the painted flue", stack.flue, ChimneySmoke.BLOOMERY_STACK)
+    _check("the stack smokes thicker and longer than a chimney",
+        [stack.life, stack.every, stack.largest, stack.soot],
+        [ChimneySmoke.STACK_LIFE, ChimneySmoke.STACK_EVERY, ChimneySmoke.STACK_LARGEST, ChimneySmoke.STACK_SOOT])
+    _check("the haze keeps its own", bloomery.get_node("FurnaceHaze").life, ChimneySmoke.HAZE_LIFE)
     _go(world, "hand", "bloomery")
     _go(world, "malcolm", "")
     _check("Malcolm comes out, a hand still in: smokes", _smoking(bloomery), [true, true])

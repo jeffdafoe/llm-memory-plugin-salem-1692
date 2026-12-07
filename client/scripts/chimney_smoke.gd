@@ -24,6 +24,19 @@ const HEARTH_FLUES := {
 const BLOOMERY := "235f7d16-af53-474f-a8ce-d5fd868caf2d"
 const BLOOMERY_STACK := Vector2(-11, -124)
 const BLOOMERY_MOUTH := Vector2(-27, -6)
+## The stack: a furnace kept hot all day under the bellows smokes far more than
+## a chimney does, a thick column that hangs over the village long after it
+## leaves the stack, leaning on the village's wind (stack()). Each puff is
+## fainter than a chimney's (STACK_SOOT) so the many of them billow rather than
+## pile into one solid black band, and they swell wider as they climb. A
+## chimney's: LIFE, EVERY, RISE, LARGEST, SOOT.
+const STACK_LIFE := 16.0
+const STACK_EVERY := 0.15
+const STACK_RISE := 13.0
+const STACK_LARGEST := 32
+const STACK_SPREAD := Vector2(3, 0)
+const STACK_SOOT := Color(0.1, 0.09, 0.09, 0.5)
+const STACK_THIN := Color(0.45, 0.44, 0.44, 0.0)
 ## The haze: big faint puffs that barely rise and hang long. It changes with
 ## its own slow breeze: in a calm it pools at the furnace mouth, under the
 ## eaves; as the breeze rises it spreads over the whole shed, fainter, and
@@ -105,6 +118,18 @@ var _clock := 0.0
 ## The forge flue of a smithy stall drawn from `sheet`.
 static func forge_flue(sheet: String) -> Vector2:
     return SMITHY_FLUE if sheet == SMITHY else FLUE
+
+
+## Make this node the Bloomery's stack (see STACK_LIFE).
+func stack() -> void:
+    flue = BLOOMERY_STACK
+    life = STACK_LIFE
+    every = STACK_EVERY
+    rise = STACK_RISE
+    largest = STACK_LARGEST
+    spread = STACK_SPREAD
+    soot = STACK_SOOT
+    thin = STACK_THIN
 
 
 ## Make this node the Bloomery's haze about the shed (see HAZE_CALM).
