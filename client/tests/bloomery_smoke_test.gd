@@ -170,8 +170,9 @@ func _test_smoke_follows_the_workers() -> void:
     var stack = bloomery.get_node("FurnaceStack")
     _check("the stack leaves the painted flue", stack.flue, ChimneySmoke.BLOOMERY_STACK)
     _check("the stack smokes thicker and longer than a chimney",
-        [stack.life, stack.every, stack.largest, stack.soot],
-        [ChimneySmoke.STACK_LIFE, ChimneySmoke.STACK_EVERY, ChimneySmoke.STACK_LARGEST, ChimneySmoke.STACK_SOOT])
+        [stack.life, stack.every, stack.rise, stack.largest, stack.spread, stack.soot, stack.thin],
+        [ChimneySmoke.STACK_LIFE, ChimneySmoke.STACK_EVERY, ChimneySmoke.STACK_RISE, ChimneySmoke.STACK_LARGEST,
+            ChimneySmoke.STACK_SPREAD, ChimneySmoke.STACK_SOOT, ChimneySmoke.STACK_THIN])
     _check("the haze keeps its own", bloomery.get_node("FurnaceHaze").life, ChimneySmoke.HAZE_LIFE)
     _go(world, "hand", "bloomery")
     _go(world, "malcolm", "")
