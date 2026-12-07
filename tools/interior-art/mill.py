@@ -693,7 +693,7 @@ ROOMS = {
             ((40, 104, 32, 22, 124), spare_stone),
         ],
         "covers": {},
-        "anims": [("res://assets/interiors/mill_gear.png", GEAR_STEPS, 0.0, GEAR[0], GEAR[1], GEAR_SORT)],
+        "anims": [("res://assets/interiors/mill_gear.png", GEAR_STEPS, 0.0, GEAR[0], GEAR[1], GEAR_SORT, None)],
     },
 }
 SIZES = {"mill_common": (320, 288), "mill_pieces": (320, 288), "mill_daylight": (320, 288),
