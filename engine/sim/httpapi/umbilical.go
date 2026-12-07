@@ -471,7 +471,7 @@ type umbilicalRoute struct {
 // the order routes register and the order the manifest lists them: the manifest
 // itself first, then the read surface, then the control whitelist.
 func (s *Server) umbilicalRoutes() []umbilicalRoute {
-	return []umbilicalRoute{
+	return append([]umbilicalRoute{
 		{http.MethodGet, umbilicalBasePath, "Self-describing manifest of the currently-armed umbilical routes (this endpoint).", false, s.handleUmbilicalManifest},
 
 		// Read surface — always armed when the umbilical is enabled.
@@ -606,7 +606,9 @@ func (s *Server) umbilicalRoutes() []umbilicalRoute {
 		// write to item_satisfies + in-memory catalog update; needs
 		// SetSatisfiesWriter wired (else 503).
 		{http.MethodPost, umbilicalBasePath + "/item/set-satisfies", "Add or update one item's immediate per-unit need-ease magnitude (upsert keyed item+attribute; the item must already exist and the attribute must be a tracked need). Edits preserve any authored dwell triple. Body: {item, attribute, amount}.", true, s.handleUmbilicalSetSatisfies},
-	}
+	},
+		// The editor's object and NPC admin routes, run for an operator (LLM-1268).
+		s.umbilicalAdminBridgeRoutes()...)
 }
 
 // UmbilicalRouteDTO is one route on the manifest wire.

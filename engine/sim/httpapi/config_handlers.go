@@ -43,7 +43,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, err := s.world.SendContext(r.Context(), adminCommand(user.Username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
 		return buildWorldConfig(world), nil
 	}))
 	if err != nil {
@@ -153,7 +153,7 @@ func (s *Server) handleAdminZoomSettings(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	res, err := s.world.SendContext(r.Context(), adminCommand(user.Username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
 		return sim.SetZoomSettings(req.ZoomMinAdmin, req.ZoomMinRegular).Fn(world)
 	}))
 	if err != nil {
@@ -220,7 +220,7 @@ func (s *Server) handleAdminAgentTicks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, err := s.world.SendContext(r.Context(), adminCommand(user.Username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
 		return sim.SetAgentTicksPaused(*req.Paused).Fn(world)
 	}))
 	if err != nil {
@@ -272,7 +272,7 @@ func (s *Server) handleAdminForceRotate(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	res, err := s.world.SendContext(r.Context(), adminCommand(user.Username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
 		// Allocate the PRNG inside the gate so forbidden requests don't pay for
 		// it; used only here on the world goroutine, never shared.
 		rng := rand.New(rand.NewSource(time.Now().UnixNano()))

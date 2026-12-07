@@ -105,7 +105,7 @@ func (s *Server) handleAdminNPCSetDisplayName(w http.ResponseWriter, r *http.Req
 		writeError(w, http.StatusBadRequest, "npc_id is required")
 		return
 	}
-	res, err := s.world.SendContext(r.Context(), adminCommand(username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), username, func(world *sim.World) (any, error) {
 		return sim.SetActorDisplayName(sim.ActorID(req.NPCID), req.DisplayName).Fn(world)
 	}))
 	if err != nil {
@@ -148,7 +148,7 @@ func (s *Server) handleAdminNPCSetAgent(w http.ResponseWriter, r *http.Request) 
 	if req.LLMAgent != nil {
 		agent = *req.LLMAgent
 	}
-	res, err := s.world.SendContext(r.Context(), adminCommand(username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), username, func(world *sim.World) (any, error) {
 		return sim.SetActorAgentLink(sim.ActorID(req.NPCID), agent).Fn(world)
 	}))
 	if err != nil {
@@ -199,7 +199,7 @@ func (s *Server) handleAdminNPCSetStructure(w http.ResponseWriter, r *http.Reque
 	if req.StructureID != nil {
 		structureID = *req.StructureID
 	}
-	res, err := s.world.SendContext(r.Context(), adminCommand(username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), username, func(world *sim.World) (any, error) {
 		if home {
 			return sim.SetActorHomeStructure(sim.ActorID(req.NPCID), structureID).Fn(world)
 		}
@@ -241,7 +241,7 @@ func (s *Server) handleAdminNPCSetSchedule(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusBadRequest, "npc_id is required")
 		return
 	}
-	res, err := s.world.SendContext(r.Context(), adminCommand(username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), username, func(world *sim.World) (any, error) {
 		return sim.SetActorSchedule(sim.ActorID(req.NPCID), req.ScheduleStartMin, req.ScheduleEndMin).Fn(world)
 	}))
 	if err != nil {
@@ -290,7 +290,7 @@ func (s *Server) handleAdminNPCAttributeMutation(w http.ResponseWriter, r *http.
 		writeError(w, http.StatusBadRequest, "npc_id is required")
 		return
 	}
-	res, err := s.world.SendContext(r.Context(), adminCommand(username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), username, func(world *sim.World) (any, error) {
 		if add {
 			return sim.AddActorAttribute(sim.ActorID(req.NPCID), req.Slug).Fn(world)
 		}
@@ -334,7 +334,7 @@ func (s *Server) handleAdminNPCSetSprite(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "npc_id is required")
 		return
 	}
-	res, err := s.world.SendContext(r.Context(), adminCommand(username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), username, func(world *sim.World) (any, error) {
 		return sim.SetActorSprite(sim.ActorID(req.NPCID), req.SpriteID).Fn(world)
 	}))
 	if err != nil {
@@ -387,7 +387,7 @@ func (s *Server) handleAdminNPCInventory(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "npc_id is required")
 		return
 	}
-	res, err := s.world.SendContext(r.Context(), adminCommand(username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), username, func(world *sim.World) (any, error) {
 		return sim.GetActorInventory(sim.ActorID(req.NPCID)).Fn(world)
 	}))
 	if err != nil {
@@ -419,7 +419,7 @@ func (s *Server) handleAdminNPCSetInventory(w http.ResponseWriter, r *http.Reque
 	for _, row := range req.Rows {
 		rows = append(rows, sim.ActorInventoryRow{ItemKind: row.ItemKind, Quantity: row.Quantity})
 	}
-	_, err := s.world.SendContext(r.Context(), adminCommand(username, func(world *sim.World) (any, error) {
+	_, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), username, func(world *sim.World) (any, error) {
 		return sim.SetActorInventory(sim.ActorID(req.NPCID), rows).Fn(world)
 	}))
 	if err != nil {
@@ -453,7 +453,7 @@ func (s *Server) handleAdminNPCDelete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "npc_id is required")
 		return
 	}
-	res, err := s.world.SendContext(r.Context(), adminCommand(username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), username, func(world *sim.World) (any, error) {
 		return sim.DeleteActor(sim.ActorID(req.NPCID)).Fn(world)
 	}))
 	if err != nil {
@@ -494,7 +494,7 @@ func (s *Server) handleAdminNPCCreate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	res, err := s.world.SendContext(r.Context(), adminCommand(username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), username, func(world *sim.World) (any, error) {
 		return sim.CreateNPC(req.Name, req.SpriteID, sim.WorldPos{X: req.X, Y: req.Y}, time.Now()).Fn(world)
 	}))
 	if err != nil {
