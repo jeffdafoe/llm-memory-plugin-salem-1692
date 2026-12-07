@@ -222,8 +222,8 @@ func TestSupplyDeferredForBatchEdges(t *testing.T) {
 		}
 		snap.RestockReorderPct = 25
 		p, out := render(snap, actorID)
-		if !batchRunning(hannah) || !p.Hearth.HasWalkToSupplier() || !p.Restocking.HasWalkToSupplier() {
-			t.Fatalf("precondition: want a running batch, a hearth walk-to and a restock walk-to (hearth=%v restock=%v):\n%s",
+		if p.DutySteer == nil || !p.DutySteer.AtPost || !batchRunning(hannah) || !p.Hearth.HasWalkToSupplier() || !p.Restocking.HasWalkToSupplier() {
+			t.Fatalf("precondition: want an at-post subject with a running batch, a hearth walk-to and a restock walk-to (hearth=%v restock=%v):\n%s",
 				p.Hearth.HasWalkToSupplier(), p.Restocking.HasWalkToSupplier(), out)
 		}
 		if p.DutySteer.SupplyDeferredForBatch || !strings.Contains(out, dutySteerFetchMarker) {
@@ -234,8 +234,8 @@ func TestSupplyDeferredForBatchEdges(t *testing.T) {
 	t.Run("hearth_alone_keeps_the_step_out", func(t *testing.T) {
 		snap, actorID, _ := keeperLowHearthShortWoodWithSupplier()
 		p, out := render(snap, actorID)
-		if !batchRunning(snap.Actors[actorID]) || !p.Hearth.HasWalkToSupplier() {
-			t.Fatalf("precondition: want a running batch and a hearth walk-to:\n%s", out)
+		if p.DutySteer == nil || !p.DutySteer.AtPost || !batchRunning(snap.Actors[actorID]) || !p.Hearth.HasWalkToSupplier() {
+			t.Fatalf("precondition: want an at-post subject with a running batch and a hearth walk-to:\n%s", out)
 		}
 		if p.DutySteer.SupplyDeferredForBatch || !strings.Contains(out, dutySteerFetchMarker) {
 			t.Errorf("a cold hearth asks for wood mid-batch, so the step-out line must stay:\n%s", out)
