@@ -46,6 +46,7 @@ const StallLamp = preload("res://scripts/stall_lamp.gd")
 const ForgeFire = preload("res://scripts/forge_fire.gd")
 
 const KINDS := ["wood", "tiled", "fancy"]
+const NAMES := {"wood": "Market Stall (Grey)", "tiled": "Market Stall (Brown)", "fancy": "Market Stall (Red)"}
 ## As migration LLM-1162-twice-as-deep-stalls sets them.
 const ANCHOR := Vector2(32.0 / 80.0, 100.0 / 120.0)
 const FRAME := Vector2i(160, 240)
@@ -301,7 +302,7 @@ func _test_a_trade_has_its_own_exterior() -> void:
     var catalog: Node = root.get_node("Catalog")
     for kind in KINDS:
         var asset_id := _register(catalog, kind)
-        catalog.assets[asset_id]["name"] = "Market Stall (%s)" % kind.capitalize()
+        catalog.assets[asset_id]["name"] = NAMES[kind]
         var plain := "res://assets/structures/stall-%s.png" % kind
         var smithy := "res://assets/structures/stall-%s-smithy.png" % kind
         _check("%s: the smithy's sheet" % kind, catalog.trade_sheet(plain, "smithy"), smithy)

@@ -19,9 +19,9 @@ const DENSITY := 2
 ## One sheet per roof, each the inside of that roof's booth on the map. The
 ## counter in front is the roof's too (counter_for).
 const SHEETS := {
-    "Market Stall (Wood)": "res://assets/interiors/stall_wood.png",
-    "Market Stall (Tiled)": "res://assets/interiors/stall_tiled.png",
-    "Market Stall (Fancy)": "res://assets/interiors/stall_fancy.png",
+    "Market Stall (Grey)": "res://assets/interiors/stall_wood.png",
+    "Market Stall (Brown)": "res://assets/interiors/stall_tiled.png",
+    "Market Stall (Red)": "res://assets/interiors/stall_fancy.png",
     # The Blacksmith's own object (LLM-1264): the wood booth, turned on the map.
     "Smithy": "res://assets/interiors/stall_wood.png",
 }
