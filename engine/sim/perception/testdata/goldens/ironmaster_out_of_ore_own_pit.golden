@@ -22,9 +22,9 @@ It is about 10 in the morning.
 
 You're at your workplace.
 
-It is your working hours and you are at your post (you close at 7 in the evening), but your shelves are bare — step out to your own bushes to restock, then return to your post.
+It is your working hours and you are at your post (you close at 7 in the evening), but your shelves are bare — step out to your own land to restock, then return to your post.
 
-## Your bushes to harvest
-Your stock of these is running low. You grow them yourself — walk out to your bushes to restock. You choose how much to pick.
-- Bog ore: 0 on hand of 8 cap (room for 8 more). You own 1 bush(es) of it, 6 ripe to pick now. Use move_to with destination "bog_ore_pit" to walk out to them.
+## Your own sources to restock from
+Your stock of these is running low. They come from your own land — walk out to restock. You choose how much to take.
+- Bog ore: 0 on hand of 8 cap (room for 8 more). You own one source of it (Bog Ore Pit), 6 ready to take now. Use move_to with destination "bog_ore_pit" to walk out to it.
 Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

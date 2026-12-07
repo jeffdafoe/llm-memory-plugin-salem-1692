@@ -59,7 +59,7 @@ func init() {
 			name: "smith_out_of_water_own_spring",
 			summary: "LLM-635 sourceability, forage arm. The dry-village smith owns a stocked Spring (yield-only water " +
 				"row, 20 ripe) and remembers it as a gather:water place, with a `forage water` entry — the owned-bush " +
-				"arm of the forage cue. '## Your bushes to harvest' renders with a move_to handle to the Spring, and the " +
+				"arm of the forage cue. '## Your own sources to restock from' renders with a move_to handle to the Spring, and the " +
 				"mend steer reads 'see to that first, then mend it here' — the onward steer with its where/how beneath " +
 				"it. Paired with smith_out_of_water_forage_entry_no_source: one fixture bit (a remembered source) moves " +
 				"BOTH the forage section and the steer's branch together.",
@@ -221,7 +221,7 @@ func TestGoldensInputShortMendSteerNamesThePath(t *testing.T) {
 		if section := promptSection(out, "## Your business"); !strings.Contains(section, "none is to be had just now") {
 			t.Errorf("%s: mend steer should say the input is not to be had, got:\n%s", name, section)
 		}
-		for _, banned := range []string{"## Restocking", "## Your bushes to harvest", "## Free sources you can gather from"} {
+		for _, banned := range []string{"## Restocking", "## Your own sources to restock from", "## Free sources you can gather from"} {
 			if strings.Contains(out, banned) {
 				t.Errorf("%s: %q rendered where no path exists:\n%s", name, banned, out)
 			}

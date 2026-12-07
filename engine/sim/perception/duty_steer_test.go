@@ -660,10 +660,10 @@ func TestRenderDutySteer(t *testing.T) {
 
 	// LLM-90: an at-post grower with a bare sell-shelf gets the step-out-and-return
 	// line instead of the generic "stay and look after your work" steer, so the
-	// stabilizer agrees with the "## Your bushes to harvest" cue rather than pinning
+	// stabilizer agrees with the "## Your own sources to restock from" cue rather than pinning
 	// her against it. The close time still renders.
 	atPostForage := render(&DutySteerView{AtPost: true, ForageErrand: ForageErrandOwnBushes, ShiftEndMin: dutyMinPtr(1260)})
-	if !strings.Contains(atPostForage, "your shelves are bare") || !strings.Contains(atPostForage, "step out to your own bushes") {
+	if !strings.Contains(atPostForage, "your shelves are bare") || !strings.Contains(atPostForage, "step out to your own land to restock") {
 		t.Errorf("atPost+forage prose missing the step-out pieces, got %q", atPostForage)
 	}
 	if strings.Contains(atPostForage, "wandering off") {

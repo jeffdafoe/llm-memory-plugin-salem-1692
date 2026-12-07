@@ -2620,7 +2620,7 @@ var perceptionScenarios = []perceptionScenario{
 		summary: "The 2026-09-30 Hannah Boggs shape: a keeper with a `forage water` entry (5 of 40), tagged " +
 			"sim.AttrForageRange and owning no water source of her own, is WOKEN by a restock warrant whose Ground " +
 			"is ForageGroundWild. The wake line must point at '## Free sources you can gather from' — the section " +
-			"that renders for her, naming the commons Well — never at '## Your bushes to harvest', which does not. " +
+			"that renders for her, naming the commons Well — never at '## Your own sources to restock from', which does not. " +
 			"Before the fix no such wake existed: the forage warrant matched only remembered bushes of her own, so " +
 			"the Well cue appeared only on turns woken for something else. Warrant half: " +
 			"TestEvaluateRestock_RangedForagerWokenForCommonsWell (sim). Enforced across the matrix by " +
@@ -2648,7 +2648,7 @@ var perceptionScenarios = []perceptionScenario{
 		name: "miller_stepping_out_to_his_own_bush",
 		summary: "LLM-622 control for miller_with_hired_hauler_keeps_water_cue: the SAME miller, same hour, same " +
 			"hire, same empty water — but he owns a spring of his own for it. The owned branch of the forage cue " +
-			"takes over ('## Your bushes to harvest' in place of the free-sources section, since the wild scan " +
+			"takes over ('## Your own sources to restock from' in place of the free-sources section, since the wild scan " +
 			"runs only where the grower owns no bush), and the at-post step-out line may then say 'your own " +
 			"bushes' truthfully. The pair is what makes the fix discriminating: one bit of fixture — who owns " +
 			"the water — has to move BOTH the forage section and the stabilizer's ownership claim together, so " +
@@ -9445,6 +9445,7 @@ func TestVendorOperatingCueOnlyDuringOperatingHours(t *testing.T) {
 		"ironmaster_out_of_firewood":              true,
 		"ironmaster_batch_in_flight":              true,
 		"ironmaster_batch_in_flight_low_firewood": true,
+		"ironmaster_woken_mid_batch_for_ore":      true,
 	}
 	for _, sc := range perceptionScenarios {
 		sc := sc
@@ -9587,6 +9588,7 @@ func TestVendorConcessionLineOnlyWhenTradeSlow(t *testing.T) {
 		"ironmaster_out_of_firewood":              true,
 		"ironmaster_batch_in_flight":              true,
 		"ironmaster_batch_in_flight_low_firewood": true,
+		"ironmaster_woken_mid_batch_for_ore":      true,
 	}
 	for _, sc := range perceptionScenarios {
 		sc := sc
@@ -10567,7 +10569,7 @@ func TestGoldensForageWarrantPointsAtRenderedSection(t *testing.T) {
 				if !ok || r.Source != sim.RestockSourceForage {
 					continue
 				}
-				section := "Your bushes to harvest"
+				section := "Your own sources to restock from"
 				if r.Ground == sim.ForageGroundWild {
 					section = "Free sources you can gather from"
 				}
@@ -10601,8 +10603,8 @@ func TestGoldensForageWarrantPointsAtRenderedSection(t *testing.T) {
 // anyone remembering to add it.
 func TestGoldensStepOutClaimsOnlyOwnedBushes(t *testing.T) {
 	const (
-		ownedClaim   = "step out to your own bushes"
-		ownedSection = "## Your bushes to harvest"
+		ownedClaim   = "step out to your own land"
+		ownedSection = "## Your own sources to restock from"
 	)
 	for _, sc := range perceptionScenarios {
 		sc := sc

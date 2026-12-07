@@ -61,6 +61,15 @@ func init() {
 				"3 bars at the Bloomery. Josiah's restocking directory names the Bloomery as where to get iron.",
 			build: distributorRestocksIronFromTheBloomery,
 		},
+		perceptionScenario{
+			name: "ironmaster_woken_mid_batch_for_ore",
+			summary: "LLM-1261 slice 4, the live 2026-12-07 14:15 ET prompt. A batch is half done, he has no ore and " +
+				"3 firewood, and the forage restock warrant wakes him for bog ore. The wake line names the item by its " +
+				"catalog plural ('bog ore', where live read the key 'bog_ore') and points at '## Your own sources to " +
+				"restock from', which names the pit ('You own one source of it (Bog Ore Pit)', where live read '1 " +
+				"bush(es) … ripe to pick'). Records that the at-post line still sends him out mid-batch.",
+			build: ironmasterWokenMidBatchForOre,
+		},
 	)
 }
 
@@ -137,7 +146,7 @@ func bloomerySnapshot(malcolm *sim.ActorSnapshot) *sim.Snapshot {
 		VillageObjects:   vobjs,
 		ItemKinds: map[sim.ItemKind]*sim.ItemKindDef{
 			"iron":     {Name: "iron", DisplayLabel: "Bar iron", DisplayLabelSingular: "bar of iron", DisplayLabelPlural: "bars of iron", Category: sim.ItemCategory("material")},
-			"bog_ore":  {Name: "bog_ore", DisplayLabel: "Bog ore", DisplayLabelSingular: "lump of bog ore", DisplayLabelPlural: "lumps of bog ore", Category: sim.ItemCategory("material")},
+			"bog_ore":  {Name: "bog_ore", DisplayLabel: "Bog ore", DisplayLabelSingular: "lump of bog ore", DisplayLabelPlural: "bog ore", Category: sim.ItemCategory("material")},
 			"firewood": {Name: "firewood", DisplayLabel: "Firewood", DisplayLabelSingular: "bundle of firewood", DisplayLabelPlural: "bundles of firewood", Category: sim.ItemCategory("material")},
 		},
 		Recipes: map[sim.ItemKind]*sim.ItemRecipe{
@@ -192,6 +201,47 @@ func distributorRestocksIronFromTheBloomery() (*sim.Snapshot, sim.ActorID, []sim
 	return snap, bloomeryJosiahID, nil
 }
 
+// ironmasterWokenMidBatchForOre is the live wake: half a batch left, no ore,
+// and the forage restock warrant for bog ore from his own pit.
+func ironmasterWokenMidBatchForOre() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	malcolm := ironmaster(map[sim.ItemKind]int{"firewood": 3})
+	malcolm.ProductionItem = "iron"
+	malcolm.ProductionBatchQty = 1
+	malcolm.ProductionRemainingSeconds = 1740
+	warrants := []sim.WarrantMeta{{
+		TriggerActorID: ironmasterID,
+		Reason:         sim.RestockWarrantReason{Item: "bog_ore", Source: sim.RestockSourceForage, Ground: sim.ForageGroundOwn},
+	}}
+	return bloomerySnapshot(malcolm), ironmasterID, warrants
+}
+
+// TestGoldensBloomeryForageCueFitsAPit pins what the live 2026-12-07 prompt got
+// wrong (slice 4): the wake names bog ore by its catalog plural, the owned-source
+// cue names the pit, and no bush wording survives anywhere in the prompt — it
+// leaked from three places at once (the wake line, the section, the at-post
+// step-out line). The distant cue also never names the gather tool (LLM-59/79).
+func TestGoldensBloomeryForageCueFitsAPit(t *testing.T) {
+	out := renderScenario(perceptionScenario{name: "ironmaster_woken_mid_batch_for_ore", build: ironmasterWokenMidBatchForOre})
+	for _, want := range []string{
+		"Your stock of bog ore is running low — see Your own sources to restock from.",
+		"## Your own sources to restock from",
+		"You own one source of it (Bog Ore Pit), 6 ready to take now.",
+		`Use move_to with destination "bog_ore_pit" to walk out to it.`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	for _, banned := range []string{"bog_ore is", "bush", "ripe", "pick", "You grow them"} {
+		if strings.Contains(out, banned) {
+			t.Errorf("bush wording %q survives in the ironmaster's prompt:\n%s", banned, out)
+		}
+	}
+	if section := promptSection(out, "## "+ownForageSection); strings.Contains(section, "gather") {
+		t.Errorf("the distant owned-source cue names the gather tool (LLM-59/79):\n%s", section)
+	}
+}
+
 // TestGoldensBloomeryLoopCues pins what each Bloomery scenario must and must
 // not say, so the loop cannot quietly lose a step: ore from his own pit,
 // firewood from the store, the make offered only with the makings, the batch
@@ -210,7 +260,7 @@ func TestGoldensBloomeryLoopCues(t *testing.T) {
 	}
 
 	noOre := render("ironmaster_out_of_ore_own_pit", ironmasterOutOfOreOwnPit)
-	if pit := promptSection(noOre, "## Your bushes to harvest"); !strings.Contains(pit, "Bog ore") ||
+	if pit := promptSection(noOre, "## "+ownForageSection); !strings.Contains(pit, "Bog ore") ||
 		!strings.Contains(pit, `destination "bog_ore_pit"`) {
 		t.Errorf("out of ore: no walk to his own pit for bog ore:\n%s", noOre)
 	}

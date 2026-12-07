@@ -158,6 +158,13 @@ type ForageItemView struct {
 	RipeUnits  int
 	MoveHandle sim.VillageObjectID
 
+	// SourceLabel is the display name of the grower's only source for this item
+	// (LLM-1261), "" when he owns more than one. One source is named, several are
+	// counted (ownSourcesClause). Naming it keeps the line true for a pit or a well
+	// as well as a bush, the same source-agnostic posture as the wild cue
+	// (LLM-254). Attributable() guarantees the name is non-empty.
+	SourceLabel string
+
 	// AtRipeBush reports that every ripe bush for this item was dropped from the
 	// handle because the grower is already standing at it (LLM-617). Splits the
 	// empty MoveHandle so render can say "you are standing at one" instead of the
@@ -251,6 +258,7 @@ func buildForage(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSn
 		var moveHandle sim.VillageObjectID
 		bestStock := -1
 		atRipeBush := false
+		sourceLabel := ""
 		for ref, kp := range actorSnap.KnownPlaces {
 			// Object-kind only: the VillageObjectID cast is sound only for an object
 			// ref — a structure ref shares its id with its placement object, so an
@@ -271,6 +279,7 @@ func buildForage(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSn
 			}
 			bushCount++
 			ripeUnits += stock
+			sourceLabel = obj.DisplayName
 			if stock <= 0 {
 				continue
 			}
@@ -318,6 +327,8 @@ func buildForage(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSn
 			BushCount:  bushCount,
 			RipeUnits:  ripeUnits,
 			MoveHandle: moveHandle,
+			// Named only when it is his one source; several are counted instead.
+			SourceLabel: singleSourceLabel(bushCount, sourceLabel),
 			// Only meaningful once no handle survived: with a farther ripe bush to
 			// walk to, the steer is what the grower needs, not a note about where
 			// they stand.
@@ -345,6 +356,15 @@ func buildForage(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSn
 	})
 	sort.Slice(herd, func(i, j int) bool { return herd[i].ItemLabel < herd[j].ItemLabel })
 	return &ForageView{Items: items, WildSources: wild, Herd: herd}
+}
+
+// singleSourceLabel is the name to give a grower's sources for one item: the
+// source's own name when he owns exactly one, "" otherwise (render counts them).
+func singleSourceLabel(count int, name string) string {
+	if count == 1 {
+		return name
+	}
+	return ""
 }
 
 // itemHasActionableForagePath reports whether the forage cue would name a RIPE
@@ -433,27 +453,34 @@ func nearestWildForageSource(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, i
 	}, true
 }
 
-// renderForage writes the "## Your bushes to harvest" section. Mirrors
+// renderForage writes the "## Your own sources to restock from" section. Mirrors
 // renderRestocking's shape: a one-line header, then one line per low item with
-// the on-hand/cap, the bush + ripe count, and the move_to handle to the ripest
-// bush.
+// the on-hand/cap, the source count (or its name) + ready count, and the move_to
+// handle to the fullest source.
+//
+// Source-agnostic copy (LLM-1261): until the Bloomery's bog ore pit this cue only
+// ever named a grower's berry bushes, and it told an ironmaster to "walk out to
+// your bushes" for ore "ripe to pick". The wording now fits a bush, a pit or a
+// well alike — the same move the wild cue made for the Well (LLM-254). It still
+// never says "gather": that is the tool's name, and the LLM-59/79 posture keeps
+// it out of this distant cue (the at-source cue advertises it on arrival).
 func renderForage(b *strings.Builder, v *ForageView) {
 	if v == nil || (len(v.Items) == 0 && len(v.WildSources) == 0 && len(v.Herd) == 0) {
 		return
 	}
 	if len(v.Items) > 0 {
-		b.WriteString("## Your bushes to harvest\n")
-		// LLM-643: the "walk out to your bushes" instruction renders only when at
-		// least one listed item has a ripe bush to WALK to. With nothing ripe
-		// anywhere the old unconditional header ordered a walk the item lines below
-		// immediately contradicted ("none ripe yet"), and the walk instruction fed
-		// the farm↔house lap the anchors line invited (this is a want, not an
-		// errand — LLM-620). With ripe stock only underfoot (AtRipeBush), a walk
-		// order is the LLM-617 no-op-move bait — the neutral header lets the item
-		// line ("you are standing among them") and the at-bush cue carry it.
-		// Per item, MoveHandle/AtRipeBush ⟺ ripeUnits > 0: buildForage gives every
-		// ripe bush one of the two, with no asset precondition (ActorAtObjectPin
-		// fails closed to false, leaving the handle).
+		b.WriteString("## " + ownForageSection + "\n")
+		// LLM-643: the "walk out" instruction renders only when at least one listed
+		// item has a ready source to WALK to. With nothing ready anywhere the old
+		// unconditional header ordered a walk the item lines below immediately
+		// contradicted ("none ready yet"), and the walk instruction fed the
+		// farm↔house lap the anchors line invited (this is a want, not an errand —
+		// LLM-620). With ready stock only underfoot (AtRipeBush), a walk order is
+		// the LLM-617 no-op-move bait — the neutral header lets the item line ("you
+		// are standing at it") and the at-source cue carry it. Per item,
+		// MoveHandle/AtRipeBush ⟺ ripeUnits > 0: buildForage gives every ready
+		// source one of the two, with no asset precondition (ActorAtObjectPin fails
+		// closed to false, leaving the handle).
 		hasMoveTarget, ripeUnderfoot := false, false
 		for _, it := range v.Items {
 			hasMoveTarget = hasMoveTarget || it.MoveHandle != ""
@@ -461,37 +488,42 @@ func renderForage(b *strings.Builder, v *ForageView) {
 		}
 		switch {
 		case hasMoveTarget:
-			b.WriteString("Your stock of these is running low. You grow them yourself — walk out to your bushes to restock. You choose how much to pick.\n")
+			b.WriteString("Your stock of these is running low. They come from your own land — walk out to restock. You choose how much to take.\n")
 		case ripeUnderfoot:
-			b.WriteString("Your stock of these is running low. You grow them yourself. You choose how much to pick.\n")
+			b.WriteString("Your stock of these is running low. They come from your own land. You choose how much to take.\n")
 		default:
-			b.WriteString("Your stock of these is running low. You grow them yourself, but nothing is ripe to pick just now.\n")
+			b.WriteString("Your stock of these is running low. They come from your own land, but none is ready to take just now.\n")
 		}
 		for _, it := range v.Items {
 			headroom := it.Cap - it.CurrentQty
 			if headroom < 0 {
 				headroom = 0
 			}
-			fmt.Fprintf(b, "- %s: %d on hand of %d cap (room for %d more). You own %d bush(es) of it",
-				sanitizeInline(it.ItemLabel), it.CurrentQty, it.Cap, headroom, it.BushCount)
+			fmt.Fprintf(b, "- %s: %d on hand of %d cap (room for %d more). %s",
+				sanitizeInline(it.ItemLabel), it.CurrentQty, it.Cap, headroom, ownSourcesClause(it))
+			// "it" for one source, "them" for several.
+			pronoun, comesBack, where := "them", "they come back", "among them"
+			if it.BushCount == 1 {
+				pronoun, comesBack, where = "it", "it comes back", "at it"
+			}
 			switch {
 			case it.MoveHandle != "":
 				// Steer move_to ONLY — no `gather` mention (LLM-79 / LLM-59 fix). The
-				// at-bush proximity cue (findGatherableCue) advertises and steers gather
-				// once the grower arrives; naming it here, where gather isn't callable
-				// yet, drove the weak model to fixate on gather and skip the walk (the
-				// LLM-59 reject-retry loop).
-				fmt.Fprintf(b, ", %d ripe to pick now. Use move_to with destination \"%s\" to walk out to them.\n",
-					it.RipeUnits, it.MoveHandle)
+				// at-source proximity cue (findGatherableCue) advertises and steers
+				// gather once the grower arrives; naming it here, where gather isn't
+				// callable yet, drove the weak model to fixate on gather and skip the
+				// walk (the LLM-59 reject-retry loop).
+				fmt.Fprintf(b, ", %d ready to take now. Use move_to with destination \"%s\" to walk out to %s.\n",
+					it.RipeUnits, it.MoveHandle, pronoun)
 			case it.AtRipeBush:
-				// Ripe stock, but the grower stands at every ripe bush — there is no
+				// Ready stock, but the grower stands at every ready source — there is no
 				// walk left to steer (LLM-617). State where they are and name NO tool:
-				// same LLM-59/79 posture as the branch above, and the at-bush cue owns
+				// same LLM-59/79 posture as the branch above, and the at-source cue owns
 				// the gather verb. Emitting the move_to handle here is precisely the
-				// wedge; emitting "none ripe yet" would contradict the count.
-				fmt.Fprintf(b, ", %d ripe to pick now — and you are standing among them.\n", it.RipeUnits)
+				// wedge; emitting "none ready yet" would contradict the count.
+				fmt.Fprintf(b, ", %d ready to take now — and you are standing %s.\n", it.RipeUnits, where)
 			default:
-				b.WriteString(", none ripe yet — they will regrow, so check back later.\n")
+				fmt.Fprintf(b, ", none ready yet — %s in time, so check back later.\n", comesBack)
 			}
 		}
 	}
@@ -499,11 +531,31 @@ func renderForage(b *strings.Builder, v *ForageView) {
 	renderHerd(b, v.Herd)
 }
 
+// ownForageSection is the owned forage cue's header, without the "## ". The
+// restock wake line points at it by name (restockWarrantSection), so one constant
+// keeps the pointer and the header from drifting apart.
+const ownForageSection = "Your own sources to restock from"
+
+// ownSourcesClause names what the grower owns for one item: the source itself
+// when there is one ("You own one source of it (Bog Ore Pit)"), a count when
+// there are several ("You own 3 sources of it"). The name is parenthesised rather
+// than "You own the <name>": live sources are often named for their crop ("Wheat",
+// "Carrots"), and "the Wheat" reads wrong. Sanitized: object names are editor text.
+func ownSourcesClause(it ForageItemView) string {
+	if it.SourceLabel != "" {
+		return "You own one source of it (" + sanitizeInline(it.SourceLabel) + ")"
+	}
+	if it.BushCount == 1 {
+		return "You own one source of it"
+	}
+	return fmt.Sprintf("You own %d sources of it", it.BushCount)
+}
+
 // renderWildForage writes the "## Free sources you can gather from" section — the
 // LLM-253 ranged cue. Source-agnostic copy (LLM-254): the source's own name carries
 // the noun ("The Well is…", "The Sage Bush is…"), so the section reads right for a
 // stone well as well as a countryside bush — no "grows wild / ripe to pick" flavor.
-// A distinct header from "## Your bushes to harvest" so it never claims the actor
+// A distinct header from "## Your own sources to restock from" so it never claims the actor
 // owns these; move_to ONLY, no `gather` mention (same LLM-59/79 posture as the owned
 // cue — gather isn't callable until the forager arrives).
 func renderWildForage(b *strings.Builder, sources []WildForageItemView) {
