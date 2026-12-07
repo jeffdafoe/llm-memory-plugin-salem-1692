@@ -24,21 +24,43 @@ const HEARTH_FLUES := {
 const BLOOMERY := "235f7d16-af53-474f-a8ce-d5fd868caf2d"
 const BLOOMERY_STACK := Vector2(-11, -124)
 const BLOOMERY_MOUTH := Vector2(-27, -6)
-## The haze: big faint puffs that barely rise and hang long. It changes with
-## its own slow breeze: in a calm it pools at the furnace mouth, under the
+## The stack (stack()): a furnace kept hot all day under the bellows smokes far
+## more than a chimney does, a filthy pall. The smoke climbs fast, levels
+## off under a ceiling (STACK_CEILING, each puff its own height about it) and
+## spreads out every way (STACK_SPLAY) into a great dirty cloud that hangs a
+## minute over that end of the village and rides the village's wind. Its puffs
+## swell huge and each is its own size and shade (STACK_VARY) so the pall
+## billows in clumps. A chimney's: LIFE, EVERY, RISE, LARGEST, SOOT.
+const STACK_LIFE := 60.0
+const STACK_EVERY := 0.25
+const STACK_RISE := 28.0
+const STACK_CEILING := 260.0
+const STACK_SPLAY := 12.0
+const STACK_LARGEST := 150
+const STACK_SPREAD := Vector2(5, 0)
+const STACK_WOBBLE := 24.0
+const STACK_VARY := 0.35
+const STACK_SOOT := Color(0.13, 0.11, 0.08, 0.55)
+const STACK_THIN := Color(0.4, 0.36, 0.27, 0.0)
+## The haze: a heavy dirty smoke that rolls out from under the shed, barely
+## rises, spreads out over the ground every way (HAZE_SPLAY) and hangs long,
+## each puff its own size and shade (HAZE_VARY). It changes with its own slow
+## breeze: in a calm it pools at the furnace mouth, under the
 ## eaves; as the breeze rises it spreads over the whole shed, fainter, and
 ## drifts further. The breeze is the village's (village_breeze), so the haze
 ## turns as a gust reaches the Bloomery. A puff keeps the shape it left with,
 ## so a turn reads as a drift, not a jump.
-const HAZE_LIFE := 11.0
-const HAZE_EVERY := 0.22
-const HAZE_SMALLEST := 12
+const HAZE_LIFE := 30.0
+const HAZE_EVERY := 0.1
+const HAZE_SMALLEST := 14
+const HAZE_SPLAY := 8.0
+const HAZE_VARY := 0.3
 ## Calm, then breezy: where the puffs start (from the anchor), how far from
 ## there, their colour new, how fast they rise, how big they grow, and how
 ## much of the wind takes them.
-const HAZE_CALM := {"at": BLOOMERY_MOUTH, "spread": Vector2(56, 14), "soot": Color(0.6, 0.58, 0.55, 0.3), "rise": 3.5, "largest": 28, "drift": 0.3}
-const HAZE_BREEZY := {"at": Vector2(-6, -30), "spread": Vector2(84, 34), "soot": Color(0.62, 0.6, 0.57, 0.26), "rise": 6.0, "largest": 34, "drift": 1.0}
-const HAZE_THIN := Color(0.78, 0.77, 0.75, 0.0)
+const HAZE_CALM := {"at": BLOOMERY_MOUTH, "spread": Vector2(64, 16), "soot": Color(0.3, 0.27, 0.22, 0.3), "rise": 2.5, "largest": 70, "drift": 0.3}
+const HAZE_BREEZY := {"at": Vector2(-6, -30), "spread": Vector2(90, 36), "soot": Color(0.34, 0.31, 0.26, 0.26), "rise": 4.0, "largest": 80, "drift": 1.0}
+const HAZE_THIN := Color(0.55, 0.52, 0.44, 0.0)
 ## Wood smoke off a hearth: paler and thinner than the forge's coal smoke.
 const WOOD_SMOKE := Color(0.52, 0.5, 0.48, 0.6)
 const WOOD_THIN := Color(0.78, 0.77, 0.75, 0.0)
@@ -90,6 +112,19 @@ var smallest := SMALLEST
 var largest := LARGEST
 var spread := Vector2.ZERO
 var drift := 1.0
+## How far a puff sways side to side by the end of its life (px), and how much
+## puffs differ one from another: each is 1 +- vary its size, and a shade
+## lighter or darker by a quarter of that (0: all alike, as a chimney's).
+var wobble := 4.0
+var vary := 0.0
+## A ceiling the smoke levels off under, px above the flue (0: none, it keeps
+## rising as a chimney's), and how fast each puff spreads out sideways once it
+## is up, px/s either way at most (each its own, from 0).
+var ceiling := 0.0
+var splay := 0.0
+## Whether big puffs are drawn from a few shapes (radius_step): the Bloomery's
+## huge puffs are; a chimney's draw every radius as before.
+var stepped := false
 ## Whether this node is the Bloomery's haze (haze()), and the breeze held for
 ## the render check (set_breeze; below 0: the village's).
 var _haze := false
@@ -107,6 +142,23 @@ static func forge_flue(sheet: String) -> Vector2:
     return SMITHY_FLUE if sheet == SMITHY else FLUE
 
 
+## Make this node the Bloomery's stack (see STACK_LIFE).
+func stack() -> void:
+    flue = BLOOMERY_STACK
+    life = STACK_LIFE
+    every = STACK_EVERY
+    rise = STACK_RISE
+    largest = STACK_LARGEST
+    spread = STACK_SPREAD
+    soot = STACK_SOOT
+    thin = STACK_THIN
+    wobble = STACK_WOBBLE
+    vary = STACK_VARY
+    ceiling = STACK_CEILING
+    splay = STACK_SPLAY
+    stepped = true
+
+
 ## Make this node the Bloomery's haze about the shed (see HAZE_CALM).
 func haze() -> void:
     _haze = true
@@ -115,6 +167,9 @@ func haze() -> void:
     life = HAZE_LIFE
     every = HAZE_EVERY
     smallest = HAZE_SMALLEST
+    splay = HAZE_SPLAY
+    vary = HAZE_VARY
+    stepped = true
 
 
 ## Hold this node's breeze at b (0 calm, 1 breezy): for the render check.
@@ -167,6 +222,13 @@ func _process(delta: float) -> void:
     if lit and _next <= 0.0:
         _next = every * randf_range(0.6, 1.5)
         var puff := {"age": 0.0, "x": 0.0, "sway": randf() * TAU, "shape": randi() % 2}
+        if vary > 0.0:
+            puff["scale"] = randf_range(1.0 - vary, 1.0 + vary)
+            puff["tone"] = randf_range(-vary, vary) * 0.25
+        if ceiling > 0.0:
+            puff["ceiling"] = ceiling * randf_range(0.6, 1.3)
+        if splay > 0.0:
+            puff["splay"] = randf_range(-splay, splay)
         if _haze:
             # The haze's puff takes its shape from the breeze as it leaves.
             var k := smoothstep(0.0, 1.0, breeze_here())
@@ -186,6 +248,7 @@ func _process(delta: float) -> void:
     for puff in _puffs:
         puff["age"] += delta
         puff["x"] += puff.get("drift", drift) * wind * minf(1.0, puff["age"] / 1.5) * delta
+        puff["x"] += puff.get("splay", 0.0) * minf(1.0, puff["age"] / 8.0) * delta
     _puffs = _puffs.filter(func(p): return p["age"] < life)
     if not lit and _puffs.is_empty():
         set_process(false)
@@ -202,14 +265,51 @@ func _draw() -> void:
     for puff in _puffs:         # the oldest, highest and largest, first
         var t: float = puff["age"] / life
         var age: float = puff["age"]
-        var at := Vector2(puff["x"] + sin(puff["sway"] + age * 1.3) * 4.0 * t, -puff.get("rise", rise) * age * (1.0 - 0.25 * t))
+        var at := Vector2(puff["x"] + sin(puff["sway"] + age * 1.3) * wobble * t, -_height(puff))
         at += puff.get("start", Vector2.ZERO)
-        var r := int(round(lerpf(smallest, puff.get("largest", largest), sqrt(t))))
-        var new_colour: Color = puff.get("soot", soot)
+        var r := _radius(puff)
+        var tone: float = puff.get("tone", 0.0)
+        var new_colour: Color = puff.get("soot", soot) + Color(tone, tone, tone, 0.0)
         var color := new_colour.lerp(thin, t)
         color.a = new_colour.a * minf(1.0, age / 0.3) * pow(1.0 - t, 1.2)
-        draw_texture(_puff(r, puff["shape"]), (flue + at).round() - Vector2(r + 1, r + 1), color)
+        var corner := (flue + at).round() - Vector2(r + 1, r + 1)
+        if r <= SHAPE_MOST:
+            draw_texture(_puff(r, puff["shape"]), corner, color)
+        else:
+            # Bigger than any shape made: the largest, stretched.
+            draw_texture_rect(_puff(SHAPE_MOST, puff["shape"]), Rect2(corner, Vector2(2 * r + 3, 2 * r + 3)), false, color)
 
+
+## How high a puff is above where it started, px: it climbs at its rise,
+## slowing as it nears its ceiling, or with no ceiling keeps rising, a little
+## slower as it ages.
+func _height(puff: Dictionary) -> float:
+    var age: float = puff["age"]
+    var climb: float = puff.get("rise", rise)
+    if puff.has("ceiling"):
+        var top: float = puff["ceiling"]
+        return top * (1.0 - exp(-climb * age / top))
+    return climb * age * (1.0 - 0.25 * age / life)
+
+
+## A puff's radius as drawn now (px): it swells from smallest to its largest
+## over its life, by its own scale; stepped (radius_step) on the Bloomery.
+func _radius(puff: Dictionary) -> int:
+    var t: float = puff["age"] / life
+    var r := int(round(lerpf(smallest, puff.get("largest", largest), sqrt(t)) * puff.get("scale", 1.0)))
+    return radius_step(r) if stepped else r
+
+
+## A stepped puff's radius: above 24 px, in steps of 4, so few shapes are made
+## (each is built pixel by pixel, once, while the smoke plays).
+static func radius_step(r: int) -> int:
+    return r - r % 4 if r > 24 else r
+
+
+## The largest puff shape made (px); a bigger puff stretches it. Building one
+## costs (2r+3)^2 set_pixel calls on the main thread, so the Bloomery's 200 px
+## puffs are never built whole.
+const SHAPE_MOST := 40
 
 ## A lumpy round puff of radius r, lighter up and to the left, as the village is lit.
 static func _puff(r: int, shape: int) -> Texture2D:
