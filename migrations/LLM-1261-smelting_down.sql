@@ -15,14 +15,15 @@
 --     is inert without the recipe.
 --
 -- Left as they are, on purpose:
---   * Malcolm's activation (his agent link, role, coins and whatever he holds):
---     the up grants it once and this does not take it back. Unlink him through
---     the umbilical (admin/npc/set-agent) if he should go quiet;
+--   * Malcolm's agent link, role, coins and whatever he holds. His role marks
+--     that he has had his starting purse and kit, so a later up never grants
+--     them again. Unlink him through the umbilical (admin/npc/set-agent) if he
+--     should go quiet; a later up links him again;
 --   * the placements and Malcolm himself, made live;
 --   * the factor iron setting. The up cuts it from 10 to 4, but a 4 found here
 --     cannot be told from an operator's own 4 set before or after, so the down
 --     does not guess: put it back through the umbilical (settings/set) if
---     wanted.
+--     wanted. A later up cuts a restored 10 to 4 again.
 --
 -- Like the up, this must run with the engine stopped.
 

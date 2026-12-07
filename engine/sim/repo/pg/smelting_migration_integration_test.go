@@ -23,8 +23,8 @@ import (
 //     held (by anyone), traded, or yielded by another source, bog_ore stays
 //     with every holding; with nothing left naming it, it goes; only the
 //     pinned pit's stock rows go;
-//   - the down twice, then the up again, restore the trade with no second
-//     activation.
+//   - the down twice, an operator's unlink, then the up again, restore the
+//     trade and the link with no second purse or kit.
 func TestSmeltingMigration_Integration(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
@@ -234,12 +234,19 @@ func TestSmeltingMigration_Integration(t *testing.T) {
 	run("slice 2 up", read("LLM-1261-bloomery-art_up.sql"))
 	run("replace the pit", `INSERT INTO village_object (id, x, y, asset_id, current_state) VALUES ('`+pit+`', 3455, 300, '`+pitAsset+`', 'dug')`)
 
-	// The up again: the trade comes back; Malcolm, already activated, gets no
-	// second purse or kit.
+	// An operator unlinks him (as the down's comment allows) and restores the
+	// factor to 10. The up again: the trade comes back and he is linked again,
+	// with no second purse or kit (his role marks that he had them), and the
+	// restored 10 is cut to 4 again, as both migrations' comments say.
+	run("unlink and restore the factor", `UPDATE actor SET llm_memory_agent = NULL WHERE id = '`+malcolm+`';
+		UPDATE setting SET value = '10' WHERE key = 'visitor_factor_iron_units'`)
 	run("up after down", up)
 	checkTrade("up after down")
 	if got := one(malcolmRow); got != "zbbs-malcolm-reid ironmaster 33" {
-		t.Errorf("up after down: Malcolm = %q, want no second activation", got)
+		t.Errorf("up after down: Malcolm = %q, want linked again with no second purse", got)
+	}
+	if got := one(factor); got != "4" {
+		t.Errorf("up after down: factor iron = %q, want a restored 10 cut to 4", got)
 	}
 	if got := one(holdings(malcolm)); got != "firewood=1" {
 		t.Errorf("up after down: holdings = %q, want no second kit", got)

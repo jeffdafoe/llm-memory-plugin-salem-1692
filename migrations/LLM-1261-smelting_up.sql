@@ -32,17 +32,21 @@
 --      pit's own row (object_refresh), which placement through the engine
 --      copies from the default but which this pit, placed before the default
 --      existed, does not have.
---   4. Malcolm's activation, ONCE: his own stateful agent zbbs-malcolm-reid
---      (which must exist in llm-memory before this deploys), role ironmaster,
---      20 coins added to his purse, and a starting kit of 4 bog ore and 2
---      firewood. Keyed on his agent link still being empty, so a re-apply never
---      resets what he has earned or spent, nor issues the kit again.
+--   4. Malcolm's own stateful agent, zbbs-malcolm-reid (which must exist in
+--      llm-memory before this deploys), linked on every up. And ONCE: the role
+--      ironmaster, 20 coins added to his purse and a starting kit of 4 bog ore
+--      and 2 firewood. The role is the mark that he has had them: it is written
+--      in the same statement as the purse and kit, and nothing clears it (not
+--      the down, not an unlink), so a re-apply never resets what he has earned
+--      or spent, nor issues the kit again.
 --   5. His trade, which a re-apply puts right if it was hand-edited: a business
 --      owner's manner ("reserved", the smiths' flavour), and his trade list: he
 --      makes iron (up to 10 bars), digs bog ore (keeps up to 8), and buys
 --      firewood (keeps up to 4).
 --   6. Factor iron per visit 10 -> 4 (visitor_factor_iron_units), so the
---      Bloomery carries most of the demand and factors are the backstop.
+--      Bloomery carries most of the demand and factors are the backstop. Every
+--      up cuts a 10 to 4, a 10 an operator restored after a down included; any
+--      other value is the operator's and is left alone.
 --
 -- WHY THE FACTOR CUT SHIPS WITH THE BLOOMERY: Josiah holds no iron, so nothing
 -- on a shelf covers the gap. The cut is safe because Malcolm's starting kit is
@@ -122,17 +126,13 @@ WHERE EXISTS (SELECT 1 FROM village_object WHERE id = '46877000-5e16-4360-9a3f-e
      WHERE object_id = '46877000-5e16-4360-9a3f-e579b4d070a0'
        AND attribute IS NULL AND gather_item = 'bog_ore');
 
--- 4. Malcolm's activation, once. The agent link makes him a stateful NPC at
---    the next load (ClassifyActorKind); deploy.sh restarts the engine after
---    migrating. The kit is granted only by the same statement that activates
---    him, so it comes exactly once.
+-- 4. Malcolm's purse and kit, once, marked by his role (see the header).
 WITH activated AS (
     UPDATE actor
-       SET llm_memory_agent = 'zbbs-malcolm-reid',
-           role             = 'ironmaster',
-           coins            = coins + 20
+       SET role  = 'ironmaster',
+           coins = coins + 20
      WHERE id = '5d6d1163-ffc7-46e2-9e1d-4a65ff0c432f'
-       AND llm_memory_agent IS NULL
+       AND role IS DISTINCT FROM 'ironmaster'
     RETURNING id
 )
 INSERT INTO actor_inventory (actor_id, item_kind, quantity)
@@ -140,6 +140,13 @@ SELECT activated.id, kit.item_kind, kit.quantity
   FROM activated, (VALUES ('bog_ore', 4), ('firewood', 2)) AS kit(item_kind, quantity)
 ON CONFLICT (actor_id, item_kind) DO UPDATE
    SET quantity = actor_inventory.quantity + EXCLUDED.quantity;
+
+--    His agent link, on every up. It makes him a stateful NPC at the next load
+--    (ClassifyActorKind); deploy.sh restarts the engine after migrating.
+UPDATE actor
+   SET llm_memory_agent = 'zbbs-malcolm-reid'
+ WHERE id = '5d6d1163-ffc7-46e2-9e1d-4a65ff0c432f'
+   AND llm_memory_agent IS DISTINCT FROM 'zbbs-malcolm-reid';
 
 -- 5. His trade, upserted, so a re-apply restores a hand-edited list.
 INSERT INTO actor_attribute (actor_id, slug, params)
@@ -151,8 +158,8 @@ SELECT '5d6d1163-ffc7-46e2-9e1d-4a65ff0c432f', a.slug, a.params
  WHERE EXISTS (SELECT 1 FROM actor WHERE id = '5d6d1163-ffc7-46e2-9e1d-4a65ff0c432f')
 ON CONFLICT (actor_id, slug) DO UPDATE SET params = EXCLUDED.params;
 
--- 6. Factor iron per visit. Only from the value this ticket found (10), so a
---    re-apply never overwrites an operator's later value. The row is live-only
+-- 6. Factor iron per visit, from 10 only: an operator's other value is left
+--    alone (see the header). The row is live-only
 --    (set through the umbilical); a database without it keeps the code default,
 --    DefaultVisitorFactorIronUnits.
 UPDATE setting SET value = '4'
