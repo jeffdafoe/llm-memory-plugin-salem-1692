@@ -547,3 +547,32 @@ func TestSeedFactorPackStampsShipmentBaseline(t *testing.T) {
 		t.Error("target computed from the knob disagrees with the target computed from the seeded pack")
 	}
 }
+
+// TestFactorIronUnderTheBloomery — LLM-1261. With a resident ironmaster, iron
+// has a recipe with inputs (2 bog ore + 1 firewood) and factor iron is cut to
+// 4 a visit. Neither the pack nor the errand reads recipes, so a factor still
+// carries 4-6 bars and still binds his iron to the distributor, the Bloomery's
+// own wholesale buyer, beside it.
+func TestFactorIronUnderTheBloomery(t *testing.T) {
+	w := &World{
+		VillageObjects: map[VillageObjectID]*VillageObject{
+			"store":    {ID: "store", Pos: WorldPos{X: 100, Y: 100}, Tags: []string{"business", TagDistributor}},
+			"bloomery": {ID: "bloomery", Pos: WorldPos{X: 300, Y: 300}, Tags: []string{"business", TagWholesaler, "bloomery"}},
+		},
+		Structures: map[StructureID]*Structure{"store": {ID: "store"}, "bloomery": {ID: "bloomery"}},
+		Recipes: map[ItemKind]*ItemRecipe{
+			factorIronKind: {OutputItem: factorIronKind, OutputQty: 1, RateQty: 2, RatePerHours: 3,
+				Inputs: []RecipeInput{{Item: "bog_ore", Qty: 2}, {Item: "firewood", Qty: 1}}},
+		},
+	}
+	for seed := int64(1); seed <= 50; seed++ {
+		pack, _ := seedFactorPack(rand.New(rand.NewSource(seed)), 2, 4, 12, 12, 40, 80)
+		if n := pack[factorIronKind]; n < 4 || n > 6 {
+			t.Fatalf("seed %d: factor carries %d bars at the setting 4, want 4-6", seed, n)
+		}
+	}
+	errand, ok := bindSellErrand(w, rand.New(rand.NewSource(1)))
+	if !ok || errand.Good != factorIronKind || errand.Counterparty != "store" {
+		t.Errorf("bindSellErrand = (%+v, %v), want iron to the store", errand, ok)
+	}
+}

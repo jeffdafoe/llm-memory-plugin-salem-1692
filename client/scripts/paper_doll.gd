@@ -30,6 +30,7 @@ const ANCHOR := SalemRig.GROUND / SalemRig.CELL_SIZE
 ## What each trade wears over its clothes at work (engine workClothesTags), as
 ## approved in tools/char-art/target/trades.py: layer -> its ramps.
 const WORK_CLOTHES := {
+    "bloomery": {"apron_bib": {"c4": 36}, "gloves": {"c4": 36}},   # dark leather (LLM-1261, Jeff's pick)
     "smithy": {"apron_bib": {"c4": 37}, "gloves": {"c4": 37}},     # leather
     "wright": {"apron_bib": {"c4": 36}},                           # tan hide
     "tavern": {"apron": {"c4": 25}},                               # bleached linen

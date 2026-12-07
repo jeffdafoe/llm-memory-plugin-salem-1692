@@ -271,6 +271,11 @@ func equipmentGearPhrase(obj *sim.VillageObject) string {
 		return "coppers and hearth-irons"
 	case obj.HasTag("shop"), obj.HasTag(sim.TagMarketStall):
 		return "scales and fittings"
+	// The Bloomery (LLM-1261) is wholesaler-tagged like the Mill, so its own
+	// case must come first or the wright would be sent to service its
+	// "millstones".
+	case obj.HasTag("bloomery"):
+		return "bellows and furnace"
 	case obj.HasTag(sim.TagWholesaler):
 		return "millstones"
 	default:

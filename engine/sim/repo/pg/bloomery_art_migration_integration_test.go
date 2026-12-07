@@ -268,8 +268,12 @@ func TestBloomeryArtMigration_Integration(t *testing.T) {
 	exec(`DELETE FROM village_object WHERE id = '11111111-1261-4000-8000-000000000001'`)
 
 	// So does a rest default with no placement (slice 3 rolled back out of
-	// order): its ON DELETE CASCADE would take it silently.
-	exec(`INSERT INTO asset_refresh_default (asset_id, amount, gather_item, available_quantity, max_quantity) VALUES ($1, 0, 'bog_ore', 4, 4)`, pit)
+	// order): its ON DELETE CASCADE would take it silently. The replay's own
+	// slice 3 (LLM-1261-smelting) gives the pit one; add one only if a later
+	// change has taken that away.
+	exec(`INSERT INTO asset_refresh_default (asset_id, amount, gather_item, available_quantity, max_quantity)
+		SELECT $1::uuid, 0, 'bog_ore', 4, 4
+		WHERE NOT EXISTS (SELECT 1 FROM asset_refresh_default WHERE asset_id = $1::uuid AND attribute IS NULL AND gather_item = 'bog_ore')`, pit)
 	refused("down with a rest default", "a rest default (asset_refresh_default)")
 	exec(`DELETE FROM asset_refresh_default WHERE asset_id = $1`, pit)
 

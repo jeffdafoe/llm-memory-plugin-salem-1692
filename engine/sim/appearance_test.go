@@ -10,6 +10,8 @@ func appearanceSnap(minute int) *Snapshot {
 		VillageObjects: map[VillageObjectID]*VillageObject{
 			"tavern": {Tags: []string{"business", "lodging", "tavern"}},
 			"mill":   {Tags: []string{"business"}},
+			// Wholesaler-tagged like the Mill, with clothes of its own.
+			"bloomery": {Tags: []string{"business", TagWholesaler, "bloomery"}},
 		},
 		PublishedAt:                   time.Date(1692, 6, 1, 12, 0, 0, 0, time.UTC),
 		LocalMinuteOfDay:              &minute,
@@ -39,6 +41,7 @@ func TestSnapshotAppearance_WorkClothes(t *testing.T) {
 		{"closed early", 1000, func(a *ActorSnapshot) { a.ClosedUntil = &later }, ""},
 		{"hours but no post", 1000, func(a *ActorSnapshot) { a.WorkStructureID = "" }, ""},
 		{"a post with no such clothes", 1000, func(a *ActorSnapshot) { a.WorkStructureID = "mill" }, ""},
+		{"the bloomery", 1000, func(a *ActorSnapshot) { a.WorkStructureID = "bloomery" }, "bloomery"},
 		{"a player", 1000, func(a *ActorSnapshot) { a.Kind = KindPC }, ""},
 	} {
 		a := &ActorSnapshot{Kind: KindNPCStateful, WorkStructureID: "tavern", ScheduleStartMin: &start, ScheduleEndMin: &end}
