@@ -360,6 +360,31 @@ def selftest():
     if err is not None:
         fails.append("a mark inside its rect is refused: %s" % err)
     fails += _daylight_selftest()
+    fails += _wear_selftest()
+    return fails
+
+
+def _wear_selftest():
+    """check_wear's own cases (LLM-1265), since a room module's sheets
+    alone cannot show a guard gone: a whole condition removed from both the
+    builders and the entry, a declared field the room has no sheet for, and
+    worn sheets on a room that declares none are each a fault; a room
+    painted whole in every condition is not."""
+    fails = []
+    res = "res://assets/interiors/%s.png"
+    whole = {"worn": {"sheet": res % "r_worn"}, "badly_worn": {"sheet": res % "r_badly_worn"}}
+    sheets = {"r_worn": None, "r_badly_worn": None}
+    cases = (
+        ("a room painted whole", ("sheet",), None, sheets, whole, False),
+        ("a condition gone from the builders and the entry", ("sheet",), None, {"r_worn": None},
+         {"worn": whole["worn"]}, True),
+        ("a declared daylight the room does not have", ("sheet", "daylight"), None, sheets, whole, True),
+        ("worn sheets on a room that declares none", (), None, sheets, {}, True),
+    )
+    for label, wears, daylight, painted, entry, bad in cases:
+        faults = check_wear("r", "r", "r_pieces", daylight, painted, {"wear": entry}, wears)
+        if bool(faults) != bad:
+            fails.append("check_wear, %s: %s" % (label, faults or "passed"))
     return fails
 
 
@@ -1231,21 +1256,42 @@ def _wear_entry(key, body):
     return wear
 
 
-def check_wear(key, common, pieces, daylight, sheets, entry):
-    """What is wrong with a room's sheets for wear (LLM-1263): a condition
-    painted at all (any of its `<sheet>_<condition>` sheets) is painted
-    whole, the room's, pieces' and daylight's (when the room has daylight);
-    and its entry in interior_rooms.gd names exactly those, and no others."""
+# The sheets a room can wear, by their field in its interior_rooms.gd entry.
+# A room of a building that wears opts in by declaring "wears" in its ROOMS
+# spec: the fields that change when worn (all of these, or fewer when, say,
+# its pieces look the same worn, LLM-1265). A room that declares none wears
+# nothing.
+WEARS = ("sheet", "pieces_sheet", "daylight")
+CONDITIONS = ("worn", "badly_worn")
+
+
+def check_wear(key, common, pieces, daylight, sheets, entry, wears=()):
+    """What is wrong with a room's sheets for wear (LLM-1263, LLM-1265): a
+    room that declares `wears` is painted in every condition, each whole
+    (every field in `wears`, the daylight only when the room has daylight);
+    one that declares none has no worn sheets; and its entry in
+    interior_rooms.gd names exactly the painted sheets, and no others."""
     res = "res://assets/interiors/%s.png"
     faults = []
     want = {}
-    for condition in ("worn", "badly_worn"):
+    # A declared field the room has no sheet for (a room without daylight
+    # declaring "daylight", or a misspelt field) would otherwise drop out of
+    # the comparison and let the condition pass without it.
+    bases = {"sheet": common, "pieces_sheet": pieces, "daylight": daylight}
+    unknown = sorted(f for f in wears if not bases.get(f))
+    if unknown:
+        faults.append("%s: declares it wears %s, which it has no sheet for" % (key, unknown))
+    for condition in CONDITIONS:
         names = {"sheet": common, "pieces_sheet": pieces}
         if daylight:
             names["daylight"] = daylight
-        names = {field: "%s_%s" % (name, condition) for field, name in names.items()}
+        every = {field: "%s_%s" % (name, condition) for field, name in names.items()}
+        names = {field: n for field, n in every.items() if field in wears}
         painted = [n for n in names.values() if n in sheets]
-        if not painted:
+        stray = sorted(n for field, n in every.items() if field not in wears and n in sheets)
+        if stray:
+            faults.append("%s: %s painted, a sheet the room does not declare it wears" % (key, stray))
+        if not wears:
             continue
         if len(painted) < len(names):
             faults.append("%s: %s painted only as %s, not all of %s" % (key, condition, painted, sorted(names.values())))

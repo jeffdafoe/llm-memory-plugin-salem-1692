@@ -44,6 +44,7 @@ from PIL import Image
 
 import common as C
 from common import ramp
+import wear
 import inn as INN       # its check, its sheet builder: the same shapes, this room's ROOMS
 
 C.set_density(2)
@@ -214,6 +215,24 @@ def joists(room, w, rnd):
     room.rect(140, 4.0, 156, 5.0, ramp(BOARD, 0.5))
 
 
+# The ways Joseph goes (wear.paths): door to the ark, to the sack filling,
+# to the stair.
+PATHS = [[(104, 140), (84, 112), (62, 102)], [(104, 140), (110, 104)], [(104, 140), (124, 120), (142, 112)]]
+
+
+def wear_marks(room, boards):
+    """The mill's damage as it wears (LLM-1265), on the boards before the
+    girt and what hangs on the wall. Worn: a seam sprung open by the window,
+    the daylight through it. Badly worn, besides: a second seam open left of
+    the post, a quarrel of the casement stuffed with rag, a short broken-out
+    floorboard between the ark and the spout."""
+    if C.WEAR >= 1:
+        wear.board_gap(room, 96, 4, 34, BOARD, 1321)
+    if C.WEAR >= 2:
+        wear.board_gap(room, 60, 4, 34, BOARD, 1322, 0.45)
+        wear.broken_board(room, boards, 84, 90, 116, 1324, snug=True)
+
+
 def mill_room(seed=1258):
     """The stone floor, 160 x 144: the loft's joists overhead, the back wall
     (to y 56) with a high window, the peg rail; the floor below, deep in meal
@@ -221,13 +240,15 @@ def mill_room(seed=1258):
     w, h, wall = 160, 144, 56
     rnd = random.Random(seed)
     room = C.Room(w, h)
-    C.floorboards(room, 0, wall, w, h, rnd, board=7.0)
+    boards = C.floorboards(room, 0, wall, w, h, rnd, board=7.0)
+    wear.paths(room, PATHS, seed + 1265, scale=0.55)
     C.way_wear(room, C.NEAR_DOORS[MILL_KEY], h - 4, -1, seed + 1)
     C.wear(room, 72, 92, 10, 8, 60)            # where he stands at the ark
     C.wear(room, 30, 120, 8, 6, 40)            # at the stone he dresses
     meal_dust(room, 0, 80, 80, 116, 300, rnd)  # round the ark and the stage
     meal_dust(room, 90, 80, 130, 110, 120, rnd)
     board_wall(room, 0, w, 0, wall - 2, rnd)
+    wear_marks(room, boards)
     C.timber(room, 0, 36, w, 39, 0.4, rnd)
     dusty(room, 0, w, 36, rnd)
     for px in (0, 78, w - 4):
@@ -235,6 +256,8 @@ def mill_room(seed=1258):
     for x in range(4, w - 4, 7):
         room.rect(x, 37.2, x + 0.6, 37.8, ramp(C.IRON, 0.25))
     C.casement(room, 104, 12, 120, 28)
+    if C.WEAR >= 2:
+        wear.stuffed_pane(room, 107.5, 15.5, 1323)
     dusty(room, 102, 122, 29.6, rnd, 0.6)
     tools_on_wall(room, 126, 10, rnd)
     joists(room, w, rnd)
@@ -639,17 +662,28 @@ def pieces_sheet():
     return C.paint_pieces(*spec["size"], pieces, PIECE_PALETTE, outline=0.45, ring=0.26)
 
 
+# Kept as names, so split_daylight's cache sees one builder each.
+MILL_WORN = C.wearing(1, mill_room)
+MILL_BADLY_WORN = C.wearing(2, mill_room)
+
 SHEETS = {
     "mill_common": lambda: C.split_daylight(mill_room)[0],
     "mill_daylight": lambda: C.split_daylight(mill_room)[1],
     "mill_pieces": pieces_sheet,
     "mill_gear": gear_strip,
+    # Worn and badly worn (LLM-1265): the room and its light; the stage, the
+    # ark and the rest look the same worn.
+    "mill_common_worn": lambda: C.split_daylight(MILL_WORN)[0],
+    "mill_daylight_worn": lambda: C.split_daylight(MILL_WORN)[1],
+    "mill_common_badly_worn": lambda: C.split_daylight(MILL_BADLY_WORN)[0],
+    "mill_daylight_badly_worn": lambda: C.split_daylight(MILL_BADLY_WORN)[1],
 }
 
 ROOMS = {
     MILL_KEY: {
         "sheets": ("mill_common", "mill_pieces"),
         "daylight": "mill_daylight",
+        "wears": ("sheet", "daylight"),
         "size": (160, 144),
         "pieces": [
             (HURST, stage),
@@ -659,10 +693,12 @@ ROOMS = {
             ((40, 104, 32, 22, 124), spare_stone),
         ],
         "covers": {},
-        "anims": [("res://assets/interiors/mill_gear.png", GEAR_STEPS, 0.0, GEAR[0], GEAR[1], GEAR_SORT)],
+        "anims": [("res://assets/interiors/mill_gear.png", GEAR_STEPS, 0.0, GEAR[0], GEAR[1], GEAR_SORT, None)],
     },
 }
 SIZES = {"mill_common": (320, 288), "mill_pieces": (320, 288), "mill_daylight": (320, 288),
+         "mill_common_worn": (320, 288), "mill_daylight_worn": (320, 288),
+         "mill_common_badly_worn": (320, 288), "mill_daylight_badly_worn": (320, 288),
          "mill_gear": (GEAR[2] * 2 * GEAR_STEPS, GEAR[3] * 2)}
 FRAMES = {"mill_gear": (GEAR[2], GEAR[3])}
 

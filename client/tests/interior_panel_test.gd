@@ -133,6 +133,7 @@ const TESTS := [
     "_test_windows_follow_daylight",
     "_test_mill_gearing_turns_with_the_wheel",
     "_test_room_wear",
+    "_test_stall_wear",
 ]
 
 const STALL := "stall-1"
@@ -6034,10 +6035,25 @@ func _test_packed_room_sheets() -> void:
             _check("%s %s: packed" % [key, field], tex != null, true)
             if tex != null:
                 _check("%s %s: the room's size at density %d" % [key, field, d], Vector2i(tex.get_width(), tex.get_height()), size * d)
-        # The sheets for each condition of wear (LLM-1263).
+        # The sheets for each condition of wear (LLM-1263): both conditions,
+        # by name; the room's sheet always, its pieces and daylight where
+        # they wear too (LLM-1265), the same fields in each, and only sheets
+        # the room has.
+        if room.has("wear"):
+            var tiers: Array = room["wear"].keys()
+            tiers.sort()
+            _check("%s: worn and badly worn" % key, tiers, ["badly_worn", "worn"])
         for condition in room.get("wear", {}):
-            for field in ["sheet", "pieces_sheet", "daylight"]:
-                var path := str(room["wear"][condition].get(field, ""))
+            var worn: Dictionary = room["wear"][condition]
+            _check("%s %s: wears its room sheet" % [key, condition], worn.has("sheet"), true)
+            var fields: Array = worn.keys()
+            fields.sort()
+            var first: Array = room["wear"].get("worn", {}).keys()
+            first.sort()
+            _check("%s %s: the same sheets as worn" % [key, condition], fields, first)
+            for field in worn:
+                _check("%s %s %s: a sheet the room has" % [key, condition, field], room.has(field), true)
+                var path := str(worn[field])
                 packed += 1
                 var tex := load(path) as Texture2D
                 _check("%s %s %s: packed" % [key, condition, field], tex != null, true)
@@ -6210,6 +6226,103 @@ func _test_mill_gearing_turns_with_the_wheel() -> void:
 ## plan; a frame for another building leaves it alone; the world reloading
 ## catches a change it missed. A room with no worn sheets (the Inn's hall) is
 ## as painted in any condition.
+## LLM-1265: a stall's backdrop and counter in its condition of wear, chosen
+## when the window opens and swapped while it is open, its people left
+## where they stand.
+func _test_stall_wear() -> void:
+    _clear_people()
+    _panel.close()
+    _place_stall()
+    var stall: Node2D = _world.placed_objects[STALL]
+    var at := func() -> Array:
+        var scene := StallScenes.scene_for(_world, _assets(), STALL)
+        return [scene["sheet"], scene["counter"], scene["door_art"]]
+    var res := "res://assets/interiors/%s.png"
+    _check("sound: the stall as painted", at.call(), [res % "stall_tiled", res % "stall_counter_tiled", res % "stall_door_tiled"])
+    stall.set_meta("condition", "worn")
+    _check("worn: the worn backdrop and counter, the same door", at.call(),
+        [res % "stall_tiled_worn", res % "stall_counter_tiled_worn", res % "stall_door_tiled"])
+    stall.set_meta("tags", ["smithy"])
+    stall.set_meta("condition", "badly_worn")
+    _check("a badly worn smithy: its trade's sheets badly worn", at.call(),
+        [res % "stall_tiled_smithy_badly_worn", res % "stall_counter_tiled_smithy_badly_worn", res % "stall_door_tiled"])
+    stall.set_meta("condition", "ruined")
+    _check("a condition with no sheets: the stall as painted", at.call(),
+        [res % "stall_tiled_smithy", res % "stall_counter_tiled_smithy", res % "stall_door_tiled"])
+    stall.remove_meta("tags")
+    stall.remove_meta("condition")
+    # Every backdrop and counter scene_for can name is on disk.
+    var missing: Array = []
+    for sheet in StallScenes.SHEETS.values():
+        for trade in [""] + StallScenes.TRADES.keys():
+            for condition in StallScenes.WEAR:
+                var backdrop: String = sheet if trade == "" else sheet.replace(".png", "_%s.png" % trade)
+                backdrop = backdrop.replace(".png", "_%s.png" % condition)
+                for path in [backdrop, StallScenes.counter_for(backdrop)]:
+                    if not ResourceLoader.exists(path) and not missing.has(path):
+                        missing.append(path)
+    _check("every worn stall sheet is painted", missing, [])
+
+    var t_hook: Callable = _panel.texture_hook
+    var made := {}
+    _panel.texture_hook = func(path: String) -> Texture2D:
+        if not made.has(path):
+            made[path] = _blank(256, 224)
+        return made[path]
+    _panel.wares_hook = func(_s: String) -> Array: return []
+    var main: Node2D = load("res://scripts/main.gd").new()
+    main.world = _world
+    main.interior_panel_layer = _panel
+    var events: Node = load("res://scripts/event_client.gd").new()
+    events.world = _world
+    events.object_condition_changed.connect(main._on_event_object_condition_changed)
+    var frame := func(condition: String) -> void:
+        events._handle_message(JSON.stringify({"type": "object_condition_changed", "data": {"id": STALL, "condition": condition}}))
+    var drawn := func() -> Array:
+        return [_panel._background.texture, _panel._counter.texture, _panel._side_door.texture]
+    var looks := func(backdrop: String, counter: String) -> Array:
+        return [made.get(res % backdrop), made.get(res % counter), made.get(res % "stall_door_tiled")]
+    _person("keeper", _pack(), STALL, {"work_structure_id": STALL})
+    _at_tile("buyer", _farmer(), Vector2i(8, 21) + Vector2i(1, 1))
+    stall.set_meta("condition", "worn")
+    _panel.open(STALL)
+    _check("opened worn: the worn backdrop and counter", drawn.call(), looks.call("stall_tiled_worn", "stall_counter_tiled_worn"))
+    var keeper: Node2D = _panel._staff.get_node_or_null("keeper")
+    var buyer: Node2D = _panel._people.get_node_or_null("buyer")
+    _check("the keeper and the buyer are drawn", keeper != null and buyer != null, true)
+    # Captured only when both are drawn: a missing one fails the identity
+    # checks below, and the test still runs on to put its hooks back.
+    var stood := [keeper.position, buyer.position] if keeper != null and buyer != null else []
+    # The same nodes, not ones drawn again in their place (a freed one reads false).
+    var same := func() -> Array:
+        var kept: bool = is_instance_valid(keeper) and is_instance_valid(buyer) \
+            and _panel._staff.get_node_or_null("keeper") == keeper and _panel._people.get_node_or_null("buyer") == buyer
+        return [kept, [keeper.position, buyer.position] if kept else []]
+    frame.call("badly_worn")
+    _check("the frame sets the stall's condition", stall.get_meta("condition", ""), "badly_worn")
+    _check("worn further while open: badly worn", drawn.call(), looks.call("stall_tiled_badly_worn", "stall_counter_tiled_badly_worn"))
+    _check("worn further while open: the same keeper and buyer where they stood", same.call(), [true, stood])
+    _check("still a stall", _panel.is_stall(), true)
+    frame.call("")
+    _check("mended while open: the stall as painted", drawn.call(), looks.call("stall_tiled", "stall_counter_tiled"))
+    _check("mended while open: the same keeper and buyer", same.call(), [true, stood])
+    # A frame missed while the world reloaded: the reload catches up.
+    stall.set_meta("condition", "worn")
+    _panel._on_world_ready()
+    _check("the world reloaded: the stall in its condition", drawn.call(), looks.call("stall_tiled_worn", "stall_counter_tiled_worn"))
+    _check("the world reloaded: the same keeper and buyer", same.call(), [true, stood])
+    _panel._on_world_ready()
+    _check("reloaded in the same condition: the same keeper and buyer", same.call(), [true, stood])
+    _panel.close()
+    stall.remove_meta("condition")
+    _clear_people()
+    events.free()
+    main.free()
+    _panel.texture_hook = t_hook
+    _panel.wares_hook = Callable()
+    _done()
+
+
 func _test_room_wear() -> void:
     _clear_people()
     _panel.close()
@@ -6277,15 +6390,30 @@ func _test_room_wear() -> void:
     building.set_meta("condition", "worn")
     _panel._on_world_ready()
     _check("the world reloaded: the room in the building's condition", drawn.call(), looks.call(art["wear"]["worn"]))
+    # Reloaded again in the same condition: nothing redrawn, so the fire
+    # burns on rather than being put up afresh (LLM-1265).
+    var fires := func() -> Array:
+        return _panel._anims.get_children().filter(func(n): return n is HearthFire)
+    var fire_before: Array = fires.call()
+    _check("the room has its hearth fire", fire_before.size(), 1)
+    _panel._on_world_ready()
+    _check("reloaded in the same condition: the same fire", fires.call(), fire_before)
+    _check("reloaded in the same condition: the same guest where they stood", same_guest.call(), [true, stood])
     _panel.close()
     _clear_people()
     events.free()
     main.free()
-    # Upstairs at the Inn: the hall has no worn sheets.
+    # Upstairs at the Inn (LLM-1265): the hall wears its room sheet; its
+    # banisters, the same worn, keep theirs.
     _world.placed_objects.erase(_sid)
     building.free()
     var hall: Dictionary = InteriorRooms.ROOMS["inn_hall"]
-    _check("the hall: no worn sheets", InteriorRooms.in_condition(hall, "badly_worn"), hall)
+    var worn_hall := InteriorRooms.in_condition(hall, "badly_worn")
+    _check("the hall badly worn: its worn room, its own banisters",
+        [worn_hall["sheet"], worn_hall["pieces_sheet"], worn_hall["door_open"]],
+        [hall["wear"]["badly_worn"]["sheet"], hall["pieces_sheet"], hall["door_open"]])
+    var home: Dictionary = InteriorRooms.ROOMS["home_red_small"]
+    _check("a home never wears: the room as painted", InteriorRooms.in_condition(home, "badly_worn"), home)
     _check("a condition with no sheets: the room as painted", InteriorRooms.in_condition(art, "ruined"), art)
     _panel.texture_hook = t_hook
     _done()

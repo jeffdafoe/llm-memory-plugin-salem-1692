@@ -61,6 +61,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 import common as C
 import stall_goods as G
+import wear
 
 B = C.B
 ramp = C.ramp
@@ -73,6 +74,10 @@ _spec.loader.exec_module(BOOTH)
 
 STALL_GD = os.path.join(C.ROOT, "client", "scripts", "stall_scenes.gd")
 ROOFS = ("wood", "tiled", "fancy")
+# The engine's conditions of wear (sim.BusinessCondition) and their levels
+# (common.wearing): every scene and its counter is painted in each, as
+# stall_<roof>[_<trade>]_<condition>.png beside the sound one (LLM-1265).
+WEAR = {"worn": 1, "badly_worn": 2}
 
 
 def res(name):
@@ -709,6 +714,16 @@ def counter_shadow(room, x0, x1, y):
     room.shadow(x0 + 2, y - 1, x1 + 4, y + 4, 170)
 
 
+def booth_wear_marks(room, kind, w, sell_from, seed):
+    """The booth as it wears (LLM-1265). Worn: daylight through a few
+    slipped boards or shingles. Badly worn, besides: more of them and a hole
+    through the roof over the selling side; a board of the back wall split
+    down its length by the left post."""
+    wear.roof_light(room, 0, w, ((6.0, 10.4), (13.2, 18.4)), seed + 1331, (sell_from + 66, 8.2, 4.2, 1.9), roof_of(kind))
+    if C.WEAR >= 2:
+        wear.board_split(room, sell_from + 74.5, 23, 45, wood_of(kind), seed + 1332)
+
+
 def booth(kind, w, seed, sell_from=0, rails=True):
     """The plain stall's backdrop, `w` wide, its selling side (the counter,
     the floor piles) from x `sell_from`, the side wall with the keeper's door
@@ -721,8 +736,12 @@ def booth(kind, w, seed, sell_from=0, rails=True):
     room = C.Room(w, H)
     back_wall(room, kind, 0, w, 22, 47, rnd)
     booth_floor(room, 0, w, 47, 92, rnd)
+    # Trodden paler where the keeper walks behind the counter and to the
+    # side door (LLM-1265).
+    wear.paths(room, [[(sell_from + 18, 68), (w - SIDE_W - 8, 68), (w - 16, 62)]], seed + 1265, EARTH)
     front_ground(room, 0, w, 92, H, rnd)
     roof_underside(room, kind, 0, w, rnd)
+    booth_wear_marks(room, kind, w, sell_from, seed)
     # The back posts, a brace at the left one, the sill along the back where
     # the booth's floor ends.
     knee_brace(room, kind, sell_from + 6.6, 1, rnd)
@@ -1212,6 +1231,11 @@ def counter(kind, w, start, seed):
                 x += ln
             room.rect(start, y0, w, y0 + 0.35, ramp(wood, 0.9))
         room.rect(start, split - 0.3, w, split, ramp(wood, 0.3))
+        # Worn where wares are set down and coin counted out (LLM-1265).
+        # top_wear paints on the canvas itself: the guarded canvas's own, at
+        # its margin.
+        pad = room.pad
+        wear.top_wear(room.room, (start + pad, top + pad, w + pad, edge + pad), col=wood[-1])
         room.rect(start, edge, w, front, ramp(wood, 0.82))
         room.rect(start, front - 0.3, w, front, ramp(wood, 0.3))
         room.rect(start, front, w, front + 0.8, ramp(face, 0.12))
@@ -1226,6 +1250,9 @@ def counter(kind, w, start, seed):
             room.rect(start - 1.4, top, start - 0.8, foot, ramp(face, 0.55))
             room.rect(start - 1.6, top, start, front, ramp(wood, 0.5))
             room.rect(start - 1.6, top, start, top + 0.5, ramp(wood, 0.9))
+        if C.WEAR >= 2:
+            wear.board_split(room, start + 38.6, front + 1.0, foot - 1.6, face, seed + 1333)
+            wear.counter_chip(room, start + 23, edge, front, wood)
         for px in posts:
             beam(room, px, 0, px + 4.0, foot + 1, wood, 0.5, rnd, dressed)
             room.rect(px, foot + 0.2, px + 4.0, foot + 1.4, ramp(EARTH, 0.12))
@@ -1250,6 +1277,11 @@ for _k in ROOFS:
     SHEETS["stall_counter_%s" % _k] = (lambda k: lambda: counter_sheet(k))(_k)
     SHEETS["stall_counter_%s_smithy" % _k] = (lambda k: lambda: counter_smithy_sheet(k))(_k)
     SHEETS["stall_door_%s" % _k] = (lambda k: lambda: door_sheet(k))(_k)
+    for _c, _lvl in WEAR.items():
+        SHEETS["stall_%s_%s" % (_k, _c)] = C.wearing(_lvl, (lambda k: lambda: stall_sheet(k))(_k))
+        SHEETS["stall_%s_smithy_%s" % (_k, _c)] = C.wearing(_lvl, (lambda k: lambda: smithy_sheet(k))(_k))
+        SHEETS["stall_counter_%s_%s" % (_k, _c)] = C.wearing(_lvl, (lambda k: lambda: counter_sheet(k))(_k))
+        SHEETS["stall_counter_%s_smithy_%s" % (_k, _c)] = C.wearing(_lvl, (lambda k: lambda: counter_smithy_sheet(k))(_k))
 SHEETS["stall_smithy_bellows"] = bellows_sheet
 SHEETS["stall_smithy_flames"] = flames_sheet
 SHEETS["stall_smithy_work"] = work_sheet
@@ -1264,6 +1296,9 @@ for _k in ROOFS:
     SIZES["stall_counter_%s" % _k] = (W * DENSITY, H * DENSITY)
     SIZES["stall_counter_%s_smithy" % _k] = (SMITHY_W * DENSITY, SMITHY["size"][1] * DENSITY)
     SIZES["stall_door_%s" % _k] = (DOOR_FRAME[0] * len(DOOR_ANGLES) * DENSITY, DOOR_FRAME[1] * DENSITY)
+    for _c in WEAR:
+        for _n in ("stall_%s", "stall_%s_smithy", "stall_counter_%s", "stall_counter_%s_smithy"):
+            SIZES[(_n + "_%s") % (_k, _c)] = SIZES[_n % _k]
 SIZES["stall_smithy_bellows"] = (BELLOWS_FRAME[0] * 2 * DENSITY, BELLOWS_FRAME[1] * DENSITY)
 SIZES["stall_smithy_work"] = (SMITHY["work"]["cell"][0] * len(SMITHY["work"]["pieces"]) * DENSITY, SMITHY["work"]["cell"][1] * 3 * DENSITY)
 SIZES["stall_smithy_flames"] = (SMITHY["flames"]["frame"][0] * FLAME_FRAMES * DENSITY, SMITHY["flames"]["frame"][1] * 2 * DENSITY)
@@ -1421,6 +1456,7 @@ def declared():
         "DOOR": DOOR, "SPOTS": SPOTS, "FLOOR_SLOTS": FLOOR_SLOTS, "FLOOR_Y": FLOOR_Y, "COUNTER_SLOTS": COUNTER_SLOTS,
         "COUNTER_Y": COUNTER_Y, "FEW_STEP": FEW_STEP, "GOODS_SHEET": res("stall_goods"), "GOODS_DENSITY": G.DENSITY,
         "DOORWAY": DOORWAY, "CELL": G.CELL, "COLUMNS": G.COLUMNS, "GOODS": G.index_table(), "OTHER": G.other_index(),
+        "WEAR": list(WEAR),
     }
     return json.loads(json.dumps(want))
 
@@ -1467,6 +1503,17 @@ def check(out_dir):
             if n not in sheets:
                 print("%s is not painted here" % n)
                 ok = False
+            # Painted in each condition of wear, and not the same as sound: a
+            # wear level that stopped reaching the painters would paint them
+            # alike, and the fresh-paint check would still pass (LLM-1265).
+            for c in WEAR:
+                worn = "%s_%s" % (n, c)
+                if worn not in sheets:
+                    print("%s is not painted here" % worn)
+                    ok = False
+                elif n in sheets and sheets[worn].tobytes() == sheets[n].tobytes():
+                    print("%s: painted the same as %s" % (worn, n))
+                    ok = False
     for path in SCENES.values():
         name = os.path.splitext(os.path.basename(path))[0]
         if "stall_door_" + name[len("stall_"):] not in sheets:
