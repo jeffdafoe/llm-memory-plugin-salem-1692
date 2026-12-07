@@ -157,11 +157,12 @@ const BRIDGE_GROUP := "bridges"
 var map_data: Array = []
 # Counts changes to map_data, so roaming_fish retakes its schools' water.
 var water_version: int = 0
-var map_width: int = 200
+var map_width: int = 220
 var map_height: int = 180
 
 # World origin offset — where world (0,0) sits inside the grid.
-# Horizontally centered (pad_x = (200-80)/2 = 60). Vertically biased so the
+# pad_x = 60 centred the old 80-wide map in 200 columns; LLM-1270 added 20
+# columns east without moving it. Vertically biased so the
 # existing village sits in the southern half of the grid and there's 90 rows
 # of space north of origin for building. ZBBS-041 grew the map northward;
 # pad_y = 22 + 90 to keep world (0,0) anchored to the same tile as before.
