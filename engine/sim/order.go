@@ -86,13 +86,20 @@ type OrderID uint64
 // OrderState is the macro-state of an Order. Three values:
 //
 //   - OrderStateReady — initial state at creation, awaiting deliver_order.
+//
 //   - OrderStateDelivered — terminal happy path; goods transferred.
+//
 //   - OrderStateExpired — terminal safety-net; the deadline elapsed at Ready
 //     without a successful deliver_order call. Goods stay in the seller's
 //     inventory (they never moved), but the buyer's coins ARE refunded
 //     (ZBBS-HOME-403 — reversed in flipOrderTerminal); a stuck order should
 //     not leave the buyer charged for goods they never received. Still signals
 //     a fulfillment miss worth admin attention.
+//
+//   - OrderStateClosedByCourt — terminal; the magistrates ordered the seller to
+//     pay the buyer (LLM-1266), and that payment takes the place of the order.
+//     No coin and no goods move when it closes: the court's sum is the whole
+//     settlement, so the order must not lapse later and refund a second time.
 //
 // Pending state (for craft items with lead time) is intentionally deferred
 // — every Order today goes straight to Ready at creation. Withdrawn state
@@ -104,14 +111,16 @@ const (
 	OrderStateReady     OrderState = "ready"
 	OrderStateDelivered OrderState = "delivered"
 	OrderStateExpired   OrderState = "expired"
+	// OrderStateClosedByCourt — persisted as fulfillment_status 'closed_by_court'.
+	OrderStateClosedByCourt OrderState = "closed_by_court"
 )
 
-// IsTerminal reports whether the state is a terminal one (Delivered or
-// Expired). Callers should use this rather than enumerating terminal
+// IsTerminal reports whether the state is a terminal one (Delivered, Expired
+// or ClosedByCourt). Callers should use this rather than enumerating terminal
 // values directly so adding a future terminal (e.g. Withdrawn) is a
 // one-line change.
 func (s OrderState) IsTerminal() bool {
-	return s == OrderStateDelivered || s == OrderStateExpired
+	return s == OrderStateDelivered || s == OrderStateExpired || s == OrderStateClosedByCourt
 }
 
 // Order is the per-transaction post-acceptance fulfillment record. Lives
@@ -417,6 +426,14 @@ func finalizeOrderTerminal(w *World, o *Order, terminal OrderState, at time.Time
 	if terminal == OrderStateExpired {
 		return
 	}
+	// LLM-1266: a court close is the same case. The court's payment moved the
+	// purses in memory and the case is saved at the next checkpoint, so the
+	// closed order is saved with them. A crash before that checkpoint reloads
+	// the order Ready and the case pending, and the ruling's recovery closes the
+	// order again.
+	if terminal == OrderStateClosedByCourt {
+		return
+	}
 
 	// A checked-in room is the same case (LLM-1119): the guest's room grant lands
 	// at the next actor checkpoint, so the two are saved together and a crash in
@@ -530,6 +547,9 @@ func flipOrderTerminal(w *World, o *Order, terminal OrderState, at time.Time) bo
 			Forfeited:   settled.Forfeited,
 			At:          at,
 		})
+	case OrderStateClosedByCourt:
+		// LLM-1266: nothing to settle. The court's payment is the settlement,
+		// and the ruling has already told both parties.
 	}
 	return true
 }

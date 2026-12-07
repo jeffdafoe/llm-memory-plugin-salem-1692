@@ -162,7 +162,7 @@ ON CONFLICT (id) DO UPDATE SET
 //     haggle states (pending/declined/...) live in-memory in v2 and never
 //     reach this path; a row with state != 'accepted' is by definition
 //     not a v2 Order.
-//   - `fulfillment_status IN ('ready', 'pending', 'delivered', 'expired')`
+//   - `fulfillment_status IN ('ready', 'pending', 'delivered', 'expired', 'closed_by_court')`
 //     — matches the CHECK constraint set, excluding rows where
 //     fulfillment_status is NULL (legacy v1 pre-fulfillment-column rows).
 //     The terminal members are INCLUDED so a drift-correction write still
@@ -183,7 +183,7 @@ SET fulfillment_status = $2::text,
     expires_at         = CASE WHEN $2::text = 'expired' THEN NOW() ELSE expires_at END
 WHERE id = $1
   AND state = 'accepted'
-  AND fulfillment_status IN ('ready', 'pending', 'delivered', 'expired')`
+  AND fulfillment_status IN ('ready', 'pending', 'delivered', 'expired', 'closed_by_court')`
 
 // expireAbsentSQL enforces SaveSnapshot's contract: the supplied map
 // IS the complete in-flight set. Any pay_ledger row currently
@@ -821,6 +821,8 @@ func fulfillmentToOrderState(s string) (sim.OrderState, error) {
 		return sim.OrderStateDelivered, nil
 	case "expired":
 		return sim.OrderStateExpired, nil
+	case "closed_by_court":
+		return sim.OrderStateClosedByCourt, nil
 	default:
 		return "", fmt.Errorf("unknown fulfillment_status %q", s)
 	}
@@ -839,6 +841,8 @@ func orderStateToFulfillment(s sim.OrderState) (string, error) {
 		return "delivered", nil
 	case sim.OrderStateExpired:
 		return "expired", nil
+	case sim.OrderStateClosedByCourt:
+		return "closed_by_court", nil
 	default:
 		return "", fmt.Errorf("unknown OrderState %q", s)
 	}

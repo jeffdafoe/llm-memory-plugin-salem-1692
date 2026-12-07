@@ -413,6 +413,7 @@ func TestFulfillmentToOrderState_Mapping(t *testing.T) {
 		{"pending", sim.OrderStateReady, false}, // v2 has no Pending yet
 		{"delivered", sim.OrderStateDelivered, false},
 		{"expired", sim.OrderStateExpired, false},
+		{"closed_by_court", sim.OrderStateClosedByCourt, false}, // LLM-1266
 		{"weirdo", "", true},
 		{"", "", true},
 	}
@@ -438,6 +439,7 @@ func TestOrderStateToFulfillment_Mapping(t *testing.T) {
 		{sim.OrderStateReady, "ready", false},
 		{sim.OrderStateDelivered, "delivered", false},
 		{sim.OrderStateExpired, "expired", false},
+		{sim.OrderStateClosedByCourt, "closed_by_court", false}, // LLM-1266
 		{sim.OrderState("garbage"), "", true},
 		{sim.OrderState(""), "", true},
 	}

@@ -710,6 +710,9 @@ func ApplyCourtRuling(caseID CourtCaseID, r CourtRuling, now time.Time) Command 
 		if r.Result == CourtResultPay && paid > 0 {
 			courtCarryOutPayOrder(w, c, now, !r.PaymentRecorded)
 		}
+		if r.Result == CourtResultPay {
+			courtCloseOpenOrders(w, c, c.RuledAt)
+		}
 		syncPublicWorksNews(w, now) // the ruling replaces the hearing notice (LLM-706)
 		verb := "ruled"
 		if r.Recovered {
@@ -766,6 +769,45 @@ func courtCarryOutPayOrder(w *World, c *CourtCase, now time.Time, durable bool) 
 		HuddleID:    payer.CurrentHuddleID,
 		Source:      "engine",
 	})
+}
+
+// courtCloseOpenOrders ends every order the payer still owes the payee (LLM-1266).
+// The court's sum is the whole settlement of what passed between them: left
+// open, such an order lapses later and its refund pays the buyer a second time.
+// It closes with no refund, also when the payer had less coin than ordered — the
+// court asks no more of him. It runs for a recovered ruling too, since a crash
+// before the checkpoint reloads the order Ready.
+//
+// Only orders from the payer as seller to the payee as buyer, made before the
+// ruling: an order the other way (the buyer owes a balance) is not a debt the
+// payer owes, and one made after the ruling is a new bargain. A room booking
+// stays open — closing it would take back a room, which no ruling says.
+func courtCloseOpenOrders(w *World, c *CourtCase, ruledAt time.Time) []OrderID {
+	var ids []OrderID
+	for _, o := range w.Orders {
+		if !courtClosesOrder(w, o, c.PayerID, c.PayeeID, ruledAt) {
+			continue
+		}
+		ids = append(ids, o.ID)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	for _, id := range ids {
+		o := w.Orders[id]
+		finalizeOrderTerminal(w, o, OrderStateClosedByCourt, ruledAt)
+		log.Printf("sim/court: %s closed order %d (%d %s, %d coins) from %q to %q",
+			c.ID, o.ID, o.Qty*max(len(o.ConsumerIDs), 1), o.Item, orderAmountPaidAtAccept(o), o.SellerID, o.BuyerID)
+	}
+	return ids
+}
+
+// courtClosesOrder reports whether a pay order from payer to payee ends this
+// order. Shared with the court's read of the open orders, so what the
+// magistrate is told a pay order ends is exactly what it ends.
+func courtClosesOrder(w *World, o *Order, payer, payee ActorID, ruledAt time.Time) bool {
+	return o != nil && o.State == OrderStateReady &&
+		o.SellerID == payer && o.BuyerID == payee &&
+		o.CreatedAt.Before(ruledAt) &&
+		!itemHasCapability(w, o.Item, "lodging")
 }
 
 // courtRecipients is everyone the ruling reaches: the parties, then the filer
@@ -882,6 +924,7 @@ func courtRulingText(c *CourtCase, recipient ActorID, lead string) string {
 	b.WriteString(" (\"" + elideCourtText(c.Complaint, 200) + "\"): \"" + c.Words + "\"")
 	if c.Result == CourtResultPay {
 		b.WriteString(" " + courtPayClause(c, recipient))
+		b.WriteString(" " + courtOrdersEndedClause(c, recipient))
 	}
 	b.WriteString(" The matter is closed.")
 	return b.String()
@@ -916,6 +959,22 @@ func courtPayClause(c *CourtCase, recipient ActorID) string {
 		return fmt.Sprintf("By their order %s was to hand %s %s; %s only %s, and those were handed over. The court asks no more.",
 			payerSubj, payeeObj, ordered, have, coinCount(c.AmountPaid))
 	}
+}
+
+// courtOrdersEndedClause tells the parties what courtCloseOpenOrders did, so
+// the seller does not see the order still on his mind and the buyer does not
+// wait for goods (LLM-1266). "Any": the case does not record whether an order
+// was open, and the sentence is true either way.
+func courtOrdersEndedClause(c *CourtCase, recipient ActorID) string {
+	payer := c.PartyName(c.PayerID)
+	payee := c.PartyName(c.PayeeID)
+	switch recipient {
+	case c.PayerID:
+		return fmt.Sprintf("Any order you still owed %s is ended by it, and no coin goes back on such an order.", payee)
+	case c.PayeeID:
+		return fmt.Sprintf("Any order %s still owed you is ended by it, and no coin goes back on such an order.", payer)
+	}
+	return fmt.Sprintf("Any order %s still owed %s is ended by it, and no coin goes back on such an order.", payer, payee)
 }
 
 func coinCount(n int) string {
