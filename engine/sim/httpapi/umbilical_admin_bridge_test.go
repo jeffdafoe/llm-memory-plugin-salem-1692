@@ -166,7 +166,7 @@ func TestUmbilicalAdminBridge_GrantNeedsTheBridge(t *testing.T) {
 }
 
 // TestUmbilicalAdminBridge_ManifestAndAudit: each bridge route is listed in the
-// manifest, and a call writes an audit line naming the target, never the body.
+// manifest, and a call writes an audit line that carries nothing from the body.
 func TestUmbilicalAdminBridge_ManifestAndAudit(t *testing.T) {
 	_, h := controlServer(t, operatorPerms)
 	r := httptest.NewRequest(http.MethodGet, "/api/village/umbilical", nil)
@@ -185,14 +185,21 @@ func TestUmbilicalAdminBridge_ManifestAndAudit(t *testing.T) {
 	var buf bytes.Buffer
 	log.SetOutput(&buf)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	postReq(t, h, bridgeBase+"object/move", "tok", `{"object_id":"obj1","x":12.5,"y":20}`)
+	// A rejected call: the object does not exist, and its made-up id must not
+	// reach the log either.
+	rec = postReq(t, h, bridgeBase+"object/move", "tok", `{"object_id":"secret-ghost","x":12.5,"y":20}`)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("move of a missing object = %d, want 404", rec.Code)
+	}
 	line := buf.String()
-	want := `operator="op" action="admin.object/move" attempt object_id="obj1" npc_id="" bytes=36`
+	want := `operator="op" action="admin.object/move" attempt bytes=44`
 	if !strings.Contains(line, want) {
 		t.Errorf("audit line = %q, want it to contain %q", line, want)
 	}
-	if strings.Contains(line, "12.5") {
-		t.Errorf("audit line quotes the body: %q", line)
+	for _, leaked := range []string{"secret-ghost", "12.5"} {
+		if strings.Contains(line, leaked) {
+			t.Errorf("audit line carries body text %q: %q", leaked, line)
+		}
 	}
 }
 
@@ -209,5 +216,28 @@ func TestUmbilicalAdminBridge_MarkIgnoredOffTheBridge(t *testing.T) {
 	srv.handleAdminPhase(rec, req)
 	if rec.Code != http.StatusForbidden {
 		t.Errorf("marked request to an unbridged handler = %d, want 403", rec.Code)
+	}
+}
+
+// TestUmbilicalAdminBridge_OperatorDressesAVillager: npc/outfit through the
+// bridge, as an operator with no admin actor. The handler runs two gated world
+// commands (the dressability check and the save); the villager wearing the new
+// sprite proves both took the operator's grant.
+func TestUmbilicalAdminBridge_OperatorDressesAVillager(t *testing.T) {
+	srv, h := controlServer(t, operatorPerms)
+	writer := &fakeSpriteWriter{world: srv.world}
+	srv.SetSpriteWriter(writer)
+
+	rec := postReq(t, h, bridgeBase+"npc/outfit", "tok", adminOutfitBody("hannah"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("npc/outfit = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	want := sim.OutfitSpriteID("hannah")
+	if len(writer.written) != 1 || writer.written[0].ID != want {
+		t.Fatalf("written = %+v, want one row %s", writer.written, want)
+	}
+	snap := srv.world.Published()
+	if a := snap.Actors["hannah"]; a == nil || a.SpriteID != want || snap.Sprites[want] == nil {
+		t.Fatalf("hannah not dressed in %s", want)
 	}
 }

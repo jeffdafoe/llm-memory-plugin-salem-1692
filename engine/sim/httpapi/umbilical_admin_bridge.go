@@ -3,7 +3,6 @@ package httpapi
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -40,20 +39,12 @@ func operatorBridgeGranted(ctx context.Context) bool {
 	return granted
 }
 
-// bridgeTarget is the part of a bridged body the audit line names: the object
-// or NPC the call is about. Every bridged editor body carries one of the two.
-type bridgeTarget struct {
-	ObjectID string `json:"object_id"`
-	NPCID    string `json:"npc_id"`
-}
-
 // umbilicalAdminBridge wraps an editor admin handler for the umbilical. The
 // body is read once (under the admin cap) and handed to the editor handler
-// unchanged. The audit line records the attempt: operator, action, the target
-// id when the body names one, and the body's size. It never quotes the body,
-// which is caller input not yet validated (code_review). Whether the call then
-// succeeded is the response's status, which the error capture logs when it is
-// not a 2xx.
+// unchanged. The audit line records the attempt: operator, action and the
+// body's size. It logs nothing from the body, which is caller input not yet
+// validated (code_review). Whether the call then succeeded is the response's
+// status, which the error capture logs when it is not a 2xx.
 func umbilicalAdminBridge(action string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user := userFromContext(r.Context())
@@ -66,11 +57,7 @@ func umbilicalAdminBridge(action string, next http.HandlerFunc) http.HandlerFunc
 			writeError(w, http.StatusBadRequest, "invalid request body")
 			return
 		}
-		// Best effort: a malformed body names no target, and the editor
-		// handler then answers 400 for it.
-		var target bridgeTarget
-		_ = json.Unmarshal(body, &target)
-		auditUmbilical(user.Username, "admin."+action, fmt.Sprintf("attempt object_id=%q npc_id=%q bytes=%d", target.ObjectID, target.NPCID, len(body)))
+		auditUmbilical(user.Username, "admin."+action, fmt.Sprintf("attempt bytes=%d", len(body)))
 
 		bridged := r.WithContext(context.WithValue(r.Context(), operatorBridgeKey{}, true))
 		bridged.Body = io.NopCloser(bytes.NewReader(body))
