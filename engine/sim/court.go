@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -119,15 +120,27 @@ type CourtCase struct {
 	AmountOrdered int
 	AmountPaid    int
 	Words         string
+	// EndedOrders are the open orders a pay ruling ended (LLM-1266): ones the
+	// payer still owed the payee, each named by the magistrate. Persisted with
+	// the case so the parties' standing line can name them after a restart.
+	EndedOrders []CourtEndedOrder
 }
 
-// Clone deep-copies the case (the Parties slice is the only reference field).
+// CourtEndedOrder is one order a pay ruling ended, as the ruling text names it.
+type CourtEndedOrder struct {
+	OrderID OrderID
+	Goods   string // "4 shovels"
+	Paid    int    // the coins the buyer had paid on it
+}
+
+// Clone deep-copies the case (Parties and EndedOrders are the reference fields).
 func (c *CourtCase) Clone() *CourtCase {
 	if c == nil {
 		return nil
 	}
 	cp := *c
 	cp.Parties = append([]CourtParty(nil), c.Parties...)
+	cp.EndedOrders = append([]CourtEndedOrder(nil), c.EndedOrders...)
 	return &cp
 }
 
@@ -451,6 +464,9 @@ type CourtRuling struct {
 	Amount    int
 	Words     string
 	DecidedAt time.Time
+	// EndsOrders are the orders a pay ruling ends (LLM-1266), as the magistrate
+	// named them; each must be one the payer still owes the payee.
+	EndsOrders []OrderID
 
 	// Recovered marks a ruling read back from the durable record rather than
 	// given in a session: the engine crashed after some of the ruling's rows
@@ -469,6 +485,10 @@ type CourtRuling struct {
 	// RecordedPayment is the payment row on record, when there is one; recovery
 	// refuses unless its payer, payee and amount are the ruling's.
 	RecordedPayment CourtPaymentRow
+	// RecoveredEndedOrders are the orders the recorded ruling ended. A record
+	// without them (written before LLM-1266, or a ruling that ended none) ends
+	// none: recovery replays what the ruling decided, never a fresh scan.
+	RecoveredEndedOrders []CourtEndedOrder
 }
 
 // CourtRecord is what the durable record holds for one case: every `ruled`
@@ -507,7 +527,8 @@ func CourtRulingFromRecord(rec CourtRecord) (CourtRuling, error) {
 			return CourtRuling{}, err
 		}
 		if o.Result != r.Result || o.Words != r.Words || o.FoundFor != r.FoundFor || o.Payer != r.Payer ||
-			o.Payee != r.Payee || o.Amount != r.Amount || o.RecoveredPaid != r.RecoveredPaid {
+			o.Payee != r.Payee || o.Amount != r.Amount || o.RecoveredPaid != r.RecoveredPaid ||
+			!slices.Equal(o.RecoveredEndedOrders, r.RecoveredEndedOrders) {
 			return CourtRuling{}, errors.New("court: the recorded rulings for one case disagree")
 		}
 	}
@@ -568,8 +589,77 @@ func courtRulingFromPayload(p map[string]any) (CourtRuling, error) {
 			return CourtRuling{}, fmt.Errorf("court: recorded pay order is inconsistent (ordered %d, paid %d)", ordered, paid)
 		}
 		r.Amount, r.RecoveredPaid = ordered, paid
+		ended, err := courtRecordedEndedOrders(p)
+		if err != nil {
+			return CourtRuling{}, fmt.Errorf("court: recorded ended_orders: %w", err)
+		}
+		r.RecoveredEndedOrders = ended
+	}
+	if _, ok := p["ended_orders"]; ok && r.Result != CourtResultPay {
+		return CourtRuling{}, fmt.Errorf("court: a recorded %s ruling ends orders", r.Result)
 	}
 	return r, nil
+}
+
+// courtRecordedEndedOrders parses a `ruled` row's ended_orders strictly. An
+// absent key means none: a ruling that ended none writes no key, and neither
+// did any ruling recorded before LLM-1266. Present, it must be a non-empty
+// array of at most MaxCourtEndedOrders objects {order_id, goods, paid}: a whole
+// order id in 1..maxCourtRecordedOrderID, named once; goods a non-empty string;
+// paid a whole number >= 0. Anything else — null included — is an error, never
+// a silent "none".
+func courtRecordedEndedOrders(p map[string]any) ([]CourtEndedOrder, error) {
+	v, present := p["ended_orders"]
+	if !present {
+		return nil, nil
+	}
+	list, ok := v.([]any)
+	if !ok || len(list) == 0 {
+		return nil, fmt.Errorf("not a non-empty array: %v", v)
+	}
+	if len(list) > MaxCourtEndedOrders {
+		return nil, fmt.Errorf("%d orders, more than a ruling may end (%d)", len(list), MaxCourtEndedOrders)
+	}
+	whole := func(x any, min, max float64) (float64, bool) {
+		f, ok := x.(float64)
+		return f, ok && !math.IsNaN(f) && !math.IsInf(f, 0) && f == math.Trunc(f) && f >= min && f <= max
+	}
+	out := make([]CourtEndedOrder, 0, len(list))
+	seen := map[OrderID]bool{}
+	for _, e := range list {
+		m, ok := e.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("not an object: %v", e)
+		}
+		id, ok := whole(m["order_id"], 1, maxCourtRecordedOrderID)
+		if !ok {
+			return nil, fmt.Errorf("bad order_id: %v", m["order_id"])
+		}
+		paid, ok := whole(m["paid"], 0, math.MaxInt32)
+		if !ok {
+			return nil, fmt.Errorf("bad paid: %v", m["paid"])
+		}
+		goods, ok := m["goods"].(string)
+		if !ok || strings.TrimSpace(goods) == "" {
+			return nil, fmt.Errorf("bad goods: %v", m["goods"])
+		}
+		eo := CourtEndedOrder{OrderID: OrderID(id), Goods: goods, Paid: int(paid)}
+		if seen[eo.OrderID] {
+			return nil, fmt.Errorf("order %d named twice", eo.OrderID)
+		}
+		seen[eo.OrderID] = true
+		out = append(out, eo)
+	}
+	return out, nil
+}
+
+// courtEndedOrdersPayload is the `ruled` row's ended_orders value.
+func courtEndedOrdersPayload(ended []CourtEndedOrder) []map[string]any {
+	out := make([]map[string]any, 0, len(ended))
+	for _, e := range ended {
+		out = append(out, map[string]any{"order_id": uint64(e.OrderID), "goods": e.Goods, "paid": e.Paid})
+	}
+	return out
 }
 
 // CourtRecordedAmount parses a recorded coin amount strictly: a JSON number
@@ -668,6 +758,35 @@ func ApplyCourtRuling(caseID CourtCaseID, r CourtRuling, now time.Time) Command 
 				return nil, ModelFacingError{Msg: fmt.Sprintf("a pay order must be between 1 and %d coins.", MaxCourtPayOrder)}
 			}
 		}
+		if len(r.EndsOrders) > 0 && r.Result != CourtResultPay {
+			return nil, ModelFacingError{Msg: "only a pay order ends orders; leave ends_orders out of this ruling."}
+		}
+
+		// LLM-1266: the orders the ruling ends, settled before anything is
+		// written so the `ruled` rows can record them. A fresh ruling checks each
+		// order the magistrate named; a recovered one replays what was recorded.
+		var ended []CourtEndedOrder
+		if r.Recovered {
+			// Each recorded order must still be one this ruling can end. Between
+			// the crash and this replay it can have settled another way —
+			// LoadWorld lapses a past-due order and refunds the buyer before the
+			// court runner recovers anything — and paying the ruling then would
+			// pay the buyer twice, the very thing the closure prevents. Refuse
+			// before anything moves, and leave the case for the operator, like
+			// every other recovery the record and the world disagree on.
+			for _, e := range r.RecoveredEndedOrders {
+				if r.Result != CourtResultPay || !courtCanEndOrder(w, w.Orders[e.OrderID], payer.ActorID, payee.ActorID) {
+					return nil, fmt.Errorf("court: recovering %s: the recorded ruling ended order %d, which is no longer open from %s to %s; left for the operator",
+						caseID, e.OrderID, payer.Name, payee.Name)
+				}
+			}
+			ended = append(ended, r.RecoveredEndedOrders...)
+		} else if r.Result == CourtResultPay {
+			var err error
+			if ended, err = courtOrdersToEnd(w, r.EndsOrders, payer, payee); err != nil {
+				return nil, err
+			}
+		}
 
 		// The sum a pay order moves is settled before anything is written, so
 		// every `ruled` row can name it and be written BEFORE the payment: the
@@ -702,6 +821,7 @@ func ApplyCourtRuling(caseID CourtCaseID, r CourtRuling, now time.Time) Command 
 			c.PayeeID = payee.ActorID
 			c.AmountOrdered = r.Amount
 			c.AmountPaid = paid
+			c.EndedOrders = ended
 		}
 
 		for _, id := range courtRecipients(c) {
@@ -709,6 +829,9 @@ func ApplyCourtRuling(caseID CourtCaseID, r CourtRuling, now time.Time) Command 
 		}
 		if r.Result == CourtResultPay && paid > 0 {
 			courtCarryOutPayOrder(w, c, now, !r.PaymentRecorded)
+		}
+		if r.Result == CourtResultPay {
+			courtEndOrders(w, c, now)
 		}
 		syncPublicWorksNews(w, now) // the ruling replaces the hearing notice (LLM-706)
 		verb := "ruled"
@@ -766,6 +889,81 @@ func courtCarryOutPayOrder(w *World, c *CourtCase, now time.Time, durable bool) 
 		HuddleID:    payer.CurrentHuddleID,
 		Source:      "engine",
 	})
+}
+
+// MaxCourtEndedOrders caps how many orders one ruling may end.
+const MaxCourtEndedOrders = 20
+
+// maxCourtRecordedOrderID is the largest order id a ruling may name: the `ruled`
+// row is read back through JSON into float64, which holds every whole number
+// up to 2^53 exactly. The live check and the recovery parse use the same bound,
+// so a ruling that is accepted can always be recovered.
+const maxCourtRecordedOrderID = 1 << 53
+
+// courtOrdersToEnd checks the orders the magistrate named for a pay ruling to
+// end (LLM-1266) and describes them for the ruling's text. Each must be one
+// courtCanEndOrder allows for this payer and payee; a refusal names the order
+// so the magistrate can correct it in the same session. The court's sum is
+// meant to settle what those orders owe: left open, an order lapses later and
+// its refund pays the buyer a second time. An order the payment does not cover
+// is left out, and it runs its course.
+func courtOrdersToEnd(w *World, ids []OrderID, payer, payee CourtParty) ([]CourtEndedOrder, error) {
+	if len(ids) > MaxCourtEndedOrders {
+		return nil, ModelFacingError{Msg: fmt.Sprintf("a ruling can end at most %d orders.", MaxCourtEndedOrders)}
+	}
+	var out []CourtEndedOrder
+	seen := map[OrderID]bool{}
+	for _, id := range ids {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		o := w.Orders[id]
+		if uint64(id) > maxCourtRecordedOrderID || !courtCanEndOrder(w, o, payer.ActorID, payee.ActorID) {
+			return nil, ModelFacingError{Msg: fmt.Sprintf(
+				"order %d is not an open order that %s still owes %s and a ruling can end; read_record for the two of them lists the ones that are.",
+				id, payer.Name, payee.Name)}
+		}
+		out = append(out, CourtEndedOrder{
+			OrderID: o.ID,
+			Goods:   inputCountPhrase(w, o.Item, o.Qty*max(len(o.ConsumerIDs), 1)),
+			Paid:    orderAmountPaidAtAccept(o),
+		})
+	}
+	return out, nil
+}
+
+// courtCanEndOrder reports whether a pay ruling from payer to payee may end
+// this order. Shared with the court's read of the open orders, so the orders
+// the magistrate is told a ruling can end are exactly the ones it accepts.
+//
+// Only a Ready order from the payer as seller to the payee as buyer: an order
+// the other way (the buyer owes a balance) is no debt of the payer's. Not a room
+// booking: ending one would take back a room, which no money ruling means. Not
+// an order a wright is working on right now: the job would land on nothing.
+func courtCanEndOrder(w *World, o *Order, payer, payee ActorID) bool {
+	return o != nil && o.State == OrderStateReady &&
+		o.SellerID == payer && o.BuyerID == payee &&
+		!itemHasCapability(w, o.Item, "lodging") &&
+		!wrightJobInFlightOn(w, o.ID)
+}
+
+// courtEndOrders closes the orders the ruling ended, with no refund and no
+// forfeit: the court's payment settles them. A recovered ruling replays the
+// recorded list, since a crash before the checkpoint reloads them Ready.
+// ApplyCourtRuling has already checked every one is still open between the two
+// (live: courtOrdersToEnd; recovery: the refusal above), all inside one world
+// command, so the guard here is defensive only.
+func courtEndOrders(w *World, c *CourtCase, now time.Time) {
+	for _, e := range c.EndedOrders {
+		o := w.Orders[e.OrderID]
+		if o == nil || o.State != OrderStateReady || o.SellerID != c.PayerID || o.BuyerID != c.PayeeID {
+			log.Printf("sim/court: %s: order %d is no longer open between %q and %q (checked before the ruling moved anything); left as it is", c.ID, e.OrderID, c.PayerID, c.PayeeID)
+			continue
+		}
+		finalizeOrderTerminal(w, o, OrderStateClosedByCourt, now)
+		log.Printf("sim/court: %s ended order %d (%s, %d coins paid) from %q to %q", c.ID, o.ID, e.Goods, e.Paid, o.SellerID, o.BuyerID)
+	}
 }
 
 // courtRecipients is everyone the ruling reaches: the parties, then the filer
@@ -826,6 +1024,11 @@ func courtDeliverRuling(w *World, c *CourtCase, id ActorID, now time.Time, durab
 		payload["amount_paid"] = c.AmountPaid
 		payload["payer"] = c.PartyName(c.PayerID)
 		payload["payee"] = c.PartyName(c.PayeeID)
+		// LLM-1266: written only when orders were ended, so a record without
+		// the key (and every record from before) recovers ending none.
+		if len(c.EndedOrders) > 0 {
+			payload["ended_orders"] = courtEndedOrdersPayload(c.EndedOrders)
+		}
 	}
 	if c.Result == CourtResultFoundFor {
 		payload["found_for"] = c.PartyName(c.FoundForID)
@@ -882,6 +1085,9 @@ func courtRulingText(c *CourtCase, recipient ActorID, lead string) string {
 	b.WriteString(" (\"" + elideCourtText(c.Complaint, 200) + "\"): \"" + c.Words + "\"")
 	if c.Result == CourtResultPay {
 		b.WriteString(" " + courtPayClause(c, recipient))
+		if len(c.EndedOrders) > 0 {
+			b.WriteString(" " + courtOrdersEndedClause(c, recipient))
+		}
 	}
 	b.WriteString(" The matter is closed.")
 	return b.String()
@@ -916,6 +1122,31 @@ func courtPayClause(c *CourtCase, recipient ActorID) string {
 		return fmt.Sprintf("By their order %s was to hand %s %s; %s only %s, and those were handed over. The court asks no more.",
 			payerSubj, payeeObj, ordered, have, coinCount(c.AmountPaid))
 	}
+}
+
+// courtOrdersEndedClause names the orders the ruling ended (LLM-1266), so the
+// seller does not keep the order in mind and the buyer does not wait for the
+// goods. Only called when the ruling ended some.
+func courtOrdersEndedClause(c *CourtCase, recipient ActorID) string {
+	payer := c.PartyName(c.PayerID)
+	payee := c.PartyName(c.PayeeID)
+	what := make([]string, 0, len(c.EndedOrders))
+	for _, e := range c.EndedOrders {
+		what = append(what, fmt.Sprintf("the %s (%s paid)", e.Goods, coinCount(e.Paid)))
+	}
+	owed := fmt.Sprintf("%s still owed %s", payer, payee)
+	switch recipient {
+	case c.PayerID:
+		owed = "you still owed " + payee
+	case c.PayeeID:
+		owed = payer + " still owed you"
+	}
+	orders, them := "order", "it"
+	if len(c.EndedOrders) > 1 {
+		orders, them = "orders", "them"
+	}
+	return fmt.Sprintf("The same ruling ended the %s %s for %s: nothing more is owed on %s, and no coin goes back on %s.",
+		orders, owed, joinWithAnd(what), them, them)
 }
 
 func coinCount(n int) string {

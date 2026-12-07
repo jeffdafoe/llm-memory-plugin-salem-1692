@@ -31,7 +31,7 @@ const (
 var toolSpecs = []llm.ToolSpec{
 	{
 		Name:        "read_record",
-		Description: "Read the village's record for one villager over a span of days: everything they did (what they paid, sold, handed over, gathered, ate, where they went) and every word said in the conversations they were part of, by them and by others. With `with`, only what passed between the two of them: the conversations both were in, and each one's dealings naming the other. Dates are village dates, YYYY-MM-DD, both days included; at most 7 days at a time. With no dates, today and the two days before.",
+		Description: "Read the village's record for one villager over a span of days: everything they did (what they paid, sold, handed over, gathered, ate, where they went) and every word said in the conversations they were part of, by them and by others. With `with`, only what passed between the two of them: the conversations both were in, and each one's dealings naming the other — and after it, the orders still open between them now, whatever the dates, each with its number: what was paid, what is not yet handed over, and when each order runs out and gives its coin back on its own. The record does not say which order a handover was for; the open orders do. Dates are village dates, YYYY-MM-DD, both days included; at most 7 days at a time. With no dates, today and the two days before.",
 		Schema: json.RawMessage(`{
             "type": "object",
             "properties": {
@@ -86,7 +86,7 @@ var toolSpecs = []llm.ToolSpec{
 	},
 	{
 		Name:        "rule",
-		Description: "Give the court's ruling. It is final and ends the hearing. `result` is one of: no_case (no case for want of proof — also the answer to a matter brought again after the court has ruled on it); found_for (the court finds for one party; name them in found_for); pay (one party is to hand another a sum of coin; give payer, payee and amount — order within what the payer holds); no_such_charge (a charge of witchcraft, which this court does not hear). `words` is the ruling as everyone the matter concerns will hear it, in the court's own voice.",
+		Description: "Give the court's ruling. It is final and ends the hearing. `result` is one of: no_case (no case for want of proof — also the answer to a matter brought again after the court has ruled on it); found_for (the court finds for one party; name them in found_for); pay (one party is to hand another a sum of coin; give payer, payee and amount — order within what the payer holds. When the sum settles orders the payer still owes the payee, name them in ends_orders: they end, and nothing more is owed or given back on them. An order you leave out stays open, and if it runs out it still gives its coin back on its own, so do not count it in the sum as well. A room booking is never ended); no_such_charge (a charge of witchcraft, which this court does not hear). `words` is the ruling as everyone the matter concerns will hear it, in the court's own voice.",
 		Schema: json.RawMessage(`{
             "type": "object",
             "properties": {
@@ -95,6 +95,7 @@ var toolSpecs = []llm.ToolSpec{
                 "payer":     {"type": "string"},
                 "payee":     {"type": "string"},
                 "amount":    {"type": "integer", "minimum": 1},
+                "ends_orders": {"type": "array", "items": {"type": "integer"}, "description": "Only with pay: the numbers of the open orders this payment settles, as read_record lists them for the two."},
                 "words":     {"type": "string", "maxLength": 1500}
             },
             "required": ["result", "words"],
@@ -138,12 +139,13 @@ func (s *session) run(ctx context.Context, call llm.RawToolCall) string {
 		return s.amendBenchBook(ctx, a.Text)
 	case "rule":
 		var a struct {
-			Result   string `json:"result"`
-			FoundFor string `json:"found_for"`
-			Payer    string `json:"payer"`
-			Payee    string `json:"payee"`
-			Amount   int    `json:"amount"`
-			Words    string `json:"words"`
+			Result     string   `json:"result"`
+			FoundFor   string   `json:"found_for"`
+			Payer      string   `json:"payer"`
+			Payee      string   `json:"payee"`
+			Amount     int      `json:"amount"`
+			Words      string   `json:"words"`
+			EndsOrders []uint64 `json:"ends_orders"`
 		}
 		if err := decodeArgs(call.Arguments, &a); err != nil {
 			return err.Error()
@@ -155,6 +157,13 @@ func (s *session) run(ctx context.Context, call llm.RawToolCall) string {
 			Payee:    a.Payee,
 			Amount:   a.Amount,
 			Words:    a.Words,
+			EndsOrders: func() []sim.OrderID {
+				out := make([]sim.OrderID, 0, len(a.EndsOrders))
+				for _, id := range a.EndsOrders {
+					out = append(out, sim.OrderID(id))
+				}
+				return out
+			}(),
 		})
 	}
 	return fmt.Sprintf("[error] There is no tool named %q.", call.Name)
@@ -222,6 +231,7 @@ func (s *session) readRecord(ctx context.Context, person, with, from, to string)
 	}
 	var events []sim.SimDayEvent
 	header := ""
+	openOrders := ""
 	if strings.TrimSpace(with) != "" {
 		other, msg := s.resolve(ctx, with)
 		if msg != "" {
@@ -229,6 +239,11 @@ func (s *session) readRecord(ctx context.Context, person, with, from, to string)
 		}
 		events, err = s.r.records.LoadDealingsBetween(ctx, who.ID, other.ID, who.Name, other.Name, start, end, maxRecordLines+1)
 		header = fmt.Sprintf("What passed between %s and %s", who.Name, other.Name)
+		// LLM-1266: the open orders are live state, not the record, and do not
+		// depend on the span read; they go after it whatever it holds.
+		if err == nil {
+			openOrders = "\n\n" + s.worldText(ctx, sim.CourtOpenOrdersBetween(who.ID, other.ID))
+		}
 	} else {
 		events, err = s.r.records.LoadDayEvents(ctx, who.ID, start, end)
 		header = "The record of " + who.Name
@@ -241,14 +256,14 @@ func (s *session) readRecord(ctx context.Context, person, with, from, to string)
 	span := fmt.Sprintf("%s to %s", start.In(loc).Format("Jan 2"), lastDay.Format("Jan 2"))
 	lines := renderEvents(events, loc)
 	if len(lines) == 0 {
-		return fmt.Sprintf("%s, %s: nothing is recorded.", header, span)
+		return fmt.Sprintf("%s, %s: nothing is recorded.%s", header, span, openOrders)
 	}
 	more := ""
 	if len(lines) > maxRecordLines {
 		more = fmt.Sprintf("\n(The record goes on past this point; read a shorter span to see the rest.)")
 		lines = lines[:maxRecordLines]
 	}
-	return fmt.Sprintf("%s, %s:\n%s%s", header, span, strings.Join(lines, "\n"), more)
+	return fmt.Sprintf("%s, %s:\n%s%s%s", header, span, strings.Join(lines, "\n"), more, openOrders)
 }
 
 // recordWindow turns village dates into [start, end) instants. The record

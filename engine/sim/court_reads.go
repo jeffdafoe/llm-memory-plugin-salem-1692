@@ -78,6 +78,77 @@ func CourtResolveVillager(name string) Command {
 	}}
 }
 
+// CourtOpenOrdersBetween describes the orders still open between two villagers
+// right now, both ways (LLM-1266). The durable record holds each payment and
+// each handover but not which order a handover was for, nor that an open order
+// gives its coin back on its own when it runs out — so without this the court
+// can count an order twice, or order a payment the order's lapse then pays
+// again. Each line gives the order's number, what was paid, what is still owed,
+// when the order runs out and what happens then, and whether a pay ruling can
+// end it (courtCanEndOrder, the same test ApplyCourtRuling applies to the
+// orders named in ends_orders). A room booking is left out: no ruling ends one.
+func CourtOpenOrdersBetween(a, b ActorID) Command {
+	return Command{Fn: func(w *World) (any, error) {
+		loc := worldLocation(w)
+		var open []*Order
+		for _, o := range w.Orders {
+			if o == nil || o.State != OrderStateReady || itemHasCapability(w, o.Item, "lodging") {
+				continue
+			}
+			if (o.SellerID == a && o.BuyerID == b) || (o.SellerID == b && o.BuyerID == a) {
+				open = append(open, o)
+			}
+		}
+		sort.Slice(open, func(i, j int) bool {
+			if !open[i].CreatedAt.Equal(open[j].CreatedAt) {
+				return open[i].CreatedAt.Before(open[j].CreatedAt)
+			}
+			return open[i].ID < open[j].ID
+		})
+		name := func(id ActorID) string {
+			if x := w.Actors[id]; x != nil {
+				return x.DisplayName
+			}
+			return string(id)
+		}
+		if len(open) == 0 {
+			return fmt.Sprintf("No order is open between %s and %s now.", name(a), name(b)), nil
+		}
+		var lines []string
+		for _, o := range open {
+			lines = append(lines, "- "+courtOpenOrderLine(w, o, name(o.BuyerID), name(o.SellerID), loc))
+		}
+		return fmt.Sprintf("Orders still open between %s and %s now:\n%s", name(a), name(b), strings.Join(lines, "\n")), nil
+	}}
+}
+
+func courtOpenOrderLine(w *World, o *Order, buyer, seller string, loc *time.Location) string {
+	var b strings.Builder
+	goods := inputCountPhrase(w, o.Item, o.Qty*max(len(o.ConsumerIDs), 1))
+	paid := orderAmountPaidAtAccept(o)
+	fmt.Fprintf(&b, "Order %d. On %s, %s ordered %s from %s and paid %s", o.ID, o.CreatedAt.In(loc).Format("Jan 2, 3:04 PM"), buyer, goods, seller, coinCount(paid))
+	if due := orderBalanceDue(o); due > 0 {
+		fmt.Fprintf(&b, " of the %s agreed; the other %s are due when they are handed over", coinCount(o.Amount), coinCount(due))
+	}
+	b.WriteString(". Not yet handed over.")
+	if !o.ExpiresAt.IsZero() {
+		at := o.ExpiresAt.In(loc).Format("Jan 2, 3:04 PM")
+		if orderBalanceDue(o) > 0 && !isWrightServiceOrder(w, o) {
+			fmt.Fprintf(&b, " If it is not handed over by %s, the order ends: the %s go back to %s, unless the goods were ready and %s did not come for them, and then %s keeps them.",
+				at, coinCount(paid), buyer, buyer, seller)
+		} else {
+			fmt.Fprintf(&b, " If it is not handed over by %s, the order ends and the %s go back to %s on their own, as far as %s's purse holds them.",
+				at, coinCount(paid), buyer, seller)
+		}
+	}
+	if courtCanEndOrder(w, o, o.SellerID, o.BuyerID) {
+		fmt.Fprintf(&b, " A ruling that %s pay %s can end this order: name order %d in ends_orders, and then nothing more is owed on it and no coin goes back on it.", seller, buyer, o.ID)
+	} else {
+		b.WriteString(" The work on it is under way right now, so no ruling can end it.")
+	}
+	return b.String()
+}
+
 // CourtPurse describes what a villager holds right now.
 func CourtPurse(name string) Command {
 	return Command{Fn: func(w *World) (any, error) {

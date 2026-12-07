@@ -8,6 +8,7 @@ package pg
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -408,5 +409,212 @@ func crashAndRecover(t *testing.T, keep int) {
 	}
 	if d := final.CoinDealingsFor(lewis, josiah, time.Now().UTC()); d.ReceivedTotal != 10 {
 		t.Fatalf("coin record after reload: lewis received %d from josiah, want 10", d.ReceivedTotal)
+	}
+}
+
+// TestIntegration_Court_CrashEndsOnlyTheRecordedOrders — LLM-1266 across the
+// crash boundary, through the real record, loader and checkpoint. A pay ruling
+// that named an open order is given, its `ruled` rows reach the record, and the
+// engine dies before the checkpoint: the order reloads Ready and the case
+// pending. Recovery must end exactly the recorded order (and a ruling that named
+// none — the shape of every record from before LLM-1266 — must end none); after
+// the next checkpoint and reload the ended order is closed_by_court in
+// pay_ledger, never reloaded, and the case names it.
+func TestIntegration_Court_CrashEndsOnlyTheRecordedOrders(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		ends  []sim.OrderID
+		keep  int
+		want1 string
+	}{
+		{"named, crash after the ruled rows", []sim.OrderID{901}, 3, "closed_by_court"},
+		{"named, crash after the first ruled row", []sim.OrderID{901}, 1, "closed_by_court"},
+		{"named none (a legacy record)", nil, 3, "ready"},
+	} {
+		t.Run(tc.name, func(t *testing.T) { crashAndRecoverOrders(t, tc.ends, tc.keep, tc.want1) })
+	}
+}
+
+func crashAndRecoverOrders(t *testing.T, ends []sim.OrderID, keep int, want901 string) {
+	f := newFixture(t)
+	ctx := t.Context()
+	repo := NewRepository(f.Pool)
+	const (
+		gideon = "66666666-6666-6666-6666-666666666666"
+		josiah = "44444444-4444-4444-4444-444444444444"
+		lewis  = "55555555-5555-5555-5555-555555555555"
+		caseID = sim.CourtCaseID("case-0000cc02")
+	)
+	if _, err := f.Pool.Exec(ctx, `INSERT INTO item_kind (name, display_label, category) VALUES ('shovel', 'Shovel', 'material')`); err != nil {
+		t.Fatalf("seed item_kind: %v", err)
+	}
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	w := checkpointableWorld(repo)
+	w.Actors = map[sim.ActorID]*sim.Actor{
+		gideon: {ID: gideon, DisplayName: "Constable Gideon Marsh", Kind: sim.KindNPCStateful, State: sim.StateIdle, Inventory: map[sim.ItemKind]int{}},
+		josiah: {ID: josiah, DisplayName: "Josiah Thorne", Kind: sim.KindNPCStateful, State: sim.StateIdle, Coins: 100, Inventory: map[sim.ItemKind]int{}},
+		lewis:  {ID: lewis, DisplayName: "Lewis Walker", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle, Coins: 44, Inventory: map[sim.ItemKind]int{}},
+	}
+	// 901 is the order the ruling names; 902 is owed between the same two and
+	// is never named, so it must stay open whatever happens.
+	for _, id := range []sim.OrderID{901, 902} {
+		w.Orders[id] = &sim.Order{ID: id, LedgerID: sim.LedgerID(id), State: sim.OrderStateReady, SellerID: josiah, BuyerID: lewis,
+			Item: "shovel", Qty: 4, Amount: 40, ConsumerIDs: []sim.ActorID{lewis},
+			CreatedAt: now.Add(-3 * time.Hour), ReadyBy: now.Add(-3 * time.Hour), ExpiresAt: now.Add(48 * time.Hour)}
+	}
+	w.CourtCases = map[sim.CourtCaseID]*sim.CourtCase{caseID: {
+		ID: caseID, FiledAt: now.Add(-2 * time.Hour), FiledByID: gideon, FiledByName: "Constable Gideon Marsh",
+		Parties:   []sim.CourtParty{{ActorID: josiah, Name: "Josiah Thorne"}, {ActorID: lewis, Name: "Lewis Walker"}},
+		Complaint: "the shovels never made", Status: sim.CourtCaseStatusPending,
+	}}
+	if err := SaveWorld(ctx, repo, w.BuildCheckpointSnapshot()); err != nil {
+		t.Fatalf("SaveWorld before the ruling: %v", err)
+	}
+
+	w.SetActionLogSink(&crashingSink{pool: f.Pool, keep: keep})
+	if _, err := sim.ApplyCourtRuling(caseID, sim.CourtRuling{Result: sim.CourtResultPay, Payer: "Josiah Thorne", Payee: "Lewis Walker",
+		Amount: 40, Words: "Josiah Thorne is to hand Lewis Walker forty coins for the shovels.", EndsOrders: ends}, now).Fn(w); err != nil {
+		t.Fatalf("first ruling: %v", err)
+	}
+
+	// Crash and reload: no checkpoint since the ruling.
+	loaded, err := LoadWorld(ctx, repo, true)
+	if err != nil {
+		t.Fatalf("LoadWorld after the crash: %v", err)
+	}
+	if loaded.CourtCases[caseID].Status != sim.CourtCaseStatusPending || loaded.Orders[901] == nil || loaded.Orders[901].State != sim.OrderStateReady {
+		t.Fatalf("precondition: the case should reload pending and order 901 Ready")
+	}
+	loaded.SetActionLogSink(&crashingSink{pool: f.Pool, keep: -1})
+
+	alr := &ActionLogRepo{pool: f.Pool}
+	rec, found, err := alr.LoadCourtRecord(ctx, caseID)
+	if err != nil || !found || rec.Ruling == nil {
+		t.Fatalf("LoadCourtRecord found=%v ruling=%v err=%v", found, rec.Ruling != nil, err)
+	}
+	ruling, err := sim.CourtRulingFromRecord(rec)
+	if err != nil {
+		t.Fatalf("CourtRulingFromRecord: %v", err)
+	}
+	if _, err := sim.ApplyCourtRuling(caseID, ruling, time.Now().UTC()).Fn(loaded); err != nil {
+		t.Fatalf("recovery: %v", err)
+	}
+	if err := SaveWorld(ctx, repo, loaded.BuildCheckpointSnapshot()); err != nil {
+		t.Fatalf("SaveWorld after recovery: %v", err)
+	}
+
+	final, err := LoadWorld(ctx, repo, true)
+	if err != nil {
+		t.Fatalf("final LoadWorld: %v", err)
+	}
+	status := map[int64]string{}
+	rows, err := f.Pool.Query(ctx, `SELECT id, fulfillment_status FROM pay_ledger WHERE id IN (901, 902)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var id int64
+		var s string
+		if err := rows.Scan(&id, &s); err != nil {
+			t.Fatal(err)
+		}
+		status[id] = s
+	}
+	rows.Close()
+	if status[901] != want901 || status[902] != "ready" {
+		t.Fatalf("pay_ledger after recovery: 901=%q 902=%q; want %q and ready", status[901], status[902], want901)
+	}
+	if (final.Orders[901] == nil) != (want901 == "closed_by_court") || final.Orders[902] == nil {
+		t.Fatalf("reload: order 901 loaded=%v, 902 loaded=%v", final.Orders[901] != nil, final.Orders[902] != nil)
+	}
+	c := final.CourtCases[caseID]
+	if c.Status != sim.CourtCaseStatusRuled || len(c.EndedOrders) != len(ends) {
+		t.Fatalf("final case = %+v; want ruled, ending %v", c, ends)
+	}
+	// Goods is the catalog's count phrase; this test catalog has no plural label.
+	if len(ends) > 0 && (c.EndedOrders[0].OrderID != 901 || c.EndedOrders[0].Paid != 40 || c.EndedOrders[0].Goods == "") {
+		t.Fatalf("final case EndedOrders = %+v", c.EndedOrders)
+	}
+	// Coin: the court's 40 once, and no lapse refund for an ended order.
+	if final.Actors[josiah].Coins != 60 || final.Actors[lewis].Coins != 84 {
+		t.Fatalf("final purses josiah=%d lewis=%d, want 60 and 84", final.Actors[josiah].Coins, final.Actors[lewis].Coins)
+	}
+}
+
+// TestIntegration_Court_CrashThenTheNamedOrderLapsesAtLoad — LLM-1266, the
+// startup order. The ruling names an order that is already past its time; the
+// engine dies before the checkpoint. LoadWorld lapses that order and refunds
+// the buyer before the court runner recovers anything, so replaying the ruling
+// would pay the buyer twice. Recovery must refuse before any coin moves and
+// leave the case pending for the operator.
+func TestIntegration_Court_CrashThenTheNamedOrderLapsesAtLoad(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	repo := NewRepository(f.Pool)
+	const (
+		gideon = "66666666-6666-6666-6666-666666666666"
+		josiah = "44444444-4444-4444-4444-444444444444"
+		lewis  = "55555555-5555-5555-5555-555555555555"
+		caseID = sim.CourtCaseID("case-0000cc03")
+	)
+	if _, err := f.Pool.Exec(ctx, `INSERT INTO item_kind (name, display_label, category) VALUES ('shovel', 'Shovel', 'material')`); err != nil {
+		t.Fatalf("seed item_kind: %v", err)
+	}
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	w := checkpointableWorld(repo)
+	w.Actors = map[sim.ActorID]*sim.Actor{
+		gideon: {ID: gideon, DisplayName: "Constable Gideon Marsh", Kind: sim.KindNPCStateful, State: sim.StateIdle, Inventory: map[sim.ItemKind]int{}},
+		josiah: {ID: josiah, DisplayName: "Josiah Thorne", Kind: sim.KindNPCStateful, State: sim.StateIdle, Coins: 100, Inventory: map[sim.ItemKind]int{}},
+		lewis:  {ID: lewis, DisplayName: "Lewis Walker", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle, Coins: 44, Inventory: map[sim.ItemKind]int{}},
+	}
+	// Past its time but not yet swept: the sweep runs once a minute.
+	w.Orders[901] = &sim.Order{ID: 901, LedgerID: 901, State: sim.OrderStateReady, SellerID: josiah, BuyerID: lewis,
+		Item: "shovel", Qty: 4, Amount: 40, ConsumerIDs: []sim.ActorID{lewis},
+		CreatedAt: now.Add(-72 * time.Hour), ReadyBy: now.Add(-72 * time.Hour), ExpiresAt: now.Add(-time.Minute)}
+	w.CourtCases = map[sim.CourtCaseID]*sim.CourtCase{caseID: {
+		ID: caseID, FiledAt: now.Add(-2 * time.Hour), FiledByID: gideon, FiledByName: "Constable Gideon Marsh",
+		Parties:   []sim.CourtParty{{ActorID: josiah, Name: "Josiah Thorne"}, {ActorID: lewis, Name: "Lewis Walker"}},
+		Complaint: "the shovels never made", Status: sim.CourtCaseStatusPending,
+	}}
+	if err := SaveWorld(ctx, repo, w.BuildCheckpointSnapshot()); err != nil {
+		t.Fatalf("SaveWorld before the ruling: %v", err)
+	}
+	w.SetActionLogSink(&crashingSink{pool: f.Pool, keep: 3})
+	if _, err := sim.ApplyCourtRuling(caseID, sim.CourtRuling{Result: sim.CourtResultPay, Payer: "Josiah Thorne", Payee: "Lewis Walker",
+		Amount: 40, Words: "Josiah Thorne is to hand Lewis Walker forty coins for the shovels.", EndsOrders: []sim.OrderID{901}}, now).Fn(w); err != nil {
+		t.Fatalf("first ruling: %v", err)
+	}
+
+	loaded, err := LoadWorld(ctx, repo, true)
+	if err != nil {
+		t.Fatalf("LoadWorld after the crash: %v", err)
+	}
+	if o := loaded.Orders[901]; o == nil || o.State != sim.OrderStateExpired || loaded.Actors[josiah].Coins != 60 || loaded.Actors[lewis].Coins != 84 {
+		t.Fatalf("precondition: the load should lapse order 901 and refund its 40 coins (josiah=%d lewis=%d)", loaded.Actors[josiah].Coins, loaded.Actors[lewis].Coins)
+	}
+	loaded.SetActionLogSink(&crashingSink{pool: f.Pool, keep: -1})
+
+	alr := &ActionLogRepo{pool: f.Pool}
+	rec, found, err := alr.LoadCourtRecord(ctx, caseID)
+	if err != nil || !found {
+		t.Fatalf("LoadCourtRecord found=%v err=%v", found, err)
+	}
+	ruling, err := sim.CourtRulingFromRecord(rec)
+	if err != nil {
+		t.Fatalf("CourtRulingFromRecord: %v", err)
+	}
+	if _, err := sim.ApplyCourtRuling(caseID, ruling, time.Now().UTC()).Fn(loaded); err == nil || !strings.Contains(err.Error(), "left for the operator") {
+		t.Fatalf("recovery err = %v, want a refusal left for the operator", err)
+	}
+	if loaded.CourtCases[caseID].Status != sim.CourtCaseStatusPending || loaded.Actors[josiah].Coins != 60 || loaded.Actors[lewis].Coins != 84 {
+		t.Fatalf("a refused recovery moved something: case %s, josiah %d, lewis %d", loaded.CourtCases[caseID].Status, loaded.Actors[josiah].Coins, loaded.Actors[lewis].Coins)
+	}
+	var paidRows int
+	if err := f.Pool.QueryRow(ctx, `SELECT count(*) FROM agent_action_log WHERE action_type = 'paid' AND payload->>'court_case_id' = $1`, string(caseID)).Scan(&paidRows); err != nil {
+		t.Fatal(err)
+	}
+	if paidRows != 0 {
+		t.Fatalf("%d court payments on record after a refused recovery, want 0", paidRows)
 	}
 }

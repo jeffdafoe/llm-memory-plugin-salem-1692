@@ -330,6 +330,8 @@ func DeliverOrder(sellerID ActorID, orderID OrderID, at time.Time) Command {
 				return nil, fmt.Errorf("deliver_order: order %d already delivered", orderID)
 			case OrderStateExpired:
 				return nil, fmt.Errorf("deliver_order: order %d already expired", orderID)
+			case OrderStateClosedByCourt:
+				return nil, fmt.Errorf("deliver_order: order %d was closed by the magistrates", orderID)
 			case OrderStateReady:
 				// fall through
 			default:
