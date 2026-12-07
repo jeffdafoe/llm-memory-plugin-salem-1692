@@ -16,7 +16,10 @@ import (
 //   - out of ore, the walk to his own pit ("## Your bushes to harvest"), and a
 //     produce steer that names the ore rather than telling him to make;
 //   - out of firewood, the buy directory pointing at the General Store;
-//   - mid-batch, the in-flight line and "stay at your post";
+//   - mid-batch with fuel to spare, the in-flight line and "stay at your post";
+//   - mid-batch on his last bundle of firewood, the buy cue that sends him out
+//     for more while the batch waits (a known edge: progress needs him
+//     inside; recorded here, not endorsed);
 //   - the distributor's own view: the Bloomery listed as the place to restock
 //     iron.
 
@@ -42,9 +45,15 @@ func init() {
 		},
 		perceptionScenario{
 			name: "ironmaster_batch_in_flight",
-			summary: "Bloomery: a batch of bar iron in the furnace with about an hour left. The in-flight line says it only " +
-				"moves along at his post; no second produce offer.",
+			summary: "Bloomery: a batch of bar iron in the furnace with about an hour left and 3 firewood (above the reorder " +
+				"line). The in-flight line says it only moves along at his post, and he is told to stay at his post.",
 			build: ironmasterBatchInFlight,
+		},
+		perceptionScenario{
+			name: "ironmaster_batch_in_flight_low_firewood",
+			summary: "Bloomery: the same batch, but on his last bundle of firewood. The buy cue sends him to the store for " +
+				"more while the batch waits — recorded as the live behaviour (leaving pauses the batch), not endorsed.",
+			build: ironmasterBatchInFlightLowFirewood,
 		},
 		perceptionScenario{
 			name: "distributor_restocks_iron_from_the_bloomery",
@@ -156,12 +165,20 @@ func ironmasterOutOfFirewood() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	return bloomerySnapshot(ironmaster(map[sim.ItemKind]int{"bog_ore": 6})), ironmasterID, nil
 }
 
-func ironmasterBatchInFlight() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
-	malcolm := ironmaster(map[sim.ItemKind]int{"bog_ore": 2, "firewood": 1})
+func ironmasterMidBatch(firewood int) (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	malcolm := ironmaster(map[sim.ItemKind]int{"bog_ore": 2, "firewood": firewood})
 	malcolm.ProductionItem = "iron"
 	malcolm.ProductionBatchQty = 1
 	malcolm.ProductionRemainingSeconds = 3600
 	return bloomerySnapshot(malcolm), ironmasterID, nil
+}
+
+func ironmasterBatchInFlight() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	return ironmasterMidBatch(3)
+}
+
+func ironmasterBatchInFlightLowFirewood() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	return ironmasterMidBatch(1)
 }
 
 func distributorRestocksIronFromTheBloomery() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
@@ -178,42 +195,72 @@ func distributorRestocksIronFromTheBloomery() (*sim.Snapshot, sim.ActorID, []sim
 // TestGoldensBloomeryLoopCues pins what each Bloomery scenario must and must
 // not say, so the loop cannot quietly lose a step: ore from his own pit,
 // firewood from the store, the make offered only with the makings, the batch
-// left alone while it runs, and the bars reaching the distributor.
+// left alone while it runs, and the distributor sent to the Bloomery for iron.
+// It pins the purchase ROUTE, not a completed wholesale sale.
 func TestGoldensBloomeryLoopCues(t *testing.T) {
+	const startBatch = "Start a batch with produce"
 	render := func(name string, build func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta)) string {
 		return renderScenario(perceptionScenario{name: name, build: build})
 	}
 
 	onHand := render("ironmaster_makings_on_hand", ironmasterMakingsOnHand)
-	if !strings.Contains(onHand, "produce") {
-		t.Errorf("makings on hand: no produce offer for bar iron:\n%s", onHand)
+	if trade := promptSection(onHand, "## Your trade"); !strings.Contains(trade, "bars of iron") ||
+		!strings.Contains(trade, "you have the makings") || !strings.Contains(trade, startBatch) {
+		t.Errorf("makings on hand: no start-batch offer for bar iron in his trade scene:\n%s", onHand)
 	}
 
 	noOre := render("ironmaster_out_of_ore_own_pit", ironmasterOutOfOreOwnPit)
-	pit := promptSection(noOre, "## Your bushes to harvest")
-	if !strings.Contains(pit, `destination "bog_ore_pit"`) {
-		t.Errorf("out of ore: no walk to his own pit:\n%s", noOre)
+	if pit := promptSection(noOre, "## Your bushes to harvest"); !strings.Contains(pit, "Bog ore") ||
+		!strings.Contains(pit, `destination "bog_ore_pit"`) {
+		t.Errorf("out of ore: no walk to his own pit for bog ore:\n%s", noOre)
 	}
-	if strings.Contains(noOre, "Start a batch with produce") {
+	if strings.Contains(noOre, startBatch) {
 		t.Errorf("out of ore: told to start a batch he has no ore for:\n%s", noOre)
 	}
 
 	noWood := render("ironmaster_out_of_firewood", ironmasterOutOfFirewood)
-	if section := restockingSection(noWood); !strings.Contains(strings.ToLower(section), "firewood") ||
-		!strings.Contains(section, "destination: general_store") {
-		t.Errorf("out of firewood: the restocking directory does not send him to the store for firewood:\n%s", noWood)
+	if route := restockRoute(restockingSection(noWood), "Firewood"); !strings.Contains(route, "destination: general_store") {
+		t.Errorf("out of firewood: the firewood entry does not send him to the store (route %q):\n%s", route, noWood)
+	}
+	if strings.Contains(noWood, startBatch) {
+		t.Errorf("out of firewood: told to start a batch he has no firewood for:\n%s", noWood)
 	}
 
 	running := render("ironmaster_batch_in_flight", ironmasterBatchInFlight)
-	if !strings.Contains(running, "You are making a batch of") {
-		t.Errorf("batch in flight: no in-flight line:\n%s", running)
+	for _, want := range []string{"You are making a batch of Bar iron", "it only moves along while you're at your post",
+		"stay and look after your work"} {
+		if !strings.Contains(running, want) {
+			t.Errorf("batch in flight: missing %q:\n%s", want, running)
+		}
 	}
-	if strings.Contains(running, "Start a batch with produce") {
-		t.Errorf("batch in flight: offered a second batch:\n%s", running)
+	for _, banned := range []string{startBatch, "## Restocking"} {
+		if strings.Contains(running, banned) {
+			t.Errorf("batch in flight with fuel to spare: %q rendered:\n%s", banned, running)
+		}
 	}
 
 	josiah := render("distributor_restocks_iron_from_the_bloomery", distributorRestocksIronFromTheBloomery)
-	if section := restockingSection(josiah); !strings.Contains(section, "Malcolm Reid") && !strings.Contains(section, "Bloomery") {
-		t.Errorf("distributor: the Bloomery is not where his directory sends him for iron:\n%s", josiah)
+	if route := restockRoute(restockingSection(josiah), "Bar iron"); !strings.Contains(route, "destination: bloomery") {
+		t.Errorf("distributor: the iron entry does not send him to the Bloomery (route %q):\n%s", route, josiah)
 	}
+}
+
+// restockRoute is the "  - buy from …" lines under the restocking entry for
+// the good labelled label ("- You have N <label> on hand"), or "".
+func restockRoute(section, label string) string {
+	lines := strings.Split(section, "\n")
+	for i, line := range lines {
+		if !strings.HasPrefix(line, "- ") || !strings.Contains(line, " "+label+" on hand") {
+			continue
+		}
+		var route []string
+		for _, next := range lines[i+1:] {
+			if !strings.HasPrefix(next, "  ") {
+				break
+			}
+			route = append(route, strings.TrimSpace(next))
+		}
+		return strings.Join(route, "\n")
+	}
+	return ""
 }

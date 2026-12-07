@@ -9440,10 +9440,11 @@ func TestVendorOperatingCueOnlyDuringOperatingHours(t *testing.T) {
 		// LLM-634: the same miller alone at his degraded Mill — same post, same hours.
 		"miller_at_degraded_mill_keeps_water_forage_cue": true,
 		// LLM-1261: Malcolm Reid at his Bloomery, on shift, at post, no sales on record.
-		"ironmaster_makings_on_hand":    true,
-		"ironmaster_out_of_ore_own_pit": true,
-		"ironmaster_out_of_firewood":    true,
-		"ironmaster_batch_in_flight":    true,
+		"ironmaster_makings_on_hand":              true,
+		"ironmaster_out_of_ore_own_pit":           true,
+		"ironmaster_out_of_firewood":              true,
+		"ironmaster_batch_in_flight":              true,
+		"ironmaster_batch_in_flight_low_firewood": true,
 	}
 	for _, sc := range perceptionScenarios {
 		sc := sc
@@ -9581,10 +9582,11 @@ func TestVendorConcessionLineOnlyWhenTradeSlow(t *testing.T) {
 		// LLM-634: the degraded-Mill miller carries no sales either.
 		"miller_at_degraded_mill_keeps_water_forage_cue": true,
 		// LLM-1261: Malcolm Reid at his Bloomery, on shift, at post, no sales on record.
-		"ironmaster_makings_on_hand":    true,
-		"ironmaster_out_of_ore_own_pit": true,
-		"ironmaster_out_of_firewood":    true,
-		"ironmaster_batch_in_flight":    true,
+		"ironmaster_makings_on_hand":              true,
+		"ironmaster_out_of_ore_own_pit":           true,
+		"ironmaster_out_of_firewood":              true,
+		"ironmaster_batch_in_flight":              true,
+		"ironmaster_batch_in_flight_low_firewood": true,
 	}
 	for _, sc := range perceptionScenarios {
 		sc := sc
