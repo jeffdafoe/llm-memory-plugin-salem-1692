@@ -1133,7 +1133,12 @@ func remove_npc_by_id(npc_id: String) -> void:
     var container: Node2D = placed_npcs.get(npc_id, null)
     if container == null:
         return
+    var was_inside := str(container.get_meta("inside_structure_id", ""))
     placed_npcs.erase(npc_id)
+    # Gone from placed_npcs before the scan, so a worker removed inside the
+    # Bloomery no longer keeps it smoking (queue_free leaves the node valid
+    # to the end of the frame).
+    sync_furnace_smoke(placed_objects.get(was_inside, null))
     var well := str(container.get_meta("well_drink_at", ""))
     if well != "":
         _drop_haul(container, well)
@@ -1317,7 +1322,6 @@ func _render_npc(npc: Dictionary) -> void:
     var inside: bool = inside_structure_id != ""
     container.set_meta("inside", inside)
     container.set_meta("inside_structure_id", inside_structure_id)
-    sync_furnace_smoke(placed_objects.get(inside_structure_id, null))
     container.visible = _compute_npc_visible(inside, inside_structure_id)
     container.position = Vector2(npc.get("current_x", 0.0), npc.get("current_y", 0.0))
     _set_room_square(container, npc.get("room_square", null), str(npc.get("room_chore", "")))
@@ -1348,6 +1352,9 @@ func _render_npc(npc: Dictionary) -> void:
 
     objects_node.add_child(container)
     placed_npcs[npc_id] = container
+    # A villager already inside the Bloomery at load sets it smoking; after
+    # placed_npcs has them, so the scan counts them.
+    sync_furnace_smoke(placed_objects.get(str(container.get_meta("inside_structure_id", "")), null))
     # Initial sleep/rest visual for an NPC already dormant at render time (a
     # snapshot load or re-render of a sleeper). Live transitions after this
     # arrive via apply_npc_dormancy_changed.

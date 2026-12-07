@@ -38,6 +38,7 @@ func _initialize() -> void:
         get_root().add_child(host)
         var stack := ChimneySmokeScript.new()
         stack.flue = ChimneySmokeScript.BLOOMERY_STACK
+        stack.set_breeze([0.0, 0.5, 1.0][i])
         host.add_child(stack)
         smokes.append(stack)
         var haze := ChimneySmokeScript.new()

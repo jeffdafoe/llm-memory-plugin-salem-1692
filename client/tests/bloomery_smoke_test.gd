@@ -84,8 +84,6 @@ func _world() -> Node2D:
 
 
 func _free(world) -> void:
-    for npc in world.placed_npcs.values():
-        npc.free()
     world.objects_node.queue_free()
     world.free()
 
@@ -96,11 +94,43 @@ func _place(world, id := "bloomery") -> Node2D:
     return world.placed_objects[id]
 
 
-## A villager, inside `inside` ("" for out of doors).
-func _villager(world, id: String, inside: String) -> void:
-    var npc := Node2D.new()
-    npc.set_meta("inside_structure_id", inside)
-    world.placed_npcs[id] = npc
+## A villager standing out of doors, the shape world.gd keeps (as
+## house_west_small_test.gd builds it), in placed_npcs.
+func _villager(world, id: String) -> Node2D:
+    var v := Node2D.new()
+    v.position = AT
+    v.set_meta("facing", "south")
+    v.set_meta("inside", false)
+    v.set_meta("inside_structure_id", "")
+    var sprite := AnimatedSprite2D.new()
+    sprite.name = "CharacterSprite"
+    sprite.sprite_frames = SpriteFrames.new()
+    v.add_child(sprite)
+    world.objects_node.add_child(v)
+    world.placed_npcs[id] = v
+    return v
+
+
+## The inside change the engine sends, through world.apply_npc_inside_change.
+func _go(world, id: String, inside: String) -> void:
+    world.apply_npc_inside_change({"id": id, "inside": inside != "", "inside_structure_id": inside, "x": 162, "y": 123})
+
+
+const NPC_SHEET := "/tilesets/test/villager.png"
+
+
+## A villager row as the NPC list gives it (agent_room_square_test.gd's), for
+## world._render_npc.
+func _row(id: String, inside: String) -> Dictionary:
+    var anims := []
+    var row := 0
+    for d in ["south", "east", "north", "west"]:
+        anims.append({"direction": d, "animation": "idle", "row_index": row, "frame_count": 1})
+        row += 1
+    var sprite := {"id": "p", "sheet": NPC_SHEET, "frame_width": 32, "frame_height": 32, "render_scale": 2.0, "animations": anims}
+    var api: Node = root.get_node("VillageApi")
+    return api.normalize_agent(JSON.parse_string(JSON.stringify({"id": id, "display_name": id, "kind": "npc_stateful",
+        "state": "idle", "x": 162, "y": 123, "facing": "south", "inside_structure_id": inside, "sprite": sprite})))
 
 
 func _smoking(node: Node2D) -> Array:
@@ -130,28 +160,43 @@ func _test_smoke_follows_the_workers() -> void:
     var world = _world()
     var bloomery := _place(world)
     _check("nobody inside: no smoke nodes", bloomery.get_node_or_null("FurnaceStack") == null and bloomery.get_node_or_null("FurnaceHaze") == null, true)
-    _villager(world, "lewis", "workshop")
-    world.sync_furnace_smoke(bloomery)
+    _villager(world, "lewis")
+    _villager(world, "malcolm")
+    _villager(world, "hand")
+    _go(world, "lewis", "workshop")
     _check("a villager in another building: no smoke", _smoking(bloomery), [false, false])
-    _villager(world, "malcolm", "bloomery")
-    world.sync_furnace_smoke(bloomery)
-    _check("Malcolm inside: stack and haze", _smoking(bloomery), [true, true])
+    _go(world, "malcolm", "bloomery")
+    _check("Malcolm goes in: stack and haze", _smoking(bloomery), [true, true])
     _check("the stack leaves the painted flue", bloomery.get_node("FurnaceStack").flue, ChimneySmoke.BLOOMERY_STACK)
-    _villager(world, "hand", "bloomery")
-    world.placed_npcs["malcolm"].set_meta("inside_structure_id", "")
-    world.sync_furnace_smoke(bloomery)
-    _check("Malcolm out, a hand still in: smokes", _smoking(bloomery), [true, true])
-    world.placed_npcs["hand"].set_meta("inside_structure_id", "")
-    world.sync_furnace_smoke(bloomery)
-    _check("the last one out: the smoke stops", _smoking(bloomery), [false, false])
+    _go(world, "hand", "bloomery")
+    _go(world, "malcolm", "")
+    _check("Malcolm comes out, a hand still in: smokes", _smoking(bloomery), [true, true])
+    _go(world, "malcolm", "bloomery")
+    # Removed from the map while inside: no inside change comes for them.
+    world.remove_npc_by_id("hand")
+    _check("one of two workers removed: still smokes", _smoking(bloomery), [true, true])
+    world.remove_npc_by_id("malcolm")
+    _check("the last worker removed: the smoke stops", _smoking(bloomery), [false, false])
     world.sync_furnace_smoke(null)
     world.sync_furnace_smoke(world.objects_node)
     _check("a null or other node is a no-op", true, true)
     _free(world)
 
-    # Placed with Malcolm already inside (he loaded first): it smokes at once.
+    # The villager list loads Malcolm already inside a Bloomery placed before.
     world = _world()
-    _villager(world, "malcolm", "bloomery")
+    world._npc_sheets = {NPC_SHEET: ImageTexture.create_from_image(Image.create(128, 128, false, Image.FORMAT_RGBA8))}
+    bloomery = _place(world)
+    world._render_npc(_row("malcolm", "bloomery"))
+    _check("Malcolm loaded inside: placed", world.placed_npcs.has("malcolm"), true)
+    _check("Malcolm loaded inside: smokes", _smoking(bloomery), [true, true])
+    world._render_npc(_row("lewis", ""))
+    _check("a villager loaded out of doors changes nothing", _smoking(bloomery), [true, true])
+    _free(world)
+
+    # The Bloomery placed after Malcolm, already inside, was loaded.
+    world = _world()
+    var m := _villager(world, "malcolm")
+    m.set_meta("inside_structure_id", "bloomery")
     bloomery = _place(world)
     _check("placed with Malcolm inside: smokes", _smoking(bloomery), [true, true])
     _free(world)
