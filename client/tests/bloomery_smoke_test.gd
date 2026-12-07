@@ -187,6 +187,21 @@ func _test_pall_levels_and_spreads() -> void:
     chimney.free()
     _check("big puffs come in steps of 4 px", ChimneySmoke.radius_step(101), 100)
     _check("small puffs keep every size", ChimneySmoke.radius_step(17), 17)
+    # A chimney's puff at radius 27 draws at 27, as before; the stack's steps.
+    var grown := {"age": 1.0, "largest": 27}
+    chimney = ChimneySmoke.new()
+    chimney.life = 1.0
+    _check("a chimney draws every radius (27)", chimney._radius(grown), 27)
+    chimney.free()
+    stack = ChimneySmoke.new()
+    stack.stack()
+    stack.life = 1.0
+    _check("the stack's puffs step (27 -> 24)", stack._radius(grown), 24)
+    stack.free()
+    var haze = ChimneySmoke.new()
+    haze.haze()
+    _check("the haze's puffs step too", haze.stepped, true)
+    haze.free()
     _done()
 
 
