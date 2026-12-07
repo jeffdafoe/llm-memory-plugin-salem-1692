@@ -42,6 +42,19 @@ const STACK_WOBBLE := 24.0
 const STACK_VARY := 0.35
 const STACK_SOOT := Color(0.13, 0.11, 0.08, 0.55)
 const STACK_THIN := Color(0.4, 0.36, 0.27, 0.0)
+## The stack billows in bursts: every few minutes the furnace is charged with
+## charcoal and ore and the pall pours out for a while (BURST_LENGTH s, easing
+## in and out over BURST_RAMP s); between, a thin trickle (TRICKLE_*: a puff
+## that often, that big, that dark). Time is cut into BURST_CYCLE-second
+## cycles with one burst in each, at a point set by a hash of the cycle's
+## number, so the gaps are uneven. It is read on the engine clock where there
+## is one, as the wind is, so every player sees the same burst.
+const BURST_CYCLE := 240.0
+const BURST_LENGTH := 40.0
+const BURST_RAMP := 8.0
+const TRICKLE_EVERY := 1.5
+const TRICKLE_LARGEST := 60
+const TRICKLE_SOOT := Color(0.13, 0.11, 0.08, 0.3)
 ## The haze: a heavy dirty smoke that rolls out from under the shed, barely
 ## rises, spreads out over the ground every way (HAZE_SPLAY) and hangs long,
 ## each puff its own size and shade (HAZE_VARY). It changes with its own slow
@@ -125,6 +138,10 @@ var splay := 0.0
 ## Whether big puffs are drawn from a few shapes (radius_step): the Bloomery's
 ## huge puffs are; a chimney's draw every radius as before.
 var stepped := false
+## Whether the smoke comes in bursts (the Bloomery's stack), and the burst held
+## for the render check (set_burst; below 0: the clock's).
+var bursts := false
+var _held_burst := -1.0
 ## Whether this node is the Bloomery's haze (haze()), and the breeze held for
 ## the render check (set_breeze; below 0: the village's).
 var _haze := false
@@ -157,6 +174,7 @@ func stack() -> void:
     ceiling = STACK_CEILING
     splay = STACK_SPLAY
     stepped = true
+    bursts = true
 
 
 ## Make this node the Bloomery's haze about the shed (see HAZE_CALM).
@@ -177,6 +195,23 @@ func set_breeze(b: float) -> void:
     _held_breeze = b
 
 
+## Hold this node's burst at k (0 trickle, 1 full burst): for the render check
+## and the tests.
+func set_burst(k: float) -> void:
+    _held_burst = k
+
+
+## How hard the Bloomery's furnace smokes at time now (unix seconds): 0 a
+## trickle, 1 a full burst. The same for everyone at a given time.
+static func furnace_burst(now: float) -> float:
+    var cycle := floori(now / BURST_CYCLE)
+    var start := float(_hash(cycle) % 1000) / 1000.0 * (BURST_CYCLE - BURST_LENGTH)
+    var t := now - cycle * BURST_CYCLE - start
+    if t < 0.0 or t > BURST_LENGTH:
+        return 0.0
+    return smoothstep(0.0, BURST_RAMP, t) * (1.0 - smoothstep(BURST_LENGTH - BURST_RAMP, BURST_LENGTH, t))
+
+
 ## The village's breeze at world x at time now (unix seconds): 0 calm to 1
 ## breezy. The same everywhere for everyone at a given time and place; a gust
 ## felt at x is felt at x + d, d / BREEZE_SPEED seconds later.
@@ -190,22 +225,38 @@ static func village_breeze(x: float, now: float) -> float:
 
 
 static func _spell_level(spell: int) -> float:
-    # A small integer hash: the same spell gives the same level everywhere.
-    var h := (spell * 2654435761) & 0x7fffffff
+    return BREEZE_LEVELS[_hash(spell) % BREEZE_LEVELS.size()]
+
+
+# A small integer hash: the same number gives the same value everywhere.
+static func _hash(n: int) -> int:
+    var h := (n * 2654435761) & 0x7fffffff
     h = ((h >> 13) ^ h) * 1274126177 & 0x7fffffff
-    return BREEZE_LEVELS[(h >> 7) % BREEZE_LEVELS.size()]
+    return h >> 7
 
 
 ## This node's breeze now: held, or the village's at its flue.
 func breeze_here() -> float:
     if _held_breeze >= 0.0:
         return _held_breeze
+    return village_breeze(global_position.x + flue.x, _now())
+
+
+## This node's burst now: held, or the furnace's on the clock.
+func burst_here() -> float:
+    if _held_burst >= 0.0:
+        return _held_burst
+    return furnace_burst(_now())
+
+
+## The engine clock, or this machine's before the first world read.
+func _now() -> float:
     var now := 0.0
     if clock.is_valid():
         now = clock.call()
     if now <= 0.0:
         now = Time.get_unix_time_from_system()
-    return village_breeze(global_position.x + flue.x, now)
+    return now
 
 
 ## The flue of a building whose chimney smokes while its hearth burns, or null.
@@ -220,8 +271,12 @@ func _process(delta: float) -> void:
             lit = false
     _next -= delta
     if lit and _next <= 0.0:
-        _next = every * randf_range(0.6, 1.5)
+        var burst := burst_here() if bursts else 1.0
+        _next = lerpf(TRICKLE_EVERY, every, burst) * randf_range(0.6, 1.5)
         var puff := {"age": 0.0, "x": 0.0, "sway": randf() * TAU, "shape": randi() % 2}
+        if bursts:
+            puff["largest"] = lerpf(TRICKLE_LARGEST, largest, burst)
+            puff["soot"] = TRICKLE_SOOT.lerp(soot, burst)
         if vary > 0.0:
             puff["scale"] = randf_range(1.0 - vary, 1.0 + vary)
             puff["tone"] = randf_range(-vary, vary) * 0.25

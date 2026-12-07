@@ -7,6 +7,8 @@ extends SceneTree
 ##   - the Bloomery smokes (stack and haze) while anyone is inside it and stops
 ##     when the last one leaves; a villager inside another building does not
 ##     light it; a Bloomery placed with someone already inside smokes;
+##   - the stack billows in bursts at uneven gaps, the same for everyone at a
+##     given time, and trickles between; a chimney does not;
 ##   - the village's breeze stays between calm and breezy, is the same for the
 ##     same place and time, rolls west to east at BREEZE_SPEED, and has both
 ##     calms and blows across a day.
@@ -18,6 +20,7 @@ extends SceneTree
 const TESTS := [
     "_test_flue_is_the_stack",
     "_test_pall_levels_and_spreads",
+    "_test_furnace_bursts",
     "_test_smoke_follows_the_workers",
     "_test_village_breeze",
 ]
@@ -163,6 +166,7 @@ func _test_pall_levels_and_spreads() -> void:
     var stack = ChimneySmoke.new()
     stack.stack()
     stack.set_breeze(0.0)
+    stack.set_burst(1.0)
     seed(1692)
     for i in int(ChimneySmoke.STACK_LIFE * 30.0):
         stack._process(1.0 / 30.0)
@@ -208,6 +212,76 @@ func _test_pall_levels_and_spreads() -> void:
 const LIFE_CHECK := 6.0
 
 
+## The furnace's bursts across a day: between trickle and full, smooth, at
+## uneven gaps, a sixth of the time or so; the stack's puffs are few, small
+## and faint in a trickle and come thick in a burst; a chimney ignores it.
+func _test_furnace_bursts() -> void:
+    var lo := 1.0
+    var hi := 0.0
+    var on := 0
+    var n := 0
+    var starts: Array = []
+    var was := 0.0
+    var smooth := true
+    for i in 43200:         # a day, two seconds at a time
+        var k := ChimneySmoke.furnace_burst(NOW + i * 2.0)
+        lo = minf(lo, k)
+        hi = maxf(hi, k)
+        n += 1
+        if k > 0.0:
+            on += 1
+            if was == 0.0:
+                starts.append(i * 2.0)
+        if absf(k - was) > 0.4:
+            smooth = false
+        was = k
+    _check("never below a trickle", lo, 0.0)
+    _check("full bursts (%.2f)" % hi, hi > 0.99, true)
+    _check("bursting about a sixth of the day (%d of %d)" % [on, n],
+        on > n * 0.1 and on < n * 0.25, true)
+    _check("about a burst a cycle (%d)" % starts.size(),
+        absi(starts.size() - int(86400.0 / ChimneySmoke.BURST_CYCLE)) <= 2, true)
+    var shortest := INF
+    var longest := 0.0
+    for j in range(1, starts.size()):
+        var gap: float = starts[j] - starts[j - 1]
+        shortest = minf(shortest, gap)
+        longest = maxf(longest, gap)
+    _check("uneven gaps (%.0f to %.0f s)" % [shortest, longest], longest - shortest > ChimneySmoke.BURST_CYCLE * 0.5, true)
+    _check("a burst never starts on the last's heels (%.0f s)" % shortest, shortest >= ChimneySmoke.BURST_LENGTH, true)
+    _check("eases in and out", smooth, true)
+    _check("the same time, the same burst",
+        ChimneySmoke.furnace_burst(NOW + 1234.0), ChimneySmoke.furnace_burst(NOW + 1234.0))
+
+    var counts := []
+    for k in [0.0, 1.0]:
+        var stack = ChimneySmoke.new()
+        stack.stack()
+        stack.set_breeze(0.0)
+        stack.set_burst(k)
+        seed(1692)
+        for i in int(ChimneySmoke.STACK_LIFE * 30.0):
+            stack._process(1.0 / 30.0)
+        counts.append(stack._puffs.size())
+        if k == 0.0:
+            var faint := true
+            for puff in stack._puffs:
+                if puff["largest"] != float(ChimneySmoke.TRICKLE_LARGEST) or puff["soot"] != ChimneySmoke.TRICKLE_SOOT:
+                    faint = false
+            _check("a trickle's puffs are small and faint", faint, true)
+        stack.free()
+    _check("a trickle: a puff every second or two (%d in a minute)" % counts[0], counts[0] > 25 and counts[0] < 60, true)
+    _check("a burst: the full pall (%d in a minute)" % counts[1], counts[1] > 180, true)
+    var chimney = ChimneySmoke.new()
+    chimney.set_burst(0.0)
+    seed(1692)
+    for i in int(ChimneySmoke.LIFE * 30.0):
+        chimney._process(1.0 / 30.0)
+    _check("a chimney ignores bursts (%d puffs)" % chimney._puffs.size(), chimney._puffs.size() > 10, true)
+    chimney.free()
+    _done()
+
+
 func _test_smoke_follows_the_workers() -> void:
     _register(root.get_node("Catalog"))
     var world = _world()
@@ -228,7 +302,9 @@ func _test_smoke_follows_the_workers() -> void:
         [ChimneySmoke.STACK_LIFE, ChimneySmoke.STACK_EVERY, ChimneySmoke.STACK_RISE, ChimneySmoke.STACK_LARGEST,
             ChimneySmoke.STACK_SPREAD, ChimneySmoke.STACK_SOOT, ChimneySmoke.STACK_THIN,
             ChimneySmoke.STACK_WOBBLE, ChimneySmoke.STACK_VARY, ChimneySmoke.STACK_CEILING, ChimneySmoke.STACK_SPLAY])
+    _check("the stack smokes in bursts", stack.bursts, true)
     var haze = bloomery.get_node("FurnaceHaze")
+    _check("the haze does not", haze.bursts, false)
     _check("the haze keeps its own",
         [haze.life, haze.every, haze.smallest, haze.thin, haze.splay, haze.vary, haze.ceiling],
         [ChimneySmoke.HAZE_LIFE, ChimneySmoke.HAZE_EVERY, ChimneySmoke.HAZE_SMALLEST, ChimneySmoke.HAZE_THIN,
