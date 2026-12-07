@@ -1003,6 +1003,8 @@ func _on_edit_toggled(active: bool) -> void:
     editor_panel.visible = active
     editor.active = active
     camera.editor_active = active
+    # A school's home shows only in the editor (LLM-1269).
+    world.roaming_fish.editing = active
     if top_bar != null:
         top_bar.set_cursor_tile_visible(active)
     if active:
@@ -1060,6 +1062,7 @@ func _show_login_screen(message: String) -> void:
         config_panel.visible = false
     editor.active = false
     camera.editor_active = false
+    world.roaming_fish.editing = false
     if login_screen != null:
         login_screen.modulate = Color(1, 1, 1, 1)
         login_screen.visible = true

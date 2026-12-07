@@ -6,7 +6,10 @@ the surface. Every pixel is drawn here, no pack art.
     python tools/landscape-art/fish.py --check     # every frame inside its frame, sheets their size
 
 Writes client/assets/trees/<piece>.png. Each sheet is one row: a seamless
-FRAMES-long swim at FPS, left to right, at the piece's frame size. The water
+FRAMES-long swim at FPS, left to right, at the piece's frame size. The
+village shows it only in the editor, where the school's home is; in play the
+school's fish roam its water (LLM-1269), drawn from <piece>-swim.png (see
+"roaming" below). The water
 does not freeze in the village, so a school has the one look all year.
 Rerunning writes the same files. After a change, run
 `godot_console --headless --path client --import` (or the Linux Godot) so
@@ -297,15 +300,17 @@ def body_poly(pts, widths, nrm, scale=1.0, shift=(0.0, 0.0)):
     return [nose] + left + right[::-1]
 
 
-def paint_fish(f, sp, t, plen, rnd_seed):
-    """One fish, on a layer the size of the painting, in its own colours."""
-    pts, widths = spine(f, sp, t, plen)
+def paint_fish(f, sp, t, plen, rnd_seed, pose=None):
+    """One fish, on a layer the size of the painting, in its own colours.
+    pose, (points, widths, turn), paints a roaming fish's pose instead of
+    f's place on its path (f is then None)."""
+    pts, widths = pose[:2] if pose else spine(f, sp, t, plen)
     nrm = normals(pts)
     lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(lay)
     big = lambda poly: [to_big(p) for p in poly]
     n = len(pts) - 1
-    length = sp.length * f.scale
+    length = sp.length * (f.scale if f else 1.0)
 
     # the tail fin: a forked fan off the end of the spine
     tx, ty = pts[n][0] - pts[n - 1][0], pts[n][1] - pts[n - 1][1]
@@ -335,7 +340,7 @@ def paint_fish(f, sp, t, plen, rnd_seed):
 
     # the body: flanks, the flank toward the light, then the dark back down
     # the middle, set a touch away from the light
-    turn = turn_rate(f, pace(f, t)[0], plen)
+    turn = pose[2] if pose else turn_rate(f, pace(f, t)[0], plen)
     side = sp.side
     if sp.flash and turn > 0.7:
         side = sp.glint if turn > 1.0 else sp.light
@@ -448,11 +453,126 @@ def build_sheet(piece):
     return sheet
 
 
+# ---------------------------------------------------------------- roaming
+#
+# A roaming fish (LLM-1269): one fish of the school, swimming straight on at
+# HEADINGS headings round the water's plane, each straight on and bent both
+# ways (BENDS: turning toward a smaller heading, straight, toward a larger),
+# each a seamless loop of BEAT_FRAMES frames that is one tail beat.
+# client/scripts/roaming_fish.gd moves the fish round its water and picks the
+# row for its heading and turn; check() reads its four lines below so the two
+# agree. Sheet <piece>-swim.png: rows heading-major (row = heading * 3 +
+# bend + 1, heading 0 toward +x on the plane, counting toward +y), columns
+# the beat. The fish's middle is the frame's middle.
+
+SWIM_FRAME = (28, 28)
+HEADINGS = 16
+BENDS = (-1, 0, 1)
+BEAT_FRAMES = 8
+SWIM_DEPTH = 0.3               # the depth its shadow is painted at; the client fades each fish a little more
+BEND = 0.9                     # how far the heading swings from head to tail in a bend, radians
+CLIENT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "client", "scripts", "roaming_fish.gd")
+
+
+def swim_spine(sp, heading, bend, ph):
+    """A roaming fish's spine, head to tail, on the plane, its middle on the
+    frame's middle: straight on along heading, or curving back toward where
+    it was heading before (bend), the tail beat at phase ph running down it."""
+    length = sp.length
+    n = 14
+    seg = length * 0.82 / n
+    base = [(0.0, 0.0)]
+    for k in range(n):
+        a = heading - bend * BEND * (k + 0.5) / n
+        base.append((base[-1][0] - seg * math.cos(a), base[-1][1] - seg * math.sin(a)))
+    mx, my = base[n * 2 // 5]
+    base = [(x - mx, y - my) for x, y in base]
+    amp = length * 0.075 * 0.75
+    pts = []
+    for k, nrm in enumerate(normals(base)):
+        u = k / n
+        lat = amp * (u ** 1.6) * math.sin(ph - u * 2.4)
+        pts.append((base[k][0] + nrm[0] * lat, base[k][1] + nrm[1] * lat))
+    widths = []
+    for k in range(n + 1):
+        u = k / n
+        head = min(1.0, 0.45 + u * 3.2)
+        body = (1.0 - u) ** 0.75
+        widths.append(sp.half_width * max(0.16, head * body * 1.1))
+    return pts, widths
+
+
+def paint_swim_frame(sp, heading, bend, col):
+    """One frame of a roaming fish: its shadow on the bed, then the fish. A
+    shiner shows its light flank in a bend, as on a hard turn."""
+    pts, widths = swim_spine(sp, 2 * math.pi * heading / HEADINGS, bend, 2 * math.pi * col / BEAT_FRAMES)
+    px = to_pixels(paint_fish(None, sp, 0.0, 0.0, 1000, pose=(pts, widths, 0.85 * abs(bend))), sp.palette())
+    out = Image.new("RGBA", (FW, FH), (0, 0, 0, 0))
+    op = out.load()
+    ox, oy = round(1.0 + 2.0 * SWIM_DEPTH), round(1.5 + 2.5 * SWIM_DEPTH)
+    for (x, y) in px:
+        if 0 <= x + ox < FW and 0 <= y + oy < FH:
+            op[x + ox, y + oy] = SHADOW_RGB + (SHADOW_ALPHA,)
+    a = int(255 - 80 * SWIM_DEPTH)
+    for (x, y), c in px.items():
+        op[x, y] = c + (a,)
+    return out
+
+
+def build_swim_sheet(piece):
+    use_frame(*SWIM_FRAME)
+    sheet = Image.new("RGBA", (FW * BEAT_FRAMES, FH * HEADINGS * len(BENDS)), (0, 0, 0, 0))
+    for h in range(HEADINGS):
+        for b, bend in enumerate(BENDS):
+            for col in range(BEAT_FRAMES):
+                sheet.paste(paint_swim_frame(piece.species, h, bend, col), (col * FW, (h * len(BENDS) + b) * FH))
+    return sheet
+
+
+def client_lines():
+    """The four lines of roaming_fish.gd that must match this painter."""
+    want = {"SWIM_FRAME": "Vector2i(%d, %d)" % SWIM_FRAME, "HEADINGS": str(HEADINGS),
+            "BENDS": str(len(BENDS)), "BEAT_FRAMES": str(BEAT_FRAMES)}
+    with open(CLIENT, encoding="utf-8") as fh:
+        text = fh.read()
+    bad = []
+    for name, value in want.items():
+        if "const %s := %s\n" % (name, value) not in text:
+            bad.append("roaming_fish.gd: want const %s := %s" % (name, value))
+    return bad
+
+
+def check_swim(out_dir, name):
+    use_frame(*SWIM_FRAME)
+    path = os.path.join(out_dir, name + "-swim.png")
+    sheet = Image.open(path).convert("RGBA")
+    want = (FW * BEAT_FRAMES, FH * HEADINGS * len(BENDS))
+    if sheet.size != want:
+        print("%s-swim: sheet is %dx%d, want %dx%d" % ((name,) + sheet.size + want))
+        return False
+    bad = []
+    for row in range(HEADINGS * len(BENDS)):
+        for col in range(BEAT_FRAMES):
+            frame = sheet.crop((col * FW, row * FH, (col + 1) * FW, (row + 1) * FH))
+            px = frame.load()
+            edge = any(px[x, y][3] > 0 for y in range(FH) for x in (0, FW - 1)) or \
+                any(px[x, y][3] > 0 for x in range(FW) for y in (0, FH - 1))
+            if edge or frame.getbbox() is None:
+                bad.append((row, col))
+    print("%-12s %3d swim frames%s" % (name + "-swim", HEADINGS * len(BENDS) * BEAT_FRAMES,
+                                        "" if not bad else "  <- on the frame edge or empty: %s" % bad[:8]))
+    return not bad
+
+
 def check(out_dir, names):
     """Every frame stays a pixel inside its frame on all four sides, holds
     some art, and the sheet is its size."""
     ok = True
+    for line in client_lines():
+        print(line)
+        ok = False
     for name in names:
+        ok = check_swim(out_dir, name) and ok
         piece = PIECES[name]
         use_frame(*piece.frame)
         sheet = Image.open(os.path.join(out_dir, name + ".png")).convert("RGBA")
@@ -494,7 +614,8 @@ def main():
     os.makedirs(args.out, exist_ok=True)
     for name in names:
         build_sheet(PIECES[name]).save(os.path.join(args.out, name + ".png"))
-        print("painted", name)
+        build_swim_sheet(PIECES[name]).save(os.path.join(args.out, name + "-swim.png"))
+        print("painted", name, "and", name + "-swim")
 
 
 if __name__ == "__main__":
