@@ -201,7 +201,21 @@ func TestCourtRulingFromRecord_EndedOrders(t *testing.T) {
 		t.Fatal("rows disagreeing on ended_orders were accepted")
 	}
 	// Malformed values refuse rather than read as none.
+	oneOK := map[string]any{"order_id": 1.0, "goods": "x", "paid": 1.0}
+	tooMany := make([]any, MaxCourtEndedOrders+1)
+	for i := range tooMany {
+		tooMany[i] = map[string]any{"order_id": float64(i + 1), "goods": "x", "paid": 1.0}
+	}
 	for name, bad := range map[string]any{
+		"null":           nil,
+		"empty":          []any{},
+		"too many":       tooMany,
+		"missing goods":  []any{map[string]any{"order_id": 1.0, "paid": 1.0}},
+		"numeric goods":  []any{map[string]any{"order_id": 1.0, "goods": 4.0, "paid": 1.0}},
+		"blank goods":    []any{map[string]any{"order_id": 1.0, "goods": " ", "paid": 1.0}},
+		"id past 2^53":   []any{map[string]any{"order_id": float64(1<<53) * 2, "goods": "x", "paid": 1.0}},
+		"missing paid":   []any{map[string]any{"order_id": 1.0, "goods": "x"}},
+		"not an object":  []any{oneOK, "x"},
 		"not an array":   "1",
 		"a fraction":     []any{map[string]any{"order_id": 1.5, "goods": "x", "paid": 1.0}},
 		"a zero id":      []any{map[string]any{"order_id": 0.0, "goods": "x", "paid": 1.0}},
@@ -258,19 +272,65 @@ func TestApplyCourtRuling_RecoveryEndsTheRecordedOrdersOnly(t *testing.T) {
 	}
 }
 
-func TestApplyCourtRuling_RecoveryLeavesAnOrderThatMovedOn(t *testing.T) {
-	w, _ := courtOrdersWorld()
-	o := addOpenOrder(w, 1, "josiah", "lewis", "shovel", 4, 40, courtMorning.Add(-time.Hour), time.Time{})
-	o.State = OrderStateDelivered
-	c := fileCase(t, w, "gideon", []string{"Josiah Thorne", "Lewis Walker"}, courtMorning, false)
-	r := payRuling(40)
-	r.DecidedAt, r.Recovered, r.RecoveredPaid = courtMorning.Add(4*time.Hour), true, 40
-	r.RecoveredEndedOrders = []CourtEndedOrder{{OrderID: 1, Goods: "4 shovels", Paid: 40}}
-	if _, err := ApplyCourtRuling(c.ID, r, courtMorning.Add(5*time.Hour)).Fn(w); err != nil {
-		t.Fatalf("recovery refused over an order that had moved on: %v", err)
+// A recorded order that settled another way before the replay — lapsed and
+// refunded at load, delivered, or taken up by a wright's job — must stop the
+// recovery before any coin moves: paying the ruling then would pay twice.
+func TestApplyCourtRuling_RecoveryRefusesAnOrderThatMovedOn(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(w *World, o *Order)
+	}{
+		{"lapsed", func(_ *World, o *Order) { o.State = OrderStateExpired }},
+		{"delivered", func(_ *World, o *Order) { o.State = OrderStateDelivered }},
+		{"gone", func(w *World, o *Order) { delete(w.Orders, o.ID) }},
+		{"being worked", func(w *World, o *Order) { w.Actors["josiah"].SourceActivity = &SourceActivity{OrderID: o.ID} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, sink := courtOrdersWorld()
+			o := addOpenOrder(w, 1, "josiah", "lewis", "shovel", 4, 40, courtMorning.Add(-time.Hour), time.Time{})
+			tc.change(w, o)
+			c := fileCase(t, w, "gideon", []string{"Josiah Thorne", "Lewis Walker"}, courtMorning, false)
+			sink.rows = nil
+			r := payRuling(40)
+			r.DecidedAt, r.Recovered, r.RecoveredPaid = courtMorning.Add(4*time.Hour), true, 40
+			r.RecoveredEndedOrders = []CourtEndedOrder{{OrderID: 1, Goods: "4 shovels", Paid: 40}}
+			_, err := ApplyCourtRuling(c.ID, r, courtMorning.Add(5*time.Hour)).Fn(w)
+			if err == nil || !strings.Contains(err.Error(), "left for the operator") {
+				t.Fatalf("err = %v, want a refusal left for the operator", err)
+			}
+			if w.CourtCases[c.ID].Status != CourtCaseStatusPending || w.Actors["josiah"].Coins != 100 || w.Actors["lewis"].Coins != 44 || len(sink.rows) != 0 {
+				t.Fatalf("a refused recovery changed something: case %s, josiah %d, lewis %d, %d rows",
+					w.CourtCases[c.ID].Status, w.Actors["josiah"].Coins, w.Actors["lewis"].Coins, len(sink.rows))
+			}
+		})
 	}
-	if o.State != OrderStateDelivered {
-		t.Fatalf("recovery changed a delivered order to %q", o.State)
+}
+
+// An order id beyond float64's exact range would be accepted live and then
+// lost or refused on recovery; both paths use the same bound, and a large id
+// inside it survives the JSON round trip exactly.
+func TestCourtEndedOrders_LargeIDRoundTripsAndTheBoundIsShared(t *testing.T) {
+	w, sink := courtOrdersWorld()
+	const big = OrderID(3_000_000_000) // above MaxInt32
+	addOpenOrder(w, big, "josiah", "lewis", "shovel", 1, 9, courtMorning.Add(-time.Hour), time.Time{})
+	tooBig := OrderID(maxCourtRecordedOrderID + 1)
+	addOpenOrder(w, tooBig, "josiah", "lewis", "shovel", 1, 9, courtMorning.Add(-time.Hour), time.Time{})
+
+	c := fileCase(t, w, "gideon", []string{"Josiah Thorne", "Lewis Walker"}, courtMorning, false)
+	if _, err := ApplyCourtRuling(c.ID, payRuling(9, tooBig), courtMorning.Add(4*time.Hour)).Fn(w); err == nil {
+		t.Fatal("a ruling naming an order id recovery could not read back was accepted")
+	}
+	sink.rows = nil
+	if _, err := ApplyCourtRuling(c.ID, payRuling(9, big), courtMorning.Add(4*time.Hour)).Fn(w); err != nil {
+		t.Fatal(err)
+	}
+	rows := rulingRowsAsRecorded(t, sink)
+	r, err := CourtRulingFromRecord(CourtRecord{Ruling: rows[0], Rulings: rows[1:]})
+	if err != nil {
+		t.Fatalf("recovery could not read the ruling it wrote: %v", err)
+	}
+	if len(r.RecoveredEndedOrders) != 1 || r.RecoveredEndedOrders[0].OrderID != big {
+		t.Fatalf("recovered %+v, want order %d", r.RecoveredEndedOrders, big)
 	}
 }
 
