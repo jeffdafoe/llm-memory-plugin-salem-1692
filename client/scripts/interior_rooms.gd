@@ -162,6 +162,12 @@ const ROOMS := {
         "pieces_sheet": "res://assets/interiors/workshop_pieces.png",
         "daylight": "res://assets/interiors/workshop_daylight.png",
         "near_door": "res://assets/interiors/near_door.png",
+        # Worn by use and neglect (LLM-1265): the room's sheets in each of the
+        # engine's conditions of wear (in_condition).
+        "wear": {
+            "worn": {"sheet": "res://assets/interiors/workshop_common_worn.png", "pieces_sheet": "res://assets/interiors/workshop_pieces_worn.png", "daylight": "res://assets/interiors/workshop_daylight_worn.png"},
+            "badly_worn": {"sheet": "res://assets/interiors/workshop_common_badly_worn.png", "pieces_sheet": "res://assets/interiors/workshop_pieces_badly_worn.png", "daylight": "res://assets/interiors/workshop_daylight_badly_worn.png"},
+        },
         "density": 2,
         "size": Vector2i(112, 112),
         "pieces": [
@@ -195,6 +201,12 @@ const ROOMS := {
         "pieces_sheet": "res://assets/interiors/mill_pieces.png",
         "daylight": "res://assets/interiors/mill_daylight.png",
         "near_door": "res://assets/interiors/near_door.png",
+        # Worn by use and neglect (LLM-1265): the room's sheets in each of the
+        # engine's conditions of wear (in_condition); the stage and the rest look the same worn.
+        "wear": {
+            "worn": {"sheet": "res://assets/interiors/mill_common_worn.png", "daylight": "res://assets/interiors/mill_daylight_worn.png"},
+            "badly_worn": {"sheet": "res://assets/interiors/mill_common_badly_worn.png", "daylight": "res://assets/interiors/mill_daylight_badly_worn.png"},
+        },
         "density": 2,
         "size": Vector2i(160, 144),
         "pieces": [
@@ -335,6 +347,12 @@ const ROOMS := {
         "sheet": "res://assets/interiors/inn_hall_common.png",
         "pieces_sheet": "res://assets/interiors/inn_hall_pieces.png",
         "door_open": "res://assets/interiors/inn_hall_door_open.png",
+        # Worn by use and neglect (LLM-1265): the room's sheets in each of the
+        # engine's conditions of wear (in_condition); its banisters look the same worn.
+        "wear": {
+            "worn": {"sheet": "res://assets/interiors/inn_hall_common_worn.png"},
+            "badly_worn": {"sheet": "res://assets/interiors/inn_hall_common_badly_worn.png"},
+        },
         "density": 2,
         "size": Vector2i(256, 128),
         "pieces": [
@@ -350,6 +368,12 @@ const ROOMS := {
         "pieces_sheet": "res://assets/interiors/inn_guest_pieces.png",
         "daylight": "res://assets/interiors/inn_guest_daylight.png",
         "near_door": "res://assets/interiors/near_door.png",
+        # Worn by use and neglect (LLM-1265): the room's sheets in each of the
+        # engine's conditions of wear (in_condition); its furniture looks the same worn.
+        "wear": {
+            "worn": {"sheet": "res://assets/interiors/inn_guest_common_worn.png", "daylight": "res://assets/interiors/inn_guest_daylight_worn.png"},
+            "badly_worn": {"sheet": "res://assets/interiors/inn_guest_common_badly_worn.png", "daylight": "res://assets/interiors/inn_guest_daylight_badly_worn.png"},
+        },
         "density": 2,
         "size": Vector2i(112, 128),
         "pieces": [
@@ -372,6 +396,12 @@ const ROOMS := {
         "sheet": "res://assets/interiors/tavern_hall_common.png",
         "pieces_sheet": "res://assets/interiors/tavern_hall_pieces.png",
         "door_open": "res://assets/interiors/tavern_hall_door_open.png",
+        # Worn by use and neglect (LLM-1265): the room's sheets in each of the
+        # engine's conditions of wear (in_condition); its banisters look the same worn.
+        "wear": {
+            "worn": {"sheet": "res://assets/interiors/tavern_hall_common_worn.png"},
+            "badly_worn": {"sheet": "res://assets/interiors/tavern_hall_common_badly_worn.png"},
+        },
         "density": 2,
         "size": Vector2i(256, 128),
         "pieces": [
@@ -385,6 +415,12 @@ const ROOMS := {
         "pieces_sheet": "res://assets/interiors/tavern_guest_pieces.png",
         "daylight": "res://assets/interiors/tavern_guest_daylight.png",
         "near_door": "res://assets/interiors/near_door.png",
+        # Worn by use and neglect (LLM-1265): the room's sheets in each of the
+        # engine's conditions of wear (in_condition); its furniture looks the same worn.
+        "wear": {
+            "worn": {"sheet": "res://assets/interiors/tavern_guest_common_worn.png", "daylight": "res://assets/interiors/tavern_guest_daylight_worn.png"},
+            "badly_worn": {"sheet": "res://assets/interiors/tavern_guest_common_badly_worn.png", "daylight": "res://assets/interiors/tavern_guest_daylight_badly_worn.png"},
+        },
         "density": 2,
         "size": Vector2i(112, 128),
         "pieces": [

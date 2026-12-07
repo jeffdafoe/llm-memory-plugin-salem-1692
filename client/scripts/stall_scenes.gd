@@ -25,6 +25,10 @@ const SHEETS := {
     # The Blacksmith's own object (LLM-1264): the wood booth, turned on the map.
     "Smithy": "res://assets/interiors/stall_wood.png",
 }
+## The engine's conditions of wear (sim.BusinessCondition) a stall is painted
+## in (LLM-1265): stall_<roof>[_<trade>]_<condition>.png and its counter,
+## beside the sound ones. A stall in none of them (sound) draws the sound ones.
+const WEAR := ["worn", "badly_worn"]
 ## Trade backdrops (LLM-762): a stall tagged with a trade in the editor draws
 ## its roof's stall dressed for that trade — stall_<roof>_<trade>.png, painted
 ## beside the plain one — so a second smithy needs only the tag. A trade's
@@ -159,6 +163,11 @@ static func scene_for(world: Node, assets: Dictionary, sid: String) -> Dictionar
     if trade != "":
         scene["sheet"] = sheet.replace(".png", "_%s.png" % trade)
         scene.merge(TRADES[trade], true)
+    # Worn by use and neglect (LLM-1265): the backdrop and its counter in the
+    # stall's condition (its `condition` meta). The side door is the same.
+    var condition := str(node.get_meta("condition", ""))
+    if WEAR.has(condition):
+        scene["sheet"] = str(scene["sheet"]).replace(".png", "_%s.png" % condition)
     scene["counter"] = counter_for(scene["sheet"])
     return scene
 

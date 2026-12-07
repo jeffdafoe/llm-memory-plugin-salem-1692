@@ -1231,11 +1231,18 @@ def _wear_entry(key, body):
     return wear
 
 
-def check_wear(key, common, pieces, daylight, sheets, entry):
+# The sheets of a room that wear, by their field in its interior_rooms.gd
+# entry: all of them unless the room declares fewer ("wears"; a room whose
+# pieces look the same worn as sound leaves "pieces_sheet" out, LLM-1265).
+WEARS = ("sheet", "pieces_sheet", "daylight")
+
+
+def check_wear(key, common, pieces, daylight, sheets, entry, wears=WEARS):
     """What is wrong with a room's sheets for wear (LLM-1263): a condition
     painted at all (any of its `<sheet>_<condition>` sheets) is painted
-    whole, the room's, pieces' and daylight's (when the room has daylight);
-    and its entry in interior_rooms.gd names exactly those, and no others."""
+    whole, every sheet in `wears` (the daylight only when the room has
+    daylight); and its entry in interior_rooms.gd names exactly those, and
+    no others."""
     res = "res://assets/interiors/%s.png"
     faults = []
     want = {}
@@ -1243,7 +1250,7 @@ def check_wear(key, common, pieces, daylight, sheets, entry):
         names = {"sheet": common, "pieces_sheet": pieces}
         if daylight:
             names["daylight"] = daylight
-        names = {field: "%s_%s" % (name, condition) for field, name in names.items()}
+        names = {field: "%s_%s" % (name, condition) for field, name in names.items() if field in wears}
         painted = [n for n in names.values() if n in sheets]
         if not painted:
             continue

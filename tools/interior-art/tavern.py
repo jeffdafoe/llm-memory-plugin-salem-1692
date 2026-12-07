@@ -1020,12 +1020,33 @@ def stairs_down(room, top, bottom, rnd):
         room.rect(a + 1.4, y, b - 1.4, y + 0.6, ramp(C.OAK, 0.88 - dim))
         room.rect(a + 1.4, y + 2.4, b - 1.4, y + 6.4, ramp(C.OAK, 0.34 - dim * 0.5))
         room.rect((a + b) / 2 - 5, y + 0.6, (a + b) / 2 + 5, y + 2.2, ramp(C.OAK, 0.78 - dim))
+        if k < 4:
+            wear.down_tread_wear(room, a + 1.4, b - 1.4, y, 0.78 - dim)
         for gx in (a + rnd.uniform(4, 10), b - rnd.uniform(6, 12)):
             room.rect(gx, y + 0.8, gx + rnd.uniform(3, 6), y + 1.05, ramp(C.OAK, 0.5 - dim))
         room.rect(a, y, a + 1.4, y + 7, ramp(C.TIMBER, 0.3 - dim * 0.4))
         room.rect(b - 1.4, y, b, y + 7, ramp(C.TIMBER, 0.2 - dim * 0.3))
         k += 1
         y += 7
+
+
+# The ways people go along the hall (wear.paths): the walkway past the
+# doors, and onto the head of the stairs.
+HALL_PATHS = [[(16, 64), (128, 66), (240, 64)], [(128, 66), (128, 78)]]
+
+
+def hall_wear_marks(room, boards, seams):
+    """The hall's damage as the house wears (LLM-1265). Worn: a log split
+    over the keeper's door. Badly worn, besides: a split log at each end, a
+    chunk rotted out of a low log at the east end, a short broken-out board
+    in the walkway."""
+    if C.WEAR >= 1:
+        wear.split_log(room, seams, 114, 142, 8, LOG, 1291)
+    if C.WEAR >= 2:
+        wear.split_log(room, seams, 0, 13, 30, LOG, 1292)
+        wear.split_log(room, seams, 242, 256, 20, LOG, 1293)
+        wear.rot_hole(room, 249, 41, 3.2, 2.2, LOG, 1294)
+        wear.broken_board(room, boards, 180, 186, 55, 1295)
 
 
 def hall_room(seed=807):
@@ -1038,14 +1059,15 @@ def hall_room(seed=807):
     for k in range(int((h - HALL_EDGE) * 4)):
         yy = HALL_EDGE + k / 4
         room.rect(0, yy, w, yy + 0.25, ramp(C.SOOT, 0.7 - 0.6 * min(1.0, (yy - HALL_EDGE) / 44)))
-    C.floorboards(room, 0, wall, w, HALL_EDGE, rnd, board=6.0)
+    boards = C.floorboards(room, 0, wall, w, HALL_EDGE, rnd, board=6.0)
+    wear.paths(room, HALL_PATHS, seed + 1265, scale=0.8)
     grime(room, 0, wall, w, HALL_EDGE, 56)
     C.wear(room, 128, 62, 110, 5, 28)
     # The head of the stairs worn where everyone steps on and off (LLM-1233).
     C.way_wear(room, 128, HALL_EDGE - 3, 1, seed + 1234)
     stains(room, ((40, 70, 3, 1.4), (182, 74, 2.6, 1.2), (226, 56, 2.2, 1.0)), rnd)
     straw_bits(room, 0, wall + 3, w, HALL_EDGE - 2, 30, rnd)
-    log_wall(room, 0, w, 3.6, wall - 2, rnd)
+    seams = log_wall(room, 0, w, 3.6, wall - 2, rnd)
     C.timber(room, 0, 0, w, 3.8, 0.3, rnd)
     for i, numeral in enumerate(HALL_PLATES):
         x = 16 + 48 * i
@@ -1055,8 +1077,10 @@ def hall_room(seed=807):
         plank_door(room, x, 16, 32, 32, rnd)
         if numeral:
             plaque(room, x + 10, 3.8, numeral)
+    hall_wear_marks(room, boards, seams)
     # Between the doors: herbs drying, a lantern, a string of onions, a cloak.
     C.herb_bundles(room, 51, 61, 17, rnd, 2)
+    wear.light_soot(room, 104, 22, 14, seed + 3)
     lantern(room, 104, 17)
     onion_string(room, 152, 17, rnd)
     C.peg_rail(room, 195, 205, 19, rnd, ("cloak",))
@@ -1172,6 +1196,25 @@ def shutters(room, x0, y0, x1, y1, rnd):
     room.rect(x0 - 2.4, y1 + 1.0, x1 + 2.4, y1 + 1.5, ramp(C.TIMBER, 0.8))
 
 
+# The ways a guest goes from the door (wear.paths): to the bed, to the
+# nightstand and the window.
+GUEST_PATHS = [[(72, 124), (64, 104), (54, 92)], [(72, 120), (70, 90), (68, 62)]]
+
+
+def guest_wear_marks(room, boards, seams):
+    """The guest room's damage as the house wears (LLM-1265). Worn: a log
+    split over the bed. Badly worn, besides: a second split log by the
+    window, a chunk rotted out of a low log in the west corner, one board of
+    the shutters gone, a short broken-out floorboard by the nightstand."""
+    if C.WEAR >= 1:
+        wear.split_log(room, seams, 18, 46, 22, LOG, 1301)
+    if C.WEAR >= 2:
+        wear.split_log(room, seams, 82, 95, 38, LOG, 1302)
+        wear.rot_hole(room, 8, 40, 3.4, 2.2, LOG, 1303)
+        wear.shutter_board_gone(room, 66.6, 14, 69.6, 32, 1304)
+        wear.broken_board(room, boards, 80, 87, 98, 1305)
+
+
 def guest_room(seed=1690):
     """The guest room, 112 x 128: the log wall (to y 48) with the shuttered
     window and an unlit lantern, the bare boards below with their stains and
@@ -1179,7 +1222,8 @@ def guest_room(seed=1690):
     w, h, wall = 112, 128, 48
     rnd = random.Random(seed)
     room = C.Room(w, h)
-    C.floorboards(room, 0, wall, w, h, rnd, board=6.0)
+    boards = C.floorboards(room, 0, wall, w, h, rnd, board=6.0)
+    wear.paths(room, GUEST_PATHS, seed + 1265, scale=0.55)
     # The floor worn at the door (LLM-1233): the cue for the way out.
     C.way_wear(room, C.NEAR_DOORS["tavern_guest"], h - 4, -1, seed + 1233)
     grime(room, 0, wall, w, h, 64)
@@ -1187,9 +1231,10 @@ def guest_room(seed=1690):
     stains(room, ((30, 98, 3.0, 1.2), (70, 70, 2.6, 1.0), (88, 114, 3.4, 1.3), (52, 119, 2.0, 1.0), (8, 66, 2.0, 1.0),
                   (60, 92, 1.6, 0.8)), rnd)
     straw_bits(room, 3, wall + 3, w - 3, h - 3, 42, rnd, keep_out=(18, 58, 46, 86))
-    log_wall(room, 0, w, 3.6, wall - 2, rnd, tone=0.38)
+    seams = log_wall(room, 0, w, 3.6, wall - 2, rnd, tone=0.38)
     C.timber(room, 0, 0, w, 3.8, 0.28, rnd)
     shutters(room, 60, 14, 80, 32, rnd)
+    guest_wear_marks(room, boards, seams)
     lantern(room, 90, 7)
     # Where the daub has come away: dark gaps between two logs.
     for cx, cy, cw in ((20, 23.6, 5), (98, 36.6, 4), (38, 30.4, 3.5)):
@@ -1473,6 +1518,8 @@ ROOMS = {
     },
     "tavern_hall": {
         "sheets": ("tavern_hall_common", "tavern_hall_pieces", "tavern_hall_door_open"),
+        # Its banisters look the same worn (LLM-1265).
+        "wears": ("sheet",),
         "size": (256, 128),
         "pieces": [
             ((0, 63, 115, 19, 80), lambda room, x, y, w, h, rnd: banister(room, x, y, w, h, rnd, True, "stair")),
@@ -1484,6 +1531,8 @@ ROOMS = {
     "tavern_guest": {
         "sheets": ("tavern_guest_common", "tavern_guest_pieces", None),
         "daylight": "tavern_guest_daylight",
+        # Its furniture looks the same worn (LLM-1265).
+        "wears": ("sheet", "daylight"),
         "size": (112, 128),
         "pieces": [
             ((16, 44, 32, 44, 71), _paint(plank_bed)),
@@ -1544,6 +1593,9 @@ def pieces_sheet(key, seed):
 # split_daylight's cache sees one builder each.
 COMMON_WORN = C.wearing(1, common_room)
 COMMON_BADLY_WORN = C.wearing(2, common_room)
+# The guest room worn and badly worn (LLM-1265), the same way.
+GUEST_WORN = C.wearing(1, guest_room)
+GUEST_BADLY_WORN = C.wearing(2, guest_room)
 
 SHEETS = {
     "tavern_common": lambda: C.split_daylight(common_room)[0],
@@ -1557,10 +1609,16 @@ SHEETS = {
     "tavern_pieces_badly_worn": C.wearing(2, lambda: pieces_sheet(COMMON_KEY, 1693)),
     "tavern_fire": lambda: fire_strip(*FIRE_FRAME, seed=17),
     "tavern_hall_common": hall_room,
+    "tavern_hall_common_worn": C.wearing(1, hall_room),
+    "tavern_hall_common_badly_worn": C.wearing(2, hall_room),
     "tavern_hall_pieces": lambda: pieces_sheet("tavern_hall", 808),
     "tavern_hall_door_open": hall_door_open,
     "tavern_guest_common": lambda: C.split_daylight(guest_room)[0],
     "tavern_guest_daylight": lambda: C.split_daylight(guest_room)[1],
+    "tavern_guest_common_worn": lambda: C.split_daylight(GUEST_WORN)[0],
+    "tavern_guest_daylight_worn": lambda: C.split_daylight(GUEST_WORN)[1],
+    "tavern_guest_common_badly_worn": lambda: C.split_daylight(GUEST_BADLY_WORN)[0],
+    "tavern_guest_daylight_badly_worn": lambda: C.split_daylight(GUEST_BADLY_WORN)[1],
     "tavern_guest_pieces": lambda: pieces_sheet("tavern_guest", 1691),
 }
 # Art px: the rooms at twice their room px, the open door 32 x 32 room px (a
@@ -1570,7 +1628,10 @@ SIZES = {
     "tavern_common_worn": (576, 224), "tavern_pieces_worn": (576, 224), "tavern_daylight_worn": (576, 224),
     "tavern_common_badly_worn": (576, 224), "tavern_pieces_badly_worn": (576, 224), "tavern_daylight_badly_worn": (576, 224),
     "tavern_hall_common": (512, 256), "tavern_hall_pieces": (512, 256), "tavern_hall_door_open": (64, 64),
+    "tavern_hall_common_worn": (512, 256), "tavern_hall_common_badly_worn": (512, 256),
     "tavern_guest_common": (224, 256), "tavern_guest_pieces": (224, 256), "tavern_guest_daylight": (224, 256),
+    "tavern_guest_common_worn": (224, 256), "tavern_guest_daylight_worn": (224, 256),
+    "tavern_guest_common_badly_worn": (224, 256), "tavern_guest_daylight_badly_worn": (224, 256),
 }
 
 
@@ -1702,7 +1763,7 @@ def check(out_dir):
         for f in C.check_daylight(key, spec, sheets, entry):
             print(f)
             ok = False
-        for f in C.check_wear(key, common, pieces, spec.get("daylight"), sheets, entry):
+        for f in C.check_wear(key, common, pieces, spec.get("daylight"), sheets, entry, spec.get("wears", C.WEARS)):
             print(f)
             ok = False
         alpha = sheets[pieces].split()[3]

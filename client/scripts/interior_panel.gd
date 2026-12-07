@@ -750,9 +750,7 @@ func _label(font_size: int, color: Color) -> Label:
 ## Show the room — or the stall — of `sid`: its common room, or with `in_room`
 ## one of its rooms upstairs (LLM-801). Anything else is a no-op.
 func open(sid: String, in_room := "") -> void:
-    var r := _room_of(sid, in_room)
-    if r.is_empty() and in_room == "":
-        r = StallScenes.scene_for(world, Catalog.assets, sid)
+    var r := _scene_of(sid, in_room)
     if r.is_empty():
         return
     if world != null and world.has_signal("npc_spoke") and not world.npc_spoke.is_connected(_on_npc_spoke):
@@ -853,6 +851,16 @@ func open(sid: String, in_room := "") -> void:
         opened.emit()
 
 
+## What the window shows for `sid` (in_room: a room upstairs): its room, or
+## else its stall scene; each painted for the building's wear (LLM-1263,
+## LLM-1265). {} when it has neither.
+func _scene_of(sid: String, in_room: String) -> Dictionary:
+    var r := _room_of(sid, in_room)
+    if r.is_empty() and in_room == "":
+        r = StallScenes.scene_for(world, Catalog.assets, sid)
+    return r
+
+
 ## The room of `sid` (in_room: one upstairs) with its floor plan, painted for
 ## the building's wear (LLM-1263); {} when it has no room.
 func _room_of(sid: String, in_room: String) -> Dictionary:
@@ -871,12 +879,12 @@ func _condition_of(sid: String) -> String:
 
 
 ## A building crossed into another condition of wear, or was mended
-## (event_client object_condition_changed): the room open in it is redrawn
-## in its new condition, its people left where they are.
+## (event_client object_condition_changed): the room or stall open in it is
+## redrawn in its new condition, its people left where they are.
 func on_condition_changed(obj_id: String) -> void:
-    if not visible or obj_id != structure_id or is_stall():
+    if not visible or obj_id != structure_id:
         return
-    var r := _room_of(structure_id, room_name)
+    var r := _scene_of(structure_id, room_name)
     if r.is_empty():
         return
     room = r
@@ -4423,9 +4431,10 @@ func _clear_arrived(dish: Node2D) -> void:
 ## The village was loaded again under an open window (a reconnect): everyone was
 ## taken away and put back, and their dishes cleared with them.
 func _on_world_ready() -> void:
+    # A change of wear missed while the world was reloading (LLM-1263,
+    # LLM-1265).
+    on_condition_changed(structure_id)
     if visible and not is_stall():
-        # A change of wear missed while the world was reloading (LLM-1263).
-        on_condition_changed(structure_id)
         refresh()
         _lay_running_meals()
 

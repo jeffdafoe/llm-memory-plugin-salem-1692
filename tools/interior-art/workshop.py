@@ -39,6 +39,7 @@ from PIL import Image
 
 import common as C
 from common import ramp
+import wear
 import inn as INN       # its check, its sheet builder: the same shapes, this room's ROOMS
 
 C.set_density(2)
@@ -199,6 +200,25 @@ def shavings(room, x0, y0, x1, y1, n, rnd):
             room.rect(x, y, x + rnd.uniform(0.4, 1.0), y + 0.4, ramp(FRESH, t))
 
 
+# The ways Lewis goes (wear.paths): door to the bench, door to the wheel
+# and the grindstone, the bench to the grindstone.
+PATHS = [[(56, 108), (46, 90), (40, 70)], [(56, 108), (66, 92), (78, 84)], [(40, 70), (64, 72), (84, 80)]]
+
+
+def wear_marks(room, boards):
+    """The shop's damage as it wears (LLM-1265), on the boards before the
+    frame and what hangs on it. Worn: a seam sprung open behind the
+    grindstone, the daylight through it. Badly worn, besides: a second seam
+    open by the post, a board broken out low behind the grindstone, a quarrel of the
+    casement stuffed with rag, a short broken-out floorboard."""
+    if C.WEAR >= 1:
+        wear.board_gap(room, 104, 34, 45.5, BOARD, 1311)
+    if C.WEAR >= 2:
+        wear.board_gap(room, 67.5, 34, 45.5, BOARD, 1312, 0.45)
+        wear.broken_wall_board(room, 89, 93.5, 39, 45, BOARD, 1313)
+        wear.broken_board(room, boards, 84, 90, 104, 1315)
+
+
 def shop_room(seed=1246):
     """The shop, 112 x 112: the back wall (rows 0-2) with the window over the
     bench, the tools, the timber and the spokes; the floor below; the door in
@@ -206,7 +226,8 @@ def shop_room(seed=1246):
     w, h, wall = 112, 112, 48
     rnd = random.Random(seed)
     room = C.Room(w, h)
-    C.floorboards(room, 0, wall, w, h, rnd, board=7.0)
+    boards = C.floorboards(room, 0, wall, w, h, rnd, board=7.0)
+    wear.paths(room, PATHS, seed + 1265, scale=0.55)
     C.way_wear(room, C.NEAR_DOORS[WORKSHOP_KEY], h - 4, -1, seed + 1)
     C.wear(room, 40, 70, 14, 6, 60)          # where he stands at the bench
     C.wear(room, 68, 86, 8, 8, 40)           # at the wheel and the grindstone
@@ -214,6 +235,7 @@ def shop_room(seed=1246):
     shavings(room, 2, 86, 44, 104, 70, rnd)  # round the shaving horse
     shavings(room, 60, 96, 100, 108, 25, rnd)
     board_wall(room, 0, w, 0, wall - 2, rnd)
+    wear_marks(room, boards)
     # The frame: the plate under the roof, a girt across, the corner posts
     # and a stud, the wall's boards nailed to them.
     C.timber(room, 0, 0, w, 4, 0.42, rnd)
@@ -223,6 +245,8 @@ def shop_room(seed=1246):
     for x in range(4, w - 4, 7):
         room.rect(x, 31.2, x + 0.6, 31.8, ramp(C.IRON, 0.25))
     C.casement(room, 20, 11, 38, 25)
+    if C.WEAR >= 2:
+        wear.stuffed_pane(room, 23, 14.5, 1314)
     whetstones(room, 17, 26.4)
     hung_tools(room, 40, 6, rnd)
     timber_rack(room, 68, w - 6, 12, rnd)
@@ -257,6 +281,7 @@ def bench(room, x, y, w, h, rnd):
         yy = top0 + 0.4 + k * 3.2
         room.rect(x, yy, x + w, yy + 0.25, ramp(C.OAK, 0.45))
     room.rect(x, top0, x + w, top0 + 0.6, ramp(C.OAK, 0.85))
+    wear.top_wear(room, (x, top0, x + w, top1))
     for _ in range(14):
         gx, gy = rnd.uniform(x + 1, x + w - 6), rnd.uniform(top0 + 1, top1 - 1)
         room.rect(gx, gy, gx + rnd.uniform(2, 6), gy + 0.25, ramp(C.OAK, 0.48))
@@ -411,10 +436,21 @@ def pieces_sheet():
                           PIECE_PALETTE, outline=0.45, ring=0.26)
 
 
+# Kept as names, so split_daylight's cache sees one builder each.
+SHOP_WORN = C.wearing(1, shop_room)
+SHOP_BADLY_WORN = C.wearing(2, shop_room)
+
 SHEETS = {
     "workshop_common": lambda: C.split_daylight(shop_room)[0],
     "workshop_daylight": lambda: C.split_daylight(shop_room)[1],
     "workshop_pieces": pieces_sheet,
+    # Worn and badly worn (LLM-1265): the bench top wears too.
+    "workshop_common_worn": lambda: C.split_daylight(SHOP_WORN)[0],
+    "workshop_daylight_worn": lambda: C.split_daylight(SHOP_WORN)[1],
+    "workshop_pieces_worn": C.wearing(1, pieces_sheet),
+    "workshop_common_badly_worn": lambda: C.split_daylight(SHOP_BADLY_WORN)[0],
+    "workshop_daylight_badly_worn": lambda: C.split_daylight(SHOP_BADLY_WORN)[1],
+    "workshop_pieces_badly_worn": C.wearing(2, pieces_sheet),
 }
 
 # The room's geometry, declared once (as inn.py's ROOMS): pieces are
@@ -436,7 +472,7 @@ ROOMS = {
         "anims": [],
     },
 }
-SIZES = {"workshop_common": (224, 224), "workshop_pieces": (224, 224), "workshop_daylight": (224, 224)}
+SIZES = {name: (224, 224) for name in SHEETS}
 
 
 def check(out_dir):
