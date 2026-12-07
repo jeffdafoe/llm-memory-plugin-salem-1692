@@ -183,7 +183,7 @@ func (s *Server) handleAssetSetDoor(w http.ResponseWriter, r *http.Request) {
 	if !decodeAssetOffset(w, r, &req) {
 		return
 	}
-	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), adminCommand(username, func(world *sim.World) (any, error) {
 		return sim.SetAssetDoorOffset(sim.AssetID(id), req.X, req.Y).Fn(world)
 	}))
 	if err != nil {
@@ -223,7 +223,7 @@ func (s *Server) handleAssetSetFootprint(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "left, right, top, and bottom are required")
 		return
 	}
-	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), adminCommand(username, func(world *sim.World) (any, error) {
 		return sim.SetAssetFootprint(sim.AssetID(id), *req.Left, *req.Right, *req.Top, *req.Bottom).Fn(world)
 	}))
 	if err != nil {
@@ -261,7 +261,7 @@ func (s *Server) handleAssetSetStand(w http.ResponseWriter, r *http.Request) {
 	if !decodeAssetOffset(w, r, &req) {
 		return
 	}
-	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), adminCommand(username, func(world *sim.World) (any, error) {
 		return sim.SetAssetStandOffset(sim.AssetID(id), req.X, req.Y).Fn(world)
 	}))
 	if err != nil {
@@ -312,7 +312,7 @@ func (s *Server) handleAssetSetVisibleWhenInside(w http.ResponseWriter, r *http.
 		writeError(w, http.StatusBadRequest, "visible_when_inside is required")
 		return
 	}
-	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), adminCommand(username, func(world *sim.World) (any, error) {
 		return sim.SetAssetVisibleWhenInside(sim.AssetID(id), *req.VisibleWhenInside).Fn(world)
 	}))
 	if err != nil {
@@ -375,7 +375,7 @@ func (s *Server) handleAssetAddStateTag(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "unknown state tag")
 		return
 	}
-	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), adminCommand(username, func(world *sim.World) (any, error) {
 		return sim.AddAssetStateTag(sim.AssetID(id), state, *req.Tag).Fn(world)
 	}))
 	if err != nil {
@@ -412,7 +412,7 @@ func (s *Server) handleAssetRemoveStateTag(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusBadRequest, "state and tag are required")
 		return
 	}
-	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), adminCommand(username, func(world *sim.World) (any, error) {
 		return sim.RemoveAssetStateTag(sim.AssetID(id), state, tag).Fn(world)
 	}))
 	if err != nil {

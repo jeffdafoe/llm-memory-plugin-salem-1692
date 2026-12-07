@@ -550,26 +550,30 @@ func findAdminByLogin(world *sim.World, loginUsername string) (sim.ActorID, bool
 // non-admin caller — or one with no matching actor — gets errAdminForbidden →
 // 403, and action never runs. This is the reusable gate for every admin route
 // (force-phase today; object reposition/delete next).
-//
-// The one exception is an operator calling through the umbilical's admin bridge
-// (LLM-1268, umbilical_admin_bridge.go): that wrapper has already required the
-// plugins/administer capability and audited the call, and marks the request
-// context to say so. An operator has no in-world actor, so the admin-actor check
-// is skipped for that request only. The mark can only be set by the bridge (an
-// unexported context key), so every editor route keeps its admin-actor gate.
-func adminCommand(ctx context.Context, username string, action func(*sim.World) (any, error)) sim.Command {
-	operator := operatorBridgeGranted(ctx)
+func adminCommand(username string, action func(*sim.World) (any, error)) sim.Command {
 	return sim.Command{
 		Fn: func(world *sim.World) (any, error) {
-			if operator {
-				return action(world)
-			}
 			if _, ok := findAdminByLogin(world, username); !ok {
 				return nil, errAdminForbidden
 			}
 			return action(world)
 		},
 	}
+}
+
+// bridgeAdminCommand is adminCommand for an editor handler that the umbilical's
+// admin bridge also serves (LLM-1268, umbilical_admin_bridge.go). A request the
+// bridge marked comes from an operator who has passed requireOperator and been
+// audited, and has no in-world actor, so the admin-actor check is skipped for
+// it; any other request gets adminCommand's gate unchanged. Only the bridged
+// handlers call this, so the bypass is scoped in the handler as well as in the
+// route table: every other admin route keeps adminCommand, which never reads
+// the mark.
+func bridgeAdminCommand(ctx context.Context, username string, action func(*sim.World) (any, error)) sim.Command {
+	if operatorBridgeGranted(ctx) {
+		return sim.Command{Fn: action}
+	}
+	return adminCommand(username, action)
 }
 
 // requireAdmin wraps an admin route in requireAuth and turns a caller without an
@@ -651,7 +655,7 @@ func (s *Server) handleAdminPhase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), adminCommand(user.Username, func(world *sim.World) (any, error) {
 		return sim.ApplyPhaseTransition(phase, true).Fn(world)
 	}))
 	if err != nil {
@@ -751,7 +755,7 @@ func (s *Server) handleAdminObjectCreate(w http.ResponseWriter, r *http.Request)
 		attachedTo = sim.VillageObjectID(*req.AttachedTo)
 	}
 
-	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), bridgeAdminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
 		return sim.CreateVillageObject(sim.AssetID(req.AssetID), req.X, req.Y, attachedTo, user.Username).Fn(world)
 	}))
 	if err != nil {
@@ -833,7 +837,7 @@ func (s *Server) handleAdminObjectMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), bridgeAdminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
 		return sim.MoveVillageObject(sim.VillageObjectID(req.ObjectID), req.X, req.Y).Fn(world)
 	}))
 	if err != nil {
@@ -931,7 +935,7 @@ func (s *Server) handleAdminObjectDelete(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), bridgeAdminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
 		return sim.DeleteVillageObject(sim.VillageObjectID(req.ObjectID)).Fn(world)
 	}))
 	if err != nil {
@@ -1017,7 +1021,7 @@ func (s *Server) handleAdminObjectSetState(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), bridgeAdminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
 		out, err := sim.SetVillageObjectState(sim.VillageObjectID(req.ObjectID), req.State).Fn(world)
 		if err != nil {
 			return nil, err
@@ -1099,7 +1103,7 @@ func (s *Server) handleAdminObjectSetOwner(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), bridgeAdminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
 		return sim.SetVillageObjectOwner(sim.VillageObjectID(req.ObjectID), sim.ActorID(req.OwnerActorID)).Fn(world)
 	}))
 	if err != nil {
@@ -1180,7 +1184,7 @@ func (s *Server) handleAdminObjectSetLoiterOffset(w http.ResponseWriter, r *http
 		return
 	}
 
-	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), bridgeAdminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
 		return sim.SetVillageObjectLoiterOffset(sim.VillageObjectID(req.ObjectID), req.X, req.Y).Fn(world)
 	}))
 	if err != nil {
@@ -1253,7 +1257,7 @@ func (s *Server) handleAdminObjectSetEntryPolicy(w http.ResponseWriter, r *http.
 		return
 	}
 
-	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), bridgeAdminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
 		return sim.SetVillageObjectEntryPolicy(sim.VillageObjectID(req.ObjectID), sim.EntryPolicy(req.EntryPolicy)).Fn(world)
 	}))
 	if err != nil {
@@ -1346,7 +1350,7 @@ func (s *Server) handleAdminObjectPromoteToStructure(w http.ResponseWriter, r *h
 		return
 	}
 
-	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), bridgeAdminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
 		return sim.PromoteObjectToStructure(sim.VillageObjectID(req.ObjectID), req.DisplayName, req.Tags).Fn(world)
 	}))
 	if err != nil {
@@ -1434,7 +1438,7 @@ func (s *Server) handleAdminObjectSetDisplayName(w http.ResponseWriter, r *http.
 		return
 	}
 
-	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), bridgeAdminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
 		return sim.SetVillageObjectDisplayName(sim.VillageObjectID(req.ObjectID), req.DisplayName).Fn(world)
 	}))
 	if err != nil {
@@ -1526,7 +1530,7 @@ func (s *Server) handleAdminObjectTagMutation(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), bridgeAdminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
 		if add {
 			return sim.AddVillageObjectTag(sim.VillageObjectID(req.ObjectID), req.Tag).Fn(world)
 		}
@@ -1653,7 +1657,7 @@ func (s *Server) handleAdminObjectSetRefresh(w http.ResponseWriter, r *http.Requ
 		})
 	}
 
-	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), bridgeAdminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
 		return sim.SetVillageObjectRefreshes(sim.VillageObjectID(req.ObjectID), rows).Fn(world)
 	}))
 	if err != nil {

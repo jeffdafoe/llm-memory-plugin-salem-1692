@@ -202,7 +202,7 @@ func (s *Server) handleAdminNPCOutfit(w http.ResponseWriter, r *http.Request) {
 	// with the hair left under a hat that covers it.
 	layers = sim.VisibleOutfit(layers, nil)
 	id := sim.ActorID(req.NPCID)
-	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), username, sim.DressableNPC(id).Fn))
+	res, err := s.world.SendContext(r.Context(), bridgeAdminCommand(r.Context(), username, sim.DressableNPC(id).Fn))
 	if err != nil {
 		writeActorAdminError(w, err)
 		return
@@ -217,7 +217,7 @@ func (s *Server) handleAdminNPCOutfit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if s.saveOutfit(w, r, sprite, adminCommand(r.Context(), username, sim.SetNPCOutfit(id, sprite).Fn), writeActorAdminError) {
+	if s.saveOutfit(w, r, sprite, bridgeAdminCommand(r.Context(), username, sim.SetNPCOutfit(id, sprite).Fn), writeActorAdminError) {
 		writeJSON(w, adminNPCSpriteResponse{ID: req.NPCID, SpriteID: string(sprite.ID)})
 	}
 }

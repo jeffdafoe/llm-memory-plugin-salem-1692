@@ -204,7 +204,7 @@ func (s *Server) handleItemCatalog(w http.ResponseWriter, r *http.Request) {
 		writeAuthError(w, "invalid")
 		return
 	}
-	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), adminCommand(user.Username, func(world *sim.World) (any, error) {
 		return buildItemCatalog(world), nil
 	}))
 	if err != nil {

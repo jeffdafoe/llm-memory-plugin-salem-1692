@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -22,9 +23,11 @@ import (
 // How: each bridge route is an ordinary umbilical control route (requireOperator,
 // armed only with UMBILICAL_CONTROL_ENABLED, listed in the manifest). Its
 // wrapper audits the call, then marks the request context with the operator
-// grant and calls the editor handler. adminCommand sees the mark and skips the
-// admin-actor check for that request; validation, the world command, the
-// broadcast and the response are the editor handler's own.
+// grant and calls the editor handler. The bridged handlers gate through
+// bridgeAdminCommand, which skips the admin-actor check for a marked request;
+// every other admin handler keeps adminCommand, which never reads the mark.
+// Validation, the world command, the broadcast and the response are the editor
+// handler's own.
 
 // operatorBridgeKey is the context key of the operator grant. Unexported and
 // set only by umbilicalAdminBridge, so no client input can forge the mark.
@@ -37,9 +40,20 @@ func operatorBridgeGranted(ctx context.Context) bool {
 	return granted
 }
 
+// bridgeTarget is the part of a bridged body the audit line names: the object
+// or NPC the call is about. Every bridged editor body carries one of the two.
+type bridgeTarget struct {
+	ObjectID string `json:"object_id"`
+	NPCID    string `json:"npc_id"`
+}
+
 // umbilicalAdminBridge wraps an editor admin handler for the umbilical. The
-// body is read once (under the admin cap) so the audit line can quote it, then
-// handed to the editor handler unchanged.
+// body is read once (under the admin cap) and handed to the editor handler
+// unchanged. The audit line records the attempt: operator, action, the target
+// id when the body names one, and the body's size. It never quotes the body,
+// which is caller input not yet validated (code_review). Whether the call then
+// succeeded is the response's status, which the error capture logs when it is
+// not a 2xx.
 func umbilicalAdminBridge(action string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user := userFromContext(r.Context())
@@ -52,7 +66,11 @@ func umbilicalAdminBridge(action string, next http.HandlerFunc) http.HandlerFunc
 			writeError(w, http.StatusBadRequest, "invalid request body")
 			return
 		}
-		auditUmbilical(user.Username, "admin."+action, fmt.Sprintf("body=%q", body))
+		// Best effort: a malformed body names no target, and the editor
+		// handler then answers 400 for it.
+		var target bridgeTarget
+		_ = json.Unmarshal(body, &target)
+		auditUmbilical(user.Username, "admin."+action, fmt.Sprintf("attempt object_id=%q npc_id=%q bytes=%d", target.ObjectID, target.NPCID, len(body)))
 
 		bridged := r.WithContext(context.WithValue(r.Context(), operatorBridgeKey{}, true))
 		bridged.Body = io.NopCloser(bytes.NewReader(body))
@@ -62,7 +80,7 @@ func umbilicalAdminBridge(action string, next http.HandlerFunc) http.HandlerFunc
 
 // umbilicalAdminBridgeRoutes lists the bridged editor routes. Placement and NPC
 // set-up only: the world-wide switches (phase, zoom, agent ticks, rotation), the
-// asset catalog writes, fences, outfits and npc/delete stay editor-only.
+// asset catalog writes, fences and npc/delete stay editor-only.
 func (s *Server) umbilicalAdminBridgeRoutes() []umbilicalRoute {
 	type bridged struct {
 		path    string
@@ -90,6 +108,7 @@ func (s *Server) umbilicalAdminBridgeRoutes() []umbilicalRoute {
 		{"npc/remove-attribute", "Remove an attribute from an NPC. Body: {npc_id, slug}.", s.handleAdminNPCRemoveAttribute},
 		{"npc/set-sprite", "Change an NPC's sprite. Body: {npc_id, sprite_id}.", s.handleAdminNPCSetSprite},
 		{"npc/set-inventory", "Replace an NPC's inventory. Body: {npc_id, rows:[{item_kind, quantity}]}.", s.handleAdminNPCSetInventory},
+		{"npc/outfit", "Dress a villager: set its outfit layers (the editor's Dress… button). Body: {npc_id, layers:[{sheet, ramps}]}. Response: {id, sprite_id}.", s.handleAdminNPCOutfit},
 	}
 	routes := make([]umbilicalRoute, 0, len(list))
 	for _, b := range list {

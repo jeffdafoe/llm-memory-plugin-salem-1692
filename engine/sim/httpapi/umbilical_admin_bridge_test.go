@@ -54,29 +54,46 @@ func TestUmbilicalAdminBridge_OperatorPlacesAndSetsUp(t *testing.T) {
 		}
 	}
 
-	if _, err := srv.world.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-		id := sim.VillageObjectID(created.ID)
-		obj := world.VillageObjects[id]
-		if obj == nil {
-			t.Fatalf("placed object %s missing", id)
+	// Copy what the checks need on the world goroutine and assert here: a
+	// t.Fatalf inside Send would exit that goroutine before it replies.
+	type seen struct {
+		placed, isStructure, hasHannah bool
+		tags                           []string
+		owner, structName, work, name  string
+	}
+	res, err := srv.world.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		var out seen
+		if obj := world.VillageObjects[sim.VillageObjectID(created.ID)]; obj != nil {
+			out.placed = true
+			out.tags = slices.Clone(obj.Tags)
+			out.owner = string(obj.OwnerActorID)
 		}
-		if !slices.Contains(obj.Tags, "wholesaler") {
-			t.Errorf("object tags = %v, want wholesaler", obj.Tags)
+		if st := world.Structures[sim.StructureID(created.ID)]; st != nil {
+			out.isStructure, out.structName = true, st.DisplayName
 		}
-		if obj.OwnerActorID != "hannah" {
-			t.Errorf("owner = %q, want hannah", obj.OwnerActorID)
+		if a := world.Actors["hannah"]; a != nil {
+			out.hasHannah, out.work, out.name = true, string(a.WorkStructureID), a.DisplayName
 		}
-		st := world.Structures[sim.StructureID(created.ID)]
-		if st == nil || st.DisplayName != "Bloomery" {
-			t.Errorf("structure = %+v, want Bloomery", st)
-		}
-		a := world.Actors["hannah"]
-		if a.WorkStructureID != sim.StructureID(created.ID) || a.DisplayName != "Hannah Reid" {
-			t.Errorf("hannah work=%q name=%q, want %q / Hannah Reid", a.WorkStructureID, a.DisplayName, created.ID)
-		}
-		return nil, nil
-	}}); err != nil {
+		return out, nil
+	}})
+	if err != nil {
 		t.Fatalf("read world: %v", err)
+	}
+	got := res.(seen)
+	if !got.placed || !got.isStructure || !got.hasHannah {
+		t.Fatalf("placed=%v structure=%v hannah=%v, want all true", got.placed, got.isStructure, got.hasHannah)
+	}
+	if !slices.Contains(got.tags, "wholesaler") {
+		t.Errorf("object tags = %v, want wholesaler", got.tags)
+	}
+	if got.owner != "hannah" {
+		t.Errorf("owner = %q, want hannah", got.owner)
+	}
+	if got.structName != "Bloomery" {
+		t.Errorf("structure name = %q, want Bloomery", got.structName)
+	}
+	if got.work != created.ID || got.name != "Hannah Reid" {
+		t.Errorf("hannah work=%q name=%q, want %q / Hannah Reid", got.work, got.name, created.ID)
 	}
 }
 
@@ -149,7 +166,7 @@ func TestUmbilicalAdminBridge_GrantNeedsTheBridge(t *testing.T) {
 }
 
 // TestUmbilicalAdminBridge_ManifestAndAudit: each bridge route is listed in the
-// manifest, and a call writes the audit line with the body quoted.
+// manifest, and a call writes an audit line naming the target, never the body.
 func TestUmbilicalAdminBridge_ManifestAndAudit(t *testing.T) {
 	_, h := controlServer(t, operatorPerms)
 	r := httptest.NewRequest(http.MethodGet, "/api/village/umbilical", nil)
@@ -170,7 +187,27 @@ func TestUmbilicalAdminBridge_ManifestAndAudit(t *testing.T) {
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	postReq(t, h, bridgeBase+"object/move", "tok", `{"object_id":"obj1","x":12.5,"y":20}`)
 	line := buf.String()
-	if !strings.Contains(line, `operator="op" action="admin.object/move"`) || !strings.Contains(line, `obj1`) {
-		t.Errorf("audit line = %q, want the operator, the action and the body", line)
+	want := `operator="op" action="admin.object/move" attempt object_id="obj1" npc_id="" bytes=36`
+	if !strings.Contains(line, want) {
+		t.Errorf("audit line = %q, want it to contain %q", line, want)
+	}
+	if strings.Contains(line, "12.5") {
+		t.Errorf("audit line quotes the body: %q", line)
+	}
+}
+
+// TestUmbilicalAdminBridge_MarkIgnoredOffTheBridge: the operator mark only means
+// something to the bridged handlers. A handler outside the bridge (the phase
+// switch) gates through adminCommand, which never reads it, so even a marked
+// request from a caller with no admin actor is refused.
+func TestUmbilicalAdminBridge_MarkIgnoredOffTheBridge(t *testing.T) {
+	srv, _ := controlServer(t, operatorPerms)
+	req := httptest.NewRequest(http.MethodPost, "/x", strings.NewReader(`{"phase":"day"}`))
+	ctx := context.WithValue(req.Context(), userCtxKey, &AuthUser{Username: "op", Realms: []string{"salem"}, Permissions: operatorPerms})
+	req = req.WithContext(context.WithValue(ctx, operatorBridgeKey{}, true))
+	rec := httptest.NewRecorder()
+	srv.handleAdminPhase(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("marked request to an unbridged handler = %d, want 403", rec.Code)
 	}
 }

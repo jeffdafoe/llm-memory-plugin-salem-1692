@@ -93,7 +93,7 @@ func (s *Server) handleAdminAssetSetRefreshDefault(w http.ResponseWriter, r *htt
 		})
 	}
 
-	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), adminCommand(user.Username, func(world *sim.World) (any, error) {
 		return sim.SetAssetRefreshDefaults(sim.AssetID(req.AssetID), rows).Fn(world)
 	}))
 	if err != nil {

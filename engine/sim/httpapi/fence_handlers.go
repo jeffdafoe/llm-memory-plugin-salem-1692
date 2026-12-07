@@ -85,7 +85,7 @@ func (s *Server) handleAdminFencePlace(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), adminCommand(user.Username, func(world *sim.World) (any, error) {
 		return sim.PlaceFenceRun(sim.AssetID(req.AssetID), x1, y1, x2, y2, user.Username).Fn(world)
 	}))
 	if err != nil {
@@ -163,7 +163,7 @@ func (s *Server) handleAdminFenceDelete(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	res, err := s.world.SendContext(r.Context(), adminCommand(r.Context(), user.Username, func(world *sim.World) (any, error) {
+	res, err := s.world.SendContext(r.Context(), adminCommand(user.Username, func(world *sim.World) (any, error) {
 		return sim.DeleteFenceRun(req.RunID).Fn(world)
 	}))
 	if err != nil {
