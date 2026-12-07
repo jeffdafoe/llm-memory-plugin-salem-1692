@@ -17,6 +17,7 @@ extends SceneTree
 
 const TESTS := [
     "_test_flue_is_the_stack",
+    "_test_pall_levels_and_spreads",
     "_test_smoke_follows_the_workers",
     "_test_village_breeze",
 ]
@@ -155,6 +156,43 @@ func _test_flue_is_the_stack() -> void:
     _done()
 
 
+## The stack's smoke climbs to its ceiling and levels off there, spreads out
+## both ways, and its big puffs are drawn from few shapes. A chimney's smoke has
+## no ceiling and keeps rising.
+func _test_pall_levels_and_spreads() -> void:
+    var stack = ChimneySmoke.new()
+    stack.stack()
+    stack.set_breeze(0.0)
+    seed(1692)
+    for i in int(ChimneySmoke.STACK_LIFE * 30.0):
+        stack._process(1.0 / 30.0)
+    var left := 0.0
+    var right := 0.0
+    var highest := 0.0
+    for puff in stack._puffs:
+        _check("every puff has a ceiling about the stack's",
+            puff["ceiling"] >= ChimneySmoke.STACK_CEILING * 0.6 and puff["ceiling"] <= ChimneySmoke.STACK_CEILING * 1.3, true)
+        left = minf(left, puff["x"])
+        right = maxf(right, puff["x"])
+        highest = maxf(highest, stack._height(puff))
+    _check("never above the highest ceiling (%.0f)" % highest, highest <= ChimneySmoke.STACK_CEILING * 1.3, true)
+    _check("up near its ceiling (%.0f)" % highest, highest > ChimneySmoke.STACK_CEILING * 0.9, true)
+    # In a calm the wind still nudges east (WIND_CALM), so west is the test.
+    _check("spreads west in a calm (%.0f px)" % left, left < -ChimneySmoke.STACK_SPLAY * 20.0, true)
+    _check("and east (%.0f px)" % right, right > ChimneySmoke.STACK_SPLAY * 20.0, true)
+    stack.free()
+    var chimney = ChimneySmoke.new()
+    var puff := {"age": LIFE_CHECK, "rise": ChimneySmoke.RISE}
+    _check("a chimney's smoke keeps rising", chimney._height(puff) > chimney._height({"age": LIFE_CHECK / 2.0}), true)
+    chimney.free()
+    _check("big puffs come in steps of 4 px", ChimneySmoke.radius_step(101), 100)
+    _check("small puffs keep every size", ChimneySmoke.radius_step(17), 17)
+    _done()
+
+
+const LIFE_CHECK := 6.0
+
+
 func _test_smoke_follows_the_workers() -> void:
     _register(root.get_node("Catalog"))
     var world = _world()
@@ -169,11 +207,17 @@ func _test_smoke_follows_the_workers() -> void:
     _check("Malcolm goes in: stack and haze", _smoking(bloomery), [true, true])
     var stack = bloomery.get_node("FurnaceStack")
     _check("the stack leaves the painted flue", stack.flue, ChimneySmoke.BLOOMERY_STACK)
-    _check("the stack smokes thicker and longer than a chimney",
-        [stack.life, stack.every, stack.rise, stack.largest, stack.spread, stack.soot, stack.thin],
+    _check("the stack smokes a pall, not a chimney's thread",
+        [stack.life, stack.every, stack.rise, stack.largest, stack.spread, stack.soot, stack.thin,
+            stack.wobble, stack.vary, stack.ceiling, stack.splay],
         [ChimneySmoke.STACK_LIFE, ChimneySmoke.STACK_EVERY, ChimneySmoke.STACK_RISE, ChimneySmoke.STACK_LARGEST,
-            ChimneySmoke.STACK_SPREAD, ChimneySmoke.STACK_SOOT, ChimneySmoke.STACK_THIN])
-    _check("the haze keeps its own", bloomery.get_node("FurnaceHaze").life, ChimneySmoke.HAZE_LIFE)
+            ChimneySmoke.STACK_SPREAD, ChimneySmoke.STACK_SOOT, ChimneySmoke.STACK_THIN,
+            ChimneySmoke.STACK_WOBBLE, ChimneySmoke.STACK_VARY, ChimneySmoke.STACK_CEILING, ChimneySmoke.STACK_SPLAY])
+    var haze = bloomery.get_node("FurnaceHaze")
+    _check("the haze keeps its own",
+        [haze.life, haze.every, haze.smallest, haze.thin, haze.splay, haze.vary, haze.ceiling],
+        [ChimneySmoke.HAZE_LIFE, ChimneySmoke.HAZE_EVERY, ChimneySmoke.HAZE_SMALLEST, ChimneySmoke.HAZE_THIN,
+            ChimneySmoke.HAZE_SPLAY, ChimneySmoke.HAZE_VARY, 0.0])
     _go(world, "hand", "bloomery")
     _go(world, "malcolm", "")
     _check("Malcolm comes out, a hand still in: smokes", _smoking(bloomery), [true, true])
