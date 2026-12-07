@@ -848,6 +848,9 @@ func apply_npc_inside_change(data: Dictionary) -> void:
         building_doors.passed(inside_structure_id)
     container.set_meta("inside", inside)
     container.set_meta("inside_structure_id", inside_structure_id)
+    if was_inside_id != inside_structure_id:
+        sync_furnace_smoke(placed_objects.get(was_inside_id, null))
+        sync_furnace_smoke(placed_objects.get(inside_structure_id, null))
     container.visible = _compute_npc_visible(inside, inside_structure_id) \
         and not (in_outhouse(container) and outhouse_door.hides(container))
     if not on_foot:
@@ -1135,7 +1138,12 @@ func remove_npc_by_id(npc_id: String) -> void:
     var container: Node2D = placed_npcs.get(npc_id, null)
     if container == null:
         return
+    var was_inside := str(container.get_meta("inside_structure_id", ""))
     placed_npcs.erase(npc_id)
+    # Gone from placed_npcs before the scan, so a worker removed inside the
+    # Bloomery no longer keeps it smoking (queue_free leaves the node valid
+    # to the end of the frame).
+    sync_furnace_smoke(placed_objects.get(was_inside, null))
     var well := str(container.get_meta("well_drink_at", ""))
     if well != "":
         _drop_haul(container, well)
@@ -1349,6 +1357,9 @@ func _render_npc(npc: Dictionary) -> void:
 
     objects_node.add_child(container)
     placed_npcs[npc_id] = container
+    # A villager already inside the Bloomery at load sets it smoking; after
+    # placed_npcs has them, so the scan counts them.
+    sync_furnace_smoke(placed_objects.get(str(container.get_meta("inside_structure_id", "")), null))
     # Initial sleep/rest visual for an NPC already dormant at render time (a
     # snapshot load or re-render of a sleeper). Live transitions after this
     # arrive via apply_npc_dormancy_changed.
@@ -3236,6 +3247,7 @@ func _place_object(data: Dictionary) -> void:
         # A hearth's fire (LLM-1224), kept current by object_hearth_changed.
         container.set_meta("hearth_lit_until", _iso_to_unix(str(data.get("hearth_lit_until", ""))))
         sync_hearth_smoke(container)
+        sync_furnace_smoke(container)
         building_doors.placed(container)
         roaming_fish.placed(container)
 
@@ -3393,6 +3405,7 @@ func _sync_smoke(container: Node2D) -> void:
         var back = container.get_meta("back_layer") if container.has_meta("back_layer") else null
         if is_instance_valid(back):
             smoke.flue = ChimneySmoke.forge_flue(str(back.get_meta("sheet", "")))
+        smoke.clock = engine_now_unix       # the village's wind is read on it
         smoke.z_index = 1       # over whoever walks behind the stall
         container.add_child(smoke)
     smoke.light(lit)
@@ -3426,6 +3439,39 @@ func sync_hearth_smoke(container: Node2D) -> void:
     smoke.light(lit)
 
 const HEARTH_SMOKE := "HearthSmoke"
+
+## The Bloomery (LLM-1261) smokes while anyone is inside it working the
+## furnace: coal smoke from the stack and a low haze about the furnace mouth
+## (ChimneySmoke.haze). Kept current from both sides: the building's placement
+## and every villager's coming in or going out (apply_npc_inside_change, and the
+## villager list on load). A null container or any other building is a no-op.
+func sync_furnace_smoke(container) -> void:
+    if not container is Node2D or str(container.get_meta("asset_id", "")) != ChimneySmoke.BLOOMERY:
+        return
+    var id := str(container.get_meta("object_id", ""))
+    var lit := false
+    for npc in placed_npcs.values():
+        if is_instance_valid(npc) and str(npc.get_meta("inside_structure_id", "")) == id:
+            lit = true
+            break
+    for part in [FURNACE_STACK, FURNACE_HAZE]:
+        var smoke: Node2D = container.get_node_or_null(part)
+        if smoke == null:
+            if not lit:
+                continue
+            smoke = ChimneySmoke.new()
+            smoke.name = part
+            smoke.clock = engine_now_unix       # the village's wind is read on it
+            smoke.z_index = 1       # over whoever walks behind the shed
+            if part == FURNACE_HAZE:
+                smoke.haze()
+            else:
+                smoke.flue = ChimneySmoke.BLOOMERY_STACK
+            container.add_child(smoke)
+        smoke.light(lit)
+
+const FURNACE_STACK := "FurnaceStack"
+const FURNACE_HAZE := "FurnaceHaze"
 const BACK_LAYER_FOLLOW := "BackLayerFollow"
 
 ## Where the back layer sorts, world px from the anchor tile's centre: half a
