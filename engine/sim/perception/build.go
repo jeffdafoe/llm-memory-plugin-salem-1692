@@ -636,6 +636,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	if p.DutySteer != nil && p.DutySteer.AtPost {
 		p.DutySteer.SupplyErrand = hasAtPostSupplyErrand(&p)
 		p.DutySteer.SupplyErrandElective = p.DutySteer.SupplyErrand && electiveOnlySupplyErrand(&p, snap, actorSnap)
+		p.DutySteer.SupplyDeferredForBatch = p.DutySteer.SupplyErrand && supplyDeferredForBatch(&p, actorSnap)
 		// LLM-1092: the wright's rounds send him out to a customer's business —
 		// a paid job, or a call — which "stay and look after your work" would
 		// argue against.
@@ -710,6 +711,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 		if p.DutySteer != nil && p.DutySteer.AtPost {
 			p.DutySteer.SupplyErrand = hasAtPostSupplyErrand(&p)
 			p.DutySteer.SupplyErrandElective = p.DutySteer.SupplyErrand && electiveOnlySupplyErrand(&p, snap, actorSnap)
+			p.DutySteer.SupplyDeferredForBatch = p.DutySteer.SupplyErrand && supplyDeferredForBatch(&p, actorSnap)
 			p.DutySteer.WorkAway = p.WrightRounds.HasWalkToWork()
 		}
 	}
@@ -879,6 +881,16 @@ func electiveOnlySupplyErrand(p *Payload, snap *sim.Snapshot, actorSnap *sim.Act
 		}
 	}
 	return true
+}
+
+// supplyDeferredForBatch reports whether the at-post supply errand should wait
+// for the batch in flight (LLM-1261). The duty steer is AtPost, so the subject
+// stands inside its work structure, and a non-empty ProductionItem is a batch
+// that advances only while it stays there. The hearth's wood is the exception:
+// the fire boost is read when the batch lands, so a cold hearth's walk-to keeps
+// the step-out line.
+func supplyDeferredForBatch(p *Payload, actorSnap *sim.ActorSnapshot) bool {
+	return actorSnap != nil && actorSnap.ProductionItem != "" && !p.Hearth.HasWalkToSupplier()
 }
 
 // electiveOnlyInputs returns the items that are a working boost or speed input of

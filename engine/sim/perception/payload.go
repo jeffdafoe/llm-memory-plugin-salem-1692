@@ -2519,6 +2519,16 @@ type DutySteerView struct {
 	// test would mark every booster as needed.
 	SupplyErrandElective bool
 
+	// SupplyDeferredForBatch narrows SupplyErrand (LLM-1261): set when the
+	// subject has a batch in flight and no "## Your hearth" walk-to bullet is
+	// asking for wood. A batch only advances while its maker stays inside the
+	// work structure (the LLM-319 pause model), so a trip out to buy pauses it.
+	// Render then keeps the stay form and says the fetching waits for the batch
+	// to land. The supply sections keep their listing, so he knows where to go
+	// once it does. The hearth is left out on purpose: the fire boost is read
+	// when the batch lands, so fetching wood mid-batch is what saves it.
+	SupplyDeferredForBatch bool
+
 	// Lodging marks the off-shift target as the actor's RENTED room at an inn
 	// (a lodger) rather than its own home — render says "head to your rented room
 	// at X". Only meaningful when !ToWork && TargetID != "". ZBBS-WORK-387.

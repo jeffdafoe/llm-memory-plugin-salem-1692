@@ -136,10 +136,51 @@ func TestGoldensAtPostSteerNeverContradictsSupplyErrand(t *testing.T) {
 			if !walkToBulletRE.MatchString(out) {
 				return // no off-scene buy supplier named — nothing to contradict
 			}
-			if strings.Contains(out, bareStay) {
+			// LLM-1261: with a batch in flight the stay form carries the batch
+			// deferral, which answers the walk-to bullet ("once it is done")
+			// rather than contradicting it.
+			if strings.Contains(out, bareStay) && !strings.Contains(out, dutySteerBatchDeferMarker) {
 				t.Errorf("scenario %q: the at-post steer renders its bare 'stay and look after your work' form while an off-scene buy supplier is named in the same prompt — the LLM-491 contradiction:\n%s", sc.name, out)
 			}
 		})
+	}
+}
+
+// TestGoldensBatchInFlightNotSentToFetch is the LLM-1261 cross-scenario
+// invariant. A batch only advances while its maker stays inside the work
+// structure, so over every scenario in the matrix: a subject at its post with a
+// batch in flight must never carry the "going to fetch it and coming back"
+// step-out line. When a supply cue in the same prompt names a walk-to supplier,
+// the steer must instead carry the batch deferral. The one exception is a cold
+// hearth's walk-to for wood: the fire boost is read when the batch lands, so
+// fetching wood mid-batch is right, and keeper_low_hearth_short_wood_with_supplier
+// keeps the step-out line. ironmaster_batch_in_flight_low_firewood and
+// producer_input_below_batch_floor_reorders keep the deferral arm non-vacuous.
+func TestGoldensBatchInFlightNotSentToFetch(t *testing.T) {
+	deferred := 0
+	for _, sc := range perceptionScenarios {
+		snap, actorID, warrants := sc.build()
+		a := snap.Actors[actorID]
+		if a == nil || a.ProductionItem == "" {
+			continue // no batch in flight
+		}
+		p := Build(snap, actorID, warrants)
+		if p.DutySteer == nil || !p.DutySteer.AtPost || p.Hearth.HasWalkToSupplier() {
+			continue // not at post (the batch is paused anyway), or the hearth exception
+		}
+		out := combinedPrompt(Render(p, DefaultRenderConfig()))
+		if strings.Contains(out, dutySteerFetchMarker) {
+			t.Errorf("scenario %q: a batch is in flight at his post, but the steer sends him out (%q) — the trip pauses the batch:\n%s", sc.name, dutySteerFetchMarker, out)
+		}
+		if walkToBulletRE.MatchString(out) {
+			if !strings.Contains(out, dutySteerBatchDeferMarker) {
+				t.Errorf("scenario %q: a batch is in flight and a walk-to supplier is named, but the steer lacks the deferral (%q):\n%s", sc.name, dutySteerBatchDeferMarker, out)
+			}
+			deferred++
+		}
+	}
+	if deferred == 0 {
+		t.Fatal("no scenario has an at-post batch in flight beside a walk-to supplier, so the invariant checks nothing")
 	}
 }
 

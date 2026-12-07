@@ -165,6 +165,14 @@ func TestGoldensElectiveSupplyErrandMatchesItsItems(t *testing.T) {
 			}
 			continue
 		}
+		// LLM-1261: a batch in flight defers both supply forms
+		// (TestGoldensBatchInFlightNotSentToFetch owns that case).
+		if p.DutySteer.SupplyDeferredForBatch {
+			if hasElective || hasNeed {
+				t.Errorf("scenario %q: a supply form renders beside the batch deferral", sc.name)
+			}
+			continue
+		}
 		// Assert the expected form outright: elective for qualifying bullets, need
 		// for any other walk-to bullet, neither with no bullet. A qualifying prompt
 		// that fell back to the bare stay line fails here too.
