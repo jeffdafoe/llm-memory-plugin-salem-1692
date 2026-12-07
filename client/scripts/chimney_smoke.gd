@@ -24,9 +24,8 @@ const HEARTH_FLUES := {
 const BLOOMERY := "235f7d16-af53-474f-a8ce-d5fd868caf2d"
 const BLOOMERY_STACK := Vector2(-11, -124)
 const BLOOMERY_MOUTH := Vector2(-27, -6)
-## The stack: a furnace kept hot all day under the bellows smokes far more than
-## a chimney does, a thick column that hangs over the village long after it
-## leaves the stack (stack()): a filthy pall. The smoke climbs fast, levels
+## The stack (stack()): a furnace kept hot all day under the bellows smokes far
+## more than a chimney does, a filthy pall. The smoke climbs fast, levels
 ## off under a ceiling (STACK_CEILING, each puff its own height about it) and
 ## spreads out every way (STACK_SPLAY) into a great dirty cloud that hangs a
 ## minute over that end of the village and rides the village's wind. Its puffs
@@ -44,8 +43,9 @@ const STACK_VARY := 0.35
 const STACK_SOOT := Color(0.13, 0.11, 0.08, 0.55)
 const STACK_THIN := Color(0.4, 0.36, 0.27, 0.0)
 ## The haze: a heavy dirty smoke that rolls out from under the shed, barely
-## rises, spreads out over the ground every way (HAZE_SPLAY) and hangs long. It changes with
-## its own slow breeze: in a calm it pools at the furnace mouth, under the
+## rises, spreads out over the ground every way (HAZE_SPLAY) and hangs long,
+## each puff its own size and shade (HAZE_VARY). It changes with its own slow
+## breeze: in a calm it pools at the furnace mouth, under the
 ## eaves; as the breeze rises it spreads over the whole shed, fainter, and
 ## drifts further. The breeze is the village's (village_breeze), so the haze
 ## turns as a gust reaches the Bloomery. A puff keeps the shape it left with,
