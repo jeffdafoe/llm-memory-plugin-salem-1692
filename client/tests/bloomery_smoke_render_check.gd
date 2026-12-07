@@ -2,11 +2,13 @@ extends SceneTree
 
 ## Rendered check of the Bloomery's smoke (LLM-1261; not a CI suite: the headless
 ## renderer draws nothing). Runs windowed, by hand:
-##   godot_console --path client --resolution 1280x720 --script res://tests/bloomery_smoke_render_check.gd -- out.png [chimney]
+##   godot_console --path client --resolution 1280x720 --script res://tests/bloomery_smoke_render_check.gd -- out.png [chimney|bursts]
 ## Three Bloomeries on grass at the game's 0.4 zoom, day art, the stack smoking and the haze held at
 ## its breeze: calm (pooled at the furnace mouth), halfway, and breezy (over
 ## the shed). The smoke runs 80 s first so it is in its steady state. With
-## "chimney", the stack smokes as a chimney does, to compare.
+## "chimney", the stack smokes as a chimney does, to compare. With "bursts",
+## the three are at a half breeze and show the stack's burst: midway through
+## it, a minute after it, and three minutes after (the trickle).
 
 const SHEET := "res://assets/structures/bloomery.png"
 const FRAME := Vector2(208, 196)
@@ -22,6 +24,7 @@ func _initialize() -> void:
     var args := OS.get_cmdline_user_args()
     _out = args[0]
     var chimney := args.size() > 1 and args[1] == "chimney"
+    var bursts := args.size() > 1 and args[1] == "bursts"
     var ground := ColorRect.new()
     ground.color = Color("7c9e54")
     ground.size = Vector2(4000, 2400)
@@ -50,22 +53,39 @@ func _initialize() -> void:
             stack.flue = ChimneySmokeScript.BLOOMERY_STACK
         else:
             stack.stack()
-        stack.set_breeze([0.0, 0.5, 1.0][i])
+        stack.set_breeze(0.5 if bursts else [0.0, 0.5, 1.0][i])
         host.add_child(stack)
         smokes.append(stack)
         var haze := ChimneySmokeScript.new()
         haze.haze()
-        haze.set_breeze([0.0, 0.5, 1.0][i])
+        haze.set_breeze(0.5 if bursts else [0.0, 0.5, 1.0][i])
         host.add_child(haze)
         smokes.append(haze)
         var label := Label.new()
-        label.text = ["calm", "the breeze turning", "breezy"][i]
+        label.text = (["mid-burst", "a minute after", "three minutes after"] if bursts else ["calm", "the breeze turning", "breezy"])[i]
         label.position = at + Vector2(-100, 70)
         label.scale = Vector2(2.5, 2.5)
         get_root().add_child(label)
-    for s in smokes:
-        for step in 2400:
-            s._process(1.0 / 30.0)
+    if not bursts:
+        for s in smokes:
+            s.set_burst(1.0)
+            for step in 2400:
+                s._process(1.0 / 30.0)
+        return
+    # Two minutes of trickle, a burst from 120 s, then each panel runs on to its time.
+    for i in 3:
+        var until: float = [BURST_AT + 20.0, BURST_AT + ChimneySmokeScript.BURST_LENGTH + 60.0, BURST_AT + ChimneySmokeScript.BURST_LENGTH + 180.0][i]
+        for step in int(until * 30.0):
+            var t := step / 30.0 - BURST_AT
+            var k := 0.0
+            if t >= 0.0 and t <= ChimneySmokeScript.BURST_LENGTH:
+                k = smoothstep(0.0, ChimneySmokeScript.BURST_RAMP, t) * (1.0 - smoothstep(ChimneySmokeScript.BURST_LENGTH - ChimneySmokeScript.BURST_RAMP, ChimneySmokeScript.BURST_LENGTH, t))
+            for s in [smokes[i * 2], smokes[i * 2 + 1]]:
+                s.set_burst(k)
+                s._process(1.0 / 30.0)
+
+
+const BURST_AT := 120.0
 
 
 func _process(_delta: float) -> bool:
