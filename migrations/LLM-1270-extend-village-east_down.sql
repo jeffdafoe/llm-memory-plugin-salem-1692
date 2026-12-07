@@ -1,7 +1,9 @@
 -- LLM-1270 down: shrink village_terrain back to 200 columns by dropping the
 -- 20 columns east of old column 199. Converts only the 220x180 grid; a rerun
 -- finds 200x180 and changes nothing; any other size fails. The engine and
--- client must go back to MapW / map_width 200 with it.
+-- client must go back to MapW / map_width 200 with it. Terrain painted in the
+-- 20 columns is lost, and objects placed there are not moved: they end up
+-- off the map.
 
 BEGIN;
 
