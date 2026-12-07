@@ -141,6 +141,15 @@ func TestCottageTurnMigration_Integration(t *testing.T) {
 	run("restore the light", `UPDATE asset_state_light l SET offset_y = -21 FROM asset_state s
 		WHERE s.id = l.state_id AND s.asset_id = '`+cottage+`' AND s.state = 'lit'`)
 
+	// The down refuses an edited door on the turned rows, leaving the light
+	// turned.
+	run("edit the turned door", `UPDATE asset SET door_offset_x = 2 WHERE id = '`+cottage+`'`)
+	refuse("down over an edited turned door", down, "door tile is neither")
+	if got := light(); got != turnedLight {
+		t.Errorf("the refused down moved the light: %q", got)
+	}
+	run("restore the turned door", `UPDATE asset SET door_offset_x = 0 WHERE id = '`+cottage+`'`)
+
 	// A cottage with no lit state: both refuse.
 	run("rename the lit state", `UPDATE asset_state SET state = 'glow' WHERE asset_id = '`+cottage+`' AND state = 'lit'`)
 	refuse("up with no lit state", up, "has no lit state")
