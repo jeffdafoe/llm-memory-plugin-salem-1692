@@ -49,6 +49,7 @@ const StallLamp = preload("res://scripts/stall_lamp.gd")
 const ForgeFire = preload("res://scripts/forge_fire.gd")
 const OuthouseDoor = preload("res://scripts/outhouse_door.gd")
 const ChimneySmoke = preload("res://scripts/chimney_smoke.gd")
+const RoamingFish = preload("res://scripts/roaming_fish.gd")
 const DoorPanelScript = preload("res://scripts/door_panel.gd")
 
 ## When the player last knocked at each door (sid -> Time.get_ticks_msec()), set
@@ -154,6 +155,8 @@ const BRIDGE_GROUP := "bridges"
 
 # The generated map data — 2D array [y][x] of terrain indices (1-based)
 var map_data: Array = []
+# Counts changes to map_data, so roaming_fish retakes its schools' water.
+var water_version: int = 0
 var map_width: int = 200
 var map_height: int = 180
 
@@ -404,6 +407,8 @@ var stall_doors := StallDoors.new(self)
 ## Front doors that open for people going in and out (LLM-1225).
 var building_doors := BuildingDoors.new(self)
 var outhouse_door := OuthouseDoor.new(self)
+## Fish schools whose fish swim round their water (LLM-1269).
+var roaming_fish := RoamingFish.new(self)
 var _npc_sheets: Dictionary = {}    # sheet_path -> Texture2D (an ImageTexture downloaded, or a packed CompressedTexture2D)
 var _failed_sheets: Dictionary = {} # sheet_path -> true; downloads/decodes that
                                     # permanently failed. _render_pending_npcs
@@ -2209,6 +2214,7 @@ func _process(delta: float) -> void:
     stall_doors.tick(delta)
     building_doors.tick(delta)
     outhouse_door.tick(delta)
+    roaming_fish.tick(delta)
 
 ## Test seam (LLM-640): when >= 0, _tick_npc_walk reads this instead of the
 ## real clock, so the headless harness can assert exact interpolation points
@@ -2275,6 +2281,7 @@ func paint_terrain(tile_x: int, tile_y: int, terrain_type: int) -> void:
         return
 
     map_data[ay][ax] = terrain_type
+    water_version += 1
     if terrain_renderer != null:
         terrain_renderer.refresh_cell(ax, ay)
 
@@ -2934,6 +2941,8 @@ func find_object_at(screen_pos: Vector2) -> Dictionary:
         var node: Node2D = placed_objects[obj_id]
         if node == null or node.get_child_count() == 0:
             continue
+        if roaming_fish.hides(node):
+            continue
         var sprite_node: Node2D = null
         for child in node.get_children():
             if child is Sprite2D or child is AnimatedSprite2D:
@@ -3011,6 +3020,7 @@ func compute_object_hit_rect(container: Node2D, sprite_node: Node2D) -> Rect2:
 ## Sync the terrain renderer with current map_data.
 ## The renderer draws tiles each frame with 1px overlap.
 func _sync_renderer() -> void:
+    water_version += 1
     if terrain_renderer == null:
         return
     terrain_renderer.map_data = map_data
@@ -3227,6 +3237,7 @@ func _place_object(data: Dictionary) -> void:
         container.set_meta("hearth_lit_until", _iso_to_unix(str(data.get("hearth_lit_until", ""))))
         sync_hearth_smoke(container)
         building_doors.placed(container)
+        roaming_fish.placed(container)
 
     placed_objects[obj_id] = container
     # An unread door note (LLM-19) pins a paper to the door; live changes ride
@@ -3577,6 +3588,7 @@ func _on_object_saved(result: int, response_code: int, headers: PackedStringArra
         # Root placements omit it server-side → "".
         node.set_meta("attached_to", json.get("attached_to", ""))
         placed_objects[obj_id] = node
+        roaming_fish.placed(node)
         # Mark as locally created so any late WS echo is ignored
         if event_client != null:
             event_client.mark_local_object(obj_id)
