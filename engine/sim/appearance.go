@@ -38,8 +38,9 @@ type Appearance struct {
 }
 
 // workClothesTags are the workplace tags that have working clothes, the more
-// particular first: the Tavern takes lodgers too.
-var workClothesTags = []string{"smithy", TagWright, "tavern", "shop", "lodging"}
+// particular first: the Tavern takes lodgers too. The Bloomery (LLM-1261) has
+// its own ironmaster's leathers.
+var workClothesTags = []string{"bloomery", "smithy", TagWright, "tavern", "shop", "lodging"}
 
 // SnapshotAppearance reads an actor's appearance off a published snapshot.
 //

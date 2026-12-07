@@ -32,19 +32,23 @@
 --      pit's own row (object_refresh), which placement through the engine
 --      copies from the default but which this pit, placed before the default
 --      existed, does not have.
---   4. Malcolm: his own stateful agent zbbs-malcolm-reid (which must exist in
---      llm-memory before this deploys), role ironmaster, 20 coins, a starting kit
---      of 4 bog ore and 2 firewood, a business owner's manner ("reserved", the
---      smiths' flavour), and his trade list: he makes iron (up to 10 bars), digs
---      bog ore (keeps up to 8), and buys firewood (keeps up to 4).
---   5. Factor iron per visit 10 -> 4 (visitor_factor_iron_units).
+--   4. Malcolm's activation, ONCE: his own stateful agent zbbs-malcolm-reid
+--      (which must exist in llm-memory before this deploys), role ironmaster,
+--      20 coins added to his purse, and a starting kit of 4 bog ore and 2
+--      firewood. Keyed on his agent link still being empty, so a re-apply never
+--      resets what he has earned or spent, nor issues the kit again.
+--   5. His trade, which a re-apply puts right if it was hand-edited: a business
+--      owner's manner ("reserved", the smiths' flavour), and his trade list: he
+--      makes iron (up to 10 bars), digs bog ore (keeps up to 8), and buys
+--      firewood (keeps up to 4).
+--   6. Factor iron per visit 10 -> 4 (visitor_factor_iron_units), so the
+--      Bloomery carries most of the demand and factors are the backstop.
 --
--- WHY THE FACTOR CUT SHIPS NOW, WITH THE BLOOMERY: Josiah holds no iron, so his
--- shelf covers nothing in the gap. The cut is safe because the starting kit is a
--- whole batch and more (4 ore + 2 firewood = two batches), so Malcolm's first bar
--- can land about 1.5 h after the deploy, without waiting on the pit or a
--- firewood purchase. Factors still bring 4-6 bars as a backstop; the smaller
--- load also lets a factor's sell errand settle sooner.
+-- WHY THE FACTOR CUT SHIPS WITH THE BLOOMERY: Josiah holds no iron, so nothing
+-- on a shelf covers the gap. The cut is safe because Malcolm's starting kit is
+-- two whole batches: his first bar can land about 1.5 h after the deploy,
+-- without waiting on the pit or a firewood purchase. Factors still bring 4-6
+-- bars, and the smaller load also lets a factor's sell errand settle sooner.
 --
 -- actor, actor_attribute, actor_inventory, object_refresh and setting are
 -- checkpoint-written: deploy.sh stops the engine, migrates, then starts it, so
@@ -118,20 +122,26 @@ WHERE EXISTS (SELECT 1 FROM village_object WHERE id = '46877000-5e16-4360-9a3f-e
      WHERE object_id = '46877000-5e16-4360-9a3f-e579b4d070a0'
        AND attribute IS NULL AND gather_item = 'bog_ore');
 
--- 4. Malcolm. The agent link makes him a stateful NPC at the next load
---    (ClassifyActorKind); deploy.sh restarts the engine after migrating.
-UPDATE actor
-   SET llm_memory_agent = 'zbbs-malcolm-reid',
-       role             = 'ironmaster',
-       coins            = 20
- WHERE id = '5d6d1163-ffc7-46e2-9e1d-4a65ff0c432f';
-
+-- 4. Malcolm's activation, once. The agent link makes him a stateful NPC at
+--    the next load (ClassifyActorKind); deploy.sh restarts the engine after
+--    migrating. The kit is granted only by the same statement that activates
+--    him, so it comes exactly once.
+WITH activated AS (
+    UPDATE actor
+       SET llm_memory_agent = 'zbbs-malcolm-reid',
+           role             = 'ironmaster',
+           coins            = coins + 20
+     WHERE id = '5d6d1163-ffc7-46e2-9e1d-4a65ff0c432f'
+       AND llm_memory_agent IS NULL
+    RETURNING id
+)
 INSERT INTO actor_inventory (actor_id, item_kind, quantity)
-SELECT '5d6d1163-ffc7-46e2-9e1d-4a65ff0c432f', kit.item_kind, kit.quantity
-  FROM (VALUES ('bog_ore', 4), ('firewood', 2)) AS kit(item_kind, quantity)
- WHERE EXISTS (SELECT 1 FROM actor WHERE id = '5d6d1163-ffc7-46e2-9e1d-4a65ff0c432f')
-ON CONFLICT (actor_id, item_kind) DO NOTHING;
+SELECT activated.id, kit.item_kind, kit.quantity
+  FROM activated, (VALUES ('bog_ore', 4), ('firewood', 2)) AS kit(item_kind, quantity)
+ON CONFLICT (actor_id, item_kind) DO UPDATE
+   SET quantity = actor_inventory.quantity + EXCLUDED.quantity;
 
+-- 5. His trade, upserted, so a re-apply restores a hand-edited list.
 INSERT INTO actor_attribute (actor_id, slug, params)
 SELECT '5d6d1163-ffc7-46e2-9e1d-4a65ff0c432f', a.slug, a.params
   FROM (VALUES
@@ -141,10 +151,10 @@ SELECT '5d6d1163-ffc7-46e2-9e1d-4a65ff0c432f', a.slug, a.params
  WHERE EXISTS (SELECT 1 FROM actor WHERE id = '5d6d1163-ffc7-46e2-9e1d-4a65ff0c432f')
 ON CONFLICT (actor_id, slug) DO UPDATE SET params = EXCLUDED.params;
 
--- 5. Factor iron per visit. Only from the value this ticket found, so a later
---    operator change is not overwritten by a re-apply. The row exists live only
---    (it was set through the umbilical); a database without it keeps the code
---    default, DefaultVisitorFactorIronUnits.
+-- 6. Factor iron per visit. Only from the value this ticket found (10), so a
+--    re-apply never overwrites an operator's later value. The row is live-only
+--    (set through the umbilical); a database without it keeps the code default,
+--    DefaultVisitorFactorIronUnits.
 UPDATE setting SET value = '4'
  WHERE key = 'visitor_factor_iron_units' AND value = '10';
 
@@ -186,8 +196,9 @@ BEGIN
         RAISE EXCEPTION 'LLM-1261: seeded actors but the Bog Ore Pit % is missing (stale id?)', pit;
     END IF;
 
-    SELECT concat_ws(' ', llm_memory_agent, role, coins) INTO got FROM actor WHERE id = malcolm;
-    IF got IS DISTINCT FROM 'zbbs-malcolm-reid ironmaster 20' THEN
+    -- Not his coins: they are his own from the moment he is activated.
+    SELECT concat_ws(' ', llm_memory_agent, role) INTO got FROM actor WHERE id = malcolm;
+    IF got IS DISTINCT FROM 'zbbs-malcolm-reid ironmaster' THEN
         RAISE EXCEPTION 'LLM-1261: Malcolm is %', got;
     END IF;
     SELECT params::text INTO got FROM actor_attribute WHERE actor_id = malcolm AND slug = 'merchant';
@@ -197,12 +208,6 @@ BEGIN
     SELECT params::text INTO got FROM actor_attribute WHERE actor_id = malcolm AND slug = 'businessowner';
     IF got IS DISTINCT FROM '{"flavor": "reserved"}' THEN
         RAISE EXCEPTION 'LLM-1261: Malcolm''s businessowner attribute is %', got;
-    END IF;
-    -- The kit is checked for presence, not amount: a re-apply after he has
-    -- worked keeps what he holds (ON CONFLICT DO NOTHING).
-    IF (SELECT count(*) FROM actor_inventory
-         WHERE actor_id = malcolm AND item_kind IN ('bog_ore', 'firewood') AND quantity > 0) <> 2 THEN
-        RAISE EXCEPTION 'LLM-1261: Malcolm''s starting kit (bog_ore, firewood) is missing';
     END IF;
     SELECT concat_ws(' ', amount, max_quantity, refresh_mode, refresh_period_hours) INTO got
       FROM object_refresh WHERE object_id = pit AND attribute IS NULL AND gather_item = 'bog_ore';

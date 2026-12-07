@@ -1,44 +1,32 @@
--- LLM-1261 slice 3, down: the ironmaster's trade comes out again.
+-- LLM-1261 slice 3, down: the Bloomery stops smelting.
 --
--- Reverses LLM-1261-smelting_up.sql: factor iron back to 10, Malcolm back to
--- an unlinked villager with no trade, the pit's stock rows gone, the iron recipe
--- back to no inputs at 1 a hour, and bog_ore gone. The placements and Malcolm
--- himself were made live and stay (remove them through the umbilical if wanted).
+-- Reverses the trade LLM-1261-smelting_up.sql sets up, and loses nothing anyone
+-- holds or has traded:
+--   * the iron recipe goes back to no inputs at 1 a hour;
+--   * Malcolm's trade list and business manner go (his merchant and
+--     businessowner attributes);
+--   * the pinned pit's stock row and the pit asset's default go, and nothing
+--     else's;
+--   * bog_ore itself, its price anchor with it, goes only when nothing still
+--     names it: no one holds any (actor_inventory), no trade has recorded it
+--     (pay_ledger, scene_quote), and no other source yields it (object_refresh,
+--     asset_refresh_default; gather_item has no foreign key to catch that).
+--     Otherwise the item stays, with every holding, and a NOTICE says so; it
+--     is inert without the recipe.
 --
--- bog_ore is deleted only if nothing still records it. Its inventory rows are
--- cleared here, but a pay_ledger or scene_quote row that names bog_ore is trade
--- history: the down refuses rather than lose it.
+-- Left as they are, on purpose:
+--   * Malcolm's activation (his agent link, role, coins and whatever he holds):
+--     the up grants it once and this does not take it back. Unlink him through
+--     the umbilical (admin/npc/set-agent) if he should go quiet;
+--   * the placements and Malcolm himself, made live;
+--   * the factor iron setting. The up cuts it from 10 to 4, but a 4 found here
+--     cannot be told from an operator's own 4 set before or after, so the down
+--     does not guess: put it back through the umbilical (settings/set) if
+--     wanted.
 --
 -- Like the up, this must run with the engine stopped.
 
 BEGIN;
-
-DO $$
-BEGIN
-    IF EXISTS (SELECT 1 FROM pay_ledger WHERE item_kind = 'bog_ore')
-       OR EXISTS (SELECT 1 FROM scene_quote WHERE item_kind = 'bog_ore') THEN
-        RAISE EXCEPTION 'LLM-1261 down: bog_ore has been traded (pay_ledger / scene_quote rows); refusing to delete the item';
-    END IF;
-END
-$$;
-
-UPDATE setting SET value = '10'
- WHERE key = 'visitor_factor_iron_units' AND value = '4';
-
-DELETE FROM actor_attribute
- WHERE actor_id = '5d6d1163-ffc7-46e2-9e1d-4a65ff0c432f'
-   AND slug IN ('merchant', 'businessowner');
-
-UPDATE actor
-   SET llm_memory_agent = NULL,
-       role             = NULL
- WHERE id = '5d6d1163-ffc7-46e2-9e1d-4a65ff0c432f';
-
--- Every bog_ore row, whoever holds it, so the item can go.
-DELETE FROM actor_inventory WHERE item_kind = 'bog_ore';
-
-DELETE FROM object_refresh WHERE gather_item = 'bog_ore' AND attribute IS NULL;
-DELETE FROM asset_refresh_default WHERE gather_item = 'bog_ore' AND attribute IS NULL;
 
 UPDATE item_recipe
    SET inputs         = '[]'::jsonb,
@@ -48,7 +36,30 @@ UPDATE item_recipe
        updated_at     = now()
  WHERE output_item = 'iron';
 
--- item_recipe and item_satisfies cascade from item_kind.
-DELETE FROM item_kind WHERE name = 'bog_ore';
+DELETE FROM actor_attribute
+ WHERE actor_id = '5d6d1163-ffc7-46e2-9e1d-4a65ff0c432f'
+   AND slug IN ('merchant', 'businessowner');
+
+DELETE FROM object_refresh
+ WHERE object_id = '46877000-5e16-4360-9a3f-e579b4d070a0'
+   AND attribute IS NULL AND gather_item = 'bog_ore';
+DELETE FROM asset_refresh_default
+ WHERE asset_id = 'e36933ce-6874-42bf-8a8e-79be9432878a'
+   AND attribute IS NULL AND gather_item = 'bog_ore';
+
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM actor_inventory WHERE item_kind = 'bog_ore')
+       OR EXISTS (SELECT 1 FROM pay_ledger WHERE item_kind = 'bog_ore')
+       OR EXISTS (SELECT 1 FROM scene_quote WHERE item_kind = 'bog_ore')
+       OR EXISTS (SELECT 1 FROM object_refresh WHERE gather_item = 'bog_ore')
+       OR EXISTS (SELECT 1 FROM asset_refresh_default WHERE gather_item = 'bog_ore') THEN
+        RAISE NOTICE 'LLM-1261 down: bog_ore is still held, traded, or yielded by another source; the item stays';
+    ELSE
+        -- item_recipe and item_satisfies cascade from item_kind.
+        DELETE FROM item_kind WHERE name = 'bog_ore';
+    END IF;
+END
+$$;
 
 COMMIT;
