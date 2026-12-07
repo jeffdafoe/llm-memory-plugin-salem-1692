@@ -3588,6 +3588,7 @@ func _on_object_saved(result: int, response_code: int, headers: PackedStringArra
         # Root placements omit it server-side → "".
         node.set_meta("attached_to", json.get("attached_to", ""))
         placed_objects[obj_id] = node
+        roaming_fish.placed(node)
         # Mark as locally created so any late WS echo is ignored
         if event_client != null:
             event_client.mark_local_object(obj_id)

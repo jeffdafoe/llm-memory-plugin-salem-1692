@@ -3,21 +3,26 @@ extends RefCounted
 ## Brook Trout) is the school's home: in play its fish swim all round the
 ## water it is in, and its own picture (the school milling on the spot,
 ## tools/landscape-art/fish.py) shows only while the editor is open, so the
-## home can be seen, picked and dragged there. A school with no water at its
-## home keeps that picture and has no roaming fish.
+## home can be seen, picked and dragged there.
 ##
-## The water is the connected water (terrain shallow or deep) round the
-## school's home tile, no further than LEASH_TILES from it, so a school in a
-## long river keeps to its own stretch. Fish swim only on tiles that are water
-## on all eight sides, clear of the painted bank; a water too narrow for that
-## lends its every tile instead.
+## The water is the connected water (terrain shallow or deep) from the home
+## tile, or from a water tile beside it (a home placed on the bank still
+## roams), no further than LEASH_TILES from the home, so a school in a long
+## river keeps to its own stretch. A school with no water there keeps its
+## picture and has no fish. The fish may swim on any of that water, but every
+## place they head for is on open water (tiles that are water on all eight
+## sides, clear of the painted bank) where there is any; narrow water, such as
+## a neck between two basins, they only pass through.
 ##
-## The first fish leads: it picks a point in the water it can swim to in a
-## straight line, swims there in bursts and glides, rests a while, and picks
-## again. The others keep loosely to places round it. Each fish's picture is
-## the row of <piece>-swim.png nearest its heading, bent while it turns; the
-## tail beats faster the faster it goes. The fish draw at UNDER_BRIDGE_Z, so
-## they pass under bridge decks and docks.
+## The first fish leads: it picks a place, swims there in bursts and glides,
+## rests a while, and picks again. Where it cannot swim straight there, it
+## takes a route through the water, tile by tile, cut short wherever a straight
+## line is clear. The others keep loosely to places round it, and take a route
+## of their own when the leader is out of straight sight. Every move is checked
+## along its whole length, so no fish crosses a dry corner. Each fish's picture
+## is the row of <piece>-swim.png nearest its heading, bent while it turns;
+## the tail beats faster the faster it goes. The fish draw at UNDER_BRIDGE_Z,
+## so they pass under bridge decks and docks.
 ##
 ## Nothing here reaches the engine: each player sees their own fish. world.gd
 ## registers each placed object (placed()), ticks this every frame, and counts
@@ -36,7 +41,7 @@ const BROOK_TROUT := "019e5f00-c401-7a10-9e00-000000601001"
 
 ## Per school: its swim sheet, how many fish, their cruising and bursting
 ## speeds (world px a second), how fast they turn (radians a second), how long
-## the leader rests at each point it reaches (seconds, least and most), how
+## the leader rests at each place it reaches (seconds, least and most), how
 ## often it bursts (seconds between, least and most), and how far the others
 ## keep from it (world px).
 const SCHOOLS := {
@@ -58,17 +63,32 @@ const SQUASH := 0.8
 const BEAT_RATE := 1.5
 ## A fish turning faster than this (radians a second) shows bent.
 const BEND_AT := 0.6
-## The leader gives up on a point it has not reached in this long.
-const GIVE_UP := 12.0
+## The leader gives up on a place it has not reached in GIVE_UP seconds
+## plus GIVE_UP_PER times the time its route takes at cruising speed.
+const GIVE_UP := 8.0
+const GIVE_UP_PER := 2.5
+## A fish whose move was refused (the bank ahead) slows to STALL_PACE of its
+## cruise for STALL seconds, turning onto its route before it speeds up.
+const STALL := 0.5
+const STALL_PACE := 0.25
+## A follower out of straight sight of its place takes a new route this often.
+const REROUTE := 0.75
+## A frame hitch moves a fish no further than this many seconds' worth.
+const LONGEST_STEP := 0.1
+## Reaching a place or a turn of a route: within this many world px.
+const ARRIVE := 6.0
 const UNDER_BRIDGE_Z := 0
 const WATER := [5, 6]
+const FOUR_WAYS := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+## Meta on a home picture this hid, so only those are shown again.
+const HIDDEN_META := "roaming_fish_hidden"
 
 var editing := false
 
 var _world: Node2D
 var _rng := RandomNumberGenerator.new()
-## object id -> {node, kind, home, version, swim (Array of Vector2i),
-## swim_set (Dictionary), fish (Array)}
+## object id -> {node, kind, home, version, water (Dictionary of Vector2i),
+## open (Array of Vector2i, the places to head for), fish (Array)}
 var _schools := {}
 ## asset id -> SpriteFrames, one animation per sheet row.
 var _frames := {}
@@ -79,8 +99,14 @@ func _init(world: Node2D) -> void:
     _rng.randomize()
 
 
+## Seed the fish's choices, for tests.
+func seed_choices(value: int) -> void:
+    _rng.seed = value
+
+
 ## A placed object: keep it if it is a school. A new node under an id already
-## kept (a redraw) keeps the fish and takes the water again.
+## kept (a redraw, or the editor's own node replacing the echo of it) keeps
+## the fish and takes the water again.
 func placed(node: Node2D) -> void:
     var sid := str(node.get_meta("object_id", ""))
     var kind := str(node.get_meta("asset_id", ""))
@@ -93,13 +119,14 @@ func placed(node: Node2D) -> void:
         _forget(sid)
         school = {}
     if school.is_empty():
-        school = {"kind": kind, "fish": []}
+        school = {"kind": kind, "fish": [], "water": {}, "open": []}
         _schools[sid] = school
     school.node = node
     school.version = -1
 
 
 func tick(delta: float) -> void:
+    delta = minf(delta, LONGEST_STEP)
     for sid in _schools.keys():
         var school: Dictionary = _schools[sid]
         if not is_instance_valid(school.node):
@@ -108,10 +135,8 @@ func tick(delta: float) -> void:
         var home := _tile_of(school.node.position)
         if school.version != _world.water_version or school.get("home") != home:
             _take_water(school, home)
-        var roams: bool = not school.swim.is_empty()
-        for child in school.node.get_children():
-            if child is Sprite2D or child is AnimatedSprite2D:
-                child.visible = editing or not roams
+        var roams: bool = not school.water.is_empty()
+        _show_home(school.node, editing or not roams)
         if not roams:
             _free_fish(school)
             continue
@@ -127,7 +152,7 @@ func hides(node: Node2D) -> bool:
     if editing:
         return false
     var school: Dictionary = _schools.get(str(node.get_meta("object_id", "")), {})
-    return not school.is_empty() and school.node == node and not school.get("swim", []).is_empty()
+    return not school.is_empty() and school.node == node and not school.water.is_empty()
 
 
 ## The fish of a school, for tests: [{sprite, pos, heading, speed, ...}].
@@ -135,9 +160,14 @@ func fish_of(object_id: String) -> Array:
     return _schools.get(object_id, {}).get("fish", [])
 
 
-## The tiles a school's fish swim on, for tests.
+## The water a school's fish may swim on, for tests.
 func water_of(object_id: String) -> Array:
-    return _schools.get(object_id, {}).get("swim", [])
+    return _schools.get(object_id, {}).get("water", {}).keys()
+
+
+## The places its fish head for, for tests.
+func open_of(object_id: String) -> Array:
+    return _schools.get(object_id, {}).get("open", [])
 
 
 ## The sheet row for a heading on the water's plane (radians, 0 toward +x,
@@ -159,6 +189,21 @@ func _free_fish(school: Dictionary) -> void:
     school.fish = []
 
 
+## Hide the home's pictures, or show again only those this hid: a picture
+## hidden for any other reason stays as it is.
+func _show_home(node: Node2D, show: bool) -> void:
+    for child in node.get_children():
+        if not (child is Sprite2D or child is AnimatedSprite2D):
+            continue
+        if show:
+            if child.has_meta(HIDDEN_META):
+                child.remove_meta(HIDDEN_META)
+                child.visible = true
+        elif child.visible:
+            child.set_meta(HIDDEN_META, true)
+            child.visible = false
+
+
 func _tile_size() -> float:
     return float(VillageApi.tile_size)
 
@@ -175,49 +220,48 @@ func _is_water(tile: Vector2i) -> bool:
     return WATER.has(_world.terrain_at(_centre_of(tile)))
 
 
-## Find the school's water from its home tile (or a water tile next to it).
-## Fish already out on water that is no longer theirs start again inside it.
+## Find the school's water from its home tile (or a water tile beside it).
+## With no water the school keeps nothing and tick() frees its fish; fish
+## left outside water that is still there start again inside it.
 func _take_water(school: Dictionary, home: Vector2i) -> void:
     school.home = home
     school.version = _world.water_version
-    var starts: Array[Vector2i] = []
-    for d in [Vector2i.ZERO, Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+    var water := {}
+    var queue: Array[Vector2i] = []
+    for d in [Vector2i.ZERO] + FOUR_WAYS:
         if _is_water(home + d):
-            starts.append(home + d)
+            queue.append(home + d)
+            water[home + d] = true
             break
-    var region := {}
-    if not starts.is_empty():
-        var start: Vector2i = starts[0]
-        # Breadth-first over the water, four ways, within the leash.
-        var queue: Array[Vector2i] = [start]
-        region[start] = true
-        while not queue.is_empty():
-            var t: Vector2i = queue.pop_front()
-            for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-                var n: Vector2i = t + d
-                if region.has(n) or absi(n.x - home.x) > LEASH_TILES or absi(n.y - home.y) > LEASH_TILES:
-                    continue
-                if _is_water(n):
-                    region[n] = true
-                    queue.append(n)
-    var swim: Array = []
-    for t in region:
-        var open := true
+    # Breadth-first over the water, four ways, within the leash.
+    while not queue.is_empty():
+        var t: Vector2i = queue.pop_front()
+        for d in FOUR_WAYS:
+            var n: Vector2i = t + d
+            if water.has(n) or absi(n.x - home.x) > LEASH_TILES or absi(n.y - home.y) > LEASH_TILES:
+                continue
+            if _is_water(n):
+                water[n] = true
+                queue.append(n)
+    var open: Array = []
+    for t in water:
+        var all_water := true
         for dy in range(-1, 2):
             for dx in range(-1, 2):
                 if not _is_water(t + Vector2i(dx, dy)):
-                    open = false
-        if open:
-            swim.append(t)
-    if swim.is_empty():
-        swim = region.keys()
-    school.swim = swim
-    school.swim_set = {}
-    for t in swim:
-        school.swim_set[t] = true
+                    all_water = false
+        if all_water:
+            open.append(t)
+    if open.is_empty():
+        open = water.keys()
+    school.water = water
+    school.open = open
+    if water.is_empty():
+        return
     for f in school.fish:
-        if not school.swim_set.has(_tile_of(f.pos)):
-            f.pos = _point_in(swim[_rng.randi() % swim.size()])
+        f.route = []
+        if not water.has(_tile_of(f.pos)):
+            f.pos = _point_in(open[_rng.randi() % open.size()])
             f.target = f.pos
 
 
@@ -230,8 +274,8 @@ func _point_in(tile: Vector2i) -> Vector2:
 func _spawn(school: Dictionary) -> void:
     var spec: Dictionary = SCHOOLS[school.kind]
     var frames := _frames_for(school.kind)
-    var start := _point_in(school.swim[_rng.randi() % school.swim.size()])
-    if school.swim_set.has(_tile_of(school.node.position)):
+    var start := _point_in(school.open[_rng.randi() % school.open.size()])
+    if school.water.has(_tile_of(school.node.position)):
         start = school.node.position
     for i in int(spec.count):
         var sprite := AnimatedSprite2D.new()
@@ -249,8 +293,9 @@ func _spawn(school: Dictionary) -> void:
             slot = Vector2.from_angle(_rng.randf_range(0.0, TAU)) * float(spec.spread) * _rng.randf_range(0.5, 1.0)
         school.fish.append({
             "sprite": sprite, "pos": start, "heading": heading, "speed": 0.0, "turning": 0.0,
-            "target": start, "rest": _rng.randf_range(0.0, 1.5), "chase": 0.0,
-            "burst": 0.0, "next_burst": _rng.randf_range(spec.every.x, spec.every.y),
+            "target": start, "route": [], "rest": _rng.randf_range(0.0, 1.5), "chase": 0.0,
+            "give_up": GIVE_UP, "stall": 0.0, "reroute": 0.0, "burst": 0.0,
+            "next_burst": _rng.randf_range(spec.every.x, spec.every.y),
             "slot": slot, "wander": _rng.randf_range(0.0, TAU),
         })
         _place(school.fish[i], spec.cruise)
@@ -280,29 +325,43 @@ func _frames_for(kind: String) -> SpriteFrames:
 func _swim(school: Dictionary, i: int, delta: float) -> void:
     var spec: Dictionary = SCHOOLS[school.kind]
     var f: Dictionary = school.fish[i]
-    var leader: Dictionary = school.fish[0]
     var want_speed: float = spec.cruise
-    var goal: Vector2
     if i == 0:
         if f.rest > 0.0:
             f.rest -= delta
             want_speed = 0.0
             if f.rest <= 0.0:
-                f.target = _next_point(school, f.pos)
+                f.target = _point_in(school.open[_rng.randi() % school.open.size()])
+                f.route = _route(school, f.pos, f.target)
                 f.chase = 0.0
+                f.give_up = GIVE_UP + GIVE_UP_PER * _length(f.pos, f.route) / spec.cruise
         else:
             f.chase += delta
-            if f.pos.distance_to(f.target) < 6.0 or f.chase > GIVE_UP:
+            while not f.route.is_empty() and f.pos.distance_to(f.route[0]) < ARRIVE:
+                f.route.pop_front()
+            if f.route.is_empty() or f.chase > f.give_up:
+                f.route = []
                 f.rest = _rng.randf_range(spec.rest.x, spec.rest.y)
                 want_speed = 0.0
-        goal = f.target
     else:
-        # Keep to a place round the leader, turned with it, drifting a little.
+        # Keep to a place round the leader, turned with it, drifting a little:
+        # straight there while it is in straight sight, else by a route.
+        var leader: Dictionary = school.fish[0]
         f.wander += delta * 0.7
         var slot: Vector2 = f.slot.rotated(leader.heading + 0.4 * sin(f.wander))
-        goal = leader.pos + Vector2(slot.x, slot.y * SQUASH)
-        var gap: float = f.pos.distance_to(goal)
-        want_speed = clampf(gap * 1.2, 0.0, spec.burst) if gap > 3.0 else leader.speed * 0.5
+        var place: Vector2 = leader.pos + Vector2(slot.x, slot.y * SQUASH)
+        if not school.water.has(_tile_of(place)):
+            place = leader.pos
+        f.reroute -= delta
+        if _clear(school, f.pos, place):
+            f.route = [place]
+        elif f.route.is_empty() or f.reroute <= 0.0:
+            f.route = _route(school, f.pos, place)
+            f.reroute = REROUTE
+        while f.route.size() > 1 and f.pos.distance_to(f.route[0]) < ARRIVE:
+            f.route.pop_front()
+        var gap: float = f.pos.distance_to(place)
+        want_speed = clampf(gap * 1.2, 0.0, spec.burst) if gap > 3.0 else school.fish[0].speed * 0.5
     # Bursts: a quick kick of the tail, then a glide back to cruising.
     if want_speed > 0.0:
         f.next_burst -= delta
@@ -313,28 +372,33 @@ func _swim(school: Dictionary, i: int, delta: float) -> void:
         f.burst -= delta
         if want_speed > 0.0:
             want_speed = maxf(want_speed, spec.burst)
+    if f.stall > 0.0:
+        f.stall -= delta
+        want_speed = minf(want_speed, spec.cruise * STALL_PACE)
     var rate := 90.0 if want_speed > f.speed else 25.0
     f.speed = move_toward(f.speed, want_speed, rate * delta)
-    # Turn toward the goal on the water's plane, no faster than the kind turns.
-    var to_goal: Vector2 = goal - f.pos
+    # Turn toward the next turn of its route on the water's plane, no faster
+    # than the kind turns.
     var turned := 0.0
-    if to_goal.length() > 1.0 and f.speed > 0.5:
-        var want := atan2(to_goal.y / SQUASH, to_goal.x)
-        var diff := wrapf(want - f.heading, -PI, PI)
-        turned = clampf(diff, -spec.turn * delta, spec.turn * delta)
-        f.heading = wrapf(f.heading + turned, 0.0, TAU)
+    if not f.route.is_empty() and (want_speed > 0.0 or f.stall > 0.0):
+        var to_goal: Vector2 = f.route[0] - f.pos
+        if to_goal.length() > 1.0:
+            var want := atan2(to_goal.y / SQUASH, to_goal.x)
+            var diff := wrapf(want - f.heading, -PI, PI)
+            turned = clampf(diff, -spec.turn * delta, spec.turn * delta)
+            f.heading = wrapf(f.heading + turned, 0.0, TAU)
     f.turning = turned / delta if delta > 0.0 else 0.0
     var step: Vector2 = Vector2(cos(f.heading), sin(f.heading) * SQUASH) * f.speed * delta
     var next: Vector2 = f.pos + step
-    if school.swim_set.has(_tile_of(next)):
+    if _clear(school, f.pos, next):
         f.pos = next
-    elif i == 0:
-        # The bank ahead: pick somewhere else.
-        f.speed *= 0.5
-        f.target = _next_point(school, f.pos)
-        f.chase = 0.0
     else:
+        # The bank ahead: slow right down and turn onto a fresh route to the
+        # same place (the leader's chase keeps counting toward its give_up).
         f.speed *= 0.5
+        f.stall = STALL
+        var goal: Vector2 = f.target if i == 0 else (f.route.back() if not f.route.is_empty() else f.pos)
+        f.route = _route(school, f.pos, goal)
     _place(f, spec.cruise)
 
 
@@ -353,29 +417,70 @@ func _place(f: Dictionary, cruise: float) -> void:
     sprite.speed_scale = clampf(0.3 + 0.7 * f.speed / cruise, 0.3, 2.5)
 
 
-## A point in the school's water it can reach from `from` in a straight line;
-## failing that, one in its own tile or the next.
-func _next_point(school: Dictionary, from: Vector2) -> Vector2:
-    var swim: Array = school.swim
-    for attempt in 10:
-        var p := _point_in(swim[_rng.randi() % swim.size()])
-        if _clear(school, from, p):
-            return p
-    var here := _tile_of(from)
-    var near: Array = []
-    for dy in range(-1, 2):
-        for dx in range(-1, 2):
-            var t := here + Vector2i(dx, dy)
-            if school.swim_set.has(t):
-                near.append(t)
-    if near.is_empty():
-        return from
-    return _point_in(near[_rng.randi() % near.size()])
+## The turns of a route through the school's water from `from` to `to`: tile
+## by tile (four ways, so never across a dry corner), each straight run
+## between turns cut short where a straight line is clear. Ends at `to`.
+## Empty when `to` cannot be reached from `from`.
+func _route(school: Dictionary, from: Vector2, to: Vector2) -> Array:
+    if _clear(school, from, to):
+        return [to]
+    var start := _tile_of(from)
+    var goal := _tile_of(to)
+    var water: Dictionary = school.water
+    if not water.has(start) or not water.has(goal):
+        return []
+    var came := {start: start}
+    var queue: Array[Vector2i] = [start]
+    while not queue.is_empty() and not came.has(goal):
+        var t: Vector2i = queue.pop_front()
+        for d in FOUR_WAYS:
+            var n: Vector2i = t + d
+            if water.has(n) and not came.has(n):
+                came[n] = t
+                queue.append(n)
+    if not came.has(goal):
+        return []
+    var tiles: Array = []
+    var at := goal
+    while at != start:
+        tiles.push_front(at)
+        at = came[at]
+    var points: Array = []
+    for t in tiles:
+        points.append(_centre_of(t))
+    points[-1] = to
+    # Keep only the turns: from each kept point, the furthest point in
+    # straight sight.
+    var route: Array = []
+    var here := from
+    var k := 0
+    while k < points.size():
+        var far := k
+        for j in range(points.size() - 1, k, -1):
+            if _clear(school, here, points[j]):
+                far = j
+                break
+        route.append(points[far])
+        here = points[far]
+        k = far + 1
+    return route
 
 
+## How far a route is to swim from `from`.
+func _length(from: Vector2, route: Array) -> float:
+    var total := 0.0
+    var here := from
+    for p in route:
+        total += here.distance_to(p)
+        here = p
+    return total
+
+
+## Whether the straight line from a to b stays on the school's water, looked
+## at every eighth of a tile and at b.
 func _clear(school: Dictionary, a: Vector2, b: Vector2) -> bool:
-    var steps := int(ceil(a.distance_to(b) / (_tile_size() * 0.25)))
+    var steps := maxi(1, int(ceil(a.distance_to(b) / (_tile_size() * 0.125))))
     for k in range(1, steps + 1):
-        if not school.swim_set.has(_tile_of(a.lerp(b, float(k) / steps))):
+        if not school.water.has(_tile_of(a.lerp(b, float(k) / steps))):
             return false
     return true
