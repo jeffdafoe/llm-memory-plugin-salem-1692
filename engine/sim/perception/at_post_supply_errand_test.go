@@ -161,8 +161,8 @@ func TestGoldensBatchInFlightNotSentToFetch(t *testing.T) {
 	for _, sc := range perceptionScenarios {
 		snap, actorID, warrants := sc.build()
 		a := snap.Actors[actorID]
-		if a == nil || a.ProductionItem == "" {
-			continue // no batch in flight
+		if a == nil || !batchRunning(a) {
+			continue // no batch with work left on it
 		}
 		p := Build(snap, actorID, warrants)
 		if p.DutySteer == nil || !p.DutySteer.AtPost || p.Hearth.HasWalkToSupplier() {
@@ -172,7 +172,11 @@ func TestGoldensBatchInFlightNotSentToFetch(t *testing.T) {
 		if strings.Contains(out, dutySteerFetchMarker) {
 			t.Errorf("scenario %q: a batch is in flight at his post, but the steer sends him out (%q) — the trip pauses the batch:\n%s", sc.name, dutySteerFetchMarker, out)
 		}
-		if walkToBulletRE.MatchString(out) {
+		// A hired job's hold and the forage step-out win over every supply form
+		// in renderDutySteer, so the deferral is owed only where the supply arm
+		// is the one that speaks.
+		supplyArmSpeaks := !p.DutySteer.HeldByJob && p.DutySteer.ForageErrand == ForageErrandNone
+		if supplyArmSpeaks && walkToBulletRE.MatchString(out) {
 			if !strings.Contains(out, dutySteerBatchDeferMarker) {
 				t.Errorf("scenario %q: a batch is in flight and a walk-to supplier is named, but the steer lacks the deferral (%q):\n%s", sc.name, dutySteerBatchDeferMarker, out)
 			}
@@ -181,6 +185,93 @@ func TestGoldensBatchInFlightNotSentToFetch(t *testing.T) {
 	}
 	if deferred == 0 {
 		t.Fatal("no scenario has an at-post batch in flight beside a walk-to supplier, so the invariant checks nothing")
+	}
+}
+
+// TestSupplyDeferredForBatchEdges pins the cases the matrix invariant above
+// skips or cannot tell apart (code_review, LLM-1261): the deferral must not
+// fire for a batch with no work left, nor when a cold hearth asks for wood, even
+// with an ordinary restock walk-to beside it.
+func TestSupplyDeferredForBatchEdges(t *testing.T) {
+	render := func(snap *sim.Snapshot, actorID sim.ActorID) (*Payload, string) {
+		p := Build(snap, actorID, nil)
+		return &p, combinedPrompt(Render(p, DefaultRenderConfig()))
+	}
+
+	t.Run("batch_finished_sends_him_for_firewood", func(t *testing.T) {
+		snap, actorID, _ := ironmasterBatchInFlightLowFirewood()
+		snap.Actors[actorID].ProductionRemainingSeconds = 0 // lands on the next produce sweep
+		p, out := render(snap, actorID)
+		if p.DutySteer == nil || !p.DutySteer.AtPost || !walkToBulletRE.MatchString(out) {
+			t.Fatalf("precondition: want an at-post subject with a walk-to supplier:\n%s", out)
+		}
+		if p.DutySteer.SupplyDeferredForBatch || strings.Contains(out, dutySteerBatchDeferMarker) || !strings.Contains(out, dutySteerFetchMarker) {
+			t.Errorf("the batch has no work left, so the steer should send him for firewood, not defer:\n%s", out)
+		}
+	})
+
+	t.Run("hearth_and_restock_keep_the_step_out", func(t *testing.T) {
+		snap, actorID, _ := keeperLowHearthShortWoodWithSupplier()
+		hannah := snap.Actors[actorID]
+		hannah.RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{
+			{Item: "porridge", Source: sim.RestockSourceProduce, Max: 20},
+			{Item: sim.FirewoodItemKind, Source: sim.RestockSourceBuy, Max: 4},
+		}}
+		snap.ItemKinds = map[sim.ItemKind]*sim.ItemKindDef{
+			sim.FirewoodItemKind: {Name: sim.FirewoodItemKind, DisplayLabel: "firewood", DisplayLabelSingular: "bundle of firewood", DisplayLabelPlural: "bundles of firewood", Capabilities: []string{"portable"}},
+		}
+		snap.RestockReorderPct = 25
+		p, out := render(snap, actorID)
+		if !batchRunning(hannah) || !p.Hearth.HasWalkToSupplier() || !p.Restocking.HasWalkToSupplier() {
+			t.Fatalf("precondition: want a running batch, a hearth walk-to and a restock walk-to (hearth=%v restock=%v):\n%s",
+				p.Hearth.HasWalkToSupplier(), p.Restocking.HasWalkToSupplier(), out)
+		}
+		if p.DutySteer.SupplyDeferredForBatch || !strings.Contains(out, dutySteerFetchMarker) {
+			t.Errorf("a cold hearth asks for wood mid-batch, so the step-out line must stay:\n%s", out)
+		}
+	})
+
+	t.Run("hearth_alone_keeps_the_step_out", func(t *testing.T) {
+		snap, actorID, _ := keeperLowHearthShortWoodWithSupplier()
+		p, out := render(snap, actorID)
+		if !batchRunning(snap.Actors[actorID]) || !p.Hearth.HasWalkToSupplier() {
+			t.Fatalf("precondition: want a running batch and a hearth walk-to:\n%s", out)
+		}
+		if p.DutySteer.SupplyDeferredForBatch || !strings.Contains(out, dutySteerFetchMarker) {
+			t.Errorf("a cold hearth asks for wood mid-batch, so the step-out line must stay:\n%s", out)
+		}
+	})
+}
+
+// TestRenderDutySteerBatchDeferralPrecedence pins where the deferral sits in
+// renderDutySteer's AtPost arm: a hired job's hold and the forage step-out both
+// win over it, as they win over every supply form.
+func TestRenderDutySteerBatchDeferralPrecedence(t *testing.T) {
+	closeAt := 1140
+	base := DutySteerView{AtPost: true, ShiftEndMin: &closeAt, SupplyErrand: true, SupplyDeferredForBatch: true}
+	cases := []struct {
+		name      string
+		mutate    func(v *DutySteerView)
+		wantDefer bool
+		wantText  string
+	}{
+		{"deferral_alone", func(v *DutySteerView) {}, true, dutySteerStayMarker},
+		{"deferral_beats_elective", func(v *DutySteerView) { v.SupplyErrandElective = true }, true, dutySteerStayMarker},
+		{"held_by_job_wins", func(v *DutySteerView) { v.HeldByJob = true }, false, "It is your working hours"},
+		{"forage_wins", func(v *DutySteerView) { v.ForageErrand = ForageErrandOwnBushes }, false, "step out to your own land"},
+	}
+	for _, c := range cases {
+		v := base
+		c.mutate(&v)
+		var b strings.Builder
+		renderDutySteer(&b, &v)
+		got := b.String()
+		if strings.Contains(got, dutySteerBatchDeferMarker) != c.wantDefer || !strings.Contains(got, c.wantText) {
+			t.Errorf("%s: wantDefer=%v, want text %q, got:\n%s", c.name, c.wantDefer, c.wantText, got)
+		}
+		if strings.Contains(got, dutySteerFetchMarker) || strings.Contains(got, electiveErrandLine) {
+			t.Errorf("%s: a supply step-out form renders beside a running batch:\n%s", c.name, got)
+		}
 	}
 }
 

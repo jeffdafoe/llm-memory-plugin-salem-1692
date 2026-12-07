@@ -885,12 +885,13 @@ func electiveOnlySupplyErrand(p *Payload, snap *sim.Snapshot, actorSnap *sim.Act
 
 // supplyDeferredForBatch reports whether the at-post supply errand should wait
 // for the batch in flight (LLM-1261). The duty steer is AtPost, so the subject
-// stands inside its work structure, and a non-empty ProductionItem is a batch
-// that advances only while it stays there. The hearth's wood is the exception:
-// the fire boost is read when the batch lands, so a cold hearth's walk-to keeps
-// the step-out line.
+// stands inside its work structure, and a running batch (work left on it,
+// batchRunning) advances only while it stays there. A batch with no seconds left
+// lands on the next produce sweep, so the trip need not wait for it. The hearth's
+// wood is the exception: the fire boost is read when the batch lands, so a cold
+// hearth's walk-to keeps the step-out line.
 func supplyDeferredForBatch(p *Payload, actorSnap *sim.ActorSnapshot) bool {
-	return actorSnap != nil && actorSnap.ProductionItem != "" && !p.Hearth.HasWalkToSupplier()
+	return actorSnap != nil && batchRunning(actorSnap) && !p.Hearth.HasWalkToSupplier()
 }
 
 // electiveOnlyInputs returns the items that are a working boost or speed input of
