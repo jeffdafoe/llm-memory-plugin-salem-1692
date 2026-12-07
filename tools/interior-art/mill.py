@@ -230,7 +230,7 @@ def wear_marks(room, boards):
         wear.board_gap(room, 96, 4, 34, BOARD, 1321)
     if C.WEAR >= 2:
         wear.board_gap(room, 60, 4, 34, BOARD, 1322, 0.45)
-        wear.broken_board(room, boards, 84, 90, 116, 1324)
+        wear.broken_board(room, boards, 84, 90, 116, 1324, snug=True)
 
 
 def mill_room(seed=1258):

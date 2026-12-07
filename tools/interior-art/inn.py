@@ -742,7 +742,7 @@ def hall_wear_marks(room, boards):
         wear.crack(room, 99, 9, 28, 1272)
         wear.fallen_plaster(room, 9, 22, 3.5, 5, 1273)
         wear.loose_wainscot(room, 145, 149, 33.5, 46, PAINT)
-        wear.broken_board(room, boards, 60, 66, 55, 1274)
+        wear.broken_board(room, boards, 60, 66, 55, 1274, snug=True)
 
 
 def hall_room(seed=801):
@@ -947,7 +947,7 @@ def guest_room(seed=847):
     rnd = random.Random(seed)
     room = C.Room(w, h)
     boards = C.floorboards(room, 0, wall, w, h, rnd)
-    wear.paths(room, GUEST_PATHS, seed + 1265, scale=0.55)
+    wear.paths(room, GUEST_PATHS, seed + 1265, scale=0.4)
     # The floor worn at the door (LLM-1233): the cue for the way out.
     C.way_wear(room, C.NEAR_DOORS["inn_guest"], h - 4, -1, seed + 1233)
     C.plaster_wall(room, 0, w, 0, wall - 2, rnd)
@@ -1150,6 +1150,7 @@ ROOMS = {
     INN_KEY: {
         "sheets": ("inn_common", "inn_pieces"),
         "daylight": "inn_daylight",
+        "wears": C.WEARS,
         "size": (128, 112),
         "bar": (50, 70),
         "reach": (48, 66),
@@ -1349,7 +1350,7 @@ def check(out_dir):
         for f in C.check_daylight(key, spec, sheets, entry):
             print(f)
             ok = False
-        for f in C.check_wear(key, common, pieces, spec.get("daylight"), sheets, entry, spec.get("wears", C.WEARS)):
+        for f in C.check_wear(key, common, pieces, spec.get("daylight"), sheets, entry, spec.get("wears", ())):
             print(f)
             ok = False
         if door and sheets[door].size != (DOOR_OPEN_PX[0] * d, DOOR_OPEN_PX[1] * d):

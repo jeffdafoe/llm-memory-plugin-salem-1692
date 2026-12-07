@@ -1231,28 +1231,35 @@ def _wear_entry(key, body):
     return wear
 
 
-# The sheets of a room that wear, by their field in its interior_rooms.gd
-# entry: all of them unless the room declares fewer ("wears"; a room whose
-# pieces look the same worn as sound leaves "pieces_sheet" out, LLM-1265).
+# The sheets a room can wear, by their field in its interior_rooms.gd entry.
+# A room of a building that wears opts in by declaring "wears" in its ROOMS
+# spec: the fields that change when worn (all of these, or fewer when, say,
+# its pieces look the same worn, LLM-1265). A room that declares none wears
+# nothing.
 WEARS = ("sheet", "pieces_sheet", "daylight")
+CONDITIONS = ("worn", "badly_worn")
 
 
-def check_wear(key, common, pieces, daylight, sheets, entry, wears=WEARS):
-    """What is wrong with a room's sheets for wear (LLM-1263): a condition
-    painted at all (any of its `<sheet>_<condition>` sheets) is painted
-    whole, every sheet in `wears` (the daylight only when the room has
-    daylight); and its entry in interior_rooms.gd names exactly those, and
-    no others."""
+def check_wear(key, common, pieces, daylight, sheets, entry, wears=()):
+    """What is wrong with a room's sheets for wear (LLM-1263, LLM-1265): a
+    room that declares `wears` is painted in every condition, each whole
+    (every field in `wears`, the daylight only when the room has daylight);
+    one that declares none has no worn sheets; and its entry in
+    interior_rooms.gd names exactly the painted sheets, and no others."""
     res = "res://assets/interiors/%s.png"
     faults = []
     want = {}
-    for condition in ("worn", "badly_worn"):
+    for condition in CONDITIONS:
         names = {"sheet": common, "pieces_sheet": pieces}
         if daylight:
             names["daylight"] = daylight
-        names = {field: "%s_%s" % (name, condition) for field, name in names.items() if field in wears}
+        every = {field: "%s_%s" % (name, condition) for field, name in names.items()}
+        names = {field: n for field, n in every.items() if field in wears}
         painted = [n for n in names.values() if n in sheets]
-        if not painted:
+        stray = sorted(n for field, n in every.items() if field not in wears and n in sheets)
+        if stray:
+            faults.append("%s: %s painted, a sheet the room does not declare it wears" % (key, stray))
+        if not wears:
             continue
         if len(painted) < len(names):
             faults.append("%s: %s painted only as %s, not all of %s" % (key, condition, painted, sorted(names.values())))

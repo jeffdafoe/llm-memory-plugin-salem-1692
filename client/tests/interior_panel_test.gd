@@ -6041,6 +6041,9 @@ func _test_packed_room_sheets() -> void:
         for condition in room.get("wear", {}):
             var worn: Dictionary = room["wear"][condition]
             _check("%s %s: wears its room sheet" % [key, condition], worn.has("sheet"), true)
+            # Both conditions, naming the same sheets (LLM-1265).
+            _check("%s %s: worn and badly worn alike" % [key, condition],
+                [room["wear"].keys().size(), worn.keys()], [2, room["wear"].get("worn", {}).keys()])
             for field in worn:
                 _check("%s %s %s: a sheet the room has" % [key, condition, field], room.has(field), true)
                 var path := str(worn[field])
@@ -6280,7 +6283,9 @@ func _test_stall_wear() -> void:
     var keeper: Node2D = _panel._staff.get_node_or_null("keeper")
     var buyer: Node2D = _panel._people.get_node_or_null("buyer")
     _check("the keeper and the buyer are drawn", keeper != null and buyer != null, true)
-    var stood := [keeper.position, buyer.position]
+    # Captured only when both are drawn: a missing one fails the identity
+    # checks below, and the test still runs on to put its hooks back.
+    var stood := [keeper.position, buyer.position] if keeper != null and buyer != null else []
     # The same nodes, not ones drawn again in their place (a freed one reads false).
     var same := func() -> Array:
         var kept: bool = is_instance_valid(keeper) and is_instance_valid(buyer) \
@@ -6298,6 +6303,9 @@ func _test_stall_wear() -> void:
     stall.set_meta("condition", "worn")
     _panel._on_world_ready()
     _check("the world reloaded: the stall in its condition", drawn.call(), looks.call("stall_tiled_worn", "stall_counter_tiled_worn"))
+    _check("the world reloaded: the same keeper and buyer", same.call(), [true, stood])
+    _panel._on_world_ready()
+    _check("reloaded in the same condition: the same keeper and buyer", same.call(), [true, stood])
     _panel.close()
     stall.remove_meta("condition")
     _clear_people()
@@ -6375,6 +6383,15 @@ func _test_room_wear() -> void:
     building.set_meta("condition", "worn")
     _panel._on_world_ready()
     _check("the world reloaded: the room in the building's condition", drawn.call(), looks.call(art["wear"]["worn"]))
+    # Reloaded again in the same condition: nothing redrawn, so the fire
+    # burns on rather than being put up afresh (LLM-1265).
+    var fires := func() -> Array:
+        return _panel._anims.get_children().filter(func(n): return n is HearthFire)
+    var fire_before: Array = fires.call()
+    _check("the room has its hearth fire", fire_before.size(), 1)
+    _panel._on_world_ready()
+    _check("reloaded in the same condition: the same fire", fires.call(), fire_before)
+    _check("reloaded in the same condition: the same guest where they stood", same_guest.call(), [true, stood])
     _panel.close()
     _clear_people()
     events.free()

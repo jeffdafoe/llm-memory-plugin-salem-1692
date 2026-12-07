@@ -1046,7 +1046,7 @@ def hall_wear_marks(room, boards, seams):
         wear.split_log(room, seams, 0, 13, 30, LOG, 1292)
         wear.split_log(room, seams, 242, 256, 20, LOG, 1293)
         wear.rot_hole(room, 249, 41, 3.2, 2.2, LOG, 1294)
-        wear.broken_board(room, boards, 180, 186, 55, 1295)
+        wear.broken_board(room, boards, 180, 186, 55, 1295, snug=True)
 
 
 def hall_room(seed=807):
@@ -1204,15 +1204,15 @@ GUEST_PATHS = [[(72, 124), (64, 104), (54, 92)], [(72, 120), (70, 90), (68, 62)]
 def guest_wear_marks(room, boards, seams):
     """The guest room's damage as the house wears (LLM-1265). Worn: a log
     split over the bed. Badly worn, besides: a second split log by the
-    window, a chunk rotted out of a low log in the west corner, one board of
-    the shutters gone, a short broken-out floorboard by the nightstand."""
+    window, a chunk rotted out of a low log in the west corner, two boards of
+    a shutter gone, a short broken-out floorboard by the nightstand."""
     if C.WEAR >= 1:
         wear.split_log(room, seams, 18, 46, 22, LOG, 1301)
     if C.WEAR >= 2:
         wear.split_log(room, seams, 82, 95, 38, LOG, 1302)
         wear.rot_hole(room, 8, 40, 3.4, 2.2, LOG, 1303)
-        wear.shutter_board_gone(room, 66.6, 14, 69.6, 32, 1304)
-        wear.broken_board(room, boards, 80, 87, 98, 1305)
+        wear.shutter_board_gone(room, 63.4, 14, 69.6, 32, 1304)
+        wear.broken_board(room, boards, 80, 87, 98, 1305, snug=True)
 
 
 def guest_room(seed=1690):
@@ -1223,7 +1223,7 @@ def guest_room(seed=1690):
     rnd = random.Random(seed)
     room = C.Room(w, h)
     boards = C.floorboards(room, 0, wall, w, h, rnd, board=6.0)
-    wear.paths(room, GUEST_PATHS, seed + 1265, scale=0.55)
+    wear.paths(room, GUEST_PATHS, seed + 1265, scale=0.4)
     # The floor worn at the door (LLM-1233): the cue for the way out.
     C.way_wear(room, C.NEAR_DOORS["tavern_guest"], h - 4, -1, seed + 1233)
     grime(room, 0, wall, w, h, 64)
@@ -1502,6 +1502,7 @@ ROOMS = {
     COMMON_KEY: {
         "sheets": ("tavern_common", "tavern_pieces", None),
         "daylight": "tavern_daylight",
+        "wears": C.WEARS,
         "size": (WING + 128, 112),
         "pieces": [
             ((WING + 82, 50, 48, 30, 77), _BAR),
@@ -1763,7 +1764,7 @@ def check(out_dir):
         for f in C.check_daylight(key, spec, sheets, entry):
             print(f)
             ok = False
-        for f in C.check_wear(key, common, pieces, spec.get("daylight"), sheets, entry, spec.get("wears", C.WEARS)):
+        for f in C.check_wear(key, common, pieces, spec.get("daylight"), sheets, entry, spec.get("wears", ())):
             print(f)
             ok = False
         alpha = sheets[pieces].split()[3]

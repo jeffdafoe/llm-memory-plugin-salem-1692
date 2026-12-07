@@ -515,12 +515,16 @@ def _lying_piece(room, px, py, ln, wd, ang, rnd):
     room.rect(nx, ny, nx + 0.6, ny + 0.6, ramp(C.IRON, 0.4))
 
 
-def broken_board(room, boards, x0, x1, y, seed):
+def broken_board(room, boards, x0, x1, y, seed, snug=False):
     """A short length of one floorboard broken out (boards: what
     common.floorboards returned; the board under ((x0 + x1) / 2, y)): the
     dark under the floor, the far board's edge showing, splintered ends,
     and the broken piece lying askew right beside the hole. Kept short (a
-    few room px), so no one could fall in."""
+    few room px), so no one could fall in. snug (LLM-1265): the hole's
+    broken ends lit pale so its edge reads against the boards, and the piece
+    lying against the hole's end, turned less, so it reads as the board
+    broken out of it rather than a thing dropped (the common rooms keep the
+    look Jeff approved in LLM-1263)."""
     rnd = random.Random(seed)
     mx = (x0 + x1) / 2
     a, top, b, bot = next(bd for bd in boards if bd[0] <= mx < bd[2] and bd[1] <= y < bd[3])
@@ -537,7 +541,15 @@ def broken_board(room, boards, x0, x1, y, seed):
     room.rect(x0, top, x1, top + 1.0, ramp(C.FLOOR, 0.2))
     for px, py in hole[1:3] + hole[5:7]:
         room.line([(px, py), (px + rnd.uniform(-1.8, 1.8), py + rnd.uniform(-0.4, 0.4))], ramp(C.FLOOR, 0.9), 0.35)
-    _lying_piece(room, x1 + 2.2, top - 1.6, (x1 - x0) * 0.9, (bot - top) * 0.75, 0.5, rnd)
+    if not snug:
+        _lying_piece(room, x1 + 2.2, top - 1.6, (x1 - x0) * 0.9, (bot - top) * 0.75, 0.5, rnd)
+        return
+    # The broken ends, raw and pale, down each side of the hole, and the
+    # near edge's lip.
+    room.line(hole[:4], ramp(C.FLOOR, 0.95), 0.45)
+    room.line(hole[4:], ramp(C.FLOOR, 0.95), 0.45)
+    room.line([hole[3], hole[4]], ramp(C.FLOOR, 0.8), 0.35)
+    _lying_piece(room, x1 + 0.3, top - 0.4, (x1 - x0) * 0.95, (bot - top) * 0.8, 0.28, rnd)
 
 
 def board_over_window(room, x0, y0, x1, y1, seed):
@@ -743,10 +755,13 @@ def rug_wear(room, x0, y0, x1, y1, seed):
 
 
 def shutter_board_gone(room, x0, y0, x1, y1, seed):
-    """One board of a shutter (x0-x1, y0-y1) gone: the daylight (or the
-    night) through the gap, the braces' broken ends, a nail left."""
+    """Boards of a shutter (x0-x1, y0-y1) gone: the outdoors through the
+    gap (by day lighter toward the top, by night the sky), the braces'
+    broken ends, a nail left."""
     rnd = random.Random(seed)
-    room.rect(x0, y0 + 0.4, x1, y1 - 0.4, _outside(0.6))
+    for k in range(int((y1 - y0 - 0.8) * 4)):
+        yy = y0 + 0.4 + k / 4
+        room.rect(x0, yy, x1, yy + 0.25, _outside(1.0 - (yy - y0) / (y1 - y0)))
     room.rect(x0, y0 + 0.4, x0 + 0.4, y1 - 0.4, ramp(C.OAK, 0.15))
     for by in (y0 + 2, y1 - 3.4):
         room.poly([(x0, by), (x0 + rnd.uniform(0.6, 1.4), by + 0.4), (x0, by + 1.4)], ramp(C.OAK, 0.5))
@@ -781,8 +796,9 @@ def board_split(room, x, y0, y1, cols, seed):
 def roof_light(room, x0, x1, bands, seed, hole=None, cols=None):
     """Daylight through a stall's roof as it wears: slivers where boards or
     shingles have slipped, in the roof's field between its timbers (bands:
-    the (top, bottom) of each run of the field); more at badly worn, and a
-    hole (cx, cy, rx, ry) with the sky through it, a broken board (cols:
+    the (top, bottom) of each run of the field), dark-edged gaps with the
+    sky dim through them; more at badly worn, and a dark ragged hole (cx,
+    cy, rx, ry) with the sky through its middle and a broken board (cols:
     the roof's wood) hanging out of it."""
     lvl = level()
     if not lvl:
@@ -790,22 +806,32 @@ def roof_light(room, x0, x1, bands, seed, hole=None, cols=None):
     rnd = random.Random(seed)
     for _ in range((3, 6)[lvl - 1]):
         y0, y1 = rnd.choice(bands)
-        lx, ly = rnd.uniform(x0 + 6, x1 - 6), rnd.uniform(y0 + 0.6, y1 - 1.6)
-        room.rect(lx, ly, lx + 0.5, ly + rnd.uniform(1.6, 2.6), ramp(C.DAYLIGHT, rnd.uniform(0.4, 0.6)))
+        lx, ly = rnd.uniform(x0 + 6, x1 - 6), rnd.uniform(y0 + 0.6, y1 - 2.4)
+        ln = rnd.uniform(1.8, 2.8)
+        # A gap where a board has slipped: its dark edges, the sky dim
+        # through it.
+        room.rect(lx - 0.4, ly - 0.3, lx + 1.2, ly + ln + 0.3, ramp(C.SOOT, 0.05))
+        room.rect(lx, ly, lx + 0.8, ly + ln, ramp(C.GLASS, rnd.uniform(0.55, 0.7)))
     if lvl > 1 and hole:
-        # Boards gone: the sky through a ragged gap, and a broken length
-        # hanging down out of it on its last nail, across what is under it.
+        # A dark, ragged opening the size of the boards gone, broken ends
+        # jutting into it, the sky dim through its middle; a broken length
+        # hanging down out of it on its last nail, outlined dark.
         cx, cy, rx, ry = hole
-        pts = _blob(cx, cy, rx, ry, rnd, 16, 0.7)
-        room.poly([(px + 0.4, py + 0.5) for px, py in pts], ramp(C.SOOT, 0.05))
-        room.poly(pts, ramp(C.DAYLIGHT, 0.35))
-        room.poly(_blob(cx - rx * 0.15, cy - ry * 0.2, rx * 0.55, ry * 0.5, rnd, 10, 0.75), ramp(C.DAYLIGHT, 0.7))
-        hx, hy = cx + rx * 0.6, cy + ry * 0.6
-        plank = [(hx - 0.9, hy - 0.4), (hx + 0.9, hy - 0.2), (hx + 2.6, hy + 7.0), (hx + 0.8, hy + 7.4)]
-        room.poly([(px + 0.6, py + 0.6) for px, py in plank], ramp(C.SOOT, 0.2))
-        room.poly(plank, ramp(cols, 0.42))
-        room.line([plank[0], plank[3]], ramp(cols, 0.7), 0.35)
-        room.line([(hx + 0.8, hy + 7.4), (hx + 1.6, hy + 7.9), (hx + 2.6, hy + 7.0)], ramp(cols, 0.75), 0.3)
+        pts = _blob(cx, cy, rx * 1.25, ry * 1.3, rnd, 18, 0.62)
+        room.poly(pts, ramp(C.SOOT, 0.03))
+        room.poly(_blob(cx - rx * 0.1, cy - ry * 0.1, rx * 0.75, ry * 0.6, rnd, 12, 0.7), ramp(C.GLASS, 0.6))
+        for k in range(0, len(pts), 3):
+            px, py = pts[k]
+            room.poly([(px, py), (px + (cx - px) * 0.35, py + (cy - py) * 0.35 + rnd.uniform(-0.4, 0.4)),
+                       (px + rnd.uniform(-0.6, 0.6), py + rnd.uniform(0.4, 0.9))], ramp(cols, 0.3))
+        hx, hy = cx + rx * 0.55, cy + ry * 0.7
+        plank = [(hx - 1.0, hy - 0.4), (hx + 1.0, hy - 0.2), (hx + 2.8, hy + 7.4), (hx + 0.8, hy + 7.8)]
+        room.poly([(px + 0.6, py + 0.6) for px, py in plank], ramp(C.SOOT, 0.1))
+        for dx, dy in ((-0.35, 0), (0.35, 0), (0, 0.35)):
+            room.poly([(px + dx, py + dy) for px, py in plank], ramp(C.SOOT, 0.05))
+        room.poly(plank, ramp(cols, 0.5))
+        room.line([plank[0], plank[3]], ramp(cols, 0.78), 0.35)
+        room.line([(hx + 0.8, hy + 7.8), (hx + 1.6, hy + 8.3), (hx + 2.8, hy + 7.4)], ramp(cols, 0.8), 0.3)
 
 
 def counter_chip(room, x, edge, front, cols):

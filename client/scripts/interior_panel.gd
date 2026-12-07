@@ -880,15 +880,26 @@ func _condition_of(sid: String) -> String:
 
 ## A building crossed into another condition of wear, or was mended
 ## (event_client object_condition_changed): the room or stall open in it is
-## redrawn in its new condition, its people left where they are.
+## redrawn in its new condition, its people left where they are. Nothing is
+## redrawn when its art is the same (a reload in the same condition), since
+## a redraw puts up its fires afresh.
 func on_condition_changed(obj_id: String) -> void:
     if not visible or obj_id != structure_id:
         return
     var r := _scene_of(structure_id, room_name)
-    if r.is_empty():
+    if r.is_empty() or _same_art(r, room):
         return
     room = r
     _apply_textures()
+
+
+## Whether two scenes of the window draw the same sheets, of those a change
+## of wear swaps.
+func _same_art(a: Dictionary, b: Dictionary) -> bool:
+    for key in ["sheet", "pieces_sheet", "daylight", "counter"]:
+        if str(a.get(key, "")) != str(b.get(key, "")):
+            return false
+    return true
 
 
 func is_stall() -> bool:

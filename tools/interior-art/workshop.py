@@ -216,7 +216,7 @@ def wear_marks(room, boards):
     if C.WEAR >= 2:
         wear.board_gap(room, 67.5, 34, 45.5, BOARD, 1312, 0.45)
         wear.broken_wall_board(room, 89, 93.5, 39, 45, BOARD, 1313)
-        wear.broken_board(room, boards, 84, 90, 104, 1315)
+        wear.broken_board(room, boards, 84, 90, 104, 1315, snug=True)
 
 
 def shop_room(seed=1246):
@@ -460,6 +460,7 @@ ROOMS = {
     WORKSHOP_KEY: {
         "sheets": ("workshop_common", "workshop_pieces"),
         "daylight": "workshop_daylight",
+        "wears": C.WEARS,
         "size": (112, 112),
         "pieces": [
             ((2, 38, 62, 26, 63), bench),
