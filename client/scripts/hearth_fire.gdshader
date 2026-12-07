@@ -111,7 +111,9 @@ void fragment() {
     float v = (bed - c.y) / reach;
     float lean = (noise(vec2(v * 2.2 - tt * 0.7, seed + 7.0)) - 0.5) * 0.22 * max(v, 0.0);
     float u = c.x + lean;
-    float body = exp(-pow((u - 0.5) / 0.32, 2.0));
+    // Squared by hand: pow() is undefined for a negative base in GLSL.
+    float side = (u - 0.5) / 0.32;
+    float body = exp(-side * side);
     // The tongues: ridges along the width, about one every TONGUE art px,
     // each rising and sinking on its own, low between them so they stand
     // apart.
@@ -125,9 +127,10 @@ void fragment() {
     // never one smooth mass.
     heat += (noise(vec2(u * 13.0 + 11.0, v * 2.4 - tt * 1.25)) - 0.5) * 0.4 * clamp(inner * 2.0, 0.0, 1.0);
     // A pale heart low in the middle.
-    heat += 0.3 * exp(-pow((u - 0.5) / 0.1, 2.0)) * clamp(1.0 - v * 3.0, 0.0, 1.0) * burn;
+    float heart = (u - 0.5) / 0.1;
+    heat += 0.3 * exp(-heart * heart) * clamp(1.0 - v * 3.0, 0.0, 1.0) * burn;
     // Thin at the firebox's sides, and gone under the bed.
-    heat *= smoothstep(0.02, 0.14, c.x) * smoothstep(0.98, 0.86, c.x);
+    heat *= smoothstep(0.02, 0.14, c.x) * (1.0 - smoothstep(0.86, 0.98, c.x));
     heat *= clamp(1.0 + v * 4.0, 0.0, 1.0);
     int f = level(heat);
     // Up in the licks no darkest red: no dark rims floating.

@@ -10,8 +10,9 @@ extends SceneTree
 ##   - the swell wanders between SWELL_LOW and SWELL_HIGH, the glow with it;
 ##   - the glow is the fire's light at night and DAY_SHARE of it by day;
 ##   - the first look at the hearth is not a stoke, nor is finding the same
-##     burn-out time again after a spell of not knowing it (-1); a later
-##     lit_until is: a flare, sparks and a full burn; the flare fades;
+##     burn-out time again after a spell of not knowing it (-1), nor a
+##     burn-out time already past; a later lit_until is: a flare, sparks
+##     and a full burn; the flare fades;
 ##   - a hearth with over 0 and under LOW_SECONDS of wood left settles no
 ##     higher than LOW_CAP; one with plenty, or whose time has passed, or
 ##     not known, is not held down;
@@ -192,6 +193,11 @@ func _test_stoke() -> void:
     for i in int(HearthFire.FLARE_SECONDS * 10) + 1:
         fire.tick(0.1, 0.0, NOW + 4000.0, NOW)
     _check("the flare dies down", fire._flare, 0.0)
+    # Out (0), then read again with its burn-out time already past: still
+    # out, no stoke.
+    fire.tick(0.01, 0.0, 0.0, NOW)
+    fire.tick(0.01, 0.0, NOW - 100.0, NOW)
+    _check("a past burn-out time is not a stoke", fire._flare, 0.0)
     # Relit from out: an out hearth reads 0.
     fire.tick(0.01, 0.0, 0.0, NOW)
     fire.tick(0.01, 0.0, NOW + 3000.0, NOW)

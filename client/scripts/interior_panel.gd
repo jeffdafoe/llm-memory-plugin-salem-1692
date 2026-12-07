@@ -3812,15 +3812,15 @@ func _animate(delta: float) -> void:
 ## The room's hearth fires (HearthFire, LLM-1262) run on, lit by the day in
 ## the windows and kept by the hearth's own fire: the building's
 ## hearth_lit_until (object_hearth_changed) on the engine clock. While the
-## building is not placed its hearth is not known (-1), not out: finding it
-## again with the same time is no stoke.
+## building is not placed, or placed without that meta yet, its hearth is not
+## known (-1), not out: finding it again with the same time is no stoke.
 func _tend_hearths(delta: float) -> void:
     var lit_until := -1.0
     var now := 0.0
     if world != null:
         var node = world.placed_objects.get(structure_id, null)
         if node != null and is_instance_valid(node):
-            lit_until = float(node.get_meta("hearth_lit_until", 0.0))
+            lit_until = float(node.get_meta("hearth_lit_until", -1.0))
         if world.has_method("engine_now_unix"):
             now = world.engine_now_unix()
     var daylight := _daylight.modulate.a if _daylight != null and _daylight.texture != null else 0.0

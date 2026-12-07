@@ -196,7 +196,9 @@ func tick(delta: float, daylight: float, lit_until: float, now: float) -> void:
     if _flames == null:
         return
     if lit_until >= 0.0:
-        if _seen_until >= 0.0 and lit_until > _seen_until:
+        # A burn-out time already past (a world read of a hearth gone out)
+        # is not wood on the fire.
+        if _seen_until >= 0.0 and lit_until > _seen_until and (now <= 0.0 or lit_until > now):
             stoke()
         _seen_until = lit_until
     _time = fmod(_time + delta * (1.0 + FLARE_PACE * _flare), TIME_WRAP)

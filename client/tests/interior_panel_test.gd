@@ -4015,9 +4015,11 @@ func _test_hearth_fire_in_the_room() -> void:
     _world.placed_objects.erase(_sid)
     building.free()
     _panel._tend_hearths(0.016)
+    # Placed, but its hearth meta not set yet: not known either.
     building = Node2D.new()
-    building.set_meta("hearth_lit_until", NOW_HEARTH + 4000.0)
     _world.placed_objects[_sid] = building
+    _panel._tend_hearths(0.016)
+    building.set_meta("hearth_lit_until", NOW_HEARTH + 4000.0)
     _panel._tend_hearths(0.016)
     _check("placed again at the same burn-out time: no stoke", fire._flare, 0.0)
     building.set_meta("hearth_lit_until", NOW_HEARTH + 5000.0)
