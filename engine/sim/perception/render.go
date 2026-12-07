@@ -2310,9 +2310,9 @@ func renderDutySteer(b *strings.Builder, v *DutySteerView) {
 		switch v.ForageErrand {
 		case ForageErrandOwnBushes:
 			if closeAt != "" {
-				fmt.Fprintf(b, "It is your working hours and you are at your post (you close at %s), but your shelves are bare — step out to your own bushes to restock, then return to your post.\n\n", closeAt)
+				fmt.Fprintf(b, "It is your working hours and you are at your post (you close at %s), but your shelves are bare — step out to your own land to restock, then return to your post.\n\n", closeAt)
 			} else {
-				b.WriteString("It is your working hours and you are at your post, but your shelves are bare — step out to your own bushes to restock, then return to your post.\n\n")
+				b.WriteString("It is your working hours and you are at your post, but your shelves are bare — step out to your own land to restock, then return to your post.\n\n")
 			}
 			return
 		case ForageErrandFreeSources:
@@ -4993,7 +4993,7 @@ func renderWarrantLine(n int, w sim.WarrantMeta, nameOf func(sim.ActorID) string
 	case sim.StrandedWarrantReason:
 		return renderStrandedWarrantLine(n), false
 	case sim.RestockWarrantReason:
-		return renderRestockWarrantLine(n, r.Item, restockWarrantSection(r, forageShown)), false
+		return renderRestockWarrantLine(n, r.Item, restockWarrantSection(r, forageShown), nouns), false
 	case sim.DwellEndedWarrantReason:
 		return renderNarrationWarrantLine(n, w.Kind(), r.NarrationText, nameOf(w.TriggerActorID), maxTextBytes)
 	case sim.DwellTickAppliedWarrantReason:
@@ -5771,12 +5771,14 @@ func renderStrandedWarrantLine(n int) string {
 // Form (no item): `N. Your shop stock is running low — see <section>.`
 // Form (no section): `N. Your stock of <item> is running low.`
 //
-// Rendered without truncation: the item is an engine-controlled catalog key,
-// not model- or user-supplied text.
-func renderRestockWarrantLine(n int, item sim.ItemKind, section string) string {
+// The item is named by its catalog plural ("bog ore", "nails"), not its key: a
+// multi-word key read "Your stock of bog_ore" (LLM-1261). nouns.count sanitizes
+// the admin-edited label and falls back to the key when the catalog has none, so
+// the line still needs no truncation.
+func renderRestockWarrantLine(n int, item sim.ItemKind, section string, nouns itemNouns) string {
 	what := "Your shop stock"
 	if item != "" {
-		what = "Your stock of " + string(item)
+		what = "Your stock of " + nouns.count(item, 0)
 	}
 	if section == "" {
 		return fmt.Sprintf("%d. %s is running low.\n", n, what)
@@ -5785,7 +5787,8 @@ func renderRestockWarrantLine(n int, item sim.ItemKind, section string) string {
 }
 
 // restockWarrantSection names the section a restock wake line points at: a buy
-// low → "Restocking"; a forage low (LLM-90) → "Your bushes to harvest", or "Free
+// low → "Restocking"; a forage low (LLM-90) → "Your own sources to restock from"
+// (LLM-1261; "Your bushes to harvest" before), or "Free
 // sources you can gather from" when the wake's Ground is an unowned source
 // (LLM-685). A forage wake whose line is absent from this prompt — buildForage
 // defers on a live customer — gets "", so the line never sends the model to a
@@ -5808,7 +5811,7 @@ func restockWarrantSection(r sim.RestockWarrantReason, forageShown func(sim.Fora
 	if ground == sim.ForageGroundHerd {
 		return "Your cows"
 	}
-	return "Your bushes to harvest"
+	return ownForageSection
 }
 
 // renderImpulseWarrantLine renders the warrant line for an

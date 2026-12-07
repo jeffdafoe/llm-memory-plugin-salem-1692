@@ -190,10 +190,10 @@ func TestRenderForage_LowStock(t *testing.T) {
 	renderForage(&b, v)
 	out := b.String()
 	for _, want := range []string{
-		"## Your bushes to harvest",
+		"## Your own sources to restock from",
 		"raspberries: 2 on hand of 10 cap (room for 8 more)",
-		"You own 2 bush(es)",
-		"14 ripe to pick now",
+		"You own 2 sources of it",
+		"14 ready to take now",
 		`destination "bushB"`,
 	} {
 		if !strings.Contains(out, want) {
@@ -217,25 +217,25 @@ func TestRenderForage_HeaderMatchesRipeness(t *testing.T) {
 	}{
 		{"off-tile ripe keeps the walk order",
 			[]ForageItemView{{ItemLabel: "Wheat", Cap: 30, BushCount: 2, RipeUnits: 7, MoveHandle: "north_field"}},
-			true, "walk out to your bushes to restock"},
+			true, "walk out to restock"},
 		{"nothing ripe says so instead of ordering a walk",
 			[]ForageItemView{{ItemLabel: "Wheat", Cap: 30, BushCount: 2, RipeUnits: 0}},
-			false, "nothing is ripe to pick just now"},
+			false, "none is ready to take just now"},
 		{"ripe only underfoot names no walk",
 			[]ForageItemView{{ItemLabel: "Wheat", Cap: 30, BushCount: 1, RipeUnits: 9, AtRipeBush: true}},
-			false, "You choose how much to pick"},
+			false, "You choose how much to take"},
 		{"one underfoot, one walkable -> the walk order stands",
 			[]ForageItemView{
 				{ItemLabel: "Wheat", Cap: 30, BushCount: 1, RipeUnits: 9, AtRipeBush: true},
 				{ItemLabel: "Raspberries", Cap: 10, BushCount: 1, RipeUnits: 3, MoveHandle: "bushB"},
 			},
-			true, "walk out to your bushes to restock"},
+			true, "walk out to restock"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var b strings.Builder
 			renderForage(&b, &ForageView{Items: tc.items})
 			out := b.String()
-			if got := strings.Contains(out, "walk out to your bushes"); got != tc.wantWalk {
+			if got := strings.Contains(out, "walk out to restock"); got != tc.wantWalk {
 				t.Errorf("walk instruction rendered=%v, want %v:\n%s", got, tc.wantWalk, out)
 			}
 			if !strings.Contains(out, tc.want) {
@@ -472,17 +472,17 @@ func TestBuild_ForageErrandWiring(t *testing.T) {
 }
 
 // TestRenderRestockWarrantLine_ForageRoutesToBushes: a forage-sourced restock
-// warrant line points the grower at "## Your bushes to harvest", not the buy-side
+// warrant line points the grower at "## Your own sources to restock from", not the buy-side
 // "## Restocking" section she has no entries in (LLM-90).
 func TestRenderRestockWarrantLine_ForageRoutesToBushes(t *testing.T) {
 	shown := func(sim.ForageGround, sim.ItemKind) bool { return true }
-	buy := renderRestockWarrantLine(1, "milk", restockWarrantSection(sim.RestockWarrantReason{Item: "milk", Source: sim.RestockSourceBuy}, shown))
+	buy := renderRestockWarrantLine(1, "milk", restockWarrantSection(sim.RestockWarrantReason{Item: "milk", Source: sim.RestockSourceBuy}, shown), nil)
 	if !strings.Contains(buy, "see Restocking.") {
 		t.Errorf("buy warrant line should point at Restocking, got %q", buy)
 	}
 	r := sim.RestockWarrantReason{Item: "raspberries", Source: sim.RestockSourceForage, Ground: sim.ForageGroundOwn}
-	forage := renderRestockWarrantLine(2, "raspberries", restockWarrantSection(r, shown))
-	if !strings.Contains(forage, "see Your bushes to harvest.") {
+	forage := renderRestockWarrantLine(2, "raspberries", restockWarrantSection(r, shown), nil)
+	if !strings.Contains(forage, "see Your own sources to restock from.") {
 		t.Errorf("forage warrant line should point at the bushes, got %q", forage)
 	}
 	if strings.Contains(forage, "Restocking") {
@@ -497,7 +497,7 @@ func TestRenderRestockWarrantLine_ForageRoutesToBushes(t *testing.T) {
 func TestRenderRestockWarrantLine_WildForageRoutesToFreeSources(t *testing.T) {
 	shown := func(sim.ForageGround, sim.ItemKind) bool { return true }
 	r := sim.RestockWarrantReason{Item: "water", Source: sim.RestockSourceForage, Ground: sim.ForageGroundWild}
-	line := renderRestockWarrantLine(1, "water", restockWarrantSection(r, shown))
+	line := renderRestockWarrantLine(1, "water", restockWarrantSection(r, shown), nil)
 	if !strings.Contains(line, "see Free sources you can gather from.") {
 		t.Errorf("wild forage warrant line should point at the free sources, got %q", line)
 	}
@@ -539,7 +539,7 @@ func TestRenderRestockWarrantLine_ForageSectionAbsentNamesNone(t *testing.T) {
 			return false
 		}
 		r := sim.RestockWarrantReason{Item: "water", Source: sim.RestockSourceForage, Ground: ground}
-		line := renderRestockWarrantLine(1, "water", restockWarrantSection(r, hidden))
+		line := renderRestockWarrantLine(1, "water", restockWarrantSection(r, hidden), nil)
 		if line != "1. Your stock of water is running low.\n" {
 			t.Errorf("ground %q: line = %q, want the bare low-stock line", ground, line)
 		}
@@ -773,7 +773,7 @@ func TestRenderForage_AtRipeBush_SaysStandingNotWalk(t *testing.T) {
 	if strings.Contains(out, "none ripe yet") {
 		t.Errorf("must not claim nothing is ripe while reporting 6 ripe:\n%s", out)
 	}
-	if !strings.Contains(out, "6 ripe to pick now") {
+	if !strings.Contains(out, "6 ready to take now") {
 		t.Errorf("must still report the ripe count:\n%s", out)
 	}
 	if !strings.Contains(out, "standing among them") {

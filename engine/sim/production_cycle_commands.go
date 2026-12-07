@@ -287,6 +287,22 @@ func ProducePluralNoun(w *World, kind ItemKind) string {
 	return string(kind)
 }
 
+// ProduceCountNoun is the noun for "<qty> <noun>": the catalog singular at qty 1,
+// the plural otherwise, the raw key when the catalog has no phrase. The
+// completion narration counts the batch ("1 bar of iron", "10 bowls of
+// porridge"); with the plural alone a one-bar batch read "1 bars of iron"
+// (LLM-1261, the Bloomery's first bar).
+func ProduceCountNoun(w *World, kind ItemKind, qty int) string {
+	if qty == 1 {
+		if def := w.ItemKinds[kind]; def != nil {
+			if s := def.Singular(); s != "" {
+				return s
+			}
+		}
+	}
+	return ProducePluralNoun(w, kind)
+}
+
 // describeMissingInputs renders the recipe inputs the actor is short of as a
 // model-facing phrase for a produce-tool rejection, e.g. "short of sage (need 2,
 // have 0), meat (need 10, have 4)". Only shortfalls are listed; an input held in

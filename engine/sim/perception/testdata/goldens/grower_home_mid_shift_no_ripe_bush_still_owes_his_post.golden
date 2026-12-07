@@ -20,7 +20,7 @@ You're home. You keep your trade at the James Farm (destination: james_farm) —
 
 It is your working hours, yet you are away from your post — make your way to the James Farm (destination: james_farm) now.
 
-## Your bushes to harvest
-Your stock of these is running low. You grow them yourself, but nothing is ripe to pick just now.
-- Wheat: 2 on hand of 30 cap (room for 28 more). You own 2 bush(es) of it, none ripe yet — they will regrow, so check back later.
+## Your own sources to restock from
+Your stock of these is running low. They come from your own land, but none is ready to take just now.
+- Wheat: 2 on hand of 30 cap (room for 28 more). You own 2 sources of it, none ready yet — they come back in time, so check back later.
 Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

@@ -16,7 +16,7 @@ It is morning in the village.
 It is about 10 in the morning.
 You're at Wheat — you can gather sheaves of wheat here.
 
-## Your bushes to harvest
-Your stock of these is running low. You grow them yourself. You choose how much to pick.
-- Wheat: 0 on hand of 30 cap (room for 30 more). You own 1 bush(es) of it, 6 ripe to pick now — and you are standing among them.
+## Your own sources to restock from
+Your stock of these is running low. They come from your own land. You choose how much to take.
+- Wheat: 0 on hand of 30 cap (room for 30 more). You own one source of it (Wheat), 6 ready to take now — and you are standing at it.
 Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

@@ -35,7 +35,7 @@ func handleProductionCycleCompletedWarrants(w *sim.World, evt sim.Event) {
 	if !ok || actor == nil {
 		return
 	}
-	narration := sim.ProductionCompletionNarration(sim.ProducePluralNoun(w, done.Item), done.Qty)
+	narration := sim.ProductionCompletionNarration(sim.ProduceCountNoun(w, done.Item, done.Qty), done.Qty)
 	if narration == "" {
 		// A zero-yield or unnamed completion — keep the event for audit but
 		// don't mint a vague-fallback warrant (the dwell reactor's posture).

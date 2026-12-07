@@ -20,7 +20,7 @@ You're home. You keep your trade at the James Farm (destination: james_farm) —
 
 It is your working hours and you are away from your post at the James Farm (you close at 6 in the evening).
 
-## Your bushes to harvest
-Your stock of these is running low. You grow them yourself — walk out to your bushes to restock. You choose how much to pick.
-- Wheat: 2 on hand of 30 cap (room for 28 more). You own 2 bush(es) of it, 7 ripe to pick now. Use move_to with destination "north_field" to walk out to them.
+## Your own sources to restock from
+Your stock of these is running low. They come from your own land — walk out to restock. You choose how much to take.
+- Wheat: 2 on hand of 30 cap (room for 28 more). You own 2 sources of it, 7 ready to take now. Use move_to with destination "north_field" to walk out to them.
 Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

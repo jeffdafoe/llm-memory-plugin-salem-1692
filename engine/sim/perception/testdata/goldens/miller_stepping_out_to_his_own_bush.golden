@@ -24,12 +24,12 @@ It is about 11:30 in the morning.
 
 You're at your workplace.
 
-It is your working hours and you are at your post (you close at 7 in the evening), but your shelves are bare — step out to your own bushes to restock, then return to your post.
+It is your working hours and you are at your post (you close at 7 in the evening), but your shelves are bare — step out to your own land to restock, then return to your post.
 
 ## Coin between you and those here, this past week
 - No coin has passed between you and Lewis Walker.
 
-## Your bushes to harvest
-Your stock of these is running low. You grow them yourself — walk out to your bushes to restock. You choose how much to pick.
-- water: 0 on hand of 20 cap (room for 20 more). You own 1 bush(es) of it, 20 ripe to pick now. Use move_to with destination "mill_spring" to walk out to them.
+## Your own sources to restock from
+Your stock of these is running low. They come from your own land — walk out to restock. You choose how much to take.
+- water: 0 on hand of 20 cap (room for 20 more). You own one source of it (Spring), 20 ready to take now. Use move_to with destination "mill_spring" to walk out to it.
 Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

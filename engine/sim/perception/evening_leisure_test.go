@@ -726,10 +726,10 @@ func TestBuildSuppressesErrandCuesInLeisureVenue(t *testing.T) {
 func TestGoldensNoWorkErrandCuesInsideLeisureVenue(t *testing.T) {
 	// The section headers of the walk-away errand class, in the order Render writes them.
 	errandSections := []string{
-		"## Nails to mend your business", // stall repair buy — go to the smith
-		"## Farm upkeep",                 // upkeep shovels — go to the smith
-		"## Restocking",                  // low stock — go to a supplier
-		"## Your bushes to harvest",      // forage — go to your bushes
+		"## Nails to mend your business",      // stall repair buy — go to the smith
+		"## Farm upkeep",                      // upkeep shovels — go to the smith
+		"## Restocking",                       // low stock — go to a supplier
+		"## Your own sources to restock from", // forage — go to your own land
 	}
 	settled, rooms := 0, 0
 	for _, sc := range perceptionScenarios {
