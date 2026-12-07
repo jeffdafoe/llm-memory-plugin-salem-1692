@@ -360,6 +360,31 @@ def selftest():
     if err is not None:
         fails.append("a mark inside its rect is refused: %s" % err)
     fails += _daylight_selftest()
+    fails += _wear_selftest()
+    return fails
+
+
+def _wear_selftest():
+    """check_wear's own cases (LLM-1265), since a room module's sheets
+    alone cannot show a guard gone: a whole condition removed from both the
+    builders and the entry, a declared field the room has no sheet for, and
+    worn sheets on a room that declares none are each a fault; a room
+    painted whole in every condition is not."""
+    fails = []
+    res = "res://assets/interiors/%s.png"
+    whole = {"worn": {"sheet": res % "r_worn"}, "badly_worn": {"sheet": res % "r_badly_worn"}}
+    sheets = {"r_worn": None, "r_badly_worn": None}
+    cases = (
+        ("a room painted whole", ("sheet",), None, sheets, whole, False),
+        ("a condition gone from the builders and the entry", ("sheet",), None, {"r_worn": None},
+         {"worn": whole["worn"]}, True),
+        ("a declared daylight the room does not have", ("sheet", "daylight"), None, sheets, whole, True),
+        ("worn sheets on a room that declares none", (), None, sheets, {}, True),
+    )
+    for label, wears, daylight, painted, entry, bad in cases:
+        faults = check_wear("r", "r", "r_pieces", daylight, painted, {"wear": entry}, wears)
+        if bool(faults) != bad:
+            fails.append("check_wear, %s: %s" % (label, faults or "passed"))
     return fails
 
 
@@ -1249,6 +1274,13 @@ def check_wear(key, common, pieces, daylight, sheets, entry, wears=()):
     res = "res://assets/interiors/%s.png"
     faults = []
     want = {}
+    # A declared field the room has no sheet for (a room without daylight
+    # declaring "daylight", or a misspelt field) would otherwise drop out of
+    # the comparison and let the condition pass without it.
+    bases = {"sheet": common, "pieces_sheet": pieces, "daylight": daylight}
+    unknown = sorted(f for f in wears if not bases.get(f))
+    if unknown:
+        faults.append("%s: declares it wears %s, which it has no sheet for" % (key, unknown))
     for condition in CONDITIONS:
         names = {"sheet": common, "pieces_sheet": pieces}
         if daylight:

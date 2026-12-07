@@ -6035,15 +6035,22 @@ func _test_packed_room_sheets() -> void:
             _check("%s %s: packed" % [key, field], tex != null, true)
             if tex != null:
                 _check("%s %s: the room's size at density %d" % [key, field, d], Vector2i(tex.get_width(), tex.get_height()), size * d)
-        # The sheets for each condition of wear (LLM-1263): the room's sheet
-        # always, its pieces and daylight where they wear too (LLM-1265),
-        # and only sheets the room has.
+        # The sheets for each condition of wear (LLM-1263): both conditions,
+        # by name; the room's sheet always, its pieces and daylight where
+        # they wear too (LLM-1265), the same fields in each, and only sheets
+        # the room has.
+        if room.has("wear"):
+            var tiers: Array = room["wear"].keys()
+            tiers.sort()
+            _check("%s: worn and badly worn" % key, tiers, ["badly_worn", "worn"])
         for condition in room.get("wear", {}):
             var worn: Dictionary = room["wear"][condition]
             _check("%s %s: wears its room sheet" % [key, condition], worn.has("sheet"), true)
-            # Both conditions, naming the same sheets (LLM-1265).
-            _check("%s %s: worn and badly worn alike" % [key, condition],
-                [room["wear"].keys().size(), worn.keys()], [2, room["wear"].get("worn", {}).keys()])
+            var fields: Array = worn.keys()
+            fields.sort()
+            var first: Array = room["wear"].get("worn", {}).keys()
+            first.sort()
+            _check("%s %s: the same sheets as worn" % [key, condition], fields, first)
             for field in worn:
                 _check("%s %s %s: a sheet the room has" % [key, condition, field], room.has(field), true)
                 var path := str(worn[field])

@@ -483,12 +483,12 @@ def rot_hole(room, cx, cy, rx, ry, cols, seed):
         room.line([(sx, sy), (sx + math.cos(a) * rnd.uniform(1.2, 2.4), sy + math.sin(a) * 0.6)], ramp(cols, 0.9), 0.3)
 
 
-def _lying_piece(room, px, py, ln, wd, ang, rnd):
+def _lying_piece(room, px, py, ln, wd, ang, rnd, tone=0.6):
     """A broken length of floorboard lying loose on the boards, turned askew
     (ang radians) so it crosses their seams: its shadow, a dark outline
     round it, its top the floor's colour with grain and splintered ends,
     its thickness a strip along its near edge. Depth drawn at 3/4 (the
-    view is slanted)."""
+    view is slanted). tone: its top's on the floor's ramp."""
     ca, sa = math.cos(ang), math.sin(ang)
     lx, ly = ln * ca, ln * sa * 0.75
     wx, wy = -wd * sa, wd * ca * 0.75
@@ -507,7 +507,7 @@ def _lying_piece(room, px, py, ln, wd, ang, rnd):
         room.poly([(x + dx, y + dy) for x, y in face], ramp(C.SOOT, 0.3))
         room.poly([(x + dx, y + dy) for x, y in near], ramp(C.SOOT, 0.3))
     room.poly(near, ramp(C.FLOOR, 0.2))
-    room.poly(face, ramp(C.FLOOR, 0.6))
+    room.poly(face, ramp(C.FLOOR, tone))
     room.line([at(0.05, 0.08), at(0.95, 0.08)], ramp(C.FLOOR, 0.82), 0.3)
     for v in (0.4, 0.72):
         room.line([at(0.1, v), at(0.9, v + rnd.uniform(-0.05, 0.05))], ramp(C.FLOOR, 0.44), 0.25)
@@ -549,7 +549,7 @@ def broken_board(room, boards, x0, x1, y, seed, snug=False):
     room.line(hole[:4], ramp(C.FLOOR, 0.95), 0.45)
     room.line(hole[4:], ramp(C.FLOOR, 0.95), 0.45)
     room.line([hole[3], hole[4]], ramp(C.FLOOR, 0.8), 0.35)
-    _lying_piece(room, x1 + 0.3, top - 0.4, (x1 - x0) * 0.95, (bot - top) * 0.8, 0.28, rnd)
+    _lying_piece(room, x1 - 0.4, top - 0.2, (x1 - x0) * 0.95, (bot - top) * 0.85, 0.14, rnd, 0.74)
 
 
 def board_over_window(room, x0, y0, x1, y1, seed):
@@ -806,8 +806,11 @@ def roof_light(room, x0, x1, bands, seed, hole=None, cols=None):
     rnd = random.Random(seed)
     for _ in range((3, 6)[lvl - 1]):
         y0, y1 = rnd.choice(bands)
-        lx, ly = rnd.uniform(x0 + 6, x1 - 6), rnd.uniform(y0 + 0.6, y1 - 2.4)
         ln = rnd.uniform(1.8, 2.8)
+        # The gap with its dark border (0.3 above and below) inside the band.
+        if y1 - y0 < ln + 1.2:
+            continue
+        lx, ly = rnd.uniform(x0 + 6, x1 - 6), rnd.uniform(y0 + 0.6, y1 - ln - 0.6)
         # A gap where a board has slipped: its dark edges, the sky dim
         # through it.
         room.rect(lx - 0.4, ly - 0.3, lx + 1.2, ly + ln + 0.3, ramp(C.SOOT, 0.05))
