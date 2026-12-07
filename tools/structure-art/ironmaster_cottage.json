@@ -32,7 +32,7 @@
     ],
     "light": {
         "state": "lit",
-        "offset_x": 4,
-        "offset_y": -18
+        "offset_x": 20,
+        "offset_y": -21
     }
 }

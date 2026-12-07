@@ -66,6 +66,10 @@ func TestBloomeryArtMigration_Integration(t *testing.T) {
 		return string(b)
 	}
 	up, down := read("LLM-1261-bloomery-art_up.sql"), read("LLM-1261-bloomery-art_down.sql")
+	// The cottage was turned after (LLM-1261-cottage-turn): its door tile and
+	// light moved with the art, and the manifest is the turned art's. Each up
+	// below is followed by the turn, as the replay orders them.
+	turn := read("LLM-1261-cottage-turn_up.sql")
 	run := func(sql, name string) {
 		t.Helper()
 		if _, err := f.Pool.Exec(ctx, sql); err != nil {
@@ -197,7 +201,7 @@ func TestBloomeryArtMigration_Integration(t *testing.T) {
 		                               || l.offset_x || ' ' || l.offset_y || ' ' || l.flicker_amplitude || ' ' || l.flicker_period_ms || ' ' || l.pair_offset_x
 		                          FROM asset_state_light l JOIN asset_state s ON s.id = l.state_id
 		                         WHERE s.asset_id IN ($1, $2, $3) ORDER BY 1`, ids...),
-			ids[0].(string)+" lit #FFA050 150 1 -27 -6 0.18 900 0\n"+ids[1].(string)+" lit #FFB872 110 1 4 -18 0.1 1500 0"; got != want {
+			ids[0].(string)+" lit #FFA050 150 1 -27 -6 0.18 900 0\n"+ids[1].(string)+" lit #FFB872 110 1 20 -21 0.1 1500 0"; got != want {
 			t.Errorf("%s: lights\n got %s\nwant %s", when, got, want)
 		}
 		if n := count(`SELECT count(*) FROM asset_slot WHERE asset_id IN ($1, $2, $3) AND slot_name = 'debris'`, ids...); n != 2 {
@@ -206,15 +210,16 @@ func TestBloomeryArtMigration_Integration(t *testing.T) {
 		// What the game does with them, which the manifests do not carry:
 		// the pit shows its ore first, and is walkable with no footprint; the
 		// Bloomery keeps its worker in sight, the cottage does not; both
-		// buildings are obstacles with their door on the front row.
+		// buildings are obstacles with their door on the front row (the
+		// turned cottage's in the anchor's own column).
 		if n := count(`SELECT count(*) FROM asset WHERE id = $1 AND default_state = 'stocked' AND NOT is_obstacle
 		                AND footprint_left = 0 AND footprint_right = 0 AND footprint_top = 0 AND footprint_bottom = 0
 		                AND door_offset_x IS NULL AND door_offset_y IS NULL`, pit); n != 1 {
 			t.Errorf("%s: the pit's asset row is not as authored", when)
 		}
-		if n := count(`SELECT count(*) FROM asset WHERE is_obstacle AND default_state = 'default' AND (door_offset_x, door_offset_y) = (-1, 1)
-		                AND ((id = $1 AND visible_when_inside AND (footprint_left, footprint_right, footprint_top, footprint_bottom) = (3, 3, 4, 1))
-		                  OR (id = $2 AND NOT visible_when_inside AND (footprint_left, footprint_right, footprint_top, footprint_bottom) = (3, 2, 4, 1)))`,
+		if n := count(`SELECT count(*) FROM asset WHERE is_obstacle AND default_state = 'default'
+		                AND ((id = $1 AND visible_when_inside AND (door_offset_x, door_offset_y) = (-1, 1) AND (footprint_left, footprint_right, footprint_top, footprint_bottom) = (3, 3, 4, 1))
+		                  OR (id = $2 AND NOT visible_when_inside AND (door_offset_x, door_offset_y) = (0, 1) AND (footprint_left, footprint_right, footprint_top, footprint_bottom) = (3, 2, 4, 1)))`,
 			bloomery, cottage); n != 2 {
 			t.Errorf("%s: the buildings' footprints, doors and visible_when_inside are not as authored", when)
 		}
@@ -222,6 +227,7 @@ func TestBloomeryArtMigration_Integration(t *testing.T) {
 
 	check("fresh database")
 	run(up, "rerun")
+	run(turn, "rerun, then the cottage turn")
 	check("rerun")
 
 	// Hand edits the rerun must undo: an asset column, a stray state, a
@@ -236,6 +242,7 @@ func TestBloomeryArtMigration_Integration(t *testing.T) {
 	        FROM asset_state s WHERE s.id = l.state_id AND s.asset_id = $1 AND s.state = 'lit'`, bloomery)
 	exec(`INSERT INTO asset_state_light (state_id, color, radius) SELECT id, '#FFFFFF', 50 FROM asset_state WHERE asset_id = $1 AND state = 'default'`, cottage)
 	run(up, "up over hand edits")
+	run(turn, "up over hand edits, then the cottage turn")
 	check("up over hand edits")
 	if n := count(`SELECT count(*) FROM asset WHERE id = $1 AND footprint_left = 3 AND name = 'Bloomery' AND layer = 'objects' AND NOT is_passage`, bloomery); n != 1 {
 		t.Errorf("the up did not repair the Bloomery's hand edit")
@@ -289,5 +296,6 @@ func TestBloomeryArtMigration_Integration(t *testing.T) {
 	}
 	run(down, "down again")
 	run(up, "up after the down")
+	run(turn, "up after the down, then the cottage turn")
 	check("up after the down")
 }
