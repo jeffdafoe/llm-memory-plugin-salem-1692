@@ -292,22 +292,22 @@ const ROOMS := {
         "density": 2,
         "size": Vector2i(112, 144),
         "pieces": [
-            {"x": 80, "y": 44, "w": 32, "h": 44, "sort_y": 71},
-            {"x": 80, "y": 98, "w": 32, "h": 44, "sort_y": 125},
-            {"x": 32, "y": 70, "w": 29, "h": 25, "sort_y": 88},
-            {"x": 0, "y": 96, "w": 16, "h": 48, "sort_y": 143},
-            {"x": 16, "y": 128, "w": 32, "h": 16, "sort_y": 143},
+            {"x": 0, "y": 44, "w": 32, "h": 44, "sort_y": 71},
+            {"x": 0, "y": 98, "w": 32, "h": 44, "sort_y": 125},
+            {"x": 51, "y": 70, "w": 29, "h": 25, "sort_y": 88},
+            {"x": 96, "y": 96, "w": 16, "h": 48, "sort_y": 143},
+            {"x": 64, "y": 128, "w": 32, "h": 16, "sort_y": 143},
         ],
         "covers": {
-            "bed_north": {"x": 80, "y": 56, "w": 32, "h": 32},
-            "bed_south": {"x": 80, "y": 110, "w": 32, "h": 32},
+            "bed_north": {"x": 0, "y": 56, "w": 32, "h": 32},
+            "bed_south": {"x": 0, "y": 110, "w": 32, "h": 32},
         },
         "anims": [
-            {"sheet": "res://assets/interiors/home_fire.png", "frames": 3, "fps": 8.0, "x": 12, "y": 36, "kind": "fire"},
+            {"sheet": "res://assets/interiors/home_fire.png", "frames": 3, "fps": 8.0, "x": 80, "y": 36, "kind": "fire"},
         ],
         "seats": [
-            {"kind": "ladder", "x": 24, "y": 92},
-            {"kind": "ladder", "x": 68, "y": 92, "west": true},
+            {"kind": "ladder", "x": 44, "y": 92},
+            {"kind": "ladder", "x": 88, "y": 92, "west": true},
         ],
     },
     "home_blue_tiny": {

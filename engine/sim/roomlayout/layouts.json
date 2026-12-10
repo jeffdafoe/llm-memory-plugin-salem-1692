@@ -189,23 +189,23 @@
                 "#######",
                 "#######",
                 "#######",
-                ".....b#",
-                "..##.##",
-                "..##.##",
-                "#....b#",
-                "#....##",
-                "###..##"
+                "#b.....",
+                "##.##..",
+                "##.##..",
+                "#b....#",
+                "##....#",
+                "##..###"
             ],
             "door": {"square": [3, 8], "at": [56, 143], "facing": "north"},
-            "keeper": {"square": [0, 3], "at": [10, 62], "facing": "south"},
+            "keeper": {"square": [6, 3], "at": [102, 62], "facing": "south"},
             "stations": [
-                {"id": "bed_north", "kind": "bed", "square": [5, 3], "at": [96, 72], "facing": "south", "pose": "sleep", "use": ["sleep"]},
-                {"id": "bed_south", "kind": "bed", "square": [5, 6], "at": [96, 126], "facing": "south", "pose": "sleep", "use": ["sleep"]},
-                {"id": "chair_west", "kind": "seat", "square": [1, 5], "at": [24, 92], "facing": "east", "pose": "seat"},
-                {"id": "chair_east", "kind": "seat", "square": [4, 5], "at": [68, 92], "facing": "west", "pose": "seat"},
-                {"id": "hearth", "kind": "stand", "square": [1, 3], "at": [24, 62], "facing": "north"},
-                {"id": "window", "kind": "stand", "square": [4, 3], "at": [72, 62], "facing": "north"},
-                {"id": "cupboard", "kind": "stand", "square": [1, 6], "at": [24, 110], "facing": "west"}
+                {"id": "bed_north", "kind": "bed", "square": [1, 3], "at": [16, 72], "facing": "south", "pose": "sleep", "use": ["sleep"]},
+                {"id": "bed_south", "kind": "bed", "square": [1, 6], "at": [16, 126], "facing": "south", "pose": "sleep", "use": ["sleep"]},
+                {"id": "chair_west", "kind": "seat", "square": [2, 5], "at": [44, 92], "facing": "east", "pose": "seat"},
+                {"id": "chair_east", "kind": "seat", "square": [5, 5], "at": [88, 92], "facing": "west", "pose": "seat"},
+                {"id": "hearth", "kind": "stand", "square": [5, 3], "at": [88, 62], "facing": "north"},
+                {"id": "window", "kind": "stand", "square": [2, 3], "at": [40, 62], "facing": "north"},
+                {"id": "cupboard", "kind": "stand", "square": [5, 6], "at": [88, 110], "facing": "east"}
             ]
         },
         {

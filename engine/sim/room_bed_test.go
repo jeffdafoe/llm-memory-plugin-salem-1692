@@ -184,6 +184,33 @@ func TestPlaceRoomSquaresOnLoadPutsSleepersInBed(t *testing.T) {
 	}
 }
 
+// LLM-1274: House West (Small)'s room (home_red_tiny) was mirrored, so a
+// square saved before the deploy can mean the other thing after it. The
+// old hearth square [1,3] is now the north bed and the old north bed [5,3]
+// is now floor. At boot a resident saved standing at [1,3] must leave the
+// bed, and a sleeper saved at [5,3] must be put in a bed.
+func TestPlaceRoomSquaresOnLoadAfterMirroredRoom(t *testing.T) {
+	oldHearth, oldBed := roomlayout.Square{X: 1, Y: 3}, roomlayout.Square{X: 5, Y: 3}
+	awake := &Actor{ID: "abigail", Kind: KindNPCStateful, InsideStructureID: homeID, InsideRoomID: homeCommonRoom, RoomSquare: &oldHearth}
+	sleeper := &Actor{ID: "samuel", Kind: KindNPCStateful, InsideStructureID: homeID, InsideRoomID: homeCommonRoom,
+		State: StateSleeping, RoomSquare: &oldBed}
+	w, _ := homeWorld(awake, sleeper)
+	w.Assets = map[AssetID]*Asset{"house-west-small": {ID: "house-west-small", Name: "House West (Small)"}}
+	w.VillageObjects[VillageObjectID(homeID)].AssetID = "house-west-small"
+	w.actorsByStructure[homeID] = map[ActorID]struct{}{"abigail": {}, "samuel": {}}
+	plan := roomPlan(w, homeID)
+	if plan == nil || plan.Art != "home_red_tiny" || !plan.IsBed(oldHearth) || plan.IsBed(oldBed) || !plan.Walkable(oldBed) {
+		t.Fatalf("plan %v: want home_red_tiny with a bed at %v and floor at %v", plan, oldHearth, oldBed)
+	}
+	w.placeRoomSquaresOnLoad()
+	if awake.RoomSquare == nil || plan.IsBed(*awake.RoomSquare) || !plan.Walkable(*awake.RoomSquare) {
+		t.Errorf("after a restart the resident awake is at %v, want the floor", awake.RoomSquare)
+	}
+	if sleeper.RoomSquare == nil || !plan.IsBed(*sleeper.RoomSquare) {
+		t.Errorf("after a restart the sleeper is at %v, want a bed", sleeper.RoomSquare)
+	}
+}
+
 // The clients load each structure's plan: the Tavern its own, a home its house
 // type's carrying the home's id and name. A structure with neither is left out.
 func TestRoomPlansListsHomes(t *testing.T) {

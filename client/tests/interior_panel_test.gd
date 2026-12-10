@@ -5982,7 +5982,7 @@ func _test_painted_room_density() -> void:
     var fire: Sprite2D = hearths[0].get_node("Flames") if hearths.size() == 1 else null
     _check("the hearth fire at half scale, at its room spot",
         [fire != null, fire.scale if fire else Vector2.ZERO, hearths[0].position if fire else Vector2.ZERO],
-        [true, Vector2(0.5, 0.5), Vector2(12, 36)])
+        [true, Vector2(0.5, 0.5), Vector2(80, 36)])
     # Taps work in room pixels whatever the density: a tap on the bare table
     # finds nobody; a tap on someone seated on a chair, at a point that is
     # also on the chair's piece, finds them, not the furniture.
@@ -5997,7 +5997,7 @@ func _test_painted_room_density() -> void:
     _panel.k = 4
     _panel._stretch = Vector2.ONE
     _panel._scene.position = Vector2.ZERO
-    _check("a tap on the bare table finds nothing", _panel.thing_at(_at_art(Vector2(48, 74))), {})
+    _check("a tap on the bare table finds nothing", _panel.thing_at(_at_art(Vector2(66, 74))), {})
     var sat: Node2D = _panel._holder("abel")
     var tap := (sat.position + Vector2(0, -8)) if sat else Vector2.ZERO
     var ladder: Dictionary = InteriorRooms.SEATS["ladder"]
