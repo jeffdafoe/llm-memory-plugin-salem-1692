@@ -144,6 +144,18 @@ func TestThorneHouseSouthMigration_Integration(t *testing.T) {
 	refused(down, "down with the pin edited since", "was moved or re-pinned since the up")
 	exec(`UPDATE village_object SET loiter_offset_y = 2 WHERE id = $1`, thorne)
 
+	// Set in the editor to a state of its own since the up: the down refuses
+	// rather than drop that state, and the state row survives.
+	exec(`INSERT INTO asset_state (asset_id, state, sheet, src_x, src_y, src_w, src_h, frame_count, frame_rate)
+	      VALUES ($1, 'glow', 'res://assets/structures/house_south_small.png', 0, 0, 256, 256, 1, 0)`, houseArt)
+	exec(`UPDATE village_object SET current_state = 'glow' WHERE id = $1`, thorne)
+	refused(down, "down with the home in an editor-added state", "shows a state other than default and lit")
+	if n := count(`SELECT count(*) FROM asset_state WHERE asset_id = $1 AND state = 'glow'`, houseArt); n != 1 {
+		t.Errorf("the refused down removed the editor-added state (%d rows)", n)
+	}
+	exec(`UPDATE village_object SET current_state = 'default' WHERE id = $1`, thorne)
+	exec(`DELETE FROM asset_state WHERE asset_id = $1 AND state = 'glow'`, houseArt)
+
 	// With the Blue House (Small) gone from the catalog, the down refuses
 	// rather than leave the home without art.
 	exec(`DELETE FROM asset WHERE id = $1`, oldArt)

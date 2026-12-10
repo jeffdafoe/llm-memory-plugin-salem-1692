@@ -1,6 +1,7 @@
 -- LLM-1276 down: the Thorne Residence back in the Blue House (Small), where it
 -- stood, with no visitors' pin, and so back in the home_blue_small room. A
--- home moved or re-pinned since the up fails this rather than lose that edit;
+-- home moved, re-pinned or set to an editor-added state since the up fails
+-- this rather than lose that edit;
 -- so does a missing Blue House (Small) asset, rather than leave the home with
 -- no art. Nobody inside moves: the door tile is the same on both arts. The
 -- House South (Small) asset stays; LLM-1275's down removes it.
@@ -26,6 +27,12 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM village_object WHERE id = thorne
                     AND (x, y, loiter_offset_x, loiter_offset_y) IS NOT DISTINCT FROM (848::double precision, 976::double precision, 0, 2)) THEN
         RAISE EXCEPTION 'LLM-1276 down: the Thorne Residence was moved or re-pinned since the up; put it back at (848, 976) with pin (0, 2) first';
+    END IF;
+    -- Default and lit both go back to the old art's one state; a state added
+    -- in the editor since would be lost, so it fails this, as it fails a rerun
+    -- of the up.
+    IF NOT EXISTS (SELECT 1 FROM village_object WHERE id = thorne AND current_state IN ('default', 'lit')) THEN
+        RAISE EXCEPTION 'LLM-1276 down: the Thorne Residence shows a state other than default and lit; set it back first';
     END IF;
     -- The old art has only its default state.
     UPDATE village_object
