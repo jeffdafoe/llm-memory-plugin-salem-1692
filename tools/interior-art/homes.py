@@ -63,8 +63,9 @@ PIECE_PALETTE = C.PIECE_PALETTE + K.GREEN + K.BUTTERNUT + K.WOOL + K.HEMP + K.CO
 
 
 def red_tiny_room(seed=969):
-    """home_red_tiny, 112 x 144: the back wall (rows 0-2) with the hearth at
-    the left and the window, the floor below; the door at the bottom."""
+    """home_red_tiny, 112 x 144: the back wall (rows 0-2) with the window
+    and the hearth at the right, under House West (Small)'s chimney at the
+    east gable (LLM-1274), the floor below; the door at the bottom."""
     w, h, wall = 112, 144, 48
     rnd = random.Random(seed)
     room = C.Room(w, h)
@@ -72,25 +73,25 @@ def red_tiny_room(seed=969):
     # The floor worn at the door (LLM-1233): the cue for the way out.
     C.way_wear(room, C.NEAR_DOORS["home_red_tiny"], h - 4, -1, seed + 1233)
     C.plaster_wall(room, 0, w, 0, wall - 2, rnd)
-    # The frame: a girt across under the ceiling, posts between the hearth
-    # and the window and at the right.
+    # The frame: a girt across under the ceiling, posts at the left and
+    # between the window and the hearth.
     C.timber(room, 0, 4, w, 8, 0.42, rnd)
-    for px in (44, 104):
+    for px in (4, 64):
         C.timber(room, px, 0, px + 4, wall - 2, 0.4, rnd)
-    C.casement(room, 66, 16, 84, 30)
+    C.casement(room, 28, 16, 46, 30)
     C.wear(room, 56, 126, 16, 14)
-    C.light_pool(room, 66, wall + 1, 84, wall + 24, 80)
+    C.light_pool(room, 28, wall + 1, 46, wall + 24, 80)
     C.wall_foot(room, 0, w, wall)
     # The hearth's firebox is where the fire anim plays (ROOMS anims).
-    C.hearth(room, 2, 38, 0, wall, firebox("home_red_tiny"), rnd)
+    C.hearth(room, 74, 110, 0, wall, firebox("home_red_tiny"), rnd)
     # What hangs on the walls: herbs drying from the girt, a shelf of
     # crockery, a peg rail with a hat and a cloak over the north bed, a broom.
-    C.herb_bundles(room, 50, 63, 8, rnd, 3)
+    C.herb_bundles(room, 49, 62, 8, rnd, 3)
     C.shelf(room, 49, 63, 31, rnd, ("jug", "plate", "bowl"))
-    C.peg_rail(room, 86, 102, 13, rnd, ("hat", "cloak"))
-    C.broom(room, 62, 47, 20)
-    # A braided rag rug between the table and the beds.
-    C.rag_rug(room, 26, 106, 72, 120, rnd)
+    C.peg_rail(room, 10, 26, 13, rnd, ("hat", "cloak"))
+    C.broom(room, 50, 47, 20)
+    # A braided rag rug between the beds and the table.
+    C.rag_rug(room, 40, 106, 86, 120, rnd)
     # Each piece's shadow on the floor, compact and dark under its feet and
     # lower edge.
     for x, y, pw, ph in [r[:4] for r, _painter in ROOMS["home_red_tiny"]["pieces"]] + seat_rects("home_red_tiny"):
@@ -320,15 +321,17 @@ ROOMS = {
         # ((x, y, w, h, sort_y), painter): the rects and sort lines the
         # floor plan's stations were laid out against.
         "pieces": [
-            ((80, 44, 32, 44, 71), _bed(C.INDIGO, "overshot")),
-            ((80, 98, 32, 44, 125), _bed(C.MADDER, "check")),
-            ((32, 70, 29, 25, 88), lambda room, x, y, w, h, rnd: C.trestle_table(room, x, y, w, h, rnd)),
-            ((0, 96, 16, 48, 143), lambda room, x, y, w, h, rnd: C.cupboard(room, x, y, w, h)),
-            ((16, 128, 32, 16, 143), lambda room, x, y, w, h, rnd: C.blanket_chest(room, x, y, w, h)),
+            ((0, 44, 32, 44, 71), _bed(C.INDIGO, "overshot")),
+            ((0, 98, 32, 44, 125), _bed(C.MADDER, "check")),
+            ((51, 70, 29, 25, 88), lambda room, x, y, w, h, rnd: C.trestle_table(room, x, y, w, h, rnd)),
+            ((96, 96, 16, 48, 143), lambda room, x, y, w, h, rnd: C.cupboard(room, x, y, w, h)),
+            ((64, 128, 32, 16, 143), lambda room, x, y, w, h, rnd: C.blanket_chest(room, x, y, w, h)),
         ],
-        "seats": ((24, 92), (68, 92)),
-        "covers": {"bed_north": (80, 56, 32, 32), "bed_south": (80, 110, 32, 32)},
-        "anims": [FIRE],
+        "seats": ((44, 92), (88, 92)),
+        "covers": {"bed_north": (0, 56, 32, 32), "bed_south": (0, 110, 32, 32)},
+        # The hearth at the east end (LLM-1274): its fire 72 px right of
+        # the west hearths' (FIRE).
+        "anims": [dict(FIRE, x=84)],
     },
     "home_red_medium": {
         "sheets": ("home_red_medium_common", "home_red_medium_pieces"),
