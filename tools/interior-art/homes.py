@@ -83,9 +83,10 @@ def red_tiny_room(seed=969):
     C.light_pool(room, 28, wall + 1, 46, wall + 24, 80)
     C.wall_foot(room, 0, w, wall)
     # The hearth's firebox is where the fire anim plays (ROOMS anims).
-    # 6 px off the east wall, so the fire irons beside the apron read
-    # against the floor and not the wall.
-    C.hearth(room, 70, 106, 0, wall, firebox("home_red_tiny"), rnd)
+    # 6 px off the east wall, the fire irons stood forward on the floor,
+    # clear of the stone, so they read on their own and not as part of the
+    # hearth against the wall.
+    C.hearth(room, 70, 106, 0, wall, firebox("home_red_tiny"), rnd, irons=(3, 7))
     # What hangs on the walls: herbs drying from the girt, a shelf of
     # crockery, a peg rail with a hat and a cloak over the north bed, a broom.
     C.herb_bundles(room, 49, 62, 8, rnd, 3)

@@ -791,12 +791,13 @@ def rag_rug(room, x0, y0, x1, y1, rnd):
 
 # ---------------------------------------------------------------- the hearth
 
-def hearth(room, x0, x1, top, wall_bottom, fire_box, rnd):
+def hearth(room, x0, x1, top, wall_bottom, fire_box, rnd, irons=(0, 0)):
     """A fieldstone hearth and chimney breast on the back wall, from x0 to x1,
     the breast rising to top; fire_box (x, y, w, h) is the opening the fire
     plays in. An oak lintel over the mouth, tools by it, a stone apron on
     the floor. The trammel and pot over the fire hang in the fire's front
-    layer (trammel_pot), so its flames rise behind them."""
+    layer (trammel_pot), so its flames rise behind them. irons (dx, dy)
+    moves the fire irons off their place at the apron's right end."""
     fx, fy, fw, fh = fire_box
     room.rect(x0, top, x1, wall_bottom, ramp(MORTAR, 0.4))
     y = wall_bottom
@@ -844,9 +845,10 @@ def hearth(room, x0, x1, top, wall_bottom, fire_box, rnd):
         room.speckle(sx + 0.6, wall_bottom + 1.2, sx + sw - 0.6, wall_bottom + 5.2, sw * 2, STONE, (tone - 0.12, tone + 0.1), rnd)
         sx += sw
     # Fire irons and a pail of kindling by the hearth.
-    room.line([(ax1 - 1.0, wall_bottom - 10), (ax1 + 0.4, wall_bottom + 1.0)], ramp(IRON, 0.45), 0.4)
-    room.line([(ax1 + 0.6, wall_bottom - 9), (ax1 + 1.4, wall_bottom + 1.0)], ramp(IRON, 0.35), 0.4)
-    room.ellipse(ax1 - 2.0, wall_bottom - 10.8, ax1 + 0.2, wall_bottom - 9.4, ramp(IRON, 0.6))
+    ix, iy = ax1 + irons[0], wall_bottom + irons[1]
+    room.line([(ix - 1.0, iy - 10), (ix + 0.4, iy + 1.0)], ramp(IRON, 0.45), 0.4)
+    room.line([(ix + 0.6, iy - 9), (ix + 1.4, iy + 1.0)], ramp(IRON, 0.35), 0.4)
+    room.ellipse(ix - 2.0, iy - 10.8, ix + 0.2, iy - 9.4, ramp(IRON, 0.6))
 
 
 ## A hearth fire's sheet is FIRE_LAYERS pictures of its firebox side by side:
