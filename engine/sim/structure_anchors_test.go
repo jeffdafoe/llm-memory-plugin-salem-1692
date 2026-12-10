@@ -77,6 +77,31 @@ func TestComputeLoiterTile(t *testing.T) {
 			},
 			want: sim.Position{X: anchorTile.X - 3, Y: anchorTile.Y + 1},
 		},
+		// House South (Small) (migration LLM-1275-house-south-small): the door
+		// on the footprint's bottom row exits south, so with no pin visitors
+		// would wait in the door's corridor (1, 2); the placements carry the
+		// pin (0, 2) beside it, where the path bends.
+		{
+			name: "House South (Small), no pin: one tile south of the south door",
+			vobj: &sim.VillageObject{Pos: sim.WorldPos{X: 320, Y: 320}},
+			asset: &sim.Asset{
+				DoorOffsetX: intp(1), DoorOffsetY: intp(1),
+				FootprintLeft: 2, FootprintRight: 2, FootprintTop: 4, FootprintBottom: 1,
+			},
+			want: sim.Position{X: anchorTile.X + 1, Y: anchorTile.Y + 2},
+		},
+		{
+			name: "House South (Small), its pin: beside the corridor",
+			vobj: &sim.VillageObject{
+				Pos:           sim.WorldPos{X: 320, Y: 320},
+				LoiterOffsetX: intp(0), LoiterOffsetY: intp(2),
+			},
+			asset: &sim.Asset{
+				DoorOffsetX: intp(1), DoorOffsetY: intp(1),
+				FootprintLeft: 2, FootprintRight: 2, FootprintTop: 4, FootprintBottom: 1,
+			},
+			want: sim.Position{X: anchorTile.X, Y: anchorTile.Y + 2},
+		},
 		{
 			name:  "only one loiter axis set falls through to door offset",
 			vobj:  &sim.VillageObject{Pos: sim.WorldPos{X: 320, Y: 320}, LoiterOffsetX: intp(2)},

@@ -284,7 +284,7 @@ func TestKeeperLeavesOnlyByTheKeepersWay(t *testing.T) {
 // LLM-782: the homes' plans are kept by house type. Each home of a type
 // resolves to it; a structure's own plan wins; All lists only structures' own.
 func TestHouseTypePlans(t *testing.T) {
-	for _, asset := range []string{"Red House (Medium)", "Red House (Small)", "Red House (Tiny)", "House West (Small)", "Blue House (Tiny)", "Blue House (Small)"} {
+	for _, asset := range []string{"Red House (Medium)", "Red House (Small)", "Red House (Tiny)", "House West (Small)", "House South (Small)", "Blue House (Tiny)", "Blue House (Small)"} {
 		l := Resolve("some-home", asset)
 		if l == nil || l.Art == "" || l.StructureID != "" {
 			t.Fatalf("%s: plan %v, want a house-type plan with its art", asset, l)
@@ -295,6 +295,12 @@ func TestHouseTypePlans(t *testing.T) {
 		if l.StationFor(UseSleep) == nil {
 			t.Errorf("%s: no bed", asset)
 		}
+	}
+	// LLM-1275: House South (Small) is laid out on the Red House (Small)'s
+	// room, the hearth at the west end and the door a little east of the
+	// middle, where the painted house has its chimney and its door.
+	if got := Resolve("some-home", "House South (Small)"); got == nil || got.Art != "home_red_small" {
+		t.Errorf("House South (Small): plan %v, want home_red_small", got)
 	}
 	if Resolve(tavern, "Red House (Medium)") != For(tavern) {
 		t.Error("a structure's own plan does not win over its house type's")

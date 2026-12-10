@@ -1,43 +1,53 @@
-"""Paints salem's House West (Small), the small home of a village family whose door
-is in the west gable end (LLM-1259). Every pixel is drawn here, no pack art.
+"""Paints salem's small homes, House West (Small) (LLM-1259), whose door is in
+the west gable end, and House South (Small) (LLM-1275), whose door is in the
+long south wall: one plan, two ways in. Every pixel is drawn here, no pack art.
 
-    python tools/structure-art/house.py
-    python tools/structure-art/house.py --out DIR              # elsewhere (prototypes)
-    python tools/structure-art/house.py --seed N --out DIR     # a variant of the same house
-    python tools/structure-art/house.py --check                # a fresh paint, margins, the anchor, the migration, the client's constants
+    python tools/structure-art/house.py                            # both houses
+    python tools/structure-art/house.py --house house_south_small  # one of them
+    python tools/structure-art/house.py --out DIR                  # elsewhere (prototypes)
+    python tools/structure-art/house.py --house NAME --seed N --out DIR   # a variant of one house
+    python tools/structure-art/house.py --check                    # a fresh paint, margins, the anchor, the migration, the client's constants
 
-Writes client/assets/structures/house_west_small.png: two frames (FW x FH pack px
-drawn at density 2, shown at render_scale 1), the day look and the lit look
-(firelight in the casements, a candle in the loft window, light under the
-door), and house_west_small-door.png, the door's open steps: three steps of its
-swing across, the day look then the lit one down, each the door box (the
+Writes, for each house in HOUSES, client/assets/structures/<name>.png: two
+frames (FW x FH pack px drawn at density 2, shown at render_scale 1), the day
+look and the lit look (firelight in the casements, a candle in the loft window,
+light under the door), and <name>-door.png, the door's open steps: three steps
+of its swing across, the day look then the lit one down, each the door box (the
 doorway and a pixel round it). The client (building_doors.gd) draws the step
 over the house while someone comes or goes; --check holds its constants, and
-the catalog rows (migration LLM-1273-house-west-wider), to the art.
+the catalog rows (each house's MIGRATION), to the art.
 
 A one-room hall house of the 1690s, the commonest home in the village: one
 storey and a loft under a steep gable roof of cedar shingles, clapboard gone
 grey on the oak frame, a fieldstone sill wall. Its long south wall faces the
-village with a casement at each end; the plank door is in the west gable end,
-a flat step stone before it and a path worn from it out to the yard, the
-loft's little window over it. The chimney is laid up in fieldstone and clay
-at the east end, away from the door, and comes up through the roof by the
-ridge. Split wood is stacked against the south wall at its east end, under the
-eave, the end grain out, and the chopping block stands before it with the axe
-in it. The room inside is the home_red_tiny plan.
+village; the loft's little window is in the west gable end. The chimney is
+laid up in fieldstone and clay and comes up through the roof by the ridge.
+Split wood is stacked against the south wall at its east end, under the eave,
+the end grain out, and the chopping block stands in the yard with the axe in
+it. The plank door has a flat step stone before it and a path worn from it out
+to the yard.
+
+  House West (Small): the door in the west gable end under the loft window, a
+  casement at each end of the south wall, the chimney at the east end away
+  from the door, the path out to the south-west. The room inside is the
+  home_red_tiny plan.
+  House South (Small): the door in the south wall a little east of the middle
+  between two casements, the chimney at the west end, the path out to the
+  south. Laid out on the home_red_small room inside: its hearth at the west end
+  of the back wall, its door a little east of the middle of the near wall.
 
 Seen nearly straight on, turned a little: the south wall faces down, its
 east end a little farther off; the west gable end shows to the left, in the
-light, so the door can be seen. The houses keep the way their door points
-(Jeff, 2026-12-06), and the name says it: House West goes in from the west. (Small): one
-room and a loft, for a couple or a small household; a large house for the
-same door side would be another plan.
+light. The houses keep the way their door points (Jeff, 2026-12-06), and the
+name says it: House West goes in from the west, House South from the south.
+(Small): one room and a loft, for a couple or a small household; a large house
+for the same door side would be another plan.
 The generic pieces (clapboard, shingles, the sill wall, the shrink) are the
 Inn's (inn.py); the painting kit lives in tools/landscape-art.
 
-SEED drives every random draw. The same house painted with another seed is
-the same plan with its own boards, shingles, stones, wear and woodpile: a
-variant for another home, if one is wanted.
+Each house's SEED drives every random draw. The same house painted with
+another seed is the same plan with its own boards, shingles, stones, wear and
+woodpile: a variant for another home, if one is wanted.
 """
 
 import argparse
@@ -58,7 +68,6 @@ import fences as F      # noqa: E402
 import inn as I         # noqa: E402  (the Inn's generic pieces: they take a face, not the Inn's plan)
 
 OUT_DIR = os.path.join(B.ROOT, "client", "assets", "structures")
-NAME = "house_west_small"
 DENSITY = 2
 FW, FH = 128, 128
 
@@ -78,14 +87,51 @@ PEAK = 32.0                 # the ridge over the eaves: steep (32 over 22, a lit
 OV = 2.4                    # eave and verge overhang
 SILL = 2.8                  # the fieldstone sill wall's height
 
-DOOR = (17.0, 27.0, 31.0)           # v, v, its head: the middle of the west end
-LOFT = (19.5, 24.5, E + 4.5, E + 11.0)   # v, v, h, h: the loft's little window over it
-WINDOWS = ((7.0, 16.0, 14.5, 26.0, True), (25.0, 32.0, 15.5, 25.0, False))   # u, u, h, h, a cloth half drawn
-CHIMNEY = (37.0, 45.5)              # u, u: at the east end, away from the door
-WOOD_U = (35.0, 46.6)               # u, u: the woodpile against the south wall
-WOOD_DEPTH = 4.2                    # how far it stands out from the wall
+LOFT = (19.5, 24.5, E + 4.5, E + 11.0)   # v, v, h, h: the loft's little window in the west gable end
+WOOD_DEPTH = 4.2                    # how far the woodpile stands out from the wall
 
 FRONT_T, END_T = 0.6, 0.72          # how the south wall and the west end take the light (from the upper left)
+
+# What differs between the houses. use() lays one house's values over this
+# module's names, so every painter below reads the house being painted.
+#   DOOR_WALL  "west": the door in the west gable end, along v; "south": in the
+#              south wall, along u (on_wall)
+#   DOOR       s, s, its head: the door's two jambs along its wall, and its top
+#   WINDOWS    the south wall's casements: u, u, h, h, a cloth half drawn
+#   CHIMNEY    u, u: where the stack comes up by the ridge
+#   WOOD_U     u, u: the woodpile against the south wall
+#   BLOCK_U    u: the chopping block in the yard
+#   PATH       how far the path bends along the wall and runs out from it
+HOUSES = {
+    "house_west_small": dict(
+        TITLE="House West (Small)", SEED=1259,
+        DOOR_WALL="west", DOOR=(17.0, 27.0, 31.0),        # the middle of the west end
+        WINDOWS=((7.0, 16.0, 14.5, 26.0, True), (25.0, 32.0, 15.5, 25.0, False)),   # one at each end of the room
+        CHIMNEY=(37.0, 45.5),                              # the east end, away from the door
+        WOOD_U=(35.0, 46.6), BLOCK_U=27.0, PATH=(16.0, 13.0),   # the path out to the south-west
+        MIGRATION="LLM-1273-house-west-wider_up.sql",
+        ASSET_ID="247ac978-d75a-44c9-8287-4aa6c0840d8d", CONST="HOUSE_WEST_SMALL"),
+    "house_south_small": dict(
+        TITLE="House South (Small)", SEED=1275,
+        # The home_red_small room's door is a little east of the middle of its
+        # near wall (square 3 of 0-5), its hearth at the west end of the back
+        # wall: the door and the chimney go where the room has them.
+        DOOR_WALL="south", DOOR=(23.5, 33.0, 31.0),
+        WINDOWS=((7.0, 15.0, 14.5, 26.0, True), (37.0, 44.0, 15.5, 25.0, False)),   # either side of the door
+        CHIMNEY=(1.5, 10.0),                               # the west end, over the room's hearth
+        WOOD_U=(38.5, 45.5), BLOCK_U=3.0, PATH=(9.0, 21.0),     # the woodpile clear of the east corner, the block in the west yard, the path out south
+        MIGRATION="LLM-1275-house-south-small_up.sql",
+        ASSET_ID="f77dcbcb-e869-4ede-80c6-62abb5726fdf", CONST="HOUSE_SOUTH_SMALL"),
+}
+
+
+def use(name):
+    """Paint `name` from here on: its HOUSES values become this module's."""
+    globals().update(HOUSES[name])
+    globals()["NAME"] = name
+
+
+use("house_west_small")
 
 
 def gp(u, v, h=0.0):
@@ -101,6 +147,25 @@ def front(v):
 
 def side(u):
     return lambda s, h: gp(u, s, h)
+
+
+def on_wall(s, inward, h=0.0):
+    """A point s along the door's wall (v on the west end, u on the south
+    wall), `inward` into the house from its face (negative: out in the yard),
+    lifted h."""
+    if DOOR_WALL == "west":
+        return gp(inward, s, h)
+    return gp(s, inward, h)
+
+
+def door_wall():
+    """The door's wall as a face: f(s, h)."""
+    return lambda s, h: on_wall(s, 0.0, h)
+
+
+def door_tone():
+    """How the door's wall takes the light."""
+    return END_T if DOOR_WALL == "west" else FRONT_T
 
 
 sc, lerp, width, quad, board, blob = I.sc, I.lerp, I.width, I.quad, I.board, I.blob
@@ -125,34 +190,36 @@ def shadow(sd):
 
 
 def path(d, rnd):
-    """The path worn bare from the door out across the yard to the south-west:
-    barest in the middle where feet go, wandering, widening a little as it
-    leaves the step, its edges breaking up into patches before the grass."""
+    """The path worn bare from the door out across the yard (south-west from
+    House West's, south from House South's): barest in the middle where feet
+    go, wandering, widening a little as it leaves the step, its edges breaking
+    up into patches before the grass."""
     m = (DOOR[0] + DOOR[1]) / 2
+    bend, run = PATH
 
     def centre(t):
-        return -4.6 - 13.0 * t, m - 16.0 * t * t + 1.2 * math.sin(t * 4.0)
+        return m - bend * t * t + 1.2 * math.sin(t * 4.0), -4.6 - run * t
     # The track itself, joined from the step outward, its two edges wavering
     # and drawing in as it goes.
     left, right = [], []
     for k in range(21):
         t = k / 20
-        u, v = centre(t)
+        s, out = centre(t)
         half = (3.0 - 0.9 * t) * rnd.uniform(0.85, 1.1)
-        left.append(gp(u, v - half, 0.1))
-        right.append(gp(u, v + half, 0.1))
+        left.append(on_wall(s - half, out, 0.1))
+        right.append(on_wall(s + half, out, 0.1))
     d.polygon(sc(left + right[::-1]), fill=B.ramp(EARTH, 0.58))
     for k in range(40):
         t = k / 39
-        u = -5.0 - 13.0 * t
-        v = m - 16.0 * t * t + 1.2 * math.sin(t * 4.0)
+        out = -5.0 - run * t
+        s = m - bend * t * t + 1.2 * math.sin(t * 4.0)
         half = 3.6 + 0.8 * t
         for _ in range(3):
-            dv_ = rnd.uniform(-half, half)
-            edge = abs(dv_) / half
+            ds = rnd.uniform(-half, half)
+            edge = abs(ds) / half
             if rnd.random() < edge * 0.8 + t * 0.3:
                 continue
-            x, y = gp(u + rnd.uniform(-0.6, 0.6), v + dv_, 0.1)
+            x, y = on_wall(s + ds, out + rnd.uniform(-0.6, 0.6), 0.1)
             r = rnd.uniform(1.0, 2.2) * (1.0 - 0.4 * edge)
             d.ellipse(((x - r) * P.S, (y - r * 0.55) * P.S, (x + r) * P.S, (y + r * 0.55) * P.S),
                       fill=B.ramp(EARTH, 0.72 + 0.28 * (1 - edge) + rnd.uniform(-0.12, 0.06)))
@@ -186,30 +253,43 @@ def gable_outline():
 
 
 def gable_end(d, rnd, lit=False, angle=0):
-    """The west gable end, in the light: clapboard to the rafters, the door
-    in its middle, the loft's little window over it, corner boards."""
+    """The west gable end, in the light: clapboard to the rafters, House
+    West's door in its middle, the loft's little window over the middle,
+    corner boards."""
     f = side(0)
+    west = DOOR_WALL == "west"
     I.footing(d, f, 0, VD, END_T, rnd, h=SILL)
     poly = [f(v, h) for v, h in gable_outline()]
     I.clapboards(d, f, 0, VD, SILL, E + PEAK, END_T, rnd, poly, newer=0.05)
-    age_boards(d, f, 1.5, DOOR[0] - 1.5, SILL + 2.0, E - 2.0, END_T, random.Random(rnd.random()), n=2)
-    I.damp_foot(d, f, 0, VD, SILL, rnd, skip=((DOOR[0], DOOR[1]),))
+    if west:
+        age_boards(d, f, 1.5, DOOR[0] - 1.5, SILL + 2.0, E - 2.0, END_T, random.Random(rnd.random()), n=2)
+        I.damp_foot(d, f, 0, VD, SILL, rnd, skip=((DOOR[0], DOOR[1]),))
+    else:
+        age_boards(d, f, 1.5, VD - 1.5, SILL + 2.0, E - 2.0, END_T, random.Random(rnd.random()), n=3)
+        I.damp_foot(d, f, 0, VD, SILL, rnd)
     v0, v1, h0, h1 = LOFT
     casement(d, f, v0, v1, h0, h1, END_T - 0.04, random.Random(rnd.random()), lit, dim=0.55)
     I.drips(d, f, v0 - 1.0, v1 + 1.0, h0 - 1.2, END_T, rnd)
-    door(d, rnd, lit, angle)
+    if west:
+        door(d, rnd, lit, angle)
     board(d, f, (0.9, SILL), (0.9, E - 0.4), 1.7, END_T - 0.1, rnd)
     board(d, f, (VD - 0.8, SILL), (VD - 0.8, E - 0.4), 1.6, END_T - 0.06, rnd)
 
 
-def front_wall(d, rnd, lit=False):
-    """The south wall: the sill wall, clapboard, a casement at each end of the
-    room, corner boards, the fascia under the eave."""
+def front_wall(d, rnd, lit=False, angle=0):
+    """The south wall: the sill wall, clapboard, the casements (and House
+    South's door between them), corner boards, the fascia under the eave."""
     f = front(0)
+    south = DOOR_WALL == "south"
     I.footing(d, f, 0, UW, FRONT_T, rnd, h=SILL)
     I.clapboards(d, f, 0, UW, SILL, E, FRONT_T, rnd, newer=0.03)
-    age_boards(d, f, 1.0, UW - 1.0, SILL, E - 2.0, FRONT_T, random.Random(rnd.random()), n=7)
-    I.damp_foot(d, f, 0, UW, SILL, rnd)
+    if south:
+        age_boards(d, f, 1.0, DOOR[0] - 1.5, SILL, E - 2.0, FRONT_T, random.Random(rnd.random()), n=3)
+        age_boards(d, f, DOOR[1] + 1.5, UW - 1.0, SILL, E - 2.0, FRONT_T, random.Random(rnd.random()), n=4)
+        I.damp_foot(d, f, 0, UW, SILL, rnd, skip=((DOOR[0], DOOR[1]),))
+    else:
+        age_boards(d, f, 1.0, UW - 1.0, SILL, E - 2.0, FRONT_T, random.Random(rnd.random()), n=7)
+        I.damp_foot(d, f, 0, UW, SILL, rnd)
     for s0, s1, h0, h1, cloth in WINDOWS:
         casement(d, f, s0, s1, h0, h1, FRONT_T, random.Random(rnd.random()), lit, cloth=cloth)
         I.drips(d, f, s0 - 1.0, s1 + 1.0, h0 - 1.2, FRONT_T, rnd)
@@ -220,23 +300,26 @@ def front_wall(d, rnd, lit=False):
         blob(d, f, rnd.uniform(1.5, 5.0), SILL + abs(rnd.gauss(0, 4)) + 4.0, rnd.uniform(0.8, 1.8), rnd.uniform(0.6, 1.4),
              B.ramp(I.GRIME, rnd.uniform(0.3, 1.0)), rnd)
     board(d, f, (-0.5, E - 0.8), (UW + 0.5, E - 0.6), 1.6, FRONT_T - 0.1, rnd, vertical=False)
+    if south:
+        door(d, rnd, lit, angle)
 
 
 def doorway():
-    """The doorway's outline on the west end, pack px: what an open door shows."""
+    """The doorway's outline on the door's wall, pack px: what an open door shows."""
     v0, v1, top = DOOR
-    f = side(0)
+    f = door_wall()
     return [f(v0 - 0.1, SILL), f(v1 + 0.1, SILL), f(v1 + 0.1, top + 0.1), f(v0 - 0.1, top + 0.1)]
 
 
 def open_door(d, lit, angle):
     """The door standing `angle` degrees open, swung inward on its hinges at
-    the doorway's north jamb, so the leaf swings across the opening, seen: the room beyond (dim by day, daylight on the
+    the doorway's far jamb (DOOR[1]: north on the west end, east on the south
+    wall), so the leaf swings across the opening, seen: the room beyond (dim by day, daylight on the
     floorboards; firelit when the house is lit) and the leaf turned in. The
     leaf is painted on a layer of its own and laid in through the doorway, so
     nothing outside the doorway changes."""
     v0, v1, top = DOOR
-    f = side(0)
+    f = door_wall()
     if lit:
         for k in range(6):
             a, b = SILL + (top - SILL) * k / 6, SILL + (top - SILL) * (k + 1) / 6
@@ -254,7 +337,7 @@ def open_door(d, lit, angle):
     wide = v1 - v0
 
     def at(t, h):
-        return gp(t * wide * math.sin(turn), v1 - t * wide * math.cos(turn), h)
+        return on_wall(v1 - t * wide * math.cos(turn), t * wide * math.sin(turn), h)
     # The leaf's inside face, in the room's shade, so the doorway still reads
     # as open; its free edge and top caught by the light, so the leaf shows.
     shade = 0.56 - 0.14 * math.sin(turn)
@@ -282,10 +365,11 @@ def door(d, rnd, lit=False, angle=0):
     Lit, firelight shows under the door and in the latch-string hole.
     `angle` above 0: standing that far open (open_door)."""
     v0, v1, top = DOOR
-    f = side(0)
-    board(d, f, (v0 - 1.1, SILL), (v0 - 1.0, top + 0.8), 1.9, END_T - 0.05, rnd)
-    board(d, f, (v1 + 1.0, SILL), (v1 + 1.1, top + 0.8), 1.9, END_T - 0.08, rnd)
-    board(d, f, (v0 - 2.4, top + 1.6), (v1 + 2.4, top + 1.8), 2.1, END_T, rnd, vertical=False)
+    f = door_wall()
+    tone = door_tone()
+    board(d, f, (v0 - 1.1, SILL), (v0 - 1.0, top + 0.8), 1.9, tone - 0.05, rnd)
+    board(d, f, (v1 + 1.0, SILL), (v1 + 1.1, top + 0.8), 1.9, tone - 0.08, rnd)
+    board(d, f, (v0 - 2.4, top + 1.6), (v1 + 2.4, top + 1.8), 2.1, tone, rnd, vertical=False)
     d.line(sc([f(v0 - 2.6, top + 2.7), f(v1 + 2.6, top + 2.9)]), fill=B.ramp(I.TRIM, 0.85), width=width(0.5))
     quad(d, f, v0 - 0.2, v1 + 0.2, SILL, top + 0.3, B.ramp(I.OAK, 0.05))
     cuts = [0.0, 0.36, 0.7, 1.0]
@@ -296,10 +380,10 @@ def door(d, rnd, lit=False, angle=0):
         d.line(sc([f(a + 0.2, SILL + 0.6), f(a + 0.2, top - 0.5)]), fill=B.ramp(I.OAK, t + 0.22), width=width(0.35))
     # Darker and polished where it is pushed, by the latch.
     blob(d, f, v0 + 2.2, 15.0, 1.5, 2.4, B.ramp(I.TRIM, 0.55), random.Random(7), 8)
-    # Strap hinges from the north jamb.
+    # Strap hinges from the hinge jamb (DOOR[1]).
     for h in (SILL + 5.0, top - 5.0):
         d.line(sc([f(v1 + 0.6, h), f(v1 - (v1 - v0) * 0.7, h + 0.3)]), fill=B.ramp(I.IRON, 0.15), width=width(0.9))
-    # The wooden latch bar by the south jamb, and its string out through a hole above it.
+    # The wooden latch bar by the other jamb (DOOR[0]), and its string out through a hole above it.
     s, h = v0 + 1.6, 15.5
     d.line(sc([f(s - 0.4, h), f(s + 3.0, h)]), fill=B.ramp(I.WOOD, 0.55), width=width(0.8))
     hx, hy = f(s + 1.0, h + 2.4)
@@ -311,10 +395,10 @@ def door(d, rnd, lit=False, angle=0):
     if angle:
         open_door(d, lit, angle)
     # The step: one flat fieldstone before the door, hollowed in the middle.
-    g0, g1, g2, g3 = gp(-4.6, v0 - 1.4, 0.6), gp(-4.3, v1 + 1.6, 0.6), gp(0, v1 + 1.4, 0.6), gp(0, v0 - 1.2, 0.6)
+    g0, g1, g2, g3 = on_wall(v0 - 1.4, -4.6, 0.6), on_wall(v1 + 1.6, -4.3, 0.6), on_wall(v1 + 1.4, 0, 0.6), on_wall(v0 - 1.2, 0, 0.6)
     d.polygon(sc([g0, g1, (g1[0], g1[1] + 1.3), (g0[0], g0[1] + 1.3)]), fill=B.ramp(I.STONE, 0.3))
     d.polygon(sc([g0, g1, g2, g3]), fill=B.ramp(I.STONE, 0.66))
-    c0, c1 = gp(-3.2, v0 + 1.4, 0.6), gp(-1.0, v1 - 1.2, 0.6)
+    c0, c1 = on_wall(v0 + 1.4, -3.2, 0.6), on_wall(v1 - 1.2, -1.0, 0.6)
     d.ellipse(sc([(min(c0[0], c1[0]), min(c0[1], c1[1]) - 0.4), (max(c0[0], c1[0]), max(c0[1], c1[1]) + 0.4)]),
               fill=B.ramp(I.WARM, 0.6) if lit else B.ramp(I.STONE, 0.86))
 
@@ -444,7 +528,7 @@ def roof_h(v):
 
 
 def chimney(d, rnd):
-    """The stack up through the roof by the ridge at the east end: fieldstone
+    """The stack up through the roof by the ridge at CHIMNEY: fieldstone
     laid in clay, broad where it leaves the roof and narrowing as it rises, a
     little out of plumb, a flat capstone over the dark flue, soot on its top
     stones."""
@@ -536,10 +620,10 @@ def woodpile(d, sd, rnd):
 
 
 def chopping_block(d, sd, rnd):
-    """The chopping block in the yard before the woodpile, a round of a trunk
-    sawn out of true, the axe bitten into its top with the helve standing up
-    and out, chips about it."""
-    x, y = gp(WOOD_U[0] - 8.0, -WOOD_DEPTH - 8.5)
+    """The chopping block in the yard (BLOCK_U), a round of a trunk sawn out
+    of true, the axe bitten into its top with the helve standing up and out,
+    chips about it."""
+    x, y = gp(BLOCK_U, -WOOD_DEPTH - 8.5)
     sd.ellipse(((x - 1.0) * P.S, (y - 0.6) * P.S, (x + 4.5) * P.S, (y + 1.6) * P.S), fill=230)
     r, hgt, lean = 2.5, 4.2, 0.6
     d.polygon(sc([(x - r, y + 0.3), (x + r, y - 0.3), (x + r + lean, y - hgt - 0.6), (x - r + lean, y - hgt + 0.5)]), fill=B.ramp(I.OAK, 0.4))
@@ -568,14 +652,12 @@ def canvas():
     return lay, ImageDraw.Draw(lay), shade, ImageDraw.Draw(shade)
 
 
-SEED = 1259
-
-
-def paint_house(lit=False, angle=0, seed=SEED):
+def paint_house(lit=False, angle=0, seed=None):
+    seed = SEED if seed is None else seed
     lay, d, shade, sd = canvas()
     shadow(sd)
     path(d, random.Random(seed + 7))
-    front_wall(d, random.Random(seed + 3), lit)
+    front_wall(d, random.Random(seed + 3), lit, angle)
     gable_end(d, random.Random(seed + 1), lit, angle)
     woodpile(d, sd, random.Random(seed + 2))
     roof(d, random.Random(seed + 4))
@@ -599,12 +681,12 @@ def finish(lay, shade):
     return out
 
 
-def paint_day(angle=0, seed=SEED):
+def paint_day(angle=0, seed=None):
     lay, shade = paint_house(angle=angle, seed=seed)
     return finish(lay, shade)
 
 
-def paint_lit(angle=0, seed=SEED):
+def paint_lit(angle=0, seed=None):
     """The day frame with what the lit paint changes laid over it."""
     day = paint_day(angle, seed)
     lit_lay, _ = paint_house(lit=True, angle=angle, seed=seed)
@@ -621,7 +703,7 @@ FRAMES = ("default", "lit")
 DOOR_ANGLES = (70, 100, 122)
 
 
-def build_sheet(seed=SEED):
+def build_sheet(seed=None):
     frames = [paint_day(seed=seed), paint_lit(seed=seed)]
     fw, fh = frames[0].size
     sheet = Image.new("RGBA", (fw * len(frames), fh), (0, 0, 0, 0))
@@ -640,7 +722,7 @@ def door_box():
             math.ceil(max(xs)) * DENSITY + DENSITY, math.ceil(max(ys)) * DENSITY + DENSITY)
 
 
-def door_frames(seed=SEED):
+def door_frames(seed=None):
     """For the day look then the lit one: the frame shut, and at each of
     DOOR_ANGLES the whole frame and the door box cut from it."""
     box = door_box()
@@ -651,7 +733,7 @@ def door_frames(seed=SEED):
     return out
 
 
-def build_door_sheet(frames=None, seed=SEED):
+def build_door_sheet(frames=None, seed=None):
     """DOOR_ANGLES across, the day look and the lit one down."""
     frames = frames or door_frames(seed)
     fw, fh = frames[0][1][0][1].size
@@ -663,17 +745,15 @@ def build_door_sheet(frames=None, seed=SEED):
 
 
 # The catalog's anchor, frame px: the middle of the house's ground plan,
-# gp(UW / 2, VD / 2) at density 2, to the whole pixel (migration
-# LLM-1273-house-west-wider, which re-pins what LLM-1259 first set).
+# gp(UW / 2, VD / 2) at density 2, to the whole pixel. Both houses share the
+# plan, so both share it (each house's MIGRATION sets it).
 ANCHOR_PX = (144, 181)
-MIGRATION = os.path.join(B.ROOT, "migrations", "LLM-1273-house-west-wider_up.sql")
 DOOR_ART = os.path.join(B.ROOT, "client", "scripts", "building_doors.gd")
-ASSET_ID = "247ac978-d75a-44c9-8287-4aa6c0840d8d"
 
 
 def door_at():
     """Where the door box lies from the anchor, world px, and its size: the
-    client's HOUSE_WEST_SMALL_DOOR_AT and HOUSE_WEST_SMALL_DOOR_FRAME."""
+    client's <CONST>_DOOR_AT and <CONST>_DOOR_FRAME."""
     x0, y0, x1, y1 = door_box()
     return (x0 - ANCHOR_PX[0], y0 - ANCHOR_PX[1]), (x1 - x0, y1 - y0)
 
@@ -702,7 +782,7 @@ def check(out_dir):
     if abs(ax * DENSITY - ANCHOR_PX[0]) > 1 or abs(ay * DENSITY - ANCHOR_PX[1]) > 1:
         print("%s: ANCHOR_PX %s is not the ground plan's middle (%.1f, %.1f)" % (NAME, ANCHOR_PX, ax * DENSITY, ay * DENSITY))
         ok = False
-    text = open(MIGRATION, encoding="utf-8").read()
+    text = open(os.path.join(B.ROOT, "migrations", MIGRATION), encoding="utf-8").read()
     for i, name in enumerate(FRAMES):
         row = "(house_art, '%s', 'res://assets/structures/%s.png', %d, 0, %d, %d, 1, 0)" % (name, NAME, i * fw, fw, fh)
         if row not in text:
@@ -733,8 +813,8 @@ def check(out_dir):
                 ok = False
     (dx, dy), (bw, bh) = door_at()
     client = open(DOOR_ART, encoding="utf-8").read()
-    for const in ('HOUSE_WEST_SMALL := "%s"' % ASSET_ID, "HOUSE_WEST_SMALL_DOOR_AT := Vector2(%d, %d)" % (dx, dy),
-                  "HOUSE_WEST_SMALL_DOOR_FRAME := Vector2(%d, %d)" % (bw, bh), "HOUSE_WEST_SMALL_DOOR_STEPS := %d" % len(DOOR_ANGLES)):
+    for const in ('%s := "%s"' % (CONST, ASSET_ID), "%s_DOOR_AT := Vector2(%d, %d)" % (CONST, dx, dy),
+                  "%s_DOOR_FRAME := Vector2(%d, %d)" % (CONST, bw, bh), "%s_DOOR_STEPS := %d" % (CONST, len(DOOR_ANGLES))):
         if const not in client:
             print("building_doors.gd: no %s" % const)
             ok = False
@@ -742,22 +822,35 @@ def check(out_dir):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Paint salem's House West (Small).")
+    parser = argparse.ArgumentParser(description="Paint salem's small homes, House West (Small) and House South (Small).")
+    parser.add_argument("--house", choices=sorted(HOUSES), help="paint or check only this house (default: both)")
     parser.add_argument("--out", default=OUT_DIR, help="where the sheets go (default client/assets/structures)")
-    parser.add_argument("--seed", type=int, default=SEED, help="paint a variant (only with --out: the catalog's sheets are SEED's)")
+    parser.add_argument("--seed", type=int, help="paint a variant of --house (only with --out: the catalog's sheets are each house's SEED's)")
     parser.add_argument("--check", action="store_true", help="check the sheets instead of painting them")
     args = parser.parse_args()
+    names = [args.house] if args.house else sorted(HOUSES)
+    if args.check and args.seed is not None:
+        parser.error("--check checks the catalog's sheets, each house's SEED's: it takes no --seed")
     if args.check:
-        sys.exit(0 if check(args.out) else 1)
-    if args.seed != SEED and os.path.abspath(args.out) == os.path.abspath(OUT_DIR):
-        parser.error("--seed paints a variant: give --out too, so the catalog's sheets stay SEED's")
+        ok = True
+        for name in names:
+            use(name)
+            ok = check(args.out) and ok
+        sys.exit(0 if ok else 1)
+    if args.seed is not None:
+        if not args.house:
+            parser.error("--seed paints a variant of one house: give --house too")
+        if os.path.abspath(args.out) == os.path.abspath(OUT_DIR):
+            parser.error("--seed paints a variant: give --out too, so the catalog's sheets stay each house's SEED's")
     os.makedirs(args.out, exist_ok=True)
-    build_sheet(args.seed).save(os.path.join(args.out, NAME + ".png"))
-    build_door_sheet(seed=args.seed).save(os.path.join(args.out, NAME + "-door.png"))
-    ax, ay = gp(UW / 2, VD / 2)
-    at, size = door_at()
-    print("painted %s; the ground plan's middle is (%.1f, %.1f) frame px; the door box is at %s size %s"
-          % (NAME, ax * DENSITY, ay * DENSITY, at, size))
+    for name in names:
+        use(name)
+        build_sheet(args.seed).save(os.path.join(args.out, NAME + ".png"))
+        build_door_sheet(seed=args.seed).save(os.path.join(args.out, NAME + "-door.png"))
+        ax, ay = gp(UW / 2, VD / 2)
+        at, size = door_at()
+        print("painted %s; the ground plan's middle is (%.1f, %.1f) frame px; the door box is at %s size %s"
+              % (NAME, ax * DENSITY, ay * DENSITY, at, size))
 
 
 if __name__ == "__main__":
