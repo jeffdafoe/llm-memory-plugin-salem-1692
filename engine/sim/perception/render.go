@@ -2250,6 +2250,14 @@ const dutySteerToPostMarker = "you are away from your post"
 // (LLM-1106) asserts its absence while a hired job holds the subject elsewhere.
 const dutySteerStayMarker = "stay and look after your work"
 
+// dutySteerFetchMarker is the step-out clause of the SupplyErrand line, and
+// dutySteerBatchDeferMarker the clause that replaces it while a batch is in
+// flight (LLM-1261). TestGoldensBatchInFlightNotSentToFetch asserts the first is
+// absent and the second present for an at-post producer mid-batch, so a reword
+// here carries the test with it.
+const dutySteerFetchMarker = "going to fetch it and coming back"
+const dutySteerBatchDeferMarker = "what you are short of can be fetched once it is done"
+
 // renderDutySteer writes the standing return-to-post cue (ZBBS-HOME-352) — the
 // single voice for shift duty (the engine's ShiftDutyWarrant line is filtered
 // out in Render). It carries the destination's structure_id inline — the
@@ -2330,6 +2338,18 @@ func renderDutySteer(b *strings.Builder, v *DutySteerView) {
 			}
 			return
 		}
+		if v.SupplyDeferredForBatch {
+			// LLM-1261: a batch is in flight, and it only advances while he stays
+			// inside. The step-out lines below would pause it for a trip that can
+			// wait. Keep the stay form, and answer the supply section's walk-to
+			// bullet with WHEN rather than contradicting it: fetch once it lands.
+			if closeAt != "" {
+				fmt.Fprintf(b, "It is your working hours and you are at your post (you close at %s) — "+dutySteerStayMarker+" while your batch is on; "+dutySteerBatchDeferMarker+".\n\n", closeAt)
+			} else {
+				b.WriteString("It is your working hours and you are at your post — " + dutySteerStayMarker + " while your batch is on; " + dutySteerBatchDeferMarker + ".\n\n")
+			}
+			return
+		}
 		if v.SupplyErrandElective {
 			// LLM-1008: every item the errand is for only boosts what she makes, so the
 			// line permits the trip without claiming need, and leaves the weighing to
@@ -2372,9 +2392,9 @@ func renderDutySteer(b *strings.Builder, v *DutySteerView) {
 			// it — and to say the post is somewhere he comes back to, so a trip out
 			// doesn't read as abandoning it for the day.
 			if closeAt != "" {
-				fmt.Fprintf(b, "It is your working hours and you are at your post (you close at %s), but what you need is not to be had here — going to fetch it and coming back is part of minding your trade.\n\n", closeAt)
+				fmt.Fprintf(b, "It is your working hours and you are at your post (you close at %s), but what you need is not to be had here — "+dutySteerFetchMarker+" is part of minding your trade.\n\n", closeAt)
 			} else {
-				b.WriteString("It is your working hours and you are at your post, but what you need is not to be had here — going to fetch it and coming back is part of minding your trade.\n\n")
+				b.WriteString("It is your working hours and you are at your post, but what you need is not to be had here — " + dutySteerFetchMarker + " is part of minding your trade.\n\n")
 			}
 			return
 		}

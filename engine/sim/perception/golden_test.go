@@ -3097,7 +3097,8 @@ var perceptionScenarios = []perceptionScenario{
 			"(walk-to the well for water) AND the '## Keeping up production' runway line now render for water — the batch " +
 			"floor (2×5=10) catching what the fraction skipped — while MILK, stocked at 9 (above its 2×3=6 floor), stays " +
 			"silent. She has a porridge batch in flight (LLM-319: the state in which input runway matters most), so the " +
-			"standing in-progress line renders and the '## Your trade' cue is gated off. Guards the " +
+			"standing in-progress line renders and the '## Your trade' cue is gated off; the at-post line keeps her " +
+			"at the pot and defers the trip to the well until the batch is done (LLM-1261). Guards the " +
 			"reorder-on-batch-coverage fix end to end at the perception layer.",
 		build: producerInputBelowBatchFloorReorders,
 	},

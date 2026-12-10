@@ -51,8 +51,10 @@ func init() {
 		},
 		perceptionScenario{
 			name: "ironmaster_batch_in_flight_low_firewood",
-			summary: "Bloomery: the same batch, but on his last bundle of firewood. The buy cue sends him to the store for " +
-				"more while the batch waits — recorded as the live behaviour (leaving pauses the batch), not endorsed.",
+			summary: "Bloomery: the same batch, but on his last bundle of firewood. The restocking directory still names " +
+				"the store for firewood, but the at-post line keeps him at the furnace while the batch is on (leaving " +
+				"would pause it) and says the fetching can wait until it is done. Guard: " +
+				"TestGoldensBatchInFlightNotSentToFetch.",
 			build: ironmasterBatchInFlightLowFirewood,
 		},
 		perceptionScenario{
