@@ -220,10 +220,24 @@ func TestHouseSouthSmallMigration_Integration(t *testing.T) {
 	// With the Red House (Small) gone from the catalog, the down refuses
 	// rather than leave the homes without art, and leaves the homes and the
 	// House South (Small) rows as they are.
+	catalog := func() string {
+		t.Helper()
+		var out string
+		if err := f.Pool.QueryRow(ctx, `SELECT concat_ws(' | ',
+			(SELECT row(a.*)::text FROM asset a WHERE a.id = $1),
+			(SELECT string_agg(row(s.asset_id, s.state, s.sheet, s.src_x, s.src_y, s.src_w, s.src_h, s.frame_count, s.frame_rate)::text, ', ' ORDER BY s.state) FROM asset_state s WHERE s.asset_id = $1),
+			(SELECT string_agg(row(l.*)::text, ', ') FROM asset_state_light l JOIN asset_state s ON s.id = l.state_id WHERE s.asset_id = $1),
+			(SELECT string_agg(row(t.*)::text, ', ' ORDER BY t.tag) FROM asset_state_tag t JOIN asset_state s ON s.id = t.state_id WHERE s.asset_id = $1),
+			(SELECT string_agg(row(sl.slot_name, sl.offset_x, sl.offset_y)::text, ', ') FROM asset_slot sl WHERE sl.asset_id = $1))`, houseArt).Scan(&out); err != nil {
+			t.Fatalf("read the House South (Small) catalog rows: %v", err)
+		}
+		return out
+	}
 	exec(`DELETE FROM asset WHERE id = $1`, oldArt)
+	rows := catalog()
 	refused(down, "down with the Red House (Small) asset gone", "the Red House (Small) asset is gone")
-	if n := count(`SELECT count(*) FROM asset_state WHERE asset_id = $1`, houseArt); n != 2 {
-		t.Errorf("the refused down changed the House South (Small) states (%d)", n)
+	if got := catalog(); got != rows {
+		t.Errorf("the refused down changed the House South (Small) catalog rows:\n got %s\nwant %s", got, rows)
 	}
 	exec(`INSERT INTO asset (id, name, category) VALUES ($1, 'Red House (Small)', 'structure')`, oldArt)
 
