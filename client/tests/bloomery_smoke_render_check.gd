@@ -5,7 +5,7 @@ extends SceneTree
 ##   godot_console --path client --resolution 1280x720 --script res://tests/bloomery_smoke_render_check.gd -- out.png [chimney|bursts]
 ## Three Bloomeries on grass at the game's 0.4 zoom, day art, the stack smoking and the haze held at
 ## its breeze: calm (pooled at the furnace mouth), halfway, and breezy (over
-## the shed). The smoke runs 80 s first so it is in its steady state. With
+## the shed), a stand-in for the ironmaster at the furnace mouth. The smoke runs 80 s first so it is in its steady state. With
 ## "chimney", the stack smokes as a chimney does, to compare. With "bursts",
 ## the three are at a half breeze and show the stack's burst: midway through
 ## it, a minute after it, and three minutes after (the trickle).
@@ -61,6 +61,7 @@ func _initialize() -> void:
         haze.set_breeze(0.5 if bursts else [0.0, 0.5, 1.0][i])
         host.add_child(haze)
         smokes.append(haze)
+        host.add_child(_worker())       # in front of the haze, as in the village
         var label := Label.new()
         label.text = (["mid-burst", "a minute after", "three minutes after"] if bursts else ["calm", "the breeze turning", "breezy"])[i]
         label.position = at + Vector2(-100, 70)
@@ -86,6 +87,23 @@ func _initialize() -> void:
 
 
 const BURST_AT := 120.0
+## The ironmaster's tile, the door (-1, 1), from the anchor: he works there, at
+## the furnace mouth, under the haze.
+const DOOR_TILE := Vector2(-32, 32)
+
+
+## A stand-in for the ironmaster on the door tile, his feet on its centre: a
+## dark coat, a face, a hat, about a villager's size.
+func _worker() -> Node2D:
+    var w := Node2D.new()
+    w.position = DOOR_TILE
+    for part in [[Vector2(-11, -46), Vector2(22, 46), Color("3b2f26")], [Vector2(-7, -60), Vector2(14, 14), Color("d9a77f")], [Vector2(-11, -66), Vector2(22, 7), Color("222222")]]:
+        var r := ColorRect.new()
+        r.position = part[0]
+        r.size = part[1]
+        r.color = part[2]
+        w.add_child(r)
+    return w
 
 
 func _process(_delta: float) -> bool:

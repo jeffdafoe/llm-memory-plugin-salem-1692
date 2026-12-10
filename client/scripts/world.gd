@@ -3463,10 +3463,13 @@ func sync_furnace_smoke(container) -> void:
             smoke = ChimneySmoke.new()
             smoke.name = part
             smoke.clock = engine_now_unix       # the village's wind is read on it
-            smoke.z_index = 1       # over whoever walks behind the shed
             if part == FURNACE_HAZE:
+                # The haze stays in the shed's own layer, so the y-sort draws
+                # it with the shed: over whoever is behind it, under whoever
+                # stands before it, the ironmaster at the furnace mouth too.
                 smoke.haze()
             else:
+                smoke.z_index = 1       # over whoever walks behind the shed
                 smoke.stack()
             container.add_child(smoke)
         smoke.light(lit)

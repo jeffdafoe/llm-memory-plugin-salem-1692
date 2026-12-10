@@ -55,9 +55,10 @@ const BURST_RAMP := 8.0
 const TRICKLE_EVERY := 1.5
 const TRICKLE_LARGEST := 60
 const TRICKLE_SOOT := Color(0.13, 0.11, 0.08, 0.3)
-## The haze: a heavy dirty smoke that rolls out from under the shed, barely
-## rises, spreads out over the ground every way (HAZE_SPLAY) and hangs long,
-## each puff its own size and shade (HAZE_VARY). It changes with its own slow
+## The haze: a dirty smoke that rolls out from under the shed, thin enough to
+## see the ironmaster and the shed through it, barely rises, spreads out over
+## the ground every way (HAZE_SPLAY) and hangs long, each puff its own size and
+## shade (HAZE_VARY). It changes with its own slow
 ## breeze: in a calm it pools at the furnace mouth, under the
 ## eaves; as the breeze rises it spreads over the whole shed, fainter, and
 ## drifts further. The breeze is the village's (village_breeze), so the haze
@@ -71,8 +72,8 @@ const HAZE_VARY := 0.3
 ## Calm, then breezy: where the puffs start (from the anchor), how far from
 ## there, their colour new, how fast they rise, how big they grow, and how
 ## much of the wind takes them.
-const HAZE_CALM := {"at": BLOOMERY_MOUTH, "spread": Vector2(64, 16), "soot": Color(0.3, 0.27, 0.22, 0.3), "rise": 2.5, "largest": 70, "drift": 0.3}
-const HAZE_BREEZY := {"at": Vector2(-6, -30), "spread": Vector2(90, 36), "soot": Color(0.34, 0.31, 0.26, 0.26), "rise": 4.0, "largest": 80, "drift": 1.0}
+const HAZE_CALM := {"at": BLOOMERY_MOUTH, "spread": Vector2(64, 16), "soot": Color(0.3, 0.27, 0.22, 0.15), "rise": 2.5, "largest": 70, "drift": 0.3}
+const HAZE_BREEZY := {"at": Vector2(-6, -30), "spread": Vector2(90, 36), "soot": Color(0.34, 0.31, 0.26, 0.13), "rise": 4.0, "largest": 80, "drift": 1.0}
 const HAZE_THIN := Color(0.55, 0.52, 0.44, 0.0)
 ## Wood smoke off a hearth: paler and thinner than the forge's coal smoke.
 const WOOD_SMOKE := Color(0.52, 0.5, 0.48, 0.6)
