@@ -211,6 +211,42 @@ func TestPlaceRoomSquaresOnLoadAfterMirroredRoom(t *testing.T) {
 	}
 }
 
+// LLM-1276: the Thorne Residence moved from the Blue House (Small) to House
+// South (Small), so its room changed from home_blue_small to home_red_small.
+// Squares saved in the blue room are read on the red plan at boot: one still
+// floor on both ([3,4]) is kept; one that is floor in blue but wall in red
+// ([0,6]) is replaced by a floor square; a sleeper saved in the blue north
+// bed ([5,4], wall in red) is put in a red bed.
+func TestPlaceRoomSquaresOnLoadAfterBlueToRedRoom(t *testing.T) {
+	kept, walled, oldBed := roomlayout.Square{X: 3, Y: 4}, roomlayout.Square{X: 0, Y: 6}, roomlayout.Square{X: 5, Y: 4}
+	if blue := roomlayout.Resolve(string(homeID), "Blue House (Small)"); blue == nil || blue.Art != "home_blue_small" ||
+		!blue.Walkable(kept) || !blue.Walkable(walled) || !blue.IsBed(oldBed) {
+		t.Fatalf("blue plan %v: want floor at %v and %v and a bed at %v", blue, kept, walled, oldBed)
+	}
+	stays := &Actor{ID: "grace", Kind: KindNPCStateful, InsideStructureID: homeID, InsideRoomID: homeCommonRoom, RoomSquare: &kept}
+	moves := &Actor{ID: "visitor", Kind: KindNPCStateful, InsideStructureID: homeID, InsideRoomID: homeCommonRoom, RoomSquare: &walled}
+	sleeper := &Actor{ID: "josiah", Kind: KindNPCStateful, InsideStructureID: homeID, InsideRoomID: homeCommonRoom,
+		State: StateSleeping, RoomSquare: &oldBed}
+	w, _ := homeWorld(stays, moves, sleeper)
+	w.Assets = map[AssetID]*Asset{"house-south-small": {ID: "house-south-small", Name: "House South (Small)"}}
+	w.VillageObjects[VillageObjectID(homeID)].AssetID = "house-south-small"
+	w.actorsByStructure[homeID] = map[ActorID]struct{}{"grace": {}, "visitor": {}, "josiah": {}}
+	plan := roomPlan(w, homeID)
+	if plan == nil || plan.Art != "home_red_small" || !plan.Walkable(kept) || plan.IsBed(kept) || plan.Walkable(walled) || plan.Walkable(oldBed) {
+		t.Fatalf("plan %v: want home_red_small with floor at %v and wall at %v and %v", plan, kept, walled, oldBed)
+	}
+	w.placeRoomSquaresOnLoad()
+	if stays.RoomSquare == nil || *stays.RoomSquare != kept {
+		t.Errorf("after a restart the resident saved on %v is at %v, want the same square", kept, stays.RoomSquare)
+	}
+	if moves.RoomSquare == nil || *moves.RoomSquare == walled || !plan.Walkable(*moves.RoomSquare) || plan.IsBed(*moves.RoomSquare) {
+		t.Errorf("after a restart the one saved on %v (wall now) is at %v, want a floor square", walled, moves.RoomSquare)
+	}
+	if sleeper.RoomSquare == nil || !plan.IsBed(*sleeper.RoomSquare) {
+		t.Errorf("after a restart the sleeper saved in the blue bed %v is at %v, want a red bed", oldBed, sleeper.RoomSquare)
+	}
+}
+
 // The clients load each structure's plan: the Tavern its own, a home its house
 // type's carrying the home's id and name. A structure with neither is left out.
 func TestRoomPlansListsHomes(t *testing.T) {
