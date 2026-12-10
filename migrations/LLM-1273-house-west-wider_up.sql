@@ -1,8 +1,9 @@
 -- LLM-1273: House West (Small) is widened. Beside a villager the LLM-1259
 -- house read as a shed ("way too small to fit 2 or 3 people", Jeff,
 -- 2026-12-10). tools/structure-art/house.py repaints it with the west gable end
--- 44 deep instead of 30 and the roof raised to keep its pitch (the ridge 32
--- over the eaves instead of 24); the south wall is unchanged. The plan is now
+-- 44 deep instead of 30 and the roof raised to stay steep (the ridge 32 over
+-- the eaves instead of 24: a rise of 32 over 22, a little shallower than 24
+-- over 15); the south wall is unchanged. The plan is now
 -- about 18 by 16 feet, a one-room hall for a family. Jeff chose this over a
 -- longer south wall: seen from above at this angle the extra depth reads as
 -- height, so the house looks bigger.
@@ -83,7 +84,7 @@ BEGIN
     END IF;
     IF (SELECT count(*) FROM asset_state_light l JOIN asset_state s ON s.id = l.state_id WHERE s.asset_id = house_art) <> 1
        OR NOT EXISTS (SELECT 1 FROM asset_state_light WHERE state_id = lit
-                       AND (offset_x, offset_y, pair_offset_x) = (12, -17, 17)) THEN
+                       AND (offset_x, offset_y, pair_offset_x, color, radius) = (12, -17, 17, '#FFB872', 100)) THEN
         RAISE EXCEPTION 'LLM-1273: House West (Small) does not have exactly its light pair on the lit state as authored';
     END IF;
     IF (SELECT count(*) FROM asset_slot WHERE asset_id = house_art) <> 1

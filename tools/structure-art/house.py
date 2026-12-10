@@ -74,7 +74,7 @@ UW, VD = 48.0, 44.0         # the south wall and the gable ends: about 18 by 16 
                             # family (LLM-1273; it was 30 deep and read as a shed beside a villager)
 E = 34.0                    # the eaves: one storey and a loft under the roof
 RV = VD / 2                 # the ridge over the middle: a plain gable
-PEAK = 32.0                 # the ridge over the eaves: steep, the pitch it had at 30 deep
+PEAK = 32.0                 # the ridge over the eaves: steep (32 over 22, a little shallower than 24 over 15 at 30 deep)
 OV = 2.4                    # eave and verge overhang
 SILL = 2.8                  # the fieldstone sill wall's height
 

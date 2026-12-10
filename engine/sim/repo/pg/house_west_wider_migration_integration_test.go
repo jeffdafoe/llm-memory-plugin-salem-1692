@@ -63,7 +63,8 @@ func TestHouseWestWiderMigration_Integration(t *testing.T) {
 	}
 	// rows renders every row LLM-1273 touches, and the ones it must leave:
 	// the anchor in frame px (rounded, so 146/240 reads 146), the footprint,
-	// door tile and render scale, each state's frame, the light, the slot.
+	// door tile and render scale, each state's frame and animation, the light,
+	// the slot.
 	rows := func() string {
 		return one(`SELECT concat_ws(' | ',
 			(SELECT concat_ws(' ', round(anchor_x * (SELECT src_w FROM asset_state WHERE asset_id = a.id AND state = 'default')),
@@ -71,11 +72,11 @@ func TestHouseWestWiderMigration_Integration(t *testing.T) {
 			                       footprint_left, footprint_right, footprint_top, footprint_bottom,
 			                       door_offset_x, door_offset_y, render_scale)
 			   FROM asset a WHERE a.id = '` + house + `'),
-			(SELECT string_agg(concat_ws(' ', state, src_x, src_y, src_w, src_h), ', ' ORDER BY state)
+			(SELECT string_agg(concat_ws(' ', state, src_x, src_y, src_w, src_h, frame_count, frame_rate), ', ' ORDER BY state)
 			   FROM asset_state WHERE asset_id = '` + house + `'),
 			(SELECT concat_ws(' ', l.offset_x, l.offset_y, l.pair_offset_x, l.color, l.radius)
 			   FROM asset_state_light l JOIN asset_state s ON s.id = l.state_id WHERE s.asset_id = '` + house + `'),
-			(SELECT string_agg(concat_ws(' ', slot_name, offset_x, offset_y), ', ')
+			(SELECT string_agg(concat_ws(' ', slot_name, offset_x, offset_y), ', ' ORDER BY slot_name)
 			   FROM asset_slot WHERE asset_id = '` + house + `'))`)
 	}
 	// written is the touched rows' xmin: a row an UPDATE touched, even to the
@@ -88,8 +89,8 @@ func TestHouseWestWiderMigration_Integration(t *testing.T) {
 			(SELECT string_agg(xmin::text, ' ') FROM asset_slot WHERE asset_id = '` + house + `'))`)
 	}
 	const (
-		wider  = "144 181 2 2 4 1 -2 0 1 | default 0 0 256 256, lit 256 0 256 256 | 12 -17 17 #FFB872 100 | debris 16 33"
-		narrow = "146 168 2 2 4 1 -2 0 1 | default 0 0 240 232, lit 240 0 240 232 | 6 -24 17 #FFB872 100 | debris 10 26"
+		wider  = "144 181 2 2 4 1 -2 0 1 | default 0 0 256 256 1 0, lit 256 0 256 256 1 0 | 12 -17 17 #FFB872 100 | debris 16 33"
+		narrow = "146 168 2 2 4 1 -2 0 1 | default 0 0 240 232 1 0, lit 240 0 240 232 1 0 | 6 -24 17 #FFB872 100 | debris 10 26"
 	)
 
 	if got := rows(); got != wider {
@@ -130,6 +131,10 @@ func TestHouseWestWiderMigration_Integration(t *testing.T) {
 			`UPDATE asset_slot SET offset_y = 20 WHERE asset_id = '` + house + `'`,
 			`UPDATE asset_slot SET offset_y = 26 WHERE asset_id = '` + house + `'`,
 			"debris slot at (16, 33)"},
+		{"the light's colour",
+			`UPDATE asset_state_light l SET color = '#FFFFFF' FROM asset_state s WHERE s.id = l.state_id AND s.asset_id = '` + house + `'`,
+			`UPDATE asset_state_light l SET color = '#FFB872' FROM asset_state s WHERE s.id = l.state_id AND s.asset_id = '` + house + `'`,
+			"light pair on the lit state"},
 		{"the footprint",
 			`UPDATE asset SET footprint_top = 5 WHERE id = '` + house + `'`,
 			`UPDATE asset SET footprint_top = 4 WHERE id = '` + house + `'`,
@@ -148,18 +153,41 @@ func TestHouseWestWiderMigration_Integration(t *testing.T) {
 		t.Fatalf("restored to the narrow rows:\n got %q\nwant %q", got, narrow)
 	}
 
-	// From the wider rows, the down refuses an edited light, and rolls back
-	// the anchor and frames it had already put back.
+	// From the wider rows, the down refuses each value edited since, and rolls
+	// back the anchor, frames, light and slot it had already put back.
 	run("up", up)
-	run("edit the wider light", `UPDATE asset_state_light l SET offset_y = -30 FROM asset_state s
-		WHERE s.id = l.state_id AND s.asset_id = '`+house+`'`)
-	edited := rows()
-	refuse("down over an edited wider light", down, "light pair is not as LLM-1259 set it")
-	if got := rows(); got != edited {
-		t.Errorf("the down refused but changed rows:\n got %q\nwant %q", got, edited)
+	downEdits := []struct{ name, edit, restore, want string }{
+		{"wider light",
+			`UPDATE asset_state_light l SET offset_y = -30 FROM asset_state s WHERE s.id = l.state_id AND s.asset_id = '` + house + `'`,
+			`UPDATE asset_state_light l SET offset_y = -17 FROM asset_state s WHERE s.id = l.state_id AND s.asset_id = '` + house + `'`,
+			"light pair is not as LLM-1259 set it"},
+		// A lit frame made a two-frame animation would run off the restored
+		// 480 px sheet.
+		{"lit frame count",
+			`UPDATE asset_state SET frame_count = 2 WHERE asset_id = '` + house + `' AND state = 'lit'`,
+			`UPDATE asset_state SET frame_count = 1 WHERE asset_id = '` + house + `' AND state = 'lit'`,
+			"states are not the two 240x232 frames"},
+		{"render scale",
+			`UPDATE asset SET render_scale = 2 WHERE id = '` + house + `'`,
+			`UPDATE asset SET render_scale = 1 WHERE id = '` + house + `'`,
+			"asset row is not as LLM-1259 set it"},
+		{"extra slot",
+			`INSERT INTO asset_slot (slot_name, offset_x, offset_y, asset_id) VALUES ('yard', 0, 40, '` + house + `')`,
+			`DELETE FROM asset_slot WHERE asset_id = '` + house + `' AND slot_name = 'yard'`,
+			"debris slot is not as LLM-1259 set it"},
 	}
-	run("restore the wider light", `UPDATE asset_state_light l SET offset_y = -17 FROM asset_state s
-		WHERE s.id = l.state_id AND s.asset_id = '`+house+`'`)
+	for _, e := range downEdits {
+		run("edit the "+e.name, e.edit)
+		edited := rows()
+		refuse("down over an edited "+e.name, down, e.want)
+		if got := rows(); got != edited {
+			t.Errorf("the down refused over the %s but changed rows:\n got %q\nwant %q", e.name, got, edited)
+		}
+		run("restore the "+e.name, e.restore)
+	}
+	if got := rows(); got != wider {
+		t.Fatalf("restored to the wider rows:\n got %q\nwant %q", got, wider)
+	}
 
 	// A house with no lit state: both refuse.
 	run("rename the lit state", `UPDATE asset_state SET state = 'glow' WHERE asset_id = '`+house+`' AND state = 'lit'`)
