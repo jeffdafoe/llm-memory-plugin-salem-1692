@@ -33,11 +33,12 @@ const ChimneySmoke = preload("res://scripts/chimney_smoke.gd")
 ## preload at compile time would not find.
 var Doors: GDScript
 
-## As migration LLM-1259-house-west-small sets them (the Colby Residence).
+## As migrations LLM-1259-house-west-small and LLM-1273-house-west-wider set
+## them (the Colby Residence).
 const HOUSE := "247ac978-d75a-44c9-8287-4aa6c0840d8d"
 const SHEET := "res://assets/structures/house_west_small.png"
-const FRAME := Vector2i(240, 232)
-const ANCHOR := Vector2(146.0 / 240.0, 168.0 / 232.0)
+const FRAME := Vector2i(256, 256)
+const ANCHOR := Vector2(144.0 / 256.0, 181.0 / 256.0)
 const DOOR := Vector2i(-2, 0)
 const AT := Vector2(1616, -1552)
 const DOOR_TILE_CENTRE := Vector2(1552, -1552)

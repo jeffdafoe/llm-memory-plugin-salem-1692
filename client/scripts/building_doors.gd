@@ -59,12 +59,12 @@ const MILL_DOOR_STEPS := 3
 const MILL_WHEEL_AT := Vector2(-134, -65)
 const MILL_WHEEL_FRAME := Vector2(102, 126)
 const MILL_WHEEL_STEPS := 16
-## House West (Small) (migration LLM-1259-house-west-small), the small homes
+## House West (Small) (migrations LLM-1259-house-west-small, LLM-1273-house-west-wider), the small homes
 ## whose door is in the west gable end, and its door sheet (tools/structure-art/house.py
 ## build_door_sheet), the same way; house.py --check reads these four lines.
 const HOUSE_WEST_SMALL := "247ac978-d75a-44c9-8287-4aa6c0840d8d"
-const HOUSE_WEST_SMALL_DOOR_AT := Vector2(-56, -60)
-const HOUSE_WEST_SMALL_DOOR_FRAME := Vector2(16, 74)
+const HOUSE_WEST_SMALL_DOOR_AT := Vector2(-56, -59)
+const HOUSE_WEST_SMALL_DOOR_FRAME := Vector2(16, 72)
 const HOUSE_WEST_SMALL_DOOR_STEPS := 3
 const DOORS := {
     TAVERN: {"art": preload("res://assets/structures/tavern-door.png"), "at": TAVERN_DOOR_AT,
