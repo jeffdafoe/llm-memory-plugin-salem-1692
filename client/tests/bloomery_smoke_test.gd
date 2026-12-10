@@ -6,7 +6,9 @@ extends SceneTree
 ##     (tools/structure-art/bloomery.py flue_offset);
 ##   - the Bloomery smokes (stack and haze) while anyone is inside it and stops
 ##     when the last one leaves; a villager inside another building does not
-##     light it; a Bloomery placed with someone already inside smokes;
+##     light it; a Bloomery placed with someone already inside smokes; the
+##     haze is in the shed's layer, so whoever stands before the shed is
+##     drawn over it, and the stack's smoke is over everyone;
 ##   - the stack billows in bursts at uneven gaps, the same for everyone at a
 ##     given time, and trickles between; a chimney does not;
 ##   - the village's breeze stays between calm and breezy, is the same for the
@@ -333,6 +335,14 @@ func _test_smoke_follows_the_workers() -> void:
     world._render_npc(_row("malcolm", "bloomery"))
     _check("Malcolm loaded inside: placed", world.placed_npcs.has("malcolm"), true)
     _check("Malcolm loaded inside: smokes", _smoking(bloomery), [true, true])
+    # The haze is in the shed's layer, a villager's z: the y-sort draws it with
+    # the shed, so the ironmaster before the shed at the mouth stands over it.
+    # The stack's smoke is above everyone.
+    var haze_node: Node2D = bloomery.get_node("FurnaceHaze")
+    _check("the haze is in the shed's layer",
+        [haze_node.z_index, haze_node.z_as_relative, bloomery.z_index],
+        [0, true, world.placed_npcs["malcolm"].z_index])
+    _check("the stack's smoke is over everyone", bloomery.get_node("FurnaceStack").z_index, 1)
     world._render_npc(_row("lewis", ""))
     _check("a villager loaded out of doors changes nothing", _smoking(bloomery), [true, true])
     _free(world)
