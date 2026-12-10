@@ -49,6 +49,7 @@ const StallLamp = preload("res://scripts/stall_lamp.gd")
 const ForgeFire = preload("res://scripts/forge_fire.gd")
 const OuthouseDoor = preload("res://scripts/outhouse_door.gd")
 const ChimneySmoke = preload("res://scripts/chimney_smoke.gd")
+const FurnaceWork = preload("res://scripts/furnace_work.gd")
 const RoamingFish = preload("res://scripts/roaming_fish.gd")
 const DoorPanelScript = preload("res://scripts/door_panel.gd")
 
@@ -1411,14 +1412,16 @@ func play_npc_animation(container: Node2D, facing: String, kind: String) -> void
 ## Work animations (LLM-691, LLM-719). Only layered villagers carry them;
 ## an animal keeps standing. A hand mending a well, a
 ## stall or a fence, or clearing a road, swings a hatchet (chop). A harvest
-## picks its motion by the crop (HARVEST_ANIMATIONS, else pick); a bush or a
+## picks its motion by the crop (HARVEST_ANIMATIONS, else pick: bog ore is dug
+## with the hatchet's swing, as a mattock, LLM-1261); a bush or a
 ## tree is reached into, and so is a bush eaten at — any other source eaten at
 ## picks; drinking at a well hauls its bucket up (crank) or dips into it beside
 ## the well (kneel), and anywhere else drinks; a villager on a break, or anyone
 ## stopped at an outdoor rest spot, sits (LLM-765).
 const WORK_ANIMATIONS := ["chop", "scythe", "pull", "pick", "reach", "drink", "kneel", "crank", "sit", "milk"]
 const HARVEST_ANIMATIONS := {"wheat": "scythe", "carrots": "pull",
-    "blueberries": "reach", "raspberries": "reach", "sage": "reach", "apples": "reach"}
+    "blueberries": "reach", "raspberries": "reach", "sage": "reach", "apples": "reach",
+    "bog_ore": "chop"}
 ## The need a rest spot (the Picnic Area, a Shade Tree) eases.
 const REST_NEED := "tiredness"
 
@@ -3443,7 +3446,8 @@ const HEARTH_SMOKE := "HearthSmoke"
 
 ## The Bloomery (LLM-1261) smokes while anyone is inside it working the
 ## furnace: coal smoke from the stack and a low haze about the furnace mouth
-## (ChimneySmoke.haze). Kept current from both sides: the building's placement
+## (ChimneySmoke.haze), and whoever is inside works the furnace in bouts
+## (_sync_furnace_work). Kept current from both sides: the building's placement
 ## and every villager's coming in or going out (apply_npc_inside_change, and the
 ## villager list on load). A null container or any other building is a no-op.
 func sync_furnace_smoke(container) -> void:
@@ -3452,9 +3456,10 @@ func sync_furnace_smoke(container) -> void:
     var id := str(container.get_meta("object_id", ""))
     var lit := false
     for npc in placed_npcs.values():
-        if is_instance_valid(npc) and str(npc.get_meta("inside_structure_id", "")) == id:
-            lit = true
-            break
+        if is_instance_valid(npc):
+            var here := str(npc.get_meta("inside_structure_id", "")) == id
+            lit = lit or here
+            _sync_furnace_work(npc, container, here)
     for part in [FURNACE_STACK, FURNACE_HAZE]:
         var smoke: Node2D = container.get_node_or_null(part)
         if smoke == null:
@@ -3474,6 +3479,23 @@ func sync_furnace_smoke(container) -> void:
             container.add_child(smoke)
         smoke.light(lit)
 
+## A villager inside the Bloomery works its furnace in bouts (furnace_work.gd);
+## out of it, they stop. Their FurnaceWork node is only ever for this Bloomery,
+## so a scan of another building leaves it be.
+func _sync_furnace_work(npc: Node2D, bloomery: Node2D, here: bool) -> void:
+    var work = npc.get_node_or_null(FURNACE_WORK)
+    if here:
+        if work == null:
+            work = FurnaceWork.new()
+            work.name = FURNACE_WORK
+            work.world = self
+            npc.add_child(work)
+        work.bloomery = bloomery        # the Bloomery placed anew: its new node
+    elif work != null and work.bloomery == bloomery:
+        npc.remove_child(work)
+        work.queue_free()
+
+const FURNACE_WORK := "FurnaceWork"
 const FURNACE_STACK := "FurnaceStack"
 const FURNACE_HAZE := "FurnaceHaze"
 const BACK_LAYER_FOLLOW := "BackLayerFollow"

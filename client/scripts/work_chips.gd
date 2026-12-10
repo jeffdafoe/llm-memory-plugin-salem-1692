@@ -11,6 +11,8 @@ const BARK := [Color8(92, 64, 40), Color8(124, 88, 53)]
 const LEAF := [Color8(86, 128, 52)]
 const STONE := [Color8(140, 140, 150), Color8(108, 108, 120)]
 const WOOD := [Color8(168, 124, 78), Color8(130, 92, 56), Color8(196, 160, 110)]
+## Peat and rusty ore dug out of the Bog Ore Pit (LLM-1261).
+const ORE := [Color8(62, 46, 34), Color8(116, 62, 32), Color8(150, 90, 46)]
 ## Dry earth and grass kicked up as a tent stands (LLM-798).
 const DUST := [Color8(176, 156, 112), Color8(150, 132, 96), Color8(118, 138, 74)]
 
@@ -19,7 +21,8 @@ var _age := 0.0
 
 
 ## The chip colours for the thing being mended, read off its name: bark and
-## leaf for a fallen tree, stone and wood for a well, wood for the rest.
+## leaf for a fallen tree, stone and wood for a well, peat and ore for a pit,
+## wood for the rest.
 static func palette(name: String) -> Array:
     var n := name.to_lower()
     for word in ["tree", "maple", "oak", "elm", "pine", "log", "branch", "bough"]:
@@ -27,6 +30,8 @@ static func palette(name: String) -> Array:
             return BARK + BARK + LEAF
     if n.contains("well"):
         return STONE + STONE + WOOD
+    if (" " + n).contains(" pit"):       # a pit, not a hospital
+        return ORE
     return WOOD
 
 
