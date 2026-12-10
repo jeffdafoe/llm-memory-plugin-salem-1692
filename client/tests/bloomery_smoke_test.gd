@@ -11,6 +11,11 @@ extends SceneTree
 ##     drawn over it, and the stack's smoke is over everyone;
 ##   - the stack billows in bursts at uneven gaps, the same for everyone at a
 ##     given time, and trickles between; a chimney does not;
+##   - the haze swells and thins with the bursts;
+##   - a villager inside the Bloomery works its furnace in bouts (hammer,
+##     tongs, rests), stands back out of a burst and comes back after,
+##     and stops when something else takes him over or he leaves;
+##   - bog ore is dug with the hatchet's swing, throwing peat and ore;
 ##   - the village's breeze stays between calm and breezy, is the same for the
 ##     same place and time, rolls west to east at BREEZE_SPEED, and has both
 ##     calms and blows across a day.
@@ -23,11 +28,16 @@ const TESTS := [
     "_test_flue_is_the_stack",
     "_test_pall_levels_and_spreads",
     "_test_furnace_bursts",
+    "_test_haze_follows_the_bursts",
+    "_test_furnace_work",
+    "_test_pit_is_dug",
     "_test_smoke_follows_the_workers",
     "_test_village_breeze",
 ]
 
 const ChimneySmoke = preload("res://scripts/chimney_smoke.gd")
+const FurnaceWork = preload("res://scripts/furnace_work.gd")
+const WorkChips = preload("res://scripts/work_chips.gd")
 
 ## As migration LLM-1261-bloomery-art sets them.
 const BLOOMERY := "235f7d16-af53-474f-a8ce-d5fd868caf2d"
@@ -214,6 +224,120 @@ func _test_pall_levels_and_spreads() -> void:
 const LIFE_CHECK := 6.0
 
 
+## The haze is thick in a burst and thin between: fewer puffs, and fainter.
+func _test_haze_follows_the_bursts() -> void:
+    var counts := []
+    var alpha := []
+    for k in [0.0, 1.0]:
+        var haze = ChimneySmoke.new()
+        haze.haze()
+        haze.set_breeze(0.0)
+        haze.set_burst(k)
+        seed(1692)
+        for i in int(ChimneySmoke.HAZE_LIFE * 30.0):
+            haze._process(1.0 / 30.0)
+        counts.append(haze._puffs.size())
+        alpha.append(haze._puffs[0]["soot"].a)
+        haze.free()
+    _check("fewer haze puffs between bursts (%d vs %d)" % counts, counts[0] * 3 < counts[1], true)
+    _check("and fainter (%.3f vs %.3f)" % alpha, is_equal_approx(alpha[0], alpha[1] * ChimneySmoke.HAZE_TRICKLE_FADE), true)
+    _check("in a burst, the haze as before (%.3f)" % alpha[1], is_equal_approx(alpha[1], ChimneySmoke.HAZE_CALM["soot"].a), true)
+    _done()
+
+
+## A villager with every pose the furnace work plays, to read off the sprite.
+func _worker(world, id: String) -> Node2D:
+    var v := _villager(world, id)
+    var frames: SpriteFrames = v.get_node("CharacterSprite").sprite_frames
+    var tex := ImageTexture.create_from_image(Image.create(4, 4, false, Image.FORMAT_RGBA8))
+    for d in ["south", "north", "east", "west"]:
+        for kind in ["idle", "walk", "smith", "tongs", "haul"]:     # haul: never played
+            frames.add_animation(d + "_" + kind)
+            frames.add_frame(d + "_" + kind, tex)
+    return v
+
+
+func _anim(v: Node2D) -> String:
+    return str(v.get_node("CharacterSprite").animation)
+
+
+func _test_furnace_work() -> void:
+    _check("the tasks by weight: hammer", FurnaceWork.pick_task(0.0)["pose"], "smith")
+    _check("the tongs", FurnaceWork.pick_task(0.95)["pose"], "tongs")
+    _register(root.get_node("Catalog"))
+    var world = _world()
+    var bloomery := _place(world)
+    var m := _worker(world, "malcolm")
+    var lewis := _worker(world, "lewis")
+    _go(world, "lewis", "workshop")
+    _check("in another building: no furnace work", lewis.get_node_or_null("FurnaceWork"), null)
+    _go(world, "malcolm", "bloomery")
+    var work = m.get_node_or_null("FurnaceWork")
+    _check("Malcolm goes in: he works the furnace", work != null and work.bloomery == bloomery, true)
+    var stack = bloomery.get_node("FurnaceStack")
+    var sprite: AnimatedSprite2D = m.get_node("CharacterSprite")
+    var home := sprite.position
+
+    # Two minutes with no burst: bouts of each task and rests, on his tile.
+    stack.set_burst(0.0)
+    seed(7)
+    var seen := {}
+    var walked := false
+    var moved := false
+    var bout_starts := 0
+    var was := ""
+    for i in 1200:
+        work._process(0.1)
+        var a := _anim(m)
+        if a != was and not a.ends_with("_idle"):
+            bout_starts += 1
+        was = a
+        seen[a.get_slice("_", 1)] = true
+        walked = walked or a.ends_with("_walk")
+        moved = moved or sprite.position != home
+    _check("hammers, works the tongs, and rests, and never the bellows (%s)" % str(seen.keys()),
+        seen.has("smith") and seen.has("tongs") and seen.has("idle") and not seen.has("haul"), true)
+    _check("in bouts (%d in two minutes)" % bout_starts, bout_starts >= 5 and bout_starts <= 20, true)
+    _check("never walks off his tile while there is no burst", walked or moved, false)
+
+    # A burst: he stands back upwind, facing the furnace, while it lasts.
+    stack.set_burst(1.0)
+    work._process(0.1)
+    _check("a burst: he stands back", [work.state, sprite.position, _anim(m)],
+        ["back", home + FurnaceWork.STAND_BACK, "north_idle"])
+    for i in 100:
+        work._process(0.1)
+    _check("and stays back while it lasts", [work.state, sprite.position], ["back", home + FurnaceWork.STAND_BACK])
+    stack.set_burst(0.05)
+    work._process(0.1)
+    _check("it passes: he walks back to his tile", [work.state, sprite.position], ["rest", home])
+
+    # Something else takes him over while he stands back: put back on his tile.
+    stack.set_burst(1.0)
+    work._process(0.1)
+    m.set_meta("walking", true)
+    work._process(0.1)
+    _check("a walk takes him over: back on his tile", [work.state, sprite.position], ["rest", home])
+    m.remove_meta("walking")
+    work._process(0.1)
+    _check("then a burst still stands him back", work.state, "back")
+
+    # He leaves while standing back: no furnace work, his sprite on his tile.
+    _go(world, "malcolm", "")
+    _check("he walks out: the work stops", m.get_node_or_null("FurnaceWork"), null)
+    _check("and his sprite is back on his tile", sprite.position, home)
+    _free(world)
+    _done()
+
+
+func _test_pit_is_dug() -> void:
+    var world = load("res://scripts/world.gd")
+    _check("bog ore is dug with the hatchet's swing", world.HARVEST_ANIMATIONS.get("bog_ore", ""), "chop")
+    _check("the pit throws peat and ore", WorkChips.palette("Bog Ore Pit"), WorkChips.ORE)
+    _check("a hospital is no pit", WorkChips.palette("Hospital"), WorkChips.WOOD)
+    _done()
+
+
 ## The furnace's bursts across a day: between trickle and full, smooth, at
 ## uneven gaps, a sixth of the time or so; the stack's puffs are few, small
 ## and faint in a trickle and come thick in a burst; a chimney ignores it.
@@ -306,7 +430,7 @@ func _test_smoke_follows_the_workers() -> void:
             ChimneySmoke.STACK_WOBBLE, ChimneySmoke.STACK_VARY, ChimneySmoke.STACK_CEILING, ChimneySmoke.STACK_SPLAY])
     _check("the stack smokes in bursts", stack.bursts, true)
     var haze = bloomery.get_node("FurnaceHaze")
-    _check("the haze does not", haze.bursts, false)
+    _check("the haze follows them", haze.bursts, true)
     _check("the haze keeps its own",
         [haze.life, haze.every, haze.smallest, haze.thin, haze.splay, haze.vary, haze.ceiling],
         [ChimneySmoke.HAZE_LIFE, ChimneySmoke.HAZE_EVERY, ChimneySmoke.HAZE_SMALLEST, ChimneySmoke.HAZE_THIN,

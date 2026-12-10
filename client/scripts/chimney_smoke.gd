@@ -75,6 +75,11 @@ const HAZE_VARY := 0.3
 const HAZE_CALM := {"at": BLOOMERY_MOUTH, "spread": Vector2(64, 16), "soot": Color(0.3, 0.27, 0.22, 0.15), "rise": 2.5, "largest": 70, "drift": 0.3}
 const HAZE_BREEZY := {"at": Vector2(-6, -30), "spread": Vector2(90, 36), "soot": Color(0.34, 0.31, 0.26, 0.13), "rise": 4.0, "largest": 80, "drift": 1.0}
 const HAZE_THIN := Color(0.55, 0.52, 0.44, 0.0)
+## The haze swells and falls with the stack's bursts: in a burst, the haze
+## above; between, a puff that often (HAZE_TRICKLE_EVERY) and that much as
+## dark (HAZE_TRICKLE_FADE). It hangs HAZE_LIFE s, so it lags a burst a little.
+const HAZE_TRICKLE_EVERY := 0.4
+const HAZE_TRICKLE_FADE := 0.5
 ## Wood smoke off a hearth: paler and thinner than the forge's coal smoke.
 const WOOD_SMOKE := Color(0.52, 0.5, 0.48, 0.6)
 const WOOD_THIN := Color(0.78, 0.77, 0.75, 0.0)
@@ -139,9 +144,11 @@ var splay := 0.0
 ## Whether big puffs are drawn from a few shapes (radius_step): the Bloomery's
 ## huge puffs are; a chimney's draw every radius as before.
 var stepped := false
-## Whether the smoke comes in bursts (the Bloomery's stack), and the burst held
+## Whether the smoke comes in bursts (the Bloomery's stack and haze), and the burst held
 ## for the render check (set_burst; below 0: the clock's).
 var bursts := false
+## How often a puff leaves between bursts (s).
+var trickle_every := TRICKLE_EVERY
 var _held_burst := -1.0
 ## Whether this node is the Bloomery's haze (haze()), and the breeze held for
 ## the render check (set_breeze; below 0: the village's).
@@ -189,6 +196,8 @@ func haze() -> void:
     splay = HAZE_SPLAY
     vary = HAZE_VARY
     stepped = true
+    bursts = true
+    trickle_every = HAZE_TRICKLE_EVERY
 
 
 ## Hold this node's breeze at b (0 calm, 1 breezy): for the render check.
@@ -273,9 +282,9 @@ func _process(delta: float) -> void:
     _next -= delta
     if lit and _next <= 0.0:
         var burst := burst_here() if bursts else 1.0
-        _next = lerpf(TRICKLE_EVERY, every, burst) * randf_range(0.6, 1.5)
+        _next = lerpf(trickle_every, every, burst) * randf_range(0.6, 1.5)
         var puff := {"age": 0.0, "x": 0.0, "sway": randf() * TAU, "shape": randi() % 2}
-        if bursts:
+        if bursts and not _haze:
             puff["largest"] = lerpf(TRICKLE_LARGEST, largest, burst)
             puff["soot"] = TRICKLE_SOOT.lerp(soot, burst)
         if vary > 0.0:
@@ -290,7 +299,9 @@ func _process(delta: float) -> void:
             var k := smoothstep(0.0, 1.0, breeze_here())
             var reach: Vector2 = HAZE_CALM["spread"].lerp(HAZE_BREEZY["spread"], k)
             puff["start"] = HAZE_CALM["at"].lerp(HAZE_BREEZY["at"], k) + Vector2(randf_range(-reach.x, reach.x), randf_range(-reach.y, reach.y))
-            puff["soot"] = HAZE_CALM["soot"].lerp(HAZE_BREEZY["soot"], k)
+            var haze_soot: Color = HAZE_CALM["soot"].lerp(HAZE_BREEZY["soot"], k)
+            haze_soot.a *= lerpf(HAZE_TRICKLE_FADE, 1.0, burst)
+            puff["soot"] = haze_soot
             puff["rise"] = lerpf(HAZE_CALM["rise"], HAZE_BREEZY["rise"], k)
             puff["largest"] = lerpf(HAZE_CALM["largest"], HAZE_BREEZY["largest"], k)
             puff["drift"] = lerpf(HAZE_CALM["drift"], HAZE_BREEZY["drift"], k)
