@@ -13,7 +13,7 @@ door), and house_west_small-door.png, the door's open steps: three steps of its
 swing across, the day look then the lit one down, each the door box (the
 doorway and a pixel round it). The client (building_doors.gd) draws the step
 over the house while someone comes or goes; --check holds its constants, and
-the catalog rows (migration LLM-1259-house-west-small), to the art.
+the catalog rows (migration LLM-1273-house-west-wider), to the art.
 
 A one-room hall house of the 1690s, the commonest home in the village: one
 storey and a loft under a steep gable roof of cedar shingles, clapboard gone
@@ -60,25 +60,26 @@ import inn as I         # noqa: E402  (the Inn's generic pieces: they take a fac
 OUT_DIR = os.path.join(B.ROOT, "client", "assets", "structures")
 NAME = "house_west_small"
 DENSITY = 2
-FW, FH = 120, 116
+FW, FH = 128, 128
 
 # The house on the ground (pack px): its south-east corner N, the way along
 # the south wall to the west (A) and the way back to the north (BV). Turned
 # about 25 degrees, the other way from the Inn's: the west end comes toward
 # the viewer, so the south wall's west corner is the nearest and the west
 # gable end shows.
-N = (104.0, 86.0)
+N = (106.0, 96.0)
 A = (-1.0, 0.22)
 BV = (-0.46, -0.48)
-UW, VD = 48.0, 30.0         # the south wall and the gable ends
+UW, VD = 48.0, 44.0         # the south wall and the gable ends: about 18 by 16 feet, a hall for a
+                            # family (LLM-1273; it was 30 deep and read as a shed beside a villager)
 E = 34.0                    # the eaves: one storey and a loft under the roof
 RV = VD / 2                 # the ridge over the middle: a plain gable
-PEAK = 24.0                 # the ridge over the eaves: steep
+PEAK = 32.0                 # the ridge over the eaves: steep, the pitch it had at 30 deep
 OV = 2.4                    # eave and verge overhang
 SILL = 2.8                  # the fieldstone sill wall's height
 
-DOOR = (10.0, 20.0, 31.0)           # v, v, its head: the middle of the west end
-LOFT = (12.5, 17.5, E + 4.5, E + 11.0)   # v, v, h, h: the loft's little window over it
+DOOR = (17.0, 27.0, 31.0)           # v, v, its head: the middle of the west end
+LOFT = (19.5, 24.5, E + 4.5, E + 11.0)   # v, v, h, h: the loft's little window over it
 WINDOWS = ((7.0, 16.0, 14.5, 26.0, True), (25.0, 32.0, 15.5, 25.0, False))   # u, u, h, h, a cloth half drawn
 CHIMNEY = (37.0, 45.5)              # u, u: at the east end, away from the door
 WOOD_U = (35.0, 46.6)               # u, u: the woodpile against the south wall
@@ -419,7 +420,9 @@ def roof(d, rnd):
     # The verge's shadow on the gable end under it.
     d.polygon(sc([g(0.2, E - 0.2), g(RV, E + PEAK - 0.3), g(RV, E + PEAK - 2.2), g(0.2, E - 1.8)]), fill=B.ramp(I.CLAP, 0.22))
     d.polygon(sc([g(RV, E + PEAK - 0.3), g(VD - 0.2, E - 0.2), g(VD - 0.2, E - 1.8), g(RV, E + PEAK - 2.2)]), fill=B.ramp(I.CLAP, 0.22))
-    I.slope_shingles(d, at, 13, 22, rnd, gone=0.007, moss=2, newer=0.06)
+    # 18 courses up the slope keep the shingles the size they were on the
+    # shorter roof (13 courses at 30 deep); 22 across the unchanged south wall.
+    I.slope_shingles(d, at, 18, 22, rnd, gone=0.007, moss=2, newer=0.06)
     # Worn where the weather sits: a few shingles split and gone grey-dark,
     # a run of a course sagging.
     wrnd = random.Random(rnd.random())
@@ -660,9 +663,10 @@ def build_door_sheet(frames=None, seed=SEED):
 
 
 # The catalog's anchor, frame px: the middle of the house's ground plan,
-# gp(UW / 2, VD / 2) at density 2, to the whole pixel (migration LLM-1259).
-ANCHOR_PX = (146, 168)
-MIGRATION = os.path.join(B.ROOT, "migrations", "LLM-1259-house-west-small_up.sql")
+# gp(UW / 2, VD / 2) at density 2, to the whole pixel (migration
+# LLM-1273-house-west-wider, which re-pins what LLM-1259 first set).
+ANCHOR_PX = (144, 181)
+MIGRATION = os.path.join(B.ROOT, "migrations", "LLM-1273-house-west-wider_up.sql")
 DOOR_ART = os.path.join(B.ROOT, "client", "scripts", "building_doors.gd")
 ASSET_ID = "247ac978-d75a-44c9-8287-4aa6c0840d8d"
 
