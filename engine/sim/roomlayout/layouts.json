@@ -156,7 +156,7 @@
             ]
         },
         {
-            "assets": ["Red House (Small)"],
+            "assets": ["Red House (Small)", "House South (Small)"],
             "art": "home_red_small",
             "name": "Home",
             "grid": [
