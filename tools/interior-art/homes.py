@@ -83,7 +83,9 @@ def red_tiny_room(seed=969):
     C.light_pool(room, 28, wall + 1, 46, wall + 24, 80)
     C.wall_foot(room, 0, w, wall)
     # The hearth's firebox is where the fire anim plays (ROOMS anims).
-    C.hearth(room, 74, 110, 0, wall, firebox("home_red_tiny"), rnd)
+    # 6 px off the east wall, so the fire irons beside the apron read
+    # against the floor and not the wall.
+    C.hearth(room, 70, 106, 0, wall, firebox("home_red_tiny"), rnd)
     # What hangs on the walls: herbs drying from the girt, a shelf of
     # crockery, a peg rail with a hat and a cloak over the north bed, a broom.
     C.herb_bundles(room, 49, 62, 8, rnd, 3)
@@ -329,9 +331,9 @@ ROOMS = {
         ],
         "seats": ((44, 92), (88, 92)),
         "covers": {"bed_north": (0, 56, 32, 32), "bed_south": (0, 110, 32, 32)},
-        # The hearth at the east end (LLM-1274): its fire 72 px right of
+        # The hearth at the east end (LLM-1274): its fire 68 px right of
         # the west hearths' (FIRE).
-        "anims": [dict(FIRE, x=84)],
+        "anims": [dict(FIRE, x=80)],
     },
     "home_red_medium": {
         "sheets": ("home_red_medium_common", "home_red_medium_pieces"),

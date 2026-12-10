@@ -303,7 +303,7 @@ const ROOMS := {
             "bed_south": {"x": 0, "y": 110, "w": 32, "h": 32},
         },
         "anims": [
-            {"sheet": "res://assets/interiors/home_fire.png", "frames": 3, "fps": 8.0, "x": 84, "y": 36, "kind": "fire"},
+            {"sheet": "res://assets/interiors/home_fire.png", "frames": 3, "fps": 8.0, "x": 80, "y": 36, "kind": "fire"},
         ],
         "seats": [
             {"kind": "ladder", "x": 44, "y": 92},
