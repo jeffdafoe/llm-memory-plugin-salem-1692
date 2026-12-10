@@ -72,7 +72,7 @@ func TestHouseWestWiderMigration_Integration(t *testing.T) {
 			                       footprint_left, footprint_right, footprint_top, footprint_bottom,
 			                       door_offset_x, door_offset_y, render_scale)
 			   FROM asset a WHERE a.id = '` + house + `'),
-			(SELECT string_agg(concat_ws(' ', state, src_x, src_y, src_w, src_h, frame_count, frame_rate), ', ' ORDER BY state)
+			(SELECT string_agg(concat_ws(' ', state, sheet, src_x, src_y, src_w, src_h, frame_count, frame_rate), ', ' ORDER BY state)
 			   FROM asset_state WHERE asset_id = '` + house + `'),
 			(SELECT concat_ws(' ', l.offset_x, l.offset_y, l.pair_offset_x, l.color, l.radius)
 			   FROM asset_state_light l JOIN asset_state s ON s.id = l.state_id WHERE s.asset_id = '` + house + `'),
@@ -89,8 +89,8 @@ func TestHouseWestWiderMigration_Integration(t *testing.T) {
 			(SELECT string_agg(xmin::text, ' ') FROM asset_slot WHERE asset_id = '` + house + `'))`)
 	}
 	const (
-		wider  = "144 181 2 2 4 1 -2 0 1 | default 0 0 256 256 1 0, lit 256 0 256 256 1 0 | 12 -17 17 #FFB872 100 | debris 16 33"
-		narrow = "146 168 2 2 4 1 -2 0 1 | default 0 0 240 232 1 0, lit 240 0 240 232 1 0 | 6 -24 17 #FFB872 100 | debris 10 26"
+		wider  = "144 181 2 2 4 1 -2 0 1 | default res://assets/structures/house_west_small.png 0 0 256 256 1 0, lit res://assets/structures/house_west_small.png 256 0 256 256 1 0 | 12 -17 17 #FFB872 100 | debris 16 33"
+		narrow = "146 168 2 2 4 1 -2 0 1 | default res://assets/structures/house_west_small.png 0 0 240 232 1 0, lit res://assets/structures/house_west_small.png 240 0 240 232 1 0 | 6 -24 17 #FFB872 100 | debris 10 26"
 	)
 
 	if got := rows(); got != wider {
