@@ -285,7 +285,7 @@ func TestKeeperLeavesOnlyByTheKeepersWay(t *testing.T) {
 // LLM-782: the homes' plans are kept by house type. Each home of a type
 // resolves to it; a structure's own plan wins; All lists only structures' own.
 func TestHouseTypePlans(t *testing.T) {
-	for _, asset := range []string{"Red House (Medium)", "House West (Medium)", "Red House (Small)", "Red House (Tiny)", "House West (Small)", "House South (Small)", "Blue House (Tiny)", "House North (Small)", "Blue House (Small)"} {
+	for _, asset := range []string{"Red House (Medium)", "House West (Medium)", "Red House (Small)", "Red House (Tiny)", "House West (Small)", "House South (Small)", "Blue House (Tiny)", "House North (Small)"} {
 		l := Resolve("some-home", asset)
 		if l == nil || l.Art == "" || l.StructureID != "" {
 			t.Fatalf("%s: plan %v, want a house-type plan with its art", asset, l)

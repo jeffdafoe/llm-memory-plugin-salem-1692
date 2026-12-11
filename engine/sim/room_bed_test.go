@@ -249,17 +249,14 @@ func TestPlaceRoomSquaresOnLoadAfterMirroredMediumRoom(t *testing.T) {
 }
 
 // LLM-1276: the Thorne Residence moved from the Blue House (Small) to House
-// South (Small), so its room changed from home_blue_small to home_red_small.
-// Squares saved in the blue room are read on the red plan at boot: one still
-// floor on both ([3,4]) is kept; one that is floor in blue but wall in red
-// ([0,6]) is replaced by a floor square; a sleeper saved in the blue north
-// bed ([5,4], wall in red) is put in a red bed.
+// South (Small), so its room changed from home_blue_small (its plan removed
+// since, LLM-1300) to home_red_small. Squares saved in the blue room are read
+// on the red plan at boot: one still floor on both ([3,4]) is kept; one that
+// was floor in blue but is wall in red ([0,6]) is replaced by a floor square;
+// a sleeper saved in the blue north bed ([5,4], wall in red) is put in a red
+// bed.
 func TestPlaceRoomSquaresOnLoadAfterBlueToRedRoom(t *testing.T) {
 	kept, walled, oldBed := roomlayout.Square{X: 3, Y: 4}, roomlayout.Square{X: 0, Y: 6}, roomlayout.Square{X: 5, Y: 4}
-	if blue := roomlayout.Resolve(string(homeID), "Blue House (Small)"); blue == nil || blue.Art != "home_blue_small" ||
-		!blue.Walkable(kept) || !blue.Walkable(walled) || !blue.IsBed(oldBed) {
-		t.Fatalf("blue plan %v: want floor at %v and %v and a bed at %v", blue, kept, walled, oldBed)
-	}
 	stays := &Actor{ID: "grace", Kind: KindNPCStateful, InsideStructureID: homeID, InsideRoomID: homeCommonRoom, RoomSquare: &kept}
 	moves := &Actor{ID: "visitor", Kind: KindNPCStateful, InsideStructureID: homeID, InsideRoomID: homeCommonRoom, RoomSquare: &walled}
 	sleeper := &Actor{ID: "josiah", Kind: KindNPCStateful, InsideStructureID: homeID, InsideRoomID: homeCommonRoom,
