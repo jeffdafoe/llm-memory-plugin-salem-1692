@@ -36,11 +36,11 @@ It is a plugin for [llm-memory](https://github.com/jeffdafoe/llm-memory-api), wh
 
 These checks watch the code and its dependencies:
 
-- **[Aikido Security](https://www.aikido.dev)** scans the repository through its GitHub connection: the dependencies for known vulnerabilities and malware, the code itself, committed secrets, and the infrastructure configuration.
+- **[Aikido Security](https://www.aikido.dev)** is connected to the repository through GitHub and scans the code and its dependencies.
 - **[CodeQL](https://codeql.github.com)** analyzes the Go engine and the GitHub Actions workflows, on each pull request, each push to `main` and once a week (`.github/workflows/codeql.yml`).
-- **[govulncheck](https://go.dev/doc/security/vuln/)** runs with the engine tests. It reports known vulnerabilities in the pinned Go toolchain and in the Go modules, but only where the engine reaches them. A new Go security release makes it fail, which is the signal to raise the toolchain line in `engine/go.mod`.
-- **[Socket](https://socket.dev)** checks the dependency changes in each pull request for malicious and risky packages.
-- **[Dependabot](https://docs.github.com/en/code-security/dependabot)** opens updates for the engine's Go modules and the GitHub Actions, which are pinned to commit SHAs. A weekly check (`.github/workflows/stale-pins.yml`) finds the pins Dependabot does not watch: the Go toolchain, Godot and the PostgreSQL major line.
+- **[govulncheck](https://go.dev/doc/security/vuln/)** runs with the engine tests. It checks the Go standard library and the module dependencies for known vulnerabilities, and fails when the engine reaches one. A finding in the standard library means raising the toolchain line in `engine/go.mod`.
+- **[Socket](https://socket.dev)**'s GitHub app flags malicious and risky packages in the dependency changes of a pull request.
+- **[Dependabot](https://docs.github.com/en/code-security/dependabot)** opens updates for the engine's Go modules and the GitHub Actions, which are pinned to commit SHAs. A weekly workflow (`.github/workflows/stale-pins.yml`) also checks the Go toolchain and Godot versions, the PostgreSQL major line near end of life, Go modules with a newer major version, and Dependabot pull requests that wait for a person.
 
 ## Free art
 
