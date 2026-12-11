@@ -16,6 +16,11 @@ extends Node2D
 ## settles low. A hearth with under LOW_SECONDS of wood left burns no higher
 ## than LOW_CAP. By day the window's light washes the glow down to DAY_SHARE.
 ##
+## A home's fire goes out while nobody is home (LLM-1277, put_out): its flames
+## die away over OUT_SECONDS, its embers dull and its glow falls to EMBER_GLOW,
+## and no spark pops. Somebody home again, it catches: a stoke, and the flames
+## back over CATCH_SECONDS.
+##
 ## Stoked (the hearth's lit_until moves later, object_hearth_changed) the fire
 ## flares, throws STOKE_SPARKS up the chimney and burns full; a poke at it (a
 ## keeper stirring the pot over it) flares it POKE and throws POKE_SPARKS. A
@@ -71,6 +76,11 @@ const POKE := 0.45
 const STOKE_SPARKS := 12
 const POKE_SPARKS := 4
 const POP_MIN := 2.5
+## Going out and catching again (put_out): how long each takes, and the glow
+## left over the dull embers (a share of the fire's).
+const OUT_SECONDS := 6.0
+const CATCH_SECONDS := 1.5
+const EMBER_GLOW := 0.2
 const POP_MAX := 9.0
 ## The flames' time wraps here (seconds), so it never grows past what the
 ## shader's floats can step finely.
@@ -104,6 +114,11 @@ var _burn_to := 1.0
 var _burn_left := 0.0
 var _flare := 0.0
 var _pop_left := 0.0
+## Whether the fire is out (put_out), and how far it is burning now: 1 alight,
+## 0 out, eased between.
+var _out := false
+var _alight := 1.0
+var _told := false
 ## The hearth's burn-out time last known (unix seconds); -1 until first
 ## known, so the time the window opens on (or finds again) is not taken for
 ## a stoke.
@@ -184,7 +199,28 @@ func coals() -> Vector2:
 ## How bright the glow is now, before the day washes it (0..1-ish).
 func light() -> float:
     var swell := 1.0 + (_swell - 1.0) * SWELL_LIGHT
-    return GLOW_ALPHA * _burn * swell * _flicker + FLARE_ALPHA * _flare
+    return (GLOW_ALPHA * _burn * swell * _flicker + FLARE_ALPHA * _flare) * lerpf(EMBER_GLOW, 1.0, _alight)
+
+
+## Let the fire go out (`out`: a home with nobody in it, LLM-1277) or catch
+## again: out, it dies away; caught from out, it is stoked. The first word on
+## it is how it is when the window opens: so at once, with no easing.
+func put_out(out: bool) -> void:
+    var first := not _told
+    _told = true
+    if out == _out and not first:
+        return
+    var was := _out
+    _out = out
+    if first:
+        _alight = 0.0 if out else 1.0
+    elif was:
+        stoke()
+
+
+## Whether the fire is out (put_out).
+func is_out() -> bool:
+    return _out
 
 
 ## Run the fire on by `delta` seconds. `daylight` is how much day comes in
@@ -218,10 +254,12 @@ func tick(delta: float, daylight: float, lit_until: float, now: float) -> void:
         _burn_to = rng.randf_range(BURN_LOW, 1.0)
     _burn = move_toward(_burn, minf(_burn_to, _top(lit_until, now)), BURN_EASE * delta)
     _flare = maxf(0.0, _flare - delta / FLARE_SECONDS)
+    _alight = move_toward(_alight, 0.0 if _out else 1.0, delta / (OUT_SECONDS if _out else CATCH_SECONDS))
     _pop_left -= delta
     if _pop_left <= 0.0:
         _pop_left = rng.randf_range(POP_MIN, POP_MAX)
-        _throw(1, 1.0)
+        if not _out:
+            _throw(1, 1.0)
     _show(daylight)
 
 
@@ -258,6 +296,7 @@ func _show(daylight: float) -> void:
     paint.set_shader_parameter("t", _time)
     paint.set_shader_parameter("burn", minf(1.0, _burn + FLARE_HEIGHT * _flare))
     paint.set_shader_parameter("swell", _swell * (1.0 + FLARE_HEIGHT * _flare))
+    paint.set_shader_parameter("alight", _alight)
 
 
 ## `count` sparks up off the coals, rising up to `height` times SPARK_RISE,

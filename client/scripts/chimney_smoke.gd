@@ -17,6 +17,21 @@ const HEARTH_FLUES := {
     "c0931ece-b4ae-4e51-9ba8-a095b7687300": Vector2(27, -261),     # the Tavern (LLM-1224)
     "cc041321-f924-4204-ad41-0e6688cafb0e": Vector2(37, -231),     # the Inn (LLM-1241, LLM-1264)
 }
+## The painted homes (LLM-1277): asset id -> the flue from the anchor, world px
+## (tools/structure-art/house.py flue_offset). A home's chimney always smokes:
+## wood smoke while a villager is home, and while nobody is, the fire banked to
+## embers, a wisp (home_fire()).
+const HOME_FLUES := {
+    "247ac978-d75a-44c9-8287-4aa6c0840d8d": Vector2(36, -157),     # House West (Small)
+    "f77dcbcb-e869-4ede-80c6-62abb5726fdf": Vector2(-35, -142),    # House South (Small)
+}
+## The banked fire's wisp: a thread of small pale puffs, thin as breath. A
+## burning hearth's smoke is WOOD_SMOKE at a chimney's pace and size.
+const WISP_EVERY := 0.7
+const WISP_SMALLEST := 1
+const WISP_LARGEST := 4
+const WISP_SMOKE := Color(0.7, 0.69, 0.67, 0.35)
+const WISP_THIN := Color(0.82, 0.81, 0.8, 0.0)
 ## The Bloomery (LLM-1261): coal smoke from its stack, and a haze rolling out of
 ## the furnace mouth under the eaves and hanging low about the shed, while
 ## anyone is inside working it. From the anchor, world px (tools/structure-art/
@@ -274,6 +289,37 @@ static func hearth_flue(asset_id: String):
     return HEARTH_FLUES.get(asset_id, null)
 
 
+## The flue of a home whose chimney smokes (HOME_FLUES), or null.
+static func home_flue(asset_id: String):
+    return HOME_FLUES.get(asset_id, null)
+
+
+## Make this node a home's chimney (LLM-1277): wood smoke while `burning` (a
+## villager is home), else the banked fire's wisp. Each puff keeps the look it
+## left with, so a change shows in the new puffs and the old ones rise away.
+func home_fire(burning: bool) -> void:
+    if burning:
+        every = EVERY
+        smallest = SMALLEST
+        largest = LARGEST
+        soot = WOOD_SMOKE
+        thin = WOOD_THIN
+    else:
+        every = WISP_EVERY
+        smallest = WISP_SMALLEST
+        largest = WISP_LARGEST
+        soot = WISP_SMOKE
+        thin = WISP_THIN
+    if burning != _burning:
+        _next = 0.0         # the first puff of the new look leaves at once
+    _burning = burning
+    light(true)
+
+
+## Whether a home's chimney is burning (home_fire); a new home's is.
+var _burning := true
+
+
 func _process(delta: float) -> void:
     if lit and out_at > 0.0 and clock.is_valid():
         var now: float = clock.call()
@@ -307,6 +353,11 @@ func _process(delta: float) -> void:
             puff["drift"] = lerpf(HAZE_CALM["drift"], HAZE_BREEZY["drift"], k)
         else:
             puff["start"] = Vector2(randf_range(-spread.x, spread.x), randf_range(-spread.y, spread.y))
+        # The look it leaves with, kept: a home's chimney changes between wood
+        # smoke and a wisp (home_fire), and the puffs in the air do not.
+        for key in ["smallest", "largest", "soot", "thin"]:
+            if not puff.has(key):
+                puff[key] = get(key)
         _puffs.append(puff)
     # The wind takes a puff as it leaves the chimney's lee: the village's
     # breeze here, with a flutter.
@@ -337,7 +388,7 @@ func _draw() -> void:
         var r := _radius(puff)
         var tone: float = puff.get("tone", 0.0)
         var new_colour: Color = puff.get("soot", soot) + Color(tone, tone, tone, 0.0)
-        var color := new_colour.lerp(thin, t)
+        var color := new_colour.lerp(puff.get("thin", thin), t)
         color.a = new_colour.a * minf(1.0, age / 0.3) * pow(1.0 - t, 1.2)
         var corner := (flue + at).round() - Vector2(r + 1, r + 1)
         if r <= SHAPE_MOST:
@@ -363,7 +414,7 @@ func _height(puff: Dictionary) -> float:
 ## over its life, by its own scale; stepped (radius_step) on the Bloomery.
 func _radius(puff: Dictionary) -> int:
     var t: float = puff["age"] / life
-    var r := int(round(lerpf(smallest, puff.get("largest", largest), sqrt(t)) * puff.get("scale", 1.0)))
+    var r := int(round(lerpf(puff.get("smallest", smallest), puff.get("largest", largest), sqrt(t)) * puff.get("scale", 1.0)))
     return radius_step(r) if stepped else r
 
 

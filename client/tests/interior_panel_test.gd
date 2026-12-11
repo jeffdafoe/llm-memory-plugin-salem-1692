@@ -90,6 +90,7 @@ const TESTS := [
     "_test_inn_keeper_behind_the_desk",
     "_test_inn_animations",
     "_test_hearth_fire_in_the_room",
+    "_test_home_fire_follows_who_is_home",
     "_test_inn_serves_porridge_to_the_bench",
     "_test_room_open_fetches_the_goods_sheet",
     "_test_inn_sale_waits_for_the_goods_sheet",
@@ -4042,6 +4043,56 @@ func _test_hearth_fire_in_the_room() -> void:
     building.free()
     _panel.close()
     _done()
+
+
+## A home's fire burns while a villager is home and is out while none is
+## (LLM-1277): as the window opens, at once; going out, it dies away over
+## OUT_SECONDS; a villager coming home stokes it. A player alone in the room
+## does not keep it in. The Tavern's fire, no home's, burns with nobody there.
+func _test_home_fire_follows_who_is_home() -> void:
+    _clear_people()
+    _panel.close()
+    var home := HOME + "home_red_small"
+    _panel.open(home)
+    _check("the home's room is a home's", _panel._is_home(), true)
+    var hearths: Array = _panel._hearths()
+    _check("the home has one hearth fire", hearths.size(), 1)
+    if hearths.size() != 1:
+        _panel.close()
+        _done()
+        return
+    var fire: HearthFire = hearths[0]
+    _person("pc", _farmer(), home, {"actor_kind": "pc"})
+    _panel._tend_hearths(0.016)
+    _check("a player alone in the room: out as the window opens, at once", [fire.is_out(), fire._alight, fire._flare], [true, 0.0, 0.0])
+    _check("out: no flame drawn", _fire_param(fire, "alight"), 0.0)
+    var ann := _person("ann", _farmer(), home, {"actor_kind": "npc_stateful"})
+    _panel._tend_hearths(0.016)
+    _check("a villager comes home: it catches, stoked", [fire.is_out(), fire._flare > 0.9], [false, true])
+    for i in int(HearthFire.CATCH_SECONDS * 60.0) + 2:
+        _panel._tend_hearths(1.0 / 60.0)
+    _check("caught in CATCH_SECONDS", fire._alight, 1.0)
+    ann.set_meta("inside_structure_id", "")
+    ann.set_meta("inside", false)
+    _panel._tend_hearths(0.5)
+    _check("the villager goes out: it is dying away", [fire.is_out(), fire._alight > 0.0 and fire._alight < 1.0], [true, true])
+    for i in int(HearthFire.OUT_SECONDS * 2.0) + 2:
+        _panel._tend_hearths(0.5)
+    _check("out in OUT_SECONDS", fire._alight, 0.0)
+    _panel.close()
+    _clear_people()
+    _panel.open(_sid)
+    _check("the Tavern's room is no home's", _panel._is_home(), false)
+    hearths = _panel._hearths()
+    if hearths.size() == 1:
+        _panel._tend_hearths(0.016)
+        _check("the Tavern's fire with nobody in: not put out", (hearths[0] as HearthFire).is_out(), false)
+    _panel.close()
+    _done()
+
+
+func _fire_param(fire: HearthFire, name: String) -> Variant:
+    return ((fire.get_node("Flames") as Sprite2D).material as ShaderMaterial).get_shader_parameter(name)
 
 
 ## A bowl of porridge sold at the desk is set on it; the keeper takes it up,

@@ -527,17 +527,22 @@ def roof_h(v):
     return E - 1.2 + (PEAK + 1.2) * (v + OV) / (RV + OV)
 
 
+def stack_plan():
+    """The stack's plan: its two u and two v at the roof, their middle, the
+    height of its top and how far it leans east by the top (pack px)."""
+    u0, u1 = CHIMNEY
+    v0, v1 = RV - 4.4, RV + 3.6
+    return u0, u1, v0, v1, (u0 + u1) / 2, (v0 + v1) / 2, E + PEAK + 8.0, 0.5
+
+
 def chimney(d, rnd):
     """The stack up through the roof by the ridge at CHIMNEY: fieldstone
     laid in clay, broad where it leaves the roof and narrowing as it rises, a
     little out of plumb, a flat capstone over the dark flue, soot on its top
     stones."""
-    u0, u1 = CHIMNEY
-    v0, v1 = RV - 4.4, RV + 3.6
-    cu, cv = (u0 + u1) / 2, (v0 + v1) / 2
-    top = E + PEAK + 8.0
+    u0, u1, v0, v1, cu, cv, top, lean = stack_plan()
     base0 = roof_h(v0) - 1.2
-    lean, taper = 0.5, 0.22
+    taper = 0.22
 
     def k(h):
         return max(0.0, (h - base0) / (top - base0))
@@ -749,6 +754,15 @@ def build_door_sheet(frames=None, seed=None):
 # plan, so both share it (each house's MIGRATION sets it).
 ANCHOR_PX = (144, 181)
 DOOR_ART = os.path.join(B.ROOT, "client", "scripts", "building_doors.gd")
+SMOKE_ART = os.path.join(B.ROOT, "client", "scripts", "chimney_smoke.gd")
+
+
+def flue_offset():
+    """The middle of the stack's capstone from the anchor, world px: where
+    chimney_smoke.gd's HOME_FLUES puffs leave (LLM-1277)."""
+    _u0, _u1, _v0, _v1, cu, cv, top, lean = stack_plan()
+    x, y = gp(cu, cv, top + 1.3)
+    return (round((x + lean) * DENSITY - ANCHOR_PX[0]), round(y * DENSITY - ANCHOR_PX[1]))
 
 
 def door_at():
@@ -818,6 +832,11 @@ def check(out_dir):
         if const not in client:
             print("building_doors.gd: no %s" % const)
             ok = False
+    fx, fy = flue_offset()
+    smoke = open(SMOKE_ART, encoding="utf-8").read()
+    if '"%s": Vector2(%d, %d),' % (ASSET_ID, fx, fy) not in smoke:
+        print("chimney_smoke.gd: HOME_FLUES has not %s's flue at (%d, %d)" % (TITLE, fx, fy))
+        ok = False
     return ok
 
 
@@ -849,8 +868,8 @@ def main():
         build_door_sheet(seed=args.seed).save(os.path.join(args.out, NAME + "-door.png"))
         ax, ay = gp(UW / 2, VD / 2)
         at, size = door_at()
-        print("painted %s; the ground plan's middle is (%.1f, %.1f) frame px; the door box is at %s size %s"
-              % (NAME, ax * DENSITY, ay * DENSITY, at, size))
+        print("painted %s; the ground plan's middle is (%.1f, %.1f) frame px; the door box is at %s size %s; the flue is %s"
+              % (NAME, ax * DENSITY, ay * DENSITY, at, size, flue_offset()))
 
 
 if __name__ == "__main__":

@@ -851,8 +851,8 @@ func apply_npc_inside_change(data: Dictionary) -> void:
     container.set_meta("inside", inside)
     container.set_meta("inside_structure_id", inside_structure_id)
     if was_inside_id != inside_structure_id:
-        sync_furnace_smoke(placed_objects.get(was_inside_id, null))
-        sync_furnace_smoke(placed_objects.get(inside_structure_id, null))
+        sync_inside_smoke(placed_objects.get(was_inside_id, null))
+        sync_inside_smoke(placed_objects.get(inside_structure_id, null))
     container.visible = _compute_npc_visible(inside, inside_structure_id) \
         and not (in_outhouse(container) and outhouse_door.hides(container))
     if not on_foot:
@@ -1143,9 +1143,9 @@ func remove_npc_by_id(npc_id: String) -> void:
     var was_inside := str(container.get_meta("inside_structure_id", ""))
     placed_npcs.erase(npc_id)
     # Gone from placed_npcs before the scan, so a worker removed inside the
-    # Bloomery no longer keeps it smoking (queue_free leaves the node valid
-    # to the end of the frame).
-    sync_furnace_smoke(placed_objects.get(was_inside, null))
+    # Bloomery no longer keeps it smoking, nor a villager their home's fire
+    # burning (queue_free leaves the node valid to the end of the frame).
+    sync_inside_smoke(placed_objects.get(was_inside, null))
     var well := str(container.get_meta("well_drink_at", ""))
     if well != "":
         _drop_haul(container, well)
@@ -1320,6 +1320,9 @@ func _render_npc(npc: Dictionary) -> void:
     # list row. Load-time / refresh value; live updates ride the
     # npc_coins_changed frame (apply_npc_coins_changed, LLM-71).
     container.set_meta("coins", int(npc.get("coins", 0)))
+    # Its kind (npc_stateful | npc_shared | pc | decorative): a home's fire is
+    # kept by the villagers in it, not by a player (LLM-1277, villager_home).
+    container.set_meta("actor_kind", str(npc.get("kind", "")))
     var inside_structure_id_val = npc.get("inside_structure_id", null)
     var inside_structure_id: String = str(inside_structure_id_val) if inside_structure_id_val != null else ""
     # The AgentDTO publishes inside_structure_id but no `inside` bool — derive it
@@ -1359,9 +1362,10 @@ func _render_npc(npc: Dictionary) -> void:
 
     objects_node.add_child(container)
     placed_npcs[npc_id] = container
-    # A villager already inside the Bloomery at load sets it smoking; after
-    # placed_npcs has them, so the scan counts them.
-    sync_furnace_smoke(placed_objects.get(str(container.get_meta("inside_structure_id", "")), null))
+    # A villager already inside the Bloomery at load sets it smoking, and one
+    # at home their home's fire burning; after placed_npcs has them, so the
+    # scan counts them.
+    sync_inside_smoke(placed_objects.get(str(container.get_meta("inside_structure_id", "")), null))
     # Initial sleep/rest visual for an NPC already dormant at render time (a
     # snapshot load or re-render of a sleeper). Live transitions after this
     # arrive via apply_npc_dormancy_changed.
@@ -3251,7 +3255,7 @@ func _place_object(data: Dictionary) -> void:
         # A hearth's fire (LLM-1224), kept current by object_hearth_changed.
         container.set_meta("hearth_lit_until", _iso_to_unix(str(data.get("hearth_lit_until", ""))))
         sync_hearth_smoke(container)
-        sync_furnace_smoke(container)
+        sync_inside_smoke(container)
         building_doors.placed(container)
         roaming_fish.placed(container)
 
@@ -3443,6 +3447,46 @@ func sync_hearth_smoke(container: Node2D) -> void:
     smoke.light(lit)
 
 const HEARTH_SMOKE := "HearthSmoke"
+
+## Whatever smokes by who is inside: the Bloomery's furnace and a home's
+## chimney. Called with the building a villager went into or came out of.
+func sync_inside_smoke(container) -> void:
+    sync_furnace_smoke(container)
+    sync_home_smoke(container)
+
+## Whether a villager (not a player) is inside the building `id`: a home's fire
+## burns while one is home (LLM-1277).
+func villager_home(id: String) -> bool:
+    if id == "":
+        return false
+    for npc in placed_npcs.values():
+        if is_instance_valid(npc) and str(npc.get_meta("actor_kind", "")) != "pc" \
+                and str(npc.get_meta("inside_structure_id", "")) == id:
+            return true
+    return false
+
+## A painted home's chimney (ChimneySmoke.HOME_FLUES) always smokes (LLM-1277):
+## wood smoke while a villager is home, a thin wisp off the banked fire while
+## nobody is. Kept current from both sides, as the Bloomery's: the home's
+## placement and every villager's coming in or going out. A null container or
+## any other building is a no-op.
+func sync_home_smoke(container) -> void:
+    if not container is Node2D:
+        return
+    var flue = ChimneySmoke.home_flue(str(container.get_meta("asset_id", "")))
+    if flue == null:
+        return
+    var smoke: Node2D = container.get_node_or_null(HOME_SMOKE)
+    if smoke == null:
+        smoke = ChimneySmoke.new()
+        smoke.name = HOME_SMOKE
+        smoke.z_index = 1       # over whoever walks behind the house
+        smoke.flue = flue
+        smoke.clock = engine_now_unix       # the village's wind is read on it
+        container.add_child(smoke)
+    smoke.home_fire(villager_home(str(container.get_meta("object_id", ""))))
+
+const HOME_SMOKE := "HomeSmoke"
 
 ## The Bloomery (LLM-1261) smokes while anyone is inside it working the
 ## furnace: coal smoke from the stack and a low haze about the furnace mouth
