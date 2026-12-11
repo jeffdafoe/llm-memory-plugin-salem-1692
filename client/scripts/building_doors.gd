@@ -80,6 +80,13 @@ const HOUSE_WEST_MEDIUM := "79a9bd4f-71fe-4ab8-8898-542de79f870c"
 const HOUSE_WEST_MEDIUM_DOOR_AT := Vector2(-65, -49)
 const HOUSE_WEST_MEDIUM_DOOR_FRAME := Vector2(20, 72)
 const HOUSE_WEST_MEDIUM_DOOR_STEPS := 3
+## The Meeting House (migration LLM-1303-meeting-house-building), its double door
+## in the middle of the front, and its door sheet (tools/structure-art/meeting_house.py
+## build_door_sheet), the same way; meeting_house.py --check reads these four lines.
+const MEETING_HOUSE := "ff72e4d7-9e03-4405-81ab-1304fbd4549e"
+const MEETING_HOUSE_DOOR_AT := Vector2(-47, -39)
+const MEETING_HOUSE_DOOR_FRAME := Vector2(52, 90)
+const MEETING_HOUSE_DOOR_STEPS := 3
 const DOORS := {
     TAVERN: {"art": preload("res://assets/structures/tavern-door.png"), "at": TAVERN_DOOR_AT,
         "frame": TAVERN_DOOR_FRAME, "steps": TAVERN_DOOR_STEPS},
@@ -97,6 +104,8 @@ const DOORS := {
         "frame": HOUSE_SOUTH_SMALL_DOOR_FRAME, "steps": HOUSE_SOUTH_SMALL_DOOR_STEPS},
     HOUSE_WEST_MEDIUM: {"art": preload("res://assets/structures/house_west_medium-door.png"), "at": HOUSE_WEST_MEDIUM_DOOR_AT,
         "frame": HOUSE_WEST_MEDIUM_DOOR_FRAME, "steps": HOUSE_WEST_MEDIUM_DOOR_STEPS},
+    MEETING_HOUSE: {"art": preload("res://assets/structures/meeting_house-door.png"), "at": MEETING_HOUSE_DOOR_AT,
+        "frame": MEETING_HOUSE_DOOR_FRAME, "steps": MEETING_HOUSE_DOOR_STEPS},
 }
 ## The state whose look is the door sheet's second row.
 const LIT_STATE := "lit"
