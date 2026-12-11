@@ -211,6 +211,43 @@ func TestPlaceRoomSquaresOnLoadAfterMirroredRoom(t *testing.T) {
 	}
 }
 
+// LLM-1278: the medium homes' room (home_red_medium) was mirrored so its
+// hearth sits under House West (Medium)'s chimney at the east end. Squares
+// saved before the deploy are read on the mirrored plan at boot: the old
+// hearth square [1,3] is now the bed, the old bed [5,3] is now floor (the
+// hearth), and the old pallet [0,4] is now wall. A resident saved standing at
+// [1,3] must leave the bed; sleepers saved at [5,3] and [0,4] must be put in
+// the two beds.
+func TestPlaceRoomSquaresOnLoadAfterMirroredMediumRoom(t *testing.T) {
+	oldHearth, oldBed, oldPallet := roomlayout.Square{X: 1, Y: 3}, roomlayout.Square{X: 5, Y: 3}, roomlayout.Square{X: 0, Y: 4}
+	awake := &Actor{ID: "silence", Kind: KindNPCStateful, InsideStructureID: homeID, InsideRoomID: homeCommonRoom, RoomSquare: &oldHearth}
+	sleeper := &Actor{ID: "lewis", Kind: KindNPCStateful, InsideStructureID: homeID, InsideRoomID: homeCommonRoom,
+		State: StateSleeping, RoomSquare: &oldBed}
+	pallet := &Actor{ID: "anne", Kind: KindNPCStateful, InsideStructureID: homeID, InsideRoomID: homeCommonRoom,
+		State: StateSleeping, RoomSquare: &oldPallet}
+	w, _ := homeWorld(awake, sleeper, pallet)
+	w.Assets = map[AssetID]*Asset{"house-west-medium": {ID: "house-west-medium", Name: "House West (Medium)"}}
+	w.VillageObjects[VillageObjectID(homeID)].AssetID = "house-west-medium"
+	w.actorsByStructure[homeID] = map[ActorID]struct{}{"silence": {}, "lewis": {}, "anne": {}}
+	plan := roomPlan(w, homeID)
+	if plan == nil || plan.Art != "home_red_medium" || !plan.IsBed(oldHearth) || plan.IsBed(oldBed) || !plan.Walkable(oldBed) ||
+		plan.Walkable(oldPallet) || plan.IsBed(oldPallet) {
+		t.Fatalf("plan %v: want home_red_medium with a bed at %v, floor at %v and wall at %v", plan, oldHearth, oldBed, oldPallet)
+	}
+	w.placeRoomSquaresOnLoad()
+	if awake.RoomSquare == nil || plan.IsBed(*awake.RoomSquare) || !plan.Walkable(*awake.RoomSquare) {
+		t.Errorf("after a restart the resident awake is at %v, want the floor", awake.RoomSquare)
+	}
+	for _, a := range []*Actor{sleeper, pallet} {
+		if a.RoomSquare == nil || !plan.IsBed(*a.RoomSquare) {
+			t.Errorf("after a restart the sleeper %s is at %v, want a bed", a.ID, a.RoomSquare)
+		}
+	}
+	if sleeper.RoomSquare != nil && pallet.RoomSquare != nil && *sleeper.RoomSquare == *pallet.RoomSquare {
+		t.Error("two sleepers share a bed")
+	}
+}
+
 // LLM-1276: the Thorne Residence moved from the Blue House (Small) to House
 // South (Small), so its room changed from home_blue_small to home_red_small.
 // Squares saved in the blue room are read on the red plan at boot: one still

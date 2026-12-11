@@ -153,31 +153,41 @@ def back_wall(room, w, wall, rnd, posts, blue=False):
         C.timber(room, px, 0, px + 4, wall - 2, 0.4, rnd)
 
 
-def red_medium_room(seed=971):
-    """home_red_medium, 112 x 112: the hearth at the left with a firelock
-    over it, braided corn and a shelf, the loft hatch and its ladder, the
-    window over the bed."""
+def red_medium_room(seed=960):
+    """home_red_medium, 112 x 112: the window over the bed at the left, the
+    loft hatch and its ladder, braided corn and a shelf, the hearth at the
+    right with a firelock over it, under House West (Medium)'s chimney at
+    the east end (LLM-1278). Seed 960 (971 before the mirror) puts the
+    plaster's worn patch behind the hearth: 971's lay bare under the window
+    once the hearth moved, and read as a stain."""
     w, h, wall = 112, 112, 48
     rnd = random.Random(seed)
     room = C.Room(w, h)
     C.floorboards(room, 0, wall, w, h, rnd)
     # The floor worn at the door (LLM-1233): the cue for the way out.
     C.way_wear(room, C.NEAR_DOORS["home_red_medium"], h - 4, -1, seed + 1233)
-    back_wall(room, w, wall, rnd, (40, 86))
-    K.loft_hatch(room, 60, 84, 22, rnd)
-    K.ladder_rails(room, 64, 16, 16, 28)
-    C.casement(room, 93, 14, 106, 28)
-    C.wear(room, 50, 100, 18, 10)
-    C.light_pool(room, 93, wall + 1, 106, wall + 18, 70)
+    back_wall(room, w, wall, rnd, (68, 22))
+    K.loft_hatch(room, 28, 52, 22, rnd)
+    K.ladder_rails(room, 32, 16, 16, 28)
+    C.casement(room, 6, 14, 19, 28)
+    C.wear(room, 62, 100, 18, 10)
+    C.light_pool(room, 6, wall + 1, 19, wall + 18, 70)
     C.wall_foot(room, 0, w, wall)
-    C.hearth(room, 2, 38, 0, wall, firebox("home_red_medium"), rnd)
-    K.musket(room, 5, 35, 24)
-    for cx in (48, 56):
+    # The hearth's firebox is where the fire anim plays (ROOMS anims). 6 px
+    # off the east wall, the fire irons stood forward on the floor, clear of
+    # the stone, as in home_red_tiny (LLM-1274).
+    # The fire irons stand clear of the stone, forward on the floor (designer,
+    # LLM-1278: nearer, they read as a sliver of the hearth).
+    C.hearth(room, 70, 106, 0, wall, firebox("home_red_medium"), rnd, irons=(5, 11))
+    K.musket(room, 73, 103, 24)
+    for cx in (64, 56):
         K.corn_braid(room, cx, 8, rnd)
-    C.shelf(room, 45, 59, 31, rnd, ("bowl", "jug", "plate"))
-    C.broom(room, 42, 47, 18)
+    C.shelf(room, 49, 63, 31, rnd, ("bowl", "jug", "plate"))
+    # The broom on the plaster just left of the post, clear of the shelf: on
+    # the post's dark wood its handle was lost (designer, LLM-1278).
+    C.broom(room, 63.5, 47, 18)
     shadows(room, "home_red_medium")
-    K.lying_shadow(room, 0, 62, 32, 48, **K.PALLET)
+    K.lying_shadow(room, 80, 62, 32, 48, **K.PALLET)
     # The near wall cut at the floor, the door's gap in it (LLM-1233).
     C.near_wall(room, "home_red_medium", w, h, rnd, 0.42)
     return C.shrink(room, RED_PALETTE)
@@ -341,15 +351,17 @@ ROOMS = {
         "daylight": "home_red_medium_daylight",
         "size": (112, 112),
         "pieces": [
-            ((64, 28, 16, 37, 65), _ladder),
-            ((80, 44, 32, 44, 71), _bed(C.MADDER, "overshot")),
-            ((0, 62, 32, 48, 88), _pallet(C.INDIGO, C.MADDER)),
-            ((48, 70, 32, 25, 88), _table),
-            ((80, 96, 32, 16, 111), _chest),
+            ((32, 28, 16, 37, 65), _ladder),
+            ((0, 44, 32, 44, 71), _bed(C.MADDER, "overshot")),
+            ((80, 62, 32, 48, 88), _pallet(C.INDIGO, C.MADDER)),
+            ((32, 70, 32, 25, 88), _table),
+            ((0, 96, 32, 16, 111), _chest),
         ],
-        "seats": ((40, 92),),
-        "covers": {"bed": (80, 56, 32, 32), "pallet": (0, 74, 32, 36)},
-        "anims": [FIRE],
+        "seats": ((72, 92),),
+        "covers": {"bed": (0, 56, 32, 32), "pallet": (80, 74, 32, 36)},
+        # The hearth at the east end (LLM-1278): its fire 68 px right of
+        # the west hearths' (FIRE).
+        "anims": [dict(FIRE, x=80)],
     },
     "home_red_small": {
         "sheets": ("home_red_small_common", "home_red_small_pieces"),

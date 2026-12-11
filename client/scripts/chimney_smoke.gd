@@ -24,6 +24,7 @@ const HEARTH_FLUES := {
 const HOME_FLUES := {
     "247ac978-d75a-44c9-8287-4aa6c0840d8d": Vector2(36, -157),     # House West (Small)
     "f77dcbcb-e869-4ede-80c6-62abb5726fdf": Vector2(-35, -142),    # House South (Small)
+    "79a9bd4f-71fe-4ab8-8898-542de79f870c": Vector2(45, -167),     # House West (Medium) (LLM-1278)
 }
 ## The banked fire's wisp: a thread of small pale puffs, thin as breath. A
 ## burning hearth's smoke is WOOD_SMOKE at a chimney's pace and size.

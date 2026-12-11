@@ -32,15 +32,15 @@ const TESTS := [
 
 const ChimneySmoke = preload("res://scripts/chimney_smoke.gd")
 
-## As migrations LLM-1273 and LLM-1275 set them: the house, its sheet, frame
-## and anchor.
+## As migrations LLM-1273, LLM-1275 and LLM-1278 set them: the house, its sheet
+## and anchor, and the frame they share.
 const HOUSES := {
-    "247ac978-d75a-44c9-8287-4aa6c0840d8d": "res://assets/structures/house_west_small.png",
-    "f77dcbcb-e869-4ede-80c6-62abb5726fdf": "res://assets/structures/house_south_small.png",
+    "247ac978-d75a-44c9-8287-4aa6c0840d8d": ["res://assets/structures/house_west_small.png", Vector2(144.0 / 256.0, 181.0 / 256.0)],
+    "f77dcbcb-e869-4ede-80c6-62abb5726fdf": ["res://assets/structures/house_south_small.png", Vector2(144.0 / 256.0, 181.0 / 256.0)],
+    "79a9bd4f-71fe-4ab8-8898-542de79f870c": ["res://assets/structures/house_west_medium.png", Vector2(107.0 / 256.0, 189.0 / 256.0)],
 }
 const SOUTH := "f77dcbcb-e869-4ede-80c6-62abb5726fdf"
 const FRAME := Vector2i(256, 256)
-const ANCHOR := Vector2(144.0 / 256.0, 181.0 / 256.0)
 const AT := Vector2(1008, -624)
 const NOW := 1796500000.0
 ## As the home's fire: three pictures of 24 x 18 room px at density 2.
@@ -82,9 +82,10 @@ func _done() -> void:
 
 func _register(catalog: Node) -> void:
     for id in HOUSES:
-        var sheet: String = HOUSES[id]
+        var sheet: String = HOUSES[id][0]
+        var anchor: Vector2 = HOUSES[id][1]
         catalog.sheet_cache[sheet] = load(sheet)
-        catalog.assets[id] = {"anchor_x": ANCHOR.x, "anchor_y": ANCHOR.y, "render_scale": 1.0,
+        catalog.assets[id] = {"anchor_x": anchor.x, "anchor_y": anchor.y, "render_scale": 1.0,
             "category": "structure",
             "states": [
                 {"state": "default", "sheet": sheet, "src_x": 0, "src_y": 0, "src_w": FRAME.x, "src_h": FRAME.y, "tags": ["day-active"]},
@@ -146,14 +147,16 @@ func _smoke(home: Node2D) -> String:
 ## Each painted home's flue is on its stack's capstone, open air a little
 ## above it, in both frames.
 func _test_flues_are_the_stacks() -> void:
-    _check("both painted homes have a flue", ChimneySmoke.HOME_FLUES.keys().size(), HOUSES.size())
+    _check("every painted home has a flue", ChimneySmoke.HOME_FLUES.keys().size(), HOUSES.size())
     for id in HOUSES:
-        var img: Image = load(HOUSES[id]).get_image()
+        var sheet: String = HOUSES[id][0]
+        var anchor: Vector2 = HOUSES[id][1]
+        var img: Image = load(sheet).get_image()
         var flue: Vector2 = ChimneySmoke.home_flue(id)
         for frame in 2:
-            var p := Vector2i(ANCHOR * Vector2(FRAME) + flue) + Vector2i(FRAME.x * frame, 0)
-            _check("%s frame %d: the flue pixel is on the stack" % [HOUSES[id].get_file(), frame], img.get_pixelv(p).a > 0.9, true)
-            _check("%s frame %d: open air above the flue" % [HOUSES[id].get_file(), frame], img.get_pixelv(p + Vector2i(0, -10)).a, 0.0)
+            var p := Vector2i(anchor * Vector2(FRAME) + flue) + Vector2i(FRAME.x * frame, 0)
+            _check("%s frame %d: the flue pixel is on the stack" % [sheet.get_file(), frame], img.get_pixelv(p).a > 0.9, true)
+            _check("%s frame %d: open air above the flue" % [sheet.get_file(), frame], img.get_pixelv(p + Vector2i(0, -10)).a, 0.0)
     _check("no flue for another building", ChimneySmoke.home_flue("235f7d16-af53-474f-a8ce-d5fd868caf2d"), null)
     _done()
 
