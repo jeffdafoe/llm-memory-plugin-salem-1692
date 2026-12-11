@@ -32,6 +32,16 @@ It is a plugin for [llm-memory](https://github.com/jeffdafoe/llm-memory-api), wh
 | `infrastructure/` | Ansible roles for the server |
 | `tools/` | Art pipeline scripts |
 
+## Security
+
+These checks watch the code and its dependencies:
+
+- **[Aikido Security](https://www.aikido.dev)** scans the repository through its GitHub connection.
+- **[CodeQL](https://codeql.github.com)** analyzes the Go engine and the GitHub Actions workflows, on pull requests to `main`, each push to `main` and once a week (`.github/workflows/codeql.yml`).
+- **[govulncheck](https://go.dev/doc/security/vuln/)** runs with the engine tests. It checks the Go standard library and the module dependencies for known vulnerabilities, and fails when the engine reaches one. A finding in the standard library means raising the toolchain line in `engine/go.mod`, which sets the Go version CI uses.
+- **[Socket](https://socket.dev)**'s GitHub app flags malicious and risky packages in the dependency changes of a pull request.
+- **[Dependabot](https://docs.github.com/en/code-security/dependabot)** opens updates for the engine's Go modules and the GitHub Actions, which are pinned to commit SHAs. A weekly workflow (`.github/workflows/stale-pins.yml`) also checks the Go toolchain and Godot versions, the PostgreSQL major line near end of life, Go modules whose next major version exists, and Dependabot pull requests that wait for a person.
+
 ## Free art
 
 All the art made by the pipeline scripts in `tools/` is free to use in anything: commercial or not, changed or not, with no credit needed. That includes the full character system (bodies, poses and clothing), the animals, the buildings and interiors, and the landscape: terrain, trees, crops and props. It is dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). See [`client/assets/LICENSE-ART`](client/assets/LICENSE-ART) for the folders it covers. The scripts themselves are code, under the MIT License with the rest of the repository.
