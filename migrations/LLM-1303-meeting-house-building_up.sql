@@ -36,7 +36,9 @@
 -- of the old door; the west pair would stand on the stocks, the east pair
 -- before the east windows. Each moves only with the placement's conversion,
 -- only from exactly where it stood, by whole tiles onto light grass clear of
--- the art: the west pair 3 tiles west, the east pair 5 tiles east. Nothing
+-- the art: the west pair 3 tiles west, the east pair 5 tiles east. The
+-- conversion needs all four there (a missing one fails it), so the down can
+-- take each at its new place as one this moved. Nothing
 -- else is within the new art. Nobody inside moves: the door tile is the same.
 -- The placement converts only from exactly where it stood, in its default
 -- state with its old pin, so the down can put it back exactly; a rerun finds
@@ -173,15 +175,21 @@ BEGIN
                 ('019dc5f1-da2c-7849-8e0e-da7ac441bb74'::uuid, 'east rock', 616.190551757812::double precision, -1405.75537109375::double precision, 776.190551757812::double precision)
             ) AS p (id, label, old_x, y, new_x)
         LOOP
-            CONTINUE WHEN NOT EXISTS (SELECT 1 FROM village_object WHERE id = prop.id);
             IF converts THEN
+                -- All four must be there to convert: the down takes a prop
+                -- at its new place as one this moved, so none may come back
+                -- there later under the same id without this having moved it.
+                IF NOT EXISTS (SELECT 1 FROM village_object WHERE id = prop.id) THEN
+                    RAISE EXCEPTION 'LLM-1303: the % by the Meeting House door is missing', prop.label;
+                END IF;
                 -- Converting now: the prop must be exactly where it stood, so
                 -- the down moves back only what this moved.
                 IF NOT EXISTS (SELECT 1 FROM village_object WHERE id = prop.id AND x = prop.old_x AND y = prop.y) THEN
                     RAISE EXCEPTION 'LLM-1303: the % by the Meeting House door is not where it stood', prop.label;
                 END IF;
                 UPDATE village_object SET x = prop.new_x WHERE id = prop.id;
-            ELSIF NOT EXISTS (SELECT 1 FROM village_object WHERE id = prop.id AND x = prop.new_x AND y = prop.y) THEN
+            ELSIF EXISTS (SELECT 1 FROM village_object WHERE id = prop.id)
+                  AND NOT EXISTS (SELECT 1 FROM village_object WHERE id = prop.id AND x = prop.new_x AND y = prop.y) THEN
                 RAISE EXCEPTION 'LLM-1303: the % by the Meeting House door is not where this put it', prop.label;
             END IF;
         END LOOP;

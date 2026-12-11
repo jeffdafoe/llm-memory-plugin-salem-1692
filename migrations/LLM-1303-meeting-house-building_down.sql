@@ -3,8 +3,9 @@
 -- rocks by its door back where they stood. The Meeting House asset goes; if
 -- anything other than that placement stands in it (placed in the editor
 -- since), this fails rather than leave that placement without art. So does
--- the Meeting House or a bush or rock moved or re-pinned since the up, rather
--- than lose that edit. Nobody inside moves: the door tile is the same on both
+-- the Meeting House or a bush or rock moved or re-pinned since the up, or the
+-- house showing a state other than default and lit, rather than lose that
+-- edit. Nobody inside moves: the door tile is the same on both
 -- arts.
 --
 -- ENGINE-OWNED data; deploy.sh runs stop -> migrate -> start.
@@ -29,6 +30,12 @@ BEGIN
         RAISE EXCEPTION 'LLM-1303 down: the Red Monastery asset is gone; the Meeting House would have no art';
     END IF;
     goes_back := EXISTS (SELECT 1 FROM village_object WHERE id = meeting_house AND asset_id = house_art);
+    -- The old art has only its default state, which the house goes back in;
+    -- a state of its own (added in the editor and chosen since) would be
+    -- lost with this art's states, so it fails instead.
+    IF goes_back AND NOT EXISTS (SELECT 1 FROM village_object WHERE id = meeting_house AND current_state IN ('default', 'lit')) THEN
+        RAISE EXCEPTION 'LLM-1303 down: the Meeting House shows a state other than default and lit';
+    END IF;
     -- A refusal anywhere below rolls back the whole down, so it leaves the
     -- house and every prop as they are.
     IF goes_back AND NOT EXISTS (SELECT 1 FROM village_object WHERE id = meeting_house

@@ -191,6 +191,24 @@ func TestMeetingHouseBuildingMigration_Integration(t *testing.T) {
 	exec(`UPDATE village_object SET x = $2, y = $3 WHERE id = $1`, props[2].id, props[2].moved.x, props[2].moved.y)
 	refused(up, "up with the east bush already at its new place", "east raspberry bush by the Meeting House door is not where it stood")
 	exec(`UPDATE village_object SET x = $2 WHERE id = $1`, props[2].id, props[2].old.x)
+	// A prop missing: the up refuses, so the down can take a prop at its new
+	// place as one the up moved.
+	exec(`DELETE FROM village_object WHERE id = $1`, props[3].id)
+	refusedNoProps := func(sql, name, wantErr string) {
+		t.Helper()
+		before := house()
+		if _, err := f.Pool.Exec(ctx, sql); err == nil || !strings.Contains(err.Error(), wantErr) {
+			t.Errorf("%s: err = %v, want the refusal %q", name, err, wantErr)
+		}
+		if after := house(); after != before {
+			t.Errorf("%s: the refused run changed the house from %+v to %+v", name, before, after)
+		}
+	}
+	refusedNoProps(up, "up with the east rock missing", "east rock by the Meeting House door is missing")
+	exec(`INSERT INTO village_object (id, x, y, current_state) VALUES ($1, $2, $3, 'winter-bare')`, props[3].id, props[3].old.x, props[3].old.y)
+	if got := where(); !reflect.DeepEqual(got, want(false)) {
+		t.Fatalf("the refused up with a prop missing moved the others to %+v", got)
+	}
 
 	for pass := 1; pass <= 2; pass++ { // the rerun converges
 		run(up, "up")
@@ -242,6 +260,14 @@ func TestMeetingHouseBuildingMigration_Integration(t *testing.T) {
 	// Down with a second placement in the art refuses.
 	refused(down, "down with a second Meeting House placement", "another placement stands in the Meeting House art")
 	exec(`DELETE FROM village_object WHERE id = '11111111-1303-4000-8000-000000000002'`)
+	// The house itself showing the editor-added state: the down refuses rather than reset
+	// it and delete the state from under it.
+	exec(`UPDATE village_object SET current_state = 'glow' WHERE id = $1`, meetingHouse)
+	refused(down, "down with the house in an editor-added state", "Meeting House shows a state other than default and lit")
+	if n := count(`SELECT count(*) FROM asset_state WHERE asset_id = $1 AND state = 'glow'`, houseArt); n != 1 {
+		t.Errorf("the refused down removed the editor-added state (%d rows)", n)
+	}
+	exec(`UPDATE village_object SET current_state = 'default' WHERE id = $1`, meetingHouse)
 	exec(`DELETE FROM asset_state WHERE asset_id = $1 AND state = 'glow'`, houseArt)
 
 	// With the Red Monastery gone from the catalog, the down refuses rather
