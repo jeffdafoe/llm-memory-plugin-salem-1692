@@ -167,8 +167,10 @@ void fragment() {
 
     vec4 front = texture(TEXTURE, layer(c, 2.0));
     // Going out, the glowing end of the front log dulls with the embers: a
-    // fire colour hotter than they may be is drawn at their hottest.
-    if (alight < 0.999 && front.a > 0.5) {
+    // fire colour hotter than they may be is drawn at their hottest. Only
+    // down among the logs, from a little over the bed: a brass kettle hung
+    // over the fire has fire-coloured lights that stay.
+    if (alight < 0.999 && front.a > 0.5 && c.y >= bed - 0.1) {
         int fk = nearest(front.rgb);
         vec3 e = front.rgb - FIRE[fk];
         int hot = int(round(mix(1.0, 5.0, alight)));
