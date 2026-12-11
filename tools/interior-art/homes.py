@@ -246,34 +246,6 @@ def blue_tiny_room(seed=975):
     return C.shrink(room, BLUE_PALETTE)
 
 
-def blue_small_room(seed=977):
-    """home_blue_small, 112 x 160: the blue tiny home one row deeper, the
-    loft hatch and its ladder at the right; a shelf of pewter and redware
-    and a tin lantern on the post instead of the wheel."""
-    w, h, wall = 112, 160, 48
-    rnd = random.Random(seed)
-    room = C.Room(w, h)
-    C.floorboards(room, 0, wall, w, h, rnd)
-    # The floor worn at the door (LLM-1233): the cue for the way out.
-    C.way_wear(room, C.NEAR_DOORS["home_blue_small"], h - 4, -1, seed + 1233)
-    back_wall(room, w, wall, rnd, (40, 87), blue=True)
-    K.loft_hatch(room, 94, 112, 22, rnd)
-    K.ladder_rails(room, 96, 16, 16, 28)
-    C.casement(room, 65, 11, 81, 27)
-    C.wear(room, 56, 140, 16, 14)
-    C.light_pool(room, 65, wall + 1, 81, wall + 24, 80)
-    C.wall_foot(room, 0, w, wall)
-    K.brick_hearth(room, 2, 38, 0, wall, firebox("home_blue_small"), rnd)
-    K.warming_pan(room, 34, 14)
-    C.shelf(room, 46, 62, 24, rnd, ("plate", "jug", "bowl"))
-    K.lantern(room, 42, 13, lit=False)
-    K.corn_braid(room, 89, 12, rnd, 4)
-    shadows(room, "home_blue_small")
-    # The near wall cut at the floor, the door's gap in it (LLM-1233).
-    C.near_wall(room, "home_blue_small", w, h, rnd, 0.42)
-    return C.shrink(room, BLUE_PALETTE + K.CORN)
-
-
 def tent_room(seed=979):
     """tent, 96 x 112: the player's linen wedge tent from inside, its back
     end closed, the ground from the back wall (y 48) to the door; a lantern
@@ -395,22 +367,6 @@ ROOMS = {
         "covers": {"bed_north": (80, 56, 32, 32), "bed_south": (80, 110, 32, 32)},
         "anims": [KETTLE_FIRE],
     },
-    "home_blue_small": {
-        "sheets": ("home_blue_small_common", "home_blue_small_pieces"),
-        "daylight": "home_blue_small_daylight",
-        "size": (112, 160),
-        "pieces": [
-            ((96, 28, 16, 32, 65), _ladder),
-            ((80, 60, 32, 44, 87), _bed(K.BUTTERNUT, "overshot")),
-            ((80, 114, 32, 44, 141), _bed(K.GREEN, "check")),
-            ((32, 86, 29, 25, 104), _table),
-            ((0, 112, 16, 48, 159), _cupboard),
-            ((16, 144, 32, 16, 159), _chest),
-        ],
-        "seats": ((24, 108), (68, 108)),
-        "covers": {"bed_north": (80, 72, 32, 32), "bed_south": (80, 126, 32, 32)},
-        "anims": [KETTLE_FIRE],
-    },
     "tent": {
         "sheets": ("tent_common", "tent_pieces"),
         "daylight": "tent_daylight",
@@ -446,9 +402,6 @@ SHEETS = {
     "home_blue_tiny_common": lambda: C.split_daylight(blue_tiny_room)[0],
     "home_blue_tiny_daylight": lambda: C.split_daylight(blue_tiny_room)[1],
     "home_blue_tiny_pieces": lambda: pieces_sheet("home_blue_tiny", 976),
-    "home_blue_small_common": lambda: C.split_daylight(blue_small_room)[0],
-    "home_blue_small_daylight": lambda: C.split_daylight(blue_small_room)[1],
-    "home_blue_small_pieces": lambda: pieces_sheet("home_blue_small", 978),
     "tent_common": lambda: C.split_daylight(tent_room)[0],
     "tent_daylight": lambda: C.split_daylight(tent_room)[1],
     "tent_pieces": lambda: pieces_sheet("tent", 980, K.TENT_PIECE_PALETTE, outline=0.3, ring=0.15),

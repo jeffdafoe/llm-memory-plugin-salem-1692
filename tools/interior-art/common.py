@@ -573,7 +573,6 @@ NEAR_DOORS = {
     "home_red_medium": 56,
     "home_red_small": 56,
     "home_blue_tiny": 56,
-    "home_blue_small": 56,
 }
 
 

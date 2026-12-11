@@ -5302,7 +5302,7 @@ func _test_home_rooms() -> void:
         for p in room["pieces"]:
             var r := Rect2i(int(p["x"]), int(p["y"]), int(p["w"]), int(p["h"]))
             _check("%s: piece %s inside the room" % [key, r], Rect2i(Vector2i.ZERO, size).encloses(r), true)
-    _check("five house types", homes, 5)
+    _check("four house types", homes, 4)
     var any_home: Dictionary = _catalog().rooms[HOME + "home_red_medium"]
     _check("no structure, no room", InteriorRooms.room_for("", any_home), {})
     _check("a plan with art that is not drawn", InteriorRooms.room_for("x", {"art": "nope"}), {})
@@ -6222,7 +6222,7 @@ func _test_packed_room_sheets() -> void:
         if InteriorRooms.ROOMS[key].has("near_door"):
             near += 1
             _check("%s: the near door at density 2" % key, int(InteriorRooms.ROOMS[key].get("density", 1)), 2)
-    _check("eleven rooms have a near door", near, 11)
+    _check("ten rooms have a near door", near, 10)
     _done()
 
 

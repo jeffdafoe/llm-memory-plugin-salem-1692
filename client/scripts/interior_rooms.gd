@@ -437,33 +437,6 @@ const ROOMS := {
             {"kind": "stool", "x": 88, "y": 104, "west": true},
         ],
     },
-    "home_blue_small": {
-        "sheet": "res://assets/interiors/home_blue_small_common.png",
-        "pieces_sheet": "res://assets/interiors/home_blue_small_pieces.png",
-        "daylight": "res://assets/interiors/home_blue_small_daylight.png",
-        "near_door": "res://assets/interiors/near_door.png",
-        "density": 2,
-        "size": Vector2i(112, 160),
-        "pieces": [
-            {"x": 96, "y": 28, "w": 16, "h": 32, "sort_y": 65},
-            {"x": 80, "y": 60, "w": 32, "h": 44, "sort_y": 87},
-            {"x": 80, "y": 114, "w": 32, "h": 44, "sort_y": 141},
-            {"x": 32, "y": 86, "w": 29, "h": 25, "sort_y": 104},
-            {"x": 0, "y": 112, "w": 16, "h": 48, "sort_y": 159},
-            {"x": 16, "y": 144, "w": 32, "h": 16, "sort_y": 159},
-        ],
-        "covers": {
-            "bed_north": {"x": 80, "y": 72, "w": 32, "h": 32},
-            "bed_south": {"x": 80, "y": 126, "w": 32, "h": 32},
-        },
-        "anims": [
-            {"sheet": "res://assets/interiors/home_fire_kettle.png", "frames": 3, "fps": 8.0, "x": 12, "y": 36, "kind": "fire"},
-        ],
-        "seats": [
-            {"kind": "ladder", "x": 24, "y": 108},
-            {"kind": "ladder", "x": 68, "y": 108, "west": true},
-        ],
-    },
     # The player's tent (LLM-798): the Traveler's Camp interior, the bedroll
     # along the left (its front layer the sleeper's cover) and a small pack.
     # Built by build_rooms.gd's _tent(), which prints these.
