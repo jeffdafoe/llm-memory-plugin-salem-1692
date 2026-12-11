@@ -15,7 +15,9 @@ shader_type canvas_item;
 // rising and falling in slow tongues, swaying higher up, and noise rising
 // through it that tears licks off its top. The script runs the time (`t`,
 // faster in a flare), how high it burns (`burn`) and its slow swell (`swell`),
-// which also drives the glow on the room.
+// which also drives the glow on the room. `alight` (LLM-1277) is how far the
+// fire is burning at all: 1 as ever, 0 out, no flame left and the embers
+// dulled to a dark red glow (a home nobody is in).
 
 const float LAYERS = 3.0;
 const vec3 FIRE[7] = vec3[](
@@ -29,6 +31,7 @@ const float STEPS[7] = float[](0.1, 0.24, 0.36, 0.5, 0.66, 0.84, 1.08);
 
 uniform float t = 0.0;
 uniform float burn = 1.0;
+uniform float alight = 1.0;
 uniform float swell = 1.0;
 uniform float seed = 0.0;
 uniform vec2 art = vec2(48.0, 36.0);
@@ -118,6 +121,8 @@ int flame(vec2 px) {
     // Thin at the firebox's sides, and gone under the bed.
     heat *= smoothstep(0.02, 0.14, c.x) * (1.0 - smoothstep(0.86, 0.98, c.x));
     heat *= clamp(1.0 + v * 4.0, 0.0, 1.0);
+    // Going out, the flames sink into the bed and are gone.
+    heat *= alight;
     int f = level(heat);
     // Up in the licks no darkest red: no dark rims floating.
     if (f >= 1 || (f == 0 && v < 0.35)) {
@@ -144,7 +149,7 @@ void fragment() {
     // in patches; dimmer as the fire burns low.
     vec4 ember = texture(TEXTURE, layer(c, 1.0));
     if (ember.a > 0.5) {
-        float breath = noise(px * 0.35 + vec2(tt * 0.45, -tt * 0.3)) + 0.25 * (burn - 1.0);
+        float breath = noise(px * 0.35 + vec2(tt * 0.45, -tt * 0.3)) + 0.25 * (burn - 1.0) - 0.6 * (1.0 - alight);
         int k = clamp(nearest(ember.rgb) + int(floor((breath - 0.5) * 3.2 + 0.5)), 0, 5);
         col = vec4(FIRE[k], 1.0);
     }

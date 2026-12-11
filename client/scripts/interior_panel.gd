@@ -3843,8 +3843,19 @@ func _tend_hearths(delta: float) -> void:
         if world.has_method("engine_now_unix"):
             now = world.engine_now_unix()
     var daylight := _daylight.modulate.a if _daylight != null and _daylight.texture != null else 0.0
+    # A home's fire is kept by its villagers: with none of them in, it is out
+    # (LLM-1277), a player alone in the room or not.
+    var out: bool = _is_home() and world != null and world.has_method("villager_home") and not world.villager_home(structure_id)
     for fire in _hearths():
+        fire.put_out(out)
         fire.tick(delta, daylight, lit_until, now)
+
+
+## Whether the room open is a home's: its plan is a house type's (it lists the
+## house types it is for), not one building's own.
+func _is_home() -> bool:
+    var plan: Dictionary = Catalog.room_plan(structure_id, room_name)
+    return not (plan.get("assets", []) as Array).is_empty()
 
 
 ## The hearth fires drawn in the room.
