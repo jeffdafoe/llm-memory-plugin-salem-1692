@@ -4302,8 +4302,9 @@ var perceptionScenarios = []perceptionScenario{
 		summary: "The farmer who raises meat (Elizabeth Ellis) stands at her farm carrying the cuts she made, plus " +
 			"skillets she does not make; both are inputs to fried meat and stew, which only the Tavern and Inn cook " +
 			"(the live LLM-1302 case: her own meat read 'used to produce fried meat or stew' and she called " +
-			"produce(fried_meat) at the farm, 131 rejections in eleven days). The golden pins her own meat bare in the " +
-			"carry line, while the skillets keep their use note. A regression that annotated her own " +
+			"produce(fried_meat) at the farm, 131 rejections in eleven days). With a customer in the room, the golden " +
+			"pins her own meat bare in both the carry line and 'Your goods to sell', while the skillets keep their use " +
+			"note. A regression that annotated her own " +
 			"stock would point her at recipes her trade does not make again.",
 		build: farmerHoldingOwnMeat,
 	},
@@ -9457,6 +9458,8 @@ func TestVendorOperatingCueOnlyDuringOperatingHours(t *testing.T) {
 		"ironmaster_batch_in_flight":              true,
 		"ironmaster_batch_in_flight_low_firewood": true,
 		"ironmaster_woken_mid_batch_for_ore":      true,
+		// LLM-1302: Elizabeth keeps her farm on shift, at post, with a customer in.
+		"farmer_holding_own_meat": true,
 	}
 	for _, sc := range perceptionScenarios {
 		sc := sc
@@ -9600,6 +9603,8 @@ func TestVendorConcessionLineOnlyWhenTradeSlow(t *testing.T) {
 		"ironmaster_batch_in_flight":              true,
 		"ironmaster_batch_in_flight_low_firewood": true,
 		"ironmaster_woken_mid_batch_for_ore":      true,
+		// LLM-1302: the farmer fixture carries no sales, so her week reads thin.
+		"farmer_holding_own_meat": true,
 	}
 	for _, sc := range perceptionScenarios {
 		sc := sc
@@ -12379,12 +12384,14 @@ func hungryActorHoldingRawMeat() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta)
 
 // farmerHoldingOwnMeat is the LLM-1302 fixture: the farmer who raises meat stands
 // at her farm on shift with cuts of her own meat and some skillets. Both feed
-// fried meat and stew, which her trade does not cook. Her own meat must render
-// bare (no "used to produce"); the skillets, which she does not make, keep the
-// LLM-166 note.
+// fried meat and stew, which her trade does not cook. A customer (Lewis Walker)
+// is in a huddle with her, so both the carry line and "Your goods to sell"
+// render. Her own meat must be bare (no "used to produce") on both; the
+// skillets, which she does not make, keep the LLM-166 note.
 func farmerHoldingOwnMeat() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	const (
 		elizabethID = sim.ActorID("elizabeth")
+		lewisID     = sim.ActorID("lewis")
 		farm        = sim.StructureID("ellis_farm")
 	)
 	start, end := 360, 1080 // 06:00–18:00
@@ -12404,12 +12411,28 @@ func farmerHoldingOwnMeat() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "meat", Source: sim.RestockSourceProduce, Max: 20},
 		}},
+		// A customer in a huddle with her at her post renders "Your goods to
+		// sell", the second surface that carries the use note.
+		CurrentHuddleID:    "h1",
+		BusinessownerState: &sim.BusinessownerState{},
+		Acquaintances:      map[string]sim.Acquaintance{"Lewis Walker": {}},
+	}
+	lewis := &sim.ActorSnapshot{
+		Kind:              sim.KindNPCShared,
+		DisplayName:       "Lewis Walker",
+		State:             sim.StateIdle,
+		Pos:               sim.WorldPos{X: 101, Y: 100}.Tile(),
+		InsideStructureID: farm,
+		CurrentHuddleID:   "h1",
 	}
 	snap := &sim.Snapshot{
 		LocalMinuteOfDay: &now,
 		NeedThresholds:   sim.NeedThresholds{},
 		Assets:           emptyAssetSet,
-		Actors:           map[sim.ActorID]*sim.ActorSnapshot{elizabethID: elizabeth},
+		Actors:           map[sim.ActorID]*sim.ActorSnapshot{elizabethID: elizabeth, lewisID: lewis},
+		Huddles: map[sim.HuddleID]*sim.Huddle{
+			"h1": {ID: "h1", Members: map[sim.ActorID]struct{}{elizabethID: {}, lewisID: {}}},
+		},
 		Structures: map[sim.StructureID]*sim.Structure{
 			farm: plainStructure(farm, "Ellis Farm"),
 		},
