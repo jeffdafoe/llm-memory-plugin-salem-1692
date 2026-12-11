@@ -236,6 +236,15 @@ func wheel_step(sid: String, steps: int) -> int:
     return int(_wheel_at.get(sid, 0.0) / float(wheel["steps"]) * steps) % steps
 
 
+## Whether the door of `sid` stands open for its keeper being in (a door with
+## `keeper_holds`): the room's own near door (interior_panel.gd) stays open
+## with it and makes no sound (LLM-1293).
+func keeper_holds_open(sid: String) -> bool:
+    if not _buildings.has(sid) or not is_instance_valid(_buildings[sid]):
+        return false
+    return door_of(str(_buildings[sid].get_meta("asset_id", ""))).get("keeper_holds", false) and _keeper_in(sid)
+
+
 ## Whether the keeper of `sid` (a villager who works there) is inside it.
 func _keeper_in(sid: String) -> bool:
     for id in _world.placed_npcs:

@@ -802,6 +802,9 @@ func open(sid: String, in_room := "") -> void:
     structure_id = sid
     room_name = in_room
     room = r
+    # A near door its keeper holds open is open already (LLM-1293).
+    if _keeper_holds_near_door():
+        _near_swing = 1.0
     # A room has no × (LLM-1226): its doors are the way through and out. A
     # stall has no inside to leave, so its window keeps one — as does a room
     # whose floor plan has not landed, which has no door to tap yet.
@@ -3216,7 +3219,7 @@ func _swing_open(to: String) -> void:
     var shut: bool
     if _is_near_door(to):
         # The near door swings through its frames (_shut_doors), not at once.
-        shut = _near_swing <= 0.0 and _near_hold <= 0.0
+        shut = _near_swing <= 0.0 and _near_hold <= 0.0 and not _keeper_holds_near_door()
         _near_hold = HALL_DOOR_HOLD
     else:
         shut = not _door_open_left.has(to) and not vacant_rooms.has(to)
@@ -3338,14 +3341,22 @@ func _draw_near_door() -> void:
     _near_frame()
 
 
-## Each frame in a room: the near door swings open while it is held open and
-## shuts after, through its frames over HALL_DOOR_SWING seconds.
+## Each frame in a room: the near door swings open while it is held open (by
+## someone going through, or by the keeper being in) and shuts after, through
+## its frames over HALL_DOOR_SWING seconds.
 func _swing_near_door(delta: float) -> void:
-    if _near_hold <= 0.0 and _near_swing <= 0.0:
+    var kept := _keeper_holds_near_door()
+    if _near_hold <= 0.0 and _near_swing <= 0.0 and not kept:
         return
     _near_hold = maxf(0.0, _near_hold - delta)
-    _near_swing = move_toward(_near_swing, 1.0 if _near_hold > 0.0 else 0.0, delta / HALL_DOOR_SWING)
+    _near_swing = move_toward(_near_swing, 1.0 if _near_hold > 0.0 or kept else 0.0, delta / HALL_DOOR_SWING)
     _near_frame()
+
+
+## Whether the room's near door is the building's door its keeper holds open
+## (building_doors.gd keeper_holds_open: Lewis in his Workshop) (LLM-1293).
+func _keeper_holds_near_door() -> bool:
+    return room.has("near_door") and world != null and world.building_doors.keeper_holds_open(structure_id)
 
 
 func _near_frame() -> void:

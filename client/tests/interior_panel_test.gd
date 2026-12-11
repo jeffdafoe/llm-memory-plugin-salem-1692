@@ -125,6 +125,7 @@ const TESTS := [
     "_test_tavern_upstairs",
     "_test_hall_doors_swing",
     "_test_near_door",
+    "_test_near_door_kept_open_by_keeper",
     "_test_tent_bedroll_tap",
     "_test_sleep_tint",
     "_test_packed_room_art",
@@ -5799,6 +5800,79 @@ func _test_near_door() -> void:
     _check("the player upstairs on the same square: no swing", _panel._near_hold, 0.0)
     _panel.close()
     _clear_people()
+    _done()
+
+
+## LLM-1293: the Workshop's barn doors stand open while Lewis, its keeper, is
+## in (building_doors.gd keeper_holds), and its room's near door with them: the
+## player coming in finds it open, and no one going through it makes it creak.
+## Once he is out it swings shut, and it creaks again for whoever goes through.
+func _test_near_door_kept_open_by_keeper() -> void:
+    const WORKSHOP_ID := "019e0e3c-56fb-71a2-96b3-0f0740b6077b"
+    const WORKSHOP_ART := "6d5f8a2a-e5e8-4bb8-a867-40d96b2435ca"
+    _clear_people()
+    _panel.close()
+    var sound: Node = root.get_node_or_null("Sound")
+    _check("the Sound autoload", sound != null, true)
+    if sound == null:
+        _done()
+        return
+    var plays := func(before: int) -> int: return posmod(int(sound._next_voice) - before, sound.VOICES)
+    var shop := Node2D.new()
+    shop.set_meta("object_id", WORKSHOP_ID)
+    shop.set_meta("asset_id", WORKSHOP_ART)
+    _world.building_doors.placed(shop)
+    var plan: Dictionary = _catalog().room_plan(WORKSHOP_ID, "")
+    var door_square: Vector2i = InteriorRooms.square_of(plan["door"]["square"])
+    var lewis := _person("lewis", _salem(), WORKSHOP_ID, {"work_structure_id": WORKSHOP_ID})
+    _person("pc", _farmer(), WORKSHOP_ID)
+    _panel.open(WORKSHOP_ID)
+    var door: Sprite2D = _panel._near_door
+    _check("Lewis in, the player in from the village: the door open already", door.frame, 2)
+
+    # Someone in by it and out again while Lewis is in: no creak, it stays open.
+    var silas := _person("silas", _farmer(), "")
+    _panel.refresh()
+    var before: int = sound._next_voice
+    silas.set_meta("inside", true)
+    silas.set_meta("inside_structure_id", WORKSHOP_ID)
+    silas.set_meta("room_square", [door_square.x, door_square.y])
+    _world.placed_npcs["pc"].set_meta("room_square", [door_square.x - 1, door_square.y])
+    _panel.refresh()
+    _panel._shut_doors(_panel.HALL_DOOR_HOLD + _panel.HALL_DOOR_SWING + 0.1)
+    silas.set_meta("inside", false)
+    silas.remove_meta("room_square")
+    _panel.refresh()
+    _panel._shut_doors(_panel.HALL_DOOR_HOLD + _panel.HALL_DOOR_SWING + 0.1)
+    _check("someone in and out by it while Lewis is in: no creak, still open", [plays.call(before), door.frame], [0, 2])
+    # The player's own way out while Lewis is in: no creak.
+    var went := []
+    var on_way := func(to: String): went.append(to)
+    _panel.room_tapped.connect(on_way)
+    var spot := InteriorRooms.spot_at(_panel.room, door_square)
+    _panel._holder("pc").position = Vector2(int(spot["x"]), int(spot["y"]))
+    before = sound._next_voice
+    _panel._walk_there_then(door_square, InteriorRooms.OUTSIDE)
+    _panel._walk_then(_panel.HALL_DOOR_SWING + 0.01)
+    _check("the player out by it while Lewis is in: no creak", [went, plays.call(before)], [[InteriorRooms.OUTSIDE], 0])
+    _panel.room_tapped.disconnect(on_way)
+
+    # Lewis out: it swings shut, and someone coming in by it creaks it open.
+    lewis.set_meta("inside", false)
+    lewis.remove_meta("room_square")
+    _panel.refresh()
+    _panel._shut_doors(_panel.HALL_DOOR_HOLD + _panel.HALL_DOOR_SWING + 0.1)
+    _panel._shut_doors(_panel.HALL_DOOR_SWING + 0.1)
+    _check("Lewis out: it swings shut", door.frame, 0)
+    before = sound._next_voice
+    silas.set_meta("inside", true)
+    silas.set_meta("room_square", [door_square.x, door_square.y])
+    _panel.refresh()
+    _check("Lewis out, someone in by it: it creaks", plays.call(before), 1)
+    _panel.close()
+    _clear_people()
+    _world.building_doors._buildings.erase(WORKSHOP_ID)
+    shop.free()
     _done()
 
 
