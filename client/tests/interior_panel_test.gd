@@ -5864,6 +5864,21 @@ func _test_near_door_kept_open_by_keeper() -> void:
     _panel._shut_doors(_panel.HALL_DOOR_HOLD + _panel.HALL_DOOR_SWING + 0.1)
     _panel._shut_doors(_panel.HALL_DOOR_SWING + 0.1)
     _check("Lewis out: it swings shut", door.frame, 0)
+    # Lewis back in by it, the door shut: no creak here (the barn doors outside
+    # make theirs), and it stays open past a crossing's hold (code_review).
+    before = sound._next_voice
+    lewis.set_meta("inside", true)
+    lewis.set_meta("room_square", [door_square.x, door_square.y])
+    _panel.refresh()
+    _check("Lewis in by the shut door: no creak", plays.call(before), 0)
+    _panel._shut_doors(_panel.HALL_DOOR_HOLD + _panel.HALL_DOOR_SWING + 0.1)
+    _panel._shut_doors(_panel.HALL_DOOR_SWING + 0.1)
+    _check("Lewis in: it stays open past the hold", door.frame, 2)
+    lewis.set_meta("inside", false)
+    lewis.remove_meta("room_square")
+    _panel.refresh()
+    _panel._shut_doors(_panel.HALL_DOOR_HOLD + _panel.HALL_DOOR_SWING + 0.1)
+    _panel._shut_doors(_panel.HALL_DOOR_SWING + 0.1)
     before = sound._next_voice
     silas.set_meta("inside", true)
     silas.set_meta("room_square", [door_square.x, door_square.y])
