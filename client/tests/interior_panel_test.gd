@@ -5358,7 +5358,7 @@ func _test_home_sleepers_in_bed() -> void:
 
     # Waking: on the floor, no cover.
     silence.set_meta("dormant", "")
-    silence.set_meta("room_square", [2, 3])
+    silence.set_meta("room_square", [4, 3])
     _panel._signature = ""
     _panel.refresh()
     held = _panel._holder("silence")

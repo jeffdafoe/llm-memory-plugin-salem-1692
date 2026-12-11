@@ -133,26 +133,26 @@
             ]
         },
         {
-            "assets": ["Red House (Medium)"],
+            "assets": ["Red House (Medium)", "House West (Medium)"],
             "art": "home_red_medium",
             "name": "Home",
             "grid": [
                 "#######",
                 "#######",
                 "#######",
-                "....#b#",
-                "b#.####",
-                "##.####",
+                "#b#....",
+                "####.#b",
+                "####.##",
                 "##...##"
             ],
             "door": {"square": [3, 6], "at": [56, 111], "facing": "north"},
-            "keeper": {"square": [0, 3], "at": [10, 62], "facing": "south"},
+            "keeper": {"square": [6, 3], "at": [102, 62], "facing": "south"},
             "stations": [
-                {"id": "bed", "kind": "bed", "square": [5, 3], "at": [96, 72], "facing": "south", "pose": "sleep", "use": ["sleep"]},
-                {"id": "pallet", "kind": "bed", "square": [0, 4], "at": [16, 89], "facing": "south", "pose": "sleep", "use": ["sleep"]},
-                {"id": "chair_west", "kind": "seat", "square": [2, 5], "at": [40, 92], "facing": "east", "pose": "seat"},
-                {"id": "hearth", "kind": "stand", "square": [1, 3], "at": [24, 62], "facing": "north"},
-                {"id": "chest", "kind": "stand", "square": [4, 6], "at": [72, 110], "facing": "east"}
+                {"id": "bed", "kind": "bed", "square": [1, 3], "at": [16, 72], "facing": "south", "pose": "sleep", "use": ["sleep"]},
+                {"id": "pallet", "kind": "bed", "square": [6, 4], "at": [96, 89], "facing": "south", "pose": "sleep", "use": ["sleep"]},
+                {"id": "chair_east", "kind": "seat", "square": [4, 5], "at": [72, 92], "facing": "west", "pose": "seat"},
+                {"id": "hearth", "kind": "stand", "square": [5, 3], "at": [88, 62], "facing": "north"},
+                {"id": "chest", "kind": "stand", "square": [2, 6], "at": [40, 110], "facing": "west"}
             ]
         },
         {

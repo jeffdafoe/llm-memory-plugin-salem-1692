@@ -73,6 +73,13 @@ const HOUSE_SOUTH_SMALL := "f77dcbcb-e869-4ede-80c6-62abb5726fdf"
 const HOUSE_SOUTH_SMALL_DOOR_AT := Vector2(16, -47)
 const HOUSE_SOUTH_SMALL_DOOR_FRAME := Vector2(26, 66)
 const HOUSE_SOUTH_SMALL_DOOR_STEPS := 3
+## House West (Medium) (migration LLM-1278-house-west-medium), the medium homes,
+## their door in the west gable end too, painted by the same house.py; its
+## --check reads these four lines too.
+const HOUSE_WEST_MEDIUM := "79a9bd4f-71fe-4ab8-8898-542de79f870c"
+const HOUSE_WEST_MEDIUM_DOOR_AT := Vector2(-65, -49)
+const HOUSE_WEST_MEDIUM_DOOR_FRAME := Vector2(20, 72)
+const HOUSE_WEST_MEDIUM_DOOR_STEPS := 3
 const DOORS := {
     TAVERN: {"art": preload("res://assets/structures/tavern-door.png"), "at": TAVERN_DOOR_AT,
         "frame": TAVERN_DOOR_FRAME, "steps": TAVERN_DOOR_STEPS},
@@ -88,6 +95,8 @@ const DOORS := {
         "frame": HOUSE_WEST_SMALL_DOOR_FRAME, "steps": HOUSE_WEST_SMALL_DOOR_STEPS},
     HOUSE_SOUTH_SMALL: {"art": preload("res://assets/structures/house_south_small-door.png"), "at": HOUSE_SOUTH_SMALL_DOOR_AT,
         "frame": HOUSE_SOUTH_SMALL_DOOR_FRAME, "steps": HOUSE_SOUTH_SMALL_DOOR_STEPS},
+    HOUSE_WEST_MEDIUM: {"art": preload("res://assets/structures/house_west_medium-door.png"), "at": HOUSE_WEST_MEDIUM_DOOR_AT,
+        "frame": HOUSE_WEST_MEDIUM_DOOR_FRAME, "steps": HOUSE_WEST_MEDIUM_DOOR_STEPS},
 }
 ## The state whose look is the door sheet's second row.
 const LIT_STATE := "lit"

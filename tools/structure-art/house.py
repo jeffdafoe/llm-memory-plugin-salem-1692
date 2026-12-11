@@ -1,8 +1,10 @@
-"""Paints salem's small homes, House West (Small) (LLM-1259), whose door is in
-the west gable end, and House South (Small) (LLM-1275), whose door is in the
-long south wall: one plan, two ways in. Every pixel is drawn here, no pack art.
+"""Paints salem's hall houses: House West (Small) (LLM-1259), whose door is in
+the west gable end, House South (Small) (LLM-1275), whose door is in the long
+south wall, and House West (Medium) (LLM-1278), the bigger household, its
+door in the west gable end too: one plan, two ways in, two sizes. Every pixel
+is drawn here, no pack art.
 
-    python tools/structure-art/house.py                            # both houses
+    python tools/structure-art/house.py                            # every house
     python tools/structure-art/house.py --house house_south_small  # one of them
     python tools/structure-art/house.py --out DIR                  # elsewhere (prototypes)
     python tools/structure-art/house.py --house NAME --seed N --out DIR   # a variant of one house
@@ -35,13 +37,20 @@ to the yard.
   between two casements, the chimney at the west end, the path out to the
   south. Laid out on the home_red_small room inside: its hearth at the west end
   of the back wall, its door a little east of the middle of the near wall.
+  House West (Medium): House West (Small)'s door and chimney on a south wall a
+  third longer, three casements along it, turned 14 degrees further so it does
+  not read as the small house drawn bigger. On its east end a lean-to woodshed
+  put up later by a rougher hand: lower, a roof of long grey boards, out of
+  line with the house's walls, open to the south with the firewood stacked
+  inside. The room inside is the home_red_medium plan, its hearth at the east
+  end (LLM-1278).
 
 Seen nearly straight on, turned a little: the south wall faces down, its
 east end a little farther off; the west gable end shows to the left, in the
 light. The houses keep the way their door points (Jeff, 2026-12-06), and the
 name says it: House West goes in from the west, House South from the south.
-(Small): one room and a loft, for a couple or a small household; a large house
-for the same door side would be another plan.
+(Small): one room and a loft, for a couple or a small household; (Medium):
+the same room longer, for a bigger one.
 The generic pieces (clapboard, shingles, the sill wall, the shrink) are the
 Inn's (inn.py); the painting kit lives in tools/landscape-art.
 
@@ -69,18 +78,15 @@ import inn as I         # noqa: E402  (the Inn's generic pieces: they take a fac
 
 OUT_DIR = os.path.join(B.ROOT, "client", "assets", "structures")
 DENSITY = 2
-FW, FH = 128, 128
 
 # The house on the ground (pack px): its south-east corner N, the way along
-# the south wall to the west (A) and the way back to the north (BV). Turned
-# about 25 degrees, the other way from the Inn's: the west end comes toward
-# the viewer, so the south wall's west corner is the nearest and the west
-# gable end shows.
-N = (106.0, 96.0)
-A = (-1.0, 0.22)
-BV = (-0.46, -0.48)
-UW, VD = 48.0, 44.0         # the south wall and the gable ends: about 18 by 16 feet, a hall for a
-                            # family (LLM-1273; it was 30 deep and read as a shed beside a villager)
+# the south wall to the west (A) and the way back to the north (BV), each a
+# house's own (BASE, HOUSES). The small houses are turned about 25 degrees, the
+# other way from the Inn's: the west end comes toward the viewer, so the south
+# wall's west corner is the nearest and the west gable end shows.
+VD = 44.0                   # the gable ends: with the small houses' 48 of south wall, about 18 by
+                            # 16 feet, a hall for a family (LLM-1273; at 30 deep it read as a shed
+                            # beside a villager). UW, the south wall, is in BASE and HOUSES.
 E = 34.0                    # the eaves: one storey and a loft under the roof
 RV = VD / 2                 # the ridge over the middle: a plain gable
 PEAK = 32.0                 # the ridge over the eaves: steep (32 over 22, a little shallower than 24 over 15 at 30 deep)
@@ -102,6 +108,20 @@ FRONT_T, END_T = 0.6, 0.72          # how the south wall and the west end take t
 #   WOOD_U     u, u: the woodpile against the south wall
 #   BLOCK_U    u: the chopping block in the yard
 #   PATH       how far the path bends along the wall and runs out from it
+# The plan's size and its frame, as the small houses have them; a house
+# that is bigger says so in its own HOUSES entry.
+#   A, BV      the way along the south wall to the west and the way back to the north
+#   N          the south-east corner of the house on the frame
+#   UW         the south wall's length
+#   ROOF_N     the shingles across the front slope (22 across 48 keeps their size)
+#   FW, FH     the frame (pack px)
+#   ANCHOR_PX  the catalog's anchor: gp(UW / 2, VD / 2) at density 2, to the whole pixel
+#   SHED       u, h, h, v, v: a lean-to woodshed on the east end, SHED[0] long,
+#              its roof from SHED[1] against the gable end down to SHED[2] at
+#              its east eave, its open side at v SHED[3] and its back wall at
+#              SHED[4]; None: no shed
+BASE = dict(A=(-1.0, 0.22), BV=(-0.46, -0.48), N=(106.0, 96.0), UW=48.0, ROOF_N=22, FW=128, FH=128, ANCHOR_PX=(144, 181), SHED=None)
+
 HOUSES = {
     "house_west_small": dict(
         TITLE="House West (Small)", SEED=1259,
@@ -122,11 +142,30 @@ HOUSES = {
         WOOD_U=(38.5, 45.5), BLOCK_U=3.0, PATH=(9.0, 21.0),     # the woodpile clear of the east corner, the block in the west yard, the path out south
         MIGRATION="LLM-1275-house-south-small_up.sql",
         ASSET_ID="f77dcbcb-e869-4ede-80c6-62abb5726fdf", CONST="HOUSE_SOUTH_SMALL"),
+    "house_west_medium": dict(
+        # House West (Small)'s plan, a third longer, with the woodshed on the
+        # east end. The door in the west gable end as the small one's; the
+        # hearth inside is at the east end (home_red_medium), so the chimney
+        # is there too.
+        TITLE="House West (Medium)", SEED=1278,
+        # Turned 14 degrees further than the small houses, so the two don't
+        # read as one house drawn twice: the west end and its door face the
+        # viewer more, the south wall runs off more steeply (Jeff, 2026-12-11).
+        A=(-0.8592, 0.3294), BV=(-0.6874, -0.4117),
+        N=(96.0, 93.0), UW=64.0, ROOF_N=29, FW=128, FH=128, ANCHOR_PX=(107, 189),
+        SHED=(20.0, 18.5, 14.0, -3.5, 34.0),
+        DOOR_WALL="west", DOOR=(17.0, 27.0, 31.0),
+        WINDOWS=((6.5, 15.5, 14.5, 26.0, True), (26.0, 34.0, 15.5, 25.0, False), (43.5, 50.0, 16.0, 24.5, False)),
+        CHIMNEY=(53.0, 61.5),
+        WOOD_U=None, BLOCK_U=52.0, PATH=(16.0, 13.0),
+        MIGRATION="LLM-1278-house-west-medium_up.sql",
+        ASSET_ID="79a9bd4f-71fe-4ab8-8898-542de79f870c", CONST="HOUSE_WEST_MEDIUM"),
 }
 
 
 def use(name):
     """Paint `name` from here on: its HOUSES values become this module's."""
+    globals().update(BASE)
     globals().update(HOUSES[name])
     globals()["NAME"] = name
 
@@ -183,8 +222,10 @@ LIT_PALETTE = I.LIT + I.WARM + PALETTE
 # ---------------------------------------------------------------- the house
 
 def shadow(sd):
-    """The house's shadow down and right off the south wall's east end."""
-    a, b = gp(UW, 0), gp(UW, VD)
+    """The house's shadow down and right off the south wall's east end (the
+    shed's, when it has one)."""
+    east = UW + (SHED[0] if SHED else 0.0)
+    a, b = gp(east, 0), gp(east, VD)
     for grow, v in ((1.0, 110), (0.72, 170), (0.45, 255)):
         sd.polygon(sc([a, (a[0] + 9 * grow, a[1] + 4 * grow), (b[0] + 9 * grow, b[1] + 3 * grow), b]), fill=v)
 
@@ -505,8 +546,8 @@ def roof(d, rnd):
     d.polygon(sc([g(0.2, E - 0.2), g(RV, E + PEAK - 0.3), g(RV, E + PEAK - 2.2), g(0.2, E - 1.8)]), fill=B.ramp(I.CLAP, 0.22))
     d.polygon(sc([g(RV, E + PEAK - 0.3), g(VD - 0.2, E - 0.2), g(VD - 0.2, E - 1.8), g(RV, E + PEAK - 2.2)]), fill=B.ramp(I.CLAP, 0.22))
     # 18 courses up the slope keep the shingles the size they were on the
-    # shorter roof (13 courses at 30 deep); 22 across the unchanged south wall.
-    I.slope_shingles(d, at, 18, 22, rnd, gone=0.007, moss=2, newer=0.06)
+    # shorter roof (13 courses at 30 deep); ROOF_N across the south wall.
+    I.slope_shingles(d, at, 18, ROOF_N, rnd, gone=0.007, moss=2, newer=0.06)
     # Worn where the weather sits: a few shingles split and gone grey-dark,
     # a run of a course sagging.
     wrnd = random.Random(rnd.random())
@@ -579,32 +620,34 @@ def chimney(d, rnd):
     I.rough_line(d, [gp(u0 - 0.5, v0 - 0.5, base0 + 0.6), gp(u1 + 0.5, v0 - 0.5, base0 + 0.6)], B.ramp(CLAY, 0.5), 1.0, rnd)
 
 
-def woodpile(d, sd, rnd):
+def woodpile(d, sd, rnd, wood_u=None, back=0.0, top=12.0):
     """Split firewood stacked against the south wall at its east end, under
-    the eave, the end grain out toward the yard: each round or wedge its own
+    the eave (or along `wood_u` with its back at v `back`, `top` high: in the
+    woodshed), the end grain out toward the yard: each round or wedge its own
     shape and shade, some standing proud of the face, the top not quite
-    level."""
-    u0, u1 = WOOD_U
+    level. sd None: it casts no shadow (under a roof)."""
+    u0, u1 = wood_u or WOOD_U
     dv = WOOD_DEPTH
-    f = front(-dv)
-    sd.polygon(sc([gp(u0, -dv), gp(u1, -dv), gp(u1 + 3.0, -dv + 1.5), gp(u0 + 3.0, -dv + 1.5)]), fill=230)
+    f = front(back - dv)
+    if sd is not None:
+        sd.polygon(sc([gp(u0, -dv), gp(u1, -dv), gp(u1 + 3.0, -dv + 1.5), gp(u0 + 3.0, -dv + 1.5)]), fill=230)
     tops = []
     for k in range(9):
         u = u0 + (u1 - u0) * k / 8
-        tops.append((u, 12.0 + rnd.uniform(-1.8, 1.2) - 2.0 * abs(k - 4) / 4))
+        tops.append((u, top + rnd.uniform(-1.8, 1.2) - 2.0 * abs(k - 4) / 4))
     # The top of the pile, back to the wall, and the face behind the rounds.
-    d.polygon(sc([gp(u0, 0, tops[0][1])] + [gp(u, -dv, h) for u, h in tops] + [gp(u1, 0, tops[-1][1])]), fill=B.ramp(I.OAK, 0.32))
+    d.polygon(sc([gp(u0, back, tops[0][1])] + [gp(u, back - dv, h) for u, h in tops] + [gp(u1, back, tops[-1][1])]), fill=B.ramp(I.OAK, 0.32))
     # The west end of the pile, toward the light.
-    quad(d, side(u0), -dv, 0, 0, tops[0][1], B.ramp(I.OAK, 0.4))
+    quad(d, side(u0), back - dv, back, 0, tops[0][1], B.ramp(I.OAK, 0.4))
     d.polygon(sc([f(u0, 0)] + [f(u, h) for u, h in tops] + [f(u1, 0)]), fill=B.ramp(I.WOOD, 0.16))
     h = 0.4
-    while h < 12.0:
+    while h < top:
         rh = rnd.uniform(1.7, 2.8)
         u = u0 + rnd.uniform(0, 1.0)
         while u < u1 - 1.0:
             w = rnd.uniform(1.4, 3.2)
-            g = front(-dv - (rnd.uniform(0.6, 1.6) if rnd.random() < 0.4 else rnd.uniform(-0.2, 0.2)))
-            lim = min((t for uu, t in tops if abs(uu - (u + w / 2)) < 2.0), default=11.0)
+            g = front(back - dv - (rnd.uniform(0.6, 1.6) if rnd.random() < 0.4 else rnd.uniform(-0.2, 0.2)))
+            lim = min((t for uu, t in tops if abs(uu - (u + w / 2)) < 2.0), default=top - 1.0)
             if h + rh * 0.8 < lim:
                 c = (u + w / 2, h + rh / 2)
                 kind = rnd.random()
@@ -622,6 +665,105 @@ def woodpile(d, sd, rnd):
                     d.polygon(sc([g(*p) for p in ring]), outline=B.ramp(I.WOOD, 0.35))
             u += w + rnd.uniform(0.1, 0.4)
         h += rh
+
+
+def shed(d, sd, rnd, lit=False):
+    """The lean-to woodshed on the east end (SHED), put up later and by a
+    rougher hand than the house: out of line with the south wall and shorter
+    than the gable end, its roof butted against the gable well under the
+    eave and laid in long rough boards, sagging, a board gone; the east end
+    boarded with slabs, the south side open between leaning posts so the
+    winter's firewood shows stacked inside in the shade, a bucksaw hung on
+    the back wall over it."""
+    lw, hh, hl, v0, v1 = SHED
+    u0, u1 = UW, UW + lw
+
+    def h_at(u):
+        return hh + (hl - hh) * (u - u0) / lw
+    f = front(v0)
+    # The inside, through the open side: the back wall's boards in deep
+    # shade, darker up under the roof, and the earth floor.
+    inside = [f(u0, 0), f(u1, 0), f(u1, h_at(u1)), f(u0, h_at(u0))]
+    d.polygon(sc(inside), fill=B.ramp(I.OAK, 0.16))
+    for k in range(5):
+        a, b = 0.6 + 2.4 * k, 0.6 + 2.4 * (k + 1)
+        d.polygon(sc([gp(u0, v1 - 1, a), gp(u1, v1 - 1, a), gp(u1, v1 - 1, b), gp(u0, v1 - 1, b)]), fill=B.ramp(I.OAK, 0.26 - 0.04 * k))
+    # The east end's inside face, turned to the light, seen past the corner
+    # post: slabs set upright, the bark left on their edges, gaps between.
+    g = side(u1 - 0.6)
+    quad(d, g, v0, v1 - 1, 0, hl - 0.6, B.ramp(I.OAK, 0.3))
+    v = v0 + rnd.uniform(0.5, 1.5)
+    while v < v1 - 2.0:
+        w = rnd.uniform(2.0, 3.6)
+        quad(d, g, v + 0.2, v + w - 0.2, 0, hl - 0.6 - rnd.uniform(0, 0.8), B.ramp(I.OAK, rnd.uniform(0.36, 0.5)))
+        d.line(sc([g(v + w - 0.1, 0.2), g(v + w - 0.1, hl - 1.0)]), fill=B.ramp(I.OAK, 0.05), width=width(0.35))
+        v += w
+    d.polygon(sc([gp(u0, v0, 0.1), gp(u1, v0, 0.1), gp(u1, v0 + 3.4, 0.1), gp(u0, v0 + 3.4, 0.1)]), fill=B.ramp(EARTH, 0.22))
+    # Out past the south wall (v0 below 0), the shed's west side shows by
+    # the house's corner, in the light: slabs nailed up anyhow, their tops
+    # cut to the roof's line.
+    if v0 < 0:
+        g = side(u0)
+        quad(d, g, v0, 0.0, 0, hh - 0.4, B.ramp(I.OAK, 0.34))
+        v = v0
+        while v < -0.3:
+            w = min(-v, rnd.uniform(1.2, 2.0))
+            quad(d, g, v + 0.15, v + w - 0.15, 0.2, hh - 0.6 - rnd.uniform(0, 1.2), B.ramp(I.OAK, rnd.uniform(0.5, 0.64)))
+            v += w
+    # The bucksaw on the back wall over the pile.
+    sx, sy = gp(u0 + lw * 0.55, v1 - 1.2, hh - 8.0)
+    d.line(sc([(sx - 3.2, sy), (sx + 3.2, sy - 0.4)]), fill=B.ramp(I.IRON, 0.55), width=width(0.5))
+    d.line(sc([(sx - 3.0, sy + 0.2), (sx - 2.2, sy - 3.4), (sx + 2.4, sy - 3.8), (sx + 3.0, sy - 0.2)]), fill=B.ramp(I.WOOD, 0.45), width=width(0.6))
+    # The firewood, set back in the shed and in its shade: painted on a layer
+    # of its own and darkened, so the pile reads as under cover.
+    pile = Image.new("RGBA", d._image.size, (0, 0, 0, 0))
+    woodpile(ImageDraw.Draw(pile), None, rnd, wood_u=(u0 + 1.2, u1 - 2.2), back=v0 + 1.6 + WOOD_DEPTH + 3.0, top=hl - 3.0)
+    r_, g_, b_, a_ = pile.split()
+    dim = lambda c: int(c * 0.78)   # noqa: E731
+    d._image.alpha_composite(Image.merge("RGBA", (r_.point(dim), g_.point(dim), b_.point(dim), a_)))
+    # The posts, rough poles out of plumb, leaning each its own way, and the
+    # pole laid across them under the roof's front edge, sagging.
+    board(d, f, (u1 - 1.6, 0), (u1 - 2.5, h_at(u1 - 2.5) - 0.4), 1.8, FRONT_T - 0.1, rnd, pal=I.OAK)
+    board(d, f, (u0 + 1.2, 0), (u0 + 1.9, h_at(u0 + 1.9) - 0.4), 1.5, FRONT_T - 0.16, rnd, pal=I.OAK)
+    plate = [f(u0 + 0.6 + (lw - 0.4) * k / 8, h_at(u0 + 0.6 + (lw - 0.4) * k / 8) - 1.6 - 0.9 * math.sin(math.pi * k / 8)) for k in range(9)]
+    I.rough_line(d, plate, B.ramp(I.OAK, 0.32), 1.3, rnd, 3, 0.1)
+    # The roof: long rough boards down the slope, gone grey and green, not
+    # the house's shingles; the middle sagging, the ends ragged at the eave,
+    # one board split and gone at its foot, battens over a few seams.
+    e0, e1 = gp(u1 + 1.6, v0 - 1.6, hl - 0.8), gp(u1 + 1.6, v1 + 0.6, hl - 0.8)
+    t0, t1 = gp(u0, v0 - 1.6, hh), gp(u0, v1 + 0.6, hh)
+
+    def at(s_, t):
+        lo = lerp(e0, e1, s_)
+        x, y = lerp(lo, lerp(t0, t1, s_), t)
+        return x, y + 1.1 * math.sin(math.pi * s_) * math.sin(math.pi * min(1.0, t * 1.3))
+    rr = random.Random(rnd.random())
+    d.polygon(sc([at(k / 12, 0) for k in range(13)] + [at(k / 12, 1) for k in range(12, -1, -1)]), fill=B.ramp(I.OAK, 0.06))
+    cuts = I.uneven(9, rr, 0.6, 1.5)
+    gone = rr.randrange(2, 7)
+    for k in range(9):
+        a, b = cuts[k] + 0.008, cuts[k + 1] - 0.008
+        foot = rr.uniform(-0.06, 0.03)
+        if k == gone:
+            foot = rr.uniform(0.3, 0.45)
+        tone = rr.uniform(0.3, 0.56)
+        d.polygon(sc([at(a, foot), at(b, foot + rr.uniform(-0.03, 0.03)), at(b, 1.0), at(a, 1.0)]), fill=B.ramp(I.CLAP, tone))
+        d.line(sc([at(a + 0.01, foot + 0.02), at(a + 0.01, 0.98)]), fill=B.ramp(I.CLAP, tone + 0.14), width=width(0.3))
+        for _ in range(2):
+            s_ = rr.uniform(a + 0.01, b - 0.01)
+            t_ = rr.uniform(max(foot, 0.1), 0.9)
+            d.line(sc([at(s_, t_), at(s_, t_ + rr.uniform(0.08, 0.2))]), fill=B.ramp(I.CLAP, tone - 0.14), width=width(0.25))
+        if k % 3 == 1:
+            d.line(sc([at(b, max(foot, 0.0) + 0.02), at(b, 0.99)]), fill=B.ramp(I.CLAP, 0.62), width=width(0.7))
+    # Lichen and moss where the boards stay damp, low down.
+    for _ in range(4):
+        s_, t_ = rr.uniform(0.1, 0.9), rr.uniform(0.05, 0.4)
+        for _ in range(5):
+            x, y = at(min(0.98, max(0.02, s_ + rr.gauss(0, 0.03))), max(0.02, t_ + rr.gauss(0, 0.05)))
+            r = rr.uniform(0.5, 1.1)
+            d.ellipse(((x - r) * P.S, (y - r * 0.6) * P.S, (x + r) * P.S, (y + r * 0.6) * P.S), fill=B.ramp(I.MOSS, rr.uniform(0.1, 0.55)))
+    # The boards' ends at the eave, in shade under them.
+    I.rough_line(d, [at(k / 10, 0.0) for k in range(11)], B.ramp(I.OAK, 0.2), 0.7, rnd, 2, 0.15)
 
 
 def chopping_block(d, sd, rnd):
@@ -662,9 +804,12 @@ def paint_house(lit=False, angle=0, seed=None):
     lay, d, shade, sd = canvas()
     shadow(sd)
     path(d, random.Random(seed + 7))
+    if SHED:
+        shed(d, sd, random.Random(seed + 8), lit)
     front_wall(d, random.Random(seed + 3), lit, angle)
     gable_end(d, random.Random(seed + 1), lit, angle)
-    woodpile(d, sd, random.Random(seed + 2))
+    if WOOD_U:
+        woodpile(d, sd, random.Random(seed + 2))
     roof(d, random.Random(seed + 4))
     chimney(d, random.Random(seed + 5))
     chopping_block(d, sd, random.Random(seed + 6))
@@ -749,10 +894,9 @@ def build_door_sheet(frames=None, seed=None):
     return sheet
 
 
-# The catalog's anchor, frame px: the middle of the house's ground plan,
-# gp(UW / 2, VD / 2) at density 2, to the whole pixel. Both houses share the
-# plan, so both share it (each house's MIGRATION sets it).
-ANCHOR_PX = (144, 181)
+# The catalog's anchor, frame px, is each house's ANCHOR_PX (BASE, HOUSES):
+# the middle of its ground plan, gp(UW / 2, VD / 2) at density 2, to the
+# whole pixel. Each house's MIGRATION sets it.
 DOOR_ART = os.path.join(B.ROOT, "client", "scripts", "building_doors.gd")
 SMOKE_ART = os.path.join(B.ROOT, "client", "scripts", "chimney_smoke.gd")
 
@@ -841,8 +985,8 @@ def check(out_dir):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Paint salem's small homes, House West (Small) and House South (Small).")
-    parser.add_argument("--house", choices=sorted(HOUSES), help="paint or check only this house (default: both)")
+    parser = argparse.ArgumentParser(description="Paint salem's hall houses: House West (Small), House South (Small) and House West (Medium).")
+    parser.add_argument("--house", choices=sorted(HOUSES), help="paint or check only this house (default: every house)")
     parser.add_argument("--out", default=OUT_DIR, help="where the sheets go (default client/assets/structures)")
     parser.add_argument("--seed", type=int, help="paint a variant of --house (only with --out: the catalog's sheets are each house's SEED's)")
     parser.add_argument("--check", action="store_true", help="check the sheets instead of painting them")
