@@ -1363,7 +1363,7 @@ func buildInventoryView(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSna
 			Label:     label,
 			CountNoun: noun,
 			Qty:       qty,
-			Use:       inventoryItemUse(snap, kind),
+			Use:       inventoryItemUse(snap, a, kind),
 			// LLM-445: the eat-here disposition + barterability travel with the
 			// item so render can annotate the carry line and key the coinless
 			// barter cue on goods the resolver would actually accept.
@@ -1392,9 +1392,18 @@ func buildInventoryView(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSna
 // to the satiation cue; a non-ingredient inedible (a horseshoe in no recipe) has
 // nothing to say. Reads the precomputed reverse index off the snapshot — no
 // per-build catalog scan.
-func inventoryItemUse(snap *sim.Snapshot, kind sim.ItemKind) string {
+//
+// A good the actor's own trade makes (a produce entry) draws no annotation
+// (LLM-1302). The index names every recipe in the village, so the farmer who
+// raises meat read "cuts of meat (used to produce fried meat or stew)" beside
+// "## Your trade" and spent turns calling produce(fried_meat) at the farm. To
+// its maker the good is stock, and "## Your trade" already says what to do with it.
+func inventoryItemUse(snap *sim.Snapshot, a *sim.ActorSnapshot, kind sim.ItemKind) string {
 	def := snap.ItemKinds[kind]
 	if def == nil || def.Consumable() {
+		return ""
+	}
+	if a != nil && a.RestockPolicy.Produces(kind) {
 		return ""
 	}
 	outs := snap.RecipeUses[kind]

@@ -4298,6 +4298,16 @@ var perceptionScenarios = []perceptionScenario{
 		build: hungryActorHoldingRawMeat,
 	},
 	{
+		name: "farmer_holding_own_meat",
+		summary: "The farmer who raises meat (Elizabeth Ellis) stands at her farm carrying the cuts she made, plus " +
+			"skillets she does not make; both are inputs to fried meat and stew, which only the Tavern and Inn cook " +
+			"(the live LLM-1302 case: her own meat read 'used to produce fried meat or stew' and she called " +
+			"produce(fried_meat) at the farm, 131 rejections in eleven days). The golden pins her own meat bare in the " +
+			"carry line, while the skillets keep their use note. A regression that annotated her own " +
+			"stock would point her at recipes her trade does not make again.",
+		build: farmerHoldingOwnMeat,
+	},
+	{
 		name: "seller_with_taken_quote_at_post",
 		summary: "A vendor (Prudence Ward) at her post has just SOLD one lot — its quote is now " +
 			"SceneQuoteStateTaken — while a second lot stays on offer (the live LLM-189 case). The golden pins that " +
@@ -12367,6 +12377,70 @@ func hungryActorHoldingRawMeat() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta)
 	return snap, josiahID, nil
 }
 
+// farmerHoldingOwnMeat is the LLM-1302 fixture: the farmer who raises meat stands
+// at her farm on shift with cuts of her own meat and some skillets. Both feed
+// fried meat and stew, which her trade does not cook. Her own meat must render
+// bare (no "used to produce"); the skillets, which she does not make, keep the
+// LLM-166 note.
+func farmerHoldingOwnMeat() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	const (
+		elizabethID = sim.ActorID("elizabeth")
+		farm        = sim.StructureID("ellis_farm")
+	)
+	start, end := 360, 1080 // 06:00–18:00
+	now := 600              // 10:00 — on shift
+	elizabeth := &sim.ActorSnapshot{
+		Kind:              sim.KindNPCStateful,
+		DisplayName:       "Elizabeth Ellis",
+		Role:              "farmer",
+		State:             sim.StateIdle,
+		Pos:               sim.WorldPos{X: 100, Y: 100}.Tile(),
+		WorkStructureID:   farm,
+		InsideStructureID: farm,
+		ScheduleStartMin:  &start,
+		ScheduleEndMin:    &end,
+		Coins:             40,
+		Inventory:         map[sim.ItemKind]int{"meat": 8, "skillet": 4},
+		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
+			{Item: "meat", Source: sim.RestockSourceProduce, Max: 20},
+		}},
+	}
+	snap := &sim.Snapshot{
+		LocalMinuteOfDay: &now,
+		NeedThresholds:   sim.NeedThresholds{},
+		Assets:           emptyAssetSet,
+		Actors:           map[sim.ActorID]*sim.ActorSnapshot{elizabethID: elizabeth},
+		Structures: map[sim.StructureID]*sim.Structure{
+			farm: plainStructure(farm, "Ellis Farm"),
+		},
+		ItemKinds: map[sim.ItemKind]*sim.ItemKindDef{
+			"meat": {
+				Name:         "meat",
+				Capabilities: []string{"portable"}, DisplayLabel: "Meat",
+				DisplayLabelSingular: "cut of meat", DisplayLabelPlural: "cuts of meat",
+				Category: sim.ItemCategoryFood, // food, but no Satisfies -> inedible raw
+			},
+			"skillet": {
+				Name:         "skillet",
+				Capabilities: []string{"portable"}, DisplayLabel: "Skillet",
+				DisplayLabelSingular: "skillet", DisplayLabelPlural: "skillets",
+			},
+			"fried_meat": {Name: "fried_meat", DisplayLabel: "Fried meat", DisplayLabelSingular: "plate of fried meat"},
+			"stew":       {Name: "stew", DisplayLabel: "Stew", DisplayLabelSingular: "bowl of stew"},
+		},
+		Recipes: map[sim.ItemKind]*sim.ItemRecipe{
+			"meat":       {OutputItem: "meat", OutputQty: 1, RateQty: 1, RatePerHours: 1},
+			"fried_meat": {OutputItem: "fried_meat", Inputs: []sim.RecipeInput{{Item: "meat", Qty: 1}, {Item: "skillet", Qty: 1}}},
+			"stew":       {OutputItem: "stew", Inputs: []sim.RecipeInput{{Item: "meat", Qty: 2}, {Item: "skillet", Qty: 1}}},
+		},
+		RecipeUses: map[sim.ItemKind][]sim.ItemKind{
+			"meat":    {"fried_meat", "stew"},
+			"skillet": {"fried_meat", "stew"},
+		},
+	}
+	return snap, elizabethID, nil
+}
+
 func producerStarvingAtPost() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	return grazingProducerScenario(sim.DefaultHungerRedThreshold) // 18 — red/desperation tier
 }
@@ -12866,8 +12940,9 @@ func TestConversationLoopingCodaOnlyWhenLooping(t *testing.T) {
 // the scenarios whose rendered actor carries an INEDIBLE item that some recipe
 // consumes as an input (snap.RecipeUses), and never otherwise. The gate is
 // recomputed from BUILT state — non-consumable AND a recipe input — so it mirrors
-// inventoryItemUse exactly (an edible item, a non-ingredient, or an item with no
-// catalog def draws no annotation, even if it appears in RecipeUses).
+// inventoryItemUse exactly (an edible item, a non-ingredient, an item with no
+// catalog def, or a good the actor's own trade produces draws no annotation,
+// even if it appears in RecipeUses).
 func TestIngredientUseAnnotationOnlyForInedibleRecipeInputs(t *testing.T) {
 	const marker = "used to produce"
 	var sawAnnotated bool
@@ -12884,6 +12959,9 @@ func TestIngredientUseAnnotationOnlyForInedibleRecipeInputs(t *testing.T) {
 				def := snap.ItemKinds[kind]
 				if def == nil || def.Consumable() {
 					continue // edible or uncatalogued -> not annotated
+				}
+				if actor.RestockPolicy.Produces(kind) {
+					continue // own trade's good -> not annotated (LLM-1302)
 				}
 				if len(snap.RecipeUses[kind]) > 0 {
 					want = true

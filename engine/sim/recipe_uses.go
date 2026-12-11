@@ -79,8 +79,7 @@ func itemKindDisplayLabel(w *World, kind ItemKind) string {
 
 // maxNamedRecipeUses caps how many output goods the use clause names before it
 // collapses the tail to "other things" — a length guard for an ingredient that
-// ever feeds many recipes. No non-consumable ingredient feeds more than one
-// today (meat and skillet each feed only stew), so the cap never fires yet.
+// ever feeds many recipes (meat and skillet each feed fried meat and stew).
 const maxNamedRecipeUses = 3
 
 // RecipeUseClause builds the "used to produce X" fragment naming the goods an
