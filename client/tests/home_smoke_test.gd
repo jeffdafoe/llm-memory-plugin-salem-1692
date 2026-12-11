@@ -8,7 +8,10 @@ extends SceneTree
 ##     banked fire's wisp while nobody is; a player inside does not count, nor
 ##     a villager in another building; a villager coming in, going out, or
 ##     taken off the map changes it; a home placed with a villager already in
-##     it burns; a building that is no painted home gets no home smoke;
+##     it burns; loaded through the villager list (_render_npc), a player
+##     already in it leaves it wisping and a villager already in it sets it
+##     burning, with no inside change; a building that is no painted home gets
+##     no home smoke;
 ##   - the wisp is fainter, paler, much smaller and rarer than the wood smoke;
 ##   - puffs keep the look they left with when the fire changes;
 ##   - a room fire put out dies away over OUT_SECONDS, flameless; caught
@@ -194,7 +197,37 @@ func _test_smoke_follows_who_is_home() -> void:
     home = _place(world, "ellis")
     _check("placed with a villager already home: wood smoke", _smoke(home), "wood")
     _free(world)
+
+    # The other load order: the home placed first, then the villager list
+    # loads people already in it, through the real render path (the kind
+    # copied off the actor's row, the smoke synced after they are placed).
+    world = _world()
+    world._npc_sheets = {NPC_SHEET: ImageTexture.create_from_image(Image.create(128, 128, false, Image.FORMAT_RGBA8))}
+    home = _place(world, "marsh")
+    world._render_npc(_row("jeff", "marsh", "pc"))
+    _check("a player loaded in: placed", world.placed_npcs.has("jeff"), true)
+    _check("a player loaded in: the kind kept", str(world.placed_npcs["jeff"].get_meta("actor_kind", "")), "pc")
+    _check("a player loaded in: still the wisp", _smoke(home), "wisp")
+    world._render_npc(_row("dan", "marsh", "npc_stateful"))
+    _check("a villager loaded in: wood smoke, with no inside change", _smoke(home), "wood")
+    _free(world)
     _done()
+
+
+const NPC_SHEET := "/tilesets/test/villager.png"
+
+
+## An actor's row as the villager list serves it (AgentDTO), normalized.
+func _row(id: String, inside: String, kind: String) -> Dictionary:
+    var anims := []
+    var row := 0
+    for d in ["south", "east", "north", "west"]:
+        anims.append({"direction": d, "animation": "idle", "row_index": row, "frame_count": 1})
+        row += 1
+    var sprite := {"id": "p", "sheet": NPC_SHEET, "frame_width": 32, "frame_height": 32, "render_scale": 2.0, "animations": anims}
+    var api: Node = root.get_node("VillageApi")
+    return api.normalize_agent(JSON.parse_string(JSON.stringify({"id": id, "display_name": id, "kind": kind,
+        "state": "idle", "x": 31, "y": -20, "facing": "south", "inside_structure_id": inside, "sprite": sprite})))
 
 
 ## The banked fire's wisp: rarer, smaller, paler and thinner than wood smoke.

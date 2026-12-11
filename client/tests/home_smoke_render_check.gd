@@ -32,8 +32,12 @@ func _initialize() -> void:
 
 func _setup() -> void:
     var args := OS.get_cmdline_user_args()
-    _out = args[0]
     var mode := args[1] if args.size() > 1 else "smoke"
+    if args.is_empty() or not args[0].ends_with(".png") or not mode in ["smoke", "close", "fire"]:
+        printerr("home_smoke_render_check: give -- <out.png> [smoke|close|fire]")
+        quit(2)
+        return
+    _out = args[0]
     var ground := ColorRect.new()
     ground.color = Color("7c9e54") if mode != "fire" else Color("201812")
     ground.size = Vector2(6000, 3000)
@@ -121,9 +125,15 @@ func _fires() -> void:
 
 
 func _process(_delta: float) -> bool:
+    if _out == "":
+        return false        # not set up yet, or refused its arguments (quitting)
     _tick += 1
     if _tick == 6:
-        get_root().get_texture().get_image().save_png(_out)
+        var err := get_root().get_texture().get_image().save_png(_out)
+        if err != OK:
+            printerr("home_smoke_render_check: could not save %s (error %d)" % [_out, err])
+            quit(1)
+            return true
     return _tick >= 6
 
 

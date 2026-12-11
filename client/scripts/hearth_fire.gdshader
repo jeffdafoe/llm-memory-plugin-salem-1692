@@ -17,7 +17,7 @@ shader_type canvas_item;
 // faster in a flare), how high it burns (`burn`) and its slow swell (`swell`),
 // which also drives the glow on the room. `alight` (LLM-1277) is how far the
 // fire is burning at all: 1 as ever, 0 out, no flame left and the embers
-// dulled to a dark red glow (a home nobody is in).
+// dulled, none brighter than a dull red (a home nobody is in).
 
 const float LAYERS = 3.0;
 const vec3 FIRE[7] = vec3[](
@@ -150,7 +150,10 @@ void fragment() {
     vec4 ember = texture(TEXTURE, layer(c, 1.0));
     if (ember.a > 0.5) {
         float breath = noise(px * 0.35 + vec2(tt * 0.45, -tt * 0.3)) + 0.25 * (burn - 1.0) - 0.6 * (1.0 - alight);
-        int k = clamp(nearest(ember.rgb) + int(floor((breath - 0.5) * 3.2 + 0.5)), 0, 5);
+        // Going out, no ember glows brighter than a dull red: at alight 0
+        // the hottest is FIRE[1].
+        int hottest = int(round(mix(1.0, 5.0, alight)));
+        int k = clamp(nearest(ember.rgb) + int(floor((breath - 0.5) * 3.2 + 0.5)), 0, hottest);
         col = vec4(FIRE[k], 1.0);
     }
 
@@ -163,6 +166,16 @@ void fragment() {
     }
 
     vec4 front = texture(TEXTURE, layer(c, 2.0));
+    // Going out, the glowing end of the front log dulls with the embers: a
+    // fire colour hotter than they may be is drawn at their hottest.
+    if (alight < 0.999 && front.a > 0.5) {
+        int fk = nearest(front.rgb);
+        vec3 e = front.rgb - FIRE[fk];
+        int hot = int(round(mix(1.0, 5.0, alight)));
+        if (dot(e, e) < 0.003 && fk > hot) {
+            front.rgb = FIRE[hot];
+        }
+    }
     col = mix(col, vec4(front.rgb, 1.0), front.a);
     COLOR = col * modulate_color;
 }
