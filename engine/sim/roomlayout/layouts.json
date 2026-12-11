@@ -209,7 +209,7 @@
             ]
         },
         {
-            "assets": ["Blue House (Tiny)"],
+            "assets": ["Blue House (Tiny)", "House North (Small)"],
             "art": "home_blue_tiny",
             "name": "Home",
             "grid": [
