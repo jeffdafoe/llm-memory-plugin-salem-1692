@@ -544,28 +544,56 @@ def piece_seats(path=C.ROOMS_GD):
     return re.findall(r'"([^"]+)"', found[0])
 
 
+def seat_piece(sid):
+    """The piece rect a seat belongs on, (x, y, w, h, sort_y), by its id: a
+    deacon on the pew, west_<n>_<k> on the men's side's nth bench, east_<n>_<k>
+    on the women's side's nth bench (n counts rows from row 5); None for an
+    id that names no seat of this room."""
+    if sid in ("deacon_west", "deacon_east"):
+        return next(r for r, p in ROOMS[MEETING_HOUSE_KEY]["pieces"] if p is deacons_pew)
+    m = re.fullmatch(r"(west|east)_(\d+)_\d+", sid)
+    if not m or int(m.group(2)) - 1 >= len(BENCH_ROWS[m.group(1)]):
+        return None
+    bx, bw = LEFT_BENCH if m.group(1) == "west" else RIGHT_BENCH
+    y = BENCH_ROWS[m.group(1)][int(m.group(2)) - 1] * 16 + 1
+    return (bx, y, bw, BENCH_H, y + 7)
+
+
 def check_seats(plan=None, seats=None, quiet=False):
     """The engine's seat stations and the client's piece_seats name exactly
-    the same seats (a typo on either side would leave a bench seat drawn as
-    a chair seat, or a listed seat that is no station); and each seat's feet
-    stand on one of the room's pieces, below its sort line, so the sitter is
-    drawn on the pew or bench."""
+    the same seats, none twice on either side (a typo on either side would
+    leave a bench seat drawn as a chair seat, or a listed seat that is no
+    station); and each seat's feet stand on its own pew or bench
+    (seat_piece), below that piece's sort line, so the sitter is drawn on
+    it."""
     if plan is None:
         rooms = json.load(open(os.path.join(C.ROOT, "engine", "sim", "roomlayout", "layouts.json"), encoding="utf-8"))["rooms"]
         plan = next(r for r in rooms if r.get("structure_id") == MEETING_HOUSE_KEY and not r.get("rooms"))
     seats = piece_seats() if seats is None else seats
     ok = True
-    stations = {st["id"]: st for st in plan["stations"] if st.get("kind") == "seat"}
-    if sorted(stations) != sorted(seats) or len(seats) != len(set(seats)):
+
+    def fail(msg):
         if not quiet:
-            print("meeting_house: the plan's seats %s and the entry's piece_seats %s differ" % (sorted(stations), sorted(seats)))
+            print("meeting_house: " + msg)
+    raw = [st for st in plan["stations"] if st.get("kind") == "seat"]
+    stations = {st["id"]: st for st in raw}
+    if len(stations) != len(raw) or len(seats) != len(set(seats)):
+        fail("a seat id is named twice (plan %d for %d ids, piece_seats %d for %d)" % (len(raw), len(stations), len(seats), len(set(seats))))
         ok = False
-    rects = [(x, y, w, h, sort) for (x, y, w, h, sort), _p in ROOMS[MEETING_HOUSE_KEY]["pieces"]]
+    if sorted(stations) != sorted(set(seats)):
+        fail("the plan's seats %s and the entry's piece_seats %s differ" % (sorted(stations), sorted(seats)))
+        ok = False
+    rects = [r for r, _p in ROOMS[MEETING_HOUSE_KEY]["pieces"]]
     for sid, st in stations.items():
         fx, fy = st["at"]
-        if not any(x <= fx < x + w and y <= fy < y + h and sort < fy for x, y, w, h, sort in rects):
-            if not quiet:
-                print("meeting_house: seat %s's feet %s are on no piece below its sort line" % (sid, st["at"]))
+        r = seat_piece(sid)
+        if r is None or r not in rects:
+            fail("seat %s has no pew or bench of its own" % sid)
+            ok = False
+            continue
+        x, y, w, h, sort = r
+        if not (x <= fx < x + w and y <= fy < y + h and sort < fy):
+            fail("seat %s's feet %s are not on its own piece %s below its sort line" % (sid, st["at"], r))
             ok = False
     return ok
 
@@ -580,10 +608,19 @@ def check(out_dir):
         ok = INN.check(out_dir)
     finally:
         INN.SHEETS, INN.ROOMS, INN.SIZES, INN.FRAMES = saved
+    # The self-test: a renamed seat, a missing one, a seat id twice in the
+    # plan, and a seat moved onto another bench must each fail the check.
     seats = piece_seats()
-    if check_seats(seats=[s + "x" if i == 3 else s for i, s in enumerate(seats)], quiet=True) or check_seats(seats=seats[:-1], quiet=True):
-        print("meeting_house: check_seats did not catch a renamed or missing seat")
-        ok = False
+    rooms = json.load(open(os.path.join(C.ROOT, "engine", "sim", "roomlayout", "layouts.json"), encoding="utf-8"))["rooms"]
+    plan = next(r for r in rooms if r.get("structure_id") == MEETING_HOUSE_KEY and not r.get("rooms"))
+    twice = dict(plan, stations=plan["stations"] + [next(st for st in plan["stations"] if st["id"] == "west_1_1")])
+    moved = dict(plan, stations=[dict(st, at=[36, 92]) if st["id"] == "east_1_1" else st for st in plan["stations"]])
+    for name, kw in (("a renamed seat", dict(seats=[s + "x" if i == 3 else s for i, s in enumerate(seats)])),
+                     ("a missing seat", dict(seats=seats[:-1])), ("a seat id twice in the plan", dict(plan=twice)),
+                     ("a seat moved onto the other side's bench", dict(plan=moved))):
+        if check_seats(quiet=True, **kw):
+            print("meeting_house: check_seats did not catch %s" % name)
+            ok = False
     return check_seats() and ok
 
 
