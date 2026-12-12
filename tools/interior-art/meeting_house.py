@@ -34,9 +34,11 @@ keeper's place against the same rects.
 """
 
 import argparse
+import json
 import math
 import os
 import random
+import re
 import sys
 
 import common as C
@@ -530,15 +532,59 @@ ROOMS = {
 SIZES = {name: (W * 2, H * 2) for name in SHEETS}
 
 
+def piece_seats(path=C.ROOMS_GD):
+    """The entry's piece_seats in interior_rooms.gd: the station ids, in
+    order, from the one line that names them inside this room's entry."""
+    text = open(path, encoding="utf-8").read()
+    start = text.index('"%s": {' % MEETING_HOUSE_KEY)
+    end = text.index("\n    },", start)
+    found = re.findall(r'^\s*"piece_seats": \[(.*)\],\s*$', text[start:end], re.M)
+    if len(found) != 1:
+        raise ValueError("the Meeting House entry has %d piece_seats lines, want 1" % len(found))
+    return re.findall(r'"([^"]+)"', found[0])
+
+
+def check_seats(plan=None, seats=None, quiet=False):
+    """The engine's seat stations and the client's piece_seats name exactly
+    the same seats (a typo on either side would leave a bench seat drawn as
+    a chair seat, or a listed seat that is no station); and each seat's feet
+    stand on one of the room's pieces, below its sort line, so the sitter is
+    drawn on the pew or bench."""
+    if plan is None:
+        rooms = json.load(open(os.path.join(C.ROOT, "engine", "sim", "roomlayout", "layouts.json"), encoding="utf-8"))["rooms"]
+        plan = next(r for r in rooms if r.get("structure_id") == MEETING_HOUSE_KEY and not r.get("rooms"))
+    seats = piece_seats() if seats is None else seats
+    ok = True
+    stations = {st["id"]: st for st in plan["stations"] if st.get("kind") == "seat"}
+    if sorted(stations) != sorted(seats) or len(seats) != len(set(seats)):
+        if not quiet:
+            print("meeting_house: the plan's seats %s and the entry's piece_seats %s differ" % (sorted(stations), sorted(seats)))
+        ok = False
+    rects = [(x, y, w, h, sort) for (x, y, w, h, sort), _p in ROOMS[MEETING_HOUSE_KEY]["pieces"]]
+    for sid, st in stations.items():
+        fx, fy = st["at"]
+        if not any(x <= fx < x + w and y <= fy < y + h and sort < fy for x, y, w, h, sort in rects):
+            if not quiet:
+                print("meeting_house: seat %s's feet %s are on no piece below its sort line" % (sid, st["at"]))
+            ok = False
+    return ok
+
+
 def check(out_dir):
     """inn.py's check over this room: a fresh paint, the sizes, the entry in
-    interior_rooms.gd, no stroke outside a rect."""
+    interior_rooms.gd, no stroke outside a rect; and the seats (check_seats),
+    after a self-test that a renamed seat on either side is caught."""
     saved = INN.SHEETS, INN.ROOMS, INN.SIZES, INN.FRAMES
     INN.SHEETS, INN.ROOMS, INN.SIZES, INN.FRAMES = SHEETS, ROOMS, SIZES, {}
     try:
-        return INN.check(out_dir)
+        ok = INN.check(out_dir)
     finally:
         INN.SHEETS, INN.ROOMS, INN.SIZES, INN.FRAMES = saved
+    seats = piece_seats()
+    if check_seats(seats=[s + "x" if i == 3 else s for i, s in enumerate(seats)], quiet=True) or check_seats(seats=seats[:-1], quiet=True):
+        print("meeting_house: check_seats did not catch a renamed or missing seat")
+        ok = False
+    return check_seats() and ok
 
 
 def main():

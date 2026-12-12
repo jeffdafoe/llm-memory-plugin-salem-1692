@@ -483,7 +483,7 @@ func TestMillChoresReachable(t *testing.T) {
 // front right, facing the room; the door is in the middle of the near wall,
 // under the building's double door; every seat is a seat (the deacons' two
 // facing the room, the benches' facing the pulpit), each reachable from the
-// door, and guests fill the seats and standing places before bare floor.
+// door.
 func TestMeetingHousePlan(t *testing.T) {
 	l := For(meetingHouse)
 	if l == nil {
