@@ -225,6 +225,46 @@ const ROOMS := {
             {"sheet": "res://assets/interiors/mill_gear.png", "frames": 48, "fps": 0.0, "x": 4, "y": 46, "sort_y": 80, "turns_with": "wheel"},
         ],
     },
+    # The Meeting House (LLM-1304), Constable Gideon Marsh's post: 11 x 10
+    # tiles, the building's footprint (tools/interior-art/meeting_house.py).
+    # A Puritan meetinghouse of the 1680s after the Old Ship at Hingham, as
+    # the building outside: the high pulpit on the back wall with its
+    # sounding board, the tie beam on curved braces overhead, galleries on
+    # posts down both sides; the deacons' pew under the pulpit facing the
+    # room, the communion table before it; plain benches in rows, the men's
+    # side on the left and the women's on the right; the constable's table
+    # by the door on the right, where Gideon stands at his post.
+    "019d9dd0-27db-728f-843a-5c9276b340d1": {
+        "title": "Meeting House",
+        "sheet": "res://assets/interiors/meeting_house_common.png",
+        "pieces_sheet": "res://assets/interiors/meeting_house_pieces.png",
+        "daylight": "res://assets/interiors/meeting_house_daylight.png",
+        "near_door": "res://assets/interiors/near_door.png",
+        "density": 2,
+        "size": Vector2i(176, 160),
+        "pieces": [
+            # The deacons' pew under the pulpit; its two sitters face the room.
+            {"x": 62, "y": 46, "w": 52, "h": 24, "sort_y": 62},
+            # The communion table before it.
+            {"x": 78, "y": 70, "w": 20, "h": 16, "sort_y": 82},
+            # A bench on the men's side, west, row 1.
+            {"x": 22, "y": 81, "w": 56, "h": 14, "sort_y": 88},
+            # A bench on the men's side, west, row 2.
+            {"x": 22, "y": 97, "w": 56, "h": 14, "sort_y": 104},
+            # A bench on the men's side, west, row 3.
+            {"x": 22, "y": 113, "w": 56, "h": 14, "sort_y": 120},
+            # A bench on the women's side, east, row 1.
+            {"x": 98, "y": 81, "w": 56, "h": 14, "sort_y": 88},
+            # A bench on the women's side, east, row 2.
+            {"x": 98, "y": 97, "w": 56, "h": 14, "sort_y": 104},
+            # The constable's table: the town chest, the lantern, the warrants,
+            # the watch staff; Gideon stands behind it.
+            {"x": 120, "y": 114, "w": 36, "h": 24, "sort_y": 130},
+        ],
+        "anims": [],
+        # The pews and benches are the seats: pieces of the room, with no chairs.
+        "piece_seats": ["deacon_west", "deacon_east", "west_1_1", "west_1_2", "west_2_1", "west_2_2", "west_3_1", "west_3_2", "east_1_1", "east_1_2", "east_2_1", "east_2_2"],
+    },
     # Homes (LLM-782): one room per house type, keyed by the plan's `art` — every
     # home placed as that type shares it; the title is the home's name. Built
     # by build_rooms.gd's HOMES, which prints these. `covers` is each bed's

@@ -2,6 +2,7 @@ package roomlayout
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -11,12 +12,14 @@ const tavern = "019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9"
 const inn = "019d98af-ac9b-7833-8e03-5a7015bb5b0c"
 const workshop = "019e0e3c-56fb-71a2-96b3-0f0740b6077b"
 const mill = "b6f5fdfb-ca48-492d-978e-55239b8e53a1"
+const meetingHouse = "019d9dd0-27db-728f-843a-5c9276b340d1"
 
 func TestSeedParses(t *testing.T) {
 	// The Inn's room is its footprint; the Tavern's runs on west of the stairs
 	// (LLM-1213); the Workshop has its own shop (LLM-1246), the Mill its stone
-	// floor (LLM-1258), two rows deeper for the stage across its back.
-	for id, size := range map[string][2]int{tavern: {18, 7}, inn: {8, 7}, workshop: {7, 7}, mill: {10, 9}} {
+	// floor (LLM-1258), two rows deeper for the stage across its back; the
+	// Meeting House its great room (LLM-1304), its building's footprint.
+	for id, size := range map[string][2]int{tavern: {18, 7}, inn: {8, 7}, workshop: {7, 7}, mill: {10, 9}, meetingHouse: {11, 10}} {
 		l := For(id)
 		if l == nil {
 			t.Fatalf("no plan for %s", id)
@@ -28,8 +31,8 @@ func TestSeedParses(t *testing.T) {
 	if For("nowhere") != nil {
 		t.Error("a structure without a room has a plan")
 	}
-	if got := len(All()); got != 4 {
-		t.Errorf("All() = %d plans, want 4", got)
+	if got := len(All()); got != 5 {
+		t.Errorf("All() = %d plans, want 5", got)
 	}
 }
 
@@ -473,5 +476,46 @@ func TestMillChoresReachable(t *testing.T) {
 	}
 	if !got[DoSmith] || !got[DoSweep] {
 		t.Errorf("the Mill's chores do %v, want smith and sweep", got)
+	}
+}
+
+// LLM-1304: the Meeting House. Gideon's place is behind his table at the
+// front right, facing the room; the door is in the middle of the near wall,
+// under the building's double door; every seat is a seat (the deacons' two
+// facing the room, the benches' facing the pulpit), each reachable from the
+// door.
+func TestMeetingHousePlan(t *testing.T) {
+	l := For(meetingHouse)
+	if l == nil {
+		t.Fatal("no plan for the Meeting House")
+	}
+	if l.Keeper == nil || l.Keeper.Square != (Square{8, 7}) || l.Keeper.Facing != "south" {
+		t.Errorf("the keeper's place is %+v, want (8, 7) facing south behind the table", l.Keeper)
+	}
+	if l.Door.Square != (Square{5, 9}) || l.Door.At != (Point{88, 159}) {
+		t.Errorf("the door is %v at %v, want (5, 9) at (88, 159), the middle of the near wall", l.Door.Square, l.Door.At)
+	}
+	seats := map[string]int{}
+	for _, st := range l.Stations {
+		if st.Kind != "seat" {
+			continue
+		}
+		if st.Pose != "seat" {
+			t.Errorf("%s is a seat without the seat pose", st.ID)
+		}
+		want := "north"
+		if strings.HasPrefix(st.ID, "deacon_") {
+			want = "south"
+		}
+		if st.Facing != want {
+			t.Errorf("%s faces %s, want %s", st.ID, st.Facing, want)
+		}
+		if l.Path(l.Door.Square, st.Square) == nil {
+			t.Errorf("%s at %v cannot be walked to from the door", st.ID, st.Square)
+		}
+		seats[strings.SplitN(st.ID, "_", 2)[0]]++
+	}
+	if !maps.Equal(seats, map[string]int{"deacon": 2, "west": 6, "east": 4}) {
+		t.Errorf("seats by side = %v, want 2 deacons, 6 on the men's side, 4 on the women's", seats)
 	}
 }
