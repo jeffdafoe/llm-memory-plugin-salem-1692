@@ -221,9 +221,10 @@ func (v *TokenVerifier) store(token string, res VerifyResult) {
 	case res.Valid:
 		// When full, first remove the entries that have expired: they are of
 		// no more use. This sweep goes through the whole cache while it holds
-		// the lock, so it runs at most once per ttl. Every entry lives for one
-		// ttl, so a sweep once per ttl still finds each expired entry within
-		// one more ttl. Between sweeps, and when every entry is still
+		// the lock, so it runs at most once per ttl, and only when a new token
+		// comes into a full cache. An expired entry can stay until then, but
+		// the size limit bounds how many entries stay. Between sweeps, and
+		// when every entry is still
 		// live, any one entry makes room (a Go map ranges in random order).
 		// It costs at most one more request for the token it belonged to. A
 		// token that is already in the cache only gets a new expiry, so it
