@@ -133,6 +133,61 @@ func TestTokenVerifier_ManyBadTokensStayBounded(t *testing.T) {
 	}
 }
 
+// LLM-1311: the cache of valid tokens has a size limit too, and the newest
+// token is always kept.
+func TestTokenVerifier_ManyGoodTokensStayBounded(t *testing.T) {
+	v := NewTokenVerifier("http://unused.invalid", time.Minute)
+	for i := 0; i < 3*maxValidTokens; i++ {
+		token := fmt.Sprintf("good-%d", i)
+		v.store(token, VerifyResult{Valid: true, User: &AuthUser{Username: "player"}})
+		if len(v.cache) > maxValidTokens {
+			t.Fatalf("holding %d valid tokens, the limit is %d", len(v.cache), maxValidTokens)
+		}
+		if _, ok := v.cache[token]; !ok {
+			t.Fatalf("the token just stored (%s) is not in the cache", token)
+		}
+	}
+}
+
+// LLM-1311: when the cache of valid tokens is full, the expired entries go
+// first, and no live token is pushed out while an expired one is still there.
+func TestTokenVerifier_FullCacheDropsExpiredFirst(t *testing.T) {
+	v := NewTokenVerifier("http://unused.invalid", time.Minute)
+	past := time.Now().Add(-time.Second)
+	// Fill the cache: one live token, the rest expired.
+	v.store("live", VerifyResult{Valid: true, User: &AuthUser{Username: "op"}})
+	for i := 1; i < maxValidTokens; i++ {
+		v.cache[fmt.Sprintf("old-%d", i)] = cachedVerify{user: &AuthUser{Username: "gone"}, expiresAt: past}
+	}
+	if len(v.cache) != maxValidTokens {
+		t.Fatalf("set-up: holding %d tokens, want %d", len(v.cache), maxValidTokens)
+	}
+
+	v.store("new", VerifyResult{Valid: true, User: &AuthUser{Username: "player"}})
+
+	if len(v.cache) != 2 {
+		t.Errorf("holding %d tokens after the sweep, want 2 (live and new)", len(v.cache))
+	}
+	for _, token := range []string{"live", "new"} {
+		if res, ok := v.cached(token); !ok || !res.Valid {
+			t.Errorf("%s was pushed out, but expired entries were there to remove", token)
+		}
+	}
+}
+
+// LLM-1311: storing a token that is already in a full cache only renews it. No
+// other token is pushed out.
+func TestTokenVerifier_FullCacheRenewKeepsOthers(t *testing.T) {
+	v := NewTokenVerifier("http://unused.invalid", time.Minute)
+	for i := 0; i < maxValidTokens; i++ {
+		v.store(fmt.Sprintf("good-%d", i), VerifyResult{Valid: true, User: &AuthUser{Username: "player"}})
+	}
+	v.store("good-0", VerifyResult{Valid: true, User: &AuthUser{Username: "player"}})
+	if len(v.cache) != maxValidTokens {
+		t.Errorf("holding %d tokens after a renewal, want %d", len(v.cache), maxValidTokens)
+	}
+}
+
 // Calls that arrive together with one token ask once, and none of them shares
 // its user with another.
 func TestTokenVerifier_SimultaneousCallsAskOnce(t *testing.T) {

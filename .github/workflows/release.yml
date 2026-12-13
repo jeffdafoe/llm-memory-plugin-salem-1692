@@ -5,17 +5,25 @@ on:
     tags:
       - 'v*'
 
+# Least privilege (LLM-1311): the workflow token can only read. The release job
+# below is the only one that needs to write, so it gets write access on its own.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   release:
     name: Build and Release
     runs-on: ubuntu-latest
+    # goreleaser makes the GitHub release and uploads the files to it.
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          # Do not keep the token in .git/config. goreleaser reads it from
+          # GITHUB_TOKEN below, so no later step needs it there.
+          persist-credentials: false
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:

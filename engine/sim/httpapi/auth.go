@@ -63,6 +63,10 @@ const (
 	// maxRefusedTokens bounds the memory refused tokens take: anyone can send
 	// any number of them.
 	maxRefusedTokens = 4096
+	// maxValidTokens bounds the memory valid tokens take (LLM-1311). An entry
+	// leaves only when its token is looked up again after it expires, so the
+	// tokens of players who went away would otherwise stay until a restart.
+	maxValidTokens = 4096
 	// authVerifyTimeout bounds a single verify call. v1 needed a high ceiling
 	// because /v1/auth/verify queues under parallel load; the cache makes the
 	// slow path rare, but keep headroom for a cold-cache fan-out.
@@ -212,6 +216,26 @@ func (v *TokenVerifier) store(token string, res VerifyResult) {
 	defer v.mu.Unlock()
 	switch {
 	case res.Valid:
+		// When full, first remove the entries that have expired: they are of
+		// no more use. This loop goes through the whole cache, but it runs only
+		// when the cache is full. If every entry is still live, any one entry
+		// makes room (a Go map ranges in random order). It costs at most one
+		// more request for the token it belonged to. A token that is already
+		// in the cache only gets a new expiry, so it needs no room.
+		if _, held := v.cache[token]; !held && len(v.cache) >= maxValidTokens {
+			now := time.Now()
+			for key, entry := range v.cache {
+				if now.After(entry.expiresAt) {
+					delete(v.cache, key)
+				}
+			}
+			if len(v.cache) >= maxValidTokens {
+				for key := range v.cache {
+					delete(v.cache, key)
+					break
+				}
+			}
+		}
 		// Clone on the way in so the cache owns an isolated copy, independent of
 		// the AuthUser handed back to this request's caller.
 		v.cache[token] = cachedVerify{user: cloneAuthUser(res.User), expiresAt: expiresAt}

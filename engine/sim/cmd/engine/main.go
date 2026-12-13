@@ -820,9 +820,15 @@ func run(rt runtime, stop stopSignals) error {
 				}
 			}
 		}
+		// ReadHeaderTimeout closes a connection that does not send its request
+		// headers within 10 seconds, so a slow client cannot hold connections
+		// open for ever (LLM-1311). There is no ReadTimeout or WriteTimeout on
+		// purpose: they would also stop the long-lived WebSocket
+		// (/api/village/events) and slow umbilical reads.
 		httpServer = &http.Server{
-			Addr:    rt.HTTPAddr,
-			Handler: server.Handler(),
+			Addr:              rt.HTTPAddr,
+			Handler:           server.Handler(),
+			ReadHeaderTimeout: 10 * time.Second,
 		}
 		go func() {
 			if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {

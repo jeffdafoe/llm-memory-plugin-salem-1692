@@ -6,14 +6,25 @@
 # file. Zone names are global to nginx: keep the village_ prefix.
 #
 # Several players can share one address and a page load sends about 20 requests,
-# so the API limit leaves room for a household that reloads together. An empty
-# key is not counted: operator (umbilical) calls have no limit.
+# so the API limit leaves room for a household that reloads together.
+#
+# Operator (umbilical) calls have a zone of their own (LLM-1311). Each map gives
+# an empty key to the calls of the other zone, and nginx does not count a
+# request with an empty key. So operator work and play from one address do not
+# use up the same allowance. The umbilical limit is there because every call
+# with an unknown token costs one verify request to llm-memory. A large operator
+# script gets 200 calls at once, then 20 each second.
 map $uri $village_api_key {
     default                                 $binary_remote_addr;
     "~^/api/village/umbilical(/|$)"         "";
 }
+map $uri $village_umbilical_key {
+    default                                 "";
+    "~^/api/village/umbilical(/|$)"         $binary_remote_addr;
+}
 limit_req_zone $binary_remote_addr zone=village_login:10m rate=1r/s;
 limit_req_zone $village_api_key zone=village_api:10m rate=30r/s;
+limit_req_zone $village_umbilical_key zone=village_umbilical:10m rate=20r/s;
 
 # HTTP -> HTTPS redirect
 server {
@@ -72,9 +83,11 @@ server {
         proxy_send_timeout 3600s;
     }
 
-    # Game API — all /api/ requests proxy to Go engine
+    # Game API — all /api/ requests proxy to Go engine. Each request is counted
+    # by one of the two zones only (see the maps at the top).
     location /api/ {
         limit_req zone=village_api burst=200 nodelay;
+        limit_req zone=village_umbilical burst=200 nodelay;
 
         proxy_pass http://127.0.0.1:{{ engine_port }};
         proxy_set_header Host $host;

@@ -77,10 +77,18 @@ func TestVillageSite(t *testing.T) {
 	if got := send(20, http.MethodGet, "/api/village/events"); got[http.StatusTooManyRequests] == 0 {
 		t.Errorf("live connections during a flood = %v, want some 429", got)
 	}
-	for _, path := range []string{"/", "/api/village/umbilical", "/api/village/umbilical/state"} {
-		if got := send(1000, http.MethodGet, path); got[http.StatusOK] != 1000 {
-			t.Errorf("%s = %v, want no limit", path, got)
-		}
+	if got := send(1000, http.MethodGet, "/"); got[http.StatusOK] != 1000 {
+		t.Errorf("/ = %v, want no limit", got)
+	}
+
+	// Operator (umbilical) calls have a zone of their own (LLM-1311). The player
+	// flood above used up the player zone, but an operator burst still passes. A
+	// flood of operator calls does not.
+	if got := send(200, http.MethodGet, "/api/village/umbilical/state"); got[http.StatusOK] != 200 {
+		t.Errorf("an operator burst after a player flood = %v, want all 200", got)
+	}
+	if got := send(1000, http.MethodGet, "/api/village/umbilical"); got[http.StatusTooManyRequests] == 0 {
+		t.Errorf("an operator flood = %v, want some 429", got)
 	}
 }
 
