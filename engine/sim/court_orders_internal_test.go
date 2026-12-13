@@ -141,6 +141,74 @@ func TestApplyCourtRuling_EndsOrdersRefusals(t *testing.T) {
 	}
 }
 
+// TestApplyCourtRuling_EndedOrdersMustBeCovered — LLM-1312: an order the ruling
+// ends gives nothing back on its own, so a fresh ruling may end orders only when
+// the coins that really move (the amount, capped at the payer's purse) cover
+// what the buyer paid on them. Otherwise the ruling is refused and nothing moves.
+func TestApplyCourtRuling_EndedOrdersMustBeCovered(t *testing.T) {
+	before := courtMorning.Add(-time.Hour)
+	lapse := courtMorning.Add(48 * time.Hour)
+	cases := []struct {
+		name        string
+		payerCoins  int
+		ruling      CourtRuling
+		withDeposit bool
+		want        string // "" = the ruling stands
+	}{
+		{"the amount is short of the coins paid", 100, payRuling(5, 1), false, "order at least 50 coins"},
+		{"the payer's purse is short", 20, payRuling(50, 1), false, "only 20 coins would reach Lewis Walker"},
+		{"the payer's purse is empty", 0, payRuling(50, 1), false, "only 0 coins would reach Lewis Walker"},
+		{"the sum covers both orders", 100, payRuling(50, 1), false, ""},
+		{"the sum covers only one order", 100, payRuling(40, 1), false, "order at least 50 coins"},
+		// A deposit commission: the buyer paid only the deposit, so that is what
+		// the ruling must cover.
+		{"a deposit order needs only its deposit", 100, payRuling(25, 1), true, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w, _ := courtOrdersWorld()
+			w.Actors["josiah"].Coins = tc.payerCoins
+			first := addOpenOrder(w, 1, "josiah", "lewis", "shovel", 4, 40, before, lapse)
+			second := addOpenOrder(w, 2, "josiah", "lewis", "shovel", 1, 10, before, lapse)
+			ruling := tc.ruling
+			ruling.EndsOrders = []OrderID{1, 2}
+			if tc.withDeposit {
+				first.Deposit = 15 // 15 + 10 = 25 paid in all
+			}
+			lewisBefore := w.Actors["lewis"].Coins
+			c := fileCase(t, w, "gideon", []string{"Josiah Thorne", "Lewis Walker"}, courtMorning, false)
+			_, err := ApplyCourtRuling(c.ID, ruling, courtMorning.Add(4*time.Hour)).Fn(w)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("a covered ruling was refused: %v", err)
+				}
+				if first.State != OrderStateClosedByCourt || second.State != OrderStateClosedByCourt {
+					t.Fatalf("orders are %q and %q, want both closed by the court", first.State, second.State)
+				}
+				return
+			}
+			var mfe ModelFacingError
+			if !errors.As(err, &mfe) || !strings.Contains(mfe.Msg, tc.want) || !strings.Contains(mfe.Msg, "leave them out of ends_orders") {
+				t.Fatalf("err = %v, want a model-facing refusal containing %q and the way out", err, tc.want)
+			}
+			if w.CourtCases[c.ID].Status != CourtCaseStatusPending || first.State != OrderStateReady || second.State != OrderStateReady ||
+				w.Actors["josiah"].Coins != tc.payerCoins || w.Actors["lewis"].Coins != lewisBefore {
+				t.Fatalf("a refused ruling changed the world: case %s, orders %s/%s, josiah %d, lewis %d",
+					w.CourtCases[c.ID].Status, first.State, second.State, w.Actors["josiah"].Coins, w.Actors["lewis"].Coins)
+			}
+			// The way out the refusal names: the same ruling with no orders
+			// ended stands, and the orders stay open to run their course.
+			ruling.EndsOrders = nil
+			if _, err := ApplyCourtRuling(c.ID, ruling, courtMorning.Add(4*time.Hour)).Fn(w); err != nil {
+				t.Fatalf("the ruling without ends_orders: %v", err)
+			}
+			if first.State != OrderStateReady || second.State != OrderStateReady {
+				t.Fatalf("orders are %q and %q after a ruling that ends none", first.State, second.State)
+			}
+		})
+	}
+}
+
 // rulingRowsAsRecorded returns the `ruled` payloads the sink holds, through a
 // JSON round trip — the shape LoadCourtRecord hands recovery (numbers as
 // float64, arrays as []any).

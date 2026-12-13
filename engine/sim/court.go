@@ -808,6 +808,32 @@ func ApplyCourtRuling(caseID CourtCaseID, r CourtRuling, now time.Time) Command 
 			}
 		}
 
+		// LLM-1312: an order the ruling ends gives nothing back on its own any
+		// more, so the court's payment is the buyer's only refund on it. A fresh
+		// ruling may end orders only when the coins that really move cover what
+		// the buyer paid on them. Without this a 5-coin ruling could close an
+		// order with 40 coins paid on it, and a ruling against an empty purse
+		// moved nothing and still closed the orders. Left out of ends_orders, an
+		// order runs its course and gives its coins back when it runs out, as far
+		// as the seller's purse holds them. A recovered ruling is not checked: it
+		// replays what was already decided and recorded.
+		if !r.Recovered && len(ended) > 0 {
+			owed := 0
+			for _, e := range ended {
+				owed += e.Paid
+			}
+			if paid < owed {
+				if r.Amount < owed {
+					return nil, ModelFacingError{Msg: fmt.Sprintf(
+						"the orders you end had %s paid on them, and ending them gives nothing back on them; order at least %s, or leave them out of ends_orders and let them run their course.",
+						coinCount(owed), coinCount(owed))}
+				}
+				return nil, ModelFacingError{Msg: fmt.Sprintf(
+					"%s cannot pay %s now: only %s would reach %s, less than the %s paid on the orders you end; leave them out of ends_orders and let them run their course.",
+					payer.Name, coinCount(r.Amount), coinCount(paid), payee.Name, coinCount(owed))}
+			}
+		}
+
 		c.Status = CourtCaseStatusRuled
 		c.RuledAt = now
 		if r.Recovered && !r.DecidedAt.IsZero() {

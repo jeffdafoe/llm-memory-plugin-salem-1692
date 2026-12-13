@@ -142,7 +142,7 @@ func courtOpenOrderLine(w *World, o *Order, buyer, seller string, loc *time.Loca
 		}
 	}
 	if courtCanEndOrder(w, o, o.SellerID, o.BuyerID) {
-		fmt.Fprintf(&b, " A ruling that %s pay %s can end this order: name order %d in ends_orders, and then nothing more is owed on it and no coin goes back on it.", seller, buyer, o.ID)
+		fmt.Fprintf(&b, " A ruling that %s pay %s can end this order: name order %d in ends_orders, and then nothing more is owed on it and no coin goes back on it, so the sum must cover the %s paid on it.", seller, buyer, o.ID, coinCount(paid))
 	} else {
 		b.WriteString(" The work on it is under way right now, so no ruling can end it.")
 	}
