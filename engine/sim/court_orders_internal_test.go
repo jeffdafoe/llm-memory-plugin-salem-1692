@@ -234,8 +234,8 @@ func TestApplyCourtRuling_EndedOrdersRefusedWhenThePayeeIsGone(t *testing.T) {
 	if !errors.As(err, &mfe) || !strings.Contains(mfe.Msg, "only 0 coins of the 40 coins you order can be paid now") {
 		t.Fatalf("err = %v, want the short-payment refusal", err)
 	}
-	if o.State != OrderStateReady || w.Actors["josiah"].Coins != 100 {
-		t.Fatalf("a refused ruling changed the world: order %s, josiah %d", o.State, w.Actors["josiah"].Coins)
+	if w.CourtCases[c.ID].Status != CourtCaseStatusPending || o.State != OrderStateReady || w.Actors["josiah"].Coins != 100 {
+		t.Fatalf("a refused ruling changed the world: case %s, order %s, josiah %d", w.CourtCases[c.ID].Status, o.State, w.Actors["josiah"].Coins)
 	}
 }
 
