@@ -86,6 +86,9 @@ type TokenVerifier struct {
 	mu      sync.Mutex
 	cache   map[string]cachedVerify
 	refused map[tokenHash]refusedVerify
+	// lastSweep is when store last went through the whole full cache to
+	// remove expired entries (LLM-1311). Zero until the first sweep.
+	lastSweep time.Time
 }
 
 // tokenHash stands for a refused token: a fixed size, however long the token.
@@ -217,16 +220,22 @@ func (v *TokenVerifier) store(token string, res VerifyResult) {
 	switch {
 	case res.Valid:
 		// When full, first remove the entries that have expired: they are of
-		// no more use. This loop goes through the whole cache, but it runs only
-		// when the cache is full. If every entry is still live, any one entry
-		// makes room (a Go map ranges in random order). It costs at most one
-		// more request for the token it belonged to. A token that is already
-		// in the cache only gets a new expiry, so it needs no room.
+		// no more use. This sweep goes through the whole cache while it holds
+		// the lock, so it runs at most once per ttl. Every entry lives for one
+		// ttl, so a sweep once per ttl still finds each expired entry within
+		// one more ttl. Between sweeps, and when every entry is still
+		// live, any one entry makes room (a Go map ranges in random order).
+		// It costs at most one more request for the token it belonged to. A
+		// token that is already in the cache only gets a new expiry, so it
+		// needs no room.
 		if _, held := v.cache[token]; !held && len(v.cache) >= maxValidTokens {
 			now := time.Now()
-			for key, entry := range v.cache {
-				if now.After(entry.expiresAt) {
-					delete(v.cache, key)
+			if now.Sub(v.lastSweep) >= v.ttl {
+				v.lastSweep = now
+				for key, entry := range v.cache {
+					if now.After(entry.expiresAt) {
+						delete(v.cache, key)
+					}
 				}
 			}
 			if len(v.cache) >= maxValidTokens {

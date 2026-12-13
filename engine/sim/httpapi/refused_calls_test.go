@@ -175,6 +175,45 @@ func TestTokenVerifier_FullCacheDropsExpiredFirst(t *testing.T) {
 	}
 }
 
+// LLM-1311: the full sweep runs at most once per ttl, so a full cache of live
+// tokens does not cost a sweep of the whole cache on every new token. Between
+// sweeps, a new token pushes out one entry only.
+func TestTokenVerifier_FullCacheSweepsOncePerTTL(t *testing.T) {
+	v := NewTokenVerifier("http://unused.invalid", time.Minute)
+	for i := 0; i < maxValidTokens; i++ {
+		v.store(fmt.Sprintf("good-%d", i), VerifyResult{Valid: true, User: &AuthUser{Username: "player"}})
+	}
+	// The cache is full of live tokens: this store sweeps, finds nothing, and
+	// pushes out one entry.
+	v.store("first", VerifyResult{Valid: true, User: &AuthUser{Username: "player"}})
+	if v.lastSweep.IsZero() {
+		t.Fatal("a store into a full cache did not sweep")
+	}
+	sweptAt := v.lastSweep
+
+	// Now every entry expires. The next store is within the same ttl, so it
+	// must not sweep again: it pushes out one entry and the cache stays full.
+	past := time.Now().Add(-time.Second)
+	for key, entry := range v.cache {
+		entry.expiresAt = past
+		v.cache[key] = entry
+	}
+	v.store("second", VerifyResult{Valid: true, User: &AuthUser{Username: "player"}})
+	if !v.lastSweep.Equal(sweptAt) {
+		t.Error("a second sweep ran within one ttl")
+	}
+	if len(v.cache) != maxValidTokens {
+		t.Errorf("holding %d tokens, want %d (one pushed out, no sweep)", len(v.cache), maxValidTokens)
+	}
+
+	// After one ttl, the next store sweeps again and removes every expired entry.
+	v.lastSweep = time.Now().Add(-time.Minute)
+	v.store("third", VerifyResult{Valid: true, User: &AuthUser{Username: "player"}})
+	if len(v.cache) != 2 {
+		t.Errorf("holding %d tokens after a sweep of expired entries, want 2 (second and third)", len(v.cache))
+	}
+}
+
 // LLM-1311: storing a token that is already in a full cache only renews it. No
 // other token is pushed out.
 func TestTokenVerifier_FullCacheRenewKeepsOthers(t *testing.T) {

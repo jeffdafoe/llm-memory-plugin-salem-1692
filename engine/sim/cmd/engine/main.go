@@ -820,15 +820,22 @@ func run(rt runtime, stop stopSignals) error {
 				}
 			}
 		}
-		// ReadHeaderTimeout closes a connection that does not send its request
-		// headers within 10 seconds, so a slow client cannot hold connections
-		// open for ever (LLM-1311). There is no ReadTimeout or WriteTimeout on
-		// purpose: they would also stop the long-lived WebSocket
-		// (/api/village/events) and slow umbilical reads.
+		// Connection time limits (LLM-1311), so a slow or silent client cannot
+		// hold connections open for ever:
+		//   - ReadHeaderTimeout closes a connection that does not send its
+		//     request headers within 10 seconds.
+		//   - IdleTimeout closes a kept-alive connection that sends no next
+		//     request within 2 minutes. Without it, Go waits for ever, because
+		//     the header timer starts only when the next request begins.
+		// Both stop applying when a request becomes a WebSocket. There is no
+		// ReadTimeout or WriteTimeout on purpose: they would also stop the
+		// long-lived WebSocket (/api/village/events) and slow umbilical reads.
+		// So a request body still has no time limit.
 		httpServer = &http.Server{
 			Addr:              rt.HTTPAddr,
 			Handler:           server.Handler(),
 			ReadHeaderTimeout: 10 * time.Second,
+			IdleTimeout:       2 * time.Minute,
 		}
 		go func() {
 			if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {

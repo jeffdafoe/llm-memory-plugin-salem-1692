@@ -67,6 +67,12 @@ func TestVillageSite(t *testing.T) {
 		t.Errorf("a burst of logins = %v, want some 429", got)
 	}
 
+	// The page itself has no limit. This is checked before the player flood, so
+	// the time it takes does not refill the player zone before the checks below.
+	if got := send(1000, http.MethodGet, "/"); got[http.StatusOK] != 1000 {
+		t.Errorf("/ = %v, want no limit", got)
+	}
+
 	// Ten players reloading together pass; a flood does not.
 	if got := send(200, http.MethodGet, "/api/village/world"); got[http.StatusOK] != 200 {
 		t.Errorf("a household reload = %v, want all 200", got)
@@ -77,13 +83,16 @@ func TestVillageSite(t *testing.T) {
 	if got := send(20, http.MethodGet, "/api/village/events"); got[http.StatusTooManyRequests] == 0 {
 		t.Errorf("live connections during a flood = %v, want some 429", got)
 	}
-	if got := send(1000, http.MethodGet, "/"); got[http.StatusOK] != 1000 {
-		t.Errorf("/ = %v, want no limit", got)
-	}
 
-	// Operator (umbilical) calls have a zone of their own (LLM-1311). The player
-	// flood above used up the player zone, but an operator burst still passes. A
-	// flood of operator calls does not.
+	// Operator (umbilical) calls have a zone of their own (LLM-1311). First make
+	// sure the player zone is still used up at this moment, then show that an
+	// operator burst passes all the same. If both paths shared one zone, most of
+	// the burst would get 429. A flood of operator calls does not pass.
+	// Ten calls, not one: the zone gives back one call each 1/30 s, so a single
+	// call could pass by chance.
+	if got := send(10, http.MethodGet, "/api/village/world"); got[http.StatusTooManyRequests] == 0 {
+		t.Fatalf("player calls right after the flood = %v, want some 429 (the zone check below needs it)", got)
+	}
 	if got := send(200, http.MethodGet, "/api/village/umbilical/state"); got[http.StatusOK] != 200 {
 		t.Errorf("an operator burst after a player flood = %v, want all 200", got)
 	}
