@@ -587,11 +587,7 @@ func PayWithItem(
 			// named as seller (customer, peer, or even the distributor);
 			// buying one's own crop back is not a case we support.
 			if IsOwnProduce(w.VillageObjects, buyer.WorkStructureID, buyer.RestockPolicy, kind) {
-				distributor := DistributorSteerLabel(w.VillageObjects, w.Actors)
-				return nil, fmt.Errorf(
-					"you produce %s to sell — you don't buy it back. Your %s goes wholesale to %s, whose shop stocks it for the village; send buyers to %s.",
-					kind, kind, distributor, distributor,
-				)
+				return nil, ownProduceRefusal(w, kind)
 			}
 
 			// LLM-293: general reverse-pay guard. The seller-side mistake that the
@@ -631,11 +627,7 @@ func PayWithItem(
 			// on the BUYER's anchor + policy for the allowance.
 			if SellerAtWholesaler(w.VillageObjects, seller.WorkStructureID) &&
 				!BuyerMayBuyWholesale(w.VillageObjects, w.Recipes, buyer.WorkStructureID, buyer.RestockPolicy, kind) {
-				distributor := DistributorSteerLabel(w.VillageObjects, w.Actors)
-				return nil, fmt.Errorf(
-					"wholesale goods are sold only to %s, whose shop supplies the village — buy your %s from %s, not straight from the source.",
-					distributor, kind, distributor,
-				)
+				return nil, wholesaleRefusal(w, kind)
 			}
 
 			// Merchant visitor errand confinement (LLM-455, generalizing the LLM-410 factor
@@ -652,6 +644,25 @@ func PayWithItem(
 			// the substrate backstop.
 			if steer := TradeErrandSteer(w.VillageObjects, w.Actors, buyer, seller, w.ItemKinds[kind]); steer != "" {
 				return nil, errors.New(steer)
+			}
+
+			// LLM-1312: a bundle is one take of several goods, but the three gates
+			// just above read only `kind`, which quoteTakeTerms sets to the bundle's
+			// FIRST line. Without this loop a second good in the basket rode past
+			// them: a farm could sell the mill [wheat, carrots] and the mill, which
+			// may buy only its own inputs at wholesale, got the carrots straight from
+			// the source. The same was true for a wholesale producer buying its own
+			// crop back and for a merchant visitor buying a trade good from anyone
+			// but his keeper. The other gates above are about the seller or the
+			// counterparty, not the good, so they need no second pass.
+			if quoteID != 0 {
+				if quote := w.Quotes[quoteID]; quote != nil && len(quote.Lines) > 1 {
+					for _, line := range quote.Lines[1:] {
+						if err := bundleLineRefusal(w, buyer, seller, line.ItemKind); err != nil {
+							return nil, err
+						}
+					}
+				}
 			}
 
 			// ZBBS-WORK-403: a purchase of a non-portable consumable always
@@ -1278,6 +1289,48 @@ func quoteTakeTerms(w *World, quoteID QuoteID, sellerName, itemName string, qty 
 		qty = first.Qty
 	}
 	return sellerName, itemName, qty, sellerID, nil
+}
+
+// ownProduceRefusal is the LLM-291 refusal for a wholesale producer that tries
+// to buy its own crop. One function, so the single-good gate and the bundle
+// line check (bundleLineRefusal) say the same thing.
+func ownProduceRefusal(w *World, kind ItemKind) error {
+	distributor := DistributorSteerLabel(w.VillageObjects, w.Actors)
+	return fmt.Errorf(
+		"you produce %s to sell — you don't buy it back. Your %s goes wholesale to %s, whose shop stocks it for the village; send buyers to %s.",
+		kind, kind, distributor, distributor,
+	)
+}
+
+// wholesaleRefusal is the LLM-223 / LLM-252 refusal for a buyer who may not buy
+// kind from a seller at a wholesaler-tagged structure. Shared like
+// ownProduceRefusal.
+func wholesaleRefusal(w *World, kind ItemKind) error {
+	distributor := DistributorSteerLabel(w.VillageObjects, w.Actors)
+	return fmt.Errorf(
+		"wholesale goods are sold only to %s, whose shop supplies the village — buy your %s from %s, not straight from the source.",
+		distributor, kind, distributor,
+	)
+}
+
+// bundleLineRefusal runs, for one good of a bundle, the three PayWithItem gates
+// that depend on the good itself (LLM-1312): the own-produce gate (LLM-291), the
+// wholesale gate (LLM-223, LLM-477) and the merchant visitor's errand gate
+// (LLM-455). Each check is the same predicate the single-good gate uses, with
+// the same refusal text, and they run in the same order. Returns nil when the
+// good may be bought.
+func bundleLineRefusal(w *World, buyer, seller *Actor, kind ItemKind) error {
+	if IsOwnProduce(w.VillageObjects, buyer.WorkStructureID, buyer.RestockPolicy, kind) {
+		return ownProduceRefusal(w, kind)
+	}
+	if SellerAtWholesaler(w.VillageObjects, seller.WorkStructureID) &&
+		!BuyerMayBuyWholesale(w.VillageObjects, w.Recipes, buyer.WorkStructureID, buyer.RestockPolicy, kind) {
+		return wholesaleRefusal(w, kind)
+	}
+	if steer := TradeErrandSteer(w.VillageObjects, w.Actors, buyer, seller, w.ItemKinds[kind]); steer != "" {
+		return errors.New(steer)
+	}
+	return nil
 }
 
 // runPayWithItemFastPath validates the six fast-path predicates and, on
