@@ -156,8 +156,8 @@ func TestApplyCourtRuling_EndedOrdersMustBeCovered(t *testing.T) {
 		want        string // "" = the ruling stands
 	}{
 		{"the amount is short of the coins paid", 100, payRuling(5, 1), false, "order at least 50 coins"},
-		{"the payer's purse is short", 20, payRuling(50, 1), false, "only 20 coins would reach Lewis Walker"},
-		{"the payer's purse is empty", 0, payRuling(50, 1), false, "only 0 coins would reach Lewis Walker"},
+		{"the payer's purse is short", 20, payRuling(50, 1), false, "only 20 coins of the 50 coins you order can be paid now"},
+		{"the payer's purse is empty", 0, payRuling(50, 1), false, "only 0 coins of the 50 coins you order can be paid now"},
 		{"the sum covers both orders", 100, payRuling(50, 1), false, ""},
 		{"the sum covers only one order", 100, payRuling(40, 1), false, "order at least 50 coins"},
 		// A deposit commission: the buyer paid only the deposit, so that is what
@@ -185,10 +185,14 @@ func TestApplyCourtRuling_EndedOrdersMustBeCovered(t *testing.T) {
 				if first.State != OrderStateClosedByCourt || second.State != OrderStateClosedByCourt {
 					t.Fatalf("orders are %q and %q, want both closed by the court", first.State, second.State)
 				}
+				if w.Actors["josiah"].Coins != tc.payerCoins-ruling.Amount || w.Actors["lewis"].Coins != lewisBefore+ruling.Amount {
+					t.Fatalf("purses josiah %d, lewis %d; want %d and %d", w.Actors["josiah"].Coins, w.Actors["lewis"].Coins,
+						tc.payerCoins-ruling.Amount, lewisBefore+ruling.Amount)
+				}
 				return
 			}
 			var mfe ModelFacingError
-			if !errors.As(err, &mfe) || !strings.Contains(mfe.Msg, tc.want) || !strings.Contains(mfe.Msg, "leave them out of ends_orders") {
+			if !errors.As(err, &mfe) || !strings.Contains(mfe.Msg, tc.want) || !strings.Contains(mfe.Msg, "leave them out of ends_orders and leave what was paid on them out of the sum you order") {
 				t.Fatalf("err = %v, want a model-facing refusal containing %q and the way out", err, tc.want)
 			}
 			if w.CourtCases[c.ID].Status != CourtCaseStatusPending || first.State != OrderStateReady || second.State != OrderStateReady ||
@@ -196,16 +200,60 @@ func TestApplyCourtRuling_EndedOrdersMustBeCovered(t *testing.T) {
 				t.Fatalf("a refused ruling changed the world: case %s, orders %s/%s, josiah %d, lewis %d",
 					w.CourtCases[c.ID].Status, first.State, second.State, w.Actors["josiah"].Coins, w.Actors["lewis"].Coins)
 			}
-			// The way out the refusal names: the same ruling with no orders
-			// ended stands, and the orders stay open to run their course.
+			// The way out the refusal names: no orders ended, and a sum with
+			// their refunds left out of it (3 coins, for some other part of the
+			// claim). The ruling stands, the orders stay open to give their own
+			// coins back, and only the 3 coins move, as far as the purse holds.
 			ruling.EndsOrders = nil
+			ruling.Amount = 3
 			if _, err := ApplyCourtRuling(c.ID, ruling, courtMorning.Add(4*time.Hour)).Fn(w); err != nil {
 				t.Fatalf("the ruling without ends_orders: %v", err)
 			}
 			if first.State != OrderStateReady || second.State != OrderStateReady {
 				t.Fatalf("orders are %q and %q after a ruling that ends none", first.State, second.State)
 			}
+			moved := min(3, tc.payerCoins)
+			if w.Actors["josiah"].Coins != tc.payerCoins-moved || w.Actors["lewis"].Coins != lewisBefore+moved {
+				t.Fatalf("purses josiah %d, lewis %d after the 3-coin ruling; want %d and %d", w.Actors["josiah"].Coins, w.Actors["lewis"].Coins,
+					tc.payerCoins-moved, lewisBefore+moved)
+			}
 		})
+	}
+}
+
+// A payee gone from the village: nothing can be paid, so a ruling that ends
+// orders is refused with the generic short-payment text. payee.Name comes from
+// the case's filing record, so a gone actor does not break the message.
+func TestApplyCourtRuling_EndedOrdersRefusedWhenThePayeeIsGone(t *testing.T) {
+	w, _ := courtOrdersWorld()
+	o := addOpenOrder(w, 1, "josiah", "lewis", "shovel", 4, 40, courtMorning.Add(-time.Hour), courtMorning.Add(48*time.Hour))
+	c := fileCase(t, w, "gideon", []string{"Josiah Thorne", "Lewis Walker"}, courtMorning, false)
+	delete(w.Actors, "lewis")
+	_, err := ApplyCourtRuling(c.ID, payRuling(40, 1), courtMorning.Add(4*time.Hour)).Fn(w)
+	var mfe ModelFacingError
+	if !errors.As(err, &mfe) || !strings.Contains(mfe.Msg, "only 0 coins of the 40 coins you order can be paid now") {
+		t.Fatalf("err = %v, want the short-payment refusal", err)
+	}
+	if o.State != OrderStateReady || w.Actors["josiah"].Coins != 100 {
+		t.Fatalf("a refused ruling changed the world: order %s, josiah %d", o.State, w.Actors["josiah"].Coins)
+	}
+}
+
+// Recovery replays what was decided and recorded, and is not held to the
+// LLM-1312 cover rule: a ruling recorded before the rule, paying 5 coins and
+// ending an order with 40 paid on it, still replays.
+func TestApplyCourtRuling_RecoveryIsNotHeldToTheCoverRule(t *testing.T) {
+	w, _ := courtOrdersWorld()
+	o := addOpenOrder(w, 1, "josiah", "lewis", "shovel", 4, 40, courtMorning.Add(-time.Hour), courtMorning.Add(48*time.Hour))
+	c := fileCase(t, w, "gideon", []string{"Josiah Thorne", "Lewis Walker"}, courtMorning, false)
+	r := payRuling(5)
+	r.DecidedAt, r.Recovered, r.RecoveredPaid = courtMorning.Add(4*time.Hour), true, 5
+	r.RecoveredEndedOrders = []CourtEndedOrder{{OrderID: 1, Goods: "4 shovels", Paid: 40}}
+	if _, err := ApplyCourtRuling(c.ID, r, courtMorning.Add(5*time.Hour)).Fn(w); err != nil {
+		t.Fatalf("recovering an under-covered recorded ruling: %v", err)
+	}
+	if o.State != OrderStateClosedByCourt || w.Actors["josiah"].Coins != 95 || w.Actors["lewis"].Coins != 49 {
+		t.Fatalf("after recovery order %s, josiah %d, lewis %d; want closed_by_court, 95, 49", o.State, w.Actors["josiah"].Coins, w.Actors["lewis"].Coins)
 	}
 }
 
