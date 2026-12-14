@@ -266,7 +266,7 @@ def ironmaster_room(seed=1301):
     # The floor worn at the door (LLM-1233): the cue for the way out.
     C.way_wear(room, C.NEAR_DOORS["home_ironmaster"], h - 4, -1, seed + 1233)
     # Charcoal dust trodden in from the Bloomery, door to hearth.
-    K.charcoal_path(room, [(40, 92), (40, 66), (52, 58), (72, 56)], rnd)
+    K.charcoal_path(room, [(40, 92), (40, 66), (52, 59), (64, 58)], rnd)
     # The clapboards seen from within, never plastered, on the oak frame:
     # the girt under the ceiling, a post at the west wall and one between
     # the window and the tools.

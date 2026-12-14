@@ -885,29 +885,29 @@ def bloom(room, x, y, rnd):
     top-left, about 9 x 6 room px: a knobbly lump of spongy raw iron, grey
     and rust-brown, its pits dark, its knobs catching the light."""
     cx, cy = x + 4.5, y + 3.2
-    room.ellipse(x - 0.2, y + 3.6, x + 10.2, y + 6.8, ramp(C.SOOT, 0.25))
+    room.ellipse(x + 0.6, y + 4.4, x + 9.6, y + 6.6, ramp(C.SOOT, 0.3))
     knobs = []
     for i in range(9):
         a = i / 9 * 2 * math.pi + rnd.uniform(-0.3, 0.3)
         r = rnd.uniform(0.9, 1.8)
         knobs.append((cx + math.cos(a) * rnd.uniform(2.4, 3.6), cy + math.sin(a) * rnd.uniform(1.2, 2.0) - 0.4, r))
     for kx, ky, r in knobs:
-        room.ellipse(kx - r - 0.5, ky - r * 0.8 - 0.5, kx + r + 0.5, ky + r * 0.8 + 0.5, ramp(C.SOOT, 0.2))
-    room.ellipse(cx - 3.6, cy - 2.2, cx + 3.6, cy + 2.0, ramp(C.IRON, 0.5))
+        room.ellipse(kx - r - 0.5, ky - r * 0.8 - 0.5, kx + r + 0.5, ky + r * 0.8 + 0.5, ramp(C.IRON, 0.2))
+    room.ellipse(cx - 3.6, cy - 2.2, cx + 3.6, cy + 2.0, ramp(C.IRON, 0.62))
     for kx, ky, r in knobs:
         # The upper knobs (above the middle) lighter: the light is from above.
         room.ellipse(kx - r, ky - r * 0.8, kx + r, ky + r * 0.8,
-                     ramp(C.IRON, rnd.uniform(0.6, 0.72) if ky < cy else rnd.uniform(0.38, 0.5)))
+                     ramp(C.IRON, rnd.uniform(0.74, 0.86) if ky < cy else rnd.uniform(0.48, 0.6)))
     # Rust-brown where it has stood in the damp, iron-grey on the knobs.
     for _ in range(3):
         px, py = cx + rnd.uniform(-3.2, 3.0), cy + rnd.uniform(0.2, 1.8)
         room.ellipse(px - 0.7, py - 0.45, px + 0.7, py + 0.45, ramp(C.REDWARE, rnd.uniform(0.2, 0.35)))
-    for _ in range(6):
+    for _ in range(3):
         px, py = cx + rnd.uniform(-3.2, 3.2), cy + rnd.uniform(-1.6, 1.8)
         room.ellipse(px - 0.35, py - 0.3, px + 0.35, py + 0.3, ramp(C.SOOT, 0.12))
     for kx, ky, r in knobs:
         if ky < cy + 0.6:
-            room.rect(kx - r * 0.6, ky - r * 0.7, kx + r * 0.3, ky - r * 0.25, ramp(C.IRON, 0.92))
+            room.rect(kx - r * 0.6, ky - r * 0.7, kx + r * 0.3, ky - r * 0.25, ramp(C.IRON, 1.0))
 
 
 def fieldstone_breast(room, x0, x1, top, wall_bottom, fire_box, rnd, irons=(0, 0)):
@@ -1048,9 +1048,9 @@ def ash_spill(room, x0, x1, y0, y1, rnd):
             rx, ry = rnd.uniform(2.0, 4.2), rnd.uniform(0.8, 1.6)
             d.ellipse(((cx - rx) * S, (cy - ry) * S, (cx + rx) * S, (cy + ry) * S), fill=255)
     wash(room, draw, C.STONE[6], 120, 0.8)
-    for _ in range(26):
-        cx, cy = rnd.uniform(x0, x1), rnd.uniform(y0, y1)
-        g = rnd.uniform(0.3, 0.7)
+    for _ in range(18):
+        cx, cy = rnd.uniform(x0, x1), rnd.uniform(y0, y0 + (y1 - y0) * (0.6 if rnd.random() < 0.8 else 1.0))
+        g = rnd.uniform(0.25, 0.55)
         room.ellipse(cx - g, cy - g * 0.7, cx + g, cy + g * 0.7, ramp(C.SOOT, rnd.uniform(0.0, 0.3)))
     for _ in range(14):
         cx, cy = rnd.uniform(x0, x1), rnd.uniform(y0, y1)
@@ -1064,7 +1064,7 @@ def work_boots(room, x, y, rnd):
     right, toe toward the viewer, its opening facing left. Black with
     charcoal to the ankle, the leather above a lighter dull brown so the
     shapes hold against the floor."""
-    room.ellipse(x - 1.0, y - 1.2, x + 16.0, y + 1.2, ramp(C.SOOT, 0.3))
+    room.ellipse(x - 1.0, y - 1.2, x + 18.4, y + 1.2, ramp(C.SOOT, 0.3))
     # The upright boot: outline, the shaft, the foot forward to a round toe,
     # the heel block, the dark opening.
     room.poly([(x + 3.4, y - 11.2), (x + 8.4, y - 11.2), (x + 8.6, y), (x - 0.6, y), (x - 0.8, y - 2.0),
@@ -1077,18 +1077,19 @@ def work_boots(room, x, y, rnd):
     room.rect(x + 6.2, y - 2.2, x + 8.0, y - 0.6, ramp(LEATHER, 0.22))
     # The fallen boot: the shaft lying to the left, the foot turned up at
     # the right with the sole and heel toward the viewer.
-    bx = x + 9.0
+    bx = x + 11.0       # a clear gap of floor between the two
     room.poly([(bx - 0.4, y - 4.6), (bx + 5.2, y - 4.8), (bx + 7.0, y - 6.6), (bx + 7.6, y), (bx - 0.4, y)],
               ramp(C.SOOT, 0.1))
     room.poly([(bx + 0.2, y - 4.0), (bx + 5.0, y - 4.2), (bx + 6.4, y - 5.8), (bx + 7.0, y - 0.6), (bx + 0.2, y - 0.6)],
               ramp(LEATHER, 0.48))
-    room.rect(bx + 0.2, y - 4.0, bx + 5.0, y - 3.2, ramp(LEATHER, 0.72))
+    room.rect(bx + 0.2, y - 4.0, bx + 5.0, y - 3.2, ramp(LEATHER, 0.9))
+    room.line([(bx + 5.0, y - 4.2), (bx + 6.4, y - 5.8)], ramp(LEATHER, 0.9), 0.5)
     room.ellipse(bx - 0.2, y - 4.0, bx + 1.6, y - 0.6, ramp(LEATHER, 0.3))
     room.ellipse(bx + 0.2, y - 3.5, bx + 1.2, y - 1.1, ramp(C.SOOT, 0.05))
     room.rect(bx + 5.4, y - 5.6, bx + 7.0, y - 0.6, ramp(C.SOOT, 0.2))
     # Charcoal caked on the feet, not on the shafts' tops.
     for _ in range(22):
-        cx, cy = x + rnd.uniform(0.2, 15.6), y - rnd.uniform(0.6, 3.2)
+        cx, cy = x + rnd.choice((rnd.uniform(0.2, 7.6), rnd.uniform(12.0, 17.6))), y - rnd.uniform(0.6, 2.6)
         g = rnd.uniform(0.25, 0.55)
         room.ellipse(cx - g, cy - g * 0.7, cx + g, cy + g * 0.7, ramp(C.SOOT, rnd.uniform(0.05, 0.3)))
 
