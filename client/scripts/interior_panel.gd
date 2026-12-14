@@ -379,10 +379,14 @@ const WEAR_FADE_OUT := 0.6
 ## Fell types (cut in England c. 1670-90; OFL), as a painted Roman sign.
 const WEAR_FONT_PATH := "res://assets/fonts/IMFellGreatPrimerSC-Regular.ttf"
 const WEAR_FONT_SIZE := 24
-## In a narrow window the full line steps down to WEAR_FONT_FULL_MIN, then the
-## short line from WEAR_FONT_SIZE to WEAR_FONT_MIN, before anything is cut:
-## the short line large reads better than the full one small.
+## In a narrow room the sentence on one plank steps down to
+## WEAR_FONT_FULL_MIN, then the sentence lettered across all three planks
+## (one line a plank) does the same, then the short line from WEAR_FONT_SIZE
+## to WEAR_FONT_MIN, before anything is cut: large reads better than small.
 const WEAR_FONT_FULL_MIN := 20
+## One plank to the next, in window units (ui.py: 9 art rows a plank): the
+## lines of a sentence lettered across the planks sit this far apart.
+const WEAR_PLANK_PITCH := 27
 const WEAR_FONT_MIN := 16
 ## The words painted on in a dulled off-white, unevenly and worn in places,
 ## the unevenness on the sign's own pixel grid (painted_letters.gdshader).
@@ -1125,7 +1129,9 @@ static func _plaque_texture() -> Texture2D:
 func _show_wear(condition: String) -> void:
     _hide_wear()
     _apply_wear_art()
-    _wear_lines = [wear_line(condition, _place_name()), wear_short_line(condition)]
+    var sentence := wear_line(condition, _place_name())
+    var at_full := func(line: String) -> float: return _wear_text_width(WEAR_FONT_SIZE, line)
+    _wear_lines = [sentence, wear_split(sentence, at_full), wear_short_line(condition)]
     wear_label.text = _wear_lines[0]
     _wear_font_size = WEAR_FONT_SIZE
     wear_label.add_theme_font_size_override("font_size", _wear_font_size)
@@ -1204,6 +1210,8 @@ func _place_wear_plaque() -> void:
         wear_label.text = text
         _wear_font_size = size
         wear_label.add_theme_font_size_override("font_size", size)
+        # Lines a plank apart, each on its own board.
+        wear_label.add_theme_constant_override("line_spacing", WEAR_PLANK_PITCH - int(wear_label.get_theme_font("font").get_height(size)))
         wear_label.clip_text = cut
         wear_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS if cut else TextServer.OVERRUN_NO_TRIMMING
         wear_label.custom_minimum_size.x = words
@@ -1224,16 +1232,16 @@ func _place_wear_plaque() -> void:
         paint.set_shader_parameter("origin", wear_label.global_position - wear_plaque.global_position)
 
 
-## How the plaque fits in `room`: {line: which of the lines (0 the full one,
-## 1 the short one), font_size, words: the width the words get}. `chrome` is
-## the plaque's width less its words (its ends and padding);
-## `widths[i].call(size)` the width of line i at a font size. The full line
-## is tried from WEAR_FONT_SIZE down to WEAR_FONT_FULL_MIN, then the short
-## line down to WEAR_FONT_MIN; if none fits, the short line at WEAR_FONT_MIN
-## in what room there is, its words cut short.
+## How the plaque fits in `room`: {line: which of the wordings (the sentence
+## on one plank, the sentence across three, the short line), font_size,
+## words: the width the words get}. `chrome` is the plaque's width less its
+## words (its ends and padding); `widths[i].call(size)` the width of wording
+## i at a font size. Each wording but the last is tried from WEAR_FONT_SIZE
+## down to WEAR_FONT_FULL_MIN, the last down to WEAR_FONT_MIN; if none fits,
+## the last at WEAR_FONT_MIN in what room there is, its words cut short.
 static func wear_fit(room: float, chrome: float, widths: Array) -> Dictionary:
     for i in widths.size():
-        var least := WEAR_FONT_FULL_MIN if i == 0 and widths.size() > 1 else WEAR_FONT_MIN
+        var least := WEAR_FONT_FULL_MIN if i < widths.size() - 1 else WEAR_FONT_MIN
         for size in range(WEAR_FONT_SIZE, least - 1, -1):
             var words := float((widths[i] as Callable).call(size))
             if chrome + words <= room:
@@ -1259,9 +1267,35 @@ static func _wear_font() -> Font:
     return face
 
 
-## The width of `text` in the plaque's font at `size`.
+## The width of `text` in the plaque's font at `size`: its widest line.
 func _wear_text_width(size: int, text: String) -> float:
-    return wear_label.get_theme_font("font").get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+    var font := wear_label.get_theme_font("font")
+    var widest := 0.0
+    for line in text.split("\n"):
+        widest = maxf(widest, font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x)
+    return widest
+
+
+## `sentence` lettered across the three planks: split at spaces into three
+## lines, one a plank, as even as the words allow (the widest line as narrow
+## as it can be; `width.call(text)` measures a line). Fewer than three words
+## stay on fewer lines.
+static func wear_split(sentence: String, width: Callable) -> String:
+    var words := sentence.split(" ", false)
+    if words.size() < 3:
+        return "\n".join(words)
+    var best := ""
+    var best_widest := INF
+    for a in range(1, words.size() - 1):
+        for b in range(a + 1, words.size()):
+            var lines := [" ".join(words.slice(0, a)), " ".join(words.slice(a, b)), " ".join(words.slice(b))]
+            var widest := 0.0
+            for line in lines:
+                widest = maxf(widest, float(width.call(line)))
+            if widest < best_widest:
+                best_widest = widest
+                best = "\n".join(lines)
+    return best
 
 
 ## The plaque's left edge: centred between left and right, but its right end

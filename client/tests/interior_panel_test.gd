@@ -6625,6 +6625,16 @@ func _test_wear_plaque() -> void:
         {"line": 1, "font_size": big, "words": 10.0 * big})
     _check("no room for the short line either: its words cut to the room", _panel.wear_fit(100.0 + 10.0 * least - 10.0, 100.0, widths),
         {"line": 1, "font_size": least, "words": 10.0 * least - 10.0})
+    # A sentence across the planks: one line a plank, the widest as narrow as
+    # the words allow (here a character is a unit wide).
+    var chars := func(line: String) -> float: return float(line.length())
+    _check("a sentence lettered across three planks", _panel.wear_split("The Inn is battered and badly in need of repair.", chars),
+        "The Inn is\nbattered and badly\nin need of repair.")
+    _check("two words stay on two lines", _panel.wear_split("Worn out.", chars), "Worn\nout.")
+    # Three wordings: the one-plank sentence 20 a size, three planks 8, short 10.
+    var three := [func(size: int) -> float: return 20.0 * size, func(size: int) -> float: return 8.0 * size, func(size: int) -> float: return 10.0 * size]
+    _check("no room on one plank: the sentence across three, full size", _panel.wear_fit(100.0 + 8.0 * big, 100.0, three),
+        {"line": 1, "font_size": big, "words": 8.0 * big})
     _check("the short lines name no place", [_panel.wear_short_line("worn"), _panel.wear_short_line("badly_worn"), _panel.wear_short_line("")],
         ["Worn from hard use.", "Badly in need of repair.", ""])
     _panel.open(_sid)
