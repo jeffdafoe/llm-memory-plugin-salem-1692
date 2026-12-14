@@ -275,7 +275,7 @@ def ironmaster_room(seed=1301):
     C.casement(room, 28, 14, 40, 28)
     # Stronger than the other homes' pools: most of this one falls past the
     # bed's foot, where it is the floor's only light.
-    C.light_pool(room, 28, wall + 1, 40, wall + 22, 115)
+    C.light_pool(room, 28, wall + 1, 40, wall + 30, 165)
     C.wear(room, 74, 60, 10, 6)
     C.wall_foot(room, 0, w, wall)
     # The hearth's firebox is where the fire anim plays (ROOMS anims), 4 px

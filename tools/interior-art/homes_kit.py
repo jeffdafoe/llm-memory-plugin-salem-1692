@@ -890,18 +890,21 @@ def bloom(room, x, y, rnd):
         knobs.append((cx + math.cos(a) * rnd.uniform(2.4, 3.6), cy + math.sin(a) * rnd.uniform(1.2, 2.0) - 0.4, r))
     for kx, ky, r in knobs:
         room.ellipse(kx - r - 0.5, ky - r * 0.8 - 0.5, kx + r + 0.5, ky + r * 0.8 + 0.5, ramp(C.SOOT, 0.2))
-    room.ellipse(cx - 3.6, cy - 2.2, cx + 3.6, cy + 2.0, ramp(C.IRON, 0.36))
+    room.ellipse(cx - 3.6, cy - 2.2, cx + 3.6, cy + 2.0, ramp(C.IRON, 0.5))
     for kx, ky, r in knobs:
-        room.ellipse(kx - r, ky - r * 0.8, kx + r, ky + r * 0.8, ramp(C.IRON, rnd.uniform(0.3, 0.46)))
+        # The upper knobs (above the middle) lighter: the light is from above.
+        room.ellipse(kx - r, ky - r * 0.8, kx + r, ky + r * 0.8,
+                     ramp(C.IRON, rnd.uniform(0.6, 0.72) if ky < cy else rnd.uniform(0.38, 0.5)))
     # Rust-brown where it has stood in the damp, iron-grey on the knobs.
-    for _ in range(5):
-        px, py = cx + rnd.uniform(-3.2, 3.0), cy + rnd.uniform(-1.0, 1.8)
-        room.ellipse(px - 0.8, py - 0.5, px + 0.8, py + 0.5, ramp(C.REDWARE, rnd.uniform(0.12, 0.3)))
-    for _ in range(10):
+    for _ in range(3):
+        px, py = cx + rnd.uniform(-3.2, 3.0), cy + rnd.uniform(0.2, 1.8)
+        room.ellipse(px - 0.7, py - 0.45, px + 0.7, py + 0.45, ramp(C.REDWARE, rnd.uniform(0.2, 0.35)))
+    for _ in range(6):
         px, py = cx + rnd.uniform(-3.2, 3.2), cy + rnd.uniform(-1.6, 1.8)
         room.ellipse(px - 0.35, py - 0.3, px + 0.35, py + 0.3, ramp(C.SOOT, 0.12))
-    for kx, ky, r in knobs[3:8]:
-        room.rect(kx - r * 0.5, ky - r * 0.7, kx + r * 0.2, ky - r * 0.35, ramp(C.IRON, 0.78))
+    for kx, ky, r in knobs:
+        if ky < cy + 0.6:
+            room.rect(kx - r * 0.6, ky - r * 0.7, kx + r * 0.3, ky - r * 0.25, ramp(C.IRON, 0.92))
 
 
 def fieldstone_breast(room, x0, x1, top, wall_bottom, fire_box, rnd, irons=(0, 0)):
