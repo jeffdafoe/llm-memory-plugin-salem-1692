@@ -379,8 +379,10 @@ const WEAR_FADE_OUT := 0.6
 ## Fell types (cut in England c. 1670-90; OFL), as a painted Roman sign.
 const WEAR_FONT_PATH := "res://assets/fonts/IMFellGreatPrimerSC-Regular.ttf"
 const WEAR_FONT_SIZE := 24
-## In a narrow window the words step down to this size before the plaque
-## would run past the window.
+## In a narrow window the full line steps down to WEAR_FONT_FULL_MIN, then the
+## short line from WEAR_FONT_SIZE to WEAR_FONT_MIN, before anything is cut:
+## the short line large reads better than the full one small.
+const WEAR_FONT_FULL_MIN := 20
 const WEAR_FONT_MIN := 16
 ## The words painted on in a dulled off-white, unevenly and worn in places,
 ## the unevenness on the sign's own pixel grid (painted_letters.gdshader).
@@ -1220,12 +1222,14 @@ func _place_wear_plaque() -> void:
 ## How the plaque fits in `room`: {line: which of the lines (0 the full one,
 ## 1 the short one), font_size, words: the width the words get}. `chrome` is
 ## the plaque's width less its words (its ends and padding);
-## `widths[i].call(size)` the width of line i at a font size. Each line is
-## tried at every size before the next line; if none fits, the short line at
-## WEAR_FONT_MIN in what room there is, its words cut short.
+## `widths[i].call(size)` the width of line i at a font size. The full line
+## is tried from WEAR_FONT_SIZE down to WEAR_FONT_FULL_MIN, then the short
+## line down to WEAR_FONT_MIN; if none fits, the short line at WEAR_FONT_MIN
+## in what room there is, its words cut short.
 static func wear_fit(room: float, chrome: float, widths: Array) -> Dictionary:
     for i in widths.size():
-        for size in range(WEAR_FONT_SIZE, WEAR_FONT_MIN - 1, -1):
+        var least := WEAR_FONT_FULL_MIN if i == 0 and widths.size() > 1 else WEAR_FONT_MIN
+        for size in range(WEAR_FONT_SIZE, least - 1, -1):
             var words := float((widths[i] as Callable).call(size))
             if chrome + words <= room:
                 return {"line": i, "font_size": size, "words": words}

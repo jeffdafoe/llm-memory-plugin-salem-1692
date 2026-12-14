@@ -6620,6 +6620,9 @@ func _test_wear_plaque() -> void:
         {"line": 0, "font_size": big - 1, "words": 20.0 * (big - 1)})
     _check("no room for the full line at any size: the short line", _panel.wear_fit(100.0 + 10.0 * big, 100.0, widths),
         {"line": 1, "font_size": big, "words": 10.0 * big})
+    var full_least: int = _panel.WEAR_FONT_FULL_MIN
+    _check("the full line would fit only below its least size: the short line, large", _panel.wear_fit(100.0 + 20.0 * (full_least - 1), 100.0, widths),
+        {"line": 1, "font_size": big, "words": 10.0 * big})
     _check("no room for the short line either: its words cut to the room", _panel.wear_fit(100.0 + 10.0 * least - 10.0, 100.0, widths),
         {"line": 1, "font_size": least, "words": 10.0 * least - 10.0})
     _check("the short lines name no place", [_panel.wear_short_line("worn"), _panel.wear_short_line("badly_worn"), _panel.wear_short_line("")],
