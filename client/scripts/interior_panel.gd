@@ -359,16 +359,14 @@ const WEAR_PLAQUE_PX := 3
 ## also holds the shadow's column), kept whole while the middle stretches to
 ## fit the words. Its height is never stretched.
 const WEAR_PLAQUE_END := 12
-## Its height in window units: the art's 26 rows (the battens standing out
+## Its height in window units: the art's 32 rows (the battens standing out
 ## above and below three planks, and the shadow) at WEAR_PLAQUE_PX.
-const WEAR_PLAQUE_HEIGHT := 78.0
+const WEAR_PLAQUE_HEIGHT := 96.0
 ## The words sit on the middle plank, clear of the battens; the bottom pad is
 ## the shadow's row.
 const WEAR_PAD_X := 39
 const WEAR_PAD_TOP := 0
 const WEAR_PAD_BOTTOM := 3
-## Between the seal, the words and the ×.
-const WEAR_ROW_GAP := 14
 ## The least gap the plaque keeps from the room picture's sides.
 const WEAR_GAP := 16.0
 ## The room shows first; then the plaque fades in, stays long enough to read
@@ -377,16 +375,19 @@ const WEAR_DELAY := 0.5
 const WEAR_FADE_IN := 0.4
 const WEAR_HOLD := 4.0
 const WEAR_FADE_OUT := 0.6
-const WEAR_FONT_SIZE := 20
+## The lettering: IM Fell Great Primer SC, the large small-capital cut of the
+## Fell types (cut in England c. 1670-90; OFL), as a painted Roman sign.
+const WEAR_FONT_PATH := "res://assets/fonts/IMFellGreatPrimerSC-Regular.ttf"
+const WEAR_FONT_SIZE := 24
 ## In a narrow window the words step down to this size before the plaque
 ## would run past the window.
-const WEAR_FONT_MIN := 14
-## The words painted in cream with a dark edge, as a sign is lettered; the ×
-## a dimmer cream.
-const WEAR_INK := Color("f0e2c0")
-const WEAR_INK_SOFT := Color("cdb994")
-const WEAR_INK_EDGE := Color("2a1810")
-const WEAR_INK_EDGE_SIZE := 5
+const WEAR_FONT_MIN := 16
+## The words painted on in a dulled off-white, unevenly and worn in places,
+## the unevenness on the sign's own pixel grid (painted_letters.gdshader).
+const WEAR_INK := Color("e0d2b2")
+## The display cut's strokes are fine; a little more body to carry on wood.
+const WEAR_EMBOLDEN := 0.6
+const WEAR_PAINT := preload("res://scripts/painted_letters.gdshader")
 ## The plain stand-in: the sign's brown wood and its dark outline.
 const WEAR_WOOD := Color("8e5c35")
 const WEAR_WOOD_EDGE := Color("2a1810")
@@ -403,30 +404,12 @@ const WEAR_SHORT_LINES := {
     "worn": "Worn from hard use.",
     "badly_worn": "Badly in need of repair.",
 }
-## The wax seal pressed on the plaque when the place is badly worn: one char
-## per art px — r its rim catching the light, d its rim in shade, b wax,
-## l lit wax, h shine, i the pressed mark. Light enough to read on walnut.
-const WEAR_SEAL := [
-    "...rrrr...",
-    ".rrbbbbdd.",
-    ".rbhlllbd.",
-    "rbhlbiblbd",
-    "rblbiiblbd",
-    "rblbiiblbd",
-    "rbllbiblbd",
-    ".rbllllbd.",
-    ".ddbbbbdd.",
-    "...dddd...",
-]
-## Window units per seal art px: the plaque's own.
-const WEAR_SEAL_PX := WEAR_PLAQUE_PX
 ## Over the room's people and furniture, which sort among themselves by
 ## z_index (a bench's seats run 0..n).
 const WEAR_Z := 64
-const WEAR_SEAL_COLOURS := {
-    "r": Color("b0644c"), "d": Color("5a2016"), "b": Color("8a3828"),
-    "l": Color("a24a36"), "h": Color("cf8a6c"), "i": Color("6a261a"),
-}
+## The dark laid over the room picture behind the sign while it shows, so it
+## reads as something to deal with; at the sign's full strength.
+const WEAR_VEIL := Color(0, 0, 0, 0.5)
 
 var world: Node2D = null
 var pc_actor_id := ""
@@ -620,11 +603,11 @@ var tag_role: Label = null
 var tag_text: Label = null
 var _tag_on: Dictionary = {}
 var _tag_left := 0.0
-## The wear plaque (LLM-858), its words, its seal and its ×.
+## The wear plaque (LLM-858) and its words.
 var wear_plaque: PanelContainer = null
 var wear_label: Label = null
-var wear_seal: TextureRect = null
-var _wear_shut: Label = null
+## The dark over the room picture behind the sign.
+var wear_veil: ColorRect = null
 var _wear_tween: Tween = null
 var _wear_font_size := WEAR_FONT_SIZE
 ## The lines the plaque may show, the full one first, then the short one.
@@ -1049,49 +1032,40 @@ func _note_wear() -> void:
 
 
 func _build_wear_plaque() -> void:
+    wear_veil = ColorRect.new()
+    wear_veil.name = "WearVeil"
+    wear_veil.color = WEAR_VEIL
+    wear_veil.visible = false
+    # Over the room, under the sign: while the sign shows, the room under the
+    # dark takes no clicks (STOP from _wear_seen); a click on the dark itself
+    # does nothing, only the sign puts it away.
+    wear_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    wear_veil.z_index = WEAR_Z - 1
+    root.add_child(wear_veil)
     wear_plaque = PanelContainer.new()
     wear_plaque.name = "WearPlaque"
     wear_plaque.visible = false
-    # A click anywhere on the plaque puts it away; it must not reach the room
-    # under it, which would walk the player there.
-    # Clicks only once it starts to show (_wear_seen); before that it is an
-    # invisible rectangle over the window.
+    # A click or tap anywhere on the sign puts it away; it must not reach the
+    # room under it. Clicks only once it starts to show (_wear_seen); before
+    # that it is an invisible rectangle over the window.
     wear_plaque.mouse_filter = Control.MOUSE_FILTER_IGNORE
     wear_plaque.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
     wear_plaque.z_index = WEAR_Z
     wear_plaque.gui_input.connect(_on_wear_input)
     var row := HBoxContainer.new()
     row.alignment = BoxContainer.ALIGNMENT_CENTER
-    row.add_theme_constant_override("separation", WEAR_ROW_GAP)
     row.mouse_filter = Control.MOUSE_FILTER_IGNORE
     wear_plaque.add_child(row)
-    wear_seal = TextureRect.new()
-    wear_seal.name = "Seal"
-    wear_seal.texture = _seal_texture()
-    wear_seal.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-    wear_seal.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-    wear_seal.stretch_mode = TextureRect.STRETCH_SCALE
-    wear_seal.custom_minimum_size = Vector2(WEAR_SEAL[0].length(), WEAR_SEAL.size()) * WEAR_SEAL_PX
-    wear_seal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-    wear_seal.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    row.add_child(wear_seal)
     wear_label = _label(WEAR_FONT_SIZE, WEAR_INK)
-    wear_label.add_theme_color_override("font_outline_color", WEAR_INK_EDGE)
-    wear_label.add_theme_constant_override("outline_size", WEAR_INK_EDGE_SIZE)
+    wear_label.add_theme_font_override("font", _wear_font())
+    var paint := ShaderMaterial.new()
+    paint.shader = WEAR_PAINT
+    wear_label.material = paint
     wear_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     wear_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
     wear_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
     wear_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
     row.add_child(wear_label)
-    # The ×: says the plaque is only a word to the player, to be put away.
-    _wear_shut = _label(WEAR_FONT_SIZE + 3, WEAR_INK_SOFT)
-    _wear_shut.add_theme_color_override("font_outline_color", WEAR_INK_EDGE)
-    _wear_shut.add_theme_constant_override("outline_size", WEAR_INK_EDGE_SIZE)
-    _wear_shut.name = "Shut"
-    _wear_shut.text = "×"
-    _wear_shut.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-    _wear_shut.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    row.add_child(_wear_shut)
     _apply_wear_art()
     root.add_child(wear_plaque)
 
@@ -1142,16 +1116,6 @@ static func _plaque_texture() -> Texture2D:
     return _plaque_art
 
 
-## The seal, drawn from WEAR_SEAL.
-static func _seal_texture() -> Texture2D:
-    var img := Image.create(WEAR_SEAL[0].length(), WEAR_SEAL.size(), false, Image.FORMAT_RGBA8)
-    for y in WEAR_SEAL.size():
-        var row: String = WEAR_SEAL[y]
-        for x in row.length():
-            img.set_pixel(x, y, WEAR_SEAL_COLOURS.get(row[x], Color(0, 0, 0, 0)))
-    return ImageTexture.create_from_image(img)
-
-
 func _show_wear(condition: String) -> void:
     _hide_wear()
     _apply_wear_art()
@@ -1164,17 +1128,20 @@ func _show_wear(condition: String) -> void:
     wear_label.custom_minimum_size.x = 0.0
     wear_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     _wear_now = {"sid": structure_id, "condition": condition}
-    wear_seal.visible = condition == "badly_worn"
     wear_plaque.modulate.a = 0.0
     wear_plaque.visible = true
+    wear_veil.modulate.a = 0.0
+    wear_veil.visible = true
     wear_plaque.reset_size()
     _place_wear_plaque()
     _wear_tween = create_tween()
     _wear_tween.tween_interval(WEAR_DELAY)
     _wear_tween.tween_callback(_wear_seen.bind(structure_id, condition))
     _wear_tween.tween_property(wear_plaque, "modulate:a", 1.0, WEAR_FADE_IN)
+    _wear_tween.parallel().tween_property(wear_veil, "modulate:a", 1.0, WEAR_FADE_IN)
     _wear_tween.tween_interval(WEAR_HOLD)
     _wear_tween.tween_property(wear_plaque, "modulate:a", 0.0, WEAR_FADE_OUT)
+    _wear_tween.parallel().tween_property(wear_veil, "modulate:a", 0.0, WEAR_FADE_OUT)
     _wear_tween.tween_callback(_hide_wear)
 
 
@@ -1184,6 +1151,7 @@ func _show_wear(condition: String) -> void:
 func _wear_seen(sid: String, condition: String) -> void:
     _wear_shown[sid] = condition
     wear_plaque.mouse_filter = Control.MOUSE_FILTER_STOP
+    wear_veil.mouse_filter = Control.MOUSE_FILTER_STOP
 
 
 func _hide_wear() -> void:
@@ -1194,6 +1162,8 @@ func _hide_wear() -> void:
     if wear_plaque != null:
         wear_plaque.visible = false
         wear_plaque.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        wear_veil.visible = false
+        wear_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
 func is_wear_showing() -> bool:
@@ -1211,6 +1181,8 @@ func is_wear_showing() -> bool:
 func _place_wear_plaque() -> void:
     if wear_plaque == null or not wear_plaque.visible or stage == null:
         return
+    wear_veil.global_position = stage.global_position
+    wear_veil.size = stage.size
     var left := stage.global_position.x + WEAR_GAP
     var right := stage.global_position.x + stage.size.x - WEAR_GAP
     var chrome := _wear_chrome()
@@ -1237,11 +1209,17 @@ func _place_wear_plaque() -> void:
     at = (at * _stretch).round() / _stretch
     if wear_plaque.global_position != at:
         wear_plaque.global_position = at
+    # The paint's pixel grid is the wood's: its blocks start at the sign's
+    # top-left, WEAR_PLAQUE_PX window units each.
+    var paint := wear_label.material as ShaderMaterial
+    if paint != null:
+        paint.set_shader_parameter("block", WEAR_PLAQUE_PX * _stretch.x)
+        paint.set_shader_parameter("origin", at * _stretch)
 
 
 ## How the plaque fits in `room`: {line: which of the lines (0 the full one,
 ## 1 the short one), font_size, words: the width the words get}. `chrome` is
-## the plaque's width less its words (its ends, the seal, the ×);
+## the plaque's width less its words (its ends and padding);
 ## `widths[i].call(size)` the width of line i at a font size. Each line is
 ## tried at every size before the next line; if none fits, the short line at
 ## WEAR_FONT_MIN in what room there is, its words cut short.
@@ -1254,19 +1232,25 @@ static func wear_fit(room: float, chrome: float, widths: Array) -> Dictionary:
     return {"line": maxi(0, widths.size() - 1), "font_size": WEAR_FONT_MIN, "words": maxf(1.0, room - chrome)}
 
 
-## The plaque's width less its words: the sign's ends, the seal when it
-## shows, the × and the gaps between them. It does not change with the font,
+## The plaque's width less its words: the sign's ends and their padding. It
+## does not change with the font,
 ## so it is read from the plaque as last laid out (its width and its words'
 ## width from the same pass); before the first layout, summed from its parts.
 func _wear_chrome() -> float:
     if wear_label.size.x > 0.0 and wear_plaque.size.x > wear_label.size.x:
         return wear_plaque.size.x - wear_label.size.x
-    var parts := 2 if not wear_seal.visible else 3
-    var chrome := WEAR_PAD_X * 2.0 + WEAR_ROW_GAP * (parts - 1)
-    if wear_seal.visible:
-        chrome += wear_seal.custom_minimum_size.x
-    return chrome + _wear_shut.get_theme_font("font").get_string_size(_wear_shut.text,
-        HORIZONTAL_ALIGNMENT_LEFT, -1, _wear_shut.get_theme_font_size("font_size")).x
+    return WEAR_PAD_X * 2.0
+
+
+## The sign's lettering face, a little emboldened; the default font if the
+## file is missing.
+static func _wear_font() -> Font:
+    if not ResourceLoader.exists(WEAR_FONT_PATH):
+        return ThemeDB.fallback_font
+    var face := FontVariation.new()
+    face.base_font = load(WEAR_FONT_PATH)
+    face.variation_embolden = WEAR_EMBOLDEN
+    return face
 
 
 ## The width of `text` in the plaque's font at `size`.

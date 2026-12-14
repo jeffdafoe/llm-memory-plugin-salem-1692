@@ -6581,7 +6581,7 @@ func _test_room_wear() -> void:
 ## It takes no clicks until it shows; a real click on it then puts it away.
 ## It goes when the window closes and when the player walks into another
 ## place, and a plaque put up again is not hidden by the one it replaced.
-## A sound place shows none; a badly worn one carries the seal.
+## A sound place shows none. While it shows, a dark veil lies over the room.
 func _test_wear_plaque() -> void:
     _clear_people()
     _panel.close()
@@ -6589,10 +6589,10 @@ func _test_wear_plaque() -> void:
     var building := Node2D.new()
     _world.placed_objects[_sid] = building
     # Showing, its full line (which line fits is wear_fit's, checked below;
-    # this headless window has no layout to fit it to), and the seal.
+    # this headless window has no layout to fit it to), and the veil with it.
     var words := func() -> Array:
         var up: bool = _panel.is_wear_showing()
-        return [up, str(_panel._wear_lines[0]) if up else "", _panel.wear_seal.visible if up else false]
+        return [up, str(_panel._wear_lines[0]) if up else "", _panel.wear_veil.visible]
     # The tween to just past the start of the fade-in, or by `seconds`.
     var step := func(seconds: float) -> void:
         if _panel._wear_tween != null and _panel._wear_tween.is_valid():
@@ -6610,16 +6610,18 @@ func _test_wear_plaque() -> void:
     var line := func(condition: String, sid: String) -> String:
         return _panel.wear_line(condition, str(InteriorRooms.ROOMS[sid]["title"]))
     # The full line 20 px a font size wide, the short one 10; the plaque's
-    # ends and the rest 100.
+    # ends and the rest 100. Rooms are set from the plaque's font sizes.
     var widths := [func(size: int) -> float: return 20.0 * size, func(size: int) -> float: return 10.0 * size]
-    _check("room for the full line: full size", _panel.wear_fit(520.0, 100.0, widths),
-        {"line": 0, "font_size": _panel.WEAR_FONT_SIZE, "words": 400.0})
-    _check("a little short: the full line a size smaller", _panel.wear_fit(485.0, 100.0, widths),
-        {"line": 0, "font_size": 19, "words": 380.0})
-    _check("no room for the full line at any size: the short line", _panel.wear_fit(320.0, 100.0, widths),
-        {"line": 1, "font_size": _panel.WEAR_FONT_SIZE, "words": 200.0})
-    _check("no room for the short line either: its words cut to the room", _panel.wear_fit(200.0, 100.0, widths),
-        {"line": 1, "font_size": _panel.WEAR_FONT_MIN, "words": 100.0})
+    var big: int = _panel.WEAR_FONT_SIZE
+    var least: int = _panel.WEAR_FONT_MIN
+    _check("room for the full line: full size", _panel.wear_fit(100.0 + 20.0 * big, 100.0, widths),
+        {"line": 0, "font_size": big, "words": 20.0 * big})
+    _check("a little short: the full line a size smaller", _panel.wear_fit(100.0 + 20.0 * big - 5.0, 100.0, widths),
+        {"line": 0, "font_size": big - 1, "words": 20.0 * (big - 1)})
+    _check("no room for the full line at any size: the short line", _panel.wear_fit(100.0 + 10.0 * big, 100.0, widths),
+        {"line": 1, "font_size": big, "words": 10.0 * big})
+    _check("no room for the short line either: its words cut to the room", _panel.wear_fit(100.0 + 10.0 * least - 10.0, 100.0, widths),
+        {"line": 1, "font_size": least, "words": 10.0 * least - 10.0})
     _check("the short lines name no place", [_panel.wear_short_line("worn"), _panel.wear_short_line("badly_worn"), _panel.wear_short_line("")],
         ["Worn from hard use.", "Badly in need of repair.", ""])
     _panel.open(_sid)
@@ -6627,29 +6629,29 @@ func _test_wear_plaque() -> void:
     _panel.close()
     building.set_meta("condition", "worn")
     _panel.open(_sid)
-    _check("worn: the plaque, no seal", words.call(), [true, line.call("worn", _sid), false])
+    _check("worn: the plaque and the veil", words.call(), [true, line.call("worn", _sid), true])
     _check("the plaque is in the window's layer, over the room", [_panel.wear_plaque.get_parent() == _panel.root, _panel.wear_plaque.z_index > 8], [true, true])
     var art: StyleBox = _panel.wear_plaque.get_theme_stylebox("panel")
     _check("the plaque wears its art, at 3 window units an art px, its height not stretched",
         [art is StyleBoxTexture, (art as StyleBoxTexture).texture.get_size() if art is StyleBoxTexture else Vector2.ZERO, _panel.wear_plaque.custom_minimum_size.y],
-        [true, Vector2(111, 78), _panel.WEAR_PLAQUE_HEIGHT])
+        [true, Vector2(111, 96), _panel.WEAR_PLAQUE_HEIGHT])
     _check("before it shows: invisible, no clicks, not yet counted",
         [_panel.wear_plaque.modulate.a, _panel.wear_plaque.mouse_filter, _panel._wear_shown.has(_sid)],
         [0.0, Control.MOUSE_FILTER_IGNORE, false])
     _panel.close()
     _check("the window closed: the plaque goes with it", _panel.is_wear_showing(), false)
     _panel.open(_sid)
-    _check("left before it showed: it shows on the next visit", words.call(), [true, line.call("worn", _sid), false])
+    _check("left before it showed: it shows on the next visit", words.call(), [true, line.call("worn", _sid), true])
     step.call(seen)
     _check("fading in: counted, takes clicks", [_panel._wear_shown.get(_sid), _panel.wear_plaque.mouse_filter], ["worn", Control.MOUSE_FILTER_STOP])
     _panel.on_condition_changed(_sid)
-    _check("the same wear again while it shows: the same plaque", words.call(), [true, line.call("worn", _sid), false])
+    _check("the same wear again while it shows: the same plaque", words.call(), [true, line.call("worn", _sid), true])
     _panel.close()
     _panel.open(_sid)
     _check("in again, the same wear, seen: no plaque", _panel.is_wear_showing(), false)
     building.set_meta("condition", "badly_worn")
     _panel.on_condition_changed(_sid)
-    _check("worn further while inside: the plaque with the seal", words.call(), [true, line.call("badly_worn", _sid), true])
+    _check("worn further while inside: the plaque again", words.call(), [true, line.call("badly_worn", _sid), true])
     step.call(seen)
     # A real click, routed by the viewport to the plaque over the window.
     _panel.wear_plaque.global_position = Vector2(300, 40)
@@ -6670,7 +6672,7 @@ func _test_wear_plaque() -> void:
     _check("mended: no plaque", _panel.is_wear_showing(), false)
     building.set_meta("condition", "worn")
     _panel.on_condition_changed(_sid)
-    _check("worn anew after mending: the plaque again", words.call(), [true, line.call("worn", _sid), false])
+    _check("worn anew after mending: the plaque again", words.call(), [true, line.call("worn", _sid), true])
 
     # Put up again over one still running: the old one's end does not hide it.
     step.call(seen)
@@ -6701,7 +6703,7 @@ func _test_wear_plaque() -> void:
     other.set_meta("condition", "worn")
     _panel.open(_sid)
     _panel.open(other_sid)
-    _check("another, worn place: its own plaque, its own name", words.call(), [true, line.call("worn", other_sid), false])
+    _check("another, worn place: its own plaque, its own name", words.call(), [true, line.call("worn", other_sid), true])
     step.call(seen)
     _check("each place is remembered apart", [_panel._wear_shown.get(_sid), _panel._wear_shown.get(other_sid)], ["badly_worn", "worn"])
     _panel.close()
