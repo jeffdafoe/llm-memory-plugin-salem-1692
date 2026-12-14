@@ -10,7 +10,7 @@ Writes client/assets/ui/:
 
     speech-bubble.png   64x48, the 9-slice speech_bubble.gd draws
     door-note.png       16x21, the paper world.gd pins to a door
-    wear-plaque.png     35x18, the 9-slice interior_panel.gd lays on the room
+    wear-plaque.png     37x22, the 9-slice interior_panel.gd lays on the room
                         window's title band when the place is worn
 
 The bubble keeps the layout speech_bubble.gd's constants describe, so the
@@ -202,61 +202,71 @@ def paint_door_note():
 
 # --- wear plaque -------------------------------------------------------------
 #
-# The room window's "this place is worn" sign, knocked together from three
-# planks of weathered lumber laid one above another: their long edges are
-# sawn straight, but no two planks end at the same place and each end is
-# splintered (the end grain rough and darker). Each plank is its own shade,
-# lit along its top and shaded along its bottom, with a dark seam between
-# them, a nail at each plank's end and a knot in one. A soft shadow falls a
-# pixel to the lower right. The words are burnt into it by the client, in
-# dark brown.
+# The room window's "this place is worn" sign, in the way of an old frontier
+# sign: three planks of warm brown lumber, different lengths, their ends cut
+# on a slant or notched, nailed across two upright battens that stand out
+# above and below. A dark outline round the whole shape, level grain streaks
+# in each plank, darker end grain, a nail where each plank crosses a batten,
+# and a soft shadow a pixel to the lower right. The words are painted on the
+# middle plank by the client, in cream with a dark edge.
 #
 # interior_panel.gd 9-slices it across only: columns PLAQUE_SLICE to
-# W - PLAQUE_SLICE - 2 are the same top to bottom (the grain runs level), so
-# the middle stretches to fit the words and the uneven ends stay whole. Its
-# height is never stretched. Drawn at 3 screen pixels per art pixel.
+# W - PLAQUE_SLICE - 2 are the same top to bottom (the grain runs level, the
+# battens are in the ends), so the middle stretches to fit the words and the
+# cut ends stay whole. Its height is never stretched. Drawn at 3 screen
+# pixels per art pixel.
 
-PLAQUE_SLICE = 11
-PLAQUE = (PLAQUE_SLICE * 2 + 12 + 1, 18)   # three planks and two seams, 17 rows; the shadow a pixel out
-SIGN_H = 17
-# Each plank: (first row, last row, base, light, dark). Slightly different
-# lumber, so they read as three pieces.
-PLANKS = (
-    (0, 3, rgb("a68c66"), rgb("bea681"), rgb("8a7152")),
-    (5, 11, rgb("9a8160"), rgb("b09775"), rgb("7f684b")),
-    (13, 16, rgb("ab9370"), rgb("c2ab88"), rgb("8e7656")),
-)
-SEAM = rgb("2a2017")
-END_GRAIN = rgb("6e5940")
-END_DEEP = rgb("54432f")
-NAIL = rgb("2b2622")
-NAIL_LIT = rgb("6b625a")
+PLAQUE_SLICE = 12
+PLAQUE = (PLAQUE_SLICE * 2 + 12 + 1, 22)   # the sign 36 x 21, its shadow a pixel out
+SIGN_W = PLAQUE[0] - 1
+SIGN_H = PLAQUE[1] - 1
+OUTLINE = rgb("2a1810")
+SEAM_DARK = rgb("4a2e1a")
+END_GRAIN = rgb("6b4426")
+BATTEN = rgb("6e4628")
+BATTEN_LIT = rgb("85583a")
+NAIL = rgb("1e1612")
+NAIL_LIT = rgb("8a7f74")
 SHADOW = (0, 0, 0, 120)
-# Where each plank's end stops, in from the sheet's edge, per row of the
-# plank (left end, then right end): uneven between planks, splintered within
-# one. A value a row of the plank: the outer planks are four rows, the
-# middle one, wider, carries the words.
-ENDS_L = ((3, 1, 2, 4), (0, 2, 1, 0, 1, 2, 3), (6, 4, 5, 7))
-ENDS_R = ((1, 0, 2, 3), (6, 4, 5, 5, 7, 6, 5), (2, 4, 3, 5))
-KNOT = (PLAQUE[0] - 1 - 9, 8)                      # in the middle plank's right end
+# Each plank: first row, last row, and its rows' colours from the top: a lit
+# top, the wood with darker grain streaks, a shaded foot. A shade apart, so
+# they read as three boards.
+PLANKS = (
+    (2, 6, (rgb("b07a48"), rgb("98643a"), rgb("7e5130"), rgb("98643a"), rgb("6b4426"))),
+    (7, 13, (rgb("a8723f"), rgb("8e5c35"), rgb("8e5c35"), rgb("76492a"), rgb("8e5c35"), rgb("8e5c35"), rgb("65401f"))),
+    (14, 18, (rgb("b38050"), rgb("9b6a40"), rgb("9b6a40"), rgb("805434"), rgb("6e4628"))),
+)
+# How far each plank's end is cut in from the sheet's edge, a value a row of
+# the plank: slants, a notch, one plank standing proud of the others.
+ENDS_L = ((0, 1, 1, 2, 3), (3, 2, 2, 5, 5, 2, 2), (5, 4, 4, 3, 3))
+ENDS_R = ((5, 4, 3, 2, 1), (1, 1, 1, 1, 1, 2, 3), (2, 2, 4, 4, 2))
+# The battens: first and last column of each, behind the planks, standing
+# out two rows above the top plank and two below the bottom one.
+BATTENS = ((7, 10), (SIGN_W - 11, SIGN_W - 8))
+BATTEN_ROWS = (0, SIGN_H - 1)
 
 
 def plank_at(y):
-    for i, (top, bottom, *_c) in enumerate(PLANKS):
+    for i, (top, bottom, _rows) in enumerate(PLANKS):
         if top <= y <= bottom:
             return i
     return None
 
 
-def on_sign(x, y):
-    W = PLAQUE[0] - 1
-    if not (0 <= y < SIGN_H and 0 <= x < W):
-        return False
+def on_plank(x, y):
     i = plank_at(y)
-    if i is None:
+    if i is None or not (0 <= x < SIGN_W):
         return False
     r = y - PLANKS[i][0]
-    return ENDS_L[i][r] <= x <= W - 1 - ENDS_R[i][r]
+    return ENDS_L[i][r] <= x <= SIGN_W - 1 - ENDS_R[i][r]
+
+
+def on_batten(x, y):
+    return BATTEN_ROWS[0] <= y <= BATTEN_ROWS[1] and any(a <= x <= b for a, b in BATTENS)
+
+
+def on_sign(x, y):
+    return on_plank(x, y) or on_batten(x, y)
 
 
 def paint_plaque():
@@ -268,44 +278,36 @@ def paint_plaque():
             if not on_sign(x, y):
                 if on_sign(x - 1, y - 1):
                     px[x, y] = SHADOW
-                elif plank_at(y) is None and 0 <= y < SIGN_H and on_sign(x, y - 1) and on_sign(x, y + 1):
-                    px[x, y] = SEAM + (255,)
                 continue
-            i = plank_at(y)
-            top, bottom, base, light, dark = PLANKS[i]
-            # The end grain: the first two columns in from a splintered end.
-            end = not on_sign(x - 1, y) or not on_sign(x + 1, y)
-            near_end = not on_sign(x - 2, y) or not on_sign(x + 2, y)
-            if end:
-                c = END_DEEP
-            elif near_end:
-                c = END_GRAIN
-            elif y == top:
-                c = light
-            elif y == bottom:
-                c = dark
-            elif y == top + 1:
-                c = tuple(min(255, v + 6) for v in base)
+            silhouette = any(not on_sign(x + dx, y + dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+            if silhouette:
+                c = OUTLINE
+            elif not on_plank(x, y):
+                # A batten, where it shows above and below the planks.
+                c = BATTEN_LIT if any(a == x for a, _b in BATTENS) else BATTEN
             else:
-                c = base
+                i = plank_at(y)
+                top, bottom, rows = PLANKS[i]
+                if y == bottom and i < len(PLANKS) - 1:
+                    c = SEAM_DARK            # the crack between two planks
+                elif not on_plank(x - 1, y) or not on_plank(x + 1, y) or not on_plank(x - 2, y) or not on_plank(x + 2, y):
+                    c = END_GRAIN
+                else:
+                    c = rows[y - top]
             px[x, y] = c + (255,)
-    # A nail near each plank's ends, on its middle row.
-    for i, (top, bottom, *_c) in enumerate(PLANKS):
+    # A nail where each plank crosses each batten, on the plank's middle row.
+    for top, bottom, _rows in PLANKS:
         mid = (top + bottom) // 2
-        r = mid - top
-        for nx in (ENDS_L[i][r] + 3, W - 2 - ENDS_R[i][r] - 4):
-            px[nx, mid] = NAIL_LIT + (255,)
-            px[nx + 1, mid] = NAIL + (255,)
-    kx, ky = KNOT
-    px[kx, ky] = END_DEEP + (255,)
-    px[kx + 1, ky] = END_GRAIN + (255,)
+        for a, b in BATTENS:
+            px[a + 1, mid] = NAIL_LIT + (255,)
+            px[a + 2, mid] = NAIL + (255,)
     return im
 
 
 def check_plaque(im):
     """The across-only 9-slice contract interior_panel.gd relies on: the
-    middle columns are the same top to bottom, the ends PLAQUE_SLICE wide
-    (the right one and the shadow's column)."""
+    middle columns are the same top to bottom; the battens and the cut ends
+    lie in the end slices."""
     W, H = im.size
     px = im.load()
     col = lambda x: [px[x, y] for y in range(H)]
@@ -314,11 +316,15 @@ def check_plaque(im):
         if col(x) != col(PLAQUE_SLICE):
             print(f"plaque: column {x} differs from column {PLAQUE_SLICE} (the middle must stretch cleanly)")
             ok = False
-    for ends in (ENDS_L, ENDS_R):
-        mids = [e[((t + b) // 2) - t] for e, (t, b, *_c) in zip(ends, PLANKS)]
-        if max(max(e) for e in ends) >= PLAQUE_SLICE or max(mids) + 5 > PLAQUE_SLICE:
-            print("plaque: a plank's end or its nail reaches past the end slice")
+    for a, b in BATTENS:
+        if PLAQUE_SLICE <= a <= SIGN_W - PLAQUE_SLICE - 1 or PLAQUE_SLICE <= b <= SIGN_W - PLAQUE_SLICE - 1:
+            print(f"plaque: a batten at columns {a}..{b} is in the stretched middle")
             ok = False
+    # Every plank reaches past both battens, so each is nailed to both.
+    left_batten, right_batten = BATTENS
+    if max(max(e) for e in ENDS_L) >= left_batten[0] or SIGN_W - 1 - max(max(e) for e in ENDS_R) <= right_batten[1]:
+        print("plaque: a plank's cut end falls short of a batten")
+        ok = False
     return ok
 
 

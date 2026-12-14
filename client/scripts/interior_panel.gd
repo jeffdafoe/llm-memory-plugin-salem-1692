@@ -348,22 +348,23 @@ const TAG_BORDER := Color(0.45, 0.35, 0.22, 0.8)
 const TAG_TEXT := Color(0.85, 0.75, 0.55, 1.0)
 const TAG_TEXT_DIM := Color(0.63, 0.56, 0.44, 1.0)
 
-## The wear plaque (LLM-858): walking into a worn place, a sign knocked
-## together from three planks, in the middle of the room, says so, once for
-## each place and level of wear. The art is our own (tools/landscape-art/ui.py
+## The wear plaque (LLM-858): walking into a worn place, an old frontier
+## style sign of three planks on two battens, in the middle of the room, says
+## so, once for each place and level of wear. The art is our own (tools/landscape-art/ui.py
 ## paints it): a 9-slice drawn at WEAR_PLAQUE_PX window units per art px; if
 ## it is missing the plaque is drawn in plain colours.
 const WEAR_PLAQUE_ART := "res://assets/ui/wear-plaque.png"
 const WEAR_PLAQUE_PX := 3
-## Its uneven, splintered ends in art px (ui.py PLAQUE_SLICE; the right end
+## Its cut ends and battens in art px (ui.py PLAQUE_SLICE; the right end
 ## also holds the shadow's column), kept whole while the middle stretches to
 ## fit the words. Its height is never stretched.
-const WEAR_PLAQUE_END := 11
-## Its height in window units: the art's 18 rows (three planks, two seams
-## and the shadow) at WEAR_PLAQUE_PX.
-const WEAR_PLAQUE_HEIGHT := 54.0
-## The words sit clear of the nails; the bottom pad is the shadow's row.
-const WEAR_PAD_X := 32
+const WEAR_PLAQUE_END := 12
+## Its height in window units: the art's 22 rows (the battens standing out
+## above and below three planks, and the shadow) at WEAR_PLAQUE_PX.
+const WEAR_PLAQUE_HEIGHT := 66.0
+## The words sit on the middle plank, clear of the battens; the bottom pad is
+## the shadow's row.
+const WEAR_PAD_X := 39
 const WEAR_PAD_TOP := 0
 const WEAR_PAD_BOTTOM := 3
 ## Between the seal, the words and the ×.
@@ -380,12 +381,15 @@ const WEAR_FONT_SIZE := 20
 ## In a narrow window the words step down to this size before the plaque
 ## would run past the window.
 const WEAR_FONT_MIN := 14
-## The words burnt dark into the pale wood; the × lighter.
-const WEAR_INK := Color("2e1f12")
-const WEAR_INK_SOFT := Color("5a4630")
-## The plain stand-in: the board's weathered wood and its shaded edge.
-const WEAR_WOOD := Color("a68c66")
-const WEAR_WOOD_EDGE := Color("5a4733")
+## The words painted in cream with a dark edge, as a sign is lettered; the ×
+## a dimmer cream.
+const WEAR_INK := Color("f0e2c0")
+const WEAR_INK_SOFT := Color("cdb994")
+const WEAR_INK_EDGE := Color("2a1810")
+const WEAR_INK_EDGE_SIZE := 5
+## The plain stand-in: the sign's brown wood and its dark outline.
+const WEAR_WOOD := Color("8e5c35")
+const WEAR_WOOD_EDGE := Color("2a1810")
 ## What the plaque says for each of the engine's conditions of wear
 ## (sim.BusinessCondition), %s the place's name — one line each: the plaque's
 ## height is the art's.
@@ -1072,6 +1076,8 @@ func _build_wear_plaque() -> void:
     wear_seal.mouse_filter = Control.MOUSE_FILTER_IGNORE
     row.add_child(wear_seal)
     wear_label = _label(WEAR_FONT_SIZE, WEAR_INK)
+    wear_label.add_theme_color_override("font_outline_color", WEAR_INK_EDGE)
+    wear_label.add_theme_constant_override("outline_size", WEAR_INK_EDGE_SIZE)
     wear_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     wear_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
     wear_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -1079,6 +1085,8 @@ func _build_wear_plaque() -> void:
     row.add_child(wear_label)
     # The ×: says the plaque is only a word to the player, to be put away.
     _wear_shut = _label(WEAR_FONT_SIZE + 3, WEAR_INK_SOFT)
+    _wear_shut.add_theme_color_override("font_outline_color", WEAR_INK_EDGE)
+    _wear_shut.add_theme_constant_override("outline_size", WEAR_INK_EDGE_SIZE)
     _wear_shut.name = "Shut"
     _wear_shut.text = "×"
     _wear_shut.size_flags_vertical = Control.SIZE_SHRINK_CENTER

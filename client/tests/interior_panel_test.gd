@@ -6574,7 +6574,7 @@ func _test_room_wear() -> void:
     _done()
 
 
-## LLM-858: walking into a worn place, a sign of three planks in the middle of the
+## LLM-858: walking into a worn place, a frontier plank sign in the middle of the
 ## room says so — once for each place and level of wear, counted from
 ## when it starts to fade in; again when it wears further, and again after it
 ## is mended (in the window or while the player is elsewhere) and wears anew.
@@ -6632,7 +6632,7 @@ func _test_wear_plaque() -> void:
     var art: StyleBox = _panel.wear_plaque.get_theme_stylebox("panel")
     _check("the plaque wears its art, at 3 window units an art px, its height not stretched",
         [art is StyleBoxTexture, (art as StyleBoxTexture).texture.get_size() if art is StyleBoxTexture else Vector2.ZERO, _panel.wear_plaque.custom_minimum_size.y],
-        [true, Vector2(105, 54), _panel.WEAR_PLAQUE_HEIGHT])
+        [true, Vector2(111, 66), _panel.WEAR_PLAQUE_HEIGHT])
     _check("before it shows: invisible, no clicks, not yet counted",
         [_panel.wear_plaque.modulate.a, _panel.wear_plaque.mouse_filter, _panel._wear_shown.has(_sid)],
         [0.0, Control.MOUSE_FILTER_IGNORE, false])
