@@ -18,7 +18,7 @@ extends Node2D
 ##
 ## The fog (LLM-878) is a sprite on the same woods mask, drawn by
 ## woods_fog.gdshader: low grey streaks that drift through the woods, thickest
-## in the first hours after dusk and thin by midnight, cleared by a storm.
+## in the first hours of the night and thin later, cleared by a storm.
 ## Unlike the dark it is drawn, not subtracted: a node under the tint that lamp
 ## light falls on.
 
@@ -45,8 +45,10 @@ const FogShader = preload("res://scripts/woods_fog.gdshader")
 ## y-sort would put some above the fog and some below by where they stand.
 ## At 12 the fog veils them all alike.
 const FOG_Z := 12
-## Minutes after dusk the fog stays at its thickest, and the minute by which it
-## has thinned to FOG_THIN. It stays thin until the day takes it.
+## Minutes after the night began that the fog stays at its thickest, and the
+## minute by which it has thinned to FOG_THIN. It stays thin until the day
+## takes it. Counted from when the village turned to night, not from the
+## clock's dusk, so an operator's forced night shows the fog of a fresh night.
 const FOG_FULL_UNTIL_MIN := 150.0
 const FOG_THIN_BY_MIN := 300.0
 const FOG_THIN := 0.35
@@ -184,22 +186,20 @@ func _apply_woods(night: float) -> void:
     woods_light.color = Color(tint.r * WOODS_DARKEN, tint.g * WOODS_DARKEN, tint.b * WOODS_DARKEN)
     woods_light.energy = night
 
-## How thick the fog is at this many minutes after dusk, before the night
+## How thick the fog is this many minutes into the night, before the night
 ## factor: full for the first FOG_FULL_UNTIL_MIN, thinning to FOG_THIN by
-## FOG_THIN_BY_MIN, and thin from then until morning. A negative value (the
-## village clock not read yet) counts as full.
-static func fog_curve(minutes_since_dusk: float) -> float:
-    if minutes_since_dusk < 0.0:
-        return 1.0
-    return lerpf(1.0, FOG_THIN, smoothstep(FOG_FULL_UNTIL_MIN, FOG_THIN_BY_MIN, minutes_since_dusk))
+## FOG_THIN_BY_MIN, and thin from then until morning.
+static func fog_curve(minutes_into_night: float) -> float:
+    return lerpf(1.0, FOG_THIN, smoothstep(FOG_FULL_UNTIL_MIN, FOG_THIN_BY_MIN, minutes_into_night))
 
-## Minutes since the village's dusk, wrapping at midnight; -1.0 when the
-## village clock is not known yet.
-func minutes_since_dusk() -> float:
-    var now: float = world.village_minute_of_day()
-    if now < 0.0:
-        return -1.0
-    return fposmod(now - float(world.get_dusk_minute()), 1440.0)
+## The curve now. When the night's start is not known: at night, full (a fresh
+## load mid-night with no clock); by day, thin (a load during the dawn, after
+## what was a whole night).
+func fog_curve_now() -> float:
+    var minutes: float = world.minutes_since_night_began()
+    if minutes < 0.0:
+        return 1.0 if world.current_phase == "night" else FOG_THIN
+    return fog_curve(minutes)
 
 ## The fog is night × the curve × the weather. Night and the curve move slowly
 ## already; only the weather share is eased, so a storm clears the fog over
@@ -209,7 +209,7 @@ func _apply_fog(night: float, delta: float) -> void:
     var calm := 0.0 if world.current_weather == "storm" else 1.0
     # The first frame takes the weather as it is: no fade on joining a storm.
     _fog_calm = calm if _fog_calm < 0.0 else move_toward(_fog_calm, calm, delta / FOG_EASE_SECONDS)
-    fog_strength = night * fog_curve(minutes_since_dusk()) * _fog_calm
+    fog_strength = night * fog_curve_now() * _fog_calm
     fog.visible = fog.texture != null and fog_strength > 0.0
     if fog.visible:
         (fog.material as ShaderMaterial).set_shader_parameter("strength", fog_strength)

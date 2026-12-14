@@ -81,6 +81,11 @@ var terrain_renderer: Node2D = null
 # PointLight2D children on lit objects carve warm pools out of that tint.
 var canvas_modulate: CanvasModulate = null
 var current_phase: String = "day"
+# The engine's unix time when the village last turned to night (a scheduled
+# dusk or an operator's forced night), 0.0 when not known. Kept through the
+# next day, so the woods fog (LLM-878) can tell a long night from a short one
+# as it fades at dawn.
+var night_began_unix: float = 0.0
 var _light_gradient_texture: Texture2D = null
 
 # Storm weather (LLM-117). The storm FX overlay is a screen-space CanvasLayer
@@ -2419,6 +2424,9 @@ func reload_terrain() -> void:
 ## operator force-phase, which sweeps in seconds instead of an hour so the
 ## config-panel buttons visibly respond.
 func set_phase(phase: String, tween: bool = true, forced: bool = false) -> void:
+    # A repeated night frame (From == To) keeps the night's start.
+    if phase == "night" and current_phase != "night":
+        night_began_unix = engine_now_unix()
     current_phase = phase
     if canvas_modulate == null:
         return
@@ -2494,6 +2502,9 @@ func apply_night_color(cfg: Dictionary) -> void:
 ## or unparseable — the pre-LLM-578 behavior.
 func sync_phase_from_world(phase: String, last_transition_iso: String, now_iso: String) -> void:
     current_phase = phase
+    # At night the last transition is the dusk. By day it is the dawn, and
+    # when the night before began is not known.
+    night_began_unix = _iso_to_unix(last_transition_iso) if phase == "night" else 0.0
     if canvas_modulate == null:
         return
     _kill_phase_tween()
@@ -2600,13 +2611,13 @@ func engine_now_unix() -> float:
         return 0.0
     return _engine_clock_unix + (Time.get_ticks_msec() - _engine_clock_read_ms) / 1000.0
 
-## The village time of day in minutes (0 up to 1440), advanced since the last
-## world read; -1.0 until a read carries the clock.
-func village_minute_of_day() -> float:
-    if not _village_clock_ok:
+## Minutes since the village last turned to night, by the engine's clock;
+## -1.0 when that is not known (no clock read yet, or a by-day load).
+func minutes_since_night_began() -> float:
+    var now := engine_now_unix()
+    if night_began_unix <= 0.0 or now <= 0.0:
         return -1.0
-    var elapsed := (Time.get_ticks_msec() - _village_clock_read_ms) / 1000.0
-    return fposmod(_village_clock_local_unix + elapsed, 86400.0) / 60.0
+    return maxf(0.0, (now - night_began_unix) / 60.0)
 
 ## Recompute the hour; emit only when it turned.
 func _tick_village_hour() -> void:

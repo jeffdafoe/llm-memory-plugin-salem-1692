@@ -16,8 +16,9 @@ extends SceneTree
 ##  4. The night colour from the engine replaces the last stop of the sunset
 ##     curve, and a bad value is ignored.
 ##  5. The fog lies on the same mask as the woods dark, over the trees; it is
-##     gone by day, thickest early in the night and thin after midnight, and a
-##     storm clears it slowly, not at once.
+##     gone by day, thickest early in the night and thin later, counted from
+##     when the night began (a forced night too), and a storm clears it
+##     slowly, not at once.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --import
@@ -44,9 +45,9 @@ const TESTS := [
     "_test_vision_light_off_by_day",
     "_test_night_color_replaces_the_last_curve_stop",
     "_test_bad_night_color_is_ignored",
-    "_test_fog_curve_thick_after_dusk_thin_by_midnight",
-    "_test_minutes_since_dusk_wraps_at_midnight",
-    "_test_village_minute_of_day_follows_the_clock",
+    "_test_fog_curve_thick_early_thin_late",
+    "_test_fog_curve_now_without_a_known_start",
+    "_test_world_records_when_the_night_began",
     "_test_fog_lies_on_the_woods_mask_over_the_trees",
     "_test_fog_by_night_gone_by_day",
     "_test_fog_thins_late_in_the_night",
@@ -73,16 +74,13 @@ class StubWorld:
     var _phase_pos := 1.0
     var canvas_modulate: CanvasModulate = null
     var current_weather := "clear"
-    ## The village time of day in minutes; -1 = the clock not read yet.
-    var minute := -1.0
-    var dusk_minute := 19 * 60
+    var current_phase := "night"
+    ## Minutes since the night began; -1 = not known.
+    var night_minutes := -1.0
     var _gradient := GradientTexture2D.new()
 
-    func village_minute_of_day() -> float:
-        return minute
-
-    func get_dusk_minute() -> int:
-        return dusk_minute
+    func minutes_since_night_began() -> float:
+        return night_minutes
 
     func _get_light_gradient() -> Texture2D:
         return _gradient
@@ -358,9 +356,8 @@ func _test_bad_night_color_is_ignored() -> void:
     world.free()
     _done()
 
-func _test_fog_curve_thick_after_dusk_thin_by_midnight() -> void:
-    _check("clock not read yet: full", is_equal_approx(NightShade.fog_curve(-1.0), 1.0))
-    _check("at dusk: full", is_equal_approx(NightShade.fog_curve(0.0), 1.0))
+func _test_fog_curve_thick_early_thin_late() -> void:
+    _check("as the night begins: full", is_equal_approx(NightShade.fog_curve(0.0), 1.0))
     _check("still full at FOG_FULL_UNTIL_MIN", is_equal_approx(NightShade.fog_curve(NightShade.FOG_FULL_UNTIL_MIN), 1.0))
     var mid := NightShade.fog_curve((NightShade.FOG_FULL_UNTIL_MIN + NightShade.FOG_THIN_BY_MIN) * 0.5)
     _check("thinning between", mid < 1.0 and mid > NightShade.FOG_THIN)
@@ -368,25 +365,47 @@ func _test_fog_curve_thick_after_dusk_thin_by_midnight() -> void:
     _check("thin until morning", is_equal_approx(NightShade.fog_curve(700.0), NightShade.FOG_THIN))
     _done()
 
-func _test_minutes_since_dusk_wraps_at_midnight() -> void:
+func _test_fog_curve_now_without_a_known_start() -> void:
     var stub := _setup_world()
-    stub.minute = 19 * 60 + 30
-    _check("half an hour after a 19:00 dusk is 30", is_equal_approx(_shade.minutes_since_dusk(), 30.0))
-    stub.minute = 60
-    _check("01:00 is 6 hours after dusk, across midnight", is_equal_approx(_shade.minutes_since_dusk(), 360.0))
-    stub.minute = -1.0
-    _check("no clock gives -1", is_equal_approx(_shade.minutes_since_dusk(), -1.0))
+    stub.night_minutes = -1.0
+    stub.current_phase = "night"
+    _check("night, start not known (a load mid-night): full", is_equal_approx(_shade.fog_curve_now(), 1.0))
+    stub.current_phase = "day"
+    _check("day, start not known (a load in the dawn): thin", is_equal_approx(_shade.fog_curve_now(), NightShade.FOG_THIN))
+    stub.night_minutes = 30.0
+    _check("day after a short forced night: still that night's fog", is_equal_approx(_shade.fog_curve_now(), 1.0))
+    stub.night_minutes = 400.0
+    stub.current_phase = "night"
+    _check("a known start follows the curve", is_equal_approx(_shade.fog_curve_now(), NightShade.FOG_THIN))
     _teardown_world(stub)
     _done()
 
-func _test_village_minute_of_day_follows_the_clock() -> void:
+## The village clock as world.gd keeps it, for the night-start tests.
+func _iso(unix: float) -> String:
+    return Time.get_datetime_string_from_unix_time(int(unix)) + "Z"
+
+func _test_world_records_when_the_night_began() -> void:
     var world: Node2D = load(WORLD_PATH).new()
-    _check("no clock read yet gives -1", is_equal_approx(world.village_minute_of_day(), -1.0))
-    world._village_clock_ok = true
-    world._village_clock_local_unix = 86400.0 * 9 + 19 * 3600 + 30 * 60
-    world._village_clock_read_ms = Time.get_ticks_msec()
-    var m: float = world.village_minute_of_day()
-    _check("a read at 19:30 village time gives 1170 (%.2f)" % m, m >= 1170.0 and m < 1170.5)
+    _check("before any night: not known", is_equal_approx(world.minutes_since_night_began(), -1.0))
+    var now := 1_800_000_000.0
+    world._engine_clock_unix = now
+    world._engine_clock_read_ms = Time.get_ticks_msec()
+    world.set_phase("night")
+    var m: float = world.minutes_since_night_began()
+    _check("a night frame (dusk or forced) starts the count (%.3f)" % m, m >= 0.0 and m < 0.1)
+    world.night_began_unix = now - 3600.0
+    world.set_phase("night")
+    m = world.minutes_since_night_began()
+    _check("a repeated night frame keeps the start (%.2f)" % m, m >= 60.0 and m < 60.1)
+    world.set_phase("day")
+    m = world.minutes_since_night_began()
+    _check("the day keeps the night's start, for the dawn (%.2f)" % m, m >= 60.0 and m < 60.1)
+    world.sync_phase_from_world("night", _iso(now - 7200.0), _iso(now))
+    m = world.minutes_since_night_began()
+    _check("a load at night counts from the night's transition (%.2f)" % m, m >= 120.0 and m < 120.1)
+    world.sync_phase_from_world("day", _iso(now - 600.0), _iso(now))
+    _check("a load by day: the night's start is not known",
+        is_equal_approx(world.minutes_since_night_began(), -1.0))
     world.free()
     _done()
 
@@ -409,11 +428,11 @@ func _test_fog_lies_on_the_woods_mask_over_the_trees() -> void:
 func _test_fog_by_night_gone_by_day() -> void:
     var stub := _setup_world()
     stub.add_object("t1", "oak", Vector2(0.0, 0.0))
-    stub.minute = 19 * 60 + 60
+    stub.night_minutes = 60.0
     _shade.refresh_woods()
     _shade._apply_fog(1.0, 0.016)
     var mat := _shade.fog.material as ShaderMaterial
-    _check("an hour after dusk the fog shows at full strength",
+    _check("an hour into the night the fog shows at full strength",
         _shade.fog.visible and is_equal_approx(_shade.fog_strength, 1.0))
     _check("the shader gets the strength", is_equal_approx(float(mat.get_shader_parameter("strength")), 1.0))
     _shade._apply_fog(0.5, 0.016)
@@ -427,9 +446,9 @@ func _test_fog_thins_late_in_the_night() -> void:
     var stub := _setup_world()
     stub.add_object("t1", "oak", Vector2(0.0, 0.0))
     _shade.refresh_woods()
-    stub.minute = 3 * 60
+    stub.night_minutes = 8 * 60
     _shade._apply_fog(1.0, 0.016)
-    _check("at 03:00 the fog is thin but there",
+    _check("eight hours into the night the fog is thin but there",
         _shade.fog.visible and is_equal_approx(_shade.fog_strength, NightShade.FOG_THIN))
     _teardown_world(stub)
     _done()
@@ -437,7 +456,7 @@ func _test_fog_thins_late_in_the_night() -> void:
 func _test_storm_clears_the_fog_slowly() -> void:
     var stub := _setup_world()
     stub.add_object("t1", "oak", Vector2(0.0, 0.0))
-    stub.minute = 19 * 60 + 60
+    stub.night_minutes = 60.0
     _shade.refresh_woods()
     stub.current_weather = "storm"
     _shade._apply_fog(1.0, 0.016)

@@ -15,7 +15,7 @@ extends SceneTree
 ##   FOG_VARIANT  fog | under | none (default fog; under = drawn below the
 ##                trees, the rejected look; none = the woods dark only)
 ##   FOG_PHASE    0..1 on the sunset curve (default 1, full night)
-##   FOG_MINUTES  minutes since dusk (default 90)
+##   FOG_MINUTES  minutes since the night began (default 90)
 ##   FOG_ZOOM     camera zoom (default 0.4)
 ##   FOG_CAM      camera centre in tiles, "x,y" (default 42,24)
 ##   FOG_WAIT     seconds of drift before the shot (default 1)
@@ -56,7 +56,8 @@ class StubWorld:
     var _phase_pos := 1.0
     var canvas_modulate: CanvasModulate = null
     var current_weather := "clear"
-    var minute := -1.0
+    var current_phase := "night"
+    var night_minutes := -1.0
     var _gradient: GradientTexture2D = null
 
     func _get_light_gradient() -> Texture2D:
@@ -73,11 +74,8 @@ class StubWorld:
             _gradient.height = 256
         return _gradient
 
-    func village_minute_of_day() -> float:
-        return minute
-
-    func get_dusk_minute() -> int:
-        return 19 * 60
+    func minutes_since_night_began() -> float:
+        return night_minutes
 
 func _env(key: String, fallback: String) -> String:
     var v := OS.get_environment(key)
@@ -110,7 +108,7 @@ func _build() -> void:
     var world := StubWorld.new()
     world.y_sort_enabled = true
     world._phase_pos = phase
-    world.minute = fposmod(19.0 * 60.0 + float(_env("FOG_MINUTES", "90")), 1440.0)
+    world.night_minutes = float(_env("FOG_MINUTES", "90"))
     get_root().add_child(world)
 
     # Ground: light grass with dark-grass patches and a dirt road.
