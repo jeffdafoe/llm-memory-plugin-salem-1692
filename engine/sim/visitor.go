@@ -497,7 +497,7 @@ func beginVisitorDespawn(w *World, id ActorID, actor *Actor, now time.Time, r *r
 	// edge tile is connected to the village core. If no destination
 	// is placed at all, leave the visitor alone — cleanup will
 	// collect them after the grace window.
-	_, anchorTile, ok := pickVisitorDestination(w)
+	anchorID, anchorTile, ok := pickVisitorDestination(w)
 	if !ok {
 		actor.VisitorState.Phase = VisitorPhaseDeparting
 		return despawnNoEdge
@@ -508,7 +508,7 @@ func beginVisitorDespawn(w *World, id ActorID, actor *Actor, now time.Time, r *r
 		actor.VisitorState.Phase = VisitorPhaseDeparting
 		return despawnNoEdge
 	}
-	edgeTile, ok := pickVisitorEdgeTile(w, grid, anchorTile, r)
+	edgeTile, ok := pickVisitorEdgeTileFor(w, grid, anchorID, anchorTile, r)
 	if !ok {
 		actor.VisitorState.Phase = VisitorPhaseDeparting
 		return despawnNoEdge
@@ -983,7 +983,7 @@ func spawnVisitor(w *World, inputs VisitorTickInputs, t *VisitorCascadeTelemetry
 		log.Printf("sim/visitor: dispatchSpawn build walk grid: %v", err)
 		return
 	}
-	edgeTile, ok := pickVisitorEdgeTile(w, grid, destAnchor, r)
+	edgeTile, ok := pickVisitorEdgeTileFor(w, grid, destID, destAnchor, r)
 	if !ok {
 		log.Printf("sim/visitor: dispatchSpawn: no valid edge tile this cycle; skipping")
 		return
@@ -2396,6 +2396,36 @@ func structureIDValid(w *World, id VillageObjectID) bool {
 //
 // MUST be called from inside a Command.Fn (reads w.Terrain).
 func pickVisitorEdgeTile(w *World, grid *WalkGrid, anchorTile GridPoint, r *rand.Rand) (Position, bool) {
+	return pickEdgeTileReaching(w, grid, r, func(c GridPoint) bool {
+		path, _ := FindPathToAdjacent(grid, c, anchorTile)
+		return path != nil
+	})
+}
+
+// pickVisitorEdgeTileFor is pickVisitorEdgeTile for a visitor bound for, or
+// leaving from, structure sid. The edge tile must connect to the tile his walk
+// really ends on: the door (structureEntryTile), which buildWalkGrid always
+// carves walkable. A painted building's anchor lies inside its own footprint,
+// so the four tiles beside it are wall and the anchor test can never pass
+// (LLM-1224 onward: the Tavern, the Inn, the Workshop, the Mill, the houses).
+// A building with no door (the Church) keeps the anchor test, as do the
+// familiar's edge picks, which aim at a person and not a building.
+//
+// MUST be called from inside a Command.Fn.
+func pickVisitorEdgeTileFor(w *World, grid *WalkGrid, sid StructureID, anchorTile GridPoint, r *rand.Rand) (Position, bool) {
+	door, ok := structureEntryTile(w, sid)
+	if !ok {
+		return pickVisitorEdgeTile(w, grid, anchorTile, r)
+	}
+	return pickEdgeTileReaching(w, grid, r, func(c GridPoint) bool {
+		return FindPath(grid, c, door) != nil
+	})
+}
+
+// pickEdgeTileReaching is the edge sweep the two pickers share: the first
+// walkable road tile, in the shuffled edge and depth order described on
+// pickVisitorEdgeTile, for which reaches reports a path.
+func pickEdgeTileReaching(w *World, grid *WalkGrid, r *rand.Rand, reaches func(GridPoint) bool) (Position, bool) {
 	if w.Terrain == nil || len(w.Terrain.Data) != MapW*MapH {
 		return Position{}, false
 	}
@@ -2436,7 +2466,7 @@ func pickVisitorEdgeTile(w *World, grid *WalkGrid, anchorTile GridPoint, r *rand
 				if !grid.CanWalk(c.X, c.Y) {
 					continue
 				}
-				if path, _ := FindPathToAdjacent(grid, c, anchorTile); path != nil {
+				if reaches(c) {
 					return Position{X: c.X, Y: c.Y}, true
 				}
 			}
