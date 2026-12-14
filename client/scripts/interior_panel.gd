@@ -411,7 +411,7 @@ const WEAR_SHORT_LINES := {
 const WEAR_Z := 64
 ## The dark laid over the room picture behind the sign while it shows, so it
 ## reads as something to deal with; at the sign's full strength.
-const WEAR_VEIL := Color(0, 0, 0, 0.5)
+const WEAR_VEIL := Color(0, 0, 0, 0.38)
 
 var world: Node2D = null
 var pc_actor_id := ""
