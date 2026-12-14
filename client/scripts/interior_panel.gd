@@ -348,21 +348,24 @@ const TAG_BORDER := Color(0.45, 0.35, 0.22, 0.8)
 const TAG_TEXT := Color(0.85, 0.75, 0.55, 1.0)
 const TAG_TEXT_DIM := Color(0.63, 0.56, 0.44, 1.0)
 
-## The wear plaque (LLM-858): walking into a worn place, a walnut plaque in
-## the middle of the room says so, once for each place and level of wear.
-## The art is our own (tools/landscape-art/ui.py paints it): a 9-slice drawn
-## at WEAR_PLAQUE_PX window units per art px, like the speech bubble; until it
-## loads (or if it never does) the plaque is drawn in plain colours.
+## The wear plaque (LLM-858): walking into a worn place, a ragged, weathered
+## board in the middle of the room says so, once for each place and level of
+## wear. The art is our own (tools/landscape-art/ui.py paints it): a 9-slice
+## drawn at WEAR_PLAQUE_PX window units per art px, its middle section tiled;
+## if it is missing the plaque is drawn in plain colours.
 const WEAR_PLAQUE_ART := "res://assets/ui/wear-plaque.png"
 const WEAR_PLAQUE_PX := 3
-## Its rounded ends in art px (ui.py PLAQUE_SLICE), kept whole while the
-## middle stretches to fit the words. Its height is never stretched.
-const WEAR_PLAQUE_END := 4
-## Its height in window units: the art's 16 rows (the plate and its shadow)
+## Its ends in art px (ui.py PLAQUE_SLICE; the right end also holds the
+## shadow's column), kept whole; between them the WEAR_PLAQUE_TILE section
+## repeats, so the board grows in whole sections (its splintered edges would
+## smear if stretched). Its height is never stretched.
+const WEAR_PLAQUE_END := 8
+const WEAR_PLAQUE_TILE := 24
+## Its height in window units: the art's 17 rows (the board and its shadow)
 ## at WEAR_PLAQUE_PX.
-const WEAR_PLAQUE_HEIGHT := 48.0
-## The words sit inside the bead; the bottom pad is the shadow's row.
-const WEAR_PAD_X := 22
+const WEAR_PLAQUE_HEIGHT := 51.0
+## The words sit clear of the nails; the bottom pad is the shadow's row.
+const WEAR_PAD_X := 24
 const WEAR_PAD_TOP := 0
 const WEAR_PAD_BOTTOM := 3
 ## Between the seal, the words and the ×.
@@ -379,12 +382,12 @@ const WEAR_FONT_SIZE := 20
 ## In a narrow window the words step down to this size before the plaque
 ## would run past the window.
 const WEAR_FONT_MIN := 14
-## The words in the window title's gold-cream; the × dimmer.
-const WEAR_INK := Color(0.95, 0.86, 0.66)
-const WEAR_INK_SOFT := Color(0.72, 0.62, 0.45)
-## The plain stand-in: the plaque's walnut and brass.
-const WEAR_WOOD := Color("3d2717")
-const WEAR_BRASS := Color("b08a4a")
+## The words burnt dark into the pale wood; the × lighter.
+const WEAR_INK := Color("2e1f12")
+const WEAR_INK_SOFT := Color("5a4630")
+## The plain stand-in: the board's weathered wood and its shaded edge.
+const WEAR_WOOD := Color("a68c66")
+const WEAR_WOOD_EDGE := Color("5a4733")
 ## What the plaque says for each of the engine's conditions of wear
 ## (sim.BusinessCondition), %s the place's name — one line each: the plaque's
 ## height is the art's.
@@ -1098,12 +1101,13 @@ func _apply_wear_art() -> void:
         var st := StyleBoxTexture.new()
         st.texture = art
         st.texture_margin_left = WEAR_PLAQUE_END * WEAR_PLAQUE_PX
-        st.texture_margin_right = WEAR_PLAQUE_END * WEAR_PLAQUE_PX
+        st.texture_margin_right = (WEAR_PLAQUE_END + 1) * WEAR_PLAQUE_PX
+        st.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_TILE
         style = st
     else:
         var flat := StyleBoxFlat.new()
         flat.bg_color = WEAR_WOOD
-        flat.border_color = WEAR_BRASS
+        flat.border_color = WEAR_WOOD_EDGE
         flat.set_border_width_all(2)
         flat.set_corner_radius_all(3)
         style = flat
@@ -1153,6 +1157,7 @@ func _show_wear(condition: String) -> void:
     wear_label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
     wear_label.clip_text = false
     wear_label.custom_minimum_size.x = 0.0
+    wear_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     _wear_now = {"sid": structure_id, "condition": condition}
     wear_seal.visible = condition == "badly_worn"
     wear_plaque.modulate.a = 0.0
@@ -1210,17 +1215,20 @@ func _place_wear_plaque() -> void:
     var fit := wear_fit(right - left, chrome, widths)
     var text: String = _wear_lines[fit["line"]] if not _wear_lines.is_empty() else ""
     var size: int = fit["font_size"]
-    var cut: float = fit["cut_to"]
-    if text != wear_label.text or size != _wear_font_size or cut != wear_label.custom_minimum_size.x:
+    # The words' room: the whole board less its ends and the rest, so the
+    # words sit centred on a board of whole sections.
+    var words: float = fit["words"]
+    var cut := _wear_text_width(size, text) > words
+    if text != wear_label.text or size != _wear_font_size or words != wear_label.custom_minimum_size.x:
         wear_label.text = text
         _wear_font_size = size
         wear_label.add_theme_font_size_override("font_size", size)
-        wear_label.clip_text = cut > 0.0
-        wear_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS if cut > 0.0 else TextServer.OVERRUN_NO_TRIMMING
-        wear_label.custom_minimum_size.x = cut
+        wear_label.clip_text = cut
+        wear_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS if cut else TextServer.OVERRUN_NO_TRIMMING
+        wear_label.custom_minimum_size.x = words
         wear_plaque.reset_size()
     # The width it will have, from its parts: its own size can lag a frame.
-    var width := chrome + (cut if cut > 0.0 else _wear_text_width(size, text))
+    var width := chrome + words
     var at := Vector2(wear_plaque_x(left, right, width),
         stage.global_position.y + (stage.size.y - WEAR_PLAQUE_HEIGHT) / 2.0)
     at = (at * _stretch).round() / _stretch
@@ -1229,19 +1237,37 @@ func _place_wear_plaque() -> void:
 
 
 ## How the plaque fits in `room`: {line: which of the lines (0 the full one,
-## 1 the short one), font_size, cut_to: the words' width when the last line is
-## cut short, else 0}. `chrome` is the plaque's width less its words (its
+## 1 the short one), font_size, words: the width the words get, the board
+## being whole sections}. `chrome` is the plaque's width less its words (its
 ## ends, the seal, the ×); `widths[i].call(size)` the width of line i at a
-## font size. Each line is tried at every size before the next line.
+## font size. Each line is tried at every size before the next line; if none
+## fits, the short line at WEAR_FONT_MIN on the widest board that fits, its
+## words cut short.
 static func wear_fit(room: float, chrome: float, widths: Array) -> Dictionary:
     for i in widths.size():
         for size in range(WEAR_FONT_SIZE, WEAR_FONT_MIN - 1, -1):
-            if chrome + float((widths[i] as Callable).call(size)) <= room:
-                return {"line": i, "font_size": size, "cut_to": 0.0}
-    return {"line": maxi(0, widths.size() - 1), "font_size": WEAR_FONT_MIN, "cut_to": maxf(1.0, room - chrome)}
+            var board := wear_snap_up(chrome + float((widths[i] as Callable).call(size)))
+            if board <= room:
+                return {"line": i, "font_size": size, "words": board - chrome}
+    return {"line": maxi(0, widths.size() - 1), "font_size": WEAR_FONT_MIN, "words": maxf(1.0, wear_snap_down(room) - chrome)}
 
 
-## The plaque's width less its words: the plaque's studded ends, the seal when it
+## The board's width for at least `width`: its ends and whole sections, one at
+## the least.
+static func wear_snap_up(width: float) -> float:
+    var ends := (WEAR_PLAQUE_END * 2 + 1) * WEAR_PLAQUE_PX
+    var tile := WEAR_PLAQUE_TILE * WEAR_PLAQUE_PX
+    return ends + maxf(1.0, ceilf((width - ends) / tile)) * tile
+
+
+## The widest board no wider than `width`, one section at the least.
+static func wear_snap_down(width: float) -> float:
+    var ends := (WEAR_PLAQUE_END * 2 + 1) * WEAR_PLAQUE_PX
+    var tile := WEAR_PLAQUE_TILE * WEAR_PLAQUE_PX
+    return ends + maxf(1.0, floorf((width - ends) / tile)) * tile
+
+
+## The plaque's width less its words: the board's ends, the seal when it
 ## shows, the × and the gaps between them. It does not change with the font,
 ## so it is read from the plaque as last laid out (its width and its words'
 ## width from the same pass); before the first layout, summed from its parts.

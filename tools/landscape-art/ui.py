@@ -10,7 +10,7 @@ Writes client/assets/ui/:
 
     speech-bubble.png   64x48, the 9-slice speech_bubble.gd draws
     door-note.png       16x21, the paper world.gd pins to a door
-    wear-plaque.png     49x16, the 9-slice interior_panel.gd lays on the room
+    wear-plaque.png     41x17, the 9-slice interior_panel.gd lays on the room
                         window's title band when the place is worn
 
 The bubble keeps the layout speech_bubble.gd's constants describe, so the
@@ -202,51 +202,84 @@ def paint_door_note():
 
 # --- wear plaque -------------------------------------------------------------
 #
-# A plain walnut nameplate set on the room window's frame, which is dark with
-# its title in gold-cream: a near-black outline with rounded corners, a fine,
-# quiet brass bead inside it (a shade lighter along the top and left, darker
-# along the bottom and right), a dark groove, and a walnut field with level
-# grain, its top row catching the light and its bottom row in shade. A soft
-# shadow falls a pixel to the lower right, so it sits on the frame rather
-# than floating over it. The words are drawn on it by the client, in the
-# title's gold-cream.
+# A ragged, weathered board for the room window's "this place is worn"
+# notice: pale, grey-brown wood that stands apart from the dark rooms it is
+# laid over, its grain running along it, its top and bottom edges splintered
+# and uneven, its ends chipped, an iron nail near each end, a knot and a
+# crack in its run. A soft shadow falls a pixel to the lower right. The words
+# are burnt into it by the client, in dark brown.
 #
-# interior_panel.gd 9-slices it across only: columns PLAQUE_SLICE to
-# W - PLAQUE_SLICE - 1 are the same top to bottom (the grain runs level), so
-# the middle stretches to fit the words and the rounded ends stay whole. Its
-# height is never stretched. Drawn at 2 screen pixels per art pixel.
+# interior_panel.gd 9-slices it across only, tiling the middle: the left end
+# is columns 0..PLAQUE_SLICE-1, the right end the last PLAQUE_SLICE columns,
+# and between them one PLAQUE_TILE-wide section that repeats (its splinters
+# meet themselves across the seam), so the board grows in whole sections to
+# fit the words. Its height is never stretched. Drawn at 3 screen pixels per
+# art pixel.
 
-PLAQUE = (49, 16)              # the plate 48 x 15, and its shadow a pixel out
-PLAQUE_SLICE = 4
-PLAQUE_RADIUS = 2
-PLAQUE_OUTLINE = rgb("140d08")
-BRASS = rgb("8a6d3e")
-BRASS_LIT = rgb("a3854f")
-BRASS_SHADE = rgb("5e4827")
-GROOVE = rgb("21150c")
-WALNUT = rgb("3d2717")
-WALNUT_DARK = rgb("362212")
-WALNUT_LIGHT = rgb("442d1b")
-WALNUT_TOP = rgb("4e3521")
-WALNUT_FOOT = rgb("2e1d10")
-SHADOW = (0, 0, 0, 110)
-# The field's grain, a colour a row from the top of the field down.
-GRAIN = (WALNUT_TOP, WALNUT, WALNUT_LIGHT, WALNUT, WALNUT_DARK, WALNUT,
-         WALNUT_LIGHT, WALNUT, WALNUT_FOOT)
+PLAQUE_SLICE = 8
+PLAQUE_TILE = 24
+PLAQUE = (PLAQUE_SLICE * 2 + PLAQUE_TILE + 1, 17)   # the board, and its shadow a pixel out
+BOARD_H = 16
+WOOD = rgb("a68c66")
+WOOD_LIGHT = rgb("bba27b")
+WOOD_DARK = rgb("8a7152")
+WOOD_DEEP = rgb("6e5940")
+WOOD_EDGE = rgb("5a4733")
+WOOD_LIT = rgb("cdb68e")
+CRACK = rgb("3e3022")
+NAIL = rgb("2b2622")
+NAIL_LIT = rgb("6b625a")
+SHADOW = (0, 0, 0, 120)
+# The grain, a colour a row from the top of the board down (rows 1..14).
+GRAIN = (WOOD_LIT, WOOD_LIGHT, WOOD, WOOD, WOOD_DARK, WOOD, WOOD_LIGHT, WOOD,
+         WOOD, WOOD_DARK, WOOD, WOOD, WOOD_LIGHT, WOOD_DARK)
+# How far each column's top and bottom edge is splintered in, by column of the
+# board: the ends, then one tile (repeating). Each tile list starts and ends
+# on the same depth so the repeat has no seam.
+TOP_END_L = (2, 1, 0, 0, 1, 0, 0, 0)
+TOP_TILE = (0, 0, 1, 1, 0, 0, 0, 2, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 2, 1, 0, 0, 0)
+TOP_END_R = (0, 0, 1, 0, 0, 0, 1, 2)
+BOT_END_L = (2, 1, 1, 0, 0, 0, 1, 0)
+BOT_TILE = (0, 0, 0, 1, 0, 0, 2, 1, 0, 0, 0, 1, 0, 0, 0, 0, 2, 1, 0, 0, 0, 1, 0, 0)
+BOT_END_R = (0, 1, 0, 0, 0, 1, 1, 3)
+# The ends' chipped sides: how far each row is cut in from the board's end.
+END_L = (2, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 2)
+END_R = (1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 3)
+NAILS = ((4, 7), (PLAQUE_SLICE + PLAQUE_TILE + 3, 7))
+# A knot in the right end (once on the board, not repeating with the tile),
+# and in the tile a faint crack along the grain.
+KNOT = ((PLAQUE_SLICE + PLAQUE_TILE + 4, 11), (PLAQUE_SLICE + PLAQUE_TILE + 5, 11))
+KNOT_RING = ((PLAQUE_SLICE + PLAQUE_TILE + 3, 11), (PLAQUE_SLICE + PLAQUE_TILE + 6, 11),
+             (PLAQUE_SLICE + PLAQUE_TILE + 4, 10), (PLAQUE_SLICE + PLAQUE_TILE + 5, 12))
+CRACK_RUN = ((6, 5), (7, 5), (8, 5), (9, 6), (10, 6))
 
 
-def in_plaque(x, y, inset, shift=0):
-    """The plate's rounded rectangle, `inset` pixels in from its edge, moved
-    `shift` pixels right and down (the shadow)."""
-    W, H = PLAQUE[0] - 1, PLAQUE[1] - 1
-    x, y = x - shift, y - shift
-    l, t, r, b = inset, inset, W - 1 - inset, H - 1 - inset
-    if not (l <= x <= r and t <= y <= b):
+def board_edges(x):
+    """(top, bottom, cut) for board column x: the first and last board rows
+    present there, and how the end is cut (a per-row inset) or None."""
+    W = PLAQUE[0] - 1
+    if x < PLAQUE_SLICE:
+        return TOP_END_L[x], BOARD_H - 1 - BOT_END_L[x], ("l", x)
+    if x >= W - PLAQUE_SLICE:
+        i = x - (W - PLAQUE_SLICE)
+        return TOP_END_R[i], BOARD_H - 1 - BOT_END_R[i], ("r", W - 1 - x)
+    i = (x - PLAQUE_SLICE) % PLAQUE_TILE
+    return TOP_TILE[i], BOARD_H - 1 - BOT_TILE[i], None
+
+
+def on_board(x, y):
+    W = PLAQUE[0] - 1
+    if not (0 <= x < W and 0 <= y < BOARD_H):
         return False
-    rad = max(0, PLAQUE_RADIUS - inset)
-    cx = l + rad if x < l + rad else (r - rad if x > r - rad else x)
-    cy = t + rad if y < t + rad else (b - rad if y > b - rad else y)
-    return (x - cx) ** 2 + (y - cy) ** 2 <= rad * rad + 1
+    top, bottom, cut = board_edges(x)
+    if not (top <= y <= bottom):
+        return False
+    if cut is not None:
+        side, d = cut
+        inset = END_L[y] if side == "l" else END_R[y]
+        if d < inset:
+            return False
+    return True
 
 
 def paint_plaque():
@@ -255,38 +288,58 @@ def paint_plaque():
     px = im.load()
     for y in range(H):
         for x in range(W):
-            if not in_plaque(x, y, 0):
-                if in_plaque(x, y, 0, shift=1):
+            if not on_board(x, y):
+                if on_board(x - 1, y - 1):
                     px[x, y] = SHADOW
                 continue
-            if not in_plaque(x, y, 1):
-                c = PLAQUE_OUTLINE
-            elif not in_plaque(x, y, 2):
-                # The bead: a shade lighter where it faces up or left, darker
-                # down or right.
-                if y == 1 or (x == 1 and y < H - 3):
-                    c = BRASS_LIT
-                elif y == H - 3 or x == W - 3:
-                    c = BRASS_SHADE
-                else:
-                    c = BRASS
-            elif not in_plaque(x, y, 3):
-                c = GROOVE
+            # Light along the top edge, shade along the bottom and the board's
+            # ends; the sides of a splinter take the grain, so the ragged
+            # edge does not read as a row of dark teeth.
+            in_end = x < PLAQUE_SLICE or x >= W - 1 - PLAQUE_SLICE
+            if not on_board(x, y + 1):
+                c = WOOD_EDGE
+            elif not on_board(x, y - 1):
+                c = WOOD_LIT
+            elif in_end and (not on_board(x - 1, y) or not on_board(x + 1, y)):
+                c = WOOD_DEEP
             else:
-                c = GRAIN[y - 3]
+                c = GRAIN[max(0, min(len(GRAIN) - 1, y - 1))]
             px[x, y] = c + (255,)
+    # The knot in the right end; the crack in the tile, faint.
+    for (kx, ky) in KNOT_RING:
+        px[kx, ky] = WOOD_DEEP + (255,)
+    for (kx, ky) in KNOT:
+        px[kx, ky] = CRACK + (255,)
+    for (cx, cy) in CRACK_RUN:
+        px[PLAQUE_SLICE + cx, cy] = WOOD_DEEP + (255,)
+    for (nx, ny) in NAILS:
+        px[nx, ny] = NAIL_LIT + (255,)
+        px[nx + 1, ny] = NAIL + (255,)
+        px[nx, ny + 1] = NAIL + (255,)
+        px[nx + 1, ny + 1] = NAIL + (255,)
     return im
 
 
 def check_plaque(im):
-    """The across-only 9-slice contract interior_panel.gd relies on."""
+    """The tiled 9-slice contract interior_panel.gd relies on: the ends are
+    PLAQUE_SLICE wide, the middle one PLAQUE_TILE section whose first and last
+    columns' edges sit within a pixel of each other, so the repeat has no step."""
     W, H = im.size
-    px = im.load()
-    col = lambda x: [px[x, y] for y in range(H)]
     ok = True
-    for x in range(PLAQUE_SLICE, W - PLAQUE_SLICE):
-        if col(x) != col(PLAQUE_SLICE):
-            print(f"plaque: column {x} differs from column {PLAQUE_SLICE} (the middle must stretch cleanly)")
+    if W != PLAQUE_SLICE * 2 + PLAQUE_TILE + 1:
+        print(f"plaque: width {W}, want ends {PLAQUE_SLICE} x 2 + tile {PLAQUE_TILE} + shadow 1")
+        ok = False
+    for name, edges in (("top", TOP_TILE), ("bottom", BOT_TILE)):
+        if abs(edges[0] - edges[-1]) > 1:
+            print(f"plaque: the tile's {name} edge steps {edges[-1]} -> {edges[0]} across its seam")
+            ok = False
+    for crack_x, _ in CRACK_RUN:
+        if not (0 < crack_x < PLAQUE_TILE - 1):
+            print(f"plaque: a crack pixel at tile column {crack_x} would cut the seam")
+            ok = False
+    for knot_x, _ in KNOT + KNOT_RING:
+        if knot_x < PLAQUE_SLICE + PLAQUE_TILE:
+            print(f"plaque: a knot pixel at column {knot_x} is not in the right end")
             ok = False
     return ok
 
