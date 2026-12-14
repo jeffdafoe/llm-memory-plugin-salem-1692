@@ -2600,6 +2600,14 @@ func engine_now_unix() -> float:
         return 0.0
     return _engine_clock_unix + (Time.get_ticks_msec() - _engine_clock_read_ms) / 1000.0
 
+## The village time of day in minutes (0 up to 1440), advanced since the last
+## world read; -1.0 until a read carries the clock.
+func village_minute_of_day() -> float:
+    if not _village_clock_ok:
+        return -1.0
+    var elapsed := (Time.get_ticks_msec() - _village_clock_read_ms) / 1000.0
+    return fposmod(_village_clock_local_unix + elapsed, 86400.0) / 60.0
+
 ## Recompute the hour; emit only when it turned.
 func _tick_village_hour() -> void:
     var hour := -1

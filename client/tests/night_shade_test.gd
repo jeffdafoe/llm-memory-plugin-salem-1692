@@ -2,7 +2,7 @@ extends SceneTree
 
 ## Headless regression harness for the night dark (LLM-842): the woods mask
 ## built from tree objects, the night-vision circle on the player's own
-## character, and the live night colour.
+## character, and the live night colour; and the fog over the woods (LLM-878).
 ##
 ## What this file exists to catch:
 ##
@@ -15,6 +15,9 @@ extends SceneTree
 ##     on another player or a villager.
 ##  4. The night colour from the engine replaces the last stop of the sunset
 ##     curve, and a bad value is ignored.
+##  5. The fog lies on the same mask as the woods dark, over the trees; it is
+##     gone by day, thickest early in the night and thin after midnight, and a
+##     storm clears it slowly, not at once.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --import
@@ -22,6 +25,9 @@ extends SceneTree
 ## Exits 0 when every check passes, 1 if any check fails.
 
 const NightShade = preload("res://scripts/night_shade.gd")
+## world.gd is loaded at run time, not preloaded: it names autoloads (Auth),
+## which a --script run has not registered when this file compiles.
+const WORLD_PATH := "res://scripts/world.gd"
 
 const TESTS := [
     "_test_mask_marks_ground_near_a_tree_only",
@@ -38,6 +44,14 @@ const TESTS := [
     "_test_vision_light_off_by_day",
     "_test_night_color_replaces_the_last_curve_stop",
     "_test_bad_night_color_is_ignored",
+    "_test_fog_curve_thick_after_dusk_thin_by_midnight",
+    "_test_minutes_since_dusk_wraps_at_midnight",
+    "_test_village_minute_of_day_follows_the_clock",
+    "_test_fog_lies_on_the_woods_mask_over_the_trees",
+    "_test_fog_by_night_gone_by_day",
+    "_test_fog_thins_late_in_the_night",
+    "_test_storm_clears_the_fog_slowly",
+    "_test_no_trees_no_fog",
 ]
 
 var _shade: Node2D = null
@@ -58,7 +72,17 @@ class StubWorld:
     var pad_y: int = 5
     var _phase_pos := 1.0
     var canvas_modulate: CanvasModulate = null
+    var current_weather := "clear"
+    ## The village time of day in minutes; -1 = the clock not read yet.
+    var minute := -1.0
+    var dusk_minute := 19 * 60
     var _gradient := GradientTexture2D.new()
+
+    func village_minute_of_day() -> float:
+        return minute
+
+    func get_dusk_minute() -> int:
+        return dusk_minute
 
     func _get_light_gradient() -> Texture2D:
         return _gradient
@@ -140,6 +164,10 @@ func _setup_world() -> StubWorld:
     _shade._trees_signature = ""
     _shade.woods_light.enabled = false
     _shade.woods_light.texture = null
+    _shade.fog.texture = null
+    _shade.fog.visible = false
+    _shade.fog_strength = 0.0
+    _shade._fog_calm = -1.0
     return stub
 
 func _teardown_world(stub: StubWorld) -> void:
@@ -328,4 +356,108 @@ func _test_bad_night_color_is_ignored() -> void:
     _check("a bad or missing value keeps the last good one",
         world._sample_phase_curve(1.0).is_equal_approx(Color.html("#101820")))
     world.free()
+    _done()
+
+func _test_fog_curve_thick_after_dusk_thin_by_midnight() -> void:
+    _check("clock not read yet: full", is_equal_approx(NightShade.fog_curve(-1.0), 1.0))
+    _check("at dusk: full", is_equal_approx(NightShade.fog_curve(0.0), 1.0))
+    _check("still full at FOG_FULL_UNTIL_MIN", is_equal_approx(NightShade.fog_curve(NightShade.FOG_FULL_UNTIL_MIN), 1.0))
+    var mid := NightShade.fog_curve((NightShade.FOG_FULL_UNTIL_MIN + NightShade.FOG_THIN_BY_MIN) * 0.5)
+    _check("thinning between", mid < 1.0 and mid > NightShade.FOG_THIN)
+    _check("thin at FOG_THIN_BY_MIN", is_equal_approx(NightShade.fog_curve(NightShade.FOG_THIN_BY_MIN), NightShade.FOG_THIN))
+    _check("thin until morning", is_equal_approx(NightShade.fog_curve(700.0), NightShade.FOG_THIN))
+    _done()
+
+func _test_minutes_since_dusk_wraps_at_midnight() -> void:
+    var stub := _setup_world()
+    stub.minute = 19 * 60 + 30
+    _check("half an hour after a 19:00 dusk is 30", is_equal_approx(_shade.minutes_since_dusk(), 30.0))
+    stub.minute = 60
+    _check("01:00 is 6 hours after dusk, across midnight", is_equal_approx(_shade.minutes_since_dusk(), 360.0))
+    stub.minute = -1.0
+    _check("no clock gives -1", is_equal_approx(_shade.minutes_since_dusk(), -1.0))
+    _teardown_world(stub)
+    _done()
+
+func _test_village_minute_of_day_follows_the_clock() -> void:
+    var world: Node2D = load(WORLD_PATH).new()
+    _check("no clock read yet gives -1", is_equal_approx(world.village_minute_of_day(), -1.0))
+    world._village_clock_ok = true
+    world._village_clock_local_unix = 86400.0 * 9 + 19 * 3600 + 30 * 60
+    world._village_clock_read_ms = Time.get_ticks_msec()
+    var m: float = world.village_minute_of_day()
+    _check("a read at 19:30 village time gives 1170 (%.2f)" % m, m >= 1170.0 and m < 1170.5)
+    world.free()
+    _done()
+
+func _test_fog_lies_on_the_woods_mask_over_the_trees() -> void:
+    var stub := _setup_world()
+    stub.add_object("t1", "oak", Vector2(0.0, 0.0))
+    _shade.refresh_woods()
+    var fog: Sprite2D = _shade.fog
+    _check("the fog's texture is the woods mask", fog.texture != null and fog.texture == _shade.woods_light.texture)
+    _check("it sits where the woods light does", fog.position.is_equal_approx(_shade.woods_light.position))
+    _check("each mask pixel covers one tile", fog.scale.is_equal_approx(Vector2(NightShade.TILE, NightShade.TILE)))
+    # Smoke, chips and notes sit at z_index 1 inside OBJECT_Z containers; the
+    # fog must be above those too, not tied with them.
+    _check("it is drawn over the trees, characters and their effects",
+        fog.z_index > load(WORLD_PATH).OBJECT_Z + 1)
+    _check("the mask is read smooth", fog.texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR)
+    _teardown_world(stub)
+    _done()
+
+func _test_fog_by_night_gone_by_day() -> void:
+    var stub := _setup_world()
+    stub.add_object("t1", "oak", Vector2(0.0, 0.0))
+    stub.minute = 19 * 60 + 60
+    _shade.refresh_woods()
+    _shade._apply_fog(1.0, 0.016)
+    var mat := _shade.fog.material as ShaderMaterial
+    _check("an hour after dusk the fog shows at full strength",
+        _shade.fog.visible and is_equal_approx(_shade.fog_strength, 1.0))
+    _check("the shader gets the strength", is_equal_approx(float(mat.get_shader_parameter("strength")), 1.0))
+    _shade._apply_fog(0.5, 0.016)
+    _check("it comes and goes with the night", is_equal_approx(_shade.fog_strength, 0.5))
+    _shade._apply_fog(0.0, 0.016)
+    _check("by day it is hidden, not just at zero", not _shade.fog.visible)
+    _teardown_world(stub)
+    _done()
+
+func _test_fog_thins_late_in_the_night() -> void:
+    var stub := _setup_world()
+    stub.add_object("t1", "oak", Vector2(0.0, 0.0))
+    _shade.refresh_woods()
+    stub.minute = 3 * 60
+    _shade._apply_fog(1.0, 0.016)
+    _check("at 03:00 the fog is thin but there",
+        _shade.fog.visible and is_equal_approx(_shade.fog_strength, NightShade.FOG_THIN))
+    _teardown_world(stub)
+    _done()
+
+func _test_storm_clears_the_fog_slowly() -> void:
+    var stub := _setup_world()
+    stub.add_object("t1", "oak", Vector2(0.0, 0.0))
+    stub.minute = 19 * 60 + 60
+    _shade.refresh_woods()
+    stub.current_weather = "storm"
+    _shade._apply_fog(1.0, 0.016)
+    _check("joining in a storm: no fog, and no fade out first", not _shade.fog.visible)
+    stub.current_weather = "clear"
+    _shade._apply_fog(1.0, NightShade.FOG_EASE_SECONDS * 0.5)
+    _check("after the storm it gathers over FOG_EASE_SECONDS (half way)", is_equal_approx(_shade.fog_strength, 0.5))
+    _shade._apply_fog(1.0, NightShade.FOG_EASE_SECONDS)
+    _check("and is back in full", is_equal_approx(_shade.fog_strength, 1.0))
+    stub.current_weather = "storm"
+    _shade._apply_fog(1.0, NightShade.FOG_EASE_SECONDS * 0.25)
+    _check("a storm thins it, not at once", is_equal_approx(_shade.fog_strength, 0.75))
+    _teardown_world(stub)
+    _done()
+
+func _test_no_trees_no_fog() -> void:
+    var stub := _setup_world()
+    stub.add_object("w1", "well", Vector2(0.0, 0.0))
+    _shade.refresh_woods()
+    _shade._apply_fog(1.0, 0.016)
+    _check("no trees means no fog, even at night", not _shade.fog.visible and _shade.fog.texture == null)
+    _teardown_world(stub)
     _done()
