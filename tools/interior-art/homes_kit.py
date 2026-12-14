@@ -984,34 +984,57 @@ def wash(room, draw, col, alpha, blur):
     room.lay.paste(Image.new("RGBA", room.lay.size, C.B.rgb(col)), (0, 0), mask)
 
 
-def smoked_wall(room, x0, x1, top, bottom, cx, spread, alpha):
-    """Smoke from an open hearth that gathered under the ceiling: darkest
-    at the top and over the hearth (cx), thinning down the wall and away
-    from it, gone spread room px off."""
+def smoked_wall(room, x0, x1, top, bottom, cx, spread, alpha, rnd):
+    """Smoke from an open hearth gathered under the ceiling: thickest over
+    the hearth (cx), thinning down the wall and away from it, gone spread
+    room px off; broken into soft clouds, not one dark band along the top."""
     def draw(d, S):
         y = top
         while y < bottom:
-            fy = (1 - (y - top) / (bottom - top)) ** 1.6
+            t = (y - top) / (bottom - top)
+            # Highest a little below the ceiling boards, so the very top
+            # edge is not the darkest line.
+            fy = (1 - t) ** 1.4 * min(1.0, 0.55 + t * 3.0)
             x = x0
             while x < x1:
-                fx = max(0.0, 1 - abs(x + 0.5 - cx) / spread)
+                fx = max(0.0, 1 - abs(x + 0.5 - cx) / spread) ** 1.2
                 d.rectangle((x * S, y * S, (x + 1) * S - 1, (y + 0.5) * S - 1), fill=int(255 * fy * fx))
                 x += 1
             y += 0.5
-    wash(room, draw, C.SOOT[1], alpha, 2.5)
+    clouds = Image.new("L", room.lay.size, 90)
+    cd = ImageDraw.Draw(clouds)
+    for _ in range(26):
+        ex, ey = rnd.uniform(x0, x1), rnd.uniform(top - 2, bottom * 0.7)
+        rx, ry = rnd.uniform(3, 7), rnd.uniform(1.6, 3.4)
+        cd.ellipse(((ex - rx) * C.S, (ey - ry) * C.S, (ex + rx) * C.S, (ey + ry) * C.S), fill=255)
+    clouds = clouds.filter(ImageFilter.GaussianBlur(2.2 * C.S))
+    mask = Image.new("L", room.lay.size, 0)
+    draw(ImageDraw.Draw(mask), C.S)
+    mask = ImageChops.multiply(mask.filter(ImageFilter.GaussianBlur(2.5 * C.S)), clouds)
+    room.lay.paste(Image.new("RGBA", room.lay.size, C.B.rgb(C.SOOT[1])), (0, 0), mask.point(lambda v: v * alpha // 255))
 
 
 def charcoal_path(room, pts, rnd):
-    """The way he walks in from the Bloomery, door to hearth: the boards
-    trodden dark with charcoal dust, black grains along it."""
-    def draw(d, S):
-        d.line([(px * S, py * S) for px, py in pts], fill=255, width=int(7 * S), joint="curve")
-    wash(room, draw, C.SOOT[1], 150, 2.2)
+    """The way he walks in from the Bloomery, door to hearth: a narrow band
+    of boards trodden dark with charcoal dust, its edges a little uneven,
+    the black grains mostly in it and a few tracked past it."""
+    way = []
     for (ax, ay), (bx, by) in zip(pts, pts[1:]):
-        steps = int(math.hypot(bx - ax, by - ay) * 0.6)
+        n = max(2, int(math.hypot(bx - ax, by - ay) / 4))
+        for i in range(n):
+            t = i / n
+            way.append((ax + (bx - ax) * t + rnd.uniform(-0.7, 0.7), ay + (by - ay) * t + rnd.uniform(-0.7, 0.7)))
+    way.append(pts[-1])
+
+    def draw(d, S):
+        d.line([(px * S, py * S) for px, py in way], fill=255, width=int(4.2 * S), joint="curve")
+    wash(room, draw, C.SOOT[1], 135, 1.1)
+    for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+        steps = int(math.hypot(bx - ax, by - ay) * 0.7)
         for i in range(steps):
             t = i / max(1, steps)
-            gx, gy = ax + (bx - ax) * t + rnd.uniform(-2.4, 2.4), ay + (by - ay) * t + rnd.uniform(-2.4, 2.4)
+            off = 1.4 if rnd.random() < 0.88 else 3.6
+            gx, gy = ax + (bx - ax) * t + rnd.uniform(-off, off), ay + (by - ay) * t + rnd.uniform(-off, off)
             g = rnd.uniform(0.2, 0.4)
             room.ellipse(gx - g, gy - g * 0.7, gx + g, gy + g * 0.7, ramp(C.SOOT, rnd.uniform(0.0, 0.25)))
 
@@ -1035,28 +1058,39 @@ def ash_spill(room, x0, x1, y0, y1, rnd):
 
 
 def work_boots(room, x, y, rnd):
-    """His work boots, stood where he pulled them off, their feet at y from
-    x: one upright, toe to the left, the other fallen over beside it; black
-    with charcoal to the ankle, the leather above dull and cracked."""
-    room.ellipse(x - 1.0, y - 1.4, x + 12.0, y + 1.0, ramp(C.SOOT, 0.3))
-    # The upright boot: the shaft, then the foot forward to the left.
-    room.rect(x + 1.6, y - 9.0, x + 5.4, y - 2.0, ramp(LEATHER, 0.36))
-    room.rect(x + 1.6, y - 9.0, x + 2.6, y - 2.0, ramp(LEATHER, 0.6))
-    room.rect(x + 1.4, y - 9.6, x + 5.6, y - 8.6, ramp(LEATHER, 0.2))
-    room.d.rounded_rectangle(((x - 0.4) * C.S, (y - 3.0) * C.S, (x + 5.6) * C.S, y * C.S), radius=int(1.2 * C.S),
-                             fill=ramp(LEATHER, 0.3))
-    room.rect(x - 0.2, y - 0.6, x + 5.6, y, ramp(C.SOOT, 0.15))
-    # The fallen boot, lying with its sole toward the viewer.
-    room.d.rounded_rectangle(((x + 5.8) * C.S, (y - 3.4) * C.S, (x + 12.4) * C.S, (y - 0.2) * C.S), radius=int(1.4 * C.S),
-                             fill=ramp(LEATHER, 0.28))
-    room.rect(x + 6.4, y - 3.0, x + 12.0, y - 2.3, ramp(LEATHER, 0.5))
-    room.ellipse(x + 10.4, y - 3.2, x + 12.6, y - 0.4, ramp(C.SOOT, 0.12))
-    # Charcoal caked on the feet and the lower shafts.
-    for _ in range(24):
-        cx, cy = x + rnd.uniform(-0.2, 12.2), y - rnd.uniform(0.2, 4.4)
-        g = rnd.uniform(0.25, 0.6)
-        room.ellipse(cx - g, cy - g * 0.7, cx + g, cy + g * 0.7, ramp(C.SOOT, rnd.uniform(0.05, 0.35)))
-    room.line([(x + 2.4, y - 6.0), (x + 4.6, y - 5.4)], ramp(LEATHER, 0.15), 0.3)
+    """His work boots, stood against the wall where he pulled them off,
+    their feet at y from x, about 15 room px across: one upright, toe to
+    the left, its ankle opening dark at the top; the other fallen over to the
+    right, toe toward the viewer, its opening facing left. Black with
+    charcoal to the ankle, the leather above a lighter dull brown so the
+    shapes hold against the floor."""
+    room.ellipse(x - 1.0, y - 1.2, x + 16.0, y + 1.2, ramp(C.SOOT, 0.3))
+    # The upright boot: outline, the shaft, the foot forward to a round toe,
+    # the heel block, the dark opening.
+    room.poly([(x + 3.4, y - 11.2), (x + 8.4, y - 11.2), (x + 8.6, y), (x - 0.6, y), (x - 0.8, y - 2.0),
+               (x + 0.6, y - 3.8), (x + 3.2, y - 4.4)], ramp(C.SOOT, 0.1))
+    room.poly([(x + 3.9, y - 10.6), (x + 7.9, y - 10.6), (x + 8.0, y - 0.6), (x - 0.1, y - 0.6), (x - 0.2, y - 2.0),
+               (x + 1.0, y - 3.4), (x + 3.7, y - 4.0)], ramp(LEATHER, 0.55))
+    room.rect(x + 3.9, y - 10.6, x + 5.0, y - 4.0, ramp(LEATHER, 0.78))
+    room.ellipse(x + 3.9, y - 11.4, x + 7.9, y - 9.6, ramp(LEATHER, 0.3))
+    room.ellipse(x + 4.5, y - 11.0, x + 7.3, y - 10.0, ramp(C.SOOT, 0.05))
+    room.rect(x + 6.2, y - 2.2, x + 8.0, y - 0.6, ramp(LEATHER, 0.22))
+    # The fallen boot: the shaft lying to the left, the foot turned up at
+    # the right with the sole and heel toward the viewer.
+    bx = x + 9.0
+    room.poly([(bx - 0.4, y - 4.6), (bx + 5.2, y - 4.8), (bx + 7.0, y - 6.6), (bx + 7.6, y), (bx - 0.4, y)],
+              ramp(C.SOOT, 0.1))
+    room.poly([(bx + 0.2, y - 4.0), (bx + 5.0, y - 4.2), (bx + 6.4, y - 5.8), (bx + 7.0, y - 0.6), (bx + 0.2, y - 0.6)],
+              ramp(LEATHER, 0.48))
+    room.rect(bx + 0.2, y - 4.0, bx + 5.0, y - 3.2, ramp(LEATHER, 0.72))
+    room.ellipse(bx - 0.2, y - 4.0, bx + 1.6, y - 0.6, ramp(LEATHER, 0.3))
+    room.ellipse(bx + 0.2, y - 3.5, bx + 1.2, y - 1.1, ramp(C.SOOT, 0.05))
+    room.rect(bx + 5.4, y - 5.6, bx + 7.0, y - 0.6, ramp(C.SOOT, 0.2))
+    # Charcoal caked on the feet, not on the shafts' tops.
+    for _ in range(22):
+        cx, cy = x + rnd.uniform(0.2, 15.6), y - rnd.uniform(0.6, 3.2)
+        g = rnd.uniform(0.25, 0.55)
+        room.ellipse(cx - g, cy - g * 0.7, cx + g, cy + g * 0.7, ramp(C.SOOT, rnd.uniform(0.05, 0.3)))
 
 
 def grimy(room, x0, y0, x1, y1, alpha, rnd, spots=6):

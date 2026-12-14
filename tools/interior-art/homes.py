@@ -290,7 +290,7 @@ def ironmaster_room(seed=1301):
     # Smoke gathered under the ceiling over the hearth, on the boards, the
     # girt and the breast, before what hangs there; ash raked out over the
     # hearth stone and the boards before it, under the bloom.
-    K.smoked_wall(room, 26, w, 0, wall, 74, 54, 210)
+    K.smoked_wall(room, 26, w, 0, wall, 74, 48, 200, rnd)
     K.ash_spill(room, 57, 93, 48, 59, rnd)
     K.girdle(room, 60, 15)
     K.bloom(room, 61.5, 48.6, rnd)
@@ -300,9 +300,9 @@ def ironmaster_room(seed=1301):
     C.peg_rail(room, 6, 26, 13, rnd, ("bonnet", "apron"))
     K.bonnet(room, 11, 13)
     K.leather_apron(room, 21, 13, rnd)
-    # His work boots where he pulled them off, on the floor east of the
-    # hearth, where no one stands.
-    K.work_boots(room, 82, 76, rnd)
+    # His work boots where he pulled them off, against the wall under the
+    # tongs, by the hearth to dry.
+    K.work_boots(room, 41, 54, rnd)
     shadows(room, "home_ironmaster")
     # The near wall cut at the floor, the door's gap in it (LLM-1233).
     C.near_wall(room, "home_ironmaster", w, h, rnd, 0.42)
