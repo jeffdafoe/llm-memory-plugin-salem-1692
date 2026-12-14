@@ -265,6 +265,8 @@ def ironmaster_room(seed=1301):
     C.floorboards(room, 0, wall, w, h, rnd)
     # The floor worn at the door (LLM-1233): the cue for the way out.
     C.way_wear(room, C.NEAR_DOORS["home_ironmaster"], h - 4, -1, seed + 1233)
+    # Charcoal dust trodden in from the Bloomery, door to hearth.
+    K.charcoal_path(room, [(40, 92), (40, 66), (52, 58), (72, 56)], rnd)
     # The clapboards seen from within, never plastered, on the oak frame:
     # the girt under the ceiling, a post at the west wall and one between
     # the window and the tools.
@@ -285,6 +287,11 @@ def ironmaster_room(seed=1301):
     # Big rough fieldstones, not the kit's coursed ones (designer: those
     # read as brick and crowd a small room).
     K.fieldstone_breast(room, 56, 92, 0, wall, firebox("home_ironmaster"), rnd, irons=(3, 7))
+    # Smoke gathered under the ceiling over the hearth, on the boards, the
+    # girt and the breast, before what hangs there; ash raked out over the
+    # hearth stone and the boards before it, under the bloom.
+    K.smoked_wall(room, 26, w, 0, wall, 74, 54, 210)
+    K.ash_spill(room, 57, 93, 48, 59, rnd)
     K.girdle(room, 60, 15)
     K.bloom(room, 61.5, 48.6, rnd)
     K.smith_tools(room, 49, 12)
@@ -293,6 +300,9 @@ def ironmaster_room(seed=1301):
     C.peg_rail(room, 6, 26, 13, rnd, ("bonnet", "apron"))
     K.bonnet(room, 11, 13)
     K.leather_apron(room, 21, 13, rnd)
+    # His work boots where he pulled them off, on the floor east of the
+    # hearth, where no one stands.
+    K.work_boots(room, 82, 76, rnd)
     shadows(room, "home_ironmaster")
     # The near wall cut at the floor, the door's gap in it (LLM-1233).
     C.near_wall(room, "home_ironmaster", w, h, rnd, 0.42)
@@ -319,6 +329,15 @@ def tent_room(seed=979):
 
 def _bed(cover, pattern):
     return lambda room, x, y, w, h, rnd: C.rope_bed(room, x, y, w, h, cover, rnd, pattern)
+
+
+def _grimy_bed(cover, pattern):
+    """A rope bed whose pillow and turned-down sheet have gone grey: a man
+    alone, with charcoal in his skin (the Ironmaster's Cottage)."""
+    def paint(room, x, y, w, h, rnd):
+        C.rope_bed(room, x, y, w, h, cover, rnd, pattern)
+        K.grimy(room, x + w / 2 - 10.5, y + 4, x + w / 2 + 10.5, y + 14, 110, rnd)
+    return paint
 
 
 def _pallet(cover, stripe):
@@ -425,7 +444,7 @@ ROOMS = {
         "daylight": "home_ironmaster_daylight",
         "size": (96, 96),
         "pieces": [
-            ((0, 44, 32, 44, 71), _bed(K.GREEN, "plaid")),
+            ((0, 44, 32, 44, 71), _grimy_bed(K.GREEN, "plaid")),
             ((49, 70, 22, 22, 88), _table),
         ],
         "seats": ((78, 92),),

@@ -324,8 +324,8 @@ func TestIronmasterSleepsInHisBed(t *testing.T) {
 		t.Fatalf("harness: the cottage has %d beds, want 1", len(beds))
 	}
 	setActorInsideStructure(w, malcolm, homeID)
-	if malcolm.RoomSquare == nil || beds[*malcolm.RoomSquare] {
-		t.Fatalf("Malcolm awake at %v, want a square that is not the bed", malcolm.RoomSquare)
+	if malcolm.RoomSquare == nil || beds[*malcolm.RoomSquare] || !plan.Walkable(*malcolm.RoomSquare) {
+		t.Fatalf("Malcolm awake at %v, want a floor square (walkable, not the bed)", malcolm.RoomSquare)
 	}
 	*events = nil
 	if !executeNPCSleep(w, malcolm, now) {

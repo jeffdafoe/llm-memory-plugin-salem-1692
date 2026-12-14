@@ -833,9 +833,12 @@ def leather_apron(room, px, y, rnd):
     room.poly([(px - 2.6, y + 4.0), (px - 1.4, y + 4.0), (px - 2.0, y + 9.0), (px - 3.0, y + 21.0),
                (px - 4.4, y + 21.0), (px - 3.0, y + 9.0)], ramp(LEATHER, 0.64))
     room.rect(px - 4.4, y + 20.2, px + 4.6, y + 21.0, ramp(LEATHER, 0.2))
-    # A fold down the skirt, and spark burns low on it.
+    # A fold down the skirt, charcoal rubbed into it where his hands wipe,
+    # and spark burns low on it.
     room.line([(px + 0.6, y + 9.5), (px + 1.2, y + 20.4)], ramp(LEATHER, 0.25), 0.4)
-    for _ in range(5):
+    for sx, sy in ((px - 1.6, y + 12.5), (px + 1.8, y + 15.0), (px - 0.4, y + 18.2)):
+        room.ellipse(sx - 1.6, sy - 1.0, sx + 1.6, sy + 1.0, ramp(LEATHER, 0.14))
+    for _ in range(9):
         bx, by = px + rnd.uniform(-3.0, 3.0), y + rnd.uniform(12.0, 19.5)
         room.ellipse(bx - 0.4, by - 0.3, bx + 0.4, by + 0.3, ramp(C.SOOT, 0.4))
 
@@ -964,3 +967,110 @@ def fieldstone_breast(room, x0, x1, top, wall_bottom, fire_box, rnd, irons=(0, 0
     room.line([(ix - 1.0, iy - 10), (ix + 0.4, iy + 1.0)], ramp(C.IRON, 0.45), 0.4)
     room.line([(ix + 0.6, iy - 9), (ix + 1.4, iy + 1.0)], ramp(C.IRON, 0.35), 0.4)
     room.ellipse(ix - 2.0, iy - 10.8, ix + 0.2, iy - 9.4, ramp(C.IRON, 0.6))
+
+
+# The cottage's dirt (LLM-1301, Jeff: "pretty dingy by the nature of his
+# work"): a man alone who smelts iron with charcoal all day. Marks on things,
+# not a darker room, so what is in it still reads at game zoom.
+
+def wash(room, draw, col, alpha, blur):
+    """Lay col through a mask that draw(ImageDraw, S) draws at full
+    strength, blurred by blur room px and scaled to at most alpha."""
+    mask = Image.new("L", room.lay.size, 0)
+    draw(ImageDraw.Draw(mask), C.S)
+    if blur:
+        mask = mask.filter(ImageFilter.GaussianBlur(blur * C.S))
+    mask = mask.point(lambda v: v * alpha // 255)
+    room.lay.paste(Image.new("RGBA", room.lay.size, C.B.rgb(col)), (0, 0), mask)
+
+
+def smoked_wall(room, x0, x1, top, bottom, cx, spread, alpha):
+    """Smoke from an open hearth that gathered under the ceiling: darkest
+    at the top and over the hearth (cx), thinning down the wall and away
+    from it, gone spread room px off."""
+    def draw(d, S):
+        y = top
+        while y < bottom:
+            fy = (1 - (y - top) / (bottom - top)) ** 1.6
+            x = x0
+            while x < x1:
+                fx = max(0.0, 1 - abs(x + 0.5 - cx) / spread)
+                d.rectangle((x * S, y * S, (x + 1) * S - 1, (y + 0.5) * S - 1), fill=int(255 * fy * fx))
+                x += 1
+            y += 0.5
+    wash(room, draw, C.SOOT[1], alpha, 2.5)
+
+
+def charcoal_path(room, pts, rnd):
+    """The way he walks in from the Bloomery, door to hearth: the boards
+    trodden dark with charcoal dust, black grains along it."""
+    def draw(d, S):
+        d.line([(px * S, py * S) for px, py in pts], fill=255, width=int(7 * S), joint="curve")
+    wash(room, draw, C.SOOT[1], 150, 2.2)
+    for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+        steps = int(math.hypot(bx - ax, by - ay) * 0.6)
+        for i in range(steps):
+            t = i / max(1, steps)
+            gx, gy = ax + (bx - ax) * t + rnd.uniform(-2.4, 2.4), ay + (by - ay) * t + rnd.uniform(-2.4, 2.4)
+            g = rnd.uniform(0.2, 0.4)
+            room.ellipse(gx - g, gy - g * 0.7, gx + g, gy + g * 0.7, ramp(C.SOOT, rnd.uniform(0.0, 0.25)))
+
+
+def ash_spill(room, x0, x1, y0, y1, rnd):
+    """Ash and cinders raked out over the hearth stone and onto the boards
+    in front of it: pale grey drifts, black cinders in them."""
+    def draw(d, S):
+        for _ in range(7):
+            cx, cy = rnd.uniform(x0 + 2, x1 - 2), rnd.uniform(y0 + 1, y1 - 1)
+            rx, ry = rnd.uniform(2.0, 4.2), rnd.uniform(0.8, 1.6)
+            d.ellipse(((cx - rx) * S, (cy - ry) * S, (cx + rx) * S, (cy + ry) * S), fill=255)
+    wash(room, draw, C.STONE[6], 120, 0.8)
+    for _ in range(26):
+        cx, cy = rnd.uniform(x0, x1), rnd.uniform(y0, y1)
+        g = rnd.uniform(0.3, 0.7)
+        room.ellipse(cx - g, cy - g * 0.7, cx + g, cy + g * 0.7, ramp(C.SOOT, rnd.uniform(0.0, 0.3)))
+    for _ in range(14):
+        cx, cy = rnd.uniform(x0, x1), rnd.uniform(y0, y1)
+        room.rect(cx, cy, cx + 0.5, cy + 0.4, ramp(C.STONE, rnd.uniform(0.85, 1.0)))
+
+
+def work_boots(room, x, y, rnd):
+    """His work boots, stood where he pulled them off, their feet at y from
+    x: one upright, toe to the left, the other fallen over beside it; black
+    with charcoal to the ankle, the leather above dull and cracked."""
+    room.ellipse(x - 1.0, y - 1.4, x + 12.0, y + 1.0, ramp(C.SOOT, 0.3))
+    # The upright boot: the shaft, then the foot forward to the left.
+    room.rect(x + 1.6, y - 9.0, x + 5.4, y - 2.0, ramp(LEATHER, 0.36))
+    room.rect(x + 1.6, y - 9.0, x + 2.6, y - 2.0, ramp(LEATHER, 0.6))
+    room.rect(x + 1.4, y - 9.6, x + 5.6, y - 8.6, ramp(LEATHER, 0.2))
+    room.d.rounded_rectangle(((x - 0.4) * C.S, (y - 3.0) * C.S, (x + 5.6) * C.S, y * C.S), radius=int(1.2 * C.S),
+                             fill=ramp(LEATHER, 0.3))
+    room.rect(x - 0.2, y - 0.6, x + 5.6, y, ramp(C.SOOT, 0.15))
+    # The fallen boot, lying with its sole toward the viewer.
+    room.d.rounded_rectangle(((x + 5.8) * C.S, (y - 3.4) * C.S, (x + 12.4) * C.S, (y - 0.2) * C.S), radius=int(1.4 * C.S),
+                             fill=ramp(LEATHER, 0.28))
+    room.rect(x + 6.4, y - 3.0, x + 12.0, y - 2.3, ramp(LEATHER, 0.5))
+    room.ellipse(x + 10.4, y - 3.2, x + 12.6, y - 0.4, ramp(C.SOOT, 0.12))
+    # Charcoal caked on the feet and the lower shafts.
+    for _ in range(24):
+        cx, cy = x + rnd.uniform(-0.2, 12.2), y - rnd.uniform(0.2, 4.4)
+        g = rnd.uniform(0.25, 0.6)
+        room.ellipse(cx - g, cy - g * 0.7, cx + g, cy + g * 0.7, ramp(C.SOOT, rnd.uniform(0.05, 0.35)))
+    room.line([(x + 2.4, y - 6.0), (x + 4.6, y - 5.4)], ramp(LEATHER, 0.15), 0.3)
+
+
+def grimy(room, x0, y0, x1, y1, alpha, rnd, spots=6):
+    """Dirt on cloth or leather inside (x0, y0, x1, y1): a dull grey wash
+    over what is already painted there, and a few darker smudges. Only
+    painted pixels are dirtied, so it never draws past the thing."""
+    before = room.lay.split()[3]
+    def draw(d, S):
+        d.rectangle((x0 * S, y0 * S, x1 * S - 1, y1 * S - 1), fill=255)
+        for _ in range(spots):
+            cx, cy = rnd.uniform(x0, x1), rnd.uniform(y0, y1)
+            r = rnd.uniform(0.8, 2.0)
+            d.ellipse(((cx - r) * S, (cy - r * 0.7) * S, (cx + r) * S, (cy + r * 0.7) * S), fill=255)
+    mask = Image.new("L", room.lay.size, 0)
+    draw(ImageDraw.Draw(mask), C.S)
+    mask = ImageChops.multiply(mask.filter(ImageFilter.GaussianBlur(0.6 * C.S)), before.point(lambda v: 255 if v > 0 else 0))
+    room.lay.paste(Image.new("RGBA", room.lay.size, C.B.rgb(C.MORTAR[0])), (0, 0), mask.point(lambda v: v * alpha // 255))
