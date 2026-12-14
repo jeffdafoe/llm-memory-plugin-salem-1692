@@ -5181,7 +5181,7 @@ var perceptionScenarios = []perceptionScenario{
 			"she bought from John Ellis to eat on the spot. That stew never entered her pack. The old line read 'it will " +
 			"take you 16 more minute(s) to finish eating it all', and she and Nathaniel Cole called consume on the bowl " +
 			"about 20 times in ten minutes, each refused. The golden pins the new line: the meal goes on as she sits, " +
-			"there is nothing more to do for it, and none of it is in her pack to consume. Engine half: a consume of the " +
+			"there is nothing more to do for it, and there is no stew in her pack to consume for it. Engine half: a consume of the " +
 			"food being eaten is a TerminalNoOpError (sim TestConsume_MealUnderwayIsTerminalNoOp).",
 		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return mealUnderwayAtTavern(false) },
 	},

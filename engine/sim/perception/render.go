@@ -1615,9 +1615,10 @@ func renderActiveDwellCredit(c DwellCreditView) string {
 		// LLM-1315: a meal bought to eat on the spot never enters the pack, but
 		// the model called consume on it every turn of the meal. Say so plainly
 		// when the pack holds none of it. When it does hold some, a consume is a
-		// real choice (another helping), so the line stays silent on it.
+		// real choice (another helping), so the line stays silent on it. The
+		// sentence names the dish: the pack may hold other food (code_review).
 		if c.Source == sim.DwellSourceItem && c.Kind != "" && c.HeldQty == 0 {
-			subject += ". None of it is in your pack, so there is nothing to consume"
+			subject += fmt.Sprintf(". There is no %s in your pack, so there is nothing to consume for this %s", sanitizeInline(string(c.Kind)), dwellServingNoun(c.Attribute))
 		}
 	} else if c.Source == sim.DwellSourceObject {
 		// ZBBS-WORK-411: object dwells (shade tree, well, berry bush) are free,
@@ -1630,6 +1631,18 @@ func renderActiveDwellCredit(c DwellCreditView) string {
 		subject = fmt.Sprintf("%s, %s", subject, sim.ObjectDwellStayClause(c.Attribute))
 	}
 	return subject
+}
+
+// dwellServingNoun names what an item dwell is — "meal" for food, "drink" for a
+// drink, "serving" for anything else — for the LLM-1315 nothing-to-consume line.
+func dwellServingNoun(attribute sim.NeedKey) string {
+	switch attribute {
+	case "hunger":
+		return "meal"
+	case "thirst":
+		return "drink"
+	}
+	return "serving"
 }
 
 // dwellActivityVerb picks the verb for a dwell-in-progress line based
