@@ -533,6 +533,25 @@ def entry_anims(key, text=None):
     return records
 
 
+def _grimy_selftest():
+    """homes_kit.grimy dirties what is painted and nothing else: over an
+    opaque, a half-transparent and a transparent patch, every alpha stays as
+    it was, and the painted patches' colour changes."""
+    room = C.Room(12, 4)
+    room.rect(0, 0, 4, 4, C.ramp(C.LINEN, 0.8))
+    room.d.rectangle((4 * C.S, 0, 8 * C.S - 1, 4 * C.S - 1), fill=(200, 192, 160, 128))
+    before = room.lay.copy()
+    K.grimy(room, 0, 0, 12, 4, 200, random.Random(1))
+    faults = []
+    if room.lay.split()[3].tobytes() != before.split()[3].tobytes():
+        faults.append("an alpha changed")
+    for x in (2, 6):
+        px = (x * C.S, 2 * C.S)
+        if room.lay.getpixel(px)[:3] == before.getpixel(px)[:3]:
+            faults.append("the painted pixel at room x %d is not dirtied" % x)
+    return faults
+
+
 def check(out_dir):
     """Each sheet is exactly what this script paints now and of its size;
     each room's entry in interior_rooms.gd names these sheets at this
@@ -545,6 +564,9 @@ def check(out_dir):
     # every sheet unchanged, so the sheets alone cannot show it.
     for f in C.selftest():
         print("common selftest: " + f)
+        ok = False
+    for f in _grimy_selftest():
+        print("grimy selftest: " + f)
         ok = False
     sheets = {}
     for name, build in SHEETS.items():

@@ -339,9 +339,9 @@ func TestHouseTypePlans(t *testing.T) {
 		if got.Door.Square != (Square{X: 2, Y: 5}) {
 			t.Errorf("Ironmaster's Cottage: door at %v, want [2, 5]", got.Door.Square)
 		}
-		// The stool is at the table's east end; the only way to it is round
-		// the table's north end, past the hearth, since the keeper's square
-		// by the hearth is not walked through (code_review).
+		// The stool is at the table's east end. The way the pathfinder finds
+		// to it from the door must not pass the keeper's square by the
+		// hearth, which is not walked through (code_review).
 		if i := slices.IndexFunc(got.Stations, func(st Station) bool { return st.ID == "stool" }); i < 0 {
 			t.Error("Ironmaster's Cottage: no stool")
 		} else if p := got.Path(got.Door.Square, got.Stations[i].Square); p == nil || slices.Contains(p, got.Keeper.Square) {

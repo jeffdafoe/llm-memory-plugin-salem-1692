@@ -1097,7 +1097,8 @@ def work_boots(room, x, y, rnd):
 def grimy(room, x0, y0, x1, y1, alpha, rnd, spots=6):
     """Dirt on cloth or leather inside (x0, y0, x1, y1): a dull grey wash
     over what is already painted there, and a few darker smudges. Only
-    painted pixels are dirtied, so it never draws past the thing."""
+    painted pixels are dirtied, so it never draws past the thing, and each
+    pixel keeps its alpha (a half-seen edge stays as faint)."""
     before = room.lay.split()[3]
     def draw(d, S):
         d.rectangle((x0 * S, y0 * S, x1 * S - 1, y1 * S - 1), fill=255)
@@ -1109,3 +1110,6 @@ def grimy(room, x0, y0, x1, y1, alpha, rnd, spots=6):
     draw(ImageDraw.Draw(mask), C.S)
     mask = ImageChops.multiply(mask.filter(ImageFilter.GaussianBlur(0.6 * C.S)), before.point(lambda v: 255 if v > 0 else 0))
     room.lay.paste(Image.new("RGBA", room.lay.size, C.B.rgb(C.MORTAR[0])), (0, 0), mask.point(lambda v: v * alpha // 255))
+    # paste blends the alpha channel too, toward the opaque dirt: put the
+    # layer's own alpha back.
+    room.lay.putalpha(before)
