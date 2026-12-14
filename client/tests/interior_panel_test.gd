@@ -6588,8 +6588,11 @@ func _test_wear_plaque() -> void:
     _panel._wear_shown = {}
     var building := Node2D.new()
     _world.placed_objects[_sid] = building
+    # Showing, its full line (which line fits is wear_fit's, checked below;
+    # this headless window has no layout to fit it to), and the seal.
     var words := func() -> Array:
-        return [_panel.is_wear_showing(), _panel.wear_label.text if _panel.is_wear_showing() else "", _panel.wear_seal.visible if _panel.is_wear_showing() else false]
+        var up: bool = _panel.is_wear_showing()
+        return [up, str(_panel._wear_lines[0]) if up else "", _panel.wear_seal.visible if up else false]
     # The tween to just past the start of the fade-in, or by `seconds`.
     var step := func(seconds: float) -> void:
         if _panel._wear_tween != null and _panel._wear_tween.is_valid():
@@ -6603,20 +6606,23 @@ func _test_wear_plaque() -> void:
     _check("a name with its article stands alone", _panel.wear_subject("The Anchor"), "The Anchor")
     _check("no name: this place", _panel.wear_subject(""), "This place")
     _check("room to spare: centred", _panel.wear_plaque_x(100.0, 500.0, 200.0), 200.0)
+    _check("the title band leaves the plaque room above and below", _panel.title_label.get_parent().custom_minimum_size.y >= _panel.WEAR_PLAQUE_HEIGHT + 6.0, true)
     _check("wider than the band: its right end at the band's end (a stall's ×)", _panel.wear_plaque_x(100.0, 300.0, 260.0) + 260.0, 300.0)
     var line := func(condition: String, sid: String) -> String:
         return _panel.wear_line(condition, str(InteriorRooms.ROOMS[sid]["title"]))
-    # Words 20 px a font size wide, the paper's ends and the rest 100.
-    var wide := func(size: int) -> float: return 20.0 * size
-    _check("room beside the title: there, full size", _panel.wear_fit(400.0, 500.0, 100.0, wide),
-        {"beside": true, "font_size": _panel.WEAR_FONT_SIZE, "cut_to": 0.0})
-    _check("a little short beside it: a size smaller, still beside it", _panel.wear_fit(345.0, 500.0, 100.0, wide),
-        {"beside": true, "font_size": 12, "cut_to": 0.0})
-    _check("no room beside it: across the band", _panel.wear_fit(200.0, 380.0, 100.0, wide),
-        {"beside": false, "font_size": 13, "cut_to": 0.0})
-    _check("too narrow at the smallest size: cut to the band", _panel.wear_fit(100.0, 250.0, 100.0, wide),
-        {"beside": false, "font_size": _panel.WEAR_FONT_MIN, "cut_to": 150.0})
-
+    # The full line 20 px a font size wide, the short one 10; the plaque's
+    # ends and the rest 100.
+    var widths := [func(size: int) -> float: return 20.0 * size, func(size: int) -> float: return 10.0 * size]
+    _check("room for the full line: full size", _panel.wear_fit(400.0, 100.0, widths),
+        {"line": 0, "font_size": _panel.WEAR_FONT_SIZE, "cut_to": 0.0})
+    _check("a little short: the full line a size smaller", _panel.wear_fit(345.0, 100.0, widths),
+        {"line": 0, "font_size": 12, "cut_to": 0.0})
+    _check("no room for the full line at any size: the short line", _panel.wear_fit(250.0, 100.0, widths),
+        {"line": 1, "font_size": _panel.WEAR_FONT_SIZE, "cut_to": 0.0})
+    _check("no room for the short line either: it is cut to fit", _panel.wear_fit(180.0, 100.0, widths),
+        {"line": 1, "font_size": _panel.WEAR_FONT_MIN, "cut_to": 80.0})
+    _check("the short lines name no place", [_panel.wear_short_line("worn"), _panel.wear_short_line("badly_worn"), _panel.wear_short_line("")],
+        ["Worn from hard use.", "Badly in need of repair.", ""])
     _panel.open(_sid)
     _check("sound: no plaque", _panel.is_wear_showing(), false)
     _panel.close()
@@ -6627,7 +6633,7 @@ func _test_wear_plaque() -> void:
     var art: StyleBox = _panel.wear_plaque.get_theme_stylebox("panel")
     _check("the plaque wears its art, at 2 window units an art px, its height not stretched",
         [art is StyleBoxTexture, (art as StyleBoxTexture).texture.get_size() if art is StyleBoxTexture else Vector2.ZERO, _panel.wear_plaque.custom_minimum_size.y],
-        [true, Vector2(96, 36), _panel.WEAR_PLAQUE_HEIGHT])
+        [true, Vector2(98, 32), _panel.WEAR_PLAQUE_HEIGHT])
     _check("before it shows: invisible, no clicks, not yet counted",
         [_panel.wear_plaque.modulate.a, _panel.wear_plaque.mouse_filter, _panel._wear_shown.has(_sid)],
         [0.0, Control.MOUSE_FILTER_IGNORE, false])

@@ -356,17 +356,20 @@ const TAG_TEXT_DIM := Color(0.63, 0.56, 0.44, 1.0)
 ## loads (or if it never does) the plaque is drawn in plain colours.
 const WEAR_PLAQUE_ART := "res://assets/ui/wear-plaque.png"
 const WEAR_PLAQUE_PX := 2
-## Its brass-studded ends in art px (ui.py PLAQUE_SLICE), kept whole while
-## the middle stretches to fit the words. Its height is never stretched.
-const WEAR_PLAQUE_END := 6
-## Its height in window units: the art's 18 rows at WEAR_PLAQUE_PX.
-const WEAR_PLAQUE_HEIGHT := 36.0
-## The words sit inside the bead, clear of the studs.
-const WEAR_PAD_X := 20
-const WEAR_PAD_TOP := 2
+## Its rounded ends in art px (ui.py PLAQUE_SLICE), kept whole while the
+## middle stretches to fit the words. Its height is never stretched.
+const WEAR_PLAQUE_END := 4
+## Its height in window units: the art's 16 rows (the plate and its shadow)
+## at WEAR_PLAQUE_PX.
+const WEAR_PLAQUE_HEIGHT := 32.0
+## The title band's least height, so the plaque has room above and below.
+const WEAR_BAND_HEIGHT := 40.0
+## The words sit inside the bead; the bottom pad is the shadow's row.
+const WEAR_PAD_X := 14
+const WEAR_PAD_TOP := 0
 const WEAR_PAD_BOTTOM := 2
 ## Between the seal, the words and the ×.
-const WEAR_ROW_GAP := 6
+const WEAR_ROW_GAP := 10
 ## The gap the plaque keeps from the title's words and from a stall's ×.
 const WEAR_GAP := 10.0
 ## The room shows first; then the plaque fades in, stays long enough to read
@@ -392,17 +395,24 @@ const WEAR_LINES := {
     "worn": "%s is worn from hard use.",
     "badly_worn": "%s is battered and badly in need of repair.",
 }
+## The same, short, for a narrow window: the title just beside it names the
+## place.
+const WEAR_SHORT_LINES := {
+    "worn": "Worn from hard use.",
+    "badly_worn": "Badly in need of repair.",
+}
 ## The wax seal pressed on the plaque when the place is badly worn: one char
-## per art px — d rim, b wax, l lit wax, h shine, i the pressed mark.
+## per art px — r its rim catching the light, d its rim in shade, b wax,
+## l lit wax, h shine, i the pressed mark. Light enough to read on walnut.
 const WEAR_SEAL := [
-    "...dddd...",
-    ".ddbbbbdd.",
-    ".dbhlllbd.",
-    "dbhlbiblbd",
-    "dblbiiblbd",
-    "dblbiiblbd",
-    "dbllbiblbd",
-    ".dbllllbd.",
+    "...rrrr...",
+    ".rrbbbbdd.",
+    ".rbhlllbd.",
+    "rbhlbiblbd",
+    "rblbiiblbd",
+    "rblbiiblbd",
+    "rbllbiblbd",
+    ".rbllllbd.",
     ".ddbbbbdd.",
     "...dddd...",
 ]
@@ -412,8 +422,8 @@ const WEAR_SEAL_PX := WEAR_PLAQUE_PX
 ## z_index (a bench's seats run 0..n).
 const WEAR_Z := 64
 const WEAR_SEAL_COLOURS := {
-    "d": Color("4e1a12"), "b": Color("6e2a1e"), "l": Color("86382a"),
-    "h": Color("a65444"), "i": Color("5a2016"),
+    "r": Color("b0644c"), "d": Color("5a2016"), "b": Color("8a3828"),
+    "l": Color("a24a36"), "h": Color("cf8a6c"), "i": Color("6a261a"),
 }
 
 var world: Node2D = null
@@ -615,6 +625,8 @@ var wear_seal: TextureRect = null
 var _wear_shut: Label = null
 var _wear_tween: Tween = null
 var _wear_font_size := WEAR_FONT_SIZE
+## The lines the plaque may show, the full one first, then the short one.
+var _wear_lines: Array = []
 ## The plaque up or waiting to fade in: {sid, condition}; {} when none.
 var _wear_now: Dictionary = {}
 ## The condition of wear each place's plaque was last shown for: structure id
@@ -674,6 +686,7 @@ func _build_ui() -> void:
     pad.add_child(vb)
 
     var head := HBoxContainer.new()
+    head.custom_minimum_size.y = WEAR_BAND_HEIGHT
     vb.add_child(head)
     title_label = _label(18, Color(0.95, 0.86, 0.66))
     title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -996,6 +1009,11 @@ static func wear_line(condition: String, place: String) -> String:
     return str(WEAR_LINES[condition]) % wear_subject(place)
 
 
+## The short line for a narrow window, without the place's name.
+static func wear_short_line(condition: String) -> String:
+    return str(WEAR_SHORT_LINES.get(condition, ""))
+
+
 ## The place as the plaque's subject: "The Tavern", but a name that already
 ## says whose it is ("Ezekiel's Smithy") or has its own article stands alone.
 static func wear_subject(place: String) -> String:
@@ -1132,7 +1150,8 @@ static func _seal_texture() -> Texture2D:
 func _show_wear(condition: String) -> void:
     _hide_wear()
     _apply_wear_art()
-    wear_label.text = wear_line(condition, _place_name())
+    _wear_lines = [wear_line(condition, _place_name()), wear_short_line(condition)]
+    wear_label.text = _wear_lines[0]
     _wear_font_size = WEAR_FONT_SIZE
     wear_label.add_theme_font_size_override("font_size", _wear_font_size)
     wear_label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
@@ -1175,33 +1194,35 @@ func is_wear_showing() -> bool:
     return wear_plaque != null and wear_plaque.visible
 
 
-## Laid on the title band, centred in the room the band has between the
-## title's words and the room's right side (or the stall's ×), on whole
-## screen pixels so the plaque's pixels stay crisp, and centred on the band's
-## height, clear of the room. In a narrow
-## window (on a large screen the room stops growing at MAX_PIXEL_SCALE while
-## the words grow with the window) it lies across the whole band, over the
-## title — its words name the place — at the largest size from WEAR_FONT_SIZE
-## down to WEAR_FONT_MIN that fits; past that its words are cut short with an
-## ellipsis. It never runs past the band's right end (a stall's ×). Worked out
+## Laid on the title band beside the title, never over it: centred in the
+## room between the title's words and the room's right side (or the stall's
+## ×), and on the band's height, on whole screen pixels so the plaque's
+## pixels stay crisp. In a narrow window (on a large screen the room stops
+## growing at MAX_PIXEL_SCALE while the words grow with the window) it takes
+## the largest font from WEAR_FONT_SIZE down to WEAR_FONT_MIN at which its
+## line fits, then the short line (no name: the title beside it names the
+## place), and past that the short line is cut with an ellipsis. Worked out
 ## afresh each frame from the window as it is now, so a choice made while the
-## window was still settling does not stick. Across the band it is set at
-## the band's left, so it covers the title whole.
+## window was still settling does not stick.
 func _place_wear_plaque() -> void:
     if wear_plaque == null or not wear_plaque.visible or sheet == null:
         return
     var head := title_label.get_parent() as Control
     var words := title_label.get_theme_font("font").get_string_size(title_label.text,
         HORIZONTAL_ALIGNMENT_LEFT, -1, title_label.get_theme_font_size("font_size")).x
-    # Square with the room's sides; a stall's × keeps its gap.
+    # Square with the room's side; a stall's × keeps its gap.
     var right := close_button.global_position.x - WEAR_GAP if close_button.visible else head.global_position.x + head.size.x
-    var beside := title_label.global_position.x + words + WEAR_GAP
+    var left := title_label.global_position.x + words + WEAR_GAP
     var chrome := _wear_chrome()
-    var fit := wear_fit(right - beside, right - head.global_position.x, chrome, _wear_text_width)
-    var left: float = beside if fit["beside"] else head.global_position.x
+    var widths: Array = []
+    for line in _wear_lines:
+        widths.append(_wear_text_width.bind(line))
+    var fit := wear_fit(right - left, chrome, widths)
+    var text: String = _wear_lines[fit["line"]] if not _wear_lines.is_empty() else ""
     var size: int = fit["font_size"]
     var cut: float = fit["cut_to"]
-    if size != _wear_font_size or cut != wear_label.custom_minimum_size.x:
+    if text != wear_label.text or size != _wear_font_size or cut != wear_label.custom_minimum_size.x:
+        wear_label.text = text
         _wear_font_size = size
         wear_label.add_theme_font_size_override("font_size", size)
         wear_label.clip_text = cut > 0.0
@@ -1209,30 +1230,25 @@ func _place_wear_plaque() -> void:
         wear_label.custom_minimum_size.x = cut
         wear_plaque.reset_size()
     # The width it will have, from its parts: its own size can lag a frame.
-    var width := chrome + (cut if cut > 0.0 else _wear_text_width(size))
-    # Centred on the band: a little taller than the title, it stands a few
-    # px over the band's edges, short of the room below.
-    # Across the band it starts at the band's left, over the whole title: a
-    # sliver of the title showing past its end reads as a mistake.
-    var x := wear_plaque_x(left, right, width) if fit["beside"] else minf(left, right - width)
-    var at := Vector2(x,
+    var width := chrome + (cut if cut > 0.0 else _wear_text_width(size, text))
+    var at := Vector2(wear_plaque_x(left, right, width),
         head.global_position.y + (head.size.y - WEAR_PLAQUE_HEIGHT) / 2.0)
     at = (at * _stretch).round() / _stretch
     if wear_plaque.global_position != at:
         wear_plaque.global_position = at
 
 
-## How the plaque fits: {beside: beside the title or across the band,
-## font_size, cut_to: the words' width when cut short, else 0}. `chrome` is
-## the plaque's width less its words (the plaque's studded ends, the seal, the ×);
-## `text_width(size)` the words' width at a font size.
-static func wear_fit(beside_room: float, band_room: float, chrome: float, text_width: Callable) -> Dictionary:
-    var rooms := [beside_room, band_room]
-    for i in rooms.size():
+## How the plaque fits in `room`: {line: which of the lines (0 the full one,
+## 1 the short one), font_size, cut_to: the words' width when the last line is
+## cut short, else 0}. `chrome` is the plaque's width less its words (its
+## ends, the seal, the ×); `widths[i].call(size)` the width of line i at a
+## font size. Each line is tried at every size before the next line.
+static func wear_fit(room: float, chrome: float, widths: Array) -> Dictionary:
+    for i in widths.size():
         for size in range(WEAR_FONT_SIZE, WEAR_FONT_MIN - 1, -1):
-            if chrome + float(text_width.call(size)) <= rooms[i]:
-                return {"beside": i == 0, "font_size": size, "cut_to": 0.0}
-    return {"beside": false, "font_size": WEAR_FONT_MIN, "cut_to": maxf(1.0, band_room - chrome)}
+            if chrome + float((widths[i] as Callable).call(size)) <= room:
+                return {"line": i, "font_size": size, "cut_to": 0.0}
+    return {"line": maxi(0, widths.size() - 1), "font_size": WEAR_FONT_MIN, "cut_to": maxf(1.0, room - chrome)}
 
 
 ## The plaque's width less its words: the plaque's studded ends, the seal when it
@@ -1250,8 +1266,9 @@ func _wear_chrome() -> float:
         HORIZONTAL_ALIGNMENT_LEFT, -1, _wear_shut.get_theme_font_size("font_size")).x
 
 
-func _wear_text_width(size: int) -> float:
-    return wear_label.get_theme_font("font").get_string_size(wear_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+## The width of `text` in the plaque's font at `size`.
+func _wear_text_width(size: int, text: String) -> float:
+    return wear_label.get_theme_font("font").get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 
 
 ## The plaque's left edge: centred between left and right, but its right end

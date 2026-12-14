@@ -10,7 +10,7 @@ Writes client/assets/ui/:
 
     speech-bubble.png   64x48, the 9-slice speech_bubble.gd draws
     door-note.png       16x21, the paper world.gd pins to a door
-    wear-plaque.png     48x18, the 9-slice interior_panel.gd lays on the room
+    wear-plaque.png     49x16, the 9-slice interior_panel.gd lays on the room
                         window's title band when the place is worn
 
 The bubble keeps the layout speech_bubble.gd's constants describe, so the
@@ -202,40 +202,44 @@ def paint_door_note():
 
 # --- wear plaque -------------------------------------------------------------
 #
-# A small walnut nameplate for the room window's frame, which is dark with
-# its title in gold-cream: a near-black outline with rounded corners, a brass
-# bead inside it (lit along the top and left, shaded along the bottom and
-# right), a dark groove, and a walnut field with level grain, its top row
-# catching the light and its bottom row in shade, and a brass stud in each
-# corner. The words are drawn on it by the client, in the title's gold-cream.
+# A plain walnut nameplate set on the room window's frame, which is dark with
+# its title in gold-cream: a near-black outline with rounded corners, a fine,
+# quiet brass bead inside it (a shade lighter along the top and left, darker
+# along the bottom and right), a dark groove, and a walnut field with level
+# grain, its top row catching the light and its bottom row in shade. A soft
+# shadow falls a pixel to the lower right, so it sits on the frame rather
+# than floating over it. The words are drawn on it by the client, in the
+# title's gold-cream.
 #
 # interior_panel.gd 9-slices it across only: columns PLAQUE_SLICE to
 # W - PLAQUE_SLICE - 1 are the same top to bottom (the grain runs level), so
-# the middle stretches to fit the words and the corners and studs stay whole.
-# Its height is never stretched. Drawn at 2 screen pixels per art pixel.
+# the middle stretches to fit the words and the rounded ends stay whole. Its
+# height is never stretched. Drawn at 2 screen pixels per art pixel.
 
-PLAQUE = (48, 18)
-PLAQUE_SLICE = 6
+PLAQUE = (49, 16)              # the plate 48 x 15, and its shadow a pixel out
+PLAQUE_SLICE = 4
 PLAQUE_RADIUS = 2
 PLAQUE_OUTLINE = rgb("140d08")
-BRASS = rgb("b08a4a")
-BRASS_LIT = rgb("e2c07a")
-BRASS_SHADE = rgb("6e5428")
+BRASS = rgb("8a6d3e")
+BRASS_LIT = rgb("a3854f")
+BRASS_SHADE = rgb("5e4827")
 GROOVE = rgb("21150c")
 WALNUT = rgb("3d2717")
-WALNUT_DARK = rgb("33200f")
-WALNUT_LIGHT = rgb("47301d")
-WALNUT_TOP = rgb("543a24")
-WALNUT_FOOT = rgb("2c1b0e")
+WALNUT_DARK = rgb("362212")
+WALNUT_LIGHT = rgb("442d1b")
+WALNUT_TOP = rgb("4e3521")
+WALNUT_FOOT = rgb("2e1d10")
+SHADOW = (0, 0, 0, 110)
 # The field's grain, a colour a row from the top of the field down.
-GRAIN = (WALNUT_TOP, WALNUT, WALNUT_LIGHT, WALNUT, WALNUT, WALNUT_DARK, WALNUT,
-         WALNUT_LIGHT, WALNUT, WALNUT_DARK, WALNUT, WALNUT_FOOT)
-STUDS = ((4, 4), (42, 4), (4, 12), (42, 12))   # each stud's top-left pixel
+GRAIN = (WALNUT_TOP, WALNUT, WALNUT_LIGHT, WALNUT, WALNUT_DARK, WALNUT,
+         WALNUT_LIGHT, WALNUT, WALNUT_FOOT)
 
 
-def in_plaque(x, y, inset):
-    """The plaque's rounded rectangle, `inset` pixels in from its edge."""
-    W, H = PLAQUE
+def in_plaque(x, y, inset, shift=0):
+    """The plate's rounded rectangle, `inset` pixels in from its edge, moved
+    `shift` pixels right and down (the shadow)."""
+    W, H = PLAQUE[0] - 1, PLAQUE[1] - 1
+    x, y = x - shift, y - shift
     l, t, r, b = inset, inset, W - 1 - inset, H - 1 - inset
     if not (l <= x <= r and t <= y <= b):
         return False
@@ -252,14 +256,17 @@ def paint_plaque():
     for y in range(H):
         for x in range(W):
             if not in_plaque(x, y, 0):
+                if in_plaque(x, y, 0, shift=1):
+                    px[x, y] = SHADOW
                 continue
             if not in_plaque(x, y, 1):
                 c = PLAQUE_OUTLINE
             elif not in_plaque(x, y, 2):
-                # The bead: lit where it faces up or left, shaded down or right.
-                if y == 1 or (x == 1 and y < H - 2):
+                # The bead: a shade lighter where it faces up or left, darker
+                # down or right.
+                if y == 1 or (x == 1 and y < H - 3):
                     c = BRASS_LIT
-                elif y == H - 2 or x == W - 2:
+                elif y == H - 3 or x == W - 3:
                     c = BRASS_SHADE
                 else:
                     c = BRASS
@@ -268,11 +275,6 @@ def paint_plaque():
             else:
                 c = GRAIN[y - 3]
             px[x, y] = c + (255,)
-    for sx, sy in STUDS:
-        px[sx, sy] = BRASS_LIT + (255,)
-        px[sx + 1, sy] = BRASS + (255,)
-        px[sx, sy + 1] = BRASS + (255,)
-        px[sx + 1, sy + 1] = BRASS_SHADE + (255,)
     return im
 
 
@@ -285,10 +287,6 @@ def check_plaque(im):
     for x in range(PLAQUE_SLICE, W - PLAQUE_SLICE):
         if col(x) != col(PLAQUE_SLICE):
             print(f"plaque: column {x} differs from column {PLAQUE_SLICE} (the middle must stretch cleanly)")
-            ok = False
-    for sx, sy in STUDS:
-        if PLAQUE_SLICE <= sx <= W - PLAQUE_SLICE - 2:
-            print(f"plaque: the stud at {sx} is in the stretched middle")
             ok = False
     return ok
 
