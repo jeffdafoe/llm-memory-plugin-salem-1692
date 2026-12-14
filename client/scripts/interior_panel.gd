@@ -348,72 +348,66 @@ const TAG_BORDER := Color(0.45, 0.35, 0.22, 0.8)
 const TAG_TEXT := Color(0.85, 0.75, 0.55, 1.0)
 const TAG_TEXT_DIM := Color(0.63, 0.56, 0.44, 1.0)
 
-## The wear scroll (LLM-858): walking into a worn place, a parchment scroll
-## laid across the window's title band says so, once for each place and level
-## of wear. It sits beside the title, over the frame, not over the room.
-## The art is "Parchment-Scroll-Opaque" from the Pixel Parchment UI Kit,
-## served like the note window's parchment (purchased art, not in this repo);
-## until it lands the scroll is drawn in plain parchment colours.
-const WEAR_SCROLL_PATH := "/tilesets/parchment-ui/parchment-scroll.png"
-## The scroll's rolled ends in art px, kept whole while the middle stretches
-## to fit the words. Its height is not stretched: the curls run top to bottom.
-const WEAR_SCROLL_END := 42
-const WEAR_SCROLL_HEIGHT := 54.0
-## The words sit between the curls, on the flat of the paper.
-const WEAR_PAD_X := 46
-const WEAR_PAD_TOP := 10
-const WEAR_PAD_BOTTOM := 6
+## The wear plaque (LLM-858): walking into a worn place, a small walnut
+## nameplate laid on the window's title band says so, once for each place and
+## level of wear. It sits beside the title, on the frame, not over the room.
+## The art is our own (tools/landscape-art/ui.py paints it): a 9-slice drawn
+## at WEAR_PLAQUE_PX window units per art px, like the speech bubble; until it
+## loads (or if it never does) the plaque is drawn in plain colours.
+const WEAR_PLAQUE_ART := "res://assets/ui/wear-plaque.png"
+const WEAR_PLAQUE_PX := 2
+## Its brass-studded ends in art px (ui.py PLAQUE_SLICE), kept whole while
+## the middle stretches to fit the words. Its height is never stretched.
+const WEAR_PLAQUE_END := 6
+## Its height in window units: the art's 18 rows at WEAR_PLAQUE_PX.
+const WEAR_PLAQUE_HEIGHT := 36.0
+## The words sit inside the bead, clear of the studs.
+const WEAR_PAD_X := 20
+const WEAR_PAD_TOP := 2
+const WEAR_PAD_BOTTOM := 2
 ## Between the seal, the words and the ×.
-const WEAR_ROW_GAP := 8
-## The gap the scroll keeps from the title's words and from the window's side
-## (or its ×).
+const WEAR_ROW_GAP := 6
+## The gap the plaque keeps from the title's words and from a stall's ×.
 const WEAR_GAP := 10.0
-## How far the scroll's foot comes below the title band: its bottom rows are
-## the paper's torn edge, mostly clear.
-const WEAR_SCROLL_FOOT := 3.0
-## The room shows first; then the scroll fades in, stays long enough to read
+## The room shows first; then the plaque fades in, stays long enough to read
 ## and fades out. A click on it puts it away sooner.
 const WEAR_DELAY := 0.5
 const WEAR_FADE_IN := 0.4
 const WEAR_HOLD := 4.0
 const WEAR_FADE_OUT := 0.6
 const WEAR_FONT_SIZE := 13
-## In a narrow window the words step down to this size before the scroll
+## In a narrow window the words step down to this size before the plaque
 ## would run past the window.
 const WEAR_FONT_MIN := 10
-const WEAR_INK := Color(0.23, 0.165, 0.086)
-const WEAR_INK_SOFT := Color(0.42, 0.32, 0.21)
-const WEAR_PAPER := Color(0.86, 0.76, 0.60)
-const WEAR_PAPER_EDGE := Color(0.62, 0.50, 0.33)
-## What the scroll says for each of the engine's conditions of wear
-## (sim.BusinessCondition), %s the place's name — one line each: the scroll's
-## height is the art's, so the paper never grows over the room.
+## The words in the window title's gold-cream; the × dimmer.
+const WEAR_INK := Color(0.95, 0.86, 0.66)
+const WEAR_INK_SOFT := Color(0.72, 0.62, 0.45)
+## The plain stand-in: the plaque's walnut and brass.
+const WEAR_WOOD := Color("3d2717")
+const WEAR_BRASS := Color("b08a4a")
+## What the plaque says for each of the engine's conditions of wear
+## (sim.BusinessCondition), %s the place's name — one line each: the plaque's
+## height is the art's.
 const WEAR_LINES := {
     "worn": "%s is worn from hard use.",
     "badly_worn": "%s is battered and badly in need of repair.",
 }
-## The wax seal pressed on the scroll when the place is badly worn: one char
+## The wax seal pressed on the plaque when the place is badly worn: one char
 ## per art px — d rim, b wax, l lit wax, h shine, i the pressed mark.
 const WEAR_SEAL := [
-    ".....dddddd.....",
-    "...ddbbbbbbdd...",
-    "..dbbllllllbbd..",
-    ".dbllhhllllllbd.",
-    ".dblhhllbbbllbd.",
-    "dbllhlbbiibbllbd",
-    "dbllllbiiiibllbd",
-    "dblllbiibbiiblbd",
-    "dblllbiibbiiblbd",
-    "dbllllbiiiibllbd",
-    "dbllllbbiibbllbd",
-    ".dbllllbbbbllbd.",
-    ".dbbllllllllbbd.",
-    "..ddbbllllbbdd..",
-    "...ddbbbbbbdd...",
-    ".....dddddd.....",
+    "...dddd...",
+    ".ddbbbbdd.",
+    ".dbhlllbd.",
+    "dbhlbiblbd",
+    "dblbiiblbd",
+    "dblbiiblbd",
+    "dbllbiblbd",
+    ".dbllllbd.",
+    ".ddbbbbdd.",
+    "...dddd...",
 ]
-## Screen size of one seal art px, in window units.
-const WEAR_SEAL_PX := 2
+## Window units per seal art px: the plaque's own.
+const WEAR_SEAL_PX := WEAR_PLAQUE_PX
 ## Over the room's people and furniture, which sort among themselves by
 ## z_index (a bench's seats run 0..n).
 const WEAR_Z := 64
@@ -614,16 +608,16 @@ var tag_role: Label = null
 var tag_text: Label = null
 var _tag_on: Dictionary = {}
 var _tag_left := 0.0
-## The wear scroll (LLM-858), its words, its seal and its ×.
-var wear_scroll: PanelContainer = null
+## The wear plaque (LLM-858), its words, its seal and its ×.
+var wear_plaque: PanelContainer = null
 var wear_label: Label = null
 var wear_seal: TextureRect = null
 var _wear_shut: Label = null
 var _wear_tween: Tween = null
 var _wear_font_size := WEAR_FONT_SIZE
-## The scroll up or waiting to fade in: {sid, condition}; {} when none.
+## The plaque up or waiting to fade in: {sid, condition}; {} when none.
 var _wear_now: Dictionary = {}
-## The condition of wear each place's scroll was last shown for: structure id
+## The condition of wear each place's plaque was last shown for: structure id
 ## -> "worn" | "badly_worn". For this run of the client only; a reload shows
 ## each worn place once more.
 var _wear_shown: Dictionary = {}
@@ -817,7 +811,7 @@ func _build_ui() -> void:
     tag_box.add_child(tag_text)
     root.add_child(tag)
 
-    _build_wear_scroll()
+    _build_wear_plaque()
 
     _sleep_tint = ColorRect.new()
     _sleep_tint.name = "SleepTint"
@@ -939,7 +933,7 @@ func open(sid: String, in_room := "") -> void:
         _request_wares()
         _wares_left = WARES_SECONDS
     set_process(true)
-    # Another place's scroll does not follow the player into this one.
+    # Another place's plaque does not follow the player into this one.
     if came_in:
         _hide_wear()
     _note_wear()
@@ -981,7 +975,7 @@ func _condition_of(sid: String) -> String:
 ## a redraw puts up its fires afresh.
 func on_condition_changed(obj_id: String) -> void:
     # Any building, open or not: one mended while the player is elsewhere is
-    # forgotten, so its next wear shows the scroll again.
+    # forgotten, so its next wear shows the plaque again.
     if not WEAR_LINES.has(_condition_of(obj_id)):
         _wear_shown.erase(obj_id)
     if not visible or obj_id != structure_id:
@@ -994,7 +988,7 @@ func on_condition_changed(obj_id: String) -> void:
     _apply_textures()
 
 
-## What the wear scroll says for the place `place` in a condition of wear;
+## What the wear plaque says for the place `place` in a condition of wear;
 ## "" for a sound place (or a condition with no words).
 static func wear_line(condition: String, place: String) -> String:
     if not WEAR_LINES.has(condition):
@@ -1002,7 +996,7 @@ static func wear_line(condition: String, place: String) -> String:
     return str(WEAR_LINES[condition]) % wear_subject(place)
 
 
-## The place as the scroll's subject: "The Tavern", but a name that already
+## The place as the plaque's subject: "The Tavern", but a name that already
 ## says whose it is ("Ezekiel's Smithy") or has its own article stands alone.
 static func wear_subject(place: String) -> String:
     var name := place.strip_edges()
@@ -1019,9 +1013,9 @@ func _place_name() -> String:
     return str(_scene_of(structure_id, "").get("title", room.get("title", "")))
 
 
-## Show the wear scroll if this place is worn and its scroll has not yet been
+## Show the wear plaque if this place is worn and its plaque has not yet been
 ## shown for this level of wear. A place found sound again (mended) is
-## forgotten, so wearing again shows the scroll again.
+## forgotten, so wearing again shows the plaque again.
 func _note_wear() -> void:
     var condition := _condition_of(structure_id)
     if not WEAR_LINES.has(condition):
@@ -1035,23 +1029,23 @@ func _note_wear() -> void:
     _show_wear(condition)
 
 
-func _build_wear_scroll() -> void:
-    wear_scroll = PanelContainer.new()
-    wear_scroll.name = "WearScroll"
-    wear_scroll.visible = false
-    # A click anywhere on the scroll puts it away; it must not reach the room
+func _build_wear_plaque() -> void:
+    wear_plaque = PanelContainer.new()
+    wear_plaque.name = "WearPlaque"
+    wear_plaque.visible = false
+    # A click anywhere on the plaque puts it away; it must not reach the room
     # under it, which would walk the player there.
     # Clicks only once it starts to show (_wear_seen); before that it is an
     # invisible rectangle over the window.
-    wear_scroll.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    wear_scroll.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-    wear_scroll.z_index = WEAR_Z
-    wear_scroll.gui_input.connect(_on_wear_input)
+    wear_plaque.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    wear_plaque.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+    wear_plaque.z_index = WEAR_Z
+    wear_plaque.gui_input.connect(_on_wear_input)
     var row := HBoxContainer.new()
     row.alignment = BoxContainer.ALIGNMENT_CENTER
     row.add_theme_constant_override("separation", WEAR_ROW_GAP)
     row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    wear_scroll.add_child(row)
+    wear_plaque.add_child(row)
     wear_seal = TextureRect.new()
     wear_seal.name = "Seal"
     wear_seal.texture = _seal_texture()
@@ -1068,7 +1062,7 @@ func _build_wear_scroll() -> void:
     wear_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
     wear_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
     row.add_child(wear_label)
-    # The ×: says the scroll is only a word to the player, to be put away.
+    # The ×: says the plaque is only a word to the player, to be put away.
     _wear_shut = _label(WEAR_FONT_SIZE + 3, WEAR_INK_SOFT)
     _wear_shut.name = "Shut"
     _wear_shut.text = "×"
@@ -1076,26 +1070,26 @@ func _build_wear_scroll() -> void:
     _wear_shut.mouse_filter = Control.MOUSE_FILTER_IGNORE
     row.add_child(_wear_shut)
     _apply_wear_art()
-    root.add_child(wear_scroll)
+    root.add_child(wear_plaque)
 
 
-## The scroll's paper: the kit's scroll, 9-sliced across so its rolled ends
-## stay whole, or plain parchment colours until that picture is here.
+## The plaque's walnut and brass: the art 9-sliced across only, so its
+## studded ends stay whole, or plain colours if the art did not load.
 func _apply_wear_art() -> void:
-    if wear_scroll == null:
+    if wear_plaque == null:
         return
-    var paper := _texture(WEAR_SCROLL_PATH)
+    var art := _plaque_texture()
     var style: StyleBox
-    if paper != null:
+    if art != null:
         var st := StyleBoxTexture.new()
-        st.texture = paper
-        st.texture_margin_left = WEAR_SCROLL_END
-        st.texture_margin_right = WEAR_SCROLL_END
+        st.texture = art
+        st.texture_margin_left = WEAR_PLAQUE_END * WEAR_PLAQUE_PX
+        st.texture_margin_right = WEAR_PLAQUE_END * WEAR_PLAQUE_PX
         style = st
     else:
         var flat := StyleBoxFlat.new()
-        flat.bg_color = WEAR_PAPER
-        flat.border_color = WEAR_PAPER_EDGE
+        flat.bg_color = WEAR_WOOD
+        flat.border_color = WEAR_BRASS
         flat.set_border_width_all(2)
         flat.set_corner_radius_all(3)
         style = flat
@@ -1103,8 +1097,26 @@ func _apply_wear_art() -> void:
     style.content_margin_right = WEAR_PAD_X
     style.content_margin_top = WEAR_PAD_TOP
     style.content_margin_bottom = WEAR_PAD_BOTTOM
-    wear_scroll.add_theme_stylebox_override("panel", style)
-    wear_scroll.custom_minimum_size = Vector2(0, WEAR_SCROLL_HEIGHT)
+    wear_plaque.add_theme_stylebox_override("panel", style)
+    wear_plaque.custom_minimum_size = Vector2(0, WEAR_PLAQUE_HEIGHT)
+
+
+static var _plaque_art: Texture2D = null
+
+## The plaque's art enlarged to WEAR_PLAQUE_PX per art px with no smoothing,
+## once: a StyleBoxTexture draws its slices one texture px to one window
+## unit, so the enlarging is done on the picture. null if it is missing.
+static func _plaque_texture() -> Texture2D:
+    if _plaque_art != null:
+        return _plaque_art
+    var tex: Texture2D = load(WEAR_PLAQUE_ART) as Texture2D if ResourceLoader.exists(WEAR_PLAQUE_ART) else null
+    if tex == null:
+        push_warning("Wear plaque art is missing: %s" % WEAR_PLAQUE_ART)
+        return null
+    var img := tex.get_image()
+    img.resize(img.get_width() * WEAR_PLAQUE_PX, img.get_height() * WEAR_PLAQUE_PX, Image.INTERPOLATE_NEAREST)
+    _plaque_art = ImageTexture.create_from_image(img)
+    return _plaque_art
 
 
 ## The seal, drawn from WEAR_SEAL.
@@ -1128,25 +1140,25 @@ func _show_wear(condition: String) -> void:
     wear_label.custom_minimum_size.x = 0.0
     _wear_now = {"sid": structure_id, "condition": condition}
     wear_seal.visible = condition == "badly_worn"
-    wear_scroll.modulate.a = 0.0
-    wear_scroll.visible = true
-    wear_scroll.reset_size()
-    _place_wear_scroll()
+    wear_plaque.modulate.a = 0.0
+    wear_plaque.visible = true
+    wear_plaque.reset_size()
+    _place_wear_plaque()
     _wear_tween = create_tween()
     _wear_tween.tween_interval(WEAR_DELAY)
     _wear_tween.tween_callback(_wear_seen.bind(structure_id, condition))
-    _wear_tween.tween_property(wear_scroll, "modulate:a", 1.0, WEAR_FADE_IN)
+    _wear_tween.tween_property(wear_plaque, "modulate:a", 1.0, WEAR_FADE_IN)
     _wear_tween.tween_interval(WEAR_HOLD)
-    _wear_tween.tween_property(wear_scroll, "modulate:a", 0.0, WEAR_FADE_OUT)
+    _wear_tween.tween_property(wear_plaque, "modulate:a", 0.0, WEAR_FADE_OUT)
     _wear_tween.tween_callback(_hide_wear)
 
 
-## The scroll starts to fade in: from here it counts as shown for this place
+## The plaque starts to fade in: from here it counts as shown for this place
 ## and level of wear (leaving during the delay leaves it to show next time),
 ## and it takes clicks.
 func _wear_seen(sid: String, condition: String) -> void:
     _wear_shown[sid] = condition
-    wear_scroll.mouse_filter = Control.MOUSE_FILTER_STOP
+    wear_plaque.mouse_filter = Control.MOUSE_FILTER_STOP
 
 
 func _hide_wear() -> void:
@@ -1154,39 +1166,39 @@ func _hide_wear() -> void:
         _wear_tween.kill()
     _wear_tween = null
     _wear_now = {}
-    if wear_scroll != null:
-        wear_scroll.visible = false
-        wear_scroll.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    if wear_plaque != null:
+        wear_plaque.visible = false
+        wear_plaque.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
 func is_wear_showing() -> bool:
-    return wear_scroll != null and wear_scroll.visible
+    return wear_plaque != null and wear_plaque.visible
 
 
 ## Laid on the title band, centred in the room the band has between the
-## title's words and the frame's right edge (or the stall's ×), on whole
-## screen pixels so the paper's pixels stay crisp. Taller than the band, it
-## rides over the frame's top edge rather than over the room. In a narrow
+## title's words and the room's right side (or the stall's ×), on whole
+## screen pixels so the plaque's pixels stay crisp, and centred on the band's
+## height, clear of the room. In a narrow
 ## window (on a large screen the room stops growing at MAX_PIXEL_SCALE while
 ## the words grow with the window) it lies across the whole band, over the
 ## title — its words name the place — at the largest size from WEAR_FONT_SIZE
 ## down to WEAR_FONT_MIN that fits; past that its words are cut short with an
 ## ellipsis. It never runs past the band's right end (a stall's ×). Worked out
 ## afresh each frame from the window as it is now, so a choice made while the
-## window was still settling does not stick.
-func _place_wear_scroll() -> void:
-    if wear_scroll == null or not wear_scroll.visible or sheet == null:
+## window was still settling does not stick. Across the band it is set at
+## the band's left, so it covers the title whole.
+func _place_wear_plaque() -> void:
+    if wear_plaque == null or not wear_plaque.visible or sheet == null:
         return
     var head := title_label.get_parent() as Control
     var words := title_label.get_theme_font("font").get_string_size(title_label.text,
         HORIZONTAL_ALIGNMENT_LEFT, -1, title_label.get_theme_font_size("font_size")).x
-    # A stall's × keeps its gap; a room has none, and the band runs the
-    # frame's whole width.
-    var right := close_button.global_position.x - WEAR_GAP if close_button.visible else sheet.global_position.x + sheet.size.x
+    # Square with the room's sides; a stall's × keeps its gap.
+    var right := close_button.global_position.x - WEAR_GAP if close_button.visible else head.global_position.x + head.size.x
     var beside := title_label.global_position.x + words + WEAR_GAP
     var chrome := _wear_chrome()
-    var fit := wear_fit(right - beside, right - sheet.global_position.x, chrome, _wear_text_width)
-    var left: float = beside if fit["beside"] else sheet.global_position.x
+    var fit := wear_fit(right - beside, right - head.global_position.x, chrome, _wear_text_width)
+    var left: float = beside if fit["beside"] else head.global_position.x
     var size: int = fit["font_size"]
     var cut: float = fit["cut_to"]
     if size != _wear_font_size or cut != wear_label.custom_minimum_size.x:
@@ -1195,21 +1207,24 @@ func _place_wear_scroll() -> void:
         wear_label.clip_text = cut > 0.0
         wear_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS if cut > 0.0 else TextServer.OVERRUN_NO_TRIMMING
         wear_label.custom_minimum_size.x = cut
-        wear_scroll.reset_size()
+        wear_plaque.reset_size()
     # The width it will have, from its parts: its own size can lag a frame.
     var width := chrome + (cut if cut > 0.0 else _wear_text_width(size))
-    # Its foot on the band's foot, so the paper rises over the frame's top
-    # edge and stops short of the room.
-    var at := Vector2(wear_scroll_x(left, right, width),
-        head.global_position.y + head.size.y - wear_scroll.size.y + WEAR_SCROLL_FOOT)
+    # Centred on the band: a little taller than the title, it stands a few
+    # px over the band's edges, short of the room below.
+    # Across the band it starts at the band's left, over the whole title: a
+    # sliver of the title showing past its end reads as a mistake.
+    var x := wear_plaque_x(left, right, width) if fit["beside"] else minf(left, right - width)
+    var at := Vector2(x,
+        head.global_position.y + (head.size.y - WEAR_PLAQUE_HEIGHT) / 2.0)
     at = (at * _stretch).round() / _stretch
-    if wear_scroll.global_position != at:
-        wear_scroll.global_position = at
+    if wear_plaque.global_position != at:
+        wear_plaque.global_position = at
 
 
-## How the scroll fits: {beside: beside the title or across the band,
+## How the plaque fits: {beside: beside the title or across the band,
 ## font_size, cut_to: the words' width when cut short, else 0}. `chrome` is
-## the scroll's width less its words (the paper's ends, the seal, the ×);
+## the plaque's width less its words (the plaque's studded ends, the seal, the ×);
 ## `text_width(size)` the words' width at a font size.
 static func wear_fit(beside_room: float, band_room: float, chrome: float, text_width: Callable) -> Dictionary:
     var rooms := [beside_room, band_room]
@@ -1220,13 +1235,13 @@ static func wear_fit(beside_room: float, band_room: float, chrome: float, text_w
     return {"beside": false, "font_size": WEAR_FONT_MIN, "cut_to": maxf(1.0, band_room - chrome)}
 
 
-## The scroll's width less its words: the paper's ends, the seal when it
+## The plaque's width less its words: the plaque's studded ends, the seal when it
 ## shows, the × and the gaps between them. It does not change with the font,
-## so it is read from the scroll as last laid out (its width and its words'
+## so it is read from the plaque as last laid out (its width and its words'
 ## width from the same pass); before the first layout, summed from its parts.
 func _wear_chrome() -> float:
-    if wear_label.size.x > 0.0 and wear_scroll.size.x > wear_label.size.x:
-        return wear_scroll.size.x - wear_label.size.x
+    if wear_label.size.x > 0.0 and wear_plaque.size.x > wear_label.size.x:
+        return wear_plaque.size.x - wear_label.size.x
     var parts := 2 if not wear_seal.visible else 3
     var chrome := WEAR_PAD_X * 2.0 + WEAR_ROW_GAP * (parts - 1)
     if wear_seal.visible:
@@ -1239,9 +1254,9 @@ func _wear_text_width(size: int) -> float:
     return wear_label.get_theme_font("font").get_string_size(wear_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 
 
-## The scroll's left edge: centred between left and right, but its right end
+## The plaque's left edge: centred between left and right, but its right end
 ## never past right (a stall's ×), even when it is wider than the room.
-static func wear_scroll_x(left: float, right: float, width: float) -> float:
+static func wear_plaque_x(left: float, right: float, width: float) -> float:
     return minf(maxf(left + (right - left - width) / 2.0, left), right - width)
 
 
@@ -1363,8 +1378,8 @@ func _process(delta: float) -> void:
         refresh()
     _update_tag(delta)
     # Every frame while it shows: the window's containers settle a frame or
-    # two after it opens or changes size, and the scroll follows the room.
-    _place_wear_scroll()
+    # two after it opens or changes size, and the plaque follows the room.
+    _place_wear_plaque()
     _animate(delta)
     _tend_hearths(delta)
     _retry_sheet(delta)
@@ -5143,11 +5158,6 @@ func _retry_sheet(delta: float) -> void:
 ## any sale that was waiting for it (LLM-772).
 func _on_texture_arrived(path: String) -> void:
     if not visible:
-        return
-    if path == WEAR_SCROLL_PATH:
-        _apply_wear_art()
-        wear_scroll.reset_size()
-        _place_wear_scroll()
         return
     _apply_textures()
     _draw_goods()

@@ -1,5 +1,6 @@
-"""Paints salem's small UI art (LLM-970): the speech bubble and the note pinned
-to a door. Every pixel is drawn here, no pack art.
+"""Paints salem's small UI art (LLM-970): the speech bubble, the note pinned
+to a door and the room window's wear plaque (LLM-858). Every pixel is drawn
+here, no pack art.
 
     python tools/landscape-art/ui.py
     python tools/landscape-art/ui.py --out DIR   # elsewhere (prototypes)
@@ -9,6 +10,8 @@ Writes client/assets/ui/:
 
     speech-bubble.png   64x48, the 9-slice speech_bubble.gd draws
     door-note.png       16x21, the paper world.gd pins to a door
+    wear-plaque.png     48x18, the 9-slice interior_panel.gd lays on the room
+                        window's title band when the place is worn
 
 The bubble keeps the layout speech_bubble.gd's constants describe, so the
 code reads it unchanged: column 40 and the columns beside it are the same top
@@ -197,13 +200,107 @@ def paint_door_note():
     return im
 
 
+# --- wear plaque -------------------------------------------------------------
+#
+# A small walnut nameplate for the room window's frame, which is dark with
+# its title in gold-cream: a near-black outline with rounded corners, a brass
+# bead inside it (lit along the top and left, shaded along the bottom and
+# right), a dark groove, and a walnut field with level grain, its top row
+# catching the light and its bottom row in shade, and a brass stud in each
+# corner. The words are drawn on it by the client, in the title's gold-cream.
+#
+# interior_panel.gd 9-slices it across only: columns PLAQUE_SLICE to
+# W - PLAQUE_SLICE - 1 are the same top to bottom (the grain runs level), so
+# the middle stretches to fit the words and the corners and studs stay whole.
+# Its height is never stretched. Drawn at 2 screen pixels per art pixel.
+
+PLAQUE = (48, 18)
+PLAQUE_SLICE = 6
+PLAQUE_RADIUS = 2
+PLAQUE_OUTLINE = rgb("140d08")
+BRASS = rgb("b08a4a")
+BRASS_LIT = rgb("e2c07a")
+BRASS_SHADE = rgb("6e5428")
+GROOVE = rgb("21150c")
+WALNUT = rgb("3d2717")
+WALNUT_DARK = rgb("33200f")
+WALNUT_LIGHT = rgb("47301d")
+WALNUT_TOP = rgb("543a24")
+WALNUT_FOOT = rgb("2c1b0e")
+# The field's grain, a colour a row from the top of the field down.
+GRAIN = (WALNUT_TOP, WALNUT, WALNUT_LIGHT, WALNUT, WALNUT, WALNUT_DARK, WALNUT,
+         WALNUT_LIGHT, WALNUT, WALNUT_DARK, WALNUT, WALNUT_FOOT)
+STUDS = ((4, 4), (42, 4), (4, 12), (42, 12))   # each stud's top-left pixel
+
+
+def in_plaque(x, y, inset):
+    """The plaque's rounded rectangle, `inset` pixels in from its edge."""
+    W, H = PLAQUE
+    l, t, r, b = inset, inset, W - 1 - inset, H - 1 - inset
+    if not (l <= x <= r and t <= y <= b):
+        return False
+    rad = max(0, PLAQUE_RADIUS - inset)
+    cx = l + rad if x < l + rad else (r - rad if x > r - rad else x)
+    cy = t + rad if y < t + rad else (b - rad if y > b - rad else y)
+    return (x - cx) ** 2 + (y - cy) ** 2 <= rad * rad + 1
+
+
+def paint_plaque():
+    W, H = PLAQUE
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    px = im.load()
+    for y in range(H):
+        for x in range(W):
+            if not in_plaque(x, y, 0):
+                continue
+            if not in_plaque(x, y, 1):
+                c = PLAQUE_OUTLINE
+            elif not in_plaque(x, y, 2):
+                # The bead: lit where it faces up or left, shaded down or right.
+                if y == 1 or (x == 1 and y < H - 2):
+                    c = BRASS_LIT
+                elif y == H - 2 or x == W - 2:
+                    c = BRASS_SHADE
+                else:
+                    c = BRASS
+            elif not in_plaque(x, y, 3):
+                c = GROOVE
+            else:
+                c = GRAIN[y - 3]
+            px[x, y] = c + (255,)
+    for sx, sy in STUDS:
+        px[sx, sy] = BRASS_LIT + (255,)
+        px[sx + 1, sy] = BRASS + (255,)
+        px[sx, sy + 1] = BRASS + (255,)
+        px[sx + 1, sy + 1] = BRASS_SHADE + (255,)
+    return im
+
+
+def check_plaque(im):
+    """The across-only 9-slice contract interior_panel.gd relies on."""
+    W, H = im.size
+    px = im.load()
+    col = lambda x: [px[x, y] for y in range(H)]
+    ok = True
+    for x in range(PLAQUE_SLICE, W - PLAQUE_SLICE):
+        if col(x) != col(PLAQUE_SLICE):
+            print(f"plaque: column {x} differs from column {PLAQUE_SLICE} (the middle must stretch cleanly)")
+            ok = False
+    for sx, sy in STUDS:
+        if PLAQUE_SLICE <= sx <= W - PLAQUE_SLICE - 2:
+            print(f"plaque: the stud at {sx} is in the stretched middle")
+            ok = False
+    return ok
+
+
 # --- output -----------------------------------------------------------------
 
 def paint_all():
-    return {"speech-bubble.png": paint_bubble(), "door-note.png": paint_door_note()}
+    return {"speech-bubble.png": paint_bubble(), "door-note.png": paint_door_note(),
+            "wear-plaque.png": paint_plaque()}
 
 
-SIZES = {"speech-bubble.png": BUBBLE, "door-note.png": NOTE}
+SIZES = {"speech-bubble.png": BUBBLE, "door-note.png": NOTE, "wear-plaque.png": PLAQUE}
 
 
 def check_bubble(im):
@@ -248,6 +345,7 @@ def check_bubble(im):
 
 def check(images, out_dir):
     ok = check_bubble(images["speech-bubble.png"])
+    ok = check_plaque(images["wear-plaque.png"]) and ok
     for name, im in images.items():
         if im.size != SIZES[name]:
             print(f"{name}: size {im.size}, want {SIZES[name]}")

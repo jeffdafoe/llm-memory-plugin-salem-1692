@@ -1,19 +1,17 @@
 extends "res://tests/interior_panel_test.gd"
 
-## Rendered check of the wear scroll (LLM-858; not a CI suite: the headless
+## Rendered check of the wear plaque (LLM-858; not a CI suite: the headless
 ## renderer draws nothing). Runs windowed, by hand, at each size to check:
-##   godot_console --path client --resolution 1280x720 --script res://tests/wear_scroll_render_check.gd
-## SCROLL_ART is a local copy of the kit's scroll (purchased art, served from
-## /tilesets/parchment-ui/ live; not in this repo). Opens each room in SCENES
-## worn or badly worn with villagers at its stations, and saves a frame once
-## the scroll has faded in as OUT_DIR/wear-<scene>-<width>x<height>.png.
+##   godot_console --path client --resolution 1280x720 --script res://tests/wear_plaque_render_check.gd
+## Opens each room in SCENES worn or badly worn with villagers at its
+## stations, and saves a frame once
+## the plaque has faded in as OUT_DIR/wear-<scene>-<width>x<height>.png.
 
-const SCROLL_ART := "C:/dev/llm-memory-village-tiles/tilesets/parchment-ui/parchment-scroll.png"
 const ROWS := "C:/tmp/llm/llm1067/live_outfits.json"
 const OUT_DIR := "C:/tmp/llm/llm858/"
 const TAVERN_ID := "019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9"
 const INN_ID := "019d98af-ac9b-7833-8e03-5a7015bb5b0c"
-## The scroll is fully in by WEAR_DELAY + WEAR_FADE_IN (0.9 s).
+## The plaque is fully in by WEAR_DELAY + WEAR_FADE_IN (0.9 s).
 const SHOT_TICKS := 90
 # [room, condition, [station id, outfit row]].
 const SCENES := [
@@ -24,13 +22,11 @@ const SCENES := [
 
 var _scene := -1
 var _ticks := 0
-var _scroll: Texture2D = null
 
 
 func _run_once() -> void:
     create_timer(60.0).timeout.connect(quit.bind(2))     # never left running
     DirAccess.make_dir_recursive_absolute(OUT_DIR)
-    _scroll = ImageTexture.create_from_image(Image.load_from_file(SCROLL_ART))
     _world = load("res://scripts/world.gd").new()
     _load_room_plans()
     _panel = CanvasLayer.new()
@@ -40,8 +36,6 @@ func _run_once() -> void:
     _panel.pc_actor_id = "pc"
     var catalog: Node = _catalog()
     _panel.texture_hook = func(path: String) -> Texture2D:
-        if path == _panel.WEAR_SCROLL_PATH:
-            return _scroll
         var packed: String = catalog.packed_sheet_path(path) if path.begins_with("res://") else ""
         return load(packed) as Texture2D if packed != "" and ResourceLoader.exists(packed) else null
     process_frame.connect(_tick)
