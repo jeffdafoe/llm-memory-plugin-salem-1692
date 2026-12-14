@@ -349,7 +349,8 @@ const TAG_TEXT := Color(0.85, 0.75, 0.55, 1.0)
 const TAG_TEXT_DIM := Color(0.63, 0.56, 0.44, 1.0)
 
 ## The wear scroll (LLM-858): walking into a worn place, a parchment scroll
-## across the top of the room says so, once for each place and level of wear.
+## laid across the window's title band says so, once for each place and level
+## of wear. It sits beside the title, over the frame, not over the room.
 ## The art is "Parchment-Scroll-Opaque" from the Pixel Parchment UI Kit,
 ## served like the note window's parchment (purchased art, not in this repo);
 ## until it lands the scroll is drawn in plain parchment colours.
@@ -362,9 +363,12 @@ const WEAR_SCROLL_HEIGHT := 54.0
 const WEAR_PAD_X := 46
 const WEAR_PAD_TOP := 10
 const WEAR_PAD_BOTTOM := 6
-## How far below the top of the room picture the scroll sits, and how far
-## it keeps from the screen's sides.
-const WEAR_INSET := 6.0
+## The gap the scroll keeps from the title's words and from the window's side
+## (or its ×).
+const WEAR_GAP := 10.0
+## How far the scroll's foot comes below the title band: its bottom rows are
+## the paper's torn edge, mostly clear.
+const WEAR_SCROLL_FOOT := 3.0
 ## The room shows first; then the scroll fades in, stays long enough to read
 ## and fades out. A click on it puts it away sooner.
 const WEAR_DELAY := 0.5
@@ -372,6 +376,9 @@ const WEAR_FADE_IN := 0.4
 const WEAR_HOLD := 4.0
 const WEAR_FADE_OUT := 0.6
 const WEAR_FONT_SIZE := 13
+## In a narrow window the words step down to this size before the scroll
+## would run past the window.
+const WEAR_FONT_MIN := 10
 const WEAR_INK := Color(0.23, 0.165, 0.086)
 const WEAR_INK_SOFT := Color(0.42, 0.32, 0.21)
 const WEAR_PAPER := Color(0.86, 0.76, 0.60)
@@ -380,7 +387,7 @@ const WEAR_PAPER_EDGE := Color(0.62, 0.50, 0.33)
 ## (sim.BusinessCondition), %s the place's name — one line each: the scroll's
 ## height is the art's, so the paper never grows over the room.
 const WEAR_LINES := {
-    "worn": "%s is worn and run-down from hard use.",
+    "worn": "%s is worn from hard use.",
     "badly_worn": "%s is battered and badly in need of repair.",
 }
 ## The wax seal pressed on the scroll when the place is badly worn: one char
@@ -610,6 +617,7 @@ var wear_scroll: PanelContainer = null
 var wear_label: Label = null
 var wear_seal: TextureRect = null
 var _wear_tween: Tween = null
+var _wear_font_size := WEAR_FONT_SIZE
 ## The condition of wear each place's scroll was last shown for: structure id
 ## -> "worn" | "badly_worn". For this run of the client only; a reload shows
 ## each worn place once more.
@@ -1101,6 +1109,8 @@ func _show_wear(condition: String) -> void:
     _hide_wear()
     _apply_wear_art()
     wear_label.text = wear_line(condition, _place_name())
+    _wear_font_size = WEAR_FONT_SIZE
+    wear_label.add_theme_font_size_override("font_size", _wear_font_size)
     wear_seal.visible = condition == "badly_worn"
     wear_scroll.modulate.a = 0.0
     wear_scroll.visible = true
@@ -1126,17 +1136,33 @@ func is_wear_showing() -> bool:
     return wear_scroll != null and wear_scroll.visible
 
 
-## Centred across the top of the room picture, under the window's title, on
-## whole screen pixels so the paper's pixels stay crisp. A scroll wider than a narrow room
-## (on a large screen the room stops growing at MAX_PIXEL_SCALE while the
-## words grow with the window) hangs past the room's sides, but never off the
-## screen.
+## Laid on the title band, centred in the room the band has between the
+## title's words and the window's right side (or the stall's ×), on whole
+## screen pixels so the paper's pixels stay crisp. Taller than the band, it
+## rides over the frame's top edge rather than over the room. In a narrow
+## window (on a large screen the room stops growing at MAX_PIXEL_SCALE while
+## the words grow with the window) it lies across the whole band, over the
+## title — its words name the place — and if it is still too wide its words
+## step down a size a frame until it fits or reaches WEAR_FONT_MIN.
 func _place_wear_scroll() -> void:
-    if wear_scroll == null or not wear_scroll.visible or stage == null:
+    if wear_scroll == null or not wear_scroll.visible or sheet == null:
         return
-    var at := stage.global_position + Vector2((stage.size.x - wear_scroll.size.x) / 2.0, WEAR_INSET)
-    var screen := get_viewport().get_visible_rect().size
-    at.x = clampf(at.x, WEAR_INSET, maxf(WEAR_INSET, screen.x - wear_scroll.size.x - WEAR_INSET))
+    var head := title_label.get_parent() as Control
+    var words := title_label.get_theme_font("font").get_string_size(title_label.text,
+        HORIZONTAL_ALIGNMENT_LEFT, -1, title_label.get_theme_font_size("font_size")).x
+    var right := (close_button.global_position.x if close_button.visible else head.global_position.x + head.size.x) - WEAR_GAP
+    var left := title_label.global_position.x + words + WEAR_GAP
+    if wear_scroll.size.x > right - left:
+        left = head.global_position.x
+    if wear_scroll.size.x > right - left and _wear_font_size > WEAR_FONT_MIN:
+        _wear_font_size -= 1
+        wear_label.add_theme_font_size_override("font_size", _wear_font_size)
+        wear_scroll.reset_size()
+        return
+    # Its foot on the band's foot, so the paper rises over the frame's top
+    # edge and stops short of the room.
+    var at := Vector2(left + (right - left - wear_scroll.size.x) / 2.0,
+        head.global_position.y + head.size.y - wear_scroll.size.y + WEAR_SCROLL_FOOT)
     at = (at * _stretch).round() / _stretch
     if wear_scroll.global_position != at:
         wear_scroll.global_position = at

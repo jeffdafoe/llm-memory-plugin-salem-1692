@@ -6587,7 +6587,7 @@ func _test_wear_scroll() -> void:
     _world.placed_objects[_sid] = building
     var words := func() -> Array:
         return [_panel.is_wear_showing(), _panel.wear_label.text if _panel.is_wear_showing() else "", _panel.wear_seal.visible if _panel.is_wear_showing() else false]
-    _check("the words for the worn Tavern", _panel.wear_line("worn", "Tavern"), "The Tavern is worn and run-down from hard use.")
+    _check("the words for the worn Tavern", _panel.wear_line("worn", "Tavern"), "The Tavern is worn from hard use.")
     _check("the words for the badly worn Inn, one line", _panel.wear_line("badly_worn", "Inn"), "The Inn is battered and badly in need of repair.")
     _check("sound: no words", _panel.wear_line("", "Tavern"), "")
     _check("a condition with no words: none", _panel.wear_line("ruined", "Tavern"), "")
