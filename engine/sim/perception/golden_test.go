@@ -5175,6 +5175,23 @@ var perceptionScenarios = []perceptionScenario{
 			"company line and the door cue offering let_in. Property guard: TestLetInCueAndDoorstep.",
 		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return knockAtHomeScenario(false) },
 	},
+	{
+		name: "meal_underway_bought_on_the_spot",
+		summary: "LLM-1315 (live 2026-12-14): Elizabeth Ellis in the Tavern, 16 minutes from the end of a bowl of stew " +
+			"she bought from John Ellis to eat on the spot. That stew never entered her pack. The old line read 'it will " +
+			"take you 16 more minute(s) to finish eating it all', and she and Nathaniel Cole called consume on the bowl " +
+			"about 20 times in ten minutes, each refused. The golden pins the new line: the meal goes on as she sits, " +
+			"there is nothing more to do for it, and none of it is in her pack to consume. Engine half: a consume of the " +
+			"food being eaten is a TerminalNoOpError (sim TestConsume_MealUnderwayIsTerminalNoOp).",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return mealUnderwayAtTavern(false) },
+	},
+	{
+		name: "meal_underway_more_in_pack",
+		summary: "LLM-1315 foil: the same meal, but she bought two bowls and one went into her pack. A consume is then " +
+			"a real choice (another helping), so the line keeps the meal-goes-on wording and drops the " +
+			"nothing-to-consume sentence.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return mealUnderwayAtTavern(true) },
+	},
 }
 
 // estateRateSnapshot builds the shared constable-and-keeper fixture (LLM-557 origin,
@@ -22618,4 +22635,95 @@ func noticesSleptAndSinceWoke() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) 
 		{ID: 31, OccurredAt: snap.PublishedAt.Add(-7 * time.Hour), Asleep: true, Data: ezekielBookingLapsedNotice()},
 	}
 	return snap, id, noticeWarrant(snap.PublishedAt.Add(-30 * time.Minute))
+}
+
+// mealUnderwayAtTavern is the LLM-1315 fixture (live 2026-12-14): Elizabeth Ellis
+// in the Tavern, eight dwell ticks (16 minutes) into a bowl of stew she bought
+// from John Ellis to eat on the spot. A purchase eaten on the spot never enters
+// the pack, so she holds no stew — only her own cheese. extraStewInPack puts one
+// bowl in her pack (she bought two), the foil where a consume is a real choice.
+func mealUnderwayAtTavern(extraStewInPack bool) (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	const (
+		elizabethID = sim.ActorID("elizabeth")
+		johnID      = sim.ActorID("john")
+		tavern      = sim.StructureID("tavern")
+		tavernPin   = sim.VillageObjectID("tavern")
+		home        = sim.StructureID("ellis_residence")
+		huddleID    = sim.HuddleID("tavern_huddle")
+	)
+	start, end := 900, 1380 // 15:00-23:00, the Tavern's hours
+	now := 970              // 16:10
+	published := time.Date(2026, 12, 14, 21, 10, 0, 0, time.UTC)
+	remaining := 8
+	inventory := map[sim.ItemKind]int{"cheese": 10}
+	if extraStewInPack {
+		inventory["stew"] = 1
+	}
+	elizabeth := &sim.ActorSnapshot{
+		Kind:                 sim.KindNPCShared,
+		DisplayName:          "Elizabeth Ellis",
+		State:                sim.StateIdle,
+		Pos:                  sim.TilePos{X: 20, Y: 12},
+		HomeStructureID:      home,
+		InsideStructureID:    tavern,
+		CurrentPlaceObjectID: tavernPin,
+		CurrentHuddleID:      huddleID,
+		Coins:                219,
+		Needs:                map[sim.NeedKey]int{"hunger": 6},
+		Inventory:            inventory,
+		Acquaintances:        map[string]sim.Acquaintance{"John Ellis": {}},
+		DwellCredits: map[sim.DwellCreditKey]*sim.DwellCredit{
+			{ObjectID: tavernPin, Attribute: "hunger", Source: sim.DwellSourceItem}: {
+				ObjectID:           tavernPin,
+				Kind:               "stew",
+				Attribute:          "hunger",
+				Source:             sim.DwellSourceItem,
+				LastCreditedAt:     published.Add(-1 * time.Minute),
+				RemainingTicks:     &remaining,
+				DwellDelta:         -1,
+				DwellPeriodMinutes: 2,
+			},
+		},
+	}
+	john := &sim.ActorSnapshot{
+		Kind:              sim.KindNPCStateful,
+		DisplayName:       "John Ellis",
+		Role:              "tavernkeeper",
+		State:             sim.StateIdle,
+		Pos:               sim.TilePos{X: 21, Y: 12},
+		WorkStructureID:   tavern,
+		InsideStructureID: tavern,
+		ScheduleStartMin:  &start,
+		ScheduleEndMin:    &end,
+		CurrentHuddleID:   huddleID,
+		Coins:             40,
+		Needs:             map[sim.NeedKey]int{},
+		Inventory:         map[sim.ItemKind]int{"stew": 6},
+		Acquaintances:     map[string]sim.Acquaintance{"Elizabeth Ellis": {}},
+	}
+	snap := &sim.Snapshot{
+		PublishedAt:      published,
+		LocalMinuteOfDay: &now,
+		NeedThresholds:   sim.NeedThresholds{},
+		Assets:           emptyAssetSet,
+		Actors:           map[sim.ActorID]*sim.ActorSnapshot{elizabethID: elizabeth, johnID: john},
+		Structures: map[sim.StructureID]*sim.Structure{
+			tavern: plainStructure(tavern, "Tavern"),
+			home:   plainStructure(home, "Ellis Residence"),
+		},
+		Huddles: map[sim.HuddleID]*sim.Huddle{
+			huddleID: {ID: huddleID, Members: map[sim.ActorID]struct{}{elizabethID: {}, johnID: {}}},
+		},
+		ItemKinds: map[sim.ItemKind]*sim.ItemKindDef{
+			"stew": {
+				Name: "stew", DisplayLabel: "Stew", DisplayLabelSingular: "bowl of stew", DisplayLabelPlural: "bowls of stew",
+				Category: sim.ItemCategoryFood, Satisfies: []sim.ItemSatisfaction{{Attribute: "hunger", Immediate: 2}},
+			},
+			"cheese": {
+				Name: "cheese", DisplayLabel: "Cheese", DisplayLabelSingular: "wedge of cheese", DisplayLabelPlural: "wedges of cheese",
+				Category: sim.ItemCategoryFood, Satisfies: []sim.ItemSatisfaction{{Attribute: "hunger", Immediate: 2}},
+			},
+		},
+	}
+	return snap, elizabethID, nil
 }

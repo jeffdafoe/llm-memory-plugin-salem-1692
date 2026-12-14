@@ -1832,6 +1832,11 @@ type DwellCreditView struct {
 	PeriodMinutes  int
 	DwellDelta     int // negative — applied per period
 	LastCreditedAt time.Time
+	// HeldQty is how many of Kind the actor still carries in its pack. A meal
+	// bought to eat on the spot is eaten from the seller's pot, not the pack, so
+	// this is usually 0 — and the line then says there is none to consume
+	// (LLM-1315). Always 0 for source=object credits.
+	HeldQty int
 }
 
 // SurroundingsView is the actor's immediate context — the structure it is

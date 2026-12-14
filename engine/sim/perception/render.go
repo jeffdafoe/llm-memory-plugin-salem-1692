@@ -1612,6 +1612,13 @@ func renderActiveDwellCredit(c DwellCreditView) string {
 		// item dwell can also be self-consumed pack food, not a purchase.
 		minutes := (*c.RemainingTicks) * c.PeriodMinutes
 		subject = fmt.Sprintf("%s, %s", subject, sim.DwellStayClause(minutes, c.Attribute, ""))
+		// LLM-1315: a meal bought to eat on the spot never enters the pack, but
+		// the model called consume on it every turn of the meal. Say so plainly
+		// when the pack holds none of it. When it does hold some, a consume is a
+		// real choice (another helping), so the line stays silent on it.
+		if c.Source == sim.DwellSourceItem && c.Kind != "" && c.HeldQty == 0 {
+			subject += ". None of it is in your pack, so there is nothing to consume"
+		}
 	} else if c.Source == sim.DwellSourceObject {
 		// ZBBS-WORK-411: object dwells (shade tree, well, berry bush) are free,
 		// open-ended recovery sources with no countdown, so they skip the item

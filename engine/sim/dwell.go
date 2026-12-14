@@ -247,15 +247,16 @@ func consumeVerb(attribute NeedKey) string {
 	}
 }
 
-// dwellFinishPhrase is the "finish ___" object for the stay message: a buyer
-// finishes "eating it all" for a meal, "drinking it all" for a drink, or a bare
-// "it" for anything else.
-func dwellFinishPhrase(attribute NeedKey) string {
+// dwellOngoingNoun is the subject of the stay message: "your meal" for food,
+// "your drink" for a drink, or a bare "it" for anything else. The message makes
+// the meal the subject, not the eater, so it reads as something that goes on by
+// itself rather than a task the actor still has to do (LLM-1315).
+func dwellOngoingNoun(attribute NeedKey) string {
 	switch attribute {
 	case "hunger":
-		return "eating it all"
+		return "your meal"
 	case "thirst":
-		return "drinking it all"
+		return "your drink"
 	}
 	return "it"
 }
@@ -290,12 +291,53 @@ func needAdjective(attribute NeedKey) string {
 // from eating one's own pack food (item_commands.go consume), where no coins
 // changed hands this turn. Returned WITHOUT a trailing period so each caller can
 // punctuate it in context (mid-sentence after a comma, or as its own sentence).
+//
+// LLM-1315: the line used to read "it will take you N more minute(s) to finish
+// eating it all". The weak model took "finish eating it all" as a step it still
+// had to take and called consume on a bowl it no longer held, every turn of the
+// meal. The line now says the meal goes on while the actor sits and that there
+// is nothing more to do for it, and gives the minutes as how long it lasts.
 func DwellStayClause(minutes int, attribute NeedKey, wasteExtra string) string {
-	clause := fmt.Sprintf("it will take you %d more minute(s) to finish %s. If you leave now you will waste the rest%s", minutes, dwellFinishPhrase(attribute), wasteExtra)
+	clause := fmt.Sprintf("%s goes on as you sit — there is nothing more to do for it. It will last %d more minute(s). If you leave before then you will waste the rest%s", dwellOngoingNoun(attribute), minutes, wasteExtra)
 	if adj := needAdjective(attribute); adj != "" {
 		clause += ", and you will remain " + adj
 	}
 	return clause
+}
+
+// mealUnderwayFor returns the actor's live item dwell for kind — a meal or drink
+// of that item it is eating right now, where it sits — or nil. "Where it sits"
+// is the same co-location test the dwell tick uses (actorAtCreditObject): a
+// credit the actor has walked away from is not a meal underway, even before the
+// next dwell tick sweeps it. LLM-1315.
+func mealUnderwayFor(w *World, actor *Actor, kind ItemKind) *DwellCredit {
+	for _, credit := range actor.DwellCredits {
+		if credit == nil || credit.Source != DwellSourceItem || credit.Kind != kind {
+			continue
+		}
+		if credit.RemainingTicks == nil || *credit.RemainingTicks <= 0 {
+			continue
+		}
+		if !actorAtCreditObject(w, actor, credit) {
+			continue
+		}
+		return credit
+	}
+	return nil
+}
+
+// mealUnderwayMessage is the model-facing answer to a consume of the item the
+// actor is already eating (LLM-1315). It ends the tick, so it says what is true
+// and what is left to do: nothing — the meal goes on while the actor sits.
+func mealUnderwayMessage(label string, attribute NeedKey) string {
+	gerund := "having"
+	switch attribute {
+	case "hunger":
+		gerund = "eating"
+	case "thirst":
+		gerund = "drinking"
+	}
+	return fmt.Sprintf("You are already %s that %s, and none of it is in your pack. %s goes on as you sit — there is nothing more to do for it.", gerund, label, upperFirst(dwellOngoingNoun(attribute)))
 }
 
 // dwellRecoveredEndpoint names the finished-recovering state a free dwell source

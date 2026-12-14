@@ -525,32 +525,32 @@ func TestDwellStayClause(t *testing.T) {
 			name:      "hunger without coins (dwell line / self-consumed food)",
 			minutes:   12,
 			attribute: "hunger",
-			want:      "it will take you 12 more minute(s) to finish eating it all. If you leave now you will waste the rest, and you will remain hungry",
+			want:      "your meal goes on as you sit — there is nothing more to do for it. It will last 12 more minute(s). If you leave before then you will waste the rest, and you will remain hungry",
 		},
 		{
 			name:       "hunger with coins (settle path)",
 			minutes:    12,
 			attribute:  "hunger",
 			wasteExtra: " and the coins you paid",
-			want:       "it will take you 12 more minute(s) to finish eating it all. If you leave now you will waste the rest and the coins you paid, and you will remain hungry",
+			want:       "your meal goes on as you sit — there is nothing more to do for it. It will last 12 more minute(s). If you leave before then you will waste the rest and the coins you paid, and you will remain hungry",
 		},
 		{
 			name:      "thirst uses drink wording",
 			minutes:   8,
 			attribute: "thirst",
-			want:      "it will take you 8 more minute(s) to finish drinking it all. If you leave now you will waste the rest, and you will remain thirsty",
+			want:      "your drink goes on as you sit — there is nothing more to do for it. It will last 8 more minute(s). If you leave before then you will waste the rest, and you will remain thirsty",
 		},
 		{
 			name:      "tiredness: generic finish phrase, tired adjective",
 			minutes:   5,
 			attribute: "tiredness",
-			want:      "it will take you 5 more minute(s) to finish it. If you leave now you will waste the rest, and you will remain tired",
+			want:      "it goes on as you sit — there is nothing more to do for it. It will last 5 more minute(s). If you leave before then you will waste the rest, and you will remain tired",
 		},
 		{
 			name:      "unknown need: generic finish, no remain clause",
 			minutes:   3,
 			attribute: "mana",
-			want:      "it will take you 3 more minute(s) to finish it. If you leave now you will waste the rest",
+			want:      "it goes on as you sit — there is nothing more to do for it. It will last 3 more minute(s). If you leave before then you will waste the rest",
 		},
 	}
 	for _, tc := range cases {
