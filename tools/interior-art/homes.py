@@ -272,14 +272,19 @@ def ironmaster_room(seed=1301):
     C.timber(room, 0, 4, w, 8, 0.42, rnd)
     for px in (0, 43):
         C.timber(room, px, 0, px + 4, wall - 2, 0.4, rnd)
-    C.casement(room, 27, 14, 39, 28)
-    C.light_pool(room, 27, wall + 1, 39, wall + 22, 75)
+    C.casement(room, 28, 14, 40, 28)
+    # Stronger than the other homes' pools: most of this one falls past the
+    # bed's foot, where it is the floor's only light.
+    C.light_pool(room, 28, wall + 1, 40, wall + 22, 115)
     C.wear(room, 74, 60, 10, 6)
     C.wall_foot(room, 0, w, wall)
     # The hearth's firebox is where the fire anim plays (ROOMS anims), 4 px
     # off the east wall, the fire irons stood forward on the floor as in the
     # red houses.
     C.hearth(room, 56, 92, 0, wall, firebox("home_ironmaster"), rnd, irons=(3, 7))
+    # Big rough fieldstones, not the kit's coursed ones (designer: those
+    # read as brick and crowd a small room).
+    K.fieldstone_breast(room, 56, 92, 0, wall, firebox("home_ironmaster"), rnd, irons=(3, 7))
     K.girdle(room, 60, 15)
     K.bloom(room, 61.5, 48.6, rnd)
     K.smith_tools(room, 49, 12)

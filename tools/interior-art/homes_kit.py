@@ -842,21 +842,26 @@ def leather_apron(room, px, y, rnd):
 
 def smith_tools(room, x, y):
     """A pair of long tongs and a hand hammer hung on two nails in the
-    wall, from x: the tongs' reins down to their bent jaws, the hammer by
-    its head, handle down."""
+    wall, from x: the tongs' reins down to their jaws, bowed out and turned
+    in at the tips; the hammer by its head, handle down. Each stroke is laid
+    on a dark one a little wider, so the worn iron stands off the boards."""
+    def iron(pts, tone, w):
+        room.line(pts, ramp(C.SOOT, 0.1), w + 0.7)
+        room.line(pts, ramp(C.IRON, tone), w)
     room.rect(x - 0.4, y - 0.4, x + 0.4, y + 0.4, ramp(C.IRON, 0.7))
-    # Worn bright where the hand holds them, so they read on the dark boards.
-    room.line([(x - 0.4, y), (x - 1.0, y + 18.0)], ramp(C.IRON, 0.75), 0.8)
-    room.line([(x + 0.4, y), (x + 1.2, y + 18.0)], ramp(C.IRON, 0.55), 0.8)
-    room.ellipse(x - 1.0, y + 5.8, x + 1.0, y + 7.6, ramp(C.IRON, 0.85))
-    room.line([(x - 1.0, y + 18.0), (x - 2.0, y + 21.2)], ramp(C.IRON, 0.65), 0.9)
-    room.line([(x + 1.2, y + 18.0), (x + 2.2, y + 21.2)], ramp(C.IRON, 0.5), 0.9)
-    hx = x + 4.6
+    iron([(x - 0.4, y + 0.6), (x - 1.0, y + 16.0), (x - 2.4, y + 19.4), (x - 1.4, y + 21.8)], 0.78, 0.8)
+    iron([(x + 0.4, y + 0.6), (x + 1.2, y + 16.0), (x + 2.6, y + 19.4), (x + 1.6, y + 21.8)], 0.58, 0.8)
+    room.ellipse(x - 1.2, y + 15.4, x + 1.4, y + 17.0, ramp(C.SOOT, 0.1))
+    room.ellipse(x - 0.7, y + 15.7, x + 0.9, y + 16.7, ramp(C.IRON, 0.85))
+    hx = x + 5.4
     room.rect(hx - 0.4, y - 0.4, hx + 0.4, y + 0.4, ramp(C.IRON, 0.7))
-    room.rect(hx - 2.2, y + 0.4, hx + 2.4, y + 2.6, ramp(C.IRON, 0.4))
-    room.rect(hx - 2.2, y + 0.4, hx + 2.4, y + 1.0, ramp(C.IRON, 0.72))
-    room.rect(hx - 0.55, y + 2.6, hx + 0.55, y + 12.0, ramp(C.OAK, 0.55))
-    room.rect(hx - 0.55, y + 2.6, hx - 0.1, y + 12.0, ramp(C.OAK, 0.8))
+    room.rect(hx - 0.95, y + 2.4, hx + 0.95, y + 13.0, ramp(C.SOOT, 0.1))
+    room.rect(hx - 0.6, y + 2.6, hx + 0.6, y + 12.6, ramp(C.OAK, 0.62))
+    room.rect(hx - 0.6, y + 2.6, hx - 0.1, y + 12.6, ramp(C.OAK, 0.85))
+    room.rect(hx - 3.0, y - 0.2, hx + 3.2, y + 3.2, ramp(C.SOOT, 0.1))
+    room.rect(hx - 2.6, y + 0.2, hx + 2.8, y + 2.8, ramp(C.IRON, 0.5))
+    room.rect(hx - 2.6, y + 0.2, hx + 2.8, y + 0.9, ramp(C.IRON, 0.82))
+    room.rect(hx + 2.0, y + 0.2, hx + 2.8, y + 2.8, ramp(C.IRON, 0.72))
 
 
 def girdle(room, cx, y):
@@ -874,14 +879,85 @@ def girdle(room, cx, y):
 
 def bloom(room, x, y, rnd):
     """An iron bloom from the Bloomery set on the hearth stone at (x, y), its
-    top-left: a lump the size of a loaf, spongy and black, its pits dark, its
-    crusts catching the light."""
-    room.ellipse(x - 0.4, y + 2.4, x + 7.4, y + 5.2, ramp(C.SOOT, 0.2))
-    for dx, dy, rx, ry, t in ((0.2, 1.0, 3.4, 2.2, 0.28), (3.0, 0.2, 3.6, 2.4, 0.34), (1.6, 2.0, 4.4, 2.0, 0.22)):
-        room.ellipse(x + dx, y + dy, x + dx + rx * 1.4, y + dy + ry * 1.3, ramp(C.IRON, t))
-    for _ in range(9):
-        px, py = x + rnd.uniform(0.8, 6.2), y + rnd.uniform(0.8, 3.8)
-        room.ellipse(px - 0.35, py - 0.3, px + 0.35, py + 0.3, ramp(C.SOOT, 0.15))
+    top-left, about 9 x 6 room px: a knobbly lump of spongy raw iron, grey
+    and rust-brown, its pits dark, its knobs catching the light."""
+    cx, cy = x + 4.5, y + 3.2
+    room.ellipse(x - 0.2, y + 3.6, x + 10.2, y + 6.8, ramp(C.SOOT, 0.25))
+    knobs = []
+    for i in range(9):
+        a = i / 9 * 2 * math.pi + rnd.uniform(-0.3, 0.3)
+        r = rnd.uniform(0.9, 1.8)
+        knobs.append((cx + math.cos(a) * rnd.uniform(2.4, 3.6), cy + math.sin(a) * rnd.uniform(1.2, 2.0) - 0.4, r))
+    for kx, ky, r in knobs:
+        room.ellipse(kx - r - 0.5, ky - r * 0.8 - 0.5, kx + r + 0.5, ky + r * 0.8 + 0.5, ramp(C.SOOT, 0.2))
+    room.ellipse(cx - 3.6, cy - 2.2, cx + 3.6, cy + 2.0, ramp(C.IRON, 0.36))
+    for kx, ky, r in knobs:
+        room.ellipse(kx - r, ky - r * 0.8, kx + r, ky + r * 0.8, ramp(C.IRON, rnd.uniform(0.3, 0.46)))
+    # Rust-brown where it has stood in the damp, iron-grey on the knobs.
     for _ in range(5):
-        px, py = x + rnd.uniform(0.8, 5.2), y + rnd.uniform(0.3, 1.8)
-        room.rect(px, py, px + rnd.uniform(0.6, 1.4), py + 0.35, ramp(C.IRON, 0.72))
+        px, py = cx + rnd.uniform(-3.2, 3.0), cy + rnd.uniform(-1.0, 1.8)
+        room.ellipse(px - 0.8, py - 0.5, px + 0.8, py + 0.5, ramp(C.REDWARE, rnd.uniform(0.12, 0.3)))
+    for _ in range(10):
+        px, py = cx + rnd.uniform(-3.2, 3.2), cy + rnd.uniform(-1.6, 1.8)
+        room.ellipse(px - 0.35, py - 0.3, px + 0.35, py + 0.3, ramp(C.SOOT, 0.12))
+    for kx, ky, r in knobs[3:8]:
+        room.rect(kx - r * 0.5, ky - r * 0.7, kx + r * 0.2, ky - r * 0.35, ramp(C.IRON, 0.78))
+
+
+def fieldstone_breast(room, x0, x1, top, wall_bottom, fire_box, rnd, irons=(0, 0)):
+    """The chimney breast laid up again over the kit hearth's coursed
+    stones (common.hearth) in big fieldstones: few, each its own rough
+    shape, in dark, sunk mortar; each lit on its upper left and shaded on
+    its lower right; soot up the breast. The kit hearth's mouth, lintel,
+    apron and fire irons are kept (irons as given to it); the irons'
+    tops, which the breast now covers, are drawn again."""
+    fx, fy, fw, fh = fire_box
+    saved_lay, saved_d = room.lay, room.d
+    room.lay = Image.new("RGBA", saved_lay.size, (0, 0, 0, 0))
+    room.d = ImageDraw.Draw(room.lay)
+    room.rect(x0, top, x1, wall_bottom, ramp(C.MORTAR, 0.1))
+    y = wall_bottom
+    while y > top + 0.4:
+        rh = rnd.uniform(4.8, 7.6)
+        x = x0 - rnd.uniform(0, 7)
+        while x < x1:
+            sw = rnd.uniform(6.5, 12.5)
+            sh = rh * rnd.uniform(0.82, 1.04)
+            oy = rnd.uniform(-1.0, 1.0)
+            a, b = x + 0.5, x + sw - 0.5
+            t0, t1 = y - sh + oy, y - 0.5 + oy * 0.3
+            mx, my = (a + b) / 2, (t0 + t1) / 2
+
+            def j():
+                return rnd.uniform(0.4, 1.6)
+            pts = [(a + j(), t0 + j() * 0.5), (a + (b - a) * rnd.uniform(0.3, 0.7), t0 - rnd.uniform(0, 0.6)),
+                   (b - j(), t0 + j() * 0.5), (b + rnd.uniform(-0.4, 0.2), my + rnd.uniform(-1, 1)),
+                   (b - j(), t1 - j() * 0.4), (a + (b - a) * rnd.uniform(0.3, 0.7), t1 + rnd.uniform(0, 0.4)),
+                   (a + j(), t1 - j() * 0.4), (a - rnd.uniform(-0.2, 0.4), my + rnd.uniform(-1, 1))]
+            tone = 0.48 + rnd.uniform(-0.16, 0.14)
+            room.poly(pts, ramp(C.STONE, tone - 0.26))
+            face = [(mx + (px - mx) * 0.9 - 0.35, my + (py - my) * 0.88 - 0.35) for px, py in pts]
+            room.poly(face, ramp(C.STONE, tone))
+            room.line([face[7], face[0], face[1], face[2]], ramp(C.STONE, tone + 0.2), 0.55)
+            room.speckle(a + 1.2, t0 + 1.2, b - 1.4, t1 - 1.2, (b - a) * sh / 4, C.STONE,
+                         (tone - 0.12, tone + 0.1), rnd, (0.25, 0.5))
+            x += sw
+        y -= rh
+    stones = room.lay
+    room.lay, room.d = saved_lay, saved_d
+    mask = Image.new("L", room.lay.size, 0)
+    md = ImageDraw.Draw(mask)
+    lintel_top = fy - 3.4
+    for bx0, by0, bx1, by1 in ((x0, top, x1, lintel_top), (x0, lintel_top, fx - 2.5, wall_bottom),
+                               (fx + fw + 2.5, lintel_top, x1, wall_bottom)):
+        md.rectangle((bx0 * C.S, by0 * C.S, bx1 * C.S - 1, by1 * C.S - 1), fill=255)
+    room.lay.paste(stones, (0, 0), mask)
+    room.d = ImageDraw.Draw(room.lay)
+    soot = Image.new("L", room.lay.size, 0)
+    ImageDraw.Draw(soot).ellipse(((fx - 2) * C.S, (top - 4) * C.S, (fx + fw + 2) * C.S, (fy + 2) * C.S), fill=120)
+    room.lay.paste(Image.new("RGBA", room.lay.size, C.B.rgb(C.SOOT[1])), (0, 0), soot.filter(ImageFilter.GaussianBlur(3 * C.S)))
+    # The fire irons as common.hearth draws them.
+    ix, iy = fx + fw + 5 + irons[0], wall_bottom + irons[1]
+    room.line([(ix - 1.0, iy - 10), (ix + 0.4, iy + 1.0)], ramp(C.IRON, 0.45), 0.4)
+    room.line([(ix + 0.6, iy - 9), (ix + 1.4, iy + 1.0)], ramp(C.IRON, 0.35), 0.4)
+    room.ellipse(ix - 2.0, iy - 10.8, ix + 0.2, iy - 9.4, ramp(C.IRON, 0.6))
