@@ -348,6 +348,75 @@ const TAG_BORDER := Color(0.45, 0.35, 0.22, 0.8)
 const TAG_TEXT := Color(0.85, 0.75, 0.55, 1.0)
 const TAG_TEXT_DIM := Color(0.63, 0.56, 0.44, 1.0)
 
+## The wear plaque (LLM-858): walking into a worn place, an old frontier
+## style sign of three planks on two battens, in the middle of the room, says
+## so, once for each place and level of wear. The art is our own (tools/landscape-art/ui.py
+## paints it): a 9-slice drawn at WEAR_PLAQUE_PX window units per art px; if
+## it is missing the plaque is drawn in plain colours.
+const WEAR_PLAQUE_ART := "res://assets/ui/wear-plaque.png"
+const WEAR_PLAQUE_PX := 3
+## Its cut ends and battens in art px (ui.py PLAQUE_SLICE; the right end
+## also holds the shadow's column), kept whole while the middle stretches to
+## fit the words. Its height is never stretched.
+const WEAR_PLAQUE_END := 12
+## Its height in window units: the art's 32 rows (the battens standing out
+## above and below three planks, and the shadow) at WEAR_PLAQUE_PX.
+const WEAR_PLAQUE_HEIGHT := 96.0
+## The words sit on the middle plank, clear of the battens; the bottom pad is
+## the shadow's row.
+const WEAR_PAD_X := 39
+const WEAR_PAD_TOP := 0
+const WEAR_PAD_BOTTOM := 3
+## The least gap the plaque keeps from the room picture's sides.
+const WEAR_GAP := 16.0
+## The room shows first; then the plaque fades in, stays long enough to read
+## and fades out. A click on it puts it away sooner.
+const WEAR_DELAY := 0.5
+const WEAR_FADE_IN := 0.4
+const WEAR_HOLD := 4.0
+const WEAR_FADE_OUT := 0.6
+## The lettering: IM Fell Great Primer SC, the large small-capital cut of the
+## Fell types (cut in England c. 1670-90; OFL), as a painted Roman sign.
+const WEAR_FONT_PATH := "res://assets/fonts/IMFellGreatPrimerSC-Regular.ttf"
+const WEAR_FONT_SIZE := 24
+## In a narrow room the sentence on one plank steps down to
+## WEAR_FONT_FULL_MIN, then the sentence lettered across all three planks
+## (one line a plank) does the same, then the short line from WEAR_FONT_SIZE
+## to WEAR_FONT_MIN, before anything is cut: large reads better than small.
+const WEAR_FONT_FULL_MIN := 20
+## One plank to the next, in window units (ui.py: 9 art rows a plank): the
+## lines of a sentence lettered across the planks sit this far apart.
+const WEAR_PLANK_PITCH := 27
+const WEAR_FONT_MIN := 16
+## The words painted on in a dulled off-white, unevenly and worn in places,
+## the unevenness on the sign's own pixel grid (painted_letters.gdshader).
+const WEAR_INK := Color("e0d2b2")
+## The display cut's strokes are fine; a little more body to carry on wood.
+const WEAR_EMBOLDEN := 0.6
+const WEAR_PAINT := preload("res://scripts/painted_letters.gdshader")
+## The plain stand-in: the sign's brown wood and its dark outline.
+const WEAR_WOOD := Color("8e5c35")
+const WEAR_WOOD_EDGE := Color("2a1810")
+## What the plaque says for each of the engine's conditions of wear
+## (sim.BusinessCondition), %s the place's name — one line each: the plaque's
+## height is the art's.
+const WEAR_LINES := {
+    "worn": "%s is worn from hard use.",
+    "badly_worn": "%s is battered and badly in need of repair.",
+}
+## The same, short, for a narrow window: the title just beside it names the
+## place.
+const WEAR_SHORT_LINES := {
+    "worn": "Worn from hard use.",
+    "badly_worn": "Badly in need of repair.",
+}
+## Over the room's people and furniture, which sort among themselves by
+## z_index (a bench's seats run 0..n).
+const WEAR_Z := 64
+## The dark laid over the room picture behind the sign while it shows, so it
+## reads as something to deal with; at the sign's full strength.
+const WEAR_VEIL := Color(0, 0, 0, 0.38)
+
 var world: Node2D = null
 var pc_actor_id := ""
 var structure_id := ""
@@ -540,6 +609,21 @@ var tag_role: Label = null
 var tag_text: Label = null
 var _tag_on: Dictionary = {}
 var _tag_left := 0.0
+## The wear plaque (LLM-858) and its words.
+var wear_plaque: PanelContainer = null
+var wear_label: Label = null
+## The dark over the room picture behind the sign.
+var wear_veil: ColorRect = null
+var _wear_tween: Tween = null
+var _wear_font_size := WEAR_FONT_SIZE
+## The lines the plaque may show, the full one first, then the short one.
+var _wear_lines: Array = []
+## The plaque up or waiting to fade in: {sid, condition}; {} when none.
+var _wear_now: Dictionary = {}
+## The condition of wear each place's plaque was last shown for: structure id
+## -> "worn" | "badly_worn". For this run of the client only; a reload shows
+## each worn place once more.
+var _wear_shown: Dictionary = {}
 ## The sleep twilight over the window (LLM-890). The world's fade
 ## (sleep_fade.gd) is on layer 0, under this window; this tint follows it with
 ## the same colour and timings, over the sheet only, so the dimmed village
@@ -730,6 +814,8 @@ func _build_ui() -> void:
     tag_box.add_child(tag_text)
     root.add_child(tag)
 
+    _build_wear_plaque()
+
     _sleep_tint = ColorRect.new()
     _sleep_tint.name = "SleepTint"
     _sleep_tint.color = SleepFade.FADE_COLOR
@@ -850,6 +936,10 @@ func open(sid: String, in_room := "") -> void:
         _request_wares()
         _wares_left = WARES_SECONDS
     set_process(true)
+    # Another place's plaque does not follow the player into this one.
+    if came_in:
+        _hide_wear()
+    _note_wear()
     if not was_open:
         opened.emit()
 
@@ -887,13 +977,339 @@ func _condition_of(sid: String) -> String:
 ## redrawn when its art is the same (a reload in the same condition), since
 ## a redraw puts up its fires afresh.
 func on_condition_changed(obj_id: String) -> void:
+    # Any building, open or not: one mended while the player is elsewhere is
+    # forgotten, so its next wear shows the plaque again.
+    if not WEAR_LINES.has(_condition_of(obj_id)):
+        _wear_shown.erase(obj_id)
     if not visible or obj_id != structure_id:
         return
+    _note_wear()
     var r := _scene_of(structure_id, room_name)
     if r.is_empty() or _same_art(r, room):
         return
     room = r
     _apply_textures()
+
+
+## What the wear plaque says for the place `place` in a condition of wear;
+## "" for a sound place (or a condition with no words).
+static func wear_line(condition: String, place: String) -> String:
+    if not WEAR_LINES.has(condition):
+        return ""
+    return str(WEAR_LINES[condition]) % wear_subject(place)
+
+
+## The short line for a narrow window, without the place's name.
+static func wear_short_line(condition: String) -> String:
+    return str(WEAR_SHORT_LINES.get(condition, ""))
+
+
+## The place as the plaque's subject: "The Tavern", but a name that already
+## says whose it is ("Ezekiel's Smithy") or has its own article stands alone.
+static func wear_subject(place: String) -> String:
+    var name := place.strip_edges()
+    if name == "":
+        return "This place"
+    if name.contains("'s ") or name.begins_with("The "):
+        return name
+    return "The " + name
+
+
+## The building's own name, as its ground floor's window is titled — the
+## window's title upstairs is the room's ("Upstairs").
+func _place_name() -> String:
+    return str(_scene_of(structure_id, "").get("title", room.get("title", "")))
+
+
+## Show the wear plaque if this place is worn and its plaque has not yet been
+## shown for this level of wear. A place found sound again (mended) is
+## forgotten, so wearing again shows the plaque again.
+func _note_wear() -> void:
+    var condition := _condition_of(structure_id)
+    if not WEAR_LINES.has(condition):
+        _wear_shown.erase(structure_id)
+        _hide_wear()
+        return
+    # A sign up or waiting for another place or level is out of date: gone
+    # first, so a stale one cannot fade in and block the room.
+    if not _wear_now.is_empty() and _wear_now != {"sid": structure_id, "condition": condition}:
+        _hide_wear()
+    if str(_wear_shown.get(structure_id, "")) == condition:
+        return
+    if _wear_now == {"sid": structure_id, "condition": condition}:
+        return
+    _show_wear(condition)
+
+
+func _build_wear_plaque() -> void:
+    wear_veil = ColorRect.new()
+    wear_veil.name = "WearVeil"
+    wear_veil.color = WEAR_VEIL
+    wear_veil.visible = false
+    # Over the room, under the sign: while the sign shows, the room under the
+    # dark takes no clicks (STOP from _wear_seen); a click on the dark itself
+    # does nothing, only the sign puts it away.
+    wear_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    wear_veil.z_index = WEAR_Z - 1
+    root.add_child(wear_veil)
+    wear_plaque = PanelContainer.new()
+    wear_plaque.name = "WearPlaque"
+    wear_plaque.visible = false
+    # A click or tap anywhere on the sign puts it away; it must not reach the
+    # room under it. Clicks only once it starts to show (_wear_seen); before
+    # that it is an invisible rectangle over the window.
+    wear_plaque.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    wear_plaque.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+    wear_plaque.z_index = WEAR_Z
+    wear_plaque.gui_input.connect(_on_wear_input)
+    var row := HBoxContainer.new()
+    row.alignment = BoxContainer.ALIGNMENT_CENTER
+    row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    wear_plaque.add_child(row)
+    wear_label = _label(WEAR_FONT_SIZE, WEAR_INK)
+    wear_label.add_theme_font_override("font", _wear_font())
+    var paint := ShaderMaterial.new()
+    paint.shader = WEAR_PAINT
+    wear_label.material = paint
+    wear_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    wear_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    wear_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+    wear_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    row.add_child(wear_label)
+    _apply_wear_art()
+    root.add_child(wear_plaque)
+
+
+## The plaque's walnut and brass: the art 9-sliced across only, so its
+## studded ends stay whole, or plain colours if the art did not load.
+func _apply_wear_art() -> void:
+    if wear_plaque == null:
+        return
+    var art := _plaque_texture()
+    var style: StyleBox
+    if art != null:
+        var st := StyleBoxTexture.new()
+        st.texture = art
+        st.texture_margin_left = WEAR_PLAQUE_END * WEAR_PLAQUE_PX
+        st.texture_margin_right = (WEAR_PLAQUE_END + 1) * WEAR_PLAQUE_PX
+        style = st
+    else:
+        var flat := StyleBoxFlat.new()
+        flat.bg_color = WEAR_WOOD
+        flat.border_color = WEAR_WOOD_EDGE
+        flat.set_border_width_all(2)
+        flat.set_corner_radius_all(3)
+        style = flat
+    style.content_margin_left = WEAR_PAD_X
+    style.content_margin_right = WEAR_PAD_X
+    style.content_margin_top = WEAR_PAD_TOP
+    style.content_margin_bottom = WEAR_PAD_BOTTOM
+    wear_plaque.add_theme_stylebox_override("panel", style)
+    wear_plaque.custom_minimum_size = Vector2(0, WEAR_PLAQUE_HEIGHT)
+
+
+static var _plaque_art: Texture2D = null
+
+## The plaque's art enlarged to WEAR_PLAQUE_PX per art px with no smoothing,
+## once: a StyleBoxTexture draws its slices one texture px to one window
+## unit, so the enlarging is done on the picture. null if it is missing.
+static func _plaque_texture() -> Texture2D:
+    if _plaque_art != null:
+        return _plaque_art
+    var tex: Texture2D = load(WEAR_PLAQUE_ART) as Texture2D if ResourceLoader.exists(WEAR_PLAQUE_ART) else null
+    if tex == null:
+        push_warning("Wear plaque art is missing: %s" % WEAR_PLAQUE_ART)
+        return null
+    var img := tex.get_image()
+    img.resize(img.get_width() * WEAR_PLAQUE_PX, img.get_height() * WEAR_PLAQUE_PX, Image.INTERPOLATE_NEAREST)
+    _plaque_art = ImageTexture.create_from_image(img)
+    return _plaque_art
+
+
+func _show_wear(condition: String) -> void:
+    _hide_wear()
+    _apply_wear_art()
+    var sentence := wear_line(condition, _place_name())
+    var at_full := func(line: String) -> float: return _wear_text_width(WEAR_FONT_SIZE, line)
+    _wear_lines = [sentence, wear_split(sentence, at_full), wear_short_line(condition)]
+    wear_label.text = _wear_lines[0]
+    _wear_font_size = WEAR_FONT_SIZE
+    wear_label.add_theme_font_size_override("font_size", _wear_font_size)
+    wear_label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+    wear_label.clip_text = false
+    wear_label.custom_minimum_size.x = 0.0
+    wear_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    _wear_now = {"sid": structure_id, "condition": condition}
+    wear_plaque.modulate.a = 0.0
+    wear_plaque.visible = true
+    wear_veil.modulate.a = 0.0
+    wear_veil.visible = true
+    wear_plaque.reset_size()
+    _place_wear_plaque()
+    _wear_tween = create_tween()
+    _wear_tween.tween_interval(WEAR_DELAY)
+    _wear_tween.tween_callback(_wear_seen.bind(structure_id, condition))
+    _wear_tween.tween_property(wear_plaque, "modulate:a", 1.0, WEAR_FADE_IN)
+    _wear_tween.parallel().tween_property(wear_veil, "modulate:a", 1.0, WEAR_FADE_IN)
+    _wear_tween.tween_interval(WEAR_HOLD)
+    _wear_tween.tween_property(wear_plaque, "modulate:a", 0.0, WEAR_FADE_OUT)
+    _wear_tween.parallel().tween_property(wear_veil, "modulate:a", 0.0, WEAR_FADE_OUT)
+    _wear_tween.tween_callback(_hide_wear)
+
+
+## The plaque starts to fade in: from here it counts as shown for this place
+## and level of wear (leaving during the delay leaves it to show next time),
+## and it takes clicks.
+func _wear_seen(sid: String, condition: String) -> void:
+    _wear_shown[sid] = condition
+    wear_plaque.mouse_filter = Control.MOUSE_FILTER_STOP
+    wear_veil.mouse_filter = Control.MOUSE_FILTER_STOP
+
+
+func _hide_wear() -> void:
+    if _wear_tween != null and _wear_tween.is_valid():
+        _wear_tween.kill()
+    _wear_tween = null
+    _wear_now = {}
+    if wear_plaque != null:
+        wear_plaque.visible = false
+        wear_plaque.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        wear_veil.visible = false
+        wear_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func is_wear_showing() -> bool:
+    return wear_plaque != null and wear_plaque.visible
+
+
+## In the middle of the room picture, on whole screen pixels so the plaque's
+## pixels stay crisp, at least WEAR_GAP from its sides. In a narrow room (on
+## a large screen the room stops growing at MAX_PIXEL_SCALE while the words
+## grow with the window) it takes the largest font from WEAR_FONT_SIZE down
+## to WEAR_FONT_MIN at which its line fits, then the short line (no name: the
+## title above names the place), and past that the short line is cut with an
+## ellipsis. Worked out afresh each frame from the window as it is now, so a
+## choice made while the window was still settling does not stick.
+func _place_wear_plaque() -> void:
+    if wear_plaque == null or not wear_plaque.visible or stage == null:
+        return
+    wear_veil.global_position = stage.global_position
+    wear_veil.size = stage.size
+    var left := stage.global_position.x + WEAR_GAP
+    var right := stage.global_position.x + stage.size.x - WEAR_GAP
+    var chrome := _wear_chrome()
+    var widths: Array = []
+    for line in _wear_lines:
+        widths.append(_wear_text_width.bind(line))
+    var fit := wear_fit(right - left, chrome, widths)
+    var text: String = _wear_lines[fit["line"]] if not _wear_lines.is_empty() else ""
+    var size: int = fit["font_size"]
+    var words: float = fit["words"]
+    var cut := _wear_text_width(size, text) > words
+    if text != wear_label.text or size != _wear_font_size or words != wear_label.custom_minimum_size.x:
+        wear_label.text = text
+        _wear_font_size = size
+        wear_label.add_theme_font_size_override("font_size", size)
+        # Lines a plank apart, each on its own board.
+        wear_label.add_theme_constant_override("line_spacing", WEAR_PLANK_PITCH - int(wear_label.get_theme_font("font").get_height(size)))
+        wear_label.clip_text = cut
+        wear_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS if cut else TextServer.OVERRUN_NO_TRIMMING
+        wear_label.custom_minimum_size.x = words
+        wear_plaque.reset_size()
+    # The width it will have, from its parts: its own size can lag a frame.
+    var width := chrome + words
+    var at := Vector2(wear_plaque_x(left, right, width),
+        stage.global_position.y + (stage.size.y - WEAR_PLAQUE_HEIGHT) / 2.0)
+    at = (at * _stretch).round() / _stretch
+    if wear_plaque.global_position != at:
+        wear_plaque.global_position = at
+    # The paint's pixel grid is the wood's: blocks of WEAR_PLAQUE_PX window
+    # units counted from the sign's top-left, in the label's own coordinates
+    # plus where the label sits on the sign.
+    var paint := wear_label.material as ShaderMaterial
+    if paint != null:
+        paint.set_shader_parameter("block", float(WEAR_PLAQUE_PX))
+        paint.set_shader_parameter("origin", wear_label.global_position - wear_plaque.global_position)
+
+
+## How the plaque fits in `room`: {line: which of the wordings (the sentence
+## on one plank, the sentence across three, the short line), font_size,
+## words: the width the words get}. `chrome` is the plaque's width less its
+## words (its ends and padding); `widths[i].call(size)` the width of wording
+## i at a font size. Each wording but the last is tried from WEAR_FONT_SIZE
+## down to WEAR_FONT_FULL_MIN, the last down to WEAR_FONT_MIN; if none fits,
+## the last at WEAR_FONT_MIN in what room there is, its words cut short.
+static func wear_fit(room: float, chrome: float, widths: Array) -> Dictionary:
+    for i in widths.size():
+        var least := WEAR_FONT_FULL_MIN if i < widths.size() - 1 else WEAR_FONT_MIN
+        for size in range(WEAR_FONT_SIZE, least - 1, -1):
+            var words := float((widths[i] as Callable).call(size))
+            if chrome + words <= room:
+                return {"line": i, "font_size": size, "words": words}
+    return {"line": maxi(0, widths.size() - 1), "font_size": WEAR_FONT_MIN, "words": maxf(1.0, room - chrome)}
+
+
+## The plaque's width less its words: the sign's ends and their padding, the
+## style's horizontal content margins (its only child is the words). Fixed,
+## so the fit never depends on a layout pass.
+func _wear_chrome() -> float:
+    return WEAR_PAD_X * 2.0
+
+
+## The sign's lettering face, a little emboldened; the default font if the
+## file is missing.
+static func _wear_font() -> Font:
+    if not ResourceLoader.exists(WEAR_FONT_PATH):
+        return ThemeDB.fallback_font
+    var face := FontVariation.new()
+    face.base_font = load(WEAR_FONT_PATH)
+    face.variation_embolden = WEAR_EMBOLDEN
+    return face
+
+
+## The width of `text` in the plaque's font at `size`: its widest line.
+func _wear_text_width(size: int, text: String) -> float:
+    var font := wear_label.get_theme_font("font")
+    var widest := 0.0
+    for line in text.split("\n"):
+        widest = maxf(widest, font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x)
+    return widest
+
+
+## `sentence` lettered across the three planks: split at spaces into three
+## lines, one a plank, as even as the words allow (the widest line as narrow
+## as it can be; `width.call(text)` measures a line). Fewer than three words
+## stay on fewer lines.
+static func wear_split(sentence: String, width: Callable) -> String:
+    var words := sentence.split(" ", false)
+    if words.size() < 3:
+        return "\n".join(words)
+    var best := ""
+    var best_widest := INF
+    for a in range(1, words.size() - 1):
+        for b in range(a + 1, words.size()):
+            var lines := [" ".join(words.slice(0, a)), " ".join(words.slice(a, b)), " ".join(words.slice(b))]
+            var widest := 0.0
+            for line in lines:
+                widest = maxf(widest, float(width.call(line)))
+            if widest < best_widest:
+                best_widest = widest
+                best = "\n".join(lines)
+    return best
+
+
+## The plaque's left edge: centred between left and right, but its right end
+## never past right, even when it is wider than the room.
+static func wear_plaque_x(left: float, right: float, width: float) -> float:
+    return minf(maxf(left + (right - left - width) / 2.0, left), right - width)
+
+
+func _on_wear_input(event: InputEvent) -> void:
+    var pressed: bool = (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) \
+        or (event is InputEventScreenTouch and event.pressed)
+    if pressed:
+        _hide_wear()
+        get_viewport().set_input_as_handled()
 
 
 ## Whether two scenes of the window draw the same sheets, of those a change
@@ -927,6 +1343,7 @@ func close() -> void:
     _shutting = false
     _after_walk = {}
     hide_tag()
+    _hide_wear()
     set_process(false)
     closed.emit()
 
@@ -1004,6 +1421,9 @@ func _process(delta: float) -> void:
         _refresh_left = REFRESH_SECONDS
         refresh()
     _update_tag(delta)
+    # Every frame while it shows: the window's containers settle a frame or
+    # two after it opens or changes size, and the plaque follows the room.
+    _place_wear_plaque()
     _animate(delta)
     _tend_hearths(delta)
     _retry_sheet(delta)

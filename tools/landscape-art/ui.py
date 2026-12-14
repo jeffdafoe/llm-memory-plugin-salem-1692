@@ -1,5 +1,6 @@
-"""Paints salem's small UI art (LLM-970): the speech bubble and the note pinned
-to a door. Every pixel is drawn here, no pack art.
+"""Paints salem's small UI art (LLM-970): the speech bubble, the note pinned
+to a door and the room window's wear plaque (LLM-858). Every pixel is drawn
+here, no pack art.
 
     python tools/landscape-art/ui.py
     python tools/landscape-art/ui.py --out DIR   # elsewhere (prototypes)
@@ -9,6 +10,8 @@ Writes client/assets/ui/:
 
     speech-bubble.png   64x48, the 9-slice speech_bubble.gd draws
     door-note.png       16x21, the paper world.gd pins to a door
+    wear-plaque.png     37x32, the 9-slice interior_panel.gd lays on the room
+                        window's title band when the place is worn
 
 The bubble keeps the layout speech_bubble.gd's constants describe, so the
 code reads it unchanged: column 40 and the columns beside it are the same top
@@ -197,13 +200,143 @@ def paint_door_note():
     return im
 
 
+# --- wear plaque -------------------------------------------------------------
+#
+# The room window's "this place is worn" sign, in the way of an old frontier
+# sign: three planks of warm brown lumber, the same width, different lengths,
+# their ends cut on a slant or notched, nailed across two upright battens
+# that stand out above and below. A dark outline round the whole shape, level
+# grain streaks in each plank, darker end grain, a nail where each plank
+# crosses a batten,
+# and a soft shadow a pixel to the lower right. The words are painted on the
+# middle plank by the client, in cream with a dark edge.
+#
+# interior_panel.gd 9-slices it across only: columns PLAQUE_SLICE to
+# W - PLAQUE_SLICE - 2 are the same top to bottom (the grain runs level, the
+# battens are in the ends), so the middle stretches to fit the words and the
+# cut ends stay whole. Its height is never stretched. Drawn at 3 screen
+# pixels per art pixel.
+
+PLAQUE_SLICE = 12
+PLAQUE = (PLAQUE_SLICE * 2 + 12 + 1, 32)   # the sign 36 x 31, its shadow a pixel out
+SIGN_W = PLAQUE[0] - 1
+SIGN_H = PLAQUE[1] - 1
+OUTLINE = rgb("2a1810")
+SEAM_DARK = rgb("4a2e1a")
+END_GRAIN = rgb("6b4426")
+BATTEN = rgb("6e4628")
+BATTEN_LIT = rgb("85583a")
+NAIL = rgb("1e1612")
+NAIL_LIT = rgb("8a7f74")
+SHADOW = (0, 0, 0, 120)
+# Each plank: first row, last row, and its rows' colours from the top: a lit
+# top, the wood with darker grain streaks, a shaded foot. A shade apart, so
+# they read as three boards.
+PLANKS = (
+    (2, 10, (rgb("b07a48"), rgb("98643a"), rgb("98643a"), rgb("7e5130"), rgb("98643a"), rgb("98643a"), rgb("7e5130"), rgb("98643a"), rgb("6b4426"))),
+    (11, 19, (rgb("a8723f"), rgb("8e5c35"), rgb("8e5c35"), rgb("76492a"), rgb("8e5c35"), rgb("8e5c35"), rgb("8e5c35"), rgb("76492a"), rgb("65401f"))),
+    (20, 28, (rgb("b38050"), rgb("9b6a40"), rgb("805434"), rgb("9b6a40"), rgb("9b6a40"), rgb("9b6a40"), rgb("805434"), rgb("9b6a40"), rgb("6e4628"))),
+)
+# How far each plank's end is cut in from the sheet's edge, a value a row of
+# the plank: slants, a notch, one plank standing proud of the others.
+ENDS_L = ((0, 1, 1, 1, 2, 2, 3, 3, 3), (3, 2, 2, 5, 5, 5, 2, 2, 2), (6, 5, 5, 4, 4, 4, 3, 3, 3))
+ENDS_R = ((6, 5, 5, 4, 3, 2, 2, 1, 1), (1, 1, 1, 1, 1, 1, 2, 3, 3), (2, 2, 4, 4, 4, 4, 2, 2, 2))
+# The battens: first and last column of each, behind the planks, standing
+# out two rows above the top plank and two below the bottom one.
+BATTENS = ((7, 10), (SIGN_W - 11, SIGN_W - 8))
+BATTEN_ROWS = (0, SIGN_H - 1)
+
+
+def plank_at(y):
+    for i, (top, bottom, _rows) in enumerate(PLANKS):
+        if top <= y <= bottom:
+            return i
+    return None
+
+
+def on_plank(x, y):
+    i = plank_at(y)
+    if i is None or not (0 <= x < SIGN_W):
+        return False
+    r = y - PLANKS[i][0]
+    return ENDS_L[i][r] <= x <= SIGN_W - 1 - ENDS_R[i][r]
+
+
+def on_batten(x, y):
+    return BATTEN_ROWS[0] <= y <= BATTEN_ROWS[1] and any(a <= x <= b for a, b in BATTENS)
+
+
+def on_sign(x, y):
+    return on_plank(x, y) or on_batten(x, y)
+
+
+def paint_plaque():
+    W, H = PLAQUE
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    px = im.load()
+    for y in range(H):
+        for x in range(W):
+            if not on_sign(x, y):
+                if on_sign(x - 1, y - 1):
+                    px[x, y] = SHADOW
+                continue
+            silhouette = any(not on_sign(x + dx, y + dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+            if silhouette:
+                c = OUTLINE
+            elif not on_plank(x, y):
+                # A batten, where it shows above and below the planks.
+                c = BATTEN_LIT if any(a == x for a, _b in BATTENS) else BATTEN
+            else:
+                i = plank_at(y)
+                top, bottom, rows = PLANKS[i]
+                if y == bottom and i < len(PLANKS) - 1:
+                    c = SEAM_DARK            # the crack between two planks
+                elif not on_plank(x - 1, y) or not on_plank(x + 1, y) or not on_plank(x - 2, y) or not on_plank(x + 2, y):
+                    c = END_GRAIN
+                else:
+                    c = rows[y - top]
+            px[x, y] = c + (255,)
+    # A nail where each plank crosses each batten, on the plank's middle row.
+    for top, bottom, _rows in PLANKS:
+        mid = (top + bottom) // 2
+        for a, b in BATTENS:
+            px[a + 1, mid] = NAIL_LIT + (255,)
+            px[a + 2, mid] = NAIL + (255,)
+    return im
+
+
+def check_plaque(im):
+    """The across-only 9-slice contract interior_panel.gd relies on: the
+    middle columns are the same top to bottom; the battens and the cut ends
+    lie in the end slices."""
+    W, H = im.size
+    px = im.load()
+    col = lambda x: [px[x, y] for y in range(H)]
+    ok = True
+    for x in range(PLAQUE_SLICE, W - PLAQUE_SLICE - 1):
+        if col(x) != col(PLAQUE_SLICE):
+            print(f"plaque: column {x} differs from column {PLAQUE_SLICE} (the middle must stretch cleanly)")
+            ok = False
+    for a, b in BATTENS:
+        if PLAQUE_SLICE <= a <= SIGN_W - PLAQUE_SLICE - 1 or PLAQUE_SLICE <= b <= SIGN_W - PLAQUE_SLICE - 1:
+            print(f"plaque: a batten at columns {a}..{b} is in the stretched middle")
+            ok = False
+    # Every plank reaches past both battens, so each is nailed to both.
+    left_batten, right_batten = BATTENS
+    if max(max(e) for e in ENDS_L) >= left_batten[0] or SIGN_W - 1 - max(max(e) for e in ENDS_R) <= right_batten[1]:
+        print("plaque: a plank's cut end falls short of a batten")
+        ok = False
+    return ok
+
+
 # --- output -----------------------------------------------------------------
 
 def paint_all():
-    return {"speech-bubble.png": paint_bubble(), "door-note.png": paint_door_note()}
+    return {"speech-bubble.png": paint_bubble(), "door-note.png": paint_door_note(),
+            "wear-plaque.png": paint_plaque()}
 
 
-SIZES = {"speech-bubble.png": BUBBLE, "door-note.png": NOTE}
+SIZES = {"speech-bubble.png": BUBBLE, "door-note.png": NOTE, "wear-plaque.png": PLAQUE}
 
 
 def check_bubble(im):
@@ -248,6 +381,7 @@ def check_bubble(im):
 
 def check(images, out_dir):
     ok = check_bubble(images["speech-bubble.png"])
+    ok = check_plaque(images["wear-plaque.png"]) and ok
     for name, im in images.items():
         if im.size != SIZES[name]:
             print(f"{name}: size {im.size}, want {SIZES[name]}")

@@ -136,6 +136,7 @@ const TESTS := [
     "_test_mill_gearing_turns_with_the_wheel",
     "_test_room_wear",
     "_test_stall_wear",
+    "_test_wear_plaque",
 ]
 
 const STALL := "stall-1"
@@ -6570,4 +6571,179 @@ func _test_room_wear() -> void:
     _check("a home never wears: the room as painted", InteriorRooms.in_condition(home, "badly_worn"), home)
     _check("a condition with no sheets: the room as painted", InteriorRooms.in_condition(art, "ruined"), art)
     _panel.texture_hook = t_hook
+    _done()
+
+
+## LLM-858: walking into a worn place, a frontier plank sign in the middle of the
+## room says so — once for each place and level of wear, counted from
+## when it starts to fade in; again when it wears further, and again after it
+## is mended (in the window or while the player is elsewhere) and wears anew.
+## It takes no clicks until it shows; a real click on it then puts it away.
+## It goes when the window closes and when the player walks into another
+## place, and a plaque put up again is not hidden by the one it replaced.
+## A sound place shows none. While it shows, a dark veil lies over the room.
+func _test_wear_plaque() -> void:
+    _clear_people()
+    _panel.close()
+    _panel._wear_shown = {}
+    var building := Node2D.new()
+    _world.placed_objects[_sid] = building
+    # Showing, its full line (which line fits is wear_fit's, checked below;
+    # this headless window has no layout to fit it to), and the veil with it.
+    var words := func() -> Array:
+        var up: bool = _panel.is_wear_showing()
+        return [up, str(_panel._wear_lines[0]) if up else "", _panel.wear_veil.visible]
+    # The tween to just past the start of the fade-in, or by `seconds`.
+    var step := func(seconds: float) -> void:
+        if _panel._wear_tween != null and _panel._wear_tween.is_valid():
+            _panel._wear_tween.custom_step(seconds)
+    var seen: float = _panel.WEAR_DELAY + 0.05
+    _check("the words for the worn Tavern", _panel.wear_line("worn", "Tavern"), "The Tavern is worn from hard use.")
+    _check("the words for the badly worn Inn, one line", _panel.wear_line("badly_worn", "Inn"), "The Inn is battered and badly in need of repair.")
+    _check("sound: no words", _panel.wear_line("", "Tavern"), "")
+    _check("a condition with no words: none", _panel.wear_line("ruined", "Tavern"), "")
+    _check("a name that says whose it is stands alone", _panel.wear_subject("Ezekiel's Smithy"), "Ezekiel's Smithy")
+    _check("a name with its article stands alone", _panel.wear_subject("The Anchor"), "The Anchor")
+    _check("no name: this place", _panel.wear_subject(""), "This place")
+    _check("room to spare: centred", _panel.wear_plaque_x(100.0, 500.0, 200.0), 200.0)
+    _check("wider than the room: its right end at the room's", _panel.wear_plaque_x(100.0, 300.0, 260.0) + 260.0, 300.0)
+    var line := func(condition: String, sid: String) -> String:
+        return _panel.wear_line(condition, str(InteriorRooms.ROOMS[sid]["title"]))
+    # The full line 20 px a font size wide, the short one 10; the plaque's
+    # ends and the rest 100. Rooms are set from the plaque's font sizes.
+    var widths := [func(size: int) -> float: return 20.0 * size, func(size: int) -> float: return 10.0 * size]
+    var big: int = _panel.WEAR_FONT_SIZE
+    var least: int = _panel.WEAR_FONT_MIN
+    _check("room for the full line: full size", _panel.wear_fit(100.0 + 20.0 * big, 100.0, widths),
+        {"line": 0, "font_size": big, "words": 20.0 * big})
+    _check("a little short: the full line a size smaller", _panel.wear_fit(100.0 + 20.0 * big - 5.0, 100.0, widths),
+        {"line": 0, "font_size": big - 1, "words": 20.0 * (big - 1)})
+    _check("no room for the full line at any size: the short line", _panel.wear_fit(100.0 + 10.0 * big, 100.0, widths),
+        {"line": 1, "font_size": big, "words": 10.0 * big})
+    var full_least: int = _panel.WEAR_FONT_FULL_MIN
+    _check("the full line would fit only below its least size: the short line, large", _panel.wear_fit(100.0 + 20.0 * (full_least - 1), 100.0, widths),
+        {"line": 1, "font_size": big, "words": 10.0 * big})
+    _check("no room for the short line either: its words cut to the room", _panel.wear_fit(100.0 + 10.0 * least - 10.0, 100.0, widths),
+        {"line": 1, "font_size": least, "words": 10.0 * least - 10.0})
+    # A sentence across the planks: one line a plank, the widest as narrow as
+    # the words allow (here a character is a unit wide).
+    var chars := func(line: String) -> float: return float(line.length())
+    _check("a sentence lettered across three planks", _panel.wear_split("The Inn is battered and badly in need of repair.", chars),
+        "The Inn is\nbattered and badly\nin need of repair.")
+    _check("two words stay on two lines", _panel.wear_split("Worn out.", chars), "Worn\nout.")
+    # Three wordings: the one-plank sentence 20 a size, three planks 8, short 10.
+    var three := [func(size: int) -> float: return 20.0 * size, func(size: int) -> float: return 8.0 * size, func(size: int) -> float: return 10.0 * size]
+    _check("no room on one plank: the sentence across three, full size", _panel.wear_fit(100.0 + 8.0 * big, 100.0, three),
+        {"line": 1, "font_size": big, "words": 8.0 * big})
+    _check("the short lines name no place", [_panel.wear_short_line("worn"), _panel.wear_short_line("badly_worn"), _panel.wear_short_line("")],
+        ["Worn from hard use.", "Badly in need of repair.", ""])
+    _panel.open(_sid)
+    _check("sound: no plaque", _panel.is_wear_showing(), false)
+    _panel.close()
+    building.set_meta("condition", "worn")
+    _panel.open(_sid)
+    _check("worn: the plaque and the veil", words.call(), [true, line.call("worn", _sid), true])
+    _check("the plaque is in the window's layer, over the room", [_panel.wear_plaque.get_parent() == _panel.root, _panel.wear_plaque.z_index > 8], [true, true])
+    var art: StyleBox = _panel.wear_plaque.get_theme_stylebox("panel")
+    _check("the plaque wears its art, at 3 window units an art px, its height not stretched",
+        [art is StyleBoxTexture, (art as StyleBoxTexture).texture.get_size() if art is StyleBoxTexture else Vector2.ZERO, _panel.wear_plaque.custom_minimum_size.y],
+        [true, Vector2(111, 96), _panel.WEAR_PLAQUE_HEIGHT])
+    _check("before it shows: invisible, no clicks, not yet counted",
+        [_panel.wear_plaque.modulate.a, _panel.wear_plaque.mouse_filter, _panel._wear_shown.has(_sid)],
+        [0.0, Control.MOUSE_FILTER_IGNORE, false])
+    _panel.close()
+    _check("the window closed: the plaque goes with it", _panel.is_wear_showing(), false)
+    _panel.open(_sid)
+    _check("left before it showed: it shows on the next visit", words.call(), [true, line.call("worn", _sid), true])
+    step.call(seen)
+    _check("fading in: counted, takes clicks", [_panel._wear_shown.get(_sid), _panel.wear_plaque.mouse_filter], ["worn", Control.MOUSE_FILTER_STOP])
+    _panel.on_condition_changed(_sid)
+    _check("the same wear again while it shows: the same plaque", words.call(), [true, line.call("worn", _sid), true])
+    _panel.close()
+    _panel.open(_sid)
+    _check("in again, the same wear, seen: no plaque", _panel.is_wear_showing(), false)
+    building.set_meta("condition", "badly_worn")
+    _panel.on_condition_changed(_sid)
+    _check("worn further while inside: the plaque again", words.call(), [true, line.call("badly_worn", _sid), true])
+    step.call(seen)
+    # A real click, routed by the viewport to the plaque over the window.
+    _panel.wear_plaque.global_position = Vector2(300, 40)
+    var click := InputEventMouseButton.new()
+    click.button_index = MOUSE_BUTTON_LEFT
+    click.pressed = true
+    click.position = _panel.wear_plaque.global_position + _panel.wear_plaque.size / 2.0
+    click.global_position = click.position
+    root.push_input(click)
+    var release := click.duplicate()
+    release.pressed = false
+    root.push_input(release)
+    _check("a click on it puts it away, and nothing takes clicks after", [_panel.is_wear_showing(), _panel.wear_plaque.mouse_filter, _panel.wear_veil.mouse_filter],
+        [false, Control.MOUSE_FILTER_IGNORE, Control.MOUSE_FILTER_IGNORE])
+    _panel.on_condition_changed(_sid)
+    _check("the same wear again (a reload): no plaque", _panel.is_wear_showing(), false)
+    building.set_meta("condition", "")
+    _panel.on_condition_changed(_sid)
+    _check("mended: no plaque", _panel.is_wear_showing(), false)
+    building.set_meta("condition", "worn")
+    _panel.on_condition_changed(_sid)
+    _check("worn anew after mending: the plaque again", words.call(), [true, line.call("worn", _sid), true])
+
+    # Worse, then back again within the delay: the worse sign, now stale, is
+    # gone and never fades in to block the room.
+    step.call(10.0)
+    building.set_meta("condition", "worn")
+    _panel._wear_shown[_sid] = "worn"
+    building.set_meta("condition", "badly_worn")
+    _panel.on_condition_changed(_sid)
+    building.set_meta("condition", "worn")
+    _panel.on_condition_changed(_sid)
+    step.call(seen + 1.0)
+    _check("worse and back within the delay: no stale sign, nothing blocking",
+        [_panel.is_wear_showing(), _panel.wear_veil.visible, _panel.wear_plaque.mouse_filter, _panel.wear_veil.mouse_filter, _panel._wear_shown.get(_sid)],
+        [false, false, Control.MOUSE_FILTER_IGNORE, Control.MOUSE_FILTER_IGNORE, "worn"])
+    # Mended and worn again: a worn sign up for the next check.
+    building.set_meta("condition", "")
+    _panel.on_condition_changed(_sid)
+    building.set_meta("condition", "worn")
+    _panel.on_condition_changed(_sid)
+    # Put up again over one still running: the old one's end does not hide it.
+    step.call(seen)
+    step.call(2.0)
+    building.set_meta("condition", "badly_worn")
+    _panel.on_condition_changed(_sid)
+    step.call(seen + _panel.WEAR_FADE_IN + _panel.WEAR_HOLD - 1.0)
+    _check("put up again: still up when the old one would have gone", words.call(), [true, line.call("badly_worn", _sid), true])
+    step.call(10.0)
+    _check("and gone at its own end", _panel.is_wear_showing(), false)
+
+    # Mended and worn again while the player is elsewhere (the window shut).
+    _panel.close()
+    _check("the window closed while the sign took clicks: nothing takes clicks", [_panel.wear_plaque.mouse_filter, _panel.wear_veil.mouse_filter, _panel.wear_veil.visible],
+        [Control.MOUSE_FILTER_IGNORE, Control.MOUSE_FILTER_IGNORE, false])
+    building.set_meta("condition", "")
+    _panel.on_condition_changed(_sid)
+    building.set_meta("condition", "badly_worn")
+    _panel.on_condition_changed(_sid)
+    _panel.open(_sid)
+    _check("mended and worn again while away: the plaque on return", words.call(), [true, line.call("badly_worn", _sid), true])
+    step.call(seen)
+
+    # Into another place with the plaque still up: it does not follow.
+    var other_sid := str(InteriorRooms.ROOMS.keys()[1])
+    var other := Node2D.new()
+    _world.placed_objects[other_sid] = other
+    _panel.open(other_sid)
+    _check("another, sound place: the plaque is gone", _panel.is_wear_showing(), false)
+    other.set_meta("condition", "worn")
+    _panel.open(_sid)
+    _panel.open(other_sid)
+    _check("another, worn place: its own plaque, its own name", words.call(), [true, line.call("worn", other_sid), true])
+    step.call(seen)
+    _check("each place is remembered apart", [_panel._wear_shown.get(_sid), _panel._wear_shown.get(other_sid)], ["badly_worn", "worn"])
+    _panel.close()
+    _world.placed_objects.erase(other_sid)
+    other.free()
+    _world.placed_objects.erase(_sid)
+    building.free()
+    _panel._wear_shown = {}
     _done()
