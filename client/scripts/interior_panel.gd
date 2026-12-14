@@ -363,6 +363,8 @@ const WEAR_SCROLL_HEIGHT := 54.0
 const WEAR_PAD_X := 46
 const WEAR_PAD_TOP := 10
 const WEAR_PAD_BOTTOM := 6
+## Between the seal, the words and the ×.
+const WEAR_ROW_GAP := 8
 ## The gap the scroll keeps from the title's words and from the window's side
 ## (or its ×).
 const WEAR_GAP := 10.0
@@ -616,8 +618,11 @@ var _tag_left := 0.0
 var wear_scroll: PanelContainer = null
 var wear_label: Label = null
 var wear_seal: TextureRect = null
+var _wear_shut: Label = null
 var _wear_tween: Tween = null
 var _wear_font_size := WEAR_FONT_SIZE
+## The scroll up or waiting to fade in: {sid, condition}; {} when none.
+var _wear_now: Dictionary = {}
 ## The condition of wear each place's scroll was last shown for: structure id
 ## -> "worn" | "badly_worn". For this run of the client only; a reload shows
 ## each worn place once more.
@@ -975,6 +980,10 @@ func _condition_of(sid: String) -> String:
 ## redrawn when its art is the same (a reload in the same condition), since
 ## a redraw puts up its fires afresh.
 func on_condition_changed(obj_id: String) -> void:
+    # Any building, open or not: one mended while the player is elsewhere is
+    # forgotten, so its next wear shows the scroll again.
+    if not WEAR_LINES.has(_condition_of(obj_id)):
+        _wear_shown.erase(obj_id)
     if not visible or obj_id != structure_id:
         return
     _note_wear()
@@ -1021,7 +1030,8 @@ func _note_wear() -> void:
         return
     if str(_wear_shown.get(structure_id, "")) == condition:
         return
-    _wear_shown[structure_id] = condition
+    if _wear_now == {"sid": structure_id, "condition": condition}:
+        return
     _show_wear(condition)
 
 
@@ -1031,13 +1041,15 @@ func _build_wear_scroll() -> void:
     wear_scroll.visible = false
     # A click anywhere on the scroll puts it away; it must not reach the room
     # under it, which would walk the player there.
-    wear_scroll.mouse_filter = Control.MOUSE_FILTER_STOP
+    # Clicks only once it starts to show (_wear_seen); before that it is an
+    # invisible rectangle over the window.
+    wear_scroll.mouse_filter = Control.MOUSE_FILTER_IGNORE
     wear_scroll.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
     wear_scroll.z_index = WEAR_Z
     wear_scroll.gui_input.connect(_on_wear_input)
     var row := HBoxContainer.new()
     row.alignment = BoxContainer.ALIGNMENT_CENTER
-    row.add_theme_constant_override("separation", 8)
+    row.add_theme_constant_override("separation", WEAR_ROW_GAP)
     row.mouse_filter = Control.MOUSE_FILTER_IGNORE
     wear_scroll.add_child(row)
     wear_seal = TextureRect.new()
@@ -1057,12 +1069,12 @@ func _build_wear_scroll() -> void:
     wear_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
     row.add_child(wear_label)
     # The ×: says the scroll is only a word to the player, to be put away.
-    var shut := _label(WEAR_FONT_SIZE + 3, WEAR_INK_SOFT)
-    shut.name = "Shut"
-    shut.text = "×"
-    shut.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-    shut.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    row.add_child(shut)
+    _wear_shut = _label(WEAR_FONT_SIZE + 3, WEAR_INK_SOFT)
+    _wear_shut.name = "Shut"
+    _wear_shut.text = "×"
+    _wear_shut.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+    _wear_shut.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    row.add_child(_wear_shut)
     _apply_wear_art()
     root.add_child(wear_scroll)
 
@@ -1111,6 +1123,10 @@ func _show_wear(condition: String) -> void:
     wear_label.text = wear_line(condition, _place_name())
     _wear_font_size = WEAR_FONT_SIZE
     wear_label.add_theme_font_size_override("font_size", _wear_font_size)
+    wear_label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+    wear_label.clip_text = false
+    wear_label.custom_minimum_size.x = 0.0
+    _wear_now = {"sid": structure_id, "condition": condition}
     wear_seal.visible = condition == "badly_worn"
     wear_scroll.modulate.a = 0.0
     wear_scroll.visible = true
@@ -1118,18 +1134,29 @@ func _show_wear(condition: String) -> void:
     _place_wear_scroll()
     _wear_tween = create_tween()
     _wear_tween.tween_interval(WEAR_DELAY)
+    _wear_tween.tween_callback(_wear_seen.bind(structure_id, condition))
     _wear_tween.tween_property(wear_scroll, "modulate:a", 1.0, WEAR_FADE_IN)
     _wear_tween.tween_interval(WEAR_HOLD)
     _wear_tween.tween_property(wear_scroll, "modulate:a", 0.0, WEAR_FADE_OUT)
     _wear_tween.tween_callback(_hide_wear)
 
 
+## The scroll starts to fade in: from here it counts as shown for this place
+## and level of wear (leaving during the delay leaves it to show next time),
+## and it takes clicks.
+func _wear_seen(sid: String, condition: String) -> void:
+    _wear_shown[sid] = condition
+    wear_scroll.mouse_filter = Control.MOUSE_FILTER_STOP
+
+
 func _hide_wear() -> void:
     if _wear_tween != null and _wear_tween.is_valid():
         _wear_tween.kill()
     _wear_tween = null
+    _wear_now = {}
     if wear_scroll != null:
         wear_scroll.visible = false
+        wear_scroll.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
 func is_wear_showing() -> bool:
@@ -1137,35 +1164,85 @@ func is_wear_showing() -> bool:
 
 
 ## Laid on the title band, centred in the room the band has between the
-## title's words and the window's right side (or the stall's ×), on whole
+## title's words and the frame's right edge (or the stall's ×), on whole
 ## screen pixels so the paper's pixels stay crisp. Taller than the band, it
 ## rides over the frame's top edge rather than over the room. In a narrow
 ## window (on a large screen the room stops growing at MAX_PIXEL_SCALE while
 ## the words grow with the window) it lies across the whole band, over the
-## title — its words name the place — and if it is still too wide its words
-## step down a size a frame until it fits or reaches WEAR_FONT_MIN.
+## title — its words name the place — at the largest size from WEAR_FONT_SIZE
+## down to WEAR_FONT_MIN that fits; past that its words are cut short with an
+## ellipsis. It never runs past the band's right end (a stall's ×). Worked out
+## afresh each frame from the window as it is now, so a choice made while the
+## window was still settling does not stick.
 func _place_wear_scroll() -> void:
     if wear_scroll == null or not wear_scroll.visible or sheet == null:
         return
     var head := title_label.get_parent() as Control
     var words := title_label.get_theme_font("font").get_string_size(title_label.text,
         HORIZONTAL_ALIGNMENT_LEFT, -1, title_label.get_theme_font_size("font_size")).x
-    var right := (close_button.global_position.x if close_button.visible else head.global_position.x + head.size.x) - WEAR_GAP
-    var left := title_label.global_position.x + words + WEAR_GAP
-    if wear_scroll.size.x > right - left:
-        left = head.global_position.x
-    if wear_scroll.size.x > right - left and _wear_font_size > WEAR_FONT_MIN:
-        _wear_font_size -= 1
-        wear_label.add_theme_font_size_override("font_size", _wear_font_size)
+    # A stall's × keeps its gap; a room has none, and the band runs the
+    # frame's whole width.
+    var right := close_button.global_position.x - WEAR_GAP if close_button.visible else sheet.global_position.x + sheet.size.x
+    var beside := title_label.global_position.x + words + WEAR_GAP
+    var chrome := _wear_chrome()
+    var fit := wear_fit(right - beside, right - sheet.global_position.x, chrome, _wear_text_width)
+    var left: float = beside if fit["beside"] else sheet.global_position.x
+    var size: int = fit["font_size"]
+    var cut: float = fit["cut_to"]
+    if size != _wear_font_size or cut != wear_label.custom_minimum_size.x:
+        _wear_font_size = size
+        wear_label.add_theme_font_size_override("font_size", size)
+        wear_label.clip_text = cut > 0.0
+        wear_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS if cut > 0.0 else TextServer.OVERRUN_NO_TRIMMING
+        wear_label.custom_minimum_size.x = cut
         wear_scroll.reset_size()
-        return
+    # The width it will have, from its parts: its own size can lag a frame.
+    var width := chrome + (cut if cut > 0.0 else _wear_text_width(size))
     # Its foot on the band's foot, so the paper rises over the frame's top
     # edge and stops short of the room.
-    var at := Vector2(left + (right - left - wear_scroll.size.x) / 2.0,
+    var at := Vector2(wear_scroll_x(left, right, width),
         head.global_position.y + head.size.y - wear_scroll.size.y + WEAR_SCROLL_FOOT)
     at = (at * _stretch).round() / _stretch
     if wear_scroll.global_position != at:
         wear_scroll.global_position = at
+
+
+## How the scroll fits: {beside: beside the title or across the band,
+## font_size, cut_to: the words' width when cut short, else 0}. `chrome` is
+## the scroll's width less its words (the paper's ends, the seal, the ×);
+## `text_width(size)` the words' width at a font size.
+static func wear_fit(beside_room: float, band_room: float, chrome: float, text_width: Callable) -> Dictionary:
+    var rooms := [beside_room, band_room]
+    for i in rooms.size():
+        for size in range(WEAR_FONT_SIZE, WEAR_FONT_MIN - 1, -1):
+            if chrome + float(text_width.call(size)) <= rooms[i]:
+                return {"beside": i == 0, "font_size": size, "cut_to": 0.0}
+    return {"beside": false, "font_size": WEAR_FONT_MIN, "cut_to": maxf(1.0, band_room - chrome)}
+
+
+## The scroll's width less its words: the paper's ends, the seal when it
+## shows, the × and the gaps between them. It does not change with the font,
+## so it is read from the scroll as last laid out (its width and its words'
+## width from the same pass); before the first layout, summed from its parts.
+func _wear_chrome() -> float:
+    if wear_label.size.x > 0.0 and wear_scroll.size.x > wear_label.size.x:
+        return wear_scroll.size.x - wear_label.size.x
+    var parts := 2 if not wear_seal.visible else 3
+    var chrome := WEAR_PAD_X * 2.0 + WEAR_ROW_GAP * (parts - 1)
+    if wear_seal.visible:
+        chrome += wear_seal.custom_minimum_size.x
+    return chrome + _wear_shut.get_theme_font("font").get_string_size(_wear_shut.text,
+        HORIZONTAL_ALIGNMENT_LEFT, -1, _wear_shut.get_theme_font_size("font_size")).x
+
+
+func _wear_text_width(size: int) -> float:
+    return wear_label.get_theme_font("font").get_string_size(wear_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+
+
+## The scroll's left edge: centred between left and right, but its right end
+## never past right (a stall's ×), even when it is wider than the room.
+static func wear_scroll_x(left: float, right: float, width: float) -> float:
+    return minf(maxf(left + (right - left - width) / 2.0, left), right - width)
 
 
 func _on_wear_input(event: InputEvent) -> void:
@@ -5071,6 +5148,7 @@ func _on_texture_arrived(path: String) -> void:
         _apply_wear_art()
         wear_scroll.reset_size()
         _place_wear_scroll()
+        return
     _apply_textures()
     _draw_goods()
     if path == StallScenes.GOODS_SHEET and _handoff_now.is_empty() and not _handoffs.is_empty():

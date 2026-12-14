@@ -6574,11 +6574,14 @@ func _test_room_wear() -> void:
     _done()
 
 
-## LLM-858: walking into a worn place, a parchment scroll along the foot of
-## the room says so — once for each place and level of wear, again when it
-## wears further, and again after it is mended and wears anew. It goes away
-## on a click, when the window closes, and when the player walks into another
-## place. A sound place shows none; a badly worn one carries the seal.
+## LLM-858: walking into a worn place, a parchment scroll on the window's
+## title band says so — once for each place and level of wear, counted from
+## when it starts to fade in; again when it wears further, and again after it
+## is mended (in the window or while the player is elsewhere) and wears anew.
+## It takes no clicks until it shows; a real click on it then puts it away.
+## It goes when the window closes and when the player walks into another
+## place, and a scroll put up again is not hidden by the one it replaced.
+## A sound place shows none; a badly worn one carries the seal.
 func _test_wear_scroll() -> void:
     _clear_people()
     _panel.close()
@@ -6587,6 +6590,11 @@ func _test_wear_scroll() -> void:
     _world.placed_objects[_sid] = building
     var words := func() -> Array:
         return [_panel.is_wear_showing(), _panel.wear_label.text if _panel.is_wear_showing() else "", _panel.wear_seal.visible if _panel.is_wear_showing() else false]
+    # The tween to just past the start of the fade-in, or by `seconds`.
+    var step := func(seconds: float) -> void:
+        if _panel._wear_tween != null and _panel._wear_tween.is_valid():
+            _panel._wear_tween.custom_step(seconds)
+    var seen: float = _panel.WEAR_DELAY + 0.05
     _check("the words for the worn Tavern", _panel.wear_line("worn", "Tavern"), "The Tavern is worn from hard use.")
     _check("the words for the badly worn Inn, one line", _panel.wear_line("badly_worn", "Inn"), "The Inn is battered and badly in need of repair.")
     _check("sound: no words", _panel.wear_line("", "Tavern"), "")
@@ -6594,8 +6602,20 @@ func _test_wear_scroll() -> void:
     _check("a name that says whose it is stands alone", _panel.wear_subject("Ezekiel's Smithy"), "Ezekiel's Smithy")
     _check("a name with its article stands alone", _panel.wear_subject("The Anchor"), "The Anchor")
     _check("no name: this place", _panel.wear_subject(""), "This place")
+    _check("room to spare: centred", _panel.wear_scroll_x(100.0, 500.0, 200.0), 200.0)
+    _check("wider than the band: its right end at the band's end (a stall's ×)", _panel.wear_scroll_x(100.0, 300.0, 260.0) + 260.0, 300.0)
     var line := func(condition: String, sid: String) -> String:
         return _panel.wear_line(condition, str(InteriorRooms.ROOMS[sid]["title"]))
+    # Words 20 px a font size wide, the paper's ends and the rest 100.
+    var wide := func(size: int) -> float: return 20.0 * size
+    _check("room beside the title: there, full size", _panel.wear_fit(400.0, 500.0, 100.0, wide),
+        {"beside": true, "font_size": _panel.WEAR_FONT_SIZE, "cut_to": 0.0})
+    _check("a little short beside it: a size smaller, still beside it", _panel.wear_fit(345.0, 500.0, 100.0, wide),
+        {"beside": true, "font_size": 12, "cut_to": 0.0})
+    _check("no room beside it: across the band", _panel.wear_fit(200.0, 380.0, 100.0, wide),
+        {"beside": false, "font_size": 13, "cut_to": 0.0})
+    _check("too narrow at the smallest size: cut to the band", _panel.wear_fit(100.0, 250.0, 100.0, wide),
+        {"beside": false, "font_size": _panel.WEAR_FONT_MIN, "cut_to": 150.0})
 
     _panel.open(_sid)
     _check("sound: no scroll", _panel.is_wear_showing(), false)
@@ -6604,19 +6624,36 @@ func _test_wear_scroll() -> void:
     _panel.open(_sid)
     _check("worn: the scroll, no seal", words.call(), [true, line.call("worn", _sid), false])
     _check("the scroll is in the window's layer, over the room", [_panel.wear_scroll.get_parent() == _panel.root, _panel.wear_scroll.z_index > 8], [true, true])
-    _check("it fades in", _panel.wear_scroll.modulate.a, 0.0)
+    _check("before it shows: invisible, no clicks, not yet counted",
+        [_panel.wear_scroll.modulate.a, _panel.wear_scroll.mouse_filter, _panel._wear_shown.has(_sid)],
+        [0.0, Control.MOUSE_FILTER_IGNORE, false])
     _panel.close()
     _check("the window closed: the scroll goes with it", _panel.is_wear_showing(), false)
     _panel.open(_sid)
-    _check("in again, the same wear: no scroll", _panel.is_wear_showing(), false)
+    _check("left before it showed: it shows on the next visit", words.call(), [true, line.call("worn", _sid), false])
+    step.call(seen)
+    _check("fading in: counted, takes clicks", [_panel._wear_shown.get(_sid), _panel.wear_scroll.mouse_filter], ["worn", Control.MOUSE_FILTER_STOP])
+    _panel.on_condition_changed(_sid)
+    _check("the same wear again while it shows: the same scroll", words.call(), [true, line.call("worn", _sid), false])
+    _panel.close()
+    _panel.open(_sid)
+    _check("in again, the same wear, seen: no scroll", _panel.is_wear_showing(), false)
     building.set_meta("condition", "badly_worn")
     _panel.on_condition_changed(_sid)
     _check("worn further while inside: the scroll with the seal", words.call(), [true, line.call("badly_worn", _sid), true])
+    step.call(seen)
+    # A real click, routed by the viewport to the scroll over the window.
+    _panel.wear_scroll.global_position = Vector2(300, 40)
     var click := InputEventMouseButton.new()
     click.button_index = MOUSE_BUTTON_LEFT
     click.pressed = true
-    _panel._on_wear_input(click)
-    _check("a click puts it away", _panel.is_wear_showing(), false)
+    click.position = _panel.wear_scroll.global_position + _panel.wear_scroll.size / 2.0
+    click.global_position = click.position
+    root.push_input(click)
+    var release := click.duplicate()
+    release.pressed = false
+    root.push_input(release)
+    _check("a click on it puts it away", _panel.is_wear_showing(), false)
     _panel.on_condition_changed(_sid)
     _check("the same wear again (a reload): no scroll", _panel.is_wear_showing(), false)
     building.set_meta("condition", "")
@@ -6625,6 +6662,26 @@ func _test_wear_scroll() -> void:
     building.set_meta("condition", "worn")
     _panel.on_condition_changed(_sid)
     _check("worn anew after mending: the scroll again", words.call(), [true, line.call("worn", _sid), false])
+
+    # Put up again over one still running: the old one's end does not hide it.
+    step.call(seen)
+    step.call(2.0)
+    building.set_meta("condition", "badly_worn")
+    _panel.on_condition_changed(_sid)
+    step.call(seen + _panel.WEAR_FADE_IN + _panel.WEAR_HOLD - 1.0)
+    _check("put up again: still up when the old one would have gone", words.call(), [true, line.call("badly_worn", _sid), true])
+    step.call(10.0)
+    _check("and gone at its own end", _panel.is_wear_showing(), false)
+
+    # Mended and worn again while the player is elsewhere (the window shut).
+    _panel.close()
+    building.set_meta("condition", "")
+    _panel.on_condition_changed(_sid)
+    building.set_meta("condition", "badly_worn")
+    _panel.on_condition_changed(_sid)
+    _panel.open(_sid)
+    _check("mended and worn again while away: the scroll on return", words.call(), [true, line.call("badly_worn", _sid), true])
+    step.call(seen)
 
     # Into another place with the scroll still up: it does not follow.
     var other_sid := str(InteriorRooms.ROOMS.keys()[1])
@@ -6636,7 +6693,8 @@ func _test_wear_scroll() -> void:
     _panel.open(_sid)
     _panel.open(other_sid)
     _check("another, worn place: its own scroll, its own name", words.call(), [true, line.call("worn", other_sid), false])
-    _check("each place is remembered apart", [_panel._wear_shown.get(_sid), _panel._wear_shown.get(other_sid)], ["worn", "worn"])
+    step.call(seen)
+    _check("each place is remembered apart", [_panel._wear_shown.get(_sid), _panel._wear_shown.get(other_sid)], ["badly_worn", "worn"])
     _panel.close()
     _world.placed_objects.erase(other_sid)
     other.free()
