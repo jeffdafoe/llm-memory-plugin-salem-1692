@@ -48,6 +48,7 @@ const TESTS := [
     "_test_fog_curve_thick_early_thin_late",
     "_test_fog_curve_now_without_a_known_start",
     "_test_world_records_when_the_night_began",
+    "_test_night_frame_before_the_clock_is_repaired_by_the_read",
     "_test_fog_lies_on_the_woods_mask_over_the_trees",
     "_test_fog_by_night_gone_by_day",
     "_test_fog_thins_late_in_the_night",
@@ -404,8 +405,35 @@ func _test_world_records_when_the_night_began() -> void:
     m = world.minutes_since_night_began()
     _check("a load at night counts from the night's transition (%.2f)" % m, m >= 120.0 and m < 120.1)
     world.sync_phase_from_world("day", _iso(now - 600.0), _iso(now))
-    _check("a load by day: the night's start is not known",
+    m = world.minutes_since_night_began()
+    _check("a re-read in the dawn keeps the night just ended (%.2f)" % m, m >= 120.0 and m < 120.1)
+    world.night_began_unix = 0.0
+    world.sync_phase_from_world("day", _iso(now - 600.0), _iso(now))
+    _check("a fresh load by day: the night's start is not known",
         is_equal_approx(world.minutes_since_night_began(), -1.0))
+    world.night_began_unix = now - 60.0
+    world.sync_phase_from_world("day", _iso(now - 600.0), _iso(now))
+    _check("a start after the dawn cannot be the night's, so it is dropped",
+        is_equal_approx(world.minutes_since_night_began(), -1.0))
+    world.free()
+    _done()
+
+## code_review: a night frame can arrive before the first world read. The
+## start is then not known (full fog), and the night world read repairs it.
+func _test_night_frame_before_the_clock_is_repaired_by_the_read() -> void:
+    var world: Node2D = load(WORLD_PATH).new()
+    world.set_phase("night")
+    _check("a night frame with no clock yet: not known",
+        is_equal_approx(world.minutes_since_night_began(), -1.0))
+    var now := 1_800_000_000.0
+    world._engine_clock_unix = now
+    world._engine_clock_read_ms = Time.get_ticks_msec()
+    world.set_phase("night")
+    _check("a repeated night frame does not make up a start",
+        is_equal_approx(world.minutes_since_night_began(), -1.0))
+    world.sync_phase_from_world("night", _iso(now - 1800.0), _iso(now))
+    var m: float = world.minutes_since_night_began()
+    _check("the night world read sets it from the transition (%.2f)" % m, m >= 30.0 and m < 30.1)
     world.free()
     _done()
 

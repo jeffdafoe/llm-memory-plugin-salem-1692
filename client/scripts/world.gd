@@ -2502,9 +2502,15 @@ func apply_night_color(cfg: Dictionary) -> void:
 ## or unparseable — the pre-LLM-578 behavior.
 func sync_phase_from_world(phase: String, last_transition_iso: String, now_iso: String) -> void:
     current_phase = phase
-    # At night the last transition is the dusk. By day it is the dawn, and
-    # when the night before began is not known.
-    night_began_unix = _iso_to_unix(last_transition_iso) if phase == "night" else 0.0
+    # At night the last transition is the dusk: the night's start. By day it
+    # is the dawn. A start this client saw before that dawn is the night just
+    # ended, kept so a re-read during the dawn (a reconnect, the date turning)
+    # does not change the fading fog; anything else is not known.
+    var transition_unix := _iso_to_unix(last_transition_iso)
+    if phase == "night":
+        night_began_unix = transition_unix
+    elif transition_unix <= 0.0 or night_began_unix >= transition_unix:
+        night_began_unix = 0.0
     if canvas_modulate == null:
         return
     _kill_phase_tween()
