@@ -136,6 +136,7 @@ const TESTS := [
     "_test_mill_gearing_turns_with_the_wheel",
     "_test_room_wear",
     "_test_stall_wear",
+    "_test_wear_scroll",
 ]
 
 const STALL := "stall-1"
@@ -6570,4 +6571,76 @@ func _test_room_wear() -> void:
     _check("a home never wears: the room as painted", InteriorRooms.in_condition(home, "badly_worn"), home)
     _check("a condition with no sheets: the room as painted", InteriorRooms.in_condition(art, "ruined"), art)
     _panel.texture_hook = t_hook
+    _done()
+
+
+## LLM-858: walking into a worn place, a parchment scroll along the foot of
+## the room says so — once for each place and level of wear, again when it
+## wears further, and again after it is mended and wears anew. It goes away
+## on a click, when the window closes, and when the player walks into another
+## place. A sound place shows none; a badly worn one carries the seal.
+func _test_wear_scroll() -> void:
+    _clear_people()
+    _panel.close()
+    _panel._wear_shown = {}
+    var building := Node2D.new()
+    _world.placed_objects[_sid] = building
+    var words := func() -> Array:
+        return [_panel.is_wear_showing(), _panel.wear_label.text if _panel.is_wear_showing() else "", _panel.wear_seal.visible if _panel.is_wear_showing() else false]
+    _check("the words for the worn Tavern", _panel.wear_line("worn", "Tavern"), "The Tavern is worn and run-down from hard use.")
+    _check("the words for the badly worn Inn, one line", _panel.wear_line("badly_worn", "Inn"), "The Inn is battered and badly in need of repair.")
+    _check("sound: no words", _panel.wear_line("", "Tavern"), "")
+    _check("a condition with no words: none", _panel.wear_line("ruined", "Tavern"), "")
+    _check("a name that says whose it is stands alone", _panel.wear_subject("Ezekiel's Smithy"), "Ezekiel's Smithy")
+    _check("a name with its article stands alone", _panel.wear_subject("The Anchor"), "The Anchor")
+    _check("no name: this place", _panel.wear_subject(""), "This place")
+    var line := func(condition: String, sid: String) -> String:
+        return _panel.wear_line(condition, str(InteriorRooms.ROOMS[sid]["title"]))
+
+    _panel.open(_sid)
+    _check("sound: no scroll", _panel.is_wear_showing(), false)
+    _panel.close()
+    building.set_meta("condition", "worn")
+    _panel.open(_sid)
+    _check("worn: the scroll, no seal", words.call(), [true, line.call("worn", _sid), false])
+    _check("the scroll is in the window's layer, over the room", [_panel.wear_scroll.get_parent() == _panel.root, _panel.wear_scroll.z_index > 8], [true, true])
+    _check("it fades in", _panel.wear_scroll.modulate.a, 0.0)
+    _panel.close()
+    _check("the window closed: the scroll goes with it", _panel.is_wear_showing(), false)
+    _panel.open(_sid)
+    _check("in again, the same wear: no scroll", _panel.is_wear_showing(), false)
+    building.set_meta("condition", "badly_worn")
+    _panel.on_condition_changed(_sid)
+    _check("worn further while inside: the scroll with the seal", words.call(), [true, line.call("badly_worn", _sid), true])
+    var click := InputEventMouseButton.new()
+    click.button_index = MOUSE_BUTTON_LEFT
+    click.pressed = true
+    _panel._on_wear_input(click)
+    _check("a click puts it away", _panel.is_wear_showing(), false)
+    _panel.on_condition_changed(_sid)
+    _check("the same wear again (a reload): no scroll", _panel.is_wear_showing(), false)
+    building.set_meta("condition", "")
+    _panel.on_condition_changed(_sid)
+    _check("mended: no scroll", _panel.is_wear_showing(), false)
+    building.set_meta("condition", "worn")
+    _panel.on_condition_changed(_sid)
+    _check("worn anew after mending: the scroll again", words.call(), [true, line.call("worn", _sid), false])
+
+    # Into another place with the scroll still up: it does not follow.
+    var other_sid := str(InteriorRooms.ROOMS.keys()[1])
+    var other := Node2D.new()
+    _world.placed_objects[other_sid] = other
+    _panel.open(other_sid)
+    _check("another, sound place: the scroll is gone", _panel.is_wear_showing(), false)
+    other.set_meta("condition", "worn")
+    _panel.open(_sid)
+    _panel.open(other_sid)
+    _check("another, worn place: its own scroll, its own name", words.call(), [true, line.call("worn", other_sid), false])
+    _check("each place is remembered apart", [_panel._wear_shown.get(_sid), _panel._wear_shown.get(other_sid)], ["worn", "worn"])
+    _panel.close()
+    _world.placed_objects.erase(other_sid)
+    other.free()
+    _world.placed_objects.erase(_sid)
+    building.free()
+    _panel._wear_shown = {}
     _done()

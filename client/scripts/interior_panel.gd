@@ -348,6 +348,71 @@ const TAG_BORDER := Color(0.45, 0.35, 0.22, 0.8)
 const TAG_TEXT := Color(0.85, 0.75, 0.55, 1.0)
 const TAG_TEXT_DIM := Color(0.63, 0.56, 0.44, 1.0)
 
+## The wear scroll (LLM-858): walking into a worn place, a parchment scroll
+## across the top of the room says so, once for each place and level of wear.
+## The art is "Parchment-Scroll-Opaque" from the Pixel Parchment UI Kit,
+## served like the note window's parchment (purchased art, not in this repo);
+## until it lands the scroll is drawn in plain parchment colours.
+const WEAR_SCROLL_PATH := "/tilesets/parchment-ui/parchment-scroll.png"
+## The scroll's rolled ends in art px, kept whole while the middle stretches
+## to fit the words. Its height is not stretched: the curls run top to bottom.
+const WEAR_SCROLL_END := 42
+const WEAR_SCROLL_HEIGHT := 54.0
+## The words sit between the curls, on the flat of the paper.
+const WEAR_PAD_X := 46
+const WEAR_PAD_TOP := 10
+const WEAR_PAD_BOTTOM := 6
+## How far below the top of the room picture the scroll sits, and how far
+## it keeps from the screen's sides.
+const WEAR_INSET := 6.0
+## The room shows first; then the scroll fades in, stays long enough to read
+## and fades out. A click on it puts it away sooner.
+const WEAR_DELAY := 0.5
+const WEAR_FADE_IN := 0.4
+const WEAR_HOLD := 4.0
+const WEAR_FADE_OUT := 0.6
+const WEAR_FONT_SIZE := 13
+const WEAR_INK := Color(0.23, 0.165, 0.086)
+const WEAR_INK_SOFT := Color(0.42, 0.32, 0.21)
+const WEAR_PAPER := Color(0.86, 0.76, 0.60)
+const WEAR_PAPER_EDGE := Color(0.62, 0.50, 0.33)
+## What the scroll says for each of the engine's conditions of wear
+## (sim.BusinessCondition), %s the place's name — one line each: the scroll's
+## height is the art's, so the paper never grows over the room.
+const WEAR_LINES := {
+    "worn": "%s is worn and run-down from hard use.",
+    "badly_worn": "%s is battered and badly in need of repair.",
+}
+## The wax seal pressed on the scroll when the place is badly worn: one char
+## per art px — d rim, b wax, l lit wax, h shine, i the pressed mark.
+const WEAR_SEAL := [
+    ".....dddddd.....",
+    "...ddbbbbbbdd...",
+    "..dbbllllllbbd..",
+    ".dbllhhllllllbd.",
+    ".dblhhllbbbllbd.",
+    "dbllhlbbiibbllbd",
+    "dbllllbiiiibllbd",
+    "dblllbiibbiiblbd",
+    "dblllbiibbiiblbd",
+    "dbllllbiiiibllbd",
+    "dbllllbbiibbllbd",
+    ".dbllllbbbbllbd.",
+    ".dbbllllllllbbd.",
+    "..ddbbllllbbdd..",
+    "...ddbbbbbbdd...",
+    ".....dddddd.....",
+]
+## Screen size of one seal art px, in window units.
+const WEAR_SEAL_PX := 2
+## Over the room's people and furniture, which sort among themselves by
+## z_index (a bench's seats run 0..n).
+const WEAR_Z := 64
+const WEAR_SEAL_COLOURS := {
+    "d": Color("4e1a12"), "b": Color("6e2a1e"), "l": Color("86382a"),
+    "h": Color("a65444"), "i": Color("5a2016"),
+}
+
 var world: Node2D = null
 var pc_actor_id := ""
 var structure_id := ""
@@ -540,6 +605,15 @@ var tag_role: Label = null
 var tag_text: Label = null
 var _tag_on: Dictionary = {}
 var _tag_left := 0.0
+## The wear scroll (LLM-858), its words, its seal and its ×.
+var wear_scroll: PanelContainer = null
+var wear_label: Label = null
+var wear_seal: TextureRect = null
+var _wear_tween: Tween = null
+## The condition of wear each place's scroll was last shown for: structure id
+## -> "worn" | "badly_worn". For this run of the client only; a reload shows
+## each worn place once more.
+var _wear_shown: Dictionary = {}
 ## The sleep twilight over the window (LLM-890). The world's fade
 ## (sleep_fade.gd) is on layer 0, under this window; this tint follows it with
 ## the same colour and timings, over the sheet only, so the dimmed village
@@ -730,6 +804,8 @@ func _build_ui() -> void:
     tag_box.add_child(tag_text)
     root.add_child(tag)
 
+    _build_wear_scroll()
+
     _sleep_tint = ColorRect.new()
     _sleep_tint.name = "SleepTint"
     _sleep_tint.color = SleepFade.FADE_COLOR
@@ -850,6 +926,10 @@ func open(sid: String, in_room := "") -> void:
         _request_wares()
         _wares_left = WARES_SECONDS
     set_process(true)
+    # Another place's scroll does not follow the player into this one.
+    if came_in:
+        _hide_wear()
+    _note_wear()
     if not was_open:
         opened.emit()
 
@@ -889,11 +969,185 @@ func _condition_of(sid: String) -> String:
 func on_condition_changed(obj_id: String) -> void:
     if not visible or obj_id != structure_id:
         return
+    _note_wear()
     var r := _scene_of(structure_id, room_name)
     if r.is_empty() or _same_art(r, room):
         return
     room = r
     _apply_textures()
+
+
+## What the wear scroll says for the place `place` in a condition of wear;
+## "" for a sound place (or a condition with no words).
+static func wear_line(condition: String, place: String) -> String:
+    if not WEAR_LINES.has(condition):
+        return ""
+    return str(WEAR_LINES[condition]) % wear_subject(place)
+
+
+## The place as the scroll's subject: "The Tavern", but a name that already
+## says whose it is ("Ezekiel's Smithy") or has its own article stands alone.
+static func wear_subject(place: String) -> String:
+    var name := place.strip_edges()
+    if name == "":
+        return "This place"
+    if name.contains("'s ") or name.begins_with("The "):
+        return name
+    return "The " + name
+
+
+## The building's own name, as its ground floor's window is titled — the
+## window's title upstairs is the room's ("Upstairs").
+func _place_name() -> String:
+    return str(_scene_of(structure_id, "").get("title", room.get("title", "")))
+
+
+## Show the wear scroll if this place is worn and its scroll has not yet been
+## shown for this level of wear. A place found sound again (mended) is
+## forgotten, so wearing again shows the scroll again.
+func _note_wear() -> void:
+    var condition := _condition_of(structure_id)
+    if not WEAR_LINES.has(condition):
+        _wear_shown.erase(structure_id)
+        _hide_wear()
+        return
+    if str(_wear_shown.get(structure_id, "")) == condition:
+        return
+    _wear_shown[structure_id] = condition
+    _show_wear(condition)
+
+
+func _build_wear_scroll() -> void:
+    wear_scroll = PanelContainer.new()
+    wear_scroll.name = "WearScroll"
+    wear_scroll.visible = false
+    # A click anywhere on the scroll puts it away; it must not reach the room
+    # under it, which would walk the player there.
+    wear_scroll.mouse_filter = Control.MOUSE_FILTER_STOP
+    wear_scroll.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+    wear_scroll.z_index = WEAR_Z
+    wear_scroll.gui_input.connect(_on_wear_input)
+    var row := HBoxContainer.new()
+    row.alignment = BoxContainer.ALIGNMENT_CENTER
+    row.add_theme_constant_override("separation", 8)
+    row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    wear_scroll.add_child(row)
+    wear_seal = TextureRect.new()
+    wear_seal.name = "Seal"
+    wear_seal.texture = _seal_texture()
+    wear_seal.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+    wear_seal.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    wear_seal.stretch_mode = TextureRect.STRETCH_SCALE
+    wear_seal.custom_minimum_size = Vector2(WEAR_SEAL[0].length(), WEAR_SEAL.size()) * WEAR_SEAL_PX
+    wear_seal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+    wear_seal.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    row.add_child(wear_seal)
+    wear_label = _label(WEAR_FONT_SIZE, WEAR_INK)
+    wear_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    wear_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    wear_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+    wear_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    row.add_child(wear_label)
+    # The ×: says the scroll is only a word to the player, to be put away.
+    var shut := _label(WEAR_FONT_SIZE + 3, WEAR_INK_SOFT)
+    shut.name = "Shut"
+    shut.text = "×"
+    shut.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+    shut.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    row.add_child(shut)
+    _apply_wear_art()
+    root.add_child(wear_scroll)
+
+
+## The scroll's paper: the kit's scroll, 9-sliced across so its rolled ends
+## stay whole, or plain parchment colours until that picture is here.
+func _apply_wear_art() -> void:
+    if wear_scroll == null:
+        return
+    var paper := _texture(WEAR_SCROLL_PATH)
+    var style: StyleBox
+    if paper != null:
+        var st := StyleBoxTexture.new()
+        st.texture = paper
+        st.texture_margin_left = WEAR_SCROLL_END
+        st.texture_margin_right = WEAR_SCROLL_END
+        style = st
+    else:
+        var flat := StyleBoxFlat.new()
+        flat.bg_color = WEAR_PAPER
+        flat.border_color = WEAR_PAPER_EDGE
+        flat.set_border_width_all(2)
+        flat.set_corner_radius_all(3)
+        style = flat
+    style.content_margin_left = WEAR_PAD_X
+    style.content_margin_right = WEAR_PAD_X
+    style.content_margin_top = WEAR_PAD_TOP
+    style.content_margin_bottom = WEAR_PAD_BOTTOM
+    wear_scroll.add_theme_stylebox_override("panel", style)
+    wear_scroll.custom_minimum_size = Vector2(0, WEAR_SCROLL_HEIGHT)
+
+
+## The seal, drawn from WEAR_SEAL.
+static func _seal_texture() -> Texture2D:
+    var img := Image.create(WEAR_SEAL[0].length(), WEAR_SEAL.size(), false, Image.FORMAT_RGBA8)
+    for y in WEAR_SEAL.size():
+        var row: String = WEAR_SEAL[y]
+        for x in row.length():
+            img.set_pixel(x, y, WEAR_SEAL_COLOURS.get(row[x], Color(0, 0, 0, 0)))
+    return ImageTexture.create_from_image(img)
+
+
+func _show_wear(condition: String) -> void:
+    _hide_wear()
+    _apply_wear_art()
+    wear_label.text = wear_line(condition, _place_name())
+    wear_seal.visible = condition == "badly_worn"
+    wear_scroll.modulate.a = 0.0
+    wear_scroll.visible = true
+    wear_scroll.reset_size()
+    _place_wear_scroll()
+    _wear_tween = create_tween()
+    _wear_tween.tween_interval(WEAR_DELAY)
+    _wear_tween.tween_property(wear_scroll, "modulate:a", 1.0, WEAR_FADE_IN)
+    _wear_tween.tween_interval(WEAR_HOLD)
+    _wear_tween.tween_property(wear_scroll, "modulate:a", 0.0, WEAR_FADE_OUT)
+    _wear_tween.tween_callback(_hide_wear)
+
+
+func _hide_wear() -> void:
+    if _wear_tween != null and _wear_tween.is_valid():
+        _wear_tween.kill()
+    _wear_tween = null
+    if wear_scroll != null:
+        wear_scroll.visible = false
+
+
+func is_wear_showing() -> bool:
+    return wear_scroll != null and wear_scroll.visible
+
+
+## Centred across the top of the room picture, under the window's title, on
+## whole screen pixels so the paper's pixels stay crisp. A scroll wider than a narrow room
+## (on a large screen the room stops growing at MAX_PIXEL_SCALE while the
+## words grow with the window) hangs past the room's sides, but never off the
+## screen.
+func _place_wear_scroll() -> void:
+    if wear_scroll == null or not wear_scroll.visible or stage == null:
+        return
+    var at := stage.global_position + Vector2((stage.size.x - wear_scroll.size.x) / 2.0, WEAR_INSET)
+    var screen := get_viewport().get_visible_rect().size
+    at.x = clampf(at.x, WEAR_INSET, maxf(WEAR_INSET, screen.x - wear_scroll.size.x - WEAR_INSET))
+    at = (at * _stretch).round() / _stretch
+    if wear_scroll.global_position != at:
+        wear_scroll.global_position = at
+
+
+func _on_wear_input(event: InputEvent) -> void:
+    var pressed: bool = (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) \
+        or (event is InputEventScreenTouch and event.pressed)
+    if pressed:
+        _hide_wear()
+        get_viewport().set_input_as_handled()
 
 
 ## Whether two scenes of the window draw the same sheets, of those a change
@@ -927,6 +1181,7 @@ func close() -> void:
     _shutting = false
     _after_walk = {}
     hide_tag()
+    _hide_wear()
     set_process(false)
     closed.emit()
 
@@ -1004,6 +1259,9 @@ func _process(delta: float) -> void:
         _refresh_left = REFRESH_SECONDS
         refresh()
     _update_tag(delta)
+    # Every frame while it shows: the window's containers settle a frame or
+    # two after it opens or changes size, and the scroll follows the room.
+    _place_wear_scroll()
     _animate(delta)
     _tend_hearths(delta)
     _retry_sheet(delta)
@@ -4783,6 +5041,10 @@ func _retry_sheet(delta: float) -> void:
 func _on_texture_arrived(path: String) -> void:
     if not visible:
         return
+    if path == WEAR_SCROLL_PATH:
+        _apply_wear_art()
+        wear_scroll.reset_size()
+        _place_wear_scroll()
     _apply_textures()
     _draw_goods()
     if path == StallScenes.GOODS_SHEET and _handoff_now.is_empty() and not _handoffs.is_empty():
