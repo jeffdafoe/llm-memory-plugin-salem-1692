@@ -774,3 +774,71 @@ func TestEvaluateIdleBackstop_SkipsVisitor(t *testing.T) {
 		t.Errorf("SkippedScope = %d, want >= 1", tm.SkippedScope)
 	}
 }
+
+// seedWalledTavern seeds the Tavern as it stands live since its painted building
+// (LLM-1224/1225): an obstacle whose footprint (L3 R4 T7 B1) has the placement
+// anchor inside it, so all four tiles beside the anchor are wall, and whose door
+// (1, 1) sits on the bottom row, diagonal to the anchor. Every painted building
+// is drawn this way; the market stalls and the older art keep the anchor on the
+// bottom row.
+func (vw *visitorWorld) seedWalledTavern(t *testing.T) sim.StructureID {
+	t.Helper()
+	const id = "tavern"
+	vw.handles.Assets.Seed(map[sim.AssetID]*sim.Asset{
+		"tavern-asset": {
+			ID:              "tavern-asset",
+			Category:        "structure",
+			IsObstacle:      true,
+			FootprintLeft:   3,
+			FootprintRight:  4,
+			FootprintTop:    7,
+			FootprintBottom: 1,
+			DoorOffsetX:     intpV(1),
+			DoorOffsetY:     intpV(1),
+		},
+	})
+	vw.handles.VillageObjects.Seed(map[sim.VillageObjectID]*sim.VillageObject{
+		id: {
+			ID:          id,
+			AssetID:     "tavern-asset",
+			Pos:         sim.WorldPos{X: 1520, Y: 656}, // the live Tavern, tile (107, 132)
+			EntryPolicy: sim.EntryPolicyOpen,
+			Tags:        []string{sim.VisitorTagTavern},
+		},
+	})
+	vw.handles.Structures.Seed(map[sim.StructureID]*sim.Structure{
+		id: {ID: id, DisplayName: "Tavern"},
+	})
+	return id
+}
+
+// TestVisitorArrivesAndLeavesByAWalledInTavern: the edge tile a visitor comes in
+// or goes out on must connect to the door he walks to, not to a tile beside the
+// anchor. With the anchor walled in, the old check found no edge tile on any
+// side: from 2026-12-08 no traveler bound for the Tavern or a painted shop could
+// arrive ("no valid edge tile this cycle"), and from 2026-12-06 no visitor walked
+// out at daybreak; cleanup removed each one where he stood.
+func TestVisitorArrivesAndLeavesByAWalledInTavern(t *testing.T) {
+	vw := newVisitorWorld()
+	vw.seedWalledTavern(t)
+	w, cancel := vw.load(t)
+	defer cancel()
+
+	res, err := w.Send(sim.ForceVisitorSpawn(sim.ForceVisitorPasser, visitorSpawnDaytime, rand.New(rand.NewSource(1))))
+	if err != nil {
+		t.Fatalf("a passer-through bound for the walled-in Tavern did not arrive: %v", err)
+	}
+	if res.(sim.ForcedVisitor).ID == "" {
+		t.Fatal("ForceVisitorSpawn returned no actor")
+	}
+
+	now := visitorSpawnDaytime
+	seedDepartVisitor(t, w, "vstr-elias", sim.VisitorPhasePresent, now.Add(-time.Minute))
+	tm := sendT(t, w, sim.TickVisitorCascade(sim.VisitorTickInputs{Now: now, Rand: rand.New(rand.NewSource(7))})).(sim.VisitorCascadeTelemetry)
+	if tm.DespawnsStarted != 1 {
+		t.Fatalf("DespawnsStarted = %d, want 1: no exit walk past the walled-in Tavern", tm.DespawnsStarted)
+	}
+	if moveIntentOf(t, w, "vstr-elias") == nil {
+		t.Error("the departing visitor has no walk to the map edge")
+	}
+}
