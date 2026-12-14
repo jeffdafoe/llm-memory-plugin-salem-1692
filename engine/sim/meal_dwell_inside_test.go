@@ -1,6 +1,8 @@
 package sim_test
 
 import (
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -180,5 +182,66 @@ func TestPayWithItem_EatHereBundle_IndoorMeal_DwellPinsToBuilding(t *testing.T) 
 	}
 	if _, ok := readLiveActor(t, w, "alice").DwellCredits[tavernMealKey]; !ok {
 		t.Fatalf("bundle meal credit ended on the first tick")
+	}
+}
+
+// TestAcceptPay_ConsumeNow_ThenConsumeIsMealUnderwayNoOp (LLM-1315): the live
+// sequence end to end. An eat-here stew is bought and accepted inside the Tavern
+// (the meal never enters the buyer's pack); the buyer then calls consume on it.
+// The consume must be the TerminalNoOpError the harness ends the tick on — which
+// also proves the settle path stamps a credit mealUnderwayFor recognizes — must
+// leave the credit untouched, and the next dwell tick must still advance it.
+func TestAcceptPay_ConsumeNow_ThenConsumeIsMealUnderwayNoOp(t *testing.T) {
+	w, stop := buildPayWithItemWorld(t, "h1", "sc1", []pwiActor{
+		{id: "alice", displayName: "Alice", kind: sim.KindNPCShared, huddleID: "h1", coins: 50},
+		{id: "john", displayName: "John", kind: sim.KindNPCShared, huddleID: "h1", inventory: map[sim.ItemKind]int{"stew": 5}},
+	})
+	defer stop()
+	seedLiveTavern(t, w, "alice", true)
+	at := time.Now().UTC()
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		world.Actors["alice"].Needs = map[sim.NeedKey]int{"hunger": 20}
+		return nil, nil
+	}}); err != nil {
+		t.Fatalf("seed needs: %v", err)
+	}
+	seedLedgerEntry(t, w, sim.PayLedgerEntry{
+		ID: 1, BuyerID: "alice", SellerID: "john",
+		ItemKind: "stew", Qty: 1, Amount: 5, ConsumeNow: true,
+		State: sim.PayLedgerStatePending, ExpiresAt: at.Add(3 * time.Minute),
+		SceneID: "sc1", HuddleID: "h1",
+	})
+	if _, err := w.Send(sim.AcceptPay("john", 1, at)); err != nil {
+		t.Fatalf("AcceptPay: %v", err)
+	}
+	before := readLiveActor(t, w, "alice")
+	credit, ok := before.DwellCredits[tavernMealKey]
+	if !ok || credit.RemainingTicks == nil {
+		t.Fatalf("no item meal credit at the Tavern after the eat-here purchase; credits %v", before.DwellCredits)
+	}
+	ticksBefore := *credit.RemainingTicks
+	if before.Inventory["stew"] != 0 {
+		t.Fatalf("buyer holds %d stew; an eat-here purchase must not enter the pack", before.Inventory["stew"])
+	}
+
+	_, err := w.Send(sim.Consume("alice", "stew", 1, at.Add(30*time.Second)))
+	var noop sim.TerminalNoOpError
+	if !errors.As(err, &noop) {
+		t.Fatalf("consume mid-meal: want TerminalNoOpError, got %T %v", err, err)
+	}
+	if !strings.HasPrefix(err.Error(), "You are already eating that") {
+		t.Errorf("message = %q, want the meal-underway wording", err.Error())
+	}
+	after := readLiveActor(t, w, "alice")
+	if c, ok := after.DwellCredits[tavernMealKey]; !ok || c.RemainingTicks == nil || *c.RemainingTicks != ticksBefore {
+		t.Fatalf("the no-op changed the meal credit: %v", after.DwellCredits)
+	}
+
+	if _, err := w.Send(sim.ApplyDwellTick(at.Add(2 * time.Minute))); err != nil {
+		t.Fatalf("ApplyDwellTick: %v", err)
+	}
+	ticked, ok := readLiveActor(t, w, "alice").DwellCredits[tavernMealKey]
+	if !ok || ticked.RemainingTicks == nil || *ticked.RemainingTicks != ticksBefore-1 {
+		t.Fatalf("meal did not advance on the next dwell tick after the no-op: %v", ticked)
 	}
 }

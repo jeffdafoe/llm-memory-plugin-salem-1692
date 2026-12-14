@@ -254,7 +254,7 @@ func TestRenderActiveDwellCredit_StayMessage(t *testing.T) {
 				Source: sim.DwellSourceItem, Kind: "porridge", Attribute: "hunger",
 				StructureLabel: "the Inn", RemainingTicks: &rt, PeriodMinutes: 2,
 			},
-			want: "eating porridge at the Inn, it will take you 12 more minute(s) to finish eating it all. If you leave now you will waste the rest, and you will remain hungry",
+			want: "eating porridge at the Inn, your meal goes on as you sit — there is nothing more to do for it. It will last 12 more minute(s). If you leave before then you will waste the rest, and you will remain hungry. There is no porridge in your pack, so there is nothing to consume for this meal",
 		},
 		{
 			name: "item drink: drink wording",
@@ -262,7 +262,17 @@ func TestRenderActiveDwellCredit_StayMessage(t *testing.T) {
 				Source: sim.DwellSourceItem, Kind: "ale", Attribute: "thirst",
 				StructureLabel: "the Tavern", RemainingTicks: &rt, PeriodMinutes: 2,
 			},
-			want: "drinking ale at the Tavern, it will take you 12 more minute(s) to finish drinking it all. If you leave now you will waste the rest, and you will remain thirsty",
+			want: "drinking ale at the Tavern, your drink goes on as you sit — there is nothing more to do for it. It will last 12 more minute(s). If you leave before then you will waste the rest, and you will remain thirsty. There is no ale in your pack, so there is nothing to consume for this drink",
+		},
+		{
+			// LLM-1315: with some of the item still in the pack, a consume is a
+			// real choice (another helping), so the line says nothing about it.
+			name: "item meal with more in the pack: no nothing-to-consume sentence",
+			c: DwellCreditView{
+				Source: sim.DwellSourceItem, Kind: "bread", Attribute: "hunger",
+				StructureLabel: "the Bakery", RemainingTicks: &rt, PeriodMinutes: 2, HeldQty: 2,
+			},
+			want: "eating bread at the Bakery, your meal goes on as you sit — there is nothing more to do for it. It will last 12 more minute(s). If you leave before then you will waste the rest, and you will remain hungry",
 		},
 		{
 			name: "object dwell (tiredness): open-ended stay clause, no countdown/coins",

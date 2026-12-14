@@ -501,6 +501,14 @@ func Consume(actorID ActorID, itemName string, qty int, at time.Time) Command {
 			label := consumeItemLabel(def, kind)
 			have := actor.Inventory[kind]
 			if have == 0 {
+				// LLM-1315: the actor is mid-meal on this very item — bought to eat
+				// on the spot, so it never entered the pack. A consume here is the
+				// model trying to "finish" a meal that goes on by itself. End the
+				// tick on it (TerminalNoOpError) instead of a retryable error, which
+				// the model re-fired round after round in the same tick.
+				if credit := mealUnderwayFor(w, actor, kind); credit != nil {
+					return nil, TerminalNoOpError{Msg: mealUnderwayMessage(label, credit.Attribute)}
+				}
 				return nil, fmt.Errorf("you don't have any %s to consume: %w", label, ErrInsufficientInventory)
 			}
 			if def == nil || !def.Consumable() {

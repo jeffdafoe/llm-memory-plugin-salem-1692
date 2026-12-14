@@ -299,14 +299,14 @@ func TestCommitResultContent_SettledQuoteTake(t *testing.T) {
 			name:   "eat-here dwell meal: stay-and-finish closer",
 			vc:     ValidatedCall{Name: "pay_with_item", DecodedArgs: args("Porridge", 1, 10)},
 			result: sim.PayWithItemResult{State: sim.PayLedgerStateAccepted, FastPath: true, BuyerAte: 1, SatisfiesNeed: "hunger", MealMinutes: 12},
-			want:   "[ok] Settled on the spot — you pay John Ellis 10 coins for 1 porridge. You start eating it now. It will take you 12 more minute(s) to finish eating it all. If you leave now you will waste the rest and the coins you paid, and you will remain hungry. Buy no more food now. Call done() to keep eating where you sit.",
+			want:   "[ok] Settled on the spot — you pay John Ellis 10 coins for 1 porridge. You start eating it now. Your meal goes on as you sit — there is nothing more to do for it. It will last 12 more minute(s). If you leave before then you will waste the rest and the coins you paid, and you will remain hungry. Buy no more food now. Call done() to keep eating where you sit.",
 		},
 		{
 			// Drink dwell: same shape, drink wording (food-agnostic via need).
 			name:   "eat-here dwell drink: drink wording",
 			vc:     ValidatedCall{Name: "pay_with_item", DecodedArgs: args("Ale", 1, 2)},
 			result: sim.PayWithItemResult{State: sim.PayLedgerStateAccepted, FastPath: true, BuyerAte: 1, SatisfiesNeed: "thirst", MealMinutes: 8},
-			want:   "[ok] Settled on the spot — you pay John Ellis 2 coins for 1 ale. You start drinking it now. It will take you 8 more minute(s) to finish drinking it all. If you leave now you will waste the rest and the coins you paid, and you will remain thirsty. Buy no more drink now. Call done() to keep drinking where you sit.",
+			want:   "[ok] Settled on the spot — you pay John Ellis 2 coins for 1 ale. You start drinking it now. Your drink goes on as you sit — there is nothing more to do for it. It will last 8 more minute(s). If you leave before then you will waste the rest and the coins you paid, and you will remain thirsty. Buy no more drink now. Call done() to keep drinking where you sit.",
 		},
 		{
 			// WORK-391 needs-clamp split on a multi-unit order.

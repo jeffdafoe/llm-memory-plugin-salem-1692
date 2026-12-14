@@ -1503,6 +1503,9 @@ func buildActiveDwellCredits(snap *sim.Snapshot, a *sim.ActorSnapshot) []DwellCr
 			DwellDelta:     c.DwellDelta,
 			LastCreditedAt: c.LastCreditedAt,
 		}
+		if c.Source == sim.DwellSourceItem && c.Kind != "" {
+			view.HeldQty = a.Inventory[c.Kind]
+		}
 		if c.RemainingTicks != nil {
 			rt := *c.RemainingTicks
 			view.RemainingTicks = &rt

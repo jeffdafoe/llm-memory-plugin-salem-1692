@@ -358,6 +358,79 @@ func TestHarnessPool_TerminalNoOpEndsTickNotBudgetForced(t *testing.T) {
 	}
 }
 
+// --- LLM-1315: consume of the meal being eaten ends the tick ---------------
+
+// The live loop: Alice is mid-way through a bowl of stew she bought to eat on the
+// spot (an item dwell credit at the Tavern, none in her pack), and the weak model
+// calls consume on it round after round. With the REAL consume tool registered,
+// the first call must end the tick in ONE round as a terminal no-op success —
+// not a retryable [error] the model re-fires — and the meal credit must be left
+// as it was, for the dwell tick to keep advancing.
+func TestHarnessPool_ConsumeOfMealUnderwayEndsTick(t *testing.T) {
+	r := NewRegistry()
+	if err := RegisterConsume(r); err != nil {
+		t.Fatalf("RegisterConsume: %v", err)
+	}
+	client := llm.NewFakeClient(
+		callTurn("c1", "consume", `{"item":"stew","qty":1}`),
+		callTurn("c2", "consume", `{"item":"stew","qty":1}`),
+		callTurn("c3", "consume", `{"item":"stew","qty":1}`),
+		callTurn("c4", "consume", `{"item":"stew","qty":1}`),
+	)
+	f := newIntegrationFixture(t, r, client)
+	defer f.stop()
+
+	mealKey := sim.DwellCreditKey{ObjectID: "tavern", Attribute: "hunger", Source: sim.DwellSourceItem}
+	remaining := 8
+	if _, err := f.world.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		world.ItemKinds["stew"] = &sim.ItemKindDef{
+			Name: "stew", DisplayLabel: "Stew", DisplayLabelSingular: "bowl of stew",
+			Category: sim.ItemCategoryFood, Satisfies: []sim.ItemSatisfaction{{Attribute: "hunger", Immediate: 2}},
+		}
+		a := world.Actors["alice"]
+		a.InsideStructureID = "tavern"
+		a.DwellCredits = map[sim.DwellCreditKey]*sim.DwellCredit{
+			mealKey: {ObjectID: "tavern", Kind: "stew", Attribute: "hunger", Source: sim.DwellSourceItem, RemainingTicks: &remaining, DwellDelta: -1, DwellPeriodMinutes: 2},
+		}
+		return nil, nil
+	}}); err != nil {
+		t.Fatalf("seed meal: %v", err)
+	}
+
+	now := time.Now()
+	seedDueWarrant(t, f.world, now)
+	if _, err := f.world.Send(sim.EvaluateReactors(now)); err != nil {
+		t.Fatalf("EvaluateReactors: %v", err)
+	}
+
+	rec := f.waitForTerminalTelemetry(t)
+	if rec.Kind != "completed" {
+		t.Fatalf("tick did not complete cleanly: kind=%q", rec.Kind)
+	}
+	if got := rec.Detail["terminal_status"]; got != "success" {
+		t.Errorf("terminal_status: got %q, want \"success\" — the meal-underway consume ends the tick as a terminal no-op", got)
+	}
+	if n := len(client.Requests()); n != 1 {
+		t.Errorf("LLM rounds: got %d, want 1 — the consume ends the tick instead of being re-fired", n)
+	}
+	if failed := rec.Detail["tools_failed_rejected"]; strings.Contains(failed, "consume") {
+		t.Errorf("consume recorded as failed/rejected (%q); want a terminal no-op success", failed)
+	}
+	view, err := f.world.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		c := world.Actors["alice"].DwellCredits[mealKey]
+		if c == nil || c.RemainingTicks == nil {
+			return -1, nil
+		}
+		return *c.RemainingTicks, nil
+	}})
+	if err != nil {
+		t.Fatalf("read credit: %v", err)
+	}
+	if view.(int) != 8 {
+		t.Errorf("meal credit RemainingTicks = %v after the no-op, want 8 untouched", view)
+	}
+}
+
 // --- LLM-317: a NonTerminalNoOpError does NOT end the tick ---------------
 
 // The non-terminal sibling of the test above. A commit whose command returns a
