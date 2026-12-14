@@ -574,6 +574,7 @@ NEAR_DOORS = {
     "home_red_medium": 56,
     "home_red_small": 56,
     "home_blue_tiny": 56,
+    "home_ironmaster": 40,                          # the Ironmaster's Cottage: its door a little west of the front's middle
 }
 
 
@@ -923,8 +924,8 @@ def fire_strip(w, h, seed=0, over=trammel_pot, solid=FIRE_SOLID):
 def coverlet(room, x0, y0, x1, y1, cols, rnd, pattern="check"):
     """A woven wool coverlet over a bed, kept inside its rect: a small
     two-tone check of cols crossed by thin undyed threads (pattern "check",
-    a linsey-woolsey), or overshot diamonds in cols on undyed linen
-    ("overshot"); soft folds down its length, its left edge lit and its right
+    a linsey-woolsey), a plaid with a ground of cols ("plaid"), or overshot
+    diamonds in cols on undyed linen ("overshot"); soft folds down its length, its left edge lit and its right
     in shade."""
     # Woven on a layer of its own and pasted inside the rect, so a pattern
     # that runs past the edges is trimmed there.
@@ -950,6 +951,38 @@ def coverlet(room, x0, y0, x1, y1, cols, rnd, pattern="check"):
             room.rect(x0 + 3 + k * 6, y0, x0 + 3.35 + k * 6, y1, ramp(LINEN, 0.45))
         for k in range(int((y1 - y0) / 6) + 1):
             room.rect(x0, y0 + 3 + k * 6, x1, y0 + 3.35 + k * 6, ramp(LINEN, 0.45))
+    elif pattern == "plaid":
+        # A homespun plaid: a ground of cols, indigo bands both ways of
+        # uneven widths and spacing, a little darker where they cross (warp
+        # and weft of one colour), a thin madder line in some of the gaps;
+        # all of it dull, close in tone, the band edges broken by the wool's
+        # flecks so it reads as cloth, not a printed tartan.
+        room.rect(x0, y0, x1, y1, ramp(cols, 0.38))
+
+        def bands(lo, hi):
+            out, at = [], lo + rnd.uniform(0.5, 2.5)
+            while at < hi:
+                w = rnd.uniform(2.2, 4.4)
+                out.append((at, w))
+                at += w + rnd.uniform(3.6, 6.4)
+            return out
+        across, down = bands(x0, x1), bands(y0, y1)
+        for bx, bw in across:
+            room.rect(bx, y0, bx + bw, y1, ramp(INDIGO, 0.3))
+        for by, bh in down:
+            room.rect(x0, by, x1, by + bh, ramp(INDIGO, 0.3))
+            for bx, bw in across:
+                room.rect(bx, by, bx + bw, by + bh, ramp(INDIGO, 0.18))
+        for (bx, bw), (nx, _w) in zip(across, across[1:]):
+            if rnd.random() < 0.6:
+                lx = (bx + bw + nx) / 2
+                room.rect(lx - 0.2, y0, lx + 0.2, y1, ramp(MADDER, 0.32))
+        for (by, bh), (ny, _h) in zip(down, down[1:]):
+            if rnd.random() < 0.6:
+                ly = (by + bh + ny) / 2
+                room.rect(x0, ly - 0.2, x1, ly + 0.2, ramp(MADDER, 0.32))
+        room.speckle(x0, y0, x1, y1, (x1 - x0) * (y1 - y0) / 3, cols, (0.28, 0.5), rnd, (0.3, 0.6))
+        room.speckle(x0, y0, x1, y1, (x1 - x0) * (y1 - y0) / 5, INDIGO, (0.2, 0.36), rnd, (0.3, 0.6))
     else:
         room.rect(x0, y0, x1, y1, ramp(LINEN, 0.5))
         size = 5.0

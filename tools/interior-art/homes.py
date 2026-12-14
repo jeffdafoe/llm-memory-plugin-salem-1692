@@ -24,8 +24,13 @@ floor, Indian corn and onions hung up, a firelock over the hearth (medium) and
 a flagstone floor with grain sacks (small). The blue houses have an ochre
 limewash over a blue-grey painted wainscot, a brick chimney with a brass
 kettle and warming pan, green and butternut coverlets, a great wheel (tiny)
-or a pewter shelf, a tin lantern and the loft ladder (small). The tent is the
-player's linen wedge tent seen from inside, in the painted camp's materials.
+or a pewter shelf, a tin lantern and the loft ladder (small). The Ironmaster's
+Cottage (home_ironmaster) is a single Scot's one room: bare boards on the oak
+frame, a fieldstone hearth at the east end under the outside chimney with a
+bloom from the Bloomery on its stone and an oatcake girdle on its breast, his
+tongs and hammer on the wall, a blue bonnet and a leather apron on the pegs,
+one bed under a plaid. The tent is the player's linen wedge tent seen from
+inside, in the painted camp's materials.
 
 Each room's geometry is declared once here (ROOMS): its size, every piece's
 rect and sort line with its painter, every bed's cover rect, every anim's
@@ -44,6 +49,7 @@ from PIL import Image
 
 import common as C
 import homes_kit as K
+import workshop as W    # board_wall: the Ironmaster's Cottage is boarded inside, as the Workshop is
 
 # The painted rooms are drawn at twice the room's pixels (interior_rooms.gd
 # entry "density": 2).
@@ -59,6 +65,7 @@ KETTLE_FIRE = dict(FIRE, sheet="res://assets/interiors/home_fire_kettle.png")
 # limewash, the painted boards, the brick and the brass.
 RED_PALETTE = C.ROOM_PALETTE + K.CORN
 BLUE_PALETTE = C.ROOM_PALETTE + K.OCHRE + K.PAINT + K.BRICK + K.LIME + K.BRASS
+IRONMASTER_PALETTE = C.ROOM_PALETTE + W.BOARD + K.LEATHER
 PIECE_PALETTE = C.PIECE_PALETTE + K.GREEN + K.BUTTERNUT + K.WOOL + K.HEMP + K.CORN + C.LINEN
 
 
@@ -246,6 +253,62 @@ def blue_tiny_room(seed=975):
     return C.shrink(room, BLUE_PALETTE)
 
 
+def ironmaster_room(seed=1301):
+    """home_ironmaster, 96 x 96 (the Ironmaster's Cottage's footprint, 6 x 6
+    tiles, LLM-1301): the board wall with the casement over the bed's foot,
+    his tongs and hammer on the wall, the hearth at the right under the
+    cottage's east chimney; the door a little west of the middle, under the
+    painted front door."""
+    w, h, wall = 96, 96, 48
+    rnd = random.Random(seed)
+    room = C.Room(w, h)
+    C.floorboards(room, 0, wall, w, h, rnd)
+    # The floor worn at the door (LLM-1233): the cue for the way out.
+    C.way_wear(room, C.NEAR_DOORS["home_ironmaster"], h - 4, -1, seed + 1233)
+    # Charcoal dust trodden in from the Bloomery, door to hearth.
+    K.charcoal_path(room, [(40, 92), (40, 66), (52, 59), (64, 58)], rnd)
+    # The clapboards seen from within, never plastered, on the oak frame:
+    # the girt under the ceiling, a post at the west wall and one between
+    # the window and the tools.
+    W.board_wall(room, 0, w, 0, wall - 2, rnd)
+    C.timber(room, 0, 4, w, 8, 0.42, rnd)
+    for px in (0, 43):
+        C.timber(room, px, 0, px + 4, wall - 2, 0.4, rnd)
+    C.casement(room, 28, 14, 40, 28)
+    # Stronger than the other homes' pools: most of this one falls past the
+    # bed's foot, where it is the floor's only light.
+    C.light_pool(room, 28, wall + 1, 40, wall + 30, 165)
+    C.wear(room, 74, 60, 10, 6)
+    C.wall_foot(room, 0, w, wall)
+    # The hearth's firebox is where the fire anim plays (ROOMS anims), 4 px
+    # off the east wall, the fire irons stood forward on the floor as in the
+    # red houses.
+    C.hearth(room, 56, 92, 0, wall, firebox("home_ironmaster"), rnd, irons=(3, 7))
+    # Big rough fieldstones, not the kit's coursed ones (designer: those
+    # read as brick and crowd a small room).
+    K.fieldstone_breast(room, 56, 92, 0, wall, firebox("home_ironmaster"), rnd, irons=(3, 7))
+    # Smoke gathered under the ceiling over the hearth, on the boards, the
+    # girt and the breast, before what hangs there; ash raked out over the
+    # hearth stone and the boards before it, under the bloom.
+    K.smoked_wall(room, 26, w, 0, wall, 74, 48, 200, rnd)
+    K.ash_spill(room, 57, 93, 48, 59, rnd)
+    K.girdle(room, 60, 15)
+    K.bloom(room, 61.5, 48.6, rnd)
+    K.smith_tools(room, 49, 12)
+    # His bonnet and apron on a peg rail over the bed (the rail's pegs at
+    # 11 and 21: C.peg_rail draws only the pegs for things it does not know).
+    C.peg_rail(room, 6, 26, 13, rnd, ("bonnet", "apron"))
+    K.bonnet(room, 11, 13)
+    K.leather_apron(room, 21, 13, rnd)
+    # His work boots where he pulled them off, against the wall under the
+    # tongs, by the hearth to dry.
+    K.work_boots(room, 41, 54, rnd)
+    shadows(room, "home_ironmaster")
+    # The near wall cut at the floor, the door's gap in it (LLM-1233).
+    C.near_wall(room, "home_ironmaster", w, h, rnd, 0.42)
+    return C.shrink(room, IRONMASTER_PALETTE)
+
+
 def tent_room(seed=979):
     """tent, 96 x 112: the player's linen wedge tent from inside, its back
     end closed, the ground from the back wall (y 48) to the door; a lantern
@@ -266,6 +329,15 @@ def tent_room(seed=979):
 
 def _bed(cover, pattern):
     return lambda room, x, y, w, h, rnd: C.rope_bed(room, x, y, w, h, cover, rnd, pattern)
+
+
+def _grimy_bed(cover, pattern):
+    """A rope bed whose pillow and turned-down sheet have gone grey: a man
+    alone, with charcoal in his skin (the Ironmaster's Cottage)."""
+    def paint(room, x, y, w, h, rnd):
+        C.rope_bed(room, x, y, w, h, cover, rnd, pattern)
+        K.grimy(room, x + w / 2 - 10.5, y + 4, x + w / 2 + 10.5, y + 14, 110, rnd)
+    return paint
 
 
 def _pallet(cover, stripe):
@@ -367,6 +439,19 @@ ROOMS = {
         "covers": {"bed_north": (80, 56, 32, 32), "bed_south": (80, 110, 32, 32)},
         "anims": [KETTLE_FIRE],
     },
+    "home_ironmaster": {
+        "sheets": ("home_ironmaster_common", "home_ironmaster_pieces"),
+        "daylight": "home_ironmaster_daylight",
+        "size": (96, 96),
+        "pieces": [
+            ((0, 44, 32, 44, 71), _grimy_bed(K.GREEN, "plaid")),
+            ((49, 70, 22, 22, 88), _table),
+        ],
+        "seats": ((78, 92),),
+        "covers": {"bed": (0, 56, 32, 32)},
+        # The hearth at the east end, under the cottage's outside chimney.
+        "anims": [dict(FIRE, x=66)],
+    },
     "tent": {
         "sheets": ("tent_common", "tent_pieces"),
         "daylight": "tent_daylight",
@@ -402,6 +487,9 @@ SHEETS = {
     "home_blue_tiny_common": lambda: C.split_daylight(blue_tiny_room)[0],
     "home_blue_tiny_daylight": lambda: C.split_daylight(blue_tiny_room)[1],
     "home_blue_tiny_pieces": lambda: pieces_sheet("home_blue_tiny", 976),
+    "home_ironmaster_common": lambda: C.split_daylight(ironmaster_room)[0],
+    "home_ironmaster_daylight": lambda: C.split_daylight(ironmaster_room)[1],
+    "home_ironmaster_pieces": lambda: pieces_sheet("home_ironmaster", 1302),
     "tent_common": lambda: C.split_daylight(tent_room)[0],
     "tent_daylight": lambda: C.split_daylight(tent_room)[1],
     "tent_pieces": lambda: pieces_sheet("tent", 980, K.TENT_PIECE_PALETTE, outline=0.3, ring=0.15),
@@ -445,6 +533,25 @@ def entry_anims(key, text=None):
     return records
 
 
+def _grimy_selftest():
+    """homes_kit.grimy dirties what is painted and nothing else: over an
+    opaque, a half-transparent and a transparent patch, every alpha stays as
+    it was, and the painted patches' colour changes."""
+    room = C.Room(12, 4)
+    room.rect(0, 0, 4, 4, C.ramp(C.LINEN, 0.8))
+    room.d.rectangle((4 * C.S, 0, 8 * C.S - 1, 4 * C.S - 1), fill=(200, 192, 160, 128))
+    before = room.lay.copy()
+    K.grimy(room, 0, 0, 12, 4, 200, random.Random(1))
+    faults = []
+    if room.lay.split()[3].tobytes() != before.split()[3].tobytes():
+        faults.append("an alpha changed")
+    for x in (2, 6):
+        px = (x * C.S, 2 * C.S)
+        if room.lay.getpixel(px)[:3] == before.getpixel(px)[:3]:
+            faults.append("the painted pixel at room x %d is not dirtied" % x)
+    return faults
+
+
 def check(out_dir):
     """Each sheet is exactly what this script paints now and of its size;
     each room's entry in interior_rooms.gd names these sheets at this
@@ -457,6 +564,9 @@ def check(out_dir):
     # every sheet unchanged, so the sheets alone cannot show it.
     for f in C.selftest():
         print("common selftest: " + f)
+        ok = False
+    for f in _grimy_selftest():
+        print("grimy selftest: " + f)
         ok = False
     sheets = {}
     for name, build in SHEETS.items():

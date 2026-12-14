@@ -810,3 +810,306 @@ def snapsack(room, x, y, w, h):
     room.ellipse(kx, base - 5.6, kx + 3.2, base - 4.4, ramp(C.PEWTER, 0.2))
     room.d.arc(((kx + 2.4) * S, (base - 4.4) * S, (kx + 4.6) * S, (base - 1.4) * S), 270, 90, fill=ramp(C.PEWTER, 0.6),
                width=int(0.5 * S))
+
+
+# ---------------------------------------------------------------- the Ironmaster's Cottage (LLM-1301)
+
+def bonnet(room, px, y):
+    """A Scots blue bonnet hung on the peg at (px, y): a flat, broad wool
+    cap seen from the side, its band tight under it, a red toorie on top."""
+    room.ellipse(px - 4.8, y + 1.4, px + 4.8, y + 5.0, ramp(C.INDIGO, 0.42))
+    room.ellipse(px - 4.4, y + 1.4, px + 2.0, y + 3.6, ramp(C.INDIGO, 0.62))
+    room.rect(px - 3.0, y + 4.2, px + 3.0, y + 5.6, ramp(C.INDIGO, 0.18))
+    room.ellipse(px - 0.9, y + 0.2, px + 0.9, y + 2.0, ramp(C.MADDER, 0.7))
+
+
+def leather_apron(room, px, y, rnd):
+    """The smith's leather apron hung by its neck strap from the peg at
+    (px, y): the strap's loop, the bib widening into a long skirt, scorched
+    dark here and there by sparks, its left edge in the light."""
+    room.line([(px - 2.2, y + 4.0), (px, y + 1.4), (px + 2.2, y + 4.0)], ramp(LEATHER, 0.3), 0.5)
+    room.poly([(px - 2.6, y + 4.0), (px + 2.6, y + 4.0), (px + 3.0, y + 9.0), (px + 4.6, y + 21.0),
+               (px - 4.4, y + 21.0), (px - 3.0, y + 9.0)], ramp(LEATHER, 0.42))
+    room.poly([(px - 2.6, y + 4.0), (px - 1.4, y + 4.0), (px - 2.0, y + 9.0), (px - 3.0, y + 21.0),
+               (px - 4.4, y + 21.0), (px - 3.0, y + 9.0)], ramp(LEATHER, 0.64))
+    room.rect(px - 4.4, y + 20.2, px + 4.6, y + 21.0, ramp(LEATHER, 0.2))
+    # A fold down the skirt, charcoal rubbed into it where his hands wipe,
+    # and spark burns low on it.
+    room.line([(px + 0.6, y + 9.5), (px + 1.2, y + 20.4)], ramp(LEATHER, 0.25), 0.4)
+    for sx, sy in ((px - 1.6, y + 12.5), (px + 1.8, y + 15.0), (px - 0.4, y + 18.2)):
+        room.ellipse(sx - 1.6, sy - 1.0, sx + 1.6, sy + 1.0, ramp(LEATHER, 0.14))
+    for _ in range(9):
+        bx, by = px + rnd.uniform(-3.0, 3.0), y + rnd.uniform(12.0, 19.5)
+        room.ellipse(bx - 0.4, by - 0.3, bx + 0.4, by + 0.3, ramp(C.SOOT, 0.4))
+
+
+def smith_tools(room, x, y):
+    """A pair of long tongs and a hand hammer hung on two nails in the
+    wall, from x: the tongs' reins down to their jaws, bowed out and turned
+    in at the tips; the hammer by its head, handle down. Each stroke is laid
+    on a dark one a little wider, so the worn iron stands off the boards."""
+    def iron(pts, tone, w):
+        room.line(pts, ramp(C.SOOT, 0.1), w + 0.7)
+        room.line(pts, ramp(C.IRON, tone), w)
+    room.rect(x - 0.4, y - 0.4, x + 0.4, y + 0.4, ramp(C.IRON, 0.7))
+    iron([(x - 0.4, y + 0.6), (x - 1.0, y + 16.0), (x - 2.4, y + 19.4), (x - 1.4, y + 21.8)], 0.78, 0.8)
+    iron([(x + 0.4, y + 0.6), (x + 1.2, y + 16.0), (x + 2.6, y + 19.4), (x + 1.6, y + 21.8)], 0.58, 0.8)
+    room.ellipse(x - 1.2, y + 15.4, x + 1.4, y + 17.0, ramp(C.SOOT, 0.1))
+    room.ellipse(x - 0.7, y + 15.7, x + 0.9, y + 16.7, ramp(C.IRON, 0.85))
+    hx = x + 5.4
+    room.rect(hx - 0.4, y - 0.4, hx + 0.4, y + 0.4, ramp(C.IRON, 0.7))
+    room.rect(hx - 0.95, y + 2.4, hx + 0.95, y + 13.0, ramp(C.SOOT, 0.1))
+    room.rect(hx - 0.6, y + 2.6, hx + 0.6, y + 12.6, ramp(C.OAK, 0.62))
+    room.rect(hx - 0.6, y + 2.6, hx - 0.1, y + 12.6, ramp(C.OAK, 0.85))
+    room.rect(hx - 3.0, y - 0.2, hx + 3.2, y + 3.2, ramp(C.SOOT, 0.1))
+    room.rect(hx - 2.6, y + 0.2, hx + 2.8, y + 2.8, ramp(C.IRON, 0.5))
+    room.rect(hx - 2.6, y + 0.2, hx + 2.8, y + 0.9, ramp(C.IRON, 0.82))
+    room.rect(hx + 2.0, y + 0.2, hx + 2.8, y + 2.8, ramp(C.IRON, 0.72))
+
+
+def girdle(room, cx, y):
+    """An iron girdle for oatcakes hung flat on a hook at (cx, y): a round
+    plate, its rim lit at the upper left, the bow handle arched over it to
+    the hook."""
+    room.d.arc(((cx - 4.0) * C.S, (y + 0.2) * C.S, (cx + 4.0) * C.S, (y + 8.0) * C.S), 180, 360,
+               fill=ramp(C.IRON, 0.5), width=int(0.6 * C.S))
+    room.rect(cx - 0.4, y - 0.4, cx + 0.4, y + 0.6, ramp(C.IRON, 0.7))
+    room.ellipse(cx - 4.8, y + 3.2, cx + 4.8, y + 12.8, ramp(C.IRON, 0.15))
+    room.ellipse(cx - 4.4, y + 3.6, cx + 4.4, y + 12.4, ramp(C.IRON, 0.32))
+    room.d.arc(((cx - 4.4) * C.S, (y + 3.6) * C.S, (cx + 4.4) * C.S, (y + 12.4) * C.S), 160, 290,
+               fill=ramp(C.IRON, 0.7), width=int(0.5 * C.S))
+
+
+def bloom(room, x, y, rnd):
+    """An iron bloom from the Bloomery set on the hearth stone at (x, y), its
+    top-left, about 9 x 6 room px: a knobbly lump of spongy raw iron, grey
+    and rust-brown, its pits dark, its knobs catching the light."""
+    cx, cy = x + 4.5, y + 3.2
+    room.ellipse(x + 0.6, y + 4.4, x + 9.6, y + 6.6, ramp(C.SOOT, 0.3))
+    knobs = []
+    for i in range(9):
+        a = i / 9 * 2 * math.pi + rnd.uniform(-0.3, 0.3)
+        r = rnd.uniform(0.9, 1.8)
+        knobs.append((cx + math.cos(a) * rnd.uniform(2.4, 3.6), cy + math.sin(a) * rnd.uniform(1.2, 2.0) - 0.4, r))
+    for kx, ky, r in knobs:
+        room.ellipse(kx - r - 0.5, ky - r * 0.8 - 0.5, kx + r + 0.5, ky + r * 0.8 + 0.5, ramp(C.IRON, 0.2))
+    room.ellipse(cx - 3.6, cy - 2.2, cx + 3.6, cy + 2.0, ramp(C.IRON, 0.62))
+    for kx, ky, r in knobs:
+        # The upper knobs (above the middle) lighter: the light is from above.
+        room.ellipse(kx - r, ky - r * 0.8, kx + r, ky + r * 0.8,
+                     ramp(C.IRON, rnd.uniform(0.74, 0.86) if ky < cy else rnd.uniform(0.48, 0.6)))
+    # Rust-brown where it has stood in the damp, iron-grey on the knobs.
+    for _ in range(3):
+        px, py = cx + rnd.uniform(-3.2, 3.0), cy + rnd.uniform(0.2, 1.8)
+        room.ellipse(px - 0.7, py - 0.45, px + 0.7, py + 0.45, ramp(C.REDWARE, rnd.uniform(0.2, 0.35)))
+    for _ in range(3):
+        px, py = cx + rnd.uniform(-3.2, 3.2), cy + rnd.uniform(-1.6, 1.8)
+        room.ellipse(px - 0.35, py - 0.3, px + 0.35, py + 0.3, ramp(C.SOOT, 0.12))
+    for kx, ky, r in knobs:
+        if ky < cy + 0.6:
+            room.rect(kx - r * 0.6, ky - r * 0.7, kx + r * 0.3, ky - r * 0.25, ramp(C.IRON, 1.0))
+
+
+def fieldstone_breast(room, x0, x1, top, wall_bottom, fire_box, rnd, irons=(0, 0)):
+    """The chimney breast laid up again over the kit hearth's coursed
+    stones (common.hearth) in big fieldstones: few, each its own rough
+    shape, in dark, sunk mortar; each lit on its upper left and shaded on
+    its lower right; soot up the breast. The kit hearth's mouth, lintel,
+    apron and fire irons are kept (irons as given to it); the irons'
+    tops, which the breast now covers, are drawn again."""
+    fx, fy, fw, fh = fire_box
+    saved_lay, saved_d = room.lay, room.d
+    room.lay = Image.new("RGBA", saved_lay.size, (0, 0, 0, 0))
+    room.d = ImageDraw.Draw(room.lay)
+    room.rect(x0, top, x1, wall_bottom, ramp(C.MORTAR, 0.1))
+    y = wall_bottom
+    while y > top + 0.4:
+        rh = rnd.uniform(4.8, 7.6)
+        x = x0 - rnd.uniform(0, 7)
+        while x < x1:
+            sw = rnd.uniform(6.5, 12.5)
+            sh = rh * rnd.uniform(0.82, 1.04)
+            oy = rnd.uniform(-1.0, 1.0)
+            a, b = x + 0.5, x + sw - 0.5
+            t0, t1 = y - sh + oy, y - 0.5 + oy * 0.3
+            mx, my = (a + b) / 2, (t0 + t1) / 2
+
+            def j():
+                return rnd.uniform(0.4, 1.6)
+            pts = [(a + j(), t0 + j() * 0.5), (a + (b - a) * rnd.uniform(0.3, 0.7), t0 - rnd.uniform(0, 0.6)),
+                   (b - j(), t0 + j() * 0.5), (b + rnd.uniform(-0.4, 0.2), my + rnd.uniform(-1, 1)),
+                   (b - j(), t1 - j() * 0.4), (a + (b - a) * rnd.uniform(0.3, 0.7), t1 + rnd.uniform(0, 0.4)),
+                   (a + j(), t1 - j() * 0.4), (a - rnd.uniform(-0.2, 0.4), my + rnd.uniform(-1, 1))]
+            tone = 0.48 + rnd.uniform(-0.16, 0.14)
+            room.poly(pts, ramp(C.STONE, tone - 0.26))
+            face = [(mx + (px - mx) * 0.9 - 0.35, my + (py - my) * 0.88 - 0.35) for px, py in pts]
+            room.poly(face, ramp(C.STONE, tone))
+            room.line([face[7], face[0], face[1], face[2]], ramp(C.STONE, tone + 0.2), 0.55)
+            room.speckle(a + 1.2, t0 + 1.2, b - 1.4, t1 - 1.2, (b - a) * sh / 4, C.STONE,
+                         (tone - 0.12, tone + 0.1), rnd, (0.25, 0.5))
+            x += sw
+        y -= rh
+    stones = room.lay
+    room.lay, room.d = saved_lay, saved_d
+    mask = Image.new("L", room.lay.size, 0)
+    md = ImageDraw.Draw(mask)
+    lintel_top = fy - 3.4
+    for bx0, by0, bx1, by1 in ((x0, top, x1, lintel_top), (x0, lintel_top, fx - 2.5, wall_bottom),
+                               (fx + fw + 2.5, lintel_top, x1, wall_bottom)):
+        md.rectangle((bx0 * C.S, by0 * C.S, bx1 * C.S - 1, by1 * C.S - 1), fill=255)
+    room.lay.paste(stones, (0, 0), mask)
+    room.d = ImageDraw.Draw(room.lay)
+    soot = Image.new("L", room.lay.size, 0)
+    ImageDraw.Draw(soot).ellipse(((fx - 2) * C.S, (top - 4) * C.S, (fx + fw + 2) * C.S, (fy + 2) * C.S), fill=120)
+    room.lay.paste(Image.new("RGBA", room.lay.size, C.B.rgb(C.SOOT[1])), (0, 0), soot.filter(ImageFilter.GaussianBlur(3 * C.S)))
+    # The fire irons as common.hearth draws them.
+    ix, iy = fx + fw + 5 + irons[0], wall_bottom + irons[1]
+    room.line([(ix - 1.0, iy - 10), (ix + 0.4, iy + 1.0)], ramp(C.IRON, 0.45), 0.4)
+    room.line([(ix + 0.6, iy - 9), (ix + 1.4, iy + 1.0)], ramp(C.IRON, 0.35), 0.4)
+    room.ellipse(ix - 2.0, iy - 10.8, ix + 0.2, iy - 9.4, ramp(C.IRON, 0.6))
+
+
+# The cottage's dirt (LLM-1301, Jeff: "pretty dingy by the nature of his
+# work"): a man alone who smelts iron with charcoal all day. Marks on things,
+# not a darker room, so what is in it still reads at game zoom.
+
+def wash(room, draw, col, alpha, blur):
+    """Lay col through a mask that draw(ImageDraw, S) draws at full
+    strength, blurred by blur room px and scaled to at most alpha."""
+    mask = Image.new("L", room.lay.size, 0)
+    draw(ImageDraw.Draw(mask), C.S)
+    if blur:
+        mask = mask.filter(ImageFilter.GaussianBlur(blur * C.S))
+    mask = mask.point(lambda v: v * alpha // 255)
+    room.lay.paste(Image.new("RGBA", room.lay.size, C.B.rgb(col)), (0, 0), mask)
+
+
+def smoked_wall(room, x0, x1, top, bottom, cx, spread, alpha, rnd):
+    """Smoke from an open hearth gathered under the ceiling: thickest over
+    the hearth (cx), thinning down the wall and away from it, gone spread
+    room px off; broken into soft clouds, not one dark band along the top."""
+    def draw(d, S):
+        y = top
+        while y < bottom:
+            t = (y - top) / (bottom - top)
+            # Highest a little below the ceiling boards, so the very top
+            # edge is not the darkest line.
+            fy = (1 - t) ** 1.4 * min(1.0, 0.55 + t * 3.0)
+            x = x0
+            while x < x1:
+                fx = max(0.0, 1 - abs(x + 0.5 - cx) / spread) ** 1.2
+                d.rectangle((x * S, y * S, (x + 1) * S - 1, (y + 0.5) * S - 1), fill=int(255 * fy * fx))
+                x += 1
+            y += 0.5
+    clouds = Image.new("L", room.lay.size, 90)
+    cd = ImageDraw.Draw(clouds)
+    for _ in range(26):
+        ex, ey = rnd.uniform(x0, x1), rnd.uniform(top - 2, bottom * 0.7)
+        rx, ry = rnd.uniform(3, 7), rnd.uniform(1.6, 3.4)
+        cd.ellipse(((ex - rx) * C.S, (ey - ry) * C.S, (ex + rx) * C.S, (ey + ry) * C.S), fill=255)
+    clouds = clouds.filter(ImageFilter.GaussianBlur(2.2 * C.S))
+    mask = Image.new("L", room.lay.size, 0)
+    draw(ImageDraw.Draw(mask), C.S)
+    mask = ImageChops.multiply(mask.filter(ImageFilter.GaussianBlur(2.5 * C.S)), clouds)
+    room.lay.paste(Image.new("RGBA", room.lay.size, C.B.rgb(C.SOOT[1])), (0, 0), mask.point(lambda v: v * alpha // 255))
+
+
+def charcoal_path(room, pts, rnd):
+    """The way he walks in from the Bloomery, door to hearth: a narrow band
+    of boards trodden dark with charcoal dust, its edges a little uneven,
+    the black grains mostly in it and a few tracked past it."""
+    way = []
+    for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+        n = max(2, int(math.hypot(bx - ax, by - ay) / 4))
+        for i in range(n):
+            t = i / n
+            way.append((ax + (bx - ax) * t + rnd.uniform(-0.7, 0.7), ay + (by - ay) * t + rnd.uniform(-0.7, 0.7)))
+    way.append(pts[-1])
+
+    def draw(d, S):
+        d.line([(px * S, py * S) for px, py in way], fill=255, width=int(4.2 * S), joint="curve")
+    wash(room, draw, C.SOOT[1], 135, 1.1)
+    for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+        steps = int(math.hypot(bx - ax, by - ay) * 0.7)
+        for i in range(steps):
+            t = i / max(1, steps)
+            off = 1.4 if rnd.random() < 0.88 else 3.6
+            gx, gy = ax + (bx - ax) * t + rnd.uniform(-off, off), ay + (by - ay) * t + rnd.uniform(-off, off)
+            g = rnd.uniform(0.2, 0.4)
+            room.ellipse(gx - g, gy - g * 0.7, gx + g, gy + g * 0.7, ramp(C.SOOT, rnd.uniform(0.0, 0.25)))
+
+
+def ash_spill(room, x0, x1, y0, y1, rnd):
+    """Ash and cinders raked out over the hearth stone and onto the boards
+    in front of it: pale grey drifts, black cinders in them."""
+    def draw(d, S):
+        for _ in range(7):
+            cx, cy = rnd.uniform(x0 + 2, x1 - 2), rnd.uniform(y0 + 1, y1 - 1)
+            rx, ry = rnd.uniform(2.0, 4.2), rnd.uniform(0.8, 1.6)
+            d.ellipse(((cx - rx) * S, (cy - ry) * S, (cx + rx) * S, (cy + ry) * S), fill=255)
+    wash(room, draw, C.STONE[6], 120, 0.8)
+    for _ in range(18):
+        cx, cy = rnd.uniform(x0, x1), rnd.uniform(y0, y0 + (y1 - y0) * (0.6 if rnd.random() < 0.8 else 1.0))
+        g = rnd.uniform(0.25, 0.55)
+        room.ellipse(cx - g, cy - g * 0.7, cx + g, cy + g * 0.7, ramp(C.SOOT, rnd.uniform(0.0, 0.3)))
+    for _ in range(14):
+        cx, cy = rnd.uniform(x0, x1), rnd.uniform(y0, y1)
+        room.rect(cx, cy, cx + 0.5, cy + 0.4, ramp(C.STONE, rnd.uniform(0.85, 1.0)))
+
+
+def work_boots(room, x, y, rnd):
+    """His work boots, stood against the wall where he pulled them off,
+    their feet at y from x, about 15 room px across: one upright, toe to
+    the left, its ankle opening dark at the top; the other fallen over to the
+    right, toe toward the viewer, its opening facing left. Black with
+    charcoal to the ankle, the leather above a lighter dull brown so the
+    shapes hold against the floor."""
+    room.ellipse(x - 1.0, y - 1.2, x + 18.4, y + 1.2, ramp(C.SOOT, 0.3))
+    # The upright boot: outline, the shaft, the foot forward to a round toe,
+    # the heel block, the dark opening.
+    room.poly([(x + 3.4, y - 11.2), (x + 8.4, y - 11.2), (x + 8.6, y), (x - 0.6, y), (x - 0.8, y - 2.0),
+               (x + 0.6, y - 3.8), (x + 3.2, y - 4.4)], ramp(C.SOOT, 0.1))
+    room.poly([(x + 3.9, y - 10.6), (x + 7.9, y - 10.6), (x + 8.0, y - 0.6), (x - 0.1, y - 0.6), (x - 0.2, y - 2.0),
+               (x + 1.0, y - 3.4), (x + 3.7, y - 4.0)], ramp(LEATHER, 0.55))
+    room.rect(x + 3.9, y - 10.6, x + 5.0, y - 4.0, ramp(LEATHER, 0.78))
+    room.ellipse(x + 3.9, y - 11.4, x + 7.9, y - 9.6, ramp(LEATHER, 0.3))
+    room.ellipse(x + 4.5, y - 11.0, x + 7.3, y - 10.0, ramp(C.SOOT, 0.05))
+    room.rect(x + 6.2, y - 2.2, x + 8.0, y - 0.6, ramp(LEATHER, 0.22))
+    # The fallen boot: the shaft lying to the left, the foot turned up at
+    # the right with the sole and heel toward the viewer.
+    bx = x + 11.0       # a clear gap of floor between the two
+    room.poly([(bx - 0.4, y - 4.6), (bx + 5.2, y - 4.8), (bx + 7.0, y - 6.6), (bx + 7.6, y), (bx - 0.4, y)],
+              ramp(C.SOOT, 0.1))
+    room.poly([(bx + 0.2, y - 4.0), (bx + 5.0, y - 4.2), (bx + 6.4, y - 5.8), (bx + 7.0, y - 0.6), (bx + 0.2, y - 0.6)],
+              ramp(LEATHER, 0.48))
+    room.rect(bx + 0.2, y - 4.0, bx + 5.0, y - 3.2, ramp(LEATHER, 0.9))
+    room.line([(bx + 5.0, y - 4.2), (bx + 6.4, y - 5.8)], ramp(LEATHER, 0.9), 0.5)
+    room.ellipse(bx - 0.2, y - 4.0, bx + 1.6, y - 0.6, ramp(LEATHER, 0.3))
+    room.ellipse(bx + 0.2, y - 3.5, bx + 1.2, y - 1.1, ramp(C.SOOT, 0.05))
+    room.rect(bx + 5.4, y - 5.6, bx + 7.0, y - 0.6, ramp(C.SOOT, 0.2))
+    # Charcoal caked on the feet, not on the shafts' tops.
+    for _ in range(22):
+        cx, cy = x + rnd.choice((rnd.uniform(0.2, 7.6), rnd.uniform(12.0, 17.6))), y - rnd.uniform(0.6, 2.6)
+        g = rnd.uniform(0.25, 0.55)
+        room.ellipse(cx - g, cy - g * 0.7, cx + g, cy + g * 0.7, ramp(C.SOOT, rnd.uniform(0.05, 0.3)))
+
+
+def grimy(room, x0, y0, x1, y1, alpha, rnd, spots=6):
+    """Dirt on cloth or leather inside (x0, y0, x1, y1): a dull grey wash
+    over what is already painted there, and a few darker smudges. Only
+    painted pixels are dirtied, so it never draws past the thing, and each
+    pixel keeps its alpha (a half-seen edge stays as faint)."""
+    before = room.lay.split()[3]
+    def draw(d, S):
+        d.rectangle((x0 * S, y0 * S, x1 * S - 1, y1 * S - 1), fill=255)
+        for _ in range(spots):
+            cx, cy = rnd.uniform(x0, x1), rnd.uniform(y0, y1)
+            r = rnd.uniform(0.8, 2.0)
+            d.ellipse(((cx - r) * S, (cy - r * 0.7) * S, (cx + r) * S, (cy + r * 0.7) * S), fill=255)
+    mask = Image.new("L", room.lay.size, 0)
+    draw(ImageDraw.Draw(mask), C.S)
+    mask = ImageChops.multiply(mask.filter(ImageFilter.GaussianBlur(0.6 * C.S)), before.point(lambda v: 255 if v > 0 else 0))
+    room.lay.paste(Image.new("RGBA", room.lay.size, C.B.rgb(C.MORTAR[0])), (0, 0), mask.point(lambda v: v * alpha // 255))
+    # paste blends the alpha channel too, toward the opaque dirt: put the
+    # layer's own alpha back.
+    room.lay.putalpha(before)
