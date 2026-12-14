@@ -376,6 +376,29 @@ const ROOMS := {
             {"kind": "ladder", "x": 68, "y": 92, "west": true},
         ],
     },
+    # The Ironmaster's Cottage (LLM-1301), Malcolm Reid's one room: the
+    # hearth at the east end under the cottage's outside chimney.
+    "home_ironmaster": {
+        "sheet": "res://assets/interiors/home_ironmaster_common.png",
+        "pieces_sheet": "res://assets/interiors/home_ironmaster_pieces.png",
+        "daylight": "res://assets/interiors/home_ironmaster_daylight.png",
+        "near_door": "res://assets/interiors/near_door.png",
+        "density": 2,
+        "size": Vector2i(96, 96),
+        "pieces": [
+            {"x": 0, "y": 44, "w": 32, "h": 44, "sort_y": 71},
+            {"x": 49, "y": 70, "w": 22, "h": 22, "sort_y": 88},
+        ],
+        "covers": {
+            "bed": {"x": 0, "y": 56, "w": 32, "h": 32},
+        },
+        "anims": [
+            {"sheet": "res://assets/interiors/home_fire.png", "frames": 3, "fps": 8.0, "x": 66, "y": 36, "kind": "fire"},
+        ],
+        "seats": [
+            {"kind": "stool", "x": 78, "y": 92, "west": true},
+        ],
+    },
     # The Inn upstairs (LLM-801), keyed by the room plans' `art`. The hall is
     # seen head-on: five doors in a row, a walkway behind the banister (a
     # piece, so people on the walkway stand behind it), the stairs down below.

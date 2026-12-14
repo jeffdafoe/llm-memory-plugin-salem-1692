@@ -305,3 +305,36 @@ func TestRoomPlansListsHomes(t *testing.T) {
 		t.Errorf("the shared plan was changed: %q %q", shared.StructureID, shared.Name)
 	}
 }
+
+// LLM-1301: the Ironmaster's Cottage has a room of its own (home_ironmaster),
+// one bed for its one man. Malcolm Reid in from the Bloomery stands on the
+// floor; asleep at home, he is in the bed, and the frames say so.
+func TestIronmasterSleepsInHisBed(t *testing.T) {
+	now := time.Date(2026, 12, 14, 3, 0, 0, 0, time.UTC)
+	malcolm := outdoors("malcolm", KindNPCStateful)
+	w, events := homeWorld(malcolm)
+	w.Assets = map[AssetID]*Asset{"ironmaster-cottage": {ID: "ironmaster-cottage", Name: "Ironmaster's Cottage"}}
+	w.VillageObjects[VillageObjectID(homeID)].AssetID = "ironmaster-cottage"
+	plan := roomPlan(w, homeID)
+	if plan == nil || plan.Art != "home_ironmaster" {
+		t.Fatalf("the cottage resolves to %v, want home_ironmaster", plan)
+	}
+	beds := bedSquares(plan)
+	if len(beds) != 1 {
+		t.Fatalf("harness: the cottage has %d beds, want 1", len(beds))
+	}
+	setActorInsideStructure(w, malcolm, homeID)
+	if malcolm.RoomSquare == nil || beds[*malcolm.RoomSquare] {
+		t.Fatalf("Malcolm awake at %v, want a square that is not the bed", malcolm.RoomSquare)
+	}
+	*events = nil
+	if !executeNPCSleep(w, malcolm, now) {
+		t.Fatal("Malcolm did not go to sleep")
+	}
+	if malcolm.RoomSquare == nil || !beds[*malcolm.RoomSquare] {
+		t.Fatalf("Malcolm asleep at %v, want the bed", malcolm.RoomSquare)
+	}
+	if !hasSquareChange(*events, malcolm.ID, malcolm.RoomSquare) {
+		t.Errorf("no bed frame for Malcolm: %#v", *events)
+	}
+}

@@ -574,6 +574,7 @@ NEAR_DOORS = {
     "home_red_medium": 56,
     "home_red_small": 56,
     "home_blue_tiny": 56,
+    "home_ironmaster": 40,                          # the Ironmaster's Cottage: its door a little west of the front's middle
 }
 
 
@@ -923,8 +924,8 @@ def fire_strip(w, h, seed=0, over=trammel_pot, solid=FIRE_SOLID):
 def coverlet(room, x0, y0, x1, y1, cols, rnd, pattern="check"):
     """A woven wool coverlet over a bed, kept inside its rect: a small
     two-tone check of cols crossed by thin undyed threads (pattern "check",
-    a linsey-woolsey), or overshot diamonds in cols on undyed linen
-    ("overshot"); soft folds down its length, its left edge lit and its right
+    a linsey-woolsey), a plaid with a ground of cols ("plaid"), or overshot
+    diamonds in cols on undyed linen ("overshot"); soft folds down its length, its left edge lit and its right
     in shade."""
     # Woven on a layer of its own and pasted inside the rect, so a pattern
     # that runs past the edges is trimmed there.
@@ -950,6 +951,25 @@ def coverlet(room, x0, y0, x1, y1, cols, rnd, pattern="check"):
             room.rect(x0 + 3 + k * 6, y0, x0 + 3.35 + k * 6, y1, ramp(LINEN, 0.45))
         for k in range(int((y1 - y0) / 6) + 1):
             room.rect(x0, y0 + 3 + k * 6, x1, y0 + 3.35 + k * 6, ramp(LINEN, 0.45))
+    elif pattern == "plaid":
+        # A Scots plaid: a ground of cols, broad indigo bands both ways
+        # (darker where they cross, as warp and weft of one colour do) and a
+        # thin madder line between them, the sett repeating every 9 room px.
+        sett, band = 9.0, 3.4
+        room.rect(x0, y0, x1, y1, ramp(cols, 0.45))
+        for k in range(int((x1 - x0) / sett) + 2):
+            bx = x0 + 1.5 + k * sett
+            room.rect(bx, y0, bx + band, y1, ramp(INDIGO, 0.38))
+        for k in range(int((y1 - y0) / sett) + 2):
+            by = y0 + 1.5 + k * sett
+            room.rect(x0, by, x1, by + band, ramp(INDIGO, 0.38))
+            for j in range(int((x1 - x0) / sett) + 2):
+                bx = x0 + 1.5 + j * sett
+                room.rect(bx, by, bx + band, by + band, ramp(INDIGO, 0.18))
+        for k in range(int((x1 - x0) / sett) + 2):
+            room.rect(x0 + 6.6 + k * sett, y0, x0 + 7.0 + k * sett, y1, ramp(MADDER, 0.6))
+        for k in range(int((y1 - y0) / sett) + 2):
+            room.rect(x0, y0 + 6.6 + k * sett, x1, y0 + 7.0 + k * sett, ramp(MADDER, 0.6))
     else:
         room.rect(x0, y0, x1, y1, ramp(LINEN, 0.5))
         size = 5.0

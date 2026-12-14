@@ -810,3 +810,78 @@ def snapsack(room, x, y, w, h):
     room.ellipse(kx, base - 5.6, kx + 3.2, base - 4.4, ramp(C.PEWTER, 0.2))
     room.d.arc(((kx + 2.4) * S, (base - 4.4) * S, (kx + 4.6) * S, (base - 1.4) * S), 270, 90, fill=ramp(C.PEWTER, 0.6),
                width=int(0.5 * S))
+
+
+# ---------------------------------------------------------------- the Ironmaster's Cottage (LLM-1301)
+
+def bonnet(room, px, y):
+    """A Scots blue bonnet hung on the peg at (px, y): a flat, broad wool
+    cap seen from the side, its band tight under it, a red toorie on top."""
+    room.ellipse(px - 4.8, y + 1.4, px + 4.8, y + 5.0, ramp(C.INDIGO, 0.42))
+    room.ellipse(px - 4.4, y + 1.4, px + 2.0, y + 3.6, ramp(C.INDIGO, 0.62))
+    room.rect(px - 3.0, y + 4.2, px + 3.0, y + 5.6, ramp(C.INDIGO, 0.18))
+    room.ellipse(px - 0.9, y + 0.2, px + 0.9, y + 2.0, ramp(C.MADDER, 0.7))
+
+
+def leather_apron(room, px, y, rnd):
+    """The smith's leather apron hung by its neck strap from the peg at
+    (px, y): the strap's loop, the bib widening into a long skirt, scorched
+    dark here and there by sparks, its left edge in the light."""
+    room.line([(px - 2.2, y + 4.0), (px, y + 1.4), (px + 2.2, y + 4.0)], ramp(LEATHER, 0.3), 0.5)
+    room.poly([(px - 2.6, y + 4.0), (px + 2.6, y + 4.0), (px + 3.0, y + 9.0), (px + 4.6, y + 21.0),
+               (px - 4.4, y + 21.0), (px - 3.0, y + 9.0)], ramp(LEATHER, 0.42))
+    room.poly([(px - 2.6, y + 4.0), (px - 1.4, y + 4.0), (px - 2.0, y + 9.0), (px - 3.0, y + 21.0),
+               (px - 4.4, y + 21.0), (px - 3.0, y + 9.0)], ramp(LEATHER, 0.64))
+    room.rect(px - 4.4, y + 20.2, px + 4.6, y + 21.0, ramp(LEATHER, 0.2))
+    # A fold down the skirt, and spark burns low on it.
+    room.line([(px + 0.6, y + 9.5), (px + 1.2, y + 20.4)], ramp(LEATHER, 0.25), 0.4)
+    for _ in range(5):
+        bx, by = px + rnd.uniform(-3.0, 3.0), y + rnd.uniform(12.0, 19.5)
+        room.ellipse(bx - 0.4, by - 0.3, bx + 0.4, by + 0.3, ramp(C.SOOT, 0.4))
+
+
+def smith_tools(room, x, y):
+    """A pair of long tongs and a hand hammer hung on two nails in the
+    wall, from x: the tongs' reins down to their bent jaws, the hammer by
+    its head, handle down."""
+    room.rect(x - 0.4, y - 0.4, x + 0.4, y + 0.4, ramp(C.IRON, 0.7))
+    # Worn bright where the hand holds them, so they read on the dark boards.
+    room.line([(x - 0.4, y), (x - 1.0, y + 18.0)], ramp(C.IRON, 0.75), 0.8)
+    room.line([(x + 0.4, y), (x + 1.2, y + 18.0)], ramp(C.IRON, 0.55), 0.8)
+    room.ellipse(x - 1.0, y + 5.8, x + 1.0, y + 7.6, ramp(C.IRON, 0.85))
+    room.line([(x - 1.0, y + 18.0), (x - 2.0, y + 21.2)], ramp(C.IRON, 0.65), 0.9)
+    room.line([(x + 1.2, y + 18.0), (x + 2.2, y + 21.2)], ramp(C.IRON, 0.5), 0.9)
+    hx = x + 4.6
+    room.rect(hx - 0.4, y - 0.4, hx + 0.4, y + 0.4, ramp(C.IRON, 0.7))
+    room.rect(hx - 2.2, y + 0.4, hx + 2.4, y + 2.6, ramp(C.IRON, 0.4))
+    room.rect(hx - 2.2, y + 0.4, hx + 2.4, y + 1.0, ramp(C.IRON, 0.72))
+    room.rect(hx - 0.55, y + 2.6, hx + 0.55, y + 12.0, ramp(C.OAK, 0.55))
+    room.rect(hx - 0.55, y + 2.6, hx - 0.1, y + 12.0, ramp(C.OAK, 0.8))
+
+
+def girdle(room, cx, y):
+    """An iron girdle for oatcakes hung flat on a hook at (cx, y): a round
+    plate, its rim lit at the upper left, the bow handle arched over it to
+    the hook."""
+    room.d.arc(((cx - 4.0) * C.S, (y + 0.2) * C.S, (cx + 4.0) * C.S, (y + 8.0) * C.S), 180, 360,
+               fill=ramp(C.IRON, 0.5), width=int(0.6 * C.S))
+    room.rect(cx - 0.4, y - 0.4, cx + 0.4, y + 0.6, ramp(C.IRON, 0.7))
+    room.ellipse(cx - 4.8, y + 3.2, cx + 4.8, y + 12.8, ramp(C.IRON, 0.15))
+    room.ellipse(cx - 4.4, y + 3.6, cx + 4.4, y + 12.4, ramp(C.IRON, 0.32))
+    room.d.arc(((cx - 4.4) * C.S, (y + 3.6) * C.S, (cx + 4.4) * C.S, (y + 12.4) * C.S), 160, 290,
+               fill=ramp(C.IRON, 0.7), width=int(0.5 * C.S))
+
+
+def bloom(room, x, y, rnd):
+    """An iron bloom from the Bloomery set on the hearth stone at (x, y), its
+    top-left: a lump the size of a loaf, spongy and black, its pits dark, its
+    crusts catching the light."""
+    room.ellipse(x - 0.4, y + 2.4, x + 7.4, y + 5.2, ramp(C.SOOT, 0.2))
+    for dx, dy, rx, ry, t in ((0.2, 1.0, 3.4, 2.2, 0.28), (3.0, 0.2, 3.6, 2.4, 0.34), (1.6, 2.0, 4.4, 2.0, 0.22)):
+        room.ellipse(x + dx, y + dy, x + dx + rx * 1.4, y + dy + ry * 1.3, ramp(C.IRON, t))
+    for _ in range(9):
+        px, py = x + rnd.uniform(0.8, 6.2), y + rnd.uniform(0.8, 3.8)
+        room.ellipse(px - 0.35, py - 0.3, px + 0.35, py + 0.3, ramp(C.SOOT, 0.15))
+    for _ in range(5):
+        px, py = x + rnd.uniform(0.8, 5.2), y + rnd.uniform(0.3, 1.8)
+        room.rect(px, py, px + rnd.uniform(0.6, 1.4), py + 0.35, ramp(C.IRON, 0.72))

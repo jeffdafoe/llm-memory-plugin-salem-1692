@@ -320,6 +320,26 @@ func TestHouseTypePlans(t *testing.T) {
 	} else if i := slices.IndexFunc(got.Stations, func(st Station) bool { return st.ID == "hearth" }); i < 0 || got.Stations[i].Square.X <= got.Width()/2 {
 		t.Errorf("House West (Medium): no hearth station in the east half: %v", got.Stations)
 	}
+	// LLM-1301: the Ironmaster's Cottage has its own room, its footprint's
+	// 6 x 6 tiles (smaller than the plans above): one bed, the hearth in the
+	// east half under the cottage's outside chimney, the door on the bottom
+	// row a little west of the middle, under the painted front door.
+	if got := Resolve("some-home", "Ironmaster's Cottage"); got == nil || got.Art != "home_ironmaster" || got.StructureID != "" {
+		t.Errorf("Ironmaster's Cottage: plan %v, want the house-type plan home_ironmaster", got)
+	} else {
+		if got.Width() != 6 || got.Height() != 6 {
+			t.Errorf("Ironmaster's Cottage: %d x %d, want 6 x 6", got.Width(), got.Height())
+		}
+		if bed := got.StationFor(UseSleep); bed == nil {
+			t.Error("Ironmaster's Cottage: no bed")
+		}
+		if i := slices.IndexFunc(got.Stations, func(st Station) bool { return st.ID == "hearth" }); i < 0 || got.Stations[i].Square.X < got.Width()/2 {
+			t.Errorf("Ironmaster's Cottage: no hearth station in the east half: %v", got.Stations)
+		}
+		if got.Door.Square != (Square{X: 2, Y: 5}) {
+			t.Errorf("Ironmaster's Cottage: door at %v, want [2, 5]", got.Door.Square)
+		}
+	}
 	if Resolve(tavern, "Red House (Medium)") != For(tavern) {
 		t.Error("a structure's own plan does not win over its house type's")
 	}

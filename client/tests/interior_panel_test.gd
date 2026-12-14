@@ -5302,7 +5302,21 @@ func _test_home_rooms() -> void:
         for p in room["pieces"]:
             var r := Rect2i(int(p["x"]), int(p["y"]), int(p["w"]), int(p["h"]))
             _check("%s: piece %s inside the room" % [key, r], Rect2i(Vector2i.ZERO, size).encloses(r), true)
-    _check("four house types", homes, 4)
+    _check("five house types", homes, 5)
+    # LLM-1301: the Ironmaster's Cottage is its footprint's 6 x 6 tiles, its
+    # door on the bottom row a little west of the middle, under the painted
+    # front door, where the near door is drawn; its fire at the east end,
+    # under the cottage's outside chimney.
+    var cottage: Dictionary = _catalog().rooms[HOME + "home_ironmaster"]
+    _check("the cottage's door: bottom row, under the front door",
+        [InteriorRooms.square_of(cottage["door"]["square"]), int(cottage["door"]["at"][0])], [Vector2i(2, 5), 40])
+    _clear_people()
+    _panel.close()
+    _panel.open(HOME + "home_ironmaster")
+    var near: Sprite2D = _panel._near_door
+    _check("the cottage's near door in its gap", near.position if near != null else Vector2.ZERO, Vector2(40 - 16, 96 - 24))
+    _check("the cottage's fire in the east half", int(_panel.room["anims"][0]["x"]) >= 48, true)
+    _panel.close()
     var any_home: Dictionary = _catalog().rooms[HOME + "home_red_medium"]
     _check("no structure, no room", InteriorRooms.room_for("", any_home), {})
     _check("a plan with art that is not drawn", InteriorRooms.room_for("x", {"art": "nope"}), {})
@@ -6222,7 +6236,7 @@ func _test_packed_room_sheets() -> void:
         if InteriorRooms.ROOMS[key].has("near_door"):
             near += 1
             _check("%s: the near door at density 2" % key, int(InteriorRooms.ROOMS[key].get("density", 1)), 2)
-    _check("eleven rooms have a near door", near, 11)
+    _check("twelve rooms have a near door", near, 12)
     _done()
 
 

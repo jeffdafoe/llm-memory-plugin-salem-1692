@@ -17,6 +17,7 @@ const SCENES := [
     [INN_ID, [["bench_west", 0, "porridge"], ["bench_east", 6, "porridge"], ["rocking_chair", 3, ""]]],
     ["home:home_blue_tiny", [["chair_west", 0, ""], ["chair_east", 6, ""], ["bed_north", 1, "", true], ["bed_south", 6, "", true]]],
     ["home:home_red_small", [["chair_east", 2, ""], ["bed", 6, "", true]]],
+    ["home:home_ironmaster", [["stool", 2, ""], ["window", 0, ""], ["bed", 6, "", true]]],     # LLM-1301
 ]
 
 var _scene := -1
