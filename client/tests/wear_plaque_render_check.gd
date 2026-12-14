@@ -11,8 +11,9 @@ const ROWS := "C:/tmp/llm/llm1067/live_outfits.json"
 const OUT_DIR := "C:/tmp/llm/llm858/"
 const TAVERN_ID := "019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9"
 const INN_ID := "019d98af-ac9b-7833-8e03-5a7015bb5b0c"
-## The plaque is fully in by WEAR_DELAY + WEAR_FADE_IN (0.9 s).
-const SHOT_TICKS := 90
+## The plaque is fully in by WEAR_DELAY + WEAR_FADE_IN (0.9 s): the shot is
+## taken this long after a room opens, by the clock, whatever the frame rate.
+const SHOT_MS := 1500
 # [room, condition, [station id, outfit row]].
 const SCENES := [
     [TAVERN_ID, "worn", [["seat_west", 0], ["seat_east", 6], ["bar", 1], ["bar_middle", 2]]],
@@ -21,7 +22,8 @@ const SCENES := [
 ]
 
 var _scene := -1
-var _ticks := 0
+var _opened_ms := 0
+var _shot := false
 
 
 func _run_once() -> void:
@@ -68,14 +70,16 @@ func _open(scene: Array) -> void:
 
 
 func _tick() -> void:
-    _ticks += 1
-    if _scene >= 0 and _ticks == SHOT_TICKS:
+    if _scene >= 0 and not _shot and Time.get_ticks_msec() - _opened_ms >= SHOT_MS:
+        _shot = true
         var size := root.get_texture().get_size()
         root.get_texture().get_image().save_png("%swear-%d-%dx%d.png" % [OUT_DIR, _scene, size.x, size.y])
-    if _scene < 0 or _ticks >= SHOT_TICKS + 2:
-        _ticks = 0
+        return
+    if _scene < 0 or _shot:
         _scene += 1
+        _shot = false
         if _scene >= SCENES.size():
             quit(0)
             return
         _open(SCENES[_scene])
+        _opened_ms = Time.get_ticks_msec()

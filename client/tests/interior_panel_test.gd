@@ -6667,7 +6667,8 @@ func _test_wear_plaque() -> void:
     var release := click.duplicate()
     release.pressed = false
     root.push_input(release)
-    _check("a click on it puts it away", _panel.is_wear_showing(), false)
+    _check("a click on it puts it away, and nothing takes clicks after", [_panel.is_wear_showing(), _panel.wear_plaque.mouse_filter, _panel.wear_veil.mouse_filter],
+        [false, Control.MOUSE_FILTER_IGNORE, Control.MOUSE_FILTER_IGNORE])
     _panel.on_condition_changed(_sid)
     _check("the same wear again (a reload): no plaque", _panel.is_wear_showing(), false)
     building.set_meta("condition", "")
@@ -6677,6 +6678,24 @@ func _test_wear_plaque() -> void:
     _panel.on_condition_changed(_sid)
     _check("worn anew after mending: the plaque again", words.call(), [true, line.call("worn", _sid), true])
 
+    # Worse, then back again within the delay: the worse sign, now stale, is
+    # gone and never fades in to block the room.
+    step.call(10.0)
+    building.set_meta("condition", "worn")
+    _panel._wear_shown[_sid] = "worn"
+    building.set_meta("condition", "badly_worn")
+    _panel.on_condition_changed(_sid)
+    building.set_meta("condition", "worn")
+    _panel.on_condition_changed(_sid)
+    step.call(seen + 1.0)
+    _check("worse and back within the delay: no stale sign, nothing blocking",
+        [_panel.is_wear_showing(), _panel.wear_veil.visible, _panel.wear_plaque.mouse_filter, _panel.wear_veil.mouse_filter, _panel._wear_shown.get(_sid)],
+        [false, false, Control.MOUSE_FILTER_IGNORE, Control.MOUSE_FILTER_IGNORE, "worn"])
+    # Mended and worn again: a worn sign up for the next check.
+    building.set_meta("condition", "")
+    _panel.on_condition_changed(_sid)
+    building.set_meta("condition", "worn")
+    _panel.on_condition_changed(_sid)
     # Put up again over one still running: the old one's end does not hide it.
     step.call(seen)
     step.call(2.0)
@@ -6689,6 +6708,8 @@ func _test_wear_plaque() -> void:
 
     # Mended and worn again while the player is elsewhere (the window shut).
     _panel.close()
+    _check("the window closed while the sign took clicks: nothing takes clicks", [_panel.wear_plaque.mouse_filter, _panel.wear_veil.mouse_filter, _panel.wear_veil.visible],
+        [Control.MOUSE_FILTER_IGNORE, Control.MOUSE_FILTER_IGNORE, false])
     building.set_meta("condition", "")
     _panel.on_condition_changed(_sid)
     building.set_meta("condition", "badly_worn")

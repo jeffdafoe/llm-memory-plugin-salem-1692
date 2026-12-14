@@ -1026,6 +1026,10 @@ func _note_wear() -> void:
         _wear_shown.erase(structure_id)
         _hide_wear()
         return
+    # A sign up or waiting for another place or level is out of date: gone
+    # first, so a stale one cannot fade in and block the room.
+    if not _wear_now.is_empty() and _wear_now != {"sid": structure_id, "condition": condition}:
+        _hide_wear()
     if str(_wear_shown.get(structure_id, "")) == condition:
         return
     if _wear_now == {"sid": structure_id, "condition": condition}:
@@ -1211,12 +1215,13 @@ func _place_wear_plaque() -> void:
     at = (at * _stretch).round() / _stretch
     if wear_plaque.global_position != at:
         wear_plaque.global_position = at
-    # The paint's pixel grid is the wood's: its blocks start at the sign's
-    # top-left, WEAR_PLAQUE_PX window units each.
+    # The paint's pixel grid is the wood's: blocks of WEAR_PLAQUE_PX window
+    # units counted from the sign's top-left, in the label's own coordinates
+    # plus where the label sits on the sign.
     var paint := wear_label.material as ShaderMaterial
     if paint != null:
-        paint.set_shader_parameter("block", WEAR_PLAQUE_PX * _stretch.x)
-        paint.set_shader_parameter("origin", at * _stretch)
+        paint.set_shader_parameter("block", float(WEAR_PLAQUE_PX))
+        paint.set_shader_parameter("origin", wear_label.global_position - wear_plaque.global_position)
 
 
 ## How the plaque fits in `room`: {line: which of the lines (0 the full one,
@@ -1236,13 +1241,10 @@ static func wear_fit(room: float, chrome: float, widths: Array) -> Dictionary:
     return {"line": maxi(0, widths.size() - 1), "font_size": WEAR_FONT_MIN, "words": maxf(1.0, room - chrome)}
 
 
-## The plaque's width less its words: the sign's ends and their padding. It
-## does not change with the font,
-## so it is read from the plaque as last laid out (its width and its words'
-## width from the same pass); before the first layout, summed from its parts.
+## The plaque's width less its words: the sign's ends and their padding, the
+## style's horizontal content margins (its only child is the words). Fixed,
+## so the fit never depends on a layout pass.
 func _wear_chrome() -> float:
-    if wear_label.size.x > 0.0 and wear_plaque.size.x > wear_label.size.x:
-        return wear_plaque.size.x - wear_label.size.x
     return WEAR_PAD_X * 2.0
 
 
