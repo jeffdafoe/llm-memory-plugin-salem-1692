@@ -6574,8 +6574,8 @@ func _test_room_wear() -> void:
     _done()
 
 
-## LLM-858: walking into a worn place, a walnut plaque on the window's
-## title band says so — once for each place and level of wear, counted from
+## LLM-858: walking into a worn place, a walnut plaque in the middle of the
+## room says so — once for each place and level of wear, counted from
 ## when it starts to fade in; again when it wears further, and again after it
 ## is mended (in the window or while the player is elsewhere) and wears anew.
 ## It takes no clicks until it shows; a real click on it then puts it away.
@@ -6606,21 +6606,20 @@ func _test_wear_plaque() -> void:
     _check("a name with its article stands alone", _panel.wear_subject("The Anchor"), "The Anchor")
     _check("no name: this place", _panel.wear_subject(""), "This place")
     _check("room to spare: centred", _panel.wear_plaque_x(100.0, 500.0, 200.0), 200.0)
-    _check("the title band leaves the plaque room above and below", _panel.title_label.get_parent().custom_minimum_size.y >= _panel.WEAR_PLAQUE_HEIGHT + 6.0, true)
-    _check("wider than the band: its right end at the band's end (a stall's ×)", _panel.wear_plaque_x(100.0, 300.0, 260.0) + 260.0, 300.0)
+    _check("wider than the room: its right end at the room's", _panel.wear_plaque_x(100.0, 300.0, 260.0) + 260.0, 300.0)
     var line := func(condition: String, sid: String) -> String:
         return _panel.wear_line(condition, str(InteriorRooms.ROOMS[sid]["title"]))
     # The full line 20 px a font size wide, the short one 10; the plaque's
     # ends and the rest 100.
     var widths := [func(size: int) -> float: return 20.0 * size, func(size: int) -> float: return 10.0 * size]
-    _check("room for the full line: full size", _panel.wear_fit(400.0, 100.0, widths),
+    _check("room for the full line: full size", _panel.wear_fit(520.0, 100.0, widths),
         {"line": 0, "font_size": _panel.WEAR_FONT_SIZE, "cut_to": 0.0})
-    _check("a little short: the full line a size smaller", _panel.wear_fit(345.0, 100.0, widths),
-        {"line": 0, "font_size": 12, "cut_to": 0.0})
-    _check("no room for the full line at any size: the short line", _panel.wear_fit(250.0, 100.0, widths),
+    _check("a little short: the full line a size smaller", _panel.wear_fit(485.0, 100.0, widths),
+        {"line": 0, "font_size": 19, "cut_to": 0.0})
+    _check("no room for the full line at any size: the short line", _panel.wear_fit(320.0, 100.0, widths),
         {"line": 1, "font_size": _panel.WEAR_FONT_SIZE, "cut_to": 0.0})
-    _check("no room for the short line either: it is cut to fit", _panel.wear_fit(180.0, 100.0, widths),
-        {"line": 1, "font_size": _panel.WEAR_FONT_MIN, "cut_to": 80.0})
+    _check("no room for the short line either: it is cut to fit", _panel.wear_fit(200.0, 100.0, widths),
+        {"line": 1, "font_size": _panel.WEAR_FONT_MIN, "cut_to": 100.0})
     _check("the short lines name no place", [_panel.wear_short_line("worn"), _panel.wear_short_line("badly_worn"), _panel.wear_short_line("")],
         ["Worn from hard use.", "Badly in need of repair.", ""])
     _panel.open(_sid)
@@ -6631,9 +6630,9 @@ func _test_wear_plaque() -> void:
     _check("worn: the plaque, no seal", words.call(), [true, line.call("worn", _sid), false])
     _check("the plaque is in the window's layer, over the room", [_panel.wear_plaque.get_parent() == _panel.root, _panel.wear_plaque.z_index > 8], [true, true])
     var art: StyleBox = _panel.wear_plaque.get_theme_stylebox("panel")
-    _check("the plaque wears its art, at 2 window units an art px, its height not stretched",
+    _check("the plaque wears its art, at 3 window units an art px, its height not stretched",
         [art is StyleBoxTexture, (art as StyleBoxTexture).texture.get_size() if art is StyleBoxTexture else Vector2.ZERO, _panel.wear_plaque.custom_minimum_size.y],
-        [true, Vector2(98, 32), _panel.WEAR_PLAQUE_HEIGHT])
+        [true, Vector2(147, 48), _panel.WEAR_PLAQUE_HEIGHT])
     _check("before it shows: invisible, no clicks, not yet counted",
         [_panel.wear_plaque.modulate.a, _panel.wear_plaque.mouse_filter, _panel._wear_shown.has(_sid)],
         [0.0, Control.MOUSE_FILTER_IGNORE, false])

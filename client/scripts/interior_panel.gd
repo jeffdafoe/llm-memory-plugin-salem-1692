@@ -348,40 +348,37 @@ const TAG_BORDER := Color(0.45, 0.35, 0.22, 0.8)
 const TAG_TEXT := Color(0.85, 0.75, 0.55, 1.0)
 const TAG_TEXT_DIM := Color(0.63, 0.56, 0.44, 1.0)
 
-## The wear plaque (LLM-858): walking into a worn place, a small walnut
-## nameplate laid on the window's title band says so, once for each place and
-## level of wear. It sits beside the title, on the frame, not over the room.
+## The wear plaque (LLM-858): walking into a worn place, a walnut plaque in
+## the middle of the room says so, once for each place and level of wear.
 ## The art is our own (tools/landscape-art/ui.py paints it): a 9-slice drawn
 ## at WEAR_PLAQUE_PX window units per art px, like the speech bubble; until it
 ## loads (or if it never does) the plaque is drawn in plain colours.
 const WEAR_PLAQUE_ART := "res://assets/ui/wear-plaque.png"
-const WEAR_PLAQUE_PX := 2
+const WEAR_PLAQUE_PX := 3
 ## Its rounded ends in art px (ui.py PLAQUE_SLICE), kept whole while the
 ## middle stretches to fit the words. Its height is never stretched.
 const WEAR_PLAQUE_END := 4
 ## Its height in window units: the art's 16 rows (the plate and its shadow)
 ## at WEAR_PLAQUE_PX.
-const WEAR_PLAQUE_HEIGHT := 32.0
-## The title band's least height, so the plaque has room above and below.
-const WEAR_BAND_HEIGHT := 40.0
+const WEAR_PLAQUE_HEIGHT := 48.0
 ## The words sit inside the bead; the bottom pad is the shadow's row.
-const WEAR_PAD_X := 14
+const WEAR_PAD_X := 22
 const WEAR_PAD_TOP := 0
-const WEAR_PAD_BOTTOM := 2
+const WEAR_PAD_BOTTOM := 3
 ## Between the seal, the words and the ×.
-const WEAR_ROW_GAP := 10
-## The gap the plaque keeps from the title's words and from a stall's ×.
-const WEAR_GAP := 10.0
+const WEAR_ROW_GAP := 14
+## The least gap the plaque keeps from the room picture's sides.
+const WEAR_GAP := 16.0
 ## The room shows first; then the plaque fades in, stays long enough to read
 ## and fades out. A click on it puts it away sooner.
 const WEAR_DELAY := 0.5
 const WEAR_FADE_IN := 0.4
 const WEAR_HOLD := 4.0
 const WEAR_FADE_OUT := 0.6
-const WEAR_FONT_SIZE := 13
+const WEAR_FONT_SIZE := 20
 ## In a narrow window the words step down to this size before the plaque
 ## would run past the window.
-const WEAR_FONT_MIN := 10
+const WEAR_FONT_MIN := 14
 ## The words in the window title's gold-cream; the × dimmer.
 const WEAR_INK := Color(0.95, 0.86, 0.66)
 const WEAR_INK_SOFT := Color(0.72, 0.62, 0.45)
@@ -686,7 +683,6 @@ func _build_ui() -> void:
     pad.add_child(vb)
 
     var head := HBoxContainer.new()
-    head.custom_minimum_size.y = WEAR_BAND_HEIGHT
     vb.add_child(head)
     title_label = _label(18, Color(0.95, 0.86, 0.66))
     title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1194,25 +1190,19 @@ func is_wear_showing() -> bool:
     return wear_plaque != null and wear_plaque.visible
 
 
-## Laid on the title band beside the title, never over it: centred in the
-## room between the title's words and the room's right side (or the stall's
-## ×), and on the band's height, on whole screen pixels so the plaque's
-## pixels stay crisp. In a narrow window (on a large screen the room stops
-## growing at MAX_PIXEL_SCALE while the words grow with the window) it takes
-## the largest font from WEAR_FONT_SIZE down to WEAR_FONT_MIN at which its
-## line fits, then the short line (no name: the title beside it names the
-## place), and past that the short line is cut with an ellipsis. Worked out
-## afresh each frame from the window as it is now, so a choice made while the
-## window was still settling does not stick.
+## In the middle of the room picture, on whole screen pixels so the plaque's
+## pixels stay crisp, at least WEAR_GAP from its sides. In a narrow room (on
+## a large screen the room stops growing at MAX_PIXEL_SCALE while the words
+## grow with the window) it takes the largest font from WEAR_FONT_SIZE down
+## to WEAR_FONT_MIN at which its line fits, then the short line (no name: the
+## title above names the place), and past that the short line is cut with an
+## ellipsis. Worked out afresh each frame from the window as it is now, so a
+## choice made while the window was still settling does not stick.
 func _place_wear_plaque() -> void:
-    if wear_plaque == null or not wear_plaque.visible or sheet == null:
+    if wear_plaque == null or not wear_plaque.visible or stage == null:
         return
-    var head := title_label.get_parent() as Control
-    var words := title_label.get_theme_font("font").get_string_size(title_label.text,
-        HORIZONTAL_ALIGNMENT_LEFT, -1, title_label.get_theme_font_size("font_size")).x
-    # Square with the room's side; a stall's × keeps its gap.
-    var right := close_button.global_position.x - WEAR_GAP if close_button.visible else head.global_position.x + head.size.x
-    var left := title_label.global_position.x + words + WEAR_GAP
+    var left := stage.global_position.x + WEAR_GAP
+    var right := stage.global_position.x + stage.size.x - WEAR_GAP
     var chrome := _wear_chrome()
     var widths: Array = []
     for line in _wear_lines:
@@ -1232,7 +1222,7 @@ func _place_wear_plaque() -> void:
     # The width it will have, from its parts: its own size can lag a frame.
     var width := chrome + (cut if cut > 0.0 else _wear_text_width(size, text))
     var at := Vector2(wear_plaque_x(left, right, width),
-        head.global_position.y + (head.size.y - WEAR_PLAQUE_HEIGHT) / 2.0)
+        stage.global_position.y + (stage.size.y - WEAR_PLAQUE_HEIGHT) / 2.0)
     at = (at * _stretch).round() / _stretch
     if wear_plaque.global_position != at:
         wear_plaque.global_position = at
@@ -1272,7 +1262,7 @@ func _wear_text_width(size: int, text: String) -> float:
 
 
 ## The plaque's left edge: centred between left and right, but its right end
-## never past right (a stall's ×), even when it is wider than the room.
+## never past right, even when it is wider than the room.
 static func wear_plaque_x(left: float, right: float, width: float) -> float:
     return minf(maxf(left + (right - left - width) / 2.0, left), right - width)
 
