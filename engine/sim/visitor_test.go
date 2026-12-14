@@ -828,8 +828,14 @@ func TestVisitorArrivesAndLeavesByAWalledInTavern(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a passer-through bound for the walled-in Tavern did not arrive: %v", err)
 	}
-	if res.(sim.ForcedVisitor).ID == "" {
+	passer := res.(sim.ForcedVisitor).ID
+	if passer == "" {
 		t.Fatal("ForceVisitorSpawn returned no actor")
+	}
+	// He walks a whole planned path from the edge to the door, (108, 133).
+	door := sim.GridPoint{X: 108, Y: 133}
+	if mi := moveIntentOf(t, w, passer); mi == nil || len(mi.Path) == 0 || mi.Path[len(mi.Path)-1] != door {
+		t.Fatalf("the passer has no planned walk to the Tavern door %v: %+v", door, mi)
 	}
 
 	now := visitorSpawnDaytime
@@ -838,7 +844,14 @@ func TestVisitorArrivesAndLeavesByAWalledInTavern(t *testing.T) {
 	if tm.DespawnsStarted != 1 {
 		t.Fatalf("DespawnsStarted = %d, want 1: no exit walk past the walled-in Tavern", tm.DespawnsStarted)
 	}
-	if moveIntentOf(t, w, "vstr-elias") == nil {
-		t.Error("the departing visitor has no walk to the map edge")
+	// All-dirt terrain: the edge tile is on the map's outer ring, and his
+	// planned path runs all the way to it.
+	mi := moveIntentOf(t, w, "vstr-elias")
+	if mi == nil || len(mi.Path) == 0 {
+		t.Fatal("the departing visitor has no planned walk to the map edge")
+	}
+	end := mi.Path[len(mi.Path)-1]
+	if end.X != 0 && end.X != sim.MapW-1 && end.Y != 0 && end.Y != sim.MapH-1 {
+		t.Errorf("the exit walk ends at %v, not on the map edge", end)
 	}
 }
