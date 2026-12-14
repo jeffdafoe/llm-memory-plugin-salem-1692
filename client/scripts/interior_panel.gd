@@ -359,9 +359,9 @@ const WEAR_PLAQUE_PX := 3
 ## also holds the shadow's column), kept whole while the middle stretches to
 ## fit the words. Its height is never stretched.
 const WEAR_PLAQUE_END := 12
-## Its height in window units: the art's 22 rows (the battens standing out
+## Its height in window units: the art's 26 rows (the battens standing out
 ## above and below three planks, and the shadow) at WEAR_PLAQUE_PX.
-const WEAR_PLAQUE_HEIGHT := 66.0
+const WEAR_PLAQUE_HEIGHT := 78.0
 ## The words sit on the middle plank, clear of the battens; the bottom pad is
 ## the shadow's row.
 const WEAR_PAD_X := 39

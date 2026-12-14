@@ -6632,7 +6632,7 @@ func _test_wear_plaque() -> void:
     var art: StyleBox = _panel.wear_plaque.get_theme_stylebox("panel")
     _check("the plaque wears its art, at 3 window units an art px, its height not stretched",
         [art is StyleBoxTexture, (art as StyleBoxTexture).texture.get_size() if art is StyleBoxTexture else Vector2.ZERO, _panel.wear_plaque.custom_minimum_size.y],
-        [true, Vector2(111, 66), _panel.WEAR_PLAQUE_HEIGHT])
+        [true, Vector2(111, 78), _panel.WEAR_PLAQUE_HEIGHT])
     _check("before it shows: invisible, no clicks, not yet counted",
         [_panel.wear_plaque.modulate.a, _panel.wear_plaque.mouse_filter, _panel._wear_shown.has(_sid)],
         [0.0, Control.MOUSE_FILTER_IGNORE, false])

@@ -10,7 +10,7 @@ Writes client/assets/ui/:
 
     speech-bubble.png   64x48, the 9-slice speech_bubble.gd draws
     door-note.png       16x21, the paper world.gd pins to a door
-    wear-plaque.png     37x22, the 9-slice interior_panel.gd lays on the room
+    wear-plaque.png     37x26, the 9-slice interior_panel.gd lays on the room
                         window's title band when the place is worn
 
 The bubble keeps the layout speech_bubble.gd's constants describe, so the
@@ -203,10 +203,11 @@ def paint_door_note():
 # --- wear plaque -------------------------------------------------------------
 #
 # The room window's "this place is worn" sign, in the way of an old frontier
-# sign: three planks of warm brown lumber, different lengths, their ends cut
-# on a slant or notched, nailed across two upright battens that stand out
-# above and below. A dark outline round the whole shape, level grain streaks
-# in each plank, darker end grain, a nail where each plank crosses a batten,
+# sign: three planks of warm brown lumber, the same width, different lengths,
+# their ends cut on a slant or notched, nailed across two upright battens
+# that stand out above and below. A dark outline round the whole shape, level
+# grain streaks in each plank, darker end grain, a nail where each plank
+# crosses a batten,
 # and a soft shadow a pixel to the lower right. The words are painted on the
 # middle plank by the client, in cream with a dark edge.
 #
@@ -217,7 +218,7 @@ def paint_door_note():
 # pixels per art pixel.
 
 PLAQUE_SLICE = 12
-PLAQUE = (PLAQUE_SLICE * 2 + 12 + 1, 22)   # the sign 36 x 21, its shadow a pixel out
+PLAQUE = (PLAQUE_SLICE * 2 + 12 + 1, 26)   # the sign 36 x 25, its shadow a pixel out
 SIGN_W = PLAQUE[0] - 1
 SIGN_H = PLAQUE[1] - 1
 OUTLINE = rgb("2a1810")
@@ -232,14 +233,14 @@ SHADOW = (0, 0, 0, 120)
 # top, the wood with darker grain streaks, a shaded foot. A shade apart, so
 # they read as three boards.
 PLANKS = (
-    (2, 6, (rgb("b07a48"), rgb("98643a"), rgb("7e5130"), rgb("98643a"), rgb("6b4426"))),
-    (7, 13, (rgb("a8723f"), rgb("8e5c35"), rgb("8e5c35"), rgb("76492a"), rgb("8e5c35"), rgb("8e5c35"), rgb("65401f"))),
-    (14, 18, (rgb("b38050"), rgb("9b6a40"), rgb("9b6a40"), rgb("805434"), rgb("6e4628"))),
+    (2, 8, (rgb("b07a48"), rgb("98643a"), rgb("98643a"), rgb("7e5130"), rgb("98643a"), rgb("98643a"), rgb("6b4426"))),
+    (9, 15, (rgb("a8723f"), rgb("8e5c35"), rgb("8e5c35"), rgb("76492a"), rgb("8e5c35"), rgb("8e5c35"), rgb("65401f"))),
+    (16, 22, (rgb("b38050"), rgb("9b6a40"), rgb("805434"), rgb("9b6a40"), rgb("9b6a40"), rgb("9b6a40"), rgb("6e4628"))),
 )
 # How far each plank's end is cut in from the sheet's edge, a value a row of
 # the plank: slants, a notch, one plank standing proud of the others.
-ENDS_L = ((0, 1, 1, 2, 3), (3, 2, 2, 5, 5, 2, 2), (5, 4, 4, 3, 3))
-ENDS_R = ((5, 4, 3, 2, 1), (1, 1, 1, 1, 1, 2, 3), (2, 2, 4, 4, 2))
+ENDS_L = ((0, 1, 1, 2, 2, 3, 3), (3, 2, 2, 5, 5, 2, 2), (6, 5, 5, 4, 4, 3, 3))
+ENDS_R = ((6, 5, 4, 3, 2, 1, 1), (1, 1, 1, 1, 1, 2, 3), (2, 2, 4, 4, 4, 2, 2))
 # The battens: first and last column of each, behind the planks, standing
 # out two rows above the top plank and two below the bottom one.
 BATTENS = ((7, 10), (SIGN_W - 11, SIGN_W - 8))
