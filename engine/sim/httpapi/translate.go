@@ -422,6 +422,7 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 		}}, true
 	case *sim.PayOfferReceived:
 		return WireFrame{Type: "pay_offer", Data: payOfferWireDTO{
+			Lines:      payLineWireDTOs(e.Lines),
 			LedgerID:   uint64(e.LedgerID),
 			BuyerID:    string(e.BuyerID),
 			SellerID:   string(e.SellerID),
@@ -436,6 +437,8 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 		}}, true
 	case *sim.PayCountered:
 		return WireFrame{Type: "pay_countered", Data: payCounteredWireDTO{
+			Lines:          payLineWireDTOs(e.Lines),
+			Goods:          e.Goods,
 			LedgerID:       uint64(e.ParentID),
 			BuyerID:        string(e.BuyerID),
 			SellerID:       string(e.SellerID),
@@ -449,17 +452,13 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 			At:             e.At.UTC().Format(time.RFC3339),
 		}}, true
 	case *sim.PayWithItemResolved:
-		var lines []payLineWireDTO
-		for _, l := range e.Lines {
-			lines = append(lines, payLineWireDTO{Item: string(l.ItemKind), Qty: l.Qty})
-		}
 		return WireFrame{Type: "pay_resolved", Data: payResolvedWireDTO{
 			LedgerID:       uint64(e.LedgerID),
 			BuyerID:        string(e.BuyerID),
 			SellerID:       string(e.SellerID),
 			Item:           string(e.ItemKind),
 			Qty:            e.QtyPerConsumer,
-			Lines:          lines,
+			Lines:          payLineWireDTOs(e.Lines),
 			Goods:          e.Goods,
 			Amount:         e.Amount,
 			ConsumeNow:     e.ConsumeNow,
@@ -1371,17 +1370,20 @@ type assetStateTagsUpdatedWireDTO struct {
 // directly. No coins move on a pay_offer (pending reserves nothing).
 // goods names the item in plain words ("3 bowls of stew") for the talk log.
 type payOfferWireDTO struct {
-	LedgerID   uint64 `json:"ledger_id"`
-	BuyerID    string `json:"buyer_id"`
-	SellerID   string `json:"seller_id"`
-	Item       string `json:"item"`
-	Qty        int    `json:"qty"`
-	Goods      string `json:"goods,omitempty"`
-	Amount     int    `json:"amount"`
-	ConsumeNow bool   `json:"consume_now"`
-	HuddleID   string `json:"huddle_id,omitempty"`
-	SceneID    string `json:"scene_id,omitempty"`
-	At         string `json:"at"`
+	LedgerID uint64 `json:"ledger_id"`
+	BuyerID  string `json:"buyer_id"`
+	SellerID string `json:"seller_id"`
+	Item     string `json:"item"`
+	Qty      int    `json:"qty"`
+	// Lines are the goods of an offer for several goods (LLM-1316), with item
+	// empty and qty 0, as on pay_resolved. goods names them either way.
+	Lines      []payLineWireDTO `json:"lines,omitempty"`
+	Goods      string           `json:"goods,omitempty"`
+	Amount     int              `json:"amount"`
+	ConsumeNow bool             `json:"consume_now"`
+	HuddleID   string           `json:"huddle_id,omitempty"`
+	SceneID    string           `json:"scene_id,omitempty"`
+	At         string           `json:"at"`
 }
 
 // payCounteredWireDTO is the pay_countered payload — the seller proposed
@@ -1392,17 +1394,19 @@ type payOfferWireDTO struct {
 // optional counter note. Item terms (item, qty) don't change across a
 // counter — only the price. Client scopes by huddle_id like npc_spoke.
 type payCounteredWireDTO struct {
-	LedgerID       uint64 `json:"ledger_id"`
-	BuyerID        string `json:"buyer_id"`
-	SellerID       string `json:"seller_id"`
-	Item           string `json:"item"`
-	Qty            int    `json:"qty"`
-	OriginalAmount int    `json:"original_amount"`
-	CounterAmount  int    `json:"counter_amount"`
-	Message        string `json:"message,omitempty"`
-	HuddleID       string `json:"huddle_id,omitempty"`
-	SceneID        string `json:"scene_id,omitempty"`
-	At             string `json:"at"`
+	LedgerID       uint64           `json:"ledger_id"`
+	BuyerID        string           `json:"buyer_id"`
+	SellerID       string           `json:"seller_id"`
+	Item           string           `json:"item"`
+	Qty            int              `json:"qty"`
+	Lines          []payLineWireDTO `json:"lines,omitempty"` // several goods, as on pay_offer
+	Goods          string           `json:"goods,omitempty"`
+	OriginalAmount int              `json:"original_amount"`
+	CounterAmount  int              `json:"counter_amount"`
+	Message        string           `json:"message,omitempty"`
+	HuddleID       string           `json:"huddle_id,omitempty"`
+	SceneID        string           `json:"scene_id,omitempty"`
+	At             string           `json:"at"`
 }
 
 // payResolvedWireDTO is the pay_resolved payload — a pay-with-item offer
@@ -1440,10 +1444,20 @@ type payResolvedWireDTO struct {
 	At             string           `json:"at"`
 }
 
-// payLineWireDTO is one good of a bundle on pay_resolved.lines.
+// payLineWireDTO is one good of a trade for several goods, on the lines of
+// pay_offer, pay_countered and pay_resolved.
 type payLineWireDTO struct {
 	Item string `json:"item"`
 	Qty  int    `json:"qty"`
+}
+
+// payLineWireDTOs maps a trade's goods to the wire, nil for a one-good trade.
+func payLineWireDTOs(lines []sim.QuoteLine) []payLineWireDTO {
+	var out []payLineWireDTO
+	for _, l := range lines {
+		out = append(out, payLineWireDTO{Item: string(l.ItemKind), Qty: l.Qty})
+	}
+	return out
 }
 
 // mealStartedWireDTO is the npc_meal_started payload (LLM-758) — an actor

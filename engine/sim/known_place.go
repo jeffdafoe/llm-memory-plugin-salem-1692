@@ -189,7 +189,9 @@ func handleKnownPlaceOnPurchase(w *World, evt Event) {
 	if seller == nil || seller.WorkStructureID == "" {
 		return
 	}
-	recordKnownPlace(buyer, PlaceRef(seller.WorkStructureID), PlaceKindStructure, "vendor:"+string(res.ItemKind), res.At)
+	for _, kind := range soldItemKinds(res) {
+		recordKnownPlace(buyer, PlaceRef(seller.WorkStructureID), PlaceKindStructure, "vendor:"+string(kind), res.At)
+	}
 }
 
 // recordFreeSourceExperience is the consume-at-source capture: an NPC that ate

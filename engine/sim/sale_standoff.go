@@ -97,21 +97,25 @@ func handleSaleStandoffOnResolved(w *World, evt Event) {
 	if seller == nil || seller.WorkStructureID == "" {
 		return
 	}
-	key := ObservedStateKey{StructureID: seller.WorkStructureID, ItemKind: res.ItemKind, Condition: ObservedSaleStandoff}
-	switch {
-	case res.TerminalState == PayTerminalStateAccepted:
-		// They dealt — whatever went wrong before is settled; don't keep the shop out
-		// of the directory. Mirrors the out-of-stock self-clear.
-		buyer.Observed.Clear(key)
-	case saleStandoffTerminal(res.TerminalState):
-		if saleStandoffReached(w, res) {
-			buyer.Observed.Observe(key, res.At)
+	// An offer for several goods that came to nothing is one refusal for each of
+	// them: the buyer tried for every one and went without.
+	for _, kind := range soldItemKinds(res) {
+		key := ObservedStateKey{StructureID: seller.WorkStructureID, ItemKind: kind, Condition: ObservedSaleStandoff}
+		switch {
+		case res.TerminalState == PayTerminalStateAccepted:
+			// They dealt — whatever went wrong before is settled; don't keep the shop out
+			// of the directory. Mirrors the out-of-stock self-clear.
+			buyer.Observed.Clear(key)
+		case saleStandoffTerminal(res.TerminalState):
+			if saleStandoffReached(w, res, kind) {
+				buyer.Observed.Observe(key, res.At)
+			}
 		}
 	}
 }
 
 // saleStandoffReached reports whether this resolved terminal is the one that takes
-// the (buyer, seller, item) negotiation to SaleStandoffDeclineThreshold dead ends
+// the (buyer, seller, kind) negotiation to SaleStandoffDeclineThreshold dead ends
 // within the conversation it happened in — the same (buyer, seller, item, huddle)
 // scope perception's coPresentBuyStandoff counts over, and the same whole-huddle
 // lifetime with no recency filter (LLM-510: re-offers are paced minutes apart, so a
@@ -130,7 +134,7 @@ func handleSaleStandoffOnResolved(w *World, evt Event) {
 // A resolved event carrying no huddle yields false: with no conversation to scope the
 // count to there is nothing to call a standoff, the same disabled-scan posture
 // perception takes on an empty huddle.
-func saleStandoffReached(w *World, res *PayWithItemResolved) bool {
+func saleStandoffReached(w *World, res *PayWithItemResolved, kind ItemKind) bool {
 	if res.HuddleID == "" {
 		return false
 	}
@@ -139,7 +143,7 @@ func saleStandoffReached(w *World, res *PayWithItemResolved) bool {
 		if e == nil || e.ID == res.LedgerID {
 			continue // the resolving entry is added below, however its own write landed
 		}
-		if e.BuyerID != res.BuyerID || e.SellerID != res.SellerID || e.ItemKind != res.ItemKind || e.HuddleID != res.HuddleID {
+		if e.BuyerID != res.BuyerID || e.SellerID != res.SellerID || !e.AsksFor(kind) || e.HuddleID != res.HuddleID {
 			continue
 		}
 		if e.ResolvedAt.IsZero() {

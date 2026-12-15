@@ -774,7 +774,7 @@ func withdrawCarterPayOffers(w *World, holder, carter *Actor, good ItemKind, at 
 		if e == nil || e.State != PayLedgerStatePending || e.BuyerID != carter.ID || e.SellerID != holder.ID {
 			continue
 		}
-		if linesOnlyGood(entrySaleLines(e), good) {
+		if linesOnlyGood(e.SaleLines(), good) {
 			ids = append(ids, id)
 		}
 	}

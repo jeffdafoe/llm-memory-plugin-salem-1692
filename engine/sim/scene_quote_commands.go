@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -523,7 +524,7 @@ type SetAsideOffer struct {
 // The lot's buyer is its TargetBuyer, else — for a lot offered to the room — the
 // one buyer with offers pending to this seller in the scene; with two or more
 // there is no telling whose offer the lot answers, so none is touched. An offer
-// is covered when the lot carries its good in at least its quantity. Gifts and
+// is covered when the lot carries every good it asks for in at least its quantity. Gifts and
 // already-resolved entries are never touched. Runs after SceneQuoteCreated is
 // emitted, so the buyer's lot cue lands before the set-aside line. MUST be
 // called from inside a Command.Fn.
@@ -553,9 +554,11 @@ func setAsideOffersCoveredByLot(w *World, q *SceneQuote, at time.Time) []SetAsid
 			buyer = b
 		}
 	}
+	// Both sides count everyone the goods are for: a lot of 5 flour does not cover
+	// an offer of 5 flour for each of two people.
 	lotQty := map[ItemKind]int{}
 	for _, ln := range q.Lines {
-		lotQty[ln.ItemKind] += ln.Qty
+		lotQty[ln.ItemKind] += ln.Qty * effectivePayConsumerCount(q.ConsumerIDs)
 	}
 	entries := pendingFrom(buyer)
 	sort.Slice(entries, func(i, j int) bool { return entries[i].ID < entries[j].ID })
@@ -566,7 +569,11 @@ func setAsideOffersCoveredByLot(w *World, q *SceneQuote, at time.Time) []SetAsid
 	lot := fmt.Sprintf("%s for %d coins", strings.Join(lotParts, " and "), q.Amount)
 	var out []SetAsideOffer
 	for _, e := range entries {
-		if e.ItemKind == "" || len(e.Lines) > 0 || lotQty[e.ItemKind] < e.Qty {
+		goods := cloneQuoteLines(e.SaleLines())
+		for i := range goods {
+			goods[i].Qty *= effectivePayConsumerCount(e.ConsumerIDs)
+		}
+		if len(goods) == 0 || slices.ContainsFunc(goods, func(g QuoteLine) bool { return lotQty[g.ItemKind] < g.Qty }) {
 			continue
 		}
 		finalizePayLedgerTerminal(w, e, PayTerminalStateSupersededByLot, lot, at)
@@ -574,7 +581,7 @@ func setAsideOffersCoveredByLot(w *World, q *SceneQuote, at time.Time) []SetAsid
 		if a := w.Actors[e.BuyerID]; a != nil {
 			name = a.DisplayName
 		}
-		out = append(out, SetAsideOffer{LedgerID: e.ID, BuyerID: e.BuyerID, BuyerName: name, Goods: countedGood(w, e.ItemKind, e.Qty)})
+		out = append(out, SetAsideOffer{LedgerID: e.ID, BuyerID: e.BuyerID, BuyerName: name, Goods: countedGoodsPhrase(w, goods)})
 	}
 	return out
 }

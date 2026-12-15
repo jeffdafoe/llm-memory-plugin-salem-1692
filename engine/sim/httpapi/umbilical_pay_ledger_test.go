@@ -35,6 +35,12 @@ func TestUmbilicalPayLedgerFromSnapshot(t *testing.T) {
 		t.Errorf("entry 3 amount/state wrong: amount=%d state=%q", e3.Amount, e3.State)
 	}
 
+	// An offer for several goods shows them all (LLM-1316).
+	several := payLedgerEntryDTO(&sim.PayLedgerEntry{ID: 4, Lines: []sim.QuoteLine{{ItemKind: "flour", Qty: 5}, {ItemKind: "meat", Qty: 2}}})
+	if len(several.Lines) != 2 || several.Lines[1] != (payLineWireDTO{Item: "meat", Qty: 2}) {
+		t.Errorf("entry for several goods = %+v, want both lines", several)
+	}
+
 	// limit caps to the newest.
 	if got := umbilicalPayLedgerFromSnapshot(snap, 1); got.Returned != 1 || got.Total != 2 || got.Entries[0].ID != 3 {
 		t.Errorf("limit=1 should return only the newest (id 3): total=%d returned=%d", got.Total, got.Returned)

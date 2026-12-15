@@ -454,11 +454,11 @@ func TestPayWithItem_SlowPath_UnknownItem(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "unknown item kind") {
 		t.Fatalf("want unknown-item error, got %v", err)
 	}
-	// LLM-561: the error states the one-kind-per-offer rule generically, but
-	// with no bundle standing it stays free of quote/bundle teaching — that
-	// guidance would be noise for an ordinary typo (code_review).
-	if !strings.Contains(err.Error(), "one kind of good") {
-		t.Fatalf("unknown-item error should state the one-kind-per-offer rule, got %v", err)
+	// LLM-561, LLM-1316: the error says how to ask for several goods, but with no
+	// bundle standing it stays free of quote/bundle teaching — that guidance would
+	// be noise for an ordinary typo (code_review).
+	if !strings.Contains(err.Error(), "list them in lines") {
+		t.Fatalf("unknown-item error should say how to offer for several goods, got %v", err)
 	}
 	if strings.Contains(err.Error(), "quote_id") || strings.Contains(err.Error(), "bundle") {
 		t.Fatalf("unknown-item error should not teach bundles when none is standing, got %v", err)
@@ -493,8 +493,8 @@ func TestPayWithItem_SlowPath_UnknownItem_BundleStanding(t *testing.T) {
 	if !strings.Contains(err.Error(), wantID) || !strings.Contains(err.Error(), "amount 9") {
 		t.Fatalf("bundle-standing unknown-item error should name the concrete take (%s, amount 9), got %v", wantID, err)
 	}
-	if !strings.Contains(err.Error(), "one good at a time") {
-		t.Fatalf("bundle-standing unknown-item error should name the per-good counter path, got %v", err)
+	if !strings.Contains(err.Error(), "listing in lines the goods you want") {
+		t.Fatalf("bundle-standing unknown-item error should name the buyer's own offer in lines, got %v", err)
 	}
 }
 

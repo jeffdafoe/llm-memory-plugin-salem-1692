@@ -1,0 +1,22 @@
+# Your turn
+
+
+
+## You
+Coins in your purse: 40.
+You are carrying: cuts of meat (x6), nails (x9), sacks of flour (x20).
+
+## Around you
+You are inside the Inn, with Hannah Boggs.
+The afternoon wears on.
+It is about 2 in the afternoon.
+
+## Coin between you and those here, this past week
+- No coin has passed between you and Hannah Boggs.
+
+## Offers awaiting your decision
+1. Hannah Boggs offers 52 coins for 5 sacks of flour and 2 cuts of meat, all together, to keep (offer id 18416)
+Respond with accept_pay, decline_pay, or counter_pay, passing the offer id as ledger_id and the words you speak aloud in say. Do not reply with the speak tool: speaking ends your turn, and the offer would go unanswered.
+A counter changes only the price of the goods offered; it cannot add another good. To sell more than one kind of good together, offer them as one lot with sell instead, listing each good in lines — the lot then takes the place of this offer.
+A buyer's offer awaits your answer — settle it first with accept_pay, decline_pay, or counter_pay, before tending to your own needs.
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.
