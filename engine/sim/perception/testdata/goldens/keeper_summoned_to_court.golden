@@ -1,0 +1,21 @@
+# Your turn
+
+## Since your last turn
+1. Word has come to you: the Magistrate has sent for you.
+
+
+## You
+Coins in your purse: 44.
+
+## Around you
+You are inside the General Store, your workplace, with no one else here to hear you speak.
+It is morning in the village.
+It is about 11:30 in the morning.
+
+You're at your workplace. Your home is at the Thorne Residence (destination: thorne_residence).
+
+## The Magistrate has sent for you
+The Magistrate holds his court at the Meeting House (destination: meeting_house) at noon, and would hear you there. The matter: Anne Walker says that Josiah Thorne sold her a paper of bent pins, and will not give the coins back.
+Walk there (move_to) to answer him, or stay and let it go unanswered.
+
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

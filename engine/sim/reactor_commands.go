@@ -721,6 +721,13 @@ func EvaluateReactors(now time.Time) Command {
 					continue
 				}
 
+				// LLM-1322: a call to court that is no longer due, and work that waits
+				// behind the court, go first, so they open no gate below.
+				dropStaleCourtWakes(w, actor, now)
+				if actor.WarrantedSince == nil {
+					continue
+				}
+
 				eligible, stale := actorCanReactNow(w, actor, now)
 				if stale {
 					clearWarrant(actor)
@@ -1058,6 +1065,7 @@ func EvaluateReactors(now time.Time) Command {
 				// too, so the slug's aggregate pacing sees it. No-op for an
 				// ungated slug.
 				recordAgentTick(w, actor.LLMAgent, now)
+				noteCourtTurn(w, actor, warrantsCopy, now) // LLM-1322
 				// ZBBS-HOME-329 (#6): stamp the human-facing "last ticked"
 				// marker at the single tick-emit chokepoint, so the umbilical /
 				// admin last_agent_tick_at reflects reality instead of freezing

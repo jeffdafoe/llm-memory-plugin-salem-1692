@@ -91,6 +91,7 @@ const (
 	WarrantKindLaborSettled       WarrantKind = "labor_settled"        // a finished job's wage transferred at the completion sweep — both parties perceive the payment as squared (LLM-498)
 	WarrantKindCarterBought       WarrantKind = "carter_bought"        // a carter's mechanical buy leg took goods off the holder's shelf for coin — the holder perceives the sale as done (LLM-681)
 	WarrantKindCourtRuled         WarrantKind = "court_ruled"          // the magistrates ruled on a matter the recipient is party to or brought — the matter reads as closed (LLM-695)
+	WarrantKindCourtCall          WarrantKind = "court_call"           // the village is called to court: a summons, an invitation, or word that it is over (LLM-1322)
 	WarrantKindChangeNotice       WarrantKind = "change_notice"        // the actor's notice inbox holds a change made outside its turn — asks for a turn; the content renders from the inbox, not the warrant (LLM-1012)
 )
 
@@ -955,6 +956,12 @@ func tryStampWarrant(w *World, actor *Actor, meta WarrantMeta, now time.Time) bo
 		return false
 	}
 
+	// Somebody who is answering the court is not woken to go to work, home or on an
+	// errand (LLM-1322).
+	if courtSilencesWarrant(w, actor, meta.Kind(), now) {
+		return false
+	}
+
 	// Source-aware dedup. Only event-sourced warrants participate; reads
 	// from nil maps are safe (zero value, ok=false), so no nil-guards.
 	if meta.eventSourced() {
@@ -1317,6 +1324,7 @@ func actorCanReactNow(w *World, a *Actor, now time.Time) (eligible bool, stale b
 		!hasBreakInterruptingNeedWarrant(a.Warrants) &&
 		!hasOperatorNudgeWarrant(a.Warrants) &&
 		!hasPCSpeechWarrant(a.Warrants) &&
+		!hasCourtSummonsWarrant(a.Warrants) && // LLM-1322: only stamped when the work would outlast the wait (courtTurnDue)
 		!bakeReplyDue(a, now, w.Settings) {
 		return false, false
 	}
@@ -1396,7 +1404,10 @@ func actorCanReactNow(w *World, a *Actor, now time.Time) (eligible bool, stale b
 			// standing "you are working a job" busy line keeps that answer from
 			// walking off the work, exactly as it does for the hired-repair and
 			// hearth wakes above.
-			hasPayOfferWarrant(a.Warrants)
+			hasPayOfferWarrant(a.Warrants) ||
+			// LLM-1322: the call to court reaches a hired hand too, and gateTools
+			// gives him move_to while it stands. The job runs on and still pays.
+			hasCourtWarrant(a.Warrants)
 		npcReplyDue := hasNPCSpeechWarrant(a.Warrants) &&
 			laborReplyCadenceElapsed(a, now, w.Settings.laborReplyCadence())
 		if !interrupt && !npcReplyDue {
@@ -1426,7 +1437,8 @@ func actorCanReactNow(w *World, a *Actor, now time.Time) (eligible bool, stale b
 	// keeping village chatter from yanking a rester out. Sleep (above) yields to
 	// none of these — only a break is interruptible.
 	onBreak := a.State == StateResting || (a.BreakUntil != nil && a.BreakUntil.After(now))
-	if onBreak && !hasBreakInterruptingNeedWarrant(a.Warrants) && !hasOperatorNudgeWarrant(a.Warrants) && !hasPCSpeechWarrant(a.Warrants) {
+	// A summons to court ends a break too, once (LLM-1322, courtTurnDue).
+	if onBreak && !hasBreakInterruptingNeedWarrant(a.Warrants) && !hasOperatorNudgeWarrant(a.Warrants) && !hasPCSpeechWarrant(a.Warrants) && !hasCourtSummonsWarrant(a.Warrants) {
 		return false, false
 	}
 	if businessownerEngineSpeechRecent(w, a.ID, now) {

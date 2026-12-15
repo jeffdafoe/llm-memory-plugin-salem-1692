@@ -402,6 +402,11 @@ func shiftDutyTarget(w *World, a *Actor, nowMinute int, now time.Time) (target S
 	if a.VisitorState != nil {
 		return "", false, false
 	}
+	// Nobody is sent to work or marched home while they answer the court, not even
+	// at red tiredness: the call has an end (LLM-1322).
+	if isAgent && answersCourt(w, a, now) {
+		return "", false, false
+	}
 	// Resting NPCs are left alone (same suppressor as the reactor / #1 / sleep).
 	if a.SleepingUntil != nil && a.SleepingUntil.After(now) {
 		return "", false, false

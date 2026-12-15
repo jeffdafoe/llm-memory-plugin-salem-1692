@@ -418,6 +418,7 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	renderTravelerSeekBed(&ephemeral, p.TravelerSeekBed)
 	renderSummonsForYou(&ephemeral, p.SummonsForYou)
 	renderSummonRefusal(&ephemeral, p.SummonRefusal)
+	renderCourtCall(&ephemeral, p.CourtCall)
 	renderScene(&ephemeral, p)
 	// "## Other scenes in play" (renderSecondary) was dropped — it surfaced raw
 	// scene/huddle UUIDs and a "N signal(s)" count the LLM can't act on
@@ -497,8 +498,11 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	// decision coda — neither of which tells it to leave. AwaitingReply() is passed
 	// through UNgated on purpose: gating it would demote a spoke-then-eating actor
 	// from that anti-repeat line down to the weaker default coda.
-	triageRunLong := conversationRunLong && !midItemDwell
-	triageLingering := conversationLingering && !midItemDwell
+	// Nor is somebody who waits for the court told to turn to their own affairs
+	// (LLM-1322).
+	waitingAtCourt := p.CourtCall.Waiting()
+	triageRunLong := conversationRunLong && !midItemDwell && !waitingAtCourt
+	triageLingering := conversationLingering && !midItemDwell && !waitingAtCourt
 	// The "you already spoke … do not address them again" line contradicts only
 	// the farewell codas (run long / lingering), so suppress it exactly when one
 	// of those WINS — mirroring renderTriage's case order, where an in-flight
@@ -4287,7 +4291,17 @@ func renderLaborSelfState(b *strings.Builder, laboring *LaboringView, nameOf fun
 	if laboring.PostLabel != "" {
 		post = sim.WithDefiniteArticle(sanitizeInline(laboring.PostLabel))
 	}
+	mins := minutesUntil(laboring.Until, renderedAt)
 	switch {
+	case laboring.AtCourt && !laboring.Free:
+		// LLM-1322: every line below says to stay, go back or follow.
+		left := "almost done"
+		if mins > 0 {
+			left = "about " + humanizeWorkMinutes(mins) + " left"
+		}
+		fmt.Fprintf(b, "You are on a job for %s — %s. It runs on while you answer the Magistrate's call, and you are paid when it is done.\n",
+			employer, left)
+		return
 	case laboring.EmployerAway:
 		if laboring.EmployerPlace != "" {
 			fmt.Fprintf(b, "You are in the middle of a job for %s, but they have left %s and gone to %s. If they want you along, follow after them with move_to; otherwise carry on with the work. You are paid when the job is done.\n",
@@ -4302,7 +4316,6 @@ func renderLaborSelfState(b *strings.Builder, laboring *LaboringView, nameOf fun
 			employer, post)
 		return
 	}
-	mins := minutesUntil(laboring.Until, renderedAt)
 	if mins <= 0 {
 		fmt.Fprintf(b, "You are finishing a job for %s — the work is just about done; you'll be paid as you finish.\n", employer)
 		return
@@ -4336,6 +4349,10 @@ func renderLaborEnRoute(b *strings.Builder, enRoute *LaborEnRouteView, nameOf fu
 		return
 	}
 	employer := nameOf(enRoute.Employer)
+	if enRoute.AtCourt {
+		fmt.Fprintf(b, "You've taken on a job for %s at their workplace. It has not begun yet.\n", employer)
+		return
+	}
 	if enRoute.Waiting {
 		fmt.Fprintf(b, "You've taken on a job for %s and you're at their workplace waiting for them to arrive so you can start — stay put until they do; you are paid once the work is done.\n", employer)
 		return
@@ -5142,6 +5159,8 @@ func renderWarrantLine(n int, w sim.WarrantMeta, nameOf func(sim.ActorID) string
 		// LLM-681: a carter's buy leg settled on the pacing pass — pre-rendered at
 		// the settle, so the holder reads the sale as done rather than asking again.
 		return renderNarrationWarrantLine(n, w.Kind(), r.NarrationText, nameOf(r.Carter), maxTextBytes)
+	case sim.CourtCallWarrantReason:
+		return renderCourtCallWarrantLine(n, r), false
 	case sim.CourtRuledWarrantReason:
 		// LLM-695: the magistrates' ruling, pre-rendered per recipient at the
 		// sitting — the magistrate's words, any pay order as carried out, and

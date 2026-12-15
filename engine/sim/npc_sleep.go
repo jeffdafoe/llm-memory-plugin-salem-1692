@@ -196,6 +196,11 @@ func localMinuteOfDay(w *World, at time.Time) int {
 // Caller still enforces "not already sleeping" and "not on break". MUST be
 // called from inside a Command.Fn (actorIsLodgerAt reads w.Structures).
 func npcSleepHere(w *World, a *Actor, now time.Time) bool {
+	// A villager woken for the court is not put back to bed while the summons
+	// stands (LLM-1322).
+	if answersCourt(w, a, now) {
+		return false
+	}
 	switch npcSleepArmFor(w, a, now) {
 	case npcSleepArmAnytime:
 		return true

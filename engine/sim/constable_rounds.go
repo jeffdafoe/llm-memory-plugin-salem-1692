@@ -163,6 +163,10 @@ func ConstableRoundsDue(w *World, a *Actor, interval time.Duration, now time.Tim
 	if !actorOnShift(w, a, localMinuteOfDay(w, now)) {
 		return false
 	}
+	// No new tour while he answers the court. It is due again after it (LLM-1322).
+	if answersCourt(w, a, now) {
+		return false
+	}
 	// A beat never reads in-flight (LLM-548), so a part-walked round does not block
 	// a fresh one — the next interval supersedes it outright. That is what bounds
 	// how long one can sit part-walked: at most a single interval, after which he

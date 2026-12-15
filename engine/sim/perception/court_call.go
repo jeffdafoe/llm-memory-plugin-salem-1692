@@ -1,0 +1,223 @@
+package perception
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
+)
+
+// court_call.go — LLM-1322, the call to court as the villager reads it. One
+// section in one of three forms: a summons, an invitation, or the wait in the
+// Meeting House. nil view: nothing is written.
+//
+// The two calls differ in strength. A summons is the one voice about where to go:
+// applyCourtCall takes out every cue that would send the villager somewhere else,
+// as a messenger's summons does (summonsActive). An invitation takes out nothing:
+// a keeper reads it beside the line that says to look after the shop, and weighs
+// the two. Once a villager has set out, or is there, the choice is made, and the
+// other cues are silent for them too.
+//
+// What is said in the room while the court sits is not here. This section only
+// says why the villager is there and that nothing calls them away.
+
+// CourtCallView is the payload of the section.
+type CourtCallView struct {
+	Place   string
+	PlaceID sim.StructureID
+	Matter  string
+	// When is the hour the court sits, as the village says it ("noon").
+	When string
+	// Sitting: that hour has come.
+	Sitting bool
+	// Summoned, Here and Coming are as in sim.CourtCallSnapshot.
+	Summoned bool
+	Here     bool
+	Coming   bool
+	// NeedFirst: an urgent need comes before the court.
+	NeedFirst bool
+}
+
+// HoldsTurn reports whether the section alone is a reason for a turn (the no-op
+// gate, handlers.shouldSkipNoop): a summons not yet answered. It stands in for the
+// duty steer it silences, which is what kept the villager ticking before.
+func (v *CourtCallView) HoldsTurn() bool {
+	return v != nil && v.Summoned && !v.Here && !v.Coming
+}
+
+// Waiting reports whether the villager is in the Meeting House for the court.
+func (v *CourtCallView) Waiting() bool {
+	return v != nil && v.Here
+}
+
+// buildCourtCall lifts the call off the snapshot, or nil when none concerns the
+// subject. An urgent need outranks an invitation, so that is left out until the
+// need is eased; a summons stays and says to see to the need first.
+func buildCourtCall(snap *sim.Snapshot, a *sim.ActorSnapshot) *CourtCallView {
+	if snap == nil || a == nil || a.CourtCall == nil {
+		return nil
+	}
+	c := a.CourtCall
+	red := hasRedNeed(a, snap)
+	if red && !c.Answering() {
+		return nil
+	}
+	place, ok := resolveStructureLabel(snap, c.At)
+	if !ok || place == "" {
+		place = "Meeting House"
+	}
+	return &CourtCallView{
+		Place:     place,
+		PlaceID:   c.At,
+		Matter:    c.Matter,
+		When:      sim.ClockHourProse(c.SitsMinute),
+		Sitting:   !snap.PublishedAt.Before(c.SitsAt),
+		Summoned:  c.Summoned,
+		Here:      c.Here,
+		Coming:    c.Coming,
+		NeedFirst: red,
+	}
+}
+
+// applyCourtCall sets the section and, for somebody who is answering the court,
+// takes out every cue that names another place to go or a reason to stay. Build
+// calls it last, when all the views it takes out are there. The views for needs,
+// for talk and for goods that can change hands in the room stay.
+func applyCourtCall(p *Payload, snap *sim.Snapshot, a *sim.ActorSnapshot) {
+	p.CourtCall = buildCourtCall(snap, a)
+	answering := a != nil && a.CourtCall.Answering()
+	// Wakes of this turn that no longer fit: the call, when the section is gone
+	// since the turn started, and for somebody answering the court those that would
+	// send them away. A new list, because the caller keeps the old one.
+	var kept []sim.WarrantMeta
+	for _, w := range p.Warrants {
+		r, ok := w.Reason.(sim.CourtCallWarrantReason)
+		if (ok && !r.Over && p.CourtCall == nil) || (answering && sim.CourtSilencesKind(w.Kind())) {
+			continue
+		}
+		kept = append(kept, w)
+	}
+	p.Warrants = kept
+	if !answering {
+		return
+	}
+	p.DutySteer = nil
+	p.DutyPending = false
+	p.EveningLeisure = nil
+	p.SummonsForYou = nil // a neighbor's messenger gives way to the Magistrate
+	p.TurnInChoice = nil
+	p.BakeChoice = nil
+	p.Restocking = nil
+	p.FarmUpkeep = p.FarmUpkeep.LossOnly() // the errand goes, the loss stays (LLM-1005)
+	p.StallRepairBuy = nil
+	p.Forage = nil
+	p.WorkClothes = nil
+	p.WardWant = nil
+	p.SeekWorkPlaces = nil
+	p.WrightRounds = nil
+	p.PublicWorks = nil
+	p.Actor.Rounds = nil
+	if p.StallRepair.HasWalkToSupplier() {
+		p.StallRepair = nil
+	}
+	if p.Hearth.HasWalkToSupplier() {
+		p.Hearth = nil
+	}
+	if p.Lodging != nil && p.Lodging.RenewalDue {
+		p.Lodging.RenewalPullDeferred = true // "renew when next at the inn", not "go now"
+	}
+	// The places and their ids stay as facts, without "head there whenever you
+	// wish". A hired job wants the same of that line, so it is the same switch.
+	if p.Anchors != nil {
+		p.Anchors.HeldByJob = true
+	}
+	if p.Laboring != nil {
+		p.Laboring.AtCourt = true
+	}
+	if p.LaborEnRoute != nil {
+		p.LaborEnRoute.AtCourt = true
+	}
+}
+
+// renderCourtCall writes the section. The place's id rides in the line, as in the
+// duty steer, so move_to works from anywhere in the village.
+func renderCourtCall(b *strings.Builder, v *CourtCallView) {
+	if v == nil {
+		return
+	}
+	place := sim.WithDefiniteArticle(sanitizeInline(v.Place))
+	target := fmt.Sprintf("%s (destination: %s)", place, sanitizeInline(string(v.PlaceID)))
+	matter := sanitizeInline(v.Matter)
+	when := "at " + v.When
+	if v.When == "" {
+		when = "soon"
+	}
+	switch {
+	case v.Here:
+		b.WriteString("## The Magistrate's court\n")
+		if v.Sitting {
+			fmt.Fprintf(b, "The Magistrate holds his court here, at %s. ", place)
+		} else {
+			fmt.Fprintf(b, "The Magistrate holds his court here, at %s, %s. ", place, when)
+		}
+		fmt.Fprintf(b, "The matter: %s\n", matter)
+		if v.Summoned {
+			b.WriteString("He would hear you on it. ")
+		}
+		if v.NeedFirst {
+			b.WriteString("Your own need is urgent: you may go and see to it, and come back.\n\n")
+		} else {
+			b.WriteString("Nothing calls you away while the court lasts: stay for it, or leave if you choose.\n\n")
+		}
+	case v.Summoned:
+		b.WriteString("## The Magistrate has sent for you\n")
+		if v.Sitting {
+			fmt.Fprintf(b, "The Magistrate is holding his court at %s now, and would hear you. ", target)
+		} else {
+			fmt.Fprintf(b, "The Magistrate holds his court at %s %s, and would hear you there. ", target, when)
+		}
+		fmt.Fprintf(b, "The matter: %s\n", matter)
+		if v.NeedFirst {
+			b.WriteString("See to your urgent need first. ")
+		}
+		if v.Coming {
+			b.WriteString("You are on your way there.\n\n")
+		} else {
+			b.WriteString("Walk there (move_to) to answer him, or stay and let it go unanswered.\n\n")
+		}
+	default:
+		b.WriteString("## The Magistrate holds court today\n")
+		if v.Sitting {
+			fmt.Fprintf(b, "The Magistrate is hearing a matter at %s now, and all are welcome. ", target)
+		} else {
+			fmt.Fprintf(b, "The Magistrate hears a matter at %s %s, and all are welcome. ", target, when)
+		}
+		fmt.Fprintf(b, "The matter: %s\n", matter)
+		if v.Coming {
+			b.WriteString("You are on your way there.\n\n")
+		} else {
+			b.WriteString("You may walk there (move_to) to hear it, or go on with your own day.\n\n")
+		}
+	}
+}
+
+// renderCourtCallWarrantLine is why the villager has a turn now. The section
+// carries the place, the hour and the matter.
+func renderCourtCallWarrantLine(n int, r sim.CourtCallWarrantReason) string {
+	var line string
+	switch {
+	case r.Over && r.Sat:
+		line = "Word goes round that the Magistrate's court is over. Everyone is free to go about their day."
+	case r.Over:
+		line = "Word has come that the Magistrate's court will not sit after all. Everyone is free to go about their day."
+	case r.Woken:
+		line = "A knock at the door has woken you: the Magistrate has sent for you."
+	case r.Summoned && r.Again:
+		line = "The Magistrate still waits for your answer, and you have not set out."
+	case r.Summoned:
+		line = "Word has come to you: the Magistrate has sent for you."
+	default:
+		line = "Word goes round the village: the Magistrate holds court today."
+	}
+	return fmt.Sprintf("%d. %s\n", n, line)
+}

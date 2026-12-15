@@ -549,7 +549,10 @@ func gateTools(r *Registry, payload perception.Payload, snap *sim.Snapshot) []ll
 	// predicate renderLaborSelfState renders the head-back / accompany cue from, so
 	// the tool and its cue can't drift.
 	laboringMayMove := laboring && (laboringMayBreakOffToEat(payload.Actor) ||
-		payload.Laboring.OffPost || payload.Laboring.EmployerAway)
+		payload.Laboring.OffPost || payload.Laboring.EmployerAway ||
+		// LLM-1322: the call to court is his to answer, and so is leaving it. The
+		// section that names the place is the signal.
+		payload.CourtCall != nil)
 	// LLM-454: a baker mid the evening bake is BusyAtSource-shelved and ticked only
 	// to answer a housemate (bakeReplyDue) or a high-value interrupt — so keep her
 	// speak-only the same way a laboring worker is, or the one reply could turn into
@@ -560,7 +563,10 @@ func gateTools(r *Registry, payload perception.Payload, snap *sim.Snapshot) []ll
 	// the reactor interrupt that ticks her for it, so tool and tick agree.
 	baking := payload.Actor.InFlightSourceActivity != nil &&
 		payload.Actor.InFlightSourceActivity.Kind == sim.SourceActivityBake
-	bakingMayMove := baking && laboringMayBreakOffToEat(payload.Actor)
+	// LLM-1322: a summons is given in the middle of a bake only when the bread would
+	// outlast the wait; the walk is then the baker's choice.
+	bakingMayMove := baking && (laboringMayBreakOffToEat(payload.Actor) ||
+		(payload.CourtCall != nil && payload.CourtCall.Summoned))
 
 	// Single pass over the Available set so each gated group is evaluated
 	// against its OWN condition. We deliberately avoid a "pending offer →
@@ -764,9 +770,9 @@ func gateTools(r *Registry, payload perception.Payload, snap *sim.Snapshot) []ll
 		}
 		// laboring speak-only surface (LLM-230): a worker mid-job stays committed.
 		// Strip the commerce tools that would walk her off the job (laborAbandonTools),
-		// and move_to too — EXCEPT the three laboringMayMove cases (LLM-268): a red
+		// and move_to too — EXCEPT the laboringMayMove cases (LLM-268, LLM-1322): a red
 		// hunger/thirst need (reach food), being off the post (walk back), or the
-		// employer having left it (follow along). speak / consume / done stay, so she
+		// employer having left it (follow along), or the call to court. speak / consume / done stay, so she
 		// answers "can't stop just now" — or, when one of those holds, walks. The
 		// commerce tools (laborAbandonTools) never serve any of those, so they go
 		// unconditionally. pay_with_item is not among them (LLM-986): buying from

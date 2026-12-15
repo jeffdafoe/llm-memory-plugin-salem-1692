@@ -718,6 +718,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	p.VisitorCommerceStripped = visitorCommerceStripped(snap, actorSnap, p.Surroundings.HuddleMembers)
 	p.SummonsForYou = buildSummonsForYou(snap, actorSnap)
 	p.SummonRefusal = buildSummonRefusal(actorSnap)
+	applyCourtCall(&p, snap, actorSnap) // LLM-1322: last, it takes other views out
 
 	// Group the consumed warrants by the scene they reference. Only event-
 	// sourced warrants carry a scene (the zero-lineage invariant: full

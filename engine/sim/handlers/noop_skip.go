@@ -181,6 +181,8 @@ func shouldSkipNoop(payload perception.Payload, thresholds sim.NeedThresholds, w
 	// this a summoned target whose delivery tick didn't answer would
 	// skip-lock and never see the summons again. It self-extinguishes: the
 	// meeting, a take_break, or the errand TTL clears the cue.
+	// CourtCall (LLM-1322) holds it open the same way, for a summons that is not
+	// answered yet. An invitation and the wait in the Meeting House do not.
 	// AwayFromPost (LLM-620) is exempt for the same reason as AtPost: it is a status
 	// line that renders on ticks which already run, not a signal to force one. It
 	// appears exactly where buildDutySteer previously returned nil — an agent
@@ -195,7 +197,7 @@ func shouldSkipNoop(payload perception.Payload, thresholds sim.NeedThresholds, w
 	// Notices (LLM-1012) hold it open for the same reason: a pending change
 	// notice waits for a turn that answers, and a skip answers nothing.
 	if (payload.DutySteer != nil && !payload.DutySteer.AtPost && !payload.DutySteer.AwayFromPost && !payload.DutySteer.PreShift && !payload.DutySteer.ClosedForDay) || payload.DutyPending ||
-		payload.EveningLeisure.Invitation() || payload.SummonsForYou != nil || len(payload.DoorNotes) > 0 || payload.Notices != nil {
+		payload.EveningLeisure.Invitation() || payload.SummonsForYou != nil || payload.CourtCall.HoldsTurn() || len(payload.DoorNotes) > 0 || payload.Notices != nil {
 		return false
 	}
 	return true

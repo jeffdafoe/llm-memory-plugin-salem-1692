@@ -863,6 +863,11 @@ type Payload struct {
 	// actor next acts (the cue is cleared on the reactor tick). ZBBS-HOME-311.
 	SummonsForYou *SummonsForYouView
 
+	// CourtCall is the call to court (court_call.go, LLM-1322), nil when none
+	// concerns the subject. Its presence also gives a hired hand or a baker
+	// move_to (handlers.gateTools).
+	CourtCall *CourtCallView
+
 	// SummonRefusal surfaces, to a summoner whose messenger returned unable
 	// to locate the target, "<target> could not be found." nil otherwise.
 	// Fades after the actor next acts. ZBBS-HOME-311.
@@ -1321,6 +1326,9 @@ type LaboringView struct {
 	// has gone to the General Store"). "" when it can't be resolved — the cue then
 	// says they've stepped away without naming a destination.
 	EmployerPlace string
+	// AtCourt is true while she answers the court (LLM-1322): the job runs on and
+	// still pays, and the line says that instead of "stay with it" or "head back".
+	AtCourt bool
 }
 
 // LaborEnRouteView carries the subject's OWN accepted-but-not-yet-started job for
@@ -1332,6 +1340,8 @@ type LaboringView struct {
 type LaborEnRouteView struct {
 	Employer sim.ActorID
 	Waiting  bool
+	// AtCourt: as in LaboringView. The line is then a fact, not a direction.
+	AtCourt bool
 }
 
 // WorkerForMeView carries one of the subject's in-progress jobs as EMPLOYER for
