@@ -23,6 +23,8 @@ func nearbyPeopleOf(subject *sim.ActorSnapshot, peers map[sim.ActorID]*sim.Actor
 		Actors:        actors,
 		Huddles:       map[sim.HuddleID]*sim.Huddle{"h1": {ID: "h1", Members: members}},
 		ContactLedger: ledger,
+
+		PCPresenceStaleAfter: time.Minute,
 	}, "subject", nil)
 	return strings.Join(p.NearbyPeople, "|")
 }
@@ -53,6 +55,22 @@ func TestBuildNearbyPeople(t *testing.T) {
 	}
 	if got := nearbyPeopleOf(knows(), nil, nil); got != "" {
 		t.Errorf("alone: %q, want none", got)
+	}
+
+	// A name memory-api would refuse costs the NPC that file, not the turn.
+	fits, tooLong := strings.Repeat("\U0001F98A", 50), strings.Repeat("\U0001F98A", 51)
+	if got := nearbyPeopleOf(acquaintedSubject(fits, tooLong), map[sim.ActorID]*sim.ActorSnapshot{"p1": {DisplayName: tooLong}, "p2": {DisplayName: fits}}, nil); got != fits {
+		t.Errorf("long names: %q, want only the one of 100 units", got)
+	}
+
+	// A player whose client went quiet is not there to speak to.
+	seen, gone := time.Date(2026, 12, 15, 18, 59, 50, 0, time.UTC), time.Date(2026, 12, 15, 18, 0, 0, 0, time.UTC)
+	players := map[sim.ActorID]*sim.ActorSnapshot{
+		"p1": {DisplayName: "Jefferey", Kind: sim.KindPC, LastPCSeenAt: &seen},
+		"p2": {DisplayName: "Wendy", Kind: sim.KindPC, LastPCSeenAt: &gone},
+	}
+	if got := nearbyPeopleOf(acquaintedSubject("Jefferey", "Wendy"), players, nil); got != "Jefferey" {
+		t.Errorf("players: %q, want only the one still here", got)
 	}
 
 	// Within earshot but in no conversation: not yet.

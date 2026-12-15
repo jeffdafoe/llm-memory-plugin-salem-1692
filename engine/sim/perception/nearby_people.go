@@ -3,6 +3,7 @@ package perception
 import (
 	"sort"
 	"time"
+	"unicode/utf16"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 )
@@ -12,6 +13,11 @@ import (
 // the engine's own memory section (maxRenderedRelationshipPeers, LLM-322).
 const maxNearbyPeople = maxRenderedRelationshipPeers
 
+// maxNearbyNameUnits is memory-api's limit on one name of nearby_people, in
+// UTF-16 units. It refuses the whole call over it, and a player may pick a name
+// of 100 characters that each take two units.
+const maxNearbyNameUnits = 100
+
 // buildNearbyPeople returns the names of the conversation members the subject
 // knows, for the relationship files memory-api keeps in the subject's own
 // namespace (context/people/<name>, written by the nightly dream). LLM-1324.
@@ -20,7 +26,8 @@ const maxNearbyPeople = maxRenderedRelationshipPeers
 // "## What you remember of those here" instead.
 //
 // Someone the subject does not know by name is left out, as in "## Around
-// you". Travelers are in: they get files like anyone else.
+// you". Travelers are in: they get files like anyone else. So is company gone
+// quiet (SurroundingsView.HuddleLive false): they are still there to speak to.
 //
 // In a crowd it keeps those the subject last spoke with, the talk going on now
 // included. The result is in PeerID order, like SurroundingsView.HuddleMembers,
@@ -31,7 +38,7 @@ func buildNearbyPeople(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnap
 	}
 	known := make([]HuddleMember, 0, len(members))
 	for _, m := range members {
-		if m.Acquainted && m.DisplayName != "" {
+		if m.Acquainted && m.DisplayName != "" && len(utf16.Encode([]rune(m.DisplayName))) <= maxNearbyNameUnits {
 			known = append(known, m)
 		}
 	}
