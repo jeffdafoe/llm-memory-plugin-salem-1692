@@ -31,6 +31,7 @@ type courtPersonDTO struct {
 type courtRoomDTO struct {
 	Sitting bool             `json:"sitting"`
 	Since   *time.Time       `json:"since,omitempty"`
+	Floor   bool             `json:"floor,omitempty"` // the floor is open (LLM-1329)
 	People  []courtPersonDTO `json:"people"`
 }
 
@@ -142,6 +143,7 @@ func toCourtRoomDTO(v sim.CourtRoomView) courtRoomDTO {
 	out := courtRoomDTO{Sitting: v.Sitting, People: toCourtPeopleDTO(v.People)}
 	if v.Sitting {
 		out.Since = &v.Since
+		out.Floor = v.Floor
 	}
 	return out
 }

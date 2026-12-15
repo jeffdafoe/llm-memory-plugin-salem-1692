@@ -347,6 +347,12 @@ func buildSettingRegistry() []SettingSpec {
 		durationSetting("court_room_wait_seconds", SettingEffectImmediate, func(s *WorldSettings) *time.Duration { return &s.CourtRoomWait }),
 		intSetting("court_room_turns", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.CourtRoomTurns }),
 		intSetting("court_room_enough", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.CourtRoomEnough }),
+		// LLM-1329: the open floor, on by default. A court that is under way keeps what it
+		// started with.
+		boolSetting("court_floor", SettingEffectImmediate, func(s *WorldSettings) *bool { return &s.CourtFloor }),
+		durationSetting("court_floor_minutes", SettingEffectImmediate, func(s *WorldSettings) *time.Duration { return &s.CourtFloorTime }),
+		intSetting("court_floor_rounds", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.CourtFloorRounds }),
+		intSetting("court_floor_case_limit", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.CourtFloorCases }),
 		intSetting("visitor_coin_band_low", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.VisitorCoinBandLow }),
 		intSetting("visitor_coin_band_high", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.VisitorCoinBandHigh }),
 		intSetting("visitor_sell_weight_permille", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.VisitorSellWeightPermille }),

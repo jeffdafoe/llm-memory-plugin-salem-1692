@@ -56,6 +56,7 @@ type umbilicalCourtCase struct {
 	Complaint     string                `json:"complaint"`
 	Status        string                `json:"status"`
 	Seeded        bool                  `json:"seeded,omitempty"`
+	FromFloor     bool                  `json:"from_floor,omitempty"` // opened by the Magistrate on the open floor (LLM-1329)
 	RuledAt       *time.Time            `json:"ruled_at,omitempty"`
 	Result        string                `json:"result,omitempty"`
 	FoundFor      string                `json:"found_for,omitempty"`
@@ -82,6 +83,7 @@ func toUmbilicalCourtCase(c *sim.CourtCase) umbilicalCourtCase {
 		Complaint: c.Complaint,
 		Status:    c.Status,
 		Seeded:    c.Seeded,
+		FromFloor: c.FromFloor,
 		Result:    string(c.Result),
 		Words:     c.Words,
 	}

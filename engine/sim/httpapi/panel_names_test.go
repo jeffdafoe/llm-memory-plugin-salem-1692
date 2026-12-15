@@ -189,6 +189,21 @@ func TestPanelKeepsTheMagistratesLines(t *testing.T) {
 	wantLines(t, "who remembers the ruling", ruled, "Josiah Thorne", "Hannah Boggs", "Constable Gideon Marsh")
 }
 
+// LLM-1329: a new case reads as a sentence in the Village tab, whoever brought it. The Room
+// history does not have it: nobody near them hears of it.
+func TestVillageTabShowsWhoBringsAMatter(t *testing.T) {
+	w := panelWorld(t)
+	now := time.Now().UTC()
+	change(t, w, func(w *sim.World) error { w.ActionLog = nil; return nil })
+	sendCmd(t, w, sim.FileCourtCase("gideon", []string{"Josiah Thorne", "Hannah Boggs"}, "The candles were short.", now, true))
+	change(t, w, func(w *sim.World) error { w.Settings.CourtLive = true; return nil })
+	sendCmd(t, w, sim.FileCourtCase("hannah", []string{"Hannah Boggs", "Josiah Thorne"}, "I paid twice.", now, true))
+	wantLines(t, "the Village tab", villageLines(t, w),
+		`act | Constable Gideon Marsh brings a matter before the magistrates in Salem Town, concerning Josiah Thorne and Hannah Boggs: "The candles were short."`,
+		`act | Hannah Boggs brings a matter before the Magistrate, concerning Josiah Thorne: "I paid twice."`)
+	wantLines(t, "the Room history", roomLines(t, w))
+}
+
 // A ruling from Salem Town: nobody said it in the village, so the one line has the words.
 // A party who has gone from the village does not take that line along.
 func TestVillageTabShowsARulingFromAway(t *testing.T) {

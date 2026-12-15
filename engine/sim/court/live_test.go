@@ -82,6 +82,7 @@ type courtDayTest struct {
 	w       *sim.World
 	r       *Runner
 	records *fakeRecords
+	cases   *fakeCases
 	sink    *recordingSink
 
 	mu       sync.Mutex
@@ -314,7 +315,7 @@ func (d *courtDayTest) idle() {
 
 // restart is a new runner on the same village: the old one's sessions are gone.
 func (d *courtDayTest) restart() {
-	d.r = &Runner{ctx: d.r.ctx, w: d.w, client: d, records: d.records, notes: d.r.notes,
+	d.r = &Runner{ctx: d.r.ctx, w: d.w, client: d, records: d.records, notes: d.r.notes, cases: d.cases,
 		lastAttempt: map[sim.CourtCaseID]time.Time{}, begun: map[sim.CourtCaseID]bool{}, now: d.time,
 		sleep: func(ctx context.Context, long time.Duration) error { d.pass(long); return ctx.Err() }}
 }
@@ -361,7 +362,7 @@ func newCourtDayWith(t *testing.T, guest *sim.Actor, script ...answer) *courtDay
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	d := &courtDayTest{t: t, w: w, script: script, records: &fakeRecords{}, sink: &recordingSink{}, now: clock(11, 30),
+	d := &courtDayTest{t: t, w: w, script: script, records: &fakeRecords{}, cases: &fakeCases{}, sink: &recordingSink{}, now: clock(11, 30),
 		news: map[string]int{}, seen: map[string]string{}, at: map[string]func(){}, answers: map[string][]string{}, players: map[string]sim.ActorID{}}
 	if guest != nil && guest.Kind == sim.KindPC {
 		d.players[guest.DisplayName] = guest.ID

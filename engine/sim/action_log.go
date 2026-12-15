@@ -457,9 +457,9 @@ type ActionLogEntry struct {
 
 	// PanelLine is the whole line the talk panel shows for this entry, for the few
 	// whose Text is written for another reader and reads wrong there (LLM-1333).
-	// Only a court ruling sets it: on the payment it orders ("X pays Y 12 coins, by
-	// order of the Magistrate."), and on the first of its `ruled` entries, as the
-	// one line for the village. Text stays what memory and prompts read.
+	// Only the court sets it: on the payment that a ruling orders ("X pays Y 12 coins, by
+	// order of the Magistrate."), on the first of its `ruled` entries, as the one line for
+	// the village, and on a case that is brought. Text stays what memory and prompts read.
 	PanelLine string
 }
 

@@ -49,6 +49,14 @@ type CourtPace struct {
 	RoomWait       time.Duration
 	RoomTurns      int
 	RoomEnough     int
+
+	// The open floor after the last ruling (court_floor.go): whether he may open it, how
+	// long it lasts, how many answers of his model it may take, and how many cases he may
+	// open.
+	Floor       bool
+	FloorTime   time.Duration
+	FloorRounds int
+	FloorCases  int
 }
 
 func courtPace(s *WorldSettings) CourtPace {
@@ -68,6 +76,10 @@ func courtPace(s *WorldSettings) CourtPace {
 		RoomWait:       span(s.CourtRoomWait, CourtRoomWait, 10*time.Minute),
 		RoomTurns:      courtOr(s.CourtRoomTurns, CourtRoomTurns),
 		RoomEnough:     courtOr(s.CourtRoomEnough, CourtRoomEnough),
+		Floor:          s.CourtFloor,
+		FloorTime:      span(s.CourtFloorTime, DefaultCourtFloorTime, maxCourtSpan),
+		FloorRounds:    min(courtOr(s.CourtFloorRounds, DefaultCourtFloorRounds), maxCourtFloorRounds),
+		FloorCases:     min(courtOr(s.CourtFloorCases, DefaultCourtFloorCases), maxCourtFloorCases),
 	}
 }
 

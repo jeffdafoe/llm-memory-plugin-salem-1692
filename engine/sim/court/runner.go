@@ -11,7 +11,8 @@
 //
 // With the setting court_live on, he comes to the Meeting House instead, and one
 // session lasts from his reading in private to his last words in the room: live.go has
-// the day, hearing.go what happens in the room. What this file does is then the
+// the day, hearing.go what happens in the room, and floor.go the time after the last
+// ruling, when anybody there may bring him something. What this file does is then the
 // fallback, and how the operator's plain sit-now hears a case.
 //
 // Everything he can do is read, except two writes: the ruling itself (a closed
@@ -50,6 +51,12 @@ type RecordStore interface {
 	// given (and to whom it was written) and whether its payment is on record —
 	// before a crash lost the checkpoint that would have saved the case.
 	LoadCourtRecord(ctx context.Context, caseID sim.CourtCaseID) (sim.CourtRecord, bool, error)
+}
+
+// CaseStore saves a case at the moment he opens it (floor.go). Every other change of a case
+// is saved by the checkpoint.
+type CaseStore interface {
+	SaveOpenedCase(ctx context.Context, c *sim.CourtCase) error
 }
 
 // NoteStore reads and writes the bench book (memory-api documents).
@@ -97,6 +104,7 @@ type Runner struct {
 	client  llm.Client
 	records RecordStore
 	notes   NoteStore
+	cases   CaseStore
 	// asked is what he has asked to see in later cases (requests.go).
 	asked *requestBook
 
@@ -126,9 +134,9 @@ type Runner struct {
 // Register starts the runner's two goroutines, the court and its mail, and returns the runner (the
 // umbilical's sit-now route holds it). They and every sitting run on
 // ctx — the engine's lifecycle, never a request's.
-func Register(ctx context.Context, w *sim.World, client llm.Client, records RecordStore, notes NoteStore, requests RequestStore, mail Mailer) *Runner {
-	if w == nil || client == nil || records == nil || notes == nil || requests == nil || mail == nil {
-		panic("court: Register requires a world, an LLM client, a record store, a note store, a request store and a mailer")
+func Register(ctx context.Context, w *sim.World, client llm.Client, records RecordStore, notes NoteStore, cases CaseStore, requests RequestStore, mail Mailer) *Runner {
+	if w == nil || client == nil || records == nil || notes == nil || cases == nil || requests == nil || mail == nil {
+		panic("court: Register requires a world, an LLM client, a record store, a note store, a case store, a request store and a mailer")
 	}
 	r := &Runner{
 		ctx:         ctx,
@@ -136,6 +144,7 @@ func Register(ctx context.Context, w *sim.World, client llm.Client, records Reco
 		client:      client,
 		records:     records,
 		notes:       notes,
+		cases:       cases,
 		asked:       newRequestBook(requests, mail),
 		lastAttempt: make(map[sim.CourtCaseID]time.Time),
 		begun:       make(map[sim.CourtCaseID]bool),

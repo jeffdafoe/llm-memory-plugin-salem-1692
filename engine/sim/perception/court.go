@@ -144,6 +144,56 @@ func elideRunes(s string, max int) string {
 	return strings.TrimSpace(string(r[:max])) + "…"
 }
 
+// CourtMattersView is the "## A matter before the Magistrate" payload (LLM-1329): the
+// matters that somebody brought on the open floor and that wait for the next court, for who
+// brought one and for those it concerns. It stands until the ruling, so it also reaches
+// somebody who was not in the room, or slept. It tells them what was said aloud before
+// everybody there, and asks nothing of them.
+//
+// The cases that the constable brings are not here: he reads of them in his own section,
+// and nobody else hears of them before the court does.
+type CourtMattersView struct {
+	Lines []string
+	Live  bool
+}
+
+// buildCourtMatters returns the section for somebody whom such a matter concerns, else nil.
+func buildCourtMatters(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapshot) *CourtMattersView {
+	if snap == nil || a == nil {
+		return nil
+	}
+	var v *CourtMattersView
+	for _, e := range snap.CourtDocket {
+		if e.Case == nil || !e.Case.FromFloor || !e.Case.Involves(actorID) {
+			continue
+		}
+		if e.Case.FiledByID == actorID && isConstableSnapshot(a) {
+			continue // in his own section
+		}
+		if v == nil {
+			v = &CourtMattersView{Live: snap.CourtLive}
+		}
+		line := sim.CourtSetDownLine(e.Case, actorID, e.Hearing, sim.CourtSittingPhrase(snap.CourtSittingTime), snap.CourtLive)
+		v.Lines = append(v.Lines, strings.Join(strings.Fields(line), " "))
+	}
+	return v
+}
+
+// renderCourtMatters writes the section. nil writes nothing.
+func renderCourtMatters(b *strings.Builder, v *CourtMattersView) {
+	if v == nil {
+		return
+	}
+	if v.Live {
+		b.WriteString("## A matter before the Magistrate\n")
+	} else {
+		b.WriteString("## A matter before the magistrates\n")
+	}
+	for _, l := range v.Lines {
+		b.WriteString(l + "\n")
+	}
+}
+
 // CourtRulingsView is the "## The magistrates' word" payload: every ruling of
 // the last sim.CourtRulingNoticeDays on a matter the subject was party to or
 // brought, as a standing line. The ruling's beat reaches only the next turn,

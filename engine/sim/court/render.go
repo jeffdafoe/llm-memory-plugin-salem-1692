@@ -34,7 +34,11 @@ func renderOpening(info sim.CourtSessionInfo, bench, asked string, now time.Time
 	for _, p := range c.Parties {
 		names = append(names, p.Name)
 	}
-	b.WriteString("The villagers it concerns: " + strings.Join(names, ", ") + ".\n\n")
+	b.WriteString("The villagers it concerns: " + strings.Join(names, ", ") + ".\n")
+	if c.FromFloor {
+		b.WriteString("You opened this matter yourself, on the open floor of your last court. The words are yours, as you understood " + c.FiledByName + " there.\n")
+	}
+	b.WriteString("\n")
 	if day == nil {
 		fmt.Fprintf(&b, "It is now %s in the village. The court sits each day at %s.\n\n", now.In(loc).Format("Monday, January 2, 3:04 PM"), info.Sitting)
 	} else {

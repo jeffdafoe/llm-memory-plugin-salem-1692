@@ -32,7 +32,7 @@ func CourtNoticeLines(w *World, now time.Time) []string {
 	var pending, ruled []*CourtCase
 	for _, c := range w.CourtCases {
 		switch {
-		case c == nil:
+		case c == nil || courtHearsNow(w, c):
 		case c.Status == CourtCaseStatusPending:
 			pending = append(pending, c)
 		case courtRulingStands(c, now):
@@ -101,7 +101,14 @@ func courtRulingOutcome(c *CourtCase, they string) string {
 	case CourtResultFoundFor:
 		return they + " found for " + c.PartyName(c.FoundForID) + "."
 	case CourtResultPay:
-		return they + " ordered " + c.PartyName(c.PayerID) + " to hand " + c.PartyName(c.PayeeID) + " " + coinCount(c.AmountOrdered) + "."
+		line := they + " ordered " + c.PartyName(c.PayerID) + " to hand " + c.PartyName(c.PayeeID) + " " + coinCount(c.AmountOrdered) + "."
+		// For a player who was away, this line is all that explains their purse (LLM-1329).
+		if c.AmountPaid <= 0 {
+			line += " There was no coin to hand over, and the court asks no more."
+		} else if c.AmountPaid < c.AmountOrdered {
+			line += " Only " + coinCount(c.AmountPaid) + " could be handed over, and the court asks no more."
+		}
+		return line
 	case CourtResultNoSuchCharge:
 		// Never name the charge: "witchcraft" posted beside a villager's name
 		// would spread the accusation the court refused to hear.
@@ -117,13 +124,24 @@ type CourtTickerLine struct {
 	Text   string
 }
 
+// courtFloorTickerText goes with the notice of a hearing on the ticker, which only players
+// read (LLM-1329). The boards do not say it: villagers read those, and an invitation to
+// bring a grievance would have them look for one.
+const courtFloorTickerText = " When he has ruled, he hears what anyone would bring him."
+
 // CourtTickerLines lists the court notices as one ticker line each: the hearing
 // notice's first line, or the whole ruling. Pure over the snapshot, whose docket
 // and recent rulings are already ordered and windowed (courtDocketForSnapshot).
 func CourtTickerLines(s *Snapshot) []CourtTickerLine {
 	var out []CourtTickerLine
+	var told time.Time // the court whose floor was told of last; the docket is in order of time
 	for _, e := range s.CourtDocket {
-		out = append(out, CourtTickerLine{CaseID: e.Case.ID, Text: courtHearingNoticeLines(e.Case, s.CourtSittingTime, e.HeardAt, s.CourtLive)[0]})
+		line := CourtTickerLine{CaseID: e.Case.ID, Text: courtHearingNoticeLines(e.Case, s.CourtSittingTime, e.HeardAt, s.CourtLive)[0]}
+		if s.CourtLive && s.CourtFloor && !e.HeardAt.Equal(told) {
+			line.Text += courtFloorTickerText
+			told = e.HeardAt
+		}
+		out = append(out, line)
 	}
 	for _, r := range s.CourtRecentRulings {
 		lines := courtRulingNoticeLines(r.Case, s.CourtLive)

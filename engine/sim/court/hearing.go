@@ -28,6 +28,9 @@ import (
 //     the record and the ruling are left to him.
 //   - The end, when he does not close the court himself.
 //
+// After the last ruling he may open the floor (floor.go), and then hear another matter in
+// the same session.
+//
 // The ruling counts in the moment he gives it (sim.RuleInCourt). Nothing after it asks
 // him for one again.
 //
@@ -94,8 +97,10 @@ type hearing struct {
 	heardTo int
 	asides  []string
 
-	// rounds counts his calls for this matter in the room.
-	rounds int
+	// rounds counts his calls in the room, for this matter and after it. At roundLimit only
+	// the ruling on the matter is left.
+	rounds     int
+	roundLimit int
 	// final: no more questions, and left calls for the record and the ruling.
 	final bool
 	left  int
@@ -104,11 +109,23 @@ type hearing struct {
 	closeBy   time.Time
 	lastRound int
 	closed    bool
+
+	// The open floor (floor.go). floorEnds is when it is over, zero until he opens it.
+	// floorLast is the number of his last call on it, 0 until he opens it or hears a matter
+	// that was brought to him. floorOpen: it goes on now. brought: the matter before the court
+	// is such a matter.
+	floorEnds time.Time
+	floorLast int
+	floorOpen bool
+	brought   bool
+	// unsaved: the case he has opened last could not be saved yet (saveCase).
+	unsaved bool
 }
 
 // courtTools are his tools in the room. They stay the same from the opening to the close,
 // also when one is refused at the moment: with another list of tools the model provider
 // cannot reuse what it has read of the session, and reads all of it again at full price.
+// floorTools are the same with the open floor (floor.go), for a court that may have one.
 var courtTools = func() []llm.ToolSpec {
 	out := []llm.ToolSpec{
 		{
@@ -189,7 +206,7 @@ func (r *Runner) hearInCourt(s *session, day *sim.CourtDay, since time.Time, fir
 		r.mu.Unlock()
 	}()
 
-	h := &hearing{since: since, first: first, more: more, pace: day.Pace, begins: now, end: day.Closes, closes: day.Closes}
+	h := &hearing{since: since, first: first, more: more, pace: day.Pace, roundLimit: day.Pace.Rounds, begins: now, end: day.Closes, closes: day.Closes}
 	left := max(0, day.Closes.Sub(now))
 	if more > 0 {
 		h.end = now.Add(left / time.Duration(more+1)) // an equal share for each
@@ -216,6 +233,13 @@ func (r *Runner) hearInCourt(s *session, day *sim.CourtDay, since time.Time, fir
 			case !h.closed && more == 0:
 				_ = s.speak(ctx, closedAloud, "")
 			}
+			if spent {
+				return err
+			}
+			return nil
+		}
+		if h.brought {
+			s.leaveForNextCourt(ctx, err)
 			if spent {
 				return err
 			}
@@ -267,6 +291,9 @@ func (r *Runner) hearInCourt(s *session, day *sim.CourtDay, since time.Time, fir
 // enter takes the session into the room.
 func (s *session) enter(h *hearing) {
 	s.h, s.tools, s.nudge, s.prose = h, courtTools, courtNudge, 0
+	if h.pace.Floor {
+		s.tools = floorTools
+	}
 }
 
 // budgetSpent: memory-api refuses the Magistrate's calls until his budget is new again.
@@ -397,7 +424,7 @@ func (s *session) news(ctx context.Context) string {
 		}
 		return ""
 	}
-	if !s.ruled && !h.final && (h.rounds >= h.pace.Rounds || !now.Before(h.end)) {
+	if !s.ruled && !h.final && (h.rounds >= h.roundLimit || !now.Before(h.end)) {
 		h.final, h.left = true, lastRounds
 	}
 	s.listen(ctx)
@@ -570,7 +597,10 @@ func (s *session) ask(ctx context.Context, words, to string) string {
 	if err := s.open(ctx, "", ""); err != nil {
 		return s.refused(ctx, err)
 	}
-	dealings := s.ownDealings(ctx)
+	var dealings map[sim.ActorID][]sim.CourtDealings
+	if !s.h.floorOpen { // there he asks about no matter that has people in it
+		dealings = s.ownDealings(ctx)
+	}
 	if !s.quiet(ctx) {
 		return "[error] It could not be said just now."
 	}
@@ -661,10 +691,13 @@ func (s *session) ruledInCourt(words string) {
 			h.closeBy = least
 		}
 	}
+	h.lastRound = h.rounds + roundsAfterRuling
+	if h.brought {
+		s.backToFloor(said)
+	}
 	if h.closeBy.After(h.closes) {
 		h.closeBy = h.closes
 	}
-	h.lastRound = h.rounds + roundsAfterRuling
 }
 
 func personName(people []sim.CourtPerson, id sim.ActorID, name string) string {

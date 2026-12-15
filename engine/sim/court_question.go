@@ -125,6 +125,10 @@ type CourtAsk struct {
 	// concerns, when the turn is theirs (CourtOwnDealings). It is never changed after that.
 	// Nil: the question is for no matter.
 	Dealings map[ActorID][]CourtDealings
+	// Floor: Text opens the floor, or goes on with it (court_floor.go). It is for those in
+	// the room who have not had the floor yet, and over when one of them has said something.
+	// To, Turns and Enough are not used then.
+	Floor bool
 }
 
 // CourtAnswer is what came of one person's turn, with their words when they answered:
@@ -145,8 +149,11 @@ type CourtReply struct {
 	EndedAt time.Time
 	End     CourtEndReason
 	Answers []CourtAnswer
-	// NotAsked is who was in the room and had no turn.
+	// NotAsked is who was in the room and had no turn. For the floor: who still has it to
+	// come, players too.
 	NotAsked []CourtPerson
+	// Floor: it was a question to the floor.
+	Floor bool
 }
 
 // CourtAsked is the reply to AskInCourt: the question stands. Its outcome arrives on
@@ -200,8 +207,11 @@ type CourtQuestionSnapshot struct {
 	ID     uint64
 	Text   string
 	ToRoom bool
-	// Ruled: the ruling is given, and this is their word on it, not evidence.
+	// Ruled: the ruling is given, and this is their word on it, not evidence. False on the
+	// open floor, where he asks about something else.
 	Ruled bool
+	// Floor: they have the floor, and may bring him something of their own.
+	Floor bool
 	// Testimony is what was said so far, the question included: the first line, and as
 	// many of the newest as fit. Gap: lines between the two are left out.
 	Testimony []CourtLine
@@ -255,9 +265,10 @@ type courtQuestionTurn struct {
 
 // courtPlayer is a player whom the question is for too.
 type courtPlayer struct {
-	Who    CourtPerson
-	Words  []string
-	LastAt time.Time
+	Who     CourtPerson
+	Words   []string
+	FirstAt time.Time
+	LastAt  time.Time
 }
 
 // CourtQuestionWarrantReason is why a villager gets a turn: the court asks them.
@@ -266,6 +277,7 @@ type CourtQuestionWarrantReason struct {
 	ID       uint64
 	Question string
 	ToRoom   bool
+	Floor    bool
 }
 
 func (CourtQuestionWarrantReason) isWarrantReason()  {}
@@ -303,6 +315,9 @@ func AskInCourt(ask CourtAsk, now time.Time) Command {
 		addressed := ""
 		pace := courtPace(&w.Settings)
 		q := &courtQuestion{AskedAt: now, reply: make(chan CourtReply, 1)}
+		if ask.Floor {
+			ask.To = ""
+		}
 		if strings.TrimSpace(ask.To) != "" {
 			who, err := courtCanAsk(w, c, he, ask.To, now)
 			if err != nil {
@@ -326,7 +341,26 @@ func AskInCourt(ask CourtAsk, now time.Time) Command {
 			ask.RoomWait = courtOr(ask.RoomWait, pace.RoomWait)
 			q.Until = now.Add(ask.RoomWait)
 			q.PlayersUntil = now.Add(ask.PlayerWait)
-			q.Queue, q.NotAsked, q.Players = courtAskOrder(w, c, ask.Turns, now)
+			var had map[ActorID]struct{}
+			if ask.Floor {
+				if !c.Ruled {
+					return nil, ErrCourtNotRuled
+				}
+				ask.Turns, ask.Enough = len(w.Actors), 1 // everybody, until one has spoken
+				if c.Floor != nil {
+					had = c.Floor.Had
+				}
+			}
+			q.Queue, q.NotAsked, q.Players = courtAskOrder(w, c, ask.Turns, had, now)
+			if c.Floor != nil && ask.Floor {
+				if len(q.Queue)+len(q.Players) == 0 {
+					return nil, ErrCourtFloorHeard
+				}
+				if len(q.Queue) > 0 {
+					// A player could speak all the time since he opened it.
+					q.PlayersUntil = c.Floor.Since.Add(ask.PlayerWait)
+				}
+			}
 		}
 		if !ask.Until.IsZero() {
 			if ask.Until.Before(q.Until) {
@@ -337,9 +371,18 @@ func AskInCourt(ask CourtAsk, now time.Time) Command {
 			}
 		}
 		q.Ask = ask
+		if ask.Floor && !c.floorOpen() {
+			// The record begins again with the words that open the floor. With the hearing
+			// still in their prompts, people would go on about a matter that is closed.
+			c.Testimony, c.LastReply = courtTestimony{Last: c.Testimony.Last}, nil
+		}
 		res, err := SayInCourt(line, addressed, now).Fn(w)
 		if err != nil {
 			return nil, err
+		}
+		if ask.Floor {
+			openCourtFloor(c, now)
+			tellPlayersOfFloor(w, now)
 		}
 		said := res.(CourtSaid)
 		w.courtQuestions++
@@ -497,8 +540,12 @@ func courtCanAsk(w *World, c *courtRoom, he *Actor, name string, now time.Time) 
 // courtAskOrder says who gets a turn for a question to the room: the villagers there,
 // first those who had none in this hearing, then those whose turn is longest ago.
 // Those past the number of turns come back as left. The players may speak all the time.
-func courtAskOrder(w *World, c *courtRoom, turns int, now time.Time) (queue, left []CourtPerson, players []*courtPlayer) {
+// Who is in had is left out.
+func courtAskOrder(w *World, c *courtRoom, turns int, had map[ActorID]struct{}, now time.Time) (queue, left []CourtPerson, players []*courtPlayer) {
 	for _, p := range courtPeople(w, now) {
+		if _, out := had[p.ID]; out {
+			continue
+		}
 		switch {
 		case p.Player:
 			players = append(players, &courtPlayer{Who: p})
@@ -551,9 +598,10 @@ func tendCourtQuestion(w *World, now time.Time) {
 	switch {
 	case !now.Before(q.Until):
 		endCourtQuestion(w, c, CourtEndTime, now)
-	case q.Turn != nil || q.playerTalks(now) || !q.playersDone(w, now):
+	case q.Turn != nil || q.playerTalks(now) || (!q.playersDone(w, now) && !(q.Ask.Floor && q.heardEnough())):
 		// Somebody is about to speak, has just spoken, or still reads the question: a
-		// player has their time also when the villagers have said enough.
+		// player has their time also when the villagers have said enough. Not on the open
+		// floor: he answers what was said first, and a player can speak at any time.
 	case q.heardEnough():
 		endCourtQuestion(w, c, CourtEndEnough, now)
 	case len(q.Queue) == 0:
@@ -604,7 +652,7 @@ func tendCourtTurn(w *World, q *courtQuestion, now time.Time) {
 		// The room and the Magistrate wait for this one turn, so it goes before the
 		// limits that pace a villager's own turns.
 		Force:  true,
-		Reason: CourtQuestionWarrantReason{ID: q.ID, Question: q.Ask.Text, ToRoom: q.To == nil},
+		Reason: CourtQuestionWarrantReason{ID: q.ID, Question: q.Ask.Text, ToRoom: q.To == nil, Floor: q.Ask.Floor},
 	}, now)
 }
 
@@ -613,6 +661,7 @@ func (q *courtQuestion) endTurn(w *World, outcome CourtOutcome) {
 	t := q.Turn
 	q.Turn = nil
 	q.Answers = append(q.Answers, CourtAnswer{Who: t.Who, Outcome: outcome})
+	w.courtRoom.hadFloor(q, t.Who.ID)
 	withdrawCourtQuestionWake(w.Actors[t.Who.ID])
 }
 
@@ -623,20 +672,24 @@ func endCourtQuestion(w *World, c *courtRoom, end CourtEndReason, now time.Time)
 	if q.Turn != nil {
 		q.endTurn(w, CourtSilent)
 	}
-	answers := slices.Clone(q.Answers)
+	answers, notAsked := slices.Clone(q.Answers), slices.Concat(q.Queue, q.NotAsked)
 	for _, p := range q.Players {
+		if q.Ask.Floor && len(p.Words) == 0 && (end == CourtEndEnough || len(q.Queue) > 0) {
+			notAsked = append(notAsked, p.Who) // the floor goes on, and they may still speak
+			continue
+		}
+		c.hadFloor(q, p.Who.ID)
 		answer := CourtAnswer{Who: p.Who, Outcome: CourtAnswered, Words: p.Words}
 		if len(p.Words) == 0 {
 			answer.Outcome = cmp.Or(courtAbsence(w, w.Actors[p.Who.ID], now), CourtSilent)
 		}
 		answers = append(answers, answer)
 	}
-	notAsked := slices.Concat(q.Queue, q.NotAsked)
 	if q.To != nil && len(answers) == 0 {
 		// Called on, and the question ended before the turn was even given.
 		answers, notAsked = []CourtAnswer{{Who: *q.To, Outcome: CourtSilent}}, nil
 	}
-	reply := CourtReply{ID: q.ID, Text: q.Ask.Text, To: q.To, AskedAt: q.AskedAt, EndedAt: now, End: end, Answers: answers, NotAsked: notAsked}
+	reply := CourtReply{ID: q.ID, Text: q.Ask.Text, To: q.To, AskedAt: q.AskedAt, EndedAt: now, End: end, Answers: answers, NotAsked: notAsked, Floor: q.Ask.Floor}
 	kept := reply.clone()
 	c.LastReply = &kept
 	log.Printf("sim/court_question: %d is over (%s): %d turn(s), %d not asked", q.ID, end, len(answers), len(notAsked))
@@ -691,10 +744,11 @@ func (q *courtQuestion) answersSoFar() []CourtAnswer {
 	return out
 }
 
-// playerTalks: a player has just sent a line, and may send another.
+// playerTalks: a player has just sent a line, and may send another. One who never stops
+// does not hold the open floor for longer than a player has to begin.
 func (q *courtQuestion) playerTalks(now time.Time) bool {
 	return slices.ContainsFunc(q.Players, func(p *courtPlayer) bool {
-		return len(p.Words) > 0 && now.Sub(p.LastAt) < courtPlayerPause
+		return len(p.Words) > 0 && now.Sub(p.LastAt) < courtPlayerPause && !(q.Ask.Floor && now.Sub(p.FirstAt) >= q.Ask.PlayerWait)
 	})
 }
 
@@ -746,9 +800,13 @@ func noteCourtSpeech(w *World, a *Actor, text string, now time.Time) {
 	c.QuietUntil = now.Add(CourtReadingTime(text)) // before his next line
 	q := c.Question
 	if p := q.player(a.ID); p != nil {
+		if len(p.Words) == 0 {
+			p.FirstAt = now
+		}
 		p.Words = append(p.Words, text)
 		p.LastAt = now
 	} else {
+		c.hadFloor(q, a.ID)
 		q.Answers = append(q.Answers, CourtAnswer{Who: q.Turn.Who, Outcome: CourtAnswered, Words: []string{text}})
 		q.Turn = nil
 		q.NextAt = now.Add(CourtReadingTime(text))
@@ -795,7 +853,7 @@ func courtQuestionFor(w *World, a *Actor) *CourtQuestionSnapshot {
 		return nil
 	}
 	q := c.Question
-	out := &CourtQuestionSnapshot{ID: q.ID, Text: q.Ask.Text, ToRoom: q.To == nil, Ruled: c.Ruled, Dealings: q.Ask.Dealings[a.ID]}
+	out := &CourtQuestionSnapshot{ID: q.ID, Text: q.Ask.Text, ToRoom: q.To == nil, Ruled: c.Ruled && !c.floorOpen(), Floor: q.Ask.Floor, Dealings: q.Ask.Dealings[a.ID]}
 	out.Testimony, out.Gap = c.Testimony.shown(courtTestimonyShownRunes)
 	return out
 }
