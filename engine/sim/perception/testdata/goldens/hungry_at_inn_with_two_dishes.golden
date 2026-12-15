@@ -1,0 +1,25 @@
+# Your turn
+
+## Since your last turn
+(nothing specific — this is a routine check-in)
+
+
+## You
+Address now: hunger. You feel hungry.
+Coins in your purse: 20.
+
+## Around you
+You are inside Hannah's Inn, with Hannah Boggs.
+It is midday.
+It is about 12:30 in the afternoon.
+
+## Coin between you and those here, this past week
+- No coin has passed between you and Hannah Boggs.
+
+## What you can eat or drink
+Hannah Boggs is here with you, carrying Porridge (a hearty meal, and it keeps filling you if you stay to finish it), ~5 coins — you could offer to buy it from them now with pay_with_item, paying with coins or goods you carry (pay_items). No need to walk anywhere.
+Hannah Boggs is here with you, carrying Fried Meat (a hearty meal), ~7 coins — you could offer to buy it from them now with pay_with_item, paying with coins or goods you carry (pay_items). No need to walk anywhere.
+Nearby to buy (hunger):
+- Hannah's Inn — buy a bowl of porridge (a hearty meal, and it keeps filling you if you stay to finish it), ~5 coins, to eat there; or a fried meat (a hearty meal), ~7 coins, to eat there (destination: the_inn)
+
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.
