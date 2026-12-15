@@ -854,8 +854,11 @@ func ApplyCourtRuling(caseID CourtCaseID, r CourtRuling, now time.Time) Command 
 			c.EndedOrders = ended
 		}
 
+		panelLine := courtRulingPanelLine(c, courtLive(w))
 		for _, id := range courtRecipients(c) {
-			courtDeliverRuling(w, c, id, now, !r.RecordedRulingFor[id], r.HeardBy[id])
+			if courtDeliverRuling(w, c, id, now, !r.RecordedRulingFor[id], r.HeardBy[id], panelLine) {
+				panelLine = "" // the village needs it once
+			}
 		}
 		if r.Result == CourtResultPay && paid > 0 {
 			courtCarryOutPayOrder(w, c, now, !r.PaymentRecorded)
@@ -897,6 +900,7 @@ func courtCarryOutPayOrder(w *World, c *CourtCase, now time.Time, durable bool) 
 		HuddleID:         payer.CurrentHuddleID,
 		CounterpartyName: payee.DisplayName,
 		Amount:           amount,
+		PanelLine:        courtPaymentPanelLine(c, payer.DisplayName, payee.DisplayName, courtLive(w)),
 	}).Fn(w); err != nil {
 		log.Printf("sim/court: append paid for %s: %v", payer.DisplayName, err)
 	}
@@ -1017,10 +1021,12 @@ func courtRecipients(c *CourtCase) []ActorID {
 // unless the ruling is being recovered, whose rows the record already holds —
 // the durable `ruled` row. Who heard it in the room gets no beat: the speech is in the
 // conversation, and a turn for each of them at once would have them all answer it.
-func courtDeliverRuling(w *World, c *CourtCase, id ActorID, now time.Time, durable, heard bool) {
+// panelLine goes on the ring entry (ActionLogEntry.PanelLine). Reports whether there is
+// such an entry: a recipient who is gone from the world gets none.
+func courtDeliverRuling(w *World, c *CourtCase, id ActorID, now time.Time, durable, heard bool, panelLine string) bool {
 	a := w.Actors[id]
 	if a == nil {
-		return
+		return false
 	}
 	narration := CourtRulingNarration(c, id, courtLive(w))
 	if heard {
@@ -1028,18 +1034,21 @@ func courtDeliverRuling(w *World, c *CourtCase, id ActorID, now time.Time, durab
 	} else {
 		wakeWithRuling(w, c, id, now)
 	}
-	if _, err := AppendActionLogEntry(ActionLogEntry{
+	_, err := AppendActionLogEntry(ActionLogEntry{
 		ActorID:          a.ID,
 		OccurredAt:       now,
 		ActionType:       ActionTypeRuled,
 		Text:             narration,
 		HuddleID:         a.CurrentHuddleID,
 		CounterpartyName: c.FiledByName,
-	}).Fn(w); err != nil {
+		PanelLine:        panelLine,
+	}).Fn(w)
+	if err != nil {
 		log.Printf("sim/court: append ruled for %s: %v", a.DisplayName, err)
 	}
+	inLog := err == nil
 	if !durable {
-		return
+		return inLog
 	}
 	payload := map[string]any{
 		"case_id":    string(c.ID),
@@ -1076,6 +1085,31 @@ func courtDeliverRuling(w *World, c *CourtCase, id ActorID, now time.Time, durab
 		HuddleID:    a.CurrentHuddleID,
 		Source:      "engine",
 	})
+	return inLog
+}
+
+// courtRulingPanelLine is the one line the admin's Village tab shows for a ruling, as
+// the notice board puts it. The `ruled` entries themselves speak to one person each
+// ("you heard the Magistrate rule"). A ruling that was not said in the room also gives
+// his words: the action log has them nowhere else that the tab shows.
+func courtRulingPanelLine(c *CourtCase, live bool) string {
+	line := strings.Join(courtRulingNoticeLines(c, live), " ")
+	if c.InPerson {
+		return line
+	}
+	return line + " The ruling: \"" + c.Words + "\""
+}
+
+// courtPaymentPanelLine is how the talk panel shows the payment a ruling ordered. The
+// entry's Text is the reason, not a thing that was bought, so the ordinary "pays X 12
+// coins for …" does not fit. Who gave the order is named as in the ruling's other texts
+// (CourtRulingNarration).
+func courtPaymentPanelLine(c *CourtCase, payer, payee string, live bool) string {
+	by := "the magistrates in Salem Town"
+	if live || c.InPerson {
+		by = "the Magistrate"
+	}
+	return fmt.Sprintf("%s pays %s %s, by order of %s.", payer, payee, coinCount(c.AmountPaid), by)
 }
 
 // wakeWithRuling gives one recipient a turn with the news of a ruling.
