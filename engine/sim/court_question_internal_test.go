@@ -375,6 +375,36 @@ func TestCourtTurnAtTheLimit(t *testing.T) {
 	c.want(next, "done: Elizabeth Ellis answered I was not there.")
 }
 
+// The court has only so long left: the question ends then, whoever is asked (LLM-1327).
+func TestCourtQuestionCutShort(t *testing.T) {
+	c := newCourtTest(t)
+	c.player("jeff", "Jeff")
+	for _, tc := range []struct{ to, want string }{
+		{"John Ellis", "time: John Ellis silent"},
+		{"Jeff", "time: Jeff silent"},
+		{"", "time: Constable Gideon Marsh silent; Jeff silent | not asked: Elizabeth Ellis, John Ellis"},
+	} {
+		asked := c.ask(CourtAsk{Text: "Well?", To: tc.to, Until: c.now.Add(20 * time.Second)})
+		c.pass(18 * time.Second)
+		if r := over(asked); r != nil {
+			t.Fatalf("%q: over too early: %s", tc.to, outcome(r))
+		}
+		c.pass(4 * time.Second)
+		c.want(asked, tc.want)
+		c.nothingLeft()
+	}
+}
+
+// An operator has opened another court meanwhile.
+func TestCourtQuestionForAnotherCourt(t *testing.T) {
+	c := newCourtTest(t)
+	since := c.w.courtRoom.Since
+	if _, err := AskInCourt(CourtAsk{Text: "Well?", To: "John Ellis", Since: since.Add(-time.Minute)}, c.now).Fn(c.w); !errors.Is(err, ErrCourtNotSitting) || c.w.courtRoom.Question != nil {
+		t.Errorf("a question for the court before: %v", err)
+	}
+	c.ask(CourtAsk{Text: "Well?", To: "John Ellis", Since: since})
+}
+
 func TestCourtPersonLeaves(t *testing.T) {
 	c := newCourtTest(t)
 	asked := c.callOn("John Ellis")
@@ -575,7 +605,7 @@ func TestCourtEndsInTheMiddle(t *testing.T) {
 		{"he leaves", func(c *courtTest) { mustCourt(c.t, c.w, LeaveCourt(c.now)) }},
 		{"its time is up", func(c *courtTest) {
 			c.w.courtRoom.Until = c.now.Add(3 * time.Second)
-			c.pass(4 * time.Second)
+			c.pass(30 * time.Second) // he says so, and goes
 		}},
 		{"the runner closes it", func(c *courtTest) {
 			mustCourt(c.t, c.w, RiseCourt(CourtEnd{RoomSince: c.w.courtRoom.Since}, c.now))

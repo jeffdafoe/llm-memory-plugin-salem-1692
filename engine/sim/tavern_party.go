@@ -361,6 +361,12 @@ func PartyListeners(w *World, s *Spoke) []ActorID {
 	if h := w.Huddles[s.HuddleID]; h == nil || h.StructureID != w.party.At {
 		return s.RecipientIDs
 	}
+	return fewListeners(w, s, w.party.At)
+}
+
+// fewListeners picks who is asked to answer a line in a full room at: the one spoken to,
+// or one villager, or two for a player's line.
+func fewListeners(w *World, s *Spoke, at StructureID) []ActorID {
 	if s.AddressedID != "" {
 		if !slices.Contains(s.RecipientIDs, s.AddressedID) {
 			return nil
@@ -386,7 +392,7 @@ func PartyListeners(w *World, s *Spoke) []ActorID {
 	answers := 1
 	if player {
 		answers = 2
-		if i := slices.IndexFunc(able, func(a *Actor) bool { return actorIsEstablishmentKeeper(a, w.party.At) }); i > 0 {
+		if i := slices.IndexFunc(able, func(a *Actor) bool { return actorIsEstablishmentKeeper(a, at) }); i > 0 {
 			able[0], able[i] = able[i], able[0]
 		}
 	}

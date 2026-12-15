@@ -2492,6 +2492,43 @@ var perceptionScenarios = []perceptionScenario{
 		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return courtQuestionScene("elizabeth", true) },
 	},
 	{
+		name: "party_has_the_word_after_the_ruling",
+		summary: "LLM-1327: the Magistrate has ruled against John Ellis's claim and turns to him once more. The golden pins that " +
+			"the ruling stands whatever he says, that he may keep silent, the ruling in front of him as it was said, and that he " +
+			"is not asked for evidence any more ('what you saw with your own eyes').",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+			snap, id, _ := courtQuestionScene("john", false)
+			return courtRuledScene(snap), id, []sim.WarrantMeta{{TriggerActorID: sim.MagistrateActorID, Force: true,
+				Reason: sim.CourtQuestionWarrantReason{ID: 3, Question: afterRulingQuestion}}}
+		},
+	},
+	{
+		name: "villager_asked_as_one_of_the_room_after_the_ruling",
+		summary: "LLM-1327: the same moment, and he asks the room. The golden pins that nobody is asked for evidence any more, that " +
+			"it is Elizabeth's turn, and that most have nothing to add.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+			snap, id, _ := courtQuestionScene("elizabeth", true)
+			return courtRuledScene(snap), id, []sim.WarrantMeta{{TriggerActorID: sim.MagistrateActorID, Force: true,
+				Reason: sim.CourtQuestionWarrantReason{ID: 3, Question: afterRulingQuestion, ToRoom: true}}}
+		},
+	},
+	{
+		name: "villager_in_court_after_the_ruling",
+		summary: "LLM-1327: the same moment as Elizabeth Ellis reads it, in a turn of her own. The golden pins that the matter is " +
+			"settled: no word of 'something the court should hear', still no trade, and nothing that calls her away.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+			snap, id, warrants := courtRoomScene("elizabeth")
+			return courtRuledScene(snap), id, warrants
+		},
+	},
+	{
+		name: "villager_after_the_court",
+		summary: "LLM-1327: some minutes later. The Magistrate has gone, the people are still there, and it is Elizabeth's turn to " +
+			"hear of it. The golden pins that he cannot hear them any more, that nothing calls her away yet though her farm is " +
+			"open, that she may go when she likes, and that buying and selling is back.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return courtOverScene("elizabeth") },
+	},
+	{
 		name: "homed_worker_evening_batch_holds_leisure",
 		summary: "LLM-335: the SAME homed day-shift agent and evening as homed_worker_evening_tavern_open (Ezekiel at his " +
 			"forge at 20:30, inside the [shift-end, 22:00) window, flush enough for a drink), but with a Cheese batch in the " +
@@ -18699,6 +18736,50 @@ func courtRoomScene(subject sim.ActorID) (*sim.Snapshot, sim.ActorID, []sim.Warr
 		},
 	}
 	return snap, subject, nil
+}
+
+const afterRulingQuestion = "Is there something you would say to this?"
+
+// courtRuledScene is a court scene a moment after the ruling: it was said aloud, and it
+// stands for the people it concerns (LLM-1327).
+func courtRuledScene(snap *sim.Snapshot) *sim.Snapshot {
+	const words = "John Ellis, the shovels were handed over on the fourth day, and no coin is owed you. There is no case."
+	at := snap.PublishedAt.Add(-15 * time.Second)
+	for _, a := range snap.Actors {
+		a.CourtRuled = a.AtCourt
+		if q := a.CourtQuestion; q != nil {
+			q.Ruled, q.Text = true, afterRulingQuestion
+			q.Testimony = append(q.Testimony[:len(q.Testimony)-1:len(q.Testimony)-1],
+				sim.CourtLine{N: 90, ID: sim.MagistrateActorID, Name: sim.MagistrateName, Text: words, At: at},
+				sim.CourtLine{N: 91, ID: sim.MagistrateActorID, Name: sim.MagistrateName, Text: q.Text, At: snap.PublishedAt})
+		}
+	}
+	for _, h := range snap.Huddles {
+		h.AppendUtterance(sim.MagistrateActorID, sim.MagistrateName, words, at, 90)
+	}
+	snap.CourtRecentRulings = []sim.CourtRecentRuling{{Day: "15 December", Case: &sim.CourtCase{
+		ID: "case-1", FiledByID: "gideon", FiledByName: "Gideon Marsh", Parties: []sim.CourtParty{{ActorID: "john", Name: "John Ellis"}},
+		Complaint: "John Ellis says that he paid for four shovels and never had them.", Status: sim.CourtCaseStatusRuled, RuledAt: at,
+		Result: sim.CourtResultNoCase, Words: words, InPerson: true,
+	}}}
+	return snap
+}
+
+// courtOverScene is the Meeting House when the Magistrate has left it and the people are
+// still there (LLM-1327).
+func courtOverScene(subject sim.ActorID) (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	snap, id, _ := courtRoomScene(subject)
+	snap = courtRuledScene(snap)
+	delete(snap.Actors, sim.MagistrateActorID)
+	for _, h := range snap.Huddles {
+		delete(h.Members, sim.MagistrateActorID)
+	}
+	for _, a := range snap.Actors {
+		a.AtCourt, a.CourtRuled = false, false
+		a.Needs = map[sim.NeedKey]int{} // an urgent need would come first
+		a.CourtCall = &sim.CourtCallSnapshot{At: "meeting_house", Here: true, Over: true}
+	}
+	return snap, id, []sim.WarrantMeta{{TriggerActorID: id, Reason: sim.CourtCallWarrantReason{Over: true, Sat: true, Left: true}}}
 }
 
 // homedWorkerEveningBatchHoldsLeisure is the LLM-335 case: the SAME homed day-shift

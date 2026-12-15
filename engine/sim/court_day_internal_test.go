@@ -208,8 +208,8 @@ func TestCourtMaySummon(t *testing.T) {
 	}
 }
 
-// The court's own limit: he goes and the call ends on the world's tick, whatever the
-// runner is doing, and the people get one turn with the news.
+// The court's own limit: he says that the time is up, goes when that is read, and the call
+// ends with him, all on the world's tick, whatever the runner is doing.
 func TestCourtEndsAtItsLimit(t *testing.T) {
 	w, _ := courtDayWorld(t)
 	closes := courtClock(12, 45)
@@ -224,48 +224,126 @@ func TestCourtEndsAtItsLimit(t *testing.T) {
 	}
 	clearWarrants(w)
 	evaluateFamiliars(w, closes)
-	if w.courtRoom != nil || w.courtCall != nil || w.Actors[MagistrateActorID] != nil {
-		t.Fatalf("after the limit: room %v, call %v, the Magistrate %v", w.courtRoom, w.courtCall, w.Actors[MagistrateActorID])
+	if c := w.courtRoom; c == nil || !c.Closing || w.courtCall == nil || len(c.Testimony.Lines) != 1 || c.Testimony.Lines[0].Text != courtTimeUp {
+		t.Fatalf("at the limit: room %+v, call %v; want his last words, and everything else as it was", c, w.courtCall != nil)
 	}
-	if got := warranted(w); got != "elizabeth, gideon, john" {
-		t.Errorf("told that it is over: %q", got)
+	if got := warranted(w); got != "" {
+		t.Errorf("woken by his last words: %q", got)
+	}
+	gone := closes.Add(CourtReadingTime(courtTimeUp) + courtParting)
+	evaluateFamiliars(w, gone.Add(-time.Second))
+	if w.courtRoom == nil {
+		t.Fatal("he left before they could read it")
+	}
+	evaluateFamiliars(w, gone)
+	if w.courtRoom != nil || w.Actors[MagistrateActorID] != nil {
+		t.Fatal("he is still there")
+	}
+	evaluateFamiliars(w, gone.Add(2*time.Second))
+	if w.courtCall != nil {
+		t.Error("the call still stands")
 	}
 	// Nothing left to end: the runner says so too, some time later.
 	mustCourt(t, w, RiseCourt(CourtEnd{RoomSince: view.Since, CalledAt: courtClock(11, 40)}, closes.Add(time.Minute)))
 }
 
-// The hour can pass between two ticks: whatever comes first then finds the court over.
+// The hour can pass between two ticks: whatever comes first then finds his time up. He says
+// his last words, and nothing else.
 func TestNothingIsSaidAfterTheLimit(t *testing.T) {
 	w, _ := courtDayWorld(t)
 	closes := courtClock(12, 45)
 	c := fileCase(t, w, "gideon", []string{"John Ellis"}, courtClock(9, 0), true)
-	spoken := 0
-	w.Subscribe(SubscriberFunc(func(_ *World, e Event) {
-		if _, ok := e.(*Spoke); ok {
-			spoken++
-		}
-	}))
-	mustCourt(t, w, OpenCourt(closes, courtClock(12, 0)))
+	spoken := hisLines(w)
+	mustCourt(t, w, OpenCourt(closes, courtClock(12, 0), c.ID))
 	if _, err := SayInCourt("The next matter.", "", closes).Fn(w); !errors.Is(err, ErrCourtNotSitting) {
 		t.Errorf("a line at the limit: %v", err)
 	}
-	mustCourt(t, w, OpenCourt(closes, courtClock(12, 1)))
+	if _, err := AskInCourt(CourtAsk{Text: "Well?"}, closes.Add(time.Second)).Fn(w); !errors.Is(err, ErrCourtNotSitting) {
+		t.Errorf("a question after it: %v", err)
+	}
+	view := mustCourt(t, w, CourtRoom(closes.Add(time.Second))).(CourtRoomView)
+	if !view.Sitting || !view.Closing || view.Presides() {
+		t.Errorf("the room while he takes his leave: %+v", view)
+	}
 	clearWarrants(w)
-	if got := mustCourt(t, w, RuleInCourt(c.ID, CourtRuling{Result: CourtResultNoCase, Words: "There is no case."}, closes)).(CourtRulingApplied); got.Aloud {
-		t.Error("a ruling at the limit was said aloud")
+	if got := mustCourt(t, w, RuleInCourt(courtClock(12, 0), c.ID, CourtRuling{Result: CourtResultNoCase, Words: "There is no case."}, closes.Add(time.Second))).(CourtRulingApplied); got.Aloud || got.Case.InPerson {
+		t.Error("a ruling after the limit was said aloud")
 	}
-	told := 0
-	for _, id := range []ActorID{"gideon", "john"} {
-		if slices.ContainsFunc(w.Actors[id].Warrants, func(m WarrantMeta) bool { return m.Kind() == WarrantKindCourtRuled }) {
-			told++
-		}
+	if got := warranted(w); got != "gideon, john" || !slices.Equal(*spoken, []string{courtTimeUp + courtStaysOpen}) {
+		t.Errorf("%q have the news, he said %q", got, *spoken)
 	}
-	if told != 2 || spoken != 0 {
-		t.Errorf("%d have the news, %d lines said; want 2 and 0", told, spoken)
-	}
-	if _, err := OpenCourt(closes, closes).Fn(w); !errors.Is(err, ErrCourtNotSitting) || w.courtRoom != nil {
+	if _, err := OpenCourt(closes, closes).Fn(w); !errors.Is(err, ErrCourtNotSitting) {
 		t.Errorf("a court that is over before it begins: %v", err)
 	}
+}
+
+// hisLines collects what the Magistrate says.
+func hisLines(w *World) *[]string {
+	var said []string
+	w.Subscribe(SubscriberFunc(func(_ *World, e Event) {
+		if s, ok := e.(*Spoke); ok && s.SpeakerID == MagistrateActorID {
+			said = append(said, s.Text)
+		}
+	}))
+	return &said
+}
+
+// Nothing is cut off in the middle: the last line is read first, and a ruling is said to
+// its end.
+func TestCourtLimitCutsNothingOff(t *testing.T) {
+	closes := courtClock(12, 45)
+	t.Run("a line", func(t *testing.T) {
+		w, _ := courtDayWorld(t)
+		said := hisLines(w)
+		mustCourt(t, w, OpenCourt(closes, courtClock(12, 0)))
+		line := strings.Repeat("word ", 100) // 25 seconds
+		mustCourt(t, w, SayInCourt(line, "", closes.Add(-5*time.Second)))
+		evaluateFamiliars(w, closes.Add(18*time.Second))
+		if len(*said) != 1 {
+			t.Fatalf("he speaks into his own line: %q", *said)
+		}
+		evaluateFamiliars(w, closes.Add(20*time.Second))
+		if len(*said) != 2 || (*said)[1] != courtTimeUp {
+			t.Errorf("he said %q", *said)
+		}
+	})
+	t.Run("a ruling", func(t *testing.T) {
+		w, _ := courtDayWorld(t)
+		c := fileCase(t, w, "gideon", []string{"John Ellis"}, courtClock(9, 0), true)
+		said := hisLines(w)
+		mustCourt(t, w, OpenCourt(closes, courtClock(12, 0), c.ID))
+		clearWarrants(w)
+		mustCourt(t, w, RuleInCourt(courtClock(12, 0), c.ID, CourtRuling{Result: CourtResultNoCase, Words: longRuling}, closes.Add(-5*time.Second)))
+		for now := closes; now.Before(closes.Add(3 * time.Minute)); now = now.Add(2 * time.Second) {
+			evaluateFamiliars(w, now)
+		}
+		if len(*said) != 3 || (*said)[0]+" "+(*said)[1] != longRuling || (*said)[2] != courtTimeUp {
+			t.Errorf("he said %q", *said)
+		}
+		for _, a := range w.Actors {
+			if slices.ContainsFunc(a.Warrants, func(m WarrantMeta) bool { return m.Kind() == WarrantKindCourtRuled }) {
+				t.Errorf("%s gets the news although they heard it", a.ID)
+			}
+		}
+	})
+	t.Run("a question", func(t *testing.T) {
+		w, _ := courtDayWorld(t)
+		mustCourt(t, w, OpenCourt(closes, courtClock(12, 0)))
+		asked := mustCourt(t, w, AskInCourt(CourtAsk{Text: "What did you see?", To: "John Ellis"}, closes.Add(-10*time.Second))).(CourtAsked)
+		evaluateFamiliars(w, closes)
+		if got := outcome(over(asked)); got != "over: John Ellis silent" || w.courtRoom == nil {
+			t.Errorf("at the limit the question %s, and he is there: %v", got, w.courtRoom != nil)
+		}
+	})
+	t.Run("but a court that never falls silent ends", func(t *testing.T) {
+		w, _ := courtDayWorld(t)
+		mustCourt(t, w, OpenCourt(closes, courtClock(12, 0)))
+		w.courtRoom.QuietUntil = closes.Add(time.Hour)
+		evaluateFamiliars(w, closes.Add(courtLimitGrace))
+		if !w.courtRoom.Closing {
+			t.Error("it goes on")
+		}
+	})
 }
 
 func TestCourtAttendance(t *testing.T) {
@@ -295,6 +373,7 @@ func TestOpenCourtTakesOverFromAnOperator(t *testing.T) {
 	}
 	mustCourt(t, w, OpenCourt(courtClock(20, 45), courtClock(20, 0)))
 	evaluateFamiliars(w, courtClock(20, 45))
+	evaluateFamiliars(w, courtClock(20, 46))
 	if w.courtRoom != nil {
 		t.Error("the court has no limit")
 	}
@@ -352,7 +431,7 @@ func TestRuleInCourt(t *testing.T) {
 	}))
 
 	// Not a party: refused, and nothing is said or written.
-	if _, err := RuleInCourt(c.ID, CourtRuling{Result: CourtResultFoundFor, FoundFor: "Elizabeth Ellis", Words: "x"}, courtClock(12, 2)).Fn(w); err == nil {
+	if _, err := RuleInCourt(courtClock(12, 0), c.ID, CourtRuling{Result: CourtResultFoundFor, FoundFor: "Elizabeth Ellis", Words: "x"}, courtClock(12, 2)).Fn(w); err == nil {
 		t.Fatal("a ruling for somebody who is no party stands")
 	}
 	if len(said) != 0 || len(sink.rows) != 0 || w.CourtCases[c.ID].Status != CourtCaseStatusPending {
@@ -360,7 +439,7 @@ func TestRuleInCourt(t *testing.T) {
 	}
 
 	const words = "No ledger was ever kept here. There is no case."
-	got := mustCourt(t, w, RuleInCourt(c.ID, CourtRuling{Result: CourtResultNoCase, Words: words}, courtClock(12, 3))).(CourtRulingApplied)
+	got := mustCourt(t, w, RuleInCourt(courtClock(12, 0), c.ID, CourtRuling{Result: CourtResultNoCase, Words: words}, courtClock(12, 3))).(CourtRulingApplied)
 	if !slices.Equal(said, []string{words}) || !got.Aloud {
 		t.Errorf("said %q, reported %v", said, got.Aloud)
 	}
@@ -394,7 +473,7 @@ func TestRuleInCourt(t *testing.T) {
 	if line := CourtRulingStandingLine(w.CourtCases[c.ID], "john", "15 December", false); !strings.HasPrefix(line, "On 15 December the Magistrate ruled") {
 		t.Errorf("the standing line: %q", line)
 	}
-	if _, err := RuleInCourt(c.ID, CourtRuling{Result: CourtResultNoCase, Words: "Again."}, courtClock(12, 4)).Fn(w); err == nil || len(said) != 1 {
+	if _, err := RuleInCourt(courtClock(12, 0), c.ID, CourtRuling{Result: CourtResultNoCase, Words: "Again."}, courtClock(12, 4)).Fn(w); err == nil || len(said) != 1 {
 		t.Errorf("ruled twice: %v, said %q", err, said)
 	}
 }
@@ -403,12 +482,174 @@ func TestRuleInCourt(t *testing.T) {
 func TestRuleInCourtAfterTheCourtHasClosed(t *testing.T) {
 	w, _ := courtDayWorld(t)
 	c := fileCase(t, w, "gideon", []string{"John Ellis"}, courtClock(9, 0), true)
-	got := mustCourt(t, w, RuleInCourt(c.ID, CourtRuling{Result: CourtResultNoCase, Words: "There is no case."}, courtClock(12, 50))).(CourtRulingApplied)
+	got := mustCourt(t, w, RuleInCourt(courtClock(12, 0), c.ID, CourtRuling{Result: CourtResultNoCase, Words: "There is no case."}, courtClock(12, 50))).(CourtRulingApplied)
 	if got.Aloud || got.Case.InPerson {
 		t.Error("a ruling aloud in a closed court")
 	}
 	if got := warranted(w); got != "gideon, john" {
 		t.Errorf("woken with the ruling: %q", got)
+	}
+}
+
+// longRuling takes two lines.
+var longRuling = strings.TrimSpace(strings.Repeat("There was no ledger in this village and none was taken. ", 25))
+
+// A ruling too long for one line is said in parts, each when the one before has been read.
+// It counts from the first. Who was there for all of it heard it; everybody else gets the
+// news.
+func TestRulingInParts(t *testing.T) {
+	start := courtClock(12, 3)
+	lines := CourtSpeech(longRuling)
+	second := start.Add(CourtReadingTime(lines[0]))
+	for _, tc := range []struct {
+		name string
+		do   func(t *testing.T, w *World) // between the two parts
+		said int
+		news string
+	}{
+		{"everybody stays", func(*testing.T, *World) {}, 2, "anne"},
+		{"a party leaves", func(t *testing.T, w *World) {
+			mustCourt(t, w, LeaveHuddle("john", start.Add(10*time.Second)))
+			setActorInsideStructure(w, w.Actors["john"], "")
+		}, 2, "anne, john"},
+		{"the absent party comes in", func(t *testing.T, w *World) { setActorInsideStructure(w, w.Actors["anne"], meetingHouseID) }, 2, "anne"},
+		{"an operator sends him away", func(t *testing.T, w *World) { mustCourt(t, w, LeaveCourt(start.Add(10*time.Second))) }, 1, "anne, gideon, john"},
+		{"he is deleted in the editor", func(t *testing.T, w *World) {
+			a := w.Actors[MagistrateActorID]
+			leaveHuddleBeforeRemoval(w, a, start)
+			setActorInsideStructure(w, a, "")
+			delete(w.Actors, a.ID)
+		}, 1, "anne, gideon, john"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, sink := courtDayWorld(t)
+			c := fileCase(t, w, "gideon", []string{"John Ellis", "Anne Walker"}, courtClock(9, 0), true)
+			mustCourt(t, w, OpenCourt(courtClock(12, 45), courtClock(12, 0), c.ID))
+			clearWarrants(w)
+			sink.rows = nil
+			said := hisLines(w)
+			got := mustCourt(t, w, RuleInCourt(courtClock(12, 0), c.ID, CourtRuling{Result: CourtResultNoCase, Words: longRuling}, start)).(CourtRulingApplied)
+			rows := 0
+			for _, r := range sink.rows {
+				if r.ActionType == ActionTypeRuled {
+					rows++
+					if r.Payload["in_person"] != true {
+						t.Errorf("a memory row without the place: %v", r.Payload)
+					}
+				}
+			}
+			if !got.Aloud || w.CourtCases[c.ID].Status != CourtCaseStatusRuled || rows != 3 || !slices.Equal(*said, lines[:1]) {
+				t.Fatalf("with the first part: %s, %d rows, said %d", w.CourtCases[c.ID].Status, rows, len(*said))
+			}
+			// He says nothing else in between, and can do nothing else.
+			for _, cmd := range []Command{SayInCourt("And more.", "", start.Add(time.Second)), AskInCourt(CourtAsk{Text: "Well?"}, start.Add(time.Second)), ClearCourtTestimony(start.Add(time.Second))} {
+				if _, err := cmd.Fn(w); !errors.Is(err, ErrCourtSpeaking) {
+					t.Errorf("in the middle of the ruling: %v", err)
+				}
+			}
+			if free := mustCourt(t, w, CourtFreeAt(start.Add(time.Second))).(time.Time); !free.Equal(second) {
+				t.Errorf("free at %v, want %v", free, second)
+			}
+			tc.do(t, w)
+			for now := start.Add(11 * time.Second); now.Before(second); now = now.Add(2 * time.Second) {
+				evaluateFamiliars(w, now)
+			}
+			if len(*said) != 1 {
+				t.Errorf("the second part comes before the first is read")
+			}
+			evaluateFamiliars(w, second)
+			if len(*said) != tc.said {
+				t.Errorf("%d parts said, want %d", len(*said), tc.said)
+			}
+			var news []string
+			for id, a := range w.Actors {
+				if slices.ContainsFunc(a.Warrants, func(m WarrantMeta) bool { return m.Kind() == WarrantKindCourtRuled }) {
+					news = append(news, string(id))
+				}
+			}
+			slices.Sort(news)
+			if got := strings.Join(news, ", "); got != tc.news {
+				t.Errorf("the news goes to %q, want %q", got, tc.news)
+			}
+		})
+	}
+}
+
+// The coins move with the first part, and once.
+func TestRulingInPartsPaysAtOnce(t *testing.T) {
+	w, _ := courtDayWorld(t)
+	w.Actors["john"].Coins, w.Actors["anne"].Coins = 30, 5
+	c := fileCase(t, w, "gideon", []string{"John Ellis", "Anne Walker"}, courtClock(9, 0), true)
+	mustCourt(t, w, OpenCourt(courtClock(12, 45), courtClock(12, 0), c.ID))
+	start := courtClock(12, 3)
+	pay := CourtRuling{Result: CourtResultPay, Payer: "John Ellis", Payee: "Anne Walker", Amount: 12, Words: longRuling}
+	mustCourt(t, w, RuleInCourt(courtClock(12, 0), c.ID, pay, start))
+	paid := func(when string) {
+		t.Helper()
+		if w.Actors["john"].Coins != 18 || w.Actors["anne"].Coins != 17 {
+			t.Errorf("%s: John has %d, Anne %d", when, w.Actors["john"].Coins, w.Actors["anne"].Coins)
+		}
+	}
+	paid("with the first part")
+	for now := start; now.Before(start.Add(2 * time.Minute)); now = now.Add(2 * time.Second) {
+		evaluateFamiliars(w, now)
+	}
+	if _, err := RuleInCourt(courtClock(12, 0), c.ID, pay, start.Add(2*time.Minute)).Fn(w); err == nil {
+		t.Error("ruled twice")
+	}
+	paid("at the end")
+}
+
+// An operator has closed the court and opened another while he was thinking: nothing meant
+// for the first is said in the second, and the ruling goes out as news.
+func TestAnotherCourtIsNotHis(t *testing.T) {
+	w, _ := courtDayWorld(t)
+	c := fileCase(t, w, "gideon", []string{"John Ellis"}, courtClock(9, 0), true)
+	mustCourt(t, w, OpenCourt(courtClock(12, 45), courtClock(12, 0), c.ID))
+	mustCourt(t, w, LeaveCourt(courtClock(12, 10)))
+	mustCourt(t, w, EnterCourt(courtClock(12, 11)))
+	clearWarrants(w)
+	said := hisLines(w)
+	if _, err := InCourtSince(courtClock(12, 0), SayInCourt("Where were we?", "", courtClock(12, 12))).Fn(w); !errors.Is(err, ErrCourtNotSitting) {
+		t.Errorf("a line for the court before: %v", err)
+	}
+	got := mustCourt(t, w, RuleInCourt(courtClock(12, 0), c.ID, CourtRuling{Result: CourtResultNoCase, Words: "There is no case."}, courtClock(12, 12))).(CourtRulingApplied)
+	if got.Aloud || got.Case.InPerson || len(*said) != 0 || w.courtRoom.Ruled || warranted(w) != "gideon, john" {
+		t.Errorf("aloud %v, he said %q, woken %q", got.Aloud, *said, warranted(w))
+	}
+	mustCourt(t, w, InCourtSince(courtClock(12, 11), SayInCourt("Good day.", "", courtClock(12, 13))))
+}
+
+func TestCourtFreeAt(t *testing.T) {
+	w, _ := courtDayWorld(t)
+	now := courtClock(12, 1)
+	if free := mustCourt(t, w, CourtFreeAt(now)).(time.Time); !free.Equal(now) {
+		t.Errorf("with no court: %v", free)
+	}
+	mustCourt(t, w, OpenCourt(courtClock(12, 45), courtClock(12, 0)))
+	line := strings.Repeat("word ", 40) // 10 seconds
+	mustCourt(t, w, SayInCourt(line, "", now))
+	if free := mustCourt(t, w, CourtFreeAt(now.Add(time.Second))).(time.Time); free.Sub(now) < 9*time.Second || free.Sub(now) > 10*time.Second {
+		t.Errorf("after a line: %v later", free.Sub(now))
+	}
+	if free := mustCourt(t, w, CourtFreeAt(now.Add(time.Minute))).(time.Time); !free.Equal(now.Add(time.Minute)) {
+		t.Errorf("a minute later: %v", free)
+	}
+}
+
+func TestCourtPace(t *testing.T) {
+	s := &WorldSettings{}
+	if got, want := courtPace(s), (CourtPace{LateWait: 5 * time.Minute, RulingLead: 10 * time.Minute, AfterRuling: 5 * time.Minute, Linger: 10 * time.Minute, Rounds: 60,
+		VillagerWait: 45 * time.Second, PlayerWait: 2 * time.Minute, RoomPlayerWait: time.Minute, RoomWait: 4 * time.Minute, RoomTurns: 12, RoomEnough: 4}); got != want {
+		t.Errorf("by default: %+v", got)
+	}
+	s.CourtRounds, s.CourtLinger, s.CourtRoomWait = 1000, 24*time.Hour, 24*time.Hour
+	if got := courtPace(s); got.Rounds != maxCourtRounds || got.Linger != time.Hour || got.RoomWait != 10*time.Minute {
+		t.Errorf("far too much: %+v", got)
+	}
+	s.CourtLinger, s.CourtRounds = time.Minute, 7
+	if got := courtPace(s); got.Linger != time.Minute || got.Rounds != 7 {
+		t.Errorf("set: %+v", got)
 	}
 }
 

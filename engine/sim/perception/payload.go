@@ -119,8 +119,9 @@ type Payload struct {
 
 	// AtCourt: the Magistrate sits as the court in the room the subject is in
 	// (court_room.go, LLM-1323). It renders "## The court is sitting" and withholds
-	// the tools of trade, hiring and lodging.
-	AtCourt bool
+	// the tools of trade, hiring and lodging. CourtRuled: and he has given his ruling.
+	AtCourt    bool
+	CourtRuled bool
 
 	// CourtQuestion is what the Magistrate asks the subject now, or nil (LLM-1328). This
 	// turn is then for the answer alone: it ends the prompt, and few tools are offered.

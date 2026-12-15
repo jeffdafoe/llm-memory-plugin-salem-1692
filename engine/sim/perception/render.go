@@ -294,7 +294,7 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	renderVendorOperating(&ephemeral, p.AtOwnBusinessOperating, p.VendorTradeSlow)
 	renderKeeperAwayFromPost(&ephemeral, p.KeeperAwayFromPost)
 	renderSurroundings(&ephemeral, p.Surroundings)
-	renderCourtSitting(&ephemeral, p.AtCourt)
+	renderCourtSitting(&ephemeral, p.AtCourt, p.CourtRuled)
 	renderAnchors(&ephemeral, p.Anchors, p.DutySteer != nil && p.DutySteer.AtPost, p.Surroundings.InsideStructureID)
 	renderDutySteer(&ephemeral, p.DutySteer)
 	renderEveningLeisure(&ephemeral, p.EveningLeisure)

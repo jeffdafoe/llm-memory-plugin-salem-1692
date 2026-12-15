@@ -336,12 +336,14 @@ func TestSpeechListenersAtCourt(t *testing.T) {
 			t.Errorf("%s: turns for %v, want %v", tc.name, got, tc.want)
 		}
 	}
-	// Another conversation, and this one after the court, go on as they always do.
+	// Another conversation goes on as it always does, and so does this one some time after
+	// the court (TestAfterCourtTheRoomDoesNotAllTalk).
 	other := Spoke{SpeakerID: "anne", HuddleID: "hud-elsewhere", RecipientIDs: []ActorID{"moses", "lewis"}}
 	if got := SpeechListeners(w, &other); len(got) != 2 {
 		t.Errorf("elsewhere: turns for %v, want both listeners", got)
 	}
 	mustCourt(t, w, LeaveCourt(courtNoon))
+	w.courtAfter = nil
 	after := Spoke{SpeakerID: "jeff", HuddleID: hud, RecipientIDs: []ActorID{"elizabeth", "gideon", "john"}}
 	if got := SpeechListeners(w, &after); len(got) != 3 {
 		t.Errorf("after the court: turns for %v, want all three listeners", got)
@@ -444,12 +446,13 @@ func TestLeaveCourt(t *testing.T) {
 	if _, in := w.Huddles[hud].Members[MagistrateActorID]; in || w.Actors["john"].CurrentHuddleID != hud {
 		t.Error("want the others still talking, without him")
 	}
-	// This is how they learn that it is over.
-	if got := warranted(w); got != "anne, elizabeth, gideon, john" {
-		t.Errorf("turns for %q, want everyone who was there", got)
+	// Nobody gets a turn at that moment: they get it one after the other
+	// (court_after.go), Anne too, who has just come in.
+	if got := warranted(w); got != "" {
+		t.Errorf("turns for %q at once", got)
 	}
-	if m := w.Actors["anne"].Warrants; len(m) != 1 || m[0].Reason.Kind() != WarrantKindHuddlePeerLeft || m[0].TriggerActorID != MagistrateActorID {
-		t.Errorf("Anne's turn is for %+v, want that the Magistrate has gone", m)
+	if got := w.courtAfter.Queue; !slices.Equal(got, []ActorID{"anne", "elizabeth", "gideon", "john"}) {
+		t.Errorf("turns to come: %v, want everyone who was there", got)
 	}
 	if atCourt(w, w.Actors["john"]) {
 		t.Error("John is still at court")

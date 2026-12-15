@@ -42,7 +42,7 @@ const (
 	courtShortActivity = time.Minute
 	// MaxCourtMatterRunes caps the matter, which is one line in every prompt.
 	MaxCourtMatterRunes = 300
-	// TagMeetingHouse marks the Meeting House. The live Church carries it too.
+	// TagMeetingHouse marks the Meeting House.
 	TagMeetingHouse = "meeting-house"
 )
 
@@ -149,6 +149,9 @@ type CourtCallSnapshot struct {
 	// Here: in the Meeting House, and not on the way out. Coming: walking there.
 	Here   bool
 	Coming bool
+	// Over: the Magistrate has left, and they are still there (court_after.go). Nothing
+	// calls them away yet. Only At and Here are set with it.
+	Over bool
 }
 
 // Answering reports whether the villager is summoned, at the court, or on the way
@@ -157,6 +160,9 @@ type CourtCallSnapshot struct {
 func (c *CourtCallSnapshot) Answering() bool {
 	return c != nil && (c.Summoned || c.Here || c.Coming)
 }
+
+// IsOver reports whether the Magistrate has left already.
+func (c *CourtCallSnapshot) IsOver() bool { return c != nil && c.Over }
 
 // CourtCallWarrantReason is why a villager gets a turn: the call itself, or word
 // that it is over.
@@ -169,6 +175,8 @@ type CourtCallWarrantReason struct {
 	// Over: the call has ended. Sat tells a court that sat from one that did not.
 	Over bool
 	Sat  bool
+	// Left, with Over: they were there when the Magistrate left (court_after.go).
+	Left bool
 }
 
 func (CourtCallWarrantReason) isWarrantReason()  {}
@@ -211,6 +219,7 @@ func CallToCourt(req CourtCallRequest, now time.Time) Command {
 			}
 			// Nobody is told of the last court once this one is called.
 			withdrawCourtWakes(w)
+			w.courtAfter = nil
 			w.courtCall = c
 			for _, id := range req.Summoned {
 				a := w.Actors[id]
@@ -283,9 +292,8 @@ func CourtCallStatus(now time.Time) Command {
 
 // courtMeetingHouse is the building the village is called to: the one the Magistrate
 // sits in (meetingHouseID, court_room.go). In a village without that building it is
-// the one tagged "meeting-house" that a constable keeps. The Church carries the same
-// tag, so the tag alone is not enough; without a constable it counts only when one
-// building has it.
+// the one tagged "meeting-house" that a constable keeps; without a constable the tag
+// counts only when one building has it.
 func courtMeetingHouse(w *World) (StructureID, bool) {
 	if w.Structures[meetingHouseID] != nil {
 		return meetingHouseID, true
@@ -358,8 +366,11 @@ func courtWhere(a *Actor, at StructureID) (here, coming bool) {
 // not: there is none, it is past its time, they are nobody the court calls, they
 // are invited and the court already sits without them, or they were there and left.
 func courtCallFor(w *World, a *Actor, now time.Time) *CourtCallSnapshot {
+	if staysAfterCourt(w, a, now) && courtMayCall(a) {
+		return &CourtCallSnapshot{At: w.courtAfter.At, Here: true, Over: true}
+	}
 	c := w.courtCall
-	if c == nil || !now.Before(c.Until) || !courtMayCall(a) {
+	if c == nil || courtCallIsOver(w, c, now) || !courtMayCall(a) {
 		return nil
 	}
 	here, coming := courtWhere(a, c.At)
@@ -380,10 +391,21 @@ func courtCallFor(w *World, a *Actor, now time.Time) *CourtCallSnapshot {
 	}
 }
 
-// answersCourt reports whether a is summoned, at the court, or on the way to it.
-// The engine then leaves them where they are and lets them walk where they chose.
+// courtCallIsOver reports whether the call's time is up. While the Magistrate is in the
+// room for a court with a limit of its own, it is not: he may still be giving a ruling
+// (endCourtAtLimit).
+func courtCallIsOver(w *World, c *courtCall, now time.Time) bool {
+	if r := w.courtRoom; r != nil && r.At == c.At && !r.Until.IsZero() {
+		return false
+	}
+	return !now.Before(c.Until)
+}
+
+// answersCourt reports whether a is summoned, at the court, on the way to it, or still
+// there in the minutes after it. The engine then leaves them where they are and lets them
+// walk where they chose.
 func answersCourt(w *World, a *Actor, now time.Time) bool {
-	return w.courtCall != nil && courtCallFor(w, a, now).Answering()
+	return (w.courtCall != nil || w.courtAfter != nil) && courtCallFor(w, a, now).Answering()
 }
 
 // CourtSilencesKind reports whether a wake of this kind sends a villager to their
@@ -404,7 +426,7 @@ func CourtSilencesKind(k WarrantKind) bool {
 // goes through. The producers ask again by themselves after the court, and the cues
 // they point at stand until the work is done.
 func courtSilencesWarrant(w *World, a *Actor, k WarrantKind, now time.Time) bool {
-	return w.courtCall != nil && CourtSilencesKind(k) && answersCourt(w, a, now)
+	return CourtSilencesKind(k) && answersCourt(w, a, now)
 }
 
 // tendCourtCall ends a call that is over, notes who has come and gone, and gives
@@ -415,7 +437,7 @@ func tendCourtCall(w *World, now time.Time) {
 	if c == nil {
 		return
 	}
-	if !now.Before(c.Until) || w.Structures[c.At] == nil {
+	if courtCallIsOver(w, c, now) || w.Structures[c.At] == nil {
 		endCourtCall(w, now)
 		return
 	}
@@ -451,7 +473,7 @@ func tendCourtCall(w *World, now time.Time) {
 // (dropStaleCourtWakes), because a lot can change between the two.
 func courtTurnDue(w *World, c *courtCall, a *Actor, now time.Time) bool {
 	// On the way somewhere: they get it when they arrive.
-	if !now.Before(c.Until) || actorAsleepAt(a, now) || a.MoveIntent != nil || RouteInFlight(w, a.ID) {
+	if courtCallIsOver(w, c, now) || actorAsleepAt(a, now) || a.MoveIntent != nil || RouteInFlight(w, a.ID) {
 		return false
 	}
 	g := c.seen(a.ID)
@@ -496,10 +518,8 @@ func courtTurnDue(w *World, c *courtCall, a *Actor, now time.Time) bool {
 // waiting since before that, and a turn for them would say nothing about them.
 func dropStaleCourtWakes(w *World, a *Actor, now time.Time) {
 	c := w.courtCall
-	if c == nil {
-		return // endCourtCall has withdrawn the call from everybody
-	}
-	if hasCourtCallWarrant(a.Warrants) && !courtTurnDue(w, c, a, now) {
+	// With no call, endCourtCall has withdrawn it from everybody.
+	if c != nil && hasCourtCallWarrant(a.Warrants) && !courtTurnDue(w, c, a, now) {
 		withdrawWakes(a, isCourtCallWake)
 	}
 	if answersCourt(w, a, now) {
@@ -546,8 +566,9 @@ func withdrawCourtWakes(w *World) {
 // the five minutes run from the last time they read it. For the others it is a turn
 // with the court's own wake, or one for their arrival somewhere.
 func noteCourtTurn(w *World, a *Actor, warrants []WarrantMeta, now time.Time) {
+	noteCourtAfterTurn(w, a.ID)
 	st := courtCallFor(w, a, now)
-	if st == nil || a.MoveIntent != nil {
+	if st == nil || st.Over || a.MoveIntent != nil {
 		return
 	}
 	arrived := slices.ContainsFunc(warrants, func(m WarrantMeta) bool { return m.Kind() == WarrantKindArrived })
@@ -591,14 +612,18 @@ func hasCourtSummonsWarrant(list []WarrantMeta) bool {
 // would be told of a court that is over. Whoever is there or coming gets a turn
 // with the news, and decides where to go: the engine turns nobody round. That turn
 // is not tried again if it is lost: their work and their home call them anyway from
-// now on.
+// now on. Those who were there when the Magistrate left are told by court_after.go.
 func endCourtCall(w *World, now time.Time) {
 	c := w.courtCall
 	w.courtCall = nil
-	withdrawCourtWakes(w)
+	for _, a := range w.Actors {
+		if a != nil {
+			withdrawWakes(a, isCourtCallWake)
+		}
+	}
 	told := 0
 	for _, a := range w.Actors {
-		if !courtMayCall(a) || actorAsleepAt(a, now) {
+		if !courtMayCall(a) || actorAsleepAt(a, now) || staysAfterCourt(w, a, now) {
 			continue
 		}
 		if here, coming := courtWhere(a, c.At); !here && !coming {

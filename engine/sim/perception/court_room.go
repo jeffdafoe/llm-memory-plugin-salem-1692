@@ -18,12 +18,24 @@ import (
 const courtSittingText = "## The court is sitting\n" +
 	"The Magistrate has come to hold court in this room. He stands at the front, and what he says is meant for everyone here. " +
 	"Nobody here knows him by any name: he is the Magistrate, and you call him that and nothing else. " +
-	"Nobody buys, sells or hires in this room while the court sits. " +
-	"You may listen in silence, speak when you are spoken to or have something the court should hear, or go out if you choose.\n\n"
+	"Nobody buys, sells or hires in this room while the court sits. "
 
-func renderCourtSitting(b *strings.Builder, atCourt bool) {
-	if atCourt {
-		b.WriteString(courtSittingText)
+// What they may do, before he has ruled and after (LLM-1327). After it, a thing the court
+// should hear would only open the matter again.
+const (
+	courtListenText = "You may listen in silence, speak when you are spoken to or have something the court should hear, or go out if you choose.\n\n"
+	courtRuledText  = "He has given his ruling on the matter, and it stands. You may stay until he closes the court, speak when you are spoken to, or go out if you choose.\n\n"
+)
+
+func renderCourtSitting(b *strings.Builder, atCourt, ruled bool) {
+	if !atCourt {
+		return
+	}
+	b.WriteString(courtSittingText)
+	if ruled {
+		b.WriteString(courtRuledText)
+	} else {
+		b.WriteString(courtListenText)
 	}
 }
 

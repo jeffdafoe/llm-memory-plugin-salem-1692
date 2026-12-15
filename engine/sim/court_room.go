@@ -62,6 +62,7 @@ var (
 	ErrCourtSitting     = errors.New("the Magistrate is already in the Meeting House")
 	ErrCourtNotSitting  = errors.New("the Magistrate is not in the Meeting House")
 	ErrCourtNoHouse     = errors.New("there is no Meeting House for the court to sit in")
+	ErrCourtSpeaking    = errors.New("the Magistrate is still giving his ruling")
 	ErrCourtLineEmpty   = errors.New("there are no words to say")
 	ErrCourtLineTooLong = fmt.Errorf("a line can be at most %d characters; say it in parts", CourtLineMaxRunes)
 )
@@ -80,6 +81,17 @@ type courtRoom struct {
 	// Until is when the court is over at the latest (endCourtAtLimit). Zero: an
 	// operator brought him in by hand, and he stays until he is sent away.
 	Until time.Time
+	// Cases are the matters of this court: whether one is still open when its time is up,
+	// and whom they concern when he leaves.
+	Cases []CourtCaseID
+	// QuietUntil is when the room has had time to read the last line (CourtFreeAt).
+	QuietUntil time.Time
+	// Ruling is a ruling that is being said in parts. Ruled: the ruling on the matter now
+	// before the court is given.
+	Ruling *courtSpokenRuling
+	Ruled  bool
+	// Closing: he has said his last words and goes when they are read (endCourtAtLimit).
+	Closing bool
 	// Testimony is what was said so far, Question the question that waits for an
 	// answer, and LastReply what came of the one before (court_question.go).
 	Testimony courtTestimony
@@ -104,7 +116,12 @@ type CourtRoomView struct {
 	At      StructureID
 	Since   time.Time
 	People  []CourtPerson
+	// Closing: his time is up, and he is about to leave. Nothing more can be said.
+	Closing bool
 }
+
+// Presides reports whether he is there and can still speak to the room.
+func (v CourtRoomView) Presides() bool { return v.Sitting && !v.Closing }
 
 // CourtSaid is what became of one line: who heard it, and whom it was said to
 // (nil for the whole room).
@@ -116,6 +133,18 @@ type CourtSaid struct {
 // IsMagistrateActorID reports whether id is the Magistrate's.
 func IsMagistrateActorID(id ActorID) bool {
 	return id == MagistrateActorID
+}
+
+// InCourtSince is cmd for the court that began at since, and no other: an operator can have
+// closed it and opened another while the Magistrate was thinking. With that court gone it
+// is ErrCourtNotSitting.
+func InCourtSince(since time.Time, cmd Command) Command {
+	return Command{Fn: func(w *World) (any, error) {
+		if w.courtRoom == nil || !w.courtRoom.Since.Equal(since) {
+			return nil, ErrCourtNotSitting
+		}
+		return cmd.Fn(w)
+	}}
 }
 
 // EnterCourt brings the Magistrate into the Meeting House and opens the court.
@@ -172,6 +201,7 @@ func EnterCourt(now time.Time) Command {
 			RoomSquare:        copyRoomSquare(a.RoomSquare),
 			At:                now.UTC(),
 		})
+		w.courtAfter = nil // a new court: nobody is told of the last one any more
 		w.courtRoom = &courtRoom{At: house, Since: now, Listening: map[ActorID]HuddleID{}}
 		tendCourtRoom(w, now)
 		return courtRoomView(w, now), nil
@@ -188,51 +218,63 @@ func EnterCourt(now time.Time) Command {
 func SayInCourt(text, to string, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		endCourtAtLimit(w, now)
-		a := w.Actors[MagistrateActorID]
-		if w.courtRoom == nil || a == nil {
+		if !courtPresides(w, now) {
 			return nil, ErrCourtNotSitting
 		}
-		line, err := courtLine(text)
-		if err != nil {
-			return nil, err
+		if w.courtRoom.Ruling != nil {
+			return nil, ErrCourtSpeaking
 		}
-		// Whoever has come in since the last pass hears this line too.
-		tendCourtRoom(w, now)
-		peerSet, peerIDs := buildHuddlePeerSet(w, a.ID, a.CurrentHuddleID)
-		var said CourtSaid
-		addressed := ActorID("")
-		if strings.TrimSpace(to) != "" {
-			var err error
-			if addressed, err = courtPersonNamed(w, to, peerIDs); err != nil {
-				return nil, err
-			}
-			p := courtPerson(w.Actors[addressed])
-			said.To = &p
-		}
-		spoke := &Spoke{
-			SpeakerID:      a.ID,
-			HuddleID:       a.CurrentHuddleID,
-			RecipientIDs:   peerIDs,
-			PCBystanderIDs: pcBystanders(w, a, peerSet),
-			AddressedID:    addressed,
-			Text:           line,
-			At:             now,
-		}
-		w.emit(spoke)
-		if h := w.Huddles[a.CurrentHuddleID]; h != nil && h.ConcludedAt == nil {
-			h.AppendUtterance(a.ID, a.DisplayName, line, now, SpeechID(spoke.EventID()))
-		}
-		// He has spoken, so nobody is still waiting for him to.
-		for _, id := range peerIDs {
-			if peer := w.Actors[id]; peer != nil {
-				peer.satisfyAwaitedReplyFrom(a.ID)
-			}
-		}
-		noteCourtSpeech(w, a, line, now)
-		refreshTalkAt(w, w.courtRoom.At, now)
-		said.HeardBy = courtPeople(w, now)
-		return said, nil
+		return sayInCourt(w, text, to, now)
 	}}
+}
+
+// sayInCourt says the line, also when his time is up: the rest of a ruling, and his last
+// words. MUST be called from inside a Command.Fn, with him in the room.
+func sayInCourt(w *World, text, to string, now time.Time) (CourtSaid, error) {
+	line, err := courtLine(text)
+	if err != nil {
+		return CourtSaid{}, err
+	}
+	// Whoever has come in since the last pass hears this line too.
+	gatherCourt(w, now)
+	a := w.Actors[MagistrateActorID]
+	if w.courtRoom == nil || a == nil {
+		return CourtSaid{}, ErrCourtNotSitting
+	}
+	peerSet, peerIDs := buildHuddlePeerSet(w, a.ID, a.CurrentHuddleID)
+	var said CourtSaid
+	addressed := ActorID("")
+	if strings.TrimSpace(to) != "" {
+		if addressed, err = courtPersonNamed(w, to, peerIDs); err != nil {
+			return CourtSaid{}, err
+		}
+		p := courtPerson(w.Actors[addressed])
+		said.To = &p
+	}
+	spoke := &Spoke{
+		SpeakerID:      a.ID,
+		HuddleID:       a.CurrentHuddleID,
+		RecipientIDs:   peerIDs,
+		PCBystanderIDs: pcBystanders(w, a, peerSet),
+		AddressedID:    addressed,
+		Text:           line,
+		At:             now,
+	}
+	w.emit(spoke)
+	if h := w.Huddles[a.CurrentHuddleID]; h != nil && h.ConcludedAt == nil {
+		h.AppendUtterance(a.ID, a.DisplayName, line, now, SpeechID(spoke.EventID()))
+	}
+	// He has spoken, so nobody is still waiting for him to.
+	for _, id := range peerIDs {
+		if peer := w.Actors[id]; peer != nil {
+			peer.satisfyAwaitedReplyFrom(a.ID)
+		}
+	}
+	noteCourtSpeech(w, a, line, now)
+	w.courtRoom.QuietUntil = now.Add(CourtReadingTime(line))
+	refreshTalkAt(w, w.courtRoom.At, now)
+	said.HeardBy = courtPeople(w, now)
+	return said, nil
 }
 
 // CourtRoom replies with a CourtRoomView: whether the court sits, and who is there.
@@ -242,9 +284,9 @@ func CourtRoom(now time.Time) Command {
 	}}
 }
 
-// LeaveCourt closes the court and takes the Magistrate out of the world. The
-// people who were there go on as an ordinary conversation, and each villager
-// among them gets a turn in which he has gone.
+// LeaveCourt closes the court at once and takes the Magistrate out of the world. The
+// people who were there go on as an ordinary conversation, and each villager among them
+// gets a turn with the news, one after the other (court_after.go).
 func LeaveCourt(now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		if w.courtRoom == nil {
@@ -257,12 +299,18 @@ func LeaveCourt(now time.Time) Command {
 	}}
 }
 
-// closeCourtRoom ends the court first, so that his going gives the turns that
-// courtQuiets holds back while it sits. Then it removes him in the order every
-// actor leaves the world (removeFamiliar).
+// closeCourtRoom ends the court and begins the time after it, in which his going
+// gives nobody a turn (courtQuiets). Then it removes him in the order every actor
+// leaves the world (removeFamiliar).
 func closeCourtRoom(w *World, now time.Time) {
-	if c := w.courtRoom; c != nil && c.Question != nil {
-		endCourtQuestion(w, c, CourtEndOver, now)
+	if c := w.courtRoom; c != nil {
+		if c.Question != nil {
+			endCourtQuestion(w, c, CourtEndOver, now)
+		}
+		if c.Ruling != nil {
+			endSpokenRuling(w, c, nil, now) // cut short: nobody has heard all of it
+		}
+		beginCourtAfter(w, c, now)
 	}
 	w.courtRoom = nil
 	a := w.Actors[MagistrateActorID]
@@ -282,11 +330,19 @@ func closeCourtRoom(w *World, now time.Time) {
 	delete(w.Actors, a.ID)
 }
 
-// tendCourtRoom keeps the court in order while it sits: the Magistrate at the
-// front, and everyone in the room in one conversation that does not grow old. It
-// runs on the familiar tick, and before each line he says. MUST be called from
-// inside a Command.Fn.
+// tendCourtRoom keeps the court in order while it sits, and moves on what takes time
+// there: a ruling said in parts, and a question. It runs on the familiar tick. MUST be
+// called from inside a Command.Fn.
 func tendCourtRoom(w *World, now time.Time) {
+	gatherCourt(w, now)
+	tendSpokenRuling(w, now)
+	tendCourtQuestion(w, now)
+}
+
+// gatherCourt sees to the room: the Magistrate at the front, and everyone there in one
+// conversation that does not grow old. Also before each line he says. MUST be called from
+// inside a Command.Fn.
+func gatherCourt(w *World, now time.Time) {
 	c := w.courtRoom
 	if c == nil {
 		return
@@ -316,7 +372,6 @@ func tendCourtRoom(w *World, now time.Time) {
 		markListening(w, w.Actors[id], now)
 	}
 	refreshTalkAt(w, c.At, now)
-	tendCourtQuestion(w, now)
 }
 
 // courtArrivals are the people in the room who are not in its conversation yet:
@@ -394,20 +449,26 @@ func courtHuddle(w *World, id HuddleID) bool {
 
 // courtQuiets reports whether coming into and leaving the conversation at this
 // structure gives nobody a turn. While the court sits people come in one by one,
-// and a turn for everyone there at each of them would be a room full of greetings.
+// and a turn for everyone there at each of them would be a room full of greetings. After
+// it they leave one by one, and that would be as many farewells.
 func courtQuiets(w *World, structureID StructureID) bool {
-	return w.courtRoom != nil && structureID == w.courtRoom.At
+	return (w.courtRoom != nil && structureID == w.courtRoom.At) ||
+		(w.courtAfter != nil && structureID == w.courtAfter.At)
 }
 
 // SpeechListeners is who gets a turn to answer a line. While the court sits that
-// is nobody but the person it is said to; the rest still hear it. In any other
-// conversation PartyListeners decides.
+// is nobody but the person it is said to; the rest still hear it. In the minutes after
+// the court it is that person, or one who can answer (two for a player's line), and not
+// all ten. In any other conversation PartyListeners decides.
 //
 // The Magistrate's own lines ask nobody: when he calls on a person, the question
 // itself gives them the turn (tendCourtTurn). While it stands, only the one who was
 // asked speaks, so a line then gives nobody else a turn, not even the person it names.
 func SpeechListeners(w *World, s *Spoke) []ActorID {
 	if !courtHuddle(w, s.HuddleID) {
+		if afterCourtHuddle(w, s.HuddleID) {
+			return fewListeners(w, s, w.courtAfter.At)
+		}
 		return PartyListeners(w, s)
 	}
 	if w.courtRoom.Question != nil || IsMagistrateActorID(s.SpeakerID) || s.AddressedID == "" || !slices.Contains(s.RecipientIDs, s.AddressedID) {
@@ -475,7 +536,7 @@ func courtRoomView(w *World, now time.Time) CourtRoomView {
 	if w.courtRoom == nil {
 		return CourtRoomView{}
 	}
-	return CourtRoomView{Sitting: true, At: w.courtRoom.At, Since: w.courtRoom.Since, People: courtPeople(w, now)}
+	return CourtRoomView{Sitting: true, At: w.courtRoom.At, Since: w.courtRoom.Since, People: courtPeople(w, now), Closing: !courtPresides(w, now)}
 }
 
 // courtPeople is everyone in the court's conversation but the Magistrate, by name. A

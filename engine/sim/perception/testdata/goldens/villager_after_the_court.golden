@@ -1,0 +1,28 @@
+# Your turn
+
+## Since your last turn
+1. The Magistrate has closed the court and left the Meeting House.
+
+
+## You
+Coins in your purse: 14.
+You are carrying: wedges of cheese (x4).
+
+## Around you
+You are inside the Meeting House, with Gideon Marsh, John Ellis.
+It is midday.
+It is about noon.
+
+Your home and your trade are both at the Ellis Farm (destination: ellis_farm) — you can head back there whenever you wish.
+
+## Coin between you and those here, this past week
+- No coin has passed between you and Gideon Marsh or John Ellis.
+
+## Recent conversation here
+- Magistrate said (20s ago): This court hears the matter of four shovels, which John Ellis says were paid for and never handed over.
+- Magistrate said (15s ago): John Ellis, the shovels were handed over on the fourth day, and no coin is owed you. There is no case.
+
+## The court is over
+The Magistrate has closed his court at the Meeting House and gone, and hears nothing more that is said here. Those who are still here may talk over what was said. Nothing calls you away just yet: stay a while, or go about your day.
+
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

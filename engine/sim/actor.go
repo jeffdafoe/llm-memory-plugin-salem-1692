@@ -2094,6 +2094,8 @@ type ActorSnapshot struct {
 	// AtCourt: the Magistrate sits as the court in the room this villager is in
 	// (court_room.go, LLM-1323). A per-publish projection, like the two above.
 	AtCourt bool
+	// CourtRuled: and he has given his ruling on the matter before him (LLM-1327).
+	CourtRuled bool
 
 	// CourtQuestion is what the Magistrate asks this villager now, or nil: the turn to
 	// answer is theirs (court_question.go, LLM-1328). Also a per-publish projection.

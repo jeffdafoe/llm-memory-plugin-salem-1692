@@ -146,6 +146,39 @@ func (s *session) run(ctx context.Context, call llm.RawToolCall) string {
 			return err.Error()
 		}
 		return s.amendBenchBook(ctx, a.Text)
+	case "say":
+		var a struct{ Words, To string }
+		if err := decodeArgs(call.Arguments, &a); err != nil {
+			return err.Error()
+		}
+		return s.say(ctx, a.Words, a.To)
+	case "call_on":
+		var a struct{ Name, Words string }
+		if err := decodeArgs(call.Arguments, &a); err != nil {
+			return err.Error()
+		}
+		if strings.TrimSpace(a.Name) == "" {
+			return "[refused] Name the person you call on, or ask everybody with ask_room."
+		}
+		return s.ask(ctx, a.Words, a.Name)
+	case "ask_room":
+		var a struct{ Words string }
+		if err := decodeArgs(call.Arguments, &a); err != nil {
+			return err.Error()
+		}
+		return s.ask(ctx, a.Words, "")
+	case "wait":
+		var a struct{ Seconds int }
+		if err := decodeArgs(call.Arguments, &a); err != nil {
+			return err.Error()
+		}
+		return s.wait(ctx, a.Seconds)
+	case "close_court":
+		var a struct{ Words string }
+		if err := decodeArgs(call.Arguments, &a); err != nil {
+			return err.Error()
+		}
+		return s.closeCourt(ctx, a.Words)
 	case "summon":
 		var a struct{ Names []string }
 		if err := decodeArgs(call.Arguments, &a); err != nil {
@@ -399,9 +432,19 @@ func (s *session) amendBenchBook(ctx context.Context, text string) string {
 
 func (s *session) rule(ctx context.Context, r sim.CourtRuling) string {
 	apply := sim.ApplyCourtRuling
-	if s.live {
-		apply = sim.RuleInCourt
-		s.r.rest(ctx, s.speakUntil) // the room is still hearing the complaint
+	if s.h != nil {
+		if s.ruled {
+			return "[refused] The ruling is given, and it is final. Hear those it concerns, or close the court."
+		}
+		// Nobody is ruled on before the people have heard the complaint, or while they
+		// still read what was said last.
+		if err := s.open(ctx, "", ""); err != nil && !errors.Is(err, sim.ErrCourtNotSitting) {
+			log.Printf("court: %s: open: %v", s.info.Case.ID, err)
+		}
+		s.quiet(ctx)
+		apply = func(id sim.CourtCaseID, r sim.CourtRuling, now time.Time) sim.Command {
+			return sim.RuleInCourt(s.h.since, id, r, now)
+		}
 	}
 	r.DecidedAt = s.r.time()
 	res, err := s.r.w.SendContext(ctx, apply(s.info.Case.ID, r, r.DecidedAt))
@@ -418,8 +461,10 @@ func (s *session) rule(ctx context.Context, r sim.CourtRuling) string {
 	applied, _ := res.(sim.CourtRulingApplied)
 	sent := "[ok] The ruling is given and sent to everyone the matter concerns."
 	if applied.Aloud {
-		sent = "[ok] The ruling is given. You said it aloud in the Meeting House, and word of it goes to anyone it concerns who was not there."
-		s.heard(applied.Case.Words)
+		sent = "[ok] The ruling is given. You say it aloud in the Meeting House, and word of it goes to anyone it concerns who is not there to hear all of it."
+	}
+	if s.h != nil {
+		s.ruledInCourt(r.Words)
 	}
 	if applied.Case != nil && applied.Case.Result == sim.CourtResultPay && applied.Case.AmountPaid < applied.Case.AmountOrdered {
 		return fmt.Sprintf("%s %s held only %s, which was handed over; the rest is forgiven.",

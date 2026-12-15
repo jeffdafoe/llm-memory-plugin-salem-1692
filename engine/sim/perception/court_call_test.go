@@ -184,6 +184,34 @@ func TestCourtSummonsSilencesEveryScenario(t *testing.T) {
 	}
 }
 
+// The minutes after the court (LLM-1327), put on the subject of every scenario: nothing
+// sends them away or calls them back yet. Only "whenever you wish" stays: they may go.
+func TestAfterCourtNothingSendsThemAway(t *testing.T) {
+	tested := 0
+	for _, sc := range perceptionScenarios {
+		snap, id, warrants := sc.build()
+		a := snap.Actors[id]
+		if a == nil || a.VisitorState != nil || a.State == sim.StateSleeping || a.CourtCall != nil || a.AtCourt || a.CourtQuestion != nil {
+			continue
+		}
+		withCourtClock(snap)
+		withCourtCall(snap, id, sim.CourtCallSnapshot{Here: true, Over: true}, true)
+		out := combinedPrompt(Render(Build(snap, id, warrants), DefaultRenderConfig()))
+		tested++
+		if strings.Count(out, "## The court is over\n") != 1 {
+			t.Errorf("%s: no word that the court is over", sc.name)
+		}
+		for _, s := range courtSteers {
+			if s != "whenever you wish" && strings.Contains(out, s) {
+				t.Errorf("%s: %q stands in the minutes after the court", sc.name, s)
+			}
+		}
+	}
+	if tested < 300 {
+		t.Errorf("only %d scenarios tested", tested)
+	}
+}
+
 // An invitation adds its section and takes nothing away.
 func TestCourtInvitationTakesNothingAway(t *testing.T) {
 	tested := 0

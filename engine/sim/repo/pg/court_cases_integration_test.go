@@ -36,7 +36,7 @@ func TestIntegration_CourtCases_RoundTrip(t *testing.T) {
 			Complaint: "the whetstone debt", Status: sim.CourtCaseStatusRuled,
 			RuledAt: now.Add(-26 * time.Hour), Result: sim.CourtResultPay,
 			PayerID: "josiah", PayeeID: "lewis", AmountOrdered: 30, AmountPaid: 17,
-			Words: "Josiah Thorne is to hand Lewis Walker thirty coins.",
+			Words: "Josiah Thorne is to hand Lewis Walker thirty coins.", InPerson: true,
 		},
 		"case-0000aa03": {
 			ID: "case-0000aa03", FiledAt: now.Add(-50 * time.Hour), FiledByID: "gideon", FiledByName: "Constable Gideon Marsh",
@@ -72,6 +72,10 @@ func TestIntegration_CourtCases_RoundTrip(t *testing.T) {
 	if c2.AmountOrdered != 30 || c2.AmountPaid != 17 || c2.PayerID != "josiah" || c2.PayeeID != "lewis" ||
 		len(c2.Parties) != 2 || c2.Parties[1].Name != "Lewis Walker" || !c2.FiledAt.Equal(now.Add(-30*time.Hour)) {
 		t.Errorf("pay case = %+v", c2)
+	}
+	// LLM-1327: where it was ruled, so that the texts are the same after a restart.
+	if !c2.InPerson || c1.InPerson {
+		t.Errorf("ruled in the Meeting House: %v and %v, want only the pay case", c2.InPerson, c1.InPerson)
 	}
 	if c3 := loaded.CourtCases["case-0000aa03"]; c3.Result != sim.CourtResultNoSuchCharge || c3.AmountOrdered != 0 {
 		t.Errorf("witchcraft case = %+v", c3)
@@ -344,7 +348,7 @@ func crashAndRecover(t *testing.T, keep int) {
 	w.SetActionLogSink(&crashingSink{pool: f.Pool, keep: keep})
 	ruledAt := time.Now().UTC().Truncate(time.Microsecond)
 	words := "Josiah Thorne is to hand Lewis Walker ten coins for the whetstone."
-	if _, err := sim.ApplyCourtRuling(caseID, sim.CourtRuling{Result: sim.CourtResultPay, Payer: "Josiah Thorne", Payee: "Lewis Walker", Amount: 10, Words: words}, ruledAt).Fn(w); err != nil {
+	if _, err := sim.ApplyCourtRuling(caseID, sim.CourtRuling{Result: sim.CourtResultPay, Payer: "Josiah Thorne", Payee: "Lewis Walker", Amount: 10, Words: words, InPerson: true}, ruledAt).Fn(w); err != nil {
 		t.Fatalf("first ruling: %v", err)
 	}
 
@@ -389,7 +393,7 @@ func crashAndRecover(t *testing.T, keep int) {
 		t.Fatalf("final LoadWorld: %v", err)
 	}
 	c := final.CourtCases[caseID]
-	if c.Status != sim.CourtCaseStatusRuled || c.Result != sim.CourtResultPay || c.Words != words ||
+	if c.Status != sim.CourtCaseStatusRuled || c.Result != sim.CourtResultPay || c.Words != words || !c.InPerson ||
 		c.AmountOrdered != 10 || c.AmountPaid != 10 || !c.RuledAt.Equal(ruledAt) {
 		t.Fatalf("final case = %+v", c)
 	}
