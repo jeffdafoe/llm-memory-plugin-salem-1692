@@ -616,6 +616,10 @@ func TestCourtPeopleLeavesOutAnAbsentPlayer(t *testing.T) {
 	if got := courtNames(view.People); strings.Contains(got, "Jefferey") || !strings.Contains(got, "John Ellis") {
 		t.Errorf("an hour after the player's client closed, in the room: %q", got)
 	}
+	said := mustCourt(t, w, SayInCourt("Silence.", "", courtNoon.Add(time.Hour))).(CourtSaid)
+	if got := courtNames(said.HeardBy); strings.Contains(got, "Jefferey") || !strings.Contains(got, "John Ellis") || w.Actors["jeff"].CurrentHuddleID == "" {
+		t.Errorf("a line then was heard by %q (the player's conversation: %q)", got, w.Actors["jeff"].CurrentHuddleID)
+	}
 }
 
 // A player walks in and speaks before the next pass: everyone there hears it, and
