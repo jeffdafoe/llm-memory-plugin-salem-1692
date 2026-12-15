@@ -166,6 +166,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	p.Surroundings = buildSurroundings(snap, actorID, actorSnap)
 	p.AtCourt = actorSnap.AtCourt
 	p.CourtRuled = actorSnap.CourtRuled
+	p.CourtFloor = actorSnap.CourtFloor
 	// Equipment service (LLM-648): the owner-side due cue and the wright-side
 	// rounds steer. Both nil for most subjects most ticks. Built ahead of the
 	// labor affordances because both of those step aside for the service
@@ -438,6 +439,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	p.WorkClothes = buildWorkClothes(snap, actorID, actorSnap)
 	p.EstateRateCollector = buildEstateRateCollector(snap, actorID, actorSnap)
 	p.Court = buildCourt(snap, actorID, actorSnap)
+	p.CourtMatters = buildCourtMatters(snap, actorID, actorSnap)
 	p.CourtRulings = buildCourtRulings(snap, actorID)
 	// customerEngaged (LLM-90): the seller-side "someone's at my stall right now"
 	// signal — a buyer's pending offer awaiting my decision (PayOffersForMe), a

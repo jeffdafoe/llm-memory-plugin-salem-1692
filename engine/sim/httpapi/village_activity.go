@@ -152,10 +152,11 @@ func villageActivityEntry(snap *sim.Snapshot, e sim.ActionLogEntry) VillageActiv
 		ActionType: string(e.ActionType),
 	}
 
-	if e.ActionType == sim.ActionTypeRuled && e.PanelLine != "" {
+	if (e.ActionType == sim.ActionTypeRuled || e.ActionType == sim.ActionTypeBroughtCase) && e.PanelLine != "" {
 		// The line is about the ruling, not about the one whose entry carries it, so it
 		// needs no name. Not in renderActionLogEntry: the Room tab has the Magistrate's
-		// own words instead, and a ruling that comes as news is not heard in the room.
+		// own words instead, and a ruling that comes as news is not heard in the room. A new
+		// case is the same: the line names who brought it, and nobody near them hears it.
 		dto.Kind = "act"
 		dto.Line = e.PanelLine
 		return dto

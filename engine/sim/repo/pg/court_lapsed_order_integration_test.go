@@ -174,7 +174,7 @@ func pairedReadOfLapsedOrder(t *testing.T, amount, deposit, sellerCoins, sellerH
 			courtCall("c2", "rule", map[string]string{"result": "no_case", "words": "The order lapsed and the coins went back as the record shows. There is no case."}),
 		}}},
 	)
-	runner := court.Register(ctx, w, client, &ActionLogRepo{pool: f.Pool}, courtNotes{}, NewCourtRequestsRepo(f.Pool), courtNotes{})
+	runner := court.Register(ctx, w, client, &ActionLogRepo{pool: f.Pool}, courtNotes{}, NewCourtCasesRepo(f.Pool), NewCourtRequestsRepo(f.Pool), courtNotes{})
 	if _, err := runner.SitNow(); err != nil {
 		t.Fatalf("SitNow: %v", err)
 	}

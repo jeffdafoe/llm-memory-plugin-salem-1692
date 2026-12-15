@@ -122,6 +122,9 @@ type runtime struct {
 	// CourtRequests is what the Magistrate asked to see in later cases (LLM-1319). Set
 	// together with ActionLog.
 	CourtRequests *pg.CourtRequestsRepo
+	// CourtCases saves a case that the Magistrate opens at the moment he opens it
+	// (LLM-1329). Set together with ActionLog.
+	CourtCases *pg.CourtCasesRepo
 	// SimPush is the daily sim-conversation push (ZBBS-WORK-376 piece 3): once
 	// per UTC day it POSTs each agentized actor's completed-day action rows to
 	// llm-memory-api so the stateful NPCs' dream cron has input. run owns its
@@ -376,6 +379,7 @@ func main() {
 		MemoryAPIBaseURL:    llmMemoryURL,
 		ActionLog:           actionLogSink,
 		CourtRequests:       pg.NewCourtRequestsRepo(pool),
+		CourtCases:          pg.NewCourtCasesRepo(pool),
 		SimPush:             simPush,
 	}
 
@@ -654,7 +658,7 @@ func run(rt runtime, stop stopSignals) error {
 		notes, hasNotes := rt.LLMClient.(court.NoteStore)
 		mail, hasMail := rt.LLMClient.(court.Mailer)
 		if hasNotes && hasMail {
-			courtRunner = court.Register(worldCtx, rt.World, rt.LLMClient, rt.ActionLog, notes, rt.CourtRequests, mail)
+			courtRunner = court.Register(worldCtx, rt.World, rt.LLMClient, rt.ActionLog, notes, rt.CourtCases, rt.CourtRequests, mail)
 		} else {
 			log.Printf("engine: the LLM client has no note I/O or no mail — the magistrates will not sit")
 		}

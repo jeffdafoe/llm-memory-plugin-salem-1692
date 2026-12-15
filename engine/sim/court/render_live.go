@@ -41,6 +41,11 @@ func renderCourtDay(day *sim.CourtDay, loc *time.Location) string {
 	if day.Forced {
 		called = "as soon as you have read"
 	}
+	theEnd, floor := "a word from those it concerns, if they want one, and your own last words, which close the court.", ""
+	if day.Pace.Floor {
+		theEnd = "a word from those it concerns, if they want one;\n- the open floor, for anyone else who would bring you something;\n- your own last words, which close the court."
+		floor = renderFloorDay(day.Pace)
+	}
 	return fmt.Sprintf(`## How the court goes today
 You hear this matter in the village itself, not from afar. At %[1]s you come into the Meeting House and stand at the front, and whoever is there hears every word you say. To the villagers you are the Magistrate; they know no other name for you.
 
@@ -55,7 +60,7 @@ Then, at %[1]s, in the room. If people are still on the road you wait for them a
 - then those who can bear witness, and a question to the whole room;
 - a quiet moment, in which you weigh it and look once more at the record;
 - the ruling, with what you have to say to each person;
-- a word from those it concerns, if they want one, and your own last words, which close the court.
+- %[4]s
 
 Leave out what the matter does not need, call on somebody twice, change the order. A plain matter may be short. People have come to see this, and for the village it is an event: let it have its time, but nobody minds a court that knows what it wants.
 
@@ -66,10 +71,10 @@ Everyone in the room hears all of it, and what you say of somebody becomes villa
 
 ### The ruling
 It counts in the moment you give it with rule, and cannot be taken back. Its words are spoken aloud as you write them, so write them to be heard by the people in front of you. They may be longer than the few sentences of a ruling that is sent, when you have something to say to each of them. Those it concerns who are not there are sent the same words. Nobody's absence or silence holds it up, for it rests on the record. On a day like this the ruling does not end the hearing: you can still hear people after it, and you finish with close_court.
-
+%[5]s
 The court sits until %[3]s at the latest. Every answer you get tells you the time, and you are told when to come to your ruling. If the time runs out before it, the people go home, and the ruling you give then is sent to those it concerns.
 
-`, clockProse(day.Sits, loc), called, clockProse(day.Closes, loc))
+`, clockProse(day.Sits, loc), called, clockProse(day.Closes, loc), theEnd, floor)
 }
 
 // clockProse is a moment as the village says it ("noon", "12:20 in the afternoon").
@@ -81,7 +86,7 @@ func clockProse(t time.Time, loc *time.Location) string {
 // complaintAloud is the complaint as it is read to the people: as it was brought, so that
 // the village hears what the court rules on.
 func complaintAloud(c *sim.CourtCase) string {
-	return fmt.Sprintf("%s brings this complaint, concerning %s: \"%s\"", c.FiledByName, partyNames(c), strings.TrimSpace(c.Complaint))
+	return fmt.Sprintf("%s brings this complaint, concerning %s: \"%s\"", c.FiledByName, strings.Join(c.Concerning(), ", "), strings.TrimSpace(c.Complaint))
 }
 
 // renderPeople lists who is in the room.
@@ -150,6 +155,9 @@ func renderInRoom(there sim.CourtAttendance, wanted []sim.CourtVillager, h *hear
 // left to do.
 func renderTime(h *hearing, now time.Time, loc *time.Location, ruled bool) string {
 	at := "It is " + clockProse(now, loc) + "."
+	if ruled && h.pace.Floor && h.more == 0 {
+		return at + renderFloorTime(h, loc)
+	}
 	if ruled {
 		return at + " The ruling is given. Hear those it concerns if they have something to say, then close the court with close_court. At " +
 			clockProse(h.closeBy, loc) + " it is closed for you."
@@ -166,7 +174,7 @@ func renderTime(h *hearing, now time.Time, loc *time.Location, ruled bool) strin
 	lead := min(h.pace.RulingLead, h.end.Sub(h.begins)/3)
 	if h.end.Sub(now) <= lead {
 		at += " The time is running out: come to your ruling."
-	} else if left := h.pace.Rounds - h.rounds; left <= roundsWarning {
+	} else if left := h.roundLimit - h.rounds; left <= roundsWarning {
 		at += fmt.Sprintf(" You have %d more steps before you must rule: come to your ruling.", left)
 	}
 	return at
@@ -197,7 +205,7 @@ func renderComings(before, now []sim.CourtPerson) string {
 	return text
 }
 
-// renderReply is what came of a question.
+// renderReply is what came of a question, or of the floor.
 func renderReply(r sim.CourtReply) string {
 	var lines []string
 	byOutcome := map[sim.CourtOutcome][]string{}
@@ -209,7 +217,9 @@ func renderReply(r sim.CourtReply) string {
 		}
 		byOutcome[a.Outcome] = append(byOutcome[a.Outcome], name)
 	}
-	if r.To == nil && len(lines) == 0 {
+	if r.Floor && len(lines) == 0 {
+		lines = append(lines, "Nobody has brought you anything.")
+	} else if r.To == nil && len(lines) == 0 {
 		lines = append(lines, "Nobody in the room had anything to say.")
 	}
 	for _, o := range []struct {
@@ -225,7 +235,11 @@ func renderReply(r sim.CourtReply) string {
 			lines = append(lines, o.text+": "+strings.Join(names, ", ")+".")
 		}
 	}
-	if r.To == nil && len(r.NotAsked) > 0 {
+	if r.Floor && len(r.NotAsked) > 0 {
+		lines = append(lines, "Still to have the floor: "+personNames(r.NotAsked)+". Go on with hear_floor when you have answered.")
+	} else if r.Floor {
+		lines = append(lines, "Everybody in the room has had the floor.")
+	} else if r.To == nil && len(r.NotAsked) > 0 {
 		lines = append(lines, "Not asked, for want of time or because others had said enough: "+personNames(r.NotAsked)+".")
 	}
 	if r.End == sim.CourtEndOver {

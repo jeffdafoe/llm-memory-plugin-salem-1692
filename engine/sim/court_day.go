@@ -152,7 +152,7 @@ func CourtIsLive() Command {
 func CourtCallMatter(cases []*CourtCase) string {
 	parts := make([]string, 0, len(cases))
 	for _, c := range cases {
-		parts = append(parts, "a complaint brought by "+c.FiledByName+", concerning "+joinCourtNames(courtPartyNames(c.Parties)))
+		parts = append(parts, "a complaint brought by "+c.FiledByName+", concerning "+joinCourtNames(c.Concerning()))
 	}
 	matter := strings.Join(parts, "; and ") + "."
 	if utf8.RuneCountInString(matter) > MaxCourtMatterRunes {

@@ -314,6 +314,13 @@ type WorldSettings struct {
 	CourtRoomTurns      int
 	CourtRoomEnough     int
 
+	// The open floor of the live court (LLM-1329, court_floor.go). CourtFloor: after the
+	// last ruling he may hear what anybody would bring him. The database's default is on.
+	CourtFloor       bool
+	CourtFloorTime   time.Duration
+	CourtFloorRounds int
+	CourtFloorCases  int
+
 	// Damage events and public works (LLM-654, damage.go). The two chances are
 	// per thousand at the reference use (WellDamageUseReference draws since the
 	// last repair); 0 disables that roll. WellDamageMinGapHours is the quiet time
@@ -2878,6 +2885,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 		snap.CourtSittingTime = DefaultCourtSittingTime
 	}
 	snap.CourtLive = courtLive(w)
+	snap.CourtFloor = w.Settings.CourtFloor
 	if snap.CourtLive {
 		h, m := courtSittingHM(w.Settings.CourtSittingTime)
 		lead := int(courtDocketLead(w) / time.Minute)
@@ -3309,6 +3317,7 @@ func (w *World) publishedActorSnapshot(a *Actor, now time.Time, ledgerLoopHuddle
 	sa.CourtCall = courtCallFor(w, a, now)
 	sa.AtCourt = atCourt(w, a)
 	sa.CourtRuled = sa.AtCourt && w.courtRoom.Ruled
+	sa.CourtFloor = sa.AtCourt && w.courtRoom.floorOpen()
 	sa.CourtQuestion = courtQuestionFor(w, a)
 	sa.Dancing = dancing(w, a)
 	// Co-presence for the unhuddled (ZBBS-WORK-407): precompute who an

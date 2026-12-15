@@ -1096,6 +1096,18 @@ func TestBuildSettings_LiveCourtIsOffUntilSwitchedOn(t *testing.T) {
 	}
 }
 
+// LLM-1329: the open floor is on until somebody switches it off.
+func TestBuildSettings_CourtFloor(t *testing.T) {
+	s := buildSettings(map[string]string{})
+	if !s.CourtFloor || s.CourtFloorTime != 15*time.Minute || s.CourtFloorRounds != 40 || s.CourtFloorCases != 2 {
+		t.Errorf("by default: %v, %v, %d, %d", s.CourtFloor, s.CourtFloorTime, s.CourtFloorRounds, s.CourtFloorCases)
+	}
+	s = buildSettings(map[string]string{"court_floor": "false", "court_floor_minutes": "5", "court_floor_rounds": "6", "court_floor_case_limit": "1"})
+	if s.CourtFloor || s.CourtFloorTime != 5*time.Minute || s.CourtFloorRounds != 6 || s.CourtFloorCases != 1 {
+		t.Errorf("as set: %v, %v, %d, %d", s.CourtFloor, s.CourtFloorTime, s.CourtFloorRounds, s.CourtFloorCases)
+	}
+}
+
 // LLM-1327: the pace of the court, each key with its default and with a value of its own.
 func TestBuildSettings_CourtPace(t *testing.T) {
 	pace := func(s sim.WorldSettings) [12]int {

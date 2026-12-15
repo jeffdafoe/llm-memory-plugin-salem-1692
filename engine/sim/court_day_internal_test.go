@@ -640,7 +640,7 @@ func TestCourtFreeAt(t *testing.T) {
 func TestCourtPace(t *testing.T) {
 	s := &WorldSettings{}
 	if got, want := courtPace(s), (CourtPace{LateWait: 5 * time.Minute, RulingLead: 10 * time.Minute, AfterRuling: 5 * time.Minute, Linger: 10 * time.Minute, Quiet: time.Minute, Rounds: 60,
-		VillagerWait: 45 * time.Second, PlayerWait: 2 * time.Minute, RoomPlayerWait: time.Minute, RoomWait: 4 * time.Minute, RoomTurns: 12, RoomEnough: 4}); got != want {
+		VillagerWait: 45 * time.Second, PlayerWait: 2 * time.Minute, RoomPlayerWait: time.Minute, RoomWait: 4 * time.Minute, RoomTurns: 12, RoomEnough: 4, FloorTime: 15 * time.Minute, FloorRounds: 40, FloorCases: 2}); got != want {
 		t.Errorf("by default: %+v", got)
 	}
 	s.CourtRounds, s.CourtLinger, s.CourtRoomWait = 1000, 24*time.Hour, 24*time.Hour
@@ -650,6 +650,10 @@ func TestCourtPace(t *testing.T) {
 	s.CourtLinger, s.CourtRounds = time.Minute, 7
 	if got := courtPace(s); got.Linger != time.Minute || got.Rounds != 7 {
 		t.Errorf("set: %+v", got)
+	}
+	s.CourtFloor, s.CourtFloorTime, s.CourtFloorRounds, s.CourtFloorCases = true, 24*time.Hour, 1000, 1000
+	if got := courtPace(s); !got.Floor || got.FloorTime != maxCourtSpan || got.FloorRounds != maxCourtFloorRounds || got.FloorCases != maxCourtFloorCases {
+		t.Errorf("far too much for the floor: %+v", got)
 	}
 }
 

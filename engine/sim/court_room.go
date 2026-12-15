@@ -90,6 +90,11 @@ type courtRoom struct {
 	// before the court is given.
 	Ruling *courtSpokenRuling
 	Ruled  bool
+	// Floor is the open floor (court_floor.go), nil until he opens it. Opened is how many
+	// cases he has opened for people in this court, Now the last one that he heard at once.
+	Floor  *courtFloor
+	Opened int
+	Now    CourtCaseID
 	// Closing: he has said his last words and goes when they are read (endCourtAtLimit).
 	Closing bool
 	// Testimony is what was said so far, Question the question that waits for an
@@ -118,6 +123,8 @@ type CourtRoomView struct {
 	People  []CourtPerson
 	// Closing: his time is up, and he is about to leave. Nothing more can be said.
 	Closing bool
+	// Floor: the floor is open (court_floor.go).
+	Floor bool
 }
 
 // Presides reports whether he is there and can still speak to the room.
@@ -337,6 +344,7 @@ func tendCourtRoom(w *World, now time.Time) {
 	gatherCourt(w, now)
 	tendSpokenRuling(w, now)
 	tendCourtQuestion(w, now)
+	tellPlayersOfFloor(w, now)
 }
 
 // gatherCourt sees to the room: the Magistrate at the front, and everyone there in one
@@ -536,7 +544,7 @@ func courtRoomView(w *World, now time.Time) CourtRoomView {
 	if w.courtRoom == nil {
 		return CourtRoomView{}
 	}
-	return CourtRoomView{Sitting: true, At: w.courtRoom.At, Since: w.courtRoom.Since, People: courtPeople(w, now), Closing: !courtPresides(w, now)}
+	return CourtRoomView{Sitting: true, At: w.courtRoom.At, Since: w.courtRoom.Since, People: courtPeople(w, now), Closing: !courtPresides(w, now), Floor: w.courtRoom.floorOpen()}
 }
 
 // courtPeople is everyone in the court's conversation but the Magistrate, by name. A

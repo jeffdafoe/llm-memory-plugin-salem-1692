@@ -177,6 +177,23 @@ func (s *session) run(ctx context.Context, call llm.RawToolCall) string {
 			return err.Error()
 		}
 		return s.ask(ctx, a.Words, "")
+	case "hear_floor":
+		var a struct{ Words string }
+		if err := decodeArgs(call.Arguments, &a); err != nil {
+			return err.Error()
+		}
+		return s.hearFloor(ctx, a.Words)
+	case "open_case":
+		var a struct {
+			BroughtBy string   `json:"brought_by"`
+			Parties   []string `json:"parties"`
+			Complaint string   `json:"complaint"`
+			When      string   `json:"when"`
+		}
+		if err := decodeArgs(call.Arguments, &a); err != nil {
+			return err.Error()
+		}
+		return s.openCase(ctx, sim.CourtFloorCase{BroughtBy: a.BroughtBy, Parties: a.Parties, Complaint: a.Complaint}, a.When)
 	case "wait":
 		var a struct{ Seconds int }
 		if err := decodeArgs(call.Arguments, &a); err != nil {
@@ -446,6 +463,9 @@ func (s *session) amendBenchBook(ctx context.Context, text string) string {
 func (s *session) rule(ctx context.Context, r sim.CourtRuling, request json.RawMessage) string {
 	apply := sim.ApplyCourtRuling
 	if s.h != nil {
+		if s.ruled && s.h.floorOpen {
+			return "[refused] No matter waits for a ruling. The last ruling is final, and a new matter needs open_case first."
+		}
 		if s.ruled {
 			return "[refused] The ruling is given, and it is final. Hear those it concerns, or close the court."
 		}
@@ -453,6 +473,9 @@ func (s *session) rule(ctx context.Context, r sim.CourtRuling, request json.RawM
 		// still read what was said last.
 		if err := s.open(ctx, "", ""); err != nil && !errors.Is(err, sim.ErrCourtNotSitting) {
 			log.Printf("court: %s: open: %v", s.info.Case.ID, err)
+		}
+		if s.h.brought && s.h.unsaved {
+			s.saveCase(ctx, s.info.Case)
 		}
 		s.quiet(ctx)
 		apply = func(id sim.CourtCaseID, r sim.CourtRuling, now time.Time) sim.Command {
