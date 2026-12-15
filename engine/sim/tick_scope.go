@@ -168,6 +168,8 @@ func ClaimTickScope(actorID ActorID, attemptID TickAttemptID) Command {
 				}
 			}
 			a.promptScope = key
+			// The snapshot below shows the court's question to this turn (LLM-1328).
+			noteCourtQuestionShown(w, a)
 		}
 		w.reconcileQuoteCoverage(time.Now())
 		snap := w.buildPublishedSnapshot()

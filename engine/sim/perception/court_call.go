@@ -86,7 +86,9 @@ func buildCourtCall(snap *sim.Snapshot, a *sim.ActorSnapshot) *CourtCallView {
 // for talk and for goods that can change hands in the room stay.
 func applyCourtCall(p *Payload, snap *sim.Snapshot, a *sim.ActorSnapshot) {
 	p.CourtCall = buildCourtCall(snap, a)
-	answering := a != nil && a.CourtCall.Answering()
+	// Somebody whom the Magistrate asks is at the court too, also when an operator
+	// brought him in and nobody was called (LLM-1328).
+	answering := a != nil && (a.CourtCall.Answering() || a.CourtQuestion != nil)
 	// Wakes of this turn that no longer fit: the call, when the section is gone
 	// since the turn started, and for somebody answering the court those that would
 	// send them away. A new list, because the caller keeps the old one.

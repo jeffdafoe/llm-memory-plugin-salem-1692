@@ -2477,6 +2477,21 @@ var perceptionScenarios = []perceptionScenario{
 		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return courtRoomScene("gideon") },
 	},
 	{
+		name: "villager_called_on_in_court",
+		summary: "LLM-1328: the same room twenty minutes later. John Ellis is called on, after the complaint and what Elizabeth " +
+			"and the constable have said. The golden pins the whole hearing in front of him although the conversation keeps only " +
+			"its last lines, the Magistrate's exact words, how to answer and how to pass, and that this ends the prompt: no " +
+			"'weigh what's in front of you', no steer to his Tavern, nothing to buy or eat.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return courtQuestionScene("john", false) },
+	},
+	{
+		name: "villager_asked_as_one_of_the_room",
+		summary: "LLM-1328: the Magistrate asks the room, and it is Elizabeth Ellis's turn; John has passed or spoken before " +
+			"her. She is parched. The golden pins that the question is for anyone who knows something, that most have nothing to " +
+			"add, and that an urgent need may take her out first.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return courtQuestionScene("elizabeth", true) },
+	},
+	{
 		name: "homed_worker_evening_batch_holds_leisure",
 		summary: "LLM-335: the SAME homed day-shift agent and evening as homed_worker_evening_tavern_open (Ezekiel at his " +
 			"forge at 20:30, inside the [shift-end, 22:00) window, flush enough for a drink), but with a Cheese batch in the " +
@@ -9506,7 +9521,8 @@ func TestVendorOperatingCueOnlyDuringOperatingHours(t *testing.T) {
 // two properties over the whole matrix:
 //
 //  1. The buyer-side rule ("How you buy:") renders in EXACTLY the scenarios whose
-//     subject is a businessowner away from its own post with someone within earshot.
+//     subject is a businessowner away from its own post with someone within earshot,
+//     and not before the court, where nobody buys (LLM-1323).
 //     Asserted against the gate's own inputs rather than a hand-kept name list, so a
 //     future fixture that happens to put a keeper off-post can't drift out of
 //     coverage silently.
@@ -9546,7 +9562,7 @@ func TestKeeperBuyRuleOnlyOffPostWithCompany(t *testing.T) {
 			// memberID == actorID; sim.colocatedAudienceIDs skips the speaker), so a
 			// non-empty either way means somebody ELSE is within earshot.
 			hasCompany := len(p.Surroundings.HuddleMembers) > 0 || len(p.Surroundings.CoPresent) > 0
-			want := hasPost && !atOwnPost && hasCompany
+			want := hasPost && !atOwnPost && hasCompany && !p.AtCourt
 			if want {
 				exercised = true
 			}

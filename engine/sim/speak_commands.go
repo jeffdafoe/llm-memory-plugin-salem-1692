@@ -134,6 +134,11 @@ func SpeakTo(speakerID ActorID, text, to string, mentions []SpeakMention, hasNew
 			huddleID := actor.CurrentHuddleID
 			peerSet, peerIDs := buildHuddlePeerSet(w, speakerID, huddleID)
 
+			// LLM-1328: an answer to the Magistrate's question. The gate on the names of
+			// people who are not here is not for it: a witness may well begin with one
+			// ("Ezekiel. I saw him.").
+			answering := answersCourtQuestion(w, actor)
+
 			// ZBBS-HOME-402: no-audience gate. An NPC with no huddle peers is
 			// speaking to the void — the Spoke would reach no one, so reject it
 			// model-facing instead, steering the model to call done() or move to
@@ -157,7 +162,7 @@ func SpeakTo(speakerID ActorID, text, to string, mentions []SpeakMention, hasNew
 			// isn't a huddle peer (e.g. an asleep keeper), so PCs are exempt
 			// (ZBBS-WORK-360); the utterance simply reaches whoever is actually
 			// in the huddle, possibly no one.
-			if actor.Kind != KindPC {
+			if actor.Kind != KindPC && !answering {
 				if absent := findVocativeAbsentees(text, w, speakerID, peerSet); len(absent) > 0 {
 					return nil, fmt.Errorf(
 						"%s is no longer in your conversation — don't address them by name. "+
@@ -184,6 +189,10 @@ func SpeakTo(speakerID ActorID, text, to string, mentions []SpeakMention, hasNew
 			// the turn-state core (WORK-370). No-huddle / no-peer speaks resolve
 			// to empty (whole-huddle).
 			addressedID := resolveAddressee(to, text, w, peerIDs)
+			if answering {
+				// Whoever it names: it is said to the court, and nobody else owes a reply.
+				addressedID = MagistrateActorID
+			}
 
 			// ZBBS-WORK-370 (2/2) turn-state backstop. Suppress an NPC's idle
 			// re-pitch: a speaker with a still-live, unanswered outgoing edge to
@@ -390,6 +399,8 @@ func SpeakTo(speakerID ActorID, text, to string, mentions []SpeakMention, hasNew
 					peer.satisfyAwaitedReplyFrom(speakerID)
 				}
 			}
+			// Last, because an answer moves the court on to the next person (LLM-1328).
+			noteCourtSpeech(w, actor, text, at)
 			return nil, nil
 		},
 	}

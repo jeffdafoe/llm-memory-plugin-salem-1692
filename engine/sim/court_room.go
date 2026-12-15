@@ -80,6 +80,11 @@ type courtRoom struct {
 	// Until is when the court is over at the latest (endCourtAtLimit). Zero: an
 	// operator brought him in by hand, and he stays until he is sent away.
 	Until time.Time
+	// Testimony is what was said so far, Question the question that waits for an
+	// answer, and LastReply what came of the one before (court_question.go).
+	Testimony courtTestimony
+	Question  *courtQuestion
+	LastReply *CourtReply
 	// Listening is the conversation each villager was last marked as part of
 	// (actionTypeEnterHuddle), so that each gets one row for each time they join.
 	Listening map[ActorID]HuddleID
@@ -197,9 +202,9 @@ func SayInCourt(text, to string, now time.Time) Command {
 		var said CourtSaid
 		addressed := ActorID("")
 		if strings.TrimSpace(to) != "" {
-			addressed = courtPersonByName(w, to, peerIDs)
-			if addressed == "" {
-				return nil, ErrCourtAbsent{Name: strings.TrimSpace(to)}
+			var err error
+			if addressed, err = courtPersonNamed(w, to, peerIDs); err != nil {
+				return nil, err
 			}
 			p := courtPerson(w.Actors[addressed])
 			said.To = &p
@@ -223,6 +228,7 @@ func SayInCourt(text, to string, now time.Time) Command {
 				peer.satisfyAwaitedReplyFrom(a.ID)
 			}
 		}
+		noteCourtSpeech(w, a, line, now)
 		refreshTalkAt(w, w.courtRoom.At, now)
 		said.HeardBy = courtPeople(w, now)
 		return said, nil
@@ -255,6 +261,9 @@ func LeaveCourt(now time.Time) Command {
 // courtQuiets holds back while it sits. Then it removes him in the order every
 // actor leaves the world (removeFamiliar).
 func closeCourtRoom(w *World, now time.Time) {
+	if c := w.courtRoom; c != nil && c.Question != nil {
+		endCourtQuestion(w, c, CourtEndOver, now)
+	}
 	w.courtRoom = nil
 	a := w.Actors[MagistrateActorID]
 	if a == nil {
@@ -307,6 +316,7 @@ func tendCourtRoom(w *World, now time.Time) {
 		markListening(w, w.Actors[id], now)
 	}
 	refreshTalkAt(w, c.At, now)
+	tendCourtQuestion(w, now)
 }
 
 // courtArrivals are the people in the room who are not in its conversation yet:
@@ -393,13 +403,14 @@ func courtQuiets(w *World, structureID StructureID) bool {
 // is nobody but the person it is said to; the rest still hear it. In any other
 // conversation PartyListeners decides.
 //
-// The Magistrate's own lines ask nobody. A later slice lets him call on a person,
-// and this is the place for it.
+// The Magistrate's own lines ask nobody: when he calls on a person, the question
+// itself gives them the turn (tendCourtTurn). While it stands, only the one who was
+// asked speaks, so a line then gives nobody else a turn, not even the person it names.
 func SpeechListeners(w *World, s *Spoke) []ActorID {
 	if !courtHuddle(w, s.HuddleID) {
 		return PartyListeners(w, s)
 	}
-	if IsMagistrateActorID(s.SpeakerID) || s.AddressedID == "" || !slices.Contains(s.RecipientIDs, s.AddressedID) {
+	if w.courtRoom.Question != nil || IsMagistrateActorID(s.SpeakerID) || s.AddressedID == "" || !slices.Contains(s.RecipientIDs, s.AddressedID) {
 		return nil
 	}
 	return []ActorID{s.AddressedID}
@@ -424,10 +435,11 @@ func courtLine(text string) (string, error) {
 	return line, nil
 }
 
-// courtPersonByName finds the one person a name means among ids, or "": the whole
-// name first, then a name that only one of them answers to by its first or last
-// words ("Gideon Marsh" for "Constable Gideon Marsh").
-func courtPersonByName(w *World, name string, ids []ActorID) ActorID {
+// courtPersonNamed finds the one person a name means among ids: the whole name first,
+// then a name that only one of them answers to by its first or last words ("Gideon
+// Marsh" for "Constable Gideon Marsh"). ErrCourtAbsent when nobody does, and
+// ErrCourtShared when several do: the court does not guess.
+func courtPersonNamed(w *World, name string, ids []ActorID) (ActorID, error) {
 	want := strings.ToLower(strings.TrimSpace(name))
 	var whole, part []ActorID
 	for _, id := range ids {
@@ -442,13 +454,21 @@ func courtPersonByName(w *World, name string, ids []ActorID) ActorID {
 			part = append(part, id)
 		}
 	}
-	if len(whole) == 1 {
-		return whole[0]
+	found := whole
+	if len(found) == 0 {
+		found = part
 	}
-	if len(whole) == 0 && len(part) == 1 {
-		return part[0]
+	switch len(found) {
+	case 0:
+		return "", ErrCourtAbsent{Name: strings.TrimSpace(name)}
+	case 1:
+		return found[0], nil
 	}
-	return ""
+	shared := ErrCourtShared{Name: strings.TrimSpace(name)}
+	for _, id := range found {
+		shared.Among = append(shared.Among, w.Actors[id].DisplayName)
+	}
+	return "", shared
 }
 
 func courtRoomView(w *World, now time.Time) CourtRoomView {
