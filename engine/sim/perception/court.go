@@ -28,8 +28,16 @@ import (
 // judgment, and an instruction here would turn every grievance he hears into a
 // filing.
 
+// With the setting court_live on (LLM-1321) the judge is one man who comes to the
+// Meeting House, and both sections say so: "## The Magistrate" and "## The
+// Magistrate's word". The rules above hold for them too.
+
 // CourtView is the "## The magistrates" payload: present only for a constable.
 type CourtView struct {
+	// Live: the Magistrate comes to the Meeting House. DocketCloses is then the hour
+	// by which a matter must be brought to be heard the same day.
+	Live         bool
+	DocketCloses string
 	// Sitting is the sitting time as the village says it ("noon").
 	Sitting string
 	// Limit is how many new matters he may bring in a game-day; FiledToday how
@@ -66,6 +74,9 @@ func buildCourt(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSna
 		Limit:      limit,
 		FiledToday: snap.CourtFiledToday[actorID],
 	}
+	if snap.CourtLive {
+		v.Live, v.DocketCloses = true, sim.ClockHourProse(snap.CourtReadsMinute)
+	}
 	for _, e := range snap.CourtDocket {
 		if e.Case == nil || e.Case.FiledByID != actorID {
 			continue
@@ -88,9 +99,17 @@ func renderCourt(b *strings.Builder, v *CourtView) {
 	if v == nil {
 		return
 	}
-	b.WriteString("## The magistrates\n")
-	b.WriteString("Matters you cannot settle yourself — a theft, a debt in dispute, a wrong one villager lays at another's door — go before the magistrates in Salem Town. ")
-	b.WriteString("They sit each day at " + v.Sitting + ", read what passed in the village, and send word of their ruling to everyone the matter concerns; their ruling ends it. ")
+	const matters = "Matters you cannot settle yourself — a theft, a debt in dispute, a wrong one villager lays at another's door — go before "
+	if v.Live {
+		b.WriteString("## The Magistrate\n")
+		b.WriteString(matters + "the Magistrate. ")
+		b.WriteString("On a day with a matter to hear he comes to the Meeting House at " + v.Sitting + ", reads it aloud to everyone there, and gives his ruling; his ruling ends it. ")
+		b.WriteString("What you bring before " + v.DocketCloses + " he hears the same day, anything later the next. ")
+	} else {
+		b.WriteString("## The magistrates\n")
+		b.WriteString(matters + "the magistrates in Salem Town. ")
+		b.WriteString("They sit each day at " + v.Sitting + ", read what passed in the village, and send word of their ruling to everyone the matter concerns; their ruling ends it. ")
+	}
 	if v.OffersFiling() {
 		fmt.Fprintf(b, "You may bring up to %d new matters a day with bring_before_magistrates, naming the villagers concerned and saying what the matter is.\n", v.Limit)
 	} else {
@@ -107,6 +126,10 @@ func renderCourt(b *strings.Builder, v *CourtView) {
 		case sim.CourtHearingTomorrow:
 			b.WriteString(" — it is heard tomorrow at " + v.Sitting + ".\n")
 		default:
+			if v.Live { // true in the room, while he hears it, and after a court without a ruling
+				b.WriteString(" — the Magistrate has not given his ruling yet.\n")
+				continue
+			}
 			b.WriteString(" — the court has sat, and its word has not yet come.\n")
 		}
 	}
@@ -129,6 +152,8 @@ func elideRunes(s string, max int) string {
 // case record, so sleep and restarts cannot lose it. No tool, no imperative.
 type CourtRulingsView struct {
 	Lines []string
+	// Live: the rulings are the Magistrate's, who comes to the village.
+	Live bool
 }
 
 // buildCourtRulings returns the section for a party or filer of a recent
@@ -143,10 +168,11 @@ func buildCourtRulings(snap *sim.Snapshot, actorID sim.ActorID) *CourtRulingsVie
 			continue
 		}
 		if v == nil {
-			v = &CourtRulingsView{}
+			v = &CourtRulingsView{Live: snap.CourtLive}
 		}
+		v.Live = v.Live || r.Case.InPerson
 		// Collapsed to one line: nothing in a ruling may open a section of its own.
-		v.Lines = append(v.Lines, strings.Join(strings.Fields(sim.CourtRulingStandingLine(r.Case, actorID, r.Day)), " "))
+		v.Lines = append(v.Lines, strings.Join(strings.Fields(sim.CourtRulingStandingLine(r.Case, actorID, r.Day, snap.CourtLive)), " "))
 	}
 	return v
 }
@@ -157,7 +183,11 @@ func renderCourtRulings(b *strings.Builder, v *CourtRulingsView) {
 	if v == nil || len(v.Lines) == 0 {
 		return
 	}
-	b.WriteString("## The magistrates' word\n")
+	if v.Live {
+		b.WriteString("## The Magistrate's word\n")
+	} else {
+		b.WriteString("## The magistrates' word\n")
+	}
 	for _, l := range v.Lines {
 		b.WriteString(l + "\n")
 	}

@@ -326,6 +326,12 @@ func buildSettingRegistry() []SettingSpec {
 		// --- the magistrates (LLM-695) -------------------------------------
 		stringSetting("court_sitting_time", SettingEffectImmediate, func(s *WorldSettings) *string { return &s.CourtSittingTime }),
 		intSetting("court_daily_case_limit", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.CourtDailyCaseLimit }),
+		// LLM-1321: read by courtLive and courtSpans at each use. A court that is
+		// under way keeps the times it started with.
+		boolSetting("court_live", SettingEffectImmediate, func(s *WorldSettings) *bool { return &s.CourtLive }),
+		durationSetting("court_reading_lead_minutes", SettingEffectImmediate, func(s *WorldSettings) *time.Duration { return &s.CourtReadingLead }),
+		durationSetting("court_call_lead_minutes", SettingEffectImmediate, func(s *WorldSettings) *time.Duration { return &s.CourtCallLead }),
+		durationSetting("court_limit_minutes", SettingEffectImmediate, func(s *WorldSettings) *time.Duration { return &s.CourtLimit }),
 		intSetting("visitor_coin_band_low", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.VisitorCoinBandLow }),
 		intSetting("visitor_coin_band_high", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.VisitorCoinBandHigh }),
 		intSetting("visitor_sell_weight_permille", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.VisitorSellWeightPermille }),

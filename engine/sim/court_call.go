@@ -57,6 +57,8 @@ var (
 
 // courtCall is the call under way (World.courtCall); nil when there is none.
 type courtCall struct {
+	// CalledAt is when the call went out. It tells this call from any other (CourtEnd).
+	CalledAt time.Time
 	At       StructureID
 	Matter   string
 	SitsAt   time.Time
@@ -114,10 +116,12 @@ type CourtCallPerson struct {
 
 // CourtCallReport says how a call stands.
 type CourtCallReport struct {
-	At     StructureID
-	Matter string
-	SitsAt time.Time
-	Until  time.Time
+	// CalledAt is when the call went out.
+	CalledAt time.Time
+	At       StructureID
+	Matter   string
+	SitsAt   time.Time
+	Until    time.Time
 	// Summoned is everybody who was summoned, also those who have come and gone.
 	// Invited is every other villager who was told, and, until the court sits,
 	// those awake who are still to be told. Both are by name.
@@ -197,6 +201,7 @@ func CallToCourt(req CourtCallRequest, now time.Time) Command {
 				return nil, ErrCourtNoMeetingHouse
 			}
 			c := &courtCall{
+				CalledAt: now,
 				At:       at,
 				Matter:   matter,
 				SitsAt:   req.SitsAt,
@@ -612,7 +617,7 @@ func endCourtCall(w *World, now time.Time) {
 // courtCallReport lists how everybody stands to the call, by name.
 func courtCallReport(w *World, now time.Time) CourtCallReport {
 	c := w.courtCall
-	out := CourtCallReport{At: c.At, Matter: c.Matter, SitsAt: c.SitsAt, Until: c.Until, NotCalled: slices.Clone(c.NotCalled)}
+	out := CourtCallReport{CalledAt: c.CalledAt, At: c.At, Matter: c.Matter, SitsAt: c.SitsAt, Until: c.Until, NotCalled: slices.Clone(c.NotCalled)}
 	for id, a := range w.Actors {
 		if a == nil || a.Kind == KindDecorative {
 			continue

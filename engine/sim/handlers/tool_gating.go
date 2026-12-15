@@ -718,8 +718,13 @@ func gateTools(r *Registry, payload perception.Payload, snap *sim.Snapshot) []ll
 		}
 		// bring_before_magistrates (LLM-695): the constable under today's limit,
 		// the same signal the "## The magistrates" section renders from.
-		if spec.Name == bringBeforeMagistratesToolName && !offerCourtFiling {
-			continue
+		if spec.Name == bringBeforeMagistratesToolName {
+			if !offerCourtFiling {
+				continue
+			}
+			if payload.Court.Live {
+				spec.Description = bringBeforeMagistrateLiveDescription // spec is a copy
+			}
 		}
 		if _, gated := payOfferResponseTools[spec.Name]; gated {
 			if !hasPayOffer {

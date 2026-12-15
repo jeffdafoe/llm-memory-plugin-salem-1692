@@ -85,7 +85,7 @@ func partyHearsRulingScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) 
 		Reason: sim.CourtRuledWarrantReason{
 			CaseID:        ruled.ID,
 			FiledBy:       pwGideon,
-			NarrationText: sim.CourtRulingNarration(ruled, pwJoseph),
+			NarrationText: sim.CourtRulingNarration(ruled, pwJoseph, false),
 		},
 	}
 	return snap, pwJoseph, []sim.WarrantMeta{warrant}
@@ -106,7 +106,7 @@ func TestGoldensOnlyAConstableHearsTheMagistrates(t *testing.T) {
 			}
 			p := Build(snap, actorID, warrants)
 			out := combinedPrompt(Render(p, DefaultRenderConfig()))
-			has := strings.Contains(out, "## The magistrates\n")
+			has := strings.Contains(out, "## The magistrates\n") || strings.Contains(out, "## The Magistrate\n")
 			if has {
 				sawSection = true
 				if !isConstableSnapshot(a) {
@@ -161,7 +161,7 @@ func TestGoldensOnlyThoseAMatterConcernsHearTheMagistratesWord(t *testing.T) {
 		t.Run(sc.name, func(t *testing.T) {
 			snap, actorID, warrants := sc.build()
 			out := combinedPrompt(Render(Build(snap, actorID, warrants), DefaultRenderConfig()))
-			if !strings.Contains(out, "## The magistrates' word") {
+			if !strings.Contains(out, "## The magistrates' word") && !strings.Contains(out, "## The Magistrate's word") {
 				return
 			}
 			saw = true
@@ -175,5 +175,69 @@ func TestGoldensOnlyThoseAMatterConcernsHearTheMagistratesWord(t *testing.T) {
 	}
 	if !saw {
 		t.Fatal("vacuous: no scenario rendered ## The magistrates' word")
+	}
+}
+
+// The same four situations with the live court on (LLM-1321): he is one man, and he
+// comes to the Meeting House.
+func init() {
+	live := func(build func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta)) func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+		return func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+			snap, id, warrants := build()
+			snap.CourtLive, snap.CourtReadsMinute = true, 11*60+30
+			return snap, id, warrants
+		}
+	}
+	perceptionScenarios = append(perceptionScenarios,
+		perceptionScenario{
+			name: "constable_with_a_matter_before_the_live_court",
+			summary: "LLM-1321: Gideon has brought a matter, and the Magistrate comes to hear it at noon. '## The Magistrate' " +
+				"says that he reads it aloud and rules at the Meeting House, and that a matter brought after 11:30 waits for the next day.",
+			build: live(constableWithMatterBeforeCourtScenario),
+		},
+		perceptionScenario{
+			name: "constable_waits_for_the_live_ruling",
+			summary: "LLM-1321: the court has sat, or sits, and the matter has no ruling yet. The line is true in both cases, " +
+				"and the day's limit has taken the tool away.",
+			build: live(constableAtDailyLimitScenario),
+		},
+		perceptionScenario{
+			name:    "absent_party_hears_the_live_ruling",
+			summary: "LLM-1321: Joseph was not at the Meeting House. Word comes from the Magistrate, not from Salem Town.",
+			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+				snap, id, warrants := live(partyHearsRulingScenario)()
+				r := warrants[0].Reason.(sim.CourtRuledWarrantReason)
+				ruled := ledgerCase.Clone()
+				ruled.Status, ruled.Result = sim.CourtCaseStatusRuled, sim.CourtResultNoCase
+				ruled.Words = "No account book was ever kept at the Mill, and none was taken. There is no case."
+				r.NarrationText = sim.CourtRulingNarration(ruled, id, true)
+				warrants[0].Reason = r
+				return snap, id, warrants
+			},
+		},
+		perceptionScenario{
+			name:    "party_with_a_matter_closed_by_the_live_court",
+			summary: "LLM-1321: the standing line for the three days after, under '## The Magistrate's word'.",
+			build:   live(partyWakesToAClosedMatterScenario),
+		},
+	)
+}
+
+// With the live court on, no prompt speaks of the court in Salem Town.
+func TestLiveCourtIsNotInSalemTown(t *testing.T) {
+	seen := 0
+	for _, sc := range perceptionScenarios {
+		snap, id, warrants := sc.build()
+		if !snap.CourtLive {
+			continue
+		}
+		seen++
+		out := combinedPrompt(Render(Build(snap, id, warrants), DefaultRenderConfig()))
+		if strings.Contains(out, "Salem Town") || strings.Contains(out, "the magistrates") || strings.Contains(out, "The magistrates") {
+			t.Errorf("%s: the old court is still in the prompt", sc.name)
+		}
+	}
+	if seen < 4 {
+		t.Fatalf("%d scenarios with the live court, want 4", seen)
 	}
 }

@@ -40,7 +40,7 @@ const (
 	// other (Jeff, 2026-12-15). As one word, "Magistrate, ..." resolves to him.
 	MagistrateName = "Magistrate"
 
-	// meetingHouseID is where the court sits.
+	// meetingHouseID is where the court sits. Read it through courtMeetingHouse.
 	meetingHouseID StructureID = "019d9dd0-27db-728f-843a-5c9276b340d1"
 
 	// magistrateSpriteID is a borrowed look, "Visitor preacher (farmer)" (migration
@@ -77,6 +77,9 @@ func (e ErrCourtAbsent) Error() string {
 type courtRoom struct {
 	At    StructureID
 	Since time.Time
+	// Until is when the court is over at the latest (endCourtAtLimit). Zero: an
+	// operator brought him in by hand, and he stays until he is sent away.
+	Until time.Time
 	// Listening is the conversation each villager was last marked as part of
 	// (actionTypeEnterHuddle), so that each gets one row for each time they join.
 	Listening map[ActorID]HuddleID
@@ -118,8 +121,14 @@ func EnterCourt(now time.Time) Command {
 		if w.courtRoom != nil {
 			return nil, ErrCourtSitting
 		}
-		door, ok := structureEntryTile(w, meetingHouseID)
-		if !ok || w.Structures[meetingHouseID] == nil {
+		// The building the village is called to (court_call.go), so that he cannot
+		// come to one house while the people wait in another.
+		house, ok := courtMeetingHouse(w)
+		if !ok {
+			return nil, ErrCourtNoHouse
+		}
+		door, ok := structureEntryTile(w, house)
+		if !ok {
 			return nil, ErrCourtNoHouse
 		}
 		sprite := w.Sprites[magistrateSpriteID]
@@ -143,7 +152,7 @@ func EnterCourt(now time.Time) Command {
 		}
 		w.Actors[a.ID] = a
 		w.outdoorActors[a.ID] = struct{}{}
-		setActorInsideStructure(w, a, meetingHouseID)
+		setActorInsideStructure(w, a, house)
 		// Told last, with his place in it: a client that still has to load his
 		// picture draws him from this frame alone.
 		w.emit(&NPCCreated{
@@ -158,7 +167,7 @@ func EnterCourt(now time.Time) Command {
 			RoomSquare:        copyRoomSquare(a.RoomSquare),
 			At:                now.UTC(),
 		})
-		w.courtRoom = &courtRoom{At: meetingHouseID, Since: now, Listening: map[ActorID]HuddleID{}}
+		w.courtRoom = &courtRoom{At: house, Since: now, Listening: map[ActorID]HuddleID{}}
 		tendCourtRoom(w, now)
 		return courtRoomView(w, now), nil
 	}}
@@ -173,6 +182,7 @@ func EnterCourt(now time.Time) Command {
 // is answered. Here the words are the court's, and are said as given.
 func SayInCourt(text, to string, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
+		endCourtAtLimit(w, now)
 		a := w.Actors[MagistrateActorID]
 		if w.courtRoom == nil || a == nil {
 			return nil, ErrCourtNotSitting

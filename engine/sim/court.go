@@ -21,8 +21,9 @@ import (
 // eleven days, and the dream pipeline wrote it into identity every night. The
 // magistrates close that gap and nothing else. The constable brings a matter
 // before them (bring_before_magistrates); the court sits once a day at
-// CourtSittingTime, off the map in Salem Town; an Opus magistrate reads the
-// engine's records with read-only tools (engine/sim/court) and rules. What he
+// CourtSittingTime, off the map in Salem Town or, with the setting court_live, in
+// the Meeting House (court_day.go); an Opus magistrate reads the engine's records
+// with read-only tools (engine/sim/court) and rules. What he
 // SAYS is free text, delivered as written. What HAPPENS is a closed set the
 // engine applies here: no case, found for a party, a party pays another, or the
 // court hears no such charge (witchcraft).
@@ -124,6 +125,10 @@ type CourtCase struct {
 	// payer still owed the payee, each named by the magistrate. Persisted with
 	// the case so the parties' standing line can name them after a restart.
 	EndedOrders []CourtEndedOrder
+	// InPerson: the Magistrate gave the ruling in the Meeting House (LLM-1321). The
+	// texts about it then say so even with the live court switched off, as after an
+	// operator's test. Not saved: after a restart the setting alone decides.
+	InPerson bool
 }
 
 // CourtEndedOrder is one order a pay ruling ended, as the ruling text names it.
@@ -384,14 +389,14 @@ func FileCourtCase(filerID ActorID, partyNames []string, complaint string, now t
 			HuddleID:    filer.CurrentHuddleID,
 			Source:      "engine",
 		})
-		heard := NextCourtSittingAfter(w.Settings.CourtSittingTime, worldLocation(w), now)
+		heard := courtHeardAt(w, now)
 		log.Printf("sim/court: %s brought %s before the magistrates (%s): %q — heard %s",
 			filer.DisplayName, id, joinCourtNames(names), complaint, heard.Format(time.RFC3339))
 		hearing := courtHearingFor(heard, now, worldLocation(w))
 		return CourtFileResult{
 			Case:    c.Clone(),
 			HeardAt: heard,
-			Message: courtFiledMessage(hearing, CourtSittingPhrase(w.Settings.CourtSittingTime)),
+			Message: courtFiledMessage(hearing, CourtSittingPhrase(w.Settings.CourtSittingTime), courtLive(w)),
 		}, nil
 	}}
 }
@@ -416,28 +421,13 @@ func joinCourtNames(names []string) string {
 }
 
 // CourtCasesToHear returns, oldest first, the pending cases the court should
-// hear now: those filed before the most recent sitting. force returns every
-// pending case regardless of the sitting (the umbilical's sit-now route).
+// hear now without an audience: those filed before the docket of the most recent
+// sitting closed (courtDocketLead). force returns every pending case regardless of
+// the sitting (the umbilical's sit-now route).
 func CourtCasesToHear(now time.Time, force bool) Command {
 	return Command{Fn: func(w *World) (any, error) {
-		sitting := MostRecentCourtSitting(w.Settings.CourtSittingTime, worldLocation(w), now)
-		var out []*CourtCase
-		for _, c := range w.CourtCases {
-			if c == nil || c.Status != CourtCaseStatusPending {
-				continue
-			}
-			if !force && !c.FiledAt.Before(sitting) {
-				continue
-			}
-			out = append(out, c.Clone())
-		}
-		sort.Slice(out, func(i, j int) bool {
-			if !out[i].FiledAt.Equal(out[j].FiledAt) {
-				return out[i].FiledAt.Before(out[j].FiledAt)
-			}
-			return out[i].ID < out[j].ID
-		})
-		return out, nil
+		closed := MostRecentCourtSitting(w.Settings.CourtSittingTime, worldLocation(w), now).Add(-courtDocketLead(w))
+		return pendingCourtCases(w, func(c *CourtCase) bool { return force || c.FiledAt.Before(closed) }), nil
 	}}
 }
 
@@ -467,6 +457,11 @@ type CourtRuling struct {
 	// EndsOrders are the orders a pay ruling ends (LLM-1266), as the magistrate
 	// named them; each must be one the payer still owes the payee.
 	EndsOrders []OrderID
+
+	// InPerson: the ruling is given in the Meeting House (RuleInCourt). HeardBy is who
+	// was there and hears the words as speech: no wake for them.
+	InPerson bool
+	HeardBy  map[ActorID]bool
 
 	// Recovered marks a ruling read back from the durable record rather than
 	// given in a session: the engine crashed after some of the ruling's rows
@@ -679,6 +674,8 @@ func CourtRecordedAmount(v any) (int, error) {
 // CourtRulingApplied is what ApplyCourtRuling returns.
 type CourtRulingApplied struct {
 	Case *CourtCase
+	// Aloud: the words were said in the room (RuleInCourt).
+	Aloud bool
 }
 
 // casePartyByName resolves a name against the case's parties (exact, then the
@@ -845,6 +842,7 @@ func ApplyCourtRuling(caseID CourtCaseID, r CourtRuling, now time.Time) Command 
 			c.RuledAt = r.DecidedAt
 		}
 		c.Result = r.Result
+		c.InPerson = r.InPerson
 		c.Words = words
 		c.FoundForID = foundFor.ActorID
 		if r.Result == CourtResultPay {
@@ -856,7 +854,7 @@ func ApplyCourtRuling(caseID CourtCaseID, r CourtRuling, now time.Time) Command 
 		}
 
 		for _, id := range courtRecipients(c) {
-			courtDeliverRuling(w, c, id, now, !r.RecordedRulingFor[id])
+			courtDeliverRuling(w, c, id, now, !r.RecordedRulingFor[id], r.HeardBy[id])
 		}
 		if r.Result == CourtResultPay && paid > 0 {
 			courtCarryOutPayOrder(w, c, now, !r.PaymentRecorded)
@@ -1016,18 +1014,23 @@ func courtRecipients(c *CourtCase) []ActorID {
 
 // courtDeliverRuling gives one recipient the beat and the ring entry, and —
 // unless the ruling is being recovered, whose rows the record already holds —
-// the durable `ruled` row.
-func courtDeliverRuling(w *World, c *CourtCase, id ActorID, now time.Time, durable bool) {
+// the durable `ruled` row. Who heard it in the room gets no beat: the speech is in the
+// conversation, and a turn for each of them at once would have them all answer it.
+func courtDeliverRuling(w *World, c *CourtCase, id ActorID, now time.Time, durable, heard bool) {
 	a := w.Actors[id]
 	if a == nil {
 		return
 	}
-	narration := CourtRulingNarration(c, id)
-	tryStampWarrant(w, a, WarrantMeta{
-		TriggerActorID: c.FiledByID,
-		Reason:         CourtRuledWarrantReason{CaseID: c.ID, FiledBy: c.FiledByID, NarrationText: narration},
-		OccurredAt:     now,
-	}, now)
+	narration := CourtRulingNarration(c, id, courtLive(w))
+	if heard {
+		narration = courtRulingText(c, id, "At the Meeting House you heard the Magistrate rule on the matter ", true)
+	} else {
+		tryStampWarrant(w, a, WarrantMeta{
+			TriggerActorID: c.FiledByID,
+			Reason:         CourtRuledWarrantReason{CaseID: c.ID, FiledBy: c.FiledByID, NarrationText: narration},
+			OccurredAt:     now,
+		}, now)
+	}
 	if _, err := AppendActionLogEntry(ActionLogEntry{
 		ActorID:          a.ID,
 		OccurredAt:       now,
@@ -1092,8 +1095,14 @@ func (CourtRuledWarrantReason) DedupDiscriminator() uint64 { return 0 }
 // words as given, what the engine did about a pay order, and that the matter is
 // closed. The last sentence is the point — it is what the dream records in place
 // of an open matter. No pronouns: the village does not model gender.
-func CourtRulingNarration(c *CourtCase, recipient ActorID) string {
-	return courtRulingText(c, recipient, "Word has come from the magistrates in Salem Town on the matter ")
+//
+// live: the Magistrate comes to the village (courtLive). The text then names him and
+// no place, because it is also used for a ruling he gave without an audience.
+func CourtRulingNarration(c *CourtCase, recipient ActorID, live bool) string {
+	if live || c.InPerson {
+		return courtRulingText(c, recipient, "Word has come from the Magistrate on the matter ", true)
+	}
+	return courtRulingText(c, recipient, "Word has come from the magistrates in Salem Town on the matter ", false)
 }
 
 // CourtRulingStandingLine is the same ruling as a standing fact, for the days
@@ -1101,21 +1110,29 @@ func CourtRulingNarration(c *CourtCase, recipient ActorID) string {
 // …"). The beat reaches only the next turn and a sleeping villager's beats are
 // dropped once stale, so the closed matter also stands in the prompt of every
 // party and the filer for CourtRulingNoticeDays (LLM-695).
-func CourtRulingStandingLine(c *CourtCase, recipient ActorID, day string) string {
-	return courtRulingText(c, recipient, "On "+day+" the magistrates in Salem Town ruled on the matter ")
+func CourtRulingStandingLine(c *CourtCase, recipient ActorID, day string, live bool) string {
+	if live || c.InPerson {
+		return courtRulingText(c, recipient, "On "+day+" the Magistrate ruled on the matter ", true)
+	}
+	return courtRulingText(c, recipient, "On "+day+" the magistrates in Salem Town ruled on the matter ", false)
 }
 
-func courtRulingText(c *CourtCase, recipient ActorID, lead string) string {
+// courtRulingText: one, the court is one man, the Magistrate; if not, the magistrates.
+func courtRulingText(c *CourtCase, recipient ActorID, lead string, one bool) string {
+	them, order := "them", "By their order"
+	if one {
+		them, order = "him", "By his order"
+	}
 	var b strings.Builder
 	b.WriteString(lead)
 	if recipient != "" && recipient == c.FiledByID {
-		b.WriteString("you brought before them")
+		b.WriteString("you brought before " + them)
 	} else {
-		b.WriteString(c.FiledByName + " brought before them")
+		b.WriteString(c.FiledByName + " brought before " + them)
 	}
 	b.WriteString(" (\"" + elideCourtText(c.Complaint, 200) + "\"): \"" + c.Words + "\"")
 	if c.Result == CourtResultPay {
-		b.WriteString(" " + courtPayClause(c, recipient))
+		b.WriteString(" " + courtPayClause(c, recipient, order))
 		if len(c.EndedOrders) > 0 {
 			b.WriteString(" " + courtOrdersEndedClause(c, recipient))
 		}
@@ -1124,7 +1141,7 @@ func courtRulingText(c *CourtCase, recipient ActorID, lead string) string {
 	return b.String()
 }
 
-func courtPayClause(c *CourtCase, recipient ActorID) string {
+func courtPayClause(c *CourtCase, recipient ActorID, order string) string {
 	payer := c.PartyName(c.PayerID)
 	payee := c.PartyName(c.PayeeID)
 	payerSubj, payeeObj := payer, payee
@@ -1137,21 +1154,21 @@ func courtPayClause(c *CourtCase, recipient ActorID) string {
 	ordered := coinCount(c.AmountOrdered)
 	switch {
 	case c.AmountPaid >= c.AmountOrdered:
-		return fmt.Sprintf("By their order %s handed %s %s.", payerSubj, payeeObj, ordered)
+		return fmt.Sprintf("%s %s handed %s %s.", order, payerSubj, payeeObj, ordered)
 	case c.AmountPaid <= 0:
 		have := payer + " had"
 		if recipient == c.PayerID {
 			have = "you had"
 		}
-		return fmt.Sprintf("By their order %s was to hand %s %s, but %s no coin to hand over, and the court asks no more.",
-			payerSubj, payeeObj, ordered, have)
+		return fmt.Sprintf("%s %s was to hand %s %s, but %s no coin to hand over, and the court asks no more.",
+			order, payerSubj, payeeObj, ordered, have)
 	default:
 		have := payer + " had"
 		if recipient == c.PayerID {
 			have = "you had"
 		}
-		return fmt.Sprintf("By their order %s was to hand %s %s; %s only %s, and those were handed over. The court asks no more.",
-			payerSubj, payeeObj, ordered, have, coinCount(c.AmountPaid))
+		return fmt.Sprintf("%s %s was to hand %s %s; %s only %s, and those were handed over. The court asks no more.",
+			order, payerSubj, payeeObj, ordered, have, coinCount(c.AmountPaid))
 	}
 }
 
@@ -1264,7 +1281,7 @@ func courtDocketForSnapshot(w *World, now time.Time) ([]CourtDocketEntry, map[Ac
 			today[c.FiledByID]++
 		}
 		if c.Status == CourtCaseStatusPending {
-			heard := NextCourtSittingAfter(w.Settings.CourtSittingTime, loc, c.FiledAt)
+			heard := courtHeardAt(w, c.FiledAt)
 			docket = append(docket, CourtDocketEntry{
 				Case:    c.Clone(),
 				HeardAt: heard,
@@ -1337,10 +1354,13 @@ func CourtSittingPhrase(spec string) string {
 
 // courtFiledMessage is the filer's tool result: where the matter went and when
 // it is heard.
-func courtFiledMessage(hearing CourtHearing, sitting string) string {
+func courtFiledMessage(hearing CourtHearing, sitting string, live bool) string {
 	when := "tomorrow at " + sitting
 	if hearing == CourtHearingToday {
 		when = "today at " + sitting
+	}
+	if live {
+		return "The matter is put before the Magistrate. He hears it " + when + " at the Meeting House, and gives his ruling there."
 	}
 	return "The matter is sent to the magistrates in Salem Town; it is heard " + when + ", and their word will come to everyone it concerns."
 }

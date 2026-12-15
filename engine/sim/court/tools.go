@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -106,6 +107,14 @@ var toolSpecs = []llm.ToolSpec{
 
 // run executes one tool call and returns its result text.
 func (s *session) run(ctx context.Context, call llm.RawToolCall) string {
+	// Only what this part of the session offers: a ruling given in the private reading
+	// would end the case before the village has come to hear it.
+	if !slices.ContainsFunc(s.tools, func(t llm.ToolSpec) bool { return t.Name == call.Name }) {
+		if s.reading && call.Name == "rule" {
+			return "[refused] The ruling is for the room, when the court sits. Name the people you want there with summon."
+		}
+		return fmt.Sprintf("[error] There is no tool named %q.", call.Name)
+	}
 	switch call.Name {
 	case "read_record":
 		var a struct{ Person, With, From, To string }
@@ -137,6 +146,12 @@ func (s *session) run(ctx context.Context, call llm.RawToolCall) string {
 			return err.Error()
 		}
 		return s.amendBenchBook(ctx, a.Text)
+	case "summon":
+		var a struct{ Names []string }
+		if err := decodeArgs(call.Arguments, &a); err != nil {
+			return err.Error()
+		}
+		return s.summon(ctx, a.Names)
 	case "rule":
 		var a struct {
 			Result     string   `json:"result"`
@@ -225,7 +240,7 @@ func (s *session) readRecord(ctx context.Context, person, with, from, to string)
 	if msg != "" {
 		return msg
 	}
-	start, end, err := recordWindow(from, to, time.Now(), loc)
+	start, end, err := recordWindow(from, to, s.r.time(), loc)
 	if err != nil {
 		return "[refused] " + err.Error()
 	}
@@ -383,8 +398,13 @@ func (s *session) amendBenchBook(ctx context.Context, text string) string {
 }
 
 func (s *session) rule(ctx context.Context, r sim.CourtRuling) string {
-	r.DecidedAt = time.Now().UTC()
-	res, err := s.r.w.SendContext(ctx, sim.ApplyCourtRuling(s.info.Case.ID, r, r.DecidedAt))
+	apply := sim.ApplyCourtRuling
+	if s.live {
+		apply = sim.RuleInCourt
+		s.r.rest(ctx, s.speakUntil) // the room is still hearing the complaint
+	}
+	r.DecidedAt = s.r.time()
+	res, err := s.r.w.SendContext(ctx, apply(s.info.Case.ID, r, r.DecidedAt))
 	if err != nil {
 		var mfe sim.ModelFacingError
 		if errors.As(err, &mfe) {
@@ -396,9 +416,14 @@ func (s *session) rule(ctx context.Context, r sim.CourtRuling) string {
 	}
 	s.ruled = true
 	applied, _ := res.(sim.CourtRulingApplied)
-	if applied.Case != nil && applied.Case.Result == sim.CourtResultPay && applied.Case.AmountPaid < applied.Case.AmountOrdered {
-		return fmt.Sprintf("[ok] The ruling is given and sent to everyone the matter concerns. %s held only %s, which was handed over; the rest is forgiven.",
-			applied.Case.PartyName(applied.Case.PayerID), coins(applied.Case.AmountPaid))
+	sent := "[ok] The ruling is given and sent to everyone the matter concerns."
+	if applied.Aloud {
+		sent = "[ok] The ruling is given. You said it aloud in the Meeting House, and word of it goes to anyone it concerns who was not there."
+		s.heard(applied.Case.Words)
 	}
-	return "[ok] The ruling is given and sent to everyone the matter concerns."
+	if applied.Case != nil && applied.Case.Result == sim.CourtResultPay && applied.Case.AmountPaid < applied.Case.AmountOrdered {
+		return fmt.Sprintf("%s %s held only %s, which was handed over; the rest is forgiven.",
+			sent, applied.Case.PartyName(applied.Case.PayerID), coins(applied.Case.AmountPaid))
+	}
+	return sent
 }

@@ -289,6 +289,16 @@ type WorldSettings struct {
 	CourtSittingTime    string
 	CourtDailyCaseLimit int
 
+	// The live court (LLM-1321, court_day.go). CourtLive: the Magistrate comes to
+	// the Meeting House on a day with a case. Off, he rules from Salem Town without
+	// an audience. The two leads count back from the sitting, the limit forward
+	// (0 reads as the default, each is at most 90 minutes; courtSpans puts times that
+	// make no sense right).
+	CourtLive        bool
+	CourtReadingLead time.Duration
+	CourtCallLead    time.Duration
+	CourtLimit       time.Duration
+
 	// Damage events and public works (LLM-654, damage.go). The two chances are
 	// per thousand at the reference use (WellDamageUseReference draws since the
 	// last repair); 0 disables that roll. WellDamageMinGapHours is the quiet time
@@ -2849,6 +2859,12 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 	snap.CourtSittingTime = w.Settings.CourtSittingTime
 	if snap.CourtSittingTime == "" {
 		snap.CourtSittingTime = DefaultCourtSittingTime
+	}
+	snap.CourtLive = courtLive(w)
+	if snap.CourtLive {
+		h, m := courtSittingHM(w.Settings.CourtSittingTime)
+		lead := int(courtDocketLead(w) / time.Minute)
+		snap.CourtReadsMinute = (h*60 + m - lead + 24*60) % (24 * 60)
 	}
 	// Environment is copied by value above, but a slice copies only its header:
 	// pruneResolvedShortages compacts the record in place and the peddler spawn

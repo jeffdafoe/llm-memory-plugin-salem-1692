@@ -9,6 +9,10 @@
 //
 // He is not ticked. Nothing runs where nothing is pending.
 //
+// With the setting court_live on, he comes to the Meeting House instead, and one
+// session lasts from his reading in private to his ruling in the room: live.go. What
+// this file does is then the fallback, and how the operator's plain sit-now hears a case.
+//
 // Everything he can do is read, except two writes: the ruling itself (a closed
 // set the engine validates and applies) and his own bench book — one note in his
 // namespace, loaded into every session, that he rewrites to carry what he has
@@ -18,6 +22,7 @@ package court
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"sync"
 	"time"
@@ -83,9 +88,19 @@ type Runner struct {
 	records RecordStore
 	notes   NoteStore
 
-	mu          sync.Mutex
+	mu sync.Mutex
+	// sitting: cases are being heard, or a live court is under way, from its reading
+	// to its end. One at a time.
 	sitting     bool
 	lastAttempt map[sim.CourtCaseID]time.Time
+	// heldCourt is the sitting time of the last live court that was started, so that
+	// one whose reading failed is not started again every minute until noon.
+	heldCourt time.Time
+
+	// now and sleep are the runner's clock; nil is the real one. Tests let
+	// half an hour pass at once.
+	now   func() time.Time
+	sleep func(ctx context.Context, d time.Duration) error
 }
 
 // Register starts the runner's ticker goroutine and returns the runner (the
@@ -111,9 +126,7 @@ func Register(ctx context.Context, w *sim.World, client llm.Client, records Reco
 func (r *Runner) loop() {
 	ticker := time.NewTicker(tickInterval)
 	defer ticker.Stop()
-	if _, err := r.sit(false); err != nil && !errors.Is(err, ErrSitting) {
-		log.Printf("court: %v", err)
-	}
+	r.tick()
 	for {
 		select {
 		case <-r.ctx.Done():
@@ -121,17 +134,27 @@ func (r *Runner) loop() {
 		case <-ticker.C:
 			r.w.BeatTicker(tickerName)
 			r.syncNotices()
-			if _, err := r.sit(false); err != nil && !errors.Is(err, ErrSitting) {
-				log.Printf("court: %v", err)
-			}
+			r.tick()
 		}
+	}
+}
+
+// tick starts what is due: a live court, or a hearing without an audience.
+func (r *Runner) tick() {
+	if started, err := r.openCourtDay(); err != nil {
+		log.Printf("court: %v", err)
+	} else if started {
+		return
+	}
+	if _, err := r.sit(false); err != nil && !errors.Is(err, ErrSitting) {
+		log.Printf("court: %v", err)
 	}
 }
 
 // syncNotices takes a ruling off the boards and the ticker once its notice days
 // run out (LLM-706) — nothing else changes the court's notices with the clock.
 func (r *Runner) syncNotices() {
-	if _, err := r.w.SendContext(r.ctx, sim.SyncTownNotices(time.Now().UTC())); err != nil && r.ctx.Err() == nil {
+	if _, err := r.w.SendContext(r.ctx, sim.SyncTownNotices(r.time())); err != nil && r.ctx.Err() == nil {
 		log.Printf("court: sync notices: %v", err)
 	}
 }
@@ -150,7 +173,7 @@ func (r *Runner) sit(force bool) ([]sim.CourtCaseID, error) {
 	if r.ctx.Err() != nil {
 		return nil, nil
 	}
-	now := time.Now().UTC()
+	now := r.time()
 	res, err := r.w.SendContext(r.ctx, sim.CourtCasesToHear(now, force))
 	if err != nil {
 		if r.ctx.Err() != nil {
@@ -212,6 +235,23 @@ func (r *Runner) hear(c *sim.CourtCase) {
 	ctx, cancel := context.WithTimeout(r.ctx, sessionTimeout)
 	defer cancel()
 
+	if r.recordedRulingFinished(ctx, c.ID) {
+		return
+	}
+	s := r.newSession(ctx, c.ID, nil)
+	if s == nil {
+		return
+	}
+	s.tell(openingText)
+	defer s.persistTrailing()
+	if err := s.converse(ctx, maxRounds); err != nil {
+		log.Printf("court: %s: %v — the case stays pending", c.ID, err)
+	}
+}
+
+// recordedRulingFinished looks in the durable record for a ruling on the case, and
+// finishes it if there is one. True means that the case is not to be heard.
+func (r *Runner) recordedRulingFinished(ctx context.Context, id sim.CourtCaseID) bool {
 	// A pending case can already have been ruled: the ruling's rows are written
 	// through as it is given (every `ruled` row, then the `paid` row), the case
 	// and the purses only at the next checkpoint, and a crash between the two
@@ -220,80 +260,93 @@ func (r *Runner) hear(c *sim.CourtCase) {
 	// leave the record with two rulings for one matter. A failed lookup, an
 	// unreadable record, or a payment with no ruling behind it leaves the case
 	// pending rather than risk a second ruling.
-	rec, found, err := r.records.LoadCourtRecord(ctx, c.ID)
+	rec, found, err := r.records.LoadCourtRecord(ctx, id)
 	if err != nil {
-		log.Printf("court: %s: recovery lookup: %v (the case waits for the next attempt)", c.ID, err)
-		return
+		log.Printf("court: %s: recovery lookup: %v (the case waits for the next attempt)", id, err)
+		return true
 	}
-	if found {
-		if rec.Ruling == nil {
-			log.Printf("court: %s: the record holds a payment for this case but no ruling — left pending for the operator", c.ID)
-			return
-		}
-		ruling, err := sim.CourtRulingFromRecord(rec)
-		if err != nil {
-			log.Printf("court: %s: the recorded ruling cannot be finished: %v — left pending for the operator", c.ID, err)
-			return
-		}
-		if _, err := r.w.SendContext(ctx, sim.ApplyCourtRuling(c.ID, ruling, time.Now().UTC())); err != nil {
-			log.Printf("court: %s: recovering the recorded ruling: %v", c.ID, err)
-		}
-		return
+	if !found {
+		return false
 	}
+	if rec.Ruling == nil {
+		log.Printf("court: %s: the record holds a payment for this case but no ruling — left pending for the operator", id)
+		return true
+	}
+	ruling, err := sim.CourtRulingFromRecord(rec)
+	if err != nil {
+		log.Printf("court: %s: the recorded ruling cannot be finished: %v — left pending for the operator", id, err)
+		return true
+	}
+	if _, err := r.w.SendContext(ctx, sim.ApplyCourtRuling(id, ruling, r.time())); err != nil {
+		log.Printf("court: %s: recovering the recorded ruling: %v", id, err)
+	}
+	return true
+}
 
-	res, err := r.w.SendContext(ctx, sim.CourtSessionContext(c.ID))
+// newSession opens a session on its own scene, or nil when the case cannot be heard:
+// it is not pending any more, or the world does not answer. day is the live court it
+// is for; nil for a hearing without an audience.
+func (r *Runner) newSession(ctx context.Context, id sim.CourtCaseID, day *sim.CourtDay) *session {
+	res, err := r.w.SendContext(ctx, sim.CourtSessionContext(id))
 	if err != nil {
-		log.Printf("court: %s: session context: %v", c.ID, err)
-		return
+		log.Printf("court: %s: session context: %v", id, err)
+		return nil
 	}
 	info, ok := res.(sim.CourtSessionInfo)
 	if !ok {
-		log.Printf("court: %s: session context returned %T", c.ID, res)
-		return
+		log.Printf("court: %s: session context returned %T", id, res)
+		return nil
 	}
 	if info.Case.Status != sim.CourtCaseStatusPending {
-		return
+		return nil
 	}
 	bench, _, err := r.notes.ReadNote(ctx, Namespace, BenchBookSlug)
 	if err != nil {
-		log.Printf("court: %s: read bench book: %v (hearing without it)", c.ID, err)
+		log.Printf("court: %s: read bench book: %v (hearing without it)", id, err)
 		bench = ""
 	}
-
-	s := &session{
+	return &session{
 		r:       r,
 		info:    info,
+		live:    day != nil,
 		sceneID: llm.NewSceneID(),
+		// The matter, the roster and the bench book ride as stable context, which
+		// memory-api puts in the (cached) system prompt on every call — never in
+		// history, where a long session's 50-row replay window could drop it.
+		matter: renderOpening(info, bench, r.time(), day),
+		tools:  toolSpecs,
+		nudge:  nudgeText,
 	}
-	// The matter, the roster and the bench book ride as stable context, which
-	// memory-api puts in the (cached) system prompt on every call — never in
-	// history, where a long session's 50-row replay window could drop it.
-	matter := renderOpening(info, bench, time.Now())
-	s.transcript = []llm.Message{{Role: llm.RoleUser, Content: openingText}}
-	defer s.persistTrailing()
+}
 
+// errNoAnswer: the model did its part, but the session ran out of rounds or got only
+// prose. Any other error from converse is a failed call.
+var errNoAnswer = errors.New("no answer from the magistrate")
+
+// converse gives him up to rounds model calls with the session's tools, until he has
+// done what this part of the session is for (settled).
+func (s *session) converse(ctx context.Context, rounds int) error {
 	nudges := 0
-	for round := 0; round < maxRounds; round++ {
-		resp, err := r.client.Complete(ctx, llm.Request{
+	for range rounds {
+		resp, err := s.r.client.Complete(ctx, llm.Request{
 			Model:         sim.CourtMagistrateModel,
 			SceneID:       s.sceneID,
 			Messages:      s.transcript,
-			Tools:         toolSpecs,
-			StableContext: matter,
+			Tools:         s.tools,
+			StableContext: s.matter,
 			SimActorName:  "the magistrates",
 		})
 		if err != nil {
-			log.Printf("court: %s: round %d: %v", c.ID, round, err)
-			return
+			return fmt.Errorf("round %d: %w", s.rounds, err)
 		}
+		s.rounds++
 		if len(resp.ToolCalls) == 0 {
 			s.transcript = append(s.transcript, llm.Message{Role: llm.RoleAssistant, Content: resp.Content})
 			nudges++
 			if nudges > maxNudges {
-				log.Printf("court: %s: no ruling — the magistrate answered in prose %d times", c.ID, nudges)
-				return
+				return fmt.Errorf("%w: prose %d times", errNoAnswer, nudges)
 			}
-			s.transcript = append(s.transcript, llm.Message{Role: llm.RoleUser, Content: nudgeText})
+			s.tell(s.nudge)
 			continue
 		}
 		s.transcript = append(s.transcript, llm.Message{Role: llm.RoleAssistant, Content: resp.Content, ToolCalls: resp.ToolCalls})
@@ -304,11 +357,29 @@ func (r *Runner) hear(c *sim.CourtCase) {
 			}
 			s.transcript = append(s.transcript, llm.Message{Role: llm.RoleTool, ToolCallID: call.ID, Content: content})
 		}
-		if s.ruled || s.aborted {
-			return
+		if s.settled() {
+			return nil
 		}
 	}
-	log.Printf("court: %s: no ruling after %d rounds — the case stays pending", c.ID, maxRounds)
+	return fmt.Errorf("%w after %d rounds", errNoAnswer, rounds)
+}
+
+// settled reports whether this part of the session is over: the ruling is given or
+// could not be recorded, or, in a reading, he has named the people he wants.
+func (s *session) settled() bool {
+	return s.ruled || s.aborted || (s.reading && s.named)
+}
+
+// tell gives him text from the court's clerk. With tool calls still unanswered the text
+// goes into the last answer: a call sends either answers or a message, never both
+// (memapi extractTurn), and the model provider refuses a history in which a tool call
+// has no answer.
+func (s *session) tell(text string) {
+	if n := len(s.transcript); n > 0 && s.transcript[n-1].Role == llm.RoleTool {
+		s.transcript[n-1].Content += "\n\n" + text
+		return
+	}
+	s.transcript = append(s.transcript, llm.Message{Role: llm.RoleUser, Content: text})
 }
 
 const openingText = "The court is in session. Hear the matter set out before you and give your ruling."
@@ -317,12 +388,28 @@ const nudgeText = "The court is waiting on your ruling. Read what you still need
 
 // session is one case's hearing.
 type session struct {
-	r          *Runner
-	info       sim.CourtSessionInfo
-	sceneID    string
+	r       *Runner
+	info    sim.CourtSessionInfo
+	sceneID string
+	// matter is the stable context, the same on every call.
+	matter string
+	// tools and nudge belong to the part of the session that is under way.
+	tools      []llm.ToolSpec
+	nudge      string
 	transcript []llm.Message
-	ruled      bool
-	aborted    bool
+	// rounds is how many calls he has answered.
+	rounds  int
+	ruled   bool
+	aborted bool
+
+	// live: the session is for a court in the Meeting House (live.go). reading: it is
+	// in its first part, in private. named: he has said whom he wants there.
+	live    bool
+	reading bool
+	named   bool
+	wanted  []sim.CourtVillager
+	// speakUntil is when the room has heard what he said last.
+	speakUntil time.Time
 }
 
 // persistTrailing writes the session's last tool results to the VA's history so

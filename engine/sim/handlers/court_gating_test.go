@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/perception"
@@ -29,6 +30,21 @@ func TestGateTools_BringBeforeMagistratesOnlyForAConstableUnderTheLimit(t *testi
 		got := specNameSet(gateTools(r, perception.Payload{ActorID: "gideon", Court: c.view}, nil))
 		if got["bring_before_magistrates"] != c.want {
 			t.Errorf("%s: count %d, want %d", c.name, got["bring_before_magistrates"], c.want)
+		}
+	}
+}
+
+// The tool says where the matter goes, and that depends on a setting (LLM-1321). The
+// registry's own text stays as it is for the next turn.
+func TestGateTools_BringBeforeMagistratesSaysWhereTheCourtSits(t *testing.T) {
+	r := NewRegistry()
+	if err := RegisterBringBeforeMagistrates(r); err != nil {
+		t.Fatal(err)
+	}
+	for _, live := range []bool{true, false} {
+		specs := gateTools(r, perception.Payload{ActorID: "gideon", Court: &perception.CourtView{Limit: 2, Live: live}}, nil)
+		if len(specs) != 1 || strings.Contains(specs[0].Description, "Meeting House") != live || strings.Contains(specs[0].Description, "Salem Town") == live {
+			t.Errorf("live %v: %+v", live, specs)
 		}
 	}
 }

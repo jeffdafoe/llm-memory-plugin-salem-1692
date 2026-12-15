@@ -52,13 +52,12 @@ func CourtNoticeLines(w *World, now time.Time) []string {
 		return ruled[i].ID < ruled[j].ID
 	})
 	var out []string
-	loc := worldLocation(w)
+	live := courtLive(w)
 	for _, c := range pending {
-		heard := NextCourtSittingAfter(w.Settings.CourtSittingTime, loc, c.FiledAt)
-		out = append(out, courtHearingNoticeLines(c, w.Settings.CourtSittingTime, heard)...)
+		out = append(out, courtHearingNoticeLines(c, w.Settings.CourtSittingTime, courtHeardAt(w, c.FiledAt), live)...)
 	}
 	for _, c := range ruled {
-		out = append(out, courtRulingNoticeLines(c)...)
+		out = append(out, courtRulingNoticeLines(c, live)...)
 	}
 	return out
 }
@@ -71,33 +70,44 @@ func courtRulingStands(c *CourtCase, now time.Time) bool {
 
 // courtHearingNoticeLines names the sitting's date as well as its hour: a board
 // line stands for days, so "at noon" alone does not say which noon. heard must
-// be in the village's location (NextCourtSittingAfter returns it so).
-func courtHearingNoticeLines(c *CourtCase, sittingSpec string, heard time.Time) []string {
+// be in the village's location (NextCourtSittingAfter returns it so). live: the
+// Magistrate comes to the Meeting House (courtLive).
+func courtHearingNoticeLines(c *CourtCase, sittingSpec string, heard time.Time, live bool) []string {
+	if live {
+		return []string{
+			"The Magistrate comes to the Meeting House at " + CourtSittingPhrase(sittingSpec) + " on " + heard.Format("2 January") + " to hear a matter concerning " + joinCourtNames(courtPartyNames(c.Parties)) + ". All are welcome.",
+			"His ruling will be posted here once given.",
+		}
+	}
 	return []string{
 		"A matter concerning " + joinCourtNames(courtPartyNames(c.Parties)) + " goes before the magistrates in Salem Town at " + CourtSittingPhrase(sittingSpec) + " on " + heard.Format("2 January") + ".",
 		"Their word will be posted here once given.",
 	}
 }
 
-func courtRulingNoticeLines(c *CourtCase) []string {
+func courtRulingNoticeLines(c *CourtCase, live bool) []string {
+	who, they := "The magistrates in Salem Town have", "They"
+	if live || c.InPerson {
+		who, they = "The Magistrate has", "He"
+	}
 	return []string{
-		"The magistrates in Salem Town have ruled on the matter concerning " + joinCourtNames(courtPartyNames(c.Parties)) + ".",
-		courtRulingOutcome(c) + " The matter is closed.",
+		who + " ruled on the matter concerning " + joinCourtNames(courtPartyNames(c.Parties)) + ".",
+		courtRulingOutcome(c, they) + " The matter is closed.",
 	}
 }
 
-func courtRulingOutcome(c *CourtCase) string {
+func courtRulingOutcome(c *CourtCase, they string) string {
 	switch c.Result {
 	case CourtResultFoundFor:
-		return "They found for " + c.PartyName(c.FoundForID) + "."
+		return they + " found for " + c.PartyName(c.FoundForID) + "."
 	case CourtResultPay:
-		return "They ordered " + c.PartyName(c.PayerID) + " to hand " + c.PartyName(c.PayeeID) + " " + coinCount(c.AmountOrdered) + "."
+		return they + " ordered " + c.PartyName(c.PayerID) + " to hand " + c.PartyName(c.PayeeID) + " " + coinCount(c.AmountOrdered) + "."
 	case CourtResultNoSuchCharge:
 		// Never name the charge: "witchcraft" posted beside a villager's name
 		// would spread the accusation the court refused to hear.
-		return "They would not hear it."
+		return they + " would not hear it."
 	default:
-		return "They found no case."
+		return they + " found no case."
 	}
 }
 
@@ -113,10 +123,10 @@ type CourtTickerLine struct {
 func CourtTickerLines(s *Snapshot) []CourtTickerLine {
 	var out []CourtTickerLine
 	for _, e := range s.CourtDocket {
-		out = append(out, CourtTickerLine{CaseID: e.Case.ID, Text: courtHearingNoticeLines(e.Case, s.CourtSittingTime, e.HeardAt)[0]})
+		out = append(out, CourtTickerLine{CaseID: e.Case.ID, Text: courtHearingNoticeLines(e.Case, s.CourtSittingTime, e.HeardAt, s.CourtLive)[0]})
 	}
 	for _, r := range s.CourtRecentRulings {
-		lines := courtRulingNoticeLines(r.Case)
+		lines := courtRulingNoticeLines(r.Case, s.CourtLive)
 		out = append(out, CourtTickerLine{CaseID: r.Case.ID, Text: lines[0] + " " + lines[1]})
 	}
 	return out

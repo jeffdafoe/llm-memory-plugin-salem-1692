@@ -134,6 +134,7 @@ func EvaluateFamiliarTick(now time.Time) Command {
 func evaluateFamiliars(w *World, now time.Time) {
 	tendTavernParty(w, now)
 	tendCourtCall(w, now)
+	endCourtAtLimit(w, now)
 	tendCourtRoom(w, now)
 	reconcileMusic(w, now)
 	reconcileDance(w, now)

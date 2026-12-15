@@ -1084,3 +1084,14 @@ func TestEnvironmentRepo_Load_SnowCover(t *testing.T) {
 		}
 	}
 }
+
+// LLM-1321: a village that has never heard of the live court goes on without it.
+func TestBuildSettings_LiveCourtIsOffUntilSwitchedOn(t *testing.T) {
+	s := buildSettings(map[string]string{})
+	if s.CourtLive || s.CourtReadingLead != 30*time.Minute || s.CourtCallLead != 20*time.Minute || s.CourtLimit != 45*time.Minute {
+		t.Errorf("by default: live %v, %v, %v, %v", s.CourtLive, s.CourtReadingLead, s.CourtCallLead, s.CourtLimit)
+	}
+	if s = buildSettings(map[string]string{"court_live": "true", "court_call_lead_minutes": "15"}); !s.CourtLive || s.CourtCallLead != 15*time.Minute {
+		t.Errorf("as set: live %v, call %v", s.CourtLive, s.CourtCallLead)
+	}
+}
