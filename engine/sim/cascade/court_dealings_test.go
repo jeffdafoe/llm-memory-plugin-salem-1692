@@ -50,6 +50,10 @@ func TestCourtDealingsReadWhatTheHandlersWrite(t *testing.T) {
 		handleHiredActionLog(world, &sim.LaborOfferAccepted{LaborID: 1, WorkerID: "hannah", EmployerID: "bob", Reward: 6, At: next()})
 		handleLaborResolvedActionLog(world, &sim.LaborResolved{LaborID: 1, WorkerID: "hannah", EmployerID: "bob", Reward: 6,
 			TerminalState: sim.LaborTerminalStateCompleted, At: next()})
+		// A job done, and Bob has not the coins for it.
+		handleHiredActionLog(world, &sim.LaborOfferAccepted{LaborID: 3, WorkerID: "hannah", EmployerID: "bob", Reward: 9000, At: next()})
+		handleLaborUnpaidActionLog(world, &sim.LaborResolved{LaborID: 3, WorkerID: "hannah", EmployerID: "bob", InitiatedBy: "hannah", Reward: 9000,
+			TerminalState: sim.LaborTerminalStateFailedUnavailable, WorkPerformed: true, At: next()})
 		handleHiredActionLog(world, &sim.LaborOfferAccepted{LaborID: 2, WorkerID: "hannah", EmployerID: "bob", Reward: 2, At: next()})
 	})
 
@@ -79,7 +83,8 @@ func TestCourtDealingsReadWhatTheHandlersWrite(t *testing.T) {
 		"Today (Tuesday), 9:06 in the morning: You gave Bob 1 milk as a gift.",
 		`Today (Tuesday), 9:08 in the morning: You paid Bob 3 coins, and said it was for "the old debt".`,
 		"Today (Tuesday), 9:10 in the morning: You finished your work for Bob, and Bob paid you 6 coins.",
-		"Today (Tuesday), 9:11 in the morning: Bob hired you to work, for 2 coins.",
+		"Today (Tuesday), 9:12 in the morning: You finished the work for Bob, but Bob could not pay the 9000 coins agreed for it.",
+		"Today (Tuesday), 9:13 in the morning: Bob hired you to work, for 2 coins.",
 	}
 	if len(got) != 1 || !slices.Equal(got[0].Lines, want) {
 		t.Errorf("Hannah reads %v\nwant %v", got, want)

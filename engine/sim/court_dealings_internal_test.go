@@ -3,6 +3,7 @@ package sim
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -71,7 +72,7 @@ func TestCourtDealingsReadWhatTheWorldWrites(t *testing.T) {
 				i := slices.IndexFunc(rows, func(r CourtRecordRow) bool { return r.Kind == ActionTypeOrderLapsed && r.ActorID == who })
 				text = rowText(rows[i], "text")
 			}
-			if l := lines[i]; len(l) < len(text) || l[len(l)-len(text):] != text || l[:len(day)] != day {
+			if l := lines[i]; !strings.HasPrefix(l, day) || !strings.HasSuffix(l, text) {
 				t.Errorf("%s reads %q, want %q", who, l, text)
 			}
 		}

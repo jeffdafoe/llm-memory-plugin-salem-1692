@@ -155,7 +155,7 @@ func courtRowOther(r CourtRecordRow, byName map[string][]ActorID) (ActorID, bool
 	idKey, nameKey := "recipient_actor_id", "recipient"
 	switch r.Kind {
 	case ActionTypeHired:
-		idKey, nameKey = "worker_actor_id", "worker"
+		idKey, nameKey = "", "worker" // the row has no id
 	case ActionTypeLabored:
 		idKey, nameKey = "employer_actor_id", "employer"
 	case ActionTypeCollected:
