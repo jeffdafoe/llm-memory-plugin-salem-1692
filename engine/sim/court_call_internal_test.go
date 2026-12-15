@@ -837,6 +837,11 @@ func TestCourtMeetingHouse(t *testing.T) {
 	if _, err := CallToCourt(courtRequest(), courtNow).Fn(w); !errors.Is(err, ErrCourtNoMeetingHouse) {
 		t.Errorf("the call: %v", err)
 	}
+	w.Structures[meetingHouseID] = &Structure{ID: meetingHouseID}
+	if at, ok := courtMeetingHouse(w); !ok || at != meetingHouseID {
+		t.Errorf("with the building the Magistrate sits in: %q %v", at, ok)
+	}
+	delete(w.Structures, meetingHouseID)
 	w.VillageObjects["church"].Tags = nil
 	if at, ok := courtMeetingHouse(w); !ok || at != courtHouse {
 		t.Errorf("the only one tagged: %q %v", at, ok)

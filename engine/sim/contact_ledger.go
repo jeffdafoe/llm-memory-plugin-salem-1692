@@ -153,6 +153,11 @@ func (w *World) RecordContact(subjectID, peerID ActorID, at time.Time) {
 	if subjectID == "" || peerID == "" || subjectID == peerID {
 		return
 	}
+	// "You have had your word with him" would tell a villager to say no more to the
+	// court (LLM-1323).
+	if IsMagistrateActorID(peerID) {
+		return
+	}
 	if w.ContactLedger == nil {
 		w.ContactLedger = make(map[ActorID]map[ActorID]*ContactRecord)
 	}

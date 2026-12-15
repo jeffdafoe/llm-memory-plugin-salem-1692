@@ -96,6 +96,10 @@ const UseFiddle = "fiddle"
 // couple. Nobody else is put there.
 const UseDance = "dance"
 
+// UseCourt: where the Magistrate stands while the court sits (LLM-1323). Nobody
+// else is put there.
+const UseCourt = "court"
+
 // UseSleep: a bed (LLM-782). It stands on a bed square ('b' on the grid),
 // which nobody walks on; only someone asleep in the room is put there.
 const UseSleep = "sleep"
@@ -107,13 +111,14 @@ const PoseSleep = "sleep"
 // the bed, not at the door they would otherwise be put at.
 const UseRise = "rise"
 
-// setAside reports whether the station is kept for the fiddler or the dancers.
+// setAside reports whether the station is kept for the fiddler, the dancers or
+// the Magistrate.
 func (st *Station) setAside() bool {
-	return st.has(UseFiddle) || st.has(UseDance)
+	return st.has(UseFiddle) || st.has(UseDance) || st.has(UseCourt)
 }
 
-// SetAside reports whether s is the stage or on the dance floor: nobody is put
-// there or drifts there.
+// SetAside reports whether s is the stage, the court's place or on the dance
+// floor: nobody is put there or drifts there.
 func (l *Layout) SetAside(s Square) bool {
 	return slices.ContainsFunc(l.Stations, func(st Station) bool { return st.Square == s && st.setAside() })
 }
@@ -408,7 +413,7 @@ const (
 // A station where the keeper works (the hearth they stoke) is taken only when
 // every other station is full, so guests sit or stand at the bar
 // before they stand in the middle of the room (LLM-781). Guests are never put
-// on the stage, the dance floor, the door, the keeper's place or the keeper's way
+// on the stage, the dance floor, the court's place, the door, the keeper's place or the keeper's way
 // in.
 func (l *Layout) Place(role Role, id string, taken map[Square]bool) (Square, bool) {
 	switch role {

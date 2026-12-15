@@ -285,6 +285,30 @@ func TestCourtInvitationSetOut(t *testing.T) {
 	}
 }
 
+// In the room, the wait is told until the Magistrate comes in; then his court is.
+// Somebody still outside reads the summons either way.
+func TestCourtWaitGivesWayToTheSitting(t *testing.T) {
+	for _, here := range []bool{false, true} {
+		for _, sits := range []bool{false, true} {
+			snap, id, _ := keeperAloneAtPostOnShift()
+			withCourtCall(snap, id, sim.CourtCallSnapshot{Summoned: true, Here: here}, sits)
+			snap.Actors[id].AtCourt = here && sits
+			out := combinedPrompt(Render(Build(snap, id, nil), DefaultRenderConfig()))
+			sitting := strings.Contains(out, "## The court is sitting")
+			waiting := strings.Contains(out, "## The Magistrate's court")
+			sent := strings.Contains(out, "## The Magistrate has sent for you")
+			if sitting != (here && sits) || waiting != (here && !sits) || sent == here {
+				t.Errorf("here=%v sits=%v: sitting %v, waiting %v, sent for %v", here, sits, sitting, waiting, sent)
+			}
+			for _, s := range courtSteers {
+				if strings.Contains(out, s) {
+					t.Errorf("here=%v sits=%v: %q", here, sits, s)
+				}
+			}
+		}
+	}
+}
+
 // A neighbor's messenger gives way to the Magistrate, not to his invitation.
 func TestCourtSummonsOutranksAMessenger(t *testing.T) {
 	for _, summoned := range []bool{false, true} {

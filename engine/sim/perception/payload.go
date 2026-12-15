@@ -117,6 +117,11 @@ type Payload struct {
 	// and co-present actors.
 	Surroundings SurroundingsView
 
+	// AtCourt: the Magistrate sits as the court in the room the subject is in
+	// (court_room.go, LLM-1323). It renders "## The court is sitting" and withholds
+	// the tools of trade, hiring and lodging.
+	AtCourt bool
+
 	// TurnState is the subject's conversation turn-state for this tick
 	// (ZBBS-WORK-370): which present huddle peers it is awaiting a reply from,
 	// and which are awaiting a reply from it. Drives the turn-line and the
@@ -1035,6 +1040,8 @@ type OrderView struct {
 	// ("you've yet to make it") and does NOT cue deliver_order, so the keeper is
 	// steered to forge it first rather than into a bounce loop.
 	AwaitingMake bool
+	// HeldForCourt: nothing is handed over while the court sits (LLM-1323).
+	HeldForCourt bool
 	// MissingInputs (LLM-635): with AwaitingMake set, the required inputs of the
 	// good's recipe the seller is out of for even one batch (display labels,
 	// sorted) — the reason the produce tool the "yet to make it" line leans on is
@@ -1074,7 +1081,7 @@ type OrderView struct {
 // "advertise a tool only with its triggering perception" invariant (discussion
 // 109). Seller-relative — meaningful only for the PendingDeliveriesFromMe bucket.
 func (o OrderView) DeliverableNow() bool {
-	return !o.AwaitingMake && len(o.AbsentRecipientNames) == 0
+	return !o.AwaitingMake && !o.HeldForCourt && len(o.AbsentRecipientNames) == 0
 }
 
 // PendingOfferView is the buyer-side projection of one of the subject's own

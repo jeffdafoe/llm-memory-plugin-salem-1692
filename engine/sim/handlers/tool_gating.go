@@ -657,6 +657,11 @@ func gateTools(r *Registry, payload perception.Payload, snap *sim.Snapshot) []ll
 				continue
 			}
 		}
+		// No trade, hiring or lodging while the Magistrate sits as the court
+		// (LLM-1323); perception's quietForCourt silences their cues on the same signal.
+		if payload.AtCourt && WithheldAtCourt(spec.Name) {
+			continue
+		}
 		// degeneracy Stage-1 gate (LLM-94): drop move_to from a flagged actor's
 		// set, in lockstep with the steering cues perception build thinned for
 		// the same actor. Removes the futile-walk affordance until a productive

@@ -162,7 +162,7 @@
                 {"id": "east_1_2", "kind": "seat", "square": [8, 5], "at": [140, 92], "facing": "north", "pose": "seat"},
                 {"id": "east_2_1", "kind": "seat", "square": [7, 6], "at": [112, 108], "facing": "north", "pose": "seat"},
                 {"id": "east_2_2", "kind": "seat", "square": [8, 6], "at": [140, 108], "facing": "north", "pose": "seat"},
-                {"id": "pulpit_foot", "kind": "stand", "square": [3, 4], "at": [54, 72], "facing": "north"},
+                {"id": "pulpit_foot", "kind": "stand", "square": [3, 4], "at": [54, 72], "facing": "south", "use": ["court"]},
                 {"id": "west_wall", "kind": "stand", "square": [1, 8], "at": [28, 140], "facing": "east"},
                 {"id": "near_the_door", "kind": "stand", "square": [3, 9], "at": [56, 150], "facing": "north"}
             ]

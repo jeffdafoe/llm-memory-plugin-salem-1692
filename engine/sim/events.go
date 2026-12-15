@@ -1,6 +1,10 @@
 package sim
 
-import "time"
+import (
+	"time"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/roomlayout"
+)
 
 // Event is the marker interface for in-world events emitted from command
 // handlers as state mutations land. Subscribers (registered via
@@ -814,6 +818,8 @@ type NPCCreated struct {
 	// InsideStructureID is the structure the actor is inside when it appears
 	// (a new PC is lodged at the inn); empty for one placed outdoors.
 	InsideStructureID StructureID
+	// RoomSquare is their place in that structure's room, when they have one (LLM-1323).
+	RoomSquare *roomlayout.Square
 	// FamiliarOf is the owner of a spawned familiar (LLM-800); empty otherwise.
 	FamiliarOf ActorID
 	At         time.Time

@@ -164,6 +164,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	p.WarrantPlaceKeepers = buildWarrantPlaceKeepers(snap, p.Warrants)
 	p.EatHereKinds = buildEatHereKinds(snap)
 	p.Surroundings = buildSurroundings(snap, actorID, actorSnap)
+	p.AtCourt = actorSnap.AtCourt
 	// Equipment service (LLM-648): the owner-side due cue and the wright-side
 	// rounds steer. Both nil for most subjects most ticks. Built ahead of the
 	// labor affordances because both of those step aside for the service
@@ -597,6 +598,9 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 		p.WorkClothes = nil
 		p.WardWant = nil
 	}
+	// LLM-1323: no trade and no errands before the Magistrate. Here, after the duty
+	// steer has read these views and before the at-post lines below read them.
+	quietForCourt(&p)
 	// Stay-open choice (ZBBS-WORK-387): a keeper standing at its own post on an
 	// off-shift wind-down may keep its business open instead of closing up. Surface
 	// the option, and encourage it when a concrete reason is present (the hybrid
@@ -716,6 +720,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 		}
 	}
 	p.VisitorCommerceStripped = visitorCommerceStripped(snap, actorSnap, p.Surroundings.HuddleMembers)
+	quietForCourt(&p) // the views built since the first call
 	p.SummonsForYou = buildSummonsForYou(snap, actorSnap)
 	p.SummonRefusal = buildSummonRefusal(actorSnap)
 	applyCourtCall(&p, snap, actorSnap) // LLM-1322: last, it takes other views out

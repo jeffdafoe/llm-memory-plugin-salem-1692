@@ -82,6 +82,11 @@ func RecordInteraction(actorID, otherID ActorID, kind InteractionKind, text stri
 			if actor.VisitorState != nil || other.VisitorState != nil {
 				return nil, nil
 			}
+			// Nor does anyone keep a relationship with the Magistrate: it is saved
+			// under the other's id, and he has no actor row (LLM-1323).
+			if IsMagistrateActorID(otherID) {
+				return nil, nil
+			}
 
 			rel, exists := actor.Relationships[otherID]
 			if !exists {

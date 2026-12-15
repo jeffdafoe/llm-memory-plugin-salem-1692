@@ -40,6 +40,11 @@ func handleAcquaintance(w *World, evt Event) {
 	if !aok || !bok {
 		return
 	}
+	// Nobody gets to know the Magistrate by name: he has none, only his office
+	// (LLM-1323).
+	if IsMagistrateActorID(met.A) || IsMagistrateActorID(met.B) {
+		return
+	}
 	if a.Kind != KindPC && b.DisplayName != "" {
 		recordAcquaintance(a, b.DisplayName, met.At)
 	}

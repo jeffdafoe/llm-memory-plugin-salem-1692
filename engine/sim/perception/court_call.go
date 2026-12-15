@@ -18,8 +18,9 @@ import (
 // the two. Once a villager has set out, or is there, the choice is made, and the
 // other cues are silent for them too.
 //
-// What is said in the room while the court sits is not here. This section only
-// says why the villager is there and that nothing calls them away.
+// In the room the section says why the villager waits there and that nothing calls
+// them away. Once the Magistrate has come in, court_room.go speaks for the room and
+// this section is not written there.
 
 // CourtCallView is the payload of the section.
 type CourtCallView struct {

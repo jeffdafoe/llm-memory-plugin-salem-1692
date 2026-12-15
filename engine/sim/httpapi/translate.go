@@ -320,6 +320,7 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 			Facing:            normalizeFacing(e.Facing),
 			Sprite:            agentSpriteDTOFromSprite(e.Sprite),
 			InsideStructureID: string(e.InsideStructureID),
+			RoomSquare:        e.RoomSquare,
 			FamiliarOf:        string(e.FamiliarOf),
 		}}, true
 	case *sim.ActorDeparted:

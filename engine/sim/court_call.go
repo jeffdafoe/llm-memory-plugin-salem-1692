@@ -276,11 +276,15 @@ func CourtCallStatus(now time.Time) Command {
 	}
 }
 
-// courtMeetingHouse is the building the court sits in: the one tagged
-// "meeting-house" that a constable keeps. The Church carries the same tag, so the
-// tag alone is not enough; without a constable it counts only when one building
-// has it.
+// courtMeetingHouse is the building the village is called to: the one the Magistrate
+// sits in (meetingHouseID, court_room.go). In a village without that building it is
+// the one tagged "meeting-house" that a constable keeps. The Church carries the same
+// tag, so the tag alone is not enough; without a constable it counts only when one
+// building has it.
 func courtMeetingHouse(w *World) (StructureID, bool) {
+	if w.Structures[meetingHouseID] != nil {
+		return meetingHouseID, true
+	}
 	var tagged []StructureID
 	for id, o := range w.VillageObjects {
 		if at := StructureID(id); o != nil && o.HasTag(TagMeetingHouse) && w.Structures[at] != nil {

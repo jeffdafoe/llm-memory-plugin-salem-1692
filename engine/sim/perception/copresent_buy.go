@@ -202,7 +202,7 @@ const (
 // checked before the walk, so a walking visitor or baker is not told that stopping
 // would let her buy.
 func payAvailabilityOf(p Payload) PayAvailability {
-	if p.VisitorCommerceStripped || bakingNow(p) {
+	if p.VisitorCommerceStripped || p.AtCourt || bakingNow(p) {
 		return PayWithheld
 	}
 	if p.Actor.InFlightMove != nil {

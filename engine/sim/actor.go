@@ -2091,6 +2091,10 @@ type ActorSnapshot struct {
 	// (court_call.go, LLM-1322). A per-publish projection too.
 	CourtCall *CourtCallSnapshot
 
+	// AtCourt: the Magistrate sits as the court in the room this villager is in
+	// (court_room.go, LLM-1323). A per-publish projection, like the two above.
+	AtCourt bool
+
 	// Dancing: on the dance floor while the fiddle plays (dance.go, LLM-1217).
 	Dancing bool
 
