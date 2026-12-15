@@ -2,6 +2,7 @@ package sim
 
 import (
 	"errors"
+	"fmt"
 	"math/rand"
 	"slices"
 	"strings"
@@ -24,7 +25,7 @@ func courtRoomWorld(t *testing.T) (*World, *recordingActionLogSink) {
 	w.outdoorActors = map[ActorID]struct{}{}
 	w.actorsByStructure = map[StructureID]map[ActorID]struct{}{}
 	w.actorsByHuddle = map[HuddleID]map[ActorID]struct{}{}
-	w.Sprites = map[SpriteID]*Sprite{magistrateSpriteID: {ID: magistrateSpriteID}}
+	w.Sprites = map[SpriteID]*Sprite{MagistrateSpriteID: {ID: MagistrateSpriteID}}
 	sink := &recordingActionLogSink{}
 	w.SetActionLogSink(sink)
 	RegisterAcquaintanceSubscriber(w)
@@ -99,7 +100,7 @@ func TestEnterCourt(t *testing.T) {
 	if a == nil || a.Kind != KindDecorative || a.DisplayName != "Magistrate" || a.LLMAgent != "" || a.Coins != 0 || a.WorkStructureID != "" || a.HomeStructureID != "" {
 		t.Fatalf("the Magistrate = %+v", a)
 	}
-	place := roomlayout.For(string(meetingHouseID)).StationFor(roomlayout.UseCourt)
+	place := roomlayout.For(string(meetingHouseID)).Court
 	if place == nil || a.RoomSquare == nil || *a.RoomSquare != place.Square || a.InsideStructureID != meetingHouseID {
 		t.Errorf("he stands at %v in %q, want %+v", a.RoomSquare, a.InsideStructureID, place)
 	}
@@ -475,47 +476,38 @@ func TestCourtEndsWithoutHim(t *testing.T) {
 	}
 }
 
-// The front is his: nobody is put there. A player who walked there keeps it until
-// they move, and then he takes it.
+// The pulpit is his: nobody is put there, walks there or drifts there, however full
+// the room is, and he does not leave it.
 func TestCourtPlace(t *testing.T) {
 	w, _ := courtRoomWorld(t)
-	front := roomlayout.For(string(meetingHouseID)).StationFor(roomlayout.UseCourt).Square
-	for i := range 40 {
-		a := addCourtActor(w, &Actor{ID: ActorID(rune('A' + i)), Kind: KindNPCShared}, true)
-		if a.RoomSquare != nil && *a.RoomSquare == front {
-			t.Fatalf("a villager was put at the court's place")
+	pulpit := roomlayout.For(string(meetingHouseID)).Court.Square
+	for i := range 120 {
+		a := addCourtActor(w, &Actor{ID: ActorID(fmt.Sprintf("guest-%03d", i)), Kind: KindNPCShared}, true)
+		if a.RoomSquare != nil && *a.RoomSquare == pulpit {
+			t.Fatalf("a villager was put in the pulpit")
 		}
 	}
-	for i := range 40 {
-		id := ActorID(rune('A' + i))
-		setActorInsideStructure(w, w.Actors[id], "")
-		delete(w.Actors, id)
-	}
-
 	seen := courtNoon
 	jeff := addCourtActor(w, &Actor{ID: "jeff", DisplayName: "Jefferey", Kind: KindPC, LastPCSeenAt: &seen}, true)
-	if walkInRoom(w, jeff, front) == nil {
-		t.Fatal("the player cannot walk to the front")
+	if walkInRoom(w, jeff, pulpit) != nil {
+		t.Fatal("the player walked into the pulpit")
 	}
 	mustCourt(t, w, EnterCourt(courtNoon))
 	him := w.Actors[MagistrateActorID]
-	if him.RoomSquare == nil || *him.RoomSquare == front || *jeff.RoomSquare != front {
-		t.Fatalf("he stands at %v and the player at %v", him.RoomSquare, jeff.RoomSquare)
+	if him.RoomSquare == nil || *him.RoomSquare != pulpit {
+		t.Fatalf("he stands at %v, want the pulpit %v with the room full", him.RoomSquare, pulpit)
 	}
-	if walkInRoom(w, jeff, roomlayout.Square{X: 5, Y: 8}) == nil {
-		t.Fatal("the player cannot walk off")
-	}
-	evaluateFamiliars(w, courtNoon.Add(2*time.Second))
-	if *him.RoomSquare != front {
-		t.Errorf("he stands at %v, want the front now that it is free", *him.RoomSquare)
-	}
-	// The pass that has idle guests wander leaves him there.
 	rng := rand.New(rand.NewSource(1))
 	for i := range 50 {
 		mustCourt(t, w, DriftInRooms(courtNoon.Add(time.Duration(i)*10*time.Minute), rng))
 	}
-	if *him.RoomSquare != front {
+	if *him.RoomSquare != pulpit {
 		t.Errorf("he wandered to %v", *him.RoomSquare)
+	}
+	for id, a := range w.Actors {
+		if id != MagistrateActorID && a.RoomSquare != nil && *a.RoomSquare == pulpit {
+			t.Errorf("%s drifted into the pulpit", id)
+		}
 	}
 }
 

@@ -57,6 +57,8 @@ const SEATS := {
 ## of NEAR_DOOR_FRAME room px: shut, half, open).
 const NEAR_DOOR_SHADE := "res://assets/interiors/near_door_shade.png"
 const NEAR_DOOR_FRAMES := 3
+## The pictures of the Magistrate's door, shut to open (a room's court_art, LLM-1326).
+const COURT_DOOR_FRAMES := 3
 const NEAR_DOOR_FRAME := Vector2i(32, 24)
 
 const ROOMS := {
@@ -230,7 +232,7 @@ const ROOMS := {
     # A Puritan meetinghouse of the 1680s after the Old Ship at Hingham, as
     # the building outside: the high pulpit on the back wall with its
     # sounding board, the tie beam on curved braces overhead, galleries on
-    # posts down both sides; the deacons' pew under the pulpit facing the
+    # posts down both sides; the deacons' settle under the pulpit facing the
     # room, the communion table before it; plain benches in rows, the men's
     # side on the left and the women's on the right; the constable's table
     # by the door on the right, where Gideon stands at his post.
@@ -243,8 +245,11 @@ const ROOMS := {
         "density": 2,
         "size": Vector2i(176, 160),
         "pieces": [
-            # The deacons' pew under the pulpit; its two sitters face the room.
-            {"x": 62, "y": 46, "w": 52, "h": 24, "sort_y": 62},
+            # The front of the pulpit, over whoever stands in it, the Bible on its
+            # cushion; on a court day court_art's papers lie there instead.
+            {"x": 73, "y": 27, "w": 30, "h": 21, "sort_y": 51, "when": "no_court"},
+            # The deacons' settle under the pulpit; its two sitters face the room.
+            {"x": 62, "y": 48, "w": 52, "h": 22, "sort_y": 62},
             # The communion table before it.
             {"x": 78, "y": 70, "w": 20, "h": 16, "sort_y": 82},
             # A bench on the men's side, west, row 1.
@@ -262,7 +267,13 @@ const ROOMS := {
             {"x": 120, "y": 114, "w": 36, "h": 24, "sort_y": 130},
         ],
         "anims": [],
-        # The pews and benches are the seats: pieces of the room, with no chairs.
+        # The Magistrate's (LLM-1326): his door in the back wall, COURT_DOOR_FRAMES
+        # pictures of it side by side from shut to open, its top left at door_at;
+        # and the pulpit's front with the court's papers on it, shown in the place
+        # of the piece at papers_at while he stands there.
+        "court_art": {"door": "res://assets/interiors/court_door.png", "door_at": Vector2i(20, 31),
+            "papers": "res://assets/interiors/court_papers.png", "papers_at": Vector2i(73, 27), "papers_sort": 51},
+        # The settle and benches are the seats: pieces of the room, with no chairs.
         "piece_seats": ["deacon_west", "deacon_east", "west_1_1", "west_1_2", "west_2_1", "west_2_2", "west_3_1", "west_3_2", "east_1_1", "east_1_2", "east_2_1", "east_2_2"],
     },
     # Homes (LLM-782): one room per house type, keyed by the plan's `art` — every
@@ -598,6 +609,13 @@ static func with_layout(art: Dictionary, plan: Dictionary) -> Dictionary:
     room["spots"] = spots
     room["grid"] = plan.get("grid", [])
     room["chores"] = plan.get("chores", [])
+    # The Magistrate's place (LLM-1326), with his door and the points of his way
+    # from it: nobody else is ever on its square, and no tap means it.
+    var court = plan.get("court", null)
+    if court is Dictionary:
+        room["court"] = _spot(court)
+        room["court"]["door"] = Vector2(square_of(court.get("door", null)))
+        room["court"]["way"] = (court.get("way", []) as Array).map(func(p): return Vector2(square_of(p)))
     return room
 
 ## Where someone at the work `chore` on `square` is drawn (LLM-1208): the spot
@@ -633,6 +651,8 @@ static func spot_at(room: Dictionary, square: Vector2i) -> Dictionary:
     var candidates: Array = [room["door"], room["keeper"]] + room.get("spots", [])
     if room.has("keeper_door"):
         candidates.append(room["keeper_door"])
+    if room.has("court"):
+        candidates.append(room["court"])
     for spot in candidates:
         if spot.get("square", Vector2i(-1, -1)) == square:
             return spot
@@ -651,6 +671,10 @@ static func walkable(room: Dictionary, square: Vector2i) -> bool:
     if square == room.get("keeper", {}).get("square", Vector2i(-1, -1)):
         return false
     return not room.has("keeper_door") or square != room["keeper_door"].get("square", Vector2i(-1, -1))
+
+## Whether `spot` is the Magistrate's place in this room (LLM-1326).
+static func is_court(room: Dictionary, spot: Dictionary) -> bool:
+    return room.has("court") and spot.get("square", Vector2i(-1, -1)) == room["court"]["square"]
 
 ## The square a tap at `art` (room art px) asks for: a seat or standing place
 ## whose person-sized box around its point holds the tap (so a tap on a chair

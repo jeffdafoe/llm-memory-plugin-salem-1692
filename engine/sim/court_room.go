@@ -10,12 +10,10 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/roomlayout"
 )
 
 // court_room.go — LLM-1323. The Magistrate in the Meeting House: a person who
-// comes in, stands at the front, says a line that everyone there hears, and goes.
+// comes in, stands in the pulpit, says a line that everyone there hears, and goes.
 //
 // He is the body and the voice of the court session (engine/sim/court), which
 // decides what he says. He takes no turns of his own. The engine adds him when
@@ -43,9 +41,8 @@ const (
 	// meetingHouseID is where the court sits. Read it through courtMeetingHouse.
 	meetingHouseID StructureID = "019d9dd0-27db-728f-843a-5c9276b340d1"
 
-	// magistrateSpriteID is a borrowed look, "Visitor preacher (farmer)" (migration
-	// LLM-783), until he has his own.
-	magistrateSpriteID SpriteID = "783f0c01-0000-4000-8000-000000000008"
+	// MagistrateSpriteID is his own look (migration LLM-1326-magistrate-look).
+	MagistrateSpriteID SpriteID = "13260c01-0000-4000-8000-000000000001"
 
 	// CourtLineMaxRunes is the longest line he can say at once. The action log cuts
 	// a spoken line there, so a longer one would be remembered without its end.
@@ -155,8 +152,8 @@ func InCourtSince(since time.Time, cmd Command) Command {
 }
 
 // EnterCourt brings the Magistrate into the Meeting House and opens the court.
-// Replies with a CourtRoomView. The room window walks him in from the door, as it
-// does anyone who comes in.
+// Replies with a CourtRoomView. His place is the pulpit (roomlayout.Court), where
+// nobody else can stand; the room window walks him to it from his own door.
 func EnterCourt(now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		if w.courtRoom != nil {
@@ -172,9 +169,9 @@ func EnterCourt(now time.Time) Command {
 		if !ok {
 			return nil, ErrCourtNoHouse
 		}
-		sprite := w.Sprites[magistrateSpriteID]
+		sprite := w.Sprites[MagistrateSpriteID]
 		if sprite == nil {
-			log.Printf("sim/court_room: sprite %s missing; the Magistrate is not drawn", magistrateSpriteID)
+			log.Printf("sim/court_room: sprite %s missing; the Magistrate is not drawn", MagistrateSpriteID)
 		}
 		a := &Actor{
 			ID:          MagistrateActorID,
@@ -183,7 +180,7 @@ func EnterCourt(now time.Time) Command {
 			// by his role: "the Magistrate".
 			Role:       MagistrateName,
 			Kind:       KindDecorative,
-			SpriteID:   magistrateSpriteID,
+			SpriteID:   MagistrateSpriteID,
 			Facing:     "south",
 			Pos:        door,
 			Needs:      seedVisitorNeeds(),
@@ -347,7 +344,7 @@ func tendCourtRoom(w *World, now time.Time) {
 	tellPlayersOfFloor(w, now)
 }
 
-// gatherCourt sees to the room: the Magistrate at the front, and everyone there in one
+// gatherCourt sees to the room: the Magistrate in the pulpit, and everyone there in one
 // conversation that does not grow old. Also before each line he says. MUST be called from
 // inside a Command.Fn.
 func gatherCourt(w *World, now time.Time) {
@@ -361,8 +358,6 @@ func gatherCourt(w *World, now time.Time) {
 		closeCourtRoom(w, now)
 		return
 	}
-	takeCourtPlace(w, a)
-
 	// The structure's scene goes with the conversation, as in EnsureColocatedHuddle:
 	// those who talk on after the court can then trade in it.
 	sceneID, err := findOrCreateStructureScene(w, c.At, now)
@@ -400,18 +395,6 @@ func courtArrivals(w *World, now time.Time) []ActorID {
 	}
 	slices.Sort(out)
 	return out
-}
-
-// takeCourtPlace walks him to the front when he is not there and the place is
-// free (takeStage does the same for the fiddler).
-func takeCourtPlace(w *World, a *Actor) {
-	layout := actorRoomPlan(w, a)
-	if layout == nil {
-		return
-	}
-	if st := layout.StationFor(roomlayout.UseCourt); st != nil && (a.RoomSquare == nil || *a.RoomSquare != st.Square) {
-		walkInRoom(w, a, st.Square)
-	}
 }
 
 // markListening writes the row that lets a villager's night note hold what is
