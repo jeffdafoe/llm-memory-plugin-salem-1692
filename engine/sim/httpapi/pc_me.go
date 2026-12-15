@@ -756,30 +756,48 @@ func pcRecentSpeechBackload(snap *sim.Snapshot, pc *sim.ActorSnapshot, audienceS
 	return out
 }
 
+// actionLogActorName is the name a log line goes under: the one kept with the entry,
+// so that a traveler's or the Magistrate's lines still carry it after he has left
+// (LLM-1333). An entry without one takes the actor's name of now. "" when neither has
+// a name.
+func actionLogActorName(snap *sim.Snapshot, e sim.ActionLogEntry) string {
+	if e.ActorName != "" {
+		return e.ActorName
+	}
+	if a := snap.Actors[e.ActorID]; a != nil {
+		return a.DisplayName
+	}
+	return ""
+}
+
 // renderActionLogEntry turns one ActionLogEntry into a talk-panel line:
 // (speaker_name, text, kind, ok). Speech keeps its raw utterance and a speech_*
 // kind (color-coded, quoted client-side); every other action renders as "act"
 // narration with the actor's name embedded in the text (the client's narration
 // path shows no separate name label, but still requires a non-empty speaker, so
-// it's always set). ok=false when the entry can't render (unknown speaker, empty
-// utterance/item) and is skipped.
+// it's always set). ok=false when the entry can't render (a speaker with no name,
+// empty utterance/item) and is skipped.
 func renderActionLogEntry(snap *sim.Snapshot, e sim.ActionLogEntry) (speaker, text, kind string, ok bool) {
-	actor := snap.Actors[e.ActorID]
-	if actor == nil || actor.DisplayName == "" {
+	name := actionLogActorName(snap, e)
+	if name == "" {
 		return "", "", "", false
 	}
-	name := actor.DisplayName
 	switch e.ActionType {
 	case sim.ActionTypeSpoke:
 		if e.Text == "" {
 			return "", "", "", false
 		}
+		// A player's character is never taken out of the world, so a speaker who is
+		// gone was not a player.
 		k := "speech_npc"
-		if actor.LoginUsername != "" {
+		if actor := snap.Actors[e.ActorID]; actor != nil && actor.LoginUsername != "" {
 			k = "speech_player"
 		}
 		return name, e.Text, k, true
 	case sim.ActionTypePaid:
+		if e.PanelLine != "" {
+			return name, e.PanelLine, "act", true
+		}
 		// ZBBS-WORK-377: narrate recipient + payment + item, degrading gracefully —
 		// "X pays Y <tender> for Z." → "X pays Y <tender>." → "X pays Y." →
 		// "X makes a payment." (counterparty unknown). LLM-374: <tender> is the full
