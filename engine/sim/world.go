@@ -1643,6 +1643,7 @@ type World struct {
 	party              *tavernParty // the villagers are called to the Tavern (tavern_party.go)
 	courtCall          *courtCall   // the villagers are called to court (court_call.go)
 	courtRoom          *courtRoom   // the court sits in the Meeting House (court_room.go)
+	courtQuestions     uint64       // the number of the court's last question (court_question.go)
 	sightingTick       sightingTickerState
 	grazerTick         grazerTickerState
 	sceneQuoteSweep    sceneQuoteSweepState
@@ -3291,6 +3292,7 @@ func (w *World) publishedActorSnapshot(a *Actor, now time.Time, ledgerLoopHuddle
 	sa.PartyAt = partyPlace(w, a.ID)
 	sa.CourtCall = courtCallFor(w, a, now)
 	sa.AtCourt = atCourt(w, a)
+	sa.CourtQuestion = courtQuestionFor(w, a)
 	sa.Dancing = dancing(w, a)
 	// Co-presence for the unhuddled (ZBBS-WORK-407): precompute who an
 	// unhuddled conversational NPC would reach if it spoke now, so perception's

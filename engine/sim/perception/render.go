@@ -318,7 +318,9 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	// and the action trail is what makes a self-loop (leave ↔ bounce back)
 	// visible to the model.
 	renderSelfActions(&ephemeral, p.SelfActions, p.RenderedAt)
-	renderRecentConversation(&ephemeral, p.RecentConversation, p.RenderedAt)
+	if p.CourtQuestion == nil { // it has the whole hearing in its place, at the end
+		renderRecentConversation(&ephemeral, p.RecentConversation, p.RenderedAt)
+	}
 	// The decision section renders ABOVE the affordance dumps (it used to land
 	// after them): a buyer's coin on the table is the seller's most actionable
 	// fact, and burying it under eat/drink and room-to-let cues let the
@@ -514,8 +516,14 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	// outrank them (and agree with the awaiting line).
 	windDownCodaWins := p.Actor.InFlightSourceActivity == nil && p.Actor.InFlightMove == nil &&
 		!seekWorkDirective && !conversationLooping && (triageRunLong || triageLingering)
-	renderTurnState(&ephemeral, p.TurnState, seekWorkDirective || conversationLooping || conversationRunLong || conversationLingering, windDownCodaWins)
-	renderTriage(&ephemeral, p.Actor.Needs, p.Actor.NeedThresholds, p.TurnState.AwaitingReply(), conversationLooping, triageRunLong, triageLingering, p.NeedRedirect, seekWorkDirective, len(payOffers) > 0, p.Actor.InFlightMove, p.Actor.InFlightSourceActivity)
+	if p.CourtQuestion != nil {
+		// LLM-1328: the turn is for the answer, so the question is the last word.
+		renderCourtTestimony(&ephemeral, p.CourtQuestion, p.ActorID)
+		renderCourtQuestion(&ephemeral, p.CourtQuestion)
+	} else {
+		renderTurnState(&ephemeral, p.TurnState, seekWorkDirective || conversationLooping || conversationRunLong || conversationLingering, windDownCodaWins)
+		renderTriage(&ephemeral, p.Actor.Needs, p.Actor.NeedThresholds, p.TurnState.AwaitingReply(), conversationLooping, triageRunLong, triageLingering, p.NeedRedirect, seekWorkDirective, len(payOffers) > 0, p.Actor.InFlightMove, p.Actor.InFlightSourceActivity)
+	}
 
 	out.Text = durable.String()
 	out.EphemeralText = ephemeral.String()
@@ -5163,6 +5171,8 @@ func renderWarrantLine(n int, w sim.WarrantMeta, nameOf func(sim.ActorID) string
 		// LLM-681: a carter's buy leg settled on the pacing pass — pre-rendered at
 		// the settle, so the holder reads the sale as done rather than asking again.
 		return renderNarrationWarrantLine(n, w.Kind(), r.NarrationText, nameOf(r.Carter), maxTextBytes)
+	case sim.CourtQuestionWarrantReason:
+		return renderCourtQuestionWarrantLine(n, r, maxTextBytes)
 	case sim.CourtCallWarrantReason:
 		return renderCourtCallWarrantLine(n, r), false
 	case sim.CourtRuledWarrantReason:

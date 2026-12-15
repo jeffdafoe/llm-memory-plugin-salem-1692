@@ -30,6 +30,22 @@ var courtRoomOffTools = map[string]struct{}{
 	"summon": {},
 }
 
+// courtAnswerTools are the only tools of somebody whom the Magistrate asks
+// (LLM-1328): answer, pass, look back in their own memory, or walk out. That turn is
+// for nothing else.
+var courtAnswerTools = map[string]struct{}{
+	speakToolName:  {},
+	"done":         {},
+	recallToolName: {},
+	moveToToolName: {},
+}
+
+// AnswersTheCourt reports whether a tool is offered to somebody whom the Magistrate asks.
+func AnswersTheCourt(tool string) bool {
+	_, ok := courtAnswerTools[tool]
+	return ok
+}
+
 // WithheldAtCourt reports whether a tool is off while the court sits.
 func WithheldAtCourt(tool string) bool {
 	_, off := courtRoomOffTools[tool]

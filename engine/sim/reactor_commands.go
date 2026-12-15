@@ -412,6 +412,9 @@ func CompleteReactorTick(actorID ActorID, attemptID TickAttemptID, result TickRe
 					},
 				}, now)
 			}
+			// LLM-1328: was it this villager's turn before the court? Last, when no turn
+			// of theirs is in flight, because a lost one is given again at once.
+			noteCourtTurnEnded(w, actor, attemptID, result.TerminalStatus, now)
 			return CompleteReactorTickResult{Stale: false}, nil
 		},
 	}
@@ -722,8 +725,10 @@ func EvaluateReactors(now time.Time) Command {
 				}
 
 				// LLM-1322: a call to court that is no longer due, and work that waits
-				// behind the court, go first, so they open no gate below.
+				// behind the court, go first, so they open no gate below. So does a
+				// question of the court that is over (LLM-1328).
 				dropStaleCourtWakes(w, actor, now)
+				dropOldCourtQuestion(w, actor)
 				if actor.WarrantedSince == nil {
 					continue
 				}

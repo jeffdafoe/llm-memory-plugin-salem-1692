@@ -561,6 +561,13 @@ func TestEveryToolIsKeptOrWithheldAtCourt(t *testing.T) {
 			withheld++
 		}
 	}
+	// The tools of somebody whom the Magistrate asks (LLM-1328) are registered ones
+	// too, under these names.
+	for _, name := range []string{"speak", "done", "recall", "move_to"} {
+		if !handlers.AnswersTheCourt(name) || !slices.ContainsFunc(r.AdvertisedSpecs(), func(s llm.ToolSpec) bool { return s.Name == name }) {
+			t.Errorf("%s: not a tool for an answer to the court", name)
+		}
+	}
 	if withheld != 16 {
 		t.Errorf("%d registered tools are withheld at court, want 16: does the list name one that is gone?", withheld)
 	}

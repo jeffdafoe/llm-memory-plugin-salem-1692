@@ -122,6 +122,10 @@ type Payload struct {
 	// the tools of trade, hiring and lodging.
 	AtCourt bool
 
+	// CourtQuestion is what the Magistrate asks the subject now, or nil (LLM-1328). This
+	// turn is then for the answer alone: it ends the prompt, and few tools are offered.
+	CourtQuestion *CourtQuestionView
+
 	// TurnState is the subject's conversation turn-state for this tick
 	// (ZBBS-WORK-370): which present huddle peers it is awaiting a reply from,
 	// and which are awaiting a reply from it. Drives the turn-line and the

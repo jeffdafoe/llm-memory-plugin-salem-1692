@@ -92,6 +92,7 @@ const (
 	WarrantKindCarterBought       WarrantKind = "carter_bought"        // a carter's mechanical buy leg took goods off the holder's shelf for coin — the holder perceives the sale as done (LLM-681)
 	WarrantKindCourtRuled         WarrantKind = "court_ruled"          // the magistrates ruled on a matter the recipient is party to or brought — the matter reads as closed (LLM-695)
 	WarrantKindCourtCall          WarrantKind = "court_call"           // the village is called to court: a summons, an invitation, or word that it is over (LLM-1322)
+	WarrantKindCourtQuestion      WarrantKind = "court_question"       // the Magistrate calls on the villager, or asks the room and it is their turn (LLM-1328)
 	WarrantKindChangeNotice       WarrantKind = "change_notice"        // the actor's notice inbox holds a change made outside its turn — asks for a turn; the content renders from the inbox, not the warrant (LLM-1012)
 )
 
@@ -1325,6 +1326,7 @@ func actorCanReactNow(w *World, a *Actor, now time.Time) (eligible bool, stale b
 		!hasOperatorNudgeWarrant(a.Warrants) &&
 		!hasPCSpeechWarrant(a.Warrants) &&
 		!hasCourtSummonsWarrant(a.Warrants) && // LLM-1322: only stamped when the work would outlast the wait (courtTurnDue)
+		!hasCourtQuestionWarrant(a.Warrants) && // LLM-1328: asked before the court, and the work goes on
 		!bakeReplyDue(a, now, w.Settings) {
 		return false, false
 	}
@@ -1407,7 +1409,9 @@ func actorCanReactNow(w *World, a *Actor, now time.Time) (eligible bool, stale b
 			hasPayOfferWarrant(a.Warrants) ||
 			// LLM-1322: the call to court reaches a hired hand too, and gateTools
 			// gives him move_to while it stands. The job runs on and still pays.
-			hasCourtWarrant(a.Warrants)
+			hasCourtWarrant(a.Warrants) ||
+			// LLM-1328: he is in the room, and the Magistrate asks him.
+			hasCourtQuestionWarrant(a.Warrants)
 		npcReplyDue := hasNPCSpeechWarrant(a.Warrants) &&
 			laborReplyCadenceElapsed(a, now, w.Settings.laborReplyCadence())
 		if !interrupt && !npcReplyDue {
@@ -1437,8 +1441,9 @@ func actorCanReactNow(w *World, a *Actor, now time.Time) (eligible bool, stale b
 	// keeping village chatter from yanking a rester out. Sleep (above) yields to
 	// none of these — only a break is interruptible.
 	onBreak := a.State == StateResting || (a.BreakUntil != nil && a.BreakUntil.After(now))
-	// A summons to court ends a break too, once (LLM-1322, courtTurnDue).
-	if onBreak && !hasBreakInterruptingNeedWarrant(a.Warrants) && !hasOperatorNudgeWarrant(a.Warrants) && !hasPCSpeechWarrant(a.Warrants) && !hasCourtSummonsWarrant(a.Warrants) {
+	// A summons to court ends a break too, once (LLM-1322, courtTurnDue), and so does
+	// the Magistrate's question to them (LLM-1328).
+	if onBreak && !hasBreakInterruptingNeedWarrant(a.Warrants) && !hasOperatorNudgeWarrant(a.Warrants) && !hasPCSpeechWarrant(a.Warrants) && !hasCourtSummonsWarrant(a.Warrants) && !hasCourtQuestionWarrant(a.Warrants) {
 		return false, false
 	}
 	if businessownerEngineSpeechRecent(w, a.ID, now) {
@@ -1511,9 +1516,15 @@ func (l TickLane) String() string {
 // walked off) costs one early turn, and the worker's maxPlayerRun cap keeps
 // the lane from holding village turns back.
 //
+// The court's question (LLM-1328) goes in the player lane too: a whole room, players
+// among it, waits for that one turn.
+//
 // Must run on the world goroutine (reads w.Actors).
 func WarrantCycleLane(w *World, warrants []WarrantMeta) TickLane {
 	for _, m := range warrants {
+		if m.Kind() == WarrantKindCourtQuestion {
+			return TickLanePlayer
+		}
 		for _, id := range [...]ActorID{m.TriggerActorID, m.SourceActorID} {
 			if id == "" {
 				continue

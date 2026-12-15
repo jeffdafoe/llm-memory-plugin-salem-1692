@@ -128,6 +128,10 @@ func shouldSkipNoop(payload perception.Payload, thresholds sim.NeedThresholds, w
 			return false
 		}
 	}
+	// The Magistrate waits for this one (LLM-1328), whatever woke them.
+	if payload.CourtQuestion != nil {
+		return false
+	}
 	if len(payload.Surroundings.HuddleMembers) > 0 && payload.Surroundings.HuddleLive {
 		return false
 	}
