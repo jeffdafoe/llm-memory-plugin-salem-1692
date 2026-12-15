@@ -266,7 +266,7 @@ func tendTavernParty(w *World, now time.Time) {
 		return
 	}
 	p.NextMoment = now.Add(partyMomentGap)
-	refreshPartyTalk(w, now)
+	refreshTalkAt(w, p.At, now)
 	if player {
 		partyMoment(w, now)
 	}
@@ -313,10 +313,10 @@ func playerAtParty(w *World, now time.Time) bool {
 	return false
 }
 
-// refreshPartyTalk starts the room's conversation afresh, so that its age and
+// refreshTalkAt starts the conversation at a structure afresh, so that its age and
 // length do not count as a reason to end it.
-func refreshPartyTalk(w *World, now time.Time) {
-	id, ok := findActiveHuddleAt(w, w.party.At)
+func refreshTalkAt(w *World, at StructureID, now time.Time) {
+	id, ok := findActiveHuddleAt(w, at)
 	if !ok {
 		return
 	}

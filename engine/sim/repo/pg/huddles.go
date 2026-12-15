@@ -339,7 +339,8 @@ func (r *HuddlesRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, huddles map[s
 			// write — the dup check above still runs, so a visitor listed in
 			// two huddles surfaces as the same world-side membership bug;
 			// and the live membership stays intact in memory.
-			if sim.IsVisitorActorID(actorID) {
+			// The Magistrate has no actor row either (LLM-1323).
+			if sim.IsVisitorActorID(actorID) || sim.IsMagistrateActorID(actorID) {
 				continue
 			}
 			if _, err := tx.Exec(ctx, upsertSQLM,

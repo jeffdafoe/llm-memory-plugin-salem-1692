@@ -485,6 +485,10 @@ func resolveAddressee(to, text string, w *World, peerIDs []ActorID) ActorID {
 			if strings.ToLower(a.DisplayName) == want {
 				return pid
 			}
+			// A prompt names him "the Magistrate" (LLM-1323).
+			if IsMagistrateActorID(pid) && want == "the magistrate" {
+				return pid
+			}
 			if fields := strings.Fields(a.DisplayName); len(fields) > 0 && strings.ToLower(fields[0]) == want {
 				return pid
 			}

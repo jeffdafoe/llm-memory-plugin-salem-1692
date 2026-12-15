@@ -415,28 +415,31 @@ func JoinHuddle(actorID ActorID, structureID StructureID, sceneID SceneID, now t
 			}
 			w.emit(joinedEvt)
 
-			tryStampWarrant(w, actor, WarrantMeta{
-				TriggerActorID: actorID,
-				SourceEventID:  joinedEvt.EventID(),
-				RootEventID:    joinedEvt.RootEventID(),
-				SourceActorID:  actorID,
-				HuddleID:       huddleID,
-				SceneID:        sceneID,
-				OccurredAt:     now,
-				Reason:         HuddlePartReason{K: WarrantKindHuddleJoined, PeerIDs: otherMembers},
-			}, now)
-			for _, id := range otherMembers {
-				if other, ok := w.Actors[id]; ok {
-					tryStampWarrant(w, other, WarrantMeta{
-						TriggerActorID: actorID,
-						SourceEventID:  joinedEvt.EventID(),
-						RootEventID:    joinedEvt.RootEventID(),
-						SourceActorID:  actorID,
-						HuddleID:       huddleID,
-						SceneID:        sceneID,
-						OccurredAt:     now,
-						Reason:         BasicWarrantReason{K: WarrantKindHuddlePeerJoined},
-					}, now)
+			// Coming into a court that sits gives nobody a turn (LLM-1323).
+			if !courtQuiets(w, structureID) {
+				tryStampWarrant(w, actor, WarrantMeta{
+					TriggerActorID: actorID,
+					SourceEventID:  joinedEvt.EventID(),
+					RootEventID:    joinedEvt.RootEventID(),
+					SourceActorID:  actorID,
+					HuddleID:       huddleID,
+					SceneID:        sceneID,
+					OccurredAt:     now,
+					Reason:         HuddlePartReason{K: WarrantKindHuddleJoined, PeerIDs: otherMembers},
+				}, now)
+				for _, id := range otherMembers {
+					if other, ok := w.Actors[id]; ok {
+						tryStampWarrant(w, other, WarrantMeta{
+							TriggerActorID: actorID,
+							SourceEventID:  joinedEvt.EventID(),
+							RootEventID:    joinedEvt.RootEventID(),
+							SourceActorID:  actorID,
+							HuddleID:       huddleID,
+							SceneID:        sceneID,
+							OccurredAt:     now,
+							Reason:         BasicWarrantReason{K: WarrantKindHuddlePeerJoined},
+						}, now)
+					}
 				}
 			}
 
@@ -766,15 +769,18 @@ func leaveCurrentHuddleAs(w *World, actor *Actor, now time.Time, peerKind Warran
 	}, now)
 	for _, id := range remaining {
 		if other, ok := w.Actors[id]; ok {
-			tryStampWarrant(w, other, WarrantMeta{
-				TriggerActorID: actor.ID,
-				SourceEventID:  leftEvt.EventID(),
-				RootEventID:    leftEvt.RootEventID(),
-				SourceActorID:  actor.ID,
-				HuddleID:       huddleID,
-				OccurredAt:     now,
-				Reason:         BasicWarrantReason{K: peerKind},
-			}, now)
+			// Somebody leaving a court that sits gives the rest no turn (LLM-1323).
+			if !courtQuiets(w, huddle.StructureID) {
+				tryStampWarrant(w, other, WarrantMeta{
+					TriggerActorID: actor.ID,
+					SourceEventID:  leftEvt.EventID(),
+					RootEventID:    leftEvt.RootEventID(),
+					SourceActorID:  actor.ID,
+					HuddleID:       huddleID,
+					OccurredAt:     now,
+					Reason:         BasicWarrantReason{K: peerKind},
+				}, now)
+			}
 			// ZBBS-WORK-370: a member that was awaiting a reply from the
 			// leaver is no longer owed one — the leaver is gone.
 			other.satisfyAwaitedReplyFrom(actor.ID)

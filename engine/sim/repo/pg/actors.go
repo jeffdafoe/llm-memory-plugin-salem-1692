@@ -1570,6 +1570,9 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 		if a.FamiliarOf != "" {
 			continue // a familiar (LLM-800) is rebuilt from its owner's Wearing, never stored
 		}
+		if sim.IsMagistrateActorID(a.ID) {
+			continue // in the world only while the court sits (LLM-1323)
+		}
 		if strings.TrimSpace(string(a.ID)) == "" {
 			return fmt.Errorf("pg actors SaveSnapshot: empty ActorID (map key=%s)", key)
 		}

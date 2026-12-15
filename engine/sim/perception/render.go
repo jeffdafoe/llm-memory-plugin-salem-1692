@@ -294,6 +294,7 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	renderVendorOperating(&ephemeral, p.AtOwnBusinessOperating, p.VendorTradeSlow)
 	renderKeeperAwayFromPost(&ephemeral, p.KeeperAwayFromPost)
 	renderSurroundings(&ephemeral, p.Surroundings)
+	renderCourtSitting(&ephemeral, p.AtCourt)
 	renderAnchors(&ephemeral, p.Anchors, p.DutySteer != nil && p.DutySteer.AtPost, p.Surroundings.InsideStructureID)
 	renderDutySteer(&ephemeral, p.DutySteer)
 	renderEveningLeisure(&ephemeral, p.EveningLeisure)
@@ -3914,7 +3915,7 @@ const offerLotPointer = "A counter changes only the price of the goods offered; 
 // unlike CanOfferLot there is no huddle clause. handlers'
 // TestCanOfferTradeMatchesOfferTradeGate pins the two together.
 func CanOfferTrade(p Payload) bool {
-	if p.VisitorCommerceStripped {
+	if p.VisitorCommerceStripped || p.AtCourt {
 		return false
 	}
 	if p.Laboring != nil && !p.Laboring.Free {
@@ -3935,7 +3936,7 @@ func CanOfferTrade(p Payload) bool {
 // a buy cue names as here in the same building (NamesCoPresentSeller), whom the
 // pay call's withHuddleBootstrap draws into a conversation on that same call.
 func CanPayWithItem(p Payload) bool {
-	if p.Actor.InFlightMove != nil || p.VisitorCommerceStripped || bakingNow(p) {
+	if p.Actor.InFlightMove != nil || p.VisitorCommerceStripped || p.AtCourt || bakingNow(p) {
 		return false
 	}
 	return len(p.Surroundings.HuddleMembers) > 0 || NamesCoPresentSeller(p)
@@ -4057,7 +4058,7 @@ func (a quoteTakeAbility) forPeople(lines []sim.QuoteLine, consumerIDs []sim.Act
 }
 
 func CanOfferLot(p Payload) bool {
-	if len(p.Surroundings.HuddleMembers) == 0 || p.VisitorCommerceStripped {
+	if len(p.Surroundings.HuddleMembers) == 0 || p.VisitorCommerceStripped || p.AtCourt {
 		return false
 	}
 	return p.Laboring == nil || p.Laboring.Free

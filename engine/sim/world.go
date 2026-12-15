@@ -1631,6 +1631,7 @@ type World struct {
 	music              Music        // who is playing the fiddle (fiddle.go)
 	dance              danceTurn    // who has the dance floor (dance.go)
 	party              *tavernParty // the villagers are called to the Tavern (tavern_party.go)
+	courtRoom          *courtRoom   // the court sits in the Meeting House (court_room.go)
 	sightingTick       sightingTickerState
 	grazerTick         grazerTickerState
 	sceneQuoteSweep    sceneQuoteSweepState
@@ -2023,7 +2024,8 @@ func (w *World) AppendActionLogDurable(row DurableActionLogRow) {
 	// id is the only signal" case, and matches the full ^vstr-[0-9a-f]{8}$ mint
 	// shape, so a merely prefix-shaped out-of-band id still fails loudly at the
 	// insert rather than being silently swallowed as a NULL-author row.
-	if a := w.Actors[row.ActorID]; (a != nil && a.VisitorState != nil) || IsVisitorActorID(row.ActorID) {
+	// The Magistrate (LLM-1323) has no actor row either, so he is kept by name too.
+	if a := w.Actors[row.ActorID]; (a != nil && a.VisitorState != nil) || IsVisitorActorID(row.ActorID) || IsMagistrateActorID(row.ActorID) {
 		row.ActorID = ""
 	}
 	_ = sink.Append(w.LifecycleContext(), row)
@@ -3270,6 +3272,7 @@ func (w *World) publishedActorSnapshot(a *Actor, now time.Time, ledgerLoopHuddle
 	// the same reason as Returner above — it needs WorldSettings.
 	sa.ReplyPacingWindow = replyPacedCadence(w, a, now)
 	sa.PartyAt = partyPlace(w, a.ID)
+	sa.AtCourt = atCourt(w, a)
 	sa.Dancing = dancing(w, a)
 	// Co-presence for the unhuddled (ZBBS-WORK-407): precompute who an
 	// unhuddled conversational NPC would reach if it spoke now, so perception's
@@ -3382,7 +3385,7 @@ func (w *World) publishedActorSnapshot(a *Actor, now time.Time, ledgerLoopHuddle
 	// kinds — Render is the NPC reactor-tick path (never a PC or decorative), so
 	// the flag would be inert noise on any other kind (matches the co-presence gate above).
 	if huddleLoopEnabled(w.Settings) && (a.Kind == KindNPCStateful || a.Kind == KindNPCShared) && a.CurrentHuddleID != "" {
-		if h := w.Huddles[a.CurrentHuddleID]; h != nil && !huddlePCAttended(h, now) {
+		if h := w.Huddles[a.CurrentHuddleID]; h != nil && !huddlePCAttended(h, now) && !courtHuddle(w, h.ID) {
 			// The steer arms on EITHER a repetitive utterance loop or a silent
 			// transactional-futility loop (LLM-309), so an all-mechanical
 			// offer→decline standoff gets the same gentle nudge as a chatty one.

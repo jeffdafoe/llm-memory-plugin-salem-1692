@@ -510,6 +510,9 @@ func propagateRumorOnSpeak(w *World, h *Huddle, speakerID ActorID, at time.Time)
 		if h.LastUtteranceAtBy(id).IsZero() {
 			continue // silent bystander — active conversants only
 		}
+		if IsMagistrateActorID(id) {
+			continue // he carries no gossip (LLM-1323)
+		}
 		if listener := w.Actors[id]; listener != nil {
 			listener.learnRumor(spread, at) // subject filtered inside learnRumor
 		}
