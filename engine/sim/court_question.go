@@ -121,6 +121,10 @@ type CourtAsk struct {
 	// Since is the court the question is for, by when it began. In another one it is
 	// refused with ErrCourtNotSitting (InCourtSince). Zero: whichever sits now.
 	Since time.Time
+	// Dealings is what each person reads of their own trades with those whom the matter
+	// concerns, when the turn is theirs (CourtOwnDealings). It is never changed after that.
+	// Nil: the question is for no matter.
+	Dealings map[ActorID][]CourtDealings
 }
 
 // CourtAnswer is what came of one person's turn, with their words when they answered:
@@ -202,6 +206,8 @@ type CourtQuestionSnapshot struct {
 	// many of the newest as fit. Gap: lines between the two are left out.
 	Testimony []CourtLine
 	Gap       bool
+	// Dealings is their own trades with those whom the matter concerns. Empty: none.
+	Dealings []CourtDealings
 }
 
 // courtTestimony is what was said in the court's conversation. A conversation keeps only
@@ -789,7 +795,7 @@ func courtQuestionFor(w *World, a *Actor) *CourtQuestionSnapshot {
 		return nil
 	}
 	q := c.Question
-	out := &CourtQuestionSnapshot{ID: q.ID, Text: q.Ask.Text, ToRoom: q.To == nil, Ruled: c.Ruled}
+	out := &CourtQuestionSnapshot{ID: q.ID, Text: q.Ask.Text, ToRoom: q.To == nil, Ruled: c.Ruled, Dealings: q.Ask.Dealings[a.ID]}
 	out.Testimony, out.Gap = c.Testimony.shown(courtTestimonyShownRunes)
 	return out
 }

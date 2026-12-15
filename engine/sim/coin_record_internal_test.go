@@ -484,9 +484,10 @@ func TestRehydrateCoinRecordOnLoad_ClassifiesHistoricalLedgerRowsAsGoods(t *test
 // engine-ownership rests instead on the cascade subscriber owning the whole payload
 // of the row it writes.
 func TestGoodsMarkersAreWrittenOnlyByTheEngine(t *testing.T) {
-	assertMarkerWrittenOnlyBy(t, `"lodging_grant"`, "lodger_rebook.go")
+	// The court's lines about a villager's own trades read both keys (LLM-1331).
+	assertMarkerWrittenOnlyBy(t, `"lodging_grant"`, "lodger_rebook.go", "court_dealings.go")
 	// The settlements reader decodes the key through a json tag; it never writes it.
-	assertMarkerWrittenOnlyBy(t, `"order_balance"`, "coin_record_orders.go", filepath.Join("repo", "pg", "action_log.go"))
+	assertMarkerWrittenOnlyBy(t, `"order_balance"`, "coin_record_orders.go", filepath.Join("repo", "pg", "action_log.go"), "court_dealings.go")
 }
 
 // assertMarkerWrittenOnlyBy checks the literal appears only in writer and in the
