@@ -17,8 +17,13 @@ const (
 	// DefaultCourtAfterRuling is how long he has after a ruling, to hear those it
 	// concerns and to close the court.
 	DefaultCourtAfterRuling = 5 * time.Minute
-	// DefaultCourtLinger is how long nobody is called back to work after he has left.
+	// DefaultCourtLinger is how long, at the most, nobody is called back to work after he
+	// has left.
 	DefaultCourtLinger = 10 * time.Minute
+	// DefaultCourtQuiet is how long nobody has spoken there when the talk after the court
+	// counts as over, and people are let go before that time is up (court_after.go). In the
+	// first live court the longest silence between two lines was 16 seconds.
+	DefaultCourtQuiet = time.Minute
 	// DefaultCourtRounds is how many answers of his model one matter may take in the
 	// room. Each one sends the whole hearing again, so this bounds what it can cost.
 	DefaultCourtRounds = 60
@@ -34,6 +39,7 @@ type CourtPace struct {
 	RulingLead  time.Duration
 	AfterRuling time.Duration
 	Linger      time.Duration
+	Quiet       time.Duration
 	Rounds      int
 
 	// How long the court waits for answers (court_question.go).
@@ -54,6 +60,7 @@ func courtPace(s *WorldSettings) CourtPace {
 		RulingLead:     span(s.CourtRulingLead, DefaultCourtRulingLead, maxCourtSpan),
 		AfterRuling:    span(s.CourtAfterRuling, DefaultCourtAfterRuling, 30*time.Minute),
 		Linger:         span(s.CourtLinger, DefaultCourtLinger, time.Hour),
+		Quiet:          span(s.CourtQuiet, DefaultCourtQuiet, 10*time.Minute),
 		Rounds:         min(courtOr(s.CourtRounds, DefaultCourtRounds), maxCourtRounds),
 		VillagerWait:   span(s.CourtVillagerWait, CourtVillagerWait, 3*time.Minute),
 		PlayerWait:     span(s.CourtPlayerWait, CourtPlayerWait, 5*time.Minute),

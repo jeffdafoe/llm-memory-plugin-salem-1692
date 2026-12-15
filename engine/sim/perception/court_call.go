@@ -40,6 +40,8 @@ type CourtCallView struct {
 	NeedFirst bool
 	// Over: the Magistrate has left, and they are still there (LLM-1327).
 	Over bool
+	// Free: the talk after the court is over as well, and they are let go (LLM-1332).
+	Free bool
 }
 
 // HoldsTurn reports whether the section alone is a reason for a turn (the no-op
@@ -57,14 +59,16 @@ func (v *CourtCallView) Waiting() bool {
 
 // buildCourtCall lifts the call off the snapshot, or nil when none concerns the
 // subject. An urgent need outranks an invitation, so that is left out until the
-// need is eased; a summons stays and says to see to the need first.
+// need is eased; a summons stays and says to see to the need first. So does the time
+// after the court, also for somebody who is let go: for a hired hand the section is what
+// gives him move_to (gateTools).
 func buildCourtCall(snap *sim.Snapshot, a *sim.ActorSnapshot) *CourtCallView {
 	if snap == nil || a == nil || a.CourtCall == nil {
 		return nil
 	}
 	c := a.CourtCall
 	red := hasRedNeed(a, snap)
-	if red && !c.Answering() {
+	if red && !c.Answering() && !c.Over {
 		return nil
 	}
 	place, ok := resolveStructureLabel(snap, c.At)
@@ -82,6 +86,7 @@ func buildCourtCall(snap *sim.Snapshot, a *sim.ActorSnapshot) *CourtCallView {
 		Coming:    c.Coming,
 		NeedFirst: red,
 		Over:      c.Over,
+		Free:      c.Free,
 	}
 }
 
@@ -164,10 +169,17 @@ func renderCourtCall(b *strings.Builder, v *CourtCallView) {
 	switch {
 	case v.Over:
 		b.WriteString("## The court is over\n")
-		fmt.Fprintf(b, "The Magistrate has closed his court at %s and gone, and hears nothing more that is said here. Those who are still here may talk over what was said. ", place)
-		if v.NeedFirst {
+		fmt.Fprintf(b, "The Magistrate has closed his court at %s and gone, and hears nothing more that is said here. ", place)
+		if !v.Free {
+			b.WriteString("Those who are still here may talk over what was said. ")
+		}
+		switch {
+		case v.NeedFirst:
 			b.WriteString("Your own need is urgent: see to it first.\n\n")
-		} else {
+		case v.Free:
+			// Speaking ends the turn, so a goodbye alone leaves them standing there.
+			b.WriteString("The court keeps you here no longer. If you mean to go, walk there (move_to): a goodbye by itself takes you nowhere.\n\n")
+		default:
 			b.WriteString("Nothing calls you away just yet: stay a while, or go about your day.\n\n")
 		}
 	case v.Here:
@@ -223,6 +235,8 @@ func renderCourtCall(b *strings.Builder, v *CourtCallView) {
 func renderCourtCallWarrantLine(n int, r sim.CourtCallWarrantReason) string {
 	var line string
 	switch {
+	case r.Free:
+		line = "The time after the Magistrate's court is over, and it keeps nobody at the Meeting House any longer."
 	case r.Left:
 		line = "The Magistrate has closed the court and left the Meeting House."
 	case r.Over && r.Sat:

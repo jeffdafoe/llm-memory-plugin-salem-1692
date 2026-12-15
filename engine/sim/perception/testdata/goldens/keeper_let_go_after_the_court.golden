@@ -1,0 +1,22 @@
+# Your turn
+
+## Since your last turn
+1. The time after the Magistrate's court is over, and it keeps nobody at the Meeting House any longer.
+
+
+## You
+Coins in your purse: 44.
+
+## Around you
+You are inside the Meeting House, with no one else here to hear you speak.
+It is morning in the village.
+It is about 11:30 in the morning.
+
+You keep your trade at the General Store (destination: general_store), and your home is at the Thorne Residence (destination: thorne_residence).
+
+It is your working hours, yet you are away from your post — make your way to the General Store (destination: general_store) now.
+
+## The court is over
+The Magistrate has closed his court at the Meeting House and gone, and hears nothing more that is said here. The court keeps you here no longer. If you mean to go, walk there (move_to): a goodbye by itself takes you nowhere.
+
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

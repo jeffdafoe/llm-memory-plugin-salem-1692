@@ -334,11 +334,12 @@ func buildSettingRegistry() []SettingSpec {
 		durationSetting("court_limit_minutes", SettingEffectImmediate, func(s *WorldSettings) *time.Duration { return &s.CourtLimit }),
 		// LLM-1327: read by courtPace. A court that is under way keeps the first three and
 		// the rounds it started with. The waits are read at each question, and the minutes
-		// after the court when he leaves.
+		// after the court when he leaves. The quiet that ends them early is read at each look.
 		durationSetting("court_late_wait_minutes", SettingEffectImmediate, func(s *WorldSettings) *time.Duration { return &s.CourtLateWait }),
 		durationSetting("court_ruling_lead_minutes", SettingEffectImmediate, func(s *WorldSettings) *time.Duration { return &s.CourtRulingLead }),
 		durationSetting("court_after_ruling_minutes", SettingEffectImmediate, func(s *WorldSettings) *time.Duration { return &s.CourtAfterRuling }),
 		durationSetting("court_linger_minutes", SettingEffectImmediate, func(s *WorldSettings) *time.Duration { return &s.CourtLinger }),
+		durationSetting("court_quiet_seconds", SettingEffectImmediate, func(s *WorldSettings) *time.Duration { return &s.CourtQuiet }),
 		intSetting("court_rounds", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.CourtRounds }),
 		durationSetting("court_villager_wait_seconds", SettingEffectImmediate, func(s *WorldSettings) *time.Duration { return &s.CourtVillagerWait }),
 		durationSetting("court_player_wait_seconds", SettingEffectImmediate, func(s *WorldSettings) *time.Duration { return &s.CourtPlayerWait }),

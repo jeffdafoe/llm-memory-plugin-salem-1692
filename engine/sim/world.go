@@ -305,6 +305,7 @@ type WorldSettings struct {
 	CourtRulingLead     time.Duration
 	CourtAfterRuling    time.Duration
 	CourtLinger         time.Duration
+	CourtQuiet          time.Duration
 	CourtRounds         int
 	CourtVillagerWait   time.Duration
 	CourtPlayerWait     time.Duration

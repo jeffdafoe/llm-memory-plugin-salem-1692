@@ -401,6 +401,7 @@ func SpeakTo(speakerID ActorID, text, to string, mentions []SpeakMention, hasNew
 			}
 			// Last, because an answer moves the court on to the next person (LLM-1328).
 			noteCourtSpeech(w, actor, text, at)
+			noteCourtAfterSpeech(w, actor, at)
 			return nil, nil
 		},
 	}
