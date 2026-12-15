@@ -47,8 +47,10 @@ type fakeRequests struct {
 	rows   map[sim.CourtCaseID]sim.CourtVisibilityRequest
 	writes int
 	fail   func(ctx context.Context) error
-	onSave func()
-	noRead error
+	// refuses is a request that cannot be written.
+	refuses func(q sim.CourtVisibilityRequest) bool
+	onSave  func()
+	noRead  error
 }
 
 func (f *fakeRequests) LoadVisibilityRequests(context.Context) ([]sim.CourtVisibilityRequest, error) {
@@ -84,6 +86,9 @@ func (f *fakeRequests) write(ctx context.Context, change func()) error {
 }
 
 func (f *fakeRequests) SaveVisibilityRequest(ctx context.Context, q sim.CourtVisibilityRequest) error {
+	if f.refuses != nil && f.refuses(q) {
+		return errors.New("a check of the table")
+	}
 	return f.write(ctx, func() { f.rows[q.CaseID] = q })
 }
 
@@ -539,6 +544,30 @@ func TestRequestMailRefused(t *testing.T) {
 	}
 }
 
+// Nor does one that cannot be saved, or whose mark cannot.
+func TestRequestThatCannotBeSaved(t *testing.T) {
+	for _, mark := range []bool{false, true} {
+		d, store, mail, _ := silentDay(t, tools(rulesAsking(asksFor("The first", ""))), tools(rulesAsking(asksFor("The second", ""))))
+		d.file(clock(9, 30), "The whetstone was stolen.", "Lewis Walker")
+		store.refuses = func(q sim.CourtVisibilityRequest) bool { return q.Want == "The first" && q.MailedAt.IsZero() != mark }
+		d.tick()
+		d.minutes(5)
+		mails := 1
+		if mark {
+			mails = 2
+		}
+		marked := 0
+		for _, q := range store.rows {
+			if !q.MailedAt.IsZero() {
+				marked++
+			}
+		}
+		if mail.count() != mails || marked != 1 {
+			t.Errorf("the mark %v: %d mails, %d marks, want %d and 1", mark, mail.count(), marked, mails)
+		}
+	}
+}
+
 // With little time left in the hearing, the ruling does not wait for the table at all.
 func TestRequestTakesNoTimeFromTheRuling(t *testing.T) {
 	store := &fakeRequests{rows: map[sim.CourtCaseID]sim.CourtVisibilityRequest{}}
@@ -722,13 +751,14 @@ func TestRequestMailKeepsTheVillageInItsQuotes(t *testing.T) {
 		"",
 		"%s %[1]s %d",
 		"```\n> \n",
+		"![a picture](https://example.org/p.png)",
 	} {
 		own, quotes := split(mailWith(nasty))
 		if !slices.Equal(own, plain) || len(quotes) != 7 {
 			t.Errorf("%q changes the mail's own text:\n%s", nasty, mailWith(nasty))
 		}
 		for _, q := range quotes {
-			if strings.ContainsAny(q[2:], "<>") || visible(q) != strings.TrimSpace(q) {
+			if strings.ContainsAny(q[2:], "<>[]") || visible(q) != strings.TrimSpace(q) {
 				t.Errorf("%q is quoted as %q", nasty, q)
 			}
 		}

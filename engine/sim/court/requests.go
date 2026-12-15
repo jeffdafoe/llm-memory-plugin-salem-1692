@@ -47,8 +47,8 @@ const (
 	requestSaveTimeout = 3 * time.Second
 	leastForSave       = 30 * time.Second
 	mailTimeout        = 15 * time.Second
-	// earlierTimeout bounds what is read of his earlier requests when a session opens.
-	earlierTimeout = 10 * time.Second
+	// readTimeout bounds what is read of his requests and their answers at one time.
+	readTimeout = 10 * time.Second
 	// A mail that cannot be sent is tried again after a minute, then two, four, and so on
 	// up to maxMailWait, without end.
 	maxMailWait = time.Hour
@@ -109,6 +109,8 @@ func (b *requestBook) load(ctx context.Context) error {
 	if loaded {
 		return nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
 	rows, err := b.store.LoadVisibilityRequests(ctx)
 	if err != nil {
 		return err
@@ -251,11 +253,8 @@ func (r *Runner) deliverRequests() {
 		return // the engine stops
 	}
 	for _, c := range cases {
-		if err := r.deliver(b, c); err != nil {
-			if r.ctx.Err() == nil {
-				log.Printf("court: %s: the visibility request: %v", c.ID, err)
-			}
-			return // the others would most likely fail too, and have their turn next minute
+		if err := r.deliver(b, c); err != nil && r.ctx.Err() == nil {
+			log.Printf("court: %s: the visibility request: %v", c.ID, err)
 		}
 	}
 }
@@ -365,10 +364,11 @@ func cut(s string, n int) (string, bool) {
 
 // quoted is a text from the village, or one that can repeat words from it, as one quoted
 // line of a mail. It stays on its line, so nothing in it can look like the mail's own
-// text. Angle brackets are changed, so that it cannot look like a tag of the program that
-// shows the mail to its reader, an AI agent with admin rights.
+// text. Brackets are changed, so that it cannot look like a tag of the program that shows
+// the mail to its reader, an AI agent with admin rights, nor be a link or a picture where
+// mail is shown as Markdown.
 func quoted(s string) string {
-	s = strings.NewReplacer("<", "‹", ">", "›").Replace(visible(s))
+	s = strings.NewReplacer("<", "‹", ">", "›", "[", "(", "]", ")").Replace(visible(s))
 	if s == "" {
 		s = "(nothing)"
 	}
@@ -444,7 +444,7 @@ func (r *Runner) earlierRequests(ctx context.Context, loc *time.Location) string
 	if b == nil {
 		return ""
 	}
-	ctx, cancel := context.WithTimeout(ctx, earlierTimeout)
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
 	const unread = "What you have asked for so far could not be read just now.\n"
 	if err := b.load(ctx); err != nil {
