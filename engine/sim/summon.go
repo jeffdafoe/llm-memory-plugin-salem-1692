@@ -474,12 +474,13 @@ func resolveSummonTarget(w *World, raw string) (ActorID, bool, bool) {
 	if trimmed == "" {
 		return "", false, false
 	}
-	if _, ok := w.Actors[ActorID(trimmed)]; ok {
+	if _, ok := w.Actors[ActorID(trimmed)]; ok && !IsMagistrateActorID(ActorID(trimmed)) {
 		return ActorID(trimmed), true, false
 	}
 	var found ActorID
 	for id, a := range w.Actors {
-		if a == nil {
+		// Nobody sends for the Magistrate: he comes when the court sits (LLM-1323).
+		if a == nil || IsMagistrateActorID(id) {
 			continue
 		}
 		if summonTargetMatches(a.DisplayName, trimmed) {

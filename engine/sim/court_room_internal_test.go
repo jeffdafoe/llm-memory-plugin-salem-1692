@@ -1,0 +1,558 @@
+package sim
+
+import (
+	"errors"
+	"math/rand"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/roomlayout"
+)
+
+var courtNoon = time.Date(2026, 12, 15, 17, 0, 0, 0, time.UTC)
+
+// courtRoomWorld is the Meeting House with Constable Gideon Marsh at his post, Elizabeth
+// Ellis and John Ellis on the benches, and Anne Walker out on the road. Nobody is in
+// a conversation.
+func courtRoomWorld(t *testing.T) (*World, *recordingActionLogSink) {
+	t.Helper()
+	w := lrWorld()
+	w.Huddles = map[HuddleID]*Huddle{}
+	w.Scenes = map[SceneID]*Scene{}
+	w.outdoorActors = map[ActorID]struct{}{}
+	w.actorsByStructure = map[StructureID]map[ActorID]struct{}{}
+	w.actorsByHuddle = map[HuddleID]map[ActorID]struct{}{}
+	w.Sprites = map[SpriteID]*Sprite{magistrateSpriteID: {ID: magistrateSpriteID}}
+	sink := &recordingActionLogSink{}
+	w.SetActionLogSink(sink)
+	RegisterAcquaintanceSubscriber(w)
+	placeInteriorShop(w, meetingHouseID)
+	for _, a := range []*Actor{
+		{ID: "gideon", DisplayName: "Constable Gideon Marsh", Kind: KindNPCStateful, WorkStructureID: meetingHouseID, Attributes: map[string][]byte{AttrConstable: nil}},
+		{ID: "elizabeth", DisplayName: "Elizabeth Ellis", Kind: KindNPCShared},
+		{ID: "john", DisplayName: "John Ellis", Kind: KindNPCStateful},
+		{ID: "anne", DisplayName: "Anne Walker", Kind: KindNPCShared},
+	} {
+		addCourtActor(w, a, a.ID != "anne")
+	}
+	return w, sink
+}
+
+func addCourtActor(w *World, a *Actor, inside bool) *Actor {
+	a.State = StateIdle
+	w.Actors[a.ID] = a
+	w.outdoorActors[a.ID] = struct{}{}
+	if inside {
+		setActorInsideStructure(w, a, meetingHouseID)
+	}
+	return a
+}
+
+func mustCourt(t *testing.T, w *World, cmd Command) any {
+	t.Helper()
+	out, err := cmd.Fn(w)
+	if err != nil {
+		t.Fatalf("court command: %v", err)
+	}
+	return out
+}
+
+func courtNames(people []CourtPerson) string {
+	var out []string
+	for _, p := range people {
+		out = append(out, p.Name)
+	}
+	return strings.Join(out, ", ")
+}
+
+// clearWarrants forgets the turns people are waiting for; warranted lists who waits.
+func clearWarrants(w *World) {
+	for _, a := range w.Actors {
+		a.Warrants, a.WarrantedSince, a.WarrantDueAt = nil, nil, nil
+	}
+}
+
+func warranted(w *World) string {
+	var out []string
+	for id, a := range w.Actors {
+		if len(a.Warrants) > 0 {
+			out = append(out, string(id))
+		}
+	}
+	slices.Sort(out)
+	return strings.Join(out, ", ")
+}
+
+func TestEnterCourt(t *testing.T) {
+	w, _ := courtRoomWorld(t)
+	var created *NPCCreated
+	w.Subscribe(SubscriberFunc(func(_ *World, e Event) {
+		if c, ok := e.(*NPCCreated); ok {
+			created = c
+		}
+	}))
+	view := mustCourt(t, w, EnterCourt(courtNoon)).(CourtRoomView)
+
+	a := w.Actors[MagistrateActorID]
+	if a == nil || a.Kind != KindDecorative || a.DisplayName != "Magistrate" || a.LLMAgent != "" || a.Coins != 0 || a.WorkStructureID != "" || a.HomeStructureID != "" {
+		t.Fatalf("the Magistrate = %+v", a)
+	}
+	place := roomlayout.For(string(meetingHouseID)).StationFor(roomlayout.UseCourt)
+	if place == nil || a.RoomSquare == nil || *a.RoomSquare != place.Square || a.InsideStructureID != meetingHouseID {
+		t.Errorf("he stands at %v in %q, want %+v", a.RoomSquare, a.InsideStructureID, place)
+	}
+	if created == nil || created.ActorID != a.ID || created.InsideStructureID != meetingHouseID || created.RoomSquare == nil || *created.RoomSquare != place.Square || created.Sprite == nil {
+		t.Errorf("the clients are told %+v, want him with his look, in the Meeting House, at his place", created)
+	}
+	if got := courtNames(view.People); !view.Sitting || got != "Constable Gideon Marsh, Elizabeth Ellis, John Ellis" {
+		t.Errorf("in the room: %q (sitting %v)", got, view.Sitting)
+	}
+	if !view.People[0].Constable || view.People[1].Constable {
+		t.Errorf("who is the constable: %+v", view.People)
+	}
+	// Everyone in one conversation, and nobody given a turn by it.
+	for _, id := range []ActorID{"gideon", "elizabeth", "john"} {
+		if h := w.Actors[id].CurrentHuddleID; h == "" || h != a.CurrentHuddleID {
+			t.Errorf("%s is in conversation %q, want the court's %q", id, h, a.CurrentHuddleID)
+		}
+	}
+	if got := warranted(w); got != "" {
+		t.Errorf("turns for %s because he came in, want none", got)
+	}
+	if w.Actors["gideon"].RoomSquare == nil || *w.Actors["gideon"].RoomSquare != roomlayout.For(string(meetingHouseID)).Keeper.Square {
+		t.Errorf("the constable stands at %v, want his own place", w.Actors["gideon"].RoomSquare)
+	}
+	// They know him only by his office.
+	for id, b := range w.Actors {
+		if _, knows := b.Acquaintances[MagistrateName]; knows {
+			t.Errorf("%s made his acquaintance", id)
+		}
+	}
+	if !atCourt(w, w.Actors["john"]) || atCourt(w, w.Actors["anne"]) || atCourt(w, a) {
+		t.Error("at court: want John, not Anne outside and not the Magistrate himself")
+	}
+}
+
+func TestCourtRefusals(t *testing.T) {
+	w, _ := courtRoomWorld(t)
+	refused := func(what string, cmd Command, want error) {
+		t.Helper()
+		if _, err := cmd.Fn(w); !errors.Is(err, want) {
+			t.Errorf("%s: %v, want %v", what, err, want)
+		}
+	}
+	refused("say before enter", SayInCourt("Silence.", "", courtNoon), ErrCourtNotSitting)
+	refused("leave before enter", LeaveCourt(courtNoon), ErrCourtNotSitting)
+	mustCourt(t, w, EnterCourt(courtNoon))
+	first := w.Actors[MagistrateActorID]
+	refused("enter twice", EnterCourt(courtNoon.Add(time.Minute)), ErrCourtSitting)
+	if w.Actors[MagistrateActorID] != first || !w.courtRoom.Since.Equal(courtNoon) {
+		t.Error("the second enter changed the court")
+	}
+	refused("no words", SayInCourt(" \n ", "", courtNoon), ErrCourtLineEmpty)
+	refused("too long", SayInCourt(strings.Repeat("a", CourtLineMaxRunes+1), "", courtNoon), ErrCourtLineTooLong)
+	var absent ErrCourtAbsent
+	if _, err := SayInCourt("Come forward.", "Anne Walker", courtNoon).Fn(w); !errors.As(err, &absent) || absent.Name != "Anne Walker" {
+		t.Errorf("a line to somebody who is not there: %v", err)
+	}
+	if h := w.Huddles[first.CurrentHuddleID]; len(h.RecentUtterances) != 0 {
+		t.Errorf("a refused line was heard: %+v", h.RecentUtterances)
+	}
+	mustCourt(t, w, LeaveCourt(courtNoon.Add(time.Minute)))
+	refused("leave twice", LeaveCourt(courtNoon.Add(time.Minute)), ErrCourtNotSitting)
+
+	delete(w.Structures, meetingHouseID)
+	refused("no Meeting House", EnterCourt(courtNoon), ErrCourtNoHouse)
+	if w.Actors[MagistrateActorID] != nil || w.courtRoom != nil {
+		t.Error("a refused enter left something behind")
+	}
+}
+
+func TestSayInCourt(t *testing.T) {
+	w, _ := courtRoomWorld(t)
+	var spoke *Spoke
+	w.Subscribe(SubscriberFunc(func(_ *World, e Event) {
+		if s, ok := e.(*Spoke); ok {
+			spoke = s
+		}
+	}))
+	mustCourt(t, w, EnterCourt(courtNoon))
+	// Lines the checks on villagers' speech refuse: a name of somebody absent, a
+	// claim of payment, and the same man spoken to again before he has answered.
+	lines := []string{
+		"Anne, who is not here, says you have paid for the room.",
+		"John Ellis,\n  hear the court.",
+		"John Ellis, hear the court.",
+	}
+	for i, line := range lines {
+		to := ""
+		if i > 0 {
+			to = "john ellis"
+		}
+		at := courtNoon.Add(time.Duration(i) * time.Second)
+		said := mustCourt(t, w, SayInCourt(line, to, at)).(CourtSaid)
+		if got := courtNames(said.HeardBy); got != "Constable Gideon Marsh, Elizabeth Ellis, John Ellis" {
+			t.Errorf("line %d heard by %q", i, got)
+		}
+		if (said.To != nil) != (i > 0) || (said.To != nil && said.To.ID != "john") {
+			t.Errorf("line %d said to %+v", i, said.To)
+		}
+	}
+	if spoke == nil || spoke.Text != "John Ellis, hear the court." || spoke.AddressedID != "john" || len(spoke.RecipientIDs) != 3 {
+		t.Fatalf("the last line on the wire: %+v", spoke)
+	}
+	h := w.Huddles[w.Actors[MagistrateActorID].CurrentHuddleID]
+	if len(h.RecentUtterances) != 3 || h.RecentUtterances[1].SpeakerName != "Magistrate" || h.RecentUtterances[1].Text != "John Ellis, hear the court." {
+		t.Errorf("what the room heard: %+v", h.RecentUtterances)
+	}
+	if got := mustCourt(t, w, SayInCourt("Constable.", "Gideon Marsh", courtNoon)).(CourtSaid); got.To == nil || got.To.ID != "gideon" {
+		t.Errorf("a name without its title reached %+v", got.To)
+	}
+	// Two people of one family name: nobody is guessed at.
+	if _, err := SayInCourt("Stand.", "Ellis", courtNoon).Fn(w); err == nil {
+		t.Error("\"Ellis\" was taken to mean one of the two")
+	}
+}
+
+// An empty room is no error: he reads and rules with nobody there.
+func TestCourtInAnEmptyRoom(t *testing.T) {
+	w, _ := courtRoomWorld(t)
+	for _, id := range []ActorID{"gideon", "elizabeth", "john"} {
+		setActorInsideStructure(w, w.Actors[id], "")
+	}
+	if view := mustCourt(t, w, EnterCourt(courtNoon)).(CourtRoomView); !view.Sitting || len(view.People) != 0 {
+		t.Errorf("view = %+v", view)
+	}
+	spoken := 0
+	w.Subscribe(SubscriberFunc(func(_ *World, e Event) {
+		if _, ok := e.(*Spoke); ok {
+			spoken++
+		}
+	}))
+	if said := mustCourt(t, w, SayInCourt("The matter is closed.", "", courtNoon)).(CourtSaid); len(said.HeardBy) != 0 || spoken != 1 {
+		t.Errorf("heard by %+v, lines spoken %d", said.HeardBy, spoken)
+	}
+	mustCourt(t, w, LeaveCourt(courtNoon))
+	if len(w.actorsByHuddle) != 0 {
+		t.Errorf("conversations left behind: %v", w.actorsByHuddle)
+	}
+}
+
+// People come and go by their own choice. Whoever comes in hears what is said from
+// then on; whoever is on the way out is not drawn back; nobody else gets a turn.
+func TestCourtPeopleComeAndGo(t *testing.T) {
+	w, sink := courtRoomWorld(t)
+	mustCourt(t, w, EnterCourt(courtNoon))
+	mustCourt(t, w, SayInCourt("The court is open.", "", courtNoon))
+
+	setActorInsideStructure(w, w.Actors["anne"], meetingHouseID)
+	said := mustCourt(t, w, SayInCourt("The court hears the matter of four shovels.", "", courtNoon.Add(time.Second))).(CourtSaid)
+	if got := courtNames(said.HeardBy); !strings.HasPrefix(got, "Anne Walker, ") {
+		t.Errorf("Anne came in, but the line was heard by %q", got)
+	}
+	sleeper := addCourtActor(w, &Actor{ID: "silence", DisplayName: "Silence Walker", Kind: KindNPCShared}, true)
+	sleeper.State = StateSleeping
+	stale := courtNoon.Add(-time.Hour)
+	addCourtActor(w, &Actor{ID: "gone", DisplayName: "Closed Tab", Kind: KindPC, LastPCSeenAt: &stale}, true)
+	evaluateFamiliars(w, courtNoon.Add(2*time.Second)) // the pass that runs every two seconds
+	if sleeper.CurrentHuddleID != "" || w.Actors["gone"].CurrentHuddleID != "" {
+		t.Error("a sleeper or an absent player was drawn in")
+	}
+
+	john := w.Actors["john"]
+	leaveCurrentHuddle(w, john, courtNoon.Add(3*time.Second))
+	john.MoveIntent = &MoveIntent{}
+	clearWarrants(w) // John's own turn for leaving
+	evaluateFamiliars(w, courtNoon.Add(4*time.Second))
+	if john.CurrentHuddleID != "" {
+		t.Error("John was drawn back on his way out")
+	}
+	setActorInsideStructure(w, john, "")
+	leaveCurrentHuddle(w, w.Actors["elizabeth"], courtNoon.Add(5*time.Second))
+	if got := warranted(w); got != "elizabeth" {
+		t.Errorf("turns for %q when Elizabeth left, want only her own", got)
+	}
+
+	// Each villager has one row in the conversation, which is what lets the night's
+	// note hold the lines they sat and heard.
+	rows := map[ActorID]int{}
+	for _, r := range sink.rows {
+		if r.ActionType == actionTypeEnterHuddle && r.HuddleID == w.Actors[MagistrateActorID].CurrentHuddleID {
+			rows[r.ActorID]++
+		}
+	}
+	if len(rows) != 4 || rows["anne"] != 1 || rows["john"] != 1 || rows["silence"] != 0 {
+		t.Errorf("rows in the conversation: %v, want one each for Gideon, Elizabeth, John and Anne", rows)
+	}
+	// John comes back. His walk ended the first stretch, so a second row opens another.
+	evaluateFamiliars(w, courtNoon.Add(6*time.Second))
+	john.MoveIntent = nil
+	setActorInsideStructure(w, john, meetingHouseID)
+	evaluateFamiliars(w, courtNoon.Add(8*time.Second))
+	last := sink.rows[len(sink.rows)-1]
+	if last.ActorID != "john" || last.ActionType != actionTypeEnterHuddle || last.HuddleID != w.Actors[MagistrateActorID].CurrentHuddleID {
+		t.Errorf("after John came back the last row is %+v, want one for him in the conversation", last)
+	}
+}
+
+func TestSpeechListenersAtCourt(t *testing.T) {
+	w, _ := courtRoomWorld(t)
+	seen := courtNoon
+	addCourtActor(w, &Actor{ID: "jeff", DisplayName: "Jefferey", Kind: KindPC, LastPCSeenAt: &seen}, true)
+	mustCourt(t, w, EnterCourt(courtNoon))
+	hud := w.Actors[MagistrateActorID].CurrentHuddleID
+	if w.Actors["jeff"].CurrentHuddleID != hud {
+		t.Fatal("the player is not in the court's conversation")
+	}
+	everyone := []ActorID{MagistrateActorID, "elizabeth", "gideon", "jeff", "john"}
+	for _, tc := range []struct {
+		name string
+		s    Spoke
+		want []ActorID
+	}{
+		{"the Magistrate to the room", Spoke{SpeakerID: MagistrateActorID, HuddleID: hud}, nil},
+		{"the Magistrate to John", Spoke{SpeakerID: MagistrateActorID, HuddleID: hud, AddressedID: "john"}, nil},
+		{"a player to the room", Spoke{SpeakerID: "jeff", HuddleID: hud}, nil},
+		{"a player to John", Spoke{SpeakerID: "jeff", HuddleID: hud, AddressedID: "john"}, []ActorID{"john"}},
+		{"John to the room", Spoke{SpeakerID: "john", HuddleID: hud}, nil},
+		{"John to Elizabeth", Spoke{SpeakerID: "john", HuddleID: hud, AddressedID: "elizabeth"}, []ActorID{"elizabeth"}},
+		{"John to somebody who did not hear", Spoke{SpeakerID: "john", HuddleID: hud, AddressedID: "anne"}, nil},
+	} {
+		tc.s.RecipientIDs = slices.DeleteFunc(slices.Clone(everyone), func(id ActorID) bool { return id == tc.s.SpeakerID })
+		tc.s.At = courtNoon
+		if got := SpeechListeners(w, &tc.s); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: turns for %v, want %v", tc.name, got, tc.want)
+		}
+	}
+	// Another conversation, and this one after the court, go on as they always do.
+	other := Spoke{SpeakerID: "anne", HuddleID: "hud-elsewhere", RecipientIDs: []ActorID{"moses", "lewis"}}
+	if got := SpeechListeners(w, &other); len(got) != 2 {
+		t.Errorf("elsewhere: turns for %v, want both listeners", got)
+	}
+	mustCourt(t, w, LeaveCourt(courtNoon))
+	after := Spoke{SpeakerID: "jeff", HuddleID: hud, RecipientIDs: []ActorID{"elizabeth", "gideon", "john"}}
+	if got := SpeechListeners(w, &after); len(got) != 3 {
+		t.Errorf("after the court: turns for %v, want all three listeners", got)
+	}
+}
+
+// A conversation under way goes on with him in it, and while the court sits it
+// neither grows old nor breaks up.
+func TestCourtKeepsTheConversation(t *testing.T) {
+	w, _ := courtRoomWorld(t)
+	w.Settings.HuddleLoopTimeout = time.Minute
+	mustCourt(t, w, EnsureColocatedHuddle("john", courtNoon.Add(-30*time.Minute)))
+	old := w.Actors["john"].CurrentHuddleID
+	h := w.Huddles[old]
+	h.AppendUtterance("john", "John Ellis", "A cold morning.", courtNoon.Add(-time.Minute), 1)
+	clearWarrants(w)
+
+	mustCourt(t, w, EnterCourt(courtNoon))
+	if got := w.Actors[MagistrateActorID].CurrentHuddleID; got != old || len(h.RecentUtterances) != 1 {
+		t.Fatalf("he is in %q with %d lines, want %q with its one line", got, len(h.RecentUtterances), old)
+	}
+	if got := warranted(w); got != "" {
+		t.Errorf("turns for %s because he joined them, want none", got)
+	}
+	// 40 minutes of the court, with the passes the engine runs meanwhile: in the first
+	// half he speaks, in the second only John does.
+	for at := courtNoon; at.Before(courtNoon.Add(40 * time.Minute)); at = at.Add(30 * time.Second) {
+		if at.Before(courtNoon.Add(20 * time.Minute)) {
+			mustCourt(t, w, SayInCourt("The court hears the matter of four shovels.", "", at))
+		} else {
+			mustCourt(t, w, Speak("john", "They were paid for, and never handed over.", at))
+		}
+		evaluateFamiliars(w, at)
+		mustCourt(t, w, EvaluateHuddleLoopSweep(at))
+		mustCourt(t, w, EvaluateHuddleSilenceSweep(at))
+		sa := w.publishedActorSnapshot(w.Actors["john"], at, nil, nil)
+		if !sa.AtCourt || sa.ConversationLingering || sa.ConversationRunLong || sa.ConversationLooping {
+			t.Fatalf("%s in: at court %v, told to wind down %v %v %v", at.Sub(courtNoon), sa.AtCourt, sa.ConversationLingering, sa.ConversationRunLong, sa.ConversationLooping)
+		}
+	}
+	if h.ConcludedAt != nil || w.Actors["john"].CurrentHuddleID != old {
+		t.Fatal("the conversation broke up while the court sat")
+	}
+	// An operator ends it: the next pass brings the room together again.
+	mustCourt(t, w, ConcludeHuddle(old, courtNoon.Add(41*time.Minute)))
+	evaluateFamiliars(w, courtNoon.Add(41*time.Minute))
+	if got := w.Actors[MagistrateActorID].CurrentHuddleID; got == "" || got == old || w.Actors["john"].CurrentHuddleID != got {
+		t.Errorf("after it was ended: he is in %q, John in %q", got, w.Actors["john"].CurrentHuddleID)
+	}
+}
+
+func TestLeaveCourt(t *testing.T) {
+	w, _ := courtRoomWorld(t)
+	var departed ActorID
+	w.Subscribe(SubscriberFunc(func(_ *World, e Event) {
+		if d, ok := e.(*ActorDeparted); ok {
+			departed = d.ActorID
+		}
+	}))
+	mustCourt(t, w, EnterCourt(courtNoon))
+	hud := w.Actors["john"].CurrentHuddleID
+	mustCourt(t, w, LeaveCourt(courtNoon.Add(time.Minute)))
+
+	if w.Actors[MagistrateActorID] != nil || w.courtRoom != nil || departed != MagistrateActorID {
+		t.Errorf("he is still here (clients told of %q leaving)", departed)
+	}
+	for at, people := range w.actorsByStructure {
+		if _, in := people[MagistrateActorID]; in {
+			t.Errorf("still counted in %s", at)
+		}
+	}
+	if _, out := w.outdoorActors[MagistrateActorID]; out {
+		t.Error("still counted outdoors")
+	}
+	if _, in := w.Huddles[hud].Members[MagistrateActorID]; in || w.Actors["john"].CurrentHuddleID != hud {
+		t.Error("want the others still talking, without him")
+	}
+	// This is how they learn that it is over.
+	if got := warranted(w); got != "elizabeth, gideon, john" {
+		t.Errorf("turns for %q, want everyone who was there", got)
+	}
+	if atCourt(w, w.Actors["john"]) {
+		t.Error("John is still at court")
+	}
+	// And the room is ready for another day.
+	mustCourt(t, w, EnterCourt(courtNoon.Add(24*time.Hour)))
+}
+
+// Deleted in the editor, he takes the court with him.
+func TestCourtEndsWithoutHim(t *testing.T) {
+	w, _ := courtRoomWorld(t)
+	mustCourt(t, w, EnterCourt(courtNoon))
+	a := w.Actors[MagistrateActorID]
+	leaveHuddleBeforeRemoval(w, a, courtNoon)
+	setActorInsideStructure(w, a, "")
+	delete(w.Actors, a.ID)
+	evaluateFamiliars(w, courtNoon.Add(2*time.Second))
+	if w.courtRoom != nil || atCourt(w, w.Actors["john"]) {
+		t.Error("the court still sits without him")
+	}
+}
+
+// The front is his: nobody is put there. A player who walked there keeps it until
+// they move, and then he takes it.
+func TestCourtPlace(t *testing.T) {
+	w, _ := courtRoomWorld(t)
+	front := roomlayout.For(string(meetingHouseID)).StationFor(roomlayout.UseCourt).Square
+	for i := range 40 {
+		a := addCourtActor(w, &Actor{ID: ActorID(rune('A' + i)), Kind: KindNPCShared}, true)
+		if a.RoomSquare != nil && *a.RoomSquare == front {
+			t.Fatalf("a villager was put at the court's place")
+		}
+	}
+	for i := range 40 {
+		id := ActorID(rune('A' + i))
+		setActorInsideStructure(w, w.Actors[id], "")
+		delete(w.Actors, id)
+	}
+
+	seen := courtNoon
+	jeff := addCourtActor(w, &Actor{ID: "jeff", DisplayName: "Jefferey", Kind: KindPC, LastPCSeenAt: &seen}, true)
+	if walkInRoom(w, jeff, front) == nil {
+		t.Fatal("the player cannot walk to the front")
+	}
+	mustCourt(t, w, EnterCourt(courtNoon))
+	him := w.Actors[MagistrateActorID]
+	if him.RoomSquare == nil || *him.RoomSquare == front || *jeff.RoomSquare != front {
+		t.Fatalf("he stands at %v and the player at %v", him.RoomSquare, jeff.RoomSquare)
+	}
+	if walkInRoom(w, jeff, roomlayout.Square{X: 5, Y: 8}) == nil {
+		t.Fatal("the player cannot walk off")
+	}
+	evaluateFamiliars(w, courtNoon.Add(2*time.Second))
+	if *him.RoomSquare != front {
+		t.Errorf("he stands at %v, want the front now that it is free", *him.RoomSquare)
+	}
+	// The pass that has idle guests wander leaves him there.
+	rng := rand.New(rand.NewSource(1))
+	for i := range 50 {
+		mustCourt(t, w, DriftInRooms(courtNoon.Add(time.Duration(i)*10*time.Minute), rng))
+	}
+	if *him.RoomSquare != front {
+		t.Errorf("he wandered to %v", *him.RoomSquare)
+	}
+}
+
+// A villager who names him in a trade, a gift or a hire finds nobody of that name
+// here, and nobody can send a messenger for him. Speech does reach him.
+func TestNobodyDealsWithTheMagistrate(t *testing.T) {
+	w, _ := courtRoomWorld(t)
+	seen := courtNoon
+	addCourtActor(w, &Actor{ID: "jeff", DisplayName: "Jefferey", Kind: KindPC, Coins: 20, LastPCSeenAt: &seen}, true)
+	mustCourt(t, w, EnterCourt(courtNoon))
+	john := w.Actors["john"]
+	john.Attributes = map[string][]byte{AttrWorker: nil}
+	john.Inventory = map[ItemKind]int{"ale": 3}
+	w.ItemKinds = map[ItemKind]*ItemKindDef{"ale": {Name: "ale", DisplayLabel: "Ale", Capabilities: []string{"portable"}}}
+	for name, cmd := range map[string]Command{
+		"pay":          Pay("jeff", "Magistrate", 5, "for his trouble", courtNoon),
+		"give":         GiveItems("john", "Magistrate", []PayItemInput{{Item: "ale", Qty: 1}}, "", courtNoon),
+		"solicit work": SolicitWork("john", "Magistrate", 5, nil, 240, courtNoon),
+		"offer work":   OfferWork("john", "Magistrate", 5, nil, 240, courtNoon),
+	} {
+		_, err := cmd.Fn(w)
+		if err == nil || !strings.Contains(err.Error(), "Magistrate") {
+			t.Errorf("%s: %v, want a refusal that names him", name, err)
+		}
+	}
+	for _, name := range []string{"Magistrate", "magistrate.", string(MagistrateActorID)} {
+		if id, ok, _ := resolveSummonTarget(w, name); ok {
+			t.Errorf("a messenger would fetch %q for %q", id, name)
+		}
+	}
+	for _, to := range []string{"Magistrate", "the Magistrate"} {
+		if got := resolveAddressee(to, "May I speak?", w, []ActorID{MagistrateActorID, "elizabeth"}); got != MagistrateActorID {
+			t.Errorf("speech to %q reaches %q", to, got)
+		}
+	}
+	if got := resolveAddressee("", "Magistrate, may I speak?", w, []ActorID{MagistrateActorID, "elizabeth"}); got != MagistrateActorID {
+		t.Errorf("\"Magistrate, ...\" reaches %q", got)
+	}
+}
+
+// No rumor passes on his lines, and he never picks one up to pass on.
+func TestNoRumorThroughTheMagistrate(t *testing.T) {
+	w, _ := courtRoomWorld(t)
+	mustCourt(t, w, EnterCourt(courtNoon))
+	john, elizabeth := w.Actors["john"], w.Actors["elizabeth"]
+	mustCourt(t, w, Speak("elizabeth", "Good day.", courtNoon))
+	mustCourt(t, w, SayInCourt("The court is open.", "", courtNoon.Add(time.Second)))
+	john.Rumors = []KnownRumor{{Topic: RumorTopicShortOnCoin, SubjectID: "anne", SubjectName: "Anne Walker", HeardAt: courtNoon}}
+	mustCourt(t, w, Speak("john", "Have you heard about Anne?", courtNoon.Add(2*time.Second)))
+	if len(elizabeth.Rumors) != 1 {
+		t.Fatalf("Elizabeth heard %v, want John's rumor: the test proves nothing", elizabeth.Rumors)
+	}
+	if got := w.Actors[MagistrateActorID].Rumors; len(got) != 0 {
+		t.Errorf("the Magistrate carries %v", got)
+	}
+}
+
+// What is saved under another person's id leaves him out.
+func TestNothingIsSavedAboutTheMagistrate(t *testing.T) {
+	w, sink := courtRoomWorld(t)
+	mustCourt(t, w, EnterCourt(courtNoon))
+	mustCourt(t, w, SpeakTo("elizabeth", "I did hand them over.", "Magistrate", nil, true, courtNoon))
+	mustCourt(t, w, SayInCourt("The court has heard you.", "Elizabeth Ellis", courtNoon.Add(time.Second)))
+	elizabeth := w.Actors["elizabeth"]
+	if elizabeth.Relationships[MagistrateActorID] != nil {
+		t.Error("Elizabeth keeps a relationship with him")
+	}
+	if elizabeth.Relationships["john"] == nil {
+		t.Error("Elizabeth keeps none with John either: the test proves nothing")
+	}
+	if len(w.ContactLedger["elizabeth"]) != 0 {
+		t.Errorf("Elizabeth's contacts: %v", w.ContactLedger["elizabeth"])
+	}
+	if len(elizabeth.awaitingReplyFrom) != 0 {
+		t.Error("he has answered, and Elizabeth still waits")
+	}
+	w.AppendActionLogDurable(DurableActionLogRow{ActorID: MagistrateActorID, SpeakerName: MagistrateName, ActionType: ActionTypeSpoke, OccurredAt: courtNoon})
+	if row := sink.rows[len(sink.rows)-1]; row.ActorID != "" || row.SpeakerName != "Magistrate" {
+		t.Errorf("his line is logged under id %q as %q, want no id and his name", row.ActorID, row.SpeakerName)
+	}
+}

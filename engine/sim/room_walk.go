@@ -219,7 +219,7 @@ func DriftInRooms(now time.Time, rng *rand.Rand) Command {
 }
 
 func roomDriftIdle(a *Actor, sid StructureID) bool {
-	if a.Kind == KindPC || a.State == StateSleeping || a.RoomSquare == nil || a.MoveIntent != nil || a.RoomChore != "" ||
+	if a.Kind == KindPC || IsMagistrateActorID(a.ID) || a.State == StateSleeping || a.RoomSquare == nil || a.MoveIntent != nil || a.RoomChore != "" ||
 		a.SourceActivity != nil || roomRole(a, sid) == roomlayout.RoleKeeper {
 		return false
 	}
@@ -241,7 +241,7 @@ func roomDriftWait(rng *rand.Rand) time.Duration {
 }
 
 // roomDriftSquare picks a free square one to roomDriftSteps steps from the
-// guest — never the door (stepping onto it reads as leaving), the stage or the dance floor, never right
+// guest — never the door (stepping onto it reads as leaving), a place set aside (the stage), never right
 // beside someone else (LLM-788).
 func roomDriftSquare(w *World, a *Actor, layout *roomlayout.Layout, rng *rand.Rand) (roomlayout.Square, bool) {
 	taken := takenRoomSquares(w, a.InsideStructureID, actorPlanRoom(w, a), a.ID)

@@ -2463,6 +2463,20 @@ var perceptionScenarios = []perceptionScenario{
 		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return tavernPartyGuest("") },
 	},
 	{
+		name: "villager_at_court",
+		summary: "LLM-1323: Elizabeth Ellis in the Meeting House a little after noon while the Magistrate sits there as the " +
+			"court. She carries cheese, is parched, and John Ellis beside her carries ale. The golden pins the court's " +
+			"section, 'the Magistrate' in the company line (an office, never a stranger and never a name), his line in the " +
+			"recent talk, no cue to sell, buy or hire, and the Tavern still named: an urgent need may take her out.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return courtRoomScene("elizabeth") },
+	},
+	{
+		name: "constable_at_court",
+		summary: "LLM-1323: the same room as Constable Gideon Marsh reads it, at his post behind the table. The golden pins " +
+			"the court's section beside his own '## The magistrates', and no '## Town rate' though keepers are in the room.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return courtRoomScene("gideon") },
+	},
+	{
 		name: "homed_worker_evening_batch_holds_leisure",
 		summary: "LLM-335: the SAME homed day-shift agent and evening as homed_worker_evening_tavern_open (Ezekiel at his " +
 			"forge at 20:30, inside the [shift-end, 22:00) window, flush enough for a drink), but with a Cheese batch in the " +
@@ -18585,6 +18599,90 @@ func tavernPartyGuest(inside sim.StructureID) (*sim.Snapshot, sim.ActorID, []sim
 	return snap, id, []sim.WarrantMeta{{Force: true, Reason: sim.AdminDirectiveWarrantReason{
 		Message: "tell the whole room a tall tale, the stranger the better, and swear every word of it is true.",
 	}}}
+}
+
+// courtRoomScene is the Meeting House while the Magistrate sits there as the court
+// (LLM-1323): Elizabeth and John Ellis on the benches, Gideon Marsh at his post, all
+// in one conversation, and the Magistrate has just read out the matter. The turn is
+// the subject's own; his lines give none.
+func courtRoomScene(subject sim.ActorID) (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	const (
+		meeting = sim.StructureID("meeting_house")
+		farm    = sim.StructureID("ellis_farm")
+		tavern  = sim.StructureID("tavern")
+		home    = sim.StructureID("marsh_residence")
+	)
+	published := time.Date(2026, 12, 15, 17, 4, 0, 0, time.UTC)
+	now := 724 // 12:04
+	day := func(from, to int) (*int, *int) { return &from, &to }
+	farmFrom, farmTo := day(360, 1080)
+	tavernFrom, tavernTo := day(900, 1380)
+	watchFrom, watchTo := day(0, 1440)
+	knows := func(names ...string) map[string]sim.Acquaintance {
+		out := map[string]sim.Acquaintance{}
+		for _, n := range names {
+			out[n] = sim.Acquaintance{}
+		}
+		return out
+	}
+	actors := map[sim.ActorID]*sim.ActorSnapshot{
+		"elizabeth": {
+			Kind: sim.KindNPCStateful, DisplayName: "Elizabeth Ellis", Role: "farmer", State: sim.StateIdle,
+			WorkStructureID: farm, HomeStructureID: farm, ScheduleStartMin: farmFrom, ScheduleEndMin: farmTo,
+			Coins: 14, Inventory: map[sim.ItemKind]int{"cheese": 4}, Needs: map[sim.NeedKey]int{"thirst": 12},
+			Acquaintances: knows("John Ellis", "Gideon Marsh"),
+		},
+		"john": {
+			Kind: sim.KindNPCStateful, DisplayName: "John Ellis", Role: "tavernkeeper", State: sim.StateIdle,
+			WorkStructureID: tavern, HomeStructureID: tavern, ScheduleStartMin: tavernFrom, ScheduleEndMin: tavernTo,
+			BusinessownerState: &sim.BusinessownerState{},
+			Coins:              40, Inventory: map[sim.ItemKind]int{"ale": 12}, Needs: map[sim.NeedKey]int{},
+			Acquaintances: knows("Elizabeth Ellis", "Gideon Marsh"),
+		},
+		"gideon": {
+			Kind: sim.KindNPCStateful, DisplayName: "Gideon Marsh", Role: "constable", State: sim.StateIdle,
+			AttributeSlugs:  []string{sim.AttrConstable},
+			WorkStructureID: meeting, HomeStructureID: home, ScheduleStartMin: watchFrom, ScheduleEndMin: watchTo,
+			Coins: 9, Needs: map[sim.NeedKey]int{},
+			Acquaintances: knows("Elizabeth Ellis", "John Ellis"),
+		},
+		sim.MagistrateActorID: {
+			Kind: sim.KindDecorative, DisplayName: sim.MagistrateName, Role: sim.MagistrateName, State: sim.StateIdle,
+		},
+	}
+	h := &sim.Huddle{ID: "hud-court", StructureID: meeting, Members: map[sim.ActorID]struct{}{},
+		StartedAt: published.Add(-4 * time.Minute), LastActivityAt: published}
+	for id, a := range actors {
+		a.InsideStructureID, a.CurrentHuddleID = meeting, h.ID
+		a.AtCourt = id != sim.MagistrateActorID
+		h.Members[id] = struct{}{}
+	}
+	h.AppendUtterance(sim.MagistrateActorID, sim.MagistrateName,
+		"This court hears the matter of four shovels, which John Ellis says were paid for and never handed over.", published.Add(-20*time.Second), 7)
+	snap := &sim.Snapshot{
+		PublishedAt:      published,
+		LocalMinuteOfDay: &now,
+		NeedThresholds:   sim.NeedThresholds{},
+		Actors:           actors,
+		Huddles:          map[sim.HuddleID]*sim.Huddle{h.ID: h},
+		VillageObjects: map[sim.VillageObjectID]*sim.VillageObject{
+			"ellis_farm": {ID: "ellis_farm", OwnerActorID: "elizabeth", Tags: []string{sim.TagBusiness}},
+			"tavern":     {ID: "tavern", OwnerActorID: "john", Tags: []string{sim.TagBusiness, sim.VisitorTagTavern}},
+		},
+		Structures: map[sim.StructureID]*sim.Structure{
+			meeting: plainStructure(meeting, "Meeting House"),
+			farm:    plainStructure(farm, "Ellis Farm"),
+			tavern:  plainStructure(tavern, "Tavern"),
+			home:    plainStructure(home, "Marsh Residence"),
+		},
+		ItemKinds: map[sim.ItemKind]*sim.ItemKindDef{
+			"cheese": {Name: "cheese", DisplayLabel: "Cheese", DisplayLabelSingular: "wedge of cheese", DisplayLabelPlural: "wedges of cheese",
+				Category: sim.ItemCategoryFood, Capabilities: []string{"portable"}, Satisfies: []sim.ItemSatisfaction{{Attribute: "hunger", Immediate: 8}}},
+			"ale": {Name: "ale", DisplayLabel: "Ale", DisplayLabelSingular: "mug of ale", DisplayLabelPlural: "mugs of ale",
+				Category: sim.ItemCategoryDrink, Satisfies: []sim.ItemSatisfaction{{Attribute: "thirst", Immediate: 8}}},
+		},
+	}
+	return snap, subject, nil
 }
 
 // homedWorkerEveningBatchHoldsLeisure is the LLM-335 case: the SAME homed day-shift

@@ -534,3 +534,34 @@ func TestTerminalToolsMatchPerceptionInvariantList(t *testing.T) {
 			"two-terminal-verb invariant keeps checking every cue that names one.", got, wantTerminal)
 	}
 }
+
+// TestEveryToolIsKeptOrWithheldAtCourt (LLM-1323): while the Magistrate sits as the
+// court the tools of trade, hiring and lodging are withheld. Every tool is named
+// here as kept, or withheld, so a new one needs a decision.
+func TestEveryToolIsKeptOrWithheldAtCourt(t *testing.T) {
+	kept := map[string]bool{
+		"speak": true, "move_to": true, "stop": true, "done": true, "consume": true,
+		"recall": true, "memorize": true, "summon": true, "bring_before_magistrates": true,
+		"take_break": true, "stay_open": true,
+		// Offered only at places that are not the Meeting House.
+		"gather": true, "produce": true, "repair": true, "service_equipment": true, "stoke": true,
+		"bake": true, "place_ward": true, "let_in": true, "turn_in": true,
+	}
+	r := handlers.NewRegistry()
+	if err := registerTools(r, stubSearcher{}, stubWriter{}); err != nil {
+		t.Fatalf("registerTools: %v", err)
+	}
+	withheld := 0
+	for _, spec := range r.AdvertisedSpecs() {
+		off := handlers.WithheldAtCourt(spec.Name)
+		if off == kept[spec.Name] {
+			t.Errorf("%s: withheld at court = %v and kept = %v; decide which", spec.Name, off, kept[spec.Name])
+		}
+		if off {
+			withheld++
+		}
+	}
+	if withheld != 15 {
+		t.Errorf("%d registered tools are withheld at court, want 15: does the list name one that is gone?", withheld)
+	}
+}

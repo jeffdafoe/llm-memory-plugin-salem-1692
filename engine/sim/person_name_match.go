@@ -79,7 +79,8 @@ func matchPersonPass(w *World, candidates []ActorID, target string, nameOf func(
 // huddleMemberIDs returns the members of one huddle as a slice for
 // matchPersonByName, leaving out exclude (the caller, for the tools that
 // cannot target yourself). Pass "" to keep everyone. Nil when the huddle has
-// no member index.
+// no member index. The Magistrate is never among them: these are the people a
+// trade, a gift or a hire can name, and he does none of it (LLM-1323).
 func huddleMemberIDs(w *World, huddleID HuddleID, exclude ActorID) []ActorID {
 	members, ok := w.actorsByHuddle[huddleID]
 	if !ok {
@@ -87,7 +88,7 @@ func huddleMemberIDs(w *World, huddleID HuddleID, exclude ActorID) []ActorID {
 	}
 	out := make([]ActorID, 0, len(members))
 	for id := range members {
-		if id == exclude {
+		if id == exclude || IsMagistrateActorID(id) {
 			continue
 		}
 		out = append(out, id)

@@ -16,6 +16,7 @@ extends SceneTree
 
 const TESTS := [
     "_test_room_square_survives_the_seam",
+    "_test_appears_inside_a_room",
 ]
 
 var _world: Node2D = null
@@ -118,4 +119,24 @@ func _test_room_square_survives_the_seam() -> void:
     _world._render_npc(_api().normalize_agent(_row("ruth", "", null)))
     var ruth: Node2D = _world.placed_npcs.get("ruth", null)
     _check("no square on the row: none on the villager", ruth != null and not ruth.has_meta("room_square"), true)
+    _done()
+
+
+## The Magistrate (LLM-1323) appears in the middle of the day, inside the Meeting
+## House and at his place there, in one npc_created frame; and is gone with one
+## npc_deleted. The frame skips normalize_agent.
+func _test_appears_inside_a_room() -> void:
+    var meeting := "019d9dd0-27db-728f-843a-5c9276b340d1"
+    var row := _row("court-magistrate", meeting, [3, 4])
+    row["display_name"] = "Magistrate"
+    row["kind"] = "decorative"
+    _world.add_npc_from_broadcast(JSON.parse_string(JSON.stringify(row)))
+    var him: Node2D = _world.placed_npcs.get("court-magistrate", null)
+    _check("he is placed", him != null, true)
+    if him != null:
+        _check("inside the Meeting House", [him.get_meta("inside"), him.get_meta("inside_structure_id")], [true, meeting])
+        _check("at his place", InteriorRooms.square_of(him.get_meta("room_square")) if him.has_meta("room_square") else null, Vector2i(3, 4))
+        _check("not on the village map", him.visible, false)
+    _world.remove_npc_by_id("court-magistrate")
+    _check("and gone", _world.placed_npcs.has("court-magistrate"), false)
     _done()

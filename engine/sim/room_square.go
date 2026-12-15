@@ -165,6 +165,8 @@ func pickRoomSquare(w *World, a *Actor, rising bool) *roomlayout.Square {
 	switch {
 	case a.State == StateSleeping:
 		sq, ok = layout.Bed(string(a.ID), taken)
+	case IsMagistrateActorID(a.ID) && layout.StationFor(roomlayout.UseCourt) != nil && !taken[layout.StationFor(roomlayout.UseCourt).Square]:
+		sq, ok = layout.StationFor(roomlayout.UseCourt).Square, true
 	case rising && layout.StationFor(roomlayout.UseRise) != nil && !taken[layout.StationFor(roomlayout.UseRise).Square]:
 		sq, ok = layout.StationFor(roomlayout.UseRise).Square, true
 	default:
