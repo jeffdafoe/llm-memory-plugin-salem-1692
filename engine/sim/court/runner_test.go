@@ -25,6 +25,27 @@ type fakeRecords struct {
 	// record, when set, is what the durable record already holds for the case.
 	record  *sim.CourtRecord
 	lookups int
+	// trades is the rows for LoadDealings, and noTrades its error.
+	trades   []sim.CourtRecordRow
+	noTrades error
+	noLimit  bool // a look that could last for ever
+	asked    []dealingsAsked
+}
+
+// dealingsAsked is one look for trades: for whom, and which time.
+type dealingsAsked struct {
+	ids        []sim.ActorID
+	start, end time.Time
+}
+
+func (f *fakeRecords) LoadDealings(ctx context.Context, ids []sim.ActorID, start, end time.Time) ([]sim.CourtRecordRow, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.asked = append(f.asked, dealingsAsked{ids, start, end})
+	if limit, ok := ctx.Deadline(); !ok || time.Until(limit) > dealingsTimeout {
+		f.noLimit = true
+	}
+	return f.trades, f.noTrades
 }
 
 func (f *fakeRecords) LoadCourtRecord(_ context.Context, _ sim.CourtCaseID) (sim.CourtRecord, bool, error) {

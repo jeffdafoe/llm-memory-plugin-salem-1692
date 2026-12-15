@@ -519,6 +519,7 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	if p.CourtQuestion != nil {
 		// LLM-1328: the turn is for the answer, so the question is the last word.
 		renderCourtTestimony(&ephemeral, p.CourtQuestion, p.ActorID)
+		renderCourtDealings(&ephemeral, p.CourtQuestion.Dealings)
 		renderCourtQuestion(&ephemeral, p.CourtQuestion)
 	} else {
 		renderTurnState(&ephemeral, p.TurnState, seekWorkDirective || conversationLooping || conversationRunLong || conversationLingering, windDownCodaWins)
