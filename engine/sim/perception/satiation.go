@@ -3,6 +3,7 @@ package perception
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 
@@ -134,51 +135,75 @@ type SatiationFreeSource struct {
 // the need — a buy-it-now-from-them affordance with no walk. PeerLabel is the
 // acquaintance-gated name (descriptorLabel), never a raw UUID.
 type SatiationPeerOffer struct {
-	PeerLabel string       // "Hannah" | "the herbalist" | "a stranger"
-	ItemLabel string       // "stew"
-	Magnitude int          // immediate need eased per unit (positive)
-	peerID    sim.ActorID  // sort key only — never rendered (huddle order is by ID)
-	itemKind  sim.ItemKind // sort tie-break only — never rendered
+	PeerLabel string // "Hannah" | "the herbalist" | "a stranger"
+	ItemLabel string // "stew"
+	Magnitude int    // immediate need eased per unit (positive)
+	WholeMeal int    // immediate + slow part per unit; orders the list (LLM-1317)
+
+	// CostText is the price this buyer last paid this peer for the item ("~5
+	// coins"), "" when they never bought it from them. The shop line below names
+	// prices, so without one here the same dish read as unpriced (LLM-1317).
+	CostText string
+	// OverCoins is true when that known price is more than the buyer's spendable
+	// coins. Like the shop line's barter dish, it sorts after what coins cover and
+	// is offered for goods in trade, or, when HasGoods is false, only reported.
+	OverCoins bool
+	HasGoods  bool // the buyer carries goods it could put up in trade
+
+	peerID   sim.ActorID  // sort key only — never rendered (huddle order is by ID)
+	itemKind sim.ItemKind // sort tie-break only — never rendered
 }
 
-// SatiationVendor is one (workplace, item) buy opportunity.
+// SatiationVendor is one shop the buyer can walk to, with the dishes it sells for
+// the need. Dishes is never empty, best first (betterSatiationDish).
 type SatiationVendor struct {
 	StructureLabel string          // "PW Apothecary" — where the buyer walks to
 	StructureID    sim.StructureID // the workplace's key — passed to move_to to walk there
-	ItemLabel      string          // "stew"
-	Magnitude      int
-	CostText       string // "~3 coins" | "about 2 coins each" (multi-unit, LLM-620) | "ask the seller"
-
-	// costCoins is the per-buyer last-paid price as a number, 0 when the actor has
-	// never bought this item here (CostText is then the "ask the seller" fallback).
-	// Unexported — never rendered; the LLM-176 need-redirect reads it to skip a
-	// vendor whose remembered price the looping actor can't meet, while leaving an
-	// unknown-price (0) vendor a valid redirect to go and learn the price.
-	costCoins int
-
-	// Barter is true when the buyer cannot cover this vendor's price with coins
-	// but holds goods it could put up in trade — the means-to-pay "barter" state
-	// (LLM-222). Render swaps the coin-price hint for a goods-in-trade steer. A
-	// vendor the buyer can pay by coin (or an unknown-price vendor it holds coins
-	// for) carries Barter=false and renders the normal buy line; a vendor the
-	// buyer can neither pay nor barter for is dropped at build (gatherSatiation-
-	// Vendors) and never reaches a SatiationVendor at all. This replaces the old
-	// experiential-shut annotation: a remembered-shut vendor is now DROPPED like a
-	// dead-end supplier (LLM-216 restock parity), not surfaced with a "found it
-	// shut up" note the weak model toured anyway.
-	Barter bool
+	Dishes         []SatiationDish
 
 	// OutOfStock is true when the subject has a live experiential memory of
-	// trying to buy THIS item here and finding it out of stock within the decay
-	// window — render annotates the line so the model deprioritizes the trip.
-	// ZBBS-HOME-363.
+	// finding EVERY dish here out of stock within the decay window — render
+	// annotates the line so the model deprioritizes the trip (ZBBS-HOME-363). A
+	// shop with anything not remembered out lists only those dishes instead.
 	OutOfStock bool
+}
+
+// SatiationDish is one item a shop sells for the need (LLM-1317). The line used to
+// name a single representative per shop, picked by the first bite, which hid a
+// cheaper and more filling dish behind it.
+type SatiationDish struct {
+	ItemLabel string // "a bowl of stew"
+	Magnitude int    // immediate need eased per unit (positive)
+	WholeMeal int    // immediate + slow part per unit (itemWholeMealMagnitude)
+	CostText  string // "~3 coins" | "about 2 coins each" (multi-unit, LLM-620) | "ask the seller"
+
+	// costCoins is the per-buyer last-paid price of one unit as a number, 0 when
+	// the actor has never bought this item here (CostText is then the "ask the
+	// seller" fallback). Unexported — never rendered; the LLM-176 need-redirect
+	// reads it to skip a dish whose remembered price the looping actor can't meet,
+	// while leaving an unknown-price (0) dish a valid redirect to go and learn the
+	// price.
+	costCoins int
+
+	// Barter is true when the buyer cannot cover this dish's price with coins
+	// but holds goods it could put up in trade — the means-to-pay "barter" state
+	// (LLM-222). Render swaps the coin-price hint for a goods-in-trade steer. A
+	// dish the buyer can pay by coin (or an unknown-price dish it holds coins
+	// for) carries Barter=false and renders the normal buy phrase; a dish the
+	// buyer can neither pay nor barter for is dropped at build (gatherSatiation-
+	// Vendors), and a shop with no dish left never reaches a SatiationVendor at
+	// all. A remembered-shut vendor is likewise DROPPED, as a dead-end supplier is
+	// (LLM-216 restock parity), not surfaced with a "found it shut up" note the
+	// weak model toured anyway.
+	Barter bool
 
 	// EatHere is true when the item always settles eat-here (consumable,
 	// neither service nor portable — ItemKindDef.EatHereOnly). Render states
 	// the fact on the line so the buyer plans a sit-down, not a carry-out
 	// the WORK-405 clamp would quietly rewrite. ZBBS-WORK-405.
 	EatHere bool
+
+	itemKind sim.ItemKind // sort tie-break only — never rendered
 }
 
 // personalOwnStock returns only the own-stock items that are NOT the actor's
@@ -297,11 +322,16 @@ func ownStockIsSnackOnly(own []OwnStockItem) bool {
 // at "the options below" must have a meal to point at).
 func satiationDirectoryHasMeal(peers []SatiationPeerOffer, free []SatiationFreeSource, vendors []SatiationVendor) bool {
 	for _, v := range vendors {
-		if isMealClassSatisfier(v.Magnitude) {
-			return true
+		for _, d := range v.Dishes {
+			if isMealClassSatisfier(d.Magnitude) {
+				return true
+			}
 		}
 	}
 	for _, p := range peers {
+		if p.OverCoins && !p.HasGoods {
+			continue // the line only reports this dish; the buyer has no way to get it
+		}
 		if isMealClassSatisfier(p.Magnitude) {
 			return true
 		}
@@ -431,29 +461,33 @@ func buildSatiation(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Acto
 // turn that into a short, ordered list.
 const maxSatiationVendors = 4
 
-// satiationVendorCandidate is one structure's chosen representative offer plus
-// the keys the altitude pass orders + dedups on.
-type satiationVendorCandidate struct {
-	sv         SatiationVendor
-	distTiles  float64
-	outOfStock bool
-	magnitude  int
-	itemKind   sim.ItemKind
+// maxSatiationDishes caps the dishes one shop's line names (LLM-1317). Three
+// covers every shop in the village today; the cap keeps a future many-ware shop
+// from rebuilding the sprawl maxSatiationVendors removed.
+const maxSatiationDishes = 3
+
+// satiationShop collects one structure's payable dishes plus the key the altitude
+// pass orders shops on. inStock and rememberedOut are keyed by item, because two
+// keepers at one workplace can both sell the same dish.
+type satiationShop struct {
+	vendor        SatiationVendor
+	distTiles     float64
+	inStock       map[sim.ItemKind]SatiationDish
+	rememberedOut map[sim.ItemKind]SatiationDish
 }
 
 // gatherSatiationVendors maps the shared vendor-consumable finder into the
 // satiation bullet shape and applies ALTITUDE (ZBBS-HOME-363): exclude the
-// buyer's own workplace, DEDUP to one representative item per vendor structure
-// (so the Tavern stops repeating per item), order the structures NEAREST-FIRST,
-// and cap to maxSatiationVendors. The per-structure representative prefers an
-// item NOT remembered out of stock, then the strongest satisfier — so the menu
-// shows something the NPC can actually buy when possible.
+// buyer's own workplace, one line per vendor structure (so the Tavern stops
+// repeating per item), order the structures NEAREST-FIRST, and cap to
+// maxSatiationVendors. The shop's line names its dishes best-first, capped to
+// maxSatiationDishes (LLM-1317, shopDishes).
 //
 // It also applies the LLM-222 buy-cue gates, mirroring the LLM-216 restock drop
 // so the two consumer cues never disagree:
 //   - Seller-availability: DROP a vendor the buyer remembers finding shut (was an
 //     annotate-only "found it shut up" note the weak model toured anyway).
-//   - Means-to-pay (coin-OR-goods): a vendor the buyer can pay by coin renders
+//   - Means-to-pay (coin-OR-goods), per dish: one the buyer can pay by coin renders
 //     normally; one it can't cover by coin but can barter for carries Barter;
 //     one it can neither pay nor barter for is a hard payment dead-end and is
 //     DROPPED. Read coin-or-goods, not coin-only (restock's gate), because the
@@ -461,7 +495,7 @@ type satiationVendorCandidate struct {
 func gatherSatiationVendors(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSnapshot, need sim.NeedKey) []SatiationVendor {
 	coins := actorSnap.SpendableCoins()
 	hasGoods := holdsBarterableGoods(snap, actorID, actorSnap)
-	byStructure := make(map[sim.StructureID]satiationVendorCandidate)
+	shops := make(map[sim.StructureID]*satiationShop)
 	for _, vc := range findVendorConsumables(snap, actorID, need, "ask the seller") {
 		// No resolvable workplace → no structure_id for move_to (unactionable);
 		// own workplace excluded so a hungry vendor doesn't get steered to buy
@@ -499,75 +533,144 @@ func gatherSatiationVendors(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *
 		default:
 			// No coins that cover it and nothing to trade — the genuine payment
 			// dead-end (the 55-hit pay_with_item no-offer rejection). Drop the
-			// line; the free-food / own-stock cues already cover this actor.
+			// dish; the free-food / own-stock cues already cover this actor.
 			continue
 		}
-		outOfStock := businessRememberedOutOfStock(snap, actorSnap, vc.StructureID, vc.ItemKind)
-		cand := satiationVendorCandidate{
-			sv: SatiationVendor{
-				StructureLabel: vc.StructureLabel,
-				StructureID:    vc.StructureID,
-				// LLM-113: the full buy-cue noun — "a wedge of cheese" when the kind
-				// has a singular phrase, else the bare menu label (no article glued
-				// onto a phrase-less label). Render prints it verbatim.
-				ItemLabel:  buyCueNoun(snap, vc.ItemKind),
-				Magnitude:  vc.Magnitude,
-				CostText:   vc.CostText,
-				costCoins:  vc.costCoins,
-				Barter:     barter,
-				OutOfStock: outOfStock,
-				EatHere:    snap.ItemKinds[vc.ItemKind].EatHereOnly(),
-			},
-			distTiles:  vendorStructureDistanceTiles(snap, actorSnap, vc.StructureID),
-			outOfStock: outOfStock,
-			magnitude:  vc.Magnitude,
-			itemKind:   vc.ItemKind,
+		shop := shops[vc.StructureID]
+		if shop == nil {
+			shop = &satiationShop{
+				vendor:        SatiationVendor{StructureLabel: vc.StructureLabel, StructureID: vc.StructureID},
+				distTiles:     vendorStructureDistanceTiles(snap, actorSnap, vc.StructureID),
+				inStock:       map[sim.ItemKind]SatiationDish{},
+				rememberedOut: map[sim.ItemKind]SatiationDish{},
+			}
+			shops[vc.StructureID] = shop
 		}
-		if existing, ok := byStructure[vc.StructureID]; !ok || betterSatiationRepresentative(cand, existing) {
-			byStructure[vc.StructureID] = cand
+		dish := SatiationDish{
+			// LLM-113: the full buy-cue noun — "a wedge of cheese" when the kind
+			// has a singular phrase, else the bare menu label (no article glued
+			// onto a phrase-less label). Render prints it verbatim.
+			ItemLabel: buyCueNoun(snap, vc.ItemKind),
+			Magnitude: vc.Magnitude,
+			WholeMeal: vc.WholeMeal,
+			CostText:  vc.CostText,
+			costCoins: vc.costCoins,
+			Barter:    barter,
+			EatHere:   snap.ItemKinds[vc.ItemKind].EatHereOnly(),
+			itemKind:  vc.ItemKind,
+		}
+		shelf := shop.inStock
+		if businessRememberedOutOfStock(snap, actorSnap, vc.StructureID, vc.ItemKind) {
+			shelf = shop.rememberedOut
+		}
+		if existing, ok := shelf[vc.ItemKind]; !ok || betterSellerOfDish(dish, existing) {
+			shelf[vc.ItemKind] = dish
 		}
 	}
-	if len(byStructure) == 0 {
+	if len(shops) == 0 {
 		return nil
 	}
-	cands := make([]satiationVendorCandidate, 0, len(byStructure))
-	for _, c := range byStructure {
-		cands = append(cands, c)
+	ordered := make([]*satiationShop, 0, len(shops))
+	for _, shop := range shops {
+		shop.vendor.Dishes, shop.vendor.OutOfStock = shopDishes(snap, need, shop)
+		ordered = append(ordered, shop)
 	}
 	// Nearest-first; ties by label then structure_id for deterministic output.
 	// Remembered-shut vendors were already dropped above (LLM-222), so every
 	// candidate here is an actionable, payable destination.
-	sort.Slice(cands, func(i, j int) bool {
-		if cands[i].distTiles != cands[j].distTiles {
-			return cands[i].distTiles < cands[j].distTiles
+	sort.Slice(ordered, func(i, j int) bool {
+		if ordered[i].distTiles != ordered[j].distTiles {
+			return ordered[i].distTiles < ordered[j].distTiles
 		}
-		if cands[i].sv.StructureLabel != cands[j].sv.StructureLabel {
-			return cands[i].sv.StructureLabel < cands[j].sv.StructureLabel
+		if ordered[i].vendor.StructureLabel != ordered[j].vendor.StructureLabel {
+			return ordered[i].vendor.StructureLabel < ordered[j].vendor.StructureLabel
 		}
-		return cands[i].sv.StructureID < cands[j].sv.StructureID
+		return ordered[i].vendor.StructureID < ordered[j].vendor.StructureID
 	})
-	if len(cands) > maxSatiationVendors {
-		cands = cands[:maxSatiationVendors]
+	if len(ordered) > maxSatiationVendors {
+		ordered = ordered[:maxSatiationVendors]
 	}
-	out := make([]SatiationVendor, len(cands))
-	for i, c := range cands {
-		out[i] = c.sv
+	out := make([]SatiationVendor, len(ordered))
+	for i, shop := range ordered {
+		out[i] = shop.vendor
 	}
 	return out
 }
 
-// betterSatiationRepresentative reports whether candidate a should replace b as
-// a structure's single buy-menu entry: prefer an item NOT remembered out of
-// stock (show something buyable), then the stronger satisfier, then a stable
-// ItemKind tie-break (Inventory iteration is unordered).
-func betterSatiationRepresentative(a, b satiationVendorCandidate) bool {
-	if a.outOfStock != b.outOfStock {
-		return !a.outOfStock
+// shopDishes picks the dishes one shop's line names, best first, and reports
+// whether the buyer remembers the shop as out of all of them.
+//
+//   - A dish remembered out of stock (ZBBS-HOME-363) is named only when the buyer
+//     remembers the shop out of everything, and then only the best one, so the
+//     line's "found them out" note is about one thing.
+//   - A drink that also eases hunger (ale) is not food (LLM-318), so for hunger it
+//     is named only at a shop with no food to sell.
+func shopDishes(snap *sim.Snapshot, need sim.NeedKey, shop *satiationShop) (dishes []SatiationDish, outOfStock bool) {
+	shelf := shop.inStock
+	limit := maxSatiationDishes
+	if len(shelf) == 0 {
+		shelf = shop.rememberedOut
+		limit = 1
+		outOfStock = true
 	}
-	if a.magnitude != b.magnitude {
-		return a.magnitude > b.magnitude
+	var drinks []SatiationDish
+	for kind, dish := range shelf {
+		if need == "hunger" && snap.ItemKinds[kind].IsDrink() {
+			drinks = append(drinks, dish)
+			continue
+		}
+		dishes = append(dishes, dish)
+	}
+	if len(dishes) == 0 {
+		dishes = drinks
+	}
+	sort.Slice(dishes, func(i, j int) bool { return betterSatiationDish(dishes[i], dishes[j]) })
+	if len(dishes) > limit {
+		// A meal only goods in trade would buy sorts after every snack the coins
+		// cover. If the cap left only snacks, the meal takes the last place, so the
+		// line never hides that this shop has one.
+		kept := dishes[:limit]
+		if !outOfStock && !slices.ContainsFunc(kept, isMealDish) {
+			if i := slices.IndexFunc(dishes, isMealDish); i >= 0 {
+				kept[limit-1] = dishes[i]
+			}
+		}
+		dishes = kept
+	}
+	return dishes, outOfStock
+}
+
+func isMealDish(d SatiationDish) bool { return isMealClassSatisfier(d.Magnitude) }
+
+// betterSatiationDish orders the dishes on one shop's line: what the buyer's coins
+// cover before what only goods in trade would buy, so the cap can never hide the
+// dish they can afford; then the bigger whole meal, then the bigger first bite,
+// then a stable ItemKind tie-break (the shelves are maps).
+func betterSatiationDish(a, b SatiationDish) bool {
+	if a.Barter != b.Barter {
+		return !a.Barter
+	}
+	if a.WholeMeal != b.WholeMeal {
+		return a.WholeMeal > b.WholeMeal
+	}
+	if a.Magnitude != b.Magnitude {
+		return a.Magnitude > b.Magnitude
 	}
 	return a.itemKind < b.itemKind
+}
+
+// betterSellerOfDish reports whether a should replace b when two keepers at one
+// shop sell the SAME item: the one the buyer's coins cover, then one whose price
+// they know, then the cheaper. A full tie keeps b, which the finder's VendorID
+// order reached first.
+func betterSellerOfDish(a, b SatiationDish) bool {
+	if a.Barter != b.Barter {
+		return !a.Barter
+	}
+	if (a.costCoins > 0) != (b.costCoins > 0) {
+		return a.costCoins > 0
+	}
+	return a.costCoins < b.costCoins
 }
 
 // vendorStructureDistanceTiles is the actor→vendor-workplace distance in
@@ -814,8 +917,8 @@ func objectRefreshMagnitude(obj *sim.VillageObject, need sim.NeedKey) int {
 //
 // Excluded: the subject themselves, PCs (they don't sell through the NPC
 // commerce path — same exclusion the vendor scan applies), and any actor not in
-// the subject's huddle. Output is sorted strongest-offer-first (magnitude desc,
-// then PeerLabel, ItemLabel, peerID, ItemKind), mirroring the own-stock / vendor
+// the subject's huddle. Output is sorted strongest-offer-first (coin-payable first,
+// then whole meal desc, magnitude desc, PeerLabel, ItemLabel, peerID, ItemKind), mirroring the own-stock / vendor
 // finders' "usefulness before identity" ordering with fully deterministic
 // tie-breaks (huddle membership + Inventory are maps). Empty when not huddled or
 // no co-present peer carries a satisfier.
@@ -836,7 +939,9 @@ func gatherCoPresentPeerOffers(snap *sim.Snapshot, actorID sim.ActorID, actorSna
 	// negotiated on their turn), so the gate is a flat coin>0-or-goods, not the
 	// vendor cue's costCoins affordability tier. Reuses holdsBarterableGoods so the
 	// two buy-food affordances read the SAME goods signal (discussion-109 no-drift).
-	if actorSnap.SpendableCoins() <= 0 && !holdsBarterableGoods(snap, actorID, actorSnap) {
+	coins := actorSnap.SpendableCoins()
+	hasGoods := holdsBarterableGoods(snap, actorID, actorSnap)
+	if coins <= 0 && !hasGoods {
 		return nil
 	}
 	wholesale := sim.BuyerWholesaleAllowance(snap.VillageObjects, snap.Recipes, actorSnap.WorkStructureID, actorSnap.RestockPolicy)
@@ -902,22 +1007,33 @@ func gatherCoPresentPeerOffers(snap *sim.Snapshot, actorID sim.ActorID, actorSna
 			if hasPendingOfferTo(snap, actorID, peerID, kind) {
 				continue
 			}
+			lastPaid := buyerLastPaidUnitCoins(snap, actorID, peerID, kind)
 			out = append(out, SatiationPeerOffer{
 				PeerLabel: label,
 				ItemLabel: itemDisplayLabel(snap, kind),
 				Magnitude: mag,
+				WholeMeal: itemWholeMealMagnitude(snap, kind, need),
+				CostText:  buyerLastPaidText(snap, actorID, peerID, kind, ""),
+				OverCoins: lastPaid > coins,
+				HasGoods:  hasGoods,
 				peerID:    peerID,
 				itemKind:  kind,
 			})
 		}
 	}
-	// Strongest offer first — matches the own-stock / vendor finders' "usefulness
-	// before identity" ordering, so the most-satisfying buy reads at the top of
-	// the prompt. PeerLabel then ItemLabel give a stable human-meaningful order
-	// within a magnitude tier; peerID + itemKind are the final deterministic
-	// tie-breaks (huddle membership + Inventory are maps, so the comparator must
-	// fully order equal-magnitude/label entries).
+	// What the buyer's coins cover first, then the biggest whole meal, then the
+	// bigger first bite — the order the shop lines name their dishes in
+	// (betterSatiationDish), so the two lists agree on which dish to take. PeerLabel then ItemLabel give a stable
+	// human-meaningful order within a tier; peerID + itemKind are the final
+	// deterministic tie-breaks (huddle membership + Inventory are maps, so the
+	// comparator must fully order equal-magnitude/label entries).
 	sort.Slice(out, func(i, j int) bool {
+		if out[i].OverCoins != out[j].OverCoins {
+			return !out[i].OverCoins
+		}
+		if out[i].WholeMeal != out[j].WholeMeal {
+			return out[i].WholeMeal > out[j].WholeMeal
+		}
 		if out[i].Magnitude != out[j].Magnitude {
 			return out[i].Magnitude > out[j].Magnitude
 		}
@@ -1013,8 +1129,19 @@ func renderSatiation(b *strings.Builder, v *SatiationView) {
 		// to. NO structure_id on these lines — they're already here, and a
 		// structure_id would only tempt a needless move_to (ZBBS-HOME-342).
 		for _, pr := range n.CoPresentPeers {
-			fmt.Fprintf(b, "%s is here with you, carrying %s (%s) — you could offer to buy it from them now with pay_with_item, paying with coins or goods you carry (pay_items). No need to walk anywhere.\n",
-				sanitizeInline(pr.PeerLabel), sanitizeInline(pr.ItemLabel), feltAmountWithSufficiency(pr.Magnitude, n.Need, n.Level))
+			fmt.Fprintf(b, "%s is here with you, carrying %s (%s)",
+				sanitizeInline(pr.PeerLabel), sanitizeInline(pr.ItemLabel), feltDishAmount(pr.Magnitude, pr.WholeMeal, n.Need, n.Level))
+			if pr.CostText != "" {
+				fmt.Fprintf(b, ", %s", pr.CostText)
+			}
+			switch {
+			case pr.OverCoins && pr.HasGoods:
+				b.WriteString(", which is more than you have to spend — you could offer goods you carry for it now, with pay_with_item (pay_items). No need to walk anywhere.\n")
+			case pr.OverCoins:
+				b.WriteString(", which is more than you have to spend.\n")
+			default:
+				b.WriteString(" — you could offer to buy it from them now with pay_with_item, paying with coins or goods you carry (pay_items). No need to walk anywhere.\n")
+			}
 		}
 		// Free public sources come BEFORE the walk-to-vendor list: water at a
 		// well costs nothing, so it shouldn't read as second to a shop you'd pay
@@ -1052,25 +1179,12 @@ func renderSatiation(b *strings.Builder, v *SatiationView) {
 			for _, vd := range n.Vendors {
 				b.WriteString("- ")
 				b.WriteString(sanitizeInline(vd.StructureLabel))
-				fmt.Fprintf(b, " — buy %s", sanitizeInline(vd.ItemLabel))
-				if vd.Magnitude > 0 {
-					fmt.Fprintf(b, " (%s)", feltAmountWithSufficiency(vd.Magnitude, n.Need, n.Level))
-				}
-				// Means-to-pay phrasing (LLM-222): a vendor the buyer can't cover
-				// with coins but can barter for carries Barter — steer it to a goods
-				// offer instead of a coin price it can't meet (the coin hint would
-				// only invite a pay_with_item the buyer can't fund). Otherwise the
-				// normal last-paid coin hint, when one is on record.
-				if vd.Barter {
-					b.WriteString(", which your coins won't cover — offer goods you carry in trade instead (use pay_with_item with pay_items)")
-				} else if vd.CostText != "" {
-					fmt.Fprintf(b, ", %s", vd.CostText)
-				}
-				// Eat-here disposition fact (ZBBS-WORK-405): this class of
-				// goods can't be carried away, so the buyer should plan a
-				// sit-down, not a carry-out the clamp would quietly rewrite.
-				if vd.EatHere {
-					b.WriteString(", to eat there")
+				b.WriteString(" — buy ")
+				for i, dish := range vd.Dishes {
+					if i > 0 {
+						b.WriteString("; or ")
+					}
+					renderSatiationDish(b, dish, n.Need, n.Level, i > 0 && vd.Dishes[i-1].Barter)
 				}
 				// The structure_id is the load-bearing field: move_to(structure_id)
 				// is how the buyer actually walks here, and the tool rejects a bare
@@ -1086,4 +1200,34 @@ func renderSatiation(b *strings.Builder, v *SatiationView) {
 		}
 	}
 	b.WriteString("\n")
+}
+
+// renderSatiationDish writes one dish of a shop's buy line: the noun, what it does
+// for the need, what it costs this buyer, and whether it must be eaten there.
+//
+// Means-to-pay phrasing (LLM-222): a dish the buyer can't cover with coins but can
+// barter for carries Barter — steer it to a goods offer instead of a coin price it
+// can't meet (the coin hint would only invite a pay_with_item the buyer can't
+// fund). afterBarter is true when the dish before it on the line already spelled
+// that out, so it isn't repeated in full; barter dishes sort last, together.
+//
+// The eat-here fact (ZBBS-WORK-405) says this class of goods can't be carried away,
+// so the buyer should plan a sit-down, not a carry-out the clamp would quietly
+// rewrite.
+func renderSatiationDish(b *strings.Builder, dish SatiationDish, need sim.NeedKey, needLevel int, afterBarter bool) {
+	b.WriteString(sanitizeInline(dish.ItemLabel))
+	if dish.Magnitude > 0 {
+		fmt.Fprintf(b, " (%s)", feltDishAmount(dish.Magnitude, dish.WholeMeal, need, needLevel))
+	}
+	switch {
+	case dish.Barter && afterBarter:
+		b.WriteString(", which your coins won't cover either")
+	case dish.Barter:
+		b.WriteString(", which your coins won't cover — offer goods you carry in trade instead (use pay_with_item with pay_items)")
+	case dish.CostText != "":
+		fmt.Fprintf(b, ", %s", dish.CostText)
+	}
+	if dish.EatHere {
+		b.WriteString(", to eat there")
+	}
 }

@@ -958,16 +958,17 @@ func courtCarryOutPayOrder(w *World, c *CourtCase, now time.Time, durable bool) 
 	}
 	payer.Coins -= amount
 	payee.Coins += amount
-	forText := "by order of the magistrates"
+	order := courtOrderedBy(c, courtLive(w))
 	if _, err := AppendActionLogEntry(ActionLogEntry{
 		ActorID:          payer.ID,
 		OccurredAt:       now,
 		ActionType:       ActionTypePaid,
-		Text:             forText,
+		Text:             order,
 		HuddleID:         payer.CurrentHuddleID,
 		CounterpartyName: payee.DisplayName,
 		Amount:           amount,
-		PanelLine:        courtPaymentPanelLine(c, payer.DisplayName, payee.DisplayName, courtLive(w)),
+		ByCourtOrder:     true,
+		PanelLine:        fmt.Sprintf("%s pays %s %s, %s.", payer.DisplayName, payee.DisplayName, coinCount(amount), order),
 	}).Fn(w); err != nil {
 		log.Printf("sim/court: append paid for %s: %v", payer.DisplayName, err)
 	}
@@ -983,7 +984,7 @@ func courtCarryOutPayOrder(w *World, c *CourtCase, now time.Time, durable bool) 
 			"recipient":          payee.DisplayName,
 			"recipient_actor_id": string(payee.ID),
 			"amount":             amount,
-			"for":                forText,
+			"for":                "by order of the magistrates", // one text for every ruling; court_case_id tells which
 			"court_case_id":      string(c.ID),
 		},
 		SpeakerName: payer.DisplayName,
@@ -1171,16 +1172,15 @@ func courtRulingPanelLine(c *CourtCase, live bool) string {
 	return line + " The ruling: \"" + c.Words + "\""
 }
 
-// courtPaymentPanelLine is how the talk panel shows the payment a ruling ordered. The
-// entry's Text is the reason, not a thing that was bought, so the ordinary "pays X 12
-// coins for …" does not fit. Who gave the order is named as in the ruling's other texts
-// (CourtRulingNarration).
-func courtPaymentPanelLine(c *CourtCase, payer, payee string, live bool) string {
-	by := "the magistrates in Salem Town"
+// courtOrderedBy says on whose order a payment was made, for the talk panel and for the
+// payer's own prompt. It is the reason for the payment, not a thing that was bought, so
+// it follows a comma and not "for". Who gave the order is named as in the ruling's other
+// texts (CourtRulingNarration).
+func courtOrderedBy(c *CourtCase, live bool) string {
 	if live || c.InPerson {
-		by = "the Magistrate"
+		return "by order of the Magistrate"
 	}
-	return fmt.Sprintf("%s pays %s %s, by order of %s.", payer, payee, coinCount(c.AmountPaid), by)
+	return "by order of the magistrates in Salem Town"
 }
 
 // wakeWithRuling gives one recipient a turn with the news of a ruling.

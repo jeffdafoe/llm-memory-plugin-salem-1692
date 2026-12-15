@@ -450,6 +450,11 @@ type ActionLogEntry struct {
 	// silently reading as coins-only.
 	PayItems []ItemKindQty
 
+	// ByCourtOrder marks an ActionTypePaid entry that a court ruling ordered. Its Text
+	// says who gave the order ("by order of the Magistrate"), not what was bought, so a
+	// reader must not put "for" before it, as it does for goods (LLM-1334).
+	ByCourtOrder bool
+
 	// PanelLine is the whole line the talk panel shows for this entry, for the few
 	// whose Text is written for another reader and reads wrong there (LLM-1333).
 	// Only the court sets it: on the payment that a ruling orders ("X pays Y 12 coins, by

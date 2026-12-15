@@ -1575,7 +1575,10 @@ type SelfActionView struct {
 	// pay. selfActionLine appends it so the self-trail shows the full tender, not
 	// just the coins.
 	PayItems []sim.ItemKindQty
-	At       time.Time
+	// ByCourtOrder: a court ruling ordered this payment, and Text says who gave the
+	// order, not what the coins were for (LLM-1334).
+	ByCourtOrder bool
+	At           time.Time
 
 	// FoundShut marks an ActionTypeWalked entry whose destination business the
 	// subject still remembers finding shut (ObservedClosed, within TTL). The trail

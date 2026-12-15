@@ -293,7 +293,7 @@ func TestBuildSatiation_VendorCueThirst(t *testing.T) {
 		t.Fatalf("want 1 vendor cue, got %+v", n.Vendors)
 	}
 	vd := n.Vendors[0]
-	if vd.StructureLabel != "Well House" || vd.ItemLabel != "water" || vd.Magnitude != 5 || vd.CostText != "ask the seller" {
+	if vd.StructureLabel != "Well House" || vd.Dishes[0].ItemLabel != "water" || vd.Dishes[0].Magnitude != 5 || vd.Dishes[0].CostText != "ask the seller" {
 		t.Errorf("vendor cue wrong (no price history → ask the seller): %+v", vd)
 	}
 	if vd.StructureID != "well_house" {
@@ -418,7 +418,7 @@ func TestBuildSatiation_VendorPriceFromPriceBook(t *testing.T) {
 	if v == nil || len(v.Needs) != 1 || len(v.Needs[0].Vendors) != 1 {
 		t.Fatalf("want 1 vendor cue, got %+v", v)
 	}
-	if got := v.Needs[0].Vendors[0].CostText; got != "~1 coins" {
+	if got := v.Needs[0].Vendors[0].Dishes[0].CostText; got != "~1 coins" {
 		t.Errorf("CostText = %q, want '~1 coins' (last-paid)", got)
 	}
 }
@@ -660,8 +660,8 @@ func TestBuildSatiation_PeerAlsoVendor_BothAffordances(t *testing.T) {
 		t.Fatalf("want the existing vendor cue intact (1), got %+v", n.Vendors)
 	}
 	vd := n.Vendors[0]
-	if vd.StructureLabel != "Well House" || vd.ItemLabel != "water" || vd.Magnitude != 5 ||
-		vd.CostText != "ask the seller" || vd.StructureID != "well_house" {
+	if vd.StructureLabel != "Well House" || vd.Dishes[0].ItemLabel != "water" || vd.Dishes[0].Magnitude != 5 ||
+		vd.Dishes[0].CostText != "ask the seller" || vd.StructureID != "well_house" {
 		t.Errorf("existing vendor cue changed by the peer scan: %+v", vd)
 	}
 }
@@ -833,7 +833,7 @@ func TestRenderSatiation_FreeSourceBeforeVendor(t *testing.T) {
 	renderSatiation(&b, &SatiationView{Needs: []SatiationNeedView{{
 		Need: "thirst", Verb: "drink",
 		FreeSources: []SatiationFreeSource{{Label: "Well", ObjectID: "well", Magnitude: 8, Distance: "right nearby", Direction: "north"}},
-		Vendors:     []SatiationVendor{{StructureLabel: "The Tavern", StructureID: "tavern", ItemLabel: "ale", Magnitude: 4, CostText: "~2 coins"}},
+		Vendors:     []SatiationVendor{{StructureLabel: "The Tavern", StructureID: "tavern", Dishes: []SatiationDish{{ItemLabel: "ale", Magnitude: 4, CostText: "~2 coins"}}}},
 	}}})
 	out := b.String()
 	freeIdx := strings.Index(out, "Free to drink nearby:")
@@ -865,7 +865,7 @@ func TestRenderSatiation_Bullets(t *testing.T) {
 			// bite", meat 10 → "a hearty meal".
 			Need: "hunger", Verb: "eat",
 			OwnStock: []OwnStockItem{{Label: "cheese", Magnitude: 8}, {Label: "bread", Magnitude: 4}},
-			Vendors:  []SatiationVendor{{StructureLabel: "The Tavern", ItemLabel: "meat", Magnitude: 10, CostText: "~2 coins"}},
+			Vendors:  []SatiationVendor{{StructureLabel: "The Tavern", Dishes: []SatiationDish{{ItemLabel: "meat", Magnitude: 10, CostText: "~2 coins"}}}},
 		},
 	}})
 	out := b.String()
@@ -893,8 +893,8 @@ func TestRenderSatiation_StructureIDRendered(t *testing.T) {
 		{
 			Need: "hunger", Verb: "eat",
 			Vendors: []SatiationVendor{
-				{StructureLabel: "The Tavern", StructureID: "tavern", ItemLabel: "ale", Magnitude: 4, CostText: "~2 coins"},
-				{StructureLabel: "Roadside Stall", ItemLabel: "apple", Magnitude: 3, CostText: "ask the seller"},
+				{StructureLabel: "The Tavern", StructureID: "tavern", Dishes: []SatiationDish{{ItemLabel: "ale", Magnitude: 4, CostText: "~2 coins"}}},
+				{StructureLabel: "Roadside Stall", Dishes: []SatiationDish{{ItemLabel: "apple", Magnitude: 3, CostText: "ask the seller"}}},
 			},
 		},
 	}})
@@ -977,7 +977,7 @@ func TestRenderSatiation_SufficiencyClause(t *testing.T) {
 			Need: "hunger", Verb: "eat", Level: level,
 			OwnStock:       []OwnStockItem{{Label: "stew", Magnitude: 12}},
 			CoPresentPeers: []SatiationPeerOffer{{PeerLabel: "Hannah", ItemLabel: "bread", Magnitude: 6}},
-			Vendors:        []SatiationVendor{{StructureLabel: "Tavern", StructureID: "s1", ItemLabel: "meat", Magnitude: 10, CostText: "ask the seller"}},
+			Vendors:        []SatiationVendor{{StructureLabel: "Tavern", StructureID: "s1", Dishes: []SatiationDish{{ItemLabel: "meat", Magnitude: 10, CostText: "ask the seller"}}}},
 		}}}
 	}
 

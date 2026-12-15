@@ -170,7 +170,8 @@ func TestPanelKeepsTheMagistratesLines(t *testing.T) {
 		t.Errorf("his entry = %+v, want his name beside his id", e)
 	}
 
-	// The memory of the ruling, and what the payer's own prompt reads, are as they were.
+	// The memory of the ruling is as it was. What the payer's own prompt and reflection
+	// read of the payment names who gave the order (LLM-1334).
 	var ruled []string
 	for _, e := range w.Published().ActionLog {
 		switch e.ActionType {
@@ -180,7 +181,7 @@ func TestPanelKeepsTheMagistratesLines(t *testing.T) {
 				t.Errorf("%s remembers: %q", e.ActorName, e.Text)
 			}
 		case sim.ActionTypePaid:
-			if e.Text != "by order of the magistrates" {
+			if e.Text != "by order of the Magistrate" || !e.ByCourtOrder {
 				t.Errorf("the payment's text = %q", e.Text)
 			}
 		}

@@ -3641,13 +3641,16 @@ func needRedirectFor(nv SatiationNeedView, coins int) *NeedRedirectView {
 		if v.OutOfStock {
 			continue
 		}
-		if v.costCoins > 0 && coins < v.costCoins && !v.Barter {
-			continue // a remembered price the looping actor can neither meet by coin nor barter (LLM-222)
+		// Dishes is best-first, so the first one that passes is the one to name.
+		for _, d := range v.Dishes {
+			if d.costCoins > 0 && coins < d.costCoins && !d.Barter {
+				continue // a remembered price the looping actor can neither meet by coin nor barter (LLM-222)
+			}
+			if nv.BridgeToMeal && !isMealClassSatisfier(d.Magnitude) {
+				continue // under a meal bridge, only a meal-class dish resolves the need
+			}
+			return &NeedRedirectView{Kind: NeedRedirectBuy, Verb: nv.Verb, ItemLabel: d.ItemLabel, TargetLabel: v.StructureLabel, TargetID: string(v.StructureID), BridgeToMeal: nv.BridgeToMeal}
 		}
-		if nv.BridgeToMeal && !isMealClassSatisfier(v.Magnitude) {
-			continue // under a meal bridge, only a meal-class vendor resolves the need
-		}
-		return &NeedRedirectView{Kind: NeedRedirectBuy, Verb: nv.Verb, ItemLabel: v.ItemLabel, TargetLabel: v.StructureLabel, TargetID: string(v.StructureID), BridgeToMeal: nv.BridgeToMeal}
 	}
 	return nil
 }
@@ -4794,6 +4797,7 @@ func buildSelfActions(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 			CounterpartyName: e.CounterpartyName,
 			Amount:           e.Amount,
 			PayItems:         append([]sim.ItemKindQty(nil), e.PayItems...),
+			ByCourtOrder:     e.ByCourtOrder,
 			At:               e.OccurredAt,
 			FoundShut:        foundShut,
 			ShutHours:        shutHours,

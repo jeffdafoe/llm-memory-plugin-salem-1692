@@ -546,6 +546,35 @@ func buyerLastPaidCoins(snap *sim.Snapshot, buyerID, sellerID sim.ActorID, item 
 	return sim.LastPaidCoins(snap.PriceBook, buyerID, sellerID, item)
 }
 
+// buyerLastPaidUnitCoins is what ONE unit cost the buyer at their most recent
+// purchase of item from this seller, rounded up, or 0 when none is on record. The
+// satiation cue asks "can these coins buy one?", and buyerLastPaidCoins cannot
+// answer that: it is the whole payment, so two porridges bought for 10 would hide
+// porridge from a buyer holding 5 (LLM-1317). Skips a non-positive amount for the
+// same reason buyerLastPaidText does, so the number and the text read one sale.
+func buyerLastPaidUnitCoins(snap *sim.Snapshot, buyerID, sellerID sim.ActorID, item sim.ItemKind) int {
+	if sellerID == "" || snap.PriceBook == nil {
+		return 0
+	}
+	buf, ok := snap.PriceBook[sim.PriceBookKey{SellerID: sellerID, Item: item}]
+	if !ok || buf == nil {
+		return 0
+	}
+	entries := buf.Snapshot() // oldest-first; scan from the end for newest-first
+	for i := len(entries) - 1; i >= 0; i-- {
+		obs := entries[i]
+		if obs.BuyerID != buyerID || obs.Amount <= 0 {
+			continue
+		}
+		units := sim.ObservationUnits(obs)
+		if units <= 1 {
+			return obs.Amount
+		}
+		return int((int64(obs.Amount) + units - 1) / units)
+	}
+	return 0
+}
+
 // qualitativeDistance maps a tile distance to a benefit-first walk phrase. The
 // bands are calibrated to the live village's scale — the town spans ~50 tiles
 // (blacksmith→inn) and the outlying farms sit ~90 tiles out — so an in-town
