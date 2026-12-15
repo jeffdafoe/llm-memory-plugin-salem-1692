@@ -1966,12 +1966,15 @@ func _court_in(holder: Node2D, home: Vector2, spot: Dictionary, from_doorway: bo
     _walk(holder, home, WALK_SPEED, str(spot.get("facing", "south")), str(spot.get("pose", "stand")), func():
         holder.remove_meta("entering")
         _set_for_occasion())
-    holder.create_tween().tween_property(holder, "modulate:a", 1.0, maxf(FADE_SECONDS * (1.0 - holder.modulate.a), 0.01))
+    var fades := holder.create_tween()
+    fades.tween_property(holder, "modulate:a", 1.0, maxf(FADE_SECONDS * (1.0 - holder.modulate.a), 0.01))
+    holder.set_meta("fade", fades)
 
 
 ## He goes as he came: down the stair and out by his own door, which opens as he
 ## reaches it. `was` is how he was drawn: one who leaves on his way in turns round
-## and goes back by the points he had passed.
+## and goes back by the points he had passed. (On so short a way his door may
+## still be opening as he fades, as the front door does for anyone.)
 func _court_out(ghost: Node2D, was: Dictionary) -> void:
     var way: Array = (room["court"]["way"] as Array).duplicate()
     if bool(was["entering"]) and was["route_left"] is Array:
@@ -1986,7 +1989,9 @@ func _court_out(ghost: Node2D, was: Dictionary) -> void:
     ghost.set_meta("via", way)
     _walk(ghost, out, WALK_SPEED, "south", "stand", ghost.queue_free)
     var fade := minf(FADE_SECONDS, seconds)
-    ghost.create_tween().tween_property(ghost, "modulate:a", 0.0, maxf(fade, 0.01)).set_delay(seconds - fade)
+    var fades := ghost.create_tween()
+    fades.tween_property(ghost, "modulate:a", 0.0, maxf(fade, 0.01)).set_delay(seconds - fade)
+    ghost.set_meta("fade", fades)
     var opens := ghost.create_tween()
     opens.tween_callback(_swing_open.bind(COURT_DOOR)).set_delay(maxf(0.0, seconds - FADE_SECONDS - HALL_DOOR_SWING))
     ghost.set_meta("door_swing", opens)
