@@ -348,6 +348,11 @@ type Snapshot struct {
 	CourtFiledToday     map[ActorID]int
 	CourtDailyCaseLimit int
 	CourtSittingTime    string
+	// CourtLive: the Magistrate comes to the Meeting House (LLM-1321, courtLive).
+	// CourtReadsMinute is then the minute of the village day at which the docket
+	// closes: a matter brought later is for the next court.
+	CourtLive        bool
+	CourtReadsMinute int
 
 	// Public-works terms (LLM-654) mirrored from WorldSettings so the bounty cue
 	// states the SAME bounty and reserve StartRepair's public-works branch gates

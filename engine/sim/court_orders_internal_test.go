@@ -468,18 +468,18 @@ func TestCourtRulingNarration_NamesTheEndedOrders(t *testing.T) {
 		{"lewis", "The same ruling ended the orders Josiah Thorne still owed you for the 4 shovels"},
 		{"gideon", "The same ruling ended the orders Josiah Thorne still owed Lewis Walker for the 4 shovels"},
 	} {
-		if line := CourtRulingNarration(got, tc.who); !strings.Contains(line, tc.want) || !strings.HasSuffix(line, " The matter is closed.") {
+		if line := CourtRulingNarration(got, tc.who, false); !strings.Contains(line, tc.want) || !strings.HasSuffix(line, " The matter is closed.") {
 			t.Fatalf("%s's narration %q should contain %q and end with the closing sentence", tc.who, line, tc.want)
 		}
 	}
 	one := got.Clone()
 	one.EndedOrders = one.EndedOrders[:1]
-	if line := CourtRulingNarration(one, "josiah"); !strings.Contains(line, "ended the order you still owed Lewis Walker for the 4 shovels (40 coins paid): nothing more is owed on it, and no coin goes back on it.") {
+	if line := CourtRulingNarration(one, "josiah", false); !strings.Contains(line, "ended the order you still owed Lewis Walker for the 4 shovels (40 coins paid): nothing more is owed on it, and no coin goes back on it.") {
 		t.Fatalf("one ended order: %q", line)
 	}
 	none := got.Clone()
 	none.EndedOrders = nil
-	if line := CourtRulingNarration(none, "josiah"); strings.Contains(line, "ended the order") {
+	if line := CourtRulingNarration(none, "josiah", false); strings.Contains(line, "ended the order") {
 		t.Fatalf("a pay ruling that ended none speaks of ended orders: %q", line)
 	}
 }

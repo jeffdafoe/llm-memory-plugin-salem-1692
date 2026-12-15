@@ -478,6 +478,11 @@ func buildSettings(values map[string]string) sim.WorldSettings {
 	s.CarterDays = parseIntSetting(values, "carter_days", sim.DefaultCarterDays)
 	s.CourtSittingTime = parseStringSetting(values, "court_sitting_time", sim.DefaultCourtSittingTime)
 	s.CourtDailyCaseLimit = parseIntSetting(values, "court_daily_case_limit", sim.DefaultCourtDailyCaseLimit)
+	// LLM-1321: the live court is off until an operator switches it on.
+	s.CourtLive = parseBoolSetting(values, "court_live", false)
+	s.CourtReadingLead = parseDurationSetting(values, "court_reading_lead_minutes", sim.DefaultCourtReadingLead)
+	s.CourtCallLead = parseDurationSetting(values, "court_call_lead_minutes", sim.DefaultCourtCallLead)
+	s.CourtLimit = parseDurationSetting(values, "court_limit_minutes", sim.DefaultCourtLimit)
 	s.CarterResidueFloorCoins = parseIntSetting(values, "carter_residue_floor_coins", sim.DefaultCarterResidueFloorCoins)
 	s.CarterResidueSpawnCoins = parseIntSetting(values, "carter_residue_spawn_coins", sim.DefaultCarterResidueSpawnCoins)
 	s.CarterPurseMax = parseIntSetting(values, "carter_purse_max", sim.DefaultCarterPurseMax)

@@ -53,6 +53,10 @@ var bringBeforeMagistratesSchema = json.RawMessage(`{
 
 const bringBeforeMagistratesDescription = "Bring a matter you cannot settle yourself before the magistrates in Salem Town. Name the villagers it concerns and say what the matter is. The court reads what passed in the village and sends its ruling to everyone the matter concerns; the ruling ends it."
 
+// bringBeforeMagistrateLiveDescription is the same tool while the Magistrate comes to
+// the Meeting House (LLM-1321). gateTools puts it in, because it depends on a setting.
+const bringBeforeMagistrateLiveDescription = "Bring a matter you cannot settle yourself before the Magistrate. Name the villagers it concerns and say what the matter is, in words that can be read aloud: the complaint is read out as you wrote it when he comes to the Meeting House to hear it. He reads what passed in the village and gives his ruling there; the ruling ends it."
+
 // DecodeBringBeforeMagistratesArgs parses and bounds the arguments.
 func DecodeBringBeforeMagistratesArgs(raw json.RawMessage) (any, error) {
 	trimmed := bytes.TrimSpace(raw)

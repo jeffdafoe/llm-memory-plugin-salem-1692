@@ -1,9 +1,11 @@
 package httpapi
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -19,10 +21,18 @@ import (
 //                                 How the ledger case is seeded as the first case.
 //   POST /umbilical/court/sit   — hear every pending case now, regardless of the
 //                                 sitting time (control). Runs in the background.
+//                                 With {"live": true} the Magistrate comes to the
+//                                 Meeting House for it (LLM-1321).
+
+const (
+	defaultCourtLiveMinutes = 10
+	maxCourtLiveMinutes     = 60
+)
 
 // CourtSitter is the court runner as the umbilical sees it.
 type CourtSitter interface {
 	SitNow() ([]sim.CourtCaseID, error)
+	SitLive(in time.Duration) ([]sim.CourtCaseID, error)
 }
 
 // SetCourt wires the court runner behind /umbilical/court/sit. Unset → 503.
@@ -152,6 +162,13 @@ func (s *Server) handleUmbilicalCourtFile(w http.ResponseWriter, r *http.Request
 	})
 }
 
+// The minutes are optional: a pointer tells "not given" (nil) from a 0, which is
+// refused.
+type umbilicalCourtSitRequest struct {
+	Live    bool `json:"live"`
+	Minutes *int `json:"minutes"`
+}
+
 func (s *Server) handleUmbilicalCourtSit(w http.ResponseWriter, r *http.Request) {
 	user := userFromContext(r.Context())
 	if user == nil {
@@ -162,8 +179,36 @@ func (s *Server) handleUmbilicalCourtSit(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusServiceUnavailable, "the court runner is not wired")
 		return
 	}
-	auditUmbilical(user.Username, "court.sit", "")
-	ids, err := s.court.SitNow()
+	// The route took no body before LLM-1321, and an empty one still means a hearing
+	// without an audience. Peek looks at the first byte and leaves it for the decoder.
+	var req umbilicalCourtSitRequest
+	body := bufio.NewReader(r.Body)
+	if _, err := body.Peek(1); !errors.Is(err, io.EOF) { // something is there, or the read failed
+		r.Body = io.NopCloser(body)
+		if !decodeUmbilicalBody(w, r, &req) {
+			return
+		}
+	}
+	minutes := defaultCourtLiveMinutes
+	if req.Minutes != nil {
+		minutes = *req.Minutes
+	}
+	if minutes < 1 || minutes > maxCourtLiveMinutes {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("minutes must be 1-%d", maxCourtLiveMinutes))
+		return
+	}
+	if req.Minutes != nil && !req.Live {
+		writeError(w, http.StatusBadRequest, "minutes is only for a live court: give live: true")
+		return
+	}
+	auditUmbilical(user.Username, "court.sit", fmt.Sprintf("live=%t minutes=%d", req.Live, minutes))
+	var ids []sim.CourtCaseID
+	var err error
+	if req.Live {
+		ids, err = s.court.SitLive(time.Duration(minutes) * time.Minute)
+	} else {
+		ids, err = s.court.SitNow()
+	}
 	if err != nil {
 		writeError(w, http.StatusConflict, err.Error())
 		return

@@ -234,7 +234,7 @@ func TestApplyCourtRuling_PayOrderAndShortfall(t *testing.T) {
 	if d := w.CoinDealingsFor("lewis", "josiah", courtMorning.Add(4*time.Hour)); d.ReceivedTotal != 17 {
 		t.Fatalf("coin record: lewis received %d from josiah, want 17", d.ReceivedTotal)
 	}
-	payer := CourtRulingNarration(got, "josiah")
+	payer := CourtRulingNarration(got, "josiah", false)
 	if !strings.Contains(payer, "you had only 17 coins") || !strings.Contains(payer, "The court asks no more.") {
 		t.Fatalf("payer narration %q should name the shortfall in the second person", payer)
 	}

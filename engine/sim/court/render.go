@@ -14,8 +14,9 @@ import (
 // field names, so nothing of the machinery can find its way into his words.
 
 // renderOpening is the first message of a session: the matter, the village,
-// and his bench book.
-func renderOpening(info sim.CourtSessionInfo, bench string, now time.Time) string {
+// and his bench book. day is the live court the session is for (LLM-1321); nil for a
+// hearing without an audience.
+func renderOpening(info sim.CourtSessionInfo, bench string, now time.Time, day *sim.CourtDay) string {
 	loc := info.Location
 	if loc == nil {
 		loc = time.Local
@@ -30,7 +31,12 @@ func renderOpening(info sim.CourtSessionInfo, bench string, now time.Time) strin
 		names = append(names, p.Name)
 	}
 	b.WriteString("The villagers it concerns: " + strings.Join(names, ", ") + ".\n\n")
-	fmt.Fprintf(&b, "It is now %s in the village. The court sits each day at %s.\n\n", now.In(loc).Format("Monday, January 2, 3:04 PM"), info.Sitting)
+	if day == nil {
+		fmt.Fprintf(&b, "It is now %s in the village. The court sits each day at %s.\n\n", now.In(loc).Format("Monday, January 2, 3:04 PM"), info.Sitting)
+	} else {
+		fmt.Fprintf(&b, "It is now %s in the village.\n\n", now.In(loc).Format("Monday, January 2, 3:04 PM"))
+		b.WriteString(renderCourtDay(day, loc))
+	}
 
 	b.WriteString("## The village\n")
 	for _, e := range info.Roster {
@@ -58,7 +64,9 @@ func renderOpening(info sim.CourtSessionInfo, bench string, now time.Time) strin
 	} else {
 		b.WriteString(strings.TrimSpace(bench) + "\n")
 	}
-	b.WriteString("\nRead what you need, then give your ruling with the rule tool. It is final.\n")
+	if day == nil {
+		b.WriteString("\nRead what you need, then give your ruling with the rule tool. It is final.\n")
+	}
 	return b.String()
 }
 
