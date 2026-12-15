@@ -97,12 +97,9 @@ func beginCourtAfter(w *World, c *courtRoom, now time.Time) {
 }
 
 // forgetCourtAfter ends the time after the last court at once, because a new one opens.
-// Turns that were still to come because of it are taken back. MUST be called from inside
-// a Command.Fn.
+// Turns that were still to come because of it are taken back, also when the time itself has
+// just ended. MUST be called from inside a Command.Fn.
 func forgetCourtAfter(w *World) {
-	if w.courtAfter == nil {
-		return
-	}
 	w.courtAfter = nil
 	for _, a := range w.Actors {
 		if a != nil {
@@ -129,12 +126,13 @@ func tendCourtAfter(w *World, now time.Time) {
 	for _, group := range []map[ActorID]struct{}{after.Held, after.Free} {
 		for id := range group {
 			a := w.Actors[id]
-			if a == nil || actorAsleepAt(a, now) {
+			if a == nil {
 				delete(group, id)
 				continue
 			}
-			if here, _ := courtWhere(a, after.At); !here {
-				// They have gone already: a turn on the road would only stop them.
+			if here, _ := courtWhere(a, after.At); !here || actorAsleepAt(a, now) {
+				// A turn on the road would only stop them, and to a sleeper it would come
+				// when they wake, long after the court.
 				delete(group, id)
 				withdrawWakes(a, isAfterCourtWake)
 			}
@@ -222,10 +220,10 @@ func awaitsCourtTalk(a *Actor) bool {
 // is also the only turn for somebody whom no work calls. If it is lost it is not repeated:
 // they are an ordinary villager all the same.
 func letOneGo(w *World, after *courtAfter, now time.Time) {
+	if now.Before(after.NextAt) {
+		return
+	}
 	for _, id := range after.Order {
-		if now.Before(after.NextAt) {
-			return
-		}
 		if _, held := after.Held[id]; !held {
 			continue
 		}
@@ -235,15 +233,15 @@ func letOneGo(w *World, after *courtAfter, now time.Time) {
 			continue // a traveler: nothing was kept from them
 		}
 		after.Free[id] = struct{}{}
-		if tryStampWarrant(w, a, WarrantMeta{
+		tryStampWarrant(w, a, WarrantMeta{
 			TriggerActorID: id,
 			Reason:         CourtCallWarrantReason{Over: true, Sat: true, Free: true},
-		}, now) {
-			after.NextAt = now.Add(courtLeavingGap)
-		}
+		}, now)
+		after.NextAt = now.Add(courtLeavingGap)
 		if end := now.Add(courtLastFarewell); end.After(after.Ends) {
 			after.Ends = end
 		}
+		return
 	}
 }
 

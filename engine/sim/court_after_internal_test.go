@@ -335,6 +335,15 @@ func TestAfterCourtWakesAreTakenBack(t *testing.T) {
 
 	w = courtIsOver(t)
 	evaluateFamiliars(w, courtNoon)
+	w.Actors["john"].State = StateSleeping
+	evaluateFamiliars(w, courtNoon.Add(2*time.Second))
+	if got := warranted(w); got != "" {
+		t.Errorf("he is asleep: %q", got)
+	}
+
+	w = courtIsOver(t)
+	w.courtAfter = nil // it has just ended, and John's turn to go has not begun
+	tryStampWarrant(w, w.Actors["john"], WarrantMeta{TriggerActorID: "john", Reason: CourtCallWarrantReason{Over: true, Sat: true, Free: true}}, courtNoon)
 	mustCourt(t, w, EnterCourt(courtNoon.Add(2*time.Second)))
 	if got := warranted(w); got != "" {
 		t.Errorf("a new court sits: %q", got)

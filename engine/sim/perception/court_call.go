@@ -60,8 +60,7 @@ func (v *CourtCallView) Waiting() bool {
 // buildCourtCall lifts the call off the snapshot, or nil when none concerns the
 // subject. An urgent need outranks an invitation, so that is left out until the
 // need is eased; a summons stays and says to see to the need first. So does the time
-// after the court, also for somebody who is let go: for a hired hand the section is what
-// gives him move_to (gateTools).
+// after the court, also for somebody who is let go: it keeps them no longer, and says so.
 func buildCourtCall(snap *sim.Snapshot, a *sim.ActorSnapshot) *CourtCallView {
 	if snap == nil || a == nil || a.CourtCall == nil {
 		return nil
@@ -236,7 +235,7 @@ func renderCourtCallWarrantLine(n int, r sim.CourtCallWarrantReason) string {
 	var line string
 	switch {
 	case r.Free:
-		line = "The time after the Magistrate's court is over, and it keeps nobody at the Meeting House any longer."
+		line = "The Magistrate's court is over, and it keeps you at the Meeting House no longer."
 	case r.Left:
 		line = "The Magistrate has closed the court and left the Meeting House."
 	case r.Over && r.Sat:
