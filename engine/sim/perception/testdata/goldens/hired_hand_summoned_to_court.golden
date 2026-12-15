@@ -1,0 +1,21 @@
+## Who you are
+You are Silence Walker.
+
+# Your turn
+
+## Since your last turn
+1. Word has come to you: the Magistrate has sent for you.
+
+
+## You
+Coins in your purse: 0 — you have no coins to spend, so you cannot pay for anything until you earn some.
+
+You are on a job for John Ellis — about 1 hour 30 minutes left. It runs on while you answer the Magistrate's call, and you are paid when it is done.
+## Around you
+You are inside the Tavern, with no one else here to hear you speak.
+
+## The Magistrate has sent for you
+The Magistrate holds his court at the Meeting House (destination: meeting_house) at noon, and would hear you there. The matter: Anne Walker says that Josiah Thorne sold her a paper of bent pins, and will not give the coins back.
+Walk there (move_to) to answer him, or stay and let it go unanswered.
+
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

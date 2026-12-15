@@ -88,6 +88,7 @@ func RouteHomelessToRest(now time.Time) Command {
 //   - holds no active ledger lodging (a lodger beds at its rented inn);
 //   - not already resting, warranted (mid-deliberation), or tick-in-flight;
 //   - not in an active huddle (don't yank someone out of a conversation);
+//   - not answering the court (LLM-1322);
 //   - not at the town's repair work (LLM-1120), which the walk would cancel;
 //   - tiredness at or past the red/exhausted threshold;
 //   - off-shift — outside its own schedule, or outside the dawn/dusk day
@@ -107,6 +108,9 @@ func needsRestFallback(w *World, a *Actor, now time.Time, nowMinute, redThreshol
 		return false
 	}
 	if a.WarrantedSince != nil || a.TickInFlight {
+		return false
+	}
+	if answersCourt(w, a, now) {
 		return false
 	}
 	if actorInActiveHuddle(w, a) {

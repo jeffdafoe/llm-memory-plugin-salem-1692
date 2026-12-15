@@ -2087,6 +2087,10 @@ type ActorSnapshot struct {
 	// (tavern_party.go, LLM-1214). A per-publish projection, like the one above.
 	PartyAt StructureID
 
+	// CourtCall is the call to court as it concerns this villager, or nil
+	// (court_call.go, LLM-1322). A per-publish projection too.
+	CourtCall *CourtCallSnapshot
+
 	// AtCourt: the Magistrate sits as the court in the room this villager is in
 	// (court_room.go, LLM-1323). A per-publish projection, like the two above.
 	AtCourt bool

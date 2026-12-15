@@ -1631,6 +1631,7 @@ type World struct {
 	music              Music        // who is playing the fiddle (fiddle.go)
 	dance              danceTurn    // who has the dance floor (dance.go)
 	party              *tavernParty // the villagers are called to the Tavern (tavern_party.go)
+	courtCall          *courtCall   // the villagers are called to court (court_call.go)
 	courtRoom          *courtRoom   // the court sits in the Meeting House (court_room.go)
 	sightingTick       sightingTickerState
 	grazerTick         grazerTickerState
@@ -3272,6 +3273,7 @@ func (w *World) publishedActorSnapshot(a *Actor, now time.Time, ledgerLoopHuddle
 	// the same reason as Returner above — it needs WorldSettings.
 	sa.ReplyPacingWindow = replyPacedCadence(w, a, now)
 	sa.PartyAt = partyPlace(w, a.ID)
+	sa.CourtCall = courtCallFor(w, a, now)
 	sa.AtCourt = atCourt(w, a)
 	sa.Dancing = dancing(w, a)
 	// Co-presence for the unhuddled (ZBBS-WORK-407): precompute who an
