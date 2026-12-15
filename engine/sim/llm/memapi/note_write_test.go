@@ -166,3 +166,30 @@ func TestSaveNote_HTTPError(t *testing.T) {
 		t.Fatal("expected an error on HTTP 500")
 	}
 }
+
+// TestSendMail verifies the /v1/mail/send request (LLM-1319): the engine's own key, and no
+// sender, because only an admin may name one that is not its own account.
+func TestSendMail(t *testing.T) {
+	var gotPath, gotAuth string
+	var got map[string]any
+	status := http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath, gotAuth = r.URL.Path, r.Header.Get("Authorization")
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &got)
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, `{"id":"1"}`)
+	}))
+	defer srv.Close()
+	c := NewClient(srv.URL, "test-key")
+	if err := c.SendMail(context.Background(), "home", "S", "B"); err != nil {
+		t.Fatalf("SendMail: %v", err)
+	}
+	if gotPath != "/v1/mail/send" || gotAuth != "Bearer test-key" || len(got) != 3 || got["to_agent"] != "home" || got["subject"] != "S" || got["body"] != "B" {
+		t.Errorf("sent %s %q %v", gotPath, gotAuth, got)
+	}
+	status = http.StatusTooManyRequests
+	if err := c.SendMail(context.Background(), "home", "S", "B"); err == nil {
+		t.Error("a refused mail is no error")
+	}
+}

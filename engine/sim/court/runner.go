@@ -17,7 +17,9 @@
 // Everything he can do is read, except two writes: the ruling itself (a closed
 // set the engine validates and applies) and his own bench book — one note in his
 // namespace, loaded into every session, that he rewrites to carry what he has
-// learned about the village from one sitting to the next.
+// learned about the village from one sitting to the next. With a ruling he may
+// also ask to be shown more in later cases, which goes to the people who maintain
+// the village and to nobody in it (requests.go).
 package court
 
 import (
@@ -95,6 +97,8 @@ type Runner struct {
 	client  llm.Client
 	records RecordStore
 	notes   NoteStore
+	// asked is what he has asked to see in later cases (requests.go).
+	asked *requestBook
 
 	mu sync.Mutex
 	// sitting: cases are being heard, or a live court is under way, from its reading
@@ -119,12 +123,12 @@ type Runner struct {
 	sleep func(ctx context.Context, d time.Duration) error
 }
 
-// Register starts the runner's ticker goroutine and returns the runner (the
-// umbilical's sit-now route holds it). The goroutine and every sitting run on
+// Register starts the runner's two goroutines, the court and its mail, and returns the runner (the
+// umbilical's sit-now route holds it). They and every sitting run on
 // ctx — the engine's lifecycle, never a request's.
-func Register(ctx context.Context, w *sim.World, client llm.Client, records RecordStore, notes NoteStore) *Runner {
-	if w == nil || client == nil || records == nil || notes == nil {
-		panic("court: Register requires a world, an LLM client, a record store and a note store")
+func Register(ctx context.Context, w *sim.World, client llm.Client, records RecordStore, notes NoteStore, requests RequestStore, mail Mailer) *Runner {
+	if w == nil || client == nil || records == nil || notes == nil || requests == nil || mail == nil {
+		panic("court: Register requires a world, an LLM client, a record store, a note store, a request store and a mailer")
 	}
 	r := &Runner{
 		ctx:         ctx,
@@ -132,11 +136,13 @@ func Register(ctx context.Context, w *sim.World, client llm.Client, records Reco
 		client:      client,
 		records:     records,
 		notes:       notes,
+		asked:       newRequestBook(requests, mail),
 		lastAttempt: make(map[sim.CourtCaseID]time.Time),
 		begun:       make(map[sim.CourtCaseID]bool),
 	}
 	w.RegisterTicker(tickerName, tickInterval)
 	go r.loop()
+	go r.mailLoop()
 	return r
 }
 
@@ -335,7 +341,7 @@ func (r *Runner) newSession(ctx context.Context, id sim.CourtCaseID, day *sim.Co
 		// The matter, the roster and the bench book ride as stable context, which
 		// memory-api puts in the (cached) system prompt on every call — never in
 		// history, where a long session's 50-row replay window could drop it.
-		matter: renderOpening(info, bench, r.time(), day),
+		matter: renderOpening(info, bench, r.earlierRequests(ctx, info.Location), r.time(), day),
 		tools:  toolSpecs,
 		nudge:  nudgeText,
 	}
@@ -446,6 +452,8 @@ type session struct {
 	prose   int
 	ruled   bool
 	aborted bool
+	// lastRuling is the time of the last ruling he tried to give.
+	lastRuling time.Time
 
 	// reading: the session is for a court in the Meeting House (live.go) and in its
 	// first part, in private. named: he has said whom he wants there. h: it is in its

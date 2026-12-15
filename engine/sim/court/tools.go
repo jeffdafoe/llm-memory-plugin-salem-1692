@@ -97,7 +97,17 @@ var toolSpecs = []llm.ToolSpec{
                 "payee":     {"type": "string"},
                 "amount":    {"type": "integer", "minimum": 1},
                 "ends_orders": {"type": "array", "items": {"type": "integer"}, "description": "Only with pay: the numbers of the open orders this payment settles, as read_record lists them for the two."},
-                "words":     {"type": "string", "maxLength": 1500}
+                "words":     {"type": "string", "maxLength": 1500},
+                "visibility_request": {
+                    "type": "object",
+                    "description": "Optional, and no part of the ruling: something you could not see and would like to be able to see in later cases. It goes to the people who maintain the village, and nobody in the village hears of it.",
+                    "properties": {
+                        "want": {"type": "string", "maxLength": 600, "description": "What you would like to see."},
+                        "why":  {"type": "string", "maxLength": 600, "description": "What it would have told you, here or in matters like this one."}
+                    },
+                    "required": ["want", "why"],
+                    "additionalProperties": false
+                }
             },
             "required": ["result", "words"],
             "additionalProperties": false
@@ -194,6 +204,8 @@ func (s *session) run(ctx context.Context, call llm.RawToolCall) string {
 			Amount     int      `json:"amount"`
 			Words      string   `json:"words"`
 			EndsOrders []uint64 `json:"ends_orders"`
+			// Left unread here: a request in a wrong shape must not cost him the ruling.
+			Request json.RawMessage `json:"visibility_request"`
 		}
 		if err := decodeArgs(call.Arguments, &a); err != nil {
 			return err.Error()
@@ -212,7 +224,7 @@ func (s *session) run(ctx context.Context, call llm.RawToolCall) string {
 				}
 				return out
 			}(),
-		})
+		}, a.Request)
 	}
 	return fmt.Sprintf("[error] There is no tool named %q.", call.Name)
 }
@@ -430,7 +442,8 @@ func (s *session) amendBenchBook(ctx context.Context, text string) string {
 	return "[ok] Your bench book is rewritten."
 }
 
-func (s *session) rule(ctx context.Context, r sim.CourtRuling) string {
+// rule gives the ruling. request is what he would like to see in later cases, as he sent it.
+func (s *session) rule(ctx context.Context, r sim.CourtRuling, request json.RawMessage) string {
 	apply := sim.ApplyCourtRuling
 	if s.h != nil {
 		if s.ruled {
@@ -446,12 +459,28 @@ func (s *session) rule(ctx context.Context, r sim.CourtRuling) string {
 			return sim.RuleInCourt(s.h.since, id, r, now)
 		}
 	}
-	r.DecidedAt = s.r.time()
+	// The time ties his request to this ruling and to no other (requests.go), so a ruling
+	// given again has a later one. Postgres keeps microseconds.
+	r.DecidedAt = s.r.time().Truncate(time.Microsecond)
+	if !r.DecidedAt.After(s.lastRuling) {
+		r.DecidedAt = s.lastRuling.Add(time.Microsecond)
+	}
+	s.lastRuling = r.DecidedAt
+	asked, aboutRequest := parseRequest(request)
+	if asked != nil {
+		asked.CaseID, asked.SceneID, asked.AskedAt = s.info.Case.ID, s.sceneID, r.DecidedAt
+		// Before the ruling, so that a crash after it finds the request.
+		s.r.asked.note(ctx, *asked)
+	}
 	res, err := s.r.w.SendContext(ctx, apply(s.info.Case.ID, r, r.DecidedAt))
 	if err != nil {
 		var mfe sim.ModelFacingError
 		if errors.As(err, &mfe) {
-			return "[refused] " + capitalize(mfe.Msg) + " The ruling is not given; correct it and rule again."
+			again := "[refused] " + capitalize(mfe.Msg) + " The ruling is not given; correct it and rule again."
+			if asked != nil {
+				again += " Your visibility request was not taken either: give it again with the ruling."
+			}
+			return again
 		}
 		log.Printf("court: %s: apply ruling: %v", s.info.Case.ID, err)
 		s.aborted = true
@@ -467,8 +496,11 @@ func (s *session) rule(ctx context.Context, r sim.CourtRuling) string {
 		s.ruledInCourt(r.Words)
 	}
 	if applied.Case != nil && applied.Case.Result == sim.CourtResultPay && applied.Case.AmountPaid < applied.Case.AmountOrdered {
-		return fmt.Sprintf("%s %s held only %s, which was handed over; the rest is forgiven.",
+		sent = fmt.Sprintf("%s %s held only %s, which was handed over; the rest is forgiven.",
 			sent, applied.Case.PartyName(applied.Case.PayerID), coins(applied.Case.AmountPaid))
+	}
+	if aboutRequest != "" {
+		sent += " " + aboutRequest
 	}
 	return sent
 }

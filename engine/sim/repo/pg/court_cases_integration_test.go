@@ -622,3 +622,53 @@ func TestIntegration_Court_CrashThenTheNamedOrderLapsesAtLoad(t *testing.T) {
 		t.Fatalf("%d court payments on record after a refused recovery, want 0", paidRows)
 	}
 }
+
+// LLM-1319: what the Magistrate asks to see in later cases is written at once and replaced by
+// a later one on the same case.
+func TestIntegration_CourtRequests(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	repo := NewCourtRequestsRepo(f.Pool)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	load := func() map[sim.CourtCaseID]sim.CourtVisibilityRequest {
+		t.Helper()
+		rows, err := repo.LoadVisibilityRequests(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[sim.CourtCaseID]sim.CourtVisibilityRequest{}
+		for _, q := range rows {
+			q.AskedAt = q.AskedAt.UTC()
+			if !q.MailedAt.IsZero() {
+				q.MailedAt = q.MailedAt.UTC()
+			}
+			out[q.CaseID] = q
+		}
+		return out
+	}
+	save := func(q sim.CourtVisibilityRequest) {
+		t.Helper()
+		if err := repo.SaveVisibilityRequest(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := load(); len(got) != 0 {
+		t.Fatalf("a new table holds %v", got)
+	}
+	// No case is in the database: the next checkpoint saves it, and the request is earlier.
+	first := sim.CourtVisibilityRequest{CaseID: "case-0000aa01", Want: "The first", AskedAt: now}
+	second := sim.CourtVisibilityRequest{CaseID: "case-0000aa01", Want: "The second", Why: "Because", SceneID: "s", AskedAt: now.Add(time.Minute)}
+	save(first)
+	if got := load(); got[first.CaseID] != first {
+		t.Errorf("loaded %+v, want %+v", got, first)
+	}
+	save(second)
+	if got := load(); len(got) != 1 || got[second.CaseID] != second {
+		t.Errorf("loaded %+v, want %+v", got, second)
+	}
+	second.MailedAt = now.Add(2 * time.Minute)
+	save(second)
+	if got := load(); got[second.CaseID] != second {
+		t.Errorf("with the mark: %+v, want %+v", got, second)
+	}
+}

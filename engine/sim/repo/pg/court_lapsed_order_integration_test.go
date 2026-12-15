@@ -59,6 +59,8 @@ func (courtNotes) ReadNote(_ context.Context, _, _ string) (string, bool, error)
 
 func (courtNotes) SaveNote(_ context.Context, _, _, _, _, _ string) error { return nil }
 
+func (courtNotes) SendMail(_ context.Context, _, _, _ string) error { return nil }
+
 func pairedReadOfLapsedOrder(t *testing.T, amount, deposit, sellerCoins, sellerHolds, refund int, courtLine string) {
 	f := newFixture(t)
 	ctx := t.Context()
@@ -172,7 +174,7 @@ func pairedReadOfLapsedOrder(t *testing.T, amount, deposit, sellerCoins, sellerH
 			courtCall("c2", "rule", map[string]string{"result": "no_case", "words": "The order lapsed and the coins went back as the record shows. There is no case."}),
 		}}},
 	)
-	runner := court.Register(ctx, w, client, &ActionLogRepo{pool: f.Pool}, courtNotes{})
+	runner := court.Register(ctx, w, client, &ActionLogRepo{pool: f.Pool}, courtNotes{}, NewCourtRequestsRepo(f.Pool), courtNotes{})
 	if _, err := runner.SitNow(); err != nil {
 		t.Fatalf("SitNow: %v", err)
 	}

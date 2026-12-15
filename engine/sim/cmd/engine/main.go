@@ -119,6 +119,9 @@ type runtime struct {
 	// AFTER the world goroutine stops (no more Appends) and BEFORE main closes
 	// the pool. Nil in the headless lifecycle test (mem-backed, no pg).
 	ActionLog *pg.ActionLogRepo
+	// CourtRequests is what the Magistrate asked to see in later cases (LLM-1319). Set
+	// together with ActionLog.
+	CourtRequests *pg.CourtRequestsRepo
 	// SimPush is the daily sim-conversation push (ZBBS-WORK-376 piece 3): once
 	// per UTC day it POSTs each agentized actor's completed-day action rows to
 	// llm-memory-api so the stateful NPCs' dream cron has input. run owns its
@@ -372,6 +375,7 @@ func main() {
 		ChatRing:            chatRing,
 		MemoryAPIBaseURL:    llmMemoryURL,
 		ActionLog:           actionLogSink,
+		CourtRequests:       pg.NewCourtRequestsRepo(pool),
 		SimPush:             simPush,
 	}
 
@@ -647,10 +651,12 @@ func run(rt runtime, stop stopSignals) error {
 	// are absent in the headless lifecycle test, which wires no action-log sink.
 	var courtRunner *court.Runner
 	if rt.ActionLog != nil {
-		if notes, ok := rt.LLMClient.(court.NoteStore); ok {
-			courtRunner = court.Register(worldCtx, rt.World, rt.LLMClient, rt.ActionLog, notes)
+		notes, hasNotes := rt.LLMClient.(court.NoteStore)
+		mail, hasMail := rt.LLMClient.(court.Mailer)
+		if hasNotes && hasMail {
+			courtRunner = court.Register(worldCtx, rt.World, rt.LLMClient, rt.ActionLog, notes, rt.CourtRequests, mail)
 		} else {
-			log.Printf("engine: the LLM client has no note I/O — the magistrates will not sit")
+			log.Printf("engine: the LLM client has no note I/O or no mail — the magistrates will not sit")
 		}
 	}
 
