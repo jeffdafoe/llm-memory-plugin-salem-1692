@@ -1,0 +1,46 @@
+# Your turn
+
+## Since your last turn
+1. The Magistrate asks everyone in the Meeting House: "Is there something you would say to this?"
+
+
+## You
+Address now: thirst. You feel desperate.
+Coins in your purse: 14.
+You are carrying: wedges of cheese (x4).
+
+## Around you
+You are inside the Meeting House, with the Magistrate, Gideon Marsh, John Ellis.
+It is midday.
+It is about noon.
+
+## The court is sitting
+The Magistrate has come to hold court in this room. He stands at the front, and what he says is meant for everyone here. Nobody here knows him by any name: he is the Magistrate, and you call him that and nothing else. Nobody buys, sells or hires in this room while the court sits. He has given his ruling on the matter, and it stands. You may stay until he closes the court, speak when you are spoken to, or go out if you choose.
+
+Your home and your trade are both at the Ellis Farm (destination: ellis_farm).
+
+## Coin between you and those here, this past week
+- No coin has passed between you and Gideon Marsh or John Ellis.
+
+## What you can eat or drink
+Nearby to buy (thirst):
+- Tavern — buy a mug of ale (a deep drink), ask the seller, to eat there (destination: tavern)
+
+## What has been said before the court
+- Magistrate said: The court is open. Constable Gideon Marsh brings this complaint, concerning John Ellis: "Four shovels were paid for and never handed over."
+- Magistrate said: Constable, what did you see of this yourself?
+- Gideon Marsh said: I saw the coins change hands. The shovels I never saw, sir.
+- Magistrate said: Elizabeth Ellis, who told you that the shovels were gone?
+- You said: Nobody told me. I went to the shed on the Monday and it was empty.
+- Magistrate said: Was the door of the shed shut when you came there?
+- You said: It stood open. I thought nothing of it then.
+- Magistrate said: Constable, did anybody else go to that shed?
+- Gideon Marsh said: That I do not know.
+- Magistrate said: Does anybody here know more of these shovels?
+- Magistrate said: John Ellis, the shovels were handed over on the fourth day, and no coin is owed you. There is no case.
+
+## The Magistrate asks the room
+He has given his ruling, and now he asks everyone here: "Is there something you would say to this?"
+Your turn has come. The ruling stands, whatever is said. Most people here have nothing to add, and he expects none from them. If there is something you want to say to him, say it aloud. If not, let the next one have their turn.
+Your own need is urgent: a few words are enough, or go and see to it first (move_to).
+To answer, call speak once, with all you have to say to him. To pass, call done() and say nothing.

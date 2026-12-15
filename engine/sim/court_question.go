@@ -34,6 +34,7 @@ import (
 //
 // A player has no turns. The court waits for their words.
 
+// The waits and the numbers here are the defaults of settings (courtPace).
 const (
 	// CourtVillagerWait is how long a villager has to answer. On the live village a
 	// turn takes 2 seconds, and 17 at the longest (2026-12-15).
@@ -102,7 +103,7 @@ const (
 )
 
 // CourtAsk is a question. With To it calls on that person; without, it asks the room.
-// Every number left at zero takes the default above.
+// Every number left at zero takes the setting (courtPace).
 type CourtAsk struct {
 	Text string
 	To   string
@@ -114,6 +115,12 @@ type CourtAsk struct {
 	Enough     int
 	PlayerWait time.Duration
 	RoomWait   time.Duration
+	// Until cuts the question off at that moment, whatever the rest says: the court's time
+	// is running out. Zero is no such limit.
+	Until time.Time
+	// Since is the court the question is for, by when it began. In another one it is
+	// refused with ErrCourtNotSitting (InCourtSince). Zero: whichever sits now.
+	Since time.Time
 }
 
 // CourtAnswer is what came of one person's turn, with their words when they answered:
@@ -189,6 +196,8 @@ type CourtQuestionSnapshot struct {
 	ID     uint64
 	Text   string
 	ToRoom bool
+	// Ruled: the ruling is given, and this is their word on it, not evidence.
+	Ruled bool
 	// Testimony is what was said so far, the question included: the first line, and as
 	// many of the newest as fit. Gap: lines between the two are left out.
 	Testimony []CourtLine
@@ -266,13 +275,16 @@ func AskInCourt(ask CourtAsk, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		endCourtAtLimit(w, now)
 		he := w.Actors[MagistrateActorID]
-		if w.courtRoom == nil || he == nil {
+		if !courtPresides(w, now) || (!ask.Since.IsZero() && !w.courtRoom.Since.Equal(ask.Since)) {
 			return nil, ErrCourtNotSitting
 		}
 		tendCourtRoom(w, now) // whoever has come in can be asked; a question past its time ends
 		c := w.courtRoom
 		if c == nil {
 			return nil, ErrCourtNotSitting
+		}
+		if c.Ruling != nil {
+			return nil, ErrCourtSpeaking
 		}
 		if c.Question != nil {
 			return nil, ErrCourtAsking
@@ -283,6 +295,7 @@ func AskInCourt(ask CourtAsk, now time.Time) Command {
 		}
 		ask.Text = line
 		addressed := ""
+		pace := courtPace(&w.Settings)
 		q := &courtQuestion{AskedAt: now, reply: make(chan CourtReply, 1)}
 		if strings.TrimSpace(ask.To) != "" {
 			who, err := courtCanAsk(w, c, he, ask.To, now)
@@ -291,23 +304,31 @@ func AskInCourt(ask CourtAsk, now time.Time) Command {
 			}
 			q.To, addressed = &who, who.Name
 			if who.Player {
-				ask.Wait = courtOr(ask.Wait, CourtPlayerWait)
+				ask.Wait = courtOr(ask.Wait, pace.PlayerWait)
 				q.Players = []*courtPlayer{{Who: who}}
 			} else {
-				ask.Wait = courtOr(ask.Wait, CourtVillagerWait)
+				ask.Wait = courtOr(ask.Wait, pace.VillagerWait)
 				q.Queue = []CourtPerson{who}
 			}
 			q.Until = now.Add(ask.Wait)
 			q.PlayersUntil = q.Until
 		} else {
-			ask.Wait = courtOr(ask.Wait, CourtVillagerWait)
-			ask.Turns = courtOr(ask.Turns, CourtRoomTurns)
-			ask.Enough = courtOr(ask.Enough, CourtRoomEnough)
-			ask.PlayerWait = courtOr(ask.PlayerWait, CourtRoomPlayerWait)
-			ask.RoomWait = courtOr(ask.RoomWait, CourtRoomWait)
+			ask.Wait = courtOr(ask.Wait, pace.VillagerWait)
+			ask.Turns = courtOr(ask.Turns, pace.RoomTurns)
+			ask.Enough = courtOr(ask.Enough, pace.RoomEnough)
+			ask.PlayerWait = courtOr(ask.PlayerWait, pace.RoomPlayerWait)
+			ask.RoomWait = courtOr(ask.RoomWait, pace.RoomWait)
 			q.Until = now.Add(ask.RoomWait)
 			q.PlayersUntil = now.Add(ask.PlayerWait)
 			q.Queue, q.NotAsked, q.Players = courtAskOrder(w, c, ask.Turns, now)
+		}
+		if !ask.Until.IsZero() {
+			if ask.Until.Before(q.Until) {
+				q.Until = ask.Until
+			}
+			if q.PlayersUntil.After(q.Until) {
+				q.PlayersUntil = q.Until
+			}
 		}
 		q.Ask = ask
 		res, err := SayInCourt(line, addressed, now).Fn(w)
@@ -402,7 +423,7 @@ func CourtTestimony(since int, now time.Time) Command {
 // ClearCourtTestimony starts the record again, for the next case of the day: nobody is
 // shown what was said in the case before. Call it just before the complaint is read,
 // in the first case too: the first line after it is the one that every prompt keeps.
-// Refused while a question stands.
+// Refused while a question stands or a ruling is being said.
 func ClearCourtTestimony(now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		endCourtAtLimit(w, now)
@@ -413,8 +434,11 @@ func ClearCourtTestimony(now time.Time) Command {
 		if c.Question != nil {
 			return nil, ErrCourtAsking
 		}
+		if c.Ruling != nil {
+			return nil, ErrCourtSpeaking
+		}
 		c.Testimony = courtTestimony{Last: c.Testimony.Last}
-		c.LastReply = nil
+		c.LastReply, c.Ruled = nil, false
 		return nil, nil
 	}}
 }
@@ -713,6 +737,7 @@ func noteCourtSpeech(w *World, a *Actor, text string, now time.Time) {
 	if !asked {
 		return
 	}
+	c.QuietUntil = now.Add(CourtReadingTime(text)) // before his next line
 	q := c.Question
 	if p := q.player(a.ID); p != nil {
 		p.Words = append(p.Words, text)
@@ -764,7 +789,7 @@ func courtQuestionFor(w *World, a *Actor) *CourtQuestionSnapshot {
 		return nil
 	}
 	q := c.Question
-	out := &CourtQuestionSnapshot{ID: q.ID, Text: q.Ask.Text, ToRoom: q.To == nil}
+	out := &CourtQuestionSnapshot{ID: q.ID, Text: q.Ask.Text, ToRoom: q.To == nil, Ruled: c.Ruled}
 	out.Testimony, out.Gap = c.Testimony.shown(courtTestimonyShownRunes)
 	return out
 }

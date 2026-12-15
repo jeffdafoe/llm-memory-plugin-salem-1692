@@ -26,15 +26,15 @@ func NewCourtCasesRepo(pool Pool) *CourtCasesRepo {
 const loadCourtCasesSQL = `
 SELECT id, filed_at, filed_by_actor_id, filed_by_name, parties, complaint, status, seeded,
        ruled_at, result, found_for_actor_id, payer_actor_id, payee_actor_id,
-       amount_ordered, amount_paid, words, ended_orders
+       amount_ordered, amount_paid, words, ended_orders, in_person
   FROM court_case`
 
 const upsertCourtCaseSQL = `
 INSERT INTO court_case (
     id, filed_at, filed_by_actor_id, filed_by_name, parties, complaint, status, seeded,
     ruled_at, result, found_for_actor_id, payer_actor_id, payee_actor_id,
-    amount_ordered, amount_paid, words, ended_orders
-) VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $16, $8, $9, $10, $11, $12, $13, $14, $15, $17::jsonb)
+    amount_ordered, amount_paid, words, ended_orders, in_person
+) VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $16, $8, $9, $10, $11, $12, $13, $14, $15, $17::jsonb, $18)
 ON CONFLICT (id) DO UPDATE SET
     filed_by_name      = EXCLUDED.filed_by_name,
     parties            = EXCLUDED.parties,
@@ -49,7 +49,8 @@ ON CONFLICT (id) DO UPDATE SET
     amount_ordered     = EXCLUDED.amount_ordered,
     amount_paid        = EXCLUDED.amount_paid,
     words              = EXCLUDED.words,
-    ended_orders       = EXCLUDED.ended_orders`
+    ended_orders       = EXCLUDED.ended_orders,
+    in_person          = EXCLUDED.in_person`
 
 const advisoryLockCourtCasesSQL = `SELECT pg_advisory_xact_lock(hashtext('court_case_snapshot'), 0)`
 
@@ -84,10 +85,10 @@ func (r *CourtCasesRepo) LoadAll(ctx context.Context) (map[sim.CourtCaseID]*sim.
 			partiesJSON, endedJSON             []byte
 			ruledAt                            *time.Time
 			amountOrdered, amountPaid          *int
-			seeded                             bool
+			seeded, inPerson                   bool
 		)
 		if err := rows.Scan(&id, &filedAt, &filedBy, &filedByName, &partiesJSON, &complaint, &status, &seeded,
-			&ruledAt, &result, &foundFor, &payer, &payee, &amountOrdered, &amountPaid, &words, &endedJSON); err != nil {
+			&ruledAt, &result, &foundFor, &payer, &payee, &amountOrdered, &amountPaid, &words, &endedJSON, &inPerson); err != nil {
 			return nil, fmt.Errorf("pg court_cases LoadAll scan: %w", err)
 		}
 		var wire []courtPartyWire
@@ -107,6 +108,7 @@ func (r *CourtCasesRepo) LoadAll(ctx context.Context) (map[sim.CourtCaseID]*sim.
 			PayeeID:     sim.ActorID(deref(payee)),
 			Words:       deref(words),
 			Seeded:      seeded,
+			InPerson:    inPerson,
 		}
 		for _, p := range wire {
 			c.Parties = append(c.Parties, sim.CourtParty{ActorID: sim.ActorID(p.ActorID), Name: p.Name})
@@ -203,6 +205,7 @@ func (r *CourtCasesRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, cases map[
 			nullable(c.Words),              // $15 words
 			c.Seeded,                       // $16 seeded
 			string(endedJSON),              // $17 ended_orders (::jsonb)
+			c.InPerson,                     // $18 in_person
 		); err != nil {
 			return fmt.Errorf("pg court_cases SaveSnapshot: upsert id=%s: %w", c.ID, err)
 		}

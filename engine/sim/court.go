@@ -127,7 +127,7 @@ type CourtCase struct {
 	EndedOrders []CourtEndedOrder
 	// InPerson: the Magistrate gave the ruling in the Meeting House (LLM-1321). The
 	// texts about it then say so even with the live court switched off, as after an
-	// operator's test. Not saved: after a restart the setting alone decides.
+	// operator's test.
 	InPerson bool
 }
 
@@ -557,6 +557,7 @@ func courtRulingFromPayload(p map[string]any) (CourtRuling, error) {
 		Words:     str("words"),
 		Recovered: true,
 	}
+	r.InPerson, _ = p["in_person"].(bool)
 	if !r.Result.Valid() {
 		return CourtRuling{}, fmt.Errorf("court: recorded result %q is not one of the four", r.Result)
 	}
@@ -1025,11 +1026,7 @@ func courtDeliverRuling(w *World, c *CourtCase, id ActorID, now time.Time, durab
 	if heard {
 		narration = courtRulingText(c, id, "At the Meeting House you heard the Magistrate rule on the matter ", true)
 	} else {
-		tryStampWarrant(w, a, WarrantMeta{
-			TriggerActorID: c.FiledByID,
-			Reason:         CourtRuledWarrantReason{CaseID: c.ID, FiledBy: c.FiledByID, NarrationText: narration},
-			OccurredAt:     now,
-		}, now)
+		wakeWithRuling(w, c, id, now)
 	}
 	if _, err := AppendActionLogEntry(ActionLogEntry{
 		ActorID:          a.ID,
@@ -1067,6 +1064,9 @@ func courtDeliverRuling(w *World, c *CourtCase, id ActorID, now time.Time, durab
 	if c.Result == CourtResultFoundFor {
 		payload["found_for"] = c.PartyName(c.FoundForID)
 	}
+	if c.InPerson {
+		payload["in_person"] = true // LLM-1327: for the recovery, so that the texts stay right
+	}
 	w.AppendActionLogDurable(DurableActionLogRow{
 		ActorID:     a.ID,
 		OccurredAt:  now,
@@ -1076,6 +1076,19 @@ func courtDeliverRuling(w *World, c *CourtCase, id ActorID, now time.Time, durab
 		HuddleID:    a.CurrentHuddleID,
 		Source:      "engine",
 	})
+}
+
+// wakeWithRuling gives one recipient a turn with the news of a ruling.
+func wakeWithRuling(w *World, c *CourtCase, id ActorID, now time.Time) {
+	a := w.Actors[id]
+	if a == nil || c == nil {
+		return
+	}
+	tryStampWarrant(w, a, WarrantMeta{
+		TriggerActorID: c.FiledByID,
+		Reason:         CourtRuledWarrantReason{CaseID: c.ID, FiledBy: c.FiledByID, NarrationText: CourtRulingNarration(c, id, courtLive(w))},
+		OccurredAt:     now,
+	}, now)
 }
 
 // CourtRuledWarrantReason is a party's (or the filer's) beat for a ruling. The

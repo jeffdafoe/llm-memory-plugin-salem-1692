@@ -79,11 +79,20 @@ func renderCourtTestimony(b *strings.Builder, v *CourtQuestionView, self sim.Act
 // the prompt.
 func renderCourtQuestion(b *strings.Builder, v *CourtQuestionView) {
 	question, _ := sanitizeText(v.Text, 0)
-	if v.ToRoom {
+	if v.ToRoom && v.Ruled {
+		b.WriteString("## The Magistrate asks the room\n")
+		fmt.Fprintf(b, "He has given his ruling, and now he asks everyone here: \"%s\"\n", question)
+		b.WriteString("Your turn has come. The ruling stands, whatever is said. Most people here have nothing to add, and he expects none from them. " +
+			"If there is something you want to say to him, say it aloud. If not, let the next one have their turn.\n")
+	} else if v.ToRoom {
 		b.WriteString("## The Magistrate asks the room\n")
 		fmt.Fprintf(b, "He asks everyone here: \"%s\"\n", question)
 		b.WriteString("It is for anyone who knows something of it, and your turn has come. Most people here have nothing to add, and he expects none from them. " +
 			"If you saw or heard something yourself that nobody has told yet, say it aloud. If not, let the next one have their turn.\n")
+	} else if v.Ruled {
+		b.WriteString("## The Magistrate gives you the word\n")
+		fmt.Fprintf(b, "He has given his ruling, and now he has turned to you, and the room is quiet to hear you. He says: \"%s\"\n", question)
+		b.WriteString("The ruling stands, whatever you say. If there is something you want to say to him about it, say it. You may also keep silent.\n")
 	} else {
 		b.WriteString("## The Magistrate calls on you\n")
 		fmt.Fprintf(b, "He has turned to you, and the room is quiet to hear you. He says: \"%s\"\n", question)

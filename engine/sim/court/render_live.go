@@ -8,26 +8,36 @@ import (
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 )
 
-// render_live.go — LLM-1321, what the Magistrate reads and says on a day when he comes
-// to the village. He is told the situation as it is: an advanced model that knows how the
-// day runs, and why, needs no list of rules for it.
+// render_live.go — LLM-1321 and LLM-1327, what the Magistrate reads and says on a day
+// when he comes to the village. He is told the situation as it is, and why: an advanced
+// model that knows how the day runs, and who the villagers are, needs no list of rules.
 
 // readingText opens the session, and readingNudge answers prose in this part of it.
+// courtNudge does that in the room.
 const (
 	readingText  = "You have the matter before you, in private. Read what you need of the record, then name the people you want at the Meeting House with summon."
 	readingNudge = "The court has not sat yet, and nobody hears you. Read what you still need, then name the people you want there with summon; an empty list is fine."
+	courtNudge   = "Nobody has heard that: only what you do with a tool reaches the room. The court is waiting on you."
+)
 
-	// noRulingAloud is said when the model has failed in front of the people.
-	noRulingAloud = "The court gives no ruling on this matter today. It stays open, and word of the ruling will be sent."
+// What he is told when something changes in the room.
+const (
+	secondSession = "This is a second session on the same matter: the first one broke off, and the people have waited. You have nothing of the record in front of you, so read what you need."
+	openedForHim  = "The people have waited, so the clerk has opened the court, and the complaint has been read aloud in your voice. The court is yours."
+	courtRisen    = "The court's time is up. You have left the Meeting House, and the people are free to go. Give your ruling all the same; it is sent to everyone the matter concerns. You may look at the record once more before it."
+)
+
+// What he says when he has no words of his own: the end of a court he did not close, a
+// matter on which his model has failed, and the same with other matters waiting.
+const (
+	closedAloud        = "The court is closed."
+	noRulingAloud      = "The court gives no ruling on this matter today. It stays open, and word of the ruling will be sent."
+	noMoreRulingsAloud = "The court hears nothing more today. What has no ruling yet stays open, and word of the ruling will be sent."
 )
 
 // renderCourtDay explains how this court goes.
 func renderCourtDay(day *sim.CourtDay, loc *time.Location) string {
-	at := func(t time.Time) string {
-		l := t.In(loc)
-		return sim.ClockHourProse(l.Hour()*60 + l.Minute())
-	}
-	called := "at " + at(day.Calls)
+	called := "at " + clockProse(day.Calls, loc)
 	if day.Forced {
 		called = "as soon as you have read"
 	}
@@ -38,65 +48,188 @@ It goes in two parts, and this session holds both, so what you read now is still
 
 First, now, in private: read the record as the matter needs, and say with summon whom you want in the room. The village is called %[2]s. The villagers have their own day, with work, hunger and sleep, and nobody is brought to court: they are told, and they decide. The call says whom the matter concerns and who brought it, never what the complaint says.
 
-Then, at %[1]s, in the room: the complaint is read aloud in your voice, word for word as it was brought. You are told who is there, and you give your ruling with rule. Its words are spoken aloud as you write them, so write them to be heard by the people in front of you. Those the matter concerns who stayed away are sent the same words. This court has no questions and answers yet: the people listen, and cannot reply to you. Nobody's absence holds up the ruling, which rests on the record.
+Then, at %[1]s, in the room. If people are still on the road you wait for them a few minutes. From there on you run the court; the clerk only reads the complaint and keeps the time. Your first words open the court, and right after them the complaint is read aloud in your voice, word for word as it was brought. What comes next is for you to decide. A good session often has this shape:
 
-The court sits until %[3]s at the latest. Then the people go home, and a ruling given later is sent to those it concerns.
+- the one who brought the matter says what they saw themselves, and what they only heard;
+- each of those it concerns is heard, and asked again where something does not fit;
+- then those who can bear witness, and a question to the whole room;
+- a quiet moment, in which you weigh it and look once more at the record;
+- the ruling, with what you have to say to each person;
+- a word from those it concerns, if they want one, and your own last words, which close the court.
 
-`, at(day.Sits), called, at(day.Closes))
+Leave out what the matter does not need, call on somebody twice, change the order. A plain matter may be short. People have come to see this, and for the village it is an event: let it have its time, but nobody minds a court that knows what it wants.
+
+### Those you speak with
+The villagers are played by a small language model. Asked about a thing in detail, they tend to agree with it, and from then on they remember what the question told them. "What did you see?" tells you more than a question that carries its answer. What somebody says in court proves that it was said. What happened is in the record, and you can read it between two answers and hold it against what you were told. Newcomers are real people at a keyboard: they may speak up at any time, and need a minute to answer.
+
+Everyone in the room hears all of it, and what you say of somebody becomes village talk.
+
+### The ruling
+It counts in the moment you give it with rule, and cannot be taken back. Its words are spoken aloud as you write them, so write them to be heard by the people in front of you. They may be longer than the few sentences of a ruling that is sent, when you have something to say to each of them. Those it concerns who are not there are sent the same words. Nobody's absence or silence holds it up, for it rests on the record. On a day like this the ruling does not end the hearing: you can still hear people after it, and you finish with close_court.
+
+The court sits until %[3]s at the latest. Every answer you get tells you the time, and you are told when to come to your ruling. If the time runs out before it, the people go home, and the ruling you give then is sent to those it concerns.
+
+`, clockProse(day.Sits, loc), called, clockProse(day.Closes, loc))
 }
 
-// complaintAloud is how the Magistrate opens a matter in the room. The complaint is
-// said as it was brought, so that the village hears what the court rules on.
-func complaintAloud(c *sim.CourtCase, first bool) string {
-	open := "The court turns to the next matter."
-	if first {
-		open = "The court is open."
+// clockProse is a moment as the village says it ("noon", "12:20 in the afternoon").
+func clockProse(t time.Time, loc *time.Location) string {
+	l := t.In(loc)
+	return sim.ClockHourProse(l.Hour()*60 + l.Minute())
+}
+
+// complaintAloud is the complaint as it is read to the people: as it was brought, so that
+// the village hears what the court rules on.
+func complaintAloud(c *sim.CourtCase) string {
+	return fmt.Sprintf("%s brings this complaint, concerning %s: \"%s\"", c.FiledByName, partyNames(c), strings.TrimSpace(c.Complaint))
+}
+
+// renderPeople lists who is in the room.
+func renderPeople(people []sim.CourtPerson) string {
+	if len(people) == 0 {
+		return "Nobody is in the room."
 	}
-	return fmt.Sprintf("%s %s brings this complaint, concerning %s: \"%s\"", open, c.FiledByName, partyNames(c), strings.TrimSpace(c.Complaint))
+	return "In the room: " + personNames(people) + "."
 }
 
-// renderInRoom tells him that the court sits, and who is there. again: the session is a
-// new one, because the first failed with the people in the room.
-func renderInRoom(room sim.CourtRoomView, wanted []sim.CourtVillager, where map[sim.ActorID]string, again bool) string {
+func personNames(people []sim.CourtPerson) string {
+	names := make([]string, 0, len(people))
+	for _, p := range people {
+		names = append(names, personName(people, p.ID, p.Name))
+	}
+	return strings.Join(names, ", ")
+}
+
+// renderInRoom tells him that the court sits, and who is there. said is what was said in
+// a first session on the matter that broke off.
+func renderInRoom(there sim.CourtAttendance, wanted []sim.CourtVillager, h *hearing, said []sim.CourtLine) string {
+	if !there.Room.Presides() {
+		return "The court is not sitting in the Meeting House any more, and nobody is there to hear you. Give your ruling all the same; it is sent to everyone the matter concerns. You may look again at the record before it."
+	}
 	var b strings.Builder
-	if !room.Sitting {
-		b.WriteString("The court is not sitting in the Meeting House any more, and nobody is there to hear you. Give your ruling all the same; it is sent to everyone the matter concerns.")
-	} else {
-		b.WriteString("The court sits. You stand at the front of the Meeting House, and the complaint has been read aloud.\n")
-		here := map[sim.ActorID]bool{}
-		var people []string
-		for _, p := range room.People {
-			here[p.ID] = true
-			name := p.Name
-			if p.Player {
-				name += " (a newcomer)"
-			}
-			people = append(people, name)
-		}
-		if len(people) == 0 {
-			b.WriteString("Nobody has come. The room is empty.\n")
-		} else {
-			b.WriteString("In the room: " + strings.Join(people, ", ") + ".\n")
-		}
-		for _, v := range wanted {
-			if here[v.ID] {
-				continue
-			}
-			switch where[v.ID] {
-			case "coming":
-				b.WriteString("You sent for " + v.Name + ", who is still on the way.\n")
-			case "asleep":
-				b.WriteString("You sent for " + v.Name + ", who is asleep.\n")
-			default:
-				b.WriteString("You sent for " + v.Name + ", who has not come.\n")
-			}
-		}
-		b.WriteString("\nGive your ruling with rule; what you write in words is what they hear now.")
+	b.WriteString("The court sits, and you stand at the front of the Meeting House. ")
+	if !h.first {
+		b.WriteString("This matter is the next one before it. ")
 	}
-	if again {
-		b.WriteString(" You have nothing of the record in front of you: read what you need first.")
+	b.WriteString(renderPeople(there.Room.People) + "\n")
+	here := map[sim.ActorID]bool{}
+	for _, p := range there.Room.People {
+		here[p.ID] = true
+	}
+	for _, v := range wanted {
+		if here[v.ID] {
+			continue
+		}
+		switch there.Where[v.ID] {
+		case "coming":
+			b.WriteString("You sent for " + v.Name + ", who is still on the way.\n")
+		case "asleep":
+			b.WriteString("You sent for " + v.Name + ", who is asleep.\n")
+		default:
+			b.WriteString("You sent for " + v.Name + ", who has not come.\n")
+		}
+	}
+	if len(said) > 0 {
+		b.WriteString("\nWhat has been said before the court on this matter:\n")
+		for _, l := range said {
+			fmt.Fprintf(&b, "- %s: %s\n", personName(there.Room.People, l.ID, l.Name), l.Text)
+		}
+	}
+	if h.more > 0 {
+		b.WriteString("\nAnother matter waits after this one, so each has its share of the time.\n")
+	}
+	if h.read {
+		b.WriteString("\nThe complaint has been read aloud, and the court is yours.")
 	} else {
-		b.WriteString(" Some time has passed since you read the record, and you may look again at anything that could have changed.")
+		b.WriteString("\nThe people are waiting for your first words. Open the matter with say; the complaint is read aloud right after it.")
 	}
 	return b.String()
+}
+
+// renderTime tells him the village time, how long he has, and, when it is time, what is
+// left to do.
+func renderTime(h *hearing, now time.Time, loc *time.Location, ruled bool) string {
+	at := "It is " + clockProse(now, loc) + "."
+	if ruled {
+		return at + " The ruling is given. Hear those it concerns if they have something to say, then close the court with close_court. At " +
+			clockProse(h.closeBy, loc) + " it is closed for you."
+	}
+	if h.final {
+		return at + fmt.Sprintf(" There is no time left for questions. Give your ruling now with rule; you have %d more steps in all, if you must look at the record first.", h.left)
+	}
+	if h.more > 0 {
+		at += " This matter has until " + clockProse(h.end, loc) + "."
+	} else {
+		at += " The court sits until " + clockProse(h.end, loc) + "."
+	}
+	// A short court would otherwise be told to hurry from the beginning.
+	lead := min(h.pace.RulingLead, h.end.Sub(h.begins)/3)
+	if h.end.Sub(now) <= lead {
+		at += " The time is running out: come to your ruling."
+	} else if left := h.pace.Rounds - h.rounds; left <= roundsWarning {
+		at += fmt.Sprintf(" You have %d more steps before you must rule: come to your ruling.", left)
+	}
+	return at
+}
+
+// renderComings says who has come in and who has gone out since the last look.
+func renderComings(before, now []sim.CourtPerson) string {
+	missing := func(from, in []sim.CourtPerson) string {
+		there := map[sim.ActorID]bool{}
+		for _, p := range in {
+			there[p.ID] = true
+		}
+		var out []sim.CourtPerson
+		for _, p := range from {
+			if !there[p.ID] {
+				out = append(out, p)
+			}
+		}
+		return personNames(out)
+	}
+	text := ""
+	if came := missing(now, before); came != "" {
+		text += "\nCome in since: " + came + "."
+	}
+	if went := missing(before, now); went != "" {
+		text += "\nGone out since: " + went + "."
+	}
+	return text
+}
+
+// renderReply is what came of a question.
+func renderReply(r sim.CourtReply) string {
+	var lines []string
+	byOutcome := map[sim.CourtOutcome][]string{}
+	for _, a := range r.Answers {
+		name := personName([]sim.CourtPerson{a.Who}, a.Who.ID, a.Who.Name)
+		if a.Outcome == sim.CourtAnswered {
+			lines = append(lines, name+": \""+strings.Join(a.Words, " ")+"\"")
+			continue
+		}
+		byOutcome[a.Outcome] = append(byOutcome[a.Outcome], name)
+	}
+	if r.To == nil && len(lines) == 0 {
+		lines = append(lines, "Nobody in the room had anything to say.")
+	}
+	for _, o := range []struct {
+		outcome sim.CourtOutcome
+		text    string
+	}{
+		{sim.CourtPassed, "Had the word and kept silent"},
+		{sim.CourtSilent, "No answer came from"},
+		{sim.CourtLeft, "Went out without an answer"},
+		{sim.CourtAsleep, "Fell asleep"},
+	} {
+		if names := byOutcome[o.outcome]; len(names) > 0 {
+			lines = append(lines, o.text+": "+strings.Join(names, ", ")+".")
+		}
+	}
+	if r.To == nil && len(r.NotAsked) > 0 {
+		lines = append(lines, "Not asked, for want of time or because others had said enough: "+personNames(r.NotAsked)+".")
+	}
+	if r.End == sim.CourtEndOver {
+		lines = append(lines, "The court's time was up before more could be said.")
+	}
+	return strings.Join(lines, "\n")
 }

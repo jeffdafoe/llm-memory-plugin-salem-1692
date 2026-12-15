@@ -43,10 +43,15 @@ func summon(names ...string) answer {
 	return tools(call("s1", "summon", map[string]any{"names": names}))
 }
 
-const rulingWords = "No ledger was ever kept in this village. There is no case."
+const (
+	rulingWords = "No ledger was ever kept in this village. There is no case."
+	lastWords   = "Go home in peace."
+)
 
+// rules gives the ruling, and in the room his last words with it.
 func rules() answer {
-	return tools(call("r1", "rule", map[string]string{"result": "no_case", "words": rulingWords}))
+	return tools(call("r1", "rule", map[string]string{"result": "no_case", "words": rulingWords}),
+		call("r2", "close_court", map[string]string{"words": lastWords}))
 }
 
 func fails(*courtDayTest, llm.Request) (llm.Response, error) {
@@ -65,6 +70,12 @@ func takes(long time.Duration, then answer) answer {
 	}
 }
 
+type spoken struct {
+	who  string
+	text string
+	at   time.Time
+}
+
 // courtDayTest is a village on a court day. It is the runner's clock and its model.
 type courtDayTest struct {
 	t       *testing.T
@@ -77,24 +88,117 @@ type courtDayTest struct {
 	now      time.Time
 	script   []answer
 	requests []llm.Request
-	said     []string          // the Magistrate's lines, with the time
+	said     []string // the Magistrate's lines, with the time
+	players  map[string]sim.ActorID
 	news     map[string]int    // who was woken with a ruling
 	seen     map[string]string // the first time a thing was seen: "call", "room", "no call", "no room"
 	at       map[string]func() // what the test does at a time of day
+	// answers is what people say when they are asked, by name, in turn: "" passes.
+	// Somebody with nothing in it passes.
+	answers map[string][]string
+	spoken  []spoken // every line said in the village, whoever said it
+	always  answer   // what he does when the script is at its end
 }
+
+// village gives the villagers their turns while a question of his stands, and lets the
+// clock run: nothing else moves it, because the runner waits for the answer.
+func (d *courtDayTest) village(ctx context.Context) {
+	for ; ctx.Err() == nil; time.Sleep(200 * time.Microsecond) {
+		res, err := d.w.SendContext(ctx, sim.CourtTestimony(0, d.time()))
+		if err != nil {
+			continue
+		}
+		view := res.(sim.CourtTestimonyView)
+		if view.Standing == nil {
+			continue
+		}
+		if who := view.Standing.Turn; who != nil {
+			d.turn(who.ID, d.next(who.Name))
+		}
+		// A player writes when the question is for them, or for the room.
+		for name := range d.players {
+			if _, said := d.answers[name]; said && view.Standing.Turn == nil {
+				if words := d.next(name); words != "" {
+					d.send(sim.SpeakTo(d.players[name], words, "", nil, false, d.time()))
+				}
+			}
+		}
+		d.pass(2 * time.Second)
+	}
+}
+
+func (d *courtDayTest) next(name string) string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	all := d.answers[name]
+	if len(all) == 0 {
+		return ""
+	}
+	if d.answers[name] = all[1:]; len(all) == 1 {
+		delete(d.answers, name)
+	}
+	return all[0]
+}
+
+// turn is one villager's turn, from the prompt that shows the question to its end.
+func (d *courtDayTest) turn(id sim.ActorID, words string) {
+	now := d.time()
+	d.change(func(w *sim.World) {
+		a := w.Actors[id]
+		switch words {
+		case walksOut:
+			to := sim.StructureID("home")
+			a.MoveIntent = &sim.MoveIntent{Destination: sim.MoveDestination{StructureID: &to}}
+			return
+		case noTurn:
+			return
+		}
+		attempt := sim.TickAttemptID(fmt.Sprintf("%s-%d", id, now.UnixNano()))
+		a.TickInFlight, a.TickAttemptID = true, attempt
+		turn := []sim.Command{sim.ClaimTickScope(id, attempt)}
+		status := sim.TickStatusDone
+		if words != "" {
+			turn = append(turn, sim.SpeakTo(id, words, "", nil, false, now))
+			status = sim.TickStatusSuccess
+		}
+		for _, cmd := range append(turn, sim.CompleteReactorTick(id, attempt, sim.TickResult{TerminalStatus: status}, now)) {
+			if _, err := cmd.Fn(w); err != nil {
+				d.t.Errorf("%s answers %q: %v", id, words, err)
+			}
+		}
+	})
+}
+
+// What somebody does instead of an answer: walksOut, or noTurn, when the engine gives
+// them no turn at all.
+const (
+	walksOut = "-"
+	noTurn   = "..."
+)
 
 func (d *courtDayTest) Complete(_ context.Context, req llm.Request) (llm.Response, error) {
 	d.mu.Lock()
 	req.Messages = slices.Clone(req.Messages)
 	d.requests = append(d.requests, req)
 	if len(d.script) == 0 {
+		always := d.always
 		d.mu.Unlock()
+		if always != nil {
+			return always(d, req)
+		}
 		return llm.Response{}, errors.New("the script is at its end")
 	}
 	next := d.script[0]
 	d.script = d.script[1:]
 	d.mu.Unlock()
 	return next(d, req)
+}
+
+// set puts the clock to t, and passes none of the time between.
+func (d *courtDayTest) set(t time.Time) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.now = t
 }
 
 func (d *courtDayTest) time() time.Time {
@@ -197,7 +301,7 @@ func (d *courtDayTest) idle() {
 // restart is a new runner on the same village: the old one's sessions are gone.
 func (d *courtDayTest) restart() {
 	d.r = &Runner{ctx: d.r.ctx, w: d.w, client: d, records: d.records, notes: d.r.notes,
-		lastAttempt: map[sim.CourtCaseID]time.Time{}, now: d.time,
+		lastAttempt: map[sim.CourtCaseID]time.Time{}, begun: map[sim.CourtCaseID]bool{}, now: d.time,
 		sleep: func(ctx context.Context, long time.Duration) error { d.pass(long); return ctx.Err() }}
 }
 
@@ -244,16 +348,23 @@ func newCourtDayWith(t *testing.T, guest *sim.Actor, script ...answer) *courtDay
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	d := &courtDayTest{t: t, w: w, script: script, records: &fakeRecords{}, sink: &recordingSink{}, now: clock(11, 30),
-		news: map[string]int{}, seen: map[string]string{}, at: map[string]func(){}}
+		news: map[string]int{}, seen: map[string]string{}, at: map[string]func(){}, answers: map[string][]string{}, players: map[string]sim.ActorID{}}
+	if guest != nil && guest.Kind == sim.KindPC {
+		d.players[guest.DisplayName] = guest.ID
+	}
 	w.SetActionLogSink(d.sink)
 	w.Subscribe(sim.SubscriberFunc(func(_ *sim.World, e sim.Event) {
-		if s, ok := e.(*sim.Spoke); ok && s.SpeakerID == sim.MagistrateActorID {
+		if s, ok := e.(*sim.Spoke); ok {
 			d.mu.Lock()
-			d.said = append(d.said, s.Text)
+			if s.SpeakerID == sim.MagistrateActorID {
+				d.said = append(d.said, s.Text)
+			}
+			d.spoken = append(d.spoken, spoken{string(s.SpeakerID), s.Text, s.At})
 			d.mu.Unlock()
 		}
 	}))
 	go w.Run(ctx)
+	go d.village(ctx)
 	d.change(func(w *sim.World) {
 		w.Settings.Location = time.UTC
 		w.Settings.CourtSittingTime = "12:00"
@@ -307,7 +418,7 @@ func TestLiveCourt(t *testing.T) {
 		t.Fatalf("the case = %+v", c)
 	}
 	d.wantSeen("call 11:40-12:00, room 12:00-12:00")
-	if !slices.Equal(d.said, []string{aloud, rulingWords}) {
+	if !slices.Equal(d.said, []string{aloud, rulingWords, lastWords}) {
 		t.Errorf("said aloud: %q", d.said)
 	}
 	if got := d.told(); got != "lewis" {
@@ -364,7 +475,7 @@ func TestLiveCourtTheRoom(t *testing.T) {
 		id := d.file(clock(9, 0), "The ledger was stolen.", "Josiah Thorne")
 		leave(d, "gideon", "josiah")
 		d.tick()
-		if !strings.Contains(lastText(d.requests[1]), "Nobody has come. The room is empty.") || d.courtCase(id).Status != sim.CourtCaseStatusRuled || len(d.said) != 2 {
+		if !strings.Contains(lastText(d.requests[1]), "Nobody is in the room.") || d.courtCase(id).Status != sim.CourtCaseStatusRuled || len(d.said) != 3 {
 			t.Errorf("told %q, said %q", lastText(d.requests[1]), d.said)
 		}
 		if got := d.told(); got != "gideon, josiah" {
@@ -383,10 +494,11 @@ func TestLiveCourtTheRoom(t *testing.T) {
 	})
 	t.Run("words too long for one line", func(t *testing.T) {
 		long := strings.TrimSpace(strings.Repeat("There was no ledger in this village and none was taken. ", 25)) // 1399 characters
-		d := newCourtDay(t, summon(), tools(call("r1", "rule", map[string]string{"result": "no_case", "words": long})))
+		d := newCourtDay(t, summon(), tools(call("r1", "rule", map[string]string{"result": "no_case", "words": long}),
+			call("r2", "close_court", map[string]string{"words": lastWords})))
 		id := d.file(clock(9, 0), "The ledger was stolen.", "Josiah Thorne")
 		d.tick()
-		if len(d.said) != 3 || strings.Join(d.said[1:], " ") != long || d.courtCase(id).Words != long {
+		if len(d.said) != 4 || strings.Join(d.said[1:3], " ") != long || d.said[3] != lastWords || d.courtCase(id).Words != long {
 			t.Errorf("said in %d lines", len(d.said))
 		}
 	})
@@ -394,7 +506,7 @@ func TestLiveCourtTheRoom(t *testing.T) {
 		d := newCourtDay(t, summon(), tools(call("r0", "rule", map[string]string{"result": "found_for", "found_for": "Lewis Walker", "words": "x"})), rules())
 		id := d.file(clock(9, 0), "The ledger was stolen.", "Josiah Thorne")
 		d.tick()
-		if len(d.said) != 2 || d.said[1] != rulingWords || d.courtCase(id).Status != sim.CourtCaseStatusRuled {
+		if len(d.said) != 3 || d.said[1] != rulingWords || d.courtCase(id).Status != sim.CourtCaseStatusRuled {
 			t.Errorf("said %q", d.said)
 		}
 	})
@@ -437,11 +549,11 @@ func TestLiveCourtReading(t *testing.T) {
 			for _, r := range d.requests {
 				scenes[r.SceneID] = true
 			}
-			if len(d.requests) != tc.calls || len(scenes) != tc.scenes || d.courtCase(id).Status != sim.CourtCaseStatusRuled || len(d.said) != 2 {
+			if len(d.requests) != tc.calls || len(scenes) != tc.scenes || d.courtCase(id).Status != sim.CourtCaseStatusRuled || len(d.said) != 3 {
 				t.Errorf("%d calls in %d sessions, %s, said %q", len(d.requests), len(scenes), d.courtCase(id).Status, d.said)
 			}
 			// He is told of the room in the last message, whatever came before it.
-			if last := d.requests[len(d.requests)-1]; !strings.Contains(lastText(last), "The court sits.") {
+			if last := d.requests[len(d.requests)-1]; !strings.Contains(lastText(last), "The court sits, and you stand") {
 				t.Errorf("at noon the last message is %+v", last.Messages[len(last.Messages)-1])
 			}
 		})
@@ -471,7 +583,7 @@ func TestLiveCourtReading(t *testing.T) {
 	t.Run("not done at noon", func(t *testing.T) {
 		d := newCourtDay(t)
 		id := d.file(clock(9, 0), "The ledger was stolen.", "Josiah Thorne")
-		d.now = clock(12, 0).Add(-50 * time.Millisecond)
+		d.set(clock(12, 0).Add(-50 * time.Millisecond))
 		d.r.client = stuckClient{}
 		d.tick()
 		d.wantSeen("call -, room -")
@@ -510,11 +622,14 @@ func TestLiveCourtFailsAtNoon(t *testing.T) {
 		d := newCourtDay(t, summon("Josiah Thorne"), fails, rules())
 		id := d.file(clock(9, 0), "The ledger was stolen.", "Josiah Thorne", "Lewis Walker")
 		d.tick()
-		if d.courtCase(id).Status != sim.CourtCaseStatusRuled || !slices.Equal(d.said, []string{aloud, rulingWords}) {
+		if d.courtCase(id).Status != sim.CourtCaseStatusRuled || !slices.Equal(d.said, []string{aloud, rulingWords, lastWords}) {
 			t.Errorf("%s, said %q", d.courtCase(id).Status, d.said)
 		}
 		again := d.requests[2]
-		if again.SceneID == d.requests[1].SceneID || len(again.Messages) != 1 || !strings.Contains(lastText(again), "In the room: Constable Gideon Marsh, Josiah Thorne.") || !strings.Contains(lastText(again), "read what you need first") {
+		if !strings.Contains(lastText(again), "- Magistrate: "+aloud) {
+			t.Errorf("he is not told what the room has heard: %q", lastText(again))
+		}
+		if again.SceneID == d.requests[1].SceneID || len(again.Messages) != 1 || !strings.Contains(lastText(again), "In the room: Constable Gideon Marsh, Josiah Thorne.") || !strings.Contains(lastText(again), "This is a second session") {
 			t.Errorf("the second session starts with %q", lastText(again))
 		}
 	})
@@ -534,6 +649,9 @@ func TestLiveCourtFailsAtNoon(t *testing.T) {
 		}
 		d.pass(31 * time.Minute)
 		d.tick()
+		if !strings.Contains(lastText(d.requests[3]), "You began to hear it before the people") {
+			t.Errorf("he is told %q", lastText(d.requests[3]))
+		}
 		if d.courtCase(id).Status != sim.CourtCaseStatusRuled || len(d.said) != 2 {
 			t.Errorf("after the hour: %s, said %q", d.courtCase(id).Status, d.said)
 		}
@@ -551,7 +669,7 @@ func TestLiveCourtLimit(t *testing.T) {
 	if d.courtCase(first).Status != sim.CourtCaseStatusRuled || d.courtCase(second).Status != sim.CourtCaseStatusRuled || d.courtCase(first).InPerson {
 		t.Errorf("the cases: %+v, %+v", d.courtCase(first), d.courtCase(second))
 	}
-	if !slices.Equal(d.said, []string{aloud}) {
+	if len(d.said) != 1 || !strings.HasPrefix(d.said[0], "The court's time is up") {
 		t.Errorf("said %q", d.said)
 	}
 	if got := d.told(); got != "gideon, josiah, lewis" {
@@ -574,7 +692,7 @@ func TestLiveCourtTwoCases(t *testing.T) {
 			t.Errorf("the call: %q for %d people", call.Matter, len(call.Summoned))
 		}
 		next := `The court turns to the next matter. Constable Gideon Marsh brings this complaint, concerning Lewis Walker: "The shovel was never made."`
-		if !slices.Equal(d.said, []string{aloud, rulingWords, next, rulingWords}) {
+		if !slices.Equal(d.said, []string{aloud, rulingWords, lastWords, next, rulingWords, lastWords}) {
 			t.Errorf("said %q", d.said)
 		}
 		if d.requests[0].SceneID == d.requests[1].SceneID || d.requests[2].SceneID != d.requests[0].SceneID || d.requests[3].SceneID != d.requests[1].SceneID {
@@ -590,7 +708,7 @@ func TestLiveCourtTwoCases(t *testing.T) {
 			t.Errorf("after the court: %s and %s", d.courtCase(live).Status, d.courtCase(silent).Status)
 		}
 		d.tick()
-		if d.courtCase(silent).Status != sim.CourtCaseStatusRuled || len(d.said) != 2 {
+		if d.courtCase(silent).Status != sim.CourtCaseStatusRuled || len(d.said) != 3 {
 			t.Errorf("the other: %s, said %q", d.courtCase(silent).Status, d.said)
 		}
 	})
@@ -613,7 +731,7 @@ func TestLiveCourtAfterARestart(t *testing.T) {
 	t.Run("before noon", func(t *testing.T) {
 		d := newCourtDay(t, summon(), rules())
 		d.file(clock(9, 0), "The ledger was stolen.", "Josiah Thorne")
-		d.now = clock(11, 52)
+		d.set(clock(11, 52))
 		d.tick()
 		d.wantSeen("call 11:52-12:00, room 12:00-12:00")
 	})
@@ -621,7 +739,7 @@ func TestLiveCourtAfterARestart(t *testing.T) {
 		t.Run("no ruling yet at "+at.Format("15:04"), func(t *testing.T) {
 			d := newCourtDay(t, rules())
 			id := d.file(clock(9, 0), "The ledger was stolen.", "Josiah Thorne")
-			d.now = at
+			d.set(at)
 			d.tick()
 			d.wantSeen("call -, room -")
 			if d.courtCase(id).Status != sim.CourtCaseStatusRuled || len(d.said) != 0 || d.told() != "gideon, josiah" {
@@ -629,10 +747,32 @@ func TestLiveCourtAfterARestart(t *testing.T) {
 			}
 		})
 	}
+	t.Run("ruled and saved", func(t *testing.T) {
+		d := newCourtDay(t, summon(), rules(), rules())
+		id := d.file(clock(9, 0), "The ledger was stolen.", "Josiah Thorne")
+		d.tick()
+		d.restart()
+		d.tick()
+		if c := d.courtCase(id); len(d.requests) != 2 || !c.InPerson || len(d.said) != 3 {
+			t.Errorf("%+v after %d model calls, said %q", c, len(d.requests), d.said)
+		}
+	})
+	t.Run("ruled in the room but not saved", func(t *testing.T) {
+		d := newCourtDay(t, rules())
+		id := d.file(clock(9, 0), "The ledger was stolen.", "Josiah Thorne")
+		d.set(clock(12, 5))
+		d.change(func(w *sim.World) { w.Settings.CourtLive = false }) // as after a forced court
+		d.records.record = &sim.CourtRecord{Ruling: map[string]any{"result": "no_case", "words": recordedWords, "in_person": true}, RuledAt: clock(12, 3),
+			RuledFor: map[sim.ActorID]bool{"josiah": true, "gideon": true}}
+		d.tick()
+		if c := d.courtCase(id); c.Words != recordedWords || !c.InPerson || len(d.requests) != 0 || d.told() != "gideon, josiah" {
+			t.Errorf("%+v after %d model calls, told %q", c, len(d.requests), d.told())
+		}
+	})
 	t.Run("ruled but not saved", func(t *testing.T) {
 		d := newCourtDay(t, rules())
 		id := d.file(clock(9, 0), "The ledger was stolen.", "Josiah Thorne")
-		d.now = clock(12, 5)
+		d.set(clock(12, 5))
 		d.records.record = &sim.CourtRecord{Ruling: map[string]any{"result": "no_case", "words": recordedWords}, RuledAt: clock(12, 3),
 			RuledFor: map[sim.ActorID]bool{"josiah": true, "gideon": true}}
 		d.tick()
@@ -671,7 +811,7 @@ func TestLiveCourtSwitched(t *testing.T) {
 		id := d.file(clock(9, 0), "The ledger was stolen.", "Josiah Thorne")
 		d.at["12:01"] = flip(d, false)
 		d.tick()
-		if d.courtCase(id).Status != sim.CourtCaseStatusRuled || len(d.said) != 2 || d.seen["no room"] == "" || d.seen["no call"] == "" {
+		if d.courtCase(id).Status != sim.CourtCaseStatusRuled || len(d.said) != 3 || d.seen["no room"] == "" || d.seen["no call"] == "" {
 			t.Errorf("%s, said %q, seen %v", d.courtCase(id).Status, d.said, d.seen)
 		}
 	})
@@ -683,7 +823,7 @@ func TestLiveCourtSwitched(t *testing.T) {
 		if len(d.requests) != 0 {
 			t.Error("he reads before noon")
 		}
-		d.now = clock(12, 0)
+		d.set(clock(12, 0))
 		d.tick()
 		d.wantSeen("call -, room -")
 		if len(d.requests) != 1 || len(d.said) != 0 || !strings.HasSuffix(strings.TrimSpace(d.requests[0].StableContext), "It is final.") || lastText(d.requests[0]) != openingText {
@@ -693,7 +833,7 @@ func TestLiveCourtSwitched(t *testing.T) {
 	t.Run("on at 11:45", func(t *testing.T) {
 		d := newCourtDay(t, summon(), rules())
 		d.file(clock(9, 0), "The ledger was stolen.", "Josiah Thorne")
-		d.now = clock(11, 45)
+		d.set(clock(11, 45))
 		d.tick()
 		d.wantSeen("call 11:45-12:00, room 12:00-12:00")
 	})
@@ -729,7 +869,7 @@ func TestLiveCourtOverTheWire(t *testing.T) {
 	replies := []string{
 		`{"reply":{"tool_calls":[{"id":"a1","name":"look_in_purse","input":{"person":"Josiah Thorne"}},{"id":"a2","name":"summon","input":{"names":["Josiah Thorne"]}}]}}`,
 		"",
-		`{"reply":{"tool_calls":[{"id":"b1","name":"rule","input":{"result":"no_case","words":"There is no case."}}]}}`,
+		`{"reply":{"tool_calls":[{"id":"b1","name":"rule","input":{"result":"no_case","words":"There is no case."}},{"id":"b2","name":"close_court","input":{"words":"Go home."}}]}}`,
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var s sent
@@ -759,10 +899,10 @@ func TestLiveCourtOverTheWire(t *testing.T) {
 	}
 	noon := got[1]
 	if noon.Message != "" || len(noon.Results) != 2 || noon.Results[0].ID != "a1" || !strings.Contains(noon.Results[0].Content, "20 coins") ||
-		noon.Results[1].ID != "a2" || !strings.Contains(noon.Results[1].Content, "Sent for: Josiah Thorne.") || !strings.Contains(noon.Results[1].Content, "The court sits.") {
+		noon.Results[1].ID != "a2" || !strings.Contains(noon.Results[1].Content, "Sent for: Josiah Thorne.") || !strings.Contains(noon.Results[1].Content, "The court sits, and") {
 		t.Errorf("at noon the client sends %+v", noon)
 	}
-	if got[0].Scene == "" || noon.Scene != got[0].Scene || got[2].Scene == noon.Scene || len(got[2].Results) != 0 || !strings.Contains(got[2].Message, "The court sits.") {
+	if got[0].Scene == "" || noon.Scene != got[0].Scene || got[2].Scene == noon.Scene || len(got[2].Results) != 0 || !strings.Contains(got[2].Message, "The court sits, and") {
 		t.Errorf("scenes %q, %q, %q; the second hearing starts with %q", got[0].Scene, noon.Scene, got[2].Scene, got[2].Message)
 	}
 }
@@ -770,7 +910,7 @@ func TestLiveCourtOverTheWire(t *testing.T) {
 // The operator's test court, with the setting off and at any hour.
 func TestForcedCourt(t *testing.T) {
 	d := newCourtDay(t, summon("Josiah Thorne"), rules())
-	d.now = clock(15, 0)
+	d.set(clock(15, 0))
 	d.change(func(w *sim.World) { w.Settings.CourtLive = false })
 	if ids, err := d.r.SitLive(10 * time.Minute); err != nil || len(ids) != 0 || d.r.sitting {
 		t.Fatalf("with no case: %v, %v", ids, err)
@@ -790,7 +930,7 @@ func TestForcedCourt(t *testing.T) {
 	}
 	d.idle()
 	d.wantSeen("call 15:00-15:10, room 15:10-15:10")
-	if d.courtCase(id).Status != sim.CourtCaseStatusRuled || len(d.said) != 2 {
+	if d.courtCase(id).Status != sim.CourtCaseStatusRuled || len(d.said) != 3 {
 		t.Errorf("%s, said %q", d.courtCase(id).Status, d.said)
 	}
 	if opening := d.requests[0].StableContext; !strings.Contains(opening, "At 3:10 in the afternoon you come into") || !strings.Contains(opening, "The village is called as soon as you have read.") {
@@ -810,7 +950,7 @@ func TestLiveCourtAfterAnOperator(t *testing.T) {
 	d.send(sim.CallToCourt(sim.CourtCallRequest{Matter: "x", SitsAt: clock(12, 0), Until: clock(13, 0)}, d.time()))
 	d.send(sim.EnterCourt(d.time()))
 	d.tick()
-	if d.courtCase(id).Status != sim.CourtCaseStatusRuled || len(d.said) != 2 || d.seen["no room"] != "12:00" || d.seen["no call"] != "" {
+	if d.courtCase(id).Status != sim.CourtCaseStatusRuled || len(d.said) != 3 || d.seen["no room"] != "12:00" || d.seen["no call"] != "" {
 		t.Errorf("%s, said %q, seen %v", d.courtCase(id).Status, d.said, d.seen)
 	}
 }
@@ -833,9 +973,9 @@ func TestCaseBroughtDuringTheReading(t *testing.T) {
 	if d.courtCase(late).Status != sim.CourtCaseStatusPending || len(d.requests) != 2 {
 		t.Fatalf("the late case is %s after %d calls", d.courtCase(late).Status, len(d.requests))
 	}
-	d.now = clock(11, 30).AddDate(0, 0, 1)
+	d.set(clock(11, 30).AddDate(0, 0, 1))
 	d.tick()
-	if d.courtCase(late).Status != sim.CourtCaseStatusRuled || len(d.said) != 4 {
+	if d.courtCase(late).Status != sim.CourtCaseStatusRuled || len(d.said) != 6 {
 		t.Errorf("the next day: %s, said %q", d.courtCase(late).Status, d.said)
 	}
 }
@@ -848,7 +988,8 @@ func TestRenderInRoom(t *testing.T) {
 		return out
 	}
 	room := sim.CourtRoomView{Sitting: true, People: []sim.CourtPerson{{ID: "ann", Name: "ANN"}}}
-	got := renderInRoom(room, people("ann", "bob", "cy", "dan"), map[sim.ActorID]string{"ann": "here", "bob": "coming", "cy": "asleep", "dan": "away"}, false)
+	there := sim.CourtAttendance{Room: room, Where: map[sim.ActorID]string{"ann": "here", "bob": "coming", "cy": "asleep", "dan": "away"}}
+	got := renderInRoom(there, people("ann", "bob", "cy", "dan"), &hearing{first: true}, nil)
 	for _, want := range []string{"In the room: ANN.", "BOB, who is still on the way.", "CY, who is asleep.", "DAN, who has not come."} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in:\n%s", want, got)

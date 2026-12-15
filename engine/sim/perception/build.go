@@ -165,6 +165,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	p.EatHereKinds = buildEatHereKinds(snap)
 	p.Surroundings = buildSurroundings(snap, actorID, actorSnap)
 	p.AtCourt = actorSnap.AtCourt
+	p.CourtRuled = actorSnap.CourtRuled
 	// Equipment service (LLM-648): the owner-side due cue and the wright-side
 	// rounds steer. Both nil for most subjects most ticks. Built ahead of the
 	// labor affordances because both of those step aside for the service

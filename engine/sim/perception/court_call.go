@@ -8,8 +8,9 @@ import (
 )
 
 // court_call.go — LLM-1322, the call to court as the villager reads it. One
-// section in one of three forms: a summons, an invitation, or the wait in the
-// Meeting House. nil view: nothing is written.
+// section in one of four forms: a summons, an invitation, the wait in the Meeting
+// House, or the time after the Magistrate has left it (LLM-1327). nil view: nothing is
+// written.
 //
 // The two calls differ in strength. A summons is the one voice about where to go:
 // applyCourtCall takes out every cue that would send the villager somewhere else,
@@ -37,6 +38,8 @@ type CourtCallView struct {
 	Coming   bool
 	// NeedFirst: an urgent need comes before the court.
 	NeedFirst bool
+	// Over: the Magistrate has left, and they are still there (LLM-1327).
+	Over bool
 }
 
 // HoldsTurn reports whether the section alone is a reason for a turn (the no-op
@@ -46,9 +49,10 @@ func (v *CourtCallView) HoldsTurn() bool {
 	return v != nil && v.Summoned && !v.Here && !v.Coming
 }
 
-// Waiting reports whether the villager is in the Meeting House for the court.
+// Waiting reports whether the villager is in the Meeting House for a court that is not
+// over.
 func (v *CourtCallView) Waiting() bool {
-	return v != nil && v.Here
+	return v != nil && v.Here && !v.Over
 }
 
 // buildCourtCall lifts the call off the snapshot, or nil when none concerns the
@@ -77,6 +81,7 @@ func buildCourtCall(snap *sim.Snapshot, a *sim.ActorSnapshot) *CourtCallView {
 		Here:      c.Here,
 		Coming:    c.Coming,
 		NeedFirst: red,
+		Over:      c.Over,
 	}
 }
 
@@ -130,8 +135,9 @@ func applyCourtCall(p *Payload, snap *sim.Snapshot, a *sim.ActorSnapshot) {
 		p.Lodging.RenewalPullDeferred = true // "renew when next at the inn", not "go now"
 	}
 	// The places and their ids stay as facts, without "head there whenever you
-	// wish". A hired job wants the same of that line, so it is the same switch.
-	if p.Anchors != nil {
+	// wish". A hired job wants the same of that line, so it is the same switch. Once the
+	// court is over they may.
+	if p.Anchors != nil && (a.CourtQuestion != nil || !a.CourtCall.IsOver()) {
 		p.Anchors.HeldByJob = true
 	}
 	if p.Laboring != nil {
@@ -156,6 +162,14 @@ func renderCourtCall(b *strings.Builder, v *CourtCallView) {
 		when = "soon"
 	}
 	switch {
+	case v.Over:
+		b.WriteString("## The court is over\n")
+		fmt.Fprintf(b, "The Magistrate has closed his court at %s and gone, and hears nothing more that is said here. Those who are still here may talk over what was said. ", place)
+		if v.NeedFirst {
+			b.WriteString("Your own need is urgent: see to it first.\n\n")
+		} else {
+			b.WriteString("Nothing calls you away just yet: stay a while, or go about your day.\n\n")
+		}
 	case v.Here:
 		b.WriteString("## The Magistrate's court\n")
 		if v.Sitting {
@@ -209,6 +223,8 @@ func renderCourtCall(b *strings.Builder, v *CourtCallView) {
 func renderCourtCallWarrantLine(n int, r sim.CourtCallWarrantReason) string {
 	var line string
 	switch {
+	case r.Left:
+		line = "The Magistrate has closed the court and left the Meeting House."
 	case r.Over && r.Sat:
 		line = "Word goes round that the Magistrate's court is over. Everyone is free to go about their day."
 	case r.Over:
