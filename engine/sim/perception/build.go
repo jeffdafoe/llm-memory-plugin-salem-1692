@@ -386,6 +386,9 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// because it is that section's counterpart — judgment there, counted coin here —
 	// but unlike it this covers every actor kind, the stateful NPC included.
 	p.CoinDealings = buildCoinDealings(snap, actorID, actorSnap, p.Surroundings.HuddleMembers, snap.PublishedAt)
+	// LLM-1324: whose relationship files memory-api puts beside this prompt, for
+	// the stateful NPC that Relationships leaves out.
+	p.NearbyPeople = buildNearbyPeople(snap, actorID, actorSnap, p.Surroundings.HuddleMembers)
 	// LLM-387: gossip the subject carries about people NOT in the scene, the
 	// absent-subject twin of Relationships. Built off Surroundings so present
 	// peers can be filtered (no gossiping to someone's face).

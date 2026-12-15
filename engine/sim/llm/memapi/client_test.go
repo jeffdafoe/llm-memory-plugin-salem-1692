@@ -226,6 +226,33 @@ func TestComplete_RequiresModel(t *testing.T) {
 	}
 }
 
+// The field name is a contract with memory-api's /v1/chat/send
+// (TestSendNearbyPeopleReachTheTurn there). memory-api ignores a field it does
+// not know, so a rename here would take the Impressions out of every NPC's
+// prompt with no error. LLM-1324.
+func TestComplete_NearbyPeopleWireName(t *testing.T) {
+	ts := newTestServer(t)
+	ts.pushResponse(okReply("a"))
+	ts.pushResponse(okReply("b"))
+	c := newTestClient(t, ts)
+	for _, nearby := range [][]string{{"Anne Walker", "Constable Gideon Marsh"}, nil} {
+		if _, err := c.Complete(context.Background(), llm.Request{
+			Model:        "zbbs-hannah-boggs",
+			Messages:     []llm.Message{{Role: llm.RoleUser, Content: "perception text"}},
+			NearbyPeople: nearby,
+		}); err != nil {
+			t.Fatalf("Complete: %v", err)
+		}
+	}
+	recs := ts.recorded()
+	if want := `"nearby_people":["Anne Walker","Constable Gideon Marsh"]`; !strings.Contains(string(recs[0].RawBody), want) {
+		t.Errorf("body %s, want %s in it", recs[0].RawBody, want)
+	}
+	if strings.Contains(string(recs[1].RawBody), "nearby_people") {
+		t.Errorf("nearby_people sent with nobody nearby: %s", recs[1].RawBody)
+	}
+}
+
 func TestComplete_IterZeroMessageExtraction(t *testing.T) {
 	ts := newTestServer(t)
 	ts.pushResponse(okReply("hi there"))

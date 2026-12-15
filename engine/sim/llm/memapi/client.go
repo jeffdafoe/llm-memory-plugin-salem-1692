@@ -195,6 +195,12 @@ type chatRequest struct {
 	// appends to the provider-cached system prompt instead of the volatile
 	// user turn. Never persisted, same gate as ephemeral_context.
 	StableContext string `json:"stable_context,omitempty"`
+	// NearbyPeople names the people whose relationship files the API puts in
+	// this turn as the NPC's Impressions. Never persisted, same gate as
+	// ephemeral_context. The API ignores a field it does not know, so a rename
+	// on one side loses the Impressions with no error: the tests on both sides
+	// pin the name. LLM-1324.
+	NearbyPeople []string `json:"nearby_people,omitempty"`
 	// SimActorID / SimActorName identify the in-world actor this turn is made on
 	// behalf of, so memory-api can attribute a shared-VA (salem-vendor) turn to a
 	// specific character instead of only the switchboard agent. Omitted when the
@@ -293,6 +299,7 @@ func (c *Client) Complete(ctx context.Context, req llm.Request) (llm.Response, e
 		ConversationID:   req.ConversationID,
 		EphemeralContext: req.EphemeralContext,
 		StableContext:    req.StableContext,
+		NearbyPeople:     req.NearbyPeople,
 		SimActorID:       req.SimActorID,
 		SimActorName:     req.SimActorName,
 		HistoryScope:     historyScope,

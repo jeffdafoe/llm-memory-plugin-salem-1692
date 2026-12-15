@@ -82,6 +82,14 @@ type Request struct {
 	// /chat/send stable_context.)
 	StableContext string
 
+	// NearbyPeople are the display names of the people in the conversation
+	// whom the acting NPC knows (perception.Payload.NearbyPeople). The adapter
+	// asks the provider side to attach the NPC's own relationship file on each
+	// of them to the current turn. Like EphemeralContext it is never persisted
+	// and is re-sent on every iteration. Nil for an actor with no such files.
+	// (memory-api: maps to /chat/send nearby_people.) LLM-1324.
+	NearbyPeople []string
+
 	// SimActorID / SimActorName identify the in-world actor this call is made
 	// ON BEHALF OF. A shared switchboard VA (salem-vendor / salem-visitor)
 	// backs MANY in-world actors under one agent name, so the logged call row's

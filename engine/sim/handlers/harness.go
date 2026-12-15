@@ -603,6 +603,7 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 			Tools:            tools,
 			EphemeralContext: ephemeralText,
 			StableContext:    stableText,
+			NearbyPeople:     payload.NearbyPeople,
 			SimActorID:       simActorID,
 			SimActorName:     simActorName,
 		})
