@@ -1410,6 +1410,22 @@ func TestTranslateEvent_KnockUnanswered(t *testing.T) {
 	}
 }
 
+// LLM-1329: word from the court reaches only the player it is for, wherever they are.
+func TestTranslateEvent_CourtNews(t *testing.T) {
+	frame, ok := TranslateEvent(&sim.CourtNewsNarrated{ActorID: "pc", Text: "By his order you handed John Ellis 9 coins."})
+	if !ok || frame.Type != "room_event" {
+		t.Fatalf("CourtNewsNarrated -> %+v %v, want a room_event", frame, ok)
+	}
+	// The client shows a private line without a name to the player with this id.
+	d := frame.Data.(roomEventWireDTO)
+	if d.Kind != "court" || !d.Private || d.ActorID != "pc" || d.ActorName != "" || d.StructureID != "" || d.Text != "By his order you handed John Ellis 9 coins." {
+		t.Errorf("the frame = %+v", d)
+	}
+	if _, ok := TranslateEvent(&sim.CourtNewsNarrated{ActorID: "pc"}); ok {
+		t.Error("an empty line was sent")
+	}
+}
+
 // LLM-845: an omen that happens to a player reaches only that player, as a
 // private omen room_event with no structure (it may happen outdoors).
 func TestTranslateEvent_PCOmenNarrated(t *testing.T) {

@@ -26,15 +26,15 @@ func NewCourtCasesRepo(pool Pool) *CourtCasesRepo {
 const loadCourtCasesSQL = `
 SELECT id, filed_at, filed_by_actor_id, filed_by_name, parties, complaint, status, seeded,
        ruled_at, result, found_for_actor_id, payer_actor_id, payee_actor_id,
-       amount_ordered, amount_paid, words, ended_orders, in_person
+       amount_ordered, amount_paid, words, ended_orders, in_person, from_floor
   FROM court_case`
 
 const upsertCourtCaseSQL = `
 INSERT INTO court_case (
     id, filed_at, filed_by_actor_id, filed_by_name, parties, complaint, status, seeded,
     ruled_at, result, found_for_actor_id, payer_actor_id, payee_actor_id,
-    amount_ordered, amount_paid, words, ended_orders, in_person
-) VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $16, $8, $9, $10, $11, $12, $13, $14, $15, $17::jsonb, $18)
+    amount_ordered, amount_paid, words, ended_orders, in_person, from_floor
+) VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $16, $8, $9, $10, $11, $12, $13, $14, $15, $17::jsonb, $18, $19)
 ON CONFLICT (id) DO UPDATE SET
     filed_by_name      = EXCLUDED.filed_by_name,
     parties            = EXCLUDED.parties,
@@ -50,7 +50,15 @@ ON CONFLICT (id) DO UPDATE SET
     amount_paid        = EXCLUDED.amount_paid,
     words              = EXCLUDED.words,
     ended_orders       = EXCLUDED.ended_orders,
-    in_person          = EXCLUDED.in_person`
+    in_person          = EXCLUDED.in_person,
+    from_floor         = EXCLUDED.from_floor`
+
+// saveOpenedCourtCaseSQL writes a new case and never changes one that is there: the
+// checkpoint may have written it already, with its ruling.
+const saveOpenedCourtCaseSQL = `
+INSERT INTO court_case (id, filed_at, filed_by_actor_id, filed_by_name, parties, complaint, status, seeded, from_floor)
+VALUES ($1, $2, $3, $4, $5::jsonb, $6, 'pending', $7, $8)
+ON CONFLICT (id) DO NOTHING`
 
 const advisoryLockCourtCasesSQL = `SELECT pg_advisory_xact_lock(hashtext('court_case_snapshot'), 0)`
 
@@ -85,10 +93,10 @@ func (r *CourtCasesRepo) LoadAll(ctx context.Context) (map[sim.CourtCaseID]*sim.
 			partiesJSON, endedJSON             []byte
 			ruledAt                            *time.Time
 			amountOrdered, amountPaid          *int
-			seeded, inPerson                   bool
+			seeded, inPerson, fromFloor        bool
 		)
 		if err := rows.Scan(&id, &filedAt, &filedBy, &filedByName, &partiesJSON, &complaint, &status, &seeded,
-			&ruledAt, &result, &foundFor, &payer, &payee, &amountOrdered, &amountPaid, &words, &endedJSON, &inPerson); err != nil {
+			&ruledAt, &result, &foundFor, &payer, &payee, &amountOrdered, &amountPaid, &words, &endedJSON, &inPerson, &fromFloor); err != nil {
 			return nil, fmt.Errorf("pg court_cases LoadAll scan: %w", err)
 		}
 		var wire []courtPartyWire
@@ -109,6 +117,7 @@ func (r *CourtCasesRepo) LoadAll(ctx context.Context) (map[sim.CourtCaseID]*sim.
 			Words:       deref(words),
 			Seeded:      seeded,
 			InPerson:    inPerson,
+			FromFloor:   fromFloor,
 		}
 		for _, p := range wire {
 			c.Parties = append(c.Parties, sim.CourtParty{ActorID: sim.ActorID(p.ActorID), Name: p.Name})
@@ -145,6 +154,34 @@ func nullable(s string) any {
 	return s
 }
 
+// SaveOpenedCase writes a case that has just been opened, at once (LLM-1329). A case of the
+// constable waits for hours, and the next checkpoint saves it. A matter from the open floor
+// can have its ruling within the same minute, and the recovery after a crash finishes a
+// recorded ruling only if it finds the case.
+func (r *CourtCasesRepo) SaveOpenedCase(ctx context.Context, c *sim.CourtCase) error {
+	parties, err := courtPartiesJSON(c)
+	if err != nil {
+		return fmt.Errorf("pg court_cases SaveOpenedCase: %w", err)
+	}
+	if _, err := r.pool.Exec(ctx, saveOpenedCourtCaseSQL,
+		string(c.ID), c.FiledAt, nullable(string(c.FiledByID)), c.FiledByName, parties, c.Complaint, c.Seeded, c.FromFloor); err != nil {
+		return fmt.Errorf("pg court_cases SaveOpenedCase: id=%s: %w", c.ID, err)
+	}
+	return nil
+}
+
+func courtPartiesJSON(c *sim.CourtCase) (string, error) {
+	wire := make([]courtPartyWire, 0, len(c.Parties))
+	for _, p := range c.Parties {
+		wire = append(wire, courtPartyWire{ActorID: string(p.ActorID), Name: p.Name})
+	}
+	out, err := json.Marshal(wire)
+	if err != nil {
+		return "", fmt.Errorf("marshal parties id=%s: %w", c.ID, err)
+	}
+	return string(out), nil
+}
+
 // SaveSnapshot upserts every case inside the checkpoint Tx. No sweep.
 func (r *CourtCasesRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, cases map[sim.CourtCaseID]*sim.CourtCase) error {
 	if tx == nil {
@@ -163,13 +200,9 @@ func (r *CourtCasesRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, cases map[
 		if c.ID != id || strings.TrimSpace(string(c.ID)) == "" {
 			return fmt.Errorf("pg court_cases SaveSnapshot: bad case id %q (key %q)", c.ID, id)
 		}
-		wire := make([]courtPartyWire, 0, len(c.Parties))
-		for _, p := range c.Parties {
-			wire = append(wire, courtPartyWire{ActorID: string(p.ActorID), Name: p.Name})
-		}
-		partiesJSON, err := json.Marshal(wire)
+		partiesJSON, err := courtPartiesJSON(c)
 		if err != nil {
-			return fmt.Errorf("pg court_cases SaveSnapshot: marshal parties id=%s: %w", c.ID, err)
+			return fmt.Errorf("pg court_cases SaveSnapshot: %w", err)
 		}
 		endedWire := make([]courtEndedOrderWire, 0, len(c.EndedOrders))
 		for _, e := range c.EndedOrders {
@@ -192,7 +225,7 @@ func (r *CourtCasesRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, cases map[
 			c.FiledAt,                      // $2 filed_at
 			nullable(string(c.FiledByID)),  // $3 filed_by_actor_id
 			c.FiledByName,                  // $4 filed_by_name
-			string(partiesJSON),            // $5 parties (::jsonb)
+			partiesJSON,                    // $5 parties (::jsonb)
 			c.Complaint,                    // $6 complaint
 			c.Status,                       // $7 status
 			ruledAt,                        // $8 ruled_at
@@ -206,6 +239,7 @@ func (r *CourtCasesRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, cases map[
 			c.Seeded,                       // $16 seeded
 			string(endedJSON),              // $17 ended_orders (::jsonb)
 			c.InPerson,                     // $18 in_person
+			c.FromFloor,                    // $19 from_floor
 		); err != nil {
 			return fmt.Errorf("pg court_cases SaveSnapshot: upsert id=%s: %w", c.ID, err)
 		}

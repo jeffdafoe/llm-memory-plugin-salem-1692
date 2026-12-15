@@ -787,6 +787,20 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 			StructureID: string(e.StructureID),
 			At:          e.At.UTC().Format(time.RFC3339),
 		}}, true
+	case *sim.CourtNewsNarrated:
+		// LLM-1329: word from the court for one player: the floor is open, a ruling, coins
+		// that moved by its order. PRIVATE + actor-scoped, the stall_condition carrier; no
+		// structure, because it also reaches a player who is somewhere else.
+		if e.Text == "" {
+			return WireFrame{}, false
+		}
+		return WireFrame{Type: "room_event", Data: roomEventWireDTO{
+			ActorID: string(e.ActorID),
+			Kind:    "court",
+			Text:    e.Text,
+			Private: true,
+			At:      e.At.UTC().Format(time.RFC3339),
+		}}, true
 	case *sim.DoorNotePinned:
 		// LLM-19: a door gained or lost its unread note. No text — broadcast.
 		return WireFrame{Type: "door_note_changed", Data: doorNoteChangedWireDTO{

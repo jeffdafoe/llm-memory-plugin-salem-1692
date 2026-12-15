@@ -122,6 +122,8 @@ type Payload struct {
 	// the tools of trade, hiring and lodging. CourtRuled: and he has given his ruling.
 	AtCourt    bool
 	CourtRuled bool
+	// CourtFloor: and the floor is open (LLM-1329).
+	CourtFloor bool
 
 	// CourtQuestion is what the Magistrate asks the subject now, or nil (LLM-1328). This
 	// turn is then for the answer alone: it ends the prompt, and few tools are offered.
@@ -809,6 +811,10 @@ type Payload struct {
 	// (Court.OffersFiling). Not co-location-gated — the court is off the map.
 	// LLM-695.
 	Court *CourtView
+
+	// CourtMatters is set for somebody who brought a matter on the open floor, or whom one
+	// concerns, until it has its ruling (LLM-1329).
+	CourtMatters *CourtMattersView
 
 	// CourtRulings is set for a party or the filer of a ruling given in the last
 	// few days: the closed matter as a standing line, so a ruling slept through

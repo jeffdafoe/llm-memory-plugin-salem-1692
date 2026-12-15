@@ -496,6 +496,11 @@ func buildSettings(values map[string]string) sim.WorldSettings {
 	s.CourtRoomWait = parseDurationSetting(values, "court_room_wait_seconds", sim.CourtRoomWait)
 	s.CourtRoomTurns = parseIntSetting(values, "court_room_turns", sim.CourtRoomTurns)
 	s.CourtRoomEnough = parseIntSetting(values, "court_room_enough", sim.CourtRoomEnough)
+	// LLM-1329: the open floor is on until an operator switches it off.
+	s.CourtFloor = parseBoolSetting(values, "court_floor", true)
+	s.CourtFloorTime = parseDurationSetting(values, "court_floor_minutes", sim.DefaultCourtFloorTime)
+	s.CourtFloorRounds = parseIntSetting(values, "court_floor_rounds", sim.DefaultCourtFloorRounds)
+	s.CourtFloorCases = parseIntSetting(values, "court_floor_case_limit", sim.DefaultCourtFloorCases)
 	s.CarterResidueFloorCoins = parseIntSetting(values, "carter_residue_floor_coins", sim.DefaultCarterResidueFloorCoins)
 	s.CarterResidueSpawnCoins = parseIntSetting(values, "carter_residue_spawn_coins", sim.DefaultCarterResidueSpawnCoins)
 	s.CarterPurseMax = parseIntSetting(values, "carter_purse_max", sim.DefaultCarterPurseMax)

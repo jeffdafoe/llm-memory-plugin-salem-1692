@@ -1,0 +1,33 @@
+# Your turn
+
+## Since your last turn
+1. Before the whole court, the Magistrate calls on you: "John Ellis, whom have you told of it?"
+
+
+## You
+Coins in your purse: 40.
+You are carrying: mugs of ale (x12, to eat here — not for trade).
+
+## Around you
+You are inside the Meeting House, with the Magistrate, Elizabeth Ellis, Gideon Marsh.
+It is midday.
+It is about noon.
+
+## The court is sitting
+The Magistrate has come to hold court in this room. He stands at the front, and what he says is meant for everyone here. Nobody here knows him by any name: he is the Magistrate, and you call him that and nothing else. Nobody buys, sells or hires in this room while the court sits. He has given his ruling on the matter, and it stands. Now the floor is open: he hears people one after the other, if they have something of their own to bring him, and most have nothing. Each gets their turn. You may stay until he closes the court, speak when you are spoken to, or go out if you choose.
+
+Your home and your trade are both at the Tavern (destination: tavern).
+
+## Coin between you and those here, this past week
+- No coin has passed between you and Elizabeth Ellis or Gideon Marsh.
+
+## The Magistrate's word
+On 15 December the Magistrate ruled on the matter Gideon Marsh brought before him ("John Ellis says that he paid for four shovels and never had them."): "John Ellis, the shovels were handed over on the fourth day, and no coin is owed you. There is no case." The matter is closed.
+## What has been said before the court
+- Magistrate said: The matter is settled. Now the floor is open: if anyone would speak to this court, let them speak.
+- You said: The pump by the tavern has been dry since Monday, sir, and nobody mends it.
+
+## The Magistrate calls on you
+He has turned to you, and the room is quiet to hear you. He says: "John Ellis, whom have you told of it?"
+Tell him what you saw with your own eyes and heard with your own ears. If you know a thing only because somebody told you, say who told you. Do not guess, and do not agree to a thing only because he asks about it: "I do not know" is an honest answer. You may also keep silent.
+To answer, call speak once, with all you have to say to him. To pass, call done() and say nothing.

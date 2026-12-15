@@ -353,6 +353,8 @@ type Snapshot struct {
 	// closes: a matter brought later is for the next court.
 	CourtLive        bool
 	CourtReadsMinute int
+	// CourtFloor: after his ruling he hears what anybody would bring him (LLM-1329).
+	CourtFloor bool
 
 	// Public-works terms (LLM-654) mirrored from WorldSettings so the bounty cue
 	// states the SAME bounty and reserve StartRepair's public-works branch gates

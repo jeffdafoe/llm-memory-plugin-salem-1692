@@ -590,7 +590,7 @@ func TestRequestIsMailedAfterAStart(t *testing.T) {
 	}
 	store := &fakeRequests{rows: map[sim.CourtCaseID]sim.CourtVisibilityRequest{caseID: {CaseID: caseID, Want: "A", AskedAt: ruled}}}
 	mail := &fakeMail{}
-	Register(ctx, w, llm.NewFakeClient(), &fakeRecords{}, &fakeNotes{notes: map[string]string{}}, store, mail)
+	Register(ctx, w, llm.NewFakeClient(), &fakeRecords{}, &fakeNotes{notes: map[string]string{}}, &fakeCases{}, store, mail)
 	for deadline := time.Now().Add(10 * time.Second); mail.count() == 0; time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("no mail")
