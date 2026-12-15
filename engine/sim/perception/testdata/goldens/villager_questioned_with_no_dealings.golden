@@ -1,0 +1,31 @@
+# Your turn
+
+## Since your last turn
+1. Before the whole court, the Magistrate calls on you: "Lewis Walker, were you at the Inn this morning when they traded?"
+
+
+## You
+Coins in your purse: 44.
+
+## Around you
+You are inside the Meeting House, with the Magistrate, Constable Gideon Marsh, Hannah Boggs, Josiah Thorne.
+The afternoon wears on.
+It is about 2:30 in the afternoon.
+
+## The court is sitting
+The Magistrate has come to hold court in this room. He stands at the front, and what he says is meant for everyone here. Nobody here knows him by any name: he is the Magistrate, and you call him that and nothing else. Nobody buys, sells or hires in this room while the court sits. You may listen in silence, speak when you are spoken to or have something the court should hear, or go out if you choose.
+
+Your home and your trade are both at Wright's Shop (destination: wright_shop).
+
+## Coin between you and those here, this past week
+- No coin has passed between you and Constable Gideon Marsh, Hannah Boggs, or Josiah Thorne.
+
+## What has been said before the court
+- Magistrate said: Constable Gideon Marsh brings this complaint, concerning Hannah Boggs, Josiah Thorne: "Hannah Boggs of the Inn and Josiah Thorne of the General Store traded this Tuesday morning, flour and meat for coin. It is said that she paid more than was agreed between them, and that the meat was paid for twice over."
+- Magistrate said: Constable, tell the court what you saw yourself of this, and what you only heard, and from whom.
+- Constable Gideon Marsh said: Of my own eyes I saw nothing of this trade.
+
+## The Magistrate calls on you
+He has turned to you, and the room is quiet to hear you. He says: "Lewis Walker, were you at the Inn this morning when they traded?"
+Tell him what you saw with your own eyes and heard with your own ears. If you know a thing only because somebody told you, say who told you. Do not guess, and do not agree to a thing only because he asks about it: "I do not know" is an honest answer. You may also keep silent.
+To answer, call speak once, with all you have to say to him. To pass, call done() and say nothing.

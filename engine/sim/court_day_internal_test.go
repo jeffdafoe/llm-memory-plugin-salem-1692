@@ -639,7 +639,7 @@ func TestCourtFreeAt(t *testing.T) {
 
 func TestCourtPace(t *testing.T) {
 	s := &WorldSettings{}
-	if got, want := courtPace(s), (CourtPace{LateWait: 5 * time.Minute, RulingLead: 10 * time.Minute, AfterRuling: 5 * time.Minute, Linger: 10 * time.Minute, Rounds: 60,
+	if got, want := courtPace(s), (CourtPace{LateWait: 5 * time.Minute, RulingLead: 10 * time.Minute, AfterRuling: 5 * time.Minute, Linger: 10 * time.Minute, Quiet: time.Minute, Rounds: 60,
 		VillagerWait: 45 * time.Second, PlayerWait: 2 * time.Minute, RoomPlayerWait: time.Minute, RoomWait: 4 * time.Minute, RoomTurns: 12, RoomEnough: 4}); got != want {
 		t.Errorf("by default: %+v", got)
 	}

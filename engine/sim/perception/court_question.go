@@ -75,6 +75,26 @@ func renderCourtTestimony(b *strings.Builder, v *CourtQuestionView, self sim.Act
 	b.WriteString("\n")
 }
 
+// renderCourtDealings writes the villager's own trades with those whom the matter concerns
+// (LLM-1331), just above the question: without them the small model swears to whatever
+// sounds kind. It says what changed hands, and the villager says what it means.
+func renderCourtDealings(b *strings.Builder, dealings []sim.CourtDealings) {
+	if len(dealings) == 0 {
+		return
+	}
+	b.WriteString("## Your own dealings with those the matter concerns\n")
+	b.WriteString("What passed between you and them, today and in the six days before. These you know for certain.\n")
+	for _, d := range dealings {
+		if d.More {
+			fmt.Fprintf(b, "- Before these there were more dealings between you and %s in those days, but you cannot name each of them any more.\n", sanitizeInline(d.Name))
+		}
+		for _, line := range d.Lines {
+			fmt.Fprintf(b, "- %s\n", sanitizeInline(line))
+		}
+	}
+	b.WriteString("\n")
+}
+
 // renderCourtQuestion writes the question and how to answer it. It is the last thing in
 // the prompt.
 func renderCourtQuestion(b *strings.Builder, v *CourtQuestionView) {

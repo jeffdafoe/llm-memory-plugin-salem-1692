@@ -488,6 +488,7 @@ func buildSettings(values map[string]string) sim.WorldSettings {
 	s.CourtRulingLead = parseDurationSetting(values, "court_ruling_lead_minutes", sim.DefaultCourtRulingLead)
 	s.CourtAfterRuling = parseDurationSetting(values, "court_after_ruling_minutes", sim.DefaultCourtAfterRuling)
 	s.CourtLinger = parseDurationSetting(values, "court_linger_minutes", sim.DefaultCourtLinger)
+	s.CourtQuiet = parseDurationSetting(values, "court_quiet_seconds", sim.DefaultCourtQuiet)
 	s.CourtRounds = parseIntSetting(values, "court_rounds", sim.DefaultCourtRounds)
 	s.CourtVillagerWait = parseDurationSetting(values, "court_villager_wait_seconds", sim.CourtVillagerWait)
 	s.CourtPlayerWait = parseDurationSetting(values, "court_player_wait_seconds", sim.CourtPlayerWait)

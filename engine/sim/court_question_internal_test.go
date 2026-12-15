@@ -1110,3 +1110,33 @@ func TestCourtQuestionGoesInThePlayersQueue(t *testing.T) {
 		t.Errorf("lane = %s", lane)
 	}
 }
+
+// LLM-1331: the one who has the turn reads their own dealings, and nobody else's.
+func TestCourtQuestionShowsTheirDealings(t *testing.T) {
+	c := newCourtTest(t)
+	own := func(text string) []CourtDealings {
+		return []CourtDealings{{Name: "Josiah Thorne", Lines: []string{text}}}
+	}
+	c.ask(CourtAsk{Text: "Who knows of it?", Dealings: map[ActorID][]CourtDealings{"gideon": own("Gideon's"), "john": own("John's")}})
+	got := map[ActorID]string{}
+	for range 3 {
+		if q := c.w.courtRoom.Question; q == nil || q.Turn == nil {
+			t.Fatal("nobody has the turn")
+		}
+		id := c.w.courtRoom.Question.Turn.Who.ID
+		got[id] = ""
+		for _, d := range c.turn(id).Dealings {
+			got[id] += d.Lines[0]
+		}
+		c.end(id, TickStatusDone)
+	}
+	if len(got) != 3 || got["gideon"] != "Gideon's" || got["john"] != "John's" || got["elizabeth"] != "" {
+		t.Errorf("they read %v", got)
+	}
+	// The next question is for no matter, as when an operator asks by hand.
+	c.pass(10 * time.Second)
+	c.callOn("Gideon Marsh")
+	if d := c.turn("gideon").Dealings; len(d) != 0 {
+		t.Errorf("the dealings of the question before: %v", d)
+	}
+}

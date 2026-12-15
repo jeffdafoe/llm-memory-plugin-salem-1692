@@ -570,6 +570,7 @@ func (s *session) ask(ctx context.Context, words, to string) string {
 	if err := s.open(ctx, "", ""); err != nil {
 		return s.refused(ctx, err)
 	}
+	dealings := s.ownDealings(ctx)
 	if !s.quiet(ctx) {
 		return "[error] It could not be said just now."
 	}
@@ -579,11 +580,40 @@ func (s *session) ask(ctx context.Context, words, to string) string {
 		}
 		return "[refused] There is no time left for an answer. Come to your ruling."
 	}
-	reply, err := sim.AskCourtAndWait(ctx, s.r.w, sim.CourtAsk{Text: words, To: to, Since: s.h.since, Until: s.r.time().Add(s.timeLeft())}, s.r.time)
+	reply, err := sim.AskCourtAndWait(ctx, s.r.w, sim.CourtAsk{Text: words, To: to, Since: s.h.since, Until: s.r.time().Add(s.timeLeft()), Dealings: dealings}, s.r.time)
 	if err != nil {
 		return s.refused(ctx, err)
 	}
 	return renderReply(reply)
+}
+
+// ownDealings is what each villager will read of their own trades with those whom the matter
+// concerns, when they are asked (LLM-1331). It is read again for each question, so that a
+// payment he has ordered meanwhile is in it. Without it the question is asked all the same.
+func (s *session) ownDealings(ctx context.Context) map[sim.ActorID][]sim.CourtDealings {
+	ctx, cancel := context.WithTimeout(ctx, dealingsTimeout)
+	defer cancel()
+	c, now := s.info.Case, s.r.time()
+	ids := []sim.ActorID{c.FiledByID}
+	for _, p := range c.Parties {
+		ids = append(ids, p.ActorID)
+	}
+	for _, e := range s.info.Roster {
+		ids = append(ids, e.ID)
+	}
+	slices.Sort(ids)
+	rows, err := s.r.records.LoadDealings(ctx, slices.Compact(ids), sim.CourtDealingsSince(now, s.location()), now)
+	if err != nil {
+		log.Printf("court: %s: the dealings of those in the room: %v", c.ID, err)
+		return nil
+	}
+	res, err := s.r.w.SendContext(ctx, sim.CourtOwnDealings(c.ID, rows, now))
+	if err != nil {
+		log.Printf("court: %s: the dealings of those in the room: %v", c.ID, err)
+		return nil
+	}
+	out, _ := res.(map[sim.ActorID][]sim.CourtDealings)
+	return out
 }
 
 // wait lets a quiet moment pass.

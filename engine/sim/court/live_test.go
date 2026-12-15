@@ -99,7 +99,9 @@ type courtDayTest struct {
 	// Somebody with nothing in it passes.
 	answers map[string][]string
 	spoken  []spoken // every line said in the village, whoever said it
-	always  answer   // what he does when the script is at its end
+	// shown is what each prompt with a question showed of the villager's own dealings.
+	shown  []string
+	always answer // what he does when the script is at its end
 }
 
 // village gives the villagers their turns while a question of his stands, and lets the
@@ -164,8 +166,18 @@ func (d *courtDayTest) turn(id sim.ActorID, words string) {
 			status = sim.TickStatusSuccess
 		}
 		for _, cmd := range append(turn, sim.CompleteReactorTick(id, attempt, sim.TickResult{TerminalStatus: status}, now)) {
-			if _, err := cmd.Fn(w); err != nil {
+			res, err := cmd.Fn(w)
+			if err != nil {
 				d.t.Errorf("%s answers %q: %v", id, words, err)
+			}
+			if claim, ok := res.(sim.TickScopeClaim); ok && claim.Snapshot != nil && claim.Snapshot.Actors[id].CourtQuestion != nil {
+				line := string(id)
+				for _, with := range claim.Snapshot.Actors[id].CourtQuestion.Dealings {
+					line += " | " + strings.Join(with.Lines, " / ")
+				}
+				d.mu.Lock()
+				d.shown = append(d.shown, line)
+				d.mu.Unlock()
 			}
 		}
 	})

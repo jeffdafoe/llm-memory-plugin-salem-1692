@@ -32,6 +32,7 @@ func TestGateTools_CourtCallGivesMoveTo(t *testing.T) {
 		{"hired hand, summoned", hand(&perception.CourtCallView{Summoned: true}), 1},
 		{"hired hand, invited", hand(&perception.CourtCallView{}), 1},
 		{"hired hand, in the Meeting House", hand(&perception.CourtCallView{Here: true}), 1},
+		{"hired hand, let go after the court", hand(&perception.CourtCallView{Here: true, Over: true, Free: true}), 1},
 		{"baker, no call", baker(nil), 0},
 		{"baker, summoned", baker(&perception.CourtCallView{Summoned: true}), 1},
 		{"baker, invited", baker(&perception.CourtCallView{}), 0},

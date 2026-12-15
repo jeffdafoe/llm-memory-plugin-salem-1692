@@ -2492,6 +2492,20 @@ var perceptionScenarios = []perceptionScenario{
 		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return courtQuestionScene("elizabeth", true) },
 	},
 	{
+		name: "party_questioned_about_her_own_trades",
+		summary: "LLM-1331: the first live court, 2026-12-15. Hannah Boggs had paid Josiah Thorne 52 coins for 5 flour, then 12 for " +
+			"2 meat, then 6 for 1 meat, and swore to a single payment because her prompt held only the week's total. The rows are " +
+			"those of the village. The golden pins her own dealings with day, hour, goods and coins just above the question, that " +
+			"older ones are said to be left out, and that nothing tells her what they mean.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return firstCourtScene("hannah") },
+	},
+	{
+		name: "villager_questioned_with_no_dealings",
+		summary: "LLM-1331: the same room, and the Magistrate asks Lewis Walker, who had nothing to do with either of them these " +
+			"days. The golden pins that no section speaks of dealings, not even to say that there were none.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return firstCourtScene("lewis") },
+	},
+	{
 		name: "party_has_the_word_after_the_ruling",
 		summary: "LLM-1327: the Magistrate has ruled against John Ellis's claim and turns to him once more. The golden pins that " +
 			"the ruling stands whatever he says, that he may keep silent, the ruling in front of him as it was said, and that he " +

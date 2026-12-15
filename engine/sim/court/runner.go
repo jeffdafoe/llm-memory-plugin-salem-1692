@@ -43,6 +43,9 @@ type RecordStore interface {
 	// LoadDealingsBetween: every conversation both were part of, plus each one's
 	// rows naming the other, in [start, end), at most limit rows.
 	LoadDealingsBetween(ctx context.Context, a, b sim.ActorID, aName, bName string, start, end time.Time, limit int) ([]sim.SimDayEvent, error)
+	// LoadDealings: the rows of these people that can be a trade, a payment or a job
+	// (sim.CourtDealingKinds), in [start, end), oldest first.
+	LoadDealings(ctx context.Context, ids []sim.ActorID, start, end time.Time) ([]sim.CourtRecordRow, error)
 	// LoadCourtRecord: what the record holds for a case — a ruling already
 	// given (and to whom it was written) and whether its payment is on record —
 	// before a crash lost the checkpoint that would have saved the case.
@@ -78,6 +81,8 @@ const (
 	sessionTimeout = 15 * time.Minute
 	// persistTimeout bounds the trailing tool-result persist.
 	persistTimeout = 5 * time.Second
+	// dealingsTimeout bounds the look into the record before a question. The room waits.
+	dealingsTimeout = 5 * time.Second
 	// tickerName is the ticker-health name.
 	tickerName = "court"
 )
