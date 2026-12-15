@@ -1,0 +1,21 @@
+# Your turn
+
+## Since your last turn
+(nothing specific — this is a routine check-in)
+
+
+## You
+Coins in your purse: 80.
+
+## Around you
+You are inside the Inn, with Josiah Thorne.
+The afternoon wears on.
+It is about 2 in the afternoon.
+
+## Coin between you and those here, this past week
+- No coin has passed between you and Josiah Thorne.
+
+## A counter to your offer
+1. Josiah Thorne countered your offer for 5 sacks of flour and 2 cuts of meat — they now want 60 coins (offer id 18416). That price is for all of it, so to take it list the same goods again in lines: [{"item": "flour", "qty": 5}, {"item": "meat", "qty": 2}].
+To take a counter, make a fresh offer at their terms with pay_with_item, setting in_response_to to the offer id above. If the new terms don't suit you, you may simply let it go.
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

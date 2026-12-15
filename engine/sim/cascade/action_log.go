@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
@@ -275,20 +276,7 @@ func handlePayResolvedActionLog(w *sim.World, evt sim.Event) {
 	if consumerCount == 0 {
 		consumerCount = 1
 	}
-	var forText string
-	if len(resolved.Lines) > 0 {
-		// Bundle quote-take (LLM-101): list every line with its consumer-scaled
-		// qty, e.g. "2x blueberries, 2x raspberries".
-		for i, ln := range resolved.Lines {
-			if i > 0 {
-				forText += ", "
-			}
-			forText += formatItemQty(ln.ItemKind, ln.Qty*consumerCount)
-		}
-	} else {
-		qty := resolved.QtyPerConsumer * consumerCount
-		forText = formatItemQty(resolved.ItemKind, qty)
-	}
+	forText := formatGoods(resolved.ItemKind, resolved.QtyPerConsumer, resolved.Lines, consumerCount)
 	entry := sim.ActionLogEntry{
 		ActorID:          resolved.BuyerID,
 		OccurredAt:       resolved.At,
@@ -469,7 +457,7 @@ func handleOfferedActionLog(w *sim.World, evt sim.Event) {
 		ActorID:          offer.BuyerID,
 		OccurredAt:       offer.At,
 		ActionType:       sim.ActionTypeOffered,
-		Text:             formatItemQty(offer.ItemKind, qty),
+		Text:             formatGoods(offer.ItemKind, offer.QtyPerConsumer, offer.Lines, consumerCount),
 		HuddleID:         offer.HuddleID,
 		CounterpartyName: actorDisplayNameOrEmpty(w, offer.SellerID),
 		Amount:           offer.Amount,
@@ -499,6 +487,7 @@ func handleOfferedActionLog(w *sim.World, evt sim.Event) {
 		"amount":    offer.Amount,
 		"seller":    actorDisplayName(w, offer.SellerID),
 	}
+	addGoodsLines(payload, offer.Lines, consumerCount)
 	// LLM-431: record the barter give-goods so the durable audit captures the full
 	// offer terms — a goods-only barter reads amount:0, and pay_items is what the
 	// buyer offered in trade. Same {item,qty} shape + non-empty gate as the Paid
@@ -551,7 +540,7 @@ func handleDeclinedActionLog(w *sim.World, evt sim.Event) {
 		ActorID:          resolved.SellerID,
 		OccurredAt:       resolved.At,
 		ActionType:       sim.ActionTypeDeclined,
-		Text:             formatItemQty(resolved.ItemKind, qty),
+		Text:             formatGoods(resolved.ItemKind, resolved.QtyPerConsumer, resolved.Lines, consumerCount),
 		HuddleID:         resolved.HuddleID,
 		CounterpartyName: actorDisplayNameOrEmpty(w, resolved.BuyerID),
 		Amount:           resolved.Amount,
@@ -562,17 +551,19 @@ func handleDeclinedActionLog(w *sim.World, evt sim.Event) {
 		return
 	}
 	display, source := actorDisplayAndSource(w, resolved.SellerID)
+	payload := map[string]any{
+		"ledger_id": resolved.LedgerID,
+		"item":      string(resolved.ItemKind),
+		"qty":       qty,
+		"amount":    resolved.Amount,
+		"buyer":     actorDisplayName(w, resolved.BuyerID),
+	}
+	addGoodsLines(payload, resolved.Lines, consumerCount)
 	w.AppendActionLogDurable(sim.DurableActionLogRow{
-		ActorID:    resolved.SellerID,
-		OccurredAt: resolved.At,
-		ActionType: sim.ActionTypeDeclined,
-		Payload: map[string]any{
-			"ledger_id": resolved.LedgerID,
-			"item":      string(resolved.ItemKind),
-			"qty":       qty,
-			"amount":    resolved.Amount,
-			"buyer":     actorDisplayName(w, resolved.BuyerID),
-		},
+		ActorID:     resolved.SellerID,
+		OccurredAt:  resolved.At,
+		ActionType:  sim.ActionTypeDeclined,
+		Payload:     payload,
 		SpeakerName: display,
 		HuddleID:    resolved.HuddleID,
 		Source:      source,
@@ -605,7 +596,7 @@ func handleCounteredActionLog(w *sim.World, evt sim.Event) {
 		ActorID:          countered.SellerID,
 		OccurredAt:       countered.At,
 		ActionType:       sim.ActionTypeCountered,
-		Text:             formatItemQty(countered.ItemKind, qty),
+		Text:             formatGoods(countered.ItemKind, countered.QtyPerConsumer, countered.Lines, consumerCount),
 		HuddleID:         countered.HuddleID,
 		CounterpartyName: actorDisplayNameOrEmpty(w, countered.BuyerID),
 		Amount:           countered.CounterAmount,
@@ -618,18 +609,20 @@ func handleCounteredActionLog(w *sim.World, evt sim.Event) {
 	// Durable mirror (LLM-283): original_amount alongside the counter amount so
 	// the durable trail shows the price MOVE, not just the new number.
 	display, source := actorDisplayAndSource(w, countered.SellerID)
+	payload := map[string]any{
+		"ledger_id":       countered.ParentID,
+		"item":            string(countered.ItemKind),
+		"qty":             qty,
+		"amount":          countered.CounterAmount,
+		"original_amount": countered.OriginalAmount,
+		"buyer":           actorDisplayName(w, countered.BuyerID),
+	}
+	addGoodsLines(payload, countered.Lines, consumerCount)
 	w.AppendActionLogDurable(sim.DurableActionLogRow{
-		ActorID:    countered.SellerID,
-		OccurredAt: countered.At,
-		ActionType: sim.ActionTypeCountered,
-		Payload: map[string]any{
-			"ledger_id":       countered.ParentID,
-			"item":            string(countered.ItemKind),
-			"qty":             qty,
-			"amount":          countered.CounterAmount,
-			"original_amount": countered.OriginalAmount,
-			"buyer":           actorDisplayName(w, countered.BuyerID),
-		},
+		ActorID:     countered.SellerID,
+		OccurredAt:  countered.At,
+		ActionType:  sim.ActionTypeCountered,
+		Payload:     payload,
 		SpeakerName: display,
 		HuddleID:    countered.HuddleID,
 		Source:      source,
@@ -1549,4 +1542,31 @@ func readActionLogSettings(ctx context.Context, w *sim.World) (interval, retenti
 		return defaultActionLogSweepInterval, sim.DefaultActionLogRetention
 	}
 	return out[0], out[1]
+}
+
+// formatGoods is formatItemQty for a trade's goods: the one good, or every good
+// of a bundle quote-take (LLM-101) or an offer for several goods (LLM-1316), each
+// at its total across the consumers ("2x blueberries, 2x raspberries").
+func formatGoods(kind sim.ItemKind, qtyPerConsumer int, lines []sim.QuoteLine, consumers int) string {
+	if len(lines) == 0 {
+		return formatItemQty(kind, qtyPerConsumer*consumers)
+	}
+	parts := make([]string, len(lines))
+	for i, ln := range lines {
+		parts[i] = formatItemQty(ln.ItemKind, ln.Qty*consumers)
+	}
+	return strings.Join(parts, ", ")
+}
+
+// addGoodsLines writes the goods of an offer for several goods into a durable
+// payload, whose item and qty are then empty. Nothing is added for one good.
+func addGoodsLines(payload map[string]any, lines []sim.QuoteLine, consumers int) {
+	if len(lines) == 0 {
+		return
+	}
+	goods := make([]map[string]any, 0, len(lines))
+	for _, ln := range lines {
+		goods = append(goods, map[string]any{"item": string(ln.ItemKind), "qty": ln.Qty * consumers})
+	}
+	payload["lines"] = goods
 }

@@ -232,6 +232,57 @@ func (id *LenientID) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// offerLineArg is one good of an offer for several goods (LLM-1316).
+type offerLineArg struct {
+	Item string `json:"item"`
+	Qty  int    `json:"qty"`
+}
+
+// offerLineList decodes pay_with_item's lines. It has the two tolerances the
+// same models needed elsewhere: the whole array sent as a JSON string (see
+// payItemList), and sell's older field name item_kind for item (LLM-326). Any
+// other key is still rejected. null, "" and [] all read as "no lines": the model
+// fills in optional fields that way beside item and qty, and an ordinary one-good
+// offer must not fail on it.
+type offerLineList []offerLineArg
+
+func (l *offerLineList) UnmarshalJSON(data []byte) error {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) > 0 && trimmed[0] == '"' {
+		var s string
+		if err := json.Unmarshal(trimmed, &s); err != nil {
+			return err
+		}
+		trimmed = []byte(strings.TrimSpace(s))
+		if len(trimmed) == 0 {
+			trimmed = []byte("null")
+		}
+	}
+	var wire []struct {
+		Item     string     `json:"item"`
+		ItemKind string     `json:"item_kind"`
+		Qty      LenientInt `json:"qty"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&wire); err != nil {
+		return modelSafef("lines must be an array of goods, each {item, qty}")
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		return modelSafef("lines must be one array of goods, each {item, qty}")
+	}
+	*l = nil
+	for _, w := range wire {
+		item := w.Item
+		if item == "" {
+			item = w.ItemKind
+		}
+		*l = append(*l, offerLineArg{Item: item, Qty: int(w.Qty)})
+	}
+	return nil
+}
+
 // payItemsSchemaFragment is the shared JSON-schema fragment for a
 // pay_items array — embedded into both the pay_with_item and counter_pay
 // schemas so the two stay identical. maxItems mirrors
@@ -266,6 +317,8 @@ const payItemsSchemaFragment = `{
 //   - seller:         minLength 1, maxLength MaxPayWithItemNameChars
 //   - item:           minLength 1, maxLength MaxPayWithItemItemChars
 //   - qty:            integer, minimum 1, maximum math.MaxInt32
+//   - lines:          array (optional), maxItems sim.MaxPayWithItemLines, each
+//     {item, qty}: the goods of an offer for several, in place of item and qty
 //   - amount:         integer, minimum 1, maximum math.MaxInt32
 //   - consume_now:    required boolean (no default — load-bearing field)
 //   - consumers:      array (optional), maxItems MaxPayWithItemConsumersHandler,
@@ -275,17 +328,20 @@ const payItemsSchemaFragment = `{
 //   - for:            string (optional), maxLength MaxPayWithItemForChars
 //   - say:            optional, maxLength MaxSpeakTextChars (LLM-350)
 type PayWithItemArgs struct {
-	Seller       string      `json:"seller"`
-	Item         string      `json:"item"`
-	Qty          int         `json:"qty"`
-	Amount       int         `json:"amount"`
-	ConsumeNow   bool        `json:"consume_now"`
-	Consumers    []string    `json:"consumers"`
-	PayItems     payItemList `json:"pay_items"`
-	QuoteID      LenientID   `json:"quote_id"`
-	InResponseTo LenientID   `json:"in_response_to"`
-	For          string      `json:"for"`
-	ReadyInDays  int         `json:"ready_in_days"`
+	Seller string `json:"seller"`
+	Item   string `json:"item"`
+	Qty    int    `json:"qty"`
+	// Lines are the goods of one offer for several goods (LLM-1316). Item and Qty
+	// are then left out.
+	Lines        offerLineList `json:"lines"`
+	Amount       int           `json:"amount"`
+	ConsumeNow   bool          `json:"consume_now"`
+	Consumers    []string      `json:"consumers"`
+	PayItems     payItemList   `json:"pay_items"`
+	QuoteID      LenientID     `json:"quote_id"`
+	InResponseTo LenientID     `json:"in_response_to"`
+	For          string        `json:"for"`
+	ReadyInDays  int           `json:"ready_in_days"`
 	// Deposit is the coins to put down NOW on a made-to-order commission
 	// (LLM-357); the balance settles at pickup. Coin-only, takeaway only, and
 	// only honored when the offer resolves to a commission. 0 = pay in full.
@@ -315,19 +371,34 @@ var payWithItemSchema = json.RawMessage(`{
             "type": "string",
             "minLength": 1,
             "maxLength": 64,
-            "description": "Canonical item kind to buy from the seller (e.g. 'ale', 'stew', 'bread'). Required unless you pass quote_id — the quote names its goods."
+            "description": "Canonical item kind to buy from the seller (e.g. 'ale', 'stew', 'bread'). For one kind of good; leave it out when you use lines. Not needed with quote_id — the quote names its goods."
         },
         "qty": {
             "type": "integer",
             "minimum": 1,
             "maximum": 2147483647,
-            "description": "Quantity per consumer in the bundle. Required unless you pass quote_id — the quote names its quantity."
+            "description": "Quantity of item, per consumer. Leave it out when you use lines. Not needed with quote_id — the quote names its quantity."
+        },
+        "lines": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "items": {
+                "type": "object",
+                "properties": {
+                    "item": {"type": "string", "minLength": 1, "maxLength": 64, "description": "Canonical item kind to buy from the seller."},
+                    "qty": {"type": "integer", "minimum": 1, "maximum": 2147483647, "description": "Quantity of this item, per consumer."}
+                },
+                "required": ["item", "qty"],
+                "additionalProperties": false
+            },
+            "description": "To buy several kinds of goods in one deal, list every one here, in place of item and qty. amount is then the one price for all of them (e.g. 5 flour and 2 meat for 52 coins). Only goods listed here change hands: a good you only speak of is not bought. Not for rooms, mending or repair work; offer for those on their own."
         },
         "amount": {
             "type": "integer",
             "minimum": 0,
             "maximum": 2147483647,
-            "description": "Coins offered for the bundle (optional; defaults to 0). You must offer coins, goods (pay_items), or both. If quote_id is set, must be at least the quote's amount."
+            "description": "Coins offered for everything in this offer together (optional; defaults to 0). You must offer coins, goods (pay_items), or both. If quote_id is set, must be at least the quote's amount."
         },
         "consume_now": {
             "type": "boolean",
@@ -383,6 +454,7 @@ var payWithItemSchema = json.RawMessage(`{
 
 const payWithItemDescription = "Offer to buy items from another villager in your current conversation. " +
 	"You set the item, qty (per consumer), and the payment — coins (amount), goods you carry (pay_items), or both — and whether it's eat-here or takeaway. " +
+	"To buy several kinds of goods for one price, list them all in lines in place of item and qty; the seller takes or leaves them together. " +
 	"Paying with goods is barter: the seller weighs your goods just like a coin offer. " +
 	"By default this creates a pending offer the seller must accept, decline, or counter. " +
 	"Say your piece in the same breath by passing `say` — do NOT speak first and then call this, because speaking ends your turn and the offer would never be made. " +
@@ -396,7 +468,7 @@ const payWithItemDescription = "Offer to buy items from another villager in your
 // What's checked here:
 //   - JSON parses, no trailing data, no unknown fields
 //   - required fields present (seller, item, qty — all three optional on a
-//     quote_id take, LLM-905)
+//     quote_id take, LLM-905; item and qty give way to lines, LLM-1316)
 //   - numeric bounds (qty / amount / quote_id / in_response_to)
 //   - rune-length caps (seller, item, consumers[i], for)
 //   - consumers[] length cap
@@ -419,21 +491,22 @@ func DecodePayWithItemArgs(raw json.RawMessage) (any, error) {
 	// public PayWithItemArgs stays plain int/bool, so HandlePayWithItem and the
 	// substrate are untouched — this is a decode-only tolerance layer.
 	var wire struct {
-		Seller       string       `json:"seller"`
-		Item         string       `json:"item"`
-		Qty          LenientInt   `json:"qty"`
-		Amount       LenientInt   `json:"amount"`
-		Coins        LenientInt   `json:"coins"`   // synonym → amount
-		Payment      *coinPayment `json:"payment"` // synonym → amount
-		ConsumeNow   LenientBool  `json:"consume_now"`
-		Consumers    []string     `json:"consumers"`
-		PayItems     payItemList  `json:"pay_items"`
-		QuoteID      LenientID    `json:"quote_id"`
-		InResponseTo LenientID    `json:"in_response_to"`
-		For          string       `json:"for"`
-		ReadyInDays  LenientInt   `json:"ready_in_days"`
-		Deposit      LenientInt   `json:"deposit"`
-		Say          string       `json:"say"`
+		Seller       string        `json:"seller"`
+		Item         string        `json:"item"`
+		Qty          LenientInt    `json:"qty"`
+		Lines        offerLineList `json:"lines"`
+		Amount       LenientInt    `json:"amount"`
+		Coins        LenientInt    `json:"coins"`   // synonym → amount
+		Payment      *coinPayment  `json:"payment"` // synonym → amount
+		ConsumeNow   LenientBool   `json:"consume_now"`
+		Consumers    []string      `json:"consumers"`
+		PayItems     payItemList   `json:"pay_items"`
+		QuoteID      LenientID     `json:"quote_id"`
+		InResponseTo LenientID     `json:"in_response_to"`
+		For          string        `json:"for"`
+		ReadyInDays  LenientInt    `json:"ready_in_days"`
+		Deposit      LenientInt    `json:"deposit"`
+		Say          string        `json:"say"`
 	}
 	if err := dec.Decode(&wire); err != nil {
 		return nil, fmt.Errorf("pay_with_item: malformed arguments: %w", err)
@@ -449,6 +522,7 @@ func DecodePayWithItemArgs(raw json.RawMessage) (any, error) {
 		Seller:       wire.Seller,
 		Item:         wire.Item,
 		Qty:          int(wire.Qty),
+		Lines:        wire.Lines,
 		Amount:       resolveCoinAmount(int(wire.Amount), wire.Coins, wire.Payment),
 		ConsumeNow:   bool(wire.ConsumeNow),
 		Consumers:    wire.Consumers,
@@ -473,8 +547,10 @@ func DecodePayWithItemArgs(raw json.RawMessage) (any, error) {
 			MaxPayWithItemNameChars, n,
 		)
 	}
-	if args.Item == "" && !quoteTake {
-		return nil, modelSafef("pay_with_item: item is required")
+	// The goods come from the quote, from lines, or from item and qty.
+	goodsElsewhere := quoteTake || len(args.Lines) > 0
+	if args.Item == "" && !goodsElsewhere {
+		return nil, modelSafef("pay_with_item: item is required (or list several goods in lines)")
 	}
 	if n := utf8.RuneCountInString(args.Item); n > MaxPayWithItemItemChars {
 		return nil, modelSafef(
@@ -482,11 +558,25 @@ func DecodePayWithItemArgs(raw json.RawMessage) (any, error) {
 			MaxPayWithItemItemChars, n,
 		)
 	}
-	if args.Qty < 1 && !(quoteTake && args.Qty == 0) {
+	if args.Qty < 1 && !(goodsElsewhere && args.Qty == 0) {
 		return nil, modelSafef("pay_with_item: qty must be at least 1 (got %d)", args.Qty)
 	}
 	if args.Qty > sim.MaxPayWithItemQty {
 		return nil, modelSafef("pay_with_item: qty exceeds maximum (got %d, max %d)", args.Qty, sim.MaxPayWithItemQty)
+	}
+	if len(args.Lines) > sim.MaxPayWithItemLines {
+		return nil, modelSafef("pay_with_item: too many lines (got %d, max %d) — split them into separate offers", len(args.Lines), sim.MaxPayWithItemLines)
+	}
+	for i, ln := range args.Lines {
+		if ln.Item == "" {
+			return nil, modelSafef("pay_with_item: lines[%d].item is required", i)
+		}
+		if n := utf8.RuneCountInString(ln.Item); n > MaxPayWithItemItemChars {
+			return nil, modelSafef("pay_with_item: lines[%d].item exceeds %d-character cap (got %d characters)", i, MaxPayWithItemItemChars, n)
+		}
+		if ln.Qty < 1 || ln.Qty > sim.MaxPayWithItemQty {
+			return nil, modelSafef("pay_with_item: lines[%d].qty must be between 1 and %d (got %d)", i, sim.MaxPayWithItemQty, ln.Qty)
+		}
 	}
 	// Coins are optional (>= 0) — an offer may pay with coins, goods
 	// (pay_items), or both, but must carry at least one. The "must offer
@@ -575,12 +665,29 @@ func HandlePayWithItem(in HandlerInput) (sim.Command, error) {
 	}
 
 	item := strings.TrimSpace(args.Item)
-	if item == "" && !quoteTake {
+	if item == "" && !quoteTake && len(args.Lines) == 0 {
 		return sim.Command{}, modelSafef("pay_with_item: item is empty after trim")
 	}
 	if i := indexStrictControlChar(item); i >= 0 {
 		return sim.Command{}, modelSafef(
 			"pay_with_item: item contains a disallowed control character at byte offset %d", i)
+	}
+
+	var lines []sim.QuoteLineInput
+	for i, ln := range args.Lines {
+		name := strings.TrimSpace(ln.Item)
+		if name == "" {
+			return sim.Command{}, modelSafef("pay_with_item: lines[%d].item is empty after trim", i)
+		}
+		if idx := indexStrictControlChar(name); idx >= 0 {
+			return sim.Command{}, modelSafef(
+				"pay_with_item: lines[%d].item contains a disallowed control character at byte offset %d", i, idx)
+		}
+		if sim.IsCoinToken(name) {
+			return sim.Command{}, modelSafef(
+				"pay_with_item: coins aren't a good to buy. List only the goods you want in lines, and put your coins in amount.")
+		}
+		lines = append(lines, sim.QuoteLineInput{ItemName: name, Qty: ln.Qty})
 	}
 
 	// LLM-290: coins named as the good to buy are currency, not an item —
@@ -683,7 +790,7 @@ func HandlePayWithItem(in HandlerInput) (sim.Command, error) {
 		sim.LedgerID(args.InResponseTo),
 		forText,
 		now,
-		sim.PayWithItemOpts{ReadyInDays: args.ReadyInDays, Deposit: args.Deposit, Tool: args.Tool},
+		sim.PayWithItemOpts{ReadyInDays: args.ReadyInDays, Deposit: args.Deposit, Tool: args.Tool, Lines: lines},
 	)
 	if say == "" {
 		return withHuddleBootstrap(actorID, now, offer), nil

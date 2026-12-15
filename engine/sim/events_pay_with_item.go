@@ -77,6 +77,10 @@ type PayOfferReceived struct {
 	ConsumerIDs    []ActorID
 	Amount         int
 
+	// Lines are the goods of an offer for several goods (LLM-1316); ItemKind is
+	// then empty. Empty for a one-good offer.
+	Lines []QuoteLine
+
 	// Goods names the bought good in plain words for the player's talk log
 	// (saleGoodsPhrase). Set at the emit because the wire translator has no
 	// catalog. Empty for a gift.
@@ -150,6 +154,12 @@ type PayCountered struct {
 
 	OriginalAmount int
 	CounterAmount  int
+
+	// Lines are the goods of a countered offer for several goods (LLM-1316);
+	// ItemKind is then empty. The counter is for all of them. Goods names the
+	// goods in plain words, as on PayOfferReceived.
+	Lines []QuoteLine
+	Goods string
 
 	// CounterPayItems are the goods the seller demands in the counter
 	// (symmetric-barter counter, ZBBS-HOME-393). Empty for a pure-coin

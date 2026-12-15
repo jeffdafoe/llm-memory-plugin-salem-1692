@@ -86,8 +86,9 @@ func handleTradeReversalOnResolved(w *World, evt Event) {
 }
 
 // soldItemKinds returns the item kinds that actually changed hands on an accepted
-// sale. A single-item terminal carries its kind in ItemKind; a bundle quote-take
-// (LLM-101) leaves ItemKind empty and carries the lines instead, and every line of
+// sale, or that a failed one was for. A single-item terminal carries its kind in
+// ItemKind; a bundle quote-take (LLM-101) and an offer for several goods
+// (LLM-1316) leave ItemKind empty and carry the lines instead, and every line of
 // a bundle is as much a sale as a single item is — a bundle would otherwise be a
 // hole the churn slips straight through. Empty kinds are skipped so a malformed
 // line can never stamp a memory under an empty key, which would suppress every

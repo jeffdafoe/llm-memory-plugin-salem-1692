@@ -4104,8 +4104,14 @@ func renderPayOffers(b *strings.Builder, offers []sim.PayOfferWarrantReason, nam
 		// render whatever the buyer offered so the seller judges the goods
 		// the same way they judge coins.
 		payment := formatOfferPayment(o.Amount, o.PayItems, nouns)
-		fmt.Fprintf(b, "%d. %s offers %s for %d %s %s (offer id %d)",
-			i+1, buyer, payment, o.Qty, item, disposition, o.LedgerID)
+		goods := offerGoodsPhrase(o.Item, o.Qty, o.Lines, len(o.ConsumerIDs), nouns)
+		if len(o.Lines) > 0 {
+			// One price for the lot: the seller takes it whole or not at all.
+			item = "goods"
+			goods += ", all together,"
+		}
+		fmt.Fprintf(b, "%d. %s offers %s for %s %s (offer id %d)",
+			i+1, buyer, payment, goods, disposition, o.LedgerID)
 		// LLM-357: a partial-payment commission — surface that only the deposit
 		// lands now and the rest comes at collection, so the seller weighs the
 		// deal honestly rather than as a full-price sale.
@@ -4119,15 +4125,18 @@ func renderPayOffers(b *strings.Builder, offers []sim.PayOfferWarrantReason, nam
 		// only then, services excluded). LLM-303: fire at zero held too — "you hold
 		// no nails" for a non-vendor offeree, not just a vendor short of some stock.
 		if sf, short := shortfalls[o.LedgerID]; short {
-			switch {
-			case sf.Held == 0:
-				fmt.Fprintf(b, " — you hold no %s", sf.Noun)
-			case sf.Reserved >= sf.Held:
-				fmt.Fprintf(b, " — you hold %s, but every one is owed on earlier orders", nouns.counted(o.Item, sf.Held))
-			case sf.Reserved > 0:
-				fmt.Fprintf(b, " — you hold %s, %d of them owed on earlier orders", nouns.counted(o.Item, sf.Held), sf.Reserved)
-			default:
-				fmt.Fprintf(b, " — you hold only %s", nouns.counted(o.Item, sf.Held))
+			if len(sf.Goods) > 0 {
+				short := make([]string, len(sf.Goods))
+				for i, g := range sf.Goods {
+					short[i] = heldPhrase(g.Item, g, nouns)
+				}
+				join := " and "
+				if strings.Contains(strings.Join(short, ""), ",") {
+					join = "; and " // a good with a clause of its own ("…, 2 of them owed…")
+				}
+				fmt.Fprintf(b, " — you hold %s, so you cannot hand over all they ask for", strings.Join(short, join))
+			} else {
+				fmt.Fprintf(b, " — you hold %s", heldPhrase(o.Item, sf, nouns))
 			}
 			// LLM-1026: on a good the seller makes, accepting does not bounce — it
 			// takes the coin now and leaves the goods owed. Say so, or the line
@@ -4180,6 +4189,38 @@ func renderPayOffers(b *strings.Builder, offers []sim.PayOfferWarrantReason, nam
 	// The response no longer passes in silence, so the cue no longer says it does.
 	// Mirrors the seller cue's sell(say=…) shape (LLM-343).
 	b.WriteString("Respond with accept_pay, decline_pay, or counter_pay, passing the offer id as ledger_id and the words you speak aloud in say. Do not reply with the speak tool: speaking ends your turn, and the offer would go unanswered.\n")
+}
+
+// heldPhrase completes "you hold …" for a good the seller is short of.
+func heldPhrase(item sim.ItemKind, sf StockShortfall, nouns itemNouns) string {
+	switch {
+	case sf.Held == 0:
+		return "no " + sf.Noun
+	case sf.Reserved >= sf.Held:
+		return nouns.counted(item, sf.Held) + ", but every one is owed on earlier orders"
+	case sf.Reserved > 0:
+		return fmt.Sprintf("%s, %d of them owed on earlier orders", nouns.counted(item, sf.Held), sf.Reserved)
+	default:
+		return "only " + nouns.counted(item, sf.Held)
+	}
+}
+
+// offerGoodsPhrase names the goods of an offer section's line: "5 sacks of flour",
+// or every good of an offer for several (LLM-1316), "5 sacks of flour and 2 cuts
+// of meat". people is how many each get those lines, said when it is more than one.
+func offerGoodsPhrase(item sim.ItemKind, qty int, lines []sim.QuoteLine, people int, nouns itemNouns) string {
+	if len(lines) > 0 {
+		goods := formatQuoteLines(lines, nouns)
+		if people > 1 {
+			goods += fmt.Sprintf(" for each of %d people", people)
+		}
+		return goods
+	}
+	noun := nouns.count(item, qty)
+	if noun == "" {
+		noun = "item"
+	}
+	return fmt.Sprintf("%d %s", qty, noun)
 }
 
 // renderLaborOffers renders the pending-work-offer decision section for whoever
@@ -4626,13 +4667,9 @@ func renderPendingOffersFromMe(b *strings.Builder, offers []PendingOfferView, no
 		if seller == "" {
 			seller = "someone"
 		}
-		item := nouns.count(o.Item, o.Qty)
-		if item == "" {
-			item = "item"
-		}
 		payment := formatOfferPayment(o.Amount, o.PayItems, nouns)
-		fmt.Fprintf(b, "%d. You have asked %s for %d %s, %s offered — they have yet to give their answer (offer id %d).\n",
-			i+1, seller, o.Qty, item, payment, o.LedgerID)
+		fmt.Fprintf(b, "%d. You have asked %s for %s, %s offered — they have yet to give their answer (offer id %d).\n",
+			i+1, seller, offerGoodsPhrase(o.Item, o.Qty, o.Lines, o.People, nouns), payment, o.LedgerID)
 	}
 	b.WriteString("Bide for their answer; make no second offer for the same goods while this one stands. Should you think better of it, withdraw_pay recalls it.\n")
 }
@@ -4815,10 +4852,7 @@ func renderRecentlyResolvedOffersFromMe(b *strings.Builder, offers []ResolvedOff
 		if seller == "" {
 			seller = "someone"
 		}
-		item := nouns.count(o.Item, o.Qty)
-		if item == "" {
-			item = "item"
-		}
+		goods := offerGoodsPhrase(o.Item, o.Qty, o.Lines, o.People, nouns)
 		if o.Accepted {
 			payment := formatOfferPayment(o.Amount, o.PayItems, nouns)
 			if o.DeliveryPending {
@@ -4831,8 +4865,8 @@ func renderRecentlyResolvedOffersFromMe(b *strings.Builder, offers []ResolvedOff
 				if o.BalanceDue > 0 {
 					payment = "a deposit of " + formatOfferPayment(o.Amount-o.BalanceDue, nil, nouns)
 				}
-				fmt.Fprintf(b, "%d. %s accepted your offer — you paid %s for %d %s; it's not in your pack yet, %s will hand it over when it's ready. You've already ordered it, so don't offer for it again (offer id %d).\n",
-					i+1, seller, payment, o.Qty, item, seller, o.LedgerID)
+				fmt.Fprintf(b, "%d. %s accepted your offer — you paid %s for %s; it's not in your pack yet, %s will hand it over when it's ready. You've already ordered it, so don't offer for it again (offer id %d).\n",
+					i+1, seller, payment, goods, seller, o.LedgerID)
 				continue
 			}
 			gotIt := "it's in your pack now"
@@ -4850,8 +4884,22 @@ func renderRecentlyResolvedOffersFromMe(b *strings.Builder, offers []ResolvedOff
 					gotIt = fmt.Sprintf("you ate %d on the spot and kept the other %d", o.Qty-o.KeptUnits, o.KeptUnits)
 				}
 			}
-			fmt.Fprintf(b, "%d. %s accepted your offer — you paid %s for %d %s; %s. That deal is done — don't offer for it again (offer id %d).\n",
-				i+1, seller, payment, o.Qty, item, gotIt, o.LedgerID)
+			// Several goods: the units mix kinds, so say only what is left in the
+			// pack. A good nobody eats is always among what was kept.
+			again := "it"
+			if len(o.Lines) > 0 {
+				again = "any of it"
+				switch {
+				case !o.ConsumeNow:
+					gotIt = "all of it is in your pack now"
+				case o.KeptUnits > 0:
+					gotIt = fmt.Sprintf("you had your fill on the spot, and the other %d went into your pack", o.KeptUnits)
+				default:
+					gotIt = "you had all of it right away"
+				}
+			}
+			fmt.Fprintf(b, "%d. %s accepted your offer — you paid %s for %s; %s. That deal is done — don't offer for %s again (offer id %d).\n",
+				i+1, seller, payment, goods, gotIt, again, o.LedgerID)
 			continue
 		}
 		// LLM-296: name what was OFFERED (not just the want-item) so two declines
@@ -4872,8 +4920,19 @@ func renderRecentlyResolvedOffersFromMe(b *strings.Builder, offers []ResolvedOff
 				reason = fmt.Sprintf("they hold only %s, so it's closed; stop waiting on it", nouns.counted(o.Item, o.SellerStock))
 			}
 		}
-		fmt.Fprintf(b, "%d. Your offer of %s to %s for %d %s didn't go through — %s (offer id %d).\n",
-			i+1, offered, seller, o.Qty, item, reason, o.LedgerID)
+		if len(o.SellerShort) > 0 {
+			short := make([]string, len(o.SellerShort))
+			for i, g := range o.SellerShort {
+				if g.Qty == 0 {
+					short[i] = "no " + nouns.count(g.ItemKind, 0)
+				} else {
+					short[i] = "only " + nouns.counted(g.ItemKind, g.Qty)
+				}
+			}
+			reason = fmt.Sprintf("they hold %s, so it's closed; stop waiting on it", strings.Join(short, " and "))
+		}
+		fmt.Fprintf(b, "%d. Your offer of %s to %s for %s didn't go through — %s (offer id %d).\n",
+			i+1, offered, seller, goods, reason, o.LedgerID)
 	}
 }
 
@@ -4901,15 +4960,29 @@ func renderCountersAwaitingMyResponse(b *strings.Builder, counters []CounterOffe
 		if seller == "" {
 			seller = "someone"
 		}
-		item := nouns.count(c.Item, c.Qty)
-		if item == "" {
-			item = "item"
-		}
 		terms := formatOfferPayment(c.CounterAmount, c.CounterPayItems, nouns)
-		fmt.Fprintf(b, "%d. %s countered your offer for %d %s — they now want %s (offer id %d).\n",
-			i+1, seller, c.Qty, item, terms, c.LedgerID)
+		fmt.Fprintf(b, "%d. %s countered your offer for %s — they now want %s (offer id %d).",
+			i+1, seller, offerGoodsPhrase(c.Item, c.Qty, c.Lines, c.People, nouns), terms, c.LedgerID)
+		// LLM-1316: the new price is for every good in the offer. Give the list to
+		// copy: an answer that names one of them would pay it all for that one.
+		if len(c.Lines) > 0 {
+			fmt.Fprintf(b, " That price is for all of it, so to take it list the same goods again in lines: %s.", offerLinesArg(c.Lines))
+			if c.People > 1 {
+				b.WriteString(" Name the same consumers too.")
+			}
+		}
+		b.WriteString("\n")
 	}
 	b.WriteString("To take a counter, make a fresh offer at their terms with pay_with_item, setting in_response_to to the offer id above. If the new terms don't suit you, you may simply let it go.\n")
+}
+
+// offerLinesArg writes goods as the lines argument of pay_with_item, to copy.
+func offerLinesArg(lines []sim.QuoteLine) string {
+	parts := make([]string, len(lines))
+	for i, ln := range lines {
+		parts[i] = fmt.Sprintf(`{"item": %q, "qty": %d}`, string(ln.ItemKind), ln.Qty)
+	}
+	return "[" + strings.Join(parts, ", ") + "]"
 }
 
 // isSectionSurfacedKind reports whether a warrant kind wakes the actor for a
@@ -5600,13 +5673,13 @@ func quoteTakeInstruction(quoteID sim.QuoteID, lines []sim.QuoteLine, amount int
 		// "settles at once" — no counter, no partial take, no alternative named —
 		// and a buyer who wanted four of five goods was at a dead end (the live
 		// cost: pay_with_item with item "bundle", then a prose haggle settled as
-		// 35 coins on a 3-coin salt). The escape decomposes: a free-form
-		// pay_with_item (no quote_id) carries one item kind, the seller answers
-		// via accept_pay/counter_pay/decline_pay, so any subset at any price is a
-		// series of single-good offers. Deliberately NOT offer_trade — a bundle
+		// 35 coins on a 3-coin salt). The way out is the buyer's own offer: a
+		// pay_with_item with no quote_id lists any of the goods in lines at any
+		// price (LLM-1316), and the seller answers via
+		// accept_pay/counter_pay/decline_pay. Deliberately NOT offer_trade — a bundle
 		// has no single want_item to name (LLM-136), and coin offers are the
 		// path the seller-side machinery already settles.
-		return fmt.Sprintf(" To take the whole bundle, call pay_with_item with quote_id %d and amount %d — it settles at once. Say your piece in the same breath — pass it in the call's say; don't speak first, because speaking ends your turn and the quote goes unpaid. If you want only part of the bundle, or at another price, don't use that quote_id — make your own offer instead: call pay_with_item with no quote_id, naming the one good you want, its qty, and your coins, one good at a time; they can accept or counter.", quoteID, amount)
+		return fmt.Sprintf(" To take the whole bundle, call pay_with_item with quote_id %d and amount %d — it settles at once. Say your piece in the same breath — pass it in the call's say; don't speak first, because speaking ends your turn and the quote goes unpaid. If you want only part of the bundle, or at another price, don't use that quote_id — make your own offer instead: call pay_with_item with no quote_id, listing the goods you want in lines, each with its qty, and one amount for all of them; they can accept or counter.", quoteID, amount)
 	case len(lines) == 1:
 		call := fmt.Sprintf("To take this coin quote, call pay_with_item with quote_id %d, item %q, qty %d, and amount %d",
 			quoteID, string(lines[0].ItemKind), lines[0].Qty, amount)

@@ -44,6 +44,8 @@ func TestCanOfferLotMatchesSellGate(t *testing.T) {
 func TestDealWordsNote_RidesEachResult(t *testing.T) {
 	water := sim.DealWords{Named: []string{"water"}, Deal: "1 fried meat"}
 	const note = " Mind: you spoke of water too, but this deal is for 1 fried meat alone."
+	// The buyer can still take the offer back (LLM-1316); the seller cannot add a good.
+	const buyerNote = note + " If you want them in one deal, withdraw_pay offer 1 and make one offer that lists every good in lines."
 
 	offer := &ValidatedCall{Name: "pay_with_item", DecodedArgs: PayWithItemArgs{
 		Seller: "Hannah Boggs", Item: "fried meat", Qty: 1, Amount: 5, Say: "a fried meat and a flask of water"}}
@@ -73,9 +75,12 @@ func TestDealWordsNote_RidesEachResult(t *testing.T) {
 			if strings.Contains(plain, "Mind: you spoke of") {
 				t.Fatalf("agreeing words still carry the note: %q", plain)
 			}
-			got := commitResultContent(tc.vc, tc.result(water))
-			if got != plain+note {
-				t.Errorf("result = %q, want the plain result plus the note:\n%q", got, plain+note)
+			want := plain + note
+			if tc.vc == offer {
+				want = plain + buyerNote
+			}
+			if got := commitResultContent(tc.vc, tc.result(water)); got != want {
+				t.Errorf("result = %q, want the plain result plus the note:\n%q", got, want)
 			}
 		})
 	}

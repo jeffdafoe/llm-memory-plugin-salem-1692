@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1431,9 +1432,14 @@ func setAsideNote(set []sim.SetAsideOffer) string {
 
 // dealWordsNote voices sim.DealWords: the goods the spoken line named that the
 // deal does not carry, against what it does. "" when the words and the deal
-// agree. Fact only, no tool named — the pay tools end the turn, so the model
-// reads this in its history next turn, where the offer cue carries the steer.
-func dealWordsNote(dw sim.DealWords) string {
+// agree. The pay tools end the turn, so the model reads this in its history next
+// turn, where the offer cue carries the steer.
+//
+// steer is the caller's own way out, "" for none. The buyer who placed the offer
+// has one (LLM-1316): take it back and list every good. Without it the note was a
+// fact the buyer could do nothing with before the seller took the whole price for
+// the one good.
+func dealWordsNote(dw sim.DealWords, steer string) string {
 	if len(dw.Named) == 0 || dw.Deal == "" {
 		return ""
 	}
@@ -1441,7 +1447,7 @@ func dealWordsNote(dw sim.DealWords) string {
 	if n := len(dw.Named); n > 1 {
 		named = strings.Join(dw.Named[:n-1], ", ") + " and " + dw.Named[n-1]
 	}
-	return fmt.Sprintf(" Mind: you spoke of %s too, but this deal is for %s alone.", named, dw.Deal)
+	return fmt.Sprintf(" Mind: you spoke of %s too, but this deal is for %s alone.%s", named, dw.Deal, steer)
 }
 
 // acceptSettleLead is the opening of an Accepted pay-response result. A sale
@@ -1527,7 +1533,7 @@ func coinCount(n int) string {
 // payResponseDealNote is dealWordsNote for a pay response's result.
 func payResponseDealNote(cmdResult any) string {
 	if r, ok := cmdResult.(payResponseResult); ok {
-		return dealWordsNote(r.DealWords)
+		return dealWordsNote(r.DealWords, "")
 	}
 	return ""
 }
@@ -1849,11 +1855,19 @@ func commitResultContent(vc *ValidatedCall, cmdResult any) string {
 				" Mind: %s can't be carried away — this settles eat-here, taken on the spot.",
 				clampItem,
 			)
+			if len(r.Lines) > 0 {
+				clampNote = " Mind: some of these goods can't be carried away — the whole offer settles eat-here, taken on the spot."
+			}
 		}
 		// The words named a good the offer does not carry — rides every result
 		// shape the clamp note does (pending, quote take, counter-response).
 		if r, ok := cmdResult.(sim.PayWithItemResult); ok {
-			clampNote += dealWordsNote(r.DealWords)
+			steer := ""
+			// offer_trade takes one good, so lines would be no help there.
+			if r.State == sim.PayLedgerStatePending && vc.Name == "pay_with_item" {
+				steer = fmt.Sprintf(" If you want them in one deal, withdraw_pay offer %d and make one offer that lists every good in lines.", r.LedgerID)
+			}
+			clampNote += dealWordsNote(r.DealWords, steer)
 		}
 		// A quote-take settles INSTANTLY (ZBBS-HOME-424): payment, goods,
 		// and any consume_now meal all land inside this one tool call. The
@@ -1892,6 +1906,15 @@ func commitResultContent(vc *ValidatedCall, cmdResult any) string {
 				if item == "" {
 					item = "those goods"
 				}
+				goods := fmt.Sprintf("%d %s", args.Qty, item)
+				if len(args.Lines) > 0 {
+					// The goods as the engine took them: repeats added together, and a
+					// list of one good stored as that good.
+					goods = formatOfferLines(args.Lines)
+					if r, ok := cmdResult.(sim.PayWithItemResult); ok && len(r.Lines) > 0 {
+						goods = formatBundleGoods(r.Lines)
+					}
+				}
 				other := strings.TrimSpace(args.Seller)
 				// A workplace-name reroute (ZBBS-HOME-460) resolved the offer to
 				// the worker, not the building the model named — echo the real
@@ -1910,9 +1933,9 @@ func commitResultContent(vc *ValidatedCall, cmdResult any) string {
 				// they read, and the old contract language came back out of their
 				// mouths verbatim. Keep the functional tokens (qty, item, seller,
 				// accept/decline/counter) intact in any rewording.
-				lead := fmt.Sprintf("Your offer to buy %d %s", args.Qty, item)
+				lead := "Your offer to buy " + goods
 				if vc.Name == "offer_trade" {
-					lead = fmt.Sprintf("Your offer to trade for %d %s", args.Qty, item)
+					lead = "Your offer to trade for " + goods
 				}
 				// Echo the buyer's own words back (LLM-350). Both tools carry a
 				// say; it stays optional on each, so said is "" for a wordless
@@ -2092,6 +2115,21 @@ func formatBundleGoods(lines []sim.QuoteLine) string {
 	default:
 		return strings.Join(parts[:len(parts)-1], ", ") + ", and " + parts[len(parts)-1]
 	}
+}
+
+// formatOfferLines names the goods a buyer listed, for a result that does not
+// carry them: an offer whose lines came down to one good.
+func formatOfferLines(lines offerLineList) string {
+	goods := make([]sim.QuoteLine, 0, len(lines))
+	for _, ln := range lines {
+		kind := sim.ItemKind(strings.TrimSpace(ln.Item))
+		if i := slices.IndexFunc(goods, func(g sim.QuoteLine) bool { return strings.EqualFold(string(g.ItemKind), string(kind)) }); i >= 0 {
+			goods[i].Qty += ln.Qty
+			continue
+		}
+		goods = append(goods, sim.QuoteLine{ItemKind: kind, Qty: ln.Qty})
+	}
+	return formatBundleGoods(goods)
 }
 
 func settledPayContent(args PayWithItemArgs, r sim.PayWithItemResult, clampNote string) string {
@@ -2329,6 +2367,17 @@ func payOfferKey(vc *ValidatedCall) (string, bool) {
 	}
 	seller := strings.ToLower(strings.Join(strings.Fields(args.Seller), " "))
 	item := strings.ToLower(strings.Join(strings.Fields(args.Item), " "))
+	if item == "" && len(args.Lines) > 0 {
+		// An offer for several goods (LLM-1316): the same goods in any order are
+		// the same offer. The world's own gate, which knows the catalog, refuses a
+		// second offer that shares only some of them.
+		names := make([]string, 0, len(args.Lines))
+		for _, ln := range args.Lines {
+			names = append(names, strings.ToLower(strings.Join(strings.Fields(ln.Item), " ")))
+		}
+		slices.Sort(names)
+		item = strings.Join(slices.Compact(names), "\x01")
+	}
 	if seller == "" || item == "" {
 		return "", false
 	}

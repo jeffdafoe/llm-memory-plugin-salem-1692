@@ -26,6 +26,10 @@ type negotiationPayload struct {
 		Item string `json:"item"`
 		Qty  int    `json:"qty"`
 	} `json:"pay_items"`
+	Lines []struct {
+		Item string `json:"item"`
+		Qty  int    `json:"qty"`
+	} `json:"lines"`
 }
 
 func decodeNegotiationPayload(t *testing.T, p map[string]any) negotiationPayload {
@@ -247,5 +251,43 @@ func TestHandleNegotiationActionLog_SkipsGifts(t *testing.T) {
 	got := readActionLog(t, w)
 	if len(got) != 0 {
 		t.Fatalf("ring rows = %d, want 0 (gifts skipped)", len(got))
+	}
+}
+
+// TestNegotiationActionLog_SeveralGoods: an offer for several goods, its decline
+// and its counter each name every good, in the feed and in the durable row
+// (LLM-1316). The scalar item is empty for such an offer.
+func TestNegotiationActionLog_SeveralGoods(t *testing.T) {
+	lines := []sim.QuoteLine{{ItemKind: "flour", Qty: 5}, {ItemKind: "meat", Qty: 1}}
+	two := []sim.ActorID{"hannah", "bob"}
+	at := time.Now().UTC()
+	for name, emit := range map[string]func(*sim.World){
+		"offered": func(w *sim.World) {
+			handleOfferedActionLog(w, &sim.PayOfferReceived{LedgerID: 7, BuyerID: "hannah", SellerID: "bob", Lines: lines, ConsumerIDs: two, Amount: 52, At: at})
+		},
+		"declined": func(w *sim.World) {
+			handleDeclinedActionLog(w, &sim.PayWithItemResolved{LedgerID: 7, BuyerID: "hannah", SellerID: "bob", Lines: lines, ConsumerIDs: two, Amount: 52, TerminalState: sim.PayTerminalStateDeclined, At: at})
+		},
+		"countered": func(w *sim.World) {
+			handleCounteredActionLog(w, &sim.PayCountered{ParentID: 7, BuyerID: "hannah", SellerID: "bob", Lines: lines, ConsumerIDs: two, OriginalAmount: 52, CounterAmount: 60, At: at})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, stop := buildActionLogCascadeWorld(t)
+			defer stop()
+			rec := &recordingActionLogSink{}
+			invokeOnWorld(t, w, func(world *sim.World) { world.SetActionLogSink(rec); emit(world) })
+			if got := readActionLog(t, w); len(got) != 1 || got[0].Text != "10x flour, 2x meat" {
+				t.Errorf("feed rows = %+v, want one naming 10x flour, 2x meat", got)
+			}
+			rows := rec.snapshot()
+			if len(rows) != 1 {
+				t.Fatalf("durable rows = %d, want 1", len(rows))
+			}
+			p := decodeNegotiationPayload(t, rows[0].Payload)
+			if len(p.Lines) != 2 || p.Lines[0].Item != "flour" || p.Lines[0].Qty != 10 || p.Lines[1].Item != "meat" || p.Lines[1].Qty != 2 {
+				t.Errorf("durable lines = %+v, want flour 10 and meat 2", p.Lines)
+			}
+		})
 	}
 }

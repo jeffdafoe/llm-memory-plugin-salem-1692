@@ -5128,41 +5128,63 @@ func buildPayOfferShortfalls(snap *sim.Snapshot, offers []sim.PayOfferWarrantRea
 	}
 	var out map[sim.LedgerID]StockShortfall
 	for _, o := range offers {
-		def := snap.ItemKinds[o.Item]
-		if def != nil && def.HasCapability("service") {
-			continue // no inventory backing — stock is meaningless
-		}
 		consumers := len(o.ConsumerIDs)
 		if consumers <= 0 {
 			consumers = 1
 		}
-		if o.Qty <= 0 || o.Qty > math.MaxInt/consumers {
-			continue // malformed shape; accept rejects it on its own terms
+		var sf StockShortfall
+		short := false
+		if len(o.Lines) > 0 {
+			// An offer for several goods (LLM-1316) moves whole or not at all, so
+			// name every good that stops it.
+			for _, ln := range o.Lines {
+				if g, bites := goodShortfall(snap, actorID, actorSnap, ln.ItemKind, ln.Qty, consumers); bites {
+					sf.Goods = append(sf.Goods, g)
+				}
+			}
+			short = len(sf.Goods) > 0
+		} else {
+			sf, short = goodShortfall(snap, actorID, actorSnap, o.Item, o.Qty, consumers)
+			if short && sim.CommissionableOffer(snap.Recipes, snap.ItemKinds, actorSnap.RestockPolicy, o.Item, false, o.ConsumeNow, len(o.PayItems) > 0) {
+				sf.Owed = true
+				sf.OwedQty = o.Qty * consumers
+				sf.OwedNoun = snap.ItemKinds[o.Item].CountNoun(sf.OwedQty)
+				if sf.OwedNoun == "" {
+					sf.OwedNoun = string(o.Item)
+				}
+			}
 		}
-		needed := o.Qty * consumers
-		held := actorSnap.Inventory[o.Item] // 0 when the seller holds none
-		reserved := sim.ReadyOrderQtyReserved(snap.Orders, actorID, o.Item)
-		if reserved < 0 || reserved > held {
-			reserved = held // only held units can be spoken for; saturation reads as all of them
-		}
-		if needed <= held-reserved {
+		if !short {
 			continue // the ask doesn't bite — sufficient stock adds nothing
 		}
 		if out == nil {
 			out = make(map[sim.LedgerID]StockShortfall)
 		}
-		sf := StockShortfall{Held: held, Reserved: reserved, Noun: stockShortNoun(def, o.Item)}
-		if sim.CommissionableOffer(snap.Recipes, snap.ItemKinds, actorSnap.RestockPolicy, o.Item, false, o.ConsumeNow, len(o.PayItems) > 0) {
-			sf.Owed = true
-			sf.OwedQty = needed
-			sf.OwedNoun = def.CountNoun(needed)
-			if sf.OwedNoun == "" {
-				sf.OwedNoun = string(o.Item)
-			}
-		}
 		out[o.LedgerID] = sf
 	}
 	return out
+}
+
+// goodShortfall is one good's part of buildPayOfferShortfalls: what the seller
+// holds of kind and how much of that is owed, and whether qty × consumers is more
+// than they have free.
+func goodShortfall(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSnapshot, kind sim.ItemKind, qty, consumers int) (StockShortfall, bool) {
+	def := snap.ItemKinds[kind]
+	if def != nil && def.HasCapability("service") {
+		return StockShortfall{}, false // no inventory backing — stock is meaningless
+	}
+	if qty <= 0 || qty > math.MaxInt/consumers {
+		return StockShortfall{}, false // malformed shape; accept rejects it on its own terms
+	}
+	held := actorSnap.Inventory[kind] // 0 when the seller holds none
+	reserved := sim.ReadyOrderQtyReserved(snap.Orders, actorID, kind)
+	if reserved < 0 || reserved > held {
+		reserved = held // only held units can be spoken for; saturation reads as all of them
+	}
+	if qty*consumers <= held-reserved {
+		return StockShortfall{}, false
+	}
+	return StockShortfall{Item: kind, Held: held, Reserved: reserved, Noun: stockShortNoun(def, kind)}, true
 }
 
 // orderTotalQty is the goods an order owes across every recipient (Qty ×
@@ -5293,7 +5315,15 @@ func buildRecentlyResolvedOffersFromMe(snap *sim.Snapshot, subject sim.ActorID, 
 		// (Qty > stock), so a seller who holds enough carries the count but shows
 		// no shortfall.
 		sellerStock, sellerStocks, sellerStockNoun := 0, false, ""
-		if !accepted {
+		var sellerShort []sim.QuoteLine
+		if seller := snap.Actors[e.SellerID]; !accepted && seller != nil {
+			for _, ln := range e.Lines {
+				if held := seller.Inventory[ln.ItemKind]; held < ln.Qty {
+					sellerShort = append(sellerShort, sim.QuoteLine{ItemKind: ln.ItemKind, Qty: held})
+				}
+			}
+		}
+		if !accepted && len(e.Lines) == 0 {
 			def := snap.ItemKinds[e.ItemKind]
 			isService := def != nil && def.HasCapability("service")
 			// Name the shortfall only when we can actually read the seller's stock
@@ -5311,6 +5341,8 @@ func buildRecentlyResolvedOffersFromMe(snap *sim.Snapshot, subject sim.ActorID, 
 			SellerName:      resolveSeller(e.SellerID),
 			Item:            e.ItemKind,
 			Qty:             e.Qty,
+			Lines:           e.Lines,
+			People:          len(e.ConsumerIDs),
 			Amount:          e.Amount,
 			PayItems:        e.PayItems,
 			Accepted:        accepted,
@@ -5321,6 +5353,7 @@ func buildRecentlyResolvedOffersFromMe(snap *sim.Snapshot, subject sim.ActorID, 
 			SellerStock:     sellerStock,
 			SellerStocks:    sellerStocks,
 			SellerStockNoun: sellerStockNoun,
+			SellerShort:     sellerShort,
 		})
 	}
 	return views
@@ -5416,6 +5449,8 @@ func buildCountersAwaitingMyResponse(snap *sim.Snapshot, subject sim.ActorID, su
 			SellerName:    resolveSeller(e.SellerID),
 			Item:          e.ItemKind,
 			Qty:           e.Qty,
+			Lines:         e.Lines,
+			People:        len(e.ConsumerIDs),
 			CounterAmount: e.CounterAmount,
 			// snap.PayLedger entries are deep-cloned at publish, so aliasing the
 			// snapshot's CounterPayItems slice into the read-only, per-tick view
@@ -5485,6 +5520,8 @@ func buildPendingOffersFromMe(snap *sim.Snapshot, subject sim.ActorID, subjectSn
 			SellerName: resolveSeller(e.SellerID),
 			Item:       e.ItemKind,
 			Qty:        e.Qty,
+			Lines:      e.Lines,
+			People:     len(e.ConsumerIDs),
 			Amount:     e.Amount,
 			// snap.PayLedger entries are deep-cloned at publish, so the
 			// snapshot's PayItems slice is already isolated from world state;
@@ -5861,6 +5898,7 @@ func buildPayOffersForMe(snap *sim.Snapshot, subject sim.ActorID, resolvedThisTi
 			Buyer:       e.BuyerID,
 			Item:        e.ItemKind,
 			Qty:         e.Qty,
+			Lines:       e.Lines,
 			Amount:      e.Amount,
 			Deposit:     deposit,
 			PayItems:    e.PayItems,

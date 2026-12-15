@@ -996,6 +996,13 @@ type StockShortfall struct {
 	Owed     bool
 	OwedQty  int
 	OwedNoun string
+
+	// Goods are the goods the seller is short of on an offer for several
+	// (LLM-1316), each with its Item and the Held / Reserved / Noun above. The
+	// fields above are then unset, and Owed never applies: accept refuses such an
+	// offer whole. Empty for a one-good offer.
+	Goods []StockShortfall
+	Item  sim.ItemKind
 }
 
 // OrderView is the perception-side projection of one sim.Order.
@@ -1112,6 +1119,8 @@ type PendingOfferView struct {
 	SellerName string
 	Item       sim.ItemKind
 	Qty        int
+	Lines      []sim.QuoteLine // the goods of an offer for several (LLM-1316); Item is then empty
+	People     int             // how many people each get those Lines; 0 or 1 is the buyer alone
 	Amount     int
 	PayItems   []sim.ItemKindQty
 }
@@ -1194,6 +1203,8 @@ type ResolvedOfferView struct {
 	SellerName string
 	Item       sim.ItemKind
 	Qty        int
+	Lines      []sim.QuoteLine // the goods of a bundle or of an offer for several (LLM-1316); Item is then empty
+	People     int             // how many people each got those Lines; 0 or 1 is the buyer alone
 	Amount     int
 	PayItems   []sim.ItemKindQty
 	Accepted   bool
@@ -1228,6 +1239,10 @@ type ResolvedOfferView struct {
 	SellerStock     int
 	SellerStocks    bool
 	SellerStockNoun string
+
+	// SellerShort is the same reason for a closed offer of several goods: each
+	// good the seller holds less of than was asked, with Qty the count they hold.
+	SellerShort []sim.QuoteLine
 }
 
 // CounterOfferView is one entry in CountersAwaitingMyResponse — a seller's
@@ -1244,6 +1259,8 @@ type CounterOfferView struct {
 	SellerName      string
 	Item            sim.ItemKind
 	Qty             int
+	Lines           []sim.QuoteLine // the goods of a countered offer for several (LLM-1316); Item is then empty
+	People          int             // how many people each get those Lines; 0 or 1 is the buyer alone
 	CounterAmount   int
 	CounterPayItems []sim.ItemKindQty
 }

@@ -732,7 +732,7 @@ func TestTranslateEvent_PayOffer(t *testing.T) {
 		Qty: 2, Goods: "2 bowls of stew", Amount: 5, ConsumeNow: true, HuddleID: "huddle-1", SceneID: "sc1",
 		At: at.UTC().Format(time.RFC3339),
 	}
-	if d != want {
+	if !reflect.DeepEqual(d, want) {
 		t.Errorf("pay_offer payload = %+v, want %+v", d, want)
 	}
 }
@@ -768,8 +768,34 @@ func TestTranslateEvent_PayCountered(t *testing.T) {
 		OriginalAmount: 4, CounterAmount: 7, Message: "how about seven",
 		HuddleID: "huddle-1", SceneID: "sc1", At: at.UTC().Format(time.RFC3339),
 	}
-	if d != want {
+	if !reflect.DeepEqual(d, want) {
 		t.Errorf("pay_countered payload = %+v, want %+v", d, want)
+	}
+}
+
+// TestTranslateEvent_SeveralGoods: the three pay frames carry every good of an
+// offer for several (LLM-1316), and the plain words the talk log prints.
+func TestTranslateEvent_SeveralGoods(t *testing.T) {
+	lines := []sim.QuoteLine{{ItemKind: "flour", Qty: 5}, {ItemKind: "meat", Qty: 2}}
+	const goods = "5 sacks of flour and 2 cuts of meat"
+	for _, evt := range []sim.Event{
+		&sim.PayOfferReceived{LedgerID: 1, Lines: lines, Goods: goods, Amount: 52},
+		&sim.PayCountered{ParentID: 1, Lines: lines, Goods: goods, CounterAmount: 60},
+		&sim.PayWithItemResolved{LedgerID: 1, Lines: lines, Goods: goods, TerminalState: sim.PayTerminalStateAccepted},
+	} {
+		frame, ok := TranslateEvent(evt)
+		if !ok {
+			t.Fatalf("%T should translate", evt)
+		}
+		raw, err := json.Marshal(frame.Data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{`"lines":[{"item":"flour","qty":5},{"item":"meat","qty":2}]`, `"goods":"` + goods + `"`} {
+			if !strings.Contains(string(raw), want) {
+				t.Errorf("%s frame %s lacks %s", frame.Type, raw, want)
+			}
+		}
 	}
 }
 

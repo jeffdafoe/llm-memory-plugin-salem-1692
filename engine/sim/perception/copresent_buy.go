@@ -102,7 +102,7 @@ func coPresentBuyStandoff(snap *sim.Snapshot, buyer, seller sim.ActorID, huddle 
 	}
 	declines := 0
 	for _, e := range snap.PayLedger {
-		if e == nil || e.BuyerID != buyer || e.SellerID != seller || e.ItemKind != kind || e.HuddleID != huddle {
+		if e == nil || e.BuyerID != buyer || e.SellerID != seller || !e.AsksFor(kind) || e.HuddleID != huddle {
 			continue
 		}
 		if e.ResolvedAt.IsZero() {

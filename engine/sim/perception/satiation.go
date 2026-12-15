@@ -1064,7 +1064,7 @@ func hasPendingOfferTo(snap *sim.Snapshot, buyer, seller sim.ActorID, kind sim.I
 		if e == nil || e.State != sim.PayLedgerStatePending {
 			continue
 		}
-		if e.BuyerID != buyer || e.SellerID != seller || e.ItemKind != kind {
+		if e.BuyerID != buyer || e.SellerID != seller || !e.AsksFor(kind) {
 			continue
 		}
 		if !e.ExpiresAt.IsZero() && !now.Before(e.ExpiresAt) {

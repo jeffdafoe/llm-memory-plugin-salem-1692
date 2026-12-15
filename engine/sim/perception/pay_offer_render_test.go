@@ -317,8 +317,8 @@ func TestRender_QuoteWarrantLine_BundleNoBarterAlt(t *testing.T) {
 	if !strings.Contains(out, "To take the whole bundle, call pay_with_item with quote_id 7 and amount 9") {
 		t.Errorf("bundle quote line lost the concrete whole-bundle take\n%s", out)
 	}
-	// LLM-561: the bundle arm names the counter path — a free-form
-	// pay_with_item without the quote_id, one good at a time — so a buyer who
+	// LLM-561: the bundle arm names the counter path — the buyer's own
+	// pay_with_item without the quote_id, its goods in lines — so a buyer who
 	// wants part of the bundle, or other terms, isn't at a dead end. The
 	// escape must read as a CONDITIONAL alternative ("If you want only
 	// part…"), not a second action on top of the take (every pay_with_item
@@ -329,8 +329,8 @@ func TestRender_QuoteWarrantLine_BundleNoBarterAlt(t *testing.T) {
 	if !strings.Contains(out, "no quote_id") || !strings.Contains(out, "accept or counter") {
 		t.Errorf("bundle quote line missing the LLM-561 counter-path escape (free-form offer, no quote_id)\n%s", out)
 	}
-	if !strings.Contains(out, "one good at a time") {
-		t.Errorf("bundle quote line missing the one-good-at-a-time pacing\n%s", out)
+	if !strings.Contains(out, "listing the goods you want in lines") || strings.Contains(out, "one good at a time") {
+		t.Errorf("bundle quote line should offer several goods in one offer (LLM-1316)\n%s", out)
 	}
 }
 

@@ -1,0 +1,21 @@
+# Your turn
+
+## Since your last turn
+(nothing specific — this is a routine check-in)
+
+
+## You
+Coins in your purse: 80.
+
+## Around you
+You are inside the Inn, with Josiah Thorne.
+The afternoon wears on.
+It is about 2 in the afternoon.
+
+## Coin between you and those here, this past week
+- No coin has passed between you and Josiah Thorne.
+
+## Offers you have standing
+1. You have asked Josiah Thorne for 5 sacks of flour and 2 cuts of meat, 52 coins offered — they have yet to give their answer (offer id 18416).
+Bide for their answer; make no second offer for the same goods while this one stands. Should you think better of it, withdraw_pay recalls it.
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

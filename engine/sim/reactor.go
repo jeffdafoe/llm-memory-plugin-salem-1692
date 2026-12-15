@@ -356,7 +356,10 @@ type PayOfferWarrantReason struct {
 	Buyer    ActorID
 	Item     ItemKind
 	Qty      int
-	Amount   int
+	// Lines are the goods of an offer for several goods (LLM-1316). Item is then
+	// empty. Empty for a one-good offer.
+	Lines  []QuoteLine
+	Amount int
 	// Deposit is the coins the buyer puts down NOW on a partial-payment
 	// commission (LLM-357); the balance (Amount - Deposit) settles at
 	// deliver_order. Zero for a full-prepay offer. Carried on the warrant so the
@@ -507,9 +510,10 @@ type PayResolvedWarrantReason struct {
 	// terms. Lets the buyer's perception render the counter's goods
 	// without a ledger lookup.
 	CounterPayItems []ItemKindQty
-	// Lines are the goods of a bundle quote-take (LLM-101), copied from
-	// PayWithItemResolved.Lines; ItemKind is empty for a bundle, so the line
-	// names these instead (LLM-867). Empty for every single-item terminal.
+	// Lines are the goods of a bundle quote-take (LLM-101) or of the buyer's own
+	// offer for several goods (LLM-1316), copied from the event; ItemKind is
+	// empty for both, so the line names these instead (LLM-867). Empty for every
+	// single-item terminal.
 	Lines           []QuoteLine
 	ResolvedEventID EventID
 }

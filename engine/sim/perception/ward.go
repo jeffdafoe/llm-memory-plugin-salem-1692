@@ -2,6 +2,7 @@ package perception
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -109,7 +110,7 @@ func householdHoldsOrSeeksWard(snap *sim.Snapshot, members []sim.ActorID) bool {
 	}
 	now := snap.PublishedAt
 	for _, e := range snap.PayLedger {
-		if e == nil || e.State != sim.PayLedgerStatePending || !sim.IsVillagerWardKind(e.ItemKind) {
+		if e == nil || e.State != sim.PayLedgerStatePending || !slices.ContainsFunc(sim.VillagerWardKinds, e.AsksFor) {
 			continue
 		}
 		if !e.ExpiresAt.IsZero() && !now.Before(e.ExpiresAt) {
