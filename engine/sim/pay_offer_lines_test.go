@@ -727,10 +727,12 @@ func TestOfferForSeveralGoods_AnswerBesideAFreshOffer(t *testing.T) {
 // is answered with the quote's terms, but only to someone who can take it.
 func TestOfferLines_AnotherBuyersQuoteStaysPrivate(t *testing.T) {
 	for name, change := range map[string]func(*sim.SceneQuote){
-		"for another buyer": func(q *sim.SceneQuote) { q.TargetBuyer = "anne" },
-		"expired":           func(q *sim.SceneQuote) { q.ExpiresAt = time.Now().UTC().Add(-time.Minute) },
-		"already taken":     func(q *sim.SceneQuote) { q.State = sim.SceneQuoteStateTaken },
-		"of another scene":  func(q *sim.SceneQuote) { q.SceneID = "sc2" },
+		"for another buyer":        func(q *sim.SceneQuote) { q.TargetBuyer = "anne" },
+		"expired":                  func(q *sim.SceneQuote) { q.ExpiresAt = time.Now().UTC().Add(-time.Minute) },
+		"already taken":            func(q *sim.SceneQuote) { q.State = sim.SceneQuoteStateTaken },
+		"of another scene":         func(q *sim.SceneQuote) { q.SceneID = "sc2" },
+		"for other people":         func(q *sim.SceneQuote) { q.ConsumerIDs = []sim.ActorID{"anne"} },
+		"for her and one who left": func(q *sim.SceneQuote) { q.ConsumerIDs = []sim.ActorID{"hannah", "gone"} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			w, stop := buildFlourAndMeatWorld(t)
@@ -751,22 +753,25 @@ func TestOfferLines_AnotherBuyersQuoteStaysPrivate(t *testing.T) {
 	}
 }
 
-// TestOfferForSeveralGoods_LotCountsEveryone: a lot answers a group's offer only
-// when it carries the goods for all of them.
-func TestOfferForSeveralGoods_LotCountsEveryone(t *testing.T) {
+// TestOfferForSeveralGoods_LotIsForTheSamePeople: a lot answers a group's offer
+// only when it is for that group. Enough goods for both, all handed to one of them,
+// is another deal.
+func TestOfferForSeveralGoods_LotIsForTheSamePeople(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		lot  []sim.QuoteLineInput
-		want sim.PayLedgerState
+		name   string
+		lot    []sim.QuoteLineInput
+		people []string
+		want   sim.PayLedgerState
 	}{
-		{"one person's share", flourAndMeat, sim.PayLedgerStatePending},
-		{"both shares", []sim.QuoteLineInput{{ItemName: "flour", Qty: 10}, {ItemName: "meat", Qty: 4}}, sim.PayLedgerStateSupersededByLot},
+		{"the buyer's share alone", flourAndMeat, nil, sim.PayLedgerStatePending},
+		{"both shares to the buyer", []sim.QuoteLineInput{{ItemName: "flour", Qty: 10}, {ItemName: "meat", Qty: 4}}, nil, sim.PayLedgerStatePending},
+		{"a share for each", flourAndMeat, []string{"Anne Walker", "Hannah Boggs"}, sim.PayLedgerStateSupersededByLot},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w, stop := buildFlourAndMeatWorld(t)
 			defer stop()
 			id := lotCall{lines: flourAndMeat, amount: 60, consumers: []string{"Hannah Boggs", "Anne Walker"}}.mustSend(t, w).LedgerID
-			if _, err := w.Send(sim.SceneQuoteCreate("josiah", tc.lot, 99, false, "Hannah Boggs", nil, time.Now().UTC())); err != nil {
+			if _, err := w.Send(sim.SceneQuoteCreate("josiah", tc.lot, 99, false, "Hannah Boggs", tc.people, time.Now().UTC())); err != nil {
 				t.Fatal(err)
 			}
 			if st := ledgerState(t, w, id).State; st != tc.want {
@@ -779,17 +784,24 @@ func TestOfferForSeveralGoods_LotCountsEveryone(t *testing.T) {
 // TestOfferForSeveralGoods_PackCannotHoldIt: a person whose pack cannot take their
 // share of the second good stops the whole sale before anything moves.
 func TestOfferForSeveralGoods_PackCannotHoldIt(t *testing.T) {
-	w, stop := buildFlourAndMeatWorld(t)
-	defer stop()
-	id := lotCall{lines: flourAndMeat, amount: 60, consumers: []string{"Hannah Boggs", "Anne Walker"}}.mustSend(t, w).LedgerID
-	mustSend(t, w, func(world *sim.World) { world.Actors["anne"].Inventory = map[sim.ItemKind]int{"meat": math.MaxInt} })
-	if _, err := w.Send(sim.AcceptPay("josiah", id, time.Now().UTC())); err == nil {
-		t.Fatal("the sale went through")
-	}
-	wantNothingMoved(t, w)
-	wantHoldings(t, w, "anne", 5, goodsWant{"flour": 0})
-	if st := ledgerState(t, w, id).State; st == sim.PayLedgerStateAccepted {
-		t.Error("the refused sale is on record as accepted")
+	for name, yes := range map[string]func(sim.LedgerID) sim.Command{
+		"accept":                       func(id sim.LedgerID) sim.Command { return sim.AcceptPay("josiah", id, time.Now().UTC()) },
+		"counter at the offered price": func(id sim.LedgerID) sim.Command { return sim.CounterPay("josiah", id, 60, nil, "", time.Now().UTC()) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, stop := buildFlourAndMeatWorld(t)
+			defer stop()
+			id := lotCall{lines: flourAndMeat, amount: 60, consumers: []string{"Hannah Boggs", "Anne Walker"}}.mustSend(t, w).LedgerID
+			mustSend(t, w, func(world *sim.World) { world.Actors["anne"].Inventory = map[sim.ItemKind]int{"meat": math.MaxInt} })
+			if _, err := w.Send(yes(id)); err == nil {
+				t.Fatal("the sale went through")
+			}
+			wantNothingMoved(t, w)
+			wantHoldings(t, w, "anne", 5, goodsWant{"flour": 0})
+			if st := ledgerState(t, w, id).State; st == sim.PayLedgerStateAccepted {
+				t.Error("the refused sale is on record as accepted")
+			}
+		})
 	}
 }
 

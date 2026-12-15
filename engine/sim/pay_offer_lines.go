@@ -129,7 +129,7 @@ func quoteTakeLinesRefusal(w *World, buyer *Actor, quoteID QuoteID, lines []Quot
 		(!quote.ExpiresAt.IsZero() && !at.Before(quote.ExpiresAt)) || (quote.TargetBuyer != "" && quote.TargetBuyer != buyer.ID) {
 		return nil
 	}
-	if sceneID, ok := resolveSellerScene(w, buyer.CurrentHuddleID); !ok || sceneID != quote.SceneID {
+	if sceneID, ok := resolveSellerScene(w, buyer.CurrentHuddleID); !ok || sceneID != quote.SceneID || bundleConsumersRefusal(w, buyer, quote) != nil {
 		return nil
 	}
 	named := make([]QuoteLine, 0, len(lines))
