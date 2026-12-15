@@ -13,10 +13,14 @@ import (
 // lines. Plain village prose with names and village times; no ids, no table or
 // field names, so nothing of the machinery can find its way into his words.
 
+// askText tells him that he may ask for more to read with (LLM-1319).
+const askText = "The village is a simulation, and your tools were built by the people who maintain it. They can build more. If there is something in this matter that you would want to see and cannot, and it would help you in later matters too, ask for it: rule takes a visibility_request, with what you would like to see and why. Say what you want to see, and leave it to them how to build it. They read every request and answer it, and you find the answer here at a later sitting. It comes too late for this matter, so rule on what you have. Nobody in the village hears of a request; it is no part of the words you speak."
+
 // renderOpening is the first message of a session: the matter, the village,
-// and his bench book. day is the live court the session is for (LLM-1321); nil for a
+// his bench book, and that he may ask to see more in later cases, with what he asked
+// before (asked, LLM-1319). day is the live court the session is for (LLM-1321); nil for a
 // hearing without an audience.
-func renderOpening(info sim.CourtSessionInfo, bench string, now time.Time, day *sim.CourtDay) string {
+func renderOpening(info sim.CourtSessionInfo, bench, asked string, now time.Time, day *sim.CourtDay) string {
 	loc := info.Location
 	if loc == nil {
 		loc = time.Local
@@ -63,6 +67,10 @@ func renderOpening(info sim.CourtSessionInfo, bench string, now time.Time, day *
 		b.WriteString("(Empty — you have written nothing in it yet.)\n")
 	} else {
 		b.WriteString(strings.TrimSpace(bench) + "\n")
+	}
+	b.WriteString("\n## What you cannot see\n" + askText + "\n")
+	if asked != "" {
+		b.WriteString("\n" + asked)
 	}
 	if day == nil {
 		b.WriteString("\nRead what you need, then give your ruling with the rule tool. It is final.\n")

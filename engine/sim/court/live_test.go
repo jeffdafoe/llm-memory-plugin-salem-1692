@@ -88,11 +88,13 @@ type courtDayTest struct {
 	now      time.Time
 	script   []answer
 	requests []llm.Request
-	said     []string // the Magistrate's lines, with the time
-	players  map[string]sim.ActorID
-	news     map[string]int    // who was woken with a ruling
-	seen     map[string]string // the first time a thing was seen: "call", "room", "no call", "no room"
-	at       map[string]func() // what the test does at a time of day
+	// persisted is the last answers of each session, which no call carries any more.
+	persisted []llm.Request
+	said      []string // the Magistrate's lines, with the time
+	players   map[string]sim.ActorID
+	news      map[string]int    // who was woken with a ruling
+	seen      map[string]string // the first time a thing was seen: "call", "room", "no call", "no room"
+	at        map[string]func() // what the test does at a time of day
 	// answers is what people say when they are asked, by name, in turn: "" passes.
 	// Somebody with nothing in it passes.
 	answers map[string][]string
