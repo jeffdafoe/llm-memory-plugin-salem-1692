@@ -3228,7 +3228,11 @@ func selfActionLine(a SelfActionView) string {
 			line += " " + sim.FormatPayment(a.Amount, a.PayItems)
 		}
 		if a.Text != "" {
-			line += " for " + sanitizeInline(a.Text)
+			before := " for "
+			if a.ByCourtOrder {
+				before = ", " // "…, by order of the Magistrate"
+			}
+			line += before + sanitizeInline(a.Text)
 		}
 		return line
 	case sim.ActionTypeConsumed:

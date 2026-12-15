@@ -129,6 +129,58 @@ func TestRenderSelfActions_PhrasingAndStamps(t *testing.T) {
 	}
 }
 
+// LLM-1334: a payment the court ordered has a reason and not a thing that was bought, so
+// the payer's line has no "for" before it. The line goes the whole way from the ruling to
+// the prompt. A recovered ruling (the engine died before the ruling was saved) writes its
+// entry again, from a record that says whether he ruled in person.
+func TestSelfActions_PaymentByCourtOrder(t *testing.T) {
+	now := time.Date(2026, 12, 15, 12, 5, 0, 0, time.UTC)
+	const fromHim = "- You paid Hannah Boggs 12 coins, by order of the Magistrate (2m ago)\n"
+	for _, tc := range []struct {
+		name   string
+		ruling sim.CourtRuling // the fields that differ
+		want   string
+	}{
+		{"in person", sim.CourtRuling{InPerson: true}, fromHim},
+		{"from Salem Town", sim.CourtRuling{}, "- You paid Hannah Boggs 12 coins, by order of the magistrates in Salem Town (2m ago)\n"},
+		{"in person, recovered", sim.CourtRuling{InPerson: true, Recovered: true, RecoveredPaid: 12, PaymentRecorded: true,
+			RecordedPayment: sim.CourtPaymentRow{PayerID: "josiah", PayeeID: "hannah", Amount: 12}}, fromHim},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := &sim.World{
+				Settings: sim.WorldSettings{Location: time.UTC, CourtSittingTime: "12:00"},
+				Actors: map[sim.ActorID]*sim.Actor{
+					"josiah": {ID: "josiah", DisplayName: "Josiah Thorne", Kind: sim.KindNPCStateful, Coins: 17},
+					"hannah": {ID: "hannah", DisplayName: "Hannah Boggs", Kind: sim.KindNPCStateful},
+					"gideon": {ID: "gideon", DisplayName: "Constable Gideon Marsh", Kind: sim.KindNPCStateful,
+						Attributes: map[string][]byte{sim.AttrConstable: nil}},
+				},
+				CourtCases: map[sim.CourtCaseID]*sim.CourtCase{},
+			}
+			filed, err := sim.FileCourtCase("gideon", []string{"Josiah Thorne", "Hannah Boggs"}, "The candles were short.", now.Add(-3*time.Hour), true).Fn(w)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := tc.ruling
+			r.Result, r.Payer, r.Payee, r.Amount, r.Words = sim.CourtResultPay, "Josiah Thorne", "Hannah Boggs", 12, "Josiah Thorne sold short weight."
+			if _, err := sim.ApplyCourtRuling(filed.(sim.CourtFileResult).Case.ID, r, now.Add(-2*time.Minute)).Fn(w); err != nil {
+				t.Fatal(err)
+			}
+
+			// An ordinary purchase beside it keeps its "for".
+			log := append(w.ActionLog, sim.ActionLogEntry{ActorID: "josiah", OccurredAt: now.Add(-time.Minute),
+				ActionType: sim.ActionTypePaid, CounterpartyName: "John Ellis", Amount: 2, Text: "carrot"})
+			snap := &sim.Snapshot{PublishedAt: now, ActionLog: log}
+			var b strings.Builder
+			renderSelfActions(&b, buildSelfActions(snap, "josiah", &sim.ActorSnapshot{}), now)
+			want := "## What you've recently done\nMost recent first.\n- You paid John Ellis 2 coins for carrot (60s ago)\n" + tc.want + "\n"
+			if b.String() != want {
+				t.Errorf("the payer reads:\n%s\nwant:\n%s", b.String(), want)
+			}
+		})
+	}
+}
+
 func TestAgoPhraseBuckets(t *testing.T) {
 	now := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
 	cases := []struct {

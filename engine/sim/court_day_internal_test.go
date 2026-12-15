@@ -492,6 +492,39 @@ func TestRuleInCourtAfterTheCourtHasClosed(t *testing.T) {
 }
 
 // longRuling takes two lines.
+// LLM-1334: while the live court is on, a ruling without an audience is also the
+// Magistrate's, and the payment says so, as the ruling's other texts do. The durable row
+// keeps its one text.
+func TestPaymentWithoutAnAudienceNamesTheMagistrate(t *testing.T) {
+	w, sink := courtDayWorld(t)
+	w.Actors["john"].Coins = 20
+	c := fileCase(t, w, "gideon", []string{"John Ellis", "Anne Walker"}, courtClock(9, 0), true)
+	got := mustCourt(t, w, ApplyCourtRuling(c.ID, CourtRuling{Result: CourtResultPay, Payer: "John Ellis", Payee: "Anne Walker", Amount: 12, Words: "John Ellis owes it."}, courtClock(13, 0))).(CourtRulingApplied)
+	if got.Case.InPerson {
+		t.Fatal("ruled in person")
+	}
+	entries, rows := 0, 0
+	for _, e := range w.ActionLog {
+		if e.ActionType == ActionTypePaid {
+			entries++
+			if !e.ByCourtOrder || e.Text != "by order of the Magistrate" || e.PanelLine != "John Ellis pays Anne Walker 12 coins, by order of the Magistrate." {
+				t.Errorf("the entry = %+v", e)
+			}
+		}
+	}
+	for _, r := range sink.rows {
+		if r.ActionType == ActionTypePaid {
+			rows++
+			if r.Payload["for"] != "by order of the magistrates" {
+				t.Errorf("the durable row = %v", r.Payload)
+			}
+		}
+	}
+	if entries != 1 || rows != 1 {
+		t.Errorf("%d entries and %d rows, want one each", entries, rows)
+	}
+}
+
 var longRuling = strings.TrimSpace(strings.Repeat("There was no ledger in this village and none was taken. ", 25))
 
 // A ruling too long for one line is said in parts, each when the one before has been read.
