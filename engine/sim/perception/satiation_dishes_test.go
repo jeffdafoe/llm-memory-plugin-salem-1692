@@ -211,6 +211,17 @@ func TestSatiationShopLine_Dishes(t *testing.T) {
 			want:   porridge + ", ~5 coins, to eat there (destination: the_inn)" + outOfStockAnnotation,
 		},
 		{
+			// The one dish named is the best by the line's own order. The cap's meal
+			// place is for a shop with something in stock.
+			name: "everything remembered out keeps the dish his coins cover", buyer: innBuyer{coins: 5},
+			mutate: func(s *sim.Snapshot) {
+				s.Actors["malcolm"].Inventory = map[sim.ItemKind]int{"nail": 5}
+				s.Actors["hannah"].Inventory = map[sim.ItemKind]int{"bread": 1, "fried_meat": 1}
+				rememberOut(s, "bread", "fried_meat")
+			},
+			want: "a loaf of bread (a small bite), ask the seller (destination: the_inn)" + outOfStockAnnotation,
+		},
+		{
 			// LLM-318: ale eases hunger, but it is not food.
 			name: "a drink is not named as food beside real food", buyer: innBuyer{coins: 20},
 			mutate: func(s *sim.Snapshot) { s.Actors["hannah"].Inventory = map[sim.ItemKind]int{"ale": 9, "fried_meat": 1} },
@@ -240,8 +251,11 @@ func TestSatiationShopLine_Dishes(t *testing.T) {
 				s.ItemKinds["berry"] = &sim.ItemKindDef{Name: "berry", DisplayLabel: "berries", Category: sim.ItemCategoryFood, Capabilities: []string{"portable"},
 					Satisfies: []sim.ItemSatisfaction{{Attribute: "hunger", Immediate: 2}}}
 				s.Actors["hannah"].Inventory = map[sim.ItemKind]int{"bread": 1, "carrot": 1, "berry": 1, "fried_meat": 1}
+				for _, snack := range []sim.ItemKind{"bread", "carrot", "berry"} {
+					s.PriceBook[sim.PriceBookKey{SellerID: "hannah", Item: snack}] = price(1, 1)
+				}
 			},
-			want: "a loaf of bread (a small bite), ask the seller; or carrots (a small bite), ask the seller; " +
+			want: "a loaf of bread (a small bite), ~1 coins; or carrots (a small bite), ~1 coins; " +
 				"or a fried meat (a hearty meal), which your coins won't cover — offer goods you carry in trade instead (use pay_with_item with pay_items), to eat there (destination: the_inn)",
 		},
 		{
@@ -337,6 +351,28 @@ func TestSatiationPeerLines_GoodsForADearDish(t *testing.T) {
 	porridge := strings.Index(out.String(), "~9 coins, which is more than you have to spend — you could offer goods you carry for it now")
 	if meat < 0 || porridge < 0 || meat > porridge {
 		t.Errorf("want fried meat for coins, then porridge for goods (at %d, %d):\n%s", meat, porridge, out.String())
+	}
+}
+
+// TestSatiationMealBridge_IgnoresAPeerDishOutOfReach: a buyer holding a snack is
+// told to look past it only for a meal he can get. A dish a companion carries, over
+// his coins and with nothing to trade, is not one.
+func TestSatiationMealBridge_IgnoresAPeerDishOutOfReach(t *testing.T) {
+	for _, tc := range []struct {
+		coins  int
+		bridge bool
+	}{{6, false}, {7, true}} {
+		snap, id, _ := hungryAtInn(innBuyer{coins: tc.coins, inside: true})
+		snap.Actors[id].Needs["hunger"] = 14 // felt, below red
+		// An eat-here snack in hand: food, but nothing to trade.
+		snap.ItemKinds["berry"] = &sim.ItemKindDef{Name: "berry", DisplayLabel: "berries", Category: sim.ItemCategoryFood,
+			Satisfies: []sim.ItemSatisfaction{{Attribute: "hunger", Immediate: 2}}}
+		snap.Actors[id].Inventory = map[sim.ItemKind]int{"berry": 2}
+		snap.Actors["hannah"].Inventory = map[sim.ItemKind]int{"fried_meat": 4}
+		v := buildSatiation(snap, id, snap.Actors[id])
+		if v == nil || v.Needs[0].BridgeToMeal != tc.bridge {
+			t.Errorf("with %d coins for a 7-coin dish: view %+v, want BridgeToMeal %v", tc.coins, v, tc.bridge)
+		}
 	}
 }
 

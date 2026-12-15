@@ -329,6 +329,9 @@ func satiationDirectoryHasMeal(peers []SatiationPeerOffer, free []SatiationFreeS
 		}
 	}
 	for _, p := range peers {
+		if p.OverCoins && !p.HasGoods {
+			continue // the line only reports this dish; the buyer has no way to get it
+		}
 		if isMealClassSatisfier(p.Magnitude) {
 			return true
 		}
@@ -627,7 +630,7 @@ func shopDishes(snap *sim.Snapshot, need sim.NeedKey, shop *satiationShop) (dish
 		// cover. If the cap left only snacks, the meal takes the last place, so the
 		// line never hides that this shop has one.
 		kept := dishes[:limit]
-		if !slices.ContainsFunc(kept, isMealDish) {
+		if !outOfStock && !slices.ContainsFunc(kept, isMealDish) {
 			if i := slices.IndexFunc(dishes, isMealDish); i >= 0 {
 				kept[limit-1] = dishes[i]
 			}
