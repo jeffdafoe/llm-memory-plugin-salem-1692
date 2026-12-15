@@ -541,7 +541,7 @@ func TestTerminalToolsMatchPerceptionInvariantList(t *testing.T) {
 func TestEveryToolIsKeptOrWithheldAtCourt(t *testing.T) {
 	kept := map[string]bool{
 		"speak": true, "move_to": true, "stop": true, "done": true, "consume": true,
-		"recall": true, "memorize": true, "summon": true, "bring_before_magistrates": true,
+		"recall": true, "memorize": true, "bring_before_magistrates": true,
 		"take_break": true, "stay_open": true,
 		// Offered only at places that are not the Meeting House.
 		"gather": true, "produce": true, "repair": true, "service_equipment": true, "stoke": true,
@@ -561,7 +561,7 @@ func TestEveryToolIsKeptOrWithheldAtCourt(t *testing.T) {
 			withheld++
 		}
 	}
-	if withheld != 15 {
-		t.Errorf("%d registered tools are withheld at court, want 15: does the list name one that is gone?", withheld)
+	if withheld != 16 {
+		t.Errorf("%d registered tools are withheld at court, want 16: does the list name one that is gone?", withheld)
 	}
 }

@@ -3,9 +3,11 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/roomlayout"
 )
 
 // The Magistrate by hand: bring him in, have him speak, send him away (LLM-1323).
@@ -61,6 +63,12 @@ func TestUmbilicalCourtRoom(t *testing.T) {
 	}
 	if !found {
 		t.Error("he is not in the client's load, standing in the Meeting House")
+	}
+	// And a client already connected is told of him in one frame, his place included.
+	frame, ok := TranslateEvent(&sim.NPCCreated{ActorID: sim.MagistrateActorID, InsideStructureID: meeting, RoomSquare: &roomlayout.Square{X: 3, Y: 4}})
+	wire, err := json.Marshal(frame)
+	if !ok || err != nil || !strings.Contains(string(wire), `"room_square":[3,4]`) || !strings.Contains(string(wire), `"inside_structure_id":"`+meeting+`"`) {
+		t.Errorf("the npc_created frame = %s (%v)", wire, err)
 	}
 	if rec := postReq(t, h, room+"/leave", "tok", `{}`); rec.Code != http.StatusOK {
 		t.Errorf("leave = %d; body=%s", rec.Code, rec.Body.String())

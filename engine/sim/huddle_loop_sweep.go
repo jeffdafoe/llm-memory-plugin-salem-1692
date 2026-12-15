@@ -396,7 +396,8 @@ func EvaluateHuddleLoopSweep(now time.Time) Command {
 				// gate restarts fresh once the player goes quiet; a silent parked PC's NPC
 				// loops then get swept after a full timeout, so a hub like the tavern isn't
 				// permanently immune.
-				if huddlePCAttended(h, now) {
+				// LLM-1323: nor does a conversation break up while the court sits.
+				if huddlePCAttended(h, now) || courtHuddle(w, id) {
 					h.LoopingSince = nil
 					h.LoopingReason = ""
 					continue

@@ -11,7 +11,7 @@ import (
 // The tools withheld at court, as a prompt names them. "sell" is also an ordinary
 // word, so only the ways a prompt tells somebody to call it count.
 var courtOffToolNames = regexp.MustCompile(`\b(pay_with_item|offer_trade|accept_pay|decline_pay|counter_pay|withdraw_pay|` +
-	`deliver_order|accept_gift|decline_gift|solicit_work|offer_work|accept_work|decline_work)\b|\bcall (sell|give)\b|\bwith (sell|give)\b`)
+	`deliver_order|accept_gift|decline_gift|solicit_work|offer_work|accept_work|decline_work)\b|\bcall summon\b|\bwith summon\b|\bcall (sell|give)\b|\bwith (sell|give)\b`)
 
 // TestNoTradeToolIsNamedAtCourt puts the subject of every scenario before the
 // court, where the tools of trade, hiring and lodging are withheld

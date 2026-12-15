@@ -1,8 +1,9 @@
 package handlers
 
 // court_room_gating.go — LLM-1323. While the Magistrate sits as the court, the
-// people in the room are not offered the tools of trade, hiring and lodging
-// (gateTools, on perception's Payload.AtCourt). They can speak, pass and leave.
+// people in the room are not offered the tools of trade, hiring and lodging, nor
+// the messenger (gateTools, on perception's Payload.AtCourt). They can speak, pass
+// and leave.
 
 // courtRoomOffTools are the tools withheld at court. TestEveryToolIsKeptOrWithheldAtCourt
 // (cmd/engine) names the ones that are kept, so a new tool needs a decision.
@@ -25,6 +26,8 @@ var courtRoomOffTools = map[string]struct{}{
 	"offer_work":   {},
 	"accept_work":  {},
 	"decline_work": {},
+	// Sending a messenger for somebody takes the sender out to the summoning place.
+	"summon": {},
 }
 
 // WithheldAtCourt reports whether a tool is off while the court sits.

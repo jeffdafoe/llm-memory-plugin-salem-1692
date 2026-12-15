@@ -61,7 +61,7 @@ func toCourtRoomDTO(v sim.CourtRoomView) courtRoomDTO {
 }
 
 func (s *Server) handleUmbilicalCourtRoom(w http.ResponseWriter, r *http.Request) {
-	res, err := s.world.SendContext(r.Context(), sim.CourtRoom())
+	res, err := s.world.SendContext(r.Context(), sim.CourtRoom(time.Now().UTC()))
 	if err != nil {
 		writeCourtRoomError(w, err)
 		return

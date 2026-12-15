@@ -3385,7 +3385,7 @@ func (w *World) publishedActorSnapshot(a *Actor, now time.Time, ledgerLoopHuddle
 	// kinds — Render is the NPC reactor-tick path (never a PC or decorative), so
 	// the flag would be inert noise on any other kind (matches the co-presence gate above).
 	if huddleLoopEnabled(w.Settings) && (a.Kind == KindNPCStateful || a.Kind == KindNPCShared) && a.CurrentHuddleID != "" {
-		if h := w.Huddles[a.CurrentHuddleID]; h != nil && !huddlePCAttended(h, now) {
+		if h := w.Huddles[a.CurrentHuddleID]; h != nil && !huddlePCAttended(h, now) && !courtHuddle(w, h.ID) {
 			// The steer arms on EITHER a repetitive utterance loop or a silent
 			// transactional-futility loop (LLM-309), so an all-mechanical
 			// offer→decline standoff gets the same gentle nudge as a chatty one.

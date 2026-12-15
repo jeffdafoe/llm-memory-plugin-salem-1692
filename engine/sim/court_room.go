@@ -78,7 +78,7 @@ type courtRoom struct {
 	At    StructureID
 	Since time.Time
 	// Listening is the conversation each villager was last marked as part of
-	// (actionTypeEnterHuddle), so that each gets one row per conversation.
+	// (actionTypeEnterHuddle), so that each gets one row for each time they join.
 	Listening map[ActorID]HuddleID
 }
 
@@ -160,7 +160,7 @@ func EnterCourt(now time.Time) Command {
 		})
 		w.courtRoom = &courtRoom{At: meetingHouseID, Since: now, Listening: map[ActorID]HuddleID{}}
 		tendCourtRoom(w, now)
-		return courtRoomView(w), nil
+		return courtRoomView(w, now), nil
 	}}
 }
 
@@ -214,15 +214,15 @@ func SayInCourt(text, to string, now time.Time) Command {
 			}
 		}
 		refreshTalkAt(w, w.courtRoom.At, now)
-		said.HeardBy = courtPeople(w)
+		said.HeardBy = courtPeople(w, now)
 		return said, nil
 	}}
 }
 
 // CourtRoom replies with a CourtRoomView: whether the court sits, and who is there.
-func CourtRoom() Command {
+func CourtRoom(now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
-		return courtRoomView(w), nil
+		return courtRoomView(w, now), nil
 	}}
 }
 
@@ -234,6 +234,8 @@ func LeaveCourt(now time.Time) Command {
 		if w.courtRoom == nil {
 			return nil, ErrCourtNotSitting
 		}
+		// Whoever came in since the last pass is told that he goes, too.
+		tendCourtRoom(w, now)
 		closeCourtRoom(w, now)
 		return nil, nil
 	}}
@@ -285,17 +287,13 @@ func tendCourtRoom(w *World, now time.Time) {
 		log.Printf("sim/court_room: scene: %v", err)
 	}
 	for _, id := range append([]ActorID{a.ID}, courtArrivals(w, now)...) {
+		// Their own rows elsewhere ended the last stretch, so a new one starts.
+		delete(c.Listening, id)
 		if _, err := JoinHuddle(id, c.At, sceneID, now).Fn(w); err != nil {
 			log.Printf("sim/court_room: join %s: %v", id, err)
 		}
 	}
-	here := w.actorsByHuddle[a.CurrentHuddleID]
-	for id := range c.Listening {
-		if _, in := here[id]; !in {
-			delete(c.Listening, id) // gone out; marked again if they come back
-		}
-	}
-	for id := range here {
+	for id := range w.actorsByHuddle[a.CurrentHuddleID] {
 		markListening(w, w.Actors[id], now)
 	}
 	refreshTalkAt(w, c.At, now)
@@ -443,15 +441,16 @@ func courtPersonByName(w *World, name string, ids []ActorID) ActorID {
 	return ""
 }
 
-func courtRoomView(w *World) CourtRoomView {
+func courtRoomView(w *World, now time.Time) CourtRoomView {
 	if w.courtRoom == nil {
 		return CourtRoomView{}
 	}
-	return CourtRoomView{Sitting: true, At: w.courtRoom.At, Since: w.courtRoom.Since, People: courtPeople(w)}
+	return CourtRoomView{Sitting: true, At: w.courtRoom.At, Since: w.courtRoom.Since, People: courtPeople(w, now)}
 }
 
-// courtPeople is everyone in the court's conversation but the Magistrate, by name.
-func courtPeople(w *World) []CourtPerson {
+// courtPeople is everyone in the court's conversation but the Magistrate, by name. A
+// player whose client has gone stays in a conversation, but is not there to hear.
+func courtPeople(w *World, now time.Time) []CourtPerson {
 	a := w.Actors[MagistrateActorID]
 	if a == nil {
 		return nil
@@ -459,7 +458,7 @@ func courtPeople(w *World) []CourtPerson {
 	_, ids := buildHuddlePeerSet(w, a.ID, a.CurrentHuddleID)
 	var out []CourtPerson
 	for _, id := range ids {
-		if peer := w.Actors[id]; peer != nil {
+		if peer := w.Actors[id]; colocatedConversationalKind(peer, now, PCPresenceStaleAfter(w)) {
 			out = append(out, courtPerson(peer))
 		}
 	}

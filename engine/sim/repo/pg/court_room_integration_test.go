@@ -2,6 +2,7 @@ package pg
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -88,7 +89,7 @@ func TestIntegration_CourtRoom_RestartLeavesNoMagistrate(t *testing.T) {
 			t.Errorf("he is still part of conversation %s", id)
 		}
 	}
-	if view, err := sim.CourtRoom().Fn(loaded); err != nil || view.(sim.CourtRoomView).Sitting {
+	if view, err := sim.CourtRoom(now).Fn(loaded); err != nil || view.(sim.CourtRoomView).Sitting {
 		t.Errorf("after a restart the court = %+v (%v), want none", view, err)
 	}
 	for id, a := range loaded.Actors {
@@ -102,13 +103,16 @@ func TestIntegration_CourtRoom_RestartLeavesNoMagistrate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var heard []string
+	var heard, words []string
 	for _, e := range day {
 		if e.Kind == sim.ActionTypeSpoke {
 			heard = append(heard, e.Speaker)
+			words = append(words, fmt.Sprint(e.Payload["text"]))
 		}
 	}
 	if len(heard) != 3 || heard[0] != "Magistrate" || heard[1] != "John Ellis" || heard[2] != "Magistrate" {
 		t.Errorf("Elizabeth's day holds lines by %q, want the Magistrate, John and the Magistrate", heard)
+	} else if words[0] != "The court hears the matter of four shovels." || words[2] != "The court has heard you." {
+		t.Errorf("she heard %q", words)
 	}
 }
