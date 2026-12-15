@@ -106,8 +106,9 @@ type vendorConsumable struct {
 	StructureID    sim.StructureID // the workplace's key — what the buyer passes to move_to
 	ItemLabel      string          // the consumable's display label
 	Magnitude      int             // immediate need eased per unit (positive)
+	WholeMeal      int             // immediate + slow part per unit (itemWholeMealMagnitude, LLM-1317)
 	CostText       string          // per-buyer last-paid (per unit when multi-unit, LLM-620), or the caller's fallback
-	costCoins      int             // per-buyer last-paid as a number, 0 when unknown (LLM-176 affordability)
+	costCoins      int             // per-buyer last-paid for ONE unit, 0 when unknown (LLM-176 affordability)
 	VendorID       sim.ActorID     // for the caller's deterministic sourceKey
 	ItemKind       sim.ItemKind
 }
@@ -147,8 +148,9 @@ func findVendorConsumables(snap *sim.Snapshot, buyerID sim.ActorID, need sim.Nee
 			StructureID:    o.StructureID,
 			ItemLabel:      itemDisplayLabel(snap, o.Kind),
 			Magnitude:      mag,
+			WholeMeal:      itemWholeMealMagnitude(snap, o.Kind, need),
 			CostText:       buyerLastPaidText(snap, buyerID, o.VendorID, o.Kind, costFallback),
-			costCoins:      buyerLastPaidCoins(snap, buyerID, o.VendorID, o.Kind),
+			costCoins:      buyerLastPaidUnitCoins(snap, buyerID, o.VendorID, o.Kind),
 			VendorID:       o.VendorID,
 			ItemKind:       o.Kind,
 		})
@@ -400,6 +402,55 @@ func itemNeedMagnitude(snap *sim.Snapshot, kind sim.ItemKind, need sim.NeedKey) 
 		}
 	}
 	return 0
+}
+
+// itemWholeMealMagnitude returns everything a unit of kind eases `need` by when
+// the eater stays to finish it: the immediate hit plus the slow part (the dwell
+// triple's per-tick amount over all its ticks). It exists for ORDERING dishes
+// (LLM-1317): porridge fills 10 at once and 6 more over its sitting, so it is the
+// bigger meal than a fried meat's 12, which the immediate hit alone ranks first.
+//
+// Deliberately separate from itemNeedMagnitude. The snack/meal floor
+// (isMealClassSatisfier) and the sufficiency clause (feltAmountWithSufficiency)
+// ask what the first bite does, because the slow part is lost if the eater walks off.
+func itemWholeMealMagnitude(snap *sim.Snapshot, kind sim.ItemKind, need sim.NeedKey) int {
+	def := snap.ItemKinds[kind]
+	if def == nil {
+		return 0
+	}
+	for _, s := range def.Satisfies {
+		if s.Attribute != need {
+			continue
+		}
+		if s.HasDwell() {
+			return s.Immediate + s.DwellAmount*s.DwellTotalTicks
+		}
+		return s.Immediate
+	}
+	return 0
+}
+
+// feltDishAmount is the buy cues' felt phrase for one dish: the immediate tier
+// (with its sufficiency fact), plus, for a dish with a slow part, the fact that it
+// goes on easing the need only while the eater stays with it (LLM-1317). Without
+// that, porridge and fried meat both read "a hearty meal" and nothing tells the
+// buyer which one is the longer meal, or that leaving early wastes it.
+//
+// The slow part is left out when one unit already covers the whole need at once:
+// there is nothing left for it to ease.
+func feltDishAmount(magnitude, wholeMeal int, need sim.NeedKey, needLevel int) string {
+	felt := feltAmountWithSufficiency(magnitude, need, needLevel)
+	if wholeMeal <= magnitude || (needLevel > 0 && magnitude >= needLevel) {
+		return felt
+	}
+	switch need {
+	case "hunger":
+		return felt + ", and it keeps filling you if you stay to finish it"
+	case "thirst":
+		return felt + ", and it keeps easing your thirst if you stay to finish it"
+	default:
+		return felt
+	}
 }
 
 // itemDisplayLabel resolves a consumable's human label from the catalog,

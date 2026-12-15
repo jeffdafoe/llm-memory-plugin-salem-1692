@@ -24,7 +24,7 @@ func altitudeCatalog() map[sim.ItemKind]*sim.ItemKindDef {
 }
 
 // TestGatherSatiation_DedupByStructure: a vendor selling multiple hunger items
-// at one workplace collapses to a SINGLE buy bullet — the strongest satisfier.
+// at one workplace collapses to a SINGLE buy bullet, its dishes biggest meal first.
 func TestGatherSatiation_DedupByStructure(t *testing.T) {
 	// Coins clear the LLM-222 means-to-pay gate; this test's focus is dedup-by-structure.
 	subj := &sim.ActorSnapshot{Coins: 10, Needs: map[sim.NeedKey]int{"hunger": sim.DefaultHungerRedThreshold}}
@@ -42,8 +42,8 @@ func TestGatherSatiation_DedupByStructure(t *testing.T) {
 	if len(vendors) != 1 {
 		t.Fatalf("dedup: want 1 vendor bullet for the tavern, got %d: %+v", len(vendors), vendors)
 	}
-	if vendors[0].ItemLabel != "stew" {
-		t.Errorf("representative item = %q, want stew (strongest satisfier)", vendors[0].ItemLabel)
+	if vendors[0].Dishes[0].ItemLabel != "stew" {
+		t.Errorf("first dish = %q, want stew (the biggest meal)", vendors[0].Dishes[0].ItemLabel)
 	}
 }
 
@@ -112,8 +112,8 @@ func TestGatherSatiation_ExcludesOwnWorkplace(t *testing.T) {
 }
 
 // TestGatherSatiation_OutOfStockPrefersInStockRepresentative: when one item at a
-// structure is remembered out of stock and another is not, the in-stock item is
-// the representative (so the menu shows something buyable).
+// structure is remembered out of stock and another is not, only the in-stock item
+// is named (so the menu shows something buyable).
 func TestGatherSatiation_OutOfStockPrefersInStockRepresentative(t *testing.T) {
 	now := time.Date(2026, 5, 31, 12, 0, 0, 0, time.UTC)
 	subj := &sim.ActorSnapshot{
@@ -136,9 +136,9 @@ func TestGatherSatiation_OutOfStockPrefersInStockRepresentative(t *testing.T) {
 		t.Fatalf("want 1 vendor bullet, got %+v", v)
 	}
 	vd := v.Needs[0].Vendors[0]
-	// stew is stronger but remembered out → bread (in stock) is the representative.
-	if vd.ItemLabel != "bread" || vd.OutOfStock {
-		t.Errorf("want in-stock bread as representative (OutOfStock=false), got %+v", vd)
+	// stew is stronger but remembered out → only bread (in stock) is named.
+	if len(vd.Dishes) != 1 || vd.Dishes[0].ItemLabel != "bread" || vd.OutOfStock {
+		t.Errorf("want only the in-stock bread named (OutOfStock=false), got %+v", vd)
 	}
 }
 

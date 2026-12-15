@@ -20,20 +20,20 @@ import (
 // (LLM-222), so they never reach this list.
 func TestNeedRedirectFor(t *testing.T) {
 	free := SatiationFreeSource{Label: "Well", ObjectID: "well1"}
-	cheapKnown := SatiationVendor{StructureLabel: "Tavern", StructureID: "tav", ItemLabel: "stew", CostText: "~2 coins", costCoins: 2}
-	dearKnown := SatiationVendor{StructureLabel: "Inn", StructureID: "inn", ItemLabel: "pie", CostText: "~9 coins", costCoins: 9}
-	unknown := SatiationVendor{StructureLabel: "Store", StructureID: "store", ItemLabel: "cheese", CostText: "ask the seller", costCoins: 0}
-	oos := SatiationVendor{StructureLabel: "Cart", StructureID: "cart", ItemLabel: "apple", costCoins: 1, OutOfStock: true}
+	cheapKnown := SatiationVendor{StructureLabel: "Tavern", StructureID: "tav", Dishes: []SatiationDish{{ItemLabel: "stew", CostText: "~2 coins", costCoins: 2}}}
+	dearKnown := SatiationVendor{StructureLabel: "Inn", StructureID: "inn", Dishes: []SatiationDish{{ItemLabel: "pie", CostText: "~9 coins", costCoins: 9}}}
+	unknown := SatiationVendor{StructureLabel: "Store", StructureID: "store", Dishes: []SatiationDish{{ItemLabel: "cheese", CostText: "ask the seller", costCoins: 0}}}
+	oos := SatiationVendor{StructureLabel: "Cart", StructureID: "cart", Dishes: []SatiationDish{{ItemLabel: "apple", costCoins: 1}}, OutOfStock: true}
 	// A known-price vendor the actor can't meet by COIN but the satiation gate
 	// marked Barter (it holds goods to trade) — a real, transactable target the
 	// redirect must keep, in lockstep with the rendered buy cue (LLM-222).
-	barterKnown := SatiationVendor{StructureLabel: "Market", StructureID: "market", ItemLabel: "cheese", costCoins: 9, Barter: true}
+	barterKnown := SatiationVendor{StructureLabel: "Market", StructureID: "market", Dishes: []SatiationDish{{ItemLabel: "cheese", costCoins: 9, Barter: true}}}
 	// LLM-307 meal-bridge fixtures: a meal-class vendor / free source (magnitude at
 	// satiationMealFloor) and their snack-class counterparts (a nibble). Under
 	// BridgeToMeal the coda must steer to a MEAL target, never consume the carried
 	// snack or relocate to another snack.
-	mealVendor := SatiationVendor{StructureLabel: "Tavern", StructureID: "tav", ItemLabel: "stew", costCoins: 2, Magnitude: 8}
-	nibbleVendor := SatiationVendor{StructureLabel: "Cart", StructureID: "cart2", ItemLabel: "berries", costCoins: 1, Magnitude: 2}
+	mealVendor := SatiationVendor{StructureLabel: "Tavern", StructureID: "tav", Dishes: []SatiationDish{{ItemLabel: "stew", costCoins: 2, Magnitude: 8}}}
+	nibbleVendor := SatiationVendor{StructureLabel: "Cart", StructureID: "cart2", Dishes: []SatiationDish{{ItemLabel: "berries", costCoins: 1, Magnitude: 2}}}
 	mealFree := SatiationFreeSource{Label: "Orchard", ObjectID: "orchard", Magnitude: 8}
 	nibbleFree := SatiationFreeSource{Label: "Bush", ObjectID: "bush", Magnitude: 2}
 	snack := []OwnStockItem{{Label: "raspberries", Magnitude: 2}}
@@ -125,7 +125,7 @@ func TestBuildNeedRedirect_HereSourceYieldsToNextNeed(t *testing.T) {
 	sat := &SatiationView{Needs: []SatiationNeedView{
 		{
 			Need: "hunger", Verb: "eat", Level: 1, // felt, not red
-			Vendors: []SatiationVendor{{StructureLabel: "Tavern", StructureID: "tav", ItemLabel: "stew", costCoins: 2}},
+			Vendors: []SatiationVendor{{StructureLabel: "Tavern", StructureID: "tav", Dishes: []SatiationDish{{ItemLabel: "stew", costCoins: 2}}}},
 		},
 		{
 			Need: "thirst", Verb: "drink", Level: thirstRed,
@@ -147,7 +147,7 @@ func TestNeedRedirectForCarriesBridgeFlag(t *testing.T) {
 	snack := []OwnStockItem{{Label: "raspberries", Magnitude: 2}}
 	hereNibble := SatiationFreeSource{Label: "Raspberry Bush", ObjectID: "bush_here", Magnitude: 2, Here: true}
 	mealFree := SatiationFreeSource{Label: "Orchard", ObjectID: "orchard", Magnitude: 8}
-	mealVendor := SatiationVendor{StructureLabel: "Tavern", StructureID: "tav", ItemLabel: "stew", costCoins: 2, Magnitude: 8}
+	mealVendor := SatiationVendor{StructureLabel: "Tavern", StructureID: "tav", Dishes: []SatiationDish{{ItemLabel: "stew", costCoins: 2, Magnitude: 8}}}
 
 	cases := []struct {
 		name       string
