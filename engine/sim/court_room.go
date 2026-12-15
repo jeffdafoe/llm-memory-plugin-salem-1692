@@ -201,7 +201,7 @@ func EnterCourt(now time.Time) Command {
 			RoomSquare:        copyRoomSquare(a.RoomSquare),
 			At:                now.UTC(),
 		})
-		w.courtAfter = nil // a new court: nobody is told of the last one any more
+		forgetCourtAfter(w) // a new court: nobody is told of the last one any more
 		w.courtRoom = &courtRoom{At: house, Since: now, Listening: map[ActorID]HuddleID{}}
 		tendCourtRoom(w, now)
 		return courtRoomView(w, now), nil

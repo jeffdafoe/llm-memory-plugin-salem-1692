@@ -80,6 +80,17 @@ func init() {
 			build: handCalled(sim.CourtCallSnapshot{Summoned: true}),
 		},
 		perceptionScenario{
+			name: "keeper_let_go_after_the_court",
+			summary: "LLM-1332: the court is over and the talk after it too. Josiah is on shift and his store stands empty. His " +
+				"duty is back in the prompt, and the section says that a goodbye alone takes him nowhere: in the first live " +
+				"court he said one and then stood there for eight minutes.",
+			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+				snap, id, _ := keeperCalled(sim.CourtCallSnapshot{Here: true, Over: true, Free: true})()
+				snap.Actors[id].InsideStructureID = courtHouseID
+				return snap, id, []sim.WarrantMeta{{TriggerActorID: id, Reason: sim.CourtCallWarrantReason{Over: true, Sat: true, Free: true}}}
+			},
+		},
+		perceptionScenario{
 			name: "keeper_waiting_in_the_meeting_house",
 			summary: "LLM-1322: the summoned keeper has come, and the court sits in a while. On shift and away from his post, he " +
 				"is told that nothing calls him away, and nothing does.",
@@ -205,6 +216,33 @@ func TestAfterCourtNothingSendsThemAway(t *testing.T) {
 			if s != "whenever you wish" && strings.Contains(out, s) {
 				t.Errorf("%s: %q stands in the minutes after the court", sc.name, s)
 			}
+		}
+	}
+	if tested < 300 {
+		t.Errorf("only %d scenarios tested", tested)
+	}
+}
+
+// Once they are let go, their own day is back: the section is added, also beside an urgent
+// need, and not one other line of the prompt is different (LLM-1332).
+func TestLetGoAfterCourtEverythingIsBack(t *testing.T) {
+	tested := 0
+	for _, sc := range perceptionScenarios {
+		snap, id, warrants := sc.build()
+		a := snap.Actors[id]
+		if a == nil || a.VisitorState != nil || a.State == sim.StateSleeping || a.CourtCall != nil || a.AtCourt || a.CourtQuestion != nil {
+			continue
+		}
+		withCourtClock(snap)
+		plain := combinedPrompt(Render(Build(snap, id, warrants), DefaultRenderConfig()))
+		withCourtCall(snap, id, sim.CourtCallSnapshot{Here: true, Over: true, Free: true}, true)
+		p := Build(snap, id, warrants)
+		out := combinedPrompt(Render(p, DefaultRenderConfig()))
+		tested++
+		var b strings.Builder
+		renderCourtCall(&b, p.CourtCall)
+		if b.Len() == 0 || strings.Replace(out, b.String(), "", 1) != plain {
+			t.Errorf("%s: more than the section has changed, or there is none", sc.name)
 		}
 	}
 	if tested < 300 {
