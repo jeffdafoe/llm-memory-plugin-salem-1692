@@ -890,6 +890,59 @@ func TestGoldensTendNeedYieldsToEating(t *testing.T) {
 	}
 }
 
+// TestGoldensTendNeedCueComesWithAWayToResolveIt is the LLM-1347 cross-scenario
+// invariant: a prompt that says "better to get a drink now" also says the subject feels
+// thirsty and lists a way to drink, and the same for hunger and food. Live, the cue
+// started at thirst 7 and the list at 10, so Nathaniel Cole was told to get a drink,
+// shown none, and bought porridge. It looks for the cue in the rendered prompt, so a
+// second source of the same line is covered too.
+func TestGoldensTendNeedCueComesWithAWayToResolveIt(t *testing.T) {
+	seen := map[sim.NeedKey]int{}
+	for _, sc := range perceptionScenarios {
+		sc := sc
+		t.Run(sc.name, func(t *testing.T) {
+			snap, actorID, warrants := sc.build()
+			p := Build(snap, actorID, warrants)
+			out := combinedPrompt(Render(p, DefaultRenderConfig()))
+			for _, need := range satiationNeeds {
+				// The cue as render.go writes it, without its list number.
+				cue := strings.TrimSpace(strings.TrimPrefix(renderTendNeedLine(1, need), "1. "))
+				if !strings.Contains(out, cue) {
+					continue
+				}
+				seen[need]++
+				felt := sim.NeedLabel(need, snap.Actors[actorID].Needs[need], snap.NeedThresholds.Get(need))
+				if felt == "" || !strings.Contains(out, "You feel "+felt) {
+					t.Errorf("scenario %q: the %s cue renders but the prompt has no felt line for it (LLM-1347)", sc.name, need)
+				}
+				// Render this need's part of the section alone: the whole section can be
+				// there for the other need, as it was when he was shown food only.
+				listed := false
+				if p.Satiation != nil {
+					for _, nv := range p.Satiation.Needs {
+						if nv.Need != need {
+							continue
+						}
+						var b strings.Builder
+						renderSatiation(&b, &SatiationView{Needs: []SatiationNeedView{nv}})
+						_, options, _ := strings.Cut(b.String(), "\n") // drop the section header
+						options = strings.TrimSpace(options)
+						listed = options != "" && strings.Contains(out, options)
+					}
+				}
+				if !listed {
+					t.Errorf("scenario %q: the %s cue renders but the prompt names no way to %s (LLM-1347)", sc.name, need, satiationVerb(need))
+				}
+			}
+		})
+	}
+	for _, need := range satiationNeeds {
+		if seen[need] == 0 {
+			t.Errorf("no scenario rendered the %s cue — the LLM-1347 invariant is vacuous for it", need)
+		}
+	}
+}
+
 // TestGoldensSettledCloseNamesTheOffer is the LLM-296 cross-scenario invariant:
 // every "## Recently settled offers" CLOSE line ("didn't go through") must name
 // what the buyer OFFERED ("Your offer of ..."), never the thin want-item-only

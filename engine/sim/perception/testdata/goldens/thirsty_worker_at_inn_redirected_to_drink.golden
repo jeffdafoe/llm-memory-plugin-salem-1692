@@ -1,0 +1,31 @@
+## Who you are
+You are Nathaniel Cole.
+
+# Your turn
+
+## Since your last turn
+1. A thirst is creeping up on you, and you have the means to see to it — better to get a drink now than to let it grow sharp.
+
+
+## You
+You feel thirsty.
+Coins in your purse: 12.
+
+## Around you
+You are inside Hannah's Inn, with Hannah Boggs.
+It is midday.
+It is about noon.
+
+Your home is at the Cole House (destination: cole_house) — you can head back there whenever you wish.
+
+## Coin between you and those here, this past week
+- You have paid Hannah Boggs 6 coins across 2 payments for goods.
+
+## What you can eat or drink
+Hannah Boggs is here with you, carrying Water (a deep drink), ~1 coins — you could offer to buy it from them now with pay_with_item, paying with coins or goods you carry (pay_items). No need to walk anywhere.
+Free to drink nearby:
+- Well — a deep drink, free, a short walk northwest (destination: village_well)
+Nearby to buy (thirst):
+- Hannah's Inn — buy a flask of water (a deep drink), ~1 coins (destination: the_inn)
+
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

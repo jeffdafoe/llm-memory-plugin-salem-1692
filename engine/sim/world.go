@@ -1030,7 +1030,8 @@ type WorldSettings struct {
 	// the upper-felt band in which the seek-work backstop redirects a resolvable-need
 	// worker to eat/drink instead of hunting odd jobs (LLM-276). A workless idle worker
 	// whose hunger/thirst sits in [threshold-margin, threshold) and can resolve it now
-	// is woken with a tend-need felt impulse rather than the seek-work one. <= 0 falls
+	// is woken with a tend-need felt impulse rather than the seek-work one. The band
+	// never starts below the awareness floor, however wide the margin (LLM-1347). <= 0 falls
 	// back to SeekWorkNeedYieldMarginDefault (5) via effectiveSeekWorkNeedYieldMargin.
 	// Live-tunable + persisted (settings/seek-work-need-margin, read side GET /settings).
 	// Engine-side only — perception keys the matching directory suppression + need-
