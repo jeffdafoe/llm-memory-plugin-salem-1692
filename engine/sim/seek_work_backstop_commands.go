@@ -359,7 +359,8 @@ var consumableNeeds = []NeedKey{"hunger", "thirst"}
 // default hunger threshold (18) a margin of 5 opens the redirect at hunger 13 — high
 // enough that a worker spends most of its day below it (still job-hunting), but with
 // a ~30-40 min cushion before the red-line so it eats calmly rather than spiraling
-// into a beg-for-food loop. Used when WorldSettings.SeekWorkNeedYieldMargin is unset
+// into a beg-for-food loop. Thirst's red line is 12, so there the awareness floor (10)
+// opens the redirect, not the margin. Used when WorldSettings.SeekWorkNeedYieldMargin is unset
 // (<= 0). Live-tunable + persisted via settings/seek-work-need-margin; the read side
 // is GET /settings.
 const SeekWorkNeedYieldMarginDefault = 5
@@ -380,7 +381,14 @@ func effectiveSeekWorkNeedYieldMargin(s WorldSettings) int {
 // thirst) that a workless idle worker should break off job-hunting to resolve right
 // now: it sits in the UPPER FELT band — at or above (red threshold - margin) but
 // still below red — and it is RESOLVABLE (consumableNeedResolvable). ok=false when
-// none qualifies, in which case the caller stamps the ordinary seek-work impulse.
+// none qualifies, in which case the caller stamps its ordinary seek-work or at-ease
+// impulse.
+//
+// The band never starts below the awareness floor (LLM-1347). Thirst's red line is 12,
+// so the margin alone opened it at 7, while the "You feel thirsty" line and the drink
+// list both start at the floor (10). The worker was told to get a drink and shown none,
+// and bought porridge. The tier check is the one perception's buildSatiation uses, so
+// the cue, the felt line and the list start together at any margin.
 //
 // The band is deliberately sub-red: a red need is the red-need backstop's job (the
 // seek-work sweep already yields to it upstream via actorActionableRedNeed), and a
@@ -397,6 +405,9 @@ func pressingResolvableConsumableNeed(w *World, a *Actor) (NeedKey, bool) {
 		level := a.Needs[need]
 		if level < threshold-margin || level >= threshold {
 			continue // below the redirect band, or already red (red-need backstop's job)
+		}
+		if NeedLabelTier(level, threshold) == NeedSilent {
+			continue // in the band but not felt yet: no felt line, no drink list
 		}
 		if consumableNeedResolvable(w, a, need) {
 			return need, true

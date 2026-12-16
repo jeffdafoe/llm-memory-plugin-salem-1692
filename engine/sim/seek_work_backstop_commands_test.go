@@ -453,6 +453,97 @@ func TestSeekWorkBackstop_RespectsTunedNeedMargin(t *testing.T) {
 	}
 }
 
+// drinkVendorWorld is foodVendorWorld whose keeper also sells water, so hunger and
+// thirst can both be resolved.
+func drinkVendorWorld(subject *Actor) *World {
+	w := foodVendorWorld(subject)
+	w.Actors["keeper"].Inventory["water"] = 5
+	w.ItemKinds["water"] = &ItemKindDef{Satisfies: []ItemSatisfaction{{Attribute: "thirst", Immediate: 8}}}
+	w.Recipes["water"] = &ItemRecipe{OutputItem: "water", RetailPrice: 1}
+	return w
+}
+
+// TestSeekWorkBackstop_TendNeedStartsWhereTheNeedIsFelt is LLM-1347: the tend-need
+// cue must not start below the awareness floor (10), where the prompt has no felt line
+// and no drink list. The margin alone puts thirst's band at 7 (red line 12), and the
+// live Nathaniel Cole was told to get a drink, was shown none, and bought porridge.
+// want "" means no tend-need warrant: the worker gets the ordinary seek-work one.
+func TestSeekWorkBackstop_TendNeedStartsWhereTheNeedIsFelt(t *testing.T) {
+	cases := []struct {
+		name   string
+		needs  map[NeedKey]int
+		margin int // 0 = the default (5)
+		want   NeedKey
+	}{
+		{"thirst 6, below the margin band", map[NeedKey]int{"thirst": 6}, 0, ""},
+		{"thirst 7, not felt", map[NeedKey]int{"thirst": 7}, 0, ""},
+		{"thirst 8, not felt", map[NeedKey]int{"thirst": 8}, 0, ""},
+		{"thirst 9, not felt", map[NeedKey]int{"thirst": 9}, 0, ""},
+		{"thirst 10", map[NeedKey]int{"thirst": 10}, 0, "thirst"},
+		{"thirst 11", map[NeedKey]int{"thirst": 11}, 0, "thirst"},
+
+		{"hunger 12, below the margin band", map[NeedKey]int{"hunger": 12}, 0, ""},
+		{"hunger 13", map[NeedKey]int{"hunger": 13}, 0, "hunger"},
+		{"hunger 14", map[NeedKey]int{"hunger": 14}, 0, "hunger"},
+		{"hunger 15", map[NeedKey]int{"hunger": 15}, 0, "hunger"},
+		{"hunger 16", map[NeedKey]int{"hunger": 16}, 0, "hunger"},
+		{"hunger 17", map[NeedKey]int{"hunger": 17}, 0, "hunger"},
+
+		// A margin of 12 reaches down to hunger 6 and thirst 0; the floor holds both at 10.
+		{"wide margin, thirst 1", map[NeedKey]int{"thirst": 1}, 12, ""},
+		{"wide margin, thirst 9", map[NeedKey]int{"thirst": 9}, 12, ""},
+		{"wide margin, thirst 10", map[NeedKey]int{"thirst": 10}, 12, "thirst"},
+		{"wide margin, hunger 9", map[NeedKey]int{"hunger": 9}, 12, ""},
+		{"wide margin, hunger 10", map[NeedKey]int{"hunger": 10}, 12, "hunger"},
+
+		// Hunger is looked at first. One that is not felt must not hide a felt thirst.
+		{"wide margin, hunger 9 and thirst 10", map[NeedKey]int{"hunger": 9, "thirst": 10}, 12, "thirst"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			a := homedWorker("w")
+			a.Needs = tc.needs
+			a.Coins = 5
+			w := drinkVendorWorld(a)
+			w.Settings.SeekWorkNeedYieldMargin = tc.margin
+			tm := evalSeekWork(t, w, seekNoon)
+			if tm.Stamped != 1 {
+				t.Fatalf("Stamped = %d, want 1; telemetry=%+v", tm.Stamped, tm)
+			}
+			var got NeedKey
+			for _, wm := range a.Warrants {
+				if r, ok := wm.Reason.(TendNeedWarrantReason); ok {
+					got = r.Need
+				}
+			}
+			if got != tc.want {
+				t.Errorf("tend-need warrant for %q, want %q; kinds=%v", got, tc.want, warrantKinds(a))
+			}
+			if hasSeekWorkWarrant(a) != (tc.want == "") {
+				t.Errorf("seek_work warrant = %v, want %v; kinds=%v", hasSeekWorkWarrant(a), tc.want == "", warrantKinds(a))
+			}
+		})
+	}
+}
+
+// TestSeekWorkBackstop_UnfeltThirstLeavesTheComfortableWorkerAtEase (LLM-1347): a
+// worker at the coin ceiling with a thirst he does not feel gets the at-ease impulse,
+// not the go-earn one. The skipped need falls through to the same arms as no need at all.
+func TestSeekWorkBackstop_UnfeltThirstLeavesTheComfortableWorkerAtEase(t *testing.T) {
+	a := homedWorker("w")
+	a.InsideStructureID = "" // out in the village — at home at-ease is withheld (LLM-571)
+	a.Needs = map[NeedKey]int{"thirst": 9}
+	a.Coins = SeekWorkCoinCeilingDefault
+	w := drinkVendorWorld(a)
+	tm := evalSeekWork(t, w, seekNoon)
+	if tm.Stamped != 1 || tm.AtEase != 1 || tm.Redirected != 0 {
+		t.Errorf("Stamped=%d AtEase=%d Redirected=%d, want 1/1/0; telemetry=%+v", tm.Stamped, tm.AtEase, tm.Redirected, tm)
+	}
+	if !hasAtEaseWarrant(a) || hasTendNeedWarrant(a) || hasSeekWorkWarrant(a) {
+		t.Errorf("want only an at_ease warrant; kinds=%v", warrantKinds(a))
+	}
+}
+
 // TestSeekWorkBackstop_YieldsToRedNeed: a workless worker that is ALSO red on a
 // need is left to the red-need backstop (eat before work) — no seek-work warrant.
 func TestSeekWorkBackstop_YieldsToRedNeed(t *testing.T) {
