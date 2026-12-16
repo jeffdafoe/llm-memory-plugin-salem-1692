@@ -107,29 +107,40 @@ type courtDayTest struct {
 
 // village gives the villagers their turns while a question of his stands, and lets the
 // clock run: nothing else moves it, because the runner waits for the answer.
+//
+// The time goes by before the turn, never after it. An answer can end the question, and from
+// that moment the runner moves the clock: with two of them at it, the time at which he does
+// the next thing would be another one in each run (LLM-1344).
 func (d *courtDayTest) village(ctx context.Context) {
 	for ; ctx.Err() == nil; time.Sleep(200 * time.Microsecond) {
-		res, err := d.w.SendContext(ctx, sim.CourtTestimony(0, d.time()))
-		if err != nil {
+		if d.standing(ctx) == nil {
 			continue
-		}
-		view := res.(sim.CourtTestimonyView)
-		if view.Standing == nil {
-			continue
-		}
-		if who := view.Standing.Turn; who != nil {
-			d.turn(who.ID, d.next(who.Name))
-		}
-		// A player writes when the question is for them, or for the room.
-		for name := range d.players {
-			if _, said := d.answers[name]; said && view.Standing.Turn == nil {
-				if words := d.next(name); words != "" {
-					d.send(sim.SpeakTo(d.players[name], words, "", nil, false, d.time()))
-				}
-			}
 		}
 		d.pass(2 * time.Second)
+		asked := d.standing(ctx) // its time can be up now
+		if asked == nil {
+			continue
+		}
+		if asked.Turn != nil {
+			d.turn(asked.Turn.ID, d.next(asked.Turn.Name))
+			continue
+		}
+		// A player writes when the question is for them, or for the room.
+		for name, id := range d.players {
+			if words := d.next(name); words != "" {
+				d.send(sim.SpeakTo(id, words, "", nil, false, d.time()))
+			}
+		}
 	}
+}
+
+// standing is the question that stands now, or nil.
+func (d *courtDayTest) standing(ctx context.Context) *sim.CourtStanding {
+	res, err := d.w.SendContext(ctx, sim.CourtTestimony(0, d.time()))
+	if err != nil {
+		return nil // the court does not sit
+	}
+	return res.(sim.CourtTestimonyView).Standing
 }
 
 func (d *courtDayTest) next(name string) string {
@@ -247,6 +258,9 @@ func (d *courtDayTest) look() {
 	now := d.time()
 	_, err := d.w.Send(sim.CourtCallStatus(now))
 	room := d.send(sim.CourtRoom(now)).(sim.CourtRoomView)
+	// When a question ends because its time is up, the village and the runner can both be here.
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	note := func(on bool, begun, ended string) {
 		if on && d.seen[begun] == "" {
 			d.seen[begun] = now.Format("15:04")
