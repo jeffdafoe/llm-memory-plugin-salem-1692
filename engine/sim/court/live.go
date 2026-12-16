@@ -35,7 +35,7 @@ const (
 	// readingTries is how often a reading is started before the case goes without a
 	// live court.
 	readingTries = 2
-	// entrance is how long the room window takes to walk him from the door to the front.
+	// entrance is how long the room window takes to walk him from his door to the pulpit.
 	entrance = 6 * time.Second
 	// aftermath is how long he stays when his last words have been read.
 	aftermath = 10 * time.Second

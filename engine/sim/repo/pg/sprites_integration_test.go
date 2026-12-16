@@ -16,7 +16,10 @@ package pg
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
@@ -236,6 +239,35 @@ func TestIntegration_Sprites_VisitorOutfits(t *testing.T) {
 		}
 		if layers[0].Sheet != s.Sheet {
 			t.Errorf("%q: first layer %q, want the body sheet %q", name, layers[0].Sheet, s.Sheet)
+		}
+	}
+}
+
+// The Magistrate's own look (LLM-1326): the row the engine names by id is seeded as a
+// salem_base rig sprite, every layer a sheet the client has, and it is not one the
+// editor offers for a villager.
+func TestIntegration_Sprites_Magistrate(t *testing.T) {
+	f := newFixture(t)
+	got, err := NewSpritesRepo(f.Pool).LoadAll(t.Context())
+	if err != nil {
+		t.Fatalf("LoadAll: %v", err)
+	}
+	s := got[sim.MagistrateSpriteID]
+	if s == nil {
+		t.Fatalf("no sprite %s", sim.MagistrateSpriteID)
+	}
+	if s.Rig != "salem_base" || sim.IsStockSprite(s) {
+		t.Errorf("rig %q, offered in the editor %v; want salem_base, his alone", s.Rig, sim.IsStockSprite(s))
+	}
+	var layers []struct {
+		Sheet string `json:"sheet"`
+	}
+	if err := json.Unmarshal(s.Layers, &layers); err != nil || len(layers) == 0 || layers[0].Sheet != s.Sheet {
+		t.Fatalf("layers %s (%v), want the body sheet first", s.Layers, err)
+	}
+	for _, l := range layers {
+		if _, err := os.Stat(filepath.Join("../../../../client", strings.TrimPrefix(l.Sheet, "res://"))); err != nil {
+			t.Errorf("%s: %v", l.Sheet, err)
 		}
 	}
 }

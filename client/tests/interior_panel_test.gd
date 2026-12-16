@@ -126,6 +126,9 @@ const TESTS := [
     "_test_hall_doors_swing",
     "_test_near_door",
     "_test_near_door_kept_open_by_keeper",
+    "_test_magistrate_comes_and_goes",
+    "_test_magistrate_out_on_one_clock",
+    "_test_court_art_packed",
     "_test_tent_bedroll_tap",
     "_test_sleep_tint",
     "_test_packed_room_art",
@@ -6238,6 +6241,199 @@ func _test_packed_room_sheets() -> void:
             near += 1
             _check("%s: the near door at density 2" % key, int(InteriorRooms.ROOMS[key].get("density", 1)), 2)
     _check("twelve rooms have a near door", near, 12)
+    _done()
+
+
+const MEETING := "019d9dd0-27db-728f-843a-5c9276b340d1"
+
+
+## The pieces that lie on the pulpit now: "no_court" the Bible's, "court" the papers'.
+func _on_the_pulpit() -> Array:
+    var out := []
+    for child in _panel._people.get_children():
+        if child.has_meta("when") and child.visible:
+            out.append(str(child.get_meta("when")))
+    return out
+
+
+## LLM-1326: the Magistrate comes in by his own door, not the front one, walks up
+## the stair into the pulpit and stands behind its front; the court's papers lie
+## there once he is in it. A redraw on the way carries him on. He goes as he came,
+## and one who leaves half way turns round without going up first. Nobody else can
+## tap their way into the pulpit.
+func _test_magistrate_comes_and_goes() -> void:
+    _clear_people()
+    _panel.close()
+    _person("gideon", _farmer(), MEETING, {"work_structure_id": MEETING})
+    _panel.open(MEETING)
+    var court: Dictionary = _panel.room["court"]
+    var home := Vector2(int(court["x"]), int(court["y"]))
+    var way: Array = court["way"]
+    _check("the Bible lies on the pulpit", _on_the_pulpit(), ["no_court"])
+    _check("his door is shut", [_panel._court_door != null, _panel._court_door.visible], [true, false])
+    _check("his place is no floor", InteriorRooms.walkable(_panel.room, court["square"]), false)
+    _check("a tap on the pulpit does not mean it", InteriorRooms.square_at(_panel.room, home) == court["square"], false)
+
+    var him := _person("court-magistrate", _farmer(), MEETING)
+    him.set_meta("room_square", [court["square"].x, court["square"].y])
+    _panel.refresh()
+    var holder: Node2D = _panel._holder("court-magistrate")
+    _check("he starts at his own door, unseen", [holder.position, holder.modulate.a], [court["door"], 0.0])
+    _check("and goes up the stair to his place", holder.get_meta("route_left"), way + [home])
+    _check("his door opens, the front door does not", [_panel._court_hold > 0.0, _panel._near_hold], [true, 0.0])
+    _panel._shut_doors(_panel.HALL_DOOR_SWING)
+    _check("open as he steps in", [_panel._court_door.visible, _panel._court_door.frame], [true, InteriorRooms.COURT_DOOR_FRAMES - 1])
+    _check("no papers before he is there", _on_the_pulpit(), ["no_court"])
+
+    # Redrawn past the stair's foot (somebody comes in): on from there, not back.
+    var first_leg: float = (court["door"] as Vector2).distance_to(way[0]) / _panel.WALK_SPEED
+    (holder.get_meta("walking") as Tween).custom_step(first_leg + 0.2)
+    var part: Vector2 = holder.position
+    _person("late", _farmer(), MEETING)
+    _panel.refresh()
+    holder = _panel._holder("court-magistrate")
+    _check("a redraw leaves him where he was", holder.position.distance_to(part) < 0.01, true)
+    _check("with the rest of his way before him", holder.get_meta("route_left"), [way[1], home])
+    _finish_walk(holder)
+    _check("in the pulpit, facing the benches", [holder.position, holder.has_meta("entering"), _panel._sprite_of(holder).animation], [home, false, &"south_idle"])
+    _check("the papers lie there now, and only they", _on_the_pulpit(), ["court"])
+    var front: Array = _panel._people.get_children().filter(func(c): return c.has_meta("when") and c.visible)
+    _check("he stands behind its front", holder.position.y < front[0].position.y, true)
+    _panel._shut_doors(_panel.HALL_DOOR_HOLD + 0.1)
+    _panel._shut_doors(_panel.HALL_DOOR_SWING + 0.1)
+    _check("his door is shut again", _panel._court_door.visible, false)
+
+    # Out, down the stair; his door is open when he reaches it.
+    _world.placed_npcs.erase("court-magistrate")
+    _panel.refresh()
+    var ghost: Node2D = _panel._leaving("court-magistrate")
+    _check("down the stair and out by his door", ghost.get_meta("route_left"), [way[1], way[0], court["door"]])
+    _check("he takes his papers", _on_the_pulpit(), ["no_court"])
+    (ghost.get_meta("door_swing") as Tween).custom_step(600.0)
+    _check("his door opens for him, the front door does not", [_panel._court_hold > 0.0, _panel._near_hold], [true, 0.0])
+    _finish_walk(ghost)
+    _check("gone, at his door", [ghost.is_queued_for_deletion(), ghost.position], [true, court["door"]])
+    ghost.free()
+
+    # Away again before the stair: straight back.
+    _world.placed_npcs["court-magistrate"] = him
+    _panel.refresh()
+    (_panel._holder("court-magistrate").get_meta("walking") as Tween).custom_step(0.2)
+    _world.placed_npcs.erase("court-magistrate")
+    _panel.refresh()
+    ghost = _panel._leaving("court-magistrate")
+    _check("caught at his door: not up the stair first", ghost.get_meta("route_left"), [court["door"]])
+    ghost.free()
+
+    # A window opened while he sits: he is there, with his papers, and no door moves.
+    _panel.close()
+    _world.placed_npcs["court-magistrate"] = him
+    _panel.open(MEETING)
+    holder = _panel._holder("court-magistrate")
+    _check("found in the pulpit", [holder.position, holder.modulate.a, holder.has_meta("entering")], [home, 1.0, false])
+    _check("with his papers, the door shut", [_on_the_pulpit(), _panel._court_hold], [["court"], 0.0])
+    him.free()
+    _world.placed_npcs.erase("court-magistrate")
+    _panel.close()
+    _done()
+
+
+## LLM-1326: his walk out, its fade and his door run together: the door stands open
+## before he starts to fade at its sill. Back while he is still going out, or with the
+## window shut and opened again, nothing of the old way out is left: he is whole, and
+## no door moves for a ghost.
+func _test_magistrate_out_on_one_clock() -> void:
+    _clear_people()
+    _panel.close()
+    var him := _person("court-magistrate", _farmer(), MEETING)
+    var plan: Dictionary = _catalog().rooms[MEETING]
+    him.set_meta("room_square", plan["court"]["square"])
+    _panel.open(MEETING)
+    var court: Dictionary = _panel.room["court"]
+    var home := Vector2(int(court["x"]), int(court["y"]))
+
+    _world.placed_npcs.erase("court-magistrate")
+    _panel.refresh()
+    var ghost: Node2D = _panel._leaving("court-magistrate")
+    var walks: Tween = ghost.get_meta("walking")
+    var fades: Tween = ghost.get_meta("fade")
+    var opens: Tween = ghost.get_meta("door_swing")
+    var open_at_fade := -1
+    for i in 400:
+        for tween in [walks, fades, opens]:
+            if tween.is_valid():
+                tween.custom_step(0.02)
+        _panel._shut_doors(0.02)
+        if open_at_fade < 0 and ghost.modulate.a < 1.0:
+            open_at_fade = _panel._court_door.frame
+        if ghost.is_queued_for_deletion():
+            break
+    _check("the door is open when he starts to fade", open_at_fade, InteriorRooms.COURT_DOOR_FRAMES - 1)
+    _check("gone at the sill, faded, the door still open",
+        [ghost.position, ghost.modulate.a, _panel._court_door.frame], [court["door"], 0.0, InteriorRooms.COURT_DOOR_FRAMES - 1])
+    ghost.free()
+
+    # Redrawn half faded in: on from that, up to whole.
+    _world.placed_npcs["court-magistrate"] = him
+    _panel.refresh()
+    var holder: Node2D = _panel._holder("court-magistrate")
+    (holder.get_meta("fade") as Tween).custom_step(_panel.FADE_SECONDS / 2.0)
+    var part: float = holder.modulate.a
+    _person("late", _farmer(), MEETING)
+    _panel.refresh()
+    holder = _panel._holder("court-magistrate")
+    _check("a redraw keeps how far he had come in", [part > 0.2 and part < 0.8, is_equal_approx(holder.modulate.a, part)], [true, true])
+    (holder.get_meta("fade") as Tween).custom_step(_panel.FADE_SECONDS)
+    _check("then whole", holder.modulate.a, 1.0)
+    _finish_walk(holder)
+
+    # Back while he is on his way out.
+    _world.placed_npcs.erase("court-magistrate")
+    _panel.refresh()
+    opens = _panel._leaving("court-magistrate").get_meta("door_swing")
+    _world.placed_npcs["court-magistrate"] = him
+    _panel.refresh()
+    _panel._court_hold = 0.0
+    opens.custom_step(600.0)
+    _check("back: the one walking out is gone, and can no longer open the door",
+        [_panel._leaving("court-magistrate") == null, _panel._court_hold], [true, 0.0])
+    holder = _panel._holder("court-magistrate")
+    (holder.get_meta("fade") as Tween).custom_step(600.0)
+    _finish_walk(holder)
+    _check("and he is whole in the pulpit", [holder.position, holder.modulate.a], [home, 1.0])
+
+    # The window shut on his way out, and opened again.
+    _world.placed_npcs.erase("court-magistrate")
+    _panel.refresh()
+    opens = _panel._leaving("court-magistrate").get_meta("door_swing")
+    _panel.close()
+    _panel.open(MEETING)
+    opens.custom_step(600.0)
+    _check("opened again: nobody walks out, no door moves",
+        [_panel._leaving("court-magistrate") == null, _panel._court_hold, _panel._court_door.visible], [true, 0.0, false])
+    him.free()
+    _panel.close()
+    _done()
+
+
+## LLM-1326: the court's own art: his door's frames, the first the shut door as the
+## room's wall has it, and papers the size of the pulpit's front they stand in for.
+func _test_court_art_packed() -> void:
+    var room: Dictionary = InteriorRooms.ROOMS[MEETING]
+    var d := int(room["density"])
+    var art: Dictionary = room["court_art"]
+    var door := (load(art["door"]) as Texture2D).get_image()
+    var wall := (load(room["sheet"]) as Texture2D).get_image()
+    for im in [door, wall]:
+        im.convert(Image.FORMAT_RGBA8)
+    _check("whole frames", door.get_width() % InteriorRooms.COURT_DOOR_FRAMES, 0)
+    var one := Vector2i(door.get_width() / InteriorRooms.COURT_DOOR_FRAMES, door.get_height())
+    _check("shut, it is the door in the wall",
+        door.get_region(Rect2i(Vector2i.ZERO, one)).get_data() == wall.get_region(Rect2i(art["door_at"] * d, one)).get_data(), true)
+    var front: Dictionary = room["pieces"].filter(func(p): return p.get("when", "") == "no_court")[0]
+    var papers := load(art["papers"]) as Texture2D
+    _check("the papers stand in for the pulpit's front", [Vector2i(papers.get_size()), art["papers_at"], art["papers_sort"]],
+        [Vector2i(front["w"], front["h"]) * d, Vector2i(front["x"], front["y"]), front["sort_y"]])
     _done()
 
 
