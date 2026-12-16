@@ -492,10 +492,14 @@ func ClearCourtTestimony(now time.Time) Command {
 	}}
 }
 
-// CourtReadingTime is how long the room needs to read a line before the next one.
+// CourtReadingTime is how long the room needs to read a line before the next one. The
+// pace is the client's speech bubble's (speech_bubble.gd: 18 characters a second, 56 ms
+// each, at least 5 seconds, and some time over), so that what comes next does not arrive while
+// the bubble is still on this line. The bubble cuts a line into pages that depend on the
+// screen, so this follows it closely and not exactly; a line that comes early waits there.
 func CourtReadingTime(line string) time.Duration {
-	d := time.Duration(utf8.RuneCountInString(line)) * 50 * time.Millisecond
-	return max(d, 4*time.Second)
+	d := time.Duration(utf8.RuneCountInString(line))*56*time.Millisecond + 2*time.Second
+	return max(d, 5*time.Second)
 }
 
 // courtOr is v, or the standard value when v is not set.

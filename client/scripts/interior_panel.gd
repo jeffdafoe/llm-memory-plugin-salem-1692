@@ -3255,17 +3255,9 @@ func say(npc_id: String, text: String) -> void:
     # A mender stops the work to speak, a while (LLM-780); _mend stands them.
     if _mending(holder):
         _mend_hold[npc_id] = SPEAK_HOLD
-    var existing := holder.get_node_or_null(BUBBLE_NODE)
-    if existing != null:
-        # Out of the tree now, or the new bubble would be renamed (as world.gd).
-        holder.remove_child(existing)
-        existing.queue_free()
-    var bubble: Node2D = SpeechBubbleScript.new()
-    bubble.name = BUBBLE_NODE
-    bubble.anchor_y = BUBBLE_ANCHOR_Y
-    bubble.opens_left = _opens_left_at(holder)
-    holder.add_child(bubble)
-    bubble.setup(text)
+    SpeechBubbleScript.say_over(holder, BUBBLE_NODE, text, func(bubble: Node2D):
+        bubble.anchor_y = BUBBLE_ANCHOR_Y
+        bubble.opens_left = _opens_left_at(holder))
 
 
 ## Whether the fiddler of this room is drawn walking, on the way to play

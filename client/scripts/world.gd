@@ -4403,17 +4403,7 @@ func _spawn_speech_bubble(npc_id: String, text: String) -> void:
     var container: Node2D = placed_npcs.get(npc_id, null)
     if container == null:
         return
-    var existing: Node = container.get_node_or_null(SPEECH_BUBBLE_NODE_NAME)
-    if existing != null:
-        # Out of the tree NOW, not at the end of the frame: still a child, it
-        # would make Godot rename the new bubble, which the next line could
-        # then never find to replace — the speaker's bubbles would stack.
-        container.remove_child(existing)
-        existing.queue_free()
-    var bubble: Node2D = SpeechBubbleScript.new()
-    bubble.name = SPEECH_BUBBLE_NODE_NAME
-    container.add_child(bubble)
-    bubble.setup(text)
+    SpeechBubbleScript.say_over(container, SPEECH_BUBBLE_NODE_NAME, text)
 
 ## WS event — generic narration-worthy thing happened in a room.
 ## Covers act/departure/(future arrival, pay, ...). Subscribers filter
@@ -4480,17 +4470,7 @@ func spawn_structure_bubble(structure_id: String, text: String) -> void:
     var container: Node2D = placed_objects.get(structure_id, null)
     if container == null:
         return
-    var existing: Node = container.get_node_or_null(SPEECH_BUBBLE_NODE_NAME)
-    if existing != null:
-        # Out of the tree NOW, not at the end of the frame: still a child, it
-        # would make Godot rename the new bubble, which the next line could
-        # then never find to replace — the speaker's bubbles would stack.
-        container.remove_child(existing)
-        existing.queue_free()
-    var bubble: Node2D = SpeechBubbleScript.new()
-    bubble.name = SPEECH_BUBBLE_NODE_NAME
-    container.add_child(bubble)
-    bubble.setup(text)
+    SpeechBubbleScript.say_over(container, SPEECH_BUBBLE_NODE_NAME, text)
 
 ## Generated content was posted on a placement (ZBBS-112 in v1). Fed by the v2
 ## `noticeboard_content_changed` WS frame (ZBBS-HOME-293) via

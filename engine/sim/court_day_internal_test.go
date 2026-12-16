@@ -296,13 +296,14 @@ func TestCourtLimitCutsNothingOff(t *testing.T) {
 		w, _ := courtDayWorld(t)
 		said := hisLines(w)
 		mustCourt(t, w, OpenCourt(closes, courtClock(12, 0)))
-		line := strings.Repeat("word ", 100) // 25 seconds
+		line := strings.TrimSpace(strings.Repeat("word ", 100)) // about half a minute
+		read := closes.Add(-5 * time.Second).Add(CourtReadingTime(line))
 		mustCourt(t, w, SayInCourt(line, "", closes.Add(-5*time.Second)))
-		evaluateFamiliars(w, closes.Add(18*time.Second))
+		evaluateFamiliars(w, read.Add(-time.Second))
 		if len(*said) != 1 {
 			t.Fatalf("he speaks into his own line: %q", *said)
 		}
-		evaluateFamiliars(w, closes.Add(20*time.Second))
+		evaluateFamiliars(w, read.Add(time.Second))
 		if len(*said) != 2 || (*said)[1] != courtTimeUp {
 			t.Errorf("he said %q", *said)
 		}
@@ -660,9 +661,9 @@ func TestCourtFreeAt(t *testing.T) {
 		t.Errorf("with no court: %v", free)
 	}
 	mustCourt(t, w, OpenCourt(courtClock(12, 45), courtClock(12, 0)))
-	line := strings.Repeat("word ", 40) // 10 seconds
+	line := strings.TrimSpace(strings.Repeat("word ", 40))
 	mustCourt(t, w, SayInCourt(line, "", now))
-	if free := mustCourt(t, w, CourtFreeAt(now.Add(time.Second))).(time.Time); free.Sub(now) < 9*time.Second || free.Sub(now) > 10*time.Second {
+	if free := mustCourt(t, w, CourtFreeAt(now.Add(time.Second))).(time.Time); free.Sub(now) != CourtReadingTime(line) {
 		t.Errorf("after a line: %v later", free.Sub(now))
 	}
 	if free := mustCourt(t, w, CourtFreeAt(now.Add(time.Minute))).(time.Time); !free.Equal(now.Add(time.Minute)) {
