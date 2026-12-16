@@ -830,6 +830,12 @@ type Payload struct {
 	// nil, refunding five coins on a debt that never existed.
 	CoinDealings []CoinDealingsPeerView
 
+	// NearbyPeople are the names of the people in the conversation whom the
+	// subject knows and may keep a relationship file on (buildNearbyPeople).
+	// Render does not use it: the harness sends it as llm.Request.NearbyPeople,
+	// and memory-api attaches the files. LLM-1324.
+	NearbyPeople []string
+
 	// Forage surfaces a grower-seller's own forage-to-sell bushes when their
 	// harvested stock of an item is low (< RestockReorderPct of cap) — each low
 	// `forage` RestockEntry, the on-hand/cap, the ripe count across the actor's
