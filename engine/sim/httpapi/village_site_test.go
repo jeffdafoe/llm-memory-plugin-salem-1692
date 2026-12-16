@@ -125,7 +125,7 @@ func startVillageSite(t *testing.T, upstream string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	addr, redirectAddr := freeAddr(t), freeAddr(t)
+	addr, redirectAddr := twoFreeAddrs(t)
 	_, upstreamPort, _ := net.SplitHostPort(upstream)
 	site := strings.NewReplacer(
 		"{{ village_server_name }}", "village.test",
@@ -178,13 +178,21 @@ func startVillageSite(t *testing.T, upstream string) string {
 	return ""
 }
 
-// freeAddr returns a loopback address with a free port.
-func freeAddr(t *testing.T) string {
+// twoFreeAddrs returns two loopback addresses with free, different ports. Both
+// listeners are open at the same time: the system can give the port of a closed
+// listener to the next one, and nginx then answers on the site's address with
+// the redirect to https (LLM-1338).
+func twoFreeAddrs(t *testing.T) (string, string) {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	first, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer l.Close()
-	return l.Addr().String()
+	defer first.Close()
+	second, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	return first.Addr().String(), second.Addr().String()
 }
