@@ -38,7 +38,7 @@ func posterServer(t *testing.T, status int, cap *capture) *HTTPPoster {
 		_, _ = w.Write([]byte(`{"ok":true}`))
 	}))
 	t.Cleanup(srv.Close)
-	return NewHTTPPoster(srv.URL, "engine-key-123")
+	return NewHTTPPoster(srv.URL, "engine-key-123", "America/New_York")
 }
 
 func readAll(r *http.Request) ([]byte, error) {
@@ -81,6 +81,7 @@ func TestPostDay_Success(t *testing.T) {
 		SlugPrefix string `json:"slug_prefix"`
 		Actor      string `json:"actor"`
 		Day        string `json:"day"`
+		Timezone   string `json:"timezone"`
 		Events     []struct {
 			At      time.Time      `json:"at"`
 			Kind    string         `json:"kind"`
@@ -93,6 +94,10 @@ func TestPostDay_Success(t *testing.T) {
 	}
 	if body.Agent != "salem-vendor" || body.Day != "2026-06-03" {
 		t.Errorf("envelope = {agent:%q day:%q}, want salem-vendor/2026-06-03", body.Agent, body.Day)
+	}
+	// The API labels the day's lines in the village's timezone (LLM-1346).
+	if body.Timezone != "America/New_York" {
+		t.Errorf("timezone = %q, want America/New_York", body.Timezone)
 	}
 	if body.SlugPrefix != "ezekiel-crane/" || body.Actor != "Ezekiel Crane" {
 		t.Errorf("shared fields = {slug_prefix:%q actor:%q}, want ezekiel-crane//Ezekiel Crane", body.SlugPrefix, body.Actor)

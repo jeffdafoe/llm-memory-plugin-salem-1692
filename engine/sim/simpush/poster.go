@@ -49,11 +49,17 @@ type pushEvent struct {
 // carry a shared-VA villager's memory partition + display name (LLM-515); both
 // omitempty so a dedicated VA's body is unchanged (empty prefix, and the API
 // ignores actor for dedicated agents).
+//
+// Day is a UTC day and the event instants are UTC. Timezone is the village's
+// (world_timezone), which the API writes the "[Weekday HH:MM Name]" labels in:
+// the dream writers take a label at face value, so a UTC one makes a supper at
+// 6:32 PM a visit near midnight (LLM-1346).
 type pushBody struct {
 	Agent      string      `json:"agent"`
 	SlugPrefix string      `json:"slug_prefix,omitempty"`
 	Actor      string      `json:"actor,omitempty"`
 	Day        string      `json:"day"`
+	Timezone   string      `json:"timezone"`
 	Events     []pushEvent `json:"events"`
 }
 
@@ -61,22 +67,28 @@ type pushBody struct {
 type HTTPPoster struct {
 	baseURL    string
 	apiKey     string
+	timezone   string
 	httpClient *http.Client
 }
 
 // NewHTTPPoster builds the poster. baseURL is the memory-api root (the path is
 // appended here); apiKey is the salem-engine service key sent as a Bearer
-// token. Panics on empty inputs (wiring bug, surfaced at startup).
-func NewHTTPPoster(baseURL, apiKey string) *HTTPPoster {
+// token; timezone is the village's IANA timezone name, sent with each day.
+// Panics on empty inputs (wiring bug, surfaced at startup).
+func NewHTTPPoster(baseURL, apiKey, timezone string) *HTTPPoster {
 	if baseURL == "" {
 		panic("simpush: NewHTTPPoster requires a non-empty baseURL")
 	}
 	if apiKey == "" {
 		panic("simpush: NewHTTPPoster requires a non-empty apiKey")
 	}
+	if timezone == "" {
+		panic("simpush: NewHTTPPoster requires a non-empty timezone")
+	}
 	return &HTTPPoster{
 		baseURL:    strings.TrimRight(baseURL, "/"),
 		apiKey:     apiKey,
+		timezone:   timezone,
 		httpClient: &http.Client{Timeout: pushTimeout},
 	}
 }
@@ -101,6 +113,7 @@ func (p *HTTPPoster) PostDay(ctx context.Context, agent, slugPrefix, actorName, 
 		SlugPrefix: slugPrefix,
 		Actor:      actorName,
 		Day:        day,
+		Timezone:   p.timezone,
 		Events:     toWireEvents(events),
 	})
 	if err != nil {

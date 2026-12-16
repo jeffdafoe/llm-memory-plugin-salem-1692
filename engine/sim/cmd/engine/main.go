@@ -336,7 +336,7 @@ func main() {
 	// with the same key the LLM client uses.
 	simPush := simpush.NewDispatcher(
 		pg.NewSimPushStore(pool),
-		simpush.NewHTTPPoster(llmMemoryURL, engineKey),
+		simpush.NewHTTPPoster(llmMemoryURL, engineKey, world.Settings.Timezone),
 	)
 
 	// vaBudgetHealth records which VAs the LLM boundary is currently refusing for
