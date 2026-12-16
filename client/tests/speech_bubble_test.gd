@@ -46,6 +46,9 @@ const TESTS := [
     "_test_blank_speech_draws_no_bubble",
     "_test_art_text_is_ui_sized_and_smooth",
     "_test_a_speaker_has_one_bubble",
+    "_test_a_waiting_line_hurries_the_page",
+    "_test_at_most_two_lines_wait",
+    "_test_a_fourth_in_a_stack_goes_on_with_its_next_line",
     "_test_side_by_side_speakers_stack_apart",
     "_test_far_apart_speakers_keep_their_place",
     "_test_a_stack_holds_three",
@@ -590,11 +593,105 @@ func _test_a_speaker_has_one_bubble() -> void:
             if not c.is_queued_for_deletion():
                 live.append(c)
         _check("one bubble after three lines (%s, got %d)" % [pair[0], live.size()], live.size() == 1)
-        _check("it is the last line's bubble (%s)" % pair[0],
-            live.size() == 1 and live[0].name == world.SPEECH_BUBBLE_NODE_NAME and live[0]._wrapped_lines[0] == "Third line.")
+        if live.size() != 1:
+            continue
+        # The lines follow each other in it, none lost (LLM-1341).
+        var bubble: Node2D = live[0]
+        _check("under its own name (%s)" % pair[0], bubble.name == world.SPEECH_BUBBLE_NODE_NAME)
+        for line in ["First line.", "Second line.", "Third line."]:
+            _check("%s is shown in its turn (%s, got %s)" % [line, pair[0], bubble._wrapped_lines[0]], bubble._wrapped_lines[0] == line)
+            bubble._next_page()
+        _check("gone after the last (%s)" % pair[0], bubble.is_queued_for_deletion())
+        # A line in the same frame as the old bubble goes: a bubble of its own, its name kept.
+        if pair[0] == "villager":
+            world._spawn_speech_bubble("josiah", "Fourth line.")
+        else:
+            world.spawn_structure_bubble("store", "Fourth line.")
+        var fresh: Node2D = holder.get_node_or_null(world.SPEECH_BUBBLE_NODE_NAME)
+        _check("the next line has a new bubble of that name (%s)" % pair[0],
+            fresh != null and fresh != bubble and fresh._wrapped_lines[0] == "Fourth line.")
     npc.queue_free()
     shop.queue_free()
     world.free()
+    _done()
+
+## LLM-1341: with a line waiting, the page on show stays for its reading time alone,
+## counted from when it came up; read long enough, it turns at once. Every page of
+## both lines is shown. The bubble takes the size of each line.
+func _test_a_waiting_line_hurries_the_page() -> void:
+    var art_before: Texture2D = _script._art_sheet  # the live-camera bubble still draws with it
+    _set_art(null)
+    var bubble: Node2D = _spawn(HAGGLE_TEXT)
+    var full: float = bubble._page_lifetime(0)
+    bubble.follow_with("Aye.")
+    var hurried: float = bubble._page_lifetime(0)
+    _check("a waiting line hurries the page (%.1f of %.1f s)" % [hurried, full], hurried < full and hurried >= _script.MIN_HURRIED_LIFETIME)
+    _check("the page on show has the hurried time left", absf(bubble._page_timer.time_left - hurried) < 0.1)
+    _check("the line on show stays on show", bubble._wrapped_lines == bubble._pages[0])
+    # A second line does not start the page's time again.
+    bubble._page_timer.start(1.0)
+    bubble.follow_with("And the meat.")
+    _check("another line gives the page no new time (%.2f s left)" % bubble._page_timer.time_left, bubble._page_timer.time_left <= 1.0)
+    for p in range(1, bubble._pages.size()):
+        bubble._next_page()
+        _check("page %d is shown, hurried" % p, bubble._wrapped_lines == bubble._pages[p]
+            and is_equal_approx(bubble._page_timer.wait_time, bubble._page_lifetime(p)))
+    var tall: float = bubble._content_size.y
+    bubble._next_page()
+    _check("then the next line, in its own size", bubble._wrapped_lines[0] == "Aye." and bubble._content_size.y < tall)
+    bubble._next_page()
+    _check("the last line, with its whole time again", bubble._wrapped_lines[0] == "And the meat."
+        and is_equal_approx(bubble._page_timer.wait_time, _script.MIN_LIFETIME))
+    bubble.free()
+
+    # Up for longer than a hurried page needs: the next line comes at once.
+    var read: Node2D = _spawn("Aye, I'll see to it.")
+    read._page_timer.start(1.0)
+    read.follow_with("On Thursday.")
+    _check("a line read long enough gives way at once (%.2f s)" % read._page_timer.time_left, read._page_timer.time_left <= 0.06)
+    read.follow_with("   ")
+    read._next_page()
+    _check("a blank line waits for nothing", read._wrapped_lines[0] == "On Thursday." and read._waiting.is_empty())
+    read.free()
+    _set_art(art_before)
+    _done()
+
+## A speaker who never stops: two lines wait, the oldest waiting one is skipped.
+func _test_at_most_two_lines_wait() -> void:
+    var art_before: Texture2D = _script._art_sheet  # the live-camera bubble still draws with it
+    _set_art(null)
+    var bubble: Node2D = _spawn("One.")
+    for line in ["Two.", "Three.", "Four.", "Five."]:
+        bubble.follow_with(line)
+    var shown := []
+    while not bubble.is_queued_for_deletion():
+        shown.append(bubble._wrapped_lines[0])
+        bubble._next_page()
+    _check("the line on show, then the last two (%s)" % [shown], shown == ["One.", "Four.", "Five."])
+    bubble.free()
+    _set_art(art_before)
+    _done()
+
+## The oldest of four in a stack gives up its line, not the one waiting in it: that is
+## the newest line of all, so it comes down to its speaker's head, and the stack then
+## has another oldest.
+func _test_a_fourth_in_a_stack_goes_on_with_its_next_line() -> void:
+    var art_before: Texture2D = _script._art_sheet
+    _set_art(null)
+    _zoom(1.0)
+    var who: Array = _speakers(4)
+    var bubbles := []
+    for i in 4:
+        bubbles.append(_say(who[i], "Line %d of the talk at the well." % i))
+    bubbles[0].follow_with("And another thing.")
+    _script._layout(bubbles, 10.0)
+    _check("the oldest goes on with its next line", not bubbles[0].is_queued_for_deletion() and bubbles[0]._wrapped_lines[0] == "And another thing.")
+    _script._layout(bubbles, 10.0)
+    _check("now the newest, at its speaker's head", bubbles[0]._lift_target == 0.0)
+    _check("the one that is oldest now closes", bubbles[1].is_queued_for_deletion())
+    _check("the other two stay", not bubbles[2].is_queued_for_deletion() and not bubbles[3].is_queued_for_deletion())
+    _free_all(who)
+    _set_art(art_before)
     _done()
 
 ## LLM-694: two speakers one tile apart both talk. The newer line stays at

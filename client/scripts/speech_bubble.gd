@@ -2,18 +2,21 @@
 ## above its parent's origin. Designed to be added as a child of an NPC
 ## or PC container Node so it auto-follows the sprite as it walks.
 ##
-## Single-instance per parent: the bubble manager (world.gd's _on_npc_spoke
-## handler) names this child SpeechBubble and removes any existing one
-## before adding a new bubble — so a fresh speak from the same NPC
-## replaces the old line immediately rather than queuing.
+## One bubble per speaker, and no line wiped out unread (LLM-1341): say_over puts
+## a line over somebody, and if their bubble is still up, the line waits in it
+## and follows when the one on show has been read. Nothing in the engine paces
+## speech for a reader, so a speaker's next line can come at any moment. While a
+## line waits, pages turn at plain reading speed, and at most MAX_WAITING lines
+## wait; past that the oldest waiting one is skipped (the talk panel keeps every
+## line), so a bubble never runs far behind the talk.
 ##
 ## Bubbles of DIFFERENT speakers standing close would overlap, so every live
 ## bubble is laid out together once a frame (_layout): newest first, each
 ## stays at its speaker's head unless a newer bubble is in the way, and then
 ## rises just clear of it — a stack reads top to bottom in speaking order. A
 ## lifted bubble draws a stem down to its speaker. A stack holds MAX_STACK
-## bubbles; one that would sit higher closes early (the talk panel keeps
-## every line).
+## bubbles; one that would sit higher gives up its line early, and goes on with
+## the next one waiting in it or closes (the talk panel keeps every line).
 ##
 ## Drawn with primitives (draw_texture_rect_region, draw_string) rather
 ## than nested Control nodes — Controls render in screen-space, which
@@ -89,6 +92,9 @@ const MIN_LIFETIME := 5.0
 const MAX_LIFETIME := 10.0
 const LIFETIME_PER_CHAR := 1.0 / 18.0  # ~18 chars per second reading rate
 const LIFETIME_PICKUP := 1.5            # extra buffer so bubbles don't vanish before noticed
+## With a line waiting, a page stays for its reading time alone, at least this.
+const MIN_HURRIED_LIFETIME := 3.0
+const MAX_WAITING := 2
 
 const STACK_GAP := 2.0      # canvas px between stacked bubbles
 const MAX_STACK := 3
@@ -116,6 +122,8 @@ var _wrapped_lines: PackedStringArray  # the page on show
 var _pages: Array[PackedStringArray] = []
 var _page := 0
 var _page_timer: Timer = null
+var _page_life := 0.0  # how long the page on show stays up in all
+var _waiting: Array[String] = []  # this speaker's next lines, oldest first
 var _content_size: Vector2  # UI units; the same for every page, so the bubble doesn't jump
 var _font: Font
 var _font_size: int = FONT_SIZE
@@ -127,16 +135,51 @@ var _art_per_ui := Vector2(1.0 / ART_PIXEL_SCALE, 1.0 / ART_PIXEL_SCALE)
 ## while the 9-slice stays nearest-filtered pixel art.
 var _text_layer: Node2D = null
 
+## Put `text` over `holder` in the bubble it has under `node_name`: after the line
+## on show when one is up, else in a new bubble. `dress` (bubble) sets a new one's
+## anchor and side before it draws.
+static func say_over(holder: Node, node_name: String, text: String, dress := Callable()) -> SpeechBubble:
+    var existing := holder.get_node_or_null(node_name) as SpeechBubble
+    if existing != null:
+        if not existing.is_queued_for_deletion():
+            existing.follow_with(text)
+            return existing
+        # Out of the tree NOW, not at the end of the frame: still a child, it
+        # would make Godot rename the new bubble, which the next line could
+        # then never find — the speaker's bubbles would stack (LLM-693).
+        holder.remove_child(existing)
+    var bubble := SpeechBubble.new()
+    bubble.name = node_name
+    if dress.is_valid():
+        dress.call(bubble)
+    holder.add_child(bubble)
+    bubble.setup(text)
+    return bubble
+
+
+## The speaker's next line, for when the one on show has been read. The page on
+## show hurries from now on; one already read long enough turns at once.
+func follow_with(text: String) -> void:
+    if text.strip_edges() == "":
+        return
+    _waiting.append(text)
+    if _waiting.size() > MAX_WAITING:
+        _waiting.pop_front()
+    var hurried := _page_lifetime(_page)
+    if hurried < _page_life:
+        var shown := _page_life - _page_timer.time_left
+        _page_life = hurried
+        _page_timer.start(maxf(hurried - shown, 0.05))
+
+
 ## Initialize the bubble with text and start the first page's timer. Call
-## this immediately after add_child — the bubble turns its pages and
-## queue_frees itself after the last.
+## this immediately after add_child — the bubble turns its pages, goes on with
+## the lines that came meanwhile, and queue_frees itself after the last.
 func setup(speak_text: String) -> void:
     _load_art()
     _use_art = _art_sheet != null
     _font = ThemeDB.fallback_font
     _font_size = OrientationGuard.text_size(FONT_SIZE, OrientationGuard.BUBBLE_TOUCH_TEXT_SCALE)
-    _seq = _next_seq
-    _next_seq += 1
     if _use_art:
         _text_layer = Node2D.new()
         _text_layer.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
@@ -148,40 +191,57 @@ func setup(speak_text: String) -> void:
     _stem.visible = false
     _stem.draw.connect(_draw_stem)
     add_child(_stem)
-    _wrap_text(speak_text)
-    if _pages.is_empty():
+    if speak_text.strip_edges() == "":
         # Nothing to say (blank or all spaces).
         queue_free()
         return
-    _fit_to_screen()
-    queue_redraw()
-
     _page_timer = Timer.new()
     _page_timer.one_shot = true
     _page_timer.timeout.connect(_next_page)
     add_child(_page_timer)
-    _page_timer.start(_page_lifetime(_page))
+    _begin(speak_text)
 
 
-## How long a page stays up: its reading time, clamped.
-func _page_lifetime(page: int) -> float:
-    var chars := 0
-    for line in _pages[page]:
-        chars += line.trim_suffix(MORE_MARK).trim_prefix(LEAD_MARK).length()
-    return clampf(chars * LIFETIME_PER_CHAR + LIFETIME_PICKUP, MIN_LIFETIME, MAX_LIFETIME)
+## Show a line from its first page. It is the newest line there is, so among
+## overlapping bubbles this one takes its place at its speaker's head.
+func _begin(text: String) -> void:
+    _seq = _next_seq
+    _next_seq += 1
+    _wrap_text(text)
+    _fit_to_screen()
+    _show_page()
 
 
-## Turn to the next page, or go after the last.
-func _next_page() -> void:
-    if _page + 1 >= _pages.size():
-        queue_free()
-        return
-    _page += 1
+func _show_page() -> void:
     _wrapped_lines = _pages[_page]
     queue_redraw()
     if _text_layer != null:
         _text_layer.queue_redraw()
-    _page_timer.start(_page_lifetime(_page))
+    _page_life = _page_lifetime(_page)
+    _page_timer.start(_page_life)
+
+
+## How long a page stays up: its reading time with a little over, clamped — or
+## its reading time alone while the speaker's next line waits.
+func _page_lifetime(page: int) -> float:
+    var chars := 0
+    for line in _pages[page]:
+        chars += line.trim_suffix(MORE_MARK).trim_prefix(LEAD_MARK).length()
+    var reading := chars * LIFETIME_PER_CHAR
+    if not _waiting.is_empty():
+        return clampf(reading, MIN_HURRIED_LIFETIME, MAX_LIFETIME)
+    return clampf(reading + LIFETIME_PICKUP, MIN_LIFETIME, MAX_LIFETIME)
+
+
+## Turn to the next page; after the last go on with the line that waits, or go.
+func _next_page() -> void:
+    if _page + 1 < _pages.size():
+        _page += 1
+        _show_page()
+    elif not _waiting.is_empty():
+        _begin(_waiting.pop_front())
+    else:
+        queue_free()
 
 
 static func _load_art() -> void:
@@ -231,7 +291,6 @@ func _wrap_text(text: String) -> void:
             widest = max(widest, w_size.x)
         _pages.append(page)
     _page = 0
-    _wrapped_lines = _pages[0] if not _pages.is_empty() else PackedStringArray()
     var line_height: float = _font.get_height(_font_size)
     _content_size = Vector2(ceilf(widest), line_height * mini(lines.size(), PAGE_LINES))
 
@@ -357,8 +416,12 @@ func _local_rect() -> Rect2:
     return Rect2(-w * 0.5, -TAIL_HEIGHT - h, w, h + TAIL_HEIGHT)
 
 
-## A fourth bubble in a stack goes before its time.
+## The oldest of four bubbles in a stack gives up its line before its time: on to
+## the line waiting in it, now the newest of all, or gone.
 func _close_early() -> void:
+    if not _waiting.is_empty():
+        _begin(_waiting.pop_front())
+        return
     if _page_timer != null:
         _page_timer.stop()
     queue_free()

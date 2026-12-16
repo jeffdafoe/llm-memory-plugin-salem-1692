@@ -743,8 +743,14 @@ func _test_speech_bubbles() -> void:
     _check("the keeper, on the right, gets a bubble that opens left", bubble.opens_left, true)
     _panel.say("keeper", "Stew is three coins.")
     var bubbles := keeper.get_children().filter(func(c): return str(c.name).begins_with(_panel.BUBBLE_NODE))
-    _check("a newer line replaces the bubble", bubbles.size(), 1)
-    _check("the newer bubble is a new one", bubbles[0] != bubble, true)
+    _check("a newer line gets no second bubble", bubbles, [bubble])
+    _check("it waits for the one on show", bubble._wrapped_lines[0], "Welcome in.")
+    # A redraw meanwhile carries both lines over.
+    _person("late", _farmer(), _sid)
+    _panel.refresh()
+    bubble = _panel._people.get_node("keeper").get_node(_panel.BUBBLE_NODE)
+    bubble._next_page()
+    _check("and follows it", bubble._wrapped_lines[0], "Stew is three coins.")
     _panel.say("nobody-here", "Hello?")
     _check("no bubble for someone not drawn", _panel._people.get_node_or_null("nobody-here"), null)
     # The real path: world.gd's npc_spoke signal.

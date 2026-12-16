@@ -800,7 +800,8 @@ func TestCourtAsksTheRoom(t *testing.T) {
 	if got := warranted(c.w); got != "elizabeth" {
 		t.Fatalf("after a pass turns wait for %q", got)
 	}
-	c.answers("elizabeth", "I heard a cart in the night, and it stood by the smithy a long while before it went.")
+	answer := "I heard a cart in the night, and it stood by the smithy a long while before it went."
+	c.answers("elizabeth", answer)
 	// After an answer, when the room could read it.
 	if got := warranted(c.w); got != "" {
 		t.Errorf("turns for %q before the room has read the answer", got)
@@ -809,7 +810,7 @@ func TestCourtAsksTheRoom(t *testing.T) {
 	if s := view.Standing; s == nil || s.Turn != nil || courtNames(s.Waiting) != "John Ellis" || len(s.Answers) != 2 {
 		t.Errorf("standing = %+v", s)
 	}
-	c.pass(6 * time.Second)
+	c.pass(CourtReadingTime(answer) + time.Second)
 	if got := warranted(c.w); got != "john" {
 		t.Errorf("then turns for %q, want John", got)
 	}
@@ -1138,5 +1139,21 @@ func TestCourtQuestionShowsTheirDealings(t *testing.T) {
 	c.callOn("Gideon Marsh")
 	if d := c.turn("gideon").Dealings; len(d) != 0 {
 		t.Errorf("the dealings of the question before: %v", d)
+	}
+}
+
+// The room's time for a line is the speech bubble's (LLM-1341). These are what
+// speech_bubble.gd gave English text of these lengths on a desktop screen, each page for
+// its own time: the court may be a little short of it, because a line that comes early
+// waits in the bubble, but must not fall behind line after line.
+func TestCourtReadingTimeFollowsTheBubble(t *testing.T) {
+	for chars, bubble := range map[int]float64{80: 5.9, 160: 10, 200: 15, 300: 17.9, 500: 29.3, 800: 45.7, 1000: 56.9} {
+		got := CourtReadingTime(strings.Repeat("é", chars)).Seconds()
+		if got < bubble-2 || got > bubble+3 {
+			t.Errorf("%d characters: %.1f s, the bubble needs %.1f s", chars, got, bubble)
+		}
+	}
+	if got := CourtReadingTime("Aye."); got != 5*time.Second {
+		t.Errorf("a word: %v, want the bubble's least time", got)
 	}
 }
