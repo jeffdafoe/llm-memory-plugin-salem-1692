@@ -209,11 +209,13 @@ func EvaluateSeekWorkBackstop(now time.Time) Command {
 	}
 }
 
-// SeekWorkCoinCeilingDefault is the wealth shelf above which a workless worker
-// stops seeking/soliciting work (LLM-194): at or above this coin balance the worker
-// is "comfortable" and reads as a plain idle villager, draining its purse via
-// ordinary eating/drinking until it dips back under the ceiling and re-enters the
-// labor market. Used when WorldSettings.SeekWorkCoinCeiling is unset (<= 0). 25 ≈ a
+// SeekWorkCoinCeilingDefault is the wealth shelf at which a worker stops asking for
+// work (LLM-194): at or above this coin balance the worker is "comfortable". No
+// comfortable worker solicits an odd job, with or without a workplace of its own
+// (LLM-1345). A workless one also gets no seek-work warrant or businesses directory,
+// so it reads as a plain idle villager, draining its purse via ordinary
+// eating/drinking until it dips back under the ceiling and re-enters the labor
+// market. Used when WorldSettings.SeekWorkCoinCeiling is unset (<= 0). 25 ≈ a
 // few days of vendor food, but workers forage free berries + drink free at the well,
 // so coins are discretionary, not a survival buffer — this is a "how rich before they
 // chill" feel knob. Live-tunable + persisted via settings/seek-work-ceiling; the read

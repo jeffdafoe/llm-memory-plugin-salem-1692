@@ -69,8 +69,9 @@ type UmbilicalSettingsDTO struct {
 	// wakes; lowering it makes a quiet room go cheap sooner.
 	HuddleLiveWindowSeconds int `json:"huddle_live_window_seconds"`
 
-	// SeekWorkCoinCeiling (LLM-194) is the coin balance at/above which a workless
-	// worker stops seeking/soliciting work (settings/seek-work-ceiling writes it). Like
+	// SeekWorkCoinCeiling (LLM-194) is the coin balance at/above which a worker stops
+	// soliciting work, and a workless one stops seeking it too
+	// (settings/seek-work-ceiling writes it). Like
 	// the huddle_loop_* knobs it PERSISTS (the checkpoint writes it back to the setting
 	// table), so it survives restart. The live engine resolves a 0 here to the default;
 	// the loaded value is seeded to the default, so this reports a concrete figure.

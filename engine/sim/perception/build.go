@@ -198,16 +198,16 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// don't have; now the affordance hides and the seek-work backstop keeps
 	// nudging it toward a real employer. SolicitWork re-checks the resolved
 	// employer for defense-in-depth.
-	// LLM-194: a coin-comfortable WORKLESS worker is not offered the solicit affordance
-	// — it doesn't need odd jobs, so it shouldn't bid a co-present keeper for work. The
-	// comfort suppression is SCOPED to workless (no resolvable workplace), matching the
-	// warrant gate and the directory gate below — both of which check workless before
-	// comfort. Unlike those two, the base CanSolicitWork gate is NOT workless-only (an
-	// EMPLOYED worker with a solicitable audience can still bid for a side job), so the
-	// ceiling must not silence an employed worker; comfort only gates the workless seeker
-	// (code_review). subjectIsComfortable is the shared predicate (mirrors
-	// sim.workerIsComfortable on the warrant side).
-	comfortableWorklessSeeker := !subjectHasResolvableWorkplace(snap, actorSnap) && subjectIsComfortable(snap, actorSnap)
+	// LLM-194 / LLM-1345: a coin-comfortable worker is not offered the solicit
+	// affordance — a full purse has no need of odd jobs, so it shouldn't bid a
+	// co-present keeper for work. This holds with or without a workplace of its own:
+	// the wright keeps a workshop and still asked the smith for a 4-coin job with 170
+	// coins in his purse. Below the ceiling a worker with a workplace may ask for a
+	// side job, so this gate is wider than the seek-work warrant and the directory gate
+	// below, which are for workless workers only. The ceiling silences the asking, never
+	// the answer to an employer's own offer (LLM-347). subjectIsComfortable is the shared
+	// predicate (mirrors sim.workerIsComfortable on the warrant side).
+	comfortableWorker := subjectIsComfortable(snap, actorSnap)
 	// LLM-205 / LLM-353: a worker who has gone to the tavern for the evening is off the
 	// clock — don't offer the solicit affordance/tool (this one CanSolicitWork signal
 	// gates both). Keyed on tookEveningLeisure (inside the venue, or walking in to it),
@@ -216,7 +216,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// A worker who has not taken the evening — broke, homeless, or simply still standing
 	// in the road at dusk — can still bid for work.
 	p.CanSolicitWork = subjectIsWorker(actorSnap) &&
-		!comfortableWorklessSeeker &&
+		!comfortableWorker &&
 		!tookEveningLeisure(snap, actorSnap) &&
 		// LLM-210: a red need outranks job-hunting (see the SeekWorkPlaces gate below).
 		// The two seek-work gates suppress symmetrically, as they do for evening leisure.
@@ -238,7 +238,8 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 		// Moses a four-hour job first and Moses paid for the blades and barrow
 		// twice — once as wages, once as the service. Subtractive, like the bake
 		// cue below: drop the losing affordance (the tool goes with it) and let the
-		// rounds cue's offer imperative stand alone. Elsewhere he still takes odd jobs.
+		// rounds cue's offer imperative stand alone. Elsewhere he may still ask for odd
+		// jobs while his purse is under the ceiling.
 		!wrightOfferingServiceHere(p.WrightRounds) &&
 		hasSolicitableAudience(snap, actorID, actorSnap, p.Surroundings)
 	// LLM-564: the acquainted subset of that audience, so the solicit cue can name
@@ -6501,8 +6502,10 @@ func workerRememberedVisited(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, s
 }
 
 // subjectIsComfortable reports whether the subject worker holds enough coin to stop
-// hustling for work (LLM-194): coins at or above the effective seek-work ceiling. The
-// perception-side mirror of sim.workerIsComfortable — both reduce to coins >= ceiling,
+// hustling for work (LLM-194): coins at or above the effective seek-work ceiling. It
+// reads the purse alone, not the workplace: the solicit affordance applies it to every
+// worker, the businesses directory to workless ones. The perception-side mirror of
+// sim.workerIsComfortable — both reduce to coins >= ceiling,
 // and the ceiling magnitude lives in one place (sim.SeekWorkCoinCeilingDefault), so the
 // warrant gate and the directory/affordance gates can't disagree. The ceiling is read
 // off the snapshot (snap.SeekWorkCoinCeiling, the effective value copied at publish); a
