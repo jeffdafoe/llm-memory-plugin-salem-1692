@@ -97,7 +97,17 @@ var toolSpecs = []llm.ToolSpec{
                 "payee":     {"type": "string"},
                 "amount":    {"type": "integer", "minimum": 1},
                 "ends_orders": {"type": "array", "items": {"type": "integer"}, "description": "Only with pay: the numbers of the open orders this payment settles, as read_record lists them for the two."},
-                "words":     {"type": "string", "maxLength": 1500}
+                "words":     {"type": "string", "maxLength": 1500},
+                "visibility_request": {
+                    "type": "object",
+                    "description": "Optional, and no part of the ruling: something you could not see and would like to be able to see in later cases. It goes to the people who maintain the village, and nobody in the village hears of it.",
+                    "properties": {
+                        "want": {"type": "string", "maxLength": 600, "description": "What you would like to see."},
+                        "why":  {"type": "string", "maxLength": 600, "description": "What it would have told you, here or in matters like this one."}
+                    },
+                    "required": ["want", "why"],
+                    "additionalProperties": false
+                }
             },
             "required": ["result", "words"],
             "additionalProperties": false
@@ -146,6 +156,56 @@ func (s *session) run(ctx context.Context, call llm.RawToolCall) string {
 			return err.Error()
 		}
 		return s.amendBenchBook(ctx, a.Text)
+	case "say":
+		var a struct{ Words, To string }
+		if err := decodeArgs(call.Arguments, &a); err != nil {
+			return err.Error()
+		}
+		return s.say(ctx, a.Words, a.To)
+	case "call_on":
+		var a struct{ Name, Words string }
+		if err := decodeArgs(call.Arguments, &a); err != nil {
+			return err.Error()
+		}
+		if strings.TrimSpace(a.Name) == "" {
+			return "[refused] Name the person you call on, or ask everybody with ask_room."
+		}
+		return s.ask(ctx, a.Words, a.Name)
+	case "ask_room":
+		var a struct{ Words string }
+		if err := decodeArgs(call.Arguments, &a); err != nil {
+			return err.Error()
+		}
+		return s.ask(ctx, a.Words, "")
+	case "hear_floor":
+		var a struct{ Words string }
+		if err := decodeArgs(call.Arguments, &a); err != nil {
+			return err.Error()
+		}
+		return s.hearFloor(ctx, a.Words)
+	case "open_case":
+		var a struct {
+			BroughtBy string   `json:"brought_by"`
+			Parties   []string `json:"parties"`
+			Complaint string   `json:"complaint"`
+			When      string   `json:"when"`
+		}
+		if err := decodeArgs(call.Arguments, &a); err != nil {
+			return err.Error()
+		}
+		return s.openCase(ctx, sim.CourtFloorCase{BroughtBy: a.BroughtBy, Parties: a.Parties, Complaint: a.Complaint}, a.When)
+	case "wait":
+		var a struct{ Seconds int }
+		if err := decodeArgs(call.Arguments, &a); err != nil {
+			return err.Error()
+		}
+		return s.wait(ctx, a.Seconds)
+	case "close_court":
+		var a struct{ Words string }
+		if err := decodeArgs(call.Arguments, &a); err != nil {
+			return err.Error()
+		}
+		return s.closeCourt(ctx, a.Words)
 	case "summon":
 		var a struct{ Names []string }
 		if err := decodeArgs(call.Arguments, &a); err != nil {
@@ -161,6 +221,8 @@ func (s *session) run(ctx context.Context, call llm.RawToolCall) string {
 			Amount     int      `json:"amount"`
 			Words      string   `json:"words"`
 			EndsOrders []uint64 `json:"ends_orders"`
+			// Left unread here: a request in a wrong shape must not cost him the ruling.
+			Request json.RawMessage `json:"visibility_request"`
 		}
 		if err := decodeArgs(call.Arguments, &a); err != nil {
 			return err.Error()
@@ -179,7 +241,7 @@ func (s *session) run(ctx context.Context, call llm.RawToolCall) string {
 				}
 				return out
 			}(),
-		})
+		}, a.Request)
 	}
 	return fmt.Sprintf("[error] There is no tool named %q.", call.Name)
 }
@@ -397,18 +459,51 @@ func (s *session) amendBenchBook(ctx context.Context, text string) string {
 	return "[ok] Your bench book is rewritten."
 }
 
-func (s *session) rule(ctx context.Context, r sim.CourtRuling) string {
+// rule gives the ruling. request is what he would like to see in later cases, as he sent it.
+func (s *session) rule(ctx context.Context, r sim.CourtRuling, request json.RawMessage) string {
 	apply := sim.ApplyCourtRuling
-	if s.live {
-		apply = sim.RuleInCourt
-		s.r.rest(ctx, s.speakUntil) // the room is still hearing the complaint
+	if s.h != nil {
+		if s.ruled && s.h.floorOpen {
+			return "[refused] No matter waits for a ruling. The last ruling is final, and a new matter needs open_case first."
+		}
+		if s.ruled {
+			return "[refused] The ruling is given, and it is final. Hear those it concerns, or close the court."
+		}
+		// Nobody is ruled on before the people have heard the complaint, or while they
+		// still read what was said last.
+		if err := s.open(ctx, "", ""); err != nil && !errors.Is(err, sim.ErrCourtNotSitting) {
+			log.Printf("court: %s: open: %v", s.info.Case.ID, err)
+		}
+		if s.h.brought && s.h.unsaved {
+			s.saveCase(ctx, s.info.Case)
+		}
+		s.quiet(ctx)
+		apply = func(id sim.CourtCaseID, r sim.CourtRuling, now time.Time) sim.Command {
+			return sim.RuleInCourt(s.h.since, id, r, now)
+		}
 	}
-	r.DecidedAt = s.r.time()
+	// The time ties his request to this ruling and to no other (requests.go), so a ruling
+	// given again has a later one. Postgres keeps microseconds.
+	r.DecidedAt = s.r.time().Truncate(time.Microsecond)
+	if !r.DecidedAt.After(s.lastRuling) {
+		r.DecidedAt = s.lastRuling.Add(time.Microsecond)
+	}
+	s.lastRuling = r.DecidedAt
+	asked, aboutRequest := parseRequest(request)
+	if asked != nil {
+		asked.CaseID, asked.SceneID, asked.AskedAt = s.info.Case.ID, s.sceneID, r.DecidedAt
+		// Before the ruling, so that a crash after it finds the request.
+		s.r.asked.note(ctx, *asked)
+	}
 	res, err := s.r.w.SendContext(ctx, apply(s.info.Case.ID, r, r.DecidedAt))
 	if err != nil {
 		var mfe sim.ModelFacingError
 		if errors.As(err, &mfe) {
-			return "[refused] " + capitalize(mfe.Msg) + " The ruling is not given; correct it and rule again."
+			again := "[refused] " + capitalize(mfe.Msg) + " The ruling is not given; correct it and rule again."
+			if asked != nil {
+				again += " Your visibility request was not taken either: give it again with the ruling."
+			}
+			return again
 		}
 		log.Printf("court: %s: apply ruling: %v", s.info.Case.ID, err)
 		s.aborted = true
@@ -418,12 +513,17 @@ func (s *session) rule(ctx context.Context, r sim.CourtRuling) string {
 	applied, _ := res.(sim.CourtRulingApplied)
 	sent := "[ok] The ruling is given and sent to everyone the matter concerns."
 	if applied.Aloud {
-		sent = "[ok] The ruling is given. You said it aloud in the Meeting House, and word of it goes to anyone it concerns who was not there."
-		s.heard(applied.Case.Words)
+		sent = "[ok] The ruling is given. You say it aloud in the Meeting House, and word of it goes to anyone it concerns who is not there to hear all of it."
+	}
+	if s.h != nil {
+		s.ruledInCourt(r.Words)
 	}
 	if applied.Case != nil && applied.Case.Result == sim.CourtResultPay && applied.Case.AmountPaid < applied.Case.AmountOrdered {
-		return fmt.Sprintf("%s %s held only %s, which was handed over; the rest is forgiven.",
+		sent = fmt.Sprintf("%s %s held only %s, which was handed over; the rest is forgiven.",
 			sent, applied.Case.PartyName(applied.Case.PayerID), coins(applied.Case.AmountPaid))
+	}
+	if aboutRequest != "" {
+		sent += " " + aboutRequest
 	}
 	return sent
 }

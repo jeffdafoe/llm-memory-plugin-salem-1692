@@ -16,6 +16,7 @@ import rig as R
 import worn
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "target"))
+import judge as J  # noqa: E402
 import rest as RS  # noqa: E402
 import seat as S   # noqa: E402
 import views as V  # noqa: E402
@@ -25,7 +26,7 @@ import work as K   # noqa: E402
 
 WHO = {"straight": "man", "curved": "woman"}
 SKIN = "kSsl"
-OUTER = ("cloak", "cloak_back", "cape", "neckerchief")
+OUTER = ("cloak", "cloak_back", "cape", "neckerchief", "bands")
 WALK_MS = 135
 
 
@@ -286,6 +287,34 @@ def _outer(fr):
     return out
 
 
+HAND_ROW = 35        # the top of a hand hanging still, in the standing grid
+
+
+def _judge(fr, own):
+    """The Magistrate's gown and bands (target/judge.py) on a frame where he
+    stands or walks: nobody else wears them, and he does nothing else, so every
+    other pose's cells are empty. The sleeves follow the frame's hands, and
+    whatever shows of the clothes under the gown is his coat."""
+    if not fr.closed:
+        return {"gown": {}, "bands": {}}
+    hands = [p for p in fr.arms if fr.px[p] in SKIN and p[1] > 30]
+    if fr.facing == "east":
+        # The near hand hangs at columns 14-19; one past the body is the far one's.
+        out = [p for p in hands if not 12 <= p[0] <= 21]
+        far = None if not out else 7 if out[0][0] > 15 else -8
+        px = J.gown_east(fr.sway, {7: -4, -8: 4}.get(far, 0), far)
+    else:
+        swing = [min(y for x, y in hands if (x > 15) == side) - fr.drop - HAND_ROW for side in (False, True)]
+        px = (J.gown_south if fr.facing == "south" else J.gown_north)(fr.sway, fr.kick, swing)
+    gown = _stamp(px, worn.GOWN, fr)
+    top = min(y for _, y in gown)
+    for name in ("waistcoat", "shirt", "breeches"):
+        for (x, y), c in own[name].items():
+            if (x, y) not in gown and y >= top:
+                gown[(x, y)] = worn.GOWN["O"] if c in (R.OUTLINE, H.C4[3]) else worn.GOWN["K" if c in (H.C3[0], H.C4[0]) else "k"]
+    return {"gown": gown, "bands": _stamp(J.bands(fr.facing), worn.BANDS, fr)}
+
+
 def _head(fr):
     """Hair, coif, hats and spectacles on this frame's head."""
     out = {}
@@ -311,6 +340,7 @@ def cut(man, woman):
     """{figure: {layer: {(x, y): colour}}} for one frame of both figures."""
     fr = {"straight": man, "curved": woman}
     own = {fig: _own(fr[fig], fig) for fig in fr}
+    judge = _judge(fr["straight"], own["straight"])          # one figure's, drawn for both
     out = {}
     for fig, other in (("straight", "curved"), ("curved", "straight")):
         f, mine = fr[fig], {k: dict(v) for k, v in own[fig].items()}
@@ -335,6 +365,7 @@ def cut(man, woman):
         raised = {p: ch for p, ch in f.px.items() if isinstance(ch, K.Arm) and ch in SKIN}
         mine["body"] = {**mine["body"], **_skull(f), **{p: HD.SKIN_MAP[ch] for p, ch in raised.items()}}
         mine.update(_outer(f))
+        mine.update(judge)
         mine.update(_head(f))
         out[fig] = mine
     return out

@@ -119,8 +119,11 @@ type Payload struct {
 
 	// AtCourt: the Magistrate sits as the court in the room the subject is in
 	// (court_room.go, LLM-1323). It renders "## The court is sitting" and withholds
-	// the tools of trade, hiring and lodging.
-	AtCourt bool
+	// the tools of trade, hiring and lodging. CourtRuled: and he has given his ruling.
+	AtCourt    bool
+	CourtRuled bool
+	// CourtFloor: and the floor is open (LLM-1329).
+	CourtFloor bool
 
 	// CourtQuestion is what the Magistrate asks the subject now, or nil (LLM-1328). This
 	// turn is then for the answer alone: it ends the prompt, and few tools are offered.
@@ -604,8 +607,9 @@ type Payload struct {
 	PendingLaborOfferOut *PendingLaborOfferOutView
 
 	// CanSolicitWork is true when the subject is a free worker — carries the
-	// AttrWorker marker, is not currently laboring, holds no unanswered offer in
-	// either direction, and has an audience to offer to. The standing affordance
+	// AttrWorker marker, holds less coin than the seek-work ceiling (with or without
+	// a workplace of its own), is not currently laboring, holds no unanswered offer
+	// in either direction, and has an audience to offer to. The standing affordance
 	// that renders the solicit_work cue (renderLaborAffordance) and gates the
 	// solicit_work tool; the one signal drives both so cue and tool can't drift
 	// (discussion-109). LLM-26.
@@ -809,6 +813,10 @@ type Payload struct {
 	// LLM-695.
 	Court *CourtView
 
+	// CourtMatters is set for somebody who brought a matter on the open floor, or whom one
+	// concerns, until it has its ruling (LLM-1329).
+	CourtMatters *CourtMattersView
+
 	// CourtRulings is set for a party or the filer of a ruling given in the last
 	// few days: the closed matter as a standing line, so a ruling slept through
 	// is not lost. LLM-695.
@@ -995,6 +1003,13 @@ type StockShortfall struct {
 	Owed     bool
 	OwedQty  int
 	OwedNoun string
+
+	// Goods are the goods the seller is short of on an offer for several
+	// (LLM-1316), each with its Item and the Held / Reserved / Noun above. The
+	// fields above are then unset, and Owed never applies: accept refuses such an
+	// offer whole. Empty for a one-good offer.
+	Goods []StockShortfall
+	Item  sim.ItemKind
 }
 
 // OrderView is the perception-side projection of one sim.Order.
@@ -1111,6 +1126,8 @@ type PendingOfferView struct {
 	SellerName string
 	Item       sim.ItemKind
 	Qty        int
+	Lines      []sim.QuoteLine // the goods of an offer for several (LLM-1316); Item is then empty
+	People     int             // how many people each get those Lines; 0 or 1 is the buyer alone
 	Amount     int
 	PayItems   []sim.ItemKindQty
 }
@@ -1193,6 +1210,8 @@ type ResolvedOfferView struct {
 	SellerName string
 	Item       sim.ItemKind
 	Qty        int
+	Lines      []sim.QuoteLine // the goods of a bundle or of an offer for several (LLM-1316); Item is then empty
+	People     int             // how many people each got those Lines; 0 or 1 is the buyer alone
 	Amount     int
 	PayItems   []sim.ItemKindQty
 	Accepted   bool
@@ -1227,6 +1246,10 @@ type ResolvedOfferView struct {
 	SellerStock     int
 	SellerStocks    bool
 	SellerStockNoun string
+
+	// SellerShort is the same reason for a closed offer of several goods: each
+	// good the seller holds less of than was asked, with Qty the count they hold.
+	SellerShort []sim.QuoteLine
 }
 
 // CounterOfferView is one entry in CountersAwaitingMyResponse — a seller's
@@ -1243,6 +1266,8 @@ type CounterOfferView struct {
 	SellerName      string
 	Item            sim.ItemKind
 	Qty             int
+	Lines           []sim.QuoteLine // the goods of a countered offer for several (LLM-1316); Item is then empty
+	People          int             // how many people each get those Lines; 0 or 1 is the buyer alone
 	CounterAmount   int
 	CounterPayItems []sim.ItemKindQty
 }
@@ -1574,7 +1599,10 @@ type SelfActionView struct {
 	// pay. selfActionLine appends it so the self-trail shows the full tender, not
 	// just the coins.
 	PayItems []sim.ItemKindQty
-	At       time.Time
+	// ByCourtOrder: a court ruling ordered this payment, and Text says who gave the
+	// order, not what the coins were for (LLM-1334).
+	ByCourtOrder bool
+	At           time.Time
 
 	// FoundShut marks an ActionTypeWalked entry whose destination business the
 	// subject still remembers finding shut (ObservedClosed, within TTL). The trail

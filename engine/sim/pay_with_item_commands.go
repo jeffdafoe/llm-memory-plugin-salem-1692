@@ -160,9 +160,9 @@ type PayWithItemResult struct {
 	// adjusted disposition instead of leaving the model believing it
 	// carried the goods off.
 	EatHereClamped bool
-	// Lines is the bundle's item lines on a bundle quote-take (LLM-101), so the
-	// harness settle feedback names the whole bundle rather than just the
-	// representative first line the buyer echoed. Empty for a single-item take.
+	// Lines is the goods of a bundle quote-take (LLM-101) or of a placed offer
+	// for several goods (LLM-1316), so the harness feedback names all of them
+	// rather than one. Empty when there is one good.
 	Lines []QuoteLine
 	// SellerName / ItemKind / Qty are the resolved terms of a fast-path take
 	// (LLM-905). A quote take may leave seller, item and qty out of its args, so
@@ -285,6 +285,29 @@ func PayWithItem(
 				tool = opts[0].Tool
 			}
 
+			// LLM-1316: the goods may come as lines. One good, however it was
+			// written, goes on as item and qty; lots holds the goods of an offer
+			// for several, and item and qty are then empty.
+			var lots []QuoteLineInput
+			if len(opts) > 0 && len(opts[0].Lines) > 0 {
+				var err error
+				if itemName, qty, lots, err = readOfferLines(w, itemName, qty, opts[0].Lines); err != nil {
+					return nil, err
+				}
+				if quoteID != 0 {
+					// A quote take gets its goods from the quote. Lines beside it
+					// may only repeat them.
+					named := lots
+					if len(named) == 0 {
+						named = []QuoteLineInput{{ItemName: itemName, Qty: qty}}
+					}
+					if err := quoteTakeLinesRefusal(w, w.Actors[buyerID], quoteID, named, at); err != nil {
+						return nil, err
+					}
+					itemName, qty, lots = "", 0, nil
+				}
+			}
+
 			// LLM-905: a quote_id names the whole deal. Fill what the buyer left
 			// out from the quote itself, before anything below reads it. The
 			// caller's own qty is bounds-checked first: a bundle replaces it, and
@@ -321,7 +344,7 @@ func PayWithItem(
 					len(payItems), MaxPayWithItemPayItems,
 				)
 			}
-			if qty < 1 {
+			if qty < 1 && len(lots) == 0 {
 				return nil, fmt.Errorf("PayWithItem: qty must be at least 1 (got %d)", qty)
 			}
 			if qty > MaxPayWithItemQty {
@@ -441,219 +464,47 @@ func PayWithItem(
 				return nil, fmt.Errorf("PayWithItem: seller %q vanished mid-resolve", sellerID)
 			}
 
-			// LLM-290: coins named as the good to buy are currency, not an item.
-			// The pay_with_item handler translates that shape to a plain payment
-			// before it ever builds this command, so reaching here means another
-			// entrance leaked a coin token through — steer rather than staking a
-			// nonsense goods-offer. Checked BEFORE resolveItemKind so a lingering
-			// phantom 'coin' catalog row can never resolve the call into a real
-			// offer.
-			if IsCoinToken(itemName) {
-				return nil, errors.New(
-					"coins aren't a good to buy — name the good you want, with your coins as the payment. To sell your goods for coins, post them with sell.",
-				)
-			}
-			// The BUY path (the buyer names the good to receive). An unknown name
-			// must reject here: a pending offer for a good no seller can fill
-			// is the poisoned-ledger retry loop (salem-multi-item-pay-protocol,
-			// and the LLM-1043 `room` loop). Plain resolveItemKind, as always —
-			// the normalized-key pass of resolveToolItemKind is for the goods a
-			// caller hands over, not the good it asks for.
-			kind, ok := resolveItemKind(w, itemName)
-			if !ok {
-				logUnknownItemName(buyerID, tool, itemName)
-				// LLM-167: a buyer naming "work"/"labor" as the good it wants is
-				// reaching for the labor market through the barter tool — steer
-				// to the labor verbs instead of the dead-end unknown-kind error.
-				if isLaborToken(itemName) {
-					return nil, errors.New(laborTradeSteerMsg)
+			// The goods, by catalog kind. kind is the one good of an ordinary offer,
+			// and empty for an offer of several, which carries them in lines: every
+			// rule below that is about one kind (a room, a mend, the wright's work,
+			// a commission) then reads an empty kind and does not apply, and
+			// resolveOfferedGood has already refused such a good in a list.
+			var kind ItemKind
+			var lines []QuoteLine
+			if len(lots) == 0 {
+				var err error
+				if kind, err = resolveOfferedGood(w, buyer, seller, sceneID, tool, itemName, qty, amount, false, at); err != nil {
+					return nil, err
 				}
-				// LLM-1044: a buyer asking a lodging keeper for a "room" or a
-				// "bed" wants the lodging kind (nights_stay) under another name.
-				// The rest-options cue now names the item, but a buyer can still
-				// reach for the plain word; answer with the one copyable call,
-				// the LLM-561 shape.
-				if msg, ok := lodgingItemSteer(w, seller, itemName, qty, amount); ok {
-					return nil, errors.New(msg)
+			} else {
+				for _, lot := range lots {
+					k, err := resolveOfferedGood(w, buyer, seller, sceneID, tool, lot.ItemName, lot.Qty, amount, true, at)
+					if err != nil {
+						return nil, err
+					}
+					lines = append(lines, QuoteLine{ItemKind: k, Qty: lot.Qty})
 				}
-				// LLM-561: teach the shape, not just the fault. The live failure
-				// was item "bundle" — a buyer answering a multi-line quote by
-				// putting the whole purchase into the one-kind item slot. When
-				// the named seller actually has a bundle standing here, name both
-				// real routes (that quote_id whole, or one good at a time) with
-				// the concrete quote_id; an ordinary misnamed good keeps the
-				// short error — bundle teaching is noise for a typo, and this
-				// site also serves offer_trade's want_item (code_review).
-				if bq := activeBundleQuoteFrom(w, buyer, sellerID, sceneID, at); bq != nil {
-					return nil, fmt.Errorf(
-						"unknown item kind %q — an offer carries one kind of good. %s's bundle is taken whole: call pay_with_item with quote_id %d and amount %d; or offer for one good at a time, with no quote_id.",
-						itemName, seller.DisplayName, bq.ID, bq.Amount,
-					)
+			}
+			goods := lines
+			if len(goods) == 0 {
+				goods = []QuoteLine{{ItemKind: kind, Qty: qty}}
+			}
+
+			// The gates that depend on the good, for every good asked for.
+			for _, good := range goods {
+				if err := offeredGoodRefusal(w, buyer, seller, good.ItemKind, sceneID, at); err != nil {
+					return nil, err
 				}
-				return nil, fmt.Errorf(
-					"unknown item kind %q — an offer carries one kind of good, named as it appears in this world; check the items available before offering.",
-					itemName,
-				)
-			}
-
-			// LLM-189: reverse-pay role-gate. A seller must not fire the
-			// buyer verb (pay_with_item, or offer_trade which lowers onto
-			// this command) at the very counterparty she is selling THIS
-			// item to — that mints a phantom reverse-direction offer. The
-			// live Prudence→Anne blueberry inversion: Prudence held a
-			// standing blueberry quote to Anne AND had just sold her 5, yet
-			// named Anne as "seller" and staked a mirror offer Anne could
-			// never fill, deadlocking the huddle. A seller consummates a
-			// sale via accept_pay, never by buying her own goods back. Reject
-			// at dispatch — the substrate stays authoritative; closing the
-			// taken quote (runPayWithItemFastPath) thins the perception cue
-			// that lured the model here, and this is the hard backstop.
-			//
-			// LLM-551: the gate stands aside when the named seller holds an
-			// ACTIVE quote for this kind targeted at the caller. That quote is
-			// the substrate settling direction in the caller's favour — she is
-			// taking an offer the seller genuinely posted, which is the exact
-			// opposite of a phantom reverse offer, and the only tool that takes
-			// it is this one. Without the escape a completed sale poisoned the
-			// reverse trade for the LIFE of the huddle: arm 2 matches a terminal
-			// `accepted` entry with no recency bound, and a huddle stays open
-			// hours past its last word (LLM-537). Live: Patience Walker sold
-			// Josiah Thorne 3 flour at 18:54, he posted her a 4-flour quote at
-			// 19:11, and her ~20 exactly-matching pay_with_item calls were all
-			// refused until she gave up and went home.
-			if callerSellsItemTo(w, buyerID, sellerID, kind, sceneID, buyer.CurrentHuddleID, at) &&
-				!activeTargetedQuoteOffers(w, sellerID, buyerID, kind, sceneID, at) {
-				return nil, fmt.Errorf(
-					"you're the one selling %s to %s here — you don't buy it back. %s",
-					kind, seller.DisplayName,
-					reversePaySettleSteer(w, buyerID, sellerID, kind, buyer.CurrentHuddleID, sceneID, at),
-				)
-			}
-
-			// LLM-555: the same fact as the gate above, remembered past the end of
-			// the conversation that produced it. That gate's arm 2 scopes to the
-			// CURRENT huddle and walks ledger entries reaped an hour after they
-			// resolve, so it cannot see a sale made in an earlier conversation —
-			// and every reversal in the live ledger crossed a huddle boundary (55
-			// of 55 since 2026-05-06), which is to say the gate above never once
-			// fired on the churn it is shaped for. Live 2026-07-28: iron went
-			// factor -> Josiah at 19:53, back Josiah -> factor at 20:50, and Josiah
-			// was buying it off him again at 21:32.
-			//
-			// A SEPARATE gate rather than a third arm because the steer differs.
-			// reversePaySettleSteer opens "Wait for them to pay you", which is
-			// sound mid-negotiation and actively misleading about a sale made an
-			// hour ago in another room — there is no payment coming to wait for.
-			// Both messages end on the same escape route, which is the one the
-			// quote check below actually honours.
-			//
-			// It carries LLM-551's escape hatch for the reason LLM-551 exists: a
-			// reverse-pay gate with no way out poisons a legitimate sale in the
-			// other direction, and this memory outlives a huddle by design, so
-			// without the hatch it would poison one for three hours rather than
-			// for one conversation. A seller who posts the caller a targeted quote
-			// for this kind is settling direction in the caller's favour — that is
-			// the counterparty saying "I do mean to sell you this", which is
-			// exactly what the steer tells the caller to go and ask for.
-			if ActorRecentlySoldTo(buyer, sellerID, kind, at) &&
-				!activeTargetedQuoteOffers(w, sellerID, buyerID, kind, sceneID, at) {
-				return nil, fmt.Errorf(
-					"you sold %s to %s a short while ago — you don't buy your own goods straight back. If they mean to sell it on to you, they must post the offer first.",
-					kind, seller.DisplayName,
-				)
-			}
-
-			// LLM-291: a wholesale producer must not fire the buyer verb for
-			// its OWN produce. Live hud-9b23…: Moses (James Farm, wholesaler),
-			// pressed to answer a customer who wanted his carrots, named the
-			// CUSTOMER as "seller" and staked a pay_with_item to "buy" his own
-			// carrots back — a phantom reverse offer the customer could never
-			// fill. Distinct from the two neighbouring gates: the reverse-pay
-			// role-gate above keys on a sale TO this counterparty (Moses had
-			// only spoken, no quote/ledger), and the wholesale gate below keys
-			// on the SELLER arg's workplace (here the wholesaler is the CALLER,
-			// not the arg). Same sim.IsOwnProduce the Consume guard and eat-cue
-			// filter on, so cue and block agree; item-scoped, so a farmhand
-			// buying unrelated goods is untouched. Steer to the wholesale
-			// channel — not "wait for them to pay you" (a retail buyer can't
-			// pay a wholesaler; the wholesale gate would reject them), so the
-			// redirect names what the customer must actually do.
-			//
-			// This is an ABSOLUTE prohibition, not merely a reverse-direction
-			// guard: a wholesale producer never buys its own produce back from
-			// ANYONE — the good it grows is stock to sell (it can't even eat it,
-			// LLM-267), and the only legitimate flow for this kind is the
-			// distributor buying FROM the producer. So the check ignores who is
-			// named as seller (customer, peer, or even the distributor);
-			// buying one's own crop back is not a case we support.
-			if IsOwnProduce(w.VillageObjects, buyer.WorkStructureID, buyer.RestockPolicy, kind) {
-				return nil, ownProduceRefusal(w, kind)
-			}
-
-			// LLM-293: general reverse-pay guard. The seller-side mistake that the
-			// LLM-189 gate (needs a targeted quote / accepted sale) and the LLM-291
-			// arm (wholesale only) both miss: a seller, pressed to consummate a sale
-			// a customer just asked for, fires the BUYER verb and names the CUSTOMER
-			// as `seller` — a phantom reverse offer the customer can't fill. Live:
-			// Hannah (innkeeper, porridge producer) answered "I would like to buy
-			// another bowl" with pay_with_item{seller:"Lewis", item:"porridge"},
-			// offering to buy her own porridge back from her customer. Reject when
-			// the caller deals in `kind` as one of its OWN wares (RestockPolicy.
-			// Manages — any produce/forage/buy entry) AND the named seller can't
-			// actually supply it. The counterparty test is what keeps a legitimate
-			// RESTOCK safe: a reseller buying a good it vends FROM a real supplier
-			// (producer/forager, the distributor, or anyone holding stock) passes,
-			// because that seller can fill the offer; only a phantom buy from a
-			// non-supplier is blocked. Steers to the sell path rather than "wait for
-			// them to pay you" — the customer hasn't offered yet. Covers offer_trade
-			// (lowers onto this command).
-			if buyer.RestockPolicy.Manages(kind) && !counterpartyCanSupply(w, seller, kind) {
-				return nil, fmt.Errorf(
-					"you sell %s — to sell it to %s, offer it with sell or wait for their bid and use accept_pay; pay_with_item is for buying, not selling.",
-					kind, seller.DisplayName,
-				)
-			}
-
-			// Wholesale tier (LLM-223, generalized to the wholesaler tag in
-			// LLM-252): wholesaler-tagged sellers (farms, mill) sell only to the
-			// village distributor — plus, since LLM-477, to a TRANSFORMER buying an
-			// input its own recipes require (the mill's wheat), so a maker isn't
-			// forced to buy retail from the same shop it sells to wholesale. Any
-			// other buyer is rejected at dispatch and steered to the distributor —
-			// the hard backstop beneath the perception filter (eachVendorOffer drops
-			// wholesale offers a buyer has no allowance for, so no cue lures a buyer
-			// into this rejection). Keys on the SELLER's work anchor, so a hired hand
-			// or a seller trading away from the wholesale structure is gated too, and
-			// on the BUYER's anchor + policy for the allowance.
-			if SellerAtWholesaler(w.VillageObjects, seller.WorkStructureID) &&
-				!BuyerMayBuyWholesale(w.VillageObjects, w.Recipes, buyer.WorkStructureID, buyer.RestockPolicy, kind) {
-				return nil, wholesaleRefusal(w, kind)
-			}
-
-			// Merchant visitor errand confinement (LLM-455, generalizing the LLM-410 factor
-			// gate): a merchant visitor's TRADE goods move only between him and his errand
-			// Counterparty — the keeper who sells the good he buys, or the distributor who
-			// absorbs the imports the factor sells. Keyed on the errand's counterparty
-			// STRUCTURE, so it covers a villager buying a visitor's wares (visitor = seller),
-			// a visitor buying a trade good from anyone but his keeper (visitor = buyer), and
-			// both legs of the factor's two-way distributor deal. His SELF-provisioning is
-			// exempt: a service (a room, nights_stay) or a consumable (a meal, journeycake) is
-			// a bed / supper / road-food for himself, not errand trade, so he still rides the
-			// ordinary lodging/eating lifecycle. The perception rounds cue keeps him pointed at
-			// his counterparty and the talk-only tool gate strips commerce elsewhere; this is
-			// the substrate backstop.
-			if steer := TradeErrandSteer(w.VillageObjects, w.Actors, buyer, seller, w.ItemKinds[kind]); steer != "" {
-				return nil, errors.New(steer)
 			}
 
 			// LLM-1312: a bundle is one take of several goods, but the three gates
-			// just above read only `kind`, which quoteTakeTerms sets to the bundle's
-			// FIRST line. Without this loop a second good in the basket rode past
+			// at the end of offeredGoodRefusal read only `kind`, which quoteTakeTerms
+			// sets to the bundle's FIRST line. Without this loop a second good in the basket rode past
 			// them: a farm could sell the mill [wheat, carrots] and the mill, which
 			// may buy only its own inputs at wholesale, got the carrots straight from
 			// the source. The same was true for a wholesale producer buying its own
 			// crop back and for a merchant visitor buying a trade good from anyone
-			// but his keeper. The other gates above are about the seller or the
+			// but his keeper. The other gates there are about the seller or the
 			// counterparty, not the good, so they need no second pass.
 			if quoteID != 0 {
 				if quote := w.Quotes[quoteID]; quote != nil && len(quote.Lines) > 1 {
@@ -683,8 +534,12 @@ func PayWithItem(
 			// (the consume-clamp precedent: a silently adjusted action
 			// leaves the model believing it carried off goods it never
 			// held).
+			//
+			// An offer of several goods has one disposition, as a seller's lot does:
+			// one good that can't be carried away makes the whole offer eat-here.
+			// Goods that are not eaten go into the buyer's pack either way.
 			eatHereClamped := false
-			if !consumeNow && w.ItemKinds[kind].EatHereOnly() {
+			if !consumeNow && slices.ContainsFunc(goods, func(g QuoteLine) bool { return w.ItemKinds[g.ItemKind].EatHereOnly() }) {
 				consumeNow = true
 				eatHereClamped = true
 			}
@@ -692,7 +547,7 @@ func PayWithItem(
 			// nothing to eat on the spot, so it always settles take-home.
 			// Left set, the eat-on-the-spot branch took the coins and burned
 			// the good.
-			if consumeNow && w.ItemKinds[kind].TakeHomeOnly() {
+			if consumeNow && !slices.ContainsFunc(goods, func(g QuoteLine) bool { return !w.ItemKinds[g.ItemKind].TakeHomeOnly() }) {
 				consumeNow = false
 			}
 
@@ -942,6 +797,12 @@ func PayWithItem(
 				days = opts[0].ReadyInDays
 				depositArg = opts[0].Deposit
 			}
+			if len(lines) > 0 && days > 0 {
+				return nil, errors.New("only a room can be booked ahead, and a room is bought on its own — leave ready_in_days out of an offer for goods.")
+			}
+			if len(lines) > 0 && depositArg > 0 {
+				return nil, errors.New("a deposit is for one good the seller still has to make — make a separate offer for that good, with its deposit, and leave deposit out of an offer for several goods.")
+			}
 			// Deposit (partial-payment commission, LLM-357): a coin-only,
 			// take-home offer may put money down now and settle the balance at
 			// deliver_order. Guard the shape here; it's only HONORED when the
@@ -979,7 +840,9 @@ func PayWithItem(
 			// (that would write a future ReadyBy onto an accepted entry with no
 			// order waiting for it). Only the deferred path resolves carry/advance.
 			readyBy := orderDateUTC(at, w.Settings.Location)
-			if !consumeNow {
+			// An offer of several goods holds nothing that can be booked, so it is
+			// same-day too, whatever an answered counter's offer had.
+			if !consumeNow && len(lines) == 0 {
 				readyBy, err = resolveOrderReadyBy(w, kind, parentID, days, at)
 				if err != nil {
 					return nil, err
@@ -1029,11 +892,13 @@ func PayWithItem(
 			// is plain int, so a wrapped product could silently pass the
 			// stock check.
 			effectiveConsumers := effectivePayConsumerCount(consumerIDs)
-			if qty > math.MaxInt/effectiveConsumers {
-				return nil, fmt.Errorf(
-					"PayWithItem: qty %d × %d consumers overflows int — split the order.",
-					qty, effectiveConsumers,
-				)
+			for _, good := range goods {
+				if good.Qty > math.MaxInt/effectiveConsumers {
+					return nil, fmt.Errorf(
+						"PayWithItem: qty %d × %d consumers overflows int — split the order.",
+						good.Qty, effectiveConsumers,
+					)
+				}
 			}
 			needed := qty * effectiveConsumers
 
@@ -1043,6 +908,9 @@ func PayWithItem(
 			// to propose different terms.
 			if parentID != 0 {
 				if err := validateInResponseTo(w, parentID, buyerID, sellerID, at); err != nil {
+					return nil, err
+				}
+				if err := partialAnswerRefusal(w, w.PayLedger[parentID], goods, amount, resolvedPayItems); err != nil {
 					return nil, err
 				}
 			}
@@ -1080,7 +948,7 @@ func PayWithItem(
 			// before all predicates pass, and the strict-reject contract
 			// only binds an EXPLICIT quote_id.
 			if parentID == 0 && len(resolvedPayItems) == 0 {
-				if matchID := findAutoMatchQuote(w, buyer, sellerID, sceneID, kind, qty, amount, consumeNow, consumerIDs, at); matchID != 0 {
+				if matchID := findAutoMatchQuote(w, buyer, sellerID, sceneID, goods, amount, consumeNow, consumerIDs, at); matchID != 0 {
 					res, fastErr := runPayWithItemFastPath(
 						w, buyer, seller, sellerID, sceneID, kind, qty,
 						amount, consumeNow, consumerIDs, needed, matchID,
@@ -1106,27 +974,19 @@ func PayWithItem(
 			// drifted terms still matches; counter-responses (parentID != 0)
 			// are a distinct lifecycle and exempt, and quote-takes never reach
 			// the slow path. Entries past ExpiresAt are skipped rather than
-			// blocking the buyer on the sweep's cadence.
-			if parentID == 0 {
-				for _, e := range w.PayLedger {
-					if e == nil || e.State != PayLedgerStatePending {
-						continue
-					}
-					if e.BuyerID != buyerID || e.SellerID != sellerID || e.ItemKind != kind || e.ConsumeNow != consumeNow {
-						continue
-					}
-					// A zero ExpiresAt (legacy/seeded entry) is treated as
-					// never-expiring rather than always-expired — the gate
-					// must not wave a duplicate through just because an entry
-					// predates TTL stamping.
-					if !e.ExpiresAt.IsZero() && !at.Before(e.ExpiresAt) {
-						continue
-					}
+			// blocking the buyer on the sweep's cadence. An offer for several goods
+			// clashes on any shared good (LLM-1316, standingOfferFor).
+			if e, shared := standingOfferFor(w, buyerID, sellerID, goods, consumeNow, parentID != 0, at); e != nil {
+				if len(goods) == 1 && len(e.Lines) == 0 {
 					return nil, fmt.Errorf(
 						"you already have an offer for %s before %s, awaiting their answer (offer id %d) — wait for their response, or withdraw_pay it before offering again.",
-						kind, seller.DisplayName, e.ID,
+						shared, seller.DisplayName, e.ID,
 					)
 				}
+				return nil, fmt.Errorf(
+					"you already have an offer for %s before %s, awaiting their answer (offer id %d), and this one asks for %s again — wait for their response, or withdraw_pay it first and then list everything you want in one offer.",
+					countedGoodsPhrase(w, e.SaleLines()), seller.DisplayName, e.ID, shared,
+				)
 			}
 
 			// Slow path: mint pending entry + emit PayOfferReceived.
@@ -1166,6 +1026,7 @@ func PayWithItem(
 				SellerID:    sellerID,
 				ItemKind:    kind,
 				Qty:         qty,
+				Lines:       cloneQuoteLines(lines),
 				ConsumeNow:  consumeNow,
 				ConsumerIDs: append([]ActorID(nil), consumerIDs...),
 				ReadyBy:     readyBy,
@@ -1197,7 +1058,8 @@ func PayWithItem(
 				ConsumeNow:     consumeNow,
 				ConsumerIDs:    cloneActorIDs(consumerIDs),
 				Amount:         amount,
-				Goods:          saleGoodsPhrase(w, kind, qty, nil),
+				Lines:          cloneQuoteLines(lines),
+				Goods:          saleGoodsPhrase(w, kind, qty, lines),
 				PayItems:       cloneItemKindQtys(resolvedPayItems),
 				QuoteID:        0,
 				ParentID:       parentRefForLineage,
@@ -1215,11 +1077,240 @@ func PayWithItem(
 				LedgerID:           id,
 				State:              PayLedgerStatePending,
 				FastPath:           false,
+				Lines:              cloneQuoteLines(lines),
 				EatHereClamped:     eatHereClamped,
 				ReroutedSellerName: reroutedSellerName,
 			}, nil
 		},
 	}
+}
+
+// resolveOfferedGood resolves one good a buyer asks for to its catalog kind, or
+// returns the steer for a name that is not one. inLot says the offer is for
+// several goods, where a service is refused: it is sold on its own (LLM-1316).
+func resolveOfferedGood(w *World, buyer, seller *Actor, sceneID SceneID, tool, itemName string, qty, amount int, inLot bool, at time.Time) (ItemKind, error) {
+	// LLM-290: coins named as the good to buy are currency, not an item.
+	// The pay_with_item handler translates that shape to a plain payment
+	// before it ever builds this command, so reaching here means another
+	// entrance leaked a coin token through — steer rather than staking a
+	// nonsense goods-offer. Checked BEFORE resolveItemKind so a lingering
+	// phantom 'coin' catalog row can never resolve the call into a real
+	// offer.
+	if IsCoinToken(itemName) {
+		return "", errors.New(
+			"coins aren't a good to buy — name the good you want, with your coins as the payment. To sell your goods for coins, post them with sell.",
+		)
+	}
+	// The BUY path (the buyer names the good to receive). An unknown name
+	// must reject here: a pending offer for a good no seller can fill
+	// is the poisoned-ledger retry loop (salem-multi-item-pay-protocol,
+	// and the LLM-1043 `room` loop). Plain resolveItemKind, as always —
+	// the normalized-key pass of resolveToolItemKind is for the goods a
+	// caller hands over, not the good it asks for.
+	kind, ok := resolveItemKind(w, itemName)
+	if !ok {
+		logUnknownItemName(buyer.ID, tool, itemName)
+		// LLM-167: a buyer naming "work"/"labor" as the good it wants is
+		// reaching for the labor market through the barter tool — steer
+		// to the labor verbs instead of the dead-end unknown-kind error.
+		if isLaborToken(itemName) {
+			return "", errors.New(laborTradeSteerMsg)
+		}
+		// LLM-1044: a buyer asking a lodging keeper for a "room" or a
+		// "bed" wants the lodging kind (nights_stay) under another name.
+		// The rest-options cue now names the item, but a buyer can still
+		// reach for the plain word; answer with the one copyable call,
+		// the LLM-561 shape.
+		if msg, ok := lodgingItemSteer(w, seller, itemName, qty, amount); ok {
+			return "", errors.New(msg)
+		}
+		// LLM-561: teach the shape, not just the fault. The live failure
+		// was item "bundle" — a buyer answering a multi-line quote by
+		// putting the whole purchase into the one-kind item slot. When
+		// the named seller actually has a bundle standing here, name both
+		// real routes (that quote_id whole, or their own offer in lines) with
+		// the concrete quote_id; an ordinary misnamed good keeps the
+		// short error — bundle teaching is noise for a typo, and this
+		// site also serves offer_trade's want_item (code_review).
+		if bq := activeBundleQuoteFrom(w, buyer, seller.ID, sceneID, at); bq != nil {
+			return "", fmt.Errorf(
+				"unknown item kind %q — name each good by its own name. %s's bundle is taken whole: call pay_with_item with quote_id %d and amount %d; or make your own offer with no quote_id, listing in lines the goods you want, each with its qty.",
+				itemName, seller.DisplayName, bq.ID, bq.Amount,
+			)
+		}
+		several := ""
+		if tool == "pay_with_item" && !inLot { // the other entrances take one good
+			several = " To offer for several goods together, list them in lines, each with its qty."
+		}
+		return "", fmt.Errorf(
+			"unknown item kind %q — name each good as it appears in this world; check the items available before offering.%s",
+			itemName, several,
+		)
+	}
+	if inLot && soldAlone(w, kind) {
+		return "", fmt.Errorf(
+			"%s can't share an offer with other goods — make one offer for it, with item and qty, and a separate offer for the rest.",
+			kind,
+		)
+	}
+	return kind, nil
+}
+
+// offeredGoodRefusal runs the gates that depend on which good is bought, in
+// order, and returns the first refusal. PayWithItem runs it for the one good of
+// an ordinary offer and for each good of an offer for several (LLM-1316), so a
+// second good in the list cannot ride past a gate the first one passed.
+func offeredGoodRefusal(w *World, buyer, seller *Actor, kind ItemKind, sceneID SceneID, at time.Time) error {
+	// LLM-189: reverse-pay role-gate. A seller must not fire the
+	// buyer verb (pay_with_item, or offer_trade which lowers onto
+	// this command) at the very counterparty she is selling THIS
+	// item to — that mints a phantom reverse-direction offer. The
+	// live Prudence→Anne blueberry inversion: Prudence held a
+	// standing blueberry quote to Anne AND had just sold her 5, yet
+	// named Anne as "seller" and staked a mirror offer Anne could
+	// never fill, deadlocking the huddle. A seller consummates a
+	// sale via accept_pay, never by buying her own goods back. Reject
+	// at dispatch — the substrate stays authoritative; closing the
+	// taken quote (runPayWithItemFastPath) thins the perception cue
+	// that lured the model here, and this is the hard backstop.
+	//
+	// LLM-551: the gate stands aside when the named seller holds an
+	// ACTIVE quote for this kind targeted at the caller. That quote is
+	// the substrate settling direction in the caller's favour — she is
+	// taking an offer the seller genuinely posted, which is the exact
+	// opposite of a phantom reverse offer, and the only tool that takes
+	// it is this one. Without the escape a completed sale poisoned the
+	// reverse trade for the LIFE of the huddle: arm 2 matches a terminal
+	// `accepted` entry with no recency bound, and a huddle stays open
+	// hours past its last word (LLM-537). Live: Patience Walker sold
+	// Josiah Thorne 3 flour at 18:54, he posted her a 4-flour quote at
+	// 19:11, and her ~20 exactly-matching pay_with_item calls were all
+	// refused until she gave up and went home.
+	if callerSellsItemTo(w, buyer.ID, seller.ID, kind, sceneID, buyer.CurrentHuddleID, at) &&
+		!activeTargetedQuoteOffers(w, seller.ID, buyer.ID, kind, sceneID, at) {
+		return fmt.Errorf(
+			"you're the one selling %s to %s here — you don't buy it back. %s",
+			kind, seller.DisplayName,
+			reversePaySettleSteer(w, buyer.ID, seller.ID, kind, buyer.CurrentHuddleID, sceneID, at),
+		)
+	}
+
+	// LLM-555: the same fact as the gate above, remembered past the end of
+	// the conversation that produced it. That gate's arm 2 scopes to the
+	// CURRENT huddle and walks ledger entries reaped an hour after they
+	// resolve, so it cannot see a sale made in an earlier conversation —
+	// and every reversal in the live ledger crossed a huddle boundary (55
+	// of 55 since 2026-05-06), which is to say the gate above never once
+	// fired on the churn it is shaped for. Live 2026-07-28: iron went
+	// factor -> Josiah at 19:53, back Josiah -> factor at 20:50, and Josiah
+	// was buying it off him again at 21:32.
+	//
+	// A SEPARATE gate rather than a third arm because the steer differs.
+	// reversePaySettleSteer opens "Wait for them to pay you", which is
+	// sound mid-negotiation and actively misleading about a sale made an
+	// hour ago in another room — there is no payment coming to wait for.
+	// Both messages end on the same escape route, which is the one the
+	// quote check below actually honours.
+	//
+	// It carries LLM-551's escape hatch for the reason LLM-551 exists: a
+	// reverse-pay gate with no way out poisons a legitimate sale in the
+	// other direction, and this memory outlives a huddle by design, so
+	// without the hatch it would poison one for three hours rather than
+	// for one conversation. A seller who posts the caller a targeted quote
+	// for this kind is settling direction in the caller's favour — that is
+	// the counterparty saying "I do mean to sell you this", which is
+	// exactly what the steer tells the caller to go and ask for.
+	if ActorRecentlySoldTo(buyer, seller.ID, kind, at) &&
+		!activeTargetedQuoteOffers(w, seller.ID, buyer.ID, kind, sceneID, at) {
+		return fmt.Errorf(
+			"you sold %s to %s a short while ago — you don't buy your own goods straight back. If they mean to sell it on to you, they must post the offer first.",
+			kind, seller.DisplayName,
+		)
+	}
+
+	// LLM-291: a wholesale producer must not fire the buyer verb for
+	// its OWN produce. Live hud-9b23…: Moses (James Farm, wholesaler),
+	// pressed to answer a customer who wanted his carrots, named the
+	// CUSTOMER as "seller" and staked a pay_with_item to "buy" his own
+	// carrots back — a phantom reverse offer the customer could never
+	// fill. Distinct from the two neighbouring gates: the reverse-pay
+	// role-gate above keys on a sale TO this counterparty (Moses had
+	// only spoken, no quote/ledger), and the wholesale gate below keys
+	// on the SELLER arg's workplace (here the wholesaler is the CALLER,
+	// not the arg). Same sim.IsOwnProduce the Consume guard and eat-cue
+	// filter on, so cue and block agree; item-scoped, so a farmhand
+	// buying unrelated goods is untouched. Steer to the wholesale
+	// channel — not "wait for them to pay you" (a retail buyer can't
+	// pay a wholesaler; the wholesale gate would reject them), so the
+	// redirect names what the customer must actually do.
+	//
+	// This is an ABSOLUTE prohibition, not merely a reverse-direction
+	// guard: a wholesale producer never buys its own produce back from
+	// ANYONE — the good it grows is stock to sell (it can't even eat it,
+	// LLM-267), and the only legitimate flow for this kind is the
+	// distributor buying FROM the producer. So the check ignores who is
+	// named as seller (customer, peer, or even the distributor);
+	// buying one's own crop back is not a case we support.
+	if IsOwnProduce(w.VillageObjects, buyer.WorkStructureID, buyer.RestockPolicy, kind) {
+		return ownProduceRefusal(w, kind)
+	}
+
+	// LLM-293: general reverse-pay guard. The seller-side mistake that the
+	// LLM-189 gate (needs a targeted quote / accepted sale) and the LLM-291
+	// arm (wholesale only) both miss: a seller, pressed to consummate a sale
+	// a customer just asked for, fires the BUYER verb and names the CUSTOMER
+	// as `seller` — a phantom reverse offer the customer can't fill. Live:
+	// Hannah (innkeeper, porridge producer) answered "I would like to buy
+	// another bowl" with pay_with_item{seller:"Lewis", item:"porridge"},
+	// offering to buy her own porridge back from her customer. Reject when
+	// the caller deals in `kind` as one of its OWN wares (RestockPolicy.
+	// Manages — any produce/forage/buy entry) AND the named seller can't
+	// actually supply it. The counterparty test is what keeps a legitimate
+	// RESTOCK safe: a reseller buying a good it vends FROM a real supplier
+	// (producer/forager, the distributor, or anyone holding stock) passes,
+	// because that seller can fill the offer; only a phantom buy from a
+	// non-supplier is blocked. Steers to the sell path rather than "wait for
+	// them to pay you" — the customer hasn't offered yet. Covers offer_trade
+	// (lowers onto this command).
+	if buyer.RestockPolicy.Manages(kind) && !counterpartyCanSupply(w, seller, kind) {
+		return fmt.Errorf(
+			"you sell %s — to sell it to %s, offer it with sell or wait for their bid and use accept_pay; pay_with_item is for buying, not selling.",
+			kind, seller.DisplayName,
+		)
+	}
+
+	// Wholesale tier (LLM-223, generalized to the wholesaler tag in
+	// LLM-252): wholesaler-tagged sellers (farms, mill) sell only to the
+	// village distributor — plus, since LLM-477, to a TRANSFORMER buying an
+	// input its own recipes require (the mill's wheat), so a maker isn't
+	// forced to buy retail from the same shop it sells to wholesale. Any
+	// other buyer is rejected at dispatch and steered to the distributor —
+	// the hard backstop beneath the perception filter (eachVendorOffer drops
+	// wholesale offers a buyer has no allowance for, so no cue lures a buyer
+	// into this rejection). Keys on the SELLER's work anchor, so a hired hand
+	// or a seller trading away from the wholesale structure is gated too, and
+	// on the BUYER's anchor + policy for the allowance.
+	if SellerAtWholesaler(w.VillageObjects, seller.WorkStructureID) &&
+		!BuyerMayBuyWholesale(w.VillageObjects, w.Recipes, buyer.WorkStructureID, buyer.RestockPolicy, kind) {
+		return wholesaleRefusal(w, kind)
+	}
+
+	// Merchant visitor errand confinement (LLM-455, generalizing the LLM-410 factor
+	// gate): a merchant visitor's TRADE goods move only between him and his errand
+	// Counterparty — the keeper who sells the good he buys, or the distributor who
+	// absorbs the imports the factor sells. Keyed on the errand's counterparty
+	// STRUCTURE, so it covers a villager buying a visitor's wares (visitor = seller),
+	// a visitor buying a trade good from anyone but his keeper (visitor = buyer), and
+	// both legs of the factor's two-way distributor deal. His SELF-provisioning is
+	// exempt: a service (a room, nights_stay) or a consumable (a meal, journeycake) is
+	// a bed / supper / road-food for himself, not errand trade, so he still rides the
+	// ordinary lodging/eating lifecycle. The perception rounds cue keeps him pointed at
+	// his counterparty and the talk-only tool gate strips commerce elsewhere; this is
+	// the substrate backstop.
+	if steer := TradeErrandSteer(w.VillageObjects, w.Actors, buyer, seller, w.ItemKinds[kind]); steer != "" {
+		return errors.New(steer)
+	}
+	return nil
 }
 
 // stampEatHereClamped marks a settle-path result with the upstream
@@ -2042,8 +2133,10 @@ func acceptPendingOffer(w *World, seller *Actor, entry *PayLedgerEntry, at time.
 	// Gate 8: ItemKind catalog still has this kind (skipped for a gift — it has
 	// no bought item, so entry.ItemKind is empty).
 	if !entry.IsGift {
-		if _, ok := w.ItemKinds[entry.ItemKind]; !ok {
-			return finalizePayLedgerTerminal(w, entry, PayTerminalStateFailedUnavailable, "", at), nil
+		for _, kind := range entry.saleKinds() {
+			if _, ok := w.ItemKinds[kind]; !ok {
+				return finalizePayLedgerTerminal(w, entry, PayTerminalStateFailedUnavailable, "", at), nil
+			}
 		}
 	}
 
@@ -2062,7 +2155,22 @@ func acceptPendingOffer(w *World, seller *Actor, entry *PayLedgerEntry, at time.
 	// runPayWithItemFastPath so the two paths agree. Funds (gate 11),
 	// co-presence, catalog, TTL, and counter-chain gates all still run
 	// for service items — only the stock/inventory check is bypassed.
-	if !entry.IsGift && !itemHasCapability(w, entry.ItemKind, "service") {
+	//
+	// An offer of several goods (LLM-1316) needs every one of them on hand: it
+	// moves whole or not at all. A good the seller could make does not turn it
+	// into a commission, because an order holds one good.
+	if len(entry.Lines) > 0 {
+		short, ok := offerStockShortfalls(w, seller, entry.Lines, entry.ConsumerIDs)
+		if !ok {
+			return finalizePayLedgerTerminal(w, entry, PayTerminalStateFailedUnavailable, "", at), nil
+		}
+		if len(short) > 0 {
+			if viaAcceptTool {
+				return entry.State, ModelFacingError{Msg: lotStockShortfallMessage(short)}
+			}
+			return finalizePayLedgerTerminal(w, entry, PayTerminalStateFailedInsufficientStock, "", at), nil
+		}
+	} else if !entry.IsGift && !itemHasCapability(w, entry.ItemKind, "service") {
 		effectiveConsumers := effectivePayConsumerCount(entry.ConsumerIDs)
 		// Defensive overflow guard — entry.Qty was capped at intake,
 		// but a future repo could load entries with whatever shape;
@@ -2212,7 +2320,8 @@ func acceptPendingOffer(w *World, seller *Actor, entry *PayLedgerEntry, at time.
 		QtyPerConsumer: entry.Qty,
 		ConsumeNow:     entry.ConsumeNow,
 		ConsumerIDs:    cloneActorIDs(entry.ConsumerIDs),
-		Goods:          saleGoodsPhrase(w, entry.ItemKind, entry.Qty, nil),
+		Lines:          cloneQuoteLines(entry.Lines),
+		Goods:          saleGoodsPhrase(w, entry.ItemKind, entry.Qty, entry.Lines),
 		Amount:         entry.Amount,
 		Charged:        out.charged,                       // LLM-1015: the coin that actually moved
 		PayItems:       cloneItemKindQtys(entry.PayItems), // LLM-105: settled barter goods (audit)
@@ -2466,6 +2575,8 @@ func CounterPay(callerID ActorID, ledgerID LedgerID, counterAmount int, counterP
 				ConsumerIDs:     cloneActorIDs(entry.ConsumerIDs),
 				OriginalAmount:  entry.Amount,
 				CounterAmount:   counterAmount,
+				Lines:           cloneQuoteLines(entry.Lines),
+				Goods:           saleGoodsPhrase(w, entry.ItemKind, entry.Qty, entry.Lines),
 				CounterPayItems: cloneItemKindQtys(resolvedCounterItems),
 				Message:         normalizedMessage,
 				SceneID:         entry.SceneID,
@@ -2479,8 +2590,8 @@ func CounterPay(callerID ActorID, ledgerID LedgerID, counterAmount int, counterP
 			// social move — worth capturing on both sides.
 			buyerName := actorDisplayName(w, entry.BuyerID)
 			sellerName := actorDisplayName(w, entry.SellerID)
-			buyerFact := payCounteredFactText(buyerName, sellerName, entry.Amount, entry.PayItems, counterAmount, resolvedCounterItems, entry.ItemKind, entry.Qty, normalizedMessage, true)
-			sellerFact := payCounteredFactText(buyerName, sellerName, entry.Amount, entry.PayItems, counterAmount, resolvedCounterItems, entry.ItemKind, entry.Qty, normalizedMessage, false)
+			buyerFact := payCounteredFactText(buyerName, sellerName, entry.Amount, entry.PayItems, counterAmount, resolvedCounterItems, entry.SaleLines(), normalizedMessage, true)
+			sellerFact := payCounteredFactText(buyerName, sellerName, entry.Amount, entry.PayItems, counterAmount, resolvedCounterItems, entry.SaleLines(), normalizedMessage, false)
 			if _, err := RecordInteraction(entry.BuyerID, entry.SellerID, InteractionCounteredBy, buyerFact, at).Fn(w); err != nil {
 				log.Printf("sim.CounterPay: RecordInteraction buyer→seller %q→%q: %v", entry.BuyerID, entry.SellerID, err)
 			}
@@ -2581,7 +2692,7 @@ func callerSellsItemTo(
 				continue
 			}
 			if e.SellerID == caller && e.BuyerID == counterparty &&
-				e.ItemKind == kind && e.HuddleID == huddleID {
+				e.AsksFor(kind) && e.HuddleID == huddleID {
 				return true
 			}
 		}
@@ -2667,7 +2778,7 @@ func reversePaySettleSteer(
 		if e == nil || e.State != PayLedgerStatePending {
 			continue
 		}
-		if e.SellerID != caller || e.BuyerID != counterparty || e.ItemKind != kind {
+		if e.SellerID != caller || e.BuyerID != counterparty || !e.AsksFor(kind) {
 			continue
 		}
 		if huddleID == "" || e.HuddleID != huddleID || e.SceneID != sceneID {
@@ -2719,8 +2830,7 @@ func findAutoMatchQuote(
 	buyer *Actor,
 	sellerID ActorID,
 	sceneID SceneID,
-	kind ItemKind,
-	qty int,
+	goods []QuoteLine,
 	amount int,
 	consumeNow bool,
 	consumerIDs []ActorID,
@@ -2740,13 +2850,10 @@ func findAutoMatchQuote(
 		if q.TargetBuyer != "" && q.TargetBuyer != buyer.ID {
 			continue
 		}
-		// Auto-match only single-line quotes — a bare single-item offer can't
-		// expand into a multi-line bundle (LLM-101). Bundle takes always go
-		// through an explicit quote_id.
-		if len(q.Lines) != 1 {
-			continue
-		}
-		if q.Lines[0].ItemKind != kind || q.Lines[0].Qty != qty || q.ConsumeNow != consumeNow {
+		// The same goods in the same quantities: a one-good offer takes a one-good
+		// quote, and an offer that lists every good of a bundle takes the bundle
+		// (LLM-1316). An offer for part of one never expands into the whole.
+		if !quoteLinesEqual(q.Lines, goods) || q.ConsumeNow != consumeNow {
 			continue
 		}
 		if !sameConsumers(buyer.ID, q.ConsumerIDs, consumerIDs) {
@@ -2856,20 +2963,27 @@ func withdrawCrossingOffers(w *World, taken *PayLedgerEntry, at time.Time) {
 // A bundle mirrors an offer for one of its goods in at most the bundle's
 // quantity, the rule of setAsideOffersCoveredByLot. Disposition is left out:
 // the bundle sets it, not the buyer.
+//
+// An offer for several goods (LLM-1316) is mirrored as soon as the take bought
+// one of them in at least its quantity. It can only be accepted whole, so left
+// open it would charge for that good again. The buyer can offer anew for the rest.
 func takeMirrorsOffer(taken, offer *PayLedgerEntry) bool {
 	if !sameConsumers(taken.BuyerID, offer.ConsumerIDs, taken.ConsumerIDs) {
 		return false
 	}
-	if len(taken.Lines) == 0 {
+	if len(taken.Lines) == 0 && len(offer.Lines) == 0 {
 		return offer.ItemKind == taken.ItemKind && offer.Qty == taken.Qty && offer.ConsumeNow == taken.ConsumeNow
 	}
-	bundleQty := 0
-	for _, ln := range taken.Lines {
-		if ln.ItemKind == offer.ItemKind {
-			bundleQty += ln.Qty
+	bought := map[ItemKind]int{}
+	for _, ln := range taken.SaleLines() {
+		bought[ln.ItemKind] += ln.Qty
+	}
+	for _, ln := range offer.SaleLines() {
+		if bought[ln.ItemKind] >= ln.Qty {
+			return true
 		}
 	}
-	return bundleQty > 0 && offer.Qty <= bundleQty
+	return false
 }
 
 // buyerCanAfford reports whether buyer can put at least amount coins into
@@ -2970,6 +3084,13 @@ func payOfferShortfall(w *World, buyer, seller *Actor, entry *PayLedgerEntry) er
 		// figure named must be the one the gate compared, or a proceeds-flush
 		// visitor is told he "has" coin the trade will still refuse.
 		spendable := buyer.SpendableCoins()
+		if len(entry.Lines) > 0 {
+			// Several goods under one price have no unit price to divide by.
+			return fmt.Errorf(
+				"insufficient coins (have %d to spend, need %d) — offer for fewer goods, or pay with goods you carry.",
+				spendable, amount,
+			)
+		}
 		affordable64 := int64(spendable) * int64(qty) / int64(amount)
 		if affordable64 > int64(math.MaxInt32) {
 			affordable64 = int64(math.MaxInt32)
@@ -3398,7 +3519,8 @@ func finalizePayLedgerTerminal(
 		QtyPerConsumer: entry.Qty,
 		ConsumeNow:     entry.ConsumeNow,
 		ConsumerIDs:    cloneActorIDs(entry.ConsumerIDs),
-		Goods:          saleGoodsPhrase(w, entry.ItemKind, entry.Qty, nil),
+		Lines:          cloneQuoteLines(entry.Lines),
+		Goods:          saleGoodsPhrase(w, entry.ItemKind, entry.Qty, entry.Lines),
 		Amount:         entry.Amount,
 		PayItems:       cloneItemKindQtys(entry.PayItems), // LLM-105: barter goods snapshot (mirrors entry; only Accepted drives the audit row)
 		TerminalState:  terminal,
@@ -3419,8 +3541,8 @@ func finalizePayLedgerTerminal(
 	if terminal == PayTerminalStateDeclined {
 		buyerName := actorDisplayName(w, entry.BuyerID)
 		sellerName := actorDisplayName(w, entry.SellerID)
-		buyerFact := payDeclinedFactText(buyerName, sellerName, entry.Amount, entry.PayItems, entry.ItemKind, entry.Qty, message, true)
-		sellerFact := payDeclinedFactText(buyerName, sellerName, entry.Amount, entry.PayItems, entry.ItemKind, entry.Qty, message, false)
+		buyerFact := payDeclinedFactText(buyerName, sellerName, entry.Amount, entry.PayItems, entry.SaleLines(), message, true)
+		sellerFact := payDeclinedFactText(buyerName, sellerName, entry.Amount, entry.PayItems, entry.SaleLines(), message, false)
 		if _, err := RecordInteraction(entry.BuyerID, entry.SellerID, InteractionPayDeclinedBy, buyerFact, at).Fn(w); err != nil {
 			log.Printf("sim.finalizePayLedgerTerminal: RecordInteraction buyer→seller %q→%q: %v", entry.BuyerID, entry.SellerID, err)
 		}
@@ -3640,9 +3762,9 @@ func CommissionableKind(recipes map[ItemKind]*ItemRecipe, kinds map[ItemKind]*It
 
 // CommissionableOffer is isCommissionOrder's offer-shape and kind half: every
 // rule except the stock shortfall. Exported so the seller's offer line
-// (perception) and the accept path apply one definition (LLM-1026). A bundle
-// (Lines) never reaches it: bundles settle on the fast path and are never a
-// pending offer, and commitPayTransfer handles them before the commission arm.
+// (perception) and the accept path apply one definition (LLM-1026). An entry with
+// Lines is never a commission: its ItemKind is empty, so CommissionableKind says
+// no, and commitPayTransfer delivers the lines before the commission arm.
 func CommissionableOffer(recipes map[ItemKind]*ItemRecipe, kinds map[ItemKind]*ItemKindDef, policy *RestockPolicy, kind ItemKind, isGift, consumeNow, paidWithGoods bool) bool {
 	if isGift || consumeNow || paidWithGoods {
 		return false
@@ -3712,25 +3834,6 @@ func depositChargeForEntry(w *World, seller *Actor, entry *PayLedgerEntry) int {
 		return entry.Deposit
 	}
 	return entry.Amount
-}
-
-// entrySaleLines resolves the goods an accepted offer moves, as the {item, qty} lines
-// the wear accrual prices its cost basis over (LLM-411). A bundle quote-take carries
-// its goods in Lines and leaves the scalar ItemKind empty (LLM-101); every other offer
-// — slow accept, fast take, counter, barter, lodging — carries the single scalar line.
-// Nil when the offer moves no goods at all, which the accrual reads as "no cost basis"
-// and wears on the full charge.
-func entrySaleLines(entry *PayLedgerEntry) []QuoteLine {
-	if entry == nil {
-		return nil
-	}
-	if len(entry.Lines) > 0 {
-		return entry.Lines
-	}
-	if entry.ItemKind == "" || entry.Qty < 1 {
-		return nil
-	}
-	return []QuoteLine{{ItemKind: entry.ItemKind, Qty: entry.Qty}}
 }
 
 // maxDwellMinutes returns the longest remaining dwell duration in minutes across
@@ -3918,7 +4021,7 @@ func commitPayTransfer(
 	// goods ride along so the wear taxes the sale's MARGIN over what the seller
 	// paid for them, not its gross — a reseller's leg wears only on what it earns.
 	accrueStallWear(w, seller, saleWear{
-		Lines:     entrySaleLines(entry),
+		Lines:     entry.SaleLines(),
 		Consumers: len(entry.ConsumerIDs),
 		Amount:    entry.Amount,
 		Charge:    charge,
@@ -4246,8 +4349,8 @@ func commitPayTransfer(
 	// signal they need.
 	buyerName := buyer.DisplayName
 	sellerName := seller.DisplayName
-	buyerFact := payAcceptedFactText(buyerName, sellerName, entry.Amount, charge, entry.PayItems, entry.ItemKind, entry.Qty, len(entry.ConsumerIDs), forText, true)
-	sellerFact := payAcceptedFactText(buyerName, sellerName, entry.Amount, charge, entry.PayItems, entry.ItemKind, entry.Qty, len(entry.ConsumerIDs), forText, false)
+	buyerFact := payAcceptedFactText(buyerName, sellerName, entry.Amount, charge, entry.PayItems, entry.SaleLines(), len(entry.ConsumerIDs), forText, true)
+	sellerFact := payAcceptedFactText(buyerName, sellerName, entry.Amount, charge, entry.PayItems, entry.SaleLines(), len(entry.ConsumerIDs), forText, false)
 	if _, err := RecordInteraction(entry.BuyerID, entry.SellerID, InteractionPaid, buyerFact, at).Fn(w); err != nil {
 		log.Printf("sim.commitPayTransfer: RecordInteraction buyer→seller %q→%q: %v", entry.BuyerID, entry.SellerID, err)
 	}
@@ -4277,16 +4380,16 @@ func commitPayTransfer(
 	return out, nil
 }
 
-// deliverBundleLines delivers every line of a bundle quote-take (LLM-101) — the
-// per-line analogue of commitPayTransfer's single-item delivery. A bundle is
-// fast-path only (minted Accepted) and mints NO durable Order: take-home goods
+// deliverBundleLines delivers every line of a bundle quote-take (LLM-101) or of an
+// accepted offer for several goods (LLM-1316) — the per-line analogue of
+// commitPayTransfer's single-item delivery. It mints NO durable Order: take-home goods
 // are handed straight to the consumers and eat-here lines are consumed in
-// place, both persisted via the Actors checkpoint. Bundles can't contain a
-// service/lodging kind (rejected at quote creation), so there is no Order /
+// place, both persisted via the Actors checkpoint. Neither can contain a
+// service/lodging kind (rejected at quote creation and at offer intake), so there is no Order /
 // room-grant branch. Coins (and any barter) were already moved by the caller.
 //
-// Lines hold distinct canonical kinds (merged at quote creation), so per-line
-// buyer-inventory pockets never alias. The fast-path gates already validated
+// Lines hold distinct canonical kinds (merged at creation), so per-line
+// buyer-inventory pockets never alias. The gates already validated
 // per-line stock and preflightBundleEntry every way this can fail, so the errors
 // here are substrate invariant violations, not domain failures. consumers is the
 // resolved list (normalized to [buyer] when the offer was sole-consumer).
@@ -4511,7 +4614,7 @@ func actorDisplayName(w *World, id ActorID) string {
 //
 // forText is folded in as " for <trim>" before the final period when
 // non-empty (mirrors PR B's payFactText).
-func payAcceptedFactText(buyerName, sellerName string, amount, charge int, payItems []ItemKindQty, kind ItemKind, qty, consumerCount int, forText string, buyerSide bool) string {
+func payAcceptedFactText(buyerName, sellerName string, amount, charge int, payItems []ItemKindQty, goods []QuoteLine, consumerCount int, forText string, buyerSide bool) string {
 	subject, object, verb := buyerName, sellerName, "paid"
 	if buyerSide {
 		subject = "I"
@@ -4523,10 +4626,7 @@ func payAcceptedFactText(buyerName, sellerName string, amount, charge int, payIt
 		payment = fmt.Sprintf("a deposit of %s toward the %s agreed", formatPayment(charge, nil), payment)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s %s %s %s for %d %s", subject, verb, object, payment, qty, kind)
-	if consumerCount > 1 {
-		fmt.Fprintf(&b, " × %d", consumerCount)
-	}
+	fmt.Fprintf(&b, "%s %s %s %s%s", subject, verb, object, payment, forGoodsFact(goods, consumerCount))
 	forText = strings.TrimSpace(forText)
 	if forText != "" {
 		fmt.Fprintf(&b, " for %s", forText)
@@ -4543,13 +4643,13 @@ func payAcceptedFactText(buyerName, sellerName string, amount, charge int, payIt
 //	                  + " Reason: <reason>." when reason non-empty.
 //
 // payItems folds the barter goods into the offer phrase (ZBBS-HOME-393).
-func payDeclinedFactText(buyerName, sellerName string, amount int, payItems []ItemKindQty, kind ItemKind, qty int, reason string, buyerSide bool) string {
+func payDeclinedFactText(buyerName, sellerName string, amount int, payItems []ItemKindQty, goods []QuoteLine, reason string, buyerSide bool) string {
 	offer := formatPayment(amount, payItems)
 	var b strings.Builder
 	if buyerSide {
-		fmt.Fprintf(&b, "%s declined my offer of %s for %d %s", sellerName, offer, qty, kind)
+		fmt.Fprintf(&b, "%s declined my offer of %s%s", sellerName, offer, forGoodsFact(goods, 1))
 	} else {
-		fmt.Fprintf(&b, "I declined %s's offer of %s for %d %s", buyerName, offer, qty, kind)
+		fmt.Fprintf(&b, "I declined %s's offer of %s%s", buyerName, offer, forGoodsFact(goods, 1))
 	}
 	if reason != "" {
 		fmt.Fprintf(&b, ". Reason: %s", reason)
@@ -4568,14 +4668,14 @@ func payDeclinedFactText(buyerName, sellerName string, amount int, payItems []It
 // originalPayItems / counterPayItems fold the barter goods into the offer
 // and counter phrases respectively (ZBBS-HOME-393), so a goods haggle reads
 // "Aldous countered my offer of 5 nails for 2 stew with 6 nails."
-func payCounteredFactText(buyerName, sellerName string, originalAmount int, originalPayItems []ItemKindQty, counterAmount int, counterPayItems []ItemKindQty, kind ItemKind, qty int, message string, buyerSide bool) string {
+func payCounteredFactText(buyerName, sellerName string, originalAmount int, originalPayItems []ItemKindQty, counterAmount int, counterPayItems []ItemKindQty, goods []QuoteLine, message string, buyerSide bool) string {
 	offer := formatPayment(originalAmount, originalPayItems)
 	counter := formatPayment(counterAmount, counterPayItems)
 	var b strings.Builder
 	if buyerSide {
-		fmt.Fprintf(&b, "%s countered my offer of %s for %d %s with %s", sellerName, offer, qty, kind, counter)
+		fmt.Fprintf(&b, "%s countered my offer of %s%s with %s", sellerName, offer, forGoodsFact(goods, 1), counter)
 	} else {
-		fmt.Fprintf(&b, "I countered %s's offer of %s for %d %s with %s", buyerName, offer, qty, kind, counter)
+		fmt.Fprintf(&b, "I countered %s's offer of %s%s with %s", buyerName, offer, forGoodsFact(goods, 1), counter)
 	}
 	if message != "" {
 		fmt.Fprintf(&b, ". Note: %s", message)

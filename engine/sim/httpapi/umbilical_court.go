@@ -23,6 +23,8 @@ import (
 //                                 sitting time (control). Runs in the background.
 //                                 With {"live": true} the Magistrate comes to the
 //                                 Meeting House for it (LLM-1321).
+//   POST /umbilical/court/sit/cancel — call off a court in the Meeting House before
+//                                 the Magistrate has come in (LLM-1327).
 
 const (
 	defaultCourtLiveMinutes = 10
@@ -33,6 +35,7 @@ const (
 type CourtSitter interface {
 	SitNow() ([]sim.CourtCaseID, error)
 	SitLive(in time.Duration) ([]sim.CourtCaseID, error)
+	CallOff() error
 }
 
 // SetCourt wires the court runner behind /umbilical/court/sit. Unset → 503.
@@ -53,6 +56,7 @@ type umbilicalCourtCase struct {
 	Complaint     string                `json:"complaint"`
 	Status        string                `json:"status"`
 	Seeded        bool                  `json:"seeded,omitempty"`
+	FromFloor     bool                  `json:"from_floor,omitempty"` // opened by the Magistrate on the open floor (LLM-1329)
 	RuledAt       *time.Time            `json:"ruled_at,omitempty"`
 	Result        string                `json:"result,omitempty"`
 	FoundFor      string                `json:"found_for,omitempty"`
@@ -79,6 +83,7 @@ func toUmbilicalCourtCase(c *sim.CourtCase) umbilicalCourtCase {
 		Complaint: c.Complaint,
 		Status:    c.Status,
 		Seeded:    c.Seeded,
+		FromFloor: c.FromFloor,
 		Result:    string(c.Result),
 		Words:     c.Words,
 	}
@@ -218,4 +223,28 @@ func (s *Server) handleUmbilicalCourtSit(w http.ResponseWriter, r *http.Request)
 		out = append(out, string(id))
 	}
 	writeJSON(w, map[string]any{"hearing": out})
+}
+
+// handleUmbilicalCourtSitCancel calls off a live court that is being prepared, a forced
+// one or the day's own.
+func (s *Server) handleUmbilicalCourtSitCancel(w http.ResponseWriter, r *http.Request) {
+	user := userFromContext(r.Context())
+	if user == nil {
+		writeAuthError(w, "invalid")
+		return
+	}
+	if s.court == nil {
+		writeError(w, http.StatusServiceUnavailable, "the court runner is not wired")
+		return
+	}
+	var req struct{}
+	if !decodeUmbilicalBody(w, r, &req) {
+		return
+	}
+	auditUmbilical(user.Username, "court.sit.cancel", "")
+	if err := s.court.CallOff(); err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	writeJSON(w, map[string]any{"called_off": true})
 }

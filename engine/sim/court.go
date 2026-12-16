@@ -111,6 +111,10 @@ type CourtCase struct {
 	// Seeded marks a case the operator filed (umbilical /court/file). It does
 	// not count toward the filer's daily limit.
 	Seeded bool
+	// FromFloor marks a case that the Magistrate opened for somebody on the open floor
+	// (OpenCourtCase, LLM-1329). The complaint is in his words. It does not count toward
+	// the constable's daily limit either, also when it was he who brought it.
+	FromFloor bool
 
 	// The ruling. Zero until Status is ruled.
 	RuledAt       time.Time
@@ -127,7 +131,7 @@ type CourtCase struct {
 	EndedOrders []CourtEndedOrder
 	// InPerson: the Magistrate gave the ruling in the Meeting House (LLM-1321). The
 	// texts about it then say so even with the live court switched off, as after an
-	// operator's test. Not saved: after a restart the setting alone decides.
+	// operator's test.
 	InPerson bool
 }
 
@@ -174,6 +178,27 @@ func (c *CourtCase) PartyName(id ActorID) string {
 		}
 	}
 	return ""
+}
+
+// Concerning names whom the matter concerns, for a text that has just named who brought
+// it: somebody who brings a matter of their own is a party to it, and is not named twice.
+func (c *CourtCase) Concerning() []string {
+	out := make([]string, 0, len(c.Parties))
+	for _, p := range c.Parties {
+		if p.ActorID != c.FiledByID {
+			out = append(out, p.Name)
+		}
+	}
+	if len(out) == 0 {
+		return courtPartyNames(c.Parties)
+	}
+	return out
+}
+
+// countsToday reports whether the case counts toward the daily limit of who brought it, on
+// the game-day that began at start.
+func (c *CourtCase) countsToday(start time.Time) bool {
+	return c != nil && c.FiledByID != "" && !c.Seeded && !c.FromFloor && !c.FiledAt.Before(start)
 }
 
 func newCourtCaseID() CourtCaseID {
@@ -228,12 +253,13 @@ func courtDailyCaseLimit(w *World) int {
 	return DefaultCourtDailyCaseLimit
 }
 
-// courtCasesFiledToday counts the cases one actor brought this game-day.
+// courtCasesFiledToday counts the cases one actor brought this game-day, as the daily limit
+// counts them.
 func courtCasesFiledToday(w *World, filerID ActorID, now time.Time) int {
 	start := gameDayStart(w, now)
 	n := 0
 	for _, c := range w.CourtCases {
-		if c != nil && !c.Seeded && c.FiledByID == filerID && !c.FiledAt.Before(start) {
+		if c.countsToday(start) && c.FiledByID == filerID {
 			n++
 		}
 	}
@@ -314,31 +340,13 @@ func FileCourtCase(filerID ActorID, partyNames []string, complaint string, now t
 		if operator && !courtCanHear(filer) {
 			return nil, fmt.Errorf("court: %s cannot bring a matter before the court", filer.DisplayName)
 		}
-		complaint = strings.TrimSpace(complaint)
-		if complaint == "" {
-			return nil, ModelFacingError{Msg: "say what the matter is — the complaint cannot be empty."}
+		words, err := courtComplaint(complaint)
+		if err != nil {
+			return nil, err
 		}
-		if utf8.RuneCountInString(complaint) > MaxCourtComplaintRunes {
-			return nil, ModelFacingError{Msg: fmt.Sprintf("the complaint is too long; put it in under %d characters.", MaxCourtComplaintRunes)}
-		}
-		if len(partyNames) == 0 {
-			return nil, ModelFacingError{Msg: "name the villagers the matter concerns."}
-		}
-		if len(partyNames) > MaxCourtParties {
-			return nil, ModelFacingError{Msg: fmt.Sprintf("a matter may name at most %d villagers.", MaxCourtParties)}
-		}
-		var parties []CourtParty
-		seen := map[ActorID]bool{}
-		for _, n := range partyNames {
-			a, err := courtResidentByName(w, n)
-			if err != nil {
-				return nil, err
-			}
-			if seen[a.ID] {
-				continue
-			}
-			seen[a.ID] = true
-			parties = append(parties, CourtParty{ActorID: a.ID, Name: a.DisplayName})
+		parties, err := courtPartiesByName(w, partyNames)
+		if err != nil {
+			return nil, err
 		}
 		if !operator {
 			limit := courtDailyCaseLimit(w)
@@ -346,52 +354,12 @@ func FileCourtCase(filerID ActorID, partyNames []string, complaint string, now t
 				return nil, ModelFacingError{Msg: "the court's docket for this sitting is full; bring it at the next."}
 			}
 		}
-		if w.CourtCases == nil {
-			w.CourtCases = make(map[CourtCaseID]*CourtCase)
-		}
-		id := newCourtCaseID()
-		for _, exists := w.CourtCases[id]; exists; _, exists = w.CourtCases[id] {
-			id = newCourtCaseID()
-		}
-		c := &CourtCase{
-			ID:          id,
-			FiledAt:     now,
-			FiledByID:   filer.ID,
-			FiledByName: filer.DisplayName,
-			Parties:     parties,
-			Complaint:   complaint,
-			Status:      CourtCaseStatusPending,
-			Seeded:      operator,
-		}
-		w.CourtCases[id] = c
-		syncPublicWorksNews(w, now) // the hearing notice goes up (LLM-706)
-		names := courtPartyNames(parties)
-		if _, err := AppendActionLogEntry(ActionLogEntry{
-			ActorID:          filer.ID,
-			OccurredAt:       now,
-			ActionType:       ActionTypeBroughtCase,
-			Text:             complaint,
-			HuddleID:         filer.CurrentHuddleID,
-			CounterpartyName: joinCourtNames(names),
-		}).Fn(w); err != nil {
-			log.Printf("sim/court: append brought_case for %s: %v", filer.DisplayName, err)
-		}
-		w.AppendActionLogDurable(DurableActionLogRow{
-			ActorID:    filer.ID,
-			OccurredAt: now,
-			ActionType: ActionTypeBroughtCase,
-			Payload: map[string]any{
-				"case_id":   string(id),
-				"parties":   names,
-				"complaint": complaint,
-			},
-			SpeakerName: filer.DisplayName,
-			HuddleID:    filer.CurrentHuddleID,
-			Source:      "engine",
-		})
+		c := newCourtCase(w, filer, parties, words, now)
+		c.Seeded = operator
+		recordCourtCase(w, c, filer, now)
 		heard := courtHeardAt(w, now)
 		log.Printf("sim/court: %s brought %s before the magistrates (%s): %q — heard %s",
-			filer.DisplayName, id, joinCourtNames(names), complaint, heard.Format(time.RFC3339))
+			filer.DisplayName, c.ID, joinCourtNames(courtPartyNames(parties)), words, heard.Format(time.RFC3339))
 		hearing := courtHearingFor(heard, now, worldLocation(w))
 		return CourtFileResult{
 			Case:    c.Clone(),
@@ -399,6 +367,105 @@ func FileCourtCase(filerID ActorID, partyNames []string, complaint string, now t
 			Message: courtFiledMessage(hearing, CourtSittingPhrase(w.Settings.CourtSittingTime), courtLive(w)),
 		}, nil
 	}}
+}
+
+// courtComplaint checks the words of a complaint, and returns them trimmed.
+func courtComplaint(text string) (string, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return "", ModelFacingError{Msg: "say what the matter is — the complaint cannot be empty."}
+	}
+	if utf8.RuneCountInString(text) > MaxCourtComplaintRunes {
+		return "", ModelFacingError{Msg: fmt.Sprintf("the complaint is too long; put it in under %d characters.", MaxCourtComplaintRunes)}
+	}
+	return text, nil
+}
+
+// courtPartiesByName resolves the people whom a matter concerns, each of them once.
+func courtPartiesByName(w *World, names []string) ([]CourtParty, error) {
+	if len(names) == 0 {
+		return nil, ModelFacingError{Msg: "name the villagers the matter concerns."}
+	}
+	if len(names) > MaxCourtParties {
+		return nil, ModelFacingError{Msg: fmt.Sprintf("a matter may name at most %d villagers.", MaxCourtParties)}
+	}
+	var parties []CourtParty
+	seen := map[ActorID]bool{}
+	for _, n := range names {
+		a, err := courtResidentByName(w, n)
+		if err != nil {
+			return nil, err
+		}
+		if seen[a.ID] {
+			continue
+		}
+		seen[a.ID] = true
+		parties = append(parties, CourtParty{ActorID: a.ID, Name: a.DisplayName})
+	}
+	return parties, nil
+}
+
+// newCourtCase puts a new case on the docket. The caller sets what kind it is, and then
+// tells the village of it (recordCourtCase).
+func newCourtCase(w *World, filer *Actor, parties []CourtParty, complaint string, now time.Time) *CourtCase {
+	if w.CourtCases == nil {
+		w.CourtCases = make(map[CourtCaseID]*CourtCase)
+	}
+	id := newCourtCaseID()
+	for _, exists := w.CourtCases[id]; exists; _, exists = w.CourtCases[id] {
+		id = newCourtCaseID()
+	}
+	c := &CourtCase{
+		ID:          id,
+		FiledAt:     now,
+		FiledByID:   filer.ID,
+		FiledByName: filer.DisplayName,
+		Parties:     parties,
+		Complaint:   complaint,
+		Status:      CourtCaseStatusPending,
+	}
+	w.CourtCases[id] = c
+	return c
+}
+
+// recordCourtCase puts the notice of a new case on the boards, and writes it into the
+// memory of who brought it: the ring entry and the durable row.
+func recordCourtCase(w *World, c *CourtCase, filer *Actor, now time.Time) {
+	syncPublicWorksNews(w, now) // the hearing notice goes up (LLM-706)
+	names := courtPartyNames(c.Parties)
+	if _, err := AppendActionLogEntry(ActionLogEntry{
+		ActorID:          filer.ID,
+		OccurredAt:       now,
+		ActionType:       ActionTypeBroughtCase,
+		Text:             c.Complaint,
+		HuddleID:         filer.CurrentHuddleID,
+		CounterpartyName: joinCourtNames(names),
+		PanelLine:        courtBroughtPanelLine(c, courtLive(w)),
+	}).Fn(w); err != nil {
+		log.Printf("sim/court: append brought_case for %s: %v", filer.DisplayName, err)
+	}
+	w.AppendActionLogDurable(DurableActionLogRow{
+		ActorID:    filer.ID,
+		OccurredAt: now,
+		ActionType: ActionTypeBroughtCase,
+		Payload: map[string]any{
+			"case_id":   string(c.ID),
+			"parties":   names,
+			"complaint": c.Complaint,
+		},
+		SpeakerName: filer.DisplayName,
+		HuddleID:    filer.CurrentHuddleID,
+		Source:      "engine",
+	})
+}
+
+// courtBroughtPanelLine is the line that the admin's Village tab shows for a new case.
+func courtBroughtPanelLine(c *CourtCase, live bool) string {
+	court := "the magistrates in Salem Town"
+	if live || c.FromFloor {
+		court = "the Magistrate"
+	}
+	return fmt.Sprintf("%s brings a matter before %s, concerning %s: \"%s\"", c.FiledByName, court, joinCourtNames(c.Concerning()), c.Complaint)
 }
 
 func courtPartyNames(parties []CourtParty) []string {
@@ -557,6 +624,7 @@ func courtRulingFromPayload(p map[string]any) (CourtRuling, error) {
 		Words:     str("words"),
 		Recovered: true,
 	}
+	r.InPerson, _ = p["in_person"].(bool)
 	if !r.Result.Valid() {
 		return CourtRuling{}, fmt.Errorf("court: recorded result %q is not one of the four", r.Result)
 	}
@@ -853,8 +921,11 @@ func ApplyCourtRuling(caseID CourtCaseID, r CourtRuling, now time.Time) Command 
 			c.EndedOrders = ended
 		}
 
+		panelLine := courtRulingPanelLine(c, courtLive(w))
 		for _, id := range courtRecipients(c) {
-			courtDeliverRuling(w, c, id, now, !r.RecordedRulingFor[id], r.HeardBy[id])
+			if courtDeliverRuling(w, c, id, now, !r.RecordedRulingFor[id], r.HeardBy[id], panelLine) {
+				panelLine = "" // the village needs it once
+			}
 		}
 		if r.Result == CourtResultPay && paid > 0 {
 			courtCarryOutPayOrder(w, c, now, !r.PaymentRecorded)
@@ -887,15 +958,17 @@ func courtCarryOutPayOrder(w *World, c *CourtCase, now time.Time, durable bool) 
 	}
 	payer.Coins -= amount
 	payee.Coins += amount
-	forText := "by order of the magistrates"
+	order := courtOrderedBy(c, courtLive(w))
 	if _, err := AppendActionLogEntry(ActionLogEntry{
 		ActorID:          payer.ID,
 		OccurredAt:       now,
 		ActionType:       ActionTypePaid,
-		Text:             forText,
+		Text:             order,
 		HuddleID:         payer.CurrentHuddleID,
 		CounterpartyName: payee.DisplayName,
 		Amount:           amount,
+		ByCourtOrder:     true,
+		PanelLine:        fmt.Sprintf("%s pays %s %s, %s.", payer.DisplayName, payee.DisplayName, coinCount(amount), order),
 	}).Fn(w); err != nil {
 		log.Printf("sim/court: append paid for %s: %v", payer.DisplayName, err)
 	}
@@ -911,7 +984,7 @@ func courtCarryOutPayOrder(w *World, c *CourtCase, now time.Time, durable bool) 
 			"recipient":          payee.DisplayName,
 			"recipient_actor_id": string(payee.ID),
 			"amount":             amount,
-			"for":                forText,
+			"for":                "by order of the magistrates", // one text for every ruling; court_case_id tells which
 			"court_case_id":      string(c.ID),
 		},
 		SpeakerName: payer.DisplayName,
@@ -1016,33 +1089,38 @@ func courtRecipients(c *CourtCase) []ActorID {
 // unless the ruling is being recovered, whose rows the record already holds —
 // the durable `ruled` row. Who heard it in the room gets no beat: the speech is in the
 // conversation, and a turn for each of them at once would have them all answer it.
-func courtDeliverRuling(w *World, c *CourtCase, id ActorID, now time.Time, durable, heard bool) {
+// panelLine goes on the ring entry (ActionLogEntry.PanelLine). Reports whether there is
+// such an entry: a recipient who is gone from the world gets none.
+func courtDeliverRuling(w *World, c *CourtCase, id ActorID, now time.Time, durable, heard bool, panelLine string) bool {
 	a := w.Actors[id]
 	if a == nil {
-		return
+		return false
 	}
 	narration := CourtRulingNarration(c, id, courtLive(w))
 	if heard {
 		narration = courtRulingText(c, id, "At the Meeting House you heard the Magistrate rule on the matter ", true)
+		if c.Result == CourtResultPay && (id == c.PayerID || id == c.PayeeID) {
+			// He may have ordered more than there was, and a player sees their purse change.
+			tellPlayerOfCourt(w, id, courtPayClause(c, id, "By his order"), now)
+		}
 	} else {
-		tryStampWarrant(w, a, WarrantMeta{
-			TriggerActorID: c.FiledByID,
-			Reason:         CourtRuledWarrantReason{CaseID: c.ID, FiledBy: c.FiledByID, NarrationText: narration},
-			OccurredAt:     now,
-		}, now)
+		wakeWithRuling(w, c, id, now)
 	}
-	if _, err := AppendActionLogEntry(ActionLogEntry{
+	_, err := AppendActionLogEntry(ActionLogEntry{
 		ActorID:          a.ID,
 		OccurredAt:       now,
 		ActionType:       ActionTypeRuled,
 		Text:             narration,
 		HuddleID:         a.CurrentHuddleID,
 		CounterpartyName: c.FiledByName,
-	}).Fn(w); err != nil {
+		PanelLine:        panelLine,
+	}).Fn(w)
+	if err != nil {
 		log.Printf("sim/court: append ruled for %s: %v", a.DisplayName, err)
 	}
+	inLog := err == nil
 	if !durable {
-		return
+		return inLog
 	}
 	payload := map[string]any{
 		"case_id":    string(c.ID),
@@ -1067,6 +1145,9 @@ func courtDeliverRuling(w *World, c *CourtCase, id ActorID, now time.Time, durab
 	if c.Result == CourtResultFoundFor {
 		payload["found_for"] = c.PartyName(c.FoundForID)
 	}
+	if c.InPerson {
+		payload["in_person"] = true // LLM-1327: for the recovery, so that the texts stay right
+	}
 	w.AppendActionLogDurable(DurableActionLogRow{
 		ActorID:     a.ID,
 		OccurredAt:  now,
@@ -1076,6 +1157,47 @@ func courtDeliverRuling(w *World, c *CourtCase, id ActorID, now time.Time, durab
 		HuddleID:    a.CurrentHuddleID,
 		Source:      "engine",
 	})
+	return inLog
+}
+
+// courtRulingPanelLine is the one line the admin's Village tab shows for a ruling, as
+// the notice board puts it. The `ruled` entries themselves speak to one person each
+// ("you heard the Magistrate rule"). A ruling that was not said in the room also gives
+// his words: the action log has them nowhere else that the tab shows.
+func courtRulingPanelLine(c *CourtCase, live bool) string {
+	line := strings.Join(courtRulingNoticeLines(c, live), " ")
+	if c.InPerson {
+		return line
+	}
+	return line + " The ruling: \"" + c.Words + "\""
+}
+
+// courtOrderedBy says on whose order a payment was made, for the talk panel and for the
+// payer's own prompt. It is the reason for the payment, not a thing that was bought, so
+// it follows a comma and not "for". Who gave the order is named as in the ruling's other
+// texts (CourtRulingNarration).
+func courtOrderedBy(c *CourtCase, live bool) string {
+	if live || c.InPerson {
+		return "by order of the Magistrate"
+	}
+	return "by order of the magistrates in Salem Town"
+}
+
+// wakeWithRuling gives one recipient a turn with the news of a ruling.
+func wakeWithRuling(w *World, c *CourtCase, id ActorID, now time.Time) {
+	a := w.Actors[id]
+	if a == nil || c == nil {
+		return
+	}
+	if a.Kind == KindPC { // a player has no turns
+		tellPlayerOfCourt(w, id, CourtRulingNarration(c, id, courtLive(w)), now)
+		return
+	}
+	tryStampWarrant(w, a, WarrantMeta{
+		TriggerActorID: c.FiledByID,
+		Reason:         CourtRuledWarrantReason{CaseID: c.ID, FiledBy: c.FiledByID, NarrationText: CourtRulingNarration(c, id, courtLive(w))},
+		OccurredAt:     now,
+	}, now)
 }
 
 // CourtRuledWarrantReason is a party's (or the filer's) beat for a ruling. The
@@ -1144,10 +1266,10 @@ func courtRulingText(c *CourtCase, recipient ActorID, lead string, one bool) str
 func courtPayClause(c *CourtCase, recipient ActorID, order string) string {
 	payer := c.PartyName(c.PayerID)
 	payee := c.PartyName(c.PayeeID)
-	payerSubj, payeeObj := payer, payee
+	payerSubj, payeeObj, was := payer, payee, "was"
 	switch recipient {
 	case c.PayerID:
-		payerSubj = "you"
+		payerSubj, was = "you", "were"
 	case c.PayeeID:
 		payeeObj = "you"
 	}
@@ -1160,15 +1282,15 @@ func courtPayClause(c *CourtCase, recipient ActorID, order string) string {
 		if recipient == c.PayerID {
 			have = "you had"
 		}
-		return fmt.Sprintf("%s %s was to hand %s %s, but %s no coin to hand over, and the court asks no more.",
-			order, payerSubj, payeeObj, ordered, have)
+		return fmt.Sprintf("%s %s %s to hand %s %s, but %s no coin to hand over, and the court asks no more.",
+			order, payerSubj, was, payeeObj, ordered, have)
 	default:
 		have := payer + " had"
 		if recipient == c.PayerID {
 			have = "you had"
 		}
-		return fmt.Sprintf("%s %s was to hand %s %s; %s only %s, and those were handed over. The court asks no more.",
-			order, payerSubj, payeeObj, ordered, have, coinCount(c.AmountPaid))
+		return fmt.Sprintf("%s %s %s to hand %s %s; %s only %s, and those were handed over. The court asks no more.",
+			order, payerSubj, was, payeeObj, ordered, have, coinCount(c.AmountPaid))
 	}
 }
 
@@ -1274,13 +1396,13 @@ func courtDocketForSnapshot(w *World, now time.Time) ([]CourtDocketEntry, map[Ac
 		if courtRulingStands(c, now) {
 			recent = append(recent, CourtRecentRuling{Case: c.Clone(), Day: c.RuledAt.In(loc).Format("2 January")})
 		}
-		if c.FiledByID != "" && !c.Seeded && !c.FiledAt.Before(start) {
+		if c.countsToday(start) {
 			if today == nil {
 				today = make(map[ActorID]int)
 			}
 			today[c.FiledByID]++
 		}
-		if c.Status == CourtCaseStatusPending {
+		if c.Status == CourtCaseStatusPending && !courtHearsNow(w, c) {
 			heard := courtHeardAt(w, c.FiledAt)
 			docket = append(docket, CourtDocketEntry{
 				Case:    c.Clone(),

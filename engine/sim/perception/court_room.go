@@ -18,12 +18,29 @@ import (
 const courtSittingText = "## The court is sitting\n" +
 	"The Magistrate has come to hold court in this room. He stands at the front, and what he says is meant for everyone here. " +
 	"Nobody here knows him by any name: he is the Magistrate, and you call him that and nothing else. " +
-	"Nobody buys, sells or hires in this room while the court sits. " +
-	"You may listen in silence, speak when you are spoken to or have something the court should hear, or go out if you choose.\n\n"
+	"Nobody buys, sells or hires in this room while the court sits. "
 
-func renderCourtSitting(b *strings.Builder, atCourt bool) {
-	if atCourt {
-		b.WriteString(courtSittingText)
+// What they may do, before he has ruled and after (LLM-1327). After it, a thing the court
+// should hear would only open the matter again. On the open floor (LLM-1329) he hears other
+// things, and each one waits for their turn: without that they would all speak up at once.
+const (
+	courtListenText = "You may listen in silence, speak when you are spoken to or have something the court should hear, or go out if you choose.\n\n"
+	courtRuledText  = "He has given his ruling on the matter, and it stands. You may stay until he closes the court, speak when you are spoken to, or go out if you choose.\n\n"
+	courtFloorText  = "He has given his ruling on the matter, and it stands. Now the floor is open: he hears people one after the other, if they have something of their own to bring him, and most have nothing. Each gets their turn. You may stay until he closes the court, speak when you are spoken to, or go out if you choose.\n\n"
+)
+
+func renderCourtSitting(b *strings.Builder, p Payload) {
+	if !p.AtCourt {
+		return
+	}
+	b.WriteString(courtSittingText)
+	switch {
+	case p.CourtFloor:
+		b.WriteString(courtFloorText)
+	case p.CourtRuled:
+		b.WriteString(courtRuledText)
+	default:
+		b.WriteString(courtListenText)
 	}
 }
 

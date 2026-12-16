@@ -236,6 +236,11 @@ type PayWithItemOpts struct {
 	// player route. Empty reads as "pay_with_item". Log-only; no behavior
 	// depends on it.
 	Tool string
+
+	// Lines are the goods of an offer for several goods under one payment
+	// (LLM-1316), in place of item and qty. One line is the same as item + qty.
+	// Goods only: a service is bought on its own.
+	Lines []QuoteLineInput
 }
 
 // PayLedgerEntry is the in-memory state of one buyer-staked pay offer.
@@ -293,14 +298,13 @@ type PayLedgerEntry struct {
 	// 3-min settled-offers window makes restart-loss harmless.
 	KeptUnits int
 
-	// Lines is populated ONLY for a bundle quote-take (LLM-101): a buyer
-	// taking a multi-line scene quote by quote_id. It carries the quote's
-	// full set of {ItemKind, Qty} lines so commitPayTransfer delivers each.
-	// Empty for every other entry — single-item offers, slow-path pendings,
-	// counters, and barter all use the scalar ItemKind/Qty above. A bundle
-	// take is minted already-Accepted and never sits pending, so the
-	// AcceptPay gate matrix never reads this. Not persisted: a bundle take
-	// mints no durable Order (see the LLM-101 design note).
+	// Lines holds the goods when there is more than one: a bundle quote-take
+	// (LLM-101), minted already Accepted, or a buyer's own offer for several
+	// goods (LLM-1316), which sits pending like any other. ItemKind is then
+	// empty and Qty 0, and commitPayTransfer delivers each line. Empty for every
+	// one-good entry, which uses the scalar ItemKind/Qty above. Read the goods
+	// through SaleLines / AsksFor, which answer for both shapes. Not persisted:
+	// an entry with Lines mints no durable Order (see the LLM-101 design note).
 	Lines []QuoteLine
 
 	// ReadyBy is the buyer-requested delivery/check-in date for a deferred
@@ -625,6 +629,7 @@ func restartReStampPayOfferWarrants(w *World, now time.Time) {
 				Buyer:       e.BuyerID,
 				Item:        e.ItemKind,
 				Qty:         e.Qty,
+				Lines:       cloneQuoteLines(e.Lines),
 				Amount:      e.Amount,
 				PayItems:    cloneItemKindQtys(e.PayItems),
 				ConsumeNow:  e.ConsumeNow,

@@ -35,7 +35,7 @@ type VillageActivityEntryDTO struct {
 	Seq        uint64    `json:"seq"`
 	OccurredAt time.Time `json:"occurred_at"`
 	ActorID    string    `json:"actor_id"`
-	ActorName  string    `json:"actor_name,omitempty"` // empty when the actor no longer resolves in the snapshot
+	ActorName  string    `json:"actor_name,omitempty"` // the name at the time of the entry; empty when there is none
 	ActionType string    `json:"action_type"`
 	Kind       string    `json:"kind"` // speech_npc | speech_player | act | raw
 	Line       string    `json:"line"`
@@ -43,9 +43,9 @@ type VillageActivityEntryDTO struct {
 
 // VillageActivityDTO is the GET /api/village/activity/recent response:
 // chronological (oldest-first) slice of the committed-action log. Total is
-// the full log size before the since_seq/limit cuts; Returned is what this
-// response carries. LatestSeq is the newest seq in the FULL log (0 when
-// empty) — a client whose cursor exceeds it knows the seq counter reset
+// the full log size before the since_seq/limit cuts, with the rows the tab does not
+// show (villageShows); Returned is what this response carries. LatestSeq is the
+// newest seq in the FULL log (0 when empty) — a client whose cursor exceeds it knows the seq counter reset
 // (engine restart) and must drop its cursor and re-backload.
 type VillageActivityDTO struct {
 	ContractVersion int                       `json:"contract_version"`
@@ -97,38 +97,53 @@ func (s *Server) handleVillageActivity(w http.ResponseWriter, r *http.Request) {
 			i++
 		}
 		log = log[i:]
-		if len(log) > limit {
-			log = log[:limit] // catch-up: oldest first, never skip
+	} else {
+		// Backload: walk back to where the newest limit rows that show begin.
+		start := len(log)
+		for n := 0; start > 0 && n < limit; start-- {
+			if villageShows(log[start-1]) {
+				n++
+			}
 		}
-	} else if len(log) > limit {
-		log = log[len(log)-limit:] // backload: newest tail
+		log = log[start:]
 	}
 
 	out := VillageActivityDTO{
 		ContractVersion: ContractVersion,
 		Total:           total,
-		Returned:        len(log),
 		LatestSeq:       latestSeq,
-		Entries:         make([]VillageActivityEntryDTO, 0, len(log)),
+		Entries:         make([]VillageActivityEntryDTO, 0, min(len(log), limit)),
 	}
-	for i := range log {
-		out.Entries = append(out.Entries, villageActivityEntry(snap, log[i]))
+	// Oldest first. The limit counts only rows that show: the client's cursor is the
+	// newest row it got, so a page of nothing but hidden rows would stop it there.
+	for _, e := range log {
+		if len(out.Entries) == limit {
+			break
+		}
+		if villageShows(e) {
+			out.Entries = append(out.Entries, villageActivityEntry(snap, e))
+		}
 	}
+	out.Returned = len(out.Entries)
 	writeJSON(w, out)
+}
+
+// villageShows reports whether an entry gets a line in the Village tab. Every one does
+// but the repeats of a court ruling: it is written into the memory of each person it
+// concerns, and the first of those entries carries the one line for the village.
+func villageShows(e sim.ActionLogEntry) bool {
+	return e.ActionType != sim.ActionTypeRuled || e.PanelLine != ""
 }
 
 // villageActivityEntry renders one log entry for the Village tab. Unlike the
 // Room backload (which skips renderActionLogEntry's ok=false cases), a
-// troubleshooting view must never drop entries: an actor missing from the
-// snapshot renders under its raw id (an orphan id IS the signal an admin is
-// looking for), and ActionTypes the talk-panel renderer doesn't phrase
-// (stayed_open, summoned, future additions) fall back to a raw
+// troubleshooting view must never drop an entry it cannot phrase: an actor with no
+// name, in the entry or in the snapshot, renders under its raw id (an orphan id IS
+// the signal an admin is looking for), and ActionTypes the talk-panel renderer
+// doesn't phrase (stayed_open, summoned, future additions) fall back to a raw
 // "name — action_type: text" line with kind "raw".
 func villageActivityEntry(snap *sim.Snapshot, e sim.ActionLogEntry) VillageActivityEntryDTO {
-	name := ""
-	if a := snap.Actors[e.ActorID]; a != nil {
-		name = a.DisplayName
-	}
+	name := actionLogActorName(snap, e)
 	dto := VillageActivityEntryDTO{
 		Seq:        e.Seq,
 		OccurredAt: e.OccurredAt,
@@ -137,6 +152,15 @@ func villageActivityEntry(snap *sim.Snapshot, e sim.ActionLogEntry) VillageActiv
 		ActionType: string(e.ActionType),
 	}
 
+	if (e.ActionType == sim.ActionTypeRuled || e.ActionType == sim.ActionTypeBroughtCase) && e.PanelLine != "" {
+		// The line is about the ruling, not about the one whose entry carries it, so it
+		// needs no name. Not in renderActionLogEntry: the Room tab has the Magistrate's
+		// own words instead, and a ruling that comes as news is not heard in the room. A new
+		// case is the same: the line names who brought it, and nobody near them hears it.
+		dto.Kind = "act"
+		dto.Line = e.PanelLine
+		return dto
+	}
 	if speaker, text, kind, ok := renderActionLogEntry(snap, e); ok {
 		dto.Kind = kind
 		if kind == "act" {

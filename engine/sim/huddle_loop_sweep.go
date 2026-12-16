@@ -827,10 +827,12 @@ func ledgerStandoffHuddles(w *World, now time.Time) (present, armed map[HuddleID
 		if !h.LastProgressAt.IsZero() && !e.ResolvedAt.After(h.LastProgressAt) {
 			continue
 		}
-		k := standoffKey{e.HuddleID, e.BuyerID, e.SellerID, e.ItemKind}
-		counts[k]++
-		if e.ResolvedAt.After(newest[k]) {
-			newest[k] = e.ResolvedAt
+		for _, kind := range e.saleKinds() {
+			k := standoffKey{e.HuddleID, e.BuyerID, e.SellerID, kind}
+			counts[k]++
+			if e.ResolvedAt.After(newest[k]) {
+				newest[k] = e.ResolvedAt
+			}
 		}
 	}
 	for k, c := range counts {

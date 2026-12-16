@@ -1059,3 +1059,24 @@ func (c *Client) ReadNote(ctx context.Context, namespace, slug string) (string, 
 	}
 	return resp.Content, true, nil
 }
+
+// sendMailRequest is the /v1/mail/send body. The sender is left out: the API then takes the
+// account that the key belongs to, which is salem-engine.
+type sendMailRequest struct {
+	ToAgent string `json:"to_agent"`
+	Subject string `json:"subject"`
+	Body    string `json:"body"`
+}
+
+// SendMail sends mail from the engine's own account to another agent (LLM-1319). An error
+// does not prove that the mail was not sent: the answer can be lost on its way back.
+func (c *Client) SendMail(ctx context.Context, to, subject, body string) error {
+	raw, err := json.Marshal(sendMailRequest{ToAgent: to, Subject: subject, Body: body})
+	if err != nil {
+		return fmt.Errorf("memapi: marshal mail request: %w", err)
+	}
+	if _, err := c.post(ctx, "/v1/mail/send", raw); err != nil {
+		return fmt.Errorf("memapi: send mail: %w", err)
+	}
+	return nil
+}

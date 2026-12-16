@@ -29,10 +29,9 @@ import (
 // No Source field — v2's magistrate role is gone; agent-vs-player-vs-
 // engine inferable from ActorID kind via World.Actors lookup.
 //
-// No SpeakerName field — derive from
-// Snapshot.Actors[ActorID].DisplayName at render time. v1
-// denormalized to avoid a SQL JOIN; v2's snapshot reader has the data
-// in hand.
+// The actor's name is kept with the entry (ActorName). A traveler and the
+// Magistrate are in the world only for a while, so a reader cannot count on
+// looking the name up by ActorID later (LLM-1333).
 //
 // Durability: in-memory only at MVP. The ActionLogSink interface in
 // repo.go stays a noop (mem.noopActionLog) — a future cutover will
@@ -386,8 +385,13 @@ type ActionLogEntry struct {
 	// feed) page by Seq, which is collision-free and total-ordered by
 	// construction. Slice order == Seq order (tail-append only; compaction
 	// preserves order). Resets each boot with the rest of the log.
-	Seq        uint64
-	ActorID    ActorID
+	Seq     uint64
+	ActorID ActorID
+	// ActorName is what the actor was called at that moment, stamped by
+	// AppendActionLogEntry. A reader that shows the entry uses this name, also when
+	// the actor has another one now: a line must not change when he is renamed or
+	// leaves. Empty when the actor was not in the world, or had no name.
+	ActorName  string
 	OccurredAt time.Time
 	ActionType ActionType
 	Text       string   // freeform, rune-bounded at write time
@@ -445,6 +449,18 @@ type ActionLogEntry struct {
 	// payment narrates in full ("pays 4 coins and 3 cheese for …") instead of
 	// silently reading as coins-only.
 	PayItems []ItemKindQty
+
+	// ByCourtOrder marks an ActionTypePaid entry that a court ruling ordered. Its Text
+	// says who gave the order ("by order of the Magistrate"), not what was bought, so a
+	// reader must not put "for" before it, as it does for goods (LLM-1334).
+	ByCourtOrder bool
+
+	// PanelLine is the whole line the talk panel shows for this entry, for the few
+	// whose Text is written for another reader and reads wrong there (LLM-1333).
+	// Only the court sets it: on the payment that a ruling orders ("X pays Y 12 coins, by
+	// order of the Magistrate."), on the first of its `ruled` entries, as the one line for
+	// the village, and on a case that is brought. Text stays what memory and prompts read.
+	PanelLine string
 }
 
 // MaxActionLogTextLen bounds the Text field at write time for every

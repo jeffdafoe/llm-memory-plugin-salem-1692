@@ -299,6 +299,28 @@ type WorldSettings struct {
 	CourtCallLead    time.Duration
 	CourtLimit       time.Duration
 
+	// How the court goes while it sits (LLM-1327, court_pace.go says what each one is).
+	// 0 reads as the default, and courtPace caps them.
+	CourtLateWait       time.Duration
+	CourtRulingLead     time.Duration
+	CourtAfterRuling    time.Duration
+	CourtLinger         time.Duration
+	CourtQuiet          time.Duration
+	CourtRounds         int
+	CourtVillagerWait   time.Duration
+	CourtPlayerWait     time.Duration
+	CourtRoomPlayerWait time.Duration
+	CourtRoomWait       time.Duration
+	CourtRoomTurns      int
+	CourtRoomEnough     int
+
+	// The open floor of the live court (LLM-1329, court_floor.go). CourtFloor: after the
+	// last ruling he may hear what anybody would bring him. The database's default is on.
+	CourtFloor       bool
+	CourtFloorTime   time.Duration
+	CourtFloorRounds int
+	CourtFloorCases  int
+
 	// Damage events and public works (LLM-654, damage.go). The two chances are
 	// per thousand at the reference use (WellDamageUseReference draws since the
 	// last repair); 0 disables that roll. WellDamageMinGapHours is the quiet time
@@ -994,10 +1016,10 @@ type WorldSettings struct {
 	// loop-state carry is inert unless HuddleLoopTimeout enables the sweep.
 	HuddleContinuityWindow time.Duration
 
-	// SeekWorkCoinCeiling is the wealth shelf (LLM-194): a workless worker stops
-	// seeking/soliciting work once its coins reach this value, becoming a plain idle
-	// villager that drains its purse via ordinary consumption until it dips under the
-	// ceiling and re-enters the labor market. <= 0 falls back to
+	// SeekWorkCoinCeiling is the wealth shelf (LLM-194): a worker stops soliciting
+	// work once its coins reach this value. A workless one also stops seeking it,
+	// becoming a plain idle villager that drains its purse via ordinary consumption
+	// until it dips under the ceiling and re-enters the labor market. <= 0 falls back to
 	// SeekWorkCoinCeilingDefault (25) via effectiveSeekWorkCoinCeiling — a zero ceiling
 	// would suppress seek-work for everyone. Live-tunable + persisted
 	// (settings/seek-work-ceiling, read side GET /settings). Mirrored onto the
@@ -1643,6 +1665,7 @@ type World struct {
 	party              *tavernParty // the villagers are called to the Tavern (tavern_party.go)
 	courtCall          *courtCall   // the villagers are called to court (court_call.go)
 	courtRoom          *courtRoom   // the court sits in the Meeting House (court_room.go)
+	courtAfter         *courtAfter  // the Magistrate has left, and the people may stay (court_after.go)
 	courtQuestions     uint64       // the number of the court's last question (court_question.go)
 	sightingTick       sightingTickerState
 	grazerTick         grazerTickerState
@@ -2862,6 +2885,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 		snap.CourtSittingTime = DefaultCourtSittingTime
 	}
 	snap.CourtLive = courtLive(w)
+	snap.CourtFloor = w.Settings.CourtFloor
 	if snap.CourtLive {
 		h, m := courtSittingHM(w.Settings.CourtSittingTime)
 		lead := int(courtDocketLead(w) / time.Minute)
@@ -3292,6 +3316,8 @@ func (w *World) publishedActorSnapshot(a *Actor, now time.Time, ledgerLoopHuddle
 	sa.PartyAt = partyPlace(w, a.ID)
 	sa.CourtCall = courtCallFor(w, a, now)
 	sa.AtCourt = atCourt(w, a)
+	sa.CourtRuled = sa.AtCourt && w.courtRoom.Ruled
+	sa.CourtFloor = sa.AtCourt && w.courtRoom.floorOpen()
 	sa.CourtQuestion = courtQuestionFor(w, a)
 	sa.Dancing = dancing(w, a)
 	// Co-presence for the unhuddled (ZBBS-WORK-407): precompute who an

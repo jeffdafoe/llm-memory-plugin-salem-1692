@@ -1095,3 +1095,35 @@ func TestBuildSettings_LiveCourtIsOffUntilSwitchedOn(t *testing.T) {
 		t.Errorf("as set: live %v, call %v", s.CourtLive, s.CourtCallLead)
 	}
 }
+
+// LLM-1329: the open floor is on until somebody switches it off.
+func TestBuildSettings_CourtFloor(t *testing.T) {
+	s := buildSettings(map[string]string{})
+	if !s.CourtFloor || s.CourtFloorTime != 15*time.Minute || s.CourtFloorRounds != 40 || s.CourtFloorCases != 2 {
+		t.Errorf("by default: %v, %v, %d, %d", s.CourtFloor, s.CourtFloorTime, s.CourtFloorRounds, s.CourtFloorCases)
+	}
+	s = buildSettings(map[string]string{"court_floor": "false", "court_floor_minutes": "5", "court_floor_rounds": "6", "court_floor_case_limit": "1"})
+	if s.CourtFloor || s.CourtFloorTime != 5*time.Minute || s.CourtFloorRounds != 6 || s.CourtFloorCases != 1 {
+		t.Errorf("as set: %v, %v, %d, %d", s.CourtFloor, s.CourtFloorTime, s.CourtFloorRounds, s.CourtFloorCases)
+	}
+}
+
+// LLM-1327: the pace of the court, each key with its default and with a value of its own.
+func TestBuildSettings_CourtPace(t *testing.T) {
+	pace := func(s sim.WorldSettings) [12]int {
+		sec := func(d time.Duration) int { return int(d / time.Second) }
+		return [12]int{sec(s.CourtLateWait), sec(s.CourtRulingLead), sec(s.CourtAfterRuling), sec(s.CourtLinger), s.CourtRounds,
+			sec(s.CourtVillagerWait), sec(s.CourtPlayerWait), sec(s.CourtRoomPlayerWait), sec(s.CourtRoomWait), s.CourtRoomTurns, s.CourtRoomEnough, sec(s.CourtQuiet)}
+	}
+	if got, want := pace(buildSettings(map[string]string{})), [12]int{300, 600, 300, 600, 60, 45, 120, 60, 240, 12, 4, 60}; got != want {
+		t.Errorf("by default: %v, want %v", got, want)
+	}
+	got := pace(buildSettings(map[string]string{
+		"court_late_wait_minutes": "1", "court_ruling_lead_minutes": "2", "court_after_ruling_minutes": "3", "court_linger_minutes": "4", "court_rounds": "5",
+		"court_villager_wait_seconds": "6", "court_player_wait_seconds": "7", "court_room_player_wait_seconds": "8", "court_room_wait_seconds": "9",
+		"court_room_turns": "10", "court_room_enough": "11", "court_quiet_seconds": "12",
+	}))
+	if want := [12]int{60, 120, 180, 240, 5, 6, 7, 8, 9, 10, 11, 12}; got != want {
+		t.Errorf("as set: %v, want %v", got, want)
+	}
+}

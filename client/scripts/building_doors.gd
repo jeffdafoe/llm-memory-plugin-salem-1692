@@ -21,6 +21,8 @@ extends RefCounted
 ## and at WHEEL_LEAK, the gate shut but leaking, while they are out, easing
 ## between the two. Its sheet's rows, down: the gate up then shut, by day,
 ## then the same lit. The Mill's room turns its gearing with it (wheel_step).
+## While the building is lit, its open door throws light on the ground before it,
+## brighter as it swings wider (LLM-1343, window_light.gd).
 ## world.gd registers each placed building (placed()), ticks this every frame,
 ## and calls draw() when it draws a building anew.
 
@@ -88,23 +90,23 @@ const MEETING_HOUSE_DOOR_AT := Vector2(-47, -39)
 const MEETING_HOUSE_DOOR_FRAME := Vector2(52, 90)
 const MEETING_HOUSE_DOOR_STEPS := 3
 const DOORS := {
-    TAVERN: {"art": preload("res://assets/structures/tavern-door.png"), "at": TAVERN_DOOR_AT,
+    TAVERN: {"art": preload("res://assets/structures/tavern-door.png"), "sheet": "res://assets/structures/tavern.png", "at": TAVERN_DOOR_AT,
         "frame": TAVERN_DOOR_FRAME, "steps": TAVERN_DOOR_STEPS},
-    INN: {"art": preload("res://assets/structures/inn-door.png"), "at": INN_DOOR_AT,
+    INN: {"art": preload("res://assets/structures/inn-door.png"), "sheet": "res://assets/structures/inn.png", "at": INN_DOOR_AT,
         "frame": INN_DOOR_FRAME, "steps": INN_DOOR_STEPS},
-    WORKSHOP: {"art": preload("res://assets/structures/workshop-door.png"), "at": WORKSHOP_DOOR_AT,
+    WORKSHOP: {"art": preload("res://assets/structures/workshop-door.png"), "sheet": "res://assets/structures/workshop.png", "at": WORKSHOP_DOOR_AT,
         "frame": WORKSHOP_DOOR_FRAME, "steps": WORKSHOP_DOOR_STEPS, "keeper_holds": true},
-    MILL: {"art": preload("res://assets/structures/mill-door.png"), "at": MILL_DOOR_AT,
+    MILL: {"art": preload("res://assets/structures/mill-door.png"), "sheet": "res://assets/structures/mill.png", "at": MILL_DOOR_AT,
         "frame": MILL_DOOR_FRAME, "steps": MILL_DOOR_STEPS,
         "wheel": {"art": preload("res://assets/structures/mill-wheel.png"), "at": MILL_WHEEL_AT,
             "frame": MILL_WHEEL_FRAME, "steps": MILL_WHEEL_STEPS}},
-    HOUSE_WEST_SMALL: {"art": preload("res://assets/structures/house_west_small-door.png"), "at": HOUSE_WEST_SMALL_DOOR_AT,
+    HOUSE_WEST_SMALL: {"art": preload("res://assets/structures/house_west_small-door.png"), "sheet": "res://assets/structures/house_west_small.png", "at": HOUSE_WEST_SMALL_DOOR_AT,
         "frame": HOUSE_WEST_SMALL_DOOR_FRAME, "steps": HOUSE_WEST_SMALL_DOOR_STEPS},
-    HOUSE_SOUTH_SMALL: {"art": preload("res://assets/structures/house_south_small-door.png"), "at": HOUSE_SOUTH_SMALL_DOOR_AT,
+    HOUSE_SOUTH_SMALL: {"art": preload("res://assets/structures/house_south_small-door.png"), "sheet": "res://assets/structures/house_south_small.png", "at": HOUSE_SOUTH_SMALL_DOOR_AT,
         "frame": HOUSE_SOUTH_SMALL_DOOR_FRAME, "steps": HOUSE_SOUTH_SMALL_DOOR_STEPS},
-    HOUSE_WEST_MEDIUM: {"art": preload("res://assets/structures/house_west_medium-door.png"), "at": HOUSE_WEST_MEDIUM_DOOR_AT,
+    HOUSE_WEST_MEDIUM: {"art": preload("res://assets/structures/house_west_medium-door.png"), "sheet": "res://assets/structures/house_west_medium.png", "at": HOUSE_WEST_MEDIUM_DOOR_AT,
         "frame": HOUSE_WEST_MEDIUM_DOOR_FRAME, "steps": HOUSE_WEST_MEDIUM_DOOR_STEPS},
-    MEETING_HOUSE: {"art": preload("res://assets/structures/meeting_house-door.png"), "at": MEETING_HOUSE_DOOR_AT,
+    MEETING_HOUSE: {"art": preload("res://assets/structures/meeting_house-door.png"), "sheet": "res://assets/structures/meeting_house.png", "at": MEETING_HOUSE_DOOR_AT,
         "frame": MEETING_HOUSE_DOOR_FRAME, "steps": MEETING_HOUSE_DOOR_STEPS},
 }
 ## The state whose look is the door sheet's second row.
@@ -112,6 +114,7 @@ const LIT_STATE := "lit"
 ## A Node2D holds the door's sprite: redrawing a building frees its Sprite2D
 ## children, and the holder must outlive that.
 const ART_NODE := "FrontDoor"
+const WindowLight := preload("res://scripts/window_light.gd")
 const WHEEL_NODE := "Wheel"
 ## The wheel's pace, steps of its sheet a second: driven (MILL_WHEEL_STEPS
 ## steps are an eighth of a turn, so 12 is about five and a half turns a
@@ -299,6 +302,9 @@ func draw(node: Node2D) -> void:
         art.region_enabled = true
         art.position = door["at"]
         holder.add_child(art)
+        var glow := WindowLight.for_door(door["sheet"])
+        if glow != null:
+            holder.add_child(glow)
         node.add_child(holder)
     # Over the building's picture, whichever was drawn last.
     node.move_child(holder, -1)
@@ -306,6 +312,10 @@ func draw(node: Node2D) -> void:
     var column := mini(int(swing * door["steps"]), door["steps"] - 1)
     var row := 1 if str(node.get_meta("current_state", "")) == LIT_STATE else 0
     (holder.get_child(0) as Sprite2D).region_rect = Rect2(Vector2(column, row) * frame, frame)
+    if holder.get_child_count() > 1:
+        var light := holder.get_child(1) as PointLight2D
+        light.enabled = row == 1
+        light.energy = WindowLight.ENERGY * swing
     holder.visible = true
 
 

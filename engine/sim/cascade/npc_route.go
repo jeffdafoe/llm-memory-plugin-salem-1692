@@ -519,9 +519,9 @@ func handleActorArrivedAdvanceRoute(ctx context.Context, w *sim.World, evt sim.E
 
 // crierNoticeBeatDelay spaces the crier's spoken notice lines so each board
 // notice lands as its own speech bubble and stays up long enough to read
-// before the next replaces it — the client shows a single bubble per speaker
-// (a fresh line replaces the prior) and scales its lifetime to text length, so
-// firing all notices at once would show only the last. A board is read twice a
+// before the next follows it — the client shows a single bubble per speaker, in
+// which only two further lines can wait (speech_bubble.gd, LLM-1341), so
+// firing all notices at once would skip most of them. A board is read twice a
 // day, so the cadence is deliberately unhurried. A var (not const) only so tests
 // can shrink it to drive the deferred-flip timing deterministically; production
 // never reassigns it.

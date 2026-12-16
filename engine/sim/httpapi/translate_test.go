@@ -732,7 +732,7 @@ func TestTranslateEvent_PayOffer(t *testing.T) {
 		Qty: 2, Goods: "2 bowls of stew", Amount: 5, ConsumeNow: true, HuddleID: "huddle-1", SceneID: "sc1",
 		At: at.UTC().Format(time.RFC3339),
 	}
-	if d != want {
+	if !reflect.DeepEqual(d, want) {
 		t.Errorf("pay_offer payload = %+v, want %+v", d, want)
 	}
 }
@@ -768,8 +768,34 @@ func TestTranslateEvent_PayCountered(t *testing.T) {
 		OriginalAmount: 4, CounterAmount: 7, Message: "how about seven",
 		HuddleID: "huddle-1", SceneID: "sc1", At: at.UTC().Format(time.RFC3339),
 	}
-	if d != want {
+	if !reflect.DeepEqual(d, want) {
 		t.Errorf("pay_countered payload = %+v, want %+v", d, want)
+	}
+}
+
+// TestTranslateEvent_SeveralGoods: the three pay frames carry every good of an
+// offer for several (LLM-1316), and the plain words the talk log prints.
+func TestTranslateEvent_SeveralGoods(t *testing.T) {
+	lines := []sim.QuoteLine{{ItemKind: "flour", Qty: 5}, {ItemKind: "meat", Qty: 2}}
+	const goods = "5 sacks of flour and 2 cuts of meat"
+	for _, evt := range []sim.Event{
+		&sim.PayOfferReceived{LedgerID: 1, Lines: lines, Goods: goods, Amount: 52},
+		&sim.PayCountered{ParentID: 1, Lines: lines, Goods: goods, CounterAmount: 60},
+		&sim.PayWithItemResolved{LedgerID: 1, Lines: lines, Goods: goods, TerminalState: sim.PayTerminalStateAccepted},
+	} {
+		frame, ok := TranslateEvent(evt)
+		if !ok {
+			t.Fatalf("%T should translate", evt)
+		}
+		raw, err := json.Marshal(frame.Data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{`"lines":[{"item":"flour","qty":5},{"item":"meat","qty":2}]`, `"goods":"` + goods + `"`} {
+			if !strings.Contains(string(raw), want) {
+				t.Errorf("%s frame %s lacks %s", frame.Type, raw, want)
+			}
+		}
 	}
 }
 
@@ -1380,6 +1406,22 @@ func TestTranslateEvent_KnockUnanswered(t *testing.T) {
 		t.Errorf("knock_unanswered frame = %+v", d)
 	}
 	if _, ok := TranslateEvent(&sim.KnockUnansweredNarrated{ActorID: "pc"}); ok {
+		t.Error("an empty line was sent")
+	}
+}
+
+// LLM-1329: word from the court reaches only the player it is for, wherever they are.
+func TestTranslateEvent_CourtNews(t *testing.T) {
+	frame, ok := TranslateEvent(&sim.CourtNewsNarrated{ActorID: "pc", Text: "By his order you handed John Ellis 9 coins."})
+	if !ok || frame.Type != "room_event" {
+		t.Fatalf("CourtNewsNarrated -> %+v %v, want a room_event", frame, ok)
+	}
+	// The client shows a private line without a name to the player with this id.
+	d := frame.Data.(roomEventWireDTO)
+	if d.Kind != "court" || !d.Private || d.ActorID != "pc" || d.ActorName != "" || d.StructureID != "" || d.Text != "By his order you handed John Ellis 9 coins." {
+		t.Errorf("the frame = %+v", d)
+	}
+	if _, ok := TranslateEvent(&sim.CourtNewsNarrated{ActorID: "pc"}); ok {
 		t.Error("an empty line was sent")
 	}
 }

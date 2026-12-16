@@ -59,11 +59,23 @@ func handleOutOfStockOnResolved(w *World, evt Event) {
 	}
 	switch res.TerminalState {
 	case PayTerminalStateFailedInsufficientStock:
-		noteOutOfStock(w, res.BuyerID, res.SellerID, res.ItemKind, res.At)
+		if len(res.Lines) == 0 {
+			noteOutOfStock(w, res.BuyerID, res.SellerID, res.ItemKind, res.At)
+			return
+		}
+		// An offer for several goods fails when one is short; remember only those.
+		// The failed offer moved nothing, so the seller's stock still reads as it
+		// did when the gate refused it.
+		short, _ := offerStockShortfalls(w, seller, res.Lines, res.ConsumerIDs)
+		for _, g := range short {
+			noteOutOfStock(w, res.BuyerID, res.SellerID, g.kind, res.At)
+		}
 	case PayTerminalStateAccepted:
 		// Bought it successfully — they have it after all; clear any stale "dry"
 		// memory for this exact (structure, item).
-		buyer.Observed.Clear(ObservedStateKey{StructureID: seller.WorkStructureID, ItemKind: res.ItemKind, Condition: ObservedOutOfStock})
+		for _, kind := range soldItemKinds(res) {
+			buyer.Observed.Clear(ObservedStateKey{StructureID: seller.WorkStructureID, ItemKind: kind, Condition: ObservedOutOfStock})
+		}
 	}
 }
 

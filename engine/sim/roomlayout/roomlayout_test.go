@@ -517,8 +517,8 @@ func TestMeetingHousePlan(t *testing.T) {
 	if l == nil {
 		t.Fatal("no plan for the Meeting House")
 	}
-	if l.Keeper == nil || l.Keeper.Square != (Square{8, 7}) || l.Keeper.Facing != "south" {
-		t.Errorf("the keeper's place is %+v, want (8, 7) facing south behind the table", l.Keeper)
+	if l.Keeper == nil || l.Keeper.Square != (Square{8, 8}) || l.Keeper.Facing != "south" {
+		t.Errorf("the keeper's place is %+v, want (8, 8) facing south behind the table", l.Keeper)
 	}
 	if l.Door.Square != (Square{5, 9}) || l.Door.At != (Point{88, 159}) {
 		t.Errorf("the door is %v at %v, want (5, 9) at (88, 159), the middle of the near wall", l.Door.Square, l.Door.At)
@@ -545,5 +545,55 @@ func TestMeetingHousePlan(t *testing.T) {
 	}
 	if !maps.Equal(seats, map[string]int{"deacon": 2, "west": 6, "east": 4}) {
 		t.Errorf("seats by side = %v, want 2 deacons, 6 on the men's side, 4 on the women's", seats)
+	}
+}
+
+// LLM-1326: the Magistrate's place is the pulpit, on the back wall over the
+// deacons' seat. Nobody else can be put there or walk there, and a plan whose
+// court stood on open floor, or ran off the room, is refused.
+func TestMeetingHouseCourt(t *testing.T) {
+	l := For(meetingHouse)
+	if l == nil || l.Court == nil {
+		t.Fatal("the Meeting House has no place for the court")
+	}
+	c := l.Court
+	if c.Square != (Square{5, 2}) || c.At != (Point{88, 47}) || c.Facing != "south" || len(c.Way) != 2 {
+		t.Errorf("the court's place is %+v, want the pulpit at (5, 2), facing the benches, up the stair", c)
+	}
+	if l.Walkable(c.Square) || l.Path(l.Door.Square, c.Square) != nil || l.KeeperPath(l.Keeper.Square, c.Square) != nil {
+		t.Error("somebody else can walk to the pulpit")
+	}
+	taken := map[Square]bool{}
+	for i := 0; ; i++ {
+		s, ok := l.Place(RoleGuest, fmt.Sprintf("guest-%d", i), taken)
+		if !ok {
+			break
+		}
+		if s == c.Square {
+			t.Fatal("a guest was put in the pulpit")
+		}
+		taken[s] = true
+	}
+
+	good := `{"rooms": [{"structure_id": "x", "name": "X", "grid": ["###", "...", "..."], "door": {"square": [1, 2], "at": [24, 47]},
+		"keeper": {"square": [0, 1], "at": [8, 30]}, "stations": [], "court": {"square": [1, 0], "at": [24, 14], "facing": "south", "door": [4, 20], "way": [[10, 18]]}}]}`
+	if _, err := Parse([]byte(good)); err != nil {
+		t.Fatalf("a good court is refused: %v", err)
+	}
+	for name, change := range map[string][2]string{
+		"on open floor":   {`"square": [1, 0], "at": [24, 14]`, `"square": [1, 1], "at": [24, 14]`},
+		"off the grid":    {`"square": [1, 0], "at": [24, 14]`, `"square": [3, 0], "at": [24, 14]`},
+		"facing nowhere":  {`"facing": "south", "door"`, `"door"`},
+		"a way off it":    {`[[10, 18]]`, `[[10, 48]]`},
+		"a door off it":   {`"door": [4, 20]`, `"door": [-1, 20]`},
+		"drawn out of it": {`"at": [24, 14]`, `"at": [48, 14]`},
+	} {
+		bad := strings.Replace(good, change[0], change[1], 1)
+		if bad == good {
+			t.Fatalf("%s: the case changes nothing", name)
+		}
+		if _, err := Parse([]byte(bad)); err == nil {
+			t.Errorf("a court %s is accepted", name)
+		}
 	}
 }

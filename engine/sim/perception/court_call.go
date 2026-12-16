@@ -8,8 +8,9 @@ import (
 )
 
 // court_call.go — LLM-1322, the call to court as the villager reads it. One
-// section in one of three forms: a summons, an invitation, or the wait in the
-// Meeting House. nil view: nothing is written.
+// section in one of four forms: a summons, an invitation, the wait in the Meeting
+// House, or the time after the Magistrate has left it (LLM-1327). nil view: nothing is
+// written.
 //
 // The two calls differ in strength. A summons is the one voice about where to go:
 // applyCourtCall takes out every cue that would send the villager somewhere else,
@@ -37,6 +38,10 @@ type CourtCallView struct {
 	Coming   bool
 	// NeedFirst: an urgent need comes before the court.
 	NeedFirst bool
+	// Over: the Magistrate has left, and they are still there (LLM-1327).
+	Over bool
+	// Free: the talk after the court is over as well, and they are let go (LLM-1332).
+	Free bool
 }
 
 // HoldsTurn reports whether the section alone is a reason for a turn (the no-op
@@ -46,21 +51,23 @@ func (v *CourtCallView) HoldsTurn() bool {
 	return v != nil && v.Summoned && !v.Here && !v.Coming
 }
 
-// Waiting reports whether the villager is in the Meeting House for the court.
+// Waiting reports whether the villager is in the Meeting House for a court that is not
+// over.
 func (v *CourtCallView) Waiting() bool {
-	return v != nil && v.Here
+	return v != nil && v.Here && !v.Over
 }
 
 // buildCourtCall lifts the call off the snapshot, or nil when none concerns the
 // subject. An urgent need outranks an invitation, so that is left out until the
-// need is eased; a summons stays and says to see to the need first.
+// need is eased; a summons stays and says to see to the need first. So does the time
+// after the court, also for somebody who is let go: it keeps them no longer, and says so.
 func buildCourtCall(snap *sim.Snapshot, a *sim.ActorSnapshot) *CourtCallView {
 	if snap == nil || a == nil || a.CourtCall == nil {
 		return nil
 	}
 	c := a.CourtCall
 	red := hasRedNeed(a, snap)
-	if red && !c.Answering() {
+	if red && !c.Answering() && !c.Over {
 		return nil
 	}
 	place, ok := resolveStructureLabel(snap, c.At)
@@ -77,6 +84,8 @@ func buildCourtCall(snap *sim.Snapshot, a *sim.ActorSnapshot) *CourtCallView {
 		Here:      c.Here,
 		Coming:    c.Coming,
 		NeedFirst: red,
+		Over:      c.Over,
+		Free:      c.Free,
 	}
 }
 
@@ -130,8 +139,9 @@ func applyCourtCall(p *Payload, snap *sim.Snapshot, a *sim.ActorSnapshot) {
 		p.Lodging.RenewalPullDeferred = true // "renew when next at the inn", not "go now"
 	}
 	// The places and their ids stay as facts, without "head there whenever you
-	// wish". A hired job wants the same of that line, so it is the same switch.
-	if p.Anchors != nil {
+	// wish". A hired job wants the same of that line, so it is the same switch. Once the
+	// court is over they may.
+	if p.Anchors != nil && (a.CourtQuestion != nil || !a.CourtCall.IsOver()) {
 		p.Anchors.HeldByJob = true
 	}
 	if p.Laboring != nil {
@@ -156,6 +166,21 @@ func renderCourtCall(b *strings.Builder, v *CourtCallView) {
 		when = "soon"
 	}
 	switch {
+	case v.Over:
+		b.WriteString("## The court is over\n")
+		fmt.Fprintf(b, "The Magistrate has closed his court at %s and gone, and hears nothing more that is said here. ", place)
+		if !v.Free {
+			b.WriteString("Those who are still here may talk over what was said. ")
+		}
+		switch {
+		case v.NeedFirst:
+			b.WriteString("Your own need is urgent: see to it first.\n\n")
+		case v.Free:
+			// Speaking ends the turn, so a goodbye alone leaves them standing there.
+			b.WriteString("The court keeps you here no longer. If you mean to go, walk there (move_to): a goodbye by itself takes you nowhere.\n\n")
+		default:
+			b.WriteString("Nothing calls you away just yet: stay a while, or go about your day.\n\n")
+		}
 	case v.Here:
 		b.WriteString("## The Magistrate's court\n")
 		if v.Sitting {
@@ -209,6 +234,10 @@ func renderCourtCall(b *strings.Builder, v *CourtCallView) {
 func renderCourtCallWarrantLine(n int, r sim.CourtCallWarrantReason) string {
 	var line string
 	switch {
+	case r.Free:
+		line = "The Magistrate's court is over, and it keeps you at the Meeting House no longer."
+	case r.Left:
+		line = "The Magistrate has closed the court and left the Meeting House."
 	case r.Over && r.Sat:
 		line = "Word goes round that the Magistrate's court is over. Everyone is free to go about their day."
 	case r.Over:

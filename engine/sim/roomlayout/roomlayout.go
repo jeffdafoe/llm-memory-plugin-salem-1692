@@ -96,10 +96,6 @@ const UseFiddle = "fiddle"
 // couple. Nobody else is put there.
 const UseDance = "dance"
 
-// UseCourt: where the Magistrate stands while the court sits (LLM-1323). Nobody
-// else is put there.
-const UseCourt = "court"
-
 // UseSleep: a bed (LLM-782). It stands on a bed square ('b' on the grid),
 // which nobody walks on; only someone asleep in the room is put there.
 const UseSleep = "sleep"
@@ -111,14 +107,47 @@ const PoseSleep = "sleep"
 // the bed, not at the door they would otherwise be put at.
 const UseRise = "rise"
 
-// setAside reports whether the station is kept for the fiddler, the dancers or
-// the Magistrate.
-func (st *Station) setAside() bool {
-	return st.has(UseFiddle) || st.has(UseDance) || st.has(UseCourt)
+// Court is the Magistrate's part of a room (LLM-1326): the pulpit he stands in,
+// the door he alone comes and goes by, and the way between them. Its square is
+// no floor anybody can stand on, so nobody else is ever put there or walks
+// there; he is the one actor who may hold it.
+type Court struct {
+	Square Square `json:"square"`
+	// At is where his feet go, in room art px, and Facing the way he looks.
+	At     Point  `json:"at"`
+	Facing string `json:"facing"`
+	// Door is where he steps in, and Way the points he walks through from there
+	// to At: the stair's foot and its head.
+	Door Point   `json:"door"`
+	Way  []Point `json:"way"`
 }
 
-// SetAside reports whether s is the stage, the court's place or on the dance
-// floor: nobody is put there or drifts there.
+func (l *Layout) validateCourt() error {
+	c := l.Court
+	if c == nil {
+		return nil
+	}
+	if c.Square.X < 0 || c.Square.Y < 0 || c.Square.X >= l.Width() || c.Square.Y >= l.Height() || l.Grid[c.Square.Y][c.Square.X] != '#' {
+		return fmt.Errorf("room %s: the court's place %v must be a blocked square, or others could stand there", l.label(), c.Square)
+	}
+	if c.Facing == "" {
+		return fmt.Errorf("room %s: the court's place faces no way", l.label())
+	}
+	for _, at := range append([]Point{c.At, c.Door}, c.Way...) {
+		if at.X < 0 || at.Y < 0 || at.X >= l.Width()*SquarePx || at.Y >= l.Height()*SquarePx {
+			return fmt.Errorf("room %s: the court's %v is outside the room", l.label(), at)
+		}
+	}
+	return nil
+}
+
+// setAside reports whether the station is kept for the fiddler or the dancers.
+func (st *Station) setAside() bool {
+	return st.has(UseFiddle) || st.has(UseDance)
+}
+
+// SetAside reports whether s is the stage or on the dance floor: nobody is put
+// there or drifts there.
 func (l *Layout) SetAside(s Square) bool {
 	return slices.ContainsFunc(l.Stations, func(st Station) bool { return st.Square == s && st.setAside() })
 }
@@ -174,6 +203,8 @@ type Layout struct {
 	// Chores are the places work is seen done while a player is in the room
 	// (LLM-1208): by the room's keeper and by hands hired there.
 	Chores []Chore `json:"chores,omitempty"`
+	// Court is the Magistrate's place, in the Meeting House.
+	Court *Court `json:"court,omitempty"`
 }
 
 // Chore is one place in a room where someone works, and what the work looks
@@ -413,7 +444,7 @@ const (
 // A station where the keeper works (the hearth they stoke) is taken only when
 // every other station is full, so guests sit or stand at the bar
 // before they stand in the middle of the room (LLM-781). Guests are never put
-// on the stage, the dance floor, the court's place, the door, the keeper's place or the keeper's way
+// on the stage, the dance floor, the door, the keeper's place or the keeper's way
 // in.
 func (l *Layout) Place(role Role, id string, taken map[Square]bool) (Square, bool) {
 	switch role {
@@ -636,6 +667,9 @@ func (l *Layout) validate() error {
 		if len(st.Use) > 0 && l.Keeper != nil && l.KeeperPath(l.Keeper.Square, st.Square) == nil {
 			return fmt.Errorf("room %s: station %q at %v cannot be walked to from the keeper's place", l.label(), st.ID, st.Square)
 		}
+	}
+	if err := l.validateCourt(); err != nil {
+		return err
 	}
 	return l.validateChores()
 }

@@ -151,13 +151,20 @@ func offerItemUnitWorthSource(snap *sim.Snapshot, actorID sim.ActorID, kind sim.
 // entry would quietly price a barter offer off its coin leg alone and read as short
 // (code_review). Every leg must be judgeable or the offer is not judged.
 func offerWorthOf(snap *sim.Snapshot, actorID sim.ActorID, o sim.PayOfferWarrantReason) offerWorth {
-	if len(o.PayItems) == 0 || o.Qty <= 0 || o.Amount < 0 {
+	if len(o.PayItems) == 0 || o.Amount < 0 {
 		return offerWorthUnknown
 	}
-	askedUnit := offerItemUnitWorth(snap, actorID, o.Item)
-	out, ok := offerSideValue(askedUnit, o.Qty)
-	if !ok {
-		return offerWorthUnknown
+	asked := o.Lines
+	if len(asked) == 0 {
+		asked = []sim.QuoteLine{{ItemKind: o.Item, Qty: o.Qty}}
+	}
+	out := int64(0)
+	for _, good := range asked {
+		leg, ok := offerSideValue(offerItemUnitWorth(snap, actorID, good.ItemKind), good.Qty)
+		if !ok || out > offerWorthCeiling-leg {
+			return offerWorthUnknown
+		}
+		out += leg
 	}
 
 	in := int64(o.Amount) // coins on a mixed payment; 0 for pure barter

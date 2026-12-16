@@ -22,8 +22,8 @@ import rig as R
 SHEET_W = 256
 # Bottom to top; a layer missing from a frame is an empty cell.
 ORDER = ("cloak_back", "body", "stockings", "shoes", "buckled_shoes", "breeches", "boots", "cuffed_boots", "shirt", "belt",
-         "skirt", "bodice", "waistcoat", "apron", "apron_bib", "gloves", "cloak", "cape", "neckerchief", "beard", "beard_short",
-         "hair", "hair_cropped", "hair_bushy", "hair_bound", "hair_bob", "hair_bob_fringe", "hair_long", "hair_shorn", "hair_balding",
+         "skirt", "bodice", "waistcoat", "apron", "apron_bib", "gloves", "cloak", "cape", "neckerchief", "gown", "bands", "beard", "beard_short",
+         "hair", "hair_cropped", "hair_bushy", "hair_bound", "hair_bob", "hair_bob_fringe", "hair_long", "hair_shorn", "hair_balding", "hair_judge",
          "coif", "spectacles", "hat_felt", "hat_soft", "hat_low", "hat_straw")
 METAL, WOOD = R.SLOTS["tool_metal"], R.SLOTS["tool_wood"]
 TOOL = {"Q": METAL[1], "P": METAL[2], "N": METAL[3], "M": METAL[4], "W": WOOD[1], "U": WOOD[2], "T": R.hexrgb("2c1c10"),

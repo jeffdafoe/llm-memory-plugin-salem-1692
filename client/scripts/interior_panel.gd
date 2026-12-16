@@ -341,6 +341,8 @@ const HALL_DOOR_HOLD := 1.2
 const HALL_DOOR_SWING := 0.45
 ## The creak a hall door makes as it opens: the stalls' and the village's.
 const HALL_DOOR_SOUND := "outhouse_door"
+## What _swing_open calls the Magistrate's door, which leads to no room (LLM-1326).
+const COURT_DOOR := "court"
 const TAG_TEXT_WIDTH := 200.0
 const GOOD_BOX := Rect2(0, 12, 16, 20)
 const TAG_BG := Color(0.10, 0.08, 0.06, 0.92)
@@ -448,6 +450,12 @@ var _door_open_left: Dictionary = {}
 ## 1 open, and the seconds it stays open; its sprite and its floor shadow's.
 var _near_swing := 0.0
 var _near_hold := 0.0
+
+## The Magistrate's door (LLM-1326): its picture, how far open it is (0..1) and the
+## seconds it is still held open.
+var _court_door: Sprite2D = null
+var _court_swing := 0.0
+var _court_hold := 0.0
 var _near_door: Sprite2D = null
 var _near_shade: Sprite2D = null
 ## Everyone inside this building at the last redraw: id -> {"room": the room
@@ -885,6 +893,9 @@ func open(sid: String, in_room := "") -> void:
     var came_out_of := room_name if visible and sid == structure_id and in_room != room_name else ""
     # In from the village (LLM-1233): the window opens on a new building.
     var came_in := not visible or sid != structure_id
+    if came_in:
+        _court_swing = 0.0
+        _court_hold = 0.0
     structure_id = sid
     room_name = in_room
     room = r
@@ -1664,17 +1675,22 @@ func _turn_fiddler(delta: float) -> void:
     spr.set_frame_and_progress(frame, progress)
 
 
-## While someone here plays, the fiddle is off its peg on the wall and the hat for
-## coins is out (LLM-1205).
-func _set_for_music() -> void:
-    var now := "music" if world != null and world.music_by != "" and world.music_at == structure_id else "silence"
+## The pieces with a `when`. While someone here plays, the fiddle is off its peg on
+## the wall and the hat for coins is out (LLM-1205). While the Magistrate stands in
+## the pulpit, not yet on his way in or any more on his way out, the court's papers
+## lie there in the Bible's place (LLM-1326).
+func _set_for_occasion() -> void:
+    var music := "music" if world != null and world.music_by != "" and world.music_at == structure_id else "silence"
+    var court := "no_court"
+    for child in _people.get_children():
+        if child.has_meta("court") and not child.has_meta("entering"):
+            court = "court"
     for child in _people.get_children():
         if child.has_meta("when"):
-            child.visible = str(child.get_meta("when")) == now
+            child.visible = str(child.get_meta("when")) in [music, court]
 
 
 func _draw_people(cast: Dictionary) -> void:
-    _set_for_music()
     # A good in a keeper's hands rides on their node, which is about to be
     # freed: back on the goods layer; _carry_follow puts it on the new one.
     if _carrying():
@@ -1705,7 +1721,7 @@ func _draw_people(cast: Dictionary) -> void:
             continue
         was[id] = {"position": child.position, "alpha": child.modulate.a,
             "entering": child.has_meta("entering"), "behind": child.get_parent() == _staff,
-            "keeper": child.has_meta("keeper"),
+            "keeper": child.has_meta("keeper"), "court": child.has_meta("court"),
             "sprite_data": child.get_meta("sprite_data", {}), "hand": child.has_meta("hand"),
             "turn_left": child.get_meta("turn_left") if child.has_meta("turn_left") else null,
             "do": child.has_meta("do"), "chore": str(child.get_meta("chore", "")),
@@ -1742,6 +1758,8 @@ func _draw_people(cast: Dictionary) -> void:
             holder.set_meta("chore", str(c.get_meta("room_chore", "")))
         if bool(entry.get("keeper", false)):
             holder.set_meta("keeper", true)
+        if not is_stall() and InteriorRooms.is_court(room, spot):
+            holder.set_meta("court", true)
         var hand := bool(entry.get("hand", false))
         if hand:
             holder.set_meta("hand", true)
@@ -1817,6 +1835,8 @@ func _draw_people(cast: Dictionary) -> void:
         if _entrances and not stays and not asleep:
             _walk_in(holder, spot, true)
         elif stays and bool(was[id]["entering"]):
+            if holder.has_meta("court") and was[id]["route_left"] is Array:
+                holder.set_meta("court_left", was[id]["route_left"])
             _walk_in(holder, spot, false)
         elif not room_route.is_empty():
             _walk_along(holder, room_route, str(spot.get("facing", "south")), str(spot.get("pose", "stand")))
@@ -1835,6 +1855,7 @@ func _draw_people(cast: Dictionary) -> void:
         for id in was:
             if not drawn.has(id):
                 _walk_out(id, was[id])
+    _set_for_occasion()
     # Someone who left their table leaves their dish to be cleared.
     for dish in _dishes():
         if not drawn.has(str(dish.get_meta("buyer"))):
@@ -1912,6 +1933,9 @@ func _walk_in(holder: Node2D, spot: Dictionary, from_doorway: bool) -> void:
         _walk(holder, home, WALK_SPEED, str(spot.get("facing", "south")), str(spot.get("pose", "stand")),
             func(): holder.remove_meta("entering"))
         return
+    if holder.has_meta("court"):
+        _court_in(holder, home, spot, from_doorway)
+        return
     if from_doorway:
         # A keeper comes down the stairs only from elsewhere in the building:
         # in from the village, they use the front door, as anyone does (LLM-1245).
@@ -1924,6 +1948,53 @@ func _walk_in(holder: Node2D, spot: Dictionary, from_doorway: bool) -> void:
     holder.set_meta("entering", true)
     _walk(holder, home, WALK_SPEED, str(spot.get("facing", "south")), str(spot.get("pose", "stand")),
         func(): holder.remove_meta("entering"), 1.0, 0.0, FADE_SECONDS * (1.0 - holder.modulate.a))
+
+
+## The Magistrate comes in (LLM-1326): by his own door, up the stair and into the
+## pulpit — or, redrawn on the way, on from where he had got to.
+func _court_in(holder: Node2D, home: Vector2, spot: Dictionary, from_doorway: bool) -> void:
+    var way: Array = (room["court"]["way"] as Array).duplicate()
+    if from_doorway:
+        holder.position = room["court"]["door"]
+        holder.modulate.a = 0.0
+        _swing_open(COURT_DOOR)
+    elif holder.has_meta("court_left"):
+        way = (holder.get_meta("court_left") as Array).slice(0, -1)
+        holder.remove_meta("court_left")
+    holder.set_meta("entering", true)
+    holder.set_meta("via", way)
+    _walk(holder, home, WALK_SPEED, str(spot.get("facing", "south")), str(spot.get("pose", "stand")), func():
+        holder.remove_meta("entering")
+        _set_for_occasion())
+    var fades := holder.create_tween()
+    fades.tween_property(holder, "modulate:a", 1.0, maxf(FADE_SECONDS * (1.0 - holder.modulate.a), 0.01))
+    holder.set_meta("fade", fades)
+
+
+## He goes as he came: down the stair and out by his own door, which opens as he
+## reaches it. `was` is how he was drawn: one who leaves on his way in turns round
+## and goes back by the points he had passed. (On so short a way his door may
+## still be opening as he fades, as the front door does for anyone.)
+func _court_out(ghost: Node2D, was: Dictionary) -> void:
+    var way: Array = (room["court"]["way"] as Array).duplicate()
+    if bool(was["entering"]) and was["route_left"] is Array:
+        way = way.slice(0, maxi(0, way.size() - (was["route_left"] as Array).size() + 1))
+    way.reverse()
+    var out: Vector2 = room["court"]["door"]
+    var seconds := 0.0
+    var at := ghost.position
+    for point in way + [out]:
+        seconds += at.distance_to(point) / WALK_SPEED
+        at = point
+    ghost.set_meta("via", way)
+    _walk(ghost, out, WALK_SPEED, "south", "stand", ghost.queue_free)
+    var fade := minf(FADE_SECONDS, seconds)
+    var fades := ghost.create_tween()
+    fades.tween_property(ghost, "modulate:a", 0.0, maxf(fade, 0.01)).set_delay(seconds - fade)
+    ghost.set_meta("fade", fades)
+    var opens := ghost.create_tween()
+    opens.tween_callback(_swing_open.bind(COURT_DOOR)).set_delay(maxf(0.0, seconds - FADE_SECONDS - HALL_DOOR_SWING))
+    ghost.set_meta("door_swing", opens)
 
 
 ## Walk a drawn person through `points` (room art px; the last is where they
@@ -1972,6 +2043,9 @@ func _walk_out(id: String, was: Dictionary) -> void:
         if ghost.position.x < _door_sill().x:
             ghost.set_meta("via", _route(ghost, _door_sill()))
         _walk(ghost, _beyond_door(), WALK_SPEED, "east", "stand", ghost.queue_free)
+        return
+    if bool(was["court"]):
+        _court_out(ghost, was)
         return
     # A keeper goes up the stairs only to elsewhere in the building: out to the
     # village, they use the front door, as anyone does (LLM-1245).
@@ -3181,17 +3255,9 @@ func say(npc_id: String, text: String) -> void:
     # A mender stops the work to speak, a while (LLM-780); _mend stands them.
     if _mending(holder):
         _mend_hold[npc_id] = SPEAK_HOLD
-    var existing := holder.get_node_or_null(BUBBLE_NODE)
-    if existing != null:
-        # Out of the tree now, or the new bubble would be renamed (as world.gd).
-        holder.remove_child(existing)
-        existing.queue_free()
-    var bubble: Node2D = SpeechBubbleScript.new()
-    bubble.name = BUBBLE_NODE
-    bubble.anchor_y = BUBBLE_ANCHOR_Y
-    bubble.opens_left = _opens_left_at(holder)
-    holder.add_child(bubble)
-    bubble.setup(text)
+    SpeechBubbleScript.say_over(holder, BUBBLE_NODE, text, func(bubble: Node2D):
+        bubble.anchor_y = BUBBLE_ANCHOR_Y
+        bubble.opens_left = _opens_left_at(holder))
 
 
 ## Whether the fiddler of this room is drawn walking, on the way to play
@@ -3597,6 +3663,7 @@ func _draw_open_doors() -> void:
         if child.has_meta("hall_door"):
             child.free()
     _draw_near_door()
+    _draw_court_door()
     var open_door := _texture(str(room.get("door_open", ""))) if room.has("door_open") else null
     if open_door == null:
         return
@@ -3623,6 +3690,8 @@ func _swings(to: String) -> bool:
         return false
     if room.has("near_door") and str(room.get("door", {}).get("leads", "")) == to:
         return true
+    if to == COURT_DOOR:
+        return room.has("court_art")
     if not room.has("door_open"):
         return false
     for spot in room.get("spots", []):
@@ -3641,6 +3710,9 @@ func _swing_open(to: String) -> void:
         # The near door swings through its frames (_shut_doors), not at once.
         shut = _near_swing <= 0.0 and _near_hold <= 0.0 and not _keeper_holds_near_door()
         _near_hold = HALL_DOOR_HOLD
+    elif to == COURT_DOOR:
+        shut = _court_swing <= 0.0 and _court_hold <= 0.0
+        _court_hold = HALL_DOOR_HOLD
     else:
         shut = not _door_open_left.has(to) and not vacant_rooms.has(to)
         _door_open_left[to] = HALL_DOOR_HOLD
@@ -3655,6 +3727,7 @@ func _swing_open(to: String) -> void:
 ## Each frame in a room: a swung door shuts once its hold runs out (LLM-1227).
 func _shut_doors(delta: float) -> void:
     _swing_near_door(delta)
+    _swing_court_door(delta)
     if _door_open_left.is_empty():
         return
     var shut := false
@@ -3771,6 +3844,43 @@ func _swing_near_door(delta: float) -> void:
     _near_hold = maxf(0.0, _near_hold - delta)
     _near_swing = move_toward(_near_swing, 1.0 if _near_hold > 0.0 or kept else 0.0, delta / HALL_DOOR_SWING)
     _near_frame()
+
+
+## The Magistrate's door (LLM-1326), over the shut one the room's sheet has in its
+## back wall: part of the wall, under everyone, and shown only while it is open.
+func _draw_court_door() -> void:
+    if _court_door != null and is_instance_valid(_court_door):
+        _court_door.free()
+    _court_door = null
+    var art: Dictionary = room.get("court_art", {})
+    var strip := _texture(str(art.get("door", ""))) if not art.is_empty() else null
+    if strip == null:
+        return
+    _court_door = Sprite2D.new()
+    _court_door.centered = false
+    _court_door.texture = strip
+    _court_door.hframes = InteriorRooms.COURT_DOOR_FRAMES
+    _court_door.scale = Vector2.ONE / _density()
+    _court_door.position = Vector2(art["door_at"])
+    _anims.add_child(_court_door)
+    _court_frame()
+
+
+## Each frame in a room: his door opens while it is held, and shuts after.
+func _swing_court_door(delta: float) -> void:
+    if _court_hold <= 0.0 and _court_swing <= 0.0:
+        return
+    _court_hold = maxf(0.0, _court_hold - delta)
+    _court_swing = move_toward(_court_swing, 1.0 if _court_hold > 0.0 else 0.0, delta / HALL_DOOR_SWING)
+    _court_frame()
+
+
+func _court_frame() -> void:
+    if _court_door == null or not is_instance_valid(_court_door):
+        return
+    var last := InteriorRooms.COURT_DOOR_FRAMES - 1
+    _court_door.frame = clampi(roundi(_court_swing * last), 0, last)
+    _court_door.visible = _court_door.frame > 0
 
 
 ## Whether the room's near door is the building's door its keeper holds open
@@ -4138,7 +4248,8 @@ func _draw_anims() -> void:
             if p.has("when"):
                 spr.set_meta("when", p["when"])
             _people.add_child(spr)
-    _set_for_music()
+    _draw_court_papers()
+    _set_for_occasion()
     _draw_seats()
     # Sleepers drawn before the sheet landed get their covers now.
     for child in _people.get_children():
@@ -4175,6 +4286,19 @@ func _draw_anims() -> void:
             spr.set_meta("turns_with", str(anim["turns_with"]))
         (_people if sorted else _anims).add_child(spr)
     _animate(0.0)
+
+
+## The front of the pulpit with the court's papers on it (LLM-1326), a piece of the
+## room with a sheet of its own (_set_for_occasion shows it).
+func _draw_court_papers() -> void:
+    var art: Dictionary = room.get("court_art", {})
+    var sheet := _texture(str(art.get("papers", ""))) if not art.is_empty() else null
+    if sheet == null:
+        return
+    var at: Vector2i = art["papers_at"]
+    var spr := _piece(sheet, at.x, at.y, int(art["papers_sort"]))
+    spr.set_meta("when", "court")
+    _people.add_child(spr)
 
 
 ## The room's chairs and benches (InteriorRooms `seats`): what is behind the

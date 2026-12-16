@@ -133,9 +133,10 @@ func EvaluateFamiliarTick(now time.Time) Command {
 // MUST be called from inside a Command.Fn.
 func evaluateFamiliars(w *World, now time.Time) {
 	tendTavernParty(w, now)
+	endCourtAtLimit(w, now) // first: the call stands as long as he is in the room
 	tendCourtCall(w, now)
-	endCourtAtLimit(w, now)
 	tendCourtRoom(w, now)
+	tendCourtAfter(w, now)
 	reconcileMusic(w, now)
 	reconcileDance(w, now)
 	for _, a := range w.Actors {

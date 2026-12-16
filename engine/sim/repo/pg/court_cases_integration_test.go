@@ -28,6 +28,11 @@ func TestIntegration_CourtCases_RoundTrip(t *testing.T) {
 			Parties:   []sim.CourtParty{{ActorID: "josiah", Name: "Josiah Thorne"}},
 			Complaint: "the ledger was taken", Status: sim.CourtCaseStatusPending, Seeded: true,
 		},
+		"case-0000aa04": { // LLM-1329: from the open floor, and waiting for the next court
+			ID: "case-0000aa04", FiledAt: now.Add(-time.Hour), FiledByID: "wendy", FiledByName: "Wendy",
+			Parties:   []sim.CourtParty{{ActorID: "wendy", Name: "Wendy"}, {ActorID: "josiah", Name: "Josiah Thorne"}},
+			Complaint: "the shovel broke on the first day", Status: sim.CourtCaseStatusPending, FromFloor: true,
+		},
 		"case-0000aa02": {
 			ID: "case-0000aa02", FiledAt: now.Add(-30 * time.Hour), FiledByID: "gideon", FiledByName: "Constable Gideon Marsh",
 			Parties: []sim.CourtParty{
@@ -36,7 +41,7 @@ func TestIntegration_CourtCases_RoundTrip(t *testing.T) {
 			Complaint: "the whetstone debt", Status: sim.CourtCaseStatusRuled,
 			RuledAt: now.Add(-26 * time.Hour), Result: sim.CourtResultPay,
 			PayerID: "josiah", PayeeID: "lewis", AmountOrdered: 30, AmountPaid: 17,
-			Words: "Josiah Thorne is to hand Lewis Walker thirty coins.",
+			Words: "Josiah Thorne is to hand Lewis Walker thirty coins.", InPerson: true,
 		},
 		"case-0000aa03": {
 			ID: "case-0000aa03", FiledAt: now.Add(-50 * time.Hour), FiledByID: "gideon", FiledByName: "Constable Gideon Marsh",
@@ -61,8 +66,11 @@ func TestIntegration_CourtCases_RoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadWorld: %v", err)
 	}
-	if len(loaded.CourtCases) != 3 {
-		t.Fatalf("loaded %d cases, want 3", len(loaded.CourtCases))
+	if len(loaded.CourtCases) != 4 {
+		t.Fatalf("loaded %d cases, want 4", len(loaded.CourtCases))
+	}
+	if c4 := loaded.CourtCases["case-0000aa04"]; !c4.FromFloor || c4.Seeded || c4.FiledByName != "Wendy" || len(c4.Parties) != 2 || loaded.CourtCases["case-0000aa01"].FromFloor {
+		t.Errorf("the case from the floor = %+v", c4)
 	}
 	c1 := loaded.CourtCases["case-0000aa01"]
 	if !c1.Seeded || c1.Status != sim.CourtCaseStatusRuled || c1.Result != sim.CourtResultNoCase || !c1.RuledAt.Equal(now) || c1.Words != "No ledger was ever kept." {
@@ -72,6 +80,10 @@ func TestIntegration_CourtCases_RoundTrip(t *testing.T) {
 	if c2.AmountOrdered != 30 || c2.AmountPaid != 17 || c2.PayerID != "josiah" || c2.PayeeID != "lewis" ||
 		len(c2.Parties) != 2 || c2.Parties[1].Name != "Lewis Walker" || !c2.FiledAt.Equal(now.Add(-30*time.Hour)) {
 		t.Errorf("pay case = %+v", c2)
+	}
+	// LLM-1327: where it was ruled, so that the texts are the same after a restart.
+	if !c2.InPerson || c1.InPerson {
+		t.Errorf("ruled in the Meeting House: %v and %v, want only the pay case", c2.InPerson, c1.InPerson)
 	}
 	if c3 := loaded.CourtCases["case-0000aa03"]; c3.Result != sim.CourtResultNoSuchCharge || c3.AmountOrdered != 0 {
 		t.Errorf("witchcraft case = %+v", c3)
@@ -309,11 +321,55 @@ func TestIntegration_Court_CrashBetweenRulingAndCheckpoint(t *testing.T) {
 		{"after every ruled row, before the payment", 3},
 		{"after every row", 4},
 	} {
-		t.Run(tc.name, func(t *testing.T) { crashAndRecover(t, tc.keep) })
+		t.Run(tc.name, func(t *testing.T) { crashAndRecover(t, tc.keep, false) })
+		// LLM-1329: opened on the floor and ruled on between two checkpoints.
+		t.Run(tc.name+", a case that no checkpoint has seen", func(t *testing.T) { crashAndRecover(t, tc.keep, true) })
 	}
 }
 
-func crashAndRecover(t *testing.T, keep int) {
+// LLM-1329: a case from the open floor is saved when it is opened. A crash before its ruling
+// leaves it for the next court, and the write never undoes a ruling that is saved already.
+func TestIntegration_CourtCases_SaveOpenedCase(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	repo := NewRepository(f.Pool)
+	c := &sim.CourtCase{ID: "case-0000aa05", FiledAt: time.Now().UTC().Truncate(time.Microsecond), FiledByID: "wendy", FiledByName: "Wendy",
+		Parties: []sim.CourtParty{{ActorID: "wendy", Name: "Wendy"}, {ActorID: "josiah", Name: "Josiah Thorne"}}, Complaint: "the shovel broke",
+		Status: sim.CourtCaseStatusPending, FromFloor: true}
+	w := checkpointableWorld(repo)
+	if err := SaveWorld(ctx, repo, w.BuildCheckpointSnapshot()); err != nil {
+		t.Fatal(err)
+	}
+	store := NewCourtCasesRepo(f.Pool)
+	if err := store.SaveOpenedCase(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	load := func() *sim.CourtCase {
+		t.Helper()
+		loaded, err := LoadWorld(ctx, repo, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return loaded.CourtCases[c.ID]
+	}
+	if got := load(); got == nil || got.Status != sim.CourtCaseStatusPending || !got.FromFloor || got.FiledByID != "wendy" || len(got.Parties) != 2 || !got.FiledAt.Equal(c.FiledAt) || got.Complaint != c.Complaint {
+		t.Fatalf("after the crash: %+v", got)
+	}
+	w.CourtCases = map[sim.CourtCaseID]*sim.CourtCase{c.ID: c.Clone()}
+	ruled := w.CourtCases[c.ID]
+	ruled.Status, ruled.Result, ruled.RuledAt, ruled.Words = sim.CourtCaseStatusRuled, sim.CourtResultNoCase, c.FiledAt.Add(time.Minute), "There is no case."
+	if err := SaveWorld(ctx, repo, w.BuildCheckpointSnapshot()); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveOpenedCase(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if got := load(); got.Status != sim.CourtCaseStatusRuled {
+		t.Errorf("a late write has undone the ruling: %+v", got)
+	}
+}
+
+func crashAndRecover(t *testing.T, keep int, fromFloor bool) {
 	f := newFixture(t)
 	ctx := t.Context()
 	repo := NewRepository(f.Pool)
@@ -334,17 +390,26 @@ func crashAndRecover(t *testing.T, keep int) {
 	w.CourtCases = map[sim.CourtCaseID]*sim.CourtCase{caseID: {
 		ID: caseID, FiledAt: filed, FiledByID: gideon, FiledByName: "Constable Gideon Marsh",
 		Parties:   []sim.CourtParty{{ActorID: josiah, Name: "Josiah Thorne"}, {ActorID: lewis, Name: "Lewis Walker"}},
-		Complaint: "the whetstone debt", Status: sim.CourtCaseStatusPending,
+		Complaint: "the whetstone debt", Status: sim.CourtCaseStatusPending, FromFloor: fromFloor,
 	}}
+	docket := w.CourtCases
+	if fromFloor {
+		w.CourtCases = nil // not opened yet
+	}
 	if err := SaveWorld(ctx, repo, w.BuildCheckpointSnapshot()); err != nil {
 		t.Fatalf("SaveWorld before the ruling: %v", err)
+	}
+	if w.CourtCases = docket; fromFloor {
+		if err := NewCourtCasesRepo(f.Pool).SaveOpenedCase(ctx, docket[caseID]); err != nil {
+			t.Fatalf("SaveOpenedCase: %v", err)
+		}
 	}
 
 	// The ruling is given; `keep` of its rows reach the record. No checkpoint.
 	w.SetActionLogSink(&crashingSink{pool: f.Pool, keep: keep})
 	ruledAt := time.Now().UTC().Truncate(time.Microsecond)
 	words := "Josiah Thorne is to hand Lewis Walker ten coins for the whetstone."
-	if _, err := sim.ApplyCourtRuling(caseID, sim.CourtRuling{Result: sim.CourtResultPay, Payer: "Josiah Thorne", Payee: "Lewis Walker", Amount: 10, Words: words}, ruledAt).Fn(w); err != nil {
+	if _, err := sim.ApplyCourtRuling(caseID, sim.CourtRuling{Result: sim.CourtResultPay, Payer: "Josiah Thorne", Payee: "Lewis Walker", Amount: 10, Words: words, InPerson: true}, ruledAt).Fn(w); err != nil {
 		t.Fatalf("first ruling: %v", err)
 	}
 
@@ -389,7 +454,7 @@ func crashAndRecover(t *testing.T, keep int) {
 		t.Fatalf("final LoadWorld: %v", err)
 	}
 	c := final.CourtCases[caseID]
-	if c.Status != sim.CourtCaseStatusRuled || c.Result != sim.CourtResultPay || c.Words != words ||
+	if c.Status != sim.CourtCaseStatusRuled || c.Result != sim.CourtResultPay || c.Words != words || !c.InPerson ||
 		c.AmountOrdered != 10 || c.AmountPaid != 10 || !c.RuledAt.Equal(ruledAt) {
 		t.Fatalf("final case = %+v", c)
 	}
@@ -616,5 +681,55 @@ func TestIntegration_Court_CrashThenTheNamedOrderLapsesAtLoad(t *testing.T) {
 	}
 	if paidRows != 0 {
 		t.Fatalf("%d court payments on record after a refused recovery, want 0", paidRows)
+	}
+}
+
+// LLM-1319: what the Magistrate asks to see in later cases is written at once and replaced by
+// a later one on the same case.
+func TestIntegration_CourtRequests(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	repo := NewCourtRequestsRepo(f.Pool)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	load := func() map[sim.CourtCaseID]sim.CourtVisibilityRequest {
+		t.Helper()
+		rows, err := repo.LoadVisibilityRequests(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[sim.CourtCaseID]sim.CourtVisibilityRequest{}
+		for _, q := range rows {
+			q.AskedAt = q.AskedAt.UTC()
+			if !q.MailedAt.IsZero() {
+				q.MailedAt = q.MailedAt.UTC()
+			}
+			out[q.CaseID] = q
+		}
+		return out
+	}
+	save := func(q sim.CourtVisibilityRequest) {
+		t.Helper()
+		if err := repo.SaveVisibilityRequest(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := load(); len(got) != 0 {
+		t.Fatalf("a new table holds %v", got)
+	}
+	// No case is in the database: the next checkpoint saves it, and the request is earlier.
+	first := sim.CourtVisibilityRequest{CaseID: "case-0000aa01", Want: "The first", AskedAt: now}
+	second := sim.CourtVisibilityRequest{CaseID: "case-0000aa01", Want: "The second", Why: "Because", SceneID: "s", AskedAt: now.Add(time.Minute)}
+	save(first)
+	if got := load(); got[first.CaseID] != first {
+		t.Errorf("loaded %+v, want %+v", got, first)
+	}
+	save(second)
+	if got := load(); len(got) != 1 || got[second.CaseID] != second {
+		t.Errorf("loaded %+v, want %+v", got, second)
+	}
+	second.MailedAt = now.Add(2 * time.Minute)
+	save(second)
+	if got := load(); got[second.CaseID] != second {
+		t.Errorf("with the mark: %+v, want %+v", got, second)
 	}
 }

@@ -710,6 +710,62 @@ func (r *ActionLogRepo) LoadDealingsBetween(ctx context.Context, a, b sim.ActorI
 	return events, nil
 }
 
+// loadDealingsSQL pulls the rows of some villagers that can be a dealing between two people
+// (sim.CourtDealingKinds), for what each of them reads of their own trades when the court
+// asks them (LLM-1331). Who the other person is stands in the payload under several keys,
+// so sim.CourtDealingsFrom sorts them out. A trade between two of these villagers is found
+// whoever wrote the row. Served by idx_agent_action_log_npc (actor_id, occurred_at).
+//
+// $1 actor ids, $2 the action types, $3/$4 the window.
+const loadDealingsSQL = `
+SELECT occurred_at, actor_id::text, action_type, payload
+  FROM agent_action_log
+ WHERE actor_id = ANY($1::uuid[]) AND action_type = ANY($2::text[])
+   AND occurred_at >= $3 AND occurred_at < $4 AND result = 'ok'
+ ORDER BY occurred_at ASC, id ASC`
+
+// LoadDealings returns those rows, oldest first. An id that the table cannot hold (a
+// traveler's) is left out: the log keeps such rows without an id.
+func (r *ActionLogRepo) LoadDealings(ctx context.Context, ids []sim.ActorID, start, end time.Time) ([]sim.CourtRecordRow, error) {
+	var actors, kinds []string
+	for _, id := range ids {
+		if sim.IsPersistedActorID(id) {
+			actors = append(actors, string(id))
+		}
+	}
+	for _, k := range sim.CourtDealingKinds {
+		kinds = append(kinds, string(k))
+	}
+	if len(actors) == 0 {
+		return nil, nil
+	}
+	rows, err := r.pool.Query(ctx, loadDealingsSQL, actors, kinds, start, end)
+	if err != nil {
+		return nil, fmt.Errorf("query dealings: %w", err)
+	}
+	defer rows.Close()
+	var out []sim.CourtRecordRow
+	for rows.Next() {
+		var (
+			row           sim.CourtRecordRow
+			actorID, kind string
+			raw           []byte
+		)
+		if err := rows.Scan(&row.At, &actorID, &kind, &raw); err != nil {
+			return nil, fmt.Errorf("scan dealings row: %w", err)
+		}
+		if err := json.Unmarshal(raw, &row.Payload); err != nil {
+			continue // nothing can be said of it
+		}
+		row.ActorID, row.Kind = sim.ActorID(actorID), sim.ActionType(kind)
+		out = append(out, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate dealings rows: %w", err)
+	}
+	return out, nil
+}
+
 // loadCourtRecordSQL reads what the durable record holds for one court case —
 // the crash-recovery lookup (LLM-695): every `ruled` row and the court's `paid`
 // row, oldest first. Two branches, each served by its partial expression index

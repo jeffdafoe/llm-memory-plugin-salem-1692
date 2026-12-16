@@ -375,6 +375,36 @@ func TestCourtTurnAtTheLimit(t *testing.T) {
 	c.want(next, "done: Elizabeth Ellis answered I was not there.")
 }
 
+// The court has only so long left: the question ends then, whoever is asked (LLM-1327).
+func TestCourtQuestionCutShort(t *testing.T) {
+	c := newCourtTest(t)
+	c.player("jeff", "Jeff")
+	for _, tc := range []struct{ to, want string }{
+		{"John Ellis", "time: John Ellis silent"},
+		{"Jeff", "time: Jeff silent"},
+		{"", "time: Constable Gideon Marsh silent; Jeff silent | not asked: Elizabeth Ellis, John Ellis"},
+	} {
+		asked := c.ask(CourtAsk{Text: "Well?", To: tc.to, Until: c.now.Add(20 * time.Second)})
+		c.pass(18 * time.Second)
+		if r := over(asked); r != nil {
+			t.Fatalf("%q: over too early: %s", tc.to, outcome(r))
+		}
+		c.pass(4 * time.Second)
+		c.want(asked, tc.want)
+		c.nothingLeft()
+	}
+}
+
+// An operator has opened another court meanwhile.
+func TestCourtQuestionForAnotherCourt(t *testing.T) {
+	c := newCourtTest(t)
+	since := c.w.courtRoom.Since
+	if _, err := AskInCourt(CourtAsk{Text: "Well?", To: "John Ellis", Since: since.Add(-time.Minute)}, c.now).Fn(c.w); !errors.Is(err, ErrCourtNotSitting) || c.w.courtRoom.Question != nil {
+		t.Errorf("a question for the court before: %v", err)
+	}
+	c.ask(CourtAsk{Text: "Well?", To: "John Ellis", Since: since})
+}
+
 func TestCourtPersonLeaves(t *testing.T) {
 	c := newCourtTest(t)
 	asked := c.callOn("John Ellis")
@@ -575,7 +605,7 @@ func TestCourtEndsInTheMiddle(t *testing.T) {
 		{"he leaves", func(c *courtTest) { mustCourt(c.t, c.w, LeaveCourt(c.now)) }},
 		{"its time is up", func(c *courtTest) {
 			c.w.courtRoom.Until = c.now.Add(3 * time.Second)
-			c.pass(4 * time.Second)
+			c.pass(30 * time.Second) // he says so, and goes
 		}},
 		{"the runner closes it", func(c *courtTest) {
 			mustCourt(c.t, c.w, RiseCourt(CourtEnd{RoomSince: c.w.courtRoom.Since}, c.now))
@@ -770,7 +800,8 @@ func TestCourtAsksTheRoom(t *testing.T) {
 	if got := warranted(c.w); got != "elizabeth" {
 		t.Fatalf("after a pass turns wait for %q", got)
 	}
-	c.answers("elizabeth", "I heard a cart in the night, and it stood by the smithy a long while before it went.")
+	answer := "I heard a cart in the night, and it stood by the smithy a long while before it went."
+	c.answers("elizabeth", answer)
 	// After an answer, when the room could read it.
 	if got := warranted(c.w); got != "" {
 		t.Errorf("turns for %q before the room has read the answer", got)
@@ -779,7 +810,7 @@ func TestCourtAsksTheRoom(t *testing.T) {
 	if s := view.Standing; s == nil || s.Turn != nil || courtNames(s.Waiting) != "John Ellis" || len(s.Answers) != 2 {
 		t.Errorf("standing = %+v", s)
 	}
-	c.pass(6 * time.Second)
+	c.pass(CourtReadingTime(answer) + time.Second)
 	if got := warranted(c.w); got != "john" {
 		t.Errorf("then turns for %q, want John", got)
 	}
@@ -1078,5 +1109,51 @@ func TestCourtQuestionGoesInThePlayersQueue(t *testing.T) {
 	c.callOn("John Ellis")
 	if lane := WarrantCycleLane(c.w, c.w.Actors["john"].Warrants); lane != TickLanePlayer {
 		t.Errorf("lane = %s", lane)
+	}
+}
+
+// LLM-1331: the one who has the turn reads their own dealings, and nobody else's.
+func TestCourtQuestionShowsTheirDealings(t *testing.T) {
+	c := newCourtTest(t)
+	own := func(text string) []CourtDealings {
+		return []CourtDealings{{Name: "Josiah Thorne", Lines: []string{text}}}
+	}
+	c.ask(CourtAsk{Text: "Who knows of it?", Dealings: map[ActorID][]CourtDealings{"gideon": own("Gideon's"), "john": own("John's")}})
+	got := map[ActorID]string{}
+	for range 3 {
+		if q := c.w.courtRoom.Question; q == nil || q.Turn == nil {
+			t.Fatal("nobody has the turn")
+		}
+		id := c.w.courtRoom.Question.Turn.Who.ID
+		got[id] = ""
+		for _, d := range c.turn(id).Dealings {
+			got[id] += d.Lines[0]
+		}
+		c.end(id, TickStatusDone)
+	}
+	if len(got) != 3 || got["gideon"] != "Gideon's" || got["john"] != "John's" || got["elizabeth"] != "" {
+		t.Errorf("they read %v", got)
+	}
+	// The next question is for no matter, as when an operator asks by hand.
+	c.pass(10 * time.Second)
+	c.callOn("Gideon Marsh")
+	if d := c.turn("gideon").Dealings; len(d) != 0 {
+		t.Errorf("the dealings of the question before: %v", d)
+	}
+}
+
+// The room's time for a line is the speech bubble's (LLM-1341). These are what
+// speech_bubble.gd gave English text of these lengths on a desktop screen, each page for
+// its own time: the court may be a little short of it, because a line that comes early
+// waits in the bubble, but must not fall behind line after line.
+func TestCourtReadingTimeFollowsTheBubble(t *testing.T) {
+	for chars, bubble := range map[int]float64{80: 5.9, 160: 10, 200: 15, 300: 17.9, 500: 29.3, 800: 45.7, 1000: 56.9} {
+		got := CourtReadingTime(strings.Repeat("é", chars)).Seconds()
+		if got < bubble-2 || got > bubble+3 {
+			t.Errorf("%d characters: %.1f s, the bubble needs %.1f s", chars, got, bubble)
+		}
+	}
+	if got := CourtReadingTime("Aye."); got != 5*time.Second {
+		t.Errorf("a word: %v, want the bubble's least time", got)
 	}
 }

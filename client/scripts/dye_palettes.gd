@@ -26,8 +26,8 @@ const FAMILY := {
 ## Replacement ramps per family, light to dark. Saved outfits and the engine's
 ## wardrobe store a ramp by its index, so a ramp never moves. Some named ones:
 ## hair 58 a true white (our rig paints hair mostly in a ramp's middle steps,
-## which in the other pale ramps are already grey), c3 48 a muted tan, c4 59 charcoal,
-## and c4 60 the green baize of a shopkeeper's apron.
+## which in the other pale ramps are already grey), hair 59 the Magistrate's grey,
+## c3 48 a muted tan, c4 59 charcoal, and c4 60 the green baize of a shopkeeper's apron.
 ## Tools read this constant as JSON: no comments inside it.
 const RAMPS := {
     "skin": [
@@ -110,6 +110,7 @@ const RAMPS := {
         ["e5e5b5", "eaaaea", "9b7ad9", "4356a8", "212d4e"],
         ["e5e5b5", "ebaac8", "a380bd", "585188", "272752"],
         ["f8f0e1", "f0ece0", "d8d8d0", "b8b8b8", "808088"],
+        ["f4f1ea", "c9c8c2", "9a9a98", "6c6c70", "3c3a42"],
     ],
     "c3": [
         ["d8d8d9", "909091", "505051"],

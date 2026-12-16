@@ -165,6 +165,8 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	p.EatHereKinds = buildEatHereKinds(snap)
 	p.Surroundings = buildSurroundings(snap, actorID, actorSnap)
 	p.AtCourt = actorSnap.AtCourt
+	p.CourtRuled = actorSnap.CourtRuled
+	p.CourtFloor = actorSnap.CourtFloor
 	// Equipment service (LLM-648): the owner-side due cue and the wright-side
 	// rounds steer. Both nil for most subjects most ticks. Built ahead of the
 	// labor affordances because both of those step aside for the service
@@ -196,16 +198,16 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// don't have; now the affordance hides and the seek-work backstop keeps
 	// nudging it toward a real employer. SolicitWork re-checks the resolved
 	// employer for defense-in-depth.
-	// LLM-194: a coin-comfortable WORKLESS worker is not offered the solicit affordance
-	// — it doesn't need odd jobs, so it shouldn't bid a co-present keeper for work. The
-	// comfort suppression is SCOPED to workless (no resolvable workplace), matching the
-	// warrant gate and the directory gate below — both of which check workless before
-	// comfort. Unlike those two, the base CanSolicitWork gate is NOT workless-only (an
-	// EMPLOYED worker with a solicitable audience can still bid for a side job), so the
-	// ceiling must not silence an employed worker; comfort only gates the workless seeker
-	// (code_review). subjectIsComfortable is the shared predicate (mirrors
-	// sim.workerIsComfortable on the warrant side).
-	comfortableWorklessSeeker := !subjectHasResolvableWorkplace(snap, actorSnap) && subjectIsComfortable(snap, actorSnap)
+	// LLM-194 / LLM-1345: a coin-comfortable worker is not offered the solicit
+	// affordance — a full purse has no need of odd jobs, so it shouldn't bid a
+	// co-present keeper for work. This holds with or without a workplace of its own:
+	// the wright keeps a workshop and still asked the smith for a 4-coin job with 170
+	// coins in his purse. Below the ceiling a worker with a workplace may ask for a
+	// side job, so this gate is wider than the seek-work warrant and the directory gate
+	// below, which are for workless workers only. The ceiling silences the asking, never
+	// the answer to an employer's own offer (LLM-347). subjectIsComfortable is the shared
+	// predicate (mirrors sim.workerIsComfortable on the warrant side).
+	comfortableWorker := subjectIsComfortable(snap, actorSnap)
 	// LLM-205 / LLM-353: a worker who has gone to the tavern for the evening is off the
 	// clock — don't offer the solicit affordance/tool (this one CanSolicitWork signal
 	// gates both). Keyed on tookEveningLeisure (inside the venue, or walking in to it),
@@ -214,7 +216,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// A worker who has not taken the evening — broke, homeless, or simply still standing
 	// in the road at dusk — can still bid for work.
 	p.CanSolicitWork = subjectIsWorker(actorSnap) &&
-		!comfortableWorklessSeeker &&
+		!comfortableWorker &&
 		!tookEveningLeisure(snap, actorSnap) &&
 		// LLM-210: a red need outranks job-hunting (see the SeekWorkPlaces gate below).
 		// The two seek-work gates suppress symmetrically, as they do for evening leisure.
@@ -236,7 +238,8 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 		// Moses a four-hour job first and Moses paid for the blades and barrow
 		// twice — once as wages, once as the service. Subtractive, like the bake
 		// cue below: drop the losing affordance (the tool goes with it) and let the
-		// rounds cue's offer imperative stand alone. Elsewhere he still takes odd jobs.
+		// rounds cue's offer imperative stand alone. Elsewhere he may still ask for odd
+		// jobs while his purse is under the ceiling.
 		!wrightOfferingServiceHere(p.WrightRounds) &&
 		hasSolicitableAudience(snap, actorID, actorSnap, p.Surroundings)
 	// LLM-564: the acquainted subset of that audience, so the solicit cue can name
@@ -440,6 +443,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	p.WorkClothes = buildWorkClothes(snap, actorID, actorSnap)
 	p.EstateRateCollector = buildEstateRateCollector(snap, actorID, actorSnap)
 	p.Court = buildCourt(snap, actorID, actorSnap)
+	p.CourtMatters = buildCourtMatters(snap, actorID, actorSnap)
 	p.CourtRulings = buildCourtRulings(snap, actorID)
 	// customerEngaged (LLM-90): the seller-side "someone's at my stall right now"
 	// signal — a buyer's pending offer awaiting my decision (PayOffersForMe), a
@@ -3641,13 +3645,16 @@ func needRedirectFor(nv SatiationNeedView, coins int) *NeedRedirectView {
 		if v.OutOfStock {
 			continue
 		}
-		if v.costCoins > 0 && coins < v.costCoins && !v.Barter {
-			continue // a remembered price the looping actor can neither meet by coin nor barter (LLM-222)
+		// Dishes is best-first, so the first one that passes is the one to name.
+		for _, d := range v.Dishes {
+			if d.costCoins > 0 && coins < d.costCoins && !d.Barter {
+				continue // a remembered price the looping actor can neither meet by coin nor barter (LLM-222)
+			}
+			if nv.BridgeToMeal && !isMealClassSatisfier(d.Magnitude) {
+				continue // under a meal bridge, only a meal-class dish resolves the need
+			}
+			return &NeedRedirectView{Kind: NeedRedirectBuy, Verb: nv.Verb, ItemLabel: d.ItemLabel, TargetLabel: v.StructureLabel, TargetID: string(v.StructureID), BridgeToMeal: nv.BridgeToMeal}
 		}
-		if nv.BridgeToMeal && !isMealClassSatisfier(v.Magnitude) {
-			continue // under a meal bridge, only a meal-class vendor resolves the need
-		}
-		return &NeedRedirectView{Kind: NeedRedirectBuy, Verb: nv.Verb, ItemLabel: v.ItemLabel, TargetLabel: v.StructureLabel, TargetID: string(v.StructureID), BridgeToMeal: nv.BridgeToMeal}
 	}
 	return nil
 }
@@ -4794,6 +4801,7 @@ func buildSelfActions(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 			CounterpartyName: e.CounterpartyName,
 			Amount:           e.Amount,
 			PayItems:         append([]sim.ItemKindQty(nil), e.PayItems...),
+			ByCourtOrder:     e.ByCourtOrder,
 			At:               e.OccurredAt,
 			FoundShut:        foundShut,
 			ShutHours:        shutHours,
@@ -5124,41 +5132,63 @@ func buildPayOfferShortfalls(snap *sim.Snapshot, offers []sim.PayOfferWarrantRea
 	}
 	var out map[sim.LedgerID]StockShortfall
 	for _, o := range offers {
-		def := snap.ItemKinds[o.Item]
-		if def != nil && def.HasCapability("service") {
-			continue // no inventory backing — stock is meaningless
-		}
 		consumers := len(o.ConsumerIDs)
 		if consumers <= 0 {
 			consumers = 1
 		}
-		if o.Qty <= 0 || o.Qty > math.MaxInt/consumers {
-			continue // malformed shape; accept rejects it on its own terms
+		var sf StockShortfall
+		short := false
+		if len(o.Lines) > 0 {
+			// An offer for several goods (LLM-1316) moves whole or not at all, so
+			// name every good that stops it.
+			for _, ln := range o.Lines {
+				if g, bites := goodShortfall(snap, actorID, actorSnap, ln.ItemKind, ln.Qty, consumers); bites {
+					sf.Goods = append(sf.Goods, g)
+				}
+			}
+			short = len(sf.Goods) > 0
+		} else {
+			sf, short = goodShortfall(snap, actorID, actorSnap, o.Item, o.Qty, consumers)
+			if short && sim.CommissionableOffer(snap.Recipes, snap.ItemKinds, actorSnap.RestockPolicy, o.Item, false, o.ConsumeNow, len(o.PayItems) > 0) {
+				sf.Owed = true
+				sf.OwedQty = o.Qty * consumers
+				sf.OwedNoun = snap.ItemKinds[o.Item].CountNoun(sf.OwedQty)
+				if sf.OwedNoun == "" {
+					sf.OwedNoun = string(o.Item)
+				}
+			}
 		}
-		needed := o.Qty * consumers
-		held := actorSnap.Inventory[o.Item] // 0 when the seller holds none
-		reserved := sim.ReadyOrderQtyReserved(snap.Orders, actorID, o.Item)
-		if reserved < 0 || reserved > held {
-			reserved = held // only held units can be spoken for; saturation reads as all of them
-		}
-		if needed <= held-reserved {
+		if !short {
 			continue // the ask doesn't bite — sufficient stock adds nothing
 		}
 		if out == nil {
 			out = make(map[sim.LedgerID]StockShortfall)
 		}
-		sf := StockShortfall{Held: held, Reserved: reserved, Noun: stockShortNoun(def, o.Item)}
-		if sim.CommissionableOffer(snap.Recipes, snap.ItemKinds, actorSnap.RestockPolicy, o.Item, false, o.ConsumeNow, len(o.PayItems) > 0) {
-			sf.Owed = true
-			sf.OwedQty = needed
-			sf.OwedNoun = def.CountNoun(needed)
-			if sf.OwedNoun == "" {
-				sf.OwedNoun = string(o.Item)
-			}
-		}
 		out[o.LedgerID] = sf
 	}
 	return out
+}
+
+// goodShortfall is one good's part of buildPayOfferShortfalls: what the seller
+// holds of kind and how much of that is owed, and whether qty × consumers is more
+// than they have free.
+func goodShortfall(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSnapshot, kind sim.ItemKind, qty, consumers int) (StockShortfall, bool) {
+	def := snap.ItemKinds[kind]
+	if def != nil && def.HasCapability("service") {
+		return StockShortfall{}, false // no inventory backing — stock is meaningless
+	}
+	if qty <= 0 || qty > math.MaxInt/consumers {
+		return StockShortfall{}, false // malformed shape; accept rejects it on its own terms
+	}
+	held := actorSnap.Inventory[kind] // 0 when the seller holds none
+	reserved := sim.ReadyOrderQtyReserved(snap.Orders, actorID, kind)
+	if reserved < 0 || reserved > held {
+		reserved = held // only held units can be spoken for; saturation reads as all of them
+	}
+	if qty*consumers <= held-reserved {
+		return StockShortfall{}, false
+	}
+	return StockShortfall{Item: kind, Held: held, Reserved: reserved, Noun: stockShortNoun(def, kind)}, true
 }
 
 // orderTotalQty is the goods an order owes across every recipient (Qty ×
@@ -5289,7 +5319,15 @@ func buildRecentlyResolvedOffersFromMe(snap *sim.Snapshot, subject sim.ActorID, 
 		// (Qty > stock), so a seller who holds enough carries the count but shows
 		// no shortfall.
 		sellerStock, sellerStocks, sellerStockNoun := 0, false, ""
-		if !accepted {
+		var sellerShort []sim.QuoteLine
+		if seller := snap.Actors[e.SellerID]; !accepted && seller != nil {
+			for _, ln := range e.Lines {
+				if held := seller.Inventory[ln.ItemKind]; held < ln.Qty {
+					sellerShort = append(sellerShort, sim.QuoteLine{ItemKind: ln.ItemKind, Qty: held})
+				}
+			}
+		}
+		if !accepted && len(e.Lines) == 0 {
 			def := snap.ItemKinds[e.ItemKind]
 			isService := def != nil && def.HasCapability("service")
 			// Name the shortfall only when we can actually read the seller's stock
@@ -5307,6 +5345,8 @@ func buildRecentlyResolvedOffersFromMe(snap *sim.Snapshot, subject sim.ActorID, 
 			SellerName:      resolveSeller(e.SellerID),
 			Item:            e.ItemKind,
 			Qty:             e.Qty,
+			Lines:           e.Lines,
+			People:          len(e.ConsumerIDs),
 			Amount:          e.Amount,
 			PayItems:        e.PayItems,
 			Accepted:        accepted,
@@ -5317,6 +5357,7 @@ func buildRecentlyResolvedOffersFromMe(snap *sim.Snapshot, subject sim.ActorID, 
 			SellerStock:     sellerStock,
 			SellerStocks:    sellerStocks,
 			SellerStockNoun: sellerStockNoun,
+			SellerShort:     sellerShort,
 		})
 	}
 	return views
@@ -5412,6 +5453,8 @@ func buildCountersAwaitingMyResponse(snap *sim.Snapshot, subject sim.ActorID, su
 			SellerName:    resolveSeller(e.SellerID),
 			Item:          e.ItemKind,
 			Qty:           e.Qty,
+			Lines:         e.Lines,
+			People:        len(e.ConsumerIDs),
 			CounterAmount: e.CounterAmount,
 			// snap.PayLedger entries are deep-cloned at publish, so aliasing the
 			// snapshot's CounterPayItems slice into the read-only, per-tick view
@@ -5481,6 +5524,8 @@ func buildPendingOffersFromMe(snap *sim.Snapshot, subject sim.ActorID, subjectSn
 			SellerName: resolveSeller(e.SellerID),
 			Item:       e.ItemKind,
 			Qty:        e.Qty,
+			Lines:      e.Lines,
+			People:     len(e.ConsumerIDs),
 			Amount:     e.Amount,
 			// snap.PayLedger entries are deep-cloned at publish, so the
 			// snapshot's PayItems slice is already isolated from world state;
@@ -5857,6 +5902,7 @@ func buildPayOffersForMe(snap *sim.Snapshot, subject sim.ActorID, resolvedThisTi
 			Buyer:       e.BuyerID,
 			Item:        e.ItemKind,
 			Qty:         e.Qty,
+			Lines:       e.Lines,
 			Amount:      e.Amount,
 			Deposit:     deposit,
 			PayItems:    e.PayItems,
@@ -6459,8 +6505,10 @@ func workerRememberedVisited(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, s
 }
 
 // subjectIsComfortable reports whether the subject worker holds enough coin to stop
-// hustling for work (LLM-194): coins at or above the effective seek-work ceiling. The
-// perception-side mirror of sim.workerIsComfortable — both reduce to coins >= ceiling,
+// hustling for work (LLM-194): coins at or above the effective seek-work ceiling. It
+// reads the purse alone, not the workplace: the solicit affordance applies it to every
+// worker, the businesses directory to workless ones. The perception-side mirror of
+// sim.workerIsComfortable — both reduce to coins >= ceiling,
 // and the ceiling magnitude lives in one place (sim.SeekWorkCoinCeilingDefault), so the
 // warrant gate and the directory/affordance gates can't disagree. The ceiling is read
 // off the snapshot (snap.SeekWorkCoinCeiling, the effective value copied at publish); a

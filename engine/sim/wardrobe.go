@@ -48,8 +48,8 @@ const (
 var salemLayerOrder = []string{
 	"cloak_back", "body", "stockings", "shoes", "buckled_shoes", "breeches", "boots",
 	"cuffed_boots", "shirt", "belt", "skirt", "bodice", "waistcoat", "apron", "apron_bib",
-	"gloves", "cloak", "cape", "neckerchief", "beard", "beard_short", "hair", "hair_cropped",
-	"hair_bushy", "hair_bound", "hair_bob", "hair_bob_fringe", "hair_long", "hair_shorn", "hair_balding", "coif", "spectacles",
+	"gloves", "cloak", "cape", "neckerchief", "gown", "bands", "beard", "beard_short", "hair", "hair_cropped",
+	"hair_bushy", "hair_bound", "hair_bob", "hair_bob_fringe", "hair_long", "hair_shorn", "hair_balding", "hair_judge", "coif", "spectacles",
 	"hat_felt", "hat_soft", "hat_low", "hat_straw",
 }
 
@@ -57,7 +57,7 @@ var salemLayerOrder = []string{
 // _curved sheet for them (rig.json gives no "curved").
 var salemSharedLayers = map[string]bool{
 	"hair": true, "hair_cropped": true, "hair_bushy": true, "hair_bound": true,
-	"hair_bob": true, "hair_bob_fringe": true, "hair_shorn": true, "hair_balding": true, "beard": true, "beard_short": true, "coif": true, "spectacles": true,
+	"hair_bob": true, "hair_bob_fringe": true, "hair_shorn": true, "hair_balding": true, "hair_judge": true, "gown": true, "bands": true, "beard": true, "beard_short": true, "coif": true, "spectacles": true,
 	"hat_felt": true, "hat_soft": true, "hat_low": true, "hat_straw": true,
 }
 

@@ -47,6 +47,8 @@ type CourtDay struct {
 	Cases  []*CourtCase
 	// Forced: an operator called it. It then does not depend on the setting.
 	Forced bool
+	// Pace is how long things take in the room. The court keeps it to its end.
+	Pace CourtPace
 }
 
 // courtSpans are the three settings as they are used: a zero is the default, and
@@ -107,7 +109,7 @@ func CourtDayDue(now time.Time) Command {
 		}
 		reading, call, limit := courtSpans(&w.Settings)
 		sits := NextCourtSittingAfter(w.Settings.CourtSittingTime, worldLocation(w), now)
-		day := &CourtDay{Reads: sits.Add(-reading), Calls: sits.Add(-call), Sits: sits, Closes: sits.Add(limit)}
+		day := &CourtDay{Reads: sits.Add(-reading), Calls: sits.Add(-call), Sits: sits, Closes: sits.Add(limit), Pace: courtPace(&w.Settings)}
 		if now.Before(day.Reads) {
 			return (*CourtDay)(nil), nil
 		}
@@ -133,7 +135,7 @@ func ForceCourtDay(in time.Duration, now time.Time) Command {
 		_, _, limit := courtSpans(&w.Settings)
 		sits := now.Add(in)
 		return &CourtDay{
-			Reads: now, Calls: now, Sits: sits, Closes: sits.Add(limit), Forced: true,
+			Reads: now, Calls: now, Sits: sits, Closes: sits.Add(limit), Forced: true, Pace: courtPace(&w.Settings),
 			Cases: pendingCourtCases(w, func(*CourtCase) bool { return true }),
 		}, nil
 	}}
@@ -150,7 +152,7 @@ func CourtIsLive() Command {
 func CourtCallMatter(cases []*CourtCase) string {
 	parts := make([]string, 0, len(cases))
 	for _, c := range cases {
-		parts = append(parts, "a complaint brought by "+c.FiledByName+", concerning "+joinCourtNames(courtPartyNames(c.Parties)))
+		parts = append(parts, "a complaint brought by "+c.FiledByName+", concerning "+joinCourtNames(c.Concerning()))
 	}
 	matter := strings.Join(parts, "; and ") + "."
 	if utf8.RuneCountInString(matter) > MaxCourtMatterRunes {
@@ -192,9 +194,9 @@ func CourtMaySummon(names []string) Command {
 }
 
 // OpenCourt brings the Magistrate in, as EnterCourt does, for a court that is over at
-// until. If an operator has brought him in already, the court goes on with him there.
-// Replies with a CourtRoomView; its Since tells this court from any other (CourtEnd).
-func OpenCourt(until, now time.Time) Command {
+// until, for cases. If an operator has brought him in already, the court goes on with him
+// there. Replies with a CourtRoomView; its Since tells this court from any other (CourtEnd).
+func OpenCourt(until, now time.Time, cases ...CourtCaseID) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		if !now.Before(until) {
 			return nil, ErrCourtNotSitting // its time is up before it began
@@ -203,6 +205,7 @@ func OpenCourt(until, now time.Time) Command {
 			return nil, err
 		}
 		w.courtRoom.Until = until
+		w.courtRoom.Cases = cases
 		return courtRoomView(w, now), nil
 	}}
 }
@@ -217,8 +220,8 @@ type CourtEnd struct {
 }
 
 // RiseCourt ends the court: the Magistrate leaves, and the call ends. One command for
-// both, so that the people there get one turn with the news and not two. It does not
-// matter if either is over already.
+// both, so that the people there hear of it once (court_after.go). It does not matter if
+// either is over already.
 func RiseCourt(end CourtEnd, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		if c := w.courtRoom; c != nil && c.Since.Equal(end.RoomSince) {
@@ -239,6 +242,8 @@ type CourtAttendance struct {
 	Room CourtRoomView
 	// Where is "here", "coming", "asleep" or "away" for each id asked for.
 	Where map[ActorID]string
+	// Coming is everybody on the way there, by name.
+	Coming []string
 }
 
 // CourtAttendanceOf looks at the room and at the villagers ids in one moment. Replies
@@ -269,41 +274,111 @@ func CourtAttendanceOf(ids []ActorID, now time.Time) Command {
 				out.Where[id] = "away"
 			}
 		}
+		for _, a := range w.Actors {
+			if a == nil || a.Kind == KindDecorative || actorAsleepAt(a, now) {
+				continue
+			}
+			if _, coming := courtWhere(a, at); coming {
+				out.Coming = append(out.Coming, a.DisplayName)
+			}
+		}
+		slices.Sort(out.Coming)
 		return out, nil
 	}}
 }
 
-// endCourtAtLimit sends the Magistrate away when the court's time is up, whatever the
-// runner is doing: it may be in the middle of a model call. The call has the same limit
-// and keeps it by itself (tendCourtCall). It runs on the familiar tick, and before
-// anything is said in the room, because the hour can pass between two ticks.
-// MUST be called from inside a Command.Fn.
+const (
+	// courtTimeUp is what he says at the limit, and courtStaysOpen what he adds when a
+	// matter has no ruling yet.
+	courtTimeUp    = "The court's time is up, and the court is closed."
+	courtStaysOpen = " What has no ruling yet stays open, and word of the ruling will be sent."
+	// courtLimitGrace is how long after the limit a line or a ruling may still go on.
+	// The longest ruling takes less. It is there for what nobody has thought of.
+	courtLimitGrace = 3 * time.Minute
+	// courtParting is how long he stays when his last words have been read.
+	courtParting = 5 * time.Second
+)
+
+// endCourtAtLimit closes the court when its time is up, whatever the runner is doing: it
+// may be in the middle of a model call. Nothing is cut off in the middle: the room first
+// reads the last line, and a ruling is said to its end. Then he says that the time is up,
+// and goes when that is read. The call to court stands until he has gone
+// (courtCallIsOver).
+//
+// It runs on the familiar tick, and before anything is said in the room, because the hour
+// can pass between two ticks. MUST be called from inside a Command.Fn.
 func endCourtAtLimit(w *World, now time.Time) {
 	c := w.courtRoom
 	if c == nil || c.Until.IsZero() || now.Before(c.Until) {
 		return
 	}
-	log.Printf("sim/court_day: the court's time is up")
-	tendCourtRoom(w, now) // whoever came in since the last pass is told that he goes, too
+	if !c.Closing {
+		if c.Question != nil {
+			endCourtQuestion(w, c, CourtEndOver, now)
+		}
+		if (c.Ruling != nil || now.Before(c.QuietUntil)) && now.Before(c.Until.Add(courtLimitGrace)) {
+			return
+		}
+		log.Printf("sim/court_day: the court's time is up")
+		last := courtTimeUp
+		if slices.ContainsFunc(c.Cases, func(id CourtCaseID) bool {
+			return w.CourtCases[id] != nil && w.CourtCases[id].Status == CourtCaseStatusPending
+		}) {
+			last += courtStaysOpen
+		}
+		if c.Ruling != nil {
+			endSpokenRuling(w, c, nil, now)
+		}
+		c.Closing = true
+		if _, err := sayInCourt(w, last, "", now); err != nil {
+			log.Printf("sim/court_day: his last words: %v", err)
+		}
+		if w.courtRoom != nil {
+			c.QuietUntil = c.QuietUntil.Add(courtParting)
+		}
+		return
+	}
+	if now.Before(c.QuietUntil) {
+		return
+	}
+	gatherCourt(w, now) // whoever came in since the last pass is there when he goes
 	closeCourtRoom(w, now)
 }
 
-// RuleInCourt is ApplyCourtRuling for a ruling given in the room. The people there hear
-// the words as speech, so those the matter concerns get no second wake for it. All of it
-// is one command, also when the words are too long for one line: nobody can leave, and
-// the court cannot close, between the words and the note that somebody has heard them.
+// courtSpokenRuling is a ruling that is being said in parts (courtRoom.Ruling). It counts
+// already: ApplyCourtRuling ran with the first part. What is still to settle is who has
+// heard all of it.
+type courtSpokenRuling struct {
+	CaseID CourtCaseID
+	Rest   []string
+	// Heard is who of those it concerns has been in the room since the first part.
+	Heard []ActorID
+}
+
+// RuleInCourt is ApplyCourtRuling for a ruling given in the room. It counts at once: the
+// case, the memory rows and the coins are settled in this command, so nothing that
+// happens after it can lose the ruling. Nothing is said before it stands.
 //
-// With nobody presiding (the limit has passed, an operator closed the court) it is an
-// ordinary ruling, and word of it goes out to everyone concerned.
-func RuleInCourt(caseID CourtCaseID, r CourtRuling, now time.Time) Command {
+// The people there hear the words as speech, so those the matter concerns get no wake for
+// it. Words too long for one line are said in parts, each when the one before has been
+// read (tendSpokenRuling). Who leaves before the last part gets the news as the absent do.
+//
+// With nobody presiding (the limit has passed, an operator closed the court), or in
+// another court than the one that began at since, it is an ordinary ruling, and word of it
+// goes out to everyone concerned.
+func RuleInCourt(since time.Time, caseID CourtCaseID, r CourtRuling, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		endCourtAtLimit(w, now)
 		lines := CourtSpeech(r.Words)
 		sayable := !slices.ContainsFunc(lines, func(l string) bool { _, err := courtLine(l); return err != nil })
-		if w.courtRoom == nil || w.Actors[MagistrateActorID] == nil || !sayable {
+		if !courtPresides(w, now) || !w.courtRoom.Since.Equal(since) || !sayable {
 			return ApplyCourtRuling(caseID, r, now).Fn(w)
 		}
-		tendCourtRoom(w, now) // whoever has come in hears this too
+		if w.courtRoom.Ruling != nil {
+			return nil, ErrCourtSpeaking
+		}
+		gatherCourt(w, now) // whoever has come in hears this too
+		c := w.courtRoom
 		r.InPerson = true
 		r.HeardBy = map[ActorID]bool{}
 		for _, p := range courtPeople(w, now) {
@@ -311,18 +386,70 @@ func RuleInCourt(caseID CourtCaseID, r CourtRuling, now time.Time) Command {
 		}
 		res, err := ApplyCourtRuling(caseID, r, now).Fn(w)
 		if err != nil {
-			return nil, err // nothing is said before the ruling stands
+			return nil, err
 		}
 		applied := res.(CourtRulingApplied)
-		for _, l := range lines {
-			if _, err := SayInCourt(l, "", now).Fn(w); err != nil {
-				// Not possible: the room and every line were checked above.
-				log.Printf("sim/court_day: %s: the ruling stands but was not said aloud: %v", caseID, err)
+		spoken := &courtSpokenRuling{CaseID: caseID, Rest: lines}
+		for _, id := range courtRecipients(applied.Case) {
+			if r.HeardBy[id] {
+				spoken.Heard = append(spoken.Heard, id)
 			}
 		}
+		c.Ruled, c.Ruling = true, spoken
+		c.QuietUntil = now
+		tendSpokenRuling(w, now)
 		applied.Aloud = true
 		return applied, nil
 	}}
+}
+
+// tendSpokenRuling says the next part of a ruling when the room has read the one before.
+// It runs on the familiar tick. MUST be called from inside a Command.Fn.
+func tendSpokenRuling(w *World, now time.Time) {
+	c := w.courtRoom
+	if c == nil || c.Ruling == nil {
+		return
+	}
+	s := c.Ruling
+	here := courtPeople(w, now)
+	var heard, gone []ActorID
+	for _, id := range s.Heard {
+		if slices.ContainsFunc(here, func(p CourtPerson) bool { return p.ID == id }) {
+			heard = append(heard, id)
+		} else {
+			gone = append(gone, id)
+		}
+	}
+	s.Heard = heard
+	for _, id := range gone {
+		wakeWithRuling(w, w.CourtCases[s.CaseID], id, now)
+	}
+	if now.Before(c.QuietUntil) {
+		return
+	}
+	line := s.Rest[0]
+	s.Rest = s.Rest[1:]
+	if _, err := sayInCourt(w, line, "", now); err != nil {
+		// Not possible: the room and every line were checked before the ruling.
+		log.Printf("sim/court_day: %s: the ruling stands but was not said aloud: %v", s.CaseID, err)
+		endSpokenRuling(w, c, nil, now)
+		return
+	}
+	if len(s.Rest) == 0 {
+		endSpokenRuling(w, c, s.Heard, now)
+	}
+}
+
+// endSpokenRuling ends the saying of it. Whoever was there at the beginning and is not in
+// heard gets the news instead.
+func endSpokenRuling(w *World, c *courtRoom, heard []ActorID, now time.Time) {
+	s := c.Ruling
+	c.Ruling = nil
+	for _, id := range s.Heard {
+		if !slices.Contains(heard, id) {
+			wakeWithRuling(w, w.CourtCases[s.CaseID], id, now)
+		}
+	}
 }
 
 // CourtSpeech cuts text into lines the Magistrate can say (CourtLineMaxRunes), each at

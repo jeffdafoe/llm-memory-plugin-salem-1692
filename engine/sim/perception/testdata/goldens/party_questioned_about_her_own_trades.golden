@@ -1,0 +1,48 @@
+# Your turn
+
+## Since your last turn
+1. Before the whole court, the Magistrate calls on you: "Hannah Boggs, tell the court in your own words what you bought of Josiah Thorne this Tuesday morning, and what you paid him for it."
+
+
+## You
+Coins in your purse: 60.
+
+## Around you
+You are inside the Meeting House, with the Magistrate, Constable Gideon Marsh, Josiah Thorne, Lewis Walker.
+The afternoon wears on.
+It is about 2:30 in the afternoon.
+
+## The court is sitting
+The Magistrate has come to hold court in this room. He stands at the front, and what he says is meant for everyone here. Nobody here knows him by any name: he is the Magistrate, and you call him that and nothing else. Nobody buys, sells or hires in this room while the court sits. You may listen in silence, speak when you are spoken to or have something the court should hear, or go out if you choose.
+
+Your home and your trade are both at the Inn (destination: inn).
+
+## Coin between you and those here, this past week
+- Josiah Thorne has paid you 11 coins across 2 payments for goods, and you have paid Josiah Thorne 220 coins across 13 payments for goods.
+- No coin has passed between you and Constable Gideon Marsh or Lewis Walker.
+
+## What has been said before the court
+- Magistrate said: Constable Gideon Marsh brings this complaint, concerning Hannah Boggs, Josiah Thorne: "Hannah Boggs of the Inn and Josiah Thorne of the General Store traded this Tuesday morning, flour and meat for coin. It is said that she paid more than was agreed between them, and that the meat was paid for twice over."
+- Magistrate said: Constable, tell the court what you saw yourself of this, and what you only heard, and from whom.
+- Constable Gideon Marsh said: Of my own eyes I saw nothing of this trade.
+
+## Your own dealings with those the matter concerns
+What passed between you and them, today and in the six days before. These you know for certain.
+- Before these there were more dealings between you and Josiah Thorne in those days, but you cannot name each of them any more.
+- Sunday, 5:14 in the evening: You paid Josiah Thorne 6 coins for 1 cut of meat.
+- Sunday, 5:14 in the evening: You paid Josiah Thorne 9 coins for 3 sticks of firewood.
+- Yesterday (Monday), 11:22 in the morning: You paid Josiah Thorne 20 coins for 5 pinches of salt.
+- Yesterday (Monday), 1:58 in the afternoon: Josiah Thorne paid you 7 coins for 1 plate of fried meat.
+- Yesterday (Monday), 2:07 in the afternoon: You paid Josiah Thorne 6 coins for 1 cut of meat.
+- Yesterday (Monday), 6:12 in the evening: You paid Josiah Thorne 10 coins for 5 sticks of firewood.
+- Yesterday (Monday), 6:12 in the evening: You paid Josiah Thorne 6 coins for 1 cut of meat.
+- Today (Tuesday), 9:01 in the morning: Josiah Thorne paid you 4 coins for 1 bowl of porridge.
+- Today (Tuesday), 9:02 in the morning: You paid Josiah Thorne 52 coins for 5 sacks of flour.
+- Today (Tuesday), 9:02 in the morning: You paid Josiah Thorne 12 coins for 2 cuts of meat.
+- Today (Tuesday), 9:03 in the morning: You paid Josiah Thorne 6 coins for 1 cut of meat.
+- Today (Tuesday), 11:29 in the morning: You paid Josiah Thorne 27 coins for 3 sacks of flour.
+
+## The Magistrate calls on you
+He has turned to you, and the room is quiet to hear you. He says: "Hannah Boggs, tell the court in your own words what you bought of Josiah Thorne this Tuesday morning, and what you paid him for it."
+Tell him what you saw with your own eyes and heard with your own ears. If you know a thing only because somebody told you, say who told you. Do not guess, and do not agree to a thing only because he asks about it: "I do not know" is an honest answer. You may also keep silent.
+To answer, call speak once, with all you have to say to him. To pass, call done() and say nothing.

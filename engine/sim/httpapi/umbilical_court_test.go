@@ -13,6 +13,7 @@ import (
 type sitter struct {
 	silent int
 	live   []time.Duration
+	off    int
 	err    error
 }
 
@@ -24,6 +25,34 @@ func (s *sitter) SitNow() ([]sim.CourtCaseID, error) {
 func (s *sitter) SitLive(in time.Duration) ([]sim.CourtCaseID, error) {
 	s.live = append(s.live, in)
 	return []sim.CourtCaseID{"case-1"}, s.err
+}
+
+func (s *sitter) CallOff() error {
+	s.off++
+	return s.err
+}
+
+// Calling off a court that is being prepared.
+func TestUmbilicalCourtSitCancel(t *testing.T) {
+	const cancel = "/api/village/umbilical/court/sit/cancel"
+	srv, h := controlServer(t, operatorPerms)
+	if rec := postReq(t, h, cancel, "tok", "{}"); rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("no runner = %d, want 503", rec.Code)
+	}
+	_, gated := controlServer(t, nil)
+	if rec := postReq(t, gated, cancel, "tok", "{}"); rec.Code != http.StatusForbidden {
+		t.Errorf("not an operator = %d, want 403", rec.Code)
+	}
+	for _, tc := range []struct {
+		err  error
+		code int
+	}{{nil, http.StatusOK}, {court.ErrNotPreparing, http.StatusConflict}, {court.ErrInRoom, http.StatusConflict}} {
+		s := &sitter{err: tc.err}
+		srv.SetCourt(s)
+		if rec := postReq(t, h, cancel, "tok", "{}"); rec.Code != tc.code || s.off != 1 {
+			t.Errorf("%v = %d, called off %d times; body=%s", tc.err, rec.Code, s.off, rec.Body.String())
+		}
+	}
 }
 
 // Hearing every pending case now: in silence, as before LLM-1321, or in the Meeting House.

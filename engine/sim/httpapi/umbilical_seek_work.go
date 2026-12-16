@@ -10,8 +10,8 @@ import (
 )
 
 // umbilical_seek_work.go — LLM-194. Live-tune the seek-work coin ceiling on the
-// running engine: the coin balance at/above which a workless worker stops
-// seeking/soliciting work and drains its purse via ordinary consumption. The change
+// running engine: the coin balance at/above which a worker stops soliciting work, and
+// a workless one stops seeking it and drains its purse via ordinary consumption. The change
 // applies in memory immediately (the warrant gate reads w.Settings live; the
 // perception gate reads the next published snapshot, which copies the effective value)
 // AND persists on the next checkpoint via MutableWorldSettings, so it survives restart.
