@@ -644,6 +644,20 @@ func _test_a_waiting_line_hurries_the_page() -> void:
         and is_equal_approx(bubble._page_timer.wait_time, _script.MIN_LIFETIME))
     bubble.free()
 
+    # Up for a while already: that time counts, the rest of the hurried time is left.
+    var part: Node2D = _spawn(HAGGLE_TEXT)
+    part._page_timer.start(part._page_life - 2.0)
+    part.follow_with("Aye.")
+    _check("two seconds read, the rest hurried (%.2f s left)" % part._page_timer.time_left,
+        absf(part._page_timer.time_left - (part._page_lifetime(0) - 2.0)) < 0.1)
+    part.free()
+    # About to turn by itself: a waiting line never gives a page more time.
+    var turning: Node2D = _spawn("Aye, I'll see to it.")
+    turning._page_timer.start(0.01)
+    turning.follow_with("On Thursday.")
+    _check("no more time for a page about to turn (%.3f s)" % turning._page_timer.time_left, turning._page_timer.time_left <= 0.01)
+    turning.free()
+
     # Up for longer than a hurried page needs: the next line comes at once.
     var read: Node2D = _spawn("Aye, I'll see to it.")
     read._page_timer.start(1.0)

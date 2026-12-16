@@ -165,11 +165,12 @@ func follow_with(text: String) -> void:
     _waiting.append(text)
     if _waiting.size() > MAX_WAITING:
         _waiting.pop_front()
+    var left := _page_timer.time_left
     var hurried := _page_lifetime(_page)
-    if hurried < _page_life:
-        var shown := _page_life - _page_timer.time_left
+    var hurried_left := maxf(hurried - (_page_life - left), 0.05)
+    if hurried_left < left:
         _page_life = hurried
-        _page_timer.start(maxf(hurried - shown, 0.05))
+        _page_timer.start(hurried_left)
 
 
 ## Initialize the bubble with text and start the first page's timer. Call

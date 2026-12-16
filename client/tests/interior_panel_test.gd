@@ -745,10 +745,13 @@ func _test_speech_bubbles() -> void:
     var bubbles := keeper.get_children().filter(func(c): return str(c.name).begins_with(_panel.BUBBLE_NODE))
     _check("a newer line gets no second bubble", bubbles, [bubble])
     _check("it waits for the one on show", bubble._wrapped_lines[0], "Welcome in.")
-    # A redraw meanwhile carries both lines over.
+    # A redraw meanwhile carries both lines over, and the page's clock runs on.
+    bubble._page_timer.start(2.5)
     _person("late", _farmer(), _sid)
     _panel.refresh()
-    bubble = _panel._people.get_node("keeper").get_node(_panel.BUBBLE_NODE)
+    _check("the same bubble after a redraw", _panel._people.get_node("keeper").get_node(_panel.BUBBLE_NODE) == bubble, true)
+    _check("its page has the time it had left, and the clock runs",
+        [absf(bubble._page_timer.time_left - 2.5) < 0.05, bubble._page_timer.is_stopped()], [true, false])
     bubble._next_page()
     _check("and follows it", bubble._wrapped_lines[0], "Stew is three coins.")
     _panel.say("nobody-here", "Hello?")
