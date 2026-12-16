@@ -643,3 +643,39 @@ func TestPlayerSpeaksOnArrival(t *testing.T) {
 		t.Errorf("turns for %q because the player came in", got)
 	}
 }
+
+// LLM-1342 moved the Meeting House's back wall and furniture. Somebody saved on a square
+// that the wall or a table takes now is dealt another at the next start, and nobody is
+// left in the wall, in furniture or on a square with somebody else.
+func TestMeetingHouseSavedSquaresAfterTheWallMoved(t *testing.T) {
+	w, _ := courtRoomWorld(t)
+	plan := roomlayout.For(string(meetingHouseID))
+	inWall, inTable, kept := roomlayout.Square{X: 4, Y: 4}, roomlayout.Square{X: 9, Y: 9}, roomlayout.Square{X: 2, Y: 7}
+	for _, sq := range []roomlayout.Square{inWall, inTable} {
+		if plan.Open(sq) {
+			t.Fatalf("%v is open floor, so it tests nothing", sq)
+		}
+	}
+	save := func(id ActorID, sq roomlayout.Square) { w.Actors[id].RoomSquare = &sq }
+	save("elizabeth", inWall)
+	save("john", inTable)
+	addCourtActor(w, &Actor{ID: "lewis", Kind: KindNPCShared}, true)
+	save("lewis", kept)
+	w.placeRoomSquaresOnLoad()
+
+	seen := map[roomlayout.Square]ActorID{}
+	for _, id := range []ActorID{"gideon", "elizabeth", "john", "lewis"} {
+		sq := w.Actors[id].RoomSquare
+		if sq == nil || !plan.Open(*sq) {
+			t.Errorf("%s is at %v after the start, want open floor", id, sq)
+			continue
+		}
+		if other, taken := seen[*sq]; taken {
+			t.Errorf("%s and %s are both at %v", id, other, *sq)
+		}
+		seen[*sq] = id
+	}
+	if got := w.Actors["lewis"].RoomSquare; got == nil || *got != kept {
+		t.Errorf("the one on a square that still holds is at %v, want %v", got, kept)
+	}
+}

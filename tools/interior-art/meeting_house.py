@@ -115,7 +115,7 @@ def gallery(room, x0, x1, posts, rnd, things=("hat", "cloak")):
     quite alike; what people left on its rail (things: "hat", "cloak",
     "book"); its shadow on the wall under it."""
     deck = WALL - GH
-    sag = rnd.uniform(0.4, 0.8)
+    sag = rnd.uniform(0.7, 1.2)
 
     def dip(x):
         return sag * math.sin(math.pi * (x - x0) / (x1 - x0))
@@ -142,7 +142,7 @@ def gallery(room, x0, x1, posts, rnd, things=("hat", "cloak")):
         sw = rnd.uniform(4.2, 5.6)
         room.ellipse(bx - 0.35 + lean * 0.5, top + sw - 1.0, bx + bw + 0.35 + lean * 0.5, top + sw + 1.0, ramp(PEW, t + 0.08))
         room.line([(bx + 0.2, foot), (bx + 0.2 + lean, top)], ramp(PEW, t + 0.24), 0.3)
-        bx += bw + rnd.uniform(1.5, 2.1)
+        bx += bw + rnd.choice((1.3, 1.7, 2.0, 2.6)) + rnd.uniform(-0.15, 0.15)
     # The cap rail, sagging, lit on top.
     cap = [(x0 + (x1 - x0) * k / 10, deck - 10.4 + dip(x0 + (x1 - x0) * k / 10) + rnd.uniform(-0.12, 0.12)) for k in range(11)]
     room.poly(cap + [(x, y + 1.8) for x, y in cap[::-1]], ramp(PEW, 0.54))
@@ -242,7 +242,7 @@ def pulpit(room, rnd):
     rail = [(s0x + 1.2, s0y - 14), (s1x + 0.5, s1y - 12.5)]
     for k in range(steps):
         t = (k + 0.5) / steps
-        bx = s0x + 1.2 + (s1x - s0x) * t + rnd.uniform(-0.2, 0.2)
+        bx = s0x + 1.2 + (s1x - s0x) * t + rnd.uniform(-0.45, 0.45)
         by = s0y - rise * (k + 1)
         ry = rail[0][1] + (rail[1][1] - rail[0][1]) * t
         room.rect(bx - 0.6, ry, bx + 0.6, by + 0.2, ramp(PEW, 0.6))
@@ -444,6 +444,17 @@ def court_door(room, rnd):
         room.rect(px, y1 - rnd.uniform(1.6, 4.2), px + rnd.uniform(0.8, 2.2), y1 - rnd.uniform(0.6, 1.4), ramp(C.OAK, rnd.uniform(0.54, 0.64)))
 
 
+def worn_lime(room, rnd):
+    """Where the limewash has gone thin on the open wall either side of the
+    pulpit: a few large uneven patches a shade off it, no two alike, with no
+    hard edge to read as a thing on the wall."""
+    for cx, cy, rx, ry in ((66, 24, 7, 4), (63, 44, 5, 3), (113, 27, 8, 5), (121, 63, 7, 3)):
+        for t, k in ((0.6, 1.0), (0.54, 0.6)):
+            n = 11
+            room.poly([(cx + rx * k * rnd.uniform(0.6, 1.1) * math.cos(2 * math.pi * i / n),
+                        cy + ry * k * rnd.uniform(0.6, 1.1) * math.sin(2 * math.pi * i / n)) for i in range(n)], ramp(C.PLASTER, t))
+
+
 def notices(room, x, y):
     """A paper nailed by the pulpit, the rules for seating: what is read out
     on the Sabbath is posted too."""
@@ -481,6 +492,7 @@ def meeting_room(seed=1304):
     C.plaster_wall(room, 0, W, 0, WALL - 2, rnd)
     for px in (0, W - 4):
         C.timber(room, px, 0, px + 4, WALL - 2, 0.4, rnd)
+    worn_lime(room, random.Random(seed + 5))
     roof_frame(room, rnd)
     # Two tiers of windows each side of the pulpit: the gallery's over its
     # rail, the floor's under its deck.
