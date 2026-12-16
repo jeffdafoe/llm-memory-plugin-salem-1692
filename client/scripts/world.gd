@@ -39,6 +39,7 @@ const SpeechBubbleScript = preload("res://scripts/speech_bubble.gd")
 const RainSplashesScript = preload("res://scripts/rain_splashes.gd")
 const NightShadeScript = preload("res://scripts/night_shade.gd")
 const LanternLightsScript = preload("res://scripts/lantern_lights.gd")
+const WindowLightScript = preload("res://scripts/window_light.gd")
 const TreelineFigureScript = preload("res://scripts/treeline_figure.gd")
 const WorkAim = preload("res://scripts/work_aim.gd")
 const WorkChipsScript = preload("res://scripts/work_chips.gd")
@@ -2852,6 +2853,9 @@ func _get_light_gradient() -> Texture2D:
 ##
 ## A light with a pair_offset_x is two equal lights, that far left and right of
 ## its offset: the double lamp post glows as two single lamps (LLM-1210).
+##
+## A lit building's light has the shape of what falls from its windows instead
+## (LLM-1343, window_light.gd); the row gives its colour, energy and flicker.
 func attach_state_light(container: Node2D, state_info: Dictionary) -> void:
     for child in container.get_children():
         if child is PointLight2D:
@@ -2859,6 +2863,14 @@ func attach_state_light(container: Node2D, state_info: Dictionary) -> void:
 
     var light_data = state_info.get("light", null)
     if light_data == null or not (light_data is Dictionary):
+        return
+
+    var window_light: PointLight2D = WindowLightScript.for_sheet(str(state_info.get("sheet", "")))
+    if window_light != null:
+        window_light.color = Color.html(str(light_data.get("color", "#FFAA55")))
+        window_light.energy = float(light_data.get("energy", 1.0)) * WindowLightScript.ENERGY
+        _flicker_light(window_light, light_data)
+        container.add_child(window_light)
         return
 
     var pair_x: float = light_data.get("pair_offset_x", 0)
@@ -2883,7 +2895,11 @@ func _add_state_light(container: Node2D, light_data: Dictionary, shift_x: float)
         light_data.get("offset_x", 0) + shift_x,
         light_data.get("offset_y", 0)
     )
-    # Optional flicker: sinusoidal-ish tween on energy. Two-leg tween per cycle.
+    _flicker_light(light, light_data)
+    container.add_child(light)
+
+## Optional flicker: sinusoidal-ish tween on energy. Two-leg tween per cycle.
+func _flicker_light(light: PointLight2D, light_data: Dictionary) -> void:
     var amp: float = light_data.get("flicker_amplitude", 0.0)
     var period_ms: int = light_data.get("flicker_period_ms", 0)
     if amp > 0.0 and period_ms > 0:
@@ -2893,8 +2909,6 @@ func _add_state_light(container: Node2D, light_data: Dictionary, shift_x: float)
         flicker_tween.set_loops()
         flicker_tween.tween_property(light, "energy", base_energy * (1.0 + amp), half_period)
         flicker_tween.tween_property(light, "energy", base_energy * (1.0 - amp), half_period)
-
-    container.add_child(light)
 
 func _load_terrain() -> void:
     var http_req = HTTPRequest.new()
