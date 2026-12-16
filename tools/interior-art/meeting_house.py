@@ -55,9 +55,9 @@ C.set_density(2)
 MEETING_HOUSE_KEY = "019d9dd0-27db-728f-843a-5c9276b340d1"
 
 W, H = 176, 160          # 11 x 10 squares: the building's footprint
-WALL = 56                # the back wall's foot
+WALL = 72                # the back wall's foot: each of its two storeys taller than a person (32)
 GALLERY_W = 54           # how far each gallery runs along the back wall from its side
-GH = 30                  # the galleries' decks over the floor
+GH = 42                  # the galleries' decks over the floor: people walk under them
 BENCH_H = 14             # a bench's rect height
 
 # ---------------------------------------------------------------- palettes
@@ -115,7 +115,7 @@ def gallery(room, x0, x1, posts, rnd, things=("hat", "cloak")):
     quite alike; what people left on its rail (things: "hat", "cloak",
     "book"); its shadow on the wall under it."""
     deck = WALL - GH
-    sag = rnd.uniform(0.4, 0.8)
+    sag = rnd.uniform(0.7, 1.2)
 
     def dip(x):
         return sag * math.sin(math.pi * (x - x0) / (x1 - x0))
@@ -142,7 +142,7 @@ def gallery(room, x0, x1, posts, rnd, things=("hat", "cloak")):
         sw = rnd.uniform(4.2, 5.6)
         room.ellipse(bx - 0.35 + lean * 0.5, top + sw - 1.0, bx + bw + 0.35 + lean * 0.5, top + sw + 1.0, ramp(PEW, t + 0.08))
         room.line([(bx + 0.2, foot), (bx + 0.2 + lean, top)], ramp(PEW, t + 0.24), 0.3)
-        bx += bw + rnd.uniform(1.5, 2.1)
+        bx += bw + rnd.choice((1.3, 1.7, 2.0, 2.6)) + rnd.uniform(-0.15, 0.15)
     # The cap rail, sagging, lit on top.
     cap = [(x0 + (x1 - x0) * k / 10, deck - 10.4 + dip(x0 + (x1 - x0) * k / 10) + rnd.uniform(-0.12, 0.12)) for k in range(11)]
     room.poly(cap + [(x, y + 1.8) for x, y in cap[::-1]], ramp(PEW, 0.54))
@@ -196,8 +196,8 @@ def pulpit(room, rnd):
     # The backboard: wide enough to frame him, in two tiers: a dark panel
     # behind his pale hair, and under the rail at his shoulders paler ones,
     # rubbed by the gowns of those who stood there, behind his black wool.
-    C.timber(room, cx - 12, 12, cx + 12, 50, 0.42, rnd)
-    for x0, x1, y0, y1, t in ((cx - 10.4, cx + 10.2, 15, 24.2, 0.3), (cx - 10.4, cx - 0.5, 26.4, 48, 0.86), (cx + 0.5, cx + 10.2, 26.2, 48, 0.8)):
+    C.timber(room, cx - 12, 12, cx + 12, 58, 0.42, rnd)
+    for x0, x1, y0, y1, t in ((cx - 10.4, cx + 10.2, 15, 24.2, 0.3), (cx - 10.4, cx - 0.5, 26.4, 56, 0.86), (cx + 0.5, cx + 10.2, 26.2, 56, 0.8)):
         room.rect(x0, y0, x1, y1, ramp(PEW, t))
         for _ in range(8):
             gx = rnd.uniform(x0 + 0.8, x1 - 0.8)
@@ -216,17 +216,19 @@ def pulpit(room, rnd):
     for k in range(10):
         dx = -15.4 + k * 3.4 + rnd.uniform(-0.25, 0.25)
         room.rect(cx + dx - 0.5, 9.7, cx + dx + 0.5, 11.9, ramp(PEW, 0.26))
-    # The box's inside, and the stem under it to the floor.
-    room.rect(cx - 13, 40, cx + 13, 50, ramp(PEW, 0.1))
-    room.rect(cx - 13, 46, cx + 13, 50.4, ramp(PEW, 0.46))
-    room.poly([(cx - 14, 49.2), (cx + 14, 49.2), (cx + 13, 51.4), (cx - 13, 51.4)], ramp(PEW, 0.56))
-    room.line([(cx - 14, 49.3), (cx + 14, 49.3)], ramp(PEW, 0.8), 0.5)
-    room.rect(cx - 13, 51.2, cx + 13, 52.2, ramp(PEW, 0.16))
-    room.rect(cx - 8, 52.4, cx + 8, WALL, ramp(PEW, 0.28))
+    # The box's inside, and the stem under it: a turned oak post as thick as a
+    # man, swelling to the box, on a moulded foot.
+    room.rect(cx - 13, 44, cx + 13, 58, ramp(PEW, 0.1))
+    room.poly([(cx - 10, 58), (cx + 10, 58), (cx + 6, 62.5), (cx - 6, 62.5)], ramp(PEW, 0.3))
+    room.rect(cx - 5.4, 62, cx + 5.4, WALL, ramp(PEW, 0.36))
+    room.rect(cx - 5.4, 62, cx - 3.6, WALL, ramp(PEW, 0.6))
+    room.rect(cx + 3.6, 62, cx + 5.4, WALL, ramp(PEW, 0.14))
+    room.rect(cx - 7.6, WALL - 3.4, cx + 7.6, WALL, ramp(PEW, 0.3))
+    room.rect(cx - 7.6, WALL - 3.4, cx + 7.6, WALL - 2.7, ramp(PEW, 0.66))
     # The stair, climbing from the floor at the left to the box's side, its
     # treads worn at the middle.
-    s0x, s0y, s1x, s1y = cx - 36, WALL, cx - 13, 42
-    steps = 6
+    s0x, s0y, s1x, s1y = cx - 36, WALL, cx - 13, 49
+    steps = 8
     rise = (s0y - s1y) / steps
     for k in range(steps):
         t0, t1 = k / steps, (k + 1) / steps
@@ -237,10 +239,10 @@ def pulpit(room, rnd):
         room.rect(xa + 1.0, ya - rise, xb, ya - rise + 0.5, ramp(PEW, 0.94))
         room.rect(xa, ya - rise + 0.8, xa + 0.5, ya, ramp(PEW, 0.18))
     # Its far rail, against the wall: he climbs in front of it.
-    rail = [(s0x + 1.2, s0y - 14), (s1x + 0.5, s1y - 11.5)]
+    rail = [(s0x + 1.2, s0y - 14), (s1x + 0.5, s1y - 12.5)]
     for k in range(steps):
         t = (k + 0.5) / steps
-        bx = s0x + 1.2 + (s1x - s0x) * t + rnd.uniform(-0.2, 0.2)
+        bx = s0x + 1.2 + (s1x - s0x) * t + rnd.uniform(-0.45, 0.45)
         by = s0y - rise * (k + 1)
         ry = rail[0][1] + (rail[1][1] - rail[0][1]) * t
         room.rect(bx - 0.6, ry, bx + 0.6, by + 0.2, ramp(PEW, 0.6))
@@ -293,16 +295,20 @@ def pulpit_front(room, x, y, w, h, rnd, on_cushion=bible):
     Bible or the court's papers (on_cushion), and the hourglass. Its foot is behind the
     deacons' pew."""
     cx, top = x + w / 2, y + 7.6
-    room.rect(cx - 13, top + 1, cx + 13, y + h, ramp(PEW, 0.46))
-    room.rect(cx - 13, top + 1, cx - 12, y + h, ramp(PEW, 0.7))
-    room.rect(cx + 12, top + 1, cx + 13, y + h, ramp(PEW, 0.2))
+    foot = y + h - 3.2
+    room.rect(cx - 13, top + 1, cx + 13, foot, ramp(PEW, 0.46))
+    room.rect(cx - 13, top + 1, cx - 12, foot, ramp(PEW, 0.7))
+    room.rect(cx + 12, top + 1, cx + 13, foot, ramp(PEW, 0.2))
     for k in range(3):
         px0 = cx - 11 + k * 7.6
-        room.rect(px0, top + 4.6, px0 + 6.4, y + h, ramp(PEW, 0.3))
-        room.rect(px0 + 0.9, top + 5.5, px0 + 5.5, y + h, ramp(PEW, 0.54 + rnd.uniform(-0.04, 0.04)))
+        room.rect(px0, top + 4.6, px0 + 6.4, foot - 1.2, ramp(PEW, 0.3))
+        room.rect(px0 + 0.9, top + 5.5, px0 + 5.5, foot - 2.1, ramp(PEW, 0.54 + rnd.uniform(-0.04, 0.04)))
         room.rect(px0 + 0.9, top + 5.5, px0 + 5.5, top + 6.0, ramp(PEW, 0.76))
-        room.rect(px0 + 0.9, top + 5.5, px0 + 1.4, y + h, ramp(PEW, 0.68))
-        room.rect(px0 + 1.8, top + 7.0 + k, px0 + 2.1, y + h, ramp(PEW, 0.42))
+        room.rect(px0 + 0.9, top + 5.5, px0 + 1.4, foot - 2.1, ramp(PEW, 0.68))
+        room.rect(px0 + 1.8, top + 7.0 + k, px0 + 2.1, foot - 2.6, ramp(PEW, 0.42))
+    room.poly([(cx - 14.2, foot - 0.2), (cx + 14.2, foot), (cx + 12.4, y + h - 0.8), (cx - 12.4, y + h - 0.9)], ramp(PEW, 0.54))
+    room.line([(cx - 14.2, foot - 0.1), (cx + 14.2, foot + 0.1)], ramp(PEW, 0.84), 0.5)
+    room.rect(cx - 12.2, y + h - 1.4, cx + 12.2, y + h - 0.7, ramp(PEW, 0.18))
     # The rail, rubbed pale where hands rest at its two ends.
     room.poly([(cx - 14.2, top + 0.1), (cx + 14.2, top - 0.1), (cx + 14.0, top + 3.0), (cx - 14.0, top + 3.1)], ramp(PEW, 0.58))
     room.rect(cx - 14, top, cx + 14, top + 0.8, ramp(PEW, 0.82))
@@ -332,7 +338,7 @@ def pulpit_front(room, x, y, w, h, rnd, on_cushion=bible):
 
 # The Magistrate's own door (LLM-1326), in the back wall under the left
 # gallery, where he comes in and goes out: its opening, room px.
-COURT_DOOR = (20, 31, 37, WALL - 1)
+COURT_DOOR = (20, 36, 37, WALL - 1)
 
 
 def court_door_open(leaf):
@@ -426,7 +432,7 @@ def court_door(room, rnd):
         room.poly([(x0, hy), (x0 + 11.4, hy + 0.5), (x0 + 11.4, hy + 1.5), (x0, hy + 2.0)], ramp(C.IRON, 0.14))
         room.line([(x0, hy + 0.2), (x0 + 11, hy + 0.6)], ramp(C.IRON, 0.62), 0.4)
         room.ellipse(x0 + 10.2, hy - 0.2, x0 + 13.0, hy + 2.3, ramp(C.IRON, 0.16))
-    lx, ly = x1 - 2.6, y0 + 13
+    lx, ly = x1 - 2.6, y0 + 18
     for _ in range(16):
         px, py = lx + rnd.gauss(-0.6, 1.1), ly + rnd.gauss(0.8, 2.2)
         room.rect(px, py, px + 0.5, py + rnd.uniform(0.8, 2.4), ramp(C.OAK, rnd.uniform(0.54, 0.68)))
@@ -436,6 +442,17 @@ def court_door(room, rnd):
     for _ in range(3):
         px = rnd.uniform(x0 + 1.5, x1 - 3)
         room.rect(px, y1 - rnd.uniform(1.6, 4.2), px + rnd.uniform(0.8, 2.2), y1 - rnd.uniform(0.6, 1.4), ramp(C.OAK, rnd.uniform(0.54, 0.64)))
+
+
+def worn_lime(room, rnd):
+    """Where the limewash has gone thin on the open wall either side of the
+    pulpit: a few large uneven patches a shade off it, no two alike, with no
+    hard edge to read as a thing on the wall."""
+    for cx, cy, rx, ry in ((66, 24, 7, 4), (63, 44, 5, 3), (113, 27, 8, 5), (121, 63, 7, 3)):
+        for t, k in ((0.6, 1.0), (0.54, 0.6)):
+            n = 11
+            room.poly([(cx + rx * k * rnd.uniform(0.6, 1.1) * math.cos(2 * math.pi * i / n),
+                        cy + ry * k * rnd.uniform(0.6, 1.1) * math.sin(2 * math.pi * i / n)) for i in range(n)], ramp(C.PLASTER, t))
 
 
 def notices(room, x, y):
@@ -449,7 +466,7 @@ def notices(room, x, y):
 
 # The ways people go (wear): up the aisle from the door to the deacons'
 # pew, along the cross aisle, and to the constable's table.
-PATHS = [[(88, 152), (88, 120), (88, 86)], [(28, 84), (88, 84), (148, 84)], [(88, 150), (112, 140), (132, 128)]]
+PATHS = [[(88, 152), (88, 130), (88, 102)], [(28, 100), (88, 100), (148, 100)], [(88, 152), (112, 148), (132, 143)]]
 
 
 def meeting_room(seed=1304):
@@ -461,7 +478,7 @@ def meeting_room(seed=1304):
     # The floor laid in bands of boards of their own widths, as a floor this
     # size was laid from what the sawpit gave, so the courses do not run as
     # one grid.
-    for y0, y1, board in ((WALL, 78, 9.6), (78, 101, 7.0), (101, 126, 8.8), (126, H, 6.6)):
+    for y0, y1, board in ((WALL, 93, 9.6), (93, 115, 7.0), (115, 139, 8.8), (139, H, 6.6)):
         C.floorboards(room, 0, y0, W, y1, rnd, board=board)
     for path in PATHS:
         for (ax, ay), (bx, by) in zip(path, path[1:]):
@@ -475,18 +492,19 @@ def meeting_room(seed=1304):
     C.plaster_wall(room, 0, W, 0, WALL - 2, rnd)
     for px in (0, W - 4):
         C.timber(room, px, 0, px + 4, WALL - 2, 0.4, rnd)
+    worn_lime(room, random.Random(seed + 5))
     roof_frame(room, rnd)
     # Two tiers of windows each side of the pulpit: the gallery's over its
     # rail, the floor's under its deck.
     for x0 in (18, W - 34):
-        C.casement(room, x0, 11, x0 + 16, 22)
+        C.casement(room, x0, 11, x0 + 16, 26)
         if x0 > W / 2:                      # under the left gallery is the Magistrate's door
-            C.casement(room, x0, WALL - GH + 7, x0 + 16, WALL - 6)
+            C.casement(room, x0, WALL - GH + 11, x0 + 16, WALL - 10)
             C.light_pool(room, x0, WALL + 1, x0 + 16, WALL + 22, 56)
     gallery(room, 4, GALLERY_W, (12, GALLERY_W - 8), rnd)
     gallery(room, W - GALLERY_W, W - 4, (W - GALLERY_W + 8, W - 12), rnd, ("book", "hat"))
     court_door(room, random.Random(seed + 3))
-    notices(room, 110, 38)
+    notices(room, 110, 46)
     pulpit(room, rnd)
     C.wall_foot(room, 0, COURT_DOOR[0], WALL)
     C.wall_foot(room, COURT_DOOR[2], W, WALL)
@@ -494,12 +512,12 @@ def meeting_room(seed=1304):
     room.rect(COURT_DOOR[0], WALL - 1.4, COURT_DOOR[2], WALL - 0.9, ramp(C.STONE, 0.9))
     # Cast shadows on the floor: the deacons' pew and the table, the
     # benches, the constable's table.
-    room.shadow(68, 66.5, 117, 71, 190)
-    room.shadow(80, 82, 102, 88, 180)
+    room.shadow(68, 82.5, 117, 87, 190)
+    room.shadow(80, 98, 102, 104, 180)
     for (x, y, w, h, _sort), _p in ROOMS[MEETING_HOUSE_KEY]["pieces"]:
         if h == BENCH_H:
             room.shadow(x + 2, y + h - 4, x + w + 4, y + h + 1.5, 170)
-    room.shadow(122, 134, 160, 142, 200)
+    room.shadow(122, 149, 160, 157, 200)
     C.near_wall(room, MEETING_HOUSE_KEY, W, H, rnd, 0.42)
     return C.shrink(room, ROOM_PALETTE)
 
@@ -636,7 +654,7 @@ def bench(room, x, y, w, h, rnd):
     # Worn where they sit (the seats are 14 and 42 px along), only as much as
     # each bench is used: a few thin streaks along the grain on the front
     # row, fewer on the next, next to none at the back.
-    used = {5: 8, 6: 5, 7: 2}[(round(y) - C.PIECE_PAD) // 16]
+    used = {6: 8, 7: 5, 8: 2}[(round(y) - C.PIECE_PAD) // 16]
     for sx in (x + 14, x + 42):
         sx += rnd.uniform(-1.5, 1.5)
         for _ in range(max(0, used + rnd.choice((-2, -1, 0, 1)))):
@@ -727,7 +745,7 @@ SHEETS = {
 # sort line is halfway down it, above its sitters' feet.
 LEFT_BENCH = (22, 56)        # x, width
 RIGHT_BENCH = (98, 56)
-BENCH_ROWS = {"west": (5, 6, 7), "east": (5, 6)}
+BENCH_ROWS = {"west": (6, 7, 8), "east": (6, 7)}
 
 
 def benches():
@@ -740,7 +758,7 @@ def benches():
 
 
 # The pulpit's front: rect and sort line.
-PULPIT_FRONT = (73, 27, 30, 21, 51)
+PULPIT_FRONT = (73, 30, 30, 29, 60)
 
 # The room's geometry, declared once (as inn.py's ROOMS): pieces are
 # ((x, y, w, h, sort_y), painter), disjoint, the rects the floor plan was
@@ -752,10 +770,10 @@ ROOMS = {
         "size": (W, H),
         "pieces": [
             (PULPIT_FRONT, pulpit_front),
-            ((62, 48, 52, 22, 62), deacons_pew),
-            ((78, 70, 20, 16, 82), communion_table),
+            ((62, 64, 52, 22, 78), deacons_pew),
+            ((78, 86, 20, 16, 98), communion_table),
         ] + benches() + [
-            ((120, 114, 36, 24, 130), constables_table),
+            ((120, 130, 36, 24, 146), constables_table),
         ],
         "covers": {},
         "anims": [],
@@ -764,6 +782,20 @@ ROOMS = {
 SIZES = {name: (W * 2, H * 2) for name in SHEETS}
 SIZES["court_door"] = ((COURT_DOOR[2] - COURT_DOOR[0]) * 2 * 3, (WALL - COURT_DOOR[1]) * 2)
 SIZES["court_papers"] = (PULPIT_FRONT[2] * 2, PULPIT_FRONT[3] * 2)
+
+
+PERSON = 32                  # how tall a villager is drawn, room px
+
+
+def check_scale():
+    """The back wall is in scale with the people who stand at it (LLM-1342):
+    one fits through the Magistrate's door and walks under the galleries.
+    Drawn smaller, as if far away, it makes giants of them."""
+    door, deck = WALL - COURT_DOOR[1], GH - 3
+    if door <= PERSON or deck <= PERSON:
+        print("meeting_house: a person is %d; the door is %d high, the galleries clear %d" % (PERSON, door, deck))
+        return False
+    return True
 
 
 def check_court(path=C.ROOMS_GD):
@@ -870,7 +902,7 @@ def check(out_dir):
         if check_seats(quiet=True, **kw):
             print("meeting_house: check_seats did not catch %s" % name)
             ok = False
-    return check_court() and check_seats() and ok
+    return check_court() and check_scale() and check_seats() and ok
 
 
 def main():

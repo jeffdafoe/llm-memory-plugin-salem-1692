@@ -235,7 +235,9 @@ const ROOMS := {
     # posts down both sides; the deacons' settle under the pulpit facing the
     # room, the communion table before it; plain benches in rows, the men's
     # side on the left and the women's on the right; the constable's table
-    # by the door on the right, where Gideon stands at his post.
+    # by the door on the right, where Gideon stands at his post. The back wall is
+    # in scale with the people at it (LLM-1342): they fit its doors, and walk
+    # under its galleries.
     "019d9dd0-27db-728f-843a-5c9276b340d1": {
         "title": "Meeting House",
         "sheet": "res://assets/interiors/meeting_house_common.png",
@@ -247,32 +249,32 @@ const ROOMS := {
         "pieces": [
             # The front of the pulpit, over whoever stands in it, the Bible on its
             # cushion; on a court day court_art's papers lie there instead.
-            {"x": 73, "y": 27, "w": 30, "h": 21, "sort_y": 51, "when": "no_court"},
+            {"x": 73, "y": 30, "w": 30, "h": 29, "sort_y": 60, "when": "no_court"},
             # The deacons' settle under the pulpit; its two sitters face the room.
-            {"x": 62, "y": 48, "w": 52, "h": 22, "sort_y": 62},
+            {"x": 62, "y": 64, "w": 52, "h": 22, "sort_y": 78},
             # The communion table before it.
-            {"x": 78, "y": 70, "w": 20, "h": 16, "sort_y": 82},
+            {"x": 78, "y": 86, "w": 20, "h": 16, "sort_y": 98},
             # A bench on the men's side, west, row 1.
-            {"x": 22, "y": 81, "w": 56, "h": 14, "sort_y": 88},
-            # A bench on the men's side, west, row 2.
             {"x": 22, "y": 97, "w": 56, "h": 14, "sort_y": 104},
-            # A bench on the men's side, west, row 3.
+            # A bench on the men's side, west, row 2.
             {"x": 22, "y": 113, "w": 56, "h": 14, "sort_y": 120},
+            # A bench on the men's side, west, row 3.
+            {"x": 22, "y": 129, "w": 56, "h": 14, "sort_y": 136},
             # A bench on the women's side, east, row 1.
-            {"x": 98, "y": 81, "w": 56, "h": 14, "sort_y": 88},
-            # A bench on the women's side, east, row 2.
             {"x": 98, "y": 97, "w": 56, "h": 14, "sort_y": 104},
+            # A bench on the women's side, east, row 2.
+            {"x": 98, "y": 113, "w": 56, "h": 14, "sort_y": 120},
             # The constable's table: the town chest, the lantern, the warrants,
             # the watch staff; Gideon stands behind it.
-            {"x": 120, "y": 114, "w": 36, "h": 24, "sort_y": 130},
+            {"x": 120, "y": 130, "w": 36, "h": 24, "sort_y": 146},
         ],
         "anims": [],
         # The Magistrate's (LLM-1326): his door in the back wall, COURT_DOOR_FRAMES
         # pictures of it side by side from shut to open, its top left at door_at;
         # and the pulpit's front with the court's papers on it, shown in the place
         # of the piece at papers_at while he stands there.
-        "court_art": {"door": "res://assets/interiors/court_door.png", "door_at": Vector2i(20, 31),
-            "papers": "res://assets/interiors/court_papers.png", "papers_at": Vector2i(73, 27), "papers_sort": 51},
+        "court_art": {"door": "res://assets/interiors/court_door.png", "door_at": Vector2i(20, 36),
+            "papers": "res://assets/interiors/court_papers.png", "papers_at": Vector2i(73, 30), "papers_sort": 60},
         # The settle and benches are the seats: pieces of the room, with no chairs.
         "piece_seats": ["deacon_west", "deacon_east", "west_1_1", "west_1_2", "west_2_1", "west_2_2", "west_3_1", "west_3_2", "east_1_1", "east_1_2", "east_2_1", "east_2_2"],
     },

@@ -517,8 +517,8 @@ func TestMeetingHousePlan(t *testing.T) {
 	if l == nil {
 		t.Fatal("no plan for the Meeting House")
 	}
-	if l.Keeper == nil || l.Keeper.Square != (Square{8, 7}) || l.Keeper.Facing != "south" {
-		t.Errorf("the keeper's place is %+v, want (8, 7) facing south behind the table", l.Keeper)
+	if l.Keeper == nil || l.Keeper.Square != (Square{8, 8}) || l.Keeper.Facing != "south" {
+		t.Errorf("the keeper's place is %+v, want (8, 8) facing south behind the table", l.Keeper)
 	}
 	if l.Door.Square != (Square{5, 9}) || l.Door.At != (Point{88, 159}) {
 		t.Errorf("the door is %v at %v, want (5, 9) at (88, 159), the middle of the near wall", l.Door.Square, l.Door.At)
@@ -557,7 +557,7 @@ func TestMeetingHouseCourt(t *testing.T) {
 		t.Fatal("the Meeting House has no place for the court")
 	}
 	c := l.Court
-	if c.Square != (Square{5, 2}) || c.At != (Point{88, 46}) || c.Facing != "south" || len(c.Way) != 2 {
+	if c.Square != (Square{5, 2}) || c.At != (Point{88, 47}) || c.Facing != "south" || len(c.Way) != 2 {
 		t.Errorf("the court's place is %+v, want the pulpit at (5, 2), facing the benches, up the stair", c)
 	}
 	if l.Walkable(c.Square) || l.Path(l.Door.Square, c.Square) != nil || l.KeeperPath(l.Keeper.Square, c.Square) != nil {
