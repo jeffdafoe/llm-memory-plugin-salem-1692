@@ -1016,10 +1016,10 @@ type WorldSettings struct {
 	// loop-state carry is inert unless HuddleLoopTimeout enables the sweep.
 	HuddleContinuityWindow time.Duration
 
-	// SeekWorkCoinCeiling is the wealth shelf (LLM-194): a workless worker stops
-	// seeking/soliciting work once its coins reach this value, becoming a plain idle
-	// villager that drains its purse via ordinary consumption until it dips under the
-	// ceiling and re-enters the labor market. <= 0 falls back to
+	// SeekWorkCoinCeiling is the wealth shelf (LLM-194): a worker stops soliciting
+	// work once its coins reach this value. A workless one also stops seeking it,
+	// becoming a plain idle villager that drains its purse via ordinary consumption
+	// until it dips under the ceiling and re-enters the labor market. <= 0 falls back to
 	// SeekWorkCoinCeilingDefault (25) via effectiveSeekWorkCoinCeiling — a zero ceiling
 	// would suppress seek-work for everyone. Live-tunable + persisted
 	// (settings/seek-work-ceiling, read side GET /settings). Mirrored onto the

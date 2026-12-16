@@ -1,15 +1,17 @@
 package perception
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 )
 
-// seek_work_coin_ceiling_test.go — LLM-194. The seek-work coin ceiling: a workless
-// worker holding coin at/above the ceiling is "comfortable" and gets neither the
-// businesses directory (SeekWorkPlaces) nor the solicit_work affordance (CanSolicitWork),
-// so it stops hustling and drains its purse via ordinary consumption. subjectIsComfortable
+// seek_work_coin_ceiling_test.go — LLM-194. The seek-work coin ceiling: a worker
+// holding coin at/above the ceiling is "comfortable" and gets no solicit_work affordance
+// (CanSolicitWork), with or without a workplace (LLM-1345). A workless one gets no
+// businesses directory (SeekWorkPlaces) either, so it stops hustling and drains its purse
+// via ordinary consumption. subjectIsComfortable
 // is the shared perception-side predicate; sim.workerIsComfortable is its warrant-side
 // twin. Both reduce to coins >= effective ceiling, so the warrant and the cues agree.
 
@@ -91,7 +93,8 @@ func TestBuild_ComfortableWorkerSuppressesDirectory(t *testing.T) {
 // TestBuild_ComfortableWorkerNoSolicitAffordance proves the affordance gate (LLM-194):
 // with a solicitable stranger employer co-present (so CanSolicitWork would otherwise
 // fire), a comfortable worker is NOT offered solicit_work — it doesn't need the work.
-// The poor worker is the positive control.
+// The rule is the same for a worker with a workplace of its own (LLM-1345). The worker
+// below the ceiling is the positive control in each case.
 func TestBuild_ComfortableWorkerNoSolicitAffordance(t *testing.T) {
 	const (
 		lewis   = sim.ActorID("lewis")
@@ -150,11 +153,52 @@ func TestBuild_ComfortableWorkerNoSolicitAffordance(t *testing.T) {
 	if p := Build(mk(sim.SeekWorkCoinCeilingDefault, ""), lewis, nil); p.CanSolicitWork {
 		t.Error("comfortable workless worker: CanSolicitWork = true, want false (suppressed by the seek-work coin ceiling)")
 	}
-	// Scope guard (code_review): an EMPLOYED worker (resolvable workplace) at/above the
-	// ceiling KEEPS the solicit affordance — comfort suppression is workless-only, so the
-	// ceiling must not silence a worker who already has a post. Lewis works the Tavern
-	// (not Josiah's Store), so they are not coworkers and the audience stays solicitable.
-	if p := Build(mk(sim.SeekWorkCoinCeilingDefault+50, tavern), lewis, nil); !p.CanSolicitWork {
-		t.Error("comfortable EMPLOYED worker: CanSolicitWork = false, want true (comfort is workless-scoped; an employed worker is unaffected by the ceiling)")
+	// LLM-1345: a workplace of its own does not exempt a worker from the ceiling. Lewis
+	// works the Tavern (not Josiah's Store), so they are not coworkers and the audience
+	// stays solicitable.
+	if p := Build(mk(sim.SeekWorkCoinCeilingDefault, tavern), lewis, nil); p.CanSolicitWork {
+		t.Error("comfortable worker with a workplace: CanSolicitWork = true, want false (the ceiling applies to every worker)")
+	}
+	// Control: one coin under the ceiling the same worker may still ask for a side job.
+	if p := Build(mk(sim.SeekWorkCoinCeilingDefault-1, tavern), lewis, nil); !p.CanSolicitWork {
+		t.Error("worker with a workplace, one coin under the ceiling: CanSolicitWork = false, want true (a side job is still open to it)")
+	}
+}
+
+// TestGoldensNoSolicitAtOrAboveCoinCeiling — LLM-1345 cross-scenario invariant: no
+// worker at or above the seek-work coin ceiling is offered solicit_work, whatever else
+// is true of the scene. For a worker with a workplace of its own the purse must be what
+// decides in at least one scenario: the same scene with the worker one coin under the
+// ceiling does offer it. Without such a scenario some other gate could be hiding the
+// affordance everywhere and the invariant would prove nothing.
+func TestGoldensNoSolicitAtOrAboveCoinCeiling(t *testing.T) {
+	decidedWithWorkplace := 0
+	for _, sc := range perceptionScenarios {
+		snap, actorID, warrants := sc.build()
+		subject := snap.Actors[actorID]
+		if !subjectIsWorker(subject) || !subjectIsComfortable(snap, subject) {
+			continue
+		}
+		p := Build(snap, actorID, warrants)
+		if p.CanSolicitWork {
+			t.Errorf("scenario %q: worker holds %d coins, at or above the ceiling, but CanSolicitWork is true (LLM-1345)", sc.name, subject.Coins)
+		}
+		if out := combinedPrompt(Render(p, DefaultRenderConfig())); strings.Contains(out, "solicit_work") {
+			t.Errorf("scenario %q: worker holds %d coins, at or above the ceiling, but the prompt advertises solicit_work (LLM-1345)", sc.name, subject.Coins)
+		}
+
+		// The same scene, freshly built, with the purse one coin under the ceiling.
+		snap, actorID, warrants = sc.build()
+		ceiling := snap.SeekWorkCoinCeiling
+		if ceiling <= 0 {
+			ceiling = sim.SeekWorkCoinCeilingDefault
+		}
+		snap.Actors[actorID].Coins = ceiling - 1
+		if Build(snap, actorID, warrants).CanSolicitWork && subjectHasResolvableWorkplace(snap, snap.Actors[actorID]) {
+			decidedWithWorkplace++
+		}
+	}
+	if decidedWithWorkplace == 0 {
+		t.Fatal("no scenario has a worker with a workplace whose purse alone decides the solicit affordance — the invariant is vacuous (LLM-1345)")
 	}
 }

@@ -607,8 +607,9 @@ type Payload struct {
 	PendingLaborOfferOut *PendingLaborOfferOutView
 
 	// CanSolicitWork is true when the subject is a free worker — carries the
-	// AttrWorker marker, is not currently laboring, holds no unanswered offer in
-	// either direction, and has an audience to offer to. The standing affordance
+	// AttrWorker marker, holds less coin than the seek-work ceiling (with or without
+	// a workplace of its own), is not currently laboring, holds no unanswered offer
+	// in either direction, and has an audience to offer to. The standing affordance
 	// that renders the solicit_work cue (renderLaborAffordance) and gates the
 	// solicit_work tool; the one signal drives both so cue and tool can't drift
 	// (discussion-109). LLM-26.

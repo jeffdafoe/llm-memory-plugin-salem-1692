@@ -314,9 +314,9 @@ type SeekWorkCeilingSettingResult struct {
 }
 
 // SetSeekWorkCoinCeiling returns a Command that live-tunes the seek-work coin ceiling
-// (LLM-194): the coin balance at/above which a workless worker stops seeking/soliciting
-// work and drains its purse via ordinary consumption. Required (a single knob, nil =
-// nothing to do) and must be >= 1 — a zero/negative ceiling is meaningless (it would
+// (LLM-194): the coin balance at/above which a worker stops soliciting work, and a
+// workless one stops seeking it and drains its purse via ordinary consumption. Required
+// (a single knob, nil = nothing to do) and must be >= 1 — a zero/negative ceiling is meaningless (it would
 // suppress seek-work for every worker, since coins >= 0 is always true; the load/read
 // paths treat 0 as "use the default" via effectiveSeekWorkCoinCeiling). To DISABLE the
 // shelf and restore always-seek, set a very large ceiling. The MaxInt32 upper bound

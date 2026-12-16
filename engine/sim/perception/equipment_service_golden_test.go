@@ -92,6 +92,14 @@ func init() {
 			build: wrightCopresentMillNotDueScenario,
 		},
 		perceptionScenario{
+			name: "well_off_wright_no_odd_job_bid",
+			summary: "LLM-1345, the live scene: Lewis, 170 coins in his purse and a workshop of his own, peckish, in the " +
+				"Blacksmith with Ezekiel at 07:07, before his shift. No business there is due for his service, so no rounds " +
+				"cue hides the odd-job bid; the coin ceiling does. No solicit_work affordance (live, he took a four-hour job " +
+				"for 4 coins and a flask of water).",
+			build: wellOffWrightNoOddJobBidScenario,
+		},
+		perceptionScenario{
 			name: "owner_wright_copresent_not_hireable",
 			summary: "LLM-651 owner side: Joseph, acquainted with Lewis the odd-jobbing wright, mill due, Lewis " +
 				"co-present. '## Your equipment' carries the pay_with_item imperative and the offer_work cue does " +
@@ -448,6 +456,33 @@ func wrightCopresentNoOddJobBidScenario() (*sim.Snapshot, sim.ActorID, []sim.War
 
 func wrightCopresentMillNotDueScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, _ := oddJobWrightPair(50)
+	return snap, "lewis", nil
+}
+
+// wellOffWrightNoOddJobBidScenario is the LLM-1345 live scene: Lewis in company with
+// Ezekiel, whom he knows, at the Blacksmith before his own shift, peckish and well over
+// the seek-work coin ceiling. The mill is under the threshold and the smithy carries no
+// wear, so his rounds are empty and only the purse stands between him and the bid.
+func wellOffWrightNoOddJobBidScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	snap, actors := equipmentScenarioBase(50, 0, "")
+	addStoneSmith(snap, 0)
+	now, start, end := 427, 480, 1080 // 07:07, with the shift from 08:00 to 18:00
+	snap.LocalMinuteOfDay = &now
+	lewis, ezekiel := actors["lewis"], actors["ezekiel"]
+	lewis.AttributeSlugs = []string{sim.AttrWorker}
+	lewis.Coins = 170
+	lewis.Needs = map[sim.NeedKey]int{"hunger": 10}
+	lewis.ScheduleStartMin = &start
+	lewis.ScheduleEndMin = &end
+	lewis.Pos = sim.TilePos{X: 61, Y: 60}
+	lewis.InsideStructureID = "smithy"
+	lewis.CurrentHuddleID = "h1"
+	lewis.Acquaintances = map[string]sim.Acquaintance{"Ezekiel Crane": {}}
+	ezekiel.CurrentHuddleID = "h1"
+	ezekiel.Acquaintances = map[string]sim.Acquaintance{"Lewis Walker": {}}
+	snap.Huddles = map[sim.HuddleID]*sim.Huddle{
+		"h1": {Members: map[sim.ActorID]struct{}{"lewis": {}, "ezekiel": {}}},
+	}
 	return snap, "lewis", nil
 }
 
