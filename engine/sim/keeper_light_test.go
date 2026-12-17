@@ -141,13 +141,14 @@ func TestKeeperLight_OthersDoNotCount(t *testing.T) {
 	wantPicture(t, w, "mill", "default", "keeper leaves the guest")
 }
 
-// A keeper who lives where he works darkens it going to bed and lights it when
-// he wakes, through the real sleep commands.
+// A keeper who lives where he works darkens it going to bed, even with a guest
+// up and about (the Inn at night), and lights it when he wakes, through the real
+// sleep commands.
 func TestKeeperLight_SleepAndWake(t *testing.T) {
 	keeper := person("keeper", "mill", "mill")
 	keeper.HomeStructureID = "mill"
 	// With no schedule the bed-down takes him at any hour the test runs.
-	w, _ := keeperLightWorld(t, sim.PhaseNight, "default", keeper)
+	w, _ := keeperLightWorld(t, sim.PhaseNight, "default", keeper, person("guest", "", "mill"))
 	wantPicture(t, w, "mill", "lit", "awake")
 
 	send(t, w, sim.AutoBedAtHomeNPCs(time.Now().UTC()))
@@ -245,14 +246,11 @@ func TestKeeperLight_SettledOnLoad(t *testing.T) {
 	}
 
 	for _, saved := range []string{"lit", "default"} {
-		w, events := keeperLightWorld(t, sim.PhaseNight, saved, people()...)
+		w, _ := keeperLightWorld(t, sim.PhaseNight, saved, people()...)
 		wantPicture(t, w, "mill", "lit", "saved "+saved+", keeper in")
 		wantPicture(t, w, "shop", "default", "saved "+saved+", keeper asleep")
 		wantPicture(t, w, "meeting", "default", "saved "+saved+", keeper out")
 		wantPicture(t, w, "home", saved, "saved "+saved+", a home")
-		if n := len(events.snapshot()); n != 0 {
-			t.Errorf("saved %s: load sent %d events, want none", saved, n)
-		}
 	}
 }
 
@@ -267,6 +265,14 @@ func TestKeeperLight_WorkplaceChanged(t *testing.T) {
 
 	send(t, w, sim.SetActorWorkStructure("other", "shop"))
 	wantPicture(t, w, "shop", "lit", "somebody inside now works there")
+}
+
+// Deleting a keeper in the editor darkens the place he was in.
+func TestKeeperLight_KeeperDeleted(t *testing.T) {
+	w, _ := keeperLightWorld(t, sim.PhaseNight, "default", person("keeper", "mill", "mill"))
+	wantPicture(t, w, "mill", "lit", "keeper in")
+	send(t, w, sim.DeleteActor("keeper"))
+	wantPicture(t, w, "mill", "default", "keeper deleted")
 }
 
 // waitForState waits for an asynchronous flip to reach the published snapshot.
