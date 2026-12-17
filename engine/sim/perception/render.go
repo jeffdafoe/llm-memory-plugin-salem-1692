@@ -527,7 +527,7 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 		renderCourtQuestion(&ephemeral, p.CourtQuestion)
 	} else {
 		renderTurnState(&ephemeral, p.TurnState, seekWorkDirective || conversationLooping || conversationRunLong || conversationLingering, windDownCodaWins)
-		renderTriage(&ephemeral, p.Actor.Needs, p.Actor.NeedThresholds, p.TurnState.AwaitingReply(), conversationLooping, triageRunLong, triageLingering, p.NeedRedirect, seekWorkDirective, len(payOffers) > 0, p.Actor.InFlightMove, p.Actor.InFlightSourceActivity)
+		renderTriage(&ephemeral, p.Actor.Needs, p.Actor.NeedThresholds, p.TurnState.AwaitingReply(), conversationLooping, triageRunLong, triageLingering, p.NeedRedirect, seekWorkDirective, len(payOffers) > 0, wordsBeyondOffer(p), p.Actor.InFlightMove, p.Actor.InFlightSourceActivity)
 	}
 
 	out.Text = durable.String()
@@ -875,14 +875,18 @@ func needRedirectReason(v NeedRedirectView) string {
 // wandering exposed: obligations to others and pressing needs over idle drift.
 // Rendered unconditionally — Render is only called on the NPC reactor-tick path
 // (handlers.Harness.RunTick), never for a PC.
-func renderTriage(b *strings.Builder, needs map[sim.NeedKey]int, thresholds sim.NeedThresholds, awaitingReply bool, conversationLooping bool, conversationRunLong bool, conversationLingering bool, needRedirect *NeedRedirectView, seekWork bool, hasPayOffers bool, inFlightMove *InFlightMoveView, inFlightSourceActivity *InFlightSourceActivityView) {
+func renderTriage(b *strings.Builder, needs map[sim.NeedKey]int, thresholds sim.NeedThresholds, awaitingReply bool, conversationLooping bool, conversationRunLong bool, conversationLingering bool, needRedirect *NeedRedirectView, seekWork bool, hasPayOffers bool, wordsBeyondOffer bool, inFlightMove *InFlightMoveView, inFlightSourceActivity *InFlightSourceActivityView) {
 	// A buyer's offer awaiting this actor's answer outranks everything below —
 	// including the actor's own felt needs, which the coda's "pressing needs"
 	// phrasing otherwise licenses to win. Without this, a starving seller read
 	// his own hunger as the obligation and let a customer's coin sit for whole
 	// minutes (conversation hud-6c849d…, ZBBS-HOME-424).
 	if hasPayOffers {
-		b.WriteString("A buyer's offer awaits your answer — settle it first with accept_pay, decline_pay, or counter_pay, before tending to your own needs.\n")
+		lot := ","
+		if wordsBeyondOffer {
+			lot = " — or with sell, if the other goods their words named should go in the same deal —"
+		}
+		fmt.Fprintf(b, "A buyer's offer awaits your answer — settle it first with accept_pay, decline_pay, or counter_pay%s before tending to your own needs.\n", lot)
 	}
 	switch {
 	case inFlightSourceActivity != nil:
@@ -4194,6 +4198,7 @@ func renderPayOffers(b *strings.Builder, offers []sim.PayOfferWarrantReason, nam
 		// per-unit worths, and it was doing the arithmetic ACROSS those two sections
 		// that the miller skipped, judging 7 flour for 7 wheat an even hand.
 		b.WriteString(offerWorthPhrase(worth[o.LedgerID], item))
+		b.WriteString(alsoSpokenOfPhrase(o.AlsoSpokenOf))
 		b.WriteString("\n")
 	}
 	// ONE tool, and the words ride on it (LLM-350). This cue used to read "Respond
@@ -4205,6 +4210,36 @@ func renderPayOffers(b *strings.Builder, offers []sim.PayOfferWarrantReason, nam
 	// The response no longer passes in silence, so the cue no longer says it does.
 	// Mirrors the seller cue's sell(say=…) shape (LLM-343).
 	b.WriteString("Respond with accept_pay, decline_pay, or counter_pay, passing the offer id as ledger_id and the words you speak aloud in say. Do not reply with the speak tool: speaking ends your turn, and the offer would go unanswered.\n")
+}
+
+// alsoSpokenOfPhrase tells a seller which goods the buyer's words named and the
+// offer does not carry (LLM-1371); "" when the two agree. A fact, not a want: the
+// words may as well say "keep your water", and the seller has them to read. What he
+// can do about it is offerLotPointer's business.
+func alsoSpokenOfPhrase(goods []string) string {
+	if len(goods) == 0 {
+		return ""
+	}
+	named := make([]string, len(goods))
+	for i, g := range goods {
+		named[i] = "the " + sanitizeInline(g)
+	}
+	return fmt.Sprintf(" — their words also named %s, which this offer does not cover", joinPhrases(named))
+}
+
+// wordsBeyondOffer reports whether a waiting offer's words named a good it does not
+// cover while the actor can answer that buyer with a lot: he may call sell, and the
+// buyer is still in his conversation to be sold to. The closing coda then names sell
+// beside the three pay answers: without it the last line of the prompt sends the
+// seller back to accepting the offer as it stands.
+func wordsBeyondOffer(p Payload) bool {
+	if !CanOfferLot(p) {
+		return false
+	}
+	return slices.ContainsFunc(PendingPayOffers(p), func(o sim.PayOfferWarrantReason) bool {
+		return len(o.AlsoSpokenOf) > 0 &&
+			slices.ContainsFunc(p.Surroundings.HuddleMembers, func(m HuddleMember) bool { return m.ID == o.Buyer })
+	})
 }
 
 // heldPhrase completes "you hold …" for a good the seller is short of.

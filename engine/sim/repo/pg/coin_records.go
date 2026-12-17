@@ -77,7 +77,7 @@ func NewCoinRecordsRepo(pool Pool) *CoinRecordsRepo {
 // that credits it. Presence-only and never parsed, for the reason ledger_id is.
 //
 // result = 'ok' excludes rejected/failed/declined/countered attempts — nothing
-// moved on those. actor_id NOT NULL excludes the engine-authored rows that carry no
+// moved on those — and the payments that a crash undid (LLM-1370). actor_id NOT NULL excludes the engine-authored rows that carry no
 // payer.
 //
 // NOT (payload ? 'estate_rate') excludes the estate-rate collections (LLM-652):

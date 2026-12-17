@@ -1413,6 +1413,13 @@ type Actor struct {
 	// snapshot sees it.
 	awaitingReplyFrom map[ActorID]time.Time
 
+	// turnRetryAt is when the open cycle is due as the retry of a turn whose first model
+	// call failed, zero when it is no retry. turnRetryUsed is set when a retry starts,
+	// and cleared when a call has worked (turn_retry.go). In memory only: after a
+	// restart he has his retry again.
+	turnRetryUsed bool
+	turnRetryAt   time.Time
+
 	// Locomotion — Phase 2 PR 4.
 	//
 	// MoveIntent is the actor's in-flight movement state, nil when the

@@ -1,6 +1,9 @@
 package sim
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // pay_ledger.go — Phase 3 PR S4 substrate. Carries the PayLedger
 // aggregate (offer-side state machine for the buyer-initiated
@@ -306,6 +309,13 @@ type PayLedgerEntry struct {
 	// an entry with Lines mints no durable Order (see the LLM-101 design note).
 	Lines []QuoteLine
 
+	// AlsoSpokenOf names the seller's goods that the buyer's words on this offer
+	// spoke of and the offer does not carry (RecordOfferWords, LLM-1371), as
+	// spoken. The seller reads them on the offer's line: the live loss was a
+	// wright who took 28 coins for "three shovels and the pair of stockings" on an
+	// offer for the shovels alone. Nil when the words and the offer agree.
+	AlsoSpokenOf []string
+
 	// ReadyBy is the buyer-requested delivery/check-in date for a deferred
 	// order (lodging advance booking; ZBBS-HOME-403). Zero for a same-day /
 	// immediate offer — createOrderForPayWithItem defaults it to the creation
@@ -435,6 +445,7 @@ func ClonePayLedgerEntry(e *PayLedgerEntry) *PayLedgerEntry {
 		copy(cp.ConsumerIDs, e.ConsumerIDs)
 	}
 	cp.Lines = cloneQuoteLines(e.Lines)
+	cp.AlsoSpokenOf = slices.Clone(e.AlsoSpokenOf)
 	cp.PayItems = cloneItemKindQtys(e.PayItems)
 	cp.CounterPayItems = cloneItemKindQtys(e.CounterPayItems)
 	return &cp

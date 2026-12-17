@@ -52,7 +52,8 @@
 //
 // # Error classification
 //
-//	5xx, Do() failure       → llm.ErrorTransport
+//	5xx, Do() failure,      → llm.ErrorTransport
+//	client timeout (90s)
 //	ctx.Err()               → llm.ErrorContextCancelled
 //	429                     → llm.ErrorRateLimited (VA in rate-limit
 //	                          cooldown at the memory-api boundary)
