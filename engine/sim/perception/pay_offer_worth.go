@@ -71,8 +71,9 @@ func offerSideValue(unit, qty int) (int64, bool) {
 //
 // Realized rates beat the catalog because the catalog is a seed and the ledger is
 // what the village actually does — the observed-first resolution BulkUnit/ShopUnit
-// already use. A zero-coin history is not a price signal (a barter or gift leg has
-// units with no coins), so it falls through rather than pricing the good at nothing.
+// already use: the middle sale of the window (going_price.go). A zero-coin history
+// is not a price signal (a barter or gift leg has units with no coins), so it falls
+// through rather than pricing the good at nothing.
 //
 // Rounding is to the nearest coin, matching the figures the wares cue displays: this
 // verdict shares a prompt with those numbers and must not contradict them. A good
@@ -120,11 +121,11 @@ func offerItemUnitWorthSource(snap *sim.Snapshot, actorID sim.ActorID, kind sim.
 	if snap == nil {
 		return 0, worthNone
 	}
-	if units, coins := sellerRecentSales(snap, actorID, kind, restockSalesWindow); units > 0 && coins > 0 {
-		return (coins + units/2) / units, worthFromSales
+	if sold := sellerGoingPrice(snap, actorID, kind, restockSalesWindow); sold.known() {
+		return sold.nearest(), worthFromSales
 	}
-	if units, coins := buyerRecentPurchases(snap, actorID, kind, restockSalesWindow); units > 0 && coins > 0 {
-		return (coins + units/2) / units, worthFromPurchases
+	if paid := buyerGoingPrice(snap, actorID, kind, restockSalesWindow); paid.known() {
+		return paid.nearest(), worthFromPurchases
 	}
 	recipe := snap.Recipes[kind]
 	if recipe == nil {

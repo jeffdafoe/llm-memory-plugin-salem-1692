@@ -6805,7 +6805,7 @@ func wholesalerProducerObservedRates() (*sim.Snapshot, sim.ActorID, []sim.Warran
 	mosesCarrotSales := sim.NewRingBuffer[sim.PriceObservation](8)
 	mosesCarrotSales.Push(sim.PriceObservation{BuyerID: josiahID, Amount: 2, Qty: 1, Consumers: 1, At: published.Add(-12 * time.Hour)})
 	// Shelf rate observed: the shop's carrot resales to folk at ~5/unit. Josiah does
-	// not produce carrots, so observedShopSales counts him as a shop, not wholesale.
+	// not produce carrots, so observedShopPrice counts him as a shop, not wholesale.
 	shopCarrotSales := sim.NewRingBuffer[sim.PriceObservation](8)
 	shopCarrotSales.Push(sim.PriceObservation{BuyerID: silenceID, Amount: 5, Qty: 1, Consumers: 1, At: published.Add(-6 * time.Hour)})
 	snap := &sim.Snapshot{
@@ -8602,6 +8602,8 @@ func TestWaresWorthCueOnlyInCompanyWithOwnTrade(t *testing.T) {
 			sc.name == "smith_holding_forge_water_in_company" || // LLM-609: producer in company with a priced ware + a bench-reserved input
 			sc.name == "coin_poor_overstocked_keeper_conserves" || // LLM-294: producer in company (priced own wares) + the conserve sell-first nudge
 			sc.name == "distributor_underwater_resale" || // LLM-332: reseller in company with priced resale wares, one underwater
+			sc.name == "storekeeper_sells_flour_after_odd_sale" || // LLM-1360: reseller in company, one odd sale in his week
+			sc.name == "innkeeper_buys_flour_after_odd_sale" || // LLM-1360: the same counter from the buyer, who keeps flour on her own policy
 			sc.name == "innkeeper_fried_meat_below_makings_cost" || // LLM-475: producer in company, priced own ware sold under its makings cost
 			sc.name == "miller_flour_wholesale_earns_nothing" || // LLM-475: wholesale producer in company — cost sentence restored to the channel line
 			sc.name == "miller_offered_parity_swap_for_flour" || // LLM-598: wholesale producer in company weighing a barter offer — the cue's figures are what the offer verdict must agree with
@@ -8955,11 +8957,7 @@ func TestRestockBuyAnchorRendersWhenRateKnown(t *testing.T) {
 					// The realized resale rate, derived the same way buildRestocking does,
 					// and from it the margin tier that selects WHICH clause owes the buy
 					// rate on this item's line (LLM-427).
-					salesUnits, salesCoins := sellerRecentSales(snap, actorID, e.Item, restockSalesWindow)
-					resale := 0
-					if salesUnits > 0 {
-						resale = (salesCoins + salesUnits/2) / salesUnits
-					}
+					resale := sellerGoingPrice(snap, actorID, e.Item, restockSalesWindow).nearest()
 					exp := buyRateExpectation{rate: rate, tier: restockMarginTierOf(rate, resale)}
 					label := itemDisplayLabel(snap, e.Item)
 					// Rendered item lines carry only the display label, so two kinds

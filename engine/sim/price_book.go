@@ -252,8 +252,21 @@ func ObservationUnits(obs PriceObservation) int64 {
 // Accumulates in int64 so the Qty×Consumers multiply and the sums can't overflow
 // before a caller narrows them; callers clamp into their own int fields.
 func BuyerPurchaseTotals(book map[PriceBookKey]*RingBuffer[PriceObservation], buyer ActorID, item ItemKind, cutoff time.Time) (units, coins int64) {
+	EachBuyerPurchase(book, buyer, item, cutoff, func(obs PriceObservation) {
+		units += ObservationUnits(obs)
+		coins += int64(obs.Amount)
+	})
+	return units, coins
+}
+
+// EachBuyerPurchase calls fn for every purchase of `item` by `buyer` at or after
+// cutoff, across every seller's ring. The one scan behind the buyer's totals
+// (BuyerPurchaseTotals) and the middle price a prompt shows him (perception
+// buyerGoingPrice), so both read the same purchases. Map order, so fn must not
+// depend on the order of the calls.
+func EachBuyerPurchase(book map[PriceBookKey]*RingBuffer[PriceObservation], buyer ActorID, item ItemKind, cutoff time.Time, fn func(PriceObservation)) {
 	if book == nil || buyer == "" || item == "" {
-		return 0, 0
+		return
 	}
 	for key, buf := range book {
 		if key.Item != item || buf == nil || buf.Len() == 0 {
@@ -263,11 +276,9 @@ func BuyerPurchaseTotals(book map[PriceBookKey]*RingBuffer[PriceObservation], bu
 			if obs.BuyerID != buyer || obs.At.Before(cutoff) {
 				continue
 			}
-			units += ObservationUnits(obs)
-			coins += int64(obs.Amount)
+			fn(obs)
 		}
 	}
-	return units, coins
 }
 
 // BuyerCostBasis returns what `buyer` actually paid, in coins, for `units` of `item`

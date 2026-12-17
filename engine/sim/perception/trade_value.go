@@ -19,7 +19,7 @@ import (
 // This cue surfaces, when the actor is in company (a huddle — where a trade can
 // actually happen), the coin worth of the goods of THEIR OWN TRADE: the
 // wholesale–retail spread as the bargaining range, plus what they have actually
-// been getting for it of late (sellerRecentSales over the weekly window) when
+// been getting for it of late (sellerGoingPrice over the weekly window) when
 // they have a coin sales history to draw on.
 //
 // Scoped to the actor's OWN wares ON PURPOSE — the goods it produces
@@ -125,6 +125,12 @@ type TradeValueItem struct {
 	// with a strict <. Both are false unless the good is a resale with BOTH a purchase
 	// AND a sale on record — so the caution fires only for goods actually being sold at
 	// or below cost, never as boilerplate on a profitable or not-yet-sold line.
+	//
+	// The rates are the window's real totals, but RecentUnit/PaidUnit are its middle
+	// sales (LLM-1360), so the two can disagree: a few sales far under the usual
+	// price make a real loss on a line that shows "paid about 4, sold for about 5".
+	// Both are then false, because the caution would read as a mistake beside those
+	// figures. The loss still reaches the keeper through AskUnit.
 	AtOrBelowCost     bool
 	StrictlyBelowCost bool
 
@@ -147,9 +153,14 @@ type TradeValueItem struct {
 	// 0 (clause omitted) when: the good is not a resale with a paid cost basis; the
 	// good has no authored spread (Low == High — water, carrots: retail already sits
 	// at the integer-coin floor, so a higher ask is the documented wrong fix); or
-	// the actor already sells at or above the ask (raw-rate compare — presence of
-	// the phrase is itself the signal, the LLM-475 principle, so a winning line
-	// carries no nudge).
+	// the actor already sells at or above the ask (presence of the phrase is itself
+	// the signal, the LLM-475 principle, so a winning line carries no nudge). It
+	// counts as winning only when the window's totals AND its middle sale cover the
+	// markup and the totals show no loss (LLM-1360): one very dear sale must not
+	// silence the ask on a line that usually sells too low. Never below RecentUnit,
+	// so the ask cannot talk the actor's usual price down. The number itself comes
+	// from the usual prices even when one very dear purchase made the real loss: an
+	// ask that covered that purchase would let one odd sale set the price again.
 	AskUnit int
 
 	// MakingsAskUnit is the produce-side ask floor: set only for a good the actor
@@ -166,7 +177,8 @@ type TradeValueItem struct {
 	// cue reading "the makings run you nearly 5 coins each (a loss)" — the verdict
 	// alone never moved his price, and he never countered a 4-coin offer. Limited
 	// to a proven loss, so a profitable or deliberately cheap line that is not
-	// actually underwater keeps the fact-only clause.
+	// actually underwater keeps the fact-only clause. Like AskUnit, never below
+	// RecentUnit.
 	MakingsAskUnit int
 
 	// MakingsMargin is the produce-side sibling of AtOrBelowCost (LLM-475): the
@@ -184,6 +196,12 @@ type TradeValueItem struct {
 	// CostFloor sum is likewise unjudged: an unpriceable input leaves the true cost
 	// UNKNOWN above the sum, not known to be higher, and a verdict meant to be acted
 	// on must not rest on a number the actor's own books don't support.
+	//
+	// Also None when the line would contradict itself (LLM-1360): the verdict is on
+	// the window's totals, sales and purchases both, while the price and the cost
+	// beside it are the middle ones, and a verdict of "(a loss)" is dropped when the
+	// shown price is above the shown cost.
+	// MakingsAskUnit still carries the real loss on the retail line.
 	MakingsMargin makingsMargin
 
 	// ReserveFloor / ReserveHeld / ReserveMakes carry the production-input
@@ -240,8 +258,8 @@ type TradeValueItem struct {
 
 	// BulkUnit / ShopUnit carry the two figures on the wholesale-channel line
 	// (WholesaleTo set), resolved observed-first (LLM-295): BulkUnit is what the
-	// producer has actually been getting selling the good (its own sellerRecentSales),
-	// ShopUnit is what the shops have actually been reselling it for (observedShopSales),
+	// producer has actually been getting selling the good (its own sellerGoingPrice),
+	// ShopUnit is what the shops have actually been reselling it for (observedShopPrice),
 	// each falling back to the catalog seed (Low / High) only until real transactions
 	// exist. *Observed flags record which source won so render phrases a lived rate
 	// ("the shop has lately paid you about N") apart from a seed estimate ("the fair
@@ -315,23 +333,24 @@ func buildTradeValue(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		}
 		recentUnit := 0
 		recentUnits, recentCoins := 0, 0
-		// sellerRecentSales is the actor's OWN realized coin sales of this good over
-		// the weekly window — the lived "what I've been getting for it" signal, only
-		// shown when there is history (a coin market for the good actually exists). The
-		// raw (units, coins) are kept alongside the rounded display value for the
-		// sub-coin below-cost test below (LLM-385).
+		// The actor's OWN realized coin sales of this good over the weekly window —
+		// the lived "what I've been getting for it" signal, only shown when there is
+		// history (a coin market for the good actually exists). Two reads of the same
+		// sales: the middle sale is what the line shows (going_price.go), and the raw
+		// (units, coins) totals are what the below-cost test below judges (LLM-385).
+		soldPrice := sellerGoingPrice(snap, actorID, item, restockSalesWindow)
 		if units, coins := sellerRecentSales(snap, actorID, item, restockSalesWindow); units > 0 {
-			recentUnit = (coins + units/2) / units // round to nearest coin (display only)
+			recentUnit = soldPrice.nearest()
 			recentUnits, recentCoins = units, coins
 		}
-		// For a resold good, buyerRecentPurchases is the actor's OWN recent per-unit
-		// cost — the anchor a reseller marks up from. Window-averaged and rounded like
-		// the sale price; 0 (clause omitted) when it hasn't restocked the good of late.
+		// For a resold good, the actor's OWN recent per-unit cost — the anchor a
+		// reseller marks up from. The middle purchase, rounded like the sale price;
+		// 0 (clause omitted) when it hasn't restocked the good of late.
 		paidUnit := 0
 		paidUnits, paidCoins := 0, 0
 		if isResale {
 			if units, coins := buyerRecentPurchases(snap, actorID, item, restockSalesWindow); units > 0 {
-				paidUnit = (coins + units/2) / units // display only
+				paidUnit = buyerGoingPrice(snap, actorID, item, restockSalesWindow).nearest()
 				paidUnits, paidCoins = units, coins
 			}
 		}
@@ -365,13 +384,25 @@ func buildTradeValue(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 				atOrBelowCost = strictlyBelowCost
 			}
 		}
+		// The loss above is real coin. Whether the line may SAY so depends on the two
+		// figures it shows (see the AtOrBelowCost field comment); the ask floor below
+		// reads the real loss either way.
+		soldAtALoss := atOrBelowCost
+		if recentUnit > paidUnit {
+			atOrBelowCost, strictlyBelowCost = false, false
+		}
 		// For a produced good with real recipe inputs, estimate the cost of goods —
 		// the produce-side sibling of the reseller cost-basis clause (LLM-226).
 		// Each input is priced by the actor's own recent purchases (what it actually
 		// pays for its milk), falling back to the input's catalog price (wholesale,
 		// else retail) when it has no purchase history. An input priceable by
 		// neither is left out of the sum and flags the total as a floor.
+		//
+		// Two sums, for the same reason as the sale price above: costBatch prices each
+		// input at its middle purchase and is what the line shows; realBatch prices it
+		// at all the coins over all the units and is what the verdict judges.
 		costBatch, costQty, costFloor := 0, 0, false
+		realBatch := 0
 		if !isResale && len(recipe.Inputs) > 0 {
 			costQty = recipe.OutputQty
 			if costQty <= 0 {
@@ -388,26 +419,30 @@ func buildTradeValue(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 				if sim.DurableToolUses(snap.ItemKinds, in.Item) > 0 {
 					continue
 				}
-				unitCost := 0
-				// History prices by CEILING division, unlike paidUnit's
-				// nearest-rounding: paidUnit reports what was paid, this feeds a
-				// don't-sell-below-this floor, where rounding a bulk-bought cheap
-				// input (1 coin for 10 milk) down to a free ingredient silently
-				// understates the cost the clause exists to reveal. Zero-coin
-				// history is no price signal — fall through to the catalog.
-				if units, coins := buyerRecentPurchases(snap, actorID, in.Item, restockSalesWindow); units > 0 && coins > 0 {
-					unitCost = (coins + units - 1) / units
+				unitCost, realCost := 0, 0
+				// History rounds UP, unlike paidUnit's nearest-rounding: paidUnit
+				// reports what was paid, this feeds a don't-sell-below-this floor,
+				// where rounding a bulk-bought cheap input (1 coin for 10 milk)
+				// down to a free ingredient silently understates the cost the
+				// clause exists to reveal. Zero-coin history is no price signal —
+				// fall through to the catalog.
+				if paid := buyerGoingPrice(snap, actorID, in.Item, restockSalesWindow); paid.known() {
+					unitCost = paid.ceil()
+					units, coins := buyerRecentPurchases(snap, actorID, in.Item, restockSalesWindow)
+					realCost = goingPrice{coins: int64(coins), units: int64(units)}.ceil()
 				} else if inRecipe := snap.Recipes[in.Item]; inRecipe != nil {
 					unitCost = inRecipe.WholesalePrice
 					if unitCost <= 0 {
 						unitCost = inRecipe.RetailPrice
 					}
+					realCost = unitCost
 				}
 				if unitCost <= 0 {
 					costFloor = true
 					continue
 				}
 				costBatch += in.Qty * unitCost
+				realBatch += in.Qty * realCost
 			}
 			if costBatch <= 0 {
 				// No positive input cost was found — no useful cost signal, omit the clause.
@@ -423,7 +458,7 @@ func buildTradeValue(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		// verdict with it while every render test still passed.)
 		//
 		// Cross-multiplied like AtOrBelowCost above and for the same sub-coin reason:
-		// realized coins/units against costBatch/costQty, no float, no rounding. Widened
+		// realized coins/units against realBatch/costQty, no float, no rounding. Widened
 		// to int64 for the multiply — the same defensive posture as ToolRunwayUses, since
 		// realized ledger totals accumulate independently of the recipe-side values and a
 		// wrapped product would REVERSE the verdict rather than merely garble it.
@@ -432,10 +467,10 @@ func buildTradeValue(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		makingsTier := makingsMarginNone
 		if recentUnits > 0 && costBatch > 0 && costQty > 0 {
 			saleTimesCostQty := int64(recentCoins) * int64(costQty)
-			costTimesSaleUnits := int64(costBatch) * int64(recentUnits)
+			costTimesSaleUnits := int64(realBatch) * int64(recentUnits)
 			switch {
 			case saleTimesCostQty < costTimesSaleUnits:
-				// True cost is at least costBatch, so a rate below it is a loss whether
+				// True cost is at least realBatch, so a rate below it is a loss whether
 				// or not the sum was a floor.
 				makingsTier = makingsMarginBelowCost
 			case saleTimesCostQty == costTimesSaleUnits && !costFloor:
@@ -471,15 +506,15 @@ func buildTradeValue(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 			// LLM-295: both figures observed-first, catalog band as seed fallback.
 			// Bulk = what the producer has actually been getting for the good (its own
 			// realized sales — i.e. what the shop has paid it). Shop = what the shops
-			// have actually been reselling it for (observedShopSales). The catalog
+			// have actually been reselling it for (observedShopPrice). The catalog
 			// wholesale (lo) / retail (hi) stand in only until real trades exist.
-			if units, coins := sellerRecentSales(snap, actorID, item, restockSalesWindow); units > 0 {
-				bulkUnit, bulkObserved = (coins+units/2)/units, true
+			if soldPrice.known() {
+				bulkUnit, bulkObserved = soldPrice.nearest(), true
 			} else {
 				bulkUnit = lo
 			}
-			if units, coins := observedShopSales(snap, item, restockSalesWindow); units > 0 {
-				shopUnit, shopObserved = (coins+units/2)/units, true
+			if shops := observedShopPrice(snap, item, restockSalesWindow); shops.known() {
+				shopUnit, shopObserved = shops.nearest(), true
 			} else {
 				shopUnit = hi
 			}
@@ -512,8 +547,15 @@ func buildTradeValue(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 			// exactly equivalent to coins >= costPlus*units for an INTEGER threshold,
 			// and a ledger-sum multiply is one overflow away from suppressing the ask
 			// on the losing line it exists for.
-			if recentUnits > 0 && recentCoins/recentUnits >= costPlus {
+			//
+			// LLM-1360: the totals, the middle sale and the loss test must all agree
+			// that the line is winning. The totals alone let one sale at three times
+			// the price silence the ask; the middle sale alone lets a few very cheap
+			// sales lose coin unseen.
+			if recentUnits > 0 && recentCoins/recentUnits >= costPlus && soldPrice.floor() >= costPlus && !soldAtALoss {
 				askUnit = 0
+			} else if askUnit < recentUnit {
+				askUnit = recentUnit
 			}
 		}
 		// The produce-side ask floor (see the MakingsAskUnit field comment). After
@@ -526,6 +568,19 @@ func buildTradeValue(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 			if makingsAskUnit < hi {
 				makingsAskUnit = hi
 			}
+			if makingsAskUnit < recentUnit {
+				makingsAskUnit = recentUnit
+			}
+		}
+		// The verdict and the price on the line can disagree (see the MakingsMargin
+		// field comment). After the ask above, which acts on the real loss. The price
+		// the verdict sits beside is the bulk rate on the wholesale-channel line.
+		shownUnit := recentUnit
+		if wholesaleTo != "" {
+			shownUnit = bulkUnit
+		}
+		if shownUnit > spokenMakingsUnit(costBatch, costQty, costFloor) {
+			makingsTier = makingsMarginNone
 		}
 		// LLM-609: what of this good is spoken for by the actor's own bench. Keyed
 		// on the recipe EXISTING in the policy, never on it being runnable this
@@ -1042,6 +1097,20 @@ func makingsCostPhrase(it TradeValueItem) string {
 		return fmt.Sprintf("at least %s each", coinsPhrase(ceilUnit))
 	}
 	return costEachPhrase(it.CostBatch, it.CostQty)
+}
+
+// spokenMakingsUnit is the whole-coin figure makingsCostPhrase names: rounded up
+// for a floor sum, else the nearest coin ("a little over 4" names 4, "nearly 5"
+// names 5). 0 with no cost basis.
+func spokenMakingsUnit(costBatch, costQty int, costFloor bool) int {
+	if costBatch <= 0 || costQty <= 0 {
+		return 0
+	}
+	cost := goingPrice{coins: int64(costBatch), units: int64(costQty)}
+	if costFloor {
+		return cost.ceil()
+	}
+	return cost.nearest()
 }
 
 // makingsMarginPhrase selects the prose for the engine-derived margin tier

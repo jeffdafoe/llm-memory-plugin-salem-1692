@@ -747,7 +747,7 @@ func buildWrightCall(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 //     is priced at its catalog retail (MaterialAtCatalog);
 //   - his realized rate already covers the ask: the ask holds at that rate
 //     (HoldsRate), to be named again with no "or more" — over a realized
-//     average, "or more" would lift the price with every sale. The reseller's
+//     rate, "or more" would lift the price with every sale. The reseller's
 //     LLM-475/627 rule (a winning line carries no nudge) does not fit here.
 func wrightServiceAsk(snap *sim.Snapshot, actorID sim.ActorID, capability string) WrightAsk {
 	kind, retail := serviceItemKind(snap, capability)
@@ -765,11 +765,11 @@ func wrightServiceAsk(snap *sim.Snapshot, actorID sim.ActorID, capability string
 		return WrightAsk{}
 	}
 	var a WrightAsk
-	if bought, coins := buyerRecentPurchases(snap, actorID, svc.Material, restockSalesWindow); bought > 0 && coins > 0 {
+	if paid := buyerGoingPrice(snap, actorID, svc.Material, restockSalesWindow); paid.known() {
 		// Nearest coin per unit, the rounding the wares cue displays, so the
 		// figure he is shown and the sum built on it agree (7 + 6 = 13 on his
 		// own page).
-		a.MaterialCost = (coins + bought/2) / bought * units
+		a.MaterialCost = paid.nearest() * units
 	} else {
 		// No coin purchase in the window: the stone came as a gift or in
 		// barter, or his last buy is old. Price it at the catalog — what it
@@ -782,14 +782,17 @@ func wrightServiceAsk(snap *sim.Snapshot, actorID sim.ActorID, capability string
 	if a.Ask < retail {
 		a.Ask = retail
 	}
-	if soldUnits, soldCoins := sellerRecentSales(snap, actorID, kind, restockSalesWindow); soldUnits > 0 {
-		a.RecentRate = (soldCoins + soldUnits/2) / soldUnits
+	if sold := sellerGoingPrice(snap, actorID, kind, restockSalesWindow); sold.known() {
+		a.RecentRate = sold.nearest()
 		// His realized rate covers the ask. A reseller's winning line can go
 		// silent because his price stands on the shelf; a wright names a fresh
 		// rate to each owner, so the cue holds the price he gets instead. The
-		// cover test floor-divides, as AskUnit's does; the held figure is the
-		// rounded rate the sentence shows, which is never below the ask.
-		if soldCoins/soldUnits >= a.Ask {
+		// cover test rounds down, as AskUnit's does; the held figure is the
+		// rounded rate the sentence shows, which is never below the ask. The test
+		// must read the SAME rate it then tells him to name (LLM-1360): on the
+		// window's totals, one job at a very high price would cover the ask and
+		// he would be told to repeat a usual rate that is below his cost.
+		if sold.floor() >= a.Ask {
 			a.Ask = a.RecentRate
 			a.HoldsRate = true
 		}

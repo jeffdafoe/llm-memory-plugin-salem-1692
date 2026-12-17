@@ -272,7 +272,7 @@ type RestockItemView struct {
 	BuyAnchorObserved bool
 
 	// ResaleUnit is the reseller's OWN realized per-unit resale rate for this item
-	// over the window (its sellerRecentSales, nearest-rounded), 0 with no sale on
+	// over the window (its sellerGoingPrice, nearest-rounded), 0 with no sale on
 	// record (LLM-385). The buying-in anchor above is the market/supplier going-rate;
 	// this is the number that actually BINDS for a distributor — pay above what you
 	// resell for and every unit loses coin. Render judges it against the buy anchor
@@ -495,21 +495,17 @@ func buildRestocking(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		if qty, ok := buyerLastPaidAffordableQty(snap, actorID, e.Item, actorSnap.Coins); ok {
 			affordable = qty
 		}
-		// Recent demand the reseller sizes its restock against: units sold + coins
-		// taken in (seller view — the coins feed only the resale rate below), units
-		// bought (buyer view — the self-use accounting). The buy-cost sum is
-		// deliberately unread: pairing it with sold-only revenue was the LLM-63
-		// aggregate P&L the model subtracted into a phantom loss (LLM-427).
-		salesUnits, salesCoins := sellerRecentSales(snap, actorID, e.Item, restockSalesWindow)
+		// Recent demand the reseller sizes its restock against: units sold (seller
+		// view), units bought (buyer view — the self-use accounting). The coin sums
+		// are deliberately unread: pairing buy cost with sold-only revenue was the
+		// LLM-63 aggregate P&L the model subtracted into a phantom loss (LLM-427).
+		salesUnits, _ := sellerRecentSales(snap, actorID, e.Item, restockSalesWindow)
 		boughtUnits, _ := buyerRecentPurchases(snap, actorID, e.Item, restockSalesWindow)
 		// LLM-385: the reseller's OWN realized resale rate — the ceiling the buying-in
 		// anchor should be judged against, because a distributor's binding number is
 		// what it can resell the good for, not the market going-rate. 0 with no sale on
 		// record.
-		resaleUnit := 0
-		if salesUnits > 0 {
-			resaleUnit = (salesCoins + salesUnits/2) / salesUnits
-		}
+		resaleUnit := sellerGoingPrice(snap, actorID, e.Item, restockSalesWindow).nearest()
 		// LLM-424: buy-outpaces-sell flag — bought markedly more than it SOLD this window.
 		// Since the item is below its reorder point (or it would not be in this section),
 		// that gap did not pile up on the shelf; it left through non-sale channels —
@@ -638,10 +634,11 @@ func catalogBulkRate(snap *sim.Snapshot, kind sim.ItemKind) int {
 // seller (`coPresentID`) — so the anchor is drawn from the same sellers whose
 // walk-to prices sit beside it, never a shut farm the buyer can't reach nor a
 // non-rendered co-worker at a listed structure (which would hand the weak model a
-// number that disagrees with the line it's on — code_review). Their seller-view
-// PriceBook sales are summed. This is the observed anchor that supersedes the
-// hand-authored catalog seed: grounded in the destinations the buyer restocks
-// from, so buying from a producer yields the observed wholesale rate and buying
+// number that disagrees with the line it's on — code_review). The rate is the
+// middle sale of all their seller-view PriceBook sales together (going_price.go),
+// so one odd sale does not set what the next buyer offers. This is the observed
+// anchor that supersedes the hand-authored catalog seed: grounded in the
+// destinations the buyer restocks from, so buying from a producer yields the observed wholesale rate and buying
 // from the distributor yields what the distributor actually charges (the mid-tier
 // price the two-price catalog can't express). Per-supplier by construction, so it
 // barely dents the PriceBook "knowledge earned by patronage" asymmetry. 0/false
@@ -659,55 +656,37 @@ func observedSupplierBuyRate(vendors []RestockVendor, coPresentID sim.ActorID, s
 	if len(suppliers) == 0 {
 		return 0, false
 	}
-	var units, coins int64
+	var rates saleRates
 	for sellerID := range suppliers {
-		u, c := sellerRecentSales(snap, sellerID, item, window)
-		units += int64(u)
-		coins += int64(c)
+		eachSellerSale(snap, sellerID, item, window, rates.add)
 	}
-	if units <= 0 {
-		return 0, false
-	}
-	return int((coins + units/2) / units), true // nearest-rounded per-unit
+	going := rates.middle()
+	return going.nearest(), going.known()
 }
 
-// observedShopSales totals what the item's SHOPS have actually been selling `item`
-// for over the window — every seller of the item that RESELLS it (does not
-// produce/forage it) rather than makes it, from the seller-view PriceBook
-// (LLM-295). The retail-side observed rate behind the wholesale-producer cue's
-// "folk pay about N in the shops" figure; the producer's own wholesale sales are
-// deliberately excluded (they feed the bulk figure, sellerRecentSales on the
-// producer itself). Both 0 when no shop has a sale of the item on record. int64
-// guards the sums; results clamp into int range.
-func observedShopSales(snap *sim.Snapshot, item sim.ItemKind, window time.Duration) (units int, coins int) {
-	if snap == nil || snap.PriceBook == nil {
-		return 0, 0
+// observedShopPrice is what the item's SHOPS have actually been selling `item`
+// for over the window: the middle sale (going_price.go) of every seller that
+// RESELLS the item (does not produce/forage it) rather than makes it, from the
+// seller-view PriceBook (LLM-295). The retail-side observed rate behind the
+// wholesale-producer cue's "folk pay about N in the shops" figure; the producer's own wholesale sales are
+// deliberately excluded (they feed the bulk figure, sellerGoingPrice on the
+// producer itself). Not known when no shop has a sale of the item on record.
+func observedShopPrice(snap *sim.Snapshot, item sim.ItemKind, window time.Duration) goingPrice {
+	if snap == nil {
+		return goingPrice{}
 	}
-	cutoff := snap.PublishedAt.Add(-window)
-	var u, c int64
-	for key, buf := range snap.PriceBook {
-		if key.Item != item || buf == nil || buf.Len() == 0 {
+	var rates saleRates
+	for key := range snap.PriceBook {
+		if key.Item != item {
 			continue
 		}
 		seller := snap.Actors[key.SellerID]
 		if seller == nil || seller.RestockPolicy.ProducesOrForages(item) {
 			continue // no such seller, or a first-hand producer (the wholesale side)
 		}
-		for _, obs := range buf.Snapshot() {
-			if obs.At.Before(cutoff) {
-				continue
-			}
-			u += observationUnits(obs)
-			c += int64(obs.Amount)
-		}
+		eachSellerSale(snap, key.SellerID, item, window, rates.add)
 	}
-	if u > int64(math.MaxInt32) {
-		u = int64(math.MaxInt32)
-	}
-	if c > int64(math.MaxInt32) {
-		c = int64(math.MaxInt32)
-	}
-	return int(u), int(c)
+	return rates.middle()
 }
 
 // itemHasActionableBuyPath reports whether buildRestocking would render an item
@@ -815,22 +794,11 @@ func buyerLastPaidAffordableQty(snap *sim.Snapshot, buyerID sim.ActorID, item si
 // by seller, so this reads only this actor's own sales. int64 guards the sums; the
 // results clamp into int range.
 func sellerRecentSales(snap *sim.Snapshot, sellerID sim.ActorID, item sim.ItemKind, window time.Duration) (units int, coins int) {
-	if snap == nil || snap.PriceBook == nil {
-		return 0, 0
-	}
-	buf, ok := snap.PriceBook[sim.PriceBookKey{SellerID: sellerID, Item: item}]
-	if !ok || buf == nil || buf.Len() == 0 {
-		return 0, 0
-	}
-	cutoff := snap.PublishedAt.Add(-window)
 	var u, c int64
-	for _, obs := range buf.Snapshot() {
-		if obs.At.Before(cutoff) {
-			continue
-		}
+	eachSellerSale(snap, sellerID, item, window, func(obs sim.PriceObservation) {
 		u += observationUnits(obs)
 		c += int64(obs.Amount)
-	}
+	})
 	if u > int64(math.MaxInt32) {
 		u = int64(math.MaxInt32)
 	}
@@ -838,6 +806,26 @@ func sellerRecentSales(snap *sim.Snapshot, sellerID sim.ActorID, item sim.ItemKi
 		c = int64(math.MaxInt32)
 	}
 	return int(u), int(c)
+}
+
+// eachSellerSale calls fn for every sale of item by the seller inside the trailing
+// window. The one scan behind the totals above and the middle prices
+// (going_price.go), so a count and a price on one line read the same sales.
+func eachSellerSale(snap *sim.Snapshot, sellerID sim.ActorID, item sim.ItemKind, window time.Duration, fn func(sim.PriceObservation)) {
+	if snap == nil || snap.PriceBook == nil {
+		return
+	}
+	buf, ok := snap.PriceBook[sim.PriceBookKey{SellerID: sellerID, Item: item}]
+	if !ok || buf == nil || buf.Len() == 0 {
+		return
+	}
+	cutoff := snap.PublishedAt.Add(-window)
+	for _, obs := range buf.Snapshot() {
+		if obs.At.Before(cutoff) {
+			continue
+		}
+		fn(obs)
+	}
 }
 
 // buyerRecentPurchases totals what the actor has BOUGHT of `item` within the trailing
