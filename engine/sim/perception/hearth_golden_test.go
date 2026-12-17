@@ -256,6 +256,35 @@ func coldOutdoorsInStormThreadbareCoat() (*sim.Snapshot, sim.ActorID, []sim.Warr
 	return snap, "lewis", nil
 }
 
+// The frost and snow fixtures (LLM-1361) reuse the storm scenes above and change
+// only the time of year, the hour and the sky.
+
+// inJanuary moves a scene to a January date, so its storm is a snowstorm.
+func inJanuary(snap *sim.Snapshot, id sim.ActorID, warrants []sim.WarrantMeta) (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	snap.LocalDateUTC = time.Date(2026, time.January, 5, 0, 0, 0, 0, time.UTC)
+	return snap, id, warrants
+}
+
+// onFrostNight moves a scene to ten at night in January under a clear sky, with
+// the frost at its default rate.
+func onFrostNight(snap *sim.Snapshot, id sim.ActorID, warrants []sim.WarrantMeta) (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	night := 1320 // 22:00
+	snap, id, warrants = inJanuary(snap, id, warrants)
+	snap.LocalMinuteOfDay = &night
+	snap.Phase = sim.PhaseNight
+	snap.Environment.Weather = sim.WeatherClear
+	snap.ColdFrostPerMinuteX100 = sim.DefaultColdFrostPerMinuteX100
+	return snap, id, warrants
+}
+
+func coldOutdoorsInSnowstorm() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	return inJanuary(coldOutdoorsInStormCoatForSale())
+}
+
+func coldOutdoorsOnFrostNight() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	return onFrostNight(coldOutdoorsInStorm())
+}
+
 // keeperAtDeadHearthStorm: the tavern keeper at her post, storm running, fire
 // OUT, enough firewood in hand, a chilled guest in the room — the full-dress
 // "## Your hearth" cue plus the HearthLow warrant line.
@@ -505,7 +534,8 @@ func TestGoldensColdAlwaysShowsFreeRelief(t *testing.T) {
 		"You're perished with cold",
 	}
 	freeRelief := []string{
-		"Any roof will stop the worst of it",     // outdoors: shelter, free
+		"Any roof will stop the worst of it",     // outdoors in a storm: shelter, free
+		"Any roof will stop the frost",           // outdoors on a frost night: shelter, free
 		"staying in is easing it",                // indoors unheated: already sheltering
 		"working the chill out of you",           // by a lit fire: already warming
 		"the chill is easing off you on its own", // clear sky: passing on its own
@@ -530,6 +560,157 @@ func TestGoldensColdAlwaysShowsFreeRelief(t *testing.T) {
 				}
 			}
 			t.Errorf("scenario %q surfaces cold but names no FREE relief path:\n%s", sc.name, got)
+		})
+	}
+}
+
+// coldLineOf returns the subject's cold line from a rendered prompt, or "".
+func coldLineOf(prompt string) string {
+	for _, line := range strings.Split(prompt, "\n") {
+		for _, lead := range []string{"You're chilled", "You're cold through to your clothes", "You're perished with cold"} {
+			if strings.HasPrefix(line, lead) {
+				return line
+			}
+		}
+	}
+	return ""
+}
+
+// TestGoldensColdLineNamesTheRightSky (LLM-1361) runs over the whole matrix: a
+// cold line names snow only while it snows and rain only in a storm that is not
+// snow, so a winter prompt never says both.
+func TestGoldensColdLineNamesTheRightSky(t *testing.T) {
+	seenSnow, seenRain := false, false
+	for _, sc := range perceptionScenarios {
+		line := coldLineOf(renderScenario(sc))
+		if line == "" {
+			continue
+		}
+		snap, _, _ := sc.build()
+		month, _ := snap.VillageMonthDay()
+		snowing := sim.Snowing(snap.Environment.Weather, month)
+		raining := snap.Environment.Weather == sim.WeatherStorm && !snowing
+		if strings.Contains(line, "the snow") {
+			seenSnow = true
+			if !snowing {
+				t.Errorf("scenario %q names snow while none falls: %s", sc.name, line)
+			}
+		}
+		if strings.Contains(line, "the rain") {
+			seenRain = true
+			if !raining {
+				t.Errorf("scenario %q names rain while none falls: %s", sc.name, line)
+			}
+		}
+	}
+	if !seenSnow || !seenRain {
+		t.Errorf("matrix covers snow=%v rain=%v, want both", seenSnow, seenRain)
+	}
+}
+
+// coldAfterSweep runs the real cold sweep (sim.AdjustCold) for ten minutes over a
+// world in the same state as the snapshot, and returns how far the cold moved.
+func coldAfterSweep(t *testing.T, snap *sim.Snapshot, a *sim.ActorSnapshot) int {
+	t.Helper()
+	const start = 12
+	month, _ := snap.VillageMonthDay()
+	actor := &sim.Actor{
+		ID: "lewis", Kind: a.Kind, LLMAgent: "lewis",
+		Needs:             map[sim.NeedKey]int{sim.ColdNeedKey: start},
+		InsideStructureID: a.InsideStructureID,
+		Inventory:         a.Inventory,
+		GarmentWear:       a.GarmentWear,
+	}
+	w := &sim.World{
+		Settings: sim.WorldSettings{
+			ColdFrostPerMinuteX100:             snap.ColdFrostPerMinuteX100,
+			ColdStormOutdoorsPerMinuteX100:     sim.DefaultColdStormOutdoorsPerMinuteX100,
+			ColdStormIndoorsPerMinuteX100:      sim.DefaultColdStormIndoorsPerMinuteX100,
+			ColdWarmGarmentPerMinuteX100:       sim.DefaultColdWarmGarmentPerMinuteX100,
+			ColdThreadbareGarmentPerMinuteX100: sim.DefaultColdThreadbareGarmentPerMinuteX100,
+			ColdNightMultiplierX100:            sim.DefaultColdNightMultiplierX100,
+			ColdWarmRecoveryPerMinuteX100:      sim.DefaultColdWarmRecoveryPerMinuteX100,
+			ColdClearRecoveryPerMinuteX100:     sim.DefaultColdClearRecoveryPerMinuteX100,
+			GarmentThreadbareFractionX100:      snap.GarmentThreadbareFractionX100,
+			VillageMonthOverride:               int(month), // the sweep reads the real clock
+		},
+		Environment: snap.Environment,
+		Phase:       snap.Phase,
+		ItemKinds:   snap.ItemKinds,
+		Actors:      map[sim.ActorID]*sim.Actor{actor.ID: actor},
+	}
+	if _, err := sim.AdjustCold(10).Fn(w); err != nil {
+		t.Fatalf("AdjustCold: %v", err)
+	}
+	return actor.Needs[sim.ColdNeedKey] - start
+}
+
+// TestColdSelf_FrostLineFollowsTheSweep walks the frost's axes and holds the
+// prompt against the real sweep in the same state: under a clear sky the line
+// says the cold is growing exactly when the sweep raises it, and easing exactly
+// when the sweep lowers it.
+func TestColdSelf_FrostLineFollowsTheSweep(t *testing.T) {
+	type change func(snap *sim.Snapshot, a *sim.ActorSnapshot)
+	coated := func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+		return onFrostNight(coldOutdoorsInStormCoated())
+	}
+	threadbare := func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+		return onFrostNight(coldOutdoorsInStormThreadbareCoat())
+	}
+	inMonth := func(m time.Month) change {
+		return func(s *sim.Snapshot, _ *sim.ActorSnapshot) {
+			s.LocalDateUTC = time.Date(2026, m, 4, 0, 0, 0, 0, time.UTC)
+		}
+	}
+	byDay := func(s *sim.Snapshot, _ *sim.ActorSnapshot) { s.Phase = sim.PhaseDay }
+	indoors := func(_ *sim.Snapshot, a *sim.ActorSnapshot) { a.InsideStructureID = "walker_house" }
+	setting := func(v int) change {
+		return func(s *sim.Snapshot, _ *sim.ActorSnapshot) { s.ColdFrostPerMinuteX100 = v }
+	}
+	tests := []struct {
+		name    string
+		build   func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta)
+		change  change
+		growing bool
+	}{
+		{"winter night outdoors", coldOutdoorsOnFrostNight, nil, true},
+		{"threadbare coat", threadbare, nil, true},
+		{"sound coat", coated, nil, false},
+		{"winter day", coldOutdoorsOnFrostNight, byDay, false},
+		{"december", coldOutdoorsOnFrostNight, inMonth(time.December), true},
+		{"march", coldOutdoorsOnFrostNight, inMonth(time.March), true},
+		{"april", coldOutdoorsOnFrostNight, inMonth(time.April), false},
+		{"november", coldOutdoorsOnFrostNight, inMonth(time.November), false},
+		{"july made january by the operator", coldOutdoorsOnFrostNight, func(s *sim.Snapshot, a *sim.ActorSnapshot) {
+			inMonth(time.July)(s, a)
+			s.VillageMonthOverride = 1
+		}, true},
+		{"under a roof", coldOutdoorsOnFrostNight, indoors, false},
+		{"under a roof, threadbare coat", threadbare, indoors, false},
+		{"frost off", coldOutdoorsOnFrostNight, setting(0), false},
+		{"frost negative", threadbare, setting(-20), false},
+		{"odd frost rate, threadbare coat", threadbare, setting(19), true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			snap, id, _ := tt.build()
+			a := snap.Actors[id]
+			if tt.change != nil {
+				tt.change(snap, a)
+			}
+			moved := coldAfterSweep(t, snap, a)
+			if moved == 0 || (moved > 0) != tt.growing {
+				t.Fatalf("the sweep moved the cold by %d, want growing=%v", moved, tt.growing)
+			}
+			var b strings.Builder
+			renderColdSelf(&b, buildColdSelf(snap, a))
+			line := b.String()
+			if got := strings.Contains(line, "you grow colder the longer you stay out"); got != tt.growing {
+				t.Errorf("says growing = %v while the sweep moved the cold by %d:\n%s", got, moved, line)
+			}
+			if got := strings.Contains(line, "the chill is easing off you on its own"); got == tt.growing {
+				t.Errorf("says easing = %v while the sweep moved the cold by %d:\n%s", got, moved, line)
+			}
 		})
 	}
 }

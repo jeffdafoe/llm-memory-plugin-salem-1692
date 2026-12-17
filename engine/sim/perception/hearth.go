@@ -23,22 +23,25 @@ import (
 type ColdSelfView struct {
 	Tier     sim.NeedTier // Mild ("chilled") / Red ("cold") / Peak ("perished with cold")
 	Storm    bool         // a storm is overhead
+	Snow     bool         // the storm is a winter one: snow falls, not rain
+	Frost    bool         // a frost night (sim.FrostAbroad): it bites outdoors, any roof stops it
 	Indoors  bool         // inside any structure
 	Warm     bool         // inside a structure whose hearth is lit — recovering
 	HomeID   sim.StructureID
 	HomeName string // resolved display name; "" drops the home destination clause
 
 	// HasWarmGarment: the subject is carrying a coat/cloak (CapabilityWarms), so the
-	// storm's cold is being held off outdoors (LLM-410). Set only in the storm-
-	// outdoors case; renders a confirming note instead of the buy nudge.
+	// storm's cold is being held off outdoors (LLM-410), and a sound one stops the
+	// frost (LLM-1361). Set only outdoors in a storm or a frost; renders a
+	// confirming note instead of the buy nudge.
 	HasWarmGarment bool
 	// GarmentThreadbare: the subject's best warms garment has worn THREADBARE
 	// (LLM-422) — it still turns some wind but not fully, so the line escalates from
 	// the confirming note to a replacement nudge (with CoatVendors when a seller has
-	// one). Set only alongside HasWarmGarment in the storm-outdoors case.
+	// one). Set only alongside HasWarmGarment.
 	GarmentThreadbare bool
-	// CoatVendors are the workplaces selling a warm garment — populated in the
-	// storm-outdoors case when the subject carries NONE (the buy nudge) or when the
+	// CoatVendors are the workplaces selling a warm garment — populated outdoors in
+	// a storm or a frost when the subject carries NONE (the buy nudge) or when the
 	// one they carry is THREADBARE (the replacement nudge). Vendor-gated: an empty
 	// list renders no steer, so the cue never dangles before the clothing stock
 	// exists. The PAID relief, always rendered AFTER the free-relief line, never
@@ -65,9 +68,12 @@ func buildColdSelf(snap *sim.Snapshot, a *sim.ActorSnapshot) *ColdSelfView {
 	if tier == sim.NeedSilent {
 		return nil
 	}
+	month, _ := snap.VillageMonthDay()
 	view := &ColdSelfView{
 		Tier:    tier,
 		Storm:   snap.Environment.Weather == sim.WeatherStorm,
+		Snow:    sim.Snowing(snap.Environment.Weather, month),
+		Frost:   sim.FrostAbroad(snap.Environment.Weather, snap.Phase, month, snap.ColdFrostPerMinuteX100),
 		Indoors: a.InsideStructureID != "",
 		Warm:    sim.HearthLit(sim.StructureHearth(snap.VillageObjects, a.InsideStructureID), snap.PublishedAt),
 	}
@@ -75,22 +81,23 @@ func buildColdSelf(snap *sim.Snapshot, a *sim.ActorSnapshot) *ColdSelfView {
 	// own home, rendered as a move_to target (the LLM-274 lesson — a steer with no
 	// destination gets narrated, not walked). Only when they have one and aren't
 	// already inside it; the prose "any roof" clause covers the homeless.
-	if view.Storm && !view.Indoors && a.HomeStructureID != "" {
+	exposed := !view.Indoors && (view.Storm || view.Frost)
+	if exposed && a.HomeStructureID != "" {
 		if name, ok := resolveStructureLabel(snap, a.HomeStructureID); ok {
 			view.HomeID = a.HomeStructureID
 			view.HomeName = name
 		}
 	}
 	// LLM-410 warm-garment relief, LLM-422 wear tiering. Only meaningful outdoors in
-	// a storm — that is the case the coat "is your roof"; under a roof one already
-	// shelters, and by a fire warmth beats a coat. Grade the subject's best warms
+	// a storm or a frost — that is the case the coat "is your roof"; under a roof one
+	// already shelters, and by a fire warmth beats a coat. Grade the subject's best warms
 	// garment by wear:
 	//   - SOUND: confirm it's holding the chill off.
 	//   - THREADBARE: it still helps, but worn thin — surface the vendor-gated
 	//     REPLACEMENT nudge alongside the confirming note.
 	//   - NONE: surface the vendor-gated BUY nudge.
 	// Vendor lists are the PAID option, always after the free-relief line.
-	if view.Storm && !view.Indoors {
+	if exposed {
 		switch actorSnapWarmGarmentTier(snap, a) {
 		case sim.WarmGarmentSound:
 			view.HasWarmGarment = true
@@ -142,17 +149,70 @@ func renderColdSelf(b *strings.Builder, v *ColdSelfView) {
 		fmt.Fprintf(b, "%s, but the fire here is working the chill out of you — stay by it and it will pass.\n", lead)
 	case v.Storm && !v.Indoors:
 		b.WriteString(lead)
-		b.WriteString(" — the rain is soaking you where you stand. Any roof will stop the worst of it; get indoors.")
-		if v.HomeName != "" {
-			fmt.Fprintf(b, " Your home, %s (destination: %s), is shelter for free.", sanitizeInline(v.HomeName), v.HomeID)
+		if v.Snow {
+			b.WriteString(" — the snow is settling on you where you stand.")
+		} else {
+			b.WriteString(" — the rain is soaking you where you stand.")
 		}
+		b.WriteString(" Any roof will stop the worst of it; get indoors.")
+		renderColdHomeClause(b, v)
 		b.WriteString("\n")
 		renderColdGarment(b, v)
 	case v.Storm && v.Indoors:
-		fmt.Fprintf(b, "%s. The roof here keeps the rain off you — staying in is easing it — though only a lit fire would warm you through.\n", lead)
+		falling := "rain"
+		if v.Snow {
+			falling = "snow"
+		}
+		fmt.Fprintf(b, "%s. The roof here keeps the %s off you — staying in is easing it — though only a lit fire would warm you through.\n", lead, falling)
+	case v.Frost && v.Indoors:
+		// Said apart from the clear sky below: the chill eases because of the roof,
+		// and "the sky is clear" would read as a reason to step out again.
+		fmt.Fprintf(b, "%s, but the roof here keeps the frost off you and the chill is easing off you on its own; a fire would drive it out faster.\n", lead)
+	case v.Frost && v.HasWarmGarment && !v.GarmentThreadbare:
+		// A sound coat stops the frost (sim.FrostBiteX100), so the chill eases.
+		fmt.Fprintf(b, "%s, but the warm clothes you carry keep the night's frost off you and the chill is easing off you on its own; a fire would drive it out faster.\n", lead)
+	case v.Frost:
+		b.WriteString(lead)
+		b.WriteString(" — the night is freezing hard, and you grow colder the longer you stay out in it. Any roof will stop the frost, fire or no fire; get indoors.")
+		renderColdHomeClause(b, v)
+		b.WriteString("\n")
+		renderFrostGarment(b, v)
 	default:
-		// Clear sky, not by a fire: the chill is already fading on its own.
-		fmt.Fprintf(b, "%s, but the sky has cleared and the chill is easing off you on its own; a fire would drive it out faster.\n", lead)
+		// Clear sky, no frost, not by a fire: the chill is already fading on its own.
+		// "Is clear", not "has cleared": a chill can come from a frost night, with no
+		// storm before it.
+		fmt.Fprintf(b, "%s, but the sky is clear and the chill is easing off you on its own; a fire would drive it out faster.\n", lead)
+	}
+}
+
+// renderColdHomeClause names the subject's own home as the free shelter to walk
+// to, when buildColdSelf resolved one.
+func renderColdHomeClause(b *strings.Builder, v *ColdSelfView) {
+	if v.HomeName != "" {
+		fmt.Fprintf(b, " Your home, %s (destination: %s), is shelter for free.", sanitizeInline(v.HomeName), v.HomeID)
+	}
+}
+
+// renderFrostGarment writes the garment tail of the frost line (LLM-1361): what
+// a threadbare coat does, and what a sound one would. The sellers are named with
+// no destination to walk to, unlike the storm tail: frost comes only at night,
+// when shops are shut, and a walk to a shut door is more time in the frost.
+func renderFrostGarment(b *strings.Builder, v *ColdSelfView) {
+	if v.GarmentThreadbare {
+		b.WriteString("The warm clothes you carry are worn thin: they turn about half of the frost, and the rest finds its way through.")
+	}
+	if len(v.CoatVendors) > 0 {
+		if v.GarmentThreadbare {
+			b.WriteString(" ")
+		}
+		names := make([]string, 0, len(v.CoatVendors))
+		for _, vendor := range v.CoatVendors {
+			names = append(names, sim.WithDefiniteArticle(vendor.StructureLabel))
+		}
+		fmt.Fprintf(b, "A sound cloak would keep the frost off you altogether; you could buy one by day at %s.", joinNames(names))
+	}
+	if v.GarmentThreadbare || len(v.CoatVendors) > 0 {
+		b.WriteString("\n")
 	}
 }
 
@@ -227,9 +287,9 @@ func buildHearth(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSn
 	if !sim.HearthNeedsStoking(hearth, now, snap.HearthLowMinutes) {
 		return nil // burning well — nothing to say
 	}
-	// A low fire only costs something while it has work to do. Cold builds under a
-	// storm alone (sim.coldRatePerMinuteX100 recovers everyone under a clear sky),
-	// so outside one the fire matters to a chilled body in the room or to a batch
+	// A low fire only costs something while it has work to do. Indoors, cold builds
+	// under a storm alone (sim.coldRatePerMinuteX100: a roof keeps the frost off
+	// entirely), so outside one the fire matters to a chilled body in the room or to a batch
 	// it boosts. Ungated, the cue asked for wood on every clear-sky turn and the
 	// Tavern burned some thirty sticks a week for a bread bonus it rarely used.
 	storm := snap.Environment.Weather == sim.WeatherStorm

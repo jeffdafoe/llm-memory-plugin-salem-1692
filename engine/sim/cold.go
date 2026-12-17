@@ -21,11 +21,16 @@ import (
 //     never a replacement for the free relief a roof already gives)
 //   - storm, indoors with no live fire               → accrue slowly (a roof
 //     is real relief — the free path — but not warmth)
-//   - clear sky, not warm                            → recover slowly (the
+//   - clear winter night, outdoors                   → accrue slowly (frost,
+//     LLM-1361). ANY roof is full relief, lit fire or not. A sound warm garment
+//     stops the frost, a threadbare one halves it.
+//   - clear sky otherwise, not warm                  → recover slowly (the
 //     chill fades once the weather passes; faster by a fire)
 //
-// Night presses harder: accrual (only) is scaled by ColdNightMultiplierX100
-// during PhaseNight. All rates are ×100 per-minute settings knobs so they can
+// Night presses harder in a storm: storm accrual (only) is scaled by
+// ColdNightMultiplierX100 during PhaseNight. Frost comes only at night, so its
+// rate is already the final one. A storm and the frost never add up: a storm is
+// not a clear sky, so the storm rate stands alone. All rates are ×100 per-minute settings knobs so they can
 // be tuned live without floats. Fractional accrual is carried per actor in a
 // TRANSIENT ×100 remainder (Actor.ColdCarryX100) — restart-loss of a fraction
 // of a unit is harmless, the tiredness-recovery-cursor posture.
@@ -79,6 +84,10 @@ const (
 	DefaultColdNightMultiplierX100            = 150
 	DefaultColdWarmRecoveryPerMinuteX100      = 200
 	DefaultColdClearRecoveryPerMinuteX100     = 50
+	// DefaultColdFrostPerMinuteX100 is what a clear winter night adds
+	// outdoors (LLM-1361): chilled (10) after ~50 minutes, red (16) after ~80, so a
+	// walk home costs little and an evening spent outside costs something.
+	DefaultColdFrostPerMinuteX100 = 20
 
 	// DefaultColdProduceSapPct scales a red-or-worse-cold producer's
 	// production rate (produceRateScalePct) — miserable and productivity-
@@ -91,6 +100,34 @@ const (
 // (a roof alone) is the storm-indoors branch of the rate, not this.
 func actorIsWarm(w *World, a *Actor, now time.Time) bool {
 	return HearthLit(StructureHearth(w.VillageObjects, a.InsideStructureID), now)
+}
+
+// FrostAbroad reports whether there is frost in the village: a clear sky on a
+// winter night, with the frost turned on (settingX100 is
+// ColdFrostPerMinuteX100; 0 or less is off). It says nothing about who
+// feels it: a roof keeps it off entirely. Any sky but a storm counts as clear,
+// the same split coldRatePerMinuteX100 makes. Shared with perception, so the
+// prompt and the sweep cannot disagree about a frost night.
+func FrostAbroad(weather string, phase Phase, month time.Month, settingX100 int) bool {
+	return settingX100 > 0 && weather != WeatherStorm &&
+		phase == PhaseNight && SeasonOf(month) == SeasonWinter
+}
+
+// FrostBiteX100 is what the frost adds per minute to a body outdoors on a frost
+// night, ×100, by the warm garment it carries: a sound one stops the frost (0),
+// a threadbare one halves it, rounded up so that a small setting still bites.
+// The storm's garment rates are no use here: they are caps that sit above the
+// frost rate, so under them a coat would do nothing. Shared with perception.
+func FrostBiteX100(settingX100 int, garment WarmGarmentTier) int {
+	settingX100 = max(0, settingX100)
+	switch garment {
+	case WarmGarmentSound:
+		return 0
+	case WarmGarmentThreadbare:
+		return (settingX100 + 1) / 2
+	default:
+		return settingX100
+	}
 }
 
 // coldRatePerMinuteX100 returns the actor's current cold delta in ×100 units
@@ -143,6 +180,18 @@ func coldRatePerMinuteX100(w *World, a *Actor, now time.Time) int {
 			rate = rate * w.Settings.ColdNightMultiplierX100 / 100
 		}
 		return rate
+	}
+	if a.InsideStructureID == "" {
+		setting := w.Settings.ColdFrostPerMinuteX100
+		month, _ := VillageMonthDay(w, now)
+		if FrostAbroad(w.Environment.Weather, w.Phase, month, setting) {
+			// A body the frost cannot bite falls through to the recovery below rather
+			// than holding at 0: a red villager who held would never be woken (a red
+			// cold wakes only while it climbs) and would stay red until dawn.
+			if bite := FrostBiteX100(setting, actorWarmGarmentTier(w, a)); bite > 0 {
+				return bite
+			}
+		}
 	}
 	// max(0, …): the clear-sky recovery twin of the warm-branch floor above — a
 	// negative setting must not flip clear-sky recovery into accrual (LLM-439).

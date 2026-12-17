@@ -241,6 +241,7 @@ func buildSettingRegistry() []SettingSpec {
 		intSetting("cold_night_multiplier_x100", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.ColdNightMultiplierX100 }),
 		intSetting("cold_warm_recovery_per_minute_x100", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.ColdWarmRecoveryPerMinuteX100 }),
 		intSetting("cold_clear_recovery_per_minute_x100", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.ColdClearRecoveryPerMinuteX100 }),
+		intSetting("cold_frost_per_minute_x100", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.ColdFrostPerMinuteX100 }),
 		intSetting("cold_produce_sap_pct", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.ColdProduceSapPct }),
 		intSetting("hearth_burn_minutes_per_wood", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.HearthBurnMinutesPerWood }),
 		intSetting("hearth_max_bank_minutes", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.HearthMaxBankMinutes }),
