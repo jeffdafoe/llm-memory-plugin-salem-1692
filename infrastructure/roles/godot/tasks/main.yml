@@ -7,19 +7,26 @@
   changed_when: false
   failed_when: false
 
+# The version output reads "4.8.stable.official.<hash>". Match it from the start
+# through ".stable.": a plain search for "4.8" would also keep a 4.8.1 or a
+# 4.8.rc1, and then the export runs on another engine than CI tests.
+- name: Decide whether Godot must be installed
+  set_fact:
+    godot_install_needed: "{{ godot_installed.rc != 0 or not (godot_installed.stdout | default('')).startswith(godot_version ~ '.stable.') }}"
+
 - name: Download Godot {{ godot_version }}
   get_url:
     url: "https://github.com/godotengine/godot/releases/download/{{ godot_version }}-stable/Godot_v{{ godot_version }}-stable_linux.x86_64.zip"
     dest: /tmp/godot.zip
     mode: "0644"
-  when: godot_installed.rc != 0 or godot_version not in (godot_installed.stdout | default(''))
+  when: godot_install_needed | bool
 
 - name: Extract Godot binary
   unarchive:
     src: /tmp/godot.zip
     dest: /tmp/
     remote_src: yes
-  when: godot_installed.rc != 0 or godot_version not in (godot_installed.stdout | default(''))
+  when: godot_install_needed | bool
 
 - name: Install Godot binary
   copy:
@@ -27,7 +34,7 @@
     dest: "{{ godot_bin }}"
     remote_src: yes
     mode: "0755"
-  when: godot_installed.rc != 0 or godot_version not in (godot_installed.stdout | default(''))
+  when: godot_install_needed | bool
 
 - name: Clean up Godot download
   file:
