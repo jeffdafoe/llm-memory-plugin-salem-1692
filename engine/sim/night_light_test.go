@@ -299,6 +299,26 @@ func TestNightLight_SettledOnLoad(t *testing.T) {
 	}
 }
 
+// The sweep judges the light by its own clock, the one it judges presence by: a
+// player just inside the cutoff counts, one just past it does not.
+func TestNightLight_PlayerAtThePresenceCutoff(t *testing.T) {
+	seen := time.Date(2026, 12, 17, 2, 0, 0, 0, time.UTC)
+	player := person("player", "", "mill")
+	player.Kind = sim.KindPC
+	w, _ := nightLightWorld(t, sim.PhaseNight, "default", player)
+	send(t, w, sim.Command{Fn: func(world *sim.World) (any, error) {
+		world.Actors["player"].LastPCSeenAt = &seen
+		return nil, nil
+	}})
+	cutoff := seen.Add(sim.DefaultPCPresenceStaleAfter)
+
+	send(t, w, sim.SweepStalePCPresence(cutoff))
+	wantPicture(t, w, "mill", "lit", "at the cutoff")
+
+	send(t, w, sim.SweepStalePCPresence(cutoff.Add(time.Millisecond)))
+	wantPicture(t, w, "mill", "default", "just past it")
+}
+
 // Deleting the one person in it, in the editor, darkens a place.
 func TestNightLight_PersonDeleted(t *testing.T) {
 	w, _ := nightLightWorld(t, sim.PhaseNight, "default", person("keeper", "mill", "mill"))

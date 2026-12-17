@@ -62,10 +62,7 @@ func refreshStructureOccupancyState(w *World, structureID StructureID) {
 	}
 	// A workplace lit at night while somebody is in has a day/night pair
 	// instead, and changes at these same moments (night_light.go).
-	if target, ok := nightLightTarget(w, obj, asset, time.Now().UTC()); ok {
-		if obj.CurrentState != target {
-			setVillageObjectStateInline(w, obj, target)
-		}
+	if applyNightLight(w, obj, asset, time.Now().UTC()) {
 		return
 	}
 	occupiedState := asset.StateForTag(TagOccupied)

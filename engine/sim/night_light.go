@@ -23,7 +23,8 @@ import "time"
 // somebody enters or leaves, or a villager falls asleep or wakes. Also at a phase
 // change (refreshPhaseDerivedStates), at load (settleNightLightsOnLoad), and with
 // every player presence sweep (refreshNightLights), which is how a player
-// logging off or on, going to bed or waking is seen.
+// logging off or on, going to bed or waking is seen. One who logs off counts
+// until their presence goes stale (PCPresenceStaleAfter) and the next sweep.
 
 // nightLightStates returns the day and night pictures of a building whose light
 // follows the people in it. ok is false for everything else, which then keeps
@@ -78,16 +79,30 @@ func anybodyAwakeInside(w *World, structureID StructureID, now time.Time) bool {
 	return false
 }
 
-// refreshNightLights recomputes every building whose light follows the people in
-// it.
+// applyNightLight recomputes one building's picture at now and shows it if it
+// changed. It returns false, having done nothing, for a building whose light
+// does not follow the people in it.
 //
 // MUST be called from inside a Command.Fn.
-func refreshNightLights(w *World) {
-	for id, obj := range w.VillageObjects {
+func applyNightLight(w *World, obj *VillageObject, asset *Asset, now time.Time) bool {
+	target, ok := nightLightTarget(w, obj, asset, now)
+	if !ok {
+		return false
+	}
+	if obj.CurrentState != target {
+		setVillageObjectStateInline(w, obj, target)
+	}
+	return true
+}
+
+// refreshNightLights recomputes every building whose light follows the people in
+// it, at now.
+//
+// MUST be called from inside a Command.Fn.
+func refreshNightLights(w *World, now time.Time) {
+	for _, obj := range w.VillageObjects {
 		if asset, ok := w.Assets[obj.AssetID]; ok {
-			if _, _, ok := nightLightStates(obj, asset); ok {
-				refreshStructureOccupancyState(w, StructureID(id))
-			}
+			applyNightLight(w, obj, asset, now)
 		}
 	}
 }
