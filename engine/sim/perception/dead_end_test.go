@@ -168,6 +168,8 @@ func TestShutBusinessCueOnlyWhenUntended(t *testing.T) {
 		"keeper_off_post_buying_alone": true,
 		// LLM-1010: the brewer is asleep in his own Brewery, so no one is tending it.
 		"reseller_at_supplier_seller_asleep": true,
+		// LLM-1358: a hired worker waits at the General Store, its keeper in the Tavern.
+		"worker_waiting_at_shut_shop": true,
 	}
 	var sawUntended, sawTended bool
 	for _, sc := range perceptionScenarios {

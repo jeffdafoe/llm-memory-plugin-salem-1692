@@ -4411,7 +4411,10 @@ func renderLaborSelfState(b *strings.Builder, laboring *LaboringView, nameOf fun
 
 // renderLaborEnRoute renders the relocation self-state for a worker who has
 // accepted a job but not yet started it (LLM-229): they are on their way to the
-// employer's workplace, or waiting there for the owner to show. It keeps the
+// employer's workplace, or waiting there for the owner to show, or they went there,
+// found the owner out and left. That last line states facts and sends them nowhere:
+// "make your way to their workplace" would walk them back to a shut shop again and
+// again until the job is voided (LLM-1358). The section keeps the
 // tickable relocating worker on task — go to the post and get to work — rather
 // than wandering off or soliciting a second job. No reward is named; the work
 // window hasn't started. Placed in the self-state block, mutually exclusive with
@@ -4427,6 +4430,10 @@ func renderLaborEnRoute(b *strings.Builder, enRoute *LaborEnRouteView, nameOf fu
 	}
 	if enRoute.Waiting {
 		fmt.Fprintf(b, "You've taken on a job for %s and you're at their workplace waiting for them to arrive so you can start — stay put until they do; you are paid once the work is done.\n", employer)
+		return
+	}
+	if enRoute.FoundOwnerOut {
+		fmt.Fprintf(b, "You've taken on a job for %s. You went to their workplace and they were not in. The work can begin once you are both there; you are paid once it is done.\n", employer)
 		return
 	}
 	fmt.Fprintf(b, "You've taken on a job for %s — make your way to their workplace and get to work once you are there (if they aren't in yet, wait for them); you are paid once the work is done.\n", employer)
