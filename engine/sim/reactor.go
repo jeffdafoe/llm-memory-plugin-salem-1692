@@ -1009,6 +1009,12 @@ func tryStampWarrant(w *World, actor *Actor, meta WarrantMeta, now time.Time) bo
 		// case where the existing due time is already at/inside now+jitter.
 		if actor.WarrantDueAt != nil && !isAmbientWarrantKind(meta.Kind()) {
 			soon := now.Add(pickWarrantJitter(w.Settings, now))
+			// A cycle that waits for its retry after a failed model call keeps its
+			// wait: the new signal would use the one retry up too soon. Force does not
+			// wait, as at every pacing gate.
+			if !meta.Force && soon.Before(actor.turnRetryAt) {
+				soon = actor.turnRetryAt
+			}
 			if actor.WarrantDueAt.After(soon) {
 				actor.WarrantDueAt = &soon
 			}
@@ -1062,6 +1068,7 @@ func clearWarrant(a *Actor) {
 	a.WarrantedSince = nil
 	a.WarrantDueAt = nil
 	a.Warrants = nil
+	a.turnRetryAt = time.Time{}
 }
 
 // warrantCycleStale reports whether the actor's open warrant cycle began
@@ -1145,6 +1152,7 @@ func resetReactorStateOnLoad(a *Actor) {
 	a.promptScope = ""
 	a.recentlyConsumedSourceKeys = nil
 	a.awaitingReplyFrom = nil // ZBBS-WORK-370 turn-state — ephemeral
+	noteModelAnswered(a)      // the one retry after a failed model call (LLM-1369)
 	// Red-need backstop pacing (ZBBS-HOME-363) — ephemeral, like the
 	// rate-gate history above. A fresh-loaded actor starts un-paced so a
 	// red need re-engages promptly after restart rather than inheriting a
