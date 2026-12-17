@@ -173,7 +173,7 @@ func RecordChangeNotice(w *World, a *Actor, data NoticeData, at time.Time) bool 
 func deliverableNotice(data NoticeData) bool {
 	switch data.(type) {
 	case BookingLapsedChange, LaborUnpaidChange, EstateRateCollectedChange, LodgingEndedChange, OrderLapsedChange,
-		OrderReadyChange, OrderWordFailedChange:
+		OrderReadyChange, OrderErrandFailedChange, OrderBroughtChange:
 		return true
 	default:
 		return false

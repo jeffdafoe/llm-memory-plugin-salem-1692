@@ -28,8 +28,8 @@ var courtRoomOffTools = map[string]struct{}{
 	"decline_work": {},
 	// Sending a messenger for somebody takes the sender out to the summoning place, and
 	// word of a finished order is sent from the sender's shop.
-	"summon":         {},
-	sendWordToolName: {},
+	"summon":              {},
+	sendMessengerToolName: {},
 }
 
 // courtAnswerTools are the only tools of somebody whom the Magistrate asks

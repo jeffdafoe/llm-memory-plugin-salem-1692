@@ -70,7 +70,9 @@ func noticeLineText(d sim.NoticeData) string {
 		return c.Line()
 	case sim.OrderReadyChange:
 		return c.Line()
-	case sim.OrderWordFailedChange:
+	case sim.OrderErrandFailedChange:
+		return c.Line()
+	case sim.OrderBroughtChange:
 		return c.Line()
 	default:
 		return ""
