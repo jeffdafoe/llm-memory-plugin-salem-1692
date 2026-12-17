@@ -1091,6 +1091,7 @@ func registerTools(r *handlers.Registry, searcher llm.MemorySearcher, writer llm
 		{"take_break", handlers.RegisterTakeBreak},               // ZBBS-HOME-284 #4: only tired at post/home
 		{"stay_open", handlers.RegisterStayOpen},                 // ZBBS-WORK-387: only on the off-shift wind-down cue
 		{"deliver_order", handlers.RegisterDeliverOrder},         // ZBBS-HOME-398: only a keeper with a Ready order
+		{"send_word", handlers.RegisterSendWord},                 // LLM-1362: only a maker whose finished order has an untold, absent buyer
 		{"stop", handlers.RegisterStop},                          // ZBBS-HOME-338: only while moving
 		// labor group (LLM-26): solicit_work only for a free worker with an
 		// audience; offer_work only when a hireable worker is co-present (LLM-346);

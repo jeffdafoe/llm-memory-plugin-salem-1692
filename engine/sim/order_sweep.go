@@ -137,6 +137,9 @@ func EvaluateOrderSweep(now time.Time) Command {
 			if len(w.Orders) == 0 {
 				return nil, nil
 			}
+			// LLM-1362: before anything lapses, so an order whose goods have just
+			// arrived gets its collection time first.
+			markFinishedOrders(w, "", now)
 			// Collect first, mutate after — w.emit dispatches
 			// subscribers synchronously and a subscriber could in
 			// principle mutate the Orders map; iterating while
@@ -160,12 +163,25 @@ func EvaluateOrderSweep(now time.Time) Command {
 				if wrightJobInFlightOn(w, id) {
 					continue
 				}
+				// LLM-1362: a messenger is out with this order. The errand's time
+				// limit bounds the wait.
+				if orderErrandOut(w, id) {
+					continue
+				}
 				expired = append(expired, id)
 			}
 			if len(expired) == 0 {
 				return nil, nil
 			}
-			sort.Slice(expired, func(i, j int) bool { return expired[i] < expired[j] })
+			// Unfinished orders first (LLM-1362): while the finished ones are still open
+			// their goods are set by, so one shovel cannot cost two buyers their deposit.
+			sort.Slice(expired, func(i, j int) bool {
+				fi, fj := w.Orders[expired[i]].GoodsReadyAt != nil, w.Orders[expired[j]].GoodsReadyAt != nil
+				if fi != fj {
+					return fj
+				}
+				return expired[i] < expired[j]
+			})
 			for _, id := range expired {
 				o, ok := w.Orders[id]
 				if !ok || o == nil || o.State != OrderStateReady {

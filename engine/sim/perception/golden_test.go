@@ -9605,6 +9605,9 @@ func TestFarmUpkeepCueOnlyForOwingFarmOwner(t *testing.T) {
 		"farm_owner_tools_worn_owes_upkeep":           true, // LLM-1005: owing owner whose shovels wore out — loss line + steer
 		"farm_owner_tools_worn_nothing_owed":          true, // LLM-1005: owes nothing, but a recorded loss — the loss line alone
 		"farm_owner_tools_worn_settled_in_tavern":     true, // LLM-1005: errand yields to the tavern, the loss line stays
+		"farm_owner_shovels_ready_to_collect":         true, // LLM-1362: owes shovels, some on order are made
+		"farm_owner_shovels_ready_on_the_way":         true, // LLM-1362: the same, on her way for them
+		"farm_owner_shovels_ready_smithy_shut":        true, // LLM-1362: the same, the smithy shut
 	}
 	for _, sc := range perceptionScenarios {
 		sc := sc

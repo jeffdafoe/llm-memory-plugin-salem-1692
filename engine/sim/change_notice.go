@@ -172,7 +172,8 @@ func RecordChangeNotice(w *World, a *Actor, data NoticeData, at time.Time) bool 
 // one. A new kind must be added here and in perception together.
 func deliverableNotice(data NoticeData) bool {
 	switch data.(type) {
-	case BookingLapsedChange, LaborUnpaidChange, EstateRateCollectedChange, LodgingEndedChange, OrderLapsedChange:
+	case BookingLapsedChange, LaborUnpaidChange, EstateRateCollectedChange, LodgingEndedChange, OrderLapsedChange,
+		OrderReadyChange, OrderWordFailedChange:
 		return true
 	default:
 		return false

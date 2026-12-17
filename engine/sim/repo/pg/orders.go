@@ -79,7 +79,10 @@ SELECT
     delivered_on,
     expires_at,
     COALESCE(ready_by, (created_at AT TIME ZONE 'UTC')::date),
-    COALESCE(deposit_amount, 0)
+    COALESCE(deposit_amount, 0),
+    goods_ready_at,
+    word_given_at,
+    agreed_expires_at
 FROM pay_ledger
 WHERE state = 'accepted'
   AND fulfillment_status IN ('ready', 'pending')
@@ -119,18 +122,21 @@ INSERT INTO pay_ledger (
     id, buyer_id, seller_id, item_kind, qty, offered_amount,
     consumer_actor_ids, state, fulfillment_status,
     ready_by, expires_at, created_at, resolved_at, delivered_on,
-    deposit_amount, pay_items
+    deposit_amount, pay_items, goods_ready_at, word_given_at, agreed_expires_at
 ) VALUES (
     $1, $2, $3, $4, $5, $6,
     $7, 'accepted', $8,
     $9::date, $10, $11, $11, $12,
-    $13, $14
+    $13, $14, $15, $16, $17
 )
 ON CONFLICT (id) DO UPDATE SET
     fulfillment_status = EXCLUDED.fulfillment_status,
     ready_by           = EXCLUDED.ready_by,
     expires_at         = EXCLUDED.expires_at,
-    delivered_on       = EXCLUDED.delivered_on`
+    delivered_on       = EXCLUDED.delivered_on,
+    goods_ready_at     = EXCLUDED.goods_ready_at,
+    word_given_at      = EXCLUDED.word_given_at,
+    agreed_expires_at  = EXCLUDED.agreed_expires_at`
 
 // writeTerminalSQL is Slice 6's single-row terminal-flip statement.
 // Runs against the pool directly (no Tx) — terminal write-through
@@ -253,11 +259,14 @@ func (r *OrdersRepo) LoadAll(ctx context.Context) (map[sim.OrderID]*sim.Order, e
 			deliveredOn *time.Time
 			expiresAt   *time.Time
 			readyBy     time.Time
+			goodsReady  *time.Time
+			wordGiven   *time.Time
+			agreed      *time.Time
 		)
 		if err := rows.Scan(
 			&id, &buyerID, &sellerID, &itemKind, &qty, &offeredAmt,
 			&consumerIDs, &status, &createdAt, &deliveredOn, &expiresAt, &readyBy,
-			&depositAmt,
+			&depositAmt, &goodsReady, &wordGiven, &agreed,
 		); err != nil {
 			return nil, fmt.Errorf("pg orders LoadAll scan: %w", err)
 		}
@@ -327,6 +336,11 @@ func (r *OrdersRepo) LoadAll(ctx context.Context) (map[sim.OrderID]*sim.Order, e
 			ReadyBy:     readyBy,
 			DeliveredAt: deliveredOn,
 			ExpiresAt:   expires,
+			// LLM-1362: when the goods were all made, when the buyer was told, and
+			// the deadline from before they were made.
+			GoodsReadyAt:    goodsReady,
+			WordGivenAt:     wordGiven,
+			AgreedExpiresAt: agreed,
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -434,6 +448,9 @@ func (r *OrdersRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, orders map[sim
 			o.DeliveredAt,      // $12 delivered_on
 			o.Deposit,          // $13 deposit_amount (0 = full prepay) — LLM-357
 			payItems,           // $14 pay_items (NULL = pure coin) — LLM-493
+			o.GoodsReadyAt,     // $15 goods_ready_at — LLM-1362
+			o.WordGivenAt,      // $16 word_given_at — LLM-1362
+			o.AgreedExpiresAt,  // $17 agreed_expires_at — LLM-1362
 		); err != nil {
 			return fmt.Errorf("pg orders SaveSnapshot: upsert id=%d: %w", o.ID, err)
 		}

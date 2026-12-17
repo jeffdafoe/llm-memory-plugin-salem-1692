@@ -764,3 +764,27 @@ func StructureMembershipAllowsForTest(w *World, a *Actor, structureID StructureI
 func CloseDepartedVisitorOrdersOnLoad(w *World, now time.Time) {
 	closeDepartedVisitorOrdersOnLoad(w, now)
 }
+
+// MarkFinishedOrders and FinishedOrderDeadline expose the LLM-1362 finished mark.
+func MarkFinishedOrders(w *World, sellerID ActorID, now time.Time) {
+	markFinishedOrders(w, sellerID, now)
+}
+
+func FinishedOrderDeadline(w *World, seller *Actor, now time.Time) time.Time {
+	return finishedOrderDeadline(w, seller, now)
+}
+
+// ExpireErrandForTest fires an errand's time limit.
+func ExpireErrandForTest(w *World, id ErrandID) { _, _ = expireSummonErrand(id).Fn(w) }
+
+// ErrandStates returns the state of every errand in flight, by id.
+func ErrandStates(w *World) map[ErrandID]string {
+	out := map[ErrandID]string{}
+	for id, e := range w.SummonErrands {
+		out[id] = string(e.State)
+	}
+	return out
+}
+
+// OpenCourtAtForTest has the court sitting in a structure.
+func OpenCourtAtForTest(w *World, at StructureID) { w.courtRoom = &courtRoom{At: at} }

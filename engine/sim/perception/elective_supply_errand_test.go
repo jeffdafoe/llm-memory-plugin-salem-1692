@@ -118,6 +118,9 @@ func TestGoldensElectiveSupplyErrandMatchesItsItems(t *testing.T) {
 			t.Errorf("scenario %q: both the elective and the need line render", sc.name)
 		}
 		allBullets := len(walkToBulletRE.FindAllString(out, -1))
+		if hasCollectWalk(&p) {
+			allBullets++ // an order made for her, to fetch: a need, on its own line (LLM-1362)
+		}
 		restockBullets := 0
 		if strings.Contains(out, "## Restocking\n") {
 			restockBullets = len(walkToBulletRE.FindAllString(sectionOf(out, "## Restocking"), -1))

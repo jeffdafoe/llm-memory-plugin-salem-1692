@@ -121,6 +121,7 @@ func applyCourtCall(p *Payload, snap *sim.Snapshot, a *sim.ActorSnapshot) {
 	p.BakeChoice = nil
 	p.Restocking = nil
 	p.FarmUpkeep = p.FarmUpkeep.LossOnly() // the errand goes, the loss stays (LLM-1005)
+	holdCollectWalks(p)
 	p.StallRepairBuy = nil
 	p.Forage = nil
 	p.WorkClothes = nil

@@ -490,7 +490,8 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// anywhere. buildStallRepairBuy already drops itself in the no-path case, so its
 	// mere presence is enough.
 	hasFarmUpkeepErrand := p.FarmUpkeep != nil && (p.FarmUpkeep.CoPresentSeller != "" || len(p.FarmUpkeep.ShovelVendors) > 0)
-	hasUpkeepErrand := p.StallRepairBuy != nil || hasFarmUpkeepErrand
+	// LLM-1362: so does fetching an order she has had word of.
+	hasUpkeepErrand := p.StallRepairBuy != nil || hasFarmUpkeepErrand || hasCollectErrand(&p)
 	p.DutySteer = buildDutySteer(snap, actorID, actorSnap, p.Anchors, p.Restocking.Actionable(), p.Forage.ActionableErrand(), hasUpkeepErrand)
 	p.DutyPending = buildDutyPending(snap, actorSnap, p.Anchors)
 	if p.Anchors != nil && p.DutySteer != nil && p.DutySteer.ClosedForDay {
@@ -584,6 +585,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// dependency.
 	if settledAtLeisureVenue(snap, actorSnap) || (actorSnap.PartyAt != "" && headingToLeisureVenue(snap, actorSnap)) {
 		p.FarmUpkeep = p.FarmUpkeep.LossOnly() // LLM-1005: the errand goes, the loss line stays
+		holdCollectWalks(&p)
 		p.Restocking = nil
 		p.StallRepairBuy = nil
 		p.Forage = nil
@@ -599,6 +601,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// steer already yielded on its own summonsActive gate.
 	if summonsActive(snap, actorSnap) {
 		p.FarmUpkeep = p.FarmUpkeep.LossOnly() // LLM-1005: the errand goes, the loss line stays
+		holdCollectWalks(&p)
 		p.Restocking = nil
 		p.StallRepairBuy = nil
 		p.Forage = nil
@@ -839,6 +842,7 @@ func thinDegenerateSteer(p *Payload) {
 	p.BakeChoice = nil
 	// The ward buy errand names a shop to walk to — the same movement-steer class.
 	p.WardWant = nil
+	holdCollectWalks(p)
 	if p.DutySteer == nil {
 		return
 	}
@@ -870,7 +874,8 @@ func hasAtPostSupplyErrand(p *Payload) bool {
 		p.FarmUpkeep.HasWalkToSupplier() ||
 		p.WorkClothes.HasWalkToSupplier() ||
 		p.Hearth.HasWalkToSupplier() ||
-		p.WrightRounds.HasWalkToSupplier()
+		p.WrightRounds.HasWalkToSupplier() ||
+		hasCollectWalk(p) // an order made for her, to fetch (LLM-1362)
 }
 
 // electiveOnlySupplyErrand reports whether the at-post supply errand is only an
@@ -881,7 +886,7 @@ func hasAtPostSupplyErrand(p *Payload) bool {
 func electiveOnlySupplyErrand(p *Payload, snap *sim.Snapshot, actorSnap *sim.ActorSnapshot) bool {
 	if p.StallRepair.HasWalkToSupplier() || p.FarmUpkeep.HasWalkToSupplier() ||
 		p.WorkClothes.HasWalkToSupplier() || p.Hearth.HasWalkToSupplier() ||
-		p.WrightRounds.HasWalkToSupplier() {
+		p.WrightRounds.HasWalkToSupplier() || hasCollectWalk(p) {
 		return false
 	}
 	kinds := p.Restocking.walkToKinds()
@@ -4998,7 +5003,7 @@ func buildPendingOrderViews(snap *sim.Snapshot, subject sim.ActorID) (fromMe, to
 			o := snap.Orders[id]
 			v := toView(o)
 			v.AbsentRecipientNames = absentRecipientNames(snap, seller, o, resolveName)
-			v.AwaitingMake = orderAwaitingMake(seller, o)
+			v.AwaitingMake = orderAwaitingMake(snap.Orders, seller, o)
 			if v.AwaitingMake && seller != nil {
 				// Free for THIS order: held less what the other Ready orders owe.
 				free := seller.Inventory[o.Item] - sim.ReadyOrderQtyReservedExcept(snap.Orders, subject, o.Item, o.ID)
@@ -5012,6 +5017,7 @@ func buildPendingOrderViews(snap *sim.Snapshot, subject sim.ActorID) (fromMe, to
 				// LLM-324 has withdrawn.
 				v.MissingInputs = missingProduceInputs(snap, seller, o.Item)
 			}
+			v.SetBy = buildSetBy(snap, subject, seller, o, v)
 			fromMe = append(fromMe, v)
 		}
 	}
@@ -5024,6 +5030,8 @@ func buildPendingOrderViews(snap *sim.Snapshot, subject sim.ActorID) (fromMe, to
 			// goods to collect.
 			v.Service = isWrightServiceOrderSnap(snap, o)
 			v.ServiceWork = serviceOrderWork(snap, o)
+			v.Collect = buildCollect(snap, subject, snap.Actors[subject], o)
+			v.ExpiresAt = sim.OrderExpiryKnownToBuyer(o, snap.PublishedAt)
 			toMe = append(toMe, v)
 		}
 	}
@@ -5072,7 +5080,10 @@ func absentRecipientNames(snap *sim.Snapshot, seller *sim.ActorSnapshot, o *sim.
 // behavior in every case. Seller-relative — meaningful only for the
 // PendingDeliveriesFromMe bucket. Nil seller / policy, or a malformed order shape,
 // makes nothing.
-func orderAwaitingMake(seller *sim.ActorSnapshot, o *sim.Order) bool {
+//
+// Goods set by for another buyer's finished order do not count (LLM-1362): gate 5
+// leaves them out with the same sim.StockFreeForOrder.
+func orderAwaitingMake(orders map[sim.OrderID]*sim.Order, seller *sim.ActorSnapshot, o *sim.Order) bool {
 	if seller == nil || o == nil {
 		return false
 	}
@@ -5088,7 +5099,7 @@ func orderAwaitingMake(seller *sim.ActorSnapshot, o *sim.Order) bool {
 		return false
 	}
 	needed := o.Qty * consumers
-	return seller.Inventory[o.Item] < needed
+	return sim.StockFreeForOrder(orders, o, seller.Inventory[o.Item]) < needed
 }
 
 // recentlyResolvedOfferWindow bounds how long a just-settled offer stays in the

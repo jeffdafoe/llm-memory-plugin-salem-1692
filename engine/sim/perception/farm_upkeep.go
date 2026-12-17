@@ -48,6 +48,11 @@ type FarmUpkeepView struct {
 	// every tick (the Elizabeth Ellis farm↔blacksmith loop, 2026-07-24).
 	OnOrder int
 
+	// Made is how many of OnOrder the owner has had word are made (LLM-1362). A fact
+	// here too: the order's own line in "## Orders you're waiting on" says where they
+	// are and sends her for them.
+	Made int
+
 	// CoPresentSeller is a shovel seller sharing the owner's huddle right now, so a
 	// pay_with_item resolves this very tick; "" when none. PendingOffer is true when
 	// a still-pending shovel offer already stands with that seller. Both mirror the
@@ -115,6 +120,7 @@ func buildFarmUpkeep(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 			ShovelsShort: owed - held,
 			OnOrder:      onOrder,
 			WornQty:      worn,
+			Made:         shovelsToCollect(snap, actorID, actorSnap),
 		}
 	}
 	coName, coID := coPresentSellerForItem(snap, actorID, actorSnap, sim.ShovelItemKind)
@@ -146,6 +152,21 @@ func buildFarmUpkeep(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		view.SellerStock, view.Block = classifyCoPresentBuy(snap, actorID, actorSnap, coID, sim.ShovelItemKind)
 	}
 	return view
+}
+
+// shovelsToCollect totals the shovels the owner has had word are made for her. 0 while
+// no word has reached her (LLM-1362).
+func shovelsToCollect(snap *sim.Snapshot, ownerID sim.ActorID, owner *sim.ActorSnapshot) int {
+	total := 0
+	for _, o := range snap.Orders {
+		if o == nil || o.Item != sim.ShovelItemKind || o.Qty <= 0 || total > math.MaxInt-o.Qty {
+			continue
+		}
+		if buildCollect(snap, ownerID, owner, o) != nil {
+			total += o.Qty
+		}
+	}
+	return total
 }
 
 // farmToolsWornQty is the shovels the last upkeep assessment wore out of the
@@ -248,10 +269,12 @@ func renderFarmUpkeep(b *strings.Builder, v *FarmUpkeepView) {
 	// (LLM-200), the farm→smith upkeep conduit.
 	if v.OnOrder > 0 {
 		if v.ShovelsHeld > 0 {
-			fmt.Fprintf(b, "Upkeep calls for %d shovels and you carry %d, with %d more on order from the blacksmith.\n", v.ShovelsOwed, v.ShovelsHeld, v.OnOrder)
+			fmt.Fprintf(b, "Upkeep calls for %d shovels and you carry %d, with %d more on order from the blacksmith.", v.ShovelsOwed, v.ShovelsHeld, v.OnOrder)
 		} else {
-			fmt.Fprintf(b, "Upkeep calls for %d shovels and you carry none, with %d on order from the blacksmith.\n", v.ShovelsOwed, v.OnOrder)
+			fmt.Fprintf(b, "Upkeep calls for %d shovels and you carry none, with %d on order from the blacksmith.", v.ShovelsOwed, v.OnOrder)
 		}
+		renderShovelsMade(b, v)
+		b.WriteString("\n")
 		return
 	}
 	if v.ShovelsHeld > 0 {
@@ -305,4 +328,21 @@ func renderFarmUpkeep(b *strings.Builder, v *FarmUpkeepView) {
 		// keep the generic sentence rather than a dead-end target (LLM-216 posture).
 		fmt.Fprintf(b, "Buy %s from the blacksmith to set the farm right for the season.\n", shovels)
 	}
+}
+
+// renderShovelsMade says how many of the ordered shovels she has had word are made.
+func renderShovelsMade(b *strings.Builder, v *FarmUpkeepView) {
+	if v.Made <= 0 {
+		return
+	}
+	made := fmt.Sprintf(" %d of them are", v.Made)
+	switch {
+	case v.Made >= v.OnOrder && v.Made == 1:
+		made = " It is"
+	case v.Made >= v.OnOrder:
+		made = " They are"
+	case v.Made == 1:
+		made = " 1 of them is"
+	}
+	fmt.Fprintf(b, "%s made, and set by for you there.", made)
 }

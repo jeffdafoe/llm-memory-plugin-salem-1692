@@ -130,6 +130,18 @@ type summonErrand struct {
 	TargetID    ActorID
 	Reason      string // optional; "" when the summoner gave none
 
+	// OrderID marks an errand that carries word of a finished order instead of a
+	// summons (LLM-1362, order_errand.go), with the fields only that kind uses: the
+	// maker's shop and his words to the messenger, the building the messenger last
+	// walked to, how often he has followed a buyer who moved on, and why he is
+	// coming back with no word given.
+	OrderID            OrderID
+	Shop               StructureID
+	Say                string
+	VisitedStructureID StructureID
+	FollowUps          int
+	Failure            OrderErrandFailure
+
 	State summonState
 
 	// SummonPointID is the village object the rendezvous happens at — kept
@@ -382,7 +394,7 @@ func DispatchSummon(summonerID ActorID, targetRaw string, reason string, say str
 				w.SummonErrands = map[ErrandID]*summonErrand{}
 			}
 			w.SummonErrands[errand.ID] = errand
-			armSummonErrandTTL(w, errand.ID)
+			armSummonErrandTTL(w, errand.ID, summonErrandTTL)
 
 			log.Printf("sim/summon: errand %d dispatched — %q summons %q via messenger %q",
 				errand.ID, summonerID, targetID, messengerID)
@@ -627,6 +639,11 @@ func handleSummonArrival(w *World, evt Event) {
 		if role == summonRoleMessenger {
 			onMessengerBackAtSummoner(w, e, now)
 		}
+	case summonMessengerToShop:
+		if role == summonRoleMessenger {
+			setSummonState(e, summonMessengerAtShop, now)
+			scheduleSummonChatPause(w, e.ID, summonCommission)
+		}
 	}
 }
 
@@ -732,6 +749,10 @@ func onMessengerAtTarget(w *World, e *summonErrand, now time.Time) {
 // refusal branch. Emit the refusal line, stamp the summoner-side perception
 // cue, and finish.
 func onMessengerBackAtSummoner(w *World, e *summonErrand, now time.Time) {
+	if e.OrderID != 0 {
+		orderErrandBackAtShop(w, e, now)
+		return
+	}
 	summoner := w.Actors[e.SummonerID]
 	messenger := w.Actors[e.MessengerID]
 	if summoner != nil && messenger != nil {
@@ -797,9 +818,16 @@ func runSummonChatPause(id ErrandID, kind summonChatPauseKind, now time.Time) Co
 				if e.State == summonMessengerAtPoint {
 					summonDoCommission(w, e, now)
 				}
+				if e.State == summonMessengerAtShop {
+					orderErrandAtShop(w, e, now)
+				}
 			case summonDeliver:
 				if e.State == summonMessengerAtTarget {
-					summonDoDeliver(w, e, now)
+					if e.OrderID != 0 {
+						orderErrandAtBuyer(w, e, now)
+					} else {
+						summonDoDeliver(w, e, now)
+					}
 				}
 			}
 			return nil, nil
@@ -814,8 +842,8 @@ func runSummonChatPause(id ErrandID, kind summonChatPauseKind, now time.Time) Co
 // (no-op if it already reached a terminal path and was removed), so no explicit
 // cancel is needed on normal completion — monotonic ErrandIDs are never reused.
 // MUST be called from inside a Command.Fn / inline subscriber.
-func armSummonErrandTTL(w *World, id ErrandID) {
-	time.AfterFunc(summonErrandTTL, func() {
+func armSummonErrandTTL(w *World, id ErrandID, ttl time.Duration) {
+	time.AfterFunc(ttl, func() {
 		ctx := w.LifecycleContext()
 		if ctx.Err() != nil {
 			return
@@ -838,6 +866,10 @@ func expireSummonErrand(id ErrandID) Command {
 			e, ok := w.SummonErrands[id]
 			if !ok || e == nil {
 				return nil, nil // already terminal — nothing to clean up
+			}
+			if e.OrderID != 0 {
+				expireOrderErrand(w, e, time.Now().UTC())
+				return nil, nil
 			}
 			finishErrand(w, e, "expired")
 			return nil, nil
@@ -1039,6 +1071,9 @@ func startRefusalReturn(w *World, e *summonErrand, now time.Time) {
 //     completion erased the trail).
 func finishErrand(w *World, e *summonErrand, outcome string) {
 	delete(w.SummonErrands, e.ID)
+	if o := w.Orders[e.OrderID]; o != nil { // LLM-1362; no order has id 0
+		o.ErrandOut = false
+	}
 	if target, ok := w.Actors[e.TargetID]; ok && target != nil {
 		clearSummonCueForErrand(target, e.ID)
 	}
@@ -1073,6 +1108,7 @@ type FinishedSummonErrand struct {
 	TargetID      ActorID            `json:"target_id"`
 	TargetName    string             `json:"target_name"`
 	Reason        string             `json:"reason,omitempty"`
+	OrderID       OrderID            `json:"order_id,omitempty"` // word of a finished order, not a summons (LLM-1362)
 	Outcome       string             `json:"outcome"`
 	MeetStructure StructureID        `json:"meet_structure_id,omitempty"`
 	DispatchedAt  time.Time          `json:"dispatched_at"`
@@ -1090,6 +1126,7 @@ func recordFinishedSummonErrand(w *World, e *summonErrand, outcome string, finis
 		TargetID:      e.TargetID,
 		TargetName:    targetDisplayName(w, e.TargetID),
 		Reason:        e.Reason,
+		OrderID:       e.OrderID,
 		Outcome:       outcome,
 		MeetStructure: e.MeetStructureID,
 		DispatchedAt:  e.DispatchedAt,
@@ -1201,6 +1238,7 @@ type ActiveSummonErrandDTO struct {
 	TargetID      ActorID            `json:"target_id"`
 	TargetName    string             `json:"target_name"`
 	Reason        string             `json:"reason,omitempty"`
+	OrderID       OrderID            `json:"order_id,omitempty"` // word of a finished order, not a summons (LLM-1362)
 	MeetStructure StructureID        `json:"meet_structure_id,omitempty"`
 	DispatchedAt  time.Time          `json:"dispatched_at"`
 	History       []SummonStateStamp `json:"history"`
@@ -1236,6 +1274,7 @@ func SummonErrandsReport() Command {
 					TargetID:      e.TargetID,
 					TargetName:    targetDisplayName(w, e.TargetID),
 					Reason:        e.Reason,
+					OrderID:       e.OrderID,
 					MeetStructure: e.MeetStructureID,
 					DispatchedAt:  e.DispatchedAt,
 					History:       append([]SummonStateStamp(nil), e.History...),

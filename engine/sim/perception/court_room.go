@@ -92,6 +92,7 @@ func quietForCourt(p *Payload) {
 	p.Restocking = nil
 	p.StallRepairBuy = nil
 	p.FarmUpkeep = p.FarmUpkeep.LossOnly()
+	holdCollectWalks(p)
 	p.Forage = nil
 	p.WorkClothes = nil
 	p.WardWant = nil

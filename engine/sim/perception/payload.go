@@ -1084,6 +1084,11 @@ type OrderView struct {
 	// knows to bring it.
 	BalanceDue  int
 	DepositPaid int
+	// SetBy is the seller's side of a finished order whose buyer is not with him, and
+	// Collect the buyer's side once they have had word of it (LLM-1362,
+	// order_ready.go). nil otherwise.
+	SetBy   *SetByView
+	Collect *CollectView
 	// ServiceWork (LLM-1092) is set on the buyer side for an order for one of
 	// the wright's services: the work he is to do ("mend the Blacksmith"). The
 	// line then says he will come and do it, and that any balance comes out of
