@@ -2,6 +2,7 @@ package perception
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -116,6 +117,22 @@ func TestPartyGuestMayPromiseWork(t *testing.T) {
 	if got := Build(snap, "lewis", nil).LaborOffersForMe; len(got) != 1 || got[0].StartsWhen != "tomorrow at 9 in the morning" {
 		t.Errorf("Lewis is asked %+v, want the offer for the morning", got)
 	}
+	// What he reads: the offer and the tools to answer it, until it runs out.
+	asked := func(what string, want bool) {
+		t.Helper()
+		out := combinedPrompt(Render(Build(snap, "lewis", nil), DefaultRenderConfig()))
+		if got := strings.Contains(out, "Respond with accept_work or decline_work"); got != want {
+			t.Errorf("%s: Lewis is asked to answer = %v, want %v", what, got, want)
+		}
+		if got := subjectHasLaborOfferToAnswer(snap, "lewis"); got != want {
+			t.Errorf("%s: an answer is owed = %v, want %v", what, got, want)
+		}
+	}
+	asked("for the morning", true)
+	snap.LaborLedger[39].ExpiresAt = snap.PublishedAt
+	asked("for the morning, run out", false)
+	addPartyHireOffer(snap, "josiah")
+	asked("for now", false)
 }
 
 // addPartyHireOffer puts a job for Lewis at Josiah's on the table, offered by `by`.

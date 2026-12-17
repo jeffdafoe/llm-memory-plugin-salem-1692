@@ -262,7 +262,7 @@ func hireStartsClause(p *Payload, nameOf func(sim.ActorID) string) string {
 	}
 	for _, id := range p.HireLater {
 		if !containsActor(p.HireNow, id) {
-			clause += fmt.Sprintf(" %s is a guest at the party here, and can only promise work for the next opening.", nameOf(id))
+			clause += fmt.Sprintf(" %s can only promise work for the next opening.", nameOf(id))
 		}
 	}
 	return clause

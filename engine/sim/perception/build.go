@@ -5991,8 +5991,8 @@ func buildLaborOffersForMe(snap *sim.Snapshot, subject sim.ActorID) []LaborOffer
 	}
 	var ids []sim.LaborID
 	for id, o := range snap.LaborLedger {
-		if o == nil || o.State != sim.LaborStatePending {
-			continue
+		if !laborOfferLivePending(o, snap.PublishedAt) {
+			continue // also one that has run out and waits for the sweep: an accept would fail
 		}
 		if o.Responder() != subject || waitsForParty(snap, o) {
 			continue

@@ -42,8 +42,8 @@ func offerPartyJob(w *World, employer ActorID, worker string) (LaborOfferResult,
 
 func wantPartyRefusal(t *testing.T, what string, err error, names string) {
 	t.Helper()
-	if err == nil || !strings.Contains(err.Error(), "party") || !strings.Contains(err.Error(), names) {
-		t.Errorf("%s: err = %v, want a refusal that names the party and says %q", what, err, names)
+	if err == nil || !strings.Contains(err.Error(), "party") || !strings.Contains(err.Error(), names) || !strings.Contains(err.Error(), "next_opening") {
+		t.Errorf("%s: err = %v, want a refusal that names the party and next_opening, and says %q", what, err, names)
 	}
 }
 
