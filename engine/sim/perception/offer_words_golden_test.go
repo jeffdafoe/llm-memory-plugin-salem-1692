@@ -154,6 +154,20 @@ func TestOfferWords_EachOfferItsOwn(t *testing.T) {
 	if !strings.Contains(offerRow(out, 18574), "their words also named the pair of stockings") || strings.Contains(out, lot) {
 		t.Errorf("want the fact without the sell pointer for a seller who cannot call it:\n%s", out)
 	}
+	// Josiah has left and John is here: sell is open, but not to the man who offered.
+	out = prompt(func(s *sim.Snapshot) {
+		john := *s.Actors["josiah"]
+		john.DisplayName = "John Ellis"
+		s.Actors["john"] = &john
+		s.Actors["josiah"].CurrentHuddleID = ""
+		s.Huddles["tavern_huddle"].Members = map[sim.ActorID]struct{}{"lewis": {}, "john": {}}
+	})
+	if !strings.Contains(out, offerLotPointer) {
+		t.Fatalf("fixture: sell is not open to Lewis:\n%s", out)
+	}
+	if !strings.Contains(offerRow(out, 18574), "their words also named the pair of stockings") || strings.Contains(out, lot) {
+		t.Errorf("want the fact without the sell pointer when the buyer has left the conversation:\n%s", out)
+	}
 }
 
 func TestAlsoSpokenOfPhrase(t *testing.T) {

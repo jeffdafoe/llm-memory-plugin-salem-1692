@@ -4226,14 +4226,18 @@ func alsoSpokenOfPhrase(goods []string) string {
 }
 
 // wordsBeyondOffer reports whether a waiting offer's words named a good it does not
-// cover while the actor can answer with a lot. The closing coda then names sell
+// cover while the actor can answer that buyer with a lot: he may call sell, and the
+// buyer is still in his conversation to be sold to. The closing coda then names sell
 // beside the three pay answers: without it the last line of the prompt sends the
 // seller back to accepting the offer as it stands.
 func wordsBeyondOffer(p Payload) bool {
 	if !CanOfferLot(p) {
 		return false
 	}
-	return slices.ContainsFunc(PendingPayOffers(p), func(o sim.PayOfferWarrantReason) bool { return len(o.AlsoSpokenOf) > 0 })
+	return slices.ContainsFunc(PendingPayOffers(p), func(o sim.PayOfferWarrantReason) bool {
+		return len(o.AlsoSpokenOf) > 0 &&
+			slices.ContainsFunc(p.Surroundings.HuddleMembers, func(m HuddleMember) bool { return m.ID == o.Buyer })
+	})
 }
 
 // heldPhrase completes "you hold …" for a good the seller is short of.
