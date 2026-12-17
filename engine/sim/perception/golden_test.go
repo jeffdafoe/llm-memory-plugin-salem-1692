@@ -5094,9 +5094,9 @@ var perceptionScenarios = []perceptionScenario{
 	{
 		name: "cold_outdoors_on_frost_night_coat_for_sale",
 		summary: "LLM-1361: the same frost night with cloaks for sale at the General Store. The line says what a sound " +
-			"cloak does in a frost (keeps it off altogether) and names the shop as a thing for the day, with no " +
-			"(destination: …): frost comes only at night, when the shop is shut, and a walk to a shut door is more time " +
-			"in the frost. Contrast cold_outdoors_in_storm_coat_for_sale.",
+			"cloak does in a frost (keeps it off altogether) and names the shop with the hour it opens and no " +
+			"(destination: …): at ten at night it is shut, and a walk to a shut door is more time " +
+			"in the frost. Contrast cold_outdoors_on_frost_evening_shop_open.",
 		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 			return onFrostNight(coldOutdoorsInStormCoatForSale())
 		},
@@ -5140,9 +5140,9 @@ var perceptionScenarios = []perceptionScenario{
 	{
 		name: "cold_in_unheated_room_storm",
 		summary: "LLM-412: the same storm felt through a roof — Lewis chilled (mild) INSIDE a plain structure with no " +
-			"hearth. The golden pins the indoors branch: the roof is keeping the rain off and staying in is easing it " +
-			"(shelter is real, free relief — the absorbing-state rule), with the lit-fire upsell named but never an " +
-			"imperative.",
+			"hearth. The golden pins the indoors branch: the roof keeps the rain off, but with no fire the cold still " +
+			"creeps in (the sweep raises it there, only slowly), and under the roof until the storm has passed is the " +
+			"free way out. The lit fire is named as what warms, never as one to light here.",
 		build: coldInUnheatedRoomStorm,
 	},
 	{

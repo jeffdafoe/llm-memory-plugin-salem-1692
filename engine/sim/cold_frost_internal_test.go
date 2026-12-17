@@ -293,12 +293,20 @@ func TestAdjustCold_FrostDoesNotWakeHearthOwner(t *testing.T) {
 	}
 }
 
-// TestSnapshotCarriesFrostSetting: perception asks FrostAbroad with the setting
+// TestSnapshotCarriesColdSettings: the cold line in the prompt reads the settings
 // the sweep uses.
-func TestSnapshotCarriesFrostSetting(t *testing.T) {
+func TestSnapshotCarriesColdSettings(t *testing.T) {
 	w, _, _ := frostTestWorld()
 	w.Settings.ColdFrostPerMinuteX100 = 33
 	if got := w.buildPublishedSnapshot().ColdFrostPerMinuteX100; got != 33 {
 		t.Errorf("snapshot frost setting = %d, want 33", got)
+	}
+	w.Settings.ColdStormIndoorsPerMinuteX100 = 7
+	if got := w.buildPublishedSnapshot().ColdStormIndoorsPerMinuteX100; got != 7 {
+		t.Errorf("snapshot indoor storm setting = %d, want 7", got)
+	}
+	w.Settings.ColdNightMultiplierX100 = 130
+	if got := w.buildPublishedSnapshot().ColdNightMultiplierX100; got != 130 {
+		t.Errorf("snapshot night multiplier = %d, want 130", got)
 	}
 }

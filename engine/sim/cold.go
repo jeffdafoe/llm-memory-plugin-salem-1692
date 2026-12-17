@@ -130,6 +130,17 @@ func FrostBiteX100(settingX100 int, garment WarmGarmentTier) int {
 	}
 }
 
+// StormRateX100 is what a storm adds per minute, ×100, from the base rate of where
+// the body is: the night multiplier presses it at night (0 or less leaves the base
+// as it is). Shared with perception, so the prompt and the sweep agree on whether
+// the cold grows under a roof.
+func StormRateX100(baseX100 int, phase Phase, nightMultiplierX100 int) int {
+	if phase == PhaseNight && nightMultiplierX100 > 0 {
+		return baseX100 * nightMultiplierX100 / 100
+	}
+	return baseX100
+}
+
 // coldRatePerMinuteX100 returns the actor's current cold delta in ×100 units
 // per minute — positive accruing, negative recovering, zero holding. The one
 // place the exposure model lives: the sweep applies it, and
@@ -176,10 +187,7 @@ func coldRatePerMinuteX100(w *World, a *Actor, now time.Time) int {
 				}
 			}
 		}
-		if w.Phase == PhaseNight && w.Settings.ColdNightMultiplierX100 > 0 {
-			rate = rate * w.Settings.ColdNightMultiplierX100 / 100
-		}
-		return rate
+		return StormRateX100(rate, w.Phase, w.Settings.ColdNightMultiplierX100)
 	}
 	if a.InsideStructureID == "" {
 		setting := w.Settings.ColdFrostPerMinuteX100
