@@ -95,10 +95,18 @@ type umbilicalNudgeRequest struct {
 // stamped=true is not a promise that a tick follows — the emit-time pacing,
 // rate and admission gates still apply. It says the warrant was accepted, which
 // is the part the nudge controls.
+//
+// WasAsleep and Woken say what the nudge did to a sleeper (LLM-1354), and
+// SleepingUntil is the wake time he had before it. was_asleep=true with
+// woken=false is a sleeper the nudge cannot reach: a player, or anyone else the
+// funnel declined.
 type umbilicalNudgeResponse struct {
-	ActorID   string `json:"actor_id"`
-	Stamped   bool   `json:"stamped"`
-	Directive bool   `json:"directive"`
+	ActorID       string     `json:"actor_id"`
+	Stamped       bool       `json:"stamped"`
+	Directive     bool       `json:"directive"`
+	WasAsleep     bool       `json:"was_asleep"`
+	Woken         bool       `json:"woken"`
+	SleepingUntil *time.Time `json:"sleeping_until,omitempty"`
 }
 
 // handleUmbilicalNudge forces a reactor tick for a named actor by stamping a
@@ -106,7 +114,8 @@ type umbilicalNudgeResponse struct {
 // message it stamps a bare WarrantKindAdmin warrant; with a message it stamps an
 // AdminDirectiveWarrantReason (WarrantKindImpulse) so the directive surfaces in
 // the forced tick's perception as an in-world felt impulse. Force is set either
-// way. A nudge at an actor that does not deliberate (a PC, a decorative NPC) is
+// way. A sleeping villager is woken, and the answer says so (sim.NudgeActor).
+// A nudge at an actor that does not deliberate (a PC, a decorative NPC) is
 // DECLINED, not merely inert — tryStampWarrant's agent-kind gate rejects it and
 // no warrant exists afterwards; the response reports stamped=false so the
 // operator can tell that from a nudge the funnel accepted. 400 missing
@@ -129,7 +138,7 @@ func (s *Server) handleUmbilicalNudge(w http.ResponseWriter, r *http.Request) {
 
 	// Build the warrant reason: a bare admin force-tick by default, or a
 	// directive-bearing impulse reason when the operator supplied a message.
-	detail := fmt.Sprintf("actor=%q", req.ActorID)
+	detail := fmt.Sprintf("actor=%q wakes_sleeper=true", req.ActorID)
 	reason := sim.WarrantReason(sim.BasicWarrantReason{K: sim.WarrantKindAdmin})
 	directive := req.Message != ""
 	if directive {
@@ -140,8 +149,7 @@ func (s *Server) handleUmbilicalNudge(w http.ResponseWriter, r *http.Request) {
 	// Audit the attempt up front so a later rejection is still on the record.
 	auditUmbilical(user.Username, "nudge", detail)
 
-	meta := sim.WarrantMeta{Force: true, Reason: reason}
-	res, err := s.world.SendContext(r.Context(), sim.StampWarrant(sim.ActorID(req.ActorID), meta, time.Now()))
+	res, err := s.world.SendContext(r.Context(), sim.NudgeActor(sim.ActorID(req.ActorID), reason, time.Now()))
 	if err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return
@@ -149,12 +157,19 @@ func (s *Server) handleUmbilicalNudge(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	out, ok := res.(sim.StampWarrantResult)
+	out, ok := res.(sim.NudgeResult)
 	if !ok {
 		writeError(w, http.StatusInternalServerError, "unexpected nudge result")
 		return
 	}
-	writeJSON(w, umbilicalNudgeResponse{ActorID: req.ActorID, Stamped: out.Stamped, Directive: directive})
+	writeJSON(w, umbilicalNudgeResponse{
+		ActorID:       req.ActorID,
+		Stamped:       out.Stamped,
+		Directive:     directive,
+		WasAsleep:     out.WasAsleep,
+		Woken:         out.Woken,
+		SleepingUntil: out.SleepingUntil,
+	})
 }
 
 // umbilicalPhaseRequest is the POST /api/village/umbilical/phase body.

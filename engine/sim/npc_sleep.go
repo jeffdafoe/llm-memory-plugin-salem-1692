@@ -201,6 +201,10 @@ func npcSleepHere(w *World, a *Actor, now time.Time) bool {
 	if answersCourt(w, a, now) {
 		return false
 	}
+	// Nor is one whom an operator's nudge got up, until he has had his turn (LLM-1354).
+	if upForOperatorNudge(a, now) {
+		return false
+	}
 	switch npcSleepArmFor(w, a, now) {
 	case npcSleepArmAnytime:
 		return true
