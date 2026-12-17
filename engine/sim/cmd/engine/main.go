@@ -946,7 +946,7 @@ gate:
 	// snapshot_gen and then sweeps `WHERE snapshot_gen < $1`, so the durable state
 	// it leaves is a pure function of the snapshot handed to it, with no dependence
 	// on when (or how recently) the last one ran. Two checkpoints seconds apart are
-	// the same operation as the two the periodic checkpointer does a minute apart.
+	// the same operation as the two the periodic checkpointer does one interval apart.
 	finalStart := time.Now()
 	finalCtx, cancelFinal := context.WithTimeout(context.Background(), finalCheckpointTimeout)
 	finalClamps, err := sim.CheckpointNow(finalCtx, rt.World, rt.Save)
