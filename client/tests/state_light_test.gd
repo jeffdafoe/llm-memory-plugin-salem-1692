@@ -97,7 +97,7 @@ func _test_a_pair_of_lights() -> void:
             lights[0].offset == Vector2(-27, -7) and lights[1].offset == Vector2(37, -7))
         for light in lights:
             _check("each as wide as a single lamp's", is_equal_approx(light.texture_scale, 96.0 / 128.0))
-            _check("each as bright as a single lamp's", is_equal_approx(light.energy, 1.0))
+            _check("each as bright as a single lamp's, give or take its flicker", absf(light.energy - 1.0) <= 0.0501)
     post.free()
     _done()
 
@@ -192,7 +192,7 @@ func _test_an_open_door_throws_light_only_when_lit() -> void:
         root.add_child(house)
         house.set_meta("asset_id", asset_id)
         house.set_meta("object_id", "house")
-        house.set_meta("current_state", "lit")
+        _world.light_ramps._held[house.get_instance_id()] = {"level": 1.0}
         doors._swing["house"] = 1.0
         doors.draw(house)
         var light: PointLight2D = null
@@ -210,7 +210,10 @@ func _test_an_open_door_throws_light_only_when_lit() -> void:
             doors.draw(house)
             _check("%s: gone with the door shut, the house still lit" % asset_id, not light.is_visible_in_tree())
             doors._swing["house"] = 1.0
-            house.set_meta("current_state", "default")
+            _world.light_ramps._held[house.get_instance_id()]["level"] = 0.5
+            doors.draw(house)
+            _check("%s: half as bright with the house half lit" % asset_id, is_equal_approx(light.energy, wide / 2.0))
+            _world.light_ramps._held.erase(house.get_instance_id())
             doors.draw(house)
             _check("%s: off by day" % asset_id, not light.enabled)
         house.free()

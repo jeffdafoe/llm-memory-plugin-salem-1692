@@ -95,6 +95,9 @@ func _setup(state: String, lit_until := "") -> Array:
     var world = load("res://scripts/world.gd").new()
     world.objects_node = Node2D.new()
     root.add_child(world.objects_node)
+    if state == "lit":
+        world.current_phase = "night"
+        world._apply_sky(world.EVENING_END)
     world._engine_clock_unix = NOW
     world._engine_clock_read_ms = Time.get_ticks_msec()
     var data := {"id": "home", "asset_id": HOUSE, "x": AT.x, "y": AT.y, "current_state": state, "tags": []}
@@ -152,7 +155,9 @@ func _test_walk_in_opens_it() -> void:
     _check("a walk in: wide open", world.building_doors.swing_of("home"), 1.0)
     if holder != null:
         var art: Sprite2D = holder.get_child(0)
-        _check("wide open at night: the last step, the lit look", art.region_rect.position,
+        _check("wide open at night: all the way to its lit look", art.get_instance_shader_parameter("lit_level"), 1.0)
+        _check("wide open at night: the last step, the lit look",
+            art.region_rect.position + art.get_instance_shader_parameter("lit_shift") * art.texture.get_size(),
             Vector2(2 * Doors.MEETING_HOUSE_DOOR_FRAME.x, Doors.MEETING_HOUSE_DOOR_FRAME.y))
         _check("the door is drawn where the painter cut it", art.position, Doors.MEETING_HOUSE_DOOR_AT)
     _free(world)

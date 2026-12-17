@@ -221,7 +221,11 @@ func _test_lit_look_and_redraw() -> void:
     var tavern: Node2D = parts[2]
     world.building_doors.passed("tavern")
     world.building_doors.tick(1.0)
+    world.current_phase = "night"
+    world._apply_sky(world.EVENING_END)
     events._on_object_state_changed({"id": "tavern", "state": "lit"})
+    world.light_ramps.tick(world.light_ramps.CHANGE_SECONDS)
+    world.building_doors.draw(tavern)
     await process_frame
     var holder := _holder(tavern)
     _check("redrawn: the door is still there", holder != null and is_instance_valid(holder) and holder.visible, true)
@@ -229,7 +233,8 @@ func _test_lit_look_and_redraw() -> void:
     _check("redrawn: one picture", pictures.size(), 1)
     _check("redrawn: the door over the new picture", tavern.get_children().find(holder) > tavern.get_children().find(pictures[0]), true)
     var art: Sprite2D = holder.get_child(0)
-    _check("lit: the lit look", int(art.region_rect.position.y), int(Doors.TAVERN_DOOR_FRAME.y))
+    _check("lit: all the way to its lit look", art.get_instance_shader_parameter("lit_level"), 1.0)
+    _check("lit: the lit look", art.get_instance_shader_parameter("lit_shift") * art.texture.get_size(), Vector2(0, Doors.TAVERN_DOOR_FRAME.y))
     _free(world, events)
     _done()
 

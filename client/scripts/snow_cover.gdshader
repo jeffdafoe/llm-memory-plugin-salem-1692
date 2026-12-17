@@ -19,6 +19,11 @@ shader_type canvas_item;
 // cell's top (in UV) on each sprite as the per-instance region_top — per
 // instance so the material stays shared — and keeps it current as an animated
 // sprite changes frame. Above it reads as clear.
+//
+// The same shader brings up a building's lit look (LLM-1350, light_ramps.gd): the
+// sprite shows the dark look, and lit_level of the way to the look lit_shift away
+// on the same sheet is mixed in, under the snow. One shader for both, for a sprite
+// has one material. At depth 0 it draws no snow.
 
 uniform int depth : hint_range(0, 4) = 0;
 uniform vec4 snow_color : source_color = vec4(0.816, 0.847, 0.722, 1.0);   // #d0d8b8
@@ -27,6 +32,10 @@ uniform vec4 snow_shade : source_color = vec4(0.722, 0.753, 0.69, 1.0);    // #b
 uniform float outline_luma = 0.25;
 // The top of this sprite's cell in the sheet, in UV (0 = the whole sheet).
 instance uniform float region_top = 0.0;
+// The lit look: its place in the sheet from this one's, in UV, and how far it has
+// come up (0 dark, 1 lit).
+instance uniform vec2 lit_shift = vec2(0.0);
+instance uniform float lit_level = 0.0;
 
 // The node's own modulate (a fade, a highlight) is kept from vertex() so it
 // still applies to a snowy sprite. Night and storm tint the whole canvas after
@@ -52,9 +61,18 @@ bool is_outline(vec4 c, float limit) {
 
 void fragment() {
     vec4 c = texture(TEXTURE, UV);
+    vec4 unlit = c;
+    if (lit_level > 0.0) {
+        // Mixed as drawn (colour times alpha), so a clear texel gives no colour.
+        vec4 lit = texture(TEXTURE, UV + lit_shift);
+        float a = mix(c.a, lit.a, lit_level);
+        c = vec4(mix(c.rgb * c.a, lit.rgb * lit.a, lit_level) / max(a, 0.001), a);
+    }
+    // The snow lies by the dark look, as its rows above are read, so it stays put
+    // while the lit look comes up.
     // Outline texels are never snow: the snow sits inside the art's own
     // outline, which is what keeps a snowy roof apart from the snowy ground.
-    if (depth > 0 && c.a > 0.5 && !is_outline(c, outline_luma)) {
+    if (depth > 0 && c.a > 0.5 && !is_outline(unlit, outline_luma)) {
         // Walk up to the clear texel above. The texels passed on the way that
         // are outline do not count, so `row` is this texel's row in the cap
         // under the outline (1 = the top row of snow). Read straight up, the

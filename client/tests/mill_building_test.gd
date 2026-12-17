@@ -111,6 +111,9 @@ func _setup(state: String) -> Array:
     var world = load("res://scripts/world.gd").new()
     world.objects_node = Node2D.new()
     root.add_child(world.objects_node)
+    if state == "lit":
+        world.current_phase = "night"
+        world._apply_sky(world.EVENING_END)
     world._place_object({"id": "mill", "asset_id": MILL, "x": AT.x, "y": AT.y, "current_state": state,
         "tags": ["business", "wholesaler"]})
     return [world, world.placed_objects["mill"]]
@@ -135,11 +138,17 @@ func _joseph_in(world) -> Node2D:
     return v
 
 
+## The cell of its sheet the wheel shows: the lit one, where it has gone all the
+## way over to its lit look.
 func _wheel_cell(mill: Node2D) -> Rect2:
     var holder: Node2D = mill.get_node_or_null(Doors.WHEEL_NODE)
     if holder == null:
         return Rect2()
-    return (holder.get_child(0) as Sprite2D).region_rect
+    var art: Sprite2D = holder.get_child(0)
+    var cell := art.region_rect
+    if art.material != null and art.get_instance_shader_parameter("lit_level") == 1.0:
+        cell.position += art.get_instance_shader_parameter("lit_shift") * art.texture.get_size()
+    return cell
 
 
 ## How many of a box's rim pixels, in a sheet's cell, differ from the
@@ -279,7 +288,11 @@ func _test_redraw_keeps_door_and_wheel_on_top() -> void:
     var door: Node2D = mill.get_node_or_null(Doors.ART_NODE)
     var at: float = world.building_doors._wheel_at["mill"]
     _check("before: the door is open", door != null and door.visible, true)
+    world.current_phase = "night"
+    world._apply_sky(world.EVENING_END)
     events._on_object_state_changed({"id": "mill", "state": "lit"})
+    world.light_ramps.tick(world.light_ramps.CHANGE_SECONDS)
+    world.building_doors.tick(0.0)
     await process_frame
     _check("redrawn: the same wheel holder", mill.get_node_or_null(Doors.WHEEL_NODE) == wheel and is_instance_valid(wheel), true)
     _check("redrawn: the same door holder", mill.get_node_or_null(Doors.ART_NODE) == door and is_instance_valid(door), true)
