@@ -14,7 +14,8 @@ import (
 //
 // The exposure model, per minute:
 //
-//   - warm (inside a structure whose hearth is lit)  → recover fast
+//   - warm (inside with a fire burning)              → recover fast. The fire is
+//     a fed hearth's, or a villager's home with a villager in it (home_fire.go)
 //   - storm, outdoors                                → accrue at full rate
 //   - storm, outdoors, carrying a warm garment       → accrue slowly (a coat
 //     or cloak is your roof — LLM-410; a PAID upgrade to keep working outside,
@@ -95,11 +96,12 @@ const (
 	DefaultColdProduceSapPct = 50
 )
 
-// actorIsWarm reports whether the actor stands inside a structure whose
-// hearth fire is burning — the superior relief posture. The free relief
-// (a roof alone) is the storm-indoors branch of the rate, not this.
+// actorIsWarm reports whether the actor stands inside a structure with a fire
+// burning, a fed hearth or a home's own (FireWarms) — the superior relief
+// posture. The free relief (a roof alone) is the storm-indoors branch of the
+// rate, not this.
 func actorIsWarm(w *World, a *Actor, now time.Time) bool {
-	return HearthLit(StructureHearth(w.VillageObjects, a.InsideStructureID), now)
+	return FireWarms(w.VillageObjects, a.InsideStructureID, now, w.household())
 }
 
 // FrostAbroad reports whether there is frost in the village: a clear sky on a

@@ -63,6 +63,10 @@ type OrderDelivered struct {
 	Amount      int
 	ConsumerIDs []ActorID
 	LedgerID    LedgerID
+	// ByMessenger: a messenger put the goods in the buyer's hands, and the seller was
+	// not there (LLM-1362). A subscriber that has the seller speak or stand with the
+	// buyer must leave it out.
+	ByMessenger bool
 	At          time.Time
 }
 

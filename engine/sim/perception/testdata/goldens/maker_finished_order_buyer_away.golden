@@ -22,7 +22,7 @@ It is your working hours and you are at your post — stay and look after your w
 
 ## Orders to deliver
 - #18215: 1 shovel for Elizabeth Ellis — made and set by; Elizabeth Ellis is not here and has had no word of it — it keeps until 4 in the afternoon tomorrow, and then the order lapses
-If you wish, you can send word that a finished order is ready: call send_word with the order's number as order_id. Zechariah Fox comes to your shop for it and carries the word, so you need not leave your work, and it costs you nothing.
+If you wish, you can send the messenger about a finished order: call send_messenger with the order's number as order_id. Zechariah Fox comes to your shop for it, so you need not leave your work, and it costs you nothing. The messenger takes the goods to the buyer and hands them over.
 
 ## Your trade
 Every one of your shovels on hand is owed on an order, and none sold this past week. A batch — 1 more — takes about 4 hours, and you have everything you need.

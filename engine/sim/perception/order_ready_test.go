@@ -15,11 +15,17 @@ func promptAt(snap *sim.Snapshot, id sim.ActorID) string {
 	return combinedPrompt(Render(Build(snap, id, nil), DefaultRenderConfig()))
 }
 
-// Order 18215 replayed through the world: the batch lands, the maker sends word with
-// the tool's own command, the messenger really walks, and the buyer's prompt changes
-// when he speaks to her and not before. The order is still open after the hour it
-// lapsed at in the village.
+// Order 18215 replayed through the world: the batch lands, the maker sends the messenger
+// with the tool's own command, the messenger really walks, and the buyer's prompt changes
+// when he speaks to her and not before. As it was, paid in full, he hands her the shovel.
+// With money due he brings word, and the order is still open after the hour it lapsed at
+// in the village.
 func TestOrder18215Replayed(t *testing.T) {
+	t.Run("paid in full", func(t *testing.T) { replayOrder18215(t, 0) })
+	t.Run("with a deposit", func(t *testing.T) { replayOrder18215(t, 4) })
+}
+
+func replayOrder18215(t *testing.T, deposit int) {
 	loc, err := time.LoadLocation("America/New_York")
 	if err != nil {
 		t.Fatal(err)
@@ -68,6 +74,7 @@ func TestOrder18215Replayed(t *testing.T) {
 	w.Settings.Location = loc
 	order := fixture.Orders[shovelOrderID]
 	order.GoodsReadyAt, order.ExpiresAt, order.LedgerID = nil, lapsed, sim.LedgerID(shovelOrderID)
+	order.Deposit = deposit
 	sim.RegisterSummonSubscriber(w)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -89,7 +96,10 @@ func TestOrder18215Replayed(t *testing.T) {
 		snap.LocalDateUTC = time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.UTC)
 		return promptAt(&snap, id)
 	}
-	const untold = "Ezekiel Crane owes you 1 shovel — expires in 858 minutes"
+	untold := "Ezekiel Crane owes you 1 shovel — expires in 858 minutes"
+	if deposit > 0 {
+		untold = "Ezekiel Crane owes you 1 shovel — you've put 4 coins down; 5 still to settle when you collect — expires in 858 minutes"
+	}
 
 	if got := prompt(shovelBuyer, made); !strings.Contains(got, untold) {
 		t.Fatalf("before the batch her line is not %q:\n%s", untold, got)
@@ -98,21 +108,40 @@ func TestOrder18215Replayed(t *testing.T) {
 	if got := prompt(shovelBuyer, made); !strings.Contains(got, untold) {
 		t.Errorf("the batch landed and her line changed before any word came:\n%s", got)
 	}
-	if got := prompt(shovelMaker, made); !strings.Contains(got, "call send_word") {
-		t.Fatalf("the maker is not offered to send word:\n%s", got)
+	if got := prompt(shovelMaker, made); !strings.Contains(got, "call send_messenger") {
+		t.Fatalf("the maker is not offered to send him:\n%s", got)
 	}
-	send(sim.SendOrderWord(shovelMaker, shovelOrderID, "", made))
-	told := func() bool { return w.Published().Orders[shovelOrderID].WordGivenAt != nil }
+	send(sim.SendOrderMessenger(shovelMaker, shovelOrderID, "", made))
+	reached := func() bool {
+		o := w.Published().Orders[shovelOrderID]
+		return o.WordGivenAt != nil || o.State == sim.OrderStateDelivered
+	}
 	// Two chat beats of 1.5 seconds run on the wall clock; the walks run as fast as
 	// the ticks are sent.
-	for deadline := time.Now().Add(20 * time.Second); !told(); time.Sleep(5 * time.Millisecond) {
+	for deadline := time.Now().Add(20 * time.Second); !reached(); time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatal("no word after 20 seconds")
+			t.Fatal("he has not reached her after 20 seconds")
 		}
 		if got := prompt(shovelBuyer, made); !strings.Contains(got, untold) {
 			t.Fatalf("her line changed while the messenger was on his way:\n%s", got)
 		}
 		send(sim.EvaluateLocomotion(made))
+	}
+	if deposit == 0 {
+		snap := w.Published()
+		if her, his := snap.Actors[shovelBuyer].Inventory["shovel"], snap.Actors[shovelMaker].Inventory["shovel"]; her != 1 || his != 0 {
+			t.Errorf("she has %d shovels and he %d, want 1 and 0", her, his)
+		}
+		got := prompt(shovelBuyer, made.Add(3*time.Minute))
+		if !strings.Contains(got, "Zechariah Fox brought you the shovel you ordered from Ezekiel Crane, and you have it now.") ||
+			strings.Contains(got, "## Orders you're waiting on") {
+			t.Errorf("her prompt after the handover:\n%s", got)
+		}
+		if got := prompt(shovelMaker, made.Add(3*time.Minute)); strings.Contains(got, "## Orders to deliver") ||
+			!strings.Contains(got, "nothing more is owed on it") {
+			t.Errorf("his prompt after the handover:\n%s", got)
+		}
+		return
 	}
 	if got := prompt(shovelBuyer, made.Add(3*time.Minute)); !strings.Contains(got,
 		"Ezekiel Crane owes you 1 shovel, made and set by for you at the Blacksmith (destination: blacksmith)") {
@@ -131,9 +160,9 @@ func TestOrder18215Replayed(t *testing.T) {
 	}
 }
 
-// The offer to send word appears only when the maker can, and send_word is named in a
+// The offer to send word appears only when the maker can, and send_messenger is named in a
 // prompt exactly when an order allows it (the tool gate reads the same predicate).
-func TestSendWordIsNamedOnlyWhenItCanBeSent(t *testing.T) {
+func TestSendMessengerIsNamedOnlyWhenItCanBeSent(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		change func(*sim.Snapshot)
@@ -142,7 +171,8 @@ func TestSendWordIsNamedOnlyWhenItCanBeSent(t *testing.T) {
 		{"finished, she is away", nil, true},
 		{"not finished", func(s *sim.Snapshot) { s.Orders[shovelOrderID].GoodsReadyAt = nil }, false},
 		{"he used the shovel", func(s *sim.Snapshot) { s.Actors[shovelMaker].Inventory = nil }, false},
-		{"she has had word", wordGiven, false},
+		{"money is due and she has had word", func(s *sim.Snapshot) { balanceDue(s); wordGiven(s) }, false},
+		{"it is paid, and she has had word", wordGiven, true}, // he can still have it taken to her
 		{"the messenger is out with it", func(s *sim.Snapshot) { s.Orders[shovelOrderID].ErrandOut = true }, false},
 		{"the messenger is busy", func(s *sim.Snapshot) { s.OrderMessenger = "" }, false},
 		{"he is away from the shop", func(s *sim.Snapshot) { s.Actors[shovelMaker].InsideStructureID = "" }, false},
@@ -162,8 +192,8 @@ func TestSendWordIsNamedOnlyWhenItCanBeSent(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := promptAt(finishedShovelSnap(tc.change), shovelMaker)
-			if strings.Contains(got, "call send_word") != tc.want {
-				t.Errorf("send_word named = %v, want %v:\n%s", !tc.want, tc.want, got)
+			if strings.Contains(got, "call send_messenger") != tc.want {
+				t.Errorf("send_messenger named = %v, want %v:\n%s", !tc.want, tc.want, got)
 			}
 		})
 	}
@@ -176,18 +206,48 @@ func TestSendWordIsNamedOnlyWhenItCanBeSent(t *testing.T) {
 	atCourt := Build(finishedShovelSnap(nil), shovelMaker, nil)
 	atCourt.AtCourt = true
 	quietForCourt(&atCourt)
-	if got := combinedPrompt(Render(atCourt, DefaultRenderConfig())); strings.Contains(got, "send_word") {
-		t.Errorf("send_word is named at court:\n%s", got)
+	if got := combinedPrompt(Render(atCourt, DefaultRenderConfig())); strings.Contains(got, "send_messenger") {
+		t.Errorf("send_messenger is named at court:\n%s", got)
 	}
 	for _, sc := range perceptionScenarios {
 		snap, id, warrants := sc.build()
 		p := Build(snap, id, warrants)
 		can := false
 		for _, o := range p.PendingDeliveriesFromMe {
-			can = can || o.CanSendWord()
+			can = can || o.CanSendMessenger()
 		}
-		if named := strings.Contains(combinedPrompt(Render(p, DefaultRenderConfig())), "send_word"); named != can {
-			t.Errorf("%s: send_word named = %v, can be sent = %v", sc.name, named, can)
+		if named := strings.Contains(combinedPrompt(Render(p, DefaultRenderConfig())), "send_messenger"); named != can {
+			t.Errorf("%s: send_messenger named = %v, can be sent = %v", sc.name, named, can)
+		}
+	}
+}
+
+// The instruction says what the messenger does by the rule that decides it
+// (sim.OrderIsCarried): an order for somebody else is not carried, paid or not.
+func TestSendMessengerInstructionFollowsTheRule(t *testing.T) {
+	const carries, tells = "takes the goods to the buyer and hands them over", "brings the buyer word that it is ready, and they come for it"
+	forOthers := func(s *sim.Snapshot) {
+		s.Orders[shovelOrderID].ConsumerIDs = []sim.ActorID{"james"}
+		s.Actors["james"] = &sim.ActorSnapshot{DisplayName: "Moses James"}
+	}
+	second := func(s *sim.Snapshot) {
+		o := *s.Orders[shovelOrderID]
+		o.ID, o.ConsumerIDs = 18216, []sim.ActorID{shovelBuyer}
+		s.Orders[o.ID] = &o
+		s.Actors[shovelMaker].Inventory["shovel"] = 2
+	}
+	for _, tc := range []struct {
+		name    string
+		changes []func(*sim.Snapshot)
+		want    string
+	}{
+		{"paid", nil, carries + "."},
+		{"money due", []func(*sim.Snapshot){balanceDue}, tells},
+		{"paid, for somebody else", []func(*sim.Snapshot){forOthers}, tells},
+		{"one of each", []func(*sim.Snapshot){forOthers, second}, carries + " if the order is paid for and for the buyer alone, and otherwise only brings word that it is ready."},
+	} {
+		if got := promptAt(finishedShovelSnap(tc.changes...), shovelMaker); !strings.Contains(got, tc.want) {
+			t.Errorf("%s: %q is missing:\n%s", tc.name, tc.want, got)
 		}
 	}
 }

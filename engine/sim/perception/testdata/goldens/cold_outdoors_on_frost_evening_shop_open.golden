@@ -5,7 +5,7 @@
 
 
 ## You
-You're cold through to your clothes — the night is freezing hard, and you grow colder the longer you stay out in it. Any roof will stop the frost, fire or no fire; get indoors. Your home, Walker House (destination: walker_house), is shelter for free.
+You're cold through to your clothes — the night is freezing hard, and you grow colder the longer you stay out in it. Any roof will stop the frost, fire or no fire; get indoors. Your home, Walker House (destination: walker_house), is shelter for free, and the fire there will warm you through.
 A sound cloak would keep the frost off you altogether. Use move_to to reach a seller, then pay_with_item once you arrive:
   - buy from General Store (destination: general_store)
 Coins in your purse: 20.

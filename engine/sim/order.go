@@ -225,6 +225,11 @@ type Order struct {
 	// ran out. Set only inside the same command that flips the order Expired, so it
 	// is never persisted: it only picks the words the lapse notice uses.
 	notNeeded bool
+
+	// byMessenger marks an order a messenger handed over for the seller (LLM-1362).
+	// Set only inside the command that flips the order Delivered, like notNeeded: it
+	// only rides the OrderDelivered event.
+	byMessenger bool
 }
 
 // CloneOrder deep-copies an Order. ConsumerIDs slice is copied (Order
@@ -536,6 +541,7 @@ func flipOrderTerminal(w *World, o *Order, terminal OrderState, at time.Time) bo
 			Amount:      o.Amount,
 			ConsumerIDs: append([]ActorID(nil), o.ConsumerIDs...),
 			LedgerID:    o.LedgerID,
+			ByMessenger: o.byMessenger,
 			At:          at,
 		})
 	case OrderStateExpired:

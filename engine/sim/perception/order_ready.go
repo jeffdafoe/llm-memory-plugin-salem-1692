@@ -14,7 +14,9 @@ import (
 // Both used to be told to wait for the other, and the goods lapsed on the shelf. Now:
 //
 //   - the maker reads that the goods are set by, whether the buyer has had word, and
-//     until when they keep; and, while he can, that he may send word (send_word);
+//     until when they keep; and, while he can, that he may send the messenger
+//     (send_messenger), who hands over an order that is paid for and only brings word
+//     of one with money still due;
 //   - the buyer reads nothing new until word reaches them. Then the line says the
 //     goods are made, where, and until when, and while the shop is in its hours it
 //     is a reason to walk there.
@@ -29,15 +31,17 @@ type SetByView struct {
 	// the line says so, whatever became of any word.
 	BuyerIn bool
 
-	// WordGiven, ErrandOut and Failed say how far word of it has come. At most one
-	// is set. Failed holds only until another errand may be offered
+	// Carried: the messenger would take the goods, not only word (sim.OrderIsCarried).
+	Carried bool
+
+	// WordGiven, ErrandOut and Failed say how far it has come to the buyer. Failed holds only until another errand may be offered
 	// (sim.OrderErrandRetryDue).
 	WordGiven bool
 	ErrandOut bool
 	Failed    sim.OrderErrandFailure
 
-	// Messenger, when set, is who would carry the word: the maker can send now. The
-	// send_word tool is offered exactly when an order has it (CanSendWord).
+	// Messenger, when set, is who would go: the maker can send now. The
+	// send_messenger tool is offered exactly when an order has it (CanSendMessenger).
 	Messenger string
 
 	// Until is when the order lapses ("4 in the afternoon tomorrow"), "" unknown.
@@ -75,9 +79,10 @@ func (v *CollectView) errand() bool {
 	return v != nil && (v.With || v.HasWalk() || (v.AtShop && v.Opens == "" && !v.FoundShut))
 }
 
-// CanSendWord reports whether the maker can send word of this order on this turn. The
-// one predicate behind the send_word instruction and the tool (handlers.gateTools).
-func (o OrderView) CanSendWord() bool {
+// CanSendMessenger reports whether the maker can send the messenger about this order on
+// this turn. The
+// one predicate behind the send_messenger instruction and the tool (handlers.gateTools).
+func (o OrderView) CanSendMessenger() bool {
 	return o.SetBy != nil && o.SetBy.Messenger != "" && !o.HeldForCourt
 }
 
@@ -87,16 +92,15 @@ func buildSetBy(snap *sim.Snapshot, sellerID sim.ActorID, seller *sim.ActorSnaps
 	if seller == nil || o.GoodsReadyAt == nil || v.AwaitingMake || len(v.AbsentRecipientNames) == 0 {
 		return nil
 	}
-	s := &SetByView{Until: keptUntilProse(o.ExpiresAt, snap.PublishedAt, snap.VillageLocation)}
+	s := &SetByView{Carried: sim.OrderIsCarried(o), WordGiven: o.WordGivenAt != nil, Until: keptUntilProse(o.ExpiresAt, snap.PublishedAt, snap.VillageLocation)}
 	shop, buyer := seller.WorkStructureID, snap.Actors[o.BuyerID]
 	if shop != "" && seller.InsideStructureID == shop && buyer != nil && buyer.InsideStructureID == shop {
 		s.BuyerIn = true
 		return s
 	}
 	switch {
-	case o.WordGivenAt != nil:
-		s.WordGiven = true
-		return s
+	case s.WordGiven && !s.Carried:
+		return s // they know, and have to come themselves
 	case o.ErrandOut:
 		s.ErrandOut = true
 		return s
@@ -230,16 +234,24 @@ func setByClause(o OrderView) string {
 	switch v := o.SetBy; {
 	case v.BuyerIn:
 		s += fmt.Sprintf("; %s is here in your shop", buyer)
-	case v.WordGiven:
-		s += fmt.Sprintf("; %s has had word of it and can come for it", buyer)
+	case v.ErrandOut && v.Carried:
+		s += fmt.Sprintf("; the messenger is taking it to %s", buyer)
 	case v.ErrandOut:
 		s += fmt.Sprintf("; the messenger is out with word of it to %s", buyer)
-	case v.Failed == sim.OrderErrandAsleep:
-		s += fmt.Sprintf("; the messenger found %s asleep, so they have had no word of it yet", buyer)
-	case v.Failed == sim.OrderErrandAtCourt:
-		s += fmt.Sprintf("; the messenger found %s before the court, so they have had no word of it yet", buyer)
 	case v.Failed != "":
-		s += fmt.Sprintf("; the messenger did not reach %s, so they have had no word of it yet", buyer)
+		switch v.Failed {
+		case sim.OrderErrandAsleep:
+			s += fmt.Sprintf("; the messenger found %s asleep", buyer)
+		case sim.OrderErrandAtCourt:
+			s += fmt.Sprintf("; the messenger found %s before the court", buyer)
+		default:
+			s += fmt.Sprintf("; the messenger did not reach %s", buyer)
+		}
+		if !v.WordGiven {
+			s += ", so they have had no word of it yet"
+		}
+	case v.WordGiven:
+		s += fmt.Sprintf("; %s has had word of it and can come for it", buyer)
 	default:
 		s += fmt.Sprintf("; %s is not here and has had no word of it", buyer)
 	}
@@ -254,17 +266,32 @@ func keptClause(until string) string {
 	return fmt.Sprintf(" — it keeps until %s, and then the order lapses", until)
 }
 
-// renderSendWord writes the send_word instruction: what it does, and that it is his
-// choice. Nothing when no order can have word sent.
-func renderSendWord(b *strings.Builder, orders []OrderView) {
+// renderSendMessenger writes the send_messenger instruction: what it does for the orders
+// that are waiting, and that it is his choice. Nothing when he can send for none.
+func renderSendMessenger(b *strings.Builder, orders []OrderView) {
+	var messenger string
+	carried, word := false, false
 	for _, o := range orders {
-		if !o.CanSendWord() {
+		if !o.CanSendMessenger() {
 			continue
 		}
-		fmt.Fprintf(b, "If you wish, you can send word that a finished order is ready: call send_word with the order's number as order_id. %s comes to your shop for it and carries the word, so you need not leave your work, and it costs you nothing.\n",
-			sanitizeInline(o.SetBy.Messenger))
+		messenger = sanitizeInline(o.SetBy.Messenger)
+		carried = carried || o.SetBy.Carried
+		word = word || !o.SetBy.Carried
+	}
+	if messenger == "" {
 		return
 	}
+	// The rule is sim.OrderIsCarried.
+	does := "takes the goods to the buyer and hands them over"
+	switch {
+	case carried && word:
+		does += " if the order is paid for and for the buyer alone, and otherwise only brings word that it is ready"
+	case word:
+		does = "brings the buyer word that it is ready, and they come for it"
+	}
+	fmt.Fprintf(b, "If you wish, you can send the messenger about a finished order: call send_messenger with the order's number as order_id. %s comes to your shop for it, so you need not leave your work, and it costs you nothing. The messenger %s.\n",
+		messenger, does)
 }
 
 // renderOrderToCollect writes the buyer's line for an order they have had word of.
