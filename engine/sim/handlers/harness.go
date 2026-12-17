@@ -613,7 +613,7 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 			result.LLMErrorClass = cls.String()
 			result.TerminalStatus = llmErrorToStatus(cls, round)
 			if result.TerminalStatus == sim.TickStatusFailedBeforeRender {
-				// The model saw nothing of this turn. The world decides what comes
+				// No answer came back from the first call. The world decides what comes
 				// back (sim/turn_retry.go), about the whole batch: what the prompt
 				// left out is under the same limit.
 				result.FailedBatch = copyWarrants(job.warrants)
