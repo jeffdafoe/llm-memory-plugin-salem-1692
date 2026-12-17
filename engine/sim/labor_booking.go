@@ -264,14 +264,14 @@ func tendBookedOffer(w *World, offer *LaborOffer, now time.Time) {
 	worker := w.Actors[offer.WorkerID]
 	employer := w.Actors[offer.EmployerID]
 	if worker == nil || employer == nil || !LaborHoldsWorker(employer.WorkStructureID) {
-		finalizeLaborTerminal(w, offer, LaborTerminalStateFailedUnavailable, false, now)
+		lapseBooking(w, offer, unkeptBooking(w, offer, false, now), now)
 		return
 	}
 	if now.Before(offer.StartsAt) {
 		return
 	}
 	if now.After(bookingLatestStart(w, employer, offer.StartsAt)) {
-		finalizeLaborTerminal(w, offer, LaborTerminalStateFailedUnavailable, false, now)
+		lapseBooking(w, offer, unkeptBooking(w, offer, false, now), now)
 		return
 	}
 	if bookingHeld(w, worker, employer, now) {

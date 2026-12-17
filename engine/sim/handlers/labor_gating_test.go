@@ -390,3 +390,26 @@ func TestGateTools_HeldLaboring_KeepsPayWithItem(t *testing.T) {
 		t.Errorf("pay_with_item count %d for a held worker with no huddle peer, want 0 (payVerbTools)", got)
 	}
 }
+
+// TestGateTools_CallOffWork — LLM-1352: the tool is there with the line that names the
+// promise, while its other party is in the conversation, and at no other time.
+func TestGateTools_CallOffWork(t *testing.T) {
+	r := laborGatingRegistry(t)
+	cases := []struct {
+		name string
+		p    perception.Payload
+		want bool
+	}{
+		{"nothing promised", perception.Payload{}, false},
+		{"promised, the other away", perception.Payload{BookedWork: &perception.BookedJobView{LaborID: 4}}, false},
+		{"promised, the owner here", perception.Payload{BookedWork: &perception.BookedJobView{LaborID: 4, WithYou: true}}, true},
+		{"one of two hands here", perception.Payload{BookedHands: []perception.BookedJobView{{LaborID: 4}, {LaborID: 5, WithYou: true}}}, true},
+		{"answering the court", perception.Payload{BookedWork: &perception.BookedJobView{LaborID: 4, WithYou: true, AtCourt: true}}, false},
+	}
+	for _, tc := range cases {
+		tc.p.ActorID, tc.p.Surroundings = "lewis", speakAudience()
+		if got := specNameSet(gateTools(r, tc.p, nil))[callOffWorkToolName] == 1; got != tc.want {
+			t.Errorf("%s: offered = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

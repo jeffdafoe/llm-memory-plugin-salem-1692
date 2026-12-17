@@ -136,6 +136,10 @@ type LaborResolved struct {
 	// from the never-started one (a non-event). LLM-165.
 	WorkPerformed bool
 
+	// Lapse is set when a job agreed for the next opening never began: who called it off,
+	// or who did not come (LLM-1352, labor_lapse.go). Nil on every other terminal.
+	Lapse *BookingLapse
+
 	SceneID  SceneID
 	HuddleID HuddleID
 	At       time.Time

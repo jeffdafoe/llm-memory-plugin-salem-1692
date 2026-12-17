@@ -382,6 +382,9 @@ const (
 	InteractionLeftWorkerUnpaid InteractionKind = "left_worker_unpaid"
 	InteractionWorkDeclinedBy   InteractionKind = "work_declined_by"
 	InteractionDeclinedWork     InteractionKind = "declined_work"
+	// A job promised for the next opening that never began: called off, or one of the two
+	// did not come (LLM-1352). One kind for both sides; the text says who.
+	InteractionWorkFellThrough InteractionKind = "work_fell_through"
 	// Commission partial-payment expiry (LLM-357): a made-to-order deal with a
 	// deposit that lapsed at Ready. KeptDeposit/ForfeitedDeposit are the
 	// buyer-fault pair (the buyer never collected, so the seller kept the deposit

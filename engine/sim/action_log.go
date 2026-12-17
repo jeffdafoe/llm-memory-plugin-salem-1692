@@ -300,6 +300,14 @@ const (
 	// passive one. Never read by the coin-record seed — no coin moved.
 	ActionTypeLaborUnpaid ActionType = "labor_unpaid"
 
+	// ActionTypeLaborLapsed — a job agreed for the next opening that never began: called
+	// off, or one of the two did not come (LLM-1352, labor_lapse.go RecordLaborLapse). One
+	// row per party, in the shape of labor_unpaid: ActorID is that party, Text their line,
+	// CounterpartyName the other, Amount the agreed coins, which did NOT move. No HuddleID.
+	// Durable {labor_id, role, counterparty, counterparty_actor_id, amount, duration_min,
+	// outcome, by, why, place, payment, text}. Never read by the coin-record seed.
+	ActionTypeLaborLapsed ActionType = "labor_lapsed"
+
 	// ActionTypeLeftNote — a player pinned a note to a door nobody answered
 	// (LLM-19, door_note.go LeaveDoorNote). DURABLE-ONLY: ActorID is the author;
 	// payload {note_id, structure_id, recipient, text}.

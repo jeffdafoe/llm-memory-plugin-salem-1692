@@ -1,6 +1,7 @@
 package court
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -336,5 +337,22 @@ func TestRenderEvents_OneLineForBothPartiesRows(t *testing.T) {
 		if lines[i] != want[i] {
 			t.Fatalf("line %d = %q, want %q", i, lines[i], want[i])
 		}
+	}
+}
+
+// TestRenderEvents_LapsedWorkIsOneLine — LLM-1352: a promised job that never began has a
+// row for each of the two, and the Magistrate reads one line that says who did not come.
+func TestRenderEvents_LapsedWorkIsOneLine(t *testing.T) {
+	at := time.Date(2026, 12, 17, 14, 30, 0, 0, time.UTC)
+	row := func(who, role, other string) sim.SimDayEvent {
+		return sim.SimDayEvent{Kind: sim.ActionTypeLaborLapsed, Speaker: who, At: at, Source: "engine", Payload: map[string]any{
+			"labor_id": float64(39), "role": role, "counterparty": other, "outcome": "owner_absent", "why": "asleep",
+			"place": "the General Store", "text": "the line written to " + who,
+		}}
+	}
+	got := renderEvents([]sim.SimDayEvent{row("Lewis Walker", "worker", "Josiah Thorne"), row("Josiah Thorne", "employer", "Lewis Walker")}, time.UTC)
+	const want = "Lewis Walker had promised to work for Josiah Thorne at the General Store, but Josiah Thorne was not there when it was to begin, being asleep"
+	if len(got) != 1 || !strings.HasSuffix(got[0], want) {
+		t.Errorf("lines = %q, want one ending in %q", got, want)
 	}
 }

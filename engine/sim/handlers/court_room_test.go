@@ -30,6 +30,7 @@ func TestGateTools_AtCourt(t *testing.T) {
 	p.LaborOffersForMe = []perception.LaborOfferView{{}}
 	p.CanSolicitWork = true
 	p.HireableWorkers = []sim.ActorID{"peer"}
+	p.BookedWork = &perception.BookedJobView{LaborID: 4, Other: "peer", WithYou: true}
 	p.PendingDeliveriesFromMe = []perception.OrderView{
 		{Item: "nights_stay"},
 		{Item: "shovel", AbsentRecipientNames: []string{"Elizabeth"}, SetBy: &perception.SetByView{Messenger: "Zechariah Fox"}},

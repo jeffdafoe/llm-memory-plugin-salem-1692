@@ -175,6 +175,13 @@ func EvaluateLaborLedgerSweep(now time.Time) Command {
 				// matching the accept-time never-started path). There is no worker
 				// mirror to clear — an EnRoute offer never set StateLaboring /
 				// LaboringUntil (that only happens on the flip to Working).
+				//
+				// A job that was booked is not let go in silence: both are told who was
+				// missing (LLM-1352).
+				if !o.StartsAt.IsZero() {
+					lapseBooking(w, o, unkeptBooking(w, o, true, now), now)
+					continue
+				}
 				finalizeLaborTerminal(w, o, LaborTerminalStateFailedUnavailable, false, now)
 			}
 			for _, id := range completed {

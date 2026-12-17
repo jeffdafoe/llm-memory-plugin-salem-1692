@@ -1084,6 +1084,7 @@ func registerTools(r *handlers.Registry, searcher llm.MemorySearcher, writer llm
 		{"offer_work", handlers.RegisterOfferWork},
 		{"accept_work", handlers.RegisterAcceptWork},
 		{"decline_work", handlers.RegisterDeclineWork},
+		{"call_off_work", handlers.RegisterCallOffWork},
 		// pay-with-item resolution group: advertised only to a seller with a
 		// pending offer (accept/decline/counter) or a buyer with a standing one
 		// (withdraw) — the pay_with_item head itself is in the common block above.

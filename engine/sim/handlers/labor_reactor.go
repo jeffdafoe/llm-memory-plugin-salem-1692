@@ -116,4 +116,5 @@ func RegisterLaborHandlers(w *sim.World) {
 	w.Subscribe(sim.SubscriberFunc(handleLaborOfferReceivedWarrants))
 	w.Subscribe(sim.SubscriberFunc(handleLaborSettledWarrants))
 	w.Subscribe(sim.SubscriberFunc(handleLaborUnpaidNotices))
+	w.Subscribe(sim.SubscriberFunc(handleLaborLapseNotices))
 }

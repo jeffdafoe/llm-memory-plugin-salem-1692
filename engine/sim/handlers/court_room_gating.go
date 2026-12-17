@@ -22,10 +22,11 @@ var courtRoomOffTools = map[string]struct{}{
 	"accept_gift":  {},
 	"decline_gift": {},
 	// Work for pay.
-	"solicit_work": {},
-	"offer_work":   {},
-	"accept_work":  {},
-	"decline_work": {},
+	"solicit_work":      {},
+	"offer_work":        {},
+	"accept_work":       {},
+	"decline_work":      {},
+	callOffWorkToolName: {},
 	// Sending a messenger for somebody takes the sender out to the summoning place, and
 	// word of a finished order is sent from the sender's shop.
 	"summon":              {},

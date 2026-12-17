@@ -129,9 +129,12 @@ func pendingStart(snap *sim.Snapshot, o *sim.LaborOffer) string {
 }
 
 // bookedView projects a booked offer for one of its two sides.
-func bookedView(snap *sim.Snapshot, o *sim.LaborOffer, other sim.ActorID) BookedJobView {
+func bookedView(snap *sim.Snapshot, o *sim.LaborOffer, subject, other sim.ActorID) BookedJobView {
+	s, with := snap.Actors[subject], snap.Actors[other]
 	return BookedJobView{
+		LaborID:     o.ID,
 		Other:       other,
+		WithYou:     s != nil && with != nil && s.CurrentHuddleID != "" && s.CurrentHuddleID == with.CurrentHuddleID,
 		When:        sim.LaborStartProse(o.StartsAt, snap.PublishedAt, snap.VillageLocation),
 		Place:       workplaceLabel(snap, snap.Actors[o.EmployerID]),
 		Due:         !snap.PublishedAt.Before(o.StartsAt),
@@ -149,7 +152,7 @@ func buildBookedWork(snap *sim.Snapshot, subject sim.ActorID) *BookedJobView {
 	if o == nil {
 		return nil
 	}
-	v := bookedView(snap, o, o.EmployerID)
+	v := bookedView(snap, o, subject, o.EmployerID)
 	return &v
 }
 
@@ -168,9 +171,33 @@ func buildBookedHands(snap *sim.Snapshot, subject sim.ActorID) []BookedJobView {
 	var out []BookedJobView
 	for _, id := range ids {
 		o := snap.LaborLedger[id]
-		out = append(out, bookedView(snap, o, o.WorkerID))
+		out = append(out, bookedView(snap, o, subject, o.WorkerID))
 	}
 	return out
+}
+
+// CanCallOffWork reports whether call_off_work is on offer: the subject reads of a promised
+// job whose other party is in the conversation (LLM-1352). The line and the tool read the
+// same views.
+func CanCallOffWork(p Payload) bool {
+	if p.BookedWork != nil && p.BookedWork.canCallOff() {
+		return true
+	}
+	for _, h := range p.BookedHands {
+		if h.canCallOff() {
+			return true
+		}
+	}
+	return false
+}
+
+func (v BookedJobView) canCallOff() bool { return v.WithYou && !v.AtCourt }
+
+// renderCallOff is the way out of a promise, given only while the other one is there.
+func renderCallOff(b *strings.Builder, v BookedJobView, name string) {
+	if v.canCallOff() {
+		fmt.Fprintf(b, "%s is here with you: only if the promise cannot be kept, call it off with call_off_work (offer id %d), telling them in say.\n", name, v.LaborID)
+	}
 }
 
 // renderBookedWork is the worker's line for a job he has promised. Before its time it
@@ -188,6 +215,7 @@ func renderBookedWork(b *strings.Builder, v *BookedJobView, nameOf func(sim.Acto
 	default:
 		fmt.Fprintf(b, "You have promised to work for %s: %s. You are expected there %s, when %s opens; until then your time is your own.\n", nameOf(v.Other), terms, v.When, v.Place)
 	}
+	renderCallOff(b, *v, nameOf(v.Other))
 }
 
 // renderBookedHands is the owner's side: who comes, when, and what they are owed.
@@ -207,6 +235,7 @@ func renderBookedHands(b *strings.Builder, hands []BookedJobView, nameOf func(si
 		default:
 			fmt.Fprintf(b, "%s has promised to work for you, about %s. They come %s, when you open %s, so be there then; %s owed when it's done.\n", worker, length, h.When, h.Place, owed)
 		}
+		renderCallOff(b, h, worker)
 	}
 	b.WriteString("Don't hire someone else for the same work meanwhile.\n\n")
 }

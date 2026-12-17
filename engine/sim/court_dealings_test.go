@@ -177,6 +177,11 @@ func TestCourtDealingKinds(t *testing.T) {
 			d.row(d.at(15, 12, 0), "hannah", "labor_unpaid", `{"counterparty_actor_id":"josiah","labor_id":3,"role":"employer","text":"Josiah Thorne finished the work for you, but you could not pay the 6 coins agreed for it."}`)
 			d.row(d.at(15, 12, 0), "josiah", "labor_unpaid", `{"counterparty_actor_id":"hannah","labor_id":3,"role":"worker","text":"You finished the work for Hannah Boggs, but Hannah Boggs could not pay the 6 coins agreed for it."}`)
 		}, []side{{"Josiah Thorne finished the work for you, but you could not pay the 6 coins agreed for it.", "You finished the work for Hannah Boggs, but Hannah Boggs could not pay the 6 coins agreed for it."}}},
+		{"work promised for the morning, and the hand did not come", func(d *dealingsTest) {
+			d.row(d.at(15, 8, 0), "hannah", "hired", `{"worker":"Josiah Thorne","amount":6,"labor_id":3}`)
+			d.row(d.at(15, 12, 0), "hannah", "labor_lapsed", `{"counterparty_actor_id":"josiah","labor_id":3,"role":"employer","text":"Josiah Thorne had promised to work for you at the Inn, but Josiah Thorne did not come."}`)
+			d.row(d.at(15, 12, 0), "josiah", "labor_lapsed", `{"counterparty_actor_id":"hannah","labor_id":3,"role":"worker","text":"You had promised to work for Hannah Boggs at the Inn, but you did not come."}`)
+		}, []side{{"Josiah Thorne had promised to work for you at the Inn, but Josiah Thorne did not come.", "You had promised to work for Hannah Boggs at the Inn, but you did not come."}}},
 		{"a gift", func(d *dealingsTest) {
 			d.row(d.at(15, 8, 0), "hannah", "paid", `{"recipient_actor_id":"josiah","amount":0,"for":"","ledger_id":7,"consume_now":false,"pay_items":[{"item":"meat","qty":1}]}`)
 		}, []side{{"You gave Josiah Thorne 1 cut of meat as a gift.", "Hannah Boggs gave you 1 cut of meat as a gift."}}},

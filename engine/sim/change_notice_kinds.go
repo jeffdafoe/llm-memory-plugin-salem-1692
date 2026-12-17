@@ -21,6 +21,7 @@ import (
 const (
 	NoticeKindBookingLapsed       NoticeKind = "booking_lapsed"        // a lodging booking lapsed untaken (LLM-1013)
 	NoticeKindLaborUnpaid         NoticeKind = "labor_unpaid"          // a finished job went unpaid (LLM-1014)
+	NoticeKindLaborLapsed         NoticeKind = "labor_lapsed"          // a promised job never began (LLM-1352)
 	NoticeKindEstateRateCollected NoticeKind = "estate_rate_collected" // the constable took the estate rate (LLM-1016)
 	NoticeKindLodgingEnded        NoticeKind = "lodging_ended"         // a lodger's room ended at checkout (LLM-1017)
 	NoticeKindOrderLapsed         NoticeKind = "order_lapsed"          // a Ready goods order lapsed undelivered (LLM-993)
@@ -131,6 +132,17 @@ func (c LaborUnpaidChange) Line() string {
 	}
 	return LaborUnpaidWorkerNarration(c.CounterpartyName, c.Reward, c.rewardItems)
 }
+
+// LaborLapsedChange is one party's side of a promised job that never began (LLM-1352,
+// labor_lapse.go). Text is the line their labor_lapsed row carries.
+type LaborLapsedChange struct {
+	LaborID LaborID
+	Text    string
+}
+
+func (LaborLapsedChange) isNoticeData()    {}
+func (LaborLapsedChange) Kind() NoticeKind { return NoticeKindLaborLapsed }
+func (c LaborLapsedChange) Line() string   { return c.Text }
 
 // EstateRateCollectedChange is the payer's side of an estate-rate collection
 // (LLM-1016). At is the collection instant, the identity the "## You" purse

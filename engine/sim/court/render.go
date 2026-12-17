@@ -152,7 +152,7 @@ func pairKey(e sim.SimDayEvent) string {
 		if id := num(e.Payload, "order_id"); id > 0 {
 			return string(e.Kind) + ":" + strconv.Itoa(id)
 		}
-	case sim.ActionTypeLaborUnpaid:
+	case sim.ActionTypeLaborUnpaid, sim.ActionTypeLaborLapsed:
 		if id := num(e.Payload, "labor_id"); id > 0 {
 			return string(e.Kind) + ":" + strconv.Itoa(id)
 		}
@@ -261,6 +261,10 @@ func renderEvent(e sim.SimDayEvent) string {
 		}
 	case sim.ActionTypeLaborUnpaid:
 		if line := laborUnpaidLine(who, p); line != "" {
+			return line
+		}
+	case sim.ActionTypeLaborLapsed:
+		if line := laborLapsedLine(who, p); line != "" {
 			return line
 		}
 	}
@@ -421,6 +425,15 @@ func laborUnpaidLine(who string, p map[string]any) string {
 		return fmt.Sprintf("%s finished the work, but the employer had left, and the agreed wage of %s went unpaid", worker, wage)
 	}
 	return fmt.Sprintf("%s finished the work for %s, but %s could not pay the agreed wage of %s", worker, employer, employer, wage)
+}
+
+// laborLapsedLine is the court's line for a promised job that never began (LLM-1352).
+func laborLapsedLine(who string, p map[string]any) string {
+	worker, employer, ok := pairNames(who, p, sim.LaborRoleWorker, sim.LaborRoleEmployer, "", "")
+	if !ok || str(p, "outcome") == "" {
+		return ""
+	}
+	return sim.BookingLapseFromPayload(func(key string) string { return str(p, key) }).ThirdPersonLine(worker, employer)
 }
 
 func withReason(line, reason string) string {

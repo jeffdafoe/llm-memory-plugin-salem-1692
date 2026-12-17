@@ -92,6 +92,13 @@ func advanceEnRouteOffer(w *World, offer *LaborOffer, at time.Time) {
 		// (LLM-1358).
 		return
 	case ownerPresent && actorAtWorkpost(w, worker, ws):
+		// The pay was agreed the day before or earlier, and may be gone: then a booked job
+		// does not begin, rather than go unpaid after hours of work (LLM-1352). A job for
+		// now was checked at the accept, minutes ago.
+		if !offer.StartsAt.IsZero() && !employerCanCoverLaborReward(w, employer, offer) {
+			lapseBooking(w, offer, BookingLapse{Outcome: BookingOwnerCannotPay, Payment: formatPayment(offer.Reward, offer.RewardItems)}, at)
+			return
+		}
 		// Worker at the post with the owner present — the work begins.
 		startLaborWork(w, offer, worker, employer, at)
 	case ownerPresent:

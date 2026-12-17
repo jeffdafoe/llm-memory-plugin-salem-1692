@@ -48,6 +48,7 @@ import (
 //   ├─> w.Subscribe(handleHiredActionLog)
 //   ├─> w.Subscribe(handleLaborResolvedActionLog)
 //   ├─> w.Subscribe(handleLaborUnpaidActionLog)
+//   ├─> w.Subscribe(handleLaborLapseActionLog)
 //   └─> go runActionLogSweep(ctx, w)
 //        ├─> immediate first compaction
 //        └─> time.Ticker @ ActionLogSweepInterval until ctx.Done
@@ -78,7 +79,7 @@ import (
 // controls how promptly memory is reclaimed.
 const defaultActionLogSweepInterval = 1 * time.Hour
 
-// RegisterActionLog wires the sixteen event subscribers and spawns the
+// RegisterActionLog wires the seventeen event subscribers and spawns the
 // compaction sweep goroutine. Must run on the world goroutine — call
 // before World.Run, or from inside a Command.Fn.
 //
@@ -112,6 +113,7 @@ func RegisterActionLog(ctx context.Context, w *sim.World) {
 	w.Subscribe(sim.SubscriberFunc(handleHiredActionLog))
 	w.Subscribe(sim.SubscriberFunc(handleLaborResolvedActionLog))
 	w.Subscribe(sim.SubscriberFunc(handleLaborUnpaidActionLog))
+	w.Subscribe(sim.SubscriberFunc(handleLaborLapseActionLog))
 	w.Subscribe(sim.SubscriberFunc(handleOmenNoticedActionLog))
 	w.Subscribe(sim.SubscriberFunc(handleWardPlacedActionLog))
 	// Cadence contract, phase one — default now, settings-resolved interval once the
@@ -1418,6 +1420,15 @@ func handleLaborUnpaidActionLog(w *sim.World, evt sim.Event) {
 		return
 	}
 	sim.RecordLaborUnpaid(w, resolved)
+}
+
+// handleLaborLapseActionLog writes the labor_lapsed ring entry and durable row for each
+// party of a promised job that never began (LLM-1352). sim.RecordLaborLapse is a no-op for
+// every other terminal.
+func handleLaborLapseActionLog(w *sim.World, evt sim.Event) {
+	if resolved, ok := evt.(*sim.LaborResolved); ok {
+		sim.RecordLaborLapse(w, resolved)
+	}
 }
 
 // formatItemQty renders an item kind for the action log's Text field.

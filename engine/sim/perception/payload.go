@@ -1468,6 +1468,7 @@ type HandOnTheWayView struct {
 // the morning"), Place the employer's workplace. Due: the opening has passed and the
 // worker has not set out, because he sleeps, eats or is held elsewhere.
 type BookedJobView struct {
+	LaborID     sim.LaborID
 	Other       sim.ActorID
 	When        string
 	Place       string
@@ -1475,6 +1476,9 @@ type BookedJobView struct {
 	Reward      int
 	RewardItems []sim.ItemKindQty
 	DurationMin int
+	// WithYou: the other party is in the subject's conversation, so the promise can be
+	// called off. It carries the cue and, through CanCallOffWork, the tool.
+	WithYou bool
 	// AtCourt: as in LaboringView.
 	AtCourt bool
 }

@@ -722,6 +722,84 @@ func HandleDeclineWork(in HandlerInput) (sim.Command, error) {
 	}}, nil
 }
 
+// ====================================================================
+// call_off_work — either party of a job promised for the next opening (LLM-1352)
+// ====================================================================
+
+// CallOffWorkArgs is the decoded shape of the call_off_work tool's arguments. Say is
+// required, unlike on the answers: a promise is taken back aloud or not at all.
+type CallOffWorkArgs struct {
+	LaborID LenientID
+	Say     string
+}
+
+var callOffWorkSchema = json.RawMessage(`{
+    "type": "object",
+    "properties": {
+        "labor_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The numeric labor ID of the promised work. Your perception of the promise gives it."
+        },
+        "say": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "description": "What you say aloud to tell them, in your own voice (e.g. 'I'll not be able to come in the morning after all — my back has gone.'). Spoken to the other party."
+        }
+    },
+    "required": ["labor_id", "say"],
+    "additionalProperties": false
+}`)
+
+const callOffWorkDescription = "Call off work that is promised for the next opening and has not begun — yours to do, or yours to be done. " +
+	"Only to their face, while the two of you are in conversation, and aloud: pass your words in `say`, not with the speak tool. " +
+	"The promise is then over, nobody comes, and nothing is owed. Use it only when the promise cannot be kept."
+
+// DecodeCallOffWorkArgs parses raw args into a CallOffWorkArgs.
+func DecodeCallOffWorkArgs(raw json.RawMessage) (any, error) {
+	id, say, err := decodeLaborIDAndSay(raw, "call_off_work")
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(say) == "" {
+		return nil, modelSafef("call_off_work: say is required — tell them aloud that you call it off")
+	}
+	return CallOffWorkArgs{LaborID: id, Say: say}, nil
+}
+
+// HandleCallOffWork is the CommitFn for the call_off_work tool: the promise ends first, and
+// the words follow, HandleDeclineWork's order and reason.
+func HandleCallOffWork(in HandlerInput) (sim.Command, error) {
+	args, ok := in.Args.(CallOffWorkArgs)
+	if !ok {
+		return sim.Command{}, fmt.Errorf("call_off_work: handler received unexpected args type %T", in.Args)
+	}
+	say, err := normalizeSayLine("call_off_work", args.Say)
+	if err != nil {
+		return sim.Command{}, err
+	}
+	actorID := in.ActorID
+	hasNewNews := in.HasNewNews
+	now := time.Now().UTC()
+	laborID := sim.LaborID(args.LaborID)
+	return sim.Command{Fn: func(w *sim.World) (any, error) {
+		res, err := sim.CallOffWork(actorID, laborID, now).Fn(w)
+		if err != nil {
+			return nil, err
+		}
+		done, ok := res.(sim.LaborCallOffResult)
+		if !ok {
+			return res, nil
+		}
+		done.Announced, done.SayRefused = sim.SpeakAlongside(
+			w, actorID, say, done.OtherName, hasNewNews, now,
+			fmt.Sprintf("call_off_work ended booking %d", laborID),
+		)
+		return done, nil
+	}}, nil
+}
+
 // ---- shared helpers --------------------------------------------------
 
 // laborCounterpartyName resolves the display name of the party on the other side

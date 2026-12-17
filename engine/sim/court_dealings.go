@@ -42,7 +42,7 @@ const (
 // what the buyer's `paid` row says.
 var CourtDealingKinds = []ActionType{
 	ActionTypePaid, ActionTypeDelivered, ActionTypeRefunded, ActionTypeHired, ActionTypeLabored, ActionTypeCollected,
-	ActionTypeOrderLapsed, ActionTypeBookingLapsed, ActionTypeLaborUnpaid,
+	ActionTypeOrderLapsed, ActionTypeBookingLapsed, ActionTypeLaborUnpaid, ActionTypeLaborLapsed,
 }
 
 // CourtRecordRow is one such row. ActorID is whose row it is: the payer of a `paid` row,
@@ -149,7 +149,7 @@ func CourtDealingsFrom(c *CourtCase, rows []CourtRecordRow, names map[ActorID]st
 }
 
 // courtRowOther is the other person in a row: by id where the row has one, else by a name
-// that one person has. The rows of a job that nobody paid name somebody by id or not at
+// that one person has. The rows of a job that nobody paid, or that never began, name somebody by id or not at
 // all (RecordLaborUnpaid), and a lapse row marks a traveler.
 func courtRowOther(r CourtRecordRow, byName map[string][]ActorID) (ActorID, bool) {
 	idKey, nameKey := "recipient_actor_id", "recipient"
@@ -162,7 +162,7 @@ func courtRowOther(r CourtRecordRow, byName map[string][]ActorID) (ActorID, bool
 		idKey, nameKey = "payer_actor_id", "payer"
 	case ActionTypeOrderLapsed, ActionTypeBookingLapsed:
 		idKey, nameKey = "counterparty_actor_id", "counterparty"
-	case ActionTypeLaborUnpaid:
+	case ActionTypeLaborUnpaid, ActionTypeLaborLapsed:
 		idKey, nameKey = "counterparty_actor_id", ""
 	}
 	if id := rowText(r, idKey); id != "" {
@@ -259,7 +259,7 @@ func courtDealingText(me ActorID, other string, r CourtRecordRow, rows []CourtRe
 		}
 		return in(fmt.Sprintf("You collected %s from %s for the town, the rate on the estate.", coins, other),
 			fmt.Sprintf("You paid %s %s for the town, the rate on your estate.", other, coins))
-	case ActionTypeOrderLapsed, ActionTypeBookingLapsed, ActionTypeLaborUnpaid:
+	case ActionTypeOrderLapsed, ActionTypeBookingLapsed, ActionTypeLaborUnpaid, ActionTypeLaborLapsed:
 		// Each of the two has a row, written to them as "you" (LLM-993, LLM-1014).
 		if mine {
 			return rowText(r, "text")
@@ -348,7 +348,7 @@ func sameSale(paid, handed CourtRecordRow) bool {
 }
 
 // endsJob: f is the end of the job that hired began, in a row that I have a line for: the
-// paid work, or my own row on work that nobody paid. Job numbers start again with each
+// paid work, or my own row on work that nobody paid or that never began. Job numbers start again with each
 // engine start, so an end belongs to the last hiring before it that has its number.
 func endsJob(me ActorID, hired, f CourtRecordRow, rows []CourtRecordRow) bool {
 	employer, job := hired.ActorID, rowNumber(hired.Payload, "labor_id")
@@ -360,7 +360,7 @@ func endsJob(me ActorID, hired, f CourtRecordRow, rows []CourtRecordRow) bool {
 		if f.ActorID == employer {
 			return false // the other way round: here the employer did the work
 		}
-	case ActionTypeLaborUnpaid:
+	case ActionTypeLaborUnpaid, ActionTypeLaborLapsed:
 		if f.ActorID != me || rowText(f, "text") == "" || (rowText(f, "role") == "employer") != (me == employer) {
 			return false
 		}

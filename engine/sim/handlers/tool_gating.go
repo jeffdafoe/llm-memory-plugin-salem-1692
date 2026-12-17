@@ -59,6 +59,11 @@ var laborResponseTools = map[string]struct{}{
 	"decline_work": {},
 }
 
+// callOffWorkToolName — taking back a promise of work (LLM-1352). Advertised ONLY beside the
+// line that names the promise while its other party is in the conversation
+// (perception.CanCallOffWork), because sim.CallOffWork refuses it otherwise.
+const callOffWorkToolName = "call_off_work"
+
 // laborAbandonTools are the commerce/trade tools stripped from a LABORING
 // worker's advertised set (LLM-230): each would turn her from the job she
 // committed to toward trade of her own (selling, bartering, hiring), and none
@@ -541,6 +546,7 @@ func gateTools(r *Registry, payload perception.Payload, snap *sim.Snapshot) []ll
 	hasLaborOffer := len(perception.PendingLaborOffers(payload)) > 0
 	canSolicitWork := payload.CanSolicitWork
 	canOfferWork := len(payload.HireableWorkers) > 0
+	canCallOffWork := perception.CanCallOffWork(payload)
 	canLetIn := len(payload.AtYourDoor) > 0
 	hasGift := len(perception.PendingGiftsForMe(payload)) > 0
 	// LLM-455 talk-only rounds: strip a merchant visitor's commerce tools when he is on his
@@ -788,6 +794,9 @@ func gateTools(r *Registry, payload perception.Payload, snap *sim.Snapshot) []ll
 		// the tools appear exactly when there's an offer to answer and never as
 		// noise + a labor_id-hallucination vector.
 		if _, gated := laborResponseTools[spec.Name]; gated && !hasLaborOffer {
+			continue
+		}
+		if spec.Name == callOffWorkToolName && !canCallOffWork {
 			continue
 		}
 		// gift-response consumer (LLM-138): advertise accept_gift/decline_gift only

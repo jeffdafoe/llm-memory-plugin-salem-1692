@@ -62,6 +62,8 @@ func noticeLineText(d sim.NoticeData) string {
 		return c.Line()
 	case sim.LaborUnpaidChange:
 		return c.Line()
+	case sim.LaborLapsedChange:
+		return c.Line()
 	case sim.EstateRateCollectedChange:
 		return c.Line()
 	case sim.LodgingEndedChange:
