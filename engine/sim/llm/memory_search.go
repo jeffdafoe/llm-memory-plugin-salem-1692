@@ -47,3 +47,20 @@ type MemoryHit struct {
 type MemorySearcher interface {
 	SearchMemory(ctx context.Context, namespace, query, slugPrefix string, limit int) ([]MemoryHit, error)
 }
+
+// OwnNotesSearcher is the search the engine runs FOR an NPC when it comes
+// somewhere or meets somebody (handlers/own_notes.go, LLM-1374), where
+// MemorySearcher is the search the NPC asks for with recall. Two things differ:
+//
+//   - The notes it returns are not marked as read. A read resets a note's decay
+//     age and keeps it from memorize's least-recently-used prune, so a search
+//     that nobody asked for would hold the same few notes forever.
+//   - It returns nothing when the API could only match words (an embeddings
+//     outage). Those scores are on another scale, so a cutoff on them means
+//     nothing.
+//
+// The arguments, the scoping rule and "an empty result is not an error" are
+// MemorySearcher's.
+type OwnNotesSearcher interface {
+	SearchOwnNotes(ctx context.Context, namespace, query, slugPrefix string, limit int) ([]MemoryHit, error)
+}

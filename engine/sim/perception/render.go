@@ -304,6 +304,9 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	renderBakeChoice(&ephemeral, p.BakeChoice)
 	renderWard(&ephemeral, p.WardWant, p.WardPlace)
 	renderRelationships(&ephemeral, p.Relationships)
+	// LLM-1374: his own notes, before the counted record for the same reason as
+	// the impressions above.
+	renderOwnNotes(&ephemeral, p.OwnNotes, p.RenderedAt)
 	// LLM-572: the counted record, immediately after the impression distilled from
 	// it. The adjacency IS the fix — a money claim and the ground truth about that
 	// money have to be readable in one breath, or the more confident account wins.

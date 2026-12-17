@@ -354,6 +354,12 @@ func buildSettingRegistry() []SettingSpec {
 		durationSetting("court_floor_minutes", SettingEffectImmediate, func(s *WorldSettings) *time.Duration { return &s.CourtFloorTime }),
 		intSetting("court_floor_rounds", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.CourtFloorRounds }),
 		intSetting("court_floor_case_limit", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.CourtFloorCases }),
+		// LLM-1374: a villager's own notes on arrival, off by default. Both are read
+		// from the snapshot at the start of each turn.
+		// memory-api must know no_access_stamp before this goes on: an older one marks
+		// every note a search returns as read, which changes what memorize prunes.
+		boolSetting("own_notes_enabled", SettingEffectImmediate, func(s *WorldSettings) *bool { return &s.OwnNotesEnabled }),
+		pctSetting("own_notes_min_score_pct", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.OwnNotesMinScorePct }),
 		intSetting("visitor_coin_band_low", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.VisitorCoinBandLow }),
 		intSetting("visitor_coin_band_high", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.VisitorCoinBandHigh }),
 		intSetting("visitor_sell_weight_permille", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.VisitorSellWeightPermille }),

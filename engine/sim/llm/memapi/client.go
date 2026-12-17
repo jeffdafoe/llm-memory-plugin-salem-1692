@@ -415,6 +415,9 @@ type searchMemoryRequest struct {
 	Namespace  string `json:"namespace"`
 	SlugPrefix string `json:"slug_prefix,omitempty"`
 	Limit      int    `json:"limit"`
+	// NoAccessStamp asks the API not to mark the returned notes as read
+	// (LLM-1374). An API that does not know the field ignores it and marks them.
+	NoAccessStamp bool `json:"no_access_stamp,omitempty"`
 }
 
 // searchMemoryHitWire is one note-grouped result on the wire. Mirrors v1's
@@ -496,28 +499,49 @@ func (f *flexTime) UnmarshalJSON(b []byte) error {
 
 type searchMemoryResponse struct {
 	Results []searchMemoryHitWire `json:"results"`
+	// Mode is "vector", or searchModeKeyword when the API could not embed the
+	// query and matched words instead.
+	Mode string `json:"mode"`
 }
+
+const searchModeKeyword = "keyword"
 
 // SearchMemory implements llm.MemorySearcher. POSTs /v1/memory/search scoped
 // to a single namespace with the salem-engine API key — the port of v1's
 // npcChatClient.searchMemory. The recall observation tool is the only caller
-// today. An empty result set is returned as an empty slice, not an error.
+// (SearchOwnNotes is the engine's own search). An empty result set is returned as an empty slice, not an error.
 //
 // Errors carry no llm.Error classification (unlike Complete): recall's
 // ObservationFn turns any error into an in-character "the memory wouldn't
 // come" tool result, so the caller only needs to know success-vs-failure.
 func (c *Client) SearchMemory(ctx context.Context, namespace, query, slugPrefix string, limit int) ([]llm.MemoryHit, error) {
-	body, err := json.Marshal(searchMemoryRequest{Query: query, Namespace: namespace, SlugPrefix: slugPrefix, Limit: limit})
+	hits, _, err := c.searchMemory(ctx, searchMemoryRequest{Query: query, Namespace: namespace, SlugPrefix: slugPrefix, Limit: limit})
+	return hits, err
+}
+
+// SearchOwnNotes implements llm.OwnNotesSearcher: the same search, with the
+// notes not marked as read, and no hits when the API only matched words.
+func (c *Client) SearchOwnNotes(ctx context.Context, namespace, query, slugPrefix string, limit int) ([]llm.MemoryHit, error) {
+	hits, mode, err := c.searchMemory(ctx, searchMemoryRequest{Query: query, Namespace: namespace, SlugPrefix: slugPrefix, Limit: limit, NoAccessStamp: true})
+	if err != nil || mode == searchModeKeyword {
+		return nil, err
+	}
+	return hits, nil
+}
+
+// searchMemory posts one search and returns its hits and its mode.
+func (c *Client) searchMemory(ctx context.Context, req searchMemoryRequest) ([]llm.MemoryHit, string, error) {
+	body, err := json.Marshal(req)
 	if err != nil {
-		return nil, fmt.Errorf("memapi: marshal search request: %w", err)
+		return nil, "", fmt.Errorf("memapi: marshal search request: %w", err)
 	}
 	respBytes, err := c.post(ctx, "/v1/memory/search", body)
 	if err != nil {
-		return nil, fmt.Errorf("memapi: search: %w", err)
+		return nil, "", fmt.Errorf("memapi: search: %w", err)
 	}
 	var resp searchMemoryResponse
 	if err := json.Unmarshal(respBytes, &resp); err != nil {
-		return nil, fmt.Errorf("memapi: parse search response: %w", err)
+		return nil, "", fmt.Errorf("memapi: parse search response: %w", err)
 	}
 	hits := make([]llm.MemoryHit, 0, len(resp.Results))
 	for _, h := range resp.Results {
@@ -531,7 +555,7 @@ func (c *Client) SearchMemory(ctx context.Context, namespace, query, slugPrefix 
 			CreatedAt:  time.Time(h.CreatedAt),
 		})
 	}
-	return hits, nil
+	return hits, resp.Mode, nil
 }
 
 // --- Note I/O (memorize) --------------------------------------------------

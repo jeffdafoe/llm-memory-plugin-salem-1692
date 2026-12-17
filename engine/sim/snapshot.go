@@ -372,6 +372,11 @@ type Snapshot struct {
 	// CourtFloor: after his ruling he hears what anybody would bring him (LLM-1329).
 	CourtFloor bool
 
+	// OwnNotesEnabled / OwnNotesMinScorePct mirror the WorldSettings of the same
+	// names (LLM-1374). The tick harness reads them off-world.
+	OwnNotesEnabled     bool
+	OwnNotesMinScorePct int
+
 	// Public-works terms (LLM-654) mirrored from WorldSettings so the bounty cue
 	// states the SAME bounty and reserve StartRepair's public-works branch gates
 	// on. Zero on a directly-built test snapshot = no bounty on offer.

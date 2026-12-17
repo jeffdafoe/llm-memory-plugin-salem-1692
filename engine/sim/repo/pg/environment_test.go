@@ -1110,6 +1110,18 @@ func TestBuildSettings_CourtFloor(t *testing.T) {
 	}
 }
 
+// LLM-1374: a villager's own notes on arrival are off until somebody switches them on.
+func TestBuildSettings_OwnNotes(t *testing.T) {
+	s := buildSettings(map[string]string{})
+	if s.OwnNotesEnabled || s.OwnNotesMinScorePct != 60 {
+		t.Errorf("by default: %v, %d", s.OwnNotesEnabled, s.OwnNotesMinScorePct)
+	}
+	s = buildSettings(map[string]string{"own_notes_enabled": "true", "own_notes_min_score_pct": "70"})
+	if !s.OwnNotesEnabled || s.OwnNotesMinScorePct != 70 {
+		t.Errorf("as set: %v, %d", s.OwnNotesEnabled, s.OwnNotesMinScorePct)
+	}
+}
+
 // LLM-1327: the pace of the court, each key with its default and with a value of its own.
 func TestBuildSettings_CourtPace(t *testing.T) {
 	pace := func(s sim.WorldSettings) [12]int {
