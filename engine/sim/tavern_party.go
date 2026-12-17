@@ -2,6 +2,7 @@ package sim
 
 import (
 	"errors"
+	"fmt"
 	"math/rand/v2"
 	"slices"
 	"time"
@@ -14,7 +15,8 @@ import (
 // This is the one evening the engine starts the walk: the ordinary evening cue
 // (perception buildEveningLeisure) leaves it to each villager, and they come one
 // or two at a time. What they do once they are there stays their own choice, and
-// a guest who walks out is a guest no longer.
+// a guest who walks out is a guest no longer: the place goes to the next villager
+// who is waiting, and only the operator's invitation asks the same one again.
 //
 // Held in memory only. After an engine restart the guests are ordinary villagers
 // out late, and the usual steers take them home.
@@ -38,6 +40,12 @@ const (
 	// One guest sets off after another, this far apart and up to as long again
 	// (nine guests take about five minutes).
 	partyArrivalGap = 25 * time.Second
+
+	// partyLastCall: the place of a guest who leaves with less than this to go stays
+	// empty, so that nobody is got out of bed for a party that is nearly over. It is
+	// measured when the guest leaves, not when the next sets off: the first guests of
+	// a short party (a call may ask for ten minutes) must still come.
+	partyLastCall = 15 * time.Minute
 )
 
 // partyMoments are what a guest is moved to do, in turn. Each asks for one act,
@@ -72,12 +80,21 @@ var (
 	ErrTavernPartyOff     = errors.New("nobody is called to the Tavern")
 	ErrTavernNotAttended  = errors.New("no keeper is up and about at the Tavern")
 	ErrTavernPartyNoGuest = errors.New("no villager is free to come to the Tavern")
+
+	// What InviteToTavernParty refuses. Each is wrapped with the name and, for
+	// ErrTavernPartyNotFree, the reason.
+	ErrTavernPartyNoSuchName = errors.New("nobody in the village has the name")
+	ErrTavernPartyNamesakes  = errors.New("more than one in the village has the name")
+	ErrTavernPartyNotFree    = errors.New("cannot come to the Tavern")
 )
 
 // tavernParty is the party under way (World.party); nil when there is none.
 type tavernParty struct {
 	At     StructureID
 	Guests map[ActorID]struct{}
+	// Invited are the guests an operator asked by name. They come on top of Places,
+	// so one who leaves gives no place back.
+	Invited map[ActorID]struct{}
 	// Waiting is who may still be asked to come, in order, and Places how many of
 	// them there is room for. They are not guests until they set off.
 	Waiting      []ActorID
@@ -113,6 +130,7 @@ func StartTavernParty(guests int, length time.Duration, now time.Time) Command {
 			party := &tavernParty{
 				At:           at,
 				Guests:       map[ActorID]struct{}{},
+				Invited:      map[ActorID]struct{}{},
 				Until:        now.Add(length),
 				LastPlayerAt: now,
 				NextMoment:   now.Add(partyFirstMoment),
@@ -136,6 +154,85 @@ func StartTavernParty(guests int, length time.Duration, now time.Time) Command {
 			return out, nil
 		},
 	}
+}
+
+// TavernInviteOutcome is what an invitation to the party did.
+type TavernInviteOutcome string
+
+const (
+	TavernInviteComing  TavernInviteOutcome = "coming"        // a guest now, on the way there
+	TavernInviteHere    TavernInviteOutcome = "here"          // a guest now, in the room already
+	TavernInviteAlready TavernInviteOutcome = "already_guest" // was one before; nothing changed
+)
+
+// TavernInviteResult is what InviteToTavernParty did. Woken says the villager was asleep.
+type TavernInviteResult struct {
+	ActorID ActorID
+	Name    string
+	Outcome TavernInviteOutcome
+	Woken   bool
+	Until   time.Time
+}
+
+// InviteToTavernParty makes one villager, by name, a guest of the party under way
+// and sets them walking there, which wakes a sleeper. It is how a guest who left is
+// asked back. Whoever the first call would leave alone is refused, with the reason.
+func InviteToTavernParty(name string, now time.Time) Command {
+	return Command{
+		Fn: func(w *World) (any, error) {
+			p := w.party
+			if p == nil || !now.Before(p.Until) { // its time is up, though the tick has not ended it yet
+				return nil, ErrTavernPartyOff
+			}
+			a, err := partyPersonByName(w, name)
+			if err != nil {
+				return nil, err
+			}
+			out := TavernInviteResult{ActorID: a.ID, Name: a.DisplayName, Until: p.Until}
+			_, guest := p.Guests[a.ID]
+			if guest && atPartyOrComing(w, a, now) {
+				out.Outcome = TavernInviteAlready
+				return out, nil
+			}
+			if why := keptFromParty(w, a, now); why != "" {
+				return nil, fmt.Errorf("%s %w: %s", a.DisplayName, ErrTavernPartyNotFree, why)
+			}
+			out.Woken = actorAsleepAt(a, now)
+			if err := bringToParty(w, a, now); err != nil {
+				return nil, fmt.Errorf("%s %w: no way there (%v)", a.DisplayName, ErrTavernPartyNotFree, err)
+			}
+			out.Outcome = TavernInviteHere
+			if a.MoveIntent != nil {
+				out.Outcome = TavernInviteComing
+			}
+			// One turned back on the way out still has the place they came with.
+			if !guest {
+				p.Guests[a.ID] = struct{}{}
+				p.Invited[a.ID] = struct{}{}
+			}
+			p.Waiting = slices.DeleteFunc(p.Waiting, func(id ActorID) bool { return id == a.ID })
+			return out, nil
+		},
+	}
+}
+
+// partyPersonByName is the villager, traveler or player of that name. Scenery
+// (animals, the lamplighter) does not count.
+func partyPersonByName(w *World, name string) (*Actor, error) {
+	var people []ActorID
+	for id, a := range w.Actors {
+		if a != nil && (isAgentNPC(a) || a.Kind == KindPC) {
+			people = append(people, id)
+		}
+	}
+	id, ok, several := matchPersonByName(w, people, name)
+	if several {
+		return nil, fmt.Errorf("%w %q", ErrTavernPartyNamesakes, name)
+	}
+	if !ok {
+		return nil, fmt.Errorf("%w %q", ErrTavernPartyNoSuchName, name)
+	}
+	return w.Actors[id], nil
 }
 
 // EndTavernParty ends the party now.
@@ -162,17 +259,33 @@ func nextPartyGuest(w *World, now time.Time) bool {
 		if !mayJoinParty(w, a, now) {
 			continue
 		}
-		// The walk is what wakes a sleeper, one in a room upstairs too.
-		if a.InsideStructureID != p.At || !inTavernRoom(w, a, now) {
-			if _, err := MoveActor(a.ID, NewStructureEnterDestination(p.At), true, now).Fn(w); err != nil {
-				continue // no way there
-			}
+		if bringToParty(w, a, now) != nil {
+			continue // no way there
 		}
 		p.Guests[a.ID] = struct{}{}
 		p.Places--
 		return true
 	}
 	return false
+}
+
+// bringToParty sets a walking to the party, unless they are there or on the way.
+// The walk is what wakes a sleeper, one in a room upstairs too.
+func bringToParty(w *World, a *Actor, now time.Time) error {
+	if atPartyOrComing(w, a, now) {
+		return nil
+	}
+	_, err := MoveActor(a.ID, NewStructureEnterDestination(w.party.At), true, now).Fn(w)
+	return err
+}
+
+// atPartyOrComing reports whether a is walking into the party's tavern, or is up in
+// its room and not on the way out.
+func atPartyOrComing(w *World, a *Actor, now time.Time) bool {
+	if headingInto(a, w.party.At) {
+		return true
+	}
+	return a.InsideStructureID == w.party.At && a.MoveIntent == nil && inTavernRoom(w, a, now)
 }
 
 // attendedTavern is the tavern with a keeper up and about in it, by id when
@@ -216,14 +329,30 @@ func partyInvitees(w *World, at StructureID, now time.Time) []*Actor {
 // mayJoinParty reports whether a resident villager has nothing that should keep
 // them: no work, no urgent need, nothing half done. Asleep is no obstacle.
 func mayJoinParty(w *World, a *Actor, now time.Time) bool {
-	if a == nil || !isAgentNPC(a) || a.VisitorState != nil {
-		return false
+	return a != nil && keptFromParty(w, a, now) == ""
+}
+
+// keptFromParty is what keeps a from the party, in words for the operator, or "".
+func keptFromParty(w *World, a *Actor, now time.Time) string {
+	switch {
+	case !isAgentNPC(a):
+		return "only a villager can be called"
+	case a.VisitorState != nil:
+		return "a traveler, and only those who live here are called"
+	case a.BreakUntil != nil && a.BreakUntil.After(now):
+		return "on a break"
+	case actorOnShift(w, a, localMinuteOfDay(w, now)):
+		return "on shift"
+	case workerHasLiveJob(w, a.ID):
+		return "hired for a job that is not done"
+	case RouteInFlight(w, a.ID):
+		return "out on a round"
+	case a.SourceActivity != nil:
+		return "in the middle of something"
+	case anyNeedRedOrWorse(w, a):
+		return "an urgent need comes first"
 	}
-	if a.BreakUntil != nil && a.BreakUntil.After(now) {
-		return false
-	}
-	return !actorOnShift(w, a, localMinuteOfDay(w, now)) && !workerHasLiveJob(w, a.ID) &&
-		!RouteInFlight(w, a.ID) && a.SourceActivity == nil && !anyNeedRedOrWorse(w, a)
+	return ""
 }
 
 // partyPlace is the tavern the actor has been called to, or "".
@@ -237,9 +366,9 @@ func partyPlace(w *World, id ActorID) StructureID {
 	return w.party.At
 }
 
-// tendTavernParty lets go of guests who left, ends a party that is over, and
-// every few minutes moves somebody to liven up the room. It runs on the
-// familiar tick. MUST be called from inside a Command.Fn.
+// tendTavernParty lets go of guests who left and frees their places, ends a party
+// that is over, and every few minutes moves somebody to liven up the room. It runs
+// on the familiar tick. MUST be called from inside a Command.Fn.
 func tendTavernParty(w *World, now time.Time) {
 	p := w.party
 	if p == nil {
@@ -248,6 +377,11 @@ func tendTavernParty(w *World, now time.Time) {
 	for id := range p.Guests {
 		if a := w.Actors[id]; a == nil || (a.InsideStructureID != p.At && !headingInto(a, p.At)) {
 			delete(p.Guests, id)
+			if _, extra := p.Invited[id]; extra {
+				delete(p.Invited, id)
+			} else if p.Until.Sub(now) >= partyLastCall {
+				p.Places++
+			}
 		}
 	}
 	player := playerAtParty(w, now)
