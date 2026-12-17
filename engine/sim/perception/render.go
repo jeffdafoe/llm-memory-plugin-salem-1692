@@ -286,6 +286,7 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	// LLM-202: the employer-side mirror — workers currently on a job for this
 	// actor, so they don't re-hire or pay again for work already covered.
 	renderWorkersForMe(&ephemeral, p.WorkersForMe, nameOf, p.RenderedAt, p.ItemNouns)
+	renderHandsOnTheWay(&ephemeral, p.HandsOnTheWay, nameOf, p.ItemNouns)
 	renderPendingLaborOfferOut(&ephemeral, p.PendingLaborOfferOut, nameOf, p.ItemNouns)
 	// Stable: the identity block renders to its own stream (LLM-501) — the
 	// adapter routes it to the provider-cached system zone, so the memoir
@@ -355,7 +356,7 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	if idleHandInOffers(p.IdleHand, p.LaborOffersForMe) {
 		offerWorkIdle = nil // already said once, by the pending decision above
 	}
-	renderOfferWorkAffordance(&ephemeral, p.HireableWorkers, offerWorkIdle, nameOf)
+	renderOfferWorkAffordance(&ephemeral, p.HireableWorkers, offerWorkIdle, p.HireSendsToWorkplace, nameOf)
 	// LLM-152/160: the directional half of seek-work — the town's businesses to head
 	// to, by their resolvable names. Sits with the labor affordance; non-empty
 	// whenever the subject is a broke idle worker with no employer present to solicit
@@ -4274,14 +4275,14 @@ func renderLaborOffersIdle(b *strings.Builder, offers []LaborOfferView, employer
 		// formatOfferPayment renders whichever legs are present ("5 coins",
 		// "1 porridge", "1 porridge and 2 coins").
 		if o.SubjectIsWorker() {
-			fmt.Fprintf(b, "%d. %s has asked you to do a job for them — %s for about %s of work (offer id %d)\n",
-				i+1, nameOf(o.Employer), formatOfferPayment(o.Reward, o.RewardItems, nouns), humanizeWorkMinutes(o.DurationMin), o.LaborID)
+			fmt.Fprintf(b, "%d. %s has asked you to do a job for them — %s for about %s of work, %s (offer id %d)\n",
+				i+1, nameOf(o.Employer), formatOfferPayment(o.Reward, o.RewardItems, nouns), humanizeWorkMinutes(o.DurationMin), laborStartPhrase(o), o.LaborID)
 			anyAffordable = true // no coin gate on the worker's side — the pay comes to them
 			continue
 		}
 		worker := nameOf(o.Worker)
-		fmt.Fprintf(b, "%d. %s offers to do a job for you for %s — about %s of work (offer id %d)\n",
-			i+1, worker, formatOfferPayment(o.Reward, o.RewardItems, nouns), humanizeWorkMinutes(o.DurationMin), o.LaborID)
+		fmt.Fprintf(b, "%d. %s offers to do a job for you for %s — about %s of work, %s (offer id %d)\n",
+			i+1, worker, formatOfferPayment(o.Reward, o.RewardItems, nouns), humanizeWorkMinutes(o.DurationMin), laborStartPhrase(o), o.LaborID)
 		// LLM-228: the returning-helper recall. When this worker completed a paid
 		// job for the employer within the memory window, name the past help so the
 		// re-hire choice is informed experientially — not by an engine hire-value
@@ -4338,6 +4339,20 @@ func renderLaborOffersIdle(b *strings.Builder, offers []LaborOfferView, employer
 		b.WriteString("For an offer you can afford, respond with accept_work or decline_work, passing the offer id as labor_id and the words you speak aloud in say; decline_work the ones you cannot pay. Do not reply with the speak tool: speaking ends your turn, and the offer would go unanswered.\n")
 	case anyAffordable:
 		b.WriteString("Respond with accept_work or decline_work, passing the offer id as labor_id and the words you speak aloud in say. Do not reply with the speak tool: speaking ends your turn, and the offer would go unanswered.\n")
+	}
+}
+
+// laborStartPhrase says what accepting an offer does at once, in the same words for both
+// sides (LLM-1352). Without it two villagers agree aloud on the next morning, and the
+// worker is sent off that night.
+func laborStartPhrase(o LaborOfferView) string {
+	switch {
+	case !o.AtWorkplace:
+		return "which begins as soon as you accept"
+	case o.SubjectIsWorker():
+		return "at their workplace: accepting sends you there now, and the work begins once you are both there"
+	default:
+		return "at your workplace: if you accept they go there now, and the work begins once you are both there"
 	}
 }
 
@@ -4472,6 +4487,33 @@ func renderWorkersForMe(b *strings.Builder, workers []WorkerForMeView, nameOf fu
 	b.WriteString("That work is already covered and the pay settles on its own when it's finished — don't hire someone else for it or pay again by hand.\n\n")
 }
 
+// renderHandsOnTheWay tells an owner of each hired hand whose work has not begun: that
+// he is still to come, waits at the workplace, or came and found nobody (LLM-1352). The
+// job is voided if the two do not meet there within LaborEnRouteWaitDefault, so an
+// owner elsewhere is told what is at stake.
+func renderHandsOnTheWay(b *strings.Builder, hands []HandOnTheWayView, nameOf func(sim.ActorID) string, nouns itemNouns) {
+	if len(hands) == 0 {
+		return
+	}
+	for _, h := range hands {
+		worker := nameOf(h.Worker)
+		owed := formatOfferPayment(h.Reward, h.RewardItems, nouns)
+		switch {
+		case h.AtCourt:
+			fmt.Fprintf(b, "%s has taken on a job for you at your workplace. It has not begun yet; %s owed when it's done.\n", worker, owed)
+		case h.SubjectAtPost:
+			fmt.Fprintf(b, "%s has taken on a job for you and is still to come to you here. The work begins when they do; %s owed when it's done.\n", worker, owed)
+		case h.Waiting:
+			fmt.Fprintf(b, "%s has taken on a job for you and is waiting at your workplace. The work begins once you are there too, and if you do not come soon the job is lost; %s owed when it's done.\n", worker, owed)
+		case h.FoundOwnerOut:
+			fmt.Fprintf(b, "%s has taken on a job for you, went to your workplace and did not find you. The work begins once you are both there, and if you do not meet there soon the job is lost; %s owed when it's done.\n", worker, owed)
+		default:
+			fmt.Fprintf(b, "%s has taken on a job for you at your workplace and is still to get there. The work begins once you are both there, and if you do not meet there soon the job is lost; %s owed when it's done.\n", worker, owed)
+		}
+	}
+	b.WriteString("Don't hire someone else for the same work meanwhile.\n\n")
+}
+
 // renderPendingLaborOfferOut renders the subject's OWN outgoing labor offer that
 // is still awaiting the other party's answer (LLM-164) — the awaiting-acceptance
 // mirror of renderLaborSelfState's in-progress line. Whoever minted an offer has
@@ -4520,7 +4562,7 @@ func renderLaborAffordance(b *strings.Builder, canSolicit bool, employers []sim.
 	if !canSolicit {
 		return
 	}
-	const askShape = "name them, the pay you want (coins, goods they hold such as a meal, or both), and roughly how long you'd work. Speak your ask in solicit_work's `say`, in your own voice; don't ask with speak first — speaking ends your turn and no offer is ever made.\n"
+	const askShape = "name them, the pay you want (coins, goods they hold such as a meal, or both), and roughly how long you'd work. The work begins as soon as they accept. Speak your ask in solicit_work's `say`, in your own voice; don't ask with speak first — speaking ends your turn and no offer is ever made.\n"
 	// Only REAL names reach the named branch. buildSolicitableEmployers already
 	// restricts the slice to acquaintances, but the render must not trust that
 	// alone: a resolver returning "" or its "someone" fallback here would put a
@@ -4560,7 +4602,7 @@ func renderLaborAffordance(b *strings.Builder, canSolicit bool, employers []sim.
 // none of the subject's work, or less of it than the shortest hire lasts: the
 // scene first, then the affordance, so the model weighs the hire against it. The tool stays — a hand may still be wanted for
 // something the engine does not measure.
-func renderOfferWorkAffordance(b *strings.Builder, workers []sim.ActorID, idle *IdleHandView, nameOf func(sim.ActorID) string) {
+func renderOfferWorkAffordance(b *strings.Builder, workers []sim.ActorID, idle *IdleHandView, sendsToWorkplace bool, nameOf func(sim.ActorID) string) {
 	if len(workers) == 0 {
 		return
 	}
@@ -4577,8 +4619,12 @@ func renderOfferWorkAffordance(b *strings.Builder, workers []sim.ActorID, idle *
 	if len(names) > 1 {
 		takes = "take"
 	}
-	fmt.Fprintf(b, "%s %s work for pay and could lend you a hand. If you have a task worth paying for, ask with offer_work — name them, the pay you will hand over when the work is done (coins, goods you hold such as a meal, or both), and roughly how long the job will take. Put what you say to them in offer_work's `say`, in your own voice; don't ask with speak first, because speaking ends your turn and the offer would never reach them.\n",
-		joinNames(names), takes)
+	begins := "The work begins as soon as they accept."
+	if sendsToWorkplace {
+		begins = "If they accept they go to your workplace at once, and the work begins when you are both there."
+	}
+	fmt.Fprintf(b, "%s %s work for pay and could lend you a hand. If you have a task worth paying for, ask with offer_work — name them, the pay you will hand over when the work is done (coins, goods you hold such as a meal, or both), and roughly how long the job will take. %s Put what you say to them in offer_work's `say`, in your own voice; don't ask with speak first, because speaking ends your turn and the offer would never reach them.\n",
+		joinNames(names), takes, begins)
 }
 
 // renderSeekWorkPlaces lists the town's businesses as move_to destinations for a
