@@ -28,8 +28,8 @@ package sim
 //     recomputes the structure left and the structure entered;
 //   - per phase transition — ApplyPhaseTransition (world_phase.go) sweeps the
 //     structures whose picture can change on the day↔night boundary with no
-//     actor moving: the night-only ones, and the workplaces their keeper
-//     lights (keeper_light.go).
+//     actor moving: the night-only ones, and the workplaces lit at night
+//     while somebody is in (night_light.go).
 //
 // A real flip emits VillageObjectStateChanged → object_state_changed, so the
 // client re-renders the new state.
@@ -60,12 +60,9 @@ func refreshStructureOccupancyState(w *World, structureID StructureID) {
 	if !ok {
 		return
 	}
-	// A workplace lit at night by its keeper has a day/night pair instead, and
-	// changes at these same moments (keeper_light.go).
-	if target, ok := keeperLightTarget(w, obj, asset); ok {
-		if obj.CurrentState != target {
-			setVillageObjectStateInline(w, obj, target)
-		}
+	// A workplace lit at night while somebody is in has a day/night pair
+	// instead, and changes at these same moments (night_light.go).
+	if applyNightLight(w, obj, asset, time.Now().UTC()) {
 		return
 	}
 	occupiedState := asset.StateForTag(TagOccupied)
@@ -110,7 +107,7 @@ func refreshStructureOccupancyState(w *World, structureID StructureID) {
 
 // refreshPhaseDerivedStates recomputes every structure whose derived picture
 // depends on the phase: the night-only occupancy-tracked ones, and the
-// workplaces lit by their keeper (keeper_light.go). Run at a phase transition:
+// workplaces lit while somebody is in (night_light.go). Run at a phase transition:
 // a night-only structure's occupied flag can flip on the day↔night boundary
 // with no actor moving (an inn full of sleeping guests goes from unlit by day to
 // lit at dusk), so the per-arrival hook alone wouldn't catch it. Non-night-only
@@ -124,7 +121,7 @@ func refreshPhaseDerivedStates(w *World) {
 		if !ok {
 			continue
 		}
-		if _, _, keeperLit := keeperLightStates(obj, asset); !keeperLit && !asset.OccupiedNightOnly {
+		if _, _, ok := nightLightStates(obj, asset); !ok && !asset.OccupiedNightOnly {
 			continue
 		}
 		refreshStructureOccupancyState(w, StructureID(objID))
