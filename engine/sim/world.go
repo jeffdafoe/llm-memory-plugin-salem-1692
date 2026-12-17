@@ -2245,6 +2245,9 @@ func (w *World) FinalizeLoad(ctx context.Context) error {
 	// LLM-768: squares in the rooms are memory only — deal them to everyone
 	// awake inside, visitors included, before the first snapshot publishes.
 	w.placeRoomSquaresOnLoad()
+	// LLM-1349: after everyone is placed, so each workplace is lit or dark by who
+	// is really in it.
+	w.settleKeeperLightsOnLoad()
 	// LLM-372: load the durable returner set AFTER visitors so it can validate the
 	// in-flight visitor->recurring_visitor links against the loaded rows.
 	if err := w.rehydrateRecurringVisitorsOnLoad(ctx); err != nil {
