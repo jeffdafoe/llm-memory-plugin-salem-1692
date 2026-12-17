@@ -4342,17 +4342,17 @@ func renderLaborOffersIdle(b *strings.Builder, offers []LaborOfferView, employer
 	}
 }
 
-// laborStartPhrase says when and where an offered job begins, in the same words for
-// both sides (LLM-1352). Without it two villagers agree aloud on the next morning, and
-// the worker is sent off that night.
+// laborStartPhrase says what accepting an offer does at once, in the same words for both
+// sides (LLM-1352). Without it two villagers agree aloud on the next morning, and the
+// worker is sent off that night.
 func laborStartPhrase(o LaborOfferView) string {
 	switch {
 	case !o.AtWorkplace:
-		return "beginning as soon as you accept"
+		return "which begins as soon as you accept"
 	case o.SubjectIsWorker():
-		return "beginning as soon as you accept, at their workplace"
+		return "at their workplace: accepting sends you there now, and the work begins once you are both there"
 	default:
-		return "beginning as soon as you accept, at your workplace, where you must be too"
+		return "at your workplace: if you accept they go there now, and the work begins once you are both there"
 	}
 }
 
@@ -4488,7 +4488,7 @@ func renderWorkersForMe(b *strings.Builder, workers []WorkerForMeView, nameOf fu
 }
 
 // renderHandsOnTheWay tells an owner of each hired hand whose work has not begun: that
-// he is coming to the workplace, waits there, or came and found nobody (LLM-1352). The
+// he is still to come, waits at the workplace, or came and found nobody (LLM-1352). The
 // job is voided if the two do not meet there within LaborEnRouteWaitDefault, so an
 // owner elsewhere is told what is at stake.
 func renderHandsOnTheWay(b *strings.Builder, hands []HandOnTheWayView, nameOf func(sim.ActorID) string, nouns itemNouns) {
@@ -4502,16 +4502,16 @@ func renderHandsOnTheWay(b *strings.Builder, hands []HandOnTheWayView, nameOf fu
 		case h.AtCourt:
 			fmt.Fprintf(b, "%s has taken on a job for you at your workplace. It has not begun yet; %s owed when it's done.\n", worker, owed)
 		case h.SubjectAtPost:
-			fmt.Fprintf(b, "%s has taken on a job for you and is on their way here to you. The work begins when they come; %s owed when it's done.\n", worker, owed)
+			fmt.Fprintf(b, "%s has taken on a job for you and is still to come to you here. The work begins when they do; %s owed when it's done.\n", worker, owed)
 		case h.Waiting:
 			fmt.Fprintf(b, "%s has taken on a job for you and is waiting at your workplace. The work begins once you are there too, and if you do not come soon the job is lost; %s owed when it's done.\n", worker, owed)
 		case h.FoundOwnerOut:
 			fmt.Fprintf(b, "%s has taken on a job for you, went to your workplace and did not find you. The work begins once you are both there, and if you do not meet there soon the job is lost; %s owed when it's done.\n", worker, owed)
 		default:
-			fmt.Fprintf(b, "%s has taken on a job for you and is on their way to your workplace. The work begins once you are both there, and if you do not meet there soon the job is lost; %s owed when it's done.\n", worker, owed)
+			fmt.Fprintf(b, "%s has taken on a job for you at your workplace and is still to get there. The work begins once you are both there, and if you do not meet there soon the job is lost; %s owed when it's done.\n", worker, owed)
 		}
 	}
-	b.WriteString("That work is already covered — don't hire someone else for it.\n\n")
+	b.WriteString("Don't hire someone else for the same work meanwhile.\n\n")
 }
 
 // renderPendingLaborOfferOut renders the subject's OWN outgoing labor offer that
@@ -4621,7 +4621,7 @@ func renderOfferWorkAffordance(b *strings.Builder, workers []sim.ActorID, idle *
 	}
 	begins := "The work begins as soon as they accept."
 	if sendsToWorkplace {
-		begins = "The work begins as soon as they accept, at your workplace, where you must be too."
+		begins = "If they accept they go to your workplace at once, and the work begins when you are both there."
 	}
 	fmt.Fprintf(b, "%s %s work for pay and could lend you a hand. If you have a task worth paying for, ask with offer_work — name them, the pay you will hand over when the work is done (coins, goods you hold such as a meal, or both), and roughly how long the job will take. %s Put what you say to them in offer_work's `say`, in your own voice; don't ask with speak first, because speaking ends your turn and the offer would never reach them.\n",
 		joinNames(names), takes, begins)

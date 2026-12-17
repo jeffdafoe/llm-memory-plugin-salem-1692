@@ -20,6 +20,6 @@ It is your working hours, yet you are away from your post — make your way to t
 - No coin has passed between you and Lewis Walker.
 
 ## Work offers awaiting your decision
-1. Lewis Walker offers to do a job for you for 10 coins — about 4 hours of work, beginning as soon as you accept, at your workplace, where you must be too (offer id 39)
+1. Lewis Walker offers to do a job for you for 10 coins — about 4 hours of work, at your workplace: if you accept they go there now, and the work begins once you are both there (offer id 39)
 Respond with accept_work or decline_work, passing the offer id as labor_id and the words you speak aloud in say. Do not reply with the speak tool: speaking ends your turn, and the offer would go unanswered.
 Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

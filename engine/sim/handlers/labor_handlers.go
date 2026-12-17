@@ -154,7 +154,7 @@ const solicitWorkDescription = "Offer to do a job for another villager in your c
 	"You set who you'll work for (employer), the pay you want — coins (reward), goods they hold (reward_items, e.g. a meal), or both — and how long it takes (duration_minutes — a real stretch of work between 4 and 8 hours; 4, 6, or 8 is usual). " +
 	"Ask them aloud in the same breath by passing `say` — do NOT ask with the speak tool and then call this, because speaking ends your turn and the offer would never be made. " +
 	"This creates a pending offer they must accept or decline. " +
-	"On accept the work begins at once, at their workplace if they have one; you're paid when it finishes — the coins and any goods are handed over together then — and you're occupied with the job the whole time; you get on with it rather than standing about talking. " +
+	"On accept you go to their workplace at once, if they have one, and the work begins when you are both there; you're paid when it finishes — the coins and any goods are handed over together then — and you're occupied with the job the whole time; you get on with it rather than standing about talking. " +
 	"If the pay you agreed out loud includes food or goods, name them in reward_items so the bargain is real. " +
 	"What the work actually is, and any back-and-forth on terms, is up to your conversation — re-offer with new terms if they want something different."
 
@@ -389,7 +389,7 @@ const offerWorkDescription = "Ask another villager in your current conversation 
 	"This is the transactional surface — speech that mentions a job is just talk, this is what they can actually accept. " +
 	"You set who works (worker — they must take work for pay; your perception names who does), the pay you will hand over when the work is finished — coins (reward), goods you hold (reward_items, e.g. a meal), or both — and how long it takes (duration_minutes — a real stretch of work between 4 and 8 hours; 4, 6, or 8 is usual). " +
 	"Ask them aloud in the same breath by passing `say` — do NOT ask with the speak tool and then call this, because speaking ends your turn and the offer would never be made. " +
-	"This creates a pending offer they must accept or decline. On accept the work begins at once: they go to your workplace, where you must be too, and you pay when the job finishes — so you must still hold the pay then. " +
+	"This creates a pending offer they must accept or decline. On accept they go to your workplace at once, if you have one, and the work begins when you are both there; you pay when the job finishes — so you must still hold the pay then. " +
 	"What the work actually is, and any back-and-forth on terms, is up to your conversation — re-offer with new terms if they want something different."
 
 // DecodeOfferWorkArgs parses raw tool-call arguments into an OfferWorkArgs.
@@ -572,7 +572,7 @@ var acceptWorkSchema = json.RawMessage(`{
 
 const acceptWorkDescription = "Accept a pending work offer from someone in your current conversation. " +
 	"At acceptance the engine verifies you're both still in the same conversation and that the employer holds the offered reward — the coins and any goods asked for — and if a check fails the offer flips to a terminal failed state and nobody is hired. " +
-	"On success the work begins at once, at the employer's workplace if they have one; nothing changes hands now, but the reward is handed over when the work finishes. " +
+	"On success the worker goes to the employer's workplace at once, if they have one, and the work begins when you are both there; nothing changes hands now, but the reward is handed over when the work finishes. " +
 	"Agree aloud in the same breath by passing `say` — do NOT reply with the speak tool, because speaking ends your turn and the offer would go unanswered."
 
 // DecodeAcceptWorkArgs parses raw args into an AcceptWorkArgs.

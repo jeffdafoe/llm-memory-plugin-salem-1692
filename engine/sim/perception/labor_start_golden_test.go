@@ -14,11 +14,12 @@ import (
 // store that night, and nothing in Josiah's prompt told him so.
 
 const (
-	startsAtOnceMarker  = "as soon as you accept"
-	handOnWayMarker     = "is on their way to your workplace"
+	startsHereMarker    = "which begins as soon as you accept"
+	startsThereMarker   = "the work begins once you are both there ("
+	handOnWayMarker     = "at your workplace and is still to get there"
 	handWaitsMarker     = "is waiting at your workplace"
 	handFoundNoneMarker = "went to your workplace and did not find you"
-	handComesMarker     = "is on their way here to you"
+	handComesMarker     = "is still to come to you here"
 )
 
 func init() {
@@ -26,13 +27,13 @@ func init() {
 		perceptionScenario{
 			name: "worker_offered_work_away_from_the_shop",
 			summary: "LLM-1352: Josiah Thorne, in the Tavern, has offered Lewis Walker a job at the General Store. The " +
-				"golden pins that the offer says the work begins as soon as he accepts, at Josiah's workplace.",
+				"golden pins that the offer says that accepting sends him to Josiah's workplace now.",
 			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return tavernOffer(leftShopJosiah) },
 		},
 		perceptionScenario{
 			name: "owner_offered_work_away_from_the_shop",
 			summary: "LLM-1352: the same pair, and Lewis has asked Josiah for the job. The golden pins the same words on the " +
-				"owner's side, and that he must be at his workplace too.",
+				"owner's side.",
 			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return tavernOffer(leftShopLewis) },
 		},
 		perceptionScenario{
@@ -46,7 +47,7 @@ func init() {
 		perceptionScenario{
 			name: "owner_in_hand_comes_to_shop",
 			summary: "LLM-1352: the same job with Josiah at work in the General Store and Lewis on his way. The golden pins " +
-				"that he reads that the hand is coming to him, with nothing about a lost job.",
+				"that he reads that the hand is still to come, with nothing about a lost job.",
 			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 				return ownerOfLeftShop(leftShopRun().walkingAway, true)
 			},
@@ -109,10 +110,10 @@ func TestOwnerReadsWhereHisHandIs(t *testing.T) {
 			if got := strings.Contains(out, "the job is lost"); got != tc.stake {
 				t.Errorf("the stake shown = %v, want %v", got, tc.stake)
 			}
-			for i := range p.HandsOnTheWay {
-				p.HandsOnTheWay[i].AtCourt = true
-			}
-			if atCourt := combinedPrompt(Render(p, DefaultRenderConfig())); strings.Contains(atCourt, "the job is lost") || !strings.Contains(atCourt, "It has not begun yet") {
+			snap.Structures["meeting_house"] = plainStructure("meeting_house", "Meeting House")
+			snap.Actors[josiah].CourtCall = &sim.CourtCallSnapshot{At: "meeting_house", Here: true, Summoned: true}
+			atCourt := combinedPrompt(Render(Build(snap, josiah, warrants), DefaultRenderConfig()))
+			if strings.Contains(atCourt, "the job is lost") || !strings.Contains(atCourt, "It has not begun yet") {
 				t.Error("an owner answering the court must read a fact, not a reason to leave")
 			}
 		})
@@ -148,6 +149,20 @@ func TestHireSendsToWorkplaceMatchesAccept(t *testing.T) {
 	}
 }
 
+// TestOfferAtAShutShopSaysItIsForNow: after closing time an offer still binds both at
+// once, and no word of it may leave room for the morning.
+func TestOfferAtAShutShopSaysItIsForNow(t *testing.T) {
+	for _, by := range []sim.ActorID{leftShopJosiah, leftShopLewis} {
+		snap, subject, warrants := tavernOffer(by)
+		late := 21*60 + 30
+		snap.LocalMinuteOfDay = &late
+		out := combinedPrompt(Render(Build(snap, subject, warrants), DefaultRenderConfig()))
+		if !strings.Contains(out, startsThereMarker) || !strings.Contains(out, "there now") {
+			t.Errorf("offer by %s at 21:30 does not say that the work is for now", by)
+		}
+	}
+}
+
 // TestGoldensPendingOfferSaysWhenItBegins: no offer awaiting an answer leaves the start
 // to the villagers' own guess.
 func TestGoldensPendingOfferSaysWhenItBegins(t *testing.T) {
@@ -159,7 +174,8 @@ func TestGoldensPendingOfferSaysWhenItBegins(t *testing.T) {
 			continue
 		}
 		seen++
-		if got := strings.Count(renderScenario(sc), startsAtOnceMarker); got < len(p.LaborOffersForMe) {
+		out := renderScenario(sc)
+		if got := strings.Count(out, startsHereMarker) + strings.Count(out, startsThereMarker); got < len(p.LaborOffersForMe) {
 			t.Errorf("%s: %d offers, %d say when the work begins", sc.name, len(p.LaborOffersForMe), got)
 		}
 	}

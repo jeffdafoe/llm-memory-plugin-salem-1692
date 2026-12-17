@@ -1426,8 +1426,8 @@ type WorkerForMeView struct {
 
 // HandOnTheWayView is one hired hand whose work has not begun, as their employer
 // sees it: the mirror of LaborEnRouteView (LLM-1352). Waiting and FoundOwnerOut mean
-// what they mean there. SubjectAtPost: the subject is at their own workplace, so the
-// hand has only to arrive.
+// what they mean there. SubjectAtPost: the subject is at their own workplace, so only
+// the hand is still to come.
 type HandOnTheWayView struct {
 	Worker        sim.ActorID
 	Reward        int
