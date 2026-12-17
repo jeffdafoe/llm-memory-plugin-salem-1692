@@ -2896,8 +2896,8 @@ func attach_state_light(container: Node2D, state_info: Dictionary) -> void:
     for child in container.get_children():
         if child is PointLight2D:
             child.queue_free()
-    var lit_info: Dictionary = LightRamps.pair_of(str(container.get_meta("asset_id", ""))).get("lit", state_info)
-    light_ramps.hold(container, _add_lights(container, lit_info))
+    var pair: Dictionary = LightRamps.pair_of(str(container.get_meta("asset_id", "")), str(state_info.get("state", "")))
+    light_ramps.hold(container, pair, _add_lights(container, pair.get("lit", state_info)))
 
 ## Add a state's lights to a container. Returns them as light_ramps.hold wants
 ## them.

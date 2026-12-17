@@ -32,6 +32,9 @@ const TESTS := [
     "_test_wear_in_the_middle_of_a_ramp",
     "_test_a_lamp_is_the_lamplighters",
     "_test_a_forced_night_lights_the_late_houses",
+    "_test_a_forced_sky_does_not_outrun_the_houses",
+    "_test_turning_the_sky_round_does_not_snap",
+    "_test_another_state_keeps_its_own_picture_and_light",
     "_test_snow_and_the_lit_look_share_the_picture",
 ]
 
@@ -395,6 +398,76 @@ func _test_a_forced_night_lights_the_late_houses() -> void:
     _world._phase_tween.custom_step(4.0)
     _near("a forced day starts from full night", _world._phase_pos, 0.5, 0.001)
     _near("dawn's minutes", _world.dawn_minutes(), 30.0, 0.05)
+    _done()
+
+
+## A forced sky at 30 frames a second, six of them to a quick house's whole ramp:
+## every house is where its times say, all the way, up and down.
+func _test_a_forced_sky_does_not_outrun_the_houses() -> void:
+    var ramps: GDScript = load("res://scripts/light_ramps.gd")
+    var houses := {}
+    for i in 30:
+        houses["h%d" % i] = _place("h%d" % i, HOUSE, "lit")
+    _world.light_ramps.tick(0.0)
+    for phase in ["night", "day"]:
+        _world.set_phase(phase, true, true)
+        _world.light_ramps.tick(1.0 / 30.0)
+        var worst := 0.0
+        for _i in 12 * 30:
+            if _world._phase_tween.is_valid():
+                _world._phase_tween.custom_step(1.0 / 30.0)
+            _world.light_ramps.tick(1.0 / 30.0)
+            for id in houses:
+                var want: float = ramps.ramp(_world.evening_minutes(), ramps.house_times(id, DATE, "dusk")) if phase == "night" \
+                    else 1.0 - ramps.ramp(_world.dawn_minutes(), ramps.house_times(id, DATE, "dawn"))
+                worst = maxf(worst, absf(_level(houses[id]) - want))
+        _near("forced %s: no house off its times" % phase, worst, 0.0)
+        for id in houses:
+            _near("forced %s: %s there at the end" % [phase, id], _level(houses[id]), 1.0 if phase == "night" else 0.0)
+    _done()
+
+
+## A forced day before the late houses have lit: nothing jumps on.
+func _test_turning_the_sky_round_does_not_snap() -> void:
+    var house := _place("house", HOUSE, "lit")
+    _world.set_phase("night", true, true)
+    _world._phase_tween.custom_step(4.0)
+    _world.light_ramps.tick(0.0)
+    _near("half way to night: dark", _level(house), 0.0)
+    _world.set_phase("day", true, true)
+    var last := _level(house)
+    var most := 0.0
+    for _i in 120:
+        if _world._phase_tween.is_valid():
+            _world._phase_tween.custom_step(1.0 / 30.0)
+        _world.light_ramps.tick(1.0 / 30.0)
+        most = maxf(most, absf(_level(house) - last))
+        last = _level(house)
+    _check("no jump in any frame (%.3f)" % most, most < 0.1, true)
+    _near("dark at the end", last, 0.0)
+    _done()
+
+
+## A third state on the same sheet is neither dark nor lit: its own art, its own light.
+func _test_another_state_keeps_its_own_picture_and_light() -> void:
+    var catalog: Node = root.get_node("Catalog")
+    var states: Array = catalog.assets[WORKSHOP]["states"]
+    states.append({"state": "burnt", "sheet": SHEETS[WORKSHOP][0], "src_x": 10, "src_y": 0, "src_w": 304, "src_h": 256, "tags": []})
+    states.append({"state": "burning", "sheet": SHEETS[WORKSHOP][0], "src_x": 20, "src_y": 0, "src_w": 304, "src_h": 256, "tags": [], "light": LIGHT})
+    var events = load("res://scripts/event_client.gd").new()
+    events.world = _world
+    var shop := _place("shop", WORKSHOP, "lit", ["business"])
+    _at("night", 90.0)
+    events._on_object_state_changed({"id": "shop", "state": "burnt"})
+    _world.light_ramps.tick(0.1)
+    _near("burnt: its own picture", (_picture(shop).texture as AtlasTexture).region.position.x, 10.0)
+    _check("burnt: no light, no lit look", [_light(shop), _level(shop)], [null, 0.0])
+    events._on_object_state_changed({"id": "shop", "state": "burning"})
+    _at("day", 60.0)
+    _near("burning by day: its own picture", (_picture(shop).texture as AtlasTexture).region.position.x, 20.0)
+    _near("burning by day: its own light, full", _light(shop).energy / 1.5, 1.0)
+    states.resize(2)
+    events.free()
     _done()
 
 

@@ -15,7 +15,8 @@ extends RefCounted
 ## The ramps run on the sky's clock (world.evening_minutes(),
 ## world.dawn_minutes()), not the wall clock, so an operator's forced phase shows
 ## them too, at the sky's pace. Whatever else changes a level (somebody comes in
-## or goes to bed, the lamplighter lights a lamp) takes CHANGE_SECONDS.
+## or goes to bed, the lamplighter lights a lamp) takes CHANGE_SECONDS, or less
+## while a forced sky runs: a level can always move as fast as the quickest ramp.
 ##
 ## At dawn the engine puts every building in its day state at once, so from then
 ## on the client says which are still lit: a house is, as it was all night, and a
@@ -39,6 +40,8 @@ const HOUSE_DUSK_START := Vector2(30.0, 70.0)
 const HOUSE_DUSK_TAKES := Vector2(5.0, 20.0)
 const HOUSE_DAWN_START := Vector2(0.0, 25.0)
 const HOUSE_DAWN_TAKES := Vector2(5.0, 15.0)
+## The shortest of all these ramps, in minutes.
+const QUICKEST_RAMP := 5.0
 ## How long a light that changes in the middle of the night takes.
 const CHANGE_SECONDS := 4.0
 
@@ -51,6 +54,9 @@ var _world: Node2D
 ## for a light that does not ramp), level, seed, lights: [{light, energy,
 ## flicker, period}], picture, shift}.
 var _held := {}
+## The phase at the last tick, and how far into it the sky was, in minutes.
+var _phase := ""
+var _minutes := 0.0
 ## The next tick puts every level where it should be, with no fade.
 var _settle := false
 ## For a sprite gone part way to its lit look with no snow on it: the snow's own
@@ -63,21 +69,21 @@ func _init(world: Node2D) -> void:
     material.shader = LitShader
 
 
-## The dark and lit states of an asset that has both ({} for one that has not):
-## the two the engine switches between at dusk and dawn.
-static func pair_of(asset_id: String) -> Dictionary:
+## The dark and lit states of an asset that has both, the two the engine switches
+## between at dusk and dawn, for a node in one of them. {} for any other: it keeps
+## its own picture and light.
+static func pair_of(asset_id: String, state: String) -> Dictionary:
     var dark = Catalog.get_state_for_tag(asset_id, "day-active")
     var lit = Catalog.get_state_for_tag(asset_id, "night-active")
-    if dark == null or lit == null:
+    if dark == null or lit == null or not state in [str(dark.get("state", "")), str(lit.get("state", ""))]:
         return {}
     return {"dark": dark, "lit": lit}
 
 
-## A placed node was drawn, with these lights ({light, energy, flicker, period}):
-## take them over. One already held keeps its level, so a redraw in its other
+## A placed node was drawn, in one of `pair` (pair_of()) and with these lights
+## ({light, energy, flicker, period}): take them over. One already held keeps its level, so a redraw in its other
 ## state fades from where it was; a new one starts where it should be.
-func hold(node: Node2D, lights: Array) -> void:
-    var pair := pair_of(str(node.get_meta("asset_id", "")))
+func hold(node: Node2D, pair: Dictionary, lights: Array) -> void:
     var id := node.get_instance_id()
     if pair.is_empty() and lights.is_empty():
         _held.erase(id)
@@ -103,13 +109,18 @@ func settle() -> void:
 
 
 func tick(delta: float) -> void:
+    var minutes: float = _world.evening_minutes() if _world.current_phase == "night" else _world.dawn_minutes()
+    var sky := absf(minutes - _minutes) if _world.current_phase == _phase else 0.0
+    _phase = _world.current_phase
+    _minutes = minutes
+    var most := delta / CHANGE_SECONDS + sky / QUICKEST_RAMP
     for id in _held.keys():
         var held: Dictionary = _held[id]
         if not is_instance_valid(held["node"]):
             _held.erase(id)
             continue
         var target := _target(held)
-        held["level"] = target if _settle else move_toward(held["level"], target, delta / CHANGE_SECONDS)
+        held["level"] = target if _settle else move_toward(held["level"], target, most)
         _show(held)
     _settle = false
 
