@@ -25,7 +25,8 @@ const (
 	NoticeKindLodgingEnded        NoticeKind = "lodging_ended"         // a lodger's room ended at checkout (LLM-1017)
 	NoticeKindOrderLapsed         NoticeKind = "order_lapsed"          // a Ready goods order lapsed undelivered (LLM-993)
 	NoticeKindOrderReady          NoticeKind = "order_ready"           // a messenger told the buyer the order is made (LLM-1362)
-	NoticeKindOrderWordFailed     NoticeKind = "order_word_failed"     // the maker's messenger gave no word (LLM-1362)
+	NoticeKindOrderErrandFailed   NoticeKind = "order_errand_failed"   // the maker's messenger came back with nothing done (LLM-1362)
+	NoticeKindOrderBrought        NoticeKind = "order_brought"         // a messenger handed a paid order over (LLM-1362)
 )
 
 // The two sides of a lapsed goods order, on OrderLapsedChange.Role.

@@ -328,6 +328,27 @@ func TestHandleOrderDelivered_SellerNotBusinessowner_Skips(t *testing.T) {
 	}
 }
 
+// A messenger handed the order over (LLM-1362): the keeper is at his shop and says
+// nothing to a buyer who is across the village.
+func TestHandleOrderDelivered_ByMessenger_Skips(t *testing.T) {
+	w, cleanup := buildBusinessownerCascadeWorld(t)
+	defer cleanup()
+	getSpokes := observeSpokes(t, w)
+
+	r := rand.New(rand.NewSource(1))
+	invokeBusinessownerOnWorld(t, w, func(world *sim.World) {
+		evt := &sim.OrderDelivered{
+			OrderID: 1, SellerID: "hannah", BuyerID: "jefferey",
+			Item: "ale", Qty: 1, ConsumerIDs: []sim.ActorID{"jefferey"},
+			LedgerID: 1, ByMessenger: true, At: time.Now().UTC(),
+		}
+		handleOrderDeliveredBusinessowner(world, evt, r)
+	})
+	if got := getSpokes(); len(got) != 0 {
+		t.Errorf("got %d Spoke events, want 0", len(got))
+	}
+}
+
 // TestHandleHuddleLeft_FiresFarewell — happy path. Non-keeper leaves a
 // huddle a keeper remains in at their work structure.
 func TestHandleHuddleLeft_FiresFarewell(t *testing.T) {

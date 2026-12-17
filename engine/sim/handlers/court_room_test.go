@@ -13,7 +13,7 @@ import (
 func TestGateTools_AtCourt(t *testing.T) {
 	r := laborSpeakOnlyRegistry(t)
 	for _, register := range []func(*Registry) error{
-		RegisterGiveFamily, RegisterLaborFamily, RegisterDeliverOrder, RegisterSendWord, RegisterSummon,
+		RegisterGiveFamily, RegisterLaborFamily, RegisterDeliverOrder, RegisterSendMessenger, RegisterSummon,
 		RegisterAcceptPay, RegisterDeclinePay, RegisterCounterPay, RegisterWithdrawPay,
 	} {
 		if err := register(r); err != nil {
