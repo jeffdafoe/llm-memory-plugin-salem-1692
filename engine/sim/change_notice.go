@@ -2,6 +2,9 @@ package sim
 
 import (
 	"log"
+	"reflect"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -24,9 +27,10 @@ import (
 // its own action-log entry and durable row; the inbox writes neither, so a
 // notice never doubles a memory row.
 //
-// The inbox is best effort, not an audit ledger. It lives in memory only: it is
-// not checkpointed, so a restart loses pending notices (the producers' durable
-// rows still carry the change to the day note and dream). It is bounded by age
+// The inbox outlives a restart (change_notice_store.go). It is saved at the DB
+// checkpoint, together with the changes it tells of: after a crash, a notice read
+// since the last DB checkpoint is told a second time, and a change that the crash
+// undid leaves no notice. It is not an audit ledger: it is bounded by age
 // (NoticeRetention) and by count (MaxNoticesPerActor); a count overflow drops
 // the oldest notice and leaves an explicit marker (NoticeOverflow).
 //
@@ -38,12 +42,13 @@ import (
 // NoticeID is the unique delivery identity of one pending notice (or of the
 // overflow marker). Minted from a per-run world counter (World.nextNoticeSeq),
 // like the other per-run seq counters: world-goroutine only, first id 1,
-// NoticeID(0) the unset sentinel. It need not survive a restart, because the
-// inbox does not either and no turn outlives a restart to acknowledge an id.
+// NoticeID(0) the unset sentinel. It is not saved: a saved notice gets a new id at
+// the start, and no turn outlives a restart to acknowledge an old one.
 type NoticeID uint64
 
-// NoticeKind names the kind of change a notice reports. Open set; perception
-// renders by the data type, so the kind is for logs and the umbilical view.
+// NoticeKind names the kind of change a notice reports: for logs, for the umbilical
+// view, and for the saved row, whose data only the kind can explain. So the name of a
+// kind must not change while rows with it can be in the table.
 type NoticeKind string
 
 // NoticeData is the typed payload of a notice. Closed at the sim package
@@ -51,9 +56,14 @@ type NoticeKind string
 // implementation is a plain value: no maps and no pointers, and any slice is
 // copied when the payload is built and never changed after. A recorded notice
 // is never edited, so the shallow copy CloneActor and the snapshot take is safe.
+//
+// A new kind needs its type in noticeKinds. Its JSON is its saved form, so each field
+// has a tag.
 type NoticeData interface {
 	isNoticeData()
 	Kind() NoticeKind
+	// Line is the sentence the villager reads.
+	Line() string
 }
 
 // ChangeNotice is one pending notice on an actor.
@@ -126,15 +136,15 @@ func actorAsleepAt(a *Actor, at time.Time) bool {
 // deliver it. Call it at the change, on the world goroutine, with the change's
 // time. Returns false, changing nothing, when there is no actor, the actor never
 // takes a turn (a PC or a decorative, the warrant funnel's rule), or the payload
-// is not one of the kinds perception can say (deliverableNotice): a notice that
-// can never render could never be acknowledged either.
+// is not a plain value of one of the noticeKinds with a line (DeliverableNotice): a
+// notice that can never render could never be acknowledged either.
 //
 // Above MaxNoticesPerActor the earliest-recorded notice is dropped into the
 // overflow marker, which gets a new id, and the drop is counted
 // (World.NoticesDropped) and logged. Producers record at the change with the
 // current time, so the earliest recorded is also the oldest the section shows.
 func RecordChangeNotice(w *World, a *Actor, data NoticeData, at time.Time) bool {
-	if w == nil || a == nil || !isAgentNPC(a) || !deliverableNotice(data) {
+	if w == nil || a == nil || !isAgentNPC(a) || !DeliverableNotice(data) {
 		return false
 	}
 	pruneExpiredNotices(a, at)
@@ -165,19 +175,16 @@ func RecordChangeNotice(w *World, a *Actor, data NoticeData, at time.Time) bool 
 	return true
 }
 
-// deliverableNotice reports whether data is one of the payload kinds perception
-// renders (perception.noticeLineText switches on the same kinds). Matching the
-// value types also refuses a nil, a typed nil and a pointer to a payload: the
-// value-receiver methods let a pointer satisfy NoticeData, but nothing renders
-// one. A new kind must be added here and in perception together.
-func deliverableNotice(data NoticeData) bool {
-	switch data.(type) {
-	case BookingLapsedChange, LaborUnpaidChange, LaborLapsedChange, EstateRateCollectedChange, LodgingEndedChange, OrderLapsedChange,
-		OrderReadyChange, OrderErrandFailedChange, OrderBroughtChange:
-		return true
-	default:
-		return false
-	}
+// DeliverableNotice reports whether data is a payload of one of the noticeKinds, with
+// something to say. The inbox and perception both ask it. Comparing the types also
+// refuses a nil, a typed nil and a pointer to a payload: a pointer has the methods of
+// NoticeData too, but Line on a nil one would panic, and the code that looks for a kind
+// looks for the plain value.
+func DeliverableNotice(data NoticeData) bool {
+	known := slices.ContainsFunc(noticeKinds, func(k NoticeData) bool {
+		return reflect.TypeOf(k) == reflect.TypeOf(data)
+	})
+	return known && strings.TrimSpace(data.Line()) != ""
 }
 
 // cloneNotices copies the list for a clone or a snapshot. The elements are
@@ -237,9 +244,9 @@ func pruneExpiredNotices(a *Actor, now time.Time) {
 // One per open cycle: the warrant carries nothing (perception renders the inbox
 // itself), so a second one would say nothing new.
 //
-// Callers: RecordChangeNotice; wakeNPC, ExpireEndedBreaks and endRestState (a
-// shelve ending, after the shelve evicted the warrant); and CompleteReactorTick
-// after every matching completion, because a turn that
+// Callers: RecordChangeNotice; askNoticeTurnsOnLoad, for the saved notices; wakeNPC,
+// ExpireEndedBreaks and endRestState (a shelve ending, after the shelve evicted the
+// warrant); and CompleteReactorTick after every matching completion, because a turn that
 // consumed the warrant without answering (failed after render) leaves its
 // notices pending with nothing else to ask for the next turn — the idle
 // backstop does not cover every actor (it skips visitors).

@@ -154,7 +154,7 @@ type UmbilicalAgentDTO struct {
 
 	// Notices is the actor's pending change-notice inbox (LLM-1012), oldest
 	// first; NoticeOverflow the "more happened" marker when the bound dropped
-	// some. Both omitted when empty. In memory only: a restart clears them.
+	// some. Both omitted when empty. A restart gives new ids.
 	Notices        []noticeView        `json:"notices,omitempty"`
 	NoticeOverflow *noticeOverflowView `json:"notice_overflow,omitempty"`
 

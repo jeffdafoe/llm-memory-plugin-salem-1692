@@ -28,6 +28,7 @@ type Repository struct {
 	RecurringVisitors    RecurringVisitorsRepo
 	CourtCases           CourtCasesRepo
 	DoorNotes            DoorNotesRepo
+	ChangeNotices        ChangeNoticesRepo
 	Story                StoryRepo
 	Contacts             ContactsRepo
 	Sightings            SightingsRepo
@@ -254,6 +255,15 @@ type CourtCasesRepo interface {
 type DoorNotesRepo interface {
 	LoadUnread(ctx context.Context) (map[DoorNoteID]*DoorNote, error)
 	SaveSnapshot(ctx context.Context, tx Tx, notes map[DoorNoteID]*DoorNote) error
+}
+
+// ChangeNoticesRepo loads and checkpoints the notices that nobody has read yet
+// (LLM-1373). SaveSnapshot replaces the whole set, in the SaveWorld Tx, so a notice and
+// the change it tells of are saved together. StoreNotices makes the rows. LoadAll runs
+// at FinalizeLoad.
+type ChangeNoticesRepo interface {
+	LoadAll(ctx context.Context) ([]StoredNotice, error)
+	SaveSnapshot(ctx context.Context, tx Tx, notices []StoredNotice) error
 }
 
 // StoryRepo loads the story catalog and loads + checkpoints each player's

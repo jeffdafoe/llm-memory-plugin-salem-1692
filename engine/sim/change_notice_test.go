@@ -516,6 +516,7 @@ func TestNotice_RefusesUndeliverablePayloads(t *testing.T) {
 		"nil":         nil,
 		"pointer":     &ended,
 		"nil pointer": nilPtr,
+		"empty line":  sim.LaborLapsedChange{LaborID: 3, Text: " "},
 	} {
 		if recordNotice(t, w, "alice", data, now) != 0 {
 			t.Errorf("%s payload: RecordChangeNotice accepted it", name)

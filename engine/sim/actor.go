@@ -1387,13 +1387,13 @@ type Actor struct {
 	// held until a turn that showed them answers. Deliberately apart from the
 	// warrant cycle — clearWarrant, the MaxWarrantAge eviction and
 	// resetReactorStateOnLoad never touch it, so a notice survives sleep and
-	// shelving. In memory only (not checkpointed): a restart loses pending
-	// notices. Never mutated in place; RecordChangeNotice and
-	// acknowledgeNotices replace the slice.
+	// shelving. Saved at the DB checkpoint, in change_notice and not in the
+	// actor's row (change_notice_store.go). Never mutated in place;
+	// RecordChangeNotice and acknowledgeNotices replace the slice.
 	Notices []ChangeNotice
 
 	// NoticeOverflow is the "more happened" marker for notices the count
-	// bound dropped (LLM-1012). Zero value = none. In memory only.
+	// bound dropped (LLM-1012). Zero value = none. Saved with the notices.
 	NoticeOverflow NoticeOverflow
 
 	// awaitingReplyFrom is this actor's turn-state as a SPEAKER: for each

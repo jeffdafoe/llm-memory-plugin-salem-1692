@@ -166,6 +166,13 @@ func SaveWorld(ctx context.Context, repo sim.Repository, cp *sim.CheckpointSnaps
 			return fmt.Errorf("pg SaveWorld: DoorNotes.SaveSnapshot: %w", err)
 		}
 	}
+	// LLM-1373: the notices nobody has read yet, of residents and travelers. Same Tx as
+	// purses, packs and orders: a crash undoes a change and the notice of it together.
+	if repo.ChangeNotices != nil {
+		if err := repo.ChangeNotices.SaveSnapshot(ctx, tx, sim.StoreNotices(cp.Actors)); err != nil {
+			return fmt.Errorf("pg SaveWorld: ChangeNotices.SaveSnapshot: %w", err)
+		}
+	}
 	// LLM-892: each player's story progress, swept. Same Tx as the actors, so a
 	// finished beat and its actor.standing persist together.
 	if repo.Story != nil {

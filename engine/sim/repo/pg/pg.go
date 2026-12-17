@@ -51,6 +51,7 @@ func NewRepository(pool Pool) sim.Repository {
 		RecurringVisitors:    &RecurringVisitorsRepo{pool: pool},
 		CourtCases:           &CourtCasesRepo{pool: pool},
 		DoorNotes:            &DoorNotesRepo{pool: pool},
+		ChangeNotices:        &ChangeNoticesRepo{pool: pool},
 		Story:                &StoryRepo{pool: pool},
 		Contacts:             &ContactsRepo{pool: pool},
 		Sightings:            &SightingsRepo{pool: pool},

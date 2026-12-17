@@ -531,12 +531,12 @@ func orderErrandFailedText(why OrderErrandFailure, buyerName string) string {
 // (LLM-1362). Goods names it after "the" ("shovel", "3 shovels"); Place is the shop
 // with its article ("the Blacksmith").
 type OrderReadyChange struct {
-	MessengerName string
-	SellerName    string
-	Goods         string
-	Plural        bool
-	Place         string
-	BalanceDue    int
+	MessengerName string `json:"messenger_name"`
+	SellerName    string `json:"seller_name"`
+	Goods         string `json:"goods"`
+	Plural        bool   `json:"plural"`
+	Place         string `json:"place"`
+	BalanceDue    int    `json:"balance_due"`
 }
 
 func (OrderReadyChange) isNoticeData()    {}
@@ -573,11 +573,11 @@ func (c OrderReadyChange) Spoken(buyerName string) string {
 // OrderBroughtChange is the news that a messenger handed a paid order over (LLM-1362),
 // for either side. Role is OrderRoleBuyer or OrderRoleSeller.
 type OrderBroughtChange struct {
-	Role          string
-	MessengerName string
-	SellerName    string
-	BuyerName     string
-	Goods         string
+	Role          string `json:"role"`
+	MessengerName string `json:"messenger_name"`
+	SellerName    string `json:"seller_name"`
+	BuyerName     string `json:"buyer_name"`
+	Goods         string `json:"goods"`
 }
 
 func (OrderBroughtChange) isNoticeData()    {}
@@ -602,13 +602,13 @@ func (c OrderBroughtChange) Spoken() string {
 // OrderErrandFailedChange is the maker's news that the messenger came back with
 // nothing done (LLM-1362), and why.
 type OrderErrandFailedChange struct {
-	MessengerName string
-	BuyerName     string
-	Goods         string
-	Plural        bool
-	Why           OrderErrandFailure
-	GoodsThere    bool // the goods are still in the maker's pack
-	Told          bool // the buyer had word of the order before this errand
+	MessengerName string             `json:"messenger_name"`
+	BuyerName     string             `json:"buyer_name"`
+	Goods         string             `json:"goods"`
+	Plural        bool               `json:"plural"`
+	Why           OrderErrandFailure `json:"why"`
+	GoodsThere    bool               `json:"goods_there"` // the goods are still in the maker's pack
+	Told          bool               `json:"told"`        // the buyer had word of the order before this errand
 }
 
 func (OrderErrandFailedChange) isNoticeData()    {}

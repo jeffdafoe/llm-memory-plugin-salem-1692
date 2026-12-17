@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"encoding/json"
 	"fmt"
 	"time"
 )
@@ -14,8 +15,8 @@ import (
 // tells the NPC nothing to do: the scene is the argument.
 //
 // Payloads are plain values (NoticeData). A slice is unexported, copied by its
-// constructor and never changed after. RecordChangeNotice accepts exactly these
-// kinds (deliverableNotice); perception.noticeLineText says exactly these kinds.
+// constructor and never changed after. The JSON tags are the saved form
+// (change_notice_store.go): a new name for a field makes the saved rows unreadable.
 
 // The notice kinds.
 const (
@@ -30,6 +31,37 @@ const (
 	NoticeKindOrderBrought        NoticeKind = "order_brought"         // a messenger handed a paid order over (LLM-1362)
 )
 
+// noticeKinds has one empty payload of every kind. It is the one list of the kinds: what
+// RecordChangeNotice takes, what perception says and what the start reads back all come
+// from it.
+var noticeKinds = []NoticeData{
+	BookingLapsedChange{},
+	LaborUnpaidChange{},
+	LaborLapsedChange{},
+	EstateRateCollectedChange{},
+	LodgingEndedChange{},
+	OrderLapsedChange{},
+	OrderReadyChange{},
+	OrderErrandFailedChange{},
+	OrderBroughtChange{},
+}
+
+// NoticeKinds lists the kinds by name, so that a test outside this package can check
+// that it covers all of them.
+func NoticeKinds() []NoticeKind {
+	out := make([]NoticeKind, 0, len(noticeKinds))
+	for _, k := range noticeKinds {
+		out = append(out, k.Kind())
+	}
+	return out
+}
+
+// sameInstant compares two times to the microsecond. A time that comes back from a
+// timestamptz column has lost its nanoseconds, and a notice's own copy of it has not.
+func sameInstant(a, b time.Time) bool {
+	return a.Truncate(time.Microsecond).Equal(b.Truncate(time.Microsecond))
+}
+
 // The two sides of a lapsed goods order, on OrderLapsedChange.Role.
 const (
 	OrderRoleSeller = "seller"
@@ -42,19 +74,19 @@ const (
 // shovels"); the amounts and flags are the settlement's, as narrateLapsedOrder
 // computed them.
 type OrderLapsedChange struct {
-	Role             string // OrderRoleSeller or OrderRoleBuyer
-	Lot              string
-	CounterpartyName string // the buyer (seller's line) or the seller (buyer's line); "" when gone
-	Amount           int
-	Refunded         int
-	Deposit          bool
-	Forfeited        bool
+	Role             string `json:"role"` // OrderRoleSeller or OrderRoleBuyer
+	Lot              string `json:"lot"`
+	CounterpartyName string `json:"counterparty_name"` // the buyer (seller's line) or the seller (buyer's line); "" when gone
+	Amount           int    `json:"amount"`
+	Refunded         int    `json:"refunded"`
+	Deposit          bool   `json:"deposit"`
+	Forfeited        bool   `json:"forfeited"`
 	// Service marks the wright's work on a business (LLM-1092): Lot is then the
 	// business ("the Blacksmith"), and the lines speak of work done, not goods
 	// handed over. NotNeeded marks a service order closed because the job went
 	// away, not because time ran out.
-	Service   bool
-	NotNeeded bool
+	Service   bool `json:"service"`
+	NotNeeded bool `json:"not_needed"`
 }
 
 func (OrderLapsedChange) isNoticeData()    {}
@@ -75,14 +107,14 @@ func (c OrderLapsedChange) Line() string {
 // untaken (LLM-1013). Role is BookingRoleGuest or BookingRoleKeeper; the
 // amounts and flags are the settlement's, as narrateLapsedBooking computed them.
 type BookingLapsedChange struct {
-	Role             string
-	InnName          string // the keeper's inn, for the guest's line
-	CounterpartyName string // the keeper (guest's line) or the guest (keeper's line)
-	Nights           int
-	Amount           int
-	Refunded         int
-	Deposit          bool
-	Forfeited        bool
+	Role             string `json:"role"`
+	InnName          string `json:"inn_name"`          // the keeper's inn, for the guest's line
+	CounterpartyName string `json:"counterparty_name"` // the keeper (guest's line) or the guest (keeper's line)
+	Nights           int    `json:"nights"`
+	Amount           int    `json:"amount"`
+	Refunded         int    `json:"refunded"`
+	Deposit          bool   `json:"deposit"`
+	Forfeited        bool   `json:"forfeited"`
 }
 
 func (BookingLapsedChange) isNoticeData()    {}
@@ -103,6 +135,10 @@ func (c BookingLapsedChange) Line() string {
 // NewLaborUnpaidChange: the reward items are unexported and copied there, so
 // neither the producer's slice nor a snapshot reader can change a recorded
 // notice.
+//
+// LaborID is not saved, so it is 0 after a restart. The engine gives out the numbers of
+// closed jobs again after a restart, and the notice of an old job must not pass for the
+// notice of a new one.
 type LaborUnpaidChange struct {
 	LaborID          LaborID
 	Role             string
@@ -122,6 +158,43 @@ func NewLaborUnpaidChange(laborID LaborID, role, counterpartyName string, reward
 	}
 }
 
+// storedLaborUnpaid is the saved form. encoding/json does not see the unexported items.
+type storedLaborUnpaid struct {
+	Role             string            `json:"role"`
+	CounterpartyName string            `json:"counterparty_name"`
+	Reward           int               `json:"reward"`
+	RewardItems      []storedGoodsLine `json:"reward_items,omitempty"`
+}
+
+type storedGoodsLine struct {
+	Kind ItemKind `json:"kind"`
+	Qty  int      `json:"qty"`
+}
+
+// MarshalJSON and UnmarshalJSON are the hooks that encoding/json looks for.
+func (c LaborUnpaidChange) MarshalJSON() ([]byte, error) {
+	s := storedLaborUnpaid{Role: c.Role, CounterpartyName: c.CounterpartyName, Reward: c.Reward}
+	for _, it := range c.rewardItems {
+		s.RewardItems = append(s.RewardItems, storedGoodsLine(it))
+	}
+	return json.Marshal(s)
+}
+
+func (c *LaborUnpaidChange) UnmarshalJSON(raw []byte) error {
+	var s storedLaborUnpaid
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return err
+	}
+	*c = LaborUnpaidChange{Role: s.Role, CounterpartyName: s.CounterpartyName, Reward: s.Reward}
+	for _, it := range s.RewardItems {
+		if it.Kind == "" || it.Qty <= 0 {
+			return fmt.Errorf("reward item %q with quantity %d", it.Kind, it.Qty)
+		}
+		c.rewardItems = append(c.rewardItems, ItemKindQty(it))
+	}
+	return nil
+}
+
 func (LaborUnpaidChange) isNoticeData()    {}
 func (LaborUnpaidChange) Kind() NoticeKind { return NoticeKindLaborUnpaid }
 
@@ -134,10 +207,11 @@ func (c LaborUnpaidChange) Line() string {
 }
 
 // LaborLapsedChange is one party's side of a promised job that never began (LLM-1352,
-// labor_lapse.go). Text is the line their labor_lapsed row carries.
+// labor_lapse.go). Text is the line their labor_lapsed row carries. LaborID is not saved,
+// as in LaborUnpaidChange.
 type LaborLapsedChange struct {
-	LaborID LaborID
-	Text    string
+	LaborID LaborID `json:"-"`
+	Text    string  `json:"text"`
 }
 
 func (LaborLapsedChange) isNoticeData()    {}
@@ -149,9 +223,9 @@ func (c LaborLapsedChange) Line() string   { return c.Text }
 // line (Actor.EstateRatePaid) shares, so perception can tell the notice and the
 // standing line describe the same collection.
 type EstateRateCollectedChange struct {
-	Coins       int
-	CollectedBy string
-	At          time.Time
+	Coins       int       `json:"coins"`
+	CollectedBy string    `json:"collected_by"`
+	At          time.Time `json:"at"`
 }
 
 func (EstateRateCollectedChange) isNoticeData()    {}
@@ -170,16 +244,16 @@ func (c EstateRateCollectedChange) Line() string {
 
 // Matches reports whether p, the payer's standing record, is this collection.
 func (c EstateRateCollectedChange) Matches(p *EstateRatePaid) bool {
-	return p != nil && p.Coins == c.Coins && p.At.Equal(c.At)
+	return p != nil && p.Coins == c.Coins && sameInstant(p.At, c.At)
 }
 
 // LodgingEndedChange is an NPC lodger's room grant ending at checkout
 // (LLM-1017). RoomID and ExpiresAt identify the grant, so perception can tell
 // the notice and the "## Your lodging" stay-ended line describe the same one.
 type LodgingEndedChange struct {
-	InnName   string
-	RoomID    RoomID
-	ExpiresAt time.Time
+	InnName   string    `json:"inn_name"`
+	RoomID    RoomID    `json:"room_id"`
+	ExpiresAt time.Time `json:"expires_at"`
 }
 
 func (LodgingEndedChange) isNoticeData()    {}
@@ -193,4 +267,9 @@ func (c LodgingEndedChange) Line() string {
 		inn = "the inn"
 	}
 	return fmt.Sprintf("Your stay at %s ended at checkout, and the room there is no longer yours.", inn)
+}
+
+// Matches reports whether the grant of this room with this expiry is the one that ended.
+func (c LodgingEndedChange) Matches(room RoomID, expiresAt time.Time) bool {
+	return c.RoomID == room && sameInstant(c.ExpiresAt, expiresAt)
 }
