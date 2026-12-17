@@ -310,6 +310,11 @@ type Snapshot struct {
 	// world reads every warms garment as sound.
 	GarmentThreadbareFractionX100 int
 
+	// ColdFrostPerMinuteX100 mirrors the WorldSettings knob (LLM-1361) so
+	// the cold self-line asks FrostAbroad and FrostBiteX100 with the same setting
+	// the cold sweep does. 0 (also on a hand-built snapshot) is no frost.
+	ColdFrostPerMinuteX100 int
+
 	// Appearances is each actor's clothes as last announced to clients (LLM-1067,
 	// AnnounceAppearances): what a client loading now is given, so the next change
 	// announced finds every client with the same. Replaced whole, never written.

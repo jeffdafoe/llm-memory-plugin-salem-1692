@@ -233,6 +233,10 @@ type WorldSettings struct {
 	ColdWarmRecoveryPerMinuteX100      int
 	ColdClearRecoveryPerMinuteX100     int
 	ColdProduceSapPct                  int
+	// ColdFrostPerMinuteX100 is what a clear winter night adds to a body
+	// outdoors (LLM-1361; FrostAbroad). The final rate: the night multiplier does
+	// not apply. 0 turns the frost off, and a clear night recovers as any other.
+	ColdFrostPerMinuteX100 int
 
 	// Garment wear (LLM-422; garment_wear.go). A working actor's in-use unit of a
 	// wearable garment (item_kind.wear_minutes > 0) loses GarmentWearPerMinute
@@ -2850,6 +2854,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 		HearthLowMinutes:              w.Settings.HearthLowMinutes,
 		StokeWoodPerStoke:             w.Settings.StokeWoodPerStoke,
 		GarmentThreadbareFractionX100: w.Settings.GarmentThreadbareFractionX100,
+		ColdFrostPerMinuteX100:        w.Settings.ColdFrostPerMinuteX100,
 		Appearances:                   w.appearances,
 		FarmUpkeepFloor:               w.Settings.FarmUpkeepFloor,
 		FarmUpkeepCoinsPerShovel:      w.Settings.FarmUpkeepCoinsPerShovel,
