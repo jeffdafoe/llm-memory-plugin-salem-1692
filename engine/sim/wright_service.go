@@ -568,16 +568,10 @@ func landWrightJob(w *World, actor *Actor, act *SourceActivity, now time.Time) b
 			log.Printf("sim/wright: RecordInteraction buyer→seller order %d: %v", o.ID, err)
 		}
 	}
-	// flipOrderTerminal, not finalizeOrderTerminal: the latter writes "delivered"
-	// to Postgres at once, while the reset, the balance and the material draw
-	// above reach Postgres only at the next checkpoint. A crash between the two
-	// would leave the order delivered and the business unmended, with the owner's
-	// money gone. Left in w.Orders, the delivered order is upserted by the next
-	// checkpoint in the same transaction as the actors and the business, so all of
-	// it lands together or none of it does (and the saved job window then lands
-	// the job again on reload). The kept terminal entry is the "bloat, not data
-	// loss" the same-tick handover path already accepts.
-	flipOrderTerminal(w, o, OrderStateDelivered, now)
+	// The closed order, the reset, the balance and the material draw are saved
+	// together at the next checkpoint. A crash before it loses all of them, and the
+	// saved job window then lands the job again on reload.
+	finalizeOrderTerminal(w, o, OrderStateDelivered, now)
 	w.emit(&SourceActivityCompleted{
 		ActorID:       actor.ID,
 		ObjectID:      act.ObjectID,

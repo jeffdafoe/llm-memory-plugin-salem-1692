@@ -356,9 +356,9 @@ func orderErrandAtBuyer(w *World, e *summonErrand, now time.Time) {
 // within reach (orderErrandAtBuyer), the goods are set by for this order, and no money
 // is due (OrderIsCarried).
 //
-// The closed order is saved at the next checkpoint with the two packs, not written
-// through on its own like deliver_order's. A crash in between brings back the goods in
-// the maker's pack and the order open, instead of an order delivered and no goods.
+// The closed order is saved at the next checkpoint with the two packs
+// (finalizeOrderTerminal). A crash before it brings back the goods in the maker's pack
+// and the order open.
 func handOverOrder(w *World, e *summonErrand, o *Order, buyer *Actor, now time.Time) {
 	seller := w.Actors[o.SellerID]
 	if seller == nil {
@@ -374,7 +374,7 @@ func handOverOrder(w *World, e *summonErrand, o *Order, buyer *Actor, now time.T
 	// Closed before anything is said about it: speech and notices run subscribers at
 	// once, and none of them may find the goods moved and the order still open.
 	o.byMessenger = true
-	flipOrderTerminal(w, o, OrderStateDelivered, now)
+	finalizeOrderTerminal(w, o, OrderStateDelivered, now)
 	change := OrderBroughtChange{
 		Role:          OrderRoleBuyer,
 		MessengerName: targetDisplayName(w, e.MessengerID),

@@ -214,7 +214,7 @@ func TestFinalizeOrderTerminal_DeliveredDoesNotRefund(t *testing.T) {
 }
 
 // TestFinalizeOrderTerminal_ExpiredRefundIsIdempotent — re-finalizing an
-// already-expired order must NOT refund a second time (flipOrderTerminal's
+// already-expired order must NOT refund a second time (finalizeOrderTerminal's
 // already-terminal guard). ZBBS-HOME-403.
 func TestFinalizeOrderTerminal_ExpiredRefundIsIdempotent(t *testing.T) {
 	w := newReadyByWorld(t)

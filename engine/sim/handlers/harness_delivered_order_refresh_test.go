@@ -43,8 +43,7 @@ func seedAliceOrder(t *testing.T, w *sim.World) {
 }
 
 // registerFakeDeliver registers deliver_order under its real name and decoder,
-// with a commit that removes the order from the world as DeliverOrder's prune
-// does. moveGoods controls whether the shovel leaves alice's pack (a goods
+// with a commit that closes the order as DeliverOrder does. moveGoods controls whether the shovel leaves alice's pack (a goods
 // handover) or nothing of hers changes (a room handover).
 func registerFakeDeliver(t *testing.T, r *Registry, moveGoods bool) {
 	t.Helper()
@@ -54,7 +53,7 @@ func registerFakeDeliver(t *testing.T, r *Registry, moveGoods bool) {
 			if moveGoods {
 				world.Actors[in.ActorID].Inventory["shovel"]--
 			}
-			delete(world.Orders, id)
+			world.Orders[id].State = sim.OrderStateDelivered
 			return sim.DeliverOrderResult{OrderID: id, BuyerName: "bob", Noun: "shovel", Total: 1, PaidAtAccept: 8}, nil
 		}}, nil
 	}

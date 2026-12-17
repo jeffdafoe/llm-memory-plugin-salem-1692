@@ -292,22 +292,6 @@ func main() {
 	// single-threaded in this boot window.
 	sim.ReformHuddlesOnBoot(world, time.Now().UTC())
 
-	// Install the durable terminal-order sink. Without it, finalizeOrderTerminal
-	// runs its legacy no-prune path: terminal Orders are never written through to
-	// pg at transition time NOR pruned from w.Orders, so they accumulate in memory
-	// and in every published snapshot for the life of the process (checkpoint still
-	// reconciles pg, so it's bloat, not data loss). repo.Orders satisfies the narrow
-	// TerminalOrderSink via its WriteTerminal method.
-	//
-	// Installing it after load changes nothing for the boot pass. pg.LoadWorld
-	// runs restartExpirePendingOrders inside FinalizeLoad, but that pass only
-	// expires orders, and finalizeOrderTerminal never writes an Expired order
-	// through the sink (ZBBS-HOME-403): the refund lives in the buyer's purse,
-	// which only the checkpoint saves, so the checkpoint saves the Expired
-	// order in the same transaction. An expired order therefore stays in
-	// w.Orders until the next restart, whether it expired at boot or at runtime.
-	world.SetTerminalOrderSink(repo.Orders)
-
 	// Install the durable order-less settlement sink (LLM-246). consume_now
 	// eat-here settlements and bundle takes mint no Order, so without this
 	// write-through they never reach pay_ledger and the price-book restart

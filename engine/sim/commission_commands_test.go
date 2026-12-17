@@ -281,7 +281,7 @@ func TestAcceptPay_Commission_ProducerWithStockDeliversNow(t *testing.T) {
 	if smith.inv["nail"] != 0 {
 		t.Errorf("smith.nail = %d, want 0 (handed over)", smith.inv["nail"])
 	}
-	// Delivered-at-accept prunes the Order (no lingering Ready commission).
+	// Delivered at accept: no Ready commission stays behind.
 	for _, o := range readOrders(t, w) {
 		if o.State == sim.OrderStateReady {
 			t.Errorf("unexpected Ready order for an in-stock take-home sale: %+v", o)
