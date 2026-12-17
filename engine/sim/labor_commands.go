@@ -153,7 +153,7 @@ type LaborOfferResult struct {
 // accept_work / decline_work. The reward may be coins, goods the employer
 // holds (rewardItems, the LLM-105 goods-leg shape), or both (LLM-225); at
 // least one leg must be non-empty. Gates first-failure-wins: numeric bounds
-// → worker exists → worker attribute → not-walking → in-conversation →
+// → worker exists → worker attribute → not a party guest → not-walking → in-conversation →
 // not-already-laboring → scene anchor → employer resolve → not-self → no
 // duplicate pending offer to the same employer → goods resolve.
 func SolicitWork(workerID ActorID, employerName string, reward int, rewardItems []PayItemInput, durationMin int, at time.Time) Command {
@@ -194,6 +194,9 @@ func SolicitWork(workerID ActorID, employerName string, reward int, rewardItems 
 				return nil, errors.New(
 					"you aren't taken on as a worker — only villagers minded up as workers can offer their labor for pay.",
 				)
+			}
+			if err := partyGuestWorkRefusal(w, worker, workerID); err != nil {
+				return nil, err
 			}
 			if worker.MoveIntent != nil {
 				return nil, errors.New(
@@ -413,7 +416,7 @@ func SolicitWork(workerID ActorID, employerName string, reward int, rewardItems 
 // may be coins, goods the employer holds, or both; at least one leg must be
 // non-empty. Gates first-failure-wins: numeric bounds → employer exists →
 // not-walking → in-conversation → scene anchor → worker resolve → not-self →
-// worker attribute → not-own-household/crew → worker free → worker not already
+// worker attribute → not-own-household/crew → not a party guest → worker free → worker not already
 // answering an offer → employer not already offering → goods resolve → employer
 // holds the reward.
 //
@@ -532,6 +535,10 @@ func OfferWork(employerID ActorID, workerName string, reward int, rewardItems []
 				)
 			}
 
+			if err := partyGuestWorkRefusal(w, worker, employerID); err != nil {
+				return nil, err
+			}
+
 			// One live job per worker, ledger-authoritative (a Working offer occupies
 			// the worker until the sweep settles it, even past its window).
 			if workerHasLiveJob(w, workerID) {
@@ -632,6 +639,24 @@ func OfferWork(employerID ActorID, workerName string, reward int, rewardItems []
 	}
 }
 
+// partyGuestWorkRefusal is why a guest of the Tavern party takes no work for pay until
+// it is over (LLM-1351), worded for whoever made the call; nil when worker is no guest.
+// Taking a job starts the walk to it at once, so a guest who could be hired would leave
+// the party. Perception reads the same fact from ActorSnapshot.PartyAt (partyGuest), so
+// the cues and tools are gone before a call can get here.
+func partyGuestWorkRefusal(w *World, worker *Actor, callerID ActorID) error {
+	if partyPlace(w, worker.ID) == "" {
+		return nil
+	}
+	if worker.ID == callerID {
+		return errors.New("you are a guest at the party in the Tavern — take no work for pay until it is over, and enjoy the company.")
+	}
+	return fmt.Errorf(
+		"%s is a guest at the party in the Tavern and takes no work for pay until it is over — leave them to enjoy it.",
+		worker.DisplayName,
+	)
+}
+
 // offerWorkCannotCoverError explains which leg of the wage the employer does not
 // hold, so the model can re-offer terms it can meet rather than guessing. The two
 // branches mirror employerCanCoverLaborReward's two legs exactly (LLM-346). A
@@ -666,7 +691,9 @@ func offerWorkCannotCoverError(w *World, employer *Actor, offer *LaborOffer) err
 // (LLM-346). Gates 1-2 (caller exists, offer exists) and gates 3-4 (auth,
 // state) are idempotent rejects — tool error, NO transition. Gates 5+ (TTL,
 // co-presence, worker-free, funds) DRIVE a terminal flip: the gate failure
-// IS the resolution (FailedUnavailable / Expired), not a tool error.
+// IS the resolution (FailedUnavailable / Expired), not a tool error. The party
+// gate, after the TTL, is the one exception: it rejects without a transition,
+// because the party ends and the offer may outlast it (LLM-1351).
 //
 // On all-pass the hire is struck (AcceptedAt stamped, LaborOfferAccepted
 // emitted), but where the work happens depends on the deal site (LLM-229): a
@@ -724,9 +751,20 @@ func AcceptWorkSaying(callerID ActorID, laborID LaborID, say string, hasNewNews 
 				)
 			}
 
-			// Gate 5: TTL. From here gate failures drive terminal transitions.
+			// Gate 5: TTL. From here gate failures drive terminal transitions, except
+			// at the party gate.
 			if !offer.ExpiresAt.IsZero() && !at.Before(offer.ExpiresAt) {
 				return laborAcceptTerminal(w, offer, LaborTerminalStateExpired, at), nil
+			}
+
+			// Party gate (reject — NO transition): the worker became a guest of the
+			// Tavern party while this offer stood. The offer is not spent, so it can
+			// still be answered if the party is over before its TTL is. Ahead of
+			// co-presence, so that a guest called from elsewhere gets this reason too.
+			if worker := w.Actors[offer.WorkerID]; worker != nil {
+				if err := partyGuestWorkRefusal(w, worker, callerID); err != nil {
+					return nil, err
+				}
 			}
 
 			// Gate 6: co-presence. Worker and employer must both still be in

@@ -217,6 +217,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// in the road at dusk — can still bid for work.
 	p.CanSolicitWork = subjectIsWorker(actorSnap) &&
 		!comfortableWorker &&
+		!partyGuest(actorSnap) &&
 		!tookEveningLeisure(snap, actorSnap) &&
 		// LLM-210: a red need outranks job-hunting (see the SeekWorkPlaces gate below).
 		// The two seek-work gates suppress symmetrically, as they do for evening leisure.
@@ -5959,6 +5960,10 @@ func offerIsCommissionShaped(seller *sim.ActorSnapshot, e *sim.PayLedgerEntry) b
 // — and, because the tool gate reads the same slice, a worker who has been
 // offered a job is handed the answer tools exactly when the cue names the offer.
 //
+// An offer whose worker is a guest of the Tavern party is left out: accept_work
+// refuses it while the party lasts (LLM-1351). decline_work would not, but the section
+// and both tools go as one: business waits, and the offer runs out by itself.
+//
 // The labor analog of buildPayOffersForMe; snap.LaborLedger is deep-cloned at
 // publish, so the per-tick read-only view is race-free. Returns nil for no
 // pending offers. Ordering: by LaborID ascending.
@@ -5971,7 +5976,7 @@ func buildLaborOffersForMe(snap *sim.Snapshot, subject sim.ActorID) []LaborOffer
 		if o == nil || o.State != sim.LaborStatePending {
 			continue
 		}
-		if o.Responder() != subject {
+		if o.Responder() != subject || partyGuest(snap.Actors[o.WorkerID]) {
 			continue
 		}
 		ids = append(ids, id)
@@ -6289,17 +6294,26 @@ func subjectHasPendingLaborOfferOut(snap *sim.Snapshot, subject sim.ActorID) boo
 // and offer_work affordances: an actor holding an unanswered offer should answer
 // it, not open a second bargain — and a worker who has just been ASKED to lend a
 // hand must not be told to go and ask for work. The perception mirror of the
-// substrate's duplicate-offer gates, which reject the second mint outright.
+// substrate's duplicate-offer gates, which reject the second mint outright. An offer
+// buildLaborOffersForMe leaves out for the party does not count: the subject is not
+// shown it and cannot accept it.
 func subjectHasLaborOfferToAnswer(snap *sim.Snapshot, subject sim.ActorID) bool {
 	if snap == nil {
 		return false
 	}
 	for _, o := range snap.LaborLedger {
-		if laborOfferLivePending(o, snap.PublishedAt) && o.Responder() == subject {
+		if laborOfferLivePending(o, snap.PublishedAt) && o.Responder() == subject && !partyGuest(snap.Actors[o.WorkerID]) {
 			return true
 		}
 	}
 	return false
+}
+
+// partyGuest reports whether a is a guest of the Tavern party, in it or on the way
+// there. A guest takes no work for pay until it is over (LLM-1351): the perception
+// side of sim's partyGuestWorkRefusal.
+func partyGuest(a *sim.ActorSnapshot) bool {
+	return a != nil && a.PartyAt != ""
 }
 
 // subjectIsWorker reports whether the subject carries the AttrWorker marker,
@@ -6768,8 +6782,9 @@ func awayFromShutPost(snap *sim.Snapshot, subject *sim.ActorSnapshot) bool {
 // isHireableWorker reports whether candidate is someone the subject could take on
 // for an odd job: present in the snapshot, known to the subject BY NAME, carrying
 // the AttrWorker marker, not the subject itself, sharing neither the subject's
-// household nor its workplace (LLM-145's gate, mirrored), free of any live job or
-// unanswered offer, and not on record as having just refused this employer (the
+// household nor its workplace (LLM-145's gate, mirrored), no guest of the Tavern
+// party (LLM-1351), free of any live job or unanswered offer, and not on record as
+// having just refused this employer (the
 // LLM-181 mirror — an employer who re-offers to the worker who declined them loops
 // the same refusal).
 //
@@ -6794,7 +6809,7 @@ func isHireableWorker(snap *sim.Snapshot, subjectID sim.ActorID, subject *sim.Ac
 	if _, acquainted := subject.Acquaintances[other.DisplayName]; !acquainted {
 		return false
 	}
-	if householdOrCrew(subject, other) {
+	if householdOrCrew(subject, other) || partyGuest(other) {
 		return false
 	}
 	if workerDeclinedSubject(snap, subjectID, candidate) {
