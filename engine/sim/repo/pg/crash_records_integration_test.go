@@ -531,16 +531,21 @@ func TestIntegration_CrashedMinuteInTheTranscript(t *testing.T) {
 	}
 }
 
-// TestIntegration_UndoneRowsMigrationDownAndUp: both files run again on a database that
-// holds an undone row, and the row stays out of the readers' sight in between.
+// TestIntegration_UndoneRowsMigrationDownAndUp: the migration is taken back and made
+// again on a database that holds one saved payment, one that a start has marked undone,
+// and one that a crash undid and no start has seen. Only the saved one may count.
 func TestIntegration_UndoneRowsMigrationDownAndUp(t *testing.T) {
 	v := newCrashVillage(t)
+	v.pay(1)
+	v.save()
 	v.pay(2)
 	v.flush()
 	v.crash()
 	if v.rows("undone") == 0 {
 		t.Fatal("nothing is undone")
 	}
+	v.pay(4)
+	v.flush()
 	dir, err := findMigrationsDir()
 	if err != nil {
 		t.Fatal(err)
@@ -555,7 +560,7 @@ func TestIntegration_UndoneRowsMigrationDownAndUp(t *testing.T) {
 		}
 	}
 	v.crash()
-	if v.rows("failed") == 0 || v.paidToKeeper() != 0 {
-		t.Errorf("%d rows kept as failed, %d coins counted; want some and 0", v.rows("failed"), v.paidToKeeper())
+	if v.rows("failed") == 0 || v.paidToKeeper() != 1 {
+		t.Errorf("%d rows kept as failed, %d coins counted; want some and 1", v.rows("failed"), v.paidToKeeper())
 	}
 }

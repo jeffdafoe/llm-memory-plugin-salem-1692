@@ -3,6 +3,18 @@
 
 BEGIN;
 
+-- After a crash no start has marked the rows yet, and without the numbers none can. So
+-- mark them here, with the rule of markUndoneActionsSQL (repo/pg/undone_actions.go).
+UPDATE agent_action_log al
+   SET result = 'failed'
+ WHERE al.durable_seq > (SELECT durable_log_seq FROM world_state WHERE id = 1)
+   AND al.result = 'ok'
+   AND NOT EXISTS (
+       SELECT 1 FROM court_case c
+        WHERE (al.action_type IN ('ruled', 'brought_case') AND c.id = al.payload->>'case_id')
+           OR (al.action_type = 'paid' AND c.id = al.payload->>'court_case_id')
+   );
+
 UPDATE agent_action_log SET result = 'failed' WHERE result = 'undone';
 
 ALTER TABLE agent_action_log DROP CONSTRAINT IF EXISTS agent_action_log_result_check;
