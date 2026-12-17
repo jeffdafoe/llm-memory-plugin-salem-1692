@@ -577,6 +577,13 @@ type Payload struct {
 	// is working for the subject. Ordered by LaborID ascending. LLM-202.
 	WorkersForMe []WorkerForMeView
 
+	// HandsOnTheWay lists the hands who have taken a job with the subject and have
+	// not begun it: en_route offers where EmployerID == subject (LLM-1352). The work
+	// begins only when both are at the subject's workplace, so an owner who is not
+	// told of it can let the job lapse without knowing that somebody waits for them.
+	// nil when there are none. Ordered by LaborID ascending.
+	HandsOnTheWay []HandOnTheWayView
+
 	// Laboring is non-nil when the subject is a WORKER currently fulfilling an
 	// accepted job (a Working LaborOffer where WorkerID == subject). It carries
 	// the employer and the completion deadline so the self-state line can say
@@ -640,6 +647,11 @@ type Payload struct {
 	// people in front of her takes work for pay, and offer_work needs the name
 	// verbatim.
 	HireableWorkers []sim.ActorID
+
+	// HireSendsToWorkplace: a hand the subject hires now is sent to the subject's
+	// workplace, because the subject is not there (LLM-1352). Read only by the hiring
+	// cue, so that the owner knows to be there too.
+	HireSendsToWorkplace bool
 
 	// AtYourDoor are the people the subject could let into their home right
 	// now (LLM-20): members of the subject's conversation standing outdoors at
@@ -1325,6 +1337,10 @@ type LaborOfferView struct {
 	MissingRewardItems []sim.ItemKindQty
 	DurationMin        int
 	ExpiresAt          time.Time
+	// AtWorkplace: the job is done at the employer's workplace and the two are not
+	// both there now, so an accept sends the worker to it at once (LLM-1352). False
+	// when the work begins where they stand.
+	AtWorkplace bool
 	// HelpedBeforeRecently is true when this worker completed a paid job for the
 	// subject within HelpedByWorkerMemoryTTL (the employer's ObservedHelpedByWorker
 	// memory is Active). Drives the returning-helper recall line the decision
@@ -1406,6 +1422,21 @@ type WorkerForMeView struct {
 	Reward      int
 	RewardItems []sim.ItemKindQty
 	Until       time.Time
+}
+
+// HandOnTheWayView is one hired hand whose work has not begun, as their employer
+// sees it: the mirror of LaborEnRouteView (LLM-1352). Waiting and FoundOwnerOut mean
+// what they mean there. SubjectAtPost: the subject is at their own workplace, so the
+// hand has only to arrive.
+type HandOnTheWayView struct {
+	Worker        sim.ActorID
+	Reward        int
+	RewardItems   []sim.ItemKindQty
+	Waiting       bool
+	FoundOwnerOut bool
+	SubjectAtPost bool
+	// AtCourt: as in LaboringView. The line is then a fact, not a reason to leave.
+	AtCourt bool
 }
 
 // PendingLaborOfferOutView carries the subject's OWN outgoing labor offer that

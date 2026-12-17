@@ -151,6 +151,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	p.SubjectProducesGoods = subjectProducesGoods(snap, actorSnap)
 	p.IdleHand = buildIdleHand(snap, actorID, actorSnap)
 	p.WorkersForMe = buildWorkersForMe(snap, actorID)
+	p.HandsOnTheWay = buildHandsOnTheWay(snap, actorID)
 	p.Laboring = buildLaboring(snap, actorID)
 	p.LaborEnRoute = buildLaborEnRoute(snap, actorID)
 	p.PendingLaborOfferOut = buildPendingLaborOfferOut(snap, actorID)
@@ -254,6 +255,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// the two cannot drift. Built after Surroundings so the audience is populated,
 	// and after CanSolicitWork so the two labor mints stay visibly symmetric.
 	p.HireableWorkers = buildHireableWorkers(snap, actorID, actorSnap, p.Surroundings)
+	p.HireSendsToWorkplace = len(p.HireableWorkers) > 0 && hireSendsToWorkplace(snap, actorSnap, nil)
 	// LLM-651: the owner's mirror. While "## Your equipment" names the co-present
 	// wright for the service, he is not a hand to hire — the owner has one thing
 	// to buy from him. The slice is the one signal (cue and offer_work tool), so
@@ -279,7 +281,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// Resolved last among the name-bearing views, because HireableWorkers is the
 	// newest of them and the offer_work cue must render real names — a "someone
 	// takes work for pay" line names a target offer_work cannot resolve.
-	p.WarrantActorNames = buildWarrantActorNames(snap, actorSnap, actorID, p.Warrants, p.PayOffersForMe, p.LaborOffersForMe, p.WorkersForMe, p.Laboring, p.LaborEnRoute, p.PendingLaborOfferOut, p.HireableWorkers, p.SolicitableEmployers, p.StandingQuotesToMe)
+	p.WarrantActorNames = buildWarrantActorNames(snap, actorSnap, actorID, p.Warrants, p.PayOffersForMe, p.LaborOffersForMe, p.WorkersForMe, p.HandsOnTheWay, p.Laboring, p.LaborEnRoute, p.PendingLaborOfferOut, p.HireableWorkers, p.SolicitableEmployers, p.StandingQuotesToMe)
 	// LLM-160: the businesses directory is a STANDING cue for a workless idle
 	// worker with no employer present — not a rare warrant-gated one. Pre-fix it
 	// rode only the paced seek-work warrant tick (LLM-152, ~7% of ticks), so on the
@@ -2597,7 +2599,7 @@ func customerProducedGoods(snap *sim.Snapshot, customer sim.ActorID, goods []Off
 // UUID into the "## Since your last turn" lines (ZBBS-HOME-339). The subject's
 // own ID is excluded — Render resolves self to "you". Returns nil when no
 // warrant references another actor (the common single-actor tick).
-func buildWarrantActorNames(snap *sim.Snapshot, subject *sim.ActorSnapshot, subjectID sim.ActorID, warrants []sim.WarrantMeta, payOffers []sim.PayOfferWarrantReason, laborOffers []LaborOfferView, workersForMe []WorkerForMeView, laboring *LaboringView, laborEnRoute *LaborEnRouteView, pendingLaborOut *PendingLaborOfferOutView, hireableWorkers []sim.ActorID, solicitableEmployers []sim.ActorID, quotesToMe []StandingQuoteToMeView) map[sim.ActorID]string {
+func buildWarrantActorNames(snap *sim.Snapshot, subject *sim.ActorSnapshot, subjectID sim.ActorID, warrants []sim.WarrantMeta, payOffers []sim.PayOfferWarrantReason, laborOffers []LaborOfferView, workersForMe []WorkerForMeView, handsOnTheWay []HandOnTheWayView, laboring *LaboringView, laborEnRoute *LaborEnRouteView, pendingLaborOut *PendingLaborOfferOutView, hireableWorkers []sim.ActorID, solicitableEmployers []sim.ActorID, quotesToMe []StandingQuoteToMeView) map[sim.ActorID]string {
 	var names map[sim.ActorID]string
 	add := func(id sim.ActorID) {
 		if id == "" || id == subjectID {
@@ -2679,6 +2681,9 @@ func buildWarrantActorNames(snap *sim.Snapshot, subject *sim.ActorSnapshot, subj
 	// on ticks carrying no warrant — the standing "who's working for you" cue — so
 	// their labels must resolve here too, else render falls back to "someone."
 	for _, o := range workersForMe {
+		add(o.Worker)
+	}
+	for _, o := range handsOnTheWay {
 		add(o.Worker)
 	}
 	if laboring != nil {
@@ -6023,6 +6028,7 @@ func buildLaborOffersForMe(snap *sim.Snapshot, subject sim.ActorID) []LaborOffer
 			MissingRewardItems:   missing,
 			DurationMin:          o.DurationMin,
 			ExpiresAt:            o.ExpiresAt,
+			AtWorkplace:          hireSendsToWorkplace(snap, snap.Actors[o.EmployerID], snap.Actors[o.WorkerID]),
 			HelpedBeforeRecently: helpedBefore,
 		})
 	}
@@ -6144,10 +6150,18 @@ func buildLaborEnRoute(snap *sim.Snapshot, subject sim.ActorID) *LaborEnRouteVie
 		return nil
 	}
 	v := &LaborEnRouteView{Employer: best.EmployerID}
-	worker := snap.Actors[subject]
-	employer := snap.Actors[best.EmployerID]
-	if !best.EnRouteWaiting || worker == nil || employer == nil || employer.WorkStructureID == "" {
-		return v
+	v.Waiting, v.FoundOwnerOut = enRouteStanding(snap, best)
+	return v
+}
+
+// enRouteStanding reports where a hand on the way to a job stands with it: waiting at
+// the workplace for the owner, or been there, found the owner out and gone. Neither
+// while he has still to arrive, and neither once the owner is at the post.
+func enRouteStanding(snap *sim.Snapshot, o *sim.LaborOffer) (waiting, foundOwnerOut bool) {
+	worker := snap.Actors[o.WorkerID]
+	employer := snap.Actors[o.EmployerID]
+	if !o.EnRouteWaiting || worker == nil || employer == nil || employer.WorkStructureID == "" {
+		return false, false
 	}
 	// EnRouteWaiting says only that he came to the workplace and found the owner
 	// out. He may have walked off since, so what he is told follows from where the
@@ -6155,17 +6169,31 @@ func buildLaborEnRoute(snap *sim.Snapshot, subject sim.ActorID) *LaborEnRouteVie
 	// is set, and he is sent there again.
 	post := employer.WorkStructureID
 	if sim.ActorAtWorkpost(snap.VillageObjects, snap.Assets, employer.InsideStructureID, employer.Pos, post) {
-		return v
+		return false, false
 	}
 	// On his first steps away he still stands within reach of the pin, but "stay
 	// put" is already wrong.
 	leaving := worker.MoveDestKind != "" && worker.MoveDestStructureID != post
 	if atWorkplaceVicinity(snap, worker, post) && !leaving {
-		v.Waiting = true
-	} else {
-		v.FoundOwnerOut = true
+		return true, false
 	}
-	return v
+	return false, true
+}
+
+// hireSendsToWorkplace reports whether a job struck between the two now is done at the
+// employer's workplace while they are not both at it, so that an accept sends the
+// worker there: the snapshot side of AcceptWork's relocate branch. A nil worker asks
+// about the employer alone, for the hiring cue, where no hand is chosen yet.
+func hireSendsToWorkplace(snap *sim.Snapshot, employer, worker *sim.ActorSnapshot) bool {
+	if employer == nil || !sim.LaborHoldsWorker(employer.WorkStructureID) {
+		return false
+	}
+	for _, a := range []*sim.ActorSnapshot{employer, worker} {
+		if a != nil && !sim.ActorAtWorkpost(snap.VillageObjects, snap.Assets, a.InsideStructureID, a.Pos, employer.WorkStructureID) {
+			return true
+		}
+	}
+	return false
 }
 
 // atWorkplaceVicinity reports whether the worker is at the employer's workplace:
@@ -6210,6 +6238,35 @@ func buildWorkersForMe(snap *sim.Snapshot, subject sim.ActorID) []WorkerForMeVie
 			RewardItems: o.RewardItems,
 			Until:       *o.WorkingUntil,
 		})
+	}
+	return out
+}
+
+// buildHandsOnTheWay lists the subject's en_route hires, for the line that tells an
+// owner a hand is coming to the workplace or waits there (LLM-1352).
+func buildHandsOnTheWay(snap *sim.Snapshot, subject sim.ActorID) []HandOnTheWayView {
+	if snap == nil || len(snap.LaborLedger) == 0 {
+		return nil
+	}
+	var ids []sim.LaborID
+	for id, o := range snap.LaborLedger {
+		if o != nil && o.State == sim.LaborStateEnRoute && o.EmployerID == subject {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	owner := snap.Actors[subject]
+	atPost := owner != nil &&
+		sim.ActorAtWorkpost(snap.VillageObjects, snap.Assets, owner.InsideStructureID, owner.Pos, owner.WorkStructureID)
+	out := make([]HandOnTheWayView, 0, len(ids))
+	for _, id := range ids {
+		o := snap.LaborLedger[id]
+		v := HandOnTheWayView{Worker: o.WorkerID, Reward: o.Reward, RewardItems: o.RewardItems, SubjectAtPost: atPost}
+		v.Waiting, v.FoundOwnerOut = enRouteStanding(snap, o)
+		out = append(out, v)
 	}
 	return out
 }
