@@ -173,7 +173,15 @@ func EvaluateOrderSweep(now time.Time) Command {
 			if len(expired) == 0 {
 				return nil, nil
 			}
-			sort.Slice(expired, func(i, j int) bool { return expired[i] < expired[j] })
+			// Unfinished orders first (LLM-1362): while the finished ones are still open
+			// their goods are set by, so one shovel cannot cost two buyers their deposit.
+			sort.Slice(expired, func(i, j int) bool {
+				fi, fj := w.Orders[expired[i]].GoodsReadyAt != nil, w.Orders[expired[j]].GoodsReadyAt != nil
+				if fi != fj {
+					return fj
+				}
+				return expired[i] < expired[j]
+			})
 			for _, id := range expired {
 				o, ok := w.Orders[id]
 				if !ok || o == nil || o.State != OrderStateReady {

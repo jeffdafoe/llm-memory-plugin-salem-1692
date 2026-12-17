@@ -294,6 +294,27 @@ func TestDeliverOrder_StaleMarkDoesNotTakeTheLastShovel(t *testing.T) {
 	}
 }
 
+// Two deposits, two shovels made, one used up since. When both orders run out, the one
+// shovel keeps one deposit: the order whose goods are there is the buyer's fault, the
+// other is the seller's, and that deposit goes back.
+func TestOneShovelKeepsOneDeposit(t *testing.T) {
+	first, second := elizabethsOrder(1, 1), elizabethsOrder(2, 1)
+	first.Deposit, second.Deposit = 4, 3
+	w, stop := orderReadyWorld(t, 2, first, second)
+	defer stop()
+	sweepOrders(t, w, madeAt)
+	mustSend(t, w, func(world *sim.World) { world.Actors[ezekiel].Inventory["shovel"] = 1 })
+	sweepOrders(t, w, nextClose)
+	for id, o := range readOrders(t, w) {
+		if o.State != sim.OrderStateExpired {
+			t.Errorf("order %d is %s, want expired", id, o.State)
+		}
+	}
+	if her, his := readHoldings(t, w, elizabeth).Coins, readHoldings(t, w, ezekiel); her != 23 || his.Coins != 6 || his.inv["shovel"] != 1 {
+		t.Errorf("Elizabeth has %d coins, Ezekiel %d and %d shovels; want 23, 6 and 1", her, his.Coins, his.inv["shovel"])
+	}
+}
+
 // Goods that arrive after the deadline do not bring the order back: it lapses at the
 // next sweep, and a kept deposit stays kept.
 func TestOrderFinished_TooLateIsTooLate(t *testing.T) {
@@ -328,6 +349,8 @@ func TestWordIsTakenBackWhenSheFindsNoGoods(t *testing.T) {
 	sweepOrders(t, w, madeAt.Add(2*time.Hour))
 	if o := readOrders(t, w)[1]; o.WordGivenAt != nil {
 		t.Fatalf("order = %+v, want the word taken back", o)
+	} else if got := sim.OrderExpiryKnownToBuyer(&o, madeAt.Add(2*time.Hour)); !got.Equal(nextClose) {
+		t.Errorf("the deadline she may be shown = %v, want the one she was told, %v", got, nextClose)
 	}
 	mustSend(t, w, func(world *sim.World) {
 		world.Actors[elizabeth].InsideStructureID = farm

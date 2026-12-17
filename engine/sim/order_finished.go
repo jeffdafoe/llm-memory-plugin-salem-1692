@@ -121,6 +121,9 @@ func forgetWordOfMissingGoods(w *World, seller *Actor, o *Order) {
 		return
 	}
 	o.WordGivenAt = nil
+	// She was told the moved deadline too, and that one still holds.
+	known := o.ExpiresAt
+	o.AgreedExpiresAt = &known
 	log.Printf("sim/order: order %d: buyer %q came for goods seller %q no longer has; word taken back", o.ID, o.BuyerID, o.SellerID)
 }
 
