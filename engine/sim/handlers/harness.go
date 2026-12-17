@@ -2076,10 +2076,14 @@ func commitResultContent(vc *ValidatedCall, cmdResult any) string {
 				// you present. Same payment phrasing; no "until T" (the window
 				// hasn't started).
 				return strings.TrimRight(fmt.Sprintf("[ok] You hired %s — they will make their way to your workplace and get to work once you're both there, paid %s when they finish. %s", r.WorkerName, payment, said), " ")
+			case r.State == sim.LaborStateBooked && r.AcceptorIsWorker:
+				return strings.TrimRight(fmt.Sprintf("[ok] You have promised to work for %s — you are expected at their workplace %s, when it opens, paid %s when you finish. Until then your time is your own. %s", r.EmployerName, r.StartsWhen, payment, said), " ")
+			case r.State == sim.LaborStateBooked:
+				return strings.TrimRight(fmt.Sprintf("[ok] %s has promised to work for you — they come to your workplace %s, when it opens, paid %s when they finish. Be there then. %s", r.WorkerName, r.StartsWhen, payment, said), " ")
 			case r.State == sim.LaborStateExpired:
 				return laborNoHireContent("That offer had already expired — too late to take it up.", said)
 			case r.State == sim.LaborStateFailedUnavailable:
-				return laborNoHireContent("That couldn't be arranged — one of you was no longer available, the worker was already at a job, or the employer couldn't cover the pay agreed.", said)
+				return laborNoHireContent("That couldn't be arranged — one of you was no longer available, the worker was already at a job or has promised one, the workplace has shut meanwhile, or the employer couldn't cover the pay agreed.", said)
 			}
 		}
 	}

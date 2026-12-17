@@ -287,6 +287,8 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	// actor, so they don't re-hire or pay again for work already covered.
 	renderWorkersForMe(&ephemeral, p.WorkersForMe, nameOf, p.RenderedAt, p.ItemNouns)
 	renderHandsOnTheWay(&ephemeral, p.HandsOnTheWay, nameOf, p.ItemNouns)
+	renderBookedWork(&ephemeral, p.BookedWork, nameOf, p.ItemNouns)
+	renderBookedHands(&ephemeral, p.BookedHands, nameOf, p.ItemNouns)
 	renderPendingLaborOfferOut(&ephemeral, p.PendingLaborOfferOut, nameOf, p.ItemNouns)
 	// Stable: the identity block renders to its own stream (LLM-501) — the
 	// adapter routes it to the provider-cached system zone, so the memoir
@@ -348,7 +350,7 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	// offers (both are "someone wants my answer"); the worker affordance cue
 	// follows so a free worker sees the option to offer their labor.
 	renderLaborOffersIdle(&ephemeral, p.LaborOffersForMe, p.Actor.Coins, p.SubjectProducesGoods, p.IdleHand, nameOf, p.ItemNouns)
-	renderLaborAffordance(&ephemeral, p.CanSolicitWork, p.SolicitableEmployers, nameOf)
+	renderLaborAffordance(&ephemeral, p.CanSolicitWork, p.SolicitableEmployers, solicitStartsClause(&p, nameOf), nameOf)
 	// LLM-346: the hiring-side twin of the affordance above. Sits immediately after
 	// it so the two mints of the labor market read as one pair — offer your labor,
 	// or ask for someone else's.
@@ -356,7 +358,7 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	if idleHandInOffers(p.IdleHand, p.LaborOffersForMe) {
 		offerWorkIdle = nil // already said once, by the pending decision above
 	}
-	renderOfferWorkAffordance(&ephemeral, p.HireableWorkers, offerWorkIdle, p.HireSendsToWorkplace, nameOf)
+	renderOfferWorkAffordance(&ephemeral, p.HireableWorkers, offerWorkIdle, hireStartsClause(&p, nameOf), nameOf)
 	// LLM-152/160: the directional half of seek-work — the town's businesses to head
 	// to, by their resolvable names. Sits with the labor affordance; non-empty
 	// whenever the subject is a broke idle worker with no employer present to solicit
@@ -4347,6 +4349,10 @@ func renderLaborOffersIdle(b *strings.Builder, offers []LaborOfferView, employer
 // worker is sent off that night.
 func laborStartPhrase(o LaborOfferView) string {
 	switch {
+	case o.StartsWhen != "" && o.SubjectIsWorker():
+		return fmt.Sprintf("beginning %s, when %s opens; until then your time is your own", o.StartsWhen, o.Place)
+	case o.StartsWhen != "":
+		return fmt.Sprintf("beginning %s, when you open %s; they come to you then", o.StartsWhen, o.Place)
 	case !o.AtWorkplace:
 		return "which begins as soon as you accept"
 	case o.SubjectIsWorker():
@@ -4533,6 +4539,9 @@ func renderPendingLaborOfferOut(b *strings.Builder, offer *PendingLaborOfferOutV
 	// The pay may be coins, goods, or both (LLM-225).
 	payment := formatOfferPayment(offer.Reward, offer.RewardItems, nouns)
 	duration := humanizeWorkMinutes(offer.DurationMin)
+	if offer.StartsWhen != "" {
+		duration += ", beginning " + offer.StartsWhen
+	}
 	if offer.SubjectIsEmployer() {
 		fmt.Fprintf(b, "You've asked %s to work for you for %s (about %s) — your offer stands and it is their move now. There's nothing more to do on it; wait for their answer — say a brief word if you like, or call done().\n",
 			nameOf(offer.Worker), payment, duration)
@@ -4558,11 +4567,11 @@ func renderPendingLaborOfferOut(b *strings.Builder, offer *PendingLaborOfferOutV
 // employers may be empty under a true canSolicit — every solicitable peer a
 // stranger the cue must not name (solicit_work resolves by exact display name;
 // see buildSolicitableEmployers) — and falls back to the unnamed wording.
-func renderLaborAffordance(b *strings.Builder, canSolicit bool, employers []sim.ActorID, nameOf func(sim.ActorID) string) {
+func renderLaborAffordance(b *strings.Builder, canSolicit bool, employers []sim.ActorID, starts string, nameOf func(sim.ActorID) string) {
 	if !canSolicit {
 		return
 	}
-	const askShape = "name them, the pay you want (coins, goods they hold such as a meal, or both), and roughly how long you'd work. The work begins as soon as they accept. Speak your ask in solicit_work's `say`, in your own voice; don't ask with speak first — speaking ends your turn and no offer is ever made.\n"
+	askShape := "name them, the pay you want (coins, goods they hold such as a meal, or both), and roughly how long you'd work. " + starts + "Speak your ask in solicit_work's `say`, in your own voice; don't ask with speak first — speaking ends your turn and no offer is ever made.\n"
 	// Only REAL names reach the named branch. buildSolicitableEmployers already
 	// restricts the slice to acquaintances, but the render must not trust that
 	// alone: a resolver returning "" or its "someone" fallback here would put a
@@ -4602,7 +4611,7 @@ func renderLaborAffordance(b *strings.Builder, canSolicit bool, employers []sim.
 // none of the subject's work, or less of it than the shortest hire lasts: the
 // scene first, then the affordance, so the model weighs the hire against it. The tool stays — a hand may still be wanted for
 // something the engine does not measure.
-func renderOfferWorkAffordance(b *strings.Builder, workers []sim.ActorID, idle *IdleHandView, sendsToWorkplace bool, nameOf func(sim.ActorID) string) {
+func renderOfferWorkAffordance(b *strings.Builder, workers []sim.ActorID, idle *IdleHandView, starts string, nameOf func(sim.ActorID) string) {
 	if len(workers) == 0 {
 		return
 	}
@@ -4619,12 +4628,8 @@ func renderOfferWorkAffordance(b *strings.Builder, workers []sim.ActorID, idle *
 	if len(names) > 1 {
 		takes = "take"
 	}
-	begins := "The work begins as soon as they accept."
-	if sendsToWorkplace {
-		begins = "If they accept they go to your workplace at once, and the work begins when you are both there."
-	}
 	fmt.Fprintf(b, "%s %s work for pay and could lend you a hand. If you have a task worth paying for, ask with offer_work — name them, the pay you will hand over when the work is done (coins, goods you hold such as a meal, or both), and roughly how long the job will take. %s Put what you say to them in offer_work's `say`, in your own voice; don't ask with speak first, because speaking ends your turn and the offer would never reach them.\n",
-		joinNames(names), takes, begins)
+		joinNames(names), takes, starts)
 }
 
 // renderSeekWorkPlaces lists the town's businesses as move_to destinations for a

@@ -89,7 +89,7 @@ func TestPartyGuestIsOfferedNoWorkTools(t *testing.T) {
 	wantTools("before the party", "josiah", "offer_work", true)
 	offerCmd, err := HandleOfferWork(HandlerInput{
 		ActorID: "josiah", AttemptID: "tk-1",
-		Args: OfferWorkArgs{Worker: "Lewis Walker", Reward: 10, DurationMinutes: 240},
+		Args: OfferWorkArgs{Worker: "Lewis Walker", Reward: 10, DurationMinutes: 240, Starts: sim.LaborStartNow},
 	})
 	if err != nil {
 		t.Fatalf("HandleOfferWork: %v", err)

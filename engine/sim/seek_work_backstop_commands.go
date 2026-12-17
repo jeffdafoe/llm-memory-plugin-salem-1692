@@ -303,6 +303,10 @@ func worklessIdleWorkerOnShift(w *World, a *Actor, now time.Time, nowMinute int)
 	if workerPendingLaborOffer(w, a.ID, now) != nil {
 		return false
 	}
+	// Promised from soon (LLM-1352): any job he found would run into it.
+	if b := workerBooking(w, a.ID); b != nil && BookingCrowdsNow(b.StartsAt, now, true) {
+		return false
+	}
 	return true
 }
 

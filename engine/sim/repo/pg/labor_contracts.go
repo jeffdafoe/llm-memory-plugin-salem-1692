@@ -12,7 +12,7 @@ import (
 
 // LaborContractsRepo reads and writes the labor_contract table — the durable
 // mirror of the accepted-but-unsettled subset of World.LaborLedger (LLM-259):
-// the en_route + working LaborOffers. pending (unaccepted) and terminal
+// the booked + en_route + working LaborOffers. pending (unaccepted) and terminal
 // (completed/declined/expired/failed) offers are never persisted; the checkpoint
 // filters to the accepted subset at build time (BuildCheckpointSnapshot).
 //
@@ -44,7 +44,7 @@ func NewLaborContractsRepo(pool Pool) *LaborContractsRepo {
 const loadAllSQLLC = `
 SELECT labor_id, worker_id, employer_id, state, reward, reward_items,
        duration_min, created_at, accepted_at, work_started_at, working_until,
-       en_route_deadline, en_route_waiting
+       en_route_deadline, en_route_waiting, starts_at
   FROM labor_contract`
 
 // upsertSQLLC writes one labor_contract row. reward_items is bound as text and
@@ -55,9 +55,9 @@ const upsertSQLLC = `
 INSERT INTO labor_contract (
     labor_id, worker_id, employer_id, state, reward, reward_items,
     duration_min, created_at, accepted_at, work_started_at, working_until,
-    en_route_deadline, en_route_waiting, snapshot_gen
+    en_route_deadline, en_route_waiting, starts_at, snapshot_gen
 ) VALUES (
-    $1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11, $12, $13, $14
+    $1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11, $12, $13, $14, $15
 )
 ON CONFLICT (labor_id) DO UPDATE SET
     worker_id         = EXCLUDED.worker_id,
@@ -72,6 +72,7 @@ ON CONFLICT (labor_id) DO UPDATE SET
     working_until     = EXCLUDED.working_until,
     en_route_deadline = EXCLUDED.en_route_deadline,
     en_route_waiting  = EXCLUDED.en_route_waiting,
+    starts_at         = EXCLUDED.starts_at,
     snapshot_gen      = EXCLUDED.snapshot_gen`
 
 // deleteStaleSQLLC prunes labor_contract rows whose snapshot_gen is below the
@@ -122,10 +123,11 @@ func (r *LaborContractsRepo) LoadAll(ctx context.Context) (map[sim.LaborID]*sim.
 			workingUntil    *time.Time
 			enRouteDeadline *time.Time
 			enRouteWaiting  bool
+			startsAt        *time.Time
 		)
 		if err := rows.Scan(&laborID, &workerID, &employerID, &state, &reward,
 			&rewardItemsJSON, &durationMin, &createdAt, &acceptedAt, &workStartedAt,
-			&workingUntil, &enRouteDeadline, &enRouteWaiting); err != nil {
+			&workingUntil, &enRouteDeadline, &enRouteWaiting, &startsAt); err != nil {
 			return nil, fmt.Errorf("pg labor_contracts LoadAll scan: %w", err)
 		}
 		// A non-positive labor_id can't come from the positive-only sequence — it's
@@ -148,6 +150,10 @@ func (r *LaborContractsRepo) LoadAll(ctx context.Context) (map[sim.LaborID]*sim.
 		if enRouteDeadline != nil {
 			deadline = *enRouteDeadline
 		}
+		var starts time.Time
+		if startsAt != nil {
+			starts = *startsAt
+		}
 		out[sim.LaborID(laborID)] = &sim.LaborOffer{
 			ID:              sim.LaborID(laborID),
 			WorkerID:        sim.ActorID(workerID),
@@ -156,6 +162,7 @@ func (r *LaborContractsRepo) LoadAll(ctx context.Context) (map[sim.LaborID]*sim.
 			Reward:          reward,
 			RewardItems:     rewardItems,
 			DurationMin:     durationMin,
+			StartsAt:        starts,
 			CreatedAt:       createdAt,
 			AcceptedAt:      acceptedAt,
 			WorkStartedAt:   workStartedAt,
@@ -177,7 +184,7 @@ func (r *LaborContractsRepo) LoadAll(ctx context.Context) (map[sim.LaborID]*sim.
 //  1. nextval(labor_contract_snapshot_gen_seq) → $gen.
 //  2. Per-row UPSERT, stamping snapshot_gen = $gen. Substrate-boundary
 //     validation: reject nil, empty worker/employer id, map-key ↔ o.ID
-//     mismatch, and any state other than en_route/working (Go owns that
+//     mismatch, and any state other than booked/en_route/working (Go owns that
 //     allowlist — a bad state is a build-filter bug worth surfacing on the
 //     failing checkpoint, not a silent skip).
 //  3. DELETE labor_contract WHERE snapshot_gen < $gen — sweep the contracts
@@ -207,8 +214,8 @@ func (r *LaborContractsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, contra
 		if o.ID != key {
 			return fmt.Errorf("pg labor_contracts SaveSnapshot: map key=%d does not match o.ID=%d", key, o.ID)
 		}
-		if o.State != sim.LaborStateEnRoute && o.State != sim.LaborStateWorking {
-			return fmt.Errorf("pg labor_contracts SaveSnapshot: labor_id=%d has non-accepted state %q (only en_route/working are persisted)", o.ID, o.State)
+		if o.State != sim.LaborStateBooked && o.State != sim.LaborStateEnRoute && o.State != sim.LaborStateWorking {
+			return fmt.Errorf("pg labor_contracts SaveSnapshot: labor_id=%d has non-accepted state %q (only booked/en_route/working are persisted)", o.ID, o.State)
 		}
 		if o.WorkerID == "" || o.EmployerID == "" {
 			return fmt.Errorf("pg labor_contracts SaveSnapshot: labor_id=%d has empty worker/employer id", o.ID)
@@ -222,6 +229,11 @@ func (r *LaborContractsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, contra
 		var deadlineArg any
 		if !o.EnRouteDeadline.IsZero() {
 			deadlineArg = o.EnRouteDeadline
+		}
+		// StartsAt is the same: zero for a job that began with the accept.
+		var startsArg any
+		if !o.StartsAt.IsZero() {
+			startsArg = o.StartsAt
 		}
 		if _, err := tx.Exec(ctx, upsertSQLLC,
 			int64(o.ID),          // $1  labor_id
@@ -237,7 +249,8 @@ func (r *LaborContractsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, contra
 			o.WorkingUntil,       // $11 working_until (nullable)
 			deadlineArg,          // $12 en_route_deadline (nullable)
 			o.EnRouteWaiting,     // $13 en_route_waiting
-			gen,                  // $14 snapshot_gen
+			startsArg,            // $14 starts_at (nullable)
+			gen,                  // $15 snapshot_gen
 		); err != nil {
 			return fmt.Errorf("pg labor_contracts SaveSnapshot: upsert labor_id=%d: %w", o.ID, err)
 		}

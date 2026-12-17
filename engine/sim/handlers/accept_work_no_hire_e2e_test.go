@@ -31,7 +31,7 @@ func mintOfferedJob(t *testing.T, w *sim.World) sim.LaborID {
 	t.Helper()
 	cmd, err := HandleOfferWork(HandlerInput{
 		ActorID: "prudence", AttemptID: "tk-1",
-		Args: OfferWorkArgs{Worker: "Lewis Walker", Reward: 4, DurationMinutes: 240},
+		Args: OfferWorkArgs{Worker: "Lewis Walker", Reward: 4, DurationMinutes: 240, Starts: sim.LaborStartNow},
 	})
 	if err != nil {
 		t.Fatalf("HandleOfferWork: %v", err)

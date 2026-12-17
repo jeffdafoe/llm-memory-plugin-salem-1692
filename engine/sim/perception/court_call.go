@@ -154,6 +154,12 @@ func applyCourtCall(p *Payload, snap *sim.Snapshot, a *sim.ActorSnapshot) {
 	for i := range p.HandsOnTheWay {
 		p.HandsOnTheWay[i].AtCourt = true
 	}
+	if p.BookedWork != nil {
+		p.BookedWork.AtCourt = true
+	}
+	for i := range p.BookedHands {
+		p.BookedHands[i].AtCourt = true
+	}
 }
 
 // renderCourtCall writes the section. The place's id rides in the line, as in the

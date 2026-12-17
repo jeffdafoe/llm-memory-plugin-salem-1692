@@ -243,14 +243,14 @@ func (w *World) BuildCheckpointSnapshot() *CheckpointSnapshot {
 	for id, v := range w.VillageObjects {
 		cp.VillageObjects[id] = CloneVillageObject(v)
 	}
-	// LLM-259: carry only the ACCEPTED, non-terminal labor contracts (en_route +
+	// LLM-259: carry only the ACCEPTED, non-terminal labor contracts (booked, en_route,
 	// working). pending (unaccepted market chatter) and terminal (settled/failed)
 	// offers stay transient — the whole point is to resume an accepted arrangement
 	// across restart, not to persist the ephemeral solicitation churn. This filter
 	// is the single authoritative gate; the trailing delete-stale in SaveSnapshot
 	// then sweeps a contract that left the accepted set between checkpoints.
 	for id, o := range w.LaborLedger {
-		if o == nil || (o.State != LaborStateEnRoute && o.State != LaborStateWorking) {
+		if o == nil || (o.State != LaborStateBooked && o.State != LaborStateEnRoute && o.State != LaborStateWorking) {
 			continue
 		}
 		cp.LaborContracts[id] = CloneLaborOffer(o)

@@ -35,7 +35,7 @@ import (
 // gated to carriers, and offer_work may only name one.
 //
 // Persistence: only the ACCEPTED, non-terminal subset is durable —
-// BuildCheckpointSnapshot mirrors the en_route + working offers into
+// BuildCheckpointSnapshot mirrors the booked + en_route + working offers into
 // labor_contract (LLM-259). Pending and terminal offers live only in the
 // in-memory World and are intentionally restart-lossy. That is clean because no
 // coins are ever held: solicit/offer and accept move nothing, and the
@@ -79,7 +79,7 @@ type LaborID uint64
 // when the deal is struck away from the employer's establishment, the worker
 // relocates to the workplace and the work window only starts once they are at
 // the post with the owner present — so the ACTIVE (non-terminal) states are
-// Pending, EnRoute, and Working; the TERMINAL states are Completed / Declined /
+// Pending, Booked, EnRoute, and Working; the TERMINAL states are Completed / Declined /
 // Expired / FailedUnavailable.
 type LaborLedgerState string
 
@@ -87,6 +87,12 @@ const (
 	// LaborStatePending — the worker has solicited; the employer has not
 	// yet responded. Non-terminal.
 	LaborStatePending LaborLedgerState = "pending"
+
+	// LaborStateBooked — accepted for the employer's next opening (StartsAt), which is
+	// still ahead (LLM-1352). The worker is free until then: no walk, no mirror, and it
+	// is not a live job (workerHasLiveJob). The sweep flips it to EnRoute when its time
+	// comes (labor_booking.go). Non-terminal.
+	LaborStateBooked LaborLedgerState = "booked"
 
 	// LaborStateEnRoute — the employer accepted, but the deal was struck away
 	// from the employer's establishment, so the worker is relocating to the
@@ -256,6 +262,10 @@ type LaborOffer struct {
 	// both parties still share HuddleID before starting the job.
 	HuddleID HuddleID
 	SceneID  SceneID
+
+	// StartsAt is when a job agreed for later begins: the employer's next opening, set
+	// at the mint (LLM-1352). Zero for a job that begins with the accept.
+	StartsAt time.Time
 
 	CreatedAt     time.Time
 	ExpiresAt     time.Time  // pending-TTL deadline (solicitation expiry)
