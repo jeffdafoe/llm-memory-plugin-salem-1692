@@ -1,7 +1,9 @@
 package sim
 
 import (
+	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -191,5 +193,120 @@ func TestMusicAtAPartyByDay(t *testing.T) {
 	w.Phase = PhaseDay
 	if got := musicNow(w, now); got.ActorID != "lewis" {
 		t.Errorf("musicNow = %+v, want Lewis playing", got)
+	}
+}
+
+// Several leave at once: their places go one by one, with the usual gap, to those
+// waiting, each asked once. When nobody waits any more the empty party ends.
+func TestTavernPartyPlacesAreFilledOnceEach(t *testing.T) {
+	now := time.Date(2026, 12, 4, 20, 0, 0, 0, time.UTC)
+	w := partyRoom(now)
+	w.party.NextMoment = now.Add(time.Hour)
+	walkOut := func(ids ...ActorID) {
+		for _, id := range ids {
+			w.Actors[id].InsideStructureID = ""
+		}
+	}
+	for _, id := range []ActorID{"ruth", "silas"} { // in the room, but no guests yet
+		w.Actors[id] = &Actor{ID: id, Kind: KindNPCStateful}
+		placeInside(w, "tavern", id)
+	}
+	w.party.Waiting = []ActorID{"ruth", "silas"}
+	walkOut("lewis", "anne", "moses")
+	tendTavernParty(w, now)
+	if partyPlace(w, "ruth") == "" || len(w.party.Guests) != 1 {
+		t.Fatalf("guests = %v, want Ruth alone", w.party.Guests)
+	}
+	walkOut("ruth") // nobody is left, but Silas may still come
+	tendTavernParty(w, now.Add(partyArrivalGap-time.Second))
+	if w.party == nil || len(w.party.Guests) != 0 {
+		t.Fatalf("party = %+v, want it to wait, and Silas not asked yet", w.party)
+	}
+	at := now.Add(2 * partyArrivalGap)
+	tendTavernParty(w, at)
+	if partyPlace(w, "silas") == "" || len(w.party.Guests) != 1 {
+		t.Fatalf("guests = %v, want Silas alone", w.party.Guests)
+	}
+	walkOut("silas")
+	tendTavernParty(w, at.Add(2*partyArrivalGap))
+	if w.party != nil {
+		t.Errorf("everyone has come and gone, and the party goes on: %+v", w.party)
+	}
+}
+
+// A guest asked by name comes on top of the places, and gives none back.
+func TestInvitedGuestUsesNoPlace(t *testing.T) {
+	now := time.Date(2026, 12, 4, 20, 0, 0, 0, time.UTC)
+	w := partyRoom(now)
+	w.party.Invited = map[ActorID]struct{}{}
+	for _, id := range []ActorID{"ruth", "silas"} {
+		w.Actors[id] = &Actor{ID: id, DisplayName: string(id), Kind: KindNPCStateful}
+		placeInside(w, "tavern", id)
+	}
+	w.party.Waiting = []ActorID{"ruth", "silas"}
+	res, err := InviteToTavernParty("Ruth", now).Fn(w)
+	if err != nil || res.(TavernInviteResult).Outcome != TavernInviteHere {
+		t.Fatalf("Ruth, in the room already: %+v, %v", res, err)
+	}
+	if !slices.Equal(w.party.Waiting, []ActorID{"silas"}) || w.party.Places != 0 || partyPlace(w, "ruth") == "" {
+		t.Errorf("waiting %v, places %d, guests %v", w.party.Waiting, w.party.Places, w.party.Guests)
+	}
+	w.Actors["ruth"].InsideStructureID = ""
+	tendTavernParty(w, now)
+	if partyPlace(w, "ruth") != "" || partyPlace(w, "silas") != "" || w.party.Places != 0 {
+		t.Errorf("after Ruth left: places %d, guests %v", w.party.Places, w.party.Guests)
+	}
+}
+
+// Who cannot be asked, and what the operator reads. Nobody refused becomes a guest.
+func TestInviteToTavernPartyRefusals(t *testing.T) {
+	now := time.Date(2026, 12, 4, 20, 0, 0, 0, time.UTC)
+	start, end := 540, 1260
+	later := now.Add(time.Hour)
+	for _, tc := range []struct {
+		name   string
+		asked  string
+		change func(w *World, ruth *Actor)
+		want   error
+		says   string
+	}{
+		{"no party", "Ruth Hale", func(w *World, _ *Actor) { w.party = nil }, ErrTavernPartyOff, "nobody is called"},
+		{"its time is up", "Ruth Hale", func(w *World, _ *Actor) { w.party.Until = now }, ErrTavernPartyOff, "nobody is called"},
+		{"an unknown name", "Ruth Hall", func(*World, *Actor) {}, ErrTavernPartyNoSuchName, `"Ruth Hall"`},
+		{"an animal", "Sheep", func(w *World, _ *Actor) {
+			w.Actors["sheep"] = &Actor{ID: "sheep", DisplayName: "Sheep", Kind: KindDecorative}
+		}, ErrTavernPartyNoSuchName, `"Sheep"`},
+		{"two of the name", "Ruth Hale", func(w *World, _ *Actor) {
+			w.Actors["r2"] = &Actor{ID: "r2", DisplayName: "Ruth Hale", Kind: KindNPCShared}
+		}, ErrTavernPartyNamesakes, "more than one"},
+		{"a player", "Ruth Hale", func(_ *World, a *Actor) { a.Kind = KindPC }, ErrTavernPartyNotFree, "only a villager"},
+		{"a traveler", "Ruth Hale", func(_ *World, a *Actor) { a.VisitorState = &VisitorState{} }, ErrTavernPartyNotFree, "a traveler"},
+		{"on shift", "Ruth Hale", func(_ *World, a *Actor) { a.ScheduleStartMin, a.ScheduleEndMin = &start, &end }, ErrTavernPartyNotFree, "on shift"},
+		{"on a break", "Ruth Hale", func(_ *World, a *Actor) { a.BreakUntil = &later }, ErrTavernPartyNotFree, "on a break"},
+		{"hired", "Ruth Hale", func(w *World, _ *Actor) {
+			w.LaborLedger = map[LaborID]*LaborOffer{1: {ID: 1, WorkerID: "ruth", State: LaborStateEnRoute}}
+		}, ErrTavernPartyNotFree, "hired"},
+		{"on a round", "Ruth Hale", func(w *World, _ *Actor) {
+			w.ActiveRoutes = map[ActorID]*NPCRoute{"ruth": {}}
+		}, ErrTavernPartyNotFree, "out on a round"},
+		{"at a meal", "Ruth Hale", func(_ *World, a *Actor) { a.SourceActivity = &SourceActivity{} }, ErrTavernPartyNotFree, "in the middle"},
+		{"starving", "Ruth Hale", func(_ *World, a *Actor) { a.Needs = map[NeedKey]int{"hunger": NeedMax} }, ErrTavernPartyNotFree, "urgent need"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := partyRoom(now)
+			w.party.Invited = map[ActorID]struct{}{}
+			w.party.Waiting = []ActorID{"ruth"}
+			ruth := &Actor{ID: "ruth", DisplayName: "Ruth Hale", Kind: KindNPCStateful}
+			w.Actors["ruth"] = ruth
+			placeInside(w, "tavern", "ruth")
+			tc.change(w, ruth)
+			_, err := InviteToTavernParty(tc.asked, now).Fn(w)
+			if !errors.Is(err, tc.want) || !strings.Contains(err.Error(), tc.says) {
+				t.Errorf("err = %v, want %q with %q", err, tc.want, tc.says)
+			}
+			if partyPlace(w, "ruth") != "" || (w.party != nil && len(w.party.Waiting) != 1) {
+				t.Errorf("the refusal changed the party: %+v", w.party)
+			}
+		})
 	}
 }
