@@ -123,3 +123,32 @@ func TestIntegration_UnmadeOrderStillLapsesAtBoot(t *testing.T) {
 	}
 	wantHeld(t, w, 0, 0, 10)
 }
+
+// A handover by messenger leaves the delivered order in the world until the next save,
+// beside the two packs. After a boot from that save the shovel is hers once, the order
+// is closed, and a second boot changes nothing.
+func TestIntegration_OrderHandedOverByMessengerSurvivesRestarts(t *testing.T) {
+	f := newFixture(t)
+	repo := NewRepository(f.Pool)
+	made := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Microsecond)
+	w := restart(t, repo, shovelWorld(t, f, repo, 1, &sim.Order{GoodsReadyAt: &made, ExpiresAt: time.Now().UTC().Add(time.Hour)}))
+	wantHeld(t, w, 1, 9, 1) // a crash before the next save comes back to this
+
+	handed := time.Now().UTC().Truncate(time.Microsecond)
+	w.Orders[1].State, w.Orders[1].DeliveredAt = sim.OrderStateDelivered, &handed
+	delete(w.Actors[readySeller].Inventory, "shovel")
+	w.Actors[readyBuyer].Inventory["shovel"] = 1
+	for boot := 1; boot <= 2; boot++ {
+		w = restart(t, repo, w)
+		if o := w.Orders[1]; o != nil {
+			t.Errorf("boot %d: order = %+v, want it closed", boot, o)
+		}
+		if his, hers := w.Actors[readySeller].Inventory["shovel"], w.Actors[readyBuyer].Inventory["shovel"]; his != 0 || hers != 1 {
+			t.Errorf("boot %d: he holds %d shovels and she %d, want 0 and 1", boot, his, hers)
+		}
+	}
+	var status string
+	if err := f.Pool.QueryRow(t.Context(), `SELECT fulfillment_status FROM pay_ledger WHERE id = 1`).Scan(&status); err != nil || status != "delivered" {
+		t.Errorf("row status = %q, %v, want delivered", status, err)
+	}
+}

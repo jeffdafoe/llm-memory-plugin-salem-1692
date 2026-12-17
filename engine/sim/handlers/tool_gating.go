@@ -269,10 +269,10 @@ const stopToolName = "stop"
 // together or not at all.
 const deliverOrderToolName = "deliver_order"
 
-// sendWordToolName — the maker's way to tell an absent buyer that a finished order is
+// sendMessengerToolName — the maker's way to tell an absent buyer that a finished order is
 // ready (LLM-1362). Advertised ONLY with the instruction that names it in "## Orders
-// to deliver": both read OrderView.CanSendWord.
-const sendWordToolName = "send_word"
+// to deliver": both read OrderView.CanSendMessenger.
+const sendMessengerToolName = "send_messenger"
 
 // stayOpenToolName — the keeper's keep-shop-open-past-close tool. Advertised
 // ONLY when the off-shift wind-down cue offers it: payload.DutySteer.OfferStayOpen,
@@ -620,10 +620,10 @@ func gateTools(r *Registry, payload perception.Payload, snap *sim.Snapshot) []ll
 		if spec.Name == deliverOrderToolName && !hasDeliverableOrder(payload.PendingDeliveriesFromMe) {
 			continue
 		}
-		// send_word consumer (LLM-1362): advertise only while an order has its
+		// send_messenger consumer (LLM-1362): advertise only while an order has its
 		// "send word" instruction — a finished order, its buyer away and untold, the
 		// maker in his shop and the messenger free.
-		if spec.Name == sendWordToolName && !slices.ContainsFunc(payload.PendingDeliveriesFromMe, perception.OrderView.CanSendWord) {
+		if spec.Name == sendMessengerToolName && !slices.ContainsFunc(payload.PendingDeliveriesFromMe, perception.OrderView.CanSendMessenger) {
 			continue
 		}
 		// stay_open consumer (LLM-66): advertise only on the off-shift wind-down

@@ -3473,7 +3473,7 @@ func renderOrdersReadyToHandOver(b *strings.Builder, orders []OrderView, now tim
 		// silently appearing — the "actions are socially expressed" convention.
 		b.WriteString("To hand one of these over, call deliver_order with the order's number as order_id (the recipient must be here with you). The handover itself is silent, so say a word to them as you pass it across.\n")
 	}
-	renderSendWord(b, orders)
+	renderSendMessenger(b, orders)
 	b.WriteString("\n")
 }
 

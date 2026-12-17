@@ -19,9 +19,9 @@ type Snapshot struct {
 	Scenes     map[SceneID]*Scene
 	Structures map[StructureID]*Structure
 	Orders     map[OrderID]*Order
-	// OrderMessenger is the display name of the messenger who could take word of a
+	// OrderMessenger is the display name of the messenger who could go to the buyer of a
 	// finished order right now (LLM-1362), "" when he is out or there is none. The
-	// maker's prompt offers send_word only while it is set.
+	// maker's prompt offers send_messenger only while it is set.
 	OrderMessenger string
 	VillageObjects map[VillageObjectID]*VillageObject
 

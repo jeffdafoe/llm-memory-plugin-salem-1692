@@ -193,7 +193,8 @@ func handleHuddleJoinedBusinessowner(w *sim.World, evt sim.Event, r *rand.Rand) 
 // actorCanReactNow's StateSleeping gate.
 func handleOrderDeliveredBusinessowner(w *sim.World, evt sim.Event, r *rand.Rand) {
 	delivered, ok := evt.(*sim.OrderDelivered)
-	if !ok {
+	if !ok || delivered.ByMessenger {
+		// A messenger handed it over: the keeper is at his shop, out of earshot.
 		return
 	}
 	seller, ok := w.Actors[delivered.SellerID]

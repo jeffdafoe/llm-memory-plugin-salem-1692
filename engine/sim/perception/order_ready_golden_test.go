@@ -16,16 +16,41 @@ func init() {
 		perceptionScenario{
 			name: "maker_finished_order_buyer_away",
 			summary: "LLM-1362: Ezekiel has Elizabeth's prepaid shovel made and she is at her farm. The golden pins that the line " +
-				"says it is set by and that she does not know, with the time it keeps, and the offer to send word. No line says where she is.",
+				"says it is set by and that she does not know, with the time it keeps, and that the messenger can take it to her. No line says where she is.",
 			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 				return finishedShovelSnap(nil), shovelMaker, nil
 			},
 		},
 		perceptionScenario{
-			name:    "maker_finished_order_word_given",
-			summary: "LLM-1362: Elizabeth has had word that her shovel is made. Ezekiel's line says so and offers nothing more to do.",
+			name:    "maker_finished_order_balance_due",
+			summary: "LLM-1362: as above, but Elizabeth still owes 5 coins on it. The messenger can only bring her word; she comes to pay.",
 			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
-				return finishedShovelSnap(wordGiven), shovelMaker, nil
+				return finishedShovelSnap(balanceDue), shovelMaker, nil
+			},
+		},
+		perceptionScenario{
+			name:    "maker_finished_order_word_given",
+			summary: "LLM-1362: Elizabeth, who still owes 5 coins, has had word that her shovel is made. Ezekiel's line says so and offers nothing more to do.",
+			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+				return finishedShovelSnap(balanceDue, wordGiven), shovelMaker, nil
+			},
+		},
+		perceptionScenario{
+			name:    "maker_order_handed_over",
+			summary: "LLM-1362: the messenger has handed Elizabeth her shovel. Ezekiel reads that the deal is settled, and the order is off his book.",
+			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+				snap := finishedShovelSnap(handedOver)
+				snap.Actors[shovelMaker].Notices = broughtNotice(sim.OrderRoleSeller, snap.PublishedAt)
+				return snap, shovelMaker, []sim.WarrantMeta{{TriggerActorID: shovelMaker, Reason: sim.ChangeNoticeWarrantReason{}}}
+			},
+		},
+		perceptionScenario{
+			name:    "buyer_order_handed_over",
+			summary: "LLM-1362: the same moment for Elizabeth. She reads what she was brought and that she owes nothing, and carries the shovel.",
+			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+				snap := finishedShovelSnap(handedOver)
+				snap.Actors[shovelBuyer].Notices = broughtNotice(sim.OrderRoleBuyer, snap.PublishedAt)
+				return snap, shovelBuyer, []sim.WarrantMeta{{TriggerActorID: shovelBuyer, Reason: sim.ChangeNoticeWarrantReason{}}}
 			},
 		},
 		perceptionScenario{
@@ -39,7 +64,7 @@ func init() {
 				})
 				snap.Actors[shovelMaker].Notices = []sim.ChangeNotice{{
 					ID: 1, OccurredAt: snap.PublishedAt.Add(-10 * time.Minute),
-					Data: sim.OrderWordFailedChange{MessengerName: "Zechariah Fox", BuyerName: "Elizabeth Ellis", Goods: "shovel", Why: sim.OrderErrandAsleep},
+					Data: sim.OrderErrandFailedChange{MessengerName: "Zechariah Fox", BuyerName: "Elizabeth Ellis", Goods: "shovel", Why: sim.OrderErrandAsleep, Carried: true},
 				}}
 				return snap, shovelMaker, []sim.WarrantMeta{{TriggerActorID: shovelMaker, Reason: sim.ChangeNoticeWarrantReason{}}}
 			},
@@ -70,8 +95,7 @@ func init() {
 			summary: "LLM-1362: a shovel with 5 coins still due, and Elizabeth has come to the smithy and is talking with Ezekiel. " +
 				"Her line tells her to ask for it, names the balance, and gives no place to walk to.",
 			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
-				snap := finishedShovelSnap(wordGiven)
-				snap.Orders[shovelOrderID].Deposit = 4
+				snap := finishedShovelSnap(balanceDue, wordGiven)
 				snap.Huddles = map[sim.HuddleID]*sim.Huddle{"h": {ID: "h", Members: map[sim.ActorID]struct{}{shovelMaker: {}, shovelBuyer: {}}}}
 				for _, id := range []sim.ActorID{shovelMaker, shovelBuyer} {
 					snap.Actors[id].CurrentHuddleID, snap.Actors[id].InsideStructureID = "h", shovelSmithy
@@ -122,6 +146,22 @@ const (
 func wordGiven(snap *sim.Snapshot) {
 	at := snap.PublishedAt
 	snap.Orders[shovelOrderID].WordGivenAt = &at
+}
+
+// balanceDue has 4 of the 9 coins paid, so the messenger can only bring word.
+func balanceDue(snap *sim.Snapshot) { snap.Orders[shovelOrderID].Deposit = 4 }
+
+// handedOver is the state after the messenger has put the shovel in her hands.
+func handedOver(snap *sim.Snapshot) {
+	snap.Orders[shovelOrderID].State = sim.OrderStateDelivered
+	snap.Actors[shovelMaker].Inventory = map[sim.ItemKind]int{}
+	snap.Actors[shovelBuyer].Inventory = map[sim.ItemKind]int{"shovel": 1}
+}
+
+func broughtNotice(role string, at time.Time) []sim.ChangeNotice {
+	return []sim.ChangeNotice{{ID: 1, OccurredAt: at, Data: sim.OrderBroughtChange{
+		Role: role, MessengerName: "Zechariah Fox", SellerName: "Ezekiel Crane", BuyerName: "Elizabeth Ellis", Goods: "shovel",
+	}}}
 }
 
 // owesTwoShovels gives her the coins that make the farm need 2.

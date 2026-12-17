@@ -7,12 +7,22 @@ import (
 	"time"
 )
 
-// order_errand.go — LLM-1362. A maker sends word that a finished order is ready.
+// order_errand.go — LLM-1362. A maker sends the messenger to the buyer of a finished
+// order.
 //
 // The maker and an absent buyer used to wait for each other: his order line said
 // "waiting for her to return", hers never said the goods were made. Here the maker
-// may send the messenger (the send_word tool), and the buyer's own order line then
-// says that the goods wait for them, until they collect.
+// may send the messenger (the send_messenger tool). What he does depends on the order
+// (OrderIsCarried):
+//
+//   - paid in full and for the buyer alone: he takes the goods and hands them over,
+//     and the order is done;
+//   - money still due, or goods for somebody else: he brings word, and the buyer's own
+//     order line then says that the goods wait for them, until they collect.
+//
+// The goods are in the maker's pack until the moment they are in the buyer's. The
+// messenger is never recorded as holding them, so nothing that ends the errand, a
+// restart least of all, can lose them.
 //
 // It runs on the summon errand machine (summon.go): the same map, so one messenger
 // and one errand per sender, the same tracked walk legs, chat beats and recent-errands
@@ -20,16 +30,16 @@ import (
 //
 //   - the messenger walks to the maker's shop first, so the maker does not leave
 //     his fire for the bell;
-//   - the errand ends when word is given. Nobody is asked to come now, so there is
-//     no summons cue and no meeting;
-//   - what it achieves is written on the Order (WordGivenAt), which is saved. The
-//     errand is in memory only, so a restart loses the walk and nothing else.
+//   - the errand ends when he has handed over or given word. Nobody is asked to come
+//     now, so there is no summons cue and no meeting;
+//   - what it achieves is on the Order (Delivered, or WordGivenAt), which is saved.
+//     The errand is in memory only, so a restart loses the walk and nothing else.
 //
 //	messenger_to_shop   --ActorArrived(messenger)--> messenger_at_shop
 //	messenger_at_shop   --chat pause--------------> messenger_to_target
 //	messenger_to_target --ActorArrived(messenger)--> messenger_at_target
-//	messenger_at_target --chat pause--------------> word given, done
-//	                                           \--> messenger_to_summoner (no word given) --> done
+//	messenger_at_target --chat pause--------------> handed over / word given, done
+//	                                           \--> messenger_to_summoner (neither) --> done
 
 const (
 	summonMessengerToShop summonState = "messenger_to_shop"
@@ -55,7 +65,7 @@ const (
 	orderErrandReachTiles = 6
 )
 
-// OrderErrandFailure is why an order errand came back without giving word. "" when
+// OrderErrandFailure is why an order errand came back with nothing done. "" when
 // none has failed.
 type OrderErrandFailure string
 
@@ -67,12 +77,22 @@ const (
 	OrderErrandLost      OrderErrandFailure = "lost"       // the time limit ended it
 )
 
-// OrderWordSentResult is SendOrderWord's success result, for the maker's tool
+// OrderMessengerSentResult is SendOrderMessenger's success result, for the maker's tool
 // result.
-type OrderWordSentResult struct {
+type OrderMessengerSentResult struct {
 	OrderID       OrderID
 	MessengerName string
 	BuyerName     string
+	// Carried: he takes the goods and hands them over (OrderIsCarried).
+	Carried bool
+}
+
+// OrderIsCarried reports whether the messenger takes an order's goods to the buyer: it
+// is paid in full and the buyer is the only one it is for. With money still due the
+// buyer has to come and pay, and goods for others are handed out with the buyer there
+// (deliver_order), so then he only brings word. Shared with perception.
+func OrderIsCarried(o *Order) bool {
+	return orderBalanceDue(o) == 0 && len(o.ConsumerIDs) == 1 && o.ConsumerIDs[0] == o.BuyerID
 }
 
 // OrderErrandRetryDue reports whether an order's last failed errand, if any, is
@@ -114,14 +134,15 @@ func freeOrderMessenger(w *World, sellerID, buyerID ActorID) *Actor {
 	return best
 }
 
-// SendOrderWord returns the Command behind the send_word tool: the maker sends the
-// messenger to tell an absent buyer that their finished order is ready. say is what
+// SendOrderMessenger returns the Command behind the send_messenger tool: the maker sends
+// the messenger to the absent buyer of a finished order, with the goods or with word of
+// them (OrderIsCarried). say is what
 // the maker tells the messenger when he comes to the shop, in the maker's own
 // words; "" says nothing.
 //
 // Perception offers the tool only when all of this holds, so a refusal here is for a
 // world that moved on since the prompt, or a call with another order's number.
-func SendOrderWord(sellerID ActorID, orderID OrderID, say string, now time.Time) Command {
+func SendOrderMessenger(sellerID ActorID, orderID OrderID, say string, now time.Time) Command {
 	return Command{
 		Fn: func(w *World) (any, error) {
 			refuse := func(format string, args ...any) (any, error) {
@@ -129,45 +150,45 @@ func SendOrderWord(sellerID ActorID, orderID OrderID, say string, now time.Time)
 			}
 			seller := w.Actors[sellerID]
 			if seller == nil {
-				return nil, fmt.Errorf("send_word: seller %q not found", sellerID)
+				return nil, fmt.Errorf("send_messenger: seller %q not found", sellerID)
 			}
 			o := w.Orders[orderID]
 			if o == nil || o.SellerID != sellerID || o.State != OrderStateReady {
-				return refuse("send_word: order %d is not an open order of yours.", orderID)
+				return refuse("send_messenger: order %d is not an open order of yours.", orderID)
 			}
 			if !isGoodsOrder(w, o) {
-				return refuse("send_word: order %d is not for goods you made.", orderID)
+				return refuse("send_messenger: order %d is not for goods you made.", orderID)
 			}
 			buyer := w.Actors[o.BuyerID]
 			if buyer == nil {
-				return refuse("send_word: the one who placed order %d is gone from the village.", orderID)
+				return refuse("send_messenger: the one who placed order %d is gone from the village.", orderID)
 			}
 			markFinishedOrders(w, sellerID, now)
 			if !o.ExpiresAt.IsZero() && !now.Before(o.ExpiresAt) {
-				return refuse("send_word: order %d has run out of time.", orderID)
+				return refuse("send_messenger: order %d has run out of time.", orderID)
 			}
 			if o.GoodsReadyAt == nil {
-				return refuse("send_word: order %d is not finished yet, so there is no word to send.", orderID)
+				return refuse("send_messenger: order %d is not finished yet, so there is nothing to send.", orderID)
 			}
-			if o.WordGivenAt != nil {
-				return refuse("send_word: %s has already had word that order %d is ready.", buyer.DisplayName, orderID)
+			if o.WordGivenAt != nil && !OrderIsCarried(o) {
+				return refuse("send_messenger: %s has already had word that order %d is ready.", buyer.DisplayName, orderID)
 			}
 			if !OrderErrandRetryDue(o, now) {
-				return refuse("send_word: the messenger was out for order %d not long ago and gave no word. Wait a while before you send again.", orderID)
+				return refuse("send_messenger: the messenger was out for order %d not long ago and did not reach the buyer. Wait a while before you send again.", orderID)
 			}
 			if summonerHasActiveErrand(w, sellerID) {
-				return refuse("send_word: you have already sent the messenger out — wait until he is back.")
+				return refuse("send_messenger: you have already sent the messenger out — wait until he is back.")
 			}
 			shop := seller.WorkStructureID
 			if shop == "" || seller.InsideStructureID != shop || actorAsleepAt(seller, now) {
-				return refuse("send_word: the messenger comes to your shop for it — be there to send word.")
+				return refuse("send_messenger: the messenger comes to your shop for it — be there to send him.")
 			}
 			if buyer.InsideStructureID == shop || (seller.CurrentHuddleID != "" && buyer.CurrentHuddleID == seller.CurrentHuddleID) {
-				return refuse("send_word: %s is here with you — tell them yourself.", buyer.DisplayName)
+				return refuse("send_messenger: %s is here with you — see to it yourself.", buyer.DisplayName)
 			}
 			messenger := freeOrderMessenger(w, sellerID, o.BuyerID)
 			if messenger == nil {
-				return refuse("send_word: there is no messenger free just now. Your order keeps; send word later.")
+				return refuse("send_messenger: there is no messenger free just now. Your order keeps; send later.")
 			}
 			// Where he goes back to. He may still be on his way home from the last
 			// errand, and home is then where that walk ends, not where he stands.
@@ -178,7 +199,7 @@ func SendOrderWord(sellerID ActorID, orderID OrderID, say string, now time.Time)
 			res, err := MoveActor(messenger.ID, NewStructureVisitDestination(shop), true, now).Fn(w)
 			if err != nil {
 				log.Printf("sim/order: messenger %q cannot reach %q: %v", messenger.ID, shop, err)
-				return refuse("send_word: the messenger cannot reach your shop just now.")
+				return refuse("send_messenger: the messenger cannot reach your shop just now.")
 			}
 			e := &summonErrand{
 				ID:              w.nextErrandSeq(),
@@ -201,9 +222,11 @@ func SendOrderWord(sellerID ActorID, orderID OrderID, say string, now time.Time)
 			armSummonErrandTTL(w, e.ID, orderErrandTTL)
 			o.ErrandOut = true
 			o.ErrandFailed, o.ErrandFailedAt = "", time.Time{}
-			log.Printf("sim/summon: errand %d dispatched — %q sends word of order %d to %q by %q",
-				e.ID, sellerID, orderID, o.BuyerID, messenger.ID)
-			return OrderWordSentResult{OrderID: orderID, MessengerName: messenger.DisplayName, BuyerName: buyer.DisplayName}, nil
+			log.Printf("sim/summon: errand %d dispatched — %q sends %q to %q for order %d (goods carried: %v)",
+				e.ID, sellerID, messenger.ID, o.BuyerID, orderID, OrderIsCarried(o))
+			return OrderMessengerSentResult{
+				OrderID: orderID, MessengerName: messenger.DisplayName, BuyerName: buyer.DisplayName, Carried: OrderIsCarried(o),
+			}, nil
 		},
 	}
 }
@@ -319,7 +342,61 @@ func orderErrandAtBuyer(w *World, e *summonErrand, now time.Time) {
 		failOrderErrand(w, e, OrderErrandGoodsGone, now)
 		return
 	}
+	if OrderIsCarried(o) {
+		handOverOrder(w, e, o, buyer, now)
+		return
+	}
 	giveOrderWord(w, e, o, buyer, now)
+}
+
+// handOverOrder puts the goods of a paid order in the buyer's hands: out of the maker's
+// pack, into the buyer's, and the order is delivered, all in this one step. It is
+// deliver_order for a maker who is not there, so it has its own checks in place of that
+// tool's "both in one conversation": the messenger has just found the buyer awake and
+// within reach (orderErrandAtBuyer), the goods are set by for this order, and no money
+// is due (OrderIsCarried).
+//
+// The closed order is saved at the next checkpoint with the two packs, not written
+// through on its own like deliver_order's. A crash in between brings back the goods in
+// the maker's pack and the order open, instead of an order delivered and no goods.
+func handOverOrder(w *World, e *summonErrand, o *Order, buyer *Actor, now time.Time) {
+	seller := w.Actors[o.SellerID]
+	if seller == nil {
+		endOrderErrand(w, e, "participant_gone", now)
+		return
+	}
+	if err := transferOrderGoods(w, o, seller, []*Actor{buyer}, now); err != nil {
+		// The mark was brought up to date a moment ago, so the goods should be there.
+		log.Printf("sim/summon: errand %d handover of order %d: %v", e.ID, o.ID, err)
+		failOrderErrand(w, e, OrderErrandGoodsGone, now)
+		return
+	}
+	change := OrderBroughtChange{
+		Role:          OrderRoleBuyer,
+		MessengerName: targetDisplayName(w, e.MessengerID),
+		SellerName:    seller.DisplayName,
+		BuyerName:     buyer.DisplayName,
+		Goods:         orderGoodsPhrase(w, o),
+	}
+	emitSummonSpoke(w, e.MessengerID, buyer.CurrentHuddleID, []ActorID{buyer.ID}, change.Spoken(), now)
+	RecordChangeNotice(w, buyer, change, now)
+	change.Role = OrderRoleSeller
+	RecordChangeNotice(w, seller, change, now)
+	for _, f := range []struct {
+		of, about ActorID
+		kind      InteractionKind
+		text      string
+	}{
+		{o.SellerID, o.BuyerID, InteractionDelivered, fmt.Sprintf("%s carried the %s to %s for me.", change.MessengerName, change.Goods, buyer.DisplayName)},
+		{o.BuyerID, o.SellerID, InteractionReceived, fmt.Sprintf("%s sent me the %s I ordered, by %s.", seller.DisplayName, change.Goods, change.MessengerName)},
+	} {
+		if _, err := RecordInteraction(f.of, f.about, f.kind, f.text, now).Fn(w); err != nil {
+			log.Printf("sim/summon: errand %d RecordInteraction %q about %q: %v", e.ID, f.of, f.about, err)
+		}
+	}
+	o.byMessenger = true
+	flipOrderTerminal(w, o, OrderStateDelivered, now)
+	endOrderErrand(w, e, "handed_over", now)
 }
 
 // orderBuyerInReach reports whether the messenger has found the buyer: inside the
@@ -364,7 +441,7 @@ func orderGoodsPhrase(w *World, o *Order) string {
 	return string(o.Item)
 }
 
-// failOrderErrand turns the messenger back to the shop with no word given. Nothing
+// failOrderErrand turns the messenger back to the shop with nothing done. Nothing
 // has moved: the goods are the maker's and the order is open. The maker hears of it
 // when the messenger is back, or at once when there is no way back.
 func failOrderErrand(w *World, e *summonErrand, why OrderErrandFailure, now time.Time) {
@@ -379,7 +456,7 @@ func failOrderErrand(w *World, e *summonErrand, why OrderErrandFailure, now time
 	setSummonState(e, summonMessengerToSummoner, now)
 }
 
-// orderErrandBackAtShop: the messenger is back with no word given.
+// orderErrandBackAtShop: the messenger is back with nothing done.
 func orderErrandBackAtShop(w *World, e *summonErrand, now time.Time) {
 	seller := w.Actors[e.SummonerID]
 	if seller != nil && seller.InsideStructureID == e.Shop && !actorAsleepAt(seller, now) {
@@ -398,12 +475,13 @@ func tellOrderErrandFailed(w *World, e *summonErrand, now time.Time) {
 		return
 	}
 	o.ErrandFailed, o.ErrandFailedAt = e.Failure, now
-	RecordChangeNotice(w, w.Actors[e.SummonerID], OrderWordFailedChange{
+	RecordChangeNotice(w, w.Actors[e.SummonerID], OrderErrandFailedChange{
 		MessengerName: targetDisplayName(w, e.MessengerID),
 		BuyerName:     targetDisplayName(w, e.TargetID),
 		Goods:         orderGoodsPhrase(w, o),
 		Plural:        orderGoodsQty(o) > 1,
 		Why:           e.Failure,
+		Carried:       OrderIsCarried(o),
 	}, now)
 }
 
@@ -429,8 +507,7 @@ func endOrderErrand(w *World, e *summonErrand, outcome string, now time.Time) {
 	}
 }
 
-// orderErrandFailedText is what the messenger says when he is back with no word
-// given.
+// orderErrandFailedText is what the messenger says when he is back with nothing done.
 func orderErrandFailedText(why OrderErrandFailure, buyerName string) string {
 	switch why {
 	case OrderErrandAsleep:
@@ -438,7 +515,7 @@ func orderErrandFailedText(why OrderErrandFailure, buyerName string) string {
 	case OrderErrandAtCourt:
 		return fmt.Sprintf("%s was before the court, and I could not speak to them there.", buyerName)
 	case OrderErrandGoodsGone:
-		return fmt.Sprintf("I gave %s no word, for the goods are not here to be fetched.", buyerName)
+		return fmt.Sprintf("I did not go to %s, for the goods are not here to be fetched.", buyerName)
 	}
 	return summonRefusalText(buyerName)
 }
@@ -486,22 +563,52 @@ func (c OrderReadyChange) Spoken(buyerName string) string {
 	return s
 }
 
-// OrderWordFailedChange is the maker's news that the messenger gave no word
-// (LLM-1362), and why.
-type OrderWordFailedChange struct {
+// OrderBroughtChange is the news that a messenger handed a paid order over (LLM-1362),
+// for either side. Role is OrderRoleBuyer or OrderRoleSeller.
+type OrderBroughtChange struct {
+	Role          string
+	MessengerName string
+	SellerName    string
+	BuyerName     string
+	Goods         string
+}
+
+func (OrderBroughtChange) isNoticeData()    {}
+func (OrderBroughtChange) Kind() NoticeKind { return NoticeKindOrderBrought }
+
+// Line is the party's sentence. Both end on the deal being closed: a maker who reads a
+// handover as open names a price again, and the buyer pays twice (LLM-887).
+func (c OrderBroughtChange) Line() string {
+	if c.Role == OrderRoleSeller {
+		return fmt.Sprintf("%s handed the %s to %s for you. It was paid for when it was ordered, so the deal is settled and nothing more is owed on it.",
+			c.MessengerName, c.Goods, c.BuyerName)
+	}
+	return fmt.Sprintf("%s brought you the %s you ordered from %s, and you have it now. It was paid for when you ordered it, so you owe nothing more.",
+		c.MessengerName, c.Goods, c.SellerName)
+}
+
+// Spoken is the messenger's line as he hands it over.
+func (c OrderBroughtChange) Spoken() string {
+	return fmt.Sprintf("%s, from %s: here is the %s you ordered.", c.BuyerName, c.SellerName, c.Goods)
+}
+
+// OrderErrandFailedChange is the maker's news that the messenger came back with
+// nothing done (LLM-1362), and why.
+type OrderErrandFailedChange struct {
 	MessengerName string
 	BuyerName     string
 	Goods         string
 	Plural        bool
 	Why           OrderErrandFailure
+	Carried       bool // he had the goods with him to hand over
 }
 
-func (OrderWordFailedChange) isNoticeData()    {}
-func (OrderWordFailedChange) Kind() NoticeKind { return NoticeKindOrderWordFailed }
+func (OrderErrandFailedChange) isNoticeData()    {}
+func (OrderErrandFailedChange) Kind() NoticeKind { return NoticeKindOrderErrandFailed }
 
 // Line is the failure as the maker reads it. It ends on what is still true: the
 // goods are there and the buyer does not know.
-func (c OrderWordFailedChange) Line() string {
+func (c OrderErrandFailedChange) Line() string {
 	var b strings.Builder
 	switch c.Why {
 	case OrderErrandAsleep:
@@ -509,12 +616,16 @@ func (c OrderWordFailedChange) Line() string {
 	case OrderErrandAtCourt:
 		fmt.Fprintf(&b, "%s came back: %s was before the court, where there was no speaking to them.", c.MessengerName, c.BuyerName)
 	case OrderErrandGoodsGone:
-		return fmt.Sprintf("%s gave %s no word after all: the %s you made for them %s no longer in your stores.",
+		return fmt.Sprintf("%s did not go to %s after all: the %s you made for them %s no longer in your stores.",
 			c.MessengerName, c.BuyerName, c.Goods, isAre(c.Plural))
 	case OrderErrandLost:
-		fmt.Fprintf(&b, "%s never got as far as %s with your word.", c.MessengerName, c.BuyerName)
+		fmt.Fprintf(&b, "%s never got as far as %s.", c.MessengerName, c.BuyerName)
 	default:
 		fmt.Fprintf(&b, "%s came back without finding %s.", c.MessengerName, c.BuyerName)
+	}
+	if c.Carried {
+		fmt.Fprintf(&b, " The %s %s back with you, set by for them, and they do not know yet that the order is made.", c.Goods, isAre(c.Plural))
+		return b.String()
 	}
 	fmt.Fprintf(&b, " They do not know yet that the %s %s made. The goods are still with you, set by for them.", c.Goods, isAre(c.Plural))
 	return b.String()
