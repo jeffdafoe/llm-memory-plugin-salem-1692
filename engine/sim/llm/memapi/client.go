@@ -315,7 +315,7 @@ func (c *Client) Complete(ctx context.Context, req llm.Request) (llm.Response, e
 
 	respBytes, err := c.post(ctx, "/v1/chat/send", body)
 	if err != nil {
-		llmErr := toLLMError(err)
+		llmErr := toLLMError(ctx, err)
 		// Budget-exhaustion alarm feed (LLM-513): a 402 refusal caps this VA.
 		// Any OTHER error leaves the cap state untouched — it says nothing
 		// about the budget gate (a 429 cooldown is checked before it upstream,
@@ -397,10 +397,10 @@ func (c *Client) PersistToolResults(ctx context.Context, req llm.PersistRequest)
 		// 4xx other than 429 — bail.
 		var se *statusError
 		if errors.As(err, &se) && se.status >= 400 && se.status < 500 && se.status != 429 {
-			return toLLMError(err)
+			return toLLMError(ctx, err)
 		}
 	}
-	return toLLMError(lastErr)
+	return toLLMError(ctx, lastErr)
 }
 
 // --- SearchMemory ---------------------------------------------------------
@@ -956,7 +956,7 @@ func parseChatResponse(respBytes []byte) (llm.Response, error) {
 // toLLMError maps an internal post()-or-deeper error into a typed
 // *llm.Error suitable for return at the public Complete /
 // PersistToolResults boundary. Classification table per package doc.
-func toLLMError(err error) error {
+func toLLMError(ctx context.Context, err error) error {
 	if err == nil {
 		return nil
 	}
@@ -991,8 +991,10 @@ func toLLMError(err error) error {
 			Cause:   err,
 		}
 	}
-	// Context cancellation.
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	// The caller's context ended. The error alone does not tell: the http.Client's own
+	// timeout also reads as context.DeadlineExceeded, and that is a server that did not
+	// answer, not an engine that shuts down (LLM-1369).
+	if ctx.Err() != nil {
 		return &llm.Error{
 			Class:   llm.ErrorContextCancelled,
 			Message: "memapi: " + err.Error(),

@@ -588,6 +588,29 @@ func noteCourtTurn(w *World, a *Actor, warrants []WarrantMeta, now time.Time) {
 	}
 }
 
+// reopensCourtWake reports whether a wake of a's failed turn may come back: always when
+// it is not the court's. The call itself comes back only while it stands, and what
+// noteCourtTurn counted for the turn is taken back, or the retry would not be due
+// (dropStaleCourtWakes). After a new call everybody is asked anew, and nothing is
+// counted yet. Word that the court is over does not come back once it is called again.
+func reopensCourtWake(w *World, a *Actor, m WarrantMeta) bool {
+	if m.Kind() != WarrantKindCourtCall {
+		return true
+	}
+	if !isCourtCallWake(m) {
+		return w.courtCall == nil
+	}
+	if w.courtCall == nil {
+		return false
+	}
+	g := w.courtCall.seen(a.ID)
+	if g.Turns == 0 {
+		return false
+	}
+	g.Turns--
+	return true
+}
+
 // isCourtCallWake reports whether m is the call itself, not word that it is over.
 func isCourtCallWake(m WarrantMeta) bool {
 	r, ok := m.Reason.(CourtCallWarrantReason)

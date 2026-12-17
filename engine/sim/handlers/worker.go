@@ -112,7 +112,16 @@ func (p *TickWorkerPool) runJob(ctx context.Context, job tickJob) {
 	if isFailureStatus(result.TerminalStatus) {
 		kind = telemetryFailed
 	}
-	p.writeTelemetry(job, kind, harnessResultDetail(result))
+	detail := harnessResultDetail(result)
+	if res, ok := val.(sim.CompleteReactorTickResult); ok {
+		if len(res.Retried) > 0 {
+			detail["retried_kinds"] = warrantKinds(res.Retried)
+		}
+		if len(res.Lost) > 0 {
+			detail["lost_kinds"] = warrantKinds(res.Lost)
+		}
+	}
+	p.writeTelemetry(job, kind, detail)
 }
 
 // startedDetail builds the redacted Detail for a tick's "started" telemetry
@@ -127,9 +136,14 @@ func startedDetail(job tickJob) map[string]string {
 	if len(job.warrants) == 0 {
 		return nil
 	}
-	kinds := make([]string, 0, len(job.warrants))
-	seen := make(map[sim.WarrantKind]bool, len(job.warrants))
-	for _, m := range job.warrants {
+	return map[string]string{"warrant_kinds": warrantKinds(job.warrants)}
+}
+
+// warrantKinds is the comma-joined, deduped list of the kinds in a batch.
+func warrantKinds(batch []sim.WarrantMeta) string {
+	kinds := make([]string, 0, len(batch))
+	seen := make(map[sim.WarrantKind]bool, len(batch))
+	for _, m := range batch {
 		k := m.Kind()
 		if seen[k] {
 			continue
@@ -137,7 +151,7 @@ func startedDetail(job tickJob) map[string]string {
 		seen[k] = true
 		kinds = append(kinds, string(k))
 	}
-	return map[string]string{"warrant_kinds": strings.Join(kinds, ",")}
+	return strings.Join(kinds, ",")
 }
 
 // harnessResultDetail flattens the PR 3d harness's diagnostic fields on

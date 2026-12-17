@@ -671,6 +671,26 @@ func TestComplete_CtxCancel(t *testing.T) {
 	}
 }
 
+// The client's own timeout is a server that did not answer, not an engine that shuts
+// down. The error itself matches context.DeadlineExceeded in both cases (LLM-1369).
+func TestComplete_ClientTimeoutIsTransport(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+	defer srv.Close()
+	defer close(release)
+
+	_, err := NewClient(srv.URL, "k", WithTimeout(50*time.Millisecond)).Complete(context.Background(), llm.Request{
+		Model:    "x",
+		Messages: []llm.Message{{Role: llm.RoleUser, Content: "p"}},
+	})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("got %v, want a timeout", err)
+	}
+	if got := llm.Classify(err); got != llm.ErrorTransport {
+		t.Errorf("class = %v, want transport", got)
+	}
+}
+
 func TestComplete_NoUserMessage(t *testing.T) {
 	ts := newTestServer(t)
 	c := newTestClient(t, ts)
