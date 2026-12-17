@@ -218,7 +218,7 @@ func TestRegisterTools_CacheStableOrder(t *testing.T) {
 	// convention, recall is registered separately; neither is part of the
 	// cross-actor common/situational cache seam.
 	situationalTail := []string{
-		"gather", "produce", "repair", "service_equipment", "stoke", "bake", "place_ward", "let_in", "turn_in", "take_break", "stay_open", "deliver_order", "stop",
+		"gather", "produce", "repair", "service_equipment", "stoke", "bake", "place_ward", "let_in", "turn_in", "take_break", "stay_open", "deliver_order", "send_word", "stop",
 		"solicit_work", "offer_work", "accept_work", "decline_work",
 		"accept_pay", "decline_pay", "counter_pay", "withdraw_pay",
 		"accept_gift", "decline_gift", "summon", "bring_before_magistrates",
@@ -270,7 +270,7 @@ func TestRegisterTools_AdvertisedToolNamesExact(t *testing.T) {
 
 	want := []string{
 		"speak", "move_to", "consume", "pay_with_item", "sell", "offer_trade", "give",
-		"gather", "produce", "repair", "service_equipment", "stoke", "bake", "place_ward", "let_in", "turn_in", "take_break", "stay_open", "deliver_order", "stop",
+		"gather", "produce", "repair", "service_equipment", "stoke", "bake", "place_ward", "let_in", "turn_in", "take_break", "stay_open", "deliver_order", "send_word", "stop",
 		"solicit_work", "offer_work", "accept_work", "decline_work",
 		"accept_pay", "decline_pay", "counter_pay", "withdraw_pay",
 		"accept_gift", "decline_gift", "summon", "bring_before_magistrates", "done", "recall", "memorize",
@@ -568,7 +568,7 @@ func TestEveryToolIsKeptOrWithheldAtCourt(t *testing.T) {
 			t.Errorf("%s: not a tool for an answer to the court", name)
 		}
 	}
-	if withheld != 16 {
-		t.Errorf("%d registered tools are withheld at court, want 16: does the list name one that is gone?", withheld)
+	if withheld != 17 {
+		t.Errorf("%d registered tools are withheld at court, want 17: does the list name one that is gone?", withheld)
 	}
 }

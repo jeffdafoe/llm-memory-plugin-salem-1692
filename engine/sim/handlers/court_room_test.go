@@ -13,7 +13,7 @@ import (
 func TestGateTools_AtCourt(t *testing.T) {
 	r := laborSpeakOnlyRegistry(t)
 	for _, register := range []func(*Registry) error{
-		RegisterGiveFamily, RegisterLaborFamily, RegisterDeliverOrder, RegisterSummon,
+		RegisterGiveFamily, RegisterLaborFamily, RegisterDeliverOrder, RegisterSendWord, RegisterSummon,
 		RegisterAcceptPay, RegisterDeclinePay, RegisterCounterPay, RegisterWithdrawPay,
 	} {
 		if err := register(r); err != nil {
@@ -30,7 +30,10 @@ func TestGateTools_AtCourt(t *testing.T) {
 	p.LaborOffersForMe = []perception.LaborOfferView{{}}
 	p.CanSolicitWork = true
 	p.HireableWorkers = []sim.ActorID{"peer"}
-	p.PendingDeliveriesFromMe = []perception.OrderView{{Item: "nights_stay"}}
+	p.PendingDeliveriesFromMe = []perception.OrderView{
+		{Item: "nights_stay"},
+		{Item: "shovel", AbsentRecipientNames: []string{"Elizabeth"}, SetBy: &perception.SetByView{Messenger: "Zechariah Fox"}},
+	}
 
 	before := specNameSet(gateTools(r, p, nil))
 	p.AtCourt = true

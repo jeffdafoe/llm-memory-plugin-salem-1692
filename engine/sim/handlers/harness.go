@@ -1626,6 +1626,13 @@ func commitResultContent(vc *ValidatedCall, cmdResult any) string {
 			return deliverOrderReceipt(r)
 		}
 	}
+	// send_word (LLM-1362): the messenger has only set out, so say the buyer does not
+	// know yet.
+	if vc.Name == sendWordToolName {
+		if r, ok := cmdResult.(sim.OrderWordSentResult); ok {
+			return sendWordReceipt(r)
+		}
+	}
 	// A consume must tell the model what actually happened. A clamped consume
 	// (Kept > 0) reports the eaten/kept split so a "consume 10" answered by a
 	// bare [ok] isn't read as ten eaten. A need-moving consume with no surplus
@@ -2475,7 +2482,7 @@ func genericCallKey(vc *ValidatedCall) (string, bool) {
 		return "", false
 	}
 	switch vc.Name {
-	case "deliver_order", "move_to":
+	case "deliver_order", "move_to", sendWordToolName: // a second send_word for one order is refused: he is out
 		// The action tools where a byte-identical repeat in one tick is provably
 		// useless: deliver_order cannot hand the same order over twice, and move_to
 		// to your current place (or a re-fire of the same destination) is a no-op.

@@ -551,6 +551,9 @@ func landProductionCycle(w *World, actorID ActorID, actor *Actor, act *Productio
 	// included, the tools worked for those too — accrues deep-maintenance
 	// demand on the producer's owned business.
 	AccrueEquipmentUse(w, actorID, total)
+	// LLM-1362: the batch may have finished a buyer's order. Before the event, so
+	// the turn it asks for already reads the order as ready.
+	markFinishedOrders(w, actorID, now)
 	w.emit(&ProductionCycleCompleted{
 		ActorID: actorID,
 		Item:    act.Item,

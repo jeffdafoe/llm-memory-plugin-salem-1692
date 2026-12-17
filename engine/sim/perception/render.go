@@ -3438,6 +3438,10 @@ func renderOrdersReadyToHandOver(b *strings.Builder, orders []OrderView, now tim
 			if len(o.MissingInputs) > 0 {
 				fmt.Fprintf(b, ", and you've no %s for %s", missingInputsPhrase(o.MissingInputs), them)
 			}
+		case o.SetBy != nil:
+			// LLM-1362: finished, and the buyer is not here. Say whether they know,
+			// never where they are (the ZBBS-WORK-373 rule).
+			b.WriteString(setByClause(o))
 		case len(o.AbsentRecipientNames) > 0:
 			fmt.Fprintf(b, " — waiting for %s to return", sanitizeInline(strings.Join(o.AbsentRecipientNames, ", ")))
 		}
@@ -3450,7 +3454,9 @@ func renderOrdersReadyToHandOver(b *strings.Builder, orders []OrderView, now tim
 		if o.DeliverableNow() {
 			anyDeliverable = true
 		}
-		if clause, ok := expiryClause(o.ExpiresAt, now); ok {
+		if o.SetBy != nil {
+			b.WriteString(keptClause(o.SetBy.Until))
+		} else if clause, ok := expiryClause(o.ExpiresAt, now); ok {
 			b.WriteString(clause)
 		}
 		b.WriteString("\n")
@@ -3467,6 +3473,7 @@ func renderOrdersReadyToHandOver(b *strings.Builder, orders []OrderView, now tim
 		// silently appearing — the "actions are socially expressed" convention.
 		b.WriteString("To hand one of these over, call deliver_order with the order's number as order_id (the recipient must be here with you). The handover itself is silent, so say a word to them as you pass it across.\n")
 	}
+	renderSendWord(b, orders)
 	b.WriteString("\n")
 }
 
@@ -3581,7 +3588,9 @@ func renderPendingDeliveriesToMe(b *strings.Builder, orders []OrderView, today, 
 	}
 	var waiting, overdue []OrderView
 	for _, o := range orders {
-		if !o.ReadyBy.IsZero() && startOfUTCDay(o.ReadyBy).Before(today) {
+		// A finished order the buyer has had word of is not overdue, however long ago
+		// it was placed: it waits for them (LLM-1362).
+		if o.Collect == nil && !o.ReadyBy.IsZero() && startOfUTCDay(o.ReadyBy).Before(today) {
 			overdue = append(overdue, o)
 		} else {
 			waiting = append(waiting, o)
@@ -3600,6 +3609,10 @@ func renderOrdersWaitingOn(b *strings.Builder, orders []OrderView, now time.Time
 	b.WriteString("## Orders you're waiting on\n")
 	for _, o := range orders {
 		seller := sanitizeInline(o.SellerName)
+		if o.Collect != nil {
+			renderOrderToCollect(b, o)
+			continue
+		}
 		if o.Service {
 			// LLM-1092: the wright's work, done on site without the owner.
 			// "owes you" keeps the direction explicit (LLM-512): the wright owes

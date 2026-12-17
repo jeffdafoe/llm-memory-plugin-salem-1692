@@ -2437,6 +2437,9 @@ func (w *World) FinalizeLoad(ctx context.Context) error {
 	// restartExpirePendingEntries' pay-ledger pattern. Active Ready
 	// orders survive the load with absolute ExpiresAt intact; the
 	// aging sweep picks them up on its first pass.
+	// LLM-1362: first mark what is finished, so an order whose goods were already on
+	// the shelf (made before GoodsReadyAt existed) gets its collection time here.
+	markFinishedOrders(w, "", time.Now())
 	restartExpirePendingOrders(w, time.Now())
 	// LLM-1114: a traveler whose stay ended while the engine was down is
 	// dropped by rehydrateVisitorsOnLoad without the cleanup that closes his
@@ -2933,6 +2936,11 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 	}
 	for id, o := range w.Orders {
 		snap.Orders[id] = CloneOrder(o)
+	}
+	if len(w.Orders) > 0 {
+		if m := freeOrderMessenger(w, "", ""); m != nil {
+			snap.OrderMessenger = m.DisplayName
+		}
 	}
 	for id, v := range w.VillageObjects {
 		snap.VillageObjects[id] = CloneVillageObject(v)

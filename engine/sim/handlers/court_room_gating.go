@@ -26,8 +26,10 @@ var courtRoomOffTools = map[string]struct{}{
 	"offer_work":   {},
 	"accept_work":  {},
 	"decline_work": {},
-	// Sending a messenger for somebody takes the sender out to the summoning place.
-	"summon": {},
+	// Sending a messenger for somebody takes the sender out to the summoning place, and
+	// word of a finished order is sent from the sender's shop.
+	"summon":         {},
+	sendWordToolName: {},
 }
 
 // courtAnswerTools are the only tools of somebody whom the Magistrate asks

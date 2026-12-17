@@ -288,7 +288,8 @@ type DeliverOrderResult struct {
 //  4. Live TTL: if at >= Order.ExpiresAt, flip Ready→Expired in-band
 //     and reject. Mirrors PayLedger's accept_pay TTL gate (PR S4).
 //  5. Seller stock: seller.Inventory[Item] >= Qty * len(ConsumerIDs).
-//     Should always hold since accept reserved goods by NOT moving
+//     Units set by for another finished order do not count (LLM-1362).
+//     Should otherwise hold since accept reserved goods by NOT moving
 //     them; defensive against the seller having consumed/transferred
 //     their own stock between accept and deliver.
 //  6. Co-presence per consumer: each ConsumerID shares CurrentHuddleID
@@ -344,8 +345,9 @@ func DeliverOrder(sellerID ActorID, orderID OrderID, at time.Time) Command {
 			// service redirect below, so a lapsed service order takes its refund
 			// here instead of sending the wright to work it no longer covers.
 			// The sweep's rule for a wright's order the wright is mid-job on
-			// (LLM-1092): it is not lapsed under him; the job lands it.
-			if !o.ExpiresAt.IsZero() && !at.Before(o.ExpiresAt) && !wrightJobInFlightOn(w, o.ID) {
+			// (LLM-1092): it is not lapsed under him; the job lands it. The same holds
+			// while a messenger is out with it (LLM-1362).
+			if !o.ExpiresAt.IsZero() && !at.Before(o.ExpiresAt) && !wrightJobInFlightOn(w, o.ID) && !orderErrandOut(w, o.ID) {
 				finalizeOrderTerminal(w, o, OrderStateExpired, at)
 				return nil, fmt.Errorf("deliver_order: order %d expired at %v", orderID, o.ExpiresAt)
 			}
@@ -407,6 +409,13 @@ func DeliverOrder(sellerID ActorID, orderID OrderID, at time.Time) Command {
 				if seller.Inventory[o.Item] < requiredQty {
 					return nil, fmt.Errorf("deliver_order: seller %q has %d %s, need %d for order %d",
 						sellerID, seller.Inventory[o.Item], o.Item, requiredQty, orderID)
+				}
+				// LLM-1362: goods set by for another buyer's finished order are not
+				// this one's to take; that buyer may be on the way for them.
+				if free := StockFreeForOrder(w.Orders, o, seller.Inventory[o.Item]); free < requiredQty {
+					return nil, ModelFacingError{Msg: fmt.Sprintf(
+						"deliver_order: the %s you hold are set by for orders that are already finished — order %d still has to be made.",
+						w.ItemKinds[o.Item].CountNoun(seller.Inventory[o.Item]), orderID)}
 				}
 			}
 

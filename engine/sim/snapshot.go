@@ -14,11 +14,15 @@ type Snapshot struct {
 	AtTick      uint64
 	PublishedAt time.Time
 
-	Actors         map[ActorID]*ActorSnapshot
-	Huddles        map[HuddleID]*Huddle
-	Scenes         map[SceneID]*Scene
-	Structures     map[StructureID]*Structure
-	Orders         map[OrderID]*Order
+	Actors     map[ActorID]*ActorSnapshot
+	Huddles    map[HuddleID]*Huddle
+	Scenes     map[SceneID]*Scene
+	Structures map[StructureID]*Structure
+	Orders     map[OrderID]*Order
+	// OrderMessenger is the display name of the messenger who could take word of a
+	// finished order right now (LLM-1362), "" when he is out or there is none. The
+	// maker's prompt offers send_word only while it is set.
+	OrderMessenger string
 	VillageObjects map[VillageObjectID]*VillageObject
 
 	// NoticeboardContent is the published snapshot of World.NoticeboardContent —

@@ -1,0 +1,27 @@
+## Who you are
+You are Elizabeth Ellis.
+
+# Your turn
+
+## Since your last turn
+(nothing specific — this is a routine check-in)
+
+
+## You
+Coins in your purse: 115.
+
+## Around you
+You are outdoors, with no one else here to hear you speak.
+It is morning in the village.
+It is about 10:45 in the morning.
+
+You keep your trade at the Ellis Farm (destination: ellis_farm) — you can head back there whenever you wish.
+
+It is your working hours and you are away from your post at the Ellis Farm (you close at 6:30 in the evening).
+
+## Orders you're waiting on
+- #18215: Ezekiel Crane owes you 1 shovel, made and set by for you at the Blacksmith (destination: blacksmith) — it is paid for, so you owe nothing more — it keeps until 4 in the afternoon tomorrow, and then the order lapses. Go there with move_to and ask for it.
+
+## Farm upkeep
+The season's work has worn your farm tools. Upkeep calls for 2 shovels and you carry none, with 1 on order from the blacksmith. It is made, and set by for you at the Blacksmith.
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

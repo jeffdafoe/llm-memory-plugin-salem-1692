@@ -99,6 +99,11 @@ func pairedReadOfLapsedOrder(t *testing.T, amount, deposit, sellerCoins, sellerH
 		ConsumerIDs: []sim.ActorID{mary},
 		CreatedAt:   now.Add(-3 * time.Hour), ExpiresAt: now.Add(-time.Minute),
 	}
+	if sellerHolds > 0 {
+		// Finished long enough ago that its time to collect is over (LLM-1362).
+		made := now.Add(-2 * time.Hour)
+		w.Orders[1].GoodsReadyAt = &made
+	}
 	w.SetActionLogSink(&crashingSink{pool: f.Pool, keep: -1})
 	go w.Run(ctx)
 

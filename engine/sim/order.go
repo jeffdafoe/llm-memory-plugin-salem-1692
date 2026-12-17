@@ -196,6 +196,30 @@ type Order struct {
 	// than expiring on the 10-minute takeaway TTL.
 	ExpiresAt time.Time
 
+	// GoodsReadyAt is when the seller came to hold all the goods for this order
+	// (LLM-1362; markFinishedOrders). nil while it is not made, and again if the
+	// goods are used up before the handover. Saved, so a restart does not take the
+	// order for newly finished and move ExpiresAt a second time.
+	GoodsReadyAt *time.Time
+
+	// AgreedExpiresAt is the deadline the order was placed with, kept when finishing
+	// it moved ExpiresAt (LLM-1362). Until word reaches the buyer, their line goes by
+	// this one: a deadline that moved by itself would tell them the goods are made.
+	AgreedExpiresAt *time.Time
+
+	// WordGivenAt is when a messenger told the buyer that the order is ready
+	// (LLM-1362). The buyer's order line changes on this, never on GoodsReadyAt:
+	// they know only what they were told. Saved, because the line stays until they
+	// collect.
+	WordGivenAt *time.Time
+
+	// ErrandOut, ErrandFailed and ErrandFailedAt mirror the order's messenger
+	// errand for perception (order_errand.go). In memory only, like the errand: a
+	// restart drops it, and the seller can send again.
+	ErrandOut      bool
+	ErrandFailed   OrderErrandFailure
+	ErrandFailedAt time.Time
+
 	// notNeeded marks a wright's service order closed because its job went away
 	// (LLM-1092: the owner mended a degraded business himself), not because time
 	// ran out. Set only inside the same command that flips the order Expired, so it
@@ -221,6 +245,9 @@ func CloneOrder(o *Order) *Order {
 		t := *o.DeliveredAt
 		cp.DeliveredAt = &t
 	}
+	cp.GoodsReadyAt = copyTimePtr(o.GoodsReadyAt)
+	cp.AgreedExpiresAt = copyTimePtr(o.AgreedExpiresAt)
+	cp.WordGivenAt = copyTimePtr(o.WordGivenAt)
 	return &cp
 }
 
@@ -593,7 +620,7 @@ func OrderBalanceDue(o *Order) int { return orderBalanceDue(o) }
 // model pools forged goods into general inventory with no per-order earmark, and
 // "the seller could have handed it over and the buyer didn't come" is the fair
 // test however the stock was acquired. Mirrors DeliverOrder's gate-5 stock check
-// (raw inventory vs Qty*consumers). A service/lodging item carries no inventory
+// (StockFreeForOrder vs Qty*consumers). A service/lodging item carries no inventory
 // and is treated as always-held (never reached by a commission, which is
 // non-service by construction). MUST run on the world goroutine.
 func sellerHoldsOrderGoods(w *World, o *Order) bool {
@@ -611,7 +638,7 @@ func sellerHoldsOrderGoods(w *World, o *Order) bool {
 	if consumers <= 0 || o.Qty <= 0 || o.Qty > math.MaxInt/consumers {
 		return false
 	}
-	return seller.Inventory[o.Item] >= o.Qty*consumers
+	return StockFreeForOrder(w.Orders, o, seller.Inventory[o.Item]) >= o.Qty*consumers
 }
 
 // settleExpiredOrder settles an order that expired at Ready and reports whether
