@@ -182,17 +182,7 @@ func StartProductionCycle(id ActorID, itemName, say string, hasNewNews bool) Com
 					a.removeStock(si.Item)
 				}
 				used = append(used, inputCountPhrase(w, si.Item, si.Qty))
-				// Shorten the cycle by the rate factor, round-half-up, floored at 1s.
-				// Computed via quotient/remainder so the intermediate never forms
-				// duration*100 — which could overflow int64 for a pathologically large
-				// base duration, independent of the RatePct cap (code_review). With
-				// rate as the divisor, (duration/rate)*100 <= duration (in range) and
-				// (duration%rate)*100 < rate*100 is tiny, so every term stays bounded.
-				rate := int64(si.RatePct)
-				duration = (duration/rate)*100 + (duration%rate*100+rate/2)/rate
-				if duration < 1 {
-					duration = 1
-				}
+				duration = SpeededCycleSeconds(duration, si.RatePct)
 			}
 			batchQty := recipeBatchQty(recipe)
 			now := time.Now().UTC()
@@ -409,4 +399,22 @@ func HumanizeWorkDuration(seconds int64) string {
 	default:
 		return lead
 	}
+}
+
+// SpeededCycleSeconds is a cycle's work once a speed input (LLM-511) is spent on it: the
+// duration shortened by the rate factor (ratePct 200 halves it), round-half-up, floored at
+// 1s. Shared with the maker's ready-time sum (perception), so the time he is told is the
+// time the batch takes. ratePct must be above 0.
+//
+// Computed via quotient/remainder so the intermediate never forms duration*100 — which
+// could overflow int64 for a pathologically large base duration, independent of the
+// RatePct cap (code_review). With rate as the divisor, (duration/rate)*100 <= duration (in
+// range) and (duration%rate)*100 < rate*100 is tiny, so every term stays bounded.
+func SpeededCycleSeconds(duration int64, ratePct int) int64 {
+	rate := int64(ratePct)
+	duration = (duration/rate)*100 + (duration%rate*100+rate/2)/rate
+	if duration < 1 {
+		return 1
+	}
+	return duration
 }

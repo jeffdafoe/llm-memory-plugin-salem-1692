@@ -284,26 +284,7 @@ func buildWorkInHand(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 			if !sim.HasProduceInputs(recipe, inv) {
 				continue
 			}
-			for _, in := range recipe.Inputs {
-				if in.Qty <= 0 {
-					continue
-				}
-				if durability := sim.DurableToolUses(snap.ItemKinds, in.Item); durability > 0 {
-					uses, seen := toolUses[in.Item]
-					if !seen {
-						uses = sim.ToolRunwayUses(inv[in.Item], actorSnap.ToolWear[in.Item], actorSnap.WornSpares[in.Item], durability)
-					}
-					uses -= int64(in.Qty)
-					if uses < 0 {
-						uses = 0
-					}
-					toolUses[in.Item] = uses
-					// Units still held = the uses left, rounded up to whole units.
-					inv[in.Item] = int((uses + int64(durability) - 1) / int64(durability))
-					continue
-				}
-				inv[in.Item] -= in.Qty
-			}
+			spendInputs(snap, actorSnap, inv, toolUses, recipe)
 			inv[e.Item] += batchQty
 			seconds += cycle
 			counts[i]++
@@ -329,6 +310,31 @@ func buildWorkInHand(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 	inHand.WithHandSeconds = withHand(seconds)
 	inHand.WithHandMinutes = wholeMinutes(inHand.WithHandSeconds)
 	return &IdleHandView{InHand: inHand}
+}
+
+// spendInputs takes one batch's required inputs out of inv, as StartProductionCycle does:
+// a durable tool wears one use per unit of the recipe's quantity and leaves the stores
+// when its uses run out; any other input is consumed. toolUses carries each tool's uses
+// left from one batch to the next, filled on first use. An input there is too little of
+// goes to none.
+func spendInputs(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, inv map[sim.ItemKind]int, toolUses map[sim.ItemKind]int64, recipe *sim.ItemRecipe) {
+	for _, in := range recipe.Inputs {
+		if in.Qty <= 0 {
+			continue
+		}
+		if durability := sim.DurableToolUses(snap.ItemKinds, in.Item); durability > 0 {
+			uses, seen := toolUses[in.Item]
+			if !seen {
+				uses = sim.ToolRunwayUses(inv[in.Item], actorSnap.ToolWear[in.Item], actorSnap.WornSpares[in.Item], durability)
+			}
+			uses = max(uses-int64(in.Qty), 0)
+			toolUses[in.Item] = uses
+			// Units still held = the uses left, rounded up to whole units.
+			inv[in.Item] = int((uses + int64(durability) - 1) / int64(durability))
+			continue
+		}
+		inv[in.Item] = max(inv[in.Item]-in.Qty, 0)
+	}
 }
 
 // subjectHasWorkingHand reports whether any hand is at work for the subject now

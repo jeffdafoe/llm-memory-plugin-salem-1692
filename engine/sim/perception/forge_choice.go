@@ -314,7 +314,12 @@ func missingProduceInputs(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, item
 	if snap == nil || actorSnap == nil || snap.Recipes == nil {
 		return nil
 	}
-	recipe := snap.Recipes[item]
+	return inputsShort(snap, actorSnap.Inventory, snap.Recipes[item])
+}
+
+// inputsShort is missingProduceInputs over any stock, not only what the actor holds now:
+// the ready-time sum asks it of the stock he would have by then (LLM-688).
+func inputsShort(snap *sim.Snapshot, stock map[sim.ItemKind]int, recipe *sim.ItemRecipe) []string {
 	if recipe == nil {
 		return nil
 	}
@@ -324,7 +329,7 @@ func missingProduceInputs(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, item
 	}
 	var shorts []short
 	for _, in := range recipe.Inputs {
-		if in.Qty <= 0 || actorSnap.Inventory[in.Item] >= in.Qty {
+		if in.Qty <= 0 || stock[in.Item] >= in.Qty {
 			continue
 		}
 		shorts = append(shorts, short{label: itemDisplayLabel(snap, in.Item), kind: in.Item})

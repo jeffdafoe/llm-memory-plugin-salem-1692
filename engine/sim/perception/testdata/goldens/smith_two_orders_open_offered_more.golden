@@ -1,0 +1,42 @@
+# Your turn
+
+
+
+## You
+Coins in your purse: 20.
+You are carrying: nails (x16), bars of iron (x2, kept to work with — not for trade), flasks of water (x6, 4 to spare).
+
+## Around you
+You are inside the Crane Forge, your workplace, with Elizabeth Ellis.
+It is morning in the village.
+It is about 9:30 in the morning.
+
+You're at your workplace.
+
+It is your working hours and you are at your post — stay and look after your work; you close at 4 in the afternoon.
+
+## Coin between you and those here, this past week
+- No coin has passed between you and Elizabeth Ellis.
+
+## Offers awaiting your decision
+1. Elizabeth Ellis offers 18 coins for 2 shovels to keep (offer id 21) — you hold no shovels: accept, and you take payment now and owe Elizabeth Ellis 2 shovels you have yet to make; by your working hours the last of them would be ready by about 8 in the morning the day after tomorrow, or by about 1 in the afternoon tomorrow with bar iron for every one
+Respond with accept_pay, decline_pay, or counter_pay, passing the offer id as ledger_id and the words you speak aloud in say. Do not reply with the speak tool: speaking ends your turn, and the offer would go unanswered.
+A counter changes only the price of the goods offered; it cannot add another good. To sell more than one kind of good together, offer them as one lot with sell instead, listing each good in lines — the lot then takes the place of this offer.
+## What your wares fetch
+What your wares fetch in coin — use it to set a fair price or weigh a trade:
+- Nail: 1 to 2 coins each.
+- Shovel: 6 to 12 coins each.
+
+## Orders to deliver
+- #11: the shovel Silence Walker paid 9 coins for 1h ago — you've yet to make it; by your working hours it would be ready by about 11:45 in the morning today
+- #12: the 2 shovels Silence Walker paid 18 coins for 1h ago — you've yet to make them; by your working hours the last of them would be ready by about 9 in the morning tomorrow, or by about 3:45 in the afternoon today with bar iron for every one
+
+The ready times above count the work already ahead of you and the hours you keep. The day you promise is yours to name: sooner if you mean to work late, later if you would be sure of it.
+
+## Your trade
+You have a fair stock of nails, and none sold this past week. A batch — 1 more — takes about 15 minutes, and you have the makings.
+You have no shovels on hand, and none sold this past week. A batch — 1 more — takes about 4 hours, and you have the makings.
+Start a batch with produce, or see to other things.
+
+A buyer's offer awaits your answer — settle it first with accept_pay, decline_pay, or counter_pay, before tending to your own needs.
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

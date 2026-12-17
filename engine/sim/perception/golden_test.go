@@ -8621,6 +8621,9 @@ func TestWaresWorthCueOnlyInCompanyWithOwnTrade(t *testing.T) {
 			sc.name == "smith_quote_taken_with_deposit" || // LLM-1124: same fixture, the order taken on a deposit
 			sc.name == "smith_quote_taken_in_full" || // LLM-1183: same fixture, the order taken at the full price
 			sc.name == "smith_holds_owed_shovels_hand_asks_for_one" || // LLM-1125: same fixture, the owed shovels made
+			sc.name == "smith_offered_to_make_four_shovels_nails_in_the_works" || // LLM-688: the same forge, his offer to make shovels standing
+			sc.name == "smith_two_orders_open_offered_more" || // LLM-688: same forge, two orders open
+			sc.name == "smith_asked_when_before_any_offer" || // LLM-688: same forge, no offer yet
 			strings.HasPrefix(sc.name, "miller_") && strings.Contains(sc.name, "_hand_") // idle-hand: the miller in company with a hand, priced own flour (incidental to the hire line they test)
 		if has := strings.Contains(got, marker); has != want {
 			t.Errorf("scenario %q: wares-worth cue present=%v, want %v", sc.name, has, want)
@@ -9674,6 +9677,8 @@ func TestVendorOperatingCueOnlyDuringOperatingHours(t *testing.T) {
 		"employer_reads_the_wages_he_paid": true,
 		// LLM-619: Ezekiel keeps his forge on shift, at post, with a buyer before him.
 		"smith_with_empty_shelf_takes_commissions": true,
+		// LLM-688: the same trade, a buyer before him and work already in hand.
+		"smith_asked_when_before_any_offer": true,
 		// LLM-621: the miller keeps his mill on shift, at post, with his hauler at work.
 		"miller_with_hired_hauler_keeps_water_cue": true,
 		// LLM-622: the owned-source arm of the same miller — same post, same hours.
@@ -9820,6 +9825,8 @@ func TestVendorConcessionLineOnlyWhenTradeSlow(t *testing.T) {
 		"employer_reads_the_wages_he_paid": true,
 		// LLM-619: the smith fixture carries no sales either, so his week reads slow too.
 		"smith_with_empty_shelf_takes_commissions": true,
+		// LLM-688: the same trade, a buyer before him and work already in hand.
+		"smith_asked_when_before_any_offer": true,
 		// LLM-621: the miller fixture carries no sales, so his week reads thin as well.
 		"miller_with_hired_hauler_keeps_water_cue": true,
 		// LLM-622: same fixture, same absent sales.
