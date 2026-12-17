@@ -13,11 +13,11 @@ import (
 // agent-less actor kind, or a source-dedup hit).
 //
 // It used to report "a fresh cycle was opened", computed BEFORE the stamp, so a
-// declined stamp on an unwarranted actor still read true. Its one consumer is
-// the umbilical nudge endpoint, where the operator's actual question is whether
-// the warrant took — and there the old value said yes to a nudge at a PC that
-// stamped nothing. Fresh-vs-append is not a distinction any caller has ever
-// needed; recorded-vs-declined is.
+// declined stamp on an unwarranted actor still read true. What a caller asks is
+// whether the warrant took, and the old value said yes to a stamp at a PC that
+// recorded nothing (NudgeActor reports the same verdict to the operator).
+// Fresh-vs-append is not a distinction any caller has ever needed;
+// recorded-vs-declined is.
 //
 // Recorded is not a promise of a tick. An append lands on a cycle that may
 // already be in flight, and every emit-time gate (pacing floor, rate cap,

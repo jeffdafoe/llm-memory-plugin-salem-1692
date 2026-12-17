@@ -816,6 +816,10 @@ type WarrantMeta struct {
 	// OccurredAt is the source event's wall-clock timestamp. Display /
 	// debug metadata only — EventID is the authoritative causal order.
 	OccurredAt time.Time
+
+	// staysUpUntil is how long this warrant keeps its actor out of bed while it
+	// waits for a turn (upForOperatorNudge). Only NudgeActor sets it.
+	staysUpUntil time.Time
 }
 
 //
