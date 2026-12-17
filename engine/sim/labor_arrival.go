@@ -116,13 +116,11 @@ func advanceEnRouteOffer(w *World, offer *LaborOffer, at time.Time) {
 // requires being INSIDE: a worker waiting at the door for the owner is at the
 // vicinity but not yet at the post. World-goroutine-only.
 func atWorkplaceVicinity(w *World, a *Actor, ws StructureID) bool {
-	if actorAtWorkpost(w, a, ws) {
-		return true
-	}
-	// The wait spot is outdoors: the pin may lie within reach of a tile inside the
-	// building next door (LLM-1358).
+	// Indoors, the building he is in decides: the pin may lie within reach of a tile
+	// inside the building next door (LLM-1358). Outdoors, the pin decides, for a
+	// shop with a door and for a doorless stall, whose pin is also its post.
 	if a.InsideStructureID != "" {
-		return false
+		return a.InsideStructureID == ws
 	}
 	pin, ok := effectiveLoiterTile(w, ws)
 	if !ok {

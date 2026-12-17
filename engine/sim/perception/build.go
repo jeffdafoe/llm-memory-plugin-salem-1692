@@ -6153,14 +6153,13 @@ func buildLaborEnRoute(snap *sim.Snapshot, subject sim.ActorID) *LaborEnRouteVie
 }
 
 // atWorkplaceVicinity reports whether the worker is at the employer's workplace:
-// at the post, or standing at its outdoor loiter pin (the wait spot). The snapshot
-// twin of sim's function of the same name, over the same two place checks.
+// inside it, or outdoors at its loiter pin (the wait spot, and the post itself for
+// a doorless stall). The snapshot twin of sim's function of the same name.
 func atWorkplaceVicinity(snap *sim.Snapshot, worker *sim.ActorSnapshot, post sim.StructureID) bool {
-	if sim.ActorAtWorkpost(snap.VillageObjects, snap.Assets, worker.InsideStructureID, worker.Pos, post) {
-		return true
+	if worker.InsideStructureID != "" {
+		return worker.InsideStructureID == post
 	}
-	return worker.InsideStructureID == "" &&
-		sim.ActorAtObjectPin(snap.VillageObjects, snap.Assets, worker.Pos, sim.VillageObjectID(post))
+	return sim.ActorAtObjectPin(snap.VillageObjects, snap.Assets, worker.Pos, sim.VillageObjectID(post))
 }
 
 // buildWorkersForMe scans snap.LaborLedger for the Working offers where the
