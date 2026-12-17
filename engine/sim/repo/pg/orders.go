@@ -473,6 +473,10 @@ func (r *OrdersRepo) MaxPaidActionLogLedgerID(ctx context.Context) (int64, error
 // also records nothing for bundles. The row still documents the sale
 // (umbilical sales, audit).
 //
+// The row is written at once, so it outlives a crash that the sale does not. It stays
+// accepted: its one reader at a start is the price book, and the price was agreed.
+// The sale's `paid` row in agent_action_log is marked undone (LLM-1370).
+//
 // Plain INSERT, no ON CONFLICT: the id comes from the payLedgerSeq
 // allocator, floored at boot above every persisted id AND every
 // action-log ledger_id (LLM-245), so a duplicate key here is a real bug

@@ -46,6 +46,7 @@ type HuddleTranscriptEntryDTO struct {
 	SpeakerName string    `json:"speaker_name,omitempty"`
 	ActionType  string    `json:"action_type"`
 	Text        string    `json:"text,omitempty"`
+	Undone      bool      `json:"undone,omitempty"` // a crash undid it (LLM-1370)
 }
 
 // UmbilicalTranscriptDTO is the GET /umbilical/transcript response: the complete
@@ -101,6 +102,7 @@ func (s *Server) handleUmbilicalTranscript(w http.ResponseWriter, r *http.Reques
 			SpeakerName: row.SpeakerName,
 			ActionType:  string(row.ActionType),
 			Text:        row.Text,
+			Undone:      row.Undone,
 		})
 	}
 	writeJSON(w, out)

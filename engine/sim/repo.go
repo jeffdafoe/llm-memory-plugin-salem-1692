@@ -32,6 +32,7 @@ type Repository struct {
 	Contacts             ContactsRepo
 	Sightings            SightingsRepo
 	CoinRecords          CoinRecordsRepo
+	UndoneActions        UndoneActionsRepo
 
 	// Event sinks — write-through per-event, NOT part of the checkpoint tx.
 	// agent-action-log is an audit trail appended outside the checkpoint.
@@ -356,6 +357,9 @@ type DurableActionLogRow struct {
 	SpeakerName string         // actor DisplayName, re-denormalized for the distiller
 	HuddleID    HuddleID       // "" for outdoor / pre-huddle / non-huddle actions
 	Source      string         // "agent" | "player" | "engine"
+	// Seq is the row's number in the order of the village's deeds (LLM-1370), given out by
+	// World.AppendActionLogDurable. The next start compares it with the number in the save.
+	Seq int64
 }
 
 // SimDayEvent is one agent_action_log row pulled for the daily sim-conversation
@@ -397,6 +401,7 @@ type HuddleTranscriptRow struct {
 	SpeakerName string     // acting actor's display name
 	ActionType  ActionType // spoke / paid / delivered / consumed / …
 	Text        string     // payload.text — the spoken/narrated line; "" for textless actions
+	Undone      bool       // a crash undid it: the village has no memory of it (LLM-1370)
 }
 
 // SettlementRow is one accepted pay-with-item settlement read back from the durable
@@ -459,9 +464,21 @@ type AgentActor struct {
 	DisplayName string
 }
 
+// UndoneActionsRepo marks what a crash undid in the durable action log (LLM-1370).
+//
+// pg.LoadWorld calls MarkUndone before it loads anything: the coin record is seeded from
+// the log, so the marks must be there first. An error fails the start. A start that went
+// on without the marks would save a higher number at its first checkpoint, and the undone
+// rows would then count for good.
+type UndoneActionsRepo interface {
+	// MarkUndone marks every row that is newer than the save and returns how many.
+	MarkUndone(ctx context.Context) (int, error)
+}
+
 // ActionLogSink durably persists committed action-log rows to the
 // agent_action_log audit table — write-through per-event, OUTSIDE the
-// checkpoint tx (see the Repository doc). The production impl (repo/pg)
+// checkpoint tx (see the Repository doc), so a row can outlive a crash that its
+// deed does not (UndoneActionsRepo). The production impl (repo/pg)
 // is ASYNC: Append enqueues on the world goroutine and a writer
 // goroutine performs the INSERT off-goroutine, mirroring the checkpoint
 // flow's "clone on-goroutine, write off-goroutine" posture

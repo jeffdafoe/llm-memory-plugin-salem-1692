@@ -33,8 +33,11 @@ import (
 // the writer is stalled (PG slow/down), and stalling the single world goroutine
 // is worse than losing audit rows the operator already has bigger alarms for
 // (checkpoints fail against the same DB). A crash loses only the in-flight
-// buffer — an accepted window for an append-only audit trail with no cross-row
-// consistency at stake.
+// buffer — an accepted window for an audit trail.
+//
+// A row outlives a crash that its deed does not: purses and packs are saved at the
+// checkpoint. The next start marks such rows result = 'undone' (undone_actions.go,
+// LLM-1370). A read that takes a row as a fact must ask for result = 'ok'.
 
 // actionLogBufferSize bounds the in-memory queue between the world goroutine
 // and the writer. At Hannah scale (<10 NPCs, low TPS) the writer keeps it
@@ -47,7 +50,8 @@ const actionLogBufferSize = 4096
 const actionLogWriteTimeout = 5 * time.Second
 
 // insertActionLogSQL appends one audit row. id is BIGSERIAL (DB-assigned);
-// result is always 'ok' (v2 logs committed actions only); error is left NULL;
+// result is 'ok' (v2 logs committed actions only; a start after a crash may turn it
+// into 'undone'); error is left NULL; durable_seq is NULL for a row without a number;
 // huddle_id is NULL for outdoor / pre-huddle actions; actor_id is NULL when the
 // author is outside the actor aggregate (a transient visitor — LLM-573), in
 // which case speaker_name is the only identity the row carries. payload is cast
@@ -66,8 +70,8 @@ const actionLogWriteTimeout = 5 * time.Second
 // else — absent, non-numeric, or > bigint — lands NULL.
 const insertActionLogSQL = `
 INSERT INTO agent_action_log
-    (actor_id, occurred_at, source, action_type, payload, result, speaker_name, huddle_id, ledger_id)
-VALUES ($1, $2, $3, $4, $5::jsonb, 'ok', $6, $7,
+    (actor_id, occurred_at, source, action_type, payload, result, speaker_name, huddle_id, durable_seq, ledger_id)
+VALUES ($1, $2, $3, $4, $5::jsonb, 'ok', $6, $7, $8,
         CASE
             WHEN ($5::jsonb->>'ledger_id') ~ '^[0-9]{1,18}$'
                 THEN ($5::jsonb->>'ledger_id')::bigint
@@ -177,6 +181,11 @@ func (r *ActionLogRepo) writeOne(row sim.DurableActionLogRow) {
 		actor = string(row.ActorID)
 	}
 
+	var seq any
+	if row.Seq > 0 {
+		seq = row.Seq
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), actionLogWriteTimeout)
 	defer cancel()
 	// ledger_id is derived in SQL from $5 (the payload) — see insertActionLogSQL.
@@ -188,6 +197,7 @@ func (r *ActionLogRepo) writeOne(row sim.DurableActionLogRow) {
 		string(payload),        // $5 payload (::jsonb in SQL; also the ledger_id source)
 		row.SpeakerName,        // $6 speaker_name
 		huddle,                 // $7 huddle_id (uuid or NULL)
+		seq,                    // $8 durable_seq (NULL for a row that no world numbered)
 	); err != nil {
 		log.Printf("pg action_log: insert actor %q action %q: %v", row.ActorID, row.ActionType, err)
 	}
@@ -385,17 +395,18 @@ func queryDayEvents(ctx context.Context, pool Pool, actorID sim.ActorID, dayStar
 	return events, nil
 }
 
-// loadHuddleTranscriptSQL pulls every committed (result='ok') agent_action_log
-// row for one huddle, oldest-first — the durable, COMPLETE transcript of a single
-// conversation (LLM-35). Keyed on huddle_id, TEXT since ZBBS-WORK-239 §4b dropped
+// loadHuddleTranscriptSQL pulls every committed agent_action_log row for one
+// huddle, oldest-first — the durable, COMPLETE transcript of a single conversation
+// (LLM-35). The rows that a crash undid are in it too, flagged (LLM-1370): the minute
+// before a crash is the one an operator looks for. Keyed on huddle_id, TEXT since ZBBS-WORK-239 §4b dropped
 // its scene_huddle FK + retyped it, and backed by idx_agent_action_log_huddle.
 // Returns every participant's rows (agent + player + engine), unlike
 // loadDayEventsSQL which scopes to one actor's day via presence intervals.
 const loadHuddleTranscriptSQL = `
-SELECT occurred_at, source, action_type, payload, speaker_name
+SELECT occurred_at, source, action_type, payload, speaker_name, result = 'undone'
   FROM agent_action_log
  WHERE huddle_id = $1
-   AND result = 'ok'
+   AND result IN ('ok', 'undone')
  ORDER BY occurred_at ASC, id ASC
  LIMIT $2`
 
@@ -420,8 +431,9 @@ func (r *ActionLogRepo) LoadHuddleTranscript(ctx context.Context, huddleID strin
 			actionType string
 			payloadRaw []byte
 			speaker    string
+			undone     bool
 		)
-		if err := rows.Scan(&occurredAt, &source, &actionType, &payloadRaw, &speaker); err != nil {
+		if err := rows.Scan(&occurredAt, &source, &actionType, &payloadRaw, &speaker, &undone); err != nil {
 			return nil, fmt.Errorf("scan huddle transcript row for %q: %w", huddleID, err)
 		}
 		out = append(out, sim.HuddleTranscriptRow{
@@ -430,6 +442,7 @@ func (r *ActionLogRepo) LoadHuddleTranscript(ctx context.Context, huddleID strin
 			SpeakerName: speaker,
 			ActionType:  sim.ActionType(actionType),
 			Text:        huddleTranscriptText(payloadRaw, actionType, huddleID),
+			Undone:      undone,
 		})
 	}
 	if err := rows.Err(); err != nil {
@@ -457,9 +470,8 @@ func huddleTranscriptText(raw []byte, actionType, huddleID string) string {
 
 // loadSettlementsBaseSQL is the durable settlements read (LLM-105): every accepted
 // pay-with-item settlement off the `paid` audit beat, most-recent first. The WHERE
-// is extended with optional bound filters in LoadSettlements. result='ok' is the
-// always-true v2 invariant (insertActionLogSQL writes only committed rows), kept for
-// parity with loadHuddleTranscriptSQL.
+// is extended with optional bound filters in LoadSettlements. result='ok' leaves out
+// a payment that a crash undid (LLM-1370).
 const loadSettlementsBaseSQL = `
 SELECT occurred_at, actor_id, speaker_name, payload, huddle_id
   FROM agent_action_log
@@ -770,15 +782,17 @@ func (r *ActionLogRepo) LoadDealings(ctx context.Context, ids []sim.ActorID, sta
 // the crash-recovery lookup (LLM-695): every `ruled` row and the court's `paid`
 // row, oldest first. Two branches, each served by its partial expression index
 // (ix_agent_action_log_ruled_case_id, ix_agent_action_log_paid_court_case_id),
-// so the lookup never scans the never-trimmed log.
+// so the lookup never scans the never-trimmed log. The start after a crash leaves the
+// rows of a saved case good (undone_actions.go), so result = 'ok' holds back only those
+// of a case that the crash took with it.
 const loadCourtRecordSQL = `
 SELECT id, occurred_at, action_type, payload, actor_id::text
   FROM agent_action_log
- WHERE action_type = 'ruled' AND payload->>'case_id' = $1
+ WHERE action_type = 'ruled' AND payload->>'case_id' = $1 AND result = 'ok'
 UNION ALL
 SELECT id, occurred_at, action_type, payload, actor_id::text
   FROM agent_action_log
- WHERE action_type = 'paid' AND payload->>'court_case_id' = $1
+ WHERE action_type = 'paid' AND payload->>'court_case_id' = $1 AND result = 'ok'
  ORDER BY id ASC`
 
 // LoadCourtRecord returns what the record holds for the case. found is true
