@@ -297,6 +297,13 @@ func setActorStructure(id ActorID, structureID string, home bool) Command {
 				a.WorkStructureID = newVal
 				// A closed-early mark belongs to the post and shift it closed (LLM-817).
 				a.ClosedUntil = nil
+				// The old and the new workplace may be lit by whether this
+				// keeper is in (LLM-1349, keeper_light.go).
+				for _, workplace := range []StructureID{cur, newVal} {
+					if workplace != "" {
+						refreshStructureOccupancyState(w, workplace)
+					}
+				}
 				w.emit(&NPCWorkStructureChanged{ActorID: id, StructureID: trimmed, At: time.Now().UTC()})
 			}
 			return ActorStructureResult{ID: id, StructureID: trimmed}, nil
