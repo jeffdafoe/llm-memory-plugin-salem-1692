@@ -688,10 +688,12 @@ func offerWorkCannotCoverError(w *World, employer *Actor, offer *LaborOffer) err
 
 // AcceptWork returns the Command for the RESPONDER accepting a pending labor
 // offer — the employer on a solicited offer, the worker on an offered job
-// (LLM-346). Gates 1-2 (caller exists, offer exists), gates 3-4 (auth,
-// state) and the party gate are idempotent rejects — tool error, NO transition. Gates 5+ (TTL,
+// (LLM-346). Gates 1-2 (caller exists, offer exists) and gates 3-4 (auth,
+// state) are idempotent rejects — tool error, NO transition. Gates 5+ (TTL,
 // co-presence, worker-free, funds) DRIVE a terminal flip: the gate failure
-// IS the resolution (FailedUnavailable / Expired), not a tool error.
+// IS the resolution (FailedUnavailable / Expired), not a tool error. The party
+// gate, after the TTL, is the one exception: it rejects without a transition,
+// because the party ends and the offer may outlast it (LLM-1351).
 //
 // On all-pass the hire is struck (AcceptedAt stamped, LaborOfferAccepted
 // emitted), but where the work happens depends on the deal site (LLM-229): a
@@ -749,18 +751,20 @@ func AcceptWorkSaying(callerID ActorID, laborID LaborID, say string, hasNewNews 
 				)
 			}
 
-			// Party gate (idempotent reject — NO transition): the worker became a guest
-			// of the Tavern party while this offer stood. The offer is not spent, so it
-			// can still be answered if the party is over before its TTL is.
+			// Gate 5: TTL. From here gate failures drive terminal transitions, except
+			// at the party gate.
+			if !offer.ExpiresAt.IsZero() && !at.Before(offer.ExpiresAt) {
+				return laborAcceptTerminal(w, offer, LaborTerminalStateExpired, at), nil
+			}
+
+			// Party gate (reject — NO transition): the worker became a guest of the
+			// Tavern party while this offer stood. The offer is not spent, so it can
+			// still be answered if the party is over before its TTL is. Ahead of
+			// co-presence, so that a guest called from elsewhere gets this reason too.
 			if worker := w.Actors[offer.WorkerID]; worker != nil {
 				if err := partyGuestWorkRefusal(w, worker, callerID); err != nil {
 					return nil, err
 				}
-			}
-
-			// Gate 5: TTL. From here gate failures drive terminal transitions.
-			if !offer.ExpiresAt.IsZero() && !at.Before(offer.ExpiresAt) {
-				return laborAcceptTerminal(w, offer, LaborTerminalStateExpired, at), nil
 			}
 
 			// Gate 6: co-presence. Worker and employer must both still be in

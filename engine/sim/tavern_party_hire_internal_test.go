@@ -49,9 +49,15 @@ func wantPartyRefusal(t *testing.T, what string, err error, names string) {
 
 // Who can be hired while the party lasts, and that it is over for work when it is over.
 func TestPartyGuestCannotBeHired(t *testing.T) {
-	headFor := func(w *World, id ActorID, to StructureID) {
-		w.Actors[id].InsideStructureID = ""
-		w.Actors[id].MoveIntent = &MoveIntent{Destination: NewStructureEnterDestination(to)}
+	// Lewis and Josiah in a conversation of their own out on the road.
+	outside := func(w *World) {
+		for _, id := range []ActorID{"lewis", "josiah"} {
+			delete(w.Huddles["hud"].Members, id)
+			w.Actors[id].InsideStructureID, w.Actors[id].CurrentHuddleID = "", "road"
+		}
+		w.Huddles["road"] = &Huddle{ID: "road", Members: map[ActorID]struct{}{"lewis": {}, "josiah": {}}}
+		w.Scenes["road"] = &Scene{ID: "road", OriginAt: partyHireNow, Bound: NewUnboundedBound(), Huddles: map[HuddleID]struct{}{"road": {}}}
+		RebuildIndicesForTest(w)
 	}
 	for _, tc := range []struct {
 		name     string
@@ -61,11 +67,17 @@ func TestPartyGuestCannotBeHired(t *testing.T) {
 		refused  bool
 	}{
 		{"a guest", func(*World) {}, "josiah", "Lewis Walker", true},
-		{"a guest still on his way", func(w *World) { headFor(w, "lewis", "tavern") }, "josiah", "Lewis Walker", true},
+		{"a guest still on his way", func(w *World) {
+			outside(w)
+			w.Actors["lewis"].MoveIntent = &MoveIntent{Destination: NewStructureEnterDestination("tavern")}
+			tendTavernParty(w, partyHireNow)
+		}, "josiah", "Lewis Walker", true},
 		{"a guest, for work in the Tavern itself", func(*World) {}, "john", "Lewis Walker", true},
 		{"a villager in the room who was not called", func(*World) {}, "josiah", "Anne Walker", false},
-		{"a guest who has gone, once he is let go", func(w *World) {
-			headFor(w, "lewis", "home")
+		// The party lets go of him on its next tick, within two seconds.
+		{"a guest who has just gone out", outside, "josiah", "Lewis Walker", true},
+		{"a guest who has gone", func(w *World) {
+			outside(w)
 			tendTavernParty(w, partyHireNow)
 		}, "josiah", "Lewis Walker", false},
 		{"the party is over", func(w *World) { endTavernParty(w, partyHireNow) }, "josiah", "Lewis Walker", false},
@@ -146,6 +158,23 @@ func TestPartyGuestsStandingOffer(t *testing.T) {
 			}
 			if _, err := DeclineWork(tc.responder, o.ID, partyHireNow).Fn(w); err != nil || o.State != LaborStateDeclined {
 				t.Errorf("DeclineWork: %v, offer %s", err, o.State)
+			}
+
+			// Called from elsewhere, he is out of the conversation the offer was made in.
+			w, o = standing()
+			lewis = w.Actors["lewis"]
+			walk := &MoveIntent{Destination: NewStructureEnterDestination("tavern")}
+			lewis.InsideStructureID, lewis.CurrentHuddleID, lewis.MoveIntent = "", "", walk
+			_, err = AcceptWork(tc.responder, o.ID, partyHireNow).Fn(w)
+			wantPartyRefusal(t, "AcceptWork on the way there", err, tc.says)
+			if o.State != LaborStatePending || lewis.MoveIntent != walk {
+				t.Errorf("on the way there: offer %s, want pending and his walk as it was", o.State)
+			}
+
+			// An offer that has run out is over, party or no party.
+			w, o = standing()
+			if _, err := AcceptWork(tc.responder, o.ID, o.ExpiresAt).Fn(w); err != nil || o.State != LaborStateExpired {
+				t.Errorf("past its time: %v, offer %s, want expired", err, o.State)
 			}
 
 			w, o = standing()

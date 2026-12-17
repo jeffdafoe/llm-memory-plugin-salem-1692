@@ -5961,7 +5961,8 @@ func offerIsCommissionShaped(seller *sim.ActorSnapshot, e *sim.PayLedgerEntry) b
 // offered a job is handed the answer tools exactly when the cue names the offer.
 //
 // An offer whose worker is a guest of the Tavern party is left out: accept_work
-// refuses it while the party lasts (LLM-1351).
+// refuses it while the party lasts (LLM-1351). decline_work would not, but the section
+// and both tools go as one: business waits, and the offer runs out by itself.
 //
 // The labor analog of buildPayOffersForMe; snap.LaborLedger is deep-cloned at
 // publish, so the per-tick read-only view is race-free. Returns nil for no

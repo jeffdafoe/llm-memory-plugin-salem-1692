@@ -124,6 +124,10 @@ func TestPartyGuestIsNotForHire(t *testing.T) {
 		{"a guest still on his way in", func(l *sim.ActorSnapshot) {
 			l.InsideStructureID, l.MoveDestKind, l.MoveDestStructureID = "", sim.MoveDestinationStructureEnter, "tavern"
 		}, false},
+		{"on his way in, not called", func(l *sim.ActorSnapshot) {
+			l.PartyAt = ""
+			l.InsideStructureID, l.MoveDestKind, l.MoveDestStructureID = "", sim.MoveDestinationStructureEnter, "tavern"
+		}, true},
 		{"in the room, not called", func(l *sim.ActorSnapshot) { l.PartyAt = "" }, true},
 	}
 	for _, tc := range cases {
@@ -166,12 +170,14 @@ func TestPartyGuestIsNotToldToAskForWork(t *testing.T) {
 func TestPartyGuestsOfferLeavesTheOtherFreeToAsk(t *testing.T) {
 	snap, _, _ := partyHireSnapshot("josiah")
 	addPartyHireOffer(snap, "lewis")
-	if subjectHasLaborOfferToAnswer(snap, "josiah") {
-		t.Error("Josiah reads as owing an answer to an offer his prompt does not show")
+	josiah := snap.Actors["josiah"]
+	josiah.AttributeSlugs, josiah.Coins = []string{sim.AttrWorker}, 5
+	if !Build(snap, "josiah", nil).CanSolicitWork {
+		t.Error("Josiah is held back by an offer his prompt does not show")
 	}
 	snap.Actors["lewis"].PartyAt = ""
-	if !subjectHasLaborOfferToAnswer(snap, "josiah") {
-		t.Error("control: with no party Josiah owes Lewis an answer")
+	if Build(snap, "josiah", nil).CanSolicitWork {
+		t.Error("control: with no party Josiah owes Lewis an answer first")
 	}
 }
 
