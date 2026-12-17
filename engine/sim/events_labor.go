@@ -50,6 +50,7 @@ type LaborOfferReceived struct {
 	Reward      int
 	RewardItems []ItemKindQty
 	DurationMin int
+	StartsAt    time.Time // zero for a job that begins with the accept (LLM-1352)
 
 	SceneID   SceneID
 	HuddleID  HuddleID
@@ -82,6 +83,7 @@ type LaborOfferAccepted struct {
 	Reward       int
 	RewardItems  []ItemKindQty
 	DurationMin  int
+	StartsAt     time.Time // as on LaborOfferReceived
 	WorkingUntil time.Time
 
 	SceneID  SceneID

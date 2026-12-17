@@ -1,0 +1,262 @@
+package sim
+
+import (
+	"errors"
+	"fmt"
+	"log"
+	"time"
+)
+
+// labor_booking.go — LLM-1352: a job agreed now that begins when the employer's shop
+// next opens.
+//
+// Villagers agree aloud on work "come morning". Whoever makes the offer says which of
+// the two it is, a job for now or one for the next opening (LaborStart), and the engine
+// works the opening out from the employer's posted hours, so the model never names a
+// clock time. The offer carries it as LaborOffer.StartsAt, and an accept ahead of that
+// time makes the offer `booked`: nobody walks, no mirror is set, and the worker lives as
+// he would without it.
+//
+// The ledger sweep takes it from there (tendBookedOffer). At the opening it sends the
+// worker to the shop, and from then on the offer is an ordinary en_route one, with its
+// wait for the owner and its void. A booking therefore always ends by itself.
+
+// LaborStart is when an offered job begins.
+type LaborStart string
+
+const (
+	// LaborStartNow: the job begins with the accept.
+	LaborStartNow LaborStart = "now"
+	// LaborStartNextOpening: it begins when the employer's workplace next opens.
+	LaborStartNextOpening LaborStart = "next_opening"
+)
+
+// NextOpening is the next instant after now at which a shop with the posted hours
+// [start, end) opens, as a UTC instant. ok is false for a shop that never shuts (the hours
+// cover the whole day) and so never opens anew. Built from the calendar date, not by adding 24 hours, so the hour
+// stays right across a daylight-saving change (see shiftEndInstant).
+func NextOpening(start, end int, now time.Time, loc *time.Location) (time.Time, bool) {
+	if (end-start)%(24*60) == 0 || now.IsZero() {
+		return time.Time{}, false
+	}
+	if loc == nil {
+		loc = time.UTC
+	}
+	local := now.In(loc)
+	opens := time.Date(local.Year(), local.Month(), local.Day(), start/60, start%60, 0, 0, loc)
+	if !opens.After(now) {
+		opens = time.Date(local.Year(), local.Month(), local.Day()+1, start/60, start%60, 0, 0, loc)
+	}
+	return opens.UTC(), true
+}
+
+// LaborStartProse names the moment a booked job begins, in village time: "tomorrow at 9
+// in the morning". "" for a job that begins at once (a zero startsAt).
+func LaborStartProse(startsAt, now time.Time, loc *time.Location) string {
+	if startsAt.IsZero() || now.IsZero() {
+		return ""
+	}
+	if loc == nil {
+		loc = time.UTC
+	}
+	s, n := startsAt.In(loc), now.In(loc)
+	clock := ClockHourProse(s.Hour()*60 + s.Minute())
+	// Whole calendar days apart, counted in UTC so a clock change cannot shift it.
+	day := func(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC) }
+	switch days := int(day(s).Sub(day(n)) / (24 * time.Hour)); days {
+	case 0:
+		return "today at " + clock
+	case 1:
+		return "tomorrow at " + clock
+	case -1:
+		return "yesterday at " + clock
+	default:
+		return "on " + s.Weekday().String() + " at " + clock
+	}
+}
+
+// BookingCrowdsNow reports whether a worker promised from startsAt has no room left
+// before it for another job: even the shortest one would run into it. Shared by the
+// seek-work producer and perception, so that nobody is sent looking for work he would
+// have to refuse.
+func BookingCrowdsNow(startsAt, now time.Time) bool {
+	return !startsAt.IsZero() && now.Add(MinLaborDurationMinutes*time.Minute).After(startsAt)
+}
+
+// workerBooking returns the job workerID has promised and not begun, or nil. The mints
+// allow one at a time; the lowest LaborID wins if more ever appear, for determinism.
+// World-goroutine-only.
+func workerBooking(w *World, workerID ActorID) *LaborOffer {
+	var best *LaborOffer
+	for _, o := range w.LaborLedger {
+		if o == nil || o.State != LaborStateBooked || o.WorkerID != workerID {
+			continue
+		}
+		if best == nil || o.ID < best.ID {
+			best = o
+		}
+	}
+	return best
+}
+
+// nextShopOpening is the next opening of the employer's workplace after at. ok is false
+// for an employer with no workplace (a visitor, a villager without a trade) and for one
+// whose hours never open anew: there is no later moment for the two to meet.
+func nextShopOpening(w *World, employer *Actor, at time.Time) (time.Time, bool) {
+	if !LaborHoldsWorker(employer.WorkStructureID) {
+		return time.Time{}, false
+	}
+	start, end, ok := effectiveShiftWindow(w, employer)
+	if !ok {
+		return time.Time{}, false
+	}
+	return NextOpening(start, end, at, w.Settings.Location)
+}
+
+// ownerAwayFromShutPost reports whether the employer keeps a workplace, is not at it, and
+// it is shut. A job for now has nowhere to happen then (LLM-1203). The sim side of
+// perception's awayFromShutPost, clause for clause; like it, it is false when the hours
+// cannot be resolved.
+func ownerAwayFromShutPost(w *World, employer *Actor, at time.Time) bool {
+	ws := employer.WorkStructureID
+	if !LaborHoldsWorker(ws) || actorAtWorkpost(w, employer, ws) {
+		return false
+	}
+	if ClosedForDay(employer, at) {
+		return true
+	}
+	if employer.OpenUntil != nil && employer.OpenUntil.After(at) {
+		return false
+	}
+	start, end, ok := effectiveShiftWindow(w, employer)
+	return ok && !minuteInShiftWindow(start, end, localMinuteOfDay(w, at))
+}
+
+// resolveLaborStart turns the start an offer names into the instant it begins: zero for
+// now. It refuses a start this pair cannot keep, and says which one they can, worded for
+// the caller (the worker in solicit_work, the employer in offer_work). World-goroutine-only.
+func resolveLaborStart(w *World, verb string, worker, employer *Actor, callerIsWorker bool, start LaborStart, durationMin int, at time.Time) (time.Time, error) {
+	booking := workerBooking(w, worker.ID)
+	switch start {
+	case LaborStartNow:
+		if ownerAwayFromShutPost(w, employer, at) {
+			if callerIsWorker {
+				return time.Time{}, fmt.Errorf(
+					"%s's workplace is shut and they are away from it, so no work can begin now — offer it with starts \"next_opening\".",
+					employer.DisplayName,
+				)
+			}
+			return time.Time{}, errors.New(
+				"your workplace is shut and you are away from it, so no work can begin now — offer it with starts \"next_opening\".",
+			)
+		}
+		if booking == nil {
+			return time.Time{}, nil
+		}
+		until := clampWorkingUntilToEmployerClose(w, employer, at.Add(time.Duration(durationMin)*time.Minute), at)
+		if !until.After(booking.StartsAt) {
+			return time.Time{}, nil
+		}
+		when := LaborStartProse(booking.StartsAt, at, w.Settings.Location)
+		if callerIsWorker {
+			return time.Time{}, fmt.Errorf(
+				"you have promised to begin work for %s %s, and this job would run into it — keep your word to them first.",
+				actorDisplayName(w, booking.EmployerID), when,
+			)
+		}
+		return time.Time{}, fmt.Errorf(
+			"%s has promised to begin work elsewhere %s, and this job would run into it — ask someone else, or wait until that is done.",
+			worker.DisplayName, when,
+		)
+	case LaborStartNextOpening:
+		opens, ok := nextShopOpening(w, employer, at)
+		if !ok {
+			if callerIsWorker {
+				return time.Time{}, fmt.Errorf(
+					"%s keeps no workplace that opens, so there is nowhere to meet later — offer it with starts \"now\".",
+					employer.DisplayName,
+				)
+			}
+			return time.Time{}, errors.New("you keep no workplace that opens, so there is nowhere to meet later — offer it with starts \"now\".")
+		}
+		if booking != nil {
+			when := LaborStartProse(booking.StartsAt, at, w.Settings.Location)
+			if callerIsWorker {
+				return time.Time{}, fmt.Errorf(
+					"you have already promised to begin work for %s %s — do that job before you promise another.",
+					actorDisplayName(w, booking.EmployerID), when,
+				)
+			}
+			return time.Time{}, fmt.Errorf(
+				"%s has already promised to begin work for someone %s — ask them again when that is done.",
+				worker.DisplayName, when,
+			)
+		}
+		return opens, nil
+	default:
+		return time.Time{}, fmt.Errorf("%s: starts must be \"now\" or \"next_opening\" (got %q)", verb, start)
+	}
+}
+
+// bookingLatestStart is the last moment at which a booked worker is still sent to the
+// shop: the shortest job must fit before closing time. Never sooner than the ordinary
+// wait after the opening, for a shop with hours shorter than that.
+func bookingLatestStart(w *World, employer *Actor, startsAt time.Time) time.Time {
+	latest := startsAt.Add(LaborEnRouteWaitDefault)
+	_, end, ok := effectiveShiftWindow(w, employer)
+	if !ok {
+		return latest
+	}
+	if last := shiftEndInstant(w, startsAt, end).Add(-MinLaborDurationMinutes * time.Minute); last.After(latest) {
+		return last
+	}
+	return latest
+}
+
+// bookingHeld reports whether the worker cannot set out for his booked job just now: he
+// sleeps, rests, eats, is walking, is in a pressing need, is on another job, or one of
+// the two answers the court. The shift-duty producer spares a keeper in a red need the
+// same way: he sees to it first. The sweep asks again within the minute.
+func bookingHeld(w *World, worker, employer *Actor, now time.Time) bool {
+	return actorAsleepAt(worker, now) ||
+		worker.State == StateResting ||
+		(worker.BreakUntil != nil && worker.BreakUntil.After(now)) ||
+		worker.SourceActivity != nil ||
+		worker.MoveIntent != nil ||
+		anyNeedRedOrWorse(w, worker) ||
+		workerHasLiveJob(w, worker.ID) ||
+		answersCourt(w, worker, now) ||
+		answersCourt(w, employer, now)
+}
+
+// tendBookedOffer moves one booked offer along: nothing before its time, then the worker
+// is sent to the shop as at an ordinary accept, and it is voided when one of the two is
+// gone or the day is too far on. World-goroutine-only.
+func tendBookedOffer(w *World, offer *LaborOffer, now time.Time) {
+	worker := w.Actors[offer.WorkerID]
+	employer := w.Actors[offer.EmployerID]
+	if worker == nil || employer == nil || !LaborHoldsWorker(employer.WorkStructureID) {
+		finalizeLaborTerminal(w, offer, LaborTerminalStateFailedUnavailable, false, now)
+		return
+	}
+	if now.Before(offer.StartsAt) {
+		return
+	}
+	if !now.Before(bookingLatestStart(w, employer, offer.StartsAt)) {
+		finalizeLaborTerminal(w, offer, LaborTerminalStateFailedUnavailable, false, now)
+		return
+	}
+	if bookingHeld(w, worker, employer, now) {
+		return
+	}
+	log.Printf("sim/labor: booked offer %d is due (starts_at=%s) — sending worker %s to employer %s", offer.ID, offer.StartsAt.Format(time.RFC3339), offer.WorkerID, offer.EmployerID)
+	// The 30 minutes run from here, not from the opening: the worker may wake after it.
+	offer.State = LaborStateEnRoute
+	offer.EnRouteDeadline = clampWorkingUntilToEmployerClose(w, employer, now.Add(LaborEnRouteWaitDefault), now)
+	// Already there: no arrival will follow to move the offer on.
+	if atWorkplaceVicinity(w, worker, employer.WorkStructureID) {
+		advanceEnRouteOffer(w, offer, now)
+		return
+	}
+	sendWorkerToWorkplace(w, worker, employer, true, now)
+}

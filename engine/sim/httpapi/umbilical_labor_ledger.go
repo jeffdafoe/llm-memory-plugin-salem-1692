@@ -70,6 +70,7 @@ type LaborOfferDTO struct {
 	// "0001-…" timestamp — the same convention /pay-ledger uses.
 	CreatedAt       time.Time  `json:"created_at"`
 	ExpiresAt       time.Time  `json:"expires_at"`
+	StartsAt        *time.Time `json:"starts_at,omitempty"` // set only for a job agreed for the next opening
 	AcceptedAt      *time.Time `json:"accepted_at,omitempty"`
 	WorkStartedAt   *time.Time `json:"work_started_at,omitempty"`
 	WorkingUntil    *time.Time `json:"working_until,omitempty"`
@@ -168,6 +169,10 @@ func laborOfferDTO(o *sim.LaborOffer, actors map[sim.ActorID]*sim.ActorSnapshot)
 	if !o.EnRouteDeadline.IsZero() {
 		d := o.EnRouteDeadline
 		dto.EnRouteDeadline = &d
+	}
+	if !o.StartsAt.IsZero() {
+		s := o.StartsAt
+		dto.StartsAt = &s
 	}
 	return dto
 }

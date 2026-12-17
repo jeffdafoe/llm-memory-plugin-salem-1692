@@ -103,11 +103,15 @@ const laborRewardItemsSchemaFragment = `{
 //     is decoder + Command-side, matching the pay family's all-zero-offer rule)
 //   - reward_items:     optional goods leg (LLM-225), payItemsSchemaFragment shape
 //   - duration_minutes: integer, minimum MinLaborDurationMinutes, maximum MaxLaborDurationMinutes
+//   - starts:           "now" or "next_opening"
 type SolicitWorkArgs struct {
 	Employer        string      `json:"employer"`
 	Reward          int         `json:"reward"`
 	RewardItems     payItemList `json:"reward_items"`
 	DurationMinutes int         `json:"duration_minutes"`
+	// Starts is when the job begins: now, or when the employer's workplace next opens
+	// (LLM-1352). Required, so that a villager who says "come morning" has to choose it.
+	Starts sim.LaborStart `json:"starts"`
 	// Say is the worker's spoken ask, delivered as the offer is posted (LLM-564).
 	// The same fold offer_work got in LLM-346, arriving on the worker side for the
 	// same reason: solicit_work and speak both end the tick, so a worker who asks
@@ -139,13 +143,18 @@ var solicitWorkSchema = json.RawMessage(`{
             "maximum": 480,
             "description": "How long the job takes, in minutes. Pick a full stretch of work: 240 (4 hours), 360 (6 hours), or 480 (8 hours). You are occupied for this whole time once they accept, and you cannot work past the employer's closing time."
         },
+        "starts": {
+            "type": "string",
+            "enum": ["now", "next_opening"],
+            "description": "When the work begins. 'now': as soon as they accept. 'next_opening': when their workplace next opens — use this for work you will do tomorrow or in the morning. Say the same aloud."
+        },
         "say": {
             "type": "string",
             "maxLength": 1000,
             "description": "What you say aloud as you offer, in your own voice (e.g. 'I could see to the pots and the water barrels — four coins for the afternoon, if you'll have me.'). Spoken to the employer you named. Optional: omit to make the offer without a word."
         }
     },
-    "required": ["employer", "reward", "duration_minutes"],
+    "required": ["employer", "reward", "duration_minutes", "starts"],
     "additionalProperties": false
 }`)
 
@@ -154,7 +163,7 @@ const solicitWorkDescription = "Offer to do a job for another villager in your c
 	"You set who you'll work for (employer), the pay you want — coins (reward), goods they hold (reward_items, e.g. a meal), or both — and how long it takes (duration_minutes — a real stretch of work between 4 and 8 hours; 4, 6, or 8 is usual). " +
 	"Ask them aloud in the same breath by passing `say` — do NOT ask with the speak tool and then call this, because speaking ends your turn and the offer would never be made. " +
 	"This creates a pending offer they must accept or decline. " +
-	"On accept you go to their workplace at once, if they have one, and the work begins when you are both there; you're paid when it finishes — the coins and any goods are handed over together then — and you're occupied with the job the whole time; you get on with it rather than standing about talking. " +
+	"With starts 'now' you go to their workplace as soon as they accept, if they have one, and the work begins when you are both there. With starts 'next_opening' it is a promise for the time their workplace next opens, and until then your time is your own. You're paid when it finishes — the coins and any goods are handed over together then — and you're occupied with the job the whole time; you get on with it rather than standing about talking. " +
 	"If the pay you agreed out loud includes food or goods, name them in reward_items so the bargain is real. " +
 	"What the work actually is, and any back-and-forth on terms, is up to your conversation — re-offer with new terms if they want something different."
 
@@ -214,6 +223,12 @@ func DecodeSolicitWorkArgs(raw json.RawMessage) (any, error) {
 	}
 	if args.DurationMinutes > sim.MaxLaborDurationMinutes {
 		return nil, modelSafef("solicit_work: duration_minutes exceeds maximum (got %d, max %d)", args.DurationMinutes, sim.MaxLaborDurationMinutes)
+	}
+	if args.Starts == "" {
+		return nil, modelSafef("solicit_work: starts is required — \"now\", or \"next_opening\" for work that begins when their workplace next opens")
+	}
+	if args.Starts != sim.LaborStartNow && args.Starts != sim.LaborStartNextOpening {
+		return nil, modelSafef("solicit_work: starts must be \"now\" or \"next_opening\" (got %q)", args.Starts)
 	}
 	// say shares speak's rune cap — it lands on the same utterance path, so a line
 	// speak would refuse must not sneak in through solicit_work (mirrors offer_work).
@@ -279,7 +294,7 @@ func HandleSolicitWork(in HandlerInput) (sim.Command, error) {
 	hasNewNews := in.HasNewNews
 
 	now := time.Now().UTC()
-	solicit := sim.SolicitWork(actorID, employer, args.Reward, rewardItems, args.DurationMinutes, now)
+	solicit := sim.SolicitWorkStarting(actorID, employer, args.Reward, rewardItems, args.DurationMinutes, args.Starts, now)
 	if say == "" {
 		return withHuddleBootstrap(actorID, now, solicit), nil
 	}
@@ -340,12 +355,16 @@ const laborWageItemsSchemaFragment = `{
 //     0 when reward_items carries the wage)
 //   - reward_items:     optional goods leg, laborWageItemsSchemaFragment shape
 //   - duration_minutes: integer, minimum MinLaborDurationMinutes, maximum MaxLaborDurationMinutes
+//   - starts:           "now" or "next_opening"
 //   - say:              optional, maxLength MaxSpeakTextChars
 type OfferWorkArgs struct {
 	Worker          string      `json:"worker"`
 	Reward          int         `json:"reward"`
 	RewardItems     payItemList `json:"reward_items"`
 	DurationMinutes int         `json:"duration_minutes"`
+	// Starts is when the job begins: now, or when the employer's workplace next opens
+	// (LLM-1352). Required, so that a villager who says "come morning" has to choose it.
+	Starts sim.LaborStart `json:"starts"`
 	// Say is the employer's spoken request, delivered as the offer is posted
 	// (LLM-346). See the file header: both offer_work and speak end the tick, so
 	// asking aloud and offering must be one call. Optional — a silent offer is
@@ -375,13 +394,18 @@ var offerWorkSchema = json.RawMessage(`{
             "maximum": 480,
             "description": "How long the job takes, in minutes. Pick a full stretch of work: 240 (4 hours), 360 (6 hours), or 480 (8 hours). They are occupied for this whole time once they accept, and no one works past your closing time."
         },
+        "starts": {
+            "type": "string",
+            "enum": ["now", "next_opening"],
+            "description": "When the work begins. 'now': as soon as they accept. 'next_opening': when your workplace next opens — use this for work you want done tomorrow or in the morning. Say the same aloud."
+        },
         "say": {
             "type": "string",
             "maxLength": 1000,
             "description": "What you say aloud as you ask, in your own voice (e.g. 'There's sorting to be done with the shelves and the herbs — four coins for the afternoon, if you're willing.'). Spoken to the worker you named. Optional: omit to make the offer without a word."
         }
     },
-    "required": ["worker", "reward", "duration_minutes"],
+    "required": ["worker", "reward", "duration_minutes", "starts"],
     "additionalProperties": false
 }`)
 
@@ -389,7 +413,7 @@ const offerWorkDescription = "Ask another villager in your current conversation 
 	"This is the transactional surface — speech that mentions a job is just talk, this is what they can actually accept. " +
 	"You set who works (worker — they must take work for pay; your perception names who does), the pay you will hand over when the work is finished — coins (reward), goods you hold (reward_items, e.g. a meal), or both — and how long it takes (duration_minutes — a real stretch of work between 4 and 8 hours; 4, 6, or 8 is usual). " +
 	"Ask them aloud in the same breath by passing `say` — do NOT ask with the speak tool and then call this, because speaking ends your turn and the offer would never be made. " +
-	"This creates a pending offer they must accept or decline. On accept they go to your workplace at once, if you have one, and the work begins when you are both there; you pay when the job finishes — so you must still hold the pay then. " +
+	"This creates a pending offer they must accept or decline. With starts 'now' they go to your workplace as soon as they accept, if you have one, and the work begins when you are both there. With starts 'next_opening' it is a promise for the time your workplace next opens: they come to you then, and you must be there. You pay when the job finishes — so you must still hold the pay then. " +
 	"What the work actually is, and any back-and-forth on terms, is up to your conversation — re-offer with new terms if they want something different."
 
 // DecodeOfferWorkArgs parses raw tool-call arguments into an OfferWorkArgs.
@@ -447,6 +471,12 @@ func DecodeOfferWorkArgs(raw json.RawMessage) (any, error) {
 	}
 	if args.DurationMinutes > sim.MaxLaborDurationMinutes {
 		return nil, modelSafef("offer_work: duration_minutes exceeds maximum (got %d, max %d)", sim.MaxLaborDurationMinutes, args.DurationMinutes)
+	}
+	if args.Starts == "" {
+		return nil, modelSafef("offer_work: starts is required — \"now\", or \"next_opening\" for work that begins when your workplace next opens")
+	}
+	if args.Starts != sim.LaborStartNow && args.Starts != sim.LaborStartNextOpening {
+		return nil, modelSafef("offer_work: starts must be \"now\" or \"next_opening\" (got %q)", args.Starts)
 	}
 	// say shares speak's rune cap — it lands on the same utterance path, so a line
 	// speak would refuse must not sneak in through offer_work (mirrors sell).
@@ -515,7 +545,7 @@ func HandleOfferWork(in HandlerInput) (sim.Command, error) {
 	hasNewNews := in.HasNewNews
 
 	now := time.Now().UTC()
-	offer := sim.OfferWork(actorID, worker, args.Reward, rewardItems, args.DurationMinutes, now)
+	offer := sim.OfferWorkStarting(actorID, worker, args.Reward, rewardItems, args.DurationMinutes, args.Starts, now)
 	if say == "" {
 		return withHuddleBootstrap(actorID, now, offer), nil
 	}
@@ -572,7 +602,7 @@ var acceptWorkSchema = json.RawMessage(`{
 
 const acceptWorkDescription = "Accept a pending work offer from someone in your current conversation. " +
 	"At acceptance the engine verifies you're both still in the same conversation and that the employer holds the offered reward — the coins and any goods asked for — and if a check fails the offer flips to a terminal failed state and nobody is hired. " +
-	"On success the worker goes to the employer's workplace at once, if they have one, and the work begins when you are both there; nothing changes hands now, but the reward is handed over when the work finishes. " +
+	"The offer says when the work begins. If that is now, the worker goes to the employer's workplace at once, if they have one, and the work begins when you are both there; if it is for later, you have promised it for then. Nothing changes hands now, but the reward is handed over when the work finishes. " +
 	"Agree aloud in the same breath by passing `say` — do NOT reply with the speak tool, because speaking ends your turn and the offer would go unanswered."
 
 // DecodeAcceptWorkArgs parses raw args into an AcceptWorkArgs.

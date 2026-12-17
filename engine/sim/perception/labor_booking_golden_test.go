@@ -1,0 +1,220 @@
+package perception
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
+)
+
+// labor_booking_golden_test.go — LLM-1352: Josiah Thorne (General Store, 9 to 21) and Lewis
+// Walker agree in the Tavern on work for the morning. Each scene pins what one of them
+// reads: the choice, the offer, the promise overnight, and the hour it is due.
+
+const bookedWhen = "tomorrow at 9 in the morning"
+
+func init() {
+	scene := func(name, summary string, subject sim.ActorID, setup func(snap *sim.Snapshot)) perceptionScenario {
+		return perceptionScenario{name: name, summary: summary, build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+			snap := bookingScene(20*60 + 5)
+			setup(snap)
+			return snap, subject, nil
+		}}
+	}
+	perceptionScenarios = append(perceptionScenarios,
+		scene("owner_in_tavern_may_hire_now_or_for_morning",
+			"LLM-1352: at 20:05 the store is open and Josiah is in the Tavern. The hiring cue names both starts, and what "+
+				"each does: now sends the hand to the store, next_opening is tomorrow at 9.",
+			leftShopJosiah, func(*sim.Snapshot) {}),
+		scene("owner_hires_for_morning_hand_promised_elsewhere",
+			"LLM-1352: the same, but Lewis has promised tomorrow morning to another shop. A job for now still fits before "+
+				"it, so the golden pins a cue with that start only.",
+			leftShopJosiah, func(snap *sim.Snapshot) {
+				snap.Actors["hannah"] = &sim.ActorSnapshot{DisplayName: "Hannah Boggs", WorkStructureID: "inn"}
+				book(snap, "hannah", 13*time.Hour)
+			}),
+		scene("hand_asks_for_work_now_or_for_morning",
+			"LLM-1352: Lewis with the choice on his side: he asks Josiah, outside the Tavern. The golden pins both starts in the asking cue.",
+			leftShopLewis, func(snap *sim.Snapshot) {
+				for _, id := range []sim.ActorID{leftShopLewis, leftShopJosiah} {
+					snap.Actors[id].InsideStructureID = ""
+				}
+			}),
+		scene("hand_offered_work_for_morning",
+			"LLM-1352: Josiah has offered Lewis a job for the next opening. The golden pins that it begins tomorrow at 9, and "+
+				"that nothing sends him off tonight.",
+			leftShopLewis, func(snap *sim.Snapshot) { offerForMorning(snap, leftShopJosiah) }),
+		scene("owner_asked_for_work_for_morning",
+			"LLM-1352: Lewis has asked Josiah for the same job. The golden pins the same time on the owner's side.",
+			leftShopJosiah, func(snap *sim.Snapshot) { offerForMorning(snap, leftShopLewis) }),
+		scene("hand_promised_for_morning",
+			"LLM-1352: the job is agreed. The golden pins that Lewis reads when he begins and that his time is his own until then.",
+			leftShopLewis, func(snap *sim.Snapshot) { book(snap, leftShopJosiah, 13*time.Hour) }),
+		scene("owner_promised_a_hand_for_morning",
+			"LLM-1352: the same evening for Josiah: who comes, when, what he owes, and that he must be there.",
+			leftShopJosiah, func(snap *sim.Snapshot) { book(snap, leftShopJosiah, 13*time.Hour) }),
+		scene("hand_late_for_promised_work",
+			"LLM-1352: the opening has passed and Lewis has not set out yet, because he sees to something first. The golden pins that he is expected.",
+			leftShopLewis, func(snap *sim.Snapshot) { book(snap, leftShopJosiah, -time.Hour) }),
+		scene("owner_waits_for_promised_hand",
+			"LLM-1352: the same for Josiah: the hand is still to come.",
+			leftShopJosiah, func(snap *sim.Snapshot) { book(snap, leftShopJosiah, -time.Hour) }),
+	)
+}
+
+// bookingScene has both in the Tavern at a minute of 16 December, with nothing agreed.
+func bookingScene(minute int) *sim.Snapshot {
+	snap, _, _ := leftShopSnapshot(leftShopRun().inTavern, false)
+	snap.PublishedAt = time.Date(2026, 12, 16, minute/60, minute%60, 0, 0, time.UTC)
+	snap.LocalMinuteOfDay = &minute
+	snap.SeekWorkCoinCeiling = 100
+	snap.LaborLedger = map[sim.LaborID]*sim.LaborOffer{}
+	snap.Actors[leftShopLewis].AttributeSlugs = []string{sim.AttrWorker}
+	return snap
+}
+
+// startsIn is the whole hour `in` from the scene's clock.
+func startsIn(snap *sim.Snapshot, in time.Duration) time.Time {
+	return snap.PublishedAt.Truncate(time.Hour).Add(in)
+}
+
+func book(snap *sim.Snapshot, employer sim.ActorID, in time.Duration) {
+	snap.LaborLedger[39] = &sim.LaborOffer{
+		ID: 39, WorkerID: leftShopLewis, EmployerID: employer, Reward: 10, DurationMin: 240,
+		State: sim.LaborStateBooked, StartsAt: startsIn(snap, in),
+	}
+}
+
+func offerForMorning(snap *sim.Snapshot, by sim.ActorID) {
+	snap.LaborLedger[39] = &sim.LaborOffer{
+		ID: 39, WorkerID: leftShopLewis, EmployerID: leftShopJosiah, InitiatedBy: by, Reward: 10, DurationMin: 240,
+		State: sim.LaborStatePending, HuddleID: "h1", StartsAt: startsIn(snap, 13*time.Hour),
+		CreatedAt: snap.PublishedAt, ExpiresAt: snap.PublishedAt.Add(3 * time.Minute),
+	}
+}
+
+func bookingPrompt(snap *sim.Snapshot, subject sim.ActorID) string {
+	return combinedPrompt(Render(Build(snap, subject, nil), DefaultRenderConfig()))
+}
+
+// TestBothSidesReadTheSameStart: the offer, the promise, and whoever reads it name one time.
+func TestBothSidesReadTheSameStart(t *testing.T) {
+	for _, by := range []sim.ActorID{leftShopJosiah, leftShopLewis} {
+		answerer := leftShopLewis
+		if by == leftShopLewis {
+			answerer = leftShopJosiah
+		}
+		snap := bookingScene(20*60 + 5)
+		offerForMorning(snap, by)
+		for _, id := range []sim.ActorID{by, answerer} {
+			if out := bookingPrompt(snap, id); !strings.Contains(out, bookedWhen) {
+				t.Errorf("offer by %s: %s does not read when it begins", by, id)
+			} else if strings.Contains(out, "as soon as you accept") || strings.Contains(out, "there now") {
+				t.Errorf("offer by %s: %s reads that it begins now", by, id)
+			}
+		}
+	}
+	snap := bookingScene(20*60 + 5)
+	book(snap, leftShopJosiah, 13*time.Hour)
+	for _, id := range []sim.ActorID{leftShopJosiah, leftShopLewis} {
+		if out := bookingPrompt(snap, id); !strings.Contains(out, bookedWhen) {
+			t.Errorf("agreed: %s does not read when it begins", id)
+		}
+	}
+}
+
+// TestPromisedHandIsOfferedNothingItMustRefuse: an hour before his booked job neither cue
+// draws him into another, and the day before he may still take one for now.
+func TestPromisedHandIsOfferedNothingItMustRefuse(t *testing.T) {
+	cases := []struct {
+		name       string
+		in         time.Duration
+		now, later bool
+	}{
+		{"an hour before", time.Hour, false, false},
+		{"due already", -time.Hour, false, false},
+		{"tomorrow", 13 * time.Hour, true, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			snap := bookingScene(20*60 + 5)
+			book(snap, "hannah", tc.in)
+			p := Build(snap, leftShopJosiah, nil)
+			if len(p.HireNow) > 0 != tc.now || len(p.HireLater) > 0 != tc.later {
+				t.Errorf("Josiah may hire now=%v later=%v, want %v %v", p.HireNow, p.HireLater, tc.now, tc.later)
+			}
+			if got := len(p.HireableWorkers) > 0; got != (tc.now || tc.later) {
+				t.Errorf("the tool is on offer = %v", got)
+			}
+			for _, id := range []sim.ActorID{leftShopLewis, leftShopJosiah} {
+				snap.Actors[id].InsideStructureID = ""
+			}
+			lewis := Build(snap, leftShopLewis, nil)
+			if lewis.CanSolicitWork != (tc.now || tc.later) || lewis.SolicitNow != tc.now || lewis.SolicitLater != tc.later {
+				t.Errorf("Lewis may ask=%v now=%v later=%v", lewis.CanSolicitWork, lewis.SolicitNow, lewis.SolicitLater)
+			}
+			if !tc.now && len(lewis.SeekWorkPlaces) > 0 {
+				t.Error("Lewis is sent to look for other work")
+			}
+		})
+	}
+}
+
+// TestDealForTheMorningIsNotOfferedTwice: the two who have agreed read no cue to agree again.
+func TestDealForTheMorningIsNotOfferedTwice(t *testing.T) {
+	snap := bookingScene(20*60 + 5)
+	book(snap, leftShopJosiah, 13*time.Hour)
+	for _, id := range []sim.ActorID{leftShopLewis, leftShopJosiah} {
+		snap.Actors[id].InsideStructureID = ""
+	}
+	if p := Build(snap, leftShopJosiah, nil); len(p.HireableWorkers) > 0 {
+		t.Error("Josiah is told to hire Lewis again")
+	}
+	if p := Build(snap, leftShopLewis, nil); p.CanSolicitWork {
+		t.Error("Lewis is told to ask Josiah again")
+	}
+}
+
+// TestHiringCueNamesOnlyStartsThatWork covers the starts of an owner without a shop, of one
+// whose shop never shuts, and of two hands who differ.
+func TestHiringCueNamesOnlyStartsThatWork(t *testing.T) {
+	const nowText, laterText = "pass starts as now", "next_opening"
+	noShop := bookingScene(20*60 + 5)
+	noShop.Actors[leftShopJosiah].WorkStructureID = ""
+	if out := strings.ToLower(bookingPrompt(noShop, leftShopJosiah)); !strings.Contains(out, nowText) || strings.Contains(out, laterText) {
+		t.Error("an owner without a shop must be offered a job for now only")
+	}
+	neverShuts := bookingScene(20*60 + 5)
+	neverShuts.Actors[leftShopJosiah].ScheduleStartMin, neverShuts.Actors[leftShopJosiah].ScheduleEndMin = intPtr(0), intPtr(24*60)
+	if out := bookingPrompt(neverShuts, leftShopJosiah); strings.Contains(out, laterText) {
+		t.Error("a shop that never shuts has no next opening")
+	}
+	two := bookingScene(20*60 + 5)
+	anne := *two.Actors[leftShopLewis]
+	anne.DisplayName = "Anne Walker"
+	two.Actors["anne"] = &anne
+	two.Actors[leftShopJosiah].Acquaintances["Anne Walker"] = sim.Acquaintance{}
+	two.Huddles["h1"].Members["anne"] = struct{}{}
+	book(two, "hannah", 13*time.Hour)
+	out := bookingPrompt(two, leftShopJosiah)
+	if !strings.Contains(out, "Say in starts when the work begins") ||
+		!strings.Contains(out, "Lewis Walker has other work promised, and can only do a job that starts now") ||
+		strings.Contains(out, "Anne Walker has other work promised") {
+		t.Errorf("the cue does not tell the two hands apart:\n%s", out)
+	}
+}
+
+// TestBookedWorkAtCourtIsAFact: neither line draws somebody away from the Magistrate.
+func TestBookedWorkAtCourtIsAFact(t *testing.T) {
+	for _, id := range []sim.ActorID{leftShopLewis, leftShopJosiah} {
+		snap := bookingScene(20*60 + 5)
+		book(snap, leftShopJosiah, -time.Hour)
+		snap.Structures["meeting_house"] = plainStructure("meeting_house", "Meeting House")
+		snap.Actors[id].CourtCall = &sim.CourtCallSnapshot{At: "meeting_house", Here: true, Summoned: true}
+		out := bookingPrompt(snap, id)
+		if !strings.Contains(out, "It has not begun yet") || strings.Contains(out, "they expect you there") {
+			t.Errorf("%s at court reads more than a fact", id)
+		}
+	}
+}

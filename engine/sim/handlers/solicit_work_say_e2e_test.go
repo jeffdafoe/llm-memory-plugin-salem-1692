@@ -36,6 +36,7 @@ func TestSolicitWork_SayRidesTheOffer(t *testing.T) {
 			Employer:        "Prudence Ward",
 			Reward:          4,
 			DurationMinutes: 240,
+			Starts:          sim.LaborStartNow,
 			Say:             ask,
 		},
 	})
@@ -116,6 +117,7 @@ func TestSolicitWork_AutoDeclineSpeaksNothing(t *testing.T) {
 			Employer:        "Prudence Ward",
 			Reward:          4,
 			DurationMinutes: 240,
+			Starts:          sim.LaborStartNow,
 			Say:             "Any work going? Four coins for the afternoon and I'm yours.",
 		},
 	})
@@ -174,6 +176,7 @@ func TestSolicitWork_BarterBranchSpeaksNothing(t *testing.T) {
 			Employer:        "Prudence Ward",
 			Reward:          4,
 			DurationMinutes: 240,
+			Starts:          sim.LaborStartNow,
 			Say:             "Four coins for the afternoon, if you'll have me.",
 		},
 	})

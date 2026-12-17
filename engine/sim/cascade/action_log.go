@@ -1202,6 +1202,7 @@ func handleSolicitedWorkActionLog(w *sim.World, evt sim.Event) {
 		"duration_min":  received.DurationMin,
 		"labor_id":      uint64(received.LaborID),
 	}
+	addLaborStart(w, payload, received.StartsAt, received.At)
 	// LLM-225: the in-kind reward leg, omitted for a coins-only ask so the
 	// pre-existing row shape is unchanged.
 	if goods := laborRewardItemsPayload(received.RewardItems); goods != nil {
@@ -1216,6 +1217,15 @@ func handleSolicitedWorkActionLog(w *sim.World, evt sim.Event) {
 		HuddleID:    received.HuddleID,
 		Source:      source,
 	})
+}
+
+// addLaborStart puts the start of a job agreed for the next opening on a durable row, in
+// the words the villagers read ("tomorrow at 9 in the morning"), so that the night's dream
+// does not take it for work already begun (LLM-1352). A job for now keeps its row shape.
+func addLaborStart(w *sim.World, payload map[string]any, startsAt, at time.Time) {
+	if when := sim.LaborStartProse(startsAt, at, w.Settings.Location); when != "" {
+		payload["starts"] = when
+	}
 }
 
 // laborRewardItemsPayload renders a labor reward's in-kind leg (LLM-225) in
@@ -1271,6 +1281,7 @@ func handleHiredActionLog(w *sim.World, evt sim.Event) {
 		"duration_min": accepted.DurationMin,
 		"labor_id":     uint64(accepted.LaborID),
 	}
+	addLaborStart(w, payload, accepted.StartsAt, accepted.At)
 	// LLM-225: the in-kind reward leg, omitted for a coins-only hire.
 	if goods := laborRewardItemsPayload(accepted.RewardItems); goods != nil {
 		payload["reward_items"] = goods

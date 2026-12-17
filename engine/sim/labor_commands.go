@@ -103,6 +103,10 @@ type LaborAcceptResult struct {
 	Payment          string
 	WorkingUntil     time.Time
 
+	// StartsWhen names the opening a Booked job begins at ("tomorrow at 9 in the
+	// morning"); "" for a job that begins with the accept (LLM-1352).
+	StartsWhen string
+
 	// Announced is true when the acceptor's `say` line went out alongside the
 	// hire. False when no line was passed, or when SpeakTo refused it — in which
 	// case SayRefused carries its reason. The hire stands either way.
@@ -157,6 +161,12 @@ type LaborOfferResult struct {
 // not-already-laboring → scene anchor → employer resolve → not-self → no
 // duplicate pending offer to the same employer → goods resolve.
 func SolicitWork(workerID ActorID, employerName string, reward int, rewardItems []PayItemInput, durationMin int, at time.Time) Command {
+	return SolicitWorkStarting(workerID, employerName, reward, rewardItems, durationMin, LaborStartNow, at)
+}
+
+// SolicitWorkStarting is SolicitWork for a job that begins at start: now, or the
+// employer's next opening (LLM-1352).
+func SolicitWorkStarting(workerID ActorID, employerName string, reward int, rewardItems []PayItemInput, durationMin int, start LaborStart, at time.Time) Command {
 	return Command{
 		Fn: func(w *World) (any, error) {
 			// Numeric defense. SolicitWork is exported — non-handler callers
@@ -302,6 +312,10 @@ func SolicitWork(workerID ActorID, employerName string, reward int, rewardItems 
 			// LAST among the gates so a solicit that bounces on an earlier gate
 			// (ambiguous employer, duplicate offer) reports that gate, not a
 			// goods-line fault.
+			startsAt, err := resolveLaborStart(w, "solicit_work", worker, employer, true, start, durationMin, at)
+			if err != nil {
+				return nil, err
+			}
 			resolvedRewardItems, err := resolvePayItems(w, workerID, "solicit_work", rewardItems)
 			if err != nil {
 				return nil, err
@@ -322,6 +336,7 @@ func SolicitWork(workerID ActorID, employerName string, reward int, rewardItems 
 				State:       LaborStatePending,
 				HuddleID:    worker.CurrentHuddleID,
 				SceneID:     sceneID,
+				StartsAt:    startsAt,
 				CreatedAt:   at,
 				ExpiresAt:   expiresAt,
 			}
@@ -392,6 +407,7 @@ func SolicitWork(workerID ActorID, employerName string, reward int, rewardItems 
 				Reward:      reward,
 				RewardItems: cloneItemKindQtys(resolvedRewardItems),
 				DurationMin: durationMin,
+				StartsAt:    startsAt,
 				SceneID:     sceneID,
 				HuddleID:    worker.CurrentHuddleID,
 				ExpiresAt:   expiresAt,
@@ -434,6 +450,12 @@ func SolicitWork(workerID ActorID, employerName string, reward int, rewardItems 
 //     advertising layer instead (laborAbandonTools), where every other
 //     job-abandoning verb is.
 func OfferWork(employerID ActorID, workerName string, reward int, rewardItems []PayItemInput, durationMin int, at time.Time) Command {
+	return OfferWorkStarting(employerID, workerName, reward, rewardItems, durationMin, LaborStartNow, at)
+}
+
+// OfferWorkStarting is OfferWork for a job that begins at start: now, or the employer's
+// next opening (LLM-1352).
+func OfferWorkStarting(employerID ActorID, workerName string, reward int, rewardItems []PayItemInput, durationMin int, start LaborStart, at time.Time) Command {
 	return Command{
 		Fn: func(w *World) (any, error) {
 			// Numeric defense. OfferWork is exported — non-handler callers could
@@ -577,6 +599,10 @@ func OfferWork(employerID ActorID, workerName string, reward int, rewardItems []
 			// the LLM-167 labor-token steer, and the service-kind reject. Resolved
 			// LAST among the gates so an offer that bounces on an earlier gate reports
 			// that gate, not a goods-line fault.
+			startsAt, err := resolveLaborStart(w, "offer_work", worker, employer, false, start, durationMin, at)
+			if err != nil {
+				return nil, err
+			}
 			resolvedRewardItems, err := resolvePayItems(w, employerID, "offer_work", rewardItems)
 			if err != nil {
 				return nil, err
@@ -593,6 +619,7 @@ func OfferWork(employerID ActorID, workerName string, reward int, rewardItems []
 				State:       LaborStatePending,
 				HuddleID:    employer.CurrentHuddleID,
 				SceneID:     sceneID,
+				StartsAt:    startsAt,
 				CreatedAt:   at,
 				ExpiresAt:   expiresAt,
 			}
@@ -621,6 +648,7 @@ func OfferWork(employerID ActorID, workerName string, reward int, rewardItems []
 				Reward:      reward,
 				RewardItems: cloneItemKindQtys(resolvedRewardItems),
 				DurationMin: durationMin,
+				StartsAt:    startsAt,
 				SceneID:     sceneID,
 				HuddleID:    employer.CurrentHuddleID,
 				ExpiresAt:   expiresAt,
@@ -844,8 +872,13 @@ func AcceptWorkSaying(callerID ActorID, laborID LaborID, say string, hasNewNews 
 			//      are already where the work happens.
 			var resultState LaborLedgerState
 			var resultWorkingUntil time.Time
+			//   A job agreed for the next opening does neither yet: it is booked, and
+			//   the sweep takes it up then (LLM-1352).
 			ws := employer.WorkStructureID
 			switch {
+			case offer.StartsAt.After(at):
+				offer.State = LaborStateBooked
+				resultState = LaborStateBooked
 			case !LaborHoldsWorker(ws) || (actorAtWorkpost(w, worker, ws) && actorAtWorkpost(w, employer, ws)):
 				startLaborWork(w, offer, worker, employer, at)
 				resultState, resultWorkingUntil = LaborStateWorking, *offer.WorkingUntil
@@ -873,6 +906,7 @@ func AcceptWorkSaying(callerID ActorID, laborID LaborID, say string, hasNewNews 
 				Reward:       offer.Reward,
 				RewardItems:  cloneItemKindQtys(offer.RewardItems),
 				DurationMin:  offer.DurationMin,
+				StartsAt:     offer.StartsAt,
 				WorkingUntil: resultWorkingUntil,
 				SceneID:      offer.SceneID,
 				HuddleID:     offer.HuddleID,
@@ -889,6 +923,7 @@ func AcceptWorkSaying(callerID ActorID, laborID LaborID, say string, hasNewNews 
 				Reward:           offer.Reward,
 				Payment:          formatPayment(offer.Reward, offer.RewardItems),
 				WorkingUntil:     resultWorkingUntil,
+				StartsWhen:       LaborStartProse(offer.StartsAt, at, w.Settings.Location),
 				Announced:        announced,
 				SayRefused:       sayRefused,
 			}, nil
@@ -1575,7 +1610,7 @@ func employerPendingLaborOffer(w *World, employerID ActorID, now time.Time) *Lab
 	return nil
 }
 
-// activeLaborBetween returns a live (Pending, EnRoute, or Working) labor offer
+// activeLaborBetween returns a live (Pending, Booked, EnRoute, or Working) labor offer
 // standing between the two actors in EITHER direction, or nil. Used by sim.Pay
 // to keep labor compensation out of the bare-pay channel (LLM-202): a labor
 // offer's reward settles at completion through the labor sweep, so a separate
@@ -1589,7 +1624,7 @@ func employerPendingLaborOffer(w *World, employerID ActorID, now time.Time) *Lab
 // Working one settles at WorkingUntil, so both block a bare pay (LLM-229). When
 // more than one live offer stands between the pair (e.g. each is the other's
 // worker in opposite-direction deals), the pick is deterministic — the more
-// pressing state first (Working, then EnRoute, then Pending), then lowest
+// pressing state first (laborBetweenRank), then lowest
 // LaborID — so the steer's message branch and named reward never ride map-
 // iteration order (code_review). World-goroutine-only.
 func activeLaborBetween(w *World, partyA, partyB ActorID, now time.Time) *LaborOffer {
@@ -1598,7 +1633,7 @@ func activeLaborBetween(w *World, partyA, partyB ActorID, now time.Time) *LaborO
 		if o == nil {
 			continue
 		}
-		if o.State != LaborStatePending && o.State != LaborStateEnRoute && o.State != LaborStateWorking {
+		if o.State != LaborStatePending && o.State != LaborStateBooked && o.State != LaborStateEnRoute && o.State != LaborStateWorking {
 			continue
 		}
 		matched := (o.WorkerID == partyA && o.EmployerID == partyB) ||
@@ -1627,17 +1662,19 @@ func activeLaborBetween(w *World, partyA, partyB ActorID, now time.Time) *LaborO
 // laborBetweenRank orders the live labor states by how pressing a "don't pay
 // this pair separately" signal each is, for activeLaborBetween's deterministic
 // pick: an in-progress job (Working) outranks a committed-but-not-started one
-// (EnRoute), which outranks a not-yet-accepted offer (Pending). A total order,
+// (EnRoute), then one agreed for later (Booked), then a not-yet-accepted offer (Pending). A total order,
 // so sort.Slice's less function stays a valid strict weak ordering across all
-// three states (a bare "!= Pending" would tie Working against EnRoute).
+// four states (a bare "!= Pending" would tie Working against EnRoute).
 func laborBetweenRank(s LaborLedgerState) int {
 	switch s {
 	case LaborStateWorking:
 		return 0
 	case LaborStateEnRoute:
 		return 1
-	default: // LaborStatePending
+	case LaborStateBooked:
 		return 2
+	default: // LaborStatePending
+		return 3
 	}
 }
 

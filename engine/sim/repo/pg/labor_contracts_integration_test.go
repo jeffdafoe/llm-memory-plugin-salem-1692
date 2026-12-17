@@ -186,3 +186,64 @@ func TestIntegration_LaborContract_DeleteStaleOnSettle(t *testing.T) {
 		t.Error("active en_route contract 3 should survive the second checkpoint")
 	}
 }
+
+// TestIntegration_LaborContract_BookingSurvivesTheNight — LLM-1352: a job agreed for the
+// next opening comes back with its state and its start, and after a restart that lasted
+// past the opening the first sweep sends the worker out, with the half hour still ahead.
+func TestIntegration_LaborContract_BookingSurvivesTheNight(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	repo := NewRepository(f.Pool)
+
+	evening := time.Date(2026, 12, 16, 20, 0, 0, 0, time.UTC)
+	opening := time.Date(2026, 12, 17, 9, 0, 0, 0, time.UTC)
+	opens, closes := 9*60, 21*60
+
+	w := checkpointableWorld(repo)
+	w.Actors = map[sim.ActorID]*sim.Actor{
+		uuidWorkerEnRoute: {ID: uuidWorkerEnRoute, DisplayName: "Worker B", State: sim.StateIdle},
+		uuidEmployer: {ID: uuidEmployer, DisplayName: "Boss", State: sim.StateIdle,
+			ScheduleStartMin: &opens, ScheduleEndMin: &closes},
+	}
+	w.LaborLedger = map[sim.LaborID]*sim.LaborOffer{4: {
+		ID: 4, WorkerID: uuidWorkerEnRoute, EmployerID: uuidEmployer, State: sim.LaborStateBooked,
+		Reward: 10, DurationMin: 240, CreatedAt: evening, AcceptedAt: &evening, StartsAt: opening,
+	}}
+	if err := SaveWorld(ctx, repo, w.BuildCheckpointSnapshot()); err != nil {
+		t.Fatalf("SaveWorld: %v", err)
+	}
+	loaded, err := LoadWorld(ctx, repo, true /*requireAllImpl*/)
+	if err != nil {
+		t.Fatalf("LoadWorld: %v", err)
+	}
+	o := loaded.LaborLedger[4]
+	if o == nil {
+		t.Fatal("the booking did not survive the restart")
+	}
+	if o.State != sim.LaborStateBooked || !o.StartsAt.Equal(opening) {
+		t.Fatalf("booking = %q for %v, want booked for %v", o.State, o.StartsAt, opening)
+	}
+	loaded.Settings.Location = time.UTC
+	// Set only now: LoadWorld wants a structure behind a work post, and none is seeded.
+	loaded.Actors[uuidEmployer].WorkStructureID = "store"
+	loaded.Actors[uuidEmployer].ScheduleStartMin, loaded.Actors[uuidEmployer].ScheduleEndMin = &opens, &closes
+	late := opening.Add(2 * time.Hour)
+	if _, err := sim.EvaluateLaborLedgerSweep(late).Fn(loaded); err != nil {
+		t.Fatalf("sweep: %v", err)
+	}
+	if o.State != sim.LaborStateEnRoute || !o.EnRouteDeadline.Equal(late.Add(sim.LaborEnRouteWaitDefault)) {
+		t.Errorf("after the restart = %q until %v, want en_route with half an hour from %v", o.State, o.EnRouteDeadline, late)
+	}
+	// And a second checkpoint keeps the start beside the new state.
+	loaded.Actors[uuidEmployer].WorkStructureID = ""
+	if err := SaveWorld(ctx, repo, loaded.BuildCheckpointSnapshot()); err != nil {
+		t.Fatalf("second SaveWorld: %v", err)
+	}
+	again, err := LoadWorld(ctx, repo, true)
+	if err != nil {
+		t.Fatalf("second LoadWorld: %v", err)
+	}
+	if o := again.LaborLedger[4]; o == nil || o.State != sim.LaborStateEnRoute || !o.StartsAt.Equal(opening) {
+		t.Errorf("second round trip = %+v", o)
+	}
+}

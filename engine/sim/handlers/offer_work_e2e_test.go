@@ -133,6 +133,7 @@ func TestOfferWork_KeeperHiresWorkerEndToEnd(t *testing.T) {
 			Worker:          "Lewis Walker",
 			Reward:          4,
 			DurationMinutes: 240,
+			Starts:          sim.LaborStartNow,
 			Say:             request,
 		},
 	})
@@ -249,6 +250,7 @@ func TestOfferWork_RejectedOfferSpeaksNothing(t *testing.T) {
 			Worker:          "Lewis Walker",
 			Reward:          400, // she holds 40
 			DurationMinutes: 240,
+			Starts:          sim.LaborStartNow,
 			Say:             "Four hundred coins for an afternoon's work, Lewis.",
 		},
 	})
@@ -293,7 +295,7 @@ func TestOfferWork_WorkerDeclineDoesNotTeachTheWorkerToAvoidTheShop(t *testing.T
 
 	cmd, err := HandleOfferWork(HandlerInput{
 		ActorID: "prudence", AttemptID: "tk-1",
-		Args: OfferWorkArgs{Worker: "Lewis Walker", Reward: 4, DurationMinutes: 240},
+		Args: OfferWorkArgs{Worker: "Lewis Walker", Reward: 4, DurationMinutes: 240, Starts: sim.LaborStartNow},
 	})
 	if err != nil {
 		t.Fatalf("HandleOfferWork: %v", err)

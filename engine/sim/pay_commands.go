@@ -242,6 +242,11 @@ func Pay(buyerID ActorID, recipientName string, amount int, forText string, at t
 						"%s is working a job for you (%d %s) — the wage pays itself when the work is done.",
 						seller.DisplayName, lo.Reward, unit,
 					)
+				case lo.EmployerID == buyerID && lo.WorkerID == sellerID && lo.State == LaborStateBooked:
+					return nil, fmt.Errorf(
+						"%s has promised to work for you (%d %s) — the wage pays itself when that work is done, so don't give it by hand.",
+						seller.DisplayName, lo.Reward, unit,
+					)
 				case lo.EmployerID == buyerID && lo.WorkerID == sellerID:
 					// Pending offer and the buyer is the employer who should book it,
 					// not pay by hand.

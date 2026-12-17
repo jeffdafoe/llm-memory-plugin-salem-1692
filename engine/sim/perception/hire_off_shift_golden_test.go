@@ -8,16 +8,16 @@ import (
 )
 
 // hire_off_shift_golden_test.go — LLM-1203: an owner whose business is shut, and who
-// is away from it, is not offered a hire. The engine cannot book work for later:
-// accept_work sends the hand to the shut post at once.
+// is away from it, is not offered a hire for now: accept_work would send the hand to the
+// shut post at once. What is left to him is a job for the next opening (LLM-1352).
 
 func init() {
 	perceptionScenarios = append(perceptionScenarios,
 		perceptionScenario{
-			name: "owner_off_shift_in_tavern_hires_no_one",
+			name: "owner_off_shift_in_tavern_hires_for_morning",
 			summary: "LLM-1203: Elizabeth Ellis's farm closed at 18:30 and she sits in the Tavern at 19:16 with Constance " +
 				"Scott, a worker. Live, she was offered the hire, asked for 'four hours of your morning', and Constance " +
-				"was sent to the empty farm that night. The golden pins the absence of the offer_work cue.",
+				"was sent to the empty farm that night. The golden pins a cue that offers the next opening only.",
 			build: ownerOffShiftInTavern,
 		},
 		perceptionScenario{
@@ -98,8 +98,8 @@ func ownerOffShiftAtPost() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	return elizabethHireSnapshot("farm", 19*60+16)
 }
 
-// TestHireableWorkersNeedAnOpenOrAttendedPost pins who may hire: an owner inside
-// operating hours or at the post, and an employer with no post at all.
+// TestHireableWorkersNeedAnOpenOrAttendedPost pins who may hire for now: an owner
+// inside operating hours or at the post, and an employer with no post at all.
 func TestHireableWorkersNeedAnOpenOrAttendedPost(t *testing.T) {
 	const evening = 19*60 + 16
 	cases := []struct {
@@ -141,8 +141,8 @@ func TestHireableWorkersNeedAnOpenOrAttendedPost(t *testing.T) {
 				tc.mutate(snap, snap.Actors[ownerID])
 			}
 			p := Build(snap, ownerID, warrants)
-			if got := len(p.HireableWorkers) > 0; got != tc.want {
-				t.Errorf("hireable = %v (%v), want %v", got, p.HireableWorkers, tc.want)
+			if got := len(p.HireNow) > 0; got != tc.want {
+				t.Errorf("hireable now = %v (%v), want %v", got, p.HireNow, tc.want)
 			}
 		})
 	}

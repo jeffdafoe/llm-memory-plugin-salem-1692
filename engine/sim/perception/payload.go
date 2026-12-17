@@ -584,6 +584,12 @@ type Payload struct {
 	// nil when there are none. Ordered by LaborID ascending.
 	HandsOnTheWay []HandOnTheWayView
 
+	// BookedWork is the job the subject has promised and not begun, and BookedHands the
+	// ones promised to the subject: `booked` offers where they are the worker and the
+	// employer (LLM-1352). Both read when it begins, so that neither forgets it overnight.
+	BookedWork  *BookedJobView
+	BookedHands []BookedJobView
+
 	// Laboring is non-nil when the subject is a WORKER currently fulfilling an
 	// accepted job (a Working LaborOffer where WorkerID == subject). It carries
 	// the employer and the completion deadline so the self-state line can say
@@ -632,6 +638,10 @@ type Payload struct {
 	// is true.
 	SolicitableEmployers []sim.ActorID
 
+	// SolicitNow and SolicitLater: somebody in that audience can take the subject on at
+	// once, or at their next opening (LLM-1352). At least one is true under CanSolicitWork.
+	SolicitNow, SolicitLater bool
+
 	// HireableWorkers are the co-present actors the subject could take on for an
 	// odd job right now: AttrWorker carriers in the subject's audience who share
 	// neither its household nor its workplace, hold no live job or unanswered
@@ -652,6 +662,13 @@ type Payload struct {
 	// workplace, because the subject is not there (LLM-1352). Read only by the hiring
 	// cue, so that the owner knows to be there too.
 	HireSendsToWorkplace bool
+
+	// HireNow and HireLater split HireableWorkers by when each can begin (LLM-1352): at
+	// once, and at the subject's next opening. A worker can be in both and is in at least
+	// one. HireOpens is that opening in words, set when HireLater is not empty; HirePlace
+	// the workplace. Read only by the hiring cue.
+	HireNow, HireLater   []sim.ActorID
+	HireOpens, HirePlace string
 
 	// AtYourDoor are the people the subject could let into their home right
 	// now (LLM-20): members of the subject's conversation standing outdoors at
@@ -1341,6 +1358,11 @@ type LaborOfferView struct {
 	// both there now, so an accept sends the worker to it at once (LLM-1352). False
 	// when the work begins where they stand.
 	AtWorkplace bool
+	// StartsWhen is set for a job agreed for the employer's next opening, in words
+	// ("tomorrow at 9 in the morning"), with Place the workplace that opens. "" for a job
+	// that begins with the accept (LLM-1352).
+	StartsWhen string
+	Place      string
 	// HelpedBeforeRecently is true when this worker completed a paid job for the
 	// subject within HelpedByWorkerMemoryTTL (the employer's ObservedHelpedByWorker
 	// memory is Active). Drives the returning-helper recall line the decision
@@ -1439,6 +1461,22 @@ type HandOnTheWayView struct {
 	AtCourt bool
 }
 
+// BookedJobView is one job agreed for the employer's next opening, for either side
+// (LLM-1352). Other is the other party. When is the opening in words ("tomorrow at 9 in
+// the morning"), Place the employer's workplace. Due: the opening has passed and the
+// worker has not set out, because he sleeps, eats or is held elsewhere.
+type BookedJobView struct {
+	Other       sim.ActorID
+	When        string
+	Place       string
+	Due         bool
+	Reward      int
+	RewardItems []sim.ItemKindQty
+	DurationMin int
+	// AtCourt: as in LaboringView.
+	AtCourt bool
+}
+
 // PendingLaborOfferOutView carries the subject's OWN outgoing labor offer that
 // is still awaiting the employer's answer, for the worker-side "you've offered,
 // wait for their answer" self-state anchor (LLM-164). The worker has no Working
@@ -1462,6 +1500,8 @@ type PendingLaborOfferOutView struct {
 	Reward      int
 	RewardItems []sim.ItemKindQty
 	DurationMin int
+	// StartsWhen: as in LaborOfferView.
+	StartsWhen string
 }
 
 // SubjectIsEmployer reports whether the subject minted an offer of work
