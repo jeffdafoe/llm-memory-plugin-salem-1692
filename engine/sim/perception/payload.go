@@ -1042,6 +1042,10 @@ type StockShortfall struct {
 	// offer whole. Empty for a one-good offer.
 	Goods []StockShortfall
 	Item  sim.ItemKind
+
+	// Ready is when the goods Owed would be ready (LLM-688); nil when not Owed or not
+	// known.
+	Ready *ReadyTime
 }
 
 // OrderView is the perception-side projection of one sim.Order.
@@ -1106,6 +1110,10 @@ type OrderView struct {
 	// stopping the make instead of leaving the keeper to promise delivery he has
 	// no tool for. Empty when the make is possible now, or the recipe is unknown.
 	MissingInputs []string
+	// Ready (LLM-688): with AwaitingMake set, when the order would be ready. nil when it
+	// waits on MissingInputs (what the work ahead of it will bring is not missing), or
+	// when there is no telling.
+	Ready *ReadyTime
 	// BalanceDue is the coin still owed on a partial-payment commission
 	// (LLM-357), collected from the buyer at deliver_order; DepositPaid is what
 	// was already put down at accept, so the full price is DepositPaid +
@@ -1189,6 +1197,9 @@ type StandingQuoteView struct {
 	// MakeToOrder: the lot was posted to be made (SceneQuote.MakeToOrder), so
 	// it is not backed by stock and the line says the seller offered to make it.
 	MakeToOrder bool
+	// Ready is when a MakeToOrder lot would be ready (LLM-688); nil when his stock
+	// covers it now, or when there is no telling.
+	Ready *ReadyTime
 }
 
 // StandingQuoteToMeView is the buyer-side projection of one active scene-quote
@@ -1539,6 +1550,9 @@ type OfferableCustomersView struct {
 	// where a reseller pitches a smith's own skillet back at the smith (LLM-171).
 	// Empty when no co-present customer produces any of the goods.
 	ProducerNotes []ProducerNote
+	// WorkAhead is the work the seller has to do before anything new he takes on
+	// (LLM-688), set only beside a good with a Making phrase. "" when he has none.
+	WorkAhead string
 }
 
 // OfferableGood is one sellable good in the "## Custom at hand" cue, carrying
@@ -1562,7 +1576,10 @@ type OfferableGood struct {
 	// the model read that as "cannot sell" and fell back to a spoken promise
 	// nothing commits. OnHand is always 0 for these.
 	Commission bool
-	kind       sim.ItemKind
+	// Making is how long a Commission good takes to make (makingPhrase, LLM-688), for
+	// the buyer who asks when before there is an offer to reckon a time for.
+	Making string
+	kind   sim.ItemKind
 }
 
 // ProducerNote names a co-present customer and the seller's goods that customer

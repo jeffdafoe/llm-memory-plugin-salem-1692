@@ -377,6 +377,9 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	// out, what fell through, what has been put to me.
 	renderStandingQuotesToMe(&ephemeral, p.StandingQuotesToMe, buyRedundancy, quoteAbility(p), nameOf, p.ItemNouns)
 	renderPendingDeliveriesFromMe(&ephemeral, p.PendingDeliveriesFromMe, p.LocalDateUTC, p.RenderedAt)
+	if showsReadyTime(&p) {
+		ephemeral.WriteString(readyTimeHint)
+	}
 	renderPendingDeliveriesToMe(&ephemeral, p.PendingDeliveriesToMe, p.LocalDateUTC, p.RenderedAt)
 	renderPendingOffersFromMe(&ephemeral, p.PendingOffersFromMe, p.ItemNouns)
 	renderRecentlyResolvedOffersFromMe(&ephemeral, p.RecentlyResolvedOffersFromMe, p.ItemNouns)
@@ -2915,7 +2918,11 @@ func renderOfferableCustomers(b *strings.Builder, v *OfferableCustomersView) {
 				// the shelf is bare, and that the sale is still his to make. The
 				// bare count alone read as "cannot sell" and sent the model to a
 				// spoken promise that commits nothing.
-				goods = append(goods, fmt.Sprintf("%s (none on hand — yours to make to order)", s))
+				making := ""
+				if g.Making != "" {
+					making = ", " + sanitizeInline(g.Making) // LLM-688
+				}
+				goods = append(goods, fmt.Sprintf("%s (none on hand — yours to make to order%s)", s, making))
 			case g.Use != "":
 				goods = append(goods, fmt.Sprintf("%s (%d on hand, %s)", s, g.OnHand, sanitizeInline(g.Use)))
 			default:
@@ -2955,6 +2962,14 @@ func renderOfferableCustomers(b *strings.Builder, v *OfferableCustomersView) {
 			b.WriteString("A good you have none of but can make is still yours to sell — call sell for it as you would any other, and they pay now for what you forge after. Do not settle it with the speak tool: a promise spoken aloud binds nothing, and they will be back asking again.\n")
 			break
 		}
+	}
+	// LLM-688: the buyer may ask when before there is an offer to reckon a time for.
+	if slices.ContainsFunc(v.Goods, func(g OfferableGood) bool { return g.Making != "" }) {
+		ahead := ""
+		if v.WorkAhead != "" {
+			ahead = ", and it comes after the work already ahead of you, " + v.WorkAhead
+		}
+		fmt.Fprintf(b, "Making a good to order is time at your post%s. Count the hours you keep before you name a day for it.\n", ahead)
 	}
 	// LLM-171: a co-present customer who MAKES one of these goods is the wrong
 	// person to pitch it to — your stock of it came from a maker like them. Name
@@ -3445,6 +3460,7 @@ func renderOrdersReadyToHandOver(b *strings.Builder, orders []OrderView, now tim
 			if len(o.MissingInputs) > 0 {
 				fmt.Fprintf(b, ", and you've no %s for %s", missingInputsPhrase(o.MissingInputs), them)
 			}
+			b.WriteString(o.Ready.clause())
 		case o.SetBy != nil:
 			// LLM-1362: finished, and the buyer is not here. Say whether they know,
 			// never where they are (the ZBBS-WORK-373 rule).
@@ -4183,6 +4199,7 @@ func renderPayOffers(b *strings.Builder, offers []sim.PayOfferWarrantReason, nam
 				} else {
 					fmt.Fprintf(b, "owe %s — all of them, handed over together once you have them", owed)
 				}
+				b.WriteString(sf.Ready.clause())
 			}
 		}
 		// LLM-89: this buyer already holds a room from you that you have not
@@ -4817,12 +4834,12 @@ func renderStandingQuotesFromMe(b *strings.Builder, quotes []StandingQuoteView, 
 			offered = "offered to make"
 		}
 		if q.BuyerName != "" {
-			fmt.Fprintf(b, "%d. You have %s %s %s for %s — they have yet to answer.\n",
-				i+1, offered, sanitizeInline(q.BuyerName), items, price)
+			fmt.Fprintf(b, "%d. You have %s %s %s for %s — they have yet to answer%s.\n",
+				i+1, offered, sanitizeInline(q.BuyerName), items, price, q.Ready.clause())
 			continue
 		}
-		fmt.Fprintf(b, "%d. You have %s %s for %s to anyone here — none has yet taken it.\n",
-			i+1, offered, items, price)
+		fmt.Fprintf(b, "%d. You have %s %s for %s to anyone here — none has yet taken it%s.\n",
+			i+1, offered, items, price, q.Ready.clause())
 	}
 	// Steer against re-posting a STANDING offer (the already_quoted thrash), not
 	// against making a fresh offer to a different buyer — a keeper with rooms or

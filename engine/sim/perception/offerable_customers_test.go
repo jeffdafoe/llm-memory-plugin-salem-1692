@@ -440,7 +440,7 @@ func TestOfferableGoods_CommissionWhenShelfIsBare(t *testing.T) {
 	var b strings.Builder
 	renderOfferableCustomers(&b, v)
 	out := b.String()
-	if !strings.Contains(out, "Shovel (none on hand — yours to make to order)") {
+	if !strings.Contains(out, "Shovel (none on hand — yours to make to order, about ") {
 		t.Errorf("render must show the commission plainly:\n%s", out)
 	}
 	if !strings.Contains(out, "still yours to sell") {

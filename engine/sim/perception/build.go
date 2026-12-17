@@ -4258,7 +4258,7 @@ func commissionableGoods(snap *sim.Snapshot, subject sim.ActorID, held map[sim.I
 		if label == "" {
 			continue
 		}
-		out = append(out, OfferableGood{Label: label, OnHand: 0, Commission: true, kind: e.Item})
+		out = append(out, OfferableGood{Label: label, OnHand: 0, Commission: true, Making: makingPhrase(snap, actorSnap, e.Item), kind: e.Item})
 	}
 	return out
 }
@@ -4318,7 +4318,11 @@ func buildOfferableCustomers(snap *sim.Snapshot, subject sim.ActorID, atOwnBusin
 	if len(names) == 0 {
 		return nil
 	}
-	return &OfferableCustomersView{CustomerNames: names, Goods: goods, ProducerNotes: producerNotes}
+	v := &OfferableCustomersView{CustomerNames: names, Goods: goods, ProducerNotes: producerNotes}
+	if slices.ContainsFunc(goods, func(g OfferableGood) bool { return g.Making != "" }) {
+		v.WorkAhead = newReckoner(snap, subject).aheadPhrase()
+	}
+	return v
 }
 
 // carterBuyingFrom reports whether `member` is a carter whose current leg is a
@@ -5015,6 +5019,7 @@ func buildPendingOrderViews(snap *sim.Snapshot, subject sim.ActorID) (fromMe, to
 	}
 	if len(fromIDs) > 0 {
 		seller := snap.Actors[subject]
+		reckon := newReckoner(snap, subject)
 		fromMe = make([]OrderView, 0, len(fromIDs))
 		for _, id := range fromIDs {
 			o := snap.Orders[id]
@@ -5033,6 +5038,11 @@ func buildPendingOrderViews(snap *sim.Snapshot, subject sim.ActorID) (fromMe, to
 				// "yet to make it" line otherwise steers toward a produce tool
 				// LLM-324 has withdrawn.
 				v.MissingInputs = missingProduceInputs(snap, seller, o.Item)
+				// The batch in the works, or an earlier order's, may bring what is missing
+				// now; then nothing stalls the make and the line gives the time alone.
+				if ready := reckon.forOrder(o); ready != nil && len(ready.Lacks) == 0 {
+					v.Ready, v.MissingInputs = ready, nil
+				}
 			}
 			v.SetBy = buildSetBy(snap, subject, seller, o, v)
 			fromMe = append(fromMe, v)
@@ -5158,6 +5168,7 @@ func buildPayOfferShortfalls(snap *sim.Snapshot, offers []sim.PayOfferWarrantRea
 	if snap == nil || actorSnap == nil || len(offers) == 0 {
 		return nil
 	}
+	reckon := newReckoner(snap, actorID)
 	var out map[sim.LedgerID]StockShortfall
 	for _, o := range offers {
 		consumers := len(o.ConsumerIDs)
@@ -5180,6 +5191,7 @@ func buildPayOfferShortfalls(snap *sim.Snapshot, offers []sim.PayOfferWarrantRea
 			if short && sim.CommissionableOffer(snap.Recipes, snap.ItemKinds, actorSnap.RestockPolicy, o.Item, false, o.ConsumeNow, len(o.PayItems) > 0) {
 				sf.Owed = true
 				sf.OwedQty = o.Qty * consumers
+				sf.Ready = reckon.forOffer([]lotGood{{kind: o.Item, units: sf.OwedQty}})
 				sf.OwedNoun = snap.ItemKinds[o.Item].CountNoun(sf.OwedQty)
 				if sf.OwedNoun == "" {
 					sf.OwedNoun = string(o.Item)
@@ -5619,9 +5631,18 @@ func buildStandingQuotesFromMe(snap *sim.Snapshot, subject sim.ActorID, subjectS
 		return descriptorLabel(buyer.DisplayName, buyer.Role, acquainted)
 	}
 
+	reckon := newReckoner(snap, subject)
 	views := make([]StandingQuoteView, 0, len(ids))
 	for _, id := range ids {
 		q := snap.Quotes[id]
+		var ready *ReadyTime
+		if q.MakeToOrder {
+			goods := make([]lotGood, 0, len(q.Lines))
+			for _, ln := range q.Lines {
+				goods = append(goods, lotGood{kind: ln.ItemKind, units: ln.Qty * max(len(q.ConsumerIDs), 1)})
+			}
+			ready = reckon.forOffer(goods)
+		}
 		buyerName := ""
 		if q.TargetBuyer != "" {
 			buyerName = resolveBuyer(q.TargetBuyer)
@@ -5632,6 +5653,7 @@ func buildStandingQuotesFromMe(snap *sim.Snapshot, subject sim.ActorID, subjectS
 			Lines:       q.Lines,
 			Amount:      q.Amount,
 			MakeToOrder: q.MakeToOrder,
+			Ready:       ready,
 		})
 	}
 	return views
