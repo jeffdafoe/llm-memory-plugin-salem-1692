@@ -46,6 +46,14 @@ func handleLaborArrivalOnArrival(w *World, evt Event) {
 	if len(w.LaborLedger) == 0 {
 		return
 	}
+	// Either party of a booked job, wherever they went: what is told of it if it lapses
+	// follows from who came to the shop (labor_lapse.go).
+	for _, o := range w.LaborLedger {
+		if o != nil && !o.StartsAt.IsZero() && (o.State == LaborStateBooked || o.State == LaborStateEnRoute) &&
+			(o.WorkerID == arr.ActorID || o.EmployerID == arr.ActorID) {
+			watchBooking(w, o, arr.At)
+		}
+	}
 	// The arriver as WORKER: their own relocation reached a destination.
 	if offer := workerEnRouteOffer(w, arr.ActorID); offer != nil {
 		advanceEnRouteOffer(w, offer, arr.At)
@@ -90,7 +98,6 @@ func advanceEnRouteOffer(w *World, offer *LaborOffer, at time.Time) {
 		// he found the owner out. EnRouteWaiting stays as it is on purpose — it is
 		// the record that he was there, and perception checks where he is now
 		// (LLM-1358).
-		offer.watch.ownerCame = offer.watch.ownerCame || ownerPresent // he may be gone by the next sweep
 		return
 	case ownerPresent && actorAtWorkpost(w, worker, ws):
 		// The pay was agreed the day before or earlier, and may be gone: then a booked job

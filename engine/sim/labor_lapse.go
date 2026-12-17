@@ -28,7 +28,7 @@ const (
 	BookingOwnerAbsent    BookingOutcome = "owner_absent"      // the employer was not at the workplace
 	BookingBothAbsent     BookingOutcome = "both_absent"       // neither came
 	BookingMissed         BookingOutcome = "missed_each_other" // both came, not together
-	BookingUnmet          BookingOutcome = "unmet"             // they did not meet, and the engine did not see all of it
+	BookingNotBegun       BookingOutcome = "not_begun"         // nothing came of it, and the engine does not know whose absence it was
 	BookingOwnerCannotPay BookingOutcome = "owner_cannot_pay"  // both came, and the pay was not there
 	BookingPartyGone      BookingOutcome = "party_gone"        // By has left the village
 	BookingNoWorkplace    BookingOutcome = "no_workplace"      // the employer keeps the workplace no more
@@ -88,8 +88,8 @@ func (l BookingLapse) sentence(worker, employer lapseParty) string {
 		end = "but neither of the two came"
 	case BookingMissed:
 		end = "but the two missed each other there"
-	case BookingUnmet:
-		end = "but the two did not meet there to begin it"
+	case BookingNotBegun:
+		end = "but nothing came of it"
 	case BookingOwnerCannotPay:
 		end = fmt.Sprintf("but when it was to begin %s could not pay the %s agreed", employer.subj, l.Payment)
 	case BookingPartyGone:
@@ -141,6 +141,8 @@ func laborPlace(w *World, employer *Actor) string {
 	return WithDefiniteArticle(structureLabel(w, employer.WorkStructureID))
 }
 
+const heldByOtherWork = "at other work"
+
 // heldBy says what keeps somebody from their promised work at now, or "".
 func heldBy(w *World, a *Actor, now time.Time) string {
 	switch {
@@ -151,7 +153,7 @@ func heldBy(w *World, a *Actor, now time.Time) string {
 	case actorAsleepAt(a, now):
 		return "asleep"
 	case workerHasLiveJob(w, a.ID):
-		return "at other work"
+		return heldByOtherWork
 	}
 	return ""
 }
@@ -170,20 +172,17 @@ func lapseBooking(w *World, offer *LaborOffer, lapse BookingLapse, at time.Time)
 	finalizeLaborTerminal(w, offer, terminal, false, at)
 }
 
-// bookingWatchSlack is how long after the opening the first look may be and still count as
-// having seen the whole time: two sweeps.
-const bookingWatchSlack = 2 * time.Minute
-
-// bookingWatch is what the engine saw of the two from the opening on, so that the lapse of
-// a booked job names somebody as missing only when that is known. Where each of them
-// stands at the last moment does not tell it: an owner may have waited and gone. In memory
-// only; after a restart the watch begins anew, and is not whole.
+// bookingWatch is what the engine saw of the two from the opening to the cutoff, so that a
+// lapse names somebody as missing only when that is known. Where each of them stands at the
+// last moment does not tell it: an owner may have waited and gone. In memory only: a watch
+// that a restart broke is not whole, and then nobody is named.
 type bookingWatch struct {
+	armed     bool // it ran before the opening, so it has seen all of the time since
 	begun     bool
-	whole     bool // it began with the opening
 	handCame  bool
 	ownerCame bool
-	handWhy   string // what held them back, "" when nothing did or it changed
+	together  bool
+	handWhy   string // what held them back, "" when nothing known did or it changed
 	ownerWhy  string
 }
 
@@ -195,33 +194,43 @@ func sameReason(before, now string, first bool) string {
 	return ""
 }
 
-// watchBooking takes one look at a booked job whose time has come. The sweep calls it for
-// each, before it decides anything. World-goroutine-only.
+// watchBooking takes one look at a booked job: at every sweep, and as either of the two
+// arrives somewhere (labor_arrival.go), so that a short visit counts. A look past the
+// cutoff does not count. World-goroutine-only.
 func watchBooking(w *World, offer *LaborOffer, now time.Time) {
 	worker, employer := w.Actors[offer.WorkerID], w.Actors[offer.EmployerID]
-	if offer.StartsAt.IsZero() || now.Before(offer.StartsAt) || worker == nil || employer == nil {
+	if offer.StartsAt.IsZero() || worker == nil || employer == nil {
 		return
 	}
 	b := &offer.watch
-	first := !b.begun
-	if first {
-		b.begun, b.whole = true, now.Sub(offer.StartsAt) <= bookingWatchSlack
+	switch {
+	case offer.State == LaborStateBooked && now.Before(offer.StartsAt):
+		b.armed = true
+		return
+	case offer.State == LaborStateBooked && now.After(bookingLatestStart(w, employer, offer.StartsAt)):
+		return
+	case offer.State == LaborStateEnRoute && !now.Before(offer.EnRouteDeadline):
+		return
 	}
+	first := !b.begun
+	b.begun = true
 	ws := employer.WorkStructureID
-	b.ownerCame = b.ownerCame || actorAtWorkpost(w, employer, ws)
-	b.handCame = b.handCame || offer.EnRouteWaiting || atWorkplaceVicinity(w, worker, ws)
+	owner := actorAtWorkpost(w, employer, ws)
+	hand := atWorkplaceVicinity(w, worker, ws)
+	b.together = b.together || (owner && hand)
+	b.ownerCame = b.ownerCame || owner
+	b.handCame = b.handCame || hand || offer.EnRouteWaiting
 	handWhy := heldBy(w, worker, now)
-	if offer.State == LaborStateEnRoute && handWhy == "at other work" {
+	if offer.State == LaborStateEnRoute && handWhy == heldByOtherWork {
 		handWhy = "" // the other work is this job
 	}
 	b.handWhy = sameReason(b.handWhy, handWhy, first)
 	b.ownerWhy = sameReason(b.ownerWhy, heldBy(w, employer, now), first)
 }
 
-// unkeptBooking reports who was missing when a booked job runs out of time: at the end of
-// the half hour after the worker set out, or at the end of the day when he never did
-// (setOut false). World-goroutine-only.
-func unkeptBooking(w *World, offer *LaborOffer, setOut bool) BookingLapse {
+// unkeptBooking reports who was missing when a booked job has run out of time.
+// World-goroutine-only.
+func unkeptBooking(w *World, offer *LaborOffer) BookingLapse {
 	worker, employer := w.Actors[offer.WorkerID], w.Actors[offer.EmployerID]
 	b := offer.watch
 	switch {
@@ -231,18 +240,15 @@ func unkeptBooking(w *World, offer *LaborOffer, setOut bool) BookingLapse {
 		return BookingLapse{Outcome: BookingPartyGone, By: LaborRoleEmployer}
 	case !LaborHoldsWorker(employer.WorkStructureID):
 		return BookingLapse{Outcome: BookingNoWorkplace}
+	case !b.armed || !b.begun || b.together:
+		// Together, and still it did not begin: something kept the worker from it.
+		return BookingLapse{Outcome: BookingNotBegun}
 	case b.handCame && b.ownerCame:
 		return BookingLapse{Outcome: BookingMissed}
-	case !b.whole:
-		return BookingLapse{Outcome: BookingUnmet}
 	case b.handCame:
 		return BookingLapse{Outcome: BookingOwnerAbsent, Why: b.ownerWhy}
 	case b.ownerCame:
 		return BookingLapse{Outcome: BookingHandAbsent, Why: b.handWhy}
-	case !setOut && b.handWhy == "" && b.ownerWhy != "":
-		// The worker was kept back all the time, and for the employer's reason alone
-		// (bookingHeld waits for an employer at court).
-		return BookingLapse{Outcome: BookingOwnerAbsent, Why: b.ownerWhy}
 	default:
 		return BookingLapse{Outcome: BookingBothAbsent}
 	}

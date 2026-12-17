@@ -888,6 +888,7 @@ func AcceptWorkSaying(callerID ActorID, laborID LaborID, say string, hasNewNews 
 			switch {
 			case booked:
 				offer.State = LaborStateBooked
+				watchBooking(w, offer, at) // the opening may be less than a sweep away
 				resultState = LaborStateBooked
 			case !LaborHoldsWorker(ws) || (actorAtWorkpost(w, worker, ws) && actorAtWorkpost(w, employer, ws)):
 				startLaborWork(w, offer, worker, employer, at)

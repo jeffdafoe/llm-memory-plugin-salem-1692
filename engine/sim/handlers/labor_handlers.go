@@ -754,7 +754,7 @@ var callOffWorkSchema = json.RawMessage(`{
 
 const callOffWorkDescription = "Call off work that is promised for the next opening, before the worker has set out for it — yours to do, or yours to be done. " +
 	"Only to their face, while the two of you are in conversation, and aloud: pass your words in `say`, not with the speak tool. " +
-	"The promise is then over, nobody comes, and nothing is owed. Use it only when the promise cannot be kept."
+	"The promise is then over: the work will not begin, and nothing is owed. Use it only when the promise cannot be kept."
 
 // DecodeCallOffWorkArgs parses raw args into a CallOffWorkArgs.
 func DecodeCallOffWorkArgs(raw json.RawMessage) (any, error) {
