@@ -26,9 +26,10 @@ type ColdSelfView struct {
 	Snow     bool         // the storm is a winter one: snow falls, not rain
 	Frost    bool         // a frost night (sim.FrostAbroad): it bites outdoors, any roof stops it
 	Indoors  bool         // inside any structure
-	Warm     bool         // inside a structure whose hearth is lit — recovering
+	Warm     bool         // inside a structure with a fire burning (sim.FireWarms) — recovering
 	HomeID   sim.StructureID
 	HomeName string // resolved display name; "" drops the home destination clause
+	HomeFire bool   // a fire will warm the subject there, not only a roof
 
 	// RoofLeaksCold: a storm's cold still grows under a roof with no lit fire
 	// (sim.StormRateX100 of the indoor rate). False when the settings make that 0.
@@ -91,7 +92,7 @@ func buildColdSelf(snap *sim.Snapshot, a *sim.ActorSnapshot) *ColdSelfView {
 		Snow:    sim.Snowing(snap.Environment.Weather, month),
 		Frost:   sim.FrostAbroad(snap.Environment.Weather, snap.Phase, month, snap.ColdFrostPerMinuteX100),
 		Indoors: a.InsideStructureID != "",
-		Warm:    sim.HearthLit(sim.StructureHearth(snap.VillageObjects, a.InsideStructureID), snap.PublishedAt),
+		Warm:    sim.FireWarms(snap.VillageObjects, a.InsideStructureID, snap.PublishedAt, snap.Household()),
 
 		RoofLeaksCold: sim.StormRateX100(snap.ColdStormIndoorsPerMinuteX100, snap.Phase, snap.ColdNightMultiplierX100) > 0,
 	}
@@ -104,6 +105,15 @@ func buildColdSelf(snap *sim.Snapshot, a *sim.ActorSnapshot) *ColdSelfView {
 		if name, ok := resolveStructureLabel(snap, a.HomeStructureID); ok {
 			view.HomeID = a.HomeStructureID
 			view.HomeName = name
+			// The home's own fire burns as soon as the subject is in (sim.HomeFireBurns).
+			// A keeper who lives over a hearth finds a fire only while that one is fed, so
+			// a low one, which can be out before they are there, is not promised.
+			if hearth := sim.StructureHearth(snap.VillageObjects, a.HomeStructureID); hearth != nil {
+				view.HomeFire = sim.HearthLit(hearth, snap.PublishedAt) &&
+					!sim.HearthNeedsStoking(hearth, snap.PublishedAt, snap.HearthLowMinutes)
+			} else {
+				view.HomeFire = a.Kind != sim.KindPC
+			}
 		}
 	}
 	// LLM-410 warm-garment relief, LLM-422 wear tiering. Only meaningful outdoors in
@@ -211,8 +221,8 @@ func renderColdSelf(b *strings.Builder, v *ColdSelfView) {
 			falling = "snow"
 		}
 		// The sweep still raises the cold here, only slowly, so the line must not say
-		// the room is easing it. No "light a fire" either: most houses have no hearth,
-		// and a keeper whose hearth is out reads that in "## Your hearth".
+		// the room is easing it. No "light a fire" either: this is a room with no hearth
+		// to light (a shop, the Meeting House; a home has its own fire), and a keeper whose hearth is out reads that in "## Your hearth".
 		fmt.Fprintf(b, "%s. The roof here keeps the %s off you", lead, falling)
 		if v.RoofLeaksCold {
 			b.WriteString(", but no fire warms the room and the cold still creeps into you, only slowly with the storm shut out.")
@@ -244,9 +254,14 @@ func renderColdSelf(b *strings.Builder, v *ColdSelfView) {
 // renderColdHomeClause names the subject's own home as the free shelter to walk
 // to, when buildColdSelf resolved one.
 func renderColdHomeClause(b *strings.Builder, v *ColdSelfView) {
-	if v.HomeName != "" {
-		fmt.Fprintf(b, " Your home, %s (destination: %s), is shelter for free.", sanitizeInline(v.HomeName), v.HomeID)
+	if v.HomeName == "" {
+		return
 	}
+	fmt.Fprintf(b, " Your home, %s (destination: %s), is shelter for free", sanitizeInline(v.HomeName), v.HomeID)
+	if v.HomeFire {
+		b.WriteString(", and the fire there will warm you through")
+	}
+	b.WriteString(".")
 }
 
 // renderFrostGarment writes the garment tail of the frost line (LLM-1361): what

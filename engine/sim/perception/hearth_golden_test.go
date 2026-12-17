@@ -615,14 +615,22 @@ func TestGoldensColdLineNamesTheRightSky(t *testing.T) {
 // world in the same state as the snapshot, and returns how far the cold moved.
 func coldAfterSweep(t *testing.T, snap *sim.Snapshot, a *sim.ActorSnapshot) int {
 	t.Helper()
-	const start = 12
+	const start = 20 // room to fall by a fire for ten minutes, and to rise
 	month, _ := snap.VillageMonthDay()
 	actor := &sim.Actor{
 		ID: "lewis", Kind: a.Kind, LLMAgent: "lewis",
 		Needs:             map[sim.NeedKey]int{sim.ColdNeedKey: start},
+		HomeStructureID:   a.HomeStructureID,
 		InsideStructureID: a.InsideStructureID,
 		Inventory:         a.Inventory,
 		GarmentWear:       a.GarmentWear,
+	}
+	// The others count too: whose home it is, and who is in (sim.HomeFireBurns).
+	actors := map[sim.ActorID]*sim.Actor{actor.ID: actor}
+	for id, other := range snap.Actors {
+		if other != a {
+			actors[id] = &sim.Actor{ID: id, Kind: other.Kind, HomeStructureID: other.HomeStructureID, InsideStructureID: other.InsideStructureID}
+		}
 	}
 	w := &sim.World{
 		Settings: sim.WorldSettings{
@@ -637,10 +645,11 @@ func coldAfterSweep(t *testing.T, snap *sim.Snapshot, a *sim.ActorSnapshot) int 
 			GarmentThreadbareFractionX100:      snap.GarmentThreadbareFractionX100,
 			VillageMonthOverride:               int(month), // the sweep reads the real clock
 		},
-		Environment: snap.Environment,
-		Phase:       snap.Phase,
-		ItemKinds:   snap.ItemKinds,
-		Actors:      map[sim.ActorID]*sim.Actor{actor.ID: actor},
+		Environment:    snap.Environment,
+		Phase:          snap.Phase,
+		ItemKinds:      snap.ItemKinds,
+		VillageObjects: snap.VillageObjects,
+		Actors:         actors,
 	}
 	if _, err := sim.AdjustCold(10).Fn(w); err != nil {
 		t.Fatalf("AdjustCold: %v", err)
@@ -666,7 +675,7 @@ func TestColdSelf_FrostLineFollowsTheSweep(t *testing.T) {
 		}
 	}
 	byDay := func(s *sim.Snapshot, _ *sim.ActorSnapshot) { s.Phase = sim.PhaseDay }
-	indoors := func(_ *sim.Snapshot, a *sim.ActorSnapshot) { a.InsideStructureID = "walker_house" }
+	indoors := func(_ *sim.Snapshot, a *sim.ActorSnapshot) { a.InsideStructureID = "meeting_house" } // nobody's home: no fire
 	setting := func(v int) change {
 		return func(s *sim.Snapshot, _ *sim.ActorSnapshot) { s.ColdFrostPerMinuteX100 = v }
 	}
