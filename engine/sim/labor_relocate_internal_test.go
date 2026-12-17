@@ -184,6 +184,67 @@ func TestLaborArrival_OwnerArrivalStartsWaitingWorker(t *testing.T) {
 	}
 }
 
+// waitingAtShutStore is the LLM-1358 scene: Ezekiel took a job for Josiah, reached
+// the store and found him out, so the engine recorded the wait.
+func waitingAtShutStore(t *testing.T, now time.Time) (w *World, worker, owner *Actor, offer *LaborOffer, pin TilePos) {
+	t.Helper()
+	w = lrWorld()
+	pin = placeInteriorShop(w, "store")
+	owner = lrActor("josiah", "store", "tavern")
+	worker = lrActor("ezekiel", "", "")
+	worker.Pos = pin
+	w.Actors["josiah"], w.Actors["ezekiel"] = owner, worker
+	offer = lrEnRouteOffer(1, "ezekiel", "josiah", now.Add(-time.Minute))
+	w.LaborLedger[1] = offer
+	handleLaborArrivalOnArrival(w, &ActorArrived{ActorID: "ezekiel", At: now})
+	if offer.State != LaborStateEnRoute || !offer.EnRouteWaiting {
+		t.Fatalf("setup: State=%q EnRouteWaiting=%v, want a waiting en_route job", offer.State, offer.EnRouteWaiting)
+	}
+	return w, worker, owner, offer, pin
+}
+
+// LLM-1358: the record that he was at the shop outlives his walk away. Perception
+// needs it to tell "you went and they were not in" from "make your way there".
+func TestLaborArrival_KeepsTheRecordWhenWorkerLeaves(t *testing.T) {
+	now := time.Now().UTC()
+	w, worker, owner, offer, _ := waitingAtShutStore(t, now)
+
+	worker.InsideStructureID = "tavern"
+	worker.Pos = TilePos{X: 1, Y: 1}
+	handleLaborArrivalOnArrival(w, arrivedInside("ezekiel", "tavern", now))
+	if offer.State != LaborStateEnRoute || !offer.EnRouteWaiting {
+		t.Errorf("after he left: State=%q EnRouteWaiting=%v, want en_route and the record kept", offer.State, offer.EnRouteWaiting)
+	}
+
+	// The owner reaches the shop while he is elsewhere: no start, and no walk
+	// forced on him.
+	owner.InsideStructureID = "store"
+	handleLaborArrivalOnArrival(w, arrivedInside("josiah", "store", now))
+	if offer.State != LaborStateEnRoute || !offer.EnRouteWaiting || worker.MoveIntent != nil {
+		t.Errorf("owner arrived without him: State=%q EnRouteWaiting=%v MoveIntent=%v, want the job untouched", offer.State, offer.EnRouteWaiting, worker.MoveIntent)
+	}
+
+	// He comes back with the owner there: the job starts and the record goes.
+	worker.InsideStructureID = "store"
+	handleLaborArrivalOnArrival(w, arrivedInside("ezekiel", "store", now))
+	if offer.State != LaborStateWorking || offer.EnRouteWaiting {
+		t.Errorf("back with the owner in: State=%q EnRouteWaiting=%v, want working and cleared", offer.State, offer.EnRouteWaiting)
+	}
+}
+
+// A worker who stays at the shop still reads as waiting when the owner walks
+// somewhere that is not the shop.
+func TestLaborArrival_StaysWaitingWhenOwnerGoesElsewhere(t *testing.T) {
+	now := time.Now().UTC()
+	w, worker, owner, offer, pin := waitingAtShutStore(t, now)
+
+	owner.InsideStructureID = "inn"
+	handleLaborArrivalOnArrival(w, arrivedInside("josiah", "inn", now))
+	if offer.State != LaborStateEnRoute || !offer.EnRouteWaiting || worker.Pos != pin {
+		t.Errorf("State=%q EnRouteWaiting=%v Pos=%v, want still waiting at %v", offer.State, offer.EnRouteWaiting, worker.Pos, pin)
+	}
+}
+
 func TestLaborSweep_VoidsEnRoutePastDeadline(t *testing.T) {
 	w := lrWorld()
 	now := time.Now().UTC()

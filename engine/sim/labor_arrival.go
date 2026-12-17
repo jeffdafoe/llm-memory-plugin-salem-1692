@@ -61,8 +61,8 @@ func handleLaborArrivalOnArrival(w *World, evt Event) {
 // advanceEnRouteOffer moves one EnRoute offer forward given the current
 // positions of its worker and employer: start the work window when the worker is
 // at the post with the owner present; send the worker in when the owner is
-// present but the worker is still outside; otherwise mark the worker as waiting
-// at the loiter for the owner (perception phrasing). Safe to call on either
+// present but the worker is still outside; otherwise record that the worker came
+// and found the owner out (EnRouteWaiting, perception phrasing). Safe to call on either
 // party's arrival, and a no-op once the offer has left EnRoute.
 // World-goroutine-only.
 func advanceEnRouteOffer(w *World, offer *LaborOffer, at time.Time) {
@@ -86,7 +86,10 @@ func advanceEnRouteOffer(w *World, offer *LaborOffer, at time.Time) {
 	ownerPresent := actorAtWorkpost(w, employer, ws)
 	switch {
 	case !atWorkplaceVicinity(w, worker, ws):
-		// Worker hasn't reached the workplace yet — nothing to do here.
+		// The worker is not at the workplace: still on his way, or gone again after
+		// he found the owner out. EnRouteWaiting stays as it is on purpose — it is
+		// the record that he was there, and perception checks where he is now
+		// (LLM-1358).
 		return
 	case ownerPresent && actorAtWorkpost(w, worker, ws):
 		// Worker at the post with the owner present — the work begins.
@@ -101,8 +104,8 @@ func advanceEnRouteOffer(w *World, offer *LaborOffer, at time.Time) {
 		sendWorkerToWorkplace(w, worker, employer, false, at)
 	default:
 		// Owner absent and the worker is at the workplace — wait at the loiter
-		// for the owner (never enter ahead of them). Flag it so the self-state
-		// reads "waiting for X" rather than "on your way to X."
+		// for the owner (never enter ahead of them). The flag is the record that he
+		// came and found the owner out; the self-state line reads it.
 		offer.EnRouteWaiting = true
 	}
 }

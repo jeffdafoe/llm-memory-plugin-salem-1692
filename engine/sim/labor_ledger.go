@@ -271,9 +271,11 @@ type LaborOffer struct {
 	// on-site hire that started work immediately.
 	EnRouteDeadline time.Time
 	// EnRouteWaiting is true once a relocating worker has arrived at the
-	// workplace and is waiting for the owner to show (as opposed to still
-	// walking) — the perception self-state reads it to say "waiting for X" vs
-	// "on your way to X." Only meaningful while State is EnRoute (LLM-229).
+	// workplace and found the owner out (LLM-229). It stays true when the worker
+	// then leaves: it records that he was there, not where he is. Perception
+	// compares it with his position to choose between "you are waiting there" and
+	// "you went and they were not in" (LLM-1358). Cleared when he reaches the
+	// workplace with the owner present. Only meaningful while State is EnRoute.
 	EnRouteWaiting bool
 
 	RootEventID   EventID

@@ -6107,8 +6107,8 @@ func laborHoldsSubject(snap *sim.Snapshot, subject sim.ActorID) bool {
 
 // buildLaborEnRoute scans snap.LaborLedger for an EnRoute offer where the
 // subject is the WORKER, returning the relocation self-state view (employer +
-// whether they have arrived and are waiting for the owner) or nil if the subject
-// isn't relocating to a job (LLM-229). A worker holds at most one live job
+// whether they wait there for the owner, or were there and left) or nil if the
+// subject isn't relocating to a job (LLM-229). A worker holds at most one live job
 // (accept forbids double-booking); the lowest LaborID is taken if more than one
 // ever appears, for determinism. Mirrors buildLaboring for the pre-work leg.
 func buildLaborEnRoute(snap *sim.Snapshot, subject sim.ActorID) *LaborEnRouteView {
@@ -6127,7 +6127,32 @@ func buildLaborEnRoute(snap *sim.Snapshot, subject sim.ActorID) *LaborEnRouteVie
 	if best == nil {
 		return nil
 	}
-	return &LaborEnRouteView{Employer: best.EmployerID, Waiting: best.EnRouteWaiting}
+	v := &LaborEnRouteView{Employer: best.EmployerID}
+	worker := snap.Actors[subject]
+	employer := snap.Actors[best.EmployerID]
+	if !best.EnRouteWaiting || worker == nil || employer == nil || employer.WorkStructureID == "" {
+		return v
+	}
+	// EnRouteWaiting says only that he came to the workplace and found the owner
+	// out. He may have walked off since, so what he is told follows from where the
+	// two of them are now (LLM-1358). With the owner back at the post neither field
+	// is set, and he is sent there again.
+	post := employer.WorkStructureID
+	switch {
+	case atWorkplaceVicinity(snap, worker, post):
+		v.Waiting = true
+	case !sim.ActorAtWorkpost(snap.VillageObjects, snap.Assets, employer.InsideStructureID, employer.Pos, post):
+		v.FoundOwnerOut = true
+	}
+	return v
+}
+
+// atWorkplaceVicinity reports whether the worker is at the employer's workplace:
+// at the post, or standing at its outdoor loiter pin (the wait spot). The snapshot
+// twin of sim's function of the same name, over the same two place checks.
+func atWorkplaceVicinity(snap *sim.Snapshot, worker *sim.ActorSnapshot, post sim.StructureID) bool {
+	return sim.ActorAtWorkpost(snap.VillageObjects, snap.Assets, worker.InsideStructureID, worker.Pos, post) ||
+		sim.ActorAtObjectPin(snap.VillageObjects, snap.Assets, worker.Pos, sim.VillageObjectID(post))
 }
 
 // buildWorkersForMe scans snap.LaborLedger for the Working offers where the

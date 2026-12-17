@@ -75,7 +75,7 @@ type LaborOfferDTO struct {
 	WorkingUntil    *time.Time `json:"working_until,omitempty"`
 	ResolvedAt      *time.Time `json:"resolved_at,omitempty"`
 	EnRouteDeadline *time.Time `json:"en_route_deadline,omitempty"` // set only for a relocated (EnRoute) hire
-	EnRouteWaiting  bool       `json:"en_route_waiting,omitempty"`  // true once a relocating worker has arrived and is waiting for the owner
+	EnRouteWaiting  bool       `json:"en_route_waiting,omitempty"`  // true once a relocating worker has arrived and found the owner out; stays true if he leaves
 }
 
 // UmbilicalLaborLedgerDTO is the GET /labor-ledger response.

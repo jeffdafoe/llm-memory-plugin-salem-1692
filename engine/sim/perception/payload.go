@@ -587,9 +587,10 @@ type Payload struct {
 	// LaborEnRoute is non-nil when the subject is a WORKER who has accepted a job
 	// but is still relocating to (or waiting at) the employer's workplace before
 	// the work window starts — an EnRoute LaborOffer where WorkerID == subject
-	// (LLM-229). It carries the employer and whether the worker has arrived and
-	// is waiting for the owner, so the self-state line can say "on your way to X"
-	// or "waiting at X's for them to show." Mutually exclusive with Laboring (a
+	// (LLM-229). It carries the employer and whether the worker waits there for
+	// the owner, or was there and left, so the self-state line can say "on your way
+	// to X", "waiting at X's for them to show" or "you went and they were not in."
+	// Mutually exclusive with Laboring (a
 	// worker is either relocating or working, never both).
 	LaborEnRoute *LaborEnRouteView
 
@@ -1375,13 +1376,15 @@ type LaboringView struct {
 
 // LaborEnRouteView carries the subject's OWN accepted-but-not-yet-started job for
 // the relocation self-state line (LLM-229): who they're headed to work for, and
-// whether they have arrived at the workplace and are waiting for the owner to
-// show (Waiting) as opposed to still walking there. The work window has not
+// where that stands. Waiting: they are at the workplace and the owner is out.
+// FoundOwnerOut: they were there, found the owner out, and left; the owner is
+// still away (LLM-1358). Neither: they are to go there. The work window has not
 // started — the reward is named nowhere here; the line just keeps the tickable
 // relocating worker on task instead of wandering or soliciting a second job.
 type LaborEnRouteView struct {
-	Employer sim.ActorID
-	Waiting  bool
+	Employer      sim.ActorID
+	Waiting       bool
+	FoundOwnerOut bool
 	// AtCourt: as in LaboringView. The line is then a fact, not a direction.
 	AtCourt bool
 }
