@@ -46,6 +46,7 @@ const WorkChipsScript = preload("res://scripts/work_chips.gd")
 const WellBucket = preload("res://scripts/well_bucket.gd")
 const StallDoors = preload("res://scripts/stall_doors.gd")
 const BuildingDoors = preload("res://scripts/building_doors.gd")
+const LightRamps = preload("res://scripts/light_ramps.gd")
 const StallLamp = preload("res://scripts/stall_lamp.gd")
 const ForgeFire = preload("res://scripts/forge_fire.gd")
 const OuthouseDoor = preload("res://scripts/outhouse_door.gd")
@@ -138,6 +139,10 @@ var _phase_tween: Tween = null
 # animates this scalar (via _apply_phase_pos), not the color directly, so the
 # current position is always known and a new phase event can start from it.
 var _phase_pos: float = 0.0
+# How far the evening has come: with _phase_pos to full night, then on to
+# EVENING_END, while the last houses light up (LLM-1350).
+var _evening_pos: float = 0.0
+const EVENING_END := 1.5
 # The last stop of the curve — PHASE_CURVE's NIGHT_COLOR replaced by the live
 # setting (apply_night_color).
 var _night_color: Color = NIGHT_COLOR
@@ -395,6 +400,8 @@ func _check_world_ready() -> void:
     if not _npcs_render_complete:
         return
     _world_ready_emitted = true
+    # The villagers are in: at dawn, they say which workplaces are lit.
+    light_ramps.settle()
     world_ready.emit()
 
 ## Human-readable summary of why world_ready hasn't fired yet — the load-latch
@@ -414,6 +421,8 @@ var placed_npcs: Dictionary = {}    # id -> Node2D (sprite container)
 var stall_doors := StallDoors.new(self)
 ## Front doors that open for people going in and out (LLM-1225).
 var building_doors := BuildingDoors.new(self)
+## How bright each placed light is: up with the dusk, down with the dawn (LLM-1350).
+var light_ramps := LightRamps.new(self)
 var outhouse_door := OuthouseDoor.new(self)
 ## Fish schools whose fish swim round their water (LLM-1269).
 var roaming_fish := RoamingFish.new(self)
@@ -2237,6 +2246,7 @@ func _process(delta: float) -> void:
         if container.has_meta("walking"):
             _tick_npc_walk(container)
     stall_doors.tick(delta)
+    light_ramps.tick(delta)     # before the doors, which take their building's level
     building_doors.tick(delta)
     outhouse_door.tick(delta)
     roaming_fish.tick(delta)
@@ -2432,29 +2442,47 @@ func set_phase(phase: String, tween: bool = true, forced: bool = false) -> void:
     if canvas_modulate == null:
         return
     _kill_phase_tween()
-    var target := 1.0 if phase == "night" else 0.0
+    var target := EVENING_END if phase == "night" else 0.0
     if not tween:
-        _apply_phase_pos(target)
+        _apply_sky(target)
         return
     _tween_phase_to(target, FORCED_PHASE_TWEEN_DURATION if forced else PHASE_TRANSITION_DURATION)
 
-## Start the position tween toward a pole. full_duration is the whole-curve
-## time; the actual tween runs the remaining fraction of it.
+## Start the position tween toward a pole (0.0, or EVENING_END past the night
+## one). full_duration is the whole-curve time; the actual tween runs the
+## remaining share of it.
 func _tween_phase_to(target: float, full_duration: float) -> void:
-    var distance := absf(target - _phase_pos)
+    # The dawn starts from full night at the latest, however late the evening.
+    var from := maxf(_phase_pos, _evening_pos) if target > 0.0 else _phase_pos
+    var distance := absf(target - from)
     if distance < 0.001:
-        _apply_phase_pos(target)
+        _apply_sky(target)
         return
     var t := create_tween()
-    t.tween_method(_apply_phase_pos, _phase_pos, target, full_duration * distance)
+    t.tween_method(_apply_sky, from, target, full_duration * distance)
     _phase_tween = t
+
+## Tween/set target: the sky's place on its curve, and past full night the
+## evening's.
+func _apply_sky(pos: float) -> void:
+    _evening_pos = pos
+    _apply_phase_pos(pos)
+
+## Minutes since dusk as the sky has it: 60 at full night, then on to 90. A forced
+## night runs them in seconds.
+func evening_minutes() -> float:
+    return maxf(_phase_pos, _evening_pos) * PHASE_TRANSITION_DURATION / 60.0
+
+## Minutes since dawn as the sky has it: 60 from full day on.
+func dawn_minutes() -> float:
+    return (1.0 - _phase_pos) * PHASE_TRANSITION_DURATION / 60.0
 
 func _kill_phase_tween() -> void:
     if _phase_tween != null and _phase_tween.is_valid():
         _phase_tween.kill()
     _phase_tween = null
 
-## Tween/set target: record the curve position and paint the sampled color.
+## Record the curve position and paint the sampled color.
 func _apply_phase_pos(pos: float) -> void:
     _phase_pos = clampf(pos, 0.0, 1.0)
     if canvas_modulate != null:
@@ -2512,18 +2540,19 @@ func sync_phase_from_world(phase: String, last_transition_iso: String, now_iso: 
         night_began_unix = transition_unix
     elif transition_unix <= 0.0 or night_began_unix >= transition_unix:
         night_began_unix = 0.0
+    light_ramps.settle()
     if canvas_modulate == null:
         return
     _kill_phase_tween()
-    var target := 1.0 if phase == "night" else 0.0
+    var target := EVENING_END if phase == "night" else 0.0
     var last_unix := _iso_to_unix(last_transition_iso)
     var now_unix := _iso_to_unix(now_iso)
     if last_unix <= 0.0 or now_unix <= 0.0 or now_unix < last_unix:
-        _apply_phase_pos(target)
+        _apply_sky(target)
         return
-    var progress := clampf((now_unix - last_unix) / PHASE_TRANSITION_DURATION, 0.0, 1.0)
+    var progress := (now_unix - last_unix) / PHASE_TRANSITION_DURATION
     # The transition runs FROM the opposite pole TOWARD target.
-    _apply_phase_pos(lerpf(1.0 - target, target, progress))
+    _apply_sky(minf(progress, EVENING_END) if phase == "night" else maxf(1.0 - progress, 0.0))
     _tween_phase_to(target, PHASE_TRANSITION_DURATION)
 
 ## RFC3339 → unix seconds, or 0.0 for missing/unparseable input. The server
@@ -2682,6 +2711,10 @@ func set_snow_tier(tier: String) -> void:
 ## the sheet as the shader's per-instance region_top, so the shader never reads
 ## the art of the cell above it (snow_cover.gdshader).
 func _apply_snow(sprite: Node2D, material: ShaderMaterial) -> void:
+    # A lit building's picture needs the shader with no snow too; light_ramps
+    # takes it off again when the building is dark.
+    if material == null and light_ramps.level(sprite.get_parent()) > 0.0:
+        material = light_ramps.material
     sprite.material = material
     if material != null:
         sprite.set_instance_shader_parameter("region_top", snow_region_top(_shown_texture(sprite)))
@@ -2848,8 +2881,11 @@ func _get_light_gradient() -> Texture2D:
     return tex
 
 ## Attach (or re-attach) the light of a container's current state. Removes any
-## existing light first. No-op when the state has no light data (most states).
+## existing light first. No light when the state has no light data (most states).
 ## Called on object placement and on object_state_changed.
+##
+## An object with a dark and a lit state has its lit state's light in both, at the
+## brightness light_ramps gives it, so it fades instead of snapping (LLM-1350).
 ##
 ## A light with a pair_offset_x is two equal lights, that far left and right of
 ## its offset: the double lamp post glows as two single lamps (LLM-1210).
@@ -2860,32 +2896,32 @@ func attach_state_light(container: Node2D, state_info: Dictionary) -> void:
     for child in container.get_children():
         if child is PointLight2D:
             child.queue_free()
+    var lit_info: Dictionary = LightRamps.pair_of(str(container.get_meta("asset_id", ""))).get("lit", state_info)
+    light_ramps.hold(container, _add_lights(container, lit_info))
 
+## Add a state's lights to a container. Returns them as light_ramps.hold wants
+## them.
+func _add_lights(container: Node2D, state_info: Dictionary) -> Array:
     var light_data = state_info.get("light", null)
     if light_data == null or not (light_data is Dictionary):
-        return
+        return []
 
     var window_light: PointLight2D = WindowLightScript.for_sheet(str(state_info.get("sheet", "")))
     if window_light != null:
         window_light.color = Color.html(str(light_data.get("color", "#FFAA55")))
-        window_light.energy = float(light_data.get("energy", 1.0)) * WindowLightScript.ENERGY
-        _flicker_light(window_light, light_data)
         container.add_child(window_light)
-        return
+        return [_lamp_entry(window_light, light_data, WindowLightScript.ENERGY)]
 
     var pair_x: float = light_data.get("pair_offset_x", 0)
     if pair_x == 0.0:
-        _add_state_light(container, light_data, 0.0)
-        return
-    _add_state_light(container, light_data, -pair_x)
-    _add_state_light(container, light_data, pair_x)
+        return [_add_round_light(container, light_data, 0.0)]
+    return [_add_round_light(container, light_data, -pair_x), _add_round_light(container, light_data, pair_x)]
 
-func _add_state_light(container: Node2D, light_data: Dictionary, shift_x: float) -> void:
+func _add_round_light(container: Node2D, light_data: Dictionary, shift_x: float) -> Dictionary:
     var light = PointLight2D.new()
     light.texture = _get_light_gradient()
     var color_str: String = light_data.get("color", "#FFAA55")
     light.color = Color.html(color_str)
-    light.energy = light_data.get("energy", 1.0)
     # The gradient's transparent edge sits at 128px from center (256px texture,
     # fill_from=center, fill_to=edge). Scale so the outer edge lands at the
     # configured world-pixel radius.
@@ -2895,20 +2931,15 @@ func _add_state_light(container: Node2D, light_data: Dictionary, shift_x: float)
         light_data.get("offset_x", 0) + shift_x,
         light_data.get("offset_y", 0)
     )
-    _flicker_light(light, light_data)
     container.add_child(light)
+    return _lamp_entry(light, light_data, 1.0)
 
-## Optional flicker: sinusoidal-ish tween on energy. Two-leg tween per cycle.
-func _flicker_light(light: PointLight2D, light_data: Dictionary) -> void:
-    var amp: float = light_data.get("flicker_amplitude", 0.0)
-    var period_ms: int = light_data.get("flicker_period_ms", 0)
-    if amp > 0.0 and period_ms > 0:
-        var base_energy: float = light.energy
-        var half_period: float = (period_ms / 1000.0) / 2.0
-        var flicker_tween = light.create_tween()
-        flicker_tween.set_loops()
-        flicker_tween.tween_property(light, "energy", base_energy * (1.0 + amp), half_period)
-        flicker_tween.tween_property(light, "energy", base_energy * (1.0 - amp), half_period)
+## A light with its full energy and its flicker (a share of the energy, and the
+## period in seconds; none at 0).
+func _lamp_entry(light: PointLight2D, light_data: Dictionary, scale: float) -> Dictionary:
+    return {"light": light, "energy": float(light_data.get("energy", 1.0)) * scale,
+        "flicker": float(light_data.get("flicker_amplitude", 0.0)),
+        "period": float(light_data.get("flicker_period_ms", 0)) / 1000.0}
 
 func _load_terrain() -> void:
     var http_req = HTTPRequest.new()

@@ -22,7 +22,9 @@ extends RefCounted
 ## between the two. Its sheet's rows, down: the gate up then shut, by day,
 ## then the same lit. The Mill's room turns its gearing with it (wheel_step).
 ## While the building is lit, its open door throws light on the ground before it,
-## brighter as it swings wider (LLM-1343, window_light.gd).
+## brighter as it swings wider (LLM-1343, window_light.gd). The door, the wheel
+## and that light come up and go down with the building's windows (LLM-1350,
+## light_ramps.gd).
 ## world.gd registers each placed building (placed()), ticks this every frame,
 ## and calls draw() when it draws a building anew.
 
@@ -109,8 +111,6 @@ const DOORS := {
     MEETING_HOUSE: {"art": preload("res://assets/structures/meeting_house-door.png"), "sheet": "res://assets/structures/meeting_house.png", "at": MEETING_HOUSE_DOOR_AT,
         "frame": MEETING_HOUSE_DOOR_FRAME, "steps": MEETING_HOUSE_DOOR_STEPS},
 }
-## The state whose look is the door sheet's second row.
-const LIT_STATE := "lit"
 ## A Node2D holds the door's sprite: redrawing a building frees its Sprite2D
 ## children, and the holder must outlive that.
 const ART_NODE := "FrontDoor"
@@ -278,8 +278,8 @@ func _through(person: Node2D, at: Vector2) -> bool:
         or (start is Vector2 and (start as Vector2).distance_to(at) < 1.0)
 
 
-## Draw a building's door as far open as it is, in the look of the state it
-## shows, over its picture. world.gd calls it too when it draws the building
+## Draw a building's door as far open as it is, as lit as the building
+## (light_ramps.gd), over its picture. world.gd calls it too when it draws the building
 ## anew, which puts the picture back on top.
 func draw(node: Node2D) -> void:
     var door := door_of(str(node.get_meta("asset_id", "")))
@@ -310,17 +310,20 @@ func draw(node: Node2D) -> void:
     node.move_child(holder, -1)
     var frame: Vector2 = door["frame"]
     var column := mini(int(swing * door["steps"]), door["steps"] - 1)
-    var row := 1 if str(node.get_meta("current_state", "")) == LIT_STATE else 0
-    (holder.get_child(0) as Sprite2D).region_rect = Rect2(Vector2(column, row) * frame, frame)
+    var art: Sprite2D = holder.get_child(0)
+    art.region_rect = Rect2(Vector2(column, 0) * frame, frame)
+    # The lit look is the sheet's second row.
+    var lit: float = _world.light_ramps.level(node)
+    _world.light_ramps.paint(art, Vector2(0, frame.y / art.texture.get_height()), lit)
     if holder.get_child_count() > 1:
         var light := holder.get_child(1) as PointLight2D
-        light.enabled = row == 1
-        light.energy = WindowLight.ENERGY * swing
+        light.enabled = lit > 0.0
+        light.energy = WindowLight.ENERGY * swing * lit
     holder.visible = true
 
 
 ## Draw a building's wheel at its step, in the row for its gate (up when
-## `driven`: its keeper is in) and its state's look, over its picture (in its
+## `driven`: its keeper is in), as lit as the building, over its picture (in its
 ## own holder, as the door's).
 func _draw_wheel(node: Node2D, wheel: Dictionary, driven: bool) -> void:
     var holder: Node2D = node.get_node_or_null(WHEEL_NODE)
@@ -340,5 +343,7 @@ func _draw_wheel(node: Node2D, wheel: Dictionary, driven: bool) -> void:
     var sid := str(node.get_meta("object_id", ""))
     var frame: Vector2 = wheel["frame"]
     var column := int(_wheel_at.get(sid, 0.0)) % int(wheel["steps"])
-    var row := (2 if str(node.get_meta("current_state", "")) == LIT_STATE else 0) + (0 if driven else 1)
-    (holder.get_child(0) as Sprite2D).region_rect = Rect2(Vector2(column, row) * frame, frame)
+    var art: Sprite2D = holder.get_child(0)
+    art.region_rect = Rect2(Vector2(column, 0 if driven else 1) * frame, frame)
+    # The lit look is two rows down.
+    _world.light_ramps.paint(art, Vector2(0, 2.0 * frame.y / art.texture.get_height()), _world.light_ramps.level(node))
