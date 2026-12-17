@@ -1,11 +1,13 @@
 package perception
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/repo/mem"
 )
 
 // labor_booking_golden_test.go — LLM-1352: Josiah Thorne (General Store, 9 to 21) and Lewis
@@ -203,6 +205,111 @@ func TestDealForTheMorningIsNotOfferedTwice(t *testing.T) {
 	}
 	if p := Build(snap, leftShopLewis, nil); p.CanSolicitWork {
 		t.Error("Lewis is told to ask Josiah again")
+	}
+}
+
+// TestHiringCueFitsAJobWhereTheyStand: four hours fit before the promised job to the
+// minute when both are in the shop, and not when the hand must go there first.
+func TestHiringCueFitsAJobWhereTheyStand(t *testing.T) {
+	for _, inShop := range []bool{true, false} {
+		snap := bookingScene(10 * 60)
+		book(snap, "hannah", 4*time.Hour)
+		if inShop {
+			for _, id := range []sim.ActorID{leftShopLewis, leftShopJosiah} {
+				snap.Actors[id].InsideStructureID = leftShopStore
+			}
+		}
+		if got := len(Build(snap, leftShopJosiah, nil).HireNow) > 0; got != inShop {
+			t.Errorf("both in the shop = %v: may hire now = %v", inShop, got)
+		}
+	}
+}
+
+// TestTheMorningAfterABooking runs the real walks: a booked job comes back from a restart,
+// the opening sends Lewis from the Tavern to the store, he waits at its door, Josiah
+// comes, and the work begins.
+func TestTheMorningAfterABooking(t *testing.T) {
+	opening := time.Date(2026, 12, 17, 9, 0, 0, 0, time.UTC)
+	evening := opening.Add(-13 * time.Hour)
+	repo, handles := mem.NewRepository()
+	grass := make([]byte, sim.MapW*sim.MapH)
+	for i := range grass {
+		grass[i] = sim.TerrainLightGrass
+	}
+	handles.Terrain.Seed(&sim.Terrain{Data: grass})
+	handles.Assets.Seed(leftShopAssets())
+	handles.VillageObjects.Seed(leftShopObjects())
+	handles.Structures.Seed(map[sim.StructureID]*sim.Structure{
+		leftShopStore:  plainStructure(leftShopStore, "General Store"),
+		leftShopTavern: plainStructure(leftShopTavern, "Tavern"),
+	})
+	person := func(id sim.ActorID, name string, x int) *sim.Actor {
+		return &sim.Actor{
+			ID: id, DisplayName: name, Kind: sim.KindNPCStateful, State: sim.StateIdle, Coins: 50,
+			Pos: sim.TilePos{X: x, Y: 112}, RecentActions: sim.NewRingBuffer[sim.Action](4),
+		}
+	}
+	josiah := person(leftShopJosiah, "Josiah Thorne", 130)
+	josiah.WorkStructureID = leftShopStore
+	josiah.ScheduleStartMin, josiah.ScheduleEndMin = intPtr(9*60), intPtr(21*60)
+	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
+		leftShopLewis: person(leftShopLewis, "Lewis Walker", 125), leftShopJosiah: josiah,
+	})
+	handles.LaborContracts.Seed(map[sim.LaborID]*sim.LaborOffer{39: {
+		ID: 39, WorkerID: leftShopLewis, EmployerID: leftShopJosiah, Reward: 10, DurationMin: 240,
+		State: sim.LaborStateBooked, CreatedAt: evening, AcceptedAt: &evening, StartsAt: opening,
+	}})
+	w, err := sim.LoadWorld(context.Background(), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Settings.Location = time.UTC
+	sim.RegisterLaborArrivalSubscriber(w)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { w.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	do := func(cmd sim.Command) {
+		t.Helper()
+		if _, err := w.Send(cmd); err != nil {
+			t.Fatal(err)
+		}
+	}
+	walkTo := func(who sim.ActorID) (to sim.StructureID) {
+		do(sim.Command{Fn: func(world *sim.World) (any, error) {
+			if m := world.Actors[who].MoveIntent; m != nil && m.Destination.StructureID != nil {
+				to = *m.Destination.StructureID
+			}
+			return nil, nil
+		}})
+		return to
+	}
+	job := func() (o sim.LaborOffer) {
+		do(sim.Command{Fn: func(world *sim.World) (any, error) { o = *world.LaborLedger[39]; return nil, nil }})
+		return o
+	}
+	finishWalks := func(at time.Time) {
+		for i := 0; i < 400 && (walkTo(leftShopLewis) != "" || walkTo(leftShopJosiah) != ""); i++ {
+			do(sim.EvaluateLocomotion(at))
+		}
+	}
+
+	do(sim.EvaluateLaborLedgerSweep(opening.Add(-time.Minute)))
+	if to := walkTo(leftShopLewis); to != "" || job().State != sim.LaborStateBooked {
+		t.Fatalf("before the opening he walks to %q, job %q", to, job().State)
+	}
+	do(sim.EvaluateLaborLedgerSweep(opening))
+	if to := walkTo(leftShopLewis); to != leftShopStore {
+		t.Fatalf("at the opening he walks to %q, want the store", to)
+	}
+	finishWalks(opening.Add(time.Minute))
+	if o := job(); o.State != sim.LaborStateEnRoute || !o.EnRouteWaiting {
+		t.Fatalf("at the shut store: %q waiting %v, want him waiting at the door", o.State, o.EnRouteWaiting)
+	}
+	do(sim.MoveActor(leftShopJosiah, sim.NewStructureEnterDestination(leftShopStore), false, opening.Add(2*time.Minute)))
+	finishWalks(opening.Add(10 * time.Minute))
+	if o := job(); o.State != sim.LaborStateWorking {
+		t.Fatalf("with Josiah in: %q, want working", o.State)
 	}
 }
 

@@ -52,10 +52,10 @@ func bookingOf(snap *sim.Snapshot, workerID sim.ActorID) *sim.LaborOffer {
 }
 
 // promisedSoon reports whether the worker has promised a job that begins too soon to take
-// another before it.
-func promisedSoon(snap *sim.Snapshot, workerID sim.ActorID) bool {
+// another before it. mayWait: that other one may begin with a wait for its owner.
+func promisedSoon(snap *sim.Snapshot, workerID sim.ActorID, mayWait bool) bool {
 	b := bookingOf(snap, workerID)
-	return b != nil && sim.BookingCrowdsNow(b.StartsAt, snap.PublishedAt)
+	return b != nil && sim.BookingCrowdsNow(b.StartsAt, snap.PublishedAt, mayWait)
 }
 
 // promisedTo reports whether the worker has promised this employer a job. The two have
@@ -70,7 +70,7 @@ func promisedTo(snap *sim.Snapshot, workerID, employerID sim.ActorID) bool {
 // opening, either or neither. The snapshot side of sim's resolveLaborStart; a job for now
 // is judged by the shortest length there is, because its length is not known yet.
 func laborStarts(snap *sim.Snapshot, employer *sim.ActorSnapshot, workerID sim.ActorID) (now, later bool) {
-	now = !awayFromShutPost(snap, employer) && !promisedSoon(snap, workerID)
+	now = !awayFromShutPost(snap, employer) && !promisedSoon(snap, workerID, hireSendsToWorkplace(snap, employer, snap.Actors[workerID]))
 	if _, opens := nextShopOpening(snap, employer); opens {
 		later = bookingOf(snap, workerID) == nil
 	}
@@ -203,7 +203,7 @@ func renderBookedHands(b *strings.Builder, hands []BookedJobView, nameOf func(si
 		case h.AtCourt:
 			fmt.Fprintf(b, "%s has promised to work for you at %s, about %s. It has not begun yet; %s owed when it's done.\n", worker, h.Place, length, owed)
 		case h.Due:
-			fmt.Fprintf(b, "%s has promised to work for you at %s, about %s. It was to begin %s, and they are still to come; %s owed when it's done.\n", worker, h.Place, length, h.When, owed)
+			fmt.Fprintf(b, "%s has promised to work for you at %s, about %s. It was to begin %s, and they have not come yet; %s owed when it's done.\n", worker, h.Place, length, h.When, owed)
 		default:
 			fmt.Fprintf(b, "%s has promised to work for you, about %s. They come %s, when you open %s, so be there then; %s owed when it's done.\n", worker, length, h.When, h.Place, owed)
 		}

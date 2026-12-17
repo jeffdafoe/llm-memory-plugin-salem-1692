@@ -132,6 +132,8 @@ func TestBookedOfferInTheMorning(t *testing.T) {
 			setup: func(w *World) { w.Actors["josiah"].ScheduleEndMin = lrIntp(12 * 60) }},
 		{name: "the same, more than half an hour after the opening", now: lbAt(17, 9, 31), want: LaborStateFailedUnavailable,
 			setup: func(w *World) { w.Actors["josiah"].ScheduleEndMin = lrIntp(12 * 60) }},
+		{name: "a shop open for a quarter of an hour, and shut again", now: lbAt(17, 9, 20), want: LaborStateFailedUnavailable,
+			setup: func(w *World) { w.Actors["josiah"].ScheduleEndMin = lrIntp(9*60 + 15) }},
 		{name: "the hand has left the village", now: lbEvening, want: LaborStateFailedUnavailable,
 			setup: func(w *World) { delete(w.Actors, "lewis") }},
 		{name: "the owner has left the village", now: lbEvening, want: LaborStateFailedUnavailable,

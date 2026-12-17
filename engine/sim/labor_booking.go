@@ -76,12 +76,16 @@ func LaborStartProse(startsAt, now time.Time, loc *time.Location) string {
 }
 
 // BookingCrowdsNow reports whether a worker promised from startsAt has no room left
-// before it for another job: even the shortest one, begun after the longest wait for its
-// owner, would run into it. Shared by the
+// before it for another job: even the shortest one would run into it, begun after the
+// longest wait for its owner when mayWait. Shared by the
 // seek-work producer and perception, so that nobody is sent looking for work he would
 // have to refuse.
-func BookingCrowdsNow(startsAt, now time.Time) bool {
-	return !startsAt.IsZero() && now.Add(MinLaborDurationMinutes*time.Minute+LaborEnRouteWaitDefault).After(startsAt)
+func BookingCrowdsNow(startsAt, now time.Time, mayWait bool) bool {
+	until := now.Add(MinLaborDurationMinutes * time.Minute)
+	if mayWait {
+		until = until.Add(LaborEnRouteWaitDefault)
+	}
+	return !startsAt.IsZero() && until.After(startsAt)
 }
 
 // workerBooking returns the job workerID has promised and not begun, or nil. The mints
@@ -219,15 +223,20 @@ func laborAcceptStart(w *World, offer *LaborOffer, worker, employer *Actor, at t
 
 // bookingLatestStart is the last moment at which a booked worker is still sent to the
 // shop: the shortest job must fit before closing time. Never sooner than the ordinary
-// wait after the opening, for a shop with hours shorter than that.
+// wait after the opening, for a shop with hours shorter than that, and never later than
+// its closing.
 func bookingLatestStart(w *World, employer *Actor, startsAt time.Time) time.Time {
 	latest := startsAt.Add(LaborEnRouteWaitDefault)
 	_, end, ok := effectiveShiftWindow(w, employer)
 	if !ok {
 		return latest
 	}
-	if last := shiftEndInstant(w, startsAt, end).Add(-MinLaborDurationMinutes * time.Minute); last.After(latest) {
+	closes := shiftEndInstant(w, startsAt, end)
+	if last := closes.Add(-MinLaborDurationMinutes * time.Minute); last.After(latest) {
 		return last
+	}
+	if closes.Before(latest) {
+		return closes
 	}
 	return latest
 }

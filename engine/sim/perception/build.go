@@ -346,7 +346,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 		p.Actor.InFlightSourceActivity == nil &&
 		!subjectHasPendingLaborOfferOut(snap, actorID) &&
 		// LLM-1352: a job promised for soon leaves no room for another.
-		!promisedSoon(snap, actorID) &&
+		!promisedSoon(snap, actorID, true) &&
 		// LLM-346: a worker holding an unanswered offer of work has a job in front
 		// of them — don't send them across town looking for another.
 		!subjectHasLaborOfferToAnswer(snap, actorID) &&
