@@ -476,7 +476,9 @@ func tellOrderErrandFailed(w *World, e *summonErrand, now time.Time) {
 	if o == nil {
 		return
 	}
-	o.ErrandFailed, o.ErrandFailedAt = e.Failure, now
+	if e.Failure != OrderErrandGoodsGone { // once he has made more, he can send at once
+		o.ErrandFailed, o.ErrandFailedAt = e.Failure, now
+	}
 	// He may have used the goods himself meanwhile, so look before saying they are there.
 	markFinishedOrders(w, o.SellerID, now)
 	RecordChangeNotice(w, w.Actors[e.SummonerID], OrderErrandFailedChange{
@@ -520,7 +522,7 @@ func orderErrandFailedText(why OrderErrandFailure, buyerName string) string {
 	case OrderErrandAtCourt:
 		return fmt.Sprintf("%s was before the court, and I could not speak to them there.", buyerName)
 	case OrderErrandGoodsGone:
-		return fmt.Sprintf("I did not go to %s, for the goods are not here to be fetched.", buyerName)
+		return fmt.Sprintf("I had nothing to give %s, for the goods are not here any more.", buyerName)
 	}
 	return summonRefusalText(buyerName)
 }
@@ -622,15 +624,14 @@ func (c OrderErrandFailedChange) Line() string {
 	case OrderErrandAtCourt:
 		fmt.Fprintf(&b, "%s came back: %s was before the court, where there was no speaking to them.", c.MessengerName, c.BuyerName)
 	case OrderErrandGoodsGone:
-		return fmt.Sprintf("%s did not go to %s after all: the %s you made for them %s no longer in your stores.",
-			c.MessengerName, c.BuyerName, c.Goods, isAre(c.Plural))
+		fmt.Fprintf(&b, "%s came back with nothing done for %s.", c.MessengerName, c.BuyerName)
 	case OrderErrandLost:
 		fmt.Fprintf(&b, "%s never got as far as %s.", c.MessengerName, c.BuyerName)
 	default:
 		fmt.Fprintf(&b, "%s came back without finding %s.", c.MessengerName, c.BuyerName)
 	}
 	if !c.GoodsThere {
-		fmt.Fprintf(&b, " The %s you made for them %s no longer in your stores.", c.Goods, isAre(c.Plural))
+		fmt.Fprintf(&b, " You no longer hold the %s you had set by for them.", c.Goods)
 		return b.String()
 	}
 	fmt.Fprintf(&b, " The %s %s still yours to keep by for them", c.Goods, isAre(c.Plural))

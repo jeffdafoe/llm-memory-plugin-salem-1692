@@ -545,39 +545,44 @@ func TestSendOrderMessenger_ComesBackWithoutGivingWord(t *testing.T) {
 		{"at court", func(world *sim.World) { sim.OpenCourtAtForTest(world, farm) }, sim.OrderErrandAtCourt, "before the court"},
 		{"gone from the village", func(world *sim.World) { delete(world.Actors, elizabeth) }, sim.OrderErrandNotFound, "without finding"},
 		{"a player who is not in the game", func(world *sim.World) { world.Actors[elizabeth].Kind = sim.KindPC }, sim.OrderErrandNotFound, "without finding"},
-		{"the goods are gone", func(world *sim.World) { delete(world.Actors[ezekiel].Inventory, "shovel") }, sim.OrderErrandGoodsGone, "no longer in your stores"},
+		{"the goods are gone", func(world *sim.World) { delete(world.Actors[ezekiel].Inventory, "shovel") }, sim.OrderErrandGoodsGone, "with nothing done for Elizabeth Ellis. You no longer hold the shovel you had set by for them."},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			w, stop := wordWorld(t)
-			defer stop()
-			id := sendMessenger(t, w)
-			toBuyer(t, w, id)
-			mustSend(t, w, tc.change)
-			runDeliver(t, w, id)
-			wantErrandState(t, w, id, "messenger_to_summoner")
-			if o := readOrders(t, w)[1]; o.ErrandFailed != "" || !o.ErrandOut {
-				t.Errorf("he is not back yet, but the order = %+v", o)
-			}
-			putMessengerAt(t, w, id, smithy)
-			o := readOrders(t, w)[1]
-			if o.State != sim.OrderStateReady || o.WordGivenAt != nil || o.ErrandOut || o.ErrandFailed != tc.why {
-				t.Errorf("order = %+v, want it open, untold and failed %q", o, tc.why)
-			}
-			if h := readHoldings(t, w, ezekiel); h.Coins != 9 || (h.inv["shovel"] != 1 && tc.why != sim.OrderErrandGoodsGone) {
-				t.Errorf("Ezekiel holds %d shovels and %d coins, want 1 and 9", h.inv["shovel"], h.Coins)
-			}
-			if got := notices(t, w, ezekiel); len(got) != 1 || !strings.Contains(got[0], tc.line) {
-				t.Errorf("his notice = %q, want %q in it", got, tc.line)
-			}
-			if tc.why != sim.OrderErrandNotFound {
-				if got := notices(t, w, elizabeth); len(got) != 0 {
-					t.Errorf("she got %q", got)
+		for kind, world := range map[string]func(*testing.T) (*sim.World, func()){"word": wordWorld, "goods": goodsWorld} {
+			t.Run(tc.name+", "+kind, func(t *testing.T) {
+				w, stop := world(t)
+				defer stop()
+				id := sendMessenger(t, w)
+				toBuyer(t, w, id)
+				mustSend(t, w, tc.change)
+				runDeliver(t, w, id)
+				wantErrandState(t, w, id, "messenger_to_summoner")
+				if o := readOrders(t, w)[1]; o.ErrandFailed != "" || !o.ErrandOut {
+					t.Errorf("he is not back yet, but the order = %+v", o)
 				}
-			}
-			if len(errandStates(t, w)) != 0 {
-				t.Error("the errand is still in flight")
-			}
-		})
+				putMessengerAt(t, w, id, smithy)
+				o, held := readOrders(t, w)[1], tc.why
+				if held == sim.OrderErrandGoodsGone {
+					held = "" // no waiting: he can send as soon as he has made more
+				}
+				if o.State != sim.OrderStateReady || o.WordGivenAt != nil || o.ErrandOut || o.ErrandFailed != held {
+					t.Errorf("order = %+v, want it open, untold and failed %q", o, tc.why)
+				}
+				if h := readHoldings(t, w, ezekiel); h.Coins != 9 || (h.inv["shovel"] != 1 && tc.why != sim.OrderErrandGoodsGone) {
+					t.Errorf("Ezekiel holds %d shovels and %d coins, want 1 and 9", h.inv["shovel"], h.Coins)
+				}
+				if got := notices(t, w, ezekiel); len(got) != 1 || !strings.Contains(got[0], tc.line) {
+					t.Errorf("his notice = %q, want %q in it", got, tc.line)
+				}
+				if tc.why != sim.OrderErrandNotFound {
+					if got := notices(t, w, elizabeth); len(got) != 0 {
+						t.Errorf("she got %q", got)
+					}
+				}
+				if len(errandStates(t, w)) != 0 {
+					t.Error("the errand is still in flight")
+				}
+			})
+		}
 	}
 }
 
@@ -928,7 +933,7 @@ func TestFailedErrandSaysOnlyWhatIsTrue(t *testing.T) {
 	}{
 		{"she knows nothing", func(*sim.World) {}, " The shovel is still yours to keep by for them, and they do not know yet that the order is made."},
 		{"she had word before", func(world *sim.World) { world.Orders[1].WordGivenAt = &madeAt }, " The shovel is still yours to keep by for them."},
-		{"he used the shovel meanwhile", func(world *sim.World) { delete(world.Actors[ezekiel].Inventory, "shovel") }, " The shovel you made for them is no longer in your stores."},
+		{"he used the shovel meanwhile", func(world *sim.World) { delete(world.Actors[ezekiel].Inventory, "shovel") }, " You no longer hold the shovel you had set by for them."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w, stop := goodsWorld(t)
@@ -943,6 +948,29 @@ func TestFailedErrandSaysOnlyWhatIsTrue(t *testing.T) {
 				t.Errorf("his notice = %q, want %q", got, reason+tc.want)
 			}
 		})
+	}
+}
+
+// Three shovels ordered and one used up: the messenger finds her awake, hands over
+// nothing, not even the two that are left, and the maker reads what is short.
+func TestMessengerHandsOverNothingOfAShortOrder(t *testing.T) {
+	w, stop := orderReadyWorld(t, 3, elizabethsOrder(1, 3))
+	defer stop()
+	sweepOrders(t, w, madeAt)
+	id := sendMessenger(t, w)
+	toBuyer(t, w, id)
+	mustSend(t, w, func(world *sim.World) { world.Actors[ezekiel].Inventory["shovel"] = 2 })
+	runDeliver(t, w, id)
+	putMessengerAt(t, w, id, smithy)
+	if his, hers := readHoldings(t, w, ezekiel).inv["shovel"], readHoldings(t, w, elizabeth).inv["shovel"]; his != 2 || hers != 0 {
+		t.Errorf("he holds %d shovels and she %d, want 2 and 0", his, hers)
+	}
+	if o := readOrders(t, w)[1]; o.State != sim.OrderStateReady || o.GoodsReadyAt != nil {
+		t.Errorf("order = %+v, want it open and not finished", o)
+	}
+	want := "Zechariah Fox came back with nothing done for Elizabeth Ellis. You no longer hold the 3 shovels you had set by for them."
+	if got := notices(t, w, ezekiel); len(got) != 1 || got[0] != want {
+		t.Errorf("his notice = %q, want %q", got, want)
 	}
 }
 
