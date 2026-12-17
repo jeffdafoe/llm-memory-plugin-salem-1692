@@ -5060,6 +5060,84 @@ var perceptionScenarios = []perceptionScenario{
 		build: coldOutdoorsInStormThreadbareCoat,
 	},
 	{
+		name: "cold_outdoors_in_snowstorm",
+		summary: "LLM-1361: cold_outdoors_in_storm_coat_for_sale in January. A winter storm is snow, so the cold line " +
+			"names the snow settling on him and never the rain, in step with the snow sky line. The relief and the coat " +
+			"steer are the storm's own, unchanged.",
+		build: coldOutdoorsInSnowstorm,
+	},
+	{
+		name:    "cold_in_unheated_room_snowstorm",
+		summary: "LLM-1361: cold_in_unheated_room_storm in January: the roof keeps the SNOW off him, not the rain.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+			return inJanuary(coldInUnheatedRoomStorm())
+		},
+	},
+	{
+		name: "cold_outdoors_on_frost_night",
+		summary: "LLM-1361: Lewis Walker outdoors at ten on a clear January night, cold past red, with no coat. The " +
+			"golden pins the frost line: the cold is GROWING (not \"easing off\", which a clear sky says on any other " +
+			"night), any roof stops it with or without a fire, and his own home is a concrete (destination: …) to walk " +
+			"to. No seller in this world, so nothing is said of a cloak.",
+		build: coldOutdoorsOnFrostNight,
+	},
+	{
+		name: "cold_outdoors_on_frost_night_no_home",
+		summary: "LLM-1361: the same frost night for a villager with no home. No home clause, but the roof steer " +
+			"stands: the free relief never depends on owning a bed.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+			snap, lewis, warrants := coldOutdoorsOnFrostNight()
+			snap.Actors[lewis].HomeStructureID = ""
+			return snap, lewis, warrants
+		},
+	},
+	{
+		name: "cold_outdoors_on_frost_night_coat_for_sale",
+		summary: "LLM-1361: the same frost night with cloaks for sale at the General Store. The line says what a sound " +
+			"cloak does in a frost (keeps it off altogether) and names the shop as a thing for the day, with no " +
+			"(destination: …): frost comes only at night, when the shop is shut, and a walk to a shut door is more time " +
+			"in the frost. Contrast cold_outdoors_in_storm_coat_for_sale.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+			return onFrostNight(coldOutdoorsInStormCoatForSale())
+		},
+	},
+	{
+		name: "cold_outdoors_on_frost_night_coated",
+		summary: "LLM-1361: the same frost night with a SOUND coat on his back. A sound coat stops the frost " +
+			"(sim.FrostBiteX100), so the chill he carries is easing and the line says so. No roof steer is needed.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+			return onFrostNight(coldOutdoorsInStormCoated())
+		},
+	},
+	{
+		name: "cold_outdoors_on_frost_night_threadbare_coat",
+		summary: "LLM-1361: the same frost night with a THREADBARE coat, which halves the frost. The cold still grows, " +
+			"so the roof steer leads; the garment tail says the coat turns about half of it and what a sound one would do.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+			return onFrostNight(coldOutdoorsInStormThreadbareCoat())
+		},
+	},
+	{
+		name: "chilled_indoors_on_frost_night",
+		summary: "LLM-1361: a chilled villager under a roof with no fire on a frost night. The roof alone is enough: the " +
+			"chill is easing, and the line credits the roof so that it is no reason to step out again.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+			return onFrostNight(coldInUnheatedRoomStorm())
+		},
+	},
+	{
+		name: "chilled_outdoors_after_frost_night",
+		summary: "LLM-1361: the morning after. By day there is no frost, so the same man outdoors reads that the chill is " +
+			"easing off on its own. \"The sky is clear\", not \"has cleared\": no storm came before this chill.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+			snap, lewis, warrants := coldOutdoorsOnFrostNight()
+			morning := 480 // 08:00
+			snap.Phase = sim.PhaseDay
+			snap.LocalMinuteOfDay = &morning
+			return snap, lewis, warrants
+		},
+	},
+	{
 		name: "cold_in_unheated_room_storm",
 		summary: "LLM-412: the same storm felt through a roof — Lewis chilled (mild) INSIDE a plain structure with no " +
 			"hearth. The golden pins the indoors branch: the roof is keeping the rain off and staying in is easing it " +
