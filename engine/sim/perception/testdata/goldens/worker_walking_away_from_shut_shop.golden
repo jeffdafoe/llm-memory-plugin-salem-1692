@@ -6,6 +6,7 @@
 
 ## You
 Coins in your purse: 40.
+You are walking to enter the Tavern.
 
 You've taken on a job for Josiah Thorne. You went to their workplace and they were not in. The work can begin once you are both there; you are paid once it is done.
 ## Around you
@@ -13,4 +14,4 @@ You are outdoors, with no one else here to hear you speak.
 Evening settles over the village.
 It is about 8 in the evening.
 
-Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.
+You are already walking to enter the Tavern. Weigh what's above — unless it gives you a real reason to change course, call done() and keep walking. Do not stop without cause.

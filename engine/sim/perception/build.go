@@ -6138,10 +6138,15 @@ func buildLaborEnRoute(snap *sim.Snapshot, subject sim.ActorID) *LaborEnRouteVie
 	// two of them are now (LLM-1358). With the owner back at the post neither field
 	// is set, and he is sent there again.
 	post := employer.WorkStructureID
-	switch {
-	case atWorkplaceVicinity(snap, worker, post):
+	if sim.ActorAtWorkpost(snap.VillageObjects, snap.Assets, employer.InsideStructureID, employer.Pos, post) {
+		return v
+	}
+	// On his first steps away he still stands within reach of the pin, but "stay
+	// put" is already wrong.
+	leaving := worker.MoveDestKind != "" && worker.MoveDestStructureID != post
+	if atWorkplaceVicinity(snap, worker, post) && !leaving {
 		v.Waiting = true
-	case !sim.ActorAtWorkpost(snap.VillageObjects, snap.Assets, employer.InsideStructureID, employer.Pos, post):
+	} else {
 		v.FoundOwnerOut = true
 	}
 	return v
@@ -6151,7 +6156,10 @@ func buildLaborEnRoute(snap *sim.Snapshot, subject sim.ActorID) *LaborEnRouteVie
 // at the post, or standing at its outdoor loiter pin (the wait spot). The snapshot
 // twin of sim's function of the same name, over the same two place checks.
 func atWorkplaceVicinity(snap *sim.Snapshot, worker *sim.ActorSnapshot, post sim.StructureID) bool {
-	return sim.ActorAtWorkpost(snap.VillageObjects, snap.Assets, worker.InsideStructureID, worker.Pos, post) ||
+	if sim.ActorAtWorkpost(snap.VillageObjects, snap.Assets, worker.InsideStructureID, worker.Pos, post) {
+		return true
+	}
+	return worker.InsideStructureID == "" &&
 		sim.ActorAtObjectPin(snap.VillageObjects, snap.Assets, worker.Pos, sim.VillageObjectID(post))
 }
 

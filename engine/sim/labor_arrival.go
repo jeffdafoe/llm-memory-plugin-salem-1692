@@ -103,9 +103,9 @@ func advanceEnRouteOffer(w *World, offer *LaborOffer, at time.Time) {
 		offer.EnRouteWaiting = false
 		sendWorkerToWorkplace(w, worker, employer, false, at)
 	default:
-		// Owner absent and the worker is at the workplace — wait at the loiter
-		// for the owner (never enter ahead of them). The flag is the record that he
-		// came and found the owner out; the self-state line reads it.
+		// Owner absent and the worker is at the workplace. Record that he came and
+		// found the owner out; the self-state line reads it. What keeps him from
+		// going in ahead of the owner is workerHiredAt, not this branch.
 		offer.EnRouteWaiting = true
 	}
 }
@@ -118,6 +118,11 @@ func advanceEnRouteOffer(w *World, offer *LaborOffer, at time.Time) {
 func atWorkplaceVicinity(w *World, a *Actor, ws StructureID) bool {
 	if actorAtWorkpost(w, a, ws) {
 		return true
+	}
+	// The wait spot is outdoors: the pin may lie within reach of a tile inside the
+	// building next door (LLM-1358).
+	if a.InsideStructureID != "" {
+		return false
 	}
 	pin, ok := effectiveLoiterTile(w, ws)
 	if !ok {

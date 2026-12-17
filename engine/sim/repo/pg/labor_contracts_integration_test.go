@@ -57,7 +57,7 @@ func TestIntegration_LaborContract_RoundTrip(t *testing.T) {
 			ID: 3, WorkerID: uuidWorkerEnRoute, EmployerID: uuidEmployer,
 			State: sim.LaborStateEnRoute, Reward: 4, DurationMin: 20,
 			CreatedAt: now.Add(-2 * time.Minute), AcceptedAt: &acceptedAt,
-			EnRouteDeadline: enRouteDeadline,
+			EnRouteDeadline: enRouteDeadline, EnRouteWaiting: true,
 		},
 		1: { // pending — must NOT persist
 			ID: 1, WorkerID: uuidWorkerEnRoute, EmployerID: uuidEmployer,
@@ -110,6 +110,9 @@ func TestIntegration_LaborContract_RoundTrip(t *testing.T) {
 	}
 	if enRoute.State != sim.LaborStateEnRoute || !enRoute.EnRouteDeadline.Equal(enRouteDeadline) {
 		t.Errorf("en_route contract = %+v, want en_route deadline %v", enRoute, enRouteDeadline)
+	}
+	if !enRoute.EnRouteWaiting {
+		t.Error("en_route.EnRouteWaiting = false, want the record that he found the owner out (LLM-1358)")
 	}
 	if len(enRoute.RewardItems) != 0 {
 		t.Errorf("en_route.RewardItems = %+v, want empty (coin-only)", enRoute.RewardItems)

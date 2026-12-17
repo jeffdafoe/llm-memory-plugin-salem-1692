@@ -232,6 +232,25 @@ func TestLaborArrival_KeepsTheRecordWhenWorkerLeaves(t *testing.T) {
 	}
 }
 
+// LLM-1358: a man inside the building next door is not at the shop, even on a tile
+// within reach of the shop's wait spot.
+func TestLaborArrival_InsideTheBuildingNextDoorIsNotAtTheShop(t *testing.T) {
+	now := time.Now().UTC()
+	w := lrWorld()
+	pin := placeInteriorShop(w, "store")
+	w.Actors["josiah"] = lrActor("josiah", "store", "tavern")
+	worker := lrActor("ezekiel", "", "next_door")
+	worker.Pos = pin
+	w.Actors["ezekiel"] = worker
+	offer := lrEnRouteOffer(1, "ezekiel", "josiah", now.Add(-time.Minute))
+	w.LaborLedger[1] = offer
+
+	handleLaborArrivalOnArrival(w, arrivedInside("ezekiel", "next_door", now))
+	if offer.EnRouteWaiting {
+		t.Errorf("EnRouteWaiting = true for a worker inside the building next door")
+	}
+}
+
 // A worker who stays at the shop still reads as waiting when the owner walks
 // somewhere that is not the shop.
 func TestLaborArrival_StaysWaitingWhenOwnerGoesElsewhere(t *testing.T) {

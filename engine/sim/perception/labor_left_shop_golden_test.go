@@ -74,17 +74,19 @@ func init() {
 // leftShopMoment is the part of the world one turn would see: the job as the
 // engine left it, and where the worker stands.
 type leftShopMoment struct {
-	offer  *sim.LaborOffer
-	pos    sim.TilePos
-	inside sim.StructureID
+	offer    *sim.LaborOffer
+	pos      sim.TilePos
+	inside   sim.StructureID
+	walkKind sim.MoveDestinationKind // "" when he stands still
+	walkTo   sim.StructureID
 }
 
 type leftShopMoments struct {
-	atShop, walkingAway, inTavern leftShopMoment
+	atShop, firstStep, walkingAway, inTavern, backAtShop leftShopMoment
 }
 
-// leftShopRun walks Lewis to the shut store and on to the Tavern, and keeps the
-// three moments the scenarios render. It runs once: the matrix tests build every
+// leftShopRun walks Lewis to the shut store, on to the Tavern and back to the
+// store, and keeps the moments the tests render. It runs once: the matrix tests build every
 // scenario many times. It panics on a failure because a scenario's build has no
 // *testing.T.
 var leftShopRun = sync.OnceValue(func() leftShopMoments {
@@ -146,11 +148,16 @@ var leftShopRun = sync.OnceValue(func() leftShopMoments {
 	moment := func() leftShopMoment {
 		return do(sim.Command{Fn: func(world *sim.World) (any, error) {
 			lewis := world.Actors[leftShopLewis]
-			return leftShopMoment{
+			m := leftShopMoment{
 				offer:  sim.CloneLaborOffer(world.LaborLedger[39]),
 				pos:    lewis.Pos,
 				inside: lewis.InsideStructureID,
-			}, nil
+			}
+			if lewis.MoveIntent != nil {
+				m.walkKind = lewis.MoveIntent.Destination.Kind
+				m.walkTo = *lewis.MoveIntent.Destination.StructureID
+			}
+			return m, nil
 		}}).(leftShopMoment)
 	}
 	// steps advances his walk until it ends, or by at most limit steps.
@@ -171,10 +178,14 @@ var leftShopRun = sync.OnceValue(func() leftShopMoments {
 	steps(200)
 	m.atShop = moment()
 	do(sim.MoveActor(leftShopLewis, sim.NewStructureEnterDestination(leftShopTavern), false, now))
+	m.firstStep = moment()
 	steps(5)
 	m.walkingAway = moment()
 	steps(200)
 	m.inTavern = moment()
+	do(sim.MoveActor(leftShopLewis, sim.NewStructureVisitDestination(leftShopStore), false, now))
+	steps(200)
+	m.backAtShop = moment()
 	return m
 })
 
@@ -193,14 +204,18 @@ func leftShopObjects() map[sim.VillageObjectID]*sim.VillageObject {
 	at := func(x, y int) sim.WorldPos {
 		return sim.WorldPos{X: float64(x-sim.PadX) * sim.TileSize, Y: float64(y-sim.PadY) * sim.TileSize}
 	}
+	// Two tiles below the door, so that every wait tile around the pin is outdoors.
+	loiterX, loiterY := 0, 2
 	return map[sim.VillageObjectID]*sim.VillageObject{
 		sim.VillageObjectID(leftShopStore): {
 			ID: sim.VillageObjectID(leftShopStore), AssetID: "shop-asset", DisplayName: "General Store",
 			Pos: at(100, 100), EntryPolicy: sim.EntryPolicyOpen,
+			LoiterOffsetX: &loiterX, LoiterOffsetY: &loiterY,
 		},
 		sim.VillageObjectID(leftShopTavern): {
 			ID: sim.VillageObjectID(leftShopTavern), AssetID: "shop-asset", DisplayName: "Tavern",
 			Pos: at(130, 100), EntryPolicy: sim.EntryPolicyOpen,
+			LoiterOffsetX: &loiterX, LoiterOffsetY: &loiterY,
 		},
 	}
 }
@@ -220,6 +235,7 @@ func leftShopSnapshot(m leftShopMoment, ownerIn bool) (*sim.Snapshot, sim.ActorI
 		State:             sim.StateIdle,
 		Pos:               m.pos,
 		InsideStructureID: m.inside,
+		MoveDestKind:      m.walkKind,
 		Coins:             40,
 		Needs:             map[sim.NeedKey]int{},
 		Acquaintances:     map[string]sim.Acquaintance{"Josiah Thorne": {}},
@@ -238,6 +254,7 @@ func leftShopSnapshot(m leftShopMoment, ownerIn bool) (*sim.Snapshot, sim.ActorI
 		Needs:             map[sim.NeedKey]int{},
 		Acquaintances:     map[string]sim.Acquaintance{"Lewis Walker": {}},
 	}
+	lewis.MoveDestStructureID = m.walkTo
 	snap := &sim.Snapshot{
 		PublishedAt:      time.Date(2026, 12, 16, 20, 5, 0, 0, time.UTC),
 		LocalMinuteOfDay: &now,
@@ -269,12 +286,13 @@ func leftShopSnapshot(m leftShopMoment, ownerIn bool) (*sim.Snapshot, sim.ActorI
 	return snap, leftShopLewis, nil
 }
 
-// TestLeftShopRunReachesItsMoments checks the three moments themselves, so that a
+// TestLeftShopRunReachesItsMoments checks the moments themselves, so that a
 // change to the walks cannot leave the goldens on the wrong scene.
 func TestLeftShopRunReachesItsMoments(t *testing.T) {
 	m := leftShopRun()
 	for name, o := range map[string]*sim.LaborOffer{
-		"at the shop": m.atShop.offer, "walking away": m.walkingAway.offer, "in the Tavern": m.inTavern.offer,
+		"at the shop": m.atShop.offer, "first step": m.firstStep.offer, "walking away": m.walkingAway.offer,
+		"in the Tavern": m.inTavern.offer, "back at the shop": m.backAtShop.offer,
 	} {
 		if o.State != sim.LaborStateEnRoute {
 			t.Errorf("%s: job state = %q, want en_route", name, o.State)
@@ -287,6 +305,15 @@ func TestLeftShopRunReachesItsMoments(t *testing.T) {
 	if m.atShop.inside != "" || m.atShop.pos.Chebyshev(pin) > sim.LoiterAttributionTiles || !m.atShop.offer.EnRouteWaiting {
 		t.Errorf("at the shop: pos %v inside %q waiting %v, want outdoors at the pin %v and waiting",
 			m.atShop.pos, m.atShop.inside, m.atShop.offer.EnRouteWaiting, pin)
+	}
+	if m.firstStep.pos != m.atShop.pos || m.firstStep.walkTo != leftShopTavern {
+		t.Errorf("first step: pos %v walking to %q, want still at %v and bound for the Tavern", m.firstStep.pos, m.firstStep.walkTo, m.atShop.pos)
+	}
+	if m.walkingAway.walkTo != leftShopTavern {
+		t.Errorf("walking away: walking to %q, want the Tavern", m.walkingAway.walkTo)
+	}
+	if b := m.backAtShop; b.inside != "" || b.walkKind != "" || b.pos.Chebyshev(pin) > sim.LoiterAttributionTiles {
+		t.Errorf("back at the shop: pos %v inside %q walking %q, want standing at the pin %v", b.pos, b.inside, b.walkKind, pin)
 	}
 	if m.walkingAway.inside != "" || m.walkingAway.pos.Chebyshev(pin) <= sim.LoiterAttributionTiles {
 		t.Errorf("walking away: pos %v inside %q, want outdoors and off the pin %v", m.walkingAway.pos, m.walkingAway.inside, pin)
@@ -322,5 +349,36 @@ func TestLeftShopLineFollowsPosition(t *testing.T) {
 	}
 	if seen != len(want) {
 		t.Fatalf("found %d of %d scenarios", seen, len(want))
+	}
+}
+
+// TestBuildLaborEnRoute_WhereHeIs covers the positions that have no golden of their
+// own.
+func TestBuildLaborEnRoute_WhereHeIs(t *testing.T) {
+	run := leftShopRun()
+	nextDoor := run.atShop
+	nextDoor.inside = "next_door"
+	cases := []struct {
+		name              string
+		moment            leftShopMoment
+		ownerIn           bool
+		waiting, ownerOut bool
+	}{
+		{name: "first step away, still at the pin", moment: run.firstStep, ownerOut: true},
+		{name: "came back, owner still out", moment: run.backAtShop, waiting: true},
+		{name: "at the door, owner at work", moment: run.atShop, ownerIn: true},
+		{name: "inside the building next door, in reach of the pin", moment: nextDoor, ownerOut: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			snap, lewis, _ := leftShopSnapshot(tc.moment, tc.ownerIn)
+			v := buildLaborEnRoute(snap, lewis)
+			if v == nil {
+				t.Fatal("no en_route view")
+			}
+			if v.Waiting != tc.waiting || v.FoundOwnerOut != tc.ownerOut {
+				t.Errorf("Waiting=%v FoundOwnerOut=%v, want %v and %v", v.Waiting, v.FoundOwnerOut, tc.waiting, tc.ownerOut)
+			}
+		})
 	}
 }
