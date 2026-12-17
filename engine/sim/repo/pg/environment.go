@@ -59,7 +59,8 @@ func NewEnvironmentRepo(pool Pool) *EnvironmentRepo {
 // world_state_singleton CHECK constraint.
 const loadWorldStateSQL = `
 SELECT phase, last_transition_at, last_rotation_at, weather, atmosphere, last_needs_tick_at,
-       town_chest_coins, input_shortages, last_carter_at, omens, snow_cover_x100, sightings_since
+       town_chest_coins, input_shortages, last_carter_at, omens, snow_cover_x100, sightings_since,
+       durable_log_seq
   FROM world_state
  WHERE id = 1`
 
@@ -81,9 +82,9 @@ const upsertWorldStateSQL = `
 INSERT INTO world_state (
     id, phase, last_transition_at, last_rotation_at,
     weather, atmosphere, last_needs_tick_at, town_chest_coins, input_shortages, last_carter_at, omens,
-    snow_cover_x100, sightings_since
+    snow_cover_x100, sightings_since, durable_log_seq
 ) VALUES (
-    1, $1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10::jsonb, $11, $12
+    1, $1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10::jsonb, $11, $12, $13
 )
 ON CONFLICT (id) DO UPDATE SET
     phase              = EXCLUDED.phase,
@@ -97,7 +98,8 @@ ON CONFLICT (id) DO UPDATE SET
     last_carter_at     = EXCLUDED.last_carter_at,
     omens              = EXCLUDED.omens,
     snow_cover_x100    = EXCLUDED.snow_cover_x100,
-    sightings_since    = EXCLUDED.sightings_since`
+    sightings_since    = EXCLUDED.sightings_since,
+    durable_log_seq    = EXCLUDED.durable_log_seq`
 
 // Load reads the world_state singleton + every setting row, returning
 // a fully populated (env, phase, settings) triple. Missing setting rows
@@ -137,11 +139,13 @@ func (r *EnvironmentRepo) loadWorldState(ctx context.Context) (sim.WorldEnvironm
 		omens               []byte
 		snowCoverX100       int
 		sightingsSince      *time.Time
+		durableLogSeq       int64
 	)
 	err := r.pool.QueryRow(ctx, loadWorldStateSQL).Scan(
 		&phase, &lastTransitionAt, &lastRotationAt,
 		&weather, &atmosphere, &lastNeedsTickAt,
 		&townChest, &inputShortages, &lastCarterAt, &omens, &snowCoverX100, &sightingsSince,
+		&durableLogSeq,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -160,6 +164,7 @@ func (r *EnvironmentRepo) loadWorldState(ctx context.Context) (sim.WorldEnvironm
 		// The snow cover (LLM-850), clamped so an out-of-band edit cannot put more
 		// snow on the village than the sweep can ever melt off in a season.
 		SnowCoverX100: min(max(snowCoverX100, 0), sim.SnowCoverMax*100),
+		DurableLogSeq: durableLogSeq,
 	}
 	if lastNeedsTickAt != nil {
 		env.LastNeedsTickAt = *lastNeedsTickAt
@@ -857,6 +862,7 @@ func (r *EnvironmentRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, env sim.W
 		string(omensJSON),     // $10 omens (LLM-843)
 		env.SnowCoverX100,     // $11 snow_cover_x100 (LLM-850)
 		sightingsSinceArg,     // $12 sightings_since (LLM-1110, nullable)
+		env.DurableLogSeq,     // $13 durable_log_seq (LLM-1370)
 	); err != nil {
 		return fmt.Errorf("pg environment SaveSnapshot: upsert: %w", err)
 	}

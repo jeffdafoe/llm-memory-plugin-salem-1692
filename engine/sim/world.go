@@ -43,6 +43,7 @@ type WorldEnvironment struct {
 	Omens                   OmenRecord      // armed omens and each resident's last omen (omen.go, LLM-843). Durable — persisted in world_state.omens: the cooldown is counted in days and an armed omen waits up to a day for its moment, both across the village's restarts.
 	SnowCoverX100           int             // the snow lying on the village, 0..SnowCoverMax×100 (snow.go, LLM-850). Durable — persisted in world_state.snow_cover_x100: a restart must not melt the snow.
 	LastSnowTierEmitted     SnowTier        // the tier the last SnowTierChanged carried, the emit dedupe (snow.go). Transient — FinalizeLoad sets it to the loaded cover's tier.
+	DurableLogSeq           int64           // the number of the last row given to the durable action log (LLM-1370). Durable — persisted in world_state.durable_log_seq with the purses: after a crash, a row with a higher number tells of something that the saved world does not know (repo/pg/undone_actions.go).
 	SightingsSince          time.Time       // when the sighting record began, the first sweep ever (sighting_ledger.go, LLM-1110). Durable — persisted in world_state.sightings_since: a "have not seen" line claims only the span since then, and that span must survive restarts. Zero until the first sweep.
 }
 
@@ -2042,6 +2043,10 @@ func (w *World) AppendActionLogDurable(row DurableActionLogRow) {
 	if a := w.Actors[row.ActorID]; (a != nil && a.VisitorState != nil) || IsVisitorActorID(row.ActorID) || IsMagistrateActorID(row.ActorID) {
 		row.ActorID = ""
 	}
+	// LLM-1370: numbered here, on the world goroutine and in the same command as the deed, so
+	// a checkpoint holds either both the deed and its number or neither.
+	w.Environment.DurableLogSeq++
+	row.Seq = w.Environment.DurableLogSeq
 	_ = sink.Append(w.LifecycleContext(), row)
 }
 

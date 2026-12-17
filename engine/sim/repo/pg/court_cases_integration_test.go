@@ -297,9 +297,9 @@ func (s *crashingSink) Append(ctx context.Context, row sim.DurableActionLogRow) 
 		actor = string(row.ActorID)
 	}
 	_, err = s.pool.Exec(ctx,
-		`INSERT INTO agent_action_log (actor_id, occurred_at, source, action_type, payload, result, speaker_name)
-		 VALUES ($1, $2, $3, $4, $5::jsonb, 'ok', $6)`,
-		actor, row.OccurredAt, row.Source, string(row.ActionType), string(payload), row.SpeakerName)
+		`INSERT INTO agent_action_log (actor_id, occurred_at, source, action_type, payload, result, speaker_name, durable_seq)
+		 VALUES ($1, $2, $3, $4, $5::jsonb, 'ok', $6, $7)`,
+		actor, row.OccurredAt, row.Source, string(row.ActionType), string(payload), row.SpeakerName, row.Seq)
 	return err
 }
 
@@ -466,7 +466,7 @@ func crashAndRecover(t *testing.T, keep int, fromFloor bool) {
 		`SELECT count(*) FILTER (WHERE action_type = 'paid' AND payload->>'court_case_id' = $1),
 		        count(*) FILTER (WHERE action_type = 'ruled' AND payload->>'case_id' = $1),
 		        count(DISTINCT actor_id) FILTER (WHERE action_type = 'ruled' AND payload->>'case_id' = $1)
-		   FROM agent_action_log`, string(caseID)).Scan(&paidRows, &ruledRows, &ruledActors); err != nil {
+		   FROM agent_action_log WHERE result = 'ok'`, string(caseID)).Scan(&paidRows, &ruledRows, &ruledActors); err != nil {
 		t.Fatal(err)
 	}
 	if paidRows != 1 || ruledRows != 3 || ruledActors != 3 {

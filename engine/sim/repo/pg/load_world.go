@@ -137,6 +137,19 @@ func LoadWorld(ctx context.Context, repo sim.Repository, requireAllImpl bool) (*
 		w.SetActionLogSink(repo.ActionLog)
 	}
 
+	// LLM-1370: mark what a crash undid, before anything reads the action log or writes to
+	// it. After a stop that saved, nothing is newer than the save. Nil in a partly
+	// wired repo (tests): the tier is then absent, as for CoinRecords.
+	if repo.UndoneActions != nil {
+		marked, err := repo.UndoneActions.MarkUndone(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("pg LoadWorld: %w", err)
+		}
+		if marked > 0 {
+			log.Printf("pg LoadWorld: marked %d action-log row(s) undone: they are newer than the last save", marked)
+		}
+	}
+
 	// Step 1: VillageObjects (no peer deps; first because Structures
 	// bridge check depends on the loaded set).
 	villageObjects, err := repo.VillageObjects.LoadAll(ctx)

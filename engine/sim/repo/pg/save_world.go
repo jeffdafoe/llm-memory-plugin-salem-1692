@@ -36,7 +36,9 @@ import (
 //     hot-reloaded on SIGHUP, never written by the engine loop. They have no
 //     SaveSnapshot. ItemKinds is reference data too: the operator's item/set
 //     edit writes item_kind directly (UpsertItemKind), never the checkpoint.
-//   - ActionLog / TickTelemetry — append-only sinks, not snapshot state.
+//   - ActionLog / TickTelemetry — append-only sinks, not snapshot state. The number
+//     of the last action-log row is in the checkpoint (Environment.DurableLogSeq), so
+//     the next start can tell which rows are newer than it (LLM-1370).
 //   - Quotes / PayLedger — intentionally restart-lossy: no repo in the
 //     sim.Repository facade and none planned. Pending entries lock no
 //     coins/stock/presence and carry short TTLs, so losing them on restart
@@ -204,9 +206,9 @@ func SaveWorld(ctx context.Context, repo sim.Repository, cp *sim.CheckpointSnaps
 	// labor_contract row, or vice versa. A crash before the next checkpoint rolls
 	// both back to the previous checkpoint and the in-memory settlement replays on
 	// reload — the standard checkpoint-replay property, so durable coins still
-	// settle exactly once; a write-through side effect of the replayed settle
-	// (e.g. the agent_action_log `labored` audit row) can duplicate, same as every
-	// other write-through action in the engine.
+	// settle exactly once. The `labored` row of the settle that was rolled back is
+	// marked undone at the reload (undone_actions.go, LLM-1370), so the replayed one
+	// is the only one that counts.
 	if err := repo.LaborContracts.SaveSnapshot(ctx, tx, cp.LaborContracts); err != nil {
 		return fmt.Errorf("pg SaveWorld: LaborContracts.SaveSnapshot: %w", err)
 	}
