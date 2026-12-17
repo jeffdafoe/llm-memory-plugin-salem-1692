@@ -766,7 +766,9 @@ func CloseDepartedVisitorOrdersOnLoad(w *World, now time.Time) {
 }
 
 // MarkFinishedOrders and FinishedOrderDeadline expose the LLM-1362 finished mark.
-func MarkFinishedOrders(w *World, sellerID ActorID, now time.Time) { markFinishedOrders(w, sellerID, now) }
+func MarkFinishedOrders(w *World, sellerID ActorID, now time.Time) {
+	markFinishedOrders(w, sellerID, now)
+}
 
 func FinishedOrderDeadline(w *World, seller *Actor, now time.Time) time.Time {
 	return finishedOrderDeadline(w, seller, now)
