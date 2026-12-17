@@ -397,8 +397,8 @@ func queryDayEvents(ctx context.Context, pool Pool, actorID sim.ActorID, dayStar
 
 // loadHuddleTranscriptSQL pulls every committed agent_action_log row for one
 // huddle, oldest-first — the durable, COMPLETE transcript of a single conversation
-// (LLM-35). The rows that a crash undid are in it too, flagged (LLM-1370): the minute
-// before a crash is the one an operator looks for. Keyed on huddle_id, TEXT since ZBBS-WORK-239 §4b dropped
+// (LLM-35). The rows that a crash undid are in it too, flagged (LLM-1370): what was done
+// since the last DB checkpoint is what an operator looks for after a crash. Keyed on huddle_id, TEXT since ZBBS-WORK-239 §4b dropped
 // its scene_huddle FK + retyped it, and backed by idx_agent_action_log_huddle.
 // Returns every participant's rows (agent + player + engine), unlike
 // loadDayEventsSQL which scopes to one actor's day via presence intervals.

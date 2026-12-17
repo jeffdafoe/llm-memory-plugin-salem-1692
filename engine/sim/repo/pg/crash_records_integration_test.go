@@ -500,10 +500,10 @@ func TestIntegration_CrashAfterHoursWithoutASave(t *testing.T) {
 	}
 }
 
-// TestIntegration_CrashedMinuteInTheTranscript: the operator still reads what was done
+// TestIntegration_CrashUndoneRowsInTheTranscript: the operator still reads what was done
 // before the crash, with the mark on it, and the number of an undone sale is not given
 // out again.
-func TestIntegration_CrashedMinuteInTheTranscript(t *testing.T) {
+func TestIntegration_CrashUndoneRowsInTheTranscript(t *testing.T) {
 	v := newCrashVillage(t)
 	huddle := string(v.w.Actors[crashPlayer].CurrentHuddleID)
 	v.pay(1)
