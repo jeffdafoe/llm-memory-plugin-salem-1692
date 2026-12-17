@@ -2855,6 +2855,8 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 		StokeWoodPerStoke:             w.Settings.StokeWoodPerStoke,
 		GarmentThreadbareFractionX100: w.Settings.GarmentThreadbareFractionX100,
 		ColdFrostPerMinuteX100:        w.Settings.ColdFrostPerMinuteX100,
+		ColdStormIndoorsPerMinuteX100: w.Settings.ColdStormIndoorsPerMinuteX100,
+		ColdNightMultiplierX100:       w.Settings.ColdNightMultiplierX100,
 		Appearances:                   w.appearances,
 		FarmUpkeepFloor:               w.Settings.FarmUpkeepFloor,
 		FarmUpkeepCoinsPerShovel:      w.Settings.FarmUpkeepCoinsPerShovel,

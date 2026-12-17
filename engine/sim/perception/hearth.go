@@ -30,6 +30,10 @@ type ColdSelfView struct {
 	HomeID   sim.StructureID
 	HomeName string // resolved display name; "" drops the home destination clause
 
+	// RoofLeaksCold: a storm's cold still grows under a roof with no lit fire
+	// (sim.StormRateX100 of the indoor rate). False when the settings make that 0.
+	RoofLeaksCold bool
+
 	// HasWarmGarment: the subject is carrying a coat/cloak (CapabilityWarms), so the
 	// storm's cold is being held off outdoors (LLM-410), and a sound one stops the
 	// frost (LLM-1361). Set only outdoors in a storm or a frost; renders a
@@ -40,13 +44,25 @@ type ColdSelfView struct {
 	// the confirming note to a replacement nudge (with CoatVendors when a seller has
 	// one). Set only alongside HasWarmGarment.
 	GarmentThreadbare bool
-	// CoatVendors are the workplaces selling a warm garment — populated outdoors in
-	// a storm or a frost when the subject carries NONE (the buy nudge) or when the
-	// one they carry is THREADBARE (the replacement nudge). Vendor-gated: an empty
-	// list renders no steer, so the cue never dangles before the clothing stock
-	// exists. The PAID relief, always rendered AFTER the free-relief line, never
+	// CoatVendors are the OPEN workplaces selling a warm garment — populated outdoors
+	// in a storm or a frost when the subject carries NONE (the buy nudge) or when the
+	// one they carry is THREADBARE (the replacement nudge). Vendor-gated: with no
+	// seller at all nothing renders, so the cue never dangles before the clothing
+	// stock exists. The PAID relief, always rendered AFTER the free-relief line, never
 	// instead of it — a coat is an upgrade to stay outside, not a substitute for shelter.
 	CoatVendors []RestockVendor
+	// ShutCoatShops are the sellers when every one of them is shut: named as a fact,
+	// with no destination, because a walk to a shut door is only more time in the
+	// cold. Empty while CoatVendors has anybody to walk to.
+	ShutCoatShops []ShutCoatShop
+}
+
+// ShutCoatShop is a warm-garment seller that is not worth the walk now.
+type ShutCoatShop struct {
+	StructureLabel string
+	// Hours is the sim.ShutHoursPhrase that follows "stays shut". "" means the shop is
+	// inside its hours but the subject found it shut not long ago.
+	Hours string
 }
 
 // buildColdSelf classifies the subject's cold for the self-state line, or nil
@@ -76,6 +92,8 @@ func buildColdSelf(snap *sim.Snapshot, a *sim.ActorSnapshot) *ColdSelfView {
 		Frost:   sim.FrostAbroad(snap.Environment.Weather, snap.Phase, month, snap.ColdFrostPerMinuteX100),
 		Indoors: a.InsideStructureID != "",
 		Warm:    sim.HearthLit(sim.StructureHearth(snap.VillageObjects, a.InsideStructureID), snap.PublishedAt),
+
+		RoofLeaksCold: sim.StormRateX100(snap.ColdStormIndoorsPerMinuteX100, snap.Phase, snap.ColdNightMultiplierX100) > 0,
 	}
 	// The concrete free-relief destination for an actor caught in the open: their
 	// own home, rendered as a move_to target (the LLM-274 lesson — a steer with no
@@ -104,12 +122,41 @@ func buildColdSelf(snap *sim.Snapshot, a *sim.ActorSnapshot) *ColdSelfView {
 		case sim.WarmGarmentThreadbare:
 			view.HasWarmGarment = true
 			view.GarmentThreadbare = true
-			view.CoatVendors = findWarmGarmentVendors(snap)
+			view.CoatVendors, view.ShutCoatShops = coatSellersFor(snap, a)
 		default: // WarmGarmentNone
-			view.CoatVendors = findWarmGarmentVendors(snap)
+			view.CoatVendors, view.ShutCoatShops = coatSellersFor(snap, a)
 		}
 	}
 	return view
+}
+
+// coatSellersFor splits the warm-garment sellers into those worth a walk and those
+// that are shut. A shop is shut when every keeper is outside its posted hours
+// (sim.ShutHoursPhrase, the rule of the "is shut" door line, which also honors
+// stay_open and an early close), or when the subject went there not long ago and
+// found it shut (businessRememberedShut, the rule of the other walk-to lines).
+// The hours decide, not day and night: a shop can be open after dark and still
+// shut in the morning. The other walk-to lines go without the hours check because
+// a wasted walk costs them little; here it is made in a storm or a frost.
+// The shut list is returned only when there is no open shop.
+func coatSellersFor(snap *sim.Snapshot, a *sim.ActorSnapshot) ([]RestockVendor, []ShutCoatShop) {
+	var open []RestockVendor
+	var shut []ShutCoatShop
+	for _, vendor := range findWarmGarmentVendors(snap) {
+		hours := ""
+		if snap.LocalMinuteOfDay != nil {
+			hours = sim.ShutHoursPhrase(snapshotKeeperShiftWindows(snap, vendor.StructureID, snap.PublishedAt), *snap.LocalMinuteOfDay)
+		}
+		if hours != "" || businessRememberedShut(snap, a, vendor.StructureID) {
+			shut = append(shut, ShutCoatShop{StructureLabel: vendor.StructureLabel, Hours: hours})
+			continue
+		}
+		open = append(open, vendor)
+	}
+	if len(open) > 0 {
+		return open, nil
+	}
+	return nil, shut
 }
 
 // actorSnapWarmGarmentTier mirrors sim.actorWarmGarmentTier over the snapshot:
@@ -163,7 +210,16 @@ func renderColdSelf(b *strings.Builder, v *ColdSelfView) {
 		if v.Snow {
 			falling = "snow"
 		}
-		fmt.Fprintf(b, "%s. The roof here keeps the %s off you — staying in is easing it — though only a lit fire would warm you through.\n", lead, falling)
+		// The sweep still raises the cold here, only slowly, so the line must not say
+		// the room is easing it. No "light a fire" either: most houses have no hearth,
+		// and a keeper whose hearth is out reads that in "## Your hearth".
+		fmt.Fprintf(b, "%s. The roof here keeps the %s off you", lead, falling)
+		if v.RoofLeaksCold {
+			b.WriteString(", but no fire warms the room and the cold still creeps into you, only slowly with the storm shut out.")
+		} else {
+			b.WriteString(", and you grow no colder under it.")
+		}
+		b.WriteString(" You do best under it until the storm has passed and the chill can ease; only a lit fire would warm you through before then.\n")
 	case v.Frost && v.Indoors:
 		// Said apart from the clear sky below: the chill eases because of the roof,
 		// and "the sky is clear" would read as a reason to step out again.
@@ -194,26 +250,22 @@ func renderColdHomeClause(b *strings.Builder, v *ColdSelfView) {
 }
 
 // renderFrostGarment writes the garment tail of the frost line (LLM-1361): what
-// a threadbare coat does, and what a sound one would. The sellers are named with
-// no destination to walk to, unlike the storm tail: frost comes only at night,
-// when shops are shut, and a walk to a shut door is more time in the frost.
+// a threadbare coat does, what a sound one would, and where one is sold.
 func renderFrostGarment(b *strings.Builder, v *ColdSelfView) {
+	sold := len(v.CoatVendors) > 0 || len(v.ShutCoatShops) > 0
 	if v.GarmentThreadbare {
 		b.WriteString("The warm clothes you carry are worn thin: they turn about half of the frost, and the rest finds its way through.")
-	}
-	if len(v.CoatVendors) > 0 {
-		if v.GarmentThreadbare {
-			b.WriteString(" ")
+		if !sold {
+			b.WriteString("\n")
+			return
 		}
-		names := make([]string, 0, len(v.CoatVendors))
-		for _, vendor := range v.CoatVendors {
-			names = append(names, sim.WithDefiniteArticle(vendor.StructureLabel))
-		}
-		fmt.Fprintf(b, "A sound cloak would keep the frost off you altogether; you could buy one by day at %s.", joinNames(names))
+		b.WriteString(" ")
 	}
-	if v.GarmentThreadbare || len(v.CoatVendors) > 0 {
-		b.WriteString("\n")
+	if !sold {
+		return
 	}
+	b.WriteString("A sound cloak would keep the frost off you altogether.")
+	renderCoatSellers(b, v)
 }
 
 // renderColdGarment writes the LLM-410/LLM-422 warm-garment tail of the storm-
@@ -229,23 +281,40 @@ func renderColdGarment(b *strings.Builder, v *ColdSelfView) {
 		// Worn thin: the coat still helps but the wind is getting through, and it
 		// won't last. Point at a fresh one when a seller has it; else just the fact.
 		b.WriteString("The warm clothes you carry are worn thin — they turn some of the cold, but the wind finds its way through now, and they won't hold much longer. ")
-		if len(v.CoatVendors) == 0 {
-			b.WriteString("A fresh cloak would keep you working out here.\n")
-			return
-		}
-		b.WriteString("A fresh cloak would keep you working out here. Use move_to to reach a seller, then pay_with_item once you arrive:\n")
-		renderWalkToVendors(b, v.CoatVendors)
+		b.WriteString("A fresh cloak would keep you working out here.")
+		renderCoatSellers(b, v)
 		return
 	}
 	if v.HasWarmGarment {
 		b.WriteString("The warm clothes you carry are holding the worst of the cold off you — enough to keep working out here, though a fire indoors would drive the chill out entirely.\n")
 		return
 	}
-	if len(v.CoatVendors) == 0 {
+	if len(v.CoatVendors) == 0 && len(v.ShutCoatShops) == 0 {
 		return
 	}
-	b.WriteString("A warm cloak would keep the worst of it off and let you keep working out here. Use move_to to reach a seller, then pay_with_item once you arrive:\n")
-	renderWalkToVendors(b, v.CoatVendors)
+	b.WriteString("A warm cloak would keep the worst of it off and let you keep working out here.")
+	renderCoatSellers(b, v)
+}
+
+// renderCoatSellers ends a garment tail, in a storm and in a frost alike: the open
+// shops as places to walk to, or else each shut one as a fact, with no
+// "(destination: …)" for the model to follow to a shut door. Closes the line also
+// when nobody sells one.
+func renderCoatSellers(b *strings.Builder, v *ColdSelfView) {
+	if len(v.CoatVendors) > 0 {
+		b.WriteString(" Use move_to to reach a seller, then pay_with_item once you arrive:\n")
+		renderWalkToVendors(b, v.CoatVendors)
+		return
+	}
+	for _, shop := range v.ShutCoatShops {
+		fmt.Fprintf(b, " %s has one for sale", capitalizeFirst(sim.WithDefiniteArticle(sanitizeInline(shop.StructureLabel))))
+		if shop.Hours == "" {
+			b.WriteString(closedBusinessAnnotation + ".")
+			continue
+		}
+		fmt.Fprintf(b, ", but the shop stays shut %s.", shop.Hours)
+	}
+	b.WriteString("\n")
 }
 
 // HearthView is the at-the-hearth stoke cue. Non-nil only when the actor is

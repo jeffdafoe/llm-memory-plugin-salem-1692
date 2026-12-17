@@ -315,6 +315,13 @@ type Snapshot struct {
 	// the cold sweep does. 0 (also on a hand-built snapshot) is no frost.
 	ColdFrostPerMinuteX100 int
 
+	// ColdStormIndoorsPerMinuteX100 and ColdNightMultiplierX100 mirror the
+	// WorldSettings knobs so the cold self-line asks StormRateX100 with the same
+	// values the cold sweep does: it says the cold still creeps in under a roof with
+	// no fire only while the sweep raises it there.
+	ColdStormIndoorsPerMinuteX100 int
+	ColdNightMultiplierX100       int
+
 	// Appearances is each actor's clothes as last announced to clients (LLM-1067,
 	// AnnounceAppearances): what a client loading now is given, so the next change
 	// announced finds every client with the same. Replaced whole, never written.

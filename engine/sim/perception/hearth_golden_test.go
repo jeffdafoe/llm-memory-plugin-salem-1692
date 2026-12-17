@@ -47,7 +47,7 @@ func coldOutdoorsInStorm() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 }
 
 // coldInUnheatedRoomStorm: mild cold, inside a plain hearthless structure,
-// storm — the roof-is-easing-it branch.
+// storm — the roof branch: no fire warms the room, so the cold still creeps in.
 func coldInUnheatedRoomStorm() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	now := 720
 	lewis := &sim.ActorSnapshot{
@@ -60,6 +60,9 @@ func coldInUnheatedRoomStorm() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 		Needs:             map[sim.NeedKey]int{sim.ColdNeedKey: 11}, // mild ("chilled")
 	}
 	snap := &sim.Snapshot{
+		ColdStormIndoorsPerMinuteX100: sim.DefaultColdStormIndoorsPerMinuteX100,
+		ColdNightMultiplierX100:       sim.DefaultColdNightMultiplierX100,
+
 		PublishedAt:      hearthClock,
 		LocalMinuteOfDay: &now,
 		NeedThresholds:   sim.NeedThresholds{},
@@ -534,11 +537,11 @@ func TestGoldensColdAlwaysShowsFreeRelief(t *testing.T) {
 		"You're perished with cold",
 	}
 	freeRelief := []string{
-		"Any roof will stop the worst of it",     // outdoors in a storm: shelter, free
-		"Any roof will stop the frost",           // outdoors on a frost night: shelter, free
-		"staying in is easing it",                // indoors unheated: already sheltering
-		"working the chill out of you",           // by a lit fire: already warming
-		"the chill is easing off you on its own", // clear sky: passing on its own
+		"Any roof will stop the worst of it",              // outdoors in a storm: shelter, free
+		"Any roof will stop the frost",                    // outdoors on a frost night: shelter, free
+		"You do best under it until the storm has passed", // indoors unheated: already sheltering, and it ends
+		"working the chill out of you",                    // by a lit fire: already warming
+		"the chill is easing off you on its own",          // clear sky: passing on its own
 	}
 	for _, sc := range perceptionScenarios {
 		sc := sc
@@ -625,10 +628,10 @@ func coldAfterSweep(t *testing.T, snap *sim.Snapshot, a *sim.ActorSnapshot) int 
 		Settings: sim.WorldSettings{
 			ColdFrostPerMinuteX100:             snap.ColdFrostPerMinuteX100,
 			ColdStormOutdoorsPerMinuteX100:     sim.DefaultColdStormOutdoorsPerMinuteX100,
-			ColdStormIndoorsPerMinuteX100:      sim.DefaultColdStormIndoorsPerMinuteX100,
+			ColdStormIndoorsPerMinuteX100:      snap.ColdStormIndoorsPerMinuteX100,
 			ColdWarmGarmentPerMinuteX100:       sim.DefaultColdWarmGarmentPerMinuteX100,
 			ColdThreadbareGarmentPerMinuteX100: sim.DefaultColdThreadbareGarmentPerMinuteX100,
-			ColdNightMultiplierX100:            sim.DefaultColdNightMultiplierX100,
+			ColdNightMultiplierX100:            snap.ColdNightMultiplierX100,
 			ColdWarmRecoveryPerMinuteX100:      sim.DefaultColdWarmRecoveryPerMinuteX100,
 			ColdClearRecoveryPerMinuteX100:     sim.DefaultColdClearRecoveryPerMinuteX100,
 			GarmentThreadbareFractionX100:      snap.GarmentThreadbareFractionX100,
