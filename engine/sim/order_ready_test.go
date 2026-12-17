@@ -782,12 +782,18 @@ func TestMessengerHandsOverAPaidOrder(t *testing.T) {
 	var said []string
 	var delivered []sim.OrderDelivered
 	mustSend(t, w, func(world *sim.World) {
-		world.Subscribe(sim.SubscriberFunc(func(_ *sim.World, evt sim.Event) {
+		world.Subscribe(sim.SubscriberFunc(func(w *sim.World, evt sim.Event) {
 			switch e := evt.(type) {
 			case *sim.Spoke:
 				said = append(said, string(e.SpeakerID)+": "+e.Text)
 			case *sim.OrderDelivered:
 				delivered = append(delivered, *e)
+			}
+			// Whoever hears of it finds it done: the order closed and both packs right.
+			if his := w.Actors[ezekiel].Inventory["shovel"]; his == 0 {
+				if o := w.Orders[1]; o.State != sim.OrderStateDelivered || w.Actors[elizabeth].Inventory["shovel"] != 1 {
+					t.Errorf("%T: the shovel has left him, and the order is %s with %d shovels in her pack", evt, o.State, w.Actors[elizabeth].Inventory["shovel"])
+				}
 			}
 		}))
 	})
@@ -905,6 +911,38 @@ func TestMessengerFindsTheOrderHandedOver(t *testing.T) {
 	}
 	if got := lastOutcome(t, w).Outcome; got != "order_closed" {
 		t.Errorf("outcome = %q, want order_closed", got)
+	}
+}
+
+// What the maker reads when he comes back, against what is true by then.
+func TestFailedErrandSaysOnlyWhatIsTrue(t *testing.T) {
+	asleep := func(world *sim.World) {
+		until := madeAt.AddDate(10, 0, 0)
+		world.Actors[elizabeth].SleepingUntil = &until
+	}
+	const reason = "Zechariah Fox came back: Elizabeth Ellis was asleep, and was not woken."
+	for _, tc := range []struct {
+		name   string
+		change func(*sim.World)
+		want   string
+	}{
+		{"she knows nothing", func(*sim.World) {}, " The shovel is still yours to keep by for them, and they do not know yet that the order is made."},
+		{"she had word before", func(world *sim.World) { world.Orders[1].WordGivenAt = &madeAt }, " The shovel is still yours to keep by for them."},
+		{"he used the shovel meanwhile", func(world *sim.World) { delete(world.Actors[ezekiel].Inventory, "shovel") }, " The shovel you made for them is no longer in your stores."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, stop := goodsWorld(t)
+			defer stop()
+			id := sendMessenger(t, w)
+			toBuyer(t, w, id)
+			mustSend(t, w, asleep)
+			mustSend(t, w, tc.change)
+			runDeliver(t, w, id)
+			putMessengerAt(t, w, id, smithy)
+			if got := notices(t, w, ezekiel); len(got) != 1 || got[0] != reason+tc.want {
+				t.Errorf("his notice = %q, want %q", got, reason+tc.want)
+			}
+		})
 	}
 }
 

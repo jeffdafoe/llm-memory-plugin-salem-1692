@@ -238,14 +238,20 @@ func setByClause(o OrderView) string {
 		s += fmt.Sprintf("; the messenger is taking it to %s", buyer)
 	case v.ErrandOut:
 		s += fmt.Sprintf("; the messenger is out with word of it to %s", buyer)
+	case v.Failed != "":
+		switch v.Failed {
+		case sim.OrderErrandAsleep:
+			s += fmt.Sprintf("; the messenger found %s asleep", buyer)
+		case sim.OrderErrandAtCourt:
+			s += fmt.Sprintf("; the messenger found %s before the court", buyer)
+		default:
+			s += fmt.Sprintf("; the messenger did not reach %s", buyer)
+		}
+		if !v.WordGiven {
+			s += ", so they have had no word of it yet"
+		}
 	case v.WordGiven:
 		s += fmt.Sprintf("; %s has had word of it and can come for it", buyer)
-	case v.Failed == sim.OrderErrandAsleep:
-		s += fmt.Sprintf("; the messenger found %s asleep, so they have had no word of it yet", buyer)
-	case v.Failed == sim.OrderErrandAtCourt:
-		s += fmt.Sprintf("; the messenger found %s before the court, so they have had no word of it yet", buyer)
-	case v.Failed != "":
-		s += fmt.Sprintf("; the messenger did not reach %s, so they have had no word of it yet", buyer)
 	default:
 		s += fmt.Sprintf("; %s is not here and has had no word of it", buyer)
 	}
@@ -276,12 +282,13 @@ func renderSendMessenger(b *strings.Builder, orders []OrderView) {
 	if messenger == "" {
 		return
 	}
+	// The rule is sim.OrderIsCarried.
 	does := "takes the goods to the buyer and hands them over"
 	switch {
 	case carried && word:
-		does += " if they are paid for, or brings word that they are ready if money is still due"
+		does += " if the order is paid for and for the buyer alone, and otherwise only brings word that it is ready"
 	case word:
-		does = "brings the buyer word that it is ready, and they come to pay and collect"
+		does = "brings the buyer word that it is ready, and they come for it"
 	}
 	fmt.Fprintf(b, "If you wish, you can send the messenger about a finished order: call send_messenger with the order's number as order_id. %s comes to your shop for it, so you need not leave your work, and it costs you nothing. The messenger %s.\n",
 		messenger, does)

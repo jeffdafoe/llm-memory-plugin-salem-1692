@@ -222,6 +222,36 @@ func TestSendMessengerIsNamedOnlyWhenItCanBeSent(t *testing.T) {
 	}
 }
 
+// The instruction says what the messenger does by the rule that decides it
+// (sim.OrderIsCarried): an order for somebody else is not carried, paid or not.
+func TestSendMessengerInstructionFollowsTheRule(t *testing.T) {
+	const carries, tells = "takes the goods to the buyer and hands them over", "brings the buyer word that it is ready, and they come for it"
+	forOthers := func(s *sim.Snapshot) {
+		s.Orders[shovelOrderID].ConsumerIDs = []sim.ActorID{"james"}
+		s.Actors["james"] = &sim.ActorSnapshot{DisplayName: "Moses James"}
+	}
+	second := func(s *sim.Snapshot) {
+		o := *s.Orders[shovelOrderID]
+		o.ID, o.ConsumerIDs = 18216, []sim.ActorID{shovelBuyer}
+		s.Orders[o.ID] = &o
+		s.Actors[shovelMaker].Inventory["shovel"] = 2
+	}
+	for _, tc := range []struct {
+		name    string
+		changes []func(*sim.Snapshot)
+		want    string
+	}{
+		{"paid", nil, carries + "."},
+		{"money due", []func(*sim.Snapshot){balanceDue}, tells},
+		{"paid, for somebody else", []func(*sim.Snapshot){forOthers}, tells},
+		{"one of each", []func(*sim.Snapshot){forOthers, second}, carries + " if the order is paid for and for the buyer alone, and otherwise only brings word that it is ready."},
+	} {
+		if got := promptAt(finishedShovelSnap(tc.changes...), shovelMaker); !strings.Contains(got, tc.want) {
+			t.Errorf("%s: %q is missing:\n%s", tc.name, tc.want, got)
+		}
+	}
+}
+
 // A buyer who has had word is sent to fetch the goods, and the return-to-post line
 // does not pull her back, in the states where she can; in every other state she keeps
 // the fact and gets no place to walk to (LLM-518's walk back and forth).

@@ -64,7 +64,7 @@ func init() {
 				})
 				snap.Actors[shovelMaker].Notices = []sim.ChangeNotice{{
 					ID: 1, OccurredAt: snap.PublishedAt.Add(-10 * time.Minute),
-					Data: sim.OrderErrandFailedChange{MessengerName: "Zechariah Fox", BuyerName: "Elizabeth Ellis", Goods: "shovel", Why: sim.OrderErrandAsleep, Carried: true},
+					Data: sim.OrderErrandFailedChange{MessengerName: "Zechariah Fox", BuyerName: "Elizabeth Ellis", Goods: "shovel", Why: sim.OrderErrandAsleep, GoodsThere: true},
 				}}
 				return snap, shovelMaker, []sim.WarrantMeta{{TriggerActorID: shovelMaker, Reason: sim.ChangeNoticeWarrantReason{}}}
 			},

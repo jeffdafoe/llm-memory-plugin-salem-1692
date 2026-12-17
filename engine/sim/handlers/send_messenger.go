@@ -49,8 +49,8 @@ var sendMessengerSchema = json.RawMessage(`{
 }`)
 
 const sendMessengerDescription = "Send the messenger to a buyer who is not here, about an order of theirs that is finished. " +
-	"If it is paid in full, the messenger takes the goods to the buyer and hands them over. " +
-	"If money is still due, the messenger only brings word that it is ready, and the buyer comes to pay and collect. " +
+	"If it is paid in full and for the buyer alone, the messenger takes the goods to the buyer and hands them over. " +
+	"Otherwise the messenger only brings word that it is ready, and the buyer comes for it. " +
 	"The messenger comes to your shop for it, so you stay at your work. It costs nothing. This does not end your turn."
 
 // DecodeSendMessengerArgs parses the raw arguments, with the checks JSON Schema states

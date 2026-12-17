@@ -371,6 +371,10 @@ func handOverOrder(w *World, e *summonErrand, o *Order, buyer *Actor, now time.T
 		failOrderErrand(w, e, OrderErrandGoodsGone, now)
 		return
 	}
+	// Closed before anything is said about it: speech and notices run subscribers at
+	// once, and none of them may find the goods moved and the order still open.
+	o.byMessenger = true
+	flipOrderTerminal(w, o, OrderStateDelivered, now)
 	change := OrderBroughtChange{
 		Role:          OrderRoleBuyer,
 		MessengerName: targetDisplayName(w, e.MessengerID),
@@ -394,8 +398,6 @@ func handOverOrder(w *World, e *summonErrand, o *Order, buyer *Actor, now time.T
 			log.Printf("sim/summon: errand %d RecordInteraction %q about %q: %v", e.ID, f.of, f.about, err)
 		}
 	}
-	o.byMessenger = true
-	flipOrderTerminal(w, o, OrderStateDelivered, now)
 	endOrderErrand(w, e, "handed_over", now)
 }
 
@@ -475,13 +477,16 @@ func tellOrderErrandFailed(w *World, e *summonErrand, now time.Time) {
 		return
 	}
 	o.ErrandFailed, o.ErrandFailedAt = e.Failure, now
+	// He may have used the goods himself meanwhile, so look before saying they are there.
+	markFinishedOrders(w, o.SellerID, now)
 	RecordChangeNotice(w, w.Actors[e.SummonerID], OrderErrandFailedChange{
 		MessengerName: targetDisplayName(w, e.MessengerID),
 		BuyerName:     targetDisplayName(w, e.TargetID),
 		Goods:         orderGoodsPhrase(w, o),
 		Plural:        orderGoodsQty(o) > 1,
 		Why:           e.Failure,
-		Carried:       OrderIsCarried(o),
+		GoodsThere:    o.GoodsReadyAt != nil,
+		Told:          o.WordGivenAt != nil,
 	}, now)
 }
 
@@ -600,14 +605,15 @@ type OrderErrandFailedChange struct {
 	Goods         string
 	Plural        bool
 	Why           OrderErrandFailure
-	Carried       bool // he had the goods with him to hand over
+	GoodsThere    bool // the goods are still in the maker's pack
+	Told          bool // the buyer had word of the order before this errand
 }
 
 func (OrderErrandFailedChange) isNoticeData()    {}
 func (OrderErrandFailedChange) Kind() NoticeKind { return NoticeKindOrderErrandFailed }
 
-// Line is the failure as the maker reads it. It ends on what is still true: the
-// goods are there and the buyer does not know.
+// Line is the failure as the maker reads it. It ends on what is still true: where the
+// goods are, and whether the buyer knows of them.
 func (c OrderErrandFailedChange) Line() string {
 	var b strings.Builder
 	switch c.Why {
@@ -623,11 +629,15 @@ func (c OrderErrandFailedChange) Line() string {
 	default:
 		fmt.Fprintf(&b, "%s came back without finding %s.", c.MessengerName, c.BuyerName)
 	}
-	if c.Carried {
-		fmt.Fprintf(&b, " The %s %s back with you, set by for them, and they do not know yet that the order is made.", c.Goods, isAre(c.Plural))
+	if !c.GoodsThere {
+		fmt.Fprintf(&b, " The %s you made for them %s no longer in your stores.", c.Goods, isAre(c.Plural))
 		return b.String()
 	}
-	fmt.Fprintf(&b, " They do not know yet that the %s %s made. The goods are still with you, set by for them.", c.Goods, isAre(c.Plural))
+	fmt.Fprintf(&b, " The %s %s still yours to keep by for them", c.Goods, isAre(c.Plural))
+	if !c.Told {
+		b.WriteString(", and they do not know yet that the order is made")
+	}
+	b.WriteString(".")
 	return b.String()
 }
 
