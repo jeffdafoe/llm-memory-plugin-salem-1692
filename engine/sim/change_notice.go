@@ -28,9 +28,9 @@ import (
 // notice never doubles a memory row.
 //
 // The inbox outlives a restart (change_notice_store.go). It is saved at the DB
-// checkpoint, together with the changes it tells of: after a crash, a notice read
-// since the last DB checkpoint is told a second time, and a change that the crash
-// undid leaves no notice. It is not an audit ledger: it is bounded by age
+// checkpoint, together with the changes it tells of. A change that a crash undid
+// leaves no notice. A notice that was saved, and read since the last DB checkpoint,
+// is told a second time after a crash. It is not an audit ledger: it is bounded by age
 // (NoticeRetention) and by count (MaxNoticesPerActor); a count overflow drops
 // the oldest notice and leaves an explicit marker (NoticeOverflow).
 //

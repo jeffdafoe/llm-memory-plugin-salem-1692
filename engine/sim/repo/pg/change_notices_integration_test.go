@@ -417,6 +417,9 @@ func TestIntegration_Notices_WhoCannotTakeATurn(t *testing.T) {
 	if _, _, asked := v.inbox(noticeSleeper); asked {
 		t.Error("the start asked for a turn of somebody who still sleeps")
 	}
+	if _, _, asked := v.inbox(noticeAwake); !asked {
+		t.Error("the start asked for no turn of somebody on a break")
+	}
 	v.wake(v.now.Add(time.Minute))
 	if p, _ := v.turn(noticeSleeper, v.now.Add(2*time.Minute)); noticeSection(p.Text) == "" {
 		t.Error("the waking turn does not tell the notice")
@@ -426,6 +429,11 @@ func TestIntegration_Notices_WhoCannotTakeATurn(t *testing.T) {
 	if _, _, asked := v.inbox(noticeAwake); asked {
 		t.Fatal("the asked-for turn did not go stale during the break, so the test shows nothing")
 	}
+	v.do(func(*sim.World) {
+		if v.due[noticeAwake] != nil {
+			t.Error("a turn began during the break")
+		}
+	})
 	v.send(sim.ExpireEndedBreaks(breakEnd.Add(time.Second)))
 	if p, _ := v.turn(noticeAwake, breakEnd.Add(time.Minute)); noticeSection(p.Text) == "" {
 		t.Error("the turn after the break does not tell the notice")
