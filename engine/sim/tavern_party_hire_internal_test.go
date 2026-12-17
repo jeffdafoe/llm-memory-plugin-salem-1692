@@ -156,6 +156,13 @@ func TestPartyGuestsStandingOffer(t *testing.T) {
 			if o.State != LaborStatePending || lewis.MoveIntent != nil || lewis.CurrentHuddleID != "hud" || partyPlace(w, "lewis") == "" {
 				t.Errorf("offer %s, Lewis walking %v in conversation %q: want the offer pending and Lewis at the party", o.State, lewis.MoveIntent != nil, lewis.CurrentHuddleID)
 			}
+			// The very offer that was refused is good again when the party is over.
+			endTavernParty(w, partyHireNow)
+			if _, err := AcceptWork(tc.responder, o.ID, partyHireNow).Fn(w); err != nil || o.State != LaborStateEnRoute {
+				t.Errorf("after the party: %v, offer %s, want en route", err, o.State)
+			}
+
+			w, o = standing()
 			if _, err := DeclineWork(tc.responder, o.ID, partyHireNow).Fn(w); err != nil || o.State != LaborStateDeclined {
 				t.Errorf("DeclineWork: %v, offer %s", err, o.State)
 			}
@@ -175,12 +182,6 @@ func TestPartyGuestsStandingOffer(t *testing.T) {
 			w, o = standing()
 			if _, err := AcceptWork(tc.responder, o.ID, o.ExpiresAt).Fn(w); err != nil || o.State != LaborStateExpired {
 				t.Errorf("past its time: %v, offer %s, want expired", err, o.State)
-			}
-
-			w, o = standing()
-			endTavernParty(w, partyHireNow)
-			if _, err := AcceptWork(tc.responder, o.ID, partyHireNow).Fn(w); err != nil || o.State != LaborStateEnRoute {
-				t.Errorf("after the party: %v, offer %s, want en route", err, o.State)
 			}
 		})
 	}
