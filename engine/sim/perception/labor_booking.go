@@ -70,7 +70,7 @@ func promisedTo(snap *sim.Snapshot, workerID, employerID sim.ActorID) bool {
 // opening, either or neither. The snapshot side of sim's resolveLaborStart; a job for now
 // is judged by the shortest length there is, because its length is not known yet.
 func laborStarts(snap *sim.Snapshot, employer *sim.ActorSnapshot, workerID sim.ActorID) (now, later bool) {
-	now = !awayFromShutPost(snap, employer) && !promisedSoon(snap, workerID, hireSendsToWorkplace(snap, employer, snap.Actors[workerID]))
+	now = !awayFromShutPost(snap, employer) && !partyGuest(snap.Actors[workerID]) && !promisedSoon(snap, workerID, hireSendsToWorkplace(snap, employer, snap.Actors[workerID]))
 	if _, opens := nextShopOpening(snap, employer); opens {
 		later = bookingOf(snap, workerID) == nil
 	}
@@ -258,6 +258,11 @@ func hireStartsClause(p *Payload, nameOf func(sim.ActorID) string) string {
 	for _, id := range p.HireNow {
 		if !containsActor(p.HireLater, id) {
 			clause += fmt.Sprintf(" %s has other work promised, and can only do a job that starts now.", nameOf(id))
+		}
+	}
+	for _, id := range p.HireLater {
+		if !containsActor(p.HireNow, id) {
+			clause += fmt.Sprintf(" %s can only promise work for the next opening.", nameOf(id))
 		}
 	}
 	return clause

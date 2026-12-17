@@ -205,8 +205,10 @@ func SolicitWorkStarting(workerID ActorID, employerName string, reward int, rewa
 					"you aren't taken on as a worker — only villagers minded up as workers can offer their labor for pay.",
 				)
 			}
-			if err := partyGuestWorkRefusal(w, worker, workerID); err != nil {
-				return nil, err
+			if start != LaborStartNextOpening {
+				if err := partyGuestWorkRefusal(w, worker, workerID); err != nil {
+					return nil, err
+				}
 			}
 			if worker.MoveIntent != nil {
 				return nil, errors.New(
@@ -557,8 +559,10 @@ func OfferWorkStarting(employerID ActorID, workerName string, reward int, reward
 				)
 			}
 
-			if err := partyGuestWorkRefusal(w, worker, employerID); err != nil {
-				return nil, err
+			if start != LaborStartNextOpening {
+				if err := partyGuestWorkRefusal(w, worker, employerID); err != nil {
+					return nil, err
+				}
 			}
 
 			// One live job per worker, ledger-authoritative (a Working offer occupies
@@ -667,20 +671,20 @@ func OfferWorkStarting(employerID ActorID, workerName string, reward int, reward
 	}
 }
 
-// partyGuestWorkRefusal is why a guest of the Tavern party takes no work for pay until
-// it is over (LLM-1351), worded for whoever made the call; nil when worker is no guest.
-// Taking a job starts the walk to it at once, so a guest who could be hired would leave
-// the party. Perception reads the same fact from ActorSnapshot.PartyAt (partyGuest), so
+// partyGuestWorkRefusal is why a guest of the Tavern party takes no work that begins now
+// until it is over (LLM-1351), worded for whoever made the call; nil when worker is no
+// guest. Taking such a job starts the walk to it at once, so the guest would leave the
+// party. Work for the next opening leaves them there, and they may promise it (LLM-1352). Perception reads the same fact from ActorSnapshot.PartyAt (partyGuest), so
 // the cues and tools are gone before a call can get here.
 func partyGuestWorkRefusal(w *World, worker *Actor, callerID ActorID) error {
 	if partyPlace(w, worker.ID) == "" {
 		return nil
 	}
 	if worker.ID == callerID {
-		return errors.New("you are a guest at the party in the Tavern — take no work for pay until it is over, and enjoy the company.")
+		return errors.New("you are a guest at the party in the Tavern — take no work for pay until it is over, and enjoy the company. Work for later you may promise, with starts \"next_opening\".")
 	}
 	return fmt.Errorf(
-		"%s is a guest at the party in the Tavern and takes no work for pay until it is over — leave them to enjoy it.",
+		"%s is a guest at the party in the Tavern and takes no work for pay until it is over — leave them to enjoy it. Work for later they may promise, with starts \"next_opening\".",
 		worker.DisplayName,
 	)
 }
@@ -789,7 +793,8 @@ func AcceptWorkSaying(callerID ActorID, laborID LaborID, say string, hasNewNews 
 			// Tavern party while this offer stood. The offer is not spent, so it can
 			// still be answered if the party is over before its TTL is. Ahead of
 			// co-presence, so that a guest called from elsewhere gets this reason too.
-			if worker := w.Actors[offer.WorkerID]; worker != nil {
+			// A job for the next opening takes nobody away, so it can be promised (LLM-1352).
+			if worker := w.Actors[offer.WorkerID]; worker != nil && !offer.StartsAt.After(at) {
 				if err := partyGuestWorkRefusal(w, worker, callerID); err != nil {
 					return nil, err
 				}

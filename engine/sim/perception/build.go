@@ -5991,10 +5991,10 @@ func buildLaborOffersForMe(snap *sim.Snapshot, subject sim.ActorID) []LaborOffer
 	}
 	var ids []sim.LaborID
 	for id, o := range snap.LaborLedger {
-		if o == nil || o.State != sim.LaborStatePending {
-			continue
+		if !laborOfferLivePending(o, snap.PublishedAt) {
+			continue // also one that has run out and waits for the sweep: an accept would fail
 		}
-		if o.Responder() != subject || partyGuest(snap.Actors[o.WorkerID]) {
+		if o.Responder() != subject || waitsForParty(snap, o) {
 			continue
 		}
 		ids = append(ids, id)
@@ -6375,7 +6375,7 @@ func subjectHasLaborOfferToAnswer(snap *sim.Snapshot, subject sim.ActorID) bool 
 		return false
 	}
 	for _, o := range snap.LaborLedger {
-		if laborOfferLivePending(o, snap.PublishedAt) && o.Responder() == subject && !partyGuest(snap.Actors[o.WorkerID]) {
+		if laborOfferLivePending(o, snap.PublishedAt) && o.Responder() == subject && !waitsForParty(snap, o) {
 			return true
 		}
 	}
@@ -6387,6 +6387,13 @@ func subjectHasLaborOfferToAnswer(snap *sim.Snapshot, subject sim.ActorID) bool 
 // side of sim's partyGuestWorkRefusal.
 func partyGuest(a *sim.ActorSnapshot) bool {
 	return a != nil && a.PartyAt != ""
+}
+
+// waitsForParty reports whether an offer cannot be taken up before the party is over: its
+// worker is a guest, and it begins with the accept. One for the next opening can be
+// answered now, because it takes nobody away (LLM-1352).
+func waitsForParty(snap *sim.Snapshot, o *sim.LaborOffer) bool {
+	return partyGuest(snap.Actors[o.WorkerID]) && !o.StartsAt.After(snap.PublishedAt)
 }
 
 // subjectIsWorker reports whether the subject carries the AttrWorker marker,
@@ -6890,7 +6897,7 @@ func isHireableWorker(snap *sim.Snapshot, subjectID sim.ActorID, subject *sim.Ac
 	if _, acquainted := subject.Acquaintances[other.DisplayName]; !acquainted {
 		return false
 	}
-	if householdOrCrew(subject, other) || partyGuest(other) {
+	if householdOrCrew(subject, other) {
 		return false
 	}
 	if workerDeclinedSubject(snap, subjectID, candidate) {

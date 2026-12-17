@@ -42,8 +42,8 @@ func offerPartyJob(w *World, employer ActorID, worker string) (LaborOfferResult,
 
 func wantPartyRefusal(t *testing.T, what string, err error, names string) {
 	t.Helper()
-	if err == nil || !strings.Contains(err.Error(), "party") || !strings.Contains(err.Error(), names) {
-		t.Errorf("%s: err = %v, want a refusal that names the party and says %q", what, err, names)
+	if err == nil || !strings.Contains(err.Error(), "party") || !strings.Contains(err.Error(), names) || !strings.Contains(err.Error(), "next_opening") {
+		t.Errorf("%s: err = %v, want a refusal that names the party and next_opening, and says %q", what, err, names)
 	}
 }
 
@@ -97,6 +97,37 @@ func TestPartyGuestCannotBeHired(t *testing.T) {
 				t.Errorf("the refused offer is in the ledger: %+v", w.LaborLedger)
 			}
 		})
+	}
+}
+
+// TestPartyGuestPromisesWorkForTheMorning — LLM-1352: the deal that Josiah and Lewis wanted
+// on 16 December. It can be struck at the party by either side, and Lewis stays there.
+func TestPartyGuestPromisesWorkForTheMorning(t *testing.T) {
+	for _, byOwner := range []bool{true, false} {
+		w := partyHireRoom()
+		w.Settings.Location = time.UTC
+		opens, closes := 9*60, 21*60
+		w.Actors["josiah"].ScheduleStartMin, w.Actors["josiah"].ScheduleEndMin = &opens, &closes
+		offer, answerer := OfferWorkStarting("josiah", "Lewis Walker", 10, nil, 240, LaborStartNextOpening, partyHireNow), ActorID("lewis")
+		if !byOwner {
+			offer, answerer = SolicitWorkStarting("lewis", "Josiah Thorne", 10, nil, 240, LaborStartNextOpening, partyHireNow), "josiah"
+		}
+		if _, err := offer.Fn(w); err != nil {
+			t.Fatalf("byOwner=%v: offer: %v", byOwner, err)
+		}
+		var o *LaborOffer
+		for _, x := range w.LaborLedger {
+			o = x
+		}
+		if _, err := AcceptWork(answerer, o.ID, partyHireNow).Fn(w); err != nil {
+			t.Fatalf("byOwner=%v: accept: %v", byOwner, err)
+		}
+		tendTavernParty(w, partyHireNow)
+		lewis := w.Actors["lewis"]
+		if o.State != LaborStateBooked || lewis.MoveIntent != nil || lewis.CurrentHuddleID != "hud" || partyPlace(w, "lewis") == "" {
+			t.Errorf("byOwner=%v: offer %s, walking %v, conversation %q, at the party %v; want booked and Lewis where he was",
+				byOwner, o.State, lewis.MoveIntent != nil, lewis.CurrentHuddleID, partyPlace(w, "lewis") != "")
+		}
 	}
 }
 

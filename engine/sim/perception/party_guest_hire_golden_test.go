@@ -2,6 +2,7 @@ package perception
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -9,7 +10,7 @@ import (
 )
 
 // party_guest_hire_golden_test.go — LLM-1351: a guest at the Tavern party is not for
-// hire until it is over. The scene is 16 December 2026: Josiah Thorne, whose store is
+// hire now until it is over; what they may do is promise work for later (LLM-1352). The scene is 16 December 2026: Josiah Thorne, whose store is
 // open until nine, sat in the Tavern at eight and hired Lewis Walker, the only fiddler,
 // "come morning". Accepting a job starts the walk to it at once, so Lewis left for the
 // empty store eight seconds after he came in.
@@ -17,9 +18,9 @@ import (
 func init() {
 	perceptionScenarios = append(perceptionScenarios,
 		perceptionScenario{
-			name: "owner_at_party_hires_no_guest",
+			name: "owner_at_party_hires_guest_for_morning_only",
 			summary: "LLM-1351: Josiah Thorne, on shift and away from his open store, in the Tavern at 20:00 with Lewis " +
-				"Walker, a worker who was called to the party. The golden pins the absence of the offer_work cue.",
+				"Walker, a worker who was called to the party. The golden pins a cue that offers the next opening only.",
 			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 				return partyHireSnapshot("josiah")
 			},
@@ -27,7 +28,7 @@ func init() {
 		perceptionScenario{
 			name: "owner_at_party_can_hire_who_is_no_guest",
 			summary: "LLM-1351: the same evening with Anne Walker beside them. She takes work for pay too and came of " +
-				"her own accord. The offer_work cue names her and not Lewis.",
+				"her own accord. The offer_work cue names both, and says that Lewis can only promise work for the next opening.",
 			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 				snap, id, warrants := partyHireSnapshot("josiah")
 				addAnneToPartyHire(snap)
@@ -103,6 +104,37 @@ func addAnneToPartyHire(snap *sim.Snapshot) {
 	snap.Huddles["h1"].Members["anne"] = struct{}{}
 }
 
+// TestPartyGuestMayPromiseWork — LLM-1352: the evening that started both tickets. Josiah
+// may ask Lewis for the morning, and Lewis is asked to answer.
+func TestPartyGuestMayPromiseWork(t *testing.T) {
+	snap, _, _ := partyHireSnapshot("josiah")
+	p := Build(snap, "josiah", nil)
+	if !slices.Contains(p.HireLater, "lewis") || slices.Contains(p.HireNow, "lewis") {
+		t.Errorf("Josiah may hire Lewis now %v, later %v; want later only", p.HireNow, p.HireLater)
+	}
+	addPartyHireOffer(snap, "josiah")
+	snap.LaborLedger[39].StartsAt = snap.PublishedAt.Add(13 * time.Hour)
+	if got := Build(snap, "lewis", nil).LaborOffersForMe; len(got) != 1 || got[0].StartsWhen != "tomorrow at 9 in the morning" {
+		t.Errorf("Lewis is asked %+v, want the offer for the morning", got)
+	}
+	// What he reads: the offer and the tools to answer it, until it runs out.
+	asked := func(what string, want bool) {
+		t.Helper()
+		out := combinedPrompt(Render(Build(snap, "lewis", nil), DefaultRenderConfig()))
+		if got := strings.Contains(out, "Respond with accept_work or decline_work"); got != want {
+			t.Errorf("%s: Lewis is asked to answer = %v, want %v", what, got, want)
+		}
+		if got := subjectHasLaborOfferToAnswer(snap, "lewis"); got != want {
+			t.Errorf("%s: an answer is owed = %v, want %v", what, got, want)
+		}
+	}
+	asked("for the morning", true)
+	snap.LaborLedger[39].ExpiresAt = snap.PublishedAt
+	asked("for the morning, run out", false)
+	addPartyHireOffer(snap, "josiah")
+	asked("for now", false)
+}
+
 // addPartyHireOffer puts a job for Lewis at Josiah's on the table, offered by `by`.
 func addPartyHireOffer(snap *sim.Snapshot, by sim.ActorID) {
 	snap.LaborLedger = map[sim.LaborID]*sim.LaborOffer{39: {
@@ -134,8 +166,8 @@ func TestPartyGuestIsNotForHire(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			snap, _, _ := partyHireSnapshot("josiah")
 			tc.mutate(snap.Actors["lewis"])
-			if got := slices.Contains(Build(snap, "josiah", nil).HireableWorkers, "lewis"); got != tc.free {
-				t.Errorf("Lewis named to Josiah as a hand = %v, want %v", got, tc.free)
+			if got := slices.Contains(Build(snap, "josiah", nil).HireNow, "lewis"); got != tc.free {
+				t.Errorf("Lewis named to Josiah as a hand for now = %v, want %v", got, tc.free)
 			}
 			// An offer on the table, from either side, put to whoever owes the answer.
 			for by, responder := range map[sim.ActorID]sim.ActorID{"josiah": "lewis", "lewis": "josiah"} {
@@ -194,13 +226,13 @@ func TestGoldensPartyGuestIsNotForHire(t *testing.T) {
 				t.Errorf("scenario %q: a guest is told to ask for work", sc.name)
 			}
 		}
-		for _, worker := range p.HireableWorkers {
+		for _, worker := range p.HireNow {
 			if guest(worker) {
-				t.Errorf("scenario %q: guest %s is named as a hand for hire", sc.name, worker)
+				t.Errorf("scenario %q: guest %s is named as a hand for hire now", sc.name, worker)
 			}
 		}
 		for _, o := range p.LaborOffersForMe {
-			if guest(o.Worker) {
+			if guest(o.Worker) && o.StartsWhen == "" {
 				t.Errorf("scenario %q: offer %d for guest %s awaits a decision", sc.name, o.LaborID, o.Worker)
 			}
 		}
