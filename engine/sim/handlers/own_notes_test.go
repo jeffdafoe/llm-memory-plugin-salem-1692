@@ -98,7 +98,14 @@ func at(place string, names ...string) perception.SurroundingsView {
 // look is one turn up to the model call. It returns the topics shown.
 func (b *ownNotesBench) look(s perception.SurroundingsView) (topics string, commit func()) {
 	b.t.Helper()
-	notes, commit := b.h.ownNotesFor(context.Background(), b.snap, "gideon", b.snap.Actors["gideon"], perception.Payload{Surroundings: s})
+	b.snap.AtTick++
+	snap := *b.snap // every turn has a snapshot of its own, which does not change
+	return b.lookIn(&snap, s)
+}
+
+// lookIn is look with a snapshot of its own.
+func (b *ownNotesBench) lookIn(snap *sim.Snapshot, s perception.SurroundingsView) (topics string, commit func()) {
+	notes, commit := b.h.ownNotesFor(context.Background(), snap, "gideon", snap.Actors["gideon"], perception.Payload{Surroundings: s})
 	var got []string
 	for _, n := range notes {
 		got = append(got, n.Topic)
@@ -269,16 +276,21 @@ func TestOwnNotes_TwoTurnsOfOneVillager(t *testing.T) {
 	}
 }
 
-// The old turn ends after midnight, when the new one is recorded already.
-func TestOwnNotes_AnOldTurnDoesNotBringYesterdayBack(t *testing.T) {
-	b := newOwnNotesBench(t, noteHit("a", "A", "a", 0.9))
-	_, mill := b.look(at("Mill"))
-	b.snap.LocalDateUTC = b.snap.LocalDateUTC.AddDate(0, 0, 1)
-	b.search.queries()
-	b.want(at("Inn"), "Inn", "A")
-	mill()
-	b.want(at("Inn"), "", "")
-	b.want(at("Tavern"), "Tavern", "") // A was shown today, at the Inn
+// The old turn's worker was held up: it looks, and is recorded, after the new turn
+// is done. Its snapshot still says that it is the older one, of today or of
+// yesterday.
+func TestOwnNotes_AnOldTurnThatLooksLate(t *testing.T) {
+	for _, days := range []int{0, 1} {
+		b := newOwnNotesBench(t, noteHit("a", "A", "a", 0.9))
+		old := *b.snap
+		b.snap.LocalDateUTC = b.snap.LocalDateUTC.AddDate(0, 0, days)
+		b.want(at("Inn"), "Inn", "A")
+		_, mill := b.lookIn(&old, at("Mill"))
+		mill()
+		b.search.queries()
+		b.want(at("Inn"), "", "")
+		b.want(at("Tavern"), "Tavern", "") // A was shown today, at the Inn
+	}
 }
 
 // A question before the court has a time limit: no search, and the scene is still

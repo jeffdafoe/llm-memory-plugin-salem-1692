@@ -43,15 +43,12 @@ const (
 type ownNotesTracker struct {
 	mu     sync.Mutex
 	actors map[sim.ActorID]ownNotesSeen
-	// looks counts the turns that looked, over all villagers, so that a record
-	// can tell which of two turns began first.
-	looks uint64
 }
 
 // ownNotesSeen is one villager's record. The maps are never changed after they
 // are stored; a commit stores new ones.
 type ownNotesSeen struct {
-	look   uint64 // the turn that wrote it (ownNotesTracker.looks)
+	atTick uint64 // the snapshot of the turn that wrote it
 	place  string
 	people map[sim.ActorID]struct{}
 	day    string
@@ -85,8 +82,6 @@ func (h *Harness) ownNotesFor(ctx context.Context, snap *sim.Snapshot, actorID s
 	day := memoryDateStamp(snap.LocalDateUTC)
 
 	h.ownNotesSeen.mu.Lock()
-	h.ownNotesSeen.looks++
-	look := h.ownNotesSeen.looks
 	seen := h.ownNotesSeen.actors[actorID]
 	h.ownNotesSeen.mu.Unlock()
 	if seen.day != day {
@@ -147,19 +142,20 @@ func (h *Harness) ownNotesFor(ctx context.Context, snap *sim.Snapshot, actorID s
 		defer h.ownNotesSeen.mu.Unlock()
 		// The world can give up on a turn that still runs and start another for the
 		// same villager. Whatever was shown by either counts as shown, and the scene
-		// is the one of the turn that began last.
+		// is the one of the later turn. Both prompts may hold the same note: nothing
+		// comes of the turn that was given up on, so he acts on it once.
 		last := h.ownNotesSeen.actors[actorID]
+		if day < last.day {
+			return
+		}
 		if last.day == day {
 			for slug := range last.shown {
 				shown[slug] = struct{}{}
 			}
 		}
-		record := ownNotesSeen{look: look, place: place, people: people, day: day, shown: shown}
-		if last.look > look {
-			if last.day != day {
-				return // that turn is of a later day
-			}
-			record.look, record.place, record.people = last.look, last.place, last.people
+		record := ownNotesSeen{atTick: snap.AtTick, place: place, people: people, day: day, shown: shown}
+		if last.atTick > snap.AtTick {
+			record.atTick, record.place, record.people = last.atTick, last.place, last.people
 		}
 		h.ownNotesSeen.actors[actorID] = record
 		// Travelers leave for good, each with an id of his own. The snapshot is as
