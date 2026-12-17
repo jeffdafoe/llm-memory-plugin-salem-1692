@@ -48,10 +48,11 @@
 //
 // # Working set boundary
 //
-// In-memory World.Orders is the Ready/Pending cache; pg keeps the full
-// history including terminal rows. Terminal write-through + prune from
-// World.Orders lands in Slice 6 — Slice 5 is repo-shape only and is
-// not yet wired into any substrate.
+// A boot loads the Ready/Pending orders into World.Orders; pg keeps the
+// full history including terminal rows. An order that closes during a run
+// stays in World.Orders at its terminal state until the next boot, and each
+// checkpoint saves it in one transaction with the packs, purses and rooms
+// its closing changed.
 //
 // # Tx wiring
 //

@@ -40,8 +40,8 @@ func payItemsJSON(items []sim.ItemKindQty) ([]byte, error) {
 // OrdersRepo reads and writes Order rows against pay_ledger. Each
 // pay_ledger row with state='accepted' AND fulfillment_status IN
 // ('ready', 'pending') represents one in-flight Order in World.Orders.
-// Terminal rows (delivered / expired) stay in pg as history but are
-// not loaded back into memory at restart.
+// Terminal rows (delivered / expired / closed_by_court) stay in pg as
+// history but are not loaded back into memory at restart.
 type OrdersRepo struct {
 	pool Pool
 }
@@ -138,59 +138,6 @@ ON CONFLICT (id) DO UPDATE SET
     word_given_at      = EXCLUDED.word_given_at,
     agreed_expires_at  = EXCLUDED.agreed_expires_at`
 
-// writeTerminalSQL is Slice 6's single-row terminal-flip statement.
-// Runs against the pool directly (no Tx) — terminal write-through
-// is one row, one statement; atomicity is inherent in pg's row-level
-// MVCC. Tracks the same UPDATE column set as upsertSQL's conflict
-// path (fulfillment_status, expires_at, delivered_on) so a terminal
-// reached via write-through and a terminal observed at the next
-// SaveSnapshot upsert produce identical column values. ready_by is not here:
-// only a room order's can change, and room orders are never written through
-// (sim.finalizeOrderTerminal).
-//
-// state stays 'accepted' — pay-ledger acceptance is the gate that
-// minted the Order; the macro state column doesn't move on
-// fulfillment terminations (only fulfillment_status does).
-//
-// expires_at is restamped to NOW() on Expired transitions so admin
-// reads can see when the safety-net sweep fired vs when the original
-// TTL would have elapsed. For Delivered transitions the original
-// expires_at is preserved (the field already records the planned
-// boundary; restamping would obscure the by-when contract).
-//
-// WHERE guard scope (post-R1 code_review fix). pay_ledger is shared
-// substrate state across v1 + v2; a bare `WHERE id = $1` could stamp
-// fulfillment_status onto an arbitrary v1 row on stale-id / collision /
-// caller-bug. The two-clause guard restricts the write to v2-owned
-// fulfillment-tracking rows:
-//
-//   - `state = 'accepted'` — v2 only writes accepted rows. Pre-acceptance
-//     haggle states (pending/declined/...) live in-memory in v2 and never
-//     reach this path; a row with state != 'accepted' is by definition
-//     not a v2 Order.
-//   - `fulfillment_status IN ('ready', 'pending', 'delivered', 'expired', 'closed_by_court')`
-//     — matches the CHECK constraint set, excluding rows where
-//     fulfillment_status is NULL (legacy v1 pre-fulfillment-column rows).
-//     The terminal members are INCLUDED so a drift-correction write still
-//     succeeds: if pg has 'delivered' and memory has 'expired' (or vice
-//     versa), in-memory still wins.
-//
-// Discriminator-column posture for the v1+v2 coexistence concern is
-// carried forward in the orders-pg codebase note; this WHERE clause is
-// the best-available protection without a discriminator column.
-//
-// RowsAffected = 0 means either (a) the id is absent from pay_ledger or
-// (b) the row exists but doesn't pass the two-clause guard (not accepted
-// / non-fulfillment-tracking). Both surface as a substrate-level error.
-const writeTerminalSQL = `
-UPDATE pay_ledger
-SET fulfillment_status = $2::text,
-    delivered_on       = $3,
-    expires_at         = CASE WHEN $2::text = 'expired' THEN NOW() ELSE expires_at END
-WHERE id = $1
-  AND state = 'accepted'
-  AND fulfillment_status IN ('ready', 'pending', 'delivered', 'expired', 'closed_by_court')`
-
 // expireAbsentSQL enforces SaveSnapshot's contract: the supplied map
 // IS the complete in-flight set. Any pay_ledger row currently
 // state='accepted' AND fulfillment_status IN ('ready','pending')
@@ -199,11 +146,11 @@ WHERE id = $1
 // preserved if non-null).
 //
 // Why this matters: without it, mem and pg SaveSnapshot diverge —
-// mem replaces wholesale, pg only upserts. After Slice 6's terminal-
-// pruning behavior lands, a SaveSnapshot containing only in-flight
-// orders would leave previously-pruned terminal orders in pg as
-// state='accepted' AND fulfillment_status='ready' (their LAST upserted
-// state). Restart would resurrect them.
+// mem replaces wholesale, pg only upserts. An order that left the map
+// without a saved terminal state would stay 'ready' in pg (its last
+// upserted state), and a restart would resurrect it. The engine keeps a
+// closed order in the map until the next boot (sim.finalizeOrderTerminal),
+// so this is a guard and not the way an order closes.
 //
 // Empty IDs slice intentionally expires all in-flight rows — the
 // snapshot semantic is "this is everything in-flight"; empty means
@@ -365,9 +312,9 @@ func (r *OrdersRepo) LoadAll(ctx context.Context) (map[sim.OrderID]*sim.Order, e
 // SaveSnapshot in turn. If either step fails, the whole Tx rolls
 // back; pg stays consistent with the prior checkpoint.
 //
-// Slice 5 has no caller wired (pg isn't in main.go yet); Slice 6
-// wires the substrate terminal write-through + prune, and the
-// caller invariant becomes load-bearing then.
+// The map also holds the orders that closed since the last boot
+// (sim.finalizeOrderTerminal). This is the only place where a closing
+// is saved, together with the packs and purses it changed (LLM-1368).
 func (r *OrdersRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, orders map[sim.OrderID]*sim.Order) error {
 	if tx == nil {
 		return fmt.Errorf("pg orders SaveSnapshot: nil tx")
@@ -454,49 +401,6 @@ func (r *OrdersRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, orders map[sim
 		); err != nil {
 			return fmt.Errorf("pg orders SaveSnapshot: upsert id=%d: %w", o.ID, err)
 		}
-	}
-	return nil
-}
-
-// WriteTerminal stamps a single Order's terminal state durably (Slice
-// 6 write-through-then-prune). Called from inside finalizeOrderTerminal
-// on the world goroutine, synchronously, between the in-memory state
-// flip and the w.Orders prune. Blocks until pg returns; the world
-// goroutine waits.
-//
-// Runs against the pool directly (no Tx) — single-row UPDATE on the
-// pay_ledger primary key, atomicity inherent in row-level MVCC. No
-// checkpoint coupling.
-//
-// Rejects non-terminal states (caller bug — finalizeOrderTerminal
-// guarantees terminal-only). Returns an error on RowsAffected = 0
-// (id absent from pay_ledger, or row present but not a writable v2
-// accepted order row — see writeTerminalSQL's WHERE guard).
-//
-// On error, finalizeOrderTerminal logs and skips the prune, leaving
-// the in-memory terminal entry in w.Orders for the next checkpoint
-// SaveSnapshot to reconcile.
-func (r *OrdersRepo) WriteTerminal(ctx context.Context, o *sim.Order) error {
-	if o == nil {
-		return fmt.Errorf("pg orders WriteTerminal: nil order")
-	}
-	if !o.State.IsTerminal() {
-		return fmt.Errorf("pg orders WriteTerminal: order %d state %q is not terminal", o.ID, o.State)
-	}
-	status, err := orderStateToFulfillment(o.State)
-	if err != nil {
-		return fmt.Errorf("pg orders WriteTerminal: order %d: %w", o.ID, err)
-	}
-	tag, err := r.pool.Exec(ctx, writeTerminalSQL,
-		int64(o.ID),   // $1 id
-		status,        // $2 fulfillment_status
-		o.DeliveredAt, // $3 delivered_on (nil for Expired)
-	)
-	if err != nil {
-		return fmt.Errorf("pg orders WriteTerminal: order %d exec: %w", o.ID, err)
-	}
-	if tag.RowsAffected() == 0 {
-		return fmt.Errorf("pg orders WriteTerminal: order %d not found or not a writable v2 accepted order row", o.ID)
 	}
 	return nil
 }
@@ -593,8 +497,7 @@ INSERT INTO pay_ledger (
 // date); entry.CreatedAt is the offer-mint time and lands in created_at,
 // so a slow-path row records both moments like an Order row does.
 //
-// Runs against the pool directly (no Tx) — one row, one statement, the
-// WriteTerminal posture.
+// Runs against the pool directly (no Tx) — one row, one statement.
 func (r *OrdersRepo) WriteOrderlessSettlement(ctx context.Context, e *sim.PayLedgerEntry, at time.Time) error {
 	if e == nil {
 		return fmt.Errorf("pg orders WriteOrderlessSettlement: nil entry")

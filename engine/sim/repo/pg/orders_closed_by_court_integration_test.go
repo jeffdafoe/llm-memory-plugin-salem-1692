@@ -70,7 +70,7 @@ func TestOrdersRepo_Integration_ClosedByCourtRoundTrip(t *testing.T) {
 		t.Fatalf("LoadAll reloaded the order the court closed")
 	}
 
-	// A later checkpoint without the order (it was pruned) must not touch the
+	// A later checkpoint without the order (as after a boot) must not touch the
 	// closed row: expireAbsentSQL only flips ready/pending rows.
 	tx, err = f.Pool.Begin(ctx)
 	if err != nil {

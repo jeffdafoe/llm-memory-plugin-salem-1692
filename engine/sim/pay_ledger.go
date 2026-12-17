@@ -177,9 +177,8 @@ const PayLedgerSweepCadenceDefault = 60 * time.Second
 //
 // The offer-side map is the ONLY home for these entries (pending entries
 // are restart-lossy, no checkpoint, no projection sink — see
-// work/tasks/payledger-restart-lossy/decision), and unlike Orders'
-// write-through-then-prune nothing else removes terminal entries. Without
-// the reaper the map — and the O(N) aging-sweep + parent-uniqueness scans
+// work/tasks/payledger-restart-lossy/decision), and nothing else removes
+// terminal entries. Without the reaper the map — and the O(N) aging-sweep + parent-uniqueness scans
 // over it — grow without bound for the life of the world.
 //
 // Set to PayLedgerInResponseToWindow (1h): a countered parent must stay
@@ -493,8 +492,7 @@ func effectivePayLedgerTerminalRetention(s WorldSettings) time.Duration {
 // World.PayLedger once they are older than the terminal-retention window
 // (measured from ResolvedAt). This is what bounds the offer-side map:
 // terminal entries (accepted / declined / countered / withdrawn_by_buyer
-// / expired / failed_*) are otherwise never removed — there is no
-// per-event prune like Orders' write-through-then-prune, and the map is
+// / expired / failed_*) are otherwise never removed, and the map is
 // the sole home for offer-side state (restart-lossy, no checkpoint, no
 // sink). Without this the map and the O(N) scans over it (aging sweep +
 // in_response_to parent-uniqueness) grow unbounded for the life of the

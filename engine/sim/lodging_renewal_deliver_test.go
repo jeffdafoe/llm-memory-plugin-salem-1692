@@ -60,9 +60,8 @@ func TestDeliverOrder_LodgingBackstopAdvancesSameNight(t *testing.T) {
 	}
 }
 
-// removeOrder deletes an order from w.Orders on the world goroutine — mimics the
-// production terminal-order prune (finalizeOrderTerminal + sink) and the restart
-// LoadAll filter, both of which drop a delivered order from w.Orders.
+// removeOrder deletes an order from w.Orders on the world goroutine — mimics a
+// restart, which does not load a delivered order.
 func removeOrder(t *testing.T, w *sim.World, id sim.OrderID) {
 	t.Helper()
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
@@ -74,8 +73,7 @@ func removeOrder(t *testing.T, w *sim.World, id sim.OrderID) {
 }
 
 // LLM-47 regression (the exact shipped failure): the held-night advance must
-// survive the delivered order being GONE from w.Orders — the production condition,
-// since delivered orders are pruned at delivery and not reloaded after a restart.
+// survive the delivered order being GONE from w.Orders, as it is after a restart.
 // The earlier w.Orders-scanning helper was a no-op here (so the renewal re-booked
 // the held night → wedge); the RoomAccess-based one still advances because the
 // durable grant persists. This test fails on the old implementation.
@@ -95,8 +93,8 @@ func TestDeliverOrder_LodgingRenewalRobustToPrunedOrder(t *testing.T) {
 	}
 	firstNight := orderReadyBy(t, w, first)
 
-	// The delivered order is pruned from w.Orders; only the durable RoomAccess
-	// grant remains (exactly the state after a prune or a restart).
+	// The delivered order is gone from w.Orders; only the durable RoomAccess
+	// grant remains (exactly the state after a restart).
 	removeOrder(t, w, first)
 
 	second := mintLodgingOrder(t, w, 43, 1, at)
@@ -105,7 +103,7 @@ func TestDeliverOrder_LodgingRenewalRobustToPrunedOrder(t *testing.T) {
 	}
 	secondNight := orderReadyBy(t, w, second)
 	if !secondNight.Equal(firstNight.AddDate(0, 0, 1)) {
-		t.Errorf("renewal advance must survive a pruned delivered order: second ready_by = %s, want %s",
+		t.Errorf("renewal advance must survive the loss of the delivered order: second ready_by = %s, want %s",
 			secondNight.Format("2006-01-02"), firstNight.AddDate(0, 0, 1).Format("2006-01-02"))
 	}
 }

@@ -110,11 +110,9 @@ func resolveOrderReadyBy(w *World, kind ItemKind, parentID LedgerID, days int, a
 // 2026-06-19 Ezekiel↔John Ellis incident).
 //
 // Coverage is read from the buyer's durable RoomAccess grants — NOT w.Orders. A
-// delivered lodging order is pruned from w.Orders at delivery (finalizeOrderTerminal
-// + the terminal sink, cmd/engine/main.go) and is never reloaded after a restart
-// (pg LoadAll filters to ready/pending), so it is absent from w.Orders exactly when
-// a renewal needs to see it — an earlier w.Orders scan here was a no-op in
-// production. The RoomAccess ledger grant is the persistent lodging relationship
+// delivered lodging order is never reloaded after a restart (pg LoadAll filters to
+// ready/pending), so w.Orders misses it when a renewal after a boot needs to see
+// it. The RoomAccess ledger grant is the persistent lodging relationship
 // and is present.
 //
 // Target = the latest ExpiresAt across the buyer's active ledger grants at one of
@@ -531,7 +529,7 @@ func DeliverOrder(sellerID ActorID, orderID OrderID, at time.Time) Command {
 				log.Printf("sim.DeliverOrder: RecordInteraction buyer→seller: %v", err)
 			}
 
-			// Read before the terminal flip, which may prune the order.
+			// Read before the terminal flip.
 			total := o.Qty * len(o.ConsumerIDs)
 			result := DeliverOrderResult{
 				OrderID:      o.ID,

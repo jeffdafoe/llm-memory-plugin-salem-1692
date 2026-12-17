@@ -853,8 +853,8 @@ func PayWithItem(
 				// night — a duplicate (buyer, seller, ready_by) would later collide
 				// on pay_ledger_lodging_active_once at delivery and wedge
 				// checkpointing. Coverage is read from the buyer's durable RoomAccess
-				// grants (advancePastHeldLodging), so it survives the order pruning +
-				// restart-load filter that made a w.Orders scan a no-op in prod.
+				// grants (advancePastHeldLodging), so it survives a
+				// restart, after which w.Orders no longer holds the delivered order.
 				if itemHasCapability(w, kind, "lodging") {
 					readyBy = advancePastHeldLodging(w, buyerID, sellerID, readyBy, at)
 					// LLM-1119: the buyer may also have paid for a night they have
@@ -4366,7 +4366,7 @@ func commitPayTransfer(
 	// already records the exchange (unlike the deferred deliver_order path, where
 	// the handover is a separate later beat with its own facts).
 	if eagerlyDelivered != nil {
-		flipOrderTerminal(w, eagerlyDelivered, OrderStateDelivered, at)
+		finalizeOrderTerminal(w, eagerlyDelivered, OrderStateDelivered, at)
 	}
 
 	// LLM-246: a settlement that minted no Order — today an eat-here single

@@ -20,7 +20,7 @@ const (
 )
 
 // bookingInn is a saved and reloaded village with one inn, its keeper and a
-// homeless guest, with the production order sink wired.
+// homeless guest.
 type bookingInn struct {
 	t    *testing.T
 	f    *integrationFixture
@@ -95,7 +95,6 @@ func (inn *bookingInn) restart() {
 	if err != nil {
 		inn.t.Fatalf("LoadWorld: %v", err)
 	}
-	w.SetTerminalOrderSink(NewOrdersRepo(inn.f.Pool))
 	w.Settings.LodgingCheckOutHour = 11
 	inn.w = w
 	now := time.Now().UTC()

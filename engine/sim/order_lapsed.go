@@ -131,7 +131,7 @@ func WrightOrderLapsedNarration(role, counterpartyName, place string, amount, re
 }
 
 // narrateLapsedOrder records the lapsed-order notice for both parties and writes
-// each one's `order_lapsed` ring entry and durable row. Called from flipOrderTerminal after
+// each one's `order_lapsed` ring entry and durable row. Called from finalizeOrderTerminal after
 // settleExpiredOrder, so the purses already reflect the settlement; settled is
 // what that settlement did. MUST run on the world goroutine.
 func narrateLapsedOrder(w *World, o *Order, settled expirySettlement, at time.Time) {

@@ -1746,15 +1746,6 @@ type World struct {
 	// World-goroutine-only (read inside finishArrival, set at registration).
 	suppressArrivalWarrant func(*Actor) bool
 
-	// terminalOrderSink is the synchronous durable-write target for Order
-	// terminal transitions (Slice 6 write-through-then-prune). Nil by
-	// default; SetTerminalOrderSink installs the pg impl at production
-	// startup. When nil, finalizeOrderTerminal preserves the legacy
-	// no-prune behavior so unit tests that build a world via NewWorld
-	// without wiring a sink continue to see terminal entries remain in
-	// w.Orders. See TerminalOrderSink doc for the contract.
-	terminalOrderSink TerminalOrderSink
-
 	// orderlessSettlementSink is the synchronous durable-write target for
 	// accepted pay-ledger settlements that mint no Order — consume_now
 	// eat-here singles and bundle quote-takes (LLM-246). Nil by default;
@@ -1767,7 +1758,7 @@ type World struct {
 	// audit table (ZBBS-WORK-376). Nil by default; SetActionLogSink installs the
 	// pg impl at production startup. When nil, AppendActionLogDurable is a no-op,
 	// so tests and the in-memory consumers (atmosphere / C2, which read
-	// World.ActionLog directly) are unaffected. Unlike terminalOrderSink the
+	// World.ActionLog directly) are unaffected. Unlike orderlessSettlementSink the
 	// write is async: Append enqueues here on the world goroutine and a writer
 	// goroutine drains to pg off-goroutine. See the ActionLogSink doc.
 	actionLogSink ActionLogSink
@@ -1962,22 +1953,6 @@ func NewWorld(repo Repository) *World {
 	return w
 }
 
-// SetTerminalOrderSink installs the synchronous durable-write target the
-// world invokes during Order terminal transitions (Slice 6 write-through-
-// then-prune). Passing nil clears the sink and restores legacy no-prune
-// behavior. Safe to call before Run, or from inside a Command.Fn.
-//
-// The sink only receives non-Expired terminal transitions (Delivered).
-// finalizeOrderTerminal skips the write-through for Expired, so the
-// checkpoint saves the order and the buyer's refunded purse in one
-// transaction (ZBBS-HOME-403). So it does not matter whether the sink is
-// installed before or after pg.LoadWorld: the LoadWorld-time
-// restartExpirePendingOrders pass only expires orders. Production startup
-// installs it after load (cmd/engine/main.go).
-func (w *World) SetTerminalOrderSink(s TerminalOrderSink) {
-	w.terminalOrderSink = s
-}
-
 // SetOrderlessSettlementSink installs the durable pay_ledger sink for
 // accepted settlements that mint no Order — consume_now eat-here singles
 // and bundle quote-takes (LLM-246). Without it those settlements exist
@@ -1989,9 +1964,8 @@ func (w *World) SetOrderlessSettlementSink(s OrderlessSettlementSink) {
 }
 
 // writeOrderlessSettlement forwards an accepted order-less settlement to
-// the durable sink when one is installed; a no-op otherwise. Same error
-// posture as finalizeOrderTerminal's write-through: log and continue —
-// the settlement already committed in memory, and the durable row is
+// the durable sink when one is installed; a no-op otherwise. On an error
+// it logs and continues — the settlement already committed in memory, and the durable row is
 // price-history/audit data whose loss degrades recall, not consistency.
 // Called by commitPayTransfer on the world goroutine.
 func (w *World) writeOrderlessSettlement(e *PayLedgerEntry, at time.Time) {

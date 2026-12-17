@@ -855,21 +855,12 @@ func TestMessengerHandsOverAPaidOrder(t *testing.T) {
 	holds(1, 1)
 }
 
-// orderSinkSpy records what is written through to the store outside a checkpoint.
-type orderSinkSpy struct{ written []sim.OrderID }
-
-func (s *orderSinkSpy) WriteTerminal(_ context.Context, o *sim.Order) error {
-	s.written = append(s.written, o.ID)
-	return nil
-}
-
 // The closed order must reach the store in the same save as the two packs. A save from
 // just before the handover has the shovel with him and the order open, one from just
-// after has it with her and the order delivered, and nothing is written in between.
+// after has it with her and the order delivered.
 func TestMessengerHandoverIsSavedInOneStep(t *testing.T) {
 	w, stop := goodsWorld(t)
 	defer stop()
-	spy := &orderSinkSpy{}
 	save := func() (state sim.OrderState, his, hers int) {
 		res, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) { return world.BuildCheckpointSnapshot(), nil }})
 		if err != nil {
@@ -878,16 +869,12 @@ func TestMessengerHandoverIsSavedInOneStep(t *testing.T) {
 		cp := res.(*sim.CheckpointSnapshot)
 		return cp.Orders[1].State, cp.Actors[ezekiel].Inventory["shovel"], cp.Actors[elizabeth].Inventory["shovel"]
 	}
-	mustSend(t, w, func(world *sim.World) { world.SetTerminalOrderSink(spy) })
 	id := sendMessenger(t, w)
 	toBuyer(t, w, id)
 	if state, his, hers := save(); state != sim.OrderStateReady || his != 1 || hers != 0 {
 		t.Errorf("saved before it: order %s, he %d, she %d", state, his, hers)
 	}
 	runDeliver(t, w, id)
-	if len(spy.written) != 0 {
-		t.Errorf("orders %v were written ahead of the packs", spy.written)
-	}
 	if state, his, hers := save(); state != sim.OrderStateDelivered || his != 0 || hers != 1 {
 		t.Errorf("saved after it: order %s, he %d, she %d", state, his, hers)
 	}
@@ -916,6 +903,48 @@ func TestMessengerFindsTheOrderHandedOver(t *testing.T) {
 	}
 	if got := lastOutcome(t, w).Outcome; got != "order_closed" {
 		t.Errorf("outcome = %q, want order_closed", got)
+	}
+}
+
+// The order he handed over himself is closed, and the messenger is still out with it.
+// Nobody is sent with the next order until he is done.
+func TestHandedOverOrderKeepsTheMessengerUntilHeIsDone(t *testing.T) {
+	w, stop := orderReadyWorld(t, 2, elizabethsOrder(1, 1), elizabethsOrder(2, 1))
+	defer stop()
+	sweepOrders(t, w, madeAt)
+	id := sendMessenger(t, w)
+	toBuyer(t, w, id)
+	together := func(huddle sim.HuddleID) {
+		mustSend(t, w, func(world *sim.World) {
+			for _, who := range []sim.ActorID{ezekiel, elizabeth} {
+				world.Actors[who].CurrentHuddleID = huddle
+			}
+		})
+	}
+	mustSend(t, w, func(world *sim.World) {
+		world.Huddles["h"] = &sim.Huddle{ID: "h", StartedAt: madeAt, Members: map[sim.ActorID]struct{}{elizabeth: {}, ezekiel: {}}}
+	})
+	together("h")
+	if _, err := w.Send(sim.DeliverOrder(ezekiel, 1, madeAt)); err != nil {
+		t.Fatalf("DeliverOrder: %v", err)
+	}
+	together("")
+
+	if o := readOrders(t, w)[1]; o.State != sim.OrderStateDelivered || !o.ErrandOut {
+		t.Fatalf("order 1 = %+v, want it delivered with the messenger still out", o)
+	}
+	if _, err := w.Send(sim.SendOrderMessenger(ezekiel, 2, "And the other one.", madeAt)); err == nil || !strings.Contains(err.Error(), "already sent the messenger out") {
+		t.Errorf("a second errand = %v, want a refusal", err)
+	}
+	runDeliver(t, w, id)
+	if got := lastOutcome(t, w).Outcome; got != "order_closed" {
+		t.Errorf("outcome = %q, want order_closed", got)
+	}
+	if o := readOrders(t, w)[1]; o.ErrandOut || o.State != sim.OrderStateDelivered {
+		t.Errorf("order 1 = %+v, want it delivered and no errand out", o)
+	}
+	if _, err := w.Send(sim.SendOrderMessenger(ezekiel, 2, "And the other one.", madeAt)); err != nil {
+		t.Errorf("the errand for order 2 once he is free: %v", err)
 	}
 }
 
