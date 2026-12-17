@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -27,6 +28,7 @@ const (
 	BookingOwnerAbsent    BookingOutcome = "owner_absent"      // the employer was not at the workplace
 	BookingBothAbsent     BookingOutcome = "both_absent"       // neither came
 	BookingMissed         BookingOutcome = "missed_each_other" // both came, not together
+	BookingUnmet          BookingOutcome = "unmet"             // they did not meet, and the engine did not see all of it
 	BookingOwnerCannotPay BookingOutcome = "owner_cannot_pay"  // both came, and the pay was not there
 	BookingPartyGone      BookingOutcome = "party_gone"        // By has left the village
 	BookingNoWorkplace    BookingOutcome = "no_workplace"      // the employer keeps the workplace no more
@@ -77,7 +79,7 @@ func (l BookingLapse) sentence(worker, employer lapseParty) string {
 	end := ""
 	switch l.Outcome {
 	case BookingCalledOff:
-		end = fmt.Sprintf("and %s called it off before the day", by.subj)
+		end = fmt.Sprintf("and %s called it off", by.subj)
 	case BookingHandAbsent:
 		end = fmt.Sprintf("but %s did not come%s", worker.subj, why)
 	case BookingOwnerAbsent:
@@ -86,6 +88,8 @@ func (l BookingLapse) sentence(worker, employer lapseParty) string {
 		end = "but neither of the two came"
 	case BookingMissed:
 		end = "but the two missed each other there"
+	case BookingUnmet:
+		end = "but the two did not meet there to begin it"
 	case BookingOwnerCannotPay:
 		end = fmt.Sprintf("but when it was to begin %s could not pay the %s agreed", employer.subj, l.Payment)
 	case BookingPartyGone:
@@ -166,11 +170,60 @@ func lapseBooking(w *World, offer *LaborOffer, lapse BookingLapse, at time.Time)
 	finalizeLaborTerminal(w, offer, terminal, false, at)
 }
 
+// bookingWatchSlack is how long after the opening the first look may be and still count as
+// having seen the whole time: two sweeps.
+const bookingWatchSlack = 2 * time.Minute
+
+// bookingWatch is what the engine saw of the two from the opening on, so that the lapse of
+// a booked job names somebody as missing only when that is known. Where each of them
+// stands at the last moment does not tell it: an owner may have waited and gone. In memory
+// only; after a restart the watch begins anew, and is not whole.
+type bookingWatch struct {
+	begun     bool
+	whole     bool // it began with the opening
+	handCame  bool
+	ownerCame bool
+	handWhy   string // what held them back, "" when nothing did or it changed
+	ownerWhy  string
+}
+
+// sameReason keeps what held somebody back only while it is the same at every look.
+func sameReason(before, now string, first bool) string {
+	if first || now == before {
+		return now
+	}
+	return ""
+}
+
+// watchBooking takes one look at a booked job whose time has come. The sweep calls it for
+// each, before it decides anything. World-goroutine-only.
+func watchBooking(w *World, offer *LaborOffer, now time.Time) {
+	worker, employer := w.Actors[offer.WorkerID], w.Actors[offer.EmployerID]
+	if offer.StartsAt.IsZero() || now.Before(offer.StartsAt) || worker == nil || employer == nil {
+		return
+	}
+	b := &offer.watch
+	first := !b.begun
+	if first {
+		b.begun, b.whole = true, now.Sub(offer.StartsAt) <= bookingWatchSlack
+	}
+	ws := employer.WorkStructureID
+	b.ownerCame = b.ownerCame || actorAtWorkpost(w, employer, ws)
+	b.handCame = b.handCame || offer.EnRouteWaiting || atWorkplaceVicinity(w, worker, ws)
+	handWhy := heldBy(w, worker, now)
+	if offer.State == LaborStateEnRoute && handWhy == "at other work" {
+		handWhy = "" // the other work is this job
+	}
+	b.handWhy = sameReason(b.handWhy, handWhy, first)
+	b.ownerWhy = sameReason(b.ownerWhy, heldBy(w, employer, now), first)
+}
+
 // unkeptBooking reports who was missing when a booked job runs out of time: at the end of
 // the half hour after the worker set out, or at the end of the day when he never did
 // (setOut false). World-goroutine-only.
-func unkeptBooking(w *World, offer *LaborOffer, setOut bool, now time.Time) BookingLapse {
+func unkeptBooking(w *World, offer *LaborOffer, setOut bool) BookingLapse {
 	worker, employer := w.Actors[offer.WorkerID], w.Actors[offer.EmployerID]
+	b := offer.watch
 	switch {
 	case worker == nil:
 		return BookingLapse{Outcome: BookingPartyGone, By: LaborRoleWorker}
@@ -178,49 +231,39 @@ func unkeptBooking(w *World, offer *LaborOffer, setOut bool, now time.Time) Book
 		return BookingLapse{Outcome: BookingPartyGone, By: LaborRoleEmployer}
 	case !LaborHoldsWorker(employer.WorkStructureID):
 		return BookingLapse{Outcome: BookingNoWorkplace}
-	}
-	ownerIn := actorAtWorkpost(w, employer, employer.WorkStructureID)
-	if !setOut {
-		// The court holds both (bookingHeld), so the day may have passed because of the
-		// employer alone.
-		if why := heldBy(w, worker, now); why != "" || !answersCourt(w, employer, now) {
-			return BookingLapse{Outcome: BookingHandAbsent, Why: why}
-		}
-		return BookingLapse{Outcome: BookingOwnerAbsent, Why: heldBy(w, employer, now)}
-	}
-	handCame := offer.EnRouteWaiting || atWorkplaceVicinity(w, worker, employer.WorkStructureID)
-	switch {
-	case handCame && ownerIn:
+	case b.handCame && b.ownerCame:
 		return BookingLapse{Outcome: BookingMissed}
-	case handCame:
-		return BookingLapse{Outcome: BookingOwnerAbsent, Why: heldBy(w, employer, now)}
-	case ownerIn:
-		// His own en_route row is this job, so "at other work" cannot be read off heldBy.
-		lapse := BookingLapse{Outcome: BookingHandAbsent}
-		if answersCourt(w, worker, now) || actorAsleepAt(worker, now) {
-			lapse.Why = heldBy(w, worker, now)
-		}
-		return lapse
+	case !b.whole:
+		return BookingLapse{Outcome: BookingUnmet}
+	case b.handCame:
+		return BookingLapse{Outcome: BookingOwnerAbsent, Why: b.ownerWhy}
+	case b.ownerCame:
+		return BookingLapse{Outcome: BookingHandAbsent, Why: b.handWhy}
+	case !setOut && b.handWhy == "" && b.ownerWhy != "":
+		// The worker was kept back all the time, and for the employer's reason alone
+		// (bookingHeld waits for an employer at court).
+		return BookingLapse{Outcome: BookingOwnerAbsent, Why: b.ownerWhy}
 	default:
 		return BookingLapse{Outcome: BookingBothAbsent}
 	}
 }
 
-// LaborCallOffResult is CallOffWork's value. Announced / SayRefused carry the fate of the
-// spoken line, as on LaborDeclineResult.
+// LaborCallOffResult is CallOffWork's value.
 type LaborCallOffResult struct {
 	ID        LaborID
 	OtherName string
-
-	Announced  bool
-	SayRefused string
 }
 
-// CallOffWork returns the Command for either party of a booked job to call it off while the
-// two are together (LLM-1352). A promise is not taken back behind somebody's back: without
-// this a worker says "I can't come after all", and the engine still walks him to the shop in
-// the morning. Once the worker has set out there is nothing left to call off.
-func CallOffWork(callerID ActorID, laborID LaborID, at time.Time) Command {
+// CallOffWork returns the Command for either party of a booked job to call it off with the
+// words say, while the two are together (LLM-1352). A promise is not taken back behind
+// somebody's back: without this a worker says "I can't come after all", and the engine still
+// walks him to the shop in the morning. Once the worker has set out there is nothing left
+// to call off.
+//
+// The words go first, and a call whose words are refused changes nothing. That is the other
+// way round from the answers (SpeakAlongside), where a deal must not be lost to a rule of
+// conversation: here the telling is the act.
+func CallOffWork(callerID ActorID, laborID LaborID, say string, hasNewNews bool, at time.Time) Command {
 	return Command{
 		Fn: func(w *World) (any, error) {
 			caller, ok := w.Actors[callerID]
@@ -239,9 +282,15 @@ func CallOffWork(callerID ActorID, laborID LaborID, at time.Time) Command {
 			if offer.State != LaborStateBooked {
 				return nil, fmt.Errorf("call_off_work: that work is not waiting for its day (it is %s), so there is nothing to call off.", offer.State)
 			}
+			if answersCourt(w, caller, at) {
+				return nil, errors.New("call_off_work: you are answering the Magistrate's court — see to your promised work afterwards.")
+			}
 			other := w.Actors[otherID]
 			if other == nil || caller.CurrentHuddleID == "" || other.CurrentHuddleID != caller.CurrentHuddleID {
 				return nil, fmt.Errorf("call_off_work: %s is not in your conversation — a promise is called off to their face, when you are together.", name)
+			}
+			if _, err := SpeakTo(callerID, say, name, nil, hasNewNews, at).Fn(w); err != nil {
+				return nil, fmt.Errorf("call_off_work: your words did not go out, so the promise stands. %w", err)
 			}
 			lapseBooking(w, offer, BookingLapse{Outcome: BookingCalledOff, By: role}, at)
 			return LaborCallOffResult{ID: laborID, OtherName: name}, nil

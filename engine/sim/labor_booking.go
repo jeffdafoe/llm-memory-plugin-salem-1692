@@ -264,14 +264,15 @@ func tendBookedOffer(w *World, offer *LaborOffer, now time.Time) {
 	worker := w.Actors[offer.WorkerID]
 	employer := w.Actors[offer.EmployerID]
 	if worker == nil || employer == nil || !LaborHoldsWorker(employer.WorkStructureID) {
-		lapseBooking(w, offer, unkeptBooking(w, offer, false, now), now)
+		lapseBooking(w, offer, unkeptBooking(w, offer, false), now)
 		return
 	}
 	if now.Before(offer.StartsAt) {
 		return
 	}
+	watchBooking(w, offer, now)
 	if now.After(bookingLatestStart(w, employer, offer.StartsAt)) {
-		lapseBooking(w, offer, unkeptBooking(w, offer, false, now), now)
+		lapseBooking(w, offer, unkeptBooking(w, offer, false), now)
 		return
 	}
 	if bookingHeld(w, worker, employer, now) {

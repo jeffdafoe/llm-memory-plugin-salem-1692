@@ -48,8 +48,8 @@ func TestCallOffWork_SpokenAndOver(t *testing.T) {
 		t.Fatalf("call_off_work rejected: %v", err)
 	}
 	done := res.(sim.LaborCallOffResult)
-	if done.OtherName != "Prudence Ward" || !done.Announced {
-		t.Errorf("result = %+v, want it said to Prudence Ward", done)
+	if done.OtherName != "Prudence Ward" {
+		t.Errorf("result = %+v, want Prudence Ward", done)
 	}
 	var state sim.LaborLedgerState
 	var told []sim.ChangeNotice

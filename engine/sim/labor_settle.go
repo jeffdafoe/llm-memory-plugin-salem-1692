@@ -142,6 +142,7 @@ func EvaluateLaborLedgerSweep(now time.Time) Command {
 				case LaborStateBooked:
 					booked = append(booked, id)
 				case LaborStateEnRoute:
+					watchBooking(w, o, now)
 					if o.EnRouteDeadline.IsZero() || now.Before(o.EnRouteDeadline) {
 						continue
 					}
@@ -179,7 +180,7 @@ func EvaluateLaborLedgerSweep(now time.Time) Command {
 				// A job that was booked is not let go in silence: both are told who was
 				// missing (LLM-1352).
 				if !o.StartsAt.IsZero() {
-					lapseBooking(w, o, unkeptBooking(w, o, true, now), now)
+					lapseBooking(w, o, unkeptBooking(w, o, true), now)
 					continue
 				}
 				finalizeLaborTerminal(w, o, LaborTerminalStateFailedUnavailable, false, now)

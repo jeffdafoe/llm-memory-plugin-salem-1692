@@ -90,6 +90,7 @@ func advanceEnRouteOffer(w *World, offer *LaborOffer, at time.Time) {
 		// he found the owner out. EnRouteWaiting stays as it is on purpose — it is
 		// the record that he was there, and perception checks where he is now
 		// (LLM-1358).
+		offer.watch.ownerCame = offer.watch.ownerCame || ownerPresent // he may be gone by the next sweep
 		return
 	case ownerPresent && actorAtWorkpost(w, worker, ws):
 		// The pay was agreed the day before or earlier, and may be gone: then a booked job

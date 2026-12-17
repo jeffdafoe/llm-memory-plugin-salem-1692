@@ -196,7 +196,7 @@ func (v BookedJobView) canCallOff() bool { return v.WithYou && !v.AtCourt }
 // renderCallOff is the way out of a promise, given only while the other one is there.
 func renderCallOff(b *strings.Builder, v BookedJobView, name string) {
 	if v.canCallOff() {
-		fmt.Fprintf(b, "%s is here with you: only if the promise cannot be kept, call it off with call_off_work (offer id %d), telling them in say.\n", name, v.LaborID)
+		fmt.Fprintf(b, "%s is here with you: only if the promise cannot be kept, call it off with call_off_work (labor_id %d), telling them in say.\n", name, v.LaborID)
 	}
 }
 

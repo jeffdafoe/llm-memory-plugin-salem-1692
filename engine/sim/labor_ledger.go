@@ -295,6 +295,8 @@ type LaborOffer struct {
 
 	// lapse is set as a booked job ends unbegun, for the terminal event (labor_lapse.go).
 	lapse *BookingLapse
+	// watch is what was seen of the two since a booked job's opening (labor_lapse.go).
+	watch bookingWatch
 
 	RootEventID   EventID
 	SourceEventID EventID

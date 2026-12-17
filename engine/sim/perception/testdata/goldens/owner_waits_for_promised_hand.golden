@@ -8,7 +8,7 @@
 Coins in your purse: 60.
 
 Lewis Walker has promised to work for you at the General Store, about 4 hours. It was to begin today at 7 in the evening, and they have not come yet; 10 coins owed when it's done.
-Lewis Walker is here with you: only if the promise cannot be kept, call it off with call_off_work (offer id 39), telling them in say.
+Lewis Walker is here with you: only if the promise cannot be kept, call it off with call_off_work (labor_id 39), telling them in say.
 Don't hire someone else for the same work meanwhile.
 
 ## Around you

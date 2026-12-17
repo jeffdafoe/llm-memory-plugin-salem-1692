@@ -2091,7 +2091,7 @@ func commitResultContent(vc *ValidatedCall, cmdResult any) string {
 		if r, ok := cmdResult.(sim.LaborCallOffResult); ok {
 			said := ""
 			if args, ok := vc.DecodedArgs.(CallOffWorkArgs); ok {
-				said = sayEcho(args.Say, r.Announced, r.SayRefused)
+				said = sayEcho(args.Say, true, "")
 			}
 			return strings.TrimRight(fmt.Sprintf("[ok] You called off the work agreed with %s. The promise is over and nothing is owed. %s", r.OtherName, said), " ")
 		}

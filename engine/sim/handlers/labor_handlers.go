@@ -752,7 +752,7 @@ var callOffWorkSchema = json.RawMessage(`{
     "additionalProperties": false
 }`)
 
-const callOffWorkDescription = "Call off work that is promised for the next opening and has not begun — yours to do, or yours to be done. " +
+const callOffWorkDescription = "Call off work that is promised for the next opening, before the worker has set out for it — yours to do, or yours to be done. " +
 	"Only to their face, while the two of you are in conversation, and aloud: pass your words in `say`, not with the speak tool. " +
 	"The promise is then over, nobody comes, and nothing is owed. Use it only when the promise cannot be kept."
 
@@ -768,8 +768,8 @@ func DecodeCallOffWorkArgs(raw json.RawMessage) (any, error) {
 	return CallOffWorkArgs{LaborID: id, Say: say}, nil
 }
 
-// HandleCallOffWork is the CommitFn for the call_off_work tool: the promise ends first, and
-// the words follow, HandleDeclineWork's order and reason.
+// HandleCallOffWork is the CommitFn for the call_off_work tool. The words are threaded into
+// the Command, which speaks them before it ends the promise.
 func HandleCallOffWork(in HandlerInput) (sim.Command, error) {
 	args, ok := in.Args.(CallOffWorkArgs)
 	if !ok {
@@ -779,25 +779,7 @@ func HandleCallOffWork(in HandlerInput) (sim.Command, error) {
 	if err != nil {
 		return sim.Command{}, err
 	}
-	actorID := in.ActorID
-	hasNewNews := in.HasNewNews
-	now := time.Now().UTC()
-	laborID := sim.LaborID(args.LaborID)
-	return sim.Command{Fn: func(w *sim.World) (any, error) {
-		res, err := sim.CallOffWork(actorID, laborID, now).Fn(w)
-		if err != nil {
-			return nil, err
-		}
-		done, ok := res.(sim.LaborCallOffResult)
-		if !ok {
-			return res, nil
-		}
-		done.Announced, done.SayRefused = sim.SpeakAlongside(
-			w, actorID, say, done.OtherName, hasNewNews, now,
-			fmt.Sprintf("call_off_work ended booking %d", laborID),
-		)
-		return done, nil
-	}}, nil
+	return sim.CallOffWork(in.ActorID, sim.LaborID(args.LaborID), say, in.HasNewNews, time.Now().UTC()), nil
 }
 
 // ---- shared helpers --------------------------------------------------

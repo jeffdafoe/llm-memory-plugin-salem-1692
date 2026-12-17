@@ -32,7 +32,9 @@ func TestUnkeptBookingSaysWhoWasMissing(t *testing.T) {
 	}
 	cases := []struct {
 		name  string
-		setup func(w *World) // before the sweep at `now`
+		setup func(w *World) // before the opening
+		later func(w *World) // before the sweep at `now`
+		blind bool           // a restart: the engine first looks at `now`
 		now   time.Time
 		state LaborLedgerState
 		want  BookingLapse
@@ -44,7 +46,7 @@ func TestUnkeptBookingSaysWhoWasMissing(t *testing.T) {
 			hand:  "You had promised to work for Josiah Thorne at the store, but you did not come",
 			owner: "Lewis Walker had promised to work for you at the store, but Lewis Walker did not come"},
 		{name: "the hand lay asleep all day", state: LaborStateBooked, now: lbAt(17, 17, 1),
-			setup: func(w *World) { w.Actors["lewis"].State = StateSleeping },
+			setup: func(w *World) { inStore("josiah")(w); w.Actors["lewis"].State = StateSleeping },
 			want:  BookingLapse{Outcome: BookingHandAbsent, Why: "asleep"},
 			hand:  "You had promised to work for Josiah Thorne at the store, but you did not come, being asleep",
 			owner: "Lewis Walker had promised to work for you at the store, but Lewis Walker did not come, being asleep"},
@@ -61,6 +63,21 @@ func TestUnkeptBookingSaysWhoWasMissing(t *testing.T) {
 			want:  BookingLapse{Outcome: BookingOwnerAbsent, Why: "asleep"},
 			hand:  "You had promised to work for Josiah Thorne at the store, but Josiah Thorne was not there when it was to begin, being asleep",
 			owner: "Lewis Walker had promised to work for you at the store, but you were not there when it was to begin, being asleep"},
+		{name: "the owner waited, and went before the time was up", state: LaborStateEnRoute, now: lbAt(17, 9, 30), setup: inStore("josiah"),
+			later: func(w *World) { w.Actors["josiah"].InsideStructureID = "tavern" },
+			want:  BookingLapse{Outcome: BookingHandAbsent},
+			hand:  "You had promised to work for Josiah Thorne at the store, but you did not come",
+			owner: "Lewis Walker had promised to work for you at the store, but Lewis Walker did not come"},
+		{name: "the hand slept and woke late, the owner there", state: LaborStateBooked, now: lbAt(17, 17, 1),
+			setup: func(w *World) { inStore("josiah")(w); w.Actors["lewis"].State = StateSleeping },
+			later: func(w *World) { w.Actors["lewis"].State = StateIdle },
+			want:  BookingLapse{Outcome: BookingHandAbsent},
+			hand:  "You had promised to work for Josiah Thorne at the store, but you did not come",
+			owner: "Lewis Walker had promised to work for you at the store, but Lewis Walker did not come"},
+		{name: "the engine was down at the opening", state: LaborStateEnRoute, now: lbAt(17, 9, 30), blind: true, setup: inStore("josiah"),
+			want:  BookingLapse{Outcome: BookingUnmet},
+			hand:  "You had promised to work for Josiah Thorne at the store, but the two did not meet there to begin it",
+			owner: "Lewis Walker had promised to work for you at the store, but the two did not meet there to begin it"},
 		{name: "neither came", state: LaborStateEnRoute, now: lbAt(17, 9, 30),
 			want:  BookingLapse{Outcome: BookingBothAbsent},
 			hand:  "You had promised to work for Josiah Thorne at the store, but neither of the two came",
@@ -108,6 +125,14 @@ func TestUnkeptBookingSaysWhoWasMissing(t *testing.T) {
 			if tc.setup != nil {
 				tc.setup(w)
 			}
+			if !tc.blind && tc.now.After(opening) {
+				if _, err := EvaluateLaborLedgerSweep(opening.Add(time.Minute)).Fn(w); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.later != nil {
+				tc.later(w)
+			}
 			if _, err := EvaluateLaborLedgerSweep(tc.now).Fn(w); err != nil {
 				t.Fatal(err)
 			}
@@ -150,6 +175,8 @@ func TestJobForNowStillEndsInSilence(t *testing.T) {
 func TestCallOffWork(t *testing.T) {
 	together := func(w *World) {
 		w.Actors["lewis"].CurrentHuddleID, w.Actors["josiah"].CurrentHuddleID = "h1", "h1"
+		w.Huddles = map[HuddleID]*Huddle{"h1": {ID: "h1", Members: map[ActorID]struct{}{"lewis": {}, "josiah": {}}}}
+		RebuildIndicesForTest(w)
 	}
 	cases := []struct {
 		name    string
@@ -164,6 +191,11 @@ func TestCallOffWork(t *testing.T) {
 			setup: func(w *World) { together(w); w.Actors["josiah"].CurrentHuddleID = "h2" }},
 		{name: "somebody else", caller: "hannah", refused: "no promised work",
 			setup: func(w *World) { together(w); w.Actors["hannah"] = lrActor("hannah", "inn", "tavern") }},
+		{name: "in words that do not go out", caller: "lewis", refused: "the promise stands",
+			setup: func(w *World) {
+				together(w)
+				w.Actors["lewis"].MoveIntent = &MoveIntent{Destination: NewStructureEnterDestination("store")}
+			}},
 		{name: "already on the way", caller: "lewis", refused: "nothing to call off",
 			setup: func(w *World) { together(w); w.LaborLedger[1].State = LaborStateEnRoute }},
 	}
@@ -176,10 +208,10 @@ func TestCallOffWork(t *testing.T) {
 				tc.setup(w)
 			}
 			before := w.LaborLedger[1].State
-			_, err := CallOffWork(tc.caller, 1, lbEvening).Fn(w)
+			_, err := CallOffWork(tc.caller, 1, "I must take back my word about the morning.", false, lbEvening).Fn(w)
 			if tc.refused != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.refused) || w.LaborLedger[1].State != before {
-					t.Errorf("error %v, state %q; want %q and no change", err, w.LaborLedger[1].State, tc.refused)
+				if err == nil || !strings.Contains(err.Error(), tc.refused) || w.LaborLedger[1].State != before || len(*got) != 0 {
+					t.Errorf("error %v, state %q, %d lapses; want %q and no change", err, w.LaborLedger[1].State, len(*got), tc.refused)
 				}
 				return
 			}
@@ -253,6 +285,39 @@ func TestLapseIsToldRememberedAndRecorded(t *testing.T) {
 				r.Payload["outcome"] != string(lapse.Outcome) || r.Payload["text"] == "" {
 				t.Errorf("calledOff=%v: row %+v", calledOff, r)
 			}
+		}
+	}
+}
+
+// TestBookingAndTheCourt: while either of the two answers the Magistrate the hand is not
+// sent out, nothing is called off, and a job that lapses for it says so.
+func TestBookingAndTheCourt(t *testing.T) {
+	for _, called := range []ActorID{"josiah", "lewis"} {
+		josiah, lewis := courtVillager("josiah", courtHouse), courtVillager("lewis", courtHouse)
+		lewis.WorkStructureID = ""
+		josiah.CurrentHuddleID, lewis.CurrentHuddleID = "h1", "h1"
+		w := courtVillage(josiah, lewis)
+		w.Huddles = map[HuddleID]*Huddle{"h1": {ID: "h1", Members: map[ActorID]struct{}{"lewis": {}, "josiah": {}}}}
+		RebuildIndicesForTest(w)
+		mustCall(t, w, called)
+		w.Actors[map[ActorID]ActorID{"josiah": "lewis", "lewis": "josiah"}[called]].InsideStructureID = "home"
+		o := lbBooking(1, courtNow)
+		w.LaborLedger = map[LaborID]*LaborOffer{1: o}
+
+		if _, err := CallOffWork(called, 1, "I take back my word.", false, courtNow).Fn(w); err == nil || !strings.Contains(err.Error(), "Magistrate") {
+			t.Errorf("%s at court: call off = %v, want a refusal", called, err)
+		}
+		tendBookedOffer(w, o, courtNow)
+		if o.State != LaborStateBooked {
+			t.Fatalf("%s at court: the job is %q, want it to wait", called, o.State)
+		}
+		want := BookingLapse{Outcome: BookingOwnerAbsent, Why: "at the Magistrate's court"}
+		if called == "lewis" {
+			// The store's keeper was at home: neither came.
+			want = BookingLapse{Outcome: BookingBothAbsent}
+		}
+		if got := unkeptBooking(w, o, false); got != want {
+			t.Errorf("%s at court: lapse %+v, want %+v", called, got, want)
 		}
 	}
 }
