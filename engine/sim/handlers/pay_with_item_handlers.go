@@ -829,7 +829,7 @@ func HandlePayWithItem(in HandlerInput) (sim.Command, error) {
 			)
 			// Only words that went out were spoken of; a refused line names nothing.
 			if placed.Announced {
-				placed.DealWords = sim.DealWordsFor(w, placed.LedgerID, say)
+				placed.DealWords = sim.RecordOfferWords(w, placed.LedgerID, say)
 			}
 		}
 		return placed, nil

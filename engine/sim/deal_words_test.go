@@ -228,3 +228,51 @@ func TestLotSetsAside_OnlyWhatItAnswers(t *testing.T) {
 		})
 	}
 }
+
+// TestRecordOfferWords_OnlyOnAWaitingOffer: the named goods stay on an offer the
+// seller has yet to answer. A settled one (a quote take) has nobody left to read
+// them. The published copy does not share the entry's slice.
+func TestRecordOfferWords_OnlyOnAWaitingOffer(t *testing.T) {
+	w, stop := buildPayWithItemWorld(t, "h1", "sc1", []pwiActor{
+		{id: "john", displayName: "John Ellis", kind: sim.KindNPCStateful, huddleID: "h1", coins: 50},
+		{id: "hannah", displayName: "Hannah Boggs", kind: sim.KindNPCStateful, huddleID: "h1",
+			inventory: map[sim.ItemKind]int{"stew": 3, "water": 4}},
+	})
+	defer stop()
+	at := time.Now().UTC()
+	for id, state := range map[sim.LedgerID]sim.PayLedgerState{1: sim.PayLedgerStatePending, 2: sim.PayLedgerStateAccepted} {
+		seedLedgerEntry(t, w, sim.PayLedgerEntry{ID: id, BuyerID: "john", SellerID: "hannah", ItemKind: "stew", Qty: 1, Amount: 6,
+			State: state, ExpiresAt: at.Add(3 * time.Minute)})
+	}
+	for _, tc := range []struct {
+		name   string
+		ledger sim.LedgerID
+		say    string
+		want   []string
+	}{
+		{"waiting offer", 1, "A stew and a water, six for the pair.", []string{"water"}},
+		{"settled offer", 2, "A stew and a water, six for the pair.", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+				dw := sim.RecordOfferWords(world, tc.ledger, tc.say)
+				if !reflect.DeepEqual(dw.Named, []string{"water"}) {
+					t.Errorf("Named = %q, want water: the buyer's own note needs it in either state", dw.Named)
+				}
+				e := world.PayLedger[tc.ledger]
+				if !reflect.DeepEqual(e.AlsoSpokenOf, tc.want) {
+					t.Errorf("AlsoSpokenOf = %q, want %q", e.AlsoSpokenOf, tc.want)
+				}
+				if cp := sim.ClonePayLedgerEntry(e); len(cp.AlsoSpokenOf) > 0 {
+					cp.AlsoSpokenOf[0] = "changed"
+					if e.AlsoSpokenOf[0] == "changed" {
+						t.Error("the clone shares AlsoSpokenOf with the entry")
+					}
+				}
+				return nil, nil
+			}}); err != nil {
+				t.Fatalf("Send: %v", err)
+			}
+		})
+	}
+}

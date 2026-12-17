@@ -4192,6 +4192,7 @@ func renderPayOffers(b *strings.Builder, offers []sim.PayOfferWarrantReason, nam
 		// per-unit worths, and it was doing the arithmetic ACROSS those two sections
 		// that the miller skipped, judging 7 flour for 7 wheat an even hand.
 		b.WriteString(offerWorthPhrase(worth[o.LedgerID], item))
+		b.WriteString(alsoSpokenOfPhrase(o.AlsoSpokenOf))
 		b.WriteString("\n")
 	}
 	// ONE tool, and the words ride on it (LLM-350). This cue used to read "Respond
@@ -4203,6 +4204,21 @@ func renderPayOffers(b *strings.Builder, offers []sim.PayOfferWarrantReason, nam
 	// The response no longer passes in silence, so the cue no longer says it does.
 	// Mirrors the seller cue's sell(say=…) shape (LLM-343).
 	b.WriteString("Respond with accept_pay, decline_pay, or counter_pay, passing the offer id as ledger_id and the words you speak aloud in say. Do not reply with the speak tool: speaking ends your turn, and the offer would go unanswered.\n")
+}
+
+// alsoSpokenOfPhrase tells a seller which goods the buyer's words named and the
+// offer does not carry (LLM-1371); "" when the two agree. A fact, not a want: the
+// words may as well say "keep your water", and the seller has them to read. What he
+// can do about it is offerLotPointer's business.
+func alsoSpokenOfPhrase(goods []string) string {
+	if len(goods) == 0 {
+		return ""
+	}
+	named := make([]string, len(goods))
+	for i, g := range goods {
+		named[i] = "the " + sanitizeInline(g)
+	}
+	return fmt.Sprintf(" — their words also named %s, which this offer does not cover", joinPhrases(named))
 }
 
 // heldPhrase completes "you hold …" for a good the seller is short of.

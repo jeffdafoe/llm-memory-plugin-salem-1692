@@ -5927,6 +5927,8 @@ func buildPayOffersForMe(snap *sim.Snapshot, subject sim.ActorID, resolvedThisTi
 			ConsumerIDs: e.ConsumerIDs,
 			ExpiresAt:   e.ExpiresAt,
 			Depth:       e.Depth,
+
+			AlsoSpokenOf: e.AlsoSpokenOf,
 		})
 	}
 	return offers

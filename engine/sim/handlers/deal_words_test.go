@@ -130,6 +130,10 @@ func TestDealWords_OnlyForWordsThatWentOut(t *testing.T) {
 			if !reflect.DeepEqual(placed.DealWords, tc.want) {
 				t.Errorf("DealWords = %+v, want %+v", placed.DealWords, tc.want)
 			}
+			// The seller reads the same goods off the waiting offer (LLM-1371).
+			if got := w.PayLedger[placed.LedgerID].AlsoSpokenOf; !reflect.DeepEqual(got, tc.want.Named) {
+				t.Errorf("entry.AlsoSpokenOf = %q, want %q", got, tc.want.Named)
+			}
 		})
 		t.Run("counter_pay: "+tc.name, func(t *testing.T) {
 			w := setup(t)
