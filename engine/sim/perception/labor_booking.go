@@ -96,19 +96,36 @@ func applyHireStarts(p *Payload, snap *sim.Snapshot, subject *sim.ActorSnapshot)
 	}
 }
 
-// solicitStarts reports whether somebody in the solicit audience could take the subject on
-// now, and at their next opening.
-func solicitStarts(snap *sim.Snapshot, subjectID sim.ActorID, subject *sim.ActorSnapshot, surr SurroundingsView) (now, later bool) {
-	for _, group := range [][]HuddleMember{surr.HuddleMembers, surr.CoPresent} {
+// applySolicitStarts fills when the solicit audience could take the subject on, and which
+// of the employers the cue names can do only one of the two.
+func applySolicitStarts(p *Payload, snap *sim.Snapshot, subjectID sim.ActorID, subject *sim.ActorSnapshot) {
+	for _, group := range [][]HuddleMember{p.Surroundings.HuddleMembers, p.Surroundings.CoPresent} {
 		for _, m := range group {
 			if !isSolicitableEmployer(snap, subjectID, subject, m.ID) {
 				continue
 			}
-			n, l := laborStarts(snap, snap.Actors[m.ID], subjectID)
-			now, later = now || n, later || l
+			now, later := laborStarts(snap, snap.Actors[m.ID], subjectID)
+			p.SolicitNow, p.SolicitLater = p.SolicitNow || now, p.SolicitLater || later
 		}
 	}
-	return now, later
+	for _, id := range p.SolicitableEmployers {
+		switch now, later := laborStarts(snap, snap.Actors[id], subjectID); {
+		case now && !later:
+			p.SolicitOnlyNow = append(p.SolicitOnlyNow, id)
+		case later && !now:
+			p.SolicitOnlyLater = append(p.SolicitOnlyLater, id)
+		}
+	}
+}
+
+// pendingStart is when an offer still to be answered begins, in words, or "" when an
+// accept now would begin it: always for a job for now, and for one whose opening has
+// passed while the offer stood (sim's laborAcceptStart).
+func pendingStart(snap *sim.Snapshot, o *sim.LaborOffer) string {
+	if !o.StartsAt.After(snap.PublishedAt) {
+		return ""
+	}
+	return sim.LaborStartProse(o.StartsAt, snap.PublishedAt, snap.VillageLocation)
 }
 
 // bookedView projects a booked offer for one of its two sides.
@@ -169,7 +186,7 @@ func renderBookedWork(b *strings.Builder, v *BookedJobView, nameOf func(sim.Acto
 	case v.Due:
 		fmt.Fprintf(b, "You have promised to work for %s at %s: %s. It was to begin %s, and they expect you there.\n", nameOf(v.Other), v.Place, terms, v.When)
 	default:
-		fmt.Fprintf(b, "You have promised to work for %s: %s. You begin %s, when %s opens; until then your time is your own.\n", nameOf(v.Other), terms, v.When, v.Place)
+		fmt.Fprintf(b, "You have promised to work for %s: %s. You are expected there %s, when %s opens; until then your time is your own.\n", nameOf(v.Other), terms, v.When, v.Place)
 	}
 }
 
@@ -233,14 +250,21 @@ func containsActor(ids []sim.ActorID, id sim.ActorID) bool {
 	return false
 }
 
-// solicitStartsClause is the same word on the worker's side.
-func solicitStartsClause(now, later bool) string {
+// solicitStartsClause is the same word on the worker's side, also by name where the
+// employers here differ.
+func solicitStartsClause(p *Payload, nameOf func(sim.ActorID) string) string {
 	switch {
-	case now && later:
-		return "Say in starts when the work begins: now, as soon as they accept, or next_opening, when their workplace next opens. "
-	case later:
+	case !p.SolicitLater:
+		return "Pass starts as now: it takes effect as soon as they accept. "
+	case !p.SolicitNow:
 		return "The work cannot begin now, so pass starts as next_opening: it begins when their workplace next opens. "
-	default:
-		return "Pass starts as now: the work begins as soon as they accept. "
 	}
+	clause := "Say in starts when the work begins: now, taking effect as soon as they accept, or next_opening, when their workplace next opens. "
+	for _, id := range p.SolicitOnlyNow {
+		clause += fmt.Sprintf("%s can take you on only now. ", nameOf(id))
+	}
+	for _, id := range p.SolicitOnlyLater {
+		clause += fmt.Sprintf("%s can take you on only for their next opening. ", nameOf(id))
+	}
+	return clause
 }

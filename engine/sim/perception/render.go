@@ -350,7 +350,7 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	// offers (both are "someone wants my answer"); the worker affordance cue
 	// follows so a free worker sees the option to offer their labor.
 	renderLaborOffersIdle(&ephemeral, p.LaborOffersForMe, p.Actor.Coins, p.SubjectProducesGoods, p.IdleHand, nameOf, p.ItemNouns)
-	renderLaborAffordance(&ephemeral, p.CanSolicitWork, p.SolicitableEmployers, solicitStartsClause(p.SolicitNow, p.SolicitLater), nameOf)
+	renderLaborAffordance(&ephemeral, p.CanSolicitWork, p.SolicitableEmployers, solicitStartsClause(&p, nameOf), nameOf)
 	// LLM-346: the hiring-side twin of the affordance above. Sits immediately after
 	// it so the two mints of the labor market read as one pair — offer your labor,
 	// or ask for someone else's.

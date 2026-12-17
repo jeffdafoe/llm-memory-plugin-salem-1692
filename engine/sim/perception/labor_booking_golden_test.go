@@ -161,6 +161,36 @@ func TestPromisedHandIsOfferedNothingItMustRefuse(t *testing.T) {
 	}
 }
 
+// TestAskingCueTellsTheEmployersApart: each of two employers here can keep one start only,
+// and the cue gives each their own.
+func TestAskingCueTellsTheEmployersApart(t *testing.T) {
+	snap := bookingScene(21*60 + 30) // the store is shut, and Josiah is away from it
+	for _, id := range []sim.ActorID{leftShopLewis, leftShopJosiah} {
+		snap.Actors[id].InsideStructureID = ""
+	}
+	anne := *snap.Actors[leftShopJosiah]
+	anne.DisplayName, anne.WorkStructureID = "Anne Walker", ""
+	snap.Actors["anne"] = &anne
+	snap.Actors[leftShopLewis].Acquaintances["Anne Walker"] = sim.Acquaintance{}
+	snap.Huddles["h1"].Members["anne"] = struct{}{}
+	out := bookingPrompt(snap, leftShopLewis)
+	for _, want := range []string{"Anne Walker can take you on only now.", "Josiah Thorne can take you on only for their next opening."} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+}
+
+// TestPendingOfferPastItsOpeningReadsAsNow: an accept would begin it now, and so it says.
+func TestPendingOfferPastItsOpeningReadsAsNow(t *testing.T) {
+	snap := bookingScene(20*60 + 5)
+	offerForMorning(snap, leftShopJosiah)
+	snap.LaborLedger[39].StartsAt = snap.PublishedAt.Add(-time.Minute)
+	if out := bookingPrompt(snap, leftShopLewis); !strings.Contains(out, "there now") || strings.Contains(out, "beginning today") {
+		t.Errorf("the offer does not read as one for now:\n%s", out)
+	}
+}
+
 // TestDealForTheMorningIsNotOfferedTwice: the two who have agreed read no cue to agree again.
 func TestDealForTheMorningIsNotOfferedTwice(t *testing.T) {
 	snap := bookingScene(20*60 + 5)

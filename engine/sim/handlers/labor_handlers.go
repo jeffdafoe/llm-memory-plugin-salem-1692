@@ -141,12 +141,12 @@ var solicitWorkSchema = json.RawMessage(`{
             "type": "integer",
             "minimum": 240,
             "maximum": 480,
-            "description": "How long the job takes, in minutes. Pick a full stretch of work: 240 (4 hours), 360 (6 hours), or 480 (8 hours). You are occupied for this whole time once they accept, and you cannot work past the employer's closing time."
+            "description": "How long the job takes, in minutes. Pick a full stretch of work: 240 (4 hours), 360 (6 hours), or 480 (8 hours). You are occupied for this whole time once the work begins, and you cannot work past the employer's closing time."
         },
         "starts": {
             "type": "string",
             "enum": ["now", "next_opening"],
-            "description": "When the work begins. 'now': as soon as they accept. 'next_opening': when their workplace next opens — use this for work you will do tomorrow or in the morning. Say the same aloud."
+            "description": "When the work begins. 'now': it takes effect as soon as they accept. 'next_opening': when their workplace next opens — use this for work you will do tomorrow or in the morning. Say the same aloud."
         },
         "say": {
             "type": "string",
@@ -392,12 +392,12 @@ var offerWorkSchema = json.RawMessage(`{
             "type": "integer",
             "minimum": 240,
             "maximum": 480,
-            "description": "How long the job takes, in minutes. Pick a full stretch of work: 240 (4 hours), 360 (6 hours), or 480 (8 hours). They are occupied for this whole time once they accept, and no one works past your closing time."
+            "description": "How long the job takes, in minutes. Pick a full stretch of work: 240 (4 hours), 360 (6 hours), or 480 (8 hours). They are occupied for this whole time once the work begins, and no one works past your closing time."
         },
         "starts": {
             "type": "string",
             "enum": ["now", "next_opening"],
-            "description": "When the work begins. 'now': as soon as they accept. 'next_opening': when your workplace next opens — use this for work you want done tomorrow or in the morning. Say the same aloud."
+            "description": "When the work begins. 'now': it takes effect as soon as they accept. 'next_opening': when your workplace next opens — use this for work you want done tomorrow or in the morning. Say the same aloud."
         },
         "say": {
             "type": "string",

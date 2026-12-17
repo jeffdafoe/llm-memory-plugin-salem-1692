@@ -76,11 +76,12 @@ func LaborStartProse(startsAt, now time.Time, loc *time.Location) string {
 }
 
 // BookingCrowdsNow reports whether a worker promised from startsAt has no room left
-// before it for another job: even the shortest one would run into it. Shared by the
+// before it for another job: even the shortest one, begun after the longest wait for its
+// owner, would run into it. Shared by the
 // seek-work producer and perception, so that nobody is sent looking for work he would
 // have to refuse.
 func BookingCrowdsNow(startsAt, now time.Time) bool {
-	return !startsAt.IsZero() && now.Add(MinLaborDurationMinutes*time.Minute).After(startsAt)
+	return !startsAt.IsZero() && now.Add(MinLaborDurationMinutes*time.Minute+LaborEnRouteWaitDefault).After(startsAt)
 }
 
 // workerBooking returns the job workerID has promised and not begun, or nil. The mints
@@ -153,7 +154,13 @@ func resolveLaborStart(w *World, verb string, worker, employer *Actor, callerIsW
 		if booking == nil {
 			return time.Time{}, nil
 		}
-		until := clampWorkingUntilToEmployerClose(w, employer, at.Add(time.Duration(durationMin)*time.Minute), at)
+		// Counted from the latest moment it can begin: a hand who is sent to the shop may
+		// wait there for the owner first.
+		until := at.Add(time.Duration(durationMin) * time.Minute)
+		if ws := employer.WorkStructureID; LaborHoldsWorker(ws) && !(actorAtWorkpost(w, worker, ws) && actorAtWorkpost(w, employer, ws)) {
+			until = until.Add(LaborEnRouteWaitDefault)
+		}
+		until = clampWorkingUntilToEmployerClose(w, employer, until, at)
 		if !until.After(booking.StartsAt) {
 			return time.Time{}, nil
 		}
@@ -196,6 +203,18 @@ func resolveLaborStart(w *World, verb string, worker, employer *Actor, callerIsW
 	default:
 		return time.Time{}, fmt.Errorf("%s: starts must be \"now\" or \"next_opening\" (got %q)", verb, start)
 	}
+}
+
+// laborAcceptStart settles at the accept when the job begins, because the offer may have
+// stood for minutes: a shop can shut and an opening can pass meanwhile. It is still for
+// later (booked), or it is for now, which must hold now. ok is false when neither does.
+// World-goroutine-only.
+func laborAcceptStart(w *World, offer *LaborOffer, worker, employer *Actor, at time.Time) (booked, ok bool) {
+	if offer.StartsAt.After(at) {
+		return true, workerBooking(w, worker.ID) == nil
+	}
+	_, err := resolveLaborStart(w, "accept_work", worker, employer, offer.EmployerInitiated(), LaborStartNow, offer.DurationMin, at)
+	return false, err == nil
 }
 
 // bookingLatestStart is the last moment at which a booked worker is still sent to the
@@ -242,7 +261,7 @@ func tendBookedOffer(w *World, offer *LaborOffer, now time.Time) {
 	if now.Before(offer.StartsAt) {
 		return
 	}
-	if !now.Before(bookingLatestStart(w, employer, offer.StartsAt)) {
+	if now.After(bookingLatestStart(w, employer, offer.StartsAt)) {
 		finalizeLaborTerminal(w, offer, LaborTerminalStateFailedUnavailable, false, now)
 		return
 	}

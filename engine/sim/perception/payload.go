@@ -640,7 +640,9 @@ type Payload struct {
 
 	// SolicitNow and SolicitLater: somebody in that audience can take the subject on at
 	// once, or at their next opening (LLM-1352). At least one is true under CanSolicitWork.
-	SolicitNow, SolicitLater bool
+	// SolicitOnlyNow and SolicitOnlyLater are the named employers with one of the two.
+	SolicitNow, SolicitLater         bool
+	SolicitOnlyNow, SolicitOnlyLater []sim.ActorID
 
 	// HireableWorkers are the co-present actors the subject could take on for an
 	// odd job right now: AttrWorker carriers in the subject's audience who share

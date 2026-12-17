@@ -120,13 +120,17 @@ func TestBookedOfferInTheMorning(t *testing.T) {
 				until := lbAt(17, 10, 0)
 				w.LaborLedger[2] = &LaborOffer{ID: 2, WorkerID: "lewis", EmployerID: "hannah", State: LaborStateWorking, WorkingUntil: &until}
 			}},
-		{name: "too late for four hours of work", now: lbAt(17, 17, 0), want: LaborStateFailedUnavailable},
-		{name: "still in time for them", now: lbAt(17, 16, 59), want: LaborStateEnRoute},
-		{name: "held until too late", now: lbAt(17, 17, 0), want: LaborStateFailedUnavailable,
+		{name: "too late for four hours of work", now: lbAt(17, 17, 1), want: LaborStateFailedUnavailable},
+		{name: "four hours fit to the minute", now: lbAt(17, 17, 0), want: LaborStateEnRoute},
+		{name: "four hours fit to the minute, both in the shop", now: lbAt(17, 17, 0), want: LaborStateWorking,
+			setup: func(w *World) {
+				w.Actors["lewis"].InsideStructureID, w.Actors["josiah"].InsideStructureID = "store", "store"
+			}},
+		{name: "held until too late", now: lbAt(17, 17, 1), want: LaborStateFailedUnavailable,
 			setup: func(w *World) { w.Actors["lewis"].State = StateSleeping }},
-		{name: "a shop open for three hours only", now: lbAt(17, 9, 29), want: LaborStateEnRoute,
+		{name: "a shop open for three hours only", now: lbAt(17, 9, 30), want: LaborStateEnRoute,
 			setup: func(w *World) { w.Actors["josiah"].ScheduleEndMin = lrIntp(12 * 60) }},
-		{name: "the same, half an hour after the opening", now: lbAt(17, 9, 30), want: LaborStateFailedUnavailable,
+		{name: "the same, more than half an hour after the opening", now: lbAt(17, 9, 31), want: LaborStateFailedUnavailable,
 			setup: func(w *World) { w.Actors["josiah"].ScheduleEndMin = lrIntp(12 * 60) }},
 		{name: "the hand has left the village", now: lbEvening, want: LaborStateFailedUnavailable,
 			setup: func(w *World) { delete(w.Actors, "lewis") }},
@@ -237,9 +241,14 @@ func TestResolveLaborStart(t *testing.T) {
 			setup: book(tomorrow)},
 		{name: "now, done before the booked job", start: LaborStartNow, at: lbAt(16, 12, 0), minutes: 480, setup: book(tomorrow)},
 		{name: "now, into the booked job", start: LaborStartNow, at: lbAt(17, 10, 0), minutes: 300, refused: "run into it",
-			setup: book(lbAt(17, 14, 59))},
-		{name: "now, ends as the booked job begins", start: LaborStartNow, at: lbAt(17, 10, 0), minutes: 300,
-			setup: book(lbAt(17, 15, 0))},
+			setup: book(lbAt(17, 15, 29))},
+		{name: "now, done in time also after the longest wait", start: LaborStartNow, at: lbAt(17, 10, 0), minutes: 300,
+			setup: book(lbAt(17, 15, 30))},
+		{name: "now, both in the shop, no wait to count", start: LaborStartNow, at: lbAt(17, 10, 0), minutes: 300,
+			setup: func(w *World) {
+				book(lbAt(17, 15, 0))(w)
+				w.Actors["lewis"].InsideStructureID, w.Actors["josiah"].InsideStructureID = "store", "store"
+			}},
 		{name: "no word of when", start: "", at: lbEvening, refused: "starts must be"},
 	}
 	for _, tc := range cases {

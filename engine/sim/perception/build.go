@@ -251,7 +251,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// slice under a true CanSolicitWork just renders the unnamed fallback wording.
 	if p.CanSolicitWork {
 		p.SolicitableEmployers = buildSolicitableEmployers(snap, actorID, actorSnap, p.Surroundings)
-		p.SolicitNow, p.SolicitLater = solicitStarts(snap, actorID, actorSnap, p.Surroundings)
+		applySolicitStarts(&p, snap, actorID, actorSnap)
 	}
 	// LLM-346: the hiring-side affordance. A non-empty slice both renders the
 	// offer_work cue (renderOfferWorkAffordance) and gates the offer_work tool, so
@@ -6040,7 +6040,7 @@ func buildLaborOffersForMe(snap *sim.Snapshot, subject sim.ActorID) []LaborOffer
 			DurationMin:          o.DurationMin,
 			ExpiresAt:            o.ExpiresAt,
 			AtWorkplace:          hireSendsToWorkplace(snap, snap.Actors[o.EmployerID], snap.Actors[o.WorkerID]),
-			StartsWhen:           sim.LaborStartProse(o.StartsAt, snap.PublishedAt, snap.VillageLocation),
+			StartsWhen:           pendingStart(snap, o),
 			Place:                workplaceLabel(snap, snap.Actors[o.EmployerID]),
 			HelpedBeforeRecently: helpedBefore,
 		})
@@ -6314,7 +6314,7 @@ func buildPendingLaborOfferOut(snap *sim.Snapshot, subject sim.ActorID) *Pending
 		Reward:            best.Reward,
 		RewardItems:       best.RewardItems,
 		DurationMin:       best.DurationMin,
-		StartsWhen:        sim.LaborStartProse(best.StartsAt, snap.PublishedAt, snap.VillageLocation),
+		StartsWhen:        pendingStart(snap, best),
 	}
 }
 

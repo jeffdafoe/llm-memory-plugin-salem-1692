@@ -832,6 +832,16 @@ func AcceptWorkSaying(callerID ActorID, laborID LaborID, say string, hasNewNews 
 				return laborAcceptTerminal(w, offer, LaborTerminalStateFailedUnavailable, at), nil
 			}
 
+			// Gate 9: the start still holds (LLM-1352).
+			booked, ok := laborAcceptStart(w, offer, worker, employer, at)
+			if !ok {
+				return laborAcceptTerminal(w, offer, LaborTerminalStateFailedUnavailable, at), nil
+			}
+			if !booked {
+				// An opening that passed while the offer stood leaves an ordinary job for now.
+				offer.StartsAt = time.Time{}
+			}
+
 			// All gates pass. The employer has accepted — stamp AcceptedAt and,
 			// for the struck deal, touch the huddle's silence + loop-sweep
 			// (LLM-159) progress clocks so neither concludes it mid-arrangement.
@@ -876,7 +886,7 @@ func AcceptWorkSaying(callerID ActorID, laborID LaborID, say string, hasNewNews 
 			//   the sweep takes it up then (LLM-1352).
 			ws := employer.WorkStructureID
 			switch {
-			case offer.StartsAt.After(at):
+			case booked:
 				offer.State = LaborStateBooked
 				resultState = LaborStateBooked
 			case !LaborHoldsWorker(ws) || (actorAtWorkpost(w, worker, ws) && actorAtWorkpost(w, employer, ws)):
@@ -931,7 +941,7 @@ func AcceptWorkSaying(callerID ActorID, laborID LaborID, say string, hasNewNews 
 	}
 }
 
-// laborAcceptTerminal is AcceptWork's gate-driven exit (gates 5-8): it flips the
+// laborAcceptTerminal is AcceptWork's gate-driven exit (gates 5-9): it flips the
 // offer to `terminal` and returns the SAME result type the success path returns,
 // carrying that terminal in State.
 //
