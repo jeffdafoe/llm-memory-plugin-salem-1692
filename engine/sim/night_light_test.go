@@ -9,8 +9,8 @@ import (
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/repo/mem"
 )
 
-// keeper_light_test.go — LLM-1349: a workplace is lit at night only while its
-// keeper is inside and awake.
+// night_light_test.go — LLM-1349: a workplace is lit at night only while
+// somebody awake is inside it.
 
 // litAsset is a building with a day picture ("default") and a lit one ("lit"),
 // like the Mill's or a house's.
@@ -24,12 +24,12 @@ func litAsset(id sim.AssetID, extraTags ...string) *sim.Asset {
 	}
 }
 
-// keeperLightWorld loads a village at the given phase: a mill and a meeting
-// house (each kept), a home, a market stall, and a business whose light is the
+// nightLightWorld loads a village at the given phase: a mill and a meeting
+// house (workplaces), a home, a market stall, and a business whose light is the
 // lamplighter's. Every lit-or-dark building starts in litState, so a test picks
 // the wrong starting picture on purpose. actors are in the world at load, as
 // after a restart.
-func keeperLightWorld(t *testing.T, phase sim.Phase, litState string, actors ...*sim.Actor) (*sim.World, *objEventCapture) {
+func nightLightWorld(t *testing.T, phase sim.Phase, litState string, actors ...*sim.Actor) (*sim.World, *objEventCapture) {
 	t.Helper()
 	repo, handles := mem.NewRepository()
 	_, _, settings, _ := mem.NewEnvironmentRepo().Load(context.Background())
@@ -96,14 +96,14 @@ func send(t *testing.T, w *sim.World, cmd sim.Command) {
 	}
 }
 
-// Both kinds of kept building follow their keeper in and out, and the client is
+// Both kinds of workplace follow the one person in and out, and the client is
 // told each time.
-func TestKeeperLight_FollowsKeeperInAndOut(t *testing.T) {
+func TestNightLight_FollowsPeopleInAndOut(t *testing.T) {
 	for _, place := range []string{"mill", "meeting"} {
 		t.Run(place, func(t *testing.T) {
 			sid := sim.StructureID(place)
 			oid := sim.VillageObjectID(place)
-			w, events := keeperLightWorld(t, sim.PhaseNight, "default", person("keeper", sid, ""))
+			w, events := nightLightWorld(t, sim.PhaseNight, "default", person("keeper", sid, ""))
 			wantPicture(t, w, oid, "default", "keeper out")
 
 			moveActorInside(t, w, "keeper", sid)
@@ -125,30 +125,75 @@ func TestKeeperLight_FollowsKeeperInAndOut(t *testing.T) {
 	}
 }
 
-// Somebody who does not work there does not light the place, and does not keep
-// it lit when the keeper goes.
-func TestKeeperLight_OthersDoNotCount(t *testing.T) {
-	w, _ := keeperLightWorld(t, sim.PhaseNight, "default",
+// A full room keeps its light while the keeper is out for provisions (Jeff); it
+// goes dark when the last one leaves.
+func TestNightLight_KeeperStepsOutOfAFullRoom(t *testing.T) {
+	w, events := nightLightWorld(t, sim.PhaseNight, "default",
 		person("keeper", "mill", ""), person("guest", "shop", ""))
 
-	moveActorInside(t, w, "guest", "mill")
-	wantPicture(t, w, "mill", "default", "guest alone")
-
 	moveActorInside(t, w, "keeper", "mill")
-	wantPicture(t, w, "mill", "lit", "keeper joins the guest")
-
+	moveActorInside(t, w, "guest", "mill")
 	moveActorInside(t, w, "keeper", "")
-	wantPicture(t, w, "mill", "default", "keeper leaves the guest")
+	wantPicture(t, w, "mill", "lit", "keeper out, guest in")
+	moveActorInside(t, w, "keeper", "mill")
+	moveActorInside(t, w, "keeper", "")
+	wantPicture(t, w, "mill", "lit", "keeper out again")
+
+	moveActorInside(t, w, "guest", "")
+	wantPicture(t, w, "mill", "default", "the guest goes too")
+
+	changes := 0
+	for _, evt := range events.snapshot() {
+		if sc, ok := evt.(*sim.VillageObjectStateChanged); ok && sc.ObjectID == "mill" {
+			changes++
+		}
+	}
+	if changes != 2 {
+		t.Errorf("the light changed %d times, want 2 (on, then off)", changes)
+	}
 }
 
-// A keeper who lives where he works darkens it going to bed, even with a guest
-// up and about (the Inn at night), and lights it when he wakes, through the real
-// sleep commands.
-func TestKeeperLight_SleepAndWake(t *testing.T) {
+// A player counts while connected. One who logs off stays in the world where
+// they stood, and the next presence sweep puts the light out; it comes back
+// with them, and goes when they sleep.
+func TestNightLight_PlayerCountsWhileConnected(t *testing.T) {
+	player := person("player", "", "mill")
+	player.Kind = sim.KindPC
+	w, _ := nightLightWorld(t, sim.PhaseNight, "default", player)
+	set := func(change func(*sim.Actor)) {
+		t.Helper()
+		send(t, w, sim.Command{Fn: func(world *sim.World) (any, error) {
+			change(world.Actors["player"])
+			return nil, nil
+		}})
+		send(t, w, sim.SweepStalePCPresence(time.Now().UTC()))
+	}
+	wantPicture(t, w, "mill", "default", "just loaded, not connected")
+
+	set(func(a *sim.Actor) { now := time.Now().UTC(); a.LastPCSeenAt = &now })
+	wantPicture(t, w, "mill", "lit", "connected")
+
+	set(func(a *sim.Actor) { old := time.Now().UTC().Add(-time.Hour); a.LastPCSeenAt = &old })
+	wantPicture(t, w, "mill", "default", "logged off")
+
+	set(func(a *sim.Actor) { now := time.Now().UTC(); a.LastPCSeenAt = &now })
+	wantPicture(t, w, "mill", "lit", "back")
+
+	set(func(a *sim.Actor) { a.State = sim.StateSleeping })
+	wantPicture(t, w, "mill", "default", "asleep")
+}
+
+// The last one up darkens the place going to bed and lights it when he wakes,
+// through the real sleep commands; somebody asleep in it already (a lodger) does
+// not count.
+func TestNightLight_SleepAndWake(t *testing.T) {
 	keeper := person("keeper", "mill", "mill")
 	keeper.HomeStructureID = "mill"
 	// With no schedule the bed-down takes him at any hour the test runs.
-	w, _ := keeperLightWorld(t, sim.PhaseNight, "default", keeper, person("guest", "", "mill"))
+	lodger := person("lodger", "", "mill")
+	later := time.Now().Add(time.Hour)
+	lodger.State, lodger.SleepingUntil = sim.StateSleeping, &later
+	w, _ := nightLightWorld(t, sim.PhaseNight, "default", keeper, lodger)
 	wantPicture(t, w, "mill", "lit", "awake")
 
 	send(t, w, sim.AutoBedAtHomeNPCs(time.Now().UTC()))
@@ -167,46 +212,45 @@ func TestKeeperLight_SleepAndWake(t *testing.T) {
 }
 
 // A break is not leaving: the place stays lit.
-func TestKeeperLight_BreakStaysLit(t *testing.T) {
+func TestNightLight_BreakStaysLit(t *testing.T) {
 	later := time.Now().Add(time.Hour)
 	keeper := person("keeper", "mill", "")
 	keeper.State, keeper.BreakUntil = sim.StateResting, &later
-	w, _ := keeperLightWorld(t, sim.PhaseNight, "default", keeper)
+	w, _ := nightLightWorld(t, sim.PhaseNight, "default", keeper)
 
 	moveActorInside(t, w, "keeper", "mill")
 	wantPicture(t, w, "mill", "lit", "keeper on a break")
 }
 
 // By day the lit picture is never used, whoever is in.
-func TestKeeperLight_NeverByDay(t *testing.T) {
-	w, _ := keeperLightWorld(t, sim.PhaseDay, "default", person("keeper", "mill", ""))
+func TestNightLight_NeverByDay(t *testing.T) {
+	w, _ := nightLightWorld(t, sim.PhaseDay, "default", person("keeper", "mill", ""))
 	moveActorInside(t, w, "keeper", "mill")
 	wantPicture(t, w, "mill", "default", "keeper in by day")
 }
 
-// Dusk lights the places whose keeper is in and leaves the others dark; dawn
-// puts every one back to its day picture. A home, which nobody keeps, still
-// lights at dusk with nobody in it.
-func TestKeeperLight_DuskAndDawn(t *testing.T) {
-	w, _ := keeperLightWorld(t, sim.PhaseDay, "default",
+// Dusk lights the places with somebody in and leaves the others dark; dawn puts
+// every one back to its day picture. A home still lights at dusk with nobody in.
+func TestNightLight_DuskAndDawn(t *testing.T) {
+	w, _ := nightLightWorld(t, sim.PhaseDay, "default",
 		person("miller", "mill", "mill"), person("wright", "shop", ""))
 
 	send(t, w, sim.ApplyPhaseTransition(sim.PhaseNight, false))
-	wantPicture(t, w, "mill", "lit", "dusk, keeper in")
+	wantPicture(t, w, "mill", "lit", "dusk, somebody in")
 	waitForState(t, w, "home", "lit") // the bulk flip is asynchronous
-	// That the shop has no flip still to come is TestKeeperLight_LeftOutOfTheBulkFlip.
-	wantPicture(t, w, "shop", "default", "dusk, keeper out")
-	wantPicture(t, w, "meeting", "default", "dusk, nobody keeps it")
+	// That the shop has no flip still to come is TestNightLight_LeftOutOfTheBulkFlip.
+	wantPicture(t, w, "shop", "default", "dusk, nobody in")
+	wantPicture(t, w, "meeting", "default", "dusk, nobody in")
 
 	send(t, w, sim.ApplyPhaseTransition(sim.PhaseDay, false))
-	wantPicture(t, w, "mill", "default", "dawn, keeper still in")
+	wantPicture(t, w, "mill", "default", "dawn, still in")
 	waitForState(t, w, "home", "default")
 }
 
-// The bulk day/night flip leaves the kept places out and nothing else: a late
-// timer must not light a place whose keeper has gone.
-func TestKeeperLight_LeftOutOfTheBulkFlip(t *testing.T) {
-	w, _ := keeperLightWorld(t, sim.PhaseDay, "default")
+// The bulk day/night flip leaves the workplaces out and nothing else: a late
+// timer must not light an empty one.
+func TestNightLight_LeftOutOfTheBulkFlip(t *testing.T) {
+	w, _ := nightLightWorld(t, sim.PhaseDay, "default")
 	res, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		return sim.DetermineTransitionFlips(world, sim.PhaseNight, ""), nil
 	}})
@@ -220,9 +264,9 @@ func TestKeeperLight_LeftOutOfTheBulkFlip(t *testing.T) {
 }
 
 // A building the lamplighter lights is his, and a market stall keeps its own
-// open/closed pair: the keeper's coming changes neither to a lit picture.
-func TestKeeperLight_LeavesLampsAndStallsAlone(t *testing.T) {
-	w, _ := keeperLightWorld(t, sim.PhaseNight, "default",
+// open/closed pair: somebody coming in changes neither to a lit picture.
+func TestNightLight_LeavesLampsAndStallsAlone(t *testing.T) {
+	w, _ := nightLightWorld(t, sim.PhaseNight, "default",
 		person("lampkeeper", "lamp", ""), person("vendor", "stall", ""))
 
 	moveActorInside(t, w, "lampkeeper", "lamp")
@@ -235,8 +279,9 @@ func TestKeeperLight_LeavesLampsAndStallsAlone(t *testing.T) {
 }
 
 // A restart settles what the checkpoint saved: an empty or sleeping place saved
-// lit goes dark, a kept one saved dark lights. A home is left as saved.
-func TestKeeperLight_SettledOnLoad(t *testing.T) {
+// lit goes dark, one with somebody up in it saved dark lights. A home is left as
+// saved.
+func TestNightLight_SettledOnLoad(t *testing.T) {
 	asleep := person("wright", "shop", "shop")
 	asleep.State = sim.StateSleeping
 	later := time.Now().Add(time.Hour)
@@ -246,7 +291,7 @@ func TestKeeperLight_SettledOnLoad(t *testing.T) {
 	}
 
 	for _, saved := range []string{"lit", "default"} {
-		w, _ := keeperLightWorld(t, sim.PhaseNight, saved, people()...)
+		w, _ := nightLightWorld(t, sim.PhaseNight, saved, people()...)
 		wantPicture(t, w, "mill", "lit", "saved "+saved+", keeper in")
 		wantPicture(t, w, "shop", "default", "saved "+saved+", keeper asleep")
 		wantPicture(t, w, "meeting", "default", "saved "+saved+", keeper out")
@@ -254,22 +299,9 @@ func TestKeeperLight_SettledOnLoad(t *testing.T) {
 	}
 }
 
-// Giving a keeper another workplace, in the editor, moves the light with him.
-func TestKeeperLight_WorkplaceChanged(t *testing.T) {
-	w, _ := keeperLightWorld(t, sim.PhaseNight, "default",
-		person("keeper", "mill", "mill"), person("other", "", "shop"))
-	wantPicture(t, w, "mill", "lit", "keeper in")
-
-	send(t, w, sim.SetActorWorkStructure("keeper", "shop"))
-	wantPicture(t, w, "mill", "default", "he no longer works there")
-
-	send(t, w, sim.SetActorWorkStructure("other", "shop"))
-	wantPicture(t, w, "shop", "lit", "somebody inside now works there")
-}
-
-// Deleting a keeper in the editor darkens the place he was in.
-func TestKeeperLight_KeeperDeleted(t *testing.T) {
-	w, _ := keeperLightWorld(t, sim.PhaseNight, "default", person("keeper", "mill", "mill"))
+// Deleting the one person in it, in the editor, darkens a place.
+func TestNightLight_PersonDeleted(t *testing.T) {
+	w, _ := nightLightWorld(t, sim.PhaseNight, "default", person("keeper", "mill", "mill"))
 	wantPicture(t, w, "mill", "lit", "keeper in")
 	send(t, w, sim.DeleteActor("keeper"))
 	wantPicture(t, w, "mill", "default", "keeper deleted")

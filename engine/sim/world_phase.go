@@ -211,8 +211,8 @@ type PendingFlip struct {
 // HUB/WS broadcast (world_phase_changed and object_state_changed) is also
 // stubbed pending the Hub layer port.
 //
-// KEEPER-LIT workplaces (keeper_light.go) are left out of the bulk flip: at
-// night their picture depends on who is inside, not on the phase alone.
+// WORKPLACES (night_light.go) are left out of the bulk flip: at night their
+// picture depends on who is inside, not on the phase alone.
 // refreshPhaseDerivedStates sets them, with the night-only occupancy ones.
 func ApplyPhaseTransition(newPhase Phase, forced bool) Command {
 	return Command{
@@ -285,8 +285,8 @@ func ApplyPhaseTransition(newPhase Phase, forced bool) Command {
 			// setActorInsideStructure wouldn't catch it. w.Phase is already
 			// set above, so the recompute reads the post-transition phase
 			// (ZBBS-070).
-			// The workplaces lit by their keeper (LLM-1349), left out of the
-			// flips above, get their picture here too.
+			// The workplaces lit while somebody is in (LLM-1349), left out of
+			// the flips above, get their picture here too.
 			refreshPhaseDerivedStates(w)
 
 			w.emit(&PhaseApplied{
@@ -356,8 +356,8 @@ func determineTransitionFlips(w *World, newPhase Phase, excludeTag string) []Pen
 		if excludeTag != "" && target.HasTag(excludeTag) {
 			continue // claimed by another dispatch mechanism
 		}
-		if _, _, keeperLit := keeperLightStates(obj, asset); keeperLit {
-			continue // follows its keeper (refreshPhaseDerivedStates)
+		if _, _, ok := nightLightStates(obj, asset); ok {
+			continue // follows the people in it (refreshPhaseDerivedStates)
 		}
 		if obj.CurrentState == target.State {
 			continue // already there

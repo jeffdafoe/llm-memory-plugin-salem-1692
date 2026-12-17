@@ -128,6 +128,10 @@ func SweepStalePCPresence(now time.Time) Command {
 				markPCAbsentInHuddle(w, a)
 				marked++
 			}
+			// LLM-1349: a workplace is lit at night while somebody is in, and a
+			// player logging off or on, sleeping or waking has no hook of its
+			// own for that.
+			refreshNightLights(w)
 			return marked, nil
 		},
 	}

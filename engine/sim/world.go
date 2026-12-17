@@ -2247,7 +2247,7 @@ func (w *World) FinalizeLoad(ctx context.Context) error {
 	w.placeRoomSquaresOnLoad()
 	// LLM-1349: after everyone is placed, so each workplace is lit or dark by who
 	// is really in it.
-	w.settleKeeperLightsOnLoad()
+	w.settleNightLightsOnLoad()
 	// LLM-372: load the durable returner set AFTER visitors so it can validate the
 	// in-flight visitor->recurring_visitor links against the loaded rows.
 	if err := w.rehydrateRecurringVisitorsOnLoad(ctx); err != nil {
