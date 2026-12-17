@@ -2096,6 +2096,15 @@ func commitResultContent(vc *ValidatedCall, cmdResult any) string {
 			}
 		}
 	}
+	if vc.Name == callOffWorkToolName {
+		if r, ok := cmdResult.(sim.LaborCallOffResult); ok {
+			said := ""
+			if args, ok := vc.DecodedArgs.(CallOffWorkArgs); ok {
+				said = sayEcho(args.Say, true, "")
+			}
+			return strings.TrimRight(fmt.Sprintf("[ok] You called off the work agreed with %s. The promise is over and nothing is owed. %s", r.OtherName, said), " ")
+		}
+	}
 	// decline_work (LLM-163): a declined offer passed in silence on a bare [ok],
 	// reading to the worker as ignored, with no reason for the employer to stop
 	// re-firing. The refusal now rides on decline_work's `say` (LLM-350).

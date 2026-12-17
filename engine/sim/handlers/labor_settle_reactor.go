@@ -104,3 +104,12 @@ func handleLaborUnpaidNotices(w *sim.World, evt sim.Event) {
 	}
 	sim.RecordLaborUnpaidNotices(w, res)
 }
+
+// handleLaborLapseNotices is the LaborResolved subscriber for a promised job that never
+// began (LLM-1352). A notice, for handleLaborUnpaidNotices' reason: the one who stayed away
+// may be asleep.
+func handleLaborLapseNotices(w *sim.World, evt sim.Event) {
+	if res, ok := evt.(*sim.LaborResolved); ok {
+		sim.RecordLaborLapseNotices(w, res)
+	}
+}

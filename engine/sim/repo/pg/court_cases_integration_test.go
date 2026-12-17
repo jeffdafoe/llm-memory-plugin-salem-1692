@@ -733,3 +733,33 @@ func TestIntegration_CourtRequests(t *testing.T) {
 		t.Errorf("with the mark: %+v, want %+v", got, second)
 	}
 }
+
+// TestLoadDealingsBetween_LapsedWork — LLM-1352: a promised job that never began is between
+// the two by the other party's id, from both sides, and a third party's is not.
+func TestLoadDealingsBetween_LapsedWork(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	const (
+		josiah = "11111111-1111-1111-1111-111111111111"
+		lewis  = "22222222-2222-2222-2222-222222222222"
+		anne   = "33333333-3333-3333-3333-333333333333"
+	)
+	seedActorForLog(t, ctx, f.Pool, josiah, "Josiah Thorne")
+	seedActorForLog(t, ctx, f.Pool, lewis, "Lewis Walker")
+	seedActorForLog(t, ctx, f.Pool, anne, "Anne Walker")
+	at := loadDayStart.Add(10 * time.Hour)
+	row := func(who, name, other string) {
+		insertAgentActionRow(t, ctx, f.Pool, who, "labor_lapsed", name, "", `{"counterparty_actor_id":"`+other+`","labor_id":39}`, at, "ok")
+		at = at.Add(time.Minute)
+	}
+	row(lewis, "Lewis Walker", josiah)
+	row(josiah, "Josiah Thorne", lewis)
+	row(josiah, "Josiah Thorne", anne)
+	got, err := (&ActionLogRepo{pool: f.Pool}).LoadDealingsBetween(ctx, josiah, lewis, "Josiah Thorne", "Lewis Walker", loadDayStart, loadDayEnd, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Speaker != "Lewis Walker" || got[1].Speaker != "Josiah Thorne" {
+		t.Errorf("rows = %+v, want Lewis's and Josiah's on each other", got)
+	}
+}

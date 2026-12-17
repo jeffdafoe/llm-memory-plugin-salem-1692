@@ -46,6 +46,14 @@ func handleLaborArrivalOnArrival(w *World, evt Event) {
 	if len(w.LaborLedger) == 0 {
 		return
 	}
+	// Either party of a booked job, wherever they went: what is told of it if it lapses
+	// follows from who came to the shop (labor_lapse.go).
+	for _, o := range w.LaborLedger {
+		if o != nil && !o.StartsAt.IsZero() && (o.State == LaborStateBooked || o.State == LaborStateEnRoute) &&
+			(o.WorkerID == arr.ActorID || o.EmployerID == arr.ActorID) {
+			watchBooking(w, o, arr.At)
+		}
+	}
 	// The arriver as WORKER: their own relocation reached a destination.
 	if offer := workerEnRouteOffer(w, arr.ActorID); offer != nil {
 		advanceEnRouteOffer(w, offer, arr.At)
@@ -92,6 +100,13 @@ func advanceEnRouteOffer(w *World, offer *LaborOffer, at time.Time) {
 		// (LLM-1358).
 		return
 	case ownerPresent && actorAtWorkpost(w, worker, ws):
+		// The pay was agreed the day before or earlier, and may be gone: then a booked job
+		// does not begin, rather than go unpaid after hours of work (LLM-1352). A job for
+		// now was checked at the accept, minutes ago.
+		if !offer.StartsAt.IsZero() && !employerCanCoverLaborReward(w, employer, offer) {
+			lapseBooking(w, offer, BookingLapse{Outcome: BookingOwnerCannotPay, Payment: formatPayment(offer.Reward, offer.RewardItems)}, at)
+			return
+		}
 		// Worker at the post with the owner present — the work begins.
 		startLaborWork(w, offer, worker, employer, at)
 	case ownerPresent:

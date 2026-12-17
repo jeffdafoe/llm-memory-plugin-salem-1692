@@ -64,6 +64,9 @@ func TestLoadDayEvents_EngineRowWithNoHuddleKeepsTheInterval(t *testing.T) {
 	// LLM-1013: a lapsed room booking writes booking_lapsed with no huddle.
 	insertActionRowWithSource(t, ctx, f.Pool, a, "engine", "booking_lapsed", "Hannah", "", `{"order_id":9,"text":"booking"}`, at(9, 52))
 	insertActionRowWithSource(t, ctx, f.Pool, b, "agent", "spoke", "Bob", "hud-1", `{"text":"b-after-booking"}`, at(9, 55))
+	// LLM-1352: a promised job that never began writes labor_lapsed with no huddle.
+	insertActionRowWithSource(t, ctx, f.Pool, a, "engine", "labor_lapsed", "Hannah", "", `{"role":"employer","text":"lapsed"}`, at(9, 56))
+	insertActionRowWithSource(t, ctx, f.Pool, b, "agent", "spoke", "Bob", "hud-1", `{"text":"b-after-lapse"}`, at(9, 58))
 	insertActionRowWithSource(t, ctx, f.Pool, a, "agent", "walked", "Hannah", "", `{"destination":"the Square"}`, at(10, 0))
 	insertActionRowWithSource(t, ctx, f.Pool, b, "agent", "spoke", "Bob", "hud-1", `{"text":"b-after-walk"}`, at(10, 10))
 
@@ -87,7 +90,7 @@ func TestLoadDayEvents_EngineRowWithNoHuddleKeepsTheInterval(t *testing.T) {
 			ownBooking = true
 		}
 	}
-	for _, want := range []string{"b-after-midnight", "b-before-settle", "b-after-settle", "b-after-unpaid", "b-after-booking"} {
+	for _, want := range []string{"b-after-midnight", "b-before-settle", "b-after-settle", "b-after-unpaid", "b-after-booking", "b-after-lapse"} {
 		if !heard[want] {
 			t.Errorf("missing overheard %q: %+v", want, got)
 		}

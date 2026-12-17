@@ -215,7 +215,7 @@ WITH actor_seed AS (
        AND occurred_at < $2
        AND result = 'ok'
        AND NOT (source = 'engine' AND huddle_id IS NULL
-                AND action_type IN ('order_lapsed', 'booking_lapsed', 'farm_tools_worn', 'refunded', 'settled', 'labor_unpaid'))
+                AND action_type IN ('order_lapsed', 'booking_lapsed', 'farm_tools_worn', 'refunded', 'settled', 'labor_unpaid', 'labor_lapsed'))
      ORDER BY occurred_at DESC, id DESC
      LIMIT 1
 ),
@@ -230,7 +230,7 @@ actor_raw AS (
        AND occurred_at < $3
        AND result = 'ok'
        AND NOT (source = 'engine' AND huddle_id IS NULL
-                AND action_type IN ('order_lapsed', 'booking_lapsed', 'farm_tools_worn', 'refunded', 'settled', 'labor_unpaid'))
+                AND action_type IN ('order_lapsed', 'booking_lapsed', 'farm_tools_worn', 'refunded', 'settled', 'labor_unpaid', 'labor_lapsed'))
 ),
 actor_rows AS (
     SELECT huddle_id,
@@ -316,7 +316,7 @@ SELECT al.occurred_at, al.action_type, al.payload, al.speaker_name, COALESCE(al.
 // becomes SQL NULL, and such a row acts as an interval boundary rather than
 // presence. The exception is the engine-written types whose writers omit the
 // huddle ON PURPOSE (LLM-1018): order_lapsed, booking_lapsed (LLM-1013),
-// farm_tools_worn, refunded, settled and labor_unpaid (LLM-1014) record
+// farm_tools_worn, refunded, settled, labor_unpaid (LLM-1014) and labor_lapsed record
 // something done TO the actor by a sweep and say nothing about where the actor
 // stood. actor_seed and actor_raw skip those, by explicit type, so they neither
 // start nor end an interval; the final SELECT still returns
@@ -625,7 +625,8 @@ func fillSettlementPayload(raw []byte, row *sim.SettlementRow, actorID string) {
 // `counterparty_visitor` and no id, and takes no name fallback: a visitor of the
 // same name as a resident must not count as that resident.
 //
-// A finished job that went unpaid (labor_unpaid, LLM-1100) uses the same keys
+// A finished job that went unpaid (labor_unpaid, LLM-1100), and a promised one that never
+// began (labor_lapsed, LLM-1352, written the same way), use the same keys
 // but matches by id only. Its writer (sim.RecordLaborUnpaid) has stamped the id
 // for every resident counterparty since the row type was added, so a row
 // without the id is one whose other party was a traveler or had left, and a
@@ -668,7 +669,7 @@ rows AS (
             OR (al.action_type IN ('order_lapsed', 'booking_lapsed')
                 AND COALESCE(al.payload->>'counterparty_actor_id' = $2::text,
                              al.payload->>'counterparty_visitor' IS NULL AND al.payload->>'counterparty' = $4))
-            OR (al.action_type = 'labor_unpaid' AND al.payload->>'counterparty_actor_id' = $2::text))
+            OR (al.action_type IN ('labor_unpaid', 'labor_lapsed') AND al.payload->>'counterparty_actor_id' = $2::text))
     UNION
     SELECT al.id, al.occurred_at, al.action_type, al.payload, al.speaker_name, COALESCE(al.source, '') AS source
       FROM agent_action_log al
@@ -681,7 +682,7 @@ rows AS (
             OR (al.action_type IN ('order_lapsed', 'booking_lapsed')
                 AND COALESCE(al.payload->>'counterparty_actor_id' = $1::text,
                              al.payload->>'counterparty_visitor' IS NULL AND al.payload->>'counterparty' = $3))
-            OR (al.action_type = 'labor_unpaid' AND al.payload->>'counterparty_actor_id' = $1::text))
+            OR (al.action_type IN ('labor_unpaid', 'labor_lapsed') AND al.payload->>'counterparty_actor_id' = $1::text))
 )
 SELECT occurred_at, action_type, payload, speaker_name, source
   FROM rows

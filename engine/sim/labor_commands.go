@@ -888,6 +888,7 @@ func AcceptWorkSaying(callerID ActorID, laborID LaborID, say string, hasNewNews 
 			switch {
 			case booked:
 				offer.State = LaborStateBooked
+				watchBooking(w, offer, at) // the opening may be less than a sweep away
 				resultState = LaborStateBooked
 			case !LaborHoldsWorker(ws) || (actorAtWorkpost(w, worker, ws) && actorAtWorkpost(w, employer, ws)):
 				startLaborWork(w, offer, worker, employer, at)
@@ -1070,6 +1071,7 @@ func finalizeLaborTerminalOpts(w *World, offer *LaborOffer, terminal LaborTermin
 		DurationMin:   offer.DurationMin,
 		TerminalState: terminal,
 		WorkPerformed: workPerformed,
+		Lapse:         offer.lapse,
 		SceneID:       offer.SceneID,
 		HuddleID:      offer.HuddleID,
 		At:            at,
@@ -1091,13 +1093,14 @@ func finalizeLaborTerminalOpts(w *World, offer *LaborOffer, terminal LaborTermin
 
 // recordLaborInteractions writes the bidirectional SalientFacts for a labor
 // terminal, the labor counterpart to pay's Paid/Declined relationship writes.
-// Three social terminals get facts; everything else returns early:
+// Four social terminals get facts; everything else returns early:
 //
 //   - Completed                         → Worked (worker) / Hired (employer)
 //   - FailedUnavailable && workPerformed → WorkedUnpaid / LeftWorkerUnpaid
 //     (the worker finished the job but the employer could no longer pay — the
 //     one labor beat pay has no analog for; see LaborResolved.WorkPerformed)
 //   - Declined                          → WorkDeclinedBy / DeclinedWork
+//   - a booked job that never began     → WorkFellThrough, both (offer.lapse, LLM-1352)
 //
 // Expired and the accept-time FailedUnavailable fall-through (workPerformed
 // false) are low-signal lifecycle events — nobody acted, or the deal never
@@ -1118,6 +1121,8 @@ func recordLaborInteractions(w *World, offer *LaborOffer, terminal LaborTerminal
 	// teach the worker that this employer turns them away.
 	var workerKind, employerKind InteractionKind
 	switch {
+	case offer.lapse != nil:
+		workerKind, employerKind = InteractionWorkFellThrough, InteractionWorkFellThrough
 	case terminal == LaborTerminalStateCompleted:
 		workerKind, employerKind = InteractionWorked, InteractionHired
 	case terminal == LaborTerminalStateFailedUnavailable && workPerformed:
@@ -1153,6 +1158,9 @@ func recordLaborInteractions(w *World, offer *LaborOffer, terminal LaborTerminal
 	payment := formatPayment(offer.Reward, offer.RewardItems)
 	var workerFact, employerFact string
 	switch workerKind {
+	case InteractionWorkFellThrough:
+		workerFact = offer.lapse.factFor(LaborRoleWorker, employerName)
+		employerFact = offer.lapse.factFor(LaborRoleEmployer, workerName)
 	case InteractionWorked:
 		workerFact, employerFact = laborCompletedFacts(workerName, employerName, payment, workedMin)
 	case InteractionWorkedUnpaid:

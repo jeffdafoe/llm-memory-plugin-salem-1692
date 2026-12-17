@@ -115,3 +115,15 @@ func TestLaborStartIsChosen(t *testing.T) {
 		}
 	}
 }
+
+// TestCallOffIsSpoken — LLM-1352: a promise is taken back aloud or not at all.
+func TestCallOffIsSpoken(t *testing.T) {
+	if _, err := DecodeCallOffWorkArgs(json.RawMessage(`{"labor_id":4,"say":"I cannot come after all."}`)); err != nil {
+		t.Errorf("a spoken call-off is refused: %v", err)
+	}
+	for _, raw := range []string{`{"labor_id":4}`, `{"labor_id":4,"say":"  "}`, `{"say":"I cannot come."}`} {
+		if _, err := DecodeCallOffWorkArgs(json.RawMessage(raw)); err == nil {
+			t.Errorf("%s is accepted", raw)
+		}
+	}
+}

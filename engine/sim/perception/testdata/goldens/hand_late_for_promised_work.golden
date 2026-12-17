@@ -8,6 +8,7 @@
 Coins in your purse: 40.
 
 You have promised to work for Josiah Thorne at the General Store: about 4 hours of work for 10 coins. It was to begin today at 7 in the evening, and they expect you there.
+Josiah Thorne is here with you: only if the promise cannot be kept, call it off with call_off_work (labor_id 39), telling them in say.
 ## Around you
 You are inside the Tavern, with Josiah Thorne.
 Evening settles over the village.

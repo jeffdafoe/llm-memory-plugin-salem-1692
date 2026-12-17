@@ -131,6 +131,10 @@ const (
 	// over the work window and can no longer cover the reward, so the
 	// finished work goes unpaid. Terminal.
 	LaborStateFailedUnavailable LaborLedgerState = "failed_unavailable"
+
+	// LaborStateCalledOff — one of the two called a booked job off, to the other's face
+	// (LLM-1352, CallOffWork). Terminal.
+	LaborStateCalledOff LaborLedgerState = "called_off"
 )
 
 // LaborTerminalState is LaborLedgerState minus the active states (pending,
@@ -145,6 +149,7 @@ const (
 	LaborTerminalStateDeclined          LaborTerminalState = "declined"
 	LaborTerminalStateExpired           LaborTerminalState = "expired"
 	LaborTerminalStateFailedUnavailable LaborTerminalState = "failed_unavailable"
+	LaborTerminalStateCalledOff         LaborTerminalState = "called_off"
 )
 
 // AttrWorker is the marker attribute that gates solicit_work. An actor
@@ -287,6 +292,11 @@ type LaborOffer struct {
 	// "you went and they were not in" (LLM-1358). Cleared when he reaches the
 	// workplace with the owner present. Only meaningful while State is EnRoute.
 	EnRouteWaiting bool
+
+	// lapse is set as a booked job ends unbegun, for the terminal event (labor_lapse.go).
+	lapse *BookingLapse
+	// watch is what was seen of the two since a booked job's opening (labor_lapse.go).
+	watch bookingWatch
 
 	RootEventID   EventID
 	SourceEventID EventID
