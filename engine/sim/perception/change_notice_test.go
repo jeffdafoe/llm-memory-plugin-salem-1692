@@ -117,9 +117,12 @@ func TestSuppressNoticedStandingLines(t *testing.T) {
 		wantShownEnd bool
 	}{
 		{"same collection", collected(20, at), false, false},
+		{"same collection, one of the two read back from the database", collected(20, at.Add(789*time.Nanosecond)), false, false},
 		{"other collection time", collected(20, at.Add(-24*time.Hour)), true, false},
 		{"other sum", collected(19, at), true, false},
 		{"same grant", ended(2, at), true, true},
+		{"same grant, one of the two read back from the database", ended(2, at.Add(789*time.Nanosecond)), true, true},
+		{"same grant in another time zone", ended(2, at.In(time.FixedZone("Salem", -5*3600))), true, true},
 		{"other room", ended(3, at), true, false},
 		{"other expiry", ended(2, at.Add(-24*time.Hour)), true, false},
 		{"no notices", nil, true, false},

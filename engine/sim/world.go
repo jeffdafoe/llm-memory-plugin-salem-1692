@@ -2220,6 +2220,11 @@ func (w *World) FinalizeLoad(ctx context.Context) error {
 	if err := w.rehydrateVisitorsOnLoad(ctx); err != nil {
 		return fmt.Errorf("sim: FinalizeLoad: rehydrate visitors: %w", err)
 	}
+	// LLM-1373: what nobody has told the villagers yet. After the travelers, who have
+	// notices too, and before every step below that can record a new one.
+	if err := w.rehydrateNoticesOnLoad(ctx); err != nil {
+		return fmt.Errorf("sim: FinalizeLoad: rehydrate change notices: %w", err)
+	}
 	// LLM-1244: anyone inside a structure whose door moved while the engine was
 	// down (a migration) goes onto the current door tile, or no walk out can
 	// start. After visitors, who can be inside too; before the room squares,
@@ -2424,6 +2429,9 @@ func (w *World) FinalizeLoad(ctx context.Context) error {
 	// dropped by rehydrateVisitorsOnLoad without the cleanup that closes his
 	// orders, so close them here: his id comes back with him on his next visit.
 	closeDepartedVisitorOrdersOnLoad(w, time.Now())
+	// LLM-1373: after the reactor reset above, which clears every asked-for turn, and
+	// after the order passes, which can record notices.
+	w.askNoticeTurnsOnLoad(w.LoadedAt)
 
 	// PC idle-input restart seed (LLM-473). LastPCInputAt is transient, and the
 	// idle auto-bed reads a nil stamp as "never idle" — so without this, every PC

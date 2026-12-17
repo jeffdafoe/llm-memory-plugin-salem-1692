@@ -52,33 +52,13 @@ type NoticesView struct {
 // changes the NPC will not be told about one by one.
 const noticeOverflowLine = "More happened than you can call to mind just now."
 
-// noticeLineText returns the sentence for one payload, or "" for a kind this
-// build does not know how to say (never shown, never acknowledged). The cases
-// are the kinds sim.RecordChangeNotice accepts (sim.deliverableNotice), so a
-// recorded notice always has a line; a new kind is added in both places.
+// noticeLineText returns the sentence for one payload, or "" for one that
+// sim.RecordChangeNotice would not take (never shown, never acknowledged).
 func noticeLineText(d sim.NoticeData) string {
-	switch c := d.(type) {
-	case sim.BookingLapsedChange:
-		return c.Line()
-	case sim.LaborUnpaidChange:
-		return c.Line()
-	case sim.LaborLapsedChange:
-		return c.Line()
-	case sim.EstateRateCollectedChange:
-		return c.Line()
-	case sim.LodgingEndedChange:
-		return c.Line()
-	case sim.OrderLapsedChange:
-		return c.Line()
-	case sim.OrderReadyChange:
-		return c.Line()
-	case sim.OrderErrandFailedChange:
-		return c.Line()
-	case sim.OrderBroughtChange:
-		return c.Line()
-	default:
+	if !sim.DeliverableNotice(d) {
 		return ""
 	}
+	return d.Line()
 }
 
 // buildNotices reads the subject's pending notices off the snapshot. A notice
@@ -152,7 +132,7 @@ func suppressNoticedStandingLines(p *Payload) {
 	}
 	if ended := p.LodgingEnded; ended != nil && noticeShown(p.Notices, func(d sim.NoticeData) bool {
 		c, ok := d.(sim.LodgingEndedChange)
-		return ok && c.RoomID == ended.RoomID && c.ExpiresAt.Equal(ended.ExpiresAt)
+		return ok && c.Matches(ended.RoomID, ended.ExpiresAt)
 	}) {
 		ended.EventShown = true
 	}
