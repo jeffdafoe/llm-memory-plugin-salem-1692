@@ -61,8 +61,8 @@ func handleLaborArrivalOnArrival(w *World, evt Event) {
 // advanceEnRouteOffer moves one EnRoute offer forward given the current
 // positions of its worker and employer: start the work window when the worker is
 // at the post with the owner present; send the worker in when the owner is
-// present but the worker is still outside; otherwise mark the worker as waiting
-// at the loiter for the owner (perception phrasing). Safe to call on either
+// present but the worker is still outside; otherwise record that the worker came
+// and found the owner out (EnRouteWaiting, perception phrasing). Safe to call on either
 // party's arrival, and a no-op once the offer has left EnRoute.
 // World-goroutine-only.
 func advanceEnRouteOffer(w *World, offer *LaborOffer, at time.Time) {
@@ -86,7 +86,10 @@ func advanceEnRouteOffer(w *World, offer *LaborOffer, at time.Time) {
 	ownerPresent := actorAtWorkpost(w, employer, ws)
 	switch {
 	case !atWorkplaceVicinity(w, worker, ws):
-		// Worker hasn't reached the workplace yet — nothing to do here.
+		// The worker is not at the workplace: still on his way, or gone again after
+		// he found the owner out. EnRouteWaiting stays as it is on purpose — it is
+		// the record that he was there, and perception checks where he is now
+		// (LLM-1358).
 		return
 	case ownerPresent && actorAtWorkpost(w, worker, ws):
 		// Worker at the post with the owner present — the work begins.
@@ -100,9 +103,9 @@ func advanceEnRouteOffer(w *World, offer *LaborOffer, at time.Time) {
 		offer.EnRouteWaiting = false
 		sendWorkerToWorkplace(w, worker, employer, false, at)
 	default:
-		// Owner absent and the worker is at the workplace — wait at the loiter
-		// for the owner (never enter ahead of them). Flag it so the self-state
-		// reads "waiting for X" rather than "on your way to X."
+		// Owner absent and the worker is at the workplace. Record that he came and
+		// found the owner out; the self-state line reads it. What keeps him from
+		// going in ahead of the owner is workerHiredAt, not this branch.
 		offer.EnRouteWaiting = true
 	}
 }
@@ -113,8 +116,11 @@ func advanceEnRouteOffer(w *World, offer *LaborOffer, at time.Time) {
 // requires being INSIDE: a worker waiting at the door for the owner is at the
 // vicinity but not yet at the post. World-goroutine-only.
 func atWorkplaceVicinity(w *World, a *Actor, ws StructureID) bool {
-	if actorAtWorkpost(w, a, ws) {
-		return true
+	// Indoors, the building he is in decides: the pin may lie within reach of a tile
+	// inside the building next door (LLM-1358). Outdoors, the pin decides, for a
+	// shop with a door and for a doorless stall, whose pin is also its post.
+	if a.InsideStructureID != "" {
+		return a.InsideStructureID == ws
 	}
 	pin, ok := effectiveLoiterTile(w, ws)
 	if !ok {
