@@ -341,8 +341,8 @@ func TestWrightJob_EquipmentServiceInside(t *testing.T) {
 	if got := coinsOf(t, w, "lewis"); got != 10 {
 		t.Errorf("lewis coins = %d, want 10", got)
 	}
-	if o := orderOf(t, w, id); o != nil && o.State != sim.OrderStateDelivered {
-		t.Errorf("order state = %s, want delivered (or pruned)", o.State)
+	if o := orderOf(t, w, id); o == nil || o.State != sim.OrderStateDelivered {
+		t.Errorf("order = %+v, want it delivered", o)
 	}
 }
 
@@ -399,8 +399,8 @@ func TestWrightJob_RepairAtBusiness(t *testing.T) {
 	if got := conditions(); len(got) != 1 || got[0] != "" {
 		t.Errorf("announced conditions %q, want one: sound again", got)
 	}
-	if o := orderOf(t, w, id); o != nil && o.State != sim.OrderStateDelivered {
-		t.Errorf("order state = %s, want delivered (or pruned)", o.State)
+	if o := orderOf(t, w, id); o == nil || o.State != sim.OrderStateDelivered {
+		t.Errorf("order = %+v, want it delivered", o)
 	}
 }
 

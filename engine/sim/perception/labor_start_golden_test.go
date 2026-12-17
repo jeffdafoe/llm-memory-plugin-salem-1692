@@ -175,7 +175,7 @@ func TestGoldensPendingOfferSaysWhenItBegins(t *testing.T) {
 		}
 		seen++
 		out := renderScenario(sc)
-		if got := strings.Count(out, startsHereMarker) + strings.Count(out, startsThereMarker); got < len(p.LaborOffersForMe) {
+		if got := strings.Count(out, startsHereMarker) + strings.Count(out, startsThereMarker) + strings.Count(out, "of work, beginning "); got < len(p.LaborOffersForMe) {
 			t.Errorf("%s: %d offers, %d say when the work begins", sc.name, len(p.LaborOffersForMe), got)
 		}
 	}

@@ -125,7 +125,7 @@ func TestBuildRecentlyResolvedOffersFromMe_DeliveryPending(t *testing.T) {
 		t.Fatalf("delivered order: view = %+v, want accepted + NOT DeliveryPending", v)
 	}
 
-	// No order at all (consume_now, or an order already pruned) → not pending.
+	// No order at all (consume_now, or an order closed before the last boot) → not pending.
 	snap.Orders = nil
 	v = buildRecentlyResolvedOffersFromMe(snap, "prudence", snap.Actors["prudence"])
 	if len(v) != 1 || v[0].DeliveryPending {

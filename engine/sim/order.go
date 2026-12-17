@@ -8,48 +8,22 @@ import (
 	"time"
 )
 
-// TerminalOrderSink is the synchronous durable-write target for Order
-// terminal transitions. Implementations write the post-flip Order to
-// the durable store and return any error. This sink IS allowed to block
-// the world goroutine — the design intent is write-through-then-prune
-// (Slice 6): the world commits the durable state before pruning the
-// in-memory entry from World.Orders, so a crash between the two leaves
-// the order durable in pg and dropped from memory on the next restart
-// via the Ready+Pending-only LoadAll filter.
-//
-// Failure mode: on a non-nil error, the caller (finalizeOrderTerminal)
-// logs and SKIPS the prune. The in-memory Order stays at its terminal
-// state; the next checkpoint SaveSnapshot reconciles pg with the
-// in-memory shape. Brief divergence window is acceptable since the
-// OrderDelivered / OrderExpired event has already fired and any
-// narrative subscribers have observed the transition.
-//
-// Wiring: optional. The default is no sink installed (w.terminalOrderSink
-// == nil), which preserves the legacy behavior of letting terminal
-// entries accumulate in w.Orders until restart. Tests that don't need
-// the prune behavior simply don't install a sink. Production wires the
-// pg impl via SetTerminalOrderSink before LoadWorld so the LoadWorld-
-// time restartExpirePendingOrders pass also write-through-prunes.
-type TerminalOrderSink interface {
-	WriteTerminal(ctx context.Context, o *Order) error
-}
-
 // OrderlessSettlementSink is the synchronous durable-write target for
 // accepted pay-ledger settlements that mint no Order: consume_now
 // (eat-here) singles and bundle quote-takes (LLM-101). Order-minting
-// settlements reach pay_ledger via the checkpoint upsert +
-// TerminalOrderSink; without this sink the order-less ones never
-// persisted at all, so the price-book restart seed (LoadRecentPrices)
-// dropped every eat-here price on every engine restart (LLM-246).
+// settlements reach pay_ledger via the checkpoint upsert; without this
+// sink the order-less ones never persisted at all, so the price-book
+// restart seed (LoadRecentPrices) dropped every eat-here price on every
+// engine restart (LLM-246).
 //
 // at is the accept time, passed explicitly: the slow accept path stamps
 // entry.ResolvedAt only AFTER commitPayTransfer (the caller) returns,
 // so the entry's own timestamp can't be trusted at write time.
 //
-// Same blocking + failure posture as TerminalOrderSink: one row, one
-// statement, allowed to block the world goroutine; on error the caller
-// logs and continues — the settlement already committed in memory and
-// the durable row is price-history/audit data, not authoritative state.
+// One row, one statement, allowed to block the world goroutine; on error
+// the caller logs and continues — the settlement already committed in
+// memory and the durable row is price-history/audit data, not
+// authoritative state.
 //
 // Wiring: optional, nil by default (harness worlds settle in-memory
 // only). Production wires pg's OrdersRepo via SetOrderlessSettlementSink.
@@ -92,7 +66,7 @@ type OrderID uint64
 //   - OrderStateExpired — terminal safety-net; the deadline elapsed at Ready
 //     without a successful deliver_order call. Goods stay in the seller's
 //     inventory (they never moved), but the buyer's coins ARE refunded
-//     (ZBBS-HOME-403 — reversed in flipOrderTerminal); a stuck order should
+//     (ZBBS-HOME-403 — reversed in finalizeOrderTerminal); a stuck order should
 //     not leave the buyer charged for goods they never received. Still signals
 //     a fulfillment miss worth admin attention.
 //
@@ -409,123 +383,27 @@ func commissionUnitsToForge(w *World, seller *Actor, item ItemKind) int {
 	return units
 }
 
-// finalizeOrderTerminal flips an Order to a terminal state, stamps the
-// terminal timestamps, emits the matching event, and (when a sink is
-// installed) write-through-prunes the entry from World.Orders. Shared
-// by the happy-path DeliverOrder commit and the safety-net order sweep.
+// finalizeOrderTerminal closes an order: it sets the terminal state, stamps
+// DeliveredAt for a delivery, settles the coins of an expiry, and emits the
+// matching OrderDelivered / OrderExpired event. Every closing goes through it,
+// except a paid night that continues a stay (continueStay), which has no event.
 //
-// MUST be called from inside a Command.Fn (world goroutine). The
-// caller is responsible for any pre-flip validation (e.g. DeliverOrder
-// re-validates the 7-gate matrix before calling); finalizeOrderTerminal
-// trusts that the transition is legal.
+// It does not write the order to the database (LLM-1368). The goods, coins, room or
+// repair that go with a closing are saved only at the next checkpoint, so the closed
+// order waits in w.Orders and is saved in that same transaction (pg.SaveWorld). A
+// crash before it brings all of it back as it was, with the order open; an order
+// saved as closed ahead of the packs would be lost to its buyer, because a boot
+// loads only open orders. The closed order then stays in w.Orders until the next
+// boot, so a reader of that map must look at the state.
 //
-// terminal must be a real terminal state (OrderStateDelivered or
-// OrderStateExpired). For Delivered, DeliveredAt is stamped (the
-// caller has already done the per-consumer transferItem calls).
-// For Expired, no goods move (they never left the seller) but the
-// buyer's coins are refunded (ZBBS-HOME-403, in flipOrderTerminal).
-//
-// Slice 6 write-through-then-prune (active only when a non-nil
-// TerminalOrderSink is wired): after the existing event emit, the
-// post-flip Order is written to the durable store via the sink. On
-// success, the entry is deleted from w.Orders. On error, the entry
-// stays in w.Orders at its terminal state; the next checkpoint
-// SaveSnapshot reconciles pg with the in-memory shape. Without a
-// sink installed (typical for unit tests, and for the period before
-// main.go wires the pg sink), this function preserves the legacy
-// no-prune behavior so existing tests still pass.
-func finalizeOrderTerminal(w *World, o *Order, terminal OrderState, at time.Time) {
-	if o == nil || !terminal.IsTerminal() {
-		return
-	}
-	if !flipOrderTerminal(w, o, terminal, at) {
-		// Already terminal (or invalid) — nothing flipped, so nothing to
-		// persist or prune. Guards against a double sink-write / double prune.
-		return
-	}
-
-	// ZBBS-HOME-403: an Expired transition refunds the buyer's coins in
-	// flipOrderTerminal (in-memory only). Persisting the terminal eagerly via
-	// the sink while the refunded coins land only at the next actor checkpoint
-	// would let a crash between the two strand the buyer — the order durably
-	// 'expired' (so restart's Ready/Pending-only LoadAll won't reload and
-	// re-expire it), the coins not yet returned. So skip the write-through for
-	// Expired and let the next checkpoint persist the terminal status and the
-	// refunded balances atomically (orders + actors SaveSnapshot share one
-	// checkpoint Tx). The retained terminal entry is the same "bloat, not data
-	// loss" the no-sink path already tolerates: SaveSnapshot upserts it as
-	// 'expired' and LoadAll's filter drops it on the next restart.
-	if terminal == OrderStateExpired {
-		return
-	}
-	// LLM-1266: a court close is the same case. The court's payment moved the
-	// purses in memory and the case is saved at the next checkpoint, so the
-	// closed order is saved with them. A crash before that checkpoint reloads
-	// the order Ready and the case pending, and the ruling's recovery closes the
-	// order again.
-	if terminal == OrderStateClosedByCourt {
-		return
-	}
-
-	// A checked-in room is the same case (LLM-1119): the guest's room grant lands
-	// at the next actor checkpoint, so the two are saved together and a crash in
-	// between brings the booking back with the room still to hand over.
-	if itemHasCapability(w, o.Item, "lodging") {
-		return
-	}
-
-	// Slice 6: write-through + prune. Skip entirely when no sink is
-	// installed (legacy no-prune behavior; tests, pre-cutover builds).
-	sink := w.terminalOrderSink
-	if sink == nil {
-		return
-	}
-	if err := sink.WriteTerminal(w.LifecycleContext(), o); err != nil {
-		// Log and leave the entry in w.Orders at its terminal state.
-		// Brief memory-vs-pg divergence resolves at next checkpoint;
-		// the OrderDelivered/OrderExpired event has already fired so
-		// narrative subscribers aren't re-notified on the next run.
-		log.Printf("sim/order: terminal write-through for order %d (%s) failed: %v",
-			o.ID, terminal, err)
-		return
-	}
-	delete(w.Orders, o.ID)
-}
-
-// flipOrderTerminal flips an Order to a terminal state, stamps the
-// terminal timestamps, and emits the matching OrderDelivered/OrderExpired
-// event — WITHOUT the durable sink write-through or the in-memory prune
-// that finalizeOrderTerminal performs.
-//
-// Use this when the durable pay_ledger row is NOT yet persisted at flip
-// time — specifically the same-tick mint-then-deliver path (ZBBS-HOME-398
-// immediate handover): the order is born at accept and delivered in the
-// same command, so no checkpoint has INSERTed its row yet and the eager
-// WriteTerminal UPDATE would no-op (0 rows) and log an error on every
-// purchase. Leaving the terminal Order in w.Orders lets the next checkpoint
-// SaveSnapshot persist it as 'delivered' (BuildCheckpointSnapshot copies the
-// whole map; the LoadAll restart filter is Ready+Pending-only, so the
-// delivered row never reloads as a ghost). The retained terminal entry is
-// the same "bloat, not data loss" the no-sink path already tolerates and
-// resets on restart.
-//
-// finalizeOrderTerminal wraps this with the sink write-through + prune for
-// the deferred-delivery path, where a prior checkpoint has already INSERTed
-// the Ready row so the UPDATE lands.
-//
-// Returns true when it flipped a live (non-terminal) Order, false when the
-// Order was nil, the target wasn't terminal, or the Order was ALREADY terminal.
-// The already-terminal guard is the idempotency backstop (ZBBS-HOME-403): a
-// second call with OrderStateExpired must not refund twice or re-emit. Every
-// caller filters to Ready first, but the shared chokepoint guards itself.
+// The caller does the checks before a closing, and for a delivery it has already
+// moved the goods. An order that is closed already is left alone, so a second call
+// cannot refund twice or emit again.
 //
 // MUST be called from inside a Command.Fn (world goroutine).
-func flipOrderTerminal(w *World, o *Order, terminal OrderState, at time.Time) bool {
-	if o == nil || !terminal.IsTerminal() {
-		return false
-	}
-	if o.State.IsTerminal() {
-		return false
+func finalizeOrderTerminal(w *World, o *Order, terminal OrderState, at time.Time) {
+	if o == nil || !terminal.IsTerminal() || o.State.IsTerminal() {
+		return
 	}
 	o.State = terminal
 	switch terminal {
@@ -549,10 +427,7 @@ func flipOrderTerminal(w *World, o *Order, terminal OrderState, at time.Time) bo
 		// subscriber observes the reversed/kept balances. Seller-fault refunds
 		// what the buyer paid; buyer-fault on a partial-payment commission
 		// forfeits the deposit to the seller and lets the reserved goods return
-		// to sellable stock (the order leaves Ready). The caller
-		// (finalizeOrderTerminal) skips the eager durable write-through for
-		// Expired so this settlement + the terminal status persist together at
-		// the next checkpoint. LLM-357 / ZBBS-HOME-403.
+		// to sellable stock (the order leaves Ready). LLM-357 / ZBBS-HOME-403.
 		settled := settleExpiredOrder(w, o)
 		// LLM-1015: the refunded coins go back on the coin record too, so the
 		// pair's record agrees with the lapse line below.
@@ -584,7 +459,6 @@ func flipOrderTerminal(w *World, o *Order, terminal OrderState, at time.Time) bo
 		// LLM-1266: nothing to settle. The court's payment is the settlement,
 		// and the ruling has already told both parties.
 	}
-	return true
 }
 
 // orderAmountPaidAtAccept returns the coins the buyer was actually charged when

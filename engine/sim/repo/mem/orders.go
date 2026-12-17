@@ -78,20 +78,6 @@ func (r *OrdersRepo) SaveSnapshot(_ context.Context, _ sim.Tx, orders map[sim.Or
 	return nil
 }
 
-// WriteTerminal persists a single Order at its terminal state — the
-// write-through half of the Slice 6 write-through-then-prune the World
-// drives through its TerminalOrderSink. The mem equivalent of the pg
-// row write is an upsert into the backing map (deep-cloned, same as
-// Seed/SaveSnapshot), so a test that wires this repo as the sink sees
-// the terminal order persisted and survives a subsequent LoadAll.
-func (r *OrdersRepo) WriteTerminal(_ context.Context, o *sim.Order) error {
-	if o == nil {
-		return fmt.Errorf("mem orders WriteTerminal: nil order")
-	}
-	r.orders[o.ID] = sim.CloneOrder(o)
-	return nil
-}
-
 // WriteOrderlessSettlement records an accepted order-less settlement
 // (consume_now single or bundle take, LLM-246). The mem backend has no
 // pay_ledger table — the only read surface the pg row feeds here is

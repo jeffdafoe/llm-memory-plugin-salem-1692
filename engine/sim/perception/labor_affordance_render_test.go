@@ -57,7 +57,7 @@ func TestRenderLaborAffordance_NameGuard(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			var b strings.Builder
-			renderLaborAffordance(&b, true, tc.employers, tc.nameOf)
+			renderLaborAffordance(&b, true, tc.employers, solicitStartsClause(&Payload{SolicitNow: true}, tc.nameOf), tc.nameOf)
 			out := b.String()
 			if out == "" {
 				t.Fatal("cue absent under canSolicit=true — the affordance must render on one branch or the other")
@@ -83,7 +83,7 @@ func TestRenderLaborAffordance_NameGuard(t *testing.T) {
 
 	// canSolicit=false renders nothing regardless of the slice.
 	var b strings.Builder
-	renderLaborAffordance(&b, false, []sim.ActorID{"hannah"}, resolve(map[sim.ActorID]string{"hannah": "Hannah Boggs"}))
+	renderLaborAffordance(&b, false, []sim.ActorID{"hannah"}, "", resolve(map[sim.ActorID]string{"hannah": "Hannah Boggs"}))
 	if b.String() != "" {
 		t.Errorf("canSolicit=false must render nothing, got %q", b.String())
 	}

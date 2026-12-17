@@ -94,14 +94,6 @@ type OrdersRepo interface {
 	LoadAll(ctx context.Context) (map[OrderID]*Order, error)
 	SaveSnapshot(ctx context.Context, tx Tx, orders map[OrderID]*Order) error
 
-	// WriteTerminal durably persists a single Order at its terminal state —
-	// the write-through half of the Slice 6 write-through-then-prune. It is
-	// the one OrdersRepo method that also satisfies the narrow TerminalOrderSink
-	// interface, so production wires `repo.Orders` directly as the World's sink
-	// (World still depends only on TerminalOrderSink, not on this repo). See
-	// finalizeOrderTerminal + SetTerminalOrderSink.
-	WriteTerminal(ctx context.Context, o *Order) error
-
 	// MaxLedgerID returns the largest id present in pay_ledger (0 when the
 	// table is empty). FinalizeLoad seeds the LedgerID allocator
 	// (World.payLedgerSeq) from this so a mint after restart never reuses an
@@ -128,9 +120,9 @@ type OrdersRepo interface {
 	// WriteOrderlessSettlement durably persists an accepted settlement that
 	// minted no Order — a consume_now eat-here single or a bundle quote-take
 	// (LLM-246). It is the OrdersRepo method that also satisfies the narrow
-	// OrderlessSettlementSink interface (same pattern as WriteTerminal /
-	// TerminalOrderSink), so production wires `repo.Orders` directly as the
-	// World's sink. at is the accept time — the slow accept path stamps
+	// OrderlessSettlementSink interface, so production wires `repo.Orders`
+	// directly as the World's sink (World depends only on the narrow
+	// interface, not on this repo). at is the accept time — the slow accept path stamps
 	// entry.ResolvedAt only after commitPayTransfer returns, so the entry's
 	// own timestamp can't be read at write time.
 	WriteOrderlessSettlement(ctx context.Context, e *PayLedgerEntry, at time.Time) error

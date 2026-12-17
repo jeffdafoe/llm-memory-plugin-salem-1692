@@ -189,6 +189,11 @@ func TestSendMessengerIsNamedOnlyWhenItCanBeSent(t *testing.T) {
 			s.Orders[2] = &sim.Order{ID: 2, State: sim.OrderStateReady, SellerID: shovelMaker, BuyerID: "james", Item: "hoe", Qty: 1,
 				ConsumerIDs: []sim.ActorID{"james"}, ErrandOut: true}
 		}, false},
+		// He gave it to the buyer himself meanwhile (LLM-1368). The messenger still walks.
+		{"the order that has him out is handed over already", func(s *sim.Snapshot) {
+			s.Orders[2] = &sim.Order{ID: 2, State: sim.OrderStateDelivered, SellerID: shovelMaker, BuyerID: "james", Item: "hoe", Qty: 1,
+				ConsumerIDs: []sim.ActorID{"james"}, ErrandOut: true}
+		}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := promptAt(finishedShovelSnap(tc.change), shovelMaker)

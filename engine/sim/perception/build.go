@@ -152,6 +152,8 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	p.IdleHand = buildIdleHand(snap, actorID, actorSnap)
 	p.WorkersForMe = buildWorkersForMe(snap, actorID)
 	p.HandsOnTheWay = buildHandsOnTheWay(snap, actorID)
+	p.BookedWork = buildBookedWork(snap, actorID)
+	p.BookedHands = buildBookedHands(snap, actorID)
 	p.Laboring = buildLaboring(snap, actorID)
 	p.LaborEnRoute = buildLaborEnRoute(snap, actorID)
 	p.PendingLaborOfferOut = buildPendingLaborOfferOut(snap, actorID)
@@ -249,13 +251,13 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// slice under a true CanSolicitWork just renders the unnamed fallback wording.
 	if p.CanSolicitWork {
 		p.SolicitableEmployers = buildSolicitableEmployers(snap, actorID, actorSnap, p.Surroundings)
+		applySolicitStarts(&p, snap, actorID, actorSnap)
 	}
 	// LLM-346: the hiring-side affordance. A non-empty slice both renders the
 	// offer_work cue (renderOfferWorkAffordance) and gates the offer_work tool, so
 	// the two cannot drift. Built after Surroundings so the audience is populated,
 	// and after CanSolicitWork so the two labor mints stay visibly symmetric.
 	p.HireableWorkers = buildHireableWorkers(snap, actorID, actorSnap, p.Surroundings)
-	p.HireSendsToWorkplace = len(p.HireableWorkers) > 0 && hireSendsToWorkplace(snap, actorSnap, nil)
 	// LLM-651: the owner's mirror. While "## Your equipment" names the co-present
 	// wright for the service, he is not a hand to hire — the owner has one thing
 	// to buy from him. The slice is the one signal (cue and offer_work tool), so
@@ -266,6 +268,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	if p.EquipmentService != nil && p.EquipmentService.WrightID != "" {
 		p.HireableWorkers = withoutActor(p.HireableWorkers, p.EquipmentService.WrightID)
 	}
+	applyHireStarts(&p, snap, actorSnap)
 	// LLM-20: who is at the door of the subject's home. One slice for the cue,
 	// the company-line flag and the let_in gate.
 	p.AtYourDoor = buildAtYourDoor(snap, actorID, actorSnap, p.Surroundings)
@@ -281,7 +284,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// Resolved last among the name-bearing views, because HireableWorkers is the
 	// newest of them and the offer_work cue must render real names — a "someone
 	// takes work for pay" line names a target offer_work cannot resolve.
-	p.WarrantActorNames = buildWarrantActorNames(snap, actorSnap, actorID, p.Warrants, p.PayOffersForMe, p.LaborOffersForMe, p.WorkersForMe, p.HandsOnTheWay, p.Laboring, p.LaborEnRoute, p.PendingLaborOfferOut, p.HireableWorkers, p.SolicitableEmployers, p.StandingQuotesToMe)
+	p.WarrantActorNames = buildWarrantActorNames(snap, actorSnap, actorID, p.Warrants, p.PayOffersForMe, p.LaborOffersForMe, p.WorkersForMe, p.HandsOnTheWay, p.BookedWork, p.BookedHands, p.Laboring, p.LaborEnRoute, p.PendingLaborOfferOut, p.HireableWorkers, p.SolicitableEmployers, p.StandingQuotesToMe)
 	// LLM-160: the businesses directory is a STANDING cue for a workless idle
 	// worker with no employer present — not a rare warrant-gated one. Pre-fix it
 	// rode only the paced seek-work warrant tick (LLM-152, ~7% of ticks), so on the
@@ -342,6 +345,8 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 		p.Actor.InFlightMove == nil &&
 		p.Actor.InFlightSourceActivity == nil &&
 		!subjectHasPendingLaborOfferOut(snap, actorID) &&
+		// LLM-1352: a job promised for soon leaves no room for another.
+		!promisedSoon(snap, actorID, true) &&
 		// LLM-346: a worker holding an unanswered offer of work has a job in front
 		// of them — don't send them across town looking for another.
 		!subjectHasLaborOfferToAnswer(snap, actorID) &&
@@ -2599,7 +2604,7 @@ func customerProducedGoods(snap *sim.Snapshot, customer sim.ActorID, goods []Off
 // UUID into the "## Since your last turn" lines (ZBBS-HOME-339). The subject's
 // own ID is excluded — Render resolves self to "you". Returns nil when no
 // warrant references another actor (the common single-actor tick).
-func buildWarrantActorNames(snap *sim.Snapshot, subject *sim.ActorSnapshot, subjectID sim.ActorID, warrants []sim.WarrantMeta, payOffers []sim.PayOfferWarrantReason, laborOffers []LaborOfferView, workersForMe []WorkerForMeView, handsOnTheWay []HandOnTheWayView, laboring *LaboringView, laborEnRoute *LaborEnRouteView, pendingLaborOut *PendingLaborOfferOutView, hireableWorkers []sim.ActorID, solicitableEmployers []sim.ActorID, quotesToMe []StandingQuoteToMeView) map[sim.ActorID]string {
+func buildWarrantActorNames(snap *sim.Snapshot, subject *sim.ActorSnapshot, subjectID sim.ActorID, warrants []sim.WarrantMeta, payOffers []sim.PayOfferWarrantReason, laborOffers []LaborOfferView, workersForMe []WorkerForMeView, handsOnTheWay []HandOnTheWayView, bookedWork *BookedJobView, bookedHands []BookedJobView, laboring *LaboringView, laborEnRoute *LaborEnRouteView, pendingLaborOut *PendingLaborOfferOutView, hireableWorkers []sim.ActorID, solicitableEmployers []sim.ActorID, quotesToMe []StandingQuoteToMeView) map[sim.ActorID]string {
 	var names map[sim.ActorID]string
 	add := func(id sim.ActorID) {
 		if id == "" || id == subjectID {
@@ -2685,6 +2690,12 @@ func buildWarrantActorNames(snap *sim.Snapshot, subject *sim.ActorSnapshot, subj
 	}
 	for _, o := range handsOnTheWay {
 		add(o.Worker)
+	}
+	if bookedWork != nil {
+		add(bookedWork.Other)
+	}
+	for _, o := range bookedHands {
+		add(o.Other)
 	}
 	if laboring != nil {
 		add(laboring.Employer)
@@ -6029,6 +6040,8 @@ func buildLaborOffersForMe(snap *sim.Snapshot, subject sim.ActorID) []LaborOffer
 			DurationMin:          o.DurationMin,
 			ExpiresAt:            o.ExpiresAt,
 			AtWorkplace:          hireSendsToWorkplace(snap, snap.Actors[o.EmployerID], snap.Actors[o.WorkerID]),
+			StartsWhen:           pendingStart(snap, o),
+			Place:                workplaceLabel(snap, snap.Actors[o.EmployerID]),
 			HelpedBeforeRecently: helpedBefore,
 		})
 	}
@@ -6301,6 +6314,7 @@ func buildPendingLaborOfferOut(snap *sim.Snapshot, subject sim.ActorID) *Pending
 		Reward:            best.Reward,
 		RewardItems:       best.RewardItems,
 		DurationMin:       best.DurationMin,
+		StartsWhen:        pendingStart(snap, best),
 	}
 }
 
@@ -6727,6 +6741,12 @@ func isSolicitableEmployer(snap *sim.Snapshot, subjectID sim.ActorID, subject *s
 	if employerDeclinedSubject(snap, subjectID, candidate) {
 		return false
 	}
+	if promisedTo(snap, subjectID, candidate) {
+		return false
+	}
+	if now, later := laborStarts(snap, other, subjectID); !now && !later {
+		return false
+	}
 	return !householdOrCrew(subject, other)
 }
 
@@ -6786,10 +6806,11 @@ func markAtYourDoor(members []HuddleMember, atDoor []sim.ActorID) {
 // tool's huddle bootstrap forms one from a co-present walk-in. Sorted by display
 // name so the prompt is stable across ticks.
 //
-// Nobody is hireable while the subject's own business is shut and the subject is
-// away from it (awayFromShutPost).
+// A worker whom the subject could take on neither now nor at the next opening is left out
+// (laborStarts): while the subject is away from a shut workplace only the next opening is
+// left, and a worker with a booking cannot promise another.
 func buildHireableWorkers(snap *sim.Snapshot, subjectID sim.ActorID, subject *sim.ActorSnapshot, surr SurroundingsView) []sim.ActorID {
-	if snap == nil || subject == nil || awayFromShutPost(snap, subject) {
+	if snap == nil || subject == nil {
 		return nil
 	}
 	seen := make(map[sim.ActorID]struct{})
@@ -6814,9 +6835,9 @@ func buildHireableWorkers(snap *sim.Snapshot, subjectID sim.ActorID, subject *si
 
 // awayFromShutPost reports whether the subject keeps a work post, is not at it, and
 // is outside its operating hours (off shift with no stay_open, or closed early). A
-// hire made then has nowhere to happen: accept_work sends the worker to the post at
-// once, and with no employer there the job is voided unpaid (LLM-1203). The engine
-// cannot book work for the next morning.
+// job for now has nowhere to happen then: accept_work would send the worker to the post
+// at once, and with no employer there the job is voided unpaid (LLM-1203). What is left
+// is a job for the next opening (laborStarts).
 //
 // An owner still at the post after hours can hire, because the job starts in place.
 // A live closed-early mark settles it without the clock. Otherwise the answer is
@@ -6846,8 +6867,9 @@ func awayFromShutPost(snap *sim.Snapshot, subject *sim.ActorSnapshot) bool {
 // the same refusal).
 //
 // Every clause here has a substrate counterpart in sim.OfferWork, so a named worker
-// is one the tool will actually accept — with one clause that has no substrate twin
-// and belongs to the cue alone: acquaintance. An unacquainted peer renders as
+// is one the tool will actually accept — with two clauses that have no substrate twin
+// and belong to the cue alone: a hand who has promised this employer a job already
+// (promisedTo), and acquaintance. An unacquainted peer renders as
 // "the laborer" or "a stranger" (descriptorLabel), and offer_work resolves its
 // target by exact DisplayName among huddle peers. Naming a descriptor would hand
 // the keeper a target the tool must then refuse. So a keeper hires people she
@@ -6870,6 +6892,12 @@ func isHireableWorker(snap *sim.Snapshot, subjectID sim.ActorID, subject *sim.Ac
 		return false
 	}
 	if workerDeclinedSubject(snap, subjectID, candidate) {
+		return false
+	}
+	if promisedTo(snap, candidate, subjectID) {
+		return false
+	}
+	if now, later := laborStarts(snap, subject, candidate); !now && !later {
 		return false
 	}
 	for _, o := range snap.LaborLedger {

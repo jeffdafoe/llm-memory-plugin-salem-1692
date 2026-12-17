@@ -73,7 +73,7 @@ func TestCommitResultContent_LaborSteers(t *testing.T) {
 			name:   "accept_work failed_unavailable → honest no-hire outcome",
 			vc:     ValidatedCall{Name: "accept_work"},
 			result: sim.LaborAcceptResult{State: sim.LaborStateFailedUnavailable},
-			want:   "[ok] That couldn't be arranged — one of you was no longer available, the worker was already at a job, or the employer couldn't cover the pay agreed.",
+			want:   "[ok] That couldn't be arranged — one of you was no longer available, the worker was already at a job or has promised one, the workplace has shut meanwhile, or the employer couldn't cover the pay agreed.",
 		},
 		{
 			// LLM-346: the worker is the acceptor, so the sentence is written from

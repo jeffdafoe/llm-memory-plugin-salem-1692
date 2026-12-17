@@ -128,7 +128,7 @@ func EvaluateLaborLedgerSweep(now time.Time) Command {
 			if len(w.LaborLedger) == 0 {
 				return nil, nil
 			}
-			var expired, enRouteExpired, completed []LaborID
+			var expired, booked, enRouteExpired, completed []LaborID
 			for id, o := range w.LaborLedger {
 				if o == nil {
 					continue
@@ -139,6 +139,8 @@ func EvaluateLaborLedgerSweep(now time.Time) Command {
 						continue
 					}
 					expired = append(expired, id)
+				case LaborStateBooked:
+					booked = append(booked, id)
 				case LaborStateEnRoute:
 					if o.EnRouteDeadline.IsZero() || now.Before(o.EnRouteDeadline) {
 						continue
@@ -152,6 +154,7 @@ func EvaluateLaborLedgerSweep(now time.Time) Command {
 				}
 			}
 			sort.Slice(expired, func(i, j int) bool { return expired[i] < expired[j] })
+			sort.Slice(booked, func(i, j int) bool { return booked[i] < booked[j] })
 			sort.Slice(enRouteExpired, func(i, j int) bool { return enRouteExpired[i] < enRouteExpired[j] })
 			sort.Slice(completed, func(i, j int) bool { return completed[i] < completed[j] })
 			for _, id := range expired {
@@ -180,6 +183,13 @@ func EvaluateLaborLedgerSweep(now time.Time) Command {
 					continue
 				}
 				settleCompletedLabor(w, o, now)
+			}
+			// After the settles: a job that just ended frees its worker for the one he
+			// booked.
+			for _, id := range booked {
+				if o := w.LaborLedger[id]; o != nil && o.State == LaborStateBooked {
+					tendBookedOffer(w, o, now)
+				}
 			}
 			reapTerminalLaborOffers(w, now)
 			return nil, nil
@@ -550,6 +560,9 @@ func LaborUnpaidEmployerNarration(workerName string, reward int, rewardItems []I
 //
 // For each KEPT row:
 //
+//   - a `booked` contract needs nothing: the first sweep whose time has come sends the
+//     worker, also when the opening passed while the engine was down.
+//
 //   - a `working` contract restores the transient worker mirror LaborID +
 //     LaboringUntil (from WorkingUntil). State is already StateLaboring (the
 //     usable-check proved it), so it is not re-forced; the completion sweep then
@@ -573,7 +586,10 @@ func (w *World) rehydrateLaborContractsOnLoad(ctx context.Context) error {
 	// one-live-job-per-worker invariant (workerHasLiveJob gates accept) is a
 	// cross-row property, so it's checked after per-row validity.
 	survivors := make([]*LaborOffer, 0, len(contracts))
+	// Counted apart: a worker on a job today may hold one booking beside it (LLM-1352),
+	// so only two of the same kind are a conflict.
 	acceptedPerWorker := make(map[ActorID]int)
+	bookedPerWorker := make(map[ActorID]int)
 	for id, offer := range contracts {
 		if offer == nil {
 			continue
@@ -587,7 +603,11 @@ func (w *World) rehydrateLaborContractsOnLoad(ctx context.Context) error {
 			continue
 		}
 		survivors = append(survivors, offer)
-		acceptedPerWorker[offer.WorkerID]++
+		if offer.State == LaborStateBooked {
+			bookedPerWorker[offer.WorkerID]++
+		} else {
+			acceptedPerWorker[offer.WorkerID]++
+		}
 	}
 	// Pass 2: add the survivors, but drop ALL of a worker's contracts if it has more
 	// than one accepted (en_route/working) — a worker can't be laboring two jobs at
@@ -596,7 +616,12 @@ func (w *World) rehydrateLaborContractsOnLoad(ctx context.Context) error {
 	// resume the wrong job; the worker falls to reconcileStrandedLaboringOnLoad and
 	// re-enters the labor market cleanly.
 	for _, offer := range survivors {
-		if acceptedPerWorker[offer.WorkerID] > 1 {
+		if offer.State == LaborStateBooked && bookedPerWorker[offer.WorkerID] > 1 {
+			log.Printf("sim: rehydrate labor contract %d: worker %q has %d bookings (one per worker) — dropping all", offer.ID, offer.WorkerID, bookedPerWorker[offer.WorkerID])
+			dropped++
+			continue
+		}
+		if offer.State != LaborStateBooked && acceptedPerWorker[offer.WorkerID] > 1 {
 			log.Printf("sim: rehydrate labor contract %d: worker %q has %d accepted contracts (one-live-job-per-worker invariant violated) — dropping all", offer.ID, offer.WorkerID, acceptedPerWorker[offer.WorkerID])
 			dropped++
 			continue
@@ -628,8 +653,11 @@ func (w *World) unusableLaborContract(id LaborID, o *LaborOffer) string {
 	if o.ID != id {
 		return fmt.Sprintf("map key %d != offer.ID %d (loader inconsistency)", id, o.ID)
 	}
-	if o.State != LaborStateEnRoute && o.State != LaborStateWorking {
+	if o.State != LaborStateBooked && o.State != LaborStateEnRoute && o.State != LaborStateWorking {
 		return fmt.Sprintf("non-resumable state %q", o.State)
+	}
+	if o.State == LaborStateBooked && o.StartsAt.IsZero() {
+		return "booked with no starts_at"
 	}
 	if o.WorkerID == "" || o.EmployerID == "" {
 		return "empty worker/employer id"
