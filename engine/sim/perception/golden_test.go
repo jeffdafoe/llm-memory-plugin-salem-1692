@@ -4506,7 +4506,8 @@ var perceptionScenarios = []perceptionScenario{
 			"'the fried meat and the water together for eight' onto the meat-only offer, then charged the water again. " +
 			"The golden pins the line that closes '## Offers awaiting your decision' for a seller who can quote: a counter " +
 			"changes only the price and cannot add a good, and several goods together go as one lot with sell, listing " +
-			"each in lines. offeree_short_of_asked_good_pending (no conversation, so no sell) pins its absence.",
+			"each in lines. offeree_short_of_asked_good_pending (no conversation, so no sell) pins its absence. " +
+			"LLM-1371: the offer line says that his words also named the flask of water, which the offer does not cover.",
 		build: keeperWeighsOneGoodOfferInCompany,
 	},
 	{
@@ -7344,8 +7345,9 @@ func keeperWeighsOneGoodOfferInCompany() (*sim.Snapshot, sim.ActorID, []sim.Warr
 	pending := &sim.PayLedgerEntry{
 		ID: 13294, BuyerID: johnID, SellerID: hannahID,
 		ItemKind: "fried_meat", Qty: 1, Amount: 5, ConsumeNow: true,
-		State:     sim.PayLedgerStatePending,
-		ExpiresAt: published.Add(3 * time.Minute),
+		AlsoSpokenOf: []string{"flask of water"},
+		State:        sim.PayLedgerStatePending,
+		ExpiresAt:    published.Add(3 * time.Minute),
 	}
 	snap := &sim.Snapshot{
 		PublishedAt:      published,

@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -116,6 +117,19 @@ func DealWordsFor(w *World, ledgerID LedgerID, say string) DealWords {
 	}
 	sort.Strings(named)
 	return DealWords{Named: named, Deal: strings.Join(dealParts, " and ")}
+}
+
+// RecordOfferWords is DealWordsFor for the offer a buyer has just placed, and it
+// keeps the named goods on the entry while it waits (PayLedgerEntry.AlsoSpokenOf).
+// The buyer's own note comes too late to stop the sale: placing an offer ends his
+// turn, and the seller answers before the next one (LLM-1371). MUST be called from
+// inside a Command.Fn.
+func RecordOfferWords(w *World, ledgerID LedgerID, say string) DealWords {
+	dw := DealWordsFor(w, ledgerID, say)
+	if entry := w.PayLedger[ledgerID]; entry != nil && entry.State == PayLedgerStatePending {
+		entry.AlsoSpokenOf = slices.Clone(dw.Named)
+	}
+	return dw
 }
 
 // goodTerms are the phrases a speaker might call a good by: its catalog name

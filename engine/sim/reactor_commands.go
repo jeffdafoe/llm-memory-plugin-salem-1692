@@ -55,6 +55,10 @@ func StampWarrant(actorID ActorID, meta WarrantMeta, now time.Time) Command {
 // moved past (typed out, superseded). Stale completions are a no-op.
 type CompleteReactorTickResult struct {
 	Stale bool
+	// Retried and Lost are the warrants of a turn whose first model call failed that
+	// came back for a retry, and those that nobody will ask for again (turn_retry.go).
+	Retried []WarrantMeta
+	Lost    []WarrantMeta
 }
 
 // TickTerminalStatus enumerates how a reactor tick attempt ended. PR 3a
@@ -268,6 +272,16 @@ type TickResult struct {
 	// consumed suppression.
 	UnaddressedWarrants []WarrantMeta
 
+	// FailedBatch is the whole consumed batch when the turn's FIRST model call failed,
+	// nil otherwise. It is apart from UnaddressedWarrants because it comes back at most
+	// once, and not at all when FailureMayPass is false (turn_retry.go).
+	FailedBatch []WarrantMeta
+	// FailureMayPass is true when the failure is of a kind that can be over in half a
+	// minute: a lost connection, a server error, a timeout.
+	FailureMayPass bool
+	// ModelAnswered is true when at least one model call of this turn worked.
+	ModelAnswered bool
+
 	// SkippedIntentTools names the commit-class tool calls the model queued
 	// AFTER a terminal call in the same batch — dropped by the harness's
 	// post-terminal skip, i.e. the actor's own declared, unfinished intent
@@ -402,7 +416,18 @@ func CompleteReactorTick(actorID ActorID, attemptID TickAttemptID, result TickRe
 			// render consumed its change_notice warrant) — ask for the next
 			// turn. One per cycle, through every normal gate; a no-op when the
 			// mid-turn stamp is already waiting or the actor has fallen asleep.
-			requestNoticeTurn(w, actor, now)
+			//
+			// Not after a failed first call: settleFailedFirstCall asks, within the
+			// limit on its retry.
+			var done CompleteReactorTickResult
+			if result.ModelAnswered {
+				noteModelAnswered(actor)
+			}
+			if len(result.FailedBatch) > 0 {
+				done.Retried, done.Lost = settleFailedFirstCall(w, actor, result, now)
+			} else {
+				requestNoticeTurn(w, actor, now)
+			}
 
 			if len(result.SkippedIntentTools) > 0 && terminalStatusAddresses(result.TerminalStatus) {
 				tryStampWarrant(w, actor, WarrantMeta{
@@ -415,7 +440,7 @@ func CompleteReactorTick(actorID ActorID, attemptID TickAttemptID, result TickRe
 			// LLM-1328: was it this villager's turn before the court? Last, when no turn
 			// of theirs is in flight, because a lost one is given again at once.
 			noteCourtTurnEnded(w, actor, attemptID, result.TerminalStatus, now)
-			return CompleteReactorTickResult{Stale: false}, nil
+			return done, nil
 		},
 	}
 }
@@ -442,8 +467,10 @@ func CompleteReactorTick(actorID ActorID, attemptID TickAttemptID, result TickRe
 //	  perceived and addressed those inputs; addressed keys move into
 //	  recently-consumed, suppressing a delayed duplicate for the TTL.
 //	failed-before-render / shutdown — the actor never perceived the
-//	  stimulus (or the world is going away): move nothing; PR 3 carries
-//	  the whole consumed set forward via UnaddressedWarrants.
+//	  stimulus (or the world is going away): move nothing. A failure before
+//	  the model was called carries the whole consumed set forward via
+//	  UnaddressedWarrants; a failed first model call hands it over in
+//	  FailedBatch, which comes back at most once (turn_retry.go).
 //	unknown (PR 2 placeholder TickResult{}) — minimal completion: with no
 //	  carried-forward warrants and a non-addressing status, this re-opens
 //	  nothing and moves nothing. The attempt is simply cleared.
@@ -1054,6 +1081,7 @@ func EvaluateReactors(now time.Time) Command {
 					recordStaleWake(actor, actor.Warrants, actorSituationFingerprint(w, actor, now), now)
 				}
 
+				chargeTurnRetry(actor)
 				clearWarrant(actor)
 				actor.TickInFlight = true
 				actor.TickAttemptID = newTickAttemptID()

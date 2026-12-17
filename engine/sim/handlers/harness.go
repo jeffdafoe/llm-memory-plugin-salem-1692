@@ -612,8 +612,17 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 			cls := llm.Classify(err)
 			result.LLMErrorClass = cls.String()
 			result.TerminalStatus = llmErrorToStatus(cls, round)
+			if result.TerminalStatus == sim.TickStatusFailedBeforeRender {
+				// No answer came back from the first call. The world decides what comes
+				// back (sim/turn_retry.go), about the whole batch: what the prompt
+				// left out is under the same limit.
+				result.FailedBatch = copyWarrants(job.warrants)
+				result.FailureMayPass = cls == llm.ErrorTransport
+				result.UnaddressedWarrants = nil
+			}
 			return result
 		}
+		result.ModelAnswered = true
 
 		// ZBBS-HOME-382: capture the model's response (rx) into the per-scene
 		// chat ring — content + a compact tool-call summary — so the umbilical
