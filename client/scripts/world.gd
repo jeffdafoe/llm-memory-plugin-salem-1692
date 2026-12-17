@@ -976,6 +976,7 @@ func inside_point(structure_id: String, which: String) -> Variant:
 ## may be null for unlinked.
 func apply_npc_home_structure_change(data: Dictionary) -> void:
     _apply_npc_structure_meta(data, "home_structure_id")
+    _warn_flueless_home(placed_npcs.get(str(data.get("id", "")), null))
 
 ## Apply a server-broadcast work structure change. data.work_structure_id
 ## may be null for unlinked.
@@ -1381,6 +1382,7 @@ func _render_npc(npc: Dictionary) -> void:
     # at home their home's fire burning; after placed_npcs has them, so the
     # scan counts them.
     sync_inside_smoke(placed_objects.get(str(container.get_meta("inside_structure_id", "")), null))
+    _warn_flueless_home(container)
     # Initial sleep/rest visual for an NPC already dormant at render time (a
     # snapshot load or re-render of a sleeper). Live transitions after this
     # arrive via apply_npc_dormancy_changed.
@@ -3557,6 +3559,25 @@ func sync_home_smoke(container) -> void:
     smoke.home_fire(villager_home(str(container.get_meta("object_id", ""))))
 
 const HOME_SMOKE := "HomeSmoke"
+
+## Asset id -> true: the homes' pictures already warned of.
+var _flueless_homes: Dictionary = {}
+
+## Which buildings are homes is live data no repo check can see, so a home's
+## picture left out of ChimneySmoke's flues would just never smoke (LLM-1367):
+## warn of it, once a picture. A player's home (a tent) has no chimney. The
+## objects are placed before the villagers, so the home is there to look at.
+func _warn_flueless_home(npc) -> void:
+    if npc == null or str(npc.get_meta("actor_kind", "")) == "pc":
+        return
+    var home = placed_objects.get(str(npc.get_meta("home_structure_id", "")), null)
+    if home == null:
+        return
+    var asset_id := str(home.get_meta("asset_id", ""))
+    if ChimneySmoke.has_flue(asset_id) or _flueless_homes.has(asset_id):
+        return
+    _flueless_homes[asset_id] = true
+    push_warning("A villager lives in asset %s, which has no chimney smoke: give it a flue in chimney_smoke.gd HOME_FLUES" % asset_id)
 
 ## The Bloomery (LLM-1261) smokes while anyone is inside it working the
 ## furnace: coal smoke from the stack and a low haze about the furnace mouth

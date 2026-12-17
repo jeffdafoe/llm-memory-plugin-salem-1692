@@ -3,7 +3,8 @@ extends SceneTree
 ## Headless harness for a home's chimney smoke and its fire going out
 ## (LLM-1277). Checks:
 ##   - each painted home's flue is on the top of its painted stack, open air
-##     above it (tools/structure-art/house.py flue_offset);
+##     above it (flue_offset in tools/structure-art/house.py, and in
+##     ironmaster_cottage.py for the Ironmaster's Cottage, LLM-1367);
 ##   - a painted home always smokes: wood smoke while a villager is home, the
 ##     banked fire's wisp while nobody is; a player inside does not count, nor
 ##     a villager in another building; a villager coming in, going out, or
@@ -12,6 +13,9 @@ extends SceneTree
 ##     already in it leaves it wisping and a villager already in it sets it
 ##     burning, with no inside change; a building that is no painted home gets
 ##     no home smoke;
+##   - a villager's home that nothing smokes for is warned of, once a picture;
+##     a home with a flue, a hearth building, a player's home and one not on
+##     the map are not;
 ##   - the wisp is fainter, paler, much smaller and rarer than the wood smoke;
 ##   - puffs keep the look they left with when the fire changes;
 ##   - a room fire put out dies away over OUT_SECONDS, flameless; caught
@@ -25,6 +29,8 @@ extends SceneTree
 const TESTS := [
     "_test_flues_are_the_stacks",
     "_test_smoke_follows_who_is_home",
+    "_test_cottage_smokes",
+    "_test_home_without_a_flue_is_warned_of",
     "_test_wisp_is_thin",
     "_test_puffs_keep_their_look",
     "_test_fire_goes_out_and_catches",
@@ -32,14 +38,16 @@ const TESTS := [
 
 const ChimneySmoke = preload("res://scripts/chimney_smoke.gd")
 
-## As migrations LLM-1273, LLM-1275, LLM-1278 and LLM-1292 set them: the house,
-## its sheet, its anchor and its frame.
+## As migrations LLM-1273, LLM-1275, LLM-1278, LLM-1292 and LLM-1261 set them:
+## the house, its sheet, its anchor and its frame.
 const HOUSES := {
     "247ac978-d75a-44c9-8287-4aa6c0840d8d": ["res://assets/structures/house_west_small.png", Vector2(144.0 / 256.0, 181.0 / 256.0), Vector2i(256, 256)],
     "f77dcbcb-e869-4ede-80c6-62abb5726fdf": ["res://assets/structures/house_south_small.png", Vector2(144.0 / 256.0, 181.0 / 256.0), Vector2i(256, 256)],
     "79a9bd4f-71fe-4ab8-8898-542de79f870c": ["res://assets/structures/house_west_medium.png", Vector2(107.0 / 256.0, 189.0 / 256.0), Vector2i(256, 256)],
     "177028b2-e591-4725-9d6d-e321c9f8d589": ["res://assets/structures/house_north_small.png", Vector2(91.0 / 192.0, 172.0 / 224.0), Vector2i(192, 224)],
+    COTTAGE: ["res://assets/structures/ironmaster_cottage.png", Vector2(106.0 / 188.0, 124.0 / 164.0), Vector2i(188, 164)],
 }
+const COTTAGE := "df8c4075-715e-4750-a9af-1fba98ee7390"
 const SOUTH := "f77dcbcb-e869-4ede-80c6-62abb5726fdf"
 const AT := Vector2(1008, -624)
 const NOW := 1796500000.0
@@ -219,11 +227,62 @@ func _test_smoke_follows_who_is_home() -> void:
     _done()
 
 
+## The Ironmaster's Cottage (LLM-1367) smokes from its own chimney by the same
+## rule: Malcolm in, wood smoke; out at the Bloomery, the wisp.
+func _test_cottage_smokes() -> void:
+    _register(root.get_node("Catalog"))
+    var world = _world()
+    var cottage := _place(world, "cottage", COTTAGE)
+    _check("the empty cottage: the wisp", _smoke(cottage), "wisp")
+    var smoke = cottage.get_node_or_null("HomeSmoke")
+    _check("from the middle of its own capstone", smoke.flue if smoke != null else null, Vector2(52, -112))
+    _person(world, "malcolm")
+    _go(world, "malcolm", "cottage")
+    _check("Malcolm in: wood smoke", _smoke(cottage), "wood")
+    _go(world, "malcolm", "bloomery")
+    _check("Malcolm at work: the wisp", _smoke(cottage), "wisp")
+    _free(world)
+    _done()
+
+
+const TAVERN := "c0931ece-b4ae-4e51-9ba8-a095b7687300"
+
+
+func _test_home_without_a_flue_is_warned_of() -> void:
+    var catalog: Node = root.get_node("Catalog")
+    _register(catalog)
+    for id in ["shack", "barn", TAVERN]:
+        catalog.assets[id] = catalog.assets[SOUTH].duplicate(true)
+    var world = _world()
+    world._npc_sheets = {NPC_SHEET: ImageTexture.create_from_image(Image.create(128, 128, false, Image.FORMAT_RGBA8))}
+    _place(world, "fox")
+    _place(world, "tavern", TAVERN)
+    _place(world, "shack-1", "shack")
+    _place(world, "shack-2", "shack")
+    _place(world, "barn-1", "barn")
+    world._render_npc(_row("ann", "", "npc_stateful", "fox"))
+    world._render_npc(_row("john", "", "npc_stateful", "tavern"))
+    world._render_npc(_row("eve", "", "npc_shared", ""))
+    world._render_npc(_row("gus", "", "npc_shared", "not-on-the-map"))
+    world._render_npc(_row("jeff", "", "pc", "shack-1"))
+    _check("homes that smoke, no home, a home off the map, a player's home: no warning", world._flueless_homes.keys(), [])
+    world._render_npc(_row("ben", "", "npc_shared", "shack-1"))
+    _check("a villager's home nothing smokes for: warned of", world._flueless_homes.keys(), ["shack"])
+    world._render_npc(_row("cal", "", "npc_shared", "shack-2"))
+    _check("another of the same picture: not again", world._flueless_homes.keys(), ["shack"])
+    world.apply_npc_home_structure_change({"id": "ann", "home_structure_id": "barn-1"})
+    _check("a villager given such a home: warned of", world._flueless_homes.keys(), ["shack", "barn"])
+    world.apply_npc_home_structure_change({"id": "ann", "home_structure_id": null})
+    _check("a home taken away: nothing more", world._flueless_homes.keys(), ["shack", "barn"])
+    _free(world)
+    _done()
+
+
 const NPC_SHEET := "/tilesets/test/villager.png"
 
 
 ## An actor's row as the villager list serves it (AgentDTO), normalized.
-func _row(id: String, inside: String, kind: String) -> Dictionary:
+func _row(id: String, inside: String, kind: String, home := "") -> Dictionary:
     var anims := []
     var row := 0
     for d in ["south", "east", "north", "west"]:
@@ -232,7 +291,7 @@ func _row(id: String, inside: String, kind: String) -> Dictionary:
     var sprite := {"id": "p", "sheet": NPC_SHEET, "frame_width": 32, "frame_height": 32, "render_scale": 2.0, "animations": anims}
     var api: Node = root.get_node("VillageApi")
     return api.normalize_agent(JSON.parse_string(JSON.stringify({"id": id, "display_name": id, "kind": kind,
-        "state": "idle", "x": 31, "y": -20, "facing": "south", "inside_structure_id": inside, "sprite": sprite})))
+        "state": "idle", "x": 31, "y": -20, "facing": "south", "inside_structure_id": inside, "home_structure_id": home, "sprite": sprite})))
 
 
 ## The banked fire's wisp: rarer, smaller, paler and thinner than wood smoke.

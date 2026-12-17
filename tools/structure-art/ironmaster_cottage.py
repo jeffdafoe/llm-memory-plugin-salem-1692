@@ -3,7 +3,7 @@
 
     python tools/structure-art/ironmaster_cottage.py
     python tools/structure-art/ironmaster_cottage.py --out DIR   # elsewhere (prototypes)
-    python tools/structure-art/ironmaster_cottage.py --check     # a fresh paint, margins, the anchor, the catalog manifest
+    python tools/structure-art/ironmaster_cottage.py --check     # a fresh paint, margins, the anchor, the catalog manifest, the flue
 
 Writes client/assets/structures/ironmaster_cottage.png: two frames (FW x FH
 pack px drawn at density 2, shown at render_scale 1), the day look and the
@@ -271,10 +271,9 @@ def chimney(d, rnd):
     d.polygon(sc([gp(a0, b0, t - 0.2), gp(a1, b0, t - 0.3), gp(a1, b0, t + 1.1), gp(a0, b0, t + 1.2)]), fill=B.ramp(Bl.FIELD, 0.55))
     d.polygon(sc([gp(a1, b0, t - 0.3), gp(a1, b1, t - 0.2), gp(a1, b1, t + 1.2), gp(a1, b0, t + 1.1)]), fill=B.ramp(Bl.FIELD, 0.32))
     d.polygon(sc([gp(a0, b0, t + 1.2), gp(a1, b0, t + 1.1), gp(a1, b1, t + 1.2), gp(a0, b1, t + 1.3)]), fill=B.ramp(Bl.FIELD, 0.76))
-    fm = gp((a0 + a1) / 2, b0, t + 0.4)
     d.polygon(sc([gp(UW + 0.6 + lean, sv0, t - 1.6), gp(UW + so - 0.6 + lean, sv0, t - 1.6), gp(UW + so - 0.6 + lean, sv0, t - 0.2), gp(UW + 0.6 + lean, sv0, t - 0.2)]),
               fill=B.rgb(I.IRON[0]))
-    FLUE = (fm[0], fm[1] - 1.0)
+    FLUE = gp((a0 + a1) / 2, (b0 + b1) / 2, t + 1.2)     # the middle of the capstone's top
     for _ in range(8):
         x, y = leaned(front(sv0), base)(rnd.uniform(UW, UW + so), t - 1.8 - abs(rnd.gauss(0, 1.5)))
         d.ellipse(((x - 0.8) * P.S, (y - 0.4) * P.S, (x + 0.8) * P.S, (y + 0.5) * P.S), fill=B.ramp(Bl.SOOT, rnd.uniform(0.3, 0.9)))
@@ -414,6 +413,7 @@ def build_sheet():
 ANCHOR_PX = (106, 124)
 CATALOG = os.path.join(HERE, NAME + ".json")
 ASSET_ID = "df8c4075-715e-4750-a9af-1fba98ee7390"
+SMOKE_ART = os.path.join(B.ROOT, "client", "scripts", "chimney_smoke.gd")
 
 
 def catalog():
@@ -451,8 +451,9 @@ def window_offset():
 
 
 def flue_offset():
-    """The flue's middle from the anchor, world px: chimney_smoke.gd's entry
-    for the cottage in HEARTH_FLUES, when the client is given it."""
+    """The middle of the chimney's capstone from the anchor, world px, where
+    the paint has it (the cottage turned): where chimney_smoke.gd's HOME_FLUES
+    puffs leave (LLM-1367)."""
     if FLUE is None:
         paint_day()
     return (round(FLUE[0] * DENSITY - ANCHOR_PX[0]), round(FLUE[1] * DENSITY - ANCHOR_PX[1]))
@@ -461,7 +462,8 @@ def flue_offset():
 def check(out_dir):
     """The sheet is exactly what this script paints now, the frames of their
     size with no art on their outer rows or columns; the anchor is still the
-    ground plan's middle; the catalog manifest is what the art dictates."""
+    ground plan's middle; the catalog manifest is what the art dictates; the
+    client's smoke leaves the painted chimney."""
     ok = True
     sheet = Image.open(os.path.join(out_dir, NAME + ".png")).convert("RGBA")
     fresh = build_sheet()
@@ -483,7 +485,17 @@ def check(out_dir):
     if not os.path.exists(CATALOG) or open(CATALOG, encoding="utf-8").read() != catalog_text():
         print("ironmaster_cottage: %s is not what the art dictates (rerun the painter)" % os.path.basename(CATALOG))
         ok = False
-    return ok
+    return check_flue() and ok
+
+
+def check_flue():
+    """chimney_smoke.gd's HOME_FLUES has the cottage's flue where the art has it."""
+    fx, fy = flue_offset()
+    smoke = open(SMOKE_ART, encoding="utf-8").read()
+    if '"%s": Vector2(%d, %d),' % (ASSET_ID, fx, fy) not in smoke:
+        print("chimney_smoke.gd: HOME_FLUES has not the Ironmaster's Cottage's flue at (%d, %d)" % (fx, fy))
+        return False
+    return True
 
 
 def main():

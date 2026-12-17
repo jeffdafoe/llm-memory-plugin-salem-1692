@@ -18,14 +18,17 @@ const HEARTH_FLUES := {
     "cc041321-f924-4204-ad41-0e6688cafb0e": Vector2(37, -231),     # the Inn (LLM-1241, LLM-1264)
 }
 ## The painted homes (LLM-1277): asset id -> the flue from the anchor, world px
-## (tools/structure-art/house.py flue_offset). A home's chimney always smokes:
-## wood smoke while a villager is home, and while nobody is, the fire banked to
-## embers, a wisp (home_fire()).
+## (tools/structure-art/house.py flue_offset, and ironmaster_cottage.py's). A
+## home's chimney always smokes: wood smoke while a villager is home, and while
+## nobody is, the fire banked to embers, a wisp (home_fire()). The client warns
+## of a villager's home with no flue here (has_flue); one drawn with no chimney
+## goes in with null.
 const HOME_FLUES := {
     "247ac978-d75a-44c9-8287-4aa6c0840d8d": Vector2(36, -157),     # House West (Small)
     "f77dcbcb-e869-4ede-80c6-62abb5726fdf": Vector2(-35, -142),    # House South (Small)
     "79a9bd4f-71fe-4ab8-8898-542de79f870c": Vector2(45, -167),     # House West (Medium) (LLM-1278)
     "177028b2-e591-4725-9d6d-e321c9f8d589": Vector2(-38, -155),    # House North (Small) (LLM-1292)
+    "df8c4075-715e-4750-a9af-1fba98ee7390": Vector2(52, -112),     # Ironmaster's Cottage (LLM-1367)
 }
 ## The banked fire's wisp: a thread of small pale puffs, thin as breath. A
 ## burning hearth's smoke is WOOD_SMOKE at a chimney's pace and size.
@@ -294,6 +297,12 @@ static func hearth_flue(asset_id: String):
 ## The flue of a home whose chimney smokes (HOME_FLUES), or null.
 static func home_flue(asset_id: String):
     return HOME_FLUES.get(asset_id, null)
+
+
+## Whether a home drawn as this asset is accounted for: a home's flue (or null:
+## drawn with no chimney), or a keeper's home over a hearth (HEARTH_FLUES).
+static func has_flue(asset_id: String) -> bool:
+    return HOME_FLUES.has(asset_id) or HEARTH_FLUES.has(asset_id)
 
 
 ## Make this node a home's chimney (LLM-1277): wood smoke while `burning` (a
