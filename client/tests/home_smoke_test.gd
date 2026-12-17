@@ -248,11 +248,23 @@ func _test_cottage_smokes() -> void:
 const TAVERN := "c0931ece-b4ae-4e51-9ba8-a095b7687300"
 
 
+## Hears the client's own warnings of a home without smoke.
+class Heard extends Logger:
+    var homes: Array = []
+
+    func _log_error(_function: String, _file: String, _line: int, code: String, rationale: String, _editor_notify: bool, error_type: int, _backtraces: Array) -> void:
+        var said := code + rationale
+        if error_type == Logger.ERROR_TYPE_WARNING and "no chimney smoke" in said:
+            homes.append(said.get_slice("asset ", 1).get_slice(",", 0))
+
+
 func _test_home_without_a_flue_is_warned_of() -> void:
     var catalog: Node = root.get_node("Catalog")
     _register(catalog)
     for id in ["shack", "barn", TAVERN]:
         catalog.assets[id] = catalog.assets[SOUTH].duplicate(true)
+    var heard := Heard.new()
+    OS.add_logger(heard)
     var world = _world()
     world._npc_sheets = {NPC_SHEET: ImageTexture.create_from_image(Image.create(128, 128, false, Image.FORMAT_RGBA8))}
     _place(world, "fox")
@@ -265,15 +277,16 @@ func _test_home_without_a_flue_is_warned_of() -> void:
     world._render_npc(_row("eve", "", "npc_shared", ""))
     world._render_npc(_row("gus", "", "npc_shared", "not-on-the-map"))
     world._render_npc(_row("jeff", "", "pc", "shack-1"))
-    _check("homes that smoke, no home, a home off the map, a player's home: no warning", world._flueless_homes.keys(), [])
+    _check("homes that smoke, no home, a home off the map, a player's home: no warning", heard.homes, [])
     world._render_npc(_row("ben", "", "npc_shared", "shack-1"))
-    _check("a villager's home nothing smokes for: warned of", world._flueless_homes.keys(), ["shack"])
+    _check("a villager's home nothing smokes for: warned of", heard.homes, ["shack"])
     world._render_npc(_row("cal", "", "npc_shared", "shack-2"))
-    _check("another of the same picture: not again", world._flueless_homes.keys(), ["shack"])
+    _check("another of the same picture: not again", heard.homes, ["shack"])
     world.apply_npc_home_structure_change({"id": "ann", "home_structure_id": "barn-1"})
-    _check("a villager given such a home: warned of", world._flueless_homes.keys(), ["shack", "barn"])
+    _check("a villager given such a home: warned of", heard.homes, ["shack", "barn"])
     world.apply_npc_home_structure_change({"id": "ann", "home_structure_id": null})
-    _check("a home taken away: nothing more", world._flueless_homes.keys(), ["shack", "barn"])
+    _check("a home taken away: nothing more", heard.homes, ["shack", "barn"])
+    OS.remove_logger(heard)
     _free(world)
     _done()
 
