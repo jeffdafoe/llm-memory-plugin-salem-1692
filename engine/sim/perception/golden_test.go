@@ -48,11 +48,13 @@ type perceptionScenario struct {
 	name    string
 	summary string
 	build   func() (snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta)
+	// opts are what the harness gives Build besides the snapshot, if anything.
+	opts []BuildOption
 }
 
 func renderScenario(sc perceptionScenario) string {
 	snap, actorID, warrants := sc.build()
-	return combinedPrompt(Render(Build(snap, actorID, warrants), DefaultRenderConfig()))
+	return combinedPrompt(Render(Build(snap, actorID, warrants, sc.opts...), DefaultRenderConfig()))
 }
 
 func TestPerceptionGoldens(t *testing.T) {

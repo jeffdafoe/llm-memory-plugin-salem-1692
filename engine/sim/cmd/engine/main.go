@@ -579,9 +579,14 @@ func run(rt runtime, stop stopSignals) error {
 	if err := registerTools(registry, searcher, writer); err != nil {
 		return err
 	}
+	ownNotes, ok := rt.LLMClient.(llm.OwnNotesSearcher)
+	if !ok {
+		return fmt.Errorf("engine: LLM client %T does not implement llm.OwnNotesSearcher (a villager's notes on arrival need it)", rt.LLMClient)
+	}
 	harnessCfg := handlers.HarnessConfig{
 		Client:   rt.LLMClient,
 		Registry: registry,
+		OwnNotes: ownNotes,
 	}
 	// Capture rendered prompts only when the umbilical (and its ring) is wired —
 	// leaving PromptSink as a nil interface otherwise, so the harness skips the

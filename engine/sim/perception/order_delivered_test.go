@@ -64,7 +64,7 @@ func TestDeliveredOrdersAreNeverInThePrompt(t *testing.T) {
 				}
 				snap.Orders = orders
 
-				if got := combinedPrompt(Render(Build(snap, subject, warrants), DefaultRenderConfig())); got != want {
+				if got := combinedPrompt(Render(Build(snap, subject, warrants, sc.opts...), DefaultRenderConfig())); got != want {
 					t.Errorf("%v left: the prompt changed.\nwith the delivered orders:\n%s\n\nwithout:\n%s", left, got, want)
 				}
 			}

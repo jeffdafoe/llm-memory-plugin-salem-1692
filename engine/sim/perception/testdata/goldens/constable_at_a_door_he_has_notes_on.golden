@@ -1,0 +1,24 @@
+# Your turn
+
+## Since your last turn
+(nothing specific — this is a routine check-in)
+
+
+## You
+Coins in your purse: 0 — you have no coins to spend, so you cannot pay for anything until you earn some.
+You are walking your rounds through the village. You stand before the PW Apothecary.
+One more place on your round still lies ahead of you. The next is the Inn.
+
+## Around you
+You are outdoors. Prudence Ward is here with you.
+Evening settles over the village.
+It is about 7 in the evening.
+
+You keep your trade at the Meeting House (destination: meeting_house), and your home is at the Marsh Residence (destination: marsh_residence).
+
+## What you made a point of remembering
+This place and this company bring back something you once fixed in your memory. It is how you saw things then, and they may have changed since. Where it disagrees with the coins and goods counted here, the count is right.
+- From two days ago — Prudence Ward, the stooped fellow's question: Prudence Ward told me at her herb-door that a small stooped fellow asked who comes to her for what. She gave him no name.
+- From a week ago — Prudence Ward ill-wished: Word is abroad that she is ill-wished. She asks for no hearing.
+
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

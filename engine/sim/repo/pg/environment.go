@@ -507,6 +507,9 @@ func buildSettings(values map[string]string) sim.WorldSettings {
 	s.CourtFloorTime = parseDurationSetting(values, "court_floor_minutes", sim.DefaultCourtFloorTime)
 	s.CourtFloorRounds = parseIntSetting(values, "court_floor_rounds", sim.DefaultCourtFloorRounds)
 	s.CourtFloorCases = parseIntSetting(values, "court_floor_case_limit", sim.DefaultCourtFloorCases)
+	// LLM-1374: a villager's own notes on arrival are off until an operator switches them on.
+	s.OwnNotesEnabled = parseBoolSetting(values, "own_notes_enabled", false)
+	s.OwnNotesMinScorePct = clampNonNegSetting(values, "own_notes_min_score_pct", sim.DefaultOwnNotesMinScorePct, &s.SettingWarnings)
 	s.CarterResidueFloorCoins = parseIntSetting(values, "carter_residue_floor_coins", sim.DefaultCarterResidueFloorCoins)
 	s.CarterResidueSpawnCoins = parseIntSetting(values, "carter_residue_spawn_coins", sim.DefaultCarterResidueSpawnCoins)
 	s.CarterPurseMax = parseIntSetting(values, "carter_purse_max", sim.DefaultCarterPurseMax)

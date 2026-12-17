@@ -92,6 +92,10 @@ type HarnessConfig struct {
 	// operator-gated umbilical (ZBBS-HOME-382). Nil = not captured, zero cost.
 	ChatSink sim.ChatSink
 
+	// OwnNotes, when set, looks up a villager's own notes when he comes somewhere
+	// or meets somebody (own_notes.go, LLM-1374). Nil = never.
+	OwnNotes llm.OwnNotesSearcher
+
 	// Clock is injectable for tests. Zero → time.Now.
 	Clock func() time.Time
 }
@@ -123,6 +127,11 @@ type Harness struct {
 	// chatSink captures the engine<->model chat exchange per scene for the
 	// umbilical (ZBBS-HOME-382); nil when the umbilical is disabled.
 	chatSink sim.ChatSink
+
+	// ownNotes searches a villager's own notes; nil = never. ownNotesSeen is what
+	// each villager was looked up for and shown (own_notes.go, LLM-1374).
+	ownNotes     llm.OwnNotesSearcher
+	ownNotesSeen *ownNotesTracker
 
 	clock func() time.Time
 }
@@ -165,6 +174,8 @@ func NewHarness(cfg HarnessConfig) (*Harness, error) {
 		toolDispatchTimeout:     cfg.ToolDispatchTimeout,
 		promptSink:              cfg.PromptSink,
 		chatSink:                cfg.ChatSink,
+		ownNotes:                cfg.OwnNotes,
+		ownNotesSeen:            newOwnNotesTracker(),
 		clock:                   clk,
 	}, nil
 }
@@ -316,6 +327,11 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 		result.TerminalStatus = sim.TickStatusSkipped
 		return result
 	}
+
+	// --- his own notes about this place and these people (LLM-1374) ---
+	// After the noop-skip gate, so a turn that is not run makes no search.
+	ownNotes, recordOwnNotes := h.ownNotesFor(ctx, snap, job.actorID, actor, payload)
+	payload.OwnNotes = ownNotes
 
 	// --- render (allocates the prompt) ---
 	rendered := perception.Render(payload, h.renderConfig)
@@ -623,6 +639,9 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 			return result
 		}
 		result.ModelAnswered = true
+		if round == 0 && recordOwnNotes != nil {
+			recordOwnNotes()
+		}
 
 		// ZBBS-HOME-382: capture the model's response (rx) into the per-scene
 		// chat ring — content + a compact tool-call summary — so the umbilical
@@ -1031,7 +1050,8 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 				if outcome.postSelfState != nil && (delivered || selfStateChanged(lastSelf, outcome.postSelfState)) {
 					refreshed := perception.Render(
 						perception.Build(snap.WithActor(job.actorID, outcome.postSelfState).WithoutOrders(deliveredOrdersThisTick), job.actorID, job.warrants,
-							perception.WithResolvedPayOffers(resolvedPayOfferIDs(resolvedLedgerThisTick))),
+							perception.WithResolvedPayOffers(resolvedPayOfferIDs(resolvedLedgerThisTick)),
+							perception.WithOwnNotes(ownNotes)),
 						h.renderConfig,
 					)
 					ephemeralText = refreshed.EphemeralText

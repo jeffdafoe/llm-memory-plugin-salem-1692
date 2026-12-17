@@ -35,9 +35,16 @@ type integrationFixture struct {
 
 func newIntegrationFixture(t *testing.T, r *Registry, client llm.Client) *integrationFixture {
 	t.Helper()
+	return newIntegrationFixtureWith(t, HarnessConfig{Client: client, Registry: r})
+}
+
+// newIntegrationFixtureWith is newIntegrationFixture for a harness that needs
+// more than a client and a registry.
+func newIntegrationFixtureWith(t *testing.T, cfg HarnessConfig) *integrationFixture {
+	t.Helper()
 	w, tel, cancelWorld := newTestWorld(t, 0)
 
-	h, err := NewHarness(HarnessConfig{Client: client, Registry: r})
+	h, err := NewHarness(cfg)
 	if err != nil {
 		cancelWorld()
 		t.Fatalf("NewHarness: %v", err)

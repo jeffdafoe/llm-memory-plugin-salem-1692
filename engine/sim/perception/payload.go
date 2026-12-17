@@ -868,6 +868,11 @@ type Payload struct {
 	// and memory-api attaches the files. LLM-1324.
 	NearbyPeople []string
 
+	// OwnNotes are the subject's own memorize notes about the place it has just
+	// come to or the people it has just met (own_notes.go, LLM-1374). Set on that
+	// one turn only.
+	OwnNotes []OwnNoteView
+
 	// Forage surfaces a grower-seller's own forage-to-sell bushes when their
 	// harvested stock of an item is low (< RestockReorderPct of cap) — each low
 	// `forage` RestockEntry, the on-hand/cap, the ripe count across the actor's

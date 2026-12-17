@@ -22,6 +22,18 @@ type buildOptions struct {
 	// THIS tick (accept/decline/counter/withdraw). They are withheld from the
 	// seller-side "## Offers awaiting your decision" cue.
 	resolvedPayOffers map[sim.LedgerID]struct{}
+	// ownNotes are the subject's own notes for this turn (WithOwnNotes).
+	ownNotes []OwnNoteView
+}
+
+// WithOwnNotes puts the subject's own memorize notes in the payload. They come
+// from a search the harness makes (handlers/own_notes.go, LLM-1374), not from the
+// snapshot, so every Build of the turn has to be given them again, the
+// within-tick self-state refresh included.
+func WithOwnNotes(notes []OwnNoteView) BuildOption {
+	return func(o *buildOptions) {
+		o.ownNotes = notes
+	}
 }
 
 // WithResolvedPayOffers withdraws pay offers the actor has already resolved this
@@ -70,6 +82,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 		ActorID:  actorID,
 		Warrants: orderWarrants(warrants),
 		Baseline: BaselineMissingNoScene,
+		OwnNotes: o.ownNotes,
 	}
 
 	if snap == nil {

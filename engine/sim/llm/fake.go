@@ -128,6 +128,12 @@ func (f *FakeClient) SearchMemory(ctx context.Context, namespace, query, slugPre
 	return nil, nil
 }
 
+// SearchOwnNotes implements OwnNotesSearcher, which cmd/engine's run() also
+// type-asserts at startup (LLM-1374). No hits, like SearchMemory.
+func (f *FakeClient) SearchOwnNotes(ctx context.Context, namespace, query, slugPrefix string, limit int) ([]MemoryHit, error) {
+	return f.SearchMemory(ctx, namespace, query, slugPrefix, limit)
+}
+
 // SaveNote / ListNotes / DeleteNote implement MemoryWriter — the capability the
 // memorize tool needs (LLM-356), which cmd/engine's run() type-asserts on the
 // LLM client at startup alongside MemorySearcher. No-ops here (SaveNote/Delete

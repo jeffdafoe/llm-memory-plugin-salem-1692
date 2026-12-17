@@ -326,6 +326,12 @@ type WorldSettings struct {
 	CourtFloorRounds int
 	CourtFloorCases  int
 
+	// A villager's own memorize notes, looked up for him when he comes somewhere
+	// or meets somebody (LLM-1374, handlers/own_notes.go). OwnNotesMinScorePct is
+	// the least search score, times 100, that a note needs to be shown.
+	OwnNotesEnabled     bool
+	OwnNotesMinScorePct int
+
 	// Damage events and public works (LLM-654, damage.go). The two chances are
 	// per thousand at the reference use (WellDamageUseReference draws since the
 	// last repair); 0 disables that roll. WellDamageMinGapHours is the quiet time
@@ -2887,6 +2893,8 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 	}
 	snap.CourtLive = courtLive(w)
 	snap.CourtFloor = w.Settings.CourtFloor
+	snap.OwnNotesEnabled = w.Settings.OwnNotesEnabled
+	snap.OwnNotesMinScorePct = w.Settings.OwnNotesMinScorePct
 	if snap.CourtLive {
 		h, m := courtSittingHM(w.Settings.CourtSittingTime)
 		lead := int(courtDocketLead(w) / time.Minute)
