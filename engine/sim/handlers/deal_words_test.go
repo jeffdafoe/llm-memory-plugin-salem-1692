@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"reflect"
 	"strings"
 	"testing"
@@ -236,6 +237,49 @@ func TestCanOfferTradeMatchesOfferTradeGate(t *testing.T) {
 			advertised := specNameSet(gateTools(r, tc.payload, nil))["offer_trade"] == 1
 			if got := perception.CanOfferTrade(tc.payload); got != advertised {
 				t.Errorf("CanOfferTrade = %v, but gateTools advertises offer_trade = %v", got, advertised)
+			}
+		})
+	}
+}
+
+// TestOfferWords_SellerReadsThemInTheFirstSnapshot: the whole path of LLM-1371. The
+// buyer's real call goes through the running world, and the seller's prompt is
+// built from the snapshot that call published. The named good is on the offer's
+// row at once. Refused words leave the offer standing with nothing on its row.
+func TestOfferWords_SellerReadsThemInTheFirstSnapshot(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		say   string
+		noted bool
+	}{
+		{"words that went out", "A loaf of bread and an ale for four.", true},
+		{"refused words", "Carol, a loaf of bread and an ale for four.", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := buildPayResponseWorld(t)
+			w.Actors["bob"].Inventory["ale"] = 3
+			w.Actors["carol"] = &sim.Actor{ID: "carol", DisplayName: "Carol", Kind: sim.KindNPCShared,
+				State: sim.StateIdle, RecentActions: sim.NewRingBuffer[sim.Action](4)}
+			RegisterPayWithItemHandlers(w)
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan struct{})
+			go func() { w.Run(ctx); close(done) }()
+			defer func() { cancel(); <-done }()
+
+			cmd, err := HandlePayWithItem(HandlerInput{ActorID: "alice", AttemptID: "tk-1", HasNewNews: true,
+				Args: PayWithItemArgs{Seller: "Bob", Item: "bread", Qty: 1, Amount: 4, Say: tc.say}})
+			if err != nil {
+				t.Fatalf("HandlePayWithItem: %v", err)
+			}
+			if _, err := w.Send(cmd); err != nil {
+				t.Fatalf("pay_with_item: %v", err)
+			}
+			prompt := perception.Render(perception.Build(w.Published(), "bob", nil), perception.DefaultRenderConfig()).EphemeralText
+			if !strings.Contains(prompt, "Alice offers 4 coins for 1 Bread to keep (offer id 1)") {
+				t.Fatalf("the offer is not before the seller:\n%s", prompt)
+			}
+			if got := strings.Contains(prompt, "(offer id 1) — their words also named the ale, which this offer does not cover\n"); got != tc.noted {
+				t.Errorf("seller reads the named ale = %v, want %v:\n%s", got, tc.noted, prompt)
 			}
 		})
 	}

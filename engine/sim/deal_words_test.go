@@ -263,7 +263,11 @@ func TestRecordOfferWords_OnlyOnAWaitingOffer(t *testing.T) {
 				if !reflect.DeepEqual(e.AlsoSpokenOf, tc.want) {
 					t.Errorf("AlsoSpokenOf = %q, want %q", e.AlsoSpokenOf, tc.want)
 				}
-				if cp := sim.ClonePayLedgerEntry(e); len(cp.AlsoSpokenOf) > 0 {
+				cp := sim.ClonePayLedgerEntry(e)
+				if !reflect.DeepEqual(cp.AlsoSpokenOf, tc.want) {
+					t.Fatalf("clone's AlsoSpokenOf = %q, want %q", cp.AlsoSpokenOf, tc.want)
+				}
+				if len(cp.AlsoSpokenOf) > 0 {
 					cp.AlsoSpokenOf[0] = "changed"
 					if e.AlsoSpokenOf[0] == "changed" {
 						t.Error("the clone shares AlsoSpokenOf with the entry")

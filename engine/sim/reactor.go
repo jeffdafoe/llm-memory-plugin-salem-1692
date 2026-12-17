@@ -383,8 +383,9 @@ type PayOfferWarrantReason struct {
 	// ZBBS-WORK-320 (pc/pay scar #4 seller-side gating).
 	Depth int
 	// AlsoSpokenOf names goods the buyer's words spoke of that the offer does not
-	// carry (PayLedgerEntry.AlsoSpokenOf, LLM-1371). Set on the projection from the
-	// ledger; the wake-up warrant is stamped before the buyer speaks.
+	// carry (PayLedgerEntry.AlsoSpokenOf, LLM-1371). Set only on the projection from
+	// the ledger that the seller's prompt reads: the wake-up warrant is stamped
+	// before the buyer speaks.
 	AlsoSpokenOf []string
 }
 

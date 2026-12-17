@@ -1,6 +1,7 @@
 package perception
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -68,42 +69,90 @@ func shovelsAndStockingsOffer() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) 
 	return snap, "lewis", nil
 }
 
-// TestGoldensOfferLineNamesGoodsOnlySpokenOf: a pending offer's line says which
-// goods the words named beside it when there are some, and says nothing when the
-// words and the offer agree.
+// offerRow returns the prompt line that asks for an answer to offer id.
+func offerRow(prompt string, id sim.LedgerID) string {
+	for _, l := range strings.Split(prompt, "\n") {
+		if strings.Contains(l, " offers ") && strings.Contains(l, fmt.Sprintf("(offer id %d)", id)) {
+			return l
+		}
+	}
+	return ""
+}
+
+// TestGoldensOfferLineNamesGoodsOnlySpokenOf: in every scenario, the row of each
+// offer a seller weighs ends with the goods only the words named, and an offer
+// whose words agree says nothing of the kind.
 func TestGoldensOfferLineNamesGoodsOnlySpokenOf(t *testing.T) {
 	with, without := 0, 0
 	for _, sc := range perceptionScenarios {
 		snap, actorID, _ := sc.build()
-		var named []string
-		offers := 0
+		var out string
 		for _, e := range snap.PayLedger {
 			if e == nil || e.IsGift || e.State != sim.PayLedgerStatePending || e.SellerID != actorID {
 				continue
 			}
-			offers++
-			named = append(named, e.AlsoSpokenOf...)
-		}
-		if offers == 0 {
-			continue
-		}
-		out := renderScenario(sc)
-		if len(named) == 0 {
-			without++
-			if strings.Contains(out, "which this offer does not cover") {
-				t.Errorf("scenario %q: the words and the offers agree, and the prompt says they do not", sc.name)
+			if out == "" {
+				out = renderScenario(sc)
 			}
-			continue
-		}
-		with++
-		for _, g := range named {
-			if !strings.Contains(out, "their words also named the "+g) {
-				t.Errorf("scenario %q: the buyer spoke of %q beside his offer, and the prompt does not say so", sc.name, g)
+			row := offerRow(out, e.ID)
+			if row == "" {
+				t.Errorf("scenario %q: no row for offer %d", sc.name, e.ID)
+				continue
+			}
+			want := alsoSpokenOfPhrase(e.AlsoSpokenOf)
+			if want == "" {
+				without++
+				if strings.Contains(row, "their words also named") {
+					t.Errorf("scenario %q: offer %d's words agree with it, and its row says they do not: %s", sc.name, e.ID, row)
+				}
+				continue
+			}
+			with++
+			if !strings.HasSuffix(row, want) {
+				t.Errorf("scenario %q: offer %d's row = %q, want it to end %q", sc.name, e.ID, row, want)
 			}
 		}
 	}
 	if with == 0 || without == 0 {
-		t.Fatalf("scenarios with named goods %d, without %d: need both", with, without)
+		t.Fatalf("offers with named goods %d, without %d: need both", with, without)
+	}
+}
+
+// TestOfferWords_EachOfferItsOwn: of two waiting offers only the one whose words
+// went past it carries the note, and the close of the prompt points at sell only
+// for a seller who has such an offer and may call sell.
+func TestOfferWords_EachOfferItsOwn(t *testing.T) {
+	const lot = "or with sell, if the other goods their words named should go in the same deal"
+	prompt := func(change func(*sim.Snapshot)) string {
+		snap, id, _ := shovelsAndStockingsOffer()
+		snap.PayLedger[18575] = &sim.PayLedgerEntry{ID: 18575, BuyerID: "josiah", SellerID: "lewis", ItemKind: "stockings", Qty: 1,
+			Amount: 4, HuddleID: "tavern_huddle", State: sim.PayLedgerStatePending, ExpiresAt: snap.PublishedAt.Add(time.Minute)}
+		if change != nil {
+			change(snap)
+		}
+		return combinedPrompt(Render(Build(snap, id, nil), DefaultRenderConfig()))
+	}
+
+	out := prompt(nil)
+	if got, want := offerRow(out, 18574), "1. Josiah Thorne offers 28 coins for 3 shovels to keep (offer id 18574) — their words also named the pair of stockings, which this offer does not cover"; got != want {
+		t.Errorf("row = %q, want %q", got, want)
+	}
+	if got, want := offerRow(out, 18575), "2. Josiah Thorne offers 4 coins for 1 pair of stockings to keep (offer id 18575)"; got != want {
+		t.Errorf("row = %q, want %q", got, want)
+	}
+	if !strings.Contains(out, lot) {
+		t.Error("the close does not name sell, so it sends him back to the offer as it stands")
+	}
+	if out := prompt(func(s *sim.Snapshot) { s.PayLedger[18574].AlsoSpokenOf = nil }); strings.Contains(out, lot) {
+		t.Error("the close names sell for offers whose words agree with them")
+	}
+	// Alone, he has no sell (CanOfferLot): the fact stands, the pointer goes.
+	out = prompt(func(s *sim.Snapshot) {
+		s.Actors["lewis"].CurrentHuddleID = ""
+		s.Huddles = nil
+	})
+	if !strings.Contains(offerRow(out, 18574), "their words also named the pair of stockings") || strings.Contains(out, lot) {
+		t.Errorf("want the fact without the sell pointer for a seller who cannot call it:\n%s", out)
 	}
 }
 

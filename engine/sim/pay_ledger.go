@@ -647,8 +647,6 @@ func restartReStampPayOfferWarrants(w *World, now time.Time) {
 				ConsumerIDs: append([]ActorID(nil), e.ConsumerIDs...),
 				ExpiresAt:   e.ExpiresAt,
 				Depth:       e.Depth,
-
-				AlsoSpokenOf: slices.Clone(e.AlsoSpokenOf),
 			},
 			// SourceEventID/RootEventID intentionally zero — the
 			// original PayOfferReceived event no longer exists.
