@@ -339,6 +339,10 @@ func DeliverOrder(sellerID ActorID, orderID OrderID, at time.Time) Command {
 				return nil, fmt.Errorf("deliver_order: order %d in state %q, expected %q", orderID, o.State, OrderStateReady)
 			}
 
+			// LLM-1362: the goods may have been used since the last sweep, and then
+			// another buyer's finished order keeps what is left.
+			markFinishedOrders(w, sellerID, at)
+
 			// Gate 4: live TTL. Sweep cadence is 60s but this gate
 			// catches the gap between TTL elapsing and the next sweep.
 			// Flip in-band like PayLedger's accept_pay does. Runs before the

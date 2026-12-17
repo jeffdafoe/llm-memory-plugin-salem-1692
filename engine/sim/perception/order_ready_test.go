@@ -172,6 +172,13 @@ func TestSendWordIsNamedOnlyWhenItCanBeSent(t *testing.T) {
 	}), shovelMaker); !strings.Contains(got, "Elizabeth Ellis is here in your shop") {
 		t.Errorf("she has come in and his line does not say so:\n%s", got)
 	}
+	// At court the tool is withheld, so the line must not name it.
+	atCourt := Build(finishedShovelSnap(nil), shovelMaker, nil)
+	atCourt.AtCourt = true
+	quietForCourt(&atCourt)
+	if got := combinedPrompt(Render(atCourt, DefaultRenderConfig())); strings.Contains(got, "send_word") {
+		t.Errorf("send_word is named at court:\n%s", got)
+	}
 	for _, sc := range perceptionScenarios {
 		snap, id, warrants := sc.build()
 		p := Build(snap, id, warrants)
@@ -226,6 +233,17 @@ func TestCollectingAnOrderAndTheDutySteerAgree(t *testing.T) {
 				t.Errorf("%q is missing:\n%s", tc.says, got)
 			}
 		})
+	}
+}
+
+// Past the deadline she agreed, with no word yet and the order still open: her line
+// drops the deadline, and gives away neither the new one nor that the shovel is made.
+func TestUntoldBuyerPastTheAgreedDeadline(t *testing.T) {
+	got := promptAt(finishedShovelSnap(func(s *sim.Snapshot) {
+		s.PublishedAt = s.Orders[shovelOrderID].AgreedExpiresAt.Add(time.Minute)
+	}), shovelBuyer)
+	if !strings.Contains(got, "Ezekiel Crane owes you 1 shovel\n") || strings.Contains(got, "set by") {
+		t.Errorf("her line is not the bare one:\n%s", got)
 	}
 }
 

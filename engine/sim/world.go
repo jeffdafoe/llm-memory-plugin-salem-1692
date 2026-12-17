@@ -2439,7 +2439,7 @@ func (w *World) FinalizeLoad(ctx context.Context) error {
 	// aging sweep picks them up on its first pass.
 	// LLM-1362: first mark what is finished, so an order whose goods were already on
 	// the shelf (made before GoodsReadyAt existed) gets its collection time here.
-	markFinishedOrders(w, "", time.Now())
+	markFinishedOrdersAtBoot(w, time.Now())
 	restartExpirePendingOrders(w, time.Now())
 	// LLM-1114: a traveler whose stay ended while the engine was down is
 	// dropped by rehydrateVisitorsOnLoad without the cleanup that closes his

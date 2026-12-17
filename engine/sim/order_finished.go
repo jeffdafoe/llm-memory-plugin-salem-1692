@@ -28,10 +28,21 @@ import (
 // others take theirs oldest first, stopping at the first that cannot be filled —
 // the same queue commissionUnitsToForge sizes the deadline by.
 //
-// Run when a batch lands, and on every order sweep, because goods also arrive in
-// other ways (bought, given, or freed when another order closes). Idempotent.
-// MUST run on the world goroutine.
+// Run when a batch lands, on every order sweep, because goods also arrive and go in
+// other ways (bought, given, used, or freed when another order closes), and before a
+// handover or word goes by a mark that may be a minute old. Idempotent. An order whose
+// deadline is past is not finished any more: it lapses at the sweep. MUST run on the
+// world goroutine.
 func markFinishedOrders(w *World, sellerID ActorID, now time.Time) {
+	markFinished(w, sellerID, now, false)
+}
+
+// markFinishedOrdersAtBoot also finishes an order whose deadline passed while the
+// engine was down: one made before GoodsReadyAt existed has no mark, and its goods may
+// have waited on the shelf for hours. Runs before the pass that lapses orders.
+func markFinishedOrdersAtBoot(w *World, now time.Time) { markFinished(w, "", now, true) }
+
+func markFinished(w *World, sellerID ActorID, now time.Time, pastDeadline bool) {
 	type shelf struct {
 		seller ActorID
 		item   ItemKind
@@ -69,6 +80,9 @@ func markFinishedOrders(w *World, sellerID ActorID, now time.Time) {
 			if o.GoodsReadyAt != nil {
 				continue
 			}
+			if !pastDeadline && !o.ExpiresAt.IsZero() && !now.Before(o.ExpiresAt) {
+				continue
+			}
 			need := orderGoodsQty(o)
 			if need > stock {
 				break
@@ -86,7 +100,28 @@ func markFinishedOrders(w *World, sellerID ActorID, now time.Time) {
 			log.Printf("sim/order: order %d is finished — seller %q holds its %s for buyer %q until %s",
 				o.ID, o.SellerID, o.Item, o.BuyerID, o.ExpiresAt.UTC().Format(time.RFC3339))
 		}
+		for _, o := range orders {
+			forgetWordOfMissingGoods(w, seller, o)
+		}
 	}
+}
+
+// forgetWordOfMissingGoods takes back the word a buyer had, once they stand in the
+// shop and the goods are not there: the seller used them up after he sent word. Until
+// then their line rightly goes by what they were told. After it, the line would send
+// them back for nothing again and again. When the goods are made again he can send
+// word again.
+func forgetWordOfMissingGoods(w *World, seller *Actor, o *Order) {
+	if o.WordGivenAt == nil || o.GoodsReadyAt != nil {
+		return
+	}
+	buyer := w.Actors[o.BuyerID]
+	if buyer == nil || seller.WorkStructureID == "" || buyer.InsideStructureID != seller.WorkStructureID ||
+		seller.InsideStructureID != seller.WorkStructureID {
+		return
+	}
+	o.WordGivenAt = nil
+	log.Printf("sim/order: order %d: buyer %q came for goods seller %q no longer has; word taken back", o.ID, o.BuyerID, o.SellerID)
 }
 
 // isGoodsOrder reports whether an order is for goods handed over, with a sane

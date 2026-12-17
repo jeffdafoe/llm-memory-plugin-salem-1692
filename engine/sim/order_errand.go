@@ -142,11 +142,18 @@ func SendOrderWord(sellerID ActorID, orderID OrderID, say string, now time.Time)
 			if buyer == nil {
 				return refuse("send_word: the one who placed order %d is gone from the village.", orderID)
 			}
+			markFinishedOrders(w, sellerID, now)
+			if !o.ExpiresAt.IsZero() && !now.Before(o.ExpiresAt) {
+				return refuse("send_word: order %d has run out of time.", orderID)
+			}
 			if o.GoodsReadyAt == nil {
 				return refuse("send_word: order %d is not finished yet, so there is no word to send.", orderID)
 			}
 			if o.WordGivenAt != nil {
 				return refuse("send_word: %s has already had word that order %d is ready.", buyer.DisplayName, orderID)
+			}
+			if !OrderErrandRetryDue(o, now) {
+				return refuse("send_word: the messenger was out for order %d not long ago and gave no word. Wait a while before you send again.", orderID)
 			}
 			if summonerHasActiveErrand(w, sellerID) {
 				return refuse("send_word: you have already sent the messenger out — wait until he is back.")
@@ -219,6 +226,10 @@ func orderErrandAtShop(w *World, e *summonErrand, now time.Time) {
 		endOrderErrand(w, e, "order_closed", now)
 		return
 	}
+	if orderMessengerCalledAway(w, e) {
+		expireOrderErrand(w, e, now)
+		return
+	}
 	seller := w.Actors[e.SummonerID]
 	if seller == nil || seller.InsideStructureID != e.Shop || actorAsleepAt(seller, now) {
 		// Nobody there to send him. Not a failed errand: it never set out, and the
@@ -226,6 +237,7 @@ func orderErrandAtShop(w *World, e *summonErrand, now time.Time) {
 		endOrderErrand(w, e, "sender_away", now)
 		return
 	}
+	markFinishedOrders(w, o.SellerID, now)
 	if o.GoodsReadyAt == nil {
 		failOrderErrand(w, e, OrderErrandGoodsGone, now)
 		return
@@ -234,12 +246,16 @@ func orderErrandAtShop(w *World, e *summonErrand, now time.Time) {
 		emitSummonSpoke(w, e.SummonerID, seller.CurrentHuddleID, []ActorID{e.MessengerID}, e.Say, now)
 	}
 	messenger := w.Actors[e.MessengerID]
-	if messenger == nil {
-		endOrderErrand(w, e, "participant_gone", now)
-		return
-	}
 	emitSummonSpoke(w, e.MessengerID, messenger.CurrentHuddleID, []ActorID{e.SummonerID}, summonAcknowledgeText(), now)
 	walkOrderMessengerToBuyer(w, e, now)
+}
+
+// orderMessengerCalledAway reports whether the messenger left during the beat that
+// follows his arrival: his lamps took him, or he is gone. What he came to say is then
+// not said.
+func orderMessengerCalledAway(w *World, e *summonErrand) bool {
+	m := w.Actors[e.MessengerID]
+	return m == nil || m.MoveIntent != nil || w.ActiveRoutes[e.MessengerID] != nil
 }
 
 // walkOrderMessengerToBuyer sends the messenger to where the buyer is now, and turns
@@ -271,11 +287,11 @@ func orderErrandAtBuyer(w *World, e *summonErrand, now time.Time) {
 		endOrderErrand(w, e, "order_closed", now)
 		return
 	}
-	buyer, messenger := w.Actors[e.TargetID], w.Actors[e.MessengerID]
-	if messenger == nil {
-		endOrderErrand(w, e, "participant_gone", now)
+	if orderMessengerCalledAway(w, e) {
+		expireOrderErrand(w, e, now)
 		return
 	}
+	buyer, messenger := w.Actors[e.TargetID], w.Actors[e.MessengerID]
 	if buyer == nil || (buyer.Kind == KindPC && PCPresenceStale(buyer.LastPCSeenAt, now, PCPresenceStaleAfter(w))) {
 		// Gone from the village, or a player who is not in the game.
 		failOrderErrand(w, e, OrderErrandNotFound, now)
@@ -298,6 +314,7 @@ func orderErrandAtBuyer(w *World, e *summonErrand, now time.Time) {
 		failOrderErrand(w, e, OrderErrandAtCourt, now)
 		return
 	}
+	markFinishedOrders(w, o.SellerID, now)
 	if o.GoodsReadyAt == nil {
 		failOrderErrand(w, e, OrderErrandGoodsGone, now)
 		return

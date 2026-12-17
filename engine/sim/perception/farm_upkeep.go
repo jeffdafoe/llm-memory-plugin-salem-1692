@@ -48,11 +48,10 @@ type FarmUpkeepView struct {
 	// every tick (the Elizabeth Ellis farm↔blacksmith loop, 2026-07-24).
 	OnOrder int
 
-	// Made is how many of OnOrder the owner has had word are made (LLM-1362), and
-	// MadeAt the shop where they wait for her ("the Blacksmith"). A fact here too: the
-	// order's own line in "## Orders you're waiting on" is what sends her for them.
-	Made   int
-	MadeAt string
+	// Made is how many of OnOrder the owner has had word are made (LLM-1362). A fact
+	// here too: the order's own line in "## Orders you're waiting on" says where they
+	// are and sends her for them.
+	Made int
 
 	// CoPresentSeller is a shovel seller sharing the owner's huddle right now, so a
 	// pay_with_item resolves this very tick; "" when none. PendingOffer is true when
@@ -115,15 +114,13 @@ func buildFarmUpkeep(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 	// smith never delivers, the order eventually leaves Ready (expiry sweep) and drops
 	// out of this count — the buy cue re-arms on its own, the built-in fallback.
 	if onOrder := openIncomingOrderQty(snap, actorID, sim.ShovelItemKind); onOrder > 0 {
-		made, madeAt := shovelsToCollect(snap, actorID, actorSnap)
 		return &FarmUpkeepView{
 			ShovelsOwed:  owed,
 			ShovelsHeld:  held,
 			ShovelsShort: owed - held,
 			OnOrder:      onOrder,
 			WornQty:      worn,
-			Made:         made,
-			MadeAt:       madeAt,
+			Made:         shovelsToCollect(snap, actorID, actorSnap),
 		}
 	}
 	coName, coID := coPresentSellerForItem(snap, actorID, actorSnap, sim.ShovelItemKind)
@@ -157,24 +154,19 @@ func buildFarmUpkeep(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 	return view
 }
 
-// shovelsToCollect totals the shovels the owner has had word are made for her, with
-// the shop where the first of them waits. 0 while no word has reached her (LLM-1362).
-func shovelsToCollect(snap *sim.Snapshot, ownerID sim.ActorID, owner *sim.ActorSnapshot) (total int, shop string) {
-	first := sim.OrderID(0)
-	for id, o := range snap.Orders {
-		if o == nil || o.Item != sim.ShovelItemKind || o.Qty <= 0 {
+// shovelsToCollect totals the shovels the owner has had word are made for her. 0 while
+// no word has reached her (LLM-1362).
+func shovelsToCollect(snap *sim.Snapshot, ownerID sim.ActorID, owner *sim.ActorSnapshot) int {
+	total := 0
+	for _, o := range snap.Orders {
+		if o == nil || o.Item != sim.ShovelItemKind || o.Qty <= 0 || total > math.MaxInt-o.Qty {
 			continue
 		}
-		v := buildCollect(snap, ownerID, owner, o)
-		if v == nil || total > math.MaxInt-o.Qty {
-			continue
-		}
-		total += o.Qty
-		if first == 0 || id < first {
-			first, shop = id, v.Place
+		if buildCollect(snap, ownerID, owner, o) != nil {
+			total += o.Qty
 		}
 	}
-	return total, shop
+	return total
 }
 
 // farmToolsWornQty is the shovels the last upkeep assessment wore out of the
@@ -352,5 +344,5 @@ func renderShovelsMade(b *strings.Builder, v *FarmUpkeepView) {
 	case v.Made == 1:
 		made = " 1 of them is"
 	}
-	fmt.Fprintf(b, "%s made, and set by for you at %s.", made, v.MadeAt)
+	fmt.Fprintf(b, "%s made, and set by for you there.", made)
 }

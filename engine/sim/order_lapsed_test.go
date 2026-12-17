@@ -235,7 +235,7 @@ func TestOrderLapsed_ForfeitTellsBothTheDepositStays(t *testing.T) {
 		t.Fatalf("AcceptPay: %v", err)
 	}
 	mustSend(t, w, func(world *sim.World) { world.Actors["smith"].Inventory = map[sim.ItemKind]int{"nail": 1} })
-	if _, err := w.Send(sim.EvaluateOrderSweep(finishedOrderExpiry(t, w, 1, at))); err != nil {
+	if _, err := w.Send(sim.EvaluateOrderSweep(commissionExpiry(at))); err != nil {
 		t.Fatalf("EvaluateOrderSweep: %v", err)
 	}
 	requireOneLapse(t, w, sink, "smith", sim.OrderLapsedSellerNarration("Alice", "1 nail", 5, 0, true, true))
@@ -335,7 +335,7 @@ func TestOrderLapsed_BuyerGoneForfeitTellsTheSeller(t *testing.T) {
 		world.Actors["smith"].Inventory = map[sim.ItemKind]int{"nail": 1}
 		delete(world.Actors, "alice")
 	})
-	if _, err := w.Send(sim.EvaluateOrderSweep(finishedOrderExpiry(t, w, 1, at))); err != nil {
+	if _, err := w.Send(sim.EvaluateOrderSweep(commissionExpiry(at))); err != nil {
 		t.Fatalf("EvaluateOrderSweep: %v", err)
 	}
 	requireOneLapse(t, w, sink, "smith", sim.OrderLapsedSellerNarration("", "1 nail", 5, 0, true, true))

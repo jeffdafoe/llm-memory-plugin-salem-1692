@@ -414,21 +414,6 @@ func commissionExpiry(at time.Time) time.Time {
 	return at.Add(time.Duration(sim.CycleDurationSeconds(commissionRecipes()["nail"]))*time.Second*time.Duration(sim.CommissionOrderSlack) + sim.CommissionOrderGrace + time.Minute)
 }
 
-// finishedOrderExpiry runs the sweep that finds the order's goods on hand at the
-// moment it would have lapsed, and returns a time after the collection time that
-// gave it (LLM-1362). Call it once the goods are in the seller's pack.
-func finishedOrderExpiry(t *testing.T, w *sim.World, id sim.OrderID, at time.Time) time.Time {
-	t.Helper()
-	if _, err := w.Send(sim.EvaluateOrderSweep(commissionExpiry(at))); err != nil {
-		t.Fatalf("EvaluateOrderSweep: %v", err)
-	}
-	o := readOrders(t, w)[id]
-	if o.State != sim.OrderStateReady || o.GoodsReadyAt == nil {
-		t.Fatalf("order %d = %+v, want it finished and still open", id, o)
-	}
-	return o.ExpiresAt.Add(time.Minute)
-}
-
 // TestCommission_PartialPayment_AcceptChargesDepositOnly: an offer carrying a
 // deposit (5 of 15) charges only the deposit at accept — not the full price —
 // and mints a Ready commission recording both the total and the deposit, so the
@@ -584,7 +569,7 @@ func TestCommission_PartialPayment_BuyerFaultForfeitsDeposit(t *testing.T) {
 	mustSend(t, w, func(world *sim.World) {
 		world.Actors["smith"].Inventory = map[sim.ItemKind]int{"nail": 1}
 	})
-	if _, err := w.Send(sim.EvaluateOrderSweep(finishedOrderExpiry(t, w, 1, at))); err != nil {
+	if _, err := w.Send(sim.EvaluateOrderSweep(commissionExpiry(at))); err != nil {
 		t.Fatalf("EvaluateOrderSweep: %v", err)
 	}
 	alice := readHoldings(t, w, "alice")
@@ -657,7 +642,7 @@ func TestCommission_PartialPayment_ExpiryNarratesBothSides_Forfeit(t *testing.T)
 	}
 	// smith forges it but the buyer never collects → buyer-fault forfeit.
 	mustSend(t, w, func(world *sim.World) { world.Actors["smith"].Inventory = map[sim.ItemKind]int{"nail": 1} })
-	if _, err := w.Send(sim.EvaluateOrderSweep(finishedOrderExpiry(t, w, 1, at))); err != nil {
+	if _, err := w.Send(sim.EvaluateOrderSweep(commissionExpiry(at))); err != nil {
 		t.Fatalf("EvaluateOrderSweep: %v", err)
 	}
 	if joined := strings.Join(readSalientFacts(t, w, "smith", "alice"), " | "); !strings.Contains(joined, "kept their") {
