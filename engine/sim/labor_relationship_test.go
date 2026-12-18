@@ -227,7 +227,7 @@ func TestLaborExpired_WritesNoRelationshipFacts(t *testing.T) {
 func TestLaborSolicitUnaffordable_WritesNoRelationshipFacts(t *testing.T) {
 	w, stop := buildLaborWorld(t, "h1", "sc1", []laborActor{
 		{id: "ezekiel", displayName: "Ezekiel", huddleID: "h1", worker: true},
-		{id: "josiah", displayName: "Josiah", huddleID: "h1", coins: 2, workStruct: "smithy"},
+		{id: "josiah", displayName: "Josiah", huddleID: "h1", coins: 2, workStruct: "smithy", openAllDay: true},
 	})
 	defer stop()
 	events := captureLaborEvents(t, w)
