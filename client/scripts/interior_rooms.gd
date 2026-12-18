@@ -535,6 +535,9 @@ const ROOMS := {
 
 ## One art square: the room art is drawn one 16 px tile per footprint tile.
 const SQUARE_PX := 16
+## On a last row the room's picture cuts part way (spot_at, LLM-1356): the feet
+## this far above the room's bottom edge, just over the near wall's beam.
+const CUT_ROW_FEET := 5
 
 ## Around a station's point (where the feet go): the box a tap on it falls in.
 const STATION_BOX := Rect2(-8, -24, 16, 26)
@@ -660,7 +663,10 @@ static func spot_at(room: Dictionary, square: Vector2i) -> Dictionary:
             return spot
     # A room may end part way into its last row (the Tavern's strip in front
     # of the near benches, LLM-1356): feet there stand just above the near wall.
-    return {"x": square.x * SQUARE_PX + SQUARE_PX / 2, "y": mini(square.y * SQUARE_PX + SQUARE_PX - 2, size.y - 5),
+    var feet_y := square.y * SQUARE_PX + SQUARE_PX - 2
+    if (square.y + 1) * SQUARE_PX > size.y:
+        feet_y = size.y - CUT_ROW_FEET
+    return {"x": square.x * SQUARE_PX + SQUARE_PX / 2, "y": feet_y,
         "facing": "south", "pose": "stand", "square": square}
 
 ## Whether a player may walk on or to `square` (LLM-768): open floor on the

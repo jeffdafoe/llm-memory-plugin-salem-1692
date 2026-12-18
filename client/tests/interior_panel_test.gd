@@ -5219,6 +5219,8 @@ func _test_in_front_of_the_near_bench() -> void:
     _finish_walk(_panel._people.get_node("passing"))
     var passing: Node2D = _panel._holder("passing")
     _check("the strip's feet stand above the near wall", passing.position, Vector2(104, _panel.room["size"].y - 5))
+    var whole_rows := {"door": {}, "keeper": {}, "size": Vector2i(128, 112)}
+    _check("a last row drawn whole: feet where they always were", InteriorRooms.spot_at(whole_rows, Vector2i(2, 6))["y"], 110)
     _panel._eat()
     var front: Array = _panel._people.get_children().filter(func(n): return n.has_meta("seat") and n.z_index == 1)
     _check("the near benches' fronts are lifted", front.size() > 0, true)
