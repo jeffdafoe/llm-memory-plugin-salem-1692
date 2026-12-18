@@ -346,15 +346,6 @@ const EMPTY_DISH := {"porridge": "porridge_empty", "stew": "stew_empty",
 ## A tap on a good with a description (LLM-894) adds the description,
 ## wrapped to TAG_TEXT_WIDTH, and the tag stays until the next tap.
 const TAG_SECONDS := 2.5
-## A window opened on a building the player has just come into (LLM-1392):
-## the front door's tag shows over it for DOOR_TAG_SECONDS. On a phone the
-## door in the near wall is a few pixels of oak, and a room has no × to leave
-## by.
-const DOOR_TAG_SECONDS := 5.0
-## Where the tag stands on a door in the near wall, from the door's middle on
-## the room's bottom edge: the top of the slab (InteriorRooms.NEAR_DOOR_FRAME's
-## lowest 8 px).
-const NEAR_DOOR_TOP := Vector2(0, -8)
 ## How long a tap on a door, the stairs or the bed waits for the walk there
 ## before it gives up (LLM-1226): longer than any walk across a room.
 const AFTER_WALK_SECONDS := 12.0
@@ -978,8 +969,6 @@ func open(sid: String, in_room := "") -> void:
     elif came_in and _pc_on_door():
         _swing_open(InteriorRooms.OUTSIDE)
     title_label.text = str(room.get("title", ""))
-    # In from the village and awake: show them the way out (LLM-1392).
-    var show_out := came_in and not is_stall() and not asleep and _pc_here() != null
     _apply_textures()
     _lay_fire()
     visible = true
@@ -993,9 +982,6 @@ func open(sid: String, in_room := "") -> void:
                 child.free()
     refresh()
     _entrances = true
-    var out := _front_door_top()
-    if show_out and out != Vector2.INF:
-        _show_tag({"kind": "line", "text": way_label(InteriorRooms.OUTSIDE, room_name), "at": out}, DOOR_TAG_SECONDS)
     _lay_running_meals()
     _bustle_left = _bustle_rng.randf_range(BUSTLE_MIN, BUSTLE_MAX)
     _draw_goods()
@@ -4084,36 +4070,15 @@ func _near_frame() -> void:
 ## Whether the player's character stands on the room's door square — just in
 ## from the village (LLM-1233).
 func _pc_on_door() -> bool:
-    var c := _pc_here()
-    if c == null:
+    if world == null or pc_actor_id == "" or not world.placed_npcs.has(pc_actor_id):
+        return false
+    var c: Node2D = world.placed_npcs[pc_actor_id]
+    # In this building and this room: a room square means nothing elsewhere.
+    if not is_instance_valid(c) or not bool(c.get_meta("inside", false)) \
+            or str(c.get_meta("inside_structure_id", "")) != structure_id or str(c.get_meta("room", "")) != room_name:
         return false
     var square := InteriorRooms.square_of(c.get_meta("room_square") if c.has_meta("room_square") else null)
     return square != Vector2i(-1, -1) and square == room.get("door", {}).get("square", Vector2i(-2, -2))
-
-
-## The player's character, in this building and the room the window shows (a
-## room square means nothing elsewhere); null when they are not.
-func _pc_here() -> Node2D:
-    if world == null or pc_actor_id == "" or not world.placed_npcs.has(pc_actor_id):
-        return null
-    var c: Node2D = world.placed_npcs[pc_actor_id]
-    if not is_instance_valid(c) or not bool(c.get_meta("inside", false)) \
-            or str(c.get_meta("inside_structure_id", "")) != structure_id or str(c.get_meta("room", "")) != room_name:
-        return null
-    return c
-
-
-## Where the front door's tag stands (LLM-1392): a door in the near wall at the
-## top middle of its slab, any other at the top middle of its tap rect.
-## Vector2.INF when the room has no door to the village.
-func _front_door_top() -> Vector2:
-    var door: Dictionary = room.get("door", {})
-    var tap = door.get("tap", null)
-    if is_stall() or str(door.get("leads", "")) != InteriorRooms.OUTSIDE or not tap is Rect2:
-        return Vector2.INF
-    if room.has("near_door"):
-        return Vector2(int(door.get("x", 0)), room.get("size", Vector2i(128, 112)).y) + NEAR_DOOR_TOP
-    return Vector2((tap as Rect2).get_center().x, (tap as Rect2).position.y)
 
 
 ## The tag a door or the stairs under a stage-local point shows (LLM-1226):
@@ -4390,9 +4355,8 @@ func _place_tag() -> void:
 ## window's × did (LLM-787). Known on release: a press that moves DRAG_START
 ## on the way is no tap, nor is one that goes down or comes up on the top
 ## bar's strip (dimmed under the backdrop, not the village) or comes up on the
-## window.
-## The click is taken either way, so it does not reach the village under the
-## window. Esc closes a stall's window alone.
+## window. The click is taken either way, so it does not reach the village
+## under the window. Esc closes a stall's window alone.
 func _on_backdrop_input(event: InputEvent) -> void:
     if event is InputEventMouseMotion and _backdrop_press != Vector2.INF:
         if ((event.position - _backdrop_press) * _stretch).length() >= DRAG_START:

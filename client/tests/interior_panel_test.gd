@@ -125,7 +125,6 @@ const TESTS := [
     "_test_home_rooms",
     "_test_home_sleepers_in_bed",
     "_test_dismiss_walks_out_of_a_room",
-    "_test_door_point",
     "_test_upstairs",
     "_test_tavern_upstairs",
     "_test_hall_doors_swing",
@@ -5643,57 +5642,6 @@ func _test_home_sleepers_in_bed() -> void:
 ## says so (dismissed), and main.gd walks them out of a room to just outside
 ## its door (the loiter pin). A close because they walked away says nothing,
 ## and a stall's dismissal walks nowhere.
-## LLM-1392: a window opened on a building the player has just come into
-## shows the front door's tag a while, over the top of the door. Not asleep,
-## not for a room they are not in, not on a way from one room of the building
-## to another.
-func _test_door_point() -> void:
-    _clear_people()
-    _panel.close()
-    var tag_at := func() -> Array:
-        return [_panel.tag.visible, _panel.tag_name.text if _panel.tag.visible else "", _panel._tag_on.get("at")]
-    _panel.open(_sid)
-    _check("nobody of theirs in the room: no tag", _panel.tag.visible, false)
-    _panel.close()
-
-    _person("pc", _farmer(), _sid)
-    _panel.open(_sid)
-    var door: Dictionary = _panel.room["door"]
-    var top: Vector2 = Vector2(int(door["x"]), Vector2(_panel.room["size"]).y) + _panel.NEAR_DOOR_TOP
-    _check("in from the village: the door's tag over its top", tag_at.call(), [true, "Outside", top])
-    _check("for its time", _panel._tag_left, _panel.DOOR_TAG_SECONDS)
-    _check("no arrow", _panel._anims.get_children().filter(func(c): return c.get_script() == _panel.Pointer), [])
-    _panel._update_tag(_panel.DOOR_TAG_SECONDS)
-    _check("its time up: gone", _panel.tag.visible, false)
-
-    # Torn down early: closed while it shows, or up the stairs.
-    _panel.close()
-    _panel.open(_sid)
-    _panel.close()
-    _check("closed while it shows: the tag goes", _panel.tag.visible, false)
-    _clear_people()
-    var pc := _person("pc", _farmer(), INN)
-    _panel.open(INN)
-    _check("the Inn: its tag", _panel.tag.visible, true)
-    pc.set_meta("room", "hall")
-    _panel.open(INN, "hall")
-    _check("up the stairs while it shows: gone", _panel.tag.visible, false)
-    pc.set_meta("room", "")
-    _panel.open(INN)
-    _check("down again: not in from the village, none", _panel.tag.visible, false)
-    _panel.close()
-    _clear_people()
-
-    _person("pc", _farmer(), _sid)
-    _panel.set_asleep(true)
-    _panel.open(_sid)
-    _check("asleep: none", _panel.tag.visible, false)
-    _panel.close()
-    _panel.set_asleep(false)
-    _clear_people()
-    _done()
-
-
 func _test_dismiss_walks_out_of_a_room() -> void:
     _clear_people()
     _panel.close()
