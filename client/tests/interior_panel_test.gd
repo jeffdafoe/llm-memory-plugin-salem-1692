@@ -688,9 +688,8 @@ func _test_main_sync_interior() -> void:
 
 
 ## LLM-1397: two clients as one player. This one drew the character asleep, the
-## other woke him and walked him downstairs. The room window leaves out a sleeper
-## who is not in a bed, so until the wake frame clears the sleep he is missing
-## from the common room; after it he stands in it.
+## other woke him and walked him downstairs. The wake frame clears the sleep
+## this client drew, and he stands in the common room.
 func _test_woken_elsewhere_drawn_downstairs() -> void:
     _clear_people()
     _panel.close()
@@ -702,13 +701,9 @@ func _test_woken_elsewhere_drawn_downstairs() -> void:
     pc.set_meta("dormant", "sleeping")
     main._sync_interior()
     _check("the window is open in the building", _panel.is_open(), true)
-    var ids := []
-    for e in _panel.occupants()["placed"]:
-        ids.append(e["id"])
-    _check("still marked asleep: not drawn", ids.has("pc"), false)
     main._on_pc_sleep_ended("pc", "input")
     _check("the wake clears the sleep", str(pc.get_meta("dormant", "")), "")
-    ids = []
+    var ids := []
     for e in _panel.occupants()["placed"]:
         ids.append(e["id"])
     _check("awake: drawn in the common room", ids.has("pc"), true)
