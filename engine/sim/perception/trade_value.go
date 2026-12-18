@@ -276,6 +276,13 @@ type TradeValueItem struct {
 	// otherwise, and the line reads as before.
 	VillageUnit int
 	Movement    sim.MarketMovement
+
+	// GlutLoss marks a made good the village has left unsold at a village price
+	// under its makings (marketGlut; live pricing only). Kept apart from
+	// MakingsMargin, which judges the actor's OWN sales: the line can show his own
+	// price or the shop's beside the makings, and either may be above the village
+	// price. Render says which price the loss is at.
+	GlutLoss bool
 }
 
 // buildTradeValue builds the wares-worth view for an actor that has goods of its
@@ -550,19 +557,18 @@ func buildTradeValue(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		}
 		// LLM-1379, live pricing only: a good the village has left unsold this
 		// past while, at a village price under what its makings cost this actor,
-		// is made at a loss whether or not he has sold any himself — so the
-		// "(a loss)" verdict shows. It sits beside the village price on the line,
-		// which is the figure it judges (marketGlut). The ask floor above is left
-		// alone: it acts on a loss proven by his own sales, and asking more for a
-		// good nobody buys is not the remedy.
+		// is made at a loss whether or not he has sold any himself (marketGlut).
+		// A verdict of its own (GlutLoss), not folded into makingsTier: that one
+		// judges his own sales. The ask floor above is left alone: it acts on a
+		// loss proven by his own sales, and asking more for a good nobody buys is
+		// not the remedy.
 		villageUnit := 0
 		var movement sim.MarketMovement
+		glutLoss := false
 		if vp, live := liveVillagePrice(snap, item); live {
 			villageUnit, movement = vp.Unit, vp.Movement
 			if !isResale {
-				if _, _, glut := marketGlut(snap, actorID, item); glut {
-					makingsTier = makingsMarginBelowCost
-				}
+				_, _, glutLoss = marketGlut(snap, actorID, item)
 			}
 			// The wholesale line's "folk pay ... in the shops" falls back to the
 			// catalog retail until shops have sales on record; the village price
@@ -625,6 +631,7 @@ func buildTradeValue(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 			ShopObserved:      shopObserved,
 			VillageUnit:       villageUnit,
 			Movement:          movement,
+			GlutLoss:          glutLoss,
 		})
 	}
 	// Produced goods first, so a kind somehow listed under both sources values as
@@ -906,7 +913,7 @@ func renderTradeValue(b *strings.Builder, v *TradeValueView) {
 				leads = append(leads, folk)
 			}
 			if cost := makingsCostPhrase(it); cost != "" {
-				leads = append(leads, fmt.Sprintf("it costs you %s to produce", cost))
+				leads = append(leads, fmt.Sprintf("it costs you %s to produce%s", cost, glutLossPhrase(it)))
 			}
 			sentence := bulk
 			if len(leads) > 0 {
@@ -1016,7 +1023,13 @@ func renderTradeValue(b *strings.Builder, v *TradeValueView) {
 		// directive, no number to haggle from, and no praise tier when the good
 		// pays, so the phrase's presence is itself the signal.
 		if cost := makingsCostPhrase(it); cost != "" {
-			clauses += fmt.Sprintf("; the makings run you %s%s", cost, makingsMarginPhrase(it.MakingsMargin))
+			// A loss on his own sales is said as before; failing that, the
+			// glut verdict, which names the price it is a loss at (LLM-1379).
+			verdict := makingsMarginPhrase(it.MakingsMargin)
+			if verdict == "" {
+				verdict = glutLossPhrase(it)
+			}
+			clauses += fmt.Sprintf("; the makings run you %s%s", cost, verdict)
 		}
 		// The made-at-a-loss ask rides last, after the verdict it acts on — the
 		// number is the final word against the trailing-average self-anchor, as
@@ -1132,6 +1145,16 @@ func makingsMarginPhrase(m makingsMargin) string {
 		return " (it earns you nothing)"
 	}
 	return ""
+}
+
+// glutLossPhrase is the glut verdict (TradeValueItem.GlutLoss, LLM-1379), or ""
+// without one. It names the village price, because the figures beside it on the
+// line may be the actor's own sale price or the shop's, which can be higher.
+func glutLossPhrase(it TradeValueItem) string {
+	if !it.GlutLoss {
+		return ""
+	}
+	return " (a loss at the village price)"
 }
 
 // coinsPhrase renders a coin count with singular/plural unit ("1 coin", "5 coins").

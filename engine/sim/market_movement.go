@@ -45,6 +45,12 @@ func marketMovementOf(r marketReading, anySale bool, s PricingSettings) MarketMo
 		}
 		return ""
 	}
+	if r.Supply <= 0 {
+		// Wanted and none held: the shortest cover there is. The market rule
+		// raises the price here before it looks at the deadband, so the words
+		// must not say "steady" even with a deadband of 100% or more.
+		return MarketMovementSnappedUp
+	}
 	target := float64(max(s.TargetCoverDays, 1))
 	ratio := float64(r.Supply) / r.DemandPerDay / target
 	band := float64(s.DeadbandPct) / 100

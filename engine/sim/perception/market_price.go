@@ -149,12 +149,23 @@ func producedMakingsCost(snap *sim.Snapshot, actorID sim.ActorID, recipe *sim.It
 // the makings at his middle purchases — so the "(a loss)" beside them can never
 // contradict them. A floor sum still counts: the true cost is only higher.
 //
+// The verdict is about the village price, so the lines state it as such ("a
+// loss at the village price"): beside it may stand the maker's own sale price or
+// the shop's, either of which can be higher.
+//
 // Returns the village price and the cost basis too, for the lines that state
 // them. ok is false outside live pricing, for a good with no makings, and for a
 // good that is not glutted.
 func marketGlut(snap *sim.Snapshot, actorID sim.ActorID, item sim.ItemKind) (villagePrice, makingsCost, bool) {
 	vp, live := liveVillagePrice(snap, item)
 	if !live || vp.Movement != sim.MarketMovementUnsold || snap.Recipes == nil {
+		return villagePrice{}, makingsCost{}, false
+	}
+	// A standing village shortage of the good (a keeper has gone without it)
+	// says it is wanted, whatever the hourly tier says: the shortage record is
+	// re-checked every visitor tick, the tier only at each recompute, so the two
+	// can briefly disagree. The shortage wins, and the trade scene leads with it.
+	if actorSnap := snap.Actors[actorID]; actorSnap != nil && standingShortage(snap, actorSnap, item) != nil {
 		return villagePrice{}, makingsCost{}, false
 	}
 	cost := producedMakingsCost(snap, actorID, snap.Recipes[item])

@@ -187,7 +187,7 @@ func TestGlutQuietsMakeMore(t *testing.T) {
 	}
 	for _, want := range []string{
 		"You have some cloaks on hand, but what is for sale has sat unsold this past while. The village price is about 6 coins each, and the makings run you about 8 coins each (a loss).",
-		"- Cloak: the village price is about 6 coins each, and what is for sale has sat unsold this past while; the makings run you about 8 coins each (a loss).",
+		"- Cloak: the village price is about 6 coins each, and what is for sale has sat unsold this past while; the makings run you about 8 coins each (a loss at the village price).",
 		// The produce tool's cue stays: the choice is still hers.
 		"Start a batch with produce",
 	} {
@@ -216,7 +216,7 @@ func TestGlutNeedsBothUnsoldAndALoss(t *testing.T) {
 		if !strings.Contains(page, "Your stock of cloaks is running low") || !strings.Contains(page, "You use Wool to make Cloak") {
 			t.Errorf("%s: the make-more lines went quiet without a glut:\n%s", c.name, page)
 		}
-		if strings.Contains(page, "(a loss)") {
+		if strings.Contains(page, "(a loss") {
 			t.Errorf("%s: '(a loss)' shown without a glut or a loss on her own sales:\n%s", c.name, page)
 		}
 	}
@@ -247,19 +247,20 @@ func TestScarceFlourReadsVillagePrice(t *testing.T) {
 // Guarded against going vacuous: the same prices under live must change at
 // least one page, or the invariant proves nothing about the gate.
 func TestGoldensPricingOffLeavesPromptsUnchanged(t *testing.T) {
-	tiers := []sim.MarketMovement{sim.MarketMovementUnsold, sim.MarketMovementSnappedUp, sim.MarketMovementSlow, sim.MarketMovementSteady}
-	render := func(sc perceptionScenario, assist sim.PricingAssist, withPrices bool) string {
+	tiers := []sim.MarketMovement{"", sim.MarketMovementUnsold, sim.MarketMovementSnappedUp, sim.MarketMovementSlow, sim.MarketMovementSteady}
+	// render prices every good in the recipe book at 1 coin with one tier (a
+	// price of 1 makes nearly every made good a glut when unsold), or leaves
+	// the market prices out entirely when withPrices is false. One tier per
+	// pass, not a mix, so what each pass covers does not depend on the order Go
+	// happens to walk the map in.
+	render := func(sc perceptionScenario, assist sim.PricingAssist, withPrices bool, tier sim.MarketMovement) string {
 		snap, actorID, warrants := sc.build()
 		snap.PricingAssist = assist
 		snap.Environment.MarketPrices = nil
 		if withPrices {
 			prices := map[sim.ItemKind]sim.MarketPrice{}
-			i := 0
 			for item := range snap.Recipes {
-				// A price of 1 makes nearly every made good a glut when unsold;
-				// the tiers rotate so each one is on some good.
-				prices[item] = sim.MarketPrice{Price: 1, Movement: tiers[i%len(tiers)]}
-				i++
+				prices[item] = sim.MarketPrice{Price: 1, Movement: tier}
 			}
 			snap.Environment.MarketPrices = prices
 		}
@@ -267,17 +268,70 @@ func TestGoldensPricingOffLeavesPromptsUnchanged(t *testing.T) {
 	}
 	changedLive := 0
 	for _, sc := range perceptionScenarios {
-		reference := render(sc, "", false)
-		for _, assist := range []sim.PricingAssist{sim.PricingAssistOff, sim.PricingAssistShadow} {
-			if got := render(sc, assist, true); got != reference {
-				t.Errorf("%s: pricing %s changed the prompt.\n--- got ---\n%s\n--- want (no market prices) ---\n%s", sc.name, assist, got, reference)
+		reference := render(sc, "", false, "")
+		for _, tier := range tiers {
+			for _, assist := range []sim.PricingAssist{sim.PricingAssistOff, sim.PricingAssistShadow} {
+				if got := render(sc, assist, true, tier); got != reference {
+					t.Errorf("%s: pricing %s (tier %q) changed the prompt.\n--- got ---\n%s\n--- want (no market prices) ---\n%s", sc.name, assist, tier, got, reference)
+				}
 			}
 		}
-		if render(sc, sim.PricingAssistLive, true) != reference {
+		if render(sc, sim.PricingAssistLive, true, sim.MarketMovementUnsold) != reference {
 			changedLive++
 		}
 	}
 	if changedLive == 0 {
 		t.Fatal("live pricing changed no prompt in the matrix — the off/shadow invariant is vacuous")
+	}
+}
+
+// TestGlutLossOnWholesaleLineNamesTheVillagePrice: a wholesale producer's line
+// shows the shop's price and his own bulk price, either of which can stand above
+// the village price. The glut verdict rides the makings figure and says it is a
+// loss at the village price; the bulk clause, profitable here, carries none.
+func TestGlutLossOnWholesaleLineNamesTheVillagePrice(t *testing.T) {
+	snap, josephID, _ := millerFlourWholesaleEarnsNothing()
+	published := snap.PublishedAt
+	// His bulk sales now pay: 24 sacks for 72 coins. Shops sell at 4.
+	mill := sim.NewRingBuffer[sim.PriceObservation](8)
+	mill.Push(sim.PriceObservation{BuyerID: "josiah", Amount: 72, Qty: 24, Consumers: 1, At: published.Add(-18 * time.Hour)})
+	shop := sim.NewRingBuffer[sim.PriceObservation](8)
+	shop.Push(sim.PriceObservation{BuyerID: "silence", Amount: 24, Qty: 6, Consumers: 1, At: published.Add(-8 * time.Hour)})
+	// He bought wheat at 2 a sheaf: a sack's makings run him 2.
+	wheat := sim.NewRingBuffer[sim.PriceObservation](8)
+	wheat.Push(sim.PriceObservation{BuyerID: josephID, Amount: 20, Qty: 10, Consumers: 1, At: published.Add(-20 * time.Hour)})
+	snap.PriceBook[sim.PriceBookKey{SellerID: josephID, Item: "flour"}] = mill
+	snap.PriceBook[sim.PriceBookKey{SellerID: "josiah", Item: "flour"}] = shop
+	snap.PriceBook[sim.PriceBookKey{SellerID: "moses", Item: "wheat"}] = wheat
+	snap.PricingAssist = sim.PricingAssistLive
+	snap.Environment.MarketPrices = map[sim.ItemKind]sim.MarketPrice{
+		"flour": {Price: 1.2, Movement: sim.MarketMovementUnsold},
+	}
+	page := combinedPrompt(Render(Build(snap, josephID, nil), DefaultRenderConfig()))
+	want := "Folk have lately paid about 4 coins each in the shops, it costs you about 2 coins each to produce (a loss at the village price), " +
+		"but the shop has lately paid you about 3 coins each; what is for sale has sat unsold this past while. Send other buyers to Josiah Thorne."
+	if !strings.Contains(page, want) {
+		t.Errorf("wholesale line: want %q:\n%s", want, page)
+	}
+	if strings.Contains(page, "(a loss)") {
+		t.Errorf("a bare '(a loss)' beside a profitable bulk price:\n%s", page)
+	}
+}
+
+// TestShortageWinsOverGlut: a standing village shortage of the good says it is
+// wanted, so the glut reading gives way to it — the shortage leads the trade
+// scene, the wool runway line comes back, and no loss verdict shows.
+func TestShortageWinsOverGlut(t *testing.T) {
+	snap := tailorGlutSnapshot(sim.PricingAssistLive)
+	snap.Actors["abigail"].Inventory["cloak"] = 0
+	snap.Environment.InputShortages = []sim.InputShortage{{KeeperID: "lewis", Item: "cloak", Days: 3}}
+	page := combinedPrompt(Render(Build(snap, "abigail", nil), DefaultRenderConfig()))
+	for _, want := range []string{"has been without cloaks for 3 days", "You use Wool to make Cloak"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("want %q with a standing shortage:\n%s", want, page)
+		}
+	}
+	if strings.Contains(page, "(a loss") || strings.Contains(page, "on hand, but what is for sale has sat unsold") {
+		t.Errorf("the glut reading survived a standing shortage:\n%s", page)
 	}
 }
