@@ -13,115 +13,112 @@ import (
 // busy line such as Malcolm's iron sells 40 times a week, so 20 sales cover
 // two or three days and a 7-day demand count would come out short. It also
 // leaves out barter, which moves goods just as surely as coin does. So the
-// price engine keeps its own record: every accepted sale of one good (coin,
-// barter or both), and every order the village could not fill, for the last
-// pricing_window_days (or pricing_stale_days, if longer).
+// price engine keeps its own record.
+//
+// What counts, and when — the moment the good reaches the buyer, not the
+// moment the price is agreed:
+//
+//   - an eat-here (consume_now) sale, at acceptance: the good changes hands
+//     then;
+//   - a take-home order, at DELIVERY (OrderDelivered). An order the seller has
+//     not yet handed over is neither a sale nor unmet demand;
+//   - an order that expires undelivered, as UNMET demand at expiry
+//     (OrderExpired): the buyer is refunded and never gets the good;
+//   - an offer refused for lack of stock, as unmet demand at the refusal.
 //
 // What is NOT in it: a sale of several goods under one payment (a bundle,
 // LLM-101/LLM-1316). Its pay_ledger row has no good on it (item_kind NULL), so
 // the boot seed cannot see it, and the live path skips it too — the two must
 // agree, or every restart would drop demand the live path had counted and the
 // prices would jump at each deploy (the LLM-285 rule the price book follows).
+// Gifts are not sales either.
+//
+// Retention is a FIXED span, the longest window the settings allow
+// (PricingMaxWindowDays), whatever pricing_window_days is set to: raising the
+// window then reads history that is already held, instead of undercounting
+// until a restart backfills it. Pruning runs at every recompute, in every mode.
 //
 // Durability. None, like the price book: pay_ledger is the source of truth and
-// the record is rebuilt from it at boot (FinalizeLoad → seedMarketLog). The one
+// the record is rebuilt from it at boot (FinalizeLoad → SeedMarketLog). The one
 // thing the seed cannot rebuild is a refused-for-lack-of-stock offer, which is
 // never written to Postgres; those are counted only while the engine runs.
 
-// MarketEvent is one entry in the market record: a sale of one good, or an
-// order for it that went unfilled.
+// MarketEvent is one entry in the market record: a good reaching a buyer, or a
+// buyer who wanted it and did not get it.
 type MarketEvent struct {
-	// LedgerID ties a sale to its pay_ledger row, so an order that later
-	// expires turns its own sale into unmet demand (markOrderUnmet).
 	LedgerID LedgerID
 	Item     ItemKind
-	// SellerID is empty on an unmet event that has no seller (a standing
-	// shortage is not recorded here — see pricing_recompute.go).
 	SellerID ActorID
 	BuyerID  ActorID
 	// Units is the true unit count, Qty × consumers (ObservationUnits' rule).
 	Units int
 	At    time.Time
 	// Unmet marks demand that did not become a sale: an order that expired
-	// unfilled, or an offer refused because the seller had too little stock.
+	// undelivered, or an offer refused because the seller had too little stock.
 	Unmet bool
 }
 
-// marketRetention is how far back the record must reach: the demand window, or
-// the not-selling span if that is longer, so "no sale in N days" can be read
-// off the record without a second source. A day of slack keeps an event at the
-// window's edge from falling off between two recomputes.
-func marketRetention(s PricingSettings) time.Duration {
-	days := max(s.WindowDays, s.StaleDays, 1)
-	return time.Duration(days+1) * 24 * time.Hour
+// MarketRetention is how far back the record reaches, and how far back the
+// boot seed reads: the longest window or not-selling span the settings allow,
+// plus a day of slack so an event at the edge does not fall off between two
+// recomputes.
+const MarketRetention = time.Duration(PricingMaxWindowDays+1) * 24 * time.Hour
+
+// marketEventUnits is ObservationUnits clamped into int.
+func marketEventUnits(qtyPerConsumer, consumers int) int {
+	units := ObservationUnits(PriceObservation{Qty: qtyPerConsumer, Consumers: consumers})
+	return int(min(units, int64(1<<31-1)))
 }
 
-// SeedMarketLog loads the boot seed (OrdersRepo.LoadMarketHistory). MUST be
-// called before World.Run — a direct write, no Command, like SeedPriceBook.
-// Records are sorted by time here so the caller need not promise an order.
-func (w *World) SeedMarketLog(records []MarketEvent) {
-	if len(records) == 0 {
-		return
-	}
+// SeedMarketLog loads the boot seed (OrdersRepo.LoadMarketHistory) and marks
+// the record complete back to since. MUST be called before World.Run — a
+// direct write, no Command, like SeedPriceBook. Records are sorted by time here
+// so the caller need not promise an order.
+func (w *World) SeedMarketLog(records []MarketEvent, since time.Time) {
 	w.marketLog = append(w.marketLog, records...)
 	sort.SliceStable(w.marketLog, func(i, j int) bool { return w.marketLog[i].At.Before(w.marketLog[j].At) })
+	w.marketHistorySince = since
 }
 
-// RecordMarketSale appends one accepted sale. Called on the world goroutine by
-// the PayWithItemResolved subscriber (cascade/market_log.go). A bundle (empty
-// ItemKind) and a zero-unit sale record nothing; see the file header.
+// MarkMarketLogIncomplete records that the boot seed failed: the record holds
+// only what happens from now on. The price engine holds every price until the
+// record spans the window again (see recomputeMarketPrices) — an empty record
+// means history is UNKNOWN, not that nothing sold, and reading it as "nothing
+// sold" would mark every stocked good down.
+func (w *World) MarkMarketLogIncomplete(now time.Time) {
+	w.marketHistorySince = now
+}
+
+// RecordMarketSale appends one good reaching its buyer. Called on the world
+// goroutine by the subscriber in cascade/market_log.go. A bundle (empty item)
+// and a zero-unit sale record nothing; see the file header.
 func (w *World) RecordMarketSale(ledger LedgerID, seller, buyer ActorID, item ItemKind, qtyPerConsumer, consumers int, at time.Time) {
-	if item == "" {
-		return
-	}
-	units := ObservationUnits(PriceObservation{Qty: qtyPerConsumer, Consumers: consumers})
-	if units <= 0 {
-		return
-	}
-	w.marketLog = append(w.marketLog, MarketEvent{
-		LedgerID: ledger, Item: item, SellerID: seller, BuyerID: buyer,
-		Units: int(min(units, int64(1<<31-1))), At: at,
-	})
+	w.recordMarketEvent(ledger, seller, buyer, item, qtyPerConsumer, consumers, at, false)
 }
 
-// RecordMarketUnmet appends one offer refused for lack of stock.
+// RecordMarketUnmet appends one order that went unfilled.
 func (w *World) RecordMarketUnmet(ledger LedgerID, seller, buyer ActorID, item ItemKind, qtyPerConsumer, consumers int, at time.Time) {
+	w.recordMarketEvent(ledger, seller, buyer, item, qtyPerConsumer, consumers, at, true)
+}
+
+func (w *World) recordMarketEvent(ledger LedgerID, seller, buyer ActorID, item ItemKind, qtyPerConsumer, consumers int, at time.Time, unmet bool) {
 	if item == "" {
 		return
 	}
-	units := ObservationUnits(PriceObservation{Qty: qtyPerConsumer, Consumers: consumers})
+	units := marketEventUnits(qtyPerConsumer, consumers)
 	if units <= 0 {
 		return
 	}
 	w.marketLog = append(w.marketLog, MarketEvent{
 		LedgerID: ledger, Item: item, SellerID: seller, BuyerID: buyer,
-		Units: int(min(units, int64(1<<31-1))), At: at, Unmet: true,
+		Units: units, At: at, Unmet: unmet,
 	})
 }
 
-// MarkMarketOrderUnmet turns the sale behind an expired order into unmet
-// demand: the buyer was refunded and never got the good (order.go,
-// OrderStateExpired). The boot seed reads an expired row the same way, so the
-// two paths agree. A sale that has already aged out of the record is simply not
-// found; nothing is added in its place, because the window no longer covers it.
-func (w *World) MarkMarketOrderUnmet(ledger LedgerID, item ItemKind) {
-	if ledger == 0 {
-		return
-	}
-	// Newest first: an expiring order is recent, so the scan stops early.
-	for i := len(w.marketLog) - 1; i >= 0; i-- {
-		e := &w.marketLog[i]
-		if e.LedgerID == ledger && e.Item == item && !e.Unmet {
-			e.Unmet = true
-			return
-		}
-	}
-}
-
-// pruneMarketLog drops events older than the retention span. The record is in
-// time order (appends are live, the seed is sorted), so the cut is one prefix.
+// pruneMarketLog drops events older than MarketRetention. Live events arrive
+// in time order and the seed is sorted, so the cut is one prefix.
 func (w *World) pruneMarketLog(now time.Time) {
-	cutoff := now.Add(-marketRetention(w.Settings.Pricing))
+	cutoff := now.Add(-MarketRetention)
 	i := sort.Search(len(w.marketLog), func(i int) bool { return !w.marketLog[i].At.Before(cutoff) })
 	if i == 0 {
 		return
@@ -129,4 +126,10 @@ func (w *World) pruneMarketLog(now time.Time) {
 	// Copy the tail into a fresh slice so the dropped prefix's backing array
 	// can be freed; re-slicing alone would keep it alive.
 	w.marketLog = append([]MarketEvent(nil), w.marketLog[i:]...)
+}
+
+// MarketLogEvents returns a copy of the record, oldest first. For tests and
+// diagnostics; MUST run on the world goroutine.
+func (w *World) MarketLogEvents() []MarketEvent {
+	return append([]MarketEvent(nil), w.marketLog...)
 }

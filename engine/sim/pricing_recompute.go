@@ -17,19 +17,25 @@ import (
 //
 // What is read, per good, over the last pricing_window_days:
 //
-//   - Demand — units that reached the LAST buyer, each counted once. A sale is
-//     a resale, and not counted, when the buyer holds a `buy` restock line for
-//     the good AND sold the good on himself within the window. Malcolm → Josiah
-//     → Ezekiel iron is then counted once, at Ezekiel, while a buyer who uses
-//     what he buys (Ezekiel's iron for nails, Lewis Walker's whetstones for his
-//     sharpening) is the last buyer even though he too has a buy line.
-//   - Unmet demand — orders that expired unfilled and offers refused for lack
-//     of stock (market_log.go), plus the standing input shortages the shortage
-//     peddler reads (WorldEnvironment.InputShortages, re-checked against
-//     inputShortagesNow), each weighted by pricing_unmet_demand_weight_pct.
-//   - Supply — units held by residents with a produce, forage or buy restock
-//     line for the good: the stock that is there to be sold.
-//   - Staleness — when the good last sold.
+//   - Demand — units that reached the LAST buyer, each counted once. A sale to
+//     a buyer who holds the good on a RESALE line is passed over: it is counted
+//     again when he sells it on. A resale line is a `buy` line of a stockholder
+//     (the distributor, who buys only to sell), or a `buy` line for a good the
+//     buyer neither makes anything from nor only uses — the larder / resale line
+//     of MakingsLineOf (means_to_pay.go, LLM-720), the same split the barter
+//     makings claim and the wares cue read. So Malcolm → Josiah → Ezekiel iron
+//     counts once, at Ezekiel (iron goes into his whetstones), and Lewis
+//     Walker's whetstones count at Lewis (he only uses them).
+//   - Unmet demand — orders that expired undelivered and offers refused for
+//     lack of stock (market_log.go), plus the standing input shortages the
+//     shortage peddler reads (WorldEnvironment.InputShortages, re-checked
+//     against inputShortagesNow), each weighted by
+//     pricing_unmet_demand_weight_pct.
+//   - Supply — units held for sale by residents: their produce and forage
+//     lines, and their resale buy lines. Stock on a line the holder only uses
+//     (Ezekiel's iron, Lewis's whetstones) is not for sale and not counted —
+//     the same split as demand, so the two cannot disagree about one good.
+//   - Staleness — when the good last reached a buyer.
 //
 // Which goods are priced: every good with a recipe that carries a price (the
 // reference is the middle of wholesale and retail), except services and
@@ -49,7 +55,7 @@ type PricingRow struct {
 	// SoldUnits / Sales: units and sales counted as demand (last buyer only).
 	SoldUnits int
 	Sales     int
-	// Resales: sales left out because the buyer passed the good on.
+	// Resales: sales passed over because the buyer holds the good for resale.
 	Resales int
 	// UnmetUnits / UnmetEvents: expired and refused orders in the window.
 	UnmetUnits  int
@@ -69,7 +75,11 @@ type PricingRow struct {
 	Stale         bool
 	Floor         float64
 	Ceiling       float64
+	// CostFloor is makings plus margin; 0 when none applies. CostFloorNote
+	// says why there is none for a made good ("recipe cycle", "input without a
+	// price").
 	CostFloor     float64
+	CostFloorNote string
 	Override      string
 }
 
@@ -78,7 +88,10 @@ type PricingReportData struct {
 	Assist     PricingAssist
 	ComputedAt time.Time
 	Interval   time.Duration
-	Rows       []PricingRow
+	// HeldUntil is set while the sales record does not yet span the window (the
+	// boot seed failed): every price is held, not moved, until then.
+	HeldUntil time.Time
+	Rows      []PricingRow
 }
 
 // pricingTickerState is the coalescing flag of the recompute's AfterFunc chain,
@@ -144,8 +157,25 @@ func PricingReport(w *World) PricingReportData {
 		Assist:     effectivePricingAssist(w.Settings.Pricing),
 		ComputedAt: w.pricingComputedAt,
 		Interval:   effectivePricingInterval(w.Settings.Pricing),
+		HeldUntil:  marketHistoryHeldUntil(w),
 		Rows:       w.pricingRows,
 	}
+}
+
+// marketHistoryHeldUntil is when the sales record will span the window and the
+// not-selling span again, zero when it already does. Non-zero only after a
+// failed boot seed (MarkMarketLogIncomplete).
+func marketHistoryHeldUntil(w *World) time.Time {
+	if w.marketHistorySince.IsZero() {
+		return time.Time{}
+	}
+	s := w.Settings.Pricing
+	need := time.Duration(max(s.WindowDays, s.StaleDays, 1)) * 24 * time.Hour
+	until := w.marketHistorySince.Add(need)
+	if !time.Now().UTC().Before(until) {
+		return time.Time{}
+	}
+	return until
 }
 
 // marketTally is the per-good count taken from the market record.
@@ -155,22 +185,31 @@ type marketTally struct {
 	lastSale                  time.Time
 }
 
-// recomputeMarketPrices is one recompute. With pricing_engine_assist off it
-// does nothing at all: the prices stay where they were and are not logged.
+// recomputeMarketPrices is one recompute. The record is pruned in every mode,
+// so it cannot grow while pricing is off. With pricing_engine_assist off nothing
+// else happens: the prices stay where they were and are not logged.
 func recomputeMarketPrices(w *World, now time.Time) {
+	w.pruneMarketLog(now)
 	s := w.Settings.Pricing
 	if effectivePricingAssist(s) == PricingAssistOff {
 		return
 	}
-	w.pruneMarketLog(now)
+	// The record does not span the window yet (the boot seed failed): reading
+	// it would see goods as unsold that are not. Hold every price.
+	if !w.marketHistorySince.IsZero() && now.Sub(w.marketHistorySince) < time.Duration(max(s.WindowDays, s.StaleDays, 1))*24*time.Hour {
+		return
+	}
 
 	windowDays := max(s.WindowDays, 1)
-	tallies := tallyMarket(w, now, windowDays)
-	supply := sellerStock(w)
+	lines := marketLinesOf(w)
+	tallies := tallyMarket(w, lines, now, windowDays)
+	supply := sellerStock(w, lines)
 	shortageUnits, shortageCount := standingShortageUnits(w, windowDays)
 	interval := effectivePricingInterval(s)
+	unmetWeight := float64(s.UnmetDemandWeightPct) / 100
 
 	goods := pricedGoods(w)
+	cyclic := recipeCycleGoods(w, goods)
 	previous := w.Environment.MarketPrices
 	next := make(map[ItemKind]MarketPrice, len(goods))
 	rows := make(map[ItemKind]PricingRow, len(goods))
@@ -178,21 +217,23 @@ func recomputeMarketPrices(w *World, now time.Time) {
 	// The cost floor of a made good reads its inputs' NEW prices, so inputs are
 	// priced first: price() recurses into a good's inputs before the good. That
 	// is what passes a cost rise down the chain in one recompute (dearer iron
-	// lifts the floor of whetstones at once). inProgress breaks a recipe cycle,
-	// should one ever exist: the input on the cycle is read at its old price.
-	inProgress := map[ItemKind]bool{}
+	// lifts the floor of whetstones at once). A good on a recipe cycle gets no
+	// cost floor at all (recipeCycleGoods): its makings would include itself,
+	// and a floor of "itself plus a margin" would compound every recompute.
 	var price func(item ItemKind)
 	price = func(item ItemKind) {
-		if _, done := rows[item]; done || inProgress[item] {
+		if _, done := rows[item]; done {
 			return
 		}
-		inProgress[item] = true
-		defer delete(inProgress, item)
-
+		// Mark the row before recursing, so a cycle stops here instead of
+		// recursing forever. The placeholder is overwritten below.
+		rows[item] = PricingRow{}
 		recipe := w.Recipes[item]
-		for _, in := range recipe.Inputs {
-			if _, priced := goods[in.Item]; priced {
-				price(in.Item)
+		if !cyclic[item] {
+			for _, in := range recipe.Inputs {
+				if _, priced := goods[in.Item]; priced {
+					price(in.Item)
+				}
 			}
 		}
 		ref, _ := referencePrice(recipe)
@@ -202,19 +243,22 @@ func recomputeMarketPrices(w *World, now time.Time) {
 		}
 		prev := previous[item]
 		elapsed := min(max(now.Sub(prev.UpdatedAt), 0), interval)
+		// An unmet order or a standing shortage is evidence of demand only if
+		// it is given weight at all; at weight 0 it is ignored entirely, for
+		// the too-little-data count as well as for demand.
+		dataPoints := t.sales
+		if unmetWeight > 0 {
+			dataPoints += t.unmetEvents + shortageCount[item]
+		}
 		reading := marketReading{
 			Reference: ref,
 			Previous:  prev.Price,
 			Elapsed:   elapsed,
 			DemandPerDay: (float64(t.soldUnits) +
-				float64(t.unmetUnits+shortageUnits[item])*float64(s.UnmetDemandWeightPct)/100) / float64(windowDays),
+				float64(t.unmetUnits+shortageUnits[item])*unmetWeight) / float64(windowDays),
 			Supply:     supply[item],
-			DataPoints: t.sales + t.unmetEvents + shortageCount[item],
+			DataPoints: dataPoints,
 			Stale:      s.StaleDays > 0 && (t.lastSale.IsZero() || now.Sub(t.lastSale) >= time.Duration(s.StaleDays)*24*time.Hour),
-			CostFloor:  costFloor(w, recipe, next, previous, s.CostMarginPct),
-		}
-		if o, ok := s.Overrides[item]; ok {
-			reading.Override = &o
 		}
 		row := PricingRow{
 			Item: item, Reference: ref, Previous: prev.Price,
@@ -223,13 +267,25 @@ func recomputeMarketPrices(w *World, now time.Time) {
 			ShortageUnits: shortageUnits[item], Shortages: shortageCount[item],
 			DemandPerDay: reading.DemandPerDay, Supply: reading.Supply,
 			SoldEver: !t.lastSale.IsZero(), Stale: reading.Stale,
-			CostFloor: reading.CostFloor,
+		}
+		switch {
+		case len(recipe.Inputs) == 0:
+		case cyclic[item]:
+			row.CostFloorNote = "recipe cycle"
+		default:
+			if cf, ok := costFloor(w, recipe, next, s.CostMarginPct); ok {
+				reading.CostFloor = cf
+			} else {
+				row.CostFloorNote = "input without a price"
+			}
+		}
+		row.CostFloor = reading.CostFloor
+		if o, ok := s.Overrides[item]; ok {
+			reading.Override = &o
+			row.Override = FormatPricingOverrides(map[ItemKind]PricingOverride{item: o})
 		}
 		if row.SoldEver {
 			row.DaysSinceSale = now.Sub(t.lastSale).Hours() / 24
-		}
-		if reading.Override != nil {
-			row.Override = FormatPricingOverrides(map[ItemKind]PricingOverride{item: *reading.Override})
 		}
 		step, ok := stepMarketPrice(reading, s)
 		if !ok {
@@ -243,7 +299,8 @@ func recomputeMarketPrices(w *World, now time.Time) {
 		rows[item] = row
 		next[item] = MarketPrice{Price: step.Price, Rule: step.Rule, Limit: step.Limit, UpdatedAt: now}
 	}
-	for _, item := range sortedItemKinds(goods) {
+	order := sortedItemKinds(goods)
+	for _, item := range order {
 		price(item)
 	}
 
@@ -251,7 +308,7 @@ func recomputeMarketPrices(w *World, now time.Time) {
 	w.Environment.MarketPrices = next
 	w.pricingComputedAt = now
 	w.pricingRows = make([]PricingRow, 0, len(rows))
-	for _, item := range sortedItemKinds(goods) {
+	for _, item := range order {
 		w.pricingRows = append(w.pricingRows, rows[item])
 	}
 	logMarketMoves(w.pricingRows, s)
@@ -272,6 +329,41 @@ func pricedGoods(w *World) map[ItemKind]struct{} {
 	return out
 }
 
+// recipeCycleGoods returns the priced goods whose recipe reaches back to
+// themselves through their inputs (a good made from itself, directly or by way
+// of others). The live catalog has none; the check is what keeps one added
+// later from compounding its own cost floor.
+func recipeCycleGoods(w *World, goods map[ItemKind]struct{}) map[ItemKind]bool {
+	cyclic := map[ItemKind]bool{}
+	for start := range goods {
+		// Depth-first walk of start's inputs; reaching start again is a cycle.
+		seen := map[ItemKind]bool{}
+		stack := []ItemKind{start}
+		for len(stack) > 0 {
+			item := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			recipe := w.Recipes[item]
+			if recipe == nil {
+				continue
+			}
+			for _, in := range recipe.Inputs {
+				if in.Item == start {
+					cyclic[start] = true
+					break
+				}
+				if !seen[in.Item] {
+					seen[in.Item] = true
+					stack = append(stack, in.Item)
+				}
+			}
+			if cyclic[start] {
+				break
+			}
+		}
+	}
+	return cyclic
+}
+
 func sortedItemKinds(set map[ItemKind]struct{}) []ItemKind {
 	out := make([]ItemKind, 0, len(set))
 	for item := range set {
@@ -281,92 +373,93 @@ func sortedItemKinds(set map[ItemKind]struct{}) []ItemKind {
 	return out
 }
 
-// marketResident is an actor whose stock and restock lines count for the
-// market: a resident NPC, never a player, a decorative or a visitor — the
-// supplier notion villageSupplierHolds uses.
+// marketResident is an actor whose stock counts as the village's supply: a
+// resident NPC, never a player, a decorative or a visitor — the supplier notion
+// villageSupplierHolds uses.
 func marketResident(a *Actor) bool {
 	return a != nil && a.VisitorState == nil && a.Kind != KindPC && a.Kind != KindDecorative
 }
 
-// tallyMarket counts, per good, the demand and unmet demand in the window and
-// the last sale on record. A resale needs both halves of the test: the buyer
-// holds a buy line for the good, and he sold it on within the window.
-func tallyMarket(w *World, now time.Time, windowDays int) map[ItemKind]*marketTally {
-	cutoff := now.Add(-time.Duration(windowDays) * 24 * time.Hour)
-	type sellerKey struct {
-		item  ItemKind
-		actor ActorID
-	}
-	soldIn := map[sellerKey]bool{}
-	for _, e := range w.marketLog {
-		if !e.Unmet && !e.At.Before(cutoff) {
-			soldIn[sellerKey{e.Item, e.SellerID}] = true
+// marketLines is, per actor, the goods he holds for sale (produce, forage and
+// resale buy lines) and the goods he buys only to resell. Worked out once per
+// recompute and shared by the demand and the supply count.
+type marketLines struct {
+	sells   map[ActorID]map[ItemKind]bool
+	resells map[ActorID]map[ItemKind]bool
+}
+
+func marketLinesOf(w *World) marketLines {
+	out := marketLines{sells: map[ActorID]map[ItemKind]bool{}, resells: map[ActorID]map[ItemKind]bool{}}
+	for id, a := range w.Actors {
+		if a == nil || a.RestockPolicy == nil {
+			continue
 		}
+		sells, resells := map[ItemKind]bool{}, map[ItemKind]bool{}
+		for _, e := range a.RestockPolicy.Restock {
+			if e.Item != "" && (e.Source == RestockSourceProduce || e.Source == RestockSourceForage) {
+				sells[e.Item] = true
+			}
+		}
+		// The distributor buys only to sell; for anyone else a buy line is a
+		// resale line exactly when MakingsLineOf calls it neither a recipe
+		// input nor a good he only uses.
+		stockholder := ActorIsDistributor(w.VillageObjects, a.WorkStructureID)
+		floors := ReorderFloors(w.Recipes, a.RestockPolicy)
+		for _, e := range a.RestockPolicy.BuyEntries() {
+			if e.Item == "" {
+				continue
+			}
+			if stockholder || MakingsLineOf(w.ItemKinds, floors, e.Item) == MakingsLineNone {
+				resells[e.Item] = true
+				sells[e.Item] = true
+			}
+		}
+		out.sells[id], out.resells[id] = sells, resells
 	}
+	return out
+}
+
+// tallyMarket counts, per good, the demand and unmet demand in the window and
+// the last sale on record.
+func tallyMarket(w *World, lines marketLines, now time.Time, windowDays int) map[ItemKind]*marketTally {
+	cutoff := now.Add(-time.Duration(windowDays) * 24 * time.Hour)
 	tallies := map[ItemKind]*marketTally{}
-	tally := func(item ItemKind) *marketTally {
-		t := tallies[item]
+	for _, e := range w.marketLog {
+		t := tallies[e.Item]
 		if t == nil {
 			t = &marketTally{}
-			tallies[item] = t
+			tallies[e.Item] = t
 		}
-		return t
-	}
-	for _, e := range w.marketLog {
-		t := tally(e.Item)
 		if !e.Unmet && e.At.After(t.lastSale) {
 			t.lastSale = e.At
 		}
 		if e.At.Before(cutoff) {
 			continue
 		}
-		if e.Unmet {
+		switch {
+		case e.Unmet:
 			t.unmetUnits += e.Units
 			t.unmetEvents++
-			continue
-		}
-		buyer := w.Actors[e.BuyerID]
-		if buyer != nil && buyer.RestockPolicy != nil && soldIn[sellerKey{e.Item, e.BuyerID}] && hasBuyLine(buyer.RestockPolicy, e.Item) {
+		case lines.resells[e.BuyerID][e.Item]:
 			t.resales++
-			continue
+		default:
+			t.soldUnits += e.Units
+			t.sales++
 		}
-		t.soldUnits += e.Units
-		t.sales++
 	}
 	return tallies
 }
 
-func hasBuyLine(p *RestockPolicy, item ItemKind) bool {
-	for _, e := range p.BuyEntries() {
-		if e.Item == item {
-			return true
-		}
-	}
-	return false
-}
-
-// sellerStock sums, per good, the units held by residents with a produce,
-// forage or buy line for it.
-func sellerStock(w *World) map[ItemKind]int {
+// sellerStock sums, per good, the units residents hold for sale.
+func sellerStock(w *World, lines marketLines) map[ItemKind]int {
 	out := map[ItemKind]int{}
-	for _, a := range w.Actors {
-		if !marketResident(a) || a.RestockPolicy == nil {
+	for id, a := range w.Actors {
+		if !marketResident(a) {
 			continue
 		}
-		// A good named on two lines (a produce and a buy line) is one stock.
-		seen := map[ItemKind]bool{}
-		for _, e := range a.RestockPolicy.Restock {
-			if e.Item == "" || seen[e.Item] {
-				continue
-			}
-			switch e.Source {
-			case RestockSourceProduce, RestockSourceForage, RestockSourceBuy:
-			default:
-				continue
-			}
-			seen[e.Item] = true
-			if n := a.Inventory[e.Item]; n > 0 {
-				out[e.Item] += n
+		for item := range lines.sells[id] {
+			if n := a.Inventory[item]; n > 0 {
+				out[item] += n
 			}
 		}
 	}
@@ -420,36 +513,29 @@ func shortfall(w *World, a *Actor, item ItemKind) int {
 	return max(most, 1)
 }
 
-// costFloor is a made good's makings per unit at market prices, plus the
-// margin. Each input is read at its new price this recompute (next), else its
-// last price, else its reference. 0 when the good has no inputs, or an input
-// has none of those to read — an unknown cost sets no floor rather than a
-// guessed one.
-func costFloor(w *World, recipe *ItemRecipe, next, previous map[ItemKind]MarketPrice, marginPct int) float64 {
-	if recipe == nil || len(recipe.Inputs) == 0 {
-		return 0
-	}
+// costFloor is a made good's makings per unit, plus the margin. Each input is
+// read at its new market price this recompute (next, so a pinned input reads
+// its pin); an input with no market price — turned off by an override, or not
+// a priced good at all — is read at its reference. ok is false when an input
+// has neither: an unknown cost sets no floor rather than a guessed one.
+func costFloor(w *World, recipe *ItemRecipe, next map[ItemKind]MarketPrice, marginPct int) (float64, bool) {
 	var makings float64
 	for _, in := range recipe.Inputs {
 		if in.Qty <= 0 {
 			continue
 		}
-		p, ok := next[in.Item]
-		if !ok {
-			p, ok = previous[in.Item]
-		}
-		unit := p.Price
-		if !ok || unit <= 0 {
+		unit := next[in.Item].Price
+		if unit <= 0 {
 			ref, has := referencePrice(w.Recipes[in.Item])
 			if !has {
-				return 0
+				return 0, false
 			}
 			unit = ref
 		}
 		makings += float64(in.Qty) * unit
 	}
 	batch := max(recipe.OutputQty, 1)
-	return makings / float64(batch) * (1 + float64(marginPct)/100)
+	return makings / float64(batch) * (1 + float64(marginPct)/100), true
 }
 
 // logMarketMoves writes one line per good whose price moved, the shadow-mode

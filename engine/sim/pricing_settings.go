@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"sort"
 	"strconv"
@@ -23,24 +24,28 @@ import (
 
 // The defaults are the ticket's, taken from the week to 2026-12-17.
 const (
-	DefaultPricingRecomputeInterval      = time.Hour
-	DefaultPricingMaxStepPctPerDay       = 10
-	DefaultPricingSensitivityPct         = 25
-	DefaultPricingReversionPctPerDay     = 2
-	DefaultPricingStaleStepPctPerDay     = 5
-	DefaultPricingFloorPct               = 50
-	DefaultPricingCeilingPct             = 150
-	DefaultPricingCostMarginPct          = 15
-	DefaultPricingWindowDays             = 7
-	DefaultPricingTargetCoverDays        = 3
-	DefaultPricingDeadbandPct            = 25
-	DefaultPricingMinSales               = 3
-	DefaultPricingStaleDays              = 5
-	DefaultPricingUnmetDemandWeightPct   = 100
-	DefaultPricingEngineAssist           = PricingAssistShadow
-	DefaultPricingOverrides              = "{}"
-	pricingMinRecomputeInterval          = time.Minute
-	PricingMaxWindowDays                 = 90
+	DefaultPricingRecomputeInterval    = time.Hour
+	DefaultPricingMaxStepPctPerDay     = 10
+	DefaultPricingSensitivityPct       = 25
+	DefaultPricingReversionPctPerDay   = 2
+	DefaultPricingStaleStepPctPerDay   = 5
+	DefaultPricingFloorPct             = 50
+	DefaultPricingCeilingPct           = 150
+	DefaultPricingCostMarginPct        = 15
+	DefaultPricingWindowDays           = 7
+	DefaultPricingTargetCoverDays      = 3
+	DefaultPricingDeadbandPct          = 25
+	DefaultPricingMinSales             = 3
+	DefaultPricingStaleDays            = 5
+	DefaultPricingUnmetDemandWeightPct = 100
+	DefaultPricingEngineAssist         = PricingAssistShadow
+	DefaultPricingOverrides            = "{}"
+	PricingMinRecomputeInterval        = time.Minute
+	PricingMaxWindowDays               = 90
+	// PricingMaxPin bounds a pinned price. A pin feeds the cost floor of every
+	// good made from it, so an absurd one (1e308) would overflow the arithmetic
+	// downstream and leave a price the checkpoint's JSON cannot encode.
+	PricingMaxPin                        = 100000
 	pricingEngineAssistSettingKey        = "pricing_engine_assist"
 	pricingOverridesSettingKey           = "pricing_overrides"
 	pricingRecomputeIntervalSettingKey   = "pricing_recompute_interval_seconds"
@@ -143,7 +148,7 @@ func effectivePricingAssist(s PricingSettings) PricingAssist {
 // settings) or below-minimum value resolves to the default, so the ticker never
 // spins; the registry refuses such a value on a live write anyway.
 func effectivePricingInterval(s PricingSettings) time.Duration {
-	if s.RecomputeInterval < pricingMinRecomputeInterval {
+	if s.RecomputeInterval < PricingMinRecomputeInterval {
 		return DefaultPricingRecomputeInterval
 	}
 	return s.RecomputeInterval
@@ -177,8 +182,14 @@ func ParsePricingOverrides(raw string) (map[ItemKind]PricingOverride, error) {
 	if err := dec.Decode(&parsed); err != nil {
 		return nil, fmt.Errorf("%s must be a JSON object keyed by good, e.g. {\"iron\": {\"pin\": 8}}: %v", pricingOverridesSettingKey, err)
 	}
-	// A second value after the object ("{} {}") would otherwise be ignored.
-	if dec.More() {
+	// JSON null decodes into a nil map without error; it is not an object.
+	if parsed == nil {
+		return nil, fmt.Errorf("%s must be a JSON object keyed by good, not null", pricingOverridesSettingKey)
+	}
+	// Decode reads one value and stops; anything after it ("{} {}", "{} x")
+	// would otherwise be ignored. A second Decode must find the end of input.
+	var extra json.RawMessage
+	if err := dec.Decode(&extra); err != io.EOF {
 		return nil, fmt.Errorf("%s has text after the JSON object", pricingOverridesSettingKey)
 	}
 	out := make(map[ItemKind]PricingOverride, len(parsed))
@@ -193,8 +204,8 @@ func ParsePricingOverrides(raw string) (map[ItemKind]PricingOverride, error) {
 		if o.Pin != nil && o.Off {
 			return nil, fmt.Errorf("%s: %q cannot be both pinned and off", pricingOverridesSettingKey, item)
 		}
-		if o.Pin != nil && (math.IsNaN(*o.Pin) || math.IsInf(*o.Pin, 0) || *o.Pin <= 0) {
-			return nil, fmt.Errorf("%s: %q pin must be a price above 0", pricingOverridesSettingKey, item)
+		if o.Pin != nil && (math.IsNaN(*o.Pin) || math.IsInf(*o.Pin, 0) || *o.Pin <= 0 || *o.Pin > PricingMaxPin) {
+			return nil, fmt.Errorf("%s: %q pin must be a price above 0 and at most %d", pricingOverridesSettingKey, item, PricingMaxPin)
 		}
 		if o.FloorPct != nil && (*o.FloorPct < 0 || *o.FloorPct > 100) {
 			return nil, fmt.Errorf("%s: %q %s", pricingOverridesSettingKey, item, pricingOverrideFloorCeilingFieldHelp)
@@ -334,9 +345,10 @@ func pricingIntervalSetting() SettingSpec {
 	spec := durationSetting(pricingRecomputeIntervalSettingKey, SettingEffectImmediate, func(s *WorldSettings) *time.Duration { return &s.Pricing.RecomputeInterval })
 	setDuration := spec.set
 	spec.set = func(ws *WorldSettings, raw string) error {
+		// Compare in seconds: multiplying first could overflow for a huge n.
 		n, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
-		if err == nil && time.Duration(n)*time.Second < pricingMinRecomputeInterval {
-			return fmt.Errorf("%s must be at least %d, got %q", pricingRecomputeIntervalSettingKey, int(pricingMinRecomputeInterval/time.Second), raw)
+		if err == nil && n < int64(PricingMinRecomputeInterval/time.Second) {
+			return fmt.Errorf("%s must be at least %d, got %q", pricingRecomputeIntervalSettingKey, int(PricingMinRecomputeInterval/time.Second), raw)
 		}
 		return setDuration(ws, raw)
 	}

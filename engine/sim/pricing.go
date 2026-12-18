@@ -27,14 +27,16 @@ import (
 //     each doubling (or halving) of cover against the target — down when cover
 //     is long, up when it is short.
 //
-// Every move is cut to pricing_max_step_pct_per_day, and every rate is per day,
-// prorated to the time since the good was last priced (at most one recompute
-// interval). So the recompute interval only sets how finely the price moves,
-// not how fast. Then the limits: the floor and ceiling (percent of the
-// reference, per good if overridden), and for a made good the cost floor — its
-// makings at their own market prices plus pricing_cost_margin_pct. The cost
-// floor is applied last and wins over the ceiling: a good is never priced
-// under what it costs to make.
+// Every rule-driven move (rules 2-4) is cut to pricing_max_step_pct_per_day,
+// and every rate is per day, prorated to the time since the good was last
+// priced (at most one recompute interval). So the recompute interval only sets
+// how finely the price moves, not how fast. Then the limits: the floor and
+// ceiling (percent of the reference, per good if overridden), and for a made
+// good the cost floor — its makings at their own market prices plus
+// pricing_cost_margin_pct. The limits are hard and are NOT held to the step
+// cap: a raised floor, or a jump in an input's price, moves the final price as
+// far as the limit says at once. The cost floor is applied last and wins over
+// the ceiling: a good is never priced under what it costs to make.
 
 // MarketPrice is one good's price state, persisted at checkpoint in
 // world_state.market_prices (JSON, keyed by good).
@@ -198,6 +200,12 @@ func stepMarketPrice(r marketReading, s PricingSettings) (step marketStep, ok bo
 // prorated to days. Returns the move in percent and the rule that names it.
 func marketMovePct(cover float64, coverKnown bool, supply int, s PricingSettings, days float64) (float64, string) {
 	target := float64(max(s.TargetCoverDays, 1))
+	// Sensitivity 0 means the market rule moves nothing — even at endless or
+	// zero cover, which the branches below would otherwise read as the largest
+	// move there is (Inf × 0 is NaN in floating point, not 0).
+	if s.SensitivityPct == 0 {
+		return 0, pricingRuleDeadband
+	}
 	if !coverKnown {
 		// No demand at all. With stock on hand that is endless cover, the far
 		// end of "long"; with no stock either there is no market to read, and

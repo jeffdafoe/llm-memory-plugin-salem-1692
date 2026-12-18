@@ -54,9 +54,12 @@ type PricingRowDTO struct {
 	Stale         bool     `json:"stale"`
 	Floor         float64  `json:"floor"`
 	Ceiling       float64  `json:"ceiling"`
-	// CostFloor is makings at market prices plus the margin; 0 = none.
-	CostFloor float64 `json:"cost_floor"`
-	Override  string  `json:"override,omitempty"`
+	// CostFloor is makings at market prices plus the margin; 0 = none, and
+	// CostFloorNote then says why for a made good ("recipe cycle", "input
+	// without a price").
+	CostFloor     float64 `json:"cost_floor"`
+	CostFloorNote string  `json:"cost_floor_note,omitempty"`
+	Override      string  `json:"override,omitempty"`
 }
 
 // UmbilicalPricingDTO is the GET /pricing response.
@@ -64,9 +67,12 @@ type UmbilicalPricingDTO struct {
 	ContractVersion int    `json:"contract_version"`
 	Assist          string `json:"pricing_engine_assist"`
 	// ComputedAt is the last recompute; null before the first one.
-	ComputedAt      *time.Time      `json:"computed_at"`
-	IntervalSeconds int             `json:"interval_seconds"`
-	Rows            []PricingRowDTO `json:"rows"`
+	ComputedAt      *time.Time `json:"computed_at"`
+	IntervalSeconds int        `json:"interval_seconds"`
+	// HeldUntil is set while the sales record does not span the window (the
+	// boot seed failed): every price is held until then. Null otherwise.
+	HeldUntil *time.Time      `json:"held_until"`
+	Rows      []PricingRowDTO `json:"rows"`
 }
 
 // handleUmbilicalPricing reads the last recompute on the world goroutine: the
@@ -102,6 +108,10 @@ func umbilicalPricingFromReport(report sim.PricingReportData) UmbilicalPricingDT
 		at := report.ComputedAt
 		out.ComputedAt = &at
 	}
+	if !report.HeldUntil.IsZero() {
+		until := report.HeldUntil
+		out.HeldUntil = &until
+	}
 	for _, r := range report.Rows {
 		row := PricingRowDTO{
 			Item:          string(r.Item),
@@ -123,6 +133,7 @@ func umbilicalPricingFromReport(report sim.PricingReportData) UmbilicalPricingDT
 			Floor:         round2(r.Floor),
 			Ceiling:       round2(r.Ceiling),
 			CostFloor:     round2(r.CostFloor),
+			CostFloorNote: r.CostFloorNote,
 			Override:      r.Override,
 		}
 		if r.CoverKnown {

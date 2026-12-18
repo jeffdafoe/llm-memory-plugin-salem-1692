@@ -1703,11 +1703,13 @@ type World struct {
 	ecoConcludeSweep   ecoConcludeSweepState
 
 	// marketLog is the price engine's record of sales and unmet demand
-	// (market_log.go, LLM-1379); pricingRows and pricingComputedAt are the last
-	// recompute's result, read by the umbilical /pricing route. All in-memory.
-	marketLog         []MarketEvent
-	pricingRows       []PricingRow
-	pricingComputedAt time.Time
+	// (market_log.go, LLM-1379), complete back to marketHistorySince (zero =
+	// complete); pricingRows and pricingComputedAt are the last recompute's
+	// result, read by the umbilical /pricing route. All in-memory.
+	marketLog          []MarketEvent
+	marketHistorySince time.Time
+	pricingRows        []PricingRow
+	pricingComputedAt  time.Time
 
 	// waterfowl is the per-duck transient wander state (LLM-579). Lazily
 	// created by the waterfowl ticker; never checkpointed or snapshotted —
@@ -2509,16 +2511,18 @@ func (w *World) FinalizeLoad(ctx context.Context) error {
 		w.SeedPriceBook(seedRecords)
 	}
 
-	// Market-record seed (LLM-1379): every accepted one-good sale over the price
-	// engine's retention span, so demand and "last sold" read right from the
-	// first recompute after a restart. Non-fatal like the price-book seed, but
-	// not harmless: with an empty record every good with stock reads as not
-	// selling and drifts down at pricing_stale_step_pct_per_day until sales
-	// refill it, so the failure is logged loudly.
-	if events, err := w.repo.Orders.LoadMarketHistory(ctx, time.Now().UTC().Add(-marketRetention(w.Settings.Pricing))); err != nil {
-		log.Printf("sim: FinalizeLoad market-record seed: %v (continuing with an empty record)", err)
+	// Market-record seed (LLM-1379): every sale and expired order over
+	// MarketRetention, so demand and "last sold" read right from the first
+	// recompute after a restart. Non-fatal like the price-book seed, but a
+	// failure is NOT read as "nothing sold": the record is marked incomplete
+	// and the price engine holds every price until live sales have filled the
+	// window again.
+	seedSince := time.Now().UTC().Add(-MarketRetention)
+	if events, err := w.repo.Orders.LoadMarketHistory(ctx, seedSince); err != nil {
+		log.Printf("sim: FinalizeLoad market-record seed: %v (prices held until the record fills)", err)
+		w.MarkMarketLogIncomplete(time.Now().UTC())
 	} else {
-		w.SeedMarketLog(events)
+		w.SeedMarketLog(events, seedSince)
 	}
 
 	w.republish()

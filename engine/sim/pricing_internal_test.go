@@ -190,8 +190,9 @@ func TestStepMarketPrice_Overrides(t *testing.T) {
 
 // --- the village read ---------------------------------------------------------
 
-// ironWorld is the live chain: Malcolm makes iron, Josiah buys and resells it,
-// Ezekiel buys it to make whetstones, Lewis buys whetstones for his trade.
+// ironWorld is the live chain: Malcolm makes iron, Josiah at the distributor's
+// store buys and resells it, Ezekiel buys it to make whetstones, Lewis buys
+// whetstones for his trade. Ezekiel holds four bars of input stock.
 func ironWorld(now time.Time) *World {
 	npc := func(id ActorID, lines []RestockEntry, inv map[ItemKind]int) *Actor {
 		return &Actor{ID: id, DisplayName: string(id), Kind: KindNPCStateful, State: StateIdle,
@@ -201,7 +202,7 @@ func ironWorld(now time.Time) *World {
 		Actors: map[ActorID]*Actor{
 			"malcolm": npc("malcolm", []RestockEntry{{Item: "iron", Source: RestockSourceProduce, Max: 10}}, map[ItemKind]int{"iron": 1}),
 			"josiah":  npc("josiah", []RestockEntry{{Item: "iron", Source: RestockSourceBuy, Max: 20}}, map[ItemKind]int{"iron": 2}),
-			"ezekiel": npc("ezekiel", []RestockEntry{{Item: "iron", Source: RestockSourceBuy, Max: 6}, {Item: "whetstone", Source: RestockSourceProduce, Max: 4}}, map[ItemKind]int{"whetstone": 1}),
+			"ezekiel": npc("ezekiel", []RestockEntry{{Item: "iron", Source: RestockSourceBuy, Max: 6}, {Item: "whetstone", Source: RestockSourceProduce, Max: 4}}, map[ItemKind]int{"whetstone": 1, "iron": 4}),
 			"lewis":   npc("lewis", []RestockEntry{{Item: "whetstone", Source: RestockSourceBuy, Max: 4}}, map[ItemKind]int{}),
 			// A player's pack is never market stock.
 			"pc": {ID: "pc", Kind: KindPC, Inventory: map[ItemKind]int{"iron": 50}},
@@ -216,8 +217,12 @@ func ironWorld(now time.Time) *World {
 			"whetstone": {Name: "whetstone", Capabilities: []string{"portable"}},
 			"mending":   {Name: "mending", Capabilities: []string{"service"}},
 		},
+		VillageObjects: map[VillageObjectID]*VillageObject{
+			"store": {ID: "store", Tags: []string{TagBusiness, TagDistributor}},
+		},
 		Settings: WorldSettings{Pricing: DefaultPricingSettings()},
 	}
+	w.Actors["josiah"].WorkStructureID = "store"
 	// A week: 49 bars Malcolm → Josiah, 49 bars Josiah → Ezekiel, 7 whetstones
 	// Ezekiel → Lewis. Spread over the window, one sale a day each way.
 	for d := 0; d < 7; d++ {
@@ -243,16 +248,20 @@ func pricingRow(t *testing.T, w *World, item ItemKind) PricingRow {
 func TestRecompute_ResaleCountedOnce(t *testing.T) {
 	now := time.Date(2026, 12, 17, 23, 0, 0, 0, time.UTC)
 	w := ironWorld(now)
-	w.SeedMarketLog(nil)
+	// Ezekiel sells one surplus bar on: that must not turn the 49 he bought to
+	// use into resales (the mixed-use case).
+	w.RecordMarketSale(500, "ezekiel", "lewis", "iron", 1, 1, now.Add(-30*time.Minute))
 	recomputeMarketPrices(w, now)
 	iron := pricingRow(t, w, "iron")
-	// Josiah's 49 are resales (buy line + sold it on); Ezekiel's 49 count, even
-	// though he too has a buy line — he did not sell iron on.
-	if iron.SoldUnits != 49 || iron.Resales != 7 || iron.Sales != 7 {
-		t.Errorf("iron sold %d units in %d sales, %d resales; want 49 in 7, 7 resales", iron.SoldUnits, iron.Sales, iron.Resales)
+	// Josiah's 49 are resales (the distributor buys only to sell); Ezekiel's 49
+	// count, though he too has a buy line — iron goes into his whetstones; and
+	// Lewis's one bar counts.
+	if iron.SoldUnits != 50 || iron.Resales != 7 || iron.Sales != 8 {
+		t.Errorf("iron sold %d units in %d sales, %d resales; want 50 in 8, 7 resales", iron.SoldUnits, iron.Sales, iron.Resales)
 	}
-	approx(t, "iron demand a day", iron.DemandPerDay, 7)
-	// Supply: Malcolm 1 + Josiah 2; Ezekiel holds none; the player's 50 are not stock.
+	approx(t, "iron demand a day", iron.DemandPerDay, 50.0/7)
+	// Supply: Malcolm 1 + Josiah 2. Ezekiel's 4 bars are makings, not for sale;
+	// the player's 50 are not stock.
 	if iron.Supply != 3 {
 		t.Errorf("iron supply %d, want 3", iron.Supply)
 	}
@@ -295,9 +304,8 @@ func TestRecompute_CostFloorPassesDownTheChain(t *testing.T) {
 func TestRecompute_UnmetDemandAndExpiredOrders(t *testing.T) {
 	now := time.Date(2026, 12, 17, 23, 0, 0, 0, time.UTC)
 	w := ironWorld(now)
-	// An order for 3 bars expires: its sale turns to unmet demand.
-	w.RecordMarketSale(900, "josiah", "ezekiel", "iron", 3, 1, now.Add(-2*time.Hour))
-	w.MarkMarketOrderUnmet(900, "iron")
+	// An order for 3 bars expires undelivered.
+	w.RecordMarketUnmet(900, "josiah", "ezekiel", "iron", 3, 1, now.Add(-2*time.Hour))
 	// A refused offer for 4 more.
 	w.RecordMarketUnmet(901, "malcolm", "ezekiel", "iron", 4, 1, now.Add(-time.Hour))
 	w.Settings.Pricing.UnmetDemandWeightPct = 50
@@ -338,18 +346,21 @@ func TestMarketLog_PruneKeepsTheRetentionSpan(t *testing.T) {
 	now := time.Date(2026, 12, 17, 23, 0, 0, 0, time.UTC)
 	w := &World{Settings: WorldSettings{Pricing: DefaultPricingSettings()}}
 	w.SeedMarketLog([]MarketEvent{
-		{Item: "iron", Units: 1, At: now.Add(-20 * day)},
+		{Item: "iron", Units: 1, At: now.Add(-200 * day)},
 		{Item: "iron", Units: 1, At: now.Add(-2 * day)},
-		{Item: "iron", Units: 1, At: now.Add(-9 * day)},
-	})
-	w.pruneMarketLog(now) // window 7, stale 5: keep 8 days
-	if len(w.marketLog) != 1 || !w.marketLog[0].At.Equal(now.Add(-2*day)) {
-		t.Errorf("kept %d events, want only the one 2 days old", len(w.marketLog))
+		{Item: "iron", Units: 1, At: now.Add(-60 * day)},
+	}, now.Add(-MarketRetention))
+	// The record keeps the longest window the settings allow, whatever the
+	// window is now, and prunes even with pricing off.
+	w.Settings.Pricing.EngineAssist = PricingAssistOff
+	recomputeMarketPrices(w, now)
+	if len(w.marketLog) != 2 || !w.marketLog[0].At.Equal(now.Add(-60*day)) {
+		t.Errorf("kept %d events, want the two inside %v", len(w.marketLog), MarketRetention)
 	}
 	// A bundle (no good) and a zero-unit sale record nothing.
 	w.RecordMarketSale(1, "a", "b", "", 2, 1, now)
 	w.RecordMarketSale(2, "a", "b", "iron", 0, 1, now)
-	if len(w.marketLog) != 1 {
+	if len(w.marketLog) != 2 {
 		t.Errorf("a bundle or empty sale was recorded")
 	}
 }
@@ -394,6 +405,12 @@ func TestPricingSettings_Validation(t *testing.T) {
 		{"pricing_overrides", `{"iron": {"ceiling_pct": 90}}`, "ceiling_pct 100 or more"},
 		{"pricing_overrides", `{"iron": {}}`, "sets nothing"},
 		{"pricing_overrides", `[1]`, "JSON object"},
+		{"pricing_overrides", `null`, "not null"},
+		{"pricing_overrides", `{} {}`, "text after"},
+		{"pricing_overrides", `{"iron": {"pin": 8}} x`, "text after"},
+		{"pricing_overrides", `{"iron": {"pin": 1e308}}`, "at most 100000"},
+		{"pricing_recompute_interval_seconds", "-9223372036854775807", "at least 60"},
+		{"pricing_recompute_interval_seconds", "9223372036854775807", "too large"},
 	}
 	for _, c := range bad {
 		ws := WorldSettings{Pricing: DefaultPricingSettings()}
@@ -464,5 +481,99 @@ func TestValidateSettingForWorld_UnknownGoodRefused(t *testing.T) {
 	}
 	if err := ValidateSettingForWorld(w, "pricing_floor_pct", "whatever"); err != nil {
 		t.Errorf("another key was checked: %v", err)
+	}
+}
+
+func TestStepMarketPrice_ZeroSensitivityMovesNothing(t *testing.T) {
+	s := DefaultPricingSettings()
+	s.SensitivityPct = 0
+	for _, r := range []marketReading{
+		{Reference: 6, Previous: 6, Elapsed: day, DemandPerDay: 5, Supply: 0, DataPoints: 9},  // zero cover
+		{Reference: 6, Previous: 6, Elapsed: day, DemandPerDay: 0, Supply: 40, DataPoints: 9}, // endless cover
+		{Reference: 6, Previous: 6, Elapsed: day, DemandPerDay: 1, Supply: 30, DataPoints: 9}, // long cover
+	} {
+		step, _ := stepMarketPrice(r, s)
+		if step.Price != 6 {
+			t.Errorf("supply %d demand %.0f: price %.4f with sensitivity 0", r.Supply, r.DemandPerDay, step.Price)
+		}
+	}
+}
+
+func TestRecompute_ZeroUnmetWeightIsNoEvidence(t *testing.T) {
+	now := time.Date(2026, 12, 17, 23, 0, 0, 0, time.UTC)
+	w := ironWorld(now)
+	w.marketLog = nil
+	w.Settings.Pricing.StaleDays = 0 // isolate the min-sales rule
+	w.Settings.Pricing.UnmetDemandWeightPct = 0
+	for i := 0; i < 5; i++ {
+		w.RecordMarketUnmet(LedgerID(700+i), "malcolm", "ezekiel", "iron", 2, 1, now.Add(-time.Duration(i+1)*time.Hour))
+	}
+	w.Environment.MarketPrices = map[ItemKind]MarketPrice{"iron": {Price: 7, UpdatedAt: now.Add(-time.Hour)}}
+	recomputeMarketPrices(w, now)
+	if r := pricingRow(t, w, "iron"); r.Rule != pricingRuleReversion {
+		t.Errorf("five weightless refusals: rule %q, want reversion (too little data)", r.Rule)
+	}
+	// At full weight they are demand, and evidence.
+	w.Settings.Pricing.UnmetDemandWeightPct = 100
+	recomputeMarketPrices(w, now.Add(time.Hour))
+	if r := pricingRow(t, w, "iron"); r.Rule != pricingRuleMarketUp {
+		t.Errorf("five weighted refusals: rule %q, want market_up", r.Rule)
+	}
+}
+
+func TestRecompute_RecipeCycleGetsNoCostFloor(t *testing.T) {
+	now := time.Date(2026, 12, 17, 23, 0, 0, 0, time.UTC)
+	w := ironWorld(now)
+	// A good made from itself, one for one: a cost floor of "itself plus 15%"
+	// would compound every recompute, past the ceiling and the step cap.
+	w.Recipes["sourdough"] = &ItemRecipe{OutputItem: "sourdough", OutputQty: 1, RateQty: 1, RatePerHours: 1,
+		WholesalePrice: 2, RetailPrice: 4, Inputs: []RecipeInput{{Item: "sourdough", Qty: 1}}}
+	w.ItemKinds["sourdough"] = &ItemKindDef{Name: "sourdough"}
+	at := now
+	for i := 0; i < 50; i++ {
+		recomputeMarketPrices(w, at)
+		at = at.Add(time.Hour)
+	}
+	r := pricingRow(t, w, "sourdough")
+	if r.CostFloor != 0 || r.CostFloorNote != "recipe cycle" {
+		t.Errorf("cost floor %.2f note %q, want none for a recipe cycle", r.CostFloor, r.CostFloorNote)
+	}
+	if r.Price > r.Ceiling {
+		t.Errorf("price %.2f above its ceiling %.2f", r.Price, r.Ceiling)
+	}
+}
+
+func TestRecompute_OffInputReadsAtItsReference(t *testing.T) {
+	now := time.Date(2026, 12, 17, 23, 0, 0, 0, time.UTC)
+	w := ironWorld(now)
+	w.Environment.MarketPrices = map[ItemKind]MarketPrice{
+		"iron":      {Price: 8.5, UpdatedAt: now.Add(-time.Hour)},
+		"whetstone": {Price: 8, UpdatedAt: now.Add(-time.Hour)},
+	}
+	w.Settings.Pricing.Overrides = map[ItemKind]PricingOverride{"iron": {Off: true}}
+	recomputeMarketPrices(w, now)
+	if _, priced := w.Environment.MarketPrices["iron"]; priced {
+		t.Error("an off good kept a price")
+	}
+	// The whetstone's makings read iron at its reference of 6, on the same
+	// recompute, not at its last market price of 8.5.
+	approx(t, "whetstone cost floor", pricingRow(t, w, "whetstone").CostFloor, 6*1.15)
+}
+
+func TestRecompute_HeldWhileHistoryIsIncomplete(t *testing.T) {
+	now := time.Date(2026, 12, 17, 23, 0, 0, 0, time.UTC)
+	w := ironWorld(now)
+	w.marketLog = nil
+	w.MarkMarketLogIncomplete(now.Add(-2 * day)) // the boot seed failed two days ago
+	w.Environment.MarketPrices = map[ItemKind]MarketPrice{"iron": {Price: 7, UpdatedAt: now.Add(-time.Hour)}}
+	recomputeMarketPrices(w, now)
+	if got := w.Environment.MarketPrices["iron"].Price; got != 7 {
+		t.Errorf("price moved to %.4f on an incomplete record; want it held at 7", got)
+	}
+	// Once the record spans the window (7 days) and the not-selling span, it
+	// is read again.
+	recomputeMarketPrices(w, now.Add(6*day))
+	if got := w.Environment.MarketPrices["iron"].Price; got == 7 {
+		t.Error("price still held after the record filled")
 	}
 }

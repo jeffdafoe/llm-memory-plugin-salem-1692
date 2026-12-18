@@ -5,20 +5,23 @@ import (
 )
 
 // market_log.go — LLM-1379. Feeds the price engine's market record
-// (sim/market_log.go) from the commerce events, the way price_book.go feeds the
-// price book:
+// (sim/market_log.go) from the commerce events. A good counts when it reaches
+// the buyer:
 //
-//   - PayWithItemResolved{Accepted}: one sale of one good. Unlike the price
-//     book, a barter or part-barter sale counts — demand is units moved, and no
-//     coin price is read from it. A gift is not a sale; a bundle (several goods
-//     under one payment, empty ItemKind) is skipped because the boot seed cannot
-//     see its goods (see sim/market_log.go).
-//   - PayWithItemResolved{FailedInsufficientStock}: an offer refused for lack
-//     of stock — unmet demand. One good only, for the same reason.
-//   - OrderExpired: the order's sale becomes unmet demand; the buyer was
-//     refunded and never got the good.
+//   - PayWithItemResolved{Accepted} with ConsumeNow: an eat-here sale, settled
+//     on the spot. A take-home accept is NOT recorded here — it mints an Order,
+//     and the Order's own terminal event records it below.
+//   - OrderDelivered: a take-home sale, at delivery.
+//   - OrderExpired: unmet demand, at expiry (the buyer was refunded).
+//   - PayWithItemResolved{FailedInsufficientStock}: unmet demand, an offer
+//     refused for lack of stock.
+//
+// Unlike the price book, a barter or part-barter sale counts — demand is units
+// moved, and no coin price is read from it. A gift is not a sale; a bundle
+// (several goods under one payment, empty ItemKind) is skipped because the boot
+// seed cannot see its goods (see sim/market_log.go).
 
-// RegisterMarketLog wires the subscribers. Must run on the world goroutine —
+// RegisterMarketLog wires the subscriber. Must run on the world goroutine —
 // call before World.Run. Registering twice double-counts every sale.
 func RegisterMarketLog(w *sim.World) {
 	if w == nil {
@@ -28,6 +31,8 @@ func RegisterMarketLog(w *sim.World) {
 }
 
 func handleMarketLogEvent(w *sim.World, evt sim.Event) {
+	// A type switch: evt is an interface, and each case binds e to the
+	// concrete event type so its fields can be read.
 	switch e := evt.(type) {
 	case *sim.PayWithItemResolved:
 		if e.IsGift || e.ItemKind == "" {
@@ -35,11 +40,15 @@ func handleMarketLogEvent(w *sim.World, evt sim.Event) {
 		}
 		switch e.TerminalState {
 		case sim.PayTerminalStateAccepted:
-			w.RecordMarketSale(e.LedgerID, e.SellerID, e.BuyerID, e.ItemKind, e.QtyPerConsumer, len(e.ConsumerIDs), e.At)
+			if e.ConsumeNow {
+				w.RecordMarketSale(e.LedgerID, e.SellerID, e.BuyerID, e.ItemKind, e.QtyPerConsumer, len(e.ConsumerIDs), e.At)
+			}
 		case sim.PayTerminalStateFailedInsufficientStock:
 			w.RecordMarketUnmet(e.LedgerID, e.SellerID, e.BuyerID, e.ItemKind, e.QtyPerConsumer, len(e.ConsumerIDs), e.At)
 		}
+	case *sim.OrderDelivered:
+		w.RecordMarketSale(e.LedgerID, e.SellerID, e.BuyerID, e.Item, e.Qty, len(e.ConsumerIDs), e.At)
 	case *sim.OrderExpired:
-		w.MarkMarketOrderUnmet(e.LedgerID, e.Item)
+		w.RecordMarketUnmet(e.LedgerID, e.SellerID, e.BuyerID, e.Item, e.Qty, len(e.ConsumerIDs), e.At)
 	}
 }

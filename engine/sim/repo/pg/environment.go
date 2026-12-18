@@ -695,6 +695,11 @@ func loadPricingSettings(values map[string]string) sim.PricingSettings {
 	clampPricing("pricing_window_days", &p.WindowDays, p.WindowDays >= 1 && p.WindowDays <= sim.PricingMaxWindowDays, sim.DefaultPricingWindowDays)
 	clampPricing("pricing_target_cover_days", &p.TargetCoverDays, p.TargetCoverDays >= 1, sim.DefaultPricingTargetCoverDays)
 	clampPricing("pricing_stale_days", &p.StaleDays, p.StaleDays >= 0 && p.StaleDays <= sim.PricingMaxWindowDays, sim.DefaultPricingStaleDays)
+	if p.RecomputeInterval < sim.PricingMinRecomputeInterval {
+		log.Printf("repo/pg: setting pricing_recompute_interval_seconds=%d is under %d; using default %d",
+			int64(p.RecomputeInterval/time.Second), int64(sim.PricingMinRecomputeInterval/time.Second), int64(sim.DefaultPricingRecomputeInterval/time.Second))
+		p.RecomputeInterval = sim.DefaultPricingRecomputeInterval
+	}
 	return p
 }
 

@@ -61,8 +61,9 @@ func (r *OrdersRepo) SeedMarketHistory(events []sim.MarketEvent) {
 	r.market = append(r.market[:0:0], events...)
 }
 
-// LoadMarketHistory returns the staged sales at or after `since`, oldest first,
-// matching the pg impl's contract.
+// LoadMarketHistory returns the staged events at or after `since`, oldest
+// first, matching the pg impl's contract. Tests stage events already in their
+// final shape (sale at delivery, unmet at expiry).
 func (r *OrdersRepo) LoadMarketHistory(_ context.Context, since time.Time) ([]sim.MarketEvent, error) {
 	out := make([]sim.MarketEvent, 0, len(r.market))
 	for _, e := range r.market {
