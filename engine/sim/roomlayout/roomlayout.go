@@ -13,6 +13,7 @@
 package roomlayout
 
 import (
+	"container/heap"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -311,10 +312,11 @@ func (l *Layout) keeperPlace(s Square) bool {
 }
 
 // Path is the shortest way from one square to another, stepping up, down,
-// left or right over walkable squares, both ends included; nil when `to` is not
-// walkable or cannot be reached. `from` may be any square (where the walker
-// stands now). People are walked past, so who holds a square is the caller's
-// concern for `to` only.
+// left or right over walkable squares, both ends included, that goes round
+// the seats on the way whenever it can (LLM-1357, see path); nil when `to` is
+// not walkable or cannot be reached. `from` may be any square (where the
+// walker stands now). People are walked past, so who holds a square is the
+// caller's concern for `to` only.
 func (l *Layout) Path(from, to Square) []Square {
 	return l.path(from, to, l.Walkable, nil)
 }
@@ -389,8 +391,16 @@ func (l *Layout) Way(to string) *Station {
 	return nil
 }
 
-// path is the BFS behind Path and KeeperPath; step, when set, may also refuse a
-// single step between two walkable squares.
+// path is the search behind Path and KeeperPath: the cheapest way, where a
+// step costs 1 and a seat crossed on the way (any square but the first and
+// the last) costs as much again as every square of the room together
+// (LLM-1357). So a path goes round a chair or a bench whenever there is any
+// way round, and crosses one only where there is none: a seat cannot simply
+// be closed to people passing, which would cut off the Inn's stairs and a
+// home's hearth. Among ways that cost the same, the one found first wins, in
+// the order a breadth-first search finds them, so a way with no seat on it is
+// the shortest, as before. step, when set, may also refuse a single step
+// between two walkable squares.
 func (l *Layout) path(from, to Square, walkable func(Square) bool, step func(at, next Square) bool) []Square {
 	if !walkable(to) {
 		return nil
@@ -398,32 +408,86 @@ func (l *Layout) path(from, to Square, walkable func(Square) bool, step func(at,
 	if from == to {
 		return []Square{from}
 	}
+	seats := map[Square]bool{}
+	for _, st := range l.Stations {
+		if st.Kind == "seat" {
+			seats[st.Square] = true
+		}
+	}
+	crossSeat := l.Width() * l.Height()
 	prev := map[Square]Square{from: from}
-	queue := []Square{from}
-	for len(queue) > 0 {
-		at := queue[0]
-		queue = queue[1:]
+	cost := map[Square]int{from: 0}
+	settled := map[Square]bool{}
+	// Dijkstra's search over a priority queue (container/heap keeps the
+	// cheapest square at the front; see squareQueue).
+	open := &squareQueue{{square: from}}
+	seq := 0
+	for open.Len() > 0 {
+		at := heap.Pop(open).(queuedSquare).square
+		if settled[at] {
+			// Queued again later at a lower cost and already taken from there.
+			continue
+		}
+		settled[at] = true
+		if at == to {
+			path := []Square{to}
+			for s := prev[to]; s != from; s = prev[s] {
+				path = append(path, s)
+			}
+			path = append(path, from)
+			slices.Reverse(path)
+			return path
+		}
 		for _, d := range [4]Square{{0, -1}, {1, 0}, {0, 1}, {-1, 0}} {
 			next := Square{at.X + d.X, at.Y + d.Y}
-			if _, seen := prev[next]; seen || !walkable(next) || (step != nil && !step(at, next)) {
+			if settled[next] || !walkable(next) || (step != nil && !step(at, next)) {
 				continue
 			}
-			prev[next] = at
-			if next == to {
-				path := []Square{to}
-				for s := at; s != from; s = prev[s] {
-					path = append(path, s)
-				}
-				path = append(path, from)
-				for i, j := 0, len(path)-1; i < j; i, j = i+1, j-1 {
-					path[i], path[j] = path[j], path[i]
-				}
-				return path
+			c := cost[at] + 1
+			if seats[next] && next != to {
+				c += crossSeat
 			}
-			queue = append(queue, next)
+			// Only a cheaper way replaces one found before, so among equal
+			// costs the first found stands.
+			if old, seen := cost[next]; seen && old <= c {
+				continue
+			}
+			cost[next] = c
+			prev[next] = at
+			seq++
+			heap.Push(open, queuedSquare{square: next, cost: c, seq: seq})
 		}
 	}
 	return nil
+}
+
+// queuedSquare is a square waiting in path's search: what reaching it costs,
+// and when it was queued, so squares of equal cost come out first in, first out.
+type queuedSquare struct {
+	square    Square
+	cost, seq int
+}
+
+// squareQueue is path's priority queue. container/heap needs these five
+// methods (sort.Interface plus Push and Pop) to keep the slice ordered as a
+// binary heap: heap.Pop always returns the cheapest square, the earliest
+// queued among equals.
+type squareQueue []queuedSquare
+
+func (q squareQueue) Len() int { return len(q) }
+func (q squareQueue) Less(i, j int) bool {
+	if q[i].cost != q[j].cost {
+		return q[i].cost < q[j].cost
+	}
+	return q[i].seq < q[j].seq
+}
+func (q squareQueue) Swap(i, j int) { q[i], q[j] = q[j], q[i] }
+func (q *squareQueue) Push(x any)   { *q = append(*q, x.(queuedSquare)) }
+func (q *squareQueue) Pop() any {
+	old := *q
+	last := old[len(old)-1]
+	*q = old[:len(old)-1]
+	return last
 }
 
 // Role says which place a person is put at first.

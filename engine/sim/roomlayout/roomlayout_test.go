@@ -599,3 +599,116 @@ func TestMeetingHouseCourt(t *testing.T) {
 		}
 	}
 }
+
+// seatsCrossed counts the seats a path crosses on the way: every square but
+// its first and its last.
+func seatsCrossed(l *Layout, path []Square) []Square {
+	var out []Square
+	for i := 1; i < len(path)-1; i++ {
+		for _, st := range l.Stations {
+			if st.Kind == "seat" && st.Square == path[i] {
+				out = append(out, path[i])
+			}
+		}
+	}
+	return out
+}
+
+// reachableAroundSeats: whether `to` can be reached from `from` with every seat
+// but the two ends closed — a plain breadth-first search, apart from path's.
+func reachableAroundSeats(l *Layout, from, to Square) bool {
+	seat := map[Square]bool{}
+	for _, st := range l.Stations {
+		if st.Kind == "seat" {
+			seat[st.Square] = true
+		}
+	}
+	seen := map[Square]bool{from: true}
+	queue := []Square{from}
+	for len(queue) > 0 {
+		at := queue[0]
+		queue = queue[1:]
+		if at == to {
+			return true
+		}
+		for _, d := range [4]Square{{0, -1}, {1, 0}, {0, 1}, {-1, 0}} {
+			next := Square{at.X + d.X, at.Y + d.Y}
+			if seen[next] || !l.Walkable(next) || (seat[next] && next != to) {
+				continue
+			}
+			seen[next] = true
+			queue = append(queue, next)
+		}
+	}
+	return false
+}
+
+func TestPathGoesRoundTheSeats(t *testing.T) {
+	// The Tavern's dance floor from the door: along the strip in front of the
+	// near benches, never over them (LLM-1357).
+	l := For(tavern)
+	path := l.Path(l.Door.Square, l.Stations[slices.IndexFunc(l.Stations, func(st Station) bool { return st.ID == "dance_1" })].Square)
+	if path == nil {
+		t.Fatal("no way from the door to dance_1")
+	}
+	if crossed := seatsCrossed(l, path); len(crossed) != 0 {
+		t.Errorf("door to dance_1 crosses seats %v: %v", crossed, path)
+	}
+	// The keeper's own walks too: from behind the bar to the dance floor.
+	if kp := l.KeeperPath(l.Keeper.Square, Square{0, 6}); kp == nil || len(seatsCrossed(l, kp)) != 0 {
+		t.Errorf("keeper to dance_1 = %v, crossing %v", kp, seatsCrossed(l, kp))
+	}
+
+	// Every plan, every station, from the door: still reached, and over no
+	// seat whenever there is a way round. A plan with no way round (the
+	// Tavern's far benches, the aisle behind the table) still gets there.
+	var plans []*Layout
+	seen := map[*Layout]bool{}
+	for _, p := range layouts {
+		if !seen[p] {
+			seen[p] = true
+			plans = append(plans, p)
+		}
+	}
+	for _, p := range plans {
+		for _, st := range p.Stations {
+			if !p.Walkable(st.Square) {
+				continue
+			}
+			got := p.Path(p.Door.Square, st.Square)
+			if got == nil {
+				t.Errorf("%s %s: cannot be reached from the door", p.Name, st.ID)
+				continue
+			}
+			if crossed := seatsCrossed(p, got); len(crossed) != 0 && reachableAroundSeats(p, p.Door.Square, st.Square) {
+				t.Errorf("%s %s: the path crosses seats %v though there is a way round: %v", p.Name, st.ID, crossed, got)
+			}
+		}
+	}
+}
+
+func TestPathCrossesASeatOnlyWhenItMust(t *testing.T) {
+	// A station with no way round the seats (a chair before a home's hearth,
+	// one of the Inn's benches beside the other) is still reached, over a
+	// seat: closing seats to people passing would cut these off.
+	must := 0
+	seen := map[*Layout]bool{}
+	for _, p := range layouts {
+		if seen[p] {
+			continue
+		}
+		seen[p] = true
+		for _, st := range p.Stations {
+			if !p.Walkable(st.Square) || reachableAroundSeats(p, p.Door.Square, st.Square) {
+				continue
+			}
+			must++
+			if got := p.Path(p.Door.Square, st.Square); got == nil || len(seatsCrossed(p, got)) == 0 {
+				t.Errorf("%s %s: path %v, want one over a seat", p.Name, st.ID, got)
+			}
+		}
+	}
+	if must == 0 {
+		t.Error("no station without a way round the seats: this test checks nothing")
+	}
+}

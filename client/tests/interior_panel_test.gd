@@ -3260,6 +3260,15 @@ func _test_keeper_path_and_serve_square() -> void:
     _check("out from behind the bar and round the back of the table",
         InteriorRooms.keeper_path(room, Vector2i(17, 5), Vector2i(11, 4)),
         [Vector2i(17, 5), Vector2i(16, 5), Vector2i(15, 5), Vector2i(14, 5), Vector2i(14, 4), Vector2i(13, 4), Vector2i(12, 4), Vector2i(11, 4)])
+    # Round the near benches by the strip in front of them, never over a seat
+    # (LLM-1357): the engine's KeeperPath, square for square.
+    var strip_way := [Vector2i(17, 5), Vector2i(16, 5), Vector2i(15, 5), Vector2i(14, 5), Vector2i(14, 6), Vector2i(14, 7)]
+    for x in range(13, 0, -1):
+        strip_way.append(Vector2i(x, 7))
+    _check("to the dance floor along the strip, as the engine walks it",
+        InteriorRooms.keeper_path(room, Vector2i(17, 5), Vector2i(0, 6)), strip_way + [Vector2i(1, 6), Vector2i(0, 6)])
+    _check("to a near bench seat: onto it only at the end",
+        InteriorRooms.keeper_path(room, Vector2i(17, 5), Vector2i(3, 6)), strip_way.slice(0, 16) + [Vector2i(4, 6), Vector2i(3, 6)])
     _check("a blocked square: no path", InteriorRooms.keeper_path(room, Vector2i(17, 5), Vector2i(12, 5)), [])
     _check("from where they are mid-walk", InteriorRooms.keeper_path(room, Vector2i(14, 4), Vector2i(14, 4)), [Vector2i(14, 4)])
     var west_seat := Vector2(191, 87)

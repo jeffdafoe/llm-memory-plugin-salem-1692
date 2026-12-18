@@ -770,32 +770,62 @@ static func _keeper_way(room: Dictionary, square: Vector2i) -> bool:
 ## is not one or cannot be reached. `from` may be any square (where they are
 ## drawn mid-walk). In a room with a keeper's way they leave and come back to
 ## their place only by it, never through the counter (the engine's keeperStep).
+## Like the engine's path (LLM-1357), a seat crossed on the way costs as much as
+## every square of the room together, so they go round chairs and benches
+## whenever there is a way round; among ways that cost the same, the one found
+## first, in the engine's order.
 static func keeper_path(room: Dictionary, from: Vector2i, to: Vector2i) -> Array:
     if not keeper_walkable(room, to):
         return []
     if from == to:
         return [from]
     var home: Vector2i = room.get("keeper", {}).get("square", Vector2i(-1, -1))
+    var grid: Array = room.get("grid", [])
     var has_way := false
-    for row in room.get("grid", []):
+    for row in grid:
         has_way = has_way or str(row).contains("k")
+    var seats := {}
+    for spot in room.get("spots", []):
+        if str(spot.get("pose", "")) == "seat":
+            seats[spot.get("square", Vector2i(-1, -1))] = true
+    var cross_seat := grid.size() * (str(grid[0]).length() if not grid.is_empty() else 0)
     var prev := {from: from}
-    var queue: Array = [from]
-    while not queue.is_empty():
-        var at: Vector2i = queue.pop_front()
+    var cost := {from: 0}
+    var settled := {}
+    # The squares waiting, by what reaching them costs, each cost's in the
+    # order they were queued: the cheapest taken first, the earliest among
+    # equals, as the engine's heap does.
+    var waiting := {0: [from]}
+    var at_cost := 0
+    var left := 1
+    while left > 0:
+        while not waiting.has(at_cost) or waiting[at_cost].is_empty():
+            at_cost += 1
+        var at: Vector2i = waiting[at_cost].pop_front()
+        left -= 1
+        if settled.has(at):
+            continue
+        settled[at] = true
+        if at == to:
+            var path: Array = [to]
+            while path.front() != from:
+                path.push_front(prev[path.front()])
+            return path
         for d in [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]:
             var next: Vector2i = at + d
-            if prev.has(next) or not keeper_walkable(room, next):
+            if settled.has(next) or not keeper_walkable(room, next):
                 continue
             if has_way and (at == home or next == home) and not _keeper_way(room, next if at == home else at):
                 continue
+            var c: int = cost[at] + 1 + (cross_seat if seats.has(next) and next != to else 0)
+            if cost.has(next) and cost[next] <= c:
+                continue
+            cost[next] = c
             prev[next] = at
-            if next == to:
-                var path: Array = [to]
-                while path.front() != from:
-                    path.push_front(prev[path.front()])
-                return path
-            queue.append(next)
+            if not waiting.has(c):
+                waiting[c] = []
+            waiting[c].append(next)
+            left += 1
     return []
 
 ## The square under a point in room art px.
