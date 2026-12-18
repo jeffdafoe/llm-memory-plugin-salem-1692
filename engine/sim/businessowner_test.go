@@ -288,7 +288,7 @@ func TestEmitBusinessownerSpeech_RecordsUtterance(t *testing.T) {
 		args := sim.BusinessownerSpeechArgs{
 			SpeakerID: "keeper", SpeakerName: "Hannah",
 			ListenerID: "customer", ListenerName: "Jefferey",
-			Trigger: sim.BusinessownerTriggerHandover, HuddleID: "",
+			Trigger: sim.BusinessownerTriggerGreet, HuddleID: "",
 			RecipientIDs:    []sim.ActorID{"customer"},
 			CooldownMinutes: 0,
 			Rand:            rand.New(rand.NewSource(1)),
@@ -299,7 +299,7 @@ func TestEmitBusinessownerSpeech_RecordsUtterance(t *testing.T) {
 			t.Fatalf("EmitBusinessownerSpeech: %v", err)
 		}
 		if !out.(sim.BusinessownerSpeechResult).Fired {
-			t.Fatalf("fire skipped (handover with empty huddle should still emit a Spoke)")
+			t.Fatalf("fire skipped (a line with an empty huddle should still emit a Spoke)")
 		}
 	})
 
@@ -420,10 +420,10 @@ func TestEmitBusinessownerSpeech_CooldownExpired(t *testing.T) {
 	}
 }
 
-// TestEmitBusinessownerSpeech_NoCooldownForHandover verifies passing
-// CooldownMinutes=0 bypasses the cooldown gate (handover path) AND
-// doesn't stamp the cooldown map.
-func TestEmitBusinessownerSpeech_NoCooldownForHandover(t *testing.T) {
+// TestEmitBusinessownerSpeech_ZeroCooldownDisablesGate verifies passing
+// CooldownMinutes=0 bypasses the cooldown gate AND doesn't stamp the
+// cooldown map.
+func TestEmitBusinessownerSpeech_ZeroCooldownDisablesGate(t *testing.T) {
 	w := newBusinessownerWorld(t)
 	w.Actors["keeper"] = &sim.Actor{
 		ID: "keeper", DisplayName: "Hannah", Kind: sim.KindNPCShared,
@@ -435,7 +435,7 @@ func TestEmitBusinessownerSpeech_NoCooldownForHandover(t *testing.T) {
 	args := sim.BusinessownerSpeechArgs{
 		SpeakerID: "keeper", SpeakerName: "Hannah",
 		ListenerID: "customer", ListenerName: "Jefferey",
-		Trigger: sim.BusinessownerTriggerHandover, HuddleID: "h1",
+		Trigger: sim.BusinessownerTriggerGreet, HuddleID: "h1",
 		RecipientIDs:    []sim.ActorID{"customer"},
 		CooldownMinutes: 0,
 		Rand:            rand.New(rand.NewSource(1)),
@@ -443,17 +443,17 @@ func TestEmitBusinessownerSpeech_NoCooldownForHandover(t *testing.T) {
 	}
 	out1, _ := sim.EmitBusinessownerSpeech(args).Fn(w)
 	if !out1.(sim.BusinessownerSpeechResult).Fired {
-		t.Fatalf("first handover skipped")
+		t.Fatalf("first fire skipped")
 	}
 	// Cooldown map should be empty (no stamp on CooldownMinutes=0).
 	if len(w.BusinessownerCooldowns) != 0 {
-		t.Errorf("handover stamped cooldown: %v", w.BusinessownerCooldowns)
+		t.Errorf("a zero-cooldown fire stamped the cooldown: %v", w.BusinessownerCooldowns)
 	}
 	// Second fire 1 second later — fires (no cooldown).
 	args.Now = now.Add(1 * time.Second)
 	out2, _ := sim.EmitBusinessownerSpeech(args).Fn(w)
 	if !out2.(sim.BusinessownerSpeechResult).Fired {
-		t.Fatalf("second handover skipped — handover should not cooldown")
+		t.Fatalf("second fire skipped — a zero cooldown should not gate")
 	}
 }
 

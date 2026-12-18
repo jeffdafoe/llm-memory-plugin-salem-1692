@@ -83,8 +83,9 @@ func TestBusinessownerModelSpeechRecent_MissingInputsFailOpen(t *testing.T) {
 }
 
 // An engine-authored line is not the keeper choosing to speak, so it must not
-// satisfy the gate no matter how recent it is. The live shape is a handover
-// seconds before the customer walks out.
+// satisfy the gate no matter how recent it is. The live shape was an engine
+// handover seconds before the customer walked out (the handover line is gone
+// since LLM-1381; an agent-less keeper's greet is the same kind of line).
 func TestBusinessownerModelSpeechRecent_IgnoresEngineAuthored(t *testing.T) {
 	now := time.Now().UTC()
 	w := modelSpeechWorld(t, "h1")
