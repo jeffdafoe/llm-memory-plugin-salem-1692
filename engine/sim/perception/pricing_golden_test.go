@@ -321,17 +321,32 @@ func TestGlutLossOnWholesaleLineNamesTheVillagePrice(t *testing.T) {
 // TestShortageWinsOverGlut: a standing village shortage of the good says it is
 // wanted, so the glut reading gives way to it — the shortage leads the trade
 // scene, the wool runway line comes back, and no loss verdict shows.
+//
+// The tailor holds no cloaks here: a shortage of a good the producer herself
+// holds is not read at all (standingShortage — her stock is the end of it), so
+// the overlap can only happen on an empty shelf. The same fixture is rendered
+// without and with the shortage, so the shortage is what makes the difference.
 func TestShortageWinsOverGlut(t *testing.T) {
-	snap := tailorGlutSnapshot(sim.PricingAssistLive)
-	snap.Actors["abigail"].Inventory["cloak"] = 0
-	snap.Environment.InputShortages = []sim.InputShortage{{KeeperID: "lewis", Item: "cloak", Days: 3}}
-	page := combinedPrompt(Render(Build(snap, "abigail", nil), DefaultRenderConfig()))
+	render := func(shortage bool) string {
+		snap := tailorGlutSnapshot(sim.PricingAssistLive)
+		snap.Actors["abigail"].Inventory["cloak"] = 0
+		if shortage {
+			snap.Environment.InputShortages = []sim.InputShortage{{KeeperID: "lewis", Item: "cloak", Days: 3}}
+		}
+		return combinedPrompt(Render(Build(snap, "abigail", nil), DefaultRenderConfig()))
+	}
+	const glutScene = "You have no cloaks on hand, but what is for sale has sat unsold this past while."
+	before := render(false)
+	if !strings.Contains(before, glutScene) || !strings.Contains(before, "(a loss") || strings.Contains(before, "You use Wool to make Cloak") {
+		t.Fatalf("without a shortage the empty-shelf fixture should read as a glut:\n%s", before)
+	}
+	after := render(true)
 	for _, want := range []string{"has been without cloaks for 3 days", "You use Wool to make Cloak"} {
-		if !strings.Contains(page, want) {
-			t.Errorf("want %q with a standing shortage:\n%s", want, page)
+		if !strings.Contains(after, want) {
+			t.Errorf("want %q with a standing shortage:\n%s", want, after)
 		}
 	}
-	if strings.Contains(page, "(a loss") || strings.Contains(page, "on hand, but what is for sale has sat unsold") {
-		t.Errorf("the glut reading survived a standing shortage:\n%s", page)
+	if strings.Contains(after, glutScene) || strings.Contains(after, "(a loss") {
+		t.Errorf("the glut reading survived a standing shortage:\n%s", after)
 	}
 }

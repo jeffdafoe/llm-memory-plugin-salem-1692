@@ -100,10 +100,15 @@ func TestMarketMovementOf_DeadbandBoundaries(t *testing.T) {
 		if got := marketMovementOf(empty, true, s); got != c.none {
 			t.Errorf("deadband %d%%, none held: %q, want %q", c.deadband, got, c.none)
 		}
-		// The price rule agrees: it holds at short cover inside the band, and
-		// raises the price at zero cover whatever the band.
+		// The price rule agrees: it holds at short cover inside the band, rises
+		// outside it, and rises at zero cover whatever the band.
+		wantRule := map[MarketMovement]string{MarketMovementSnappedUp: pricingRuleMarketUp, MarketMovementSteady: pricingRuleDeadband}
 		r := reading()
-		r.DemandPerDay, r.Supply = 10, 0
+		r.DemandPerDay, r.Supply = 10, 1
+		if step, _ := stepMarketPrice(r, s); step.Rule != wantRule[c.short] {
+			t.Errorf("deadband %d%%, cover 0.1 days: price rule %q, want %q", c.deadband, step.Rule, wantRule[c.short])
+		}
+		r.Supply = 0
 		if step, _ := stepMarketPrice(r, s); step.Rule != pricingRuleMarketUp {
 			t.Errorf("deadband %d%%, none held: price rule %q, want market_up", c.deadband, step.Rule)
 		}
