@@ -569,6 +569,7 @@ func _build_ui() -> void:
     object_tooltip.set_script(ObjectTooltipScript)
     object_tooltip.world = world
     object_tooltip.editor = editor
+    object_tooltip.camera = camera
     add_child(object_tooltip)
 
     # Actor tooltip — click an NPC or PC to see who they are. Click-driven
@@ -1759,9 +1760,9 @@ func _walk_out_tile(sid: String, stall: bool) -> Vector2i:
     return VillageApi.world_to_tile_padded((Vector2(pin) + Vector2(0.5, 0.5)) * StallScenes.TILE)
 
 ## The player leaves a room by its front door (LLM-1226; LLM-787 left by the
-## window's ×): walk out the door to just outside it (the building's loiter
-## pin), as a click on the ground there would. A stall has no inside: closing
-## its window walks nowhere.
+## window's ×) or a tap outside its window (LLM-1392): walk out the door to
+## just outside it (the building's loiter pin), as a click on the ground there
+## would. A stall has no inside: closing its window walks nowhere.
 func _on_interior_dismissed(sid: String, stall: bool) -> void:
     var tile := _walk_out_tile(sid, stall)
     if tile == NO_TILE:
@@ -2351,9 +2352,11 @@ func _on_world_ready_watchdog() -> void:
 ## globally; we filter by _pc_actor_id so a different player's PC
 ## bedding down at the inn doesn't tint our screen. Fades the
 ## twilight overlay in, marks the top bar, starts the dream-snippet
-## ticker rotation. Pre-/pc/me bootstrap (_pc_actor_id == "") drops
-## the event silently — we don't have the local PC yet.
+## ticker rotation. Pre-/pc/me bootstrap (_pc_actor_id == "") skips
+## these screen effects — we don't have the local PC yet. The sprite's
+## Zzz is set first, for any PC, local PC known or not (LLM-1397).
 func _on_pc_sleep_started(actor_id: String, wake_at_iso: String) -> void:
+    _set_pc_dormant(actor_id, true)
     if _pc_actor_id == "" or actor_id != _pc_actor_id:
         return
     _pc_sleeping_until = wake_at_iso
@@ -2391,6 +2394,7 @@ func _on_pc_sleep_started(actor_id: String, wake_at_iso: String) -> void:
 ## stops the snippet ticker. Reason is currently unused but plumbed
 ## through for future "you woke because X" surfaces.
 func _on_pc_sleep_ended(actor_id: String, _reason: String) -> void:
+    _set_pc_dormant(actor_id, false)
     if _pc_actor_id == "" or actor_id != _pc_actor_id:
         return
     if tavern_music != null:
@@ -2406,6 +2410,16 @@ func _on_pc_sleep_ended(actor_id: String, _reason: String) -> void:
     if _dream_snippet_timer != null:
         _dream_snippet_timer.stop()
     _pc_sleep_structure_label = ""
+
+
+## Any player's character lying down or waking, this client's or another's, on
+## every client (LLM-1397). The engine sends npc_dormancy_changed for NPCs only,
+## so a PC's sleep frames set and clear the dim and the Zzz its sprite got at
+## load. The room window also hides a "sleeping" PC who is not in a bed, so a
+## stale one went missing from the hall and the common room.
+func _set_pc_dormant(actor_id: String, asleep: bool) -> void:
+    if world != null:
+        world.apply_npc_dormancy_changed({"id": actor_id, "state": "sleeping" if asleep else ""})
 
 
 ## The PC's sleep as /pc/me has it: the wake time, "" when awake (LLM-1201). A

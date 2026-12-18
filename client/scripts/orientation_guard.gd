@@ -83,8 +83,13 @@ const FULLSCREEN_LISTENER_JS := """
 const TOUCH_TEXT_SCALE := 1.5
 ## Speech bubbles grow only slightly on touch (Jeff, LLM-705).
 const BUBBLE_TOUCH_TEXT_SCALE := 1.2
+## A touch screen whose short side is under this many CSS px is a phone
+## (LLM-1402). Phones are about 360 to 430 CSS px across their short side,
+## tablets about 600 and more (an iPad mini is 744).
+const PHONE_MAX_SHORT_SIDE := 500.0
 
 var _enabled := false
+var _phone := false
 var _covering := false
 var _cover: ColorRect = null
 var _touch_text := false
@@ -101,6 +106,7 @@ func _ready() -> void:
     if not _enabled:
         return
     _touch_text = true
+    _probe_phone()
     # Text with no font size of its own (login fields, toasts, plain buttons).
     # Set here, before the main scene builds its UI.
     ThemeDB.fallback_font_size = text_size(ThemeDB.fallback_font_size)
@@ -123,6 +129,17 @@ func text_size(px: int, touch_scale: float = TOUCH_TEXT_SCALE) -> int:
 func is_touch() -> bool:
     return _touch_text
 
+## True on a phone (web; see is_phone_screen). A phone is also is_touch().
+func is_phone() -> bool:
+    return _phone
+
+## A phone: a touch device whose screen's short side, in CSS px, is under
+## PHONE_MAX_SHORT_SIDE. The window size cannot tell: the 1280x720 design
+## stretches with aspect "expand", so the visible rect is never smaller than
+## the design on any device.
+static func is_phone_screen(touch_device: bool, short_side_css: float) -> bool:
+    return touch_device and short_side_css > 0.0 and short_side_css < PHONE_MAX_SHORT_SIDE
+
 ## A tablet or phone: a touch screen on anything but Windows or ChromeOS. The
 ## pointer media queries are not used: Chrome on a docked Surface (lid shut,
 ## external mouse) still reported a coarse pointer and no fine one. An Android
@@ -144,7 +161,20 @@ static func is_pointer_event(event: InputEvent) -> bool:
         or event is InputEventScreenDrag \
         or event is InputEventGesture
 
+## Sets _phone from the screen's short side. Called again on every window
+## resize, as a foldable opened or closed changes the screen. The guard's
+## resize handler runs before the play-mode panels' own (it connects first),
+## so they lay out with the new answer.
+func _probe_phone() -> void:
+    # screen.width and screen.height are CSS px, so the device pixel ratio does
+    # not enter, and the short side is the same in both orientations. One
+    # number: eval converts only primitive values, not a JavaScript array.
+    var short_side: Variant = JavaScriptBridge.eval("Math.min(screen.width || 0, screen.height || 0)", true)
+    _phone = is_phone_screen(_enabled,
+        float(short_side) if typeof(short_side) in [TYPE_INT, TYPE_FLOAT] else 0.0)
+
 func _refresh() -> void:
+    _probe_phone()
     _apply(should_cover(_enabled, get_window().size))
 
 func _apply(covering: bool) -> void:

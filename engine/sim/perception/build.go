@@ -5669,6 +5669,34 @@ func buildStandingQuotesFromMe(snap *sim.Snapshot, subject sim.ActorID, subjectS
 		return descriptorLabel(buyer.DisplayName, buyer.Role, acquainted)
 	}
 
+	// LLM-1396: has a targeted buyer spoken since the newest offer the seller put
+	// to them? A buyer who said "Cheese" to a carrots-and-cheese lot has not
+	// taken it — only their take in the Pay box does that — but the seller read
+	// the word as the sale, wrote "it's settled", and never spoke to him again.
+	// The flag lets the line say so. It is an observation, not a claim that the
+	// words were meant for the seller: the ring records who spoke, not to whom.
+	//
+	// Measured against the NEWEST offer to that buyer in ANY state, not each
+	// offer's own time. Once the seller makes a fresh offer (sell speaks its say
+	// in the same commit), the buyer's word predates it and the older lot stops
+	// flagging. Taken and replaced offers count too: if the buyer takes the
+	// fresh cheese-only lot, that lot leaves the active set, but the word must
+	// not come back against the carrots-and-cheese lot that still stands.
+	//
+	// A seller's own later line does NOT clear the flag. Live, Josiah spoke to
+	// another buyer (accept_pay's say) after "Cheese" and before the turn that
+	// went wrong, and the ring cannot tell whom a line was for.
+	newestOfferAt := make(map[sim.ActorID]time.Time)
+	for _, q := range snap.Quotes {
+		if q == nil || q.SellerID != subject || q.TargetBuyer == "" {
+			continue
+		}
+		if q.CreatedAt.After(newestOfferAt[q.TargetBuyer]) {
+			newestOfferAt[q.TargetBuyer] = q.CreatedAt
+		}
+	}
+	lastSpoke := buyersLastSpokeInHearing(snap, subjectSnap, newestOfferAt)
+
 	reckon := newReckoner(snap, subject)
 	views := make([]StandingQuoteView, 0, len(ids))
 	for _, id := range ids {
@@ -5682,19 +5710,53 @@ func buildStandingQuotesFromMe(snap *sim.Snapshot, subject sim.ActorID, subjectS
 			ready = reckon.forOffer(goods)
 		}
 		buyerName := ""
+		spoke := false
 		if q.TargetBuyer != "" {
 			buyerName = resolveBuyer(q.TargetBuyer)
+			// A zero offer time means the time is not known (a hand-built
+			// quote); claim nothing for that row rather than guess.
+			spoke = !q.CreatedAt.IsZero() && lastSpoke[q.TargetBuyer].After(newestOfferAt[q.TargetBuyer])
 		}
 		views = append(views, StandingQuoteView{
-			QuoteID:     q.ID,
-			BuyerName:   buyerName,
-			Lines:       q.Lines,
-			Amount:      q.Amount,
-			MakeToOrder: q.MakeToOrder,
-			Ready:       ready,
+			QuoteID:         q.ID,
+			BuyerName:       buyerName,
+			Lines:           q.Lines,
+			Amount:          q.Amount,
+			MakeToOrder:     q.MakeToOrder,
+			Ready:           ready,
+			SpokeSinceOffer: spoke,
 		})
 	}
 	return views
+}
+
+// buyersLastSpokeInHearing returns, for each buyer in buyers, the time of their
+// latest line in the seller's current huddle ring (LLM-1396). The ring is what
+// the seller heard: a buyer speaking in another huddle has not answered him.
+// Engine-authored lines are skipped — they are not the speaker's own choice to
+// speak (sim.Utterance). A buyer with no line in the ring is absent from the
+// map, and the zero time.Time a missing key yields is never After an offer.
+func buyersLastSpokeInHearing(snap *sim.Snapshot, sellerSnap *sim.ActorSnapshot, buyers map[sim.ActorID]time.Time) map[sim.ActorID]time.Time {
+	if sellerSnap == nil || sellerSnap.CurrentHuddleID == "" || len(buyers) == 0 {
+		return nil
+	}
+	h := snap.Huddles[sellerSnap.CurrentHuddleID]
+	if h == nil {
+		return nil
+	}
+	out := make(map[sim.ActorID]time.Time)
+	for _, u := range h.RecentUtterances {
+		if u.EngineAuthored {
+			continue
+		}
+		if _, ok := buyers[u.SpeakerID]; !ok {
+			continue
+		}
+		if u.At.After(out[u.SpeakerID]) {
+			out[u.SpeakerID] = u.At
+		}
+	}
+	return out
 }
 
 // buildRecentlyShortfallQuotesFromMe scans snap.Quotes for the subject's OWN

@@ -4827,7 +4827,15 @@ func renderStandingQuotesFromMe(b *strings.Builder, quotes []StandingQuoteView, 
 		return
 	}
 	b.WriteString("## Offers you've put out\n")
+	// LLM-1396: which close to write. "Others" counts only targeted offers whose
+	// buyer has not spoken — a public offer has no one in particular to bide for.
+	anySpoke, anySilentBuyer := false, false
 	for i, q := range quotes {
+		if q.SpokeSinceOffer {
+			anySpoke = true
+		} else if q.BuyerName != "" {
+			anySilentBuyer = true
+		}
 		items := formatQuoteLines(q.Lines, nouns)
 		if items == "" {
 			items = "item"
@@ -4840,8 +4848,15 @@ func renderStandingQuotesFromMe(b *strings.Builder, quotes []StandingQuoteView, 
 			offered = "offered to make"
 		}
 		if q.BuyerName != "" {
-			fmt.Fprintf(b, "%d. You have %s %s %s for %s — they have yet to answer%s.\n",
-				i+1, offered, sanitizeInline(q.BuyerName), items, price, q.Ready.clause())
+			answer := "they have yet to answer"
+			if q.SpokeSinceOffer {
+				// "This lot is still open", not "not taken it": the cutoff counts
+				// taken offers, so the buyer may have taken a newer lot and then
+				// spoken, and "it" would read as that newest offer.
+				answer = "they have spoken since your last offer to them; this lot is still open"
+			}
+			fmt.Fprintf(b, "%d. You have %s %s %s for %s — %s%s.\n",
+				i+1, offered, sanitizeInline(q.BuyerName), items, price, answer, q.Ready.clause())
 			continue
 		}
 		fmt.Fprintf(b, "%d. You have %s %s for %s to anyone here — none has yet taken it%s.\n",
@@ -4855,7 +4870,30 @@ func renderStandingQuotesFromMe(b *strings.Builder, quotes []StandingQuoteView, 
 	// single need IS wrong). The exception is load-bearing: a seller who had
 	// misspoken his price read a flat "do not post it again" as "I cannot correct
 	// it" (LLM-1207).
-	b.WriteString("Bide for an answer; an offer listed above already stands — post it again only to change its price or goods.\n")
+	const stands = "offer listed above already stands — post it again only to change its price or goods.\n"
+	if !anySpoke {
+		b.WriteString("Bide for an answer; an " + stands)
+		return
+	}
+	// LLM-1396: a buyer said "Cheese" to a carrots-and-cheese lot, and the seller
+	// read the word as the sale, said "it's settled", and never spoke to him
+	// again. So the close says plainly that words do not take an offer, and it
+	// leads with what the seller may do instead of "Bide", which fits only a
+	// buyer who has said nothing. The line above only observes that the buyer
+	// spoke (the ring cannot tell to whom), so the close leaves whether to reply
+	// to the seller and names the two ways as alternatives, each ONE terminal
+	// call (the terminal-verb rule): sell carries its words in say (speak first
+	// would end the turn before the offer posts, LLM-343), or speak alone. The
+	// speak way is a plain verb, not "use speak": the LLM-350 golden invariant
+	// reads "use speak" on a line that names sell as two calls in one cue.
+	// "If you will change" keeps the choice his: a buyer naming another price
+	// is not a price he must take.
+	b.WriteString("Words do not take an offer; only the buyer's own take settles it. If you will change an offer for one who has spoken — to part of it, or another price — use sell, your reply in its say. Otherwise, if a reply is needed, simply speak it. ")
+	if anySilentBuyer {
+		b.WriteString("Bide for the others; an " + stands)
+		return
+	}
+	b.WriteString("An " + stands)
 }
 
 // renderStandingQuotesToMe renders the buyer-side "## Offers made to you"

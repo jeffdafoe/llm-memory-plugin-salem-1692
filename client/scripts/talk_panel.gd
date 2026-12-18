@@ -32,7 +32,7 @@ const REFRESH_INTERVAL := 10.0
 # response is tiny.
 const VILLAGE_POLL_INTERVAL := 5.0
 # LLM-1372: the open panel is centered along the bottom, at most this wide.
-# Below that (plus the side margins) it takes the screen's width.
+# On a phone (LLM-1402) it takes the screen's full width instead.
 const DESKTOP_MAX_WIDTH := 960.0
 const DESKTOP_SIDE_MARGIN := 20.0
 # Lines of talk the log keeps in view at the panel's smallest height. This
@@ -48,7 +48,6 @@ const INPUT_MIN_HEIGHT := 28
 const INPUT_MAX_LINES := 4
 # The player can drag the panel taller up to this share of the screen.
 const MAX_HEIGHT_VH := 0.5
-const MOBILE_BREAKPOINT := 720.0
 const MAX_LOG_LINES := 80
 
 var root: Control
@@ -341,6 +340,7 @@ func _build_tree() -> void:
     pay_panel.paid.connect(_refresh_state)
     pay_panel.gave.connect(_on_pay_gave)
     pay_panel.commissioned.connect(_on_pay_commissioned)
+    pay_panel.catalog_loaded.connect(_on_pay_catalog_loaded)
 
     http_village = HTTPRequest.new()
     http_village.timeout = 4.0
@@ -902,8 +902,6 @@ func _build_own_keyboard(parent: Control, row: HBoxContainer) -> void:
 # the horizontal centering needs updating, on the sheet's resize. It lies
 # inside the sheet's rect (the sheet's top padding), so the camera's
 # registration of the sheet keeps a grip press from walking the player.
-# Mobile mode hides it (a phone's panel keeps its minimum height;
-# user-resize doesn't apply).
 func _build_resize_grip() -> void:
     if talk_sheet == null:
         return
@@ -916,7 +914,6 @@ func _build_resize_grip() -> void:
     resize_grip.mouse_filter = Control.MOUSE_FILTER_STOP
     resize_grip.mouse_default_cursor_shape = Control.CURSOR_VSIZE
     resize_grip.tooltip_text = "Drag to make the talk panel taller or shorter"
-    resize_grip.visible = not is_mobile
     holder.add_child(resize_grip)
     # The visible handle bar, centered in the larger hit area.
     var bar := ColorRect.new()
@@ -935,7 +932,6 @@ func _position_resize_grip() -> void:
     if resize_grip == null or talk_sheet == null:
         return
     resize_grip.position = Vector2((talk_sheet.size.x - RESIZE_GRIP_SIZE.x) / 2.0, 0.0)
-    resize_grip.visible = not is_mobile
 
 
 # Drag start hook. The small grip only stays under the cursor while
@@ -2348,10 +2344,38 @@ func _show_own_keyboard() -> void:
     if own_keyboard == null:
         return
     _end_system_keyboard()
+    own_keyboard.set_game_words(_game_words())
     own_keyboard.visible = true
     own_keyboard.refresh_auto_shift()
     _update_keyboard_button()
     _scroll_log_to_bottom_deferred()
+
+
+## LLM-1401: the names the keyboard's autocorrect must know: every actor, the
+## player's own character, the named places in the village, and the goods.
+func _game_words() -> Array:
+    var words: Array = [character_name]
+    var world := get_node_or_null("/root/Main/World")
+    if world != null:
+        words.append_array(world.actor_names.values())
+        for node in world.placed_npcs.values():
+            if is_instance_valid(node):
+                words.append(str(node.get_meta("display_name", "")))
+        for node in world.placed_objects.values():
+            if is_instance_valid(node):
+                words.append(str(node.get_meta("display_name", "")))
+    if pay_panel != null:
+        # The goods come with the Pay box's item catalog, fetched once.
+        pay_panel._ensure_catalog()
+        words.append_array(pay_panel.catalog_labels.values())
+    return words
+
+
+## The goods' names reach the keyboard as soon as the catalog arrives, not
+## only at the next show.
+func _on_pay_catalog_loaded() -> void:
+    if own_keyboard != null and own_keyboard.visible:
+        own_keyboard.set_game_words(_game_words())
 
 
 func _hide_own_keyboard() -> void:
@@ -2432,7 +2456,10 @@ func _on_viewport_size_changed() -> void:
 
 func _update_responsive_layout() -> void:
     var size := get_viewport().get_visible_rect().size
-    is_mobile = size.x <= MOBILE_BREAKPOINT
+    # LLM-1402: a phone is found by its screen, not by this size. The design
+    # stretches with aspect "expand", so the visible rect is never narrower
+    # than 1280 on any device.
+    is_mobile = OrientationGuard.is_phone()
 
     if is_mobile:
         launcher_anchor.add_theme_constant_override("margin_left", 12)
@@ -2442,15 +2469,10 @@ func _update_responsive_layout() -> void:
 
         sheet_anchor.add_theme_constant_override("margin_left", 0)
         sheet_anchor.add_theme_constant_override("margin_right", 0)
-        sheet_anchor.add_theme_constant_override("margin_top", 0)
-        sheet_anchor.add_theme_constant_override("margin_bottom", 0)
 
+        # Edge to edge, so our keyboard's outer keys are under the thumbs at
+        # the phone's sides, as on the phone's own keyboard.
         talk_sheet.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-
-        # LLM-1372: full width and as short as the content allows. Our
-        # keyboard is a row inside the panel, so it grows the panel by
-        # its own height while it is up.
-        talk_sheet.custom_minimum_size = Vector2.ZERO
 
         talk_launcher.custom_minimum_size = Vector2(180, 52)
     else:
@@ -2461,33 +2483,34 @@ func _update_responsive_layout() -> void:
 
         sheet_anchor.add_theme_constant_override("margin_left", int(DESKTOP_SIDE_MARGIN))
         sheet_anchor.add_theme_constant_override("margin_right", int(DESKTOP_SIDE_MARGIN))
-        sheet_anchor.add_theme_constant_override("margin_top", 18)
-        # Flush with the screen's bottom edge, as the top bar is with the top.
-        sheet_anchor.add_theme_constant_override("margin_bottom", 0)
 
-        # LLM-1372: centered along the bottom (the row's alignment),
-        # DESKTOP_MAX_WIDTH wide or the screen's width less the margins,
-        # whichever is less. The height is the player's dragged height when
-        # one is saved, re-clamped in case the window changed size between
-        # sessions; otherwise 0, which leaves the content's minimum (a few
-        # lines of talk and the input).
+        # LLM-1372: centered along the bottom (the row's alignment).
         talk_sheet.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-        var width: float = minf(DESKTOP_MAX_WIDTH, size.x - 2.0 * DESKTOP_SIDE_MARGIN)
-        var height: float = 0.0
-        if _persisted_panel_height > 0.0:
-            height = minf(_persisted_panel_height, _max_panel_height())
-        talk_sheet.custom_minimum_size = Vector2(maxf(width, 0.0), height)
 
         talk_launcher.custom_minimum_size = Vector2(150, 48)
 
-    if own_keyboard != null:
-        var key_height := (size.y * OWN_KEYBOARD_VH - TalkKeyboardScript.height_for(0.0)) / 4.0
-        own_keyboard.set_key_size(clampf(key_height, 34.0, 72.0), OrientationGuard.text_size(14))
+    sheet_anchor.add_theme_constant_override("margin_top", 18)
+    # Flush with the screen's bottom edge, as the top bar is with the top.
+    sheet_anchor.add_theme_constant_override("margin_bottom", 0)
 
-    if resize_grip != null:
-        # The grip moves and hides with the sheet; only the mobile flip
-        # needs applying here (its centering follows talk_sheet.resized).
-        resize_grip.visible = not is_mobile
+    # The width: on a phone 0, and the row's fill stretches the sheet to the
+    # screen's edges; otherwise DESKTOP_MAX_WIDTH or the screen's width less
+    # the margins, whichever is less. The height is the player's dragged
+    # height when one is saved, re-clamped in case the window changed size
+    # between sessions; otherwise 0, which leaves the content's minimum (a
+    # few lines of talk and the input). Our keyboard is a row inside the
+    # panel, so it grows the panel by its own height while it is up.
+    var width: float = 0.0
+    if not is_mobile:
+        width = maxf(minf(DESKTOP_MAX_WIDTH, size.x - 2.0 * DESKTOP_SIDE_MARGIN), 0.0)
+    var height: float = 0.0
+    if _persisted_panel_height > 0.0:
+        height = minf(_persisted_panel_height, _max_panel_height())
+    talk_sheet.custom_minimum_size = Vector2(width, height)
+
+    if own_keyboard != null:
+        var key_height: float = TalkKeyboardScript.key_height_for(size.y * OWN_KEYBOARD_VH)
+        own_keyboard.set_key_size(clampf(key_height, 34.0, 72.0), OrientationGuard.text_size(14))
 
 
 func _apply_theme() -> void:
