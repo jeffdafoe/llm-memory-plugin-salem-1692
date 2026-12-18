@@ -5670,19 +5670,28 @@ func buildStandingQuotesFromMe(snap *sim.Snapshot, subject sim.ActorID, subjectS
 	}
 
 	// LLM-1396: has a targeted buyer spoken since the newest offer the seller put
-	// to them? A buyer who answers "Cheese" to a carrots-and-cheese lot has not
+	// to them? A buyer who said "Cheese" to a carrots-and-cheese lot has not
 	// taken it — only their take in the Pay box does that — but the seller read
 	// the word as the sale, wrote "it's settled", and never spoke to him again.
-	// The flag lets the line and the close say "they answered in words".
+	// The flag lets the line say so. It is an observation, not a claim that the
+	// words were meant for the seller: the ring records who spoke, not to whom.
 	//
-	// Measured against the NEWEST active offer to that buyer, not each offer's
-	// own time: once the seller replies with a fresh lot (sell speaks its say in
-	// the same commit), the buyer's word is answered, and the older lot must not
-	// keep calling for another reply.
+	// Measured against the NEWEST offer to that buyer in ANY state, not each
+	// offer's own time. Once the seller makes a fresh offer (sell speaks its say
+	// in the same commit), the buyer's word predates it and the older lot stops
+	// flagging. Taken and replaced offers count too: if the buyer takes the
+	// fresh cheese-only lot, that lot leaves the active set, but the word must
+	// not come back against the carrots-and-cheese lot that still stands.
+	//
+	// A seller's own later line does NOT clear the flag. Live, Josiah spoke to
+	// another buyer (accept_pay's say) after "Cheese" and before the turn that
+	// went wrong, and the ring cannot tell whom a line was for.
 	newestOfferAt := make(map[sim.ActorID]time.Time)
-	for _, id := range ids {
-		q := snap.Quotes[id]
-		if q.TargetBuyer != "" && q.CreatedAt.After(newestOfferAt[q.TargetBuyer]) {
+	for _, q := range snap.Quotes {
+		if q == nil || q.SellerID != subject || q.TargetBuyer == "" {
+			continue
+		}
+		if q.CreatedAt.After(newestOfferAt[q.TargetBuyer]) {
 			newestOfferAt[q.TargetBuyer] = q.CreatedAt
 		}
 	}
@@ -5701,13 +5710,12 @@ func buildStandingQuotesFromMe(snap *sim.Snapshot, subject sim.ActorID, subjectS
 			ready = reckon.forOffer(goods)
 		}
 		buyerName := ""
-		answered := false
+		spoke := false
 		if q.TargetBuyer != "" {
 			buyerName = resolveBuyer(q.TargetBuyer)
 			// A zero offer time means the time is not known (a hand-built
-			// quote); claim no answer rather than guess one.
-			newest := newestOfferAt[q.TargetBuyer]
-			answered = !newest.IsZero() && lastSpoke[q.TargetBuyer].After(newest)
+			// quote); claim nothing for that row rather than guess.
+			spoke = !q.CreatedAt.IsZero() && lastSpoke[q.TargetBuyer].After(newestOfferAt[q.TargetBuyer])
 		}
 		views = append(views, StandingQuoteView{
 			QuoteID:         q.ID,
@@ -5716,7 +5724,7 @@ func buildStandingQuotesFromMe(snap *sim.Snapshot, subject sim.ActorID, subjectS
 			Amount:          q.Amount,
 			MakeToOrder:     q.MakeToOrder,
 			Ready:           ready,
-			AnsweredInWords: answered,
+			SpokeSinceOffer: spoke,
 		})
 	}
 	return views

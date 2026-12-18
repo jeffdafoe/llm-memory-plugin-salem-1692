@@ -1205,11 +1205,11 @@ type StandingQuoteView struct {
 	// Ready is when a MakeToOrder lot would be ready (LLM-688); nil when his stock
 	// covers it now, or when there is no telling.
 	Ready *ReadyTime
-	// AnsweredInWords: the targeted buyer has spoken in the seller's hearing
-	// since the newest offer the seller put to them (LLM-1396). The line then
-	// says they answered in words but did not take it, and the close tells the
-	// seller to reply rather than bide. Always false for a public offer.
-	AnsweredInWords bool
+	// SpokeSinceOffer: the targeted buyer has spoken in the seller's hearing
+	// since the newest offer the seller put to them, in any state (LLM-1396).
+	// The line then says so and that they have not taken it, and the close says
+	// words do not take an offer. Always false for a public offer.
+	SpokeSinceOffer bool
 }
 
 // StandingQuoteToMeView is the buyer-side projection of one active scene-quote

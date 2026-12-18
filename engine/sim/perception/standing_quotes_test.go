@@ -133,6 +133,38 @@ func TestBuildStandingQuotesFromMe_NilQuoteAndMissingBuyerSafe(t *testing.T) {
 	}
 }
 
+// LLM-1396: SpokeSinceOffer is set only on a row whose own offer time is known.
+// A hand-built quote with a zero CreatedAt must not inherit the flag from a
+// dated quote to the same buyer, even when the buyer spoke after that one.
+// Also pins that an engine-authored line from the buyer does not count.
+func TestBuildStandingQuotesFromMe_SpokeSinceOfferNeedsKnownOfferTime(t *testing.T) {
+	at := time.Date(2026, 12, 18, 19, 5, 0, 0, time.UTC)
+	dated := activeQuote(1, "john", "jefferey", "stew", 1, 4)
+	dated.CreatedAt = at
+	undated := activeQuote(2, "john", "jefferey", "ale", 1, 2) // zero CreatedAt
+	snap := quoteSnap(map[sim.QuoteID]*sim.SceneQuote{1: dated, 2: undated})
+	snap.Actors["john"].CurrentHuddleID = "h1"
+	snap.Huddles["h1"] = &sim.Huddle{ID: "h1", RecentUtterances: []sim.Utterance{
+		{SpeakerID: "jefferey", SpeakerName: "Jefferey", Text: "Just the stew", At: at.Add(20 * time.Second)},
+	}}
+	views := buildStandingQuotesFromMe(snap, "john", snap.Actors["john"])
+	if len(views) != 2 {
+		t.Fatalf("views = %d, want 2", len(views))
+	}
+	if !views[0].SpokeSinceOffer {
+		t.Errorf("dated quote 1: SpokeSinceOffer = false, want true (buyer spoke 20s after it)")
+	}
+	if views[1].SpokeSinceOffer {
+		t.Errorf("undated quote 2: SpokeSinceOffer = true, want false (its offer time is unknown)")
+	}
+
+	// The same line, engine-authored, is not the buyer choosing to speak.
+	snap.Huddles["h1"].RecentUtterances[0].EngineAuthored = true
+	if v := buildStandingQuotesFromMe(snap, "john", snap.Actors["john"]); v[0].SpokeSinceOffer {
+		t.Errorf("engine-authored buyer line set SpokeSinceOffer, want false")
+	}
+}
+
 func TestRenderStandingQuotesFromMe_TargetedLine(t *testing.T) {
 	var b strings.Builder
 	renderStandingQuotesFromMe(&b, []StandingQuoteView{

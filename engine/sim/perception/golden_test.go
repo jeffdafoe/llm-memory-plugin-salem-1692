@@ -4470,20 +4470,42 @@ var perceptionScenarios = []perceptionScenario{
 		build: sellerWhosePostedOfferWasTaken,
 	},
 	{
-		name: "seller_whose_lot_was_answered_in_words",
-		summary: "LLM-1396: Josiah Thorne posted Jefferey one lot (a carrot and a wedge of cheese for 8); Jefferey answered " +
-			"only \"Cheese\". Live, Josiah read the word as the sale, said it was settled, and never spoke to him again. " +
-			"The golden pins that Jefferey's line says he answered in words but has not taken it, that Patience's lot " +
-			"(she spoke only before it was posted) still reads 'yet to answer', and that the close says words settle " +
-			"nothing, a buyer who answered is owed a reply (sell just what they asked, or speak), and to bide for the others.",
-		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return sellerWhoseLotWasAnsweredInWords(false) },
+		name: "seller_whose_buyer_spoke_after_offer",
+		summary: "LLM-1396: Josiah Thorne posted Jefferey one lot (a carrot and a wedge of cheese for 8); Jefferey said only " +
+			"\"Cheese\", and Josiah then spoke to Silence Walker as he took her coin. Live, Josiah read the word as the sale, " +
+			"said it was settled, and never spoke to Jefferey again. The golden pins that Jefferey's line says he has spoken " +
+			"since the offer but not taken it (Josiah's own later line does not clear it), that Patience's lot (she spoke " +
+			"only before it was posted) still reads 'yet to answer', and that the close says words do not take an offer, " +
+			"names sell-with-say or speak as alternatives, and bides for the others.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+			return sellerWhoseBuyerSpokeAfterOffer(spokeLive)
+		},
 	},
 	{
-		name: "seller_who_reoffered_after_answer_in_words",
-		summary: "LLM-1396: the same scene after Josiah replies the way the fix asks — a cheese-only lot at 5 to Jefferey, " +
-			"spoken through sell's say. Jefferey's word is now answered, so neither of his lots calls for another reply: " +
-			"every line reads 'yet to answer' and the close is the plain 'Bide' one.",
-		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return sellerWhoseLotWasAnsweredInWords(true) },
+		name: "seller_who_reoffered_after_buyer_spoke",
+		summary: "LLM-1396: the same scene after Josiah posts Jefferey a cheese-only lot at 5, spoken through sell's say. " +
+			"Jefferey's word now predates his newest offer, so neither of his lots is flagged and the close is the plain 'Bide' one.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+			return sellerWhoseBuyerSpokeAfterOffer(spokeReoffered)
+		},
+	},
+	{
+		name: "seller_whose_reoffer_was_taken_bundle_stands",
+		summary: "LLM-1396: Jefferey took the cheese-only re-offer, which leaves the active set, while the carrot-and-cheese lot " +
+			"still stands. His \"Cheese\" must not come back against the old lot: the newest offer counts in any state, so the " +
+			"lot reads 'yet to answer' and the close is the plain 'Bide' one.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+			return sellerWhoseBuyerSpokeAfterOffer(spokeReofferTaken)
+		},
+	},
+	{
+		name: "seller_whose_only_buyer_spoke_beside_public_offer",
+		summary: "LLM-1396: Jefferey's lot is the only targeted one, beside a public flour offer to the room. The public offer " +
+			"has no one in particular to bide for, so the close drops 'Bide for the others' and ends 'An offer listed above " +
+			"already stands'.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+			return sellerWhoseBuyerSpokeAfterOffer(spokePublicBeside)
+		},
 	},
 	{
 		name: "seller_with_shortfall_lot_at_post",
@@ -7479,39 +7501,52 @@ func sellerWhosePostedOfferWasTaken() (*sim.Snapshot, sim.ActorID, []sim.Warrant
 	}}
 }
 
-// sellerWhoseLotWasAnsweredInWords is the LLM-1396 fixture, cut from the live
+// spokeAfterOfferVariant picks the shape of the LLM-1396 fixture below.
+type spokeAfterOfferVariant int
+
+const (
+	spokeLive         spokeAfterOfferVariant = iota // the live 19:06 turn
+	spokeReoffered                                  // Josiah re-offered cheese alone after the word
+	spokeReofferTaken                               // ... and Jefferey took that cheese-only lot
+	spokePublicBeside                               // Jefferey's lot is the only targeted one; a public lot beside it
+)
+
+// sellerWhoseBuyerSpokeAfterOffer is the LLM-1396 fixture, cut from the live
 // General Store scene of 2026-12-18 (19:04-19:06 UTC). Jefferey asked Josiah
 // Thorne for something to eat; Josiah priced carrots and cheese apart in his
-// words but posted ONE lot to him (a carrot and a wedge of cheese for 8). Jefferey
-// then said only "Cheese". On his next turn Josiah wrote "he's taken my offer …
-// it's settled" and never spoke to him again — no sale was ever made.
+// words but posted ONE lot to him (a carrot and a wedge of cheese for 8).
+// Jefferey then said only "Cheese". Josiah's next turn took Silence Walker's
+// coin with a spoken line, and on the turn after that he wrote "he's taken my
+// offer … it's settled" and never spoke to Jefferey again — no sale was made.
 //
-// warrants is nil on purpose: live, the "Cheese" warrant was spent on an
-// earlier turn, so the word reached Josiah only through "## Recent conversation
-// here". Patience Walker stands in the same huddle with her own flour lot, and
-// she spoke only BEFORE it was posted — the contrast that proves the flag is
-// timed against the offer, not set by any line from the buyer.
-//
-// repostedCheese adds the reply the fix asks for: a cheese-only lot to Jefferey
-// posted after his word. Then his word is answered, both his lots read "yet to
-// answer", and the close falls back to "Bide".
-func sellerWhoseLotWasAnsweredInWords(repostedCheese bool) (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+// warrants is nil on purpose: live, the "Cheese" warrant was spent on the turn
+// that took Silence's coin, so the word reached Josiah only through "## Recent
+// conversation here". His own line to Silence sits AFTER "Cheese" in the ring,
+// which is why a seller's later line must not clear the flag. Patience Walker
+// stands in the same huddle with her own flour lot, and she spoke only BEFORE it
+// was posted — the contrast that proves the flag is timed against the offer.
+func sellerWhoseBuyerSpokeAfterOffer(variant spokeAfterOfferVariant) (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	const (
 		josiahID   = sim.ActorID("josiah")
 		jeffereyID = sim.ActorID("jefferey")
 		patienceID = sim.ActorID("patience")
+		silenceID  = sim.ActorID("silence")
 		store      = sim.StructureID("general_store")
 		huddle     = sim.HuddleID("h1")
 	)
 	now := 1146 // 19:06 local
 	published := time.Date(2026, 12, 18, 19, 6, 0, 0, time.UTC)
 	ago := func(sec int) time.Time { return published.Add(-time.Duration(sec) * time.Second) }
+	flour := &sim.SceneQuote{
+		ID: 1, SellerID: josiahID, TargetBuyer: patienceID,
+		Lines: []sim.QuoteLine{{ItemKind: "flour", Qty: 4}}, Amount: 12,
+		State: sim.SceneQuoteStateActive, CreatedAt: ago(100),
+	}
+	if variant == spokePublicBeside {
+		flour.TargetBuyer = ""
+	}
 	quotes := map[sim.QuoteID]*sim.SceneQuote{
-		1: {
-			ID: 1, SellerID: josiahID, TargetBuyer: patienceID,
-			Lines: []sim.QuoteLine{{ItemKind: "flour", Qty: 4}}, Amount: 12,
-			State: sim.SceneQuoteStateActive, CreatedAt: ago(100),
-		},
+		1: flour,
 		2: {
 			ID: 2, SellerID: josiahID, TargetBuyer: jeffereyID,
 			Lines:  []sim.QuoteLine{{ItemKind: "carrots", Qty: 1}, {ItemKind: "cheese", Qty: 1}},
@@ -7526,13 +7561,18 @@ func sellerWhoseLotWasAnsweredInWords(repostedCheese bool) (*sim.Snapshot, sim.A
 		utter(jeffereyID, "Jefferey", "Do yu have anytjin to eat", 56),
 		utter(josiahID, "Josiah Thorne", "Carrots at three the piece and cheese at five the wedge.", 48),
 		utter(jeffereyID, "Jefferey", "Cheese", 28),
+		utter(josiahID, "Josiah Thorne", "Five it is, Silence — a fair count and I'll not better it. Here's your wedge, and good working to you.", 22),
 	}
-	if repostedCheese {
-		quotes[3] = &sim.SceneQuote{
+	if variant == spokeReoffered || variant == spokeReofferTaken {
+		cheese := &sim.SceneQuote{
 			ID: 3, SellerID: josiahID, TargetBuyer: jeffereyID,
 			Lines: []sim.QuoteLine{{ItemKind: "cheese", Qty: 1}}, Amount: 5,
 			State: sim.SceneQuoteStateActive, CreatedAt: ago(10),
 		}
+		if variant == spokeReofferTaken {
+			cheese.State = sim.SceneQuoteStateTaken
+		}
+		quotes[3] = cheese
 		ring = append(ring, utter(josiahID, "Josiah Thorne", "The cheese alone, then — five coins.", 10))
 	}
 	josiah := &sim.ActorSnapshot{
@@ -7545,10 +7585,10 @@ func sellerWhoseLotWasAnsweredInWords(repostedCheese bool) (*sim.Snapshot, sim.A
 		CurrentHuddleID:   huddle,
 		Coins:             253,
 		Needs:             map[sim.NeedKey]int{},
-		// Covers every lot (the LLM-409 within-on-hand invariant): he still held
-		// 3 cheese live, so stock was not the problem.
+		// Covers every active lot (the LLM-409 within-on-hand invariant): he still
+		// held 3 cheese live, so stock was not the problem.
 		Inventory:     map[sim.ItemKind]int{"carrots": 6, "cheese": 3, "flour": 9},
-		Acquaintances: map[string]sim.Acquaintance{"Jefferey": {}, "Patience Walker": {}},
+		Acquaintances: map[string]sim.Acquaintance{"Jefferey": {}, "Patience Walker": {}, "Silence Walker": {}},
 	}
 	jefferey := &sim.ActorSnapshot{
 		Kind: sim.KindPC, DisplayName: "Jefferey", InsideStructureID: store, CurrentHuddleID: huddle,
@@ -7558,18 +7598,24 @@ func sellerWhoseLotWasAnsweredInWords(repostedCheese bool) (*sim.Snapshot, sim.A
 		Kind: sim.KindNPCShared, DisplayName: "Patience Walker", Role: "goodwife", State: sim.StateIdle,
 		InsideStructureID: store, CurrentHuddleID: huddle, Coins: 28, Needs: map[sim.NeedKey]int{},
 	}
+	silence := &sim.ActorSnapshot{
+		Kind: sim.KindNPCShared, DisplayName: "Silence Walker", Role: "laborer", State: sim.StateIdle,
+		InsideStructureID: store, CurrentHuddleID: huddle, Coins: 3, Needs: map[sim.NeedKey]int{},
+	}
 	snap := &sim.Snapshot{
 		PublishedAt:      published,
 		LocalMinuteOfDay: &now,
 		NeedThresholds:   sim.NeedThresholds{},
-		Actors:           map[sim.ActorID]*sim.ActorSnapshot{josiahID: josiah, jeffereyID: jefferey, patienceID: patience},
-		Quotes:           quotes,
-		PayLedger:        map[sim.LedgerID]*sim.PayLedgerEntry{},
-		Scenes:           map[sim.SceneID]*sim.Scene{},
+		Actors: map[sim.ActorID]*sim.ActorSnapshot{
+			josiahID: josiah, jeffereyID: jefferey, patienceID: patience, silenceID: silence,
+		},
+		Quotes:    quotes,
+		PayLedger: map[sim.LedgerID]*sim.PayLedgerEntry{},
+		Scenes:    map[sim.SceneID]*sim.Scene{},
 		Huddles: map[sim.HuddleID]*sim.Huddle{
 			huddle: {
 				ID:               huddle,
-				Members:          map[sim.ActorID]struct{}{josiahID: {}, jeffereyID: {}, patienceID: {}},
+				Members:          map[sim.ActorID]struct{}{josiahID: {}, jeffereyID: {}, patienceID: {}, silenceID: {}},
 				RecentUtterances: ring,
 			},
 		},

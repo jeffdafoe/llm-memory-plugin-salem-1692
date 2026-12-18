@@ -4827,12 +4827,14 @@ func renderStandingQuotesFromMe(b *strings.Builder, quotes []StandingQuoteView, 
 		return
 	}
 	b.WriteString("## Offers you've put out\n")
-	anyAnswered, anyUnanswered := false, false
+	// LLM-1396: which close to write. "Others" counts only targeted offers whose
+	// buyer has not spoken — a public offer has no one in particular to bide for.
+	anySpoke, anySilentBuyer := false, false
 	for i, q := range quotes {
-		if q.AnsweredInWords {
-			anyAnswered = true
-		} else {
-			anyUnanswered = true
+		if q.SpokeSinceOffer {
+			anySpoke = true
+		} else if q.BuyerName != "" {
+			anySilentBuyer = true
 		}
 		items := formatQuoteLines(q.Lines, nouns)
 		if items == "" {
@@ -4847,8 +4849,8 @@ func renderStandingQuotesFromMe(b *strings.Builder, quotes []StandingQuoteView, 
 		}
 		if q.BuyerName != "" {
 			answer := "they have yet to answer"
-			if q.AnsweredInWords {
-				answer = "they have answered you in words, not yet taken it"
+			if q.SpokeSinceOffer {
+				answer = "they have spoken since your last offer to them, but have not taken it"
 			}
 			fmt.Fprintf(b, "%d. You have %s %s %s for %s — %s%s.\n",
 				i+1, offered, sanitizeInline(q.BuyerName), items, price, answer, q.Ready.clause())
@@ -4865,22 +4867,27 @@ func renderStandingQuotesFromMe(b *strings.Builder, quotes []StandingQuoteView, 
 	// single need IS wrong). The exception is load-bearing: a seller who had
 	// misspoken his price read a flat "do not post it again" as "I cannot correct
 	// it" (LLM-1207).
-	const stands = "an offer listed above already stands — post it again only to change its price or goods.\n"
-	if !anyAnswered {
-		b.WriteString("Bide for an answer; " + stands)
+	const stands = "offer listed above already stands — post it again only to change its price or goods.\n"
+	if !anySpoke {
+		b.WriteString("Bide for an answer; an " + stands)
 		return
 	}
-	// LLM-1396: a buyer answered "Cheese" to a carrots-and-cheese lot, and the
-	// seller read the word as the sale, said "it's settled", and never spoke to
-	// him again. So the close says plainly that words settle nothing, and that a
-	// buyer who answered is owed a reply — not a "Bide", which fits only a buyer
-	// who has said nothing. The reply is ONE terminal call either way (the
-	// terminal-verb rule): sell, with its say carrying the words, when they asked
-	// for part of the lot or another price (speak first would end the turn
-	// before the offer posts, LLM-343); otherwise speak.
-	b.WriteString("Words do not settle an offer; only the buyer's own take does. A buyer who has answered you in words is owed a reply: if they asked for part of it or another price, sell them just that, your answer in say; if not, speak to what they said. ")
-	if anyUnanswered {
-		b.WriteString("Bide for the others; " + stands)
+	// LLM-1396: a buyer said "Cheese" to a carrots-and-cheese lot, and the seller
+	// read the word as the sale, said "it's settled", and never spoke to him
+	// again. So the close says plainly that words do not take an offer, and it
+	// leads with what the seller may do instead of "Bide", which fits only a
+	// buyer who has said nothing. The line above only observes that the buyer
+	// spoke (the ring cannot tell to whom), so the close leaves whether to reply
+	// to the seller and names the two ways as alternatives, each ONE terminal
+	// call (the terminal-verb rule): sell carries its words in say (speak first
+	// would end the turn before the offer posts, LLM-343), or speak alone. The
+	// speak way is a plain verb, not "use speak": the LLM-350 golden invariant
+	// reads "use speak" on a line that names sell as two calls in one cue.
+	// "If you will change" keeps the choice his: a buyer naming another price
+	// is not a price he must take.
+	b.WriteString("Words do not take an offer; only the buyer's own take settles it. If you will change an offer for one who has spoken — to part of it, or another price — use sell, your reply in its say. Otherwise, if a reply is needed, simply speak it. ")
+	if anySilentBuyer {
+		b.WriteString("Bide for the others; an " + stands)
 		return
 	}
 	b.WriteString("An " + stands)
