@@ -16,6 +16,9 @@ const TESTS := [
     "_test_rests_docked_at_content_minimum",
     "_test_grip_centered_on_top_edge",
     "_test_click_saves_nothing",
+    "_test_sideways_drag_keeps_capped_preference",
+    "_test_drag_blocked_when_floor_above_cap",
+    "_test_moved_dock_grip_still_takes_a_press",
     "_test_drag_up_saves_the_request",
     "_test_drag_to_floor_resets_to_automatic",
     "_test_saved_height_is_capped_not_raised",
@@ -142,9 +145,9 @@ func _press_grip(at_y: float) -> void:
     _talk._on_resize_grip_input(press)
 
 
-func _move_to(at_y: float) -> void:
+func _move_to(at_y: float, at_x: float = 640.0) -> void:
     var motion := InputEventMouseMotion.new()
-    motion.global_position = Vector2(640, at_y)
+    motion.global_position = Vector2(at_x, at_y)
     _talk._input(motion)
 
 
@@ -188,6 +191,72 @@ func _test_click_saves_nothing() -> void:
     _release()
     _check("a click keeps the saved height", _talk._persisted_panel_height, 300.0)
     _check("a click writes no file", FileAccess.file_exists(HEIGHT_PATH), false)
+    _done()
+
+
+func _test_sideways_drag_keeps_capped_preference() -> void:
+    await _open_panel()
+    var cap: float = _viewport().y * 0.5
+    _talk._persisted_panel_height = cap + 200.0
+    _talk._update_responsive_layout()
+    await _settle()
+    _check_near("a preference past the cap shows capped", _sheet().size.y, cap)
+    _press_grip(500.0)
+    _move_to(500.0, 900.0)
+    _release()
+    _check("a sideways move keeps the preference", _talk._persisted_panel_height, cap + 200.0)
+    _check("a sideways move writes no file", FileAccess.file_exists(HEIGHT_PATH), false)
+    # Up and back down to where it started: no change, nothing saved.
+    _press_grip(500.0)
+    _move_to(450.0)
+    _move_to(500.0)
+    _release()
+    _check("a drag back to its start keeps the preference", _talk._persisted_panel_height, cap + 200.0)
+    _done()
+
+
+func _test_drag_blocked_when_floor_above_cap() -> void:
+    await _open_panel()
+    _talk._persisted_panel_height = 300.0
+    # Content taller than half the screen, as our keyboard on a short screen.
+    _talk.log_scroll.custom_minimum_size.y = _viewport().y
+    await _settle()
+    var start: float = _sheet().size.y
+    _check("the floor is above the cap", _sheet().get_minimum_size().y > _viewport().y * 0.5, true)
+    _press_grip(500.0)
+    _move_to(300.0)
+    await _settle()
+    _check_near("no room to drag: the height stays", _sheet().size.y, start)
+    _release()
+    _check("a blocked drag keeps the preference", _talk._persisted_panel_height, 300.0)
+    _check("a blocked drag writes no file", FileAccess.file_exists(HEIGHT_PATH), false)
+    _done()
+
+
+func _test_moved_dock_grip_still_takes_a_press() -> void:
+    await _open_panel()
+    var before := (_talk.resize_grip as Control).get_global_rect()
+    var size_before: Vector2 = _sheet().size
+    # Move the dock without resizing the sheet: lift it 60 off the bottom.
+    _talk.sheet_anchor.add_theme_constant_override("margin_bottom", 60)
+    await _settle()
+    var sheet := _sheet().get_global_rect()
+    var grip := (_talk.resize_grip as Control).get_global_rect()
+    _check("the sheet kept its size", sheet.size, size_before)
+    _check_near("the grip moved with the sheet", grip.position.y, before.position.y - 60.0)
+    _check("the moved grip is still inside the sheet", sheet.encloses(grip), true)
+    # A real press through the viewport at the grip's new center starts a drag.
+    var press := InputEventMouseButton.new()
+    press.button_index = MOUSE_BUTTON_LEFT
+    press.pressed = true
+    press.position = grip.get_center()
+    press.global_position = grip.get_center()
+    # In viewport coordinates: the headless window is smaller than the
+    # viewport, and push_input would otherwise rescale the position.
+    root.push_input(press, true)
+    await process_frame
+    _check("a press on the moved grip starts a drag", _talk._resize_dragging, true)
+    _release()
     _done()
 
 

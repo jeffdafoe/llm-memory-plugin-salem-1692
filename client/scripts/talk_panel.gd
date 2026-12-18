@@ -67,10 +67,9 @@ var resize_grip: Control = null
 var _resize_dragging: bool = false
 var _resize_start_mouse: Vector2 = Vector2.ZERO
 var _resize_start_height: float = 0.0
-# The height the current drag asks for, and whether the pointer moved at
-# all since the press (a plain click saves nothing).
+# The height the current drag asks for. It starts equal to
+# _resize_start_height; a release saves only when the two differ.
 var _resize_requested_height: float = 0.0
-var _resize_moved: bool = false
 # The grip's hit area; the bar drawn inside it is smaller.
 const RESIZE_GRIP_SIZE := Vector2(64.0, 10.0)
 const RESIZE_GRIP_BAR := Vector2(40.0, 4.0)
@@ -950,13 +949,13 @@ func _on_resize_grip_input(event: InputEvent) -> void:
         return
     if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
         _resize_dragging = true
-        _resize_moved = false
         _resize_start_mouse = event.global_position
         # The rendered height, not custom_minimum_size.y: that is 0 (or
         # below the content's minimum) while the panel sits at its
         # smallest, and starting from it would leave a dead zone at the
         # start of an upward drag.
         _resize_start_height = talk_sheet.size.y
+        _resize_requested_height = _resize_start_height
 
 
 # Global drag motion + release. Active only while _resize_dragging is
@@ -973,25 +972,30 @@ func _input(event: InputEvent) -> void:
         # Top-edge grip: dragging up (negative delta.y) grows the panel.
         # The width stays as _update_responsive_layout set it. Clamped to
         # the content's minimum while dragging so there is no dead zone.
-        _resize_requested_height = clampf(_resize_start_height - delta.y,
-                talk_sheet.get_minimum_size().y, _max_panel_height())
-        _resize_moved = true
-        talk_sheet.custom_minimum_size.y = _resize_requested_height
+        # With the content already at or above the cap (our keyboard up on
+        # a short screen) there is no room to drag in: nothing changes.
+        var floor_height: float = talk_sheet.get_minimum_size().y
+        var ceiling: float = _max_panel_height()
+        if floor_height < ceiling:
+            _resize_requested_height = clampf(_resize_start_height - delta.y, floor_height, ceiling)
+            talk_sheet.custom_minimum_size.y = _resize_requested_height
         get_viewport().set_input_as_handled()
     elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
         _resize_dragging = false
-        # A press with no drag saves nothing, so a click cannot overwrite
-        # the saved height with one capped for a smaller window. A drag
-        # down to the content's floor means "back to automatic" (0): the
-        # floor is not a preference, and it changes with our keyboard and
-        # the Village tab.
-        if _resize_moved:
+        # Only a drag that changed the height saves: a click, or a sideways
+        # or blocked drag, cannot overwrite the saved height with one capped
+        # for a smaller window. A drag down to the content's floor means
+        # "back to automatic" (0): the floor is not a preference, and it
+        # changes with our keyboard and the Village tab.
+        if absf(_resize_requested_height - _resize_start_height) >= 1.0:
             if _resize_requested_height <= talk_sheet.get_minimum_size().y:
                 _persisted_panel_height = 0.0
             else:
                 _persisted_panel_height = _resize_requested_height
-            talk_sheet.custom_minimum_size.y = minf(_persisted_panel_height, _max_panel_height())
             _save_persisted_panel_height()
+        # Back to the saved preference (0 = automatic) whether or not this
+        # drag saved one, so no live drag height outlives the drag.
+        talk_sheet.custom_minimum_size.y = minf(_persisted_panel_height, _max_panel_height())
         get_viewport().set_input_as_handled()
 
 
