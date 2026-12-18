@@ -3249,8 +3249,12 @@ func _relayout() -> void:
     # top would draw its hidden rows in that room, so then it reaches only to
     # the window's top: they show faded behind the title row (_place_fades),
     # and a bubble rises as far as the window.
+    # Zoomed in (LLM-1400), the room stays inside the window's frame: nothing
+    # of it shows behind the title row, which looks as it does at the fit.
     var headroom := 0.0
-    if _view.y < size.y:
+    if k > _fit_k:
+        headroom = 0.0
+    elif _view.y < size.y:
         headroom = _head_band()
     elif scrolls():
         headroom = BUBBLE_HEADROOM / _stretch.y

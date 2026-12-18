@@ -7239,6 +7239,10 @@ func _test_room_zoom() -> void:
     _check("zoomed in: part of the room shows", _panel.scrolls(), true)
     _check("the window keeps its size: only the room in it grows", _panel.stage.custom_minimum_size, shown)
     _check("and shows less of the room", _panel._view, _panel.view_for(window, size, fit + 1))
+    _panel._set_pan(Vector2(0, size.y))
+    var top := _panel._fades[SIDE_TOP] as Control
+    _check("zoomed: nothing of the room behind the title row", [_panel._clip.position.y, _panel._clip.clip_contents], [0.0, true])
+    _check("its soft top edge inside the picture", [top.visible, top.position.y, top.size.y], [true, 0.0, _panel.FADE_DEPTH])
     # A step more: the room already overflows both ways, so the point under
     # the pointer stays under it.
     var focus: Vector2 = _panel.stage.custom_minimum_size * Vector2(0.3, 0.6)
