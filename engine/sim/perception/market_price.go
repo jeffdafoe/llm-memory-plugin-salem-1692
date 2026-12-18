@@ -58,12 +58,14 @@ func liveVillagePrice(snap *sim.Snapshot, item sim.ItemKind) (villagePrice, bool
 // the good's own noun: "folk snap up all there is" reads right for flour and for
 // nails alike. No numbers: the scene says how it moves, the price says what it
 // fetches.
+//
+// LLM-1386: the steady tier has no words. A good that sells steadily needs no
+// comment, and a reseller like Josiah, who lists some 47 goods, had the phrase
+// on most of them; silence is the steady tier's volume.
 func movementPhrase(m sim.MarketMovement) string {
 	switch m {
 	case sim.MarketMovementSnappedUp:
 		return "folk snap up all there is"
-	case sim.MarketMovementSteady:
-		return "folk buy steadily"
 	case sim.MarketMovementSlow:
 		return "few are buying"
 	case sim.MarketMovementUnsold:
@@ -71,6 +73,11 @@ func movementPhrase(m sim.MarketMovement) string {
 	}
 	return ""
 }
+
+// unsoldWaresPhrase is the unsold words on a "## What your wares fetch" line
+// (LLM-1386). Shorter than the movementPhrase wording, and it names what sat
+// unsold, so it can't be read as the price having sat.
+const unsoldWaresPhrase = "stock on offer has sat unsold this past while"
 
 // makingsCost is what one batch of a made good costs its maker in makings, as
 // the wares cue states it (LLM-226, LLM-475). Batch prices each input at the

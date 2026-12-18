@@ -251,7 +251,15 @@ func TestRequestInTheRoom(t *testing.T) {
 		village["the log of the talk panel"] = fmt.Sprintf("%+v", w.ActionLog)
 		village["the boards"] = strings.Join(sim.TownNoticeLines(w, d.time()), "\n")
 	})
-	snap := d.w.Published()
+	// The world builds its snapshot on the wall clock (time.Now()), but this village's
+	// clock stands on 15 December. A ruling stays in the snapshot for only
+	// CourtRulingNoticeDays, so after 18 December the snapshot drops it, and the ticker
+	// and the prompts below would hold nothing to check (LLM-1388). A copy of the
+	// snapshot gets the ruling as the snapshot holds it on the day of the court.
+	published := *d.w.Published()
+	snap := &published
+	ruled := d.courtCase(c.ID)
+	snap.CourtRecentRulings = []sim.CourtRecentRuling{{Case: ruled, Day: ruled.RuledAt.Format("2 January")}}
 	village["the ticker"] = fmt.Sprintf("%+v", sim.CourtTickerLines(snap))
 	prompts := ""
 	d.change(func(w *sim.World) {
