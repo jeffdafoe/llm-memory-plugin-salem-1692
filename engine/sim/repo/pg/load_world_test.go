@@ -82,6 +82,9 @@ func (fakeOrders) SaveSnapshot(_ context.Context, _ sim.Tx, _ map[sim.OrderID]*s
 func (fakeOrders) LoadRecentPrices(_ context.Context, _ time.Time, _ int) ([]sim.PriceBookSeedRecord, error) {
 	return nil, nil
 }
+func (fakeOrders) LoadMarketHistory(_ context.Context, _ time.Time) ([]sim.MarketEvent, error) {
+	return nil, nil
+}
 func (fakeOrders) WriteOrderlessSettlement(_ context.Context, _ *sim.PayLedgerEntry, _ time.Time) error {
 	return nil
 }

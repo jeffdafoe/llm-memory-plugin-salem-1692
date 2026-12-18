@@ -73,6 +73,7 @@ func RegisterCoreTickers(w *World) {
 	w.RegisterTicker("huddle_silence_sweep", effectiveHuddleSilenceSweepCadence(w.Settings))
 	w.RegisterTicker("huddle_loop_sweep", effectiveHuddleLoopSweepCadence(w.Settings))
 	w.RegisterTicker("scene_quote_sweep", effectiveSceneQuoteSweepCadence(w.Settings))
+	w.RegisterTicker("pricing", effectivePricingInterval(w.Settings.Pricing)) // LLM-1379: market price recompute
 
 	// The odd one out: not a substrate driver but the world command path's own
 	// liveness probe (LLM-402). It is declared here with the rest so ticker_stale

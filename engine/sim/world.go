@@ -45,6 +45,14 @@ type WorldEnvironment struct {
 	LastSnowTierEmitted     SnowTier        // the tier the last SnowTierChanged carried, the emit dedupe (snow.go). Transient — FinalizeLoad sets it to the loaded cover's tier.
 	DurableLogSeq           int64           // the number of the last row given to the durable action log (LLM-1370). Durable — persisted in world_state.durable_log_seq with the purses: after a crash, a row with a higher number tells of something that the saved world does not know (repo/pg/undone_actions.go).
 	SightingsSince          time.Time       // when the sighting record began, the first sweep ever (sighting_ledger.go, LLM-1110). Durable — persisted in world_state.sightings_since: a "have not seen" line claims only the span since then, and that span must survive restarts. Zero until the first sweep.
+
+	// MarketPrices is the market price of each good (pricing.go, LLM-1379).
+	// Durable — persisted in world_state.market_prices: a price moves at most a
+	// few percent a day and the village restarts several times a day, so an
+	// in-memory price would be reset to the reference before it could go
+	// anywhere. REPLACED whole by each recompute, never edited in place, so the
+	// snapshot and the checkpoint may share it.
+	MarketPrices map[ItemKind]MarketPrice
 }
 
 // WorldSettings carries world-level config — checkpoint cadence, phase
@@ -1072,6 +1080,10 @@ type WorldSettings struct {
 	// directly-constructed test snapshot) means the feature is off.
 	MerchantCoinFloor int
 
+	// Pricing is the pricing_* family (LLM-1379): how the market price of each
+	// good is worked out from supply and demand. See pricing_settings.go.
+	Pricing PricingSettings
+
 	// EcoEnabled is eco mode's master switch (LLM-313): when true and no player
 	// character has a fresh presence stamp (AudienceActive), the reactor paces
 	// social/economy warrant cycles by EcoSocialGap/EcoEconomyGap, the plain idle
@@ -1680,6 +1692,7 @@ type World struct {
 	courtAfter         *courtAfter  // the Magistrate has left, and the people may stay (court_after.go)
 	courtQuestions     uint64       // the number of the court's last question (court_question.go)
 	sightingTick       sightingTickerState
+	pricingTick        pricingTickerState
 	grazerTick         grazerTickerState
 	sceneQuoteSweep    sceneQuoteSweepState
 	payLedgerSweep     payLedgerSweepState
@@ -1688,6 +1701,13 @@ type World struct {
 	huddleSilenceSweep huddleSilenceSweepState
 	huddleLoopSweep    huddleLoopSweepState
 	ecoConcludeSweep   ecoConcludeSweepState
+
+	// marketLog is the price engine's record of sales and unmet demand
+	// (market_log.go, LLM-1379); pricingRows and pricingComputedAt are the last
+	// recompute's result, read by the umbilical /pricing route. All in-memory.
+	marketLog         []MarketEvent
+	pricingRows       []PricingRow
+	pricingComputedAt time.Time
 
 	// waterfowl is the per-duck transient wander state (LLM-579). Lazily
 	// created by the waterfowl ticker; never checkpointed or snapshotted —
@@ -2487,6 +2507,18 @@ func (w *World) FinalizeLoad(ctx context.Context) error {
 		log.Printf("sim: FinalizeLoad price-book seed: %v (continuing with empty book)", err)
 	} else {
 		w.SeedPriceBook(seedRecords)
+	}
+
+	// Market-record seed (LLM-1379): every accepted one-good sale over the price
+	// engine's retention span, so demand and "last sold" read right from the
+	// first recompute after a restart. Non-fatal like the price-book seed, but
+	// not harmless: with an empty record every good with stock reads as not
+	// selling and drifts down at pricing_stale_step_pct_per_day until sales
+	// refill it, so the failure is logged loudly.
+	if events, err := w.repo.Orders.LoadMarketHistory(ctx, time.Now().UTC().Add(-marketRetention(w.Settings.Pricing))); err != nil {
+		log.Printf("sim: FinalizeLoad market-record seed: %v (continuing with an empty record)", err)
+	} else {
+		w.SeedMarketLog(events)
 	}
 
 	w.republish()

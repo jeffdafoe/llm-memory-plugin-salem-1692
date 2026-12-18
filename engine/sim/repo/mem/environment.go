@@ -75,6 +75,8 @@ func NewEnvironmentRepo() *EnvironmentRepo {
 			GarmentThreadbareFractionX100: sim.DefaultGarmentThreadbareFractionX100,
 			// Wholesale factor pack + purse (LLM-410) — mirror the pg parse fallbacks so a
 			// mem-backed factor spawns with a full bale and a heavy purse like prod.
+			// Market pricing (LLM-1379) — the same defaults the pg loader seeds.
+			Pricing:                sim.DefaultPricingSettings(),
 			VisitorFactorPackUnits: sim.DefaultVisitorFactorPackUnits,
 			VisitorFactorPurseMin:  sim.DefaultVisitorFactorPurseMin,
 			VisitorFactorPurseMax:  sim.DefaultVisitorFactorPurseMax,

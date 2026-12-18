@@ -60,7 +60,7 @@ func NewEnvironmentRepo(pool Pool) *EnvironmentRepo {
 const loadWorldStateSQL = `
 SELECT phase, last_transition_at, last_rotation_at, weather, atmosphere, last_needs_tick_at,
        town_chest_coins, input_shortages, last_carter_at, omens, snow_cover_x100, sightings_since,
-       durable_log_seq
+       durable_log_seq, market_prices
   FROM world_state
  WHERE id = 1`
 
@@ -82,9 +82,9 @@ const upsertWorldStateSQL = `
 INSERT INTO world_state (
     id, phase, last_transition_at, last_rotation_at,
     weather, atmosphere, last_needs_tick_at, town_chest_coins, input_shortages, last_carter_at, omens,
-    snow_cover_x100, sightings_since, durable_log_seq
+    snow_cover_x100, sightings_since, durable_log_seq, market_prices
 ) VALUES (
-    1, $1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10::jsonb, $11, $12, $13
+    1, $1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10::jsonb, $11, $12, $13, $14::jsonb
 )
 ON CONFLICT (id) DO UPDATE SET
     phase              = EXCLUDED.phase,
@@ -99,7 +99,8 @@ ON CONFLICT (id) DO UPDATE SET
     omens              = EXCLUDED.omens,
     snow_cover_x100    = EXCLUDED.snow_cover_x100,
     sightings_since    = EXCLUDED.sightings_since,
-    durable_log_seq    = EXCLUDED.durable_log_seq`
+    durable_log_seq    = EXCLUDED.durable_log_seq,
+    market_prices      = EXCLUDED.market_prices`
 
 // Load reads the world_state singleton + every setting row, returning
 // a fully populated (env, phase, settings) triple. Missing setting rows
@@ -140,12 +141,13 @@ func (r *EnvironmentRepo) loadWorldState(ctx context.Context) (sim.WorldEnvironm
 		snowCoverX100       int
 		sightingsSince      *time.Time
 		durableLogSeq       int64
+		marketPrices        []byte
 	)
 	err := r.pool.QueryRow(ctx, loadWorldStateSQL).Scan(
 		&phase, &lastTransitionAt, &lastRotationAt,
 		&weather, &atmosphere, &lastNeedsTickAt,
 		&townChest, &inputShortages, &lastCarterAt, &omens, &snowCoverX100, &sightingsSince,
-		&durableLogSeq,
+		&durableLogSeq, &marketPrices,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -187,6 +189,18 @@ func (r *EnvironmentRepo) loadWorldState(ctx context.Context) (sim.WorldEnvironm
 			log.Printf("pg environment Load: world_state.input_shortages unreadable (%v); starting with none", err)
 		} else {
 			env.InputShortages = shortages
+		}
+	}
+	// Market prices (LLM-1379): a jsonb object keyed by good, '{}' when none. A
+	// malformed document (only reachable from an out-of-band edit) is logged and
+	// read as no prices — every good then starts again at its reference, a
+	// setback for the market and never a failed boot.
+	if len(marketPrices) > 0 {
+		var prices map[sim.ItemKind]sim.MarketPrice
+		if err := json.Unmarshal(marketPrices, &prices); err != nil {
+			log.Printf("pg environment Load: world_state.market_prices unreadable (%v); starting with none", err)
+		} else {
+			env.MarketPrices = prices
 		}
 	}
 	// Omens (LLM-843): a jsonb object, '{}' when none. A malformed document (only
@@ -579,6 +593,11 @@ func buildSettings(values map[string]string) sim.WorldSettings {
 	// sticks and disables the conserve gate (the off-switch, like labor_produce_boost_pct).
 	s.MerchantCoinFloor = parseIntSetting(values, "merchant_coin_floor", sim.MerchantCoinFloorDefault)
 
+	// Market pricing (LLM-1379). Each key seeds the ticket's default only when it
+	// has no row; a live write through /umbilical/settings/set persists at the
+	// next checkpoint like every registered key.
+	s.Pricing = loadPricingSettings(values)
+
 	// Eco mode (LLM-313). ON by default — unset seeds enabled with the default gaps;
 	// an explicit false/0 sticks (eco_enabled false kills the whole feature; a zero
 	// gap disables that bucket's throttle individually). Eco paces an unwatched
@@ -610,6 +629,73 @@ func buildSettings(values map[string]string) sim.WorldSettings {
 	s.NPCAwaitReplyWindow = parseDurationSetting(values, "npc_await_reply_window_seconds", sim.DefaultNPCAwaitReplyWindow)
 
 	return s
+}
+
+// loadPricingSettings reads the pricing_* family (LLM-1379). The loader stays
+// permissive, as for every other key: a malformed or out-of-range row falls back
+// to its default and is logged, so a bad edit cannot stop the village booting;
+// the registry refuses the same value on a live write.
+func loadPricingSettings(values map[string]string) sim.PricingSettings {
+	p := sim.DefaultPricingSettings()
+	p.RecomputeInterval = parseDurationSetting(values, "pricing_recompute_interval_seconds", sim.DefaultPricingRecomputeInterval)
+	p.MaxStepPctPerDay = parseIntSetting(values, "pricing_max_step_pct_per_day", sim.DefaultPricingMaxStepPctPerDay)
+	p.SensitivityPct = parseIntSetting(values, "pricing_sensitivity_pct", sim.DefaultPricingSensitivityPct)
+	p.ReversionPctPerDay = parseIntSetting(values, "pricing_reversion_pct_per_day", sim.DefaultPricingReversionPctPerDay)
+	p.StaleStepPctPerDay = parseIntSetting(values, "pricing_stale_step_pct_per_day", sim.DefaultPricingStaleStepPctPerDay)
+	p.FloorPct = parseIntSetting(values, "pricing_floor_pct", sim.DefaultPricingFloorPct)
+	p.CeilingPct = parseIntSetting(values, "pricing_ceiling_pct", sim.DefaultPricingCeilingPct)
+	p.CostMarginPct = parseIntSetting(values, "pricing_cost_margin_pct", sim.DefaultPricingCostMarginPct)
+	p.WindowDays = parseIntSetting(values, "pricing_window_days", sim.DefaultPricingWindowDays)
+	p.TargetCoverDays = parseIntSetting(values, "pricing_target_cover_days", sim.DefaultPricingTargetCoverDays)
+	p.DeadbandPct = parseIntSetting(values, "pricing_deadband_pct", sim.DefaultPricingDeadbandPct)
+	p.MinSales = parseIntSetting(values, "pricing_min_sales", sim.DefaultPricingMinSales)
+	p.StaleDays = parseIntSetting(values, "pricing_stale_days", sim.DefaultPricingStaleDays)
+	p.UnmetDemandWeightPct = parseIntSetting(values, "pricing_unmet_demand_weight_pct", sim.DefaultPricingUnmetDemandWeightPct)
+
+	assist := parseStringSetting(values, "pricing_engine_assist", string(sim.DefaultPricingEngineAssist))
+	if v, err := sim.ParsePricingAssist(assist); err == nil {
+		p.EngineAssist = v
+	} else {
+		log.Printf("repo/pg: setting pricing_engine_assist: %v; using default %q", err, sim.DefaultPricingEngineAssist)
+	}
+	overrides := parseStringSetting(values, "pricing_overrides", sim.DefaultPricingOverrides)
+	if v, err := sim.ParsePricingOverrides(overrides); err == nil {
+		p.Overrides = v
+	} else {
+		log.Printf("repo/pg: setting pricing_overrides: %v; using none", err)
+	}
+
+	// The registry's bounds, applied here as fall-backs to the default. Each
+	// value outside them would break a rule outright (a zero target divides by
+	// zero, a floor above the reference pins every price), not merely tune it.
+	clampPricing := func(key string, v *int, ok bool, def int) {
+		if !ok {
+			log.Printf("repo/pg: setting %s=%d is out of range; using default %d", key, *v, def)
+			*v = def
+		}
+	}
+	for _, f := range []struct {
+		key string
+		v   *int
+		def int
+	}{
+		{"pricing_max_step_pct_per_day", &p.MaxStepPctPerDay, sim.DefaultPricingMaxStepPctPerDay},
+		{"pricing_sensitivity_pct", &p.SensitivityPct, sim.DefaultPricingSensitivityPct},
+		{"pricing_reversion_pct_per_day", &p.ReversionPctPerDay, sim.DefaultPricingReversionPctPerDay},
+		{"pricing_stale_step_pct_per_day", &p.StaleStepPctPerDay, sim.DefaultPricingStaleStepPctPerDay},
+		{"pricing_cost_margin_pct", &p.CostMarginPct, sim.DefaultPricingCostMarginPct},
+		{"pricing_deadband_pct", &p.DeadbandPct, sim.DefaultPricingDeadbandPct},
+		{"pricing_min_sales", &p.MinSales, sim.DefaultPricingMinSales},
+		{"pricing_unmet_demand_weight_pct", &p.UnmetDemandWeightPct, sim.DefaultPricingUnmetDemandWeightPct},
+	} {
+		clampPricing(f.key, f.v, *f.v >= 0, f.def)
+	}
+	clampPricing("pricing_floor_pct", &p.FloorPct, p.FloorPct >= 0 && p.FloorPct <= 100, sim.DefaultPricingFloorPct)
+	clampPricing("pricing_ceiling_pct", &p.CeilingPct, p.CeilingPct >= 100, sim.DefaultPricingCeilingPct)
+	clampPricing("pricing_window_days", &p.WindowDays, p.WindowDays >= 1 && p.WindowDays <= sim.PricingMaxWindowDays, sim.DefaultPricingWindowDays)
+	clampPricing("pricing_target_cover_days", &p.TargetCoverDays, p.TargetCoverDays >= 1, sim.DefaultPricingTargetCoverDays)
+	clampPricing("pricing_stale_days", &p.StaleDays, p.StaleDays >= 0 && p.StaleDays <= sim.PricingMaxWindowDays, sim.DefaultPricingStaleDays)
+	return p
 }
 
 // loadNeedThresholds walks the sim.Needs registry and pulls each
@@ -838,6 +924,16 @@ func (r *EnvironmentRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, env sim.W
 	if err != nil {
 		return fmt.Errorf("pg environment SaveSnapshot: encode input_shortages: %w", err)
 	}
+	// Market prices (LLM-1379): a nil map writes '{}' so the NOT NULL column
+	// always holds an object.
+	prices := env.MarketPrices
+	if prices == nil {
+		prices = map[sim.ItemKind]sim.MarketPrice{}
+	}
+	pricesJSON, err := json.Marshal(prices)
+	if err != nil {
+		return fmt.Errorf("pg environment SaveSnapshot: encode market_prices: %w", err)
+	}
 	omensJSON, err := json.Marshal(env.Omens)
 	if err != nil {
 		return fmt.Errorf("pg environment SaveSnapshot: encode omens: %w", err)
@@ -866,6 +962,7 @@ func (r *EnvironmentRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, env sim.W
 		env.SnowCoverX100,     // $11 snow_cover_x100 (LLM-850)
 		sightingsSinceArg,     // $12 sightings_since (LLM-1110, nullable)
 		env.DurableLogSeq,     // $13 durable_log_seq (LLM-1370)
+		string(pricesJSON),    // $14 market_prices (LLM-1379)
 	); err != nil {
 		return fmt.Errorf("pg environment SaveSnapshot: upsert: %w", err)
 	}

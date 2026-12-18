@@ -771,3 +771,73 @@ func orderStateToFulfillment(s sim.OrderState) (string, error) {
 		return "", fmt.Errorf("unknown OrderState %q", s)
 	}
 }
+
+// loadMarketHistorySQL reads every accepted one-good row since $1 for the price
+// engine's market record (LLM-1379, sim/market_log.go). Unlike the price-book
+// seed it is not capped per (seller, good) — the price engine counts demand, so
+// it needs every sale in the window — and it keeps barter rows, which move goods
+// as surely as coin does. A bundle row (item_kind NULL) is left out because its
+// goods are not on it; the live subscriber skips bundles too, so the two agree.
+// resolved_at is the accept time, the moment the live path records.
+const loadMarketHistorySQL = `
+SELECT id, seller_id, buyer_id, item_kind, qty, cardinality(consumer_actor_ids),
+       resolved_at, fulfillment_status
+  FROM pay_ledger
+ WHERE state = 'accepted'
+   AND item_kind IS NOT NULL
+   AND resolved_at >= $1
+ ORDER BY resolved_at, id`
+
+// LoadMarketHistory returns the accepted one-good sales since `since`, oldest
+// first, for World.SeedMarketLog. A row whose order expired is returned as
+// unmet demand (Unmet true): the buyer was refunded and never got the good,
+// which is how the live OrderExpired subscriber records it too. Read-only seed
+// path against the pool, like LoadRecentPrices.
+func (r *OrdersRepo) LoadMarketHistory(ctx context.Context, since time.Time) ([]sim.MarketEvent, error) {
+	rows, err := r.pool.Query(ctx, loadMarketHistorySQL, since)
+	if err != nil {
+		return nil, fmt.Errorf("pg orders LoadMarketHistory query: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]sim.MarketEvent, 0)
+	for rows.Next() {
+		var (
+			id          int64
+			sellerID    string
+			buyerID     string
+			itemKind    string
+			qty         *int
+			consumerCnt *int
+			at          time.Time
+			fulfillment *string
+		)
+		if err := rows.Scan(&id, &sellerID, &buyerID, &itemKind, &qty, &consumerCnt, &at, &fulfillment); err != nil {
+			return nil, fmt.Errorf("pg orders LoadMarketHistory scan: %w", err)
+		}
+		consumers := 1
+		if consumerCnt != nil && *consumerCnt > 1 {
+			consumers = *consumerCnt
+		}
+		units := int64(0)
+		if qty != nil {
+			units = sim.ObservationUnits(sim.PriceObservation{Qty: *qty, Consumers: consumers})
+		}
+		if units <= 0 {
+			continue
+		}
+		out = append(out, sim.MarketEvent{
+			LedgerID: sim.LedgerID(id),
+			Item:     sim.ItemKind(itemKind),
+			SellerID: sim.ActorID(sellerID),
+			BuyerID:  sim.ActorID(buyerID),
+			Units:    int(min(units, int64(1<<31-1))),
+			At:       at,
+			Unmet:    fulfillment != nil && *fulfillment == string(sim.OrderStateExpired),
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("pg orders LoadMarketHistory iter: %w", err)
+	}
+	return out, nil
+}
