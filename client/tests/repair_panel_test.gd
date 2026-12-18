@@ -920,6 +920,18 @@ func _test_crosswise_touch_aims_first() -> void:
     _check("shown again, it aims", g.aimed, g.order[1])
     g.release()
     _check("released: no aim", g.aimed, -1)
+    # A key strike (a phone with a keyboard) spends the aim too.
+    g.update(g.show_len() + 0.01)
+    g.touch_pos(head.call(g.order[1]))
+    _check("aimed, then the right nail by key: driven, the aim spent", [g.press(g.order[0]), g.driven[g.order[0]], g.aimed], [Games.Result.PROGRESS, true, -1])
+    g.touch_pos(head.call(g.order[1]))
+    _check("aimed, then a wrong nail by key: it springs, the aim spent", [g.press(g.order[2]), g.aimed], [Games.Result.FAIL, -1])
+    waited = 0.0
+    while (g.spring_in > 0.0 or g.sprung_left > 0.0 or g.showing) and waited < 10.0:
+        g.update(0.05)
+        waited += 0.05
+    _check("the replay starts with no aim", [g.showing, g.sprung_left, g.aimed], [false, 0.0, -1])
+    g.release()
     g.aims = false
     g.update(g.show_len() + 0.01)
     _check("without touch the prompt is the hint", g.prompt(), g.hint())

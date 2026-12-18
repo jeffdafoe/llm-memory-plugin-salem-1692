@@ -772,6 +772,8 @@ class Crosswise:
         if i < 0 or driven[i]:
             return Result.NONE
         last = i
+        # Any strike spends the aim, a key's too.
+        aimed = -1
         if i != order[next]:
             springs += 1
             spring_in = SPRING_AT
@@ -795,7 +797,6 @@ class Crosswise:
         if i != aimed:
             aimed = i
             return -1
-        aimed = -1
         return i
 
     func release() -> void:
