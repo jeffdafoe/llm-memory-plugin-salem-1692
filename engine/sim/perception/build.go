@@ -1399,12 +1399,13 @@ func buildInventoryView(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSna
 				noun = cn
 			}
 		}
+		use := inventoryItemUse(snap, a, kind)
 		out = append(out, InventoryItem{
 			Label:     label,
 			CountNoun: noun,
 			Qty:       qty,
-			Use:       inventoryItemUse(snap, a, kind),
-			PackNote:  candlePackNote(a, kind),
+			Use:       use,
+			PackNote:  candlePackNote(a, use),
 			// LLM-445: the eat-here disposition + barterability travel with the
 			// item so render can annotate the carry line and key the coinless
 			// barter cue on goods the resolver would actually accept.
@@ -1472,9 +1473,10 @@ const candleUse = "for a lantern"
 
 // candlePackNote is the carry line's "you have none" after the candle's note,
 // for a pack with no horn lantern (Josiah stocks both). It is about the pack,
-// not the candle, so the for-sale listing does not carry it.
-func candlePackNote(a *sim.ActorSnapshot, kind sim.ItemKind) string {
-	if kind != sim.TallowCandleKind || (a != nil && a.Inventory[sim.HornLanternKind] > 0) {
+// not the candle, so the for-sale listing does not carry it. use is the item's
+// resolved note: a recipe clause that won over the lantern note gets nothing.
+func candlePackNote(a *sim.ActorSnapshot, use string) string {
+	if use != candleUse || (a != nil && a.Inventory[sim.HornLanternKind] > 0) {
 		return ""
 	}
 	return "you have none"

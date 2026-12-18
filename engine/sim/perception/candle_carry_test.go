@@ -56,3 +56,18 @@ func TestOfferableGoods_CandleNoteWithoutPackNote(t *testing.T) {
 		t.Errorf("for-sale Use = %q, want %q", view.Goods[0].Use, "for a lantern")
 	}
 }
+
+// A recipe use of the candle, should one be added, wins over the lantern note,
+// and the pack note goes with it: no "you have none" after a recipe clause.
+func TestCarryLine_CandleRecipeUseWins(t *testing.T) {
+	snap, actorID, warrants := keeperAtHomeWithCandlesNoLantern()
+	snap.RecipeUses = map[sim.ItemKind][]sim.ItemKind{sim.TallowCandleKind: {"lamp_oil"}}
+	inventory := buildInventoryView(snap, actorID, snap.Actors[actorID])
+	if len(inventory) != 1 || inventory[0].PackNote != "" || !strings.HasPrefix(inventory[0].Use, "used to produce") {
+		t.Fatalf("inventory = %+v, want the recipe clause and no pack note", inventory)
+	}
+	got := carryLine(combinedPrompt(Render(Build(snap, actorID, warrants), DefaultRenderConfig())))
+	if strings.Contains(got, "you have none") || strings.Contains(got, "lantern") {
+		t.Errorf("carry line should carry only the recipe clause, got %q", got)
+	}
+}
