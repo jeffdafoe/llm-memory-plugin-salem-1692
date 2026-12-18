@@ -81,6 +81,8 @@ type PricingRow struct {
 	CostFloor     float64
 	CostFloorNote string
 	Override      string
+	// Movement is the tier the prompt turns into words (market_movement.go).
+	Movement MarketMovement
 }
 
 // PricingReportData is the /pricing payload as the world holds it.
@@ -305,6 +307,7 @@ func recomputeMarketPrices(w *World, now time.Time) {
 		if row.SoldEver {
 			row.DaysSinceSale = now.Sub(t.lastSale).Hours() / 24
 		}
+		row.Movement = marketMovementOf(reading, t.sales+t.resales > 0, s)
 		step, ok := stepMarketPrice(reading, s)
 		if !ok {
 			row.Rule = "off"
@@ -315,7 +318,7 @@ func recomputeMarketPrices(w *World, now time.Time) {
 		row.Cover, row.CoverKnown = step.Cover, step.CoverKnown
 		row.Floor, row.Ceiling = step.Floor, step.Ceiling
 		rows[item] = row
-		next[item] = MarketPrice{Price: step.Price, Rule: step.Rule, Limit: step.Limit, UpdatedAt: now}
+		next[item] = MarketPrice{Price: step.Price, Rule: step.Rule, Limit: step.Limit, UpdatedAt: now, Movement: row.Movement}
 	}
 	order := sortedItemKinds(goods)
 	for _, item := range order {

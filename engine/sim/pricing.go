@@ -51,6 +51,10 @@ type MarketPrice struct {
 	// UpdatedAt is when the price was last worked out; the next move is
 	// prorated from it.
 	UpdatedAt time.Time `json:"updated_at"`
+	// Movement is how the good was moving at that recompute (market_movement.go),
+	// the tier the prompt turns into words. Saved with the price only because it
+	// rides the same struct; the first recompute after a boot works it out again.
+	Movement MarketMovement `json:"movement,omitempty"`
 }
 
 // The rule that set a price, as /pricing and the shadow log report it.

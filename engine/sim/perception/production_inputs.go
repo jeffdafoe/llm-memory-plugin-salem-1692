@@ -163,6 +163,16 @@ func buildProductionInputs(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *s
 		if recipe == nil || recipe.OutputQty <= 0 {
 			continue
 		}
+		// LLM-1379, live pricing only: a glutted good — unsold in the village this
+		// past while, at a price under what its makings cost him (marketGlut) —
+		// gets no "running low" line for its makings. Those lines motivate keeping
+		// the bench supplied to make MORE of it, which is the wrong pull for a
+		// good that sits unsold and would sell at a loss. The "## Your trade" scene
+		// and the wares cue state the loss instead. "## Restocking" still lists
+		// the input: it may feed other goods, and the buy stays his to make.
+		if _, _, glut := marketGlut(snap, actorID, pe.Item); glut {
+			continue
+		}
 		// Optional boosters (LLM-248): same buy-entry + below-threshold gate as
 		// required inputs, but the line motivates with the forgone bonus rather
 		// than a runway (production continues without a booster).

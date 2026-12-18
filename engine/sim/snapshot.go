@@ -276,6 +276,12 @@ type Snapshot struct {
 	// on w.Settings. Plain int, copied at publish. 0 = restock disabled.
 	RestockReorderPct int
 
+	// PricingAssist mirrors pricing_engine_assist resolved (LLM-1379): only
+	// "live" lets the market prices (Environment.MarketPrices) into a prompt.
+	// With off or shadow — and on a hand-built test snapshot, where it is empty —
+	// every prompt reads as it did before market prices existed.
+	PricingAssist PricingAssist
+
 	// Stall wear thresholds (LLM-118) mirror the WorldSettings knobs, carried so
 	// perception can gate the owner repair cue, the co-present "battered stall"
 	// line, and the degraded-sales steer on the SAME boundaries the engine
