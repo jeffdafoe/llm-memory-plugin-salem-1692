@@ -93,6 +93,12 @@ func (s *Server) handleUmbilicalSettingSet(w http.ResponseWriter, r *http.Reques
 	auditUmbilical(user.Username, "settings.set", fmt.Sprintf("key=%q", req.Key))
 
 	res, err := s.world.SendContext(r.Context(), sim.Command{Fn: func(world *sim.World) (any, error) {
+		// Checks that need the world beyond the setting's own value (a good named
+		// in pricing_overrides must be in the catalog, LLM-1379) run first, so a
+		// refused write changes nothing.
+		if err := sim.ValidateSettingForWorld(world, req.Key, req.Value); err != nil {
+			return nil, err
+		}
 		spec, err := sim.ApplySetting(&world.Settings, req.Key, req.Value)
 		if err != nil {
 			return nil, err

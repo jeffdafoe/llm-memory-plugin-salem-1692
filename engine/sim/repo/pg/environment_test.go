@@ -38,7 +38,7 @@ var worldStateColumns = []string{
 	"phase", "last_transition_at", "last_rotation_at",
 	"weather", "atmosphere", "last_needs_tick_at",
 	"town_chest_coins", "input_shortages", "last_carter_at", "omens",
-	"snow_cover_x100", "sightings_since", "durable_log_seq",
+	"snow_cover_x100", "sightings_since", "durable_log_seq", "market_prices",
 }
 
 // programWorldStateRow programs a single world_state row scan with
@@ -108,10 +108,27 @@ func programWorldStateRowWithSnow(mock pgxmock.PgxPoolIface, phase sim.Phase,
 	omens []byte,
 	snowCoverX100 int,
 ) {
+	programWorldStateRowWithPrices(mock, phase, lastTransitionAt, lastRotationAt,
+		weather, atmosphere, lastNeedsTickAt, townChest, inputShortages, lastCarterAt, omens, snowCoverX100, []byte("{}"))
+}
+
+// programWorldStateRowWithPrices is programWorldStateRowWithSnow with the raw
+// market_prices jsonb document (LLM-1379); the Snow helper reads no prices.
+func programWorldStateRowWithPrices(mock pgxmock.PgxPoolIface, phase sim.Phase,
+	lastTransitionAt, lastRotationAt time.Time,
+	weather, atmosphere string,
+	lastNeedsTickAt *time.Time,
+	townChest int,
+	inputShortages []byte,
+	lastCarterAt *time.Time,
+	omens []byte,
+	snowCoverX100 int,
+	marketPrices []byte,
+) {
 	mock.ExpectQuery(`SELECT[\s\S]+FROM world_state[\s\S]+WHERE id = 1`).
 		WillReturnRows(pgxmock.NewRows(worldStateColumns).
 			AddRow(string(phase), lastTransitionAt, lastRotationAt,
-				weather, atmosphere, lastNeedsTickAt, townChest, inputShortages, lastCarterAt, omens, snowCoverX100, nil /*sightings_since*/, int64(77) /*durable_log_seq*/))
+				weather, atmosphere, lastNeedsTickAt, townChest, inputShortages, lastCarterAt, omens, snowCoverX100, nil /*sightings_since*/, int64(77) /*durable_log_seq*/, marketPrices))
 }
 
 // programSettingsRows programs the setting kv query returning the
@@ -430,7 +447,7 @@ func TestEnvironmentRepo_SaveSnapshot_HappyPath(t *testing.T) {
 	}
 
 	mock.ExpectExec(`INSERT INTO world_state`).
-		WithArgs(string(sim.PhaseDay), at, rotation, "clear", "morning fog", needs, 69, string(shortagesJSON), nil /*no carter yet*/, "{}" /*no omens*/, 4500 /*snow cover*/, nil /*no sighting sweep yet*/, int64(812) /*durable_log_seq*/).
+		WithArgs(string(sim.PhaseDay), at, rotation, "clear", "morning fog", needs, 69, string(shortagesJSON), nil /*no carter yet*/, "{}" /*no omens*/, 4500 /*snow cover*/, nil /*no sighting sweep yet*/, int64(812) /*durable_log_seq*/, "{}" /*no market prices*/).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 
 	if err := repo.SaveSnapshot(context.Background(), tx, env, sim.PhaseDay); err != nil {
@@ -531,7 +548,7 @@ func TestEnvironmentRepo_SaveSnapshot_ZeroLastNeedsTick_NULL(t *testing.T) {
 	}
 
 	mock.ExpectExec(`INSERT INTO world_state`).
-		WithArgs(string(sim.PhaseDay), at, at, "", "", nil /*last_needs_tick_at NULL*/, 0, "[]" /*no shortages*/, nil /*no carter yet*/, "{}" /*no omens*/, 0 /*no snow*/, nil /*no sighting sweep yet*/, int64(0) /*no numbered row yet*/).
+		WithArgs(string(sim.PhaseDay), at, at, "", "", nil /*last_needs_tick_at NULL*/, 0, "[]" /*no shortages*/, nil /*no carter yet*/, "{}" /*no omens*/, 0 /*no snow*/, nil /*no sighting sweep yet*/, int64(0) /*no numbered row yet*/, "{}" /*no market prices*/).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 
 	if err := repo.SaveSnapshot(context.Background(), tx, env, sim.PhaseDay); err != nil {
@@ -974,7 +991,7 @@ func TestEnvironmentRepo_CarterAnchorRoundTrip(t *testing.T) {
 	mock, repo = newMockPoolE(t)
 	tx := fakeTx{mock: mock}
 	mock.ExpectExec(`INSERT INTO world_state`).
-		WithArgs(string(sim.PhaseDay), at, at, "", "", nil, 0, "[]", came, "{}", 0, nil, int64(0)).
+		WithArgs(string(sim.PhaseDay), at, at, "", "", nil, 0, "[]", came, "{}", 0, nil, int64(0), "{}").
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 	if err := repo.SaveSnapshot(context.Background(), tx, sim.WorldEnvironment{LastTransitionAt: at, LastRotationAt: at, LastCarterAt: came}, sim.PhaseDay); err != nil {
 		t.Fatalf("SaveSnapshot: %v", err)
@@ -1139,5 +1156,53 @@ func TestBuildSettings_CourtPace(t *testing.T) {
 	}))
 	if want := [12]int{60, 120, 180, 240, 5, 6, 7, 8, 9, 10, 11, 12}; got != want {
 		t.Errorf("as set: %v, want %v", got, want)
+	}
+}
+
+// TestEnvironmentRepo_MarketPricesRoundTrip pins the LLM-1379 world_state
+// column both ways: SaveSnapshot writes the prices as the jsonb document, and
+// Load reads that same document back into the map. A malformed document reads
+// as no prices rather than failing the boot.
+func TestEnvironmentRepo_MarketPricesRoundTrip(t *testing.T) {
+	mock, repo := newMockPoolE(t)
+	tx := fakeTx{mock: mock}
+	at := time.Date(2026, 12, 17, 23, 0, 0, 0, time.UTC)
+	prices := map[sim.ItemKind]sim.MarketPrice{
+		"iron":      {Price: 6.6, Rule: "market_up", Limit: "step_cap", UpdatedAt: at},
+		"whetstone": {Price: 8.76, Rule: "market_up", Limit: "cost_floor", UpdatedAt: at},
+	}
+	doc, err := json.Marshal(prices)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mock.ExpectExec(`INSERT INTO world_state`).
+		WithArgs(string(sim.PhaseDay), at, at, "", "", nil, 0, "[]", nil, "{}", 0, nil, int64(0), string(doc)).
+		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
+	env := sim.WorldEnvironment{LastTransitionAt: at, LastRotationAt: at, MarketPrices: prices}
+	if err := repo.SaveSnapshot(context.Background(), tx, env, sim.PhaseDay); err != nil {
+		t.Fatalf("SaveSnapshot: %v", err)
+	}
+
+	programWorldStateRowWithPrices(mock, sim.PhaseDay, at, at, "", "", nil, 0, []byte("[]"), nil, []byte("{}"), 0, doc)
+	programSettingsRows(mock, map[string]string{})
+	loaded, _, _, err := repo.Load(context.Background())
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(loaded.MarketPrices) != 2 || loaded.MarketPrices["iron"] != prices["iron"] || loaded.MarketPrices["whetstone"] != prices["whetstone"] {
+		t.Errorf("loaded prices %+v, want %+v", loaded.MarketPrices, prices)
+	}
+
+	programWorldStateRowWithPrices(mock, sim.PhaseDay, at, at, "", "", nil, 0, []byte("[]"), nil, []byte("{}"), 0, []byte(`{"iron": 6.6}`))
+	programSettingsRows(mock, map[string]string{})
+	loaded, _, _, err = repo.Load(context.Background())
+	if err != nil {
+		t.Fatalf("Load with a malformed document: %v", err)
+	}
+	if len(loaded.MarketPrices) != 0 {
+		t.Errorf("a malformed document loaded prices: %+v", loaded.MarketPrices)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("expectations: %v", err)
 	}
 }
