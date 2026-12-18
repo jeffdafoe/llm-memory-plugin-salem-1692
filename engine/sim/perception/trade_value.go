@@ -813,6 +813,14 @@ func renderTradeValue(b *strings.Builder, v *TradeValueView) {
 	}
 	b.WriteString("## What your wares fetch\n")
 	b.WriteString("What your wares fetch in coin — use it to set a fair price or weigh a trade:\n")
+	// LLM-1386: goods whose whole line would be "price, and unsold", held back
+	// and written after the loop: two or more share one closing line, a lone one
+	// keeps a line of its own.
+	type unsoldWare struct {
+		label string
+		unit  int
+	}
+	var unsoldGoods []unsoldWare
 	for _, it := range v.Items {
 		// LLM-609: a good the actor's own recipes need is not merchandise. Two
 		// tiers, the shape the repair-reserve line below already uses: at or under
@@ -944,9 +952,12 @@ func renderTradeValue(b *strings.Builder, v *TradeValueView) {
 		// LLM-1379: with live pricing the village market price replaces the fixed
 		// catalog range — one figure that follows supply and demand — and the
 		// movement words say why it stands where it does.
+		// LLM-1386: the unsold words are added further down, once the clauses
+		// are known, because a bare unsold line moves to the grouped line.
+		unsold := it.VillageUnit > 0 && it.Movement == sim.MarketMovementUnsold
 		if it.VillageUnit > 0 {
 			worth = fmt.Sprintf("the village price is about %s each", coinsPhrase(it.VillageUnit))
-			if phrase := movementPhrase(it.Movement); phrase != "" {
+			if phrase := movementPhrase(it.Movement); phrase != "" && !unsold {
 				worth += ", and " + phrase
 			}
 		}
@@ -1037,7 +1048,31 @@ func renderTradeValue(b *strings.Builder, v *TradeValueView) {
 		if it.MakingsAskUnit > 0 {
 			clauses += fmt.Sprintf(" — ask %s or more at your counter", coinsPhrase(it.MakingsAskUnit))
 		}
+		if unsold {
+			// LLM-1386: a line that would say nothing but its price and "unsold"
+			// joins the one grouped line after the loop, so a reseller's two dozen
+			// unsold clothes are one line, not two dozen repeats of the phrase. A
+			// line with anything else to say keeps its own line and the short words.
+			if clauses == "" && keepBack == "" {
+				unsoldGoods = append(unsoldGoods, unsoldWare{label: sanitizeInline(it.ItemLabel), unit: it.VillageUnit})
+				continue
+			}
+			worth += ", and " + unsoldWaresPhrase
+		}
 		fmt.Fprintf(b, "- %s: %s%s.%s\n", sanitizeInline(it.ItemLabel), worth, clauses, keepBack)
+	}
+	switch len(unsoldGoods) {
+	case 0:
+	case 1:
+		u := unsoldGoods[0]
+		fmt.Fprintf(b, "- %s: the village price is about %s each, and %s.\n", u.label, coinsPhrase(u.unit), unsoldWaresPhrase)
+	default:
+		// "each" on every entry: the figure is a price per unit, not for the lot.
+		priced := make([]string, 0, len(unsoldGoods))
+		for _, u := range unsoldGoods {
+			priced = append(priced, fmt.Sprintf("%s %s each", u.label, coinsPhrase(u.unit)))
+		}
+		fmt.Fprintf(b, "- These have sat unsold this past while. The village price is about: %s.\n", strings.Join(priced, ", "))
 	}
 	// LLM-292: the earmarked repair nails, last — not a ware with a price but a
 	// holding a buyer's offer must be weighed against. States the obligation and
