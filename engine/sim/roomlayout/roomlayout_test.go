@@ -605,10 +605,8 @@ func TestMeetingHouseCourt(t *testing.T) {
 func seatsCrossed(l *Layout, path []Square) []Square {
 	var out []Square
 	for i := 1; i < len(path)-1; i++ {
-		for _, st := range l.Stations {
-			if st.Kind == "seat" && st.Square == path[i] {
-				out = append(out, path[i])
-			}
+		if l.seatSquare(path[i]) {
+			out = append(out, path[i])
 		}
 	}
 	return out
@@ -617,12 +615,6 @@ func seatsCrossed(l *Layout, path []Square) []Square {
 // reachableAroundSeats: whether `to` can be reached from `from` with every seat
 // but the two ends closed — a plain breadth-first search, apart from path's.
 func reachableAroundSeats(l *Layout, from, to Square) bool {
-	seat := map[Square]bool{}
-	for _, st := range l.Stations {
-		if st.Kind == "seat" {
-			seat[st.Square] = true
-		}
-	}
 	seen := map[Square]bool{from: true}
 	queue := []Square{from}
 	for len(queue) > 0 {
@@ -633,7 +625,7 @@ func reachableAroundSeats(l *Layout, from, to Square) bool {
 		}
 		for _, d := range [4]Square{{0, -1}, {1, 0}, {0, 1}, {-1, 0}} {
 			next := Square{at.X + d.X, at.Y + d.Y}
-			if seen[next] || !l.Walkable(next) || (seat[next] && next != to) {
+			if seen[next] || !l.Walkable(next) || (l.seatSquare(next) && next != to) {
 				continue
 			}
 			seen[next] = true
@@ -721,7 +713,9 @@ func TestPathCrossesTheFewestSeats(t *testing.T) {
 		"stations": [{"id": "a", "kind": "seat", "pose": "seat", "square": [1, 0], "at": [24, 14]},
 			{"id": "b", "kind": "seat", "pose": "seat", "square": [3, 0], "at": [56, 14]},
 			{"id": "c", "kind": "seat", "pose": "seat", "square": [2, 3], "at": [40, 62]},
-			{"id": "t", "kind": "stand", "square": [4, 1], "at": [72, 30]}]}`
+			{"id": "t", "kind": "stand", "square": [4, 1], "at": [72, 30]}],
+		"pieces": [{"id": "ca", "kind": "chair", "squares": [[1, 0]]}, {"id": "cb", "kind": "chair", "squares": [[3, 0]]},
+			{"id": "cc", "kind": "chair", "squares": [[2, 3]]}]}`
 	plans, err := Parse([]byte(`{"rooms": [` + room + `]}`))
 	if err != nil {
 		t.Fatalf("parse: %v", err)

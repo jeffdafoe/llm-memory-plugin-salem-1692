@@ -109,6 +109,7 @@ const TESTS := [
     "_test_tavern_dancing",
     "_test_fiddler_on_the_way",
     "_test_seats_at_their_stations",
+    "_test_keeper_path_as_the_engine_walks",
     "_test_back_to_us_at_the_long_table",
     "_test_in_front_of_the_near_bench",
     "_test_tavern_pack_guest_drinks_from_the_bar",
@@ -276,24 +277,30 @@ func _person(id: String, sprite: Dictionary, inside_sid: String, extra := {}) ->
     return c
 
 
+## client/tests/fixtures/room_plans.json (LLM-1385): {"plans": every plan as
+## the engine serves it, "paths": the keeper's ways the engine finds in them}.
+func _room_fixture():
+    return JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/room_plans.json"))
+
+
 ## The Catalog autoload (its global name does not compile in a --script run).
 func _catalog() -> Node:
     return root.get_node("Catalog")
 
 
-## The engine's own floor plans (engine/sim/roomlayout/layouts.json), as
-## /api/village/rooms serves them, so the client is tested against the plans
-## the engine places people on.
+## The engine's own floor plans as /api/village/rooms serves them — the
+## seed (engine/sim/roomlayout/layouts.json) with each piece's walk filled in
+## (LLM-1385), kept current by the engine's TestRoomPlansClientFixture — so
+## the client is tested against the plans the engine places people on.
 func _load_room_plans() -> void:
-    var path := ProjectSettings.globalize_path("res://").path_join("../engine/sim/roomlayout/layouts.json")
-    var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
+    var parsed = _room_fixture()
     _check("harness — the engine's room plans load", parsed is Dictionary, true)
     if parsed is Dictionary:
         # The engine serves each structure's plan: a home's is its house
         # type's, carrying the home's id and name (LLM-782). Here each house
         # type stands for one test home, HOME + its art.
         var served: Array = []
-        for plan in parsed["rooms"]:
+        for plan in parsed["plans"]:
             if (plan as Dictionary).has("assets"):
                 var home: Dictionary = (plan as Dictionary).duplicate(true)
                 home["structure_id"] = HOME + str(plan["art"])
@@ -316,8 +323,8 @@ func _load_room_plans() -> void:
 ## 3), per room: the grid row that has it. A test sets it with _way_out, so it
 ## means the same whatever the seed holds now.
 const WAY_OUT := {
-    "019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9": [5, "...######..###.kk."],
-    "019d98af-ac9b-7833-8e03-5a7015bb5b0c": [4, ".#.k...."],
+    "019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9": [5, "...............kk."],
+    "019d98af-ac9b-7833-8e03-5a7015bb5b0c": [4, "...k...."],
 }
 
 ## Give room `sid` the keeper's way out (`open`) or take it away (every 'k'
@@ -3267,8 +3274,11 @@ func _test_keeper_path_and_serve_square() -> void:
         strip_way.append(Vector2i(x, 7))
     _check("to the dance floor along the strip, as the engine walks it",
         InteriorRooms.keeper_path(room, Vector2i(17, 5), Vector2i(0, 6)), strip_way + [Vector2i(1, 6), Vector2i(0, 6)])
+    # The bench is a piece (LLM-1385): its square between the sitters is a
+    # seat too, so they step up onto the bench from in front of the seat.
     _check("to a near bench seat: onto it only at the end",
-        InteriorRooms.keeper_path(room, Vector2i(17, 5), Vector2i(3, 6)), strip_way.slice(0, 16) + [Vector2i(4, 6), Vector2i(3, 6)])
+        InteriorRooms.keeper_path(room, Vector2i(17, 5), Vector2i(3, 6)), strip_way.slice(0, 17) + [Vector2i(3, 6)])
+    _check("never to a bench between its sitters", InteriorRooms.keeper_path(room, Vector2i(17, 5), Vector2i(4, 6)), [])
     _check("a blocked square: no path", InteriorRooms.keeper_path(room, Vector2i(17, 5), Vector2i(12, 5)), [])
     _check("from where they are mid-walk", InteriorRooms.keeper_path(room, Vector2i(14, 4), Vector2i(14, 4)), [Vector2i(14, 4)])
     var west_seat := Vector2(191, 87)
@@ -5243,38 +5253,76 @@ func _test_in_front_of_the_near_bench() -> void:
     _done()
 
 
-## LLM-1067: every chair stands where its plan's seat station puts the sitter,
-## turned their way, and the bench between its two.
+## LLM-1067, LLM-1385: every seat station is drawn on the art of its piece —
+## a chair named for it, standing where it puts the sitter and turned their
+## way; the bench its piece is (one picture for its sitters); or a piece of
+## the room's own (the Workshop's shaving horse, the Meeting House's benches),
+## the sitter's feet on it below its sort line. Every piece and seat id the
+## art names is the plan's.
 func _test_seats_at_their_stations() -> void:
-    var plans: Array = JSON.parse_string(FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://").path_join("../engine/sim/roomlayout/layouts.json")))["rooms"]
     var checked := 0
-    for plan in plans:
+    for plan in _room_fixture()["plans"]:
         var art: Dictionary = InteriorRooms.ROOMS.get(str(plan.get("art", plan.get("structure_id", ""))), {})
-        var want := []
-        var far := []
-        for seat in art.get("seats", []):
-            if seat.has("far"):
-                far.append(Vector2(seat["x"], seat["y"]))
+        var label := str(art.get("sheet", ""))
+        var room := InteriorRooms.with_layout(art, plan)
+        var piece_of := {}
+        var pieces := {}
+        for p in plan.get("pieces", []):
+            pieces[str(p["id"])] = true
+            for sq in p["squares"]:
+                piece_of[InteriorRooms.square_of(sq)] = str(p["id"])
+        var stations := {}
         for st in plan.get("stations", []):
-            var on_far_bench := far.any(func(b): return absf(b.y - st["at"][1]) < 8.0 and absf(b.x - st["at"][0]) < 24.0)
-            # A seat that is one of the room's own pieces (the Workshop's
-            # shaving horse, LLM-1246) has no chair: its sitter's feet stand on
-            # that piece, which sorts just behind them.
-            if str(st["id"]) in art.get("piece_seats", []):
-                var feet := Vector2(st["at"][0], st["at"][1])
-                var on_piece: bool = art.get("pieces", []).any(func(p): return Rect2(p["x"], p["y"], p["w"], p["h"]).has_point(feet) and int(p["sort_y"]) < int(feet.y))
-                _check("%s: %s is a seat" % [art.get("sheet", ""), st["id"]], str(st.get("pose", "")), "seat")
-                _check("%s: %s sits on a piece of the room" % [art.get("sheet", ""), st["id"]], on_piece, true)
+            stations[str(st["id"])] = st
+        for p in art.get("pieces", []) + art.get("seats", []):
+            if p.has("piece"):
+                _check("%s: art piece %s is the plan's" % [label, p["piece"]], pieces.has(str(p["piece"])), true)
+            if p.has("seat"):
+                _check("%s: chair at %s is at a seat" % [label, p["seat"]], str(stations.get(str(p["seat"]), {}).get("kind", "")), "seat")
+        for st in plan.get("stations", []):
+            if str(st.get("kind", "")) != "seat":
                 continue
-            if str(st.get("pose", "")) == "seat" and str(st["facing"]) != "north" and not on_far_bench:
-                want.append([int(st["at"][0]), int(st["at"][1]), str(st["facing"]) == "west"])
-        var got := []
-        for seat in art.get("seats", []):
-            if seat["kind"] != "bench":
-                got.append([int(seat["x"]), int(seat["y"]), bool(seat.get("west", false))])
-        _check("%s: a chair at each seat" % art.get("sheet", plan.get("art", "")), got, want)
-        checked += want.size()
-    _check("chairs found", checked > 10, true)
+            var id := str(st["id"])
+            var piece := str(piece_of.get(InteriorRooms.square_of(st["square"]), ""))
+            var feet := Vector2(st["at"][0], st["at"][1])
+            var chairs: Array = room["seats"].filter(func(c): return str(c.get("seat", "")) == id)
+            var benches: Array = room["seats"].filter(func(c): return str(c.get("piece", "")) == piece)
+            var rects: Array = art.get("pieces", []).filter(func(r): return str(r.get("piece", "")) == piece)
+            _check("%s: %s drawn on one picture" % [label, id], [chairs.size() + benches.size() + rects.size()], [1])
+            if chairs.size() == 1:
+                _check("%s: the chair at %s stands where it puts the sitter, turned their way" % [label, id],
+                    [chairs[0]["x"], chairs[0]["y"], bool(chairs[0].get("west", false))], [int(feet.x), int(feet.y), str(st["facing"]) == "west"])
+            elif rects.size() == 1:
+                var r: Dictionary = rects[0]
+                _check("%s: %s sits on a piece of the room" % [label, id],
+                    Rect2(r["x"], r["y"], r["w"], r["h"]).has_point(feet) and int(r["sort_y"]) < int(feet.y), true)
+            checked += 1
+    _check("seats found", checked > 30, true)
+    _done()
+
+
+## LLM-1385: the keeper walks the room as the engine does — every way of the
+## engine's KeeperPath in client/tests/fixtures/room_plans.json, square for
+## square, among them the Tavern's from the door to the dance floor.
+func _test_keeper_path_as_the_engine_walks() -> void:
+    var fixture: Dictionary = _room_fixture()
+    var plans := {}
+    for plan in fixture["plans"]:
+        plans[str(plan.get("art", "")) if str(plan.get("art", "")) != "" else str(plan["structure_id"])] = plan
+    var differ: Array = []
+    var tavern_dance := false
+    for walk in fixture["paths"]:
+        var key := str(walk["plan"])
+        var room := InteriorRooms.with_layout(InteriorRooms.ROOMS[key], plans[key])
+        var from := InteriorRooms.square_of(walk["from"])
+        var to := InteriorRooms.square_of(walk["to"])
+        var want: Array = (walk["path"] as Array).map(func(sq): return InteriorRooms.square_of(sq))
+        if InteriorRooms.keeper_path(room, from, to) != want:
+            differ.append("%s %s -> %s" % [key, from, to])
+        tavern_dance = tavern_dance or (key == _sid and to == Vector2i(0, 6) and from == room["door"]["square"])
+    _check("every way the engine walks", differ, [])
+    _check("the ways are many", (fixture["paths"] as Array).size() > 150, true)
+    _check("among them the Tavern's door to dance_1", tavern_dance, true)
     _done()
 
 

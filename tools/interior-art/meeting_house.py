@@ -813,16 +813,23 @@ def check_court(path=C.ROOMS_GD):
     return True
 
 
-def piece_seats(path=C.ROOMS_GD):
-    """The entry's piece_seats in interior_rooms.gd: the station ids, in
-    order, from the one line that names them inside this room's entry."""
+def meeting_plan():
+    """The engine's plan of the Meeting House (layouts.json)."""
+    rooms = json.load(open(os.path.join(C.ROOT, "engine", "sim", "roomlayout", "layouts.json"), encoding="utf-8"))["rooms"]
+    return next(r for r in rooms if r.get("structure_id") == MEETING_HOUSE_KEY and not r.get("rooms"))
+
+
+def piece_seats(path=C.ROOMS_GD, plan=None):
+    """The seats the entry in interior_rooms.gd draws on a piece of the room,
+    with no chair (LLM-1385): the plan's seat stations, in order, that stand
+    on a plan piece one of the entry's rects draws (by its "piece" id)."""
     text = open(path, encoding="utf-8").read()
     start = text.index('"%s": {' % MEETING_HOUSE_KEY)
     end = text.index("\n    },", start)
-    found = re.findall(r'^\s*"piece_seats": \[(.*)\],\s*$', text[start:end], re.M)
-    if len(found) != 1:
-        raise ValueError("the Meeting House entry has %d piece_seats lines, want 1" % len(found))
-    return re.findall(r'"([^"]+)"', found[0])
+    drawn = set(re.findall(r'"sort_y": \d+(?:, "when": "\w+")?, "piece": "(\w+)"\}', text[start:end]))
+    plan = meeting_plan() if plan is None else plan
+    on = {tuple(sq): p["id"] for p in plan.get("pieces", []) for sq in p["squares"]}
+    return [st["id"] for st in plan["stations"] if st.get("kind") == "seat" and on.get(tuple(st["square"])) in drawn]
 
 
 def seat_piece(sid):
@@ -841,15 +848,15 @@ def seat_piece(sid):
 
 
 def check_seats(plan=None, seats=None, quiet=False):
-    """The engine's seat stations and the client's piece_seats name exactly
-    the same seats, none twice on either side (a typo on either side would
-    leave a bench seat drawn as a chair seat, or a listed seat that is no
-    station); and each seat's feet stand on its own pew or bench
+    """The engine's seat stations and the seats the client draws on its
+    pieces (piece_seats) are exactly the same, none twice on either side (a
+    piece id that the entry and the plan spell differently would leave a
+    bench seat with nothing drawn under it); and each seat's feet stand on
+    its own pew or bench
     (seat_piece), below that piece's sort line, so the sitter is drawn on
     it."""
     if plan is None:
-        rooms = json.load(open(os.path.join(C.ROOT, "engine", "sim", "roomlayout", "layouts.json"), encoding="utf-8"))["rooms"]
-        plan = next(r for r in rooms if r.get("structure_id") == MEETING_HOUSE_KEY and not r.get("rooms"))
+        plan = meeting_plan()
     seats = piece_seats() if seats is None else seats
     ok = True
 
@@ -892,8 +899,7 @@ def check(out_dir):
     # The self-test: a renamed seat, a missing one, a seat id twice in the
     # plan, and a seat moved onto another bench must each fail the check.
     seats = piece_seats()
-    rooms = json.load(open(os.path.join(C.ROOT, "engine", "sim", "roomlayout", "layouts.json"), encoding="utf-8"))["rooms"]
-    plan = next(r for r in rooms if r.get("structure_id") == MEETING_HOUSE_KEY and not r.get("rooms"))
+    plan = meeting_plan()
     twice = dict(plan, stations=plan["stations"] + [next(st for st in plan["stations"] if st["id"] == "west_1_1")])
     moved = dict(plan, stations=[dict(st, at=[36, 92]) if st["id"] == "east_1_1" else st for st in plan["stations"]])
     for name, kw in (("a renamed seat", dict(seats=[s + "x" if i == 3 else s for i, s in enumerate(seats)])),
