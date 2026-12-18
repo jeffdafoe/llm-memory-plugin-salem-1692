@@ -47,8 +47,8 @@ func TestHandlePCMoveInside(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatalf("decode %s: %v", rec.Body.String(), err)
 	}
-	want := []roomlayout.Square{{X: 14, Y: 6}, {X: 13, Y: 6}}
-	if got.Square != (roomlayout.Square{X: 13, Y: 6}) || len(got.Path) != 2 || got.Path[0] != want[0] || got.Path[1] != want[1] {
+	want := []roomlayout.Square{{X: 14, Y: 7}, {X: 14, Y: 6}, {X: 13, Y: 6}}
+	if got.Square != (roomlayout.Square{X: 13, Y: 6}) || len(got.Path) != 3 || got.Path[0] != want[0] || got.Path[1] != want[1] || got.Path[2] != want[2] {
 		t.Errorf("response = %+v, want square [13,6] by %v", got, want)
 	}
 

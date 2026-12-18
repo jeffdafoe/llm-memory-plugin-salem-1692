@@ -16,10 +16,11 @@ const meetingHouse = "019d9dd0-27db-728f-843a-5c9276b340d1"
 
 func TestSeedParses(t *testing.T) {
 	// The Inn's room is its footprint; the Tavern's runs on west of the stairs
-	// (LLM-1213); the Workshop has its own shop (LLM-1246), the Mill its stone
+	// (LLM-1213), a row deeper for the strip in front of the near benches
+	// (LLM-1356); the Workshop has its own shop (LLM-1246), the Mill its stone
 	// floor (LLM-1258), two rows deeper for the stage across its back; the
 	// Meeting House its great room (LLM-1304), its building's footprint.
-	for id, size := range map[string][2]int{tavern: {18, 7}, inn: {8, 7}, workshop: {7, 7}, mill: {10, 9}, meetingHouse: {11, 10}} {
+	for id, size := range map[string][2]int{tavern: {18, 8}, inn: {8, 7}, workshop: {7, 7}, mill: {10, 9}, meetingHouse: {11, 10}} {
 		l := For(id)
 		if l == nil {
 			t.Fatalf("no plan for %s", id)
@@ -159,8 +160,9 @@ func TestParseRejectsBadPlans(t *testing.T) {
 
 func TestPathWalksTheFloor(t *testing.T) {
 	l := For(tavern)
-	// Door to the round table's west seat: up the gap by the bar, behind the
-	// table, down by the stairs — one step at a time, never through a wall or the table.
+	// Door to the round table's west seat: west along the strip in front of
+	// the near benches, then up to the seat (LLM-1356) — one step at a time,
+	// never through a wall or the table.
 	path := l.Path(l.Door.Square, Square{11, 6})
 	if path == nil || path[0] != l.Door.Square || path[len(path)-1] != (Square{11, 6}) {
 		t.Fatalf("door to west seat = %v", path)
@@ -171,8 +173,8 @@ func TestPathWalksTheFloor(t *testing.T) {
 			t.Fatalf("step %v -> %v in %v is not one walkable square", path[i-1], path[i], path)
 		}
 	}
-	if len(path) != 10 {
-		t.Errorf("door to west seat took %d squares, want the shortest (10): %v", len(path), path)
+	if len(path) != 5 {
+		t.Errorf("door to west seat took %d squares, want the shortest (5): %v", len(path), path)
 	}
 	if got := l.Path(l.Door.Square, l.Door.Square); len(got) != 1 {
 		t.Errorf("staying put = %v, want just the square", got)

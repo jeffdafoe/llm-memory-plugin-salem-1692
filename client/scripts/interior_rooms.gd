@@ -82,7 +82,7 @@ const ROOMS := {
             "badly_worn": {"sheet": "res://assets/interiors/tavern_common_badly_worn.png", "pieces_sheet": "res://assets/interiors/tavern_pieces_badly_worn.png", "daylight": "res://assets/interiors/tavern_daylight_badly_worn.png"},
         },
         "density": 2,
-        "size": Vector2i(288, 112),
+        "size": Vector2i(288, 120),
         # A sale is set on the bar's front arm (LLM-757).
         "bar": {"x": 250, "y": 94},
         "reach": {"x": 262, "y": 80},
@@ -658,7 +658,9 @@ static func spot_at(room: Dictionary, square: Vector2i) -> Dictionary:
     for spot in candidates:
         if spot.get("square", Vector2i(-1, -1)) == square:
             return spot
-    return {"x": square.x * SQUARE_PX + SQUARE_PX / 2, "y": square.y * SQUARE_PX + SQUARE_PX - 2,
+    # A room may end part way into its last row (the Tavern's strip in front
+    # of the near benches, LLM-1356): feet there stand just above the near wall.
+    return {"x": square.x * SQUARE_PX + SQUARE_PX / 2, "y": mini(square.y * SQUARE_PX + SQUARE_PX - 2, size.y - 5),
         "facing": "south", "pose": "stand", "square": square}
 
 ## Whether a player may walk on or to `square` (LLM-768): open floor on the

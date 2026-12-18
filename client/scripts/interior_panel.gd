@@ -5087,7 +5087,7 @@ func _eat() -> void:
         # Someone sitting with their back to us is nearer than the dishes past
         # them, which otherwise lie over everyone (the bench's near side is
         # nearer still).
-        holder.z_index = 1 if anim == "north_eat" or _before_a_dish(holder, id, served) else 0
+        holder.z_index = 1 if anim == "north_eat" or _before_a_dish(holder, id, served) or _before_a_near_bench(holder) else 0
         if anim != "":
             holder.set_meta("eating", true)
             if spr.animation != anim:
@@ -5105,6 +5105,20 @@ func _eat() -> void:
     for child in _handoff.get_children():
         if child.has_meta("buyer"):
             child.visible = not in_hand.has(child)
+
+
+## Whether someone stands in front of a near bench (LLM-1356: the Tavern's strip
+## of floor below its long table). The bench's front is drawn over everyone at
+## z 0 (_draw_seats), so they go up beside it, where the people's layer sorts
+## them by their feet: in front of it, their legs over its seat and legs.
+func _before_a_near_bench(holder: Node2D) -> bool:
+    var half: float = InteriorRooms.SEATS["bench"]["rect"].size.x / InteriorRooms.SEATS_DENSITY / 2.0
+    for seat in room.get("seats", []):
+        if str(seat["kind"]) != "bench" or seat.has("far"):
+            continue
+        if holder.position.y > float(seat["y"]) + 1.0 and absf(holder.position.x - float(seat["x"])) < half + 8.0:
+            return true
+    return false
 
 
 ## Whether someone sits with their back to us in front of a dish: their own, or

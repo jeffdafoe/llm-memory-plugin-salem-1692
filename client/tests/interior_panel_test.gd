@@ -110,6 +110,7 @@ const TESTS := [
     "_test_fiddler_on_the_way",
     "_test_seats_at_their_stations",
     "_test_back_to_us_at_the_long_table",
+    "_test_in_front_of_the_near_bench",
     "_test_tavern_pack_guest_drinks_from_the_bar",
     "_test_tavern_bar_reopen",
     "_test_stall_keeper_mends",
@@ -3265,7 +3266,7 @@ func _test_keeper_path_and_serve_square() -> void:
     _check("serving the west seat: from behind the table", InteriorRooms.serve_square(room, west_seat, {}), Vector2i(11, 4))
     _check("a square held: the next nearest", InteriorRooms.serve_square(room, west_seat, {Vector2i(11, 4): true}), Vector2i(12, 4))
     var everywhere := {}
-    for y in 7:
+    for y in 8:
         for x in 18:
             everywhere[Vector2i(x, y)] = true
     _check("all held: nowhere to stand (served across)", InteriorRooms.serve_square(room, west_seat, everywhere), Vector2i(-1, -1))
@@ -3371,8 +3372,9 @@ func _test_tavern_keeper_hands_to_a_standing_buyer() -> void:
     (bowl.get_meta("tween") as Tween).custom_step(_panel.PICK_UP_HOLD + 0.2)
     var carry: Dictionary = _panel._handoff_now.get("carry", {})
     var door := Vector2(_panel.room["door"]["x"], _panel.room["door"]["y"])
-    _check("to stand at the bar beside the door, not on it", [carry.get("stand"), carry.get("stay")], [Vector2(236, 100), false])
-    _check("facing them", carry.get("facing"), str(_world.facing_from_vec(door - Vector2(236, 100))))
+    # Beside the door on the strip in front of the near benches (LLM-1356).
+    _check("to stand beside the door, not on it", [carry.get("stand"), carry.get("stay")], [Vector2(216, 115), false])
+    _check("facing them", carry.get("facing"), str(_world.facing_from_vec(door - Vector2(216, 115))))
     _finish_walk(keeper)
     var t: Tween = bowl.get_meta("tween")
     var hands: Vector2 = _panel._cell_at(door + Vector2(0, -_panel.CARRY_LIFT))
@@ -4390,10 +4392,10 @@ func _test_room_walk() -> void:
     _check("a tap on a seat is its square", InteriorRooms.square_at(room, west_at + Vector2(0, -12)), west_sq)
     _check("a tap on open floor is that square", InteriorRooms.square_at(room, Vector2(168, 66)), Vector2i(10, 4))
     _check("a tap on the wall is nothing", InteriorRooms.square_at(room, Vector2(200, 20)), Vector2i(-1, -1))
-    var path := [[14, 6], [14, 5], [14, 4], [13, 4], [12, 4], [11, 4], [10, 4], [10, 5], [10, 6], [11, 6]]
+    var path := [[14, 7], [14, 6], [14, 5], [14, 4], [13, 4], [12, 4], [11, 4], [10, 4], [10, 5], [10, 6], [11, 6]]
     var points := InteriorRooms.route(room, path)
-    _check("a route: a point per square after the first", points.size(), 9)
-    _check("square middles on the way", [points[0], points[5]], [Vector2(232, 94), Vector2(168, 78)])
+    _check("a route: a point per square after the first", points.size(), 10)
+    _check("square middles on the way", [points[0], points[5]], [Vector2(232, 110), Vector2(184, 78)])
     _check("the seat's own point at the end", points[-1], west_at)
 
     _clear_people()
@@ -4432,13 +4434,13 @@ func _test_room_walk() -> void:
     _check("sets off from the door", [pc.position, pc.has_meta("walking")], [door, true])
     (pc.get_meta("walking") as Tween).custom_step(3.0)
     var part_way := pc.position
-    _check("on the way, four legs behind them", (pc.get_meta("route_left") as Array).size(), 5)
+    _check("on the way, four legs behind them", (pc.get_meta("route_left") as Array).size(), 6)
     # Someone comes in mid-walk: the redraw carries on from where they got to.
     _person("guest", _farmer(), _sid)
     _panel.refresh()
     pc = _panel._people.get_node("pc")
     _check("redrawn mid-walk: where they had got to, still walking", [pc.position, pc.has_meta("walking")], [part_way, true])
-    _check("redrawn mid-walk: the same legs left", (pc.get_meta("route_left") as Array).size(), 5)
+    _check("redrawn mid-walk: the same legs left", (pc.get_meta("route_left") as Array).size(), 6)
     _finish_walk(pc)
     var spr: AnimatedSprite2D = pc.get_child(0)
     _check("at the seat, sitting", [pc.position, spr.animation, pc.has_meta("route_left")],
@@ -5199,6 +5201,29 @@ func _test_back_to_us_at_the_long_table() -> void:
     _check("the far benches are drawn", benches.size(), 4)
     _check("behind the table, front and all", benches.all(func(n): return n.z_index == table.z_index and n.position.y < table.position.y), true)
     _world.meals = {}
+    _panel.close()
+    _done()
+
+
+## LLM-1356: someone on the Tavern's strip of floor below the long table stands
+## above the near wall and is drawn in front of the near bench, not through it;
+## whoever sits on that bench stays behind its front.
+func _test_in_front_of_the_near_bench() -> void:
+    var ids: Array = _catalog().rooms[_sid]["stations"].map(func(st): return st["id"])
+    _tavern_with_guest(ids.find("near_2"))
+    _person("passing", _farmer(), _sid)
+    _world.placed_npcs["passing"].set_meta("room_square", [6, 7])
+    _panel._signature = ""
+    _panel.refresh()
+    _finish_walk(_panel._people.get_node("guest"))
+    _finish_walk(_panel._people.get_node("passing"))
+    var passing: Node2D = _panel._holder("passing")
+    _check("the strip's feet stand above the near wall", passing.position, Vector2(104, _panel.room["size"].y - 5))
+    _panel._eat()
+    var front: Array = _panel._people.get_children().filter(func(n): return n.has_meta("seat") and n.z_index == 1)
+    _check("the near benches' fronts are lifted", front.size() > 0, true)
+    _check("in front of the bench: lifted beside its front, below it", [passing.z_index, front.all(func(n): return passing.position.y > n.position.y)], [1, true])
+    _check("the sitter stays behind it", _panel._holder("guest").z_index, 0)
     _panel.close()
     _done()
 
