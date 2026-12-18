@@ -591,9 +591,19 @@ func _gui_input(event: InputEvent) -> void:
         return
     if event.pressed:
         accept_event()
-        _handle_press(_to_play(event.position), "mouse")
+        var pos: Variant = _to_play(event.position)
+        if game != null and _is_touch():
+            pos = game.touch_pos(pos)
+        _handle_press(pos, "mouse")
     else:
         lift("mouse")
+
+
+## A phone or tablet. The autoload is found at run time, not named: the
+## headless tests preload this script before the tree is up.
+func _is_touch() -> bool:
+    var guard = get_node_or_null("/root/OrientationGuard")
+    return guard != null and guard.is_touch()
 
 
 ## What is holding the press down ("mouse" or a key), so that only letting go of that

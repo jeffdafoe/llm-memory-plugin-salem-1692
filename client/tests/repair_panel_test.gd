@@ -39,6 +39,7 @@ const TESTS := [
     "_test_roofed_well_is_told_by_its_art",
     "_test_hammer_hits_the_standing_nail",
     "_test_hammer_splits_the_board",
+    "_test_hammer_touch_plays_by_timing",
     "_test_saw_keeps_the_beat",
     "_test_plumb_swings_through_level",
     "_test_plumb_straightens_with_the_work",
@@ -72,6 +73,7 @@ const TESTS := [
     "_test_hammer_swings_down_onto_the_nail",
     "_test_hammer_stage_split_and_bend",
     "_test_hammer_stays_between_nails",
+    "_test_hammer_stage_touch_tap",
     "_test_beats_for",
     "_test_staged_strips_match_their_beats",
     "_test_staged_layers_compose",
@@ -852,6 +854,40 @@ func _test_hammer_splits_the_board() -> void:
     _done()
 
 
+## LLM-1394: on a touch screen a tap in the play area with a nail up plays the
+## hammer by timing alone, the same as a key press: true drives, leaning bends,
+## no nail dents (where the finger struck). Aimed, the same tap dents.
+func _test_hammer_touch_plays_by_timing() -> void:
+    var key = Games.make("hammer", _rng())
+    var touch = Games.make("hammer", _rng())
+    var far := Vector2(4, 50)  # in the play area, far off every nail
+    _check("no nail up: the tap keeps its point", touch.touch_pos(far), far)
+    _check("no nail up: it dents, as a key does",
+        [touch.press(touch.touch_pos(far)), touch.last_kind, touch.bad],
+        [key.press(null), key.last_kind, key.bad])
+    _check("the dent lands where the finger struck", touch.last_x, float(touch.BOARD_X + 2))
+    key.update(0.5)
+    touch.update(0.5)
+    _check("the same nail rises in both", [touch.up >= 0, touch.up], [true, key.up])
+    _check("a nail up: a tap in the play area is a bare strike", touch.touch_pos(far), null)
+    _check("a tap above the play area still does nothing", touch.press(touch.touch_pos(Vector2(40, -20))), Games.Result.NONE)
+    _check("leaning: it bends, as under a key",
+        [touch.press(touch.touch_pos(far)), touch.last_kind, touch.bad],
+        [key.press(null), key.last_kind, key.bad])
+    _hammer_to_true(key)
+    _hammer_to_true(touch)
+    var slot: int = touch.up
+    _check("the same nail stands true in both", [touch.is_true(), slot], [true, key.up])
+    _check("true: a tap far off the head drives it, as a key does",
+        [touch.press(touch.touch_pos(far)), key.press(null), touch.driven[slot], key.driven[slot], touch.bad],
+        [Games.Result.PROGRESS, Games.Result.PROGRESS, true, true, 0])
+    var aimed = Games.make("hammer", _rng())
+    _hammer_to_true(aimed)
+    _check("aimed (a mouse), the same tap dents", [aimed.press(far), aimed.last_kind], [Games.Result.MISS, "dent"])
+    _check("other games keep the point", Games.make("crosswise", _rng()).touch_pos(far), far)
+    _done()
+
+
 ## Run a hammer game until a nail stands true (at most `limit` seconds); true
 ## when one does.
 func _hammer_to_true(g, limit := 5.0) -> bool:
@@ -1559,6 +1595,36 @@ func _test_hammer_stays_between_nails() -> void:
     stage._process(0.5)
     _check("and stops over it", stage._hammer_x, float(g.slot_x(1)))
     stage.queue_free()
+    _done()
+
+
+## LLM-1394: a finger's tap on the stage, far off the true nail, drives it on a
+## touch screen; the same click on a desktop dents the board.
+func _test_hammer_stage_touch_tap() -> void:
+    var guard: Node = root.get_node("OrientationGuard")
+    var prev_touch: bool = guard._touch_text
+    for touch in [true, false]:
+        guard._touch_text = touch
+        var stage := Control.new()
+        stage.set_script(StageScript)
+        root.add_child(stage)
+        var layers: Dictionary = StageScript.closeup_layers("fence")
+        stage.setup("Mend the Fence", "hammer", layers["broken"], layers["sound"], 5, 0, "fence")
+        stage.start_game()
+        var g = stage.game
+        g._raise()
+        g.up = 2
+        g.up_t = g.true_from() + 0.01
+        var tap := InputEventMouseButton.new()
+        tap.button_index = MOUSE_BUTTON_LEFT
+        tap.pressed = true
+        # The play area's far corner, from play px back to the stage's own units.
+        tap.position = (Vector2(4, 50) + stage._play_origin()) * float(stage.k) / stage._stretch
+        stage._gui_input(tap)
+        var want := [true, "drive", 1] if touch else [false, "dent", 0]
+        _check("touch %s: a tap far off the true nail" % touch, [g.driven[2], g.last_kind, g.nails], want)
+        stage.queue_free()
+    guard._touch_text = prev_touch
     _done()
 
 
