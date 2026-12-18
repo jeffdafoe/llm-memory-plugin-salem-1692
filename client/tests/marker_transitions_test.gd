@@ -24,6 +24,7 @@ const TESTS := [
     "_test_repeated_dormant_no_duplicate",
     "_test_position_self_heal_marker_before_sprite",
     "_test_activity_draws_no_marker",
+    "_test_pc_sleep_frames_drive_the_zzz",
 ]
 
 var _world: Node2D = null
@@ -216,4 +217,38 @@ func _test_activity_draws_no_marker() -> void:
     _expect_dim(c, true, "activity_no_marker: dormant then activity")
     _world.placed_npcs.erase("worker")
     c.free()
+    _done()
+
+## LLM-1397: the engine sends npc_dormancy_changed for NPCs only, so a player's
+## character asleep when this client drew it kept its Zzz after waking on another
+## client. The PC sleep frames (main.gd) now set and clear it, for this client's
+## own character and for another player's, and another player's sleep leaves this
+## client's sleep screen alone.
+func _test_pc_sleep_frames_drive_the_zzz() -> void:
+    var main: Node2D = load("res://scripts/main.gd").new()
+    main.world = _world
+    main._pc_actor_id = "pc"
+    var mine := _make_container()
+    var theirs := _make_container()
+    _world.placed_npcs["pc"] = mine
+    _world.placed_npcs["other_pc"] = theirs
+    # Drawn asleep: a load during the sleep.
+    _set_dormant(mine, "sleeping")
+    main._on_pc_sleep_ended("pc", "input")
+    _expect_zzz(mine, false, "pc_sleep_frames: woke on another client")
+    _expect_dim(mine, false, "pc_sleep_frames: woke on another client")
+    main._on_pc_sleep_started("other_pc", "2026-12-19T11:00:00Z")
+    _expect_zzz(theirs, true, "pc_sleep_frames: another player lies down")
+    _expect_dim(theirs, true, "pc_sleep_frames: another player lies down")
+    _check("pc_sleep_frames: another player's sleep is not this client's", main._pc_sleeping_until == "")
+    _expect_zzz(mine, false, "pc_sleep_frames: this client's character stays awake")
+    main._on_pc_sleep_ended("other_pc", "manual")
+    _expect_zzz(theirs, false, "pc_sleep_frames: another player wakes")
+    main._on_pc_sleep_started("pc", "2026-12-19T11:00:00Z")
+    _expect_zzz(mine, true, "pc_sleep_frames: this client's character lies down")
+    _world.placed_npcs.erase("pc")
+    _world.placed_npcs.erase("other_pc")
+    mine.free()
+    theirs.free()
+    main.free()
     _done()
