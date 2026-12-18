@@ -502,6 +502,8 @@ func start_game() -> void:
     _swing_t = -1.0
     if game_kind == "hammer":
         _hammer_x = game.BOARD_X + game.BOARD_W / 2.0
+    elif game_kind == "crosswise":
+        game.aims = _is_touch()
     game.set_progress(steps_done, steps)
     _saw_depth = 0.0
     playing = true
@@ -1822,6 +1824,9 @@ func _draw_lid(o: Vector2) -> void:
         if standing >= 0.0 and nail != null:
             draw_texture_rect_region(nail, Rect2(p.x - 3, p.y - standing - 3, 7, 3 + standing), Rect2(0, 0, 7, 3 + standing))
             draw_rect(Rect2(p.x - 2, p.y, 5, 1), C_SHADE)
+            if i == g.aimed:
+                # A touch screen's aim (LLM-1399): the head ringed in gold.
+                draw_rect(Rect2(p.x - 4, p.y - standing - 4, 9, 5), C_GOLD, false, 1.0)
         elif g.driven[i]:
             _tex("nail-driven", Vector2(p.x - 3, p.y - 1))
     var lit: int = g.number_lit()
@@ -1832,7 +1837,7 @@ func _draw_lid(o: Vector2) -> void:
         draw_rect(badge, C_GOLD, false, 1.0)
         _draw_text_centered(str(lit + 1), Vector2(p.x + 1, p.y - g.STAND - 5), C_GOLD)
     if not g.showing:
-        var slot := _swing_slot if _swing_t >= 0.0 else maxi(g.last, 0)
+        var slot: int = _swing_slot if _swing_t >= 0.0 else (g.aimed if g.aimed >= 0 else maxi(g.last, 0))
         _draw_hammer_over(lo + g.nail_pos(slot))
 
 
