@@ -3244,19 +3244,14 @@ func _relayout() -> void:
     # minimum, and the container's minimum (the window's) follows the stage's
     # only at the end of the frame unless something resizes it now.
     _center.offset_bottom = -talk
-    # Clipped only while it scrolls, and then with room above for bubbles
-    # over the back row; otherwise nothing clips, as before. A room cut at the
-    # top would draw its hidden rows in that room, so then it reaches only to
-    # the window's top: they show faded behind the title row (_place_fades),
-    # and a bubble rises as far as the window.
-    # Zoomed in (LLM-1400), the room stays inside the window's frame: nothing
-    # of it shows behind the title row, which looks as it does at the fit.
+    # Clipped only while it scrolls; otherwise nothing clips, as before. A
+    # room cut at the top or bottom is clipped to the picture: nothing of it
+    # shows behind the title row, which stays plain, and a soft edge inside
+    # the picture shows it goes on (LLM-1400), at the fit or zoomed in, the
+    # talk panel open or not. One cut only along has its top row at the
+    # picture's top, so it leaves room above for bubbles over the back row.
     var headroom := 0.0
-    if k > _fit_k:
-        headroom = 0.0
-    elif _view.y < size.y:
-        headroom = _head_band()
-    elif scrolls():
+    if _view.y >= size.y and scrolls():
         headroom = BUBBLE_HEADROOM / _stretch.y
     _clip.clip_contents = scrolls()
     _clip.position = Vector2(0, -headroom)
@@ -3319,20 +3314,17 @@ func _fade_texture(side: int) -> GradientTexture2D:
     return tex
 
 
-## A soft edge on each side where the room goes on past the part shown. At the
-## top it covers the hidden rows drawn behind the title row (as far as they
-## reach, never less than FADE_DEPTH); the others lie inside the stage.
+## A soft edge on each side where the room goes on past the part shown, inside
+## the stage (LLM-1400: the same cue on every side, at the fit or zoomed in).
 func _place_fades() -> void:
     if _fades.is_empty():
         return
     var size := Vector2(room.get("size", Vector2i(128, 112)))
     var shown := stage.custom_minimum_size
-    var px_y := float(k) / _stretch.y
-    var above := minf(-_clip.position.y, _pan.y * px_y)
     var top := _fades[SIDE_TOP] as TextureRect
     top.visible = scrolls() and _pan.y > 0.0
-    top.position = Vector2(0, -above)
-    top.size = Vector2(shown.x, maxf(above, FADE_DEPTH))
+    top.position = Vector2.ZERO
+    top.size = Vector2(shown.x, FADE_DEPTH)
     var bottom_fade := _fades[SIDE_BOTTOM] as TextureRect
     bottom_fade.visible = scrolls() and _pan.y < size.y - _view.y
     bottom_fade.position = Vector2(0, shown.y - FADE_DEPTH)

@@ -2939,12 +2939,13 @@ func _test_room_keeps_above_talk() -> void:
         _check("cut at the top: it scrolls", [_panel.scrolls(), _panel._view.y < size.y], [true, true])
         # Along x it fits here: _test_scrolling_stage covers the door centring.
         _check("opens on the floor", _panel._pan.y, size.y - _panel._view.y)
-        _check("hidden rows reach only to the window's top", _panel._clip.position.y, -_panel._head_band())
+        # LLM-1400: the hidden rows do not show behind the title row; the same
+        # soft edge inside the picture as when zoomed in.
+        _check("clipped to the picture: the title row stays plain", [_panel._clip.position.y, _panel._clip.size.y],
+            [0.0, _panel.stage.custom_minimum_size.y])
         _check("a soft edge at the top only", fades.call(), [true, false, false, false])
         var top := _panel._fades[SIDE_TOP] as Control
-        var above := minf(_panel._head_band(), _panel._pan.y * _panel.k)
-        _check("the top edge covers the rows behind the title row", [top.position.y, top.size.y],
-            [-above, maxf(above, _panel.FADE_DEPTH)])
+        _check("the top edge lies inside the picture", [top.position.y, top.size.y], [0.0, _panel.FADE_DEPTH])
 
         # Panned up to the top: the soft edge moves to the bottom.
         _panel._set_pan(Vector2(_panel._pan.x, 0))

@@ -6,17 +6,20 @@ extends "res://tests/interior_panel_test.gd"
 ## A window the size of a phone's screen in device px (844x390 CSS at DPR 3)
 ## shows the Tavern with people in it, a guest speaking, once per entry in
 ## SHOTS: [file name, zoom steps above the fit, the room's point (art px) to
-## zoom about]. Saves OUT_DIR/<name>.png.
+## zoom about, the talk panel's height in canvas px (0: closed; a plain
+## stand-in across the screen's bottom)]. Saves OUT_DIR/<name>.png.
 
 const ROWS := "C:/tmp/llm/llm1067/live_outfits.json"
 const OUT_DIR := "C:/tmp/llm/llm1400/"
 const TAVERN_ID := "019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9"
 const PHONE := Vector2i(2532, 1170)
 const PEOPLE := [["seat_west", 0, "stew"], ["seat_east", 6, "stew"], ["bar", 1, "bread"], ["bar_middle", 2, "ale"], ["bar_north", 3, "stew"]]
-const SHOTS := [["tavern-phone-fit", 0, Vector2(200, 80)], ["tavern-phone-zoom-3-inside", 3, Vector2(200, 80)]]
+const SHOTS := [["tavern-phone-fit", 0, Vector2(200, 80), 0.0], ["tavern-phone-zoom-3-inside", 3, Vector2(200, 80), 0.0],
+    ["tavern-phone-fit-talk-open", 0, Vector2(200, 80), 440.0]]
 
 var _shot := -1
 var _ticks := 0
+var _talk: ColorRect = null
 
 
 func _run_once() -> void:
@@ -30,6 +33,14 @@ func _run_once() -> void:
     root.add_child(_panel)
     _panel.world = _world
     _panel.pc_actor_id = "pc"
+    var front := CanvasLayer.new()
+    front.layer = 4
+    root.add_child(front)
+    _talk = ColorRect.new()
+    _talk.color = Color(0.13, 0.11, 0.09)
+    _talk.visible = false
+    front.add_child(_talk)
+    _panel.set_talk_sheet(_talk)
     _seat_people()
     process_frame.connect(_tick)
 
@@ -65,6 +76,11 @@ func _tick() -> void:
             quit(0)
             return
         _panel.close()
+        var screen := root.get_visible_rect().size
+        var talk: float = SHOTS[_shot][3]
+        _talk.position = Vector2(0, screen.y - talk)
+        _talk.size = Vector2(screen.x, talk)
+        _talk.visible = talk > 0.0
         _panel.open(TAVERN_ID)
         var art: Vector2 = SHOTS[_shot][2]
         _panel.zoom_to(SHOTS[_shot][1], (art - _panel._pan) * float(_panel.k) / _panel._stretch)
