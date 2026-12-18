@@ -415,6 +415,7 @@ func _test_phone_focus_and_tap_keep_the_dock() -> void:
     await _settle()
     var vp := _viewport()
     var resting: float = _sheet().size.y
+    _check_near("phone: the saved height applies", resting, maxf(300.0, _sheet().get_minimum_size().y))
     _talk.speech_input.grab_focus()
     var tap := InputEventMouseButton.new()
     tap.button_index = MOUSE_BUTTON_LEFT
