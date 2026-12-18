@@ -1438,6 +1438,8 @@ func buildInventoryView(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSna
 // raises meat read "cuts of meat (used to produce fried meat or stew)" beside
 // "## Your trade" and spent turns calling produce(fried_meat) at the farm. To
 // its maker the good is stock, and "## Your trade" already says what to do with it.
+//
+// A tallow candle, in no recipe, gets the lantern note instead (candleUse).
 func inventoryItemUse(snap *sim.Snapshot, a *sim.ActorSnapshot, kind sim.ItemKind) string {
 	def := snap.ItemKinds[kind]
 	if def == nil || def.Consumable() {
@@ -1445,6 +1447,9 @@ func inventoryItemUse(snap *sim.Snapshot, a *sim.ActorSnapshot, kind sim.ItemKin
 	}
 	if a != nil && a.RestockPolicy.Produces(kind) {
 		return ""
+	}
+	if kind == sim.TallowCandleKind {
+		return candleUse(a)
 	}
 	outs := snap.RecipeUses[kind]
 	if len(outs) == 0 {
@@ -1455,6 +1460,18 @@ func inventoryItemUse(snap *sim.Snapshot, a *sim.ActorSnapshot, kind sim.ItemKin
 		labels = append(labels, itemDisplayLabel(snap, o))
 	}
 	return sim.RecipeUseClause(labels)
+}
+
+// candleUse is the carry-line note for a tallow candle (LLM-1382). A candle
+// burns only in a lantern, and only a player can light one (the pack action,
+// LLM-846), so to an NPC it is goods to trade. With no note, Malcolm Reid
+// planned "supper and a candle" at home and called consume on one. "you have
+// none" goes only to a pack with no horn lantern: Josiah stocks both.
+func candleUse(a *sim.ActorSnapshot) string {
+	if a != nil && a.Inventory[sim.HornLanternKind] > 0 {
+		return "for a lantern"
+	}
+	return "for a lantern — you have none"
 }
 
 // buildInFlightMove projects the subject's in-flight MoveIntent (the
