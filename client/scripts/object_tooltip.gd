@@ -23,9 +23,14 @@ var _font: Font = null
 # References set by main.gd
 var world: Node2D = null
 var editor: CanvasLayer = null
+var camera: Node = null
 
 # Track which object we're hovering to avoid redundant updates
 var _hovered_node: Node2D = null
+
+## On a touch screen a tap shows the tooltip for a moment (LLM-1391).
+var _touch := TouchTooltip.new()
+var _touch_pos := Vector2.ZERO
 
 func _ready() -> void:
     layer = 3  # Above world, below editor panels
@@ -103,8 +108,52 @@ func _ready() -> void:
     add_child(_tooltip_panel)
 
 func _input(event: InputEvent) -> void:
+    if OrientationGuard.is_touch():
+        _touch_input(event)
+        return
     if event is InputEventMouseMotion:
         _update_hover(event.position)
+
+## Touch screen (LLM-1391): no hover. A press hides the tooltip at once; a tap
+## shows the tooltip of the object under it, and _process fades it out.
+func _touch_input(event: InputEvent) -> void:
+    var eligible := true
+    if event is InputEventMouseButton and camera != null:
+        eligible = not (camera.modal_open or camera._is_over_ui(event.position))
+    match _touch.tap_for(event, eligible):
+        TouchTooltip.Tap.HIDE:
+            _touch_hide()
+        TouchTooltip.Tap.SHOW:
+            _update_hover(event.position)
+            # A bare bush stays hidden until its berry count comes in, so the
+            # clock starts on the hit, not on a visible panel.
+            if _hovered_node != null:
+                _touch_pos = event.position
+                _tooltip_panel.modulate.a = 1.0
+                _touch.start(Time.get_ticks_msec())
+
+func _process(_delta: float) -> void:
+    if camera != null and camera.modal_open:
+        _touch.cancel_tap()
+    if not _touch.is_running():
+        return
+    var a := _touch.alpha(Time.get_ticks_msec())
+    if a <= 0.0 or (camera != null and camera.modal_open):
+        _touch_hide()
+        return
+    _tooltip_panel.modulate.a = a
+    # Placed again each frame: the panel's size is only measured after the
+    # frame it is filled, and a late berry or repair line grows it.
+    if _tooltip_panel.visible:
+        _place_tooltip(_touch_pos)
+
+## Hide on a touch screen. Unlike _hide_tooltip it also forgets an object whose
+## panel was never shown, so a late berry count can't reveal it after the tap.
+func _touch_hide() -> void:
+    _touch.stop()
+    _hide_tooltip()
+    _hovered_node = null
+    _tooltip_panel.modulate.a = 1.0
 
 func _update_hover(screen_pos: Vector2) -> void:
     if world == null:
@@ -132,6 +181,9 @@ func _update_hover(screen_pos: Vector2) -> void:
     if not _tooltip_panel.visible:
         return
 
+    _place_tooltip(screen_pos)
+
+func _place_tooltip(screen_pos: Vector2) -> void:
     # Position tooltip near cursor, offset so it doesn't overlap
     _tooltip_panel.position = Vector2(screen_pos.x + 16, screen_pos.y - 8)
 

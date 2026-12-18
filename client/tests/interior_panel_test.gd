@@ -24,6 +24,7 @@ const TESTS := [
     "_test_pixel_scale",
     "_test_seat_animations",
     "_test_main_sync_interior",
+    "_test_woken_elsewhere_drawn_downstairs",
     "_test_under_the_talk_panel",
     "_test_click_to_talk",
     "_test_speech_bubbles",
@@ -127,6 +128,7 @@ const TESTS := [
     "_test_dismiss_walks_out_of_a_room",
     "_test_upstairs",
     "_test_tavern_upstairs",
+    "_test_wake_walk_after_a_reload",
     "_test_hall_doors_swing",
     "_test_near_door",
     "_test_near_door_kept_open_by_keeper",
@@ -682,6 +684,33 @@ func _test_main_sync_interior() -> void:
     _world.placed_npcs["pc2"].set_meta("inside", false)
     main._sync_interior()
     _check("closes on leaving", _panel.is_open(), false)
+    main.free()
+    _done()
+
+
+## LLM-1397: two clients as one player. This one drew the character asleep, the
+## other woke him and walked him downstairs. The wake frame clears the sleep
+## this client drew, and he stands in the common room.
+func _test_woken_elsewhere_drawn_downstairs() -> void:
+    _clear_people()
+    _panel.close()
+    var main: Node2D = load("res://scripts/main.gd").new()
+    main.world = _world
+    main.interior_panel_layer = _panel
+    main._pc_actor_id = "pc"
+    var pc := _person("pc", _farmer(), _sid)
+    pc.set_meta("dormant", "sleeping")
+    main._sync_interior()
+    _check("the window is open in the building", _panel.is_open(), true)
+    main._on_pc_sleep_ended("pc", "input")
+    _check("the wake clears the sleep", str(pc.get_meta("dormant", "")), "")
+    var ids := []
+    for e in _panel.occupants()["placed"]:
+        ids.append(e["id"])
+    _check("awake: drawn in the common room", ids.has("pc"), true)
+    _panel.close()
+    # The wake started the window's fade-out; a closed window drops it.
+    _panel.set_asleep(false)
     main.free()
     _done()
 
@@ -2920,11 +2949,14 @@ func _test_room_keeps_above_talk() -> void:
     var gap: float = _panel.TALK_GAP
     if root.size == Vector2i(1280, 720):
         _check("the talk panel's height", _panel.talk_height(), 360.0)
-        _check("the window centres in the space above it", [_panel._center.offset_bottom, _panel._center.size.y], [-360.0, 360.0])
+        # And below the top bar (LLM-1392).
+        var bar: float = _panel.top_bar_height()
+        _check("the window centres in the space between the bars", [_panel._center.offset_top, _panel._center.offset_bottom, _panel._center.size.y],
+            [bar, -360.0, 360.0 - bar])
         _check("the scale stays", _panel.k, k0)
         var at: Rect2 = placed.call()
         _check("placed above the talk panel, a gap clear", at.end.y <= 360.0 - gap + 1.0, true)
-        _check("and on the screen", at.position.y >= gap - 1.0, true)
+        _check("and below the top bar, a gap clear", at.position.y >= bar + gap - 1.0, true)
         _check("cut at the top: it scrolls", [_panel.scrolls(), _panel._view.y < size.y], [true, true])
         # Along x it fits here: _test_scrolling_stage covers the door centring.
         _check("opens on the floor", _panel._pan.y, size.y - _panel._view.y)
@@ -2961,16 +2993,17 @@ func _test_room_keeps_above_talk() -> void:
         talk.size = Vector2(960, 620)
         var frame: float = _panel.sheet.get_combined_minimum_size().y - _panel.stage.get_combined_minimum_size().y
         _check("too tall: the window keeps its least room", _panel._center.offset_bottom,
-            -(720.0 - frame - _panel.MIN_STAGE_ABOVE_TALK - 2.0 * gap))
+            -(720.0 - bar - frame - _panel.MIN_STAGE_ABOVE_TALK - 2.0 * gap))
         _check("too tall: the stage keeps it, to a whole art px",
             _panel.stage.custom_minimum_size.y > _panel.MIN_STAGE_ABOVE_TALK - _panel.k, true)
         var tall: Rect2 = placed.call()
-        _check("too tall: the window starts on the screen", tall.position.y >= gap - 1.0, true)
+        _check("too tall: the window starts below the top bar", tall.position.y >= bar + gap - 1.0, true)
         _check("too tall: the title row clear of the talk panel", tall.position.y + _panel._head_band() <= 100.0, true)
 
     # The talk panel closed: as before.
     talk.visible = false
     _check("closed: no talk panel", [_panel.talk_height(), _panel._center.offset_bottom], [0.0, 0.0])
+    _check("closed: fits clear of the top bar, centred on the screen as before", _panel._center.offset_top, 0.0)
     _check("closed: the whole room again", [_panel.scrolls(), _panel._view, _panel._pan.y], [false, view0, 0.0])
     _check("closed: no soft edges", fades.call(), [false, false, false, false])
     _panel.sheet.position = sheet_was.position
@@ -5645,21 +5678,76 @@ func _test_dismiss_walks_out_of_a_room() -> void:
     var on_dismissed := func(sid: String, stall: bool): log.append([sid, stall])
     _panel.dismissed.connect(on_dismissed)
     _person("pc", _farmer(), _sid)
-    # LLM-1226: a room has no ×, and Esc and a click on the dimmed village
-    # leave it open — its doors are the way out.
+    # LLM-1226: a room has no ×, and Esc leaves it open — its doors are the
+    # way out.
     _panel.open(_sid)
     _check("a room: no ×", _panel.close_button.visible, false)
     var esc := InputEventAction.new()
     esc.action = "ui_cancel"
     esc.pressed = true
     _panel._unhandled_input(esc)
+    _check("a room: Esc leaves it open", [_panel.is_open(), log], [true, []])
+    _panel.close()
+    _check("walking away closes it without a dismissal", log, [])
+    # LLM-1392: a tap on the dimmed village leaves, known on release. A drag
+    # is no tap, even one that comes back; nor is a press on the top bar's
+    # strip, or one that comes up on the window.
+    var bar: float = _panel.top_bar_height()
+    var press_at := func(at: Vector2, down: bool) -> void:
+        var e := InputEventMouseButton.new()
+        e.button_index = MOUSE_BUTTON_LEFT
+        e.pressed = down
+        e.position = at
+        _panel._on_backdrop_input(e)
+    var move_to := func(at: Vector2) -> void:
+        var e := InputEventMouseMotion.new()
+        e.position = at
+        _panel._on_backdrop_input(e)
+    _panel.open(_sid)
+    # Outside the window, wherever its container has put it.
+    var out := Vector2(1270, 700)
+    var window: Rect2 = _panel.sheet.get_global_rect()
+    _check("harness — the corner is outside the window", window.has_point(out), false)
+    press_at.call(out, true)
+    _check("a room: a press alone does not leave", [_panel.is_open(), log], [true, []])
+    press_at.call(out - Vector2(_panel.DRAG_START * 2.0, 0), false)
+    _check("a room: a drag does not leave", [_panel.is_open(), log], [true, []])
+    press_at.call(out, true)
+    move_to.call(out - Vector2(_panel.DRAG_START * 2.0, 0))
+    move_to.call(out)
+    press_at.call(out, false)
+    _check("a room: a drag out and back does not leave", [_panel.is_open(), log], [true, []])
+    # Just across the bar's edge, either way: a tap by its distance, outside
+    # the window, so only the bar can stop it.
+    var above := Vector2(out.x, bar - 1.0)
+    var below := Vector2(out.x, bar + 1.0)
+    _check("harness — across the bar's edge is no drag", ((below - above) * _panel._stretch).length() < _panel.DRAG_START, true)
+    _check("harness — and off the window", [window.has_point(above), window.has_point(below)], [false, false])
+    press_at.call(above, true)
+    press_at.call(below, false)
+    _check("a room: a press on the top bar does not leave", [_panel.is_open(), log], [true, []])
+    press_at.call(below, true)
+    press_at.call(above, false)
+    _check("a room: a release on the top bar does not leave", [_panel.is_open(), log], [true, []])
+    press_at.call(out, false)
+    _check("a room: a release with no press does not leave", [_panel.is_open(), log], [true, []])
+    var edge := Vector2(window.position.x - 1.0, window.get_center().y)
+    var on_window := edge + Vector2(2, 0)
+    _check("harness — pressed off the window, below the bar; released on it",
+        [window.has_point(edge), edge.y >= bar, window.has_point(on_window)], [false, true, true])
+    press_at.call(edge, true)
+    press_at.call(on_window, false)
+    _check("a room: a release on the window does not leave", [_panel.is_open(), log], [true, []])
+    press_at.call(out, true)
+    move_to.call(out - Vector2(1, 1))
+    press_at.call(out - Vector2(1, 1), false)
+    _check("a room: a tap outside leaves it, dismissed", [_panel.is_open(), log], [false, [[_sid, false]]])
+    log.clear()
     var click := InputEventMouseButton.new()
     click.button_index = MOUSE_BUTTON_LEFT
     click.pressed = true
-    _panel._on_backdrop_input(click)
-    _check("a room: Esc and the backdrop leave it open", [_panel.is_open(), log], [true, []])
-    _panel.close()
-    _check("walking away closes it without a dismissal", log, [])
+    var release := click.duplicate()
+    release.pressed = false
     # A stall keeps them all.
     _place_stall()
     var wares_was: Callable = _panel.wares_hook
@@ -5672,7 +5760,10 @@ func _test_dismiss_walks_out_of_a_room() -> void:
     _panel._unhandled_input(esc)
     _check("Esc: dismissed", log.size(), 2)
     _panel.open(STALL)
+    click.position = Vector2(1270, 700)
+    release.position = click.position
     _panel._on_backdrop_input(click)
+    _panel._on_backdrop_input(release)
     _check("backdrop: dismissed", log.size(), 3)
     _panel.dismissed.disconnect(on_dismissed)
     _panel.wares_hook = wares_was
@@ -6210,6 +6301,87 @@ func _test_tavern_upstairs() -> void:
     _check_bed_and_door(beds, went, walked)
     _panel.room_tapped.disconnect(on_way)
     _panel.bed_tapped.disconnect(on_bed)
+    _panel.floor_tapped.disconnect(on_floor)
+    _panel.close()
+    _clear_people()
+    _done()
+
+
+## LLM-1395 (Jeff on his phone, 2026-12-18): the phone reloaded the village
+## while he slept in his room at the Tavern, so his character came back marked
+## sleeping — a mark the engine never clears for a player. He tapped the door:
+## he woke out of bed and the engine walked him to it, but the window left him
+## out ("asleep, not in a bed: not in this room"), the walk was never seen to
+## end, and after AFTER_WALK_SECONDS it was dropped without a word. He stays
+## drawn now, walks to the door and goes through; a walk not seen to end goes
+## through when the engine has him there, else says so.
+func _test_wake_walk_after_a_reload() -> void:
+    _clear_people()
+    _panel.close()
+    var guest: Dictionary = _catalog().room_plan(_sid, "bedroom_1")
+    var door_square := InteriorRooms.square_of(guest["door"]["square"])
+    var bed_square := Vector2i(1, 4)
+    var bedside := Vector2i(3, 5)
+    var pc := _person("pc", _farmer(), _sid, {"actor_kind": "pc", "dormant": "sleeping", "room": "bedroom_1"})
+    pc.set_meta("room_square", [bed_square.x, bed_square.y])
+    _panel.open(_sid, "bedroom_1")
+    _panel.k = 4
+    _panel._stretch = Vector2.ONE
+    _panel._scene.position = Vector2.ZERO
+    _panel.asleep = true
+    _check("asleep: in bed", [_panel._holder("pc") != null, _panel._holder("pc").has_meta("bed")], [true, true])
+    var went := []
+    var on_way := func(to: String): went.append(to)
+    _panel.room_tapped.connect(on_way)
+    var walked := []
+    var on_floor := func(sq: Vector2i): walked.append(sq)
+    _panel.floor_tapped.connect(on_floor)
+
+    _panel._on_stage_input(_press(Vector2(82, 126) * 4))
+    _check("asleep, the door: walk to it (the engine wakes them)", [walked, _panel._after_walk.get("to", "")], [[door_square], "hall"])
+    # The engine's wake (TouchPCInput): out of bed to the bedside, then the
+    # sleep ends, then the walk to the door. The sleeping mark stays.
+    _world.apply_npc_room_square_change({"id": "pc", "structure_id": _sid, "room": "bedroom_1", "square": [bedside.x, bedside.y]})
+    _panel.refresh()
+    _check("out of bed: still drawn, beside it", [_panel._holder("pc") != null, _panel._leaving("pc") == null], [true, true])
+    _panel.asleep = false
+    _world.apply_npc_room_square_change({"id": "pc", "structure_id": _sid, "room": "bedroom_1",
+        "square": [door_square.x, door_square.y], "path": [[3, 5], [3, 6], [4, 6], [4, 7]]})
+    _panel.refresh()
+    var me: Node2D = _panel._holder("pc")
+    _check("the walk to the door is drawn", me != null and me.has_meta("walking"), true)
+    if me != null and me.has_meta("walking"):
+        _finish_walk(me)
+    _panel._walk_then(0.016)
+    _check("at the door: it opens first", went, [])
+    _panel._walk_then(_panel.HALL_DOOR_SWING + 0.01)
+    _check("then through to the hall", went, ["hall"])
+
+    # Not seen to get there, but the engine has them on the door: through all
+    # the same, with no door swung for a figure not drawn there.
+    went.clear()
+    _panel._holder("pc").position = Vector2(56, 94)
+    _panel._walk_there_then(door_square, "hall")
+    _panel._walk_then(_panel.AFTER_WALK_SECONDS + 0.1)
+    _check("not seen there, the engine has them there: through", [went, _panel._after_walk], [["hall"], {}])
+    # The same room and square in another building is not there (code_review).
+    pc.set_meta("inside_structure_id", INN)
+    _panel._walk_there_then(door_square, "hall")
+    _panel._walk_then(_panel.AFTER_WALK_SECONDS + 0.1)
+    _check("the same square in another building: not through, told", [went, _panel._after_walk, _panel.tag_name.text],
+        [["hall"], {}, _panel.WALK_NOT_SEEN])
+    _panel.hide_tag()
+    pc.set_meta("inside_structure_id", _sid)
+    # Not seen there and not there: they stay, and a line says so.
+    pc.set_meta("room_square", [bedside.x, bedside.y])
+    _panel.refresh()
+    _panel._on_stage_input(_press(Vector2(82, 126) * 4))
+    _panel._walk_then(_panel.AFTER_WALK_SECONDS + 0.1)
+    _check("not seen there, not there: they stay, and are told", [went, _panel._after_walk, _panel.tag.visible, _panel.tag_name.text],
+        [["hall"], {}, true, _panel.WALK_NOT_SEEN])
+    _panel.hide_tag()
+
+    _panel.room_tapped.disconnect(on_way)
     _panel.floor_tapped.disconnect(on_floor)
     _panel.close()
     _clear_people()
