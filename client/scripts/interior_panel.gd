@@ -2207,7 +2207,7 @@ func _route(holder: Node2D, to: Vector2) -> Array:
         var path := InteriorRooms.keeper_path(room, InteriorRooms.square_under(holder.position), InteriorRooms.square_under(to))
         var points: Array = []
         for i in range(1, path.size() - 1):
-            points.append(InteriorRooms.middle(path[i]))
+            points.append(InteriorRooms.middle(room, path[i]))
         return points + [to]
     var end := float(room.get("counter_from", 0))
     if holder.get_parent() != _staff or end <= 0.0 or (holder.position.x < end) == (to.x < end):

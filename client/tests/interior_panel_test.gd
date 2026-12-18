@@ -4129,8 +4129,8 @@ func _test_inn_serves_porridge_to_the_bench() -> void:
         return
     _finish_walk(keeper)
     (good.get_meta("tween") as Tween).custom_step(_panel.PICK_UP_HOLD + 0.2)
-    _check("taken up, out by the way out", [_panel._carrying(), (keeper.get_meta("route_left") as Array).front()], [true, InteriorRooms.middle(Vector2i(4, 4))])
-    _check("to stand behind the table", _panel._handoff_now["carry"]["stand"], InteriorRooms.middle(Vector2i(5, 4)))
+    _check("taken up, out by the way out", [_panel._carrying(), (keeper.get_meta("route_left") as Array).front()], [true, InteriorRooms.middle(_panel.room, Vector2i(4, 4))])
+    _check("to stand behind the table", _panel._handoff_now["carry"]["stand"], InteriorRooms.middle(_panel.room, Vector2i(5, 4)))
     _finish_walk(keeper)
     (good.get_meta("tween") as Tween).custom_step(5.0)
     var table := Vector2(_panel.room["spots"][0]["serve"]["x"], _panel.room["spots"][0]["serve"]["y"])
@@ -4397,6 +4397,10 @@ func _test_room_walk() -> void:
     _check("a route: a point per square after the first", points.size(), 10)
     _check("square middles on the way", [points[0], points[5]], [Vector2(232, 110), Vector2(184, 78)])
     _check("the seat's own point at the end", points[-1], west_at)
+    # Along the strip in front of the near benches (LLM-1356), drawn only half:
+    # the feet just over the near wall all the way, then the seat's own point.
+    var strip := InteriorRooms.route(room, [[14, 7], [13, 7], [12, 7], [11, 7], [11, 6]])
+    _check("along the strip, above the near wall", strip, [Vector2(216, 115), Vector2(200, 115), Vector2(184, 115), west_at])
 
     _clear_people()
     _person("pc", _farmer(), _sid)

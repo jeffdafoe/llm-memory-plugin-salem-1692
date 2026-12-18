@@ -535,7 +535,7 @@ const ROOMS := {
 
 ## One art square: the room art is drawn one 16 px tile per footprint tile.
 const SQUARE_PX := 16
-## On a last row the room's picture cuts part way (spot_at, LLM-1356): the feet
+## On a last row the room's picture cuts part way (middle, LLM-1356): the feet
 ## this far above the room's bottom edge, just over the near wall's beam.
 const CUT_ROW_FEET := 5
 
@@ -661,13 +661,8 @@ static func spot_at(room: Dictionary, square: Vector2i) -> Dictionary:
     for spot in candidates:
         if spot.get("square", Vector2i(-1, -1)) == square:
             return spot
-    # A room may end part way into its last row (the Tavern's strip in front
-    # of the near benches, LLM-1356): feet there stand just above the near wall.
-    var feet_y := square.y * SQUARE_PX + SQUARE_PX - 2
-    if (square.y + 1) * SQUARE_PX > size.y:
-        feet_y = size.y - CUT_ROW_FEET
-    return {"x": square.x * SQUARE_PX + SQUARE_PX / 2, "y": feet_y,
-        "facing": "south", "pose": "stand", "square": square}
+    var feet := middle(room, square)
+    return {"x": int(feet.x), "y": int(feet.y), "facing": "south", "pose": "stand", "square": square}
 
 ## Whether a player may walk on or to `square` (LLM-768): open floor on the
 ## plan's grid that is not the keeper's place or the keeper's way in — the
@@ -748,7 +743,7 @@ static func route(room: Dictionary, path: Array) -> Array:
             var spot := spot_at(room, square)
             points.append(Vector2(int(spot.get("x", 0)), int(spot.get("y", 0))))
         else:
-            points.append(Vector2(square.x * SQUARE_PX + SQUARE_PX / 2, square.y * SQUARE_PX + SQUARE_PX - 2))
+            points.append(middle(room, square))
     return points
 
 ## A square from the wire ([x, y]), or (-1, -1) for none.
@@ -807,9 +802,15 @@ static func keeper_path(room: Dictionary, from: Vector2i, to: Vector2i) -> Array
 static func square_under(at: Vector2) -> Vector2i:
     return Vector2i(floori(at.x / SQUARE_PX), floori(at.y / SQUARE_PX))
 
-## A square's middle, where someone walking through it goes.
-static func middle(square: Vector2i) -> Vector2:
-    return Vector2(square.x * SQUARE_PX + SQUARE_PX / 2, square.y * SQUARE_PX + SQUARE_PX - 2)
+## A square's middle, where someone standing on it or walking through it puts
+## their feet. A room may end part way into its last row (the Tavern's strip in
+## front of the near benches, LLM-1356): feet there stand just above the near wall.
+static func middle(room: Dictionary, square: Vector2i) -> Vector2:
+    var size: Vector2i = room.get("size", Vector2i(128, 112))
+    var feet_y := square.y * SQUARE_PX + SQUARE_PX - 2
+    if (square.y + 1) * SQUARE_PX > size.y:
+        feet_y = size.y - CUT_ROW_FEET
+    return Vector2(square.x * SQUARE_PX + SQUARE_PX / 2, feet_y)
 
 ## Where the keeper stands to set a good down at `toward` (room art px — a
 ## seat's serve point on the table, or where a standing buyer is): the open
