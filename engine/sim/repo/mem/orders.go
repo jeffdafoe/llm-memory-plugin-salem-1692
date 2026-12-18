@@ -27,6 +27,9 @@ import (
 type OrdersRepo struct {
 	orders map[sim.OrderID]*sim.Order
 	prices []sim.PriceBookSeedRecord
+	// market stands in for the pay_ledger rows LoadMarketHistory reads in pg
+	// (LLM-1379). Tests stage it via SeedMarketHistory.
+	market []sim.MarketEvent
 	// paidActionLogMaxLedgerID stands in for the pg backend's
 	// agent_action_log query — the mem backend has no action_log table, so
 	// tests stage the consume_now ledger high-water mark here via
@@ -51,6 +54,25 @@ func (r *OrdersRepo) Seed(orders map[sim.OrderID]*sim.Order) {
 // to the chronological-per-key shape SeedPriceBook expects.
 func (r *OrdersRepo) SeedPrices(records []sim.PriceBookSeedRecord) {
 	r.prices = append(r.prices[:0:0], records...)
+}
+
+// SeedMarketHistory stages the sales the next LoadMarketHistory call returns.
+func (r *OrdersRepo) SeedMarketHistory(events []sim.MarketEvent) {
+	r.market = append(r.market[:0:0], events...)
+}
+
+// LoadMarketHistory returns the staged events at or after `since`, oldest
+// first, matching the pg impl's contract. Tests stage events already in their
+// final shape (sale at delivery, unmet at expiry).
+func (r *OrdersRepo) LoadMarketHistory(_ context.Context, since time.Time) ([]sim.MarketEvent, error) {
+	out := make([]sim.MarketEvent, 0, len(r.market))
+	for _, e := range r.market {
+		if !e.At.Before(since) {
+			out = append(out, e)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].At.Before(out[j].At) })
+	return out, nil
 }
 
 // SeedPaidActionLogMax stages the value the next MaxPaidActionLogLedgerID call

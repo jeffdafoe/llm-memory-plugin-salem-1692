@@ -415,6 +415,8 @@ func buildSettingRegistry() []SettingSpec {
 	for _, n := range Needs {
 		specs = append(specs, needThresholdSetting(n))
 	}
+	// The pricing_* family (LLM-1379) lives beside its own code.
+	specs = append(specs, pricingSettingSpecs()...)
 	return specs
 }
 

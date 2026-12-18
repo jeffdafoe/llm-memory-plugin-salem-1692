@@ -46,6 +46,9 @@ func seedRoundTripSettings(t *testing.T, spec SettingSpec) WorldSettings {
 		if spec.Key == "village_month_override" {
 			seed = "7"
 		}
+		if spec.Key == "pricing_ceiling_pct" {
+			seed = "137" // a ceiling is 100 or more (LLM-1379)
+		}
 	case SettingKindDuration:
 		seed = "90"
 	case SettingKindBool:
@@ -65,6 +68,12 @@ func seedRoundTripSettings(t *testing.T, spec SettingSpec) WorldSettings {
 		}
 		if spec.Key == NightColorSettingKey {
 			seed = "#101820"
+		}
+		if spec.Key == "pricing_engine_assist" {
+			seed = "live"
+		}
+		if spec.Key == "pricing_overrides" {
+			seed = `{"iron": {"pin": 8.5}, "cloak": {"off": true}, "bread": {"floor_pct": 0, "ceiling_pct": 120}}`
 		}
 	default:
 		t.Fatalf("unhandled setting kind %q", spec.Kind)

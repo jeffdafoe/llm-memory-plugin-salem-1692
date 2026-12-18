@@ -453,6 +453,7 @@ func finalizeOrderTerminal(w *World, o *Order, terminal OrderState, at time.Time
 			ConsumerIDs: append([]ActorID(nil), o.ConsumerIDs...),
 			LedgerID:    o.LedgerID,
 			Forfeited:   settled.Forfeited,
+			ExpiresAt:   o.ExpiresAt,
 			At:          at,
 		})
 	case OrderStateClosedByCourt:

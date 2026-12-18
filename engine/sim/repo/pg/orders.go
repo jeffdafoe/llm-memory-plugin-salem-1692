@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
@@ -770,4 +771,102 @@ func orderStateToFulfillment(s sim.OrderState) (string, error) {
 	default:
 		return "", fmt.Errorf("unknown OrderState %q", s)
 	}
+}
+
+// loadMarketHistorySQL reads the one-good rows the price engine's market record
+// is rebuilt from at boot (LLM-1379, sim/market_log.go), mirroring what the live
+// subscriber (cascade/market_log.go) records:
+//
+//   - fulfillment_status 'delivered' is a good that reached its buyer — an
+//     eat-here settlement (delivered_on = its accept time) or a delivered
+//     take-home order (delivered_on = the delivery). It is a sale at
+//     delivered_on.
+//   - 'expired' is an order that lapsed undelivered: unmet demand at its
+//     expires_at, the deadline the expiry sweep acted on.
+//   - 'ready' (not yet handed over) and 'closed_by_court' are neither; the live
+//     path records nothing for them either.
+//
+// Unlike the price-book seed it is not capped per (seller, good) — the price
+// engine counts demand, so it needs every sale in the window — and it keeps
+// barter rows. A bundle or a gift row has item_kind NULL and is left out, as the
+// live path skips both. The WHERE clause only narrows the fetch; Go picks each
+// row's event time and drops the ones before `since`.
+const loadMarketHistorySQL = `
+SELECT id, seller_id, buyer_id, item_kind, qty, cardinality(consumer_actor_ids),
+       consume_now, fulfillment_status, resolved_at, delivered_on, expires_at
+  FROM pay_ledger
+ WHERE state = 'accepted'
+   AND item_kind IS NOT NULL
+   AND fulfillment_status IN ('delivered', 'expired')
+   AND (delivered_on >= $1 OR expires_at >= $1 OR resolved_at >= $1)`
+
+// LoadMarketHistory returns the sales and expired orders since `since`, oldest
+// first, for World.SeedMarketLog. Read-only seed path against the pool, like
+// LoadRecentPrices.
+func (r *OrdersRepo) LoadMarketHistory(ctx context.Context, since time.Time) ([]sim.MarketEvent, error) {
+	rows, err := r.pool.Query(ctx, loadMarketHistorySQL, since)
+	if err != nil {
+		return nil, fmt.Errorf("pg orders LoadMarketHistory query: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]sim.MarketEvent, 0)
+	for rows.Next() {
+		var (
+			id          int64
+			sellerID    string
+			buyerID     string
+			itemKind    string
+			qty         *int
+			consumerCnt *int
+			consumeNow  bool
+			status      string
+			resolvedAt  *time.Time
+			deliveredOn *time.Time
+			expiresAt   *time.Time
+		)
+		if err := rows.Scan(&id, &sellerID, &buyerID, &itemKind, &qty, &consumerCnt, &consumeNow, &status, &resolvedAt, &deliveredOn, &expiresAt); err != nil {
+			return nil, fmt.Errorf("pg orders LoadMarketHistory scan: %w", err)
+		}
+		consumers := 1
+		if consumerCnt != nil && *consumerCnt > 1 {
+			consumers = *consumerCnt
+		}
+		if qty == nil {
+			continue
+		}
+		units := sim.ObservationUnits(sim.PriceObservation{Qty: *qty, Consumers: consumers})
+		if units <= 0 {
+			continue
+		}
+		// The event time: delivery for a sale, the deadline for an expiry; the
+		// accept time if the row lacks it (an old row written before the
+		// column was filled).
+		unmet := status == string(sim.OrderStateExpired)
+		at := deliveredOn
+		if unmet {
+			at = expiresAt
+		}
+		if at == nil {
+			at = resolvedAt
+		}
+		if at == nil || at.Before(since) {
+			continue
+		}
+		out = append(out, sim.MarketEvent{
+			LedgerID: sim.LedgerID(id),
+			Item:     sim.ItemKind(itemKind),
+			SellerID: sim.ActorID(sellerID),
+			BuyerID:  sim.ActorID(buyerID),
+			Units:    int(min(units, int64(1<<31-1))),
+			At:       *at,
+			Unmet:    unmet,
+			Consumed: consumeNow && !unmet,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("pg orders LoadMarketHistory iter: %w", err)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].At.Before(out[j].At) })
+	return out, nil
 }

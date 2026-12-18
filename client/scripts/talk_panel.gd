@@ -5,10 +5,12 @@ extends CanvasLayer
 ## Broadcast-only player chat. Nearby members are informational chips, not
 ## targeting buttons; the LLMs decide who's being addressed from context.
 ##
-## Closed state shows a "Talk (N nearby)" launcher pill. Open state slides up
-## a bottom drawer (desktop, anchored bottom-right) or a 60vh bottom sheet
-## (mobile, full-width). The user closes/opens it explicitly — the refresh
-## timer never forces visibility.
+## Closed state shows a "Talk (N nearby)" launcher pill. Open state docks a
+## wide, short strip along the bottom of the screen (LLM-1372): centered and
+## at most DESKTOP_MAX_WIDTH wide on desktop, full width on a phone, and only
+## as tall as a few lines of talk plus the input unless the player drags it
+## taller. The user closes/opens it explicitly — the refresh timer never
+## forces visibility.
 ##
 ## Mounted as a CanvasLayer from main.gd (talk_panel_layer). The script
 ## owns layer ordering itself.
@@ -29,17 +31,24 @@ const REFRESH_INTERVAL := 10.0
 # active view; each poll is an incremental ?since= fetch, so the steady-state
 # response is tiny.
 const VILLAGE_POLL_INTERVAL := 5.0
-# Default panel size on first open / when no persisted size exists.
-const DESKTOP_MIN_WIDTH := 580.0
-const DESKTOP_MIN_HEIGHT := 400.0
-# Lower floor the user can drag the panel down to via the resize grip.
-# Smaller than the default opening size so the user can actually shrink
-# the panel — clamping resize to DESKTOP_MIN_* would prevent that.
-const DESKTOP_RESIZE_MIN_WIDTH := 360.0
-const DESKTOP_RESIZE_MIN_HEIGHT := 240.0
+# LLM-1372: the open panel is centered along the bottom, at most this wide.
+# Below that (plus the side margins) it takes the screen's width.
+const DESKTOP_MAX_WIDTH := 960.0
+const DESKTOP_SIDE_MARGIN := 20.0
+# Lines of talk the log keeps in view at the panel's smallest height. This
+# sets the panel's floor: header, nearby row, these lines, the input.
+const LOG_MIN_LINES := 3
+# The log's line font (see _append_log_line) and the gap between entries
+# (log_vbox separation), for the floor above.
+const LOG_FONT_SIZE := 13
+const LOG_ENTRY_SEPARATION := 8
+# The speech input's one-line height (before the touch text scale), and
+# the most lines it grows to while a message wraps before it scrolls.
+const INPUT_MIN_HEIGHT := 28
+const INPUT_MAX_LINES := 4
+# The player can drag the panel taller up to this share of the screen.
+const MAX_HEIGHT_VH := 0.5
 const MOBILE_BREAKPOINT := 720.0
-const MOBILE_SHEET_VH := 0.60
-const MOBILE_SHEET_FOCUSED_VH := 0.82
 const MAX_LOG_LINES := 80
 
 var root: Control
@@ -50,22 +59,28 @@ var talk_launcher: Button
 var sheet_anchor: MarginContainer
 var talk_sheet: PanelContainer
 
-# Top-left resize grip (desktop only). 14×14 Control with the
-# diagonal-arrow cursor; drag mutates talk_sheet.custom_minimum_size
-# clamped to (DESKTOP_RESIZE_MIN_WIDTH × DESKTOP_RESIZE_MIN_HEIGHT)
-# floor and the viewport ceiling. Top-level positioned so it tracks
-# the sheet's top-left corner regardless of layout reflows.
+# Top-edge resize grip (desktop only): a handle bar in the middle of the
+# sheet's top edge with the up-down cursor. A drag changes only the
+# height (talk_sheet.custom_minimum_size.y), between the content's own
+# minimum and MAX_HEIGHT_VH of the screen. See _build_resize_grip.
 var resize_grip: Control = null
 var _resize_dragging: bool = false
 var _resize_start_mouse: Vector2 = Vector2.ZERO
-var _resize_start_size: Vector2 = Vector2.ZERO
-const RESIZE_GRIP_SIZE: float = 14.0
-# Persisted user-chosen panel size (desktop only). Loaded from
-# user://talk_panel_size.json on _build_sheet, saved on each drag-end.
-# Vector2.ZERO means "no override; use defaults from
-# _update_responsive_layout".
-var _persisted_panel_size: Vector2 = Vector2.ZERO
-const TALK_PANEL_SIZE_PATH := "user://talk_panel_size.json"
+var _resize_start_height: float = 0.0
+# The height the current drag asks for. It starts equal to
+# _resize_start_height; a release saves only when the two differ.
+var _resize_requested_height: float = 0.0
+# The grip's hit area; the bar drawn inside it is smaller.
+const RESIZE_GRIP_SIZE := Vector2(64.0, 10.0)
+const RESIZE_GRIP_BAR := Vector2(40.0, 4.0)
+# Persisted player-chosen panel height (desktop only). Loaded from
+# TALK_PANEL_HEIGHT_PATH on _build_sheet, saved on each drag-end. 0 means
+# "no override": the panel is as short as its content allows.
+# LLM-1372: a new file, so a corner size saved by the old panel in
+# user://talk_panel_size.json is never read and cannot bring the old
+# shape back.
+var _persisted_panel_height: float = 0.0
+const TALK_PANEL_HEIGHT_PATH := "user://talk_panel_height.json"
 
 var context_label: Label
 var subcontext_label: Label
@@ -403,17 +418,18 @@ func _build_sheet() -> void:
     row.mouse_filter = Control.MOUSE_FILTER_IGNORE
     outer.add_child(row)
 
-    var left_spacer := Control.new()
-    left_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    left_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    row.add_child(left_spacer)
+    # The sheet is the row's only child. Along a box's own axis the
+    # size flags only choose fill or not, so the row's alignment centers
+    # it on desktop; EXPAND_FILL stretches it on a phone
+    # (_update_responsive_layout).
+    row.alignment = BoxContainer.ALIGNMENT_CENTER
 
     talk_sheet = PanelContainer.new()
     talk_sheet.name = "TalkSheet"
     talk_sheet.mouse_filter = Control.MOUSE_FILTER_STOP
-    talk_sheet.size_flags_horizontal = Control.SIZE_SHRINK_END
+    talk_sheet.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
     talk_sheet.size_flags_vertical = Control.SIZE_SHRINK_END
-    talk_sheet.custom_minimum_size = Vector2(DESKTOP_MIN_WIDTH, DESKTOP_MIN_HEIGHT)
+    talk_sheet.custom_minimum_size = Vector2(DESKTOP_MAX_WIDTH, 0.0)
     row.add_child(talk_sheet)
 
     var pad := MarginContainer.new()
@@ -435,7 +451,7 @@ func _build_sheet() -> void:
     _build_village_log(vbox)
     _build_input(vbox)
     _build_resize_grip()
-    _restore_persisted_panel_size()
+    _restore_persisted_panel_height()
 
 
 func _build_header(parent: Control) -> void:
@@ -520,6 +536,7 @@ func _build_log(parent: Control) -> void:
     log_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
     log_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
     log_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+    log_scroll.custom_minimum_size = Vector2(0, _log_min_height())
     parent.add_child(log_scroll)
 
     log_vbox = VBoxContainer.new()
@@ -547,6 +564,17 @@ func _build_log(parent: Control) -> void:
         log_bar.gui_input.connect(_on_log_scroll_gui_input)
 
 
+## LLM-1372: the log's floor, LOG_MIN_LINES one-line entries. The panel's
+## height is otherwise only its content's minimum, and a ScrollContainer's
+## minimum height is 0, so without this the log would close up entirely.
+## The project sets no theme font, so the log lines use Godot's fallback
+## font, whose line height this reads.
+func _log_min_height() -> float:
+    var font: Font = ThemeDB.fallback_font
+    var line_height: float = font.get_height(OrientationGuard.text_size(LOG_FONT_SIZE))
+    return ceilf(LOG_MIN_LINES * line_height + (LOG_MIN_LINES - 1) * LOG_ENTRY_SEPARATION)
+
+
 ## ZBBS-WORK-399: the Village tab's scrollback — structurally a sibling of the
 ## room log, swapped in/out by _set_active_tab. Always follows the bottom (no
 ## stick-bottom tracking like the room log; a troubleshooting feed wants the
@@ -558,6 +586,7 @@ func _build_village_log(parent: Control) -> void:
     village_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
     village_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
     village_scroll.visible = false
+    village_scroll.custom_minimum_size = Vector2(0, _log_min_height())
     parent.add_child(village_scroll)
 
     village_vbox = VBoxContainer.new()
@@ -759,11 +788,11 @@ func _build_input(parent: Control) -> void:
     # ZBBS-WORK-399: held so the Village tab can hide the speech input —
     # the village view is read-only.
     input_row = row
-    # Two-line input: ~52px fits 2 visual lines at font_size=12 plus the
-    # 4px top/bottom content margins on the input stylebox. The TextEdit
-    # itself handles internal scroll past 2 lines, so a long message
-    # doesn't blow up the panel.
-    row.custom_minimum_size = Vector2(0, OrientationGuard.text_size(52))
+    # LLM-1372: one-line input, the height of the Pay / Speak buttons. A
+    # message that wraps grows the field a line at a time, up to
+    # INPUT_MAX_LINES (_fit_speech_input), and the panel with it; sending
+    # clears the text and the field drops back to one line.
+    row.custom_minimum_size = Vector2(0, OrientationGuard.text_size(INPUT_MIN_HEIGHT))
     row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     row.add_theme_constant_override("separation", 6)
     parent.add_child(row)
@@ -771,7 +800,10 @@ func _build_input(parent: Control) -> void:
     speech_input = TextEdit.new()
     speech_input.placeholder_text = "Speak to those gathered here…"
     speech_input.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
-    speech_input.custom_minimum_size = Vector2(0, OrientationGuard.text_size(52))
+    speech_input.custom_minimum_size = Vector2(0, OrientationGuard.text_size(INPUT_MIN_HEIGHT))
+    # Wrapping depends on the width too, so a resize refits as well.
+    speech_input.text_changed.connect(_fit_speech_input)
+    speech_input.resized.connect(_fit_speech_input)
     speech_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     speech_input.size_flags_vertical = Control.SIZE_FILL
     speech_input.focus_mode = Control.FOCUS_ALL
@@ -824,6 +856,24 @@ func _build_input(parent: Control) -> void:
         _build_own_keyboard(parent, row)
 
 
+## LLM-1372: size the input to its wrapped lines, 1 to INPUT_MAX_LINES; past
+## that the TextEdit scrolls inside itself. TextEdit's own
+## scroll_fit_content_height has no upper bound, so a long paste would push
+## the panel's top off the screen.
+func _fit_speech_input() -> void:
+    # Right after `text = ""` the TextEdit's wrapped-line count is still the
+    # old text's, so an empty field is one line by rule.
+    var lines := 1
+    if not speech_input.text.is_empty():
+        lines = clampi(speech_input.get_total_visible_line_count(), 1, INPUT_MAX_LINES)
+    var style := speech_input.get_theme_stylebox("normal")
+    var height: float = lines * speech_input.get_line_height() + style.get_minimum_size().y
+    height = maxf(height, OrientationGuard.text_size(INPUT_MIN_HEIGHT))
+    # Only on a change: setting the size fires `resized`, which calls back here.
+    if not is_equal_approx(speech_input.custom_minimum_size.y, height):
+        speech_input.custom_minimum_size.y = height
+
+
 ## LLM-861: on a touch device the field opens our keyboard, not the system
 ## one, which covers half of a landscape tablet.
 func _build_own_keyboard(parent: Control, row: HBoxContainer) -> void:
@@ -845,53 +895,50 @@ func _build_own_keyboard(parent: Control, row: HBoxContainer) -> void:
     _update_keyboard_button()
 
 
-# Top-left corner resize grip. Parented under `root` (a plain Control,
-# not a Container) so PanelContainer / MarginContainer layout passes
-# never see it as a layout participant. `top_level = true` puts the
-# grip in viewport coords; talk_sheet.resized + sheet_anchor.visibility
-# keep it anchored to the sheet's top-left corner regardless of
-# layout reflows. Mobile mode hides it (the sheet is already viewport-
-# sized; user-resize doesn't apply).
+# Top-edge resize grip. Parented under a Node2D child of talk_sheet: a
+# PanelContainer lays out only its Control children, so the Node2D (and
+# the grip under it) stays out of the layout, while the grip still moves
+# with the sheet wherever a layout pass puts it and hides with it. Only
+# the horizontal centering needs updating, on the sheet's resize. It lies
+# inside the sheet's rect (the sheet's top padding), so the camera's
+# registration of the sheet keeps a grip press from walking the player.
+# Mobile mode hides it (a phone's panel keeps its minimum height;
+# user-resize doesn't apply).
 func _build_resize_grip() -> void:
-    if talk_sheet == null or root == null:
+    if talk_sheet == null:
         return
-    resize_grip = ColorRect.new()
+    var holder := Node2D.new()
+    holder.name = "ResizeGripHolder"
+    talk_sheet.add_child(holder)
+    resize_grip = Control.new()
     resize_grip.name = "ResizeGrip"
-    resize_grip.color = Color(0.55, 0.42, 0.24, 0.55)
-    resize_grip.size = Vector2(RESIZE_GRIP_SIZE, RESIZE_GRIP_SIZE)
-    resize_grip.custom_minimum_size = Vector2(RESIZE_GRIP_SIZE, RESIZE_GRIP_SIZE)
+    resize_grip.size = RESIZE_GRIP_SIZE
     resize_grip.mouse_filter = Control.MOUSE_FILTER_STOP
-    resize_grip.mouse_default_cursor_shape = Control.CURSOR_FDIAGSIZE
-    resize_grip.tooltip_text = "Drag to resize the talk panel"
-    resize_grip.top_level = true
+    resize_grip.mouse_default_cursor_shape = Control.CURSOR_VSIZE
+    resize_grip.tooltip_text = "Drag to make the talk panel taller or shorter"
     resize_grip.visible = not is_mobile
-    root.add_child(resize_grip)
+    holder.add_child(resize_grip)
+    # The visible handle bar, centered in the larger hit area.
+    var bar := ColorRect.new()
+    bar.color = Color(0.55, 0.42, 0.24, 0.75)
+    bar.size = RESIZE_GRIP_BAR
+    bar.position = (RESIZE_GRIP_SIZE - RESIZE_GRIP_BAR) / 2.0
+    bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    resize_grip.add_child(bar)
     resize_grip.gui_input.connect(_on_resize_grip_input)
-    # item_rect_changed (not resized) so position-only changes also retrigger
-    # — the panel is bottom-right anchored, so a viewport resize moves it
-    # without changing its size and the grip needs to follow.
-    talk_sheet.item_rect_changed.connect(_position_resize_grip)
-    sheet_anchor.visibility_changed.connect(_position_resize_grip)
-    # Defer the initial read — Godot lays out children after the build
-    # frame, and reading talk_sheet.global_position synchronously here
-    # returns (0, 0) before the first layout pass.
-    call_deferred("_position_resize_grip")
+    talk_sheet.resized.connect(_position_resize_grip)
+    _position_resize_grip()
 
 
-# Re-anchor the grip to the top-left corner of talk_sheet. Called on
-# sheet resize, panel open/close, and after a user-driven drag.
-# global_position rather than position because the grip is top_level
-# and lives in viewport coords; using `position` here resolves
-# against the parent's transform and would land in the wrong place
-# under non-trivial canvas transforms.
+# Center the grip on talk_sheet's top edge (local to the sheet).
 func _position_resize_grip() -> void:
     if resize_grip == null or talk_sheet == null:
         return
-    resize_grip.global_position = talk_sheet.global_position
-    resize_grip.visible = sheet_anchor.visible and not is_mobile
+    resize_grip.position = Vector2((talk_sheet.size.x - RESIZE_GRIP_SIZE.x) / 2.0, 0.0)
+    resize_grip.visible = not is_mobile
 
 
-# Drag start hook. The 14×14 grip only stays under the cursor while
+# Drag start hook. The small grip only stays under the cursor while
 # the user holds steady; once they start moving fast the pointer can
 # leave the grip's rect mid-drag and gui_input stops delivering motion
 # / release. Press captures start state; motion + release are handled
@@ -903,10 +950,12 @@ func _on_resize_grip_input(event: InputEvent) -> void:
     if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
         _resize_dragging = true
         _resize_start_mouse = event.global_position
-        # Capture custom_minimum_size (the field we mutate) rather than
-        # actual rendered size — keeps the math consistent if a Container
-        # constraint had inflated the rendered size beyond the minimum.
-        _resize_start_size = talk_sheet.custom_minimum_size
+        # The rendered height, not custom_minimum_size.y: that is 0 (or
+        # below the content's minimum) while the panel sits at its
+        # smallest, and starting from it would leave a dead zone at the
+        # start of an upward drag.
+        _resize_start_height = talk_sheet.size.y
+        _resize_requested_height = _resize_start_height
 
 
 # Global drag motion + release. Active only while _resize_dragging is
@@ -920,55 +969,74 @@ func _input(event: InputEvent) -> void:
     if event is InputEventMouseMotion:
         var motion := event as InputEventMouseMotion
         var delta: Vector2 = motion.global_position - _resize_start_mouse
-        # Top-left grip: drag up-left (negative delta) grows the panel.
-        var new_w: float = _resize_start_size.x - delta.x
-        var new_h: float = _resize_start_size.y - delta.y
-        var vp := get_viewport().get_visible_rect().size
-        # Min: never below the desktop floor. Max: leave 24px margin
-        # from the viewport edge so the grip stays clickable.
-        new_w = clamp(new_w, DESKTOP_RESIZE_MIN_WIDTH, max(DESKTOP_RESIZE_MIN_WIDTH, vp.x - 24.0))
-        new_h = clamp(new_h, DESKTOP_RESIZE_MIN_HEIGHT, max(DESKTOP_RESIZE_MIN_HEIGHT, vp.y - 24.0))
-        talk_sheet.custom_minimum_size = Vector2(new_w, new_h)
-        _position_resize_grip()
+        # Top-edge grip: dragging up (negative delta.y) grows the panel.
+        # The width stays as _update_responsive_layout set it. Clamped to
+        # the content's minimum while dragging so there is no dead zone.
+        # With the content already at or above the cap (our keyboard up on
+        # a short screen) there is no room to drag in: nothing changes.
+        var floor_height: float = talk_sheet.get_minimum_size().y
+        var ceiling: float = _max_panel_height()
+        if floor_height < ceiling:
+            _resize_requested_height = clampf(_resize_start_height - delta.y, floor_height, ceiling)
+            talk_sheet.custom_minimum_size.y = _resize_requested_height
         get_viewport().set_input_as_handled()
     elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
         _resize_dragging = false
-        _persisted_panel_size = talk_sheet.custom_minimum_size
-        _save_persisted_panel_size()
+        # Only a drag that changed the height saves: a click, or a sideways
+        # or blocked drag, cannot overwrite the saved height with one capped
+        # for a smaller window. A drag down to the content's floor means
+        # "back to automatic" (0): the floor is not a preference, and it
+        # changes with our keyboard and the Village tab.
+        if absf(_resize_requested_height - _resize_start_height) >= 1.0:
+            if _resize_requested_height <= talk_sheet.get_minimum_size().y:
+                _persisted_panel_height = 0.0
+            else:
+                _persisted_panel_height = _resize_requested_height
+            _save_persisted_panel_height()
+        # Back to the saved preference (0 = automatic) whether or not this
+        # drag saved one, so no live drag height outlives the drag.
+        talk_sheet.custom_minimum_size.y = minf(_persisted_panel_height, _max_panel_height())
         get_viewport().set_input_as_handled()
 
 
-# Load any persisted size from user://talk_panel_size.json. Only sets
-# `_persisted_panel_size` — `_update_responsive_layout` is the single
+# The tallest the player's chosen height may make the panel: MAX_HEIGHT_VH
+# of the screen. The content's minimum (header, nearby row, the log's
+# LOG_MIN_LINES, the input, our keyboard while it is up) is never raised
+# into custom_minimum_size: the panel's real height is the larger of the
+# two at the time, so a keyboard or a Village tab switch changes it and
+# changes it back without touching the saved height.
+func _max_panel_height() -> float:
+    return get_viewport().get_visible_rect().size.y * MAX_HEIGHT_VH
+
+
+# Load any persisted height from TALK_PANEL_HEIGHT_PATH. Only sets
+# `_persisted_panel_height` — `_update_responsive_layout` is the single
 # place that decides whether to apply it (desktop only, re-clamped
 # against the current viewport). Missing/corrupt file is a silent
-# no-op; the panel falls back to DESKTOP_MIN_WIDTH × DESKTOP_MIN_HEIGHT
-# via the responsive-layout default branch.
-func _restore_persisted_panel_size() -> void:
+# no-op; the panel stays at its content's minimum height.
+func _restore_persisted_panel_height() -> void:
     if talk_sheet == null:
         return
-    if not FileAccess.file_exists(TALK_PANEL_SIZE_PATH):
+    if not FileAccess.file_exists(TALK_PANEL_HEIGHT_PATH):
         return
-    var f := FileAccess.open(TALK_PANEL_SIZE_PATH, FileAccess.READ)
+    var f := FileAccess.open(TALK_PANEL_HEIGHT_PATH, FileAccess.READ)
     if f == null:
         return
     var data = JSON.parse_string(f.get_as_text())
     if not (data is Dictionary):
         return
-    var w := float(data.get("width", 0.0))
     var h := float(data.get("height", 0.0))
-    if w < DESKTOP_RESIZE_MIN_WIDTH or h < DESKTOP_RESIZE_MIN_HEIGHT:
+    if h <= 0.0:
         return
-    _persisted_panel_size = Vector2(w, h)
+    _persisted_panel_height = h
 
 
-func _save_persisted_panel_size() -> void:
-    var f := FileAccess.open(TALK_PANEL_SIZE_PATH, FileAccess.WRITE)
+func _save_persisted_panel_height() -> void:
+    var f := FileAccess.open(TALK_PANEL_HEIGHT_PATH, FileAccess.WRITE)
     if f == null:
         return
     f.store_string(JSON.stringify({
-        "width": _persisted_panel_size.x,
-        "height": _persisted_panel_size.y,
+        "height": _persisted_panel_height,
     }))
 
 
@@ -1518,6 +1586,8 @@ func _send_current_text() -> void:
         return
 
     speech_input.text = ""
+    # Setting `text` from code does not emit text_changed.
+    _fit_speech_input()
     # Local echo (ZBBS-WORK-360): render the player's own line immediately as
     # "You" instead of waiting for /pc/speak to round-trip and fan back via the
     # npc_spoke WS event — that delay read as "I typed and it vanished."
@@ -2377,10 +2447,10 @@ func _update_responsive_layout() -> void:
 
         talk_sheet.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
-        var vh := MOBILE_SHEET_VH
-        if input_focused:
-            vh = MOBILE_SHEET_FOCUSED_VH
-        talk_sheet.custom_minimum_size = Vector2(0, max(320.0, size.y * vh))
+        # LLM-1372: full width and as short as the content allows. Our
+        # keyboard is a row inside the panel, so it grows the panel by
+        # its own height while it is up.
+        talk_sheet.custom_minimum_size = Vector2.ZERO
 
         talk_launcher.custom_minimum_size = Vector2(180, 52)
     else:
@@ -2389,25 +2459,24 @@ func _update_responsive_layout() -> void:
         launcher_anchor.add_theme_constant_override("margin_top", 18)
         launcher_anchor.add_theme_constant_override("margin_bottom", 22)
 
-        sheet_anchor.add_theme_constant_override("margin_left", 18)
-        sheet_anchor.add_theme_constant_override("margin_right", 22)
+        sheet_anchor.add_theme_constant_override("margin_left", int(DESKTOP_SIDE_MARGIN))
+        sheet_anchor.add_theme_constant_override("margin_right", int(DESKTOP_SIDE_MARGIN))
         sheet_anchor.add_theme_constant_override("margin_top", 18)
-        sheet_anchor.add_theme_constant_override("margin_bottom", 22)
+        # Flush with the screen's bottom edge, as the top bar is with the top.
+        sheet_anchor.add_theme_constant_override("margin_bottom", 0)
 
-        talk_sheet.size_flags_horizontal = Control.SIZE_SHRINK_END
-        # Use the persisted user-chosen size when set, otherwise the
-        # baseline desktop floor. _persisted_panel_size is loaded from
-        # user://talk_panel_size.json on _build_sheet and refreshed on
-        # each drag-end. Re-clamp against the current viewport in case
-        # the window was resized between sessions.
-        var sheet_size: Vector2
-        if _persisted_panel_size.x >= DESKTOP_RESIZE_MIN_WIDTH and _persisted_panel_size.y >= DESKTOP_RESIZE_MIN_HEIGHT:
-            sheet_size = _persisted_panel_size
-        else:
-            sheet_size = Vector2(DESKTOP_MIN_WIDTH, DESKTOP_MIN_HEIGHT)
-        sheet_size.x = clamp(sheet_size.x, DESKTOP_RESIZE_MIN_WIDTH, max(DESKTOP_RESIZE_MIN_WIDTH, size.x - 24.0))
-        sheet_size.y = clamp(sheet_size.y, DESKTOP_RESIZE_MIN_HEIGHT, max(DESKTOP_RESIZE_MIN_HEIGHT, size.y - 24.0))
-        talk_sheet.custom_minimum_size = sheet_size
+        # LLM-1372: centered along the bottom (the row's alignment),
+        # DESKTOP_MAX_WIDTH wide or the screen's width less the margins,
+        # whichever is less. The height is the player's dragged height when
+        # one is saved, re-clamped in case the window changed size between
+        # sessions; otherwise 0, which leaves the content's minimum (a few
+        # lines of talk and the input).
+        talk_sheet.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+        var width: float = minf(DESKTOP_MAX_WIDTH, size.x - 2.0 * DESKTOP_SIDE_MARGIN)
+        var height: float = 0.0
+        if _persisted_panel_height > 0.0:
+            height = minf(_persisted_panel_height, _max_panel_height())
+        talk_sheet.custom_minimum_size = Vector2(maxf(width, 0.0), height)
 
         talk_launcher.custom_minimum_size = Vector2(150, 48)
 
@@ -2416,12 +2485,9 @@ func _update_responsive_layout() -> void:
         own_keyboard.set_key_size(clampf(key_height, 34.0, 72.0), OrientationGuard.text_size(14))
 
     if resize_grip != null:
-        resize_grip.visible = sheet_anchor.visible and not is_mobile
-        # Defer so the position read happens after the layout pass that
-        # this responsive update has just queued — viewport resize, mobile/
-        # desktop flip, and persisted-size apply all change talk_sheet's
-        # rect, but the new global_position isn't visible until next frame.
-        call_deferred("_position_resize_grip")
+        # The grip moves and hides with the sheet; only the mobile flip
+        # needs applying here (its centering follows talk_sheet.resized).
+        resize_grip.visible = not is_mobile
 
 
 func _apply_theme() -> void:
@@ -2431,14 +2497,13 @@ func _apply_theme() -> void:
     sheet_style.border_width_left = 1
     sheet_style.border_width_right = 1
     sheet_style.border_width_top = 1
-    sheet_style.border_width_bottom = 1
+    # LLM-1372: the sheet sits on the screen's bottom edge, so that edge
+    # has no border and square corners.
+    sheet_style.border_width_bottom = 0
     sheet_style.corner_radius_top_left = 10
     sheet_style.corner_radius_top_right = 10
-    sheet_style.corner_radius_bottom_left = 10
-    sheet_style.corner_radius_bottom_right = 10
-    sheet_style.shadow_color = Color(0, 0, 0, 0.45)
-    sheet_style.shadow_size = 18
-    sheet_style.shadow_offset = Vector2(0, 6)
+    sheet_style.corner_radius_bottom_left = 0
+    sheet_style.corner_radius_bottom_right = 0
     talk_sheet.add_theme_stylebox_override("panel", sheet_style)
 
     context_label.add_theme_color_override("font_color", Color(0.95, 0.82, 0.58, 1.0))

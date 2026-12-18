@@ -61,8 +61,15 @@ func buildOffPostHireWorld(t *testing.T) *sim.World {
 			State: sim.StateIdle, Coins: 40,
 			WorkStructureID:   "apothecary",
 			InsideStructureID: "tavern",
-			Acquaintances:     map[string]sim.Acquaintance{"Lewis Walker": {}},
-			RecentActions:     sim.NewRingBuffer[sim.Action](4),
+			// Hours of 0..1440: the apothecary is open at every minute. She is away
+			// from it, so on the village's default dawn-to-dusk hours a job for now
+			// is refused at night as a shut workplace (LLM-1352), and these tests
+			// failed whenever they ran then (LLM-1384). The handlers read the wall
+			// clock themselves, so pinning the test's now would not be enough.
+			ScheduleStartMin: minutePtr(0),
+			ScheduleEndMin:   minutePtr(24 * 60),
+			Acquaintances:    map[string]sim.Acquaintance{"Lewis Walker": {}},
+			RecentActions:    sim.NewRingBuffer[sim.Action](4),
 		},
 		"lewis": {
 			ID: "lewis", DisplayName: "Lewis Walker", Kind: sim.KindNPCShared,
@@ -519,3 +526,7 @@ func TestSelectSayAlias_WhitespaceSayDoesNotSwallowTheAlias(t *testing.T) {
 		t.Errorf("Say = %q; a whitespace-only `say` swallowed the meaningful `message` alias", args.Say)
 	}
 }
+
+// minutePtr returns a pointer to a minute of the day. Actor schedule bounds are
+// *int (nil means no hours set), and Go cannot take the address of a literal.
+func minutePtr(m int) *int { return &m }

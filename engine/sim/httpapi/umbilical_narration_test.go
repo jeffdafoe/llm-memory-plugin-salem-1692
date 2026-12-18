@@ -58,8 +58,8 @@ func TestUmbilical_Narration(t *testing.T) {
 		t.Errorf("contract_version = %d, want %d", out.ContractVersion, ContractVersion)
 	}
 	// Every pool in the registry, not just the ones with expansions.
-	if out.Total != 10 || len(out.Pools) != 10 {
-		t.Fatalf("total/len = %d/%d, want 10/10 (6 businessowner + 2 lodging + retire + establishment-closing)",
+	if out.Total != 8 || len(out.Pools) != 8 {
+		t.Fatalf("total/len = %d/%d, want 8/8 (4 businessowner + 2 lodging + retire + establishment-closing)",
 			out.Total, len(out.Pools))
 	}
 	for i := 1; i < len(out.Pools); i++ {
