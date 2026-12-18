@@ -751,6 +751,10 @@ func _build_ui() -> void:
         talk_panel_layer.vacant_rooms_changed.connect(interior_panel_layer.set_vacant_rooms)
     if talk_panel_layer != null and talk_panel_layer.has_signal("my_room_changed"):
         talk_panel_layer.my_room_changed.connect(interior_panel_layer.set_my_room)
+    # The talk panel docks along the bottom (LLM-1372): the room keeps above
+    # it (LLM-1387).
+    if talk_panel_layer != null and talk_panel_layer.get("talk_sheet") != null:
+        interior_panel_layer.set_talk_sheet(talk_panel_layer.talk_sheet)
     world.room_square_changed.connect(func(id: String):
         # The character went to another room of the building (LLM-801): the
         # window follows them.

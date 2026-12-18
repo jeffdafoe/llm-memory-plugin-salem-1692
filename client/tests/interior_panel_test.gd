@@ -43,6 +43,7 @@ const TESTS := [
     "_test_smithy_forge_holes",
     "_test_smithy_quench_dips",
     "_test_scrolling_stage",
+    "_test_room_keeps_above_talk",
     "_test_main_sync_stall",
     "_test_main_sync_stall_on_state_events",
     "_test_close_glyph_in_font",
@@ -2864,6 +2865,72 @@ func _test_scrolling_stage() -> void:
     _panel.person_clicked.disconnect(on_click)
     _panel.close()
     _panel.wares_hook = Callable()
+    _done()
+
+
+## LLM-1387: the talk panel docks along the bottom; the window keeps above it,
+## at the same scale, what no longer fits scrolling with the floor in view,
+## and a soft edge on each side where the room goes on.
+func _test_room_keeps_above_talk() -> void:
+    _clear_people()
+    var was_size := root.size
+    root.size = Vector2i(1280, 720)
+    _panel.open(_sid)
+    _panel._stretch = Vector2.ONE
+    _panel._relayout()
+    var size := Vector2(_panel.room["size"])
+    var k0: int = _panel.k
+    var view0: Vector2 = _panel._view
+    var fades := func() -> Array:
+        return [SIDE_TOP, SIDE_BOTTOM, SIDE_LEFT, SIDE_RIGHT].map(func(s): return (_panel._fades[s] as Control).visible)
+    _check("no talk panel: the whole room", [_panel.scrolls(), _panel._center.offset_bottom], [false, 0.0])
+    _check("no talk panel: no soft edges", fades.call(), [false, false, false, false])
+
+    # A talk panel dragged to half the screen: too little room for any room
+    # at its scale.
+    var talk := Control.new()
+    root.add_child(talk)
+    talk.position = Vector2(160, 360)
+    talk.size = Vector2(960, 360)
+    _panel.set_talk_sheet(talk)
+    _panel._relayout()
+    if root.size == Vector2i(1280, 720):
+        _check("the talk panel's height", _panel.talk_height(), 360.0)
+        _check("the window centres in the space above it", _panel._center.offset_bottom, -360.0)
+        _check("the scale stays", _panel.k, k0)
+        _check("the window fits above the talk panel",
+            _panel.sheet.get_combined_minimum_size().y + 2.0 * _panel.TALK_GAP <= 360.0, true)
+        _check("cut at the top: it scrolls", [_panel.scrolls(), _panel._view.y < size.y], [true, true])
+        _check("the floor in view", _panel._pan.y, size.y - _panel._view.y)
+        _check("hidden rows reach only to the window's top", _panel._clip.position.y, -_panel._head_band())
+        _check("a soft edge at the top only", fades.call(), [true, false, false, false])
+        var top := _panel._fades[SIDE_TOP] as Control
+        var above := minf(_panel._head_band(), _panel._pan.y * _panel.k)
+        _check("the top edge covers the rows behind the title row", [top.position.y, top.size.y],
+            [-above, maxf(above, _panel.FADE_DEPTH)])
+
+        # Panned up to the top: the soft edge moves to the bottom.
+        _panel._set_pan(Vector2(_panel._pan.x, 0))
+        _check("at the top: a soft edge at the bottom only", fades.call(), [false, true, false, false])
+        _panel._set_pan(Vector2(_panel._pan.x, size.y))
+
+        # Back to the talk panel at rest: the floor stays where it was.
+        talk.position = Vector2(160, 532)
+        talk.size = Vector2(960, 188)
+        _panel._relayout()
+        _check("at rest: the scale stays", _panel.k, k0)
+        _check("at rest: the floor still in view", _panel._pan.y + _panel._view.y, size.y)
+
+    # The talk panel closed: as before.
+    talk.visible = false
+    _panel._relayout()
+    _check("closed: no talk panel", [_panel.talk_height(), _panel._center.offset_bottom], [0.0, 0.0])
+    _check("closed: the whole room again", [_panel.scrolls(), _panel._view, _panel._pan], [false, view0, Vector2.ZERO])
+    _check("closed: no soft edges", fades.call(), [false, false, false, false])
+    _panel.talk_sheet = null
+    talk.free()
+    _panel.close()
+    root.size = was_size
     _done()
 
 

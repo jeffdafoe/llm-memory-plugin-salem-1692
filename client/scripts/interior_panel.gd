@@ -84,6 +84,17 @@ const MIN_PIXEL_SCALE := 2
 ## Screen px above a scrolling stage left unclipped, for speech bubbles over
 ## the back row.
 const BUBBLE_HEADROOM := 200.0
+## Canvas px kept clear above the window and between it and the talk panel's
+## top, while the talk panel is open (LLM-1387).
+const TALK_GAP := 6.0
+## A soft edge where the room goes on past the part shown (LLM-1387): its
+## depth in canvas px, its darkest (at the edge itself), and its z — over the
+## room's people and furniture and the wear sign (WEAR_Z), under speech
+## bubbles (z 100) and the title row (TITLE_Z).
+const FADE_DEPTH := 22.0
+const FADE_ALPHA := 0.92
+const FADE_Z := 90
+const TITLE_Z := 95
 ## Screen px a press moves before it is a drag (a pan), not a tap — measured
 ## from the press, over the whole way moved.
 const DRAG_START := 6.0
@@ -475,6 +486,13 @@ var title_label: Label = null
 var close_button: Button = null
 var stage: Control = null
 var more_label: Label = null
+## The talk panel's sheet (main.gd, set_talk_sheet): while it shows, the
+## window keeps above it (LLM-1387).
+var talk_sheet: Control = null
+var _center: CenterContainer = null
+var _head: HBoxContainer = null
+## The soft edges, by side (SIDE_TOP, …): TextureRects over the stage.
+var _fades: Dictionary = {}
 
 ## Test seam: path -> Texture2D, used in place of a download.
 var texture_hook: Callable = Callable()
@@ -665,14 +683,14 @@ func _build_ui() -> void:
     backdrop.gui_input.connect(_on_backdrop_input)
     root.add_child(backdrop)
 
-    var center := CenterContainer.new()
-    center.set_anchors_preset(Control.PRESET_FULL_RECT)
-    center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    root.add_child(center)
+    _center = CenterContainer.new()
+    _center.set_anchors_preset(Control.PRESET_FULL_RECT)
+    _center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    root.add_child(_center)
 
     sheet = PanelContainer.new()
     sheet.mouse_filter = Control.MOUSE_FILTER_STOP
-    center.add_child(sheet)
+    _center.add_child(sheet)
 
     var pad := MarginContainer.new()
     for side in ["margin_left", "margin_right", "margin_bottom"]:
@@ -685,6 +703,10 @@ func _build_ui() -> void:
     pad.add_child(vb)
 
     var head := HBoxContainer.new()
+    # Over the room's top rows when they show behind it, and over their fade
+    # (_place_fades); a speech bubble (z 100) still rises over it.
+    head.z_index = TITLE_Z
+    _head = head
     vb.add_child(head)
     title_label = _label(18, Color(0.95, 0.86, 0.66))
     title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -714,6 +736,19 @@ func _build_ui() -> void:
     _clip.name = "Clip"
     _clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
     stage.add_child(_clip)
+    for side in [SIDE_TOP, SIDE_BOTTOM, SIDE_LEFT, SIDE_RIGHT]:
+        var fade := TextureRect.new()
+        fade.name = "Fade%d" % side
+        fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        fade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+        fade.stretch_mode = TextureRect.STRETCH_SCALE
+        # The project draws nearest; a smooth ramp wants linear.
+        fade.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+        fade.z_index = FADE_Z
+        fade.texture = _fade_texture(side)
+        fade.visible = false
+        stage.add_child(fade)
+        _fades[side] = fade
     _scene = Node2D.new()
     _clip.add_child(_scene)
     _background = Sprite2D.new()
@@ -3148,23 +3183,123 @@ func _relayout() -> void:
     if _stretch.x <= 0.0 or _stretch.y <= 0.0:
         _stretch = Vector2.ONE
     var size := Vector2(room.get("size", Vector2i(128, 112)))
-    var avail := get_viewport().get_visible_rect().size * _stretch * Vector2(0.92, 0.72)
+    var screen := get_viewport().get_visible_rect().size
+    var avail := screen * _stretch * Vector2(0.92, 0.72)
+    # The scale is the whole screen's, talk panel or not (LLM-1387): opening
+    # the talk panel never shrinks the room; what no longer fits above it
+    # scrolls.
     k = maxi(pixel_scale_for(avail, size), MIN_PIXEL_SCALE)
+    var talk := talk_height()
+    _center.offset_bottom = -talk
+    if talk > 0.0:
+        # The window's frame (title row, padding, "and N more") is what the
+        # sheet needs past the stage.
+        var frame := sheet.get_combined_minimum_size().y - stage.get_combined_minimum_size().y
+        avail.y = minf(avail.y, (screen.y - talk - frame - 2.0 * TALK_GAP) * _stretch.y)
+    # A room cut at the top or bottom keeps the bottom of the part shown
+    # where it was — the floor, where people stand, stays in view as the
+    # talk panel opens, closes or changes height.
+    var bottom := _pan.y + _view.y
     _view = view_for(avail, size, k)
     var px := Vector2(k / _stretch.x, k / _stretch.y)
     stage.custom_minimum_size = _view * px
     # Clipped only while it scrolls, and then with room above for bubbles
-    # over the back row; otherwise nothing clips, as before.
-    var headroom := BUBBLE_HEADROOM / _stretch.y if scrolls() else 0.0
+    # over the back row; otherwise nothing clips, as before. A room cut at the
+    # top would draw its hidden rows in that room, so then it reaches only to
+    # the window's top: they show faded behind the title row (_place_fades),
+    # and a bubble rises as far as the window.
+    var headroom := 0.0
+    if _view.y < size.y:
+        headroom = _head_band()
+    elif scrolls():
+        headroom = BUBBLE_HEADROOM / _stretch.y
     _clip.clip_contents = scrolls()
     _clip.position = Vector2(0, -headroom)
     _clip.size = _view * px + Vector2(0, headroom)
     _scene.scale = px
+    var pan := _pan
     if _centre_pan:
         _centre_pan = false
         var door: Dictionary = room.get("door", {})
-        _pan = Vector2(int(door.get("x", size.x / 2.0)), int(door.get("y", size.y / 2.0))) - _view / 2.0
-    _set_pan(_pan)
+        # Along, centred on the door; up and down, the floor.
+        pan = Vector2(int(door.get("x", size.x / 2.0)) - _view.x / 2.0, size.y - _view.y)
+    elif bottom > 0.0:
+        pan.y = bottom - _view.y
+    _set_pan(pan)
+
+
+## How much of the screen's bottom the talk panel covers, in canvas px: 0
+## while it is closed (LLM-1387).
+func talk_height() -> float:
+    if talk_sheet == null or not is_instance_valid(talk_sheet) or not talk_sheet.is_visible_in_tree():
+        return 0.0
+    var screen := get_viewport().get_visible_rect().size
+    return clampf(screen.y - talk_sheet.get_global_rect().position.y, 0.0, screen.y)
+
+
+## main.gd gives the talk panel's sheet: the window lays itself out again as
+## it opens, closes, or changes height or place.
+func set_talk_sheet(s: Control) -> void:
+    talk_sheet = s
+    s.item_rect_changed.connect(_relayout)
+    s.visibility_changed.connect(_relayout)
+
+
+## From the top of the window to the top of the stage, in canvas px: the
+## panel's edge, the padding and the title row.
+func _head_band() -> float:
+    var band := _head.get_combined_minimum_size().y + float(_head.get_parent().get_theme_constant("separation"))
+    band += float(_head.get_parent().get_parent().get_theme_constant("margin_top"))
+    var style := sheet.get_theme_stylebox("panel")
+    return band + (style.get_margin(SIDE_TOP) if style != null else 0.0)
+
+
+## The ramp for the soft edge on `side`: the panel's own colour at the edge,
+## to nothing inward.
+func _fade_texture(side: int) -> GradientTexture2D:
+    var style := sheet.get_theme_stylebox("panel") as StyleBoxFlat
+    var colour := style.bg_color if style != null else Color(0.1, 0.1, 0.1)
+    colour.a = FADE_ALPHA
+    var ramp := Gradient.new()
+    ramp.set_color(0, colour)
+    ramp.set_color(1, Color(colour, 0.0))
+    var tex := GradientTexture2D.new()
+    tex.gradient = ramp
+    tex.width = 64
+    tex.height = 64
+    var edge := {SIDE_TOP: Vector2(0, 0), SIDE_BOTTOM: Vector2(0, 1), SIDE_LEFT: Vector2(0, 0), SIDE_RIGHT: Vector2(1, 0)}
+    var inward := {SIDE_TOP: Vector2(0, 1), SIDE_BOTTOM: Vector2(0, 0), SIDE_LEFT: Vector2(1, 0), SIDE_RIGHT: Vector2(0, 0)}
+    tex.fill_from = edge[side]
+    tex.fill_to = inward[side]
+    return tex
+
+
+## A soft edge on each side where the room goes on past the part shown. At the
+## top it covers the hidden rows drawn behind the title row (as far as they
+## reach, never less than FADE_DEPTH); the others lie inside the stage.
+func _place_fades() -> void:
+    if _fades.is_empty():
+        return
+    var size := Vector2(room.get("size", Vector2i(128, 112)))
+    var shown := stage.custom_minimum_size
+    var px_y := float(k) / _stretch.y
+    var above := minf(-_clip.position.y, _pan.y * px_y)
+    var top := _fades[SIDE_TOP] as TextureRect
+    top.visible = scrolls() and _pan.y > 0.0
+    top.position = Vector2(0, -above)
+    top.size = Vector2(shown.x, maxf(above, FADE_DEPTH))
+    var bottom_fade := _fades[SIDE_BOTTOM] as TextureRect
+    bottom_fade.visible = scrolls() and _pan.y < size.y - _view.y
+    bottom_fade.position = Vector2(0, shown.y - FADE_DEPTH)
+    bottom_fade.size = Vector2(shown.x, FADE_DEPTH)
+    var left := _fades[SIDE_LEFT] as TextureRect
+    left.visible = scrolls() and _pan.x > 0.0
+    left.position = Vector2.ZERO
+    left.size = Vector2(FADE_DEPTH, shown.y)
+    var right := _fades[SIDE_RIGHT] as TextureRect
+    right.visible = scrolls() and _pan.x < size.x - _view.x
+    right.position = Vector2(shown.x - FADE_DEPTH, 0)
+    right.size = Vector2(FADE_DEPTH, shown.y)
 
 
 ## The biggest whole scale at which the room fits, 1..MAX_PIXEL_SCALE.
@@ -3192,6 +3327,7 @@ func _set_pan(pan: Vector2) -> void:
     _pan = Vector2(clampf(roundf(pan.x), 0.0, maxf(0.0, size.x - _view.x)),
         clampf(roundf(pan.y), 0.0, maxf(0.0, size.y - _view.y)))
     _snap()
+    _place_fades()
 
 
 ## Put the room's origin on a whole screen pixel so every art pixel is
