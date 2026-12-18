@@ -206,7 +206,10 @@ func TestRoomPlansClientFixture(t *testing.T) {
 	}
 	// The ticket's own case: the Tavern, from the door to the dance floor; and
 	// a bench between its sitters, which no walk ends on.
-	if !slices.ContainsFunc(fx.Paths, func(w roomWalks) bool { return w.Plan == tavern && w.To == (Square{0, 6}) && len(w.Path) > 0 }) {
+	door := For(tavern).Door.Square
+	if !slices.ContainsFunc(fx.Paths, func(w roomWalks) bool {
+		return w.Plan == tavern && w.From == door && w.To == (Square{0, 6}) && len(w.Path) > 0
+	}) {
 		t.Fatal("no way from the Tavern's door to dance_1 in the fixture")
 	}
 	if !slices.ContainsFunc(fx.Paths, func(w roomWalks) bool { return w.Plan == tavern && w.To == (Square{4, 4}) && len(w.Path) == 0 }) {
