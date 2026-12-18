@@ -12,7 +12,8 @@ import (
 //     on the spot. A take-home accept is NOT recorded here — it mints an Order,
 //     and the Order's own terminal event records it below.
 //   - OrderDelivered: a take-home sale, at delivery.
-//   - OrderExpired: unmet demand, at expiry (the buyer was refunded).
+//   - OrderExpired: unmet demand, dated by the order's deadline (the buyer was
+//     refunded).
 //   - PayWithItemResolved{FailedInsufficientStock}: unmet demand, an offer
 //     refused for lack of stock.
 //
@@ -41,14 +42,21 @@ func handleMarketLogEvent(w *sim.World, evt sim.Event) {
 		switch e.TerminalState {
 		case sim.PayTerminalStateAccepted:
 			if e.ConsumeNow {
-				w.RecordMarketSale(e.LedgerID, e.SellerID, e.BuyerID, e.ItemKind, e.QtyPerConsumer, len(e.ConsumerIDs), e.At)
+				w.RecordMarketSale(e.LedgerID, e.SellerID, e.BuyerID, e.ItemKind, e.QtyPerConsumer, len(e.ConsumerIDs), true, e.At)
 			}
 		case sim.PayTerminalStateFailedInsufficientStock:
 			w.RecordMarketUnmet(e.LedgerID, e.SellerID, e.BuyerID, e.ItemKind, e.QtyPerConsumer, len(e.ConsumerIDs), e.At)
 		}
 	case *sim.OrderDelivered:
-		w.RecordMarketSale(e.LedgerID, e.SellerID, e.BuyerID, e.Item, e.Qty, len(e.ConsumerIDs), e.At)
+		w.RecordMarketSale(e.LedgerID, e.SellerID, e.BuyerID, e.Item, e.Qty, len(e.ConsumerIDs), false, e.At)
 	case *sim.OrderExpired:
-		w.RecordMarketUnmet(e.LedgerID, e.SellerID, e.BuyerID, e.Item, e.Qty, len(e.ConsumerIDs), e.At)
+		// Dated by the deadline, not the sweep: the boot seed reads
+		// pay_ledger.expires_at, and a sweep delayed by a restart must not
+		// move the demand into another window.
+		at := e.ExpiresAt
+		if at.IsZero() {
+			at = e.At
+		}
+		w.RecordMarketUnmet(e.LedgerID, e.SellerID, e.BuyerID, e.Item, e.Qty, len(e.ConsumerIDs), at)
 	}
 }

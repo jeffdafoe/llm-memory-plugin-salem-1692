@@ -61,4 +61,8 @@ func SettingWritten(w *World, key string) {
 	if key == NightColorSettingKey {
 		w.emit(&NightColorChanged{NightColor: w.Settings.NightColor})
 	}
+	// LLM-1379: a new recompute interval re-arms the price engine's timer.
+	if key == pricingRecomputeIntervalSettingKey {
+		rearmPricingTick(w)
+	}
 }

@@ -85,9 +85,9 @@ func TestOrdersRepo_Integration_LoadMarketHistory_MatchesLivePath(t *testing.T) 
 		got[i].At = got[i].At.UTC()
 	}
 	want := []sim.MarketEvent{
-		{LedgerID: 1, Item: "stew", SellerID: "john", BuyerID: "ann", Units: 2, At: at(1)},
-		{LedgerID: 2, Item: "stew", SellerID: "john", BuyerID: "ann", Units: 3, At: at(2)},
-		{LedgerID: 3, Item: "stew", SellerID: "john", BuyerID: "bo", Units: 1, At: at(3)},
+		{LedgerID: 1, Item: "stew", SellerID: "john", BuyerID: "ann", Units: 2, At: at(1), Consumed: true},
+		{LedgerID: 2, Item: "stew", SellerID: "john", BuyerID: "ann", Units: 3, At: at(2), Consumed: true},
+		{LedgerID: 3, Item: "stew", SellerID: "john", BuyerID: "bo", Units: 1, At: at(3), Consumed: true},
 		{LedgerID: 6, Item: "iron", SellerID: "mal", BuyerID: "eze", Units: 3, At: at(8)},
 		{LedgerID: 7, Item: "iron", SellerID: "mal", BuyerID: "eze", Units: 2, At: at(9), Unmet: true},
 	}

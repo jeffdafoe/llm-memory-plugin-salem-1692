@@ -94,10 +94,12 @@ type PricingReportData struct {
 	Rows      []PricingRow
 }
 
-// pricingTickerState is the coalescing flag of the recompute's AfterFunc chain,
-// the same shape as the other sweeps (see order_sweep.go).
+// pricingTickerState is the recompute's AfterFunc chain: the coalescing flag
+// the other sweeps carry (see order_sweep.go), plus the armed timer itself, so
+// a live interval change can cut short a long wait (rearmPricingTick).
 type pricingTickerState struct {
 	scheduled bool
+	timer     *time.Timer
 }
 
 // RunPricingTicker owns the recompute's schedule. Started from cmd/engine
@@ -128,7 +130,23 @@ func armNextPricingTick(w *World) {
 	w.RegisterTicker("pricing", interval)
 	// time.AfterFunc runs its function on its own goroutine when the timer
 	// fires; that goroutine only hands a Command to the world goroutine.
-	time.AfterFunc(interval, func() { fireScheduledPricingTick(w) })
+	w.pricingTick.timer = time.AfterFunc(interval, func() { fireScheduledPricingTick(w) })
+}
+
+// rearmPricingTick re-arms the chain at the current interval after a live
+// change to pricing_recompute_interval_seconds, so a shortened interval takes
+// effect now rather than when the old timer runs out. Stop returning false
+// means the old timer has already fired and its Command is on its way; that
+// Command re-arms at the new interval itself, so nothing is done here. A world
+// whose chain never started (tests, tools) has no timer and is left alone.
+// MUST be called from inside a Command.Fn.
+func rearmPricingTick(w *World) {
+	t := w.pricingTick.timer
+	if t == nil || !t.Stop() {
+		return
+	}
+	w.pricingTick.scheduled = false
+	armNextPricingTick(w)
 }
 
 // fireScheduledPricingTick is the AfterFunc body. LifecycleContext makes a
@@ -440,7 +458,7 @@ func tallyMarket(w *World, lines marketLines, now time.Time, windowDays int) map
 		case e.Unmet:
 			t.unmetUnits += e.Units
 			t.unmetEvents++
-		case lines.resells[e.BuyerID][e.Item]:
+		case !e.Consumed && lines.resells[e.BuyerID][e.Item]:
 			t.resales++
 		default:
 			t.soldUnits += e.Units

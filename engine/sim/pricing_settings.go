@@ -41,7 +41,11 @@ const (
 	DefaultPricingEngineAssist         = PricingAssistShadow
 	DefaultPricingOverrides            = "{}"
 	PricingMinRecomputeInterval        = time.Minute
-	PricingMaxWindowDays               = 90
+	// PricingMaxRecomputeInterval caps the cadence at a day. Prices move by the
+	// day, so a longer interval buys nothing, and a mistyped huge one would arm
+	// a timer that pruning and pricing wait on for months.
+	PricingMaxRecomputeInterval = 24 * time.Hour
+	PricingMaxWindowDays        = 90
 	// PricingMaxPin bounds a pinned price. A pin feeds the cost floor of every
 	// good made from it, so an absurd one (1e308) would overflow the arithmetic
 	// downstream and leave a price the checkpoint's JSON cannot encode.
@@ -148,7 +152,7 @@ func effectivePricingAssist(s PricingSettings) PricingAssist {
 // settings) or below-minimum value resolves to the default, so the ticker never
 // spins; the registry refuses such a value on a live write anyway.
 func effectivePricingInterval(s PricingSettings) time.Duration {
-	if s.RecomputeInterval < PricingMinRecomputeInterval {
+	if s.RecomputeInterval < PricingMinRecomputeInterval || s.RecomputeInterval > PricingMaxRecomputeInterval {
 		return DefaultPricingRecomputeInterval
 	}
 	return s.RecomputeInterval
@@ -339,16 +343,18 @@ func boundedIntSetting(key string, lo, hi int, effect SettingEffect, field func(
 	return spec
 }
 
-// pricingIntervalSetting is durationSetting with a one-minute floor: zero is
-// the usual duration off-switch, but here it would make the recompute loop spin.
+// pricingIntervalSetting is durationSetting held to one minute..one day: zero
+// is the usual duration off-switch, but here it would make the recompute loop
+// spin, and a huge value would park the recompute for months.
 func pricingIntervalSetting() SettingSpec {
 	spec := durationSetting(pricingRecomputeIntervalSettingKey, SettingEffectImmediate, func(s *WorldSettings) *time.Duration { return &s.Pricing.RecomputeInterval })
 	setDuration := spec.set
 	spec.set = func(ws *WorldSettings, raw string) error {
 		// Compare in seconds: multiplying first could overflow for a huge n.
 		n, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
-		if err == nil && n < int64(PricingMinRecomputeInterval/time.Second) {
-			return fmt.Errorf("%s must be at least %d, got %q", pricingRecomputeIntervalSettingKey, int(PricingMinRecomputeInterval/time.Second), raw)
+		lo, hi := int64(PricingMinRecomputeInterval/time.Second), int64(PricingMaxRecomputeInterval/time.Second)
+		if err == nil && (n < lo || n > hi) {
+			return fmt.Errorf("%s must be between %d and %d seconds, got %q", pricingRecomputeIntervalSettingKey, lo, hi, raw)
 		}
 		return setDuration(ws, raw)
 	}

@@ -56,6 +56,11 @@ type MarketEvent struct {
 	// Unmet marks demand that did not become a sale: an order that expired
 	// undelivered, or an offer refused because the seller had too little stock.
 	Unmet bool
+	// Consumed marks an eat-here (consume_now) sale: the good was eaten on the
+	// spot, so it cannot be a resale whatever lines the payer keeps — a keeper
+	// who stocks stew for resale and buys his friends a bowl each still bought
+	// it to eat.
+	Consumed bool
 }
 
 // MarketRetention is how far back the record reaches, and how far back the
@@ -89,30 +94,38 @@ func (w *World) MarkMarketLogIncomplete(now time.Time) {
 	w.marketHistorySince = now
 }
 
-// RecordMarketSale appends one good reaching its buyer. Called on the world
-// goroutine by the subscriber in cascade/market_log.go. A bundle (empty item)
-// and a zero-unit sale record nothing; see the file header.
-func (w *World) RecordMarketSale(ledger LedgerID, seller, buyer ActorID, item ItemKind, qtyPerConsumer, consumers int, at time.Time) {
-	w.recordMarketEvent(ledger, seller, buyer, item, qtyPerConsumer, consumers, at, false)
+// RecordMarketSale records one good reaching its buyer; consumed is true for
+// an eat-here sale. Called on the world goroutine by the subscriber in
+// cascade/market_log.go. A bundle (empty item) and a zero-unit sale record
+// nothing; see the file header.
+func (w *World) RecordMarketSale(ledger LedgerID, seller, buyer ActorID, item ItemKind, qtyPerConsumer, consumers int, consumed bool, at time.Time) {
+	w.recordMarketEvent(MarketEvent{LedgerID: ledger, Item: item, SellerID: seller, BuyerID: buyer, At: at, Consumed: consumed}, qtyPerConsumer, consumers)
 }
 
-// RecordMarketUnmet appends one order that went unfilled.
+// RecordMarketUnmet records one order that went unfilled, dated at (for an
+// expired order, its deadline).
 func (w *World) RecordMarketUnmet(ledger LedgerID, seller, buyer ActorID, item ItemKind, qtyPerConsumer, consumers int, at time.Time) {
-	w.recordMarketEvent(ledger, seller, buyer, item, qtyPerConsumer, consumers, at, true)
+	w.recordMarketEvent(MarketEvent{LedgerID: ledger, Item: item, SellerID: seller, BuyerID: buyer, At: at, Unmet: true}, qtyPerConsumer, consumers)
 }
 
-func (w *World) recordMarketEvent(ledger LedgerID, seller, buyer ActorID, item ItemKind, qtyPerConsumer, consumers int, at time.Time, unmet bool) {
-	if item == "" {
+// recordMarketEvent inserts e at its place in time order. Most events are
+// "now" and land at the end; an expiry dated by its deadline can be earlier
+// than events already recorded, and pruneMarketLog's prefix cut needs the
+// record sorted.
+func (w *World) recordMarketEvent(e MarketEvent, qtyPerConsumer, consumers int) {
+	if e.Item == "" {
 		return
 	}
-	units := marketEventUnits(qtyPerConsumer, consumers)
-	if units <= 0 {
+	e.Units = marketEventUnits(qtyPerConsumer, consumers)
+	if e.Units <= 0 {
 		return
 	}
-	w.marketLog = append(w.marketLog, MarketEvent{
-		LedgerID: ledger, Item: item, SellerID: seller, BuyerID: buyer,
-		Units: units, At: at, Unmet: unmet,
-	})
+	// The first index whose event is later than e: inserting there keeps
+	// equal times in arrival order.
+	i := sort.Search(len(w.marketLog), func(i int) bool { return w.marketLog[i].At.After(e.At) })
+	w.marketLog = append(w.marketLog, MarketEvent{})
+	copy(w.marketLog[i+1:], w.marketLog[i:])
+	w.marketLog[i] = e
 }
 
 // pruneMarketLog drops events older than MarketRetention. Live events arrive

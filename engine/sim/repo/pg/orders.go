@@ -793,7 +793,7 @@ func orderStateToFulfillment(s sim.OrderState) (string, error) {
 // row's event time and drops the ones before `since`.
 const loadMarketHistorySQL = `
 SELECT id, seller_id, buyer_id, item_kind, qty, cardinality(consumer_actor_ids),
-       fulfillment_status, resolved_at, delivered_on, expires_at
+       consume_now, fulfillment_status, resolved_at, delivered_on, expires_at
   FROM pay_ledger
  WHERE state = 'accepted'
    AND item_kind IS NOT NULL
@@ -819,12 +819,13 @@ func (r *OrdersRepo) LoadMarketHistory(ctx context.Context, since time.Time) ([]
 			itemKind    string
 			qty         *int
 			consumerCnt *int
+			consumeNow  bool
 			status      string
 			resolvedAt  *time.Time
 			deliveredOn *time.Time
 			expiresAt   *time.Time
 		)
-		if err := rows.Scan(&id, &sellerID, &buyerID, &itemKind, &qty, &consumerCnt, &status, &resolvedAt, &deliveredOn, &expiresAt); err != nil {
+		if err := rows.Scan(&id, &sellerID, &buyerID, &itemKind, &qty, &consumerCnt, &consumeNow, &status, &resolvedAt, &deliveredOn, &expiresAt); err != nil {
 			return nil, fmt.Errorf("pg orders LoadMarketHistory scan: %w", err)
 		}
 		consumers := 1
@@ -860,6 +861,7 @@ func (r *OrdersRepo) LoadMarketHistory(ctx context.Context, since time.Time) ([]
 			Units:    int(min(units, int64(1<<31-1))),
 			At:       *at,
 			Unmet:    unmet,
+			Consumed: consumeNow && !unmet,
 		})
 	}
 	if err := rows.Err(); err != nil {

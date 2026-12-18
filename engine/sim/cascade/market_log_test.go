@@ -36,7 +36,9 @@ func TestHandleMarketLogEvent_RecordsGoodsReachingBuyers(t *testing.T) {
 		&sim.PayWithItemResolved{LedgerID: 8, BuyerID: "eze", SellerID: "mal", ItemKind: "iron", QtyPerConsumer: 1, ConsumerIDs: []sim.ActorID{"eze"}, TerminalState: sim.PayTerminalStateAccepted, At: at(6)},
 		// Order 6 is delivered; order 7 lapses; order 8 is still ready (no event).
 		&sim.OrderDelivered{OrderID: 6, LedgerID: 6, BuyerID: "eze", SellerID: "mal", Item: "iron", Qty: 3, ConsumerIDs: []sim.ActorID{"eze"}, At: at(8)},
-		&sim.OrderExpired{OrderID: 7, LedgerID: 7, BuyerID: "eze", SellerID: "mal", Item: "iron", Qty: 2, ConsumerIDs: []sim.ActorID{"eze"}, At: at(9)},
+		// The sweep reached order 7 late (at 20h); its unmet demand is dated by
+		// its deadline (9h), as the seed reads it from expires_at.
+		&sim.OrderExpired{OrderID: 7, LedgerID: 7, BuyerID: "eze", SellerID: "mal", Item: "iron", Qty: 2, ConsumerIDs: []sim.ActorID{"eze"}, ExpiresAt: at(9), At: at(20)},
 		// Refused for lack of stock: unmet (live only — never persisted).
 		&sim.PayWithItemResolved{LedgerID: 9, BuyerID: "eze", SellerID: "mal", ItemKind: "iron", QtyPerConsumer: 4, ConsumerIDs: []sim.ActorID{"eze"}, TerminalState: sim.PayTerminalStateFailedInsufficientStock, At: at(10)},
 		// Declined: nothing.
@@ -61,9 +63,9 @@ func TestHandleMarketLogEvent_RecordsGoodsReachingBuyers(t *testing.T) {
 // import each other across packages, so a change here must be made there too.
 func marketParityEvents(at func(int) time.Time) []sim.MarketEvent {
 	return []sim.MarketEvent{
-		{LedgerID: 1, Item: "stew", SellerID: "john", BuyerID: "ann", Units: 2, At: at(1)},
-		{LedgerID: 2, Item: "stew", SellerID: "john", BuyerID: "ann", Units: 3, At: at(2)},
-		{LedgerID: 3, Item: "stew", SellerID: "john", BuyerID: "bo", Units: 1, At: at(3)},
+		{LedgerID: 1, Item: "stew", SellerID: "john", BuyerID: "ann", Units: 2, At: at(1), Consumed: true},
+		{LedgerID: 2, Item: "stew", SellerID: "john", BuyerID: "ann", Units: 3, At: at(2), Consumed: true},
+		{LedgerID: 3, Item: "stew", SellerID: "john", BuyerID: "bo", Units: 1, At: at(3), Consumed: true},
 		{LedgerID: 6, Item: "iron", SellerID: "mal", BuyerID: "eze", Units: 3, At: at(8)},
 		{LedgerID: 7, Item: "iron", SellerID: "mal", BuyerID: "eze", Units: 2, At: at(9), Unmet: true},
 	}

@@ -227,9 +227,9 @@ func ironWorld(now time.Time) *World {
 	// Ezekiel → Lewis. Spread over the window, one sale a day each way.
 	for d := 0; d < 7; d++ {
 		at := now.Add(-time.Duration(d)*day - time.Hour)
-		w.RecordMarketSale(LedgerID(100+d), "malcolm", "josiah", "iron", 7, 1, at)
-		w.RecordMarketSale(LedgerID(200+d), "josiah", "ezekiel", "iron", 7, 1, at.Add(time.Minute))
-		w.RecordMarketSale(LedgerID(300+d), "ezekiel", "lewis", "whetstone", 1, 1, at.Add(2*time.Minute))
+		w.RecordMarketSale(LedgerID(100+d), "malcolm", "josiah", "iron", 7, 1, false, at)
+		w.RecordMarketSale(LedgerID(200+d), "josiah", "ezekiel", "iron", 7, 1, false, at.Add(time.Minute))
+		w.RecordMarketSale(LedgerID(300+d), "ezekiel", "lewis", "whetstone", 1, 1, false, at.Add(2*time.Minute))
 	}
 	return w
 }
@@ -250,7 +250,7 @@ func TestRecompute_ResaleCountedOnce(t *testing.T) {
 	w := ironWorld(now)
 	// Ezekiel sells one surplus bar on: that must not turn the 49 he bought to
 	// use into resales (the mixed-use case).
-	w.RecordMarketSale(500, "ezekiel", "lewis", "iron", 1, 1, now.Add(-30*time.Minute))
+	w.RecordMarketSale(500, "ezekiel", "lewis", "iron", 1, 1, false, now.Add(-30*time.Minute))
 	recomputeMarketPrices(w, now)
 	iron := pricingRow(t, w, "iron")
 	// Josiah's 49 are resales (the distributor buys only to sell); Ezekiel's 49
@@ -358,8 +358,8 @@ func TestMarketLog_PruneKeepsTheRetentionSpan(t *testing.T) {
 		t.Errorf("kept %d events, want the two inside %v", len(w.marketLog), MarketRetention)
 	}
 	// A bundle (no good) and a zero-unit sale record nothing.
-	w.RecordMarketSale(1, "a", "b", "", 2, 1, now)
-	w.RecordMarketSale(2, "a", "b", "iron", 0, 1, now)
+	w.RecordMarketSale(1, "a", "b", "", 2, 1, false, now)
+	w.RecordMarketSale(2, "a", "b", "iron", 0, 1, false, now)
 	if len(w.marketLog) != 2 {
 		t.Errorf("a bundle or empty sale was recorded")
 	}
@@ -395,7 +395,7 @@ func TestPricingSettings_Validation(t *testing.T) {
 		{"pricing_target_cover_days", "0", "1 or greater"},
 		{"pricing_sensitivity_pct", "-5", "0 or greater"},
 		{"pricing_unmet_demand_weight_pct", "-1", "0 or greater"},
-		{"pricing_recompute_interval_seconds", "59", "at least 60"},
+		{"pricing_recompute_interval_seconds", "59", "between 60 and 86400"},
 		{"pricing_engine_assist", "on", "off, shadow or live"},
 		{"pricing_overrides", "", "cannot be empty"},
 		{"pricing_overrides", `{"iron": {"pin": 0}}`, "above 0"},
@@ -409,8 +409,9 @@ func TestPricingSettings_Validation(t *testing.T) {
 		{"pricing_overrides", `{} {}`, "text after"},
 		{"pricing_overrides", `{"iron": {"pin": 8}} x`, "text after"},
 		{"pricing_overrides", `{"iron": {"pin": 1e308}}`, "at most 100000"},
-		{"pricing_recompute_interval_seconds", "-9223372036854775807", "at least 60"},
-		{"pricing_recompute_interval_seconds", "9223372036854775807", "too large"},
+		{"pricing_recompute_interval_seconds", "-9223372036854775807", "between 60 and 86400"},
+		{"pricing_recompute_interval_seconds", "9223372036854775807", "between 60 and 86400"},
+		{"pricing_recompute_interval_seconds", "86401", "between 60 and 86400"},
 	}
 	for _, c := range bad {
 		ws := WorldSettings{Pricing: DefaultPricingSettings()}
@@ -575,5 +576,67 @@ func TestRecompute_HeldWhileHistoryIsIncomplete(t *testing.T) {
 	recomputeMarketPrices(w, now.Add(6*day))
 	if got := w.Environment.MarketPrices["iron"].Price; got == 7 {
 		t.Error("price still held after the record filled")
+	}
+}
+
+func TestRecompute_EatHereSaleIsNeverAResale(t *testing.T) {
+	now := time.Date(2026, 12, 17, 23, 0, 0, 0, time.UTC)
+	w := ironWorld(now)
+	w.Recipes["stew"] = &ItemRecipe{OutputItem: "stew", OutputQty: 6, RateQty: 6, RatePerHours: 6, WholesalePrice: 3, RetailPrice: 5}
+	w.ItemKinds["stew"] = &ItemKindDef{Name: "stew", Category: ItemCategoryFood}
+	// Josiah, the distributor, stocks stew for resale.
+	w.Actors["josiah"].RestockPolicy.Restock = append(w.Actors["josiah"].RestockPolicy.Restock, RestockEntry{Item: "stew", Source: RestockSourceBuy, Max: 6})
+	// He buys bowls for three friends to eat on the spot: all three count.
+	w.RecordMarketSale(800, "john", "josiah", "stew", 1, 3, true, now.Add(-time.Hour))
+	// He buys four to carry back to his shelf: a resale, passed over.
+	w.RecordMarketSale(801, "john", "josiah", "stew", 4, 1, false, now.Add(-30*time.Minute))
+	recomputeMarketPrices(w, now)
+	r := pricingRow(t, w, "stew")
+	if r.SoldUnits != 3 || r.Resales != 1 {
+		t.Errorf("stew sold %d, resales %d; want 3 eaten counted, the shelf stock a resale", r.SoldUnits, r.Resales)
+	}
+}
+
+func TestMarketLog_LateEventKeepsTimeOrder(t *testing.T) {
+	now := time.Date(2026, 12, 17, 23, 0, 0, 0, time.UTC)
+	w := &World{Settings: WorldSettings{Pricing: DefaultPricingSettings()}}
+	w.RecordMarketSale(1, "a", "b", "iron", 1, 1, false, now)
+	// An expiry recorded later but dated earlier (its deadline) is inserted in
+	// time order, so pruning's prefix cut stays right.
+	w.RecordMarketUnmet(2, "a", "b", "iron", 1, 1, now.Add(-MarketRetention-time.Hour))
+	if !w.marketLog[0].Unmet || w.marketLog[1].Unmet {
+		t.Fatalf("record out of time order: %+v", w.marketLog)
+	}
+	w.pruneMarketLog(now)
+	if len(w.marketLog) != 1 || w.marketLog[0].Unmet {
+		t.Errorf("prune kept %+v, want only the sale", w.marketLog)
+	}
+}
+
+func TestPricingTicker_IntervalChangeRearmsTheTimer(t *testing.T) {
+	w := &World{Settings: WorldSettings{Pricing: DefaultPricingSettings()}}
+	w.Settings.Pricing.RecomputeInterval = PricingMaxRecomputeInterval
+	armNextPricingTick(w)
+	old := w.pricingTick.timer
+	if old == nil {
+		t.Fatal("no timer armed")
+	}
+	if _, err := ApplySetting(&w.Settings, pricingRecomputeIntervalSettingKey, "60"); err != nil {
+		t.Fatal(err)
+	}
+	SettingWritten(w, pricingRecomputeIntervalSettingKey)
+	t.Cleanup(func() { w.pricingTick.timer.Stop() })
+	if w.pricingTick.timer == old || !w.pricingTick.scheduled {
+		t.Fatal("the day-long timer was not replaced")
+	}
+	// The old timer was stopped: stopping it again reports it was not running.
+	if old.Stop() {
+		t.Error("the day-long timer is still armed")
+	}
+	// A world whose chain never started gets no timer from a settings write.
+	idle := &World{Settings: WorldSettings{Pricing: DefaultPricingSettings()}}
+	SettingWritten(idle, pricingRecomputeIntervalSettingKey)
+	if idle.pricingTick.timer != nil {
+		t.Error("a settings write started the chain")
 	}
 }

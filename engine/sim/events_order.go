@@ -93,6 +93,11 @@ type OrderExpired struct {
 	// (buyer-fault: the good was forged but never collected) rather than
 	// REFUNDING it (seller-fault, or a full-prepay order). LLM-357.
 	Forfeited bool
+	// ExpiresAt is the order's deadline. At is when the sweep acted, which can
+	// be hours later after a restart; the price engine dates the unmet demand
+	// by the deadline, as the boot seed must (pay_ledger.expires_at), so the
+	// two agree on which window it falls in (LLM-1379).
+	ExpiresAt time.Time
 	At        time.Time
 }
 
