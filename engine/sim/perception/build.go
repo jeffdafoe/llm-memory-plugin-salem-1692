@@ -1399,11 +1399,13 @@ func buildInventoryView(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSna
 				noun = cn
 			}
 		}
+		use := inventoryItemUse(snap, a, kind)
 		out = append(out, InventoryItem{
 			Label:     label,
 			CountNoun: noun,
 			Qty:       qty,
-			Use:       inventoryItemUse(snap, a, kind),
+			Use:       use,
+			PackNote:  candlePackNote(a, use),
 			// LLM-445: the eat-here disposition + barterability travel with the
 			// item so render can annotate the carry line and key the coinless
 			// barter cue on goods the resolver would actually accept.
@@ -1438,6 +1440,8 @@ func buildInventoryView(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSna
 // raises meat read "cuts of meat (used to produce fried meat or stew)" beside
 // "## Your trade" and spent turns calling produce(fried_meat) at the farm. To
 // its maker the good is stock, and "## Your trade" already says what to do with it.
+//
+// A tallow candle, in no recipe, gets the lantern note instead (candleUse).
 func inventoryItemUse(snap *sim.Snapshot, a *sim.ActorSnapshot, kind sim.ItemKind) string {
 	def := snap.ItemKinds[kind]
 	if def == nil || def.Consumable() {
@@ -1448,6 +1452,9 @@ func inventoryItemUse(snap *sim.Snapshot, a *sim.ActorSnapshot, kind sim.ItemKin
 	}
 	outs := snap.RecipeUses[kind]
 	if len(outs) == 0 {
+		if kind == sim.TallowCandleKind {
+			return candleUse
+		}
 		return ""
 	}
 	labels := make([]string, 0, len(outs))
@@ -1455,6 +1462,24 @@ func inventoryItemUse(snap *sim.Snapshot, a *sim.ActorSnapshot, kind sim.ItemKin
 		labels = append(labels, itemDisplayLabel(snap, o))
 	}
 	return sim.RecipeUseClause(labels)
+}
+
+// candleUse is the item note for a tallow candle (LLM-1382). A candle burns
+// only in a lantern, and only a player can light one (the pack action,
+// LLM-846), so to an NPC it is goods to trade. With no note, Malcolm Reid
+// planned "supper and a candle" at home and called consume on one. It is a
+// fallback for an item in no recipe: a recipe use added later wins.
+const candleUse = "for a lantern"
+
+// candlePackNote is the carry line's "you have none" after the candle's note,
+// for a pack with no horn lantern (Josiah stocks both). It is about the pack,
+// not the candle, so the for-sale listing does not carry it. use is the item's
+// resolved note: a recipe clause that won over the lantern note gets nothing.
+func candlePackNote(a *sim.ActorSnapshot, use string) string {
+	if use != candleUse || (a != nil && a.Inventory[sim.HornLanternKind] > 0) {
+		return ""
+	}
+	return "you have none"
 }
 
 // buildInFlightMove projects the subject's in-flight MoveIntent (the

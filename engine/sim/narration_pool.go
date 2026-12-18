@@ -126,20 +126,12 @@ var narrationPoolMetas = map[string]narrationPoolMeta{
 		Description:   "A warm, flamboyant shopkeeper greets a customer who has just come into their establishment.",
 		CustomerToken: true,
 	},
-	"businessowner_flamboyant_handover": {
-		Description:   "A warm, flamboyant shopkeeper hands a customer the goods they just bought.",
-		CustomerToken: true,
-	},
 	"businessowner_flamboyant_farewell": {
 		Description:   "A warm, flamboyant shopkeeper bids a departing customer farewell.",
 		CustomerToken: true,
 	},
 	"businessowner_reserved_greet": {
 		Description:   "A terse, reserved shopkeeper acknowledges a customer who has just come into their establishment.",
-		CustomerToken: true,
-	},
-	"businessowner_reserved_handover": {
-		Description:   "A terse, reserved shopkeeper hands a customer the goods they just bought.",
 		CustomerToken: true,
 	},
 	// LLM-535: this read "…in as few words as possible", and the expansions

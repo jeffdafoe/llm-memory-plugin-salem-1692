@@ -2909,6 +2909,14 @@ var perceptionScenarios = []perceptionScenario{
 		build: keeperClosedEarlyAtHome,
 	},
 	{
+		name: "keeper_at_home_with_candles_no_lantern",
+		summary: "LLM-1382 — the live 2026-12-17 Malcolm Reid case. Home at 18:46 with no food and two tallow candles " +
+			"Josiah had paid him with, he planned 'supper and a candle' and called consume on a candle. The golden " +
+			"pins the carry line 'tallow candles (x2, for a lantern — you have none)': a candle is lantern fuel, and " +
+			"an NPC has no lantern to burn it in.",
+		build: keeperAtHomeWithCandlesNoLantern,
+	},
+	{
 		name: "constable_closed_early_at_home_stays_home",
 		summary: "LLM-866 — the live 2026-10-25 Gideon Marsh loop. At 17:07, with his watch ending at 6, he " +
 			"left an empty Meeting House for home, which stamped the closed-early mark. He was carrying a " +
@@ -22299,6 +22307,25 @@ func keeperClosedEarlyAtHome() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	until := time.Date(2026, 7, 1, 21, 0, 0, 0, time.UTC)
 	a.ClosedUntil = &until
 	return snap, actorID, warrants
+}
+
+// keeperAtHomeWithCandlesNoLantern is the LLM-1382 live case: the closed-early
+// keeper at home in the evening, carrying two tallow candles and no lantern.
+func keeperAtHomeWithCandlesNoLantern() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	snap, actorID, warrants := keeperClosedEarlyAtHome()
+	snap.Actors[actorID].Inventory = map[sim.ItemKind]int{sim.TallowCandleKind: 2}
+	snap.ItemKinds[sim.TallowCandleKind] = tallowCandleDef()
+	return snap, actorID, warrants
+}
+
+// tallowCandleDef is the catalog row of migration LLM-846-horn-lantern: portable,
+// satisfies no need, category gear.
+func tallowCandleDef() *sim.ItemKindDef {
+	return &sim.ItemKindDef{
+		Name: sim.TallowCandleKind, Capabilities: []string{"portable"}, DisplayLabel: "Tallow Candle",
+		DisplayLabelSingular: "tallow candle", DisplayLabelPlural: "tallow candles",
+		Category: "gear",
+	}
 }
 
 // constableClosedEarlyAtHome is the LLM-866 live case: Gideon Marsh at home at 17:07

@@ -140,6 +140,12 @@ type OrdersRepo interface {
 	// transactions across both ConsumeNow and take-home flows.
 	// Implementations filter state='accepted' and bound by `since`.
 	LoadRecentPrices(ctx context.Context, since time.Time, perKeyCap int) ([]PriceBookSeedRecord, error)
+
+	// LoadMarketHistory returns every accepted one-good sale since `since`,
+	// oldest first, for World.SeedMarketLog (LLM-1379). Not capped per key: the
+	// price engine counts demand over the whole window. A row whose order
+	// expired comes back as unmet demand (MarketEvent.Unmet).
+	LoadMarketHistory(ctx context.Context, since time.Time) ([]MarketEvent, error)
 }
 
 // AssetsRepo loads the asset catalog (assets + states + slots + lights +

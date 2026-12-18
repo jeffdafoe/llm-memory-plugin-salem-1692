@@ -1857,6 +1857,10 @@ type InventoryItem struct {
 	// Empty for an edible item (the satiation cue owns those) or a non-ingredient
 	// (nothing to say). See buildInventoryView.
 	Use string
+	// PackNote follows Use on the carry line only, never the for-sale listing:
+	// a remark about the pack, not the item ("you have none" after a candle's
+	// "for a lantern", LLM-1382). Render shows it only beside a Use.
+	PackNote string
 	// EatHere marks an eat-here-only carried food (ItemKindDef.EatHereOnly —
 	// LLM-445): the carry readout annotates it "to eat here — not for trade" so
 	// the model doesn't plan a barter the resolver rejects. Mutually exclusive

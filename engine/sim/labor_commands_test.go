@@ -28,6 +28,12 @@ type laborActor struct {
 	homeStruct    sim.StructureID // home anchor (LLM-145 co-resident gate)
 	workStruct    sim.StructureID // work anchor (LLM-145 co-worker gate)
 	insideStruct  sim.StructureID // structure the actor is inside (LLM-229 at-workpost gate)
+	// openAllDay gives the actor working hours of 0..1440, so a workplace it keeps
+	// is open at every minute. Without hours the shop follows the village's dawn
+	// to dusk, and a "starts now" job with an owner away from it is refused for
+	// half the day (LLM-1352's shut-workplace gate). A test that is not about
+	// opening hours sets this, so that it passes at any time of day (LLM-1384).
+	openAllDay bool
 }
 
 // buildLaborWorld constructs a world with the given actors, one huddle, and
@@ -60,6 +66,9 @@ func buildLaborWorld(t *testing.T, huddleID sim.HuddleID, sceneID sim.SceneID, a
 		}
 		if s.laboringUntil != nil {
 			a.State = sim.StateLaboring
+		}
+		if s.openAllDay {
+			a.ScheduleStartMin, a.ScheduleEndMin = intp(0), intp(24*60)
 		}
 		if s.moveInFlight {
 			a.MoveIntent = &sim.MoveIntent{AttemptID: sim.MovementAttemptID(1)}
@@ -439,7 +448,7 @@ func TestSolicitWork_RejectsCoworker(t *testing.T) {
 func TestSolicitWork_AllowsUnrelatedDespiteAnchors(t *testing.T) {
 	w, stop := buildLaborWorld(t, "h1", "sc1", []laborActor{
 		{id: "ezekiel", displayName: "Ezekiel", huddleID: "h1", worker: true, workStruct: "ellis-farm"}, // homeless (empty home)
-		{id: "josiah", displayName: "Josiah", huddleID: "h1", coins: 50, homeStruct: "ellis-house", workStruct: "smithy"},
+		{id: "josiah", displayName: "Josiah", huddleID: "h1", coins: 50, homeStruct: "ellis-house", workStruct: "smithy", openAllDay: true},
 	})
 	defer stop()
 
