@@ -2870,38 +2870,57 @@ func _test_scrolling_stage() -> void:
 
 ## LLM-1387: the talk panel docks along the bottom; the window keeps above it,
 ## at the same scale, what no longer fits scrolling with the floor in view,
-## and a soft edge on each side where the room goes on.
+## and a soft edge on each side where the room goes on. The talk panel is a
+## stand-in Control; after set_talk_sheet, every change to it reaches the
+## window by its signals alone (no _relayout here), and the window's place is
+## read after its CenterContainer has placed it.
 func _test_room_keeps_above_talk() -> void:
     _clear_people()
+    _panel.close()
     var was_size := root.size
     root.size = Vector2i(1280, 720)
     _panel.open(_sid)
-    _panel._stretch = Vector2.ONE
-    _panel._relayout()
     var size := Vector2(_panel.room["size"])
     var k0: int = _panel.k
     var view0: Vector2 = _panel._view
     var fades := func() -> Array:
         return [SIDE_TOP, SIDE_BOTTOM, SIDE_LEFT, SIDE_RIGHT].map(func(s): return (_panel._fades[s] as Control).visible)
+    # Where the CenterContainer puts the window, as it does when it sorts. A
+    # Control's minimum size reaches its size at the end of the frame; the
+    # offset nudge resizes it now, as that would.
+    # The suite runs in one frame, so nothing else here has ever been placed
+    # by its container; the window goes back where it was at the end.
+    var sheet_was: Rect2 = _panel.sheet.get_rect()
+    var placed := func() -> Rect2:
+        var o: float = _panel._center.offset_bottom
+        _panel._center.offset_bottom = o - 1.0
+        _panel._center.offset_bottom = o
+        _panel._center.notification(Container.NOTIFICATION_SORT_CHILDREN)
+        return _panel.sheet.get_global_rect()
     _check("no talk panel: the whole room", [_panel.scrolls(), _panel._center.offset_bottom], [false, 0.0])
     _check("no talk panel: no soft edges", fades.call(), [false, false, false, false])
+    _panel.close()
 
-    # A talk panel dragged to half the screen: too little room for any room
-    # at its scale.
+    # The room opens with the talk panel already dragged to half the screen:
+    # too little room for any room at its scale.
     var talk := Control.new()
     root.add_child(talk)
     talk.position = Vector2(160, 360)
     talk.size = Vector2(960, 360)
     _panel.set_talk_sheet(talk)
-    _panel._relayout()
+    _panel.open(_sid)
+    var gap: float = _panel.TALK_GAP
     if root.size == Vector2i(1280, 720):
         _check("the talk panel's height", _panel.talk_height(), 360.0)
-        _check("the window centres in the space above it", _panel._center.offset_bottom, -360.0)
+        _check("the window centres in the space above it", [_panel._center.offset_bottom, _panel._center.size.y], [-360.0, 360.0])
         _check("the scale stays", _panel.k, k0)
-        _check("the window fits above the talk panel",
-            _panel.sheet.get_combined_minimum_size().y + 2.0 * _panel.TALK_GAP <= 360.0, true)
+        var at: Rect2 = placed.call()
+        _check("placed above the talk panel, a gap clear", at.end.y <= 360.0 - gap + 1.0, true)
+        _check("and on the screen", at.position.y >= gap - 1.0, true)
         _check("cut at the top: it scrolls", [_panel.scrolls(), _panel._view.y < size.y], [true, true])
-        _check("the floor in view", _panel._pan.y, size.y - _panel._view.y)
+        var door := float(_panel.room["door"]["x"])
+        _check("opens on the floor, along centred on the door", _panel._pan,
+            Vector2(clampf(roundf(door - _panel._view.x / 2.0), 0.0, size.x - _panel._view.x), size.y - _panel._view.y))
         _check("hidden rows reach only to the window's top", _panel._clip.position.y, -_panel._head_band())
         _check("a soft edge at the top only", fades.call(), [true, false, false, false])
         var top := _panel._fades[SIDE_TOP] as Control
@@ -2917,16 +2936,36 @@ func _test_room_keeps_above_talk() -> void:
         # Back to the talk panel at rest: the floor stays where it was.
         talk.position = Vector2(160, 532)
         talk.size = Vector2(960, 188)
-        _panel._relayout()
+        _check("at rest: followed by its signal", _panel._center.offset_bottom, -188.0)
         _check("at rest: the scale stays", _panel.k, k0)
         _check("at rest: the floor still in view", _panel._pan.y + _panel._view.y, size.y)
+        _check("at rest: placed above it", (placed.call() as Rect2).end.y <= 532.0 - gap + 1.0, true)
+
+        # "and N more" under the stage: a bigger frame, the stage makes room.
+        _panel.more_label.text = "and 3 more"
+        _panel.more_label.visible = true
+        _check("with \"and N more\": still above it", (placed.call() as Rect2).end.y <= 532.0 - gap + 1.0, true)
+        _panel.more_label.visible = false
+
+        # Our keyboard can take the talk panel past half the screen: the stage
+        # keeps its least height and the title row stays on the screen; the
+        # talk panel covers the window's bottom.
+        talk.position = Vector2(160, 100)
+        talk.size = Vector2(960, 620)
+        var frame: float = _panel.sheet.get_combined_minimum_size().y - _panel.stage.get_combined_minimum_size().y
+        _check("too tall: the window keeps its least room", _panel._center.offset_bottom,
+            -(720.0 - frame - _panel.MIN_STAGE_ABOVE_TALK - 2.0 * gap))
+        _check("too tall: the stage keeps it, to a whole art px",
+            _panel.stage.custom_minimum_size.y > _panel.MIN_STAGE_ABOVE_TALK - _panel.k, true)
+        _check("too tall: the title row on the screen", (placed.call() as Rect2).position.y >= gap - 1.0, true)
 
     # The talk panel closed: as before.
     talk.visible = false
-    _panel._relayout()
     _check("closed: no talk panel", [_panel.talk_height(), _panel._center.offset_bottom], [0.0, 0.0])
-    _check("closed: the whole room again", [_panel.scrolls(), _panel._view, _panel._pan], [false, view0, Vector2.ZERO])
+    _check("closed: the whole room again", [_panel.scrolls(), _panel._view, _panel._pan.y], [false, view0, 0.0])
     _check("closed: no soft edges", fades.call(), [false, false, false, false])
+    _panel.sheet.position = sheet_was.position
+    _panel.sheet.size = sheet_was.size
     _panel.talk_sheet = null
     talk.free()
     _panel.close()

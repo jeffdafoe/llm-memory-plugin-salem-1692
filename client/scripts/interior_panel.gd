@@ -87,6 +87,10 @@ const BUBBLE_HEADROOM := 200.0
 ## Canvas px kept clear above the window and between it and the talk panel's
 ## top, while the talk panel is open (LLM-1387).
 const TALK_GAP := 6.0
+## Canvas px of room the stage keeps however tall the talk panel is (our
+## keyboard can take it past half the screen): past that, the talk panel
+## covers the window's bottom rather than the window losing its title row.
+const MIN_STAGE_ABOVE_TALK := 120.0
 ## A soft edge where the room goes on past the part shown (LLM-1387): its
 ## depth in canvas px, its darkest (at the edge itself), and its z — over the
 ## room's people and furniture and the wear sign (WEAR_Z), under speech
@@ -826,6 +830,8 @@ func _build_ui() -> void:
     more_label = _label(15, Color(0.85, 0.78, 0.62))
     more_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     more_label.visible = false
+    # Part of the window's frame: above the talk panel, the stage makes room.
+    more_label.visibility_changed.connect(_relayout)
     vb.add_child(more_label)
 
     # Over everything, never in the way of a click.
@@ -3190,11 +3196,11 @@ func _relayout() -> void:
     # scrolls.
     k = maxi(pixel_scale_for(avail, size), MIN_PIXEL_SCALE)
     var talk := talk_height()
-    _center.offset_bottom = -talk
     if talk > 0.0:
         # The window's frame (title row, padding, "and N more") is what the
         # sheet needs past the stage.
         var frame := sheet.get_combined_minimum_size().y - stage.get_combined_minimum_size().y
+        talk = maxf(0.0, minf(talk, screen.y - frame - MIN_STAGE_ABOVE_TALK - 2.0 * TALK_GAP))
         avail.y = minf(avail.y, (screen.y - talk - frame - 2.0 * TALK_GAP) * _stretch.y)
     # A room cut at the top or bottom keeps the bottom of the part shown
     # where it was — the floor, where people stand, stays in view as the
@@ -3203,6 +3209,10 @@ func _relayout() -> void:
     _view = view_for(avail, size, k)
     var px := Vector2(k / _stretch.x, k / _stretch.y)
     stage.custom_minimum_size = _view * px
+    # After the stage's new size: a Control is never smaller than its
+    # minimum, and the container's minimum (the window's) follows the stage's
+    # only at the end of the frame unless something resizes it now.
+    _center.offset_bottom = -talk
     # Clipped only while it scrolls, and then with room above for bubbles
     # over the back row; otherwise nothing clips, as before. A room cut at the
     # top would draw its hidden rows in that room, so then it reaches only to
