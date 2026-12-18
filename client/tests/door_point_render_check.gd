@@ -7,10 +7,9 @@ extends "res://tests/rooms_render_check.gd"
 ## high. Touch text sizes. Opens the Inn with the player just in at the front
 ## door, under a stand-in top bar and talk panel, and saves frames as
 ## DOOR_OUT_DIR/door-<state>-<n>.png: talk closed and at rest, each early in
-## the door's pointer and after it has gone.
+## the door's tag and after it has gone.
 
 const DOOR_OUT_DIR := "C:/tmp/llm/llm1392/"
-const POINTER_ART := "C:/dev/llm-memory-village-tiles/tilesets/tiny-swords/ui/pointer.png"
 const SIZE := Vector2(1560, 720)
 # [name, talk height in canvas px]
 const STATES := [["closed", 0.0], ["rest", 282.0]]
@@ -29,7 +28,6 @@ func _run_once() -> void:
     create_timer(40.0).timeout.connect(quit.bind(2))
     root.size = Vector2i(SIZE)
     DirAccess.make_dir_recursive_absolute(DOOR_OUT_DIR)
-    _panel._textures["/tilesets/tiny-swords/ui/pointer.png"] = ImageTexture.create_from_image(Image.load_from_file(POINTER_ART))
     var bar_layer := CanvasLayer.new()
     bar_layer.layer = 1
     root.add_child(bar_layer)

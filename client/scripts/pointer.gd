@@ -11,10 +11,6 @@ extends Sprite2D
 ## added to: neither converts. A Control's global rect, or one from another
 ## CanvasLayer, needs converting first. art_scale draws it bigger; the poke stays
 ## whole pixels of the art.
-##
-## Made with up, the art is flipped top to bottom: the arrow stands up and to
-## the right of the tip and points down onto it, for something on the bottom
-## edge of what shows, like a room's front door in its near wall (LLM-1392).
 
 const ART := "/tilesets/tiny-swords/ui/pointer.png"
 const PERIOD := 1.0
@@ -27,11 +23,10 @@ var _time := 0.0
 
 
 ## A pointer whose tip touches point.
-static func at(texture: Texture2D, point: Vector2, art_scale := 1.0, up := false) -> Sprite2D:
+static func at(texture: Texture2D, point: Vector2, art_scale := 1.0) -> Sprite2D:
     var pointer = load("res://scripts/pointer.gd").new()
     pointer.texture = texture
     pointer.centered = false
-    pointer.flip_v = up
     pointer.scale = Vector2(art_scale, art_scale)
     pointer.tip = point.floor()
     pointer.pose(0.0)
@@ -47,10 +42,7 @@ static func on(texture: Texture2D, box: Rect2, art_scale := 1.0) -> Sprite2D:
 func pose(t: float) -> void:
     # 0 → 1 → 0 over one period: drawn back by whole pixels and fading, then in.
     var wave := 0.5 - 0.5 * cos(fmod(t, PERIOD) / PERIOD * TAU)
-    var back := Vector2(1, -1) if flip_v else Vector2.ONE
-    # Flipped, the tip is the art's bottom-left pixel, standing on the point.
-    var lift := Vector2(0, -texture.get_height() * scale.y) if flip_v and texture != null else Vector2.ZERO
-    position = tip + lift + back * roundf(wave * POKE) * scale.x
+    position = tip + Vector2.ONE * roundf(wave * POKE) * scale.x
     modulate.a = lerpf(1.0, ALPHA_MIN, wave)
 
 

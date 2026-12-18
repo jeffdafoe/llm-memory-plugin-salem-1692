@@ -1719,9 +1719,7 @@ func _motion(at: Vector2) -> InputEventMouseMotion:
 func _wall_anim_count() -> int:
     var n := 0
     for child in _panel._anims.get_children():
-        # The pointer at the front door (LLM-1392) is over the wall a while,
-        # not part of it.
-        if child != _panel._near_door and child != _panel._near_shade and not child.has_meta("door_point"):
+        if child != _panel._near_door and child != _panel._near_shade:
             n += 1
     return n
 
@@ -5646,77 +5644,53 @@ func _test_home_sleepers_in_bed() -> void:
 ## its door (the loiter pin). A close because they walked away says nothing,
 ## and a stall's dismissal walks nowhere.
 ## LLM-1392: a window opened on a building the player has just come into
-## points at its front door a while — a pointer pointing down onto the door in
-## the near wall, the door's tag above it — and then lets it go. Not asleep,
-## not at a stall, not for a room they are not in, not on a way from one room
-## of the building to another.
+## shows the front door's tag a while, over the top of the door. Not asleep,
+## not for a room they are not in, not on a way from one room of the building
+## to another.
 func _test_door_point() -> void:
     _clear_people()
     _panel.close()
-    var hook: Callable = _panel.texture_hook
-    _panel.texture_hook = func(path: String) -> Texture2D:
-        return _blank(11, 15) if path == _panel.Pointer.ART else hook.call(path)
-    var pointers := func() -> Array:
-        var out: Array = []
-        for child in _panel._anims.get_children():
-            if child.get_script() == _panel.Pointer:
-                out.append([child.tip, child.flip_v])
-        return out
+    var tag_at := func() -> Array:
+        return [_panel.tag.visible, _panel.tag_name.text if _panel.tag.visible else "", _panel._tag_on.get("at")]
     _panel.open(_sid)
-    _check("nobody of theirs in the room: no pointer, no tag", [pointers.call(), _panel.tag.visible], [[], false])
+    _check("nobody of theirs in the room: no tag", _panel.tag.visible, false)
     _panel.close()
 
     _person("pc", _farmer(), _sid)
     _panel.open(_sid)
     var door: Dictionary = _panel.room["door"]
-    var tip: Vector2 = Vector2(int(door["x"]), Vector2(_panel.room["size"]).y) + _panel.NEAR_DOOR_TIP
-    _check("in from the village: one pointer, down onto the door", pointers.call(), [[tip, true]])
-    _check("standing on its tip", (_panel._anims.get_children().filter(func(c): return c.get_script() == _panel.Pointer)[0] as Sprite2D).position,
-        tip - Vector2(0, 15))
-    _check("the door's tag above it", [_panel.tag.visible, _panel.tag_name.text, _panel._tag_on.get("at")],
-        [true, "Outside", tip + _panel.DOOR_TAG_LIFT])
-    _check("for the pointer's time", _panel._tag_left, _panel.DOOR_POINT_SECONDS)
-    # Redrawn (a sheet lands): still the one pointer.
-    _panel._draw_anims()
-    _check("redrawn: still one", pointers.call().size(), 1)
-    _panel._end_door_point(_panel.DOOR_POINT_SECONDS / 2.0)
-    _check("halfway: still there", pointers.call().size(), 1)
-    _panel._end_door_point(_panel.DOOR_POINT_SECONDS / 2.0)
-    _check("its time up: gone", pointers.call(), [])
-    _panel._update_tag(_panel.DOOR_POINT_SECONDS)
-    _check("and its tag, on its own clock of the same length", _panel.tag.visible, false)
-    _panel._draw_anims()
-    _check("gone for good: a redraw brings none back", pointers.call(), [])
-    _panel.close()
+    var top: Vector2 = Vector2(int(door["x"]), Vector2(_panel.room["size"]).y) + _panel.NEAR_DOOR_TOP
+    _check("in from the village: the door's tag over its top", tag_at.call(), [true, "Outside", top])
+    _check("for its time", _panel._tag_left, _panel.DOOR_TAG_SECONDS)
+    _check("no arrow", _panel._anims.get_children().filter(func(c): return c.get_script() == _panel.Pointer), [])
+    _panel._update_tag(_panel.DOOR_TAG_SECONDS)
+    _check("its time up: gone", _panel.tag.visible, false)
 
-    # Torn down early: closed and opened again, or up the stairs, while it shows.
+    # Torn down early: closed while it shows, or up the stairs.
+    _panel.close()
     _panel.open(_sid)
     _panel.close()
     _check("closed while it shows: the tag goes", _panel.tag.visible, false)
-    _panel.open(_sid)
-    _check("opened again: one pointer, as new", pointers.call().size(), 1)
-    _panel.close()
     _clear_people()
     var pc := _person("pc", _farmer(), INN)
     _panel.open(INN)
-    _check("the Inn: its pointer", pointers.call().size(), 1)
+    _check("the Inn: its tag", _panel.tag.visible, true)
     pc.set_meta("room", "hall")
     _panel.open(INN, "hall")
-    _check("up the stairs while it shows: pointer and tag gone", [pointers.call(), _panel.tag.visible], [[], false])
+    _check("up the stairs while it shows: gone", _panel.tag.visible, false)
     pc.set_meta("room", "")
     _panel.open(INN)
-    _check("down again: not in from the village, none", [pointers.call(), _panel.tag.visible], [[], false])
+    _check("down again: not in from the village, none", _panel.tag.visible, false)
     _panel.close()
     _clear_people()
-    _person("pc", _farmer(), _sid)
 
+    _person("pc", _farmer(), _sid)
     _panel.set_asleep(true)
     _panel.open(_sid)
-    _check("asleep: none", [pointers.call(), _panel.tag.visible], [[], false])
+    _check("asleep: none", _panel.tag.visible, false)
     _panel.close()
     _panel.set_asleep(false)
     _clear_people()
-    _panel.texture_hook = hook
     _done()
 
 

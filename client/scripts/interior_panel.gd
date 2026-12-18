@@ -347,17 +347,14 @@ const EMPTY_DISH := {"porridge": "porridge_empty", "stew": "stew_empty",
 ## wrapped to TAG_TEXT_WIDTH, and the tag stays until the next tap.
 const TAG_SECONDS := 2.5
 ## A window opened on a building the player has just come into (LLM-1392):
-## for DOOR_POINT_SECONDS a pointer stands over the front door, pointing down
-## onto it, with the door's tag above it. On a phone the door in the near wall
-## is a few pixels of oak, and a room has no × to leave by.
-const DOOR_POINT_SECONDS := 5.0
-## From the pointer's tip to the foot of the door's tag: over the arrow's
-## middle, clear of its top.
-const DOOR_TAG_LIFT := Vector2(5, -16)
-## Where it touches a door in the near wall, from the door's middle on the
-## room's bottom edge: the top of the slab (InteriorRooms.NEAR_DOOR_FRAME's
-## lowest 8 px), right of the middle.
-const NEAR_DOOR_TIP := Vector2(5, -8)
+## the front door's tag shows over it for DOOR_TAG_SECONDS. On a phone the
+## door in the near wall is a few pixels of oak, and a room has no × to leave
+## by.
+const DOOR_TAG_SECONDS := 5.0
+## Where the tag stands on a door in the near wall, from the door's middle on
+## the room's bottom edge: the top of the slab (InteriorRooms.NEAR_DOOR_FRAME's
+## lowest 8 px).
+const NEAR_DOOR_TOP := Vector2(0, -8)
 ## How long a tap on a door, the stairs or the bed waits for the walk there
 ## before it gives up (LLM-1226): longer than any walk across a room.
 const AFTER_WALK_SECONDS := 12.0
@@ -654,8 +651,6 @@ var tag_role: Label = null
 var tag_text: Label = null
 var _tag_on: Dictionary = {}
 var _tag_left := 0.0
-## How much longer the pointer at the front door shows (LLM-1392).
-var _door_point_left := 0.0
 ## Where a press on the backdrop went down (LLM-1392), INF for none.
 var _backdrop_press := Vector2.INF
 ## The wear plaque (LLM-858) and its words.
@@ -984,7 +979,7 @@ func open(sid: String, in_room := "") -> void:
         _swing_open(InteriorRooms.OUTSIDE)
     title_label.text = str(room.get("title", ""))
     # In from the village and awake: show them the way out (LLM-1392).
-    _door_point_left = DOOR_POINT_SECONDS if came_in and not is_stall() and not asleep and _pc_here() != null else 0.0
+    var show_out := came_in and not is_stall() and not asleep and _pc_here() != null
     _apply_textures()
     _lay_fire()
     visible = true
@@ -998,9 +993,9 @@ func open(sid: String, in_room := "") -> void:
                 child.free()
     refresh()
     _entrances = true
-    var out := _front_door_tip()
-    if _door_point_left > 0.0 and out != Vector2.INF:
-        _show_tag({"kind": "line", "text": way_label(InteriorRooms.OUTSIDE, room_name), "at": out + DOOR_TAG_LIFT}, _door_point_left)
+    var out := _front_door_top()
+    if show_out and out != Vector2.INF:
+        _show_tag({"kind": "line", "text": way_label(InteriorRooms.OUTSIDE, room_name), "at": out}, DOOR_TAG_SECONDS)
     _lay_running_meals()
     _bustle_left = _bustle_rng.randf_range(BUSTLE_MIN, BUSTLE_MAX)
     _draw_goods()
@@ -1498,7 +1493,6 @@ func _process(delta: float) -> void:
         _refresh_left = REFRESH_SECONDS
         refresh()
     _update_tag(delta)
-    _end_door_point(delta)
     # Every frame while it shows: the window's containers settle a frame or
     # two after it opens or changes size, and the plaque follows the room.
     _place_wear_plaque()
@@ -4109,30 +4103,17 @@ func _pc_here() -> Node2D:
     return c
 
 
-## Where the pointer at the front door touches (LLM-1392): a door in the near
-## wall at the top of its slab, beside the legs of whoever stands in it (the
-## player, just in); any other at the top middle of its tap rect. Vector2.INF
-## when the room has no door to the village.
-func _front_door_tip() -> Vector2:
+## Where the front door's tag stands (LLM-1392): a door in the near wall at the
+## top middle of its slab, any other at the top middle of its tap rect.
+## Vector2.INF when the room has no door to the village.
+func _front_door_top() -> Vector2:
     var door: Dictionary = room.get("door", {})
     var tap = door.get("tap", null)
     if is_stall() or str(door.get("leads", "")) != InteriorRooms.OUTSIDE or not tap is Rect2:
         return Vector2.INF
     if room.has("near_door"):
-        return Vector2(int(door.get("x", 0)), room.get("size", Vector2i(128, 112)).y) + NEAR_DOOR_TIP
+        return Vector2(int(door.get("x", 0)), room.get("size", Vector2i(128, 112)).y) + NEAR_DOOR_TOP
     return Vector2((tap as Rect2).get_center().x, (tap as Rect2).position.y)
-
-
-## Each frame: the pointer at the front door goes once its time is up.
-func _end_door_point(delta: float) -> void:
-    if _door_point_left <= 0.0:
-        return
-    _door_point_left -= delta
-    if _door_point_left > 0.0:
-        return
-    for child in _anims.get_children():
-        if child.has_meta("door_point"):
-            child.free()
 
 
 ## The tag a door or the stairs under a stage-local point shows (LLM-1226):
@@ -4506,15 +4487,6 @@ func _draw_anims() -> void:
             var tap = spot.get("tap", null)
             if tap is Rect2 and str(spot.get("leads", "")) == my_room:
                 _anims.add_child(Pointer.on(pointer_art, tap as Rect2))
-    # The way out while the window is new (LLM-1392): over the people, as the
-    # player has just come in and may stand in the door.
-    var out := _front_door_tip()
-    var out_art := _texture(Pointer.ART) if _door_point_left > 0.0 and out != Vector2.INF else null
-    if out_art != null:
-        var door_pointer := Pointer.at(out_art, out, 1.0, true)
-        door_pointer.z_index = 1
-        door_pointer.set_meta("door_point", true)
-        _anims.add_child(door_pointer)
     for anim in room.get("anims", []):
         var strip := _texture(str(anim.get("sheet", "")))
         if strip == null:
