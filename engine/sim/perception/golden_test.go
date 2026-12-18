@@ -4470,6 +4470,53 @@ var perceptionScenarios = []perceptionScenario{
 		build: sellerWhosePostedOfferWasTaken,
 	},
 	{
+		name: "seller_whose_buyer_spoke_after_offer",
+		summary: "LLM-1396: Josiah Thorne posted Jefferey one lot (a carrot and a wedge of cheese for 8); Jefferey said only " +
+			"\"Cheese\", and Josiah then spoke to Silence Walker as he took her coin. Live, Josiah read the word as the sale, " +
+			"said it was settled, and never spoke to Jefferey again. The golden pins that Jefferey's line says he has spoken " +
+			"since the offer but not taken it (Josiah's own later line does not clear it), that Patience's lot (she spoke " +
+			"only before it was posted) still reads 'yet to answer', and that the close says words do not take an offer, " +
+			"names sell-with-say or speak as alternatives, and bides for the others.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+			return sellerWhoseBuyerSpokeAfterOffer(spokeLive)
+		},
+	},
+	{
+		name: "seller_who_reoffered_after_buyer_spoke",
+		summary: "LLM-1396: the same scene after Josiah posts Jefferey a cheese-only lot at 5, spoken through sell's say. " +
+			"Jefferey's word now predates his newest offer, so neither of his lots is flagged and the close is the plain 'Bide' one.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+			return sellerWhoseBuyerSpokeAfterOffer(spokeReoffered)
+		},
+	},
+	{
+		name: "seller_whose_reoffer_was_taken_bundle_stands",
+		summary: "LLM-1396: Jefferey took the cheese-only re-offer, which leaves the active set, while the carrot-and-cheese lot " +
+			"still stands. His \"Cheese\" must not come back against the old lot: the newest offer counts in any state, so the " +
+			"lot reads 'yet to answer' and the close is the plain 'Bide' one.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+			return sellerWhoseBuyerSpokeAfterOffer(spokeReofferTaken)
+		},
+	},
+	{
+		name: "seller_whose_buyer_spoke_after_taking_reoffer",
+		summary: "LLM-1396: Jefferey took the cheese-only re-offer and then spoke again (\"Thank ye kindly\"). His new line " +
+			"follows his newest offer, so the carrot-and-cheese lot that still stands is flagged, and the line says 'this lot " +
+			"is still open' rather than 'not taken it', which would read as if he never took the cheese.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+			return sellerWhoseBuyerSpokeAfterOffer(spokeAfterTake)
+		},
+	},
+	{
+		name: "seller_whose_only_buyer_spoke_beside_public_offer",
+		summary: "LLM-1396: Jefferey's lot is the only targeted one, beside a public flour offer to the room. The public offer " +
+			"has no one in particular to bide for, so the close drops 'Bide for the others' and ends 'An offer listed above " +
+			"already stands'.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+			return sellerWhoseBuyerSpokeAfterOffer(spokePublicBeside)
+		},
+	},
+	{
 		name: "seller_with_shortfall_lot_at_post",
 		summary: "LLM-409: a farmer (Josiah Thorne) at his post offered John Ellis two sheaves of wheat and then spent the " +
 			"wheat out from under his own lot, so the coverage reconcile flipped that lot to SceneQuoteStateShortfall while a " +
@@ -7461,6 +7508,133 @@ func sellerWhosePostedOfferWasTaken() (*sim.Snapshot, sim.ActorID, []sim.Warrant
 		TriggerActorID: jeffereyID,
 		Reason:         sim.ServeHandoverWarrantReason{LedgerID: 1, Buyer: jeffereyID, Amount: 8, Lines: lines},
 	}}
+}
+
+// spokeAfterOfferVariant picks the shape of the LLM-1396 fixture below.
+type spokeAfterOfferVariant int
+
+const (
+	spokeLive         spokeAfterOfferVariant = iota // the live 19:06 turn
+	spokeReoffered                                  // Josiah re-offered cheese alone after the word
+	spokeReofferTaken                               // ... and Jefferey took that cheese-only lot
+	spokePublicBeside                               // Jefferey's lot is the only targeted one; a public lot beside it
+	spokeAfterTake                                  // he took the cheese-only lot, then spoke again
+)
+
+// sellerWhoseBuyerSpokeAfterOffer is the LLM-1396 fixture, cut from the live
+// General Store scene of 2026-12-18 (19:04-19:06 UTC). Jefferey asked Josiah
+// Thorne for something to eat; Josiah priced carrots and cheese apart in his
+// words but posted ONE lot to him (a carrot and a wedge of cheese for 8).
+// Jefferey then said only "Cheese". Josiah's next turn took Silence Walker's
+// coin with a spoken line, and on the turn after that he wrote "he's taken my
+// offer … it's settled" and never spoke to Jefferey again — no sale was made.
+//
+// warrants is nil on purpose: live, the "Cheese" warrant was spent on the turn
+// that took Silence's coin, so the word reached Josiah only through "## Recent
+// conversation here". His own line to Silence sits AFTER "Cheese" in the ring,
+// which is why a seller's later line must not clear the flag. Patience Walker
+// stands in the same huddle with her own flour lot, and she spoke only BEFORE it
+// was posted — the contrast that proves the flag is timed against the offer.
+func sellerWhoseBuyerSpokeAfterOffer(variant spokeAfterOfferVariant) (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	const (
+		josiahID   = sim.ActorID("josiah")
+		jeffereyID = sim.ActorID("jefferey")
+		patienceID = sim.ActorID("patience")
+		silenceID  = sim.ActorID("silence")
+		store      = sim.StructureID("general_store")
+		huddle     = sim.HuddleID("h1")
+	)
+	now := 1146 // 19:06 local
+	published := time.Date(2026, 12, 18, 19, 6, 0, 0, time.UTC)
+	ago := func(sec int) time.Time { return published.Add(-time.Duration(sec) * time.Second) }
+	flour := &sim.SceneQuote{
+		ID: 1, SellerID: josiahID, TargetBuyer: patienceID,
+		Lines: []sim.QuoteLine{{ItemKind: "flour", Qty: 4}}, Amount: 12,
+		State: sim.SceneQuoteStateActive, CreatedAt: ago(100),
+	}
+	if variant == spokePublicBeside {
+		flour.TargetBuyer = ""
+	}
+	quotes := map[sim.QuoteID]*sim.SceneQuote{
+		1: flour,
+		2: {
+			ID: 2, SellerID: josiahID, TargetBuyer: jeffereyID,
+			Lines:  []sim.QuoteLine{{ItemKind: "carrots", Qty: 1}, {ItemKind: "cheese", Qty: 1}},
+			Amount: 8, State: sim.SceneQuoteStateActive, CreatedAt: ago(48),
+		},
+	}
+	utter := func(spk sim.ActorID, name, text string, sec int) sim.Utterance {
+		return sim.Utterance{SpeakerID: spk, SpeakerName: name, Text: text, At: ago(sec)}
+	}
+	ring := []sim.Utterance{
+		utter(patienceID, "Patience Walker", "Four measures of flour, if you please.", 110),
+		utter(jeffereyID, "Jefferey", "Do yu have anytjin to eat", 56),
+		utter(josiahID, "Josiah Thorne", "Carrots at three the piece and cheese at five the wedge.", 48),
+		utter(jeffereyID, "Jefferey", "Cheese", 28),
+		utter(josiahID, "Josiah Thorne", "Five it is, Silence — a fair count and I'll not better it. Here's your wedge, and good working to you.", 22),
+	}
+	if variant == spokeReoffered || variant == spokeReofferTaken || variant == spokeAfterTake {
+		cheese := &sim.SceneQuote{
+			ID: 3, SellerID: josiahID, TargetBuyer: jeffereyID,
+			Lines: []sim.QuoteLine{{ItemKind: "cheese", Qty: 1}}, Amount: 5,
+			State: sim.SceneQuoteStateActive, CreatedAt: ago(10),
+		}
+		if variant == spokeReofferTaken || variant == spokeAfterTake {
+			cheese.State = sim.SceneQuoteStateTaken
+		}
+		quotes[3] = cheese
+		ring = append(ring, utter(josiahID, "Josiah Thorne", "The cheese alone, then — five coins.", 10))
+	}
+	if variant == spokeAfterTake {
+		ring = append(ring, utter(jeffereyID, "Jefferey", "Thank ye kindly", 4))
+	}
+	josiah := &sim.ActorSnapshot{
+		Kind:              sim.KindNPCStateful,
+		DisplayName:       "Josiah Thorne",
+		Role:              "shopkeeper",
+		State:             sim.StateIdle,
+		InsideStructureID: store,
+		WorkStructureID:   store,
+		CurrentHuddleID:   huddle,
+		Coins:             253,
+		Needs:             map[sim.NeedKey]int{},
+		// Covers every active lot (the LLM-409 within-on-hand invariant): he still
+		// held 3 cheese live, so stock was not the problem.
+		Inventory:     map[sim.ItemKind]int{"carrots": 6, "cheese": 3, "flour": 9},
+		Acquaintances: map[string]sim.Acquaintance{"Jefferey": {}, "Patience Walker": {}, "Silence Walker": {}},
+	}
+	jefferey := &sim.ActorSnapshot{
+		Kind: sim.KindPC, DisplayName: "Jefferey", InsideStructureID: store, CurrentHuddleID: huddle,
+		Needs: map[sim.NeedKey]int{},
+	}
+	patience := &sim.ActorSnapshot{
+		Kind: sim.KindNPCShared, DisplayName: "Patience Walker", Role: "goodwife", State: sim.StateIdle,
+		InsideStructureID: store, CurrentHuddleID: huddle, Coins: 28, Needs: map[sim.NeedKey]int{},
+	}
+	silence := &sim.ActorSnapshot{
+		Kind: sim.KindNPCShared, DisplayName: "Silence Walker", Role: "laborer", State: sim.StateIdle,
+		InsideStructureID: store, CurrentHuddleID: huddle, Coins: 3, Needs: map[sim.NeedKey]int{},
+	}
+	snap := &sim.Snapshot{
+		PublishedAt:      published,
+		LocalMinuteOfDay: &now,
+		NeedThresholds:   sim.NeedThresholds{},
+		Actors: map[sim.ActorID]*sim.ActorSnapshot{
+			josiahID: josiah, jeffereyID: jefferey, patienceID: patience, silenceID: silence,
+		},
+		Quotes:    quotes,
+		PayLedger: map[sim.LedgerID]*sim.PayLedgerEntry{},
+		Scenes:    map[sim.SceneID]*sim.Scene{},
+		Huddles: map[sim.HuddleID]*sim.Huddle{
+			huddle: {
+				ID:               huddle,
+				Members:          map[sim.ActorID]struct{}{josiahID: {}, jeffereyID: {}, patienceID: {}, silenceID: {}},
+				RecentUtterances: ring,
+			},
+		},
+		Structures: map[sim.StructureID]*sim.Structure{store: plainStructure(store, "General Store")},
+	}
+	return snap, josiahID, nil
 }
 
 // sellerWithTakenQuoteAtPost is the LLM-189 perception regression fixture: a
