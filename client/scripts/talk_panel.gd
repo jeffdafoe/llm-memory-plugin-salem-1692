@@ -2343,10 +2343,31 @@ func _show_own_keyboard() -> void:
     if own_keyboard == null:
         return
     _end_system_keyboard()
+    own_keyboard.set_game_words(_game_words())
     own_keyboard.visible = true
     own_keyboard.refresh_auto_shift()
     _update_keyboard_button()
     _scroll_log_to_bottom_deferred()
+
+
+## LLM-1401: the names the keyboard's autocorrect must know: every actor, the
+## player's own character, the named places in the village, and the goods.
+func _game_words() -> Array:
+    var words: Array = [character_name]
+    var world := get_node_or_null("/root/Main/World")
+    if world != null:
+        words.append_array(world.actor_names.values())
+        for node in world.placed_npcs.values():
+            if is_instance_valid(node):
+                words.append(str(node.get_meta("display_name", "")))
+        for node in world.placed_objects.values():
+            if is_instance_valid(node):
+                words.append(str(node.get_meta("display_name", "")))
+    if pay_panel != null:
+        # The goods come with the Pay box's item catalog, fetched once.
+        pay_panel._ensure_catalog()
+        words.append_array(pay_panel.catalog_labels.values())
+    return words
 
 
 func _hide_own_keyboard() -> void:
@@ -2480,7 +2501,7 @@ func _update_responsive_layout() -> void:
     talk_sheet.custom_minimum_size = Vector2(width, height)
 
     if own_keyboard != null:
-        var key_height := (size.y * OWN_KEYBOARD_VH - TalkKeyboardScript.height_for(0.0)) / 4.0
+        var key_height: float = TalkKeyboardScript.key_height_for(size.y * OWN_KEYBOARD_VH)
         own_keyboard.set_key_size(clampf(key_height, 34.0, 72.0), OrientationGuard.text_size(14))
 
 

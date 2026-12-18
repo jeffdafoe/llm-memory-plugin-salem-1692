@@ -2,7 +2,8 @@ extends SceneTree
 
 ## Headless harness for LLM-861: the talk panel's own on-screen keyboard types
 ## into its target field, and a tap on the village while a field has focus only
-## takes the focus away (LLM-828).
+## takes the focus away (LLM-828). LLM-1401: the keyboard's autocorrect, its
+## strip and its undo.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/talk_keyboard_test.gd
@@ -27,6 +28,13 @@ const TESTS := [
     "_test_world_tap_releases_text_focus",
     "_test_talk_field_touch_opens_own_keyboard",
     "_test_system_keyboard_round_trip",
+    "_test_space_corrects_jeffs_line",
+    "_test_punctuation_and_speak_correct",
+    "_test_backspace_undoes_a_correction",
+    "_test_strip_shows_and_keeps",
+    "_test_game_names_are_not_corrected",
+    "_test_no_correction_inside_other_text",
+    "_test_strip_fits_the_height",
 ]
 
 var _keyboard: VBoxContainer = null
@@ -91,6 +99,7 @@ func _check_test_list() -> void:
 
 func _reset() -> void:
     _field.text = ""
+    _keyboard.set_game_words([])
     _keyboard.stop_repeat()
     if _keyboard.symbols_on:
         _keyboard.press("page")
@@ -279,4 +288,103 @@ func _test_system_keyboard_round_trip() -> void:
     talk._on_keyboard_button_pressed()
     _check("Speak-row key again: ours goes down", talk.own_keyboard.visible, false)
     talk.free()
+    _done()
+
+
+## Type a line as keys: a space is the space key.
+func _type_text(text: String) -> void:
+    for ch in text:
+        _type(["space"] if ch == " " else [ch.to_lower()])
+
+
+func _test_space_corrects_jeffs_line() -> void:
+    _type_text("do yu have anytjin to eat ")
+    _check("space corrects each typo", _field.text, "Do you have anything to eat ")
+    _done()
+
+
+func _test_punctuation_and_speak_correct() -> void:
+    _type_text("yu")
+    _type([","])
+    _type_text(" teh")
+    _type(["."])
+    _check("a comma and a period correct the word before them", _field.text, "You, the.")
+    _field.text = ""
+    _keyboard.refresh_auto_shift()
+    var at_send := [""]
+    var on_send := func(): at_send[0] = _field.text
+    _keyboard.send_pressed.connect(on_send)
+    _type_text("i have anytjin")
+    _type(["send"])
+    _keyboard.send_pressed.disconnect(on_send)
+    _check("Speak corrects the last word before it sends", at_send[0], "I have anything")
+    _done()
+
+
+func _test_backspace_undoes_a_correction() -> void:
+    _type_text("yu ")
+    _check("corrected", _field.text, "You ")
+    _type(["back"])
+    _check("a backspace right after puts the typed word back", _field.text, "Yu ")
+    _check("the caret stays after the space", _keyboard.text_before_caret(), "Yu ")
+    _type(["back"])
+    _check("the next backspace deletes", _field.text, "Yu")
+    _type_text(" yu ")
+    _check("the kept word is not corrected again in this line", _field.text, "Yu yu ")
+    _type_text("teh ")
+    _type(["a", "back", "back", "back"])
+    _check("after another key a backspace only deletes", _field.text, "Yu yu th")
+    _field.text = ""
+    _keyboard.refresh_auto_shift()
+    _type_text("yu ")
+    _check("a new line corrects the word again", _field.text, "You ")
+    _done()
+
+
+func _test_strip_shows_and_keeps() -> void:
+    _type_text("yu")
+    _keyboard._update_strip()
+    _check("the strip shows the typed word", _keyboard._keep_button.visible and _keyboard._keep_button.text == "\"Yu\"", true)
+    _check("the strip shows the correction", _keyboard._fix_label.text, "You")
+    var tap := InputEventScreenTouch.new()
+    tap.pressed = true
+    _keyboard._keep_button.gui_input.emit(tap)
+    _keyboard._update_strip()
+    _check("a tap on the typed word empties the strip", _keyboard._keep_button.visible, false)
+    _type(["space"])
+    _check("the kept word is left", _field.text, "Yu ")
+    _keyboard._update_strip()
+    _check("after a space the strip is empty", _keyboard._fix_label.visible, false)
+    _type_text("the")
+    _keyboard._update_strip()
+    _check("a known word: the strip is empty", _keyboard._keep_button.visible, false)
+    _done()
+
+
+func _test_game_names_are_not_corrected() -> void:
+    _keyboard.set_game_words(["Ezekiel Crane", "Goody Thorne"])
+    _type_text("goody thorne and ezekeil ")
+    _check("names are left, a mistyped name becomes the name", _field.text, "Goody thorne and Ezekiel ")
+    _done()
+
+
+func _test_no_correction_inside_other_text() -> void:
+    _keyboard.press("page")
+    _type(["1", "2"])
+    _keyboard.press("page")
+    _type_text("yu ")
+    _check("a word joined to a number is left", _field.text, "12yu ")
+    _field.text = "yu"
+    _field.set_caret_column(1)
+    _type(["space"])
+    _check("a space inside a word does not correct", _field.text, "y u")
+    _done()
+
+
+func _test_strip_fits_the_height() -> void:
+    var height := 300.0
+    var key_height: float = TalkKeyboardScript.key_height_for(height)
+    _check("the keyboard height round-trips", is_equal_approx(TalkKeyboardScript.height_for(key_height), height), true)
+    _check("a key's neighbours on our layout", TalkKeyboardScript.key_neighbors()["h"].has("j"), true)
+    _check("far keys are not neighbours", TalkKeyboardScript.key_neighbors()["h"].has("n"), false)
     _done()
