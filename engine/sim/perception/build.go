@@ -1404,6 +1404,7 @@ func buildInventoryView(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSna
 			CountNoun: noun,
 			Qty:       qty,
 			Use:       inventoryItemUse(snap, a, kind),
+			PackNote:  candlePackNote(a, kind),
 			// LLM-445: the eat-here disposition + barterability travel with the
 			// item so render can annotate the carry line and key the coinless
 			// barter cue on goods the resolver would actually accept.
@@ -1448,11 +1449,11 @@ func inventoryItemUse(snap *sim.Snapshot, a *sim.ActorSnapshot, kind sim.ItemKin
 	if a != nil && a.RestockPolicy.Produces(kind) {
 		return ""
 	}
-	if kind == sim.TallowCandleKind {
-		return candleUse(a)
-	}
 	outs := snap.RecipeUses[kind]
 	if len(outs) == 0 {
+		if kind == sim.TallowCandleKind {
+			return candleUse
+		}
 		return ""
 	}
 	labels := make([]string, 0, len(outs))
@@ -1462,16 +1463,21 @@ func inventoryItemUse(snap *sim.Snapshot, a *sim.ActorSnapshot, kind sim.ItemKin
 	return sim.RecipeUseClause(labels)
 }
 
-// candleUse is the carry-line note for a tallow candle (LLM-1382). A candle
-// burns only in a lantern, and only a player can light one (the pack action,
+// candleUse is the item note for a tallow candle (LLM-1382). A candle burns
+// only in a lantern, and only a player can light one (the pack action,
 // LLM-846), so to an NPC it is goods to trade. With no note, Malcolm Reid
-// planned "supper and a candle" at home and called consume on one. "you have
-// none" goes only to a pack with no horn lantern: Josiah stocks both.
-func candleUse(a *sim.ActorSnapshot) string {
-	if a != nil && a.Inventory[sim.HornLanternKind] > 0 {
-		return "for a lantern"
+// planned "supper and a candle" at home and called consume on one. It is a
+// fallback for an item in no recipe: a recipe use added later wins.
+const candleUse = "for a lantern"
+
+// candlePackNote is the carry line's "you have none" after the candle's note,
+// for a pack with no horn lantern (Josiah stocks both). It is about the pack,
+// not the candle, so the for-sale listing does not carry it.
+func candlePackNote(a *sim.ActorSnapshot, kind sim.ItemKind) string {
+	if kind != sim.TallowCandleKind || (a != nil && a.Inventory[sim.HornLanternKind] > 0) {
+		return ""
 	}
-	return "for a lantern — you have none"
+	return "you have none"
 }
 
 // buildInFlightMove projects the subject's in-flight MoveIntent (the

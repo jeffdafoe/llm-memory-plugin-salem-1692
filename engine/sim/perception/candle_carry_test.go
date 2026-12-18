@@ -8,9 +8,20 @@ import (
 )
 
 // candle_carry_test.go — LLM-1382: the carry line says a tallow candle is for a
-// lantern. The no-lantern case is pinned by the golden
-// keeper_at_home_with_candles_no_lantern; this covers the pack that holds a
-// lantern too (Josiah's stock), which must not say "you have none".
+// lantern. The no-lantern carry line is pinned by the golden
+// keeper_at_home_with_candles_no_lantern.
+
+// carryLine returns the prompt's "You are carrying:" line, or "" when absent.
+func carryLine(prompt string) string {
+	for _, line := range strings.Split(prompt, "\n") {
+		if strings.HasPrefix(line, "You are carrying: ") {
+			return line
+		}
+	}
+	return ""
+}
+
+// A pack that holds a lantern too (Josiah's stock) is not told it has none.
 func TestCarryLine_CandleWithLantern(t *testing.T) {
 	snap, actorID, warrants := keeperAtHomeWithCandlesNoLantern()
 	snap.Actors[actorID].Inventory[sim.HornLanternKind] = 1
@@ -19,11 +30,29 @@ func TestCarryLine_CandleWithLantern(t *testing.T) {
 		DisplayLabelSingular: "horn lantern", DisplayLabelPlural: "horn lanterns",
 		Category: "gear",
 	}
-	got := combinedPrompt(Render(Build(snap, actorID, warrants), DefaultRenderConfig()))
+	got := carryLine(combinedPrompt(Render(Build(snap, actorID, warrants), DefaultRenderConfig())))
 	if !strings.Contains(got, "tallow candles (x2, for a lantern)") {
-		t.Errorf("carry line should say the candles are for a lantern, got:\n%s", got)
+		t.Errorf("carry line should say the candles are for a lantern, got %q", got)
 	}
 	if strings.Contains(got, "you have none") {
-		t.Errorf("a pack with a lantern must not be told it has none, got:\n%s", got)
+		t.Errorf("a pack with a lantern must not be told it has none, got %q", got)
+	}
+}
+
+// The for-sale listing carries the candle's note but not "you have none": that
+// remark is about the pack, and beside an offer it reads as if a lantern would
+// let the seller burn the candles.
+func TestOfferableGoods_CandleNoteWithoutPackNote(t *testing.T) {
+	snap, actorID, _ := keeperAtHomeWithCandlesNoLantern()
+	inventory := buildInventoryView(snap, actorID, snap.Actors[actorID])
+	if len(inventory) != 1 || inventory[0].PackNote != "you have none" {
+		t.Fatalf("inventory = %+v, want one candle row with the pack note", inventory)
+	}
+	view := buildOfferableCustomers(snap, actorID, true, []HuddleMember{{ID: "buyer", DisplayName: "Hannah Boggs"}}, inventory)
+	if view == nil || len(view.Goods) != 1 {
+		t.Fatalf("offerable view = %+v, want the candles listed", view)
+	}
+	if view.Goods[0].Use != "for a lantern" {
+		t.Errorf("for-sale Use = %q, want %q", view.Goods[0].Use, "for a lantern")
 	}
 }
