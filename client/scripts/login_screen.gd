@@ -10,12 +10,37 @@ extends Control
 @onready var separator: HSeparator = $Panel/VBox/Separator
 @onready var background: ColorRect = $Background
 @onready var panel: PanelContainer = $Panel
+@onready var title: Label = $Panel/VBox/Title
+
+## Touch layout (LLM-1390), in CSS px of the browser page. The UI is a 1280x720
+## design scaled to the window, so on a phone in landscape the desktop box shows
+## at about half size: 8 px text, too small to read or tap. On touch the form
+## is sized from the real window instead.
+const TOUCH_FIELD_CSS := 44.0          # a comfortable finger height
+const TOUCH_TEXT_CSS := 17.0
+const TOUCH_TITLE_CSS := 22.0
+const TOUCH_SMALL_CSS := 14.0
+const TOUCH_TOP_CSS := 8.0
+const TOUCH_GAP_CSS := 8.0
+const TOUCH_PANEL_MAX_CSS := 720.0
+const TOUCH_PANEL_WIDTH_SHARE := 0.92
+const TOUCH_BUTTON_STRETCH := 0.5
+
+## The username, password and Enter button side by side on touch. The open
+## keyboard covers about half of a phone held sideways, so the form sits at the
+## top of the screen in one short row that stays above it.
+var _form_row: HBoxContainer = null
 
 func _ready() -> void:
     login_button.pressed.connect(_on_login_pressed)
     password_field.text_submitted.connect(func(_text): _on_login_pressed())
     username_field.text_submitted.connect(func(_text): password_field.grab_focus())
     error_label.text = ""
+
+    if OrientationGuard.is_touch():
+        _build_touch_row()
+        _fit_touch_layout()
+        get_tree().root.size_changed.connect(_fit_touch_layout)
 
     # Focus the username field
     username_field.grab_focus()
@@ -40,6 +65,8 @@ func hide_form() -> void:
     login_button.visible = false
     error_label.visible = false
     separator.visible = false
+    if _form_row != null:
+        _form_row.visible = false
     loading_label.visible = true
 
 func show_form() -> void:
@@ -48,7 +75,59 @@ func show_form() -> void:
     login_button.visible = true
     error_label.visible = true
     separator.visible = true
+    if _form_row != null:
+        _form_row.visible = true
     loading_label.visible = false
+
+## Design px per CSS px. With canvas_items stretch the visible rect is the
+## window divided by the stretch scale, and the window is in device px
+## (devicePixelRatio times the CSS size).
+static func design_px_per_css(window_size: Vector2, visible_size: Vector2, pixel_ratio: float) -> float:
+    if window_size.y <= 0.0:
+        return 1.0
+    return visible_size.y * pixel_ratio / window_size.y
+
+func _build_touch_row() -> void:
+    _form_row = HBoxContainer.new()
+    _form_row.name = "FormRow"
+    var vbox := username_field.get_parent()
+    vbox.add_child(_form_row)
+    vbox.move_child(_form_row, username_field.get_index())
+    for control: Control in [username_field, password_field, login_button]:
+        control.reparent(_form_row, false)
+        control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    login_button.size_flags_stretch_ratio = TOUCH_BUTTON_STRETCH
+    # Wrapped, so a long message cannot push the panel past the screen edge.
+    error_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+func _fit_touch_layout() -> void:
+    # devicePixelRatio on the web; the touch layout only runs there, but a
+    # desktop render check gets 1.0 so its window size reads as CSS px.
+    var pixel_ratio := DisplayServer.screen_get_scale() if OS.has_feature("web") else 1.0
+    var visible_size := get_viewport_rect().size
+    var per_css := design_px_per_css(Vector2(get_window().size), visible_size, pixel_ratio)
+    # The larger of the phone size and the touch text scale, so a tablet (where
+    # a CSS px is about a design px) keeps the text it had.
+    var text := maxi(roundi(TOUCH_TEXT_CSS * per_css), OrientationGuard.text_size(16))
+    var field_height := TOUCH_FIELD_CSS * per_css
+    for field: LineEdit in [username_field, password_field]:
+        field.add_theme_font_size_override("font_size", text)
+        field.custom_minimum_size.y = field_height
+    login_button.add_theme_font_size_override("font_size", maxi(roundi(TOUCH_TEXT_CSS * per_css), OrientationGuard.text_size(18)))
+    login_button.custom_minimum_size.y = field_height
+    _form_row.add_theme_constant_override("separation", roundi(TOUCH_GAP_CSS * per_css))
+    title.add_theme_font_size_override("font_size", maxi(roundi(TOUCH_TITLE_CSS * per_css), OrientationGuard.text_size(28)))
+    var small := maxi(roundi(TOUCH_SMALL_CSS * per_css), OrientationGuard.text_size(13))
+    error_label.add_theme_font_size_override("font_size", small)
+    loading_label.add_theme_font_size_override("font_size", maxi(roundi(TOUCH_TEXT_CSS * per_css), OrientationGuard.text_size(18)))
+
+    var width := minf(visible_size.x * TOUCH_PANEL_WIDTH_SHARE, TOUCH_PANEL_MAX_CSS * per_css)
+    panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+    panel.grow_vertical = Control.GROW_DIRECTION_END
+    panel.offset_left = -width / 2.0
+    panel.offset_right = width / 2.0
+    panel.offset_top = TOUCH_TOP_CSS * per_css
+    panel.offset_bottom = panel.offset_top
 
 func _on_login_pressed() -> void:
     var user: String = username_field.text.strip_edges()
