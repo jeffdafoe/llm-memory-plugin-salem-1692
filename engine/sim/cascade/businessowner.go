@@ -10,12 +10,14 @@ import (
 )
 
 // businessowner.go — Phase 3 Group A businessowner cascade driver. Wires
-// three event subscribers that translate engine huddle / order events
-// into engine-authored hospitality speech:
+// two event subscribers that translate engine huddle events into
+// engine-authored hospitality speech:
 //
 //   - HuddleJoined → greet
-//   - OrderDelivered → handover
 //   - HuddleLeft → farewell
+//
+// No handover line (LLM-1381): the seller's own model speaks when the goods
+// change hands — see sim/businessowner.go.
 //
 // Each subscriber gates the fire (joiner/leaver not a keeper themselves,
 // at least one keeper present in scope, at-post check, cooldown clear)
@@ -36,7 +38,6 @@ import (
 //
 //   RegisterBusinessowner(ctx, w)
 //   ├─> w.Subscribe(handleHuddleJoinedBusinessowner)
-//   ├─> w.Subscribe(handleOrderDeliveredBusinessowner)
 //   └─> w.Subscribe(handleHuddleLeftBusinessowner)
 //
 // No goroutine, no ticker — this slice is purely event-driven. The ctx
@@ -44,22 +45,21 @@ import (
 // helpers; today it's unused. If a future enhancement adds a sweep
 // (e.g. cooldown-map GC) the goroutine wires onto ctx.
 
-// RegisterBusinessowner wires the three event subscribers. Must run on
+// RegisterBusinessowner wires the two event subscribers. Must run on
 // the world goroutine — call before World.Run, or from inside a
 // Command.Fn.
 //
-// Idempotency: registering twice would fire the engine line twice per
+// Idempotency: registering twice would run each subscriber twice per
 // triggering event. EmitBusinessownerSpeech's cooldown gate would catch
 // the duplicate greet/farewell (the first call stamps; the second
-// observes the stamp), but handover has no cooldown by design so
-// double-emit would land. Wiring guards live at the registration site —
-// don't register twice.
+// observes the stamp), but don't rely on it — wiring guards live at the
+// registration site, so don't register twice.
 //
 // Panics on nil w (wiring guard, mirrors RegisterVisitor /
 // RegisterAtmosphere / etc.).
 //
 // A per-driver *rand.Rand is seeded once with time.Now().UnixNano() and
-// shared across all three handlers via closure. Subscriber dispatch is
+// shared across both handlers via closure. Subscriber dispatch is
 // serial on the world goroutine, so the shared rand has no concurrency
 // concern.
 func RegisterBusinessowner(_ context.Context, w *sim.World) {
@@ -69,9 +69,6 @@ func RegisterBusinessowner(_ context.Context, w *sim.World) {
 	r := rand.New(rand.NewSource(time.Now().UnixNano()))
 	w.Subscribe(sim.SubscriberFunc(func(world *sim.World, evt sim.Event) {
 		handleHuddleJoinedBusinessowner(world, evt, r)
-	}))
-	w.Subscribe(sim.SubscriberFunc(func(world *sim.World, evt sim.Event) {
-		handleOrderDeliveredBusinessowner(world, evt, r)
 	}))
 	w.Subscribe(sim.SubscriberFunc(func(world *sim.World, evt sim.Event) {
 		handleHuddleLeftBusinessowner(world, evt, r)
@@ -150,8 +147,8 @@ func handleHuddleJoinedBusinessowner(w *sim.World, evt sim.Event, r *rand.Rand) 
 		// customer joins, so the engine greet only duplicates it — and its 5s
 		// reactor suppression actually delays the real, in-character line. Skip
 		// the engine greet when the keeper has a VA; keep it for an agent-less
-		// keeper (none today, graceful). Handover/farewell stay unconditional —
-		// no model tick reliably covers those moments.
+		// keeper (none today, graceful). The farewell has no such skip; its
+		// LLM-535 gate stands it down when the keeper has just spoken.
 		if keeper.LLMAgent != "" {
 			continue
 		}
@@ -177,67 +174,6 @@ func handleHuddleJoinedBusinessowner(w *sim.World, evt sim.Event, r *rand.Rand) 
 			log.Printf("cascade/businessowner: greet (keeper %q customer %q event %d): %v",
 				peerID, joined.ActorID, joined.EventID(), err)
 		}
-	}
-}
-
-// handleOrderDeliveredBusinessowner fires handover lines when the seller
-// of a delivered order has BusinessownerState != nil. No cooldown by
-// design — every transaction deserves a verbal handover. The seller's
-// CurrentHuddleID at delivery time scopes the Spoke event.
-//
-// Note: handover doesn't gate sleeping/resting (an order delivered by a
-// keeper who somehow transitioned to sleeping post-acceptance is a
-// degenerate state — the deliver_order tool call already required them
-// active). If the keeper is sleeping at delivery time, the Spoke emit
-// still works; the keeper's own reactor wouldn't tick anyway thanks to
-// actorCanReactNow's StateSleeping gate.
-func handleOrderDeliveredBusinessowner(w *sim.World, evt sim.Event, r *rand.Rand) {
-	delivered, ok := evt.(*sim.OrderDelivered)
-	if !ok || delivered.ByMessenger {
-		// A messenger handed it over: the keeper is at his shop, out of earshot.
-		return
-	}
-	seller, ok := w.Actors[delivered.SellerID]
-	if !ok {
-		return
-	}
-	if seller.BusinessownerState == nil {
-		return
-	}
-	buyer, ok := w.Actors[delivered.BuyerID]
-	if !ok {
-		// Buyer disappeared between accept and deliver. Skip the verbal
-		// handover (the goods transfer already landed via OrderDelivered's
-		// emitter); no listener to address.
-		return
-	}
-	// Build recipient set from the seller's current huddle peers
-	// (excluding the seller themselves). The buyer should be in the
-	// seller's huddle by the deliver_order same-huddle gate, but we
-	// defensively include them by ID rather than relying on huddle
-	// membership. The "" gate matches buildBusinessownerRecipients —
-	// RecipientIDs should not carry "" under any circumstances even
-	// when an upstream invariant is malformed.
-	recipients := huddlePeers(w, seller.CurrentHuddleID, delivered.SellerID)
-	if delivered.BuyerID != "" && !containsActorID(recipients, delivered.BuyerID) {
-		recipients = append(recipients, delivered.BuyerID)
-	}
-
-	args := sim.BusinessownerSpeechArgs{
-		SpeakerID:       delivered.SellerID,
-		SpeakerName:     seller.DisplayName,
-		ListenerID:      delivered.BuyerID,
-		ListenerName:    buyer.DisplayName,
-		Trigger:         sim.BusinessownerTriggerHandover,
-		HuddleID:        seller.CurrentHuddleID,
-		RecipientIDs:    recipients,
-		CooldownMinutes: 0, // no cooldown on handover
-		Rand:            r,
-		Now:             delivered.At,
-	}
-	if _, err := sim.EmitBusinessownerSpeech(args).Fn(w); err != nil {
-		log.Printf("cascade/businessowner: handover (seller %q buyer %q event %d): %v",
-			delivered.SellerID, delivered.BuyerID, delivered.EventID(), err)
 	}
 }
 
@@ -353,45 +289,4 @@ func buildBusinessownerRecipients(members []sim.ActorID, extra, exclude sim.Acto
 		}
 	}
 	return out
-}
-
-// huddlePeers returns the actor IDs in huddleID excluding speakerID. Used
-// by the handover path to scope the Spoke recipient set without an
-// OtherMembers slice on the OrderDelivered event. Returns nil for empty
-// huddleID — the handover Spoke still emits with the buyer added later.
-//
-// MUST be called from inside a Command.Fn or subscriber dispatch (reads
-// w.Actors / huddle membership indirectly).
-func huddlePeers(w *sim.World, huddleID sim.HuddleID, speakerID sim.ActorID) []sim.ActorID {
-	if huddleID == "" {
-		return nil
-	}
-	// Walk actors looking for huddle members. v2's actorsByHuddle index
-	// is unexported in the sim package; an exported accessor isn't wired
-	// today. For the handover path's scale (one huddle's members) the
-	// linear scan is microseconds at village scale.
-	out := make([]sim.ActorID, 0, 4)
-	for id, a := range w.Actors {
-		if a == nil {
-			continue
-		}
-		if id == "" || id == speakerID {
-			continue
-		}
-		if a.CurrentHuddleID == huddleID {
-			out = append(out, id)
-		}
-	}
-	return out
-}
-
-// containsActorID is a small helper for slice membership. Linear scan;
-// the slices we check are huddle-sized (single digits).
-func containsActorID(ids []sim.ActorID, want sim.ActorID) bool {
-	for _, id := range ids {
-		if id == want {
-			return true
-		}
-	}
-	return false
 }

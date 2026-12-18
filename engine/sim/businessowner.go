@@ -20,13 +20,17 @@ import (
 // per-trigger render helper, EmitBusinessownerSpeech Command (atomic
 // cooldown-check + render + Spoke-emit + cooldown-stamp + suppression-
 // stamp). The cascade driver (engine/sim/cascade/businessowner.go) wires
-// three event subscribers (HuddleJoined / OrderDelivered / HuddleLeft)
-// that gate eligible keepers and call the Command per-fire.
+// two event subscribers (HuddleJoined / HuddleLeft) that gate eligible
+// keepers and call the Command per-fire.
 //
-// Three triggers:
+// Two triggers:
 //   - greet on HuddleJoined: the customer enters a huddle a keeper shares
-//   - handover on OrderDelivered: the keeper hands over goods
 //   - farewell on HuddleLeft: the customer leaves the huddle
+//
+// There is no handover line (LLM-1381). The seller's own model speaks when
+// the goods change hands (accept_pay's say, the serve-handover wake, the
+// deliver_order steer), and an engine line beside it made the seller talk
+// twice, the stock line first.
 //
 // The Spoke event we emit reuses the standard speech subscribers:
 //   - cascade/action_log handleSpokeActionLog appends an ActionTypeSpoke
@@ -64,7 +68,7 @@ import (
 // admits a tick. Prevents the LLM from following up with a redundant
 // "welcome friend" after the engine just spoke for the keeper.
 
-// BusinessownerTrigger discriminates the three hospitality triggers.
+// BusinessownerTrigger discriminates the two hospitality triggers.
 // Closed-set typed string — adding a new trigger requires extending
 // init()'s exhaustiveness check below.
 type BusinessownerTrigger string
@@ -73,11 +77,6 @@ const (
 	// BusinessownerTriggerGreet — fires on HuddleJoined when a non-keeper
 	// joins a huddle a keeper is in (at-post check applied separately).
 	BusinessownerTriggerGreet BusinessownerTrigger = "greet"
-
-	// BusinessownerTriggerHandover — fires on OrderDelivered when the
-	// seller has the businessowner attribute. No cooldown; every
-	// transaction deserves a verbal handover.
-	BusinessownerTriggerHandover BusinessownerTrigger = "handover"
 
 	// BusinessownerTriggerFarewell — fires on HuddleLeft when a non-keeper
 	// leaves a huddle a keeper remains in (at-post check applied
@@ -179,14 +178,6 @@ var businessownerPhrases = map[string]map[BusinessownerTrigger][]string{
 			"There you are, {customer}! Glad to have you in.",
 			"Welcome — the hearth's lit and the door's open. Come in.",
 		},
-		BusinessownerTriggerHandover: {
-			"Here you are, {customer} — enjoy.",
-			"There you go, {customer}!",
-			"For you, friend. Enjoy it.",
-			"All yours, {customer}.",
-			"There — fresh and ready, {customer}.",
-			"With my compliments, {customer}.",
-		},
 		BusinessownerTriggerFarewell: {
 			"Safe travels, {customer}! Come back anytime.",
 			"Until next time, {customer}. The hearth's always warm.",
@@ -203,13 +194,6 @@ var businessownerPhrases = map[string]map[BusinessownerTrigger][]string{
 			"{customer}. What do you need?",
 			"Step in.",
 			"You're in. State your business when you're ready.",
-		},
-		BusinessownerTriggerHandover: {
-			"Yours, {customer}.",
-			"There.",
-			"Done.",
-			"Take it.",
-			"For you, {customer}.",
 		},
 		BusinessownerTriggerFarewell: {
 			"Until next time, {customer}.",
@@ -234,7 +218,6 @@ var businessownerPhrases = map[string]map[BusinessownerTrigger][]string{
 func init() {
 	required := []BusinessownerTrigger{
 		BusinessownerTriggerGreet,
-		BusinessownerTriggerHandover,
 		BusinessownerTriggerFarewell,
 	}
 	for flavor, pools := range businessownerPhrases {
@@ -314,8 +297,7 @@ type BusinessownerCooldownKey struct {
 // trigger) row was last fired within cooldownMinutes. False when no row
 // exists OR the row is past the window — both mean "go ahead."
 //
-// cooldownMinutes <= 0 disables the gate (handover passes 0 — no
-// cooldown by design).
+// cooldownMinutes <= 0 disables the gate.
 //
 // MUST be called from inside a Command.Fn (reads World.BusinessownerCooldowns
 // directly). The map is lazy-allocated; nil is treated as empty.
@@ -447,16 +429,14 @@ func BusinessownerModelSpeechRecent(w *World, huddleID HuddleID, actorID ActorID
 // handler (so the Command doesn't re-read w.Actors); empty ListenerName
 // falls back to the token-stripped phrase form per RenderBusinessownerPhrase.
 //
-// Trigger drives the phrase pool lookup AND the cooldown branch (handover
-// is no-cooldown by design, see cooldownMinutes(0) at the call site).
+// Trigger drives the phrase pool lookup AND the cooldown key.
 //
 // HuddleID is the speaker's huddle at fire time; carries through to the
 // Spoke event and to the ActionLog row.
 //
 // CooldownMinutes is the per-(keeper, customer, trigger) gate window;
-// pass 0 to disable (handover path). The Command also stamps the
-// cooldown on success — passing 0 skips the stamp (handover doesn't
-// upsert).
+// pass 0 to disable. The Command also stamps the cooldown on success —
+// passing 0 skips the stamp.
 //
 // Rand is the per-driver seeded source threaded through for phrase
 // selection. Nil is rejected (caller bug).
@@ -582,16 +562,16 @@ func EmitBusinessownerSpeech(args BusinessownerSpeechArgs) Command {
 			// Guard on membership, not just a non-nil huddle: this is a generic
 			// Command, so a caller passing a stale/wrong HuddleID (or a speaker
 			// who has since left) must not inject an utterance into a
-			// conversation the speaker isn't part of. All three current callers
-			// pass the speaker's own live huddle — greet/handover via the
-			// keeper's CurrentHuddleID, farewell via the huddle the keeper
-			// REMAINS in after the customer leaves — so the guard passes for
-			// them and fails closed for anything anomalous.
+			// conversation the speaker isn't part of. Both current callers
+			// pass the speaker's own live huddle — greet via the huddle the
+			// customer joined, farewell via the huddle the keeper REMAINS in
+			// after the customer leaves — so the guard passes for them and
+			// fails closed for anything anomalous.
 			//
 			// LLM-535: recorded via AppendEngineUtterance so the line carries
 			// Utterance.EngineAuthored. The model must still see it (that's the
 			// ZBBS-HOME-461 point), but it must not count as the keeper having
-			// chosen to speak — otherwise an engine handover would suppress the
+			// chosen to speak — otherwise an engine line would suppress the
 			// engine farewell that follows it.
 			if h := w.Huddles[args.HuddleID]; h != nil {
 				if _, isMember := h.Members[args.SpeakerID]; isMember {
