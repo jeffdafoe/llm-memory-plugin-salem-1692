@@ -2918,9 +2918,8 @@ func _test_room_keeps_above_talk() -> void:
         _check("placed above the talk panel, a gap clear", at.end.y <= 360.0 - gap + 1.0, true)
         _check("and on the screen", at.position.y >= gap - 1.0, true)
         _check("cut at the top: it scrolls", [_panel.scrolls(), _panel._view.y < size.y], [true, true])
-        var door := float(_panel.room["door"]["x"])
-        _check("opens on the floor, along centred on the door", _panel._pan,
-            Vector2(clampf(roundf(door - _panel._view.x / 2.0), 0.0, size.x - _panel._view.x), size.y - _panel._view.y))
+        # Along x it fits here: _test_scrolling_stage covers the door centring.
+        _check("opens on the floor", _panel._pan.y, size.y - _panel._view.y)
         _check("hidden rows reach only to the window's top", _panel._clip.position.y, -_panel._head_band())
         _check("a soft edge at the top only", fades.call(), [true, false, false, false])
         var top := _panel._fades[SIDE_TOP] as Control
@@ -2957,7 +2956,9 @@ func _test_room_keeps_above_talk() -> void:
             -(720.0 - frame - _panel.MIN_STAGE_ABOVE_TALK - 2.0 * gap))
         _check("too tall: the stage keeps it, to a whole art px",
             _panel.stage.custom_minimum_size.y > _panel.MIN_STAGE_ABOVE_TALK - _panel.k, true)
-        _check("too tall: the title row on the screen", (placed.call() as Rect2).position.y >= gap - 1.0, true)
+        var tall: Rect2 = placed.call()
+        _check("too tall: the window starts on the screen", tall.position.y >= gap - 1.0, true)
+        _check("too tall: the title row clear of the talk panel", tall.position.y + _panel._head_band() <= 100.0, true)
 
     # The talk panel closed: as before.
     talk.visible = false
