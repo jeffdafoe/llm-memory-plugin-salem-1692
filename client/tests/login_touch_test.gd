@@ -174,6 +174,13 @@ func _test_touch_refits_on_resize() -> void:
     _check("resize — top inset follows", is_equal_approx(login.panel.global_position.y, login.TOUCH_TOP_CSS * per_css), true)
     _check("resize — panel left edge on screen", login.panel.global_position.x >= 0.0, true)
     _check("resize — panel right edge on screen", login.panel.global_position.x + login.panel.size.x <= visible_size.x, true)
+    # The narrowest phone held sideways.
+    root.size = Vector2i(640, 360)
+    await process_frame
+    await process_frame
+    visible_size = login.get_viewport_rect().size
+    _check("narrow phone — panel left edge on screen", login.panel.global_position.x >= 0.0, true)
+    _check("narrow phone — panel right edge on screen", login.panel.global_position.x + login.panel.size.x <= visible_size.x, true)
     login.free()
     _done()
 
