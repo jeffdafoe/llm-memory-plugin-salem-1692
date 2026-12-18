@@ -1227,6 +1227,9 @@ func renderActor(b *strings.Builder, a ActorView) {
 			switch {
 			case it.Use != "":
 				fmt.Fprintf(b, ", %s", sanitizeInline(it.Use))
+				if it.PackNote != "" {
+					fmt.Fprintf(b, " — %s", sanitizeInline(it.PackNote))
+				}
 				b.WriteString(spokenForAnnotation(it, true))
 			case it.EatHere:
 				b.WriteString(", to eat here — not for trade")
