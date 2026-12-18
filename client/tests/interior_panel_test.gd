@@ -5689,6 +5689,27 @@ func _test_door_point() -> void:
     _check("gone for good: a redraw brings none back", pointers.call(), [])
     _panel.close()
 
+    # Torn down early: closed and opened again, or up the stairs, while it shows.
+    _panel.open(_sid)
+    _panel.close()
+    _check("closed while it shows: the tag goes", _panel.tag.visible, false)
+    _panel.open(_sid)
+    _check("opened again: one pointer, as new", pointers.call().size(), 1)
+    _panel.close()
+    _clear_people()
+    var pc := _person("pc", _farmer(), INN)
+    _panel.open(INN)
+    _check("the Inn: its pointer", pointers.call().size(), 1)
+    pc.set_meta("room", "hall")
+    _panel.open(INN, "hall")
+    _check("up the stairs while it shows: pointer and tag gone", [pointers.call(), _panel.tag.visible], [[], false])
+    pc.set_meta("room", "")
+    _panel.open(INN)
+    _check("down again: not in from the village, none", [pointers.call(), _panel.tag.visible], [[], false])
+    _panel.close()
+    _clear_people()
+    _person("pc", _farmer(), _sid)
+
     _panel.set_asleep(true)
     _panel.open(_sid)
     _check("asleep: none", [pointers.call(), _panel.tag.visible], [[], false])
@@ -5718,7 +5739,8 @@ func _test_dismiss_walks_out_of_a_room() -> void:
     _panel.close()
     _check("walking away closes it without a dismissal", log, [])
     # LLM-1392: a tap on the dimmed village leaves, known on release. A drag
-    # is no tap, nor is a tap on the top bar's strip.
+    # is no tap, even one that comes back; nor is a press on the top bar's
+    # strip, or one that comes up on the window.
     var bar: float = _panel.top_bar_height()
     var press_at := func(at: Vector2, down: bool) -> void:
         var e := InputEventMouseButton.new()
@@ -5726,18 +5748,36 @@ func _test_dismiss_walks_out_of_a_room() -> void:
         e.pressed = down
         e.position = at
         _panel._on_backdrop_input(e)
+    var move_to := func(at: Vector2) -> void:
+        var e := InputEventMouseMotion.new()
+        e.position = at
+        _panel._on_backdrop_input(e)
     _panel.open(_sid)
-    press_at.call(Vector2(20, bar + 20), true)
+    # Outside the window, wherever its container has put it.
+    var out := Vector2(1270, 700)
+    var window: Rect2 = _panel.sheet.get_global_rect()
+    _check("harness — the corner is outside the window", window.has_point(out), false)
+    press_at.call(out, true)
     _check("a room: a press alone does not leave", [_panel.is_open(), log], [true, []])
-    press_at.call(Vector2(20 + _panel.DRAG_START * 2.0, bar + 20), false)
+    press_at.call(out - Vector2(_panel.DRAG_START * 2.0, 0), false)
     _check("a room: a drag does not leave", [_panel.is_open(), log], [true, []])
-    press_at.call(Vector2(20, bar / 2.0), true)
-    press_at.call(Vector2(20, bar / 2.0), false)
-    _check("a room: a tap on the top bar does not leave", [_panel.is_open(), log], [true, []])
-    press_at.call(Vector2(20, bar + 20), false)
+    press_at.call(out, true)
+    move_to.call(out - Vector2(_panel.DRAG_START * 2.0, 0))
+    move_to.call(out)
+    press_at.call(out, false)
+    _check("a room: a drag out and back does not leave", [_panel.is_open(), log], [true, []])
+    press_at.call(Vector2(out.x, bar / 2.0), true)
+    press_at.call(Vector2(out.x, bar + 2.0), false)
+    _check("a room: a press on the top bar does not leave", [_panel.is_open(), log], [true, []])
+    press_at.call(out, false)
     _check("a room: a release with no press does not leave", [_panel.is_open(), log], [true, []])
-    press_at.call(Vector2(20, bar + 20), true)
-    press_at.call(Vector2(21, bar + 21), false)
+    var edge := Vector2(window.position.x - 1.0, window.get_center().y)
+    press_at.call(edge, true)
+    press_at.call(edge + Vector2(2, 0), false)
+    _check("a room: a release on the window does not leave", [_panel.is_open(), log], [true, []])
+    press_at.call(out, true)
+    move_to.call(out - Vector2(1, 1))
+    press_at.call(out - Vector2(1, 1), false)
     _check("a room: a tap outside leaves it, dismissed", [_panel.is_open(), log], [false, [[_sid, false]]])
     log.clear()
     var click := InputEventMouseButton.new()
@@ -5757,7 +5797,7 @@ func _test_dismiss_walks_out_of_a_room() -> void:
     _panel._unhandled_input(esc)
     _check("Esc: dismissed", log.size(), 2)
     _panel.open(STALL)
-    click.position = Vector2(20, _panel.top_bar_height() + 20)
+    click.position = Vector2(1270, 700)
     release.position = click.position
     _panel._on_backdrop_input(click)
     _panel._on_backdrop_input(release)

@@ -3248,10 +3248,10 @@ func _relayout() -> void:
     # minimum, and the container's minimum (the window's) follows the stage's
     # only at the end of the frame unless something resizes it now.
     _center.offset_bottom = -talk
-    # A window that fits centred where it was stays there; one that would
-    # reach up under the top bar is centred in the space below it.
+    # A window that fits centred where it was, a gap clear of the top bar,
+    # stays there; one that would not is centred in the space below the bar.
     var high := frame + stage.custom_minimum_size.y
-    _center.offset_top = top if (screen.y - talk - high) / 2.0 < top else 0.0
+    _center.offset_top = top if (screen.y - talk - high) / 2.0 < top + TALK_GAP else 0.0
     # Clipped only while it scrolls, and then with room above for bubbles
     # over the back row; otherwise nothing clips, as before. A room cut at the
     # top would draw its hidden rows in that room, so then it reaches only to
@@ -4407,17 +4407,21 @@ func _place_tag() -> void:
 ## building as its front door does. Asleep, the walk wakes them first (the
 ## engine's pc/move); from a room upstairs it takes them down and out, as the
 ## window's × did (LLM-787). Known on release: a press that moves DRAG_START
-## is no tap, and the top bar's strip, dimmed under the backdrop, is not the
-## village. The click is taken either way, so it does not reach the village
-## under the window. Esc closes a stall's window alone.
+## on the way is no tap, nor is one that goes down on the top bar's strip
+## (dimmed under the backdrop, not the village) or comes up on the window.
+## The click is taken either way, so it does not reach the village under the
+## window. Esc closes a stall's window alone.
 func _on_backdrop_input(event: InputEvent) -> void:
-    if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+    if event is InputEventMouseMotion and _backdrop_press != Vector2.INF:
+        if ((event.position - _backdrop_press) * _stretch).length() >= DRAG_START:
+            _backdrop_press = Vector2.INF
+    elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
         if event.pressed:
-            _backdrop_press = event.position
+            _backdrop_press = event.position if event.position.y >= top_bar_height() else Vector2.INF
         elif _backdrop_press != Vector2.INF:
             var moved: Vector2 = event.position - _backdrop_press
             _backdrop_press = Vector2.INF
-            if (moved * _stretch).length() < DRAG_START and event.position.y >= top_bar_height():
+            if (moved * _stretch).length() < DRAG_START and not sheet.get_global_rect().has_point(event.position):
                 dismiss()
         get_viewport().set_input_as_handled()
 
