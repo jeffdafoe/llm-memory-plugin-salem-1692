@@ -2351,8 +2351,9 @@ func _on_world_ready_watchdog() -> void:
 ## globally; we filter by _pc_actor_id so a different player's PC
 ## bedding down at the inn doesn't tint our screen. Fades the
 ## twilight overlay in, marks the top bar, starts the dream-snippet
-## ticker rotation. Pre-/pc/me bootstrap (_pc_actor_id == "") drops
-## the event silently — we don't have the local PC yet.
+## ticker rotation. Pre-/pc/me bootstrap (_pc_actor_id == "") skips
+## these screen effects — we don't have the local PC yet. The sprite's
+## Zzz is set first, for any PC, local PC known or not (LLM-1397).
 func _on_pc_sleep_started(actor_id: String, wake_at_iso: String) -> void:
     _set_pc_dormant(actor_id, true)
     if _pc_actor_id == "" or actor_id != _pc_actor_id:
