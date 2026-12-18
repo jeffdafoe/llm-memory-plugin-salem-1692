@@ -613,6 +613,9 @@ class Plumb:
 ## on it, SPRING_AT later: the nails pop out, and after SPRUNG_TIME the same
 ## order shows again at the same pace. A tap off every nail, or on one already
 ## driven, does nothing.
+## On a touch screen a finger is too wide to choose between the rows at one try
+## (LLM-1399), so a tap AIMS first: the hammer is held over the nail tapped, and
+## only a second tap on that same nail strikes it (touch_pos).
 ## The show quickens by SPEEDUP with every round won (the mend's steps done, so
 ## a mend taken up again keeps its pace), never below MIN_SHOW_STEP.
 ## Harder: a quicker show from the first round.
@@ -651,6 +654,8 @@ class Crosswise:
     var sprung_left := 0.0
     var springs := 0  # this round
     var last := -1  # the nail last struck
+    var aims := false  # a touch screen: a tap aims before it strikes
+    var aimed := -1  # the nail the hammer is held over, -1 for none
 
     func _init(r: RandomNumberGenerator, d := 0.0) -> void:
         super(r, d)
@@ -778,6 +783,21 @@ class Crosswise:
         holding = true
         return Result.HIT
 
+    ## A tap on an undriven nail other than the one aimed at moves the aim
+    ## there and strikes nothing (-1, which press() takes as no nail). A tap
+    ## on the nail aimed at strikes it. Any other tap leaves the aim be.
+    func touch_pos(pos: Vector2) -> Variant:
+        if holding or showing or spring_in > 0.0 or sprung_left > 0.0:
+            return -1
+        var i := nail_at(pos)
+        if i < 0 or driven[i]:
+            return -1
+        if i != aimed:
+            aimed = i
+            return -1
+        aimed = -1
+        return i
+
     func release() -> void:
         super()
         for k in count():
@@ -786,11 +806,17 @@ class Crosswise:
         springs = 0
         spring_in = 0.0
         sprung_left = 0.0
+        aimed = -1
         _new_order()
         _begin_show()
 
     func hint() -> String:
         return "Watch the order, then drive the nails in it"
+
+    func prompt() -> String:
+        if not aims or showing:
+            return hint()
+        return "Tap the nail again to drive it" if aimed >= 0 else "Tap a nail to aim the hammer at it"
 
 
 ## LADDER — the shop is mended from a ladder (LLM-721). It tips: the further it

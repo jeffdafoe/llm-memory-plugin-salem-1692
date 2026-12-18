@@ -40,6 +40,7 @@ const TESTS := [
     "_test_hammer_hits_the_standing_nail",
     "_test_hammer_splits_the_board",
     "_test_hammer_touch_plays_by_timing",
+    "_test_crosswise_touch_aims_first",
     "_test_saw_keeps_the_beat",
     "_test_plumb_swings_through_level",
     "_test_plumb_straightens_with_the_work",
@@ -74,6 +75,7 @@ const TESTS := [
     "_test_hammer_stage_split_and_bend",
     "_test_hammer_stays_between_nails",
     "_test_hammer_stage_touch_tap",
+    "_test_crosswise_stage_touch_taps",
     "_test_beats_for",
     "_test_staged_strips_match_their_beats",
     "_test_staged_layers_compose",
@@ -884,7 +886,43 @@ func _test_hammer_touch_plays_by_timing() -> void:
     var aimed = Games.make("hammer", _rng())
     _hammer_to_true(aimed)
     _check("aimed (a mouse), the same tap dents", [aimed.press(far), aimed.last_kind], [Games.Result.MISS, "dent"])
-    _check("other games keep the point", Games.make("crosswise", _rng()).touch_pos(far), far)
+    _check("other games keep the point", Games.make("saw", _rng()).touch_pos(far), far)
+    _done()
+
+
+## LLM-1399: on a touch screen a tap on the lid's nail only aims the hammer; a
+## second tap on that same nail strikes it. A wrong nail tapped once costs
+## nothing, and the aim moves to the nail tapped next.
+func _test_crosswise_touch_aims_first() -> void:
+    var g = Games.make("crosswise", _rng())
+    g.aims = true
+    var head := func(i: int) -> Vector2: return g.nail_pos(i) - Vector2(0, g.STAND)
+    _check("while the order shows a tap does not aim", [g.touch_pos(head.call(g.order[0])), g.aimed], [-1, -1])
+    _check("the show's prompt", g.prompt(), g.hint())
+    g.update(g.show_len() + 0.01)
+    _check("then the prompt asks for an aim", g.prompt(), "Tap a nail to aim the hammer at it")
+    _check("a tap on a wrong nail only aims at it", [g.touch_pos(head.call(g.order[1])), g.aimed], [-1, g.order[1]])
+    _check("which strikes nothing", [g.press(-1), g.springs, g.driven.has(true)], [Games.Result.NONE, 0, false])
+    _check("and the prompt asks for the second tap", g.prompt(), "Tap the nail again to drive it")
+    _check("a tap on the right nail moves the aim", [g.touch_pos(head.call(g.order[0])), g.aimed], [-1, g.order[0]])
+    _check("a tap off every nail keeps the aim", [g.touch_pos(Vector2(2, 2)), g.aimed], [-1, g.order[0]])
+    _check("a second tap on it strikes it", g.touch_pos(head.call(g.order[0])), g.order[0])
+    _check("and drives it, the aim spent", [g.press(g.order[0]), g.driven[g.order[0]], g.aimed], [Games.Result.PROGRESS, true, -1])
+    _check("a tap on a driven nail does not aim", [g.touch_pos(head.call(g.order[0])), g.aimed], [-1, -1])
+    g.touch_pos(head.call(g.order[2]))
+    _check("a wrong nail struck on purpose still springs the lid", g.press(g.touch_pos(head.call(g.order[2]))), Games.Result.FAIL)
+    _check("while it springs a tap does not aim", [g.touch_pos(head.call(g.order[1])), g.aimed], [-1, -1])
+    var waited := 0.0
+    while (g.spring_in > 0.0 or g.sprung_left > 0.0 or g.showing) and waited < 10.0:
+        g.update(0.05)
+        waited += 0.05
+    g.touch_pos(head.call(g.order[1]))
+    _check("shown again, it aims", g.aimed, g.order[1])
+    g.release()
+    _check("released: no aim", g.aimed, -1)
+    g.aims = false
+    g.update(g.show_len() + 0.01)
+    _check("without touch the prompt is the hint", g.prompt(), g.hint())
     _done()
 
 
@@ -1623,6 +1661,37 @@ func _test_hammer_stage_touch_tap() -> void:
         stage._gui_input(tap)
         var want := [true, "drive", 1] if touch else [false, "dent", 0]
         _check("touch %s: a tap far off the true nail" % touch, [g.driven[2], g.last_kind, g.nails], want)
+        stage.queue_free()
+    guard._touch_text = prev_touch
+    _done()
+
+
+## LLM-1399: on the stage, a touch screen takes two taps on a lid's nail to
+## drive it; a desktop click drives it at once.
+func _test_crosswise_stage_touch_taps() -> void:
+    var guard: Node = root.get_node("OrientationGuard")
+    var prev_touch: bool = guard._touch_text
+    for touch in [true, false]:
+        guard._touch_text = touch
+        var stage := Control.new()
+        stage.set_script(StageScript)
+        root.add_child(stage)
+        var layers: Dictionary = StageScript.closeup_layers("crate")
+        stage.setup("Nail the Lid Down", "crosswise", layers["broken"], layers["sound"], 5, 0, "crate")
+        stage.start_game()
+        var g = stage.game
+        _check("touch %s: the game aims first" % touch, g.aims, touch)
+        stage._process(g.show_len() + 0.01)
+        var first: int = g.order[0]
+        var tap := InputEventMouseButton.new()
+        tap.button_index = MOUSE_BUTTON_LEFT
+        tap.pressed = true
+        tap.position = (g.nail_pos(first) - Vector2(0, g.STAND) + stage._play_origin()) * float(stage.k) / stage._stretch
+        stage._gui_input(tap)
+        _check("touch %s: one tap" % touch, [g.driven[first], g.aimed], [not touch, first if touch else -1])
+        if touch:
+            stage._gui_input(tap)
+            _check("touch: the second tap drives it", [g.driven[first], g.aimed, stage._swing_slot], [true, -1, first])
         stage.queue_free()
     guard._touch_text = prev_touch
     _done()
