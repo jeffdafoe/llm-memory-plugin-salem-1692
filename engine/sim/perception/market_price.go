@@ -74,6 +74,11 @@ func movementPhrase(m sim.MarketMovement) string {
 	return ""
 }
 
+// unsoldWaresPhrase is the unsold words on a "## What your wares fetch" line
+// (LLM-1386). Shorter than the movementPhrase wording, and it names what sat
+// unsold, so it can't be read as the price having sat.
+const unsoldWaresPhrase = "stock on offer has sat unsold this past while"
+
 // makingsCost is what one batch of a made good costs its maker in makings, as
 // the wares cue states it (LLM-226, LLM-475). Batch prices each input at the
 // maker's middle purchase (what the line shows), Real at all his coins over all

@@ -30,11 +30,11 @@ func TestWaresUnsoldGoodsShareOneLine(t *testing.T) {
 	for _, want := range []string{
 		"- Bread: the village price is about 2 coins each, and few are buying; of late you have sold for about 3 coins each.\n",
 		// A paid clause keeps the cloak on its own line, with the short words.
-		"- Cloak: the village price is about 9 coins each, and it has sat unsold this past while; you have lately paid about 7 coins each for it.\n",
+		"- Cloak: the village price is about 9 coins each, and stock on offer has sat unsold this past while; you have lately paid about 7 coins each for it.\n",
 		// Steady says nothing about movement.
 		"- Wool: the village price is about 2 coins each.\n",
 		// The grouped line closes the list, in list order, singular coin kept.
-		"- These have sat unsold this past while, at about these village prices: Belt 3 coins, Boots 8 coins, Witch bottle 1 coin.\n",
+		"- These have sat unsold this past while. The village price is about: Belt 3 coins each, Boots 8 coins each, Witch bottle 1 coin each.\n",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("want %q in:\n%s", want, got)
@@ -45,7 +45,7 @@ func TestWaresUnsoldGoodsShareOneLine(t *testing.T) {
 			t.Errorf("%q should not be in:\n%s", gone, got)
 		}
 	}
-	if !strings.HasSuffix(strings.TrimRight(got, "\n"), "Witch bottle 1 coin.") {
+	if !strings.HasSuffix(strings.TrimRight(got, "\n"), "Witch bottle 1 coin each.") {
 		t.Errorf("the grouped line should close the list:\n%s", got)
 	}
 }
@@ -57,7 +57,7 @@ func TestWaresAllUnsoldIsOneLine(t *testing.T) {
 	)
 	want := "## What your wares fetch\n" +
 		"What your wares fetch in coin — use it to set a fair price or weigh a trade:\n" +
-		"- These have sat unsold this past while, at about these village prices: Belt 3 coins, Boots 8 coins.\n" +
+		"- These have sat unsold this past while. The village price is about: Belt 3 coins each, Boots 8 coins each.\n" +
 		"\n" // the blank line that closes the section
 	if got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
@@ -80,5 +80,19 @@ func TestWaresNoUnsoldNoGroupedLine(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("want %q in:\n%s", want, got)
 		}
+	}
+}
+
+// A lone unsold good keeps its own line rather than a list of one.
+func TestWaresOneUnsoldKeepsItsOwnLine(t *testing.T) {
+	got := renderWares(
+		TradeValueItem{ItemLabel: "Belt", Low: 2, High: 4, VillageUnit: 3, Movement: sim.MarketMovementUnsold},
+		TradeValueItem{ItemLabel: "Nail", Low: 1, High: 2, VillageUnit: 2, Movement: sim.MarketMovementSlow},
+	)
+	if want := "- Belt: the village price is about 3 coins each, and stock on offer has sat unsold this past while.\n"; !strings.Contains(got, want) {
+		t.Errorf("want %q in:\n%s", want, got)
+	}
+	if strings.Contains(got, "These have sat unsold") {
+		t.Errorf("a list of one:\n%s", got)
 	}
 }
