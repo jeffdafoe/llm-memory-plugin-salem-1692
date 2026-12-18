@@ -52,6 +52,9 @@ var pc_actor_id := ""
 # tap-to-toggle: clicking the same actor again dismisses the panel.
 var _shown_node: Node2D = null
 
+## On a touch screen a tap shows the panel for a moment (LLM-1391).
+var _touch := TouchTooltip.new()
+
 func _ready() -> void:
     layer = 3  # Same layer as object_tooltip — above world, below editor panels.
     _font = load("res://assets/fonts/IMFellEnglish-Regular.ttf")
@@ -120,8 +123,42 @@ func _ready() -> void:
     add_child(_panel)
 
 func _input(event: InputEvent) -> void:
+    if OrientationGuard.is_touch():
+        _touch_input(event)
+        return
     if event is InputEventMouseMotion:
         _update_hover(event.position)
+
+## Touch screen (LLM-1391): no hover. A press hides the panel at once; a tap
+## shows the panel of the person under it, and _process fades it out.
+func _touch_input(event: InputEvent) -> void:
+    var eligible := true
+    if event is InputEventMouseButton and camera != null:
+        eligible = not (camera.modal_open or camera._is_over_ui(event.position))
+    match _touch.tap_for(event, eligible):
+        TouchTooltip.Tap.HIDE:
+            _touch_hide()
+        TouchTooltip.Tap.SHOW:
+            _update_hover(event.position)
+            if _panel.visible:
+                _panel.modulate.a = 1.0
+                _touch.start(Time.get_ticks_msec())
+
+func _process(_delta: float) -> void:
+    if camera != null and camera.modal_open:
+        _touch.cancel_tap()
+    if not _touch.is_running():
+        return
+    var a := _touch.alpha(Time.get_ticks_msec())
+    if a <= 0.0 or (camera != null and camera.modal_open):
+        _touch_hide()
+        return
+    _panel.modulate.a = a
+
+func _touch_hide() -> void:
+    _touch.stop()
+    _hide_panel()
+    _panel.modulate.a = 1.0
 
 func _update_hover(screen_pos: Vector2) -> void:
     if world == null:

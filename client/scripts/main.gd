@@ -569,6 +569,7 @@ func _build_ui() -> void:
     object_tooltip.set_script(ObjectTooltipScript)
     object_tooltip.world = world
     object_tooltip.editor = editor
+    object_tooltip.camera = camera
     add_child(object_tooltip)
 
     # Actor tooltip — click an NPC or PC to see who they are. Click-driven
