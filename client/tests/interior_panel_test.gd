@@ -2978,7 +2978,13 @@ func _test_room_keeps_above_talk() -> void:
             _panel.stage.custom_minimum_size.y > _panel.MIN_STAGE_ABOVE_TALK - _panel.k, true)
         var tall: Rect2 = placed.call()
         _check("too tall: the window starts on the screen", tall.position.y >= gap - 1.0, true)
-        _check("too tall: the title row clear of the talk panel", tall.position.y + _title_band() <= 100.0, true)
+        # The title row where its containers put it, as they do when they sort.
+        var row: Control = _panel.title_label.get_parent()
+        for box in [_panel.sheet, row.get_parent().get_parent(), row.get_parent()]:
+            (box as Container).notification(Container.NOTIFICATION_SORT_CHILDREN)
+        var at_row: Rect2 = row.get_global_rect()
+        _check("too tall: the title row laid out in the window", at_row.size.y > 0.0 and at_row.position.y >= tall.position.y, true)
+        _check("too tall: the title row clear of the talk panel", at_row.end.y <= talk.position.y, true)
 
     # The talk panel closed: as before.
     talk.visible = false
@@ -7357,16 +7363,6 @@ func _test_room_zoom() -> void:
     _clear_people()
     root.size = was_size
     _done()
-
-
-## From the top of the window to the top of the stage, in canvas px: the
-## panel's edge, the padding and the title row, measured from their parts.
-func _title_band() -> float:
-    var head: Control = _panel.title_label.get_parent()
-    var band := head.get_combined_minimum_size().y + float(head.get_parent().get_theme_constant("separation"))
-    band += float(head.get_parent().get_parent().get_theme_constant("margin_top"))
-    var style: StyleBox = _panel.sheet.get_theme_stylebox("panel")
-    return band + (style.get_margin(SIDE_TOP) if style != null else 0.0)
 
 
 func _touch(index: int, at: Vector2, pressed: bool) -> InputEventScreenTouch:
