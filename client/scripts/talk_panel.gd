@@ -340,6 +340,7 @@ func _build_tree() -> void:
     pay_panel.paid.connect(_refresh_state)
     pay_panel.gave.connect(_on_pay_gave)
     pay_panel.commissioned.connect(_on_pay_commissioned)
+    pay_panel.catalog_loaded.connect(_on_pay_catalog_loaded)
 
     http_village = HTTPRequest.new()
     http_village.timeout = 4.0
@@ -2368,6 +2369,13 @@ func _game_words() -> Array:
         pay_panel._ensure_catalog()
         words.append_array(pay_panel.catalog_labels.values())
     return words
+
+
+## The goods' names reach the keyboard as soon as the catalog arrives, not
+## only at the next show.
+func _on_pay_catalog_loaded() -> void:
+    if own_keyboard != null and own_keyboard.visible:
+        own_keyboard.set_game_words(_game_words())
 
 
 func _hide_own_keyboard() -> void:

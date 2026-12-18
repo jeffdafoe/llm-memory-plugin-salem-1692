@@ -52,6 +52,9 @@ signal gave(recipient: String, amount: int)
 ## A take of a made-to-order lot: the coin moved, the seller still owes the
 ## goods (pc/pay commissioned). The host writes it in the talk log.
 signal commissioned(seller: String, what: String)
+## The item catalog arrived (catalog_labels is filled). LLM-1401: the talk
+## keyboard's autocorrect learns the goods' names from it.
+signal catalog_loaded
 
 enum Page { OFFERS, OFFER, GIVE }
 
@@ -1126,6 +1129,7 @@ func set_catalog(entries: Array) -> void:
         if d != "":
             catalog_dispo[n.to_lower()] = d
     refresh()
+    catalog_loaded.emit()
 
 
 # --- building ------------------------------------------------------------------

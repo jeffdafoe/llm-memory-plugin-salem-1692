@@ -292,7 +292,8 @@ func _on_back_repeat() -> void:
 ## is not at the end of a word. Apostrophes around the word are not part of
 ## it ('yu' is the word yu).
 func _word_at_caret() -> Dictionary:
-    if target == null:
+    # With a selection, the next key replaces it: there is no word to fix.
+    if target == null or target.has_selection() or target.get_caret_count() > 1:
         return {}
     var line := target.get_caret_line()
     var column := target.get_caret_column()
@@ -345,6 +346,9 @@ func _undo_fix() -> bool:
         return false
     var fix := _last_fix
     _last_fix = {}
+    # A backspace over a selection deletes the selection.
+    if target.has_selection() or target.get_caret_count() > 1:
+        return false
     var line: int = fix["line"]
     var start: int = fix["start"]
     var fixed: String = fix["fixed"]

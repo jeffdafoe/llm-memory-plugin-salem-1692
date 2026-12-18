@@ -35,6 +35,8 @@ const TESTS := [
     "_test_game_names_are_not_corrected",
     "_test_no_correction_inside_other_text",
     "_test_strip_fits_the_height",
+    "_test_selection_is_not_corrected",
+    "_test_catalog_names_reach_the_keyboard",
 ]
 
 var _keyboard: VBoxContainer = null
@@ -387,4 +389,30 @@ func _test_strip_fits_the_height() -> void:
     _check("the keyboard height round-trips", is_equal_approx(TalkKeyboardScript.height_for(key_height), height), true)
     _check("a key's neighbours on our layout", TalkKeyboardScript.key_neighbors()["h"].has("j"), true)
     _check("far keys are not neighbours", TalkKeyboardScript.key_neighbors()["h"].has("n"), false)
+    _done()
+
+
+func _test_selection_is_not_corrected() -> void:
+    _field.text = "Yu teh"
+    _field.select(0, 3, 0, 6)
+    _type(["space"])
+    _check("space over a selection replaces it, no correction", _field.text, "Yu  ")
+    _field.text = ""
+    _keyboard.refresh_auto_shift()
+    _type_text("yu ")
+    _check("corrected", _field.text, "You ")
+    _field.select(0, 0, 0, 4)
+    _type(["back"])
+    _check("backspace over a selection right after a correction deletes it", _field.text, "")
+    _done()
+
+
+func _test_catalog_names_reach_the_keyboard() -> void:
+    var talk := _touch_talk_panel()
+    talk._show_own_keyboard()
+    var kb = talk.own_keyboard
+    _check("before the catalog: a typo of a common word is corrected", kb._correction("wanr") != "", true)
+    talk.pay_panel.set_catalog([{"name": "wanr", "display_label": "wanr"}])
+    _check("the catalog's goods are known at once", kb._correction("wanr"), "")
+    talk.free()
     _done()

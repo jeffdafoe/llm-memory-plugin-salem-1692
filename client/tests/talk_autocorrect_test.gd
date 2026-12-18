@@ -21,6 +21,7 @@ const TESTS := [
     "_test_capitals",
     "_test_kept_words",
     "_test_neighbor_keys_cost_less",
+    "_test_cost_at_the_limit",
     "_test_speed",
 ]
 
@@ -168,6 +169,19 @@ func _test_neighbor_keys_cost_less() -> void:
     _check("a neighbour key costs less", _ac.distance("anytjing", "anything") < _ac.distance("anytxing", "anything"), true)
     _check("a swap costs less than two changes", _ac.distance("teh", "the") < 2.0, true)
     _check("a missed double costs less", _ac.distance("hapy", "happy") < _ac.distance("hapy", "hazpy"), true)
+    _done()
+
+
+## A cost that lands exactly on the limit is allowed: "abcd" -> "abdcx" is a
+## swap and an added letter, 1.6, the limit for a 4-letter word.
+func _test_cost_at_the_limit() -> void:
+    var small = AutocorrectScript.new(TalkKeyboardScript.key_neighbors())
+    small.set_words(PackedStringArray(["abdcx"]))
+    _check("swap + insert", small.distance("abcd", "abdcx"), 1.6)
+    _check("a word at exactly the limit is found", small.correct("abcd"), "abdcx")
+    var three = AutocorrectScript.new(TalkKeyboardScript.key_neighbors())
+    three.set_words(PackedStringArray(["xzwfjz"]))
+    _check("three neighbour keys (1.8) are found", three.correct("xzqdhz"), "xzwfjz")
     _done()
 
 

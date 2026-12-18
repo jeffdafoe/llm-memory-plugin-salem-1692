@@ -14,20 +14,27 @@ extends RefCounted
 ## letter typed at random.
 ##
 ## Candidates one edit away come from making every one-edit variant of the
-## typed word and looking each up. Two edits away, only the more common words
-## with the same first letter are scored: scoring the whole list in GDScript
-## takes far too long for a phone.
+## typed word and looking each up. Scoring the whole list in GDScript takes
+## far too long for a phone, so beyond one edit only some words are scored:
+## the TWO_EDIT_RANKS most common, with the typed word's first letter, at most
+## two letters longer or shorter. A word outside that (a rare word, a slip on
+## the first letter plus another, or many cheap doubled-letter slips) is not
+## found even when its cost is under the limit.
+##
+## Costs are whole tenths of an edit: a float sum such as 1.0 + 0.6 can come
+## out a hair over a limit of 1.6 and lose the word.
 
 const WORDS_PATH := "res://assets/words/autocorrect_words.txt.gz"
 
-const COST_NEIGHBOR := 0.6      # a key next to the right one
-const COST_SUBSTITUTE := 1.0
-const COST_TRANSPOSE := 0.6     # two letters swapped
-const COST_DOUBLE := 0.4        # a doubled letter typed once, or one typed twice
-const COST_APOSTROPHE := 0.2    # "dont" for "don't", "im" for "I'm"
-const COST_INSERT_DELETE := 1.0
-# The rarest word in the list pays this much more than the most common.
-const RANK_WEIGHT := 0.5
+const COST_NEIGHBOR := 6        # a key next to the right one
+const COST_SUBSTITUTE := 10
+const COST_TRANSPOSE := 6       # two letters swapped
+const COST_DOUBLE := 4          # a doubled letter typed once, or one typed twice
+const COST_APOSTROPHE := 2      # "dont" for "don't", "im" for "I'm"
+const COST_INSERT_DELETE := 10
+const NO_MATCH := 1 << 30
+# The rarest word in the list pays this many tenths more than the most common.
+const RANK_WEIGHT := 5.0
 # Words this common or more are scored two edits away.
 const TWO_EDIT_RANKS := 40000
 const LETTERS := "abcdefghijklmnopqrstuvwxyz"
@@ -141,7 +148,7 @@ func correct(typed: String, kept: Dictionary = {}) -> String:
 
 func _best_candidate(q: String) -> String:
     var limit := _max_cost(q.length())
-    if limit <= 0.0:
+    if limit <= 0:
         return ""
     var qc := _codes(q)
     var drop := _edge_costs(qc)
@@ -154,7 +161,7 @@ func _best_candidate(q: String) -> String:
             continue
         var cost := _distance(qc, drop, w, limit)
         if cost <= limit and cost < best_score:
-            best_score = cost
+            best_score = float(cost)
             best = _game_words[lower]
     # One edit away, any word in the list.
     for w in _one_edit_words(q):
@@ -165,11 +172,15 @@ func _best_candidate(q: String) -> String:
         if cost <= limit and cost + penalty < best_score:
             best_score = cost + penalty
             best = w
-    # Two edits away: common words with the same first letter. Two edits
-    # change at most four of the letters a word has, so a word that differs
-    # from the typed one in more is skipped before the costly distance.
+    # Further: common words with the same first letter. A word is skipped
+    # before the costly distance when the letters it has and the typed word
+    # lacks (and the other way round) are more than the limit can pay for:
+    # the cheapest edit that changes which letters a word has is a neighbour
+    # key, which changes two. Swaps, apostrophes and doubled letters change
+    # none.
     var first := q.unicode_at(0)
     var q_mask := _letter_mask(qc)
+    var max_bits := 2 * (limit / COST_NEIGHBOR)
     for length in range(maxi(2, q.length() - 2), q.length() + 3):
         var bucket: Array = _buckets.get(first * 64 + mini(length, 63), [])
         for rank in bucket:
@@ -182,10 +193,10 @@ func _best_candidate(q: String) -> String:
             if mask == 0:
                 mask = _letter_mask(_codes(_words[rank]))
                 _masks[rank] = mask
-            if _bit_count(mask ^ q_mask) > 4:
+            if _bit_count(mask ^ q_mask) > max_bits:
                 continue
             var w: String = _words[rank]
-            var cost := _distance(qc, drop, w, minf(limit, best_score - penalty))
+            var cost := _distance(qc, drop, w, mini(limit, ceili(best_score - penalty)) if best_score < INF else limit)
             if cost <= limit and cost + penalty < best_score:
                 best_score = cost + penalty
                 best = w
@@ -220,23 +231,23 @@ func _one_edit_words(q: String) -> Array[String]:
     return found
 
 
-## The most a correction may cost: short words get one slip, long words two.
-func _max_cost(length: int) -> float:
+## The most a correction may cost, in tenths: short words get one slip,
+## long words two.
+func _max_cost(length: int) -> int:
     if length <= 1:
-        return 0.0
+        return 0
     if length <= 3:
-        return 1.0
+        return 10
     if length <= 5:
-        return 1.6
-    return 2.0
+        return 16
+    return 20
 
 
 ## Weighted optimal-string-alignment distance from `a` (typed) to `b` (a
-## known word). Stops early and returns INF once every path costs more than
-## `limit`.
-func distance(a: String, b: String, limit: float = INF) -> float:
+## known word), in edits (a neighbour key is 0.6).
+func distance(a: String, b: String) -> float:
     var ac := _codes(a)
-    return _distance(ac, _edge_costs(ac), b, limit)
+    return _distance(ac, _edge_costs(ac), b, NO_MATCH) / 10.0
 
 
 ## A word's character codes. to_utf32_buffer runs in the engine, which is
@@ -247,8 +258,8 @@ static func _codes(s: String) -> PackedInt32Array:
 
 ## What dropping (from the typed word) or adding (to it, from the known word)
 ## each character costs: an apostrophe and one of a doubled pair cost less.
-static func _edge_costs(c: PackedInt32Array) -> PackedFloat32Array:
-    var out := PackedFloat32Array()
+static func _edge_costs(c: PackedInt32Array) -> PackedInt32Array:
+    var out := PackedInt32Array()
     var n := c.size()
     out.resize(n)
     for i in n:
@@ -261,22 +272,23 @@ static func _edge_costs(c: PackedInt32Array) -> PackedFloat32Array:
     return out
 
 
-## The distance with the typed word's codes and drop costs worked out once,
-## since one typed word is measured against many known words.
-func _distance(ac: PackedInt32Array, drop: PackedFloat32Array, b: String, limit: float) -> float:
+## The distance in tenths, with the typed word's codes and drop costs worked
+## out once, since one typed word is measured against many known words.
+## Stops early and returns NO_MATCH once every path costs more than `limit`.
+func _distance(ac: PackedInt32Array, drop: PackedInt32Array, b: String, limit: int) -> int:
     var bc := _codes(b)
     var add := _edge_costs(bc)
     var n := ac.size()
     var m := bc.size()
-    var prev2 := PackedFloat32Array()
-    var prev := PackedFloat32Array()
-    var cur := PackedFloat32Array()
+    var prev2 := PackedInt32Array()
+    var prev := PackedInt32Array()
+    var cur := PackedInt32Array()
     prev2.resize(m + 1)
     prev.resize(m + 1)
     cur.resize(m + 1)
     for j in range(1, m + 1):
         prev[j] = prev[j - 1] + add[j - 1]
-    var prev_min := 0.0
+    var prev_min := 0
     for i in range(1, n + 1):
         var ca := ac[i - 1]
         var cost_drop := drop[i - 1]
@@ -287,16 +299,16 @@ func _distance(ac: PackedInt32Array, drop: PackedFloat32Array, b: String, limit:
             var best := prev[j - 1]
             if ca != cb:
                 best += COST_NEIGHBOR if ca < 128 and cb < 128 and _neighbors[ca * 128 + cb] == 1 else COST_SUBSTITUTE
-            best = minf(best, prev[j] + cost_drop)
-            best = minf(best, cur[j - 1] + add[j - 1])
+            best = mini(best, prev[j] + cost_drop)
+            best = mini(best, cur[j - 1] + add[j - 1])
             if i > 1 and j > 1 and ca == bc[j - 2] and ac[i - 2] == cb:
-                best = minf(best, prev2[j - 2] + COST_TRANSPOSE)
+                best = mini(best, prev2[j - 2] + COST_TRANSPOSE)
             cur[j] = best
-            row_min = minf(row_min, best)
+            row_min = mini(row_min, best)
         # A swap reaches back two rows, so stop only when the last two rows
         # both cost more than the limit.
         if row_min > limit and prev_min > limit:
-            return INF
+            return NO_MATCH
         prev_min = row_min
         var rotate := prev2
         prev2 = prev
@@ -305,11 +317,12 @@ func _distance(ac: PackedInt32Array, drop: PackedFloat32Array, b: String, limit:
     return prev[m]
 
 
-## One bit for each letter a word has (bit 26: an apostrophe).
+## One bit for each letter a-z a word has.
 static func _letter_mask(c: PackedInt32Array) -> int:
     var mask := 0
     for code in c:
-        mask |= 1 << 26 if code == 39 else 1 << ((code - 97) & 31)
+        if code != 39:
+            mask |= 1 << ((code - 97) & 31)
     return mask
 
 
