@@ -61,8 +61,15 @@ func buildOffPostHireWorld(t *testing.T) *sim.World {
 			State: sim.StateIdle, Coins: 40,
 			WorkStructureID:   "apothecary",
 			InsideStructureID: "tavern",
-			Acquaintances:     map[string]sim.Acquaintance{"Lewis Walker": {}},
-			RecentActions:     sim.NewRingBuffer[sim.Action](4),
+			// Hours of 0..1440: the apothecary is open at every minute. She is away
+			// from it, so on the village's default dawn-to-dusk hours a job for now
+			// is refused at night as a shut workplace (LLM-1352), and these tests
+			// failed whenever they ran then (LLM-1384). The handlers read the wall
+			// clock themselves, so pinning the test's now would not be enough.
+			ScheduleStartMin: minutePtr(0),
+			ScheduleEndMin:   minutePtr(24 * 60),
+			Acquaintances:    map[string]sim.Acquaintance{"Lewis Walker": {}},
+			RecentActions:    sim.NewRingBuffer[sim.Action](4),
 		},
 		"lewis": {
 			ID: "lewis", DisplayName: "Lewis Walker", Kind: sim.KindNPCShared,
@@ -77,18 +84,6 @@ func buildOffPostHireWorld(t *testing.T) *sim.World {
 	if err != nil {
 		t.Fatalf("LoadWorld: %v", err)
 	}
-	// Prudence's posted hours include the moment the test runs: an employer away
-	// from a shut workplace cannot offer a job for now (LLM-1352), and the default
-	// hours (07:00-19:00 village time) would fail these tests every evening and
-	// night. Two hours either side of now, in the world's time zone.
-	loc := w.Settings.Location
-	if loc == nil {
-		loc = time.UTC
-	}
-	local := time.Now().In(loc)
-	minute := local.Hour()*60 + local.Minute()
-	opens, closes := (minute-120+1440)%1440, (minute+120)%1440
-	w.Actors["prudence"].ScheduleStartMin, w.Actors["prudence"].ScheduleEndMin = &opens, &closes
 	return w
 }
 
@@ -531,3 +526,7 @@ func TestSelectSayAlias_WhitespaceSayDoesNotSwallowTheAlias(t *testing.T) {
 		t.Errorf("Say = %q; a whitespace-only `say` swallowed the meaningful `message` alias", args.Say)
 	}
 }
+
+// minutePtr returns a pointer to a minute of the day. Actor schedule bounds are
+// *int (nil means no hours set), and Go cannot take the address of a literal.
+func minutePtr(m int) *int { return &m }
