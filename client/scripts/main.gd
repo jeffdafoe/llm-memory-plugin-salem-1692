@@ -2354,6 +2354,7 @@ func _on_world_ready_watchdog() -> void:
 ## ticker rotation. Pre-/pc/me bootstrap (_pc_actor_id == "") drops
 ## the event silently — we don't have the local PC yet.
 func _on_pc_sleep_started(actor_id: String, wake_at_iso: String) -> void:
+    _set_pc_dormant(actor_id, true)
     if _pc_actor_id == "" or actor_id != _pc_actor_id:
         return
     _pc_sleeping_until = wake_at_iso
@@ -2391,6 +2392,7 @@ func _on_pc_sleep_started(actor_id: String, wake_at_iso: String) -> void:
 ## stops the snippet ticker. Reason is currently unused but plumbed
 ## through for future "you woke because X" surfaces.
 func _on_pc_sleep_ended(actor_id: String, _reason: String) -> void:
+    _set_pc_dormant(actor_id, false)
     if _pc_actor_id == "" or actor_id != _pc_actor_id:
         return
     if tavern_music != null:
@@ -2406,6 +2408,16 @@ func _on_pc_sleep_ended(actor_id: String, _reason: String) -> void:
     if _dream_snippet_timer != null:
         _dream_snippet_timer.stop()
     _pc_sleep_structure_label = ""
+
+
+## Any player's character lying down or waking, this client's or another's, on
+## every client (LLM-1397). The engine sends npc_dormancy_changed for NPCs only,
+## so a PC's sleep frames set and clear the dim and the Zzz its sprite got at
+## load. The room window also hides a "sleeping" PC who is not in a bed, so a
+## stale one went missing from the hall and the common room.
+func _set_pc_dormant(actor_id: String, asleep: bool) -> void:
+    if world != null:
+        world.apply_npc_dormancy_changed({"id": actor_id, "state": "sleeping" if asleep else ""})
 
 
 ## The PC's sleep as /pc/me has it: the wake time, "" when awake (LLM-1201). A

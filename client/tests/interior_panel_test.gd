@@ -24,6 +24,7 @@ const TESTS := [
     "_test_pixel_scale",
     "_test_seat_animations",
     "_test_main_sync_interior",
+    "_test_woken_elsewhere_drawn_downstairs",
     "_test_under_the_talk_panel",
     "_test_click_to_talk",
     "_test_speech_bubbles",
@@ -682,6 +683,38 @@ func _test_main_sync_interior() -> void:
     _world.placed_npcs["pc2"].set_meta("inside", false)
     main._sync_interior()
     _check("closes on leaving", _panel.is_open(), false)
+    main.free()
+    _done()
+
+
+## LLM-1397: two clients as one player. This one drew the character asleep, the
+## other woke him and walked him downstairs. The room window leaves out a sleeper
+## who is not in a bed, so until the wake frame clears the sleep he is missing
+## from the common room; after it he stands in it.
+func _test_woken_elsewhere_drawn_downstairs() -> void:
+    _clear_people()
+    _panel.close()
+    var main: Node2D = load("res://scripts/main.gd").new()
+    main.world = _world
+    main.interior_panel_layer = _panel
+    main._pc_actor_id = "pc"
+    var pc := _person("pc", _farmer(), _sid)
+    pc.set_meta("dormant", "sleeping")
+    main._sync_interior()
+    _check("the window is open in the building", _panel.is_open(), true)
+    var ids := []
+    for e in _panel.occupants()["placed"]:
+        ids.append(e["id"])
+    _check("still marked asleep: not drawn", ids.has("pc"), false)
+    main._on_pc_sleep_ended("pc", "input")
+    _check("the wake clears the sleep", str(pc.get_meta("dormant", "")), "")
+    ids = []
+    for e in _panel.occupants()["placed"]:
+        ids.append(e["id"])
+    _check("awake: drawn in the common room", ids.has("pc"), true)
+    _panel.close()
+    # The wake started the window's fade-out; a closed window drops it.
+    _panel.set_asleep(false)
     main.free()
     _done()
 
