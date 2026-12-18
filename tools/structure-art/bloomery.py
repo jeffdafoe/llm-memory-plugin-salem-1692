@@ -14,6 +14,13 @@ the art dictates for its rows in migration LLM-1261-bloomery-art. --check
 holds the sheet and the manifest to a fresh paint; the engine's
 integration test holds the migrated rows to the manifest.
 
+It also writes the Bloomery Woodpile (LLM-1383): the shed's split firewood,
+painted alone in the shed's own frame, so it keeps the shed's angle and
+colours, then cut out to client/assets/trees/bloomery_woodpile.png, one
+frame, with bloomery_woodpile.json beside this script (migration
+LLM-1383-bloomery-woodpile). The pile is its own gatherable object, set a
+little west of the shed, so it is no longer painted into the shed.
+
 A country bloomery of the 1690s, the kind a Saugus-trained hand would build
 by a bog: a squat furnace of fieldstone laid in clay, wider at the foot, its
 arched mouth to the front, and a short stack carried up from it through the
@@ -22,9 +29,8 @@ beam, a steep roof of cedar shingles; a plank wall only on the back, against
 the weather off the water. A leather bellows lies beside
 the furnace on its trestle, its nozzle in the furnace's side and a rocking
 beam over it to work it. In the yard the trade shows: a heap of rust-red bog
-ore by the mouth, split firewood stacked at the west end, a stump with an
-anvil on it to beat the bloom, a few finished bars by it, and the dark slag
-heap dumped beyond the east side.
+ore by the mouth, a stump with an anvil on it to beat the bloom, a few
+finished bars by it, and the dark slag heap dumped beyond the east side.
 
 Seen corner-on like every building: the front faces down and left, in the
 light; the east end faces down and right, in shade. It is turned a few
@@ -517,7 +523,8 @@ def ore_heap(d, sd, rnd):
 
 
 def firewood(d, sd, rnd):
-    """Split firewood stacked at the west end, in the light: the pieces laid
+    """Split firewood stacked as at the shed's west end (the Bloomery
+    Woodpile, painted alone by paint_woodpile), in the light: the pieces laid
     front to back so their ends face the viewer, each its own wedge and shade,
     the pile not quite level, a few pieces fallen in front."""
     u0, u1, v0, v1 = -15.0, -2.0, 4.0, 13.0
@@ -646,7 +653,6 @@ def paint_shed(lit=False):
     frame_posts(d, sd, random.Random(SEED + 6), lit)
     roof(d, random.Random(SEED + 7))
     stack(d, random.Random(SEED + 8), lit)
-    firewood(d, sd, random.Random(SEED + 9))
     ore_heap(d, sd, random.Random(SEED + 10))
     anvil(d, sd, random.Random(SEED + 11))
     return lay, shade
@@ -695,6 +701,76 @@ def build_sheet():
     for i, f in enumerate(frames):
         sheet.paste(f, (i * fw, 0))
     return sheet
+
+
+# ---------------------------------------------------------------- the woodpile
+
+WOODPILE = "bloomery_woodpile"
+WOODPILE_DIR = os.path.join(B.ROOT, "client", "assets", "trees")
+WOODPILE_CATALOG = os.path.join(HERE, WOODPILE + ".json")
+WOODPILE_ASSET_ID = "fa2c2ff1-8527-4cee-9a0f-28406c37b3a0"
+# Where the pile is cut out of the shed's frame, frame px (left, top, right,
+# bottom): the pile's art with a margin of two pixels or more all round.
+WOODPILE_BOX = (8, 98, 60, 138)
+
+
+def paint_woodpile():
+    """The firewood alone, painted where it stood in the shed's frame and
+    finished the way the shed is, then cut out: one frame."""
+    lay, d, shade, sd = canvas()
+    firewood(d, sd, random.Random(SEED + 9))
+    return finish(lay, shade).crop(WOODPILE_BOX)
+
+
+def woodpile_anchor_px():
+    """The middle of the pile's ground plan in its own frame, px: where it
+    stands in the world and how it sorts against walkers."""
+    P.use_frame(FW, FH, density=DENSITY)
+    x, y = gp(-8.5, 8.5)
+    return (round(x * DENSITY) - WOODPILE_BOX[0], round(y * DENSITY) - WOODPILE_BOX[1])
+
+
+def woodpile_catalog():
+    """What the pile's art dictates for its catalog rows (migration
+    LLM-1383-bloomery-woodpile), as catalog() does for the shed."""
+    fw, fh = WOODPILE_BOX[2] - WOODPILE_BOX[0], WOODPILE_BOX[3] - WOODPILE_BOX[1]
+    return {
+        "asset_id": WOODPILE_ASSET_ID,
+        "name": "Bloomery Woodpile",
+        "sheet_file": "client/assets/trees/%s.png" % WOODPILE,
+        "sheet": "res://assets/trees/%s.png" % WOODPILE,
+        "render_scale": 1,
+        "frame": [fw, fh],
+        "anchor_px": list(woodpile_anchor_px()),
+        "states": [{"state": "default", "src_x": 0, "src_y": 0, "src_w": fw, "src_h": fh, "tag": ""}],
+    }
+
+
+def woodpile_catalog_text():
+    return json.dumps(woodpile_catalog(), indent=4) + "\n"
+
+
+def check_woodpile(out_dir):
+    """The pile's sheet is exactly a fresh paint, none of its art touches the
+    frame edge (the box cuts nothing off), and its manifest is what the art
+    dictates."""
+    path = os.path.join(out_dir, WOODPILE + ".png")
+    if not os.path.exists(path):
+        print("bloomery: %s is missing (rerun bloomery.py)" % os.path.basename(path))
+        return False
+    sheet = Image.open(path).convert("RGBA")
+    fresh = paint_woodpile()
+    if sheet.size != fresh.size or sheet.tobytes() != fresh.tobytes():
+        print("bloomery: the saved woodpile differs from a fresh paint (rerun bloomery.py)")
+        return False
+    ok = True
+    if any(F.edges_touched(sheet)):
+        print("bloomery: the woodpile's art reaches its frame edge (widen WOODPILE_BOX)")
+        ok = False
+    if not os.path.exists(WOODPILE_CATALOG) or open(WOODPILE_CATALOG, encoding="utf-8").read() != woodpile_catalog_text():
+        print("bloomery: %s is not what the art dictates (rerun the painter)" % os.path.basename(WOODPILE_CATALOG))
+        ok = False
+    return ok
 
 
 # The catalog's anchor, frame px: the middle of the shed's ground plan,
@@ -780,14 +856,23 @@ def main():
     parser.add_argument("--out", default=OUT_DIR, help="where the sheet goes (default client/assets/structures)")
     parser.add_argument("--check", action="store_true", help="check the sheet instead of painting it")
     args = parser.parse_args()
+    # The woodpile is a prop, so it lives with the trees; a prototype run
+    # (--out) puts both sheets in the one folder.
+    pile_dir = WOODPILE_DIR if args.out == OUT_DIR else args.out
     if args.check:
-        sys.exit(0 if check(args.out) else 1)
+        shed_ok = check(args.out)
+        pile_ok = check_woodpile(pile_dir)
+        sys.exit(0 if shed_ok and pile_ok else 1)
     os.makedirs(args.out, exist_ok=True)
     if args.out == OUT_DIR:
         with open(CATALOG, "w", encoding="utf-8", newline="\n") as f:
             f.write(catalog_text())
+        with open(WOODPILE_CATALOG, "w", encoding="utf-8", newline="\n") as f:
+            f.write(woodpile_catalog_text())
     build_sheet().save(os.path.join(args.out, NAME + ".png"))
+    paint_woodpile().save(os.path.join(pile_dir, WOODPILE + ".png"))
     print("painted bloomery; the mouth is", mouth_offset(), "and the flue", flue_offset(), "world px from the anchor")
+    print("painted the woodpile; its anchor is", woodpile_anchor_px(), "px in its frame")
 
 
 if __name__ == "__main__":
