@@ -813,6 +813,9 @@ func renderTradeValue(b *strings.Builder, v *TradeValueView) {
 	}
 	b.WriteString("## What your wares fetch\n")
 	b.WriteString("What your wares fetch in coin — use it to set a fair price or weigh a trade:\n")
+	// LLM-1386: goods whose whole line would be "price, and unsold", gathered
+	// into one closing line ("Belt 3 coins", in list order).
+	var unsoldGoods []string
 	for _, it := range v.Items {
 		// LLM-609: a good the actor's own recipes need is not merchandise. Two
 		// tiers, the shape the repair-reserve line below already uses: at or under
@@ -944,9 +947,12 @@ func renderTradeValue(b *strings.Builder, v *TradeValueView) {
 		// LLM-1379: with live pricing the village market price replaces the fixed
 		// catalog range — one figure that follows supply and demand — and the
 		// movement words say why it stands where it does.
+		// LLM-1386: the unsold words are added further down, once the clauses
+		// are known, because a bare unsold line moves to the grouped line.
+		unsold := it.VillageUnit > 0 && it.Movement == sim.MarketMovementUnsold
 		if it.VillageUnit > 0 {
 			worth = fmt.Sprintf("the village price is about %s each", coinsPhrase(it.VillageUnit))
-			if phrase := movementPhrase(it.Movement); phrase != "" {
+			if phrase := movementPhrase(it.Movement); phrase != "" && !unsold {
 				worth += ", and " + phrase
 			}
 		}
@@ -1037,7 +1043,21 @@ func renderTradeValue(b *strings.Builder, v *TradeValueView) {
 		if it.MakingsAskUnit > 0 {
 			clauses += fmt.Sprintf(" — ask %s or more at your counter", coinsPhrase(it.MakingsAskUnit))
 		}
+		if unsold {
+			// LLM-1386: a line that would say nothing but its price and "unsold"
+			// joins the one grouped line after the loop, so a reseller's two dozen
+			// unsold clothes are one line, not two dozen repeats of the phrase. A
+			// line with anything else to say keeps its own line and the short words.
+			if clauses == "" && keepBack == "" {
+				unsoldGoods = append(unsoldGoods, sanitizeInline(it.ItemLabel)+" "+coinsPhrase(it.VillageUnit))
+				continue
+			}
+			worth += ", and it has sat unsold this past while"
+		}
 		fmt.Fprintf(b, "- %s: %s%s.%s\n", sanitizeInline(it.ItemLabel), worth, clauses, keepBack)
+	}
+	if len(unsoldGoods) > 0 {
+		fmt.Fprintf(b, "- These have sat unsold this past while, at about these village prices: %s.\n", strings.Join(unsoldGoods, ", "))
 	}
 	// LLM-292: the earmarked repair nails, last — not a ware with a price but a
 	// holding a buyer's offer must be weighed against. States the obligation and

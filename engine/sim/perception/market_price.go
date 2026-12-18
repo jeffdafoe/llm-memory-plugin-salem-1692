@@ -58,12 +58,14 @@ func liveVillagePrice(snap *sim.Snapshot, item sim.ItemKind) (villagePrice, bool
 // the good's own noun: "folk snap up all there is" reads right for flour and for
 // nails alike. No numbers: the scene says how it moves, the price says what it
 // fetches.
+//
+// LLM-1386: the steady tier has no words. A good that sells steadily needs no
+// comment, and a reseller like Josiah, who lists some 47 goods, had the phrase
+// on most of them; silence is the steady tier's volume.
 func movementPhrase(m sim.MarketMovement) string {
 	switch m {
 	case sim.MarketMovementSnappedUp:
 		return "folk snap up all there is"
-	case sim.MarketMovementSteady:
-		return "folk buy steadily"
 	case sim.MarketMovementSlow:
 		return "few are buying"
 	case sim.MarketMovementUnsold:

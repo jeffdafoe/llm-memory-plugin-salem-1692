@@ -187,7 +187,8 @@ func TestGlutQuietsMakeMore(t *testing.T) {
 	}
 	for _, want := range []string{
 		"You have some cloaks on hand, but what is for sale has sat unsold this past while. The village price is about 6 coins each, and the makings run you about 8 coins each (a loss).",
-		"- Cloak: the village price is about 6 coins each, and what is for sale has sat unsold this past while; the makings run you about 8 coins each (a loss at the village price).",
+		// LLM-1386: the makings clause keeps the cloak on its own line, with the short unsold words.
+		"- Cloak: the village price is about 6 coins each, and it has sat unsold this past while; the makings run you about 8 coins each (a loss at the village price).",
 		// The produce tool's cue stays: the choice is still hers.
 		"Start a batch with produce",
 	} {
