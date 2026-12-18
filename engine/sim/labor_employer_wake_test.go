@@ -101,7 +101,7 @@ func TestLaborOffer_WakesEmployerAndSurfacesOffer(t *testing.T) {
 func TestLaborOffer_UnaffordableEmployerAutoDeclinedNotWoken(t *testing.T) {
 	w, stop := buildLaborWorld(t, "h1", "sc1", []laborActor{
 		{id: "lewis", displayName: "Lewis Walker", huddleID: "h1", worker: true},
-		{id: "prudence", displayName: "Prudence Ward", huddleID: "h1", coins: 2, workStruct: "apothecary"},
+		{id: "prudence", displayName: "Prudence Ward", huddleID: "h1", coins: 2, workStruct: "apothecary", openAllDay: true},
 	})
 	defer stop()
 
@@ -176,7 +176,7 @@ func TestLaborOffer_UnaffordableEmployerAutoDeclinedNotWoken(t *testing.T) {
 func TestLaborOffer_AffordableExactRewardStillWoken(t *testing.T) {
 	w, stop := buildLaborWorld(t, "h1", "sc1", []laborActor{
 		{id: "lewis", displayName: "Lewis Walker", huddleID: "h1", worker: true},
-		{id: "prudence", displayName: "Prudence Ward", huddleID: "h1", coins: 5, workStruct: "apothecary"},
+		{id: "prudence", displayName: "Prudence Ward", huddleID: "h1", coins: 5, workStruct: "apothecary", openAllDay: true},
 	})
 	defer stop()
 

@@ -860,9 +860,6 @@ type WorldSettings struct {
 	//
 	// BusinessownerFarewellCooldownMinutes: mirrors the greet cooldown.
 	// Same UX reasoning.
-	//
-	// Handover (OrderDelivered) has no cooldown by design — every
-	// transaction deserves a verbal handover line.
 	BusinessownerGreetCooldownMinutes    int
 	BusinessownerFarewellCooldownMinutes int
 
