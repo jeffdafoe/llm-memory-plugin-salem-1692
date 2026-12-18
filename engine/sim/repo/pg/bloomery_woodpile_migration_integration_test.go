@@ -217,6 +217,19 @@ func TestBloomeryWoodpileMigration_Integration(t *testing.T) {
 	exec(`UPDATE asset SET default_state = 'gone' WHERE id = $1`, large)
 	refused(down, "down with no art to go back to", "has no art to go back to")
 	exec(`UPDATE asset SET default_state = 'default' WHERE id = $1`, large)
+	// And with no Wood Pile (Large) at all. Nothing places it now (the pile
+	// was moved off it), so it can be taken out and put back.
+	exec(`DELETE FROM asset_state_tag t USING asset_state s WHERE s.id = t.state_id AND s.asset_id = $1`, large)
+	exec(`DELETE FROM asset_state_light l USING asset_state s WHERE s.id = l.state_id AND s.asset_id = $1`, large)
+	exec(`DELETE FROM asset_state WHERE asset_id = $1`, large)
+	exec(`DELETE FROM asset_refresh_default WHERE asset_id = $1`, large)
+	exec(`DELETE FROM asset_slot WHERE asset_id = $1`, large)
+	exec(`DELETE FROM asset WHERE id = $1`, large)
+	refused(down, "down with no Wood Pile (Large)", "has no art to go back to")
+	exec(`INSERT INTO asset (id, name, category, default_state, anchor_x, anchor_y, layer)
+	      VALUES ($1, 'Wood Pile (Large)', 'prop', 'default', 0.5, 0.85, 'objects')`, large)
+	exec(`INSERT INTO asset_state (asset_id, state, sheet, src_x, src_y, src_w, src_h, frame_count, frame_rate)
+	      VALUES ($1, 'default', 'res://assets/trees/wood-pile.png', 0, 0, 64, 64, 1, 0)`, large)
 	if got := placed(); got != moved {
 		t.Errorf("refused downs: the pile is %q, want %q", got, moved)
 	}

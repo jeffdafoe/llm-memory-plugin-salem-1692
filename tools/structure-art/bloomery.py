@@ -760,7 +760,11 @@ def check_woodpile(out_dir):
     shadow apart from the pile included), the pile's sheet is exactly a
     fresh paint, none of its art touches the frame edge, and its manifest is
     what the art dictates."""
-    l, t, r, b = paint_woodpile_uncut().getbbox()
+    box = paint_woodpile_uncut().getbbox()
+    if box is None:
+        print("bloomery: the woodpile paints nothing")
+        return False
+    l, t, r, b = box
     if not (l > WOODPILE_BOX[0] and t > WOODPILE_BOX[1] and r < WOODPILE_BOX[2] and b < WOODPILE_BOX[3]):
         print("bloomery: the woodpile's art %s is not inside WOODPILE_BOX %s (widen the box)" % ((l, t, r, b), WOODPILE_BOX))
         return False
