@@ -4499,6 +4499,15 @@ var perceptionScenarios = []perceptionScenario{
 		},
 	},
 	{
+		name: "seller_whose_buyer_spoke_after_taking_reoffer",
+		summary: "LLM-1396: Jefferey took the cheese-only re-offer and then spoke again (\"Thank ye kindly\"). His new line " +
+			"follows his newest offer, so the carrot-and-cheese lot that still stands is flagged, and the line says 'this lot " +
+			"is still open' rather than 'not taken it', which would read as if he never took the cheese.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+			return sellerWhoseBuyerSpokeAfterOffer(spokeAfterTake)
+		},
+	},
+	{
 		name: "seller_whose_only_buyer_spoke_beside_public_offer",
 		summary: "LLM-1396: Jefferey's lot is the only targeted one, beside a public flour offer to the room. The public offer " +
 			"has no one in particular to bide for, so the close drops 'Bide for the others' and ends 'An offer listed above " +
@@ -7509,6 +7518,7 @@ const (
 	spokeReoffered                                  // Josiah re-offered cheese alone after the word
 	spokeReofferTaken                               // ... and Jefferey took that cheese-only lot
 	spokePublicBeside                               // Jefferey's lot is the only targeted one; a public lot beside it
+	spokeAfterTake                                  // he took the cheese-only lot, then spoke again
 )
 
 // sellerWhoseBuyerSpokeAfterOffer is the LLM-1396 fixture, cut from the live
@@ -7563,17 +7573,20 @@ func sellerWhoseBuyerSpokeAfterOffer(variant spokeAfterOfferVariant) (*sim.Snaps
 		utter(jeffereyID, "Jefferey", "Cheese", 28),
 		utter(josiahID, "Josiah Thorne", "Five it is, Silence — a fair count and I'll not better it. Here's your wedge, and good working to you.", 22),
 	}
-	if variant == spokeReoffered || variant == spokeReofferTaken {
+	if variant == spokeReoffered || variant == spokeReofferTaken || variant == spokeAfterTake {
 		cheese := &sim.SceneQuote{
 			ID: 3, SellerID: josiahID, TargetBuyer: jeffereyID,
 			Lines: []sim.QuoteLine{{ItemKind: "cheese", Qty: 1}}, Amount: 5,
 			State: sim.SceneQuoteStateActive, CreatedAt: ago(10),
 		}
-		if variant == spokeReofferTaken {
+		if variant == spokeReofferTaken || variant == spokeAfterTake {
 			cheese.State = sim.SceneQuoteStateTaken
 		}
 		quotes[3] = cheese
 		ring = append(ring, utter(josiahID, "Josiah Thorne", "The cheese alone, then — five coins.", 10))
+	}
+	if variant == spokeAfterTake {
+		ring = append(ring, utter(jeffereyID, "Jefferey", "Thank ye kindly", 4))
 	}
 	josiah := &sim.ActorSnapshot{
 		Kind:              sim.KindNPCStateful,

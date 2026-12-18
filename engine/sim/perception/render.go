@@ -4850,7 +4850,10 @@ func renderStandingQuotesFromMe(b *strings.Builder, quotes []StandingQuoteView, 
 		if q.BuyerName != "" {
 			answer := "they have yet to answer"
 			if q.SpokeSinceOffer {
-				answer = "they have spoken since your last offer to them, but have not taken it"
+				// "This lot is still open", not "not taken it": the cutoff counts
+				// taken offers, so the buyer may have taken a newer lot and then
+				// spoken, and "it" would read as that newest offer.
+				answer = "they have spoken since your last offer to them; this lot is still open"
 			}
 			fmt.Fprintf(b, "%d. You have %s %s %s for %s — %s%s.\n",
 				i+1, offered, sanitizeInline(q.BuyerName), items, price, answer, q.Ready.clause())
