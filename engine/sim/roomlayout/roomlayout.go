@@ -397,10 +397,11 @@ func (l *Layout) Way(to string) *Station {
 // (LLM-1357). So a path goes round a chair or a bench whenever there is any
 // way round, and crosses one only where there is none: a seat cannot simply
 // be closed to people passing, which would cut off the Inn's stairs and a
-// home's hearth. Among ways that cost the same, the one found first wins, in
-// the order a breadth-first search finds them, so a way with no seat on it is
-// the shortest, as before. step, when set, may also refuse a single step
-// between two walkable squares.
+// home's hearth. Squares that cost the same come out of the queue in the
+// order they went in, and only a cheaper way replaces one found before, so a
+// way with no seat on it is the shortest, picked among equals as the plain
+// breadth-first search did before. step, when set, may also refuse a single
+// step between two walkable squares.
 func (l *Layout) path(from, to Square, walkable func(Square) bool, step func(at, next Square) bool) []Square {
 	if !walkable(to) {
 		return nil

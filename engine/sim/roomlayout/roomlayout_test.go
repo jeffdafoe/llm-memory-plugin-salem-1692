@@ -712,3 +712,23 @@ func TestPathCrossesASeatOnlyWhenItMust(t *testing.T) {
 		t.Error("no station without a way round the seats: this test checks nothing")
 	}
 }
+
+func TestPathCrossesTheFewestSeats(t *testing.T) {
+	// From the door (0, 1) to t (4, 1): over the top, 6 steps past two seats,
+	// or round the bottom, 8 steps past one. With no way round, the fewest seats.
+	room := `{"structure_id": "s", "grid": [".....", ".###.", ".###.", ".....", "##.##"],
+		"door": {"square": [0, 1], "at": [8, 30]}, "keeper": {"square": [2, 4], "at": [40, 78]},
+		"stations": [{"id": "a", "kind": "seat", "pose": "seat", "square": [1, 0], "at": [24, 14]},
+			{"id": "b", "kind": "seat", "pose": "seat", "square": [3, 0], "at": [56, 14]},
+			{"id": "c", "kind": "seat", "pose": "seat", "square": [2, 3], "at": [40, 62]},
+			{"id": "t", "kind": "stand", "square": [4, 1], "at": [72, 30]}]}`
+	plans, err := Parse([]byte(`{"rooms": [` + room + `]}`))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	l := plans["s"]
+	path := l.Path(l.Door.Square, Square{4, 1})
+	if crossed := seatsCrossed(l, path); len(crossed) != 1 || crossed[0] != (Square{2, 3}) || len(path) != 9 {
+		t.Errorf("door to t = %v, crossing %v; want round the bottom, over the one seat", path, crossed)
+	}
+}
