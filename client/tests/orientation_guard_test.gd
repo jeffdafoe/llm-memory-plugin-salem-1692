@@ -137,18 +137,17 @@ func _test_cover_decision_matrix() -> void:
 
 ## LLM-1402: a phone by its screen's short side in CSS px (screen.width and
 ## screen.height are CSS px at any device pixel ratio, and the short side is
-## the same in either orientation).
+## the same in either orientation). Each sample names its screen.
 func _test_phone_decision() -> void:
-    _check("iPhone 14 landscape is a phone", _guard_script.is_phone_screen(true, Vector2(844, 390)), true)
-    _check("iPhone 14 portrait is a phone", _guard_script.is_phone_screen(true, Vector2(390, 844)), true)
-    _check("Pixel 8 is a phone", _guard_script.is_phone_screen(true, Vector2(412, 915)), true)
-    _check("iPhone Pro Max is a phone", _guard_script.is_phone_screen(true, Vector2(932, 430)), true)
-    _check("small Android phone is a phone", _guard_script.is_phone_screen(true, Vector2(640, 360)), true)
-    _check("Android tablet is not a phone", _guard_script.is_phone_screen(true, Vector2(1280, 800)), false)
-    _check("Samsung Tab is not a phone", _guard_script.is_phone_screen(true, Vector2(1138, 712)), false)
-    _check("iPad mini is not a phone", _guard_script.is_phone_screen(true, Vector2(1133, 744)), false)
-    _check("phone-size desktop window is not a phone", _guard_script.is_phone_screen(false, Vector2(844, 390)), false)
-    _check("unknown screen size is not a phone", _guard_script.is_phone_screen(true, Vector2.ZERO), false)
+    _check("iPhone 14 (390 x 844) is a phone", _guard_script.is_phone_screen(true, 390.0), true)
+    _check("Pixel 8 (412 x 915) is a phone", _guard_script.is_phone_screen(true, 412.0), true)
+    _check("iPhone Pro Max (430 x 932) is a phone", _guard_script.is_phone_screen(true, 430.0), true)
+    _check("small Android phone (360 x 640) is a phone", _guard_script.is_phone_screen(true, 360.0), true)
+    _check("Android tablet (800 x 1280) is not a phone", _guard_script.is_phone_screen(true, 800.0), false)
+    _check("Samsung Tab (712 x 1138) is not a phone", _guard_script.is_phone_screen(true, 712.0), false)
+    _check("iPad mini (744 x 1133) is not a phone", _guard_script.is_phone_screen(true, 744.0), false)
+    _check("phone-size desktop window is not a phone", _guard_script.is_phone_screen(false, 390.0), false)
+    _check("unknown screen size is not a phone", _guard_script.is_phone_screen(true, 0.0), false)
     var guard: CanvasLayer = _guard_script.new()
     _check("off the web: not a phone", guard.is_phone(), false)
     guard.free()

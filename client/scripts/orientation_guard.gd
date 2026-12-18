@@ -106,11 +106,7 @@ func _ready() -> void:
     if not _enabled:
         return
     _touch_text = true
-    # screen.width and screen.height are CSS px, so the device pixel ratio does
-    # not enter. The short side is the same in both orientations.
-    var screen_size: Variant = JavaScriptBridge.eval("[screen.width || 0, screen.height || 0]", true)
-    if screen_size is Array and screen_size.size() == 2:
-        _phone = is_phone_screen(true, Vector2(float(screen_size[0]), float(screen_size[1])))
+    _probe_phone()
     # Text with no font size of its own (login fields, toasts, plain buttons).
     # Set here, before the main scene builds its UI.
     ThemeDB.fallback_font_size = text_size(ThemeDB.fallback_font_size)
@@ -141,9 +137,8 @@ func is_phone() -> bool:
 ## PHONE_MAX_SHORT_SIDE. The window size cannot tell: the 1280x720 design
 ## stretches with aspect "expand", so the visible rect is never smaller than
 ## the design on any device.
-static func is_phone_screen(touch_device: bool, screen_css: Vector2) -> bool:
-    var short_side := minf(screen_css.x, screen_css.y)
-    return touch_device and short_side > 0.0 and short_side < PHONE_MAX_SHORT_SIDE
+static func is_phone_screen(touch_device: bool, short_side_css: float) -> bool:
+    return touch_device and short_side_css > 0.0 and short_side_css < PHONE_MAX_SHORT_SIDE
 
 ## A tablet or phone: a touch screen on anything but Windows or ChromeOS. The
 ## pointer media queries are not used: Chrome on a docked Surface (lid shut,
@@ -166,7 +161,20 @@ static func is_pointer_event(event: InputEvent) -> bool:
         or event is InputEventScreenDrag \
         or event is InputEventGesture
 
+## Sets _phone from the screen's short side. Called again on every window
+## resize, as a foldable opened or closed changes the screen. The guard's
+## resize handler runs before the play-mode panels' own (it connects first),
+## so they lay out with the new answer.
+func _probe_phone() -> void:
+    # screen.width and screen.height are CSS px, so the device pixel ratio does
+    # not enter, and the short side is the same in both orientations. One
+    # number: eval converts only primitive values, not a JavaScript array.
+    var short_side: Variant = JavaScriptBridge.eval("Math.min(screen.width || 0, screen.height || 0)", true)
+    _phone = is_phone_screen(_enabled,
+        float(short_side) if typeof(short_side) in [TYPE_INT, TYPE_FLOAT] else 0.0)
+
 func _refresh() -> void:
+    _probe_phone()
     _apply(should_cover(_enabled, get_window().size))
 
 func _apply(covering: bool) -> void:

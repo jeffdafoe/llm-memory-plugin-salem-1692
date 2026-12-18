@@ -26,6 +26,7 @@ const TESTS := [
     "_test_input_grows_to_four_lines",
     "_test_tablet_panel_stays_centered",
     "_test_phone_panel_runs_edge_to_edge",
+    "_test_phone_focus_and_tap_keep_the_dock",
 ]
 
 const HEIGHT_PATH := "user://talk_panel_height.json"
@@ -398,5 +399,39 @@ func _test_phone_panel_runs_edge_to_edge() -> void:
     await _settle()
     _check_near("phone: a saved height applies", _sheet().size.y, maxf(300.0, _sheet().get_minimum_size().y))
     _check_near("phone: the saved height keeps full width", _sheet().get_global_rect().size.x, vp.x)
+    _set_phone(false)
+    _done()
+
+
+## LLM-1402: on a phone the real path (focus the field, tap it for our
+## keyboard, then focus leaves) settles to the same dock: full width, flush
+## with the bottom, the saved height kept. The focus handler's phone-only
+## refit (_mobile_refit_after_keyboard) runs here for the first time.
+func _test_phone_focus_and_tap_keep_the_dock() -> void:
+    _set_phone(true)
+    await _open_panel(true)
+    _talk._persisted_panel_height = 300.0
+    _talk._update_responsive_layout()
+    await _settle()
+    var vp := _viewport()
+    var resting: float = _sheet().size.y
+    _talk.speech_input.grab_focus()
+    var tap := InputEventMouseButton.new()
+    tap.button_index = MOUSE_BUTTON_LEFT
+    tap.pressed = true
+    _talk._on_speech_input_gui_input(tap)
+    # The refit waits two frames after focus.
+    await _settle()
+    await _settle()
+    _check("focused and tapped: our keyboard up", _talk.own_keyboard.visible, true)
+    _check_near("focused: full width", _sheet().get_global_rect().size.x, vp.x)
+    _check_near("focused: flush with the bottom", _sheet().get_global_rect().end.y, vp.y)
+    _talk.speech_input.release_focus()
+    await _settle()
+    await _settle()
+    _check("focus left: our keyboard down", _talk.own_keyboard.visible, false)
+    _check_near("focus left: full width", _sheet().get_global_rect().size.x, vp.x)
+    _check_near("focus left: back to the saved height", _sheet().size.y, resting)
+    _check("focus left: the saved height kept", _talk._persisted_panel_height, 300.0)
     _set_phone(false)
     _done()
