@@ -340,6 +340,7 @@ func _build_tree() -> void:
     pay_panel.paid.connect(_refresh_state)
     pay_panel.gave.connect(_on_pay_gave)
     pay_panel.commissioned.connect(_on_pay_commissioned)
+    pay_panel.catalog_loaded.connect(_on_pay_catalog_loaded)
 
     http_village = HTTPRequest.new()
     http_village.timeout = 4.0
@@ -2343,10 +2344,38 @@ func _show_own_keyboard() -> void:
     if own_keyboard == null:
         return
     _end_system_keyboard()
+    own_keyboard.set_game_words(_game_words())
     own_keyboard.visible = true
     own_keyboard.refresh_auto_shift()
     _update_keyboard_button()
     _scroll_log_to_bottom_deferred()
+
+
+## LLM-1401: the names the keyboard's autocorrect must know: every actor, the
+## player's own character, the named places in the village, and the goods.
+func _game_words() -> Array:
+    var words: Array = [character_name]
+    var world := get_node_or_null("/root/Main/World")
+    if world != null:
+        words.append_array(world.actor_names.values())
+        for node in world.placed_npcs.values():
+            if is_instance_valid(node):
+                words.append(str(node.get_meta("display_name", "")))
+        for node in world.placed_objects.values():
+            if is_instance_valid(node):
+                words.append(str(node.get_meta("display_name", "")))
+    if pay_panel != null:
+        # The goods come with the Pay box's item catalog, fetched once.
+        pay_panel._ensure_catalog()
+        words.append_array(pay_panel.catalog_labels.values())
+    return words
+
+
+## The goods' names reach the keyboard as soon as the catalog arrives, not
+## only at the next show.
+func _on_pay_catalog_loaded() -> void:
+    if own_keyboard != null and own_keyboard.visible:
+        own_keyboard.set_game_words(_game_words())
 
 
 func _hide_own_keyboard() -> void:
@@ -2480,7 +2509,7 @@ func _update_responsive_layout() -> void:
     talk_sheet.custom_minimum_size = Vector2(width, height)
 
     if own_keyboard != null:
-        var key_height := (size.y * OWN_KEYBOARD_VH - TalkKeyboardScript.height_for(0.0)) / 4.0
+        var key_height: float = TalkKeyboardScript.key_height_for(size.y * OWN_KEYBOARD_VH)
         own_keyboard.set_key_size(clampf(key_height, 34.0, 72.0), OrientationGuard.text_size(14))
 
 
