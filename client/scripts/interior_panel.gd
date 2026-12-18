@@ -498,7 +498,6 @@ var more_label: Label = null
 ## window keeps above it (LLM-1387).
 var talk_sheet: Control = null
 var _center: CenterContainer = null
-var _head: HBoxContainer = null
 ## The soft edges, by side (SIDE_TOP, …): TextureRects over the stage.
 var _fades: Dictionary = {}
 
@@ -722,10 +721,8 @@ func _build_ui() -> void:
     pad.add_child(vb)
 
     var head := HBoxContainer.new()
-    # Over the room's top rows when they show behind it, and over their fade
-    # (_place_fades); a speech bubble (z 100) still rises over it.
+    # A speech bubble (z 100) rising above the picture still goes over it.
     head.z_index = TITLE_Z
-    _head = head
     vb.add_child(head)
     title_label = _label(18, Color(0.95, 0.86, 0.66))
     title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3283,15 +3280,6 @@ func set_talk_sheet(s: Control) -> void:
     talk_sheet = s
     s.item_rect_changed.connect(_relayout)
     s.visibility_changed.connect(_relayout)
-
-
-## From the top of the window to the top of the stage, in canvas px: the
-## panel's edge, the padding and the title row.
-func _head_band() -> float:
-    var band := _head.get_combined_minimum_size().y + float(_head.get_parent().get_theme_constant("separation"))
-    band += float(_head.get_parent().get_parent().get_theme_constant("margin_top"))
-    var style := sheet.get_theme_stylebox("panel")
-    return band + (style.get_margin(SIDE_TOP) if style != null else 0.0)
 
 
 ## The ramp for the soft edge on `side`: the panel's own colour at the edge,
