@@ -12,7 +12,7 @@ import (
 // it is still theirs to hold; anyone else gets a fresh square as on entering.
 // The Tavern's common room: door (14,6), keeper's place (17,5), keeper's way in
 // (10,3), seats west (11,6) and east (13,6), the hearth (13,4) with the "pot"
-// chore, and plain floor at (4,4).
+// chore, and plain floor at (2,4).
 
 // savedAt gives an actor the square, room and chore a checkpoint saved.
 func savedAt(a *Actor, x, y int, room, chore string) *Actor {
@@ -54,11 +54,11 @@ func TestPlaceRoomSquaresOnLoadKeepsSavedSquares(t *testing.T) {
 	keeper.WorkStructureID = squareTavern
 	keeper.RoomChoreUntil = time.Now().Add(time.Minute)
 	pc := savedAt(inTavern("zz-jeff", KindPC), 11, 6, "", "")
-	guest := savedAt(inTavern("aa-silas", KindNPCStateful), 4, 4, "", "")
+	guest := savedAt(inTavern("aa-silas", KindNPCStateful), 2, 4, "", "")
 	loadWorldWith(keeper, pc, guest)
 
 	wantSquare(t, "player", pc, 11, 6)
-	wantSquare(t, "guest", guest, 4, 4)
+	wantSquare(t, "guest", guest, 2, 4)
 	wantSquare(t, "keeper", keeper, 13, 4)
 	if keeper.RoomChore != "pot" {
 		t.Errorf("keeper's chore = %q, want pot", keeper.RoomChore)
@@ -88,20 +88,22 @@ func TestPlaceRoomSquaresOnLoadKeepsKeeperOnTheirWayIn(t *testing.T) {
 
 // A saved square that is no longer theirs to hold is dropped for a fresh one:
 // a wall, the keeper's place for a guest, a square of another room, a chore no
-// longer in the plan, a chore the plan moved to another square, and a
-// sleeper's square that is not a bed.
+// longer in the plan, a chore the plan moved to another square, a sleeper's
+// square that is not a bed, and a bench between its sitters, which was plain
+// floor before the furniture was pieces (LLM-1385).
 func TestPlaceRoomSquaresOnLoadDropsSquaresNoLongerHeld(t *testing.T) {
 	plan := roomlayout.For(string(squareTavern))
 	keeper := savedAt(inTavern("zz-john", KindNPCStateful), 13, 4, "", "gone")
 	keeper.WorkStructureID = squareTavern
 	pc := savedAt(inTavern("zz-jeff", KindPC), 0, 0, "", "")
 	onKeepersPlace := savedAt(inTavern("aa-silas", KindNPCStateful), 17, 5, "", "")
-	otherRoom := savedAt(inTavern("aa-anne", KindNPCStateful), 4, 4, "hall", "")
+	otherRoom := savedAt(inTavern("aa-anne", KindNPCStateful), 2, 4, "hall", "")
 	sleeper := savedAt(inTavern("aa-ruth", KindNPCStateful), 11, 6, "", "")
 	sleeper.State = StateSleeping
 	// The pot is still in the plan, but at (13,4): a release moved it (LLM-1260).
-	movedChore := savedAt(inTavern("aa-ben", KindNPCStateful), 4, 4, "", "pot")
-	loadWorldWith(keeper, pc, onKeepersPlace, otherRoom, sleeper, movedChore)
+	movedChore := savedAt(inTavern("aa-ben", KindNPCStateful), 2, 4, "", "pot")
+	onBench := savedAt(inTavern("aa-mary", KindNPCStateful), 4, 4, "", "")
+	loadWorldWith(keeper, pc, onKeepersPlace, otherRoom, sleeper, movedChore, onBench)
 
 	wantSquare(t, "keeper", keeper, plan.Keeper.Square.X, plan.Keeper.Square.Y)
 	if keeper.RoomChore != "" {
@@ -111,11 +113,14 @@ func TestPlaceRoomSquaresOnLoadDropsSquaresNoLongerHeld(t *testing.T) {
 	if onKeepersPlace.RoomSquare == nil || *onKeepersPlace.RoomSquare == plan.Keeper.Square {
 		t.Errorf("guest saved on the keeper's place now at %v, want a square of their own", onKeepersPlace.RoomSquare)
 	}
-	if otherRoom.RoomSquare == nil || *otherRoom.RoomSquare == (roomlayout.Square{X: 4, Y: 4}) || otherRoom.RoomSquareRoom != "" {
+	if otherRoom.RoomSquare == nil || *otherRoom.RoomSquare == (roomlayout.Square{X: 2, Y: 4}) || otherRoom.RoomSquareRoom != "" {
 		t.Errorf("guest saved in the hall now at %v in %q, want a fresh square of the common room", otherRoom.RoomSquare, otherRoom.RoomSquareRoom)
 	}
+	if onBench.RoomSquare == nil || *onBench.RoomSquare == (roomlayout.Square{X: 4, Y: 4}) {
+		t.Errorf("guest saved on the far bench between its sitters now at %v, want a square of their own", onBench.RoomSquare)
+	}
 	if movedChore.RoomChore != "" {
-		t.Errorf("guest saved stirring the pot at (4,4) still at chore %q, want none", movedChore.RoomChore)
+		t.Errorf("guest saved stirring the pot at (2,4) still at chore %q, want none", movedChore.RoomChore)
 	}
 	// The Tavern's common room has no beds: a sleeper there is not drawn.
 	if sleeper.RoomSquare != nil {
@@ -130,16 +135,16 @@ func TestPlaceRoomSquaresOnLoadSavedSquareGoesToOne(t *testing.T) {
 	plan := roomlayout.For(string(squareTavern))
 	fresh := inTavern("aa-ann", KindPC)
 	atDoor := savedAt(inTavern("zz-jeff", KindPC), plan.Door.Square.X, plan.Door.Square.Y, "", "")
-	first := savedAt(inTavern("aa-silas", KindNPCStateful), 4, 4, "", "")
-	second := savedAt(inTavern("bb-anne", KindNPCStateful), 4, 4, "", "")
+	first := savedAt(inTavern("aa-silas", KindNPCStateful), 2, 4, "", "")
+	second := savedAt(inTavern("bb-anne", KindNPCStateful), 2, 4, "", "")
 	loadWorldWith(fresh, atDoor, first, second)
 
 	wantSquare(t, "player saved at the door", atDoor, plan.Door.Square.X, plan.Door.Square.Y)
 	if fresh.RoomSquare == nil || *fresh.RoomSquare == plan.Door.Square {
 		t.Errorf("player with no saved square at %v, want a square other than the door", fresh.RoomSquare)
 	}
-	wantSquare(t, "first guest", first, 4, 4)
-	if second.RoomSquare == nil || *second.RoomSquare == (roomlayout.Square{X: 4, Y: 4}) {
+	wantSquare(t, "first guest", first, 2, 4)
+	if second.RoomSquare == nil || *second.RoomSquare == (roomlayout.Square{X: 2, Y: 4}) {
 		t.Errorf("second guest at %v, want a square of their own", second.RoomSquare)
 	}
 }

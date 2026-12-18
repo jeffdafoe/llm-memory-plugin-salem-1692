@@ -18,10 +18,16 @@ class_name InteriorRooms
 ## furniture is `pieces` (LLM-767): each a rect {x, y, w, h} of `pieces_sheet`,
 ## which holds every piece where it stands in the room, drawn among the people
 ## and sorted by its `sort_y` — whoever's feet are above that line is drawn
-## behind the piece, anyone below it in front. `seats` are the chairs: each a
-## SEATS kind where its sitter's feet are (a plan's seat station; the bench its
-## middle), `west` mirrored. `piece_seats` names seat stations whose seat is one
-## of the room's own pieces (the Workshop's shaving horse): they have no chair. `anims` are strips of `frames`
+## behind the piece, anyone below it in front. A rect's `piece` is the id of
+## the engine's piece it draws (LLM-1385: the plan's `pieces`, which say
+## where furniture stands and whether people walk over it); a rect with none
+## is built in (a bed, the stairs) or not in anybody's way (the fiddle on its
+## peg). `seats` are the chairs and benches, each a SEATS kind, `west`
+## mirrored: a chair is drawn where its plan's seat station (`seat`, by id)
+## puts the sitter's feet, so it is drawn once the plan is merged in
+## (with_layout); a bench (`piece`, by id) at its own x/y, its middle, for it
+## holds more than one sitter. A seat station on a piece the room draws (the
+## Workshop's shaving horse, the Meeting House's benches) has no chair. `anims` are strips of `frames`
 ## equal frames side by side, top-left at x/y, played at `fps`; with a
 ## `sort_y` they sort like a piece, without one they are part of the wall. One
 ## with `"kind": "fire"` is a hearth fire (HearthFire, LLM-1262): its `frames`
@@ -87,13 +93,13 @@ const ROOMS := {
         "bar": {"x": 250, "y": 94},
         "reach": {"x": 262, "y": 80},
         "pieces": [
-            {"x": 242, "y": 50, "w": 48, "h": 30, "sort_y": 77},
-            {"x": 242, "y": 80, "w": 48, "h": 30, "sort_y": 99},
-            {"x": 182, "y": 72, "w": 28, "h": 32, "sort_y": 96},
+            {"x": 242, "y": 50, "w": 48, "h": 30, "sort_y": 77, "piece": "bar"},
+            {"x": 242, "y": 80, "w": 48, "h": 30, "sort_y": 99, "piece": "bar"},
+            {"x": 182, "y": 72, "w": 28, "h": 32, "sort_y": 96, "piece": "round_table"},
             # West of the stairs: the long table, and by the stage the fiddle on
             # its peg and the hat for coins. `when`: shown in silence, or while
             # somebody plays.
-            {"x": 50, "y": 74, "w": 100, "h": 26, "sort_y": 101},
+            {"x": 50, "y": 74, "w": 100, "h": 26, "sort_y": 101, "piece": "long_table"},
             {"x": 44, "y": 17, "w": 13, "h": 27, "sort_y": 1, "when": "silence"},
             {"x": 21, "y": 73, "w": 16, "h": 15, "sort_y": 85, "when": "music"},
         ],
@@ -101,15 +107,15 @@ const ROOMS := {
             {"sheet": "res://assets/interiors/tavern_fire.png", "frames": 3, "fps": 8.0, "x": 200, "y": 46, "kind": "fire"},
         ],
         "seats": [
-            {"kind": "ladder", "x": 176, "y": 98},
-            {"kind": "ladder", "x": 216, "y": 98, "west": true},
-            {"kind": "ladder", "x": 43, "y": 98},
-            {"kind": "ladder", "x": 157, "y": 98, "west": true},
+            {"kind": "ladder", "seat": "seat_west"},
+            {"kind": "ladder", "seat": "seat_east", "west": true},
+            {"kind": "ladder", "seat": "end_west"},
+            {"kind": "ladder", "seat": "end_east", "west": true},
             # The far side's benches: the table stands before them.
-            {"kind": "bench", "x": 75, "y": 78, "far": true},
-            {"kind": "bench", "x": 125, "y": 78, "far": true},
-            {"kind": "bench", "x": 75, "y": 105},
-            {"kind": "bench", "x": 125, "y": 105},
+            {"kind": "bench", "x": 75, "y": 78, "piece": "far_bench_west", "far": true},
+            {"kind": "bench", "x": 125, "y": 78, "piece": "far_bench_east", "far": true},
+            {"kind": "bench", "x": 75, "y": 105, "piece": "near_bench_west"},
+            {"kind": "bench", "x": 125, "y": 105, "piece": "near_bench_east"},
         ],
     },
     # The Inn ("Blue House (Medium)", footprint 8 x 7 tiles): an entry hall.
@@ -136,9 +142,9 @@ const ROOMS := {
         "reach": {"x": 48, "y": 66},
         "pieces": [
             # The desk; the keeper stands behind it.
-            {"x": 20, "y": 54, "w": 48, "h": 36, "sort_y": 89},
+            {"x": 20, "y": 54, "w": 48, "h": 36, "sort_y": 89, "piece": "desk"},
             # The table the bench stands at.
-            {"x": 74, "y": 74, "w": 48, "h": 24, "sort_y": 103},
+            {"x": 74, "y": 74, "w": 48, "h": 24, "sort_y": 103, "piece": "table"},
             # The work basket.
             {"x": 26, "y": 90, "w": 16, "h": 22, "sort_y": 111},
         ],
@@ -148,8 +154,8 @@ const ROOMS := {
             {"sheet": "res://assets/interiors/inn_candle.png", "frames": 4, "fps": 6.0, "x": 24, "y": 44, "sort_y": 90},
         ],
         "seats": [
-            {"kind": "great", "x": 14, "y": 102},
-            {"kind": "bench", "x": 98, "y": 105},
+            {"kind": "great", "seat": "rocking_chair"},
+            {"kind": "bench", "x": 98, "y": 105, "piece": "bench"},
         ],
     },
     # Lewis's Workshop (LLM-1246), the wright's shop: 7 x 7 tiles, its own
@@ -174,19 +180,17 @@ const ROOMS := {
         "size": Vector2i(112, 112),
         "pieces": [
             # The bench against the back wall; Lewis stands before it.
-            {"x": 2, "y": 38, "w": 62, "h": 26, "sort_y": 63},
+            {"x": 2, "y": 38, "w": 62, "h": 26, "sort_y": 63, "piece": "workbench"},
             # The grindstone.
-            {"x": 80, "y": 46, "w": 30, "h": 32, "sort_y": 77},
+            {"x": 80, "y": 46, "w": 30, "h": 32, "sort_y": 77, "piece": "grindstone"},
             # The wheel on its stool.
-            {"x": 64, "y": 78, "w": 34, "h": 20, "sort_y": 95},
+            {"x": 64, "y": 78, "w": 34, "h": 20, "sort_y": 95, "piece": "wheel"},
             # The shaving horse; its sitter is drawn on it.
-            {"x": 4, "y": 82, "w": 30, "h": 18, "sort_y": 93},
+            {"x": 4, "y": 82, "w": 30, "h": 18, "sort_y": 93, "piece": "shaving_horse"},
             # The keg of nails.
-            {"x": 98, "y": 82, "w": 12, "h": 16, "sort_y": 97},
+            {"x": 98, "y": 82, "w": 12, "h": 16, "sort_y": 97, "piece": "keg"},
         ],
         "anims": [],
-        # The shaving horse is the seat: a piece of the room, with no chair.
-        "piece_seats": ["shaving_horse"],
     },
     # Joseph's Mill (LLM-1258), the stone floor: 10 x 9 tiles, its own room
     # (tools/interior-art/mill.py). The stage (the hurst) across the back
@@ -215,13 +219,13 @@ const ROOMS := {
             # The stage: the stones, hoppers, crane and the gear train under it.
             {"x": 0, "y": 0, "w": 136, "h": 80, "sort_y": 79},
             # The meal ark under the west spout.
-            {"x": 22, "y": 80, "w": 42, "h": 20, "sort_y": 99},
+            {"x": 22, "y": 80, "w": 42, "h": 20, "sort_y": 99, "piece": "meal_ark"},
             # A sack filling under the east spout, two full ones by it.
-            {"x": 96, "y": 80, "w": 30, "h": 22, "sort_y": 101},
+            {"x": 96, "y": 80, "w": 30, "h": 22, "sort_y": 101, "piece": "sacks"},
             # The steps up to the stage and the sack rope.
             {"x": 136, "y": 18, "w": 24, "h": 94, "sort_y": 111},
             # The spare runner stone on its blocks.
-            {"x": 40, "y": 104, "w": 32, "h": 22, "sort_y": 124},
+            {"x": 40, "y": 104, "w": 32, "h": 22, "sort_y": 124, "piece": "spare_stone"},
         ],
         "anims": [
             {"sheet": "res://assets/interiors/mill_gear.png", "frames": 48, "fps": 0.0, "x": 4, "y": 46, "sort_y": 80, "turns_with": "wheel"},
@@ -251,22 +255,22 @@ const ROOMS := {
             # cushion; on a court day court_art's papers lie there instead.
             {"x": 73, "y": 30, "w": 30, "h": 29, "sort_y": 60, "when": "no_court"},
             # The deacons' settle under the pulpit; its two sitters face the room.
-            {"x": 62, "y": 64, "w": 52, "h": 22, "sort_y": 78},
+            {"x": 62, "y": 64, "w": 52, "h": 22, "sort_y": 78, "piece": "settle"},
             # The communion table before it.
-            {"x": 78, "y": 86, "w": 20, "h": 16, "sort_y": 98},
+            {"x": 78, "y": 86, "w": 20, "h": 16, "sort_y": 98, "piece": "communion_table"},
             # A bench on the men's side, west, row 1.
-            {"x": 22, "y": 97, "w": 56, "h": 14, "sort_y": 104},
+            {"x": 22, "y": 97, "w": 56, "h": 14, "sort_y": 104, "piece": "bench_west_1"},
             # A bench on the men's side, west, row 2.
-            {"x": 22, "y": 113, "w": 56, "h": 14, "sort_y": 120},
+            {"x": 22, "y": 113, "w": 56, "h": 14, "sort_y": 120, "piece": "bench_west_2"},
             # A bench on the men's side, west, row 3.
-            {"x": 22, "y": 129, "w": 56, "h": 14, "sort_y": 136},
+            {"x": 22, "y": 129, "w": 56, "h": 14, "sort_y": 136, "piece": "bench_west_3"},
             # A bench on the women's side, east, row 1.
-            {"x": 98, "y": 97, "w": 56, "h": 14, "sort_y": 104},
+            {"x": 98, "y": 97, "w": 56, "h": 14, "sort_y": 104, "piece": "bench_east_1"},
             # A bench on the women's side, east, row 2.
-            {"x": 98, "y": 113, "w": 56, "h": 14, "sort_y": 120},
+            {"x": 98, "y": 113, "w": 56, "h": 14, "sort_y": 120, "piece": "bench_east_2"},
             # The constable's table: the town chest, the lantern, the warrants,
             # the watch staff; Gideon stands behind it.
-            {"x": 120, "y": 130, "w": 36, "h": 24, "sort_y": 146},
+            {"x": 120, "y": 130, "w": 36, "h": 24, "sort_y": 146, "piece": "constable_table"},
         ],
         "anims": [],
         # The Magistrate's (LLM-1326): his door in the back wall, COURT_DOOR_FRAMES
@@ -275,8 +279,6 @@ const ROOMS := {
         # of the piece at papers_at while he stands there.
         "court_art": {"door": "res://assets/interiors/court_door.png", "door_at": Vector2i(20, 36),
             "papers": "res://assets/interiors/court_papers.png", "papers_at": Vector2i(73, 30), "papers_sort": 60},
-        # The settle and benches are the seats: pieces of the room, with no chairs.
-        "piece_seats": ["deacon_west", "deacon_east", "west_1_1", "west_1_2", "west_2_1", "west_2_2", "west_3_1", "west_3_2", "east_1_1", "east_1_2", "east_2_1", "east_2_2"],
     },
     # Homes (LLM-782): one room per house type, keyed by the plan's `art` — every
     # home placed as that type shares it; the title is the home's name. Built
@@ -294,8 +296,8 @@ const ROOMS := {
             {"x": 32, "y": 28, "w": 16, "h": 37, "sort_y": 65},
             {"x": 0, "y": 44, "w": 32, "h": 44, "sort_y": 71},
             {"x": 80, "y": 62, "w": 32, "h": 48, "sort_y": 88},
-            {"x": 32, "y": 70, "w": 32, "h": 25, "sort_y": 88},
-            {"x": 0, "y": 96, "w": 32, "h": 16, "sort_y": 111},
+            {"x": 32, "y": 70, "w": 32, "h": 25, "sort_y": 88, "piece": "table"},
+            {"x": 0, "y": 96, "w": 32, "h": 16, "sort_y": 111, "piece": "chest"},
         ],
         "covers": {
             "bed": {"x": 0, "y": 56, "w": 32, "h": 32},
@@ -305,7 +307,7 @@ const ROOMS := {
             {"sheet": "res://assets/interiors/home_fire.png", "frames": 3, "fps": 8.0, "x": 80, "y": 36, "kind": "fire"},
         ],
         "seats": [
-            {"kind": "ladder", "x": 72, "y": 92, "west": true},
+            {"kind": "ladder", "seat": "chair_east", "west": true},
         ],
     },
     "home_red_small": {
@@ -319,10 +321,10 @@ const ROOMS := {
             {"x": 80, "y": 28, "w": 16, "h": 34, "sort_y": 65},
             {"x": 64, "y": 62, "w": 32, "h": 44, "sort_y": 89},
             {"x": 0, "y": 60, "w": 32, "h": 48, "sort_y": 86},
-            {"x": 0, "y": 114, "w": 29, "h": 25, "sort_y": 132},
-            {"x": 64, "y": 112, "w": 32, "h": 10, "sort_y": 127},
-            {"x": 68, "y": 122, "w": 12, "h": 17, "sort_y": 139},
-            {"x": 80, "y": 122, "w": 16, "h": 21, "sort_y": 143},
+            {"x": 0, "y": 114, "w": 29, "h": 25, "sort_y": 132, "piece": "table"},
+            {"x": 64, "y": 112, "w": 32, "h": 10, "sort_y": 127, "piece": "chest"},
+            {"x": 68, "y": 122, "w": 12, "h": 17, "sort_y": 139, "piece": "sacks"},
+            {"x": 80, "y": 122, "w": 16, "h": 21, "sort_y": 143, "piece": "sacks"},
         ],
         "covers": {
             "bed": {"x": 64, "y": 74, "w": 32, "h": 32},
@@ -332,7 +334,7 @@ const ROOMS := {
             {"sheet": "res://assets/interiors/home_fire.png", "frames": 3, "fps": 8.0, "x": 12, "y": 36, "kind": "fire"},
         ],
         "seats": [
-            {"kind": "ladder", "x": 36, "y": 136, "west": true},
+            {"kind": "ladder", "seat": "chair_east", "west": true},
         ],
     },
     # Painted (LLM-969): tools/interior-art/homes.py, at twice the room's
@@ -347,9 +349,9 @@ const ROOMS := {
         "pieces": [
             {"x": 0, "y": 44, "w": 32, "h": 44, "sort_y": 71},
             {"x": 0, "y": 98, "w": 32, "h": 44, "sort_y": 125},
-            {"x": 51, "y": 70, "w": 29, "h": 25, "sort_y": 88},
-            {"x": 96, "y": 96, "w": 16, "h": 48, "sort_y": 143},
-            {"x": 64, "y": 128, "w": 32, "h": 16, "sort_y": 143},
+            {"x": 51, "y": 70, "w": 29, "h": 25, "sort_y": 88, "piece": "table"},
+            {"x": 96, "y": 96, "w": 16, "h": 48, "sort_y": 143, "piece": "cupboard"},
+            {"x": 64, "y": 128, "w": 32, "h": 16, "sort_y": 143, "piece": "chest"},
         ],
         "covers": {
             "bed_north": {"x": 0, "y": 56, "w": 32, "h": 32},
@@ -359,8 +361,8 @@ const ROOMS := {
             {"sheet": "res://assets/interiors/home_fire.png", "frames": 3, "fps": 8.0, "x": 80, "y": 36, "kind": "fire"},
         ],
         "seats": [
-            {"kind": "ladder", "x": 44, "y": 92},
-            {"kind": "ladder", "x": 88, "y": 92, "west": true},
+            {"kind": "ladder", "seat": "chair_west"},
+            {"kind": "ladder", "seat": "chair_east", "west": true},
         ],
     },
     "home_blue_tiny": {
@@ -373,9 +375,9 @@ const ROOMS := {
         "pieces": [
             {"x": 80, "y": 44, "w": 32, "h": 44, "sort_y": 71},
             {"x": 80, "y": 98, "w": 32, "h": 44, "sort_y": 125},
-            {"x": 32, "y": 70, "w": 29, "h": 25, "sort_y": 88},
-            {"x": 0, "y": 96, "w": 16, "h": 48, "sort_y": 143},
-            {"x": 16, "y": 128, "w": 32, "h": 16, "sort_y": 143},
+            {"x": 32, "y": 70, "w": 29, "h": 25, "sort_y": 88, "piece": "table"},
+            {"x": 0, "y": 96, "w": 16, "h": 48, "sort_y": 143, "piece": "cupboard"},
+            {"x": 16, "y": 128, "w": 32, "h": 16, "sort_y": 143, "piece": "chest"},
         ],
         "covers": {
             "bed_north": {"x": 80, "y": 56, "w": 32, "h": 32},
@@ -385,8 +387,8 @@ const ROOMS := {
             {"sheet": "res://assets/interiors/home_fire_kettle.png", "frames": 3, "fps": 8.0, "x": 12, "y": 36, "kind": "fire"},
         ],
         "seats": [
-            {"kind": "ladder", "x": 24, "y": 92},
-            {"kind": "ladder", "x": 68, "y": 92, "west": true},
+            {"kind": "ladder", "seat": "chair_west"},
+            {"kind": "ladder", "seat": "chair_east", "west": true},
         ],
     },
     # The Ironmaster's Cottage (LLM-1301), Malcolm Reid's one room: the
@@ -400,7 +402,7 @@ const ROOMS := {
         "size": Vector2i(96, 96),
         "pieces": [
             {"x": 0, "y": 44, "w": 32, "h": 44, "sort_y": 71},
-            {"x": 49, "y": 70, "w": 22, "h": 22, "sort_y": 88},
+            {"x": 49, "y": 70, "w": 22, "h": 22, "sort_y": 88, "piece": "table"},
         ],
         "covers": {
             "bed": {"x": 0, "y": 56, "w": 32, "h": 32},
@@ -409,7 +411,7 @@ const ROOMS := {
             {"sheet": "res://assets/interiors/home_fire.png", "frames": 3, "fps": 8.0, "x": 66, "y": 36, "kind": "fire"},
         ],
         "seats": [
-            {"kind": "stool", "x": 78, "y": 92, "west": true},
+            {"kind": "stool", "seat": "stool", "west": true},
         ],
     },
     # The Inn upstairs (LLM-801), keyed by the room plans' `art`. The hall is
@@ -454,15 +456,15 @@ const ROOMS := {
         "size": Vector2i(112, 128),
         "pieces": [
             {"x": 16, "y": 44, "w": 32, "h": 44, "sort_y": 71},
-            {"x": 16, "y": 102, "w": 32, "h": 16, "sort_y": 117},
-            {"x": 48, "y": 32, "w": 16, "h": 36, "sort_y": 67},
-            {"x": 96, "y": 24, "w": 16, "h": 48, "sort_y": 71},
+            {"x": 16, "y": 102, "w": 32, "h": 16, "sort_y": 117, "piece": "chest"},
+            {"x": 48, "y": 32, "w": 16, "h": 36, "sort_y": 67, "piece": "nightstand"},
+            {"x": 96, "y": 24, "w": 16, "h": 48, "sort_y": 71, "piece": "dresser"},
         ],
         "covers": {
             "bed": {"x": 16, "y": 56, "w": 32, "h": 32},
         },
         "seats": [
-            {"kind": "ladder", "x": 88, "y": 104, "west": true},
+            {"kind": "ladder", "seat": "chair", "west": true},
         ],
     },
     # The Tavern upstairs (LLM-807): the Inn's plans in the Tavern's stone and
@@ -501,16 +503,16 @@ const ROOMS := {
         "size": Vector2i(112, 128),
         "pieces": [
             {"x": 16, "y": 44, "w": 32, "h": 44, "sort_y": 71},
-            {"x": 16, "y": 88, "w": 32, "h": 32, "sort_y": 119},
-            {"x": 48, "y": 25, "w": 16, "h": 45, "sort_y": 69},
-            {"x": 96, "y": 30, "w": 16, "h": 50, "sort_y": 79},
+            {"x": 16, "y": 88, "w": 32, "h": 32, "sort_y": 119, "piece": "chest"},
+            {"x": 48, "y": 25, "w": 16, "h": 45, "sort_y": 69, "piece": "nightstand"},
+            {"x": 96, "y": 30, "w": 16, "h": 50, "sort_y": 79, "piece": "dresser"},
             {"x": 3, "y": 100, "w": 13, "h": 16, "sort_y": 115},
         ],
         "covers": {
             "bed": {"x": 16, "y": 56, "w": 32, "h": 32},
         },
         "seats": [
-            {"kind": "stool", "x": 88, "y": 104, "west": true},
+            {"kind": "stool", "seat": "chair", "west": true},
         ],
     },
     # The player's tent (LLM-798): the Traveler's Camp interior, the bedroll
@@ -524,7 +526,7 @@ const ROOMS := {
         "size": Vector2i(96, 112),
         "pieces": [
             {"x": 12, "y": 58, "w": 32, "h": 44, "sort_y": 89},
-            {"x": 66, "y": 84, "w": 16, "h": 16, "sort_y": 99},
+            {"x": 66, "y": 84, "w": 16, "h": 16, "sort_y": 99, "piece": "pack"},
         ],
         "covers": {
             "bedroll": {"x": 12, "y": 70, "w": 32, "h": 32},
@@ -614,6 +616,16 @@ static func with_layout(art: Dictionary, plan: Dictionary) -> Dictionary:
     room["spots"] = spots
     room["grid"] = plan.get("grid", [])
     room["chores"] = plan.get("chores", [])
+    # The furniture (LLM-1385): each square a piece stands on -> {id, walk}.
+    # A piece people walk over (walk: a chair, a bench) is crossed only when
+    # there is no way round; any other piece is not walked on.
+    var piece_at := {}
+    for p in plan.get("pieces", []):
+        for sq in p.get("squares", []):
+            piece_at[square_of(sq)] = {"id": str(p.get("id", "")), "walk": bool(p.get("walk", false))}
+    room["piece_at"] = piece_at
+    room["seats"] = _seats_at_stations(art.get("seats", []), spots)
+    _check_piece_ids(art, plan)
     # The Magistrate's place (LLM-1326), with his door and the points of his way
     # from it: nobody else is ever on its square, and no tap means it.
     var court = plan.get("court", null)
@@ -622,6 +634,57 @@ static func with_layout(art: Dictionary, plan: Dictionary) -> Dictionary:
         room["court"]["door"] = Vector2(square_of(court.get("door", null)))
         room["court"]["way"] = (court.get("way", []) as Array).map(func(p): return Vector2(square_of(p)))
     return room
+
+## The art's `seats` with each chair at its station (LLM-1385): a chair names
+## its seat station, and is drawn where that station puts the sitter's feet. A
+## bench keeps its own x/y. A chair whose station the plan has not is left
+## without a place, so it is not drawn (with_layout's check reports it).
+static func _seats_at_stations(seats: Array, spots: Array) -> Array:
+    var at := {}
+    for spot in spots:
+        if spot.has("id"):
+            at[spot["id"]] = spot
+    var out: Array = []
+    for seat in seats:
+        var s: Dictionary = seat.duplicate()
+        if s.has("seat") and at.has(str(s["seat"])):
+            s["x"] = int(at[str(s["seat"])]["x"])
+            s["y"] = int(at[str(s["seat"])]["y"])
+        out.append(s)
+    return out
+
+## Every piece and seat id the room's art names is the plan's (LLM-1385): a
+## rect's or a bench's `piece` one of its pieces, a chair's `seat` one of its
+## seat stations. An id that is not means the art and the plan have drifted
+## apart: push_error, as a seed the engine refuses would fail its start.
+static func _check_piece_ids(art: Dictionary, plan: Dictionary) -> void:
+    var pieces := {}
+    for p in plan.get("pieces", []):
+        pieces[str(p.get("id", ""))] = true
+    var seats := {}
+    for st in plan.get("stations", []):
+        if str(st.get("kind", "")) == "seat":
+            seats[str(st.get("id", ""))] = true
+    for p in art.get("pieces", []) + art.get("seats", []):
+        if p.has("piece") and not pieces.has(str(p["piece"])):
+            push_error("%s: the art's piece %s is not in the room's plan" % [art.get("sheet", ""), p["piece"]])
+        if p.has("seat") and not seats.has(str(p["seat"])):
+            push_error("%s: the art's chair at seat %s is no seat of the room's plan" % [art.get("sheet", ""), p["seat"]])
+
+## Whether `square` is a piece's square with no station on it (LLM-1385): a
+## bench between its sitters. It may be walked over, but nobody stops there.
+static func piece_only(room: Dictionary, square: Vector2i) -> bool:
+    if not room.get("piece_at", {}).has(square):
+        return false
+    for spot in room.get("spots", []):
+        if spot.get("square", Vector2i(-1, -1)) == square:
+            return false
+    return true
+
+## Whether `square` is a square of a piece people walk over (a chair, a bench):
+## the seat the engine's path goes round whenever it can.
+static func _seat_square(room: Dictionary, square: Vector2i) -> bool:
+    return bool(room.get("piece_at", {}).get(square, {}).get("walk", false))
 
 ## Where someone at the work `chore` on `square` is drawn (LLM-1208): the spot
 ## there with `do`, the motion of the work ("wipe", "stir", "sweep"). The plan's
@@ -665,13 +728,17 @@ static func spot_at(room: Dictionary, square: Vector2i) -> Dictionary:
     return {"x": int(feet.x), "y": int(feet.y), "facing": "south", "pose": "stand", "square": square}
 
 ## Whether a player may walk on or to `square` (LLM-768): open floor on the
-## plan's grid that is not the keeper's place or the keeper's way in — the
-## engine's rule, so a tap the engine would refuse is not sent.
+## plan's grid, with no piece on it but a seat (LLM-1385), that is not the
+## keeper's place or the keeper's way in — the engine's rule, so a tap the
+## engine would refuse is not sent.
 static func walkable(room: Dictionary, square: Vector2i) -> bool:
     var grid: Array = room.get("grid", [])
     if square.y < 0 or square.y >= grid.size() or square.x < 0 or square.x >= str(grid[square.y]).length():
         return false
     if str(grid[square.y])[square.x] != ".":
+        return false
+    var piece: Dictionary = room.get("piece_at", {}).get(square, {})
+    if not piece.is_empty() and not bool(piece.get("walk", false)):
         return false
     if square == room.get("keeper", {}).get("square", Vector2i(-1, -1)):
         return false
@@ -694,7 +761,7 @@ static func square_at(room: Dictionary, art: Vector2, held := {}) -> Vector2i:
         if Rect2(at + STATION_BOX.position, STATION_BOX.size).has_point(art):
             return spot.get("square", Vector2i(-1, -1))
     var square := Vector2i(floori(art.x / SQUARE_PX), floori(art.y / SQUARE_PX))
-    if walkable(room, square):
+    if walkable(room, square) and not piece_only(room, square):
         return square
     # Seats and standing places first (a tap on the table is a chair), plain
     # floor only when none is in reach.
@@ -718,12 +785,12 @@ static func _marked_spots(room: Dictionary) -> Array:
     return [room.get("door", {})] + spots
 
 ## Of `squares`, the walkable one not in `held` drawn nearest `art` within
-## TAP_REACH, or (-1, -1).
+## TAP_REACH, or (-1, -1). Never a bench between its sitters.
 static func _nearest_free(room: Dictionary, art: Vector2, squares: Array, held: Dictionary) -> Vector2i:
     var best := Vector2i(-1, -1)
     var best_d := TAP_REACH
     for sq in squares:
-        if held.has(sq) or not walkable(room, sq):
+        if held.has(sq) or not walkable(room, sq) or piece_only(room, sq):
             continue
         var spot := spot_at(room, sq)
         var d := art.distance_to(Vector2(int(spot.get("x", 0)), int(spot.get("y", 0))))
@@ -773,9 +840,10 @@ static func _keeper_way(room: Dictionary, square: Vector2i) -> bool:
 ## Like the engine's path (LLM-1357), a seat crossed on the way costs as much as
 ## every square of the room together, so they go round chairs and benches
 ## whenever there is a way round; among ways that cost the same, the one found
-## first, in the engine's order.
+## first, in the engine's order. A seat is a square of a chair or a bench, as
+## the plan's pieces say (LLM-1385); a bench between its sitters is never `to`.
 static func keeper_path(room: Dictionary, from: Vector2i, to: Vector2i) -> Array:
-    if not keeper_walkable(room, to):
+    if not keeper_walkable(room, to) or piece_only(room, to):
         return []
     if from == to:
         return [from]
@@ -784,10 +852,6 @@ static func keeper_path(room: Dictionary, from: Vector2i, to: Vector2i) -> Array
     var has_way := false
     for row in grid:
         has_way = has_way or str(row).contains("k")
-    var seats := {}
-    for spot in room.get("spots", []):
-        if str(spot.get("pose", "")) == "seat":
-            seats[spot.get("square", Vector2i(-1, -1))] = true
     var cross_seat := grid.size() * (str(grid[0]).length() if not grid.is_empty() else 0)
     var prev := {from: from}
     var cost := {from: 0}
@@ -817,7 +881,7 @@ static func keeper_path(room: Dictionary, from: Vector2i, to: Vector2i) -> Array
                 continue
             if has_way and (at == home or next == home) and not _keeper_way(room, next if at == home else at):
                 continue
-            var c: int = cost[at] + 1 + (cross_seat if seats.has(next) and next != to else 0)
+            var c: int = cost[at] + 1 + (cross_seat if _seat_square(room, next) and next != to else 0)
             if cost.has(next) and cost[next] <= c:
                 continue
             cost[next] = c
@@ -845,15 +909,12 @@ static func middle(room: Dictionary, square: Vector2i) -> Vector2:
 ## Where the keeper stands to set a good down at `toward` (room art px — a
 ## seat's serve point on the table, or where a standing buyer is): the open
 ## floor square nearest it that the keeper can walk to from their place, never
-## a seat nor one somebody holds (`taken`: square -> true). (-1, -1) when
-## there is none — every such square is held, or the room has no way out
+## a chair or a bench nor one somebody holds (`taken`: square -> true). (-1, -1)
+## when there is none — every such square is held, or the room has no way out
 ## from behind its counter.
 static func serve_square(room: Dictionary, toward: Vector2, taken: Dictionary) -> Vector2i:
     var home: Vector2i = room.get("keeper", {}).get("square", Vector2i(-1, -1))
-    var seats := {}
-    for spot in room.get("spots", []):
-        if str(spot.get("pose", "")) == "seat":
-            seats[spot.get("square", Vector2i(-1, -1))] = true
+    var seats: Dictionary = room.get("piece_at", {})
     var best := Vector2i(-1, -1)
     var best_cost := INF
     var grid: Array = room.get("grid", [])

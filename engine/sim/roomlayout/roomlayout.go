@@ -174,11 +174,12 @@ func (st *Station) has(use string) bool {
 	return false
 }
 
-// Layout is one room's plan. Grid rows are top to bottom, '.' a square that
-// can be stood on, 'k' the keeper's way out from behind their counter (theirs
-// alone), 'b' a bed (a sleeper's alone), anything else blocked (walls,
-// furniture). KeeperDoor, when set, is where the keeper comes and goes (the
-// Inn's stairs).
+// Layout is one room's plan. Grid rows are top to bottom: the room's shell.
+// '.' is floor, '#' what is built in (walls, stairs, the hearth, the Tavern's
+// stage, a bed's frame), 'k' the keeper's way out from behind their counter
+// (theirs alone), 'b' a bed (a sleeper's alone). The furniture stands on the
+// floor as Pieces (LLM-1385), and its kind says whether people walk over it.
+// KeeperDoor, when set, is where the keeper comes and goes (the Inn's stairs).
 //
 // A plan is for one structure (StructureID) or for every structure placed as
 // one of Assets — a house type, so the homes of one size share a plan
@@ -201,11 +202,84 @@ type Layout struct {
 	Keeper      *Station  `json:"keeper,omitempty"`
 	KeeperDoor  *Station  `json:"keeper_door,omitempty"`
 	Stations    []Station `json:"stations"`
+	// Pieces is the room's furniture (LLM-1385). A seat station stands on a
+	// piece that holds seats; no other station or place stands on a piece.
+	Pieces []Piece `json:"pieces,omitempty"`
 	// Chores are the places work is seen done while a player is in the room
 	// (LLM-1208): by the room's keeper and by hands hired there.
 	Chores []Chore `json:"chores,omitempty"`
 	// Court is the Magistrate's place, in the Meeting House.
 	Court *Court `json:"court,omitempty"`
+
+	// pieceAt is each piece's squares, filled in by Parse: path asks it for
+	// every square it looks at. It points into Pieces, and the copies InRoom
+	// and ForStructure make share both: a plan is read-only once parsed, and
+	// a piece changed after that would leave the index stale.
+	pieceAt map[Square]*Piece
+}
+
+// Piece is one piece of furniture on the floor (LLM-1385): a table, a bench,
+// a chair. As in the old tile games, it has no state of its own: what it does
+// to people in the room comes from its Kind (pieceKinds).
+type Piece struct {
+	ID      string   `json:"id"`
+	Kind    string   `json:"kind"`
+	Squares []Square `json:"squares"`
+	// Walk is the kind's, sent to the client so that the kinds stay here
+	// alone. Parse sets it; the seed does not. A piece people may walk over
+	// is a seat (a chair, a bench), crossed only when there is no way round
+	// (see path); people never walk on any other piece.
+	Walk bool `json:"walk,omitempty"`
+}
+
+// pieceKind is what a kind of piece does in the room: whether people walk
+// over it, and how many seat stations it holds.
+type pieceKind struct {
+	walk               bool
+	minSeats, maxSeats int
+}
+
+// pieceKinds is every kind a piece may be.
+var pieceKinds = map[string]pieceKind{
+	"table":   {},
+	"counter": {}, // a bar, a desk
+	"work":    {}, // a workbench, the grindstone, a wheel, a millstone, the meal ark
+	"store":   {}, // a chest, a cupboard, sacks, a keg
+	// A bench holds a row of sitters; the Workshop's shaving horse is one too.
+	"bench": {walk: true, minSeats: 1, maxSeats: 1 << 30},
+	// A chair or a stool holds one.
+	"chair": {walk: true, minSeats: 1, maxSeats: 1},
+}
+
+// PieceAt returns the piece standing on s, or nil. The piece is the plan's
+// own, shared by every copy of the plan: read it, never change it.
+func (l *Layout) PieceAt(s Square) *Piece {
+	if l.pieceAt != nil {
+		return l.pieceAt[s]
+	}
+	// A plan built in code, not by Parse, has no index.
+	for i := range l.Pieces {
+		if slices.Contains(l.Pieces[i].Squares, s) {
+			return &l.Pieces[i]
+		}
+	}
+	return nil
+}
+
+// seatSquare reports whether s is a square of a piece people sit on: walked
+// over only when there is no way round.
+func (l *Layout) seatSquare(s Square) bool {
+	p := l.PieceAt(s)
+	return p != nil && pieceKinds[p.Kind].walk
+}
+
+// PieceOnly reports whether s is a square of a piece with no station on it —
+// a bench between its sitters. It may be walked over, but nobody stops there.
+func (l *Layout) PieceOnly(s Square) bool {
+	if l.PieceAt(s) == nil {
+		return false
+	}
+	return !slices.ContainsFunc(l.Stations, func(st Station) bool { return st.Square == s })
 }
 
 // Chore is one place in a room where someone works, and what the work looks
@@ -221,7 +295,17 @@ type Chore struct {
 	// square is drawn.
 	At     *Point `json:"at,omitempty"`
 	Facing string `json:"facing"`
+	// Piece is the id of the piece the work is done at (LLM-1385): the table
+	// wiped, the grindstone cranked. The chore's square is beside it. A sweep
+	// or a stir at the hearth names none.
+	Piece string `json:"piece,omitempty"`
 }
+
+// choreSeatGap is how near, in room art px, the feet of someone at a chore may
+// be drawn to a seat's sitter: closer, and they stand on the chair. It is a
+// rule on pixels, not squares (LLM-1385): the Tavern's round table was wiped
+// from a square beside the chair's, with the feet drawn on the chair.
+const choreSeatGap = 10
 
 const (
 	DoWipe  = "wipe"
@@ -261,6 +345,29 @@ func (l *Layout) validateChores() error {
 		if !c.For(ByKeeper) && !c.For(ByHand) {
 			return fmt.Errorf("room %s: chore %q is nobody's", l.label(), c.ID)
 		}
+		// The work is done beside its piece, never on a piece (LLM-1385): a
+		// table is wiped from the floor by it, not from one of its chairs.
+		if c.Piece != "" {
+			p := slices.IndexFunc(l.Pieces, func(p Piece) bool { return p.ID == c.Piece })
+			if p < 0 {
+				return fmt.Errorf("room %s: chore %q is at the piece %q, which the room has not", l.label(), c.ID, c.Piece)
+			}
+			if !besidePiece(c.Square, &l.Pieces[p]) {
+				return fmt.Errorf("room %s: chore %q at %v is not beside its piece %q", l.label(), c.ID, c.Square, c.Piece)
+			}
+		} else if c.Do == DoWipe {
+			return fmt.Errorf("room %s: chore %q wipes no piece", l.label(), c.ID)
+		}
+		if p := l.PieceAt(c.Square); p != nil {
+			return fmt.Errorf("room %s: chore %q at %v stands on the piece %q", l.label(), c.ID, c.Square, p.ID)
+		}
+		at := c.drawnAt()
+		for _, st := range l.Stations {
+			dx, dy := at.X-st.At.X, at.Y-st.At.Y
+			if st.Kind == "seat" && dx*dx+dy*dy < choreSeatGap*choreSeatGap {
+				return fmt.Errorf("room %s: chore %q is drawn at %v, on the seat %q at %v", l.label(), c.ID, at, st.ID, st.At)
+			}
+		}
 		if c.For(ByKeeper) && (l.Keeper == nil || l.KeeperPath(l.Keeper.Square, c.Square) == nil) {
 			return fmt.Errorf("room %s: chore %q at %v cannot be walked to from the keeper's place", l.label(), c.ID, c.Square)
 		}
@@ -275,8 +382,18 @@ func (l *Layout) validateChores() error {
 func (l *Layout) Width() int  { return len(l.Grid[0]) }
 func (l *Layout) Height() int { return len(l.Grid) }
 
-// Open reports whether s is on the grid and can be stood on.
+// Open reports whether s is on the grid and can be stood on: floor with no
+// piece on it, or a seat (a piece people walk over).
 func (l *Layout) Open(s Square) bool {
+	if !l.floor(s) {
+		return false
+	}
+	p := l.PieceAt(s)
+	return p == nil || pieceKinds[p.Kind].walk
+}
+
+// floor reports whether s is a floor square of the grid, whatever stands on it.
+func (l *Layout) floor(s Square) bool {
 	return s.Y >= 0 && s.Y < len(l.Grid) && s.X >= 0 && s.X < len(l.Grid[s.Y]) && l.Grid[s.Y][s.X] == '.'
 }
 
@@ -314,7 +431,8 @@ func (l *Layout) keeperPlace(s Square) bool {
 // Path is the shortest way from one square to another, stepping up, down,
 // left or right over walkable squares, both ends included, that goes round
 // the seats on the way whenever it can (LLM-1357, see path); nil when `to` is
-// not walkable or cannot be reached. `from` may be any square (where the
+// not walkable, is a piece's square with no station on it (PieceOnly), or
+// cannot be reached. `from` may be any square (where the
 // walker stands now). People are walked past, so who holds a square is the
 // caller's concern for `to` only.
 func (l *Layout) Path(from, to Square) []Square {
@@ -392,9 +510,10 @@ func (l *Layout) Way(to string) *Station {
 }
 
 // path is the search behind Path and KeeperPath: the cheapest way, where a
-// step costs 1 and a seat crossed on the way (any square but the first and
-// the last) costs as much again as every square of the room together
-// (LLM-1357). So a path goes round a chair or a bench whenever there is any
+// step costs 1 and a seat crossed on the way (a square of a chair or a bench,
+// LLM-1385; any square but the first and the last) costs as much again as
+// every square of the room together (LLM-1357). So a path goes round a chair
+// or a bench whenever there is any
 // way round, and crosses one only where there is none: a seat cannot simply
 // be closed to people passing, which would cut off the Inn's stairs and a
 // home's hearth. Squares that cost the same come out of the queue in the
@@ -403,17 +522,11 @@ func (l *Layout) Way(to string) *Station {
 // breadth-first search did before. step, when set, may also refuse a single
 // step between two walkable squares.
 func (l *Layout) path(from, to Square, walkable func(Square) bool, step func(at, next Square) bool) []Square {
-	if !walkable(to) {
+	if !walkable(to) || l.PieceOnly(to) {
 		return nil
 	}
 	if from == to {
 		return []Square{from}
-	}
-	seats := map[Square]bool{}
-	for _, st := range l.Stations {
-		if st.Kind == "seat" {
-			seats[st.Square] = true
-		}
 	}
 	crossSeat := l.Width() * l.Height()
 	prev := map[Square]Square{from: from}
@@ -445,7 +558,7 @@ func (l *Layout) path(from, to Square, walkable func(Square) bool, step func(at,
 				continue
 			}
 			c := cost[at] + 1
-			if seats[next] && next != to {
+			if l.seatSquare(next) && next != to {
 				c += crossSeat
 			}
 			// Only a cheaper way replaces one found before, so among equal
@@ -540,13 +653,13 @@ func (l *Layout) Place(role Role, id string, taken map[Square]bool) (Square, boo
 	}
 	// Plain floor: the free square farthest from everyone already in the room,
 	// so people do not stand on top of each other (LLM-788); ties go to the
-	// first in reading order.
+	// first in reading order. Never a bench between its sitters.
 	reserved := l.reserved()
 	var free []Square
 	for y := range l.Grid {
 		for x := range l.Grid[y] {
 			s := Square{x, y}
-			if l.Open(s) && !reserved[s] && !taken[s] {
+			if l.Open(s) && l.PieceAt(s) == nil && !reserved[s] && !taken[s] {
 				free = append(free, s)
 			}
 		}
@@ -681,6 +794,15 @@ func (l *Layout) validate() error {
 		if len(row) != len(l.Grid[0]) {
 			return fmt.Errorf("room %s: grid row %d is %d wide, row 0 is %d", l.label(), i, len(row), len(l.Grid[0]))
 		}
+		// The grid is the shell; furniture is a piece.
+		for x, c := range row {
+			if c != '.' && c != '#' && c != 'k' && c != 'b' {
+				return fmt.Errorf("room %s: grid square [%d, %d] is %q, not one of . # k b", l.label(), x, i, c)
+			}
+		}
+	}
+	if err := l.validatePieces(); err != nil {
+		return err
 	}
 	all := []Station{l.Door}
 	if l.Keeper != nil {
@@ -691,6 +813,8 @@ func (l *Layout) validate() error {
 	}
 	all = append(all, l.Stations...)
 	seen := map[Square]string{}
+	// The seat stations on each piece, by its id.
+	seats := map[string]int{}
 	for _, st := range all {
 		// A bed stands on a bed square; everything else on open floor. The
 		// client knows a bed by its "sleep" pose and finds its cover by its id,
@@ -711,8 +835,27 @@ func (l *Layout) validate() error {
 			return fmt.Errorf("room %s: stations %q and %q share square %v", l.label(), other, st.ID, st.Square)
 		}
 		seen[st.Square] = st.ID
+		// A seat stands on a chair or a bench, and nothing else does: not the
+		// door, not a place to stand.
+		if onSeat := l.seatSquare(st.Square); onSeat != (st.Kind == "seat") {
+			if onSeat {
+				return fmt.Errorf("room %s: station %q at %v is on the seat %q but is not a seat", l.label(), st.ID, st.Square, l.PieceAt(st.Square).ID)
+			}
+			return fmt.Errorf("room %s: seat %q at %v is on no chair or bench", l.label(), st.ID, st.Square)
+		}
+		if p := l.PieceAt(st.Square); p != nil {
+			seats[p.ID]++
+		}
 		if st.At.X < 0 || st.At.Y < 0 || st.At.X >= l.Width()*SquarePx || st.At.Y >= l.Height()*SquarePx {
 			return fmt.Errorf("room %s: station %q is drawn at %v, outside the room", l.label(), st.ID, st.At)
+		}
+	}
+	for _, p := range l.Pieces {
+		k := pieceKinds[p.Kind]
+		if n := seats[p.ID]; n < k.minSeats {
+			return fmt.Errorf("room %s: %s %q holds %d seats, want at least %d", l.label(), p.Kind, p.ID, n, k.minSeats)
+		} else if n > k.maxSeats {
+			return fmt.Errorf("room %s: %s %q holds %d seats, want at most %d", l.label(), p.Kind, p.ID, n, k.maxSeats)
 		}
 	}
 	// A player walks from the door to any seat or standing place. Beds are
@@ -739,6 +882,73 @@ func (l *Layout) validate() error {
 	return l.validateChores()
 }
 
+// indexPieces fills in what Parse derives from the seed's pieces: the index
+// of their squares (the first piece on a square, should two share one, which
+// validatePieces refuses), and each piece's Walk from its kind.
+func (l *Layout) indexPieces() {
+	l.pieceAt = map[Square]*Piece{}
+	for i := range l.Pieces {
+		p := &l.Pieces[i]
+		p.Walk = pieceKinds[p.Kind].walk
+		for _, s := range p.Squares {
+			if l.pieceAt[s] == nil {
+				l.pieceAt[s] = p
+			}
+		}
+	}
+}
+
+// validatePieces: every piece has an id of its own and a known kind, and
+// stands on floor squares of the grid that no other piece stands on.
+func (l *Layout) validatePieces() error {
+	ids := map[string]bool{}
+	on := map[Square]string{}
+	for _, p := range l.Pieces {
+		if p.ID == "" || ids[p.ID] {
+			return fmt.Errorf("room %s: piece %q has no id of its own", l.label(), p.ID)
+		}
+		ids[p.ID] = true
+		if _, ok := pieceKinds[p.Kind]; !ok {
+			return fmt.Errorf("room %s: piece %q is of no known kind (%q)", l.label(), p.ID, p.Kind)
+		}
+		if len(p.Squares) == 0 {
+			return fmt.Errorf("room %s: piece %q stands on no square", l.label(), p.ID)
+		}
+		for _, s := range p.Squares {
+			if !l.floor(s) {
+				return fmt.Errorf("room %s: piece %q stands on %v, which is not floor", l.label(), p.ID, s)
+			}
+			if other, dup := on[s]; dup {
+				return fmt.Errorf("room %s: pieces %q and %q both stand on %v", l.label(), other, p.ID, s)
+			}
+			on[s] = p.ID
+		}
+	}
+	return nil
+}
+
+// besidePiece reports whether s is next to one of p's squares: up, down, left
+// or right.
+func besidePiece(s Square, p *Piece) bool {
+	for _, q := range p.Squares {
+		dx, dy := s.X-q.X, s.Y-q.Y
+		if dx*dx+dy*dy == 1 {
+			return true
+		}
+	}
+	return false
+}
+
+// drawnAt is where someone at the chore is drawn, in room art px: its At, or
+// the middle of its square with the feet near the bottom, as the client draws
+// a plain square.
+func (c Chore) drawnAt() Point {
+	if c.At != nil {
+		return *c.At
+	}
+	return Point{X: c.Square.X*SquarePx + SquarePx/2, Y: c.Square.Y*SquarePx + SquarePx - 2}
+}
+
 // assetKey is the key a house-type plan is kept under, beside the structure
 // ids.
 func assetKey(name string) string {
@@ -763,6 +973,7 @@ func Parse(b []byte) (map[string]*Layout, error) {
 	}
 	out := make(map[string]*Layout, len(doc.Rooms))
 	for _, l := range doc.Rooms {
+		l.indexPieces()
 		if err := l.validate(); err != nil {
 			return nil, fmt.Errorf("roomlayout: %w", err)
 		}

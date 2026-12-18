@@ -328,6 +328,11 @@ func savedRoomSquareHolds(w *World, a *Actor, sq roomlayout.Square, room, chore 
 	} else if !layout.Walkable(sq) {
 		return false
 	}
+	// A bench between its sitters is walked over, never stood on (LLM-1385):
+	// someone saved there, on what was plain floor, is dealt another square.
+	if layout.PieceOnly(sq) {
+		return false
+	}
 	if chore != "" && !slices.ContainsFunc(layout.Chores, func(c roomlayout.Chore) bool { return c.ID == chore && c.Square == sq }) {
 		return false
 	}
