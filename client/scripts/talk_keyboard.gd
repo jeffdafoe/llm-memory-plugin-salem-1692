@@ -392,6 +392,9 @@ func _build_strip() -> void:
     for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
         _keep_button.add_theme_color_override(state, TEXT_COLOR)
     _set_key_color(_keep_button, SPECIAL_COLOR)
+    var box: StyleBox = _keep_button.get_theme_stylebox("normal")
+    box.set_content_margin(SIDE_LEFT, 12)
+    box.set_content_margin(SIDE_RIGHT, 12)
     _keep_button.gui_input.connect(_on_key_input.bind("keep"))
     _strip.add_child(_keep_button)
     _fix_label = Label.new()
@@ -432,6 +435,8 @@ func _update_strip() -> void:
 ## The strip's look for the key size.
 func _size_strip() -> void:
     _strip.custom_minimum_size = Vector2(0, roundf(_key_height * STRIP_RATIO))
+    # A finger-sized target, however short the typed word.
+    _keep_button.custom_minimum_size = Vector2(roundf(_key_height * 2.0), 0)
     _keep_button.add_theme_font_size_override("font_size", _font_size)
     _fix_label.add_theme_font_size_override("font_size", _font_size)
 
