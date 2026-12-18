@@ -348,6 +348,8 @@ const TAG_SECONDS := 2.5
 const AFTER_WALK_SECONDS := 12.0
 ## What a door or the stairs says when someone stands on it (LLM-1226).
 const WAY_BLOCKED := "Someone is in the way."
+## Said when a walk to a way or the bed was not seen to get there (LLM-1395).
+const WALK_NOT_SEEN := "You did not get there. Tap again."
 ## A door in the upstairs hall swings open for whoever comes out of the room
 ## behind it or goes in (LLM-1227), and shuts HALL_DOOR_HOLD seconds after —
 ## the village's building doors' hold (building_doors.gd). Going in, the
@@ -1596,8 +1598,12 @@ func occupants() -> Dictionary:
         if str(c.get_meta("room", "")) != room_name:
             continue
         # Asleep: in a bed of this room (a home, LLM-782), else upstairs in a
-        # bedroom or up in the loft — not in this room.
-        if str(c.get_meta("dormant", "")) == "sleeping" and not _in_bed(c):
+        # bedroom or up in the loft — not in this room. Not a player's
+        # character: the engine sends no dormancy frames for one, so their
+        # mark is as old as their sprite — one made while they slept keeps
+        # it after they wake, and they would vanish from their room (LLM-1395).
+        if str(c.get_meta("dormant", "")) == "sleeping" and not _in_bed(c) \
+                and str(c.get_meta("actor_kind", "")) != "pc":
             continue
         if id == pc_actor_id:
             pc_inside = true
@@ -3696,6 +3702,7 @@ func _tap(local: Vector2) -> void:
             return
         if (room_name != "" or _in_own_home()) and InteriorRooms.bed_at(room, art):
             _after_walk = {}
+            _way_tap = art
             if asleep:
                 wake_tapped.emit()
             else:
@@ -3739,7 +3746,7 @@ func walk_refused() -> void:
 
 ## Each frame in a room: once the character's walk has brought them to the
 ## square, do what waits on it. A walk that never shows (a frame lost) stops
-## waiting after AFTER_WALK_SECONDS: they stay, and a new tap tries again.
+## waiting after AFTER_WALK_SECONDS (_walk_not_seen).
 func _walk_then(delta: float) -> void:
     if _after_walk.is_empty():
         return
@@ -3756,7 +3763,23 @@ func _walk_then(delta: float) -> void:
     if _standing_on(_after_walk["square"]):
         _go_now()
     elif float(_after_walk["left"]) <= 0.0:
-        _after_walk = {}
+        _walk_not_seen()
+
+
+## The walk was not seen to reach the square in time (LLM-1395). When the
+## engine has them on it all the same, they go — with no door swung for a
+## figure not drawn there. Else they stay, and a line says so, so the player
+## knows to tap again.
+func _walk_not_seen() -> void:
+    var square: Vector2i = _after_walk["square"]
+    var me: Variant = world.placed_npcs.get(pc_actor_id, null) if world != null else null
+    if is_instance_valid(me) and str(me.get_meta("room", "")) == room_name and me.has_meta("room_square") \
+            and InteriorRooms.square_of(me.get_meta("room_square")) == square:
+        _after_walk["opening"] = true
+        _go_now()
+        return
+    _after_walk = {}
+    show_line(WALK_NOT_SEEN)
 
 
 ## What a hover or tap at a stage-local point tags: the person or good there,

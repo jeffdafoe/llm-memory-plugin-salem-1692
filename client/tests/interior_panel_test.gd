@@ -127,6 +127,7 @@ const TESTS := [
     "_test_dismiss_walks_out_of_a_room",
     "_test_upstairs",
     "_test_tavern_upstairs",
+    "_test_wake_walk_after_a_reload",
     "_test_hall_doors_swing",
     "_test_near_door",
     "_test_near_door_kept_open_by_keeper",
@@ -6210,6 +6211,79 @@ func _test_tavern_upstairs() -> void:
     _check_bed_and_door(beds, went, walked)
     _panel.room_tapped.disconnect(on_way)
     _panel.bed_tapped.disconnect(on_bed)
+    _panel.floor_tapped.disconnect(on_floor)
+    _panel.close()
+    _clear_people()
+    _done()
+
+
+## LLM-1395 (Jeff on his phone, 2026-12-18): the phone reloaded the village
+## while he slept in his room at the Tavern, so his character came back marked
+## sleeping — a mark the engine never clears for a player. He tapped the door:
+## he woke out of bed and the engine walked him to it, but the window left him
+## out ("asleep, not in a bed: not in this room"), the walk was never seen to
+## end, and after AFTER_WALK_SECONDS it was dropped without a word. He stays
+## drawn now, walks to the door and goes through; a walk not seen to end goes
+## through when the engine has him there, else says so.
+func _test_wake_walk_after_a_reload() -> void:
+    _clear_people()
+    _panel.close()
+    var guest: Dictionary = _catalog().room_plan(_sid, "bedroom_1")
+    var door_square := InteriorRooms.square_of(guest["door"]["square"])
+    var bed_square := Vector2i(1, 4)
+    var bedside := Vector2i(3, 5)
+    var pc := _person("pc", _farmer(), _sid, {"actor_kind": "pc", "dormant": "sleeping", "room": "bedroom_1"})
+    pc.set_meta("room_square", [bed_square.x, bed_square.y])
+    _panel.open(_sid, "bedroom_1")
+    _panel.k = 4
+    _panel._stretch = Vector2.ONE
+    _panel._scene.position = Vector2.ZERO
+    _panel.asleep = true
+    _check("asleep: in bed", [_panel._holder("pc") != null, _panel._holder("pc").has_meta("bed")], [true, true])
+    var went := []
+    var on_way := func(to: String): went.append(to)
+    _panel.room_tapped.connect(on_way)
+    var walked := []
+    var on_floor := func(sq: Vector2i): walked.append(sq)
+    _panel.floor_tapped.connect(on_floor)
+
+    _panel._on_stage_input(_press(Vector2(82, 126) * 4))
+    _check("asleep, the door: walk to it (the engine wakes them)", [walked, _panel._after_walk.get("to", "")], [[door_square], "hall"])
+    # The engine's wake (TouchPCInput): out of bed to the bedside, then the
+    # sleep ends, then the walk to the door. The sleeping mark stays.
+    _world.apply_npc_room_square_change({"id": "pc", "structure_id": _sid, "room": "bedroom_1", "square": [bedside.x, bedside.y]})
+    _panel.refresh()
+    _check("out of bed: still drawn, beside it", [_panel._holder("pc") != null, _panel._leaving("pc") == null], [true, true])
+    _panel.asleep = false
+    _world.apply_npc_room_square_change({"id": "pc", "structure_id": _sid, "room": "bedroom_1",
+        "square": [door_square.x, door_square.y], "path": [[3, 5], [3, 6], [4, 6], [4, 7]]})
+    _panel.refresh()
+    var me: Node2D = _panel._holder("pc")
+    _check("the walk to the door is drawn", me != null and me.has_meta("walking"), true)
+    if me != null and me.has_meta("walking"):
+        _finish_walk(me)
+    _panel._walk_then(0.016)
+    _check("at the door: it opens first", went, [])
+    _panel._walk_then(_panel.HALL_DOOR_SWING + 0.01)
+    _check("then through to the hall", went, ["hall"])
+
+    # Not seen to get there, but the engine has them on the door: through all
+    # the same, with no door swung for a figure not drawn there.
+    went.clear()
+    _panel._holder("pc").position = Vector2(56, 94)
+    _panel._walk_there_then(door_square, "hall")
+    _panel._walk_then(_panel.AFTER_WALK_SECONDS + 0.1)
+    _check("not seen there, the engine has them there: through", [went, _panel._after_walk], [["hall"], {}])
+    # Not seen there and not there: they stay, and a line says so.
+    pc.set_meta("room_square", [bedside.x, bedside.y])
+    _panel.refresh()
+    _panel._on_stage_input(_press(Vector2(82, 126) * 4))
+    _panel._walk_then(_panel.AFTER_WALK_SECONDS + 0.1)
+    _check("not seen there, not there: they stay, and are told", [went, _panel._after_walk, _panel.tag.visible, _panel.tag_name.text],
+        [["hall"], {}, true, _panel.WALK_NOT_SEEN])
+    _panel.hide_tag()
+
+    _panel.room_tapped.disconnect(on_way)
     _panel.floor_tapped.disconnect(on_floor)
     _panel.close()
     _clear_people()
