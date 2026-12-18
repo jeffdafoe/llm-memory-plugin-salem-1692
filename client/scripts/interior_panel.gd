@@ -3724,7 +3724,8 @@ func _on_stage_input(event: InputEvent) -> void:
         elif not _press.is_empty():
             var dragged := bool(_press["drag"])
             _press = {}
-            if not dragged:
+            # The release comes here wherever it is; off the stage it is no tap.
+            if not dragged and Rect2(Vector2.ZERO, stage.custom_minimum_size).has_point(event.position):
                 _tap(event.position)
     elif event is InputEventMouseButton and event.pressed and event.is_command_or_control_pressed() \
             and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:

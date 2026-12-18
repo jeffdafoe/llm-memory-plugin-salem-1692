@@ -7317,6 +7317,18 @@ func _test_room_zoom() -> void:
     _panel._on_stage_input(let_go)
     _check("a drag onto someone is no tap", clicks, ["keeper"])
     _check("nor a pan", _panel._pan, Vector2.ZERO)
+    # Let go just off the stage's edge, short of a drag: no tap either, even
+    # on someone whose figure reaches past the edge.
+    var keeper: Node2D = _panel._holder("keeper")
+    var stood: Vector2 = keeper.position
+    keeper.position = Vector2(size.x - 2.0, stood.y)
+    var edge := Vector2(_panel.stage.custom_minimum_size.x - 1.0, on_keeper.y)
+    _check("past the edge is on the keeper", _panel.person_at(edge + Vector2(3, 0)), "keeper")
+    _panel._on_stage_input(_press(edge))
+    let_go.position = edge + Vector2(3, 0)
+    _panel._on_stage_input(let_go)
+    _check("let go off the stage: no tap", [clicks, _panel._press], [["keeper"], {}])
+    keeper.position = stood
     _panel.person_clicked.disconnect(on_click)
 
     # The zoom stays while the window shows this room, and goes back to the
