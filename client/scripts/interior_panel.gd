@@ -1411,6 +1411,7 @@ func close() -> void:
     visible = false
     _shutting = false
     _after_walk = {}
+    _press = {}
     hide_tag()
     _hide_wear()
     set_process(false)
@@ -3377,6 +3378,8 @@ func zoom_to(steps: int, focus: Vector2) -> void:
     var to := zoomed_scale(_fit_k, _most_k, steps)
     if to == k or not visible:
         return
+    # The stage's size is its minimum (it shrinks to it), and the minimum is
+    # right at once where the size waits for the container's sort.
     var shown := stage.custom_minimum_size
     var at := Vector2(0.5, 0.5)
     if shown.x > 0.0 and shown.y > 0.0:
@@ -3699,14 +3702,14 @@ func _on_stage_input(event: InputEvent) -> void:
         return
     if event is InputEventMouseMotion:
         if not _press.is_empty():
-            # A press on a scrolling stage that moves far enough (in screen
-            # px) pans it — from where it was at the press, by the whole way
-            # moved, so small steps are not rounded away.
+            # A press that moves far enough (in screen px) is a drag, no tap;
+            # on a scrolling stage it pans — from where it was at the press,
+            # by the whole way moved, so small steps are not rounded away.
             var moved: Vector2 = event.position - Vector2(_press["at"])
-            if not bool(_press["drag"]) and scrolls() and (moved * _stretch).length() >= DRAG_START:
+            if not bool(_press["drag"]) and (moved * _stretch).length() >= DRAG_START:
                 _press["drag"] = true
                 hide_tag()
-            if bool(_press["drag"]):
+            if bool(_press["drag"]) and scrolls():
                 _set_pan(Vector2(_press["pan"]) - moved * _stretch / float(k))
             return
         # A tap's tag runs its time out: a touch screen sends motion with a
@@ -4415,6 +4418,11 @@ func _input(event: InputEvent) -> void:
             _touches[event.index] = event.position
         else:
             _touches.erase(event.index)
+            # Once a finger of it lifts, the pinch zooms no more: another
+            # finger's span is not measured from its start. It still holds
+            # off taps until the last finger lifts.
+            if not _pinch.is_empty():
+                _pinch["over"] = true
         if _touches.is_empty():
             _pinch = {}
         elif _touches.size() >= 2 and _pinch.is_empty() and visible:
@@ -4424,7 +4432,7 @@ func _input(event: InputEvent) -> void:
             hide_tag()
     elif event is InputEventScreenDrag and _touches.has(event.index):
         _touches[event.index] = event.position
-        if not _pinch.is_empty() and _touches.size() >= 2 and visible:
+        if not _pinch.is_empty() and not _pinch.has("over") and _touches.size() >= 2 and visible:
             var to := pinch_scale(int(_pinch["k"]), float(_pinch["span"]), _touch_span())
             if to != k:
                 zoom_to(to - _fit_k, _touch_centre() - stage.global_position)

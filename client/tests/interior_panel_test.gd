@@ -7293,6 +7293,30 @@ func _test_room_zoom() -> void:
     _check("all fingers up: the pinch is over", [_panel._pinch.is_empty(), _panel._touches.is_empty()], [true, true])
     _tap_stage(on_keeper)
     _check("the next tap is a tap", clicks, ["keeper"])
+
+    # Two fingers, one lifts, another lands: its span is not measured from
+    # the first pair's, so the room zooms no more until all fingers lift.
+    _panel._input(_touch(0, origin + on_keeper, true))
+    _panel._input(_touch(1, origin + on_keeper + Vector2(100, 0), true))
+    _panel._input(_touch(1, origin + on_keeper + Vector2(100, 0), false))
+    _panel._input(_touch(2, origin + on_keeper + Vector2(300, 0), true))
+    _panel._input(_drag(2, origin + on_keeper + Vector2(310, 0)))
+    _check("a finger of the pinch lifted: no more zoom", _panel.k, fit)
+    _panel._input(_touch(2, origin + on_keeper + Vector2(310, 0), false))
+    _panel._input(_touch(0, origin + on_keeper, false))
+    _check("all up: the pinch is over", _panel._pinch.is_empty(), true)
+
+    # In a room that fits, a press dragged onto someone is no tap on them.
+    _check("the room fits", _panel.scrolls(), false)
+    _panel._on_stage_input(_press(on_keeper + Vector2(0, 40)))
+    var move := InputEventMouseMotion.new()
+    move.position = on_keeper
+    _panel._on_stage_input(move)
+    var let_go := _press(on_keeper)
+    let_go.pressed = false
+    _panel._on_stage_input(let_go)
+    _check("a drag onto someone is no tap", clicks, ["keeper"])
+    _check("nor a pan", _panel._pan, Vector2.ZERO)
     _panel.person_clicked.disconnect(on_click)
 
     # The zoom stays while the window shows this room, and goes back to the
