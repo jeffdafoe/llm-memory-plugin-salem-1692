@@ -104,6 +104,10 @@ const TITLE_Z := 95
 const DRAG_START := 6.0
 ## Art px one wheel notch pans.
 const WHEEL_STEP := 16.0
+## The player zooms the room (LLM-1400) in whole steps of k, from the fit up to
+## where the window still shows this many art px of it from top to bottom
+## (about one person's height).
+const ZOOM_ROWS := 64.0
 const REFRESH_SECONDS := 0.5
 ## How long the windows take to follow a sudden change of light outside (a
 ## storm), in seconds for the whole way from dark to full day (LLM-1212).
@@ -520,8 +524,19 @@ var _clip: Control = null
 var _pan := Vector2.ZERO
 var _view := Vector2.ZERO
 var _centre_pan := false
-## A press on a scrolling stage, waiting to be a tap or a drag: {at, drag}.
+## A press on the stage, waiting to be a tap or (on a scrolling stage) a drag:
+## {at, pan, drag}.
 var _press: Dictionary = {}
+## The player's zoom (LLM-1400): whole steps of k above `_fit_k`, the scale at
+## which the room fits, up to `_most_k`. Back to the fit when the window opens
+## on a new room.
+var zoom_steps := 0
+var _fit_k := 1
+var _most_k := 1
+## Fingers down (index -> canvas position), and the pinch they make once two
+## are down: {k, span} as it began. Cleared when the last finger lifts.
+var _touches: Dictionary = {}
+var _pinch: Dictionary = {}
 var _background: Sprite2D = null
 ## The daylight in the room's windows and on its floor (the room's `daylight`
 ## sheet, LLM-1212), over the backdrop, which is the room at night: as opaque
@@ -914,6 +929,8 @@ func open(sid: String, in_room := "") -> void:
     _chore_beat = {}
     _sheet_retries = 0
     _sheet_retry_left = SHEET_RETRY_SECONDS
+    if not visible or sid != structure_id or in_room != room_name:
+        zoom_steps = 0
     if sid != structure_id or in_room != room_name:
         _assigned = {}
         _assigned_hands = {}
@@ -3200,7 +3217,10 @@ func _relayout() -> void:
     # The scale is the whole screen's, talk panel or not (LLM-1387): opening
     # the talk panel never shrinks the room; what no longer fits above it
     # scrolls.
-    k = maxi(pixel_scale_for(avail, size), MIN_PIXEL_SCALE)
+    _fit_k = maxi(pixel_scale_for(avail, size), MIN_PIXEL_SCALE)
+    _most_k = most_scale(avail, _fit_k)
+    k = zoomed_scale(_fit_k, _most_k, zoom_steps)
+    zoom_steps = k - _fit_k
     var talk := talk_height()
     if talk > 0.0:
         # The window's frame (title row, padding, "and N more") is what the
@@ -3329,6 +3349,43 @@ static func pixel_scale_for(avail_px: Vector2, art: Vector2) -> int:
 ## or on a side too big, whole art px as far as the window reaches.
 static func view_for(avail_px: Vector2, art: Vector2, scale: int) -> Vector2:
     return Vector2(minf(art.x, maxf(1.0, floorf(avail_px.x / scale))), minf(art.y, maxf(1.0, floorf(avail_px.y / scale))))
+
+
+## The most the player can zoom in `avail_px` (LLM-1400): the biggest whole
+## scale that still shows ZOOM_ROWS art px top to bottom, never below `fit`.
+static func most_scale(avail_px: Vector2, fit: int) -> int:
+    return maxi(fit, floori(avail_px.y / ZOOM_ROWS))
+
+
+## k at `steps` whole steps of zoom above `fit`, kept from `fit` to `most`.
+static func zoomed_scale(fit: int, most: int, steps: int) -> int:
+    return clampi(fit + steps, fit, maxi(fit, most))
+
+
+## The k a pinch asks for: the k it began at, grown or shrunk as the span
+## between the fingers, to the nearest whole step.
+static func pinch_scale(start_k: int, start_span: float, span: float) -> int:
+    if start_span <= 0.0 or span <= 0.0:
+        return start_k
+    return roundi(start_k * span / start_span)
+
+
+## Zoom to `steps` above the fit, the room's point under `focus` (stage-local)
+## kept where it is in the stage (LLM-1400): exactly so along a side the room
+## already overflows, where the stage keeps its size and place.
+func zoom_to(steps: int, focus: Vector2) -> void:
+    var to := zoomed_scale(_fit_k, _most_k, steps)
+    if to == k or not visible:
+        return
+    var shown := stage.custom_minimum_size
+    var at := Vector2(0.5, 0.5)
+    if shown.x > 0.0 and shown.y > 0.0:
+        at = (focus / shown).clamp(Vector2.ZERO, Vector2.ONE)
+    var art := _pan + at * _view
+    zoom_steps = to - _fit_k
+    hide_tag()
+    _relayout()
+    _set_pan(art - at * _view)
 
 
 ## Whether the room is bigger than the part shown.
@@ -3635,13 +3692,18 @@ func person_at(local: Vector2) -> String:
 
 
 func _on_stage_input(event: InputEvent) -> void:
+    # The first finger of a pinch also comes as the mouse: while the pinch
+    # lasts it is no tap, drag or hover (LLM-1400).
+    if not _pinch.is_empty() and (event is InputEventMouseMotion or event is InputEventMouseButton):
+        stage.accept_event()
+        return
     if event is InputEventMouseMotion:
         if not _press.is_empty():
             # A press on a scrolling stage that moves far enough (in screen
             # px) pans it — from where it was at the press, by the whole way
             # moved, so small steps are not rounded away.
             var moved: Vector2 = event.position - Vector2(_press["at"])
-            if not bool(_press["drag"]) and (moved * _stretch).length() >= DRAG_START:
+            if not bool(_press["drag"]) and scrolls() and (moved * _stretch).length() >= DRAG_START:
                 _press["drag"] = true
                 hide_tag()
             if bool(_press["drag"]):
@@ -3653,16 +3715,19 @@ func _on_stage_input(event: InputEvent) -> void:
             _show_tag(_hover_thing(event.position), 0.0)
     elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
         stage.accept_event()
-        if event.pressed and scrolls():
-            # Tap or drag is known on release.
+        if event.pressed:
+            # Tap, drag or the start of a pinch is known on release.
             _press = {"at": event.position, "pan": _pan, "drag": false}
-        elif event.pressed:
-            _tap(event.position)
         elif not _press.is_empty():
             var dragged := bool(_press["drag"])
             _press = {}
             if not dragged:
                 _tap(event.position)
+    elif event is InputEventMouseButton and event.pressed and event.is_command_or_control_pressed() \
+            and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+        # Ctrl+wheel zooms (LLM-1400) about the pointer; the plain wheel pans.
+        stage.accept_event()
+        zoom_to(zoom_steps + (1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else -1), event.position)
     elif event is InputEventMouseButton and event.pressed and scrolls():
         # The wheel scrolls up and down when the room is too tall, else along
         # (a wide room like the smithy); sideways wheels always along.
@@ -4337,6 +4402,44 @@ func _on_backdrop_input(event: InputEvent) -> void:
         if is_stall():
             dismiss()
         get_viewport().set_input_as_handled()
+
+
+## Two fingers on the screen pinch the room (LLM-1400): whole steps of zoom
+## about the point between them. Godot's web build sends a pinch as two
+## InputEventScreenDrag streams, never as InputEventMagnifyGesture, so the
+## window follows the fingers itself, as camera.gd does for the village
+## (LLM-704). In _input, so every finger is counted whatever is under it.
+func _input(event: InputEvent) -> void:
+    if event is InputEventScreenTouch:
+        if event.pressed:
+            _touches[event.index] = event.position
+        else:
+            _touches.erase(event.index)
+        if _touches.is_empty():
+            _pinch = {}
+        elif _touches.size() >= 2 and _pinch.is_empty() and visible:
+            _pinch = {"k": k, "span": _touch_span()}
+            # The first finger's press is no tap or drag now.
+            _press = {}
+            hide_tag()
+    elif event is InputEventScreenDrag and _touches.has(event.index):
+        _touches[event.index] = event.position
+        if not _pinch.is_empty() and _touches.size() >= 2 and visible:
+            var to := pinch_scale(int(_pinch["k"]), float(_pinch["span"]), _touch_span())
+            if to != k:
+                zoom_to(to - _fit_k, _touch_centre() - stage.global_position)
+            get_viewport().set_input_as_handled()
+
+
+## Between the first two fingers down: the distance, and the point halfway.
+func _touch_span() -> float:
+    var points: Array = _touches.values()
+    return (points[0] as Vector2).distance_to(points[1]) if points.size() >= 2 else 0.0
+
+
+func _touch_centre() -> Vector2:
+    var points: Array = _touches.values()
+    return ((points[0] as Vector2) + (points[1] as Vector2)) / 2.0
 
 
 func _unhandled_input(event: InputEvent) -> void:
