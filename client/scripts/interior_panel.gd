@@ -4407,8 +4407,9 @@ func _place_tag() -> void:
 ## building as its front door does. Asleep, the walk wakes them first (the
 ## engine's pc/move); from a room upstairs it takes them down and out, as the
 ## window's × did (LLM-787). Known on release: a press that moves DRAG_START
-## on the way is no tap, nor is one that goes down on the top bar's strip
-## (dimmed under the backdrop, not the village) or comes up on the window.
+## on the way is no tap, nor is one that goes down or comes up on the top
+## bar's strip (dimmed under the backdrop, not the village) or comes up on the
+## window.
 ## The click is taken either way, so it does not reach the village under the
 ## window. Esc closes a stall's window alone.
 func _on_backdrop_input(event: InputEvent) -> void:
@@ -4421,7 +4422,8 @@ func _on_backdrop_input(event: InputEvent) -> void:
         elif _backdrop_press != Vector2.INF:
             var moved: Vector2 = event.position - _backdrop_press
             _backdrop_press = Vector2.INF
-            if (moved * _stretch).length() < DRAG_START and not sheet.get_global_rect().has_point(event.position):
+            if (moved * _stretch).length() < DRAG_START and event.position.y >= top_bar_height() \
+                    and not sheet.get_global_rect().has_point(event.position):
                 dismiss()
         get_viewport().set_input_as_handled()
 
