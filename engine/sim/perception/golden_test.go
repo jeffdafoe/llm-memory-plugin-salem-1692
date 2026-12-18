@@ -8608,6 +8608,9 @@ func TestWaresWorthCueOnlyInCompanyWithOwnTrade(t *testing.T) {
 			sc.name == "distributor_underwater_resale" || // LLM-332: reseller in company with priced resale wares, one underwater
 			sc.name == "storekeeper_sells_flour_after_odd_sale" || // LLM-1360: reseller in company, one odd sale in his week
 			sc.name == "innkeeper_buys_flour_after_odd_sale" || // LLM-1360: the same counter from the buyer, who keeps flour on her own policy
+			sc.name == "storekeeper_sells_scarce_flour_live_pricing" || // LLM-1379: the LLM-1360 counter with live pricing
+			sc.name == "innkeeper_buys_scarce_flour_live_pricing" || // LLM-1379: the same, from the buyer
+			sc.name == "tailor_cloaks_glutted_live_pricing" || // LLM-1379: producer in company, her own glutted cloaks
 			sc.name == "innkeeper_fried_meat_below_makings_cost" || // LLM-475: producer in company, priced own ware sold under its makings cost
 			sc.name == "miller_flour_wholesale_earns_nothing" || // LLM-475: wholesale producer in company — cost sentence restored to the channel line
 			sc.name == "miller_offered_parity_swap_for_flour" || // LLM-598: wholesale producer in company weighing a barter offer — the cue's figures are what the offer verdict must agree with

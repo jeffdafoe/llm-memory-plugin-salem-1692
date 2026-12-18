@@ -90,6 +90,17 @@ type ForgeChoiceItem struct {
 	// input applies, because then the base-rate WorkPhrase is not the batch's time
 	// and "takes about 4 hours without X" would be false.
 	MissingSpeeds []string
+
+	// Glut marks a good the village has left unsold this past while at a village
+	// price under what its makings cost the producer (marketGlut, LLM-1379; live
+	// pricing only). The scene then drops its "running low" nudge and states the
+	// loss instead: an empty shelf alone is no reason to make more of a good that
+	// does not sell and would sell at a loss. The good stays on the menu — the
+	// produce tool rides this cue, and the choice stays the keeper's.
+	// GlutVillageUnit and GlutCost are the two figures the loss line names.
+	Glut            bool
+	GlutVillageUnit int
+	GlutCost        makingsCost
 }
 
 // ForgeShortage is a standing village shortage of a good the producer makes
@@ -167,6 +178,7 @@ func buildForgeChoice(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 			continue
 		}
 		soldUnits, _ := sellerRecentSales(snap, actorID, e.Item, restockSalesWindow)
+		glutPrice, glutCost, glut := marketGlut(snap, actorID, e.Item)
 		items = append(items, ForgeChoiceItem{
 			Noun:        itemPlural(snap, e.Item),
 			itemKind:    e.Item,
@@ -181,6 +193,10 @@ func buildForgeChoice(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 			Shortage:    standingShortage(snap, actorSnap, e.Item),
 
 			MissingSpeeds: missingSpeedInputs(snap, recipe, actorSnap.Inventory),
+
+			Glut:            glut,
+			GlutVillageUnit: glutPrice.Unit,
+			GlutCost:        glutCost,
 		})
 	}
 	if len(items) == 0 {
@@ -441,7 +457,12 @@ func tradeGoodScene(it ForgeChoiceItem) string {
 			s.WriteString("You have no " + noun + " on hand")
 		}
 	case StockLow:
-		s.WriteString("Your stock of " + noun + " is running low")
+		if it.Glut {
+			// LLM-1379: the same stock, stated as a fact, not as a want.
+			s.WriteString("You have some " + noun + " on hand")
+		} else {
+			s.WriteString("Your stock of " + noun + " is running low")
+		}
 	case StockAmple:
 		s.WriteString("You have a fair stock of " + noun)
 	}
@@ -451,6 +472,14 @@ func tradeGoodScene(it ForgeChoiceItem) string {
 	if sh := it.Shortage; sh != nil {
 		s.WriteString(", and " + sanitizeInline(sh.Where) + " has been without " + sanitizeInline(sh.Good) +
 			" for " + dayCountPhrase(sh.Days) + " — none is to be had in the village.")
+	} else if it.Glut {
+		// LLM-1379: the village-wide read replaces the actor's own sell-through
+		// here — his own week can look quiet for reasons of his own, and it is
+		// the village's unsold stock that makes another batch a loss.
+		s.WriteString(", but " + movementPhrase(sim.MarketMovementUnsold) + ".")
+		s.WriteString(" The village price is about " + coinsPhrase(it.GlutVillageUnit) + " each, and the makings run you " +
+			makingsCostPhrase(TradeValueItem{CostBatch: it.GlutCost.Batch, CostQty: it.GlutCost.Qty, CostFloor: it.GlutCost.Floor}) +
+			makingsMarginPhrase(makingsMarginBelowCost) + ".")
 	} else {
 		switch it.Movement {
 		case MovementBrisk:

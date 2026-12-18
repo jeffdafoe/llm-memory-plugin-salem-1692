@@ -271,6 +271,15 @@ type RestockItemView struct {
 	BuyAnchorUnit     int
 	BuyAnchorObserved bool
 
+	// VillageUnit is the village market price (LLM-1379), set only with
+	// pricing_engine_assist = live and a price on record. It then replaces the
+	// buy anchor in the overpay guard ("pay much above that and you're
+	// overpaying"): one price for the whole village, worked out from supply and
+	// demand, rather than a few suppliers' recent sales or the catalog seed. The
+	// margin verdict below keeps the buy anchor, because it states what the
+	// keeper is buying AT, which the village price is not.
+	VillageUnit int
+
 	// ResaleUnit is the reseller's OWN realized per-unit resale rate for this item
 	// over the window (its sellerGoingPrice, nearest-rounded), 0 with no sale on
 	// record (LLM-385). The buying-in anchor above is the market/supplier going-rate;
@@ -555,6 +564,10 @@ func buildRestocking(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		if !buyAnchorObserved {
 			buyAnchor = catalogBulkRate(snap, e.Item)
 		}
+		villageUnit := 0
+		if vp, live := liveVillagePrice(snap, e.Item); live {
+			villageUnit = vp.Unit
+		}
 		items = append(items, RestockItemView{
 			Kind:                          e.Item,
 			ItemLabel:                     itemDisplayLabel(snap, e.Item),
@@ -569,6 +582,7 @@ func buildRestocking(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 			AffordableQty:                 affordable,
 			BuyAnchorUnit:                 buyAnchor,
 			BuyAnchorObserved:             buyAnchorObserved,
+			VillageUnit:                   villageUnit,
 			ResaleUnit:                    resaleUnit,
 			RecentSalesUnits:              salesUnits,
 			RecentBuyUnits:                boughtUnits,
@@ -1551,7 +1565,11 @@ func renderRestocking(b *strings.Builder, v *RestockingView) {
 			// last-paid when there is no margin verdict), phrased lived-vs-seed per
 			// LLM-295; the resale ceiling keeps its LLM-385 wording, referring to
 			// "your resale rate" rather than the rounded integer (code_review).
-			if it.BuyAnchorUnit > 0 {
+			if it.VillageUnit > 0 {
+				// LLM-1379, live pricing: the village price is the going rate.
+				fmt.Fprintf(b, " The village price is about %s each — pay much above that and you're overpaying.",
+					coinsPhrase(it.VillageUnit))
+			} else if it.BuyAnchorUnit > 0 {
 				if it.BuyAnchorObserved {
 					fmt.Fprintf(b, " Of late it has been going for about %s each — pay much above that and you're overpaying.",
 						coinsPhrase(it.BuyAnchorUnit))

@@ -268,6 +268,14 @@ type TradeValueItem struct {
 	BulkObserved bool
 	ShopUnit     int
 	ShopObserved bool
+
+	// VillageUnit / Movement carry the village market price (LLM-1379), set only
+	// with pricing_engine_assist = live and a price on record (liveVillagePrice).
+	// VillageUnit then takes the place of the Low-High range on the retail line;
+	// Movement adds a few words on how the good moves in the village. Both zero
+	// otherwise, and the line reads as before.
+	VillageUnit int
+	Movement    sim.MarketMovement
 }
 
 // buildTradeValue builds the wares-worth view for an actor that has goods of its
@@ -394,60 +402,18 @@ func buildTradeValue(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		// For a produced good with real recipe inputs, estimate the cost of goods —
 		// the produce-side sibling of the reseller cost-basis clause (LLM-226).
 		// Each input is priced by the actor's own recent purchases (what it actually
-		// pays for its milk), falling back to the input's catalog price (wholesale,
-		// else retail) when it has no purchase history. An input priceable by
-		// neither is left out of the sum and flags the total as a floor.
+		// pays for its milk), falling back to the input's catalog price when it has
+		// no purchase history (producedMakingsCost, market_price.go — shared with
+		// the trade scene's glut line so the two read one sum).
 		//
 		// Two sums, for the same reason as the sale price above: costBatch prices each
 		// input at its middle purchase and is what the line shows; realBatch prices it
 		// at all the coins over all the units and is what the verdict judges.
 		costBatch, costQty, costFloor := 0, 0, false
 		realBatch := 0
-		if !isResale && len(recipe.Inputs) > 0 {
-			costQty = recipe.OutputQty
-			if costQty <= 0 {
-				costQty = 1
-			}
-			for _, in := range recipe.Inputs {
-				// LLM-475: a durable tool is a presence requirement that WEARS, never
-				// an input consumed by the batch (tool_wear.go) — so it is not a cost
-				// of these makings at all. Charging the whole skillet against every
-				// serving told Hannah Boggs her fried meat cost ~10 coins to make when
-				// the meat alone was ~5, and every honest sale read as a loss against
-				// her never-sell-below-cost coda. No amortization: the tool's own
-				// replacement is a restock the reorder floor already drives.
-				if sim.DurableToolUses(snap.ItemKinds, in.Item) > 0 {
-					continue
-				}
-				unitCost, realCost := 0, 0
-				// History rounds UP, unlike paidUnit's nearest-rounding: paidUnit
-				// reports what was paid, this feeds a don't-sell-below-this floor,
-				// where rounding a bulk-bought cheap input (1 coin for 10 milk)
-				// down to a free ingredient silently understates the cost the
-				// clause exists to reveal. Zero-coin history is no price signal —
-				// fall through to the catalog.
-				if paid := buyerGoingPrice(snap, actorID, in.Item, restockSalesWindow); paid.known() {
-					unitCost = paid.ceil()
-					units, coins := buyerRecentPurchases(snap, actorID, in.Item, restockSalesWindow)
-					realCost = goingPrice{coins: int64(coins), units: int64(units)}.ceil()
-				} else if inRecipe := snap.Recipes[in.Item]; inRecipe != nil {
-					unitCost = inRecipe.WholesalePrice
-					if unitCost <= 0 {
-						unitCost = inRecipe.RetailPrice
-					}
-					realCost = unitCost
-				}
-				if unitCost <= 0 {
-					costFloor = true
-					continue
-				}
-				costBatch += in.Qty * unitCost
-				realBatch += in.Qty * realCost
-			}
-			if costBatch <= 0 {
-				// No positive input cost was found — no useful cost signal, omit the clause.
-				costQty, costFloor = 0, false
-			}
+		if !isResale {
+			c := producedMakingsCost(snap, actorID, recipe)
+			costBatch, realBatch, costQty, costFloor = c.Batch, c.Real, c.Qty, c.Floor
 		}
 		// LLM-475: judge the good's realized SALE rate against its own makings cost.
 		// Sits here, BEFORE the wholesale branch below, so it depends on nothing that
@@ -582,6 +548,29 @@ func buildTradeValue(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		if shownUnit > spokenMakingsUnit(costBatch, costQty, costFloor) {
 			makingsTier = makingsMarginNone
 		}
+		// LLM-1379, live pricing only: a good the village has left unsold this
+		// past while, at a village price under what its makings cost this actor,
+		// is made at a loss whether or not he has sold any himself — so the
+		// "(a loss)" verdict shows. It sits beside the village price on the line,
+		// which is the figure it judges (marketGlut). The ask floor above is left
+		// alone: it acts on a loss proven by his own sales, and asking more for a
+		// good nobody buys is not the remedy.
+		villageUnit := 0
+		var movement sim.MarketMovement
+		if vp, live := liveVillagePrice(snap, item); live {
+			villageUnit, movement = vp.Unit, vp.Movement
+			if !isResale {
+				if _, _, glut := marketGlut(snap, actorID, item); glut {
+					makingsTier = makingsMarginBelowCost
+				}
+			}
+			// The wholesale line's "folk pay ... in the shops" falls back to the
+			// catalog retail until shops have sales on record; the village price
+			// is the better stand-in.
+			if wholesaleTo != "" && !shopObserved {
+				shopUnit = vp.Unit
+			}
+		}
 		// LLM-609: what of this good is spoken for by the actor's own bench. Keyed
 		// on the recipe EXISTING in the policy, never on it being runnable this
 		// minute: gating on "can he run a batch right now" recreates the LLM-608
@@ -634,6 +623,8 @@ func buildTradeValue(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 			BulkObserved:      bulkObserved,
 			ShopUnit:          shopUnit,
 			ShopObserved:      shopObserved,
+			VillageUnit:       villageUnit,
+			Movement:          movement,
 		})
 	}
 	// Produced goods first, so a kind somehow listed under both sources values as
@@ -928,15 +919,29 @@ func renderTradeValue(b *strings.Builder, v *TradeValueView) {
 			if sentence != "" {
 				sentence = strings.ToUpper(sentence[:1]) + sentence[1:]
 			}
+			// LLM-1379: with live pricing, how the good moves in the village.
+			moving := ""
+			if phrase := movementPhrase(it.Movement); phrase != "" {
+				moving = "; " + phrase
+			}
 			fmt.Fprintf(b,
-				"- %s: your own produce — it sells in bulk to %s, whose shop stocks it for the village, not to folk directly. %s%s. Send other buyers to %s.%s\n",
-				label, to, sentence, makingsMarginPhrase(it.MakingsMargin), to, keepBack,
+				"- %s: your own produce — it sells in bulk to %s, whose shop stocks it for the village, not to folk directly. %s%s%s. Send other buyers to %s.%s\n",
+				label, to, sentence, makingsMarginPhrase(it.MakingsMargin), moving, to, keepBack,
 			)
 			continue
 		}
 		worth := fmt.Sprintf("%s each", coinsPhrase(it.High))
 		if it.Low != it.High {
 			worth = fmt.Sprintf("%d to %s each", it.Low, coinsPhrase(it.High))
+		}
+		// LLM-1379: with live pricing the village market price replaces the fixed
+		// catalog range — one figure that follows supply and demand — and the
+		// movement words say why it stands where it does.
+		if it.VillageUnit > 0 {
+			worth = fmt.Sprintf("the village price is about %s each", coinsPhrase(it.VillageUnit))
+			if phrase := movementPhrase(it.Movement); phrase != "" {
+				worth += ", and " + phrase
+			}
 		}
 		// Cost basis first (what a resold good cost you), then the achieved sale price;
 		// together they bracket the markup. Each clause is omitted when its value is 0.

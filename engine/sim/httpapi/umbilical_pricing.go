@@ -60,6 +60,9 @@ type PricingRowDTO struct {
 	CostFloor     float64 `json:"cost_floor"`
 	CostFloorNote string  `json:"cost_floor_note,omitempty"`
 	Override      string  `json:"override,omitempty"`
+	// Movement is the tier villagers are told in words when pricing is live:
+	// snapped_up, steady, slow, unsold, or empty (nothing to say).
+	Movement string `json:"movement,omitempty"`
 }
 
 // UmbilicalPricingDTO is the GET /pricing response.
@@ -135,6 +138,7 @@ func umbilicalPricingFromReport(report sim.PricingReportData) UmbilicalPricingDT
 			CostFloor:     round2(r.CostFloor),
 			CostFloorNote: r.CostFloorNote,
 			Override:      r.Override,
+			Movement:      string(r.Movement),
 		}
 		if r.CoverKnown {
 			c := round2(r.Cover)

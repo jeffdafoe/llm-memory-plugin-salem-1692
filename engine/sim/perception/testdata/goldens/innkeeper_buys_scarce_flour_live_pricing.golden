@@ -1,0 +1,28 @@
+# Your turn
+
+## Since your last turn
+(nothing specific — this is a routine check-in)
+
+
+## You
+Coins in your purse: 80.
+
+## Around you
+You are inside the General Store, with the storekeeper.
+It is morning in the village.
+It is about 9:15 in the morning.
+
+You keep your trade at the Inn (destination: inn) — you can head back there whenever you wish.
+
+It is your working hours and you are away from your post at the Inn (you close at 6 in the evening).
+
+## What your wares fetch
+What your wares fetch in coin — use it to set a fair price or weigh a trade:
+- flour: the village price is about 6 coins each, and folk snap up all there is; you have lately paid about 5 coins each for it.
+
+## Restocking
+Your shop stock of these bought-in goods is running low. You choose how much to buy.
+- You have 0 flour on hand and room for 6 more at the most. The village price is about 6 coins each — pay much above that and you're overpaying. You've bought about 15 of these this past week, sold only 0, and used or traded the rest. Your 80 coins cover about 5 at what you last paid.
+  - Josiah Thorne is here with you and sells flour. Buy it now — call pay_with_item with seller "Josiah Thorne", item "flour", a qty up to 6, a payment: coins (amount), goods you carry (pay_items), or both, with consume_now false, and your handoff line in say. Do not speak first: speaking ends your turn, and the offer would never be made. They will accept or counter your offer.
+
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

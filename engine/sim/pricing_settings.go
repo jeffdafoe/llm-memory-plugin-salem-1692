@@ -70,8 +70,10 @@ const (
 	// PricingAssistShadow — prices are worked out and logged, nothing reaches a
 	// prompt. The state to watch and tune in.
 	PricingAssistShadow PricingAssist = "shadow"
-	// PricingAssistLive — prices go into prompts. In this first part of LLM-1379
-	// it behaves like shadow; the prompt change is part 2.
+	// PricingAssistLive — prices go into prompts as well: the wares cue, the
+	// buyer's going rate, the movement words and the production cues read them
+	// (perception/market_price.go). Snapshot.PricingAssist carries the switch to
+	// the prompt layer.
 	PricingAssistLive PricingAssist = "live"
 )
 

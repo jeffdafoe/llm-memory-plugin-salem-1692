@@ -2874,6 +2874,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 		HomeBakeInitiators:            homeBakeInitiatorSet(w),
 		LodgingCheckOutMinute:         w.Settings.LodgingCheckOutHour * 60,
 		RestockReorderPct:             w.Settings.RestockReorderPct,
+		PricingAssist:                 effectivePricingAssist(w.Settings.Pricing),
 		StallWearRepairThreshold:      w.Settings.StallWearRepairThreshold,
 		StallWearDegradeThreshold:     w.Settings.StallWearDegradeThreshold,
 		EquipmentServiceDueThreshold:  w.Settings.EquipmentServiceDueThreshold,
