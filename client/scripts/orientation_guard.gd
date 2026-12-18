@@ -83,8 +83,13 @@ const FULLSCREEN_LISTENER_JS := """
 const TOUCH_TEXT_SCALE := 1.5
 ## Speech bubbles grow only slightly on touch (Jeff, LLM-705).
 const BUBBLE_TOUCH_TEXT_SCALE := 1.2
+## A touch screen whose short side is under this many CSS px is a phone
+## (LLM-1402). Phones are about 360 to 430 CSS px across their short side,
+## tablets about 600 and more (an iPad mini is 744).
+const PHONE_MAX_SHORT_SIDE := 500.0
 
 var _enabled := false
+var _phone := false
 var _covering := false
 var _cover: ColorRect = null
 var _touch_text := false
@@ -101,6 +106,11 @@ func _ready() -> void:
     if not _enabled:
         return
     _touch_text = true
+    # screen.width and screen.height are CSS px, so the device pixel ratio does
+    # not enter. The short side is the same in both orientations.
+    var screen_size: Variant = JavaScriptBridge.eval("[screen.width || 0, screen.height || 0]", true)
+    if screen_size is Array and screen_size.size() == 2:
+        _phone = is_phone_screen(true, Vector2(float(screen_size[0]), float(screen_size[1])))
     # Text with no font size of its own (login fields, toasts, plain buttons).
     # Set here, before the main scene builds its UI.
     ThemeDB.fallback_font_size = text_size(ThemeDB.fallback_font_size)
@@ -122,6 +132,18 @@ func text_size(px: int, touch_scale: float = TOUCH_TEXT_SCALE) -> int:
 ## True on a tablet or phone (web; see is_touch_device).
 func is_touch() -> bool:
     return _touch_text
+
+## True on a phone (web; see is_phone_screen). A phone is also is_touch().
+func is_phone() -> bool:
+    return _phone
+
+## A phone: a touch device whose screen's short side, in CSS px, is under
+## PHONE_MAX_SHORT_SIDE. The window size cannot tell: the 1280x720 design
+## stretches with aspect "expand", so the visible rect is never smaller than
+## the design on any device.
+static func is_phone_screen(touch_device: bool, screen_css: Vector2) -> bool:
+    var short_side := minf(screen_css.x, screen_css.y)
+    return touch_device and short_side > 0.0 and short_side < PHONE_MAX_SHORT_SIDE
 
 ## A tablet or phone: a touch screen on anything but Windows or ChromeOS. The
 ## pointer media queries are not used: Chrome on a docked Surface (lid shut,

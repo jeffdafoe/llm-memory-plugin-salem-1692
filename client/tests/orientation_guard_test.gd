@@ -22,6 +22,7 @@ const TESTS := [
     "_test_text_size_scales_only_on_touch",
     "_test_touch_device_decision",
     "_test_cover_decision_matrix",
+    "_test_phone_decision",
     "_test_pointer_event_classification",
     "_test_covering_guard_eats_taps_first",
     "_test_guard_stays_first_when_root_child_added",
@@ -131,6 +132,26 @@ func _test_cover_decision_matrix() -> void:
     _check("square tablet does not cover", _guard_script.should_cover(true, Vector2i(1500, 1500)), false)
     _check("narrow desktop window does not cover", _guard_script.should_cover(false, Vector2i(600, 900)), false)
     _check("desktop landscape does not cover", _guard_script.should_cover(false, Vector2i(1920, 1080)), false)
+    _done()
+
+
+## LLM-1402: a phone by its screen's short side in CSS px (screen.width and
+## screen.height are CSS px at any device pixel ratio, and the short side is
+## the same in either orientation).
+func _test_phone_decision() -> void:
+    _check("iPhone 14 landscape is a phone", _guard_script.is_phone_screen(true, Vector2(844, 390)), true)
+    _check("iPhone 14 portrait is a phone", _guard_script.is_phone_screen(true, Vector2(390, 844)), true)
+    _check("Pixel 8 is a phone", _guard_script.is_phone_screen(true, Vector2(412, 915)), true)
+    _check("iPhone Pro Max is a phone", _guard_script.is_phone_screen(true, Vector2(932, 430)), true)
+    _check("small Android phone is a phone", _guard_script.is_phone_screen(true, Vector2(640, 360)), true)
+    _check("Android tablet is not a phone", _guard_script.is_phone_screen(true, Vector2(1280, 800)), false)
+    _check("Samsung Tab is not a phone", _guard_script.is_phone_screen(true, Vector2(1138, 712)), false)
+    _check("iPad mini is not a phone", _guard_script.is_phone_screen(true, Vector2(1133, 744)), false)
+    _check("phone-size desktop window is not a phone", _guard_script.is_phone_screen(false, Vector2(844, 390)), false)
+    _check("unknown screen size is not a phone", _guard_script.is_phone_screen(true, Vector2.ZERO), false)
+    var guard: CanvasLayer = _guard_script.new()
+    _check("off the web: not a phone", guard.is_phone(), false)
+    guard.free()
     _done()
 
 
