@@ -74,7 +74,11 @@ BEGIN
            occupied_night_only = EXCLUDED.occupied_night_only, render_scale = EXCLUDED.render_scale;
 
     -- A hand-added state, tag, light or slot is taken away again: the pile
-    -- has one plain state and nothing else.
+    -- has one plain state and nothing else. A placement showing a hand-added
+    -- state would be left pointing at no state, so that stops the migration.
+    IF EXISTS (SELECT 1 FROM village_object WHERE asset_id = woodpile AND id <> pile AND current_state <> 'default') THEN
+        RAISE EXCEPTION 'LLM-1383: a Bloomery Woodpile placement shows a state other than default; set it back first';
+    END IF;
     DELETE FROM asset_state_tag t USING asset_state s WHERE s.id = t.state_id AND s.asset_id = woodpile;
     DELETE FROM asset_state_light l USING asset_state s WHERE s.id = l.state_id AND s.asset_id = woodpile;
     DELETE FROM asset_state WHERE asset_id = woodpile AND state <> 'default';
@@ -92,9 +96,10 @@ BEGIN
                                        refresh_mode, refresh_period_hours, dwell_amount, dwell_period_minutes, gather_item)
     VALUES (woodpile, NULL, 0, 10, 10, 'periodic', 24, NULL, NULL, 'firewood');
 
-    -- 3. The ironmaster's pile, where it stands live.
-    UPDATE village_object SET asset_id = woodpile, x = pile_x, y = pile_y
-     WHERE id = pile AND (asset_id, x, y) IS DISTINCT FROM (woodpile, pile_x, pile_y);
+    -- 3. The ironmaster's pile, where it stands live. The new asset has only
+    -- its 'default' state, so the pile shows that one.
+    UPDATE village_object SET asset_id = woodpile, x = pile_x, y = pile_y, current_state = 'default'
+     WHERE id = pile AND (asset_id, x, y, current_state) IS DISTINCT FROM (woodpile, pile_x, pile_y, 'default');
 
     -- Checks: every authored column, read back.
     IF NOT EXISTS (
@@ -130,7 +135,8 @@ BEGIN
                              (NULL::text, 0, 10, 10, 'periodic', 24, NULL::integer, NULL::integer, 'firewood')) THEN
         RAISE EXCEPTION 'LLM-1383: the Bloomery Woodpile rest default is not as authored';
     END IF;
-    IF EXISTS (SELECT 1 FROM village_object WHERE id = pile AND (asset_id, x, y) IS DISTINCT FROM (woodpile, pile_x, pile_y)) THEN
+    IF EXISTS (SELECT 1 FROM village_object WHERE id = pile
+                AND (asset_id, x, y, current_state) IS DISTINCT FROM (woodpile, pile_x, pile_y, 'default')) THEN
         RAISE EXCEPTION 'LLM-1383: the Furnace Wood Pile is not the Bloomery Woodpile at (3251, 271)';
     END IF;
 END $$;

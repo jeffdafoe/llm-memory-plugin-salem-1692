@@ -20,10 +20,11 @@ DECLARE
     pile     CONSTANT uuid := 'e726445c-0495-451b-9b0d-180695681d59';
 BEGIN
     IF EXISTS (SELECT 1 FROM village_object WHERE id = pile AND asset_id = woodpile)
-       AND NOT EXISTS (SELECT 1 FROM asset WHERE id = large) THEN
-        RAISE EXCEPTION 'LLM-1383 down: Wood Pile (Large) is not in the catalog, so the Furnace Wood Pile has no art to go back to';
+       AND NOT EXISTS (SELECT 1 FROM asset a JOIN asset_state s ON s.asset_id = a.id AND s.state = a.default_state WHERE a.id = large) THEN
+        RAISE EXCEPTION 'LLM-1383 down: Wood Pile (Large) and its default state are not in the catalog, so the Furnace Wood Pile has no art to go back to';
     END IF;
-    UPDATE village_object SET asset_id = large, x = 3216, y = 304 WHERE id = pile AND asset_id = woodpile;
+    UPDATE village_object o SET asset_id = large, x = 3216, y = 304, current_state = a.default_state
+      FROM asset a WHERE a.id = large AND o.id = pile AND o.asset_id = woodpile;
     IF EXISTS (SELECT 1 FROM village_object WHERE asset_id = woodpile) THEN
         RAISE EXCEPTION 'LLM-1383 down: a placement other than the Furnace Wood Pile uses the Bloomery Woodpile; remove it first';
     END IF;

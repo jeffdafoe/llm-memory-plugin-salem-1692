@@ -714,12 +714,17 @@ WOODPILE_ASSET_ID = "fa2c2ff1-8527-4cee-9a0f-28406c37b3a0"
 WOODPILE_BOX = (8, 98, 60, 138)
 
 
-def paint_woodpile():
+def paint_woodpile_uncut():
     """The firewood alone, painted where it stood in the shed's frame and
-    finished the way the shed is, then cut out: one frame."""
+    finished the way the shed is: the whole shed-sized frame."""
     lay, d, shade, sd = canvas()
     firewood(d, sd, random.Random(SEED + 9))
-    return finish(lay, shade).crop(WOODPILE_BOX)
+    return finish(lay, shade)
+
+
+def paint_woodpile():
+    """The woodpile's one frame: WOODPILE_BOX cut out of the uncut paint."""
+    return paint_woodpile_uncut().crop(WOODPILE_BOX)
 
 
 def woodpile_anchor_px():
@@ -751,9 +756,14 @@ def woodpile_catalog_text():
 
 
 def check_woodpile(out_dir):
-    """The pile's sheet is exactly a fresh paint, none of its art touches the
-    frame edge (the box cuts nothing off), and its manifest is what the art
-    dictates."""
+    """The box cuts none of the pile's art off (a loose split or a patch of
+    shadow apart from the pile included), the pile's sheet is exactly a
+    fresh paint, none of its art touches the frame edge, and its manifest is
+    what the art dictates."""
+    l, t, r, b = paint_woodpile_uncut().getbbox()
+    if not (l > WOODPILE_BOX[0] and t > WOODPILE_BOX[1] and r < WOODPILE_BOX[2] and b < WOODPILE_BOX[3]):
+        print("bloomery: the woodpile's art %s is not inside WOODPILE_BOX %s (widen the box)" % ((l, t, r, b), WOODPILE_BOX))
+        return False
     path = os.path.join(out_dir, WOODPILE + ".png")
     if not os.path.exists(path):
         print("bloomery: %s is missing (rerun bloomery.py)" % os.path.basename(path))
