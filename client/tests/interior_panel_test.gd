@@ -45,6 +45,7 @@ const TESTS := [
     "_test_smithy_quench_dips",
     "_test_scrolling_stage",
     "_test_room_keeps_above_talk",
+    "_test_room_zoom",
     "_test_main_sync_stall",
     "_test_main_sync_stall_on_state_events",
     "_test_close_glyph_in_font",
@@ -753,12 +754,12 @@ func _test_click_to_talk() -> void:
     click.button_index = MOUSE_BUTTON_LEFT
     click.pressed = true
     click.position = (Vector2(_panel.room["keeper"]["x"], _panel.room["keeper"]["y"]) + Vector2(0, -10)) * 4
-    _panel._on_stage_input(click)
+    _tap_stage(click.position)
     _check("a click on a person opens the talk panel", talk.get("opened"), 1)
     _check("talk sits above the room", talk.layer > _panel.layer, true)
     _check("the room stays open behind the talk", _panel.is_open(), true)
     click.position = Vector2(2, 2) * 4
-    _panel._on_stage_input(click)
+    _tap_stage(click.position)
     _check("a click on bare floor opens nothing", talk.get("opened"), 1)
 
     _panel.person_clicked.disconnect(on_click)
@@ -1653,46 +1654,46 @@ func _test_name_tags() -> void:
     var on_click := func(id: String): clicked.append(id)
     _panel.person_clicked.connect(on_click)
     _panel._on_stage_input(_motion(_at_art(Vector2(64, 4))))
-    _panel._on_stage_input(_press(_at_art(hand.position + Vector2(0, -10))))
+    _tap_stage(_at_art(hand.position + Vector2(0, -10)))
     _check("a tap on the hand: the tag, and talk opens", [_tag_text(), clicked], [[true, "Abraham Warren", "Worker"], ["hand"]])
     _panel._on_stage_input(_motion(_at_art(Vector2(64, 4))))
     _check("a tap's tag stays as the pointer moves off", _panel.tag.visible, true)
     _panel._update_tag(_panel.TAG_SECONDS + 0.1)
     _check("then goes", _panel.tag.visible, false)
-    _panel._on_stage_input(_press(_at_art(on_nails)))
+    _tap_stage(_at_art(on_nails))
     _check("a tap on a good: its tag, no talk", [_panel.tag_name.text, clicked.size()], ["Nails", 1])
-    _panel._on_stage_input(_press(_at_art(Vector2(64, 4))))
+    _tap_stage(_at_art(Vector2(64, 4)))
     _check("a tap on nothing takes a tapped tag down", _panel.tag.visible, false)
     _check("a good with no description: none shown", _panel.tag_text.visible, false)
 
     # LLM-894: a tap on a good with a description shows it under the name, and
     # the tag stays past its time and as the pointer moves, until the next tap.
-    _panel._on_stage_input(_press(_at_art(pile.position + Vector2(8, 20))))
+    _tap_stage(_at_art(pile.position + Vector2(8, 20)))
     _check("a tap on a described good: its description",
         [_panel.tag_name.text, _panel.tag_text.visible, _panel.tag_text.text], ["Horseshoe", true, "A horseshoe of wrought iron."])
     _panel._update_tag(_panel.TAG_SECONDS + 0.1)
     _panel._on_stage_input(_motion(_at_art(keeper.position + Vector2(0, -10))))
     _check("the description stays past the tag's time and as the pointer moves",
         [_panel.tag.visible, _panel.tag_name.text], [true, "Horseshoe"])
-    _panel._on_stage_input(_press(_at_art(Vector2(64, 4))))
+    _tap_stage(_at_art(Vector2(64, 4)))
     _check("a tap on nothing takes the description down", _panel.tag.visible, false)
-    _panel._on_stage_input(_press(_at_art(pile.position + Vector2(8, 20))))
+    _tap_stage(_at_art(pile.position + Vector2(8, 20)))
     _panel._request_wares()
     _panel._update_tag(0.01)
     _check("a wares read redraws the shelf and the description stays",
         [_panel.tag.visible, _panel.tag_text.visible, is_instance_valid(_panel._tag_on.get("node"))], [true, true, true])
     # The pile was redrawn: the tap needs its new drawing.
     pile = _panel._goods_back.get_child(0)
-    _panel._on_stage_input(_press(_at_art(Vector2(64, 4))))
+    _tap_stage(_at_art(Vector2(64, 4)))
     _check("after a redraw, a tap on nothing still takes it down", _panel.tag.visible, false)
-    _panel._on_stage_input(_press(_at_art(pile.position + Vector2(8, 20))))
+    _tap_stage(_at_art(pile.position + Vector2(8, 20)))
     _check("the redrawn good opens its description", _panel.tag_text.visible, true)
     _panel.set_wares([{"item": "nail", "display_label": "Nails", "stock": "few"}])
     _panel._update_tag(0.01)
     _check("the good sold out: the description goes", _panel.tag.visible, false)
     _panel._request_wares()
     # A touch screen sends motion with the tap: the tag still runs its time out.
-    _panel._on_stage_input(_press(_at_art(hand.position + Vector2(0, -10))))
+    _tap_stage(_at_art(hand.position + Vector2(0, -10)))
     _panel._on_stage_input(_motion(_at_art(hand.position + Vector2(0, -10))))
     _check("motion after a tap keeps the tap's time", _panel._tag_left > 0.0, true)
     _panel._update_tag(_panel.TAG_SECONDS + 0.1)
@@ -1767,11 +1768,11 @@ func _check_bed_and_door(beds: Array, went: Array, walked: Array) -> void:
     var woke := []
     var on_wake := func(): woke.append(true)
     _panel.wake_tapped.connect(on_wake)
-    _panel._on_stage_input(_press(Vector2(32, 66) * 4))
+    _tap_stage(Vector2(32, 66) * 4)
     _check("the bed: to the bedside first", [beds, walked], [[], [Vector2i(3, 5)]])
     _arrive_at(Vector2i(3, 5))
     _check("by the bed: to bed", beds, [true])
-    _panel._on_stage_input(_press(Vector2(82, 126) * 4))
+    _tap_stage(Vector2(82, 126) * 4)
     _check("the door: walk to it", [went, walked], [[], [Vector2i(3, 5), Vector2i(4, 7)]])
     _arrive_at(Vector2i(4, 7))
     _check("at the door: it opens first (LLM-1233)", went, [])
@@ -1781,19 +1782,19 @@ func _check_bed_and_door(beds: Array, went: Array, walked: Array) -> void:
     var me: Node2D = _panel._holder("pc")
     var on_me: Vector2 = me.position + _panel.HIT_BOX.get_center()
     _check("the tap falls on their own figure", str(_panel.thing_at(on_me * 4).get("id", "")), "pc")
-    _panel._on_stage_input(_press(on_me * 4))
+    _tap_stage(on_me * 4)
     _panel._walk_then(_panel.HALL_DOOR_SWING + 0.01)
     _check("standing in the doorway: a tap on themself goes through", went, ["hall", "hall"])
     _check("the door is tagged", _panel._way_tag(Vector2(72, 120) * 4).get("text", ""), "To the hall")
     _panel.asleep = true
-    _panel._on_stage_input(_press(Vector2(32, 66) * 4))
+    _tap_stage(Vector2(32, 66) * 4)
     _check("asleep, the bed: woken", [woke, beds], [[true], [true]])
     # Asleep their figure lies on the bed: a tap on it wakes them (code_review).
     me.position = Vector2(32, 72)
     var in_bed: Vector2 = me.position + _panel.HIT_BOX.get_center()
-    _panel._on_stage_input(_press(in_bed * 4))
+    _tap_stage(in_bed * 4)
     _check("asleep, a tap on themself in bed: woken", woke, [true, true])
-    _panel._on_stage_input(_press(Vector2(88, 104) * 4))
+    _tap_stage(Vector2(88, 104) * 4)
     _check("asleep, the floor: walks there (the engine wakes them)", walked.back(), Vector2i(5, 6))
     _panel.asleep = false
     _panel.wake_tapped.disconnect(on_wake)
@@ -1805,6 +1806,16 @@ func _press(at: Vector2) -> InputEventMouseButton:
     e.pressed = true
     e.button_index = MOUSE_BUTTON_LEFT
     return e
+
+
+## A tap on the stage at `at`: a press, then its release (a tap is known on
+## release, LLM-1400).
+func _tap_stage(at: Vector2) -> void:
+    var e := _press(at)
+    _panel._on_stage_input(e)
+    var up := e.duplicate() as InputEventMouseButton
+    up.pressed = false
+    _panel._on_stage_input(up)
 
 
 ## LLM-1179: whoever works behind a stall's counter comes and goes by the door
@@ -2960,12 +2971,13 @@ func _test_room_keeps_above_talk() -> void:
         _check("cut at the top: it scrolls", [_panel.scrolls(), _panel._view.y < size.y], [true, true])
         # Along x it fits here: _test_scrolling_stage covers the door centring.
         _check("opens on the floor", _panel._pan.y, size.y - _panel._view.y)
-        _check("hidden rows reach only to the window's top", _panel._clip.position.y, -_panel._head_band())
+        # LLM-1400: the hidden rows do not show behind the title row; the same
+        # soft edge inside the picture as when zoomed in.
+        _check("clipped to the picture: the title row stays plain", [_panel._clip.position.y, _panel._clip.size.y],
+            [0.0, _panel.stage.custom_minimum_size.y])
         _check("a soft edge at the top only", fades.call(), [true, false, false, false])
         var top := _panel._fades[SIDE_TOP] as Control
-        var above := minf(_panel._head_band(), _panel._pan.y * _panel.k)
-        _check("the top edge covers the rows behind the title row", [top.position.y, top.size.y],
-            [-above, maxf(above, _panel.FADE_DEPTH)])
+        _check("the top edge lies inside the picture", [top.position.y, top.size.y], [0.0, _panel.FADE_DEPTH])
 
         # Panned up to the top: the soft edge moves to the bottom.
         _panel._set_pan(Vector2(_panel._pan.x, 0))
@@ -2998,7 +3010,13 @@ func _test_room_keeps_above_talk() -> void:
             _panel.stage.custom_minimum_size.y > _panel.MIN_STAGE_ABOVE_TALK - _panel.k, true)
         var tall: Rect2 = placed.call()
         _check("too tall: the window starts below the top bar", tall.position.y >= bar + gap - 1.0, true)
-        _check("too tall: the title row clear of the talk panel", tall.position.y + _panel._head_band() <= 100.0, true)
+        # The title row where its containers put it, as they do when they sort.
+        var row: Control = _panel.title_label.get_parent()
+        for box in [_panel.sheet, row.get_parent().get_parent(), row.get_parent()]:
+            (box as Container).notification(Container.NOTIFICATION_SORT_CHILDREN)
+        var at_row: Rect2 = row.get_global_rect()
+        _check("too tall: the title row laid out in the window", at_row.size.y > 0.0 and at_row.position.y >= tall.position.y, true)
+        _check("too tall: the title row clear of the talk panel", at_row.end.y <= talk.position.y, true)
 
     # The talk panel closed: as before.
     talk.visible = false
@@ -4575,14 +4593,14 @@ func _test_room_walk() -> void:
     var talked := []
     var on_talk := func(id: String): talked.append(id)
     _panel.person_clicked.connect(on_talk)
-    _panel._on_stage_input(_press((west_at + Vector2(0, -12)) * 4))
-    _panel._on_stage_input(_press(Vector2(200, 20) * 4))
+    _tap_stage((west_at + Vector2(0, -12)) * 4)
+    _tap_stage(Vector2(200, 20) * 4)
     var keeper_at := Vector2(_panel.room["keeper"]["x"], _panel.room["keeper"]["y"])
-    _panel._on_stage_input(_press((keeper_at + Vector2(0, -10)) * 4))
+    _tap_stage((keeper_at + Vector2(0, -10)) * 4)
     _check("a tap on the seat asks for it; the wall asks nothing; a person is talk", [tapped, talked], [[west_sq], ["keeper"]])
     # Not drawn in this room (the character is elsewhere): no walking.
     _panel.pc_actor_id = "someone-else"
-    _panel._on_stage_input(_press(Vector2(168, 66) * 4))
+    _tap_stage(Vector2(168, 66) * 4)
     _check("not here: a tap asks nothing", tapped.size(), 1)
     _panel.pc_actor_id = "pc"
 
@@ -4874,14 +4892,14 @@ func _test_tap_on_furniture() -> void:
     var tapped := []
     var on_tap := func(sq: Vector2i): tapped.append(sq)
     _panel.floor_tapped.connect(on_tap)
-    _panel._on_stage_input(_press(counter * 4))
+    _tap_stage(counter * 4)
     # Someone now stands at the bar: the same tap goes to the next place.
     _person("drinker", _farmer(), _sid)
     _world.placed_npcs["drinker"].set_meta("room_square", [14, 5])
     _panel._signature = ""
     _panel.refresh()
     _finish_walk(_panel._people.get_node("drinker"))
-    _panel._on_stage_input(_press(counter * 4))
+    _tap_stage(counter * 4)
     _check("taps on the counter, free then held", tapped, [Vector2i(14, 5), Vector2i(14, 4)])
     _panel.floor_tapped.disconnect(on_tap)
     _panel.close()
@@ -5865,11 +5883,11 @@ func _test_upstairs() -> void:
     # LLM-1226: a door walks them to it first, and they go through on
     # arriving; the stairs they stand at take them at once; a newer tap drops
     # the one waiting.
-    _panel._on_stage_input(_press(Vector2(176, 30) * 4))
+    _tap_stage(Vector2(176, 30) * 4)
     _check("a door: walk to it first", [went, walked], [[], [Vector2i(11, 3)]])
-    _panel._on_stage_input(_press(Vector2(128, 110) * 4))
+    _tap_stage(Vector2(128, 110) * 4)
     _check("the stairs they stand at: down at once, the door forgotten", [went, _panel._after_walk], [["common"], {}])
-    _panel._on_stage_input(_press(Vector2(176, 30) * 4))
+    _tap_stage(Vector2(176, 30) * 4)
     _panel._walk_then(0.1)
     _check("on the way: not through yet", went, ["common"])
     _arrive_at(Vector2i(11, 3))
@@ -5877,27 +5895,27 @@ func _test_upstairs() -> void:
     _panel._walk_then(_panel.HALL_DOOR_SWING + 0.01)
     _check("at the door: through it", went, ["common", "bedroom_3"])
     _panel._holder("pc").position = Vector2(128, 78)
-    _panel._on_stage_input(_press(Vector2(176, 30) * 4))
+    _tap_stage(Vector2(176, 30) * 4)
     _panel.walk_refused()
     _check("a refused walk: they stay, and are told why", [went, _panel._after_walk, _panel.tag_name.text],
         [["common", "bedroom_3"], {}, _panel.WAY_BLOCKED])
     _panel.hide_tag()
-    _panel._on_stage_input(_press(Vector2(176, 30) * 4))
+    _tap_stage(Vector2(176, 30) * 4)
     _panel._walk_then(_panel.AFTER_WALK_SECONDS + 0.1)
     _check("a walk never seen: they stay, the wait dropped", [went.size(), _panel._after_walk], [2, {}])
     _panel._walk_there_then(Vector2i(-1, -1), "bedroom_3")
     _check("a way with no square to stand on: not gone through", [went.size(), _panel._after_walk], [2, {}])
     went.clear()
     walked.clear()
-    _panel._on_stage_input(_press(Vector2(176, 30) * 4))
-    _panel._on_stage_input(_press(Vector2(200, 70) * 4))
+    _tap_stage(Vector2(176, 30) * 4)
+    _tap_stage(Vector2(200, 70) * 4)
     _check("the walkway walks, the door forgotten", [walked, _panel._after_walk], [[Vector2i(11, 3), Vector2i(12, 4)], {}])
     _check("the tags say where a way goes", [_panel._way_tag(Vector2(176, 30) * 4).get("text", ""),
         _panel._way_tag(Vector2(128, 110) * 4).get("text", ""), _panel._way_tag(Vector2(128, 30) * 4).get("text", ""),
         _panel._way_tag(Vector2(200, 70) * 4).is_empty()], ["Room 3", "Downstairs", "The keeper's room", true])
 
     # A refused door says why, where it was tapped.
-    _panel._on_stage_input(_press(Vector2(32, 30) * 4))
+    _tap_stage(Vector2(32, 30) * 4)
     _panel.show_line("That room is not yours. Ask the keeper for a room.")
     _check("the line shows", [_panel.tag.visible, _panel.tag_name.text], [true, "That room is not yours. Ask the keeper for a room."])
     _check("at the door", _panel._tag_on.get("at", Vector2.ZERO), Vector2(32, 30))
@@ -6337,7 +6355,7 @@ func _test_wake_walk_after_a_reload() -> void:
     var on_floor := func(sq: Vector2i): walked.append(sq)
     _panel.floor_tapped.connect(on_floor)
 
-    _panel._on_stage_input(_press(Vector2(82, 126) * 4))
+    _tap_stage(Vector2(82, 126) * 4)
     _check("asleep, the door: walk to it (the engine wakes them)", [walked, _panel._after_walk.get("to", "")], [[door_square], "hall"])
     # The engine's wake (TouchPCInput): out of bed to the bedside, then the
     # sleep ends, then the walk to the door. The sleeping mark stays.
@@ -6375,7 +6393,7 @@ func _test_wake_walk_after_a_reload() -> void:
     # Not seen there and not there: they stay, and a line says so.
     pc.set_meta("room_square", [bedside.x, bedside.y])
     _panel.refresh()
-    _panel._on_stage_input(_press(Vector2(82, 126) * 4))
+    _tap_stage(Vector2(82, 126) * 4)
     _panel._walk_then(_panel.AFTER_WALK_SECONDS + 0.1)
     _check("not seen there, not there: they stay, and are told", [went, _panel._after_walk, _panel.tag.visible, _panel.tag_name.text],
         [["hall"], {}, true, _panel.WALK_NOT_SEEN])
@@ -6404,13 +6422,13 @@ func _test_tent_bedroll_tap() -> void:
     var beds := []
     var on_bed := func(): beds.append(true)
     _panel.bed_tapped.connect(on_bed)
-    _panel._on_stage_input(_press(Vector2(28, 80) * 4))
+    _tap_stage(Vector2(28, 80) * 4)
     _check("own tent: the bedroll walks them beside it first", [beds, _panel._after_walk.get("to", "?")], [[], ""])
     _arrive_at(_panel._after_walk["square"])
     _check("own tent: the bedroll is bed", beds, [true])
     beds.clear()
     pc.set_meta("home_structure_id", "someone-elses-tent")
-    _panel._on_stage_input(_press(Vector2(28, 80) * 4))
+    _tap_stage(Vector2(28, 80) * 4)
     _check("not their tent: no bed", beds, [])
     _panel.bed_tapped.disconnect(on_bed)
     _panel.close()
@@ -7351,3 +7369,204 @@ func _test_wear_plaque() -> void:
     building.free()
     _panel._wear_shown = {}
     _done()
+
+
+## LLM-1400: the player zooms the room in whole steps above the fit — a
+## two-finger pinch about the fingers, Ctrl+wheel about the pointer — up to
+## where ZOOM_ROWS art px still show; the plain wheel still pans. A pinch is
+## no tap; the zoom goes back to the fit on a new room.
+func _test_room_zoom() -> void:
+    _check("most: as far as ZOOM_ROWS art px show", _panel.most_scale(Vector2(1152, 480), 4), 12)
+    _check("most: never below the fit", _panel.most_scale(Vector2(300, 100), 2), 2)
+    _check("steps above the fit", _panel.zoomed_scale(4, 8, 2), 6)
+    _check("no further in than the most", _panel.zoomed_scale(4, 8, 9), 8)
+    _check("never out past the fit", _panel.zoomed_scale(4, 8, -3), 4)
+    _check("pinch: fingers twice as far apart, twice the scale", _panel.pinch_scale(4, 100.0, 200.0), 8)
+    _check("pinch: a little apart, no step yet", _panel.pinch_scale(4, 100.0, 110.0), 4)
+    _check("pinch: past half a step, the next", _panel.pinch_scale(4, 100.0, 115.0), 5)
+    _check("pinch: closer, smaller", _panel.pinch_scale(6, 120.0, 80.0), 4)
+    _check("pinch: no span, as it began", _panel.pinch_scale(4, 0.0, 50.0), 4)
+
+    _clear_people()
+    _panel.close()
+    var was_size := root.size
+    root.size = Vector2i(1280, 720)
+    _person("keeper", _pack(), _sid, {"work_structure_id": _sid})
+    _panel.open(_sid)
+    if root.size != Vector2i(1280, 720) or _panel._stretch != Vector2.ONE:
+        root.size = was_size
+        _panel.close()
+        _done()
+        return
+    var size := Vector2(_panel.room["size"])
+    var fit: int = _panel.k
+    var window: Vector2 = _panel.view_for(Vector2(1280, 720) * Vector2(0.92, 0.72), size, fit) * fit
+    var most: int = _panel.most_scale(window, fit)
+    var shown: Vector2 = _panel.stage.custom_minimum_size
+    _check("the window at the fit", shown, window)
+    _check("opens at the fit", [_panel.zoom_steps, _panel._fit_k, _panel._most_k], [0, fit, most])
+    _check("the room zooms past the fit", most > fit + 1, true)
+
+    # Ctrl+wheel: a step in about the pointer.
+    var wheel := InputEventMouseButton.new()
+    wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+    wheel.pressed = true
+    wheel.ctrl_pressed = true
+    wheel.position = _panel.stage.custom_minimum_size * Vector2(0.3, 0.6)
+    _panel._on_stage_input(wheel)
+    _check("Ctrl+wheel up: a step in", [_panel.k, _panel.zoom_steps], [fit + 1, 1])
+    _check("zoomed in: part of the room shows", _panel.scrolls(), true)
+    _check("the window keeps its size: only the room in it grows", _panel.stage.custom_minimum_size, shown)
+    _check("and shows less of the room", _panel._view, _panel.view_for(window, size, fit + 1))
+    _panel._set_pan(Vector2(0, size.y))
+    var top := _panel._fades[SIDE_TOP] as Control
+    _check("zoomed: nothing of the room behind the title row", [_panel._clip.position.y, _panel._clip.clip_contents], [0.0, true])
+    _check("its soft top edge inside the picture", [top.visible, top.position.y, top.size.y], [true, 0.0, _panel.FADE_DEPTH])
+    # A step more: the room already overflows both ways, so the point under
+    # the pointer stays under it.
+    var focus: Vector2 = _panel.stage.custom_minimum_size * Vector2(0.3, 0.6)
+    var under: Vector2 = _panel._art_at(focus)
+    wheel.position = focus
+    _panel._on_stage_input(wheel)
+    _check("a second step", _panel.k, fit + 2)
+    var still: Vector2 = _panel._art_at(focus)
+    _check("the room's point under the pointer stays under it", absf(still.x - under.x) <= 1.0 and absf(still.y - under.y) <= 1.0, true)
+    for i in 20:
+        _panel._on_stage_input(wheel)
+    _check("no further in than the most", _panel.k, most)
+    _check("the most still shows ZOOM_ROWS art px", _panel._view.y >= _panel.ZOOM_ROWS, true)
+    _check("the window still at its fit size", _panel.stage.custom_minimum_size, shown)
+
+    # The plain wheel still pans.
+    var pan: Vector2 = _panel._pan
+    var plain := InputEventMouseButton.new()
+    plain.button_index = MOUSE_BUTTON_WHEEL_UP
+    plain.pressed = true
+    _panel._on_stage_input(plain)
+    _check("the plain wheel pans, no zoom", [_panel.k, _panel._pan != pan], [most, true])
+
+    wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+    for i in 20:
+        _panel._on_stage_input(wheel)
+    _check("Ctrl+wheel down: back to the fit, no further", [_panel.k, _panel.zoom_steps], [fit, 0])
+    _check("at the fit the whole room shows again", [_panel.scrolls(), _panel._view], [false, size])
+
+    # A pinch: the first finger's press is no tap; the fingers spread, the room
+    # zooms in whole steps; they close, it zooms back out.
+    var clicks := []
+    var on_click := func(id: String): clicks.append(id)
+    _panel.person_clicked.connect(on_click)
+    var on_keeper: Vector2 = (Vector2(_panel.room["keeper"]["x"], _panel.room["keeper"]["y"]) + Vector2(0, -10)) * float(fit) \
+        + _panel._clip.position + _panel._scene.position
+    _check("a tap on the keeper talks to them", _panel.person_at(on_keeper), "keeper")
+    var origin: Vector2 = _panel.stage.global_position
+    _panel._input(_touch(0, origin + on_keeper, true))
+    _panel._on_stage_input(_press(on_keeper))
+    _panel._input(_touch(1, origin + on_keeper + Vector2(100, 0), true))
+    _check("a second finger: a pinch, the press no tap", [_panel._pinch.is_empty(), _panel._press], [false, {}])
+    _panel._input(_drag(1, origin + on_keeper + Vector2(140, 0)))
+    _check("spread to 1.4 times: the nearest whole step", _panel.k, mini(roundi(fit * 1.4), most))
+    _panel._input(_drag(1, origin + on_keeper + Vector2(1000, 0)))
+    _check("spread far: no further than the most", _panel.k, most)
+    _panel._input(_drag(1, origin + on_keeper + Vector2(50, 0)))
+    _check("closed: back down, no further than the fit", _panel.k, fit)
+    _panel._on_stage_input(_motion(on_keeper + Vector2(30, 0)))
+    _panel._input(_touch(1, origin + on_keeper + Vector2(50, 0), false))
+    _check("one finger left: still the pinch", _panel._pinch.is_empty(), false)
+    _panel._input(_touch(0, origin + on_keeper, false))
+    var up := _press(on_keeper)
+    up.pressed = false
+    _panel._on_stage_input(up)
+    _check("a pinch is no tap", clicks, [])
+    _check("all fingers up: the pinch is over", [_panel._pinch.is_empty(), _panel._touches.is_empty()], [true, true])
+    _tap_stage(on_keeper)
+    _check("the next tap is a tap", clicks, ["keeper"])
+
+    # Two fingers, one lifts, another lands: its span is not measured from
+    # the first pair's, so the room zooms no more until all fingers lift.
+    _panel._input(_touch(0, origin + on_keeper, true))
+    _panel._input(_touch(1, origin + on_keeper + Vector2(100, 0), true))
+    _panel._input(_touch(1, origin + on_keeper + Vector2(100, 0), false))
+    _panel._input(_touch(2, origin + on_keeper + Vector2(300, 0), true))
+    _panel._input(_drag(2, origin + on_keeper + Vector2(310, 0)))
+    _check("a finger of the pinch lifted: no more zoom", _panel.k, fit)
+    _panel._input(_touch(2, origin + on_keeper + Vector2(310, 0), false))
+    _panel._input(_touch(0, origin + on_keeper, false))
+    _check("all up: the pinch is over", _panel._pinch.is_empty(), true)
+
+    # In a room that fits, a press dragged onto someone is no tap on them.
+    _check("the room fits", _panel.scrolls(), false)
+    _panel._on_stage_input(_press(on_keeper + Vector2(0, 40)))
+    var move := InputEventMouseMotion.new()
+    move.position = on_keeper
+    _panel._on_stage_input(move)
+    var let_go := _press(on_keeper)
+    let_go.pressed = false
+    _panel._on_stage_input(let_go)
+    _check("a drag onto someone is no tap", clicks, ["keeper"])
+    _check("nor a pan", _panel._pan, Vector2.ZERO)
+    # Let go just off the stage's edge, short of a drag: no tap either, even
+    # on someone whose figure reaches past the edge.
+    var keeper: Node2D = _panel._holder("keeper")
+    var stood: Vector2 = keeper.position
+    keeper.position = Vector2(size.x - 2.0, stood.y)
+    var edge := Vector2(_panel.stage.custom_minimum_size.x - 1.0, on_keeper.y)
+    _check("past the edge is on the keeper", _panel.person_at(edge + Vector2(3, 0)), "keeper")
+    _panel._on_stage_input(_press(edge))
+    let_go.position = edge + Vector2(3, 0)
+    _panel._on_stage_input(let_go)
+    _check("let go off the stage: no tap", [clicks, _panel._press], [["keeper"], {}])
+    keeper.position = stood
+    _panel.person_clicked.disconnect(on_click)
+
+    # The talk panel open, the window against the top bar (LLM-1392): zoomed
+    # in, the window stays where and as big as it was, below the bar.
+    var talk := Control.new()
+    root.add_child(talk)
+    talk.position = Vector2(160, 300)
+    talk.size = Vector2(960, 420)
+    _panel.set_talk_sheet(talk)
+    _panel.open(_sid)
+    var placing := func() -> Array:
+        return [_panel._center.offset_top, _panel._center.offset_bottom, _panel.sheet.get_combined_minimum_size()]
+    var at_fit: Array = placing.call()
+    _check("talk panel open: the window against the top bar", _panel._center.offset_top, _panel.top_bar_height())
+    _panel.zoom_to(3, Vector2.ZERO)
+    _check("zoomed in: a step in", _panel.k, fit + 3)
+    _check("zoomed in: the window where it was, below the bar", placing.call(), at_fit)
+    _panel.zoom_to(0, Vector2.ZERO)
+    _panel.talk_sheet = null
+    talk.free()
+    _panel._relayout()
+
+    # The zoom stays while the window shows this room, and goes back to the
+    # fit on another, or when the window opens again.
+    _panel.zoom_to(2, Vector2.ZERO)
+    _panel.open(_sid)
+    _check("open again on the same room: the zoom stays", _panel.k, fit + 2)
+    _panel.open(str(InteriorRooms.ROOMS.keys()[1]))
+    _check("another room: at its fit", [_panel.zoom_steps, _panel.k], [0, _panel._fit_k])
+    _panel.open(_sid)
+    _panel.zoom_to(2, Vector2.ZERO)
+    _panel.close()
+    _panel.open(_sid)
+    _check("opened again after closing: at the fit", [_panel.zoom_steps, _panel.k], [0, fit])
+    _panel.close()
+    _clear_people()
+    root.size = was_size
+    _done()
+
+
+func _touch(index: int, at: Vector2, pressed: bool) -> InputEventScreenTouch:
+    var e := InputEventScreenTouch.new()
+    e.index = index
+    e.position = at
+    e.pressed = pressed
+    return e
+
+
+func _drag(index: int, at: Vector2) -> InputEventScreenDrag:
+    var e := InputEventScreenDrag.new()
+    e.index = index
+    e.position = at
+    return e
