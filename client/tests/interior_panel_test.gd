@@ -6274,6 +6274,14 @@ func _test_wake_walk_after_a_reload() -> void:
     _panel._walk_there_then(door_square, "hall")
     _panel._walk_then(_panel.AFTER_WALK_SECONDS + 0.1)
     _check("not seen there, the engine has them there: through", [went, _panel._after_walk], [["hall"], {}])
+    # The same room and square in another building is not there (code_review).
+    pc.set_meta("inside_structure_id", INN)
+    _panel._walk_there_then(door_square, "hall")
+    _panel._walk_then(_panel.AFTER_WALK_SECONDS + 0.1)
+    _check("the same square in another building: not through, told", [went, _panel._after_walk, _panel.tag_name.text],
+        [["hall"], {}, _panel.WALK_NOT_SEEN])
+    _panel.hide_tag()
+    pc.set_meta("inside_structure_id", _sid)
     # Not seen there and not there: they stay, and a line says so.
     pc.set_meta("room_square", [bedside.x, bedside.y])
     _panel.refresh()

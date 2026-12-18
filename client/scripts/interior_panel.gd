@@ -3773,7 +3773,9 @@ func _walk_then(delta: float) -> void:
 func _walk_not_seen() -> void:
     var square: Vector2i = _after_walk["square"]
     var me: Variant = world.placed_npcs.get(pc_actor_id, null) if world != null else null
-    if is_instance_valid(me) and str(me.get_meta("room", "")) == room_name and me.has_meta("room_square") \
+    if is_instance_valid(me) and bool(me.get_meta("inside", false)) \
+            and str(me.get_meta("inside_structure_id", "")) == structure_id \
+            and str(me.get_meta("room", "")) == room_name and me.has_meta("room_square") \
             and InteriorRooms.square_of(me.get_meta("room_square")) == square:
         _after_walk["opening"] = true
         _go_now()
