@@ -108,6 +108,12 @@ func TestPiecesOnTheFloor(t *testing.T) {
 		}
 		taken[s] = true
 	}
+	// The Meeting House's middle bench on the men's side has benches all round
+	// it: its sitters get there over one other bench, and are never cut off.
+	mh := For(meetingHouse)
+	if p := mh.Path(mh.Door.Square, Square{2, 7}); p == nil || len(seatsCrossed(mh, p)) != 1 {
+		t.Errorf("door to west_2_1 = %v, crossing %v; want a way over one bench", p, seatsCrossed(mh, p))
+	}
 	// Every plan: the kinds go out on the wire as walk, a seat's alone.
 	for _, p := range uniquePlans() {
 		for _, pc := range p.Pieces {
@@ -168,6 +174,16 @@ func TestRoomPlansClientFixture(t *testing.T) {
 		for _, c := range l.Chores {
 			to = append(to, c.Square)
 		}
+		// And every square of a piece with no station on it (a bench between
+		// its sitters, a table): never a walk's end, so the client must
+		// refuse them as the engine does.
+		for _, p := range l.Pieces {
+			for _, s := range p.Squares {
+				if l.PieceOnly(s) {
+					to = append(to, s)
+				}
+			}
+		}
 		from := []Square{l.Door.Square}
 		if l.Keeper != nil {
 			from = append(from, l.Keeper.Square)
@@ -179,15 +195,22 @@ func TestRoomPlansClientFixture(t *testing.T) {
 					continue
 				}
 				done[s] = true
-				if p := l.KeeperPath(f, s); p != nil {
-					fx.Paths = append(fx.Paths, roomWalks{Plan: key, From: f, To: s, Path: p})
+				// No way at all is an empty path: the client must find none too.
+				p := l.KeeperPath(f, s)
+				if p == nil {
+					p = []Square{}
 				}
+				fx.Paths = append(fx.Paths, roomWalks{Plan: key, From: f, To: s, Path: p})
 			}
 		}
 	}
-	// The ticket's own case: the Tavern, from the door to the dance floor.
-	if !slices.ContainsFunc(fx.Paths, func(w roomWalks) bool { return w.Plan == tavern && w.To == (Square{0, 6}) }) {
+	// The ticket's own case: the Tavern, from the door to the dance floor; and
+	// a bench between its sitters, which no walk ends on.
+	if !slices.ContainsFunc(fx.Paths, func(w roomWalks) bool { return w.Plan == tavern && w.To == (Square{0, 6}) && len(w.Path) > 0 }) {
 		t.Fatal("no way from the Tavern's door to dance_1 in the fixture")
+	}
+	if !slices.ContainsFunc(fx.Paths, func(w roomWalks) bool { return w.Plan == tavern && w.To == (Square{4, 4}) && len(w.Path) == 0 }) {
+		t.Fatal("the Tavern's far bench between its sitters is not in the fixture as no way")
 	}
 	want, err := json.MarshalIndent(fx, "", "  ")
 	if err != nil {

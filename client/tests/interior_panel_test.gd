@@ -110,6 +110,7 @@ const TESTS := [
     "_test_fiddler_on_the_way",
     "_test_seats_at_their_stations",
     "_test_keeper_path_as_the_engine_walks",
+    "_test_chairs_when_the_plan_lands_late",
     "_test_back_to_us_at_the_long_table",
     "_test_in_front_of_the_near_bench",
     "_test_tavern_pack_guest_drinks_from_the_bar",
@@ -5292,6 +5293,12 @@ func _test_seats_at_their_stations() -> void:
             if chairs.size() == 1:
                 _check("%s: the chair at %s stands where it puts the sitter, turned their way" % [label, id],
                     [chairs[0]["x"], chairs[0]["y"], bool(chairs[0].get("west", false))], [int(feet.x), int(feet.y), str(st["facing"]) == "west"])
+            elif benches.size() == 1:
+                # One picture for its sitters, centred on its x: each sitter's
+                # feet on its seat, within half its width and near its y.
+                var half: float = InteriorRooms.SEATS["bench"]["rect"].size.x / InteriorRooms.SEATS_DENSITY / 2.0
+                var b := Vector2(benches[0]["x"], benches[0]["y"])
+                _check("%s: %s sits on the bench %s" % [label, id, piece], absf(feet.x - b.x) < half and absf(feet.y - b.y) < 8.0, true)
             elif rects.size() == 1:
                 var r: Dictionary = rects[0]
                 _check("%s: %s sits on a piece of the room" % [label, id],
@@ -5323,6 +5330,31 @@ func _test_keeper_path_as_the_engine_walks() -> void:
     _check("every way the engine walks", differ, [])
     _check("the ways are many", (fixture["paths"] as Array).size() > 150, true)
     _check("among them the Tavern's door to dance_1", tavern_dance, true)
+    _done()
+
+
+## LLM-1385: a room opened before its plan lands has its benches but no
+## chairs (a chair stands at its seat station); when the plan lands, the
+## furniture is drawn again with the chairs at their stations, once, and
+## nothing else is drawn twice.
+func _test_chairs_when_the_plan_lands_late() -> void:
+    _clear_people()
+    _panel.close()
+    var without: Array = _plans_as_loaded.filter(func(p): return str(p.get("structure_id", "")) != _sid)
+    _catalog().set_rooms(without.duplicate(true))
+    _panel.open(_sid)
+    var seats := func(): return _panel._people.get_children().filter(func(n): return n.has_meta("seat"))
+    var others := func(): return _panel._people.get_children().filter(func(n): return n.has_meta("piece") and not n.has_meta("seat")).size()
+    var at_west := func(): return seats.call().filter(func(n): return absf(n.position.x - 176.0) < 0.5 and absf(n.position.y - 98.0) < 1.5).size()
+    _check("no plan: the four benches, no chair", [seats.call().size(), at_west.call()], [8, 0])
+    var pieces_before: int = others.call()
+    var anims_before: int = _panel._anims.get_child_count()
+    _catalog().set_rooms(_plans_as_loaded.duplicate(true))
+    _panel.occupants()
+    _panel.occupants()
+    _check("the plan lands: four chairs and four benches, once", [seats.call().size(), at_west.call()], [16, 2])
+    _check("nothing else drawn twice", [others.call(), _panel._anims.get_child_count()], [pieces_before, anims_before])
+    _panel.close()
     _done()
 
 

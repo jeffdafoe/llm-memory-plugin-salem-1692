@@ -1526,16 +1526,19 @@ func refresh() -> void:
 ## stands where the engine put them — their `room_square` meta, on the room's
 ## floor plan (LLM-768); someone with no square (every square taken, or the
 ## plan not loaded yet) is counted, not drawn. Pure apart from the spot memory
-## (`_spot_of`, read by the handoffs) and the furniture drawn again when the
-## plan lands late, so tests drive it directly.
+## (`_spot_of`, read by the handoffs) and the seats drawn again when the plan
+## lands late, so tests drive it directly.
 func occupants() -> Dictionary:
     if is_stall():
         return _stall_occupants()
     # The plan may land after the window opened. Its chairs stand at its seat
-    # stations (LLM-1385), so the furniture is drawn again with them.
+    # stations (LLM-1385), so the seats are drawn again with them.
     if not room.has("door") and not Catalog.room_plan(structure_id, room_name).is_empty():
         room = InteriorRooms.with_layout(room, Catalog.room_plan(structure_id, room_name))
-        _draw_anims()
+        for child in _people.get_children():
+            if child.has_meta("seat"):
+                child.free()
+        _draw_seats()
     var keeper_id := ""
     var others: Array = []
     var pc_inside := false

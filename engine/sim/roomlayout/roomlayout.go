@@ -212,7 +212,9 @@ type Layout struct {
 	Court *Court `json:"court,omitempty"`
 
 	// pieceAt is each piece's squares, filled in by Parse: path asks it for
-	// every square it looks at.
+	// every square it looks at. It points into Pieces, and the copies InRoom
+	// and ForStructure make share both: a plan is read-only once parsed, and
+	// a piece changed after that would leave the index stale.
 	pieceAt map[Square]*Piece
 }
 
@@ -249,7 +251,8 @@ var pieceKinds = map[string]pieceKind{
 	"chair": {walk: true, minSeats: 1, maxSeats: 1},
 }
 
-// PieceAt returns the piece standing on s, or nil.
+// PieceAt returns the piece standing on s, or nil. The piece is the plan's
+// own, shared by every copy of the plan: read it, never change it.
 func (l *Layout) PieceAt(s Square) *Piece {
 	if l.pieceAt != nil {
 		return l.pieceAt[s]
