@@ -84,9 +84,12 @@ const MIN_PIXEL_SCALE := 2
 ## Screen px above a scrolling stage left unclipped, for speech bubbles over
 ## the back row.
 const BUBBLE_HEADROOM := 200.0
-## Canvas px kept clear above the window and between it and the talk panel's
-## top, while the talk panel is open (LLM-1387).
+## Canvas px kept clear above the window (below the top bar, LLM-1392) and
+## below it (above the talk panel's top while it is open, LLM-1387).
 const TALK_GAP := 6.0
+## The game's top bar's height on a desktop, in canvas px (camera.gd's
+## TOP_BAR_HEIGHT; top_bar_height scales it for a touch screen).
+const TOP_BAR_HEIGHT := 40.0
 ## Canvas px of room the stage keeps however tall the talk panel is (our
 ## keyboard can take it past half the screen): past that, the talk panel
 ## covers the window's bottom rather than the window losing its title row.
@@ -641,6 +644,8 @@ var tag_role: Label = null
 var tag_text: Label = null
 var _tag_on: Dictionary = {}
 var _tag_left := 0.0
+## Where a press on the backdrop went down (LLM-1392), INF for none.
+var _backdrop_press := Vector2.INF
 ## The wear plaque (LLM-858) and its words.
 var wear_plaque: PanelContainer = null
 var wear_label: Label = null
@@ -956,6 +961,7 @@ func open(sid: String, in_room := "") -> void:
     if is_stall():
         _scene.move_child(_people, -1)
     _press = {}
+    _backdrop_press = Vector2.INF
     _shutting = false
     _door_swing = 0.0
     _side_door.visible = false
@@ -3208,12 +3214,15 @@ func _relayout() -> void:
     # scrolls.
     k = maxi(pixel_scale_for(avail, size), MIN_PIXEL_SCALE)
     var talk := talk_height()
+    # The window's frame (title row, padding, "and N more") is what the sheet
+    # needs past the stage.
+    var frame := sheet.get_combined_minimum_size().y - stage.get_combined_minimum_size().y
+    # The whole window stays below the top bar (LLM-1392), as it stays above
+    # the talk panel.
+    var top := top_bar_height()
     if talk > 0.0:
-        # The window's frame (title row, padding, "and N more") is what the
-        # sheet needs past the stage.
-        var frame := sheet.get_combined_minimum_size().y - stage.get_combined_minimum_size().y
-        talk = maxf(0.0, minf(talk, screen.y - frame - MIN_STAGE_ABOVE_TALK - 2.0 * TALK_GAP))
-        avail.y = minf(avail.y, (screen.y - talk - frame - 2.0 * TALK_GAP) * _stretch.y)
+        talk = maxf(0.0, minf(talk, screen.y - top - frame - MIN_STAGE_ABOVE_TALK - 2.0 * TALK_GAP))
+    avail.y = minf(avail.y, (screen.y - top - talk - frame - 2.0 * TALK_GAP) * _stretch.y)
     # A room cut at the top or bottom keeps the bottom of the part shown
     # where it was — the floor, where people stand, stays in view as the
     # talk panel opens, closes or changes height.
@@ -3225,6 +3234,10 @@ func _relayout() -> void:
     # minimum, and the container's minimum (the window's) follows the stage's
     # only at the end of the frame unless something resizes it now.
     _center.offset_bottom = -talk
+    # A window that fits centred where it was, a gap clear of the top bar,
+    # stays there; one that would not is centred in the space below the bar.
+    var high := frame + stage.custom_minimum_size.y
+    _center.offset_top = top if (screen.y - talk - high) / 2.0 < top + TALK_GAP else 0.0
     # Clipped only while it scrolls, and then with room above for bubbles
     # over the back row; otherwise nothing clips, as before. A room cut at the
     # top would draw its hidden rows in that room, so then it reaches only to
@@ -3257,6 +3270,12 @@ func talk_height() -> float:
         return 0.0
     var screen := get_viewport().get_visible_rect().size
     return clampf(screen.y - talk_sheet.get_global_rect().position.y, 0.0, screen.y)
+
+
+## The game's top bar's height in canvas px (top_bar.gd; camera.gd
+## _top_bar_height): taller on a touch screen, where its text is bigger.
+func top_bar_height() -> float:
+    return float(OrientationGuard.text_size(int(TOP_BAR_HEIGHT)))
 
 
 ## main.gd gives the talk panel's sheet: the window lays itself out again as
@@ -4354,13 +4373,28 @@ func _place_tag() -> void:
         clampf(at.y - size.y, 4.0, maxf(4.0, view.y - size.y - 4.0)))
 
 
-## A click on the dimmed village, or Esc, closes a stall's window. A room's
-## stays (LLM-1226): its doors are the way out. The click is still taken, so
-## it does not reach the village under the window.
+## A tap or click on the dimmed village around the window leaves (LLM-1392):
+## dismiss() closes a stall's window, and walks the player out of a room's
+## building as its front door does. Asleep, the walk wakes them first (the
+## engine's pc/move); from a room upstairs it takes them down and out, as the
+## window's × did (LLM-787). Known on release: a press that moves DRAG_START
+## on the way is no tap, nor is one that goes down or comes up on the top
+## bar's strip (dimmed under the backdrop, not the village) or comes up on the
+## window. The click is taken either way, so it does not reach the village
+## under the window. Esc closes a stall's window alone.
 func _on_backdrop_input(event: InputEvent) -> void:
-    if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-        if is_stall():
-            dismiss()
+    if event is InputEventMouseMotion and _backdrop_press != Vector2.INF:
+        if ((event.position - _backdrop_press) * _stretch).length() >= DRAG_START:
+            _backdrop_press = Vector2.INF
+    elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+        if event.pressed:
+            _backdrop_press = event.position if event.position.y >= top_bar_height() else Vector2.INF
+        elif _backdrop_press != Vector2.INF:
+            var moved: Vector2 = event.position - _backdrop_press
+            _backdrop_press = Vector2.INF
+            if (moved * _stretch).length() < DRAG_START and event.position.y >= top_bar_height() \
+                    and not sheet.get_global_rect().has_point(event.position):
+                dismiss()
         get_viewport().set_input_as_handled()
 
 

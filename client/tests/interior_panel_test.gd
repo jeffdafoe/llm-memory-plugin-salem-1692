@@ -2949,11 +2949,14 @@ func _test_room_keeps_above_talk() -> void:
     var gap: float = _panel.TALK_GAP
     if root.size == Vector2i(1280, 720):
         _check("the talk panel's height", _panel.talk_height(), 360.0)
-        _check("the window centres in the space above it", [_panel._center.offset_bottom, _panel._center.size.y], [-360.0, 360.0])
+        # And below the top bar (LLM-1392).
+        var bar: float = _panel.top_bar_height()
+        _check("the window centres in the space between the bars", [_panel._center.offset_top, _panel._center.offset_bottom, _panel._center.size.y],
+            [bar, -360.0, 360.0 - bar])
         _check("the scale stays", _panel.k, k0)
         var at: Rect2 = placed.call()
         _check("placed above the talk panel, a gap clear", at.end.y <= 360.0 - gap + 1.0, true)
-        _check("and on the screen", at.position.y >= gap - 1.0, true)
+        _check("and below the top bar, a gap clear", at.position.y >= bar + gap - 1.0, true)
         _check("cut at the top: it scrolls", [_panel.scrolls(), _panel._view.y < size.y], [true, true])
         # Along x it fits here: _test_scrolling_stage covers the door centring.
         _check("opens on the floor", _panel._pan.y, size.y - _panel._view.y)
@@ -2990,16 +2993,17 @@ func _test_room_keeps_above_talk() -> void:
         talk.size = Vector2(960, 620)
         var frame: float = _panel.sheet.get_combined_minimum_size().y - _panel.stage.get_combined_minimum_size().y
         _check("too tall: the window keeps its least room", _panel._center.offset_bottom,
-            -(720.0 - frame - _panel.MIN_STAGE_ABOVE_TALK - 2.0 * gap))
+            -(720.0 - bar - frame - _panel.MIN_STAGE_ABOVE_TALK - 2.0 * gap))
         _check("too tall: the stage keeps it, to a whole art px",
             _panel.stage.custom_minimum_size.y > _panel.MIN_STAGE_ABOVE_TALK - _panel.k, true)
         var tall: Rect2 = placed.call()
-        _check("too tall: the window starts on the screen", tall.position.y >= gap - 1.0, true)
+        _check("too tall: the window starts below the top bar", tall.position.y >= bar + gap - 1.0, true)
         _check("too tall: the title row clear of the talk panel", tall.position.y + _panel._head_band() <= 100.0, true)
 
     # The talk panel closed: as before.
     talk.visible = false
     _check("closed: no talk panel", [_panel.talk_height(), _panel._center.offset_bottom], [0.0, 0.0])
+    _check("closed: fits clear of the top bar, centred on the screen as before", _panel._center.offset_top, 0.0)
     _check("closed: the whole room again", [_panel.scrolls(), _panel._view, _panel._pan.y], [false, view0, 0.0])
     _check("closed: no soft edges", fades.call(), [false, false, false, false])
     _panel.sheet.position = sheet_was.position
@@ -5674,21 +5678,76 @@ func _test_dismiss_walks_out_of_a_room() -> void:
     var on_dismissed := func(sid: String, stall: bool): log.append([sid, stall])
     _panel.dismissed.connect(on_dismissed)
     _person("pc", _farmer(), _sid)
-    # LLM-1226: a room has no ×, and Esc and a click on the dimmed village
-    # leave it open — its doors are the way out.
+    # LLM-1226: a room has no ×, and Esc leaves it open — its doors are the
+    # way out.
     _panel.open(_sid)
     _check("a room: no ×", _panel.close_button.visible, false)
     var esc := InputEventAction.new()
     esc.action = "ui_cancel"
     esc.pressed = true
     _panel._unhandled_input(esc)
+    _check("a room: Esc leaves it open", [_panel.is_open(), log], [true, []])
+    _panel.close()
+    _check("walking away closes it without a dismissal", log, [])
+    # LLM-1392: a tap on the dimmed village leaves, known on release. A drag
+    # is no tap, even one that comes back; nor is a press on the top bar's
+    # strip, or one that comes up on the window.
+    var bar: float = _panel.top_bar_height()
+    var press_at := func(at: Vector2, down: bool) -> void:
+        var e := InputEventMouseButton.new()
+        e.button_index = MOUSE_BUTTON_LEFT
+        e.pressed = down
+        e.position = at
+        _panel._on_backdrop_input(e)
+    var move_to := func(at: Vector2) -> void:
+        var e := InputEventMouseMotion.new()
+        e.position = at
+        _panel._on_backdrop_input(e)
+    _panel.open(_sid)
+    # Outside the window, wherever its container has put it.
+    var out := Vector2(1270, 700)
+    var window: Rect2 = _panel.sheet.get_global_rect()
+    _check("harness — the corner is outside the window", window.has_point(out), false)
+    press_at.call(out, true)
+    _check("a room: a press alone does not leave", [_panel.is_open(), log], [true, []])
+    press_at.call(out - Vector2(_panel.DRAG_START * 2.0, 0), false)
+    _check("a room: a drag does not leave", [_panel.is_open(), log], [true, []])
+    press_at.call(out, true)
+    move_to.call(out - Vector2(_panel.DRAG_START * 2.0, 0))
+    move_to.call(out)
+    press_at.call(out, false)
+    _check("a room: a drag out and back does not leave", [_panel.is_open(), log], [true, []])
+    # Just across the bar's edge, either way: a tap by its distance, outside
+    # the window, so only the bar can stop it.
+    var above := Vector2(out.x, bar - 1.0)
+    var below := Vector2(out.x, bar + 1.0)
+    _check("harness — across the bar's edge is no drag", ((below - above) * _panel._stretch).length() < _panel.DRAG_START, true)
+    _check("harness — and off the window", [window.has_point(above), window.has_point(below)], [false, false])
+    press_at.call(above, true)
+    press_at.call(below, false)
+    _check("a room: a press on the top bar does not leave", [_panel.is_open(), log], [true, []])
+    press_at.call(below, true)
+    press_at.call(above, false)
+    _check("a room: a release on the top bar does not leave", [_panel.is_open(), log], [true, []])
+    press_at.call(out, false)
+    _check("a room: a release with no press does not leave", [_panel.is_open(), log], [true, []])
+    var edge := Vector2(window.position.x - 1.0, window.get_center().y)
+    var on_window := edge + Vector2(2, 0)
+    _check("harness — pressed off the window, below the bar; released on it",
+        [window.has_point(edge), edge.y >= bar, window.has_point(on_window)], [false, true, true])
+    press_at.call(edge, true)
+    press_at.call(on_window, false)
+    _check("a room: a release on the window does not leave", [_panel.is_open(), log], [true, []])
+    press_at.call(out, true)
+    move_to.call(out - Vector2(1, 1))
+    press_at.call(out - Vector2(1, 1), false)
+    _check("a room: a tap outside leaves it, dismissed", [_panel.is_open(), log], [false, [[_sid, false]]])
+    log.clear()
     var click := InputEventMouseButton.new()
     click.button_index = MOUSE_BUTTON_LEFT
     click.pressed = true
-    _panel._on_backdrop_input(click)
-    _check("a room: Esc and the backdrop leave it open", [_panel.is_open(), log], [true, []])
-    _panel.close()
-    _check("walking away closes it without a dismissal", log, [])
+    var release := click.duplicate()
+    release.pressed = false
     # A stall keeps them all.
     _place_stall()
     var wares_was: Callable = _panel.wares_hook
@@ -5701,7 +5760,10 @@ func _test_dismiss_walks_out_of_a_room() -> void:
     _panel._unhandled_input(esc)
     _check("Esc: dismissed", log.size(), 2)
     _panel.open(STALL)
+    click.position = Vector2(1270, 700)
+    release.position = click.position
     _panel._on_backdrop_input(click)
+    _panel._on_backdrop_input(release)
     _check("backdrop: dismissed", log.size(), 3)
     _panel.dismissed.disconnect(on_dismissed)
     _panel.wares_hook = wares_was

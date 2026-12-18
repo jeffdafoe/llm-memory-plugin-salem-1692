@@ -1760,9 +1760,9 @@ func _walk_out_tile(sid: String, stall: bool) -> Vector2i:
     return VillageApi.world_to_tile_padded((Vector2(pin) + Vector2(0.5, 0.5)) * StallScenes.TILE)
 
 ## The player leaves a room by its front door (LLM-1226; LLM-787 left by the
-## window's ×): walk out the door to just outside it (the building's loiter
-## pin), as a click on the ground there would. A stall has no inside: closing
-## its window walks nowhere.
+## window's ×) or a tap outside its window (LLM-1392): walk out the door to
+## just outside it (the building's loiter pin), as a click on the ground there
+## would. A stall has no inside: closing its window walks nowhere.
 func _on_interior_dismissed(sid: String, stall: bool) -> void:
     var tile := _walk_out_tile(sid, stall)
     if tile == NO_TILE:
