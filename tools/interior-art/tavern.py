@@ -55,6 +55,7 @@ PIECE_PALETTE = C.PIECE_PALETTE + C.GLASS + C.SOOT + C.HERB + DINGY + C.FIRE[2:]
 # so no sort_y), and the size of one frame in room px. tavern_fire.png is
 # painted from it and --check holds the entry to it.
 WING = 160                  # the common room's west end: the stage and more tables, left of the stairs
+COMMON_H = 120              # the common room's height: a strip of floor in front of the near benches (LLM-1356)
 FIRE = {"sheet": "res://assets/interiors/tavern_fire.png", "frames": 3, "fps": 8.0, "x": WING + 40, "y": 46, "kind": "fire"}
 FIRE_FRAME = (24, 18)
 COMMON_KEY = "019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9"
@@ -66,9 +67,9 @@ HALL_GAP = (112, 144)       # the head of the stairs, between the banisters
 # (wear.paths): door to the bar, door to the stairs past the round table,
 # along the long table, and before the hearth.
 PATHS = [
-    [(224, 108), (232, 98), (240, 92)],
-    [(224, 108), (216, 92), (214, 80), (196, 70), (176, 69)],
-    [(220, 107), (190, 107), (160, 105), (120, 106), (70, 106)],
+    [(224, 116), (230, 106), (236, 98), (240, 92)],
+    [(224, 116), (218, 104), (216, 92), (214, 80), (196, 70), (176, 69)],
+    [(220, 114), (190, 114), (160, 113), (120, 114), (70, 113), (30, 112)],
     [(206, 69), (232, 69)],
 ]
 
@@ -633,13 +634,13 @@ def wear_marks(room, boards, seams, wall):
 
 
 def common_room(seed=1692):
-    """The common room, 288 x 112. The old room is its east end (from x =
+    """The common room, 288 x 120. The old room is its east end (from x =
     WING): the back wall (to y 64) with the stairs up at its left, the hearth,
     a small window, and behind the bar the casks and a shelf of bottles; the
     floor below, the door at the bottom. West of the stairs: the fiddler's
     stage in the corner by a lantern, a window, a shelf, and the
     company's cloaks on their pegs."""
-    w, h, wall, X = WING + 128, 112, 64, WING
+    w, h, wall, X = WING + 128, COMMON_H, 64, WING
     rnd = random.Random(seed)
     room = C.Room(w, h)
     boards = C.floorboards(room, 0, wall, w, h, rnd, board=6.0)
@@ -649,7 +650,7 @@ def common_room(seed=1692):
     wear.paths(room, PATHS, seed + 1263)
     grime(room, 0, wall, w, h, 64)
     C.wear(room, X + 74, 92, 9, 16, 30)
-    C.wear(room, X + 64, 104, 12, 8, 26)
+    C.wear(room, X + 64, 112, 12, 8, 26)
     C.wear(room, 112, 72, 44, 4, 24)
     C.wear(room, 26, 91, 18, 5, 34)          # where they dance
     # Firelight on the boards before the hearth.
@@ -1503,7 +1504,7 @@ ROOMS = {
         "sheets": ("tavern_common", "tavern_pieces", None),
         "daylight": "tavern_daylight",
         "wears": C.WEARS,
-        "size": (WING + 128, 112),
+        "size": (WING + 128, COMMON_H),
         "pieces": [
             ((WING + 82, 50, 48, 30, 77), _BAR),
             ((WING + 82, 80, 48, 30, 99), _BAR),
@@ -1625,9 +1626,9 @@ SHEETS = {
 # Art px: the rooms at twice their room px, the open door 32 x 32 room px (a
 # hall door), the fire its 3 layers of 24 x 18 room px.
 SIZES = {
-    "tavern_common": (576, 224), "tavern_pieces": (576, 224), "tavern_daylight": (576, 224), "tavern_fire": (144, 36),
-    "tavern_common_worn": (576, 224), "tavern_pieces_worn": (576, 224), "tavern_daylight_worn": (576, 224),
-    "tavern_common_badly_worn": (576, 224), "tavern_pieces_badly_worn": (576, 224), "tavern_daylight_badly_worn": (576, 224),
+    "tavern_common": (576, 240), "tavern_pieces": (576, 240), "tavern_daylight": (576, 240), "tavern_fire": (144, 36),
+    "tavern_common_worn": (576, 240), "tavern_pieces_worn": (576, 240), "tavern_daylight_worn": (576, 240),
+    "tavern_common_badly_worn": (576, 240), "tavern_pieces_badly_worn": (576, 240), "tavern_daylight_badly_worn": (576, 240),
     "tavern_hall_common": (512, 256), "tavern_hall_pieces": (512, 256), "tavern_hall_door_open": (64, 64),
     "tavern_hall_common_worn": (512, 256), "tavern_hall_common_badly_worn": (512, 256),
     "tavern_guest_common": (224, 256), "tavern_guest_pieces": (224, 256), "tavern_guest_daylight": (224, 256),
