@@ -4827,7 +4827,13 @@ func renderStandingQuotesFromMe(b *strings.Builder, quotes []StandingQuoteView, 
 		return
 	}
 	b.WriteString("## Offers you've put out\n")
+	anyAnswered, anyUnanswered := false, false
 	for i, q := range quotes {
+		if q.AnsweredInWords {
+			anyAnswered = true
+		} else {
+			anyUnanswered = true
+		}
 		items := formatQuoteLines(q.Lines, nouns)
 		if items == "" {
 			items = "item"
@@ -4840,8 +4846,12 @@ func renderStandingQuotesFromMe(b *strings.Builder, quotes []StandingQuoteView, 
 			offered = "offered to make"
 		}
 		if q.BuyerName != "" {
-			fmt.Fprintf(b, "%d. You have %s %s %s for %s — they have yet to answer%s.\n",
-				i+1, offered, sanitizeInline(q.BuyerName), items, price, q.Ready.clause())
+			answer := "they have yet to answer"
+			if q.AnsweredInWords {
+				answer = "they have answered you in words, not yet taken it"
+			}
+			fmt.Fprintf(b, "%d. You have %s %s %s for %s — %s%s.\n",
+				i+1, offered, sanitizeInline(q.BuyerName), items, price, answer, q.Ready.clause())
 			continue
 		}
 		fmt.Fprintf(b, "%d. You have %s %s for %s to anyone here — none has yet taken it%s.\n",
@@ -4855,7 +4865,25 @@ func renderStandingQuotesFromMe(b *strings.Builder, quotes []StandingQuoteView, 
 	// single need IS wrong). The exception is load-bearing: a seller who had
 	// misspoken his price read a flat "do not post it again" as "I cannot correct
 	// it" (LLM-1207).
-	b.WriteString("Bide for an answer; an offer listed above already stands — post it again only to change its price or goods.\n")
+	const stands = "an offer listed above already stands — post it again only to change its price or goods.\n"
+	if !anyAnswered {
+		b.WriteString("Bide for an answer; " + stands)
+		return
+	}
+	// LLM-1396: a buyer answered "Cheese" to a carrots-and-cheese lot, and the
+	// seller read the word as the sale, said "it's settled", and never spoke to
+	// him again. So the close says plainly that words settle nothing, and that a
+	// buyer who answered is owed a reply — not a "Bide", which fits only a buyer
+	// who has said nothing. The reply is ONE terminal call either way (the
+	// terminal-verb rule): sell, with its say carrying the words, when they asked
+	// for part of the lot or another price (speak first would end the turn
+	// before the offer posts, LLM-343); otherwise speak.
+	b.WriteString("Words do not settle an offer; only the buyer's own take does. A buyer who has answered you in words is owed a reply: if they asked for part of it or another price, sell them just that, your answer in say; if not, speak to what they said. ")
+	if anyUnanswered {
+		b.WriteString("Bide for the others; " + stands)
+		return
+	}
+	b.WriteString("An " + stands)
 }
 
 // renderStandingQuotesToMe renders the buyer-side "## Offers made to you"

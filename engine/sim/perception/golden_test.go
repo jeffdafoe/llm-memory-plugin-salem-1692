@@ -4470,6 +4470,22 @@ var perceptionScenarios = []perceptionScenario{
 		build: sellerWhosePostedOfferWasTaken,
 	},
 	{
+		name: "seller_whose_lot_was_answered_in_words",
+		summary: "LLM-1396: Josiah Thorne posted Jefferey one lot (a carrot and a wedge of cheese for 8); Jefferey answered " +
+			"only \"Cheese\". Live, Josiah read the word as the sale, said it was settled, and never spoke to him again. " +
+			"The golden pins that Jefferey's line says he answered in words but has not taken it, that Patience's lot " +
+			"(she spoke only before it was posted) still reads 'yet to answer', and that the close says words settle " +
+			"nothing, a buyer who answered is owed a reply (sell just what they asked, or speak), and to bide for the others.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return sellerWhoseLotWasAnsweredInWords(false) },
+	},
+	{
+		name: "seller_who_reoffered_after_answer_in_words",
+		summary: "LLM-1396: the same scene after Josiah replies the way the fix asks — a cheese-only lot at 5 to Jefferey, " +
+			"spoken through sell's say. Jefferey's word is now answered, so neither of his lots calls for another reply: " +
+			"every line reads 'yet to answer' and the close is the plain 'Bide' one.",
+		build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return sellerWhoseLotWasAnsweredInWords(true) },
+	},
+	{
 		name: "seller_with_shortfall_lot_at_post",
 		summary: "LLM-409: a farmer (Josiah Thorne) at his post offered John Ellis two sheaves of wheat and then spent the " +
 			"wheat out from under his own lot, so the coverage reconcile flipped that lot to SceneQuoteStateShortfall while a " +
@@ -7461,6 +7477,105 @@ func sellerWhosePostedOfferWasTaken() (*sim.Snapshot, sim.ActorID, []sim.Warrant
 		TriggerActorID: jeffereyID,
 		Reason:         sim.ServeHandoverWarrantReason{LedgerID: 1, Buyer: jeffereyID, Amount: 8, Lines: lines},
 	}}
+}
+
+// sellerWhoseLotWasAnsweredInWords is the LLM-1396 fixture, cut from the live
+// General Store scene of 2026-12-18 (19:04-19:06 UTC). Jefferey asked Josiah
+// Thorne for something to eat; Josiah priced carrots and cheese apart in his
+// words but posted ONE lot to him (a carrot and a wedge of cheese for 8). Jefferey
+// then said only "Cheese". On his next turn Josiah wrote "he's taken my offer …
+// it's settled" and never spoke to him again — no sale was ever made.
+//
+// warrants is nil on purpose: live, the "Cheese" warrant was spent on an
+// earlier turn, so the word reached Josiah only through "## Recent conversation
+// here". Patience Walker stands in the same huddle with her own flour lot, and
+// she spoke only BEFORE it was posted — the contrast that proves the flag is
+// timed against the offer, not set by any line from the buyer.
+//
+// repostedCheese adds the reply the fix asks for: a cheese-only lot to Jefferey
+// posted after his word. Then his word is answered, both his lots read "yet to
+// answer", and the close falls back to "Bide".
+func sellerWhoseLotWasAnsweredInWords(repostedCheese bool) (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	const (
+		josiahID   = sim.ActorID("josiah")
+		jeffereyID = sim.ActorID("jefferey")
+		patienceID = sim.ActorID("patience")
+		store      = sim.StructureID("general_store")
+		huddle     = sim.HuddleID("h1")
+	)
+	now := 1146 // 19:06 local
+	published := time.Date(2026, 12, 18, 19, 6, 0, 0, time.UTC)
+	ago := func(sec int) time.Time { return published.Add(-time.Duration(sec) * time.Second) }
+	quotes := map[sim.QuoteID]*sim.SceneQuote{
+		1: {
+			ID: 1, SellerID: josiahID, TargetBuyer: patienceID,
+			Lines: []sim.QuoteLine{{ItemKind: "flour", Qty: 4}}, Amount: 12,
+			State: sim.SceneQuoteStateActive, CreatedAt: ago(100),
+		},
+		2: {
+			ID: 2, SellerID: josiahID, TargetBuyer: jeffereyID,
+			Lines:  []sim.QuoteLine{{ItemKind: "carrots", Qty: 1}, {ItemKind: "cheese", Qty: 1}},
+			Amount: 8, State: sim.SceneQuoteStateActive, CreatedAt: ago(48),
+		},
+	}
+	utter := func(spk sim.ActorID, name, text string, sec int) sim.Utterance {
+		return sim.Utterance{SpeakerID: spk, SpeakerName: name, Text: text, At: ago(sec)}
+	}
+	ring := []sim.Utterance{
+		utter(patienceID, "Patience Walker", "Four measures of flour, if you please.", 110),
+		utter(jeffereyID, "Jefferey", "Do yu have anytjin to eat", 56),
+		utter(josiahID, "Josiah Thorne", "Carrots at three the piece and cheese at five the wedge.", 48),
+		utter(jeffereyID, "Jefferey", "Cheese", 28),
+	}
+	if repostedCheese {
+		quotes[3] = &sim.SceneQuote{
+			ID: 3, SellerID: josiahID, TargetBuyer: jeffereyID,
+			Lines: []sim.QuoteLine{{ItemKind: "cheese", Qty: 1}}, Amount: 5,
+			State: sim.SceneQuoteStateActive, CreatedAt: ago(10),
+		}
+		ring = append(ring, utter(josiahID, "Josiah Thorne", "The cheese alone, then — five coins.", 10))
+	}
+	josiah := &sim.ActorSnapshot{
+		Kind:              sim.KindNPCStateful,
+		DisplayName:       "Josiah Thorne",
+		Role:              "shopkeeper",
+		State:             sim.StateIdle,
+		InsideStructureID: store,
+		WorkStructureID:   store,
+		CurrentHuddleID:   huddle,
+		Coins:             253,
+		Needs:             map[sim.NeedKey]int{},
+		// Covers every lot (the LLM-409 within-on-hand invariant): he still held
+		// 3 cheese live, so stock was not the problem.
+		Inventory:     map[sim.ItemKind]int{"carrots": 6, "cheese": 3, "flour": 9},
+		Acquaintances: map[string]sim.Acquaintance{"Jefferey": {}, "Patience Walker": {}},
+	}
+	jefferey := &sim.ActorSnapshot{
+		Kind: sim.KindPC, DisplayName: "Jefferey", InsideStructureID: store, CurrentHuddleID: huddle,
+		Needs: map[sim.NeedKey]int{},
+	}
+	patience := &sim.ActorSnapshot{
+		Kind: sim.KindNPCShared, DisplayName: "Patience Walker", Role: "goodwife", State: sim.StateIdle,
+		InsideStructureID: store, CurrentHuddleID: huddle, Coins: 28, Needs: map[sim.NeedKey]int{},
+	}
+	snap := &sim.Snapshot{
+		PublishedAt:      published,
+		LocalMinuteOfDay: &now,
+		NeedThresholds:   sim.NeedThresholds{},
+		Actors:           map[sim.ActorID]*sim.ActorSnapshot{josiahID: josiah, jeffereyID: jefferey, patienceID: patience},
+		Quotes:           quotes,
+		PayLedger:        map[sim.LedgerID]*sim.PayLedgerEntry{},
+		Scenes:           map[sim.SceneID]*sim.Scene{},
+		Huddles: map[sim.HuddleID]*sim.Huddle{
+			huddle: {
+				ID:               huddle,
+				Members:          map[sim.ActorID]struct{}{josiahID: {}, jeffereyID: {}, patienceID: {}},
+				RecentUtterances: ring,
+			},
+		},
+		Structures: map[sim.StructureID]*sim.Structure{store: plainStructure(store, "General Store")},
+	}
+	return snap, josiahID, nil
 }
 
 // sellerWithTakenQuoteAtPost is the LLM-189 perception regression fixture: a
