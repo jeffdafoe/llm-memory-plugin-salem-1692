@@ -411,8 +411,13 @@ func _test_catalog_names_reach_the_keyboard() -> void:
     var talk := _touch_talk_panel()
     talk._show_own_keyboard()
     var kb = talk.own_keyboard
-    _check("before the catalog: a typo of a common word is corrected", kb._correction("wanr") != "", true)
+    for ch in "wanr":
+        kb.press(ch)
+    await process_frame
+    _check("before the catalog: the strip offers a correction", kb._keep_button.visible, true)
     talk.pay_panel.set_catalog([{"name": "wanr", "display_label": "wanr"}])
-    _check("the catalog's goods are known at once", kb._correction("wanr"), "")
+    await process_frame
+    _check("the catalog arriving clears the strip without a key", kb._keep_button.visible, false)
+    _check("the catalog's goods are known", kb._correction("wanr"), "")
     talk.free()
     _done()
