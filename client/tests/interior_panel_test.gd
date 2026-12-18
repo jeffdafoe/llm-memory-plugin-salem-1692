@@ -125,6 +125,7 @@ const TESTS := [
     "_test_home_rooms",
     "_test_home_sleepers_in_bed",
     "_test_dismiss_walks_out_of_a_room",
+    "_test_door_point",
     "_test_upstairs",
     "_test_tavern_upstairs",
     "_test_hall_doors_swing",
@@ -1718,7 +1719,9 @@ func _motion(at: Vector2) -> InputEventMouseMotion:
 func _wall_anim_count() -> int:
     var n := 0
     for child in _panel._anims.get_children():
-        if child != _panel._near_door and child != _panel._near_shade:
+        # The pointer at the front door (LLM-1392) is over the wall a while,
+        # not part of it.
+        if child != _panel._near_door and child != _panel._near_shade and not child.has_meta("door_point"):
             n += 1
     return n
 
@@ -2920,11 +2923,14 @@ func _test_room_keeps_above_talk() -> void:
     var gap: float = _panel.TALK_GAP
     if root.size == Vector2i(1280, 720):
         _check("the talk panel's height", _panel.talk_height(), 360.0)
-        _check("the window centres in the space above it", [_panel._center.offset_bottom, _panel._center.size.y], [-360.0, 360.0])
+        # And below the top bar (LLM-1392).
+        var bar: float = _panel.top_bar_height()
+        _check("the window centres in the space between the bars", [_panel._center.offset_top, _panel._center.offset_bottom, _panel._center.size.y],
+            [bar, -360.0, 360.0 - bar])
         _check("the scale stays", _panel.k, k0)
         var at: Rect2 = placed.call()
         _check("placed above the talk panel, a gap clear", at.end.y <= 360.0 - gap + 1.0, true)
-        _check("and on the screen", at.position.y >= gap - 1.0, true)
+        _check("and below the top bar, a gap clear", at.position.y >= bar + gap - 1.0, true)
         _check("cut at the top: it scrolls", [_panel.scrolls(), _panel._view.y < size.y], [true, true])
         # Along x it fits here: _test_scrolling_stage covers the door centring.
         _check("opens on the floor", _panel._pan.y, size.y - _panel._view.y)
@@ -2961,16 +2967,17 @@ func _test_room_keeps_above_talk() -> void:
         talk.size = Vector2(960, 620)
         var frame: float = _panel.sheet.get_combined_minimum_size().y - _panel.stage.get_combined_minimum_size().y
         _check("too tall: the window keeps its least room", _panel._center.offset_bottom,
-            -(720.0 - frame - _panel.MIN_STAGE_ABOVE_TALK - 2.0 * gap))
+            -(720.0 - bar - frame - _panel.MIN_STAGE_ABOVE_TALK - 2.0 * gap))
         _check("too tall: the stage keeps it, to a whole art px",
             _panel.stage.custom_minimum_size.y > _panel.MIN_STAGE_ABOVE_TALK - _panel.k, true)
         var tall: Rect2 = placed.call()
-        _check("too tall: the window starts on the screen", tall.position.y >= gap - 1.0, true)
+        _check("too tall: the window starts below the top bar", tall.position.y >= bar + gap - 1.0, true)
         _check("too tall: the title row clear of the talk panel", tall.position.y + _panel._head_band() <= 100.0, true)
 
     # The talk panel closed: as before.
     talk.visible = false
     _check("closed: no talk panel", [_panel.talk_height(), _panel._center.offset_bottom], [0.0, 0.0])
+    _check("closed: fits clear of the top bar, centred on the screen as before", _panel._center.offset_top, 0.0)
     _check("closed: the whole room again", [_panel.scrolls(), _panel._view, _panel._pan.y], [false, view0, 0.0])
     _check("closed: no soft edges", fades.call(), [false, false, false, false])
     _panel.sheet.position = sheet_was.position
@@ -5638,6 +5645,60 @@ func _test_home_sleepers_in_bed() -> void:
 ## says so (dismissed), and main.gd walks them out of a room to just outside
 ## its door (the loiter pin). A close because they walked away says nothing,
 ## and a stall's dismissal walks nowhere.
+## LLM-1392: a window opened on a building the player has just come into
+## points at its front door a while — a pointer pointing down onto the door in
+## the near wall, the door's tag above it — and then lets it go. Not asleep,
+## not at a stall, not for a room they are not in, not on a way from one room
+## of the building to another.
+func _test_door_point() -> void:
+    _clear_people()
+    _panel.close()
+    var hook: Callable = _panel.texture_hook
+    _panel.texture_hook = func(path: String) -> Texture2D:
+        return _blank(11, 15) if path == _panel.Pointer.ART else hook.call(path)
+    var pointers := func() -> Array:
+        var out: Array = []
+        for child in _panel._anims.get_children():
+            if child.get_script() == _panel.Pointer:
+                out.append([child.tip, child.flip_v])
+        return out
+    _panel.open(_sid)
+    _check("nobody of theirs in the room: no pointer, no tag", [pointers.call(), _panel.tag.visible], [[], false])
+    _panel.close()
+
+    _person("pc", _farmer(), _sid)
+    _panel.open(_sid)
+    var door: Dictionary = _panel.room["door"]
+    var tip: Vector2 = Vector2(int(door["x"]), Vector2(_panel.room["size"]).y) + _panel.NEAR_DOOR_TIP
+    _check("in from the village: one pointer, down onto the door", pointers.call(), [[tip, true]])
+    _check("standing on its tip", (_panel._anims.get_children().filter(func(c): return c.get_script() == _panel.Pointer)[0] as Sprite2D).position,
+        tip - Vector2(0, 15))
+    _check("the door's tag above it", [_panel.tag.visible, _panel.tag_name.text, _panel._tag_on.get("at")],
+        [true, "Outside", tip + _panel.DOOR_TAG_LIFT])
+    _check("for the pointer's time", _panel._tag_left, _panel.DOOR_POINT_SECONDS)
+    # Redrawn (a sheet lands): still the one pointer.
+    _panel._draw_anims()
+    _check("redrawn: still one", pointers.call().size(), 1)
+    _panel._end_door_point(_panel.DOOR_POINT_SECONDS / 2.0)
+    _check("halfway: still there", pointers.call().size(), 1)
+    _panel._end_door_point(_panel.DOOR_POINT_SECONDS / 2.0)
+    _check("its time up: gone", pointers.call(), [])
+    _panel._update_tag(_panel.DOOR_POINT_SECONDS)
+    _check("and its tag, on its own clock of the same length", _panel.tag.visible, false)
+    _panel._draw_anims()
+    _check("gone for good: a redraw brings none back", pointers.call(), [])
+    _panel.close()
+
+    _panel.set_asleep(true)
+    _panel.open(_sid)
+    _check("asleep: none", [pointers.call(), _panel.tag.visible], [[], false])
+    _panel.close()
+    _panel.set_asleep(false)
+    _clear_people()
+    _panel.texture_hook = hook
+    _done()
+
+
 func _test_dismiss_walks_out_of_a_room() -> void:
     _clear_people()
     _panel.close()
@@ -5645,21 +5706,45 @@ func _test_dismiss_walks_out_of_a_room() -> void:
     var on_dismissed := func(sid: String, stall: bool): log.append([sid, stall])
     _panel.dismissed.connect(on_dismissed)
     _person("pc", _farmer(), _sid)
-    # LLM-1226: a room has no ×, and Esc and a click on the dimmed village
-    # leave it open — its doors are the way out.
+    # LLM-1226: a room has no ×, and Esc leaves it open — its doors are the
+    # way out.
     _panel.open(_sid)
     _check("a room: no ×", _panel.close_button.visible, false)
     var esc := InputEventAction.new()
     esc.action = "ui_cancel"
     esc.pressed = true
     _panel._unhandled_input(esc)
+    _check("a room: Esc leaves it open", [_panel.is_open(), log], [true, []])
+    _panel.close()
+    _check("walking away closes it without a dismissal", log, [])
+    # LLM-1392: a tap on the dimmed village leaves, known on release. A drag
+    # is no tap, nor is a tap on the top bar's strip.
+    var bar: float = _panel.top_bar_height()
+    var press_at := func(at: Vector2, down: bool) -> void:
+        var e := InputEventMouseButton.new()
+        e.button_index = MOUSE_BUTTON_LEFT
+        e.pressed = down
+        e.position = at
+        _panel._on_backdrop_input(e)
+    _panel.open(_sid)
+    press_at.call(Vector2(20, bar + 20), true)
+    _check("a room: a press alone does not leave", [_panel.is_open(), log], [true, []])
+    press_at.call(Vector2(20 + _panel.DRAG_START * 2.0, bar + 20), false)
+    _check("a room: a drag does not leave", [_panel.is_open(), log], [true, []])
+    press_at.call(Vector2(20, bar / 2.0), true)
+    press_at.call(Vector2(20, bar / 2.0), false)
+    _check("a room: a tap on the top bar does not leave", [_panel.is_open(), log], [true, []])
+    press_at.call(Vector2(20, bar + 20), false)
+    _check("a room: a release with no press does not leave", [_panel.is_open(), log], [true, []])
+    press_at.call(Vector2(20, bar + 20), true)
+    press_at.call(Vector2(21, bar + 21), false)
+    _check("a room: a tap outside leaves it, dismissed", [_panel.is_open(), log], [false, [[_sid, false]]])
+    log.clear()
     var click := InputEventMouseButton.new()
     click.button_index = MOUSE_BUTTON_LEFT
     click.pressed = true
-    _panel._on_backdrop_input(click)
-    _check("a room: Esc and the backdrop leave it open", [_panel.is_open(), log], [true, []])
-    _panel.close()
-    _check("walking away closes it without a dismissal", log, [])
+    var release := click.duplicate()
+    release.pressed = false
     # A stall keeps them all.
     _place_stall()
     var wares_was: Callable = _panel.wares_hook
@@ -5672,7 +5757,10 @@ func _test_dismiss_walks_out_of_a_room() -> void:
     _panel._unhandled_input(esc)
     _check("Esc: dismissed", log.size(), 2)
     _panel.open(STALL)
+    click.position = Vector2(20, _panel.top_bar_height() + 20)
+    release.position = click.position
     _panel._on_backdrop_input(click)
+    _panel._on_backdrop_input(release)
     _check("backdrop: dismissed", log.size(), 3)
     _panel.dismissed.disconnect(on_dismissed)
     _panel.wares_hook = wares_was

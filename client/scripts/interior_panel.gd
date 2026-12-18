@@ -84,9 +84,12 @@ const MIN_PIXEL_SCALE := 2
 ## Screen px above a scrolling stage left unclipped, for speech bubbles over
 ## the back row.
 const BUBBLE_HEADROOM := 200.0
-## Canvas px kept clear above the window and between it and the talk panel's
-## top, while the talk panel is open (LLM-1387).
+## Canvas px kept clear above the window (below the top bar, LLM-1392) and
+## below it (above the talk panel's top while it is open, LLM-1387).
 const TALK_GAP := 6.0
+## The game's top bar's height on a desktop, in canvas px (camera.gd's
+## TOP_BAR_HEIGHT; top_bar_height scales it for a touch screen).
+const TOP_BAR_HEIGHT := 40.0
 ## Canvas px of room the stage keeps however tall the talk panel is (our
 ## keyboard can take it past half the screen): past that, the talk panel
 ## covers the window's bottom rather than the window losing its title row.
@@ -343,6 +346,18 @@ const EMPTY_DISH := {"porridge": "porridge_empty", "stew": "stew_empty",
 ## A tap on a good with a description (LLM-894) adds the description,
 ## wrapped to TAG_TEXT_WIDTH, and the tag stays until the next tap.
 const TAG_SECONDS := 2.5
+## A window opened on a building the player has just come into (LLM-1392):
+## for DOOR_POINT_SECONDS a pointer stands over the front door, pointing down
+## onto it, with the door's tag above it. On a phone the door in the near wall
+## is a few pixels of oak, and a room has no × to leave by.
+const DOOR_POINT_SECONDS := 5.0
+## From the pointer's tip to the foot of the door's tag: over the arrow's
+## middle, clear of its top.
+const DOOR_TAG_LIFT := Vector2(5, -16)
+## Where it touches a door in the near wall, from the door's middle on the
+## room's bottom edge: the top of the slab (InteriorRooms.NEAR_DOOR_FRAME's
+## lowest 8 px), right of the middle.
+const NEAR_DOOR_TIP := Vector2(5, -8)
 ## How long a tap on a door, the stairs or the bed waits for the walk there
 ## before it gives up (LLM-1226): longer than any walk across a room.
 const AFTER_WALK_SECONDS := 12.0
@@ -639,6 +654,10 @@ var tag_role: Label = null
 var tag_text: Label = null
 var _tag_on: Dictionary = {}
 var _tag_left := 0.0
+## How much longer the pointer at the front door shows (LLM-1392).
+var _door_point_left := 0.0
+## Where a press on the backdrop went down (LLM-1392), INF for none.
+var _backdrop_press := Vector2.INF
 ## The wear plaque (LLM-858) and its words.
 var wear_plaque: PanelContainer = null
 var wear_label: Label = null
@@ -954,6 +973,7 @@ func open(sid: String, in_room := "") -> void:
     if is_stall():
         _scene.move_child(_people, -1)
     _press = {}
+    _backdrop_press = Vector2.INF
     _shutting = false
     _door_swing = 0.0
     _side_door.visible = false
@@ -963,6 +983,8 @@ func open(sid: String, in_room := "") -> void:
     elif came_in and _pc_on_door():
         _swing_open(InteriorRooms.OUTSIDE)
     title_label.text = str(room.get("title", ""))
+    # In from the village and awake: show them the way out (LLM-1392).
+    _door_point_left = DOOR_POINT_SECONDS if came_in and not is_stall() and not asleep and _pc_here() != null else 0.0
     _apply_textures()
     _lay_fire()
     visible = true
@@ -976,6 +998,9 @@ func open(sid: String, in_room := "") -> void:
                 child.free()
     refresh()
     _entrances = true
+    var out := _front_door_tip()
+    if _door_point_left > 0.0 and out != Vector2.INF:
+        _show_tag({"kind": "line", "text": way_label(InteriorRooms.OUTSIDE, room_name), "at": out + DOOR_TAG_LIFT}, _door_point_left)
     _lay_running_meals()
     _bustle_left = _bustle_rng.randf_range(BUSTLE_MIN, BUSTLE_MAX)
     _draw_goods()
@@ -1473,6 +1498,7 @@ func _process(delta: float) -> void:
         _refresh_left = REFRESH_SECONDS
         refresh()
     _update_tag(delta)
+    _end_door_point(delta)
     # Every frame while it shows: the window's containers settle a frame or
     # two after it opens or changes size, and the plaque follows the room.
     _place_wear_plaque()
@@ -3202,12 +3228,15 @@ func _relayout() -> void:
     # scrolls.
     k = maxi(pixel_scale_for(avail, size), MIN_PIXEL_SCALE)
     var talk := talk_height()
+    # The window's frame (title row, padding, "and N more") is what the sheet
+    # needs past the stage.
+    var frame := sheet.get_combined_minimum_size().y - stage.get_combined_minimum_size().y
+    # The whole window stays below the top bar (LLM-1392), as it stays above
+    # the talk panel.
+    var top := top_bar_height()
     if talk > 0.0:
-        # The window's frame (title row, padding, "and N more") is what the
-        # sheet needs past the stage.
-        var frame := sheet.get_combined_minimum_size().y - stage.get_combined_minimum_size().y
-        talk = maxf(0.0, minf(talk, screen.y - frame - MIN_STAGE_ABOVE_TALK - 2.0 * TALK_GAP))
-        avail.y = minf(avail.y, (screen.y - talk - frame - 2.0 * TALK_GAP) * _stretch.y)
+        talk = maxf(0.0, minf(talk, screen.y - top - frame - MIN_STAGE_ABOVE_TALK - 2.0 * TALK_GAP))
+    avail.y = minf(avail.y, (screen.y - top - talk - frame - 2.0 * TALK_GAP) * _stretch.y)
     # A room cut at the top or bottom keeps the bottom of the part shown
     # where it was — the floor, where people stand, stays in view as the
     # talk panel opens, closes or changes height.
@@ -3219,6 +3248,10 @@ func _relayout() -> void:
     # minimum, and the container's minimum (the window's) follows the stage's
     # only at the end of the frame unless something resizes it now.
     _center.offset_bottom = -talk
+    # A window that fits centred where it was stays there; one that would
+    # reach up under the top bar is centred in the space below it.
+    var high := frame + stage.custom_minimum_size.y
+    _center.offset_top = top if (screen.y - talk - high) / 2.0 < top else 0.0
     # Clipped only while it scrolls, and then with room above for bubbles
     # over the back row; otherwise nothing clips, as before. A room cut at the
     # top would draw its hidden rows in that room, so then it reaches only to
@@ -3251,6 +3284,12 @@ func talk_height() -> float:
         return 0.0
     var screen := get_viewport().get_visible_rect().size
     return clampf(screen.y - talk_sheet.get_global_rect().position.y, 0.0, screen.y)
+
+
+## The game's top bar's height in canvas px (top_bar.gd; camera.gd
+## _top_bar_height): taller on a touch screen, where its text is bigger.
+func top_bar_height() -> float:
+    return float(OrientationGuard.text_size(int(TOP_BAR_HEIGHT)))
 
 
 ## main.gd gives the talk panel's sheet: the window lays itself out again as
@@ -4051,15 +4090,49 @@ func _near_frame() -> void:
 ## Whether the player's character stands on the room's door square — just in
 ## from the village (LLM-1233).
 func _pc_on_door() -> bool:
-    if world == null or pc_actor_id == "" or not world.placed_npcs.has(pc_actor_id):
-        return false
-    var c: Node2D = world.placed_npcs[pc_actor_id]
-    # In this building and this room: a room square means nothing elsewhere.
-    if not is_instance_valid(c) or not bool(c.get_meta("inside", false)) \
-            or str(c.get_meta("inside_structure_id", "")) != structure_id or str(c.get_meta("room", "")) != room_name:
+    var c := _pc_here()
+    if c == null:
         return false
     var square := InteriorRooms.square_of(c.get_meta("room_square") if c.has_meta("room_square") else null)
     return square != Vector2i(-1, -1) and square == room.get("door", {}).get("square", Vector2i(-2, -2))
+
+
+## The player's character, in this building and the room the window shows (a
+## room square means nothing elsewhere); null when they are not.
+func _pc_here() -> Node2D:
+    if world == null or pc_actor_id == "" or not world.placed_npcs.has(pc_actor_id):
+        return null
+    var c: Node2D = world.placed_npcs[pc_actor_id]
+    if not is_instance_valid(c) or not bool(c.get_meta("inside", false)) \
+            or str(c.get_meta("inside_structure_id", "")) != structure_id or str(c.get_meta("room", "")) != room_name:
+        return null
+    return c
+
+
+## Where the pointer at the front door touches (LLM-1392): a door in the near
+## wall at the top of its slab, beside the legs of whoever stands in it (the
+## player, just in); any other at the top middle of its tap rect. Vector2.INF
+## when the room has no door to the village.
+func _front_door_tip() -> Vector2:
+    var door: Dictionary = room.get("door", {})
+    var tap = door.get("tap", null)
+    if is_stall() or str(door.get("leads", "")) != InteriorRooms.OUTSIDE or not tap is Rect2:
+        return Vector2.INF
+    if room.has("near_door"):
+        return Vector2(int(door.get("x", 0)), room.get("size", Vector2i(128, 112)).y) + NEAR_DOOR_TIP
+    return Vector2((tap as Rect2).get_center().x, (tap as Rect2).position.y)
+
+
+## Each frame: the pointer at the front door goes once its time is up.
+func _end_door_point(delta: float) -> void:
+    if _door_point_left <= 0.0:
+        return
+    _door_point_left -= delta
+    if _door_point_left > 0.0:
+        return
+    for child in _anims.get_children():
+        if child.has_meta("door_point"):
+            child.free()
 
 
 ## The tag a door or the stairs under a stage-local point shows (LLM-1226):
@@ -4329,13 +4402,23 @@ func _place_tag() -> void:
         clampf(at.y - size.y, 4.0, maxf(4.0, view.y - size.y - 4.0)))
 
 
-## A click on the dimmed village, or Esc, closes a stall's window. A room's
-## stays (LLM-1226): its doors are the way out. The click is still taken, so
-## it does not reach the village under the window.
+## A tap or click on the dimmed village around the window leaves (LLM-1392):
+## dismiss() closes a stall's window, and walks the player out of a room's
+## building as its front door does. Asleep, the walk wakes them first (the
+## engine's pc/move); from a room upstairs it takes them down and out, as the
+## window's × did (LLM-787). Known on release: a press that moves DRAG_START
+## is no tap, and the top bar's strip, dimmed under the backdrop, is not the
+## village. The click is taken either way, so it does not reach the village
+## under the window. Esc closes a stall's window alone.
 func _on_backdrop_input(event: InputEvent) -> void:
-    if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-        if is_stall():
-            dismiss()
+    if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+        if event.pressed:
+            _backdrop_press = event.position
+        elif _backdrop_press != Vector2.INF:
+            var moved: Vector2 = event.position - _backdrop_press
+            _backdrop_press = Vector2.INF
+            if (moved * _stretch).length() < DRAG_START and event.position.y >= top_bar_height():
+                dismiss()
         get_viewport().set_input_as_handled()
 
 
@@ -4417,6 +4500,15 @@ func _draw_anims() -> void:
             var tap = spot.get("tap", null)
             if tap is Rect2 and str(spot.get("leads", "")) == my_room:
                 _anims.add_child(Pointer.on(pointer_art, tap as Rect2))
+    # The way out while the window is new (LLM-1392): over the people, as the
+    # player has just come in and may stand in the door.
+    var out := _front_door_tip()
+    var out_art := _texture(Pointer.ART) if _door_point_left > 0.0 and out != Vector2.INF else null
+    if out_art != null:
+        var door_pointer := Pointer.at(out_art, out, 1.0, true)
+        door_pointer.z_index = 1
+        door_pointer.set_meta("door_point", true)
+        _anims.add_child(door_pointer)
     for anim in room.get("anims", []):
         var strip := _texture(str(anim.get("sheet", "")))
         if strip == null:

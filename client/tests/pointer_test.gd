@@ -14,6 +14,7 @@ const TESTS := [
     "_test_on_a_box",
     "_test_pulse",
     "_test_scaled_pulse",
+    "_test_up",
     "_test_runs_on_its_own",
 ]
 
@@ -107,6 +108,18 @@ func _test_scaled_pulse() -> void:
     _check("drawn at the scale", p.scale, Vector2(2, 2))
     p.pose(Pointer.PERIOD / 2.0)
     _check("the poke is whole pixels of the art", p.position, Vector2(10, 10) + Vector2.ONE * Pointer.POKE * 2.0)
+    p.free()
+    _done()
+
+
+## LLM-1392: flipped top to bottom, standing up and to the right of its tip.
+func _test_up() -> void:
+    var p = Pointer.at(_art(), Vector2(10, 40), 2.0, true)
+    _check("flipped", p.flip_v, true)
+    _check("its bottom-left on the tip", p.position, Vector2(10, 40 - 15 * 2))
+    p.pose(Pointer.PERIOD / 2.0)
+    _check("half a pulse: drawn back up and to the right", p.position,
+        Vector2(10, 40 - 15 * 2) + Vector2(1, -1) * Pointer.POKE * 2.0)
     p.free()
     _done()
 
