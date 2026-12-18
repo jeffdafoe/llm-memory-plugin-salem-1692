@@ -92,6 +92,11 @@ class Game:
     func press(_pos: Variant) -> Result:
         return Result.NONE
 
+    ## What a finger's tap at `pos` (play px) plays on a phone or tablet: the
+    ## point itself, unless the game takes a tap there by timing alone (null).
+    func touch_pos(pos: Vector2) -> Variant:
+        return pos
+
     func release() -> void:
         holding = false
 
@@ -273,8 +278,9 @@ class Hammer:
         approach = rng.randf_range(APPROACH_MIN, APPROACH_MAX)
         up_time = RISE + approach + true_time + AWAY + SINK
 
-    ## pos is a tap in play px, or null for a key press — a key strikes the
-    ## standing nail's head, so only its timing counts. A tap outside the play
+    ## pos is a tap in play px, or null for a key press (or a tap on a touch
+    ## screen, touch_pos) — a key strikes the standing nail's head, so only its
+    ## timing counts. A tap outside the play
     ## area does nothing.
     func press(pos: Variant) -> Result:
         if holding or split_left > 0.0:
@@ -301,6 +307,15 @@ class Hammer:
             return Result.PROGRESS
         holding = true
         return Result.HIT
+
+    ## A fingertip is wider than the head and hides it (LLM-1394), so on a
+    ## touch screen a tap in the play area with a nail up strikes like a key:
+    ## by timing alone. With no nail up the tap keeps its point, so the dent
+    ## lands where the finger struck.
+    func touch_pos(pos: Vector2) -> Variant:
+        if up >= 0 and Rect2(0, 0, PLAY_W, PLAY_H).has_point(pos):
+            return null
+        return pos
 
     func _strike(kind: String, slot: int, x: float) -> void:
         last_kind = kind
