@@ -106,8 +106,8 @@ const DRAG_START := 6.0
 const WHEEL_STEP := 16.0
 ## The player zooms the room (LLM-1400) in whole steps of k, from the fit up to
 ## where the window still shows this many art px of it from top to bottom
-## (about one person's height).
-const ZOOM_ROWS := 64.0
+## (a person, and a little above and below).
+const ZOOM_ROWS := 40.0
 const REFRESH_SECONDS := 0.5
 ## How long the windows take to follow a sudden change of light outside (a
 ## storm), in seconds for the whole way from dark to full day (LLM-1212).
@@ -3219,7 +3219,7 @@ func _relayout() -> void:
     # the talk panel never shrinks the room; what no longer fits above it
     # scrolls.
     _fit_k = maxi(pixel_scale_for(avail, size), MIN_PIXEL_SCALE)
-    _most_k = most_scale(avail, _fit_k)
+    _most_k = most_scale(view_for(avail, size, _fit_k) * _fit_k, _fit_k)
     k = zoomed_scale(_fit_k, _most_k, zoom_steps)
     zoom_steps = k - _fit_k
     var talk := talk_height()
@@ -3233,9 +3233,13 @@ func _relayout() -> void:
     # where it was — the floor, where people stand, stays in view as the
     # talk panel opens, closes or changes height.
     var bottom := _pan.y + _view.y
-    _view = view_for(avail, size, k)
+    # The window keeps its size and place at the fit whatever the zoom
+    # (LLM-1400): a step only shows less of the room in it, bigger. Whole art
+    # px as far as it reaches; past the last, a sliver of the next.
+    var window := view_for(avail, size, _fit_k) * _fit_k
+    _view = view_for(window, size, k)
     var px := Vector2(k / _stretch.x, k / _stretch.y)
-    stage.custom_minimum_size = _view * px
+    stage.custom_minimum_size = window / _stretch
     # After the stage's new size: a Control is never smaller than its
     # minimum, and the container's minimum (the window's) follows the stage's
     # only at the end of the frame unless something resizes it now.
@@ -3252,7 +3256,7 @@ func _relayout() -> void:
         headroom = BUBBLE_HEADROOM / _stretch.y
     _clip.clip_contents = scrolls()
     _clip.position = Vector2(0, -headroom)
-    _clip.size = _view * px + Vector2(0, headroom)
+    _clip.size = stage.custom_minimum_size + Vector2(0, headroom)
     _scene.scale = px
     var pan := _pan
     if _centre_pan:
@@ -3352,10 +3356,11 @@ static func view_for(avail_px: Vector2, art: Vector2, scale: int) -> Vector2:
     return Vector2(minf(art.x, maxf(1.0, floorf(avail_px.x / scale))), minf(art.y, maxf(1.0, floorf(avail_px.y / scale))))
 
 
-## The most the player can zoom in `avail_px` (LLM-1400): the biggest whole
-## scale that still shows ZOOM_ROWS art px top to bottom, never below `fit`.
-static func most_scale(avail_px: Vector2, fit: int) -> int:
-    return maxi(fit, floori(avail_px.y / ZOOM_ROWS))
+## The most the player can zoom a window `window_px` big (LLM-1400): the
+## biggest whole scale that still shows ZOOM_ROWS art px top to bottom, never
+## below `fit`.
+static func most_scale(window_px: Vector2, fit: int) -> int:
+    return maxi(fit, floori(window_px.y / ZOOM_ROWS))
 
 
 ## k at `steps` whole steps of zoom above `fit`, kept from `fit` to `most`.
@@ -3372,8 +3377,7 @@ static func pinch_scale(start_k: int, start_span: float, span: float) -> int:
 
 
 ## Zoom to `steps` above the fit, the room's point under `focus` (stage-local)
-## kept where it is in the stage (LLM-1400): exactly so along a side the room
-## already overflows, where the stage keeps its size and place.
+## kept where it is in the stage (LLM-1400), which keeps its size and place.
 func zoom_to(steps: int, focus: Vector2) -> void:
     var to := zoomed_scale(_fit_k, _most_k, steps)
     if to == k or not visible:

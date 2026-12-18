@@ -7197,7 +7197,7 @@ func _test_wear_plaque() -> void:
 ## where ZOOM_ROWS art px still show; the plain wheel still pans. A pinch is
 ## no tap; the zoom goes back to the fit on a new room.
 func _test_room_zoom() -> void:
-    _check("most: as far as ZOOM_ROWS art px show", _panel.most_scale(Vector2(1178, 518), 4), 8)
+    _check("most: as far as ZOOM_ROWS art px show", _panel.most_scale(Vector2(1152, 480), 4), 12)
     _check("most: never below the fit", _panel.most_scale(Vector2(300, 100), 2), 2)
     _check("steps above the fit", _panel.zoomed_scale(4, 8, 2), 6)
     _check("no further in than the most", _panel.zoomed_scale(4, 8, 9), 8)
@@ -7221,7 +7221,10 @@ func _test_room_zoom() -> void:
         return
     var size := Vector2(_panel.room["size"])
     var fit: int = _panel.k
-    var most: int = _panel.most_scale(Vector2(1280, 720) * Vector2(0.92, 0.72), fit)
+    var window: Vector2 = _panel.view_for(Vector2(1280, 720) * Vector2(0.92, 0.72), size, fit) * fit
+    var most: int = _panel.most_scale(window, fit)
+    var shown: Vector2 = _panel.stage.custom_minimum_size
+    _check("the window at the fit", shown, window)
     _check("opens at the fit", [_panel.zoom_steps, _panel._fit_k, _panel._most_k], [0, fit, most])
     _check("the room zooms past the fit", most > fit + 1, true)
 
@@ -7234,7 +7237,8 @@ func _test_room_zoom() -> void:
     _panel._on_stage_input(wheel)
     _check("Ctrl+wheel up: a step in", [_panel.k, _panel.zoom_steps], [fit + 1, 1])
     _check("zoomed in: part of the room shows", _panel.scrolls(), true)
-    _check("the stage grows no bigger than the window allows", _panel.stage.custom_minimum_size <= Vector2(1280, 720), true)
+    _check("the window keeps its size: only the room in it grows", _panel.stage.custom_minimum_size, shown)
+    _check("and shows less of the room", _panel._view, _panel.view_for(window, size, fit + 1))
     # A step more: the room already overflows both ways, so the point under
     # the pointer stays under it.
     var focus: Vector2 = _panel.stage.custom_minimum_size * Vector2(0.3, 0.6)
@@ -7248,6 +7252,7 @@ func _test_room_zoom() -> void:
         _panel._on_stage_input(wheel)
     _check("no further in than the most", _panel.k, most)
     _check("the most still shows ZOOM_ROWS art px", _panel._view.y >= _panel.ZOOM_ROWS, true)
+    _check("the window still at its fit size", _panel.stage.custom_minimum_size, shown)
 
     # The plain wheel still pans.
     var pan: Vector2 = _panel._pan

@@ -13,7 +13,7 @@ const OUT_DIR := "C:/tmp/llm/llm1400/"
 const TAVERN_ID := "019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9"
 const PHONE := Vector2i(2532, 1170)
 const PEOPLE := [["seat_west", 0, "stew"], ["seat_east", 6, "stew"], ["bar", 1, "bread"], ["bar_middle", 2, "ale"], ["bar_north", 3, "stew"]]
-const SHOTS := [["tavern-phone-fit", 0, Vector2(200, 80)], ["tavern-phone-zoom-3", 3, Vector2(200, 80)], ["tavern-phone-zoom-most", 99, Vector2(200, 80)]]
+const SHOTS := [["tavern-phone-fit", 0, Vector2(200, 80)], ["tavern-phone-zoom-3-inside", 3, Vector2(200, 80)]]
 
 var _shot := -1
 var _ticks := 0
