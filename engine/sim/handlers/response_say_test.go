@@ -77,6 +77,18 @@ func buildOffPostHireWorld(t *testing.T) *sim.World {
 	if err != nil {
 		t.Fatalf("LoadWorld: %v", err)
 	}
+	// Prudence's posted hours include the moment the test runs: an employer away
+	// from a shut workplace cannot offer a job for now (LLM-1352), and the default
+	// hours (07:00-19:00 village time) would fail these tests every evening and
+	// night. Two hours either side of now, in the world's time zone.
+	loc := w.Settings.Location
+	if loc == nil {
+		loc = time.UTC
+	}
+	local := time.Now().In(loc)
+	minute := local.Hour()*60 + local.Minute()
+	opens, closes := (minute-120+1440)%1440, (minute+120)%1440
+	w.Actors["prudence"].ScheduleStartMin, w.Actors["prudence"].ScheduleEndMin = &opens, &closes
 	return w
 }
 

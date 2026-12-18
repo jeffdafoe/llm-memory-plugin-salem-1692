@@ -28,6 +28,24 @@ type laborActor struct {
 	homeStruct    sim.StructureID // home anchor (LLM-145 co-resident gate)
 	workStruct    sim.StructureID // work anchor (LLM-145 co-worker gate)
 	insideStruct  sim.StructureID // structure the actor is inside (LLM-229 at-workpost gate)
+	// openNow gives the actor posted hours that include the moment the test runs
+	// (see openAroundNow). An employer away from a shut workplace cannot take a
+	// job for now (LLM-1352), and the default hours (07:00-19:00 village time)
+	// would make a test that hires "now" fail every evening and night.
+	openNow bool
+}
+
+// openAroundNow returns posted hours of two hours either side of now, as minutes
+// of the day in the world's time zone, wrapping past midnight. A test takes
+// seconds, so the shop stays open for all of it.
+func openAroundNow(world *sim.World, now time.Time) (opens, closes int) {
+	loc := world.Settings.Location
+	if loc == nil {
+		loc = time.UTC
+	}
+	local := now.In(loc)
+	minute := local.Hour()*60 + local.Minute()
+	return (minute - 120 + 1440) % 1440, (minute + 120) % 1440
 }
 
 // buildLaborWorld constructs a world with the given actors, one huddle, and
@@ -92,6 +110,10 @@ func buildLaborWorld(t *testing.T, huddleID sim.HuddleID, sceneID sim.SceneID, a
 				if _, ok := world.ItemKinds[kind]; !ok {
 					world.ItemKinds[kind] = &sim.ItemKindDef{Name: kind, DisplayLabel: string(kind)}
 				}
+			}
+			if s.openNow {
+				opens, closes := openAroundNow(world, now)
+				world.Actors[s.id].ScheduleStartMin, world.Actors[s.id].ScheduleEndMin = &opens, &closes
 			}
 		}
 		return nil, nil
@@ -439,7 +461,7 @@ func TestSolicitWork_RejectsCoworker(t *testing.T) {
 func TestSolicitWork_AllowsUnrelatedDespiteAnchors(t *testing.T) {
 	w, stop := buildLaborWorld(t, "h1", "sc1", []laborActor{
 		{id: "ezekiel", displayName: "Ezekiel", huddleID: "h1", worker: true, workStruct: "ellis-farm"}, // homeless (empty home)
-		{id: "josiah", displayName: "Josiah", huddleID: "h1", coins: 50, homeStruct: "ellis-house", workStruct: "smithy"},
+		{id: "josiah", displayName: "Josiah", huddleID: "h1", coins: 50, homeStruct: "ellis-house", workStruct: "smithy", openNow: true},
 	})
 	defer stop()
 
