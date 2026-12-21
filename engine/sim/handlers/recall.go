@@ -9,6 +9,7 @@ import (
 	"log"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/llm"
@@ -77,8 +78,234 @@ var recallSchema = json.RawMessage(`{
 // recallDescription is the tool description advertised to the model. Framed as
 // the counterpart to memorize (memapi read side of memorize's write) and told it
 // won't invent unstored details, to curb models firing recall speculatively when
-// they've stored nothing relevant.
-const recallDescription = "Try to remember something — the counterpart to memorize. It searches what you've stored, plus your dreams and impressions, for anything relevant; it won't invent what you've never memorized."
+// they've stored nothing relevant. Since LLM-1409 it also names what the engine
+// answers from first: his own dealings and the people and places he knows.
+const recallDescription = "Try to remember something — the counterpart to memorize. It brings up what you know of your own dealings and the people and places you know, plus what you've stored, your dreams and impressions, for anything relevant; it won't invent what you've never learned."
+
+// recallKnownHeader opens the block of engine facts (LLM-1409), set before the
+// "You remember:" notes.
+const recallKnownHeader = "You know:\n"
+
+// recallJobWords are the words that call up the actor's own dealings (LLM-1409):
+// job, work, hire, promise, owe, wage, pay, and their forms. Whole words only, so
+// "workshop" or "a promising remedy" call up nothing. The struct{} values are Go's
+// idiom for a set: the map is used only for its keys.
+var recallJobWords = map[string]struct{}{
+	"job": {}, "jobs": {},
+	"work": {}, "works": {}, "worked": {}, "working": {}, "worker": {}, "workers": {}, "workplace": {},
+	"hire": {}, "hires": {}, "hired": {}, "hiring": {},
+	"promise": {}, "promises": {}, "promised": {},
+	"owe": {}, "owes": {}, "owed": {}, "owing": {},
+	"wage": {}, "wages": {},
+	"pay": {}, "pays": {}, "paid": {}, "paying": {}, "payment": {},
+	"employ": {}, "employed": {}, "employer": {},
+}
+
+// normalizeRecallText folds a query or a name to the form the matcher compares:
+// lower case, possessive "'s" dropped ("Hannah's Inn" -> "hannah inn"), every
+// other non-letter, non-digit run collapsed to one space, and padded with a space
+// at each end so a name can be found as whole words with strings.Contains.
+func normalizeRecallText(s string) string {
+	s = strings.ToLower(strings.ReplaceAll(s, "’", "'"))
+	var b strings.Builder
+	b.WriteByte(' ')
+	lastSpace := true
+	runes := []rune(s)
+	for i := 0; i < len(runes); i++ {
+		r := runes[i]
+		if r == '\'' {
+			// "'s" at the end of a word is a possessive: drop both runes. Any
+			// other apostrophe ("Travelers' Rest", "don't") is dropped alone.
+			if i+1 < len(runes) && runes[i+1] == 's' && (i+2 == len(runes) || !isRecallWordRune(runes[i+2])) {
+				i++
+			}
+			continue
+		}
+		if isRecallWordRune(r) {
+			b.WriteRune(r)
+			lastSpace = false
+			continue
+		}
+		// Collapse a run of separators into one space.
+		if !lastSpace {
+			b.WriteByte(' ')
+			lastSpace = true
+		}
+	}
+	if !lastSpace {
+		b.WriteByte(' ')
+	}
+	return b.String()
+}
+
+func isRecallWordRune(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r)
+}
+
+// normalizeRecallName is normalizeRecallText for a name, with a leading article
+// dropped so "the Apothecary" matches a query that says only "apothecary".
+// Returns " name " padded, or "" for a name with no words.
+func normalizeRecallName(name string) string {
+	n := normalizeRecallText(name)
+	for _, art := range []string{" the ", " a ", " an "} {
+		if strings.HasPrefix(n, art) && len(n) > len(art) {
+			n = " " + strings.TrimPrefix(n, art)
+			break
+		}
+	}
+	if strings.TrimSpace(n) == "" {
+		return ""
+	}
+	return n
+}
+
+// recallHasJobWord reports whether any word of the normalized query is a job word.
+func recallHasJobWord(q string) bool {
+	for _, tok := range strings.Fields(q) {
+		if _, ok := recallJobWords[tok]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+// matchRecallFacts picks the facts the query calls up, in a fixed order: his own
+// dealings, then people, then places. Each fact is one line, so two places with
+// the same label and the same text still read as two lines. Matching is
+// deterministic (LLM-1409, no semantic search over facts):
+//   - a person or place matches when its whole name appears in the query as whole
+//     words (case- and article-insensitive);
+//   - an acquaintance also matches by first name alone, when no other
+//     acquaintance shares that first name, and only on a word that is not part of
+//     a full name or a village place name in the query (the "Hannah" in "Hannah
+//     Boggs" or "Hannah's Inn" is not another Hannah);
+//   - a dealing matches on a job word, when the other party is matched (full or
+//     first name), or when the query names the workplace in full. A place never
+//     matches through a person's first name.
+//
+// A query that names nothing he knows returns nil, and recall answers as before.
+func matchRecallFacts(f perception.RecallFacts, query string) []string {
+	q := normalizeRecallText(query)
+	words := strings.Fields(q)
+	// covered marks the query words that are part of a full name or a place name;
+	// the first-name pass looks only at the rest.
+	covered := make([]bool, len(words))
+	// fullNamed reports whether name occurs in the query as whole words, and marks
+	// every occurrence covered.
+	fullNamed := func(name string) bool {
+		nw := strings.Fields(normalizeRecallName(name))
+		if len(nw) == 0 {
+			return false
+		}
+		found := false
+		for i := 0; i+len(nw) <= len(words); i++ {
+			if recallWordsEqual(words[i:i+len(nw)], nw) {
+				found = true
+				for j := i; j < i+len(nw); j++ {
+					covered[j] = true
+				}
+			}
+		}
+		return found
+	}
+
+	// Pass 1: full names of people, then every place name in the village (to mark
+	// their words), then known people by a unique first name on the words left.
+	matched := map[string]bool{}
+	firstCount := map[string]int{}
+	for _, p := range f.People {
+		if fullNamed(p.Name) {
+			matched[p.Name] = true
+		}
+		if p.Known {
+			if toks := strings.Fields(normalizeRecallText(p.Name)); len(toks) > 1 {
+				firstCount[toks[0]]++
+			}
+		}
+	}
+	for _, n := range f.PlaceNames {
+		fullNamed(n)
+	}
+	free := map[string]bool{}
+	for i, w := range words {
+		if !covered[i] {
+			free[w] = true
+		}
+	}
+	for _, p := range f.People {
+		if !p.Known || matched[p.Name] {
+			continue
+		}
+		toks := strings.Fields(normalizeRecallText(p.Name))
+		if len(toks) > 1 && firstCount[toks[0]] == 1 && free[toks[0]] {
+			matched[p.Name] = true
+		}
+	}
+	placeNamed := func(names []string) bool {
+		for _, n := range names {
+			if fullNamed(n) {
+				return true
+			}
+		}
+		return false
+	}
+
+	var out []string
+	jobWord := recallHasJobWord(q)
+	for _, d := range f.Dealings {
+		if jobWord || matched[d.Person] || fullNamed(d.Person) || placeNamed(d.Places) {
+			out = append(out, d.Text)
+		}
+	}
+	for _, p := range f.People {
+		if matched[p.Name] && p.Text != "" {
+			out = append(out, p.Text)
+		}
+	}
+	for _, pl := range f.Places {
+		if placeNamed(pl.Places) {
+			out = append(out, pl.Text)
+		}
+	}
+	return out
+}
+
+// recallWordsEqual reports whether two word slices are the same, word for word.
+func recallWordsEqual(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// formatRecallKnown renders the matched facts as the "You know:" block, one fact
+// per line. "" when nothing matched.
+func formatRecallKnown(known []string) string {
+	if len(known) == 0 {
+		return ""
+	}
+	return recallKnownHeader + strings.Join(known, "\n")
+}
+
+// formatRecallResult puts the "You know:" block before the notes. With no fact
+// matched it is exactly formatRecallHits, so a query that names nothing he knows
+// reads as it did before LLM-1409. With facts and no note hits, the facts stand
+// alone rather than closing on "Nothing comes to mind."
+func formatRecallResult(known []string, hits []llm.MemoryHit, now time.Time) string {
+	block := formatRecallKnown(known)
+	if block == "" {
+		return formatRecallHits(hits, now)
+	}
+	if len(hits) == 0 {
+		return block
+	}
+	return block + "\n\n" + formatRecallHits(hits, now)
+}
 
 // DecodeRecallArgs parses the raw tool-call arguments into a RecallArgs.
 // Rejects non-object payloads, unknown fields, and trailing data — same
@@ -192,6 +419,10 @@ func makeRecallHandler(searcher llm.MemorySearcher) ObservationFn {
 		if utf8.RuneCountInString(query) > recallQueryMaxChars {
 			query = string([]rune(query)[:recallQueryMaxChars])
 		}
+		// What he has learned answers first (LLM-1409). Pure matching over facts the
+		// harness built from this tick's snapshot; no I/O. These are the actor's own
+		// engine facts, not notes, so they answer even with no memory partition.
+		known := matchRecallFacts(in.RecallFacts, query)
 		namespace := strings.TrimSpace(in.LLMMemoryAgent)
 		if namespace == "" || !in.MemoryHasPartition {
 			// No memory partition (decorative / PC, or a shared-VA actor whose
@@ -199,22 +430,33 @@ func makeRecallHandler(searcher llm.MemorySearcher) ObservationFn {
 			// non-empty namespace — is a PRIVACY control: a partition-less shared-VA
 			// actor has an empty MemorySlugPrefix, so an unguarded search of its
 			// pooled namespace (salem-vendor) would leak the OTHER NPCs' private
-			// memories into this actor's transcript. The perception gate already
-			// drops recall for these, but gates are advertising-only, so the handler
-			// is the real control (matches memorize).
+			// memories into this actor's transcript. The tool gate offers recall to a
+			// partition-less NPC (LLM-1409) and never to a PC or decorative, but gates
+			// are advertising-only, so this guard is the real control on the notes
+			// search (matches memorize).
+			//
+			// LLM-1409: the facts still answer (they are his own, from the engine);
+			// only the notes search is refused. Nothing matched -> the failure line.
 			log.Printf("handlers: recall for actor %q: no memory partition (ns %q, hasPartition %v)", in.ActorID, namespace, in.MemoryHasPartition)
+			if block := formatRecallKnown(known); block != "" {
+				return block, nil
+			}
 			return recallFailedText, nil
 		}
 		hits, err := searcher.SearchMemory(ctx, namespace, query, in.MemorySlugPrefix, recallResultLimit)
 		if err != nil {
 			// Detailed error to the log; in-character string to the model
-			// (don't leak API/transport detail into the LLM transcript).
+			// (don't leak API/transport detail into the LLM transcript). The facts
+			// came from the engine, not the search, so they still stand.
 			log.Printf("handlers: recall for actor %q (ns %q): search: %v", in.ActorID, namespace, err)
+			if block := formatRecallKnown(known); block != "" {
+				return block + "\n\n" + recallFailedText, nil
+			}
 			return recallFailedText, nil
 		}
 		// time.Now() rather than a snapshot clock: recall runs live during the
 		// tick, and a memory's age against the actual present is exactly the
 		// point. formatRecallHits stays pure for tests.
-		return formatRecallHits(hits, time.Now()), nil
+		return formatRecallResult(known, hits, time.Now()), nil
 	}
 }

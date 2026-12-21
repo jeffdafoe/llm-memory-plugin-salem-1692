@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/perception"
 )
 
 // ToolClass describes what a tool *does* — the harness uses it to route
@@ -184,6 +185,13 @@ type HandlerInput struct {
 	// the harness off the published snapshot; the move_to Command consults it on
 	// the world goroutine (and re-validates liveness there).
 	RememberedPlaces sim.RememberedPlaces
+
+	// RecallFacts is what the actor has learned that recall answers from before
+	// its notes (LLM-1409): his own live labor jobs, his acquaintances' trade and
+	// workplace, his known places. Built once per tick by the harness from the
+	// published snapshot (perception.BuildRecallFacts), because recall runs OFF the
+	// world goroutine with no world access. Only recall reads it.
+	RecallFacts perception.RecallFacts
 
 	// HasNewNews is the turn-state gate's new-news signal (ZBBS-WORK-370): true
 	// when the tick's consumed warrant batch carries any fresh stimulus (a Force
