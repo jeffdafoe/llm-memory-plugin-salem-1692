@@ -84,6 +84,7 @@ const (
 	WarrantKindReturnToPost       WarrantKind = "return_to_post"       // engine-authored felt impulse: a laboring worker has wandered off the post — wake them to head back (LLM-268)
 	WarrantKindTendNeed           WarrantKind = "tend_need"            // engine-authored felt impulse: a workless idle worker has grown hungry/thirsty and can resolve it now — go eat/drink instead of hunting odd jobs (LLM-276)
 	WarrantKindAtEase             WarrantKind = "at_ease"              // engine-authored felt impulse: a comfortable (coin-rich) workless idle worker has nothing pressing — take its ease, a plain idle villager (LLM-352, the LLM-194 "later lever")
+	WarrantKindEnRouteCheck       WarrantKind = "enroute_check"        // a workless worker with a job not yet begun stands still away from the workplace — a routine check-in; the en-route self-state line carries the content (LLM-1407)
 	WarrantKindVisitorRounds      WarrantKind = "visitor_rounds"       // engine-paced beat for a stationary traveler on his rounds — wake him to choose his next stop (move_to) off the rendered situation; the engine no longer picks his destination (LLM-379)
 	WarrantKindHearthLow          WarrantKind = "hearth_low"           // a storm is running and the owner's hearth fire is out/low — wake them to stoke it (LLM-412)
 	WarrantKindHearthStokeHired   WarrantKind = "hearth_stoke_hired"   // a hired worker started on-post during a storm at an employer whose hearth wants stoking — wake them, piercing the laboring shelve-gate (LLM-412)
@@ -730,6 +731,24 @@ type AtEaseWarrantReason struct{}
 func (AtEaseWarrantReason) isWarrantReason()           {}
 func (AtEaseWarrantReason) Kind() WarrantKind          { return WarrantKindAtEase }
 func (AtEaseWarrantReason) DedupDiscriminator() uint64 { return 0 }
+
+// EnRouteCheckWarrantReason wakes a workless Worker who holds an en-route job and
+// stands still away from the employer's workplace (LLM-1407). Such a worker has no
+// shift-duty wake (no workplace of his own), and the seek-work arms skip him while
+// he holds a job, so without this nothing periodic woke him before the job lapsed.
+// Stamped by the seek-work backstop as its fourth arm, on that sweep's backoff.
+//
+// It carries no fields and renders no line of its own: it is section-surfaced
+// (perception.isSectionSurfacedKind), so the wake reads as a routine check-in and
+// the en-route self-state line (renderLaborEnRoute) says where the job stands. Not
+// rester-interrupting, like SeekWorkWarrantReason. Not event-sourced, so
+// DedupDiscriminator returns 0; the backstop's own WarrantedSince pre-check
+// prevents a second stamp on an open cycle.
+type EnRouteCheckWarrantReason struct{}
+
+func (EnRouteCheckWarrantReason) isWarrantReason()           {}
+func (EnRouteCheckWarrantReason) Kind() WarrantKind          { return WarrantKindEnRouteCheck }
+func (EnRouteCheckWarrantReason) DedupDiscriminator() uint64 { return 0 }
 
 // TendNeedWarrantReason wakes a workless, idle Worker whose hunger or thirst has
 // climbed into the UPPER part of the felt (sub-red) band AND which it can resolve

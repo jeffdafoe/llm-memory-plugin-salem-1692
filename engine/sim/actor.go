@@ -1295,6 +1295,11 @@ type Actor struct {
 	// ineligible clears both via clearSeekWorkBackstop. Ephemeral: reset on load.
 	SeekWorkNextWarrantAt *time.Time
 	SeekWorkBackoffLevel  int
+	// SeekWorkEnRouteJob is the en-route job the two fields above pace while they
+	// pace the en-route check (LLM-1407) and not seek-work; zero otherwise. A job
+	// that ends, or another job, clears the pacing (clearSeekWorkBackstop clears
+	// this field too). Ephemeral: reset on load.
+	SeekWorkEnRouteJob LaborID
 
 	// Return-to-post backstop pacing (LLM-268) — the off-post-laboring analog of
 	// the SeekWork* fields above. ReturnToPostNextWarrantAt is the earliest

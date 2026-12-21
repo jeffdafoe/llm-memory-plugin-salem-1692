@@ -606,7 +606,8 @@ func TestCourtCallHoldsOffTheMovers(t *testing.T) {
 		t.Error("a summons leaves the duty standing")
 	}
 	for _, r := range []WarrantReason{ShiftDutyWarrantReason{}, ReturnToPostWarrantReason{}, SeekWorkWarrantReason{},
-		ConstableRoundsWarrantReason{}, RestockWarrantReason{}, FarmUpkeepWarrantReason{}, StallRepairHiredWarrantReason{}} {
+		ConstableRoundsWarrantReason{}, RestockWarrantReason{}, FarmUpkeepWarrantReason{}, StallRepairHiredWarrantReason{},
+		EnRouteCheckWarrantReason{}} {
 		if tryStampWarrant(w, a, WarrantMeta{Reason: r}, courtNow) {
 			t.Errorf("a summoned villager is woken for %s", r.Kind())
 		}

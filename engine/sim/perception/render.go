@@ -5191,6 +5191,9 @@ func offerLinesArg(lines []sim.QuoteLine) string {
 //   - shift_duty -> the return-to-post steer (DutySteer)
 //   - change_notice -> "## While you slept" and its siblings (Notices,
 //     LLM-1012). The warrant only asks for a turn; the inbox is the content.
+//   - enroute_check -> the en-route self-state line (LaborEnRoute, LLM-1407).
+//     A workless worker away from his job's workplace is woken to look at it
+//     again; that line says where the job stands.
 //   - admin      -> a bare operator force-tick (umbilical /nudge with no
 //     message). Not an in-world event, so it falls to the routine
 //     check-in line rather than a fabricated "something happened"
@@ -5198,7 +5201,8 @@ func offerLinesArg(lines []sim.QuoteLine) string {
 //     impulse line (WarrantKindImpulse) — that is real content.
 func isSectionSurfacedKind(k sim.WarrantKind) bool {
 	switch k {
-	case sim.WarrantKindPayOffer, sim.WarrantKindLaborOffer, sim.WarrantKindShiftDuty, sim.WarrantKindAdmin, sim.WarrantKindChangeNotice:
+	case sim.WarrantKindPayOffer, sim.WarrantKindLaborOffer, sim.WarrantKindShiftDuty, sim.WarrantKindAdmin, sim.WarrantKindChangeNotice,
+		sim.WarrantKindEnRouteCheck:
 		return true
 	default:
 		return false
