@@ -28,9 +28,10 @@ const (
 	leftShopStore  = sim.StructureID("general_store")
 	leftShopTavern = sim.StructureID("tavern")
 
-	leftShopWaitingMarker  = "you're at their workplace waiting"
-	leftShopGoMarker       = "make your way to their workplace"
-	leftShopOwnerOutMarker = "You went to their workplace and they were not in."
+	// Each line names the store, because his next move_to needs the name (LLM-1408).
+	leftShopWaitingMarker  = "you're at their workplace, the General Store, waiting"
+	leftShopGoMarker       = "make your way to their workplace, the General Store, and get to work"
+	leftShopOwnerOutMarker = "You went to their workplace, the General Store, and they were not in."
 )
 
 func init() {
@@ -380,5 +381,67 @@ func TestBuildLaborEnRoute_WhereHeIs(t *testing.T) {
 				t.Errorf("Waiting=%v FoundOwnerOut=%v, want %v and %v", v.Waiting, v.FoundOwnerOut, tc.waiting, tc.ownerOut)
 			}
 		})
+	}
+}
+
+// TestBuildLaborEnRoute_Place: the view carries the employer's workplace by name, and
+// workplaceLabel's fallback when the workplace has none (LLM-1408).
+func TestBuildLaborEnRoute_Place(t *testing.T) {
+	snap, lewis, _ := leftShopSnapshot(leftShopRun().inTavern, false)
+	if v := buildLaborEnRoute(snap, lewis); v == nil || v.Place != "the General Store" {
+		t.Fatalf("view = %+v, want Place %q", v, "the General Store")
+	}
+	snap.Actors[leftShopJosiah].WorkStructureID = "nowhere"
+	if v := buildLaborEnRoute(snap, lewis); v == nil || v.Place != unnamedWorkplace {
+		t.Fatalf("view = %+v, want Place %q", v, unnamedWorkplace)
+	}
+}
+
+// TestRenderLaborEnRoute_NamesWorkplace: each of the three lines that send or hold
+// the worker names the workplace, so his move_to has a target; with no name the
+// lines read as they did before LLM-1408, and the court line never changes.
+func TestRenderLaborEnRoute_NamesWorkplace(t *testing.T) {
+	nameOf := func(sim.ActorID) string { return "Josiah Thorne" }
+	render := func(v LaborEnRouteView) string {
+		var b strings.Builder
+		v.Employer = leftShopJosiah
+		renderLaborEnRoute(&b, &v, nameOf)
+		return b.String()
+	}
+	const (
+		goLine   = "You've taken on a job for Josiah Thorne — make your way to their workplace%s and get to work once you are there (if they aren't in yet, wait for them); you are paid once the work is done.\n"
+		waiting  = "You've taken on a job for Josiah Thorne and you're at their workplace%s waiting for them to arrive so you can start — stay put until they do; you are paid once the work is done.\n"
+		ownerOut = "You've taken on a job for Josiah Thorne. You went to their workplace%s and they were not in. The work can begin once you are both there; you are paid once it is done.\n"
+		atCourt  = "You've taken on a job for Josiah Thorne at their workplace. It has not begun yet.\n"
+	)
+	cases := []struct {
+		name string
+		view LaborEnRouteView
+		line string
+	}{
+		{name: "go", line: goLine},
+		{name: "waiting", view: LaborEnRouteView{Waiting: true}, line: waiting},
+		{name: "owner out", view: LaborEnRouteView{FoundOwnerOut: true}, line: ownerOut},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			named := tc.view
+			named.Place = "the General Store"
+			if got, want := render(named), fmt.Sprintf(tc.line, ", the General Store,"); got != want {
+				t.Errorf("named:\n got %q\nwant %q", got, want)
+			}
+			for _, place := range []string{unnamedWorkplace, ""} {
+				unnamed := tc.view
+				unnamed.Place = place
+				if got, want := render(unnamed), fmt.Sprintf(tc.line, ""); got != want {
+					t.Errorf("Place %q:\n got %q\nwant %q", place, got, want)
+				}
+			}
+		})
+	}
+	for _, place := range []string{"the General Store", unnamedWorkplace} {
+		if got := render(LaborEnRouteView{Place: place, AtCourt: true, Waiting: true}); got != atCourt {
+			t.Errorf("at court, Place %q:\n got %q\nwant %q", place, got, atCourt)
+		}
 	}
 }

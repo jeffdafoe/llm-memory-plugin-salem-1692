@@ -34,8 +34,11 @@ func workplaceLabel(snap *sim.Snapshot, employer *sim.ActorSnapshot) string {
 			return sim.WithDefiniteArticle(sanitizeInline(label))
 		}
 	}
-	return "the workplace"
+	return unnamedWorkplace
 }
+
+// unnamedWorkplace is workplaceLabel's answer for a workplace with no name.
+const unnamedWorkplace = "the workplace"
 
 // bookingOf returns the job workerID has promised and not begun, or nil.
 func bookingOf(snap *sim.Snapshot, workerID sim.ActorID) *sim.LaborOffer {

@@ -6034,7 +6034,7 @@ func buildLaborEnRoute(snap *sim.Snapshot, subject sim.ActorID) *LaborEnRouteVie
 	if best == nil {
 		return nil
 	}
-	v := &LaborEnRouteView{Employer: best.EmployerID}
+	v := &LaborEnRouteView{Employer: best.EmployerID, Place: workplaceLabel(snap, snap.Actors[best.EmployerID])}
 	v.Waiting, v.FoundOwnerOut = enRouteStanding(snap, best)
 	return v
 }
