@@ -261,10 +261,10 @@ func snapWithActorKindName(id sim.ActorID, kind sim.ActorKind, name string) *sim
 // TestGateTools_MemoryTools_AdvertisedToActorsWithMemory — recall AND memorize
 // are offered to any actor with a private memory partition: a dedicated-VA NPC
 // (KindNPCStateful) and a shared-VA NPC (KindNPCShared) with a slugifiable name.
-// They are dropped for a PC, a decorative, a shared-VA actor whose name won't
-// slugify (no partition to key), and conservatively when the actor can't be
-// resolved. This is the cross-kind invariant: the two memory tools appear
-// together iff the actor has memory (LLM-356).
+// They are dropped for a PC, a decorative, and conservatively when the actor
+// can't be resolved (LLM-356). A shared-VA actor whose name won't slugify has no
+// partition: it gets recall, which answers from engine facts, but not memorize
+// (LLM-1409).
 func TestGateTools_MemoryTools_AdvertisedToActorsWithMemory(t *testing.T) {
 	r := gatingRegistryWithMemoryTools(t)
 	payload := perception.Payload{ActorID: "npc"}
@@ -289,10 +289,16 @@ func TestGateTools_MemoryTools_AdvertisedToActorsWithMemory(t *testing.T) {
 	assertBoth(t, snapWithActorKindName("npc", sim.KindNPCShared, "Anne Walker"), true)
 
 	// No memory → both dropped.
-	assertBoth(t, snapWithActorKindName("npc", sim.KindNPCShared, ""), false) // name won't slugify → no partition
 	assertBoth(t, snapWithActorKind("npc", sim.KindPC), false)
 	assertBoth(t, snapWithActorKind("npc", sim.KindDecorative), false)
 	assertBoth(t, nil, false) // actor can't be resolved
+
+	// An agent NPC with no partition (a shared-VA name that won't slugify) gets
+	// recall but not memorize (LLM-1409): recall answers from engine facts alone.
+	got := specNameSet(gateTools(r, payload, snapWithActorKindName("npc", sim.KindNPCShared, "")))
+	if got["recall"] != 1 || got["memorize"] != 0 {
+		t.Errorf("no-partition NPC: recall %d, memorize %d; want 1 and 0", got["recall"], got["memorize"])
+	}
 }
 
 // gatingRegistryWithDeliverOrder extends the gating test registry with the

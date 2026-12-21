@@ -512,6 +512,20 @@ func hasDeliverableOrder(orders []perception.OrderView) bool {
 	return false
 }
 
+// actorIsAgentNPC reports whether the actor is an NPC the engine ticks (stateful
+// or shared-VA), whether or not it has a memory partition. recall is offered on
+// this (LLM-1409): it answers from engine facts even with no notes to search.
+func actorIsAgentNPC(actorID sim.ActorID, snap *sim.Snapshot) bool {
+	if snap == nil {
+		return false
+	}
+	a, ok := snap.Actors[actorID]
+	if !ok || a == nil {
+		return false
+	}
+	return a.Kind == sim.KindNPCStateful || a.Kind == sim.KindNPCShared
+}
+
 func gateTools(r *Registry, payload perception.Payload, snap *sim.Snapshot) []llm.ToolSpec {
 	all := r.AdvertisedSpecs()
 	offers := perception.PendingPayOffers(payload)
@@ -519,6 +533,7 @@ func gateTools(r *Registry, payload perception.Payload, snap *sim.Snapshot) []ll
 	canCounter := anyOfferCounterable(offers)
 	hasOwnPendingOffer := len(payload.PendingOffersFromMe) > 0
 	hasMemory := actorHasMemory(payload.ActorID, snap)
+	isAgentNPC := actorIsAgentNPC(payload.ActorID, snap)
 	atGatherableSource := payload.Surroundings.GatherableItem != ""
 	moving := actorIsMoving(payload.ActorID, snap)
 	offerStayOpen := payload.DutySteer != nil && payload.DutySteer.OfferStayOpen
@@ -605,10 +620,16 @@ func gateTools(r *Registry, payload perception.Payload, snap *sim.Snapshot) []ll
 		if spec.Name == stopToolName && !moving {
 			continue
 		}
-		// memory consumers (LLM-356): advertise recall + memorize only to
-		// actors with a private memory partition (every NPC — stateful or
-		// shared-VA). PCs and decoratives have none, so both tools are dropped.
-		if (spec.Name == recallToolName || spec.Name == memorizeToolName) && !hasMemory {
+		// memory consumers (LLM-356): advertise memorize only to actors with a
+		// private memory partition (every NPC — stateful or shared-VA — whose
+		// name slugifies); it has nowhere private to write otherwise. recall goes
+		// to every agent NPC (LLM-1409): with no partition it still answers from
+		// what the NPC has learned (its jobs, acquaintances, known places) and
+		// never searches notes. PCs and decoratives get neither.
+		if spec.Name == memorizeToolName && !hasMemory {
+			continue
+		}
+		if spec.Name == recallToolName && !isAgentNPC {
 			continue
 		}
 		// gather consumer (ZBBS-WORK-328): advertise only when loitering at a

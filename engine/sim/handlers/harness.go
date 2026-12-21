@@ -384,6 +384,11 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 	// like perceivedPlaces; the live (shown) sources still win a shared name.
 	rememberedPlaces := sim.CollectRememberedPlaces(actor.KnownPlaces)
 
+	// What the actor has learned (LLM-1409): his own live jobs, his acquaintances'
+	// trade and workplace, his known places. Built once here off the published
+	// snapshot and threaded to recall, which answers from it before its notes.
+	recallFacts := perception.BuildRecallFacts(snap, job.actorID)
+
 	// Scene + VA-routing context for every Complete + persist call this
 	// tick. SceneID is minted once and reused so the API's per-scene
 	// history loader (chat_messages.scene_id filter) sees a coherent
@@ -934,7 +939,7 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 			// the single derivation point shared with the perception tool-gate.
 			memSlugPrefix, memHasPartition := sim.MemoryPartition(actor.Kind, actor.DisplayName)
 			memDateStamp := memoryDateStamp(snap.LocalDateUTC)
-			content, outcome := h.dispatch(ctx, w, job, vc, actor.LLMAgent, memSlugPrefix, memHasPartition, memDateStamp, perceivedPlaces, rememberedPlaces, len(result.ShownNotices) > 0)
+			content, outcome := h.dispatch(ctx, w, job, vc, actor.LLMAgent, memSlugPrefix, memHasPartition, memDateStamp, perceivedPlaces, rememberedPlaces, recallFacts, len(result.ShownNotices) > 0)
 			transcript = append(transcript, toolResultMsg(call.ID, content))
 
 			if outcome.stale {
@@ -1176,7 +1181,7 @@ func memoryDateStamp(localDateUTC time.Time) string {
 	return localDateUTC.UTC().Format("2006-01-02")
 }
 
-func (h *Harness) dispatch(ctx context.Context, w *sim.World, job tickJob, vc *ValidatedCall, llmMemoryAgent, memSlugPrefix string, memHasPartition bool, memDateStamp string, perceivedPlaces perception.PerceivedPlaces, rememberedPlaces sim.RememberedPlaces, noticesShown bool) (string, dispatchOutcome) {
+func (h *Harness) dispatch(ctx context.Context, w *sim.World, job tickJob, vc *ValidatedCall, llmMemoryAgent, memSlugPrefix string, memHasPartition bool, memDateStamp string, perceivedPlaces perception.PerceivedPlaces, rememberedPlaces sim.RememberedPlaces, recallFacts perception.RecallFacts, noticesShown bool) (string, dispatchOutcome) {
 	in := HandlerInput{
 		ActorID:            job.actorID,
 		AttemptID:          job.attemptID,
@@ -1194,6 +1199,8 @@ func (h *Harness) dispatch(ctx context.Context, w *sim.World, job tickJob, vc *V
 		// The actor's durable known places (LLM-78) — move_to's memory-backed
 		// OBJECT name-resolution fallback, tried after the perceived sources miss.
 		RememberedPlaces: rememberedPlaces,
+		// What the actor has learned (LLM-1409); only recall reads it.
+		RecallFacts: recallFacts,
 		// New-news signal for the turn-state gate (ZBBS-WORK-370). Computed from
 		// the tick's consumed warrant batch; only the speak commit consumes it.
 		// A prompt that showed change notices (LLM-1012) carries news too, though
