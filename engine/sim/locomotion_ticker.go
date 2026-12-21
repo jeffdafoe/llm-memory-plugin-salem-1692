@@ -308,7 +308,7 @@ func advanceActorLocomotion(w *World, actor *Actor, grid *WalkGrid, now time.Tim
 	target, ok := resolvePathTarget(w, actor, dest, grid, now)
 	if !ok {
 		emitMoveStopped(w, actor, dest, MoveStoppedInvalidated, attemptID, now)
-		actor.MoveIntent = nil
+		clearStoppedMoveIntent(actor, attemptID)
 		return
 	}
 	if walkFinished(w, actor, dest, target) {
@@ -319,7 +319,7 @@ func advanceActorLocomotion(w *World, actor *Actor, grid *WalkGrid, now time.Tim
 	path := FindPath(grid, actor.Pos, GridPoint{X: target.X, Y: target.Y})
 	if path == nil {
 		emitMoveStopped(w, actor, dest, MoveStoppedUnreachable, attemptID, now)
-		actor.MoveIntent = nil
+		clearStoppedMoveIntent(actor, attemptID)
 		return
 	}
 	if len(path) < 2 {
@@ -355,7 +355,7 @@ func advanceActorLocomotion(w *World, actor *Actor, grid *WalkGrid, now time.Tim
 	hard, soft := classifyTileBlocker(grid, w, nextTile, actor.ID)
 	if hard {
 		emitMoveStopped(w, actor, dest, MoveStoppedBlocked, attemptID, now)
-		actor.MoveIntent = nil
+		clearStoppedMoveIntent(actor, attemptID)
 		return
 	}
 
@@ -1018,6 +1018,18 @@ func emitMoveStopped(w *World, actor *Actor, dest MoveDestination, reason MoveSt
 		MovementAttemptID: attemptID,
 		At:                now,
 	})
+}
+
+// clearStoppedMoveIntent ends the stopped walk after its ActorMoveStopped emit,
+// unless a subscriber of that emit already gave the actor a new walk (LLM-1405:
+// the labor code sends a hired worker back to the wait spot when the owner-only
+// shop refuses his walk in). w.emit runs subscribers synchronously, so a MoveActor
+// they issue has stamped a fresh AttemptID by the time we get here; an
+// unconditional nil would wipe it and leave the actor standing.
+func clearStoppedMoveIntent(actor *Actor, attemptID MovementAttemptID) {
+	if actor.MoveIntent != nil && actor.MoveIntent.AttemptID == attemptID {
+		actor.MoveIntent = nil
+	}
 }
 
 // actorInActiveHuddle reports whether the actor is currently in a huddle
