@@ -1447,8 +1447,11 @@ type LaboringView struct {
 // still away (LLM-1358). Neither: they are to go there. The work window has not
 // started — the reward is named nowhere here; the line just keeps the tickable
 // relocating worker on task instead of wandering or soliciting a second job.
+// Place is the employer's workplace by name, as workplaceLabel gives it ("the
+// General Store"), so the worker's move_to has a target (LLM-1408).
 type LaborEnRouteView struct {
 	Employer      sim.ActorID
+	Place         string
 	Waiting       bool
 	FoundOwnerOut bool
 	// AtCourt: as in LaboringView. The line is then a fact, not a direction.

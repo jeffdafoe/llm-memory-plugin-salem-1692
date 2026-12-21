@@ -4523,15 +4523,23 @@ func renderLaborEnRoute(b *strings.Builder, enRoute *LaborEnRouteView, nameOf fu
 		fmt.Fprintf(b, "You've taken on a job for %s at their workplace. It has not begun yet.\n", employer)
 		return
 	}
+	// The three lines below name the workplace after "their workplace", because the
+	// worker's next step is a move_to and it needs the name verbatim: told only
+	// "their workplace", the live model walked to the employer's house or asked
+	// recall where it was (LLM-1408). A workplace with no name keeps the plain wording.
+	place := ""
+	if enRoute.Place != "" && enRoute.Place != unnamedWorkplace {
+		place = ", " + enRoute.Place + ","
+	}
 	if enRoute.Waiting {
-		fmt.Fprintf(b, "You've taken on a job for %s and you're at their workplace waiting for them to arrive so you can start — stay put until they do; you are paid once the work is done.\n", employer)
+		fmt.Fprintf(b, "You've taken on a job for %s and you're at their workplace%s waiting for them to arrive so you can start — stay put until they do; you are paid once the work is done.\n", employer, place)
 		return
 	}
 	if enRoute.FoundOwnerOut {
-		fmt.Fprintf(b, "You've taken on a job for %s. You went to their workplace and they were not in. The work can begin once you are both there; you are paid once it is done.\n", employer)
+		fmt.Fprintf(b, "You've taken on a job for %s. You went to their workplace%s and they were not in. The work can begin once you are both there; you are paid once it is done.\n", employer, place)
 		return
 	}
-	fmt.Fprintf(b, "You've taken on a job for %s — make your way to their workplace and get to work once you are there (if they aren't in yet, wait for them); you are paid once the work is done.\n", employer)
+	fmt.Fprintf(b, "You've taken on a job for %s — make your way to their workplace%s and get to work once you are there (if they aren't in yet, wait for them); you are paid once the work is done.\n", employer, place)
 }
 
 // renderWorkersForMe renders the employer-side active-labor cue (LLM-202): the

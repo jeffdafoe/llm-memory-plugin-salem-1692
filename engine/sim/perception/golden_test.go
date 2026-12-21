@@ -3466,7 +3466,7 @@ var perceptionScenarios = []perceptionScenario{
 		summary: "LLM-229: a worker (Patience Walker) has accepted a job for Josiah Thorne struck away from his store " +
 			"and is now relocating to his workplace — she is NOT yet laboring, so no coins/boost accrue and she must not " +
 			"statue where the deal was struck. The golden pins the relocation self-state ('You've taken on a job for Josiah " +
-			"Thorne — make your way to their workplace and get to work…'), and — because she already holds a committed job — " +
+			"Thorne — make your way to their workplace, the General Store, and get to work…'), and — because she already holds a committed job — " +
 			"the absence of both the solicit affordance and the businesses directory. The matrix-wide guard is " +
 			"TestGoldensEnRouteWorkerNotOfferedNewWork.",
 		build: workerEnRouteToWorkplace,
