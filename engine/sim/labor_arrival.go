@@ -125,6 +125,74 @@ func advanceEnRouteOffer(w *World, offer *LaborOffer, at time.Time) {
 	}
 }
 
+// handleLaborWalkInStopped is the ActorMoveStopped subscriber that sends a hired
+// worker back to the wait spot when the shop refuses his walk in (LLM-1405).
+//
+// The owner's arrival calls a waiting worker in (advanceEnRouteOffer). If she
+// leaves before he is inside, workerHiredAt no longer admits him to an owner-only
+// shop, and the locomotion ticker stops his walk at the next step with
+// MoveStoppedInvalidated, somewhere between the wait spot and the door. Nothing
+// else moves him, and her next arrival calls in only a worker at the wait spot, so
+// without this the job sat until the deadline voided it. Walking him back to the
+// spot puts him where her next arrival finds him, and his own arrival there records
+// the wait again (EnRouteWaiting). The new walk survives the stop because the
+// ticker clears only the intent that stopped (clearStoppedMoveIntent).
+//
+// Only that refusal is answered: the owner-only gate turned him away because the
+// owner is not at her post (ownerAwayRefusedWalkIn). Any other reason the walk in
+// became invalid (the shop shut, the shop removed) would refuse him again or leave
+// no spot to wait at, and every other stop (blocked, unreachable, a cancel) is left
+// to the en-route deadline, as before. A stop whose walk a subscriber that ran
+// earlier in this emit already replaced is not his current walk, and is left alone.
+// World-goroutine-only.
+func handleLaborWalkInStopped(w *World, evt Event) {
+	st, ok := evt.(*ActorMoveStopped)
+	if !ok || st.Reason != MoveStoppedInvalidated || len(w.LaborLedger) == 0 {
+		return
+	}
+	dest := st.Destination
+	if dest.Kind != MoveDestinationStructureEnter || dest.StructureID == nil {
+		return
+	}
+	offer := workerEnRouteOffer(w, st.ActorID)
+	if offer == nil {
+		return
+	}
+	worker := w.Actors[offer.WorkerID]
+	employer := w.Actors[offer.EmployerID]
+	if worker == nil || employer == nil {
+		return
+	}
+	if worker.MoveIntent == nil || worker.MoveIntent.AttemptID != st.MovementAttemptID {
+		return
+	}
+	ws := employer.WorkStructureID
+	if ws == "" || *dest.StructureID != ws || !ownerAwayRefusedWalkIn(w, worker, employer, ws, st.At) {
+		return
+	}
+	// The owner is away, so sendWorkerToWorkplace walks him to the wait spot, not in.
+	sendWorkerToWorkplace(w, worker, employer, false, st.At)
+}
+
+// ownerAwayRefusedWalkIn reports whether the owner-only gate of the employer's
+// workplace refuses the worker because the owner is away: the workplace stands, it
+// admits members only, he is not one, and the owner is not at her post (with her
+// there, workerHiredAt would admit him). The same checks as the StructureEnter leg
+// of resolvePathTarget. World-goroutine-only.
+func ownerAwayRefusedWalkIn(w *World, worker, employer *Actor, ws StructureID, at time.Time) bool {
+	if actorAtWorkpost(w, employer, ws) {
+		return false
+	}
+	if _, ok := w.Structures[ws]; !ok {
+		return false
+	}
+	vobj, _, ok := villageObjectForStructure(w, ws)
+	if !ok {
+		return false
+	}
+	return effectiveEntryPolicy(w, ws, vobj, at) == EntryPolicyOwner && !structureMembershipAllows(w, worker, ws, at)
+}
+
 // atWorkplaceVicinity reports whether the worker has reached the employer's
 // workplace — inside it, at its staff pin, or standing at its outdoor loiter pin
 // (the wait spot). Distinct from actorAtWorkpost, which for an interior shop
@@ -179,11 +247,13 @@ func employerEnRouteOffers(w *World, employerID ActorID) []*LaborOffer {
 }
 
 // RegisterLaborArrivalSubscriber wires the LLM-229 en-route → working arrival
-// subscriber. Call before World.Run or from inside a Command (world-goroutine-
+// subscriber, and the LLM-1405 subscriber that walks a refused worker back to the
+// wait spot. Call before World.Run or from inside a Command (world-goroutine-
 // safe). Mirrors RegisterGatherTargetSubscriber — another ActorArrived subscriber.
 func RegisterLaborArrivalSubscriber(w *World) {
 	if w == nil {
 		panic("sim: RegisterLaborArrivalSubscriber requires a non-nil world")
 	}
 	w.Subscribe(SubscriberFunc(handleLaborArrivalOnArrival))
+	w.Subscribe(SubscriberFunc(handleLaborWalkInStopped))
 }

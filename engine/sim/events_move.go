@@ -365,6 +365,10 @@ const (
 // transition and the old attempt dies silently. Subscribers tracking
 // movement completion should compare MovementAttemptID against the
 // actor's current MoveIntent.AttemptID before reacting.
+//
+// A subscriber may give the stopped actor a new walk (MoveActor) from inside
+// the emit: the ticker clears the intent after the emit only while it is still
+// the one that stopped (clearStoppedMoveIntent, LLM-1405).
 type ActorMoveStopped struct {
 	EventBase
 	ActorID           ActorID

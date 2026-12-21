@@ -1116,6 +1116,56 @@ func TestLocomotion_InvalidatedWhenStructureRemoved(t *testing.T) {
 	}
 }
 
+// TestLocomotion_StopSubscriberCanStartANewWalk pins clearStoppedMoveIntent
+// (LLM-1405): a subscriber that gives the stopped actor a new walk from inside the
+// ActorMoveStopped emit keeps it. Before, the ticker cleared the intent after the
+// emit without a check and wiped the new walk. The plain case, where nobody walks
+// the actor again, is TestLocomotion_InvalidatedWhenStructureRemoved above.
+func TestLocomotion_StopSubscriberCanStartANewWalk(t *testing.T) {
+	w, cancel, _ := buildLocomotionTestWorld(t)
+	defer cancel()
+	now := time.Now().UTC()
+	away := sim.Position{X: sim.PadX + 1, Y: sim.PadY + 1}
+
+	var stoppedAttempt sim.MovementAttemptID
+	w.Subscribe(sim.SubscriberFunc(func(world *sim.World, e sim.Event) {
+		s, ok := e.(*sim.ActorMoveStopped)
+		if !ok || s.ActorID != "walker" {
+			return
+		}
+		stoppedAttempt = s.MovementAttemptID
+		if _, err := sim.MoveActor("walker", sim.NewPositionDestination(away), false, now).Fn(world); err != nil {
+			t.Errorf("re-walk from the stop subscriber: %v", err)
+		}
+	}))
+
+	if _, err := w.Send(sim.MoveActor("walker", sim.NewStructureEnterDestination("cottage"), false, now)); err != nil {
+		t.Fatalf("MoveActor: %v", err)
+	}
+	tickLoco(t, w, now)
+	if _, err := w.Send(sim.Command{
+		Fn: func(world *sim.World) (any, error) {
+			delete(world.Structures, "cottage")
+			delete(world.VillageObjects, "cottage")
+			return nil, nil
+		},
+	}); err != nil {
+		t.Fatalf("remove cottage: %v", err)
+	}
+	tickLoco(t, w, now)
+
+	intent := moveIntentOf(t, w, "walker")
+	if stoppedAttempt == 0 {
+		t.Fatal("the walk did not stop")
+	}
+	if intent == nil {
+		t.Fatal("the new walk from the stop subscriber was wiped")
+	}
+	if intent.AttemptID == stoppedAttempt || intent.Destination.Kind != sim.MoveDestinationPosition {
+		t.Errorf("MoveIntent = attempt %d to %q, want the new walk (stopped attempt %d)", intent.AttemptID, intent.Destination.Kind, stoppedAttempt)
+	}
+}
+
 // TestArrivedAtDestination_StructureVisit covers the arrival semantics for
 // StructureVisit: a visitor is arrived when within LoiterAttributionTiles
 // (Chebyshev <= 1) of the loiter pin — the pin tile itself (Chebyshev 0) and
