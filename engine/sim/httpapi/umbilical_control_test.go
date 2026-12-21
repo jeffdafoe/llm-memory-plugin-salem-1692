@@ -135,6 +135,83 @@ func TestUmbilicalNudge_Directive(t *testing.T) {
 	}
 }
 
+// TestUmbilicalNudge_News: form "news" records the message as an operator_news
+// change notice and stamps the bare admin force, never the urge (LLM-1398).
+func TestUmbilicalNudge_News(t *testing.T) {
+	srv, h := controlServer(t, operatorPerms)
+	const news = "Word has come from the selectmen: your wage is raised."
+
+	rec := postReq(t, h, "/api/village/umbilical/nudge", "tok", `{"actor_id":"hannah","form":"news","message":"Word has come from the selectmen:\nyour wage is raised."}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("news nudge = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	var out umbilicalNudgeResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if !out.Stamped || !out.News || out.Directive || out.Form != "news" {
+		t.Errorf("response = %+v, want stamped, news, form=news, directive=false", out)
+	}
+
+	type state struct {
+		lines []string
+		kinds []sim.WarrantKind
+	}
+	res, err := srv.world.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		var st state
+		a := world.Actors["hannah"]
+		for _, n := range a.Notices {
+			if n.Data.Kind() == sim.NoticeKindOperatorNews {
+				st.lines = append(st.lines, n.Data.Line())
+			}
+		}
+		for _, m := range a.Warrants {
+			st.kinds = append(st.kinds, m.Kind())
+		}
+		return st, nil
+	}})
+	if err != nil {
+		t.Fatalf("inspect: %v", err)
+	}
+	st := res.(state)
+	if len(st.lines) != 1 || st.lines[0] != news {
+		t.Errorf("operator_news notices = %q, want [%q] (cleaned of the line break)", st.lines, news)
+	}
+	for _, k := range st.kinds {
+		if k == sim.WarrantKindImpulse {
+			t.Errorf("warrants %v carry an urge", st.kinds)
+		}
+	}
+}
+
+// TestUmbilicalNudge_DefaultFormIsTheUrge: no form, or form "urge", is the nudge
+// as it was, and records no notice.
+func TestUmbilicalNudge_DefaultFormIsTheUrge(t *testing.T) {
+	for _, body := range []string{
+		`{"actor_id":"hannah","message":"go to the well"}`,
+		`{"actor_id":"hannah","message":"go to the well","form":"urge"}`,
+	} {
+		srv, h := controlServer(t, operatorPerms)
+		rec := postReq(t, h, "/api/village/umbilical/nudge", "tok", body)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s = %d, want 200; body=%s", body, rec.Code, rec.Body.String())
+		}
+		var out umbilicalNudgeResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		if !out.Stamped || !out.Directive || out.News || out.Form != "urge" {
+			t.Errorf("%s: response = %+v, want stamped, directive, form=urge, news=false", body, out)
+		}
+		res, _ := srv.world.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+			return len(world.Actors["hannah"].Notices), nil
+		}})
+		if n, _ := res.(int); n != 0 {
+			t.Errorf("%s: %d notices, want 0", body, n)
+		}
+	}
+}
+
 func TestUmbilicalNudge_BadInput(t *testing.T) {
 	_, h := controlServer(t, operatorPerms)
 
@@ -144,6 +221,21 @@ func TestUmbilicalNudge_BadInput(t *testing.T) {
 	// Unknown actor → the command rejects → 422.
 	if rec := postReq(t, h, "/api/village/umbilical/nudge", "tok", `{"actor_id":"nobody"}`); rec.Code != http.StatusUnprocessableEntity {
 		t.Errorf("unknown actor = %d, want 422", rec.Code)
+	}
+	// LLM-1398: an unknown form, and a news form with no text, are refused.
+	if rec := postReq(t, h, "/api/village/umbilical/nudge", "tok", `{"actor_id":"hannah","form":"rumor","message":"x"}`); rec.Code != http.StatusBadRequest {
+		t.Errorf("unknown form = %d, want 400", rec.Code)
+	}
+	for _, body := range []string{
+		`{"actor_id":"hannah","form":"news"}`,
+		`{"actor_id":"hannah","form":"news","message":" \n\t "}`,
+	} {
+		if rec := postReq(t, h, "/api/village/umbilical/nudge", "tok", body); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s = %d, want 400", body, rec.Code)
+		}
+	}
+	if rec := postReq(t, h, "/api/village/umbilical/nudge", "tok", `{"actor_id":"nobody","form":"news","message":"x"}`); rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("news to an unknown actor = %d, want 422", rec.Code)
 	}
 }
 

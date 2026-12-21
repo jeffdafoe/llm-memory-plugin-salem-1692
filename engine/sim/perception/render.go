@@ -6166,31 +6166,9 @@ func renderImpulseWarrantLine(n int, message string, maxTextBytes int) (string, 
 // instruction, only one that forges prompt *layout*. The returned bool
 // reports whether the text was truncated by maxBytes.
 func sanitizeText(s string, maxBytes int) (string, bool) {
-	var b strings.Builder
-	b.Grow(len(s))
-	prevSpace := false
-	for _, r := range s {
-		// Replace C0 controls (incl. \n \r \t) and DEL with a space — those
-		// are what could forge prompt layout. U+FFFD is left intact: ranging
-		// over invalid UTF-8 already yields it (so the rebuilt string is
-		// valid UTF-8 regardless), and a legitimate U+FFFD in trusted input
-		// is indistinguishable from a decode-error one — stripping it would
-		// be data loss with no structural benefit.
-		if r < 0x20 || r == 0x7f {
-			r = ' '
-		}
-		if r == ' ' {
-			if prevSpace {
-				continue
-			}
-			prevSpace = true
-		} else {
-			prevSpace = false
-		}
-		b.WriteRune(r)
-	}
-	cleaned := strings.TrimSpace(b.String())
-	return capBytes(cleaned, maxBytes)
+	// One implementation, in sim, so a write path that stores prompt text
+	// (the operator's news, LLM-1398) cleans and cuts it the same way.
+	return sim.SanitizeText(s, maxBytes)
 }
 
 // sanitizeInline is sanitizeText with no length cap — used for short
@@ -6223,23 +6201,7 @@ const elisionMarker = sim.ElisionMarker
 // rune). Such a tiny cap is a misconfiguration — RenderConfig's defaults
 // are far larger — but capBytes still honors the contract.
 func capBytes(s string, maxBytes int) (string, bool) {
-	if maxBytes <= 0 || len(s) <= maxBytes {
-		return s, false
-	}
-	const marker = elisionMarker
-	if maxBytes < len(marker) {
-		return "", true
-	}
-	budget := maxBytes - len(marker)
-	// Largest rune-start index <= budget; s[:n] is then whole runes only.
-	n := 0
-	for i := range s {
-		if i > budget {
-			break
-		}
-		n = i
-	}
-	return s[:n] + marker, true
+	return sim.CapBytes(s, maxBytes)
 }
 
 // campSightProse is the scene line for a player's camp in an outdoor actor's

@@ -41,23 +41,28 @@ func isAsleep(t *testing.T, srv *Server, id sim.ActorID) bool {
 func TestUmbilicalNudge_Sleeper(t *testing.T) {
 	until := time.Now().Add(8 * time.Hour).UTC().Truncate(time.Second)
 	for _, tc := range []struct {
-		name, actor, message string
-		asleep               bool
-		want                 umbilicalNudgeResponse
+		name, actor, message, form string
+		asleep                     bool
+		want                       umbilicalNudgeResponse
 	}{
-		{"a sleeper, no message", "hannah", "", true,
-			umbilicalNudgeResponse{Stamped: true, WasAsleep: true, Woken: true, SleepingUntil: &until}},
-		{"a sleeper, a message", "hannah", "go to the Tavern", true,
-			umbilicalNudgeResponse{Stamped: true, Directive: true, WasAsleep: true, Woken: true, SleepingUntil: &until}},
-		{"awake", "hannah", "", false, umbilicalNudgeResponse{Stamped: true}},
-		{"a sleeping player", "bram", "", true, umbilicalNudgeResponse{WasAsleep: true, SleepingUntil: &until}},
+		{"a sleeper, no message", "hannah", "", "", true,
+			umbilicalNudgeResponse{Stamped: true, Form: "urge", WasAsleep: true, Woken: true, SleepingUntil: &until}},
+		{"a sleeper, a message", "hannah", "go to the Tavern", "", true,
+			umbilicalNudgeResponse{Stamped: true, Directive: true, Form: "urge", WasAsleep: true, Woken: true, SleepingUntil: &until}},
+		// LLM-1398: the news form wakes a sleeper the same way.
+		{"a sleeper, news", "hannah", "Word has come of a raise.", "news", true,
+			umbilicalNudgeResponse{Stamped: true, Form: "news", News: true, WasAsleep: true, Woken: true, SleepingUntil: &until}},
+		{"awake", "hannah", "", "", false, umbilicalNudgeResponse{Stamped: true, Form: "urge"}},
+		{"a sleeping player", "bram", "", "", true, umbilicalNudgeResponse{Form: "urge", WasAsleep: true, SleepingUntil: &until}},
+		{"a sleeping player, news", "bram", "Word has come of a raise.", "news", true,
+			umbilicalNudgeResponse{Form: "news", WasAsleep: true, SleepingUntil: &until}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, h := controlServer(t, operatorPerms)
 			if tc.asleep {
 				putToSleep(t, srv, sim.ActorID(tc.actor), until)
 			}
-			body, _ := json.Marshal(umbilicalNudgeRequest{ActorID: tc.actor, Message: tc.message})
+			body, _ := json.Marshal(umbilicalNudgeRequest{ActorID: tc.actor, Message: tc.message, Form: tc.form})
 			rec := postReq(t, h, "/api/village/umbilical/nudge", "tok", string(body))
 			if rec.Code != http.StatusOK {
 				t.Fatalf("nudge = %d, want 200; body=%s", rec.Code, rec.Body.String())
@@ -93,6 +98,12 @@ func TestUmbilicalNudge_SaysThatItWakes(t *testing.T) {
 		if strings.HasSuffix(r.Path, "/nudge") {
 			if !strings.Contains(r.Summary, "wakes a sleeping villager") {
 				t.Errorf("manifest line = %q, want what happens to a sleeper", r.Summary)
+			}
+			// LLM-1398: the summary names both forms of the message.
+			for _, want := range []string{`form "urge"`, `form "news"`, "operator_news"} {
+				if !strings.Contains(r.Summary, want) {
+					t.Errorf("manifest line = %q, want it to name %s", r.Summary, want)
+				}
 			}
 			return
 		}

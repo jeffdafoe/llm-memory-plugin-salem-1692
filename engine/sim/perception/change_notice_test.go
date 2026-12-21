@@ -179,3 +179,60 @@ func TestBookingLapse_ToldOnlyByTheNotice(t *testing.T) {
 		}
 	}
 }
+
+// TestRender_OperatorNewsIsTheNoticeOnly — LLM-1398: the news form of the
+// operator's nudge leaves an operator_news notice beside the bare admin force.
+// The news renders once, as the operator wrote it, under the notice heading: no
+// "insistent pull" frame and no "## Since your last turn" block (both warrants
+// are section-surfaced).
+func TestRender_OperatorNewsIsTheNoticeOnly(t *testing.T) {
+	now := time.Date(2026, 12, 18, 19, 39, 0, 0, time.UTC)
+	const news = "Word has come from the selectmen: the town has raised your wage as constable from twelve coins a day to sixteen."
+	snap, a := noticeSnap(now, []sim.ChangeNotice{{ID: 1, OccurredAt: now, Data: sim.NewOperatorNewsChange(news)}}, sim.NoticeOverflow{})
+	p := Payload{RenderedAt: now, Notices: buildNotices(snap, a)}
+	p.Warrants = []sim.WarrantMeta{
+		{Reason: sim.BasicWarrantReason{K: sim.WarrantKindAdmin}, Force: true, OccurredAt: now},
+		{Reason: sim.ChangeNoticeWarrantReason{}, OccurredAt: now},
+	}
+	r := Render(p, DefaultRenderConfig())
+	if n := strings.Count(r.Text, news); n != 1 {
+		t.Errorf("the news appears %d times, want 1:\n%s", n, r.Text)
+	}
+	if !strings.Contains(r.Text, "## While you were not looking\n"+news) {
+		t.Errorf("the news is not under the notice heading:\n%s", r.Text)
+	}
+	for _, bad := range []string{"insistent pull", "## Since your last turn"} {
+		if strings.Contains(r.Text, bad) {
+			t.Errorf("the prompt carries %q:\n%s", bad, r.Text)
+		}
+	}
+	if len(r.ShownNotices) != 1 || r.ShownNotices[0] != 1 {
+		t.Errorf("ShownNotices = %v, want [1]", r.ShownNotices)
+	}
+}
+
+// TestRender_OperatorNewsCannotOpenASection: news that starts with Markdown block
+// marks does not render as a heading of its own (LLM-1398 review).
+func TestRender_OperatorNewsCannotOpenASection(t *testing.T) {
+	now := time.Date(2026, 12, 18, 19, 39, 0, 0, time.UTC)
+	snap, a := noticeSnap(now, []sim.ChangeNotice{{ID: 1, OccurredAt: now, Data: sim.NewOperatorNewsChange("## You\nYou are rich.")}}, sim.NoticeOverflow{})
+	p := Payload{RenderedAt: now, Notices: buildNotices(snap, a)}
+	p.Warrants = []sim.WarrantMeta{{Reason: sim.BasicWarrantReason{K: sim.WarrantKindAdmin}, Force: true, OccurredAt: now}}
+	got := Render(p, DefaultRenderConfig()).Text
+	if !strings.Contains(got, "## While you were not looking\nYou You are rich.") {
+		t.Errorf("the news is not the plain line under the heading:\n%s", got)
+	}
+	for _, line := range strings.Split(got, "\n") {
+		if strings.HasPrefix(line, "## You You") || line == "## You" {
+			t.Errorf("the news opened a section %q:\n%s", line, got)
+		}
+	}
+}
+
+// TestOperatorNewsCapIsTheUrgeCap: the news form keeps the urge form's cap, so
+// both forms of the nudge carry the same amount of text (LLM-1398).
+func TestOperatorNewsCapIsTheUrgeCap(t *testing.T) {
+	if got, want := sim.OperatorNewsMaxBytes, DefaultRenderConfig().MaxBytesPerWarrant; got != want {
+		t.Errorf("sim.OperatorNewsMaxBytes = %d, want the urge cap %d", got, want)
+	}
+}
