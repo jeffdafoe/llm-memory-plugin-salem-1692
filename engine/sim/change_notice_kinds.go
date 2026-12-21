@@ -3,15 +3,16 @@ package sim
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 )
 
 // change_notice_kinds.go — LLM-1012. The typed payloads the notice inbox
 // carries, one per kind of off-turn change, and the sentence each one reads as.
 // The producers (narrateLapsedBooking, narrateLapsedOrder, the unpaid-labor
-// subscriber, collectEstateRateAtStop, ExpireRoomAccess) build them at the change;
-// perception renders them under "## While you slept" and its siblings by
-// calling Line. Each sentence states what happened, in the past tense, and
+// subscriber, collectEstateRateAtStop, ExpireRoomAccess, the operator's news
+// nudge) build them at the change; perception renders them under "## While you
+// slept" and its siblings by calling Line. Each sentence states what happened, in the past tense, and
 // tells the NPC nothing to do: the scene is the argument.
 //
 // Payloads are plain values (NoticeData). A slice is unexported, copied by its
@@ -29,6 +30,7 @@ const (
 	NoticeKindOrderReady          NoticeKind = "order_ready"           // a messenger told the buyer the order is made (LLM-1362)
 	NoticeKindOrderErrandFailed   NoticeKind = "order_errand_failed"   // the maker's messenger came back with nothing done (LLM-1362)
 	NoticeKindOrderBrought        NoticeKind = "order_brought"         // a messenger handed a paid order over (LLM-1362)
+	NoticeKindOperatorNews        NoticeKind = "operator_news"         // an operator told the villager a fact (umbilical /nudge, LLM-1398)
 )
 
 // noticeKinds has one empty payload of every kind. It is the one list of the kinds: what
@@ -44,6 +46,7 @@ var noticeKinds = []NoticeData{
 	OrderReadyChange{},
 	OrderErrandFailedChange{},
 	OrderBroughtChange{},
+	OperatorNewsChange{},
 }
 
 // NoticeKinds lists the kinds by name, so that a test outside this package can check
@@ -217,6 +220,52 @@ type LaborLapsedChange struct {
 func (LaborLapsedChange) isNoticeData()    {}
 func (LaborLapsedChange) Kind() NoticeKind { return NoticeKindLaborLapsed }
 func (c LaborLapsedChange) Line() string   { return c.Text }
+
+// OperatorNewsMaxBytes caps the operator's news, in bytes. It is the cap the
+// prompt puts on the operator's urge (perception.DefaultRenderConfig's
+// MaxBytesPerWarrant), so both forms of the umbilical /nudge carry the same
+// amount of text; a perception test keeps the two equal.
+const OperatorNewsMaxBytes = 600
+
+// OperatorNewsChange is a fact an operator told the villager through the
+// umbilical /nudge news form (LLM-1398): "Word has come from the selectmen: …".
+// Text is the operator's sentence as the villager reads it. The operator writes
+// it as news, in the past tense, so the line is the text itself with no frame.
+// Build it with NewOperatorNewsChange, which cleans and caps the text.
+type OperatorNewsChange struct {
+	Text string `json:"text"`
+}
+
+// operatorNewsBlockMarks are the characters that make a line open a Markdown
+// block when they start it: a heading, a quote, a code fence.
+const operatorNewsBlockMarks = "#>`~"
+
+// NewOperatorNewsChange cleans the operator's text the way the prompt cleans the
+// urge form (SanitizeText: control characters become spaces, so the text cannot
+// forge a prompt section) and caps it at OperatorNewsMaxBytes with the elision
+// marker. The saved row then holds the line exactly as the prompt shows it. Text
+// that is blank after cleaning gives a payload RecordChangeNotice refuses.
+//
+// The urge renders after a fixed prefix ("You feel a strong, insistent pull:"),
+// but the news line is the text alone at the start of its own line, so it also
+// loses any heading, quote or fence marks it starts with: "## You" there would
+// read as a new prompt section.
+//
+// The marks come off before the cap. Cut first, a long run of marks would leave
+// only the elision marker, which is not blank, and that would pass as news.
+func NewOperatorNewsChange(text string) OperatorNewsChange {
+	clean, _ := SanitizeText(text, 0)
+	clean = strings.TrimLeft(clean, operatorNewsBlockMarks+" ")
+	if clean == "" {
+		return OperatorNewsChange{}
+	}
+	clean, _ = CapBytes(clean, OperatorNewsMaxBytes)
+	return OperatorNewsChange{Text: clean}
+}
+
+func (OperatorNewsChange) isNoticeData()    {}
+func (OperatorNewsChange) Kind() NoticeKind { return NoticeKindOperatorNews }
+func (c OperatorNewsChange) Line() string   { return c.Text }
 
 // EstateRateCollectedChange is the payer's side of an estate-rate collection
 // (LLM-1016). At is the collection instant, the identity the "## You" purse

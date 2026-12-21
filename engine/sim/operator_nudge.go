@@ -22,6 +22,8 @@ type NudgeResult struct {
 	// SleepingUntil is the wake time he had when the nudge came. nil when awake, or
 	// when only his State said that he slept.
 	SleepingUntil *time.Time
+	// News is true when the news form (NudgeActorWithNews) recorded its notice.
+	News bool
 }
 
 // NudgeActor stamps an operator's forced warrant on the actor and wakes him when he
@@ -35,28 +37,72 @@ type NudgeResult struct {
 func NudgeActor(actorID ActorID, reason WarrantReason, now time.Time) Command {
 	return Command{
 		Fn: func(w *World) (any, error) {
-			if reason == nil {
-				return NudgeResult{}, fmt.Errorf("nudge requires a non-nil reason")
+			res, _, err := nudgeActor(w, actorID, reason, now)
+			return res, err
+		},
+	}
+}
+
+// NudgeActorWithNews is the news form of the nudge (LLM-1398): the operator tells
+// the villager a fact rather than an urge. It stamps the bare admin force, so the
+// villager gets a turn now and a sleeper is woken for it, and then records the
+// news as an operator_news change notice. The bare force renders no line of its
+// own (isSectionSurfacedKind), so the notice section ("## While you were not
+// looking") is the one place the text appears. The notice is an ordinary inbox
+// entry: it outlasts a failed turn and shelving, is saved at the next DB
+// checkpoint, ages out after NoticeRetention, and only a turn that showed it and
+// answered clears it.
+//
+// The notice is recorded after the wake, so a woken sleeper reads it as news that
+// came while he was up, not while he slept. A nudge the funnel declines records
+// nothing, so a declined news nudge leaves no notice that would wait for a turn
+// nobody asks for. The text is cleaned again here (NewOperatorNewsChange), so a
+// caller that built the payload by hand cannot store raw text. News whose text is
+// blank after cleaning is refused before the stamp, so a news nudge never becomes
+// a bare one.
+func NudgeActorWithNews(actorID ActorID, news OperatorNewsChange, now time.Time) Command {
+	news = NewOperatorNewsChange(news.Text)
+	return Command{
+		Fn: func(w *World) (any, error) {
+			if !DeliverableNotice(news) {
+				return NudgeResult{}, fmt.Errorf("news text is empty")
 			}
-			a, ok := w.Actors[actorID]
-			if !ok {
-				return NudgeResult{}, fmt.Errorf("actor %q not found", actorID)
+			res, a, err := nudgeActor(w, actorID, BasicWarrantReason{K: WarrantKindAdmin}, now)
+			if err != nil || !res.Stamped {
+				return res, err
 			}
-			res := NudgeResult{WasAsleep: actorAsleepAt(a, now)}
-			if res.WasAsleep && a.SleepingUntil != nil {
-				until := *a.SleepingUntil
-				res.SleepingUntil = &until
-			}
-			meta := WarrantMeta{Force: true, Reason: reason, staysUpUntil: now.Add(operatorNudgeHold)}
-			res.Stamped = tryStampWarrant(w, a, meta, now)
-			if res.Stamped && res.WasAsleep {
-				wakeNPC(w, a, now)
-				res.Woken = true
-				log.Printf("sim/operator_nudge: woke %s", a.ID)
+			res.News = RecordChangeNotice(w, a, news, now)
+			if !res.News {
+				log.Printf("sim/operator_nudge: news for %s not recorded", a.ID)
 			}
 			return res, nil
 		},
 	}
+}
+
+// nudgeActor is the body both nudge forms share. It returns the actor so the news
+// form can record its notice on him; the actor is nil with an error.
+func nudgeActor(w *World, actorID ActorID, reason WarrantReason, now time.Time) (NudgeResult, *Actor, error) {
+	if reason == nil {
+		return NudgeResult{}, nil, fmt.Errorf("nudge requires a non-nil reason")
+	}
+	a, ok := w.Actors[actorID]
+	if !ok {
+		return NudgeResult{}, nil, fmt.Errorf("actor %q not found", actorID)
+	}
+	res := NudgeResult{WasAsleep: actorAsleepAt(a, now)}
+	if res.WasAsleep && a.SleepingUntil != nil {
+		until := *a.SleepingUntil
+		res.SleepingUntil = &until
+	}
+	meta := WarrantMeta{Force: true, Reason: reason, staysUpUntil: now.Add(operatorNudgeHold)}
+	res.Stamped = tryStampWarrant(w, a, meta, now)
+	if res.Stamped && res.WasAsleep {
+		wakeNPC(w, a, now)
+		res.Woken = true
+		log.Printf("sim/operator_nudge: woke %s", a.ID)
+	}
+	return res, a, nil
 }
 
 // upForOperatorNudge reports whether a stays out of bed because an operator's nudge

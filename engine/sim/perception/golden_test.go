@@ -4025,6 +4025,15 @@ var perceptionScenarios = []perceptionScenario{
 		build: noticesSleptAndSinceWoke,
 	},
 	{
+		name: "constable_operator_news",
+		summary: "LLM-1398, the news form of the operator's /nudge (live 2026-12-18): Gideon Marsh, the constable, at " +
+			"the Meeting House at 19:39 with an empty purse. The operator told him the selectmen raised his wage. The " +
+			"turn carries the bare admin force and the operator_news notice's own ask. The golden pins the news once, " +
+			"as the operator wrote it, under '## While you were not looking', with no 'You feel a strong, insistent " +
+			"pull' frame and no '## Since your last turn' block.",
+		build: constableOperatorNews,
+	},
+	{
 		name: "guest_booking_lapsed_notice",
 		summary: "Ezekiel Crane, homeless and holding no room, had an advance booking at the Tavern lapse at checkout this " +
 			"morning: it was never taken up, and John Ellis had spent part of the payment, so only 2 of the 4 coins came " +
@@ -23197,6 +23206,51 @@ func noticesSleptAndSinceWoke() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) 
 		{ID: 31, OccurredAt: snap.PublishedAt.Add(-7 * time.Hour), Asleep: true, Data: ezekielBookingLapsedNotice()},
 	}
 	return snap, id, noticeWarrant(snap.PublishedAt.Add(-30 * time.Minute))
+}
+
+// constableOperatorNews is the LLM-1398 fixture: the operator's news nudge to the
+// constable on 2026-12-18. The warrants are the two the news form leaves: the bare
+// admin force (renders no line) and the change_notice ask.
+func constableOperatorNews() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	const (
+		gideonID = sim.ActorID("gideon")
+		post     = sim.StructureID("meeting_house")
+		home     = sim.StructureID("marsh_residence")
+	)
+	start, end := 0, 1440 // on the watch all day
+	now := 1179           // 19:39
+	published := time.Date(2026, 12, 18, 19, 39, 0, 0, time.UTC)
+	gideon := &sim.ActorSnapshot{
+		Kind:              sim.KindNPCStateful,
+		DisplayName:       "Gideon Marsh",
+		Role:              "constable",
+		State:             sim.StateIdle,
+		WorkStructureID:   post,
+		InsideStructureID: post,
+		HomeStructureID:   home,
+		ScheduleStartMin:  &start,
+		ScheduleEndMin:    &end,
+		Needs:             map[sim.NeedKey]int{},
+		Notices: []sim.ChangeNotice{{
+			ID: 41, OccurredAt: published,
+			Data: sim.NewOperatorNewsChange("Word has come from the selectmen: the town has raised your wage as constable " +
+				"from twelve coins a day to sixteen, paid from the town chest from tonight."),
+		}},
+	}
+	snap := &sim.Snapshot{
+		PublishedAt:      published,
+		LocalMinuteOfDay: &now,
+		NeedThresholds:   sim.NeedThresholds{},
+		Actors:           map[sim.ActorID]*sim.ActorSnapshot{gideonID: gideon},
+		Structures: map[sim.StructureID]*sim.Structure{
+			post: plainStructure(post, "Meeting House"),
+			home: plainStructure(home, "Marsh Residence"),
+		},
+	}
+	return snap, gideonID, []sim.WarrantMeta{
+		{Reason: sim.BasicWarrantReason{K: sim.WarrantKindAdmin}, Force: true, OccurredAt: published},
+		{Reason: sim.ChangeNoticeWarrantReason{}, OccurredAt: published},
+	}
 }
 
 // mealUnderwayAtTavern is the LLM-1315 fixture (live 2026-12-14): Elizabeth Ellis
