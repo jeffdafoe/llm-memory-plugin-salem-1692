@@ -17,7 +17,10 @@ package sim
 // truncation idiom — the marking one — and the bare-prefix class cannot be
 // reintroduced by copying the helper next door.
 
-import "unicode/utf8"
+import (
+	"strings"
+	"unicode/utf8"
+)
 
 // ElisionMarker terminates any free-text payload the engine had to shorten. It is
 // the sole signal to a reading NPC that it is NOT seeing the whole line.
@@ -54,4 +57,73 @@ func capRunesMarked(s string, maxRunes int) string {
 		return ElisionMarker
 	}
 	return string([]rune(s)[:maxRunes-markerRunes]) + ElisionMarker
+}
+
+// SanitizeText neutralizes untrusted free text for inclusion in a prompt and
+// caps its length. Control characters — crucially newlines — are collapsed to
+// spaces so the text cannot inject a fake prompt section or otherwise break the
+// prompt's structure. This is structural escaping, not semantic injection
+// defense: it cannot stop a payload that reads like an instruction, only one
+// that forges prompt *layout*. The returned bool reports whether the text was
+// truncated by maxBytes (CapBytes; maxBytes <= 0 means no cap).
+//
+// It lives here and not in perception so a write path can store text already
+// in the form the prompt shows (the operator's news, LLM-1398): one
+// implementation, so the two can never clean or cut the same text differently.
+// perception.sanitizeText calls it.
+func SanitizeText(s string, maxBytes int) (string, bool) {
+	var b strings.Builder
+	b.Grow(len(s))
+	prevSpace := false
+	for _, r := range s {
+		// Replace C0 controls (incl. \n \r \t) and DEL with a space — those
+		// are what could forge prompt layout. U+FFFD is left intact: ranging
+		// over invalid UTF-8 already yields it (so the rebuilt string is
+		// valid UTF-8 regardless), and a legitimate U+FFFD in trusted input
+		// is indistinguishable from a decode-error one — stripping it would
+		// be data loss with no structural benefit.
+		if r < 0x20 || r == 0x7f {
+			r = ' '
+		}
+		if r == ' ' {
+			if prevSpace {
+				continue
+			}
+			prevSpace = true
+		} else {
+			prevSpace = false
+		}
+		b.WriteRune(r)
+	}
+	cleaned := strings.TrimSpace(b.String())
+	return CapBytes(cleaned, maxBytes)
+}
+
+// CapBytes truncates s to at most maxBytes bytes on a rune boundary,
+// appending ElisionMarker when it truncates. maxBytes <= 0 means no
+// cap. The returned bool reports whether truncation happened.
+//
+// The byte cap is hard: when maxBytes is smaller than the marker itself,
+// CapBytes returns an empty string rather than emit a marker that would
+// exceed the cap (and rather than a raw byte slice that could split a
+// rune). Such a tiny cap is a misconfiguration — perception's RenderConfig
+// defaults are far larger — but CapBytes still honors the contract.
+func CapBytes(s string, maxBytes int) (string, bool) {
+	if maxBytes <= 0 || len(s) <= maxBytes {
+		return s, false
+	}
+	const marker = ElisionMarker
+	if maxBytes < len(marker) {
+		return "", true
+	}
+	budget := maxBytes - len(marker)
+	// Largest rune-start index <= budget; s[:n] is then whole runes only.
+	n := 0
+	for i := range s {
+		if i > budget {
+			break
+		}
+		n = i
+	}
+	return s[:n] + marker, true
 }

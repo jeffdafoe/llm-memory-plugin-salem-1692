@@ -71,6 +71,10 @@ var noticeKindSamples = map[sim.NoticeKind]struct {
 		data:   sim.OrderBroughtChange{Role: sim.OrderRoleSeller, MessengerName: "Lewis Walker", SellerName: "Ezekiel Crane", BuyerName: "John Ellis", Goods: "5 shovels"},
 		stored: `{"role":"seller","messenger_name":"Lewis Walker","seller_name":"Ezekiel Crane","buyer_name":"John Ellis","goods":"5 shovels"}`,
 	},
+	sim.NoticeKindOperatorNews: {
+		data:   sim.NewOperatorNewsChange("Word has come from the selectmen: the town has raised your wage as constable."),
+		stored: `{"text":"Word has come from the selectmen: the town has raised your wage as constable."}`,
+	},
 }
 
 // noticeVillage is a running village with a sleeper, somebody awake and a traveler. Its

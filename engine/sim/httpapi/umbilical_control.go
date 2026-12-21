@@ -80,10 +80,24 @@ func decodeUmbilicalBody(w http.ResponseWriter, r *http.Request, dst any) bool {
 // directive as an in-world felt impulse (see sim.AdminDirectiveWarrantReason /
 // perception.renderImpulseWarrantLine). The directive is one-shot: it lives only
 // for that single warranted tick.
+//
+// Form picks what the message is (LLM-1398). Empty or "urge" is the felt impulse
+// above. "news" tells the villager a fact instead: the message becomes an
+// operator_news change notice and the warrant is the bare admin force, so the
+// text renders under "## While you were not looking", with no pull line, and
+// waits in the notice inbox until a turn that showed it answers
+// (sim.NudgeActorWithNews). The news form needs a message.
 type umbilicalNudgeRequest struct {
 	ActorID string `json:"actor_id"`
 	Message string `json:"message,omitempty"`
+	Form    string `json:"form,omitempty"`
 }
+
+// The forms of a nudge message (umbilicalNudgeRequest.Form).
+const (
+	nudgeFormUrge = "urge"
+	nudgeFormNews = "news"
+)
 
 // umbilicalNudgeResponse echoes the target, whether the warrant was RECORDED by
 // the stamping funnel (false = declined, e.g. an actor that does not
@@ -100,10 +114,17 @@ type umbilicalNudgeRequest struct {
 // SleepingUntil is the wake time he had before it. was_asleep=true with
 // woken=false is a sleeper the nudge cannot reach: a player, or anyone else the
 // funnel declined.
+//
+// Form is the form the nudge was read as ("urge" or "news"), and News whether
+// the news form recorded its notice in the inbox (saved at the next DB
+// checkpoint, not at once). Directive stays the urge line only, so a
+// news nudge reports directive=false.
 type umbilicalNudgeResponse struct {
 	ActorID       string     `json:"actor_id"`
 	Stamped       bool       `json:"stamped"`
 	Directive     bool       `json:"directive"`
+	Form          string     `json:"form"`
+	News          bool       `json:"news"`
 	WasAsleep     bool       `json:"was_asleep"`
 	Woken         bool       `json:"woken"`
 	SleepingUntil *time.Time `json:"sleeping_until,omitempty"`
@@ -118,9 +139,11 @@ type umbilicalNudgeResponse struct {
 // A nudge at an actor that does not deliberate (a PC, a decorative NPC) is
 // DECLINED, not merely inert — tryStampWarrant's agent-kind gate rejects it and
 // no warrant exists afterwards; the response reports stamped=false so the
-// operator can tell that from a nudge the funnel accepted. 400 missing
-// actor_id; 422 when the actor is unknown (the command rejects it); 200 with
-// the stamp result.
+// operator can tell that from a nudge the funnel accepted. With form "news" the
+// message is recorded as a change notice beside a bare admin force instead
+// (sim.NudgeActorWithNews). 400 missing actor_id, an unknown form, or a news
+// form with no text; 422 when the actor is unknown (the command rejects it);
+// 200 with the stamp result.
 func (s *Server) handleUmbilicalNudge(w http.ResponseWriter, r *http.Request) {
 	user := userFromContext(r.Context())
 	if user == nil {
@@ -136,20 +159,46 @@ func (s *Server) handleUmbilicalNudge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Build the warrant reason: a bare admin force-tick by default, or a
-	// directive-bearing impulse reason when the operator supplied a message.
-	detail := fmt.Sprintf("actor=%q wakes_sleeper=true", req.ActorID)
-	reason := sim.WarrantReason(sim.BasicWarrantReason{K: sim.WarrantKindAdmin})
-	directive := req.Message != ""
-	if directive {
-		reason = sim.AdminDirectiveWarrantReason{Message: req.Message}
-		detail += fmt.Sprintf(" directive=%q", req.Message)
+	form := req.Form
+	if form == "" {
+		form = nudgeFormUrge
+	}
+	if form != nudgeFormUrge && form != nudgeFormNews {
+		writeError(w, http.StatusBadRequest, `form must be "urge" or "news"`)
+		return
+	}
+
+	// Build the command. The news form records the message as a change notice
+	// beside a bare admin force. The urge form stamps a bare admin force-tick
+	// by default, or a directive-bearing impulse reason when the operator
+	// supplied a message.
+	detail := fmt.Sprintf("actor=%q wakes_sleeper=true form=%q", req.ActorID, form)
+	var cmd sim.Command
+	directive := false
+	if form == nudgeFormNews {
+		// Cleaned and capped here, so a message of only spaces or control
+		// characters is a 400 and not a bare nudge.
+		news := sim.NewOperatorNewsChange(req.Message)
+		if news.Text == "" {
+			writeError(w, http.StatusBadRequest, "message is required for the news form")
+			return
+		}
+		detail += fmt.Sprintf(" news=%q", req.Message)
+		cmd = sim.NudgeActorWithNews(sim.ActorID(req.ActorID), news, time.Now())
+	} else {
+		reason := sim.WarrantReason(sim.BasicWarrantReason{K: sim.WarrantKindAdmin})
+		directive = req.Message != ""
+		if directive {
+			reason = sim.AdminDirectiveWarrantReason{Message: req.Message}
+			detail += fmt.Sprintf(" directive=%q", req.Message)
+		}
+		cmd = sim.NudgeActor(sim.ActorID(req.ActorID), reason, time.Now())
 	}
 
 	// Audit the attempt up front so a later rejection is still on the record.
 	auditUmbilical(user.Username, "nudge", detail)
 
-	res, err := s.world.SendContext(r.Context(), sim.NudgeActor(sim.ActorID(req.ActorID), reason, time.Now()))
+	res, err := s.world.SendContext(r.Context(), cmd)
 	if err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return
@@ -166,6 +215,8 @@ func (s *Server) handleUmbilicalNudge(w http.ResponseWriter, r *http.Request) {
 		ActorID:       req.ActorID,
 		Stamped:       out.Stamped,
 		Directive:     directive,
+		Form:          form,
+		News:          out.News,
 		WasAsleep:     out.WasAsleep,
 		Woken:         out.Woken,
 		SleepingUntil: out.SleepingUntil,
