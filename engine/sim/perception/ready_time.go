@@ -400,7 +400,7 @@ type workClock struct {
 }
 
 func newWorkClock(snap *sim.Snapshot, sellerID sim.ActorID, seller *sim.ActorSnapshot) (workClock, bool) {
-	start, end, ok := shiftWindowBounds(snap, seller)
+	start, end, ok := sim.ShiftWindowBounds(snap, seller)
 	if !ok || start == end || snap.LocalMinuteOfDay == nil || ownerBusinessProduceBlocked(snap, sellerID) {
 		return workClock{}, false
 	}

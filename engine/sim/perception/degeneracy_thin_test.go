@@ -13,16 +13,16 @@ import (
 // clears (DegenStage→None) since it is recomputed from the snapshot each tick.
 
 func TestDegeneracyFlagged(t *testing.T) {
-	if degeneracyFlagged(nil) {
+	if sim.DegeneracyThinned(nil) {
 		t.Error("a nil actor must read as not flagged")
 	}
-	if degeneracyFlagged(&sim.ActorSnapshot{DegenStage: sim.DegeneracyNone}) {
+	if sim.DegeneracyThinned(&sim.ActorSnapshot{DegenStage: sim.DegeneracyNone}) {
 		t.Error("DegeneracyNone must read as not flagged")
 	}
-	if !degeneracyFlagged(&sim.ActorSnapshot{DegenStage: sim.DegeneracyFlagged}) {
+	if !sim.DegeneracyThinned(&sim.ActorSnapshot{DegenStage: sim.DegeneracyFlagged}) {
 		t.Error("DegeneracyFlagged must read as flagged")
 	}
-	if !degeneracyFlagged(&sim.ActorSnapshot{DegenStage: sim.DegeneracyThrottled}) {
+	if !sim.DegeneracyThinned(&sim.ActorSnapshot{DegenStage: sim.DegeneracyThrottled}) {
 		t.Error("DegeneracyThrottled must read as flagged (Stage-1 thinning stays engaged at Stage 2)")
 	}
 }

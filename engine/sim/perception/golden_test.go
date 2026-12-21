@@ -1552,9 +1552,12 @@ func TestGoldensRestockNeverTargetsRememberedShutSupplier(t *testing.T) {
 //   - restock disabled outright (RestockReorderPct == 0, the operator off-switch);
 //   - a degraded business (LLM-304) — it cannot turn a buy into shelf stock until it is
 //     mended, and the "## Your business" cue carries that obligation instead;
-//   - a degeneracy-flagged actor (LLM-94) — the place-naming movement steers are thinned
-//     precisely because it is in a futile move loop;
-//   - a keeper settled at the tavern for the evening — off the clock.
+//   - the cases sim.RestockCuesWithheld names (LLM-1380), the same predicate the restock
+//     producer asks so it does not wake the actor for a section that is not there: a
+//     degeneracy-flagged actor (LLM-94) — the place-naming movement steers are thinned
+//     precisely because it is in a futile move loop; a keeper settled at the tavern for the
+//     evening — off the clock; a live summons; a court sitting in the room. A new reason to
+//     drop the section belongs in that predicate, not in a list here.
 func TestGoldensRoleNeedNeverRendersSilent(t *testing.T) {
 	for _, sc := range perceptionScenarios {
 		sc := sc
@@ -1569,7 +1572,7 @@ func TestGoldensRoleNeedNeverRendersSilent(t *testing.T) {
 			if subj == nil || subj.RestockPolicy == nil || snap.RestockReorderPct <= 0 {
 				return // no role policy, or the producer is switched off — invariant N/A
 			}
-			if ownerBusinessDegraded(snap, actorID) || degeneracyFlagged(subj) || settledAtLeisureVenue(snap, subj) {
+			if ownerBusinessDegraded(snap, actorID) || sim.RestockCuesWithheld(snap, subj) {
 				return // the section is dropped by design in these situations — see the doc above
 			}
 			floors := sim.ReorderFloors(snap.Recipes, subj.RestockPolicy)
@@ -9124,7 +9127,10 @@ func TestRestockBuyAnchorRendersWhenRateKnown(t *testing.T) {
 			}
 			expectByLabel := map[string]buyRateExpectation{}
 			owedByLabel := map[string]bool{}
-			if subj != nil && subj.RestockPolicy != nil {
+			// LLM-1380: no section at all while sim.RestockCuesWithheld holds (the evening
+			// at the tavern, a summons, a sitting court, degeneracy thinning), so no line
+			// owes an anchor.
+			if subj != nil && subj.RestockPolicy != nil && !sim.RestockCuesWithheld(snap, subj) {
 				floors := sim.ReorderFloors(snap.Recipes, subj.RestockPolicy)
 				// LLM-608: a worn business's section narrows to the inputs the owner's
 				// own production consumes (and goes silent entirely when production is
@@ -10272,7 +10278,7 @@ func TestGoldensCoinPoorEmployerStaysSolicitable(t *testing.T) {
 		t.Run(sc.name, func(t *testing.T) {
 			snap, actorID, _ := sc.build()
 			subject := snap.Actors[actorID]
-			if !subjectIsWorker(subject) || subject.WorkStructureID != "" {
+			if !sim.SubjectIsWorker(subject) || subject.WorkStructureID != "" {
 				return // subject isn't a workless worker — invariant N/A here
 			}
 			hud := snap.Huddles[subject.CurrentHuddleID]
@@ -10369,7 +10375,7 @@ func TestEmptyPurseCannotPayCueTracksActorCoins(t *testing.T) {
 // "(your housemate)" / "(your workmate)" relationship annotation appears in EXACTLY the
 // scenarios where the subject is a worker AND at least one of its addressable co-present members (huddle
 // peers ∪ co-present, the same lists Render names) shares its household or workplace.
-// The expectation is recomputed from raw ActorSnapshot fields (subjectIsWorker +
+// The expectation is recomputed from raw ActorSnapshot fields (sim.SubjectIsWorker +
 // sharesHousehold/sharesWorkplace) — NOT from the member's SolicitTie — so it independently
 // asserts the annotation tracks co-residence/co-employment rather than pinning the render
 // against its own marker. The matrix must exercise both branches to mean anything.
@@ -10385,7 +10391,7 @@ func TestLaborTieAnnotationTracksWorkerKin(t *testing.T) {
 		subj := snap.Actors[actorID]
 		p := Build(snap, actorID, warrants)
 		want := false
-		if subjectIsWorker(subj) {
+		if sim.SubjectIsWorker(subj) {
 			audience := append(append([]HuddleMember{}, p.Surroundings.HuddleMembers...), p.Surroundings.CoPresent...)
 			for _, m := range audience {
 				if peer := snap.Actors[m.ID]; peer != nil && (sharesHousehold(subj, peer) || sharesWorkplace(subj, peer)) {
@@ -18788,7 +18794,7 @@ func homedWorkerEveningTavernOpen() (*sim.Snapshot, sim.ActorID, []sim.WarrantMe
 // the [dusk, bedtime) evening, it now earns the SAME "tavern's open" invitation a
 // dawn→dusk-scheduled worker gets, instead of being shut out of the evening (and
 // bedded at dusk) because it carried no schedule row. DawnMinute/DuskMinute is set
-// so shiftWindowBounds supplies the day-active fallback the evening keys on. A
+// so sim.ShiftWindowBounds supplies the day-active fallback the evening keys on. A
 // regression that re-restricts the evening to schedule-carriers drops the
 // invitation here and shows in the diff.
 func unscheduledWorkerEveningTavernOpen() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
@@ -19283,7 +19289,7 @@ func lodgerEveningTavernOpen() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 			forge:  plainStructure(forge, "Blacksmith"),
 			tavern: plainStructure(tavern, "the Tavern"),
 			// The Inn holds the lodger's rented room (room 42, distinct from the room id
-			// plainStructure assigns) so structureForRoom resolves the night-place to it.
+			// plainStructure assigns) so sim.StructureForRoom resolves the night-place to it.
 			inn: {
 				ID: inn, DisplayName: "the Inn",
 				Rooms: []*sim.Room{{ID: innRoom, StructureID: inn, Name: "private_1"}},
@@ -21342,7 +21348,7 @@ func turnInEligibleFromSnapshot(snap *sim.Snapshot, a *sim.ActorSnapshot) bool {
 		}
 	}
 	if a.HomeStructureID != "" && a.InsideStructureID == a.HomeStructureID {
-		_, resolves := resolveStructureLabel(snap, a.HomeStructureID)
+		_, resolves := sim.ResolveStructureLabel(snap, a.HomeStructureID)
 		return resolves
 	}
 	// Lodger arm: inside the inn it holds an active grant on.
@@ -21350,7 +21356,7 @@ func turnInEligibleFromSnapshot(snap *sim.Snapshot, a *sim.ActorSnapshot) bool {
 		if !sim.IsActiveLedgerGrant(ra, snap.PublishedAt) {
 			continue
 		}
-		if s := structureForRoom(snap, ra.RoomID); s != nil && a.InsideStructureID == s.ID {
+		if s := sim.StructureForRoom(snap, ra.RoomID); s != nil && a.InsideStructureID == s.ID {
 			return true
 		}
 	}

@@ -13,7 +13,7 @@ import (
 // labor_id), the worker self-state line (renderLaborSelfState), the free-worker
 // affordance (renderLaborAffordance), the shared gate predicate
 // (PendingLaborOffers), and the Build-side scans (buildLaborOffersForMe /
-// buildLaboring / subjectIsWorker).
+// buildLaboring / sim.SubjectIsWorker).
 
 func TestPendingLaborOffers_ReadsStandingView(t *testing.T) {
 	p := Payload{
@@ -155,11 +155,11 @@ func TestBuildLaborViews_ScanShape(t *testing.T) {
 	}
 
 	// Worker marker read off AttributeSlugs.
-	if !subjectIsWorker(snap.Actors["ezekiel"]) {
-		t.Errorf("subjectIsWorker(ezekiel) = false, want true")
+	if !sim.SubjectIsWorker(snap.Actors["ezekiel"]) {
+		t.Errorf("sim.SubjectIsWorker(ezekiel) = false, want true")
 	}
-	if subjectIsWorker(snap.Actors["josiah"]) {
-		t.Errorf("subjectIsWorker(josiah) = true, want false")
+	if sim.SubjectIsWorker(snap.Actors["josiah"]) {
+		t.Errorf("sim.SubjectIsWorker(josiah) = true, want false")
 	}
 }
 

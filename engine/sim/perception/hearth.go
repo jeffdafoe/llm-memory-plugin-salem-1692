@@ -102,7 +102,7 @@ func buildColdSelf(snap *sim.Snapshot, a *sim.ActorSnapshot) *ColdSelfView {
 	// already inside it; the prose "any roof" clause covers the homeless.
 	exposed := !view.Indoors && (view.Storm || view.Frost)
 	if exposed && a.HomeStructureID != "" {
-		if name, ok := resolveStructureLabel(snap, a.HomeStructureID); ok {
+		if name, ok := sim.ResolveStructureLabel(snap, a.HomeStructureID); ok {
 			view.HomeID = a.HomeStructureID
 			view.HomeName = name
 			// The home's own fire burns as soon as the subject is in (sim.HomeFireBurns).

@@ -133,7 +133,7 @@ func buildCollect(snap *sim.Snapshot, buyerID sim.ActorID, buyer *sim.ActorSnaps
 		return nil
 	}
 	shop := seller.WorkStructureID
-	label, _ := resolveStructureLabel(snap, shop)
+	label, _ := sim.ResolveStructureLabel(snap, shop)
 	v := &CollectView{
 		Seller:    seller.DisplayName,
 		Place:     anchorPlace(label, "their shop"),

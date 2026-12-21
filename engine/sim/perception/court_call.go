@@ -14,7 +14,7 @@ import (
 //
 // The two calls differ in strength. A summons is the one voice about where to go:
 // applyCourtCall takes out every cue that would send the villager somewhere else,
-// as a messenger's summons does (summonsActive). An invitation takes out nothing:
+// as a messenger's summons does (sim.SummonsActive). An invitation takes out nothing:
 // a keeper reads it beside the line that says to look after the shop, and weighs
 // the two. Once a villager has set out, or is there, the choice is made, and the
 // other cues are silent for them too.
@@ -70,7 +70,7 @@ func buildCourtCall(snap *sim.Snapshot, a *sim.ActorSnapshot) *CourtCallView {
 	if red && !c.Answering() && !c.Over {
 		return nil
 	}
-	place, ok := resolveStructureLabel(snap, c.At)
+	place, ok := sim.ResolveStructureLabel(snap, c.At)
 	if !ok || place == "" {
 		place = "Meeting House"
 	}

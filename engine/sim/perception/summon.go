@@ -2,7 +2,6 @@ package perception
 
 import (
 	"strings"
-	"time"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 )
@@ -14,37 +13,13 @@ import (
 //
 //   - Target side ("## You have been summoned"): a messenger delivered a
 //     summons asking the actor to come to a place — drives them to move_to.
-//     While it stands (summonsActive) it is the SINGLE actionable movement
+//     While it stands (sim.SummonsActive) it is the SINGLE actionable movement
 //     voice: buildDutySteer, buildEveningLeisure, and the walk-away errand
 //     cues all yield to it, and shouldSkipNoop holds the gate open on it.
 //     It persists through the target's speech and walk (the errand clears it
 //     on the meeting / take_break / TTL — see sim handleSummonResponseFade).
 //   - Summoner side ("## Your messenger returned"): the messenger came back
 //     unable to find the target; fades on the summoner's next act.
-
-// summonCueRenderTTL is the read-time age cap on the target-side cue —
-// defense in depth behind the errand machine's own clears (the errand TTL is
-// 10 minutes and its terminal paths drop the cue; this only matters if a
-// stamped cue somehow outlives its errand's cleanup). Mirrors the
-// businessRememberedShut read-time decay posture: stale state fades on read,
-// no sweep needed.
-const summonCueRenderTTL = 15 * time.Minute
-
-// summonsActive reports whether the actor carries a live target-side summons
-// — the single predicate behind the section, the steer suppressions, and the
-// Build-level errand-cue nils, so they cannot drift. Age is measured against
-// the snapshot's own publish instant (guarded against clock skew the same
-// way businessRememberedShut is).
-func summonsActive(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot) bool {
-	if snap == nil || actorSnap == nil || actorSnap.PendingSummon == nil {
-		return false
-	}
-	age := snap.PublishedAt.Sub(actorSnap.PendingSummon.At)
-	if age < 0 {
-		age = 0
-	}
-	return age <= summonCueRenderTTL
-}
 
 // SummonsForYouView is the content-gated target-side section. nil means the
 // actor has no pending summons (render omits the section).
@@ -67,7 +42,7 @@ type SummonRefusalView struct {
 // buildSummonsForYou lifts the target-side cue off the snapshot, or nil when
 // absent or aged out. Pure over the snapshot (no live-world reads).
 func buildSummonsForYou(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot) *SummonsForYouView {
-	if !summonsActive(snap, actorSnap) {
+	if !sim.SummonsActive(snap, actorSnap) {
 		return nil
 	}
 	p := actorSnap.PendingSummon

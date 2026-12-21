@@ -393,7 +393,7 @@ func gatherInnRestSpots(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.
 		}
 		out = append(out, RecoveryOption{
 			Kind:        "inn",
-			Label:       innLabel(s),
+			Label:       sim.InnLabel(s),
 			CostText:    innCostText(snap, actorID, keeperID),
 			Shut:        businessRememberedShut(snap, actorSnap, id),
 			StructureID: id,
@@ -442,13 +442,6 @@ func hasPrivateRoom(s *sim.Structure) bool {
 		}
 	}
 	return false
-}
-
-func innLabel(s *sim.Structure) string {
-	if s.DisplayName != "" {
-		return s.DisplayName
-	}
-	return "the inn"
 }
 
 // keeperOf returns the actor working at structureID (its keeper), or "" when

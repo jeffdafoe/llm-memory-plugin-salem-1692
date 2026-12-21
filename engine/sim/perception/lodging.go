@@ -114,8 +114,8 @@ func buildLodgingView(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 	renewalInFlight := false
 	paidAhead := false
 	atInn := false
-	if s := structureForRoom(snap, best.RoomID); s != nil {
-		innName = innLabel(s) // shared with the recovery-options inn finder
+	if s := sim.StructureForRoom(snap, best.RoomID); s != nil {
+		innName = sim.InnLabel(s) // shared with the recovery-options inn finder
 		keeper := keeperOf(snap, s.ID)
 		// LLM-126: the experiential "found the desk shut" memory, keyed on the inn
 		// structure — the same ObservedClosed entry the buy cues read. Replaces the
@@ -220,8 +220,8 @@ func buildLodgingEndedView(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, mem
 	}
 	innName := "the inn"
 	atInn := false
-	if s := structureForRoom(snap, ended.RoomID); s != nil {
-		innName = innLabel(s)
+	if s := sim.StructureForRoom(snap, ended.RoomID); s != nil {
+		innName = sim.InnLabel(s)
 		atInn = actorSnap.InsideStructureID == s.ID
 	}
 	return &LodgingEndedView{
@@ -354,7 +354,7 @@ func buildKeeperLodgingView(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, me
 		available = 0
 	}
 	return &KeeperLodgingView{
-		InnName:        innLabel(s),
+		InnName:        sim.InnLabel(s),
 		RoomsAvailable: available,
 		RoomsTotal:     total,
 		NightlyRate:    sim.LodgingNightlyRate(snap.LodgingDefaultWeeklyRate),
@@ -469,26 +469,6 @@ func anyHuddlePeerAwake(snap *sim.Snapshot, members []HuddleMember) bool {
 		}
 	}
 	return false
-}
-
-// structureForRoom returns the structure that contains roomID, or nil when
-// no structure declares it. Linear over the snapshot's structures/rooms —
-// fine at Salem's scale (mirrors sim.findRoom, which works on the live world).
-// RoomID is a globally unique per-instance id (legacy BIGSERIAL — see
-// sim.RoomID), so at most one structure declares a given room and the
-// first match is unambiguous despite the map-iteration order.
-func structureForRoom(snap *sim.Snapshot, roomID sim.RoomID) *sim.Structure {
-	for _, s := range snap.Structures {
-		if s == nil {
-			continue
-		}
-		for _, r := range s.Rooms {
-			if r != nil && r.ID == roomID {
-				return s
-			}
-		}
-	}
-	return nil
 }
 
 // lodgingStatusLine renders the "## Your lodging" headline in one of three states.
@@ -654,7 +634,7 @@ func orderContinuesStay(snap *sim.Snapshot, o *sim.Order) bool {
 		if !sim.IsActiveLedgerGrant(ra, snap.PublishedAt) {
 			continue
 		}
-		s := structureForRoom(snap, ra.RoomID)
+		s := sim.StructureForRoom(snap, ra.RoomID)
 		if s != nil && s.ID == seller.WorkStructureID &&
 			sim.PaidNightContinuesStay(o, o.BuyerID, checkoutDate(snap, *ra.ExpiresAt), snap.PublishedAt) {
 			return true
