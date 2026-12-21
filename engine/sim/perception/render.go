@@ -228,6 +228,22 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 		return p.OwnProducedKinds[kind], p.AtCapKinds[kind]
 	}
 
+	// restockingShown reports whether this prompt's "## Restocking" section carries a
+	// line for kind, the item a buy restock wake names (LLM-1380, the buy-side sibling
+	// of forageShown below). A wake with no item (one stamped before the item was
+	// carried) asks only for the section.
+	restockingShown := func(kind sim.ItemKind) bool {
+		if p.Restocking == nil {
+			return false
+		}
+		for _, it := range p.Restocking.Items {
+			if kind == "" || it.Kind == kind {
+				return true
+			}
+		}
+		return false
+	}
+
 	// forageShown reports whether this prompt carries the forage line a forage
 	// restock wake for kind would point at (LLM-685). The wake is stamped on the
 	// world goroutine; buildForage defers the section on a live customer, so the
@@ -466,7 +482,7 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 		if len(out.ShownNotices) > 0 {
 			durable.WriteString("\n")
 		}
-		renderWarrants(&durable, warrants, nameOf, placeNameOf, placeKeeperOf, eatHereKind, buyRedundancy, forageShown, quoteAbility(p), p.RenderedAt, cfg, &out, p.ItemNouns)
+		renderWarrants(&durable, warrants, nameOf, placeNameOf, placeKeeperOf, eatHereKind, buyRedundancy, restockingShown, forageShown, quoteAbility(p), p.RenderedAt, cfg, &out, p.ItemNouns)
 	}
 
 	// Ephemeral: the turn-state nudge, the act-now coda, and the rest-first steer
@@ -5193,7 +5209,7 @@ func allSectionSurfaced(warrants []sim.WarrantMeta) bool {
 	return true
 }
 
-func renderWarrants(b *strings.Builder, warrants []sim.WarrantMeta, nameOf func(sim.ActorID) string, placeNameOf func(string) string, placeKeeperOf func(string) string, eatHereKind func(sim.ItemKind) bool, buyRedundancy func(sim.ItemKind) (produced, atCap bool), forageShown func(sim.ForageGround, sim.ItemKind) bool, ability quoteTakeAbility, renderedAt time.Time, cfg RenderConfig, out *RenderedPrompt, nouns itemNouns) {
+func renderWarrants(b *strings.Builder, warrants []sim.WarrantMeta, nameOf func(sim.ActorID) string, placeNameOf func(string) string, placeKeeperOf func(string) string, eatHereKind func(sim.ItemKind) bool, buyRedundancy func(sim.ItemKind) (produced, atCap bool), restockingShown func(sim.ItemKind) bool, forageShown func(sim.ForageGround, sim.ItemKind) bool, ability quoteTakeAbility, renderedAt time.Time, cfg RenderConfig, out *RenderedPrompt, nouns itemNouns) {
 	// Nil-safe for direct/test callers — the main Render path always passes
 	// its closure, but the signature grew by a callback (ZBBS-WORK-405) and
 	// a nil here must degrade to "no eat-here tag", not panic (code_review).
@@ -5204,6 +5220,11 @@ func renderWarrants(b *strings.Builder, warrants []sim.WarrantMeta, nameOf func(
 	// degrade to "never redundant" (every quote keeps its actionable take).
 	if buyRedundancy == nil {
 		buyRedundancy = func(sim.ItemKind) (bool, bool) { return false, false }
+	}
+	// Same nil-safety for the LLM-1380 buy-section callback: a nil cannot establish
+	// that "## Restocking" carries the item, so the buy wake line names no section.
+	if restockingShown == nil {
+		restockingShown = func(sim.ItemKind) bool { return false }
 	}
 	// Same nil-safety for the LLM-685 forage-section callback: a nil here cannot
 	// establish that the section exists, so it degrades to "not shown" — the bare
@@ -5255,7 +5276,7 @@ func renderWarrants(b *strings.Builder, warrants []sim.WarrantMeta, nameOf func(
 			cutoff = i
 			break
 		}
-		line, truncated := renderWarrantLine(i+1, w, nameOf, placeNameOf, placeKeeperOf, eatHereKind, buyRedundancy, forageShown, ability, cfg.MaxBytesPerWarrant, nouns)
+		line, truncated := renderWarrantLine(i+1, w, nameOf, placeNameOf, placeKeeperOf, eatHereKind, buyRedundancy, restockingShown, forageShown, ability, cfg.MaxBytesPerWarrant, nouns)
 		// Interval-stamp each signal against the render clock (LLM-316), the
 		// LLM-217 treatment the conversation ring and self-action trail already
 		// get: a carried-forward or shelve-delayed warrant renders honestly as
@@ -5295,7 +5316,7 @@ func renderWarrants(b *strings.Builder, warrants []sim.WarrantMeta, nameOf func(
 // sentence. The untrusted free-text payload (a speech excerpt) is sanitized and
 // capped; the returned bool reports whether that text was truncated.
 // ZBBS-HOME-339.
-func renderWarrantLine(n int, w sim.WarrantMeta, nameOf func(sim.ActorID) string, placeNameOf func(string) string, placeKeeperOf func(string) string, eatHereKind func(sim.ItemKind) bool, buyRedundancy func(sim.ItemKind) (produced, atCap bool), forageShown func(sim.ForageGround, sim.ItemKind) bool, ability quoteTakeAbility, maxTextBytes int, nouns itemNouns) (string, bool) {
+func renderWarrantLine(n int, w sim.WarrantMeta, nameOf func(sim.ActorID) string, placeNameOf func(string) string, placeKeeperOf func(string) string, eatHereKind func(sim.ItemKind) bool, buyRedundancy func(sim.ItemKind) (produced, atCap bool), restockingShown func(sim.ItemKind) bool, forageShown func(sim.ForageGround, sim.ItemKind) bool, ability quoteTakeAbility, maxTextBytes int, nouns itemNouns) (string, bool) {
 	switch r := w.Reason.(type) {
 	case sim.PCSpeechWarrantReason:
 		return renderSpeechWarrantLine(n, nameOf(r.Speaker), r.Excerpt, maxTextBytes)
@@ -5308,7 +5329,7 @@ func renderWarrantLine(n int, w sim.WarrantMeta, nameOf func(sim.ActorID) string
 	case sim.StrandedWarrantReason:
 		return renderStrandedWarrantLine(n), false
 	case sim.RestockWarrantReason:
-		return renderRestockWarrantLine(n, r.Item, restockWarrantSection(r, forageShown), nouns), false
+		return renderRestockWarrantLine(n, r.Item, restockWarrantSection(r, restockingShown, forageShown), nouns), false
 	case sim.DwellEndedWarrantReason:
 		return renderNarrationWarrantLine(n, w.Kind(), r.NarrationText, nameOf(w.TriggerActorID), maxTextBytes)
 	case sim.DwellTickAppliedWarrantReason:
@@ -6106,15 +6127,22 @@ func renderRestockWarrantLine(n int, item sim.ItemKind, section string, nouns it
 }
 
 // restockWarrantSection names the section a restock wake line points at: a buy
-// low → "Restocking"; a forage low (LLM-90) → "Your own sources to restock from"
+// low → "Restocking", or "" when this prompt's "## Restocking" has no line for the
+// item (LLM-1380:
+// the producer asks sim.RestockCuesWithheld before it stamps, but the actor can
+// settle in the tavern, be summoned or come to a sitting court between the stamp and
+// the prompt); a forage low (LLM-90) → "Your own sources to restock from"
 // (LLM-1261; "Your bushes to harvest" before), or "Free
 // sources you can gather from" when the wake's Ground is an unowned source
 // (LLM-685). A forage wake whose line is absent from this prompt — buildForage
 // defers on a live customer — gets "", so the line never sends the model to a
 // section it cannot find. A zero Ground (a wake stamped before LLM-685) reads as
 // own, its only meaning then.
-func restockWarrantSection(r sim.RestockWarrantReason, forageShown func(sim.ForageGround, sim.ItemKind) bool) string {
+func restockWarrantSection(r sim.RestockWarrantReason, restockingShown func(sim.ItemKind) bool, forageShown func(sim.ForageGround, sim.ItemKind) bool) string {
 	if r.Source != sim.RestockSourceForage {
+		if !restockingShown(r.Item) {
+			return ""
+		}
 		return "Restocking"
 	}
 	ground := r.Ground

@@ -48,7 +48,7 @@ func buildBakeChoice(snap *sim.Snapshot, a *sim.ActorSnapshot) *BakeChoiceView {
 	if home == "" || a.InsideStructureID != home {
 		return nil // must be settled inside its own home
 	}
-	if _, ok := resolveStructureLabel(snap, home); !ok {
+	if _, ok := sim.ResolveStructureLabel(snap, home); !ok {
 		return nil // home must resolve in the snapshot
 	}
 	// The at-home daytime window: before dusk and NOT on an explicit scheduled shift.

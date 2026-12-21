@@ -476,12 +476,12 @@ func TestBuild_ForageErrandWiring(t *testing.T) {
 // "## Restocking" section she has no entries in (LLM-90).
 func TestRenderRestockWarrantLine_ForageRoutesToBushes(t *testing.T) {
 	shown := func(sim.ForageGround, sim.ItemKind) bool { return true }
-	buy := renderRestockWarrantLine(1, "milk", restockWarrantSection(sim.RestockWarrantReason{Item: "milk", Source: sim.RestockSourceBuy}, shown), nil)
+	buy := renderRestockWarrantLine(1, "milk", restockWarrantSection(sim.RestockWarrantReason{Item: "milk", Source: sim.RestockSourceBuy}, func(sim.ItemKind) bool { return true }, shown), nil)
 	if !strings.Contains(buy, "see Restocking.") {
 		t.Errorf("buy warrant line should point at Restocking, got %q", buy)
 	}
 	r := sim.RestockWarrantReason{Item: "raspberries", Source: sim.RestockSourceForage, Ground: sim.ForageGroundOwn}
-	forage := renderRestockWarrantLine(2, "raspberries", restockWarrantSection(r, shown), nil)
+	forage := renderRestockWarrantLine(2, "raspberries", restockWarrantSection(r, nil, shown), nil)
 	if !strings.Contains(forage, "see Your own sources to restock from.") {
 		t.Errorf("forage warrant line should point at the bushes, got %q", forage)
 	}
@@ -497,7 +497,7 @@ func TestRenderRestockWarrantLine_ForageRoutesToBushes(t *testing.T) {
 func TestRenderRestockWarrantLine_WildForageRoutesToFreeSources(t *testing.T) {
 	shown := func(sim.ForageGround, sim.ItemKind) bool { return true }
 	r := sim.RestockWarrantReason{Item: "water", Source: sim.RestockSourceForage, Ground: sim.ForageGroundWild}
-	line := renderRestockWarrantLine(1, "water", restockWarrantSection(r, shown), nil)
+	line := renderRestockWarrantLine(1, "water", restockWarrantSection(r, nil, shown), nil)
 	if !strings.Contains(line, "see Free sources you can gather from.") {
 		t.Errorf("wild forage warrant line should point at the free sources, got %q", line)
 	}
@@ -539,7 +539,7 @@ func TestRenderRestockWarrantLine_ForageSectionAbsentNamesNone(t *testing.T) {
 			return false
 		}
 		r := sim.RestockWarrantReason{Item: "water", Source: sim.RestockSourceForage, Ground: ground}
-		line := renderRestockWarrantLine(1, "water", restockWarrantSection(r, hidden), nil)
+		line := renderRestockWarrantLine(1, "water", restockWarrantSection(r, nil, hidden), nil)
 		if line != "1. Your stock of water is running low.\n" {
 			t.Errorf("ground %q: line = %q, want the bare low-stock line", ground, line)
 		}

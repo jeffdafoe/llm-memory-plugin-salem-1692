@@ -240,7 +240,7 @@ func TestGoldensSiteBeingMendedPostsNoBounty(t *testing.T) {
 				audience = "constable"
 			case p.PublicWorks != nil && p.PublicWorks.Keeper:
 				audience = "keeper"
-			case !subjectIsWorker(subject):
+			case !sim.SubjectIsWorker(subject):
 				return
 			}
 			seen[audience] = true
@@ -567,7 +567,7 @@ func TestGoldensTownWorksReachOnlyHandsAndTheConstable(t *testing.T) {
 			out := combinedPrompt(Render(p, DefaultRenderConfig()))
 			if strings.Contains(out, "## The town's works") {
 				sawSection = true
-				if !subjectIsWorker(a) && !isConstableSnapshot(a) && !keepsDamagedShop(snap, actorID) {
+				if !sim.SubjectIsWorker(a) && !isConstableSnapshot(a) && !keepsDamagedShop(snap, actorID) {
 					t.Errorf("%q is neither a hand, the constable nor a damaged shop's keeper and hears of the town's works:\n%s", a.DisplayName, out)
 				}
 			}

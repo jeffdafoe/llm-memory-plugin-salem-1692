@@ -403,7 +403,7 @@ func itemHasActionableForagePath(snap *sim.Snapshot, actorID sim.ActorID, actorS
 
 // hasForageRange reports whether the actor carries the sim.AttrForageRange
 // capability marker (LLM-253), read from the snapshot's sorted AttributeSlugs
-// projection — the same presence-only read as subjectIsWorker (LLM-26).
+// projection — the same presence-only read as sim.SubjectIsWorker (LLM-26).
 func hasForageRange(actorSnap *sim.ActorSnapshot) bool {
 	if actorSnap == nil {
 		return false

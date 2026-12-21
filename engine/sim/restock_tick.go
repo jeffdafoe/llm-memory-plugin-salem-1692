@@ -186,6 +186,13 @@ func firstActionableLowEntry(a *Actor, w *World, pct int, now time.Time, conserv
 	if policy == nil {
 		return RestockEntry{}, "", false
 	}
+	// LLM-1380: perception leaves both restock cues out while the actor is settled in
+	// the tavern for the evening, summoned, at a sitting court, or thinned for
+	// degeneracy. A wake then would point at a section the prompt does not carry (the
+	// live Elizabeth Ellis case: "see Restocking" in the Tavern, answered done()).
+	if restockCuesWithheld(w, a, now) {
+		return RestockEntry{}, "", false
+	}
 	// Batch floors for the actor's produce inputs (LLM-279) — 0 for any item that
 	// is not a required recipe input, so forage entries below fall through to the
 	// cap-fraction rule unchanged. Same catalog the perception gates read.
@@ -233,6 +240,31 @@ func firstActionableLowEntry(a *Actor, w *World, pct int, now time.Time, conserv
 		}
 	}
 	return RestockEntry{}, "", false
+}
+
+// restockCuesWithheld asks RestockCuesWithheld (errand_hold.go) — the predicate
+// perception.Build suppresses the cues with — of the actor's entry in the published
+// snapshot. That snapshot is republished after every command, so inside a Command it
+// is the world as the previous command left it, and no command has changed the world
+// since. Only its clock can be behind, so the two clock fields the predicates read
+// (PublishedAt for the summons age and the lodging grants, LocalMinuteOfDay for the
+// evening window) are set again from now, on a shallow copy: the maps stay shared, and
+// nothing here writes to them. Without that, a scan just after a shift ends would read
+// the last publish's minute, find the actor still on shift, and wake it into a prompt
+// that has settled it in for the evening (code_review).
+//
+// False with no published snapshot (a hand-built test world), which leaves the producer
+// as it was.
+func restockCuesWithheld(w *World, a *Actor, now time.Time) bool {
+	pub := w.published.Load()
+	if pub == nil {
+		return false
+	}
+	snap := *pub
+	snap.PublishedAt = now
+	minute := localMinuteOfDay(w, now)
+	snap.LocalMinuteOfDay = &minute
+	return RestockCuesWithheld(&snap, pub.Actors[a.ID])
 }
 
 // actorHasBuyPath reports whether at least one actionable buy path for item

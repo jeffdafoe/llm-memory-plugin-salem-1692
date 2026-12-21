@@ -2335,7 +2335,7 @@ type NeedRedirectView struct {
 // laborTie names a co-present member's standing relationship to the subject —
 // housemate or workmate — so the model reads it as kin/crew rather than a paid-work
 // prospect. The zero value (laborTieNone) renders no annotation. Set only when the
-// SUBJECT carries AttrWorker (subjectIsWorker) — a non-worker never solicits, so the
+// SUBJECT carries AttrWorker (sim.SubjectIsWorker) — a non-worker never solicits, so the
 // note would be noise. LLM-157: the affordance gate (LLM-145) already hides the
 // solicit_work tool among kin/crew, but the seek-work backstop warrant still nudges a
 // broke worker to "seek out someone," which the model satisfies by asking the
@@ -2633,7 +2633,7 @@ type DutySteerView struct {
 
 	// ShiftEndMin is the keeper's effective close time as a wall-clock
 	// minute-of-day (0–1439) — its own schedule end, else the day-active dusk
-	// fallback (shiftWindowBounds). Set on the AtPost cue (LLM-40) and on the
+	// fallback (sim.ShiftWindowBounds). Set on the AtPost cue (LLM-40) and on the
 	// AwayFromPost status arm, which states the same close time for the same
 	// reason: the shift's end is what makes the ambient hour mean something. On
 	// AtPost it makes "stay open later" a bounded decision rather than a vague

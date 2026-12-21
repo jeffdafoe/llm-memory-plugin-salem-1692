@@ -75,7 +75,7 @@ func buildTurnInChoice(snap *sim.Snapshot, a *sim.ActorSnapshot, members []Huddl
 	hasCompany := len(members) > 0
 	// Home arm first — a homed NPC inside its home beds there, whatever else it holds.
 	if a.HomeStructureID != "" && a.InsideStructureID == a.HomeStructureID {
-		label, ok := resolveStructureLabel(snap, a.HomeStructureID)
+		label, ok := sim.ResolveStructureLabel(snap, a.HomeStructureID)
 		if !ok {
 			return nil // home must resolve in the snapshot
 		}
@@ -96,11 +96,11 @@ func buildTurnInChoice(snap *sim.Snapshot, a *sim.ActorSnapshot, members []Huddl
 	if best == nil {
 		return nil // neither home nor a lodger — no bed here
 	}
-	s := structureForRoom(snap, best.RoomID)
+	s := sim.StructureForRoom(snap, best.RoomID)
 	if s == nil || a.InsideStructureID != s.ID {
 		return nil // its room is elsewhere
 	}
-	return &TurnInChoiceView{PlaceName: innLabel(s), Lodging: true, HasCompany: hasCompany}
+	return &TurnInChoiceView{PlaceName: sim.InnLabel(s), Lodging: true, HasCompany: hasCompany}
 }
 
 // subjectOnShift is the snapshot-side mirror of sim.actorOnShift — the shift
@@ -134,7 +134,7 @@ func subjectOnShift(snap *sim.Snapshot, a *sim.ActorSnapshot) bool {
 	if a.ScheduleStartMin != nil && a.ScheduleEndMin != nil {
 		return inWindow(*a.ScheduleStartMin, *a.ScheduleEndMin)
 	}
-	if subjectIsWorker(a) && snap.DawnDuskMinuteOK {
+	if sim.SubjectIsWorker(a) && snap.DawnDuskMinuteOK {
 		return inWindow(snap.DawnMinute, snap.DuskMinute)
 	}
 	return false

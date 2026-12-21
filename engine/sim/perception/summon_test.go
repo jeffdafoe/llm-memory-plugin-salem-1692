@@ -42,10 +42,10 @@ func TestBuildSummonsForYou_PresentAndAbsent(t *testing.T) {
 	if v.PlaceStructureID != "square" {
 		t.Errorf("PlaceStructureID not carried through: %+v", v)
 	}
-	// Aged out (LLM-414 read-time TTL): a cue older than summonCueRenderTTL
+	// Aged out (LLM-414 read-time TTL): a cue older than sim.SummonCueRenderTTL
 	// builds nothing — defense in depth behind the errand machine's clears.
 	stale := &sim.ActorSnapshot{PendingSummon: &sim.PendingSummon{
-		SummonerName: "S", Place: "p", At: now.Add(-summonCueRenderTTL - time.Minute),
+		SummonerName: "S", Place: "p", At: now.Add(-sim.SummonCueRenderTTL - time.Minute),
 	}}
 	if v := buildSummonsForYou(snap, stale); v != nil {
 		t.Errorf("want nil for an aged-out cue, got %+v", v)

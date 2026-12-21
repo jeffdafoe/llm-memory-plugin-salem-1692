@@ -19,7 +19,7 @@ func nextShopOpening(snap *sim.Snapshot, employer *sim.ActorSnapshot) (time.Time
 	if employer == nil || !sim.LaborHoldsWorker(employer.WorkStructureID) {
 		return time.Time{}, false
 	}
-	start, end, ok := shiftWindowBounds(snap, employer)
+	start, end, ok := sim.ShiftWindowBounds(snap, employer)
 	if !ok {
 		return time.Time{}, false
 	}
@@ -30,7 +30,7 @@ func nextShopOpening(snap *sim.Snapshot, employer *sim.ActorSnapshot) (time.Time
 // it has no name.
 func workplaceLabel(snap *sim.Snapshot, employer *sim.ActorSnapshot) string {
 	if employer != nil {
-		if label, ok := resolveStructureLabel(snap, employer.WorkStructureID); ok && label != "" {
+		if label, ok := sim.ResolveStructureLabel(snap, employer.WorkStructureID); ok && label != "" {
 			return sim.WithDefiniteArticle(sanitizeInline(label))
 		}
 	}

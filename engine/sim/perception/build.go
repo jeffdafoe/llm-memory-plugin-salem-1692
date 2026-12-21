@@ -227,11 +227,11 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// LLM-205 / LLM-353: a worker who has gone to the tavern for the evening is off the
 	// clock — don't offer the solicit affordance/tool (this one CanSolicitWork signal
 	// gates both). Keyed on tookEveningLeisure (inside the venue, or walking in to it),
-	// NOT on inEveningLeisure: LLM-353 dropped the coin gate, so keying on the evening
+	// NOT on sim.InEveningLeisure: LLM-353 dropped the coin gate, so keying on the evening
 	// window alone would silence every homed worker regardless of whether he went out.
 	// A worker who has not taken the evening — broke, homeless, or simply still standing
 	// in the road at dusk — can still bid for work.
-	p.CanSolicitWork = subjectIsWorker(actorSnap) &&
+	p.CanSolicitWork = sim.SubjectIsWorker(actorSnap) &&
 		!comfortableWorker &&
 		!partyGuest(actorSnap) &&
 		!tookEveningLeisure(snap, actorSnap) &&
@@ -333,10 +333,10 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	//
 	// LLM-205 / LLM-353: also suppressed once a worker has taken the evening at the tavern
 	// (tookEveningLeisure — inside the venue, or walking in to it), mirroring the
-	// CanSolicitWork gate. Not keyed on inEveningLeisure: LLM-353 dropped the coin gate, so
+	// CanSolicitWork gate. Not keyed on sim.InEveningLeisure: LLM-353 dropped the coin gate, so
 	// a worker who has not gone out — penniless, or just still in the road at dusk — keeps
 	// the businesses directory.
-	if subjectIsWorker(actorSnap) &&
+	if sim.SubjectIsWorker(actorSnap) &&
 		!subjectHasResolvableWorkplace(snap, actorSnap) &&
 		!subjectIsComfortable(snap, actorSnap) &&
 		!tookEveningLeisure(snap, actorSnap) &&
@@ -601,10 +601,14 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// move, or the prompt could no longer account for where it was going (code_review).
 	//
 	// Applied after buildDutySteer so the steer's own errand suppressors read the
-	// unmodified views; the steer is nil here regardless (inEveningLeisure suppresses
-	// its off-shift arm), but the ordering keeps that a coincidence rather than a
-	// dependency.
-	if settledAtLeisureVenue(snap, actorSnap) || (actorSnap.PartyAt != "" && headingToLeisureVenue(snap, actorSnap)) {
+	// unmodified views. In the evening the steer is nil here anyway (sim.InEveningLeisure
+	// suppresses its off-shift arm), but an operator's party call (PartyAt) holds at any
+	// hour, so an on-shift guest can reach this block with a steer still standing.
+	//
+	// LLM-1380: the condition is sim.ErrandsYieldToLeisure, one of the tests in
+	// sim.RestockCuesWithheld, which the restock producer asks too: a restock wake is
+	// not stamped while this block would leave the section it points at out.
+	if sim.ErrandsYieldToLeisure(snap, actorSnap) {
 		p.FarmUpkeep = p.FarmUpkeep.LossOnly() // LLM-1005: the errand goes, the loss line stays
 		holdCollectWalks(&p)
 		p.Restocking = nil
@@ -619,8 +623,8 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// obligations-first ranking, so a summoned keeper would lose the meeting
 	// to a shovel. The wares cue survives here too (no destination, no
 	// leave-imperative). Same post-buildDutySteer ordering note as above: the
-	// steer already yielded on its own summonsActive gate.
-	if summonsActive(snap, actorSnap) {
+	// steer already yielded on its own sim.SummonsActive gate.
+	if sim.SummonsActive(snap, actorSnap) {
 		p.FarmUpkeep = p.FarmUpkeep.LossOnly() // LLM-1005: the errand goes, the loss line stays
 		holdCollectWalks(&p)
 		p.Restocking = nil
@@ -657,7 +661,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// Self-reversing: a productive tick clears the flag (DegenStage→None) and
 	// the steers return next tick. Placed before every return path below so a
 	// flagged actor is thinned even when no scene resolves.
-	if degeneracyFlagged(actorSnap) {
+	if sim.DegeneracyThinned(actorSnap) {
 		thinDegenerateSteer(&p)
 	}
 	// LLM-491: reconcile the at-post stabilizer with whichever supply cue is
@@ -817,19 +821,6 @@ func hasCustomAtPost(members []HuddleMember) bool {
 		}
 	}
 	return false
-}
-
-// degeneracyFlagged reports whether the degeneracy observer (LLM-94) has the
-// actor at Stage 1 or higher (sim.DegeneracyFlagged / …Throttled) — the signal
-// the Stage-1 steer thinning engages on, read off the snapshot projection. The
-// observer is OFF by default, so this is DegeneracyNone for every actor unless
-// an operator has enabled it and the actor has sustained a futile streak. False
-// for a nil actor (conservative: don't thin perception we can't attribute).
-func degeneracyFlagged(a *sim.ActorSnapshot) bool {
-	if a == nil {
-		return false
-	}
-	return a.DegenStage >= sim.DegeneracyFlagged
 }
 
 // thinDegenerateSteer removes the place-naming MOVEMENT cues from a flagged
@@ -1629,11 +1620,11 @@ func buildAnchors(snap *sim.Snapshot, a *sim.ActorSnapshot) *AnchorsView {
 	// "bouncing target" failure this change exists to remove. A resolved
 	// structure with no DisplayName still surfaces (the id is what move_to
 	// needs; render uses a generic phrase for the empty label).
-	if label, ok := resolveStructureLabel(snap, a.WorkStructureID); ok {
+	if label, ok := sim.ResolveStructureLabel(snap, a.WorkStructureID); ok {
 		v.WorkID = a.WorkStructureID
 		v.WorkLabel = label
 	}
-	if label, ok := resolveStructureLabel(snap, a.HomeStructureID); ok {
+	if label, ok := sim.ResolveStructureLabel(snap, a.HomeStructureID); ok {
 		v.HomeID = a.HomeStructureID
 		v.HomeLabel = label
 	}
@@ -1642,24 +1633,6 @@ func buildAnchors(snap *sim.Snapshot, a *sim.ActorSnapshot) *AnchorsView {
 	}
 	v.SamePlace = v.WorkID != "" && v.WorkID == v.HomeID
 	return v
-}
-
-// resolveStructureLabel resolves a StructureID to its human label. ok is true
-// when the id names a structure (or shared village_object — structures share
-// ids with village_objects) PRESENT in the snapshot, false when the id is empty
-// or absent. A present structure with no DisplayName returns ("", true): the
-// caller still surfaces the actionable id and renders a generic phrase.
-func resolveStructureLabel(snap *sim.Snapshot, sid sim.StructureID) (string, bool) {
-	if sid == "" {
-		return "", false
-	}
-	if st := snap.Structures[sid]; st != nil {
-		return st.DisplayName, true
-	}
-	if obj := snap.VillageObjects[sim.VillageObjectID(sid)]; obj != nil {
-		return obj.DisplayName, true
-	}
-	return "", false
 }
 
 // buildSurroundings assembles the actor's immediate context — the
@@ -1941,7 +1914,7 @@ func employerLabelFor(snap *sim.Snapshot, subj *sim.ActorSnapshot, employerID si
 // workplace. Reuses the LLM-145 household/workplace predicates so the annotation
 // and the solicit_work affordance gate read co-residence/co-employment identically.
 func laborTieFor(subj, peer *sim.ActorSnapshot) laborTie {
-	if !subjectIsWorker(subj) {
+	if !sim.SubjectIsWorker(subj) {
 		return laborTieNone
 	}
 	switch {
@@ -2847,7 +2820,7 @@ func buildDutySteer(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapsho
 	// cue survives the detour (it no longer fades on unrelated acts).
 	// shouldSkipNoop holds the noop gate open on SummonsForYou in this
 	// steer's place, so the suppression cannot skip-lock the target.
-	if summonsActive(snap, a) {
+	if sim.SummonsActive(snap, a) {
 		return nil
 	}
 	// LLM-514: a constable mid-rounds is owned by the rounds cue — the single
@@ -2861,7 +2834,7 @@ func buildDutySteer(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapsho
 	}
 	nowMin := *snap.LocalMinuteOfDay
 
-	start, end, windowOK := shiftWindowBounds(snap, a)
+	start, end, windowOK := sim.ShiftWindowBounds(snap, a)
 	if !windowOK {
 		return nil // unscheduled and no usable day-active window
 	}
@@ -3017,7 +2990,7 @@ func buildDutySteer(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapsho
 			// noop-skip gate keys on EveningLeisure in this steer's place so the
 			// idle agent still ticks and sees the invitation.
 			//
-			// Suppression is keyed on the evening window (inEveningLeisure), not on
+			// Suppression is keyed on the evening window (sim.InEveningLeisure), not on
 			// whether the evening cue actually rendered (code_review): "no turn-in
 			// pressure during the evening" must hold even in the cue's cleared states —
 			// most importantly once the agent has REACHED the tavern (the cue clears on
@@ -3031,7 +3004,7 @@ func buildDutySteer(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapsho
 			// gets the same evening. (The old LLM-205 broke-bed-at-shift-end behavior is
 			// gone with the afford gate; Salem pays in goods, so "too poor for an evening"
 			// described nobody.)
-			if inEveningLeisure(snap, a) {
+			if sim.InEveningLeisure(snap, a) {
 				return nil
 			}
 			if windDownSuppressed(a, snap) {
@@ -3042,18 +3015,18 @@ func buildDutySteer(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapsho
 			// No home. Lodger → head to the rented room at the inn it lodges in
 			// (the same soonest-active-grant the engine's windDownTarget resolves,
 			// so cue and warrant agree).
-			if innID, innName, ok := lodgerInn(snap, a); ok {
+			if innID, innName, ok := sim.LodgerInn(snap, a); ok {
 				if a.InsideStructureID == innID {
 					return nil
 				}
 				// LLM-311: inside the evening window a lodger's wind-down is the same
 				// premature "turn in" pressure the epic forbids before the 22:00
 				// bedtime — suppress it so the evening-leisure cue is the single
-				// voice, mirroring the homed arm above. inEveningLeisure now counts a
+				// voice, mirroring the homed arm above. sim.InEveningLeisure now counts a
 				// lodger with a night-place, so the cue (buildEveningLeisure) and this
 				// suppression fire on the same window, and EveningLeisure holds the
 				// noop-skip gate open in this steer's place.
-				if inEveningLeisure(snap, a) {
+				if sim.InEveningLeisure(snap, a) {
 					return nil
 				}
 				if windDownSuppressed(a, snap) {
@@ -3078,54 +3051,6 @@ func buildDutySteer(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapsho
 	}
 }
 
-// inEveningWindow reports whether the snapshot clock is inside the post-work
-// evening window [shift-end, 22:00) for a homed day-shift agent — the slice
-// during which the evening leisure cue (LLM-149) replaces the off-shift go-home
-// wind-down steer. The window's open is the actor's effective shift end; its
-// close is snap.LodgingBedtimeMinute (the 22:00 lodger bedtime — the same gate
-// Lever 1 beds homed agents at, so cue and bedtime agree). Requires a normal
-// (non-wrapping) shift whose end precedes the bedtime; wrap/night shifts and
-// shifts running to or past bedtime have no evening (the in-scope day-workers
-// end 19:00–21:00).
-//
-// LLM-352: an UNSCHEDULED worker is day-active on the world's dawn/dusk window
-// (LLM-137), so shiftWindowBounds supplies its shift end and its evening becomes
-// [dusk, bedtime) exactly like a dawn→dusk-scheduled worker's — the four labor
-// vendors (the Walkers) were previously shut out because this keyed on a present
-// schedule row. An unscheduled NON-worker has no shift at all (actorOnShift keeps
-// it always-off — home is its resting state, HOME-204), so it gets no post-work
-// evening: worker-gating here keeps inEveningWindow in step with actorOnShift
-// rather than diverging via an ungated fallback. (See the HOME-204 tension noted
-// on LLM-352 — leaving non-worker residents on the HOME-204 rule is deliberate.)
-func inEveningWindow(snap *sim.Snapshot, a *sim.ActorSnapshot) bool {
-	if snap == nil || a == nil || snap.LocalMinuteOfDay == nil {
-		return false
-	}
-	// A fully-scheduled actor's own window governs; a fully-UNSCHEDULED actor gets
-	// the dawn/dusk fallback only if it is a worker (day-active). A partial schedule
-	// (exactly one bound set) is malformed and earns no evening — matching the
-	// pre-LLM-352 reject — and an unscheduled non-worker has no post-work evening
-	// (home is its resting state, HOME-204).
-	scheduled := a.ScheduleStartMin != nil && a.ScheduleEndMin != nil
-	unscheduledWorker := a.ScheduleStartMin == nil && a.ScheduleEndMin == nil && subjectIsWorker(a)
-	if !scheduled && !unscheduledWorker {
-		return false
-	}
-	shiftStart, shiftEnd, ok := shiftWindowBounds(snap, a)
-	if !ok {
-		return false
-	}
-	if shiftStart >= shiftEnd {
-		return false // wrap/degenerate shift — no simple post-work evening
-	}
-	bedtime := snap.LodgingBedtimeMinute
-	if shiftEnd >= bedtime {
-		return false // shift runs to/past bedtime — no evening window
-	}
-	nowMin := *snap.LocalMinuteOfDay
-	return nowMin >= shiftEnd && nowMin < bedtime
-}
-
 // inDaytimeHomeWindow reports whether the actor is in its at-home daytime — the window
 // the bake occupation (LLM-454) fills: the home-idle stretch of the DAY before dusk,
 // where the household otherwise loops "let's make bread" without doing it (the LLM-453
@@ -3133,8 +3058,8 @@ func inEveningWindow(snap *sim.Snapshot, a *sim.ActorSnapshot) bool {
 // shift. An UNSCHEDULED worker has no binding shift — its day-active window is not a post
 // obligation, so it qualifies, which is exactly the looping homebodies; a SCHEDULED actor
 // within its shift belongs at its post and is turned away. A non-worker unscheduled actor
-// has no daytime occupation here (home is its resting state, mirroring inEveningWindow).
-// Sibling of inEveningWindow (dusk→bedtime); this one is dawn→dusk.
+// has no daytime occupation here (home is its resting state, mirroring sim.InEveningWindow).
+// Sibling of sim.InEveningWindow (dusk→bedtime); this one is dawn→dusk.
 func inDaytimeHomeWindow(snap *sim.Snapshot, a *sim.ActorSnapshot) bool {
 	if snap == nil || a == nil || snap.LocalMinuteOfDay == nil {
 		return false
@@ -3159,125 +3084,7 @@ func inDaytimeHomeWindow(snap *sim.Snapshot, a *sim.ActorSnapshot) bool {
 		}
 		return !onShift
 	}
-	return subjectIsWorker(a)
-}
-
-// subjectIsHomed reports whether the actor has a home structure that resolves in
-// the snapshot — the same notion buildAnchors uses to set AnchorsView.HomeID.
-func subjectIsHomed(snap *sim.Snapshot, a *sim.ActorSnapshot) bool {
-	if a == nil || a.HomeStructureID == "" {
-		return false
-	}
-	_, ok := resolveStructureLabel(snap, a.HomeStructureID)
-	return ok
-}
-
-// subjectNightPlace returns the structure the actor winds down to for the night and
-// a display label for it: its home if homed, else the inn where it holds an active
-// lodging grant (lodgerInn). ok=false when the actor has neither — the genuinely
-// homeless, who have no evening to spend. This is the "has somewhere to pass the
-// evening" notion the living-evening scope keys on (LLM-311): a rent-a-room lodger
-// (Ezekiel) has an evening exactly as a homed agent does, so the social-hour cue and
-// the off-shift wind-down suppression must treat its rented inn as its home for the
-// night. Home wins when both resolve.
-func subjectNightPlace(snap *sim.Snapshot, a *sim.ActorSnapshot) (sim.StructureID, string, bool) {
-	if subjectIsHomed(snap, a) {
-		// resolveStructureLabel is guaranteed ok here — subjectIsHomed just checked it.
-		label, _ := resolveStructureLabel(snap, a.HomeStructureID)
-		return a.HomeStructureID, label, true
-	}
-	return lodgerInn(snap, a)
-}
-
-// inEveningLeisure reports whether the actor is in its post-work evening: a day-shift
-// agent WITH A NIGHT-PLACE (homed, or a lodger holding an active room grant — LLM-311)
-// inside the [shift-end, 22:00) window. It is the predicate behind the living-evening
-// gates that don't care whether the agent has left its doorstep yet — the off-shift
-// wind-down suppression (both the homed and lodger arms), the "tavern's open" cue
-// (buildEveningLeisure), and settledAtLeisureVenue. An agent with no night-place at all
-// is NOT in evening leisure: it has no evening, so the wind-down resumes (it beds /
-// heads to its room at shift-end).
-//
-// LLM-353: coin no longer gates the evening. Salem pays in goods as readily as coin
-// (pay_with_item carries a PayItems list beside its coin Amount), so a purse-empty agent
-// with a full pack is not too poor for a mug of ale — the old canAffordLeisure floor
-// measured the one field that isn't how the village pays. The model decides whether it
-// wants a night out; a broke agent gets the invitation like anyone else. The two
-// work-seeking suppressions no longer ride this predicate — afford-free, it degenerates
-// to "off-shift with a bed" and would silence every homed worker's evening whether or not
-// he ever went near the tavern. They key on tookEveningLeisure instead: on having
-// actually gone to the pub.
-func inEveningLeisure(snap *sim.Snapshot, a *sim.ActorSnapshot) bool {
-	if a != nil && a.PartyAt != "" {
-		return true // called to the Tavern by an operator, whatever the hour (LLM-1214)
-	}
-	_, _, hasNightPlace := subjectNightPlace(snap, a)
-	return hasNightPlace && inEveningWindow(snap, a)
-}
-
-// insideLeisureVenue reports whether the actor is standing INSIDE a leisure venue —
-// a structure whose shared-identity VillageObject carries the tavern venue tag. Keyed
-// on the structure the actor actually occupies rather than on nearestTaggedVenue's
-// pick, so a village with two taverns reads the one the agent is in (the nearest-venue
-// comparison it replaces would have mistaken the farther tavern for "not at a venue").
-func insideLeisureVenue(snap *sim.Snapshot, a *sim.ActorSnapshot) bool {
-	if snap == nil || a == nil || a.InsideStructureID == "" {
-		return false
-	}
-	vobj := snap.VillageObjects[sim.VillageObjectID(a.InsideStructureID)]
-	return vobj != nil && vobj.HasTag(sim.VisitorTagTavern)
-}
-
-// headingToLeisureVenue reports whether the actor has an active move that will carry it
-// INTO a leisure venue — walking in to the tavern. Mirrors insideLeisureVenue on the move
-// destination: it is the same StructureEnter-aimed-at-a-tagged-venue shape buildEveningLeisure
-// treats as "the invitation was acted on" (a move_to a structure resolves to a StructureEnter).
-// Keyed on the destination carrying the venue tag rather than a specific venue id, so a
-// village with two taverns reads whichever one the agent is walking to.
-func headingToLeisureVenue(snap *sim.Snapshot, a *sim.ActorSnapshot) bool {
-	if snap == nil || a == nil || a.MoveDestKind != sim.MoveDestinationStructureEnter {
-		return false
-	}
-	vobj := snap.VillageObjects[sim.VillageObjectID(a.MoveDestStructureID)]
-	return vobj != nil && vobj.HasTag(sim.VisitorTagTavern)
-}
-
-// leavingLeisureVenue reports whether an actor standing inside a venue has already
-// committed to a walk out of it. InsideStructureID tracks the actor's CURRENT TILE
-// (reconcileInsideAndNarrateDeparture keeps it honest each locomotion tick), so
-// "inside the tavern AND walking to the blacksmith" is a real state that persists for
-// every tick the actor is still crossing the tavern floor — not a transient. The
-// departure is therefore any active move intent, with one exception: a StructureEnter
-// aimed at the venue the actor already occupies is an arrival that has just reconciled,
-// not a departure. A StructureVisit aimed at the same venue IS a departure — visitor
-// slots stand outside the walls.
-//
-// Total rather than precondition-bound: an actor standing nowhere in particular cannot
-// be leaving a structure, so the outdoors case answers false rather than relying on
-// callers to have checked insideLeisureVenue first. code_review.
-func leavingLeisureVenue(a *sim.ActorSnapshot) bool {
-	if a == nil || a.InsideStructureID == "" || a.MoveDestKind == "" {
-		return false
-	}
-	arrivingHere := a.MoveDestKind == sim.MoveDestinationStructureEnter && a.MoveDestStructureID == a.InsideStructureID
-	return !arrivingHere
-}
-
-// settledAtLeisureVenue reports whether the actor is SETTLED in a leisure venue for its
-// post-work evening (LLM-345) — inside, in-window, and not already walking out.
-// This is the state in which the walk-away work-errand cues yield to the room (see Build).
-//
-// The "not leaving" half matters in both directions. An agent that has chosen to walk to
-// the smith must not have the room re-argued at its back, and it must keep the upkeep cue
-// that EXPLAINS the walk it is taking — suppressing the errand mid-errand would leave the
-// prompt unable to account for its own in-flight move. code_review.
-//
-// inEveningLeisure already implies off-shift (its window opens at the actor's own shift
-// end), so the tavernkeeper who lives and works in the tavern is excluded for free: his
-// wrap schedule never enters an evening window, and his wares and restock cues survive in
-// his own house.
-func settledAtLeisureVenue(snap *sim.Snapshot, a *sim.ActorSnapshot) bool {
-	return insideLeisureVenue(snap, a) && !leavingLeisureVenue(a) && inEveningLeisure(snap, a)
+	return sim.SubjectIsWorker(a)
 }
 
 // tookEveningLeisure reports whether the actor has actually TAKEN its post-work evening at
@@ -3287,13 +3094,13 @@ func settledAtLeisureVenue(snap *sim.Snapshot, a *sim.ActorSnapshot) bool {
 // one who merely could afford a drink. A worker still standing in the road at dusk keeps its
 // seek-work cues; one who has crossed the threshold (or is on its way) does not.
 //
-// Gated on inEveningWindow so it stays an evening behavior — a worker who ducks into the
-// tavern mid-shift (never off-shift, so inEveningWindow is false) is unaffected, matching the
-// window inEveningLeisure carried before the coin gate came out. Unlike inEveningLeisure it
+// Gated on sim.InEveningWindow so it stays an evening behavior — a worker who ducks into the
+// tavern mid-shift (never off-shift, so sim.InEveningWindow is false) is unaffected, matching the
+// window sim.InEveningLeisure carried before the coin gate came out. Unlike sim.InEveningLeisure it
 // does not require a night-place: physically being at the pub is the signal, and the seek-work
 // gates it feeds are already worker-scoped.
 func tookEveningLeisure(snap *sim.Snapshot, a *sim.ActorSnapshot) bool {
-	return (inEveningWindow(snap, a) || a.PartyAt != "") && (insideLeisureVenue(snap, a) || headingToLeisureVenue(snap, a))
+	return (sim.InEveningWindow(snap, a) || a.PartyAt != "") && (sim.InsideLeisureVenue(snap, a) || sim.HeadingToLeisureVenue(snap, a))
 }
 
 // nearestTaggedVenue returns the structure id + display label of the nearest
@@ -3372,7 +3179,7 @@ func buildEveningLeisure(snap *sim.Snapshot, a *sim.ActorSnapshot, anchors *Anch
 	// silences the go-home steer — the "come to <place>" cue must be the
 	// single movement voice while it stands, or the tavern argues against
 	// the meeting the same way home did in the live incident.
-	if summonsActive(snap, a) {
+	if sim.SummonsActive(snap, a) {
 		return nil
 	}
 	// LLM-1214: called to a party at the tavern. One line for the walk there, one
@@ -3381,9 +3188,9 @@ func buildEveningLeisure(snap *sim.Snapshot, a *sim.ActorSnapshot, anchors *Anch
 		if hasRedNeed(a, snap) {
 			return nil
 		}
-		label, _ := resolveStructureLabel(snap, a.PartyAt)
+		label, _ := sim.ResolveStructureLabel(snap, a.PartyAt)
 		if a.InsideStructureID == a.PartyAt {
-			if leavingLeisureVenue(a) {
+			if sim.LeavingLeisureVenue(a) {
 				return nil
 			}
 			return &EveningLeisureView{SettledIn: true, Party: true, VenueLabel: label}
@@ -3391,7 +3198,7 @@ func buildEveningLeisure(snap *sim.Snapshot, a *sim.ActorSnapshot, anchors *Anch
 		return &EveningLeisureView{PartyBound: true, VenueLabel: label}
 	}
 	// Transient traveler (LLM-373): a homeless visitor has no night-place of its
-	// own, so the resident subjectNightPlace / inEveningLeisure gates below exclude
+	// own, so the resident sim.SubjectNightPlace / sim.InEveningLeisure gates below exclude
 	// it — but of an evening it is drawn to the tavern like anyone, for company and
 	// to seek its bed. Its own arm resolves the tavern and offers no home
 	// destination; it needs no home anchor, so it runs BEFORE the resident anchors
@@ -3401,7 +3208,7 @@ func buildEveningLeisure(snap *sim.Snapshot, a *sim.ActorSnapshot, anchors *Anch
 		return buildVisitorEveningLeisure(snap, a)
 	}
 	// Residents past here need a resolved home/work anchor (the standard path reads
-	// subjectNightPlace / offers a home destination).
+	// sim.SubjectNightPlace / offers a home destination).
 	if anchors == nil {
 		return nil
 	}
@@ -3410,16 +3217,16 @@ func buildEveningLeisure(snap *sim.Snapshot, a *sim.ActorSnapshot, anchors *Anch
 	// no cue and stay on the placeless wind-down arm. Resolved here rather than off
 	// anchors.HomeID so a lodger (anchors.HomeID == "") is included; for a homed agent
 	// this yields the same id/label buildAnchors set.
-	nightID, nightLabel, ok := subjectNightPlace(snap, a)
+	nightID, nightLabel, ok := sim.SubjectNightPlace(snap, a)
 	if !ok {
 		return nil
 	}
-	// Inside the post-work evening window with a night-place (inEveningLeisure): the
+	// Inside the post-work evening window with a night-place (sim.InEveningLeisure): the
 	// day-shift scope guard behind the invitation. LLM-353 removed the coin gate, so a
 	// broke agent is invited like anyone else — Salem pays in goods, and the model decides
 	// whether it wants a night out. (Re-checks the night-place too — already guaranteed
 	// above.)
-	if !inEveningLeisure(snap, a) {
+	if !sim.InEveningLeisure(snap, a) {
 		return nil
 	}
 	// A pressing (red) need outranks an idle evening; the cue resumes once it
@@ -3439,15 +3246,15 @@ func buildEveningLeisure(snap *sim.Snapshot, a *sim.ActorSnapshot, anchors *Anch
 	// ledger where a tavern should be, walked back out. Render the room instead: a
 	// destination-free scene the agent has nothing to act on, which is exactly why it
 	// stays render-only (see Invitation) and why Build silences the errand cues beside it.
-	if insideLeisureVenue(snap, a) {
+	if sim.InsideLeisureVenue(snap, a) {
 		// Already walking out — the choice to leave is made; don't argue with it at the
 		// agent's back (the same anti-pester posture as the walk guard below). Any
 		// destination counts, not just the night-place: the model may walk out to the
 		// smith or its farm, and the room must not be re-pumped over an in-flight walk.
-		if leavingLeisureVenue(a) {
+		if sim.LeavingLeisureVenue(a) {
 			return nil
 		}
-		venueLabel, _ := resolveStructureLabel(snap, a.InsideStructureID)
+		venueLabel, _ := sim.ResolveStructureLabel(snap, a.InsideStructureID)
 		return &EveningLeisureView{SettledIn: true, VenueLabel: venueLabel}
 	}
 	// Resolve the venue from the snapshot — no tavern placed → no cue.
@@ -3773,7 +3580,7 @@ func isShutBusiness(snap *sim.Snapshot, a *sim.ActorSnapshot, stID sim.Structure
 	return snapshotStructureHasWorker(snap, stID) && !snapshotBusinessTended(snap, stID)
 }
 
-// snapshotKeeperShiftWindows returns the effective shift window (shiftWindowBounds:
+// snapshotKeeperShiftWindows returns the effective shift window (sim.ShiftWindowBounds:
 // own schedule, else dawn/dusk) of every actor who works stID — the snapshot
 // mirror of sim.keeperShiftWindows, the input to sim.ShutHoursPhrase. A worker
 // whose stay_open commitment is unlapsed at `at` gets sim.ShiftWindowAllDay. A
@@ -3794,7 +3601,7 @@ func snapshotKeeperShiftWindows(snap *sim.Snapshot, stID sim.StructureID, at tim
 			out = append(out, sim.ShiftWindowAllDay())
 			continue
 		}
-		if start, end, ok := shiftWindowBounds(snap, w); ok {
+		if start, end, ok := sim.ShiftWindowBounds(snap, w); ok {
 			closed := !at.IsZero() && w.ClosedUntil != nil && w.ClosedUntil.After(at)
 			out = append(out, sim.ShiftWindow{Start: start, End: end, ClosedToday: closed})
 		}
@@ -3930,34 +3737,6 @@ func snapshotStructureKeeperName(snap *sim.Snapshot, stID sim.StructureID, arriv
 	return keeperName
 }
 
-// shiftWindowBounds resolves the actor's effective shift window: its own
-// schedule when both bounds are set, else the world day-active (dawn/dusk)
-// window from the snapshot. ok=false when neither is usable. Shared by
-// buildDutySteer and buildDutyPending so the cue and the gate signal agree
-// on what "the shift window" is.
-//
-// The day-active fallback: DawnDuskMinuteOK rejects a partial/failed parse
-// (which would otherwise derive a bogus window from one good + one zero
-// bound); the inequality rejects a degenerate dawn==dusk empty window that
-// reads as off-shift all day and would emit a perpetual "head home" cue
-// (code_review).
-func shiftWindowBounds(snap *sim.Snapshot, a *sim.ActorSnapshot) (start, end int, ok bool) {
-	// Nil-safe on its own: both current callers pre-check, but the helper's
-	// contract shouldn't depend on that — a future caller skipping the guard
-	// would panic on the field derefs below (code_review, HOME-442).
-	if snap == nil || a == nil {
-		return 0, 0, false
-	}
-	switch {
-	case a.ScheduleStartMin != nil && a.ScheduleEndMin != nil:
-		return *a.ScheduleStartMin, *a.ScheduleEndMin, true
-	case snap.DawnDuskMinuteOK && snap.DawnMinute != snap.DuskMinute:
-		return snap.DawnMinute, snap.DuskMinute, true
-	default:
-		return 0, 0, false
-	}
-}
-
 // keeperOperating reports whether a keeper standing at its own post is within
 // operating hours — inside its shift window, or off-shift but holding an unlapsed
 // stay_open commitment (it has chosen to keep the business open past close). The
@@ -3983,7 +3762,7 @@ func keeperOperating(snap *sim.Snapshot, a *sim.ActorSnapshot) bool {
 	if snap.LocalMinuteOfDay == nil {
 		return false
 	}
-	start, end, ok := shiftWindowBounds(snap, a)
+	start, end, ok := sim.ShiftWindowBounds(snap, a)
 	if !ok {
 		return false
 	}
@@ -4014,7 +3793,7 @@ func buildDutyPending(snap *sim.Snapshot, a *sim.ActorSnapshot, anchors *Anchors
 	if a.Kind != sim.KindNPCStateful && a.Kind != sim.KindNPCShared {
 		return false
 	}
-	start, end, ok := shiftWindowBounds(snap, a)
+	start, end, ok := sim.ShiftWindowBounds(snap, a)
 	if !ok {
 		return false
 	}
@@ -4072,37 +3851,6 @@ func windDownSuppressed(a *sim.ActorSnapshot, snap *sim.Snapshot) bool {
 		return true
 	}
 	return false
-}
-
-// lodgerInn resolves the inn structure (id + display label) where the actor
-// holds its soonest-expiring active ledger room grant, or ok=false when it holds
-// none (i.e. isn't a lodger). The grant selection matches buildLodgingView and
-// the engine's soonestActiveLedgerGrant, so the wind-down cue, the lodging
-// section, and the engine warrant all point at the same inn. ZBBS-WORK-387.
-func lodgerInn(snap *sim.Snapshot, a *sim.ActorSnapshot) (sim.StructureID, string, bool) {
-	now := snap.PublishedAt
-	var best *sim.RoomAccess
-	for _, ra := range a.RoomAccess {
-		if !sim.IsActiveLedgerGrant(ra, now) {
-			continue
-		}
-		// Tie-break equal expiries by RoomID — deterministic across the map's
-		// randomized iteration order, and matching the engine's
-		// soonestActiveLedgerGrant so the cue and the warrant pick the same inn
-		// when an actor holds two equally-expiring grants (ZBBS-WORK-387).
-		if best == nil || ra.ExpiresAt.Before(*best.ExpiresAt) ||
-			(ra.ExpiresAt.Equal(*best.ExpiresAt) && ra.RoomID < best.RoomID) {
-			best = ra
-		}
-	}
-	if best == nil {
-		return "", "", false
-	}
-	s := structureForRoom(snap, best.RoomID)
-	if s == nil {
-		return "", "", false
-	}
-	return s.ID, innLabel(s), true
 }
 
 // stayOpenReason returns the concrete reason to ENCOURAGE a wind-down keeper to
@@ -6198,7 +5946,7 @@ func buildLaboring(snap *sim.Snapshot, subject sim.ActorID) *LaboringView {
 		v.Free = true
 		return v
 	}
-	if label, ok := resolveStructureLabel(snap, post); ok {
+	if label, ok := sim.ResolveStructureLabel(snap, post); ok {
 		v.PostLabel = label
 	}
 	v.OffPost = !sim.ActorAtWorkpost(snap.VillageObjects, snap.Assets, worker.InsideStructureID, worker.Pos, post)
@@ -6215,7 +5963,7 @@ func buildLaboring(snap *sim.Snapshot, subject sim.ActorID) *LaboringView {
 // without naming a destination). Used for the employer's whereabouts.
 func laboringActorPlaceLabel(snap *sim.Snapshot, a *sim.ActorSnapshot) string {
 	if a.InsideStructureID != "" {
-		if label, ok := resolveStructureLabel(snap, a.InsideStructureID); ok && label != "" {
+		if label, ok := sim.ResolveStructureLabel(snap, a.InsideStructureID); ok && label != "" {
 			return label
 		}
 	}
@@ -6518,20 +6266,6 @@ func waitsForParty(snap *sim.Snapshot, o *sim.LaborOffer) bool {
 	return partyGuest(snap.Actors[o.WorkerID]) && !o.StartsAt.After(snap.PublishedAt)
 }
 
-// subjectIsWorker reports whether the subject carries the AttrWorker marker,
-// read from the snapshot's sorted AttributeSlugs projection (LLM-26).
-func subjectIsWorker(actorSnap *sim.ActorSnapshot) bool {
-	if actorSnap == nil {
-		return false
-	}
-	for _, slug := range actorSnap.AttributeSlugs {
-		if slug == sim.AttrWorker {
-			return true
-		}
-	}
-	return false
-}
-
 // subjectHasResolvableWorkplace reports whether the actor's WorkStructureID names a
 // structure (or shared village_object) PRESENT in the snapshot — the exact resolution
 // buildAnchors applies to anchors.WorkID. The seek-work directory keys on this, not
@@ -6544,7 +6278,7 @@ func subjectHasResolvableWorkplace(snap *sim.Snapshot, actorSnap *sim.ActorSnaps
 	if actorSnap == nil {
 		return false
 	}
-	_, ok := resolveStructureLabel(snap, actorSnap.WorkStructureID)
+	_, ok := sim.ResolveStructureLabel(snap, actorSnap.WorkStructureID)
 	return ok
 }
 
@@ -6569,7 +6303,7 @@ type SeekWorkPlace struct {
 // buildSeekWorkPlaces lists the town's businesses as move_to destinations for a
 // worker nudged to seek work (LLM-152). Businesses are village objects tagged
 // sim.TagBusiness; each shares its id with the co-located structure (the identity
-// bridge), so resolveStructureLabel yields the clean structure name the worker
+// bridge), so sim.ResolveStructureLabel yields the clean structure name the worker
 // navigates to by name (LLM-142); falls back to the object's own DisplayName if no
 // structure resolves.
 //
@@ -6618,7 +6352,7 @@ func buildSeekWorkPlaces(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot) []See
 		if businessKeptOnlyByHousehold(snap, actorSnap, structureID) {
 			continue
 		}
-		label, ok := resolveStructureLabel(snap, structureID)
+		label, ok := sim.ResolveStructureLabel(snap, structureID)
 		if !ok || label == "" {
 			label = obj.DisplayName
 		}
@@ -6982,7 +6716,7 @@ func awayFromShutPost(snap *sim.Snapshot, subject *sim.ActorSnapshot) bool {
 	if closedForDay(snap, subject) {
 		return true
 	}
-	if _, _, ok := shiftWindowBounds(snap, subject); !ok || snap.LocalMinuteOfDay == nil {
+	if _, _, ok := sim.ShiftWindowBounds(snap, subject); !ok || snap.LocalMinuteOfDay == nil {
 		return false
 	}
 	return !keeperOperating(snap, subject)
@@ -7010,7 +6744,7 @@ func isHireableWorker(snap *sim.Snapshot, subjectID sim.ActorID, subject *sim.Ac
 		return false
 	}
 	other := snap.Actors[candidate]
-	if other == nil || !subjectIsWorker(other) {
+	if other == nil || !sim.SubjectIsWorker(other) {
 		return false
 	}
 	if other.DisplayName == "" {

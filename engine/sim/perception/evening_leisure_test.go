@@ -29,7 +29,7 @@ func eveningSnap(nowMin int) *sim.Snapshot {
 	return &sim.Snapshot{
 		LocalMinuteOfDay:     &m,
 		LodgingBedtimeMinute: 1320, // 22:00
-		// Dawn/dusk day window (07:00–19:00) so shiftWindowBounds can supply the
+		// Dawn/dusk day window (07:00–19:00) so sim.ShiftWindowBounds can supply the
 		// day-active fallback for an UNSCHEDULED worker (LLM-137/LLM-352). A
 		// scheduled actor ignores it; a non-worker never reaches it.
 		DawnMinute:       420,  // 07:00
@@ -41,7 +41,7 @@ func eveningSnap(nowMin int) *sim.Snapshot {
 		Structures: map[sim.StructureID]*sim.Structure{
 			"tavern": {ID: "tavern", DisplayName: "the Tavern"},
 			// The homed worker's home must exist in the world so the snapshot-derived
-			// homed check (subjectIsHomed, behind inEveningLeisure) resolves it.
+			// homed check (sim.SubjectIsHomed, behind sim.InEveningLeisure) resolves it.
 			"cottage": {ID: "cottage", DisplayName: "Ellis Cottage"},
 		},
 	}
@@ -65,7 +65,7 @@ func eveningWorker(inside sim.StructureID) *sim.ActorSnapshot {
 // no fixed workplace, carries AttrWorker. It is day-active on the world dawn/dusk
 // window (LLM-137), so its evening is [dusk, bedtime) exactly like a
 // dawn→dusk-scheduled worker's (LLM-352). Pair the snapshot with eveningSnap,
-// which supplies the dawn/dusk day window shiftWindowBounds falls back to.
+// which supplies the dawn/dusk day window sim.ShiftWindowBounds falls back to.
 func eveningUnscheduledWorker(inside sim.StructureID) *sim.ActorSnapshot {
 	a := eveningWorker(inside)
 	a.Kind = sim.KindNPCShared // the Walkers run on the shared salem-vendor VA
@@ -77,7 +77,7 @@ func eveningUnscheduledWorker(inside sim.StructureID) *sim.ActorSnapshot {
 }
 
 // eveningInnRoom is the room the lodger fixtures hold a ledger grant at. Distinct
-// from the room id plainStructure/eveningSnap structures carry, so structureForRoom
+// from the room id plainStructure/eveningSnap structures carry, so sim.StructureForRoom
 // resolves it uniquely to the Inn.
 const eveningInnRoom sim.RoomID = 42
 
@@ -126,15 +126,15 @@ func TestInEveningWindow(t *testing.T) {
 		{"after bedtime", 1380, false},
 	}
 	for _, c := range cases {
-		if got := inEveningWindow(eveningSnap(c.now), a); got != c.want {
-			t.Errorf("%s: inEveningWindow(now=%d) = %v, want %v", c.name, c.now, got, c.want)
+		if got := sim.InEveningWindow(eveningSnap(c.now), a); got != c.want {
+			t.Errorf("%s: sim.InEveningWindow(now=%d) = %v, want %v", c.name, c.now, got, c.want)
 		}
 	}
 
 	t.Run("unscheduled non-worker -> no evening", func(t *testing.T) {
 		// No schedule AND no worker marker: home is its resting state (HOME-204), no
 		// post-work evening (LLM-352 preserves this — the HOME-204 tension).
-		if inEveningWindow(eveningSnap(1230), &sim.ActorSnapshot{Kind: sim.KindNPCStateful}) {
+		if sim.InEveningWindow(eveningSnap(1230), &sim.ActorSnapshot{Kind: sim.KindNPCStateful}) {
 			t.Error("an unscheduled non-worker has no evening window")
 		}
 	})
@@ -143,21 +143,21 @@ func TestInEveningWindow(t *testing.T) {
 		// worker (matches the pre-LLM-352 reject; don't silently fall to dawn/dusk).
 		partial := eveningUnscheduledWorker("")
 		partial.ScheduleStartMin = evMinPtr(420) // start set, end still nil
-		if inEveningWindow(eveningSnap(1230), partial) {
+		if sim.InEveningWindow(eveningSnap(1230), partial) {
 			t.Error("a partial (one-bound) schedule is malformed and has no evening window")
 		}
 	})
 	t.Run("unscheduled worker -> evening via dawn/dusk fallback", func(t *testing.T) {
 		// LLM-352: the Walkers. Day-active on dawn/dusk (07:00–19:00), so 20:30 is in
 		// their [dusk, bedtime) evening even with no schedule row.
-		if !inEveningWindow(eveningSnap(1230), eveningUnscheduledWorker("")) {
+		if !sim.InEveningWindow(eveningSnap(1230), eveningUnscheduledWorker("")) {
 			t.Error("an unscheduled worker is day-active and has an evening [dusk, bedtime)")
 		}
 		// ...but not during the workday, and not after bedtime.
-		if inEveningWindow(eveningSnap(720), eveningUnscheduledWorker("")) {
+		if sim.InEveningWindow(eveningSnap(720), eveningUnscheduledWorker("")) {
 			t.Error("an unscheduled worker at noon is on-shift, not in the evening")
 		}
-		if inEveningWindow(eveningSnap(1380), eveningUnscheduledWorker("")) {
+		if sim.InEveningWindow(eveningSnap(1380), eveningUnscheduledWorker("")) {
 			t.Error("an unscheduled worker after bedtime is past the evening window")
 		}
 	})
@@ -165,21 +165,21 @@ func TestInEveningWindow(t *testing.T) {
 		wrap := eveningWorker("")
 		wrap.ScheduleStartMin = evMinPtr(1320) // 22:00
 		wrap.ScheduleEndMin = evMinPtr(360)    // 06:00 (wraps)
-		if inEveningWindow(eveningSnap(1230), wrap) {
+		if sim.InEveningWindow(eveningSnap(1230), wrap) {
 			t.Error("a wrap/night shift has no simple post-work evening")
 		}
 	})
 	t.Run("shift ends at/after bedtime -> no evening", func(t *testing.T) {
 		late := eveningWorker("")
 		late.ScheduleEndMin = evMinPtr(1320) // closes exactly at bedtime
-		if inEveningWindow(eveningSnap(1325), late) {
+		if sim.InEveningWindow(eveningSnap(1325), late) {
 			t.Error("a shift ending at bedtime leaves no evening window")
 		}
 	})
 	t.Run("nil clock -> false", func(t *testing.T) {
 		s := eveningSnap(1230)
 		s.LocalMinuteOfDay = nil
-		if inEveningWindow(s, a) {
+		if sim.InEveningWindow(s, a) {
 			t.Error("nil clock yields no window")
 		}
 	})
@@ -529,21 +529,21 @@ func TestRenderEveningLeisure_SettledIn(t *testing.T) {
 func TestInsideLeisureVenue(t *testing.T) {
 	snap := eveningSnap(1230)
 
-	if !insideLeisureVenue(snap, eveningWorker("tavern")) {
+	if !sim.InsideLeisureVenue(snap, eveningWorker("tavern")) {
 		t.Error("want true inside the tavern")
 	}
-	if insideLeisureVenue(snap, eveningWorker("cottage")) {
+	if sim.InsideLeisureVenue(snap, eveningWorker("cottage")) {
 		t.Error("want false inside a home (no venue tag)")
 	}
-	if insideLeisureVenue(snap, eveningWorker("")) {
+	if sim.InsideLeisureVenue(snap, eveningWorker("")) {
 		t.Error("want false outdoors")
 	}
-	if insideLeisureVenue(nil, eveningWorker("tavern")) || insideLeisureVenue(snap, nil) {
+	if sim.InsideLeisureVenue(nil, eveningWorker("tavern")) || sim.InsideLeisureVenue(snap, nil) {
 		t.Error("want false for nil snapshot / nil actor")
 	}
 	// A structure with no backing VillageObject (so no tags) is not a venue.
 	snap.Structures["barn"] = &sim.Structure{ID: "barn", DisplayName: "the Barn"}
-	if insideLeisureVenue(snap, eveningWorker("barn")) {
+	if sim.InsideLeisureVenue(snap, eveningWorker("barn")) {
 		t.Error("want false inside an untagged structure")
 	}
 }
@@ -554,10 +554,10 @@ func TestInsideLeisureVenue(t *testing.T) {
 // stand outside the walls.
 func TestLeavingLeisureVenue(t *testing.T) {
 	idle := eveningWorker("tavern")
-	if leavingLeisureVenue(idle) {
+	if sim.LeavingLeisureVenue(idle) {
 		t.Error("want false: no move intent")
 	}
-	if leavingLeisureVenue(nil) {
+	if sim.LeavingLeisureVenue(nil) {
 		t.Error("want false for a nil actor")
 	}
 	// Total, not precondition-bound: an actor standing outdoors is leaving nothing, even
@@ -565,14 +565,14 @@ func TestLeavingLeisureVenue(t *testing.T) {
 	outdoors := eveningWorker("")
 	outdoors.MoveDestKind = sim.MoveDestinationStructureEnter
 	outdoors.MoveDestStructureID = "blacksmith"
-	if leavingLeisureVenue(outdoors) {
+	if sim.LeavingLeisureVenue(outdoors) {
 		t.Error("want false outdoors: you cannot leave a structure you are not in")
 	}
 
 	arriving := eveningWorker("tavern")
 	arriving.MoveDestKind = sim.MoveDestinationStructureEnter
 	arriving.MoveDestStructureID = "tavern"
-	if leavingLeisureVenue(arriving) {
+	if sim.LeavingLeisureVenue(arriving) {
 		t.Error("want false: an enter-intent at the venue already occupied is an arrival")
 	}
 
@@ -595,7 +595,7 @@ func TestLeavingLeisureVenue(t *testing.T) {
 	} {
 		a := eveningWorker("tavern")
 		mutate(a)
-		if !leavingLeisureVenue(a) {
+		if !sim.LeavingLeisureVenue(a) {
 			t.Errorf("want true: %s is a departure from the venue", name)
 		}
 	}
@@ -605,31 +605,31 @@ func TestLeavingLeisureVenue(t *testing.T) {
 // any half lapses — most importantly for the tavernkeeper, whose wrap schedule never opens
 // an evening window, so his own wares/restock cues survive in his own tavern.
 func TestSettledAtLeisureVenue(t *testing.T) {
-	if !settledAtLeisureVenue(eveningSnap(1230), eveningWorker("tavern")) {
+	if !sim.SettledAtLeisureVenue(eveningSnap(1230), eveningWorker("tavern")) {
 		t.Error("want true: off-shift day-worker settled inside the tavern in-window")
 	}
-	if settledAtLeisureVenue(eveningSnap(1000), eveningWorker("tavern")) {
+	if sim.SettledAtLeisureVenue(eveningSnap(1000), eveningWorker("tavern")) {
 		t.Error("want false: still on shift, even standing in the tavern")
 	}
-	if settledAtLeisureVenue(eveningSnap(1230), eveningWorker("blacksmith")) {
+	if sim.SettledAtLeisureVenue(eveningSnap(1230), eveningWorker("blacksmith")) {
 		t.Error("want false: in-window but not inside a venue")
 	}
 	leaving := eveningWorker("tavern")
 	leaving.MoveDestKind = sim.MoveDestinationStructureEnter
 	leaving.MoveDestStructureID = "blacksmith"
-	if settledAtLeisureVenue(eveningSnap(1230), leaving) {
+	if sim.SettledAtLeisureVenue(eveningSnap(1230), leaving) {
 		t.Error("want false: inside the venue but already walking out — not settled")
 	}
 	keeper := eveningWorker("tavern")
 	keeper.ScheduleStartMin, keeper.ScheduleEndMin = evMinPtr(960), evMinPtr(180) // 16:00–03:00 wrap
-	if settledAtLeisureVenue(eveningSnap(1230), keeper) {
+	if sim.SettledAtLeisureVenue(eveningSnap(1230), keeper) {
 		t.Error("want false for the tavernkeeper: a wrap schedule has no evening window")
 	}
 	broke := eveningWorker("tavern")
 	broke.Coins = 0
 	// LLM-353: coin no longer gates the evening, so a purse-empty worker settled inside
 	// the tavern in-window is settled all the same.
-	if !settledAtLeisureVenue(eveningSnap(1230), broke) {
+	if !sim.SettledAtLeisureVenue(eveningSnap(1230), broke) {
 		t.Error("want true: a broke worker settled inside the tavern is settled (coin no longer gates the evening)")
 	}
 }
@@ -740,7 +740,7 @@ func TestGoldensNoWorkErrandCuesInsideLeisureVenue(t *testing.T) {
 
 			// Half one — errand absence. Holds for ANY settled subject, whatever else its
 			// situation carries (a red need clears the room but must not restore the errands).
-			if settledAtLeisureVenue(snap, snap.Actors[actorID]) {
+			if sim.SettledAtLeisureVenue(snap, snap.Actors[actorID]) {
 				settled++
 				for _, section := range errandSections {
 					if section == "## Farm upkeep" && farmSectionIsLossOnly(out) {
@@ -801,31 +801,31 @@ func eveningWorkerCoins(inside sim.StructureID, coins int) *sim.ActorSnapshot {
 // no longer decides it — a broke agent has the same evening as a flush one.
 func TestInEveningLeisure(t *testing.T) {
 	t.Run("homed + in window -> true", func(t *testing.T) {
-		if !inEveningLeisure(eveningSnap(1230), eveningWorker("")) {
+		if !sim.InEveningLeisure(eveningSnap(1230), eveningWorker("")) {
 			t.Error("a homed, in-window worker is in evening leisure")
 		}
 	})
 	t.Run("broke is no barrier (LLM-353) -> true", func(t *testing.T) {
-		if !inEveningLeisure(eveningSnap(1230), eveningWorkerCoins("", 0)) {
+		if !sim.InEveningLeisure(eveningSnap(1230), eveningWorkerCoins("", 0)) {
 			t.Error("a purse-empty homed worker still has an evening — coin no longer gates it")
 		}
 	})
 	t.Run("outside the window (on shift) -> false", func(t *testing.T) {
-		if inEveningLeisure(eveningSnap(1000), eveningWorker("")) {
+		if sim.InEveningLeisure(eveningSnap(1000), eveningWorker("")) {
 			t.Error("an on-shift worker is not in evening leisure")
 		}
 	})
 	t.Run("homeless (no room grant) -> false", func(t *testing.T) {
 		a := eveningWorker("")
 		a.HomeStructureID = ""
-		if inEveningLeisure(eveningSnap(1230), a) {
+		if sim.InEveningLeisure(eveningSnap(1230), a) {
 			t.Error("a homeless worker with no room grant has no night-place, so no evening")
 		}
 	})
 	t.Run("lodger with a paid room -> true (LLM-311)", func(t *testing.T) {
 		a := eveningLodger("")
 		a.Coins = 0 // broke — still has an evening
-		if !inEveningLeisure(withLodgerInn(eveningSnap(1230)), a) {
+		if !sim.InEveningLeisure(withLodgerInn(eveningSnap(1230)), a) {
 			t.Error("a lodging, in-window agent has an evening the same as a homed one, coin or no coin")
 		}
 	})
@@ -844,7 +844,7 @@ func TestGoldensSeekWorkSurvivesEveningUntilTavern(t *testing.T) {
 	for _, sc := range perceptionScenarios {
 		snap, actorID, _ := sc.build()
 		a := snap.Actors[actorID]
-		if a == nil || !subjectIsWorker(a) || !inEveningWindow(snap, a) {
+		if a == nil || !sim.SubjectIsWorker(a) || !sim.InEveningWindow(snap, a) {
 			continue
 		}
 		solicits := strings.Contains(renderScenario(sc), "make the offer with solicit_work")
@@ -879,7 +879,7 @@ func TestCanSolicitWork_ReKeyedToTookEvening(t *testing.T) {
 		t.Error("evening, at the Commons (not the tavern): a worker who has not taken the evening must still be offered solicit_work — the re-key must not silence the road-stander")
 	}
 
-	// Same fixture, subject now walking IN to the tavern (headingToLeisureVenue) — he has
+	// Same fixture, subject now walking IN to the tavern (sim.HeadingToLeisureVenue) — he has
 	// committed to the evening. The peer is still co-present at the Commons, so the only
 	// change is that he has taken the evening.
 	heading, id2, _ := homedWorkersEveningCommonsStillSolicits()
@@ -897,10 +897,10 @@ func TestCanSolicitWork_ReKeyedToTookEvening(t *testing.T) {
 		t.Error("on-shift, the same solicitable audience must yield CanSolicitWork — proving the suppressor was the evening-at-tavern, not a missing audience")
 	}
 
-	// No-night-place is intentional: unlike inEveningLeisure, tookEveningLeisure does not
+	// No-night-place is intentional: unlike sim.InEveningLeisure, tookEveningLeisure does not
 	// require a home/room grant — physical presence at the pub is the signal. A homeless
 	// worker in the road at dusk has NOT taken the evening and still hustles; one walking in
-	// HAS, and does not. (Ezekiel is scheduled, so inEveningWindow holds regardless of home.)
+	// HAS, and does not. (Ezekiel is scheduled, so sim.InEveningWindow holds regardless of home.)
 	homelessCommons, id4, _ := homedWorkersEveningCommonsStillSolicits()
 	homelessCommons.Actors[id4].HomeStructureID = ""
 	if !Build(homelessCommons, id4, nil).CanSolicitWork {

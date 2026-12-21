@@ -168,7 +168,7 @@ func TestSnapshotMinuteAt(t *testing.T) {
 
 // TestShutDoorLine_DawnDuskFallbackAndStayOpen pins the two window sources the
 // scheduled goldens don't reach. A keeper with no schedule row is day-active on the
-// world dawn/dusk window (shiftWindowBounds), so before dawn the door names dawn as
+// world dawn/dusk window (sim.ShiftWindowBounds), so before dawn the door names dawn as
 // the opening. A keeper off shift but holding an unlapsed stay_open has chosen to
 // keep the place open, so its absence keeps the plain line.
 func TestShutDoorLine_DawnDuskFallbackAndStayOpen(t *testing.T) {

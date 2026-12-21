@@ -166,7 +166,7 @@ func buildPublicWorks(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 			return &PublicWorksView{Keeper: true, Sites: []PublicWorksSite{withMender(snap, publicWorksSite(snap, obj), actorID)}}
 		}
 	}
-	if !subjectIsWorker(actorSnap) || laboring {
+	if !sim.SubjectIsWorker(actorSnap) || laboring {
 		return nil
 	}
 	// Busy at anything — eating, gathering, already mending — the in-flight

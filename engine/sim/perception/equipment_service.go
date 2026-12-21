@@ -306,7 +306,7 @@ func buildEquipmentService(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *s
 	if kind == "" {
 		return nil // no service item in the catalog — nothing purchasable to cue
 	}
-	label, ok := resolveStructureLabel(snap, sim.StructureID(stall.ID))
+	label, ok := sim.ResolveStructureLabel(snap, sim.StructureID(stall.ID))
 	if !ok || label == "" {
 		label = stall.DisplayName
 	}
@@ -519,7 +519,7 @@ func buildWrightJobs(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		if a := snap.Actors[o.BuyerID]; a != nil && a.DisplayName != "" {
 			owner = a.DisplayName
 		}
-		label, ok := resolveStructureLabel(snap, sim.StructureID(obj.ID))
+		label, ok := sim.ResolveStructureLabel(snap, sim.StructureID(obj.ID))
 		if !ok || label == "" {
 			label = obj.DisplayName
 		}
@@ -670,7 +670,7 @@ func buildWrightCall(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		if owner == nil {
 			return nil
 		}
-		label, ok := resolveStructureLabel(snap, sim.StructureID(c.obj.ID))
+		label, ok := sim.ResolveStructureLabel(snap, sim.StructureID(c.obj.ID))
 		if !ok || label == "" {
 			label = c.obj.DisplayName
 		}

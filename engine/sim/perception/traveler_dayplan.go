@@ -562,7 +562,7 @@ func buildTravelerSeekBed(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, memb
 		}
 		inn := "the inn"
 		if st := snap.Structures[ks.WorkStructureID]; st != nil {
-			inn = innLabel(st)
+			inn = sim.InnLabel(st)
 		}
 		return &TravelerSeekBedView{KeeperName: m.DisplayName, InnLabel: inn}
 	}
@@ -586,7 +586,7 @@ func renderTravelerSeekBed(b *strings.Builder, v *TravelerSeekBedView) {
 
 // buildVisitorEveningLeisure is the transient-traveler arm of the evening-leisure
 // cue (LLM-373), dispatched from buildEveningLeisure. A homeless traveler has no
-// night-place of its own, so the resident subjectNightPlace / inEveningLeisure gates
+// night-place of its own, so the resident sim.SubjectNightPlace / sim.InEveningLeisure gates
 // exclude it — but of an evening it should be drawn to the tavern like anyone, for
 // company and to seek its bed. This returns the same EveningLeisureView the resident
 // path does, with the tavern as the venue and NO home destination (HomeID ""), so
@@ -605,10 +605,10 @@ func buildVisitorEveningLeisure(snap *sim.Snapshot, a *sim.ActorSnapshot) *Eveni
 		return nil // no tavern placed — nothing to steer to
 	}
 	// Settled tier is gated on being inside the SELECTED venue, not just any leisure
-	// venue — with two taverns, insideLeisureVenue would mislabel the traveler as
+	// venue — with two taverns, sim.InsideLeisureVenue would mislabel the traveler as
 	// settled at the nearest one while standing in the other (the LLM-345 precision).
 	if a.InsideStructureID == venueID {
-		if leavingLeisureVenue(a) {
+		if sim.LeavingLeisureVenue(a) {
 			return nil // already walking out — don't argue at its back
 		}
 		return &EveningLeisureView{SettledIn: true, VenueLabel: venueLabel}

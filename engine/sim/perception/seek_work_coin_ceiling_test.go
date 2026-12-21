@@ -176,7 +176,7 @@ func TestGoldensNoSolicitAtOrAboveCoinCeiling(t *testing.T) {
 	for _, sc := range perceptionScenarios {
 		snap, actorID, warrants := sc.build()
 		subject := snap.Actors[actorID]
-		if !subjectIsWorker(subject) || !subjectIsComfortable(snap, subject) {
+		if !sim.SubjectIsWorker(subject) || !subjectIsComfortable(snap, subject) {
 			continue
 		}
 		p := Build(snap, actorID, warrants)

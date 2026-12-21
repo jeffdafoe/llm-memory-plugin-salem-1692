@@ -78,7 +78,7 @@ func TestBuildDutySteer_SummonsSuppressesBothArms(t *testing.T) {
 		a := agent("general_store")
 		a.PendingSummon = &sim.PendingSummon{
 			SummonerName: "John Ellis", Place: "the Tavern",
-			At: now.Add(-summonCueRenderTTL - time.Minute),
+			At: now.Add(-sim.SummonCueRenderTTL - time.Minute),
 		}
 		if v := buildDutySteer(freshSnap(600), "", a, dutyAnchors, false, ForageErrandNone, false); v == nil {
 			t.Fatal("aged-out summons must not suppress the steer forever")
