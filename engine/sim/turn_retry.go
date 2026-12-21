@@ -33,7 +33,7 @@ func askedAgain(m WarrantMeta) bool {
 	case WarrantKindNeedThreshold, WarrantKindShiftDuty, WarrantKindRestock,
 		WarrantKindIdleBackstop, WarrantKindStranded, WarrantKindConstableRounds,
 		WarrantKindProductionChoice, WarrantKindStallRepairHired, WarrantKindReturnToPost,
-		WarrantKindSeekWork, WarrantKindTendNeed, WarrantKindAtEase,
+		WarrantKindSeekWork, WarrantKindTendNeed, WarrantKindAtEase, WarrantKindEnRouteCheck,
 		WarrantKindVisitorRounds, WarrantKindHearthLow,
 		// The inbox keeps the notice until a turn has answered (requestNoticeTurn).
 		WarrantKindChangeNotice,

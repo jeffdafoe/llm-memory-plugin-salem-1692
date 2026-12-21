@@ -421,7 +421,7 @@ func CourtSilencesKind(k WarrantKind) bool {
 	case WarrantKindShiftDuty, WarrantKindReturnToPost, WarrantKindConstableRounds,
 		WarrantKindSeekWork, WarrantKindAtEase, WarrantKindRestock, WarrantKindFarmUpkeep,
 		WarrantKindProductionChoice, WarrantKindStallRepair, WarrantKindStallRepairHired,
-		WarrantKindHearthLow, WarrantKindHearthStokeHired:
+		WarrantKindHearthLow, WarrantKindHearthStokeHired, WarrantKindEnRouteCheck:
 		return true
 	}
 	return false

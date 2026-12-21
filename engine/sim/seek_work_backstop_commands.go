@@ -60,7 +60,9 @@ type SeekWorkBackstopTelemetry struct {
 	SkippedBackoff       int // still inside its backoff window
 	SkippedEco           int // a comfortable idler's at-ease impulse withheld while unwatched (LLM-352 audience-gate)
 	SkippedAtHome        int // a comfortable idler's at-ease impulse withheld because it is already home (LLM-571)
-	SkippedStampDeclined int // tryStampWarrant funnel declined (unreachable today)
+	SkippedStampDeclined int // tryStampWarrant funnel declined (e.g. the worker answers the court)
+	EnRouteCheck         int // of Stamped, how many were an en-route check for a worker away from the job's workplace (LLM-1407)
+	SkippedEnRouteHeld   int // an en-route worker not due a check: walking, at the workplace, asleep, resting, busy, past the deadline, or had a turn just now
 }
 
 // EvaluateSeekWorkBackstop returns a Command that scans the world's actors and
@@ -83,6 +85,20 @@ func EvaluateSeekWorkBackstop(now time.Time) Command {
 				if a.VisitorState != nil {
 					t.SkippedScope++
 					continue
+				}
+
+				// The en-route check (LLM-1407) comes first. A workless worker
+				// with a job not yet begun is outside worklessIdleWorkerOnShift
+				// (workerHasLiveJob counts en_route), and the clear below would
+				// reset his pacing on every sweep.
+				if offer := worklessWorkerEnRouteOffer(w, a); offer != nil {
+					evaluateEnRouteCheck(w, a, offer, now, nowMinute, &t)
+					continue
+				}
+				if a.SeekWorkEnRouteJob != 0 {
+					// The job has begun, lapsed or been called off: what paced
+					// the en-route check does not carry over to seek-work.
+					clearSeekWorkBackstop(a)
 				}
 
 				if !worklessIdleWorkerOnShift(w, a, now, nowMinute) {
@@ -344,10 +360,130 @@ func actorHasResolvableWorkplace(w *World, a *Actor) bool {
 
 // clearSeekWorkBackstop resets a worker's seek-work backoff pacing. Called when
 // the worker is no longer an eligible broke idler (so the next broke spell
-// starts at base) and on LoadWorld via resetReactorStateOnLoad.
+// starts at base), when an en-route job ends or changes, and on LoadWorld via
+// resetReactorStateOnLoad.
 func clearSeekWorkBackstop(a *Actor) {
 	a.SeekWorkNextWarrantAt = nil
 	a.SeekWorkBackoffLevel = 0
+	a.SeekWorkEnRouteJob = 0
+}
+
+// worklessWorkerEnRouteOffer returns the en-route job of a workless worker (the
+// worker attribute, no resolvable workplace), or nil. A worker with a workplace of
+// his own is woken by the shift-duty warrant and is left to it. Scope (kind,
+// visitor) is checked by the caller.
+func worklessWorkerEnRouteOffer(w *World, a *Actor) *LaborOffer {
+	if !actorIsWorker(a) || actorHasResolvableWorkplace(w, a) {
+		return nil
+	}
+	return workerEnRouteOffer(w, a.ID)
+}
+
+// evaluateEnRouteCheck is the fourth arm of the seek-work sweep (LLM-1407): it
+// wakes a workless worker who holds an en-route job and stands still away from
+// the employer's workplace, so he is not left without a turn until the job lapses.
+//
+// He is not woken at the wait spot, where his line tells him to stay put and the
+// owner's arrival calls him in (advanceEnRouteOffer), nor while he walks, where his
+// arrival gives him a turn. The wake renders as a routine check-in and the
+// en-route line says where the job stands, so it needs no text of its own.
+//
+// Pacing shares the seek-work backoff fields, which are free while he holds a job.
+// The first wake comes a base delay after he is first found standing away and free
+// for a turn (the red-need, pending-turn and running-turn skips come first), then
+// the delay doubles (90 s, 3, 6, 12 min) to the cap. A walk or a stop at the wait
+// spot pauses it and keeps the level; only the end of the job resets it, so a
+// worker who wanders does not get a fast cadence again at each stop. There is no
+// wake within a base delay of his last turn: his arrival where he stopped has just
+// given him one.
+//
+// No shift check and no eco hold, unlike seek-work: the job, not the shift, is
+// what he owes, an employer waits on him, and the deadline voids the job.
+func evaluateEnRouteCheck(w *World, a *Actor, offer *LaborOffer, now time.Time, nowMinute int, t *SeekWorkBackstopTelemetry) {
+	if a.SeekWorkEnRouteJob != offer.ID {
+		// A job he has just taken. Seek-work pacing from before it, or an
+		// earlier job's, does not carry over.
+		clearSeekWorkBackstop(a)
+		a.SeekWorkEnRouteJob = offer.ID
+	}
+	if !enRouteCheckStandingAway(w, a, offer, now) {
+		t.SkippedEnRouteHeld++
+		return
+	}
+	// Eat before you work, as for seek-work: the red-need backstop has him.
+	if _, red := actorActionableRedNeed(w, a, now, nowMinute); red {
+		t.SkippedRedNeed++
+		return
+	}
+	if a.WarrantedSince != nil {
+		t.SkippedWarranted++
+		return
+	}
+	if a.TickInFlight {
+		t.SkippedTickInFlight++
+		return
+	}
+	base := defaultSeekWorkBackstopBaseDelay
+	if a.SeekWorkNextWarrantAt == nil {
+		// First found standing away and free for a turn (no red need, no turn
+		// pending or running): the first wake comes a base delay later.
+		next := now.Add(redNeedBackoffDelay(base, defaultSeekWorkBackstopMaxDelay, 0))
+		a.SeekWorkNextWarrantAt = &next
+		a.SeekWorkBackoffLevel = 0
+		t.SkippedBackoff++
+		return
+	}
+	if now.Before(*a.SeekWorkNextWarrantAt) {
+		t.SkippedBackoff++
+		return
+	}
+	if a.LastTickedAt != nil && now.Sub(*a.LastTickedAt) < base {
+		t.SkippedEnRouteHeld++
+		return
+	}
+	// As in the sweep: only a recorded warrant advances the backoff. The funnel
+	// refuses this kind while he answers the court (CourtSilencesKind).
+	if !tryStampWarrant(w, a, WarrantMeta{
+		TriggerActorID: a.ID,
+		Reason:         EnRouteCheckWarrantReason{},
+	}, now) {
+		t.SkippedStampDeclined++
+		return
+	}
+	level := a.SeekWorkBackoffLevel + 1
+	next := now.Add(redNeedBackoffDelay(base, defaultSeekWorkBackstopMaxDelay, level))
+	a.SeekWorkNextWarrantAt = &next
+	a.SeekWorkBackoffLevel = level
+	t.Stamped++
+	t.EnRouteCheck++
+}
+
+// enRouteCheckStandingAway reports whether a worker on his way to a job stands
+// still away from the employer's workplace, awake and not busy: the one place the
+// en-route check wakes him. World-goroutine-only.
+func enRouteCheckStandingAway(w *World, a *Actor, offer *LaborOffer, now time.Time) bool {
+	if a.State == StateSleeping || (a.SleepingUntil != nil && a.SleepingUntil.After(now)) {
+		return false
+	}
+	if a.State == StateResting || (a.BreakUntil != nil && a.BreakUntil.After(now)) {
+		return false
+	}
+	if a.SourceActivity != nil || a.MoveIntent != nil {
+		return false
+	}
+	// Past the deadline the ledger sweep voids the job on its next pass; a wake
+	// now would send him after a job that is already lost.
+	if !offer.EnRouteDeadline.IsZero() && !now.Before(offer.EnRouteDeadline) {
+		return false
+	}
+	employer := w.Actors[offer.EmployerID]
+	if employer == nil || !actorHasResolvableWorkplace(w, employer) {
+		return false // no post to reach: the en-route deadline voids the job
+	}
+	// The same place test as the owner's call-in (advanceEnRouteOffer): inside the
+	// workplace, or outdoors at its wait spot. Inside a building next door counts
+	// as away, even within reach of the pin.
+	return !atWorkplaceVicinity(w, a, employer.WorkStructureID)
 }
 
 // consumableNeeds are the needs a worker can resolve by eating or drinking — the

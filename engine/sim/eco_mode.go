@@ -204,7 +204,7 @@ func ecoCycleGapClamped(warrants []WarrantMeta, s WorldSettings) time.Duration {
 // returns the gap that bucket carries under the given settings. The default
 // is 0 (full speed): survival (need_threshold, tend_need, dwell lifecycle,
 // consumed, source_activity_done, arrived, stranded), duty (shift_duty,
-// return_to_post), operator (admin/impulse), player-driven (pc_spoke — it
+// return_to_post, enroute_check), operator (admin/impulse), player-driven (pc_spoke — it
 // cannot fire without a player anyway), and every commerce-commitment kind
 // where a counterparty is blocked waiting (pay_offer, paid, pay_resolved,
 // scene_quote_targeted, labor_offer, serve_handover, stall_repair_hired) all
