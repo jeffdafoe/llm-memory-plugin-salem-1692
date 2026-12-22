@@ -713,6 +713,9 @@ func settleCarterBuyLeg(w *World, carter, holder *Actor, leg *CarterLeg, now tim
 	// happened and, holding a standing offer to the carter for the same goods,
 	// asks to be paid again (LLM-681, live 2026-09-28 at the Mill).
 	offerClosed := closeCarterQuotes(w, holder, carter, leg.Good, now)
+	// Her public offers of the good, if he left her too little for them. The beat
+	// does not speak of these: they were never offers to him.
+	closeSoldOutQuotes(w, holder, carter, []ItemKind{leg.Good}, now)
 	withdrawCarterPayOffers(w, holder, carter, leg.Good, now)
 	tryStampWarrant(w, holder, WarrantMeta{
 		TriggerActorID: carter.ID,
@@ -742,8 +745,9 @@ func settleCarterBuyLeg(w *World, carter, holder *Actor, leg *CarterLeg, now tim
 // a buy leg just took, the way a pay_with_item take closes the quote it settles
 // (LLM-189) — but as carter_settled, not taken: the route's terms, not the
 // quote's, are what changed hands. Only an offer addressed to this carter and
-// naming nothing but that good: a public offer still stands for everyone else,
-// and a bundle offers goods the leg did not buy. Reports whether any closed.
+// naming nothing but that good: a public offer still stands for everyone else
+// while she can cover it (closeSoldOutQuotes has the rest), and a bundle offers
+// goods the leg did not buy. Reports whether any closed.
 func closeCarterQuotes(w *World, holder, carter *Actor, good ItemKind, at time.Time) bool {
 	var ids []QuoteID
 	for id, q := range w.Quotes {

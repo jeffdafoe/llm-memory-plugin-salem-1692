@@ -1835,6 +1835,10 @@ func runPayWithItemFastPath(
 	// subscribers, so the emit is trace-only).
 	flipQuoteTerminal(w, w.Scenes[quote.SceneID], quote, SceneQuoteStateTaken, SceneQuoteExpiredReasonTaken, at)
 
+	// This take can leave him short for his other offers of the goods. After the
+	// flip above, so that the taken offer is not one of them.
+	closeSoldOutQuotes(w, seller, buyer, entry.saleKinds(), at)
+
 	// Here, not at the callers, so every quote take does it (LLM-1122).
 	withdrawCrossingOffers(w, entry, at)
 

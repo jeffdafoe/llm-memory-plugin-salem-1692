@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -529,7 +530,7 @@ func TestSettleCarterBuyLegTellsTheHolder(t *testing.T) {
 	w.Quotes = map[QuoteID]*SceneQuote{
 		1: quote(1, carter.ID, wheat),                                      // her offer to him for the wheat he buys: closed
 		2: quote(2, carter.ID, QuoteLine{ItemKind: "iron", Qty: 8}),        // a different good: stands
-		3: quote(3, "", wheat),                                             // public: stands for everyone else
+		3: quote(3, "", wheat),                                             // public, and she has no wheat left: sold out (LLM-1467)
 		4: quote(4, "joseph", wheat),                                       // to someone else: stands
 		5: quote(5, carter.ID, wheat, QuoteLine{ItemKind: "iron", Qty: 8}), // a bundle: offers goods the leg did not buy
 	}
@@ -555,13 +556,16 @@ func TestSettleCarterBuyLegTellsTheHolder(t *testing.T) {
 	if w.Quotes[1].State != SceneQuoteStateCarterSettled || !w.Quotes[1].ResolvedAt.Equal(carterNow) {
 		t.Errorf("her offer to the carter for wheat: state %s resolved %v, want carter_settled at the settle", w.Quotes[1].State, w.Quotes[1].ResolvedAt)
 	}
-	for _, id := range []QuoteID{2, 3, 4, 5} {
+	if got := w.Quotes[3].State; got != SceneQuoteStateSoldOut {
+		t.Errorf("her public offer of the wheat: state %s, want sold_out", got)
+	}
+	for _, id := range []QuoteID{2, 4, 5} {
 		if w.Quotes[id].State != SceneQuoteStateActive {
 			t.Errorf("quote %d: state %s, want still active", id, w.Quotes[id].State)
 		}
 	}
-	if got := w.Scenes["s1"].QuoteIDs; len(got) != 4 || got[0] != 2 {
-		t.Errorf("scene quote index = %v, want [2 3 4 5] — the closed offer leaves it", got)
+	if got := w.Scenes["s1"].QuoteIDs; !slices.Equal(got, []QuoteID{2, 4, 5}) {
+		t.Errorf("scene quote index = %v, want [2 4 5] — the closed offers leave it", got)
 	}
 	if got := w.PayLedger[11].State; got != PayLedgerStateWithdrawnByBuyer {
 		t.Errorf("his pending offer for the wheat: state %s, want withdrawn_by_buyer", got)
@@ -640,6 +644,78 @@ func TestSettleCarterBuyLegTellsTheHolder(t *testing.T) {
 	advanceCarter(w, carter, carterNow)
 	if len(w.Actors["liz"].Warrants) != 0 {
 		t.Errorf("an empty shelf stamped the holder: %+v", w.Actors["liz"].Warrants)
+	}
+}
+
+// A carter's purchase and the holder's offers to other people (LLM-1467). Each row is
+// one offer of Elizabeth's, read after the coverage reconcile that ends the command:
+// an offer that the purchase left open and short reads as shortfall there, and that
+// is what tells her that she broke her word.
+func TestSettleCarterBuyLegAndHerOtherOffers(t *testing.T) {
+	line := func(good ItemKind, qty int) QuoteLine { return QuoteLine{ItemKind: good, Qty: qty} }
+	for _, tc := range []struct {
+		name  string
+		to    ActorID // "" is a public offer
+		lines []QuoteLine
+		held  int // her wheat; the carter buys up to 25
+		want  SceneQuoteState
+	}{
+		{"to anyone, none left", "", []QuoteLine{line("wheat", 5)}, 25, SceneQuoteStateSoldOut},
+		{"to anyone, too few left", "", []QuoteLine{line("wheat", 5)}, 29, SceneQuoteStateSoldOut},
+		{"to anyone, exactly enough left", "", []QuoteLine{line("wheat", 5)}, 30, SceneQuoteStateActive},
+		// She promised them to Joseph and sold them to the carter: the line is true.
+		{"to another buyer, too few left", "joseph", []QuoteLine{line("wheat", 5)}, 29, SceneQuoteStateShortfall},
+		{"to another buyer, enough left", "joseph", []QuoteLine{line("wheat", 5)}, 30, SceneQuoteStateActive},
+		{"other goods", "", []QuoteLine{line("iron", 8)}, 25, SceneQuoteStateActive},
+		// The iron of this one was never sold, so she did break that offer.
+		{"a bundle with goods he did not buy, now short", "", []QuoteLine{line("wheat", 5), line("iron", 8)}, 25, SceneQuoteStateShortfall},
+		// Her offer to the carter himself closes whatever is left (LLM-681).
+		{"to the carter, enough left", "vstr-cart", []QuoteLine{line("wheat", 5)}, 30, SceneQuoteStateCarterSettled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := carterWorld()
+			carter, tr := carterOnRoute(w)
+			carter.InsideStructureID = "farm"
+			liz := w.Actors["liz"]
+			liz.Inventory["wheat"] = tc.held
+			w.Scenes = map[SceneID]*Scene{"s1": {ID: "s1", QuoteIDs: []QuoteID{1}}}
+			w.Quotes = map[QuoteID]*SceneQuote{1: {ID: 1, SceneID: "s1", SellerID: "liz", TargetBuyer: tc.to, Lines: tc.lines, Amount: 40,
+				State: SceneQuoteStateActive, ExpiresAt: carterNow.Add(10 * time.Minute)}}
+
+			advanceCarter(w, carter, carterNow)
+			w.reconcileQuoteCoverage(carterNow)
+
+			if !tr.Legs[0].Done || carter.Inventory["wheat"] != 25 {
+				t.Fatalf("the carter holds %d wheat, want the 25 he came for", carter.Inventory["wheat"])
+			}
+			if got := w.Quotes[1].State; got != tc.want {
+				t.Errorf("her offer is %q, want %q", got, tc.want)
+			}
+			// Her beat speaks of an offer to the carter. A public one is not that.
+			for _, m := range liz.Warrants {
+				r, ok := m.Reason.(CarterBoughtWarrantReason)
+				if ok && strings.Contains(r.NarrationText, "your offer to the carter is closed") != (tc.to == carter.ID) {
+					t.Errorf("her beat reads %q", r.NarrationText)
+				}
+			}
+		})
+	}
+}
+
+// Nothing on the shelf to buy, so no sale: the reconcile judges her public offer alone.
+func TestCarterWhoBuysNothingClosesNoOffer(t *testing.T) {
+	w := carterWorld()
+	carter, _ := carterOnRoute(w)
+	carter.InsideStructureID = "farm"
+	delete(w.Actors["liz"].Inventory, "wheat")
+	w.Scenes = map[SceneID]*Scene{"s1": {ID: "s1", QuoteIDs: []QuoteID{1}}}
+	w.Quotes = map[QuoteID]*SceneQuote{1: {ID: 1, SceneID: "s1", SellerID: "liz", Lines: []QuoteLine{{ItemKind: "wheat", Qty: 5}}, Amount: 40,
+		State: SceneQuoteStateActive, ExpiresAt: carterNow.Add(10 * time.Minute)}}
+
+	advanceCarter(w, carter, carterNow)
+
+	if got := w.Quotes[1].State; got != SceneQuoteStateActive {
+		t.Errorf("her offer is %q after a stop that bought nothing, want active", got)
 	}
 }
 
