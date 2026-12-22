@@ -27,7 +27,7 @@ cd /opt/llm-memory-salem-1692
 # fetch + hard reset rather than "git pull": a force-pushed / rewritten main (e.g. a
 # history scrub) shares no common ancestor with the local clone, so a pull's merge dies
 # with "refusing to merge unrelated histories" and wedges the deploy. Reset is immune.
-# (Matches llm-memory-api's deploy.sh.) Untracked files like clients/ are left in place.
+# (Matches llm-memory-api's deploy.sh.) Untracked files are left in place.
 git fetch origin
 git reset --hard origin/main
 

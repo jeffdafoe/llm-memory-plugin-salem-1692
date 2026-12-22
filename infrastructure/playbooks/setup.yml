@@ -48,6 +48,5 @@
           Project root: {{ project_root }},
           Go: {{ go_version }},
           PostgreSQL: {{ postgresql_version }},
-          Node.js: {{ nodejs_version }},
           Database: {{ database_name }} / {{ database_user }}.
           Next step: Run deploy.yml to build and deploy.
