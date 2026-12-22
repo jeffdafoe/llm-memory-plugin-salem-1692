@@ -170,15 +170,22 @@ func buildWorkClothes(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 	//
 	// A garment on a shelf comes before one to be made (LLM-1430), whatever the kind: the
 	// clothes she has are worn through now. A seller beside her counts only while she can
-	// deal with him, so that a villager without coin is not told of it every turn.
+	// deal with him, so that a villager without coin is not told of it every turn. When he
+	// has her offer for one garment, no other counts: she waits for his answer.
 	kinds := workGarmentKinds(snap)
-	found := map[sim.ItemKind]upkeepBuy{}
 	for _, kind := range kinds {
 		if openIncomingOrderQty(snap, actorID, kind) > 0 {
 			return nil // one garment is enough, and it is on order
 		}
+	}
+	found := map[sim.ItemKind]upkeepBuy{}
+	for _, kind := range kinds {
 		buy := findUpkeepBuy(snap, actorID, actorSnap, kind, false)
-		if len(buy.Vendors) == 0 && buy.SellerID != "" && !hasPendingOfferTo(snap, actorID, buy.SellerID, kind) {
+		if buy.SellerID != "" && hasPendingOfferTo(snap, actorID, buy.SellerID, kind) {
+			found = map[sim.ItemKind]upkeepBuy{kind: buy}
+			break
+		}
+		if len(buy.Vendors) == 0 && buy.SellerID != "" {
 			if _, block := classifyCoPresentBuy(snap, actorID, actorSnap, buy.SellerID, kind); block.holdsOff() {
 				continue
 			}

@@ -247,6 +247,7 @@ func TestRepairNails_OrderFromSmith(t *testing.T) {
 		snap.Orders = map[sim.OrderID]*sim.Order{7: paidOrder("ezekiel", "elizabeth", "nail", 2)}
 	}
 	storeHasNails := func(snap *sim.Snapshot) { stockGeneralStore(snap, "nail", 5) }
+	partAndStore := func(snap *sim.Snapshot) { partOrder(snap); storeHasNails(snap) }
 	both := func(snap *sim.Snapshot) { order(snap); storeHasNails(snap) }
 	for _, tc := range []struct {
 		name    string
@@ -265,14 +266,18 @@ func TestRepairNails_OrderFromSmith(t *testing.T) {
 		{"at the farm, he is there", farm, "ellis_farm", "h", 0, nil, atFarm, "Mending takes 5 nails and you have 1. " + toOrder, false},
 		{"at the farm, on order", farm, "ellis_farm", "", 0, order, atFarm, "Mending takes 5 nails and you have 1, with 4 on order. Mend it once you have them.", false},
 		{"at the farm, on order, and the store has some", farm, "ellis_farm", "", 0, both, atFarm, "with 4 on order. Mend it once you have them.", false},
-		{"at the farm, some on order", farm, "ellis_farm", "", 0, partOrder, atFarm, "you'll need to buy more before you can mend it.", false},
+		{"at the farm, some on order", farm, "ellis_farm", "", 0, partOrder, atFarm, "Mending takes 5 nails and you have 1, with 2 on order — you'll need to buy more before you can mend it.", false},
+		{"at the farm, some on order, and the store has some", farm, "ellis_farm", "", 0, partAndStore, atFarm,
+			"Mending takes 5 nails and you have 1, with 2 on order — buy the other 2, then come back here and repair. Use move_to to reach a supplier, then pay_with_item once you arrive:\n  - buy from General Store (destination: general_store)", false},
 		{"on the road", road, "", "", 0, nil, offPost, "you carry only 1 of the 5 nails a repair takes. The rest have to be ordered; once you have them, return to mend it. " + walk, true},
 		{"on the road, he has nails", road, "", "", 9, nil, offPost, "Buy the rest, then return to mend it. Use move_to to reach a supplier", true},
 		{"on the road, on order", road, "", "", 0, order, offPost, "", false},
 		{"on the road, on order, and the store has some", road, "", "", 0, both, offPost, "", false},
 		{"on the road, some on order", road, "", "", 0, partOrder, offPost, "", false},
-		{"on the road, some on order, and the store has some", road, "", "", 0, func(snap *sim.Snapshot) { partOrder(snap); storeHasNails(snap) }, offPost,
-			"  - buy from General Store (destination: general_store)", true},
+		{"on the road, some on order, and the store has some", road, "", "", 0, partAndStore, offPost,
+			"you carry only 1 of the 5 nails a repair takes, with 2 on order. Buy the other 2, then return to mend it. Use move_to to reach a supplier, then pay_with_item once you arrive:\n  - buy from General Store (destination: general_store)", true},
+		{"at the forge, some on order, and he has more", forge, "blacksmith", "h", 9, partOrder, offPost,
+			"with 2 on order. Buy the other 2, then return to mend it. Ezekiel Crane is here with you and sells nails. Buy it now — call pay_with_item with seller \"Ezekiel Crane\", item \"nail\", a qty up to 2,", true},
 		{"at the forge", forge, "blacksmith", "h", 0, nil, offPost, toOrder, true},
 		{"at the forge, on order", forge, "blacksmith", "h", 0, order, offPost, "", false},
 		{"at the forge, some on order", forge, "blacksmith", "h", 0, partOrder, offPost, "has no nails to spare just now beyond what you have already ordered. Your order is still to be handed over — do not pay for it again.", false},
@@ -343,6 +348,12 @@ func TestWorkClothes_OrderFromMaker(t *testing.T) {
 			beside(snap)
 			snap.Orders = map[sim.OrderID]*sim.Order{7: paidOrder("josiah", "worker", "woolens", 1)}
 		}, ""},
+		{"her offer for woolens is with him, and he has linens", func(snap *sim.Snapshot) {
+			tailor(snap, "linens", "woolens").Inventory["linens"] = 3
+			beside(snap)
+			snap.PayLedger = map[sim.LedgerID]*sim.PayLedgerEntry{9: {ID: 9, BuyerID: "worker", SellerID: "josiah", ItemKind: "woolens", Qty: 1, Amount: 12,
+				HuddleID: "h", State: sim.PayLedgerStatePending, ExpiresAt: spareStockNow.Add(time.Hour)}}
+		}, "Josiah Thorne is here with you and your sets of woolens offer is still with them"},
 		{"he is here with one, his shop was shut", func(snap *sim.Snapshot) {
 			tailor(snap, "linens", "woolens").Inventory["woolens"] = 2 // he wears one of them
 			beside(snap)
