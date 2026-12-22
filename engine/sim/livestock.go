@@ -348,10 +348,7 @@ func completeMilking(w *World, actorID ActorID, actor *Actor, act *SourceActivit
 		return false
 	}
 	drawDownStock(row, qty, now)
-	if actor.Inventory == nil {
-		actor.Inventory = make(map[ItemKind]int)
-	}
-	actor.Inventory[kind] = cur + qty
+	actor.putStock(kind, qty, nil)
 	w.emit(&ItemGathered{
 		ActorID:  actorID,
 		AnimalID: animal.ID,

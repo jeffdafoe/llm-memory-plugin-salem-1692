@@ -1215,6 +1215,11 @@ func memoryDateStamp(localDateUTC time.Time) string {
 }
 
 func (h *Harness) dispatch(ctx context.Context, w *sim.World, job tickJob, vc *ValidatedCall, llmMemoryAgent, memSlugPrefix string, memHasPartition bool, memDateStamp string, perceivedPlaces perception.PerceivedPlaces, rememberedPlaces sim.RememberedPlaces, recallFacts perception.RecallFacts, noticesShown bool) (string, dispatchOutcome) {
+	// The goods in his pack can change inside one turn: he sells the salt and then
+	// saves a note about it. So the purchases are read again at each call, while the
+	// rest of the facts stay as the turn began (LLM-1462).
+	recallFacts.Purchases = perception.BuildRecallPurchases(w.Published(), job.actorID)
+
 	in := HandlerInput{
 		ActorID:            job.actorID,
 		AttemptID:          job.attemptID,
@@ -1232,7 +1237,8 @@ func (h *Harness) dispatch(ctx context.Context, w *sim.World, job tickJob, vc *V
 		// The actor's durable known places (LLM-78) — move_to's memory-backed
 		// OBJECT name-resolution fallback, tried after the perceived sources miss.
 		RememberedPlaces: rememberedPlaces,
-		// What the actor has learned (LLM-1409); only recall reads it.
+		// What the actor has learned (LLM-1409): recall reads it, and memorize reads
+		// the purchases (LLM-1462).
 		RecallFacts: recallFacts,
 		// New-news signal for the turn-state gate (ZBBS-WORK-370). Computed from
 		// the tick's consumed warrant batch; only the speak commit consumes it.

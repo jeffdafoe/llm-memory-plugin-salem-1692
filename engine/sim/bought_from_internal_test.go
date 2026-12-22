@@ -1,0 +1,63 @@
+package sim
+
+import (
+	"testing"
+	"time"
+)
+
+// bought_from_internal_test.go — LLM-1462: the rules of the purchase record itself, on
+// one pack. bought_from_test.go drives every real way goods enter and leave.
+
+func TestBoughtFrom_RulesOfTheRecord(t *testing.T) {
+	const salt ItemKind = "salt"
+	tue := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+	fri := tue.AddDate(0, 0, 3)
+	type step func(a *Actor)
+	buy := func(seller string, qty int, at time.Time) step {
+		return func(a *Actor) { a.putBought(salt, qty, nil, seller, at) }
+	}
+	given := func(a *Actor) { a.putStock(salt, 1, nil) }
+	lose := func(qty int) step { return func(a *Actor) { a.takeStock(salt, qty) } }
+	ward := func(at time.Time) *Purchase { return &Purchase{Seller: "Prudence Ward", At: at} }
+
+	for name, c := range map[string]struct {
+		steps []step
+		want  *Purchase
+	}{
+		"bought once":                               {[]step{buy("Prudence Ward", 1, fri)}, ward(fri)},
+		"bought twice of one seller":                {[]step{buy("Prudence Ward", 1, tue), buy("Prudence Ward", 1, fri)}, ward(fri)},
+		"an older order handed over late":           {[]step{buy("Prudence Ward", 1, fri), buy("Prudence Ward", 1, tue)}, ward(fri)},
+		"two sellers":                               {[]step{buy("Josiah Thorne", 1, tue), buy("Prudence Ward", 1, fri)}, nil},
+		"two sellers, then the count fits the last": {[]step{buy("Josiah Thorne", 1, tue), buy("Prudence Ward", 1, fri), lose(1)}, nil},
+		"two sellers, all gone, bought again":       {[]step{buy("Josiah Thorne", 1, tue), buy("Prudence Ward", 1, fri), lose(2), buy("Prudence Ward", 1, fri)}, ward(fri)},
+		"bought some, sold or ate some":             {[]step{buy("Prudence Ward", 3, fri), lose(2)}, ward(fri)},
+		"bought, all gone":                          {[]step{buy("Prudence Ward", 2, fri), lose(2)}, nil},
+		"bought, all gone, then given one":          {[]step{buy("Prudence Ward", 1, fri), lose(1), given}, nil},
+		"bought, then given one more":               {[]step{buy("Prudence Ward", 1, fri), given}, nil},
+		"given one, then bought":                    {[]step{given, buy("Prudence Ward", 1, fri)}, nil},
+		"a seller with no name":                     {[]step{buy("", 1, fri)}, nil},
+		"no time":                                   {[]step{buy("Prudence Ward", 1, time.Time{})}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := &Actor{}
+			for _, s := range c.steps {
+				s(a)
+			}
+			got, ok := a.BoughtFrom[salt]
+			if ok != (c.want != nil) || ok && got != *c.want {
+				t.Errorf("BoughtFrom = %v, want %v", a.BoughtFrom, c.want)
+			}
+		})
+	}
+}
+
+// A snapshot and a checkpoint copy keep their own record.
+func TestBoughtFrom_CopiesDoNotShare(t *testing.T) {
+	a := &Actor{}
+	a.putBought("salt", 1, nil, "Prudence Ward", time.Unix(1, 0))
+	cp := CloneActor(a)
+	a.takeStock("salt", 1)
+	if len(cp.BoughtFrom) != 1 {
+		t.Errorf("the copy lost its record with the live pack: %v", cp.BoughtFrom)
+	}
+}

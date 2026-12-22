@@ -1,0 +1,60 @@
+package sim
+
+import "time"
+
+// bought_from.go — LLM-1462: who the goods in a pack were bought of.
+//
+// A villager's prompt names what he carries. Without the seller beside it, the model
+// made up where a good came from, said it aloud and saved it in his notes. A wrong
+// seller from the engine would be worse than none, so the record is kept only while it
+// must be true, and every doubt ends in silence:
+//
+//   - units are not told apart, so an entry stands for every held unit of the kind;
+//   - putStock, which every arrival goes through, forgets the entry. A good that is
+//     made, picked, given, earned or taken as payment therefore clears it;
+//   - only putBought, the arrival of a purchase, sets it again, and only when the pack
+//     held none of the kind, or held units that were all bought of the same seller;
+//   - removeStock forgets it with the last unit.
+//
+// So a new way to get goods that nobody thought of here gives no seller, not a wrong
+// one.
+//
+// The seller is kept as a name and not an id: a peddler is gone from the world a day
+// later, and the buyer still knows who sold him the salt.
+
+// Purchase is who a good was bought of, and when.
+type Purchase struct {
+	Seller string
+	At     time.Time
+}
+
+// putBought is putStock for goods the actor bought himself of seller at the time at.
+// With no seller or a zero time it is putStock.
+func (a *Actor) putBought(kind ItemKind, qty int, worn []int, seller string, at time.Time) {
+	// Read before putStock, which forgets the entry.
+	before, known := a.BoughtFrom[kind]
+	hadNone := a.Inventory[kind] <= 0
+	a.putStock(kind, qty, worn)
+	if seller == "" || at.IsZero() {
+		return
+	}
+	if !hadNone && (!known || before.Seller != seller) {
+		return // some of what he holds came from elsewhere
+	}
+	if known && before.At.After(at) {
+		at = before.At // an older order, handed over late: the last purchase stands
+	}
+	if a.BoughtFrom == nil {
+		a.BoughtFrom = make(map[ItemKind]Purchase)
+	}
+	a.BoughtFrom[kind] = Purchase{Seller: seller, At: at}
+}
+
+// purchaseTime is at when receiver is the buyer, and the zero time when somebody else
+// bought the goods for him: to him they are a gift.
+func purchaseTime(receiver *Actor, buyer ActorID, at time.Time) time.Time {
+	if receiver == nil || receiver.ID != buyer {
+		return time.Time{}
+	}
+	return at
+}

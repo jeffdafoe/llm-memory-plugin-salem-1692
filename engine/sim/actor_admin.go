@@ -575,7 +575,11 @@ func SetActorInventory(id ActorID, rows []ActorInventoryRow) Command {
 					a.takeStock(kind, less)
 				}
 			}
-			a.Inventory = cleaned
+			for kind, qty := range cleaned {
+				if more := qty - a.Inventory[kind]; more > 0 {
+					a.putStock(kind, more, nil)
+				}
+			}
 			out := make([]ActorInventoryRow, 0, len(cleaned))
 			for kind, qty := range cleaned {
 				out = append(out, ActorInventoryRow{ItemKind: string(kind), Quantity: qty})

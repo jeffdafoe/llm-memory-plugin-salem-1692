@@ -22,7 +22,8 @@ import (
 //   - his own live labor jobs (booked, en route, working), as worker or employer;
 //   - each acquaintance's trade and workplace, and their home only if that home is
 //     among his known places;
-//   - his known structure places: whose they are and what he has used them for.
+//   - his known structure places: whose they are and what he has used them for;
+//   - the goods he carries that he bought: of whom, and when.
 //
 // Never current whereabouts, stock or opening hours. A villager he has not met is
 // listed by name only, so recall can say "someone may tell you" instead of nothing.
@@ -43,6 +44,9 @@ type RecallFacts struct {
 	People []RecallPerson
 	// Places are his known structure places, sorted by label.
 	Places []RecallFact
+	// Purchases are the goods he carries that he bought, by display label. recall and
+	// memorize both answer from them (LLM-1462, bought_of.go).
+	Purchases []RecallPurchase
 	// PlaceNames are the display names of every structure in the village, sorted.
 	// Never rendered: recall uses them only to take place names out of the query
 	// before it matches a person by first name, so the "Hannah" in "Hannah's Inn"
@@ -83,6 +87,7 @@ func BuildRecallFacts(snap *sim.Snapshot, subjectID sim.ActorID) RecallFacts {
 		Dealings:   recallDealings(snap, subjectID, subject, nouns),
 		People:     recallPeople(snap, subjectID, subject),
 		Places:     recallPlaces(snap, subjectID, subject, nouns),
+		Purchases:  BuildRecallPurchases(snap, subjectID),
 		PlaceNames: villagePlaceNames(snap),
 	}
 }

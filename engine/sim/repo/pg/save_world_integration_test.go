@@ -242,6 +242,37 @@ func TestIntegration_SaveWorld_WornSparesRoundTrip(t *testing.T) {
 	}
 }
 
+// LLM-1462: a restart keeps who a good was bought of. A good with no known seller
+// stays without one.
+func TestIntegration_SaveWorld_BoughtFromRoundTrip(t *testing.T) {
+	f := newFixture(t)
+	repo := NewRepository(f.Pool)
+	const id = sim.ActorID("dddddddd-0000-0000-0000-000000001462")
+	if _, err := f.Pool.Exec(t.Context(),
+		`INSERT INTO item_kind (name, display_label, category) VALUES ('coat', 'Coat', 'clothing'), ('bread', 'Bread', 'food')`,
+	); err != nil {
+		t.Fatalf("seed item_kind: %v", err)
+	}
+	bought := sim.Purchase{Seller: "Obadiah Brewster the factor", At: time.Date(2026, 12, 18, 13, 16, 0, 0, time.UTC)}
+	w := checkpointableWorld(repo)
+	w.Actors = map[sim.ActorID]*sim.Actor{
+		id: {ID: id, DisplayName: "Gideon", State: sim.StateIdle,
+			Inventory:  map[sim.ItemKind]int{"coat": 1, "bread": 1},
+			BoughtFrom: map[sim.ItemKind]sim.Purchase{"coat": bought}},
+	}
+	if err := SaveWorld(t.Context(), repo, w.BuildCheckpointSnapshot()); err != nil {
+		t.Fatalf("SaveWorld: %v", err)
+	}
+	loaded, err := LoadWorld(t.Context(), repo, true /*requireAllImpl*/)
+	if err != nil {
+		t.Fatalf("LoadWorld: %v", err)
+	}
+	got := loaded.Actors[id].BoughtFrom
+	if len(got) != 1 || got["coat"].Seller != bought.Seller || !got["coat"].At.Equal(bought.At) {
+		t.Errorf("BoughtFrom = %v after reload, want coat:%v only", got, bought)
+	}
+}
+
 // TestIntegration_SaveWorld_DeleteStaleAcrossCheckpoints — a second
 // checkpoint with a smaller set must prune rows the first one wrote, end
 // to end through SaveWorld. This proves the per-aggregate gen-marker

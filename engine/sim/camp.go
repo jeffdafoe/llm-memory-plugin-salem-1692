@@ -552,10 +552,7 @@ func removeCampObject(w *World, id VillageObjectID, now time.Time) {
 
 // returnTentToPack puts the tent back in the player's pack.
 func returnTentToPack(actor *Actor) {
-	if actor.Inventory == nil {
-		actor.Inventory = map[ItemKind]int{}
-	}
-	actor.Inventory[TentItemKind]++
+	actor.putStock(TentItemKind, 1, nil)
 }
 
 // checkCampGround is the pitch gate on the ground at stand: every tile of the
