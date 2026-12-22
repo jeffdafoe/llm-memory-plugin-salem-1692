@@ -444,6 +444,82 @@ func TestIntegration_SaveWorld_KnownPlaceRoundTrip(t *testing.T) {
 	}
 }
 
+// TestIntegration_SaveWorld_BareVendorAffordanceDropped — LLM-1411. Rows written
+// before LLM-1316 can hold "vendor:" with no item. The load drops that token and
+// keeps the rest, and the next checkpoint rewrites the stored row without it, so
+// the old rows are cleaned with no migration. A place left with no affordance at
+// all stays known: he has still been there.
+func TestIntegration_SaveWorld_BareVendorAffordanceDropped(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	repo := NewRepository(f.Pool)
+
+	const (
+		actorID  = sim.ActorID("dddddddd-0000-0000-0000-00000000d411")
+		innRef   = sim.PlaceRef("eeeeeeee-0000-0000-0000-00000000e411")
+		storeRef = sim.PlaceRef("ffffffff-0000-0000-0000-00000000f411")
+	)
+	at := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+
+	// The save side accepts the bare token (it only rejects an empty string), so a
+	// plain checkpoint puts the old rows in place.
+	w := checkpointableWorld(repo)
+	w.Actors = map[sim.ActorID]*sim.Actor{
+		actorID: {ID: actorID, DisplayName: "Ezekiel", State: sim.StateIdle, Kind: sim.KindNPCStateful,
+			KnownPlaces: map[sim.PlaceRef]*sim.KnownPlace{
+				innRef: {Ref: innRef, Kind: sim.PlaceKindStructure,
+					Affordances:    []string{"free_source:thirst", "vendor:", "vendor:ale"},
+					FirstLearnedAt: at, LastExperiencedAt: at},
+				storeRef: {Ref: storeRef, Kind: sim.PlaceKindStructure,
+					Affordances:    []string{"vendor:"},
+					FirstLearnedAt: at, LastExperiencedAt: at},
+			}},
+	}
+	if err := SaveWorld(ctx, repo, w.BuildCheckpointSnapshot()); err != nil {
+		t.Fatalf("SaveWorld (old rows): %v", err)
+	}
+
+	stored := func(ref sim.PlaceRef) string {
+		t.Helper()
+		var affordances string
+		if err := f.Pool.QueryRow(ctx,
+			`SELECT affordances::text FROM actor_known_place WHERE actor_id = $1::uuid AND place_ref = $2::uuid`,
+			string(actorID), string(ref)).Scan(&affordances); err != nil {
+			t.Fatalf("read stored affordances of %s: %v", ref, err)
+		}
+		return affordances
+	}
+	// Guard the fixture: without the bare token in Postgres the test proves nothing.
+	if got, want := stored(innRef), `["free_source:thirst", "vendor:", "vendor:ale"]`; got != want {
+		t.Fatalf("inn row before load = %s, want %s", got, want)
+	}
+
+	loaded, err := LoadWorld(ctx, repo, true /*requireAllImpl*/)
+	if err != nil {
+		t.Fatalf("LoadWorld: %v", err)
+	}
+	a := loaded.Actors[actorID]
+	if a == nil {
+		t.Fatal("actor did not load")
+	}
+	if inn := a.KnownPlaces[innRef]; inn == nil || !slices.Equal(inn.Affordances, []string{"free_source:thirst", "vendor:ale"}) {
+		t.Errorf("inn after load = %+v, want affordances [free_source:thirst vendor:ale]", inn)
+	}
+	if store := a.KnownPlaces[storeRef]; store == nil || len(store.Affordances) != 0 {
+		t.Errorf("store after load = %+v, want the place kept with no affordances", store)
+	}
+
+	if err := SaveWorld(ctx, repo, loaded.BuildCheckpointSnapshot()); err != nil {
+		t.Fatalf("SaveWorld (after load): %v", err)
+	}
+	if got, want := stored(innRef), `["free_source:thirst", "vendor:ale"]`; got != want {
+		t.Errorf("inn row after the next checkpoint = %s, want %s", got, want)
+	}
+	if got, want := stored(storeRef), `[]`; got != want {
+		t.Errorf("store row after the next checkpoint = %s, want %s", got, want)
+	}
+}
+
 // TestIntegration_SaveWorld_TownRepairRoundTrip is the LLM-737 checkpoint
 // contract for a hand's town repair: the window (site, bounty, start, Until)
 // rides the actor row's four town_repair columns and comes back with its

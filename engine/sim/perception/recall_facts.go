@@ -391,8 +391,12 @@ func placeText(snap *sim.Snapshot, subjectID sim.ActorID, subject *sim.ActorSnap
 	for _, aff := range kp.Affordances {
 		switch {
 		case strings.HasPrefix(aff, "vendor:"):
-			kind := sim.ItemKind(strings.TrimPrefix(aff, "vendor:"))
-			bought = append(bought, nouns.count(kind, 2))
+			// A bare "vendor:" names no good, so there is nothing to list. Bundles
+			// bought before LLM-1316 left them; the Postgres load drops them too.
+			kind := sim.ItemKind(strings.TrimSpace(strings.TrimPrefix(aff, "vendor:")))
+			if kind != "" {
+				bought = append(bought, nouns.count(kind, 2))
+			}
 		case aff == "free_source:hunger":
 			ate = true
 		case aff == "free_source:thirst":
