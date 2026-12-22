@@ -99,7 +99,8 @@ const DefaultLaborBookingWakeLead = 30 * time.Minute
 // (no StartsAt) does not count.
 //
 // It takes the ledger and not the World because the Snapshot has one of the same type: the
-// sleep gates here and perception's turn_in cue ask this one function.
+// sleep gates and the go-home duty here, and perception's turn_in cue and duty steer, ask
+// this one function.
 func PromisedJobUpFor(ledger map[LaborID]*LaborOffer, workerID ActorID, now time.Time, lead time.Duration) *LaborOffer {
 	var best *LaborOffer
 	for _, o := range ledger {
@@ -118,8 +119,9 @@ func PromisedJobUpFor(ledger map[LaborID]*LaborOffer, workerID ActorID, now time
 
 // upForPromisedJob is PromisedJobUpFor in the live world. The wake sweep and every way into
 // bed ask it, so that the bed sweep, which runs right after the wake sweep, cannot undo the
-// wake. The lead is read at every call, so a live change of the setting counts from the next
-// sweep. World-goroutine-only.
+// wake. The go-home duty asks it too, and leaves him where he is (shiftDutyTarget, LLM-1415).
+// The lead is read at every call, so a live change of the setting counts from the next sweep.
+// World-goroutine-only.
 func upForPromisedJob(w *World, a *Actor, now time.Time) *LaborOffer {
 	return PromisedJobUpFor(w.LaborLedger, a.ID, now, w.Settings.LaborBookingWakeLead)
 }

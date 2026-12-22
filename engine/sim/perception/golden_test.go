@@ -21332,6 +21332,29 @@ func TestGoldensTurnInCueIffEligible(t *testing.T) {
 	}
 }
 
+// TestGoldensNoHeadHomeWithAPromisedJob: across every scenario, a villager who is up for a job
+// he has promised reads no line that sends him home or to his room (LLM-1415).
+func TestGoldensNoHeadHomeWithAPromisedJob(t *testing.T) {
+	covered := 0
+	for _, sc := range perceptionScenarios {
+		snap, actorID, _ := sc.build()
+		if !promisedJobAtHand(snap, actorID) {
+			continue
+		}
+		covered++
+		// "you can head home whenever you wish" may stand: it leaves the choice to him.
+		text := renderScenario(sc)
+		for _, order := range []string{"Your working hours are over", "head home to", "head home after"} {
+			if strings.Contains(text, order) {
+				t.Errorf("scenario %q: he has promised to be at a job and reads %q", sc.name, order)
+			}
+		}
+	}
+	if covered == 0 {
+		t.Error("no scenario has a promised job at hand, so this test checks nothing")
+	}
+}
+
 // promisedJobAtHand re-derives the LLM-1414 exception from the ledger, on its own for the
 // same reason: a job promised for a set time keeps its worker out of bed from the lead on.
 func promisedJobAtHand(snap *sim.Snapshot, actorID sim.ActorID) bool {
