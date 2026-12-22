@@ -59,6 +59,7 @@ func (a *Actor) removeStock(kind ItemKind) {
 	delete(a.ToolWear, kind)
 	delete(a.GarmentWear, kind)
 	delete(a.WornSpares, kind)
+	delete(a.BoughtFrom, kind)
 }
 
 // takeStock takes qty of kind out of the pack, which must hold that many, and
@@ -99,11 +100,16 @@ func (a *Actor) takeNewStock(kind ItemKind, qty int) []int {
 
 // putStock puts qty of kind into the pack. worn is what takeStock returned; the
 // rest of qty is fresh. A worn one arrives as a spare: the one in use stays in use.
+//
+// Every arrival in a pack goes through here (TestPackEntriesArriveThroughPutStock),
+// and it forgets who the good was bought of, because units are not told apart. Only
+// putBought sets that again (bought_from.go).
 func (a *Actor) putStock(kind ItemKind, qty int, worn []int) {
 	if a.Inventory == nil {
 		a.Inventory = make(map[ItemKind]int)
 	}
 	a.Inventory[kind] += qty
+	delete(a.BoughtFrom, kind)
 	if len(worn) > 0 {
 		if a.WornSpares == nil {
 			a.WornSpares = make(map[ItemKind][]int)
@@ -166,19 +172,20 @@ func (a *Actor) takeUpUnit(kind ItemKind, held, full int) int {
 // "have some but not enough." Other validation failures return
 // fmt.Errorf-wrapped descriptions.
 func transferItem(_ *World, from, to *Actor, kind ItemKind, qty int) error {
-	return transferUnits(from, to, kind, qty, (*Actor).takeStock)
+	return transferUnits(from, to, kind, qty, (*Actor).takeStock, time.Time{})
 }
 
-// transferUnits is transferItem with the choice of which units go: takeStock or
-// takeNewStock.
-func transferUnits(from, to *Actor, kind ItemKind, qty int, take func(*Actor, ItemKind, int) []int) error {
+// transferUnits is transferItem with the choice of which units go (takeStock or
+// takeNewStock), and with boughtAt: when `to` bought the units of `from`, or the
+// zero time when this is not his own purchase (LLM-1462).
+func transferUnits(from, to *Actor, kind ItemKind, qty int, take func(*Actor, ItemKind, int) []int, boughtAt time.Time) error {
 	if qty <= 0 {
 		return fmt.Errorf("transferItem: qty must be positive (got %d)", qty)
 	}
 	if from.Inventory[kind] < qty {
 		return ErrInsufficientInventory
 	}
-	to.putStock(kind, qty, take(from, kind, qty))
+	to.putBought(kind, qty, take(from, kind, qty), from.DisplayName, boughtAt)
 	recordVisitorProvenance(from, to, kind, qty)
 	creditSellErrand(from, to, kind, qty)
 	return nil

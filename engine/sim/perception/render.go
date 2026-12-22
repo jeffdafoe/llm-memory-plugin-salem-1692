@@ -1255,7 +1255,13 @@ func renderActor(b *strings.Builder, a ActorView) {
 			// barter from the count the pay_with_item gate will actually accept.
 			// It folds after Use ("used to produce stew — not for trade") and
 			// yields to EatHere, which already says not-for-trade.
+			//
+			// Who he bought it of (LLM-1462) comes right after the count, so it reads
+			// with the good and not with the use or the not-for-trade reason.
 			fmt.Fprintf(b, "%s (x%d", sanitizeInline(noun), it.Qty)
+			if it.BoughtOf != "" {
+				fmt.Fprintf(b, ", %s", it.BoughtOf)
+			}
 			switch {
 			case it.Use != "":
 				fmt.Fprintf(b, ", %s", sanitizeInline(it.Use))

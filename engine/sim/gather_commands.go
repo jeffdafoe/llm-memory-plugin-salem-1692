@@ -182,10 +182,7 @@ func applyGatherMint(w *World, actor *Actor, objID VillageObjectID, obj *Village
 		// berries/bare visual so it goes bare.
 		refreshObjectBerryState(w, obj, at)
 	}
-	if actor.Inventory == nil {
-		actor.Inventory = make(map[ItemKind]int)
-	}
-	actor.Inventory[kind] = cur + actual
+	actor.putStock(kind, actual, nil)
 
 	// Equipment service (LLM-648): harvesting your OWN source (the wheat field,
 	// the berry rows) is worked output like a minted batch, so it accrues

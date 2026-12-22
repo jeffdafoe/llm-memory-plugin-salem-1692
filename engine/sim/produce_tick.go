@@ -488,9 +488,6 @@ type produceChange struct {
 // yield, so a recipe always produces its full BatchQty with every booster
 // unmet.
 func landProductionCycle(w *World, actorID ActorID, actor *Actor, act *ProductionActivity, now time.Time) produceChange {
-	if actor.Inventory == nil {
-		actor.Inventory = make(map[ItemKind]int)
-	}
 	total := act.BatchQty
 	if recipe := w.Recipes[act.Item]; recipe != nil {
 		cap := 0
@@ -543,7 +540,7 @@ func landProductionCycle(w *World, actorID ActorID, actor *Actor, act *Productio
 			total += bonus
 		}
 	}
-	actor.Inventory[act.Item] += total
+	actor.putStock(act.Item, total, nil)
 	actor.ProductionActivity = nil
 	actor.ProductionNagAt = now
 	recordRecentProduce(actor, act.Item, total, now)

@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"maps"
 	"regexp"
 	"strings"
 	"time"
@@ -991,6 +992,12 @@ type Actor struct {
 	// actor_inventory.worn_spares.
 	WornSpares map[ItemKind][]int
 
+	// BoughtFrom is who each good in the pack was bought of, and when (LLM-1462). An
+	// entry is there only when every held unit came from purchases of that one
+	// seller; see bought_from.go. Checkpointed as actor_inventory.bought_from and
+	// bought_at. A visitor's is not saved: perception never reads it.
+	BoughtFrom map[ItemKind]Purchase
+
 	// Wearing is the item kinds this actor has on (LLM-800) — a pendant put on
 	// with the Your Pack Wear button. Each kind at most once, and only a kind
 	// the actor holds: the familiar ticker drops a kind whose last unit has
@@ -1740,6 +1747,7 @@ func CloneActor(a *Actor) *Actor {
 		}
 	}
 	cp.WornSpares = cloneWornSpares(a.WornSpares)
+	cp.BoughtFrom = maps.Clone(a.BoughtFrom)
 	cp.Wearing = append([]ItemKind(nil), a.Wearing...)
 	if a.BreakUntil != nil {
 		t := *a.BreakUntil
@@ -2376,6 +2384,9 @@ type ActorSnapshot struct {
 
 	// WornSpares mirrors the live Actor's WornSpares (LLM-1192).
 	WornSpares map[ItemKind][]int
+
+	// BoughtFrom mirrors the live Actor's BoughtFrom (LLM-1462).
+	BoughtFrom map[ItemKind]Purchase
 
 	// Wearing mirrors the live Actor's Wearing (LLM-800) so /pc/me can offer
 	// Wear or Remove per pack row. Copied by snapshotActor.

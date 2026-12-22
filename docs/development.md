@@ -1,189 +1,76 @@
-# ZBBS Development Guide
+# Development
 
-## Environment
+How to build the code and run its tests. The [README](../README.md) says what the project is and how the parts work together.
 
-Apache serves everything on port 80, same as production. No dev servers — you build, Apache serves.
+You cannot run the whole game on your own computer with these steps. There is no working setup for that yet.
 
-| URL | What |
-|-----|------|
-| `http://zbbs.local/` | Landing page (choose terminal or modern) |
-| `http://zbbs.local/api/` | Symfony API via PHP-FPM |
-| `http://zbbs.local/modern/` | Angular SPA (built static files) |
-| `http://zbbs.local/terminal/` | Terminal client (static files) |
+## What is where
 
-Mercure runs on localhost:3000 but is only accessed by the API server-side. It is not exposed through Apache.
+| Path | What's there |
+|------|--------------|
+| `engine/sim/` | The village itself: the world, its rules and its commands |
+| `engine/sim/cmd/engine/` | The program that starts everything |
+| `engine/sim/perception/` | Turns what a villager can see and know into the text the model reads |
+| `engine/sim/handlers/` | Runs a villager's turn: calls the model and does what it asks for |
+| `engine/sim/httpapi/` | The HTTP and WebSocket API that the client uses |
+| `engine/sim/repo/pg/` | Loads the world from PostgreSQL and saves it |
+| `client/scripts/` | The Godot client's code |
+| `client/tests/` | The client's tests |
+| `migrations/` | The database schema (`schema.sql`) and the changes made after it |
 
-**Getting started?** Follow the step-by-step guide for your platform:
-- [Windows (WSL2) Setup](development/windows/)
-- [Linux Setup](development/linux/)
+## What you need
 
-The rest of this document is a reference for day-to-day development.
+- **Go.** `engine/go.mod` names the version. An installed Go from 1.21 on downloads that version when it needs it, unless you turned that off (`GOTOOLCHAIN=local`).
+- **Godot**, the standard build (not .NET). `godot_version` in `infrastructure/group_vars/all.yml` names the version. Use that one: a different version can change the project files.
 
-## Setup Command
+You do not need PostgreSQL. The tests download their own copy and start it when they need it.
 
-After the infrastructure is installed and services are running, `zbbs:setup` configures the BBS and creates the sysop (admin) account:
+## Engine
 
-```bash
-source /etc/profile.d/zbbs.sh && cd /path/to/zbbs/api && php bin/console zbbs:setup
-```
-
-This prompts for the BBS name, tagline, phone number, and sysop credentials. It can only be run once. If you visit the site before running setup, it will show a message directing you to run this command.
-
-## Project Layout
-
-```
-zbbs/
-    api/                    Symfony 7 application
-        public/             Web root (index.php)
-        config/jwt/         JWT keypair
-    clients/
-        landing/            Static HTML landing page
-        modern/             Angular 19 SPA
-        terminal/           Terminal client (vanilla JS + xterm.js)
-            dist/           Built output served by Apache
-            templates/      .ans template files
-    docs/                   Documentation
-    infrastructure/
-        group_vars/         Shared Ansible variables
-        inventory/          Per-environment host/var files
-        playbooks/          setup.yml, deploy.yml
-        roles/              apache, php, postgresql, nodejs, mercure, common
-        templates/          Environment variable templates
-    migrations/             Raw SQL migration files
-```
-
-## Making Changes
-
-### PHP / API
-
-Edit files in `api/`. Clear the Symfony cache to pick up changes:
+Run these in `engine/`:
 
 ```bash
-source /etc/profile.d/zbbs.sh && cd /path/to/zbbs/api && php bin/console cache:clear
+go build ./...
+go vet ./...
+go test ./...
 ```
 
-For routing or config changes, you may also need to restart PHP-FPM:
+`go test -short ./...` leaves out the tests that start PostgreSQL.
+
+GitHub runs the same checks on each pull request, and `go tool govulncheck ./...`, which looks for known vulnerabilities (`.github/workflows/go-tests.yml`).
+
+## Client
+
+Run these from the top of the repository. `godot` is your Godot program; on Windows, use the one with `console` in its name, or you may see no output.
+
+Import the project first. Do it again after you add a file or a `class_name`:
 
 ```bash
-systemctl restart php8.3-fpm
+godot --headless --path client --import
 ```
 
-### Angular / Modern Client
-
-Edit files in `clients/modern/`. Rebuild after changes:
+Check the scripts for errors. This covers each script that the game loads, but not the tests or a new script that nothing uses yet:
 
 ```bash
-cd /path/to/zbbs/clients/modern && ng build
+godot --headless --path client --editor --quit
 ```
 
-The built files land in `clients/modern/dist/modern/browser/` which Apache serves at `/modern/`.
-
-### Terminal Client
-
-Edit files in `clients/terminal/`. The `dist/` directory is what Apache serves. If you have a build step, run it. If it's direct-edit files, just refresh.
-
-### Landing Page
-
-Edit `clients/landing/index.html` directly. Refresh browser.
-
-### Infrastructure
-
-After changing Ansible templates or roles:
+Run one test file:
 
 ```bash
-cd /path/to/zbbs/infrastructure && ansible-playbook -i inventory/local.yml playbooks/setup.yml
+godot --headless --path client --script res://tests/actor_click_test.gd
 ```
 
-## Database
+Read the output of the last two, not only the exit code. The check ends with exit code 0 even when it finds an error, and a test can too, so a line with `SCRIPT ERROR` is a failure.
 
-PostgreSQL 15, accessed via unix socket from PHP-FPM. Database name and credentials are configured in the Ansible inventory.
+GitHub runs every `client/tests/*_test.gd` on each pull request (`.github/workflows/client-tests.yml`).
 
-Connect directly:
+If Godot hangs on Windows, `tools/godot-wsl.sh` does the import, the check and the tests with the Linux Godot in WSL. The top of the script says how to use it.
 
-```bash
-sudo -u postgres psql -d zbbs
-```
+## Database changes
 
-### Migrations
+A change to the database is a pair of files in `migrations/`: `LLM-<ticket>-<name>_up.sql`, and `LLM-<ticket>-<name>_down.sql` to undo it by hand.
 
-Raw SQL files in `migrations/`. Applied via the deploy playbook:
+They run in the order of the ticket number, then of the file name. A migration that needs another one must come after it in that order.
 
-```bash
-cd /path/to/zbbs/infrastructure && ansible-playbook -i inventory/local.yml playbooks/deploy.yml --extra-vars 'run_migrations=true'
-```
-
-## Apache Config
-
-Single vhost on port 80 with path-based routing. The config is generated from Jinja2 templates:
-
-- `roles/apache/templates/site-base.conf.j2` — shared structure (document root, aliases, PHP-FPM handler, rewrite rules)
-- `roles/apache/templates/site-development.conf.j2` — extends base
-- `roles/apache/templates/site-production.conf.j2` — extends base, adds security headers and logging
-
-After template changes, re-run the setup playbook to deploy.
-
-## Environment Variables
-
-Secrets are prompted on first Ansible run and saved to `infrastructure/local-secrets.yml` (gitignored). To re-prompt, run `reinstall.sh` or delete the file.
-
-The deploy playbook renders these into `/etc/profile.d/zbbs.sh` (from `infrastructure/templates/zbbs-env.sh.j2`). PHP-FPM gets the same values from its pool config (`roles/php/templates/php-fpm-pool.conf.j2`).
-
-## Troubleshooting
-
-### Checking Service Status
-
-```bash
-systemctl status apache2 php8.3-fpm postgresql mercure --no-pager
-```
-
-### Checking Logs
-
-Apache error log:
-
-```bash
-tail -20 /var/log/apache2/error.log
-```
-
-Apache access log:
-
-```bash
-tail -20 /var/log/apache2/other_vhosts_access.log
-```
-
-PHP-FPM log:
-
-```bash
-tail -20 /var/log/php8.3-fpm.log
-```
-
-Systemd journal (useful for seeing why services restarted):
-
-```bash
-journalctl -u php8.3-fpm --no-pager -n 20
-```
-
-### API Returns 503
-
-This means Apache can't reach PHP-FPM. Common causes:
-- PHP-FPM is not running (check service status)
-- PHP-FPM pool socket doesn't match Apache config (check `/run/php/` for socket files)
-
-### API Returns 500
-
-Check the Symfony log:
-
-```bash
-tail -30 /path/to/zbbs/api/var/log/dev.log
-```
-
-## Stack
-
-| Component | Version |
-|-----------|---------|
-| PHP | 8.3 |
-| Symfony | 7 |
-| PostgreSQL | 15 |
-| Node.js | 20 |
-| Angular | 19 |
-| Mercure | 0.16 |
-| Apache | Latest |
+The tests in `engine/sim/repo/pg/` load `schema.sql` into an empty database and run every migration on it, so `go test ./sim/repo/pg/` checks a new one. `schema.sql` holds no rows: a migration that changes existing rows must also work when it finds none.

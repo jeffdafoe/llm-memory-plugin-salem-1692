@@ -13,6 +13,7 @@ import (
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/llm"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/perception"
 )
 
 // memorize.go — the memory-writing observation tool (LLM-356), companion to
@@ -207,8 +208,24 @@ func makeMemorizeHandler(writer llm.MemoryWriter) ObservationFn {
 		// failure must not fail the tool — log and return success.
 		pruneMemories(ctx, writer, namespace, in.MemorySlugPrefix, in.ActorID)
 
-		return fmt.Sprintf(memorizeSavedFormat, topic), nil
+		return fmt.Sprintf(memorizeSavedFormat, topic) + purchaseReminder(in.RecallFacts, topic+"\n"+body), nil
 	}
+}
+
+// purchaseReminder tells him who he bought a good of when the note he just saved names
+// one that he carries (LLM-1462), or "" when it names none. A villager who does not
+// remember a purchase makes up where the good came from, and this reaches him as he
+// writes it down: the same topic on the same day replaces the note. It is a reminder
+// and not a check. The note is already saved as he wrote it, and nothing here judges it.
+func purchaseReminder(facts perception.RecallFacts, note string) string {
+	var parts []string
+	for _, p := range matchPurchases(facts, note) {
+		parts = append(parts, fmt.Sprintf("%s, you bought %s", p.Good, p.Of))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "\n\nYou know: " + strings.Join(parts, "; ") + "."
 }
 
 // pruneMemories keeps an NPC's memory notes at or below memoryNoteCap by

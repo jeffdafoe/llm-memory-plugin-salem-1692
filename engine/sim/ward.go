@@ -165,9 +165,6 @@ func returnTentWards(w *World, ownerID ActorID, tent *VillageObject) {
 			log.Printf("sim/ward: tent %s carries %s but its owner %s is gone; the ward is lost", tent.ID, wk.Item, ownerID)
 			continue
 		}
-		if owner.Inventory == nil {
-			owner.Inventory = map[ItemKind]int{}
-		}
-		owner.Inventory[wk.Item]++
+		owner.putStock(wk.Item, 1, nil)
 	}
 }
