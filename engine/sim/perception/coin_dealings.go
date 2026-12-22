@@ -244,6 +244,7 @@ type coinDirection struct {
 	// refundCount / refundTotal: coin returned when an order lapsed (LLM-1015).
 	refundCount int
 	refundTotal int
+	services    sim.CoinServiceTallies
 }
 
 func paidDirection(d sim.CoinDealings) coinDirection {
@@ -257,6 +258,7 @@ func paidDirection(d sim.CoinDealings) coinDirection {
 		workTotal:   d.PaidWorkTotal,
 		refundCount: d.PaidRefundCount,
 		refundTotal: d.PaidRefundTotal,
+		services:    d.PaidServices,
 	}
 }
 
@@ -271,6 +273,7 @@ func receivedDirection(d sim.CoinDealings) coinDirection {
 		workTotal:   d.ReceivedWorkTotal,
 		refundCount: d.ReceivedRefundCount,
 		refundTotal: d.ReceivedRefundTotal,
+		services:    d.ReceivedServices,
 	}
 }
 
@@ -305,11 +308,22 @@ func coinDirectionClause(dir coinDirection) string {
 	case dir.workCount > 0 && dir.workCount >= dir.count:
 		return " for work done"
 	}
+	for i, service := range sim.CoinServices {
+		if n := dir.services[i].Count; n > 0 && n >= dir.count {
+			return " " + coinServiceWords(service)
+		}
+	}
 	// Otherwise name each portion present, the due LAST because its closing ends the
 	// clause.
-	portions := make([]string, 0, 3)
+	portions := make([]string, 0, 4)
 	if p := coinGoodsPortion(dir.goodsCount, dir.goodsTotal, dir.count); p != "" {
 		portions = append(portions, p)
+	}
+	for i, service := range sim.CoinServices {
+		// One service that covers the whole direction has returned above.
+		if one := dir.services[i]; one.Count > 0 {
+			portions = append(portions, fmt.Sprintf("%s of it %s", coinsPhrase(one.Total), coinServiceWords(service)))
+		}
 	}
 	if p := coinWorkPortion(dir.workCount, dir.workTotal, dir.count); p != "" {
 		portions = append(portions, p)
@@ -329,6 +343,22 @@ func coinDirectionClause(dir coinDirection) string {
 		clause += coinDueClosing
 	}
 	return clause
+}
+
+// coinServiceWords says what a service was that some coin bought (LLM-1440). The words are
+// true from both sides of the pair, as coinWorkPortion's are, and also before the service
+// is done: the coin can be a deposit, or the price of a room booked ahead. "for work done"
+// is a wage and would say that the wright has finished.
+func coinServiceWords(service sim.ServiceKind) string {
+	switch service {
+	case sim.ServiceRoom:
+		return "for lodging"
+	case sim.ServiceMending:
+		return "for mending clothes"
+	case sim.ServiceWrightWork:
+		return "for work on a business"
+	}
+	return "for a service"
 }
 
 // joinCoinPortions reads a portion list as speech — "a", "a and b", "a, b and c".

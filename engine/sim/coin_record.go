@@ -153,11 +153,11 @@ const (
 	//   - a lodging auto-charge (LLM-615), marked by lodging_grant. The rebook
 	//     debits the night's rate and extends the room grant in ONE command, so the
 	//     delivery is not merely promised — it is committed with the debit, which
-	//     is a stronger guarantee than the ledger path gives. A stay bought by hand
-	//     goes through that ledger path and classifies here already; the same
-	//     purchase must not read two ways because the backstop settled it instead
-	//     of a negotiation. Forward-only, so rows older than the ticket read
-	//     Unstated.
+	//     is a stronger guarantee than the ledger path gives. What it buys is a
+	//     room, so its kind is CoinPaymentForService (LLM-1440), and so is that of
+	//     a stay bought by hand: the same purchase must not read two ways because
+	//     the backstop settled it instead of a negotiation. Forward-only, so rows
+	//     older than the ticket read Unstated.
 	//
 	// The retroactive read is only sound if a goods marker's presence on a `paid`
 	// row means goods-for-coin and nothing else, so the writers were audited
@@ -183,6 +183,9 @@ const (
 	// A barter or free give reaches the ledger path with Amount 0 and RecordCoinPaid
 	// drops it before any kind is stored, so no zero-coin settlement can be counted
 	// as a purchase.
+	//
+	// Every sale of a service comes down these same paths, with the same markers, and is
+	// CoinPaymentForService.
 	CoinPaymentForGoods
 
 	// CoinPaymentForDue is coin that discharged an obligation rather than buying
@@ -221,6 +224,17 @@ const (
 	// may hand back a second time (ReceivedUnaccountedTotal). Seeded from the
 	// seller-side `refunded` durable row, forward-only.
 	CoinPaymentRefund
+
+	// CoinPaymentForService is coin that bought a service: a room, a mend or the
+	// wright's work (LLM-1440). CoinPayment.Service says which. It is settled on the
+	// same paths as goods and proved by the same markers. What tells the two apart is
+	// the item's capability in the catalog, never the payer's words: the `service` key
+	// on the durable row, or lodging_grant, which only a room has. A ledger row from
+	// before the key reads as goods until it leaves the window.
+	//
+	// The coin may be ahead of the service (a deposit on the wright's work, a room
+	// booked for a later night), so a line about it must not say that it was done.
+	CoinPaymentForService
 )
 
 // CoinPayment is one settled coin transfer between a pair. Amount, time, and what
@@ -246,6 +260,8 @@ type CoinPayment struct {
 	At     time.Time
 	Amount int
 	Kind   CoinPaymentKind
+	// Service is which service a CoinPaymentForService bought, "" on any other kind.
+	Service ServiceKind
 }
 
 // CoinPairRecord is one ORDERED pair's coin history. Paid is what the subject
@@ -345,10 +361,23 @@ func (w *World) CoinRecordWindow() time.Duration {
 // which settlement path ran — never from the payer's stated purpose, which is the
 // untrusted half. See CoinPaymentKind.
 func (w *World) RecordCoinPaid(payerID, payeeID ActorID, amount int, at time.Time, kind CoinPaymentKind) {
-	if w == nil || amount <= 0 || payerID == "" || payeeID == "" || payerID == payeeID {
+	w.recordCoinPayment(payerID, payeeID, CoinPayment{At: at, Amount: amount, Kind: kind})
+}
+
+// RecordCoinPaidForSale is RecordCoinPaid for a sale that may be of a service: service is
+// ServiceKindOf the item sold, and NotAService records it as goods.
+func (w *World) RecordCoinPaidForSale(payerID, payeeID ActorID, amount int, at time.Time, service ServiceKind) {
+	kind := CoinPaymentForGoods
+	if service != NotAService {
+		kind = CoinPaymentForService
+	}
+	w.recordCoinPayment(payerID, payeeID, CoinPayment{At: at, Amount: amount, Kind: kind, Service: service})
+}
+
+func (w *World) recordCoinPayment(payerID, payeeID ActorID, payment CoinPayment) {
+	if w == nil || payment.Amount <= 0 || payerID == "" || payeeID == "" || payerID == payeeID {
 		return
 	}
-	payment := CoinPayment{At: at, Amount: amount, Kind: kind}
 	w.coinPairRecord(payerID, payeeID).appendPaid(payment, w.CoinRecordWindow())
 	w.coinPairRecord(payeeID, payerID).appendReceived(payment, w.CoinRecordWindow())
 }
@@ -428,7 +457,8 @@ func appendCoinPayment(trail []CoinPayment, dropped int, p CoinPayment, window t
 // coin handed over for goods that never came. GoodsCount / GoodsTotal are the subset
 // that bought something and had a delivery against it (LLM-612). WorkCount /
 // WorkTotal are the subset that paid for labor performed (LLM-613). RefundCount /
-// RefundTotal are the subset an order lapse sent back (LLM-1015). The four
+// RefundTotal are the subset an order lapse sent back (LLM-1015). Services are the
+// subsets that bought a service, one for each of CoinServices (LLM-1440). The
 // subsets are disjoint by construction; what is in none of them is
 // CoinPaymentUnstated.
 type CoinDealings struct {
@@ -444,6 +474,7 @@ type CoinDealings struct {
 	PaidWorkTotal   int
 	PaidRefundCount int
 	PaidRefundTotal int
+	PaidServices    CoinServiceTallies
 
 	ReceivedCount       int
 	ReceivedTotal       int
@@ -457,33 +488,67 @@ type CoinDealings struct {
 	ReceivedWorkTotal   int
 	ReceivedRefundCount int
 	ReceivedRefundTotal int
+	ReceivedServices    CoinServiceTallies
+}
+
+// CoinServiceTally is how many payments of one direction bought one service, and how much
+// they came to.
+type CoinServiceTally struct {
+	Count int
+	Total int
+}
+
+// CoinServiceTallies holds one tally for each of CoinServices, in that order.
+type CoinServiceTallies [len(CoinServices)]CoinServiceTally
+
+// add counts one payment. A service this build does not know counts as ServiceOther, the
+// last one.
+func (s *CoinServiceTallies) add(service ServiceKind, amount int) {
+	at := len(CoinServices) - 1
+	for i, known := range CoinServices {
+		if known == service {
+			at = i
+		}
+	}
+	s[at].Count++
+	s[at].Total += amount
+}
+
+// Sum is every service together.
+func (s CoinServiceTallies) Sum() CoinServiceTally {
+	var all CoinServiceTally
+	for _, one := range s {
+		all.Count += one.Count
+		all.Total += one.Total
+	}
+	return all
 }
 
 // Accounted reports how many of a direction's payments the engine can say bought
-// something — goods delivered or labor performed. It is the test for whether the
+// something — goods delivered, a service or labor performed. It is the test for whether the
 // "nothing came back the other way" tail is safe to write, which is why it exists as
 // a named idea rather than an addition at the call site: a due is deliberately NOT
 // counted, because coin that discharged a levy genuinely had nothing come back and
 // the due clause says so in its own words.
 func (d CoinDealings) PaidAccounted() int {
-	return d.PaidGoodsCount + d.PaidWorkCount + d.PaidRefundCount
+	return d.PaidGoodsCount + d.PaidWorkCount + d.PaidRefundCount + d.PaidServices.Sum().Count
 }
 
 // ReceivedAccounted is PaidAccounted for the other direction.
 func (d CoinDealings) ReceivedAccounted() int {
-	return d.ReceivedGoodsCount + d.ReceivedWorkCount + d.ReceivedRefundCount
+	return d.ReceivedGoodsCount + d.ReceivedWorkCount + d.ReceivedRefundCount + d.ReceivedServices.Sum().Count
 }
 
 // ReceivedUnaccountedTotal is the coin the peer handed the subject that the
 // engine cannot say bought anything — the Unstated portion: a tip, a gift, a
 // debt paid across a table, a deposit paid by hand. It is the only coin a
-// refund can hand back: goods delivered, work done and a due settled all had
+// refund can hand back: goods, services, work done and a due settled all have
 // their return, and an order that failed is refunded by the engine itself —
-// which is why that refund (LLM-1015) is excluded here too. The four subsets
+// which is why that refund (LLM-1015) is excluded here too. The subsets
 // are disjoint and each lies inside the direction's total,
 // so the difference is never negative.
 func (d CoinDealings) ReceivedUnaccountedTotal() int {
-	return d.ReceivedTotal - d.ReceivedGoodsTotal - d.ReceivedWorkTotal - d.ReceivedDueTotal - d.ReceivedRefundTotal
+	return d.ReceivedTotal - d.ReceivedGoodsTotal - d.ReceivedWorkTotal - d.ReceivedDueTotal - d.ReceivedRefundTotal - d.ReceivedServices.Sum().Total
 }
 
 // Any reports whether any coin passed either way inside the window.
@@ -540,11 +605,13 @@ func coinDealingsFrom(record map[ActorID]map[ActorID]*CoinPairRecord, window tim
 	d.PaidGoodsCount, d.PaidGoodsTotal = paid.goodsCount, paid.goodsTotal
 	d.PaidWorkCount, d.PaidWorkTotal = paid.workCount, paid.workTotal
 	d.PaidRefundCount, d.PaidRefundTotal = paid.refundCount, paid.refundTotal
+	d.PaidServices = paid.services
 	d.ReceivedCount, d.ReceivedTotal, d.ReceivedAllSingle = received.count, received.total, received.allSingle
 	d.ReceivedDueCount, d.ReceivedDueTotal = received.dueCount, received.dueTotal
 	d.ReceivedGoodsCount, d.ReceivedGoodsTotal = received.goodsCount, received.goodsTotal
 	d.ReceivedWorkCount, d.ReceivedWorkTotal = received.workCount, received.workTotal
 	d.ReceivedRefundCount, d.ReceivedRefundTotal = received.refundCount, received.refundTotal
+	d.ReceivedServices = received.services
 	d.PaidAtLeast = rec.DroppedPaid > 0
 	d.ReceivedAtLeast = rec.DroppedReceived > 0
 	return d
@@ -573,6 +640,7 @@ type coinTally struct {
 	// refundCount / refundTotal: coin returned when an order lapsed (LLM-1015).
 	refundCount int
 	refundTotal int
+	services    CoinServiceTallies
 }
 
 // tallyCoinPayments sums the entries at or after cutoff.
@@ -600,6 +668,8 @@ func tallyCoinPayments(trail []CoinPayment, cutoff time.Time) coinTally {
 		case CoinPaymentRefund:
 			t.refundCount++
 			t.refundTotal += p.Amount
+		case CoinPaymentForService:
+			t.services.add(p.Service, p.Amount)
 		}
 	}
 	if t.count == 0 {
@@ -777,6 +847,19 @@ type CoinPaymentRow struct {
 	// recordOrderBalancePaid). Its PRESENCE is the fourth goods classification: the
 	// goods are handed over in the same command. Forward-only; never parsed.
 	OrderBalance string
+	// Service is the ServiceKind of what a sale sold, "" for goods and for a row from
+	// before LLM-1440. It never makes a sale of a row by itself: it only says what a row
+	// with one of the markers above bought.
+	Service string
+}
+
+// service says which service the sale on a `paid` row sold. A lodging_grant row is always
+// a room, so those from before the `service` key are known too.
+func (row CoinPaymentRow) service() ServiceKind {
+	if strings.TrimSpace(row.LodgingGrant) != "" {
+		return ServiceRoom
+	}
+	return ServiceKind(strings.TrimSpace(row.Service))
 }
 
 // coinPaymentKindFromRow classifies a seeded row the way the live subscribers do,
@@ -799,8 +882,8 @@ type CoinPaymentRow struct {
 //
 // The two goods markers name different settlements of the same shape, so they share
 // an arm rather than a kind: a pay-with-item entry that settled ACCEPTED, and a
-// lodging grant the engine extended as it took the coin. Both are goods for coin
-// with a delivery against them, which is the whole content of the classification.
+// lodging grant the engine extended as it took the coin. Both are a sale; what was
+// sold, goods or a service, is row.service (LLM-1440).
 func coinPaymentKindFromRow(row CoinPaymentRow) CoinPaymentKind {
 	if row.Source == CoinPaymentSourceLabored {
 		return CoinPaymentForWork
@@ -812,6 +895,9 @@ func coinPaymentKindFromRow(row CoinPaymentRow) CoinPaymentKind {
 		return CoinPaymentForDue
 	}
 	if strings.TrimSpace(row.LedgerID) != "" || strings.TrimSpace(row.LodgingGrant) != "" || strings.TrimSpace(row.CarterLeg) != "" || strings.TrimSpace(row.OrderBalance) != "" {
+		if row.service() != NotAService {
+			return CoinPaymentForService
+		}
 		return CoinPaymentForGoods
 	}
 	return CoinPaymentUnstated
@@ -866,7 +952,11 @@ func (w *World) rehydrateCoinRecordOnLoad(ctx context.Context) error {
 		// A row whose markers are absent or malformed still belongs in the tally —
 		// the payment is true, only its classification is lost, and that degrades to
 		// exactly the pre-classification behaviour.
-		w.RecordCoinPaid(payerID, payeeID, amount, row.At, coinPaymentKindFromRow(row))
+		payment := CoinPayment{At: row.At, Amount: amount, Kind: coinPaymentKindFromRow(row)}
+		if payment.Kind == CoinPaymentForService {
+			payment.Service = row.service()
+		}
+		w.recordCoinPayment(payerID, payeeID, payment)
 	}
 	if pairs := countCoinPairs(w.CoinRecord); pairs > 0 || unresolved > 0 || ambiguous > 0 {
 		log.Printf("sim: seeded coin record for %d pair(s) from %d durable payment row(s) (%d counterpart(ies) unresolved, %d ambiguous, %d malformed)",

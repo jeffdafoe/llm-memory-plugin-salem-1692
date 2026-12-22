@@ -3341,8 +3341,14 @@ func selfActionLine(a SelfActionView, nouns itemNouns) string {
 				guest = "a guest"
 			}
 			return "You showed " + guest + " to a room for " + sanitizeInline(a.Text)
+		case sim.ServiceWrightWork:
+			return "You " + sanitizeInline(a.WrightWork)
 		}
-		line := "You delivered " + sanitizeInline(a.Text)
+		verb := "You delivered "
+		if a.DeliveredService == sim.ServiceOther {
+			verb = "You provided "
+		}
+		line := verb + sanitizeInline(a.Text)
 		if a.CounterpartyName != "" {
 			line += " to " + sanitizeInline(a.CounterpartyName)
 		}

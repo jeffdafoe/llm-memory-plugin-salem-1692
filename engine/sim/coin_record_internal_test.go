@@ -543,10 +543,9 @@ func assertMarkerWrittenOnlyBy(t *testing.T, marker, writer string, readers ...s
 // left unnamed costs only the register.
 //
 // The lodging row is the third ActionTypePaid writer (sim/lodger_rebook.go). Since
-// LLM-615 it carries lodging_grant and reads as goods: the rebook takes the night's
-// rate and extends the room grant in one command, so the occupancy is delivered
-// against the coin, and a stay bought by hand settles through the ledger as goods
-// already. A lodging row written BEFORE that ticket carries no marker and must still
+// LLM-615 it carries lodging_grant and reads as a sale: the rebook takes the night's
+// rate and extends the room grant in one command, so the occupancy is given
+// against the coin. What it sold is a room (LLM-1440). A lodging row written BEFORE that ticket carries no marker and must still
 // read Unstated — the forward-only half, and the state of every such row in
 // production.
 func TestCoinPaymentKindFromRow(t *testing.T) {
@@ -561,10 +560,15 @@ func TestCoinPaymentKindFromRow(t *testing.T) {
 		{"a rate that settled nothing", CoinPaymentRow{RateSettled: "0"}, CoinPaymentUnstated},
 		{"an unparseable rate", CoinPaymentRow{RateSettled: "nonsense"}, CoinPaymentUnstated},
 		{"an unparseable rate on a ledger row", CoinPaymentRow{RateSettled: "nonsense", LedgerID: "881"}, CoinPaymentForGoods},
-		{"a nightly lodging auto-charge", CoinPaymentRow{CounterpartyName: "John Ellis", LodgingGrant: "tavern"}, CoinPaymentForGoods},
+		{"a nightly lodging auto-charge", CoinPaymentRow{CounterpartyName: "John Ellis", LodgingGrant: "tavern"}, CoinPaymentForService},
 		{"a lodging row from before the marker", CoinPaymentRow{CounterpartyName: "John Ellis"}, CoinPaymentUnstated},
 		{"a due settled on a lodging row — the due still wins", CoinPaymentRow{RateSettled: "1", LodgingGrant: "tavern"}, CoinPaymentForDue},
-		{"an unparseable rate on a lodging row", CoinPaymentRow{RateSettled: "nonsense", LodgingGrant: "tavern"}, CoinPaymentForGoods},
+		{"an unparseable rate on a lodging row", CoinPaymentRow{RateSettled: "nonsense", LodgingGrant: "tavern"}, CoinPaymentForService},
+		{"a ledger sale of a service", CoinPaymentRow{LedgerID: "881", Service: "mending"}, CoinPaymentForService},
+		{"the rest of the price of a service", CoinPaymentRow{OrderBalance: "7", Service: "wright_work"}, CoinPaymentForService},
+		{"a due on a service row — the due still wins", CoinPaymentRow{RateSettled: "1", LedgerID: "881", Service: "mending"}, CoinPaymentForDue},
+		{"a service on a row that is no sale", CoinPaymentRow{Service: "mending"}, CoinPaymentUnstated},
+		{"a refund of a service", CoinPaymentRow{Source: CoinPaymentSourceRefunded, Service: "mending"}, CoinPaymentRefund},
 		// A wage is read off the row type, so it outranks every marker-based arm.
 		{"a completed labor contract", CoinPaymentRow{Source: CoinPaymentSourceLabored, CounterpartyName: "Josiah Thorne"}, CoinPaymentForWork},
 		{"whitespace is not a ledger id", CoinPaymentRow{LedgerID: "  "}, CoinPaymentUnstated},
@@ -742,5 +746,33 @@ func TestRehydrateCoinRecordOnLoad_OrderBalanceAndRefund(t *testing.T) {
 	}
 	if k := coinPaymentKindFromRow(CoinPaymentRow{Source: CoinPaymentSourceRefunded, LedgerID: "3"}); k != CoinPaymentRefund {
 		t.Errorf("refunded row kind = %v, want refund (the source decides, not a stray marker)", k)
+	}
+}
+
+// LLM-1440: the seed keeps which service a row sold. A ledger row from before the key is
+// goods, as it was; a lodging row is a room with or without the key; and a service that
+// this build does not know is counted, not dropped.
+func TestRehydrateCoinRecordOnLoad_Services(t *testing.T) {
+	at := time.Now().Add(-time.Hour)
+	w := newCoinWorld(0)
+	w.Actors = map[ActorID]*Actor{"hannah": {ID: "hannah", DisplayName: "Hannah"}, "lewis": {ID: "lewis", DisplayName: "Lewis"}}
+	row := func(amount string, more CoinPaymentRow) CoinPaymentRow {
+		more.ActorID, more.CounterpartyActorID, more.At, more.Amount = "hannah", "lewis", at, amount
+		return more
+	}
+	w.repo.CoinRecords = &stubCoinRecordsRepo{rows: []CoinPaymentRow{
+		row("1", CoinPaymentRow{LedgerID: "1"}),
+		row("2", CoinPaymentRow{LodgingGrant: "inn"}),
+		row("4", CoinPaymentRow{LedgerID: "2", Service: string(ServiceRoom)}),
+		row("8", CoinPaymentRow{LedgerID: "3", Service: string(ServiceWrightWork)}),
+		row("16", CoinPaymentRow{LedgerID: "4", Service: "haircut"}),
+	}}
+	if err := w.rehydrateCoinRecordOnLoad(context.Background()); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	d := w.CoinDealingsFor("hannah", "lewis", time.Now())
+	want := CoinServiceTallies{{Count: 2, Total: 6}, {}, {Count: 1, Total: 8}, {Count: 1, Total: 16}}
+	if d.PaidGoodsTotal != 1 || d.PaidServices != want || d.PaidAccounted() != 5 {
+		t.Errorf("dealings = %+v, want 1 coin for goods and services %+v", d, want)
 	}
 }

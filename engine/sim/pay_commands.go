@@ -282,7 +282,7 @@ func Pay(buyerID ActorID, recipientName string, amount int, forText string, at t
 			// same receipt — the record carries no purpose, so a second refund of
 			// the same coin passes while the total still covers it (code_review).
 			// The bound is the UNACCOUNTED part of what came in — bare-pay coin
-			// only. Coin that bought delivered goods, paid a wage or settled a
+			// only. Coin that bought goods or a service, paid a wage or settled a
 			// due had its return, and an order that failed is refunded by the
 			// engine itself; the shipped bound on the whole received total let
 			// the Lewis case through, because Josiah had bought 7 coins of
@@ -299,12 +299,12 @@ func Pay(buyerID ActorID, recipientName string, amount int, forText string, at t
 					)
 				case refundable == 0:
 					return nil, fmt.Errorf(
-						"every coin %s has paid you %s bought goods, paid for work or settled a due — there is none to hand back.",
+						"every coin %s has paid you %s bought goods or a service, paid for work, settled a due or came back from an order that lapsed — there is none to hand back.",
 						seller.DisplayName, window,
 					)
 				case refundable < amount:
 					return nil, fmt.Errorf(
-						"%s has paid you only %s %s not for goods, work or a due — you cannot hand back more than that.",
+						"%s has paid you only %s %s that can be handed back — you cannot hand back more than that.",
 						seller.DisplayName, coinsPhrase(refundable), window,
 					)
 				}

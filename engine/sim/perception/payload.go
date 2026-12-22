@@ -1779,7 +1779,10 @@ type SelfActionView struct {
 	// DeliveredService says which service a delivered entry records, so that the trail
 	// does not call a room or a mend a delivery of goods (LLM-1431).
 	DeliveredService sim.ServiceKind
-	At               time.Time
+	// WrightWork is what a delivered entry of the wright did (sim.WrightWorkWords):
+	// "mended Hannah Boggs's business". "" for every other entry.
+	WrightWork string
+	At         time.Time
 
 	// FoundShut marks an ActionTypeWalked entry whose destination business the
 	// subject still remembers finding shut (ObservedClosed, within TTL). The trail

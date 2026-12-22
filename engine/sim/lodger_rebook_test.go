@@ -343,11 +343,11 @@ func TestRebook_WritesDurableAudit(t *testing.T) {
 // restart and HELD it afterwards — "## Coin between you and those here" answered
 // differently depending on uptime.
 //
-// ForGoods, not Unstated: the debit and the grant extension commit in one command,
-// so a night's occupancy is delivered against the coin. The durable row carries
+// A room sold, not Unstated: the debit and the grant extension commit in one command,
+// so a night's occupancy is given against the coin. The durable row carries
 // lodging_grant to say so, which is what keeps this live classification and a
 // post-restart seed from disagreeing.
-func TestRebook_CreditsTheCoinRecordAsGoods(t *testing.T) {
+func TestRebook_CreditsTheCoinRecordAsARoom(t *testing.T) {
 	lodger := rebookLodger("jefferey", 10, 2, rebookNow.Add(3*time.Hour))
 	keeper := rebookKeeper("hannah")
 	w := rebookTestWorld(28, 11, lodger, keeper) // nightly = 4
@@ -362,8 +362,8 @@ func TestRebook_CreditsTheCoinRecordAsGoods(t *testing.T) {
 	if paid == nil || len(paid.Paid) != 1 || len(paid.Received) != 0 {
 		t.Fatalf("lodger's record = %+v, want exactly one Paid and no Received", paid)
 	}
-	if paid.Paid[0].Amount != 4 || paid.Paid[0].Kind != CoinPaymentForGoods {
-		t.Errorf("lodger's payment = %+v, want amount 4 kind ForGoods", paid.Paid[0])
+	if paid.Paid[0].Amount != 4 || paid.Paid[0].Kind != CoinPaymentForService || paid.Paid[0].Service != ServiceRoom {
+		t.Errorf("lodger's payment = %+v, want amount 4 for a room", paid.Paid[0])
 	}
 	if !paid.Paid[0].At.Equal(rebookNow) {
 		t.Errorf("payment At = %v, want the sweep's now %v", paid.Paid[0].At, rebookNow)
@@ -372,8 +372,8 @@ func TestRebook_CreditsTheCoinRecordAsGoods(t *testing.T) {
 	if received == nil || len(received.Received) != 1 || len(received.Paid) != 0 {
 		t.Fatalf("keeper's record = %+v, want exactly one Received and no Paid", received)
 	}
-	if received.Received[0].Amount != 4 || received.Received[0].Kind != CoinPaymentForGoods {
-		t.Errorf("keeper's receipt = %+v, want amount 4 kind ForGoods", received.Received[0])
+	if received.Received[0].Amount != 4 || received.Received[0].Kind != CoinPaymentForService || received.Received[0].Service != ServiceRoom {
+		t.Errorf("keeper's receipt = %+v, want amount 4 for a room", received.Received[0])
 	}
 }
 
@@ -480,8 +480,8 @@ func TestRebook_RejectedEnqueueUnderstatesRatherThanDiverging(t *testing.T) {
 	if paid == nil || len(paid.Paid) != 1 {
 		t.Fatalf("live record = %+v, want the payment held despite the failed append", paid)
 	}
-	if paid.Paid[0].Kind != CoinPaymentForGoods {
-		t.Errorf("kind = %v, want ForGoods — a lost append loses the payment and its meaning together, never one without the other", paid.Paid[0].Kind)
+	if paid.Paid[0].Kind != CoinPaymentForService {
+		t.Errorf("kind = %v, want ForService — a lost append loses the payment and its meaning together, never one without the other", paid.Paid[0].Kind)
 	}
 }
 
