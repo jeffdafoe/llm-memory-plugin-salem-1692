@@ -26,7 +26,7 @@ import (
 // clause. A restart mid-call loses the call; the persisted Payload stays empty for
 // that visit. Nothing retries — the next messenger visit makes a fresh call.
 
-// messengerNewsLLMModel is the VA the news call routes to: Opus 5.5 with no system
+// messengerNewsLLMModel is the VA the news call routes to: an Opus model with no system
 // prompt and no dreams. Chosen over salem-generic (gpt-5.4-mini) after a live probe
 // on 2026-10-02: the small model returned the same three famous 1692 headlines for
 // any date, months stale and with a factual error; Opus returned events timely for
