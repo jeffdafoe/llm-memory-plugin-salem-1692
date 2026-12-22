@@ -373,6 +373,10 @@ type PayOfferWarrantReason struct {
 	// collected (LLM-1428). Set, like Deposit, on the projection from the ledger that
 	// the seller's prompt reads, not on the wake-up warrant.
 	Service ServiceKind
+	// BookedNight names the first night of a room offered for a later night ("tomorrow
+	// night"), so the keeper does not take it for tonight (LLM-1431). "" otherwise. Set
+	// where Service is.
+	BookedNight string
 	// PayItems are the goods the buyer offered to pay WITH (barter leg,
 	// ZBBS-HOME-393). Empty for a pure-coin offer. Carried on the warrant
 	// so the seller's offer-decision section (renderPayOffers) can show

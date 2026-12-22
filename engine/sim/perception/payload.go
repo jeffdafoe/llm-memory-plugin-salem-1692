@@ -1069,6 +1069,7 @@ type StockShortfall struct {
 // from the snapshot — defensive).
 type OrderView struct {
 	ID            sim.OrderID
+	Room          bool // the order is a room to be checked in to, not goods (LLM-1431)
 	Item          sim.ItemKind
 	Qty           int
 	BuyerName     string
@@ -1305,8 +1306,10 @@ type ResolvedOfferView struct {
 	Service sim.ServiceKind
 
 	// Booking is set on an accepted offer for a room that is paid for and not yet the
-	// guest's. A room without it is theirs already.
-	Booking *RoomBookingView
+	// guest's. RoomGiven is set when the room is theirs. With neither, the order of the
+	// sale is not in the snapshot, and the line says only that the room is paid for.
+	Booking   *RoomBookingView
+	RoomGiven bool
 
 	// SellerStock is how many of Item the seller can spare now, and SellerHoldsMore
 	// that he holds others he does not sell (LLM-1424); SellerStocks says the

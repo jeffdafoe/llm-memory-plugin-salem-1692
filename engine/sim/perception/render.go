@@ -3691,13 +3691,13 @@ func renderPendingDeliveriesToMe(b *strings.Builder, orders []OrderView, today, 
 			waiting = append(waiting, o)
 		}
 	}
-	renderOrdersWaitingOn(b, waiting, now)
+	renderOrdersWaitingOn(b, waiting, today, now)
 	renderOverdueOrders(b, overdue)
 }
 
 // renderOrdersWaitingOn writes the buyer's "## Orders you're waiting on"
 // section — one line per order still within its delivery window.
-func renderOrdersWaitingOn(b *strings.Builder, orders []OrderView, now time.Time) {
+func renderOrdersWaitingOn(b *strings.Builder, orders []OrderView, today, now time.Time) {
 	if len(orders) == 0 {
 		return
 	}
@@ -3732,6 +3732,11 @@ func renderOrdersWaitingOn(b *strings.Builder, orders []OrderView, now time.Time
 		// the seller the goods (LLM-512). "owes you" is unflippable. The count is
 		// always shown so the singular reads naturally ("owes you 1 shovel").
 		fmt.Fprintf(b, "- #%d: %s owes you %d %s", uint64(o.ID), seller, o.Qty, o.qtyNoun())
+		// A room for a later night: name it, or the guest waits for it tonight. The words
+		// are those of the keeper's own list (renderFutureReservations).
+		if o.Room && startOfUTCDay(o.ReadyBy).After(today) {
+			fmt.Fprintf(b, " — booked for %s", o.ReadyBy.Format("Mon Jan 2"))
+		}
 		// Partial-payment commission (LLM-357): the balance the buyer still owes
 		// and must bring to collect.
 		b.WriteString(balanceClause(o, true))
@@ -3757,6 +3762,11 @@ func renderOverdueOrders(b *strings.Builder, orders []OrderView) {
 	b.WriteString("## Overdue — paid but not delivered\n")
 	for _, o := range orders {
 		seller := sanitizeInline(o.SellerName)
+		if o.Room {
+			fmt.Fprintf(b, "- #%d: %s owes you %d %s — booked for %s, and you have not been checked in\n",
+				uint64(o.ID), seller, o.Qty, o.qtyNoun(), o.ReadyBy.Format("Mon Jan 2"))
+			continue
+		}
 		// Same explicit "<seller> owes you" direction as renderOrdersWaitingOn
 		// (LLM-512) — the buyer is owed the goods, never the debtor.
 		fmt.Fprintf(b, "- #%d: %s owes you %d %s — was due %s, still not delivered\n",
@@ -4205,6 +4215,9 @@ func renderPayOffers(b *strings.Builder, offers []sim.PayOfferWarrantReason, nam
 		}
 		if o.Service != sim.NotAService {
 			disposition = "" // a room, a mend or work done is neither kept nor consumed
+		}
+		if o.BookedNight != "" {
+			disposition = ", booked ahead " + fromNight(o.Qty, o.BookedNight)
 		}
 		buyer := nameOf(o.Buyer)
 		item := nouns.count(o.Item, o.Qty)
@@ -5234,26 +5247,29 @@ func settledServiceState(o ResolvedOfferView, seller string) string {
 	switch {
 	case o.Service == sim.ServiceMending:
 		return "your clothes are mended, good as new. " + dealDone
-	case o.Service == sim.ServiceRoom && o.Booking == nil:
-		if o.Qty > 1 {
-			return fmt.Sprintf("the room is yours from tonight, for all %d nights. %s", o.Qty, dealDone)
-		}
-		return "the room is yours for tonight. " + dealDone
-	case o.Service == sim.ServiceRoom && o.Booking.StaysOn:
+	case o.RoomGiven:
+		// "Now" and not "tonight": a sale just before midnight is still read after it.
+		return "the room is yours now. " + dealDone
+	case o.Booking != nil && o.Booking.StaysOn:
 		return "it follows straight on from your stay, so you keep the room you have. " + alreadyPaid
-	case o.Service == sim.ServiceRoom:
-		from := "for"
-		if o.Qty > 1 {
-			from = "from"
-		}
-		return fmt.Sprintf("your room is booked %s %s, and %s will check you in then. You've already booked it, so don't offer for it again",
-			from, o.Booking.Night, seller)
+	case o.Booking != nil:
+		return fmt.Sprintf("your room is booked %s, and %s will check you in then. You've already booked it, so don't offer for it again",
+			fromNight(o.Qty, o.Booking.Night), seller)
 	case o.DeliveryPending:
 		return "it is still to come. " + alreadyPaid
 	default:
 		// A service this function does not know: true whatever it is.
 		return "it is paid for. " + dealDone
 	}
+}
+
+// fromNight joins a booked night to the words before it: "for tomorrow night", and for
+// several nights "from tomorrow night".
+func fromNight(nights int, night string) string {
+	if nights > 1 {
+		return "from " + night
+	}
+	return "for " + night
 }
 
 // shortGoodPhrase completes "they …" for a good the seller could not cover. LLM-303: at

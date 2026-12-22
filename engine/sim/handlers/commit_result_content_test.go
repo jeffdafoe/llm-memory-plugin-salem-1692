@@ -334,7 +334,7 @@ func TestCommitResultContent_SettledQuoteTake(t *testing.T) {
 			name:   "lodging booking that lengthens a stay",
 			vc:     ValidatedCall{Name: "pay_with_item", DecodedArgs: PayWithItemArgs{Seller: "John Ellis", Item: "nights_stay", Qty: 1, Amount: 4, QuoteID: 1}},
 			result: sim.PayWithItemResult{State: sim.PayLedgerStateAccepted, FastPath: true, Booked: true, StaysOn: true},
-			want:   "[ok] Settled on the spot — you pay John Ellis 4 coins for 1 nights_stay. That night follows straight on from your stay — you keep the room you have." + steer,
+			want:   "[ok] Settled on the spot — you pay John Ellis 4 coins for 1 nights_stay. It follows straight on from your stay — you keep the room you have." + steer,
 		},
 		{
 			// A free quote (~0 coins) must not render "you pay 0 coins".

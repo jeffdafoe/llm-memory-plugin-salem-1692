@@ -113,8 +113,8 @@ var serviceDepositCases = []serviceDepositCase{
 		wantLine: "Hannah Boggs offers 16 coins for 1 mending (offer id 77)"},
 	{name: "a room tonight, 8 down", item: "nights_stay", deposit: 8, paidNow: 16,
 		wantLine: "Hannah Boggs offers 16 coins for 1 night's stay (offer id 77)"},
-	{name: "a room booked ahead, 8 down", item: "nights_stay", deposit: 8, inDays: 3, paidNow: 16,
-		wantLine: "Hannah Boggs offers 16 coins for 1 night's stay (offer id 77)"},
+	{name: "a room booked ahead, 8 down", item: "nights_stay", deposit: 8, inDays: 1, paidNow: 16,
+		wantLine: "Hannah Boggs offers 16 coins for 1 night's stay, booked ahead for tomorrow night (offer id 77)"},
 }
 
 // offerService puts the offer on the ledger of a live world. It is written there
@@ -126,6 +126,7 @@ func (tc serviceDepositCase) offerService(t *testing.T) (*sim.World, func(), tim
 	now := time.Now().UTC()
 	send(t, w, func(world *sim.World) (any, error) { return sim.EnsureColocatedHuddle("hannah", now).Fn(world) })
 	send(t, w, func(world *sim.World) (any, error) {
+		world.Settings.Location = time.UTC // ReadyBy below is a UTC date
 		e := &sim.PayLedgerEntry{
 			ID: 77, BuyerID: "hannah", SellerID: "lewis", ItemKind: tc.item, Qty: 1, Amount: 16, Deposit: tc.deposit,
 			ConsumerIDs: []sim.ActorID{"hannah"}, State: sim.PayLedgerStatePending,

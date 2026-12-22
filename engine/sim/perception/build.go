@@ -4845,6 +4845,7 @@ func buildPendingOrderViews(snap *sim.Snapshot, subject sim.ActorID) (fromMe, to
 			ReadyBy:     o.ReadyBy,
 			BalanceDue:  sim.OrderBalanceDue(o),
 			DepositPaid: o.Deposit,
+			Room:        itemGrantsLodging(snap, o.Item),
 		}
 		// Only populate ConsumerNames when there's more than just
 		// the implicit buyer-as-consumer entry.
@@ -5260,15 +5261,19 @@ func buildRecentlyResolvedOffersFromMe(snap *sim.Snapshot, subject sim.ActorID, 
 		}
 		service := sim.ServiceKindOf(snap.ItemKinds, e.ItemKind)
 		var booking *RoomBookingView
+		roomGiven := false
 		if accepted && service == sim.ServiceRoom {
-			o := orderByLedger[e.ID]
-			if o != nil && o.State != sim.OrderStateReady && o.State != sim.OrderStateDelivered {
-				// The booking lapsed. Its own notice says what came back, as for the
-				// wright's work above, and "the room is yours" would be wrong.
-				continue
-			}
-			if o != nil && o.State == sim.OrderStateReady {
-				booking = &RoomBookingView{Night: nightPhrase(o.ReadyBy, snap.LocalDateUTC), StaysOn: orderContinuesStay(snap, o)}
+			if o := orderByLedger[e.ID]; o != nil {
+				switch o.State {
+				case sim.OrderStateDelivered:
+					roomGiven = true
+				case sim.OrderStateReady:
+					booking = &RoomBookingView{Night: nightPhrase(o.ReadyBy, snap.LocalDateUTC), StaysOn: orderContinuesStay(snap, o)}
+				default:
+					// The booking lapsed. Its own notice says what came back
+					// (BookingLapsedChange), as for the wright's work above.
+					continue
+				}
 			}
 		}
 		views = append(views, ResolvedOfferView{
@@ -5287,6 +5292,7 @@ func buildRecentlyResolvedOffersFromMe(snap *sim.Snapshot, subject sim.ActorID, 
 			Work:            work,
 			Service:         service,
 			Booking:         booking,
+			RoomGiven:       roomGiven,
 			KeptUnits:       e.KeptUnits,
 			SellerStock:     sellerStock.Spare,
 			SellerHoldsMore: sellerStock.HoldsMore,
@@ -5305,7 +5311,7 @@ func nightPhrase(night, today time.Time) string {
 	switch {
 	case night.IsZero() || today.IsZero():
 		return "the night agreed"
-	case !night.After(today):
+	case night.Equal(today):
 		return "tonight"
 	case night.Equal(today.AddDate(0, 0, 1)):
 		return "tomorrow night"
@@ -5924,6 +5930,11 @@ func buildPayOffersForMe(snap *sim.Snapshot, subject sim.ActorID, resolvedThisTi
 		if sim.DepositHonored(snap.ItemKinds, e, offerIsCommissionShaped(snap, subject, e)) {
 			deposit = e.Deposit
 		}
+		service := sim.ServiceKindOf(snap.ItemKinds, e.ItemKind)
+		bookedNight := ""
+		if service == sim.ServiceRoom && e.ReadyBy.After(snap.LocalDateUTC) {
+			bookedNight = nightPhrase(e.ReadyBy, snap.LocalDateUTC)
+		}
 		offers = append(offers, sim.PayOfferWarrantReason{
 			LedgerID:    e.ID,
 			Buyer:       e.BuyerID,
@@ -5932,7 +5943,8 @@ func buildPayOffersForMe(snap *sim.Snapshot, subject sim.ActorID, resolvedThisTi
 			Lines:       e.Lines,
 			Amount:      e.Amount,
 			Deposit:     deposit,
-			Service:     sim.ServiceKindOf(snap.ItemKinds, e.ItemKind),
+			Service:     service,
+			BookedNight: bookedNight,
 			PayItems:    e.PayItems,
 			ConsumeNow:  e.ConsumeNow,
 			ConsumerIDs: e.ConsumerIDs,

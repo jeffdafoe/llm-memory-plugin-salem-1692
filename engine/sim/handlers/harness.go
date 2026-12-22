@@ -2341,7 +2341,7 @@ func settledPayContent(args PayWithItemArgs, r sim.PayWithItemResult, clampNote 
 	switch {
 	case r.Booked && r.StaysOn:
 		// LLM-1431: nobody checks in a guest who is in the room already.
-		b.WriteString(" That night follows straight on from your stay — you keep the room you have.")
+		b.WriteString(" It follows straight on from your stay — you keep the room you have.")
 	case r.Booked:
 		b.WriteString(" Your lodging is booked — the keeper will see you checked in.")
 	}

@@ -34,7 +34,7 @@ func init() {
 		perceptionScenario{
 			name: "guest_room_just_taken",
 			summary: "LLM-1431: Ezekiel a minute after he paid John Ellis for a room tonight. The settled-offers line says the room " +
-				"is his tonight.",
+				"is his now.",
 			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return guestAfterRoomSale(0) },
 		},
 		perceptionScenario{

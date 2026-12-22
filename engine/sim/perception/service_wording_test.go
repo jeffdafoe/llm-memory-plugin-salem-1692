@@ -1,12 +1,14 @@
 package perception
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/cascade"
 )
 
 // service_wording_test.go — LLM-1431: what the buyer and the seller of a mend or a room
@@ -44,14 +46,14 @@ func serviceSales() []serviceSale {
 		{name: "mending", item: "mending", qty: 1, offer: "1 mending",
 			bought: "1 mending; your clothes are mended, good as new." + done, trail: "You mended Hannah Boggs's clothes"},
 		{name: "a room tonight", item: "nights_stay", qty: 1, offer: "1 night's stay",
-			bought: "1 night's stay; the room is yours for tonight." + done, trail: "You showed Hannah Boggs to a room for 1 night's stay"},
+			bought: "1 night's stay; the room is yours now." + done, trail: "You showed Hannah Boggs to a room for 1 night's stay"},
 		{name: "a room for three nights", item: "nights_stay", qty: 3, offer: "3 night's stay",
-			bought: "3 night's stay; the room is yours from tonight, for all 3 nights." + done, trail: "You showed Hannah Boggs to a room for 3 night's stay"},
-		{name: "a room tomorrow", item: "nights_stay", qty: 1, inDays: 1, offer: "1 night's stay",
+			bought: "3 night's stay; the room is yours now." + done, trail: "You showed Hannah Boggs to a room for 3 night's stay"},
+		{name: "a room tomorrow", item: "nights_stay", qty: 1, inDays: 1, offer: "1 night's stay, booked ahead for tomorrow night",
 			bought: "1 night's stay; your room is booked for tomorrow night, and Lewis Walker will check you in then. You've already booked it, so don't offer for it again"},
-		{name: "a room later, two nights", item: "nights_stay", qty: 2, inDays: 3, offer: "2 night's stay",
+		{name: "a room later, two nights", item: "nights_stay", qty: 2, inDays: 3, offer: "2 night's stay, booked ahead from the night of " + later,
 			bought: "2 night's stay; your room is booked from the night of " + later + ", and Lewis Walker will check you in then. You've already booked it, so don't offer for it again"},
-		{name: "the night after her stay", item: "nights_stay", qty: 1, inDays: 1, lodges: true, offer: "1 night's stay",
+		{name: "the night after her stay", item: "nights_stay", qty: 1, inDays: 1, lodges: true, offer: "1 night's stay, booked ahead for tomorrow night",
 			bought: "1 night's stay; it follows straight on from your stay, so you keep the room you have. You've already paid for it, so don't offer for it again"},
 	}
 }
@@ -67,7 +69,8 @@ func TestServiceSale_BothSides(t *testing.T) {
 			today := now.Truncate(24 * time.Hour)
 			send(t, w, func(world *sim.World) (any, error) { return sim.EnsureColocatedHuddle("hannah", now).Fn(world) })
 			send(t, w, func(world *sim.World) (any, error) {
-				world.Settings.Location = time.UTC // the nights below are UTC dates
+				cascade.RegisterActionLog(context.Background(), world) // the seller's trail reads the real log
+				world.Settings.Location = time.UTC                     // the nights below are UTC dates
 				world.Settings.LodgingCheckOutHour = 11
 				if tc.lodges {
 					checkout := sim.ComputeLodgerUntil(today, 1, 11, time.UTC)
@@ -97,18 +100,18 @@ func TestServiceSale_BothSides(t *testing.T) {
 			}
 			noGoodsWords(t, "the buyer's settled line", section)
 
-			// The log entry that a closed order leaves (cascade's action log is not wired here).
 			snap := w.Published()
 			if o := snap.Orders[77]; o == nil || (o.State == sim.OrderStateDelivered) != (tc.trail != "") {
 				t.Fatalf("order = %+v, want it closed = %v", o, tc.trail != "")
 			}
+			prompt := combinedPrompt(Render(Build(snap, "lewis", nil), DefaultRenderConfig()))
 			if tc.trail == "" {
+				if strings.Contains(prompt, "## What you've recently done") {
+					t.Errorf("the seller has done nothing yet:\n%s", promptSection(prompt, "## What you've recently done"))
+				}
 				return
 			}
-			withLog := *snap
-			withLog.ActionLog = []sim.ActionLogEntry{{ActorID: "lewis", OccurredAt: snap.PublishedAt, ActionType: sim.ActionTypeDelivered,
-				Goods: []sim.ItemKindQty{{Kind: tc.item, Qty: tc.qty}}, CounterpartyName: "Hannah Boggs"}}
-			trail := promptSection(combinedPrompt(Render(Build(&withLog, "lewis", nil), DefaultRenderConfig())), "## What you've recently done")
+			trail := promptSection(prompt, "## What you've recently done")
 			if !strings.Contains(trail, "- "+tc.trail+" (") {
 				t.Errorf("the seller wants the trail line\n%s\ngot\n%s", tc.trail, trail)
 			}
@@ -135,9 +138,10 @@ func TestNoServiceLineSpeaksOfGoods(t *testing.T) {
 			case sim.ServiceRoom:
 				for _, booking := range []*RoomBookingView{nil, {Night: "tomorrow night"}, {Night: "tomorrow night", StaysOn: true}} {
 					v := base
-					v.Booking, v.DeliveryPending = booking, booking != nil
+					v.Booking, v.DeliveryPending, v.RoomGiven = booking, booking != nil, booking == nil
 					settled = append(settled, v)
 				}
+				settled = append(settled, base) // the order is not in the snapshot
 			default:
 				pending := base
 				pending.DeliveryPending = true
@@ -200,9 +204,37 @@ func TestSettledOffer_LapsedBooking(t *testing.T) {
 	}
 }
 
+// Without the order of the sale nothing shows that the guest has the room.
+func TestSettledOffer_RoomWithoutItsOrder(t *testing.T) {
+	snap, _, _ := guestAfterRoomSale(0)
+	snap.Orders = nil
+	var b strings.Builder
+	renderRecentlyResolvedOffersFromMe(&b, buildRecentlyResolvedOffersFromMe(snap, "ezekiel", snap.Actors["ezekiel"]), nil)
+	if out := b.String(); !strings.Contains(out, "; it is paid for. That deal is done") || strings.Contains(out, "yours") {
+		t.Errorf("got\n%s", out)
+	}
+}
+
+// A guest's own list of orders names the booked night, and a missed check-in is not
+// goods undelivered. Goods keep their lines (TestRenderPendingDeliveriesToMe_OverdueSplit).
+func TestOrdersWaitingOn_Room(t *testing.T) {
+	today := time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
+	for days, want := range map[int]string{
+		3:  "- #5: John Ellis owes you 1 night's stay — booked for Fri Dec 25\n",
+		0:  "- #5: John Ellis owes you 1 night's stay\n",
+		-1: "- #5: John Ellis owes you 1 night's stay — booked for Mon Dec 21, and you have not been checked in\n",
+	} {
+		var b strings.Builder
+		renderPendingDeliveriesToMe(&b, []OrderView{{ID: 5, Room: true, Item: "nights_stay", QtyNoun: "night's stay", Qty: 1, SellerName: "John Ellis", ReadyBy: today.AddDate(0, 0, days)}}, today, today.Add(10*time.Hour))
+		if !strings.Contains(b.String(), want) {
+			t.Errorf("%d days ahead: want %q, got\n%s", days, want, b.String())
+		}
+	}
+}
+
 func TestNightPhrase(t *testing.T) {
 	today := time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
-	for days, want := range map[int]string{-1: "tonight", 0: "tonight", 1: "tomorrow night", 3: "the night of Fri Dec 25"} {
+	for days, want := range map[int]string{-1: "the night of Mon Dec 21", 0: "tonight", 1: "tomorrow night", 3: "the night of Fri Dec 25"} {
 		if got := nightPhrase(today.AddDate(0, 0, days), today); got != want {
 			t.Errorf("%d days ahead = %q, want %q", days, got, want)
 		}
