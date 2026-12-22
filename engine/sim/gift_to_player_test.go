@@ -75,6 +75,7 @@ func TestGiveToPlayer_HandedOverAtOnce(t *testing.T) {
 	if len(*told) != 1 || (*told)[0].ActorID != "jeff" || (*told)[0].Text != `Alice gave you 1 loaf of bread and 2 sheaves of wheat. "for your hunger"` {
 		t.Errorf("the player reads %+v", *told)
 	}
+	// The giver's side alone: the engine keeps no such facts for a player (RecordInteraction).
 	facts := strings.Join(readSalientFacts(t, w, "alice", "jeff"), " | ")
 	if !strings.Contains(facts, "I gave Jefferey 1 loaf of bread") || !strings.Contains(facts, "for your hunger") {
 		t.Errorf("the giver remembers %q", facts)
@@ -153,6 +154,24 @@ func TestGiveToPlayer_Refused(t *testing.T) {
 				t.Errorf("ledger %v, events %+v, told %v, want none", l, events, *told)
 			}
 		})
+	}
+}
+
+// One good fits and the other does not: neither moves.
+func TestGiveToPlayer_AllOrNothing(t *testing.T) {
+	at := time.Now().UTC()
+	w, told, stop := playerGiftWorld(t, at)
+	defer stop()
+	mustSend(t, w, func(world *sim.World) {
+		world.Actors["jeff"].Inventory = map[sim.ItemKind]int{"wheat": math.MaxInt}
+	})
+	goods := []sim.PayItemInput{{Item: "bread", Qty: 1}, {Item: "wheat", Qty: 2}}
+	if _, err := w.Send(sim.GiveItems("alice", "Jefferey", goods, "", at)); err == nil {
+		t.Fatal("want a refusal")
+	}
+	alice, jeff := readActorState(t, w, "alice"), readActorState(t, w, "jeff")
+	if alice.inv["bread"] != 3 || alice.inv["wheat"] != 2 || jeff.inv["bread"] != 0 || len(*told) != 0 {
+		t.Errorf("alice %v, jeff %v, told %v, want nothing moved", alice.inv, jeff.inv, *told)
 	}
 }
 
