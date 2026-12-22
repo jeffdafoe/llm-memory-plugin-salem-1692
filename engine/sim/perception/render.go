@@ -4080,6 +4080,12 @@ func NamesCoPresentSeller(p Payload) bool {
 			}
 		}
 	}
+	// Mirrors renderStallRepair: the maker arm comes after a mend in hand and the conserve
+	// hold-off, and Maker is not set for a hired hand or an owner with enough nails.
+	if v := p.StallRepair; v != nil && v.MendingBy == "" && !v.MakesNails && !v.Conserve &&
+		coPresentBuyActionable(v.Maker, v.MakerPendingOffer, v.MakerBlock) {
+		return true
+	}
 	if v := p.StallRepairBuy; v != nil && coPresentBuyActionable(v.CoPresentSeller, v.PendingOffer, v.Block) {
 		return true
 	}

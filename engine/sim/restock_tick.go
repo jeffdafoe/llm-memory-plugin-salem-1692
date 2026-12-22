@@ -306,6 +306,12 @@ func restockCuesWithheld(w *World, a *Actor, now time.Time) bool {
 // (ProducesOrForages) or via the distributor — never a fellow reseller's retail
 // stock. Runs on the world goroutine over live state; perception runs the same
 // tests over the snapshot.
+//
+// A maker who holds none is no path, here and in the "## Restocking" cue. The upkeep cues
+// (shovels, a repair's nails, work clothes) do send a buyer to order from him
+// (perception/order_from_maker.go, LLM-1430), and nothing here has to follow: the wakes
+// for farm upkeep and repair ask for no seller at all, and work clothes have no wake.
+// TestUpkeepWakeAndCueAgree holds the two sides together.
 func actorHasBuyPath(w *World, a *Actor, item ItemKind, now time.Time) bool {
 	// The item is fixed for this call, so the wholesale allowance resolves to a single
 	// bool: the distributor may take anything from a wholesale source, a transformer

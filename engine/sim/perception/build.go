@@ -512,11 +512,11 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// unlike buildStallRepairBuy, still renders a generic "from the blacksmith"
 	// fallback when no supplier resolves (the LLM-216 posture), and suppressing the
 	// nag on that dead-end would strand an owner who owes shovels but can't buy them
-	// anywhere. buildStallRepairBuy already drops itself in the no-path case, so its
-	// mere presence is enough.
+	// anywhere. buildStallRepairBuy already drops itself in the no-path case, so only
+	// nails she has on order with the smith beside her keep it from being one.
 	hasFarmUpkeepErrand := p.FarmUpkeep != nil && (p.FarmUpkeep.CoPresentSeller != "" || len(p.FarmUpkeep.ShovelVendors) > 0)
 	// LLM-1362: so does fetching an order she has had word of.
-	hasUpkeepErrand := p.StallRepairBuy != nil || hasFarmUpkeepErrand || hasCollectErrand(&p)
+	hasUpkeepErrand := p.StallRepairBuy.Errand() || hasFarmUpkeepErrand || hasCollectErrand(&p)
 	p.DutySteer = buildDutySteer(snap, actorID, actorSnap, p.Anchors, p.Restocking.Actionable(), p.Forage.ActionableErrand(), hasUpkeepErrand)
 	p.DutyPending = buildDutyPending(snap, actorSnap, p.Anchors)
 	if p.Anchors != nil && p.DutySteer != nil && p.DutySteer.ClosedForDay {
@@ -7235,6 +7235,9 @@ func buildCampSightings(snap *sim.Snapshot, subjectID sim.ActorID, a *sim.ActorS
 func markPay(p *Payload, pay PayAvailability) {
 	if p.Restocking != nil {
 		p.Restocking.Pay = pay
+	}
+	if p.StallRepair != nil {
+		p.StallRepair.Pay = pay
 	}
 	if p.StallRepairBuy != nil {
 		p.StallRepairBuy.Pay = pay

@@ -28,7 +28,7 @@ type FarmUpkeepView struct {
 	ShovelsOwed   int             // obligation derived from coins held above the floor
 	ShovelsHeld   int             // shovels the owner currently carries
 	ShovelsShort  int             // ShovelsOwed - ShovelsHeld (> 0 unless the view carries only WornQty)
-	ShovelVendors []RestockVendor // where to buy the shovels (LLM-274); the move_to destination(s)
+	ShovelVendors []RestockVendor // where to buy the shovels (LLM-274), or order them (LLM-1430); the move_to destination(s)
 
 	// WornQty is the shovels the last upkeep assessment wore out of her pack
 	// (LLM-1005, sim.Actor.FarmToolsWorn), shown until the next assessment. It
@@ -123,21 +123,19 @@ func buildFarmUpkeep(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 			Made:         shovelsToCollect(snap, actorID, actorSnap),
 		}
 	}
-	coName, coID := coPresentSellerForItem(snap, actorID, actorSnap, sim.ShovelItemKind)
 	// LLM-274: resolve the shovel supplier(s) so the cue names a move_to destination
-	// instead of the dead-end "the blacksmith". Same restock-directory path the
-	// stall-repair nail cue uses — findItemVendors names only first-hand producers
-	// (the smith produces shovels, LLM-200), separates out the remembered-shut and the
-	// unpayable, and dedupes by workplace. Empty → render keeps the generic "from the
-	// blacksmith". The blocked suppliers it also returns are the restock cue's to
-	// narrate (LLM-406); this cue names the shortfall and its own steer, so it takes
-	// only the destinations it can actually send the owner to.
-	shovelVendors, _ := findItemVendors(snap, actorID, actorSnap, sim.ShovelItemKind)
+	// instead of the dead-end "the blacksmith". The same resolver as the stall-repair
+	// nail cue — it names only first-hand producers (the smith produces shovels,
+	// LLM-200) or, when nobody has one to sell her, the smith she can order from
+	// (LLM-1430); it leaves out the remembered-shut and the unpayable, and dedupes by
+	// workplace. Empty → render keeps the generic "from the blacksmith".
+	buy := findUpkeepBuy(snap, actorID, actorSnap, sim.ShovelItemKind, false) // nothing on order: the branch above returned
+	coName, coID := buy.SellerName, buy.SellerID
 	view := &FarmUpkeepView{
 		ShovelsOwed:   owed,
 		ShovelsHeld:   held,
 		ShovelsShort:  owed - held,
-		ShovelVendors: shovelVendors,
+		ShovelVendors: buy.Vendors,
 		WornQty:       worn,
 		// LLM-277: the co-present buy-here fast-path, mirroring the nail repair-buy.
 		CoPresentSeller: coName,
@@ -319,7 +317,15 @@ func renderFarmUpkeep(b *strings.Builder, v *FarmUpkeepView) {
 		}
 		return
 	}
-	if len(v.ShovelVendors) > 0 {
+	if mustOrder(v.ShovelVendors) {
+		// LLM-1430: nobody has one to sell her, so she reads who makes them.
+		they := "it has"
+		if v.ShovelsShort != 1 {
+			they = "they have"
+		}
+		fmt.Fprintf(b, "You need %s to set the farm right for the season, and %s to be ordered. %s", shovels, they, walkToOrder)
+		renderWalkToVendors(b, v.ShovelVendors)
+	} else if len(v.ShovelVendors) > 0 {
 		// LLM-274: name the actual shovel supplier(s) — workplace + structure_id — in the
 		// model-proven format so the weak model walks the errand. No "come back" hop: the
 		// daily assessment consumes the held shovels, so buying them IS the whole action

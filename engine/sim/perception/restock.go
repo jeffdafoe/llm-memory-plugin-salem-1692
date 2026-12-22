@@ -385,6 +385,12 @@ type RestockVendor struct {
 	// suppress the walk-to list when a seller is co-present, so this mostly
 	// surfaces on the at-business repair cue, which deliberately has no such arm.
 	CoPresentKeeper string
+
+	// ToOrder marks a place where the good must be ordered from its maker, because
+	// nobody has one to sell her (LLM-1430, findUpkeepBuy). Maker is his name, "" when
+	// she does not know him; the place is then named alone. Never set on a restock line.
+	ToOrder bool
+	Maker   string
 }
 
 // restockBlockReason is why a supplier that sells a low item is not a destination
@@ -923,6 +929,27 @@ func isRestockSupplierOf(snap *sim.Snapshot, vendorID sim.ActorID, itemKind sim.
 // deterministically so the per-buyer CostText (last-paid from that seller) is
 // stable across snapshots regardless of map iteration order.
 func findItemVendors(snap *sim.Snapshot, buyerID sim.ActorID, buyerSnap *sim.ActorSnapshot, itemKind sim.ItemKind) ([]RestockVendor, []RestockBlockedSupplier) {
+	return vendorsFromOffers(snap, buyerID, buyerSnap, itemKind, supplierOffers(snap, buyerID, itemKind), false)
+}
+
+// supplierOffers returns the offers of itemKind a restocking buyer may take: some to spare
+// or made to order (canSupply), from a first-hand supplier or the distributor and never a
+// reseller's retail stock (LLM-252). In no order.
+func supplierOffers(snap *sim.Snapshot, buyerID sim.ActorID, itemKind sim.ItemKind) []vendorOffer {
+	var out []vendorOffer
+	eachVendorOffer(snap, buyerID, func(o vendorOffer) {
+		if o.Kind == itemKind && o.canSupply() && isRestockSupplierOf(snap, o.VendorID, itemKind) {
+			out = append(out, o)
+		}
+	})
+	return out
+}
+
+// vendorsFromOffers is findItemVendors over offers already chosen. toOrder says that the
+// good must be ordered from every one of them (order_from_maker.go): the entries then
+// carry the maker, and only coin counts as means to pay, because accept takes no order
+// paid in goods (sim.CommissionableOffer).
+func vendorsFromOffers(snap *sim.Snapshot, buyerID sim.ActorID, buyerSnap *sim.ActorSnapshot, itemKind sim.ItemKind, offers []vendorOffer, toOrder bool) ([]RestockVendor, []RestockBlockedSupplier) {
 	type pick struct {
 		vendorID  sim.ActorID
 		structure *sim.Structure
@@ -937,34 +964,31 @@ func findItemVendors(snap *sim.Snapshot, buyerID sim.ActorID, buyerSnap *sim.Act
 		soldTo bool
 	}
 	best := map[sim.StructureID]pick{}
-	eachVendorOffer(snap, buyerID, func(o vendorOffer) {
-		if o.Kind != itemKind || !o.canSupply() {
-			return
-		}
-		if !isRestockSupplierOf(snap, o.VendorID, itemKind) {
-			return // LLM-252: only first-hand suppliers (or the distributor), never a reseller's retail stock
-		}
+	for _, o := range offers {
 		soldTo := peerRememberedSoldTo(snap, buyerSnap, o.VendorID, itemKind)
 		if cur, ok := best[o.StructureID]; ok {
 			if !cur.soldTo && soldTo {
-				return // a keeper she has no such history with outranks one she does
+				continue // a keeper she has no such history with outranks one she does
 			}
 			if cur.soldTo == soldTo && cur.vendorID <= o.VendorID {
-				return // within a class, keep the lowest VendorID at this structure
+				continue // within a class, keep the lowest VendorID at this structure
 			}
 		}
 		best[o.StructureID] = pick{vendorID: o.VendorID, structure: o.Structure, soldTo: soldTo}
-	})
+	}
 	if len(best) == 0 {
 		return nil, nil
 	}
 	coins := buyerSnap.Coins
+	if toOrder {
+		coins = buyerSnap.SpendableCoins() // as classifyCoPresentBuy reads it on arrival
+	}
 	// Goods it could put up in trade FOR this item — the item itself excluded, since a
 	// keeper down to his last few carrots cannot buy carrots by offering carrots
 	// (LLM-406), and the goods it keeps to work with excluded likewise (the
 	// spoken-for reservation, LLM-636). Same predicate the warrant reads
 	// (sim.buyerCanTransact).
-	hasGoods := sim.HoldsBarterableGoodsExcept(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, buyerID, buyerSnap), itemKind)
+	hasGoods := !toOrder && sim.HoldsBarterableGoodsExcept(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, buyerID, buyerSnap), itemKind)
 	// LLM-504: buyer-side co-presence anchors, for naming a keeper who is standing
 	// with the buyer on that keeper's walk-to bullet (CoPresentKeeper). Same
 	// huddle-or-scope pair coPresentSellerForItem resolves through.
@@ -1042,7 +1066,13 @@ func findItemVendors(snap *sim.Snapshot, buyerID sim.ActorID, buyerSnap *sim.Act
 		if seller := snap.Actors[p.vendorID]; seller != nil && seller.DisplayName != "" && sc.sellerCoPresent(seller) {
 			coPresent = seller.DisplayName
 		}
+		maker := ""
+		if toOrder {
+			maker = knownKeeperName(snap, buyerSnap, p.vendorID)
+		}
 		out = append(out, RestockVendor{
+			ToOrder:         toOrder,
+			Maker:           maker,
 			StructureLabel:  label,
 			StructureID:     structureID,
 			CoPresentKeeper: coPresent,
@@ -1195,26 +1225,25 @@ func coPresentSellerForItem(snap *sim.Snapshot, buyerID sim.ActorID, buyerSnap *
 	if sc.huddle == "" && sc.scope == "" {
 		return "", "" // neither conversing nor standing in a shop scope — no one to pay here
 	}
+	return coPresentFromOffers(snap, sc, supplierOffers(snap, buyerID, itemKind))
+}
+
+// coPresentFromOffers is coPresentSellerForItem over offers already chosen.
+func coPresentFromOffers(snap *sim.Snapshot, sc coPresenceScope, offers []vendorOffer) (string, sim.ActorID) {
 	var bestID sim.ActorID
 	var bestName string
 	bestHasSpare := false
-	eachVendorOffer(snap, buyerID, func(o vendorOffer) {
-		if o.Kind != itemKind || !o.canSupply() {
-			return
-		}
-		if !isRestockSupplierOf(snap, o.VendorID, itemKind) {
-			return // LLM-252: only first-hand suppliers (or the distributor), never a reseller's retail stock
-		}
+	for _, o := range offers {
 		seller := snap.Actors[o.VendorID]
 		if seller == nil || seller.DisplayName == "" {
-			return
+			continue
 		}
 		// LLM-286: co-present via a shared huddle OR the buyer's structure scope —
 		// the two ways withHuddleBootstrap lets the pay call resolve a seller this
 		// tick. Seller scope is its literal InsideStructureID (see the doc comment),
 		// the buyer's is loiter-aware.
 		if !sc.sellerCoPresent(seller) {
-			return
+			continue
 		}
 		// One with the good to spare comes before one who would have to make it.
 		hasSpare := o.Spare > 0
@@ -1223,7 +1252,7 @@ func coPresentSellerForItem(snap *sim.Snapshot, buyerID sim.ActorID, buyerSnap *
 			bestName = seller.DisplayName
 			bestHasSpare = hasSpare
 		}
-	})
+	}
 	return bestName, bestID
 }
 
@@ -1680,6 +1709,10 @@ func renderRestocking(b *strings.Builder, v *RestockingView) {
 // the weak model echoes into move_to (HOME-349).
 func renderWalkToVendors(b *strings.Builder, vendors []RestockVendor) {
 	for _, vd := range vendors {
+		if vd.ToOrder {
+			renderWalkToMaker(b, vd)
+			continue
+		}
 		b.WriteString("  - buy from ")
 		b.WriteString(sanitizeInline(vd.StructureLabel))
 		// LLM-504: name the keeper when they are standing with the buyer right now,

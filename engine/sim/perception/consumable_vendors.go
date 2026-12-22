@@ -54,7 +54,47 @@ func (o vendorOffer) canSupply() bool {
 // the vendor's current location, and carries NO transient break/sleep/shift gate
 // — availability is resolved on arrival by the transaction layer (pay_with_item
 // co-presence + AcceptPay's seller-break gate).
+//
+// A maker who holds none of his good is not yielded: eachMakerOffer finds him, for the
+// cues that can send a buyer to order.
 func eachVendorOffer(snap *sim.Snapshot, buyerID sim.ActorID, fn func(vendorOffer)) {
+	eachVendor(snap, buyerID, func(vendorID sim.ActorID, vendor *sim.ActorSnapshot, st *sim.Structure, sellsTo func(sim.ItemKind) bool) {
+		spokenFor := sim.SpokenFor(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, vendorID, vendor))
+		for kind, qty := range vendor.Inventory {
+			if qty <= 0 || !sellsTo(kind) {
+				continue
+			}
+			fn(vendorOffer{
+				VendorID:    vendorID,
+				Structure:   st,
+				StructureID: vendor.WorkStructureID,
+				Kind:        kind,
+
+				Spare:        sim.SpareQty(vendor.Inventory, spokenFor, kind),
+				MakesToOrder: sim.CommissionableKind(snap.Recipes, snap.ItemKinds, vendor.RestockPolicy, kind),
+			})
+		}
+	})
+}
+
+// eachMakerOffer calls fn for every keeper who makes kind to order and holds none of it
+// (LLM-1430) — the makers eachVendorOffer cannot see, because it walks what a keeper
+// holds. The two scans never yield the same (vendor, item). Same vendors otherwise, and
+// no order either.
+func eachMakerOffer(snap *sim.Snapshot, buyerID sim.ActorID, kind sim.ItemKind, fn func(vendorOffer)) {
+	eachVendor(snap, buyerID, func(vendorID sim.ActorID, vendor *sim.ActorSnapshot, st *sim.Structure, sellsTo func(sim.ItemKind) bool) {
+		if vendor.Inventory[kind] > 0 || !sellsTo(kind) ||
+			!sim.CommissionableKind(snap.Recipes, snap.ItemKinds, vendor.RestockPolicy, kind) {
+			return
+		}
+		fn(vendorOffer{VendorID: vendorID, Structure: st, StructureID: vendor.WorkStructureID, Kind: kind, MakesToOrder: true})
+	})
+}
+
+// eachVendor calls fn for every keeper a buyer could trade with: a non-PC actor other than
+// the buyer, stationed at a workplace that resolves. sellsTo reports whether he may sell a
+// good to this buyer (the wholesale rule below).
+func eachVendor(snap *sim.Snapshot, buyerID sim.ActorID, fn func(vendorID sim.ActorID, vendor *sim.ActorSnapshot, st *sim.Structure, sellsTo func(sim.ItemKind) bool)) {
 	if snap == nil {
 		return
 	}
@@ -94,24 +134,9 @@ func eachVendorOffer(snap *sim.Snapshot, buyerID sim.ActorID, fn func(vendorOffe
 		if vendorIsWholesale && !anyWholesale {
 			continue
 		}
-		spokenFor := sim.SpokenFor(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, vendorID, vendor))
-		for kind, qty := range vendor.Inventory {
-			if qty <= 0 {
-				continue
-			}
-			if vendorIsWholesale && !allowance.Allows(kind) {
-				continue
-			}
-			fn(vendorOffer{
-				VendorID:    vendorID,
-				Structure:   st,
-				StructureID: vendor.WorkStructureID,
-				Kind:        kind,
-
-				Spare:        sim.SpareQty(vendor.Inventory, spokenFor, kind),
-				MakesToOrder: sim.CommissionableKind(snap.Recipes, snap.ItemKinds, vendor.RestockPolicy, kind),
-			})
-		}
+		fn(vendorID, vendor, st, func(kind sim.ItemKind) bool {
+			return !vendorIsWholesale || allowance.Allows(kind)
+		})
 	}
 }
 
