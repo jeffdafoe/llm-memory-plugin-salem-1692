@@ -167,25 +167,53 @@ func buildWorkClothes(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 	// owns no working garment to match against, so like-for-like has nothing to say
 	// and the cue takes whatever is purchasable — which is right, since anything
 	// fit to work in beats nothing.
-	pickKind := func(ownedOnly bool) bool {
-		for _, kind := range workGarmentKinds(snap) {
+	//
+	// A garment on a shelf comes before one to be made (LLM-1430), whatever the kind: the
+	// clothes she has are worn through now. A seller beside her counts only while she can
+	// deal with him, so that a villager without coin is not told of it every turn. When he
+	// has her offer for one garment, no other counts: she waits for his answer.
+	kinds := workGarmentKinds(snap)
+	for _, kind := range kinds {
+		if openIncomingOrderQty(snap, actorID, kind) > 0 {
+			return nil // one garment is enough, and it is on order
+		}
+	}
+	found := map[sim.ItemKind]upkeepBuy{}
+	for _, kind := range kinds {
+		buy := findUpkeepBuy(snap, actorID, actorSnap, kind, false)
+		if buy.SellerID != "" && hasPendingOfferTo(snap, actorID, buy.SellerID, kind) {
+			found = map[sim.ItemKind]upkeepBuy{kind: buy}
+			break
+		}
+		if len(buy.Vendors) == 0 && buy.SellerID != "" {
+			if _, block := classifyCoPresentBuy(snap, actorID, actorSnap, buy.SellerID, kind); block.holdsOff() {
+				continue
+			}
+		}
+		if buy.found() {
+			found[kind] = buy
+		}
+	}
+	pickKind := func(ownedOnly, toOrder bool) bool {
+		for _, kind := range kinds {
 			if ownedOnly && actorSnap.Inventory[kind] <= 0 {
 				continue
 			}
-			vendors, _ := findItemVendors(snap, actorID, actorSnap, kind)
-			if len(vendors) == 0 {
+			if buy, ok := found[kind]; !ok || buy.ToOrder != toOrder {
 				continue
 			}
 			view.Item = kind
 			view.ItemLabel = snap.ItemKinds[kind].Plural()
 			view.ItemSingular = snap.ItemKinds[kind].Singular()
-			view.Vendors = vendors
+			view.Vendors = found[kind].Vendors
 			return true
 		}
 		return false
 	}
-	if !pickKind(true) {
-		pickKind(false)
+	for _, toOrder := range []bool{false, true} {
+		if pickKind(true, toOrder) || pickKind(false, toOrder) {
+			break
+		}
 	}
 	if view.Item == "" {
 		// Nothing purchasable anywhere, so the cue has nothing to say. Silence is a
@@ -198,7 +226,7 @@ func buildWorkClothes(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 		// state rather than a resolution failure worth narrating.
 		return nil
 	}
-	coName, coID := coPresentSellerForItem(snap, actorID, actorSnap, view.Item)
+	coName, coID := found[view.Item].SellerName, found[view.Item].SellerID
 	view.CoPresentSeller = coName
 	view.PendingOffer = coID != "" && hasPendingOfferTo(snap, actorID, coID, view.Item)
 	if coID != "" && !view.PendingOffer {
@@ -397,6 +425,11 @@ func renderWorkClothes(b *strings.Builder, v *WorkClothesView) {
 	// names its shovels for the same reason. The article-less singular reads as
 	// prose ("a fresh set of woolens"), which the title-case catalog label
 	// ("Breeches") does not.
+	if mustOrder(v.Vendors) {
+		fmt.Fprintf(b, "A fresh %s would set you right, and it has to be ordered. %s", sanitizeInline(v.ItemSingular), walkToOrder)
+		renderWalkToVendors(b, v.Vendors)
+		return
+	}
 	fmt.Fprintf(b, "A fresh %s would set you right. Use move_to to reach a seller, then pay_with_item once you arrive:\n", sanitizeInline(v.ItemSingular))
 	renderWalkToVendors(b, v.Vendors)
 }

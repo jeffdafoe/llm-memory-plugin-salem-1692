@@ -216,6 +216,17 @@ func BuildRouteStopsForTest(w *World, grid *WalkGrid, startX, startY int, cands 
 	return buildRouteStops(w, grid, &Actor{Pos: TilePos{X: startX, Y: startY}}, cands, time.Time{})
 }
 
+// The farm-upkeep and repair wakes (LLM-1430), for order_from_maker_wake_test.go, which
+// reads the cue beside each. AccrueSaleWear is the wear of a sale at coins, all margin.
+var AssessFarmUpkeep = assessFarmUpkeep
+
+// HandleClosedBusinessOnArrival is what writes "found it shut" when a villager arrives.
+var HandleClosedBusinessOnArrival = handleClosedBusinessOnArrival
+
+func AccrueSaleWear(w *World, seller ActorID, coins int, at time.Time) {
+	accrueStallWear(w, w.Actors[seller], saleWear{Consumers: 1, Amount: coins, Charge: coins}, at)
+}
+
 // Phase 3 Group A visitor cascade primitives — exposed so sim_test can
 // drive the substrate-side helpers (extractSurname, pickVisitorDestination
 // behind a Command, seed-need-map constructor, archetype-pool iteration)
