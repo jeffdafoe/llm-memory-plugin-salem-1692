@@ -827,6 +827,9 @@ func TestStayOpenReason(t *testing.T) {
 	if r := stayOpenReason(false, false, true); !strings.Contains(r, "offer") {
 		t.Errorf("pending-offer reason, got %q", r)
 	}
+	if r := stayOpenReason(false, true, true); !strings.Contains(r, "customer") {
+		t.Errorf("a customer comes before an offer of his own, got %q", r)
+	}
 	if r := stayOpenReason(false, false, false); r != "" {
 		t.Errorf("no signal → empty, got %q", r)
 	}

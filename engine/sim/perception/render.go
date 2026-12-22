@@ -1133,6 +1133,20 @@ func spokenForAnnotation(it InventoryItem, afterUse bool) string {
 	}
 }
 
+// eatHereAnnotation is the carry-line clause for an eat-here food (LLM-445). Units
+// held for buyers are named first, in spokenForAnnotation's words, so he does not
+// take a paid-for bowl for his own supper (LLM-1421).
+func eatHereAnnotation(it InventoryItem) string {
+	switch {
+	case it.Owed <= 0:
+		return ", to eat here — not for trade"
+	case it.Owed >= it.Qty:
+		return ", held for a buyer's order — not for trade"
+	default:
+		return fmt.Sprintf(", %d held for buyers' orders, the rest to eat here — not for trade", it.Owed)
+	}
+}
+
 func renderActor(b *strings.Builder, a ActorView) {
 	b.WriteString("## You\n")
 	if line := renderFeltNeeds(a.Needs, a.NeedThresholds); line != "" {
@@ -1250,7 +1264,7 @@ func renderActor(b *strings.Builder, a ActorView) {
 				}
 				b.WriteString(spokenForAnnotation(it, true))
 			case it.EatHere:
-				b.WriteString(", to eat here — not for trade")
+				b.WriteString(eatHereAnnotation(it))
 			default:
 				b.WriteString(spokenForAnnotation(it, false))
 			}
@@ -2939,9 +2953,13 @@ func renderOfferableCustomers(b *strings.Builder, v *OfferableCustomersView) {
 	for _, g := range v.Goods {
 		if s := sanitizeInline(g.Label); s != "" {
 			// The on-hand count is the sizing fact (ZBBS-HOME-459): the cue asks
-			// the seller to name a quantity, so it must see what it actually holds.
+			// the seller to name a quantity, so it must see what it can sell.
 			// An inedible ingredient also carries its use (LLM-166), folded into
 			// the same parens as the carry readout.
+			count := "on hand"
+			if g.HeldBack {
+				count = "to spare" // the carry line's words for the same count (LLM-1421)
+			}
 			switch {
 			case g.Commission:
 				// None on hand, but his to forge (LLM-619). Say both halves: that
@@ -2952,11 +2970,11 @@ func renderOfferableCustomers(b *strings.Builder, v *OfferableCustomersView) {
 				if g.Making != "" {
 					making = ", " + sanitizeInline(g.Making) // LLM-688
 				}
-				goods = append(goods, fmt.Sprintf("%s (none on hand — yours to make to order%s)", s, making))
+				goods = append(goods, fmt.Sprintf("%s (none %s — yours to make to order%s)", s, count, making))
 			case g.Use != "":
-				goods = append(goods, fmt.Sprintf("%s (%d on hand, %s)", s, g.OnHand, sanitizeInline(g.Use)))
+				goods = append(goods, fmt.Sprintf("%s (%d %s, %s)", s, g.OnHand, count, sanitizeInline(g.Use)))
 			default:
-				goods = append(goods, fmt.Sprintf("%s (%d on hand)", s, g.OnHand))
+				goods = append(goods, fmt.Sprintf("%s (%d %s)", s, g.OnHand, count))
 			}
 		}
 	}
@@ -2989,7 +3007,11 @@ func renderOfferableCustomers(b *strings.Builder, v *OfferableCustomersView) {
 	// never carries the line.
 	for _, g := range v.Goods {
 		if g.Commission {
-			b.WriteString("A good you have none of but can make is still yours to sell — call sell for it as you would any other, and they pay now for what you forge after. Do not settle it with the speak tool: a promise spoken aloud binds nothing, and they will be back asking again.\n")
+			none := "none of"
+			if slices.ContainsFunc(v.Goods, func(g OfferableGood) bool { return g.Commission && g.HeldBack }) {
+				none = "none to spare of" // he carries some, all of it spoken for (LLM-1421)
+			}
+			fmt.Fprintf(b, "A good you have %s but can make is still yours to sell — call sell for it as you would any other, and they pay now for what you forge after. Do not settle it with the speak tool: a promise spoken aloud binds nothing, and they will be back asking again.\n", none)
 			break
 		}
 	}

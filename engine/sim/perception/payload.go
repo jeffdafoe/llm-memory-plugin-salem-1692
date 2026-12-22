@@ -1571,18 +1571,23 @@ type OfferableCustomersView struct {
 // OfferableGood is one sellable good in the "## Custom at hand" cue, carrying
 // its on-hand count so the seller sizes a scene_quote against real stock rather
 // than naming a round number it can't deliver (ZBBS-HOME-459 — the seller-side
-// mirror of the buyer's ZBBS-WORK-392 sufficiency fact). OnHand is the seller's
-// current Inventory[kind] at build time. kind is the unexported item kind, kept
-// so Build can match a good against a co-present customer's produce manifest
-// (LLM-171) without re-resolving the label.
+// mirror of the buyer's ZBBS-WORK-392 sufficiency fact). OnHand is how many units
+// the seller can hand over now, the most the sell tool accepts from the shelf: units
+// owed to a buyer and units kept for his own use are not in it (LLM-1421). kind is the unexported
+// item kind, kept so Build can match a good against a co-present customer's produce
+// manifest (LLM-171) without re-resolving the label.
 type OfferableGood struct {
 	Label  string
 	OnHand int
+	// HeldBack is set when he carries more units than OnHand. Render then says "to
+	// spare", the carry line's words, so the two counts in one prompt do not read as
+	// a contradiction (LLM-1421).
+	HeldBack bool
 	// Use is the "used to produce X" annotation for an INEDIBLE sellable
 	// ingredient (LLM-166) — mirrors InventoryItem.Use so the for-sale listing
 	// reads consistently with the carry readout. Empty otherwise.
 	Use string
-	// Commission marks a good the seller holds NONE of but can forge to order
+	// Commission marks a good the seller has NONE of to sell but can forge to order
 	// (LLM-619): sim.CommissionableKind plus inputs on hand. acceptPendingOffer
 	// waives its stock gate for exactly these, so the sale is real — but with an
 	// empty shelf the good was previously absent from the listing entirely, and

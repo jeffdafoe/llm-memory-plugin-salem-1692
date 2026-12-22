@@ -12,14 +12,14 @@ import (
 
 func TestBuildOfferableCustomers_NotBusinessowner(t *testing.T) {
 	members := []HuddleMember{{ID: "buyer", DisplayName: "Goodwife Mary", Acquainted: true}}
-	inv := []InventoryItem{{Label: "Stew", Qty: 5}}
+	inv := []InventoryItem{{Label: "Stew", Qty: 5, Spare: 5}}
 	if v := buildOfferableCustomers(nil, "seller", false, members, inv); v != nil {
 		t.Fatalf("non-businessowner should get nil cue, got %+v", v)
 	}
 }
 
 func TestBuildOfferableCustomers_NoCustomers(t *testing.T) {
-	inv := []InventoryItem{{Label: "Stew", Qty: 5}}
+	inv := []InventoryItem{{Label: "Stew", Qty: 5, Spare: 5}}
 	if v := buildOfferableCustomers(nil, "seller", true, nil, inv); v != nil {
 		t.Fatalf("no co-present customers should get nil cue, got %+v", v)
 	}
@@ -31,14 +31,14 @@ func TestBuildOfferableCustomers_NoGoods(t *testing.T) {
 		t.Fatalf("nothing to sell should get nil cue, got %+v", v)
 	}
 	// Inventory entries that resolve to no label collapse to no sellable goods.
-	if v := buildOfferableCustomers(nil, "seller", true, members, []InventoryItem{{Label: "", Qty: 3}}); v != nil {
+	if v := buildOfferableCustomers(nil, "seller", true, members, []InventoryItem{{Label: "", Qty: 3, Spare: 3}}); v != nil {
 		t.Fatalf("empty-label inventory should get nil cue, got %+v", v)
 	}
 }
 
 func TestBuildOfferableCustomers_HappyPath(t *testing.T) {
 	members := []HuddleMember{{ID: "buyer", DisplayName: "Goodwife Mary", Acquainted: true}}
-	inv := []InventoryItem{{Label: "Stew", Qty: 5}, {Label: "Ale", Qty: 20}}
+	inv := []InventoryItem{{Label: "Stew", Qty: 5, Spare: 5}, {Label: "Ale", Qty: 20, Spare: 20}}
 	v := buildOfferableCustomers(&sim.Snapshot{}, "seller", true, members, inv)
 	if v == nil {
 		t.Fatal("expected a cue view, got nil")
@@ -59,7 +59,7 @@ func TestBuildOfferableCustomers_AcquaintanceGatedNames(t *testing.T) {
 		{ID: "byrole", DisplayName: "Ezekiel", Role: "blacksmith", Acquainted: false},
 		{ID: "strange", Acquainted: false},
 	}
-	inv := []InventoryItem{{Label: "Stew", Qty: 5}}
+	inv := []InventoryItem{{Label: "Stew", Qty: 5, Spare: 5}}
 	v := buildOfferableCustomers(&sim.Snapshot{}, "seller", true, members, inv)
 	if v == nil {
 		t.Fatal("expected a cue view, got nil")
@@ -75,7 +75,7 @@ func TestBuildOfferableCustomers_SuppressPendingOffer(t *testing.T) {
 		{ID: "buyerA", DisplayName: "Goodwife Mary", Acquainted: true},
 		{ID: "buyerB", DisplayName: "John Procter", Acquainted: true},
 	}
-	inv := []InventoryItem{{Label: "Stew", Qty: 5}}
+	inv := []InventoryItem{{Label: "Stew", Qty: 5, Spare: 5}}
 	snap := &sim.Snapshot{
 		PayLedger: map[sim.LedgerID]*sim.PayLedgerEntry{
 			1: {ID: 1, BuyerID: "buyerA", SellerID: "seller", State: sim.PayLedgerStatePending},
@@ -92,7 +92,7 @@ func TestBuildOfferableCustomers_SuppressPendingOffer(t *testing.T) {
 
 func TestBuildOfferableCustomers_PendingOfferToOtherSellerNotSuppressed(t *testing.T) {
 	members := []HuddleMember{{ID: "buyerA", DisplayName: "Goodwife Mary", Acquainted: true}}
-	inv := []InventoryItem{{Label: "Stew", Qty: 5}}
+	inv := []InventoryItem{{Label: "Stew", Qty: 5, Spare: 5}}
 	// The pending offer is to a DIFFERENT seller — it must not suppress here.
 	snap := &sim.Snapshot{
 		PayLedger: map[sim.LedgerID]*sim.PayLedgerEntry{
@@ -110,7 +110,7 @@ func TestBuildOfferableCustomers_SuppressActiveTargetedQuote(t *testing.T) {
 		{ID: "buyerA", DisplayName: "Goodwife Mary", Acquainted: true},
 		{ID: "buyerB", DisplayName: "John Procter", Acquainted: true},
 	}
-	inv := []InventoryItem{{Label: "Stew", Qty: 5}}
+	inv := []InventoryItem{{Label: "Stew", Qty: 5, Spare: 5}}
 	snap := &sim.Snapshot{
 		Quotes: map[sim.QuoteID]*sim.SceneQuote{
 			1: {ID: 1, SellerID: "seller", TargetBuyer: "buyerA", Lines: []sim.QuoteLine{{ItemKind: "stew", Qty: 1}}, State: sim.SceneQuoteStateActive},
@@ -127,7 +127,7 @@ func TestBuildOfferableCustomers_SuppressActiveTargetedQuote(t *testing.T) {
 
 func TestBuildOfferableCustomers_PublicQuoteDoesNotSuppress(t *testing.T) {
 	members := []HuddleMember{{ID: "buyerA", DisplayName: "Goodwife Mary", Acquainted: true}}
-	inv := []InventoryItem{{Label: "Stew", Qty: 5}}
+	inv := []InventoryItem{{Label: "Stew", Qty: 5, Spare: 5}}
 	// An untargeted (public) quote isn't directed at this customer — no suppression.
 	snap := &sim.Snapshot{
 		Quotes: map[sim.QuoteID]*sim.SceneQuote{
@@ -142,7 +142,7 @@ func TestBuildOfferableCustomers_PublicQuoteDoesNotSuppress(t *testing.T) {
 
 func TestBuildOfferableCustomers_ExpiredQuoteDoesNotSuppress(t *testing.T) {
 	members := []HuddleMember{{ID: "buyerA", DisplayName: "Goodwife Mary", Acquainted: true}}
-	inv := []InventoryItem{{Label: "Stew", Qty: 5}}
+	inv := []InventoryItem{{Label: "Stew", Qty: 5, Spare: 5}}
 	snap := &sim.Snapshot{
 		Quotes: map[sim.QuoteID]*sim.SceneQuote{
 			1: {ID: 1, SellerID: "seller", TargetBuyer: "buyerA", State: sim.SceneQuoteStateExpired},
@@ -156,7 +156,7 @@ func TestBuildOfferableCustomers_ExpiredQuoteDoesNotSuppress(t *testing.T) {
 
 func TestBuildOfferableCustomers_AllSuppressedReturnsNil(t *testing.T) {
 	members := []HuddleMember{{ID: "buyerA", DisplayName: "Goodwife Mary", Acquainted: true}}
-	inv := []InventoryItem{{Label: "Stew", Qty: 5}}
+	inv := []InventoryItem{{Label: "Stew", Qty: 5, Spare: 5}}
 	snap := &sim.Snapshot{
 		PayLedger: map[sim.LedgerID]*sim.PayLedgerEntry{
 			1: {ID: 1, BuyerID: "buyerA", SellerID: "seller", State: sim.PayLedgerStatePending},
@@ -172,7 +172,7 @@ func TestBuildOfferableCustomers_AllSuppressedReturnsNil(t *testing.T) {
 // can steer the seller off pitching it back at its maker.
 func TestBuildOfferableCustomers_ProducerNoteForMakerCustomer(t *testing.T) {
 	members := []HuddleMember{{ID: "ezekiel", DisplayName: "Ezekiel Crane", Acquainted: true}}
-	inv := []InventoryItem{{Label: "skillet", Qty: 4, kind: "skillet"}, {Label: "ale", Qty: 20, kind: "ale"}}
+	inv := []InventoryItem{{Label: "skillet", Qty: 4, Spare: 4, kind: "skillet"}, {Label: "ale", Qty: 20, Spare: 20, kind: "ale"}}
 	snap := &sim.Snapshot{
 		Actors: map[sim.ActorID]*sim.ActorSnapshot{
 			"ezekiel": {RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
@@ -199,7 +199,7 @@ func TestBuildOfferableCustomers_ProducerNoteForMakerCustomer(t *testing.T) {
 // A co-present customer who makes NONE of the seller's goods draws no note.
 func TestBuildOfferableCustomers_NoProducerNoteForNonMaker(t *testing.T) {
 	members := []HuddleMember{{ID: "mary", DisplayName: "Goodwife Mary", Acquainted: true}}
-	inv := []InventoryItem{{Label: "skillet", Qty: 4, kind: "skillet"}}
+	inv := []InventoryItem{{Label: "skillet", Qty: 4, Spare: 4, kind: "skillet"}}
 	snap := &sim.Snapshot{
 		Actors: map[sim.ActorID]*sim.ActorSnapshot{
 			"mary": {RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
@@ -400,9 +400,9 @@ func llm619Snap(water int) (*sim.Snapshot, []InventoryItem) {
 				Inputs: []sim.RecipeInput{{Item: "water", Qty: 1}}},
 		},
 	}
-	inv := []InventoryItem{{Label: "Water", Qty: water, kind: "water"}, {Label: "Nail", Qty: 3, kind: "nail"}}
+	inv := []InventoryItem{{Label: "Water", Qty: water, Spare: water, kind: "water"}, {Label: "Nail", Qty: 3, Spare: 3, kind: "nail"}}
 	if water <= 0 {
-		inv = []InventoryItem{{Label: "Nail", Qty: 3, kind: "nail"}}
+		inv = []InventoryItem{{Label: "Nail", Qty: 3, Spare: 3, kind: "nail"}}
 	}
 	return snap, inv
 }

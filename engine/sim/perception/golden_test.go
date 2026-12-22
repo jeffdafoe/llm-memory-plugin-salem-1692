@@ -8823,6 +8823,7 @@ func TestWaresWorthCueOnlyInCompanyWithOwnTrade(t *testing.T) {
 			sc.name == "smith_offered_to_make_four_shovels_nails_in_the_works" || // LLM-688: the same forge, his offer to make shovels standing
 			sc.name == "smith_two_orders_open_offered_more" || // LLM-688: same forge, two orders open
 			sc.name == "smith_asked_when_before_any_offer" || // LLM-688: same forge, no offer yet
+			sc.name == "smith_with_every_shovel_owed" || // LLM-1421: same forge, his only shovel owed
 			strings.HasPrefix(sc.name, "miller_") && strings.Contains(sc.name, "_hand_") // idle-hand: the miller in company with a hand, priced own flour (incidental to the hire line they test)
 		if has := strings.Contains(got, marker); has != want {
 			t.Errorf("scenario %q: wares-worth cue present=%v, want %v", sc.name, has, want)
@@ -9901,6 +9902,9 @@ func TestVendorOperatingCueOnlyDuringOperatingHours(t *testing.T) {
 		// LLM-1420: John keeps his tavern on shift, at post, with a customer in.
 		"keeper_with_stew_in_hand_and_a_pot_on": true,
 		"keeper_sold_out_with_a_pot_on":         true,
+		// LLM-1421: the same tavern and the LLM-688 forge, each with goods owed to a buyer.
+		"keeper_asked_for_more_bread_than_is_free": true,
+		"smith_with_every_shovel_owed":             true,
 	}
 	for _, sc := range perceptionScenarios {
 		sc := sc
@@ -10052,6 +10056,9 @@ func TestVendorConcessionLineOnlyWhenTradeSlow(t *testing.T) {
 		// LLM-1420: the tavern fixture carries no sales either.
 		"keeper_with_stew_in_hand_and_a_pot_on": true,
 		"keeper_sold_out_with_a_pot_on":         true,
+		// LLM-1421: the same tavern and the LLM-688 forge, each with goods owed to a buyer.
+		"keeper_asked_for_more_bread_than_is_free": true,
+		"smith_with_every_shovel_owed":             true,
 	}
 	for _, sc := range perceptionScenarios {
 		sc := sc
