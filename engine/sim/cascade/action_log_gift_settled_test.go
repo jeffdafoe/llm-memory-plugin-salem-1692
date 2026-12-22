@@ -15,16 +15,15 @@ import (
 // The tests use the world of the seller tests (buildSellerSaleWorld) and the real
 // commands: Alice gives, and the Smith or the player Jefferey takes.
 
-// offerGift has Alice offer one nail and two pebbles, with a note, and returns the
-// offer id.
-func offerGift(t *testing.T, w *sim.World, to string, at time.Time) sim.LedgerID {
+// offerGift has Alice offer one nail and two pebbles, with a note.
+func offerGift(t *testing.T, w *sim.World, to string, at time.Time) sim.PayWithItemResult {
 	t.Helper()
 	invokeOnWorld(t, w, func(world *sim.World) { world.Actors["alice"].Inventory["nail"] = 1 })
 	res, err := w.Send(sim.GiveItems("alice", to, []sim.PayItemInput{{Item: "nail", Qty: 1}, {Item: "pebble", Qty: 2}}, "for your trouble", at))
 	if err != nil {
 		t.Fatalf("GiveItems: %v", err)
 	}
-	return res.(sim.PayWithItemResult).LedgerID
+	return res.(sim.PayWithItemResult)
 }
 
 func TestGiftSettled_ReceiverGetsOneEntryAndOneRow(t *testing.T) {
@@ -40,10 +39,18 @@ func TestGiftSettled_ReceiverGetsOneEntryAndOneRow(t *testing.T) {
 			w, rec, stop := buildSellerSaleWorld(t, 0)
 			defer stop()
 			at := time.Now().UTC()
-			id := offerGift(t, w, tc.name, at)
-			if _, err := w.Send(sim.AcceptGift(tc.receiver, id, at)); err != nil {
-				t.Fatalf("AcceptGift: %v", err)
+			gift := offerGift(t, w, tc.name, at)
+			id := gift.LedgerID
+			// A gift to a player can be handed over at the offer (LLM-1418), and then
+			// there is nothing left to accept.
+			if gift.State == sim.PayLedgerStatePending {
+				if _, err := w.Send(sim.AcceptGift(tc.receiver, id, at)); err != nil {
+					t.Fatalf("AcceptGift: %v", err)
+				}
 			}
+			// Taking it again must add nothing. What the command answers is not the
+			// matter here; the counts below are.
+			_, _ = w.Send(sim.AcceptGift(tc.receiver, id, at))
 
 			ring := ringEntriesOfType(readActionLog(t, w), sim.ActionTypeSettled)
 			rows := durableRowsOfType(rec.snapshot(), sim.ActionTypeSettled)
@@ -95,21 +102,27 @@ func TestGiftSettled_ReceiverGetsOneEntryAndOneRow(t *testing.T) {
 // A gift that is not taken leaves no row with anyone.
 func TestGiftSettled_NoRowForAGiftNotTaken(t *testing.T) {
 	at := time.Now().UTC()
-	for name, end := range map[string]func(sim.LedgerID) sim.Command{
-		"declined":  func(id sim.LedgerID) sim.Command { return sim.DeclineGift("smith", id, "", at) },
-		"withdrawn": func(id sim.LedgerID) sim.Command { return sim.WithdrawPay("alice", id, "", at) },
-		"expired":   func(sim.LedgerID) sim.Command { return sim.EvaluatePayLedgerSweep(at.Add(24 * time.Hour)) },
+	late := at.Add(24 * time.Hour)
+	for _, tc := range []struct {
+		name string
+		end  func(sim.LedgerID) sim.Command
+		want sim.PayLedgerState
+	}{
+		{"declined", func(id sim.LedgerID) sim.Command { return sim.DeclineGift("smith", id, "", at) }, sim.PayLedgerStateDeclined},
+		{"withdrawn", func(id sim.LedgerID) sim.Command { return sim.WithdrawPay("alice", id, "", at) }, sim.PayLedgerStateWithdrawnByBuyer},
+		{"expired at the sweep", func(sim.LedgerID) sim.Command { return sim.EvaluatePayLedgerSweep(late) }, sim.PayLedgerStateExpired},
+		{"expired at a late accept", func(id sim.LedgerID) sim.Command { return sim.AcceptGift("smith", id, late) }, sim.PayLedgerStateExpired},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			w, rec, stop := buildSellerSaleWorld(t, 0)
 			defer stop()
-			id := offerGift(t, w, "Smith", at)
-			if _, err := w.Send(end(id)); err != nil {
-				t.Fatalf("%s: %v", name, err)
+			id := offerGift(t, w, "Smith", at).LedgerID
+			if _, err := w.Send(tc.end(id)); err != nil {
+				t.Fatalf("%s: %v", tc.name, err)
 			}
 			invokeOnWorld(t, w, func(world *sim.World) {
-				if e := world.PayLedger[id]; e == nil || e.State == sim.PayLedgerStatePending || e.State == sim.PayLedgerStateAccepted {
-					t.Errorf("the gift did not end as %s: %+v", name, e)
+				if e := world.PayLedger[id]; e == nil || e.State != tc.want {
+					t.Errorf("the gift ended as %+v, want state %s", e, tc.want)
 				}
 			})
 			if log, rows := readActionLog(t, w), rec.snapshot(); len(log) != 0 || len(rows) != 0 {
