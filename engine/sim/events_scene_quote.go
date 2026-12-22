@@ -102,6 +102,10 @@ const (
 	// SceneQuoteExpiredReasonBargained — the seller accepted the buyer's own
 	// offer for the quoted goods (SceneQuoteStateBargained, LLM-1460).
 	SceneQuoteExpiredReasonBargained = "bargained"
+
+	// SceneQuoteExpiredReasonSoldOut — another sale of the quoted goods left the
+	// seller too little for this quote (SceneQuoteStateSoldOut, LLM-1467).
+	SceneQuoteExpiredReasonSoldOut = "sold_out"
 )
 
 // SceneQuoteExpired fires on every scene-quote terminal-state

@@ -109,6 +109,15 @@ const (
 	// the terms are hers, not the quote's. Not Shortfall: he kept his word.
 	// Terminal.
 	SceneQuoteStateBargained SceneQuoteState = "bargained"
+
+	// SceneQuoteStateSoldOut — another sale of the quoted goods left the seller
+	// too little free stock for this quote: the buyer took another of his
+	// quotes, or a carter bought the stock (closeSoldOutQuotes, LLM-1467). He
+	// can still hold some, or hold goods that a new order has claimed. The quote
+	// is addressed to that buyer or to anyone, so nobody was let down. Not
+	// Taken: these terms were never settled. Not Shortfall: he has nothing to
+	// own up to. Terminal.
+	SceneQuoteStateSoldOut SceneQuoteState = "sold_out"
 )
 
 // SceneQuoteTTLDefault is the default Time-To-Live for a scene quote
