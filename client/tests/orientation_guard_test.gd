@@ -23,6 +23,7 @@ const TESTS := [
     "_test_touch_device_decision",
     "_test_cover_decision_matrix",
     "_test_phone_decision",
+    "_test_phone_held_upright",
     "_test_pointer_event_classification",
     "_test_covering_guard_eats_taps_first",
     "_test_guard_stays_first_when_root_child_added",
@@ -151,6 +152,41 @@ func _test_phone_decision() -> void:
     var guard: CanvasLayer = _guard_script.new()
     _check("off the web: not a phone", guard.is_phone(), false)
     guard.free()
+    _done()
+
+
+## LLM-1410: a phone plays either way up; upright the design is 720 wide.
+func _test_phone_held_upright() -> void:
+    var tall := Vector2i(780, 1688)
+    var wide := Vector2i(1688, 780)
+    _check("upright phone is not covered", _guard_script.should_cover(true, tall, true), false)
+    _check("upright tablet still is", _guard_script.should_cover(true, Vector2i(1200, 2000), false), true)
+    _check("phone, taller than wide: upright", _guard_script.is_upright_phone(true, tall), true)
+    _check("phone, wider than tall: not upright", _guard_script.is_upright_phone(true, wide), false)
+    _check("tablet is never upright", _guard_script.is_upright_phone(false, tall), false)
+
+    # Turning it swaps the root's design base, and back.
+    var was_size := root.size
+    var was_base := root.content_scale_size
+    var guard: Node = root.get_node("OrientationGuard")
+    guard._phone = true
+    root.size = tall
+    guard._apply_base()
+    _check("upright: the base", root.content_scale_size, Vector2i(720, 720))
+    _check("upright: is_upright", guard.is_upright(), true)
+    if root.size == tall:
+        _check("upright: 720 design px wide", roundf(root.get_visible_rect().size.x), 720.0)
+        _check("upright: as tall as the screen", root.get_visible_rect().size.y > 1500.0, true)
+    root.size = wide
+    guard._apply_base()
+    _check("sideways again: the base", root.content_scale_size, Vector2i(1280, 720))
+    _check("sideways again: is_upright", guard.is_upright(), false)
+    guard._phone = false
+    root.size = tall
+    guard._apply_base()
+    _check("not a phone: the base stays", root.content_scale_size, Vector2i(1280, 720))
+    root.size = was_size
+    root.content_scale_size = was_base
     _done()
 
 

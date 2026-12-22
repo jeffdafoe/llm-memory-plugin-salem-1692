@@ -756,6 +756,9 @@ func _build_ui() -> void:
     # it (LLM-1387).
     if talk_panel_layer != null and talk_panel_layer.get("talk_sheet") != null:
         interior_panel_layer.set_talk_sheet(talk_panel_layer.talk_sheet)
+        # A phone held upright: the talk panel takes the height under the room
+        # (LLM-1410).
+        interior_panel_layer.talk_top_changed.connect(talk_panel_layer.set_room_bottom)
     world.room_square_changed.connect(func(id: String):
         # The character went to another room of the building (LLM-801): the
         # window follows them.

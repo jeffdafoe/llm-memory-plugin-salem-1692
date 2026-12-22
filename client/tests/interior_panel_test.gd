@@ -45,6 +45,7 @@ const TESTS := [
     "_test_smithy_quench_dips",
     "_test_scrolling_stage",
     "_test_room_keeps_above_talk",
+    "_test_upright_phone_room",
     "_test_room_zoom",
     "_test_main_sync_stall",
     "_test_main_sync_stall_on_state_events",
@@ -3030,6 +3031,58 @@ func _test_room_keeps_above_talk() -> void:
     talk.free()
     _panel.close()
     root.size = was_size
+    _done()
+
+
+## LLM-1410: on a phone held upright the room fills the width under the top bar
+## and says where the talk panel may begin; the talk panel at that place cuts
+## nothing off it.
+func _test_upright_phone_room() -> void:
+    var art := Vector2(288, 120)
+    _check("two px to a CSS px: a little past the width", _panel.upright_scale_for(Vector2(758, 675), art), 3)
+    _check("three: a little short of it", _panel.upright_scale_for(Vector2(1137, 1012), art), 4)
+    _check("a tall room: held by the height", _panel.upright_scale_for(Vector2(758, 675), Vector2(160, 200)), 3)
+    _check("never below the least scale", _panel.upright_scale_for(Vector2(100, 100), art), _panel.MIN_PIXEL_SCALE)
+
+    _clear_people()
+    _panel.close()
+    var guard: Node = root.get_node("OrientationGuard")
+    var was_size := root.size
+    var was_base := root.content_scale_size
+    var tops: Array = []
+    var note := func(y: float) -> void: tops.append(y)
+    _panel.talk_top_changed.connect(note)
+    guard._phone = true
+    root.size = Vector2i(780, 1688)
+    guard._apply_base()
+    _panel.open(_sid)
+    if root.size == Vector2i(780, 1688):
+        var screen: Vector2 = root.get_visible_rect().size
+        _check("opens: says where the talk panel begins", tops.size(), 1)
+        var top: float = tops.back() if not tops.is_empty() else 0.0
+        _check("opens: under the top bar", _panel._center.offset_top, _panel.top_bar_height())
+        _check("opens: the window is no wider than the screen", _panel.sheet.get_combined_minimum_size().x <= screen.x, true)
+        _check("opens: more than half the screen is left for talk", screen.y - top > screen.y / 2.0, true)
+        var view: Vector2 = _panel._view
+        _check("opens: the whole height of the room shows", view.y, float(_panel.room["size"].y))
+
+        var talk := Control.new()
+        root.add_child(talk)
+        talk.position = Vector2(0, top)
+        talk.size = Vector2(screen.x, screen.y - top)
+        _panel.set_talk_sheet(talk)
+        _panel._relayout()
+        _check("talk panel in its place: the room is not cut", _panel._view, view)
+        _check("talk panel in its place: asked nothing new", tops.size(), 1)
+        _panel.talk_sheet = null
+        talk.free()
+    _panel.close()
+    _check("closed: the talk panel has its own height again", tops.back() if not tops.is_empty() else -1.0, 0.0)
+    _panel.talk_top_changed.disconnect(note)
+    guard._phone = false
+    root.size = was_size
+    guard._apply_base()
+    root.content_scale_size = was_base
     _done()
 
 

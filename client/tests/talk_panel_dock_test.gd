@@ -27,6 +27,7 @@ const TESTS := [
     "_test_tablet_panel_stays_centered",
     "_test_phone_panel_runs_edge_to_edge",
     "_test_phone_focus_and_tap_keep_the_dock",
+    "_test_upright_phone_panel_fills_under_the_room",
 ]
 
 const HEIGHT_PATH := "user://talk_panel_height.json"
@@ -435,4 +436,35 @@ func _test_phone_focus_and_tap_keep_the_dock() -> void:
     _check_near("focus left: back to the saved height", _sheet().size.y, resting)
     _check("focus left: the saved height kept", _talk._persisted_panel_height, 300.0)
     _set_phone(false)
+    _done()
+
+
+## LLM-1410: on a phone held upright the panel reaches up to the room window,
+## with no grip, and saves nothing; without a room its own height rules again.
+func _test_upright_phone_panel_fills_under_the_room() -> void:
+    await _open_panel(true)
+    var guard: Node = root.get_node("OrientationGuard")
+    var was_phone: bool = guard._phone
+    guard._phone = true
+    guard._upright = true
+    _talk._update_responsive_layout()
+    await _settle()
+    var rest: float = _sheet().size.y
+    var bottom := _viewport().y - rest - 150.0
+    _press_grip(bottom)
+    _talk.set_room_bottom(bottom)
+    await _settle()
+    _check_near("reaches up to the room", _sheet().get_global_rect().position.y, bottom)
+    _check("the grip is off", _talk.resize_grip.visible, false)
+    _check("a drag under way ends", _talk._resize_dragging, false)
+    _check("nothing saved", _talk._persisted_panel_height, 0.0)
+    _talk.set_room_bottom(0.0)
+    await _settle()
+    _check_near("no room: its own height", _sheet().size.y, rest)
+    _check("no room: the grip is back", _talk.resize_grip.visible, true)
+    guard._upright = false
+    _talk.set_room_bottom(bottom)
+    await _settle()
+    _check_near("sideways: a room does not set the height", _sheet().size.y, rest)
+    guard._phone = was_phone
     _done()

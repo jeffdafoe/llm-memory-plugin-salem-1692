@@ -59,6 +59,9 @@ extends CanvasLayer
 
 signal opened
 signal closed
+## Where the talk panel may begin, in canvas px from the top of the screen: just
+## under the window on a phone held upright (LLM-1410), 0 anywhere else.
+signal talk_top_changed(y: float)
 ## The player closed the window (×, Esc, a click on the dimmed village) —
 ## not a close because they walked away. main.gd walks them out of a room
 ## (LLM-787); a stall has no inside to leave.
@@ -94,6 +97,9 @@ const TOP_BAR_HEIGHT := 40.0
 ## keyboard can take it past half the screen): past that, the talk panel
 ## covers the window's bottom rather than the window losing its title row.
 const MIN_STAGE_ABOVE_TALK := 120.0
+## A phone held upright (LLM-1410): the most of the screen's height the room
+## takes. The talk panel has the rest.
+const UPRIGHT_ROOM_SHARE := 0.4
 ## A soft edge where the room goes on past the part shown (LLM-1387): its
 ## depth in canvas px, its darkest (at the edge itself), and its z — over the
 ## room's people and furniture and the wear sign (WEAR_Z), under speech
@@ -536,6 +542,10 @@ var _press: Dictionary = {}
 ## on a new room.
 var zoom_steps := 0
 var _fit_k := 1
+## The margins between the window's edge and what is in it.
+var _pad: MarginContainer = null
+## The last talk_top_changed.
+var _talk_top := 0.0
 var _most_k := 1
 ## Fingers down (index -> canvas position), and the pinch they make once two
 ## are down: {k, span} as it began. Cleared when the last finger lifts.
@@ -718,6 +728,7 @@ func _build_ui() -> void:
     _center.add_child(sheet)
 
     var pad := MarginContainer.new()
+    _pad = pad
     for side in ["margin_left", "margin_right", "margin_bottom"]:
         pad.add_theme_constant_override(side, 10)
     pad.add_theme_constant_override("margin_top", 6)
@@ -1420,6 +1431,7 @@ func close() -> void:
     hide_tag()
     _hide_wear()
     set_process(false)
+    _set_talk_top(0.0)
     closed.emit()
 
 
@@ -3228,6 +3240,13 @@ func _relayout() -> void:
     # the talk panel never shrinks the room; what no longer fits above it
     # scrolls.
     _fit_k = maxi(pixel_scale_for(avail, size), MIN_PIXEL_SCALE)
+    var upright: bool = OrientationGuard.is_upright()
+    if upright:
+        # The width inside the window's own padding, edge to edge.
+        var padding: float = sheet.get_theme_stylebox("panel").get_minimum_size().x \
+            + _pad.get_theme_constant("margin_left") + _pad.get_theme_constant("margin_right")
+        avail = Vector2(screen.x - padding, screen.y * UPRIGHT_ROOM_SHARE) * _stretch
+        _fit_k = upright_scale_for(avail, size)
     _most_k = most_scale(view_for(avail, size, _fit_k) * _fit_k, _fit_k)
     k = zoomed_scale(_fit_k, _most_k, zoom_steps)
     zoom_steps = k - _fit_k
@@ -3238,6 +3257,13 @@ func _relayout() -> void:
     # The whole window stays below the top bar (LLM-1392), as it stays above
     # the talk panel.
     var top := top_bar_height()
+    # Upright, the room does not wait for the talk panel's height: it takes its
+    # own, and the talk panel the rest. The 1 is for rounding, so the room does
+    # not lose a row to the panel it made room for.
+    var talk_top := 0.0
+    if upright:
+        talk_top = top + frame + view_for(avail, size, _fit_k).y * _fit_k / _stretch.y + 2.0 * TALK_GAP + 1.0
+    _set_talk_top(talk_top)
     if talk > 0.0:
         talk = maxf(0.0, minf(talk, screen.y - top - frame - MIN_STAGE_ABOVE_TALK - 2.0 * TALK_GAP))
     avail.y = minf(avail.y, (screen.y - top - talk - frame - 2.0 * TALK_GAP) * _stretch.y)
@@ -3260,6 +3286,10 @@ func _relayout() -> void:
     # stays there; one that would not is centred in the space below the bar.
     var high := frame + stage.custom_minimum_size.y
     _center.offset_top = top if (screen.y - talk - high) / 2.0 < top + TALK_GAP else 0.0
+    if upright:
+        # Right under the top bar, the talk panel open or not.
+        _center.offset_top = top
+        _center.offset_bottom = top + high + 2.0 * TALK_GAP - screen.y
     # Clipped only while it scrolls; otherwise nothing clips, as before. A
     # room cut at the top or bottom is clipped to the picture: nothing of it
     # shows behind the title row, which stays plain, and a soft edge inside
@@ -3350,6 +3380,24 @@ func _place_fades() -> void:
     right.visible = scrolls() and _pan.x < size.x - _view.x
     right.position = Vector2(shown.x - FADE_DEPTH, 0)
     right.size = Vector2(FADE_DEPTH, shown.y)
+
+
+## Under a px is only the containers rounding their sizes, not a new place.
+func _set_talk_top(y: float) -> void:
+    if y == _talk_top or (y > 0.0 and absf(y - _talk_top) < 1.0):
+        return
+    _talk_top = y
+    talk_top_changed.emit(y)
+
+
+## The scale on a phone held upright (LLM-1410): the whole one that comes
+## nearest to filling the width — a little past it cuts the room's sides, which
+## then scrolls — as long as the height fits. Not held to MAX_PIXEL_SCALE: a
+## phone has two or three device px to a desktop's one.
+static func upright_scale_for(avail_px: Vector2, art: Vector2) -> int:
+    if art.x <= 0 or art.y <= 0:
+        return MIN_PIXEL_SCALE
+    return maxi(mini(roundi(avail_px.x / art.x), floori(avail_px.y / art.y)), MIN_PIXEL_SCALE)
 
 
 ## The biggest whole scale at which the room fits, 1..MAX_PIXEL_SCALE.
