@@ -3116,7 +3116,7 @@ func _test_upright_view_follows_the_player() -> void:
     # Whether they are in the middle, or the view is at the room's end.
     var most: float = _panel.room["size"].x - _panel._view.x
     var sees := func() -> bool:
-        var want := clampf(me.position.x - _panel._view.x / 2.0, 0.0, most)
+        var want := clampf(_panel._holder("me").position.x - _panel._view.x / 2.0, 0.0, most)
         return absf(_panel._pan.x - want) < 1.0
     var frames := func(n: int) -> void:
         for i in n:
@@ -3143,13 +3143,79 @@ func _test_upright_view_follows_the_player() -> void:
         me.position.x = 280
         frames.call(60)
         _check("their next walk takes the view along, to the room's end", [sees.call(), _panel._pan.x], [true, most])
+
+        # A finger down while they walk, then dragged: the view waits at the
+        # press and moves by the drag alone.
+        _panel._following = true
+        me.position.x = 144
+        _panel._follow(0.05)
+        var stage_event := func(event: InputEvent, at: Vector2) -> void:
+            event.position = at
+            _panel._on_stage_input(event)
+        var down := InputEventMouseButton.new()
+        down.button_index = MOUSE_BUTTON_LEFT
+        down.pressed = true
+        stage_event.call(down, Vector2(300, 200))
+        var held: Vector2 = _panel._pan
+        frames.call(10)
+        _check("a finger down: the view waits", _panel._pan, held)
+        stage_event.call(InputEventMouseMotion.new(), Vector2(330, 200))
+        var dragged: Vector2 = held - Vector2(30, 0) * _panel._stretch / float(_panel.k)
+        _check("dragged: from where it was at the press", (_panel._pan - dragged).length() < 1.0 / _panel.k, true)
+        var up := InputEventMouseButton.new()
+        up.button_index = MOUSE_BUTTON_LEFT
+        stage_event.call(up, Vector2(330, 200))
+        var let_go: Vector2 = _panel._pan
+        frames.call(10)
+        _check("let go, still walking: stays", _panel._pan, let_go)
+        # A redraw puts a new node in their place, walking on.
+        var again := me.duplicate() as Node2D
+        again.set_meta("walking", true)
+        _panel._people.remove_child(me)
+        me.free()
+        again.name = "me"
+        _panel._people.add_child(again)
+        me = again
+        frames.call(10)
+        _check("redrawn mid-walk: stays", _panel._pan, let_go)
+
+        # A tap is no drag: the view goes on after them.
+        _panel._following = true
+        stage_event.call(down, Vector2(300, 200))
+        frames.call(3)
+        _panel._press = {}
+        frames.call(60)
+        _check("a tap: goes on after them", sees.call(), true)
+
+        # A pinch held at the zoom's end changes no scale, and they set off
+        # during it.
+        me.remove_meta("walking")
+        frames.call(1)
+        _panel._pinch = {"k": _panel.k, "span": 100.0}
+        me.set_meta("walking", true)
+        frames.call(3)
+        _panel._pinch = {}
+        var pinched: Vector2 = _panel._pan
+        me.position.x = 20
+        frames.call(10)
+        _check("a pinch: the view is the player's after it", _panel._pan, pinched)
+        _panel._following = true
         _panel.zoom_to(1, Vector2.ZERO)
         _check("a zoom looks around too", _panel._following, false)
+        # Zoomed, the view can lie between art px: a wheel along leaves up and
+        # down alone.
+        _panel._set_pan(Vector2(40, 3.0 + 1.0 / _panel.k))
+        var level: float = _panel._pan.y
+        var wheel := InputEventMouseButton.new()
+        wheel.button_index = MOUSE_BUTTON_WHEEL_RIGHT
+        wheel.pressed = true
+        stage_event.call(wheel, Vector2(300, 200))
+        _check("a wheel along keeps the height", [is_equal_approx(_panel._pan.y, level), _panel._pan.x > 40.0], [true, true])
 
         guard._upright = false
         _panel._following = true
         var at: Vector2 = _panel._pan
-        me.position.x = 20
+        me.position.x = 280
         frames.call(20)
         _check("sideways: stays", _panel._pan, at)
     me.free()

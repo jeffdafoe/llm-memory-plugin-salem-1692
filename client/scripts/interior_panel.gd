@@ -3489,7 +3489,18 @@ func scrolls() -> bool:
 func _follow(delta: float, at_once := false) -> void:
     var me := _holder(pc_actor_id) if pc_actor_id != "" else null
     var walks := me != null and me.has_meta("walking")
-    if walks and not _pc_walking and not bool(_press.get("drag", false)):
+    # The player has hold of the view: it is theirs, also after they let go,
+    # and also if the character set off meanwhile.
+    if not _pinch.is_empty() or bool(_press.get("drag", false)):
+        _following = false
+        _pc_walking = walks
+        return
+    # A finger down is a tap or a drag to come, and a drag starts from where the
+    # view was at the press: hold still until it is known.
+    if not _press.is_empty():
+        _follow_pan = _pan
+        return
+    if walks and not _pc_walking:
         _following = true
         _follow_pan = _pan
     _pc_walking = walks
@@ -3499,12 +3510,14 @@ func _follow(delta: float, at_once := false) -> void:
     var most := Vector2(room.get("size", Vector2i(128, 112))) - _view
     var to := (me.position + HIT_BOX.get_center() - _view / 2.0).clamp(Vector2.ZERO, most.max(Vector2.ZERO))
     _follow_pan = to if at_once else _follow_pan.lerp(to, 1.0 - exp(-FOLLOW_EASE * delta))
-    # By screen px, not whole art px: at five or more to one, those would jerk.
-    _set_pan(_follow_pan, 1.0 / k)
+    _set_pan(_follow_pan)
 
 
-## Show the room from `pan` (art px), kept inside the room, to a whole `step`.
-func _set_pan(pan: Vector2, step := 1.0) -> void:
+## Show the room from `pan` (art px), kept inside the room: to a whole art px,
+## or on a phone held upright to a screen px, as five or more of them to an art
+## px would make the view jerk along behind the character.
+func _set_pan(pan: Vector2) -> void:
+    var step := 1.0 / k if OrientationGuard.is_upright() else 1.0
     var size := Vector2(room.get("size", Vector2i(128, 112)))
     _pan = Vector2(clampf(snappedf(pan.x, step), 0.0, maxf(0.0, size.x - _view.x)),
         clampf(snappedf(pan.y, step), 0.0, maxf(0.0, size.y - _view.y)))
