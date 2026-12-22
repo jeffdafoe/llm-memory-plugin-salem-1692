@@ -28,7 +28,7 @@ var countedNounSections = []string{
 	"## A counter to your offer",
 	"## Gifts offered to you",
 	"## Gifts you have offered",
-	"## Gifts you have given",
+	"## How your gift offers ended",
 	"## Work offers awaiting your decision",
 	"## Since your last turn",
 }

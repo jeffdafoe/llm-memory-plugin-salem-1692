@@ -458,6 +458,11 @@ type ActionLogEntry struct {
 	// silently reading as coins-only.
 	PayItems []ItemKindQty
 
+	// IsGift marks an ActionTypePaid entry that is an accepted gift of goods
+	// (LLM-1412). PayItems holds what was given and Text is empty, because nothing
+	// was bought; a reader must say "gave", not "paid".
+	IsGift bool
+
 	// ByCourtOrder marks an ActionTypePaid entry that a court ruling ordered. Its Text
 	// says who gave the order ("by order of the Magistrate"), not what was bought, so a
 	// reader must not put "for" before it, as it does for goods (LLM-1334).

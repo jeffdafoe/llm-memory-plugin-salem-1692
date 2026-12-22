@@ -114,6 +114,7 @@ func TestRenderSelfActions_PhrasingAndStamps(t *testing.T) {
 		// just the coins — otherwise a value-matched barter reads as a shortchange.
 		{ActionType: sim.ActionTypePaid, CounterpartyName: "Joseph Scott", Amount: 4, PayItems: []sim.ItemKindQty{{Kind: "cheese", Qty: 3}}, Text: "5x flour", At: renderedAt.Add(-5 * time.Minute)},
 		{ActionType: sim.ActionTypePaid, At: renderedAt.Add(-6 * time.Minute)},
+		{ActionType: sim.ActionTypePaid, CounterpartyName: "Lewis Walker", PayItems: []sim.ItemKindQty{{Kind: "flour", Qty: 1}, {Kind: "water", Qty: 1}}, IsGift: true, At: renderedAt.Add(-7 * time.Minute)},
 	}, renderedAt)
 	out := b.String()
 	for _, want := range []string{
@@ -122,6 +123,7 @@ func TestRenderSelfActions_PhrasingAndStamps(t *testing.T) {
 		"- You paid John Ellis 2 coins for carrot (4m ago)",
 		"- You paid Joseph Scott 3 cheese and 4 coins for 5x flour (5m ago)",
 		"- You made a payment (6m ago)",
+		"- You gave Lewis Walker 1 flour and 1 water as a gift (7m ago)",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in rendered trail:\n%s", want, out)

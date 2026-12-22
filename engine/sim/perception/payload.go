@@ -1714,6 +1714,8 @@ type SelfActionView struct {
 	// pay. selfActionLine appends it so the self-trail shows the full tender, not
 	// just the coins.
 	PayItems []sim.ItemKindQty
+	// IsGift: PayItems were given, not paid (LLM-1412).
+	IsGift bool
 	// ByCourtOrder: a court ruling ordered this payment, and Text says who gave the
 	// order, not what the coins were for (LLM-1334).
 	ByCourtOrder bool

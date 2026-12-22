@@ -520,7 +520,14 @@ type PayResolvedWarrantReason struct {
 	// offer for several goods (LLM-1316), copied from the event; ItemKind is
 	// empty for both, so the line names these instead (LLM-867). Empty for every
 	// single-item terminal.
-	Lines           []QuoteLine
+	Lines []QuoteLine
+	// IsGift and PayItems are copied from the event. A gift (LLM-138) rides the pay
+	// ledger with the roles turned round: this warrant goes to the giver, Seller is
+	// the person the gift was for, nothing was bought (ItemKind and Lines are empty,
+	// Amount is 0) and the goods given are in PayItems. Without the two the giver
+	// read "accepted your offer of 0 for ." (LLM-1412).
+	IsGift          bool
+	PayItems        []ItemKindQty
 	ResolvedEventID EventID
 }
 

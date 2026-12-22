@@ -2472,6 +2472,12 @@ func CounterPay(callerID ActorID, ledgerID LedgerID, counterAmount int, counterP
 					ledgerID,
 				)
 			}
+			// A gift is taken or turned down, never haggled over (LLM-138). The tool is
+			// offered whenever some purchase offer can be countered, so a recipient who
+			// has both can name the gift's id here (LLM-1412).
+			if entry.IsGift {
+				return nil, fmt.Errorf("offer %d is a gift — use accept_gift to take it, or decline_gift to turn it down.", ledgerID)
+			}
 			if entry.SellerID != callerID {
 				return nil, fmt.Errorf(
 					"CounterPay: only the seller of ledger %d may counter it",

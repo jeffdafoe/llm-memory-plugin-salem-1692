@@ -173,6 +173,11 @@ func renderEvent(e sim.SimDayEvent) string {
 		line := who + " paid " + orSomeone(str(p, "recipient"))
 		amount := num(p, "amount")
 		goods := goodsList(p["pay_items"])
+		// A sale on the ledger always names what was bought, so a ledger row that
+		// names nothing is a gift: the test courtPaidText makes (LLM-1412).
+		if _, ledger := p["ledger_id"]; ledger && goods != "" && str(p, "for") == "" {
+			return who + " gave " + orSomeone(str(p, "recipient")) + " a gift: " + goods
+		}
 		switch {
 		case amount > 0 && goods != "":
 			line += " " + coins(amount) + " and " + goods

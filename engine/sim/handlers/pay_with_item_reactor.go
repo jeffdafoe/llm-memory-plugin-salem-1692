@@ -150,6 +150,8 @@ func handlePayResolvedWarrants(w *sim.World, evt sim.Event) {
 			TerminalState:   resolved.TerminalState,
 			Message:         resolved.Message,
 			Lines:           cloneQuoteLines(resolved.Lines),
+			IsGift:          resolved.IsGift,
+			PayItems:        cloneItemKindQtys(resolved.PayItems),
 			ResolvedEventID: resolved.EventID(),
 		},
 		SourceEventID: resolved.EventID(),

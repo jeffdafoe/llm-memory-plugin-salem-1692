@@ -133,3 +133,29 @@ func TestHandleLaborResolvedActionLog_DurablePayloadRecordsTerms(t *testing.T) {
 		t.Errorf("payload = %+v, want {Bob 7 45 42}", p)
 	}
 }
+
+// An accepted gift is a paid row with no text, by design: nothing was bought. The
+// ring entry says that it is a gift, so its readers can say "gave" (LLM-1412). A
+// barter for goods alone is not one.
+func TestPayResolvedActionLog_MarksGift(t *testing.T) {
+	w, stop := buildActionLogCascadeWorld(t)
+	defer stop()
+	goods := []sim.ItemKindQty{{Kind: "milk", Qty: 1}}
+	at := time.Now().UTC()
+	invokeOnWorld(t, w, func(world *sim.World) {
+		handlePayResolvedActionLog(world, &sim.PayWithItemResolved{LedgerID: 1, BuyerID: "hannah", SellerID: "bob", IsGift: true,
+			PayItems: goods, TerminalState: sim.PayTerminalStateAccepted, At: at})
+		handlePayResolvedActionLog(world, &sim.PayWithItemResolved{LedgerID: 2, BuyerID: "hannah", SellerID: "bob", ItemKind: "stew", QtyPerConsumer: 1,
+			PayItems: goods, TerminalState: sim.PayTerminalStateAccepted, At: at})
+	})
+	got := ringEntriesOfType(readActionLog(t, w), sim.ActionTypePaid)
+	if len(got) != 2 {
+		t.Fatalf("paid entries = %d, want 2", len(got))
+	}
+	if gift := got[0]; !gift.IsGift || gift.Text != "" || len(gift.PayItems) != 1 {
+		t.Errorf("gift entry = %+v", gift)
+	}
+	if barter := got[1]; barter.IsGift || barter.Text != "stew" {
+		t.Errorf("barter entry = %+v", barter)
+	}
+}

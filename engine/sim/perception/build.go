@@ -4615,6 +4615,7 @@ func buildSelfActions(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 			CounterpartyName: e.CounterpartyName,
 			Amount:           e.Amount,
 			PayItems:         append([]sim.ItemKindQty(nil), e.PayItems...),
+			IsGift:           e.IsGift,
 			ByCourtOrder:     e.ByCourtOrder,
 			At:               e.OccurredAt,
 			FoundShut:        foundShut,
