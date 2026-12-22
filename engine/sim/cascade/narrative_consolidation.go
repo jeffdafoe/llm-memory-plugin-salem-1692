@@ -206,6 +206,12 @@ func buildSoulSeed(c sim.NarrativeCandidate) string {
 // material as quoted memory. Returns "" when there is no material (the caller
 // only reaches this with source material present, but an all-prior candidate
 // can have empty events + peers).
+//
+// The note says nothing about whose words are whose, so the lines do (LLM-1456). A door
+// note is a player's text in the villager's own log: it stands in quote marks, with its
+// author. His own speech is quoted too. And every entry and every impression is put on
+// one line as a whole, whatever its kind, so that no field of it can begin a false entry
+// or a false section.
 func buildSoulDaySnapshot(c sim.NarrativeCandidate) string {
 	var b strings.Builder
 
@@ -217,8 +223,20 @@ func buildSoulDaySnapshot(c sim.NarrativeCandidate) string {
 		b.WriteString("Things you did or said recently, oldest first:\n")
 		for _, e := range c.Events {
 			line := fmt.Sprintf("- [%s] %s", e.OccurredAt.Format("Jan 2"), string(e.ActionType))
-			if t := strings.TrimSpace(e.ForWords(c.ItemKinds)); t != "" {
-				line += ": " + t
+			words := strings.TrimSpace(e.ForWords(c.ItemKinds))
+			switch e.ActionType {
+			case sim.ActionTypeSpoke:
+				words = sim.QuoteWords(words)
+			case sim.ActionTypeReadNote:
+				author, _ := sim.SanitizeText(e.CounterpartyName, 0)
+				if author == "" {
+					author = "someone"
+				}
+				line = fmt.Sprintf("- [%s] read a note from %s", e.OccurredAt.Format("Jan 2"), author)
+				words = sim.QuoteWords(words)
+			}
+			if words != "" {
+				line += ": " + words
 			}
 			if e.ActionType == sim.ActionTypePaid && len(e.Goods) > 0 {
 				// The goods alone would read as what was paid with: "paid: 5 sacks of flour".
@@ -254,6 +272,7 @@ func buildSoulDaySnapshot(c sim.NarrativeCandidate) string {
 					line += ", to " + e.CounterpartyName
 				}
 			}
+			line, _ = sim.SanitizeText(line, 0)
 			b.WriteString(line)
 			b.WriteString("\n")
 		}
@@ -266,10 +285,8 @@ func buildSoulDaySnapshot(c sim.NarrativeCandidate) string {
 		// (engine/sim/narrative_consolidation.go's snapshotPeerSummaries),
 		// so iteration here is deterministic without a re-sort.
 		for _, p := range c.PeerSummaries {
-			b.WriteString("- ")
-			b.WriteString(p.Name)
-			b.WriteString(": ")
-			b.WriteString(strings.TrimSpace(p.Summary))
+			line, _ := sim.SanitizeText("- "+p.Name+": "+p.Summary, 0)
+			b.WriteString(line)
 			b.WriteString("\n")
 		}
 		b.WriteString("\n")
