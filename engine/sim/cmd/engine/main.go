@@ -9,9 +9,18 @@
 // leaving the engine running rather than rebooting the village onto a stale
 // checkpoint.
 //
-// The client-facing surface is served on ENGINE_HOST:PORT (→ HTTPAddr): the REST
-// read endpoints plus the WS /events push channel (movement events today). An
-// empty HTTPAddr runs headless (used by the lifecycle test).
+// The client-facing surface is served on ENGINE_HOST:PORT (→ HTTPListener): the
+// REST read endpoints plus the WS /events push channel (movement events today).
+// A nil HTTPListener runs headless (used by the lifecycle test).
+//
+// The engine takes no arguments, and only one engine may run on a database: each
+// holds the whole world in memory and writes it back at every checkpoint, so a
+// second one would write its copy over the first one's. main therefore exits on
+// any argument, and on a port that is already in use, before it does anything
+// else (LLM-1453). The port is a guard against a mistake, not a lock: it does not
+// stop an engine that is given another port, or one that starts in the seconds
+// between the port closing and the final checkpoint of a stop. systemd starts the
+// next engine only after the old process is gone.
 package main
 
 import (
@@ -66,10 +75,10 @@ const httpShutdownTimeout = 5 * time.Second
 // finalized by the caller (so the choice of repo / load orchestrator stays in
 // main, and tests can supply a mem-backed world). Save adapts the durable
 // checkpoint writer. TickSink may be nil — the worker pool null-checks it.
-// HTTPAddr is the read-surface listen address (e.g. ":8080"); empty disables
-// the HTTP server (headless-only, used by the lifecycle test). Auth verifies
-// session tokens for the read surface — required when HTTPAddr is set, may be
-// nil when headless.
+// HTTPListener is the open port the read surface is served on; nil disables the
+// HTTP server (headless-only, used by the lifecycle test). Auth verifies session
+// tokens for the read surface — required when HTTPListener is set, may be nil
+// when headless.
 //
 // Umbilical, when non-nil, is the tick-telemetry ring buffer that both backs
 // the TickSink AND enables the operator-gated umbilical debug surface (run
@@ -91,9 +100,11 @@ type runtime struct {
 	EngineCrash *sim.EngineCrash
 	Save        sim.CheckpointFunc
 	TickSink    sim.TickTelemetrySink
-	HTTPAddr    string
-	Auth        httpapi.Authenticator
-	Umbilical   *telemetry.RingSink
+	// HTTPListener is opened by main, not by run: a port that is in use means
+	// another engine is running, and main must know that before it loads a world.
+	HTTPListener net.Listener
+	Auth         httpapi.Authenticator
+	Umbilical    *telemetry.RingSink
 	// UmbilicalControl arms the world-mutating umbilical control routes. Only
 	// meaningful when Umbilical is non-nil; run wires it via SetControlEnabled.
 	UmbilicalControl bool
@@ -174,10 +185,28 @@ func main() {
 	// First, so no log entry is written without it (LLM-1151).
 	log.SetOutput(linelog.NewWriter(os.Stderr))
 
+	if err := checkArgs(os.Args[1:]); err != nil {
+		log.Fatalf("engine: %v", err)
+	}
+
+	// The port is also what stops a second engine (LLM-1453), so it is
+	// opened before anything another engine could be using: the crash file below,
+	// the database, and the world. A connection that arrives before run serves
+	// the port waits in the system's queue.
+	port := getEnv("PORT", "8080")
+	// Loopback by default: nginx is the only client and proxies to 127.0.0.1.
+	// ENGINE_HOST overrides it (e.g. 0.0.0.0) for a setup that reaches the engine
+	// directly. Not plain HOST: zsh and tcsh export that as the machine's hostname.
+	host := getEnv("ENGINE_HOST", "127.0.0.1")
+	listener, err := net.Listen("tcp", net.JoinHostPort(host, port))
+	if err != nil {
+		log.Fatalf("engine: cannot listen, is another engine running? %v", err)
+	}
+
 	// LLM-999: read the crash the previous process left behind, then arm a fresh
-	// crash file for this one — first, so a crash anywhere in startup (LoadWorld
-	// included) is captured too. STATE_DIRECTORY is set by systemd from the
-	// unit's StateDirectory=; unset (a dev run) disables capture.
+	// crash file for this one — before the rest of startup, so a crash anywhere in
+	// it (LoadWorld included) is captured too. STATE_DIRECTORY is set by systemd
+	// from the unit's StateDirectory=; unset (a dev run) disables capture.
 	stateDir := os.Getenv("STATE_DIRECTORY")
 	engineCrash, crashReadErr := sim.ReadPreviousEngineCrash(stateDir, time.Now().UTC())
 	if engineCrash != nil {
@@ -199,11 +228,6 @@ func main() {
 
 	databaseURL := requireEnv("DATABASE_URL")
 	llmMemoryURL := getEnv("LLM_MEMORY_URL", "http://127.0.0.1:3100")
-	port := getEnv("PORT", "8080")
-	// Loopback by default: nginx is the only client and proxies to 127.0.0.1.
-	// ENGINE_HOST overrides it (e.g. 0.0.0.0) for a setup that reaches the engine
-	// directly. Not plain HOST: zsh and tcsh export that as the machine's hostname.
-	host := getEnv("ENGINE_HOST", "127.0.0.1")
 	// Every NPC tick's LLM call is authenticated as salem-engine on
 	// llm-memory-api; the cascades that author prose need the same client.
 	engineKey := requireEnv("LLM_MEMORY_ENGINE_KEY")
@@ -344,8 +368,8 @@ func main() {
 		},
 		// TickSink is the ring when the umbilical is enabled (set on repo above),
 		// otherwise the notImpl drop sink. The slot is always occupied.
-		TickSink: repo.TickTelemetry,
-		HTTPAddr: net.JoinHostPort(host, port),
+		TickSink:     repo.TickTelemetry,
+		HTTPListener: listener,
 		// Read-surface auth: verifies session tokens against llm-memory-api's
 		// /v1/auth/verify + the salem-realm gate, caching positive results.
 		Auth:                httpapi.NewTokenVerifier(llmMemoryURL, 0),
@@ -412,6 +436,16 @@ func main() {
 		log.Fatalf("engine: %v", err)
 	}
 	log.Println("engine: stopped")
+}
+
+// checkArgs refuses every command-line argument. The engine has none, and an
+// operator who passes one wants something other than a second engine on the live
+// database.
+func checkArgs(args []string) error {
+	if len(args) > 0 {
+		return fmt.Errorf("unknown argument %q: the engine takes no arguments", args[0])
+	}
+	return nil
 }
 
 // agentRateCapHeadroom scales memory-api's effective per-agent limit down to
@@ -657,7 +691,7 @@ func run(rt runtime, stop stopSignals) error {
 	// like every other subscriber; its Run goroutine owns the client fan-out.
 	// Only wired when the HTTP surface is enabled (it serves the /events route).
 	var eventsHub *httpapi.Hub
-	if rt.HTTPAddr != "" {
+	if rt.HTTPListener != nil {
 		eventsHub = httpapi.NewHub(httpapi.TranslateEvent)
 		rt.World.Subscribe(eventsHub)
 		go eventsHub.Run(worldCtx)
@@ -757,9 +791,9 @@ func run(rt runtime, stop stopSignals) error {
 	// Read surface (Slice 2). Handlers read world.Published() lock-free, so the
 	// HTTP server is independent of the world goroutine's liveness — it's shut
 	// down first on the way out (stop accepting reads before anything else
-	// unwinds). Skipped when HTTPAddr is empty (headless-only).
+	// unwinds). Skipped when HTTPListener is nil (headless-only).
 	var httpServer *http.Server
-	if rt.HTTPAddr != "" {
+	if rt.HTTPListener != nil {
 		server := httpapi.NewServer(rt.World, rt.Auth)
 		server.SetEventsHub(eventsHub)
 		// Backs the admin PATCH /api/assets/{id}/door|footprint|stand editor routes
@@ -831,17 +865,16 @@ func run(rt runtime, stop stopSignals) error {
 		// long-lived WebSocket (/api/village/events) and slow umbilical reads.
 		// So a request body still has no time limit.
 		httpServer = &http.Server{
-			Addr:              rt.HTTPAddr,
 			Handler:           server.Handler(),
 			ReadHeaderTimeout: 10 * time.Second,
 			IdleTimeout:       2 * time.Minute,
 		}
 		go func() {
-			if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			if err := httpServer.Serve(rt.HTTPListener); err != nil && err != http.ErrServerClosed {
 				log.Printf("engine: http server: %v", err)
 			}
 		}()
-		log.Printf("engine: read surface listening on %s", rt.HTTPAddr)
+		log.Printf("engine: read surface listening on %s", rt.HTTPListener.Addr())
 	}
 
 	log.Printf("engine: v2 sim engine running")

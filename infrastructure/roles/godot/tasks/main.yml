@@ -1,5 +1,11 @@
 ---
 # Install Godot Engine for headless export on the server
+#
+# Version-guarded, and every download is checked against a SHA-512 pinned in
+# group_vars next to godot_version (LLM-1453): the program runs as root on each
+# deploy, and the templates are the engine that the players' browsers run. Both
+# files are downloaded and checked before either is installed, so a wrong
+# checksum stops the deploy with the old Godot still in place.
 
 - name: Check if Godot is already installed at correct version
   command: "{{ godot_bin }} --version"
@@ -14,40 +20,8 @@
   set_fact:
     godot_install_needed: "{{ godot_installed.rc != 0 or not (godot_installed.stdout | default('')).startswith(godot_version ~ '.stable.') }}"
 
-- name: Download Godot {{ godot_version }}
-  get_url:
-    url: "https://github.com/godotengine/godot/releases/download/{{ godot_version }}-stable/Godot_v{{ godot_version }}-stable_linux.x86_64.zip"
-    dest: /tmp/godot.zip
-    mode: "0644"
-  when: godot_install_needed | bool
-
-- name: Extract Godot binary
-  unarchive:
-    src: /tmp/godot.zip
-    dest: /tmp/
-    remote_src: yes
-  when: godot_install_needed | bool
-
-- name: Install Godot binary
-  copy:
-    src: "/tmp/Godot_v{{ godot_version }}-stable_linux.x86_64"
-    dest: "{{ godot_bin }}"
-    remote_src: yes
-    mode: "0755"
-  when: godot_install_needed | bool
-
-- name: Clean up Godot download
-  file:
-    path: "{{ item }}"
-    state: absent
-  loop:
-    - /tmp/godot.zip
-    - "/tmp/Godot_v{{ godot_version }}-stable_linux.x86_64"
-
 # Export templates — needed for HTML5 export
-# The .tpz is ~1.2GB so we download only once and skip if already present.
-# Staged in /var/tmp, NOT /tmp: /tmp is a ~1GB tmpfs on the VPS, too small to
-# ever hold the archive (LLM-505).
+# The .tpz is ~1.3GB so we download only once and skip if already present.
 
 - name: Create export templates directory
   file:
@@ -60,25 +34,74 @@
     path: "/root/.local/share/godot/export_templates/{{ godot_version }}.stable/web_release.zip"
   register: web_template
 
-- name: Download export templates
-  get_url:
-    url: "https://github.com/godotengine/godot/releases/download/{{ godot_version }}-stable/Godot_v{{ godot_version }}-stable_export_templates.tpz"
-    dest: /var/tmp/godot_templates.tpz
-    mode: "0644"
-    timeout: 300
-  when: not web_template.stat.exists
+- name: Download, check and install Godot {{ godot_version }}
+  when: (godot_install_needed | bool) or not web_template.stat.exists
+  block:
+    # A private, root-only directory, so no other user of the server can put a
+    # file in the way or swap one between the check and the install. It is in
+    # /var/tmp, NOT /tmp: /tmp is a ~1GB tmpfs on the VPS, too small to ever
+    # hold the templates archive (LLM-505).
+    - name: Create a private staging directory
+      tempfile:
+        state: directory
+        path: /var/tmp
+        prefix: ".godot-install-"
+      register: godot_staging
 
-- name: Extract web export templates
-  shell: |
-    cd /var/tmp
-    rm -rf templates
-    unzip -o godot_templates.tpz 'templates/web*' 'templates/version.txt'
-    mv templates/web* "/root/.local/share/godot/export_templates/{{ godot_version }}.stable/"
-    mv templates/version.txt "/root/.local/share/godot/export_templates/{{ godot_version }}.stable/"
-    rm -rf templates
-  when: not web_template.stat.exists
+    # get_url refuses a download that does not match its checksum. It downloads
+    # to tmp_dest first, so that is set too: Ansible's own temporary folder may be
+    # on a disk that is too small.
+    - name: Download Godot {{ godot_version }}
+      get_url:
+        url: "https://github.com/godotengine/godot/releases/download/{{ godot_version }}-stable/Godot_v{{ godot_version }}-stable_linux.x86_64.zip"
+        dest: "{{ godot_staging.path }}/godot.zip"
+        checksum: "sha512:{{ godot_sha512 }}"
+        tmp_dest: "{{ godot_staging.path }}"
+        mode: "0600"
+        timeout: 300
+      when: godot_install_needed | bool
 
-- name: Clean up templates download
-  file:
-    path: /var/tmp/godot_templates.tpz
-    state: absent
+    - name: Download export templates
+      get_url:
+        url: "https://github.com/godotengine/godot/releases/download/{{ godot_version }}-stable/Godot_v{{ godot_version }}-stable_export_templates.tpz"
+        dest: "{{ godot_staging.path }}/godot_templates.tpz"
+        checksum: "sha512:{{ godot_templates_sha512 }}"
+        tmp_dest: "{{ godot_staging.path }}"
+        mode: "0600"
+        timeout: 300
+      when: not web_template.stat.exists
+
+    - name: Extract Godot binary
+      unarchive:
+        src: "{{ godot_staging.path }}/godot.zip"
+        dest: "{{ godot_staging.path }}"
+        remote_src: yes
+      when: godot_install_needed | bool
+
+    # web_release.zip is what the check above looks for. It gets its name last,
+    # with a rename, so an install that stops part-way is done again.
+    - name: Install web export templates
+      shell: |
+        set -eu
+        cd "{{ godot_staging.path }}"
+        target="/root/.local/share/godot/export_templates/{{ godot_version }}.stable"
+        unzip -o godot_templates.tpz 'templates/web*' 'templates/version.txt'
+        mv templates/web_release.zip "$target/web_release.zip.new"
+        mv templates/web* templates/version.txt "$target/"
+        mv "$target/web_release.zip.new" "$target/web_release.zip"
+      when: not web_template.stat.exists
+
+    - name: Install Godot binary
+      copy:
+        src: "{{ godot_staging.path }}/Godot_v{{ godot_version }}-stable_linux.x86_64"
+        dest: "{{ godot_bin }}"
+        remote_src: yes
+        mode: "0755"
+      when: godot_install_needed | bool
+
+  always:
+    - name: Remove the staging directory
+      file:
+        path: "{{ godot_staging.path }}"
+        state: absent
+      when: godot_staging.path is defined

@@ -3,8 +3,13 @@
 # PostgreSQL
 postgresql_version: "17"
 
-# Godot (for client export)
+# Godot (for client export). The two checksums belong to godot_version: take
+# both from that release's SHA512-SUMS.txt on GitHub (the lines for
+# linux.x86_64.zip and export_templates.tpz) and change all three together. The
+# version and godot_sha512 are also in .github/workflows/client-tests.yml.
 godot_version: "4.8"
+godot_sha512: "3b56f9fe8f0ea24c9af9ed820d6f7897664aef4aa0fba5fa8cfc2ed6022782bba1a7a1ca69b940e680b0e942b3e154c651db1609c9eb9c96f31f2fad8352193b"
+godot_templates_sha512: "1a9f118018565249d83751c9278940b08c1c00bf5c02951a55741a122cefed497fe7178832ec3818b3887f7adab03b0e4f07b0526080325292d2a08679f7e307"
 godot_bin: /usr/local/bin/godot
 
 # Go toolchain that builds the engine (roles/golang, applied on every deploy).
