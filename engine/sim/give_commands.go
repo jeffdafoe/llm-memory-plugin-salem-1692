@@ -31,7 +31,8 @@ import (
 
 // GiveItems returns the Command for the one-way gift front door. The giver
 // offers giftItems to a co-present recipient; the entry sits Pending until
-// the recipient accepts (goods transfer) or declines (nothing moves).
+// the recipient accepts (goods transfer) or declines (nothing moves). A gift to
+// a player is handed over at once instead (gift_to_player.go).
 // Mirrors PayWithItem's slow-path mint, stripped to the gift shape.
 func GiveItems(
 	giverID ActorID,
@@ -94,6 +95,11 @@ func GiveItems(
 			if !ok {
 				return nil, fmt.Errorf("GiveItems: recipient %q vanished mid-resolve", recipientID)
 			}
+			if recipient.Kind == KindPC {
+				if err := playerCannotTakeGift(w, recipient, at); err != nil {
+					return nil, err
+				}
+			}
 
 			resolvedGiftItems, err := resolvePayItems(w, giverID, "give", giftItems)
 			if err != nil {
@@ -109,6 +115,11 @@ func GiveItems(
 				return nil, errors.New(
 					"a gift must include at least one item to give — name the goods you want to hand over.",
 				)
+			}
+			if recipient.Kind == KindPC {
+				if err := givenAlreadyThisTurn(w, giver, recipient, resolvedGiftItems); err != nil {
+					return nil, err
+				}
 			}
 			// Point-in-time, not a reservation — acceptPendingOffer gate 12 asks
 			// giftShortfall again at accept and flips to failed_insufficient_goods.
@@ -160,6 +171,11 @@ func GiveItems(
 				HuddleID:  giver.CurrentHuddleID,
 			}
 			w.PayLedger[id] = entry
+
+			// A player has no way to answer, so the gift is settled here (LLM-1418).
+			if recipient.Kind == KindPC {
+				return handGiftToPlayer(w, giver, recipient, entry, at)
+			}
 
 			// Reuse PayOfferReceived to wake the recipient (stamps their
 			// PayOfferWarrantReason). The gift identity lives on the ledger

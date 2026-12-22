@@ -126,6 +126,9 @@ func handlePayResolvedWarrants(w *sim.World, evt sim.Event) {
 	if resolved.TerminalState == sim.PayTerminalStateWithdrawnByBuyer {
 		return // buyer self-drove; no warrant
 	}
+	if resolved.GivenAtOnce {
+		return // a gift to a player: the result of the give call told the giver (LLM-1418)
+	}
 	if resolved.BuyerID == "" {
 		return
 	}

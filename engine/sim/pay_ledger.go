@@ -364,6 +364,15 @@ type PayLedgerEntry struct {
 	// by accept_gift / decline_gift (which reuse AcceptPay / DeclinePay).
 	IsGift bool
 
+	// GivenAtOnce marks a gift to a player, which GiveItems settles in the same
+	// command (LLM-1418). Its giver has read the outcome in the result of the give
+	// call, so perception and the resolved-offer warrant leave it out.
+	GivenAtOnce bool
+
+	// GivenInTurn is the giver's turn in which a GivenAtOnce gift was made, so that the
+	// same call repeated in that turn is not a second gift (givenAlreadyThisTurn).
+	GivenInTurn TickAttemptID
+
 	// QuoteID is non-zero when the buyer's pay_with_item call referenced
 	// a quote_id. Zero for a slow-path offer. Denormalized — cheap to
 	// store, makes restart re-stamp + admin lookups straightforward.
