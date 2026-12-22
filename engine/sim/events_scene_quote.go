@@ -98,6 +98,10 @@ const (
 	// quoted good on the route's terms, so the offer closed unaccepted
 	// (SceneQuoteStateCarterSettled, LLM-681).
 	SceneQuoteExpiredReasonCarterSettled = "carter_settled"
+
+	// SceneQuoteExpiredReasonBargained — the seller accepted the buyer's own
+	// offer for the quoted goods (SceneQuoteStateBargained, LLM-1460).
+	SceneQuoteExpiredReasonBargained = "bargained"
 )
 
 // SceneQuoteExpired fires on every scene-quote terminal-state
@@ -108,6 +112,10 @@ const (
 //   - "cap_displaced" — per-(seller, scene) cap hit at create time.
 //   - "taken" — a buyer settled the quote via the pay_with_item fast
 //     path; the lot is sold (LLM-189).
+//   - "shortfall" — the seller can no longer cover the lot (LLM-409).
+//   - "carter_settled" — a carter's buy leg took the goods (LLM-681).
+//   - "bargained" — the seller accepted the buyer's own offer for the goods
+//     (LLM-1460).
 //
 // No subscribers — the event is shipped for the PR S5
 // SceneQuoteSink admin projection and any later policy subscribers.

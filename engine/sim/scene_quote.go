@@ -44,8 +44,8 @@ import (
 // on restart: counter = max(checkpointed, max(IDs across entries)).
 type QuoteID uint64
 
-// SceneQuoteState is the lifecycle state of a SceneQuote. Five-state
-// enum: one active state, four terminal states (no transitions out of
+// SceneQuoteState is the lifecycle state of a SceneQuote. One
+// active state, and the rest are terminal (no transitions out of
 // any terminal). Mirrors the locked spec at scene-quote-design § 6,
 // extended with the "taken" terminal (LLM-189).
 type SceneQuoteState string
@@ -103,6 +103,12 @@ const (
 	// and quantity are not what changed hands, which is why this is not Taken.
 	// Terminal.
 	SceneQuoteStateCarterSettled SceneQuoteState = "carter_settled"
+
+	// SceneQuoteStateBargained — the seller sold the quoted goods by accepting
+	// the buyer's own offer for them (closeBargainedQuotes, LLM-1460). Not Taken:
+	// the terms are hers, not the quote's. Not Shortfall: he kept his word.
+	// Terminal.
+	SceneQuoteStateBargained SceneQuoteState = "bargained"
 )
 
 // SceneQuoteTTLDefault is the default Time-To-Live for a scene quote
