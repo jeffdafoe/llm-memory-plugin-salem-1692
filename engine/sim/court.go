@@ -466,7 +466,7 @@ func courtBroughtPanelLine(c *CourtCase, live bool) string {
 	if live || c.FromFloor {
 		court = "the Magistrate"
 	}
-	return fmt.Sprintf("%s brings a matter before %s, concerning %s: \"%s\"", c.FiledByName, court, joinCourtNames(c.Concerning()), c.Complaint)
+	return fmt.Sprintf("%s brings a matter before %s, concerning %s: %s", c.FiledByName, court, joinCourtNames(c.Concerning()), QuoteWords(c.Complaint))
 }
 
 func courtPartyNames(parties []CourtParty) []string {
@@ -795,7 +795,7 @@ func ApplyCourtRuling(caseID CourtCaseID, r CourtRuling, now time.Time) Command 
 		// One line: the words reach prompts as a beat and as a standing line, and a
 		// newline in them could open a section of its own.
 		words := strings.Join(strings.Fields(r.Words), " ")
-		if words == "" {
+		if QuoteWords(words) == "" { // as the prompts show them: control characters are no words
 			return nil, ModelFacingError{Msg: "give the ruling's words — what the parties will hear."}
 		}
 		if utf8.RuneCountInString(words) > MaxCourtWordsRunes {
@@ -1170,7 +1170,7 @@ func courtRulingPanelLine(c *CourtCase, live bool) string {
 	if c.InPerson {
 		return line
 	}
-	return line + " The ruling: \"" + c.Words + "\""
+	return line + " The ruling: " + QuoteWords(c.Words)
 }
 
 // courtOrderedBy says on whose order a payment was made, for the talk panel and for the
@@ -1253,7 +1253,7 @@ func courtRulingText(c *CourtCase, recipient ActorID, lead string, one bool) str
 	} else {
 		b.WriteString(c.FiledByName + " brought before " + them)
 	}
-	b.WriteString(" (\"" + elideCourtText(c.Complaint, 200) + "\"): \"" + c.Words + "\"")
+	b.WriteString(" (" + QuoteWords(elideCourtText(c.Complaint, 200)) + "): " + QuoteWords(c.Words))
 	if c.Result == CourtResultPay {
 		b.WriteString(" " + courtPayClause(c, recipient, order))
 		if len(c.EndedOrders) > 0 {

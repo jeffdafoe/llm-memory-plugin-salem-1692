@@ -86,7 +86,7 @@ func clockProse(t time.Time, loc *time.Location) string {
 // complaintAloud is the complaint as it is read to the people: as it was brought, so that
 // the village hears what the court rules on.
 func complaintAloud(c *sim.CourtCase) string {
-	return fmt.Sprintf("%s brings this complaint, concerning %s: \"%s\"", c.FiledByName, strings.Join(c.Concerning(), ", "), strings.TrimSpace(c.Complaint))
+	return fmt.Sprintf("%s brings this complaint, concerning %s: %s", c.FiledByName, strings.Join(c.Concerning(), ", "), sim.QuoteWords(c.Complaint))
 }
 
 // renderPeople lists who is in the room.

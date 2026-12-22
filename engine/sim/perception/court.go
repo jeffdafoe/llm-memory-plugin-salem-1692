@@ -116,7 +116,7 @@ func renderCourt(b *strings.Builder, v *CourtView) {
 		fmt.Fprintf(b, "You have brought %d matters today; the court hears no more from you until tomorrow.\n", v.FiledToday)
 	}
 	for _, p := range v.Pending {
-		b.WriteString("Before the court now, as you brought it: \"" + elideRunes(p.Complaint, 160) + "\"")
+		b.WriteString("Before the court now, as you brought it: " + sim.QuoteWords(elideRunes(p.Complaint, 160)))
 		if len(p.Parties) > 0 {
 			b.WriteString(" (" + strings.Join(p.Parties, ", ") + ")")
 		}

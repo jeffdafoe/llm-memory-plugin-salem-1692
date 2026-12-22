@@ -6248,11 +6248,11 @@ func renderSpeechWarrantLine(n int, speaker, excerpt string, maxTextBytes int) (
 	if speaker == "" {
 		speaker = "someone"
 	}
-	sanitized, truncated := sanitizeText(excerpt, maxTextBytes)
-	if strings.TrimSpace(sanitized) == "" {
+	quoted, truncated := quoteText(excerpt, maxTextBytes)
+	if quoted == "" {
 		return fmt.Sprintf("%d. %s spoke to you.\n", n, speaker), truncated
 	}
-	return fmt.Sprintf("%d. %s said: \"%s\"\n", n, speaker, sanitized), truncated
+	return fmt.Sprintf("%d. %s said: %s\n", n, speaker, quoted), truncated
 }
 
 // renderPaidWarrantLine renders the warrant line for a PaidWarrantReason.
@@ -6263,8 +6263,8 @@ func renderSpeechWarrantLine(n int, speaker, excerpt string, maxTextBytes int) (
 // Without ForText: `N. <buyer> paid you N coins.`
 // With ForText:    `N. <buyer> paid you N coins — "<for>"`.
 //
-// The ForText excerpt is sanitized + capped like the speech excerpt to keep
-// the per-tick prompt cost bounded. Returned bool reports truncation.
+// The ForText excerpt is quoted + capped like the speech excerpt (quoteText) to
+// keep the per-tick prompt cost bounded. Returned bool reports truncation.
 func renderPaidWarrantLine(n int, buyer string, amount int, forText string, maxTextBytes int) (string, bool) {
 	if buyer == "" {
 		buyer = "someone"
@@ -6273,11 +6273,11 @@ func renderPaidWarrantLine(n int, buyer string, amount int, forText string, maxT
 	if amount == 1 {
 		unit = "coin"
 	}
-	if strings.TrimSpace(forText) == "" {
-		return fmt.Sprintf("%d. %s paid you %d %s.\n", n, buyer, amount, unit), false
+	quoted, truncated := quoteText(forText, maxTextBytes)
+	if quoted == "" {
+		return fmt.Sprintf("%d. %s paid you %d %s.\n", n, buyer, amount, unit), truncated
 	}
-	sanitized, truncated := sanitizeText(forText, maxTextBytes)
-	return fmt.Sprintf("%d. %s paid you %d %s — \"%s\"\n", n, buyer, amount, unit, sanitized), truncated
+	return fmt.Sprintf("%d. %s paid you %d %s — %s\n", n, buyer, amount, unit, quoted), truncated
 }
 
 // renderIdleBackstopWarrantLine renders the warrant line for an
@@ -6412,6 +6412,15 @@ func sanitizeText(s string, maxBytes int) (string, bool) {
 	// One implementation, in sim, so a write path that stores prompt text
 	// (the operator's news, LLM-1398) cleans and cuts it the same way.
 	return sim.SanitizeText(s, maxBytes)
+}
+
+// quoteText is sanitizeText for the words of a person: what is left after the cap,
+// between quote marks that the words cannot end (sim.QuoteWords, LLM-1472). The cap
+// comes first, so that a cut line keeps its last quote mark; the marks themselves are
+// not counted in it. "" when there are no words.
+func quoteText(s string, maxBytes int) (string, bool) {
+	clean, truncated := sanitizeText(s, maxBytes)
+	return sim.QuoteWords(clean), truncated
 }
 
 // sanitizeInline is sanitizeText with no length cap — used for short

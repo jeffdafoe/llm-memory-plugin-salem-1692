@@ -104,8 +104,8 @@ func handGiftToPlayer(w *World, giver, player *Actor, entry *PayLedgerEntry, at 
 	}
 	goods := saleLotPhrase(w, entry.PayItems)
 	text := fmt.Sprintf("%s gave you %s.", giver.DisplayName, goods)
-	if entry.Message != "" {
-		text += fmt.Sprintf(" \"%s\"", entry.Message)
+	if words := QuoteWords(entry.Message); words != "" {
+		text += " " + words
 	}
 	w.emit(&GiftReceivedNarrated{ActorID: player.ID, Text: text, At: at})
 	return GiftHandedOver{LedgerID: entry.ID, To: player.DisplayName, Goods: goods}, nil

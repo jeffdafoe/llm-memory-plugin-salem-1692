@@ -247,6 +247,7 @@ func TestApplyCourtRuling_RefusalsLeaveTheCasePending(t *testing.T) {
 	}{
 		{"unknown result", CourtRuling{Result: "acquit", Words: "x"}},
 		{"no words", CourtRuling{Result: CourtResultNoCase}},
+		{"control characters for words", CourtRuling{Result: CourtResultNoCase, Words: "\x01 \x7f"}},
 		{"found for a stranger", CourtRuling{Result: CourtResultFoundFor, FoundFor: "Anne Walker", Words: "x"}},
 		{"pay to oneself", CourtRuling{Result: CourtResultPay, Payer: "Josiah Thorne", Payee: "Josiah Thorne", Amount: 3, Words: "x"}},
 		{"pay nothing", CourtRuling{Result: CourtResultPay, Payer: "Josiah Thorne", Payee: "Lewis Walker", Words: "x"}},
