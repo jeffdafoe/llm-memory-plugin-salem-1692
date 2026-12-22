@@ -315,6 +315,33 @@ func TestRecallKnows_KnownPlace(t *testing.T) {
 	wantLines(t, out, "Laborers' Cottage is your home.")
 }
 
+// LLM-1411: bundles bought before LLM-1316 left a "vendor:" affordance with no item
+// behind on the seller's place, and recall listed it as a blank good ("You have
+// bought , tankards of ale").
+func TestRecallKnows_VendorWithoutItemIsNotAGood(t *testing.T) {
+	tests := []struct {
+		name        string
+		affordances []string
+		want        string
+	}{
+		{"beside a real good", []string{"vendor:", "vendor:bread"},
+			"You know:\nYou have been to Hannah's Inn. You have bought loaves of bread there."},
+		{"only spaces", []string{"vendor: \t", "vendor:bread"},
+			"You know:\nYou have been to Hannah's Inn. You have bought loaves of bread there."},
+		{"alone", []string{"vendor:"},
+			"You know:\nYou have been to Hannah's Inn."},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			snap := recallVillage()
+			snap.Actors[silenceID].KnownPlaces["inn"].Affordances = tc.affordances
+			if out := recallOut(t, snap, silenceID, "Hannah's Inn", nil); out != tc.want {
+				t.Errorf("got\n%s\nwant\n%s", out, tc.want)
+			}
+		})
+	}
+}
+
 // A first name alone matches an acquaintance only when no other acquaintance has
 // it. Silence knows two Johns, and one Prudence.
 func TestRecallKnows_FirstNameOnlyWhenUnique(t *testing.T) {

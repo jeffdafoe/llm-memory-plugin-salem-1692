@@ -1470,7 +1470,7 @@ func (r *ActorsRepo) loadAllKnownPlaces(ctx context.Context, actors map[sim.Acto
 		parent.KnownPlaces[sim.PlaceRef(placeRef)] = &sim.KnownPlace{
 			Ref:               sim.PlaceRef(placeRef),
 			Kind:              sim.PlaceKind(placeKind),
-			Affordances:       affordances,
+			Affordances:       dropBareVendorAffordances(affordances),
 			FirstLearnedAt:    firstLearnedAt,
 			LastExperiencedAt: lastExperiencedAt,
 		}
@@ -2579,4 +2579,21 @@ func unmarshalAffordances(b []byte) ([]string, error) {
 		return nil, nil
 	}
 	return tokens, nil
+}
+
+// dropBareVendorAffordances removes "vendor:" tokens that name no item. A bundle
+// bought before LLM-1316 recorded one, because its event carried no single item
+// kind. Every checkpoint writes each known place's whole affordance list back, so
+// dropping the token here also cleans the stored row at the next checkpoint, with
+// no migration. nil when nothing is left, as unmarshalAffordances does. LLM-1411.
+func dropBareVendorAffordances(affordances []string) []string {
+	var kept []string
+	for _, aff := range affordances {
+		item, isVendor := strings.CutPrefix(aff, "vendor:")
+		if isVendor && strings.TrimSpace(item) == "" {
+			continue
+		}
+		kept = append(kept, aff)
+	}
+	return kept
 }
