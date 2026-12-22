@@ -26,6 +26,10 @@ import (
 // purposes, even when the accept was its own tool call. The seller must not get a
 // `paid` row: the coin-record boot seed reads every `paid` row's actor_id as the
 // payer, so it would count the sale twice.
+//
+// LLM-1419 uses it for the villager who takes a gift. The giver's `paid` row says
+// that the goods went away; without this row the receiver's day note held only the
+// talk about them.
 
 // SettlementKind names which engine settlement a `settled` row records.
 type SettlementKind string
@@ -37,6 +41,7 @@ const (
 	SettlementPayment    SettlementKind = "payment"    // a bare pay put coin in the seller's hand (LLM-1019)
 	SettlementSale       SettlementKind = "sale"       // an accepted pay-with-item handed goods over (LLM-1019)
 	SettlementCommission SettlementKind = "commission" // an accepted pay-with-item took coin for goods still owed (LLM-1019)
+	SettlementGift       SettlementKind = "gift"       // the party accepted a gift of goods (LLM-1419)
 )
 
 // PassiveSettlement is one passive party's side of a settlement.
@@ -123,11 +128,11 @@ func CarterSettledNarration(carterName, lot string, price int) string {
 
 // WageSettledNarration is the employer's line for a completed job. Pronoun-free,
 // like LaborSettledEmployerNarration: the engine does not know the worker's.
-func WageSettledNarration(workerName string, reward int, rewardItems []ItemKindQty) string {
+func WageSettledNarration(w *World, workerName string, reward int, rewardItems []ItemKindQty) string {
 	if workerName == "" {
 		workerName = "your hired worker"
 	}
-	return fmt.Sprintf("You paid %s %s for the work done for you, as agreed.", workerName, formatPayment(reward, rewardItems))
+	return fmt.Sprintf("You paid %s %s for the work done for you, as agreed.", workerName, settledPaymentPhrase(w, reward, rewardItems))
 }
 
 // RentSettledNarration is the keeper's line for a rebooked night.
@@ -166,7 +171,18 @@ func SaleSettledNarration(w *World, buyerName string, goods []ItemKindQty, charg
 	if charged <= 0 && len(payItems) == 0 {
 		return fmt.Sprintf("%s took %s from you, at no charge.", buyerName, lot)
 	}
-	return fmt.Sprintf("%s bought %s from you for %s.", buyerName, lot, formatPayment(charged, payItems))
+	return fmt.Sprintf("%s bought %s from you for %s.", buyerName, lot, settledPaymentPhrase(w, charged, payItems))
+}
+
+// GiftSettledNarration is the receiver's line for an accepted gift. It names no
+// price, because there was none. It also leaves out the giver's own note ("for your
+// trouble"): that is something the giver said, and this line is in the engine's
+// voice (see PaymentSettledNarration).
+func GiftSettledNarration(w *World, giverName string, goods []ItemKindQty) string {
+	if giverName == "" {
+		giverName = "Someone"
+	}
+	return fmt.Sprintf("%s gave you %s as a gift.", giverName, saleLotPhrase(w, goods))
 }
 
 // CommissionSettledNarration is the seller's line for an accept that took coin
@@ -187,24 +203,45 @@ func CommissionSettledNarration(w *World, buyerName string, goods []ItemKindQty,
 	lot := saleLotPhrase(w, goods)
 	if balanceDue > 0 {
 		return fmt.Sprintf("%s ordered %s from you and paid %s down, with %s more due on delivery.",
-			buyerName, lot, formatPayment(charged, payItems), formatPayment(balanceDue, nil))
+			buyerName, lot, settledPaymentPhrase(w, charged, payItems), formatPayment(balanceDue, nil))
 	}
 	return fmt.Sprintf("%s ordered %s from you and paid %s in advance.",
-		buyerName, lot, formatPayment(charged, payItems))
+		buyerName, lot, settledPaymentPhrase(w, charged, payItems))
+}
+
+// settledPaymentPhrase is what the paying side gave, in the words saleLotPhrase
+// uses for the goods sold: "1 bar of iron and 3 coins". formatPayment names goods by
+// their raw catalog key ("1 iron"), and it stays the phrase for coins alone.
+func settledPaymentPhrase(w *World, amount int, payItems []ItemKindQty) string {
+	parts := countedGoods(w, payItems)
+	if len(parts) == 0 {
+		return formatPayment(amount, nil)
+	}
+	if amount > 0 {
+		parts = append(parts, formatPayment(amount, nil))
+	}
+	return joinWithAnd(parts)
 }
 
 // saleLotPhrase renders the goods of a sale as counted catalog phrases, "3 loaves
 // of bread and 2 cheeses", the way the carter line names its lot.
 func saleLotPhrase(w *World, goods []ItemKindQty) string {
-	parts := make([]string, 0, len(goods))
+	parts := countedGoods(w, goods)
+	if len(parts) == 0 {
+		return "goods"
+	}
+	return joinWithAnd(parts)
+}
+
+// countedGoods is each good with its count, in catalog words: "3 loaves of bread".
+func countedGoods(w *World, goods []ItemKindQty) []string {
+	// One slot more than the goods, for the coins settledPaymentPhrase can add.
+	parts := make([]string, 0, len(goods)+1)
 	for _, g := range goods {
 		if g.Kind == "" || g.Qty <= 0 {
 			continue
 		}
 		parts = append(parts, inputCountPhrase(w, g.Kind, g.Qty))
 	}
-	if len(parts) == 0 {
-		return "goods"
-	}
-	return joinWithAnd(parts)
+	return parts
 }

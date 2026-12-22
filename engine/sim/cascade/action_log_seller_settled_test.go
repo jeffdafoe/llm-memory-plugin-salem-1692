@@ -345,8 +345,7 @@ func TestSellerSettled_AcceptedPayWithItem_GoodsOnlyBarter(t *testing.T) {
 		t.Fatalf("AcceptPay: %v", err)
 	}
 
-	// formatPayment names a pay item by its raw kind, as the buyer's lines do.
-	want := "Alice bought 1 nail from you for 2 pebble."
+	want := "Alice bought 1 nail from you for 2 pebbles."
 	e, r := sellerSettled(t, w, rec, "smith")
 	if e.Text != want || e.Amount != 0 {
 		t.Errorf("seller ring entry = %+v\nwant text %q", e, want)
@@ -440,29 +439,6 @@ func TestSellerSettled_AcceptedPayWithItem_CommissionSaysGoodsOwed(t *testing.T)
 
 	buyerPaidOnly(t, w, rec, "alice", "smith", 5)
 	noCoinFromSeller(t, w, "alice", 5, at)
-}
-
-// A gift rides the same event with the roles inverted (the "buyer" is the
-// giver). It is not a sale, so the recipient gets no sale line.
-func TestHandlePayResolvedActionLog_GiftWritesNoSellerSettledRow(t *testing.T) {
-	w, stop := buildActionLogCascadeWorld(t)
-	defer stop()
-
-	rec := &recordingActionLogSink{}
-	invokeOnWorld(t, w, func(world *sim.World) { world.SetActionLogSink(rec) })
-	invokeOnWorld(t, w, func(world *sim.World) {
-		handlePayResolvedActionLog(world, &sim.PayWithItemResolved{
-			LedgerID: 9, BuyerID: "hannah", SellerID: "bob",
-			PayItems:      []sim.ItemKindQty{{Kind: "bread", Qty: 2}},
-			TerminalState: sim.PayTerminalStateAccepted, IsGift: true, HuddleID: "h1", At: time.Now().UTC(),
-		})
-	})
-	if n := len(ringEntriesOfType(readActionLog(t, w), sim.ActionTypeSettled)); n != 0 {
-		t.Errorf("settled ring entries = %d, want 0 for a gift", n)
-	}
-	if n := len(durableRowsOfType(rec.snapshot(), sim.ActionTypeSettled)); n != 0 {
-		t.Errorf("settled rows = %d, want 0 for a gift", n)
-	}
 }
 
 // A free settlement (no coin, no goods) and an unknown buyer still read sensibly.

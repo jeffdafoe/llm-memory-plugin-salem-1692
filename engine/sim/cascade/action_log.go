@@ -357,7 +357,46 @@ func handlePayResolvedActionLog(w *sim.World, evt sim.Event) {
 		HuddleID:    resolved.HuddleID,
 		Source:      source,
 	})
-	recordSellerSaleSettlement(w, resolved, consumerCount)
+	if resolved.IsGift {
+		recordGiftSettlement(w, resolved)
+	} else {
+		recordSellerSaleSettlement(w, resolved, consumerCount)
+	}
+}
+
+// recordGiftSettlement writes the `settled` entry and row of the one who took a gift
+// (LLM-1419). A gift rides the sale event with the roles inverted: BuyerID is the
+// giver, SellerID the one who receives, and the goods are in PayItems.
+//
+// A player who takes a gift gets the row too, as a player who sells does. It is not
+// a second line in the talk panel: renderActionLogEntry has no words for `settled`,
+// so the panel shows only the giver's entry.
+func recordGiftSettlement(w *sim.World, resolved *sim.PayWithItemResolved) {
+	giverName := actorDisplayNameOrEmpty(w, resolved.BuyerID)
+	sim.RecordPassiveSettlement(w, sim.PassiveSettlement{
+		PartyID:          resolved.SellerID,
+		CounterpartyID:   resolved.BuyerID,
+		CounterpartyName: giverName,
+		Kind:             sim.SettlementGift,
+		Text:             sim.GiftSettledNarration(w, giverName, resolved.PayItems),
+		// `goods` is what the party of the row received here, and what it let go on a
+		// sale row. The `settlement` key tells which.
+		Extra: map[string]any{
+			"ledger_id": resolved.LedgerID,
+			"goods":     goodsPayload(resolved.PayItems),
+		},
+		At: resolved.At,
+	})
+}
+
+// goodsPayload is a list of goods for a durable row. ItemKindQty has no json tags,
+// so the goods go in the explicit {item,qty} shape.
+func goodsPayload(goods []sim.ItemKindQty) []map[string]any {
+	out := make([]map[string]any, 0, len(goods))
+	for _, g := range goods {
+		out = append(out, map[string]any{"item": string(g.Kind), "qty": g.Qty})
+	}
+	return out
 }
 
 // recordSellerSaleSettlement writes the seller's own `settled` entry and row for
@@ -365,16 +404,12 @@ func handlePayResolvedActionLog(w *sim.World, evt sim.Event) {
 // accept_pay) and the fast path (a quote take, which the seller never sees until
 // its next turn). The buyer's `paid` row stays the only coin record.
 //
-// A gift is skipped: it rides this event with the roles inverted (the "buyer" is
-// the giver) and no bought item, so a sale line would be backwards.
+// Not for a gift, which has its own line (recordGiftSettlement).
 //
 // The commission test reads the Order the accept minted. It is safe here because
 // the event is emitted after commitPayTransfer, in the same Command, so the Order
 // is already in w.Orders and still Ready.
 func recordSellerSaleSettlement(w *sim.World, resolved *sim.PayWithItemResolved, consumerCount int) {
-	if resolved.IsGift {
-		return
-	}
 	// The whole lot the seller let go, scaled by the consumer count the same way
 	// the buyer's for-text is.
 	var goods []sim.ItemKindQty
@@ -386,23 +421,13 @@ func recordSellerSaleSettlement(w *sim.World, resolved *sim.PayWithItemResolved,
 		goods = []sim.ItemKindQty{{Kind: resolved.ItemKind, Qty: resolved.QtyPerConsumer * consumerCount}}
 	}
 	buyerName := actorDisplayNameOrEmpty(w, resolved.BuyerID)
-	// ItemKindQty has no json tags, so the goods go in the explicit {item,qty}
-	// shape the buyer's row uses for pay_items.
-	goodsPayload := make([]map[string]any, 0, len(goods))
-	for _, g := range goods {
-		goodsPayload = append(goodsPayload, map[string]any{"item": string(g.Kind), "qty": g.Qty})
-	}
 	extra := map[string]any{
 		"ledger_id":  resolved.LedgerID,
-		"goods":      goodsPayload,
+		"goods":      goodsPayload(goods),
 		"took_quote": resolved.BuyerTookQuote,
 	}
 	if len(resolved.PayItems) > 0 {
-		payGoods := make([]map[string]any, 0, len(resolved.PayItems))
-		for _, pi := range resolved.PayItems {
-			payGoods = append(payGoods, map[string]any{"item": string(pi.Kind), "qty": pi.Qty})
-		}
-		extra["pay_items"] = payGoods
+		extra["pay_items"] = goodsPayload(resolved.PayItems)
 	}
 	// LLM-1015: amount is the coin that moved; on a partial-payment commission the
 	// agreed price rides beside it, as on the buyer's row.
@@ -1406,7 +1431,7 @@ func handleLaborResolvedActionLog(w *sim.World, evt sim.Event) {
 		CounterpartyName: workerName,
 		Kind:             sim.SettlementWage,
 		Amount:           resolved.Reward,
-		Text:             sim.WageSettledNarration(workerName, resolved.Reward, resolved.RewardItems),
+		Text:             sim.WageSettledNarration(w, workerName, resolved.Reward, resolved.RewardItems),
 		Extra:            extra,
 		At:               resolved.At,
 	})
