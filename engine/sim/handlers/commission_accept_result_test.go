@@ -249,8 +249,8 @@ func TestSubscriber_ServeHandover_CarriesDeposit(t *testing.T) {
 	}
 	for _, meta := range w.Actors["bob"].Warrants {
 		if r, ok := meta.Reason.(sim.ServeHandoverWarrantReason); ok {
-			if r.Amount != 12 || r.Deposit != 4 || r.ForWork {
-				t.Errorf("handover Amount/Deposit/ForWork = %d/%d/%v, want 12/4/false", r.Amount, r.Deposit, r.ForWork)
+			if r.Amount != 12 || r.Deposit != 4 || r.Service != sim.NotAService {
+				t.Errorf("handover Amount/Deposit/Service = %d/%d/%q, want 12/4 and goods", r.Amount, r.Deposit, r.Service)
 			}
 			return
 		}

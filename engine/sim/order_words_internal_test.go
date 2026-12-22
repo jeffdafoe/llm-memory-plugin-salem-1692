@@ -13,6 +13,7 @@ import (
 
 func TestOrderDeliveredFacts_NameGoodsInCatalogWords(t *testing.T) {
 	k := wordsCatalog()
+	k["nights_stay"].Capabilities = []string{"service", "lodging"}
 	one, three := []ActorID{"hannah"}, []ActorID{"hannah", "lewis", "mary"}
 	for _, tc := range []struct {
 		order   Order
@@ -23,7 +24,9 @@ func TestOrderDeliveredFacts_NameGoodsInCatalogWords(t *testing.T) {
 		{Order{Item: "stew", Qty: 2, ConsumerIDs: one}, 0, "I delivered 2 bowls of stew to Hannah Boggs.", "Josiah Thorne delivered me 2 bowls of stew."},
 		{Order{Item: "stew", Qty: 1, ConsumerIDs: three}, 0, "I delivered 1 bowl of stew each to Hannah Boggs and 2 others.", "Josiah Thorne delivered me 1 bowl of stew."},
 		{Order{Item: "stew", Qty: 2, ConsumerIDs: three[:2]}, 0, "I delivered 2 bowls of stew each to Hannah Boggs and 1 other.", "Josiah Thorne delivered me 2 bowls of stew."},
-		{Order{Item: "nights_stay", Qty: 1, ConsumerIDs: one}, 0, "I delivered 1 night's stay to Hannah Boggs.", "Josiah Thorne delivered me 1 night's stay."},
+		// A guest is shown to a room (LLM-1431).
+		{Order{Item: "nights_stay", Qty: 1, ConsumerIDs: one}, 0, "I showed Hannah Boggs to a room for 1 night's stay.", "Josiah Thorne showed me to a room for 1 night's stay."},
+		{Order{Item: "nights_stay", Qty: 3, ConsumerIDs: one}, 0, "I showed Hannah Boggs to a room for 3 nights' stay.", "Josiah Thorne showed me to a room for 3 nights' stay."},
 		{Order{Item: "bread", Qty: 3, ConsumerIDs: one}, 0, "I delivered 3 bread to Hannah Boggs.", "Josiah Thorne delivered me 3 bread."},             // no counted form
 		{Order{Item: "horn_comb", Qty: 1, ConsumerIDs: one}, 0, "I delivered 1 horn comb to Hannah Boggs.", "Josiah Thorne delivered me 1 horn comb."}, // not in the catalog
 		{Order{Item: "iron", Qty: 5, ConsumerIDs: one}, 10, "I delivered 5 bars of iron to Hannah Boggs. They settled the 10-coin balance on collection.",

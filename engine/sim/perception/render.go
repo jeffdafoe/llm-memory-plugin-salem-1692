@@ -3326,6 +3326,19 @@ func selfActionLine(a SelfActionView, nouns itemNouns) string {
 		if a.Text == "" {
 			return ""
 		}
+		switch a.DeliveredService {
+		case sim.ServiceMending:
+			if a.CounterpartyName == "" {
+				return "You mended a customer's clothes"
+			}
+			return "You mended " + sanitizeInline(a.CounterpartyName) + "'s clothes"
+		case sim.ServiceRoom:
+			guest := sanitizeInline(a.CounterpartyName)
+			if guest == "" {
+				guest = "a guest"
+			}
+			return "You showed " + guest + " to a room for " + sanitizeInline(a.Text)
+		}
 		line := "You delivered " + sanitizeInline(a.Text)
 		if a.CounterpartyName != "" {
 			line += " to " + sanitizeInline(a.CounterpartyName)
@@ -3649,7 +3662,7 @@ func renderFutureReservations(b *strings.Builder, orders []OrderView) {
 		fmt.Fprintf(b, "- #%d: %s for %s — booked for %s\n",
 			uint64(o.ID), itemDesc, buyer, o.ReadyBy.Format("Mon Jan 2"))
 	}
-	b.WriteString("These aren't due yet — don't hand them over until the booked day arrives.\n\n")
+	b.WriteString("These aren't due yet — check a guest in when the booked day arrives, not before.\n\n")
 }
 
 // renderPendingDeliveriesToMe writes the buyer/consumer-side view, split by the
@@ -4190,8 +4203,8 @@ func renderPayOffers(b *strings.Builder, offers []sim.PayOfferWarrantReason, nam
 		if o.ConsumeNow {
 			disposition = " to consume now"
 		}
-		if o.ForWork {
-			disposition = "" // work done at the buyer's business is neither kept nor consumed
+		if o.Service != sim.NotAService {
+			disposition = "" // a room, a mend or work done is neither kept nor consumed
 		}
 		buyer := nameOf(o.Buyer)
 		item := nouns.count(o.Item, o.Qty)
@@ -4214,7 +4227,7 @@ func renderPayOffers(b *strings.Builder, offers []sim.PayOfferWarrantReason, nam
 		// so the seller weighs the deal honestly rather than as a full-price sale:
 		// at collection for goods, when the job is done for the wright's work.
 		if o.Deposit > 0 && o.Deposit < o.Amount {
-			if o.ForWork {
+			if o.Service == sim.ServiceWrightWork {
 				fmt.Fprintf(b, " — %d down now as a deposit, and %s", o.Deposit, workBalancePhrase(o.Amount-o.Deposit))
 			} else {
 				fmt.Fprintf(b, " — %d down now as a deposit, the remaining %d when they collect", o.Deposit, o.Amount-o.Deposit)
@@ -5130,6 +5143,12 @@ func renderRecentlyResolvedOffersFromMe(b *strings.Builder, offers []ResolvedOff
 					i+1, seller, payment, goods, state, o.LedgerID)
 				continue
 			}
+			if o.Service != sim.NotAService {
+				// LLM-1431: a service is never in a pack, before or after.
+				fmt.Fprintf(b, "%d. %s accepted your offer — you paid %s for %s; %s (offer id %d).\n",
+					i+1, seller, payment, goods, settledServiceState(o, seller), o.LedgerID)
+				continue
+			}
 			if o.DeliveryPending {
 				// LLM-512: the accept minted an order the seller hasn't delivered
 				// yet — the goods are still in the seller's hands, not the buyer's
@@ -5202,6 +5221,38 @@ func renderRecentlyResolvedOffersFromMe(b *strings.Builder, offers []ResolvedOff
 		}
 		fmt.Fprintf(b, "%d. Your offer of %s to %s for %s didn't go through — %s (offer id %d).\n",
 			i+1, offered, seller, goods, reason, o.LedgerID)
+	}
+}
+
+// settledServiceState says what a buyer has from a service they have just paid for
+// (LLM-1431). The wright's work has its own lines above. The buyer's tool result
+// (settledPayContent in handlers) says the same of a mend, a room and a booking, and the
+// two must agree. Every arm ends by stopping a second purchase.
+func settledServiceState(o ResolvedOfferView, seller string) string {
+	const dealDone = "That deal is done — don't offer for it again"
+	const alreadyPaid = "You've already paid for it, so don't offer for it again"
+	switch {
+	case o.Service == sim.ServiceMending:
+		return "your clothes are mended, good as new. " + dealDone
+	case o.Service == sim.ServiceRoom && o.Booking == nil:
+		if o.Qty > 1 {
+			return fmt.Sprintf("the room is yours from tonight, for all %d nights. %s", o.Qty, dealDone)
+		}
+		return "the room is yours for tonight. " + dealDone
+	case o.Service == sim.ServiceRoom && o.Booking.StaysOn:
+		return "it follows straight on from your stay, so you keep the room you have. " + alreadyPaid
+	case o.Service == sim.ServiceRoom:
+		from := "for"
+		if o.Qty > 1 {
+			from = "from"
+		}
+		return fmt.Sprintf("your room is booked %s %s, and %s will check you in then. You've already booked it, so don't offer for it again",
+			from, o.Booking.Night, seller)
+	case o.DeliveryPending:
+		return "it is still to come. " + alreadyPaid
+	default:
+		// A service this function does not know: true whatever it is.
+		return "it is paid for. " + dealDone
 	}
 }
 
@@ -6105,13 +6156,23 @@ func renderServeHandoverWarrantLine(n int, buyer string, r sim.ServeHandoverWarr
 		if r.Deposit == 1 {
 			depositUnit = "coin"
 		}
-		if r.ForWork {
+		if r.Service == sim.ServiceWrightWork {
 			return fmt.Sprintf("%d. %s paid you a deposit of %d %s for %s, with %s. Answer them with a word.\n", n, buyer, r.Deposit, depositUnit, qty, workBalancePhrase(r.Amount-r.Deposit))
 		}
 		return fmt.Sprintf("%d. %s paid you a deposit of %d %s for %s; the other %d are still to settle. Answer them with a word.\n", n, buyer, r.Deposit, depositUnit, qty, r.Amount-r.Deposit)
 	}
 	if r.PaidAhead {
 		return fmt.Sprintf("%d. %s paid you %d %s in advance for %s. Answer them with a word.\n", n, buyer, r.Amount, unit, qty)
+	}
+	// A mend and a room are the buyer's from the sale. Say so: "nothing is left to hand
+	// over" does not tell a mender that the mending is done (LLM-1431).
+	switch r.Service {
+	case sim.ServiceMending:
+		return fmt.Sprintf("%d. %s paid you %d %s for %s. Their clothes are mended already; answer them with a word.\n", n, buyer, r.Amount, unit, qty)
+	case sim.ServiceRoom:
+		return fmt.Sprintf("%d. %s paid you %d %s for %s. The room is theirs already; answer them with a word.\n", n, buyer, r.Amount, unit, qty)
+	case sim.ServiceOther:
+		return fmt.Sprintf("%d. %s paid you %d %s for %s. Answer them with a word.\n", n, buyer, r.Amount, unit, qty)
 	}
 	// ConsumeNow is the buyer's disposition term (ZBBS-WORK-402): when they're
 	// eating on the spot, say so, so the keeper's line fits a sit-down serve

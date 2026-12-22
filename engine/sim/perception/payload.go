@@ -1299,6 +1299,15 @@ type ResolvedOfferView struct {
 	// ordered at the sale and done later. Its line speaks of the work, not of goods.
 	Work *OrderedWorkView
 
+	// Service says which service the offer was for; NotAService for goods. The line of
+	// an accepted one says what the buyer has now, which is never something in a pack
+	// (LLM-1431).
+	Service sim.ServiceKind
+
+	// Booking is set on an accepted offer for a room that is paid for and not yet the
+	// guest's. A room without it is theirs already.
+	Booking *RoomBookingView
+
 	// SellerStock is how many of Item the seller can spare now, and SellerHoldsMore
 	// that he holds others he does not sell (LLM-1424); SellerStocks says the
 	// shortfall reason may be named for this view (the asked kind is a real good,
@@ -1329,6 +1338,16 @@ type ResolvedOfferView struct {
 type OrderedWorkView struct {
 	Deposit int
 	Done    bool
+}
+
+// RoomBookingView is a room a guest has paid for ahead of the night (LLM-1431).
+type RoomBookingView struct {
+	// Night names the first night: "tomorrow night", "the night of Fri Dec 25".
+	Night string
+	// StaysOn is set when the night follows straight on from a stay the guest has at
+	// that inn. They keep the room they are in, so the keeper checks nobody in
+	// (sim.ContinuePaidStays).
+	StaysOn bool
 }
 
 // ShortGood is one good of a closed offer that the seller could not cover. HoldsMore
@@ -1754,7 +1773,10 @@ type SelfActionView struct {
 	// ByCourtOrder: a court ruling ordered this payment, and Text says who gave the
 	// order, not what the coins were for (LLM-1334).
 	ByCourtOrder bool
-	At           time.Time
+	// DeliveredService says which service a delivered entry records, so that the trail
+	// does not call a room or a mend a delivery of goods (LLM-1431).
+	DeliveredService sim.ServiceKind
+	At               time.Time
 
 	// FoundShut marks an ActionTypeWalked entry whose destination business the
 	// subject still remembers finding shut (ObservedClosed, within TTL). The trail

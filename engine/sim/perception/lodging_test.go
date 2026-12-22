@@ -149,7 +149,9 @@ func TestRenderLodging_RenewalInFlight_WaitSteer(t *testing.T) {
 	var b strings.Builder
 	renderLodging(&b, v)
 	out := b.String()
-	if !strings.Contains(out, "paid and with the keeper") || !strings.Contains(out, "Do not pay for it again") {
+	// The offer is only waiting: nothing is paid, and nobody brings a room (LLM-1431).
+	want := "You have asked the keeper to renew your room at Hannah's Inn, and they have yet to give their answer. Make no second offer for it; wait here for them."
+	if !strings.Contains(out, want) {
 		t.Errorf("missing the in-flight wait-steer:\n%s", out)
 	}
 	if strings.Contains(out, "settled here") || strings.Contains(out, "nearly up") || strings.Contains(out, "Renewing is") {

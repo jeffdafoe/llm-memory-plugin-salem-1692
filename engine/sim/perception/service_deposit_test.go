@@ -110,11 +110,11 @@ var serviceDepositCases = []serviceDepositCase{
 	{name: "equipment service, paid partly in bread", item: "equipment_service", deposit: 8, barter: true, refused: true,
 		wantLine: "Hannah Boggs offers 1 loaf of bread and 16 coins for 1 equipment service (offer id 77)"},
 	{name: "mending, 8 down", item: "mending", deposit: 8, paidNow: 16,
-		wantLine: "Hannah Boggs offers 16 coins for 1 mending to keep (offer id 77)"},
+		wantLine: "Hannah Boggs offers 16 coins for 1 mending (offer id 77)"},
 	{name: "a room tonight, 8 down", item: "nights_stay", deposit: 8, paidNow: 16,
-		wantLine: "Hannah Boggs offers 16 coins for 1 night's stay to keep (offer id 77)"},
+		wantLine: "Hannah Boggs offers 16 coins for 1 night's stay (offer id 77)"},
 	{name: "a room booked ahead, 8 down", item: "nights_stay", deposit: 8, inDays: 3, paidNow: 16,
-		wantLine: "Hannah Boggs offers 16 coins for 1 night's stay to keep (offer id 77)"},
+		wantLine: "Hannah Boggs offers 16 coins for 1 night's stay (offer id 77)"},
 }
 
 // offerService puts the offer on the ledger of a live world. It is written there
@@ -184,11 +184,11 @@ func TestServeHandover_WorkDeposit(t *testing.T) {
 		r    sim.ServeHandoverWarrantReason
 		want string
 	}{
-		{"work", sim.ServeHandoverWarrantReason{ItemKind: "equipment_service", Qty: 1, Amount: 16, Deposit: 8, ForWork: true, PaidAhead: true},
+		{"work", sim.ServeHandoverWarrantReason{ItemKind: "equipment_service", Qty: 1, Amount: 16, Deposit: 8, Service: sim.ServiceWrightWork, PaidAhead: true},
 			"1. Hannah Boggs paid you a deposit of 8 coins for 1 equipment_service, with up to 8 more to come from them when the work is done, as much as they have then. Answer them with a word.\n"},
-		{"one coin down", sim.ServeHandoverWarrantReason{ItemKind: "equipment_service", Qty: 1, Amount: 16, Deposit: 1, ForWork: true, PaidAhead: true},
+		{"one coin down", sim.ServeHandoverWarrantReason{ItemKind: "equipment_service", Qty: 1, Amount: 16, Deposit: 1, Service: sim.ServiceWrightWork, PaidAhead: true},
 			"1. Hannah Boggs paid you a deposit of 1 coin for 1 equipment_service, with up to 15 more to come from them when the work is done, as much as they have then. Answer them with a word.\n"},
-		{"work paid in full", sim.ServeHandoverWarrantReason{ItemKind: "equipment_service", Qty: 1, Amount: 16, ForWork: true, PaidAhead: true},
+		{"work paid in full", sim.ServeHandoverWarrantReason{ItemKind: "equipment_service", Qty: 1, Amount: 16, Service: sim.ServiceWrightWork, PaidAhead: true},
 			"1. Hannah Boggs paid you 16 coins in advance for 1 equipment_service. Answer them with a word.\n"},
 		{"goods", sim.ServeHandoverWarrantReason{ItemKind: "shovel", Qty: 3, Amount: 18, Deposit: 5, PaidAhead: true},
 			"1. Hannah Boggs paid you a deposit of 5 coins for 3 shovel; the other 13 are still to settle. Answer them with a word.\n"},

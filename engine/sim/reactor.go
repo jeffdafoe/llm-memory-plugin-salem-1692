@@ -367,11 +367,12 @@ type PayOfferWarrantReason struct {
 	// seller's offer-decision section (renderPayOffers) can show the payment is a
 	// deposit — not a full-price sale — without a live ledger lookup.
 	Deposit int
-	// ForWork is set when the offer is for the wright's work (LLM-1428). The rest of
-	// a deposit then comes when the work is done, as far as the buyer's purse goes,
-	// and not when goods are collected. Set, like Deposit, on the projection from the
-	// ledger that the seller's prompt reads, not on the wake-up warrant.
-	ForWork bool
+	// Service says which service the offer is for; NotAService for goods. A service is
+	// not "to keep" (LLM-1431), and the rest of a deposit on the wright's work comes
+	// when the work is done, as far as the buyer's purse goes, and not when goods are
+	// collected (LLM-1428). Set, like Deposit, on the projection from the ledger that
+	// the seller's prompt reads, not on the wake-up warrant.
+	Service ServiceKind
 	// PayItems are the goods the buyer offered to pay WITH (barter leg,
 	// ZBBS-HOME-393). Empty for a pure-coin offer. Carried on the warrant
 	// so the seller's offer-decision section (renderPayOffers) can show
@@ -572,9 +573,10 @@ type ServeHandoverWarrantReason struct {
 	Qty      int
 	Amount   int
 	Deposit  int // the part of Amount paid now, the rest to come later; 0 when it was all paid (LLM-1124)
-	// ForWork is set when the sale is the wright's work, so the rest of a deposit
-	// comes when the work is done (LLM-1428).
-	ForWork    bool
+	// Service says which service was sold; NotAService for goods. The rest of a deposit
+	// on the wright's work comes when the work is done (LLM-1428), and a mend or a room
+	// for tonight is already the buyer's (LLM-1431).
+	Service    ServiceKind
 	ConsumeNow bool
 	// PaidAhead is set when the take left an open order: the good is still to be
 	// made, the work done or the guest checked in, so there was nothing to hand over

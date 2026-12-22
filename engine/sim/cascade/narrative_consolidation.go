@@ -228,6 +228,19 @@ func buildSoulDaySnapshot(c sim.NarrativeCandidate) string {
 					line += ", to " + e.CounterpartyName
 				}
 			}
+			// A sale of a mend or a room is logged as a delivery too (LLM-1431).
+			switch service, _ := e.DeliveredService(c.ItemKinds); service {
+			case sim.ServiceMending:
+				line = fmt.Sprintf("- [%s] mended clothes", e.OccurredAt.Format("Jan 2"))
+				if e.CounterpartyName != "" {
+					line += ", for " + e.CounterpartyName
+				}
+			case sim.ServiceRoom:
+				line = fmt.Sprintf("- [%s] let a room: %s", e.OccurredAt.Format("Jan 2"), e.ForWords(c.ItemKinds))
+				if e.CounterpartyName != "" {
+					line += ", to " + e.CounterpartyName
+				}
+			}
 			if e.IsGift {
 				// A gift is logged as a payment with no text (LLM-1412).
 				line = fmt.Sprintf("- [%s] gave as a gift: %s", e.OccurredAt.Format("Jan 2"), sim.FormatPayment(c.ItemKinds, 0, e.PayItems))

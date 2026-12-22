@@ -376,7 +376,7 @@ func TestRenderPendingDeliveriesFromMe_FutureBooking(t *testing.T) {
 		{ID: 9, Item: "nights_stay", Qty: 2, BuyerName: "Jefferey", ReadyBy: future, ExpiresAt: future.Add(24 * time.Hour)},
 	}, startOfUTCDay(time.Now()), time.Time{})
 	out := b.String()
-	for _, must := range []string{"## Upcoming bookings", "#9:", "2 nights_stay", "for Jefferey", "booked for", "don't hand them over"} {
+	for _, must := range []string{"## Upcoming bookings", "#9:", "2 nights_stay", "for Jefferey", "booked for", "check a guest in when the booked day arrives, not before"} {
 		if !strings.Contains(out, must) {
 			t.Errorf("missing %q\n--- output ---\n%s", must, out)
 		}

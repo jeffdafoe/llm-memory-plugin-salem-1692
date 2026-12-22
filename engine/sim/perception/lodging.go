@@ -546,7 +546,7 @@ func renderLodging(b *strings.Builder, v *LodgingView) {
 	// shortfall cue for a positive wait-steer, so the lodger bides instead of paying
 	// twice. Mirrors LLM-64.
 	if v.RenewalInFlight {
-		fmt.Fprintf(b, "Your renewal at %s is paid and with the keeper — they will bring you the room shortly. Do not pay for it again; wait here for them.\n\n", sanitizeInline(v.InnName))
+		fmt.Fprintf(b, "You have asked the keeper to renew your room at %s, and they have yet to give their answer. Make no second offer for it; wait here for them.\n\n", sanitizeInline(v.InnName))
 		return
 	}
 	b.WriteString(lodgingStatusLine(v.InnName, v.RenewalDue, v.RenewalPullDeferred))

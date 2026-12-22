@@ -185,6 +185,7 @@ type PayWithItemResult struct {
 	KeptToInventory int  // surplus units pocketed into the buyer's pack (needs-clamp)
 	TookHome        bool // physical goods handed over at accept
 	Booked          bool // future-night lodging Order minted, awaiting keeper check-in
+	StaysOn         bool // that night follows on from the buyer's own stay there: they keep the room, and nobody checks them in (LLM-1431)
 	LodgedNow       bool // same-day walk-in room granted on the spot (LLM-84)
 	MendedNow       bool // worn garments mended on the spot (LLM-625)
 	ServiceBooked   bool // the wright's work booked as an open order, done later on site (LLM-1092)
@@ -1846,6 +1847,7 @@ func runPayWithItemFastPath(
 		KeptToInventory: out.keptToInventory,
 		TookHome:        out.tookHome,
 		Booked:          out.booked,
+		StaysOn:         out.staysOn,
 		LodgedNow:       out.lodgedNow,
 		MendedNow:       out.mendedNow,
 		ServiceBooked:   out.serviceBooked,
@@ -3542,6 +3544,7 @@ type payTransferOutcome struct {
 	keptToInventory int     // surplus units pocketed into the buyer's pack
 	tookHome        bool    // physical take-home handed over at accept
 	booked          bool    // future-night lodging Order minted for keeper check-in
+	staysOn         bool    // the booked night lengthens the buyer's own stay there, with no check-in (LLM-1431)
 	lodgedNow       bool    // same-day walk-in room granted on the spot (LLM-84)
 	mendedNow       bool    // worn garments mended on the spot (LLM-625)
 	serviceBooked   bool    // the wright's work booked as an open order, done later on site (LLM-1092)
@@ -4235,6 +4238,7 @@ func commitPayTransfer(
 			// buyer's tool feedback can't claim a booking that didn't mint
 			// (code_review R3; today the two are always equal).
 			out.booked = orderMinted
+			out.staysOn = nightLengthensStay(w, w.Orders[bookedID], at)
 		} else {
 			// SAME-DAY walk-in (LLM-84): grant the room NOW, at accept, the same
 			// way physical goods are handed over eagerly. mintAndFulfillOrderNow
