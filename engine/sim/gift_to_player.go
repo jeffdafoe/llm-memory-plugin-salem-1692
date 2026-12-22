@@ -68,11 +68,7 @@ func handGiftToPlayer(w *World, giver, player *Actor, entry *PayLedgerEntry, at 
 		delete(w.PayLedger, entry.ID)
 		return nil, errors.New("the gift could not be handed over — nothing changed hands.")
 	}
-	lines := make([]QuoteLine, len(entry.PayItems))
-	for i, it := range entry.PayItems {
-		lines[i] = QuoteLine{ItemKind: it.Kind, Qty: it.Qty}
-	}
-	goods := countedGoodsPhrase(w, lines)
+	goods := saleLotPhrase(w, entry.PayItems)
 	text := fmt.Sprintf("%s gave you %s.", giver.DisplayName, goods)
 	if entry.Message != "" {
 		text += fmt.Sprintf(" \"%s\"", entry.Message)
