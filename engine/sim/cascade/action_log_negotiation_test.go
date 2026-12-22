@@ -223,6 +223,47 @@ func TestHandleCounteredActionLog_RingAndDurable(t *testing.T) {
 	}
 }
 
+// LLM-1432: the goods that a seller asks for in a counter are in the durable row, under
+// the key of the buyer's offer. A counter in coins has no such key.
+func TestHandleCounteredActionLog_RowHasTheGoodsAskedFor(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		coins int
+		goods []sim.ItemKindQty
+		want  string // pay_items in the row, as the database gets it
+	}{
+		{"goods", 0, []sim.ItemKindQty{{Kind: "skillet", Qty: 1}, {Kind: "nail", Qty: 6}}, `[{"item":"skillet","qty":1},{"item":"nail","qty":6}]`},
+		{"goods and coins", 4, []sim.ItemKindQty{{Kind: "skillet", Qty: 1}}, `[{"item":"skillet","qty":1}]`},
+		{"coins", 5, nil, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, stop := buildActionLogCascadeWorld(t)
+			defer stop()
+			rec := &recordingActionLogSink{}
+			invokeOnWorld(t, w, func(world *sim.World) {
+				world.SetActionLogSink(rec)
+				handleCounteredActionLog(world, &sim.PayCountered{ParentID: 701, BuyerID: "hannah", SellerID: "bob", ItemKind: "milk", QtyPerConsumer: 3,
+					OriginalAmount: 3, CounterAmount: tc.coins, CounterPayItems: tc.goods, At: time.Now().UTC()})
+			})
+			rows := rec.snapshot()
+			if len(rows) != 1 {
+				t.Fatalf("durable rows = %d, want 1", len(rows))
+			}
+			got := ""
+			if goods, ok := rows[0].Payload["pay_items"]; ok {
+				raw, err := json.Marshal(goods)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got = string(raw)
+			}
+			if got != tc.want || rows[0].Payload["amount"] != tc.coins {
+				t.Errorf("pay_items = %s, amount = %v; want %s and %d", got, rows[0].Payload["amount"], tc.want, tc.coins)
+			}
+		})
+	}
+}
+
 // TestHandleNegotiationActionLog_SkipsGifts: give_goods / decline_gift ride the
 // same PayOfferReceived / PayWithItemResolved{Declined} events, but a one-way
 // gift isn't a purchase haggle — the IsGift entry is skipped so no negotiation

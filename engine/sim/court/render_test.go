@@ -1,11 +1,13 @@
 package court
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/cascade"
 )
 
 // render_test.go — LLM-1097. The rows a lapsed order leaves behind reach the
@@ -413,5 +415,179 @@ func TestRenderEvent_GoodsInWords(t *testing.T) {
 		if got := renderEvent(sim.SimDayEvent{Kind: tc.kind, Speaker: "Josiah", Payload: tc.payload}, kinds); got != tc.want {
 			t.Errorf("got %q, want %q", got, tc.want)
 		}
+	}
+}
+
+// dealKinds is each kind of row that says what was paid, promised or asked, with the key
+// that its writer puts the goods under (cascade/action_log.go, labor_settle.go).
+var dealKinds = []struct {
+	kind     sim.ActionType
+	goodsKey string
+	rest     map[string]any
+}{
+	{sim.ActionTypePaid, "pay_items", map[string]any{"recipient": "Hannah", "for": "5x flour", "ledger_id": float64(7), "consume_now": false}},
+	{sim.ActionTypeOffered, "pay_items", map[string]any{"seller": "Hannah", "item": "flour", "qty": float64(5), "ledger_id": float64(7)}},
+	{sim.ActionTypeCountered, "pay_items", map[string]any{"buyer": "Hannah", "item": "flour", "qty": float64(5), "ledger_id": float64(7), "original_amount": float64(3)}},
+	{sim.ActionTypeHired, "reward_items", map[string]any{"worker": "Hannah", "labor_id": float64(3), "duration_min": float64(240)}},
+	{sim.ActionTypeLabored, "reward_items", map[string]any{"employer": "Hannah", "labor_id": float64(3), "duration_min": float64(240)}},
+	{sim.ActionTypeSolicitedWork, "reward_items", map[string]any{"employer": "Hannah", "labor_id": float64(3), "duration_min": float64(240)}},
+	{sim.ActionTypeLaborUnpaid, "reward_items", map[string]any{"counterparty": "Hannah", "role": "worker", "labor_id": float64(3), "text": "the line written to Josiah"}},
+}
+
+// dealLine is the line for a row of dealKinds[i] with amount coins and goods. A row for
+// coins alone has no key for goods, as its writer leaves it out.
+func dealLine(i, amount int, goods ...any) string {
+	k := dealKinds[i]
+	p := map[string]any{"amount": float64(amount)}
+	for key, v := range k.rest {
+		p[key] = v
+	}
+	if len(goods) > 0 {
+		p[k.goodsKey] = goods
+	}
+	return renderEvent(sim.SimDayEvent{Kind: k.kind, Speaker: "Josiah", Source: "agent", Payload: p}, map[sim.ItemKind]*sim.ItemKindDef{
+		"flour": {DisplayLabelSingular: "sack of flour", DisplayLabelPlural: "sacks of flour"},
+		"milk":  {DisplayLabelSingular: "jug of milk", DisplayLabelPlural: "jugs of milk"},
+		"nail":  {DisplayLabelSingular: "nail", DisplayLabelPlural: "nails"},
+	})
+}
+
+// LLM-1432: a job or a trade for goods read "for 0 coins", and with coins beside them the
+// goods were left out.
+func TestRenderEvent_ADealNamesItsGoods(t *testing.T) {
+	milk := map[string]any{"item": "milk", "qty": float64(1)}
+	nails := map[string]any{"item": "nail", "qty": float64(6)}
+	want := map[sim.ActionType]struct{ goods, several, both, coins, neither string }{
+		sim.ActionTypePaid: {
+			"Josiah paid Hannah in goods: 1 jug of milk for 5 sacks of flour",
+			"Josiah paid Hannah in goods: 1 jug of milk, 6 nails for 5 sacks of flour",
+			"Josiah paid Hannah 12 coins and 1 jug of milk for 5 sacks of flour",
+			"Josiah paid Hannah 12 coins for 5 sacks of flour",
+			"Josiah paid Hannah nothing for 5 sacks of flour",
+		},
+		sim.ActionTypeOffered: {
+			"Josiah offered Hannah 1 jug of milk for 5 sacks of flour",
+			"Josiah offered Hannah 1 jug of milk, 6 nails for 5 sacks of flour",
+			"Josiah offered Hannah 1 jug of milk and 12 coins for 5 sacks of flour",
+			"Josiah offered Hannah 12 coins for 5 sacks of flour",
+			"Josiah made Hannah an offer for 5 sacks of flour; the record does not name the price",
+		},
+		sim.ActionTypeCountered: {
+			"Josiah asked Hannah for 1 jug of milk in exchange for 5 sacks of flour",
+			"Josiah asked Hannah for 1 jug of milk, 6 nails in exchange for 5 sacks of flour",
+			"Josiah asked Hannah for 1 jug of milk and 12 coins in exchange for 5 sacks of flour",
+			"Josiah asked Hannah 12 coins for 5 sacks of flour",
+			"Josiah made Hannah a counteroffer for 5 sacks of flour; the record does not name the price",
+		},
+		sim.ActionTypeHired: {
+			"Josiah hired Hannah for 1 jug of milk",
+			"Josiah hired Hannah for 1 jug of milk, 6 nails",
+			"Josiah hired Hannah for 1 jug of milk and 12 coins",
+			"Josiah hired Hannah for 12 coins",
+			"Josiah hired Hannah; the record does not name the pay",
+		},
+		sim.ActionTypeLabored: {
+			"Josiah finished work for Hannah and was paid 1 jug of milk",
+			"Josiah finished work for Hannah and was paid 1 jug of milk, 6 nails",
+			"Josiah finished work for Hannah and was paid 1 jug of milk and 12 coins",
+			"Josiah finished work for Hannah and was paid 12 coins",
+			"Josiah finished work for Hannah; the record does not name the pay",
+		},
+		sim.ActionTypeSolicitedWork: {
+			"Josiah asked Hannah for work, to be paid 1 jug of milk",
+			"Josiah asked Hannah for work, to be paid 1 jug of milk, 6 nails",
+			"Josiah asked Hannah for work, to be paid 1 jug of milk and 12 coins",
+			"Josiah asked Hannah for work at 12 coins",
+			"Josiah asked Hannah for work; the record does not name the pay",
+		},
+		sim.ActionTypeLaborUnpaid: {
+			"Josiah finished the work for Hannah, but Hannah could not pay the agreed wage of 1 jug of milk",
+			"Josiah finished the work for Hannah, but Hannah could not pay the agreed wage of 1 jug of milk, 6 nails",
+			"Josiah finished the work for Hannah, but Hannah could not pay the agreed wage of 1 jug of milk and 12 coins",
+			"Josiah finished the work for Hannah, but Hannah could not pay the agreed wage of 12 coins",
+			"Josiah finished the work for Hannah, but Hannah could not pay the agreed wage",
+		},
+	}
+	for i, k := range dealKinds {
+		w := want[k.kind]
+		for _, tc := range []struct{ name, got, want string }{
+			{"goods", dealLine(i, 0, milk), w.goods},
+			{"several goods", dealLine(i, 0, milk, nails), w.several},
+			{"goods and coins", dealLine(i, 12, milk), w.both},
+			{"coins", dealLine(i, 12), w.coins},
+			{"neither", dealLine(i, 0), w.neither},
+		} {
+			if tc.got != tc.want {
+				t.Errorf("%s, %s:\n got %q\nwant %q", k.kind, tc.name, tc.got, tc.want)
+			}
+		}
+	}
+}
+
+// LLM-1432: whatever a line says, it names goods that are in the row, and never 0 coins
+// beside them or in place of a price that the record does not have.
+func TestRenderEvent_NoDealReadsZeroCoins(t *testing.T) {
+	for i, k := range dealKinds {
+		for _, amount := range []int{0, 1, 12} {
+			withGoods := dealLine(i, amount, map[string]any{"item": "milk", "qty": float64(2)})
+			if !strings.Contains(withGoods, "2 jugs of milk") {
+				t.Errorf("%s with %d coins leaves out the goods: %q", k.kind, amount, withGoods)
+			}
+			for _, line := range []string{withGoods, dealLine(i, amount)} {
+				if strings.Contains(line, " 0 coins") {
+					t.Errorf("%s with %d coins reads %q", k.kind, amount, line)
+				}
+			}
+		}
+	}
+}
+
+// LLM-1432: a seller's counter, from the command through the row that the log writer makes
+// to the line. A key that is renamed on one side only fails here.
+func TestRenderEvent_ACounterAsItIsWritten(t *testing.T) {
+	w, ctx, _ := courtTestWorld(t)
+	sink := &recordingSink{}
+	at := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
+	kinds := map[sim.ItemKind]*sim.ItemKindDef{
+		"flour": {Name: "flour", DisplayLabel: "Flour", DisplayLabelSingular: "sack of flour", DisplayLabelPlural: "sacks of flour"},
+		"meat":  {Name: "meat", DisplayLabel: "Meat", DisplayLabelSingular: "cut of meat", DisplayLabelPlural: "cuts of meat"},
+		"milk":  {Name: "milk", DisplayLabel: "Milk", DisplayLabelSingular: "jug of milk", DisplayLabelPlural: "jugs of milk"},
+	}
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		cascade.RegisterActionLog(ctx, world)
+		world.SetActionLogSink(sink)
+		world.ItemKinds = kinds
+		world.PayLedger[7] = &sim.PayLedgerEntry{ID: 7, BuyerID: "lewis", SellerID: "josiah", State: sim.PayLedgerStatePending, Amount: 9,
+			Lines: []sim.QuoteLine{{ItemKind: "flour", Qty: 5}, {ItemKind: "meat", Qty: 1}}}
+		return nil, nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Send(sim.CounterPay("josiah", 7, 4, []sim.PayItemInput{{Item: "milk", Qty: 2}}, "", at)); err != nil {
+		t.Fatal(err)
+	}
+	// The sink is written off the world goroutine, so the row can come a moment later.
+	var row sim.DurableActionLogRow
+	for deadline := time.Now().Add(5 * time.Second); row.ActionType == "" && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		sink.mu.Lock()
+		for _, r := range sink.rows {
+			if r.ActionType == sim.ActionTypeCountered {
+				row = r
+			}
+		}
+		sink.mu.Unlock()
+	}
+	raw, err := json.Marshal(row.Payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatal(err)
+	}
+	got := renderEvent(sim.SimDayEvent{Kind: row.ActionType, Speaker: row.SpeakerName, Payload: payload}, kinds)
+	const want = "Josiah Thorne asked Lewis Walker for 2 jugs of milk and 4 coins in exchange for 5 sacks of flour, 1 cut of meat"
+	if got != want {
+		t.Errorf("got %q\nwant %q\nrow %s", got, want, raw)
 	}
 }
