@@ -577,6 +577,9 @@ func TestRenderEvent_ACounterAsItIsWritten(t *testing.T) {
 		}
 		sink.mu.Unlock()
 	}
+	if row.ActionType == "" {
+		t.Fatal("the counter wrote no row")
+	}
 	raw, err := json.Marshal(row.Payload)
 	if err != nil {
 		t.Fatal(err)
