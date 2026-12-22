@@ -353,8 +353,8 @@ func (c *hookedClient) Complete(ctx context.Context, req llm.Request) (llm.Respo
 }
 
 // Bob takes the gift back while Alice is still deciding. She calls a tool that she was
-// rightly offered, reads how the gift ended, and a later redraw in the same turn (she
-// eats) does not offer it to her again.
+// rightly offered, reads how the gift ended, and is not offered it again: not in the next
+// request, and not when the prompt is drawn anew because she ate.
 func TestGiftWithdrawnWhileTheRecipientDecides(t *testing.T) {
 	w, id, stop := giftWorldWithOffer(t)
 	defer stop()
@@ -393,8 +393,49 @@ func TestGiftWithdrawnWhileTheRecipientDecides(t *testing.T) {
 	if !strings.Contains(reqs[2].EphemeralContext, "stew (x1)") && !strings.Contains(reqs[2].EphemeralContext, "bowl of stew") {
 		t.Fatalf("the prompt was not drawn again after she ate:\n%s", reqs[2].EphemeralContext)
 	}
-	if strings.Contains(reqs[2].EphemeralContext, "## Gifts offered to you") {
-		t.Errorf("the withdrawn gift is offered again:\n%s", reqs[2].EphemeralContext)
+	for i, req := range reqs[1:] {
+		if strings.Contains(req.EphemeralContext, "## Gifts offered to you") {
+			t.Errorf("request %d offers the withdrawn gift again:\n%s", i+2, req.EphemeralContext)
+		}
+	}
+}
+
+// The other way round: Alice takes the gift while Bob decides to withdraw it. He reads
+// that it is gone, and his prompt no longer tells him to wait for her answer. The offer
+// he made to buy from her still stands. A call with a wrong id settles nothing.
+func TestGiftTakenWhileTheGiverDecides(t *testing.T) {
+	w, id, stop := giftWorldWithOffer(t)
+	defer stop()
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		world.Actors["bob"].Coins = 10
+		return sim.PayWithItem("bob", "Alice", "stew", 1, 4, false, nil, nil, 0, 0, "", time.Now().UTC()).Fn(world)
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	client, _ := runGiftTurn(t, w, "bob", func(c *llm.FakeClient) llm.Client {
+		return &hookedClient{c, func() {
+			if _, err := w.Send(sim.AcceptGift("alice", id, time.Now().UTC())); err != nil {
+				t.Error(err)
+			}
+		}}
+	}, nil, newToolCall("c1", 0, "withdraw_pay", `{"ledger_id": 999}`), newToolCall("c2", 0, "withdraw_pay", ledgerArgs(id)))
+
+	reqs := client.Requests()
+	if len(reqs) != 3 {
+		t.Fatalf("rounds = %d, want 3", len(reqs))
+	}
+	const gift, purchase = "## Gifts you have offered", "## Offers you have standing"
+	for i, wantGift := range []bool{true, true, false} {
+		if got := strings.Contains(reqs[i].EphemeralContext, gift); got != wantGift {
+			t.Errorf("request %d shows the gift = %v, want %v:\n%s", i+1, got, wantGift, reqs[i].EphemeralContext)
+		}
+		if !strings.Contains(reqs[i].EphemeralContext, purchase) {
+			t.Errorf("request %d does not show his purchase offer:\n%s", i+1, reqs[i].EphemeralContext)
+		}
+	}
+	want := fmt.Sprintf("[error] the gift with offer id %d is no longer on offer — it was taken, and is already handed over.", id)
+	if got := toolResultFor(client, "c2"); got != want {
+		t.Errorf("reads  %q\n want %q", got, want)
 	}
 }
 

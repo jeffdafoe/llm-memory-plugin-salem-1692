@@ -237,12 +237,15 @@ func giftClosedError(entry *PayLedgerEntry) error {
 	case PayLedgerStateFailedUnavailable:
 		how = "the two of you were no longer in that conversation, and nothing changed hands"
 	}
-	return GiftEndedError{msg: fmt.Sprintf("the gift with offer id %d is no longer on offer — %s.", entry.ID, how)}
+	return GiftEndedError{LedgerID: entry.ID, msg: fmt.Sprintf("the gift with offer id %d is no longer on offer — %s.", entry.ID, how)}
 }
 
 // GiftEndedError marks that refusal, so that the tool loop can tell it from the others
 // (a wrong id, a wrong caller) and stop showing the gift for the rest of the turn.
-type GiftEndedError struct{ msg string }
+type GiftEndedError struct {
+	LedgerID LedgerID
+	msg      string
+}
 
 func (e GiftEndedError) Error() string { return e.msg }
 

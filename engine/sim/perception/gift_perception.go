@@ -85,13 +85,26 @@ func giftLedgerIDs(snap *sim.Snapshot, match func(*sim.PayLedgerEntry) bool) []s
 	return ids
 }
 
+// WithEndedGifts names gifts that the subject has learned, within this turn, are no
+// longer on offer: they took one or turned it down, or a call on it was refused because
+// it had ended (LLM-1417). The prompt drawn again within the turn still reads the ledger
+// as it was when the turn began, so without this it tells them to call the same tool
+// again. A nil set is a no-op, so the Build that opens the turn is unaffected.
+func WithEndedGifts(ids map[sim.LedgerID]struct{}) BuildOption {
+	return func(o *buildOptions) {
+		o.endedGifts = ids
+	}
+}
+
 // buildGiftsForMe scans snap.PayLedger for pending gifts offered TO the subject
 // (IsGift, Pending, SellerID == subject) — the gift counterpart to
 // buildPayOffersForMe. snap.PayLedger is deep-cloned at publish, so aliasing
-// PayItems into the read-only per-tick view is safe. Returns nil for none.
-func buildGiftsForMe(snap *sim.Snapshot, subject sim.ActorID, subjectSnap *sim.ActorSnapshot) []GiftOfferView {
+// PayItems into the read-only per-tick view is safe. Returns nil for none. ended: see
+// WithEndedGifts.
+func buildGiftsForMe(snap *sim.Snapshot, subject sim.ActorID, subjectSnap *sim.ActorSnapshot, ended map[sim.LedgerID]struct{}) []GiftOfferView {
 	ids := giftLedgerIDs(snap, func(e *sim.PayLedgerEntry) bool {
-		return e.IsGift && e.State == sim.PayLedgerStatePending && e.SellerID == subject
+		_, gone := ended[e.ID]
+		return !gone && e.IsGift && e.State == sim.PayLedgerStatePending && e.SellerID == subject
 	})
 	if len(ids) == 0 {
 		return nil
@@ -110,10 +123,11 @@ func buildGiftsForMe(snap *sim.Snapshot, subject sim.ActorID, subjectSnap *sim.A
 
 // buildGiftsFromMe scans snap.PayLedger for the subject's OWN pending gifts
 // (IsGift, Pending, BuyerID == subject) — the giver-side standing view, the
-// gift counterpart to buildPendingOffersFromMe.
-func buildGiftsFromMe(snap *sim.Snapshot, subject sim.ActorID, subjectSnap *sim.ActorSnapshot) []StandingGiftView {
+// gift counterpart to buildPendingOffersFromMe. ended: see WithEndedGifts.
+func buildGiftsFromMe(snap *sim.Snapshot, subject sim.ActorID, subjectSnap *sim.ActorSnapshot, ended map[sim.LedgerID]struct{}) []StandingGiftView {
 	ids := giftLedgerIDs(snap, func(e *sim.PayLedgerEntry) bool {
-		return e.IsGift && e.State == sim.PayLedgerStatePending && e.BuyerID == subject
+		_, gone := ended[e.ID]
+		return !gone && e.IsGift && e.State == sim.PayLedgerStatePending && e.BuyerID == subject
 	})
 	if len(ids) == 0 {
 		return nil
@@ -181,19 +195,6 @@ func PendingGiftsForMe(p Payload) []GiftOfferView {
 // have (LLM-1417).
 func CanWithdrawOffer(p Payload) bool {
 	return len(p.PendingOffersFromMe) > 0 || len(p.GiftsFromMe) > 0
-}
-
-// giftsNotAnswered leaves out the gifts the subject took or turned down earlier in
-// this same turn. The prompt redrawn after a gift is taken still reads the ledger as
-// it was when the turn began, so without this it offers the gift again.
-func giftsNotAnswered(gifts []GiftOfferView, answered map[sim.LedgerID]struct{}) []GiftOfferView {
-	var out []GiftOfferView
-	for _, g := range gifts {
-		if _, done := answered[g.LedgerID]; !done {
-			out = append(out, g)
-		}
-	}
-	return out
 }
 
 // renderGiftsForMe renders the recipient's "## Gifts offered to you" decision

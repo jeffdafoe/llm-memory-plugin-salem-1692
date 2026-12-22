@@ -22,6 +22,9 @@ type buildOptions struct {
 	// THIS tick (accept/decline/counter/withdraw). They are withheld from the
 	// seller-side "## Offers awaiting your decision" cue.
 	resolvedPayOffers map[sim.LedgerID]struct{}
+
+	// endedGifts: see WithEndedGifts (gift_perception.go).
+	endedGifts map[sim.LedgerID]struct{}
 	// ownNotes are the subject's own notes for this turn (WithOwnNotes).
 	ownNotes []OwnNoteView
 }
@@ -47,8 +50,6 @@ func WithOwnNotes(notes []OwnNoteView) BuildOption {
 // fact. Pay-only by design — accept_work moves no coins at accept, so the
 // employer's self-state doesn't change, the refresh never fires, and the labor
 // cue is never re-rendered by this path (its re-fire stays guarded by LLM-164).
-// The set also holds the gifts answered this tick, which leave "## Gifts offered to
-// you" for the same reason (LLM-1417).
 // A nil/empty set is a no-op, so the turn-start Build is unaffected.
 func WithResolvedPayOffers(ids map[sim.LedgerID]struct{}) BuildOption {
 	return func(o *buildOptions) {
@@ -154,7 +155,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// LLM-138: the recipient-side gift decision view (gifts offered TO me),
 	// the gift counterpart to PayOffersForMe. Drives the "## Gifts offered to
 	// you" cue + the accept_gift / decline_gift tool gate.
-	p.GiftsForMe = giftsNotAnswered(buildGiftsForMe(snap, actorID, actorSnap), o.resolvedPayOffers)
+	p.GiftsForMe = buildGiftsForMe(snap, actorID, actorSnap, o.endedGifts)
 
 	// LLM-26: the standing labor views, scanned from snap.LaborLedger every
 	// tick (same posture as PayOffersForMe). LaborOffersForMe is the employer's
@@ -435,7 +436,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// LLM-138: the giver-side gift views — own pending gifts (standing) + own
 	// recently-settled gifts (resolution) — gift counterparts to the two lines
 	// above.
-	p.GiftsFromMe = buildGiftsFromMe(snap, actorID, actorSnap)
+	p.GiftsFromMe = buildGiftsFromMe(snap, actorID, actorSnap, o.endedGifts)
 	p.SettledGiftsFromMe = buildSettledGiftsFromMe(snap, actorID, actorSnap)
 	p.CountersAwaitingMyResponse = buildCountersAwaitingMyResponse(snap, actorID, actorSnap)
 	p.LocalDateUTC = snap.LocalDateUTC // world "today" for the order-book date split (ZBBS-HOME-403)

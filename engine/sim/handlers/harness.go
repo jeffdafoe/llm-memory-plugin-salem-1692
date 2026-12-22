@@ -546,6 +546,9 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 	// failed accept then four blocked retries). A failure lands in
 	// failedResolutionThisTick instead.
 	resolvedLedgerThisTick := map[LenientID]struct{}{}
+	// endedGiftsThisTick holds the gifts that this actor answered this tick, or was told
+	// had ended already (LLM-1417). The within-tick re-perception leaves them out.
+	endedGiftsThisTick := map[sim.LedgerID]struct{}{}
 	// failedResolutionThisTick holds failedResolutionKey for every resolution call
 	// that FAILED this tick (LLM-1045). It is a retry policy, not a prediction: the
 	// harness does not know why the call failed (stock, a vanished or closed offer,
@@ -589,6 +592,20 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 	// this — not on a no-op commit. Seeded with the tick-open snapshot (actor
 	// presence checked in preflight); advanced on each refresh.
 	lastSelf := snap.Actors[job.actorID]
+	// redrawPrompt draws the ephemeral body again within the tick, from the turn-start
+	// snapshot with this actor's own entry replaced by self, less what this tick has
+	// settled already.
+	redrawPrompt := func(self *sim.ActorSnapshot) {
+		refreshed := perception.Render(
+			perception.Build(snap.WithActor(job.actorID, self).WithoutOrders(deliveredOrdersThisTick), job.actorID, job.warrants,
+				perception.WithResolvedPayOffers(resolvedPayOfferIDs(resolvedLedgerThisTick)),
+				perception.WithEndedGifts(endedGiftsThisTick),
+				perception.WithOwnNotes(ownNotes)),
+			h.renderConfig,
+		)
+		ephemeralText = refreshed.EphemeralText
+		lastSelf = self
+	}
 	// simActorID / simActorName attribute every deliberation turn this tick to
 	// the acting in-world actor, so a shared-VA (salem-vendor) turn is logged
 	// against the character rather than only the switchboard agent (LLM-236).
@@ -975,12 +992,15 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 				}
 			}
 			// LLM-1417: a gift that this call ended, or found ended already, leaves the
-			// redrawn prompt in the same way. Its two tools stay out of
-			// ledgerResolutionID, because that guard's steer ("it's the other party's
-			// move now") is not true of a gift; a second answer reaches the command,
-			// which says how the gift ended.
-			if id, ok := giftAnswerID(vc); ok && (outcome.success || outcome.giftEnded) {
-				resolvedLedgerThisTick[id] = struct{}{}
+			// redrawn prompt in the same way. It is kept apart from
+			// resolvedLedgerThisTick, because that guard's steer ("it's the other
+			// party's move now") is not true of a gift; a second answer reaches the
+			// command, which says how the gift ended.
+			if id, ok := giftAnswerID(vc); ok && outcome.success {
+				endedGiftsThisTick[sim.LedgerID(id)] = struct{}{}
+			}
+			if outcome.endedGift != 0 {
+				endedGiftsThisTick[outcome.endedGift] = struct{}{}
 			}
 
 			// LLM-91: a consume that absorbed nothing (already sated) is the only
@@ -1065,17 +1085,15 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 					forceRedraw = true
 				}
 				if outcome.postSelfState != nil && (forceRedraw || selfStateChanged(lastSelf, outcome.postSelfState)) {
-					refreshed := perception.Render(
-						perception.Build(snap.WithActor(job.actorID, outcome.postSelfState).WithoutOrders(deliveredOrdersThisTick), job.actorID, job.warrants,
-							perception.WithResolvedPayOffers(resolvedPayOfferIDs(resolvedLedgerThisTick)),
-							perception.WithOwnNotes(ownNotes)),
-						h.renderConfig,
-					)
-					ephemeralText = refreshed.EphemeralText
-					lastSelf = outcome.postSelfState
+					redrawPrompt(outcome.postSelfState)
 				}
 			} else {
 				result.ToolsFailedRejected = append(result.ToolsFailedRejected, call.Name)
+				// LLM-1417: the gift ended while this villager was deciding. The call
+				// changed nothing, but the prompt still shows the gift as standing.
+				if outcome.endedGift != 0 && lastSelf != nil {
+					redrawPrompt(lastSelf)
+				}
 			}
 
 			if outcome.ended {
@@ -1166,9 +1184,9 @@ type dispatchOutcome struct {
 	// LLM-91 semantic repeat-consume guard: the first such consume runs (and earns
 	// its "you're full" feedback); a repeat of it this tick is then rejected.
 	consumedNothing bool
-	// giftEnded is true when accept_gift or decline_gift was refused because the gift
-	// had already ended (sim.GiftEndedError).
-	giftEnded bool
+	// endedGift is the gift that the call named, when the call was refused because that
+	// gift had already ended (sim.GiftEndedError); 0 otherwise.
+	endedGift sim.LedgerID
 }
 
 // dispatch executes one validated call. Returns the content string for
@@ -1330,10 +1348,13 @@ func (h *Harness) dispatch(ctx context.Context, w *sim.World, job tickJob, vc *V
 				log.Printf("handlers: dispatch %q: command rejected: %v", vc.Name, err)
 				// LLM-1219: food refused to someone not hungry arms the LLM-91
 				// repeat guard, as food eaten for nothing does.
+				// errors.As fills ended when the cause is a GiftEndedError, and leaves it
+				// zero when it is not.
 				var ended sim.GiftEndedError
+				errors.As(modelErr.Err, &ended)
 				return fmt.Sprintf("[error] %s", modelErr.Error()), dispatchOutcome{
 					consumedNothing: errors.Is(modelErr.Err, sim.ErrNotHungry),
-					giftEnded:       errors.As(modelErr.Err, &ended),
+					endedGift:       ended.LedgerID,
 				}
 			}
 			log.Printf("handlers: dispatch %q: command send failed: %v", vc.Name, err)
