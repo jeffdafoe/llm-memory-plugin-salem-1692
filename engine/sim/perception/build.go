@@ -2977,6 +2977,14 @@ func buildDutySteer(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapsho
 		if heldByJob {
 			return nil
 		}
+		// LLM-1415: the same for a job he has promised and is up for but was not sent
+		// to yet. The labor cue says when he is expected and that his time is his own
+		// until then, and "head home now" would contradict it. shiftDutyTarget asks the
+		// same function, so cue and warrant agree. Before the switch, so that the homed,
+		// the lodger and the homeless arm all yield.
+		if sim.PromisedJobUpFor(snap.LaborLedger, actorID, snap.PublishedAt, snap.LaborBookingWakeLead) != nil {
+			return nil
+		}
 		switch {
 		case anchors.HomeID != "":
 			// Homed → head home (the long-standing behavior).
