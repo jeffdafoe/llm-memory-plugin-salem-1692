@@ -78,7 +78,7 @@ const (
 	DefaultCourtDailyCaseLimit = 2
 
 	// CourtMagistrateModel is the memory-api virtual agent the court session
-	// runs on (claude-opus-5-5, scene-scoped history, court framing).
+	// runs on (an Opus model, set on the agent; scene-scoped history, court framing).
 	CourtMagistrateModel = "salem-magistrate"
 
 	// MaxCourtParties bounds the villagers one case can name.
