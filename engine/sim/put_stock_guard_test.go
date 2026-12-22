@@ -12,9 +12,12 @@ import (
 
 // TestPackEntriesArriveThroughPutStock reads the engine source and fails on goods that
 // reach a pack without Actor.putStock: a write to x.Inventory[…] other than -= or --,
-// or a filled map put in x.Inventory. Such an arrival leaves Actor.BoughtFrom
+// a filled map put in x.Inventory, or maps.Copy into it. Such an arrival leaves Actor.BoughtFrom
 // standing, and the villager is then told that a gift or his own work was bought of
 // somebody (LLM-1462).
+//
+// It sees writes that name x.Inventory. It does not see one through another variable
+// (pack := a.Inventory; pack[kind]++), so do not write to a pack that way.
 func TestPackEntriesArriveThroughPutStock(t *testing.T) {
 	// The functions that write a count and are not an arrival.
 	notArrivals := map[string]string{
@@ -75,6 +78,9 @@ func raisesPack(n ast.Node) bool {
 		return ok && isPack(index.X)
 	}
 	switch s := n.(type) {
+	case *ast.CallExpr:
+		fn, ok := s.Fun.(*ast.SelectorExpr)
+		return ok && fn.Sel.Name == "Copy" && len(s.Args) == 2 && isPack(s.Args[0])
 	case *ast.IncDecStmt:
 		return s.Tok == token.INC && isEntry(s.X)
 	case *ast.AssignStmt:

@@ -103,15 +103,26 @@ func TestMemorize_FailedSaveHasNoReminder(t *testing.T) {
 	}
 }
 
-// The pack can change inside one turn. A tool call reads the pack as it is then, not
-// as the turn began: the salt is sold, and the note about it gets no reminder.
+// The pack can change inside one turn. A tool call reads the pack as it is then, not as
+// the turn began: once the salt has gone, a note about it gets no reminder.
 func TestDispatch_ReadsThePurchasesAsTheyAreNow(t *testing.T) {
 	repo, handles := mem.NewRepository()
-	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{silenceID: {ID: silenceID, DisplayName: "Silence Ward", Kind: sim.KindNPCShared}})
+	handles.ItemKinds.Seed(map[sim.ItemKind]*sim.ItemKindDef{
+		"salt": {Name: "salt", DisplayLabel: "Salt", DisplayLabelSingular: "sack of salt", DisplayLabelPlural: "sacks of salt"},
+	})
+	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{silenceID: {
+		ID: silenceID, DisplayName: "Silence Ward", Kind: sim.KindNPCShared,
+		Inventory:  map[sim.ItemKind]int{"salt": 1},
+		BoughtFrom: map[sim.ItemKind]sim.Purchase{"salt": {Seller: "Prudence Ward"}},
+	}})
 	w, err := sim.LoadWorld(context.Background(), repo)
 	if err != nil {
 		t.Fatal(err)
 	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go w.Run(ctx)
+
 	r := NewRegistry()
 	if err := RegisterMemorize(r, &fakeWriter{}); err != nil {
 		t.Fatal(err)
@@ -121,13 +132,21 @@ func TestDispatch_ReadsThePurchasesAsTheyAreNow(t *testing.T) {
 		t.Fatal("memorize is not registered")
 	}
 	vc := &ValidatedCall{Name: "memorize", Entry: entry, DecodedArgs: MemorizeArgs{Topic: "Salt", Body: "The salt is mine."}}
-	atTurnStart := perception.BuildRecallFacts(saltVillage(), silenceID)
-	if len(atTurnStart.Purchases) != 1 {
-		t.Fatalf("fixture: purchases = %+v, want the salt", atTurnStart.Purchases)
+	atTurnStart := perception.BuildRecallFacts(w.Published(), silenceID)
+	memorize := func() string {
+		out, _ := (&Harness{registry: r}).dispatch(ctx, w, tickJob{actorID: silenceID}, vc, "salem-vendor", "silence-ward/", true, "2026-12-18",
+			perception.PerceivedPlaces{}, sim.RememberedPlaces{}, atTurnStart, false)
+		return out
 	}
-	out, _ := (&Harness{registry: r}).dispatch(context.Background(), w, tickJob{actorID: silenceID}, vc, "salem-vendor", "silence-ward/", true, "2026-12-18",
-		perception.PerceivedPlaces{}, sim.RememberedPlaces{}, atTurnStart, false)
-	if strings.Contains(out, "You know:") || !strings.HasPrefix(out, "You fix it in your memory") {
-		t.Errorf("got %q, want the saved text and no reminder about salt he no longer has", out)
+
+	const saved = "You fix it in your memory: \"Salt\". You'll be able to recall it later."
+	if out, want := memorize(), saved+"\n\nYou know: the sack of salt you carry, you bought of Prudence Ward."; out != want {
+		t.Fatalf("with the salt: got %q, want %q", out, want)
+	}
+	if _, err := w.Send(sim.AdjustActorHoldings(silenceID, 0, []sim.ActorInventoryRow{{ItemKind: "salt", Quantity: -1}})); err != nil {
+		t.Fatal(err)
+	}
+	if out := memorize(); out != saved {
+		t.Errorf("without the salt: got %q, want %q", out, saved)
 	}
 }

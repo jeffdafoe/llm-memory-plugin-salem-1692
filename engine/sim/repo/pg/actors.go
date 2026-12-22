@@ -895,11 +895,15 @@ func (r *ActorsRepo) loadAllInventory(ctx context.Context, actors map[sim.ActorI
 			}
 			parent.WornSpares[sim.ItemKind(itemKind)] = spares
 		}
-		if seller != nil && boughtAt != nil {
+		if seller != nil {
 			if parent.BoughtFrom == nil {
 				parent.BoughtFrom = make(map[sim.ItemKind]sim.Purchase)
 			}
-			parent.BoughtFrom[sim.ItemKind(itemKind)] = sim.Purchase{Seller: *seller, At: *boughtAt}
+			p := sim.Purchase{Seller: *seller}
+			if boughtAt != nil {
+				p.At = *boughtAt
+			}
+			parent.BoughtFrom[sim.ItemKind(itemKind)] = p
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -1950,10 +1954,14 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 			if wear, ok := a.GarmentWear[kind]; ok && wear > 0 {
 				wornLeft = wear
 			}
-			// Who the good was bought of (LLM-1462): both columns or neither.
+			// Who the good was bought of (LLM-1462). A seller with no time was bought of
+			// more than once.
 			var seller, boughtAt any
 			if p, ok := a.BoughtFrom[kind]; ok {
-				seller, boughtAt = p.Seller, p.At
+				seller = p.Seller
+				if !p.At.IsZero() {
+					boughtAt = p.At
+				}
 			}
 			if _, err := tx.Exec(ctx, upsertInventorySQLA,
 				string(a.ID),       // $1 actor_id

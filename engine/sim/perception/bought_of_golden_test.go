@@ -55,6 +55,9 @@ func TestPackLine_NamesTheSellerOnlyWhenItMay(t *testing.T) {
 		"bought": {func(*sim.ActorSnapshot, *sim.Snapshot) {}, "sack of salt (x1" + named + ")"},
 		"several, of one seller": {func(a *sim.ActorSnapshot, _ *sim.Snapshot) { a.Inventory["salt"] = 3 },
 			"sacks of salt (x3" + named + ")"},
+		"bought at two times": {func(a *sim.ActorSnapshot, _ *sim.Snapshot) {
+			a.Inventory["salt"], a.BoughtFrom["salt"] = 2, sim.Purchase{Seller: "Prudence Ward"}
+		}, "sacks of salt (x2, bought of Prudence Ward)"},
 		"no record: made, given, or of two sellers": {func(a *sim.ActorSnapshot, _ *sim.Snapshot) { delete(a.BoughtFrom, "salt") },
 			"sack of salt (x1)"},
 		"shop stock": {func(a *sim.ActorSnapshot, _ *sim.Snapshot) {

@@ -25,8 +25,11 @@ func TestBoughtFrom_RulesOfTheRecord(t *testing.T) {
 		want  *Purchase
 	}{
 		"bought once":                               {[]step{buy("Prudence Ward", 1, fri)}, ward(fri)},
-		"bought twice of one seller":                {[]step{buy("Prudence Ward", 1, tue), buy("Prudence Ward", 1, fri)}, ward(fri)},
-		"an older order handed over late":           {[]step{buy("Prudence Ward", 1, fri), buy("Prudence Ward", 1, tue)}, ward(fri)},
+		"bought twice of one seller":                {[]step{buy("Prudence Ward", 1, tue), buy("Prudence Ward", 1, fri)}, ward(time.Time{})},
+		"bought twice of one, then one is gone":     {[]step{buy("Prudence Ward", 1, tue), buy("Prudence Ward", 1, fri), lose(1)}, ward(time.Time{})},
+		"bought twice of one, all gone, once more":  {[]step{buy("Prudence Ward", 1, tue), buy("Prudence Ward", 1, fri), lose(2), buy("Prudence Ward", 1, fri)}, ward(fri)},
+		"two portions of one sale":                  {[]step{buy("Prudence Ward", 1, fri), buy("Prudence Ward", 1, fri)}, ward(fri)},
+		"an older order handed over late":           {[]step{buy("Prudence Ward", 1, fri), buy("Prudence Ward", 1, tue)}, ward(time.Time{})},
 		"two sellers":                               {[]step{buy("Josiah Thorne", 1, tue), buy("Prudence Ward", 1, fri)}, nil},
 		"two sellers, then the count fits the last": {[]step{buy("Josiah Thorne", 1, tue), buy("Prudence Ward", 1, fri), lose(1)}, nil},
 		"two sellers, all gone, bought again":       {[]step{buy("Josiah Thorne", 1, tue), buy("Prudence Ward", 1, fri), lose(2), buy("Prudence Ward", 1, fri)}, ward(fri)},

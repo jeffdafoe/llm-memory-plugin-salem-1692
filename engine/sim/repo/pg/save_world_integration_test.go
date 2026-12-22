@@ -249,7 +249,7 @@ func TestIntegration_SaveWorld_BoughtFromRoundTrip(t *testing.T) {
 	repo := NewRepository(f.Pool)
 	const id = sim.ActorID("dddddddd-0000-0000-0000-000000001462")
 	if _, err := f.Pool.Exec(t.Context(),
-		`INSERT INTO item_kind (name, display_label, category) VALUES ('coat', 'Coat', 'clothing'), ('bread', 'Bread', 'food')`,
+		`INSERT INTO item_kind (name, display_label, category) VALUES ('coat', 'Coat', 'clothing'), ('hood', 'Hood', 'clothing'), ('bread', 'Bread', 'food')`,
 	); err != nil {
 		t.Fatalf("seed item_kind: %v", err)
 	}
@@ -257,8 +257,8 @@ func TestIntegration_SaveWorld_BoughtFromRoundTrip(t *testing.T) {
 	w := checkpointableWorld(repo)
 	w.Actors = map[sim.ActorID]*sim.Actor{
 		id: {ID: id, DisplayName: "Gideon", State: sim.StateIdle,
-			Inventory:  map[sim.ItemKind]int{"coat": 1, "bread": 1},
-			BoughtFrom: map[sim.ItemKind]sim.Purchase{"coat": bought}},
+			Inventory:  map[sim.ItemKind]int{"coat": 1, "bread": 1, "hood": 2},
+			BoughtFrom: map[sim.ItemKind]sim.Purchase{"coat": bought, "hood": {Seller: "Josiah Thorne"}}},
 	}
 	if err := SaveWorld(t.Context(), repo, w.BuildCheckpointSnapshot()); err != nil {
 		t.Fatalf("SaveWorld: %v", err)
@@ -268,8 +268,11 @@ func TestIntegration_SaveWorld_BoughtFromRoundTrip(t *testing.T) {
 		t.Fatalf("LoadWorld: %v", err)
 	}
 	got := loaded.Actors[id].BoughtFrom
-	if len(got) != 1 || got["coat"].Seller != bought.Seller || !got["coat"].At.Equal(bought.At) {
-		t.Errorf("BoughtFrom = %v after reload, want coat:%v only", got, bought)
+	if len(got) != 2 || got["coat"].Seller != bought.Seller || !got["coat"].At.Equal(bought.At) {
+		t.Errorf("BoughtFrom = %v after reload, want coat:%v and the hood", got, bought)
+	}
+	if want := (sim.Purchase{Seller: "Josiah Thorne"}); got["hood"] != want {
+		t.Errorf("hood = %v after reload, want %v: bought at more than one time", got["hood"], want)
 	}
 }
 

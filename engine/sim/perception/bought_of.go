@@ -26,21 +26,25 @@ import (
 type RecallPurchase struct {
 	Good    string   // "the sack of salt you carry", "the 2 shovels you carry"
 	Pronoun string   // "it" or "them"
-	Of      string   // "of Prudence Ward on Friday"
+	Of      string   // "of Prudence Ward on Friday", or without the day
 	Names   []string // what a query or a note may call the good
 }
 
 // purchaseOf is "of Prudence Ward on Friday" for a good the actor carries and bought,
-// or "" when the engine has nothing to say.
+// "of Prudence Ward" when he bought it at more than one time, or "" when the engine has
+// nothing to say.
 func purchaseOf(snap *sim.Snapshot, a *sim.ActorSnapshot, kind sim.ItemKind) string {
 	p, ok := a.BoughtFrom[kind]
 	if !ok || a.Inventory[kind] <= 0 || a.VisitorState != nil || a.RestockPolicy.Manages(kind) {
 		return ""
 	}
 	seller := sanitizeInline(p.Seller)
-	when := boughtWhen(p.At, snap.PublishedAt, snap.VillageLocation)
-	if seller == "" || when == "" {
+	if seller == "" {
 		return ""
+	}
+	when := boughtWhen(p.At, snap.PublishedAt, snap.VillageLocation)
+	if when == "" {
+		return "of " + seller
 	}
 	return fmt.Sprintf("of %s %s", seller, when)
 }
@@ -60,7 +64,7 @@ func carriedBoughtOf(snap *sim.Snapshot, a *sim.ActorSnapshot, kind sim.ItemKind
 
 // boughtWhen names the day of a purchase in village time: "today", "yesterday", "on
 // Friday" for the days of the past week, and from a week on AgoPhrase ("two weeks
-// ago"), because a weekday would then name the wrong week. "" with no clock.
+// ago"), because a weekday would then name the wrong week. "" for no one time.
 func boughtWhen(at, now time.Time, loc *time.Location) string {
 	if at.IsZero() || now.IsZero() {
 		return ""

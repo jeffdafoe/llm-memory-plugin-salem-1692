@@ -13,16 +13,19 @@ import "time"
 //   - putStock, which every arrival goes through, forgets the entry. A good that is
 //     made, picked, given, earned or taken as payment therefore clears it;
 //   - only putBought, the arrival of a purchase, sets it again, and only when the pack
-//     held none of the kind, or held units that were all bought of the same seller;
+//     held none of the kind, or held units that were all bought of the same seller.
+//     Bought of one seller at two times, it keeps the seller and drops the time: when
+//     one unit is gone, nobody can say which day the other is from;
 //   - removeStock forgets it with the last unit.
 //
 // So a new way to get goods that nobody thought of here gives no seller, not a wrong
 // one.
 //
 // The seller is kept as a name and not an id: a peddler is gone from the world a day
-// later, and the buyer still knows who sold him the salt.
+// later, and the buyer still knows who sold him the salt. Two sellers of one name are
+// one seller here, as they are in his acquaintances: what he is told is the name.
 
-// Purchase is who a good was bought of, and when.
+// Purchase is who a good was bought of, and when. A zero At means at more than one time.
 type Purchase struct {
 	Seller string
 	At     time.Time
@@ -41,8 +44,8 @@ func (a *Actor) putBought(kind ItemKind, qty int, worn []int, seller string, at 
 	if !hadNone && (!known || before.Seller != seller) {
 		return // some of what he holds came from elsewhere
 	}
-	if known && before.At.After(at) {
-		at = before.At // an older order, handed over late: the last purchase stands
+	if !hadNone && !before.At.Equal(at) {
+		at = time.Time{}
 	}
 	if a.BoughtFrom == nil {
 		a.BoughtFrom = make(map[ItemKind]Purchase)
