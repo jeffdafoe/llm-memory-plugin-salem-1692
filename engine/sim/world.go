@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"maps"
 	"slices"
 	"sort"
 	"sync/atomic"
@@ -3301,6 +3302,7 @@ func snapshotActor(a *Actor, atTick uint64, degeneracyEnabled bool) *ActorSnapsh
 		ToolWear:                   toolWearCopy,
 		GarmentWear:                garmentWearCopy,
 		WornSpares:                 cloneWornSpares(a.WornSpares),
+		BoughtFrom:                 maps.Clone(a.BoughtFrom),
 		Wearing:                    append([]ItemKind(nil), a.Wearing...),
 		FamiliarOf:                 a.FamiliarOf,
 		LanternLitUntil:            a.LanternLitUntil,

@@ -1949,6 +1949,9 @@ type InventoryItem struct {
 	Spare     int
 	Owed      int
 	SpokenFor sim.SpokenForReason
+	// BoughtOf is the purchase clause of the carry line, "bought of Prudence Ward on
+	// Friday" (LLM-1462), or "" when there is none to say. See carriedBoughtOf.
+	BoughtOf string
 	// Barterable is whether this good could go up in a pay_items / offer_trade /
 	// labor-reward bundle right now: its kind is tradeable at all
 	// (sim.KindBarterable — not a service, not eat-here-only; LLM-445) AND at

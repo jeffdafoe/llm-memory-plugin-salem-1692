@@ -4181,7 +4181,7 @@ func commitPayTransfer(
 			if kept > 0 {
 				// Preflighted above against totalKept; per-split adds can't
 				// overflow if the total didn't.
-				buyer.putStock(entry.ItemKind, kept, worn)
+				buyer.putBought(entry.ItemKind, kept, worn, seller.DisplayName, at)
 			}
 			recordConsumeNowProvenance(seller, buyer, consumer, entry.ItemKind, eat, kept)
 			applied := applyConsumeSatisfactions(consumer, def, eat)
@@ -4439,7 +4439,7 @@ func deliverBundleLines(w *World, buyer, seller *Actor, entry *PayLedgerEntry, c
 				}
 				worn := seller.takeStock(ln.ItemKind, ln.Qty)
 				if sp.kept > 0 {
-					buyer.putStock(ln.ItemKind, sp.kept, worn)
+					buyer.putBought(ln.ItemKind, sp.kept, worn, seller.DisplayName, at)
 				}
 				recordConsumeNowProvenance(seller, buyer, sp.consumer, ln.ItemKind, sp.eat, sp.kept)
 				applied := applyConsumeSatisfactions(sp.consumer, def, sp.eat)
@@ -4499,7 +4499,7 @@ func deliverBundleLines(w *World, buyer, seller *Actor, entry *PayLedgerEntry, c
 			if !ok {
 				return payTransferOutcome{}, fmt.Errorf("deliverBundleLines: consumer %q vanished mid-commit", cid)
 			}
-			if err := transferItem(w, seller, consumer, ln.ItemKind, ln.Qty); err != nil {
+			if err := transferUnits(seller, consumer, ln.ItemKind, ln.Qty, (*Actor).takeStock, purchaseTime(consumer, buyer.ID, at)); err != nil {
 				return payTransferOutcome{}, fmt.Errorf("deliverBundleLines: transfer %s to %q: %w", ln.ItemKind, cid, err)
 			}
 		}

@@ -1439,6 +1439,7 @@ func buildInventoryView(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSna
 			Spare:      sim.SpareQty(a.Inventory, spokenFor, kind),
 			SpokenFor:  spokenFor[kind].Reason,
 			Owed:       spokenFor[kind].Owed,
+			BoughtOf:   carriedBoughtOf(snap, a, kind, spokenFor[kind].Reason),
 			Barterable: sim.KindBarterable(def) && sim.SpareQty(a.Inventory, spokenFor, kind) > 0,
 			kind:       kind,
 		})

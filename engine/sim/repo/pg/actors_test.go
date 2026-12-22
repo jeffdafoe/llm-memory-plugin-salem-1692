@@ -126,7 +126,7 @@ func emptyNeedRows() *pgxmock.Rows {
 }
 
 func emptyInvRows() *pgxmock.Rows {
-	return pgxmock.NewRows([]string{"actor_id", "item_kind", "quantity", "uses_left", "worn_minutes_left", "worn_spares"})
+	return pgxmock.NewRows([]string{"actor_id", "item_kind", "quantity", "uses_left", "worn_minutes_left", "worn_spares", "bought_from", "bought_at"})
 }
 
 // --- Slice 2 continuity-tier column lists + empty-row builders -----------
@@ -389,12 +389,14 @@ func TestActorsRepo_LoadAll_HappyPath(t *testing.T) {
 
 	usesLeft := 5
 	wornLeft := 240
+	boughtFrom := "Josiah Thorne"
+	boughtAt := time.Date(2026, 12, 18, 13, 16, 0, 0, time.UTC)
 	mock.ExpectQuery(`FROM actor_inventory\b`).
-		WillReturnRows(pgxmock.NewRows([]string{"actor_id", "item_kind", "quantity", "uses_left", "worn_minutes_left", "worn_spares"}).
-			AddRow(actA, "ale", 3, (*int)(nil), (*int)(nil), []int(nil)).
-			AddRow(actA, "coin_purse", 1, (*int)(nil), (*int)(nil), []int(nil)).
-			AddRow(actA, "skillet", 2, &usesLeft, (*int)(nil), []int(nil)). // durable-tool wear (LLM-330)
-			AddRow(actA, "coat", 2, (*int)(nil), &wornLeft, []int{90}))     // garment wear (LLM-422)
+		WillReturnRows(pgxmock.NewRows([]string{"actor_id", "item_kind", "quantity", "uses_left", "worn_minutes_left", "worn_spares", "bought_from", "bought_at"}).
+			AddRow(actA, "ale", 3, (*int)(nil), (*int)(nil), []int(nil), (*string)(nil), (*time.Time)(nil)).
+			AddRow(actA, "coin_purse", 1, (*int)(nil), (*int)(nil), []int(nil), (*string)(nil), (*time.Time)(nil)).
+			AddRow(actA, "skillet", 2, &usesLeft, (*int)(nil), []int(nil), (*string)(nil), (*time.Time)(nil)). // durable-tool wear (LLM-330)
+			AddRow(actA, "coat", 2, (*int)(nil), &wornLeft, []int{90}, &boughtFrom, &boughtAt))                // garment wear (LLM-422)
 
 	expectLoadAllContinuityEmpty(mock)
 	expectLoadAllSlice3Empty(mock)
@@ -534,6 +536,9 @@ func TestActorsRepo_LoadAll_HappyPath(t *testing.T) {
 	if len(a.WornSpares) != 1 || !slices.Equal(a.WornSpares["coat"], []int{90}) {
 		t.Errorf("WornSpares = %v, want coat:[90] (LLM-1192)", a.WornSpares)
 	}
+	if want := (sim.Purchase{Seller: boughtFrom, At: boughtAt}); len(a.BoughtFrom) != 1 || a.BoughtFrom["coat"] != want {
+		t.Errorf("BoughtFrom = %v, want coat:%v only (LLM-1462)", a.BoughtFrom, want)
+	}
 
 	// Bare actor with all-NULL nullable fields.
 	b := got[actB]
@@ -632,8 +637,8 @@ func TestActorsRepo_LoadAll_OrphanInventory(t *testing.T) {
 		WillReturnRows(emptyNeedRows())
 
 	mock.ExpectQuery(`FROM actor_inventory\b`).
-		WillReturnRows(pgxmock.NewRows([]string{"actor_id", "item_kind", "quantity", "uses_left", "worn_minutes_left", "worn_spares"}).
-			AddRow(actA, "ale", 3, (*int)(nil), (*int)(nil), []int(nil)))
+		WillReturnRows(pgxmock.NewRows([]string{"actor_id", "item_kind", "quantity", "uses_left", "worn_minutes_left", "worn_spares", "bought_from", "bought_at"}).
+			AddRow(actA, "ale", 3, (*int)(nil), (*int)(nil), []int(nil), (*string)(nil), (*time.Time)(nil)))
 
 	_, err := repo.LoadAll(context.Background())
 	if err == nil {
@@ -719,7 +724,7 @@ func TestActorsRepo_SaveSnapshot_FullActor(t *testing.T) {
 	mock.ExpectQuery(`SELECT nextval\('actor_inventory_snapshot_gen_seq`).
 		WillReturnRows(pgxmock.NewRows([]string{"nextval"}).AddRow(int64(301)))
 	mock.ExpectExec(`INSERT INTO actor_inventory `).
-		WithArgs(actA, "ale", 3, nil, nil, []int(nil), int64(301)).
+		WithArgs(actA, "ale", 3, nil, nil, []int(nil), int64(301), nil, nil).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 	mock.ExpectExec(`DELETE FROM actor_inventory .*WHERE snapshot_gen < \$1`).
 		WithArgs(int64(301)).
@@ -972,7 +977,7 @@ func TestActorsRepo_SaveSnapshot_ZeroQtyInventoryDropped(t *testing.T) {
 	mock.ExpectQuery(`SELECT nextval\('actor_inventory_snapshot_gen_seq`).
 		WillReturnRows(pgxmock.NewRows([]string{"nextval"}).AddRow(int64(305)))
 	mock.ExpectExec(`INSERT INTO actor_inventory `).
-		WithArgs(actA, "ale", 3, nil, nil, []int(nil), int64(305)).
+		WithArgs(actA, "ale", 3, nil, nil, []int(nil), int64(305), nil, nil).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 	mock.ExpectExec(`DELETE FROM actor_inventory .*WHERE snapshot_gen < \$1`).
 		WithArgs(int64(305)).
@@ -1006,6 +1011,7 @@ func TestActorsRepo_SaveSnapshot_ZeroQtyInventoryDropped(t *testing.T) {
 // inventory row (the sold-every-unit corner) is dropped, not written.
 func TestActorsRepo_SaveSnapshot_ToolWearUsesLeft(t *testing.T) {
 	mock, repo := newMockPoolA(t)
+	boughtAt := time.Date(2026, 12, 18, 13, 16, 0, 0, time.UTC)
 
 	expectActorSaveSnapshotPrelude(mock, 106)
 
@@ -1049,7 +1055,7 @@ func TestActorsRepo_SaveSnapshot_ToolWearUsesLeft(t *testing.T) {
 	mock.ExpectQuery(`SELECT nextval\('actor_inventory_snapshot_gen_seq`).
 		WillReturnRows(pgxmock.NewRows([]string{"nextval"}).AddRow(int64(306)))
 	mock.ExpectExec(`INSERT INTO actor_inventory `).
-		WithArgs(actA, "skillet", 2, 5, nil, []int(nil), int64(306)).
+		WithArgs(actA, "skillet", 2, 5, nil, []int(nil), int64(306), "Ezekiel Crane", boughtAt).
 		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
 	mock.ExpectExec(`DELETE FROM actor_inventory .*WHERE snapshot_gen < \$1`).
 		WithArgs(int64(306)).
@@ -1065,6 +1071,8 @@ func TestActorsRepo_SaveSnapshot_ToolWearUsesLeft(t *testing.T) {
 			Coins:       20,
 			State:       "idle",
 			Inventory:   map[sim.ItemKind]int{"skillet": 2},
+			// LLM-1462: who it was bought of rides the same row.
+			BoughtFrom: map[sim.ItemKind]sim.Purchase{"skillet": {Seller: "Ezekiel Crane", At: boughtAt}},
 			ToolWear: map[sim.ItemKind]int{
 				"skillet": 5,
 				"mallet":  2, // no mallet inventory row — wear rides nothing, dropped

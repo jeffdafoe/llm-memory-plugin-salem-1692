@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -170,7 +171,7 @@ func recallHasJobWord(q string) bool {
 }
 
 // matchRecallFacts picks the facts the query calls up, in a fixed order: his own
-// dealings, then people, then places. Each fact is one line, so two places with
+// dealings, then people, places and the goods he bought. Each fact is one line, so two places with
 // the same label and the same text still read as two lines. Matching is
 // deterministic (LLM-1409, no semantic search over facts):
 //   - a person or place matches when its whole name appears in the query as whole
@@ -179,6 +180,8 @@ func recallHasJobWord(q string) bool {
 //     acquaintance shares that first name, and only on a word that is not part of
 //     a full name or a village place name in the query (the "Hannah" in "Hannah
 //     Boggs" or "Hannah's Inn" is not another Hannah);
+//   - a good he bought matches by any of its names ("salt", "sack of salt"), on
+//     words that are not part of a person's or a place's name;
 //   - a dealing matches on a job word, when the other party is matched (full or
 //     first name), or when the query names the workplace in full. A place never
 //     matches through a person's first name.
@@ -267,7 +270,73 @@ func matchRecallFacts(f perception.RecallFacts, query string) []string {
 			out = append(out, pl.Text)
 		}
 	}
+	for _, p := range matchPurchases(f, query) {
+		out = append(out, fmt.Sprintf("%s: you bought %s %s.", upperFirstRune(p.Good), p.Pronoun, p.Of))
+	}
 	return out
+}
+
+// purchaseNamed reports whether one of the good's names occurs in words as whole
+// words, none of them covered (part of a person's or a place's name).
+func purchaseNamed(p perception.RecallPurchase, words []string, covered []bool) bool {
+	for _, name := range p.Names {
+		nw := strings.Fields(normalizeRecallName(name))
+		if len(nw) == 0 {
+			continue
+		}
+		for i := 0; i+len(nw) <= len(words); i++ {
+			if recallWordsEqual(words[i:i+len(nw)], nw) && !slices.Contains(covered[i:i+len(nw)], true) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// matchPurchases picks the bought goods that text names, for a recall query and for a
+// note saved with memorize (LLM-1462). The words of a person's or a place's name are
+// set aside first, so "Salt Road" calls up no salt.
+func matchPurchases(f perception.RecallFacts, text string) []perception.RecallPurchase {
+	if len(f.Purchases) == 0 {
+		return nil
+	}
+	words := strings.Fields(normalizeRecallText(text))
+	covered := make([]bool, len(words))
+	cover := func(name string) {
+		nw := strings.Fields(normalizeRecallName(name))
+		if len(nw) == 0 {
+			return
+		}
+		for i := 0; i+len(nw) <= len(words); i++ {
+			if recallWordsEqual(words[i:i+len(nw)], nw) {
+				for j := i; j < i+len(nw); j++ {
+					covered[j] = true
+				}
+			}
+		}
+	}
+	for _, p := range f.People {
+		cover(p.Name)
+	}
+	for _, n := range f.PlaceNames {
+		cover(n)
+	}
+	var out []perception.RecallPurchase
+	for _, p := range f.Purchases {
+		if purchaseNamed(p, words, covered) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// upperFirstRune capitalizes a sentence-initial phrase.
+func upperFirstRune(s string) string {
+	r, size := utf8.DecodeRuneInString(s)
+	if r == utf8.RuneError {
+		return s
+	}
+	return string(unicode.ToUpper(r)) + s[size:]
 }
 
 // recallWordsEqual reports whether two word slices are the same, word for word.
