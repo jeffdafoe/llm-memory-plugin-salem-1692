@@ -74,6 +74,8 @@ const (
 	buyAtStoreLine = "Buy 3 fresh shovels to set the farm right for the season. Use move_to to reach a supplier, then pay_with_item once you arrive:\n" +
 		"  - buy from General Store (destination: general_store)\n"
 	noPlaceLine = "Buy 3 fresh shovels from the blacksmith to set the farm right for the season.\n"
+	needLine    = "You need 3 fresh shovels to set the farm right for the season."
+	restLine    = " Let it rest for now, and see to it later.\n"
 )
 
 func remember(a *sim.ActorSnapshot, key sim.ObservedStateKey) {
@@ -112,17 +114,25 @@ func TestFarmUpkeep_AwayFromSmith(t *testing.T) {
 		// What ends the errand when he is out, or will not take the order.
 		{"she found the smithy shut", 0, 0, func(_ *sim.Snapshot, her *sim.ActorSnapshot) {
 			remember(her, sim.ObservedStateKey{StructureID: "blacksmith", Condition: sim.ObservedClosed})
-		}, noPlaceLine, false},
+		}, needLine + " You called at the Blacksmith not long ago and found it shut." + restLine, false},
+		{"she found the smithy shut, and he has some", 9, 0, func(_ *sim.Snapshot, her *sim.ActorSnapshot) {
+			remember(her, sim.ObservedStateKey{StructureID: "blacksmith", Condition: sim.ObservedClosed})
+		}, needLine + " You called at the Blacksmith not long ago and found it shut." + restLine, false},
+		{"she found the smithy and the store shut", 0, 0, func(snap *sim.Snapshot, her *sim.ActorSnapshot) {
+			stockGeneralStore(snap, "shovel", 1)
+			remember(her, sim.ObservedStateKey{StructureID: "blacksmith", Condition: sim.ObservedClosed})
+			remember(her, sim.ObservedStateKey{StructureID: "general_store", Condition: sim.ObservedClosed})
+		}, needLine + " You called at the General Store not long ago and found it shut. You called at the Blacksmith not long ago and found it shut." + restLine, false},
 		{"he refused her twice", 0, 0, func(_ *sim.Snapshot, her *sim.ActorSnapshot) {
 			remember(her, sim.ObservedStateKey{StructureID: "blacksmith", ItemKind: "shovel", Condition: sim.ObservedSaleStandoff})
-		}, noPlaceLine, false},
+		}, needLine + " You pressed for them at the Blacksmith not long ago and could not come to terms." + restLine, false},
 		{"she knows a price she can pay", 0, 0, func(snap *sim.Snapshot, _ *sim.ActorSnapshot) { lastPaidSmith(snap, 10) },
 			strings.TrimSuffix(orderAwayLine, "\n") + ", ~10 coins\n", true},
 		// An order takes coin alone, so goods in her pack do not help.
 		{"she knows a price she cannot pay", 0, 0, func(snap *sim.Snapshot, her *sim.ActorSnapshot) {
 			lastPaidSmith(snap, 96)
 			her.Inventory["milk"] = 20
-		}, noPlaceLine, false},
+		}, needLine + " You have not the means to pay for them at the Blacksmith." + restLine, false},
 		{"she does not know him", 0, 0, func(_ *sim.Snapshot, her *sim.ActorSnapshot) { her.Acquaintances = nil },
 			strings.Replace(orderAwayLine, "Ezekiel Crane at the Blacksmith makes", "The Blacksmith makes", 1), true},
 		{"she needs only one", 0, 0, func(_ *sim.Snapshot, her *sim.ActorSnapshot) { her.Coins = 55 },
@@ -140,8 +150,8 @@ func TestFarmUpkeep_AwayFromSmith(t *testing.T) {
 			if !strings.Contains(got, tc.want) || strings.Count(got, "(destination: ") != strings.Count(tc.want, "(destination: ") {
 				t.Errorf("got:\n%s\nwant this and no other place:\n%s", got, tc.want)
 			}
-			if p.FarmUpkeep.HasWalkToSupplier() != tc.errand {
-				t.Errorf("HasWalkToSupplier = %v, want %v", !tc.errand, tc.errand)
+			if p.FarmUpkeep.HasWalkToSupplier() != tc.errand || p.FarmUpkeep.Errand() != tc.errand {
+				t.Errorf("HasWalkToSupplier = %v, Errand = %v, want both %v", p.FarmUpkeep.HasWalkToSupplier(), p.FarmUpkeep.Errand(), tc.errand)
 			}
 			// She may learn that he makes them, and nothing else about him.
 			for _, told := range []string{"owed", "order for", "Moses", "iron", "holds"} {
@@ -167,27 +177,31 @@ func TestFarmUpkeep_BesideSmith(t *testing.T) {
 		return out
 	}
 	for _, tc := range []struct {
-		name string
-		held int
-		set  func(snap *sim.Snapshot, her *sim.ActorSnapshot)
-		want string
+		name   string
+		held   int
+		set    func(snap *sim.Snapshot, her *sim.ActorSnapshot)
+		want   string
+		errand bool // she has a reason to be here, so the steer to her post holds off
 	}{
-		{"he has none", 0, nil, orderShovelsLine},
-		{"he has one to spare", 1, nil, "Ezekiel Crane can spare only 1 just now, so buy what he has"},
+		{"he has none", 0, nil, orderShovelsLine, true},
+		{"he has one to spare", 1, nil, "Ezekiel Crane can spare only 1 just now, so buy what he has", true},
 		// On the shelf comes first: she is sent there, not asked to order here.
-		{"the store has one", 0, func(snap *sim.Snapshot, _ *sim.ActorSnapshot) { stockGeneralStore(snap, "shovel", 1) }, buyAtStoreLine},
+		{"the store has one", 0, func(snap *sim.Snapshot, _ *sim.ActorSnapshot) { stockGeneralStore(snap, "shovel", 1) }, buyAtStoreLine, true},
 		{"her offer is with him", 0, func(snap *sim.Snapshot, _ *sim.ActorSnapshot) {
 			snap.PayLedger = offer(sim.PayLedgerStatePending, 9)
-		}, "Ezekiel Crane is here with you and your shovel offer is still with them"},
+		}, "Ezekiel Crane is here with you and your shovel offer is still with them", true},
 		{"her offer is with him, and the store has one", 0, func(snap *sim.Snapshot, _ *sim.ActorSnapshot) {
 			stockGeneralStore(snap, "shovel", 1)
 			snap.PayLedger = offer(sim.PayLedgerStatePending, 9)
-		}, "Ezekiel Crane is here with you and your shovel offer is still with them"},
+		}, "Ezekiel Crane is here with you and your shovel offer is still with them", true},
 		{"he refused her twice", 0, func(snap *sim.Snapshot, _ *sim.ActorSnapshot) {
 			snap.PayLedger = offer(sim.PayLedgerStateDeclined, 9, 10)
-		}, "your offers for shovels aren't finding a deal right now"},
+		}, "your offers for shovels aren't finding a deal right now", false},
+		{"he refused her twice, and has some", 9, func(snap *sim.Snapshot, _ *sim.ActorSnapshot) {
+			snap.PayLedger = offer(sim.PayLedgerStateDeclined, 9, 10)
+		}, "your offers for shovels aren't finding a deal right now", true},
 		{"she has ordered", 0, func(snap *sim.Snapshot, _ *sim.ActorSnapshot) { oweShovels(snap, "elizabeth", 3) },
-			"Upkeep calls for 3 shovels and you carry none, with 3 on order from the blacksmith."},
+			"Upkeep calls for 3 shovels and you carry none, with 3 on order from the blacksmith.", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			snap, elizabeth := farmOwnerAtSmith(tc.held)
@@ -196,6 +210,9 @@ func TestFarmUpkeep_BesideSmith(t *testing.T) {
 			}
 			if got := upkeepSection(snap, elizabeth); !strings.Contains(got, strings.TrimSpace(tc.want)) {
 				t.Errorf("want %q in:\n%s", tc.want, got)
+			}
+			if got := Build(snap, elizabeth, nil).FarmUpkeep.Errand(); got != tc.errand {
+				t.Errorf("Errand = %v, want %v", got, tc.errand)
 			}
 		})
 	}
@@ -222,9 +239,15 @@ func TestRepairNails_OrderFromSmith(t *testing.T) {
 		walk    = walkToOrder + "  - Ezekiel Crane at the Blacksmith makes them to order (destination: blacksmith)"
 	)
 	farm, road, forge := sim.WorldPos{X: 100, Y: 100}, sim.WorldPos{X: 1000, Y: 1000}, sim.WorldPos{X: 2000, Y: 2000}
+	// She needs 4 more nails. A full order covers them, a part order does not.
 	order := func(snap *sim.Snapshot) {
 		snap.Orders = map[sim.OrderID]*sim.Order{7: paidOrder("ezekiel", "elizabeth", "nail", 4)}
 	}
+	partOrder := func(snap *sim.Snapshot) {
+		snap.Orders = map[sim.OrderID]*sim.Order{7: paidOrder("ezekiel", "elizabeth", "nail", 2)}
+	}
+	storeHasNails := func(snap *sim.Snapshot) { stockGeneralStore(snap, "nail", 5) }
+	both := func(snap *sim.Snapshot) { order(snap); storeHasNails(snap) }
 	for _, tc := range []struct {
 		name    string
 		pos     sim.WorldPos
@@ -241,11 +264,18 @@ func TestRepairNails_OrderFromSmith(t *testing.T) {
 		{"at the farm, he has nails", farm, "ellis_farm", "", 9, nil, atFarm, "buy them, then come back here and repair. Use move_to to reach a supplier, then pay_with_item once you arrive:\n  - buy from Blacksmith (destination: blacksmith)", false},
 		{"at the farm, he is there", farm, "ellis_farm", "h", 0, nil, atFarm, "Mending takes 5 nails and you have 1. " + toOrder, false},
 		{"at the farm, on order", farm, "ellis_farm", "", 0, order, atFarm, "Mending takes 5 nails and you have 1, with 4 on order. Mend it once you have them.", false},
+		{"at the farm, on order, and the store has some", farm, "ellis_farm", "", 0, both, atFarm, "with 4 on order. Mend it once you have them.", false},
+		{"at the farm, some on order", farm, "ellis_farm", "", 0, partOrder, atFarm, "you'll need to buy more before you can mend it.", false},
 		{"on the road", road, "", "", 0, nil, offPost, "you carry only 1 of the 5 nails a repair takes. The rest have to be ordered; once you have them, return to mend it. " + walk, true},
 		{"on the road, he has nails", road, "", "", 9, nil, offPost, "Buy the rest, then return to mend it. Use move_to to reach a supplier", true},
 		{"on the road, on order", road, "", "", 0, order, offPost, "", false},
+		{"on the road, on order, and the store has some", road, "", "", 0, both, offPost, "", false},
+		{"on the road, some on order", road, "", "", 0, partOrder, offPost, "", false},
+		{"on the road, some on order, and the store has some", road, "", "", 0, func(snap *sim.Snapshot) { partOrder(snap); storeHasNails(snap) }, offPost,
+			"  - buy from General Store (destination: general_store)", true},
 		{"at the forge", forge, "blacksmith", "h", 0, nil, offPost, toOrder, true},
-		{"at the forge, on order", forge, "blacksmith", "h", 0, order, offPost, "has no nails to spare just now beyond what you have already ordered. Your order is still to be handed over — do not pay for it again.", false},
+		{"at the forge, on order", forge, "blacksmith", "h", 0, order, offPost, "", false},
+		{"at the forge, some on order", forge, "blacksmith", "h", 0, partOrder, offPost, "has no nails to spare just now beyond what you have already ordered. Your order is still to be handed over — do not pay for it again.", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			snap, elizabeth := nailsForRepair(tc.pos, tc.inside, tc.huddle, tc.held)
@@ -312,7 +342,13 @@ func TestWorkClothes_OrderFromMaker(t *testing.T) {
 			tailor(snap, "linens", "woolens")
 			beside(snap)
 			snap.Orders = map[sim.OrderID]*sim.Order{7: paidOrder("josiah", "worker", "woolens", 1)}
-		}, "has no sets of woolens to spare just now beyond what you have already ordered."},
+		}, ""},
+		{"he is here with one, his shop was shut", func(snap *sim.Snapshot) {
+			tailor(snap, "linens", "woolens").Inventory["woolens"] = 2 // he wears one of them
+			beside(snap)
+			remember(snap.Actors["worker"], sim.ObservedStateKey{StructureID: "general_store", Condition: sim.ObservedClosed})
+		}, "Josiah Thorne is here with you and sells sets of woolens. Buy it now"},
+		{"he is here, and the wearer has no coin", func(snap *sim.Snapshot) { tailor(snap, "woolens"); beside(snap); snap.Actors["worker"].Coins = 0 }, ""},
 		{"nobody makes any", func(snap *sim.Snapshot) { tailor(snap) }, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

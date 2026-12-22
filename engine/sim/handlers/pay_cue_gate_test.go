@@ -22,6 +22,9 @@ func TestCanPayWithItemMatchesGate(t *testing.T) {
 	restockSeller := &perception.RestockingView{Items: []perception.RestockItemView{
 		{Kind: "whetstone", ItemLabel: "whetstone", Cap: 4, CoPresentSeller: "Ezekiel Crane", SellerStock: 2},
 	}}
+	// LLM-1430: her own business is worn, and the smith is in it. Built from a snapshot,
+	// because the view's fields for him are not set from outside the package.
+	nailMaker := smithAtHerBusiness()
 	upkeepSeller := &perception.FarmUpkeepView{ShovelsOwed: 2, ShovelsShort: 2, CoPresentSeller: "Ezekiel Crane", SellerStock: 2}
 
 	for _, tc := range []struct {
@@ -35,6 +38,7 @@ func TestCanPayWithItemMatchesGate(t *testing.T) {
 		{"alone, no cue", perception.Payload{ActorID: "hannah"}, nil, false, false},
 		{"no huddle, restock names a seller in the building", perception.Payload{ActorID: "hannah", Restocking: restockSeller}, nil, true, false},
 		{"no huddle, farm upkeep names a seller in the building", perception.Payload{ActorID: "hannah", FarmUpkeep: upkeepSeller}, nil, true, false},
+		{"no huddle, own business names a nail maker in the building", nailMaker, nil, true, false},
 		// A seller named only on the bide arm (her offer already stands) offers no
 		// buy, so it must not reopen the no-huddle guard (code_review).
 		{"no huddle, building seller only on a bide branch", perception.Payload{ActorID: "hannah",
@@ -58,4 +62,27 @@ func TestCanPayWithItemMatchesGate(t *testing.T) {
 			}
 		})
 	}
+}
+
+// smithAtHerBusiness is Elizabeth inside her worn farm without a nail, and the smith there
+// with her, in no conversation yet. He has no nails and makes them to order.
+func smithAtHerBusiness() perception.Payload {
+	person := func(name string, work sim.StructureID, coins int) *sim.ActorSnapshot {
+		return &sim.ActorSnapshot{Kind: sim.KindNPCStateful, DisplayName: name, State: sim.StateIdle, Coins: coins,
+			WorkStructureID: work, InsideStructureID: "farm", Needs: map[sim.NeedKey]int{}, Inventory: map[sim.ItemKind]int{}}
+	}
+	smith := person("Ezekiel Crane", "smithy", 0)
+	smith.RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "nail", Source: sim.RestockSourceProduce, Max: 9}}}
+	return perception.Build(&sim.Snapshot{
+		StallWearRepairThreshold: 400, StallWearDegradeThreshold: 600, StallNailsPerRepair: 5,
+		Actors: map[sim.ActorID]*sim.ActorSnapshot{"elizabeth": person("Elizabeth Ellis", "farm", 40), "ezekiel": smith},
+		Structures: map[sim.StructureID]*sim.Structure{
+			"farm": {ID: "farm", DisplayName: "Ellis Farm"}, "smithy": {ID: "smithy", DisplayName: "Blacksmith"},
+		},
+		VillageObjects: map[sim.VillageObjectID]*sim.VillageObject{
+			"farm": {ID: "farm", DisplayName: "Ellis Farm", OwnerActorID: "elizabeth", Tags: []string{sim.TagBusiness}, Wear: 450},
+		},
+		ItemKinds: map[sim.ItemKind]*sim.ItemKindDef{"nail": {Name: "nail"}},
+		Recipes:   map[sim.ItemKind]*sim.ItemRecipe{"nail": {OutputItem: "nail", OutputQty: 5, RateQty: 5, RatePerHours: 1}},
+	}, "elizabeth", nil)
 }

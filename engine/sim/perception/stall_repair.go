@@ -74,7 +74,8 @@ type StallRepairView struct {
 	MakerPendingOffer bool
 	MakerBlock        copresentBuyBlock
 	Pay               PayAvailability // whether the subject can call pay_with_item this turn (LLM-1007, see RestockingView)
-	// NailsOnOrder is what the owner has ordered and not received yet.
+	// NailsOnOrder is what the owner has ordered and not received yet, set when it covers
+	// what the repair still needs. There is nothing to buy then, and nothing below says so.
 	NailsOnOrder int
 
 	// MendingBy (LLM-1128) names the person already mending this business, ""
@@ -198,11 +199,13 @@ func buildStallRepair(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 	// remembered-shut drop, affordability drop, workplace dedupe). Skipped for a hired
 	// worker — they can't leave the job to shop, so their cue only names the shortfall
 	// (renderHiredStallRepair).
-	if !view.HasEnoughNails && !hired {
+	onOrder := openIncomingOrderQty(snap, actorID, sim.NailItemKind)
+	if !view.HasEnoughNails && !hired && nailsCovered(held, onOrder, needed) {
+		view.NailsOnOrder = onOrder
+	} else if !view.HasEnoughNails && !hired {
 		// Only the destinations the owner can actually be sent to: shops with nails to
 		// spare or, when there is none, the maker she can order from (LLM-1430).
-		view.NailsOnOrder = openIncomingOrderQty(snap, actorID, sim.NailItemKind)
-		buy := findUpkeepBuy(snap, actorID, actorSnap, sim.NailItemKind, view.NailsOnOrder > 0)
+		buy := findUpkeepBuy(snap, actorID, actorSnap, sim.NailItemKind, onOrder > 0)
 		view.NailVendors = buy.Vendors
 		if buy.SellerID != "" && buy.ToOrder {
 			view.Maker = buy.SellerName
@@ -220,6 +223,12 @@ func buildStallRepair(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 		view.Conserve = merchantConserve(snap, actorID, actorSnap).Active
 	}
 	return view
+}
+
+// nailsCovered reports whether the nails in hand and on order are enough for the repair.
+// Written as a subtraction because onOrder can be the largest int (openIncomingOrderQty).
+func nailsCovered(held, onOrder, needed int) bool {
+	return onOrder > 0 && onOrder >= needed-held
 }
 
 // renderStallRepair writes the "## Your business" section. Content-gated: a nil view
@@ -309,6 +318,9 @@ func renderStallRepair(b *strings.Builder, v *StallRepairView) {
 		// where every buy branch below is an errand to a supplier who doesn't
 		// exist. Point the mend at their own bench.
 		fmt.Fprintf(b, "Mending takes %d nails and you have %d — but nails are your own work: forge what you're short, then mend it here.\n", v.NailsNeeded, v.NailsHeld)
+	} else if v.NailsOnOrder > 0 {
+		// LLM-1430: any "buy" below would have her pay for them twice.
+		fmt.Fprintf(b, "Mending takes %d nails and you have %d, with %d on order. Mend it once you have them.\n", v.NailsNeeded, v.NailsHeld, v.NailsOnOrder)
 	} else if v.Conserve {
 		// LLM-301: the working-capital gate says hold off buying — the soften wins even
 		// over a resolvable supplier (checked BEFORE the vendor list), so this cue can
@@ -336,9 +348,6 @@ func renderStallRepair(b *strings.Builder, v *StallRepairView) {
 		// issuing move_to.
 		fmt.Fprintf(b, "Mending takes %d nails and you have %d — buy them, then come back here and repair. Use move_to to reach a supplier, then pay_with_item once you arrive:\n", v.NailsNeeded, v.NailsHeld)
 		renderWalkToVendors(b, v.NailVendors)
-	} else if v.NailsOnOrder > 0 {
-		// LLM-1430: "you'll need to buy more" would send her to pay twice.
-		fmt.Fprintf(b, "Mending takes %d nails and you have %d, with %d on order. Mend it once you have them.\n", v.NailsNeeded, v.NailsHeld, v.NailsOnOrder)
 	} else {
 		// No reachable, open, affordable nail supplier on record — state the shortfall
 		// without a target rather than a dead-end errand (mirrors the Restocking
@@ -485,7 +494,7 @@ type StallRepairBuyView struct {
 	Name            string          // the worn business's display name (structure/object); "" → generic noun
 	NailsNeeded     int             // nails one repair consumes
 	NailsHeld       int             // nails the actor currently carries
-	NailsShort      int             // NailsNeeded - NailsHeld (> 0 whenever the cue shows)
+	NailsShort      int             // NailsNeeded - NailsHeld - what is on order (> 0 whenever the cue shows)
 	Vendors         []RestockVendor // where to buy nails while away — the move_to destination(s)
 	CoPresentSeller string          // a nail seller sharing the actor's huddle right now; "" when none
 	PendingOffer    bool            // a still-pending nail offer already stands with CoPresentSeller (bide, don't re-offer)
@@ -499,11 +508,13 @@ type StallRepairBuyView struct {
 	Block       copresentBuyBlock
 }
 
-// Errand reports whether the cue gives her a reason to be off her post. Nails she has
-// already ordered from the smith beside her do not (LLM-1430): the return-to-post steer
-// takes her home to wait, as it does for shovels on order (LLM-518).
+// Errand reports whether the cue gives her a reason to be off her post: a place to walk
+// to, or a seller beside her she can deal with.
 func (v *StallRepairBuyView) Errand() bool {
-	return v != nil && !(v.CoPresentSeller != "" && v.Block == copresentBuyBlockedOwnOrder)
+	if v == nil {
+		return false
+	}
+	return v.CoPresentSeller == "" || upkeepErrandHere(v.CoPresentSeller, v.SellerStock, v.Block)
 }
 
 // buildStallRepairBuy returns the off-post nail-buy errand cue, or nil. Pure over the
@@ -542,18 +553,20 @@ func buildStallRepairBuy(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim
 	if held >= needed {
 		return nil // already carrying enough to mend — no buy errand
 	}
-	buy := findUpkeepBuy(snap, actorID, actorSnap, sim.NailItemKind, openIncomingOrderQty(snap, actorID, sim.NailItemKind) > 0)
+	onOrder := openIncomingOrderQty(snap, actorID, sim.NailItemKind)
+	if nailsCovered(held, onOrder, needed) {
+		return nil // LLM-1430: nothing left to buy; "## Orders you're waiting on" has the rest
+	}
+	buy := findUpkeepBuy(snap, actorID, actorSnap, sim.NailItemKind, onOrder > 0)
 	if !buy.found() {
-		// LLM-216: no actionable buy path — don't surface a dead-end errand. Nails on
-		// order end it too (LLM-1430): "## Orders you're waiting on" has the rest.
-		return nil
+		return nil // LLM-216: no actionable buy path — don't surface a dead-end errand
 	}
 	coName, coID := buy.SellerName, buy.SellerID
 	view := &StallRepairBuyView{
 		Name:            resolveDwellPinLabel(snap, stall.ID),
 		NailsNeeded:     needed,
 		NailsHeld:       held,
-		NailsShort:      needed - held,
+		NailsShort:      needed - held - onOrder,
 		Vendors:         buy.Vendors,
 		CoPresentSeller: coName,
 		PendingOffer:    coID != "" && hasPendingOfferTo(snap, actorID, coID, sim.NailItemKind),

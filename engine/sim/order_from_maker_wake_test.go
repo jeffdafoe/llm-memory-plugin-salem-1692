@@ -99,6 +99,56 @@ func TestUpkeepWakeAndCueAgree(t *testing.T) {
 	}
 }
 
+// TestUpkeepCue_AfterEmptySmithy follows Elizabeth when the smith is out: she is sent to the
+// forge once. When she has found it shut, the cue says so, names no place and no longer
+// reads "from the blacksmith", which alone made her walk there (LLM-1430, live), and the
+// steer to her post is back. When the memory lapses she is sent again.
+func TestUpkeepCue_AfterEmptySmithy(t *testing.T) {
+	w, stop := upkeepVillage(t)
+	defer stop()
+	at := time.Now().UTC()
+	allDay := [2]int{0, 24 * 60}
+	mustSend(t, w, func(world *sim.World) {
+		her, smith := world.Actors["elizabeth"], world.Actors["ezekiel"]
+		smith.Inventory = map[sim.ItemKind]int{}
+		smith.InsideStructureID = "store" // he is out
+		her.ScheduleStartMin, her.ScheduleEndMin = &allDay[0], &allDay[1]
+		her.InsideStructureID, her.Pos = "", sim.WorldPos{X: 5000, Y: 5000}.Tile() // on the road
+	})
+	read := func() (section string, toWork bool) {
+		p := perception.Build(w.Published(), "elizabeth", nil)
+		out := perception.Render(p, perception.DefaultRenderConfig())
+		_, section, _ = strings.Cut(out.Text+out.EphemeralText, "## Farm upkeep\n")
+		section, _, _ = strings.Cut(section, "\n## ")
+		return section, p.DutySteer != nil && p.DutySteer.ToWork
+	}
+	if section, toWork := read(); !strings.Contains(section, "(destination: smithy)") || toWork {
+		t.Fatalf("on the way there: steered to her post = %v, cue:\n%s", toWork, section)
+	}
+
+	mustSend(t, w, func(world *sim.World) {
+		her := world.Actors["elizabeth"]
+		her.InsideStructureID = "smithy"
+		sim.HandleClosedBusinessOnArrival(world, &sim.ActorArrived{ActorID: her.ID, FinalStructureID: "smithy", At: at})
+	})
+	for _, inside := range []sim.StructureID{"smithy", ""} { // there, and on the way home
+		mustSend(t, w, func(world *sim.World) { world.Actors["elizabeth"].InsideStructureID = inside })
+		section, toWork := read()
+		if !strings.Contains(section, "You called at the Blacksmith not long ago and found it shut.") ||
+			strings.Contains(section, "(destination: ") || strings.Contains(section, "from the blacksmith") || !toWork {
+			t.Errorf("inside %q: steered to her post = %v, cue:\n%s", inside, toWork, section)
+		}
+	}
+
+	mustSend(t, w, func(world *sim.World) {
+		world.Actors["elizabeth"].Observed.Observe(sim.ObservedStateKey{StructureID: "smithy", Condition: sim.ObservedClosed},
+			at.Add(-sim.ClosedBusinessMemoryTTL-time.Minute))
+	})
+	if section, _ := read(); !strings.Contains(section, "(destination: smithy)") {
+		t.Errorf("the memory has lapsed, and she is not sent again:\n%s", section)
+	}
+}
+
 // upkeepVillage: Elizabeth at her worn farm with no shovel and no nail, Josiah's shop out
 // of shovels, and Ezekiel, who makes both and holds 9 of each.
 func upkeepVillage(t *testing.T) (*sim.World, func()) {

@@ -71,6 +71,17 @@ type FarmUpkeepView struct {
 	// no offer is already standing (the PendingOffer bide steer wins first).
 	SellerStock int
 	Block       copresentBuyBlock
+
+	// Blocked says why there is no place to send her, when there are shops or a smith
+	// and she cannot use them now (LLM-1430). Empty while ShovelVendors or
+	// CoPresentSeller is set.
+	Blocked []RestockBlockedSupplier
+}
+
+// Errand reports whether the cue gives her a reason to be off her post: a place to walk
+// to, or a seller beside her she can deal with.
+func (v *FarmUpkeepView) Errand() bool {
+	return v != nil && (v.HasWalkToSupplier() || upkeepErrandHere(v.CoPresentSeller, v.SellerStock, v.Block))
 }
 
 // buildFarmUpkeep returns the owner's upkeep-buy cue, or nil. Pure over the snapshot.
@@ -128,7 +139,8 @@ func buildFarmUpkeep(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 	// nail cue — it names only first-hand producers (the smith produces shovels,
 	// LLM-200) or, when nobody has one to sell her, the smith she can order from
 	// (LLM-1430); it leaves out the remembered-shut and the unpayable, and dedupes by
-	// workplace. Empty → render keeps the generic "from the blacksmith".
+	// workplace. Empty → render says why she cannot use them, or keeps the generic "from
+	// the blacksmith" when nobody has or makes any.
 	buy := findUpkeepBuy(snap, actorID, actorSnap, sim.ShovelItemKind, false) // nothing on order: the branch above returned
 	coName, coID := buy.SellerName, buy.SellerID
 	view := &FarmUpkeepView{
@@ -140,6 +152,9 @@ func buildFarmUpkeep(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		// LLM-277: the co-present buy-here fast-path, mirroring the nail repair-buy.
 		CoPresentSeller: coName,
 		PendingOffer:    coID != "" && hasPendingOfferTo(snap, actorID, coID, sim.ShovelItemKind),
+	}
+	if !buy.found() {
+		view.Blocked = buy.Blocked
 	}
 	// LLM-299: make the co-present shovel goad situation-aware via the same shared classifier
 	// the nail repair-buy uses (copresent_buy.go) — cap the ask at the seller's live stock and
@@ -332,8 +347,27 @@ func renderFarmUpkeep(b *strings.Builder, v *FarmUpkeepView) {
 		// (unlike stall repair, which mends on site).
 		fmt.Fprintf(b, "Buy %s to set the farm right for the season. Use move_to to reach a supplier, then pay_with_item once you arrive:\n", shovels)
 		renderWalkToVendors(b, v.ShovelVendors)
+	} else if len(v.Blocked) > 0 {
+		// LLM-1430: "Buy … from the blacksmith" sent her to the forge without a
+		// destination (5 live orders of 2026-12-18 to 22 came that way), so after a
+		// wasted walk it would send her there again. Say what came of it instead.
+		fmt.Fprintf(b, "You need %s to set the farm right for the season.", shovels)
+		for _, bl := range v.Blocked {
+			place := sim.WithDefiniteArticle(sanitizeInline(bl.StructureLabel))
+			switch bl.Reason {
+			case restockBlockShut:
+				fmt.Fprintf(b, " You called at %s not long ago and found it shut.", place)
+			case restockBlockStandoff:
+				fmt.Fprintf(b, " You pressed for them at %s not long ago and could not come to terms.", place)
+			case restockBlockSoldToThem:
+				fmt.Fprintf(b, " You sold your own at %s a few hours past.", place)
+			default:
+				fmt.Fprintf(b, " You have not the means to pay for them at %s.", place)
+			}
+		}
+		b.WriteString(" Let it rest for now, and see to it later.\n")
 	} else {
-		// No shovel supplier resolves (none produce them, or all shut/unaffordable) —
+		// No shovel supplier resolves (nobody has or makes any) —
 		// keep the generic sentence rather than a dead-end target (LLM-216 posture).
 		fmt.Fprintf(b, "Buy %s from the blacksmith to set the farm right for the season.\n", shovels)
 	}

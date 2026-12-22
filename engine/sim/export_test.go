@@ -220,6 +220,9 @@ func BuildRouteStopsForTest(w *World, grid *WalkGrid, startX, startY int, cands 
 // reads the cue beside each. AccrueSaleWear is the wear of a sale at coins, all margin.
 var AssessFarmUpkeep = assessFarmUpkeep
 
+// HandleClosedBusinessOnArrival is what writes "found it shut" when a villager arrives.
+var HandleClosedBusinessOnArrival = handleClosedBusinessOnArrival
+
 func AccrueSaleWear(w *World, seller ActorID, coins int, at time.Time) {
 	accrueStallWear(w, w.Actors[seller], saleWear{Consumers: 1, Amount: coins, Charge: coins}, at)
 }

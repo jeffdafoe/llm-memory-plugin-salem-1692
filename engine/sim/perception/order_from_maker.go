@@ -29,8 +29,8 @@ type upkeepBuy struct {
 	Vendors []RestockVendor
 	// ToOrder: the seller, or every one of Vendors, has none to spare and makes the good.
 	ToOrder bool
-	// Waiting: that seller already has her offer or her order for it.
-	Waiting bool
+	// Blocked are the shops and makers she cannot use now, and why.
+	Blocked []RestockBlockedSupplier
 }
 
 // found reports whether there is anywhere at all to get the good.
@@ -48,8 +48,9 @@ func (u upkeepBuy) found() bool {
 //  4. a maker beside her, to order from now,
 //  5. the makers she can walk to and order from, under the same tests.
 //
-// onOrder says that she is waiting for an order of this good already. 4 and 5 are then
-// left out: she is not told to order again (LLM-518).
+// onOrder says that she is waiting for an order of this good already, one too small for
+// what she needs. 4 and 5 are then left out: she is not told to order again (LLM-518). A
+// cue whose need is covered by an order does not ask at all.
 //
 // She learns that he makes the good, and nothing of what he owes others or has to work with.
 func findUpkeepBuy(snap *sim.Snapshot, buyerID sim.ActorID, buyerSnap *sim.ActorSnapshot, kind sim.ItemKind, onOrder bool) upkeepBuy {
@@ -64,7 +65,7 @@ func findUpkeepBuy(snap *sim.Snapshot, buyerID sim.ActorID, buyerSnap *sim.Actor
 	eachMakerOffer(snap, buyerID, kind, func(o vendorOffer) { makers = append(makers, o) })
 
 	sc := buyerCoPresenceScope(snap, buyerSnap)
-	shops, _ := vendorsFromOffers(snap, buyerID, buyerSnap, kind, shelf, false)
+	shops, blocked := vendorsFromOffers(snap, buyerID, buyerSnap, kind, shelf, false)
 	if name, id := coPresentFromOffers(snap, sc, shelf); id != "" {
 		return upkeepBuy{SellerName: name, SellerID: id, Vendors: shops}
 	}
@@ -75,19 +76,27 @@ func findUpkeepBuy(snap *sim.Snapshot, buyerID sim.ActorID, buyerSnap *sim.Actor
 		}
 	}
 	if name, id := coPresentFromOffers(snap, sc, hers); id != "" {
-		return upkeepBuy{SellerName: name, SellerID: id, ToOrder: true, Waiting: true}
+		return upkeepBuy{SellerName: name, SellerID: id, ToOrder: true}
 	}
 	if len(shops) > 0 {
 		return upkeepBuy{Vendors: shops}
 	}
 	if onOrder {
-		return upkeepBuy{}
+		return upkeepBuy{Blocked: blocked}
 	}
 	if name, id := coPresentFromOffers(snap, sc, makers); id != "" {
 		return upkeepBuy{SellerName: name, SellerID: id, ToOrder: true}
 	}
-	vendors, _ := vendorsFromOffers(snap, buyerID, buyerSnap, kind, makers, true)
-	return upkeepBuy{Vendors: vendors, ToOrder: len(vendors) > 0}
+	vendors, closed := vendorsFromOffers(snap, buyerID, buyerSnap, kind, makers, true)
+	return upkeepBuy{Vendors: vendors, ToOrder: len(vendors) > 0, Blocked: append(blocked, closed...)}
+}
+
+// upkeepErrandHere reports whether the seller beside her is a reason to be away from her
+// post. One with none to spare, whom she cannot order from now (she has no coin, he said
+// no twice, her order is with him already), is not: the return-to-post steer takes her
+// home, as it does for shovels on order (LLM-518).
+func upkeepErrandHere(seller string, stock int, block copresentBuyBlock) bool {
+	return seller != "" && !(stock <= 0 && block.holdsOff())
 }
 
 // mustOrder reports whether the places to walk to are makers she has to order from. A list

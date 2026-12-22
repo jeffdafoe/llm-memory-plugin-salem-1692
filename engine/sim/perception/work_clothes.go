@@ -169,23 +169,30 @@ func buildWorkClothes(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 	// fit to work in beats nothing.
 	//
 	// A garment on a shelf comes before one to be made (LLM-1430), whatever the kind: the
-	// clothes she has are worn through now. And a maker beside her who has her offer or
-	// her order comes before both, so that she waits for him.
+	// clothes she has are worn through now. A seller beside her counts only while she can
+	// deal with him, so that a villager without coin is not told of it every turn.
 	kinds := workGarmentKinds(snap)
-	garmentOnOrder := false // one garment is enough, so one on order ends the ordering of any
-	for _, kind := range kinds {
-		garmentOnOrder = garmentOnOrder || openIncomingOrderQty(snap, actorID, kind) > 0
-	}
 	found := map[sim.ItemKind]upkeepBuy{}
 	for _, kind := range kinds {
-		found[kind] = findUpkeepBuy(snap, actorID, actorSnap, kind, garmentOnOrder)
+		if openIncomingOrderQty(snap, actorID, kind) > 0 {
+			return nil // one garment is enough, and it is on order
+		}
+		buy := findUpkeepBuy(snap, actorID, actorSnap, kind, false)
+		if len(buy.Vendors) == 0 && buy.SellerID != "" && !hasPendingOfferTo(snap, actorID, buy.SellerID, kind) {
+			if _, block := classifyCoPresentBuy(snap, actorID, actorSnap, buy.SellerID, kind); block.holdsOff() {
+				continue
+			}
+		}
+		if buy.found() {
+			found[kind] = buy
+		}
 	}
-	pickKind := func(ownedOnly bool, want func(upkeepBuy) bool) bool {
+	pickKind := func(ownedOnly, toOrder bool) bool {
 		for _, kind := range kinds {
 			if ownedOnly && actorSnap.Inventory[kind] <= 0 {
 				continue
 			}
-			if !want(found[kind]) {
+			if buy, ok := found[kind]; !ok || buy.ToOrder != toOrder {
 				continue
 			}
 			view.Item = kind
@@ -196,12 +203,8 @@ func buildWorkClothes(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 		}
 		return false
 	}
-	for _, want := range []func(upkeepBuy) bool{
-		func(u upkeepBuy) bool { return u.Waiting },
-		func(u upkeepBuy) bool { return !u.ToOrder && len(u.Vendors) > 0 },
-		func(u upkeepBuy) bool { return u.ToOrder },
-	} {
-		if pickKind(true, want) || pickKind(false, want) {
+	for _, toOrder := range []bool{false, true} {
+		if pickKind(true, toOrder) || pickKind(false, toOrder) {
 			break
 		}
 	}

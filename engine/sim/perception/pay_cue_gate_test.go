@@ -99,6 +99,7 @@ func TestCoPresentBuyActionableMatchesRender(t *testing.T) {
 	}
 	restock := func(b *strings.Builder, p Payload) { renderRestocking(b, p.Restocking) }
 	stall := func(b *strings.Builder, p Payload) { renderStallRepairBuy(b, p.StallRepairBuy) }
+	ownBusiness := func(b *strings.Builder, p Payload) { renderStallRepair(b, p.StallRepair) }
 	upkeep := func(b *strings.Builder, p Payload) { renderFarmUpkeep(b, p.FarmUpkeep) }
 	clothes := func(b *strings.Builder, p Payload) { renderWorkClothes(b, p.WorkClothes) }
 	ward := func(b *strings.Builder, p Payload) { renderWard(b, p.WardWant, nil) }
@@ -142,6 +143,17 @@ func TestCoPresentBuyActionableMatchesRender(t *testing.T) {
 		tc{"wright pending offer", Payload{WrightRounds: &WrightRoundsView{Short: &WrightMaterialBuyView{Material: sim.WhetstoneKind, Plural: "whetstones", Qty: 1, CoPresentSeller: seller, SellerStock: 2, PendingOffer: true}}}, wright},
 		tc{"wright restocking buys here", Payload{WrightRounds: &WrightRoundsView{Short: &WrightMaterialBuyView{Material: sim.WhetstoneKind, Plural: "whetstones", Qty: 1, CoPresentSeller: seller, SellerStock: 2, RestockingBuysHere: true}}}, wright},
 	)
+	// The nail maker beside the owner at her own business has none to spare, so he is never
+	// "ok" (LLM-1430). A mend in hand, her own forge and the hold-off for a low purse come first.
+	for _, bl := range blocks[1:] {
+		cases = append(cases, tc{"own business " + bl.name, Payload{StallRepair: &StallRepairView{NailsNeeded: 5, Maker: seller, MakerBlock: bl.block}}, ownBusiness})
+	}
+	toOrder := StallRepairView{NailsNeeded: 5, Maker: seller, MakerBlock: copresentBuyToOrder}
+	pending, mending, forges, low := toOrder, toOrder, toOrder, toOrder
+	pending.MakerPendingOffer, mending.MendingBy, forges.MakesNails, low.Conserve = true, "Lewis Walker", true, true
+	for name, v := range map[string]*StallRepairView{"pending offer": &pending, "mend in hand": &mending, "own forge": &forges, "low purse": &low} {
+		cases = append(cases, tc{"own business " + name, Payload{StallRepair: v}, ownBusiness})
+	}
 	for _, c := range cases {
 		var b strings.Builder
 		c.render(&b, c.p)
