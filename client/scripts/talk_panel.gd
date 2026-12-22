@@ -79,6 +79,9 @@ const RESIZE_GRIP_BAR := Vector2(40.0, 4.0)
 # user://talk_panel_size.json is never read and cannot bring the old
 # shape back.
 var _persisted_panel_height: float = 0.0
+# LLM-1410: on a phone held upright with a room open, the y just under the room
+# window; the panel reaches up to it. 0 = no such room: the saved height rules.
+var _room_bottom: float = 0.0
 const TALK_PANEL_HEIGHT_PATH := "user://talk_panel_height.json"
 
 var context_label: Label
@@ -2454,6 +2457,21 @@ func _on_viewport_size_changed() -> void:
     _update_responsive_layout()
 
 
+# The room window's bottom (interior_panel.gd's talk_top_changed), 0 when it
+# leaves the height to this panel.
+func set_room_bottom(y: float) -> void:
+    if is_equal_approx(y, _room_bottom):
+        return
+    _room_bottom = y
+    # A drag of the top edge under way ends: the edge is no longer the player's.
+    _resize_dragging = false
+    _update_responsive_layout()
+
+
+func _fills_under_room() -> bool:
+    return _room_bottom > 0.0 and OrientationGuard.is_upright()
+
+
 func _update_responsive_layout() -> void:
     var size := get_viewport().get_visible_rect().size
     # LLM-1402: a phone is found by its screen, not by this size. The design
@@ -2506,6 +2524,11 @@ func _update_responsive_layout() -> void:
     var height: float = 0.0
     if _persisted_panel_height > 0.0:
         height = minf(_persisted_panel_height, _max_panel_height())
+    var fills := _fills_under_room()
+    if fills:
+        height = maxf(size.y - _room_bottom, 0.0)
+    if resize_grip != null:
+        resize_grip.visible = not fills
     talk_sheet.custom_minimum_size = Vector2(width, height)
 
     if own_keyboard != null:

@@ -26,6 +26,7 @@ const TESTS := [
     "_test_touch_bar_is_taller",
     "_test_touch_hides_editor_buttons",
     "_test_touch_row_fits_design_width",
+    "_test_upright_phone_row_fits",
 ]
 
 var _guard: Node = null
@@ -152,5 +153,47 @@ func _test_touch_row_fits_design_width() -> void:
     _check("crowded touch row still fits (title clips)", crowded <= DESIGN_WIDTH, true)
     if crowded > DESIGN_WIDTH:
         printerr("       crowded touch row min width %.0f" % crowded)
+    bar.free()
+    _done()
+
+
+## LLM-1410: on a phone held upright the row is 720 wide. Awake and asleep, what
+## stays on it fits, and turning the phone brings the rest back.
+func _test_upright_phone_row_fits() -> void:
+    _guard._touch_text = true
+    _guard._upright = true
+    var bar: PanelContainer = load("res://scripts/top_bar.gd").new()
+    root.add_child(bar)
+    bar.set_village_date("1692-09-28", "autumn")
+    bar.set_village_hour(23)
+    bar.set_username("jeff")
+    bar.set_character_name("Goodwife Temperance Whitcombe")
+    bar.set_needs({"hunger": 24, "thirst": 24, "tiredness": 24})
+    bar.set_purse(1234, [])
+    bar.set_dress_visible(true)
+    bar.set_lodging("the Hannah Boggs Inn", "through 23 December")
+    await process_frame
+    _check("awake: fits 720", bar.get_combined_minimum_size().x <= 720.0, true)
+    _check("awake: name, character and lodging are off",
+        [bar.title_label.visible, bar.username_label.visible, bar.lodging_label.visible], [false, false, false])
+    _check("awake: purse, pack, clothes, sound and Logout are on",
+        [bar.coins_label.visible, bar.inventory_icon.visible, bar.dress_icon.visible, bar.sound_icon.visible, bar.logout_button.visible],
+        [true, true, true, true, true])
+    var row: Control = bar.get_child(0)
+    _check("awake: the date is not cut", bar._title_row.get_combined_minimum_size().x
+        + row.get_combined_minimum_size().x + 24.0 <= 720.0, true)
+
+    bar.set_sleep_state(true, "the Hannah Boggs Inn", "1692-12-22T11:00:00Z")
+    await process_frame
+    _check("asleep: fits 720", bar.get_combined_minimum_size().x <= 720.0, true)
+    _check("asleep: Wake up and Logout are on", [bar.sleep_chip.visible, bar.logout_button.visible], [true, true])
+    _check("asleep: the place is off", bar.sleep_label.text.contains("Boggs"), false)
+
+    _guard._upright = false
+    bar._fit_width()
+    _check("turned sideways: the place is back", bar.sleep_label.text.contains("Boggs"), true)
+    bar.set_sleep_state(false, "", "")
+    _check("turned sideways, awake: all back",
+        [bar.title_label.visible, bar.username_label.visible, bar.lodging_label.visible], [true, true, true])
     bar.free()
     _done()

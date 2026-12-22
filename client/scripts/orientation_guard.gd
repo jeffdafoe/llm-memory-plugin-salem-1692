@@ -4,6 +4,10 @@ extends CanvasLayer
 ## ratio, so in portrait the 1280 design width is squeezed into the short side
 ## and every panel shrinks to an unreadable size.
 ##
+## A phone may be held either way (LLM-1410): it is not locked or covered, and
+## upright the design is UPRIGHT_BASE wide instead, so everything keeps the size
+## it has sideways. Panels ask is_upright() for their upright layout.
+##
 ## Two parts, both only in the web build on a tablet or phone (see
 ## is_touch_device; a Windows touch-screen laptop or a Surface is left alone):
 ##
@@ -40,6 +44,7 @@ const LANDSCAPE_SUPPORT_JS := """
     // One request at a time: a second tap while one is pending sends nothing.
     var busy = false;
     function lock(source) {
+        if (window.__salemPhone) { window.__salemLog(source + ': phone, no lock'); return Promise.resolve(); }
         if (!(screen.orientation && screen.orientation.lock)) { window.__salemLog(source + ': no lock API'); return Promise.resolve(); }
         return screen.orientation.lock('landscape').then(function () {
             window.__salemLog(source + ': lock ok');
@@ -88,8 +93,16 @@ const BUBBLE_TOUCH_TEXT_SCALE := 1.2
 ## tablets about 600 and more (an iPad mini is 744).
 const PHONE_MAX_SHORT_SIDE := 500.0
 
+## The design size the UI is scaled from (project.godot's window size), and the
+## one for a phone held upright (LLM-1410). With stretch aspect "expand" the
+## visible rect is never smaller than this on either side. Upright it is square,
+## so the width alone sets the scale: always 720 wide, as tall as the screen.
+const SIDEWAYS_BASE := Vector2i(1280, 720)
+const UPRIGHT_BASE := Vector2i(720, 720)
+
 var _enabled := false
 var _phone := false
+var _upright := false
 var _covering := false
 var _cover: ColorRect = null
 var _touch_text := false
@@ -107,6 +120,7 @@ func _ready() -> void:
         return
     _touch_text = true
     _probe_phone()
+    _apply_base()
     # Text with no font size of its own (login fields, toasts, plain buttons).
     # Set here, before the main scene builds its UI.
     ThemeDB.fallback_font_size = text_size(ThemeDB.fallback_font_size)
@@ -133,6 +147,18 @@ func is_touch() -> bool:
 func is_phone() -> bool:
     return _phone
 
+## True on a phone held upright: the screen is 720 design px wide and tall, and
+## panels use their upright layout (LLM-1410).
+func is_upright() -> bool:
+    return _upright
+
+## Pure, for the test: a phone whose window is taller than wide.
+static func is_upright_phone(phone: bool, window_size: Vector2i) -> bool:
+    return phone and window_size.y > window_size.x
+
+static func design_base(upright: bool) -> Vector2i:
+    return UPRIGHT_BASE if upright else SIDEWAYS_BASE
+
 ## A phone: a touch device whose screen's short side, in CSS px, is under
 ## PHONE_MAX_SHORT_SIDE. The window size cannot tell: the 1280x720 design
 ## stretches with aspect "expand", so the visible rect is never smaller than
@@ -152,8 +178,8 @@ static func is_touch_device(user_agent: String, max_touch_points: int) -> bool:
     return not (user_agent.contains("Windows") or user_agent.contains("CrOS"))
 
 ## The whole decision, kept pure so the headless test can drive it.
-static func should_cover(touch_device: bool, window_size: Vector2i) -> bool:
-    return touch_device and window_size.y > window_size.x
+static func should_cover(touch_device: bool, window_size: Vector2i, phone: bool = false) -> bool:
+    return touch_device and not phone and window_size.y > window_size.x
 
 static func is_pointer_event(event: InputEvent) -> bool:
     return event is InputEventMouse \
@@ -172,10 +198,23 @@ func _probe_phone() -> void:
     var short_side: Variant = JavaScriptBridge.eval("Math.min(screen.width || 0, screen.height || 0)", true)
     _phone = is_phone_screen(_enabled,
         float(short_side) if typeof(short_side) in [TYPE_INT, TYPE_FLOAT] else 0.0)
+    # Read by the fullscreen listener's lock().
+    JavaScriptBridge.eval("window.__salemPhone = %s;" % ("true" if _phone else "false"))
+
+## Scale the UI from the design for the way the phone is held. A new base makes
+## the root emit size_changed again at once, so it is set only when it differs;
+## the panels' own handlers run after this one and see the new size.
+func _apply_base() -> void:
+    var window := get_window()
+    _upright = is_upright_phone(_phone, window.size)
+    var base := design_base(_upright)
+    if window.content_scale_size != base:
+        window.content_scale_size = base
 
 func _refresh() -> void:
     _probe_phone()
-    _apply(should_cover(_enabled, get_window().size))
+    _apply_base()
+    _apply(should_cover(_enabled, get_window().size, _phone))
 
 func _apply(covering: bool) -> void:
     _covering = covering

@@ -90,6 +90,12 @@ var _sleeping: bool = false
 ## sizing inside an HBoxContainer interacts poorly with the surrounding
 ## layout when the chip starts hidden then becomes visible later.
 var needs_label: HBoxContainer = null
+## The gaps in the row and between the needs, and on a phone held upright.
+const ROW_GAP := 8
+const NEEDS_GAP := 12
+const UPRIGHT_ROW_GAP := 4
+const UPRIGHT_NEEDS_GAP := 6
+var _right_box: HBoxContainer = null
 var _editor_active: bool = false
 
 # Persistent-segment state for the needs HUD (ZBBS-HOME-215). Pre-215
@@ -276,8 +282,9 @@ func _ready() -> void:
     _title_when.add_child(season_label)
 
     # Right side container
-    var right_box = HBoxContainer.new()
-    right_box.add_theme_constant_override("separation", 8)
+    _right_box = HBoxContainer.new()
+    var right_box := _right_box
+    right_box.add_theme_constant_override("separation", ROW_GAP)
     right_box.alignment = BoxContainer.ALIGNMENT_END
     hbox.add_child(right_box)
 
@@ -304,7 +311,7 @@ func _ready() -> void:
     # are rebuilt by set_needs() on each update. Hidden until set_needs
     # is called with non-empty data.
     needs_label = HBoxContainer.new()
-    needs_label.add_theme_constant_override("separation", 12)
+    needs_label.add_theme_constant_override("separation", NEEDS_GAP)
     needs_label.visible = false
     needs_label.mouse_filter = Control.MOUSE_FILTER_PASS
     right_box.add_child(needs_label)
@@ -425,6 +432,22 @@ func _ready() -> void:
     logout_button = _make_button("Logout")
     logout_button.pressed.connect(_on_logout_pressed)
     right_box.add_child(logout_button)
+
+    get_tree().root.size_changed.connect(_fit_width)
+    _fit_width()
+
+## On a phone held upright (LLM-1410) the row is 720 design px wide: the game's
+## name, the character's and the lodging chip stay off it, so the needs, the
+## purse, the icons, Wake up and Logout fit.
+func _fit_width() -> void:
+    var upright: bool = OrientationGuard.is_upright()
+    username_label.visible = not upright
+    _right_box.add_theme_constant_override("separation", UPRIGHT_ROW_GAP if upright else ROW_GAP)
+    needs_label.add_theme_constant_override("separation", UPRIGHT_NEEDS_GAP if upright else NEEDS_GAP)
+    _refresh_title()
+    _show_home_chip()
+    if _sleeping:
+        set_sleep_state(true, _sleep_place, _sleep_wake_at)
 
 ## The speaker icon (a clickable Label, like the inventory icon) and its
 ## popup. The popup is a PopupPanel so a click anywhere else closes it.
@@ -600,6 +623,9 @@ func set_camp(pitched: bool, place: String) -> void:
     _show_home_chip()
 
 
+## What the sleep chip was last told, to write it again when the phone turns.
+var _sleep_place := ""
+var _sleep_wake_at := ""
 var _lodged_inn := ""
 var _lodged_until := ""
 var _camp_pitched := false
@@ -625,7 +651,7 @@ func _show_home_chip() -> void:
         lodging_label.text = ""
         lodging_label.visible = false
         return
-    lodging_label.visible = not _sleeping
+    lodging_label.visible = not _sleeping and not OrientationGuard.is_upright()
 
 
 ## gui_input handler on the inventory icon. Treat any left-click as a
@@ -668,6 +694,8 @@ func _refresh_title() -> void:
         return
     var date := date_line(_title_date)
     _title_stack.visible = date != ""
+    # A phone held upright has no room for both: the date stands for the name.
+    title_label.visible = not (OrientationGuard.is_upright() and _title_stack.visible)
     if date != "" and _title_month_overridden:
         date += " (override)"
     date_label.text = date
@@ -992,12 +1020,13 @@ func set_sleep_state(sleeping: bool, structure_label: String, wake_at_iso: Strin
             inventory_icon.visible = true
         if needs_label != null and not _need_segments.is_empty():
             needs_label.visible = true
-        if lodging_label != null and lodging_label.text != "":
-            lodging_label.visible = true
+        _show_home_chip()
         return
+    _sleep_place = structure_label
+    _sleep_wake_at = wake_at_iso
     var wake_str := _format_wake_time(wake_at_iso)
     var subject := "Sleeping"
-    if structure_label != "":
+    if structure_label != "" and not OrientationGuard.is_upright():
         subject = "Sleeping at %s" % structure_label
     if wake_str != "":
         sleep_label.text = "%s — wake %s" % [subject, wake_str]
