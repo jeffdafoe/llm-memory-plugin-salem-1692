@@ -823,6 +823,15 @@ func TestRenderActionLogEntry(t *testing.T) {
 		{"hired amount recipient", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypeHired, CounterpartyName: "Hannah", Amount: 4}, "Tester", "Tester hires Hannah for 4 coins.", "act", true},
 		{"hired recipient no amount", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypeHired, CounterpartyName: "Hannah", Amount: 0}, "Tester", "Tester hires Hannah.", "act", true},
 		{"hired no recipient", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypeHired, CounterpartyName: "", Amount: 4}, "Tester", "Tester takes someone on.", "act", true},
+		// LLM-1439: work paid in goods, alone or with coins.
+		{"solicited work goods", sim.ActionLogEntry{ActorID: "npc", ActionType: sim.ActionTypeSolicitedWork, CounterpartyName: "Tester", PayItems: []sim.ItemKindQty{{Kind: "stew", Qty: 1}}}, "Hannah", "Hannah offers to work for Tester for 1 bowl of stew.", "act", true},
+		{"offered work goods and coins", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypeOfferedWork, CounterpartyName: "Hannah", Amount: 4, PayItems: []sim.ItemKindQty{{Kind: "stew", Qty: 1}}}, "Tester", "Tester offers Hannah a job for 1 bowl of stew and 4 coins.", "act", true},
+		{"offered work coins", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypeOfferedWork, CounterpartyName: "Hannah", Amount: 4}, "Tester", "Tester offers Hannah a job for 4 coins.", "act", true},
+		{"hired goods and coins", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypeHired, CounterpartyName: "Hannah", Amount: 4, PayItems: []sim.ItemKindQty{{Kind: "stew", Qty: 2}}}, "Tester", "Tester hires Hannah for 2 bowls of stew and 4 coins.", "act", true},
+		{"labored goods", sim.ActionLogEntry{ActorID: "npc", ActionType: sim.ActionTypeLabored, CounterpartyName: "Tester", PayItems: []sim.ItemKindQty{{Kind: "stew", Qty: 1}}}, "Hannah", "Hannah earns 1 bowl of stew working for Tester.", "act", true},
+		{"labored goods and coins, no employer", sim.ActionLogEntry{ActorID: "npc", ActionType: sim.ActionTypeLabored, Amount: 1, PayItems: []sim.ItemKindQty{{Kind: "stew", Qty: 1}}}, "Hannah", "Hannah earns 1 bowl of stew and 1 coin for a job.", "act", true},
+		{"countered goods", sim.ActionLogEntry{ActorID: "npc", ActionType: sim.ActionTypeCountered, CounterpartyName: "Tester", PayItems: []sim.ItemKindQty{{Kind: "iron", Qty: 1}}}, "Hannah", "Hannah counters at 1 bar of iron.", "act", true},
+		{"countered goods and coins", sim.ActionLogEntry{ActorID: "npc", ActionType: sim.ActionTypeCountered, CounterpartyName: "Tester", Amount: 5, PayItems: []sim.ItemKindQty{{Kind: "iron", Qty: 1}}}, "Hannah", "Hannah counters at 1 bar of iron and 5 coins.", "act", true},
 		// LLM-283: pay-ledger negotiation beats (feed-only). Offered degrades like
 		// the paid line; declined/countered name the counterparty.
 		{"offered amount item", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypeOffered, CounterpartyName: "Hannah", Amount: 3, Text: "3x milk"}, "Tester", "Tester offers Hannah 3 coins for 3x milk.", "act", true},
@@ -838,8 +847,8 @@ func TestRenderActionLogEntry(t *testing.T) {
 		{"declined no counterparty", sim.ActionLogEntry{ActorID: "npc", ActionType: sim.ActionTypeDeclined, CounterpartyName: ""}, "Hannah", "Hannah declines an offer.", "act", true},
 		{"countered amount", sim.ActionLogEntry{ActorID: "npc", ActionType: sim.ActionTypeCountered, CounterpartyName: "Tester", Amount: 5}, "Hannah", "Hannah counters at 5 coins.", "act", true},
 		{"countered one coin", sim.ActionLogEntry{ActorID: "npc", ActionType: sim.ActionTypeCountered, CounterpartyName: "Tester", Amount: 1}, "Hannah", "Hannah counters at 1 coin.", "act", true},
-		{"countered goods-only names buyer", sim.ActionLogEntry{ActorID: "npc", ActionType: sim.ActionTypeCountered, CounterpartyName: "Tester", Amount: 0}, "Hannah", "Hannah counters Tester's offer.", "act", true},
-		{"countered goods-only no counterparty", sim.ActionLogEntry{ActorID: "npc", ActionType: sim.ActionTypeCountered, CounterpartyName: "", Amount: 0}, "Hannah", "Hannah makes a counteroffer.", "act", true},
+		{"countered no terms names buyer", sim.ActionLogEntry{ActorID: "npc", ActionType: sim.ActionTypeCountered, CounterpartyName: "Tester", Amount: 0}, "Hannah", "Hannah counters Tester's offer.", "act", true},
+		{"countered no terms no counterparty", sim.ActionLogEntry{ActorID: "npc", ActionType: sim.ActionTypeCountered, CounterpartyName: "", Amount: 0}, "Hannah", "Hannah makes a counteroffer.", "act", true},
 		// LLM-1425: goods have the catalog's words on both sides of the deal.
 		{"paid coins for goods", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypePaid, CounterpartyName: "Hannah", Amount: 52, Text: "5x flour", Goods: []sim.ItemKindQty{{Kind: "flour", Qty: 5}}}, "Tester", "Tester pays Hannah 52 coins for 5 sacks of flour.", "act", true},
 		{"paid a good for a good", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypePaid, CounterpartyName: "Hannah", PayItems: []sim.ItemKindQty{{Kind: "iron", Qty: 1}}, Text: "flour", Goods: []sim.ItemKindQty{{Kind: "flour", Qty: 1}}}, "Tester", "Tester pays Hannah 1 bar of iron for 1 sack of flour.", "act", true},

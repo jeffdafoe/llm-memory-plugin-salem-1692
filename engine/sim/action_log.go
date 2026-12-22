@@ -446,17 +446,17 @@ type ActionLogEntry struct {
 	// display name (the renderer falls back to a counterparty-less phrasing
 	// rather than show a raw id). Unset for all other ActionTypes.
 	CounterpartyName string
-	// Amount is the coin total for ActionTypePaid and the reward earned for
-	// ActionTypeLabored (whole coins, > 0). Zero means "no amount to show" —
-	// the renderer omits it. Unset for all other ActionTypes.
+	// Amount is the coins of a payment, an offer, a counter or a job (whole coins).
+	// Zero means "no coins to show": the renderer omits it, and the deal may be in
+	// goods (PayItems).
 	Amount int
 
-	// PayItems are the barter goods the payer handed over ALONGSIDE Amount on
-	// an ActionTypePaid settlement — the buyer's non-coin leg of a pay_with_item
-	// deal (LLM-374). Empty for a pure-coin pay and for every non-Paid action.
-	// The Paid renderers append it after the coin amount so a mixed coins+goods
-	// payment narrates in full ("pays 4 coins and 3 cheese for …") instead of
-	// silently reading as coins-only.
+	// PayItems are the goods that go with Amount, or stand in its place: what the
+	// payer handed over (ActionTypePaid, LLM-374), what a buyer offers or a seller asks
+	// for (ActionTypeOffered, ActionTypeCountered), and the pay in goods for a job
+	// (ActionTypeSolicitedWork, ActionTypeOfferedWork, ActionTypeHired,
+	// ActionTypeLabored; LLM-1439). Empty for a deal in coins. A renderer names both,
+	// or a deal in coins and goods reads as coins alone.
 	PayItems []ItemKindQty
 
 	// Goods is what the entry is about, when that is goods: what a payment or an offer

@@ -299,3 +299,28 @@ func TestRenderSelfActions_FoundShutNamesDeadEnd(t *testing.T) {
 		t.Errorf("missing neutral arrival %q in:\n%s", want, out)
 	}
 }
+
+// LLM-1439: the trail names the pay in goods for a job, alone or with the coins.
+func TestSelfActionLine_WorkPaidInGoods(t *testing.T) {
+	bread := []sim.ItemKindQty{{Kind: "bread", Qty: 2}}
+	for _, tc := range []struct {
+		kind               sim.ActionType
+		goods, both, coins string
+	}{
+		{sim.ActionTypeLabored, "You earned 2 bread working for Bob", "You earned 2 bread and 4 coins working for Bob", "You earned 4 coins working for Bob"},
+		{sim.ActionTypeSolicitedWork, "You offered to work for Bob for 2 bread", "You offered to work for Bob for 2 bread and 4 coins", "You offered to work for Bob for 4 coins"},
+		{sim.ActionTypeOfferedWork, "You asked Bob to work for you for 2 bread", "You asked Bob to work for you for 2 bread and 4 coins", "You asked Bob to work for you for 4 coins"},
+		{sim.ActionTypeHired, "You hired Bob for 2 bread", "You hired Bob for 2 bread and 4 coins", "You hired Bob for 4 coins"},
+	} {
+		for _, one := range []struct {
+			coins int
+			goods []sim.ItemKindQty
+			want  string
+		}{{0, bread, tc.goods}, {4, bread, tc.both}, {4, nil, tc.coins}} {
+			got := selfActionLine(SelfActionView{ActionType: tc.kind, CounterpartyName: "Bob", Amount: one.coins, PayItems: one.goods}, nil)
+			if got != one.want {
+				t.Errorf("%s: got %q, want %q", tc.kind, got, one.want)
+			}
+		}
+	}
+}

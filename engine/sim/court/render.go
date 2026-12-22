@@ -175,6 +175,14 @@ func renderEvent(e sim.SimDayEvent, kinds map[sim.ItemKind]*sim.ItemKindDef) str
 	case sim.ActionTypePaid:
 		line := who + " paid " + orSomeone(str(p, "recipient"))
 		money, goods := payParts(p, "pay_items", kinds)
+		// An order on a deposit has two payments, and each says which one it is: read as
+		// two full prices, they look like a good that was paid for twice (LLM-1439).
+		_, balance := p["order_balance"]
+		if price := num(p, "price"); money != "" && price > num(p, "amount") {
+			money = fmt.Sprintf("%d of the %s agreed", num(p, "amount"), coins(price))
+		} else if balance {
+			money = strings.Replace(money, " ", " more ", 1) // "15 more coins"
+		}
 		// A sale on the ledger always names what was bought, so a ledger row that
 		// names nothing is a gift: the test courtPaidText makes (LLM-1412).
 		if _, ledger := p["ledger_id"]; ledger && goods != "" && str(p, "for") == "" {
@@ -192,7 +200,6 @@ func renderEvent(e sim.SimDayEvent, kinds map[sim.ItemKind]*sim.ItemKindDef) str
 		}
 		f := str(p, "for")
 		_, sale := p["ledger_id"]
-		_, balance := p["order_balance"]
 		_, carter := p["carter_leg"]
 		switch {
 		case f == "":
@@ -200,6 +207,9 @@ func renderEvent(e sim.SimDayEvent, kinds map[sim.ItemKind]*sim.ItemKindDef) str
 			line += " for " + sim.BoughtInWords(kinds, f)
 		default: // the payer's own words
 			line += fmt.Sprintf(" — %q", f)
+		}
+		if balance { // the engine writes this row as the goods are handed over
+			line += ", and the order was filled"
 		}
 		return line
 	case sim.ActionTypeDelivered:
@@ -229,9 +239,9 @@ func renderEvent(e sim.SimDayEvent, kinds map[sim.ItemKind]*sim.ItemKindDef) str
 	case sim.ActionTypeHired:
 		line := fmt.Sprintf("%s hired %s", who, orSomeone(str(p, "worker")))
 		if pay := payText(p, "reward_items", kinds); pay != "" {
-			return line + " for " + pay
+			return line + " for " + pay + laterStart(p)
 		}
-		return line + noPayNamed
+		return line + laterStart(p) + noPayNamed
 	case sim.ActionTypeLabored:
 		line := fmt.Sprintf("%s finished work for %s", who, orSomeone(str(p, "employer")))
 		if pay := payText(p, "reward_items", kinds); pay != "" {
@@ -243,11 +253,18 @@ func renderEvent(e sim.SimDayEvent, kinds map[sim.ItemKind]*sim.ItemKindDef) str
 		money, goods := payParts(p, "reward_items", kinds)
 		switch {
 		case goods != "":
-			return line + ", to be paid " + inOnePhrase(money, goods)
+			return line + ", to be paid " + inOnePhrase(money, goods) + laterStart(p)
 		case money != "":
-			return line + " at " + money
+			return line + " at " + money + laterStart(p)
 		}
-		return line + noPayNamed
+		return line + laterStart(p) + noPayNamed
+	case sim.ActionTypeOfferedWork:
+		// The employer's side of the same offer.
+		line := fmt.Sprintf("%s offered %s a job", who, orSomeone(str(p, "worker")))
+		if pay := payText(p, "reward_items", kinds); pay != "" {
+			return line + " for " + pay + laterStart(p)
+		}
+		return line + laterStart(p) + noPayNamed
 	case sim.ActionTypeTookBreak:
 		return withReason(who+" took a break", str(p, "reason"))
 	case sim.ActionTypeStayedOpen:
@@ -272,7 +289,15 @@ func renderEvent(e sim.SimDayEvent, kinds map[sim.ItemKind]*sim.ItemKindDef) str
 		}
 		return fmt.Sprintf("%s made %s an offer for %s", who, seller, qtyItem(p, kinds)) + noPriceNamed
 	case sim.ActionTypeDeclined:
-		return fmt.Sprintf("%s turned down %s's offer for %s", who, orSomeone(str(p, "buyer")), qtyItem(p, kinds))
+		line := fmt.Sprintf("%s turned down %s's offer", who, orSomeone(str(p, "buyer")))
+		// A row from before LLM-1439 has no pay_items, also when goods were offered, so
+		// its coins may not be the whole offer, and the line does not name them.
+		if _, whole := p["pay_items"].([]any); whole {
+			if pay := payText(p, "pay_items", kinds); pay != "" {
+				line += " of " + pay
+			}
+		}
+		return line + " for " + qtyItem(p, kinds)
 	case sim.ActionTypeCountered:
 		// What the seller wants instead of the buyer's offer.
 		buyer := orSomeone(str(p, "buyer"))
@@ -527,6 +552,12 @@ func payParts(p map[string]any, goodsKey string, kinds map[sim.ItemKind]*sim.Ite
 		money = coins(n)
 	}
 	return money, goodsList(p[goodsKey], kinds)
+}
+
+// laterStart says when a job begins that was agreed for later: ", to begin the next day at
+// 9 in the morning". "" for a job that begins at once.
+func laterStart(p map[string]any) string {
+	return sim.CourtJobStart(str(p, "starts"))
 }
 
 // payText is payParts in one phrase, or "" when the row has neither.
