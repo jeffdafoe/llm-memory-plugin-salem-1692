@@ -1058,6 +1058,9 @@ func keptForUseWhy(reason SpokenForReason) string {
 // own use (LLM-1255), naming how many he can spare when some are.
 func quoteKeptForUseError(kinds map[ItemKind]*ItemKindDef, kind ItemKind, held, spare int, reason SpokenForReason) error {
 	why := keptForUseWhy(reason)
+	if spare <= 0 && held == 1 {
+		return fmt.Errorf("the %s you carry is %s — not for trade, so you cannot offer it.", countGood(kinds, kind, 1), why)
+	}
 	if spare <= 0 {
 		return fmt.Errorf(
 			"the %s you carry are %s — not for trade, so you cannot offer them.",

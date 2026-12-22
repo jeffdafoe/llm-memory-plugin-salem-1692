@@ -21,7 +21,8 @@ func TestOrderDeliveredFacts_NameGoodsInCatalogWords(t *testing.T) {
 		buyer   string
 	}{
 		{Order{Item: "stew", Qty: 2, ConsumerIDs: one}, 0, "I delivered 2 bowls of stew to Hannah Boggs.", "Josiah Thorne delivered me 2 bowls of stew."},
-		{Order{Item: "stew", Qty: 1, ConsumerIDs: three}, 0, "I delivered 1 bowl of stew to Hannah Boggs and 2 others.", "Josiah Thorne delivered me 1 bowl of stew."},
+		{Order{Item: "stew", Qty: 1, ConsumerIDs: three}, 0, "I delivered 1 bowl of stew each to Hannah Boggs and 2 others.", "Josiah Thorne delivered me 1 bowl of stew."},
+		{Order{Item: "stew", Qty: 2, ConsumerIDs: three[:2]}, 0, "I delivered 2 bowls of stew each to Hannah Boggs and 1 other.", "Josiah Thorne delivered me 2 bowls of stew."},
 		{Order{Item: "nights_stay", Qty: 1, ConsumerIDs: one}, 0, "I delivered 1 night's stay to Hannah Boggs.", "Josiah Thorne delivered me 1 night's stay."},
 		{Order{Item: "bread", Qty: 3, ConsumerIDs: one}, 0, "I delivered 3 bread to Hannah Boggs.", "Josiah Thorne delivered me 3 bread."},             // no counted form
 		{Order{Item: "horn_comb", Qty: 1, ConsumerIDs: one}, 0, "I delivered 1 horn comb to Hannah Boggs.", "Josiah Thorne delivered me 1 horn comb."}, // not in the catalog
@@ -54,14 +55,18 @@ var depositEnds = []struct {
 		"Josiah Thorne never made the % I commissioned, and none of my 5-coin deposit came back."},
 }
 
-// depositFacts lets an order for these goods run out and returns what the two remember.
-func depositFacts(t *testing.T, seller, buyer string, item ItemKind, qty int, settled expirySettlement) (sellerFact, buyerFact string) {
+// depositFacts lets an order for these goods run out and returns what the two remember. A
+// refund of 5 in settled stands for the whole deposit.
+func depositFacts(t *testing.T, seller, buyer string, item ItemKind, qty, deposit int, settled expirySettlement) (sellerFact, buyerFact string) {
 	t.Helper()
 	w := wordsWorld()
 	w.ItemKinds["long"] = &ItemKindDef{Name: "long", DisplayLabelSingular: strings.Repeat("é", 64), DisplayLabelPlural: strings.Repeat("é", 64)}
 	w.Actors["josiah"] = &Actor{ID: "josiah", DisplayName: seller, Kind: KindNPCShared}
 	w.Actors["hannah"].DisplayName = buyer
-	o := &Order{ID: 1, BuyerID: "hannah", SellerID: "josiah", ConsumerIDs: []ActorID{"hannah"}, Item: item, Qty: qty, Amount: 15, Deposit: 5}
+	o := &Order{ID: 1, BuyerID: "hannah", SellerID: "josiah", ConsumerIDs: []ActorID{"hannah"}, Item: item, Qty: qty, Amount: 3 * deposit, Deposit: deposit}
+	if settled.Refunded == 5 {
+		settled.Refunded = deposit
+	}
 	recordExpiredDepositFacts(w, o, settled, time.Now())
 	return w.Actors["josiah"].Relationships["hannah"].SalientFacts[0].Text, w.Actors["hannah"].Relationships["josiah"].SalientFacts[0].Text
 }
@@ -73,7 +78,7 @@ func TestExpiredDepositFacts_NameGoodsInCatalogWords(t *testing.T) {
 			qty  int
 			want string
 		}{{"iron", 1, "bar of iron"}, {"iron", 5, "5 bars of iron"}, {"horn_comb", 1, "horn comb"}, {"horn_comb", 2, "2 horn comb"}} {
-			seller, buyer := depositFacts(t, "Josiah Thorne", "Hannah Boggs", lot.item, lot.qty, end.settled)
+			seller, buyer := depositFacts(t, "Josiah Thorne", "Hannah Boggs", lot.item, lot.qty, 5, end.settled)
 			if want := strings.ReplaceAll(end.seller, "%", lot.want); seller != want {
 				t.Errorf("%s: the seller remembers %q, want %q", end.name, seller, want)
 			}
@@ -84,33 +89,31 @@ func TestExpiredDepositFacts_NameGoodsInCatalogWords(t *testing.T) {
 	}
 }
 
-// The longest noun that the table holds (64), with a long name: the goods lose their
-// name, and the sentence is whole.
+// The longest noun and the longest names that the tables hold (64 and 100), and a deposit
+// of five figures: the goods lose their name, and what is stored is the whole sentence.
 func TestOrderFacts_LongNounIsNotCut(t *testing.T) {
-	name := strings.Repeat("N", 60)
-	var facts []string
+	name, noun := strings.Repeat("N", 100), strings.Repeat("é", 64)
+	whole := func(who, got, want string) {
+		t.Helper()
+		if got != want || utf8.RuneCountInString(got) > MaxSalientFactTextLen {
+			t.Errorf("%s remembers %q (%d), want %q", who, got, utf8.RuneCountInString(got), want)
+		}
+	}
+	words := strings.NewReplacer("Hannah Boggs", name, "Josiah Thorne", name, "%", "goods", "5-coin", "10000-coin")
 	for _, end := range depositEnds {
-		seller, buyer := depositFacts(t, name, name, "long", 12, end.settled)
-		facts = append(facts, seller, buyer)
+		seller, buyer := depositFacts(t, name, name, "long", 12, 10000, end.settled)
+		whole("the seller, "+end.name, seller, words.Replace(end.seller))
+		whole("the buyer, "+end.name, buyer, words.Replace(end.buyer))
 	}
-	w := wordsWorld()
-	w.ItemKinds["long"] = &ItemKindDef{Name: "long", DisplayLabelPlural: strings.Repeat("é", 64)}
-	for _, buyerSide := range []bool{false, true} {
-		o := &Order{Item: "long", Qty: 12, ConsumerIDs: []ActorID{"a", "b"}}
-		facts = append(facts, orderDeliveredFactText(w.ItemKinds, strings.Repeat("N", 100), o, 10, buyerSide))
-	}
-	unnamed := 0
-	for _, f := range facts {
-		if utf8.RuneCountInString(f) > MaxSalientFactTextLen || !strings.HasSuffix(f, ".") {
-			t.Errorf("fact is cut or too long: %q", f)
-		}
-		if !strings.Contains(f, "é") {
-			unnamed++
-		}
-	}
-	if unnamed == 0 {
-		t.Error("every fact had room for the noun, so this test shows nothing")
-	}
+	// A long name on one side only: the other side keeps the goods.
+	seller, buyer := depositFacts(t, "Josiah Thorne", name, "long", 12, 5, expirySettlement{Forfeited: true})
+	whole("the seller", seller, name+" never came for the goods I made to order, so I kept their 5-coin deposit and put the goods back up for sale.")
+	whole("the buyer", buyer, "I never collected the 12 "+noun+" I commissioned from Josiah Thorne, and forfeited my 5-coin deposit.")
+
+	k := map[ItemKind]*ItemKindDef{"long": {Name: "long", DisplayLabelPlural: noun}}
+	o := &Order{Item: "long", Qty: 12, ConsumerIDs: []ActorID{"a", "b"}}
+	whole("the seller", orderDeliveredFactText(k, name, o, 10000, false), "I delivered goods each to "+name+" and 1 other. They settled the 10000-coin balance on collection.")
+	whole("the buyer", orderDeliveredFactText(k, name, o, 10000, true), name+" delivered me goods. I settled the 10000-coin balance on collection.")
 }
 
 // The refusals that a seller or a giver reads, where they count goods.
@@ -127,6 +130,7 @@ func TestRefusals_CountGoodsInCatalogWords(t *testing.T) {
 	}{
 		{giftShortfall(w, hannah, goodsOf("flour", 2)), "you can give only 1 of your 3 sacks of flour — the rest is held for a buyer's order."},
 		{quoteKeptForUseError(w.ItemKinds, "flour", 3, 0, SpokenForUpkeep), "the 3 sacks of flour you carry are for the farm's upkeep — not for trade, so you cannot offer them."},
+		{quoteKeptForUseError(w.ItemKinds, "flour", 1, 0, SpokenForUpkeep), "the 1 sack of flour you carry is for the farm's upkeep — not for trade, so you cannot offer it."},
 		{quoteKeptForUseError(w.ItemKinds, "flour", 3, 1, SpokenForUpkeep), "you can spare only 1 sack of flour — the rest you carry are for the farm's upkeep, not for trade. Quote 1 or fewer."},
 		{short, `deliver_order: seller "hannah" has 1 sack of flour, need 2 for order 1`},
 	} {

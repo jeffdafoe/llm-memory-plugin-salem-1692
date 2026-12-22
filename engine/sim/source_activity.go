@@ -1157,7 +1157,10 @@ func SourceActivityCompletionNarration(kinds map[ItemKind]*ItemKindDef, kind Sou
 			// source was spent; making "it's bare now" legible removes that bait and
 			// keeps a later tick from treating the bare bush as still pickable.
 			taken := "all " + yield
-			if qty == 1 {
+			switch {
+			case item == "":
+				taken = "all"
+			case qty == 1:
 				taken = "the " + yield // "all 1 blueberry" is no English
 			}
 			return fmt.Sprintf("You finish gathering%s; you take %s it had — it's bare now and will grow back in time. You now have %s in your pack.", at, taken, yield)

@@ -124,6 +124,12 @@ func TestHarvestCompletion_StampsCompletionWarrant(t *testing.T) {
 	setActorKindNPC(t, w, "hannah")
 	registerSourceActivityHandlers(t, w)
 	placeAt(t, w, "hannah", "bush")
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		world.ItemKinds = map[sim.ItemKind]*sim.ItemKindDef{"berries": {Name: "berries", DisplayLabelPlural: "handfuls of berries"}}
+		return nil, nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
 
 	if _, err := w.Send(sim.StartHarvest("hannah", 2)); err != nil {
 		t.Fatalf("StartHarvest: %v", err)
@@ -133,6 +139,10 @@ func TestHarvestCompletion_StampsCompletionWarrant(t *testing.T) {
 	r, ok := completionWarrant(t, w, "hannah")
 	if !ok {
 		t.Fatal("no SourceActivityCompletedWarrantReason stamped after harvest completion")
+	}
+	// The yield has the words of the world's catalog (LLM-1429).
+	if !strings.Contains(r.NarrationText, "You now have 2 handfuls of berries in your pack.") {
+		t.Errorf("NarrationText = %q, want the yield in the catalog's words", r.NarrationText)
 	}
 	if r.ActivityKind != sim.SourceActivityHarvest {
 		t.Errorf("ActivityKind = %q, want harvest", r.ActivityKind)

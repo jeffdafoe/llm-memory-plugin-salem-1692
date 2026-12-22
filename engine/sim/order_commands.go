@@ -784,8 +784,8 @@ func mintAndFulfillOrderNow(w *World, entry *PayLedgerEntry, seller *Actor, at t
 // buyerSide=true renders the buyer's view ("Hannah delivered me 2
 // bowls of stew"); buyerSide=false renders the seller's view ("I
 // delivered 2 bowls of stew to Jefferey"). For multi-consumer group
-// orders, the seller's view says "...to Jefferey and 2 others" since
-// the SalientFact lives on the buyer↔seller pair specifically.
+// orders, the seller's view says "2 bowls of stew each to Jefferey
+// and 2 others" since the SalientFact lives on the buyer↔seller pair specifically.
 //
 // LLM-357: on a partial-payment commission, balancePaid is the coin that
 // was settled on collection, so both memories carry the whole deal, not
@@ -796,8 +796,15 @@ func orderDeliveredFactText(kinds map[ItemKind]*ItemKindDef, counterpartyName st
 		if buyerSide {
 			fmt.Fprintf(&b, "%s delivered me %s.", counterpartyName, goods)
 		} else {
-			fmt.Fprintf(&b, "I delivered %s to %s", goods, counterpartyName)
-			if others := len(o.ConsumerIDs) - 1; others > 0 {
+			fmt.Fprintf(&b, "I delivered %s", goods)
+			others := len(o.ConsumerIDs) - 1
+			if others > 0 {
+				b.WriteString(" each") // o.Qty is for one person
+			}
+			b.WriteString(" to " + counterpartyName)
+			if others == 1 {
+				b.WriteString(" and 1 other")
+			} else if others > 1 {
 				fmt.Fprintf(&b, " and %d others", others)
 			}
 			b.WriteString(".")
@@ -845,8 +852,13 @@ func recordExpiredDepositFacts(w *World, o *Order, settled expirySettlement, at 
 		goods = countGood(w.ItemKinds, o.Item, o.Qty)
 	}
 	sellerKind, buyerKind, sellerFact, buyerFact := expiredDepositFacts(w, o, settled, buyerName, sellerName, goods)
-	if !fitsFact(sellerFact) || !fitsFact(buyerFact) {
-		_, _, sellerFact, buyerFact = expiredDepositFacts(w, o, settled, buyerName, sellerName, "goods")
+	// Each side on its own: a long name on one side does not take the goods from the other.
+	_, _, shortSeller, shortBuyer := expiredDepositFacts(w, o, settled, buyerName, sellerName, "goods")
+	if !fitsFact(sellerFact) {
+		sellerFact = shortSeller
+	}
+	if !fitsFact(buyerFact) {
+		buyerFact = shortBuyer
 	}
 	if _, err := RecordInteraction(o.SellerID, o.BuyerID, sellerKind, sellerFact, at).Fn(w); err != nil {
 		log.Printf("sim.recordExpiredDepositFacts: seller->buyer order %d: %v", o.ID, err)

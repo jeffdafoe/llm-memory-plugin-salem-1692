@@ -494,6 +494,10 @@ func coins(n int) string {
 }
 
 func qtyItem(p map[string]any, kinds map[sim.ItemKind]*sim.ItemKindDef) string {
+	// An offer for several goods, and the answer to it, has them in a list.
+	if lot := goodsList(p["lines"], kinds); lot != "" {
+		return lot
+	}
 	item := str(p, "item")
 	if item == "" {
 		item = "goods"

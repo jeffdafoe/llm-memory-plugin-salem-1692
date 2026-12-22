@@ -280,8 +280,9 @@ func courtPaidText(in func(mine, theirs string) string, other string, r CourtRec
 	purpose := rowText(r, "for")
 	_, sale := r.Payload["ledger_id"]
 	_, balance := r.Payload["order_balance"]
+	_, carter := r.Payload["carter_leg"] // the carter bought from the shelf: goods, not his words
 	bought := ""
-	if sale || balance {
+	if sale || balance || carter {
 		bought = BoughtInWords(kinds, purpose)
 	}
 	if given == "" {
@@ -309,6 +310,8 @@ func courtPaidText(in func(mine, theirs string) string, other string, r CourtRec
 		if courtPaidAhead(r, rows) {
 			after += ", ahead of time"
 		}
+	case carter:
+		after = " for " + bought
 	case rowText(r, "lodging_grant") != "":
 		after = " for " + purpose
 	case purpose != "":

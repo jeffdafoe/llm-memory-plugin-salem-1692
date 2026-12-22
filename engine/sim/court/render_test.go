@@ -398,6 +398,8 @@ func TestRenderEvent_GoodsInWords(t *testing.T) {
 		{sim.ActionTypeConsumed, good("stew", 2), "Josiah ate or used 2 bowls of stew"},
 		{sim.ActionTypeGathered, with(good("horn_comb", 3), "source", "the Well"), "Josiah gathered 3 horn comb from the Well"}, // not in the catalog
 		{sim.ActionTypeOffered, with(good("flour", 5), "seller", "Hannah", "amount", float64(4)), "Josiah offered Hannah 4 coins for 5 sacks of flour"},
+		{sim.ActionTypeDeclined, map[string]any{"buyer": "Hannah", "item": "", "qty": float64(0), "lines": []any{good("flour", 5), good("stew", 1)}},
+			"Josiah turned down Hannah's offer for 5 sacks of flour, 1 bowl of stew"},
 		// What a sale was for is the engine's own text, in three kinds of row.
 		{sim.ActionTypePaid, map[string]any{"recipient": "Hannah", "amount": float64(9), "for": "5x flour, stew", "ledger_id": float64(7)}, "Josiah paid Hannah 9 coins for 5 sacks of flour and 1 bowl of stew"},
 		{sim.ActionTypePaid, map[string]any{"recipient": "Hannah", "amount": float64(9), "for": "flour", "order_balance": float64(7)}, "Josiah paid Hannah 9 coins for 1 sack of flour"},
