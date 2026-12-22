@@ -46,7 +46,7 @@ type WardWantView struct {
 	Item            sim.ItemKind      // the good to buy (sim.HorseshoeKind)
 	Vendors         []RestockVendor   // where to buy it while away — the move_to destination(s)
 	CoPresentSeller string            // a seller sharing the actor's huddle right now; "" when none
-	SellerStock     int               // what CoPresentSeller holds (0 when none present)
+	SellerStock     int               // what CoPresentSeller can spare (0 when none present)
 	Block           copresentBuyBlock // goad or hold off, from classifyCoPresentBuy
 }
 
@@ -203,9 +203,11 @@ func renderWard(b *strings.Builder, want *WardWantView, place *WardPlaceView) {
 		renderWardSince(b, want.Clause)
 		label := string(want.Item)
 		if want.CoPresentSeller != "" {
-			switch want.Block {
-			case copresentBuyBlockedNoStock, copresentBuyBlockedCoin, copresentBuyBlockedTerms:
+			switch {
+			case want.Block.holdsOff():
 				renderCoPresentBuySoften(b, want.CoPresentSeller, label+"s", want.Block)
+			case want.Block == copresentBuyToOrder:
+				renderCoPresentBuyToOrder(b, want.CoPresentSeller, label+"s", want.Item, want.Pay)
 			default:
 				renderCoPresentBuy(b, want.CoPresentSeller, label+"s", want.Item, 1, want.Pay)
 			}

@@ -105,7 +105,13 @@ func TestOfferIsCommissionShaped(t *testing.T) {
 			if tc.mutate != nil {
 				tc.mutate(e)
 			}
-			if got := offerIsCommissionShaped(tc.seller, e); got != tc.want {
+			snap := &sim.Snapshot{
+				Actors: map[sim.ActorID]*sim.ActorSnapshot{"seller": tc.seller},
+				Recipes: map[sim.ItemKind]*sim.ItemRecipe{
+					"shovel": {OutputItem: "shovel", OutputQty: 1, RateQty: 1, RatePerHours: 4},
+				},
+			}
+			if got := offerIsCommissionShaped(snap, "seller", e); got != tc.want {
 				t.Errorf("offerIsCommissionShaped = %v, want %v", got, tc.want)
 			}
 		})

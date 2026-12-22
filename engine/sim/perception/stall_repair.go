@@ -548,10 +548,12 @@ func renderStallRepairBuy(b *strings.Builder, v *StallRepairBuyView) {
 			// A nail offer already stands with the co-present seller — bide, don't
 			// re-offer (the LLM-64 co-present-offer guard).
 			renderCoPresentBuyPending(b, v.CoPresentSeller, "nail")
-		case v.Block == copresentBuyBlockedNoStock, v.Block == copresentBuyBlockedCoin, v.Block == copresentBuyBlockedTerms:
+		case v.Block.holdsOff():
 			// LLM-297: seller has no stock / the purse can't take it on / the negotiation
 			// has dead-ended — soften to a hold-off instead of goading the buy.
 			renderCoPresentBuySoften(b, v.CoPresentSeller, "nails", v.Block)
+		case v.Block == copresentBuyToOrder:
+			renderCoPresentBuyToOrder(b, v.CoPresentSeller, "nails", sim.NailItemKind, v.Pay)
 		case v.SellerStock > 0 && v.SellerStock < v.NailsShort:
 			// LLM-297: he can't cover the whole shortfall — cap the ask at what he holds
 			// so the "qty up to N" never exceeds his stock (the live case: the buyer needed
