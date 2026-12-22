@@ -53,7 +53,8 @@ jobs:
 
             - name: Install Godot 4.8 (headless)
               # Pin the release checksum — a downloaded binary is executed below.
-              # Must match infrastructure/group_vars/all.yml godot_version: the
+              # The version and the checksum must match godot_version and
+              # godot_sha512 in infrastructure/group_vars/all.yml: the
               # production client is exported by that version on the VPS, so a
               # skew here means CI tests a different engine than ships.
               run: |

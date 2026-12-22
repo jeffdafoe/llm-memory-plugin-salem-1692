@@ -37,7 +37,7 @@ const MaxPayAmount = math.MaxInt32
 //
 //   - recipientName trimmed, non-empty
 //   - amount >= 1 and <= MaxPayAmount (re-checked here)
-//   - forText trimmed and control-char-rejected; its length is capped by the caller
+//   - forText control-char-rejected and length-capped (it is put on one line here)
 //
 // World-state pre-conditions checked here:
 //
@@ -72,6 +72,11 @@ const MaxPayAmount = math.MaxInt32
 func Pay(buyerID ActorID, recipientName string, amount int, forText string, at time.Time) Command {
 	return Command{
 		Fn: func(w *World) (any, error) {
+			// Before any use of it: the checks below, the event and the facts all
+			// get the payer's words on one line (LLM-1450). Not capped here, so that
+			// the checks read all of it; the facts cut it to what they have room for.
+			forText, _ := SanitizeText(forText, 0)
+
 			// Re-validate amount inside the Command Fn — Pay is exported,
 			// so non-handler callers (tests, admin paths) could otherwise
 			// pass amount<=0 (mint coins via negative-amount underflow on
@@ -360,7 +365,7 @@ func Pay(buyerID ActorID, recipientName string, amount int, forText string, at t
 
 			// Bidirectional relationship writes. Texts mirror v1's
 			// recordPayInteractions: first person from each actor's POV,
-			// optional ForText folded in.
+			// optional ForText quoted at the end.
 			buyerName := buyer.DisplayName
 			sellerName := seller.DisplayName
 			buyerFact := payFactText("I", "paid", sellerName, amount, forText)
@@ -516,21 +521,13 @@ func findHuddlePeerByWorkplaceName(w *World, buyerID ActorID, huddleID HuddleID,
 
 // payFactText renders the SalientFact text for a pay write. Both sides use
 // the same shape — the caller supplies the subject ("I" / buyer name) and
-// the object ("seller name" / "me"). ForText is folded in as " for {trim}"
-// when non-empty (handler-trimmed already, but defensive).
+// the object ("seller name" / "me"). ForText is the payer's own words, and it
+// stands in quote marks at the end when non-empty.
 //
 //	payFactText("I",       "paid", "Ezekiel", 5, "")    → "I paid Ezekiel 5 coins."
-//	payFactText("Hannah",  "paid", "me",      5, "ale") → "Hannah paid me 5 coins for ale."
+//	payFactText("Hannah",  "paid", "me",      5, "ale") → `Hannah paid me 5 coins, with the words "ale".`
 func payFactText(subject, verb, object string, amount int, forText string) string {
-	for_ := strings.TrimSpace(forText)
-	coins := "coins"
-	if amount == 1 {
-		coins = "coin"
-	}
-	if for_ == "" {
-		return fmt.Sprintf("%s %s %s %d %s.", subject, verb, object, amount, coins)
-	}
-	return fmt.Sprintf("%s %s %s %d %s for %s.", subject, verb, object, amount, coins, for_)
+	return factWithWords(fmt.Sprintf("%s %s %s %s", subject, verb, object, coinsPhrase(amount)), withTheWords, forText)
 }
 
 // coinsPhrase voices a coin count with the right singular. Shared by the estate-rate

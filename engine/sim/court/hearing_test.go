@@ -521,7 +521,7 @@ func TestHearingModelFails(t *testing.T) {
 			says("The court is open."), callsOn("Josiah Thorne", "What do you say?"), fails, rules())
 		d.wantSaid("The court is open.", complaint, "What do you say?", rulingWords, lastWords)
 		again := lastText(d.requests[len(d.requests)-1])
-		for _, want := range []string{"- Magistrate: " + complaint, "- Magistrate: What do you say?", "- Josiah Thorne: I never had a ledger.", secondSession, "the court is yours"} {
+		for _, want := range []string{"- Magistrate: " + sim.QuoteWords(complaint), `- Magistrate: "What do you say?"`, `- Josiah Thorne: "I never had a ledger."`, secondSession, "the court is yours"} {
 			if !strings.Contains(again, want) {
 				t.Errorf("the second session is told, without %q:\n%s", want, again)
 			}

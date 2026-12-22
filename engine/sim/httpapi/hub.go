@@ -61,6 +61,10 @@ const (
 	// when the hub is not running; the handler then closes the socket instead
 	// of holding the upgraded connection forever.
 	registerWait = 5 * time.Second
+	// maxClientsPerLogin bounds the open connections of one login (LLM-1451).
+	// Each browser tab holds one, and one whose network died still counts until
+	// its ping fails, about a minute later.
+	maxClientsPerLogin = 10
 )
 
 // Hub fans world events out to all connected WebSocket clients.
@@ -78,6 +82,9 @@ type Hub struct {
 	broadcast  chan hubFrame
 	register   chan *client
 	unregister chan *client
+	// loginEnded takes the clients whose token no longer holds (see
+	// client.loginLoop). Unbuffered: a client gives up when it disconnects.
+	loginEnded chan *client
 	// done is closed when Run returns. Read pumps select on it so a client
 	// disconnecting during shutdown doesn't block forever sending to
 	// unregister after the hub goroutine has already exited.
@@ -85,21 +92,23 @@ type Hub struct {
 
 	// Delivery counters (WORK-434), surfaced via Stats() on /umbilical/state.
 	// framesBroadcast / framesDropped are touched on the WORLD goroutine (Handle);
-	// clientsEvicted / clientsConnected on the HUB goroutine (Run). Stats() reads
-	// them from an HTTP-handler goroutine, so all four are atomic. Cumulative
+	// the clients* ones on the HUB goroutine (Run). Stats() reads
+	// them from an HTTP-handler goroutine, so all are atomic. Cumulative
 	// since engine start (clientsConnected is the live count), reset on restart —
 	// in-memory, no durability need, same posture as the telemetry/error rings.
-	framesBroadcast  atomic.Uint64
-	framesDropped    atomic.Uint64
-	clientsEvicted   atomic.Uint64
-	clientsConnected atomic.Int64
+	framesBroadcast   atomic.Uint64
+	framesDropped     atomic.Uint64
+	clientsEvicted    atomic.Uint64
+	clientsOverLimit  atomic.Uint64
+	clientsLoginEnded atomic.Uint64
+	clientsConnected  atomic.Int64
 
 	// connectedLogins refcounts the login of every live WS client (LLM-342), so
 	// the PC presence heartbeat (sim.RunPCPresenceHeartbeat) can tell which PCs
 	// currently hold a socket. Refcounted because one player may hold several
 	// sockets (multiple tabs); a login stays present until its last socket drops.
-	// Mutated only under mu — written from the hub goroutine (register /
-	// unregister / slow-consumer eviction), read from the heartbeat goroutine via
+	// Mutated only under mu — written from the hub goroutine (register, and
+	// every way a client leaves the set), read from the heartbeat goroutine via
 	// ConnectedLogins. Separate from the mutex-free clients map, which the hub
 	// goroutine owns exclusively; only this cross-goroutine view needs the lock.
 	mu              sync.Mutex
@@ -113,6 +122,10 @@ type Hub struct {
 	// registerWait is the registration deadline (the constant of the same
 	// name). Tests shorten it the same way.
 	registerWait time.Duration
+	// maxPerLogin and loginCheckPeriod are maxClientsPerLogin and the constant
+	// loginCheckPeriod in client.go. Tests change them the same way.
+	maxPerLogin      int
+	loginCheckPeriod time.Duration
 }
 
 // NewHub builds a hub that translates events via translate. Panics on a nil
@@ -122,15 +135,18 @@ func NewHub(translate EventTranslator) *Hub {
 		panic("httpapi: NewHub requires a non-nil translator")
 	}
 	return &Hub{
-		translate:       translate,
-		broadcast:       make(chan hubFrame, broadcastBuffer),
-		register:        make(chan *client, regBuffer),
-		unregister:      make(chan *client, regBuffer),
-		done:            make(chan struct{}),
-		connectedLogins: make(map[string]int),
-		writeWait:       writeWait,
-		pingPeriod:      pingPeriod,
-		registerWait:    registerWait,
+		translate:        translate,
+		broadcast:        make(chan hubFrame, broadcastBuffer),
+		register:         make(chan *client, regBuffer),
+		unregister:       make(chan *client, regBuffer),
+		loginEnded:       make(chan *client),
+		done:             make(chan struct{}),
+		connectedLogins:  make(map[string]int),
+		writeWait:        writeWait,
+		pingPeriod:       pingPeriod,
+		registerWait:     registerWait,
+		maxPerLogin:      maxClientsPerLogin,
+		loginCheckPeriod: loginCheckPeriod,
 	}
 }
 
@@ -223,8 +239,32 @@ func (h *Hub) Handle(_ *sim.World, evt sim.Event) {
 // Every mutation of the clients map happens here, in this one goroutine, so the
 // map needs no mutex. The world goroutine only ever does a channel send onto
 // broadcast; HTTP-handler goroutines only ever send onto register/unregister.
+//
+// The same goroutine enforces the limit of open connections per login, so the
+// count is exact however many connects arrive at once. (The socket of a client
+// that was removed can take some seconds more to close.) A login over the limit
+// loses its oldest connection; the new one is not refused. A player whose
+// network drops again and again has dead connections that still count for about
+// a minute, and refusing would lock that player out for that time.
 func (h *Hub) Run(ctx context.Context) {
 	clients := make(map[*client]struct{})
+	var accepted uint64
+	// remove takes c out of the set and has its write pump close the socket,
+	// with cause as the reason (nil when the peer left by itself). It reports
+	// false if c is not in the set, so that a client which two sides give up
+	// is closed and uncounted exactly once.
+	remove := func(c *client, cause *closeCause) bool {
+		if _, ok := clients[c]; !ok {
+			return false
+		}
+		delete(clients, c)
+		// Before the close: the write pump looks at cause when send ends.
+		c.cause.Store(cause)
+		close(c.send)
+		h.untrackLogin(c.login)
+		h.clientsConnected.Store(int64(len(clients)))
+		return true
+	}
 	defer func() {
 		// No client is serviced after this point, so none counts as connected.
 		// Clear the cross-goroutine view first: a client the hub accepted just
@@ -251,8 +291,26 @@ func (h *Hub) Run(ctx context.Context) {
 			// the registration sat in the buffer. The compare-and-swap fails in
 			// that case and the client is dropped: nothing was counted for it.
 			if c.regState.CompareAndSwap(regPending, regAccepted) {
-				clients[c] = struct{}{}
+				// Counted before the oldest one goes, so that the login does not
+				// look disconnected in between.
 				h.trackLogin(c.login)
+				held := 0
+				var oldest *client
+				for other := range clients {
+					if other.login == c.login {
+						held++
+						if oldest == nil || other.seq < oldest.seq {
+							oldest = other
+						}
+					}
+				}
+				if held >= h.maxPerLogin && oldest != nil {
+					remove(oldest, closeOverLimit)
+					h.clientsOverLimit.Add(1)
+				}
+				accepted++
+				c.seq = accepted
+				clients[c] = struct{}{}
 				h.clientsConnected.Store(int64(len(clients)))
 				// Acknowledge the registration (LLM-1004). The handler waits
 				// for this before it starts the client's pumps. From here on the
@@ -261,17 +319,14 @@ func (h *Hub) Run(ctx context.Context) {
 				close(c.registered)
 			}
 		case c := <-h.unregister:
-			// Guarded so an already-evicted client (slow-consumer path below)
-			// isn't closed twice when its read pump later unregisters it — and so
-			// its login refcount is decremented exactly once.
-			if _, ok := clients[c]; ok {
-				delete(clients, c)
-				close(c.send)
-				h.untrackLogin(c.login)
-				h.clientsConnected.Store(int64(len(clients)))
+			// A no-op for a client the hub closed itself: its read pump still
+			// unregisters it later.
+			remove(c, nil)
+		case c := <-h.loginEnded:
+			if remove(c, closeLoginEnded) {
+				h.clientsLoginEnded.Add(1)
 			}
 		case f := <-h.broadcast:
-			evicted := false
 			for c := range clients {
 				if f.target != "" && c.login != f.target {
 					continue
@@ -282,15 +337,9 @@ func (h *Hub) Run(ctx context.Context) {
 					// Slow consumer: evict. Closing send makes the write pump
 					// emit a close frame and exit; the read pump then errors and
 					// tries to unregister, which is a no-op (already deleted).
-					delete(clients, c)
-					close(c.send)
-					h.untrackLogin(c.login)
+					remove(c, closeSlow)
 					h.clientsEvicted.Add(1)
-					evicted = true
 				}
-			}
-			if evicted {
-				h.clientsConnected.Store(int64(len(clients)))
 			}
 		}
 	}
@@ -311,24 +360,32 @@ func (h *Hub) Run(ctx context.Context) {
 //     do.
 //   - clients_evicted: slow-consumer evictions — a client whose own send buffer
 //     filled and was dropped (cumulative).
+//   - clients_over_limit: connections closed because their login had opened more
+//     than maxClientsPerLogin (cumulative).
+//   - clients_login_ended: connections closed because their token stopped being
+//     valid while they were open (cumulative).
 //   - clients_connected: WS clients connected right now.
 type WSDeliveryStatsDTO struct {
-	FramesBroadcast  uint64 `json:"frames_broadcast"`
-	FramesDropped    uint64 `json:"frames_dropped"`
-	ClientsEvicted   uint64 `json:"clients_evicted"`
-	ClientsConnected int64  `json:"clients_connected"`
+	FramesBroadcast   uint64 `json:"frames_broadcast"`
+	FramesDropped     uint64 `json:"frames_dropped"`
+	ClientsEvicted    uint64 `json:"clients_evicted"`
+	ClientsOverLimit  uint64 `json:"clients_over_limit"`
+	ClientsLoginEnded uint64 `json:"clients_login_ended"`
+	ClientsConnected  int64  `json:"clients_connected"`
 }
 
 // Stats snapshots the hub's delivery counters. Safe to call from any goroutine
-// (all fields atomic). The four loads are independent, so the snapshot is
+// (all fields atomic). The loads are independent, so the snapshot is
 // near-consistent rather than a single atomic instant — fine for an operator
 // health read.
 func (h *Hub) Stats() WSDeliveryStatsDTO {
 	return WSDeliveryStatsDTO{
-		FramesBroadcast:  h.framesBroadcast.Load(),
-		FramesDropped:    h.framesDropped.Load(),
-		ClientsEvicted:   h.clientsEvicted.Load(),
-		ClientsConnected: h.clientsConnected.Load(),
+		FramesBroadcast:   h.framesBroadcast.Load(),
+		FramesDropped:     h.framesDropped.Load(),
+		ClientsEvicted:    h.clientsEvicted.Load(),
+		ClientsOverLimit:  h.clientsOverLimit.Load(),
+		ClientsLoginEnded: h.clientsLoginEnded.Load(),
+		ClientsConnected:  h.clientsConnected.Load(),
 	}
 }
 

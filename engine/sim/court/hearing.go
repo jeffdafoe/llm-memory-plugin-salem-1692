@@ -363,7 +363,7 @@ func (s *session) listen(ctx context.Context) {
 	view := res.(sim.CourtTestimonyView)
 	for _, l := range view.Lines {
 		if !l.Asked && !sim.IsMagistrateActorID(l.ID) {
-			h.asides = append(h.asides, personName(h.people, l.ID, l.Name)+": \""+l.Text+"\"")
+			h.asides = append(h.asides, personName(h.people, l.ID, l.Name)+": "+sim.QuoteWords(l.Text))
 		}
 	}
 	h.heardTo = view.Last

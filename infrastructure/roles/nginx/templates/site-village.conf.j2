@@ -26,6 +26,10 @@ limit_req_zone $binary_remote_addr zone=village_login:10m rate=1r/s;
 limit_req_zone $village_api_key zone=village_api:10m rate=30r/s;
 limit_req_zone $village_umbilical_key zone=village_umbilical:10m rate=20r/s;
 
+# Connections with a request in progress, per address (LLM-1453). A live
+# connection of the game counts for as long as it is open.
+limit_conn_zone $binary_remote_addr zone=village_conn:10m;
+
 # HTTP -> HTTPS redirect
 server {
     listen 80;
@@ -47,6 +51,11 @@ server {
     index index.html;
 
     limit_req_status 429;
+    # A browser has up to about 7 requests in progress here (6 over HTTP/1.1, and
+    # the live connection), so this leaves room for a household. The llm-memory
+    # site has the same limit.
+    limit_conn village_conn 100;
+    limit_conn_status 429;
 
     # The login and the logout are the only llm-memory endpoints the game uses.
     # X-Forwarded-For is the caller's address alone, which is what llm-memory
@@ -111,6 +120,8 @@ server {
         add_header X-Frame-Options "SAMEORIGIN" always;
         add_header X-Content-Type-Options "nosniff" always;
         add_header X-XSS-Protection "1; mode=block" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Strict-Transport-Security "max-age=86400; includeSubDomains" always;
     }
 
     # Godot build artifacts — the browser keeps a copy but revalidates it on
@@ -124,6 +135,11 @@ server {
         add_header Cache-Control "no-cache, must-revalidate" always;
         add_header Pragma "no-cache" always;
         add_header Expires 0 always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-XSS-Protection "1; mode=block" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Strict-Transport-Security "max-age=86400; includeSubDomains" always;
         try_files $uri =404;
     }
 
@@ -131,11 +147,19 @@ server {
     # a browser may keep an old copy by heuristic. "/" and the SPA fallback both
     # land here by internal redirect. An add_header in a location drops the
     # server-level ones, so the security headers are repeated.
+    #
+    # The Content-Security-Policy only reports (LLM-1453): the browser writes a
+    # line to its console for each thing the policy would stop, and stops
+    # nothing. Godot's page has its script and style inline, the engine is
+    # WebAssembly, and the client calls JavaScriptBridge.eval.
     location = /index.html {
         add_header Cache-Control "no-cache, must-revalidate" always;
         add_header X-Frame-Options "SAMEORIGIN" always;
         add_header X-Content-Type-Options "nosniff" always;
         add_header X-XSS-Protection "1; mode=block" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Strict-Transport-Security "max-age=86400; includeSubDomains" always;
+        add_header Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'" always;
         try_files $uri =404;
     }
 
@@ -148,6 +172,8 @@ server {
     add_header X-Frame-Options "SAMEORIGIN" always;
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-XSS-Protection "1; mode=block" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Strict-Transport-Security "max-age=86400; includeSubDomains" always;
 
     access_log /var/log/nginx/village_access.log;
     error_log /var/log/nginx/village_error.log;

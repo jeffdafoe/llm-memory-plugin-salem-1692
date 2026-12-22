@@ -70,11 +70,19 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The verified principal's login, refcounted by the hub for the PC presence
-	// heartbeat (LLM-342). A valid token always carries a User, but guard the
-	// deref — an empty login is simply never tracked.
-	login := ""
-	if res.User != nil {
-		login = res.User.Username
+	// heartbeat (LLM-342). A valid token always names one. An answer without a
+	// name is not a usable answer: no limit per player could hold.
+	login := loginName(res)
+	if login == "" {
+		writeAuthError(w, "service")
+		return
+	}
+	// Each connect runs a world command (the stamp below). Counted per player,
+	// so it comes after the token check, and before the upgrade, so a refused
+	// client gets a plain 429. The game tries again every 3 seconds.
+	if !s.pcConnectLimiter.allow(login) {
+		writeError(w, http.StatusTooManyRequests, "too many connections, wait a moment")
+		return
 	}
 	conn, err := websocket.Accept(w, r, acceptOptions)
 	if err != nil {
@@ -99,6 +107,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		readDone:   make(chan struct{}),
 		registered: make(chan struct{}),
 		token:      token, // already verified above
+		auth:       s.auth,
 		login:      login,
 	}
 	// Queue the hello frame before registering so it is the first data frame
@@ -177,6 +186,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	go c.writePump()
 	go c.readPump()
 	go c.pingLoop()
+	go c.loginLoop()
 	// Stamp presence immediately on connect (LLM-342). The heartbeat only
 	// re-stamps on its next tick, so a freshly connected or reconnected PC —
 	// whose LastPCSeenAt is nil (never attached this session) or already stale

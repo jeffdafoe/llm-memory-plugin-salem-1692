@@ -150,6 +150,11 @@ check_godot() {
         pins+=("$workflow=$version")
     done
     compare_pins "Godot" "$latest" "${pins[@]}"
+    # The program's checksum has a copy in each file. No "latest" to compare
+    # with, so this only checks that the copies agree.
+    compare_pins "Godot checksum" "" \
+        "infrastructure/group_vars/all.yml godot_sha512=$(yaml_var infrastructure/group_vars/all.yml godot_sha512)" \
+        "$workflow EXPECTED_SHA512=$(sed -nE 's/^[[:space:]]*EXPECTED_SHA512="([0-9a-f]+)"$/\1/p' "$ROOT/$workflow")"
 }
 
 # check_eol PRODUCT NAME "where=major"...

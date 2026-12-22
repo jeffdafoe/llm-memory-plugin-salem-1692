@@ -137,7 +137,7 @@ func renderInRoom(there sim.CourtAttendance, wanted []sim.CourtVillager, h *hear
 	if len(said) > 0 {
 		b.WriteString("\nWhat has been said before the court on this matter:\n")
 		for _, l := range said {
-			fmt.Fprintf(&b, "- %s: %s\n", personName(there.Room.People, l.ID, l.Name), l.Text)
+			fmt.Fprintf(&b, "- %s: %s\n", personName(there.Room.People, l.ID, l.Name), sim.QuoteWords(l.Text))
 		}
 	}
 	if h.more > 0 {
@@ -212,7 +212,9 @@ func renderReply(r sim.CourtReply) string {
 	for _, a := range r.Answers {
 		name := personName([]sim.CourtPerson{a.Who}, a.Who.ID, a.Who.Name)
 		if a.Outcome == sim.CourtAnswered {
-			lines = append(lines, name+": \""+strings.Join(a.Words, " ")+"\"")
+			// A newcomer types what he likes, line breaks too: on one line and in quote
+			// marks, it cannot pass for the answer of somebody else (LLM-1450).
+			lines = append(lines, name+": "+sim.QuoteWords(strings.Join(a.Words, " ")))
 			continue
 		}
 		byOutcome[a.Outcome] = append(byOutcome[a.Outcome], name)

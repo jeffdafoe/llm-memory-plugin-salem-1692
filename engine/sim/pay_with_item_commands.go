@@ -278,6 +278,9 @@ func PayWithItem(
 ) Command {
 	return Command{
 		Fn: func(w *World) (any, error) {
+			// The buyer's words go on from here on one line (LLM-1450).
+			forText := cleanPayMessage(forText)
+
 			// The entrance name for the unknown-item log lines (LLM-1043). Read
 			// here, before the opts validation below, because the item lookups
 			// run first; that validation still rejects more than one value.
@@ -2431,7 +2434,7 @@ func declinePayCommand(callerID ActorID, ledgerID LedgerID, reason string, at ti
 					ledgerID, entry.State,
 				)
 			}
-			normalizedReason := truncatePayMessage(reason)
+			normalizedReason := cleanPayMessage(reason)
 			return finalizePayLedgerTerminal(w, entry, PayTerminalStateDeclined, normalizedReason, at), nil
 		},
 	}
@@ -2573,7 +2576,7 @@ func CounterPay(callerID ActorID, ledgerID LedgerID, counterAmount int, counterP
 				return state, err
 			}
 
-			normalizedMessage := truncatePayMessage(message)
+			normalizedMessage := cleanPayMessage(message)
 			entry.State = PayLedgerStateCountered
 			entry.CounterAmount = counterAmount
 			entry.CounterPayItems = cloneItemKindQtys(resolvedCounterItems)
@@ -2663,7 +2666,7 @@ func WithdrawPay(callerID ActorID, ledgerID LedgerID, message string, at time.Ti
 					ledgerID, entry.State,
 				)
 			}
-			normalizedMessage := truncatePayMessage(message)
+			normalizedMessage := cleanPayMessage(message)
 			return finalizePayLedgerTerminal(w, entry, PayTerminalStateWithdrawnByBuyer, normalizedMessage, at), nil
 		},
 	}
@@ -3302,22 +3305,20 @@ func effectivePayConsumerCount(consumerIDs []ActorID) int {
 	return len(consumerIDs)
 }
 
-// truncatePayMessage trims surrounding whitespace and caps to
-// MaxPayMessageRunes, MARKED when it has to cut (LLM-405). The handler intake
-// also trims + validates control characters, and REJECTS an over-cap message
-// outright rather than shortening it, so on the tool path this never fires —
-// it is defense-in-depth for non-handler callers (seeded entries, PC routes,
-// future writers).
+// cleanPayMessage is where the words that a player or a villager adds to a deal enter
+// the engine: the "for" note of an offer or a gift, a decline reason, a counter message,
+// a withdraw note. It puts them on one line (LLM-1450: a line break in a note could
+// write lines of its own into the memory prompt; pc/pay takes line breaks, and so do the
+// seller's tools) and caps them to MaxPayMessageRunes, MARKED when it has to cut
+// (LLM-405). A bare payment (Pay) does the first half itself: its checks read the note.
 //
-// It marks anyway. The message reaches a human through the operator console,
-// and — for a gift's "for" note, the fourth caller — it reaches an NPC through
-// the gave/received_gift relationship facts. Neither reader can tell a clipped
-// note from a whole one without the marker.
-func truncatePayMessage(s string) string {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return ""
-	}
+// The handler intake REJECTS an over-cap message outright rather than shortening it,
+// so on those paths the cut never fires — it is defense-in-depth for non-handler
+// callers. It marks anyway: the words reach a human through the operator console and
+// an NPC through the relationship facts, and neither reader can tell a clipped note
+// from a whole one without the marker.
+func cleanPayMessage(s string) string {
+	s, _ = SanitizeText(s, 0)
 	return capRunesMarked(s, MaxPayMessageRunes)
 }
 
@@ -4607,8 +4608,8 @@ func actorDisplayName(w *World, id ActorID) string {
 // of 5 coins toward the 15 coins agreed for 1 shovel." The balance gets its own
 // fact when it is paid (LLM-1184).
 //
-// forText is folded in as " for <trim>" before the final period when
-// non-empty (mirrors PR B's payFactText).
+// forText is the buyer's own words, and it stands in quote marks at the end when
+// non-empty (mirrors payFactText): `... for 2 bowls of stew, with the words "my thanks".`
 func payAcceptedFactText(kinds map[ItemKind]*ItemKindDef, buyerName, sellerName string, amount, charge int, payItems []ItemKindQty, goods []QuoteLine, consumerCount int, forText string, buyerSide bool) string {
 	subject, object, verb := buyerName, sellerName, "paid"
 	if buyerSide {
@@ -4616,11 +4617,7 @@ func payAcceptedFactText(kinds map[ItemKind]*ItemKindDef, buyerName, sellerName 
 	} else {
 		object = "me"
 	}
-	note := "."
-	if forText = strings.TrimSpace(forText); forText != "" {
-		note = " for " + forText + "."
-	}
-	return fitPayFact(note, func(most int) string {
+	return fitPayFact(withTheWords, forText, func(most int) string {
 		payment := formatPaymentNaming(kinds, amount, payItems, most)
 		if charge < amount {
 			payment = fmt.Sprintf("a deposit of %s toward the %s agreed", formatPayment(nil, charge, nil), payment)
@@ -4632,17 +4629,13 @@ func payAcceptedFactText(kinds map[ItemKind]*ItemKindDef, buyerName, sellerName 
 // payDeclinedFactText renders a SalientFact for a declined offer.
 //
 //	buyerSide=true:  "Aldous declined my offer of 5 coins for 2 bowls of stew."
-//	                  + " Reason: <reason>." when reason non-empty.
+//	                  + ` Reason: "<reason>".` when reason non-empty.
 //	buyerSide=false: "I declined Hannah's offer of 5 coins for 2 bowls of stew."
-//	                  + " Reason: <reason>." when reason non-empty.
+//	                  + ` Reason: "<reason>".` when reason non-empty.
 //
 // payItems folds the barter goods into the offer phrase (ZBBS-HOME-393).
 func payDeclinedFactText(kinds map[ItemKind]*ItemKindDef, buyerName, sellerName string, amount int, payItems []ItemKindQty, goods []QuoteLine, reason string, buyerSide bool) string {
-	note := "."
-	if reason != "" {
-		note = ". Reason: " + reason + "."
-	}
-	return fitPayFact(note, func(most int) string {
+	return fitPayFact(". Reason: ", reason, func(most int) string {
 		offer := formatPaymentNaming(kinds, amount, payItems, most) + forGoodsFact(kinds, goods, 1, most)
 		if buyerSide {
 			return fmt.Sprintf("%s declined my offer of %s", sellerName, offer)
@@ -4654,19 +4647,15 @@ func payDeclinedFactText(kinds map[ItemKind]*ItemKindDef, buyerName, sellerName 
 // payCounteredFactText renders a SalientFact for a counter.
 //
 //	buyerSide=true:  "Aldous countered my offer of 5 coins for 2 bowls of stew with 7 coins."
-//	                  + " Note: <message>." when message non-empty.
+//	                  + ` Note: "<message>".` when message non-empty.
 //	buyerSide=false: "I countered Hannah's offer of 5 coins for 2 bowls of stew with 7 coins."
-//	                  + " Note: <message>." when message non-empty.
+//	                  + ` Note: "<message>".` when message non-empty.
 //
 // originalPayItems / counterPayItems fold the barter goods into the offer
 // and counter phrases respectively (ZBBS-HOME-393), so a goods haggle reads
 // "Aldous countered my offer of 5 nails for 2 bowls of stew with 6 nails."
 func payCounteredFactText(kinds map[ItemKind]*ItemKindDef, buyerName, sellerName string, originalAmount int, originalPayItems []ItemKindQty, counterAmount int, counterPayItems []ItemKindQty, goods []QuoteLine, message string, buyerSide bool) string {
-	note := "."
-	if message != "" {
-		note = ". Note: " + message + "."
-	}
-	return fitPayFact(note, func(most int) string {
+	return fitPayFact(". Note: ", message, func(most int) string {
 		offer := formatPaymentNaming(kinds, originalAmount, originalPayItems, most) + forGoodsFact(kinds, goods, 1, most)
 		counter := formatPaymentNaming(kinds, counterAmount, counterPayItems, most)
 		if buyerSide {

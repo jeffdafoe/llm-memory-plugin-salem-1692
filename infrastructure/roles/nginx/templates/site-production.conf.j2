@@ -1,5 +1,7 @@
 # {{ server_name }}
-# ZBBS — Go engine for API, static files for clients
+# Retired: the village has its own host (site-village.conf.j2). Do not add a
+# proxy_pass to the engine here. The request limits are in the village site
+# only, so a second way in would go around them (LLM-1449).
 
 # HTTP → HTTPS redirect
 server {
@@ -18,57 +20,20 @@ server {
     include /etc/letsencrypt/options-ssl-nginx.conf;
     ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
 
-    root {{ project_root }}/clients/landing;
-    index index.html;
-
-    # API — proxy to Go engine
-    location /api/ {
-        proxy_pass http://127.0.0.1:{{ engine_port }};
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
+    # Not a redirect: a script would follow it without its Authorization header,
+    # and with a POST changed to a GET, and then fail with a misleading error.
+    location /api {
+        return 410;
     }
 
-    location = /api {
-        return 301 /api/;
-    }
-
-    # Locations with alias do not use try_files: the two together hit
-    # CVE-2026-125283 in nginx before 1.30.7. A plain alias location already
-    # serves the file, the directory index, or a 404.
-
-    # Terminal client
-    location /terminal/ {
-        alias {{ project_root }}/clients/terminal/dist/;
-    }
-
-    location = /terminal {
-        return 301 /terminal/;
-    }
-
-    # Admin pages
-    location /admin/assets/ {
-        alias {{ project_root }}/clients/admin/assets/;
-    }
-
-    location = /admin/assets {
-        return 301 /admin/assets/;
-    }
-
-    # Village client. SPA fallback: a missing file gets index.html with 200.
-    location /village/ {
-        alias {{ project_root }}/clients/village/dist/;
-        error_page 404 = /village/index.html;
-    }
-
-    location = /village {
-        return 301 /village/;
-    }
-
-    # Landing page fallback
+    # Always to the front page. The old paths mean nothing on the village host:
+    # /village/ would get the village page there, but not its build files.
     location / {
-        try_files $uri $uri/ =404;
+{% if village_server_name is defined %}
+        return 301 https://{{ village_server_name }}/;
+{% else %}
+        return 410;
+{% endif %}
     }
 
     # Security headers

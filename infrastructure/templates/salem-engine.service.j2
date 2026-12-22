@@ -36,6 +36,16 @@ RestartSec=5
 # the deploy's synchronize step deletes unknown files under engine/.
 StateDirectory=salem-engine
 StateDirectoryMode=0750
+# LLM-1453: the engine gets no more of the server than it uses. Its
+# StateDirectory is the only place where it can write a file that stays: the rest
+# of the disk is read-only to it, home directories are hidden, and /tmp and
+# /var/tmp are its own and are deleted when it stops. Neither it nor a program it
+# starts can gain new privileges. An engine that must write anywhere else needs a
+# ReadWritePaths= here first.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
 
 [Install]
 WantedBy=multi-user.target

@@ -18,6 +18,11 @@ const (
 	pcActionRateMax = 300
 	// pcSpeechRateMax is one line every two seconds for a whole minute.
 	pcSpeechRateMax = 30
+	// pcConnectRateMax bounds how often a player opens a live connection
+	// (LLM-1451, handleEvents): each one runs a world command too. A tab that
+	// loses its connection tries again after 3 seconds, so one tab on a very bad
+	// network opens at most 20 a minute.
+	pcConnectRateMax = 60
 )
 
 // playerAction wraps a pc/* handler that runs a world command: requireAuth plus

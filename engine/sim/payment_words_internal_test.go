@@ -82,16 +82,16 @@ func TestPayFacts_NameGoodsInCatalogWords(t *testing.T) {
 	iron, ironAndWater := goodsOf("iron", 1), goodsOf("iron", 2, "water", 1)
 	flour, lot := saleOf("flour", 1), saleOf("flour", 5, "meat", 2)
 	for _, tc := range []struct{ name, got, want string }{
-		// No goods in the sentence: as before, to the byte.
+		// No goods in the sentence. The other party's own words stand in quote marks.
 		{"accepted, coins", payAcceptedFactText(k, hannah, josiah, 5, 5, nil, nil, 0, "", true), "I paid Josiah Thorne 5 coins."},
-		{"accepted, a coin, with words", payAcceptedFactText(k, hannah, josiah, 1, 1, nil, nil, 0, " my thanks ", false), "Hannah Boggs paid me 1 coin for my thanks."},
-		{"declined, coins", payDeclinedFactText(k, hannah, josiah, 5, nil, nil, "too low", true), "Josiah Thorne declined my offer of 5 coins. Reason: too low."},
-		{"countered, coins", payCounteredFactText(k, hannah, josiah, 5, nil, 7, nil, nil, "a fair price", false), "I countered Hannah Boggs's offer of 5 coins with 7 coins. Note: a fair price."},
+		{"accepted, a coin, with words", payAcceptedFactText(k, hannah, josiah, 1, 1, nil, nil, 0, " my thanks ", false), `Hannah Boggs paid me 1 coin, with the words "my thanks".`},
+		{"declined, coins", payDeclinedFactText(k, hannah, josiah, 5, nil, nil, "too low", true), `Josiah Thorne declined my offer of 5 coins. Reason: "too low".`},
+		{"countered, coins", payCounteredFactText(k, hannah, josiah, 5, nil, 7, nil, nil, "a fair price", false), `I countered Hannah Boggs's offer of 5 coins with 7 coins. Note: "a fair price".`},
 
 		{"accepted, coins for a good", payAcceptedFactText(k, hannah, josiah, 5, 5, nil, flour, 1, "", true), "I paid Josiah Thorne 5 coins for 1 sack of flour."},
 		{"accepted, goods", payAcceptedFactText(k, hannah, josiah, 0, 0, iron, flour, 1, "", true), "I paid Josiah Thorne 1 bar of iron for 1 sack of flour."},
 		{"accepted, goods and coins for a lot", payAcceptedFactText(k, hannah, josiah, 3, 3, iron, lot, 1, "the winter", false),
-			"Hannah Boggs paid me 1 bar of iron and 3 coins for 5 sacks of flour and 2 cuts of meat for the winter."},
+			`Hannah Boggs paid me 1 bar of iron and 3 coins for 5 sacks of flour and 2 cuts of meat, with the words "the winter".`},
 		{"accepted, for three people", payAcceptedFactText(k, hannah, josiah, 9, 9, nil, saleOf("stew", 2), 3, "", true), "I paid Josiah Thorne 9 coins for 2 bowls of stew × 3."},
 		{"accepted, a lot for three people", payAcceptedFactText(k, hannah, josiah, 9, 9, nil, lot, 3, "", true),
 			"I paid Josiah Thorne 9 coins for 5 sacks of flour and 2 cuts of meat, for each of 3 people."},
@@ -100,11 +100,11 @@ func TestPayFacts_NameGoodsInCatalogWords(t *testing.T) {
 		{"declined, buyer", payDeclinedFactText(k, hannah, josiah, 3, ironAndWater, flour, "", true),
 			"Josiah Thorne declined my offer of 2 bars of iron, 1 flask of water, and 3 coins for 1 sack of flour."},
 		{"declined, seller", payDeclinedFactText(k, hannah, josiah, 0, iron, lot, "no", false),
-			"I declined Hannah Boggs's offer of 1 bar of iron for 5 sacks of flour and 2 cuts of meat. Reason: no."},
+			`I declined Hannah Boggs's offer of 1 bar of iron for 5 sacks of flour and 2 cuts of meat. Reason: "no".`},
 		{"countered, buyer", payCounteredFactText(k, hannah, josiah, 0, iron, 2, ironAndWater, flour, "", true),
 			"Josiah Thorne countered my offer of 1 bar of iron for 1 sack of flour with 2 bars of iron, 1 flask of water, and 2 coins."},
 		{"countered, seller", payCounteredFactText(k, hannah, josiah, 4, nil, 0, iron, lot, "or go", false),
-			"I countered Hannah Boggs's offer of 4 coins for 5 sacks of flour and 2 cuts of meat with 1 bar of iron. Note: or go."},
+			"I countered Hannah Boggs's offer of 4 coins for 5 sacks of flour and 2 cuts of meat with 1 bar of iron. Note: \"or go\"."},
 	} {
 		if tc.got != tc.want {
 			t.Errorf("%s:\n got %q\nwant %q", tc.name, tc.got, tc.want)
@@ -139,13 +139,13 @@ func TestPayFacts_LongDealIsNotCut(t *testing.T) {
 				if !strings.Contains(stored, "other goods") {
 					t.Errorf("%s: %q does not say that there were more goods", name, stored)
 				}
+				if stored != fact {
+					t.Errorf("%s: cut to %q", name, stored)
+				}
 				if note != longNote {
-					if stored != fact {
-						t.Errorf("%s: cut to %q", name, stored)
-					}
 					continue
 				}
-				if !strings.Contains(stored, "word word") || !strings.HasSuffix(stored, ElisionMarker) {
+				if !strings.Contains(stored, "word word") || !strings.HasSuffix(stored, ElisionMarker+`".`) {
 					t.Errorf("%s: %q, want the cut in the note, and marked", name, stored)
 				}
 			}
@@ -156,17 +156,12 @@ func TestPayFacts_LongDealIsNotCut(t *testing.T) {
 	k["long"] = &ItemKindDef{Name: "long", DisplayLabel: "long", DisplayLabelSingular: long, DisplayLabelPlural: long + "s"}
 	one := goodsOf("long", 2)
 	fact := payCounteredFactText(k, hannah, josiah, 5, one, 7, one, saleOf("long", 2), "too low", true)
-	if want := "Josiah Thorne countered my offer of goods and 5 coins for goods with goods and 7 coins. Note: too low."; NewSalientFact(time.Now(), InteractionPaid, fact).Text != want {
+	if want := "Josiah Thorne countered my offer of goods and 5 coins for goods with goods and 7 coins. Note: \"too low\"."; NewSalientFact(time.Now(), InteractionPaid, fact).Text != want {
 		t.Errorf("long nouns: stored %q, want %q", NewSalientFact(time.Now(), InteractionPaid, fact).Text, want)
 	}
 	// It drops no good that has room.
 	if got := payDeclinedFactText(k, hannah, josiah, 0, goods, saleOf("iron", 1), "", true); strings.Contains(got, "other goods") || !strings.Contains(got, "12 bundles of firewood") {
 		t.Errorf("eight goods fit here, but the fact drops some: %q", got)
-	}
-	// Coins alone with a long note: the same cut as before the change.
-	before := "Josiah Thorne declined my offer of 5 coins. Reason: " + longNote + "."
-	if got := payDeclinedFactText(k, hannah, josiah, 5, nil, nil, longNote, true); got != before {
-		t.Errorf("coins alone with a long note: %q, want %q", got, before)
 	}
 }
 

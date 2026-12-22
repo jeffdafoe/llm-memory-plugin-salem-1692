@@ -11,7 +11,7 @@ package sim
 // gift note tells more quietly.
 //
 // LLM-396 and LLM-400 removed the bare cuts on the two RENDER paths. The write
-// paths kept theirs: NewSalientFact and truncatePayMessage both rune-sliced and
+// paths kept theirs: NewSalientFact and what is now cleanPayMessage both rune-sliced and
 // returned the prefix, so the text an NPC would later read back out of memory was
 // cut with nothing to say so. These live here now so the package has exactly one
 // truncation idiom — the marking one — and the bare-prefix class cannot be
@@ -60,12 +60,13 @@ func capRunesMarked(s string, maxRunes int) string {
 }
 
 // SanitizeText neutralizes untrusted free text for inclusion in a prompt and
-// caps its length. Control characters — crucially newlines — are collapsed to
-// spaces so the text cannot inject a fake prompt section or otherwise break the
-// prompt's structure. This is structural escaping, not semantic injection
-// defense: it cannot stop a payload that reads like an instruction, only one
-// that forges prompt *layout*. The returned bool reports whether the text was
-// truncated by maxBytes (CapBytes; maxBytes <= 0 means no cap).
+// caps its length. Control characters — crucially newlines, Unicode's own line
+// breaks too — are collapsed to spaces so the text cannot inject a fake prompt
+// section or otherwise break the prompt's structure. This is structural
+// escaping, not semantic injection defense: it cannot stop a payload that reads
+// like an instruction, only one that forges prompt *layout*. The returned bool
+// reports whether the text was truncated by maxBytes (CapBytes; maxBytes <= 0
+// means no cap).
 //
 // It lives here and not in perception so a write path can store text already
 // in the form the prompt shows (the operator's news, LLM-1398): one
@@ -85,6 +86,11 @@ func SanitizeText(s string, maxBytes int) (string, bool) {
 		if r < 0x20 || r == 0x7f {
 			r = ' '
 		}
+		// The line breaks outside of ASCII: next line, line separator, paragraph
+		// separator (LLM-1450).
+		if r == 0x85 || r == 0x2028 || r == 0x2029 {
+			r = ' '
+		}
 		if r == ' ' {
 			if prevSpace {
 				continue
@@ -97,6 +103,24 @@ func SanitizeText(s string, maxBytes int) (string, bool) {
 	}
 	cleaned := strings.TrimSpace(b.String())
 	return CapBytes(cleaned, maxBytes)
+}
+
+// QuoteWords puts what a person said or wrote between quote marks, on one line, so a
+// prompt can hold it next to what the engine knows (LLM-1450). A double quote mark inside
+// becomes a single one: the words cannot end the quote and go on in the engine's voice,
+// and the reader does not get the backslashes of %q. "" when there are no words.
+func QuoteWords(s string) string {
+	words := plainWords(s)
+	if words == "" {
+		return ""
+	}
+	return `"` + words + `"`
+}
+
+// plainWords is s on one line and without double quote marks: the inside of a quote.
+func plainWords(s string) string {
+	clean, _ := SanitizeText(s, 0)
+	return strings.NewReplacer(`"`, "'", "“", "'", "”", "'", "„", "'", "‟", "'", "＂", "'").Replace(clean)
 }
 
 // CapBytes truncates s to at most maxBytes bytes on a rune boundary,
