@@ -188,6 +188,15 @@ func TestBoughtFrom_ASaleRecordsTheSeller(t *testing.T) {
 			t.Fatalf("DeliverOrder: %v", err)
 		}
 	}
+	// bundle sells a skillet and a homespun together, to go to bob.
+	bundle := func(t *testing.T, w *sim.World, buyer sim.ActorID, eatHere bool) {
+		t.Helper()
+		setPack(t, w, "alice", "homespun", 2, 5) // the one she wears is not for sale
+		acceptSeeded(t, w, sim.PayLedgerEntry{
+			BuyerID: buyer, SellerID: "alice", Amount: 4, ConsumeNow: eatHere, ConsumerIDs: []sim.ActorID{"bob"},
+			Lines: []sim.QuoteLine{{ItemKind: "homespun", Qty: 1}, {ItemKind: "skillet", Qty: 1}},
+		})
+	}
 	for name, c := range map[string]struct {
 		move   func(t *testing.T, w *sim.World)
 		seller string
@@ -199,6 +208,19 @@ func TestBoughtFrom_ASaleRecordsTheSeller(t *testing.T) {
 		"for goods": {func(t *testing.T, w *sim.World) {
 			acceptSeeded(t, w, sim.PayLedgerEntry{BuyerID: "bob", SellerID: "alice", ItemKind: "skillet", Qty: 1, PayItems: []sim.ItemKindQty{{Kind: "stew", Qty: 1}}})
 		}, "Alice", time.Time{}},
+		"left over from an eat-here sale": {func(t *testing.T, w *sim.World) {
+			// Nobody can eat a skillet, so he keeps it all.
+			acceptSeeded(t, w, sim.PayLedgerEntry{BuyerID: "bob", SellerID: "alice", ItemKind: "skillet", Qty: 1, Amount: 4, ConsumeNow: true})
+		}, "Alice", time.Time{}},
+		"a bundle to take home":             {func(t *testing.T, w *sim.World) { bundle(t, w, "bob", false) }, "Alice", time.Time{}},
+		"left over from an eat-here bundle": {func(t *testing.T, w *sim.World) { bundle(t, w, "bob", true) }, "Alice", time.Time{}},
+		"a bundle somebody else paid for": {func(t *testing.T, w *sim.World) {
+			mustSend(t, w, func(world *sim.World) {
+				world.Actors["carol"] = &sim.Actor{ID: "carol", DisplayName: "Carol", Kind: sim.KindNPCShared, CurrentHuddleID: "h1", Coins: 50, Inventory: map[sim.ItemKind]int{}}
+				world.Huddles["h1"].Members["carol"] = struct{}{}
+			})
+			bundle(t, w, "carol", false)
+		}, "", time.Time{}},
 		"ordered, handed over days later": {func(t *testing.T, w *sim.World) { order(t, w, "bob") }, "Alice", bought},
 		"somebody else paid for it":       {func(t *testing.T, w *sim.World) { order(t, w, "carol") }, "", time.Time{}},
 	} {
@@ -224,5 +246,20 @@ func TestBoughtFrom_ASaleRecordsTheSeller(t *testing.T) {
 				t.Errorf("none left, but still bought of %q", p.Seller)
 			}
 		})
+	}
+}
+
+// A meal eaten on the spot never reaches the pack, so there is nothing to record. What
+// he could not eat goes in his pack, as bought.
+func TestBoughtFrom_EatenOnTheSpot(t *testing.T) {
+	for _, c := range []struct{ qty, kept int }{{1, 0}, {3, 2}} {
+		w, stop := wornGoodsWorld(t, 1)
+		mustSend(t, w, func(world *sim.World) { world.Actors["alice"].Needs = map[sim.NeedKey]int{"hunger": 1} })
+		acceptSeeded(t, w, sim.PayLedgerEntry{BuyerID: "alice", SellerID: "bob", ItemKind: "stew", Qty: c.qty, ConsumeNow: true})
+		held, p := boughtFrom(t, w, "alice", "stew")
+		if held != c.kept || (p.Seller == "Bob") != (c.kept > 0) {
+			t.Errorf("ordered %d: alice holds %d, bought of %q; want %d left over", c.qty, held, p.Seller, c.kept)
+		}
+		stop()
 	}
 }
