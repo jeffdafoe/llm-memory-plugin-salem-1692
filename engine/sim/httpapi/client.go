@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"context"
+	"log"
+	"math/rand/v2"
 	"sync/atomic"
 	"time"
 
@@ -18,6 +20,10 @@ const (
 	// closed when a ping does not complete within writeWait, so a dead peer is
 	// found at most pingPeriod + writeWait (about 64s) after its last pong.
 	pingPeriod = 54 * time.Second
+	// loginCheckPeriod is the longest time between two checks of a connection's
+	// login (LLM-1451). It bounds how long a connection outlives a logout or a
+	// password change, together with the time the token cache holds an answer.
+	loginCheckPeriod = 5 * time.Minute
 )
 
 // maxMessageSize caps inbound frames. Clients are read-only this slice (they
@@ -33,7 +39,8 @@ const maxMessageSize = 512
 // and pong waits run apart from the write pump: waiting for a pong never holds
 // up data. The ping frame itself still shares coder's frame-write lock with data
 // writes, so a slow data write can delay sending it; that delay counts against
-// the same writeWait bound.
+// the same writeWait bound. The login loop is a fourth goroutine, because a
+// question to llm-memory can take 15 seconds and must not delay a ping.
 type client struct {
 	hub  *Hub
 	conn *websocket.Conn
@@ -52,16 +59,36 @@ type client struct {
 	// or to regAbandoned (abandon). An atomic compare-and-swap decides the race,
 	// so neither side has to wait for the other.
 	regState atomic.Int32
-	// token is the verified session token (handleEvents validates it
-	// before the upgrade). Kept for re-verification / role checks when the
-	// write routes land.
+	// seq numbers the clients in the order the hub accepted them, so that the
+	// hub can find the oldest one of a login. Only Hub.Run touches it.
+	seq uint64
+	// cause is why the hub closed this connection, or nil. The hub sets it
+	// before it closes send. Once it is set, the write pump sends no more of the
+	// queued frames.
+	cause atomic.Pointer[closeCause]
+	// token is the session token handleEvents verified before the upgrade.
+	// loginLoop asks auth about it again while the connection is open.
 	token string
+	auth  Authenticator
 	// login is the verified principal's username (from the token's AuthUser).
 	// The hub refcounts it in connectedLogins so the PC presence heartbeat
 	// (LLM-342) can tell which PCs currently hold a live socket. Empty when the
 	// token resolved to no principal name — such a client is never tracked.
 	login string
 }
+
+// closeCause is what the close frame of a connection the hub closed says.
+type closeCause struct {
+	code   websocket.StatusCode
+	reason string
+}
+
+var (
+	// closeSlow has no code and no reason: the peer does not read anyway.
+	closeSlow       = &closeCause{code: websocket.StatusNoStatusRcvd}
+	closeOverLimit  = &closeCause{code: websocket.StatusPolicyViolation, reason: "too many connections"}
+	closeLoginEnded = &closeCause{code: websocket.StatusPolicyViolation, reason: "login ended"}
+)
 
 // The values of client.regState.
 const (
@@ -109,9 +136,17 @@ func (c *client) readPump() {
 // writePump is the single data-frame writer to conn: it drains send, writing
 // each frame as a text message. It exits when send is closed (the hub evicted
 // or unregistered the client) or a write fails. Runs in its own goroutine.
+//
+// When the hub closes the connection for a cause, the frames still in the queue
+// are not sent. The hub no longer counts the connection, so a peer that reads
+// one frame every few seconds must not keep the socket open for minutes. And a
+// login that has ended must not get what is left.
 func (c *client) writePump() {
 	defer c.conn.CloseNow()
 	for msg := range c.send {
+		if c.cause.Load() != nil {
+			break
+		}
 		// A write that misses its deadline closes the connection, which ends
 		// the read pump too.
 		ctx, cancel := context.WithTimeout(context.Background(), c.hub.writeWait)
@@ -121,10 +156,75 @@ func (c *client) writePump() {
 			return
 		}
 	}
-	// Hub closed the channel — send a close frame with an empty payload
-	// (StatusNoStatusRcvd is written as no payload). Close then waits up to 5s
-	// for the peer's close reply before it closes the socket.
-	_ = c.conn.Close(websocket.StatusNoStatusRcvd, "")
+	// Hub closed the channel — send a close frame, with an empty payload if there
+	// is no cause (StatusNoStatusRcvd is written as no payload). Close then waits
+	// up to 5s for the peer's close reply before it closes the socket.
+	code, reason := websocket.StatusNoStatusRcvd, ""
+	cause := c.cause.Load()
+	if cause != nil {
+		code, reason = cause.code, cause.reason
+	}
+	_ = c.conn.Close(code, reason)
+	if cause == closeOverLimit {
+		// Logged here, because a log write must not hold up the hub, and after
+		// the close, because it must not hold up that either.
+		log.Printf("httpapi: closed the oldest live connection of %q: %s", c.login, reason)
+	}
+}
+
+// loginLoop asks again and again whether the login of the connection still
+// holds, and has the hub close the connection when it does not (LLM-1451). The
+// token was checked only once, before the upgrade, and the connection receives
+// everything said in the village. Runs in its own goroutine, so a slow answer
+// holds up neither the hub nor the world. It returns when the read pump exits or
+// the hub stops; a question on its way at that moment ends first (authVerifyTimeout).
+func (c *client) loginLoop() {
+	for {
+		// A random wait in the second half of the period spreads the checks out:
+		// after an engine restart all the players connect within seconds.
+		half := c.hub.loginCheckPeriod / 2
+		wait := time.NewTimer(half + rand.N(half))
+		select {
+		case <-c.readDone:
+			wait.Stop()
+			return
+		case <-c.hub.done:
+			wait.Stop()
+			return
+		case <-wait.C:
+		}
+		res := c.auth.Verify(c.token)
+		if loginHolds(res, c.login) {
+			continue
+		}
+		select {
+		case c.hub.loginEnded <- c:
+			log.Printf("httpapi: closed a live connection of %q: its login ended (%q)", c.login, res.Reason)
+		case <-c.readDone:
+		case <-c.hub.done:
+		}
+		return
+	}
+}
+
+// loginHolds reports whether a connection opened as login may stay open after
+// this answer about its token. "service" is no answer about the login:
+// llm-memory restarts or is busy, and that must not empty the village.
+func loginHolds(res VerifyResult, login string) bool {
+	if res.Valid {
+		// A token does not change its owner today. If one ever did, the connection
+		// would keep the old player present and get the frames meant for them.
+		return loginName(res) == login
+	}
+	return res.Reason == "service"
+}
+
+// loginName is the login a good answer names, or "" if it names none.
+func loginName(res VerifyResult) string {
+	if res.User == nil {
+		return ""
+	}
+	return res.User.Username
 }
 
 // pingLoop pings every pingPeriod. Each ping (sending the frame and waiting for

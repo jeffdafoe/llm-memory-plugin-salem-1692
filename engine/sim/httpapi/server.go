@@ -64,9 +64,10 @@ type Server struct {
 	clientEvents       ClientEventStore
 	clientEventLimiter *clientLogRateLimiter
 	// pcActionLimiter and pcSpeechLimiter cap each player's actions (LLM-1149,
-	// pc_limits.go).
-	pcActionLimiter *clientLogRateLimiter
-	pcSpeechLimiter *clientLogRateLimiter
+	// pc_limits.go), pcConnectLimiter the live connections a player opens.
+	pcActionLimiter  *clientLogRateLimiter
+	pcSpeechLimiter  *clientLogRateLimiter
+	pcConnectLimiter *clientLogRateLimiter
 	// routeForcer backs the operator-gated POST /umbilical/route control route.
 	// It returns a sim.Command that dispatches a schedule-driven NPC route
 	// (crier / washerwoman) immediately, bypassing the schedule-window gate. Held
@@ -149,6 +150,7 @@ func NewServer(w *sim.World, auth Authenticator) *Server {
 		clientEventLimiter: newClientLogRateLimiter(clientEventRateMax, clientEventRateWindow),
 		pcActionLimiter:    newClientLogRateLimiter(pcActionRateMax, pcRateWindow),
 		pcSpeechLimiter:    newClientLogRateLimiter(pcSpeechRateMax, pcRateWindow),
+		pcConnectLimiter:   newClientLogRateLimiter(pcConnectRateMax, pcRateWindow),
 		turnsClient:        &http.Client{Timeout: turnsUpstreamTimeout},
 	}
 }
