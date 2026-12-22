@@ -1297,6 +1297,12 @@ func renderActor(b *strings.Builder, a ActorView) {
 			fmt.Fprintf(b, "You are making a batch of %s — about %s of work left; it only moves along while you're at your post.\n",
 				sanitizeInline(a.InFlightProduction.ItemLabel), a.InFlightProduction.WorkLeft)
 		}
+		// LLM-1420: the shelf beside the pot. A buyer of more than is ready does have
+		// to wait, so the line says for whom the batch still matters.
+		if a.InFlightProduction.ReadyQty > 0 {
+			fmt.Fprintf(b, "You already have %d %s ready to sell. A customer has to wait for this batch only if they want more than that.\n",
+				a.InFlightProduction.ReadyQty, sanitizeInline(a.InFlightProduction.ReadyNoun))
+		}
 	}
 	// In-progress activity reads as felt self-state. A meal/rest/walk already
 	// under way is surfaced so a tick firing mid-activity doesn't re-pick a

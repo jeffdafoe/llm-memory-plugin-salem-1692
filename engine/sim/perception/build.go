@@ -423,6 +423,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// Warrants, so it must follow all three.
 	p.Sightings = buildSightings(snap, actorID, actorSnap, &p)
 	p.SelfActions = buildSelfActions(snap, actorID, actorSnap)
+	addBatchReadyStock(snap, p.Actor.InFlightProduction, p.AtOwnBusiness, p.Actor.Inventory)
 	p.OfferableCustomers = buildOfferableCustomers(snap, actorID, p.AtOwnBusiness, p.Surroundings.HuddleMembers, p.Actor.Inventory)
 	p.StandingQuotesFromMe = buildStandingQuotesFromMe(snap, actorID, actorSnap)
 	p.UncoverableOffersFromMe = buildRecentlyShortfallQuotesFromMe(snap, actorID, actorSnap)
@@ -1276,6 +1277,7 @@ func buildInFlightProduction(snap *sim.Snapshot, actorID sim.ActorID, a *sim.Act
 	view := &InFlightProductionView{
 		ItemLabel: itemDisplayLabel(snap, a.ProductionItem),
 		WorkLeft:  sim.HumanizeWorkDuration(a.ProductionRemainingSeconds),
+		kind:      a.ProductionItem,
 	}
 	// LLM-446: a degraded business drags on the batch — slowed at a positive
 	// pct, halted outright at 0 (legacy). Carried so the line can't promise a
@@ -1288,6 +1290,30 @@ func buildInFlightProduction(snap *sim.Snapshot, actorID sim.ActorID, a *sim.Act
 		}
 	}
 	return view
+}
+
+// addBatchReadyStock puts what is already on the shelf beside the batch in the
+// works (LLM-1420). Live (2026-12-21): with a pot on and 24 bowls of stew in hand,
+// the tavern keeper told two hungry customers to wait an hour for the pot. The
+// batch line gave only the time left; the count stood far from it, in the carry
+// line and the for-sale list.
+//
+// It reads Spare, not the raw count the for-sale list shows, so it never calls a
+// unit ready to sell that a buyer has already paid for. Build calls it once
+// AtOwnBusiness is known, which is after the actor view is made.
+func addBatchReadyStock(snap *sim.Snapshot, batch *InFlightProductionView, atOwnBusiness bool, inventory []InventoryItem) {
+	if batch == nil || !atOwnBusiness {
+		return
+	}
+	for _, it := range inventory {
+		if it.kind == batch.kind && it.Spare > 0 {
+			batch.ReadyQty = it.Spare
+			// Not it.CountNoun: that one agrees with the held count, and 1 of 5
+			// bowls may be spare.
+			batch.ReadyNoun = orderCountNoun(snap, it.kind, it.Spare)
+			return
+		}
+	}
 }
 
 // computeHoursAwake returns whole hours the actor has been awake, measured from
