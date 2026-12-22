@@ -64,6 +64,7 @@ func quietForCourt(p *Payload) {
 	p.TradeValue = nil
 	p.Satiation = withoutPeerOffers(p.Satiation)
 	p.GiftsForMe = nil
+	p.GiftsFromMe = nil
 	p.AtOwnBusinessOperating = false
 	p.KeeperAwayFromPost = false
 	for i := range p.PendingDeliveriesFromMe {
