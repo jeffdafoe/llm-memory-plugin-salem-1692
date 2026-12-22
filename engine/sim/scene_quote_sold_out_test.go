@@ -1,6 +1,7 @@
 package sim_test
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -275,11 +276,19 @@ func TestFailedTake_LeavesTheOtherOfferOpen(t *testing.T) {
 			seedQuote(t, w, standing(7, "bob", "alice", at, sim.QuoteLine{ItemKind: "blueberries", Qty: 3}))
 			seedQuote(t, w, standing(8, "bob", "alice", at, sim.QuoteLine{ItemKind: "blueberries", Qty: 2}))
 			mustSend(t, w, tc.spoil)
+			holdings := func() string {
+				alice, bob := readHoldings(t, w, "alice"), readHoldings(t, w, "bob")
+				return fmt.Sprintf("Alice %d coins %v, Bob %d coins %v", alice.Coins, alice.inv, bob.Coins, bob.inv)
+			}
+			before := holdings()
 
 			if _, err := w.Send(sim.PayWithItem("alice", "Bob", "blueberries", 3, tc.coins, false, nil, tc.goods, 7, 0, "", at)); err == nil {
 				t.Fatal("the take went through, want a refusal")
 			}
 
+			if after := holdings(); after != before {
+				t.Errorf("a refused take moved something:\nbefore %s\nafter  %s", before, after)
+			}
 			wantQuoteState(t, w, 7, sim.SceneQuoteStateActive)
 			wantQuoteState(t, w, 8, sim.SceneQuoteStateActive)
 		})

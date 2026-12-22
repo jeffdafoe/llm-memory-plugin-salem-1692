@@ -669,6 +669,7 @@ func TestSettleCarterBuyLegAndHerOtherOffers(t *testing.T) {
 		{"other goods", "", []QuoteLine{line("iron", 8)}, 25, SceneQuoteStateActive},
 		// The iron of this one was never sold, so she did break that offer.
 		{"a bundle with goods he did not buy, now short", "", []QuoteLine{line("wheat", 5), line("iron", 8)}, 25, SceneQuoteStateShortfall},
+		{"a bundle to the carter with goods he did not buy, now short", "vstr-cart", []QuoteLine{line("wheat", 5), line("iron", 8)}, 25, SceneQuoteStateShortfall},
 		// Her offer to the carter himself closes whatever is left (LLM-681).
 		{"to the carter, enough left", "vstr-cart", []QuoteLine{line("wheat", 5)}, 30, SceneQuoteStateCarterSettled},
 	} {
@@ -691,18 +692,26 @@ func TestSettleCarterBuyLegAndHerOtherOffers(t *testing.T) {
 			if got := w.Quotes[1].State; got != tc.want {
 				t.Errorf("her offer is %q, want %q", got, tc.want)
 			}
-			// Her beat speaks of an offer to the carter. A public one is not that.
+			// She is told of the sale, and of a closed offer only when it was one to him.
+			var beats []string
 			for _, m := range liz.Warrants {
-				r, ok := m.Reason.(CarterBoughtWarrantReason)
-				if ok && strings.Contains(r.NarrationText, "your offer to the carter is closed") != (tc.to == carter.ID) {
-					t.Errorf("her beat reads %q", r.NarrationText)
+				if r, ok := m.Reason.(CarterBoughtWarrantReason); ok {
+					beats = append(beats, r.NarrationText)
 				}
+			}
+			if len(beats) != 1 {
+				t.Fatalf("she got %d beats of the sale, want 1: %q", len(beats), beats)
+			}
+			closed := strings.Contains(beats[0], "your offer to the carter is closed")
+			if want := tc.want == SceneQuoteStateCarterSettled; closed != want {
+				t.Errorf("her beat says that her offer to him is closed: %v, want %v: %q", closed, want, beats[0])
 			}
 		})
 	}
 }
 
-// Nothing on the shelf to buy, so no sale: the reconcile judges her public offer alone.
+// Nothing on the shelf to buy, so no sale: her public offer is the reconcile's to judge,
+// and it is one that she could not keep.
 func TestCarterWhoBuysNothingClosesNoOffer(t *testing.T) {
 	w := carterWorld()
 	carter, _ := carterOnRoute(w)
@@ -716,6 +725,10 @@ func TestCarterWhoBuysNothingClosesNoOffer(t *testing.T) {
 
 	if got := w.Quotes[1].State; got != SceneQuoteStateActive {
 		t.Errorf("her offer is %q after a stop that bought nothing, want active", got)
+	}
+	w.reconcileQuoteCoverage(carterNow)
+	if got := w.Quotes[1].State; got != SceneQuoteStateShortfall {
+		t.Errorf("her offer is %q after the reconcile, want shortfall", got)
 	}
 }
 

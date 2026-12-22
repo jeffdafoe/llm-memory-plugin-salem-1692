@@ -110,12 +110,13 @@ const (
 	// Terminal.
 	SceneQuoteStateBargained SceneQuoteState = "bargained"
 
-	// SceneQuoteStateSoldOut — the goods went in a sale made on other terms than
-	// this quote's: the buyer took another of the seller's quotes, or a carter
-	// bought the stock (closeSoldOutQuotes, LLM-1467). It is addressed to that
-	// buyer or to anyone, so nobody was let down. Not Taken: these terms were
-	// never settled. Not Shortfall: the seller has nothing to own up to.
-	// Terminal.
+	// SceneQuoteStateSoldOut — another sale of the quoted goods left the seller
+	// too little free stock for this quote: the buyer took another of his
+	// quotes, or a carter bought the stock (closeSoldOutQuotes, LLM-1467). He
+	// can still hold some, or hold goods that a new order has claimed. The quote
+	// is addressed to that buyer or to anyone, so nobody was let down. Not
+	// Taken: these terms were never settled. Not Shortfall: he has nothing to
+	// own up to. Terminal.
 	SceneQuoteStateSoldOut SceneQuoteState = "sold_out"
 )
 
