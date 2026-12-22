@@ -60,7 +60,7 @@ func TestRenderSettledGiftsFromMe_GiverResolution(t *testing.T) {
 	out := b.String()
 	t.Logf("\n%s", out)
 	for _, want := range []string{
-		"## Gifts you have given",
+		"## How your gift offers ended",
 		"1. Lewis Walker took your gift of 3 blueberries — it is already handed over.\n",
 		"2. Prudence Ward turned down your gift of 1 bread — nothing changed hands.\n",
 	} {

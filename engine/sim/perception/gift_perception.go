@@ -15,7 +15,7 @@ import (
 //     ledger_id the model echoes into accept_gift / decline_gift (the gated
 //     tools read the same PendingGiftsForMe view, so cue and tools can't drift).
 //   - giver:     "## Gifts you have offered" — standing cue (don't re-offer).
-//   - giver:     "## Gifts you have given"   — resolution cue (taken or not),
+//   - giver:     "## How your gift offers ended"   — resolution cue (taken or not),
 //     for a gift whose outcome this prompt's "## Since your last turn" does not tell.
 //
 // Gift entries are IsGift PayLedgerEntries. They are EXCLUDED from the buy-side
@@ -217,14 +217,14 @@ func renderGiftsFromMe(b *strings.Builder, gifts []StandingGiftView, nouns itemN
 	b.WriteString("Bide for their answer; do not offer the same gift again while this one stands. Should you think better of it, withdraw_pay recalls it.\n")
 }
 
-// renderSettledGiftsFromMe renders the giver's "## Gifts you have given"
+// renderSettledGiftsFromMe renders the giver's "## How your gift offers ended"
 // resolution section — the subject's gifts that just settled. The gift counterpart
 // to renderRecentlyResolvedOffersFromMe.
 func renderSettledGiftsFromMe(b *strings.Builder, gifts []SettledGiftView, nouns itemNouns) {
 	if len(gifts) == 0 {
 		return
 	}
-	b.WriteString("## Gifts you have given\n")
+	b.WriteString("## How your gift offers ended\n")
 	for i, g := range gifts {
 		fmt.Fprintf(b, "%d. %s\n", i+1, giftOutcome(sanitizeInline(g.RecipientName), g.Goods, g.State, nouns))
 	}
@@ -238,8 +238,8 @@ func renderSettledGiftsFromMe(b *strings.Builder, gifts []SettledGiftView, nouns
 // took them may have used them, and so may the giver (a standing gift does not hold
 // them back).
 //
-// Which ends a gift can reach (LLM-1412): taken, turned down, lapsed unanswered,
-// taken back by the giver (no warrant, so the section alone tells it), and two
+// Which ends a gift can reach (LLM-1412): taken, turned down, not taken in
+// time, withdrawn by the giver (no warrant, so the section alone tells it), and two
 // failures at the moment of taking — the giver no longer has the goods to spare, or
 // the two are no longer in one conversation. It cannot fail on coins or on the
 // recipient's stock (it asks for neither), be countered (CounterPay refuses it) or
@@ -258,11 +258,11 @@ func giftOutcome(recipient string, goods []sim.ItemKindQty, state sim.PayTermina
 	case sim.PayTerminalStateExpired:
 		return fmt.Sprintf("You offered %s a gift of %s, but it was not taken in time — nothing changed hands.", recipient, gift)
 	case sim.PayTerminalStateWithdrawnByBuyer:
-		return fmt.Sprintf("You took back your gift of %s before %s answered — nothing changed hands.", gift, recipient)
+		return fmt.Sprintf("You withdrew your offer to give %s %s — nothing changed hands.", recipient, gift)
 	case sim.PayTerminalStateFailedInsufficientGoods:
 		return fmt.Sprintf("%s would have taken your gift of %s, but you no longer had all of it to spare — nothing changed hands.", capitalizeFirst(recipient), gift)
 	case sim.PayTerminalStateFailedUnavailable:
-		return fmt.Sprintf("%s would have taken your gift of %s, but you were no longer in the same conversation — nothing changed hands.", capitalizeFirst(recipient), gift)
+		return fmt.Sprintf("%s would have taken your gift of %s, but the two of you were no longer in that conversation — nothing changed hands.", capitalizeFirst(recipient), gift)
 	default:
 		return fmt.Sprintf("Your gift of %s to %s came to nothing — nothing changed hands.", gift, recipient)
 	}

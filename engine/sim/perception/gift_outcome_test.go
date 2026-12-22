@@ -19,7 +19,7 @@ func init() {
 			name: "giver_reads_gift_taken",
 			summary: "LLM-1412: Joseph Scott gave Lewis Walker a sack of flour and a flask of water, and Lewis has just taken " +
 				"them (live 2026-12-22 13:17 UTC). The golden pins one line that names both goods and no price, says they are " +
-				"handed over, and is not said again by '## Gifts you have given'; the trail says 'gave', not 'paid'.",
+				"handed over, and is not said again by '## How your gift offers ended'; the trail says 'gave', not 'paid'.",
 			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 				return flourAndWaterGift(sim.PayTerminalStateAccepted)
 			},
@@ -96,9 +96,9 @@ func TestGiftOutcome_EveryTerminalState(t *testing.T) {
 		{sim.PayTerminalStateAccepted, "Lewis Walker took your gift of " + gift + " — it is already handed over."},
 		{sim.PayTerminalStateDeclined, "Lewis Walker turned down your gift of " + gift + " — nothing changed hands."},
 		{sim.PayTerminalStateExpired, "You offered Lewis Walker a gift of " + gift + ", but it was not taken in time — nothing changed hands."},
-		{sim.PayTerminalStateWithdrawnByBuyer, "You took back your gift of " + gift + " before Lewis Walker answered — nothing changed hands."},
+		{sim.PayTerminalStateWithdrawnByBuyer, "You withdrew your offer to give Lewis Walker " + gift + " — nothing changed hands."},
 		{sim.PayTerminalStateFailedInsufficientGoods, "Lewis Walker would have taken your gift of " + gift + ", but you no longer had all of it to spare — nothing changed hands."},
-		{sim.PayTerminalStateFailedUnavailable, "Lewis Walker would have taken your gift of " + gift + ", but you were no longer in the same conversation — nothing changed hands."},
+		{sim.PayTerminalStateFailedUnavailable, "Lewis Walker would have taken your gift of " + gift + ", but the two of you were no longer in that conversation — nothing changed hands."},
 		{sim.PayTerminalStateFailedInsufficientFunds, "Your gift of " + gift + " to Lewis Walker came to nothing — nothing changed hands."},
 		{sim.PayTerminalStateFailedInsufficientStock, "Your gift of " + gift + " to Lewis Walker came to nothing — nothing changed hands."},
 		{sim.PayTerminalStateCountered, "Your gift of " + gift + " to Lewis Walker came to nothing — nothing changed hands."},
@@ -112,13 +112,13 @@ func TestGiftOutcome_EveryTerminalState(t *testing.T) {
 			if want := "1. " + tc.want + " (just now)\n"; !strings.Contains(got, want) {
 				t.Errorf("the line is not %q:\n%s", want, got)
 			}
-			if strings.Contains(got, "## Gifts you have given") || strings.Count(got, gift) != 1 {
+			if strings.Contains(got, "## How your gift offers ended") || strings.Count(got, gift) != 1 {
 				t.Errorf("the line and the section both tell it:\n%s", got)
 			}
 
 			// On a turn without the warrant: the section.
 			got = combinedPrompt(Render(Build(snap, joseph, nil), DefaultRenderConfig()))
-			if want := "## Gifts you have given\n1. " + tc.want + "\n"; !strings.Contains(got, want) {
+			if want := "## How your gift offers ended\n1. " + tc.want + "\n"; !strings.Contains(got, want) {
 				t.Errorf("the section is not %q:\n%s", want, got)
 			}
 		})
@@ -136,7 +136,7 @@ func TestSettledGift_SectionStaysWhenItsLineIsHeldBack(t *testing.T) {
 	if len(out.DroppedWarrants) != 1 {
 		t.Fatalf("held back = %d warrants, want 1", len(out.DroppedWarrants))
 	}
-	if got := combinedPrompt(out); !strings.Contains(got, "## Gifts you have given\n1. Lewis Walker took your gift") {
+	if got := combinedPrompt(out); !strings.Contains(got, "## How your gift offers ended\n1. Lewis Walker took your gift") {
 		t.Errorf("nothing tells the giver that the gift was taken:\n%s", got)
 	}
 }
