@@ -298,7 +298,7 @@ func settleCompletedLabor(w *World, offer *LaborOffer, now time.Time) {
 	// establishment keeper now off shift), the keeper ALSO announces the close-out
 	// aloud — "we're shut, your work's done, here's your pay" — the social beat on
 	// top of the settle warrant's self-perception line.
-	announceLaborCloseoutIfShopClosed(w, employer, worker, formatPayment(offer.Reward, offer.RewardItems), now)
+	announceLaborCloseoutIfShopClosed(w, employer, worker, formatPayment(w.ItemKinds, offer.Reward, offer.RewardItems), now)
 }
 
 // LaborSettledWorkerNarration composes the worker-side settle beat for a paid
@@ -307,23 +307,23 @@ func settleCompletedLabor(w *World, offer *LaborOffer, now time.Time) {
 // as squared instead of role-playing being owed. Pre-rendered at the
 // LaborResolved subscriber — the ProductionCompletionNarration posture.
 // Pronoun-free on purpose: the engine doesn't know the employer's pronouns.
-func LaborSettledWorkerNarration(employerName string, reward int, rewardItems []ItemKindQty) string {
+func LaborSettledWorkerNarration(w *World, employerName string, reward int, rewardItems []ItemKindQty) string {
 	if employerName == "" {
 		employerName = "your employer"
 	}
 	return fmt.Sprintf("Your work for %s is done — you've been paid %s, as agreed.",
-		employerName, formatPayment(reward, rewardItems))
+		employerName, formatPayment(w.ItemKinds, reward, rewardItems))
 }
 
 // LaborSettledEmployerNarration is the employer-side twin: the wage has left
 // their purse, so their next turn sees the payment already made — closing the
 // double-pay loop (the live Elizabeth Ellis pay-again) at its source.
-func LaborSettledEmployerNarration(workerName string, reward int, rewardItems []ItemKindQty) string {
+func LaborSettledEmployerNarration(w *World, workerName string, reward int, rewardItems []ItemKindQty) string {
 	if workerName == "" {
 		workerName = "Your hired worker"
 	}
 	return fmt.Sprintf("%s's work for you is done — you've paid %s for it, as agreed.",
-		workerName, formatPayment(reward, rewardItems))
+		workerName, formatPayment(w.ItemKinds, reward, rewardItems))
 }
 
 // UnpaidFinish reports whether this terminal is a finished job that went unpaid
@@ -391,12 +391,13 @@ func LaborUnpaidNotices(w *World, res *LaborResolved) []LaborUnpaidNotice {
 		employerName = employer.DisplayName
 		counterpartyID = employer.ID
 	}
+	payment := formatPayment(w.ItemKinds, res.Reward, res.RewardItems)
 	out := []LaborUnpaidNotice{{
 		PartyID:          worker.ID,
 		CounterpartyID:   counterpartyID,
 		CounterpartyName: employerName,
 		Role:             "worker",
-		Text:             LaborUnpaidWorkerNarration(employerName, res.Reward, res.RewardItems),
+		Text:             LaborUnpaidWorkerNarration(employerName, payment),
 	}}
 	if employer != nil {
 		out = append(out, LaborUnpaidNotice{
@@ -404,7 +405,7 @@ func LaborUnpaidNotices(w *World, res *LaborResolved) []LaborUnpaidNotice {
 			CounterpartyID:   worker.ID,
 			CounterpartyName: worker.DisplayName,
 			Role:             "employer",
-			Text:             LaborUnpaidEmployerNarration(worker.DisplayName, res.Reward, res.RewardItems),
+			Text:             LaborUnpaidEmployerNarration(worker.DisplayName, payment),
 		})
 	}
 	return out
@@ -425,7 +426,7 @@ func RecordLaborUnpaidNotices(w *World, res *LaborResolved) {
 		if party == nil || hasLaborUnpaidNotice(party, res.LaborID) {
 			continue
 		}
-		RecordChangeNotice(w, party, NewLaborUnpaidChange(res.LaborID, n.Role, n.CounterpartyName, res.Reward, res.RewardItems), res.At)
+		RecordChangeNotice(w, party, NewLaborUnpaidChange(w.ItemKinds, res.LaborID, n.Role, n.CounterpartyName, res.Reward, res.RewardItems), res.At)
 	}
 }
 
@@ -518,23 +519,23 @@ func RecordLaborUnpaid(w *World, res *LaborResolved) {
 // row, so it is in the
 // past tense: the day note reads it hours later. It states what happened and
 // names the agreed wage; it does not tell the worker what to do about it.
-// Pronoun-free, like the settled twin.
-func LaborUnpaidWorkerNarration(employerName string, reward int, rewardItems []ItemKindQty) string {
+// Pronoun-free, like the settled twin. payment is the wage in words (formatPayment).
+func LaborUnpaidWorkerNarration(employerName, payment string) string {
 	if employerName == "" {
 		employerName = "your employer"
 	}
 	return fmt.Sprintf("You finished the work for %s, but %s could not pay the %s agreed for it.",
-		employerName, employerName, formatPayment(reward, rewardItems))
+		employerName, employerName, payment)
 }
 
 // LaborUnpaidEmployerNarration is the employer's twin: the worker finished and
 // the employer could not pay the wage.
-func LaborUnpaidEmployerNarration(workerName string, reward int, rewardItems []ItemKindQty) string {
+func LaborUnpaidEmployerNarration(workerName, payment string) string {
 	if workerName == "" {
 		workerName = "Your hired worker"
 	}
 	return fmt.Sprintf("%s finished the work for you, but you could not pay the %s agreed for it.",
-		workerName, formatPayment(reward, rewardItems))
+		workerName, payment)
 }
 
 // rehydrateLaborContractsOnLoad loads the durable accepted-contract mirror

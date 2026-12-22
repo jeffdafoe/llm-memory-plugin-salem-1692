@@ -435,6 +435,8 @@ func TestAdvanceCarter(t *testing.T) {
 	if paid := ringOfType(w, ActionTypePaid); len(paid) != 1 || paid[0].Amount != 25 ||
 		paid[0].CounterpartyName != "Elizabeth Ellis" || paid[0].Text != "25x wheat" {
 		t.Errorf("action log = %+v, want one paid row, 25 coin to Elizabeth Ellis for 25x wheat", w.ActionLog)
+	} else if got := paid[0].ForWords(w.ItemKinds); got != "25 sheaves of wheat" {
+		t.Errorf("the sale reads as for %q, want 25 sheaves of wheat", got)
 	}
 	if carter.VisitorState.SpendBudget != 38 {
 		t.Errorf("spend budget = %d after the buy, want 38 — the mechanical buy draws the LLM-644 budget like every other door", carter.VisitorState.SpendBudget)

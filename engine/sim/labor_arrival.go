@@ -104,7 +104,7 @@ func advanceEnRouteOffer(w *World, offer *LaborOffer, at time.Time) {
 		// does not begin, rather than go unpaid after hours of work (LLM-1352). A job for
 		// now was checked at the accept, minutes ago.
 		if !offer.StartsAt.IsZero() && !employerCanCoverLaborReward(w, employer, offer) {
-			lapseBooking(w, offer, BookingLapse{Outcome: BookingOwnerCannotPay, Payment: formatPayment(offer.Reward, offer.RewardItems)}, at)
+			lapseBooking(w, offer, BookingLapse{Outcome: BookingOwnerCannotPay, Payment: formatPayment(w.ItemKinds, offer.Reward, offer.RewardItems)}, at)
 			return
 		}
 		// Worker at the post with the owner present — the work begins.

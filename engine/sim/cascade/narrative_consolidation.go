@@ -217,12 +217,12 @@ func buildSoulDaySnapshot(c sim.NarrativeCandidate) string {
 		b.WriteString("Things you did or said recently, oldest first:\n")
 		for _, e := range c.Events {
 			line := fmt.Sprintf("- [%s] %s", e.OccurredAt.Format("Jan 2"), string(e.ActionType))
-			if t := strings.TrimSpace(e.Text); t != "" {
+			if t := strings.TrimSpace(e.ForWords(c.ItemKinds)); t != "" {
 				line += ": " + t
 			}
 			if e.IsGift {
 				// A gift is logged as a payment with no text (LLM-1412).
-				line = fmt.Sprintf("- [%s] gave as a gift: %s", e.OccurredAt.Format("Jan 2"), sim.FormatPayment(0, e.PayItems))
+				line = fmt.Sprintf("- [%s] gave as a gift: %s", e.OccurredAt.Format("Jan 2"), sim.FormatPayment(c.ItemKinds, 0, e.PayItems))
 				if e.CounterpartyName != "" {
 					line += ", to " + e.CounterpartyName
 				}

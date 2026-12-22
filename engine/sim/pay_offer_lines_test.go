@@ -13,7 +13,7 @@ import (
 
 // pay_offer_lines_test.go — LLM-1316. A buyer's own offer for several goods under
 // one payment, through every way it can end. The trigger is the Inn on 2026-12-15:
-// Hannah Boggs bargained with Josiah Thorne for 5 flour and 2 meat at 52 coins,
+// Hannah Boggs bargained with Josiah Thorne for 5 sacks of flour and 2 cuts of meat at 52 coins,
 // could put only the flour in the offer, and then paid for the meat a second time.
 
 type goodsWant = map[sim.ItemKind]int
@@ -169,7 +169,7 @@ func TestOfferForSeveralGoods_SettlesOnce(t *testing.T) {
 	if len(events.Resolved) != 1 || !reflect.DeepEqual(events.Resolved[0].Lines, wantLines) || events.Resolved[0].Charged != 52 {
 		t.Errorf("PayWithItemResolved = %+v, want both goods and 52 charged", events.Resolved)
 	}
-	if got, want := factsAbout(t, w, "hannah", "josiah"), "I paid Josiah Thorne 52 coins for 5 flour and 2 meat."; !strings.Contains(got, want) {
+	if got, want := factsAbout(t, w, "hannah", "josiah"), "I paid Josiah Thorne 52 coins for 5 sacks of flour and 2 cuts of meat."; !strings.Contains(got, want) {
 		t.Errorf("Hannah remembers %q, want %q", got, want)
 	}
 	for _, kind := range []sim.ItemKind{"flour", "meat"} {
@@ -362,7 +362,7 @@ func TestOfferForSeveralGoods_EndsWithoutASale(t *testing.T) {
 		fact string
 	}{
 		{"decline", func(id sim.LedgerID) sim.Command { return sim.DeclinePay("josiah", id, "", time.Now().UTC()) },
-			sim.PayLedgerStateDeclined, "Josiah Thorne declined my offer of 52 coins for 5 flour and 2 meat."},
+			sim.PayLedgerStateDeclined, "Josiah Thorne declined my offer of 52 coins for 5 sacks of flour and 2 cuts of meat."},
 		{"withdraw", func(id sim.LedgerID) sim.Command { return sim.WithdrawPay("hannah", id, "", time.Now().UTC()) },
 			sim.PayLedgerStateWithdrawnByBuyer, ""},
 		{"expiry", func(sim.LedgerID) sim.Command {
@@ -408,7 +408,7 @@ func TestOfferForSeveralGoods_CounterAndAnswer(t *testing.T) {
 	if len(events.Counter) != 1 || len(events.Counter[0].Lines) != 2 || events.Counter[0].Goods != "5 sacks of flour and 2 cuts of meat" {
 		t.Errorf("PayCountered = %+v, want both goods", events.Counter)
 	}
-	if got, want := factsAbout(t, w, "hannah", "josiah"), "Josiah Thorne countered my offer of 52 coins for 5 flour and 2 meat with 60 coins."; !strings.Contains(got, want) {
+	if got, want := factsAbout(t, w, "hannah", "josiah"), "Josiah Thorne countered my offer of 52 coins for 5 sacks of flour and 2 cuts of meat with 60 coins."; !strings.Contains(got, want) {
 		t.Errorf("Hannah remembers %q, want %q", got, want)
 	}
 

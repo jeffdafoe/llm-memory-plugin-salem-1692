@@ -79,9 +79,9 @@ func handleLaborSettledWarrants(w *sim.World, evt sim.Event) {
 		}
 	}
 	stamp(res.WorkerID, res.EmployerID,
-		sim.LaborSettledWorkerNarration(nameOf(res.EmployerID), res.Reward, res.RewardItems))
+		sim.LaborSettledWorkerNarration(w, nameOf(res.EmployerID), res.Reward, res.RewardItems))
 	stamp(res.EmployerID, res.WorkerID,
-		sim.LaborSettledEmployerNarration(nameOf(res.WorkerID), res.Reward, res.RewardItems))
+		sim.LaborSettledEmployerNarration(w, nameOf(res.WorkerID), res.Reward, res.RewardItems))
 }
 
 // handleLaborUnpaidNotices is the LaborResolved subscriber for an unpaid finish

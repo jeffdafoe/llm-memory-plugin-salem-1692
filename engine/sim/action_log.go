@@ -459,6 +459,12 @@ type ActionLogEntry struct {
 	// silently reading as coins-only.
 	PayItems []ItemKindQty
 
+	// Bought is what the payment or the offer was for, when that is goods. Text says
+	// the same as the engine stores it ("5x flour"), and the durable row's `for` is
+	// parsed in that form (courtBought), so Text keeps it. A reader who shows the
+	// entry to a villager or a player uses ForWords (LLM-1425).
+	Bought []ItemKindQty
+
 	// IsGift marks an ActionTypePaid entry that is an accepted gift of goods
 	// (LLM-1412). PayItems holds what was given and Text is empty, because nothing
 	// was bought; a reader must say "gave", not "paid".
@@ -475,6 +481,17 @@ type ActionLogEntry struct {
 	// order of the Magistrate."), on the first of its `ruled` entries, as the one line for
 	// the village, and on a case that is brought. Text stays what memory and prompts read.
 	PanelLine string
+}
+
+// ForWords is what a payment or an offer was for, in the words of the catalog: "5
+// sacks of flour and 1 cut of meat". It is Text when that is no goods ("a night's
+// lodging", or a player's own words). kinds is the item catalog, of the world or of
+// a snapshot.
+func (e ActionLogEntry) ForWords(kinds map[ItemKind]*ItemKindDef) string {
+	if goods := countedGoods(kinds, e.Bought); len(goods) > 0 {
+		return joinWithAnd(goods)
+	}
+	return e.Text
 }
 
 // MaxActionLogTextLen bounds the Text field at write time for every

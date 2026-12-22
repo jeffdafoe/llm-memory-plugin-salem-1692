@@ -437,6 +437,15 @@ func TestBuildSoulDaySnapshot_StructureAndContent(t *testing.T) {
 			{OccurredAt: time.Date(2026, 5, 16, 9, 30, 0, 0, time.UTC), ActionType: sim.ActionTypePaid, Text: ""},
 			{OccurredAt: time.Date(2026, 5, 17, 9, 30, 0, 0, time.UTC), ActionType: sim.ActionTypePaid, CounterpartyName: "Wendy", IsGift: true,
 				PayItems: []sim.ItemKindQty{{Kind: "flour", Qty: 1}}},
+			{OccurredAt: time.Date(2026, 5, 17, 9, 40, 0, 0, time.UTC), ActionType: sim.ActionTypePaid, CounterpartyName: "Wendy", IsGift: true,
+				PayItems: []sim.ItemKindQty{{Kind: "flour", Qty: 2}, {Kind: "iron", Qty: 1}}},
+			{OccurredAt: time.Date(2026, 5, 17, 9, 50, 0, 0, time.UTC), ActionType: sim.ActionTypePaid, CounterpartyName: "Wendy", Amount: 4,
+				Text: "5x flour", Bought: []sim.ItemKindQty{{Kind: "flour", Qty: 5}}},
+			{OccurredAt: time.Date(2026, 5, 17, 9, 55, 0, 0, time.UTC), ActionType: sim.ActionTypePaid, CounterpartyName: "Wendy", Amount: 4, Text: "a night's lodging"},
+		},
+		ItemKinds: map[sim.ItemKind]*sim.ItemKindDef{
+			"flour": {DisplayLabelSingular: "sack of flour", DisplayLabelPlural: "sacks of flour"},
+			"iron":  {DisplayLabelSingular: "bar of iron", DisplayLabelPlural: "bars of iron"},
 		},
 		// Pre-sorted by Name (snapshotPeerSummaries does this at scan time):
 		// Abigail then Wendy.
@@ -452,7 +461,10 @@ func TestBuildSoulDaySnapshot_StructureAndContent(t *testing.T) {
 		"Things you did or said recently, oldest first:",
 		"- [May 15] spoke: Good morrow.",
 		"- [May 16] paid\n",
-		"- [May 17] gave as a gift: 1 flour, to Wendy\n",
+		"- [May 17] gave as a gift: 1 sack of flour, to Wendy\n",
+		"- [May 17] gave as a gift: 2 sacks of flour and 1 bar of iron, to Wendy\n",
+		"- [May 17] paid: 5 sacks of flour\n",
+		"- [May 17] paid: a night's lodging\n",
 		"People you have an impression of:",
 		"- Abigail: Quiet, polite.",
 		"- Wendy: She visits the tavern often.",

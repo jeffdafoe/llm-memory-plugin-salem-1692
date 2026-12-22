@@ -31,6 +31,11 @@ var countedNounSections = []string{
 	"## How your gift offers ended",
 	"## Work offers awaiting your decision",
 	"## Since your last turn",
+	// LLM-1425: the villager's own trail, and the notice of an unpaid job.
+	"## What you've recently done",
+	"## While you were not looking",
+	"## While you slept",
+	"## While you slept or were not looking",
 }
 
 // sectionBody is the text of the section that starts at header, up to the next
@@ -61,8 +66,9 @@ func TestGoldensOfferAndOrderLinesUseCountNouns(t *testing.T) {
 			if def == nil {
 				continue
 			}
-			// \b on both sides, so "5 nails" never reads as "5 nail".
-			re := regexp.MustCompile(`\b(\d+) ` + regexp.QuoteMeta(string(kind)) + `\b`)
+			// \b on both sides, so "5 nails" never reads as "5 nail". The x is the form
+			// that the action log stores, "5x flour".
+			re := regexp.MustCompile(`\b(\d+)x? ` + regexp.QuoteMeta(string(kind)) + `\b`)
 			for _, header := range countedNounSections {
 				body := sectionBody(text, header)
 				for _, m := range re.FindAllStringSubmatchIndex(body, -1) {

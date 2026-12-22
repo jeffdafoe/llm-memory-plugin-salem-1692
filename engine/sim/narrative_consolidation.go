@@ -125,7 +125,7 @@ type NarrativePeerSummary struct {
 // (when source material is present) or StampNarrativeConsolidated
 // (when everything is empty and the marker is the only update).
 //
-// All fields are owned by the candidate (deep-copied at scan time) so
+// All fields but ItemKinds are owned by the candidate (deep-copied at scan time) so
 // the worker can read them without holding any reference into world
 // state. Events is oldest-first within the window; PeerSummaries is a
 // fresh slice sorted by peer DisplayName, with PeerID tiebreak so the
@@ -145,6 +145,10 @@ type NarrativeCandidate struct {
 	Events           []ActionLogEntry
 	PeerSummaries    []NarrativePeerSummary
 	LastConsolidated *time.Time
+	// ItemKinds is the item catalog, for the names of the goods in Events. It is the one
+	// field that is not a copy: the engine never changes a catalog in place, it swaps in
+	// a new one (World.ItemKinds), so another goroutine can read this one.
+	ItemKinds map[ItemKind]*ItemKindDef
 }
 
 // HasSourceMaterial reports whether the candidate has any input the
@@ -261,6 +265,7 @@ func FindNarrativeConsolidationCandidates(at time.Time, limit int) Command {
 					Events:           events,
 					PeerSummaries:    peers,
 					LastConsolidated: e.lastCons,
+					ItemKinds:        w.ItemKinds,
 				})
 			}
 			return out, nil

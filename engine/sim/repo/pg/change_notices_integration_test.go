@@ -24,6 +24,9 @@ const (
 	noticeTraveler = sim.ActorID("vstr-00001373")
 )
 
+// milkWords is the item catalog behind the wage of the sample unpaid job.
+var milkWords = map[sim.ItemKind]*sim.ItemKindDef{"milk": {DisplayLabelSingular: "jug of milk", DisplayLabelPlural: "jugs of milk"}}
+
 // noticeKindSamples has one payload of every kind, with a value in every field, and its
 // saved form. The saved form is pinned: rows written by the engine of yesterday must
 // stay readable.
@@ -38,9 +41,9 @@ var noticeKindSamples = map[sim.NoticeKind]struct {
 	},
 	// The number of the job is not saved.
 	sim.NoticeKindLaborUnpaid: {
-		data:   sim.NewLaborUnpaidChange(7, "employer", "Lewis Walker", 5, []sim.ItemKindQty{{Kind: "milk", Qty: 2}, {Kind: "cheese", Qty: 1}}),
-		loaded: sim.NewLaborUnpaidChange(0, "employer", "Lewis Walker", 5, []sim.ItemKindQty{{Kind: "milk", Qty: 2}, {Kind: "cheese", Qty: 1}}),
-		stored: `{"role":"employer","counterparty_name":"Lewis Walker","reward":5,"reward_items":[{"kind":"milk","qty":2},{"kind":"cheese","qty":1}]}`,
+		data:   sim.NewLaborUnpaidChange(milkWords, 7, "employer", "Lewis Walker", 5, []sim.ItemKindQty{{Kind: "milk", Qty: 2}, {Kind: "cheese", Qty: 1}}),
+		loaded: sim.NewLaborUnpaidChange(milkWords, 0, "employer", "Lewis Walker", 5, []sim.ItemKindQty{{Kind: "milk", Qty: 2}, {Kind: "cheese", Qty: 1}}),
+		stored: `{"role":"employer","counterparty_name":"Lewis Walker","reward":5,"reward_items":[{"kind":"milk","qty":2},{"kind":"cheese","qty":1}],"payment":"2 jugs of milk, 1 cheese, and 5 coins"}`,
 	},
 	sim.NoticeKindLaborLapsed: {
 		data:   sim.LaborLapsedChange{LaborID: 7, Text: "Lewis Walker never came to the work he had promised you."},

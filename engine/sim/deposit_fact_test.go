@@ -95,8 +95,8 @@ func TestDepositFact_WrightService(t *testing.T) {
 	defer stop()
 	bookWrightJob(t, w, "equipment_service", 10, 1)
 	requireSaleFacts(t, w, "ezekiel", "lewis",
-		"I paid Lewis Walker a deposit of 1 coin toward the 10 coins agreed for 1 equipment_service.",
-		"Ezekiel Crane paid me a deposit of 1 coin toward the 10 coins agreed for 1 equipment_service.")
+		"I paid Lewis Walker a deposit of 1 coin toward the 10 coins agreed for 1 equipment service.",
+		"Ezekiel Crane paid me a deposit of 1 coin toward the 10 coins agreed for 1 equipment service.")
 }
 
 // TestDepositFact_PaidInFull: a sale paid in full names the price as paid, both
