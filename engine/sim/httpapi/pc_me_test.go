@@ -743,8 +743,10 @@ func TestRenderActionLogEntry(t *testing.T) {
 			"pc":  {DisplayName: "Tester", LoginUsername: "tester"},
 		},
 		ItemKinds: map[sim.ItemKind]*sim.ItemKindDef{
-			"nights_stay": {Name: "nights_stay", DisplayLabel: "Night's Stay", Capabilities: []string{"service", "lodging"}},
+			"nights_stay": {Name: "nights_stay", DisplayLabel: "Night's Stay", DisplayLabelPlural: "nights' stay", Capabilities: []string{"service", "lodging"}},
 			"ale":         {Name: "ale", DisplayLabel: "Ale"},
+			"stew":        {Name: "stew", DisplayLabel: "Stew", DisplayLabelSingular: "bowl of stew", DisplayLabelPlural: "bowls of stew"},
+			"blueberries": {Name: "blueberries", DisplayLabel: "Blueberries", DisplayLabelSingular: "blueberry", DisplayLabelPlural: "blueberries"},
 			"flour":       {Name: "flour", DisplayLabel: "Flour", DisplayLabelSingular: "sack of flour", DisplayLabelPlural: "sacks of flour"},
 			"iron":        {Name: "iron", DisplayLabel: "Iron", DisplayLabelSingular: "bar of iron", DisplayLabelPlural: "bars of iron"},
 		},
@@ -789,11 +791,19 @@ func TestRenderActionLogEntry(t *testing.T) {
 		{"delivered no recipient", sim.ActionLogEntry{ActorID: "npc", ActionType: sim.ActionTypeDelivered, Text: "ale"}, "Hannah", "Hannah delivers ale.", "act", true},
 		// ZBBS-HOME-432: a lodging-capability delivery narrates as a check-in,
 		// not a parcel handoff.
-		{"delivered lodging is a check-in", sim.ActionLogEntry{ActorID: "npc", ActionType: sim.ActionTypeDelivered, Text: "nights_stay", CounterpartyName: "Tester"}, "Hannah", "Hannah shows Tester to a room — it's theirs for the night.", "act", true},
-		{"delivered lodging no recipient", sim.ActionLogEntry{ActorID: "npc", ActionType: sim.ActionTypeDelivered, Text: "nights_stay"}, "Hannah", "Hannah readies a room for a guest.", "act", true},
-		// Multi-qty lodging text ("2x nights_stay") misses the catalog and
-		// falls back to the generic delivery line.
-		{"delivered multi-qty lodging falls back", sim.ActionLogEntry{ActorID: "npc", ActionType: sim.ActionTypeDelivered, Text: "2x nights_stay", CounterpartyName: "Tester"}, "Hannah", "Hannah delivers 2x nights_stay to Tester.", "act", true},
+		{"delivered lodging is a check-in", sim.ActionLogEntry{ActorID: "npc", ActionType: sim.ActionTypeDelivered, Text: "nights_stay", Goods: []sim.ItemKindQty{{Kind: "nights_stay", Qty: 1}}, CounterpartyName: "Tester"}, "Hannah", "Hannah shows Tester to a room — it's theirs for the night.", "act", true},
+		{"delivered lodging no recipient", sim.ActionLogEntry{ActorID: "npc", ActionType: sim.ActionTypeDelivered, Text: "nights_stay", Goods: []sim.ItemKindQty{{Kind: "nights_stay", Qty: 1}}}, "Hannah", "Hannah readies a room for a guest.", "act", true},
+		// Several nights are not "theirs for the night": the generic delivery line.
+		{"delivered multi-qty lodging falls back", sim.ActionLogEntry{ActorID: "npc", ActionType: sim.ActionTypeDelivered, Text: "2x nights_stay", Goods: []sim.ItemKindQty{{Kind: "nights_stay", Qty: 2}}, CounterpartyName: "Tester"}, "Hannah", "Hannah delivers 2 nights' stay to Tester.", "act", true},
+		// LLM-1429: goods that change hands with no payment in the line have the words too.
+		{"consumed one in words", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypeConsumed, Text: "stew", Goods: []sim.ItemKindQty{{Kind: "stew", Qty: 1}}}, "Tester", "Tester consumes 1 bowl of stew.", "act", true},
+		{"consumed several in words", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypeConsumed, Text: "2x stew", Goods: []sim.ItemKindQty{{Kind: "stew", Qty: 2}}}, "Tester", "Tester consumes 2 bowls of stew.", "act", true},
+		{"consumed no counting noun", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypeConsumed, Text: "2x ale", Goods: []sim.ItemKindQty{{Kind: "ale", Qty: 2}}}, "Tester", "Tester consumes 2 ale.", "act", true},
+		{"consumed not in the catalog", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypeConsumed, Text: "roast_duck", Goods: []sim.ItemKindQty{{Kind: "roast_duck", Qty: 1}}}, "Tester", "Tester consumes 1 roast duck.", "act", true},
+		{"gathered in words", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypeGathered, Text: "3x blueberries", Goods: []sim.ItemKindQty{{Kind: "blueberries", Qty: 3}}, CounterpartyName: "Bush"}, "Tester", "Tester gathers 3 blueberries from the Bush.", "act", true},
+		{"gathered one in words, no source", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypeGathered, Text: "blueberries", Goods: []sim.ItemKindQty{{Kind: "blueberries", Qty: 1}}}, "Tester", "Tester gathers 1 blueberry.", "act", true},
+		{"delivered in words", sim.ActionLogEntry{ActorID: "npc", ActionType: sim.ActionTypeDelivered, Text: "5x flour", Goods: []sim.ItemKindQty{{Kind: "flour", Qty: 5}}, CounterpartyName: "Tester"}, "Hannah", "Hannah delivers 5 sacks of flour to Tester.", "act", true},
+		{"delivered one in words, no recipient", sim.ActionLogEntry{ActorID: "npc", ActionType: sim.ActionTypeDelivered, Text: "flour", Goods: []sim.ItemKindQty{{Kind: "flour", Qty: 1}}}, "Hannah", "Hannah delivers 1 sack of flour.", "act", true},
 		{"walked to dest", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypeWalked, Text: "The Inn"}, "Tester", "Tester arrives at The Inn.", "act", true},
 		{"walked no dest", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypeWalked, Text: ""}, "Tester", "Tester arrives.", "act", true},
 		{"walked common-noun dest gets article", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypeWalked, Text: "Tavern"}, "Tester", "Tester arrives at the Tavern.", "act", true},
@@ -817,8 +827,8 @@ func TestRenderActionLogEntry(t *testing.T) {
 		// LLM-431: a goods-only barter (Amount 0) shows the give-goods from PayItems
 		// instead of dropping the tender; coins+goods reads goods-then-coins like the
 		// paid line (sim.FormatPayment ordering).
-		{"offered goods-only barter shows give", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypeOffered, CounterpartyName: "Hannah", Amount: 0, Text: "3x firewood", PayItems: []sim.ItemKindQty{{Kind: "stew", Qty: 1}}}, "Tester", "Tester offers Hannah 1 stew for 3x firewood.", "act", true},
-		{"offered coins and goods", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypeOffered, CounterpartyName: "Hannah", Amount: 4, Text: "3x firewood", PayItems: []sim.ItemKindQty{{Kind: "stew", Qty: 1}}}, "Tester", "Tester offers Hannah 1 stew and 4 coins for 3x firewood.", "act", true},
+		{"offered goods-only barter shows give", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypeOffered, CounterpartyName: "Hannah", Amount: 0, Text: "3x firewood", PayItems: []sim.ItemKindQty{{Kind: "stew", Qty: 1}}}, "Tester", "Tester offers Hannah 1 bowl of stew for 3x firewood.", "act", true},
+		{"offered coins and goods", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypeOffered, CounterpartyName: "Hannah", Amount: 4, Text: "3x firewood", PayItems: []sim.ItemKindQty{{Kind: "stew", Qty: 1}}}, "Tester", "Tester offers Hannah 1 bowl of stew and 4 coins for 3x firewood.", "act", true},
 		{"offered no tender degrades to bare", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypeOffered, CounterpartyName: "Hannah", Amount: 0, Text: "3x milk"}, "Tester", "Tester offers Hannah for 3x milk.", "act", true},
 		{"offered no counterparty", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypeOffered, CounterpartyName: "", Amount: 3, Text: "3x milk"}, "Tester", "Tester makes an offer.", "act", true},
 		{"declined with buyer", sim.ActionLogEntry{ActorID: "npc", ActionType: sim.ActionTypeDeclined, CounterpartyName: "Tester"}, "Hannah", "Hannah declines Tester's offer.", "act", true},
@@ -828,11 +838,11 @@ func TestRenderActionLogEntry(t *testing.T) {
 		{"countered goods-only names buyer", sim.ActionLogEntry{ActorID: "npc", ActionType: sim.ActionTypeCountered, CounterpartyName: "Tester", Amount: 0}, "Hannah", "Hannah counters Tester's offer.", "act", true},
 		{"countered goods-only no counterparty", sim.ActionLogEntry{ActorID: "npc", ActionType: sim.ActionTypeCountered, CounterpartyName: "", Amount: 0}, "Hannah", "Hannah makes a counteroffer.", "act", true},
 		// LLM-1425: goods have the catalog's words on both sides of the deal.
-		{"paid coins for goods", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypePaid, CounterpartyName: "Hannah", Amount: 52, Text: "5x flour", Bought: []sim.ItemKindQty{{Kind: "flour", Qty: 5}}}, "Tester", "Tester pays Hannah 52 coins for 5 sacks of flour.", "act", true},
-		{"paid a good for a good", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypePaid, CounterpartyName: "Hannah", PayItems: []sim.ItemKindQty{{Kind: "iron", Qty: 1}}, Text: "flour", Bought: []sim.ItemKindQty{{Kind: "flour", Qty: 1}}}, "Tester", "Tester pays Hannah 1 bar of iron for 1 sack of flour.", "act", true},
-		{"paid several goods and a coin", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypePaid, CounterpartyName: "Hannah", Amount: 1, PayItems: []sim.ItemKindQty{{Kind: "iron", Qty: 2}, {Kind: "flour", Qty: 1}}, Text: "nights_stay", Bought: []sim.ItemKindQty{{Kind: "nights_stay", Qty: 1}}}, "Tester", "Tester pays Hannah 2 bars of iron, 1 sack of flour, and 1 coin for 1 night's stay.", "act", true},
+		{"paid coins for goods", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypePaid, CounterpartyName: "Hannah", Amount: 52, Text: "5x flour", Goods: []sim.ItemKindQty{{Kind: "flour", Qty: 5}}}, "Tester", "Tester pays Hannah 52 coins for 5 sacks of flour.", "act", true},
+		{"paid a good for a good", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypePaid, CounterpartyName: "Hannah", PayItems: []sim.ItemKindQty{{Kind: "iron", Qty: 1}}, Text: "flour", Goods: []sim.ItemKindQty{{Kind: "flour", Qty: 1}}}, "Tester", "Tester pays Hannah 1 bar of iron for 1 sack of flour.", "act", true},
+		{"paid several goods and a coin", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypePaid, CounterpartyName: "Hannah", Amount: 1, PayItems: []sim.ItemKindQty{{Kind: "iron", Qty: 2}, {Kind: "flour", Qty: 1}}, Text: "nights_stay", Goods: []sim.ItemKindQty{{Kind: "nights_stay", Qty: 1}}}, "Tester", "Tester pays Hannah 2 bars of iron, 1 sack of flour, and 1 coin for 1 night's stay.", "act", true},
 		{"gift in words", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypePaid, CounterpartyName: "Hannah", IsGift: true, PayItems: []sim.ItemKindQty{{Kind: "iron", Qty: 1}, {Kind: "flour", Qty: 2}}}, "Tester", "Tester gives Hannah 1 bar of iron and 2 sacks of flour as a gift.", "act", true},
-		{"offered in words", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypeOffered, CounterpartyName: "Hannah", Amount: 3, PayItems: []sim.ItemKindQty{{Kind: "iron", Qty: 1}}, Text: "2x flour", Bought: []sim.ItemKindQty{{Kind: "flour", Qty: 2}}}, "Tester", "Tester offers Hannah 1 bar of iron and 3 coins for 2 sacks of flour.", "act", true},
+		{"offered in words", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypeOffered, CounterpartyName: "Hannah", Amount: 3, PayItems: []sim.ItemKindQty{{Kind: "iron", Qty: 1}}, Text: "2x flour", Goods: []sim.ItemKindQty{{Kind: "flour", Qty: 2}}}, "Tester", "Tester offers Hannah 1 bar of iron and 3 coins for 2 sacks of flour.", "act", true},
 		{"unknown actor skipped", sim.ActionLogEntry{ActorID: "ghost", ActionType: sim.ActionTypeSpoke, Text: "boo"}, "", "", "", false},
 	}
 	for _, tc := range cases {

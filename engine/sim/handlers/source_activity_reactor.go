@@ -40,7 +40,7 @@ func handleSourceActivityCompletedWarrants(w *sim.World, evt sim.Event) {
 	if !ok || actor == nil {
 		return
 	}
-	narration := sim.SourceActivityCompletionNarration(done.Kind, done.Item, done.Qty, done.Attribute, done.SourceName, done.SourceDepleted)
+	narration := sim.SourceActivityCompletionNarration(w.ItemKinds, done.Kind, done.Item, done.Qty, done.Attribute, done.SourceName, done.SourceDepleted)
 	if done.PublicWorks {
 		narration = sim.PublicWorksCompletionNarration(done.SiteKind, done.SourceName, done.Qty)
 	}

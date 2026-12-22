@@ -1134,8 +1134,9 @@ func (SourceActivityCompletedWarrantReason) DedupDiscriminator() uint64 { return
 // signal); refresh reads the eased need. sourceName is the resolved object
 // display name; an empty name drops the "at X" clause. Returns "" for an
 // unhandled combination so the subscriber skips the warrant (matching the dwell
-// empty-narration posture) rather than minting the vague fallback line.
-func SourceActivityCompletionNarration(kind SourceActivityKind, item ItemKind, qty int, attribute NeedKey, sourceName string, sourceDepleted bool) string {
+// empty-narration posture) rather than minting the vague fallback line. kinds is the
+// item catalog, for the words of the yield ("3 jugs of milk").
+func SourceActivityCompletionNarration(kinds map[ItemKind]*ItemKindDef, kind SourceActivityKind, item ItemKind, qty int, attribute NeedKey, sourceName string, sourceDepleted bool) string {
 	at := ""
 	if sourceName != "" {
 		at = " at " + sourceName
@@ -1145,9 +1146,9 @@ func SourceActivityCompletionNarration(kind SourceActivityKind, item ItemKind, q
 		if qty <= 0 {
 			return ""
 		}
-		yield := string(item)
-		if yield == "" {
-			yield = "what you gathered"
+		yield := "what you gathered"
+		if item != "" {
+			yield = countGood(kinds, item, qty)
 		}
 		if sourceDepleted {
 			// LLM-175: gather picks a finite source clean (LLM-87), so name the
@@ -1155,9 +1156,16 @@ func SourceActivityCompletionNarration(kind SourceActivityKind, item ItemKind, q
 			// re-fired gather at an already-picked bush because nothing told it the
 			// source was spent; making "it's bare now" legible removes that bait and
 			// keeps a later tick from treating the bare bush as still pickable.
-			return fmt.Sprintf("You finish gathering%s; you take all %d %s it had — it's bare now and will grow back in time. You now have %d %s in your pack.", at, qty, yield, qty, yield)
+			taken := "all " + yield
+			switch {
+			case item == "":
+				taken = "all"
+			case qty == 1:
+				taken = "the " + yield // "all 1 blueberry" is no English
+			}
+			return fmt.Sprintf("You finish gathering%s; you take %s it had — it's bare now and will grow back in time. You now have %s in your pack.", at, taken, yield)
 		}
-		return fmt.Sprintf("You finish gathering%s; you now have %d %s in your pack.", at, qty, yield)
+		return fmt.Sprintf("You finish gathering%s; you now have %s in your pack.", at, yield)
 	case SourceActivityMilk:
 		if qty <= 0 {
 			return ""
@@ -1165,7 +1173,7 @@ func SourceActivityCompletionNarration(kind SourceActivityKind, item ItemKind, q
 		if sourceName == "" {
 			sourceName = "the cow"
 		}
-		return fmt.Sprintf("You finish milking %s; you now have %d %s more in your pail.", sourceName, qty, item)
+		return fmt.Sprintf("You finish milking %s; you now have %d more %s in your pail.", sourceName, qty, goodNoun(kinds, item, qty))
 	case SourceActivityRefresh:
 		switch attribute {
 		case "hunger":

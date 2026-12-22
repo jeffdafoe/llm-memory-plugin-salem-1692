@@ -1,0 +1,27 @@
+# Your turn
+
+## Since your last turn
+1. You finish gathering at the Blueberry Bush; you take the 1 blueberry it had — it's bare now and will grow back in time. You now have 1 blueberry in your pack.
+
+
+## You
+Coins in your purse: 20.
+You are carrying: sacks of flour (x6), flasks of water (x2).
+
+## Around you
+You are inside the Scott Farm, with Lewis Walker.
+It is morning in the village.
+It is about 8:15 in the morning.
+
+## Coin between you and those here, this past week
+- No coin has passed between you and Lewis Walker.
+
+## What you've recently done
+Most recent first.
+- You consumed 1 roast duck (5m ago)
+- You consumed 2 flasks of water (10m ago)
+- You delivered 1 night's stay to Lewis Walker (15m ago)
+- You delivered 1 sack of flour to Lewis Walker (20m ago)
+- You delivered 5 sacks of flour to Lewis Walker (25m ago)
+
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

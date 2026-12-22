@@ -89,6 +89,14 @@ func (d *dealingsTest) want(who sim.ActorID, lines ...string) {
 	}
 }
 
+// LLM-1429: what the carter bought is goods, not something that he said.
+func TestCourtDealings_CarterPurchase(t *testing.T) {
+	d := newDealingsTest(t)
+	d.row(d.at(15, 9, 2), "hannah", "paid", `{"recipient_actor_id":"josiah","amount":25,"for":"5x flour","carter_leg":"flour"}`)
+	d.want("hannah", "Today (Tuesday), 9:02 in the morning: You paid Josiah Thorne 25 coins for 5 sacks of flour.")
+	d.want("josiah", "Today (Tuesday), 9:02 in the morning: Hannah Boggs paid you 25 coins for 5 sacks of flour.")
+}
+
 // The first live court: three payments, and not one word about what they mean.
 func TestCourtDealingsOfTheFirstCourt(t *testing.T) {
 	d := newDealingsTest(t)

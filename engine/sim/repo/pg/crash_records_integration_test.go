@@ -564,3 +564,39 @@ func TestIntegration_UndoneRowsMigrationDownAndUp(t *testing.T) {
 		t.Errorf("%d rows kept as failed, %d coins counted; want some and 1", v.rows("failed"), v.paidToKeeper())
 	}
 }
+
+// LLM-1429: the goods of a log entry are data in memory only. The log in memory starts
+// empty after a restart and is not filled from the table, so no entry without its goods is
+// ever shown. The table's row has the good by its key, as before.
+func TestRestart_NoLogEntryWithoutItsGoods(t *testing.T) {
+	v := newCrashVillage(t)
+	keeper := v.w.Actors[crashKeeper]
+	keeper.Needs = map[sim.NeedKey]int{"hunger": sim.NeedMax}
+	stew := *v.w.ItemKinds["stew"]
+	stew.Satisfies = []sim.ItemSatisfaction{{Attribute: "hunger", Immediate: 4}}
+	stew.DisplayLabelSingular, stew.DisplayLabelPlural = "bowl of stew", "bowls of stew"
+	v.w.ItemKinds = map[sim.ItemKind]*sim.ItemKindDef{"stew": &stew}
+
+	v.do(sim.Consume(crashKeeper, "stew", 2, v.now))
+	if n := len(v.w.ActionLog); n != 1 {
+		t.Fatalf("%d entries after the meal, want 1", n)
+	}
+	if e := v.w.ActionLog[0]; e.Text != "2x stew" || e.ForWords(v.w.ItemKinds) != "2 bowls of stew" {
+		t.Errorf("the entry stores %q and reads %q, want 2x stew and 2 bowls of stew", e.Text, e.ForWords(v.w.ItemKinds))
+	}
+	v.flush()
+	v.save()
+	v.crash()
+
+	if n := len(v.w.ActionLog); n != 0 {
+		t.Errorf("%d entries after the restart, want none", n)
+	}
+	rows, err := v.log.LoadDayEvents(t.Context(), crashKeeper, v.now.Add(-time.Hour), v.now.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(rows, func(r sim.SimDayEvent) bool { return r.Kind == sim.ActionTypeConsumed })
+	if i < 0 || rows[i].Payload["item"] != "stew" || rows[i].Payload["qty"] != float64(2) {
+		t.Errorf("rows = %+v, want one meal of 2 with the key stew", rows)
+	}
+}

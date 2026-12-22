@@ -2,9 +2,12 @@ package handlers
 
 import (
 	"encoding/json"
+	"fmt"
+	"maps"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 )
@@ -104,6 +107,63 @@ func TestPayWithItem_OneLineReadsAsOneGood(t *testing.T) {
 	if !strings.Contains(text, "Your offer to buy 2 bread is before Bob") {
 		t.Errorf("result = %q", text)
 	}
+}
+
+// LLM-1429: what the buyer reads of an offer or of a settled lot has the catalog's words,
+// with or without a spoken line, and whatever the buyer called the good.
+func TestPayWithItem_ResultNamesGoodsInWords(t *testing.T) {
+	const lot = `"lines":[{"item":"bread","qty":2},{"item":"ale","qty":1}]`
+	for _, tc := range []struct{ name, call, want string }{
+		{"one", `"item":"bread","qty":1`, "1 loaf of bread"},
+		{"several", `"item":"Bread","qty":2`, "2 loaves of bread"},
+		{"called by its words", `"item":"loaves of bread","qty":2`, "2 loaves of bread"},
+		{"with a spoken line", `"item":"bread","qty":2,"say":"Two loaves, if you please."`, "2 loaves of bread"},
+		{"one good listed twice", `"lines":[{"item":"bread","qty":1},{"item":"bread","qty":1}]`, "2 loaves of bread"},
+		{"several goods", lot, "2 loaves of bread and 1 tankard of ale"},
+	} {
+		w := payWorldWithWords(t)
+		_, text := placeFromJSON(t, w, `{"seller":"Bob",`+tc.call+`,"amount":4,"consume_now":false}`)
+		if want := "Your offer to buy " + tc.want + " is before Bob"; !strings.Contains(text, want) {
+			t.Errorf("%s: result = %q, want %q", tc.name, text, want)
+		}
+	}
+
+	for _, tc := range []struct {
+		lines []sim.QuoteLineInput
+		want  string
+	}{
+		{[]sim.QuoteLineInput{{ItemName: "bread", Qty: 2}}, "2 loaves of bread"},
+		{[]sim.QuoteLineInput{{ItemName: "bread", Qty: 2}, {ItemName: "ale", Qty: 1}}, "2 loaves of bread and 1 tankard of ale"},
+	} {
+		w := payWorldWithWords(t)
+		if _, err := sim.EnsureColocatedHuddle("bob", time.Now().UTC()).Fn(w); err != nil {
+			t.Fatal(err)
+		}
+		res, err := sim.SceneQuoteCreate("bob", tc.lines, 4, false, "", nil, time.Now().UTC()).Fn(w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		placed, text := placeFromJSON(t, w, fmt.Sprintf(`{"quote_id":%d,"amount":4}`, res.(sim.SceneQuoteCreateResult).QuoteID))
+		if want := "you pay Bob 4 coins for " + tc.want + "."; placed.State != sim.PayLedgerStateAccepted || !strings.Contains(text, want) {
+			t.Errorf("result = %q (%s), want %q", text, placed.State, want)
+		}
+	}
+}
+
+// payWorldWithWords is buildPayResponseWorld with Bob's goods in stock and counting nouns
+// for them.
+func payWorldWithWords(t *testing.T) *sim.World {
+	t.Helper()
+	w := buildPayResponseWorld(t)
+	w.Actors["bob"].Inventory["bread"], w.Actors["bob"].Inventory["ale"] = 3, 3
+	kinds := maps.Clone(w.ItemKinds)
+	for kind, words := range map[sim.ItemKind][2]string{"bread": {"loaf of bread", "loaves of bread"}, "ale": {"tankard of ale", "tankards of ale"}} {
+		def := *kinds[kind]
+		def.DisplayLabelSingular, def.DisplayLabelPlural = words[0], words[1]
+		kinds[kind] = &def
+	}
+	w.ItemKinds = kinds
+	return w
 }
 
 // TestPayOfferKey_Lines: the same goods in another order are the same offer within

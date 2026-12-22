@@ -294,7 +294,7 @@ func handlePayResolvedActionLog(w *sim.World, evt sim.Event) {
 		// event's slice — the entry outlives the event by many ticks, so it must
 		// own its data (mirrors sim.cloneItemKindQtys at the event/entry boundary).
 		PayItems: append([]sim.ItemKindQty(nil), resolved.PayItems...),
-		Bought:   boughtGoods(resolved.ItemKind, resolved.QtyPerConsumer, resolved.Lines, consumerCount),
+		Goods:    boughtGoods(resolved.ItemKind, resolved.QtyPerConsumer, resolved.Lines, consumerCount),
 		IsGift:   resolved.IsGift,
 	}
 	if _, err := sim.AppendActionLogEntry(entry).Fn(w); err != nil {
@@ -492,7 +492,7 @@ func handleOfferedActionLog(w *sim.World, evt sim.Event) {
 		// give side. Own the slice rather than alias the event's (the entry outlives
 		// the event; mirrors the Paid path above).
 		PayItems: append([]sim.ItemKindQty(nil), offer.PayItems...),
-		Bought:   boughtGoods(offer.ItemKind, offer.QtyPerConsumer, offer.Lines, consumerCount),
+		Goods:    boughtGoods(offer.ItemKind, offer.QtyPerConsumer, offer.Lines, consumerCount),
 	}
 	if _, err := sim.AppendActionLogEntry(entry).Fn(w); err != nil {
 		log.Printf("cascade/action_log: append offered (buyer %q ledger %d event %d): %v",
@@ -672,6 +672,7 @@ func handleConsumedActionLog(w *sim.World, evt sim.Event) {
 		OccurredAt: consumed.At,
 		ActionType: sim.ActionTypeConsumed,
 		Text:       formatItemQty(consumed.Kind, consumed.Qty),
+		Goods:      []sim.ItemKindQty{{Kind: consumed.Kind, Qty: consumed.Qty}},
 		HuddleID:   huddleID,
 	}
 	if _, err := sim.AppendActionLogEntry(entry).Fn(w); err != nil {
@@ -723,6 +724,7 @@ func handleGatheredActionLog(w *sim.World, evt sim.Event) {
 		OccurredAt:       gathered.At,
 		ActionType:       sim.ActionTypeGathered,
 		Text:             formatItemQty(gathered.Item, gathered.Qty),
+		Goods:            []sim.ItemKindQty{{Kind: gathered.Item, Qty: gathered.Qty}},
 		HuddleID:         huddleID,
 		CounterpartyName: sourceName,
 	}
@@ -919,6 +921,7 @@ func handleOrderDeliveredActionLog(w *sim.World, evt sim.Event) {
 		OccurredAt: delivered.At,
 		ActionType: sim.ActionTypeDelivered,
 		Text:       formatItemQty(delivered.Item, delivered.Qty),
+		Goods:      []sim.ItemKindQty{{Kind: delivered.Item, Qty: delivered.Qty}},
 		HuddleID:   huddleID,
 		// ZBBS-WORK-377: recipient (buyer) for the PC talk-panel narration
 		// ("X delivers <item> to Y."). Amount intentionally omitted — the buyer

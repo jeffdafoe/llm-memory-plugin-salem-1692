@@ -280,9 +280,10 @@ func courtPaidText(in func(mine, theirs string) string, other string, r CourtRec
 	purpose := rowText(r, "for")
 	_, sale := r.Payload["ledger_id"]
 	_, balance := r.Payload["order_balance"]
+	_, carter := r.Payload["carter_leg"] // the carter bought from the shelf: goods, not his words
 	bought := ""
-	if sale || balance {
-		bought = courtBought(kinds, purpose)
+	if sale || balance || carter {
+		bought = BoughtInWords(kinds, purpose)
 	}
 	if given == "" {
 		if bought == "" {
@@ -309,6 +310,8 @@ func courtPaidText(in func(mine, theirs string) string, other string, r CourtRec
 		if courtPaidAhead(r, rows) {
 			after += ", ahead of time"
 		}
+	case carter:
+		after = " for " + bought
 	case rowText(r, "lodging_grant") != "":
 		after = " for " + purpose
 	case purpose != "":
@@ -389,9 +392,9 @@ func courtGiven(kinds map[ItemKind]*ItemKindDef, r CourtRecordRow, coins, goodsK
 	return joinWithAnd(parts)
 }
 
-// courtBought is the goods of a sale in the words of the village. The row has them as the
+// BoughtInWords is the goods of a sale in the words of the village. The row has them as the
 // engine wrote them: "5x flour", "meat", "water, 2x bread".
-func courtBought(kinds map[ItemKind]*ItemKindDef, text string) string {
+func BoughtInWords(kinds map[ItemKind]*ItemKindDef, text string) string {
 	if text == "" {
 		return ""
 	}

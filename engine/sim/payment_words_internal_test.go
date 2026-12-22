@@ -364,10 +364,10 @@ func TestActionLogEntry_ForWords(t *testing.T) {
 		entry ActionLogEntry
 		want  string
 	}{
-		{ActionLogEntry{Text: "5x flour", Bought: goodsOf("flour", 5)}, "5 sacks of flour"},
-		{ActionLogEntry{Text: "meat", Bought: goodsOf("meat", 1)}, "1 cut of meat"},
-		{ActionLogEntry{Text: "5x flour, meat", Bought: goodsOf("flour", 5, "meat", 1)}, "5 sacks of flour and 1 cut of meat"},
-		{ActionLogEntry{Text: "horn_comb", Bought: goodsOf("horn_comb", 1)}, "1 horn comb"},
+		{ActionLogEntry{Text: "5x flour", Goods: goodsOf("flour", 5)}, "5 sacks of flour"},
+		{ActionLogEntry{Text: "meat", Goods: goodsOf("meat", 1)}, "1 cut of meat"},
+		{ActionLogEntry{Text: "5x flour, meat", Goods: goodsOf("flour", 5, "meat", 1)}, "5 sacks of flour and 1 cut of meat"},
+		{ActionLogEntry{Text: "horn_comb", Goods: goodsOf("horn_comb", 1)}, "1 horn comb"},
 		{ActionLogEntry{Text: "a night's lodging"}, "a night's lodging"},
 		{ActionLogEntry{Text: "2x flour, as I said"}, "2x flour, as I said"}, // a player's own words
 		{ActionLogEntry{}, ""},

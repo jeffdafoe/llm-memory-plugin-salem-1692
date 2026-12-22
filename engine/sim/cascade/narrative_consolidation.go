@@ -217,10 +217,10 @@ func buildSoulDaySnapshot(c sim.NarrativeCandidate) string {
 		b.WriteString("Things you did or said recently, oldest first:\n")
 		for _, e := range c.Events {
 			line := fmt.Sprintf("- [%s] %s", e.OccurredAt.Format("Jan 2"), string(e.ActionType))
-			if t := strings.TrimSpace(e.Text); t != "" {
+			if t := strings.TrimSpace(e.ForWords(c.ItemKinds)); t != "" {
 				line += ": " + t
 			}
-			if len(e.Bought) > 0 {
+			if e.ActionType == sim.ActionTypePaid && len(e.Goods) > 0 {
 				// The goods alone would read as what was paid with: "paid: 5 sacks of flour".
 				line = fmt.Sprintf("- [%s] %s: %s for %s", e.OccurredAt.Format("Jan 2"), e.ActionType,
 					sim.FormatPayment(c.ItemKinds, e.Amount, e.PayItems), e.ForWords(c.ItemKinds))

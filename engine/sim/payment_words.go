@@ -13,16 +13,28 @@ import (
 // The functions take the item catalog and not the World, because the readers of the
 // action log have only a snapshot. World.ItemKinds and Snapshot.ItemKinds are the same map.
 
-// countGood is one good with its count, "3 loaves of bread". A good that is not in the
-// catalog, or that has no words there, goes by its key with spaces: "2 fried meat".
-// Lowercased, because a kind with no counting noun falls back to its title-case display
-// label ("Bread"), which reads wrong mid-sentence.
-func countGood(kinds map[ItemKind]*ItemKindDef, kind ItemKind, qty int) string {
+// goodNoun is the word that follows a count of a good: "loaf of bread" for 1, "loaves
+// of bread" for more. A good that is not in the catalog, or that has no words there,
+// goes by its key with spaces: "fried meat". Lowercased, because a kind with no counting
+// noun falls back to its title-case display label ("Bread"), which reads wrong
+// mid-sentence.
+func goodNoun(kinds map[ItemKind]*ItemKindDef, kind ItemKind, qty int) string {
 	noun := strings.ToLower(kinds[kind].CountNoun(qty)) // CountNoun of a missing kind is ""
 	if noun == "" {
 		noun = strings.ReplaceAll(string(kind), "_", " ")
 	}
-	return strconv.Itoa(qty) + " " + noun
+	return noun
+}
+
+// countGood is one good with its count, "3 loaves of bread".
+func countGood(kinds map[ItemKind]*ItemKindDef, kind ItemKind, qty int) string {
+	return strconv.Itoa(qty) + " " + goodNoun(kinds, kind, qty)
+}
+
+// CountGood is countGood for the packages that read the durable record: the
+// Magistrate's session (court).
+func CountGood(kinds map[ItemKind]*ItemKindDef, kind ItemKind, qty int) string {
+	return countGood(kinds, kind, qty)
 }
 
 // countedGoods is each of the goods with its count.
@@ -108,4 +120,19 @@ func fitPayFact(note string, sentence func(most int) string) string {
 		return utf8.RuneCountInString(sentence(most)) <= room
 	})
 	return sentence(most) + note
+}
+
+// fitGoodFact is a remembered fact about one good. good is the good in words, and it
+// becomes "goods" when the whole fact would not fit in MaxSalientFactTextLen, so the fact
+// is not cut in the middle. That takes a very long noun or very long names.
+func fitGoodFact(good string, fact func(good string) string) string {
+	if text := fact(good); fitsFact(text) {
+		return text
+	}
+	return fact("goods")
+}
+
+// fitsFact reports whether NewSalientFact keeps the whole text.
+func fitsFact(text string) bool {
+	return utf8.RuneCountInString(text) <= MaxSalientFactTextLen
 }

@@ -65,24 +65,51 @@ func TestSourceActivityCompletionNarration(t *testing.T) {
 		got  string
 		want string
 	}{
-		{"harvest with yield", sim.SourceActivityCompletionNarration(sim.SourceActivityHarvest, "berries", 3, "", "Berry Bush", false),
+		{"harvest with yield", sim.SourceActivityCompletionNarration(nil, sim.SourceActivityHarvest, "berries", 3, "", "Berry Bush", false),
 			"You finish gathering at Berry Bush; you now have 3 berries in your pack."},
-		{"harvest no source name", sim.SourceActivityCompletionNarration(sim.SourceActivityHarvest, "water", 1, "", "", false),
+		{"harvest no source name", sim.SourceActivityCompletionNarration(nil, sim.SourceActivityHarvest, "water", 1, "", "", false),
 			"You finish gathering; you now have 1 water in your pack."},
-		{"harvest depleted names the bare source (LLM-175)", sim.SourceActivityCompletionNarration(sim.SourceActivityHarvest, "berries", 3, "", "Berry Bush", true),
+		{"harvest depleted names the bare source (LLM-175)", sim.SourceActivityCompletionNarration(nil, sim.SourceActivityHarvest, "berries", 3, "", "Berry Bush", true),
 			"You finish gathering at Berry Bush; you take all 3 berries it had — it's bare now and will grow back in time. You now have 3 berries in your pack."},
-		{"harvest depleted no source name", sim.SourceActivityCompletionNarration(sim.SourceActivityHarvest, "berries", 2, "", "", true),
+		{"harvest depleted no source name", sim.SourceActivityCompletionNarration(nil, sim.SourceActivityHarvest, "berries", 2, "", "", true),
 			"You finish gathering; you take all 2 berries it had — it's bare now and will grow back in time. You now have 2 berries in your pack."},
-		{"harvest zero qty is silent even if depleted", sim.SourceActivityCompletionNarration(sim.SourceActivityHarvest, "berries", 0, "", "Berry Bush", true), ""},
-		{"refresh hunger", sim.SourceActivityCompletionNarration(sim.SourceActivityRefresh, "", 0, "hunger", "Berry Bush", false),
+		{"harvest zero qty is silent even if depleted", sim.SourceActivityCompletionNarration(nil, sim.SourceActivityHarvest, "berries", 0, "", "Berry Bush", true), ""},
+		{"refresh hunger", sim.SourceActivityCompletionNarration(nil, sim.SourceActivityRefresh, "", 0, "hunger", "Berry Bush", false),
 			"You finish eating at Berry Bush; the gnawing eases."},
-		{"refresh thirst", sim.SourceActivityCompletionNarration(sim.SourceActivityRefresh, "", 0, "thirst", "Old Well", false),
+		{"refresh thirst", sim.SourceActivityCompletionNarration(nil, sim.SourceActivityRefresh, "", 0, "thirst", "Old Well", false),
 			"You finish drinking at Old Well; the dryness fades."},
-		{"refresh unknown attr is silent", sim.SourceActivityCompletionNarration(sim.SourceActivityRefresh, "", 0, "mana", "X", false), ""},
+		{"refresh unknown attr is silent", sim.SourceActivityCompletionNarration(nil, sim.SourceActivityRefresh, "", 0, "mana", "X", false), ""},
 	}
 	for _, tc := range cases {
 		if tc.got != tc.want {
 			t.Errorf("%s:\n got  %q\n want %q", tc.name, tc.got, tc.want)
+		}
+	}
+}
+
+// LLM-1429: the yield has the catalog's words, one and several.
+func TestSourceActivityCompletionNarration_YieldInWords(t *testing.T) {
+	kinds := map[sim.ItemKind]*sim.ItemKindDef{
+		"blueberries": {DisplayLabelSingular: "blueberry", DisplayLabelPlural: "blueberries"},
+		"water":       {DisplayLabelSingular: "flask of water", DisplayLabelPlural: "flasks of water"},
+		"milk":        {DisplayLabelSingular: "jug of milk", DisplayLabelPlural: "jugs of milk"},
+	}
+	for _, tc := range []struct {
+		did     sim.SourceActivityKind
+		item    sim.ItemKind
+		qty     int
+		drained bool
+		want    string
+	}{
+		{sim.SourceActivityHarvest, "water", 6, false, "You finish gathering at the Well; you now have 6 flasks of water in your pack."},
+		{sim.SourceActivityHarvest, "blueberries", 3, true, "You finish gathering at the Well; you take all 3 blueberries it had — it's bare now and will grow back in time. You now have 3 blueberries in your pack."},
+		{sim.SourceActivityHarvest, "blueberries", 1, true, "You finish gathering at the Well; you take the 1 blueberry it had — it's bare now and will grow back in time. You now have 1 blueberry in your pack."},
+		{sim.SourceActivityHarvest, "wild_sage", 2, false, "You finish gathering at the Well; you now have 2 wild sage in your pack."},
+		{sim.SourceActivityMilk, "milk", 4, false, "You finish milking the Well; you now have 4 more jugs of milk in your pail."},
+		{sim.SourceActivityMilk, "milk", 1, false, "You finish milking the Well; you now have 1 more jug of milk in your pail."},
+	} {
+		if got := sim.SourceActivityCompletionNarration(kinds, tc.did, tc.item, tc.qty, "", "the Well", tc.drained); got != tc.want {
+			t.Errorf("got  %q\nwant %q", got, tc.want)
 		}
 	}
 }
@@ -97,6 +124,12 @@ func TestHarvestCompletion_StampsCompletionWarrant(t *testing.T) {
 	setActorKindNPC(t, w, "hannah")
 	registerSourceActivityHandlers(t, w)
 	placeAt(t, w, "hannah", "bush")
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		world.ItemKinds = map[sim.ItemKind]*sim.ItemKindDef{"berries": {Name: "berries", DisplayLabelPlural: "handfuls of berries"}}
+		return nil, nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
 
 	if _, err := w.Send(sim.StartHarvest("hannah", 2)); err != nil {
 		t.Fatalf("StartHarvest: %v", err)
@@ -106,6 +139,10 @@ func TestHarvestCompletion_StampsCompletionWarrant(t *testing.T) {
 	r, ok := completionWarrant(t, w, "hannah")
 	if !ok {
 		t.Fatal("no SourceActivityCompletedWarrantReason stamped after harvest completion")
+	}
+	// The yield has the words of the world's catalog (LLM-1429).
+	if !strings.Contains(r.NarrationText, "You now have 2 handfuls of berries in your pack.") {
+		t.Errorf("NarrationText = %q, want the yield in the catalog's words", r.NarrationText)
 	}
 	if r.ActivityKind != sim.SourceActivityHarvest {
 		t.Errorf("ActivityKind = %q, want harvest", r.ActivityKind)

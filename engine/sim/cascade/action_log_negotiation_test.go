@@ -293,7 +293,7 @@ func TestNegotiationActionLog_SeveralGoods(t *testing.T) {
 }
 
 // LLM-1425: the paid and the offered entry hold the goods of the deal as data, for a
-// reader to name in words. The stored text keeps the form that courtBought parses.
+// reader to name in words. The stored text keeps the form that BoughtInWords parses.
 func TestActionLog_EntryHoldsTheGoodsBought(t *testing.T) {
 	kinds := map[sim.ItemKind]*sim.ItemKindDef{
 		"flour": {DisplayLabelSingular: "sack of flour", DisplayLabelPlural: "sacks of flour"},
@@ -353,5 +353,43 @@ func TestActionLog_EntryHoldsTheGoodsBought(t *testing.T) {
 				t.Errorf("%d entries and %d paid rows of the buyer, want 1 and %d", entries, paidRows, wantPaid)
 			}
 		})
+	}
+}
+
+// LLM-1429: a delivered, a consumed and a gathered entry hold the goods as data too. The
+// stored text and the durable row have the keys, as before.
+func TestActionLog_EntryHoldsTheGoodsMoved(t *testing.T) {
+	kinds := map[sim.ItemKind]*sim.ItemKindDef{"flour": {DisplayLabelSingular: "sack of flour", DisplayLabelPlural: "sacks of flour"}}
+	at := time.Now().UTC()
+	for _, tc := range []struct {
+		item        sim.ItemKind
+		qty         int
+		text, words string
+	}{
+		{"flour", 1, "flour", "1 sack of flour"},
+		{"flour", 5, "5x flour", "5 sacks of flour"},
+		{"horn_comb", 2, "2x horn_comb", "2 horn comb"}, // not in the catalog
+	} {
+		w, stop := buildActionLogCascadeWorld(t)
+		rec := &recordingActionLogSink{}
+		invokeOnWorld(t, w, func(world *sim.World) {
+			world.SetActionLogSink(rec)
+			handleOrderDeliveredActionLog(world, &sim.OrderDelivered{OrderID: 1, SellerID: "bob", BuyerID: "hannah", Item: tc.item, Qty: tc.qty, At: at})
+			handleConsumedActionLog(world, &sim.ItemConsumed{ActorID: "bob", Kind: tc.item, Qty: tc.qty, At: at})
+			handleGatheredActionLog(world, &sim.ItemGathered{ActorID: "bob", ObjectID: "well", Item: tc.item, Qty: tc.qty, At: at})
+		})
+		entries, rows := readActionLog(t, w), rec.snapshot()
+		stop()
+		if len(entries) != 3 || len(rows) != 3 {
+			t.Fatalf("%d entries and %d rows, want 3 of each", len(entries), len(rows))
+		}
+		for i, e := range entries {
+			if e.Text != tc.text || e.ForWords(kinds) != tc.words {
+				t.Errorf("%s stores %q and reads %q, want %q and %q", e.ActionType, e.Text, e.ForWords(kinds), tc.text, tc.words)
+			}
+			if p := rows[i].Payload; p["item"] != string(tc.item) || p["qty"] != tc.qty {
+				t.Errorf("the durable %s row has %v, want the key %q and %d", rows[i].ActionType, p, tc.item, tc.qty)
+			}
+		}
 	}
 }

@@ -128,8 +128,9 @@ func TestDealWords_OnlyForWordsThatWentOut(t *testing.T) {
 			if placed.Announced != (len(tc.want.Named) > 0) {
 				t.Fatalf("Announced = %v (refused %q) — fixture did not drive the path under test", placed.Announced, placed.SayRefused)
 			}
-			if !reflect.DeepEqual(placed.DealWords, tc.want) {
-				t.Errorf("DealWords = %+v, want %+v", placed.DealWords, tc.want)
+			// The offer's result always names its own goods (LLM-1429).
+			if want := (sim.DealWords{Named: tc.want.Named, Deal: "1 bread"}); !reflect.DeepEqual(placed.DealWords, want) {
+				t.Errorf("DealWords = %+v, want %+v", placed.DealWords, want)
 			}
 			// The seller reads the same goods off the waiting offer (LLM-1371).
 			if got := w.PayLedger[placed.LedgerID].AlsoSpokenOf; !reflect.DeepEqual(got, tc.want.Named) {

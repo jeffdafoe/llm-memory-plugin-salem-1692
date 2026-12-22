@@ -95,7 +95,10 @@ func renderOpening(info sim.CourtSessionInfo, bench, asked string, now time.Time
 // row for the same order (matched by order id, never by names or amounts) is
 // not shown as a second payment. A refund whose order has no lapse line in the
 // read keeps its own line.
-func renderEvents(events []sim.SimDayEvent, loc *time.Location) []string {
+//
+// kinds is the item catalog: the rows have each good by its key, and he reads the words
+// of the village (LLM-1429).
+func renderEvents(events []sim.SimDayEvent, loc *time.Location, kinds map[sim.ItemKind]*sim.ItemKindDef) []string {
 	// First pass: the orders whose lapse renders as a full third-person line.
 	stated := map[int]bool{}
 	for _, e := range events {
@@ -113,7 +116,7 @@ func renderEvents(events []sim.SimDayEvent, loc *time.Location) []string {
 				continue
 			}
 		}
-		line := renderEvent(e)
+		line := renderEvent(e, kinds)
 		if line == "" {
 			continue
 		}
@@ -137,7 +140,7 @@ func lapseStatesRefund(e sim.SimDayEvent) bool {
 	}
 	switch e.Kind {
 	case sim.ActionTypeOrderLapsed:
-		return orderLapsedLine(e.Speaker, e.Payload) != ""
+		return orderLapsedLine(e.Speaker, e.Payload, nil) != ""
 	case sim.ActionTypeBookingLapsed:
 		return bookingLapsedLine(e.Speaker, e.Payload) != ""
 	}
@@ -160,7 +163,7 @@ func pairKey(e sim.SimDayEvent) string {
 	return ""
 }
 
-func renderEvent(e sim.SimDayEvent) string {
+func renderEvent(e sim.SimDayEvent, kinds map[sim.ItemKind]*sim.ItemKindDef) string {
 	p := e.Payload
 	who := e.Speaker
 	if who == "" {
@@ -172,7 +175,7 @@ func renderEvent(e sim.SimDayEvent) string {
 	case sim.ActionTypePaid:
 		line := who + " paid " + orSomeone(str(p, "recipient"))
 		amount := num(p, "amount")
-		goods := goodsList(p["pay_items"])
+		goods := goodsList(p["pay_items"], kinds)
 		// A sale on the ledger always names what was bought, so a ledger row that
 		// names nothing is a gift: the test courtPaidText makes (LLM-1412).
 		if _, ledger := p["ledger_id"]; ledger && goods != "" && str(p, "for") == "" {
@@ -188,12 +191,20 @@ func renderEvent(e sim.SimDayEvent) string {
 		default:
 			line += " nothing"
 		}
-		if f := str(p, "for"); f != "" {
+		f := str(p, "for")
+		_, sale := p["ledger_id"]
+		_, balance := p["order_balance"]
+		_, carter := p["carter_leg"]
+		switch {
+		case f == "":
+		case sale || balance || carter: // goods, as the engine stores them: "5x flour, 2x meat"
+			line += " for " + sim.BoughtInWords(kinds, f)
+		default: // the payer's own words
 			line += fmt.Sprintf(" — %q", f)
 		}
 		return line
 	case sim.ActionTypeDelivered:
-		return fmt.Sprintf("%s handed over %s to %s", who, qtyItem(p), orSomeone(str(p, "recipient")))
+		return fmt.Sprintf("%s handed over %s to %s", who, qtyItem(p, kinds), orSomeone(str(p, "recipient")))
 	case sim.ActionTypeRefunded:
 		// The seller's side of a lapsed order's refund (LLM-1015). The row
 		// carries no text of its own, so without this case it rendered as
@@ -204,9 +215,9 @@ func renderEvent(e sim.SimDayEvent) string {
 		}
 		return line + " for a lapsed order"
 	case sim.ActionTypeConsumed:
-		return fmt.Sprintf("%s ate or used %s", who, qtyItem(p))
+		return fmt.Sprintf("%s ate or used %s", who, qtyItem(p, kinds))
 	case sim.ActionTypeGathered:
-		line := fmt.Sprintf("%s gathered %s", who, qtyItem(p))
+		line := fmt.Sprintf("%s gathered %s", who, qtyItem(p, kinds))
 		if s := str(p, "source"); s != "" {
 			line += " from " + s
 		}
@@ -240,11 +251,11 @@ func renderEvent(e sim.SimDayEvent) string {
 		}
 		return fmt.Sprintf("%s collected %s", who, coins(num(p, "amount")))
 	case sim.ActionTypeOffered:
-		return fmt.Sprintf("%s offered %s %s for %s", who, orSomeone(str(p, "seller")), coins(num(p, "amount")), qtyItem(p))
+		return fmt.Sprintf("%s offered %s %s for %s", who, orSomeone(str(p, "seller")), coins(num(p, "amount")), qtyItem(p, kinds))
 	case sim.ActionTypeDeclined:
-		return fmt.Sprintf("%s turned down %s's offer for %s", who, orSomeone(str(p, "buyer")), qtyItem(p))
+		return fmt.Sprintf("%s turned down %s's offer for %s", who, orSomeone(str(p, "buyer")), qtyItem(p, kinds))
 	case sim.ActionTypeCountered:
-		return fmt.Sprintf("%s asked %s %s for %s", who, orSomeone(str(p, "buyer")), coins(num(p, "amount")), qtyItem(p))
+		return fmt.Sprintf("%s asked %s %s for %s", who, orSomeone(str(p, "buyer")), coins(num(p, "amount")), qtyItem(p, kinds))
 	case sim.ActionTypeBroughtCase:
 		return fmt.Sprintf("%s brought a matter before the magistrates: %q", who, str(p, "complaint"))
 	case sim.ActionTypeRuled:
@@ -257,7 +268,7 @@ func renderEvent(e sim.SimDayEvent) string {
 	// (LLM-1101). A row too old to carry `role` returns "" here and falls
 	// through to the record fallback below.
 	case sim.ActionTypeOrderLapsed:
-		if line := orderLapsedLine(who, p); line != "" {
+		if line := orderLapsedLine(who, p, kinds); line != "" {
 			return line
 		}
 	case sim.ActionTypeBookingLapsed:
@@ -265,7 +276,7 @@ func renderEvent(e sim.SimDayEvent) string {
 			return line
 		}
 	case sim.ActionTypeLaborUnpaid:
-		if line := laborUnpaidLine(who, p); line != "" {
+		if line := laborUnpaidLine(who, p, kinds); line != "" {
 			return line
 		}
 	case sim.ActionTypeLaborLapsed:
@@ -335,7 +346,7 @@ func refundClause(lead, payer string, p map[string]any) string {
 
 // orderLapsedLine is the court's line for an order that ran out of time
 // undelivered, from either party's row (the two render the same).
-func orderLapsedLine(who string, p map[string]any) string {
+func orderLapsedLine(who string, p map[string]any, kinds map[sim.ItemKind]*sim.ItemKindDef) string {
 	if flag(p, "service") {
 		return serviceLapsedLine(who, p)
 	}
@@ -345,7 +356,7 @@ func orderLapsedLine(who string, p map[string]any) string {
 	}
 	lot := str(p, "lot")
 	if lot == "" {
-		lot = qtyItem(p)
+		lot = qtyItem(p, kinds)
 	}
 	// The engine forfeits a deposit when the seller holds the goods at expiry and
 	// the buyer had not collected them (settleExpiredOrder). The line says that
@@ -412,13 +423,13 @@ func bookingLapsedLine(who string, p map[string]any) string {
 
 // laborUnpaidLine is the court's line for a finished job the employer could
 // not pay at the completion sweep.
-func laborUnpaidLine(who string, p map[string]any) string {
+func laborUnpaidLine(who string, p map[string]any, kinds map[sim.ItemKind]*sim.ItemKindDef) string {
 	worker, employer, ok := pairNames(who, p, "worker", "employer", "a worker", "")
 	if !ok {
 		return ""
 	}
 	wage := coins(num(p, "amount"))
-	if goods := goodsList(p["reward_items"]); goods != "" {
+	if goods := goodsList(p["reward_items"], kinds); goods != "" {
 		if num(p, "amount") > 0 {
 			wage = goods + " and " + wage
 		} else {
@@ -482,18 +493,22 @@ func coins(n int) string {
 	return fmt.Sprintf("%d coins", n)
 }
 
-func qtyItem(p map[string]any) string {
+func qtyItem(p map[string]any, kinds map[sim.ItemKind]*sim.ItemKindDef) string {
+	// An offer for several goods, and the answer to it, has them in a list.
+	if lot := goodsList(p["lines"], kinds); lot != "" {
+		return lot
+	}
 	item := str(p, "item")
 	if item == "" {
 		item = "goods"
 	}
 	if q := num(p, "qty"); q > 0 {
-		return fmt.Sprintf("%d %s", q, item)
+		return sim.CountGood(kinds, sim.ItemKind(item), q)
 	}
 	return item
 }
 
-func goodsList(v any) string {
+func goodsList(v any, kinds map[sim.ItemKind]*sim.ItemKindDef) string {
 	list, ok := v.([]any)
 	if !ok || len(list) == 0 {
 		return ""
@@ -504,7 +519,7 @@ func goodsList(v any) string {
 		if !ok {
 			continue
 		}
-		parts = append(parts, qtyItem(m))
+		parts = append(parts, qtyItem(m, kinds))
 	}
 	return strings.Join(parts, ", ")
 }

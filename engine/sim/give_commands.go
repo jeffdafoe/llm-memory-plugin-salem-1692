@@ -224,8 +224,8 @@ func giftShortfall(w *World, giver *Actor, items []ItemKindQty) error {
 		// A commission is owed before it is made, so owed can be more than held.
 		if free := max(held-owed[it.Kind], 0); free < it.Qty {
 			return fmt.Errorf(
-				"you can give only %d of your %d %s — the rest is held for a buyer's order.",
-				free, held, it.Kind,
+				"you can give only %d of your %s — the rest is held for a buyer's order.",
+				free, countGood(w.ItemKinds, it.Kind, held),
 			)
 		}
 	}

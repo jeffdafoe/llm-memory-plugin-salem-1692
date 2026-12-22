@@ -409,8 +409,8 @@ func DeliverOrder(sellerID ActorID, orderID OrderID, at time.Time) Command {
 			if !itemHasCapability(w, o.Item, "service") {
 				requiredQty := o.Qty * len(o.ConsumerIDs)
 				if seller.Inventory[o.Item] < requiredQty {
-					return nil, fmt.Errorf("deliver_order: seller %q has %d %s, need %d for order %d",
-						sellerID, seller.Inventory[o.Item], o.Item, requiredQty, orderID)
+					return nil, fmt.Errorf("deliver_order: seller %q has %s, need %d for order %d",
+						sellerID, countGood(w.ItemKinds, o.Item, seller.Inventory[o.Item]), requiredQty, orderID)
 				}
 				// LLM-1362: goods set by for another buyer's finished order are not
 				// this one's to take; that buyer may be on the way for them.
@@ -513,15 +513,8 @@ func DeliverOrder(sellerID ActorID, orderID OrderID, at time.Time) Command {
 			if seller != nil {
 				sellerName = seller.DisplayName
 			}
-			sellerFact := orderDeliveredFactText(buyerName, o.Item, o.Qty, len(o.ConsumerIDs), false)
-			buyerFact := orderDeliveredFactText(sellerName, o.Item, o.Qty, len(o.ConsumerIDs), true)
-			// LLM-357: on a partial-payment commission, record that the balance was
-			// settled on collection so both memories carry the whole deal, not just
-			// the handover.
-			if balanceDue > 0 {
-				sellerFact += fmt.Sprintf(" They settled the %d-coin balance on collection.", balanceDue)
-				buyerFact += fmt.Sprintf(" I settled the %d-coin balance on collection.", balanceDue)
-			}
+			sellerFact := orderDeliveredFactText(w.ItemKinds, buyerName, o, balanceDue, false)
+			buyerFact := orderDeliveredFactText(w.ItemKinds, sellerName, o, balanceDue, true)
 			if _, err := RecordInteraction(o.SellerID, o.BuyerID, InteractionDelivered, sellerFact, at).Fn(w); err != nil {
 				log.Printf("sim.DeliverOrder: RecordInteraction seller→buyer: %v", err)
 			}
@@ -789,26 +782,42 @@ func mintAndFulfillOrderNow(w *World, entry *PayLedgerEntry, seller *Actor, at t
 // handover.
 //
 // buyerSide=true renders the buyer's view ("Hannah delivered me 2
-// stew"); buyerSide=false renders the seller's view ("I delivered
-// 2 stew to Jefferey"). For multi-consumer group orders, the
-// seller's view says "...to Jefferey and 2 others" since the
-// SalientFact lives on the buyer↔seller pair specifically.
-func orderDeliveredFactText(counterpartyName string, item ItemKind, qty, consumerCount int, buyerSide bool) string {
-	itemDesc := string(item)
-	if qty > 1 {
-		itemDesc = fmt.Sprintf("%d %s", qty, item)
-	}
-	if buyerSide {
-		return fmt.Sprintf("%s delivered me %s.", counterpartyName, itemDesc)
-	}
-	// Seller side.
-	var b strings.Builder
-	fmt.Fprintf(&b, "I delivered %s to %s", itemDesc, counterpartyName)
-	if consumerCount > 1 {
-		fmt.Fprintf(&b, " and %d others", consumerCount-1)
-	}
-	b.WriteString(".")
-	return b.String()
+// bowls of stew"); buyerSide=false renders the seller's view ("I
+// delivered 2 bowls of stew to Jefferey"). For multi-consumer group
+// orders, the seller's view says "2 bowls of stew each to Jefferey
+// and 2 others" since the SalientFact lives on the buyer↔seller pair specifically.
+//
+// LLM-357: on a partial-payment commission, balancePaid is the coin that
+// was settled on collection, so both memories carry the whole deal, not
+// just the handover. 0 for any other order.
+func orderDeliveredFactText(kinds map[ItemKind]*ItemKindDef, counterpartyName string, o *Order, balancePaid int, buyerSide bool) string {
+	return fitGoodFact(countGood(kinds, o.Item, o.Qty), func(goods string) string {
+		var b strings.Builder
+		if buyerSide {
+			fmt.Fprintf(&b, "%s delivered me %s.", counterpartyName, goods)
+		} else {
+			fmt.Fprintf(&b, "I delivered %s", goods)
+			others := len(o.ConsumerIDs) - 1
+			if others > 0 {
+				b.WriteString(" each") // o.Qty is for one person
+			}
+			b.WriteString(" to " + counterpartyName)
+			if others == 1 {
+				b.WriteString(" and 1 other")
+			} else if others > 1 {
+				fmt.Fprintf(&b, " and %d others", others)
+			}
+			b.WriteString(".")
+		}
+		if balancePaid > 0 {
+			payer := "They"
+			if buyerSide {
+				payer = "I"
+			}
+			fmt.Fprintf(&b, " %s settled the %d-coin balance on collection.", payer, balancePaid)
+		}
+		return b.String()
+	})
 }
 
 // recordExpiredDepositFacts writes the bidirectional relationship memory a
@@ -824,11 +833,10 @@ func recordExpiredDepositFacts(w *World, o *Order, settled expirySettlement, at 
 	if o == nil {
 		return
 	}
-	forfeited, refunded := settled.Forfeited, settled.Refunded
 	// A blocked refund (the buyer gone, or a credit that would overflow) moved no
 	// coin, so there is no refund to remember — the same rule narrateLapsedOrder
 	// keeps.
-	if !forfeited && settled.RefundBlocked {
+	if !settled.Forfeited && settled.RefundBlocked {
 		return
 	}
 	buyerName, sellerName := string(o.BuyerID), string(o.SellerID)
@@ -838,21 +846,41 @@ func recordExpiredDepositFacts(w *World, o *Order, settled expirySettlement, at 
 	if s := w.Actors[o.SellerID]; s != nil {
 		sellerName = s.DisplayName
 	}
-	itemDesc := string(o.Item)
+	// The goods as they read after "the": "shovel", "3 shovels".
+	goods := goodNoun(w.ItemKinds, o.Item, 1)
 	if o.Qty > 1 {
-		itemDesc = fmt.Sprintf("%d %s", o.Qty, o.Item)
+		goods = countGood(w.ItemKinds, o.Item, o.Qty)
 	}
+	sellerKind, buyerKind, sellerFact, buyerFact := expiredDepositFacts(w, o, settled, buyerName, sellerName, goods)
+	// Each side on its own: a long name on one side does not take the goods from the other.
+	_, _, shortSeller, shortBuyer := expiredDepositFacts(w, o, settled, buyerName, sellerName, "goods")
+	if !fitsFact(sellerFact) {
+		sellerFact = shortSeller
+	}
+	if !fitsFact(buyerFact) {
+		buyerFact = shortBuyer
+	}
+	if _, err := RecordInteraction(o.SellerID, o.BuyerID, sellerKind, sellerFact, at).Fn(w); err != nil {
+		log.Printf("sim.recordExpiredDepositFacts: seller->buyer order %d: %v", o.ID, err)
+	}
+	if _, err := RecordInteraction(o.BuyerID, o.SellerID, buyerKind, buyerFact, at).Fn(w); err != nil {
+		log.Printf("sim.recordExpiredDepositFacts: buyer->seller order %d: %v", o.ID, err)
+	}
+}
+
+// expiredDepositFacts is the two texts of recordExpiredDepositFacts, with their kinds.
+// goods is the order's goods as they read after "the".
+func expiredDepositFacts(w *World, o *Order, settled expirySettlement, buyerName, sellerName, goods string) (sellerKind, buyerKind InteractionKind, sellerFact, buyerFact string) {
+	forfeited, refunded := settled.Forfeited, settled.Refunded
 	// The fact is specifically about the deposit; read it straight off the order
 	// rather than through orderAmountPaidAtAccept so the narration can't drift
 	// from the actual sum with any future accept-time pricing change (they are
 	// equal here — the caller guards 0 < Deposit < Amount). LLM-357.
 	deposit := o.Deposit
-	var sellerKind, buyerKind InteractionKind
-	var sellerFact, buyerFact string
 	if forfeited {
 		sellerKind, buyerKind = InteractionKeptDeposit, InteractionForfeitedDeposit
-		sellerFact = fmt.Sprintf("%s never came for the %s I made to order, so I kept their %d-coin deposit and put the goods back up for sale.", buyerName, itemDesc, deposit)
-		buyerFact = fmt.Sprintf("I never collected the %s I commissioned from %s, and forfeited my %d-coin deposit.", itemDesc, sellerName, deposit)
+		sellerFact = fmt.Sprintf("%s never came for the %s I made to order, so I kept their %d-coin deposit and put the goods back up for sale.", buyerName, goods, deposit)
+		buyerFact = fmt.Sprintf("I never collected the %s I commissioned from %s, and forfeited my %d-coin deposit.", goods, sellerName, deposit)
 	} else if _, service := wrightServiceFor(w, o.Item); service {
 		// LLM-1092: a wright's service order is always refunded, and the facts
 		// speak of work on the business, not goods made to order.
@@ -882,20 +910,15 @@ func recordExpiredDepositFacts(w *World, o *Order, settled expirySettlement, at 
 		sellerKind, buyerKind = InteractionRefundedDeposit, InteractionDepositRefunded
 		switch {
 		case refunded >= deposit:
-			sellerFact = fmt.Sprintf("I never made the %s %s commissioned, so their %d-coin deposit went back to them.", itemDesc, buyerName, deposit)
-			buyerFact = fmt.Sprintf("%s never made the %s I commissioned, and my %d-coin deposit came back.", sellerName, itemDesc, deposit)
+			sellerFact = fmt.Sprintf("I never made the %s %s commissioned, so their %d-coin deposit went back to them.", goods, buyerName, deposit)
+			buyerFact = fmt.Sprintf("%s never made the %s I commissioned, and my %d-coin deposit came back.", sellerName, goods, deposit)
 		case refunded > 0:
-			sellerFact = fmt.Sprintf("I never made the %s %s commissioned. I had already spent their %d-coin deposit, so I could give back only %d.", itemDesc, buyerName, deposit, refunded)
-			buyerFact = fmt.Sprintf("%s never made the %s I commissioned, and only %d of my %d-coin deposit came back.", sellerName, itemDesc, refunded, deposit)
+			sellerFact = fmt.Sprintf("I never made the %s %s commissioned. I had already spent their %d-coin deposit, so I could give back only %d.", goods, buyerName, deposit, refunded)
+			buyerFact = fmt.Sprintf("%s never made the %s I commissioned, and only %d of my %d-coin deposit came back.", sellerName, goods, refunded, deposit)
 		default:
-			sellerFact = fmt.Sprintf("I never made the %s %s commissioned. I had already spent their %d-coin deposit and had nothing to give back.", itemDesc, buyerName, deposit)
-			buyerFact = fmt.Sprintf("%s never made the %s I commissioned, and none of my %d-coin deposit came back.", sellerName, itemDesc, deposit)
+			sellerFact = fmt.Sprintf("I never made the %s %s commissioned. I had already spent their %d-coin deposit and had nothing to give back.", goods, buyerName, deposit)
+			buyerFact = fmt.Sprintf("%s never made the %s I commissioned, and none of my %d-coin deposit came back.", sellerName, goods, deposit)
 		}
 	}
-	if _, err := RecordInteraction(o.SellerID, o.BuyerID, sellerKind, sellerFact, at).Fn(w); err != nil {
-		log.Printf("sim.recordExpiredDepositFacts: seller->buyer order %d: %v", o.ID, err)
-	}
-	if _, err := RecordInteraction(o.BuyerID, o.SellerID, buyerKind, buyerFact, at).Fn(w); err != nil {
-		log.Printf("sim.recordExpiredDepositFacts: buyer->seller order %d: %v", o.ID, err)
-	}
+	return sellerKind, buyerKind, sellerFact, buyerFact
 }

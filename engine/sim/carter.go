@@ -682,7 +682,7 @@ func settleCarterBuyLeg(w *World, carter, holder *Actor, leg *CarterLeg, now tim
 		HuddleID:         carter.CurrentHuddleID,
 		CounterpartyName: holder.DisplayName,
 		Amount:           price,
-		Bought:           []ItemKindQty{{Kind: leg.Good, Qty: qty}},
+		Goods:            []ItemKindQty{{Kind: leg.Good, Qty: qty}},
 	}
 	if _, err := AppendActionLogEntry(entry).Fn(w); err != nil {
 		log.Printf("sim/carter: append action log for %s: %v", carter.DisplayName, err)

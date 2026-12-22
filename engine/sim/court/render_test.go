@@ -32,7 +32,7 @@ func TestRenderEvent_Refunded(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := renderEvent(sim.SimDayEvent{Kind: sim.ActionTypeRefunded, Speaker: "Ezekiel Crane", Payload: tc.payload})
+			got := renderEvent(sim.SimDayEvent{Kind: sim.ActionTypeRefunded, Speaker: "Ezekiel Crane", Payload: tc.payload}, nil)
 			if got != tc.want {
 				t.Fatalf("renderEvent(refunded) = %q, want %q", got, tc.want)
 			}
@@ -46,7 +46,7 @@ func TestRenderEvents_LapsedOrderLines(t *testing.T) {
 	lines := renderEvents([]sim.SimDayEvent{
 		{At: at, Kind: sim.ActionTypeOrderLapsed, Speaker: "Ezekiel Crane", Source: "engine", Payload: map[string]any{"counterparty": "Mary Ellis", "text": text}},
 		{At: at, Kind: sim.ActionTypeRefunded, Speaker: "Ezekiel Crane", Source: "engine", Payload: map[string]any{"recipient": "Mary Ellis", "amount": float64(6), "item": "shovel"}},
-	}, time.UTC)
+	}, time.UTC, nil)
 	want := []string{
 		// An older row without role: the engine-record fallback (LLM-1101).
 		"Nov 30, 3:04 PM — From Ezekiel Crane's record: " + text,
@@ -126,7 +126,7 @@ func TestRenderEvent_OrderLapsedThirdPerson(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := renderEvent(sim.SimDayEvent{Kind: sim.ActionTypeOrderLapsed, Speaker: tc.speaker, Payload: tc.payload, Source: "engine"})
+			got := renderEvent(sim.SimDayEvent{Kind: sim.ActionTypeOrderLapsed, Speaker: tc.speaker, Payload: tc.payload, Source: "engine"}, nil)
 			if got != tc.want {
 				t.Fatalf("renderEvent(order_lapsed) =\n%q\nwant\n%q", got, tc.want)
 			}
@@ -174,7 +174,7 @@ func TestRenderEvent_ServiceOrderLapsedThirdPerson(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := renderEvent(sim.SimDayEvent{Kind: sim.ActionTypeOrderLapsed, Speaker: tc.speaker, Payload: tc.payload, Source: "engine"})
+			got := renderEvent(sim.SimDayEvent{Kind: sim.ActionTypeOrderLapsed, Speaker: tc.speaker, Payload: tc.payload, Source: "engine"}, nil)
 			if got != tc.want {
 				t.Fatalf("renderEvent(service order_lapsed) =\n%q\nwant\n%q", got, tc.want)
 			}
@@ -211,7 +211,7 @@ func TestRenderEvent_BookingLapsedThirdPerson(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := renderEvent(sim.SimDayEvent{Kind: sim.ActionTypeBookingLapsed, Speaker: tc.speaker, Payload: tc.payload, Source: "engine"})
+			got := renderEvent(sim.SimDayEvent{Kind: sim.ActionTypeBookingLapsed, Speaker: tc.speaker, Payload: tc.payload, Source: "engine"}, nil)
 			if got != tc.want {
 				t.Fatalf("renderEvent(booking_lapsed) =\n%q\nwant\n%q", got, tc.want)
 			}
@@ -249,7 +249,7 @@ func TestRenderEvent_LaborUnpaidThirdPerson(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := renderEvent(sim.SimDayEvent{Kind: sim.ActionTypeLaborUnpaid, Speaker: tc.speaker, Payload: tc.payload, Source: "engine"})
+			got := renderEvent(sim.SimDayEvent{Kind: sim.ActionTypeLaborUnpaid, Speaker: tc.speaker, Payload: tc.payload, Source: "engine"}, nil)
 			if got != tc.want {
 				t.Fatalf("renderEvent(labor_unpaid) =\n%q\nwant\n%q", got, tc.want)
 			}
@@ -261,11 +261,11 @@ func TestRenderEvent_LaborUnpaidThirdPerson(t *testing.T) {
 // record, an agent or player row as before.
 func TestRenderEvent_TextFallbackBySource(t *testing.T) {
 	settled := "Mary Ellis paid you 4 coins."
-	if got, want := renderEvent(sim.SimDayEvent{Kind: sim.ActionTypeSettled, Speaker: "Ezekiel Crane", Source: "engine", Payload: map[string]any{"text": settled}}),
+	if got, want := renderEvent(sim.SimDayEvent{Kind: sim.ActionTypeSettled, Speaker: "Ezekiel Crane", Source: "engine", Payload: map[string]any{"text": settled}}, nil),
 		"From Ezekiel Crane's record: "+settled; got != want {
 		t.Fatalf("engine row = %q, want %q", got, want)
 	}
-	if got, want := renderEvent(sim.SimDayEvent{Kind: "some_agent_kind", Speaker: "Ezekiel Crane", Source: "agent", Payload: map[string]any{"text": "a line"}}),
+	if got, want := renderEvent(sim.SimDayEvent{Kind: "some_agent_kind", Speaker: "Ezekiel Crane", Source: "agent", Payload: map[string]any{"text": "a line"}}, nil),
 		"Ezekiel Crane: a line"; got != want {
 		t.Fatalf("agent row = %q, want %q", got, want)
 	}
@@ -275,7 +275,7 @@ func TestRenderEvent_TextFallbackBySource(t *testing.T) {
 // someone else: it reads as a note, not as the reader speaking.
 func TestRenderEvent_ReadNote(t *testing.T) {
 	got := renderEvent(sim.SimDayEvent{Kind: sim.ActionTypeReadNote, Speaker: "Hannah Brown", Source: "engine",
-		Payload: map[string]any{"from": "Bob Hale", "text": "I owe you nothing"}})
+		Payload: map[string]any{"from": "Bob Hale", "text": "I owe you nothing"}}, nil)
 	if want := `Hannah Brown read a note from Bob Hale: "I owe you nothing"`; got != want {
 		t.Fatalf("renderEvent(read_note) = %q, want %q", got, want)
 	}
@@ -318,7 +318,7 @@ func TestRenderEvents_OneLineForBothPartiesRows(t *testing.T) {
 		// An unpaid job: worker and employer rows.
 		ev(sim.ActionTypeLaborUnpaid, "Mary Ellis", map[string]any{"labor_id": float64(7), "role": "worker", "counterparty": "Ezekiel Crane", "amount": float64(4)}),
 		ev(sim.ActionTypeLaborUnpaid, "Ezekiel Crane", map[string]any{"labor_id": float64(7), "role": "employer", "counterparty": "Mary Ellis", "amount": float64(4)}),
-	}, time.UTC)
+	}, time.UTC, nil)
 	stamp := "Nov 30, 3:04 PM — "
 	shovel := stamp + "Mary Ellis's order of 1 shovel from Ezekiel Crane ran out of time before it was handed over, and the 6 coins paid went back to Mary Ellis"
 	want := []string{
@@ -350,7 +350,7 @@ func TestRenderEvents_LapsedWorkIsOneLine(t *testing.T) {
 			"place": "the General Store", "text": "the line written to " + who,
 		}}
 	}
-	got := renderEvents([]sim.SimDayEvent{row("Lewis Walker", "worker", "Josiah Thorne"), row("Josiah Thorne", "employer", "Lewis Walker")}, time.UTC)
+	got := renderEvents([]sim.SimDayEvent{row("Lewis Walker", "worker", "Josiah Thorne"), row("Josiah Thorne", "employer", "Lewis Walker")}, time.UTC, nil)
 	const want = "Lewis Walker had promised to work for Josiah Thorne at the General Store, but Josiah Thorne was not there when it was to begin, being asleep"
 	if len(got) != 1 || !strings.HasSuffix(got[0], want) {
 		t.Errorf("lines = %q, want one ending in %q", got, want)
@@ -366,11 +366,52 @@ func TestRenderEvent_GiftIsNotAPayment(t *testing.T) {
 			"pay_items": []any{map[string]any{"item": "flour", "qty": float64(1)}},
 		}}
 	}
-	goods := goodsList(row("").Payload["pay_items"])
-	if got, want := renderEvent(row("")), "Joseph Scott gave Lewis Walker a gift: "+goods; got != want {
+	goods := goodsList(row("").Payload["pay_items"], nil)
+	if got, want := renderEvent(row(""), nil), "Joseph Scott gave Lewis Walker a gift: "+goods; got != want {
 		t.Errorf("gift = %q, want %q", got, want)
 	}
-	if got, want := renderEvent(row("stew")), `Joseph Scott paid Lewis Walker in goods: `+goods+` — "stew"`; got != want {
+	if got, want := renderEvent(row("stew"), nil), `Joseph Scott paid Lewis Walker in goods: `+goods+` for 1 stew`; got != want {
 		t.Errorf("barter = %q, want %q", got, want)
+	}
+}
+
+// LLM-1429: he reads the goods in the words of the village. The rows have the keys.
+func TestRenderEvent_GoodsInWords(t *testing.T) {
+	kinds := map[sim.ItemKind]*sim.ItemKindDef{
+		"flour": {DisplayLabelSingular: "sack of flour", DisplayLabelPlural: "sacks of flour"},
+		"stew":  {DisplayLabelSingular: "bowl of stew", DisplayLabelPlural: "bowls of stew"},
+	}
+	good := func(item string, qty int) map[string]any { return map[string]any{"item": item, "qty": float64(qty)} }
+	with := func(p map[string]any, more ...any) map[string]any {
+		for i := 0; i < len(more); i += 2 {
+			p[more[i].(string)] = more[i+1]
+		}
+		return p
+	}
+	for _, tc := range []struct {
+		kind    sim.ActionType
+		payload map[string]any
+		want    string
+	}{
+		{sim.ActionTypeDelivered, with(good("flour", 5), "recipient", "Hannah"), "Josiah handed over 5 sacks of flour to Hannah"},
+		{sim.ActionTypeDelivered, with(good("flour", 1), "recipient", "Hannah"), "Josiah handed over 1 sack of flour to Hannah"},
+		{sim.ActionTypeConsumed, good("stew", 2), "Josiah ate or used 2 bowls of stew"},
+		{sim.ActionTypeGathered, with(good("horn_comb", 3), "source", "the Well"), "Josiah gathered 3 horn comb from the Well"}, // not in the catalog
+		{sim.ActionTypeOffered, with(good("flour", 5), "seller", "Hannah", "amount", float64(4)), "Josiah offered Hannah 4 coins for 5 sacks of flour"},
+		{sim.ActionTypeOffered, map[string]any{"seller": "Hannah", "amount": float64(9), "item": "", "qty": float64(0), "lines": []any{good("flour", 5), good("stew", 1)}},
+			"Josiah offered Hannah 9 coins for 5 sacks of flour, 1 bowl of stew"},
+		{sim.ActionTypeDeclined, map[string]any{"buyer": "Hannah", "item": "", "qty": float64(0), "lines": []any{good("flour", 5), good("stew", 1)}},
+			"Josiah turned down Hannah's offer for 5 sacks of flour, 1 bowl of stew"},
+		// What a sale was for is the engine's own text, in three kinds of row.
+		{sim.ActionTypePaid, map[string]any{"recipient": "Hannah", "amount": float64(9), "for": "5x flour, stew", "ledger_id": float64(7)}, "Josiah paid Hannah 9 coins for 5 sacks of flour and 1 bowl of stew"},
+		{sim.ActionTypePaid, map[string]any{"recipient": "Hannah", "amount": float64(9), "for": "flour", "order_balance": float64(7)}, "Josiah paid Hannah 9 coins for 1 sack of flour"},
+		{sim.ActionTypePaid, map[string]any{"recipient": "Hannah", "amount": float64(9), "for": "25x flour", "carter_leg": "flour"}, "Josiah paid Hannah 9 coins for 25 sacks of flour"},
+		{sim.ActionTypePaid, map[string]any{"recipient": "Hannah", "amount": float64(0), "for": "stew", "ledger_id": float64(7), "pay_items": []any{good("flour", 2)}}, "Josiah paid Hannah in goods: 2 sacks of flour for 1 bowl of stew"},
+		// The payer's own words stay as they were said.
+		{sim.ActionTypePaid, map[string]any{"recipient": "Hannah", "amount": float64(9), "for": "5x flour, as I said"}, `Josiah paid Hannah 9 coins — "5x flour, as I said"`},
+	} {
+		if got := renderEvent(sim.SimDayEvent{Kind: tc.kind, Speaker: "Josiah", Payload: tc.payload}, kinds); got != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
+		}
 	}
 }

@@ -67,7 +67,7 @@ func recordOrderBalancePaid(w *World, o *Order, buyer, seller *Actor, balance in
 		HuddleID:         buyer.CurrentHuddleID,
 		CounterpartyName: seller.DisplayName,
 		Amount:           balance,
-		Bought:           []ItemKindQty{{Kind: o.Item, Qty: o.Qty * max(len(o.ConsumerIDs), 1)}},
+		Goods:            []ItemKindQty{{Kind: o.Item, Qty: o.Qty * max(len(o.ConsumerIDs), 1)}},
 	}).Fn(w); err != nil {
 		log.Printf("sim/order: append balance paid for %s (order %d): %v", buyer.DisplayName, o.ID, err)
 	}
