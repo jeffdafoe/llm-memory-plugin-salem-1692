@@ -435,6 +435,12 @@ func recordSellerSaleSettlement(w *sim.World, resolved *sim.PayWithItemResolved,
 		kind = sim.SettlementCommission
 		text = sim.CommissionSettledNarration(w, buyerName, goods, resolved.Charged, resolved.PayItems, taken.BalanceDue)
 		extra["balance_due"] = taken.BalanceDue
+	} else if job, isWork := sim.WrightJobTakenFor(w, resolved.SellerID, resolved.LedgerID); isWork {
+		// LLM-1428: the wright's work is owed too, and "bought for 8 coins" would
+		// give a deposit as the price of work already done.
+		kind = sim.SettlementCommission
+		text = sim.WorkSettledNarration(w, buyerName, goods, resolved.Charged, job.BalanceDue)
+		extra["balance_due"] = job.BalanceDue
 	}
 	sim.RecordPassiveSettlement(w, sim.PassiveSettlement{
 		PartyID:          resolved.SellerID,
