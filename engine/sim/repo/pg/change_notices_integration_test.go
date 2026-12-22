@@ -43,7 +43,7 @@ var noticeKindSamples = map[sim.NoticeKind]struct {
 	sim.NoticeKindLaborUnpaid: {
 		data:   sim.NewLaborUnpaidChange(milkWords, 7, "employer", "Lewis Walker", 5, []sim.ItemKindQty{{Kind: "milk", Qty: 2}, {Kind: "cheese", Qty: 1}}),
 		loaded: sim.NewLaborUnpaidChange(milkWords, 0, "employer", "Lewis Walker", 5, []sim.ItemKindQty{{Kind: "milk", Qty: 2}, {Kind: "cheese", Qty: 1}}),
-		stored: `{"role":"employer","counterparty_name":"Lewis Walker","reward":5,"reward_items":[{"kind":"milk","qty":2},{"kind":"cheese","qty":1}],"payment":"2 jugs of milk, 1 cheese, and 5 coins"}`,
+		stored: `{"role":"employer","counterparty_name":"Lewis Walker","reward":5,"reward_items":[{"kind":"milk","qty":2},{"kind":"cheese","qty":1}]}`,
 	},
 	sim.NoticeKindLaborLapsed: {
 		data:   sim.LaborLapsedChange{LaborID: 7, Text: "Lewis Walker never came to the work he had promised you."},

@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"context"
 	"encoding/json"
 	"regexp"
 	"strings"
@@ -150,6 +151,14 @@ func TestPayFacts_LongDealIsNotCut(t *testing.T) {
 			}
 		}
 	}
+	// A noun can have 64 letters, and then one good on each side is too much already.
+	long := strings.Repeat("é", 62)
+	k["long"] = &ItemKindDef{Name: "long", DisplayLabel: "long", DisplayLabelSingular: long, DisplayLabelPlural: long + "s"}
+	one := goodsOf("long", 2)
+	fact := payCounteredFactText(k, hannah, josiah, 5, one, 7, one, saleOf("long", 2), "too low", true)
+	if want := "Josiah Thorne countered my offer of goods and 5 coins for goods with goods and 7 coins. Note: too low."; NewSalientFact(time.Now(), InteractionPaid, fact).Text != want {
+		t.Errorf("long nouns: stored %q, want %q", NewSalientFact(time.Now(), InteractionPaid, fact).Text, want)
+	}
 	// It drops no good that has room.
 	if got := payDeclinedFactText(k, hannah, josiah, 0, goods, saleOf("iron", 1), "", true); strings.Contains(got, "other goods") || !strings.Contains(got, "12 bundles of firewood") {
 		t.Errorf("eight goods fit here, but the fact drops some: %q", got)
@@ -223,6 +232,45 @@ func TestLaborFacts_NameWageInCatalogWords(t *testing.T) {
 	}
 }
 
+// Two goods with nouns of 64 letters in a wage: the fact is whole.
+func TestLaborFacts_LongNouns(t *testing.T) {
+	w := wordsWorld()
+	long := strings.Repeat("é", 62)
+	for _, kind := range []ItemKind{"long", "longer"} {
+		w.ItemKinds[kind] = &ItemKindDef{Name: kind, DisplayLabel: string(kind), DisplayLabelSingular: long, DisplayLabelPlural: long + "s"}
+	}
+	offer := &LaborOffer{WorkerID: "lewis", EmployerID: "hannah", InitiatedBy: "lewis", Reward: 9, RewardItems: goodsOf("long", 2, "longer", 2), DurationMin: 60}
+	recordLaborInteractions(w, offer, LaborTerminalStateFailedUnavailable, true, time.Now())
+	want := "I worked for Hannah Boggs for about 1 hour but was never paid the 2 " + long + "s, other goods, and 9 coins I was owed."
+	if got := w.Actors["lewis"].Relationships["hannah"].SalientFacts[0].Text; got != want {
+		t.Errorf("Lewis remembers %q, want %q", got, want)
+	}
+}
+
+// savedNotices is a store with these rows.
+type savedNotices struct {
+	ChangeNoticesRepo
+	rows []StoredNotice
+}
+
+func (s savedNotices) LoadAll(context.Context) ([]StoredNotice, error) { return s.rows, nil }
+
+// loadedNoticeLine is what Lewis reads of a saved unpaid-job notice after a start.
+func loadedNoticeLine(t *testing.T, w *World, data string) string {
+	t.Helper()
+	fresh := wordsWorld()
+	fresh.ItemKinds = w.ItemKinds
+	fresh.repo.ChangeNotices = savedNotices{rows: []StoredNotice{{ActorID: "lewis", Kind: NoticeKindLaborUnpaid, OccurredAt: time.Now(), Data: data}}}
+	if err := fresh.rehydrateNoticesOnLoad(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	notices := fresh.Actors["lewis"].Notices
+	if len(notices) != 1 {
+		t.Fatalf("%d notices came back from %s, want 1", len(notices), data)
+	}
+	return notices[0].Data.Line()
+}
+
 // The other lines about a wage, and the two refusals that name goods.
 func TestWageLines_NameGoodsInCatalogWords(t *testing.T) {
 	w := wordsWorld()
@@ -253,7 +301,7 @@ func TestWageLines_NameGoodsInCatalogWords(t *testing.T) {
 				want = "Lewis Walker finished the work for you, but you could not pay the % agreed for it."
 			}
 			lines[n.Text] = want
-			// The notice says the same, now and after a restart.
+			// The notice says the same, now and after a restart. What is saved has the keys.
 			notices := w.Actors[n.PartyID].Notices
 			if len(notices) != 1 {
 				t.Fatalf("%s has %d notices, want 1", n.PartyID, len(notices))
@@ -262,12 +310,9 @@ func TestWageLines_NameGoodsInCatalogWords(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			loaded, err := readNotice(NoticeKindLaborUnpaid, string(raw))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if a, b := notices[0].Data.Line(), loaded.Line(); a != n.Text || b != n.Text {
-				t.Errorf("the notice says %q, and %q after a restart; the row says %q", a, b, n.Text)
+			loaded := loadedNoticeLine(t, w, string(raw))
+			if a := notices[0].Data.Line(); a != n.Text || loaded != n.Text {
+				t.Errorf("the notice says %q, and %q after a restart; the row says %q", a, loaded, n.Text)
 			}
 		}
 		if len(lines) != 4 {
@@ -283,12 +328,9 @@ func TestWageLines_NameGoodsInCatalogWords(t *testing.T) {
 		}
 	}
 
-	// A notice that was saved before it had the words.
-	old, err := readNotice(NoticeKindLaborUnpaid, `{"role":"worker","counterparty_name":"Hannah Boggs","reward":2,"reward_items":[{"kind":"fried_meat","qty":1}]}`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, want := old.Line(), "You finished the work for Hannah Boggs, but Hannah Boggs could not pay the 1 fried meat and 2 coins agreed for it."; got != want {
+	// A row as the engine before this change wrote it.
+	if got, want := loadedNoticeLine(t, w, `{"role":"worker","counterparty_name":"Hannah Boggs","reward":2,"reward_items":[{"kind":"milk","qty":1}]}`),
+		"You finished the work for Hannah Boggs, but Hannah Boggs could not pay the 1 jug of milk and 2 coins agreed for it."; got != want {
 		t.Errorf("an old notice says %q, want %q", got, want)
 	}
 

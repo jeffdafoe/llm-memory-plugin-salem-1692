@@ -326,6 +326,7 @@ func TestActionLog_EntryHoldsTheGoodsBought(t *testing.T) {
 				handlePayResolvedActionLog(world, tc.event)
 				handleOfferedActionLog(world, tc.event)
 			})
+			entries := 0
 			for _, e := range readActionLog(t, w) {
 				if e.ActorID != "hannah" {
 					continue
@@ -333,12 +334,24 @@ func TestActionLog_EntryHoldsTheGoodsBought(t *testing.T) {
 				if e.Text != tc.text || e.ForWords(kinds) != tc.words {
 					t.Errorf("entry stores %q and reads %q, want %q and %q", e.Text, e.ForWords(kinds), tc.text, tc.words)
 				}
-				if row := rec.snapshot()[0]; row.ActionType == sim.ActionTypePaid && row.Payload["for"] != tc.text {
-					t.Errorf("the durable row is for %q, want %q", row.Payload["for"], tc.text)
-				}
-				return
+				entries++
 			}
-			t.Fatal("no entry of the buyer")
+			paidRows := 0
+			for _, row := range rec.snapshot() {
+				if row.ActorID == "hannah" && row.ActionType == sim.ActionTypePaid {
+					paidRows++
+					if row.Payload["for"] != tc.text {
+						t.Errorf("the durable row is for %q, want %q", row.Payload["for"], tc.text)
+					}
+				}
+			}
+			wantPaid := 0
+			if _, ok := tc.event.(*sim.PayWithItemResolved); ok {
+				wantPaid = 1
+			}
+			if entries != 1 || paidRows != wantPaid {
+				t.Errorf("%d entries and %d paid rows of the buyer, want 1 and %d", entries, paidRows, wantPaid)
+			}
 		})
 	}
 }

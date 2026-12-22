@@ -149,9 +149,8 @@ type LaborUnpaidChange struct {
 	Reward           int
 	rewardItems      []ItemKindQty
 	// payment is the wage in words, "1 jug of milk and 12 coins". Line has no item
-	// catalog to make them from, so they are made with the notice and saved with it.
-	// "" in a notice that was saved before the field was there: Line then names the
-	// goods by their keys.
+	// catalog to make them from, so inWords does it: when the notice is made, and when
+	// a start reads it back. It is not saved, as the reward and its items are.
 	payment string
 }
 
@@ -164,8 +163,13 @@ func NewLaborUnpaidChange(kinds map[ItemKind]*ItemKindDef, laborID LaborID, role
 		CounterpartyName: counterpartyName,
 		Reward:           reward,
 		rewardItems:      append([]ItemKindQty(nil), rewardItems...),
-		payment:          formatPayment(kinds, reward, rewardItems),
-	}
+	}.inWords(kinds)
+}
+
+// inWords returns the notice with its wage in the words of the item catalog.
+func (c LaborUnpaidChange) inWords(kinds map[ItemKind]*ItemKindDef) LaborUnpaidChange {
+	c.payment = formatPayment(kinds, c.Reward, c.rewardItems)
+	return c
 }
 
 // storedLaborUnpaid is the saved form. encoding/json does not see the unexported items.
@@ -174,7 +178,6 @@ type storedLaborUnpaid struct {
 	CounterpartyName string            `json:"counterparty_name"`
 	Reward           int               `json:"reward"`
 	RewardItems      []storedGoodsLine `json:"reward_items,omitempty"`
-	Payment          string            `json:"payment,omitempty"` // omitempty: older rows have none (readNotice)
 }
 
 type storedGoodsLine struct {
@@ -184,7 +187,7 @@ type storedGoodsLine struct {
 
 // MarshalJSON and UnmarshalJSON are the hooks that encoding/json looks for.
 func (c LaborUnpaidChange) MarshalJSON() ([]byte, error) {
-	s := storedLaborUnpaid{Role: c.Role, CounterpartyName: c.CounterpartyName, Reward: c.Reward, Payment: c.payment}
+	s := storedLaborUnpaid{Role: c.Role, CounterpartyName: c.CounterpartyName, Reward: c.Reward}
 	for _, it := range c.rewardItems {
 		s.RewardItems = append(s.RewardItems, storedGoodsLine(it))
 	}
@@ -196,7 +199,7 @@ func (c *LaborUnpaidChange) UnmarshalJSON(raw []byte) error {
 	if err := json.Unmarshal(raw, &s); err != nil {
 		return err
 	}
-	*c = LaborUnpaidChange{Role: s.Role, CounterpartyName: s.CounterpartyName, Reward: s.Reward, payment: s.Payment}
+	*c = LaborUnpaidChange{Role: s.Role, CounterpartyName: s.CounterpartyName, Reward: s.Reward}
 	for _, it := range s.RewardItems {
 		if it.Kind == "" || it.Qty <= 0 {
 			return fmt.Errorf("reward item %q with quantity %d", it.Kind, it.Qty)
@@ -212,7 +215,7 @@ func (LaborUnpaidChange) Kind() NoticeKind { return NoticeKindLaborUnpaid }
 // Line is the party's sentence, the same one its labor_unpaid row carries.
 func (c LaborUnpaidChange) Line() string {
 	payment := c.payment
-	if payment == "" {
+	if payment == "" { // read back, and not yet put in words (rehydrateNoticesOnLoad)
 		payment = formatPayment(nil, c.Reward, c.rewardItems)
 	}
 	if c.Role == "employer" {

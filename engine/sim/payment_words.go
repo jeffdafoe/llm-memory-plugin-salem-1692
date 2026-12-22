@@ -38,13 +38,17 @@ func countedGoods(kinds map[ItemKind]*ItemKindDef, goods []ItemKindQty) []string
 }
 
 // nameGoods is countedGoods for a text with a length limit: it names the first most
-// goods, and "other goods" stands for the rest.
+// goods, and "other goods" stands for the rest. With a most of 0 it says "goods".
 func nameGoods(kinds map[ItemKind]*ItemKindDef, goods []ItemKindQty, most int) []string {
 	parts := countedGoods(kinds, goods)
-	if len(parts) > most {
-		parts = append(parts[:most], "other goods")
+	switch {
+	case len(parts) <= most:
+		return parts
+	case most <= 0:
+		return []string{"goods"}
+	default:
+		return append(parts[:most], "other goods")
 	}
-	return parts
 }
 
 // formatPayment is what one side gives, or offers to give: goods, coins, or both.
@@ -78,12 +82,12 @@ func formatPaymentNaming(kinds map[ItemKind]*ItemKindDef, amount int, payItems [
 	return joinWithAnd(parts)
 }
 
-// mostNamedGoods is the largest number of goods to name with which a text still fits,
-// and at least 1. No list has more goods than MaxPayWithItemPayItems or
+// mostNamedGoods is the largest number of goods to name with which a text still fits, or
+// 0 when it does not fit even with one. No list has more goods than MaxPayWithItemPayItems or
 // MaxPayWithItemLines, so the first try names them all.
 func mostNamedGoods(fits func(most int) bool) int {
 	most := max(MaxPayWithItemPayItems, MaxPayWithItemLines)
-	for most > 1 && !fits(most) {
+	for most > 0 && !fits(most) {
 		most--
 	}
 	return most
