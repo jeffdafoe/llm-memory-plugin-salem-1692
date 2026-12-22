@@ -1031,7 +1031,12 @@ type StockShortfall struct {
 	// than Held). A seller holding stock that is all spoken for is short too, and
 	// the line says why (LLM-1026).
 	Reserved int
-	Noun     string
+	// Kept is how many of the other units the seller keeps for his own use, and
+	// KeptWhy what for. Set only on an offer he could take as an order, because only
+	// there does accept leave them with him (LLM-1424).
+	Kept    int
+	KeptWhy sim.SpokenForReason
+	Noun    string
 	// Owed is set when accepting would not bounce but take the coin now and leave
 	// the seller owing the goods: a commission (LLM-338) on a good the seller
 	// makes. The line must then say what accepting commits to (LLM-1026); a bare
@@ -1290,24 +1295,35 @@ type ResolvedOfferView struct {
 	// paid only a deposit; 0 otherwise (LLM-1124).
 	BalanceDue int
 
-	// SellerStock is the seller's current on-hand of Item; SellerStocks says the
+	// SellerStock is how many of Item the seller can spare now, and SellerHoldsMore
+	// that he holds others he does not sell (LLM-1424); SellerStocks says the
 	// shortfall reason may be named for this view (the asked kind is a real good,
 	// not a service). Populated only for a CLOSED (non-accepted) view, so the
 	// declined line can name a stock shortfall as the engine-known "why" the deal
 	// fell through — the buyer's mirror of the seller-side "you hold only N"
-	// pay-offer cue (LLM-296). The render gates on the bite (Qty > SellerStock);
+	// pay-offer cue (LLM-296). The render gates on the bite (Qty × People > SellerStock);
 	// SellerStockNoun is the plural counting noun for the zero-held copy ("they
 	// hold no nails"). A "service" kind has no inventory backing (item_kind.go), so
 	// SellerStocks stays false and the clause is skipped. Zero/false for an
 	// accepted view — the reason clause is for closes only. LLM-303 widened this to
 	// fire at zero held (a non-vendor seller), not just sellers carrying some stock.
 	SellerStock     int
+	SellerHoldsMore bool
 	SellerStocks    bool
 	SellerStockNoun string
 
 	// SellerShort is the same reason for a closed offer of several goods: each
-	// good the seller holds less of than was asked, with Qty the count they hold.
-	SellerShort []sim.QuoteLine
+	// good the seller can spare less of than was asked.
+	SellerShort []ShortGood
+}
+
+// ShortGood is one good of a closed offer that the seller could not cover. HoldsMore
+// says he holds units past Spare, owed to other buyers or kept for his own use. The
+// buyer is told the spare count and never why the rest is not for sale (LLM-1424).
+type ShortGood struct {
+	ItemKind  sim.ItemKind
+	Spare     int
+	HoldsMore bool
 }
 
 // CounterOfferView is one entry in CountersAwaitingMyResponse — a seller's

@@ -108,7 +108,8 @@ func TestCoPresentBuyActionableMatchesRender(t *testing.T) {
 	blocks := []struct {
 		name  string
 		block copresentBuyBlock
-	}{{"ok", copresentBuyOK}, {"no stock", copresentBuyBlockedNoStock}, {"coin", copresentBuyBlockedCoin}, {"terms", copresentBuyBlockedTerms}}
+	}{{"ok", copresentBuyOK}, {"no stock", copresentBuyBlockedNoStock}, {"coin", copresentBuyBlockedCoin}, {"terms", copresentBuyBlockedTerms},
+		{"own order", copresentBuyBlockedOwnOrder}, {"to order", copresentBuyToOrder}}
 
 	var cases []tc
 	for _, bl := range blocks {
@@ -120,6 +121,11 @@ func TestCoPresentBuyActionableMatchesRender(t *testing.T) {
 			tc{"ward " + bl.name, Payload{WardWant: &WardWantView{Item: "horseshoe", CoPresentSeller: seller, Block: bl.block}}, ward},
 			tc{"wright " + bl.name, Payload{WrightRounds: &WrightRoundsView{Short: &WrightMaterialBuyView{Material: sim.WhetstoneKind, Plural: "whetstones", Qty: 1, CoPresentSeller: seller, SellerStock: 2, Block: bl.block}}}, wright},
 			tc{"clothes seller " + bl.name, Payload{WorkClothes: &WorkClothesView{Tier: sim.WarmGarmentThreadbare, Item: "vest", ItemLabel: "vest", CoPresentSeller: seller, Block: bl.block}}, clothes},
+		)
+		if bl.block == copresentBuyBlockedOwnOrder || bl.block == copresentBuyToOrder {
+			continue // a mend is work, not a good: classifyCoPresentMend never returns these
+		}
+		cases = append(cases,
 			tc{"clothes mender " + bl.name, Payload{WorkClothes: &WorkClothesView{Tier: sim.WarmGarmentThreadbare, MendItem: "mending", CoPresentMender: seller, MendBlock: bl.block}}, clothes},
 		)
 	}

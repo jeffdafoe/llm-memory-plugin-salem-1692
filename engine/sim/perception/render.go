@@ -4253,7 +4253,7 @@ func renderPayOffers(b *strings.Builder, offers []sim.PayOfferWarrantReason, nam
 					owed = fmt.Sprintf("%d %s on the order", sf.OwedQty, sf.OwedNoun)
 					yetToMake = ", which you have yet to make"
 				}
-				if sf.Held-sf.Reserved <= 0 {
+				if sf.Held-sf.Reserved-sf.Kept <= 0 {
 					fmt.Fprintf(b, "owe %s%s", owed, yetToMake)
 				} else {
 					fmt.Fprintf(b, "owe %s — all of them, handed over together once you have them", owed)
@@ -4325,10 +4325,29 @@ func heldPhrase(item sim.ItemKind, sf StockShortfall, nouns itemNouns) string {
 		return "no " + sf.Noun
 	case sf.Reserved >= sf.Held:
 		return nouns.counted(item, sf.Held) + ", but every one is owed on earlier orders"
+	case sf.Kept > 0 && sf.Reserved > 0:
+		return fmt.Sprintf("%s, %d of them owed on earlier orders and %d %s", nouns.counted(item, sf.Held), sf.Reserved, sf.Kept, keptForPhrase(sf.KeptWhy))
+	case sf.Kept >= sf.Held:
+		return nouns.counted(item, sf.Held) + ", " + keptForPhrase(sf.KeptWhy)
+	case sf.Kept > 0:
+		return fmt.Sprintf("%s, %d of them %s", nouns.counted(item, sf.Held), sf.Kept, keptForPhrase(sf.KeptWhy))
 	case sf.Reserved > 0:
 		return fmt.Sprintf("%s, %d of them owed on earlier orders", nouns.counted(item, sf.Held), sf.Reserved)
 	default:
 		return "only " + nouns.counted(item, sf.Held)
+	}
+}
+
+// keptForPhrase says what the seller keeps a good for, in the words of his carry line
+// (spokenForAnnotation).
+func keptForPhrase(why sim.SpokenForReason) string {
+	switch why {
+	case sim.SpokenForGarment:
+		return "your own clothes"
+	case sim.SpokenForUpkeep:
+		return "for the farm's upkeep"
+	default:
+		return "kept to work with"
 	}
 }
 
@@ -5138,29 +5157,41 @@ func renderRecentlyResolvedOffersFromMe(b *strings.Builder, offers []ResolvedOff
 		// mirror of the seller-side "you hold only N"); only when it bites.
 		offered := formatOfferPayment(o.Amount, o.PayItems, nouns)
 		reason := "it's closed, so stop waiting on it"
-		if o.SellerStocks && o.Qty > o.SellerStock {
-			// LLM-303: at zero held, name it "they hold no nails" (plural noun)
-			// rather than the awkward "only 0 nail"; above zero names the count
-			// noun for what they hold ("they hold only 2 nails", LLM-1029).
-			if o.SellerStock == 0 {
-				reason = fmt.Sprintf("they hold no %s, so it's closed; stop waiting on it", o.SellerStockNoun)
-			} else {
-				reason = fmt.Sprintf("they hold only %s, so it's closed; stop waiting on it", nouns.counted(o.Item, o.SellerStock))
-			}
+		if o.SellerStocks && o.Qty*max(1, o.People) > o.SellerStock {
+			reason = fmt.Sprintf("they %s, so it's closed; stop waiting on it",
+				shortGoodPhrase(ShortGood{ItemKind: o.Item, Spare: o.SellerStock, HoldsMore: o.SellerHoldsMore}, o.SellerStockNoun, nouns))
 		}
 		if len(o.SellerShort) > 0 {
 			short := make([]string, len(o.SellerShort))
 			for i, g := range o.SellerShort {
-				if g.Qty == 0 {
-					short[i] = "no " + nouns.count(g.ItemKind, 0)
-				} else {
-					short[i] = "only " + nouns.counted(g.ItemKind, g.Qty)
+				short[i] = shortGoodPhrase(g, nouns.count(g.ItemKind, 0), nouns)
+				// "hold no apples and only 1 nail": the verb is said once for a run.
+				if i > 0 && !g.HoldsMore && !o.SellerShort[i-1].HoldsMore {
+					short[i] = strings.TrimPrefix(short[i], "hold ")
 				}
 			}
-			reason = fmt.Sprintf("they hold %s, so it's closed; stop waiting on it", strings.Join(short, " and "))
+			reason = fmt.Sprintf("they %s, so it's closed; stop waiting on it", strings.Join(short, " and "))
 		}
 		fmt.Fprintf(b, "%d. Your offer of %s to %s for %s didn't go through — %s (offer id %d).\n",
 			i+1, offered, seller, goods, reason, o.LedgerID)
+	}
+}
+
+// shortGoodPhrase completes "they …" for a good the seller could not cover. LLM-303: at
+// zero it names the plural ("hold no nails") rather than "only 0 nail"; above zero the
+// count noun ("hold only 2 nails", LLM-1029). When he holds others that are not for sale
+// it says "to spare", so the buyer neither offers for exactly those nor learns why
+// (LLM-1424).
+func shortGoodPhrase(g ShortGood, noneNoun string, nouns itemNouns) string {
+	switch {
+	case g.HoldsMore && g.Spare == 0:
+		return fmt.Sprintf("have no %s to spare", noneNoun)
+	case g.HoldsMore:
+		return fmt.Sprintf("have only %s to spare", nouns.counted(g.ItemKind, g.Spare))
+	case g.Spare == 0:
+		return "hold no " + noneNoun
+	default:
+		return "hold only " + nouns.counted(g.ItemKind, g.Spare)
 	}
 }
 

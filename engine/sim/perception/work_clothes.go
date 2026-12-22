@@ -383,8 +383,10 @@ func renderWorkClothes(b *strings.Builder, v *WorkClothesView) {
 		switch {
 		case v.PendingOffer:
 			renderCoPresentBuyPending(b, v.CoPresentSeller, label)
-		case v.Block == copresentBuyBlockedNoStock, v.Block == copresentBuyBlockedCoin, v.Block == copresentBuyBlockedTerms:
+		case v.Block.holdsOff():
 			renderCoPresentBuySoften(b, v.CoPresentSeller, label, v.Block)
+		case v.Block == copresentBuyToOrder:
+			renderCoPresentBuyToOrder(b, v.CoPresentSeller, label, v.Item, v.Pay)
 		default:
 			renderCoPresentBuy(b, v.CoPresentSeller, label, v.Item, 1, v.Pay)
 		}
