@@ -123,6 +123,10 @@ var (
 	// cross-package seam is the one place the two gates can still drift, since the
 	// npcSleepArmFor refactor only unified the two WORLD-side gates.
 	ExportedNpcMayTurnIn = npcMayTurnIn
+
+	// ExportedShiftDutyTarget is the engine's side of the go-home and to-work duty, for
+	// the parity table against perception's duty steer (go_home_parity_test.go, LLM-1415).
+	ExportedShiftDutyTarget = shiftDutyTarget
 )
 
 // ActorCanReactNow / ActorCanReactNowAt expose the eligibility gate for

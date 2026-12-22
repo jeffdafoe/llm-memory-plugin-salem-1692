@@ -67,6 +67,30 @@ func init() {
 				return upEarlyScene(), leftShopLewis, []sim.WarrantMeta{{Reason: sim.NeedThresholdWarrantReason{Need: "thirst"}}}
 			},
 		},
+		perceptionScenario{
+			name: "hand_out_before_dawn_for_promised_work",
+			summary: "LLM-1415: Lewis has drunk and is outdoors at 6:31, before dawn, with the job at 7. The golden pins that he reads when " +
+				"he is expected and that his time is his own until then, and that no line sends him home.",
+			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+				return outBeforeDawnScene(), leftShopLewis, nil
+			},
+		},
+		perceptionScenario{
+			name: "hand_in_own_shop_after_hours_before_promised_work",
+			summary: "LLM-1415: 22:40, Lewis is still in his own Workshop after his hours, and he is expected at Josiah's store at 23. The " +
+				"golden pins that his home is named as a place he may go to, and that no line sends him there.",
+			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+				const shop = sim.StructureID("lewis_workshop")
+				snap := outBeforeDawnScene()
+				snap.PublishedAt = time.Date(2026, 12, 16, 22, 40, 0, 0, time.UTC)
+				snap.LocalMinuteOfDay, snap.LodgingBedtimeMinute = intPtr(22*60+40), 22*60
+				snap.Structures[shop] = plainStructure(shop, "Lewis's Workshop")
+				lewis := snap.Actors[leftShopLewis]
+				lewis.WorkStructureID, lewis.InsideStructureID = shop, shop
+				book(snap, leftShopJosiah, time.Hour)
+				return snap, leftShopLewis, nil
+			},
+		},
 		scene("owner_waits_for_promised_hand",
 			"LLM-1352: the same for Josiah: the hand is still to come.",
 			leftShopJosiah, func(snap *sim.Snapshot) { book(snap, leftShopJosiah, -time.Hour) }),
@@ -99,6 +123,16 @@ func upEarlyScene() *sim.Snapshot {
 	lewis.Needs = map[sim.NeedKey]int{"thirst": 20}
 	josiah.InsideStructureID, josiah.ScheduleStartMin = leftShopStore, intPtr(7*60)
 	book(snap, leftShopJosiah, time.Hour)
+	return snap
+}
+
+// outBeforeDawnScene is upEarlyScene a minute later: he has drunk, and he is outdoors.
+func outBeforeDawnScene() *sim.Snapshot {
+	snap := upEarlyScene()
+	snap.PublishedAt = snap.PublishedAt.Add(time.Minute)
+	snap.LocalMinuteOfDay = intPtr(6*60 + 31)
+	lewis := snap.Actors[leftShopLewis]
+	lewis.InsideStructureID, lewis.Needs = "", map[sim.NeedKey]int{}
 	return snap
 }
 

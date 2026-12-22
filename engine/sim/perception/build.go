@@ -425,6 +425,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// Warrants, so it must follow all three.
 	p.Sightings = buildSightings(snap, actorID, actorSnap, &p)
 	p.SelfActions = buildSelfActions(snap, actorID, actorSnap)
+	addBatchReadyStock(snap, p.Actor.InFlightProduction, p.AtOwnBusiness, p.Actor.Inventory)
 	p.OfferableCustomers = buildOfferableCustomers(snap, actorID, p.AtOwnBusiness, p.Surroundings.HuddleMembers, p.Actor.Inventory)
 	p.StandingQuotesFromMe = buildStandingQuotesFromMe(snap, actorID, actorSnap)
 	p.UncoverableOffersFromMe = buildRecentlyShortfallQuotesFromMe(snap, actorID, actorSnap)
@@ -1278,6 +1279,7 @@ func buildInFlightProduction(snap *sim.Snapshot, actorID sim.ActorID, a *sim.Act
 	view := &InFlightProductionView{
 		ItemLabel: itemDisplayLabel(snap, a.ProductionItem),
 		WorkLeft:  sim.HumanizeWorkDuration(a.ProductionRemainingSeconds),
+		kind:      a.ProductionItem,
 	}
 	// LLM-446: a degraded business drags on the batch — slowed at a positive
 	// pct, halted outright at 0 (legacy). Carried so the line can't promise a
@@ -1290,6 +1292,30 @@ func buildInFlightProduction(snap *sim.Snapshot, actorID sim.ActorID, a *sim.Act
 		}
 	}
 	return view
+}
+
+// addBatchReadyStock puts what is already on the shelf beside the batch in the
+// works (LLM-1420). Live (2026-12-21): with a pot on and 24 bowls of stew in hand,
+// the tavern keeper told two hungry customers to wait an hour for the pot. The
+// batch line gave only the time left; the count stood far from it, in the carry
+// line and the for-sale list.
+//
+// It reads Spare, not the raw count the for-sale list shows, so it never calls a
+// unit ready to sell that a buyer has already paid for. Build calls it once
+// AtOwnBusiness is known, which is after the actor view is made.
+func addBatchReadyStock(snap *sim.Snapshot, batch *InFlightProductionView, atOwnBusiness bool, inventory []InventoryItem) {
+	if batch == nil || !atOwnBusiness {
+		return
+	}
+	for _, it := range inventory {
+		if it.kind == batch.kind && it.Spare > 0 {
+			batch.ReadyQty = it.Spare
+			// Not it.CountNoun: that one agrees with the held count, and 1 of 5
+			// bowls may be spare.
+			batch.ReadyNoun = orderCountNoun(snap, it.kind, it.Spare)
+			return
+		}
+	}
 }
 
 // computeHoursAwake returns whole hours the actor has been awake, measured from
@@ -2977,6 +3003,14 @@ func buildDutySteer(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapsho
 		// worker's, so a job taken late in his day can outlast his own shift. The
 		// pre-shift fact above stands: it names no place and no verb.
 		if heldByJob {
+			return nil
+		}
+		// LLM-1415: the same for a job he has promised and is up for but was not sent
+		// to yet. The labor cue says when he is expected and that his time is his own
+		// until then, and "head home now" would contradict it. shiftDutyTarget asks the
+		// same function, so cue and warrant agree. Before the switch, so that the homed,
+		// the lodger and the homeless arm all yield.
+		if sim.PromisedJobUpFor(snap.LaborLedger, actorID, snap.PublishedAt, snap.LaborBookingWakeLead) != nil {
 			return nil
 		}
 		switch {
