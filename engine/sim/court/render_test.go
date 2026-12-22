@@ -662,6 +662,8 @@ func TestRenderEvent_TheTermsOfADeal(t *testing.T) {
 			"Josiah turned down Hannah's offer of 9 coins for 4 shovels"},
 		{"refused goods", sim.ActionTypeDeclined, `{"buyer":"Hannah","item":"shovel","qty":4,"amount":0,"ledger_id":7,"pay_items":[{"item":"milk","qty":2}]}`,
 			"Josiah turned down Hannah's offer of 2 jugs of milk for 4 shovels"},
+		{"refused, goods unreadable", sim.ActionTypeDeclined, `{"buyer":"Hannah","item":"shovel","qty":4,"amount":9,"ledger_id":7,"pay_items":null}`,
+			"Josiah turned down Hannah's offer for 4 shovels"},
 		{"refused, on a row that cannot show goods", sim.ActionTypeDeclined, `{"buyer":"Hannah","item":"shovel","qty":4,"amount":9,"ledger_id":7}`,
 			"Josiah turned down Hannah's offer for 4 shovels"},
 	} {
@@ -674,5 +676,33 @@ func TestRenderEvent_TheTermsOfADeal(t *testing.T) {
 				t.Errorf(" got %q\nwant %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// LLM-1439: the Magistrate and the villager he questions read the same terms from one row.
+func TestRenderEvent_TheVillagerReadsTheSameTerms(t *testing.T) {
+	kinds := map[sim.ItemKind]*sim.ItemKindDef{"shovel": {DisplayLabelSingular: "shovel", DisplayLabelPlural: "shovels"}}
+	at := time.Date(2026, 12, 15, 15, 0, 0, 0, time.UTC)
+	matter := &sim.CourtCase{FiledByID: "josiah", FiledByName: "Josiah", Parties: []sim.CourtParty{{ActorID: "josiah", Name: "Josiah"}}}
+	names := map[sim.ActorID]string{"hannah": "Hannah", "josiah": "Josiah"}
+	for _, tc := range []struct {
+		kind          sim.ActionType
+		payload, term string
+	}{
+		{sim.ActionTypePaid, `{"recipient":"Josiah","recipient_actor_id":"josiah","amount":5,"price":20,"for":"4x shovel","ledger_id":7,"consume_now":false}`, "5 of the 20 coins agreed for 4 shovels"},
+		{sim.ActionTypePaid, `{"recipient":"Josiah","recipient_actor_id":"josiah","amount":15,"for":"4x shovel","order_balance":7}`, "15 more coins for 4 shovels, and the order was filled"},
+		{sim.ActionTypeHired, `{"worker":"Josiah","amount":6,"labor_id":3,"starts":"tomorrow at 9 in the morning"}`, "for 6 coins, to begin the next day at 9 in the morning"},
+	} {
+		var p map[string]any
+		if err := json.Unmarshal([]byte(tc.payload), &p); err != nil {
+			t.Fatal(err)
+		}
+		if line := renderEvent(sim.SimDayEvent{Kind: tc.kind, Speaker: "Hannah", Payload: p}, kinds); !strings.Contains(line, tc.term) {
+			t.Errorf("the Magistrate reads %q, want %q in it", line, tc.term)
+		}
+		own := sim.CourtDealingsFrom(matter, []sim.CourtRecordRow{{At: at, ActorID: "hannah", Kind: tc.kind, Payload: p}}, names, kinds, time.UTC, at)["hannah"]
+		if len(own) != 1 || len(own[0].Lines) != 1 || !strings.Contains(own[0].Lines[0], tc.term) {
+			t.Errorf("Hannah reads %v, want one line with %q", own, tc.term)
+		}
 	}
 }

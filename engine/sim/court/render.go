@@ -292,7 +292,7 @@ func renderEvent(e sim.SimDayEvent, kinds map[sim.ItemKind]*sim.ItemKindDef) str
 		line := fmt.Sprintf("%s turned down %s's offer", who, orSomeone(str(p, "buyer")))
 		// A row from before LLM-1439 has no pay_items, also when goods were offered, so
 		// its coins may not be the whole offer, and the line does not name them.
-		if _, whole := p["pay_items"]; whole {
+		if _, whole := p["pay_items"].([]any); whole {
 			if pay := payText(p, "pay_items", kinds); pay != "" {
 				line += " of " + pay
 			}

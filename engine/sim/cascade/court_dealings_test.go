@@ -17,7 +17,10 @@ func TestCourtDealingsReadWhatTheHandlersWrite(t *testing.T) {
 	w, stop := buildActionLogCascadeWorld(t)
 	defer stop()
 	rec := &recordingActionLogSink{}
-	invokeOnWorld(t, w, func(world *sim.World) { world.SetActionLogSink(rec) })
+	invokeOnWorld(t, w, func(world *sim.World) {
+		world.SetActionLogSink(rec)
+		world.Settings.Location = time.UTC // the hours below are UTC
+	})
 
 	at := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
 	next := func() time.Time { at = at.Add(time.Minute); return at }
@@ -54,7 +57,8 @@ func TestCourtDealingsReadWhatTheHandlersWrite(t *testing.T) {
 		handleHiredActionLog(world, &sim.LaborOfferAccepted{LaborID: 3, WorkerID: "hannah", EmployerID: "bob", Reward: 9000, At: next()})
 		handleLaborUnpaidActionLog(world, &sim.LaborResolved{LaborID: 3, WorkerID: "hannah", EmployerID: "bob", InitiatedBy: "hannah", Reward: 9000,
 			TerminalState: sim.LaborTerminalStateFailedUnavailable, WorkPerformed: true, At: next()})
-		handleHiredActionLog(world, &sim.LaborOfferAccepted{LaborID: 2, WorkerID: "hannah", EmployerID: "bob", Reward: 2, At: next()})
+		handleHiredActionLog(world, &sim.LaborOfferAccepted{LaborID: 2, WorkerID: "hannah", EmployerID: "bob", Reward: 2,
+			StartsAt: time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC), At: next()}) // for the next morning
 		// Work for goods, begun and done.
 		handleHiredActionLog(world, &sim.LaborOfferAccepted{LaborID: 4, WorkerID: "hannah", EmployerID: "bob", RewardItems: []sim.ItemKindQty{{Kind: "milk", Qty: 1}}, At: next()})
 		handleHiredActionLog(world, &sim.LaborOfferAccepted{LaborID: 5, WorkerID: "hannah", EmployerID: "bob", RewardItems: []sim.ItemKindQty{{Kind: "ale", Qty: 2}}, At: next()})
@@ -89,7 +93,7 @@ func TestCourtDealingsReadWhatTheHandlersWrite(t *testing.T) {
 		`Today (Tuesday), 9:08 in the morning: You paid Bob 3 coins, and said it was for "the old debt".`,
 		"Today (Tuesday), 9:10 in the morning: You finished your work for Bob, and Bob paid you 6 coins.",
 		"Today (Tuesday), 9:12 in the morning: You finished the work for Bob, but Bob could not pay the 9000 coins agreed for it.",
-		"Today (Tuesday), 9:13 in the morning: Bob hired you to work, for 2 coins.",
+		"Today (Tuesday), 9:13 in the morning: Bob hired you to work, for 2 coins, to begin the next day at 9 in the morning.",
 		"Today (Tuesday), 9:14 in the morning: Bob hired you to work, for 1 milk.",
 		"Today (Tuesday), 9:16 in the morning: You finished your work for Bob, and Bob paid you 2 ale.",
 	}
