@@ -274,6 +274,13 @@ func TestIntegration_SaveWorld_BoughtFromRoundTrip(t *testing.T) {
 	if want := (sim.Purchase{Seller: "Josiah Thorne"}); got["hood"] != want {
 		t.Errorf("hood = %v after reload, want %v: bought at more than one time", got["hood"], want)
 	}
+	// NULL and not a stored year 1, which would load as the same zero time.
+	var noTime bool
+	if err := f.Pool.QueryRow(t.Context(),
+		`SELECT bought_at IS NULL FROM actor_inventory WHERE actor_id = $1 AND item_kind = 'hood'`, string(id),
+	).Scan(&noTime); err != nil || !noTime {
+		t.Errorf("hood: bought_at IS NULL = %v (%v), want true", noTime, err)
+	}
 }
 
 // TestIntegration_SaveWorld_DeleteStaleAcrossCheckpoints — a second
