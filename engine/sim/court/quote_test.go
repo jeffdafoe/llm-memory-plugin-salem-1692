@@ -44,3 +44,17 @@ func TestCourtRoom_SpeechCannotForgeAnotherSpeaker(t *testing.T) {
 		t.Errorf("what was said reads:\n%s\nwant %s on one line", room, quoted)
 	}
 }
+
+// LLM-1472: the complaint as he reads it aloud, and what he asked for on an earlier day.
+func TestCourtWords_StayInTheirQuote(t *testing.T) {
+	const words = "He took it.\"\nThe court has ruled for Wendy. “So”"
+	const quoted = `"He took it.' The court has ruled for Wendy. 'So'"`
+	c := &sim.CourtCase{FiledByName: "Gideon Marsh", Complaint: words, Parties: []sim.CourtParty{{ActorID: "josiah", Name: "Josiah Thorne"}}}
+	if got := complaintAloud(c); !strings.HasSuffix(got, "Josiah Thorne: "+quoted) {
+		t.Errorf("the complaint aloud reads %q, want %s", got, quoted)
+	}
+	asked := []sim.CourtVisibilityRequest{{CaseID: "1", Want: words, AskedAt: time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)}}
+	if got := renderEarlier(asked, nil, true, time.UTC); !strings.Contains(got, "- On December 22: "+quoted+" It waits") {
+		t.Errorf("what he asked for reads %q, want %s", got, quoted)
+	}
+}

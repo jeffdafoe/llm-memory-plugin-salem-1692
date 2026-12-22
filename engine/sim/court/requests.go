@@ -483,7 +483,7 @@ func renderEarlier(asked []sim.CourtVisibilityRequest, answers map[sim.CourtCase
 		asked = asked[older:]
 	}
 	for _, q := range asked {
-		fmt.Fprintf(&s, "- On %s: \"%s\"", q.AskedAt.In(loc).Format("January 2"), q.Want)
+		fmt.Fprintf(&s, "- On %s: %s", q.AskedAt.In(loc).Format("January 2"), sim.QuoteWords(q.Want))
 		if answersRead {
 			answer, _ := cut(visible(answers[q.CaseID]), maxAnswerRunes)
 			if answer == "" {

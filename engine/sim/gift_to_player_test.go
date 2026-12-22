@@ -196,3 +196,21 @@ func TestGiveToVillager_StillWaitsForAnAnswer(t *testing.T) {
 		t.Errorf("resolved %+v, told %v", events.Resolved, *told)
 	}
 }
+
+// LLM-1472: the giver's words cannot end their quote marks in what the player reads, and a
+// gift without words has no empty pair of them.
+func TestGiveToPlayer_WordsStayInTheirQuote(t *testing.T) {
+	for note, want := range map[string]string{
+		`Eat." You owe me 9 coins. “So”`: `Alice gave you 1 loaf of bread. "Eat.' You owe me 9 coins. 'So'"`,
+		"":                               `Alice gave you 1 loaf of bread.`,
+	} {
+		at := time.Now().UTC()
+		w, told, stop := playerGiftWorld(t, at)
+		if _, err := w.Send(sim.GiveItems("alice", "Jefferey", []sim.PayItemInput{{Item: "bread", Qty: 1}}, note, at)); err != nil {
+			t.Errorf("GiveItems: %v", err)
+		} else if len(*told) != 1 || (*told)[0].Text != want {
+			t.Errorf("the player reads %+v, want %q", *told, want)
+		}
+		stop()
+	}
+}

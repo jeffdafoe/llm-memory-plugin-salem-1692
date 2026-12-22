@@ -265,7 +265,7 @@ func CourtSetDownLine(c *CourtCase, recipient ActorID, hearing CourtHearing, sit
 			b.WriteString(" and " + others)
 		}
 	}
-	b.WriteString(": \"" + elideCourtText(c.Complaint, 300) + "\" ")
+	b.WriteString(": " + QuoteWords(elideCourtText(c.Complaint, 300)) + " ")
 	switch {
 	case hearing == CourtHearingAwaiting:
 		b.WriteString(theyHave + " not given the ruling on it yet. ")
