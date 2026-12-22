@@ -233,9 +233,10 @@ func renderSettledGiftsFromMe(b *strings.Builder, gifts []SettledGiftView, nouns
 // giftOutcome tells the giver how one gift ended, in one sentence for both places
 // that say it: the "since your last turn" line and the section above. Plain modern
 // English for the weak stateful models. It names no price and leaves nothing to
-// wait for: a taken gift is already in the other's hands, and any other end moved
-// nothing. It does not say the goods are still in the pack, because a standing
-// gift does not hold them back and the giver may have used them since.
+// wait for: a taken gift is handed over, and any other end moved nothing. It does
+// not say where the goods are now: by the time the giver reads this, the one who
+// took them may have used them, and so may the giver (a standing gift does not hold
+// them back).
 //
 // Which ends a gift can reach (LLM-1412): taken, turned down, lapsed unanswered,
 // taken back by the giver (no warrant, so the section alone tells it), and two
@@ -251,17 +252,17 @@ func giftOutcome(recipient string, goods []sim.ItemKindQty, state sim.PayTermina
 	gift := formatOfferPayment(0, goods, nouns)
 	switch state {
 	case sim.PayTerminalStateAccepted:
-		return fmt.Sprintf("%s took your gift of %s — it is in their hands now.", capitalizeFirst(recipient), gift)
+		return fmt.Sprintf("%s took your gift of %s — it is already handed over.", capitalizeFirst(recipient), gift)
 	case sim.PayTerminalStateDeclined:
 		return fmt.Sprintf("%s turned down your gift of %s — nothing changed hands.", capitalizeFirst(recipient), gift)
 	case sim.PayTerminalStateExpired:
-		return fmt.Sprintf("You offered %s a gift of %s, but no answer came in time — nothing changed hands.", recipient, gift)
+		return fmt.Sprintf("You offered %s a gift of %s, but it was not taken in time — nothing changed hands.", recipient, gift)
 	case sim.PayTerminalStateWithdrawnByBuyer:
 		return fmt.Sprintf("You took back your gift of %s before %s answered — nothing changed hands.", gift, recipient)
 	case sim.PayTerminalStateFailedInsufficientGoods:
 		return fmt.Sprintf("%s would have taken your gift of %s, but you no longer had all of it to spare — nothing changed hands.", capitalizeFirst(recipient), gift)
 	case sim.PayTerminalStateFailedUnavailable:
-		return fmt.Sprintf("%s would have taken your gift of %s, but the two of you had parted — nothing changed hands.", capitalizeFirst(recipient), gift)
+		return fmt.Sprintf("%s would have taken your gift of %s, but you were no longer in the same conversation — nothing changed hands.", capitalizeFirst(recipient), gift)
 	default:
 		return fmt.Sprintf("Your gift of %s to %s came to nothing — nothing changed hands.", gift, recipient)
 	}

@@ -22,33 +22,39 @@ func TestSubscriber_GiftResolved_WarrantCarriesTheGift(t *testing.T) {
 		return sim.Command{Fn: func(w *sim.World) (any, error) { f(w); return nil, nil }}
 	}
 	for _, tc := range []struct {
+		name  string // what sets the row apart from another with the same state
 		state sim.PayTerminalState
 		end   func(t *testing.T, w *sim.World, id sim.LedgerID)
 		// told is false for the end the giver drives: its tool call told it already.
 		told bool
 	}{
-		{sim.PayTerminalStateAccepted, func(t *testing.T, w *sim.World, id sim.LedgerID) {
+		{"giver in debt", sim.PayTerminalStateAccepted, func(t *testing.T, w *sim.World, id sim.LedgerID) {
+			// A gift asks for no coin, so an empty purse cannot stop it.
+			send(t, w, change(func(w *sim.World) { w.Actors["alice"].Coins = -5 }))
 			send(t, w, sim.AcceptGift("bob", id, now))
 		}, true},
-		{sim.PayTerminalStateDeclined, func(t *testing.T, w *sim.World, id sim.LedgerID) {
+		{"", sim.PayTerminalStateDeclined, func(t *testing.T, w *sim.World, id sim.LedgerID) {
 			send(t, w, sim.DeclineGift("bob", id, "", now))
 		}, true},
-		{sim.PayTerminalStateExpired, func(t *testing.T, w *sim.World, id sim.LedgerID) {
+		{"by the sweep", sim.PayTerminalStateExpired, func(t *testing.T, w *sim.World, _ sim.LedgerID) {
+			send(t, w, sim.EvaluatePayLedgerSweep(now.Add(time.Hour)))
+		}, true},
+		{"taken too late", sim.PayTerminalStateExpired, func(t *testing.T, w *sim.World, id sim.LedgerID) {
 			send(t, w, sim.AcceptGift("bob", id, now.Add(time.Hour)))
 		}, true},
-		{sim.PayTerminalStateFailedInsufficientGoods, func(t *testing.T, w *sim.World, id sim.LedgerID) {
+		{"", sim.PayTerminalStateFailedInsufficientGoods, func(t *testing.T, w *sim.World, id sim.LedgerID) {
 			send(t, w, change(func(w *sim.World) { w.Actors["alice"].Inventory["bread"] = 0 }))
 			send(t, w, sim.AcceptGift("bob", id, now))
 		}, true},
-		{sim.PayTerminalStateFailedUnavailable, func(t *testing.T, w *sim.World, id sim.LedgerID) {
+		{"", sim.PayTerminalStateFailedUnavailable, func(t *testing.T, w *sim.World, id sim.LedgerID) {
 			send(t, w, change(func(w *sim.World) { w.Actors["alice"].CurrentHuddleID = "" }))
 			send(t, w, sim.AcceptGift("bob", id, now))
 		}, true},
-		{sim.PayTerminalStateWithdrawnByBuyer, func(t *testing.T, w *sim.World, id sim.LedgerID) {
+		{"", sim.PayTerminalStateWithdrawnByBuyer, func(t *testing.T, w *sim.World, id sim.LedgerID) {
 			send(t, w, sim.WithdrawPay("alice", id, "", now))
 		}, false},
 	} {
-		t.Run(string(tc.state), func(t *testing.T) {
+		t.Run(string(tc.state)+" "+tc.name, func(t *testing.T) {
 			w, stop := buildReactorWorld(t, []reactorActor{
 				{id: "alice", displayName: "Alice", kind: sim.KindNPCShared, huddleID: "h1", inventory: map[sim.ItemKind]int{"bread": 3}},
 				{id: "bob", displayName: "Bob", kind: sim.KindNPCShared, huddleID: "h1"},
