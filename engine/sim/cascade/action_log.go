@@ -650,6 +650,12 @@ func handleCounteredActionLog(w *sim.World, evt sim.Event) {
 		"buyer":           actorDisplayName(w, countered.BuyerID),
 	}
 	addGoodsLines(payload, countered.Lines, consumerCount)
+	// LLM-1432: the goods the seller asks for, in the shape and under the key of the
+	// buyer's offer above. Without them a counter for goods alone reads as 0 coins to the
+	// Magistrate. Left out for a counter in coins, as there.
+	if len(countered.CounterPayItems) > 0 {
+		payload["pay_items"] = goodsPayload(countered.CounterPayItems)
+	}
 	w.AppendActionLogDurable(sim.DurableActionLogRow{
 		ActorID:     countered.SellerID,
 		OccurredAt:  countered.At,
