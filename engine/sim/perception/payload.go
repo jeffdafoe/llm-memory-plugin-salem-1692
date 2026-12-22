@@ -1986,6 +1986,13 @@ type InFlightProductionView struct {
 	WorkLeft  string
 	Slowed    bool
 	Halted    bool
+	// ReadyQty is how many units of the batch good the maker can sell right now,
+	// and ReadyNoun their counting phrase ("bowls of stew"). Units held for a
+	// buyer's order or for the maker's own use are not in it. 0 away from the
+	// maker's own business, where there is no custom to serve (LLM-1420).
+	ReadyQty  int
+	ReadyNoun string
+	kind      sim.ItemKind
 }
 
 // DwellCreditView is the perception-side projection of one

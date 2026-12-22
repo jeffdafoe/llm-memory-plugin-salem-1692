@@ -9898,6 +9898,9 @@ func TestVendorOperatingCueOnlyDuringOperatingHours(t *testing.T) {
 		"ironmaster_woken_mid_batch_for_ore":      true,
 		// LLM-1302: Elizabeth keeps her farm on shift, at post, with a customer in.
 		"farmer_holding_own_meat": true,
+		// LLM-1420: John keeps his tavern on shift, at post, with a customer in.
+		"keeper_with_stew_in_hand_and_a_pot_on": true,
+		"keeper_sold_out_with_a_pot_on":         true,
 	}
 	for _, sc := range perceptionScenarios {
 		sc := sc
@@ -10046,6 +10049,9 @@ func TestVendorConcessionLineOnlyWhenTradeSlow(t *testing.T) {
 		"ironmaster_woken_mid_batch_for_ore":      true,
 		// LLM-1302: the farmer fixture carries no sales, so her week reads thin.
 		"farmer_holding_own_meat": true,
+		// LLM-1420: the tavern fixture carries no sales either.
+		"keeper_with_stew_in_hand_and_a_pot_on": true,
+		"keeper_sold_out_with_a_pot_on":         true,
 	}
 	for _, sc := range perceptionScenarios {
 		sc := sc
