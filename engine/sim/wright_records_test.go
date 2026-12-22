@@ -2,6 +2,7 @@ package sim_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -65,6 +66,14 @@ func TestWrightJobDone_Records(t *testing.T) {
 			done := sink.byType("lewis", sim.ActionTypeDelivered)
 			if len(done) != 1 || done[0].Payload["service"] != "wright_work" || done[0].Payload["amount"] != 16 {
 				t.Errorf("rows of the finished job = %+v, want one that names the service and the price agreed", done)
+			}
+			// The day note in llm-memory-api reads this row. Its test has the same text
+			// (TestNarrateServiceDone in go/server/internal/sim), so change both.
+			if tc.item == sim.BusinessRepairKind && len(done) == 1 {
+				const want = `{"amount":16,"item":"business_repair","qty":1,"recipient":"Ezekiel Crane","recipient_actor_id":"ezekiel","service":"wright_work"}`
+				if got, err := json.Marshal(done[0].Payload); err != nil || string(got) != want {
+					t.Errorf("payload = %s (%v)\nwant %s", got, err, want)
+				}
 			}
 			prompt := perception.Render(perception.Build(w.Published(), "lewis", nil), perception.DefaultRenderConfig())
 			if text := prompt.Text + prompt.EphemeralText; !strings.Contains(text, tc.trail) || strings.Contains(text, "You delivered") {
