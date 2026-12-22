@@ -38,8 +38,8 @@ const (
 )
 
 // CourtDealingKinds are the rows of the action log that CourtDealingsFrom reads. Offers
-// and refusals are not among them, and neither is `settled`: it repeats, for the seller,
-// what the buyer's `paid` row says.
+// and refusals are not among them, and neither is `settled`: it repeats, for the seller
+// or the one who took a gift, what the other side's `paid` row says.
 var CourtDealingKinds = []ActionType{
 	ActionTypePaid, ActionTypeDelivered, ActionTypeRefunded, ActionTypeHired, ActionTypeLabored, ActionTypeCollected,
 	ActionTypeOrderLapsed, ActionTypeBookingLapsed, ActionTypeLaborUnpaid, ActionTypeLaborLapsed,

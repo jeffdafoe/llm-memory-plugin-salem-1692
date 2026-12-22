@@ -335,6 +335,30 @@ func TestHandlePCMe_HuddlelessStructureBackload(t *testing.T) {
 	}
 }
 
+// LLM-1419: a gift to a player leaves two entries, the giver's `paid` and the
+// player's own `settled`. The panel shows the gift once. The player is in no huddle
+// here, because the huddle filter would hide the `settled` entry, which has none.
+func TestHandlePCMe_GiftToPlayerShowsOnce(t *testing.T) {
+	w := pcMeWorld(t, 1)
+	now := time.Now().UTC()
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		world.Actors["p1"].CurrentHuddleID = ""
+		world.ActionLog = []sim.ActionLogEntry{
+			{ActorID: "hannah", OccurredAt: now, ActionType: sim.ActionTypePaid, CounterpartyName: "Jefferey", HuddleID: "gone-1", StructureID: "inn",
+				IsGift: true, PayItems: []sim.ItemKindQty{{Kind: "cheese", Qty: 1}}},
+			{ActorID: "p1", OccurredAt: now, ActionType: sim.ActionTypeSettled, CounterpartyName: "Hannah", StructureID: "inn",
+				Text: "Hannah gave you 1 wedge of cheese as a gift."},
+		}
+		return nil, nil
+	}}); err != nil {
+		t.Fatalf("reseed: %v", err)
+	}
+	got := pcMe(t, NewServer(w, okAuth{})).RecentSpeech
+	if len(got) != 1 || got[0].Text != "Hannah gives Jefferey 1 cheese as a gift." {
+		t.Errorf("recent_speech = %+v, want the giver's line alone", got)
+	}
+}
+
 func TestHandlePCMe_StaleRoomPublicScope(t *testing.T) {
 	// InsideRoomID points at a room not in the PC's structure (stale ref after
 	// a transition) → fails closed to public scope, no audience room.
