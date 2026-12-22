@@ -714,7 +714,9 @@ func settleCarterBuyLeg(w *World, carter, holder *Actor, leg *CarterLeg, now tim
 	// asks to be paid again (LLM-681, live 2026-09-28 at the Mill).
 	offerClosed := closeCarterQuotes(w, holder, carter, leg.Good, now)
 	// Her public offers of the good, if he left her too little for them. The beat
-	// does not speak of these: they were never offers to him.
+	// does not speak of these: they were never offers to him. After the close above:
+	// another carter's purchase in this same pass can have left her offer to this one
+	// short, and that offer is carter_settled, not sold out.
 	closeSoldOutQuotes(w, holder, carter, []ItemKind{leg.Good}, now)
 	withdrawCarterPayOffers(w, holder, carter, leg.Good, now)
 	tryStampWarrant(w, holder, WarrantMeta{

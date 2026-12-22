@@ -49,9 +49,11 @@ func closeBargainedQuotes(w *World, giver, receiver *Actor, sold []ItemKind, at 
 // that the sale left short is a promise he broke, so the coverage reconcile gets it.
 //
 // MUST run in the command that made the sale, after the goods have moved, for the
-// reason that closeBargainedQuotes gives. The sale must also be the first thing in
-// that command to take from his stock, as it is for both callers: this asks only whether
-// an offer is short now, and takes the sale to be the cause.
+// reason that closeBargainedQuotes gives. This asks only whether an offer is short now,
+// and takes the sale to be the cause, so nothing else in that command may have left one
+// short before. A take has its command to itself. The pacing pass can hold two carters'
+// purchases: the first closes the public offers that it leaves short, and
+// settleCarterBuyLeg closes the second carter's own offers before it calls this.
 func closeSoldOutQuotes(w *World, seller, buyer *Actor, sold []ItemKind, at time.Time) {
 	for _, q := range openQuotesForSoldGoods(w, seller, sold) {
 		if (q.TargetBuyer == buyer.ID || q.TargetBuyer == "") && !quoteStillCoverable(w, q) {

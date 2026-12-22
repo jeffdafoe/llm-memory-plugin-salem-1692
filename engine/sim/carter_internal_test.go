@@ -710,6 +710,47 @@ func TestSettleCarterBuyLegAndHerOtherOffers(t *testing.T) {
 	}
 }
 
+// Two carters call on her in one pacing pass, with no reconcile between them. The first
+// leaves her short for her offer to the second, who then buys: that offer ends as
+// settled with him. Her public offer went with the first purchase.
+func TestTwoCartersInOnePass(t *testing.T) {
+	w := carterWorld()
+	w.Actors["liz"].Inventory["wheat"] = 10
+	caller := func(id ActorID, qty int) *Actor {
+		tr := &TradeErrand{Direction: TradeDirectionSell, Carter: true, Legs: []CarterLeg{
+			{Buy: true, Good: "wheat", Qty: qty, Counterparty: "farm", Keeper: "liz", Unit: 1},
+		}}
+		a := &Actor{ID: id, DisplayName: string(id), Kind: KindNPCShared, State: StateIdle, InsideStructureID: "farm",
+			Coins: 50, Inventory: map[ItemKind]int{}, VisitorState: &VisitorState{Trade: tr, SpendBudget: 50}}
+		projectCarterLeg(tr, a.Inventory)
+		w.Actors[id] = a
+		return a
+	}
+	first, second := caller("vstr-first", 4), caller("vstr-second", 3)
+	offer := func(id QuoteID, to ActorID) *SceneQuote {
+		return &SceneQuote{ID: id, SceneID: "s1", SellerID: "liz", TargetBuyer: to, Lines: []QuoteLine{{ItemKind: "wheat", Qty: 7}},
+			Amount: 40, State: SceneQuoteStateActive, ExpiresAt: carterNow.Add(10 * time.Minute)}
+	}
+	w.Scenes = map[SceneID]*Scene{"s1": {ID: "s1", QuoteIDs: []QuoteID{1, 2}}}
+	w.Quotes = map[QuoteID]*SceneQuote{1: offer(1, second.ID), 2: offer(2, "")}
+
+	advanceCarter(w, first, carterNow)
+	if q := w.Quotes[1]; first.Inventory["wheat"] != 4 || q.State != SceneQuoteStateActive || quoteStillCoverable(w, q) {
+		t.Fatalf("after the first purchase (%d wheat) her offer to the second is %q, want active and short", first.Inventory["wheat"], q.State)
+	}
+	if got := w.Quotes[2].State; got != SceneQuoteStateSoldOut {
+		t.Errorf("after the first purchase her public offer is %q, want sold_out", got)
+	}
+
+	advanceCarter(w, second, carterNow)
+	if second.Inventory["wheat"] != 3 {
+		t.Fatalf("the second carter holds %d wheat, want 3", second.Inventory["wheat"])
+	}
+	if got := w.Quotes[1].State; got != SceneQuoteStateCarterSettled {
+		t.Errorf("after his own purchase her offer to him is %q, want carter_settled", got)
+	}
+}
+
 // Nothing on the shelf to buy, so no sale: her public offer is the reconcile's to judge,
 // and it is one that she could not keep.
 func TestCarterWhoBuysNothingClosesNoOffer(t *testing.T) {
