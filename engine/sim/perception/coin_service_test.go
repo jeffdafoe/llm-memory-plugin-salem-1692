@@ -31,3 +31,17 @@ func TestCoinDealingsSentence_Services(t *testing.T) {
 		}
 	}
 }
+
+// A service that no line knows is not a delivery either.
+func TestSelfActionLine_OtherService(t *testing.T) {
+	view := SelfActionView{ActionType: sim.ActionTypeDelivered, Text: "1 haircut", CounterpartyName: "Hannah Boggs"}
+	for service, want := range map[sim.ServiceKind]string{
+		sim.ServiceOther: "You provided 1 haircut to Hannah Boggs",
+		sim.NotAService:  "You delivered 1 haircut to Hannah Boggs",
+	} {
+		view.DeliveredService = service
+		if got := selfActionLine(view, nil); got != want {
+			t.Errorf("service %q: got %q, want %q", service, got, want)
+		}
+	}
+}

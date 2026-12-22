@@ -141,4 +141,12 @@ func TestServiceRefund_CoinRecord(t *testing.T) {
 			t.Errorf("%s: got %q\nwant %q", when, got, want)
 		}
 	}
+	// What came back is no coin of the owner's to hand back again.
+	_, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		world.Actors["hannah"].Kind = sim.KindPC
+		return sim.Pay("hannah", "Lewis Walker", 8, "a refund of the deposit", lapsed).Fn(world)
+	}})
+	if err == nil || !strings.Contains(err.Error(), "came back from an order that lapsed") {
+		t.Errorf("a refund of the refund: %v", err)
+	}
 }

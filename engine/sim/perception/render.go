@@ -3344,7 +3344,11 @@ func selfActionLine(a SelfActionView, nouns itemNouns) string {
 		case sim.ServiceWrightWork:
 			return "You " + sanitizeInline(a.WrightWork)
 		}
-		line := "You delivered " + sanitizeInline(a.Text)
+		verb := "You delivered "
+		if a.DeliveredService == sim.ServiceOther {
+			verb = "You provided "
+		}
+		line := verb + sanitizeInline(a.Text)
 		if a.CounterpartyName != "" {
 			line += " to " + sanitizeInline(a.CounterpartyName)
 		}

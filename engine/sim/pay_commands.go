@@ -299,12 +299,12 @@ func Pay(buyerID ActorID, recipientName string, amount int, forText string, at t
 					)
 				case refundable == 0:
 					return nil, fmt.Errorf(
-						"every coin %s has paid you %s bought goods or a service, paid for work or settled a due — there is none to hand back.",
+						"every coin %s has paid you %s bought goods or a service, paid for work, settled a due or came back from an order that lapsed — there is none to hand back.",
 						seller.DisplayName, window,
 					)
 				case refundable < amount:
 					return nil, fmt.Errorf(
-						"%s has paid you only %s %s not for goods, a service, work or a due — you cannot hand back more than that.",
+						"%s has paid you only %s %s not for goods, a service, work, a due or a lapsed order — you cannot hand back more than that.",
 						seller.DisplayName, coinsPhrase(refundable), window,
 					)
 				}

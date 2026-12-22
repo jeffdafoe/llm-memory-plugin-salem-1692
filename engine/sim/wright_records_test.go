@@ -38,10 +38,12 @@ func TestWrightJobDone_Records(t *testing.T) {
 	for _, tc := range []struct {
 		item  sim.ItemKind
 		start func(sim.ActorID) sim.Command
+		purse int // what the owner has when the job lands; 10 of the 16 coins are still owed
+		total int // what reaches the wright
 		trail string
 	}{
-		{"equipment_service", sim.StartEquipmentService, "- You serviced the equipment at Ezekiel Crane's business"},
-		{sim.BusinessRepairKind, func(id sim.ActorID) sim.Command { return sim.StartRepair(id) }, "- You mended Ezekiel Crane's business"},
+		{"equipment_service", sim.StartEquipmentService, 30, 16, "- You serviced the equipment at Ezekiel Crane's business"},
+		{sim.BusinessRepairKind, func(id sim.ActorID) sim.Command { return sim.StartRepair(id) }, 3, 9, "- You mended Ezekiel Crane's business"},
 	} {
 		t.Run(string(tc.item), func(t *testing.T) {
 			w, stop := buildWrightWorld(t)
@@ -54,14 +56,15 @@ func TestWrightJobDone_Records(t *testing.T) {
 			if _, err := w.Send(tc.start("lewis")); err != nil {
 				t.Fatalf("start: %v", err)
 			}
+			mustSend(t, w, func(world *sim.World) { world.Actors["ezekiel"].Coins = tc.purse })
 			forceComplete2h(t, w)
 			if o := orderOf(t, w, id); o == nil || o.State != sim.OrderStateDelivered {
 				t.Fatalf("order = %+v, want the job done", o)
 			}
 
 			done := sink.byType("lewis", sim.ActionTypeDelivered)
-			if len(done) != 1 || done[0].Payload["service"] != "wright_work" {
-				t.Errorf("rows of the finished job = %+v, want one that names the service", done)
+			if len(done) != 1 || done[0].Payload["service"] != "wright_work" || done[0].Payload["amount"] != 16 {
+				t.Errorf("rows of the finished job = %+v, want one that names the service and the price agreed", done)
 			}
 			prompt := perception.Render(perception.Build(w.Published(), "lewis", nil), perception.DefaultRenderConfig())
 			if text := prompt.Text + prompt.EphemeralText; !strings.Contains(text, tc.trail) || strings.Contains(text, "You delivered") {
@@ -83,8 +86,8 @@ func TestWrightJobDone_Records(t *testing.T) {
 				"live":            readDealings(t, w, "lewis", "ezekiel", later),
 				"after a restart": restarted.CoinDealingsFor("lewis", "ezekiel", later),
 			} {
-				if d.ReceivedTotal != 16 || d.ReceivedServices != (sim.CoinServiceTallies{2: {Count: 2, Total: 16}}) || d.ReceivedGoodsCount != 0 {
-					t.Errorf("%s: %+v, want 16 coins in 2 payments for the wright's work", when, d)
+				if d.ReceivedTotal != tc.total || d.ReceivedServices != (sim.CoinServiceTallies{2: {Count: 2, Total: tc.total}}) || d.ReceivedGoodsCount != 0 {
+					t.Errorf("%s: %+v, want %d coins in 2 payments for the wright's work", when, d, tc.total)
 				}
 				if d.ReceivedUnaccountedTotal() != 0 {
 					t.Errorf("%s: %d coins could be handed back as if they bought nothing", when, d.ReceivedUnaccountedTotal())

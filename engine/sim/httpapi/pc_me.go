@@ -898,7 +898,11 @@ func renderActionLogEntry(snap *sim.Snapshot, e sim.ActionLogEntry) (speaker, te
 			return name, name + " " + does + ".", "act", true
 		}
 		// ZBBS-WORK-377: name the recipient when known.
-		line := name + " delivers " + goods
+		verb := " delivers "
+		if service == sim.ServiceOther {
+			verb = " provides "
+		}
+		line := name + verb + goods
 		if e.CounterpartyName != "" {
 			line += " to " + e.CounterpartyName
 		}

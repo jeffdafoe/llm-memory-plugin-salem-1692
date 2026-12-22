@@ -244,6 +244,8 @@ func buildSoulDaySnapshot(c sim.NarrativeCandidate) string {
 			case sim.ServiceWrightWork:
 				did, _ := sim.WrightWorkWords(c.ItemKinds, e.Goods[0].Kind, e.CounterpartyName)
 				line = fmt.Sprintf("- [%s] %s", e.OccurredAt.Format("Jan 2"), did)
+			case sim.ServiceOther:
+				line = fmt.Sprintf("- [%s] provided: %s", e.OccurredAt.Format("Jan 2"), e.ForWords(c.ItemKinds))
 			}
 			if e.IsGift {
 				// A gift is logged as a payment with no text (LLM-1412).

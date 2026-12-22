@@ -153,11 +153,11 @@ const (
 	//   - a lodging auto-charge (LLM-615), marked by lodging_grant. The rebook
 	//     debits the night's rate and extends the room grant in ONE command, so the
 	//     delivery is not merely promised — it is committed with the debit, which
-	//     is a stronger guarantee than the ledger path gives. A stay bought by hand
-	//     goes through that ledger path and classifies here already; the same
-	//     purchase must not read two ways because the backstop settled it instead
-	//     of a negotiation. Forward-only, so rows older than the ticket read
-	//     Unstated.
+	//     is a stronger guarantee than the ledger path gives. What it buys is a
+	//     room, so its kind is CoinPaymentForService (LLM-1440), and so is that of
+	//     a stay bought by hand: the same purchase must not read two ways because
+	//     the backstop settled it instead of a negotiation. Forward-only, so rows
+	//     older than the ticket read Unstated.
 	//
 	// The retroactive read is only sound if a goods marker's presence on a `paid`
 	// row means goods-for-coin and nothing else, so the writers were audited
@@ -184,7 +184,8 @@ const (
 	// drops it before any kind is stored, so no zero-coin settlement can be counted
 	// as a purchase.
 	//
-	// A sale of a service comes down the same paths and is CoinPaymentForService.
+	// Every sale of a service comes down these same paths, with the same markers, and is
+	// CoinPaymentForService.
 	CoinPaymentForGoods
 
 	// CoinPaymentForDue is coin that discharged an obligation rather than buying
