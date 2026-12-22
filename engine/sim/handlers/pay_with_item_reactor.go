@@ -280,6 +280,8 @@ func handleServeHandoverWarrants(w *sim.World, evt sim.Event) {
 	order := w.Orders[sim.OrderID(resolved.LedgerID)]
 	paidAhead := order != nil && order.State == sim.OrderStateReady
 
+	_, forWork := sim.WrightServiceOf(w.ItemKinds, resolved.ItemKind)
+
 	now := time.Now().UTC()
 	meta := sim.WarrantMeta{
 		TriggerActorID: resolved.BuyerID,
@@ -291,6 +293,7 @@ func handleServeHandoverWarrants(w *sim.World, evt sim.Event) {
 			Qty:             resolved.QtyPerConsumer,
 			Amount:          resolved.Amount,
 			Deposit:         deposit,
+			ForWork:         forWork,
 			PaidAhead:       paidAhead,
 			ConsumeNow:      resolved.ConsumeNow,
 			Lines:           cloneQuoteLines(resolved.Lines),

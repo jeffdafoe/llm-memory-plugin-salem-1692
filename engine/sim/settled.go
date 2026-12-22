@@ -40,7 +40,7 @@ const (
 	SettlementRent       SettlementKind = "rent"       // the rebook sweep charged a lodger the night's rate
 	SettlementPayment    SettlementKind = "payment"    // a bare pay put coin in the seller's hand (LLM-1019)
 	SettlementSale       SettlementKind = "sale"       // an accepted pay-with-item handed goods over (LLM-1019)
-	SettlementCommission SettlementKind = "commission" // an accepted pay-with-item took coin for goods still owed (LLM-1019)
+	SettlementCommission SettlementKind = "commission" // an accepted pay-with-item took coin for goods or work still owed (LLM-1019, LLM-1428)
 	SettlementGift       SettlementKind = "gift"       // the party accepted a gift of goods (LLM-1419)
 )
 
@@ -207,6 +207,22 @@ func CommissionSettledNarration(w *World, buyerName string, goods []ItemKindQty,
 	}
 	return fmt.Sprintf("%s ordered %s from you and paid %s in advance.",
 		buyerName, lot, formatPayment(w.ItemKinds, charged, payItems))
+}
+
+// WorkSettledNarration is the wright's line for an accept that took coin for work he
+// does later (LLM-1428). Like CommissionSettledNarration it states only what was
+// agreed at the accept. The rest of a deposit is not a debt: it is taken from the
+// owner's purse when the job lands, only as far as the purse then goes, so the line
+// says so in the words the wright read when he took the job.
+func WorkSettledNarration(w *World, buyerName string, work []ItemKindQty, charged, balanceDue int) string {
+	if balanceDue <= 0 {
+		return CommissionSettledNarration(w, buyerName, work, charged, nil, 0)
+	}
+	if buyerName == "" {
+		buyerName = "A customer"
+	}
+	return fmt.Sprintf("%s ordered %s from you and paid %s down, with up to %s more to come from them when the work is done, as much as they have then.",
+		buyerName, saleLotPhrase(w, work), formatPayment(nil, charged, nil), formatPayment(nil, balanceDue, nil))
 }
 
 // saleLotPhrase renders the goods of a sale as counted catalog phrases, "3 loaves

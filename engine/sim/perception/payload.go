@@ -1295,6 +1295,10 @@ type ResolvedOfferView struct {
 	// paid only a deposit; 0 otherwise (LLM-1124).
 	BalanceDue int
 
+	// Work is set on an accepted offer for the wright's work (LLM-1428), which is
+	// ordered at the sale and done later. Its line speaks of the work, not of goods.
+	Work *OrderedWorkView
+
 	// SellerStock is how many of Item the seller can spare now, and SellerHoldsMore
 	// that he holds others he does not sell (LLM-1424); SellerStocks says the
 	// shortfall reason may be named for this view (the asked kind is a real good,
@@ -1315,6 +1319,16 @@ type ResolvedOfferView struct {
 	// SellerShort is the same reason for a closed offer of several goods: each
 	// good the seller can spare less of than was asked.
 	SellerShort []ShortGood
+}
+
+// OrderedWorkView is the state of the wright's work a buyer has just ordered. Deposit
+// is what they paid at the sale when that was only a part; 0 when they paid it all.
+// What the rest came to when the job landed is not said here: it can be less than the
+// price left (landWrightJob takes what the purse holds), and the wright's visit has
+// its own record of it.
+type OrderedWorkView struct {
+	Deposit int
+	Done    bool
 }
 
 // ShortGood is one good of a closed offer that the seller could not cover. HoldsMore

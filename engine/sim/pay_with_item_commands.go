@@ -3784,25 +3784,44 @@ func quoteCommissionable(w *World, seller *Actor, lines []QuoteLine, consumeNow 
 	return CommissionableOffer(w.Recipes, w.ItemKinds, seller.RestockPolicy, lines[0].ItemKind, false, consumeNow, false)
 }
 
-// depositChargeForEntry returns the coins to move buyer→seller at accept. For a
-// partial-payment commission (LLM-357) with a valid deposit (0 < Deposit <
-// Amount) it is the Deposit — the balance is collected later at deliver_order.
-// Every other case (a full-prepay commission, a normal sale, a barter, a gift)
-// charges the full Amount. The isCommissionOrder re-check is load-bearing: a
-// stray Deposit on an offer that does NOT resolve to a commission at accept
-// (e.g. the seller turned out to hold stock, so it delivers now) still charges
-// the full price rather than under-charging for goods handed over immediately.
+// DepositHonored reports whether an accept of this offer takes only the deposit now
+// and leaves the rest for later. It is the one rule for that: depositChargeForEntry
+// charges by it, and the seller's offer line (perception) shows a deposit by it, so
+// he cannot read a full price for an offer that brings only part of it (LLM-1428).
+//
+// commission is the caller's answer to "would accept take this as a commission",
+// because the live world and a snapshot count the seller's stock through different
+// types. The deposit is honored on two kinds of offer:
+//   - a commission (LLM-357): the rest is collected at deliver_order;
+//   - the wright's work (LLM-1092): it is always an order done later, so the rest is
+//     taken when the job lands.
+//
+// Anything else hands over at the accept (goods from the shelf, a mending, a room
+// for tonight) or books a room at its full price, so a deposit on it counts for
+// nothing and the whole price is charged.
+func DepositHonored(kinds map[ItemKind]*ItemKindDef, entry *PayLedgerEntry, commission bool) bool {
+	if entry == nil || entry.Deposit <= 0 || entry.Deposit >= entry.Amount {
+		return false
+	}
+	if commission {
+		return true
+	}
+	_, isWrightService := WrightServiceOf(kinds, entry.ItemKind)
+	return isWrightService && !entry.IsGift && len(entry.PayItems) == 0
+}
+
+// depositChargeForEntry returns the coins to move buyer→seller at accept: the
+// Deposit when DepositHonored says it counts, else the full Amount. The
+// isCommissionOrder re-check is load-bearing: a stray Deposit on an offer that does
+// NOT resolve to a commission at accept (e.g. the seller turned out to hold stock,
+// so it delivers now) still charges the full price rather than under-charging for
+// goods handed over immediately.
 // MUST run inside a Command.Fn (isCommissionOrder reads w.Orders / w.Recipes).
 func depositChargeForEntry(w *World, seller *Actor, entry *PayLedgerEntry) int {
 	if entry == nil {
 		return 0
 	}
-	if entry.Deposit > 0 && entry.Deposit < entry.Amount && isCommissionOrder(w, seller, entry) {
-		return entry.Deposit
-	}
-	// LLM-1092: the wright's work is always an order done later, so a deposit on
-	// it is always honoured — the balance is collected when the job lands.
-	if _, isWrightService := wrightServiceFor(w, entry.ItemKind); entry.Deposit > 0 && entry.Deposit < entry.Amount && isWrightService && !entry.IsGift && len(entry.PayItems) == 0 {
+	if DepositHonored(w.ItemKinds, entry, isCommissionOrder(w, seller, entry)) {
 		return entry.Deposit
 	}
 	return entry.Amount
