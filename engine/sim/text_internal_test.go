@@ -85,9 +85,9 @@ func TestNewSalientFact_CompleteOrMarked(t *testing.T) {
 	}
 }
 
-func TestTruncatePayMessage_CompleteOrMarked(t *testing.T) {
+func TestCleanPayMessage_CompleteOrMarked(t *testing.T) {
 	overlong := strings.Repeat("a", MaxPayMessageRunes+50)
-	got := truncatePayMessage(overlong)
+	got := cleanPayMessage(overlong)
 
 	if n := utf8.RuneCountInString(got); n != MaxPayMessageRunes {
 		t.Errorf("message is %d runes, want exactly the %d-rune cap", n, MaxPayMessageRunes)
@@ -95,10 +95,10 @@ func TestTruncatePayMessage_CompleteOrMarked(t *testing.T) {
 	if !strings.HasSuffix(got, ElisionMarker) {
 		t.Errorf("over-cap message was cut but not marked: %q", tailRunes(got, 32))
 	}
-	if whole := strings.Repeat("a", MaxPayMessageRunes); truncatePayMessage(whole) != whole {
+	if whole := strings.Repeat("a", MaxPayMessageRunes); cleanPayMessage(whole) != whole {
 		t.Error("a message exactly at the cap must pass through untouched, unmarked")
 	}
-	if truncatePayMessage("   ") != "" {
+	if cleanPayMessage("   ") != "" {
 		t.Error("a blank message must normalize to empty, not to a marker")
 	}
 }
@@ -128,7 +128,7 @@ func TestGiftFactText_TakesOneCut(t *testing.T) {
 		if stored := NewSalientFact(factAt(), InteractionGave, fact).Text; stored != fact {
 			t.Errorf("NewSalientFact cut the gift fact a second time (fromGiverPOV=%v):\n  built:  %q\n  stored: %q", fromGiverPOV, fact, stored)
 		}
-		if !strings.HasSuffix(fact, ").") {
+		if !strings.HasSuffix(fact, "\".") {
 			t.Errorf("gift fact lost its closing punctuation to the cut (fromGiverPOV=%v): %q", fromGiverPOV, tailRunes(fact, 40))
 		}
 		if !strings.Contains(fact, ElisionMarker) {
@@ -143,7 +143,7 @@ func TestGiftFactText_ShortNoteSurvivesWhole(t *testing.T) {
 	w := &World{}
 	fact := giftFactText(w, "Ezekiel Crane", "Hannah Boggs", []ItemKindQty{{Kind: "blueberry", Qty: 3}}, "for your hunger", false)
 
-	if !strings.Contains(fact, "(for your hunger).") {
+	if !strings.Contains(fact, `, with the words "for your hunger".`) {
 		t.Errorf("a note well within budget must be carried whole: %q", fact)
 	}
 	if strings.Contains(fact, ElisionMarker) {
@@ -153,7 +153,7 @@ func TestGiftFactText_ShortNoteSurvivesWhole(t *testing.T) {
 
 // TestGiftFactText_GoodsPhraseEatsTheBudget: a gift of enough distinct items can
 // spend the entire fact budget on the goods alone. The note is dropped rather
-// than rendered as an empty "(…)" — the goods ARE the fact — and the oversized
+// than rendered as an empty quote — the goods ARE the fact — and the oversized
 // sentence still leaves via the marked cut in NewSalientFact, not a bare one.
 func TestGiftFactText_GoodsPhraseEatsTheBudget(t *testing.T) {
 	w := &World{}
@@ -163,7 +163,7 @@ func TestGiftFactText_GoodsPhraseEatsTheBudget(t *testing.T) {
 	}
 	fact := giftFactText(w, "Ezekiel Crane", "Hannah Boggs", items, "for your hunger", false)
 
-	if strings.Contains(fact, "(") {
+	if strings.Contains(fact, `"`) {
 		t.Errorf("no budget was left for the note, so it must be dropped, not rendered empty: %q", fact)
 	}
 	stored := NewSalientFact(factAt(), InteractionReceivedGift, fact).Text

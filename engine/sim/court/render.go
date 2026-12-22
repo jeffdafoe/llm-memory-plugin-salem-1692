@@ -29,7 +29,7 @@ func renderOpening(info sim.CourtSessionInfo, bench, asked string, now time.Time
 	var b strings.Builder
 	b.WriteString("# A matter before the court\n\n")
 	fmt.Fprintf(&b, "Brought by %s on %s:\n", c.FiledByName, c.FiledAt.In(loc).Format("Monday, January 2 at 3:04 PM"))
-	b.WriteString("\"" + c.Complaint + "\"\n")
+	b.WriteString(sim.QuoteWords(c.Complaint) + "\n")
 	names := make([]string, 0, len(c.Parties))
 	for _, p := range c.Parties {
 		names = append(names, p.Name)

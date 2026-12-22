@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
 
 // give_commands.go — LLM-138. The one-way gift command + its relationship-
@@ -163,7 +162,7 @@ func GiveItems(
 				// otherwise, and the accept path calls commitPayTransfer with an
 				// empty forText param, so the entry must carry the note itself for
 				// the gave/received_gift relationship facts to include it.
-				Message:   truncatePayMessage(forText),
+				Message:   cleanPayMessage(forText),
 				State:     PayLedgerStatePending,
 				CreatedAt: at,
 				ExpiresAt: expiresAt,
@@ -283,17 +282,21 @@ func DeclineGift(callerID ActorID, ledgerID LedgerID, reason string, at time.Tim
 // giftFactText renders the relationship-memory line for a settled gift,
 // from the giver's POV (fromGiverPOV true → "I gave Lewis Walker 3
 // blueberries as a gift.") or the recipient's ("Ezekiel Crane gave me 3
-// blueberries as a gift."). An optional forText appends the giver's stated
-// reason.
+// blueberries as a gift."). An optional forText appends the giver's own words, in
+// quote marks (LLM-1450).
 //
-// The note is elided HERE, against what the rest of the sentence leaves it, so
+// factWithWords cuts the note against what the rest of the sentence leaves it, so
 // the fact arrives at NewSalientFact already inside MaxSalientFactTextLen and
 // takes no second cut (LLM-405). Cutting it downstream instead would clip the
 // sentence at a rune offset that has nothing to do with its grammar: the give
 // tool admits a 200-rune note, the sentence around it runs another ~45, so a
 // long note routinely overran the 220-rune fact cap and the fact was stored with
-// its closing paren — and the tail of the note — sliced off mid-word. The reader
-// then meets a memory that simply stops, and answers the dangling clause.
+// its end — and the tail of the note — sliced off mid-word. The reader then meets
+// a memory that simply stops, and answers the dangling clause.
+//
+// A gift of enough distinct items can spend the whole budget on the goods phrase
+// alone. The note is then dropped — the goods are the fact — and NewSalientFact
+// still marks whatever it has to cut off the sentence.
 func giftFactText(w *World, giverName, recipientName string, items []ItemKindQty, forText string, fromGiverPOV bool) string {
 	goods := giftGoodsPhrase(w, items)
 	var s string
@@ -302,19 +305,7 @@ func giftFactText(w *World, giverName, recipientName string, items []ItemKindQty
 	} else {
 		s = fmt.Sprintf("%s gave me %s as a gift", giverName, goods)
 	}
-	if forText != "" {
-		// What the note may spend: the fact cap, less the sentence already built
-		// and the 4 runes of punctuation that wrap and close it (" (" … ")." ).
-		const wrapRunes = 4
-		budget := MaxSalientFactTextLen - utf8.RuneCountInString(s) - wrapRunes
-		// A gift of enough distinct items can spend the whole budget on the goods
-		// phrase alone. Drop the note rather than render an empty "(…)" — the goods
-		// are the fact; NewSalientFact still marks whatever it has to cut off THAT.
-		if budget > 0 {
-			s += fmt.Sprintf(" (%s)", capRunesMarked(forText, budget))
-		}
-	}
-	return s + "."
+	return factWithWords(s, withTheWords, forText)
 }
 
 // giftGoodsPhrase renders a gift's goods lines as "3 blueberries, 2 nails",

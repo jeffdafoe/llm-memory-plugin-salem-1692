@@ -105,21 +105,48 @@ func mostNamedGoods(fits func(most int) bool) int {
 	return most
 }
 
-// payFactNoteRunes is how much of a note the goods in front of it must leave room for.
+// payFactNoteRunes is how much the goods must leave room for behind them: the words, with
+// what leads to them, the quote marks and the full stop.
 const payFactNoteRunes = 40
 
-// fitPayFact is a remembered fact about a deal: the sentence, which names the goods, and
-// note, which ends it (the full stop, with a reason or a message in front of it).
+// withTheWords leads to the payer's own words at the end of a fact:
 //
-// NewSalientFact cuts a fact at MaxSalientFactTextLen. A cut in the note is marked and
-// reads as one. A cut in the sentence loses what the deal was, so the sentence names
-// fewer goods until it fits (LLM-1425: a lot of eight goods on each side does not).
-func fitPayFact(note string, sentence func(most int) string) string {
-	room := MaxSalientFactTextLen - min(utf8.RuneCountInString(note), payFactNoteRunes)
+//	Hannah Boggs paid me 5 coins for 1 bowl of stew, with the words "my thanks".
+const withTheWords = ", with the words "
+
+// quoteMarksAndStop is what a fact with words has around them: two quote marks and the
+// full stop.
+const quoteMarksAndStop = 3
+
+// factWithWords is a remembered fact that ends with words a person chose: the sentence,
+// lead, and the words in quote marks. The memory prompt calls these facts the true record
+// (cascade.buildConsolidationPrompt), so the words must read as said, not as recorded
+// (LLM-1450).
+//
+// The words are cut here, to what the sentence leaves of MaxSalientFactTextLen. A cut in
+// NewSalientFact would take the closing quote mark.
+func factWithWords(sentence, lead, words string) string {
+	words = plainWords(words)
+	room := MaxSalientFactTextLen - utf8.RuneCountInString(sentence+lead) - quoteMarksAndStop
+	if words == "" || room <= 0 {
+		return sentence + "."
+	}
+	return sentence + lead + `"` + capRunesMarked(words, room) + `".`
+}
+
+// fitPayFact is factWithWords for a deal, whose sentence names the goods. A cut in the
+// words is marked and reads as one. A cut in the sentence loses what the deal was, so the
+// sentence names fewer goods until it fits (LLM-1425: a lot of eight goods on each side
+// does not).
+func fitPayFact(lead, words string, sentence func(most int) string) string {
+	ending := 1 // the full stop
+	if n := utf8.RuneCountInString(plainWords(words)); n > 0 {
+		ending = min(utf8.RuneCountInString(lead)+n+quoteMarksAndStop, payFactNoteRunes)
+	}
 	most := mostNamedGoods(func(most int) bool {
-		return utf8.RuneCountInString(sentence(most)) <= room
+		return utf8.RuneCountInString(sentence(most)) <= MaxSalientFactTextLen-ending
 	})
-	return sentence(most) + note
+	return factWithWords(sentence(most), lead, words)
 }
 
 // fitGoodFact is a remembered fact about one good. good is the good in words, and it

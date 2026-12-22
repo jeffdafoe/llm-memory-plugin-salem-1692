@@ -369,9 +369,10 @@ func FileCourtCase(filerID ActorID, partyNames []string, complaint string, now t
 	}}
 }
 
-// courtComplaint checks the words of a complaint, and returns them trimmed.
+// courtComplaint checks the words of a complaint, and returns them on one line: they are
+// shown between quote marks in what the court and the villagers read (LLM-1450).
 func courtComplaint(text string) (string, error) {
-	text = strings.TrimSpace(text)
+	text, _ = SanitizeText(text, 0)
 	if text == "" {
 		return "", ModelFacingError{Msg: "say what the matter is — the complaint cannot be empty."}
 	}

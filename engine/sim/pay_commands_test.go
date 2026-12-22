@@ -177,7 +177,7 @@ func TestPay_HappyPath(t *testing.T) {
 		if fact.Kind != sim.InteractionPaidBy {
 			t.Errorf("ezekiel→hannah fact.Kind = %q, want PaidBy", fact.Kind)
 		}
-		if fact.Text != "Hannah paid me 3 coins for ale." {
+		if fact.Text != `Hannah paid me 3 coins, with the words "ale".` {
 			t.Errorf("ezekiel→hannah fact.Text = %q", fact.Text)
 		}
 	}

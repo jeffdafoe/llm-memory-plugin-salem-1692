@@ -655,7 +655,7 @@ func TestLiveCourtFailsAtNoon(t *testing.T) {
 			t.Errorf("%s, said %q", d.courtCase(id).Status, d.said)
 		}
 		again := d.requests[2]
-		if !strings.Contains(lastText(again), "- Magistrate: "+aloud) {
+		if !strings.Contains(lastText(again), "- Magistrate: "+sim.QuoteWords(aloud)) {
 			t.Errorf("he is not told what the room has heard: %q", lastText(again))
 		}
 		if again.SceneID == d.requests[1].SceneID || len(again.Messages) != 1 || !strings.Contains(lastText(again), "In the room: Constable Gideon Marsh, Josiah Thorne.") || !strings.Contains(lastText(again), "This is a second session") {
