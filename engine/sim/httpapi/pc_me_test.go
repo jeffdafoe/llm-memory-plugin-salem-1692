@@ -744,6 +744,7 @@ func TestRenderActionLogEntry(t *testing.T) {
 		},
 		ItemKinds: map[sim.ItemKind]*sim.ItemKindDef{
 			"nights_stay": {Name: "nights_stay", DisplayLabel: "Night's Stay", DisplayLabelPlural: "nights' stay", Capabilities: []string{"service", "lodging"}},
+			"mending":     {Name: "mending", DisplayLabel: "Mending", Capabilities: []string{"service", sim.CapabilityMending}},
 			"ale":         {Name: "ale", DisplayLabel: "Ale"},
 			"stew":        {Name: "stew", DisplayLabel: "Stew", DisplayLabelSingular: "bowl of stew", DisplayLabelPlural: "bowls of stew"},
 			"blueberries": {Name: "blueberries", DisplayLabel: "Blueberries", DisplayLabelSingular: "blueberry", DisplayLabelPlural: "blueberries"},
@@ -793,8 +794,10 @@ func TestRenderActionLogEntry(t *testing.T) {
 		// not a parcel handoff.
 		{"delivered lodging is a check-in", sim.ActionLogEntry{ActorID: "npc", ActionType: sim.ActionTypeDelivered, Text: "nights_stay", Goods: []sim.ItemKindQty{{Kind: "nights_stay", Qty: 1}}, CounterpartyName: "Tester"}, "Hannah", "Hannah shows Tester to a room — it's theirs for the night.", "act", true},
 		{"delivered lodging no recipient", sim.ActionLogEntry{ActorID: "npc", ActionType: sim.ActionTypeDelivered, Text: "nights_stay", Goods: []sim.ItemKindQty{{Kind: "nights_stay", Qty: 1}}}, "Hannah", "Hannah readies a room for a guest.", "act", true},
-		// Several nights are not "theirs for the night": the generic delivery line.
-		{"delivered multi-qty lodging falls back", sim.ActionLogEntry{ActorID: "npc", ActionType: sim.ActionTypeDelivered, Text: "2x nights_stay", Goods: []sim.ItemKindQty{{Kind: "nights_stay", Qty: 2}}, CounterpartyName: "Tester"}, "Hannah", "Hannah delivers 2 nights' stay to Tester.", "act", true},
+		// Several nights are not "theirs for the night" (LLM-1431).
+		{"delivered lodging for several nights", sim.ActionLogEntry{ActorID: "npc", ActionType: sim.ActionTypeDelivered, Text: "2x nights_stay", Goods: []sim.ItemKindQty{{Kind: "nights_stay", Qty: 2}}, CounterpartyName: "Tester"}, "Hannah", "Hannah shows Tester to a room — it's theirs for 2 nights.", "act", true},
+		{"delivered mending is done, not handed over", sim.ActionLogEntry{ActorID: "npc", ActionType: sim.ActionTypeDelivered, Text: "mending", Goods: []sim.ItemKindQty{{Kind: "mending", Qty: 1}}, CounterpartyName: "Tester"}, "Hannah", "Hannah mends Tester's clothes.", "act", true},
+		{"delivered mending no recipient", sim.ActionLogEntry{ActorID: "npc", ActionType: sim.ActionTypeDelivered, Text: "mending", Goods: []sim.ItemKindQty{{Kind: "mending", Qty: 1}}}, "Hannah", "Hannah mends a customer's clothes.", "act", true},
 		// LLM-1429: goods that change hands with no payment in the line have the words too.
 		{"consumed one in words", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypeConsumed, Text: "stew", Goods: []sim.ItemKindQty{{Kind: "stew", Qty: 1}}}, "Tester", "Tester consumes 1 bowl of stew.", "act", true},
 		{"consumed several in words", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypeConsumed, Text: "2x stew", Goods: []sim.ItemKindQty{{Kind: "stew", Qty: 2}}}, "Tester", "Tester consumes 2 bowls of stew.", "act", true},

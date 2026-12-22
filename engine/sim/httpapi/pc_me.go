@@ -875,18 +875,24 @@ func renderActionLogEntry(snap *sim.Snapshot, e sim.ActionLogEntry) (speaker, te
 		}
 		// ZBBS-HOME-432: a lodging delivery is a check-in, not a parcel
 		// handoff — "delivers nights_stay to Jefferey" read as the keeper
-		// handing over a sack labeled lodging. Only one night is "theirs for the
-		// night"; more nights get the generic line.
-		oneNight := false
-		if len(e.Goods) == 1 && e.Goods[0].Qty == 1 {
-			def := snap.ItemKinds[e.Goods[0].Kind]
-			oneNight = def != nil && def.HasCapability("lodging")
-		}
-		if oneNight {
-			if e.CounterpartyName != "" {
-				return name, name + " shows " + e.CounterpartyName + " to a room — it's theirs for the night.", "act", true
+		// handing over a sack labeled lodging. LLM-1431: a mend is no parcel either.
+		service, units := e.DeliveredService(snap.ItemKinds)
+		switch service {
+		case sim.ServiceRoom:
+			if e.CounterpartyName == "" {
+				return name, name + " readies a room for a guest.", "act", true
 			}
-			return name, name + " readies a room for a guest.", "act", true
+			nights := "the night"
+			if units > 1 {
+				nights = strconv.Itoa(units) + " nights"
+			}
+			return name, name + " shows " + e.CounterpartyName + " to a room — it's theirs for " + nights + ".", "act", true
+		case sim.ServiceMending:
+			whose := "a customer's"
+			if e.CounterpartyName != "" {
+				whose = e.CounterpartyName + "'s"
+			}
+			return name, name + " mends " + whose + " clothes.", "act", true
 		}
 		// ZBBS-WORK-377: name the recipient when known.
 		line := name + " delivers " + goods

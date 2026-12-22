@@ -1,0 +1,33 @@
+# Your turn
+
+
+
+## You
+Coins in your purse: 267.
+
+## Around you
+You are inside the Tavern, your workplace, with Ezekiel Crane.
+Evening settles over the village.
+It is about 7 in the evening.
+
+You're at your workplace.
+
+It is your working hours and you are at your post — stay and look after your work; you close at 10 at night.
+
+## Coin between you and those here, this past week
+- No coin has passed between you and Ezekiel Crane.
+
+## Offers awaiting your decision
+1. Ezekiel Crane offers 4 coins for 1 night's stay (offer id 77)
+Respond with accept_pay, decline_pay, or counter_pay, passing the offer id as ledger_id and the words you speak aloud in say. Do not reply with the speak tool: speaking ends your turn, and the offer would go unanswered.
+A counter changes only the price of the goods offered; it cannot add another good. To sell more than one kind of good together, offer them as one lot with sell instead, listing each good in lines — the lot then takes the place of this offer.
+## How you can rest
+For a place you can go to now, call move_to with the destination listed for it.
+- Tavern — rent a room (item nights_stay) for a full night's proper rest, ask the keeper (destination: tavern)
+
+## Your inn
+1 of 1 rooms available tonight at Tavern, 4 coins a night.
+If a guest asks to lodge, call sell with item "nights_stay", consume_now false, qty set to the number of nights, and amount set to nights × 4 coins (your nightly rate). A room is for the one guest, so leave consumers empty; use target_buyer only if you know the guest's name.
+
+A buyer's offer awaits your answer — settle it first with accept_pay, decline_pay, or counter_pay, before tending to your own needs.
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

@@ -512,11 +512,12 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// unlike buildStallRepairBuy, still renders a generic "from the blacksmith"
 	// fallback when no supplier resolves (the LLM-216 posture), and suppressing the
 	// nag on that dead-end would strand an owner who owes shovels but can't buy them
-	// anywhere. buildStallRepairBuy already drops itself in the no-path case, so its
-	// mere presence is enough.
-	hasFarmUpkeepErrand := p.FarmUpkeep != nil && (p.FarmUpkeep.CoPresentSeller != "" || len(p.FarmUpkeep.ShovelVendors) > 0)
+	// anywhere. buildStallRepairBuy already drops itself in the no-path case. A maker
+	// beside her who has none and whom she cannot order from now is no errand for either
+	// (upkeepErrandHere, LLM-1430).
+	hasFarmUpkeepErrand := p.FarmUpkeep.Errand()
 	// LLM-1362: so does fetching an order she has had word of.
-	hasUpkeepErrand := p.StallRepairBuy != nil || hasFarmUpkeepErrand || hasCollectErrand(&p)
+	hasUpkeepErrand := p.StallRepairBuy.Errand() || hasFarmUpkeepErrand || hasCollectErrand(&p)
 	p.DutySteer = buildDutySteer(snap, actorID, actorSnap, p.Anchors, p.Restocking.Actionable(), p.Forage.ActionableErrand(), hasUpkeepErrand)
 	p.DutyPending = buildDutyPending(snap, actorSnap, p.Anchors)
 	if p.Anchors != nil && p.DutySteer != nil && p.DutySteer.ClosedForDay {
@@ -4657,8 +4658,10 @@ func buildSelfActions(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 				}
 			}
 		}
+		deliveredService, _ := e.DeliveredService(snap.ItemKinds)
 		out = append(out, SelfActionView{
 			ActionType:       e.ActionType,
+			DeliveredService: deliveredService,
 			Text:             e.ForWords(snap.ItemKinds),
 			CounterpartyName: e.CounterpartyName,
 			Amount:           e.Amount,
@@ -4843,6 +4846,7 @@ func buildPendingOrderViews(snap *sim.Snapshot, subject sim.ActorID) (fromMe, to
 			ReadyBy:     o.ReadyBy,
 			BalanceDue:  sim.OrderBalanceDue(o),
 			DepositPaid: o.Deposit,
+			Room:        itemGrantsLodging(snap, o.Item),
 		}
 		// Only populate ConsumerNames when there's more than just
 		// the implicit buyer-as-consumer entry.
@@ -5178,10 +5182,12 @@ func buildRecentlyResolvedOffersFromMe(snap *sim.Snapshot, subject sim.ActorID, 
 	pendingByLedger := map[sim.LedgerID]bool{}
 	balanceByLedger := map[sim.LedgerID]int{}
 	workByLedger := map[sim.LedgerID]*OrderedWorkView{}
+	orderByLedger := map[sim.LedgerID]*sim.Order{}
 	for _, o := range snap.Orders {
 		if o == nil || o.LedgerID == 0 {
 			continue
 		}
+		orderByLedger[o.LedgerID] = o
 		if isWrightServiceOrderSnap(snap, o) && (o.State == sim.OrderStateReady || o.State == sim.OrderStateDelivered) {
 			workByLedger[o.LedgerID] = &OrderedWorkView{Deposit: o.Deposit, Done: o.State == sim.OrderStateDelivered}
 		}
@@ -5254,6 +5260,23 @@ func buildRecentlyResolvedOffersFromMe(snap *sim.Snapshot, subject sim.ActorID, 
 				sellerStockNoun = stockShortNoun(def, e.ItemKind)
 			}
 		}
+		service := sim.ServiceKindOf(snap.ItemKinds, e.ItemKind)
+		var booking *RoomBookingView
+		roomGiven := false
+		if accepted && service == sim.ServiceRoom {
+			if o := orderByLedger[e.ID]; o != nil {
+				switch o.State {
+				case sim.OrderStateDelivered:
+					roomGiven = true
+				case sim.OrderStateReady:
+					booking = &RoomBookingView{Night: nightPhrase(o.ReadyBy, snap.LocalDateUTC), StaysOn: orderContinuesStay(snap, o)}
+				default:
+					// The booking lapsed. Its own notice says what came back
+					// (BookingLapsedChange), as for the wright's work above.
+					continue
+				}
+			}
+		}
 		views = append(views, ResolvedOfferView{
 			LedgerID:        e.ID,
 			SellerName:      resolveSeller(e.SellerID),
@@ -5268,6 +5291,9 @@ func buildRecentlyResolvedOffersFromMe(snap *sim.Snapshot, subject sim.ActorID, 
 			DeliveryPending: accepted && pendingByLedger[e.ID],
 			BalanceDue:      balanceByLedger[e.ID],
 			Work:            work,
+			Service:         service,
+			Booking:         booking,
+			RoomGiven:       roomGiven,
 			KeptUnits:       e.KeptUnits,
 			SellerStock:     sellerStock.Spare,
 			SellerHoldsMore: sellerStock.HoldsMore,
@@ -5277,6 +5303,22 @@ func buildRecentlyResolvedOffersFromMe(snap *sim.Snapshot, subject sim.ActorID, 
 		})
 	}
 	return views
+}
+
+// nightPhrase names a booked night for the guest. The prompt does not tell a villager
+// today's date, so the next night is "tomorrow night"; one further off has the date the
+// keeper's own list of bookings shows. Both dates are midnight UTC of a village day.
+func nightPhrase(night, today time.Time) string {
+	switch {
+	case night.IsZero() || today.IsZero():
+		return "the night agreed"
+	case night.Equal(today):
+		return "tonight"
+	case night.Equal(today.AddDate(0, 0, 1)):
+		return "tomorrow night"
+	default:
+		return "the night of " + night.Format("Mon Jan 2")
+	}
 }
 
 // shortGood is what a buyer may read of the seller's stock of kind.
@@ -5889,7 +5931,11 @@ func buildPayOffersForMe(snap *sim.Snapshot, subject sim.ActorID, resolvedThisTi
 		if sim.DepositHonored(snap.ItemKinds, e, offerIsCommissionShaped(snap, subject, e)) {
 			deposit = e.Deposit
 		}
-		_, forWork := sim.WrightServiceOf(snap.ItemKinds, e.ItemKind)
+		service := sim.ServiceKindOf(snap.ItemKinds, e.ItemKind)
+		bookedNight := ""
+		if service == sim.ServiceRoom && e.ReadyBy.After(snap.LocalDateUTC) {
+			bookedNight = nightPhrase(e.ReadyBy, snap.LocalDateUTC)
+		}
 		offers = append(offers, sim.PayOfferWarrantReason{
 			LedgerID:    e.ID,
 			Buyer:       e.BuyerID,
@@ -5898,7 +5944,8 @@ func buildPayOffersForMe(snap *sim.Snapshot, subject sim.ActorID, resolvedThisTi
 			Lines:       e.Lines,
 			Amount:      e.Amount,
 			Deposit:     deposit,
-			ForWork:     forWork,
+			Service:     service,
+			BookedNight: bookedNight,
 			PayItems:    e.PayItems,
 			ConsumeNow:  e.ConsumeNow,
 			ConsumerIDs: e.ConsumerIDs,
@@ -7235,6 +7282,9 @@ func buildCampSightings(snap *sim.Snapshot, subjectID sim.ActorID, a *sim.ActorS
 func markPay(p *Payload, pay PayAvailability) {
 	if p.Restocking != nil {
 		p.Restocking.Pay = pay
+	}
+	if p.StallRepair != nil {
+		p.StallRepair.Pay = pay
 	}
 	if p.StallRepairBuy != nil {
 		p.StallRepairBuy.Pay = pay

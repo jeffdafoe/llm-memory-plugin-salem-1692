@@ -41,7 +41,7 @@ func init() {
 					TriggerActorID: "hannah",
 					Reason: sim.ServeHandoverWarrantReason{
 						LedgerID: 18770, Buyer: "hannah", ItemKind: "equipment_service", Qty: 1,
-						Amount: 16, Deposit: 8, ForWork: true, PaidAhead: true, ResolvedEventID: 9,
+						Amount: 16, Deposit: 8, Service: sim.ServiceWrightWork, PaidAhead: true, ResolvedEventID: 9,
 					},
 					SourceEventID: 9,
 				}}

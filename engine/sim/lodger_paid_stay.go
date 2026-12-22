@@ -50,6 +50,31 @@ func paidNightFor(w *World, lodgerID ActorID, inn StructureID, checkout, now tim
 	return found
 }
 
+// nightLengthensStay reports whether order o is a night its buyer will get without a
+// check-in, because they hold a room at the seller's inn up to that night. It answers at
+// the sale what ContinuePaidStays does at checkout; perception's orderContinuesStay is
+// the same question over a snapshot. MUST run on the world goroutine.
+func nightLengthensStay(w *World, o *Order, now time.Time) bool {
+	if o == nil {
+		return false
+	}
+	buyer, seller := w.Actors[o.BuyerID], w.Actors[o.SellerID]
+	if buyer == nil || seller == nil || seller.WorkStructureID == "" {
+		return false
+	}
+	for _, grant := range buyer.RoomAccess {
+		if !IsActiveLedgerGrant(grant, now) {
+			continue
+		}
+		room := findRoom(w, grant.RoomID)
+		if room != nil && room.StructureID == seller.WorkStructureID &&
+			PaidNightContinuesStay(o, o.BuyerID, orderDateUTC(*grant.ExpiresAt, w.Settings.Location), now) {
+			return true
+		}
+	}
+	return false
+}
+
 // deferPaidNights moves the night an absent player has paid for one day on, with its
 // lapse date, when the free hold moves their checkout one day on. The night then waits
 // for their return; left on its own date it would lapse while they are away. A stay

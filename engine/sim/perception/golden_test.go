@@ -9817,6 +9817,8 @@ func TestFarmUpkeepCueOnlyForOwingFarmOwner(t *testing.T) {
 		"farm_owner_shovels_ready_on_the_way":         true, // LLM-1362: the same, on her way for them
 		"farm_owner_shovels_ready_smithy_shut":        true, // LLM-1362: the same, the smithy shut
 		"farm_owner_at_smith_only_shovel_is_owed":     true, // LLM-1424: owing owner, the smith has none to spare
+		"farm_owner_smith_shelf_empty":                true, // LLM-1430: owing owner at her farm, the smith holds none
+		"farm_owner_at_smith_shelf_empty":             true, // LLM-1430: the same, with the smith beside her
 	}
 	for _, sc := range perceptionScenarios {
 		sc := sc
