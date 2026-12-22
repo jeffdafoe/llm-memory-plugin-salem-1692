@@ -57,7 +57,7 @@ func TestQuoteTakeHandover_WorkWithDeposit(t *testing.T) {
 			w, done := buildWrightWorld(t)
 			defer done()
 			cue, state := takeQuoteHandover(t, w, "lewis", "ezekiel", "Lewis Walker", item, 16, sim.PayWithItemOpts{Deposit: 8})
-			if state != sim.OrderStateReady || cue.Deposit != 8 || cue.Amount != 16 || !cue.ForWork {
+			if state != sim.OrderStateReady || cue.Deposit != 8 || cue.Amount != 16 || cue.Service != sim.ServiceWrightWork {
 				t.Errorf("order %q, cue %+v; want an open order, 8 of 16 coins down, for work", state, cue)
 			}
 		})

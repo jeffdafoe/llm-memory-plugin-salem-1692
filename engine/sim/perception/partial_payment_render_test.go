@@ -58,7 +58,7 @@ func TestRenderOrders_PartialPaymentBalanceClauses(t *testing.T) {
 		BalanceDue: 10, DepositPaid: 5,
 	}
 	var bb strings.Builder
-	renderOrdersWaitingOn(&bb, []OrderView{buyerView}, now)
+	renderOrdersWaitingOn(&bb, []OrderView{buyerView}, time.Time{}, now)
 	if got := bb.String(); !strings.Contains(got, "5 coins down") || !strings.Contains(got, "10 still to settle") {
 		t.Errorf("buyer waiting cue missing balance clause:\n%s", got)
 	}

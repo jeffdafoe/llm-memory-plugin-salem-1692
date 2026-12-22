@@ -131,7 +131,7 @@ func TestOrderLinesNamePerRecipientNoun(t *testing.T) {
 	}
 	_, toMe := buildPendingOrderViews(snap, "jefferey")
 	b.Reset()
-	renderOrdersWaitingOn(&b, toMe, time.Now())
+	renderOrdersWaitingOn(&b, toMe, time.Time{}, time.Now())
 	if want := "owes you 1 shovel"; !strings.Contains(b.String(), want) {
 		t.Errorf("buyer line missing %q:\n%s", want, b.String())
 	}

@@ -793,6 +793,14 @@ func mintAndFulfillOrderNow(w *World, entry *PayLedgerEntry, seller *Actor, at t
 func orderDeliveredFactText(kinds map[ItemKind]*ItemKindDef, counterpartyName string, o *Order, balancePaid int, buyerSide bool) string {
 	return fitGoodFact(countGood(kinds, o.Item, o.Qty), func(goods string) string {
 		var b strings.Builder
+		if ServiceKindOf(kinds, o.Item) == ServiceRoom {
+			// A guest is shown to a room; nobody delivers one (LLM-1431). The room is
+			// the buyer's own, so there are no others to name, and it was paid in full.
+			if buyerSide {
+				return fmt.Sprintf("%s showed me to a room for %s.", counterpartyName, goods)
+			}
+			return fmt.Sprintf("I showed %s to a room for %s.", counterpartyName, goods)
+		}
 		if buyerSide {
 			fmt.Fprintf(&b, "%s delivered me %s.", counterpartyName, goods)
 		} else {

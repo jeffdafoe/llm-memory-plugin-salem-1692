@@ -1,0 +1,32 @@
+# Your turn
+
+## Since your last turn
+(nothing specific — this is a routine check-in)
+
+
+## You
+Coins in your purse: 16.
+You are carrying: nail (x27), skillet (x4).
+
+## Around you
+You are inside the Tavern, with John Ellis.
+Evening settles over the village.
+It is about 7 in the evening.
+
+## Coin between you and those here, this past week
+- You have paid John Ellis 4 coins for goods.
+
+## What you've recently done
+Most recent first.
+- You paid John Ellis 4 coins for 1 night's stay (60s ago)
+
+## Orders you're waiting on
+- #77: John Ellis owes you 1 night's stay — booked for Sun Jun 28
+
+## Recently settled offers
+1. John Ellis accepted your offer — you paid 4 coins for 1 night's stay; your room is booked for the night of Sun Jun 28, and John Ellis will check you in then. You've already booked it, so don't offer for it again (offer id 77).
+## How you can rest
+For a place you can go to now, call move_to with the destination listed for it.
+- Tavern — rent a room (item nights_stay) for a full night's proper rest, ask the keeper (destination: tavern)
+
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.
