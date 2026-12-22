@@ -502,8 +502,8 @@ type WorldSettings struct {
 	TickWorkerCount                  int
 
 	// LaborBookingWakeLead is how long before a promised job the worker is woken
-	// and kept out of bed (LLM-1414; upForPromisedJob). 0 wakes him at the opening
-	// itself; it does not turn the wake off.
+	// and kept out of bed (LLM-1414; upForPromisedJob), and no longer sent home
+	// (LLM-1415). 0 wakes him at the opening itself; it does not turn the wake off.
 	LaborBookingWakeLead time.Duration
 
 	// Weighted starvation-age fairness for shared-VA tick allocation (LLM-258).

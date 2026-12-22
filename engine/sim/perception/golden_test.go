@@ -9898,6 +9898,9 @@ func TestVendorOperatingCueOnlyDuringOperatingHours(t *testing.T) {
 		"ironmaster_woken_mid_batch_for_ore":      true,
 		// LLM-1302: Elizabeth keeps her farm on shift, at post, with a customer in.
 		"farmer_holding_own_meat": true,
+		// LLM-1420: John keeps his tavern on shift, at post, with a customer in.
+		"keeper_with_stew_in_hand_and_a_pot_on": true,
+		"keeper_sold_out_with_a_pot_on":         true,
 	}
 	for _, sc := range perceptionScenarios {
 		sc := sc
@@ -10046,6 +10049,9 @@ func TestVendorConcessionLineOnlyWhenTradeSlow(t *testing.T) {
 		"ironmaster_woken_mid_batch_for_ore":      true,
 		// LLM-1302: the farmer fixture carries no sales, so her week reads thin.
 		"farmer_holding_own_meat": true,
+		// LLM-1420: the tavern fixture carries no sales either.
+		"keeper_with_stew_in_hand_and_a_pot_on": true,
+		"keeper_sold_out_with_a_pot_on":         true,
 	}
 	for _, sc := range perceptionScenarios {
 		sc := sc
@@ -21329,6 +21335,29 @@ func TestGoldensTurnInCueIffEligible(t *testing.T) {
 					"the call, wasting the turn (LLM-447 tool-cue lockstep)", sc.name, turnInCueMarker)
 			}
 		})
+	}
+}
+
+// TestGoldensNoHeadHomeWithAPromisedJob: across every scenario, a villager who is up for a job
+// he has promised reads no line that sends him home or to his room (LLM-1415).
+func TestGoldensNoHeadHomeWithAPromisedJob(t *testing.T) {
+	covered := 0
+	for _, sc := range perceptionScenarios {
+		snap, actorID, _ := sc.build()
+		if !promisedJobAtHand(snap, actorID) {
+			continue
+		}
+		covered++
+		// "you can head home whenever you wish" may stand: it leaves the choice to him.
+		text := renderScenario(sc)
+		for _, order := range []string{"Your working hours are over", "head home to", "head home after"} {
+			if strings.Contains(text, order) {
+				t.Errorf("scenario %q: he has promised to be at a job and reads %q", sc.name, order)
+			}
+		}
+	}
+	if covered == 0 {
+		t.Error("no scenario has a promised job at hand, so this test checks nothing")
 	}
 }
 

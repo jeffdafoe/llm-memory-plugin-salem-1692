@@ -135,8 +135,9 @@ func buildSettingRegistry() []SettingSpec {
 		// --- shifts + sleep ------------------------------------------------
 		intSetting("shift_lateness_window_minutes", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.ShiftLatenessWindowMinutes }),
 		intSetting("close_early_window_minutes", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.CloseEarlyWindowMinutes }),
-		// npc_sleep.go's two sweeps and turn_in read it through upForPromisedJob on
-		// every call, and the turn_in cue off each published snapshot.
+		// npc_sleep.go's two sweeps, turn_in and the go-home duty read it through
+		// upForPromisedJob on every call, and the turn_in cue and the duty steer off
+		// each published snapshot.
 		durationSetting("labor_booking_wake_lead_minutes", SettingEffectImmediate, func(s *WorldSettings) *time.Duration { return &s.LaborBookingWakeLead }),
 		intSetting("npc_sleep_max_duration_hours", SettingEffectUnaudited, func(s *WorldSettings) *int { return &s.NPCSleepMaxDurationHours }),
 

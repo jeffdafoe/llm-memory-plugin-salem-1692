@@ -294,6 +294,53 @@ func TestShouldSkipNoop_PreShiftSteer_StillSkips(t *testing.T) {
 	}
 }
 
+// TestShouldSkipNoop_UpForAPromisedJob (LLM-1415): a villager out before dawn with a promised
+// job has no go-home steer to hold the gate open, so an idle turn is skipped, as it is in the
+// morning before a shift. A red need opens the gate by itself.
+func TestShouldSkipNoop_UpForAPromisedJob(t *testing.T) {
+	now := time.Date(2026, 12, 17, 6, 31, 0, 0, time.UTC)
+	minute, opens, closes := 6*60+31, 9*60, 19*60
+	for _, tc := range []struct {
+		name     string
+		promised bool
+		thirst   int
+		skip     bool
+	}{
+		{"a job at 7", true, 0, true},
+		{"nothing promised", false, 0, false},
+		{"a job at 7, parched", true, sim.DefaultThirstRedThreshold, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snap := &sim.Snapshot{
+				PublishedAt: now, LocalMinuteOfDay: &minute,
+				DawnMinute: 7 * 60, DuskMinute: 19 * 60, DawnDuskMinuteOK: true, LodgingBedtimeMinute: 22 * 60,
+				NeedThresholds: defaultThresholds(), LaborBookingWakeLead: sim.DefaultLaborBookingWakeLead,
+				Structures: map[sim.StructureID]*sim.Structure{
+					"home":  {ID: "home", DisplayName: "Walker Residence"},
+					"store": {ID: "store", DisplayName: "General Store"},
+				},
+				Actors: map[sim.ActorID]*sim.ActorSnapshot{
+					"alice": {
+						DisplayName: "Alice", Kind: sim.KindNPCStateful, State: sim.StateIdle, HomeStructureID: "home",
+						ScheduleStartMin: &opens, ScheduleEndMin: &closes, Needs: map[sim.NeedKey]int{"thirst": tc.thirst},
+					},
+					"josiah": {DisplayName: "Josiah Thorne", Kind: sim.KindNPCStateful, WorkStructureID: "store"},
+				},
+				LaborLedger: map[sim.LaborID]*sim.LaborOffer{},
+			}
+			if tc.promised {
+				snap.LaborLedger[1] = &sim.LaborOffer{
+					ID: 1, WorkerID: "alice", EmployerID: "josiah", State: sim.LaborStateBooked, StartsAt: now.Add(29 * time.Minute),
+				}
+			}
+			payload := perception.Build(snap, "alice", nil)
+			if got := shouldSkipNoop(payload, defaultThresholds(), []sim.WarrantMeta{idleBackstopWarrant()}); got != tc.skip {
+				t.Errorf("skip = %v, want %v", got, tc.skip)
+			}
+		})
+	}
+}
+
 func TestShouldSkipNoop_ClosedForDaySteer_StillSkips(t *testing.T) {
 	// LLM-817: a keeper that closed early owes nothing for the rest of the shift.
 	// The closed line is render-only, so an idle closed keeper skips its

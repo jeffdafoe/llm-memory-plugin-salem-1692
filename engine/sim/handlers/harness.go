@@ -546,6 +546,9 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 	// failed accept then four blocked retries). A failure lands in
 	// failedResolutionThisTick instead.
 	resolvedLedgerThisTick := map[LenientID]struct{}{}
+	// endedGiftsThisTick holds the gifts that this actor answered this tick, or was told
+	// had ended already (LLM-1417). The within-tick re-perception leaves them out.
+	endedGiftsThisTick := map[sim.LedgerID]struct{}{}
 	// failedResolutionThisTick holds failedResolutionKey for every resolution call
 	// that FAILED this tick (LLM-1045). It is a retry policy, not a prediction: the
 	// harness does not know why the call failed (stock, a vanished or closed offer,
@@ -589,6 +592,20 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 	// this — not on a no-op commit. Seeded with the tick-open snapshot (actor
 	// presence checked in preflight); advanced on each refresh.
 	lastSelf := snap.Actors[job.actorID]
+	// redrawPrompt draws the ephemeral body again within the tick, from the turn-start
+	// snapshot with this actor's own entry replaced by self, less what this tick has
+	// settled already.
+	redrawPrompt := func(self *sim.ActorSnapshot) {
+		refreshed := perception.Render(
+			perception.Build(snap.WithActor(job.actorID, self).WithoutOrders(deliveredOrdersThisTick), job.actorID, job.warrants,
+				perception.WithResolvedPayOffers(resolvedPayOfferIDs(resolvedLedgerThisTick)),
+				perception.WithEndedGifts(endedGiftsThisTick),
+				perception.WithOwnNotes(ownNotes)),
+			h.renderConfig,
+		)
+		ephemeralText = refreshed.EphemeralText
+		lastSelf = self
+	}
 	// simActorID / simActorName attribute every deliberation turn this tick to
 	// the acting in-world actor, so a shared-VA (salem-vendor) turn is logged
 	// against the character rather than only the switchboard agent (LLM-236).
@@ -974,6 +991,17 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 					failedResolutionThisTick[key] = struct{}{}
 				}
 			}
+			// LLM-1417: a gift that this call ended, or found ended already, leaves the
+			// redrawn prompt in the same way. It is kept apart from
+			// resolvedLedgerThisTick, because that guard's steer ("it's the other
+			// party's move now") is not true of a gift; a second answer reaches the
+			// command, which says how the gift ended.
+			if id, ok := giftAnswerID(vc); ok && outcome.success {
+				endedGiftsThisTick[sim.LedgerID(id)] = struct{}{}
+			}
+			if outcome.endedGift != 0 {
+				endedGiftsThisTick[outcome.endedGift] = struct{}{}
+			}
 
 			// LLM-91: a consume that absorbed nothing (already sated) is the only
 			// senseless consume. Record the item so a REPEAT this tick is rejected
@@ -1047,23 +1075,25 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 				// the order book stops showing a handed-over order as still owed. Forced
 				// because a room handover moves no goods or coins — the self-state gate
 				// alone would leave the delivered room on the books.
-				delivered := false
+				//
+				// LLM-1417: an answered gift forces it too. A gift turned down, or one
+				// that could not be taken, changes nothing the villager holds, and the
+				// prompt would go on telling them to call accept_gift.
+				_, forceRedraw := giftAnswerID(vc)
 				if id, ok := deliveredOrderID(vc); ok {
 					deliveredOrdersThisTick[id] = struct{}{}
-					delivered = true
+					forceRedraw = true
 				}
-				if outcome.postSelfState != nil && (delivered || selfStateChanged(lastSelf, outcome.postSelfState)) {
-					refreshed := perception.Render(
-						perception.Build(snap.WithActor(job.actorID, outcome.postSelfState).WithoutOrders(deliveredOrdersThisTick), job.actorID, job.warrants,
-							perception.WithResolvedPayOffers(resolvedPayOfferIDs(resolvedLedgerThisTick)),
-							perception.WithOwnNotes(ownNotes)),
-						h.renderConfig,
-					)
-					ephemeralText = refreshed.EphemeralText
-					lastSelf = outcome.postSelfState
+				if outcome.postSelfState != nil && (forceRedraw || selfStateChanged(lastSelf, outcome.postSelfState)) {
+					redrawPrompt(outcome.postSelfState)
 				}
 			} else {
 				result.ToolsFailedRejected = append(result.ToolsFailedRejected, call.Name)
+				// LLM-1417: the gift ended while this villager was deciding. The call
+				// changed nothing, but the prompt still shows the gift as standing.
+				if outcome.endedGift != 0 && lastSelf != nil {
+					redrawPrompt(lastSelf)
+				}
 			}
 
 			if outcome.ended {
@@ -1154,6 +1184,9 @@ type dispatchOutcome struct {
 	// LLM-91 semantic repeat-consume guard: the first such consume runs (and earns
 	// its "you're full" feedback); a repeat of it this tick is then rejected.
 	consumedNothing bool
+	// endedGift is the gift that the call named, when the call was refused because that
+	// gift had already ended (sim.GiftEndedError); 0 otherwise.
+	endedGift sim.LedgerID
 }
 
 // dispatch executes one validated call. Returns the content string for
@@ -1315,7 +1348,14 @@ func (h *Harness) dispatch(ctx context.Context, w *sim.World, job tickJob, vc *V
 				log.Printf("handlers: dispatch %q: command rejected: %v", vc.Name, err)
 				// LLM-1219: food refused to someone not hungry arms the LLM-91
 				// repeat guard, as food eaten for nothing does.
-				return fmt.Sprintf("[error] %s", modelErr.Error()), dispatchOutcome{consumedNothing: errors.Is(modelErr.Err, sim.ErrNotHungry)}
+				// errors.As fills ended when the cause is a GiftEndedError, and leaves it
+				// zero when it is not.
+				var ended sim.GiftEndedError
+				errors.As(modelErr.Err, &ended)
+				return fmt.Sprintf("[error] %s", modelErr.Error()), dispatchOutcome{
+					consumedNothing: errors.Is(modelErr.Err, sim.ErrNotHungry),
+					endedGift:       ended.LedgerID,
+				}
 			}
 			log.Printf("handlers: dispatch %q: command send failed: %v", vc.Name, err)
 			return "[error: command_failed] world command rejected the tool", dispatchOutcome{}
@@ -1614,6 +1654,26 @@ func paySettlementFellThroughContent(state sim.PayLedgerState) (string, bool) {
 	return "", false
 }
 
+// takenGiftContent is the accept_gift result (LLM-1417). An accept that fails a gate
+// is not a tool error: the gift has ended, and the state says how. A bare "[ok]" then
+// read as a gift taken. The reasons are the ones the giver reads for the same ends
+// (perception.giftOutcome), told from the other side. The default is for the ends a
+// gift cannot reach; it is true of those too.
+func takenGiftContent(state sim.PayLedgerState) string {
+	switch state {
+	case sim.PayLedgerStateAccepted:
+		return "[ok] You took the gift — the goods are in your pack."
+	case sim.PayLedgerStateExpired:
+		return "[ok] You were too late to take the gift, and the offer has lapsed — nothing changed hands."
+	case sim.PayLedgerStateFailedInsufficientGoods:
+		return "[ok] You would have taken the gift, but the giver no longer had all of it to spare — nothing changed hands."
+	case sim.PayLedgerStateFailedUnavailable:
+		return "[ok] You would have taken the gift, but the two of you were no longer in that conversation — nothing changed hands."
+	default:
+		return "[ok] The gift came to nothing — nothing changed hands."
+	}
+}
+
 // commitResultContent builds the "tool" message content a successful commit
 // returns to the model. Most commits return the generic "[ok]"; speak and a
 // newly-placed pay_with_item offer are the exceptions. speak echoes the line it
@@ -1756,6 +1816,21 @@ func commitResultContent(vc *ValidatedCall, cmdResult any) string {
 			if msg, ok := paySettlementFellThroughContent(state); ok {
 				return msg
 			}
+		}
+	}
+	if vc.Name == "accept_gift" {
+		if state, _, _, ok := payResponseState(cmdResult); ok {
+			return takenGiftContent(state)
+		}
+	}
+	if vc.Name == "decline_gift" {
+		if state, _, _, ok := payResponseState(cmdResult); ok && state == sim.PayLedgerStateDeclined {
+			return "[ok] You turned down the gift — nothing changed hands."
+		}
+	}
+	if vc.Name == "withdraw_pay" {
+		if _, ok := cmdResult.(giftWithdrawnResult); ok {
+			return "[ok] You withdrew your offer of a gift — nothing changed hands."
 		}
 	}
 	if vc.Name == "decline_pay" {
@@ -2600,6 +2675,21 @@ func ledgerResolutionID(vc *ValidatedCall) (LenientID, bool) {
 		if a, ok := vc.DecodedArgs.(WithdrawPayArgs); ok {
 			return a.LedgerID, true
 		}
+	}
+	return 0, false
+}
+
+// giftAnswerID returns the ledger id that accept_gift or decline_gift acts on, and
+// true; any other call returns (0, false).
+func giftAnswerID(vc *ValidatedCall) (LenientID, bool) {
+	if vc == nil {
+		return 0, false
+	}
+	switch args := vc.DecodedArgs.(type) {
+	case AcceptGiftArgs:
+		return args.LedgerID, true
+	case DeclineGiftArgs:
+		return args.LedgerID, true
 	}
 	return 0, false
 }

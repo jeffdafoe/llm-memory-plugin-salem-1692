@@ -285,3 +285,71 @@ func TestThirstyHandGetsATurnBeforeHisJob(t *testing.T) {
 		t.Errorf("up and thirsty he got %d turns, want 1", n)
 	}
 }
+
+// TestPromisedHandIsNotSentHomeBeforeHisJob: he went out before dawn, to drink. From 6:31 to
+// 6:59 the shift-duty scan and the reactor run once a minute, and he gets no turn to be told
+// to go home. With nothing promised he gets one a minute (the stale-wake decay, which spaces
+// repeats out in the village, is off here). LLM-1415.
+func TestPromisedHandIsNotSentHomeBeforeHisJob(t *testing.T) {
+	night := func(setup func(w *World)) map[WarrantKind]int {
+		w := wbWorld(7 * 60)
+		w.Settings.NeedThresholds = NeedThresholds{"thirst": 18, "hunger": 18, "tiredness": 18}
+		w.tickAdmission = alwaysAdmit{}
+		w.reactorEval.scheduled = true // no timer: the test runs the scans
+		w.LaborLedger[1] = lbBooking(1, lbAt(17, 7, 0))
+		w.Actors["lewis"].InsideStructureID = ""
+		setup(w)
+		turns := map[WarrantKind]int{}
+		for now := lbAt(17, 6, 31); now.Before(lbAt(17, 7, 0)); now = now.Add(time.Minute) {
+			for _, c := range []Command{ShiftTick(now), EvaluateRedNeedBackstop(now)} {
+				if _, err := c.Fn(w); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, warrants := range turnsOf(t, w, "lewis", now) {
+				for _, m := range warrants {
+					turns[m.Kind()]++
+				}
+			}
+		}
+		return turns
+	}
+	if turns := night(func(*World) {}); len(turns) != 0 {
+		t.Errorf("with a job at 7 he got turns %v, want none", turns)
+	}
+	if turns := night(func(w *World) { delete(w.LaborLedger, 1) }); turns[WarrantKindShiftDuty] != 29 {
+		t.Errorf("with nothing promised he got %v, want 29 for shift duty", turns)
+	}
+	// Without the go-home turns, a red need must still get him one.
+	turns := night(func(w *World) { w.Actors["lewis"].Needs = map[NeedKey]int{"thirst": NeedMax} })
+	if turns[WarrantKindShiftDuty] != 0 || len(turns) == 0 {
+		t.Errorf("parched he got turns %v, want some, and none for shift duty", turns)
+	}
+}
+
+// TestTiredHandIsWalkedHomeBeforeHisJob: red tiredness still wins over the promise. One scan
+// sets him walking home and asks for no turn (LLM-1415).
+func TestTiredHandIsWalkedHomeBeforeHisJob(t *testing.T) {
+	w := wbWorld(7 * 60)
+	w.Settings.NeedThresholds = NeedThresholds{"thirst": 18, "hunger": 18, "tiredness": 18}
+	w.LaborLedger[1] = lbBooking(1, lbAt(17, 7, 0))
+	// Ground to walk on, and a door to walk to.
+	grass := make([]byte, MapW*MapH)
+	for i := range grass {
+		grass[i] = TerrainLightGrass
+	}
+	w.Terrain = &Terrain{Data: grass}
+	pin := placeInteriorShop(w, "home")
+	lewis := w.Actors["lewis"]
+	lewis.InsideStructureID, lewis.Pos = "", TilePos{X: pin.X + 5, Y: pin.Y + 5}
+	lewis.Needs = map[NeedKey]int{"tiredness": 20}
+	if _, err := ShiftTick(lbAt(17, 6, 31)).Fn(w); err != nil {
+		t.Fatal(err)
+	}
+	if !alreadyEnRouteTo(lewis, "home") {
+		t.Errorf("he is not on his way home: %+v", lewis.MoveIntent)
+	}
+	if len(lewis.Warrants) != 0 {
+		t.Errorf("he is asked as well: %+v", lewis.Warrants)
+	}
+}

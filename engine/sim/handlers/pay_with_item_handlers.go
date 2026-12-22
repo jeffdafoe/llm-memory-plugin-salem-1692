@@ -1348,20 +1348,22 @@ var withdrawPaySchema = json.RawMessage(`{
         "ledger_id": {
             "type": "integer",
             "minimum": 1,
-            "description": "The numeric ledger ID of your own pending offer to withdraw."
+            "description": "The offer id of your own pending offer to withdraw, as your perception shows it."
         },
         "message": {
             "type": "string",
             "maxLength": 220,
-            "description": "Optional short note explaining the withdrawal. The seller sees this in their perception."
+            "description": "Optional short note explaining the withdrawal."
         }
     },
     "required": ["ledger_id"],
     "additionalProperties": false
 }`)
 
-const withdrawPayDescription = "Withdraw one of your own pending offers. You can do this even if you've left " +
-	"the conversation — withdrawal is unilateral. Optionally include a brief note the seller sees."
+// The note is kept on the ledger entry and shown to nobody in the village, so
+// neither text promises that the other party reads it.
+const withdrawPayDescription = "Withdraw one of your own pending offers, whether you offered to buy goods or to give them. " +
+	"You can do this even if you've left the conversation — withdrawal is unilateral. Optionally include a brief note on why."
 
 // DecodeWithdrawPayArgs parses raw args into a WithdrawPayArgs.
 func DecodeWithdrawPayArgs(raw json.RawMessage) (any, error) {
@@ -1407,8 +1409,25 @@ func HandleWithdrawPay(in HandlerInput) (sim.Command, error) {
 				"withdraw_pay: message contains a disallowed control character at byte offset %d", i)
 		}
 	}
-	return sim.WithdrawPay(in.ActorID, sim.LedgerID(args.LedgerID), message, time.Now().UTC()), nil
+	ledgerID := sim.LedgerID(args.LedgerID)
+	withdraw := sim.WithdrawPay(in.ActorID, ledgerID, message, time.Now().UTC())
+	// The command returns only the state, which is the same for a purchase and a
+	// gift, so look at the entry here, on the world goroutine, where that is safe.
+	return sim.Command{Fn: func(w *sim.World) (any, error) {
+		res, err := withdraw.Fn(w)
+		if err != nil {
+			return res, err
+		}
+		if entry := w.PayLedger[ledgerID]; entry != nil && entry.IsGift {
+			return giftWithdrawnResult{}, nil
+		}
+		return res, nil
+	}}, nil
 }
+
+// giftWithdrawnResult is what withdraw_pay returns when the offer it withdrew was a
+// gift, so that the result text can say so (LLM-1417).
+type giftWithdrawnResult struct{}
 
 // ---- shared helpers --------------------------------------------------
 
