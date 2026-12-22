@@ -46,6 +46,18 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
+# LLM-1459: the engine shares a 2 GB server with PostgreSQL and llm-memory-api.
+# GOMEMLIMIT is a soft target: near it the Go runtime frees memory more often.
+# MemoryMax is the hard limit on the service's memory, and MemorySwapMax limits
+# its swap. When the kernel cannot free enough memory under them, it kills the
+# engine alone, and Restart starts it again (within the start limit above). That
+# kill skips the final checkpoint, so the limits are far above normal use: the
+# highest peak in 30 days was 85 MB, in a run of 66 hours (measured 2026-12-22).
+# Measure again before you lower them: `systemctl show salem-engine -p
+# MemoryPeak`, or "memory peak" in the unit's journal for runs that have ended.
+Environment=GOMEMLIMIT=256MiB
+MemoryMax=384M
+MemorySwapMax=256M
 
 [Install]
 WantedBy=multi-user.target
