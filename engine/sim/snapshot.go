@@ -221,6 +221,10 @@ type Snapshot struct {
 	// SeekWorkCoinCeiling / PCPresenceStaleAfter test-snapshot convention.
 	HuddleLiveWindow time.Duration
 
+	// LaborBookingWakeLead mirrors the WorldSettings value (LLM-1414), so the
+	// turn_in cue is withheld from the same moment as the tool.
+	LaborBookingWakeLead time.Duration
+
 	// SeekWorkCoinCeiling mirrors the EFFECTIVE WorldSettings.SeekWorkCoinCeiling
 	// (LLM-194), copied at publish via effectiveSeekWorkCoinCeiling so it is the
 	// resolved shelf value (never 0 on a published snapshot). The perception seek-work

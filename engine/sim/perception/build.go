@@ -705,7 +705,9 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// LLM-447: the voluntary bed-down affordance — the evening's exit. Built here,
 	// after Surroundings, because the line is shaped by whether there is company to
 	// bid goodnight to. Covers home AND lodging; it is the single bedtime cue.
-	p.TurnInChoice = buildTurnInChoice(snap, actorSnap, p.Surroundings.HuddleMembers)
+	if sim.PromisedJobUpFor(snap.LaborLedger, actorID, snap.PublishedAt, snap.LaborBookingWakeLead) == nil {
+		p.TurnInChoice = buildTurnInChoice(snap, actorSnap, p.Surroundings.HuddleMembers)
+	}
 	p.KeeperLodging = buildKeeperLodgingView(snap, actorSnap, p.Surroundings.HuddleMembers)
 	// The held-lodger signal is informational, like "## Your inn" — ungated by
 	// location so a keeper affirms a settled guest wherever they meet (LLM-38).

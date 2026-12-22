@@ -88,6 +88,42 @@ func BookingCrowdsNow(startsAt, now time.Time, mayWait bool) bool {
 	return !startsAt.IsZero() && until.After(startsAt)
 }
 
+// DefaultLaborBookingWakeLead is how long before a promised job its worker gets up, when
+// labor_booking_wake_lead_minutes is not set (LLM-1414).
+const DefaultLaborBookingWakeLead = 30 * time.Minute
+
+// PromisedJobUpFor returns the promised job that workerID must be out of bed for at now, or
+// nil (LLM-1414): from lead before its start until it is done, called off or lapsed. A
+// worker who is held at the opening is still expected, and one who was sent or has begun
+// before dawn is still inside the hours in which the bed sweep takes people. A job for now
+// (no StartsAt) does not count.
+//
+// It takes the ledger and not the World because the Snapshot has one of the same type: the
+// sleep gates here and perception's turn_in cue ask this one function.
+func PromisedJobUpFor(ledger map[LaborID]*LaborOffer, workerID ActorID, now time.Time, lead time.Duration) *LaborOffer {
+	var best *LaborOffer
+	for _, o := range ledger {
+		if o == nil || o.WorkerID != workerID || o.StartsAt.IsZero() || now.Before(o.StartsAt.Add(-lead)) {
+			continue
+		}
+		switch o.State {
+		case LaborStateBooked, LaborStateEnRoute, LaborStateWorking:
+			if best == nil || o.ID < best.ID {
+				best = o
+			}
+		}
+	}
+	return best
+}
+
+// upForPromisedJob is PromisedJobUpFor in the live world. The wake sweep and every way into
+// bed ask it, so that the bed sweep, which runs right after the wake sweep, cannot undo the
+// wake. The lead is read at every call, so a live change of the setting counts from the next
+// sweep. World-goroutine-only.
+func upForPromisedJob(w *World, a *Actor, now time.Time) *LaborOffer {
+	return PromisedJobUpFor(w.LaborLedger, a.ID, now, w.Settings.LaborBookingWakeLead)
+}
+
 // workerBooking returns the job workerID has promised and not begun, or nil. The mints
 // allow one at a time; the lowest LaborID wins if more ever appear, for determinism.
 // World-goroutine-only.

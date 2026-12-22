@@ -59,6 +59,14 @@ func init() {
 		scene("hand_late_for_promised_work",
 			"LLM-1352: the opening has passed and Lewis has not set out yet, because he sees to something first. The golden pins that he is expected.",
 			leftShopLewis, func(snap *sim.Snapshot) { book(snap, leftShopJosiah, -time.Hour) }),
+		perceptionScenario{
+			name: "hand_up_early_for_promised_work",
+			summary: "LLM-1414: Lewis is up at 6:30 for the job that begins at 7, two and a half hours before his own shift, and he is " +
+				"parched. The golden pins that he reads his thirst and when he is expected, and that nothing offers him his bed.",
+			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+				return upEarlyScene(), leftShopLewis, []sim.WarrantMeta{{Reason: sim.NeedThresholdWarrantReason{Need: "thirst"}}}
+			},
+		},
 		scene("owner_waits_for_promised_hand",
 			"LLM-1352: the same for Josiah: the hand is still to come.",
 			leftShopJosiah, func(snap *sim.Snapshot) { book(snap, leftShopJosiah, -time.Hour) }),
@@ -73,6 +81,24 @@ func bookingScene(minute int) *sim.Snapshot {
 	snap.SeekWorkCoinCeiling = 100
 	snap.LaborLedger = map[sim.LaborID]*sim.LaborOffer{}
 	snap.Actors[leftShopLewis].AttributeSlugs = []string{sim.AttrWorker}
+	return snap
+}
+
+// upEarlyScene has Lewis at home at 6:30, before dawn, with a job from 7 at Josiah's store.
+func upEarlyScene() *sim.Snapshot {
+	const home = sim.StructureID("walker_home")
+	snap := bookingScene(6*60 + 30)
+	snap.LaborBookingWakeLead = sim.DefaultLaborBookingWakeLead
+	snap.NeedThresholds = sim.NeedThresholds{"thirst": 18, "hunger": 18, "tiredness": 18}
+	snap.Structures[home] = plainStructure(home, "Walker Residence")
+	snap.Huddles = nil
+	lewis, josiah := snap.Actors[leftShopLewis], snap.Actors[leftShopJosiah]
+	lewis.CurrentHuddleID, josiah.CurrentHuddleID = "", ""
+	lewis.HomeStructureID, lewis.InsideStructureID = home, home
+	lewis.ScheduleStartMin, lewis.ScheduleEndMin = intPtr(9*60), intPtr(19*60)
+	lewis.Needs = map[sim.NeedKey]int{"thirst": 20}
+	josiah.InsideStructureID, josiah.ScheduleStartMin = leftShopStore, intPtr(7*60)
+	book(snap, leftShopJosiah, time.Hour)
 	return snap
 }
 
@@ -123,6 +149,25 @@ func TestBothSidesReadTheSameStart(t *testing.T) {
 		if out := bookingPrompt(snap, id); !strings.Contains(out, bookedWhen) {
 			t.Errorf("agreed: %s does not read when it begins", id)
 		}
+	}
+}
+
+// TestUpEarlyHandIsNotOfferedHisBed: in the lead time the evening cue is gone, and the minute
+// before it, or with the promise called off, the same scene has it (LLM-1414).
+func TestUpEarlyHandIsNotOfferedHisBed(t *testing.T) {
+	offered := func(change func(snap *sim.Snapshot)) bool {
+		snap := upEarlyScene()
+		change(snap)
+		return Build(snap, leftShopLewis, nil).TurnInChoice != nil
+	}
+	if offered(func(*sim.Snapshot) {}) {
+		t.Error("he is offered his bed half an hour before his promised job")
+	}
+	if !offered(func(snap *sim.Snapshot) { snap.PublishedAt = snap.PublishedAt.Add(-time.Minute) }) {
+		t.Error("before the lead time his bed should still be on offer")
+	}
+	if !offered(func(snap *sim.Snapshot) { snap.LaborLedger[39].State = sim.LaborStateCalledOff }) {
+		t.Error("with the promise called off his bed should be on offer")
 	}
 }
 

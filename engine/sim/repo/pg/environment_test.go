@@ -1115,6 +1115,24 @@ func TestBuildSettings_LiveCourtIsOffUntilSwitchedOn(t *testing.T) {
 	}
 }
 
+// LLM-1414: half an hour unless set, and a stored 0 is kept: it wakes him at the opening.
+func TestBuildSettings_LaborBookingWakeLead(t *testing.T) {
+	const key = "labor_booking_wake_lead_minutes"
+	for _, tc := range []struct {
+		stored map[string]string
+		want   time.Duration
+	}{
+		{map[string]string{}, 30 * time.Minute},
+		{map[string]string{key: "45"}, 45 * time.Minute},
+		{map[string]string{key: "0"}, 0},
+		{map[string]string{key: "-5"}, 30 * time.Minute},
+	} {
+		if got := buildSettings(tc.stored).LaborBookingWakeLead; got != tc.want {
+			t.Errorf("stored %v: %v, want %v", tc.stored, got, tc.want)
+		}
+	}
+}
+
 // LLM-1329: the open floor is on until somebody switches it off.
 func TestBuildSettings_CourtFloor(t *testing.T) {
 	s := buildSettings(map[string]string{})

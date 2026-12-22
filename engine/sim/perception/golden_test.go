@@ -21318,7 +21318,7 @@ func TestGoldensTurnInCueIffEligible(t *testing.T) {
 			if a.Kind != sim.KindNPCStateful && a.Kind != sim.KindNPCShared {
 				return // PCs/decoratives have no turn_in surface at all
 			}
-			eligible := turnInEligibleFromSnapshot(snap, a)
+			eligible := turnInEligibleFromSnapshot(snap, a) && !promisedJobAtHand(snap, actorID)
 			got := strings.Contains(renderScenario(sc), turnInCueMarker)
 			if eligible && !got {
 				t.Errorf("scenario %q: subject is settled where it sleeps, off-shift, past dusk — but no %q cue. "+
@@ -21330,6 +21330,18 @@ func TestGoldensTurnInCueIffEligible(t *testing.T) {
 			}
 		})
 	}
+}
+
+// promisedJobAtHand re-derives the LLM-1414 exception from the ledger, on its own for the
+// same reason: a job promised for a set time keeps its worker out of bed from the lead on.
+func promisedJobAtHand(snap *sim.Snapshot, actorID sim.ActorID) bool {
+	for _, o := range snap.LaborLedger {
+		live := o.State == sim.LaborStateBooked || o.State == sim.LaborStateEnRoute || o.State == sim.LaborStateWorking
+		if o.WorkerID == actorID && live && !o.StartsAt.IsZero() && o.StartsAt.Sub(snap.PublishedAt) <= snap.LaborBookingWakeLead {
+			return true
+		}
+	}
+	return false
 }
 
 // turnInEligibleFromSnapshot re-derives the LLM-447 bed-down eligibility straight
