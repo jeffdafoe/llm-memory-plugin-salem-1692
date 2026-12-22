@@ -194,10 +194,11 @@ const offerWorkToolName = "offer_work"
 // the rest of the seller-response group (see gateTools / scar #4).
 const counterPayToolName = "counter_pay"
 
-// withdrawPayToolName is the buyer's retract-my-offer tool. Advertised ONLY
-// when the buyer holds an own still-pending pay-with-item offer to withdraw —
-// payload.PendingOffersFromMe, the per-tick PayLedger scan that also drives the
-// "## Offers you have standing" cue (buildPendingOffersFromMe, ZBBS-HOME-413).
+// withdrawPayToolName is the retract-my-offer tool. Advertised ONLY when the
+// actor has an offer of their own still pending: one to buy
+// (payload.PendingOffersFromMe, the per-tick PayLedger scan that also drives the
+// "## Offers you have standing" cue, ZBBS-HOME-413) or one to give
+// (payload.GiftsFromMe, the "## Gifts you have offered" cue, LLM-1417).
 // Reading the SAME view the cue renders from keeps the tool and its cue from
 // drifting (the discussion-109 invariant), mirroring the seller-side
 // accept/decline/counter gate. Before LLM-322 it was advertised to every actor
@@ -531,7 +532,7 @@ func gateTools(r *Registry, payload perception.Payload, snap *sim.Snapshot) []ll
 	offers := perception.PendingPayOffers(payload)
 	hasPayOffer := len(offers) > 0
 	canCounter := anyOfferCounterable(offers)
-	hasOwnPendingOffer := len(payload.PendingOffersFromMe) > 0
+	canWithdrawOffer := perception.CanWithdrawOffer(payload)
 	hasMemory := actorHasMemory(payload.ActorID, snap)
 	isAgentNPC := actorIsAgentNPC(payload.ActorID, snap)
 	atGatherableSource := payload.Surroundings.GatherableItem != ""
@@ -784,11 +785,11 @@ func gateTools(r *Registry, payload perception.Payload, snap *sim.Snapshot) []ll
 				continue
 			}
 		}
-		// withdraw_pay consumer (LLM-322): advertise only when the buyer holds an
-		// own still-pending offer to retract (payload.PendingOffersFromMe — the
-		// same standing view the "## Offers you have standing" cue renders from).
+		// withdraw_pay consumer (LLM-322): advertise only when the actor has an
+		// own still-pending offer to retract, to buy or to give (CanWithdrawOffer —
+		// the standing views that the two cues naming the tool render from).
 		// No own pending offer → nothing to withdraw.
-		if spec.Name == withdrawPayToolName && !hasOwnPendingOffer {
+		if spec.Name == withdrawPayToolName && !canWithdrawOffer {
 			continue
 		}
 		// solicit_work consumer (LLM-26): advertise only to a free worker with an

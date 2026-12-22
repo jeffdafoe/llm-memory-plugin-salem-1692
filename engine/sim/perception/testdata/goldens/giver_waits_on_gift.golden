@@ -1,0 +1,22 @@
+# Your turn
+
+## Since your last turn
+(nothing specific — this is a routine check-in)
+
+
+## You
+Coins in your purse: 20.
+You are carrying: sacks of flour (x6), flasks of water (x2).
+
+## Around you
+You are inside the Scott Farm, with Lewis Walker.
+It is morning in the village.
+It is about 8:15 in the morning.
+
+## Coin between you and those here, this past week
+- No coin has passed between you and Lewis Walker.
+
+## Gifts you have offered
+1. You have offered 1 sack of flour and 1 flask of water to Lewis Walker as a gift — they have yet to answer (offer id 77).
+Bide for their answer; do not offer the same gift again while this one stands. Should you think better of it, withdraw_pay recalls it.
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.
