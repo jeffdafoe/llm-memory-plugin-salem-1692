@@ -43,18 +43,37 @@ func breadOf(t *testing.T, w *sim.World, id sim.ActorID) int {
 func TestGiveToPlayer_ToldInTheResultAndNotRepeated(t *testing.T) {
 	w, stop := giveToPlayerWorld(t)
 	defer stop()
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		world.Actors["bob"].Inventory = map[sim.ItemKind]int{"bread": 9, "stew": 9}
+		return nil, nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
 	client, _ := giftTurn(t, w, "bob",
 		newToolCall("g1", 0, "give", `{"with":"Alice","give":[{"item":"bread","qty":1}]}`),
-		newToolCall("g2", 0, "give", `{"with":"Alice","give":[{"item":"bread","qty":1}],"for":"a kindness"}`),
+		newToolCall("g2", 0, "give", `{"with":"alice","give":[{"item":"Bread","qty":1}],"for":"a kindness"}`),
+		newToolCall("g3", 0, "give", `{"with":"Alice","give":[{"item":"bread","qty":2},{"item":"stew","qty":1}]}`),
+		newToolCall("g4", 0, "give", `{"with":"Alice","give":[{"item":"stew","qty":1},{"item":"bread","qty":2}]}`),
 	)
-	if got, want := giftCallResult(client, "g1"), "[ok] You gave Alice 1 loaf of bread as a gift. The goods are in their pack now — there is no answer to wait for."; got != want {
-		t.Errorf("first give:\n got %q\nwant %q", got, want)
+	for id, want := range map[string]string{
+		"g1": "[ok] You gave Alice 1 loaf of bread as a gift. The goods are in their pack now — there is no answer to wait for.",
+		"g2": "[error] you gave Alice 1 loaf of bread already this turn, and the goods are in their pack — do something different or call done().",
+		"g3": "[ok] You gave Alice 2 loaves of bread and 1 bowl of stew as a gift. The goods are in their pack now — there is no answer to wait for.",
+		"g4": "[error] you gave Alice 1 bowl of stew and 2 loaves of bread already this turn, and the goods are in their pack — do something different or call done().",
+	} {
+		if got := giftCallResult(client, id); got != want {
+			t.Errorf("%s:\n got %q\nwant %q", id, got, want)
+		}
 	}
-	if got := giftCallResult(client, "g2"); !strings.HasPrefix(got, "[error: already_given]") {
-		t.Errorf("the repeat reads %q", got)
+	if a := breadOf(t, w, "alice"); a != 3 {
+		t.Errorf("alice.bread = %d, want 3", a)
 	}
-	if a, b := breadOf(t, w, "alice"), breadOf(t, w, "bob"); a != 1 || b != 1 {
-		t.Errorf("bread: alice %d, bob %d, want 1 and 1", a, b)
+	// The next turn may give the same again.
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		world.Actors["bob"].TickAttemptID = "attempt-B"
+		return sim.GiveItems("bob", "Alice", []sim.PayItemInput{{Item: "bread", Qty: 1}}, "", time.Now().UTC()).Fn(world)
+	}}); err != nil {
+		t.Errorf("the same gift on the next turn: %v", err)
 	}
 }
 

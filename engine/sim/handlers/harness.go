@@ -549,12 +549,6 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 	// endedGiftsThisTick holds the gifts that this actor answered this tick, or was told
 	// had ended already (LLM-1417). The within-tick re-perception leaves them out.
 	endedGiftsThisTick := map[sim.LedgerID]struct{}{}
-	// handedOverThisTick holds the key (giveKey) of every gift this actor handed to a
-	// player this tick (LLM-1418). A gift to a villager stays pending, and that refuses
-	// a second one; this kind is done at once, so nothing else stops a model that
-	// repeats the call from giving the same goods again. Only a gift that was made is
-	// recorded: one that was refused may be tried again.
-	handedOverThisTick := map[string]struct{}{}
 	// failedResolutionThisTick holds failedResolutionKey for every resolution call
 	// that FAILED this tick (LLM-1045). It is a retry policy, not a prediction: the
 	// harness does not know why the call failed (stock, a vanished or closed offer,
@@ -938,15 +932,6 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 				triedThisTick[key] = struct{}{}
 			}
 
-			if key, isGive := giveKey(vc); isGive {
-				if _, dup := handedOverThisTick[key]; dup {
-					observationOnly = false
-					result.ToolsFailedRejected = append(result.ToolsFailedRejected, call.Name)
-					transcript = append(transcript, toolResultMsg(call.ID, "[error: already_given] you gave them that already this turn, and it is in their pack — do something different or call done()."))
-					continue
-				}
-			}
-
 			// LLM-91: semantic same-tick guard for consume. A consume only fails to
 			// make sense when it eases no need — the actor is already sated for what
 			// that item eases (it still ate and wasted a unit). That is detectable
@@ -1016,12 +1001,6 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 			}
 			if outcome.endedGift != 0 {
 				endedGiftsThisTick[outcome.endedGift] = struct{}{}
-			}
-
-			if outcome.giftHandedOver {
-				if key, isGive := giveKey(vc); isGive {
-					handedOverThisTick[key] = struct{}{}
-				}
 			}
 
 			// LLM-91: a consume that absorbed nothing (already sated) is the only
@@ -1208,9 +1187,6 @@ type dispatchOutcome struct {
 	// endedGift is the gift that the call named, when the call was refused because that
 	// gift had already ended (sim.GiftEndedError); 0 otherwise.
 	endedGift sim.LedgerID
-	// giftHandedOver is true when a give call handed goods to a player
-	// (sim.GiftHandedOver).
-	giftHandedOver bool
 }
 
 // dispatch executes one validated call. Returns the content string for
@@ -1420,7 +1396,6 @@ func (h *Harness) dispatch(ctx context.Context, w *sim.World, job tickJob, vc *V
 		// semantic repeat-consume guard (consumeNoop: a ConsumeResult with
 		// EasedNeed == false — the actor is already sated; it still wasted a unit).
 		out.consumedNothing = consumeNoop(wrapped.Result)
-		_, out.giftHandedOver = wrapped.Result.(sim.GiftHandedOver)
 		return commitResultContent(vc, wrapped.Result), out
 
 	case ClassTerminal:
@@ -2701,18 +2676,6 @@ func ledgerResolutionID(vc *ValidatedCall) (LenientID, bool) {
 		}
 	}
 	return 0, false
-}
-
-// giveKey identifies a give call by its recipient and goods, and reports whether vc is
-// one. It leaves out the note: the same goods with other words are still a repeat.
-func giveKey(vc *ValidatedCall) (string, bool) {
-	args, ok := vc.DecodedArgs.(GiveArgs)
-	if !ok {
-		return "", false
-	}
-	args.For = ""
-	b, err := json.Marshal(args)
-	return string(b), err == nil
 }
 
 // giftAnswerID returns the ledger id that accept_gift or decline_gift acts on, and

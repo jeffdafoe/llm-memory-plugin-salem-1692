@@ -369,6 +369,10 @@ type PayLedgerEntry struct {
 	// call, so perception and the resolved-offer warrant leave it out.
 	GivenAtOnce bool
 
+	// GivenInTurn is the giver's turn in which a GivenAtOnce gift was made, so that the
+	// same call repeated in that turn is not a second gift (givenAlreadyThisTurn).
+	GivenInTurn TickAttemptID
+
 	// QuoteID is non-zero when the buyer's pay_with_item call referenced
 	// a quote_id. Zero for a slow-path offer. Denormalized — cheap to
 	// store, makes restart re-stamp + admin lookups straightforward.

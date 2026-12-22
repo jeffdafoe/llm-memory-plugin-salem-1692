@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"time"
 )
 
@@ -55,10 +56,43 @@ func playerCannotTakeGift(w *World, player *Actor, at time.Time) error {
 	return nil
 }
 
+// givenAlreadyThisTurn returns the refusal when the giver has handed this player the
+// same goods earlier in the same turn, or nil. A gift to a villager stays pending and
+// that refuses a second one; this kind is done at once, so nothing else stops a model
+// that repeats its call. Other goods, or the same again on a later turn, are a new gift.
+func givenAlreadyThisTurn(w *World, giver, player *Actor, goods []ItemKindQty) error {
+	if giver.TickAttemptID == "" {
+		return nil // not in a turn
+	}
+	for _, e := range w.PayLedger {
+		if e != nil && e.GivenAtOnce && e.GivenInTurn == giver.TickAttemptID &&
+			e.BuyerID == giver.ID && e.SellerID == player.ID && sameGoods(e.PayItems, goods) {
+			return fmt.Errorf("you gave %s %s already this turn, and the goods are in their pack — do something different or call done().",
+				player.DisplayName, saleLotPhrase(w, goods))
+		}
+	}
+	return nil
+}
+
+// sameGoods compares two lists of goods in any order. Neither names a kind twice
+// (resolvePayItems).
+func sameGoods(a, b []ItemKindQty) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for _, it := range a {
+		if !slices.Contains(b, it) {
+			return false
+		}
+	}
+	return true
+}
+
 // handGiftToPlayer settles a gift that GiveItems has just minted, and tells the player.
 // MUST be called from inside a Command.Fn.
 func handGiftToPlayer(w *World, giver, player *Actor, entry *PayLedgerEntry, at time.Time) (any, error) {
 	entry.GivenAtOnce = true
+	entry.GivenInTurn = giver.TickAttemptID
 	state, err := acceptPendingOffer(w, player, entry, at, false)
 	if err != nil || state != PayLedgerStateAccepted {
 		// GiveItems made the same checks a moment ago, so only a pack too full to count

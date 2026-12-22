@@ -116,6 +116,11 @@ func GiveItems(
 					"a gift must include at least one item to give — name the goods you want to hand over.",
 				)
 			}
+			if recipient.Kind == KindPC {
+				if err := givenAlreadyThisTurn(w, giver, recipient, resolvedGiftItems); err != nil {
+					return nil, err
+				}
+			}
 			// Point-in-time, not a reservation — acceptPendingOffer gate 12 asks
 			// giftShortfall again at accept and flips to failed_insufficient_goods.
 			if err := giftShortfall(w, giver, resolvedGiftItems); err != nil {
