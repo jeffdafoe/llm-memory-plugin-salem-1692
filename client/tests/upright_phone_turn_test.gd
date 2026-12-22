@@ -1,0 +1,104 @@
+extends "res://tests/interior_panel_test.gd"
+
+## Headless harness for turning a phone during play (LLM-1410): the real room
+## window and talk panel, wired as main.gd wires them, with a room open and our
+## keyboard up, turned sideways -> upright -> sideways through the root's own
+## size_changed. Again with the room zoomed in.
+##
+## Run headless (CI and local):
+##   godot --headless --path client --script res://tests/upright_phone_turn_test.gd
+## Exits 0 when every check passes, 1 if any check fails.
+
+const SIDEWAYS := Vector2i(1688, 780)
+const UPRIGHT := Vector2i(780, 1688)
+## A height the player chose for the talk panel; turning must not lose it.
+const SAVED_HEIGHT := 340.0
+
+var _talk: CanvasLayer = null
+
+
+func _run_once() -> void:
+    create_timer(60.0).timeout.connect(quit.bind(2))
+    var guard: Node = root.get_node("OrientationGuard")
+    guard._touch_text = true
+    guard._phone = true
+    # Connected before the panels are built, as the guard's own handler is.
+    root.size_changed.connect(guard._apply_base)
+    root.size = SIDEWAYS
+    guard._apply_base()
+
+    _world = load("res://scripts/world.gd").new()
+    _load_room_plans()
+    _panel = CanvasLayer.new()
+    _panel.set_script(load("res://scripts/interior_panel.gd"))
+    root.add_child(_panel)
+    _panel.world = _world
+    _panel.pc_actor_id = "pc"
+    _talk = load("res://scripts/talk_panel.gd").new()
+    root.add_child(_talk)
+    # No server here: the failed /pc/me request would hide the sheet.
+    _talk.refresh_timer.stop()
+    if _talk.http_me.request_completed.is_connected(_talk._on_me_completed):
+        _talk.http_me.request_completed.disconnect(_talk._on_me_completed)
+    _panel.set_talk_sheet(_talk.talk_sheet)
+    _panel.talk_top_changed.connect(_talk.set_room_bottom)
+    _talk.sheet_anchor.visible = true
+    _talk._show_own_keyboard()
+    _talk._persisted_panel_height = SAVED_HEIGHT
+    _talk._update_responsive_layout()
+    _panel.open(_tavern())
+    await _settle()
+
+    await _turn_there_and_back("fit")
+    _panel.zoom_steps = 1
+    _panel._relayout()
+    await _settle()
+    await _turn_there_and_back("zoomed")
+
+    print("\n[upright_phone_turn_test] %d checks, %d failure(s)" % [_checks, _failures])
+    quit(1 if _failures > 0 else 0)
+
+
+## The Tavern: a wide room, cut at the sides upright.
+func _tavern() -> String:
+    return "019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9"
+
+
+func _settle() -> void:
+    for i in 6:
+        await process_frame
+
+
+func _turn_there_and_back(what: String) -> void:
+    var room: Rect2 = _panel.sheet.get_global_rect()
+    var talk: Rect2 = _talk.talk_sheet.get_global_rect()
+    _check("%s, sideways: the design is 720 high" % what, roundi(root.get_visible_rect().size.y), 720)
+
+    root.size = UPRIGHT
+    await _settle()
+    var screen: Vector2 = root.get_visible_rect().size
+    var up_room: Rect2 = _panel.sheet.get_global_rect()
+    var up_talk: Rect2 = _talk.talk_sheet.get_global_rect()
+    _check("%s, upright: the design is 720 wide" % what, roundi(screen.x), 720)
+    _check("%s, upright: the room is on the screen" % what, up_room.position.x >= -0.5 and up_room.end.x <= screen.x + 0.5, true)
+    _check("%s, upright: the room is under the top bar" % what, up_room.position.y >= _panel.top_bar_height(), true)
+    _check("%s, upright: the talk panel does not cover the room" % what, up_room.end.y <= up_talk.position.y + 0.5, true)
+    _check("%s, upright: nor leave a gap" % what, up_talk.position.y - up_room.end.y < 3.0 * _panel.TALK_GAP, true)
+    _check("%s, upright: the talk panel ends at the bottom" % what, absf(up_talk.end.y - screen.y) < 1.0, true)
+    if _panel.zoom_steps == 0:
+        _check("%s, upright: the room's whole height shows" % what, _panel._view.y, float(_panel.room["size"].y))
+    _check("%s, upright: no grip" % what, _talk.resize_grip.visible, false)
+
+    root.size = SIDEWAYS
+    await _settle()
+    _check("%s, back: the room is where it was" % what, _near(_panel.sheet.get_global_rect(), room), true)
+    _check("%s, back: so is the talk panel" % what, _near(_talk.talk_sheet.get_global_rect(), talk), true)
+    _check("%s, back: the grip" % what, _talk.resize_grip.visible, true)
+    _check("%s, back: the saved height" % what, _talk._persisted_panel_height, SAVED_HEIGHT)
+
+
+func _near(a: Rect2, b: Rect2) -> bool:
+    if (a.position - b.position).length() <= 1.0 and (a.size - b.size).length() <= 1.0:
+        return true
+    printerr("       got %s, want %s" % [a, b])
+    return false
