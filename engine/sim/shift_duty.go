@@ -530,6 +530,14 @@ func shiftDutyTarget(w *World, a *Actor, nowMinute int, now time.Time) (target S
 			if dawn, _, dawnOK := worldDawnDuskMinutes(w); dawnOK && InPreShiftMorning(start, end, dawn, nowMinute) {
 				return "", false, false
 			}
+			// Nor is it the wind-down for one who is up for a job he has promised
+			// (LLM-1415): from the wake lead until the job ends he is expected
+			// elsewhere, and at home the bed would refuse him (npcSleepHere). The
+			// pre-shift morning does not cover him, because it begins at dawn and he
+			// may be up before it.
+			if upForPromisedJob(w, a, now) != nil {
+				return "", false, false
+			}
 		}
 		target, ok := windDownTarget(w, a, now)
 		if !ok {
