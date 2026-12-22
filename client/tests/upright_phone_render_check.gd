@@ -6,7 +6,8 @@ extends "res://tests/rooms_render_check.gd"
 ##   godot_console --path client --resolution 640x360 --script res://tests/upright_phone_render_check.gd -- upright
 ##   godot_console --path client --resolution 460x990 --script res://tests/upright_phone_render_check.gd -- upright window
 ## The words after "--": "upright" (else sideways); "nokeys", our keyboard down;
-## "asleep", the top bar of a sleeper; "outside", no room open; "dpr3", three
+## "asleep", the top bar of a sleeper; "outside", no room open; "inn", the Inn
+## for the Tavern; "dpr3", three
 ## device px to a CSS px, else two; "window", drawn in the window itself.
 ## Without "window" the phone's screen (390x844 CSS px) is a SubViewport, as an
 ## upright one is taller than a monitor. Its 2D override stands in for the
@@ -79,7 +80,9 @@ func _run_once() -> void:
     _panel.set_talk_sheet(_talk.talk_sheet)
     _panel.talk_top_changed.connect(_talk.set_room_bottom)
     if not _words.has("outside"):
-        _open(SCENES[0])
+        # The player's character is the first guest.
+        _panel.pc_actor_id = "p0"
+        _open(SCENES[2] if _words.has("inn") else SCENES[0])
     process_frame.connect(_tick)
 
 

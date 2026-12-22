@@ -83,7 +83,9 @@ func _turn_there_and_back(what: String) -> void:
     _check("%s, upright: the room is on the screen" % what, up_room.position.x >= -0.5 and up_room.end.x <= screen.x + 0.5, true)
     _check("%s, upright: the room is under the top bar" % what, up_room.position.y >= _panel.top_bar_height(), true)
     _check("%s, upright: the talk panel does not cover the room" % what, up_room.end.y <= up_talk.position.y + 0.5, true)
-    _check("%s, upright: nor leave a gap" % what, up_talk.position.y - up_room.end.y < 3.0 * _panel.TALK_GAP, true)
+    _check("%s, upright: the talk panel begins under the room's space" % what, absf(up_talk.position.y - _panel._talk_top) < 1.0, true)
+    _check("%s, upright: the room in the middle of its space" % what,
+        absf((up_room.position.y - _panel.top_bar_height()) - (up_talk.position.y - up_room.end.y)) < 2.0, true)
     _check("%s, upright: the talk panel ends at the bottom" % what, absf(up_talk.end.y - screen.y) < 1.0, true)
     if _panel.zoom_steps == 0:
         _check("%s, upright: the room's whole height shows" % what, _panel._view.y, float(_panel.room["size"].y))

@@ -46,6 +46,7 @@ const TESTS := [
     "_test_scrolling_stage",
     "_test_room_keeps_above_talk",
     "_test_upright_phone_room",
+    "_test_upright_view_follows_the_player",
     "_test_room_zoom",
     "_test_main_sync_stall",
     "_test_main_sync_stall_on_state_events",
@@ -3034,15 +3035,16 @@ func _test_room_keeps_above_talk() -> void:
     _done()
 
 
-## LLM-1410: on a phone held upright the room fills the width under the top bar
-## and says where the talk panel may begin; the talk panel at that place cuts
-## nothing off it.
+## LLM-1410: on a phone held upright every room has the same height under the top
+## bar, and says where the talk panel may begin: always at the same place. The
+## talk panel there cuts nothing off the room.
 func _test_upright_phone_room() -> void:
-    var art := Vector2(288, 120)
-    _check("two px to a CSS px: a little past the width", _panel.upright_scale_for(Vector2(758, 675), art), 3)
-    _check("three: a little short of it", _panel.upright_scale_for(Vector2(1137, 1012), art), 4)
-    _check("a tall room: held by the height", _panel.upright_scale_for(Vector2(758, 675), Vector2(160, 200)), 3)
-    _check("never below the least scale", _panel.upright_scale_for(Vector2(100, 100), art), _panel.MIN_PIXEL_SCALE)
+    var avail := Vector2(758, 675)
+    _check("the Inn: by its height", _panel.upright_room_scale(avail, Vector2(128, 112)), 6)
+    _check("the Tavern: by its height, however wide", _panel.upright_room_scale(avail, Vector2(288, 120)), 5)
+    _check("a room never below the least scale", _panel.upright_room_scale(Vector2(100, 100), Vector2(288, 120)), _panel.MIN_PIXEL_SCALE)
+    _check("a stall: by its width", _panel.upright_stall_scale(avail, Vector2(192, 112)), 4)
+    _check("a stall no taller than a room", _panel.upright_stall_scale(Vector2(1600, 675), Vector2(192, 112)), 6)
 
     _clear_people()
     _panel.close()
@@ -3055,8 +3057,13 @@ func _test_upright_phone_room() -> void:
     guard._phone = true
     root.size = Vector2i(780, 1688)
     guard._apply_base()
-    _panel.open(_sid)
+    # The narrow Inn first, then the wide Tavern: the same space for both.
+    _panel.open("019d98af-ac9b-7833-8e03-5a7015bb5b0c")
+    var inn_top: float = tops.back() if not tops.is_empty() else -1.0
+    _panel.open("019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9")
     if root.size == Vector2i(780, 1688):
+        _check("the Tavern: runs off the sides", _panel._view.x < float(_panel.room["size"].x), true)
+        _check("the Tavern: talk begins where it did in the Inn", tops.back(), inn_top)
         var screen: Vector2 = root.get_visible_rect().size
         _check("opens: says where the talk panel begins", tops.size(), 1)
         var top: float = tops.back() if not tops.is_empty() else 0.0
@@ -3079,6 +3086,141 @@ func _test_upright_phone_room() -> void:
     _panel.close()
     _check("closed: the talk panel has its own height again", tops.back() if not tops.is_empty() else -1.0, 0.0)
     _panel.talk_top_changed.disconnect(note)
+    guard._phone = false
+    root.size = was_size
+    guard._apply_base()
+    root.content_scale_size = was_base
+    _done()
+
+
+## LLM-1410: upright, the view of a wide room goes with the player's character
+## when they walk, stays where a drag put it, and goes with them again on their
+## next walk. Sideways it never moves by itself.
+func _test_upright_view_follows_the_player() -> void:
+    _clear_people()
+    _panel.close()
+    var guard: Node = root.get_node("OrientationGuard")
+    var was_size := root.size
+    var was_base := root.content_scale_size
+    var was_pc: String = _panel.pc_actor_id
+    guard._phone = true
+    root.size = Vector2i(780, 1688)
+    guard._apply_base()
+    _panel.pc_actor_id = ""
+    _panel.open("019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9")
+    var me := Node2D.new()
+    me.name = "me"
+    me.set_meta("piece", "test")     # a redraw leaves it alone
+    _panel._people.add_child(me)
+    _panel.pc_actor_id = "me"
+    # Whether they are in the middle, or the view is at the room's end.
+    var most: float = _panel.room["size"].x - _panel._view.x
+    var sees := func() -> bool:
+        var want := clampf(_panel._holder("me").position.x - _panel._view.x / 2.0, 0.0, most)
+        return absf(_panel._pan.x - want) < 1.0
+    var frames := func(n: int) -> void:
+        for i in n:
+            _panel._follow(0.05)
+    if root.size == Vector2i(780, 1688):
+        me.position = Vector2(20, 100)
+        _panel._following = true
+        _panel._follow(0.0, true)
+        _check("opens on them", [sees.call(), _panel._pan.x], [true, 0.0])
+        me.set_meta("walking", true)
+        me.position.x = 144
+        _panel._follow(0.05)
+        _check("sets off after them, not at once", _panel._pan.x > 0.0 and not sees.call(), true)
+        frames.call(60)
+        _check("catches up", sees.call(), true)
+        me.remove_meta("walking")
+        frames.call(1)
+
+        _panel._following = false     # as a drag does
+        _panel._set_pan(Vector2(0, 0))
+        frames.call(20)
+        _check("a drag stays where it was put", _panel._pan.x, 0.0)
+        me.set_meta("walking", true)
+        me.position.x = 280
+        frames.call(60)
+        _check("their next walk takes the view along, to the room's end", [sees.call(), _panel._pan.x], [true, most])
+
+        # A finger down while they walk, then dragged: the view waits at the
+        # press and moves by the drag alone.
+        _panel._following = true
+        me.position.x = 144
+        _panel._follow(0.05)
+        var stage_event := func(event: InputEvent, at: Vector2) -> void:
+            event.position = at
+            _panel._on_stage_input(event)
+        var down := InputEventMouseButton.new()
+        down.button_index = MOUSE_BUTTON_LEFT
+        down.pressed = true
+        stage_event.call(down, Vector2(300, 200))
+        var held: Vector2 = _panel._pan
+        frames.call(10)
+        _check("a finger down: the view waits", _panel._pan, held)
+        stage_event.call(InputEventMouseMotion.new(), Vector2(330, 200))
+        var dragged: Vector2 = held - Vector2(30, 0) * _panel._stretch / float(_panel.k)
+        _check("dragged: from where it was at the press", (_panel._pan - dragged).length() < 1.0 / _panel.k, true)
+        var up := InputEventMouseButton.new()
+        up.button_index = MOUSE_BUTTON_LEFT
+        stage_event.call(up, Vector2(330, 200))
+        var let_go: Vector2 = _panel._pan
+        frames.call(10)
+        _check("let go, still walking: stays", _panel._pan, let_go)
+        # A redraw puts a new node in their place, walking on.
+        var again := me.duplicate() as Node2D
+        again.set_meta("walking", true)
+        _panel._people.remove_child(me)
+        me.free()
+        again.name = "me"
+        _panel._people.add_child(again)
+        me = again
+        frames.call(10)
+        _check("redrawn mid-walk: stays", _panel._pan, let_go)
+
+        # A tap is no drag: the view goes on after them.
+        _panel._following = true
+        stage_event.call(down, Vector2(300, 200))
+        frames.call(3)
+        _panel._press = {}
+        frames.call(60)
+        _check("a tap: goes on after them", sees.call(), true)
+
+        # A pinch held at the zoom's end changes no scale, and they set off
+        # during it.
+        me.remove_meta("walking")
+        frames.call(1)
+        _panel._pinch = {"k": _panel.k, "span": 100.0}
+        me.set_meta("walking", true)
+        frames.call(3)
+        _panel._pinch = {}
+        var pinched: Vector2 = _panel._pan
+        me.position.x = 20
+        frames.call(10)
+        _check("a pinch: the view is the player's after it", _panel._pan, pinched)
+        _panel._following = true
+        _panel.zoom_to(1, Vector2.ZERO)
+        _check("a zoom looks around too", _panel._following, false)
+        # Zoomed, the view can lie between art px: a wheel along leaves up and
+        # down alone.
+        _panel._set_pan(Vector2(40, 3.0 + 1.0 / _panel.k))
+        var level: float = _panel._pan.y
+        var wheel := InputEventMouseButton.new()
+        wheel.button_index = MOUSE_BUTTON_WHEEL_RIGHT
+        wheel.pressed = true
+        stage_event.call(wheel, Vector2(300, 200))
+        _check("a wheel along keeps the height", [is_equal_approx(_panel._pan.y, level), _panel._pan.x > 40.0], [true, true])
+
+        guard._upright = false
+        _panel._following = true
+        var at: Vector2 = _panel._pan
+        me.position.x = 280
+        frames.call(20)
+        _check("sideways: stays", _panel._pan, at)
+    me.free()
+    _panel.close()
+    _panel.pc_actor_id = was_pc
     guard._phone = false
     root.size = was_size
     guard._apply_base()

@@ -97,9 +97,12 @@ const TOP_BAR_HEIGHT := 40.0
 ## keyboard can take it past half the screen): past that, the talk panel
 ## covers the window's bottom rather than the window losing its title row.
 const MIN_STAGE_ABOVE_TALK := 120.0
-## A phone held upright (LLM-1410): the most of the screen's height the room
-## takes. The talk panel has the rest.
+## A phone held upright (LLM-1410): how much of the screen's height every room
+## has, wide or narrow. The talk panel has the rest.
 const UPRIGHT_ROOM_SHARE := 0.4
+## How fast the view catches up with the player's character, per second: the
+## bigger, the tighter.
+const FOLLOW_EASE := 6.0
 ## A soft edge where the room goes on past the part shown (LLM-1387): its
 ## depth in canvas px, its darkest (at the edge itself), and its z — over the
 ## room's people and furniture and the wear sign (WEAR_Z), under speech
@@ -542,6 +545,13 @@ var _press: Dictionary = {}
 ## on a new room.
 var zoom_steps := 0
 var _fit_k := 1
+## On a phone held upright a wide room shows only in part, and the view goes
+## with the player's character (LLM-1410): from when the window opens or they
+## set off, until the player drags or zooms the room to look around.
+var _following := false
+## Where the view is on its way to them, unrounded.
+var _follow_pan := Vector2.ZERO
+var _pc_walking := false
 ## The margins between the window's edge and what is in it.
 var _pad: MarginContainer = null
 ## The last talk_top_changed.
@@ -1008,6 +1018,10 @@ func open(sid: String, in_room := "") -> void:
             if child.has_meta("leaving"):
                 child.free()
     refresh()
+    _following = true
+    _pc_walking = false
+    if not is_stall():
+        _follow(0.0, true)
     _entrances = true
     _lay_running_meals()
     _bustle_left = _bustle_rng.randf_range(BUSTLE_MIN, BUSTLE_MAX)
@@ -1516,6 +1530,7 @@ func _process(delta: float) -> void:
     _retry_sheet(delta)
     _light_windows(delta)
     if not is_stall():
+        _follow(delta)
         _walk_then(delta)
         _shut_doors(delta)
         _carry_follow()
@@ -3246,7 +3261,7 @@ func _relayout() -> void:
         var padding: float = sheet.get_theme_stylebox("panel").get_minimum_size().x \
             + _pad.get_theme_constant("margin_left") + _pad.get_theme_constant("margin_right")
         avail = Vector2(screen.x - padding, screen.y * UPRIGHT_ROOM_SHARE) * _stretch
-        _fit_k = upright_scale_for(avail, size)
+        _fit_k = upright_stall_scale(avail, size) if is_stall() else upright_room_scale(avail, size)
     _most_k = most_scale(view_for(avail, size, _fit_k) * _fit_k, _fit_k)
     k = zoomed_scale(_fit_k, _most_k, zoom_steps)
     zoom_steps = k - _fit_k
@@ -3257,12 +3272,13 @@ func _relayout() -> void:
     # The whole window stays below the top bar (LLM-1392), as it stays above
     # the talk panel.
     var top := top_bar_height()
-    # Upright, the room does not wait for the talk panel's height: it takes its
-    # own, and the talk panel the rest. The 1 is for rounding, so the room does
-    # not lose a row to the panel it made room for.
+    # Upright, every room has the same space, whatever its own size, so the talk
+    # panel always begins at the same place; it takes the rest of the height.
+    # The 1 is for rounding, so the room does not lose a row to the panel it
+    # made room for.
     var talk_top := 0.0
     if upright:
-        talk_top = top + frame + view_for(avail, size, _fit_k).y * _fit_k / _stretch.y + 2.0 * TALK_GAP + 1.0
+        talk_top = top + frame + screen.y * UPRIGHT_ROOM_SHARE + 2.0 * TALK_GAP + 1.0
     _set_talk_top(talk_top)
     if talk > 0.0:
         talk = maxf(0.0, minf(talk, screen.y - top - frame - MIN_STAGE_ABOVE_TALK - 2.0 * TALK_GAP))
@@ -3287,9 +3303,9 @@ func _relayout() -> void:
     var high := frame + stage.custom_minimum_size.y
     _center.offset_top = top if (screen.y - talk - high) / 2.0 < top + TALK_GAP else 0.0
     if upright:
-        # Right under the top bar, the talk panel open or not.
+        # Centred in its space under the top bar, the talk panel open or not.
         _center.offset_top = top
-        _center.offset_bottom = top + high + 2.0 * TALK_GAP - screen.y
+        _center.offset_bottom = minf(talk_top, screen.y - talk) - screen.y
     # Clipped only while it scrolls; otherwise nothing clips, as before. A
     # room cut at the top or bottom is clipped to the picture: nothing of it
     # shows behind the title row, which stays plain, and a soft edge inside
@@ -3390,14 +3406,23 @@ func _set_talk_top(y: float) -> void:
     talk_top_changed.emit(y)
 
 
-## The scale on a phone held upright (LLM-1410): the whole one that comes
-## nearest to filling the width — a little past it cuts the room's sides, which
-## then scrolls — as long as the height fits. Not held to MAX_PIXEL_SCALE: a
-## phone has two or three device px to a desktop's one.
-static func upright_scale_for(avail_px: Vector2, art: Vector2) -> int:
-    if art.x <= 0 or art.y <= 0:
+## A room's scale on a phone held upright (LLM-1410): the biggest whole one at
+## which its height fits. Every room comes out about as tall, and people about
+## as big; the width is whatever it is, and a room wider than the screen
+## scrolls. Not held to MAX_PIXEL_SCALE: a phone has two or three device px to a
+## desktop's one.
+static func upright_room_scale(avail_px: Vector2, art: Vector2) -> int:
+    if art.y <= 0:
         return MIN_PIXEL_SCALE
-    return maxi(mini(roundi(avail_px.x / art.x), floori(avail_px.y / art.y)), MIN_PIXEL_SCALE)
+    return maxi(floori(avail_px.y / art.y), MIN_PIXEL_SCALE)
+
+
+## A stall's: the player shops from it, so all of its front shows, give or take
+## the few art px that the whole scale nearest to the width cuts.
+static func upright_stall_scale(avail_px: Vector2, art: Vector2) -> int:
+    if art.x <= 0:
+        return MIN_PIXEL_SCALE
+    return maxi(mini(roundi(avail_px.x / art.x), upright_room_scale(avail_px, art)), MIN_PIXEL_SCALE)
 
 
 ## The biggest whole scale at which the room fits, 1..MAX_PIXEL_SCALE.
@@ -3447,6 +3472,7 @@ func zoom_to(steps: int, focus: Vector2) -> void:
         at = (focus / shown).clamp(Vector2.ZERO, Vector2.ONE)
     var art := _pan + at * _view
     zoom_steps = to - _fit_k
+    _following = false
     hide_tag()
     _relayout()
     _set_pan(art - at * _view)
@@ -3458,11 +3484,43 @@ func scrolls() -> bool:
     return _view.x > 0.0 and (_view.x < size.x or _view.y < size.y)
 
 
-## Show the room from `pan` (art px), kept inside the room.
+## Keep the player's character in the middle of a room that shows only in part
+## (`_following`). `at_once` jumps there: the window has just opened.
+func _follow(delta: float, at_once := false) -> void:
+    var me := _holder(pc_actor_id) if pc_actor_id != "" else null
+    var walks := me != null and me.has_meta("walking")
+    # The player has hold of the view: it is theirs, also after they let go,
+    # and also if the character set off meanwhile.
+    if not _pinch.is_empty() or bool(_press.get("drag", false)):
+        _following = false
+        _pc_walking = walks
+        return
+    # A finger down is a tap or a drag to come, and a drag starts from where the
+    # view was at the press: hold still until it is known.
+    if not _press.is_empty():
+        _follow_pan = _pan
+        return
+    if walks and not _pc_walking:
+        _following = true
+        _follow_pan = _pan
+    _pc_walking = walks
+    if me == null or not _following or not scrolls() or not OrientationGuard.is_upright():
+        _follow_pan = _pan
+        return
+    var most := Vector2(room.get("size", Vector2i(128, 112))) - _view
+    var to := (me.position + HIT_BOX.get_center() - _view / 2.0).clamp(Vector2.ZERO, most.max(Vector2.ZERO))
+    _follow_pan = to if at_once else _follow_pan.lerp(to, 1.0 - exp(-FOLLOW_EASE * delta))
+    _set_pan(_follow_pan)
+
+
+## Show the room from `pan` (art px), kept inside the room: to a whole art px,
+## or on a phone held upright to a screen px, as five or more of them to an art
+## px would make the view jerk along behind the character.
 func _set_pan(pan: Vector2) -> void:
+    var step := 1.0 / k if OrientationGuard.is_upright() else 1.0
     var size := Vector2(room.get("size", Vector2i(128, 112)))
-    _pan = Vector2(clampf(roundf(pan.x), 0.0, maxf(0.0, size.x - _view.x)),
-        clampf(roundf(pan.y), 0.0, maxf(0.0, size.y - _view.y)))
+    _pan = Vector2(clampf(snappedf(pan.x, step), 0.0, maxf(0.0, size.x - _view.x)),
+        clampf(snappedf(pan.y, step), 0.0, maxf(0.0, size.y - _view.y)))
     _snap()
     _place_fades()
 
@@ -3771,6 +3829,7 @@ func _on_stage_input(event: InputEvent) -> void:
                 _press["drag"] = true
                 hide_tag()
             if bool(_press["drag"]) and scrolls():
+                _following = false
                 _set_pan(Vector2(_press["pan"]) - moved * _stretch / float(k))
             return
         # A tap's tag runs its time out: a touch screen sends motion with a
@@ -3803,6 +3862,7 @@ func _on_stage_input(event: InputEvent) -> void:
         if step.has(event.button_index):
             stage.accept_event()
             hide_tag()
+            _following = false
             _set_pan(_pan + step[event.button_index])
 
 
