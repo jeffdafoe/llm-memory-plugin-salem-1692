@@ -4253,7 +4253,7 @@ func renderPayOffers(b *strings.Builder, offers []sim.PayOfferWarrantReason, nam
 					owed = fmt.Sprintf("%d %s on the order", sf.OwedQty, sf.OwedNoun)
 					yetToMake = ", which you have yet to make"
 				}
-				if sf.Held-sf.Reserved <= 0 {
+				if sf.Held-sf.Reserved-sf.Kept <= 0 {
 					fmt.Fprintf(b, "owe %s%s", owed, yetToMake)
 				} else {
 					fmt.Fprintf(b, "owe %s — all of them, handed over together once you have them", owed)
@@ -4325,10 +4325,29 @@ func heldPhrase(item sim.ItemKind, sf StockShortfall, nouns itemNouns) string {
 		return "no " + sf.Noun
 	case sf.Reserved >= sf.Held:
 		return nouns.counted(item, sf.Held) + ", but every one is owed on earlier orders"
+	case sf.Kept > 0 && sf.Reserved > 0:
+		return fmt.Sprintf("%s, %d of them owed on earlier orders and %d %s", nouns.counted(item, sf.Held), sf.Reserved, sf.Kept, keptForPhrase(sf.KeptWhy))
+	case sf.Kept >= sf.Held:
+		return nouns.counted(item, sf.Held) + ", " + keptForPhrase(sf.KeptWhy)
+	case sf.Kept > 0:
+		return fmt.Sprintf("%s, %d of them %s", nouns.counted(item, sf.Held), sf.Kept, keptForPhrase(sf.KeptWhy))
 	case sf.Reserved > 0:
 		return fmt.Sprintf("%s, %d of them owed on earlier orders", nouns.counted(item, sf.Held), sf.Reserved)
 	default:
 		return "only " + nouns.counted(item, sf.Held)
+	}
+}
+
+// keptForPhrase says what the seller keeps a good for, in the words of his carry line
+// (spokenForAnnotation).
+func keptForPhrase(why sim.SpokenForReason) string {
+	switch why {
+	case sim.SpokenForGarment:
+		return "your own clothes"
+	case sim.SpokenForUpkeep:
+		return "for the farm's upkeep"
+	default:
+		return "kept to work with"
 	}
 }
 

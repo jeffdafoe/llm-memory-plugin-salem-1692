@@ -5001,11 +5001,18 @@ func stockShortNoun(def *sim.ItemKindDef, kind sim.ItemKind) string {
 // (qty × consumers) against what is held less what Ready orders already reserve
 // (sim.ReadyOrderQtyReserved), so a seller whose stock is all owed on earlier
 // orders is short here exactly when accept would treat him as short.
+//
+// What he keeps for his own use counts too, but only on an offer he could take as an
+// order (LLM-1424). There accept leaves the kept units with him and mints an order
+// (isCommissionOrder), so the garment maker wearing his only waistcoat is short of
+// one. On any other offer accept hands the kept units over, so he is not short: that
+// they are not for trade is on his carry line, and selling them is his choice.
 func buildPayOfferShortfalls(snap *sim.Snapshot, offers []sim.PayOfferWarrantReason, actorID sim.ActorID, actorSnap *sim.ActorSnapshot) map[sim.LedgerID]StockShortfall {
 	if snap == nil || actorSnap == nil || len(offers) == 0 {
 		return nil
 	}
 	reckon := newReckoner(snap, actorID)
+	spokenFor := sim.SpokenFor(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, actorID, actorSnap))
 	var out map[sim.LedgerID]StockShortfall
 	for _, o := range offers {
 		consumers := len(o.ConsumerIDs)
@@ -5018,14 +5025,19 @@ func buildPayOfferShortfalls(snap *sim.Snapshot, offers []sim.PayOfferWarrantRea
 			// An offer for several goods (LLM-1316) moves whole or not at all, so
 			// name every good that stops it.
 			for _, ln := range o.Lines {
-				if g, bites := goodShortfall(snap, actorID, actorSnap, ln.ItemKind, ln.Qty, consumers); bites {
+				if g, bites := goodShortfall(snap, actorID, actorSnap, ln.ItemKind, ln.Qty, consumers, sim.SpokenForClaim{}); bites {
 					sf.Goods = append(sf.Goods, g)
 				}
 			}
 			short = len(sf.Goods) > 0
 		} else {
-			sf, short = goodShortfall(snap, actorID, actorSnap, o.Item, o.Qty, consumers)
-			if short && sim.CommissionableOffer(snap.Recipes, snap.ItemKinds, actorSnap.RestockPolicy, o.Item, false, o.ConsumeNow, len(o.PayItems) > 0) {
+			toOrder := sim.CommissionableOffer(snap.Recipes, snap.ItemKinds, actorSnap.RestockPolicy, o.Item, false, o.ConsumeNow, len(o.PayItems) > 0)
+			var kept sim.SpokenForClaim
+			if toOrder {
+				kept = spokenFor[o.Item]
+			}
+			sf, short = goodShortfall(snap, actorID, actorSnap, o.Item, o.Qty, consumers, kept)
+			if short && toOrder {
 				sf.Owed = true
 				sf.OwedQty = o.Qty * consumers
 				sf.Ready = reckon.forOffer([]lotGood{{kind: o.Item, units: sf.OwedQty}})
@@ -5047,9 +5059,11 @@ func buildPayOfferShortfalls(snap *sim.Snapshot, offers []sim.PayOfferWarrantRea
 }
 
 // goodShortfall is one good's part of buildPayOfferShortfalls: what the seller
-// holds of kind and how much of that is owed, and whether qty × consumers is more
-// than they have free.
-func goodShortfall(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSnapshot, kind sim.ItemKind, qty, consumers int) (StockShortfall, bool) {
+// holds of kind, how much of that is owed and how much is kept for use, and whether
+// qty × consumers is more than they have free. claim is what the seller's reservation
+// holds back of kind; the zero claim means accept would hand the kept units over, so
+// they count as free.
+func goodShortfall(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSnapshot, kind sim.ItemKind, qty, consumers int, claim sim.SpokenForClaim) (StockShortfall, bool) {
 	def := snap.ItemKinds[kind]
 	if def != nil && def.HasCapability("service") {
 		return StockShortfall{}, false // no inventory backing — stock is meaningless
@@ -5062,10 +5076,11 @@ func goodShortfall(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Actor
 	if reserved < 0 || reserved > held {
 		reserved = held // only held units can be spoken for; saturation reads as all of them
 	}
-	if qty*consumers <= held-reserved {
+	kept := min(claim.Qty-claim.Owed, held-reserved)
+	if qty*consumers <= held-reserved-kept {
 		return StockShortfall{}, false
 	}
-	return StockShortfall{Item: kind, Held: held, Reserved: reserved, Noun: stockShortNoun(def, kind)}, true
+	return StockShortfall{Item: kind, Held: held, Reserved: reserved, Kept: kept, KeptWhy: claim.Reason, Noun: stockShortNoun(def, kind)}, true
 }
 
 // orderTotalQty is the goods an order owes across every recipient (Qty ×
@@ -5835,15 +5850,14 @@ func buildPayOffersForMe(snap *sim.Snapshot, subject sim.ActorID, resolvedThisTi
 	// LLM-357: the deposit is only HONORED when the offer resolves to a
 	// commission at accept (depositChargeForEntry re-checks isCommissionOrder).
 	// Carry it onto the seller's decision cue ONLY when the offer is currently
-	// commission-shaped — the seller produces this good and is short of it — so an
+	// commission-shaped — the seller produces this good and cannot spare it — so an
 	// in-stock sale (delivered in full at accept) or a lodging/service offer isn't
 	// mis-rendered as "N down as a deposit".
-	seller := snap.Actors[subject]
 	offers := make([]sim.PayOfferWarrantReason, 0, len(ids))
 	for _, id := range ids {
 		e := snap.PayLedger[id]
 		deposit := 0
-		if offerIsCommissionShaped(seller, e) {
+		if e.Deposit > 0 && offerIsCommissionShaped(snap, subject, e) {
 			deposit = e.Deposit
 		}
 		offers = append(offers, sim.PayOfferWarrantReason{
@@ -5867,17 +5881,21 @@ func buildPayOffersForMe(snap *sim.Snapshot, subject sim.ActorID, resolvedThisTi
 }
 
 // offerIsCommissionShaped reports whether a pending pay offer would resolve to a
-// commission at accept — the seller produces the good and is currently short of
-// it, so accept can't deliver in full. Mirrors the sim isCommissionOrder core
-// (coin-only, non-gift, non-consume-now, producer, stock-short) using snapshot
-// data, so the seller's decision cue frames a deposit as a deposit only when the
-// deal really is made-to-order. Raw inventory (no reservation subtraction), like
-// orderAwaitingMake. LLM-357.
-func offerIsCommissionShaped(seller *sim.ActorSnapshot, e *sim.PayLedgerEntry) bool {
-	if seller == nil || e == nil || e.IsGift || e.ConsumeNow || len(e.PayItems) > 0 {
+// commission at accept: it is sim's isCommissionOrder over the snapshot, so the
+// seller's decision cue frames a deposit as a deposit only when accept would charge
+// one. Both take the offer-shape and kind rules from sim.CommissionableOffer and the
+// stock from the shared reservation (sim.SpareQty): units owed to other buyers or
+// kept for the seller's own use do not cover this offer (LLM-1424). LLM-357.
+// TestOfferIsCommissionShaped_MatchesAccept ties the two together.
+func offerIsCommissionShaped(snap *sim.Snapshot, sellerID sim.ActorID, e *sim.PayLedgerEntry) bool {
+	if snap == nil || e == nil {
 		return false
 	}
-	if seller.RestockPolicy == nil || !seller.RestockPolicy.Produces(e.ItemKind) {
+	seller := snap.Actors[sellerID]
+	if seller == nil {
+		return false
+	}
+	if !sim.CommissionableOffer(snap.Recipes, snap.ItemKinds, seller.RestockPolicy, e.ItemKind, e.IsGift, e.ConsumeNow, len(e.PayItems) > 0) {
 		return false
 	}
 	consumers := len(e.ConsumerIDs)
@@ -5887,7 +5905,8 @@ func offerIsCommissionShaped(seller *sim.ActorSnapshot, e *sim.PayLedgerEntry) b
 	if e.Qty <= 0 || e.Qty > math.MaxInt/consumers {
 		return false
 	}
-	return seller.Inventory[e.ItemKind] < e.Qty*consumers
+	spokenFor := sim.SpokenFor(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, sellerID, seller))
+	return sim.SpareQty(seller.Inventory, spokenFor, e.ItemKind) < e.Qty*consumers
 }
 
 // buildLaborOffersForMe scans snap.LaborLedger for the still-pending labor

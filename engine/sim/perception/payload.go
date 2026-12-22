@@ -1031,7 +1031,12 @@ type StockShortfall struct {
 	// than Held). A seller holding stock that is all spoken for is short too, and
 	// the line says why (LLM-1026).
 	Reserved int
-	Noun     string
+	// Kept is how many of the other units the seller keeps for his own use, and
+	// KeptWhy what for. Set only on an offer he could take as an order, because only
+	// there does accept leave them with him (LLM-1424).
+	Kept    int
+	KeptWhy sim.SpokenForReason
+	Noun    string
 	// Owed is set when accepting would not bounce but take the coin now and leave
 	// the seller owing the goods: a commission (LLM-338) on a good the seller
 	// makes. The line must then say what accepting commits to (LLM-1026); a bare
