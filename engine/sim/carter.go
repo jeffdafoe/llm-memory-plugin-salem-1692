@@ -682,6 +682,7 @@ func settleCarterBuyLeg(w *World, carter, holder *Actor, leg *CarterLeg, now tim
 		HuddleID:         carter.CurrentHuddleID,
 		CounterpartyName: holder.DisplayName,
 		Amount:           price,
+		Bought:           []ItemKindQty{{Kind: leg.Good, Qty: qty}},
 	}
 	if _, err := AppendActionLogEntry(entry).Fn(w); err != nil {
 		log.Printf("sim/carter: append action log for %s: %v", carter.DisplayName, err)
@@ -824,7 +825,7 @@ func CarterBoughtNarration(carterName, lot string, price int, offerClosed bool) 
 	if offerClosed {
 		done += ", and your offer to the carter is closed"
 	}
-	return carterName + " bought " + lot + " from you for " + formatPayment(price, nil) +
+	return carterName + " bought " + lot + " from you for " + formatPayment(nil, price, nil) +
 		" — the coin is in your purse and the goods have left your stock. " + done + "; nothing more is owed either way."
 }
 

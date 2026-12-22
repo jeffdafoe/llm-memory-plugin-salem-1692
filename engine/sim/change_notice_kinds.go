@@ -148,17 +148,28 @@ type LaborUnpaidChange struct {
 	CounterpartyName string // "" when the employer is gone (the worker's fallback name)
 	Reward           int
 	rewardItems      []ItemKindQty
+	// payment is the wage in words, "1 jug of milk and 12 coins". Line has no item
+	// catalog to make them from, so inWords does it: when the notice is made, and when
+	// a start reads it back. It is not saved, as the reward and its items are.
+	payment string
 }
 
-// NewLaborUnpaidChange builds the payload with its own copy of the reward items.
-func NewLaborUnpaidChange(laborID LaborID, role, counterpartyName string, reward int, rewardItems []ItemKindQty) LaborUnpaidChange {
+// NewLaborUnpaidChange builds the payload with its own copy of the reward items. kinds
+// is the item catalog.
+func NewLaborUnpaidChange(kinds map[ItemKind]*ItemKindDef, laborID LaborID, role, counterpartyName string, reward int, rewardItems []ItemKindQty) LaborUnpaidChange {
 	return LaborUnpaidChange{
 		LaborID:          laborID,
 		Role:             role,
 		CounterpartyName: counterpartyName,
 		Reward:           reward,
 		rewardItems:      append([]ItemKindQty(nil), rewardItems...),
-	}
+	}.inWords(kinds)
+}
+
+// inWords returns the notice with its wage in the words of the item catalog.
+func (c LaborUnpaidChange) inWords(kinds map[ItemKind]*ItemKindDef) LaborUnpaidChange {
+	c.payment = formatPayment(kinds, c.Reward, c.rewardItems)
+	return c
 }
 
 // storedLaborUnpaid is the saved form. encoding/json does not see the unexported items.
@@ -203,10 +214,14 @@ func (LaborUnpaidChange) Kind() NoticeKind { return NoticeKindLaborUnpaid }
 
 // Line is the party's sentence, the same one its labor_unpaid row carries.
 func (c LaborUnpaidChange) Line() string {
-	if c.Role == "employer" {
-		return LaborUnpaidEmployerNarration(c.CounterpartyName, c.Reward, c.rewardItems)
+	payment := c.payment
+	if payment == "" { // read back, and not yet put in words (rehydrateNoticesOnLoad)
+		payment = formatPayment(nil, c.Reward, c.rewardItems)
 	}
-	return LaborUnpaidWorkerNarration(c.CounterpartyName, c.Reward, c.rewardItems)
+	if c.Role == "employer" {
+		return LaborUnpaidEmployerNarration(c.CounterpartyName, payment)
+	}
+	return LaborUnpaidWorkerNarration(c.CounterpartyName, payment)
 }
 
 // LaborLapsedChange is one party's side of a promised job that never began (LLM-1352,

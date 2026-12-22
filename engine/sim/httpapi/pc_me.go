@@ -808,17 +808,17 @@ func renderActionLogEntry(snap *sim.Snapshot, e sim.ActionLogEntry) (speaker, te
 			if to == "" {
 				to = "someone"
 			}
-			return name, name + " gives " + to + " " + sim.FormatPayment(0, e.PayItems) + " as a gift.", "act", true
+			return name, name + " gives " + to + " " + sim.FormatPayment(snap.ItemKinds, 0, e.PayItems) + " as a gift.", "act", true
 		}
 		if e.CounterpartyName == "" {
 			return name, name + " makes a payment.", "act", true
 		}
 		line := name + " pays " + e.CounterpartyName
 		if e.Amount > 0 || len(e.PayItems) > 0 {
-			line += " " + sim.FormatPayment(e.Amount, e.PayItems)
+			line += " " + sim.FormatPayment(snap.ItemKinds, e.Amount, e.PayItems)
 		}
-		if e.Text != "" {
-			line += " for " + e.Text
+		if goods := e.ForWords(snap.ItemKinds); goods != "" {
+			line += " for " + goods
 		}
 		return name, line + ".", "act", true
 	case sim.ActionTypeCollected:
@@ -959,10 +959,10 @@ func renderActionLogEntry(snap *sim.Snapshot, e sim.ActionLogEntry) (speaker, te
 		}
 		line := name + " offers " + e.CounterpartyName
 		if e.Amount > 0 || len(e.PayItems) > 0 {
-			line += " " + sim.FormatPayment(e.Amount, e.PayItems)
+			line += " " + sim.FormatPayment(snap.ItemKinds, e.Amount, e.PayItems)
 		}
-		if e.Text != "" {
-			line += " for " + e.Text
+		if goods := e.ForWords(snap.ItemKinds); goods != "" {
+			line += " for " + goods
 		}
 		return name, line + ".", "act", true
 	case sim.ActionTypeDeclined:

@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // labor_commands.go — LLM-26 Command Fns for the service-for-pay flow on top of
@@ -82,7 +83,7 @@ type LaborSolicitResult struct {
 // when work started immediately (on-site hire / workless employer), or EnRoute
 // with a zero WorkingUntil when the worker must first relocate to the workplace
 // (LLM-229 — the window is unknown until they arrive). Payment is the
-// pre-formatted reward phrase ("5 coins", "1 porridge and 2 coins" — LLM-225)
+// pre-formatted reward phrase ("5 coins", "1 bowl of porridge and 2 coins" — LLM-225)
 // so the harness steer can name the full terms without re-formatting
 // (formatPayment is sim-internal).
 //
@@ -703,12 +704,12 @@ func offerWorkCannotCoverError(w *World, employer *Actor, offer *LaborOffer) err
 	case shortOnCoins && len(missing) > 0:
 		return fmt.Errorf(
 			"you have only %s and cannot spare the %s you offered as pay — offer a wage you can hand over when the work is done.",
-			laborCoinsPhrase(employer.Coins), formatPayment(0, missing),
+			laborCoinsPhrase(employer.Coins), formatPayment(w.ItemKinds, 0, missing),
 		)
 	case len(missing) > 0:
 		return fmt.Errorf(
 			"you cannot spare the %s you offered as pay — offer goods you can spare, coins, or both.",
-			formatPayment(0, missing),
+			formatPayment(w.ItemKinds, 0, missing),
 		)
 	default:
 		return fmt.Errorf(
@@ -937,7 +938,7 @@ func AcceptWorkSaying(callerID ActorID, laborID LaborID, say string, hasNewNews 
 				EmployerName:     employer.DisplayName,
 				AcceptorIsWorker: offer.EmployerInitiated(),
 				Reward:           offer.Reward,
-				Payment:          formatPayment(offer.Reward, offer.RewardItems),
+				Payment:          formatPayment(w.ItemKinds, offer.Reward, offer.RewardItems),
 				WorkingUntil:     resultWorkingUntil,
 				StartsWhen:       LaborStartProse(offer.StartsAt, at, w.Settings.Location),
 				Announced:        announced,
@@ -970,7 +971,7 @@ func laborAcceptTerminal(w *World, offer *LaborOffer, terminal LaborTerminalStat
 		EmployerName:     actorDisplayName(w, offer.EmployerID),
 		AcceptorIsWorker: offer.EmployerInitiated(),
 		Reward:           offer.Reward,
-		Payment:          formatPayment(offer.Reward, offer.RewardItems),
+		Payment:          formatPayment(w.ItemKinds, offer.Reward, offer.RewardItems),
 	}
 }
 
@@ -1157,24 +1158,34 @@ func recordLaborInteractions(w *World, offer *LaborOffer, terminal LaborTerminal
 		}
 	}
 	// The payment phrase names both legs of the reward — "5 coins",
-	// "1 porridge", "1 porridge and 2 coins" (formatPayment, LLM-225) — so an
+	// "1 bowl of porridge", "1 bowl of porridge and 2 coins" (formatPayment, LLM-225) — so an
 	// in-kind promise is remembered as concretely as a coin one, including in
 	// the stiffed-worker facts.
-	payment := formatPayment(offer.Reward, offer.RewardItems)
-	var workerFact, employerFact string
-	switch workerKind {
-	case InteractionWorkFellThrough:
-		workerFact = offer.lapse.factFor(LaborRoleWorker, employerName)
-		employerFact = offer.lapse.factFor(LaborRoleEmployer, workerName)
-	case InteractionWorked:
-		workerFact, employerFact = laborCompletedFacts(workerName, employerName, payment, workedMin)
-	case InteractionWorkedUnpaid:
-		workerFact, employerFact = laborUnpaidFacts(workerName, employerName, payment, workedMin)
-	case InteractionWorkDeclinedBy:
-		workerFact, employerFact = laborDeclinedFacts(workerName, employerName, payment)
-	case InteractionDeclinedWork:
-		workerFact, employerFact = laborOfferDeclinedFacts(workerName, employerName, payment)
+	facts := func(payment string) (workerFact, employerFact string) {
+		switch workerKind {
+		case InteractionWorkFellThrough:
+			lapse := *offer.lapse
+			if lapse.Payment != "" {
+				lapse.Payment = payment
+			}
+			return lapse.factFor(LaborRoleWorker, employerName), lapse.factFor(LaborRoleEmployer, workerName)
+		case InteractionWorked:
+			return laborCompletedFacts(workerName, employerName, payment, workedMin)
+		case InteractionWorkedUnpaid:
+			return laborUnpaidFacts(workerName, employerName, payment, workedMin)
+		case InteractionWorkDeclinedBy:
+			return laborDeclinedFacts(workerName, employerName, payment)
+		default: // InteractionDeclinedWork, the only other kind the switch above sets
+			return laborOfferDeclinedFacts(workerName, employerName, payment)
+		}
 	}
+	// A wage of many goods can make the sentence longer than a fact may be. Then it
+	// names fewer of them, so that the fact is not cut in the middle.
+	most := mostNamedGoods(func(most int) bool {
+		workerFact, employerFact := facts(formatPaymentNaming(w.ItemKinds, offer.Reward, offer.RewardItems, most))
+		return max(utf8.RuneCountInString(workerFact), utf8.RuneCountInString(employerFact)) <= MaxSalientFactTextLen
+	})
+	workerFact, employerFact := facts(formatPaymentNaming(w.ItemKinds, offer.Reward, offer.RewardItems, most))
 
 	if _, err := RecordInteraction(offer.WorkerID, offer.EmployerID, workerKind, workerFact, at).Fn(w); err != nil {
 		log.Printf("sim.finalizeLaborTerminal: RecordInteraction worker→employer %q→%q: %v", offer.WorkerID, offer.EmployerID, err)

@@ -339,7 +339,7 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	// turns — together they are the actor's short-term memory of the scene,
 	// and the action trail is what makes a self-loop (leave ↔ bounce back)
 	// visible to the model.
-	renderSelfActions(&ephemeral, p.SelfActions, p.RenderedAt)
+	renderSelfActions(&ephemeral, p.SelfActions, p.RenderedAt, p.ItemNouns)
 	if p.CourtQuestion == nil { // it has the whole hearing in its place, at the end
 		renderRecentConversation(&ephemeral, p.RecentConversation, p.RenderedAt)
 	}
@@ -3241,13 +3241,13 @@ func countWord(n int) string {
 // person; an entry whose type has no phrasing here should not have passed the
 // build-side selfActionTrailTypes filter, but is skipped defensively. Empty
 // list skips the section.
-func renderSelfActions(b *strings.Builder, actions []SelfActionView, renderedAt time.Time) {
+func renderSelfActions(b *strings.Builder, actions []SelfActionView, renderedAt time.Time, nouns itemNouns) {
 	if len(actions) == 0 {
 		return
 	}
 	wrote := false
 	for _, a := range actions {
-		line := selfActionLine(a)
+		line := selfActionLine(a, nouns)
 		if line == "" {
 			continue
 		}
@@ -3271,7 +3271,7 @@ func renderSelfActions(b *strings.Builder, actions []SelfActionView, renderedAt 
 // (the interval stamp follows). Degrades on missing counterparty/amount the
 // same way the talk-panel narration does. Returns "" for a type it can't
 // phrase.
-func selfActionLine(a SelfActionView) string {
+func selfActionLine(a SelfActionView, nouns itemNouns) string {
 	coins := func(n int) string {
 		if n == 1 {
 			return "1 coin"
@@ -3297,17 +3297,17 @@ func selfActionLine(a SelfActionView) string {
 			if to == "" {
 				to = "someone"
 			}
-			return "You gave " + to + " " + sim.FormatPayment(0, a.PayItems) + " as a gift"
+			return "You gave " + to + " " + formatOfferPayment(0, a.PayItems, nouns) + " as a gift"
 		}
 		if a.CounterpartyName == "" {
 			return "You made a payment"
 		}
 		line := "You paid " + sanitizeInline(a.CounterpartyName)
 		// LLM-374: render the full tender — coins AND any barter goods — so a
-		// pay_with_item settlement doesn't read as coins-only. FormatPayment
+		// pay_with_item settlement doesn't read as coins-only. formatOfferPayment
 		// yields "4 coins and 3 cheese", "3 cheese", or "4 coins" as appropriate.
 		if a.Amount > 0 || len(a.PayItems) > 0 {
-			line += " " + sim.FormatPayment(a.Amount, a.PayItems)
+			line += " " + formatOfferPayment(a.Amount, a.PayItems, nouns)
 		}
 		if a.Text != "" {
 			before := " for "

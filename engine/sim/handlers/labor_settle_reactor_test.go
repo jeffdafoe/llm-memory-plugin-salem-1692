@@ -319,10 +319,10 @@ func TestSubscriber_LaborUnpaid_EmployerGoneBeforeSweep(t *testing.T) {
 // exercise the narration fallbacks so a missing counterparty never renders a
 // dangling possessive ("'s work for you is done").
 func TestLaborSettledNarrationFallbacks(t *testing.T) {
-	if got := sim.LaborSettledWorkerNarration("", 5, nil); !strings.Contains(got, "your employer") {
+	if got := sim.LaborSettledWorkerNarration(&sim.World{}, "", 5, nil); !strings.Contains(got, "your employer") {
 		t.Errorf("worker narration with empty name = %q, want the 'your employer' fallback", got)
 	}
-	if got := sim.LaborSettledEmployerNarration("", 5, nil); !strings.HasPrefix(got, "Your hired worker's work") {
+	if got := sim.LaborSettledEmployerNarration(&sim.World{}, "", 5, nil); !strings.HasPrefix(got, "Your hired worker's work") {
 		t.Errorf("employer narration with empty name = %q, want the 'Your hired worker' fallback", got)
 	}
 }

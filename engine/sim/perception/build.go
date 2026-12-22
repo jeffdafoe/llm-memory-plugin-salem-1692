@@ -4659,7 +4659,7 @@ func buildSelfActions(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 		}
 		out = append(out, SelfActionView{
 			ActionType:       e.ActionType,
-			Text:             e.Text,
+			Text:             e.ForWords(snap.ItemKinds),
 			CounterpartyName: e.CounterpartyName,
 			Amount:           e.Amount,
 			PayItems:         append([]sim.ItemKindQty(nil), e.PayItems...),

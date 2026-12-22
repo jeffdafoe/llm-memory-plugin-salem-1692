@@ -1,0 +1,27 @@
+# Your turn
+
+## Since your last turn
+(nothing specific — this is a routine check-in)
+
+
+## You
+Coins in your purse: 20.
+You are carrying: sacks of flour (x6), flasks of water (x2).
+
+## Around you
+You are inside the Scott Farm, with Lewis Walker.
+It is morning in the village.
+It is about 8:15 in the morning.
+
+## Coin between you and those here, this past week
+- No coin has passed between you and Lewis Walker.
+
+## What you've recently done
+Most recent first.
+- You gave Lewis Walker 2 flasks of water as a gift (5m ago)
+- You paid Lewis Walker 2 bars of iron and 3 coins for 1 sack of flour and 2 flasks of water (10m ago)
+- You paid Lewis Walker 1 bar of iron for 1 flask of water (15m ago)
+- You paid Lewis Walker 52 coins for 5 sacks of flour (20m ago)
+- You paid Lewis Walker 4 coins for a night's lodging (25m ago)
+
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

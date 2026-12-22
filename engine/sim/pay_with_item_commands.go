@@ -2603,8 +2603,8 @@ func CounterPay(callerID ActorID, ledgerID LedgerID, counterAmount int, counterP
 			// social move — worth capturing on both sides.
 			buyerName := actorDisplayName(w, entry.BuyerID)
 			sellerName := actorDisplayName(w, entry.SellerID)
-			buyerFact := payCounteredFactText(buyerName, sellerName, entry.Amount, entry.PayItems, counterAmount, resolvedCounterItems, entry.SaleLines(), normalizedMessage, true)
-			sellerFact := payCounteredFactText(buyerName, sellerName, entry.Amount, entry.PayItems, counterAmount, resolvedCounterItems, entry.SaleLines(), normalizedMessage, false)
+			buyerFact := payCounteredFactText(w.ItemKinds, buyerName, sellerName, entry.Amount, entry.PayItems, counterAmount, resolvedCounterItems, entry.SaleLines(), normalizedMessage, true)
+			sellerFact := payCounteredFactText(w.ItemKinds, buyerName, sellerName, entry.Amount, entry.PayItems, counterAmount, resolvedCounterItems, entry.SaleLines(), normalizedMessage, false)
 			if _, err := RecordInteraction(entry.BuyerID, entry.SellerID, InteractionCounteredBy, buyerFact, at).Fn(w); err != nil {
 				log.Printf("sim.CounterPay: RecordInteraction buyer→seller %q→%q: %v", entry.BuyerID, entry.SellerID, err)
 			}
@@ -3291,51 +3291,6 @@ func resolvePayItems(w *World, actorID ActorID, tool string, payItems []PayItemI
 	return resolved, nil
 }
 
-// formatPayment renders an offer's payment terms as prose for SalientFact
-// memory and perception lines: coins, goods, or both. ZBBS-HOME-393.
-//
-//	formatPayment(5, nil)                       → "5 coins"
-//	formatPayment(0, [{nails,5}])               → "5 nails"
-//	formatPayment(3, [{nails,5}])               → "5 nails and 3 coins"
-//	formatPayment(3, [{nails,5},{hammer,2}])    → "5 nails, 2 hammers and 3 coins"
-//
-// Returns "nothing" only for an all-empty payment, a state the intake
-// gates reject — so callers always get a non-empty phrase in practice.
-func formatPayment(amount int, payItems []ItemKindQty) string {
-	parts := make([]string, 0, len(payItems)+1)
-	for _, pi := range payItems {
-		parts = append(parts, fmt.Sprintf("%d %s", pi.Qty, pi.Kind))
-	}
-	if amount > 0 {
-		coins := "coins"
-		if amount == 1 {
-			coins = "coin"
-		}
-		parts = append(parts, fmt.Sprintf("%d %s", amount, coins))
-	}
-	switch len(parts) {
-	case 0:
-		return "nothing"
-	case 1:
-		return parts[0]
-	case 2:
-		return parts[0] + " and " + parts[1]
-	default:
-		return strings.Join(parts[:len(parts)-1], ", ") + " and " + parts[len(parts)-1]
-	}
-}
-
-// FormatPayment is the exported wrapper over formatPayment (LLM-374). The
-// settlement renderers live in other packages — the third-person Village feed
-// in httpapi (renderActionLogEntry) and the first-person self-trail in
-// perception (selfActionLine) — and both need to phrase a Paid action's full
-// coins-and/or-goods tender identically to the in-package offer/counter lines.
-// A thin wrapper keeps those cross-package callers on the one canonical
-// formatter without exporting the internal name or duplicating the logic.
-func FormatPayment(amount int, payItems []ItemKindQty) string {
-	return formatPayment(amount, payItems)
-}
-
 // effectivePayConsumerCount returns max(1, len(consumerIDs)). Empty
 // consumer set = buyer is implicit single consumer.
 func effectivePayConsumerCount(consumerIDs []ActorID) int {
@@ -3558,8 +3513,8 @@ func finalizePayLedgerTerminal(
 	if terminal == PayTerminalStateDeclined {
 		buyerName := actorDisplayName(w, entry.BuyerID)
 		sellerName := actorDisplayName(w, entry.SellerID)
-		buyerFact := payDeclinedFactText(buyerName, sellerName, entry.Amount, entry.PayItems, entry.SaleLines(), message, true)
-		sellerFact := payDeclinedFactText(buyerName, sellerName, entry.Amount, entry.PayItems, entry.SaleLines(), message, false)
+		buyerFact := payDeclinedFactText(w.ItemKinds, buyerName, sellerName, entry.Amount, entry.PayItems, entry.SaleLines(), message, true)
+		sellerFact := payDeclinedFactText(w.ItemKinds, buyerName, sellerName, entry.Amount, entry.PayItems, entry.SaleLines(), message, false)
 		if _, err := RecordInteraction(entry.BuyerID, entry.SellerID, InteractionPayDeclinedBy, buyerFact, at).Fn(w); err != nil {
 			log.Printf("sim.finalizePayLedgerTerminal: RecordInteraction buyer→seller %q→%q: %v", entry.BuyerID, entry.SellerID, err)
 		}
@@ -4366,8 +4321,8 @@ func commitPayTransfer(
 	// signal they need.
 	buyerName := buyer.DisplayName
 	sellerName := seller.DisplayName
-	buyerFact := payAcceptedFactText(buyerName, sellerName, entry.Amount, charge, entry.PayItems, entry.SaleLines(), len(entry.ConsumerIDs), forText, true)
-	sellerFact := payAcceptedFactText(buyerName, sellerName, entry.Amount, charge, entry.PayItems, entry.SaleLines(), len(entry.ConsumerIDs), forText, false)
+	buyerFact := payAcceptedFactText(w.ItemKinds, buyerName, sellerName, entry.Amount, charge, entry.PayItems, entry.SaleLines(), len(entry.ConsumerIDs), forText, true)
+	sellerFact := payAcceptedFactText(w.ItemKinds, buyerName, sellerName, entry.Amount, charge, entry.PayItems, entry.SaleLines(), len(entry.ConsumerIDs), forText, false)
 	if _, err := RecordInteraction(entry.BuyerID, entry.SellerID, InteractionPaid, buyerFact, at).Fn(w); err != nil {
 		log.Printf("sim.commitPayTransfer: RecordInteraction buyer→seller %q→%q: %v", entry.BuyerID, entry.SellerID, err)
 	}
@@ -4616,13 +4571,13 @@ func actorDisplayName(w *World, id ActorID) string {
 // with-item transfer. The two sides share the same shape with subject /
 // object pronouns flipped via buyerSide.
 //
-//	buyerSide=true:  "I paid Aldous 5 coins for 2 stew." / with consumers:
-//	                  "I paid Aldous 5 coins for 2 stew × 3."
-//	buyerSide=false: "Hannah paid me 5 coins for 2 stew."
+//	buyerSide=true:  "I paid Aldous 5 coins for 2 bowls of stew." / with consumers:
+//	                  "I paid Aldous 5 coins for 2 bowls of stew × 3."
+//	buyerSide=false: "Hannah paid me 5 coins for 2 bowls of stew."
 //
-// payItems folds the barter goods into the payment phrase via formatPayment
+// payItems folds the barter goods into the payment phrase via formatPaymentNaming
 // ("5 nails", "5 nails and 3 coins"), so a goods trade reads "I paid Aldous
-// 5 nails for 2 stew." (ZBBS-HOME-393).
+// 5 nails for 2 bowls of stew." (ZBBS-HOME-393).
 //
 // charge is the coin that moved now. It is below amount only for a deposit
 // (depositChargeForEntry), and the fact then names both: "I paid Aldous a deposit
@@ -4631,74 +4586,71 @@ func actorDisplayName(w *World, id ActorID) string {
 //
 // forText is folded in as " for <trim>" before the final period when
 // non-empty (mirrors PR B's payFactText).
-func payAcceptedFactText(buyerName, sellerName string, amount, charge int, payItems []ItemKindQty, goods []QuoteLine, consumerCount int, forText string, buyerSide bool) string {
+func payAcceptedFactText(kinds map[ItemKind]*ItemKindDef, buyerName, sellerName string, amount, charge int, payItems []ItemKindQty, goods []QuoteLine, consumerCount int, forText string, buyerSide bool) string {
 	subject, object, verb := buyerName, sellerName, "paid"
 	if buyerSide {
 		subject = "I"
 	} else {
 		object = "me"
 	}
-	payment := formatPayment(amount, payItems)
-	if charge < amount {
-		payment = fmt.Sprintf("a deposit of %s toward the %s agreed", formatPayment(charge, nil), payment)
+	note := "."
+	if forText = strings.TrimSpace(forText); forText != "" {
+		note = " for " + forText + "."
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "%s %s %s %s%s", subject, verb, object, payment, forGoodsFact(goods, consumerCount))
-	forText = strings.TrimSpace(forText)
-	if forText != "" {
-		fmt.Fprintf(&b, " for %s", forText)
-	}
-	b.WriteString(".")
-	return b.String()
+	return fitPayFact(note, func(most int) string {
+		payment := formatPaymentNaming(kinds, amount, payItems, most)
+		if charge < amount {
+			payment = fmt.Sprintf("a deposit of %s toward the %s agreed", formatPayment(nil, charge, nil), payment)
+		}
+		return fmt.Sprintf("%s %s %s %s%s", subject, verb, object, payment, forGoodsFact(kinds, goods, consumerCount, most))
+	})
 }
 
 // payDeclinedFactText renders a SalientFact for a declined offer.
 //
-//	buyerSide=true:  "Aldous declined my offer of 5 coins for 2 stew."
+//	buyerSide=true:  "Aldous declined my offer of 5 coins for 2 bowls of stew."
 //	                  + " Reason: <reason>." when reason non-empty.
-//	buyerSide=false: "I declined Hannah's offer of 5 coins for 2 stew."
+//	buyerSide=false: "I declined Hannah's offer of 5 coins for 2 bowls of stew."
 //	                  + " Reason: <reason>." when reason non-empty.
 //
 // payItems folds the barter goods into the offer phrase (ZBBS-HOME-393).
-func payDeclinedFactText(buyerName, sellerName string, amount int, payItems []ItemKindQty, goods []QuoteLine, reason string, buyerSide bool) string {
-	offer := formatPayment(amount, payItems)
-	var b strings.Builder
-	if buyerSide {
-		fmt.Fprintf(&b, "%s declined my offer of %s%s", sellerName, offer, forGoodsFact(goods, 1))
-	} else {
-		fmt.Fprintf(&b, "I declined %s's offer of %s%s", buyerName, offer, forGoodsFact(goods, 1))
-	}
+func payDeclinedFactText(kinds map[ItemKind]*ItemKindDef, buyerName, sellerName string, amount int, payItems []ItemKindQty, goods []QuoteLine, reason string, buyerSide bool) string {
+	note := "."
 	if reason != "" {
-		fmt.Fprintf(&b, ". Reason: %s", reason)
+		note = ". Reason: " + reason + "."
 	}
-	b.WriteString(".")
-	return b.String()
+	return fitPayFact(note, func(most int) string {
+		offer := formatPaymentNaming(kinds, amount, payItems, most) + forGoodsFact(kinds, goods, 1, most)
+		if buyerSide {
+			return fmt.Sprintf("%s declined my offer of %s", sellerName, offer)
+		}
+		return fmt.Sprintf("I declined %s's offer of %s", buyerName, offer)
+	})
 }
 
 // payCounteredFactText renders a SalientFact for a counter.
 //
-//	buyerSide=true:  "Aldous countered my offer of 5 coins for 2 stew with 7 coins."
+//	buyerSide=true:  "Aldous countered my offer of 5 coins for 2 bowls of stew with 7 coins."
 //	                  + " Note: <message>." when message non-empty.
-//	buyerSide=false: "I countered Hannah's offer of 5 coins for 2 stew with 7 coins."
+//	buyerSide=false: "I countered Hannah's offer of 5 coins for 2 bowls of stew with 7 coins."
 //	                  + " Note: <message>." when message non-empty.
 //
 // originalPayItems / counterPayItems fold the barter goods into the offer
 // and counter phrases respectively (ZBBS-HOME-393), so a goods haggle reads
-// "Aldous countered my offer of 5 nails for 2 stew with 6 nails."
-func payCounteredFactText(buyerName, sellerName string, originalAmount int, originalPayItems []ItemKindQty, counterAmount int, counterPayItems []ItemKindQty, goods []QuoteLine, message string, buyerSide bool) string {
-	offer := formatPayment(originalAmount, originalPayItems)
-	counter := formatPayment(counterAmount, counterPayItems)
-	var b strings.Builder
-	if buyerSide {
-		fmt.Fprintf(&b, "%s countered my offer of %s%s with %s", sellerName, offer, forGoodsFact(goods, 1), counter)
-	} else {
-		fmt.Fprintf(&b, "I countered %s's offer of %s%s with %s", buyerName, offer, forGoodsFact(goods, 1), counter)
-	}
+// "Aldous countered my offer of 5 nails for 2 bowls of stew with 6 nails."
+func payCounteredFactText(kinds map[ItemKind]*ItemKindDef, buyerName, sellerName string, originalAmount int, originalPayItems []ItemKindQty, counterAmount int, counterPayItems []ItemKindQty, goods []QuoteLine, message string, buyerSide bool) string {
+	note := "."
 	if message != "" {
-		fmt.Fprintf(&b, ". Note: %s", message)
+		note = ". Note: " + message + "."
 	}
-	b.WriteString(".")
-	return b.String()
+	return fitPayFact(note, func(most int) string {
+		offer := formatPaymentNaming(kinds, originalAmount, originalPayItems, most) + forGoodsFact(kinds, goods, 1, most)
+		counter := formatPaymentNaming(kinds, counterAmount, counterPayItems, most)
+		if buyerSide {
+			return fmt.Sprintf("%s countered my offer of %s with %s", sellerName, offer, counter)
+		}
+		return fmt.Sprintf("I countered %s's offer of %s with %s", buyerName, offer, counter)
+	})
 }
 
 // quoteTakeKeptForUseError refuses a quote take whose goods the seller now

@@ -115,7 +115,7 @@ func TestRenderSelfActions_PhrasingAndStamps(t *testing.T) {
 		{ActionType: sim.ActionTypePaid, CounterpartyName: "Joseph Scott", Amount: 4, PayItems: []sim.ItemKindQty{{Kind: "cheese", Qty: 3}}, Text: "5x flour", At: renderedAt.Add(-5 * time.Minute)},
 		{ActionType: sim.ActionTypePaid, At: renderedAt.Add(-6 * time.Minute)},
 		{ActionType: sim.ActionTypePaid, CounterpartyName: "Lewis Walker", PayItems: []sim.ItemKindQty{{Kind: "flour", Qty: 1}, {Kind: "water", Qty: 1}}, IsGift: true, At: renderedAt.Add(-7 * time.Minute)},
-	}, renderedAt)
+	}, renderedAt, nil)
 	out := b.String()
 	for _, want := range []string{
 		"## What you've recently done",
@@ -174,7 +174,7 @@ func TestSelfActions_PaymentByCourtOrder(t *testing.T) {
 				ActionType: sim.ActionTypePaid, CounterpartyName: "John Ellis", Amount: 2, Text: "carrot"})
 			snap := &sim.Snapshot{PublishedAt: now, ActionLog: log}
 			var b strings.Builder
-			renderSelfActions(&b, buildSelfActions(snap, "josiah", &sim.ActorSnapshot{}), now)
+			renderSelfActions(&b, buildSelfActions(snap, "josiah", &sim.ActorSnapshot{}), now, nil)
 			want := "## What you've recently done\nMost recent first.\n- You paid John Ellis 2 coins for carrot (60s ago)\n" + tc.want + "\n"
 			if b.String() != want {
 				t.Errorf("the payer reads:\n%s\nwant:\n%s", b.String(), want)
@@ -290,7 +290,7 @@ func TestRenderSelfActions_FoundShutNamesDeadEnd(t *testing.T) {
 	renderSelfActions(&b, []SelfActionView{
 		{ActionType: sim.ActionTypeWalked, Text: "General Store", FoundShut: true, At: renderedAt.Add(-2 * time.Minute)},
 		{ActionType: sim.ActionTypeWalked, Text: "Inn", At: renderedAt.Add(-5 * time.Minute)},
-	}, renderedAt)
+	}, renderedAt, nil)
 	out := b.String()
 	if want := "- You went to the General Store but found it shut, no one tending it (2m ago)"; !strings.Contains(out, want) {
 		t.Errorf("missing FoundShut phrasing %q in:\n%s", want, out)

@@ -1,6 +1,7 @@
 package sim_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -533,10 +534,18 @@ func TestNotice_RefusesUndeliverablePayloads(t *testing.T) {
 // after the record does not change the recorded line.
 func TestNotice_LaborPayloadIsImmutable(t *testing.T) {
 	items := []sim.ItemKindQty{{Kind: "milk", Qty: 1}}
-	c := sim.NewLaborUnpaidChange(1, "employer", "Abraham Warren", 12, items)
-	before := c.Line()
+	c := sim.NewLaborUnpaidChange(nil, 1, "employer", "Abraham Warren", 12, items)
+	// The saved form has the items themselves; the line has only the words made of them.
+	saved := func() string {
+		raw, err := json.Marshal(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.Line() + string(raw)
+	}
+	before := saved()
 	items[0] = sim.ItemKindQty{Kind: "cheese", Qty: 9}
-	if after := c.Line(); after != before {
+	if after := saved(); after != before {
 		t.Errorf("the payload changed with the producer's slice: %q then %q", before, after)
 	}
 }

@@ -144,6 +144,9 @@ func (w *World) rehydrateNoticesOnLoad(ctx context.Context) error {
 			log.Printf("sim/notice: dropping a saved notice of %s (%s), kind %q: %v", a.DisplayName, a.ID, s.Kind, err)
 			continue
 		}
+		if c, ok := data.(LaborUnpaidChange); ok {
+			data = c.inWords(w.ItemKinds)
+		}
 		a.Notices = append(a.Notices, ChangeNotice{ID: w.nextNoticeSeq(), OccurredAt: s.OccurredAt, Asleep: s.Asleep, Data: data})
 	}
 	return nil

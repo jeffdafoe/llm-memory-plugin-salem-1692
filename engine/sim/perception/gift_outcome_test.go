@@ -112,7 +112,7 @@ func TestGiftOutcome_EveryTerminalState(t *testing.T) {
 			if want := "1. " + tc.want + " (just now)\n"; !strings.Contains(got, want) {
 				t.Errorf("the line is not %q:\n%s", want, got)
 			}
-			if strings.Contains(got, "## How your gift offers ended") || strings.Count(got, gift) != 1 {
+			if strings.Contains(got, "## How your gift offers ended") || strings.Count(got, tc.want) != 1 {
 				t.Errorf("the line and the section both tell it:\n%s", got)
 			}
 
