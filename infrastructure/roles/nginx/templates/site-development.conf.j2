@@ -1,14 +1,8 @@
+# Development host: forwards the API to the local engine. It does not serve the
+# game client.
 server {
     listen 80;
     server_name {{ server_name }};
-
-    root {{ project_root }}/clients/landing;
-    index index.html;
-
-    # Landing page (root)
-    location = / {
-        index index.html;
-    }
 
     # API — proxy to Go engine
     location /api/ {
@@ -23,17 +17,7 @@ server {
         return 301 /api/;
     }
 
-    # Terminal client
-    location /terminal/ {
-        alias {{ project_root }}/clients/terminal/dist/;
-    }
-
-    location = /terminal {
-        return 301 /terminal/;
-    }
-
-    # Landing page fallback
     location / {
-        try_files $uri $uri/ =404;
+        return 404;
     }
 }
