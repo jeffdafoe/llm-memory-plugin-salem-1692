@@ -102,9 +102,8 @@ func renderDoorNotes(b *strings.Builder, notes []DoorNoteView, now time.Time) {
 		b.WriteString("## Notes at your door\n")
 	}
 	for _, n := range notes {
-		body, _ := sanitizeText(n.Body, doorNoteBodyMaxBytes)
-		fmt.Fprintf(b, "A note addressed to you is tucked in the door, from %s, left %s: \"%s\"\n",
-			sanitizeInline(n.AuthorName), doorNoteAge(n.LeftAt, now), body)
+		fmt.Fprintf(b, "A note addressed to you is tucked in the door, from %s, left %s: %s\n",
+			sanitizeInline(n.AuthorName), doorNoteAge(n.LeftAt, now), sim.QuoteWords(n.Body))
 	}
 	b.WriteString("\n")
 }
