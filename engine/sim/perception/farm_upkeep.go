@@ -295,12 +295,15 @@ func renderFarmUpkeep(b *strings.Builder, v *FarmUpkeepView) {
 			// A shovel offer already stands with the co-present seller — bide, don't
 			// re-offer (the LLM-64 co-present-offer guard).
 			renderCoPresentBuyPending(b, v.CoPresentSeller, "shovel")
-		case v.Block == copresentBuyBlockedNoStock, v.Block == copresentBuyBlockedCoin, v.Block == copresentBuyBlockedTerms:
+		case v.Block.holdsOff():
 			// LLM-299: seller has no stock / the purse can't take it on (conserve or an
 			// insufficient-funds fail) / the negotiation has dead-ended — soften to a
 			// hold-off instead of goading the buy, so it never contradicts the "## Restocking"
 			// hold-off advice.
 			renderCoPresentBuySoften(b, v.CoPresentSeller, "shovels", v.Block)
+		case v.Block == copresentBuyToOrder:
+			fmt.Fprintf(b, "You need %s to set the farm right for the season. ", shovels)
+			renderCoPresentBuyToOrder(b, v.CoPresentSeller, "shovels", sim.ShovelItemKind, v.Pay)
 		case v.SellerStock > 0 && v.SellerStock < v.ShovelsShort:
 			// LLM-299: he can't cover the whole shortfall — cap the ask at what he holds so
 			// the "qty up to N" never exceeds his stock.

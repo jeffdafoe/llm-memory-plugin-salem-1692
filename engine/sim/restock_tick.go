@@ -300,7 +300,8 @@ func restockCuesWithheld(w *World, a *Actor, now time.Time) bool {
 //
 // "Qualifying vendor" mirrors the shared structural-vendorship scan
 // (perception/consumable_vendors.go eachVendorOffer) + the LLM-252 supplier
-// gate: a non-PC actor with a resolvable workplace holding qty>0, not wholesale-
+// gate: a non-PC actor with a resolvable workplace holding qty>0 (some to spare, or a
+// good he makes to order, LLM-1424), not wholesale-
 // gated for this buyer (LLM-223/252), and supplying the item at FIRST HAND
 // (ProducesOrForages) or via the distributor — never a fellow reseller's retail
 // stock. Runs on the world goroutine over live state; perception runs the same
@@ -327,6 +328,11 @@ func actorHasBuyPath(w *World, a *Actor, item ItemKind, now time.Time) bool {
 		if !vendor.RestockPolicy.ProducesOrForages(item) && !ActorIsDistributor(w.VillageObjects, vendor.WorkStructureID) {
 			continue // LLM-252: first-hand suppliers (or the distributor) only
 		}
+		// LLM-1424: he must have some to spare, or make it to order (the cue's
+		// vendorOffer.canSupply). Last of the vendor tests: it reads his orders.
+		if !vendorCanSupply(w, vendor, item) {
+			continue
+		}
 		// Co-present seller: pay_with_item resolves this very tick, and the cue's
 		// buy-here imperative renders without consulting the walk-to drops.
 		// DisplayName is required because coPresentSellerForItem can't name a
@@ -349,6 +355,16 @@ func actorHasBuyPath(w *World, a *Actor, item ItemKind, now time.Time) bool {
 		return true
 	}
 	return false
+}
+
+// vendorCanSupply reports whether a buyer who can wait gets item from vendor: from what
+// he can spare, or made to order.
+func vendorCanSupply(w *World, vendor *Actor, item ItemKind) bool {
+	if CommissionableKind(w.Recipes, w.ItemKinds, vendor.RestockPolicy, item) {
+		return true
+	}
+	spare, _ := sellerSpareStock(w, vendor, item)
+	return spare > 0
 }
 
 // buyerCanTransact reports whether the buyer has the MEANS to pay this vendor for

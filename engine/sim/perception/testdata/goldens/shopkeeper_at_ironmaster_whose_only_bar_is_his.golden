@@ -1,0 +1,28 @@
+# Your turn
+
+## Since your last turn
+(nothing specific — this is a routine check-in)
+
+
+## You
+Coins in your purse: 120.
+
+## Around you
+You are inside the Bloomery, with Malcolm Reid.
+It is morning in the village.
+It is about 10:30 in the morning.
+
+You keep your trade at the General Store (destination: general_store) — you can head back there whenever you wish.
+
+## Coin between you and those here, this past week
+- No coin has passed between you and Malcolm Reid.
+
+## Orders you're waiting on
+- #7: Malcolm Reid owes you 1 bar of iron — expires in 360 minutes
+
+## Restocking
+Your shop stock of these bought-in goods is running low. You choose how much to buy.
+- You have 0 bar iron on hand and room for 20 more at the most. It is generally worth about 5 coins each — pay much above that and you're overpaying.
+  - Malcolm Reid is here with you and has no bar iron to spare just now beyond what you have already ordered. Your order is still to be handed over — do not pay for it again.
+
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

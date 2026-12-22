@@ -26,11 +26,24 @@ import (
 type copresentBuyBlock int
 
 const (
-	copresentBuyOK             copresentBuyBlock = iota // seller has stock and a deal is plausible — goad the buy
-	copresentBuyBlockedNoStock                          // seller holds nothing right now (defensive — coPresentSellerForItem's qty>0 gate normally prevents it)
-	copresentBuyBlockedCoin                             // conserve mode or an empty purse — coins must recover before this buy can close
-	copresentBuyBlockedTerms                            // repeated declines / unfilled offers this huddle — the deal isn't meeting; try later
+	copresentBuyOK              copresentBuyBlock = iota // seller has stock and a deal is plausible — goad the buy
+	copresentBuyBlockedNoStock                           // seller can neither spare nor make one (defensive — coPresentSellerForItem's canSupply gate normally prevents it)
+	copresentBuyBlockedCoin                              // conserve mode or an empty purse — coins must recover before this buy can close
+	copresentBuyBlockedTerms                             // repeated declines / unfilled offers this huddle — the deal isn't meeting; try later
+	copresentBuyBlockedOwnOrder                          // seller has none to spare, and the buyer's own order with him is still to be handed over
+	copresentBuyToOrder                                  // seller has none to spare but makes the good — offer the buyer an order (LLM-1424)
 )
+
+// holdsOff reports whether the block tells the buyer not to buy now, which
+// renderCoPresentBuySoften words. The other two, copresentBuyOK and copresentBuyToOrder,
+// both name the pay_with_item call.
+func (c copresentBuyBlock) holdsOff() bool {
+	switch c {
+	case copresentBuyBlockedNoStock, copresentBuyBlockedCoin, copresentBuyBlockedTerms, copresentBuyBlockedOwnOrder:
+		return true
+	}
+	return false
+}
 
 // copresentStandoffDeclineThreshold is how many seller declines / unfilled-offer
 // failures to the same co-present seller in the current huddle mark the negotiation as
@@ -46,12 +59,18 @@ const (
 const copresentStandoffDeclineThreshold = sim.SaleStandoffDeclineThreshold
 
 // classifyCoPresentBuy resolves, for a seller of kind sharing the buyer's huddle, the
-// seller's live stock of that item and whether the buy is worth goading. Shared by the
+// count of that item he can spare and whether the buy is worth goading. The spare count
+// leaves out what he owes other buyers and what he keeps for his own use (sim.SpareQty);
+// the buyer reads the number and not the reason, which is the seller's to tell (LLM-1424). Shared by the
 // nail repair-buy (buildStallRepairBuy) and the shovel farm-upkeep buy (buildFarmUpkeep)
 // so both run one situation-aware mechanism. Callers invoke it only once a seller is
 // co-present and no offer is already standing (the pending-offer bide steer wins first).
 // The block is chosen in priority order:
-//   - no stock (defensive; coPresentSellerForItem's qty>0 gate normally keeps this >=1),
+//   - none to spare, and the buyer has an order with him still to be handed over. Live
+//     2026-12-18 Josiah Thorne read "Malcolm Reid can spare only 1", which was the bar he
+//     had already paid for, and offered for it again. It comes before the coin arms,
+//     because it is so whatever is in the purse,
+//   - none to spare and not his to make (defensive; coPresentSellerForItem leaves him out),
 //   - the working-capital gate telling this keeper to hold off (merchantConserve — the
 //     same signal the "## Restocking" hold-off rides, so the two cues can never contradict),
 //     which reads as a coin block,
@@ -61,22 +80,43 @@ const copresentStandoffDeclineThreshold = sim.SaleStandoffDeclineThreshold
 //     kept saying "Buy it now … goods you carry (pay_items)" to a keeper whose every good the
 //     intake gate refuses, and a refused offer mints no ledger entry, so the standoff arm
 //     below could never latch and the goad rode every tick (the Hannah↔Josiah treadmill),
-//   - a recent negotiation with the seller has dead-ended (coPresentBuyStandoff → coin/terms).
+//   - a recent negotiation with the seller has dead-ended (coPresentBuyStandoff → coin/terms),
+//   - none to spare, but he makes it: an order. Only coin buys one (sim.CommissionableOffer),
+//     so a buyer with goods and no coin reads as a coin block here.
 func classifyCoPresentBuy(snap *sim.Snapshot, buyer sim.ActorID, buyerSnap *sim.ActorSnapshot, seller sim.ActorID, kind sim.ItemKind) (int, copresentBuyBlock) {
-	stock := 0
+	stock, makes := 0, false
 	if s := snap.Actors[seller]; s != nil {
-		stock = s.Inventory[kind]
+		stock = sim.SpareQty(s.Inventory, sim.SpokenFor(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, seller, s)), kind)
+		makes = sim.CommissionableKind(snap.Recipes, snap.ItemKinds, s.RestockPolicy, kind)
 	}
 	switch {
-	case stock <= 0:
+	case stock <= 0 && hasOpenOrderWith(snap, buyer, seller, kind):
+		return stock, copresentBuyBlockedOwnOrder
+	case stock <= 0 && !makes:
 		return stock, copresentBuyBlockedNoStock
+	case stock <= 0 && buyerSnap.SpendableCoins() <= 0:
+		return stock, copresentBuyBlockedCoin
 	case merchantConserve(snap, buyer, buyerSnap).Active:
 		return stock, copresentBuyBlockedCoin
 	case buyerSnap.SpendableCoins() <= 0 && !sim.HoldsBarterableGoodsExcept(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, buyer, buyerSnap), kind):
 		return stock, copresentBuyBlockedCoin
-	default:
-		return stock, coPresentBuyStandoff(snap, buyer, seller, buyerSnap.CurrentHuddleID, kind)
 	}
+	block := coPresentBuyStandoff(snap, buyer, seller, buyerSnap.CurrentHuddleID, kind)
+	if block == copresentBuyOK && stock <= 0 {
+		block = copresentBuyToOrder
+	}
+	return stock, block
+}
+
+// hasOpenOrderWith reports whether the buyer has a paid order of kind with this seller
+// that he has not handed over yet.
+func hasOpenOrderWith(snap *sim.Snapshot, buyer, seller sim.ActorID, kind sim.ItemKind) bool {
+	for _, o := range snap.Orders {
+		if o != nil && o.State == sim.OrderStateReady && o.BuyerID == buyer && o.SellerID == seller && o.Item == kind {
+			return true
+		}
+	}
+	return false
 }
 
 // coPresentBuyStandoff classifies how the buyer's offers of kind to the co-present
@@ -152,6 +192,10 @@ func renderCoPresentBuySoften(b *strings.Builder, seller, itemLabel string, bloc
 		// helper now serves restock goods (sage, milk) as well as the smith-forged nails
 		// and shovels, so no "still forging" verb that only fits a smith.
 		fmt.Fprintf(b, "%s is here with you but has no %s to spare just now — come back once he has more rather than pressing him for stock he hasn't got.\n", s, itemLabel)
+	case copresentBuyBlockedOwnOrder:
+		// His own order, so he may know this much; whatever else the seller owes stays
+		// unsaid (LLM-1424).
+		fmt.Fprintf(b, "%s is here with you and has no %s to spare just now beyond what you have already ordered. Your order is still to be handed over — do not pay for it again.\n", s, itemLabel)
 	case copresentBuyBlockedCoin:
 		// The purse can't take this on (conserve mode, or an offer already failed for want
 		// of coin) — soften to a hold-off that harmonizes with the "## Restocking" advice
@@ -165,10 +209,10 @@ func renderCoPresentBuySoften(b *strings.Builder, seller, itemLabel string, bloc
 }
 
 // renderCoPresentBuyCapped writes the partial-fill arm: the seller can't cover the whole
-// shortfall, so name what he holds and cap the pay_with_item "qty up to N" at his stock
+// shortfall, so name what he can spare and cap the pay_with_item "qty up to N" at that
 // instead of goading the full shortfall for stock he can't deliver (the live case: the
 // buyer needed 5 nails, the smith held only 1). itemLabel is the plural item noun; stock is
-// the seller's live count. Item-neutral "come back once he has more" (LLM-308) — no
+// the seller's spare count. Item-neutral "come back once he has more" (LLM-308) — no
 // forge-specific verb, so the arm reads for a restock good as well as a forged one. Inputs
 // are sanitized here, so callers pass raw snapshot strings.
 func renderCoPresentBuyCapped(b *strings.Builder, seller, itemLabel string, kind sim.ItemKind, stock int, pay PayAvailability) {
@@ -179,6 +223,25 @@ func renderCoPresentBuyCapped(b *strings.Builder, seller, itemLabel string, kind
 	}
 	fmt.Fprintf(b, "%s can spare only %d just now, so buy what he has and come back for the rest once he has more. ", sanitizeInline(seller), stock)
 	renderCoPresentBuy(b, seller, itemLabel, kind, stock, pay)
+}
+
+// renderCoPresentBuyToOrder writes the arm for a seller with none to spare who makes the
+// good (LLM-1424): the buyer can order some, and gets them when they are made. It names
+// no "up to" count, because no stock bounds it and the errand above already says how many
+// she needs. Coins only: accept takes no order paid in goods (sim.CommissionableOffer).
+// Inputs are sanitized here, so callers pass raw snapshot strings.
+func renderCoPresentBuyToOrder(b *strings.Builder, seller, itemLabel string, kind sim.ItemKind, pay PayAvailability) {
+	s, label := sanitizeInline(seller), sanitizeInline(itemLabel)
+	fmt.Fprintf(b, "%s is here with you and has no %s to spare just now, but makes more to order. ", s, label)
+	switch pay {
+	case PayAvailable:
+		fmt.Fprintf(b, "You can place an order — call pay_with_item with seller \"%s\", item \"%s\", the qty you need, a payment in coins (amount), with consume_now false, and your handoff line in say. Do not speak first: speaking ends your turn, and the offer would never be made. If they take the order, they hand it over once it is made.\n",
+			s, sanitizeInline(string(kind)))
+	case PayWalking:
+		fmt.Fprintf(b, "You are walking — call stop first if you want to order from %s now.\n", s)
+	default:
+		fmt.Fprintf(b, "You cannot order from %s just now.\n", s)
+	}
 }
 
 // PayAvailability is whether the subject can call pay_with_item this turn
@@ -221,12 +284,5 @@ func payAvailabilityOf(p Payload) PayAvailability {
 // seller named in a bide or hold-off line does not reopen the tool (LLM-1007);
 // TestCoPresentBuyActionableMatchesRender pins each renderer to it.
 func coPresentBuyActionable(seller string, pending bool, block copresentBuyBlock) bool {
-	if seller == "" || pending {
-		return false
-	}
-	switch block {
-	case copresentBuyBlockedNoStock, copresentBuyBlockedCoin, copresentBuyBlockedTerms:
-		return false
-	}
-	return true
+	return seller != "" && !pending && !block.holdsOff()
 }

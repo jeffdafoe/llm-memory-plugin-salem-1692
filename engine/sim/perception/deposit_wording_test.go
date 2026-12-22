@@ -22,18 +22,19 @@ type spareStockCase struct {
 	barter     bool
 	item       sim.ItemKind // "" is nail; "widget" is not his to make
 	order      bool         // accept takes it as an order, so a deposit counts
+	sold       bool         // accept hands the goods over and charges the whole price
 }
 
 var spareStockCases = []spareStockCase{
-	{name: "owes none, holds enough", held: 3, qty: 3},
+	{name: "owes none, holds enough", held: 3, qty: 3, sold: true},
 	{name: "owes none, holds too few", held: 2, qty: 3, order: true},
 	{name: "holds none", qty: 1, order: true},
-	{name: "owes some, the rest covers it", held: 5, owed: 2, qty: 3},
+	{name: "owes some, the rest covers it", held: 5, owed: 2, qty: 3, sold: true},
 	{name: "owes some, the rest does not cover it", held: 4, owed: 2, qty: 3, order: true},
 	{name: "owes all", held: 1, owed: 1, qty: 1, order: true},
 	{name: "owes more than he holds", held: 1, owed: 4, qty: 1, order: true},
 	{name: "wears his only one", held: 1, worn: true, qty: 1, order: true},
-	{name: "wears one, has another", held: 2, worn: true, qty: 1},
+	{name: "wears one, has another", held: 2, worn: true, qty: 1, sold: true},
 	{name: "wears one, owes one", held: 2, owed: 1, worn: true, qty: 1, order: true},
 	{name: "owes all, not his to make", held: 1, owed: 1, qty: 1, item: "widget"},
 	{name: "owes all, paid in goods", held: 1, owed: 1, qty: 1, barter: true},
@@ -111,8 +112,15 @@ func TestOfferIsCommissionShaped_MatchesAccept(t *testing.T) {
 				state, _ := st.(sim.PayLedgerState)
 				return outcome{state: state, paid: before - world.Actors["alice"].Coins}, nil
 			}).(outcome)
-			if tookDeposit := got.paid == 5; tookDeposit != tc.order {
-				t.Errorf("accept left state %q and took %d coins; the cue says deposit = %v", got.state, got.paid, tc.order)
+			wantPaid, wantState := 0, sim.PayLedgerStatePending // refused: the offer still waits for an answer
+			switch {
+			case tc.order:
+				wantPaid, wantState = 5, sim.PayLedgerStateAccepted
+			case tc.sold:
+				wantPaid, wantState = 18, sim.PayLedgerStateAccepted
+			}
+			if got.paid != wantPaid || got.state != wantState {
+				t.Errorf("accept left state %q and took %d coins, want %q and %d", got.state, got.paid, wantState, wantPaid)
 			}
 		})
 	}

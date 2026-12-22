@@ -23,7 +23,20 @@ type vendorOffer struct {
 	Structure   *sim.Structure
 	StructureID sim.StructureID
 	Kind        sim.ItemKind
-	Qty         int
+	// Spare is how many the vendor can sell now: held less what other buyers are owed
+	// and what he keeps for his own use (sim.SpareQty, LLM-1424). MakesToOrder says
+	// whether he can take an order for more. The scan yields a held good even when
+	// both say no; each reader decides what it needs.
+	Spare        int
+	MakesToOrder bool
+}
+
+// canSupply reports whether a buyer who can wait gets the good here: from the shelf, or
+// made to order. A shop whose every shovel is owed is still the place to go for one
+// (the LLM-619 defect was a maker who dropped off the list). Someone who means to eat
+// or wear the good now must read Spare instead.
+func (o vendorOffer) canSupply() bool {
+	return o.Spare > 0 || o.MakesToOrder
 }
 
 // eachVendorOffer is the shared structural-vendorship scan behind every "who
@@ -81,6 +94,7 @@ func eachVendorOffer(snap *sim.Snapshot, buyerID sim.ActorID, fn func(vendorOffe
 		if vendorIsWholesale && !anyWholesale {
 			continue
 		}
+		spokenFor := sim.SpokenFor(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, vendorID, vendor))
 		for kind, qty := range vendor.Inventory {
 			if qty <= 0 {
 				continue
@@ -93,7 +107,9 @@ func eachVendorOffer(snap *sim.Snapshot, buyerID sim.ActorID, fn func(vendorOffe
 				Structure:   st,
 				StructureID: vendor.WorkStructureID,
 				Kind:        kind,
-				Qty:         qty,
+
+				Spare:        sim.SpareQty(vendor.Inventory, spokenFor, kind),
+				MakesToOrder: sim.CommissionableKind(snap.Recipes, snap.ItemKinds, vendor.RestockPolicy, kind),
 			})
 		}
 	}
@@ -121,7 +137,7 @@ type vendorConsumable struct {
 // Vendorship is inferred STRUCTURALLY — v2 has no standing "vendor" capability
 // (v1's serve-tool attribute is gone; sales run through the buyer's
 // pay_with_item against a co-present seller). A vendor is a non-PC actor
-// stationed at a resolvable WorkStructureID who holds, qty>0, an item the
+// stationed at a resolvable WorkStructureID who can spare an item the
 // catalog says eases `need` on the immediate hit. The cue is surfaced at that
 // WORKPLACE, not the vendor's current location (ZBBS-HOME-299 decision): a
 // stable "this is where it's sold" signal, so it carries NO transient
@@ -139,6 +155,11 @@ func findVendorConsumables(snap *sim.Snapshot, buyerID sim.ActorID, need sim.Nee
 	}
 	var out []vendorConsumable
 	eachVendorOffer(snap, buyerID, func(o vendorOffer) {
+		// Only food he can spare, and an order will not do: the buyer is hungry now
+		// (LLM-1424). The Tavern keeps its last carrots for the stew.
+		if o.Spare <= 0 {
+			return
+		}
 		mag := itemNeedMagnitude(snap, o.Kind, need)
 		if mag <= 0 {
 			return
@@ -170,7 +191,8 @@ func findVendorConsumables(snap *sim.Snapshot, buyerID sim.ActorID, need sim.Nee
 // findWarmGarmentVendors returns the workplaces selling a warm garment (a
 // CapabilityWarms good — coat or cloak) — the vendor-gated destinations for the
 // cold "buy a coat" nudge (LLM-410). Built on the shared structural-vendorship
-// scan: any non-PC keeper holding a warms-capable good at a resolvable workplace,
+// scan: any non-PC keeper with a warms-capable good to spare at a resolvable workplace
+// (the coat he wears is not for sale, and one made to order warms nobody tonight),
 // one entry per structure (lowest VendorID the representative), sorted by label
 // then structure for a stable cue. Empty when nothing warm is for sale — which is
 // exactly what makes the nudge vendor-gated: no supply, no cue, so the steer never
@@ -191,7 +213,7 @@ func findWarmGarmentVendors(snap *sim.Snapshot) []RestockVendor {
 	best := map[sim.StructureID]pick{}
 	eachVendorOffer(snap, "", func(o vendorOffer) {
 		def := snap.ItemKinds[o.Kind]
-		if def == nil || !def.HasCapability(sim.CapabilityWarms) {
+		if o.Spare <= 0 || def == nil || !def.HasCapability(sim.CapabilityWarms) {
 			return
 		}
 		if cur, ok := best[o.StructureID]; ok && cur.vendorID <= o.VendorID {

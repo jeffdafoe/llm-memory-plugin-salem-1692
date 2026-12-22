@@ -975,8 +975,11 @@ func gatherCoPresentPeerOffers(snap *sim.Snapshot, actorID sim.ActorID, actorSna
 			_, acquainted = actorSnap.Acquaintances[peer.DisplayName]
 		}
 		label := descriptorLabel(peer.DisplayName, peer.Role, acquainted)
-		for kind, qty := range peer.Inventory {
-			if qty <= 0 {
+		// What he owes other buyers or keeps for his own work is not for her to buy
+		// (LLM-1424), as in the vendor scan.
+		spokenFor := sim.SpokenFor(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, peerID, peer))
+		for kind := range peer.Inventory {
+			if sim.SpareQty(peer.Inventory, spokenFor, kind) <= 0 {
 				continue
 			}
 			if peerIsWholesale && !wholesale.Allows(kind) {

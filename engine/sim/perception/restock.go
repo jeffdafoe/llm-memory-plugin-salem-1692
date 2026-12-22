@@ -232,7 +232,7 @@ type RestockItemView struct {
 
 	// SellerStock / Block are the LLM-308 co-present-buy situation awareness, shared with
 	// the nail repair-buy and shovel farm-upkeep buys via the classifier in copresent_buy.go.
-	// SellerStock is how many of this item CoPresentSeller holds right now (0 when none is
+	// SellerStock is how many of this item CoPresentSeller can spare right now (0 when none is
 	// co-present); Block selects whether renderRestocking issues the "Buy it now" imperative,
 	// caps its "qty up to N" at the seller's stock, or softens to a hold-off. Both are set only
 	// when a seller is co-present and no offer is already standing (PendingOfferToCoPresentSeller
@@ -938,7 +938,7 @@ func findItemVendors(snap *sim.Snapshot, buyerID sim.ActorID, buyerSnap *sim.Act
 	}
 	best := map[sim.StructureID]pick{}
 	eachVendorOffer(snap, buyerID, func(o vendorOffer) {
-		if o.Kind != itemKind {
+		if o.Kind != itemKind || !o.canSupply() {
 			return
 		}
 		if !isRestockSupplierOf(snap, o.VendorID, itemKind) {
@@ -1161,7 +1161,8 @@ func (sc coPresenceScope) presentInBuilding(other *sim.ActorSnapshot) bool {
 		(sc.rawScope != "" && other.InsideStructureID == sc.rawScope)
 }
 
-// coPresentSellerForItem returns the display name of a seller holding itemKind
+// coPresentSellerForItem returns the display name of a seller of itemKind (one who can
+// spare some, or makes it to order: vendorOffer.canSupply)
 // who is co-present with the reseller RIGHT NOW — i.e. a pay_with_item(seller: …)
 // for this item resolves this very tick. Co-presence is the exact precondition
 // pay_with_item resolves through withHuddleBootstrap (ZBBS-HOME-400): the pay call
@@ -1185,8 +1186,8 @@ func (sc coPresenceScope) presentInBuilding(other *sim.ActorSnapshot) bool {
 //
 // Returns ("", "") when the reseller is neither in a huddle nor in a structure
 // scope, or no co-present seller of itemKind has a usable display name.
-// Deterministic: lowest VendorID among the co-present sellers, so the named seller
-// is stable across snapshots. The id is returned alongside the name so the caller
+// Deterministic: lowest VendorID among the co-present sellers with some to spare, else
+// among those who make it to order, so the named seller is stable across snapshots. The id is returned alongside the name so the caller
 // can check for a standing offer to this exact seller (hasPendingOfferTo, LLM-64).
 // ZBBS-HOME-388.
 func coPresentSellerForItem(snap *sim.Snapshot, buyerID sim.ActorID, buyerSnap *sim.ActorSnapshot, itemKind sim.ItemKind) (string, sim.ActorID) {
@@ -1196,8 +1197,9 @@ func coPresentSellerForItem(snap *sim.Snapshot, buyerID sim.ActorID, buyerSnap *
 	}
 	var bestID sim.ActorID
 	var bestName string
+	bestHasSpare := false
 	eachVendorOffer(snap, buyerID, func(o vendorOffer) {
-		if o.Kind != itemKind {
+		if o.Kind != itemKind || !o.canSupply() {
 			return
 		}
 		if !isRestockSupplierOf(snap, o.VendorID, itemKind) {
@@ -1214,9 +1216,12 @@ func coPresentSellerForItem(snap *sim.Snapshot, buyerID sim.ActorID, buyerSnap *
 		if !sc.sellerCoPresent(seller) {
 			return
 		}
-		if bestID == "" || o.VendorID < bestID {
+		// One with the good to spare comes before one who would have to make it.
+		hasSpare := o.Spare > 0
+		if bestID == "" || (hasSpare && !bestHasSpare) || (hasSpare == bestHasSpare && o.VendorID < bestID) {
 			bestID = o.VendorID
 			bestName = seller.DisplayName
+			bestHasSpare = hasSpare
 		}
 	})
 	return bestName, bestID
@@ -1619,11 +1624,13 @@ func renderRestocking(b *strings.Builder, v *RestockingView) {
 		if it.CoPresentSeller != "" {
 			b.WriteString("\n  - ")
 			switch {
-			case it.Block == copresentBuyBlockedNoStock, it.Block == copresentBuyBlockedCoin, it.Block == copresentBuyBlockedTerms:
+			case it.Block.holdsOff():
 				// The negotiation has dead-ended (>=2 declines), the purse can't take it on, or
 				// he's out of stock — soften instead of goading the buy, so the cue stops
 				// pressing the seller into another no (the live 11-round sage standoff).
 				renderCoPresentBuySoften(b, it.CoPresentSeller, it.ItemLabel, it.Block)
+			case it.Block == copresentBuyToOrder:
+				renderCoPresentBuyToOrder(b, it.CoPresentSeller, it.ItemLabel, it.kind, v.Pay)
 			case it.SellerStock > 0 && it.SellerStock < headroom:
 				// He can't cover the whole headroom — cap the ask at what he holds so "qty up to
 				// N" never exceeds his stock (the live "buy it now … a qty up to 3" against a

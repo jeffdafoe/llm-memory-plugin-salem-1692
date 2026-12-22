@@ -628,6 +628,9 @@ func affordableConsumableVendorExists(w *World, a *Actor, need NeedKey) bool {
 			if qty <= 0 || !itemEasesNeed(w.ItemKinds[kind], need) {
 				continue
 			}
+			if spare, _ := sellerSpareStock(w, vendor, kind); spare <= 0 {
+				continue // LLM-1424: owed or kept, so the buy cue does not name it
+			}
 			recipe := w.Recipes[kind]
 			if recipe == nil || recipe.RetailPrice <= 0 || recipe.RetailPrice <= a.Coins {
 				return true

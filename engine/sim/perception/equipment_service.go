@@ -885,10 +885,14 @@ func renderWrightMaterialBuy(b *strings.Builder, v *WrightMaterialBuyView, pay P
 		switch {
 		case v.PendingOffer:
 			renderCoPresentBuyPending(b, v.CoPresentSeller, string(v.Material))
-		case v.Block == copresentBuyBlockedNoStock, v.Block == copresentBuyBlockedCoin, v.Block == copresentBuyBlockedTerms:
+		case v.Block.holdsOff():
 			renderCoPresentBuySoften(b, v.CoPresentSeller, plural, v.Block)
+		case v.RestockingBuysHere && v.Block == copresentBuyToOrder:
+			fmt.Fprintf(b, "%s is here with you and makes them to order — order them before you go to the work.\n", sanitizeInline(v.CoPresentSeller))
 		case v.RestockingBuysHere:
 			fmt.Fprintf(b, "%s is here with you and sells them — get them before you go to the work.\n", sanitizeInline(v.CoPresentSeller))
+		case v.Block == copresentBuyToOrder:
+			renderCoPresentBuyToOrder(b, v.CoPresentSeller, plural, v.Material, pay)
 		case v.SellerStock > 0 && v.SellerStock < v.Qty:
 			renderCoPresentBuyCapped(b, v.CoPresentSeller, plural, v.Material, v.SellerStock, pay)
 		default:

@@ -5198,11 +5198,12 @@ func buildRecentlyResolvedOffersFromMe(snap *sim.Snapshot, subject sim.ActorID, 
 	for _, id := range ids {
 		e := snap.PayLedger[id]
 		accepted := e.State == sim.PayLedgerStateAccepted
-		// LLM-296: for a CLOSE (not an accept), carry the seller's current on-hand
-		// of the bought kind so the render can name a stock shortfall as the
+		// LLM-296: for a CLOSE (not an accept), carry how many of the bought kind the
+		// seller can spare now (sim.SpareQty, LLM-1424) so the render can name a stock shortfall as the
 		// engine-known reason the deal fell through — the buyer's mirror of the
-		// seller-side "you hold only N" pay-offer cue. Read straight from the
-		// seller's snapshot inventory (0 when they hold none). LLM-303: name the
+		// seller-side "you hold only N" pay-offer cue. When he holds more than he can
+		// spare the line says "to spare" and not why: the reason is his to tell.
+		// LLM-303: name the
 		// shortfall for ANY real good the seller is short on, including zero held —
 		// the live case was a non-vendor seller holding no nails, whose bare "it's
 		// closed" left the buyer to re-offer into the void. Only a "service" kind
@@ -5210,12 +5211,17 @@ func buildRecentlyResolvedOffersFromMe(snap *sim.Snapshot, subject sim.ActorID, 
 		// its stock is meaningless. The render gates the annotation on the bite
 		// (Qty > stock), so a seller who holds enough carries the count but shows
 		// no shortfall.
-		sellerStock, sellerStocks, sellerStockNoun := 0, false, ""
-		var sellerShort []sim.QuoteLine
-		if seller := snap.Actors[e.SellerID]; !accepted && seller != nil {
+		sellerStocks, sellerStockNoun := false, ""
+		var sellerStock ShortGood
+		var sellerShort []ShortGood
+		seller := snap.Actors[e.SellerID]
+		var spokenFor map[sim.ItemKind]sim.SpokenForClaim
+		if !accepted && seller != nil {
+			spokenFor = sim.SpokenFor(snap.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, e.SellerID, seller))
 			for _, ln := range e.Lines {
-				if held := seller.Inventory[ln.ItemKind]; held < ln.Qty {
-					sellerShort = append(sellerShort, sim.QuoteLine{ItemKind: ln.ItemKind, Qty: held})
+				// Each person on the offer gets the line's quantity.
+				if g := shortGood(seller, spokenFor, ln.ItemKind); g.Spare < ln.Qty*max(1, len(e.ConsumerIDs)) {
+					sellerShort = append(sellerShort, g)
 				}
 			}
 		}
@@ -5226,9 +5232,9 @@ func buildRecentlyResolvedOffersFromMe(snap *sim.Snapshot, subject sim.ActorID, 
 			// (a non-nil snapshot) and the asked kind carries inventory (not a
 			// service) — otherwise fall back to the bare "it's closed" rather than
 			// assert a stock level we never inspected.
-			if seller := snap.Actors[e.SellerID]; seller != nil && !isService {
+			if seller != nil && !isService {
 				sellerStocks = true
-				sellerStock = seller.Inventory[e.ItemKind] // 0 when the seller holds none
+				sellerStock = shortGood(seller, spokenFor, e.ItemKind)
 				sellerStockNoun = stockShortNoun(def, e.ItemKind)
 			}
 		}
@@ -5246,13 +5252,20 @@ func buildRecentlyResolvedOffersFromMe(snap *sim.Snapshot, subject sim.ActorID, 
 			DeliveryPending: accepted && pendingByLedger[e.ID],
 			BalanceDue:      balanceByLedger[e.ID],
 			KeptUnits:       e.KeptUnits,
-			SellerStock:     sellerStock,
+			SellerStock:     sellerStock.Spare,
+			SellerHoldsMore: sellerStock.HoldsMore,
 			SellerStocks:    sellerStocks,
 			SellerStockNoun: sellerStockNoun,
 			SellerShort:     sellerShort,
 		})
 	}
 	return views
+}
+
+// shortGood is what a buyer may read of the seller's stock of kind.
+func shortGood(seller *sim.ActorSnapshot, spokenFor map[sim.ItemKind]sim.SpokenForClaim, kind sim.ItemKind) ShortGood {
+	spare := sim.SpareQty(seller.Inventory, spokenFor, kind)
+	return ShortGood{ItemKind: kind, Spare: spare, HoldsMore: seller.Inventory[kind] > spare}
 }
 
 // counterResponseWindow bounds how long a seller's counter is surfaced to the
