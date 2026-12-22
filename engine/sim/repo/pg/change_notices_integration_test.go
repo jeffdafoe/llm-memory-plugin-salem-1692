@@ -95,6 +95,13 @@ type noticeVillage struct {
 func newNoticeVillage(t *testing.T) *noticeVillage {
 	t.Helper()
 	f := newFixture(t)
+	// The start puts the wage of an unpaid job in words again, from this catalog.
+	milk := milkWords["milk"]
+	if _, err := f.Pool.Exec(t.Context(), `INSERT INTO item_kind (name, display_label, category, display_label_singular, display_label_plural)
+		VALUES ('milk', 'Milk', 'drink', $1, $2)
+		ON CONFLICT (name) DO UPDATE SET display_label_singular = $1, display_label_plural = $2`, milk.DisplayLabelSingular, milk.DisplayLabelPlural); err != nil {
+		t.Fatalf("seed the milk: %v", err)
+	}
 	v := &noticeVillage{t: t, f: f, repo: NewRepository(f.Pool), now: time.Now().UTC()}
 	w := checkpointableWorld(v.repo)
 	wake := v.now.Add(8 * time.Hour)

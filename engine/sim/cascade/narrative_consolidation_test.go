@@ -441,6 +441,8 @@ func TestBuildSoulDaySnapshot_StructureAndContent(t *testing.T) {
 				PayItems: []sim.ItemKindQty{{Kind: "flour", Qty: 2}, {Kind: "iron", Qty: 1}}},
 			{OccurredAt: time.Date(2026, 5, 17, 9, 50, 0, 0, time.UTC), ActionType: sim.ActionTypePaid, CounterpartyName: "Wendy", Amount: 4,
 				Text: "5x flour", Bought: []sim.ItemKindQty{{Kind: "flour", Qty: 5}}},
+			{OccurredAt: time.Date(2026, 5, 17, 9, 52, 0, 0, time.UTC), ActionType: sim.ActionTypePaid, CounterpartyName: "Wendy", Amount: 1,
+				PayItems: []sim.ItemKindQty{{Kind: "iron", Qty: 1}}, Text: "flour", Bought: []sim.ItemKindQty{{Kind: "flour", Qty: 1}}},
 			{OccurredAt: time.Date(2026, 5, 17, 9, 55, 0, 0, time.UTC), ActionType: sim.ActionTypePaid, CounterpartyName: "Wendy", Amount: 4, Text: "a night's lodging"},
 		},
 		ItemKinds: map[sim.ItemKind]*sim.ItemKindDef{
@@ -463,7 +465,8 @@ func TestBuildSoulDaySnapshot_StructureAndContent(t *testing.T) {
 		"- [May 16] paid\n",
 		"- [May 17] gave as a gift: 1 sack of flour, to Wendy\n",
 		"- [May 17] gave as a gift: 2 sacks of flour and 1 bar of iron, to Wendy\n",
-		"- [May 17] paid: 5 sacks of flour\n",
+		"- [May 17] paid: 4 coins for 5 sacks of flour, to Wendy\n",
+		"- [May 17] paid: 1 bar of iron and 1 coin for 1 sack of flour, to Wendy\n",
 		"- [May 17] paid: a night's lodging\n",
 		"People you have an impression of:",
 		"- Abigail: Quiet, polite.",
