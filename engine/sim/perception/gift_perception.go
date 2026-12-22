@@ -137,7 +137,8 @@ func buildSettledGiftsFromMe(snap *sim.Snapshot, subject sim.ActorID, subjectSna
 		return nil
 	}
 	ids := giftLedgerIDs(snap, func(e *sim.PayLedgerEntry) bool {
-		if !e.IsGift || e.BuyerID != subject {
+		// GivenAtOnce: the result of the give call told it already (LLM-1418).
+		if !e.IsGift || e.GivenAtOnce || e.BuyerID != subject {
 			return false
 		}
 		if e.State == sim.PayLedgerStatePending {

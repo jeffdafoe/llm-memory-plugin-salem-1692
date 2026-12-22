@@ -452,6 +452,11 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 			At:             e.At.UTC().Format(time.RFC3339),
 		}}, true
 	case *sim.PayWithItemResolved:
+		// A gift to a player has its own line (GiftReceivedNarrated). The client would
+		// word this frame as "0 coins for an item" (LLM-1418).
+		if e.GivenAtOnce {
+			return WireFrame{}, false
+		}
 		return WireFrame{Type: "pay_resolved", Data: payResolvedWireDTO{
 			LedgerID:       uint64(e.LedgerID),
 			BuyerID:        string(e.BuyerID),
@@ -797,6 +802,19 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 		return WireFrame{Type: "room_event", Data: roomEventWireDTO{
 			ActorID: string(e.ActorID),
 			Kind:    "court",
+			Text:    e.Text,
+			Private: true,
+			At:      e.At.UTC().Format(time.RFC3339),
+		}}, true
+	case *sim.GiftReceivedNarrated:
+		// LLM-1418: a villager gave the player goods. PRIVATE + actor-scoped, the
+		// stall_condition carrier. The pack itself is on the client's next pc/me poll.
+		if e.Text == "" {
+			return WireFrame{}, false
+		}
+		return WireFrame{Type: "room_event", Data: roomEventWireDTO{
+			ActorID: string(e.ActorID),
+			Kind:    "gift",
 			Text:    e.Text,
 			Private: true,
 			At:      e.At.UTC().Format(time.RFC3339),

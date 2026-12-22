@@ -273,6 +273,10 @@ type PayWithItemResolved struct {
 	// a backwards fact. LLM-555.
 	IsGift bool
 
+	// GivenAtOnce mirrors the entry's GivenAtOnce: a gift to a player, told to both
+	// sides already. It wakes nobody and goes to no client (LLM-1418).
+	GivenAtOnce bool
+
 	SceneID  SceneID
 	HuddleID HuddleID
 	At       time.Time

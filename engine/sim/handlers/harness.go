@@ -1833,6 +1833,13 @@ func commitResultContent(vc *ValidatedCall, cmdResult any) string {
 			return msg + " It finishes on its own while you work here — no need to produce again until it lands."
 		}
 	}
+	if vc.Name == "give" {
+		// A gift to a player is done at once (LLM-1418). The giver hears of it only
+		// here: no later line tells them.
+		if r, ok := cmdResult.(sim.GiftHandedOver); ok {
+			return fmt.Sprintf("[ok] You gave %s %s as a gift. The goods are in their pack now — there is no answer to wait for.", r.To, r.Goods)
+		}
+	}
 	if vc.Name == "speak" {
 		if args, ok := vc.DecodedArgs.(SpeakArgs); ok {
 			text := strings.TrimSpace(args.Text)
@@ -2531,7 +2538,8 @@ func genericCallKey(vc *ValidatedCall) (string, bool) {
 		return "", false
 	}
 	switch vc.Name {
-	case "deliver_order", "move_to", sendMessengerToolName: // a second send_messenger for one order is refused: he is out
+	case "deliver_order", "move_to", sendMessengerToolName, // a second send_messenger for one order is refused: he is out
+		"give": // a gift to a player is done at once, so a repeat would hand over the same goods again (LLM-1418)
 		// The action tools where a byte-identical repeat in one tick is provably
 		// useless: deliver_order cannot hand the same order over twice, and move_to
 		// to your current place (or a re-fire of the same destination) is a no-op.

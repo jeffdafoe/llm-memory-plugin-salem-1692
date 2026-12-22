@@ -2327,6 +2327,7 @@ func acceptPendingOffer(w *World, seller *Actor, entry *PayLedgerEntry, at time.
 		PayItems:       cloneItemKindQtys(entry.PayItems), // LLM-105: settled barter goods (audit)
 		TerminalState:  PayTerminalStateAccepted,
 		IsGift:         entry.IsGift,
+		GivenAtOnce:    entry.GivenAtOnce,
 		SceneID:        entry.SceneID,
 		HuddleID:       entry.HuddleID,
 		At:             at,
@@ -3531,6 +3532,7 @@ func finalizePayLedgerTerminal(
 		PayItems:       cloneItemKindQtys(entry.PayItems), // LLM-105: barter goods snapshot (mirrors entry; only Accepted drives the audit row)
 		TerminalState:  terminal,
 		IsGift:         entry.IsGift,
+		GivenAtOnce:    entry.GivenAtOnce,
 		Message:        message,
 		SceneID:        entry.SceneID,
 		HuddleID:       entry.HuddleID,
