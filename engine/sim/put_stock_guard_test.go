@@ -12,9 +12,9 @@ import (
 
 // TestPackEntriesArriveThroughPutStock reads the engine source and fails on goods that
 // reach a pack without Actor.putStock: a write to x.Inventory[…] other than -= or --,
-// a filled map put in x.Inventory, or maps.Copy into it. Such an arrival leaves Actor.BoughtFrom
-// standing, and the villager is then told that a gift or his own work was bought of
-// somebody (LLM-1462).
+// a filled map put in x.Inventory, or maps.Copy into it. Such an arrival leaves
+// Actor.BoughtFrom standing, and the villager is then told that a gift or his own work
+// was bought of somebody (LLM-1462).
 //
 // It sees writes that name x.Inventory. It does not see one through another variable
 // (pack := a.Inventory; pack[kind]++), so do not write to a pack that way.
