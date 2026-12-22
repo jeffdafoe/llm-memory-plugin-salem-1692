@@ -743,6 +743,7 @@ func TestRenderActionLogEntry(t *testing.T) {
 		{"paid recipient amount for", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypePaid, CounterpartyName: "Hannah", Amount: 3, Text: "a round"}, "Tester", "Tester pays Hannah 3 coins for a round.", "act", true},
 		{"paid recipient amount no for", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypePaid, CounterpartyName: "Hannah", Amount: 3, Text: ""}, "Tester", "Tester pays Hannah 3 coins.", "act", true},
 		{"paid recipient one coin", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypePaid, CounterpartyName: "Hannah", Amount: 1, Text: "bread"}, "Tester", "Tester pays Hannah 1 coin for bread.", "act", true},
+		{"paid as a gift of goods", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypePaid, CounterpartyName: "Hannah", PayItems: []sim.ItemKindQty{{Kind: "flour", Qty: 1}}, IsGift: true}, "Tester", "Tester gives Hannah 1 flour as a gift.", "act", true},
 		{"paid recipient no amount", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypePaid, CounterpartyName: "Hannah", Amount: 0, Text: ""}, "Tester", "Tester pays Hannah.", "act", true},
 		{"paid no recipient", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypePaid, CounterpartyName: "", Amount: 5, Text: "a round"}, "Tester", "Tester makes a payment.", "act", true},
 		{"consumed", sim.ActionLogEntry{ActorID: "pc", ActionType: sim.ActionTypeConsumed, Text: "stew"}, "Tester", "Tester consumes stew.", "act", true},

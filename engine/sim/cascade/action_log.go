@@ -260,7 +260,10 @@ func handlePaidActionLog(w *sim.World, evt sim.Event) {
 // durable log both showed speech and consumption but never the sale between
 // them. Same buyer-side single-row shape as handlePaidActionLog; the
 // renderer's existing ActionTypePaid case narrates it ("X pays Y N coins for
-// Z."). Non-accepted terminals (declined / withdrawn / expired / failed_*)
+// Z."). An accepted gift is a `paid` row too, with an empty for-text: nothing was
+// bought, and the goods given are in PayItems / pay_items. court_dealings.go reads
+// the empty text on a ledger row as the mark of a gift; the ring entry carries
+// IsGift. Non-accepted terminals (declined / withdrawn / expired / failed_*)
 // append nothing — no money moved.
 func handlePayResolvedActionLog(w *sim.World, evt sim.Event) {
 	resolved, ok := evt.(*sim.PayWithItemResolved)
@@ -291,6 +294,7 @@ func handlePayResolvedActionLog(w *sim.World, evt sim.Event) {
 		// event's slice — the entry outlives the event by many ticks, so it must
 		// own its data (mirrors sim.cloneItemKindQtys at the event/entry boundary).
 		PayItems: append([]sim.ItemKindQty(nil), resolved.PayItems...),
+		IsGift:   resolved.IsGift,
 	}
 	if _, err := sim.AppendActionLogEntry(entry).Fn(w); err != nil {
 		log.Printf("cascade/action_log: append pay-resolved (buyer %q ledger %d event %d): %v",

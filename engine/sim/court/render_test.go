@@ -356,3 +356,21 @@ func TestRenderEvents_LapsedWorkIsOneLine(t *testing.T) {
 		t.Errorf("lines = %q, want one ending in %q", got, want)
 	}
 }
+
+// An accepted gift is a paid row on the ledger that names nothing bought (LLM-1412).
+// A barter names it, so it still reads as a payment.
+func TestRenderEvent_GiftIsNotAPayment(t *testing.T) {
+	row := func(what string) sim.SimDayEvent {
+		return sim.SimDayEvent{Kind: sim.ActionTypePaid, Speaker: "Joseph Scott", Payload: map[string]any{
+			"recipient": "Lewis Walker", "amount": float64(0), "for": what, "ledger_id": float64(77),
+			"pay_items": []any{map[string]any{"item": "flour", "qty": float64(1)}},
+		}}
+	}
+	goods := goodsList(row("").Payload["pay_items"])
+	if got, want := renderEvent(row("")), "Joseph Scott gave Lewis Walker a gift: "+goods; got != want {
+		t.Errorf("gift = %q, want %q", got, want)
+	}
+	if got, want := renderEvent(row("stew")), `Joseph Scott paid Lewis Walker in goods: `+goods+` — "stew"`; got != want {
+		t.Errorf("barter = %q, want %q", got, want)
+	}
+}

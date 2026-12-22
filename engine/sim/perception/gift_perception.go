@@ -15,7 +15,8 @@ import (
 //     ledger_id the model echoes into accept_gift / decline_gift (the gated
 //     tools read the same PendingGiftsForMe view, so cue and tools can't drift).
 //   - giver:     "## Gifts you have offered" — standing cue (don't re-offer).
-//   - giver:     "## Gifts you have given"   — resolution cue (taken or not).
+//   - giver:     "## Gifts you have given"   — resolution cue (taken or not),
+//     for a gift whose outcome this prompt's "## Since your last turn" does not tell.
 //
 // Gift entries are IsGift PayLedgerEntries. They are EXCLUDED from the buy-side
 // pay scans (buildPayOffersForMe / buildPendingOffersFromMe /
@@ -43,12 +44,12 @@ type StandingGiftView struct {
 }
 
 // SettledGiftView is one of the subject's OWN gifts that just resolved
-// (subject = giver). Accepted distinguishes "they took it" from "they didn't."
+// (subject = giver). State is how it ended.
 type SettledGiftView struct {
 	LedgerID      sim.LedgerID
 	RecipientName string
 	Goods         []sim.ItemKindQty
-	Accepted      bool
+	State         sim.PayTerminalState
 }
 
 // giftPeerLabel resolves an actor to the acquaintance-gated descriptor label
@@ -157,7 +158,7 @@ func buildSettledGiftsFromMe(snap *sim.Snapshot, subject sim.ActorID, subjectSna
 			LedgerID:      e.ID,
 			RecipientName: giftPeerLabel(snap, subjectSnap, e.SellerID),
 			Goods:         e.PayItems,
-			Accepted:      e.State == sim.PayLedgerStateAccepted,
+			State:         sim.PayTerminalState(e.State), // the same words, less "pending"
 		})
 	}
 	return out
@@ -217,27 +218,74 @@ func renderGiftsFromMe(b *strings.Builder, gifts []StandingGiftView, nouns itemN
 }
 
 // renderSettledGiftsFromMe renders the giver's "## Gifts you have given"
-// resolution section — the subject's gifts that just settled. Accepted → it's
-// in their hands; otherwise it stays in the giver's pack. The gift counterpart
-// to renderRecentlyResolvedOffersFromMe; plain modern English for the weak
-// stateful models.
+// resolution section — the subject's gifts that just settled. The gift counterpart
+// to renderRecentlyResolvedOffersFromMe.
 func renderSettledGiftsFromMe(b *strings.Builder, gifts []SettledGiftView, nouns itemNouns) {
 	if len(gifts) == 0 {
 		return
 	}
 	b.WriteString("## Gifts you have given\n")
 	for i, g := range gifts {
-		recipient := sanitizeInline(g.RecipientName)
-		if recipient == "" {
-			recipient = "someone"
-		}
-		goods := formatOfferPayment(0, g.Goods, nouns)
-		if g.Accepted {
-			fmt.Fprintf(b, "%d. %s accepted your gift of %s — it is in their hands now (offer id %d).\n",
-				i+1, recipient, goods, g.LedgerID)
-			continue
-		}
-		fmt.Fprintf(b, "%d. %s did not take your gift of %s — it stays in your pack (offer id %d).\n",
-			i+1, recipient, goods, g.LedgerID)
+		fmt.Fprintf(b, "%d. %s\n", i+1, giftOutcome(sanitizeInline(g.RecipientName), g.Goods, g.State, nouns))
 	}
+}
+
+// giftOutcome tells the giver how one gift ended, in one sentence for both places
+// that say it: the "since your last turn" line and the section above. Plain modern
+// English for the weak stateful models. It names no price and leaves nothing to
+// wait for: a taken gift is already in the other's hands, and any other end moved
+// nothing. It does not say the goods are still in the pack, because a standing
+// gift does not hold them back and the giver may have used them since.
+//
+// Which ends a gift can reach (LLM-1412): taken, turned down, lapsed unanswered,
+// taken back by the giver (no warrant, so the section alone tells it), and two
+// failures at the moment of taking — the giver no longer has the goods to spare, or
+// the two are no longer in one conversation. It cannot fail on coins or on the
+// recipient's stock (it asks for neither), be countered (CounterPay refuses it) or
+// be set aside for a lot (setAsideOffersCoveredByLot skips it); the default line is
+// true of those too.
+func giftOutcome(recipient string, goods []sim.ItemKindQty, state sim.PayTerminalState, nouns itemNouns) string {
+	if recipient == "" {
+		recipient = "someone"
+	}
+	gift := formatOfferPayment(0, goods, nouns)
+	switch state {
+	case sim.PayTerminalStateAccepted:
+		return fmt.Sprintf("%s took your gift of %s — it is in their hands now.", capitalizeFirst(recipient), gift)
+	case sim.PayTerminalStateDeclined:
+		return fmt.Sprintf("%s turned down your gift of %s — nothing changed hands.", capitalizeFirst(recipient), gift)
+	case sim.PayTerminalStateExpired:
+		return fmt.Sprintf("You offered %s a gift of %s, but no answer came in time — nothing changed hands.", recipient, gift)
+	case sim.PayTerminalStateWithdrawnByBuyer:
+		return fmt.Sprintf("You took back your gift of %s before %s answered — nothing changed hands.", gift, recipient)
+	case sim.PayTerminalStateFailedInsufficientGoods:
+		return fmt.Sprintf("%s would have taken your gift of %s, but you no longer had all of it to spare — nothing changed hands.", capitalizeFirst(recipient), gift)
+	case sim.PayTerminalStateFailedUnavailable:
+		return fmt.Sprintf("%s would have taken your gift of %s, but the two of you had parted — nothing changed hands.", capitalizeFirst(recipient), gift)
+	default:
+		return fmt.Sprintf("Your gift of %s to %s came to nothing — nothing changed hands.", gift, recipient)
+	}
+}
+
+// giftsNotYetTold leaves out the settled gifts whose outcome this prompt's "since
+// your last turn" lines tell already. warrants is the batch those lines were made
+// from and heldBack the part of it that did not fit.
+func giftsNotYetTold(gifts []SettledGiftView, warrants, heldBack []sim.WarrantMeta) []SettledGiftView {
+	told := map[sim.LedgerID]bool{}
+	mark := func(batch []sim.WarrantMeta, shown bool) {
+		for _, w := range batch {
+			if r, ok := w.Reason.(sim.PayResolvedWarrantReason); ok && r.IsGift {
+				told[r.LedgerID] = shown
+			}
+		}
+	}
+	mark(warrants, true)
+	mark(heldBack, false)
+	var out []SettledGiftView
+	for _, g := range gifts {
+		if !told[g.LedgerID] {
+			out = append(out, g)
+		}
+	}
+	return out
 }

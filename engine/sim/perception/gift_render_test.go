@@ -54,15 +54,15 @@ func TestRenderGiftsFromMe_GiverStanding(t *testing.T) {
 func TestRenderSettledGiftsFromMe_GiverResolution(t *testing.T) {
 	var b strings.Builder
 	renderSettledGiftsFromMe(&b, []SettledGiftView{
-		{LedgerID: 17, RecipientName: "Lewis Walker", Goods: giftGoods("blueberries", 3), Accepted: true},
-		{LedgerID: 18, RecipientName: "Prudence Ward", Goods: giftGoods("bread", 1), Accepted: false},
+		{LedgerID: 17, RecipientName: "Lewis Walker", Goods: giftGoods("blueberries", 3), State: sim.PayTerminalStateAccepted},
+		{LedgerID: 18, RecipientName: "Prudence Ward", Goods: giftGoods("bread", 1), State: sim.PayTerminalStateDeclined},
 	}, nil)
 	out := b.String()
 	t.Logf("\n%s", out)
 	for _, want := range []string{
 		"## Gifts you have given",
-		"Lewis Walker accepted your gift of 3 blueberries — it is in their hands now (offer id 17).",
-		"Prudence Ward did not take your gift of 1 bread — it stays in your pack (offer id 18).",
+		"1. Lewis Walker took your gift of 3 blueberries — it is in their hands now.\n",
+		"2. Prudence Ward turned down your gift of 1 bread — nothing changed hands.\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("giver resolution gift cue missing %q\n%s", want, out)

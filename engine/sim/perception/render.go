@@ -402,10 +402,9 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	renderPendingDeliveriesToMe(&ephemeral, p.PendingDeliveriesToMe, p.LocalDateUTC, p.RenderedAt)
 	renderPendingOffersFromMe(&ephemeral, p.PendingOffersFromMe, p.ItemNouns)
 	renderRecentlyResolvedOffersFromMe(&ephemeral, p.RecentlyResolvedOffersFromMe, p.ItemNouns)
-	// LLM-138: the giver-side gift counterparts — own gifts still standing, then
-	// own gifts just settled.
+	// LLM-138: own gifts still standing. Those just settled come after the "since
+	// your last turn" lines, below.
 	renderGiftsFromMe(&ephemeral, p.GiftsFromMe, p.ItemNouns)
-	renderSettledGiftsFromMe(&ephemeral, p.SettledGiftsFromMe, p.ItemNouns)
 	renderCountersAwaitingMyResponse(&ephemeral, p.CountersAwaitingMyResponse, p.ItemNouns)
 	renderRecoveryOptions(&ephemeral, p.RecoveryOptions)
 	renderSatiation(&ephemeral, p.Satiation)
@@ -484,6 +483,9 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 		}
 		renderWarrants(&durable, warrants, nameOf, placeNameOf, placeKeeperOf, eatHereKind, buyRedundancy, restockingShown, forageShown, quoteAbility(p), p.RenderedAt, cfg, &out, p.ItemNouns)
 	}
+	// After renderWarrants, which decides what fits: a gift whose outcome it told is
+	// left out here, and one whose line it held back for the next turn is not.
+	renderSettledGiftsFromMe(&ephemeral, giftsNotYetTold(p.SettledGiftsFromMe, warrants, out.DroppedWarrants), p.ItemNouns)
 
 	// Ephemeral: the turn-state nudge, the act-now coda, and the rest-first steer
 	// are instructions for THIS tick, not facts to remember. The turn-line lands
@@ -3262,6 +3264,13 @@ func selfActionLine(a SelfActionView) string {
 		}
 		return fmt.Sprintf("You said: %q", text)
 	case sim.ActionTypePaid:
+		if a.IsGift {
+			to := sanitizeInline(a.CounterpartyName)
+			if to == "" {
+				to = "someone"
+			}
+			return "You gave " + to + " " + sim.FormatPayment(0, a.PayItems) + " as a gift"
+		}
 		if a.CounterpartyName == "" {
 			return "You made a payment"
 		}
@@ -5952,7 +5961,13 @@ func countedGoods(item sim.ItemKind, qty int, nouns itemNouns) string {
 // their pay-with-item offer. Only the buyer-meaningful terminal states get a
 // bespoke line; the rest collapse to a neutral "fell through" so the buyer
 // stops waiting without the engine narrating internal ledger states.
+//
+// A gift (LLM-138) rides the same warrant to its giver, and has words of its own:
+// it has no price and nothing was asked for.
 func renderPayResolvedWarrantLine(n int, seller string, r sim.PayResolvedWarrantReason, maxTextBytes int, nouns itemNouns) string {
+	if r.IsGift {
+		return fmt.Sprintf("%d. %s\n", n, giftOutcome(seller, r.PayItems, r.TerminalState, nouns))
+	}
 	qty := warrantGoodsPhrase(r.ItemKind, r.Qty, r.Lines, nouns)
 	switch r.TerminalState {
 	case sim.PayTerminalStateAccepted:

@@ -312,6 +312,8 @@ func TestGift_DispositionBoundary(t *testing.T) {
 	mustErr("decline_gift on purchase offer", e3, "not a gift")
 	_, e4 := w.Send(sim.DeclinePay("bob", 2, "", now))
 	mustErr("decline_pay on gift", e4, "is a gift")
+	_, e5 := w.Send(sim.CounterPay("bob", 2, 3, nil, "", now))
+	mustErr("counter_pay on gift", e5, "is a gift")
 
 	// Both entries are untouched (still pending) — a verb mismatch is an
 	// idempotent reject, not a transition.

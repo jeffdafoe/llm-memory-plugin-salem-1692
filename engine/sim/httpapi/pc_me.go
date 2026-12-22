@@ -803,6 +803,13 @@ func renderActionLogEntry(snap *sim.Snapshot, e sim.ActionLogEntry) (speaker, te
 		// "X makes a payment." (counterparty unknown). LLM-374: <tender> is the full
 		// coins-and/or-goods payment (sim.FormatPayment), so a barter settlement shows
 		// its goods leg instead of silently reading as coins-only.
+		if e.IsGift {
+			to := e.CounterpartyName
+			if to == "" {
+				to = "someone"
+			}
+			return name, name + " gives " + to + " " + sim.FormatPayment(0, e.PayItems) + " as a gift.", "act", true
+		}
 		if e.CounterpartyName == "" {
 			return name, name + " makes a payment.", "act", true
 		}

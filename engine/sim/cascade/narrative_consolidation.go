@@ -220,6 +220,13 @@ func buildSoulDaySnapshot(c sim.NarrativeCandidate) string {
 			if t := strings.TrimSpace(e.Text); t != "" {
 				line += ": " + t
 			}
+			if e.IsGift {
+				// A gift is logged as a payment with no text (LLM-1412).
+				line = fmt.Sprintf("- [%s] gave as a gift: %s", e.OccurredAt.Format("Jan 2"), sim.FormatPayment(0, e.PayItems))
+				if e.CounterpartyName != "" {
+					line += ", to " + e.CounterpartyName
+				}
+			}
 			b.WriteString(line)
 			b.WriteString("\n")
 		}
