@@ -4186,9 +4186,12 @@ func renderPayOffers(b *strings.Builder, offers []sim.PayOfferWarrantReason, nam
 	}
 	b.WriteString("## Offers awaiting your decision\n")
 	for i, o := range offers {
-		disposition := "to keep"
+		disposition := " to keep"
 		if o.ConsumeNow {
-			disposition = "to consume now"
+			disposition = " to consume now"
+		}
+		if o.ForWork {
+			disposition = "" // work done at the buyer's business is neither kept nor consumed
 		}
 		buyer := nameOf(o.Buyer)
 		item := nouns.count(o.Item, o.Qty)
@@ -4205,7 +4208,7 @@ func renderPayOffers(b *strings.Builder, offers []sim.PayOfferWarrantReason, nam
 			item = "goods"
 			goods += ", all together,"
 		}
-		fmt.Fprintf(b, "%d. %s offers %s for %s %s (offer id %d)",
+		fmt.Fprintf(b, "%d. %s offers %s for %s%s (offer id %d)",
 			i+1, buyer, payment, goods, disposition, o.LedgerID)
 		// LLM-357: surface that only the deposit lands now and when the rest comes,
 		// so the seller weighs the deal honestly rather than as a full-price sale:
@@ -5114,6 +5117,19 @@ func renderRecentlyResolvedOffersFromMe(b *strings.Builder, offers []ResolvedOff
 		goods := offerGoodsPhrase(o.Item, o.Qty, o.Lines, o.People, nouns)
 		if o.Accepted {
 			payment := formatOfferPayment(o.Amount, o.PayItems, nouns)
+			if o.Work != nil {
+				// LLM-1428: the wright's work never goes into a pack, before or after.
+				if o.Work.Deposit > 0 {
+					payment = "a deposit of " + formatOfferPayment(o.Work.Deposit, nil, nouns)
+				}
+				state := "the work is still to be done, and you need not be there for it. You've already ordered it, so don't offer for it again"
+				if o.Work.Done {
+					state = "the work is done now. That deal is done — don't offer for it again"
+				}
+				fmt.Fprintf(b, "%d. %s accepted your offer — you paid %s for %s; %s (offer id %d).\n",
+					i+1, seller, payment, goods, state, o.LedgerID)
+				continue
+			}
 			if o.DeliveryPending {
 				// LLM-512: the accept minted an order the seller hasn't delivered
 				// yet — the goods are still in the seller's hands, not the buyer's

@@ -1,0 +1,31 @@
+## Who you are
+You are Hannah Boggs.
+
+# Your turn
+
+## Since your last turn
+(nothing specific — this is a routine check-in)
+
+
+## You
+Coins in your purse: 32.
+
+## Around you
+You are inside the Inn, your workplace, with Lewis Walker.
+It is morning in the village.
+It is about 10 in the morning.
+
+You're at your workplace.
+
+## Coin between you and those here, this past week
+- You have paid Lewis Walker 8 coins for goods.
+
+## Orders you're waiting on
+- #18770: Lewis Walker owes you the work to service the coppers and hearth-irons at the Inn — he will come and do it; you need not be there — you've put 8 coins down; up to 8 more will be taken from your purse when the work is done, as much as you have then — if it isn't done within 24 hours, the order lapses and he must give back what you paid, as much as he still has
+
+## Recently settled offers
+1. Lewis Walker accepted your offer — you paid a deposit of 8 coins for 1 Equipment service; the work is still to be done, and you need not be there for it. You've already ordered it, so don't offer for it again (offer id 18770).
+## Your equipment
+The coppers and hearth-irons at Inn have seen a season's hard use and want the wright's attention. It is in hand: you have paid Lewis Walker, who will come and do the work inside — you need not be there. The 8 coins still owed will be taken from your purse when the work is done — as much of it as you have then.
+
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

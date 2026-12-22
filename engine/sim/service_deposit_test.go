@@ -1,9 +1,12 @@
 package sim_test
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/perception"
 )
 
 // service_deposit_test.go — LLM-1428: when a deposit counts, and the seller's cue
@@ -56,6 +59,55 @@ func TestQuoteTakeHandover_WorkWithDeposit(t *testing.T) {
 			cue, state := takeQuoteHandover(t, w, "lewis", "ezekiel", "Lewis Walker", item, 16, sim.PayWithItemOpts{Deposit: 8})
 			if state != sim.OrderStateReady || cue.Deposit != 8 || cue.Amount != 16 || !cue.ForWork {
 				t.Errorf("order %q, cue %+v; want an open order, 8 of 16 coins down, for work", state, cue)
+			}
+		})
+	}
+}
+
+// TestSettledOffer_WorkDone: the job is finished while the sale is still recent, and the
+// owner has only 3 coins left for the rest. "Recently settled offers" then says that the
+// work is done and what he paid at the sale. It does not say that he paid the whole
+// price, or that he has something in his pack.
+func TestSettledOffer_WorkDone(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		deposit int
+		paid    string
+		left    int // of his 3 coins, after the job
+	}{
+		{"deposit", 8, "a deposit of 8 coins", 0},
+		{"paid in full", 0, "16 coins", 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, done := buildWrightWorld(t)
+			defer done()
+			id := bookWrightJob(t, w, "equipment_service", 16, tc.deposit)
+			mustSend(t, w, func(world *sim.World) { world.Actors["ezekiel"].Coins = 3 })
+			giveLewis(t, w, sim.WhetstoneKind, 1)
+			standInside(t, w)
+			if _, err := w.Send(sim.StartEquipmentService("lewis")); err != nil {
+				t.Fatalf("StartEquipmentService: %v", err)
+			}
+			forceComplete2h(t, w)
+			if o := orderOf(t, w, id); o == nil || o.State != sim.OrderStateDelivered {
+				t.Fatalf("order = %+v, want the job done", o)
+			}
+			if got := coinsOf(t, w, "ezekiel"); got != tc.left {
+				t.Errorf("ezekiel has %d coins after the job, want %d", got, tc.left)
+			}
+
+			prompt := perception.Render(perception.Build(w.Published(), "ezekiel", nil), perception.DefaultRenderConfig())
+			text := prompt.Text + prompt.EphemeralText
+			var line string
+			for _, l := range strings.Split(text, "\n") {
+				if strings.Contains(l, fmt.Sprintf("(offer id %d)", id)) {
+					line = l
+				}
+			}
+			want := fmt.Sprintf("accepted your offer — you paid %s for 1 equipment_service; the work is done now. "+
+				"That deal is done — don't offer for it again (offer id %d).", tc.paid, id)
+			if !strings.HasSuffix(line, want) {
+				t.Errorf("line = %q\nwant it to end %q", line, want)
 			}
 		})
 	}

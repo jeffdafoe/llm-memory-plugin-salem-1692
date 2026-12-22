@@ -36,16 +36,7 @@ func init() {
 			summary: "LLM-1428: Lewis's turn just after Hannah took his posted price with 8 of the 16 coins down. The handover " +
 				"line says when the other 8 come, in the terms his rounds use for the same order.",
 			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
-				snap := wrightWithInnkeeper()
-				snap.Actors["lewis"].Coins += 8 // the deposit
-				created := snap.PublishedAt.Add(-time.Minute)
-				snap.Orders = map[sim.OrderID]*sim.Order{
-					18770: {
-						ID: 18770, LedgerID: 18770, State: sim.OrderStateReady, BuyerID: "hannah", SellerID: "lewis",
-						Item: "equipment_service", Qty: 1, Amount: 16, Deposit: 8, ConsumerIDs: []sim.ActorID{"hannah"},
-						CreatedAt: created, ExpiresAt: created.Add(24 * time.Hour),
-					},
-				}
+				snap := wrightPaidDeposit()
 				return snap, "lewis", []sim.WarrantMeta{{
 					TriggerActorID: "hannah",
 					Reason: sim.ServeHandoverWarrantReason{
@@ -56,7 +47,48 @@ func init() {
 				}}
 			},
 		},
+		perceptionScenario{
+			name: "innkeeper_paid_wright_deposit",
+			summary: "LLM-1428: Hannah's side of the same deal. The settled-offers line says the work is still to be done, not that " +
+				"Lewis will hand it over for her pack, which agrees with her orders and with '## Your equipment'.",
+			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+				return wrightPaidDeposit(), "hannah", nil
+			},
+		},
 	)
+}
+
+// wrightPaidDeposit is wrightWithInnkeeper a minute after Lewis took the job with 8 of
+// its 16 coins down: the settled ledger entry and the order the sale leaves open.
+func wrightPaidDeposit() *sim.Snapshot {
+	snap := wrightWithInnkeeper()
+	snap.Actors["hannah"].Coins -= 8
+	snap.Actors["lewis"].Coins += 8
+	created := snap.PublishedAt.Add(-time.Minute)
+	deposit := []sim.CoinPayment{{At: created, Amount: 8, Kind: sim.CoinPaymentForGoods}}
+	snap.CoinRecord = map[sim.ActorID]map[sim.ActorID]*sim.CoinPairRecord{
+		"hannah": {"lewis": {Paid: deposit}},
+		"lewis":  {"hannah": {Received: deposit}},
+	}
+	snap.CoinRecordWindow = sim.DefaultCoinRecordWindow
+	snap.PayLedger = map[sim.LedgerID]*sim.PayLedgerEntry{
+		18770: {
+			ID: 18770, BuyerID: "hannah", SellerID: "lewis",
+			ItemKind: "equipment_service", Qty: 1, Amount: 16, Deposit: 8,
+			ConsumerIDs: []sim.ActorID{"hannah"},
+			State:       sim.PayLedgerStateAccepted,
+			CreatedAt:   created,
+			ResolvedAt:  created,
+		},
+	}
+	snap.Orders = map[sim.OrderID]*sim.Order{
+		18770: {
+			ID: 18770, LedgerID: 18770, State: sim.OrderStateReady, BuyerID: "hannah", SellerID: "lewis",
+			Item: "equipment_service", Qty: 1, Amount: 16, Deposit: 8, ConsumerIDs: []sim.ActorID{"hannah"},
+			CreatedAt: created, ExpiresAt: created.Add(24 * time.Hour),
+		},
+	}
+	return snap
 }
 
 // wrightWithInnkeeper is the wright's village with Hannah's Inn, its equipment due for

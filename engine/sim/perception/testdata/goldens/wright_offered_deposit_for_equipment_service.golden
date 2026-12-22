@@ -20,7 +20,7 @@ You keep your trade at Lewis's Workshop (destination: workshop) — you can head
 - No coin has passed between you and Hannah Boggs.
 
 ## Offers awaiting your decision
-1. Hannah Boggs offers 16 coins for 1 Equipment service to keep (offer id 18770) — 8 down now as a deposit, and up to 8 more to come from them when the work is done, as much as they have then
+1. Hannah Boggs offers 16 coins for 1 Equipment service (offer id 18770) — 8 down now as a deposit, and up to 8 more to come from them when the work is done, as much as they have then
 Respond with accept_pay, decline_pay, or counter_pay, passing the offer id as ledger_id and the words you speak aloud in say. Do not reply with the speak tool: speaking ends your turn, and the offer would go unanswered.
 A counter changes only the price of the goods offered; it cannot add another good. To sell more than one kind of good together, offer them as one lot with sell instead, listing each good in lines — the lot then takes the place of this offer.
 ## The wright's rounds

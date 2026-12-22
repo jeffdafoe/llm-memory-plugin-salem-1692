@@ -98,17 +98,17 @@ type serviceDepositCase struct {
 
 var serviceDepositCases = []serviceDepositCase{
 	{name: "equipment service, 8 down", item: "equipment_service", deposit: 8, paidNow: 8,
-		wantLine: "Hannah Boggs offers 16 coins for 1 equipment service to keep (offer id 77) — 8 down now as a deposit, and up to 8 more to come from them when the work is done, as much as they have then"},
+		wantLine: "Hannah Boggs offers 16 coins for 1 equipment service (offer id 77) — 8 down now as a deposit, and up to 8 more to come from them when the work is done, as much as they have then"},
 	{name: "business repair, 5 down", item: sim.BusinessRepairKind, deposit: 5, paidNow: 5,
-		wantLine: "Hannah Boggs offers 16 coins for 1 business repair to keep (offer id 77) — 5 down now as a deposit, and up to 11 more to come from them when the work is done, as much as they have then"},
+		wantLine: "Hannah Boggs offers 16 coins for 1 business repair (offer id 77) — 5 down now as a deposit, and up to 11 more to come from them when the work is done, as much as they have then"},
 	{name: "equipment service, no deposit", item: "equipment_service", paidNow: 16,
-		wantLine: "Hannah Boggs offers 16 coins for 1 equipment service to keep (offer id 77)"},
+		wantLine: "Hannah Boggs offers 16 coins for 1 equipment service (offer id 77)"},
 	{name: "equipment service, deposit is the price", item: "equipment_service", deposit: 16, paidNow: 16,
-		wantLine: "Hannah Boggs offers 16 coins for 1 equipment service to keep (offer id 77)"},
+		wantLine: "Hannah Boggs offers 16 coins for 1 equipment service (offer id 77)"},
 	{name: "equipment service, deposit above the price", item: "equipment_service", deposit: 20, paidNow: 16,
-		wantLine: "Hannah Boggs offers 16 coins for 1 equipment service to keep (offer id 77)"},
+		wantLine: "Hannah Boggs offers 16 coins for 1 equipment service (offer id 77)"},
 	{name: "equipment service, paid partly in bread", item: "equipment_service", deposit: 8, barter: true, refused: true,
-		wantLine: "Hannah Boggs offers 1 loaf of bread and 16 coins for 1 equipment service to keep (offer id 77)"},
+		wantLine: "Hannah Boggs offers 1 loaf of bread and 16 coins for 1 equipment service (offer id 77)"},
 	{name: "mending, 8 down", item: "mending", deposit: 8, paidNow: 16,
 		wantLine: "Hannah Boggs offers 16 coins for 1 mending to keep (offer id 77)"},
 	{name: "a room tonight, 8 down", item: "nights_stay", deposit: 8, paidNow: 16,
@@ -196,5 +196,54 @@ func TestServeHandover_WorkDeposit(t *testing.T) {
 		if got := renderServeHandoverWarrantLine(1, "Hannah Boggs", tc.r, nil); got != tc.want {
 			t.Errorf("%s:\n got %q\nwant %q", tc.name, got, tc.want)
 		}
+	}
+}
+
+// settledSection is what Hannah reads in "## Recently settled offers"; "" when the
+// section is not there.
+func settledSection(w *sim.World) string {
+	out := combinedPrompt(Render(Build(w.Published(), "hannah", nil), DefaultRenderConfig()))
+	if !strings.Contains(out, "## Recently settled offers") {
+		return ""
+	}
+	return promptSection(out, "## Recently settled offers")
+}
+
+// TestSettledOffer_WorkOrderedThenLapsed: Hannah reads that the work is still to come,
+// and nothing more about it once the order has lapsed. The finished job is in
+// sim/service_deposit_test.go, which can land one. Goods keep their own lines
+// (TestRenderRecentlyResolvedOffersFromMe_DeliveryPending).
+func TestSettledOffer_WorkOrderedThenLapsed(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		deposit int
+		paid    string
+	}{
+		{"deposit", 8, "a deposit of 8 coins"},
+		{"paid in full", 0, "16 coins"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, stop, now := serviceDepositCase{item: "equipment_service", deposit: tc.deposit}.offerService(t)
+			defer stop()
+			send(t, w, func(world *sim.World) (any, error) { return sim.AcceptPay("lewis", 77, now).Fn(world) })
+			want := "1. Lewis Walker accepted your offer — you paid " + tc.paid + " for 1 equipment service; the work is still to be done, " +
+				"and you need not be there for it. You've already ordered it, so don't offer for it again (offer id 77)."
+			if section := settledSection(w); !strings.Contains(section, want) {
+				t.Errorf("after the sale, want the line\n%s\ngot\n%s", want, section)
+			}
+
+			send(t, w, func(world *sim.World) (any, error) { return sim.EvaluateOrderSweep(now.Add(25 * time.Hour)).Fn(world) })
+			// The order has lapsed, and the sale itself is still recent enough for a line.
+			snap := w.Published()
+			if o := snap.Orders[77]; o == nil || o.State != sim.OrderStateExpired {
+				t.Fatalf("order = %+v, want it expired", o)
+			}
+			if e := snap.PayLedger[77]; e == nil || e.State != sim.PayLedgerStateAccepted || snap.PublishedAt.Sub(e.ResolvedAt) > recentlyResolvedOfferWindow {
+				t.Fatalf("ledger entry = %+v, want an accepted sale inside the window", e)
+			}
+			if section := settledSection(w); section != "" {
+				t.Errorf("an order that lapsed must not say it is ordered or done:\n%s", section)
+			}
+		})
 	}
 }
