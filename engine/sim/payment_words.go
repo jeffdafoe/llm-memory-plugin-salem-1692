@@ -1,0 +1,111 @@
+package sim
+
+import (
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+// payment_words.go — LLM-1425. How the engine says what was paid: "1 bar of iron and 3
+// coins". Goods have the counting noun of the catalog, the words the live cues use, and
+// never the raw key ("1 iron").
+//
+// The functions take the item catalog and not the World, because the readers of the
+// action log have only a snapshot. World.ItemKinds and Snapshot.ItemKinds are the same map.
+
+// countGood is one good with its count, "3 loaves of bread". A good that is not in the
+// catalog, or that has no words there, goes by its key with spaces: "2 fried meat".
+// Lowercased, because a kind with no counting noun falls back to its title-case display
+// label ("Bread"), which reads wrong mid-sentence.
+func countGood(kinds map[ItemKind]*ItemKindDef, kind ItemKind, qty int) string {
+	noun := strings.ToLower(kinds[kind].CountNoun(qty)) // CountNoun of a missing kind is ""
+	if noun == "" {
+		noun = strings.ReplaceAll(string(kind), "_", " ")
+	}
+	return strconv.Itoa(qty) + " " + noun
+}
+
+// countedGoods is each of the goods with its count.
+func countedGoods(kinds map[ItemKind]*ItemKindDef, goods []ItemKindQty) []string {
+	parts := make([]string, 0, len(goods))
+	for _, g := range goods {
+		if g.Kind == "" || g.Qty <= 0 {
+			continue
+		}
+		parts = append(parts, countGood(kinds, g.Kind, g.Qty))
+	}
+	return parts
+}
+
+// nameGoods is countedGoods for a text with a length limit: it names the first most
+// goods, and "other goods" stands for the rest. With a most of 0 it says "goods".
+func nameGoods(kinds map[ItemKind]*ItemKindDef, goods []ItemKindQty, most int) []string {
+	parts := countedGoods(kinds, goods)
+	switch {
+	case len(parts) <= most:
+		return parts
+	case most <= 0:
+		return []string{"goods"}
+	default:
+		return append(parts[:most], "other goods")
+	}
+}
+
+// formatPayment is what one side gives, or offers to give: goods, coins, or both.
+//
+//	formatPayment(nil, 5, nil)                          → "5 coins"
+//	formatPayment(kinds, 0, [{iron,1}])                 → "1 bar of iron"
+//	formatPayment(kinds, 3, [{water,6}])                → "6 flasks of water and 3 coins"
+//	formatPayment(kinds, 3, [{nail,5},{hammer,2}])      → "5 nails, 2 hammers, and 3 coins"
+//
+// kinds is the item catalog; a payment that can only be coins passes nil. "nothing"
+// stands for an empty payment, which the intake gates reject.
+func formatPayment(kinds map[ItemKind]*ItemKindDef, amount int, payItems []ItemKindQty) string {
+	return formatPaymentNaming(kinds, amount, payItems, len(payItems))
+}
+
+// FormatPayment is formatPayment for the packages that show the action log: the talk
+// panel (httpapi) and the narrative consolidation (cascade).
+func FormatPayment(kinds map[ItemKind]*ItemKindDef, amount int, payItems []ItemKindQty) string {
+	return formatPayment(kinds, amount, payItems)
+}
+
+// formatPaymentNaming is formatPayment that names at most most goods (nameGoods).
+func formatPaymentNaming(kinds map[ItemKind]*ItemKindDef, amount int, payItems []ItemKindQty, most int) string {
+	parts := nameGoods(kinds, payItems, most)
+	if amount > 0 {
+		parts = append(parts, coinsPhrase(amount))
+	}
+	if len(parts) == 0 {
+		return "nothing"
+	}
+	return joinWithAnd(parts)
+}
+
+// mostNamedGoods is the largest number of goods to name with which a text still fits, or
+// 0 when it does not fit even with one. No list has more goods than MaxPayWithItemPayItems or
+// MaxPayWithItemLines, so the first try names them all.
+func mostNamedGoods(fits func(most int) bool) int {
+	most := max(MaxPayWithItemPayItems, MaxPayWithItemLines)
+	for most > 0 && !fits(most) {
+		most--
+	}
+	return most
+}
+
+// payFactNoteRunes is how much of a note the goods in front of it must leave room for.
+const payFactNoteRunes = 40
+
+// fitPayFact is a remembered fact about a deal: the sentence, which names the goods, and
+// note, which ends it (the full stop, with a reason or a message in front of it).
+//
+// NewSalientFact cuts a fact at MaxSalientFactTextLen. A cut in the note is marked and
+// reads as one. A cut in the sentence loses what the deal was, so the sentence names
+// fewer goods until it fits (LLM-1425: a lot of eight goods on each side does not).
+func fitPayFact(note string, sentence func(most int) string) string {
+	room := MaxSalientFactTextLen - min(utf8.RuneCountInString(note), payFactNoteRunes)
+	most := mostNamedGoods(func(most int) bool {
+		return utf8.RuneCountInString(sentence(most)) <= room
+	})
+	return sentence(most) + note
+}

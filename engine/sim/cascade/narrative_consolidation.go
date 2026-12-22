@@ -220,9 +220,17 @@ func buildSoulDaySnapshot(c sim.NarrativeCandidate) string {
 			if t := strings.TrimSpace(e.Text); t != "" {
 				line += ": " + t
 			}
+			if len(e.Bought) > 0 {
+				// The goods alone would read as what was paid with: "paid: 5 sacks of flour".
+				line = fmt.Sprintf("- [%s] %s: %s for %s", e.OccurredAt.Format("Jan 2"), e.ActionType,
+					sim.FormatPayment(c.ItemKinds, e.Amount, e.PayItems), e.ForWords(c.ItemKinds))
+				if e.CounterpartyName != "" {
+					line += ", to " + e.CounterpartyName
+				}
+			}
 			if e.IsGift {
 				// A gift is logged as a payment with no text (LLM-1412).
-				line = fmt.Sprintf("- [%s] gave as a gift: %s", e.OccurredAt.Format("Jan 2"), sim.FormatPayment(0, e.PayItems))
+				line = fmt.Sprintf("- [%s] gave as a gift: %s", e.OccurredAt.Format("Jan 2"), sim.FormatPayment(c.ItemKinds, 0, e.PayItems))
 				if e.CounterpartyName != "" {
 					line += ", to " + e.CounterpartyName
 				}

@@ -16412,7 +16412,7 @@ func laborSettledBeatSnapshot(subjectIsWorker bool) (*sim.Snapshot, sim.ActorID,
 		Acquaintances:     map[string]sim.Acquaintance{"Elizabeth Ellis": {}},
 	}
 	kinds := foodDrinkCatalog()
-	kinds["milk"] = &sim.ItemKindDef{Name: "milk", DisplayLabel: "milk", Category: sim.ItemCategoryDrink,
+	kinds["milk"] = &sim.ItemKindDef{Name: "milk", DisplayLabel: "milk", DisplayLabelSingular: "jug of milk", DisplayLabelPlural: "jugs of milk", Category: sim.ItemCategoryDrink,
 		Capabilities: []string{"portable"}, Satisfies: []sim.ItemSatisfaction{{Attribute: "thirst", Immediate: 4}}}
 	snap := &sim.Snapshot{
 		PublishedAt:    published,
@@ -16447,7 +16447,7 @@ func laborSettledBeatSnapshot(subjectIsWorker bool) (*sim.Snapshot, sim.ActorID,
 			Reason: sim.LaborSettledWarrantReason{
 				LaborID:       1,
 				Counterparty:  elizabethID,
-				NarrationText: sim.LaborSettledWorkerNarration("Elizabeth Ellis", 12, rewardItems),
+				NarrationText: sim.LaborSettledWorkerNarration(&sim.World{ItemKinds: kinds}, "Elizabeth Ellis", 12, rewardItems),
 			},
 			SourceEventID: 1,
 		}}
@@ -16458,7 +16458,7 @@ func laborSettledBeatSnapshot(subjectIsWorker bool) (*sim.Snapshot, sim.ActorID,
 		Reason: sim.LaborSettledWarrantReason{
 			LaborID:       1,
 			Counterparty:  abrahamID,
-			NarrationText: sim.LaborSettledEmployerNarration("Abraham Warren", 12, rewardItems),
+			NarrationText: sim.LaborSettledEmployerNarration(&sim.World{ItemKinds: kinds}, "Abraham Warren", 12, rewardItems),
 		},
 		SourceEventID: 1,
 	}}
@@ -16516,7 +16516,7 @@ func laborUnpaidBeatSnapshot(subjectIsWorker bool) (*sim.Snapshot, sim.ActorID, 
 		Acquaintances:     map[string]sim.Acquaintance{"Elizabeth Ellis": {}},
 	}
 	kinds := foodDrinkCatalog()
-	kinds["milk"] = &sim.ItemKindDef{Name: "milk", DisplayLabel: "milk", Category: sim.ItemCategoryDrink,
+	kinds["milk"] = &sim.ItemKindDef{Name: "milk", DisplayLabel: "milk", DisplayLabelSingular: "jug of milk", DisplayLabelPlural: "jugs of milk", Category: sim.ItemCategoryDrink,
 		Capabilities: []string{"portable"}, Satisfies: []sim.ItemSatisfaction{{Attribute: "thirst", Immediate: 4}}}
 	snap := &sim.Snapshot{
 		PublishedAt:    published,
@@ -16549,11 +16549,11 @@ func laborUnpaidBeatSnapshot(subjectIsWorker bool) (*sim.Snapshot, sim.ActorID, 
 	// handleLaborUnpaidNotices builds it.
 	if subjectIsWorker {
 		abraham.Notices = []sim.ChangeNotice{{ID: 1, OccurredAt: resolvedAt,
-			Data: sim.NewLaborUnpaidChange(1, "worker", "Elizabeth Ellis", 12, rewardItems)}}
+			Data: sim.NewLaborUnpaidChange(kinds, 1, "worker", "Elizabeth Ellis", 12, rewardItems)}}
 		return snap, abrahamID, noticeWarrant(resolvedAt)
 	}
 	elizabeth.Notices = []sim.ChangeNotice{{ID: 2, OccurredAt: resolvedAt,
-		Data: sim.NewLaborUnpaidChange(1, "employer", "Abraham Warren", 12, rewardItems)}}
+		Data: sim.NewLaborUnpaidChange(kinds, 1, "employer", "Abraham Warren", 12, rewardItems)}}
 	return snap, elizabethID, noticeWarrant(resolvedAt)
 }
 
@@ -16658,7 +16658,7 @@ func workerLaborSettledCloseoutBothSignals() (*sim.Snapshot, sim.ActorID, []sim.
 		Reason: sim.NPCSpeechWarrantReason{
 			SpeechID: 2,
 			Speaker:  "elizabeth",
-			Excerpt:  "That's the shop shut for the day — your work's done, and well done. Here's your 1 milk and 12 coins, with my thanks.",
+			Excerpt:  "That's the shop shut for the day — your work's done, and well done. Here's your 1 jug of milk and 12 coins, with my thanks.",
 		},
 		SourceEventID: 2,
 	})
@@ -23238,7 +23238,7 @@ func noticesWhileYouWereNotLooking() (*sim.Snapshot, sim.ActorID, []sim.WarrantM
 	snap.PublishedAt = time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
 	snap.Actors[id].Notices = []sim.ChangeNotice{{
 		ID: 21, OccurredAt: snap.PublishedAt.Add(-20 * time.Minute),
-		Data: sim.NewLaborUnpaidChange(3, "employer", "Abraham Warren", 12, []sim.ItemKindQty{{Kind: "milk", Qty: 1}}),
+		Data: sim.NewLaborUnpaidChange(snap.ItemKinds, 3, "employer", "Abraham Warren", 12, []sim.ItemKindQty{{Kind: "milk", Qty: 1}}),
 	}}
 	return snap, id, noticeWarrant(snap.PublishedAt.Add(-20 * time.Minute))
 }
@@ -23250,7 +23250,7 @@ func noticesSleptAndSinceWoke() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) 
 	snap.Actors[id].RoomAccess = nil
 	snap.Actors[id].Notices = []sim.ChangeNotice{
 		{ID: 32, OccurredAt: snap.PublishedAt.Add(-30 * time.Minute),
-			Data: sim.NewLaborUnpaidChange(4, "worker", "Elizabeth Ellis", 12, nil)},
+			Data: sim.NewLaborUnpaidChange(snap.ItemKinds, 4, "worker", "Elizabeth Ellis", 12, nil)},
 		{ID: 31, OccurredAt: snap.PublishedAt.Add(-7 * time.Hour), Asleep: true, Data: ezekielBookingLapsedNotice()},
 	}
 	return snap, id, noticeWarrant(snap.PublishedAt.Add(-30 * time.Minute))

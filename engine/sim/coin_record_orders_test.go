@@ -92,6 +92,9 @@ func TestCoinRecord_CommissionDepositThenBalance(t *testing.T) {
 	for _, e := range readActionLog(t, w) {
 		if e.ActorID == "alice" && e.ActionType == sim.ActionTypePaid {
 			ring++
+			if got := e.ForWords(map[sim.ItemKind]*sim.ItemKindDef{"nail": {DisplayLabelSingular: "iron nail"}}); e.Text != "nail" || got != "1 iron nail" {
+				t.Errorf("paid entry for %q reads %q, want nail and 1 iron nail", e.Text, got)
+			}
 		}
 	}
 	if ring != 2 {

@@ -245,7 +245,7 @@ func partialAnswerRefusal(w *World, parent *PayLedgerEntry, goods []QuoteLine, a
 	}
 	return fmt.Errorf(
 		"their counter of %s is for all of it: %s. To take it, list every one of those goods in lines. To buy only some of them, make a fresh offer without in_response_to, at a price for those alone.",
-		formatPayment(parent.CounterAmount, parent.CounterPayItems), countedGoodsPhrase(w, parent.Lines),
+		formatPayment(w.ItemKinds, parent.CounterAmount, parent.CounterPayItems), countedGoodsPhrase(w, parent.Lines),
 	)
 }
 
@@ -299,18 +299,19 @@ func lotStockShortfallMessage(short []goodShortfall) string {
 	return joinWithAnd(parts) + " — this offer is for all the goods together, so you can't accept it. decline_pay it, and say what you can sell them."
 }
 
-// forGoodsFact names an offer's goods in a remembered fact: " for 2 stew", " for 2
-// stew × 3", " for 5 flour and 2 meat", " for 5 flour and 2 meat, for each of 3
-// people". "" for a gift, which asks for nothing.
-func forGoodsFact(goods []QuoteLine, consumerCount int) string {
+// forGoodsFact names an offer's goods in a remembered fact: " for 2 bowls of stew",
+// " for 2 bowls of stew × 3", " for 5 sacks of flour and 2 cuts of meat", " for 5
+// sacks of flour and 2 cuts of meat, for each of 3 people". "" for a gift, which
+// asks for nothing. most is how many different goods it may name (nameGoods).
+func forGoodsFact(kinds map[ItemKind]*ItemKindDef, goods []QuoteLine, consumerCount, most int) string {
 	if len(goods) == 0 {
 		return ""
 	}
-	parts := make([]string, len(goods))
+	lots := make([]ItemKindQty, len(goods))
 	for i, ln := range goods {
-		parts[i] = fmt.Sprintf("%d %s", ln.Qty, ln.ItemKind)
+		lots[i] = ItemKindQty{Kind: ln.ItemKind, Qty: ln.Qty}
 	}
-	phrase := " for " + joinWithAnd(parts)
+	phrase := " for " + joinWithAnd(nameGoods(kinds, lots, most))
 	if consumerCount > 1 {
 		if len(goods) == 1 {
 			return fmt.Sprintf("%s × %d", phrase, consumerCount)

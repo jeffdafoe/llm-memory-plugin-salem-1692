@@ -123,7 +123,7 @@ func CarterSettledNarration(carterName, lot string, price int) string {
 	if carterName == "" {
 		carterName = "The carter"
 	}
-	return fmt.Sprintf("%s bought %s from you for %s, to carry off in the cart.", carterName, lot, formatPayment(price, nil))
+	return fmt.Sprintf("%s bought %s from you for %s, to carry off in the cart.", carterName, lot, formatPayment(nil, price, nil))
 }
 
 // WageSettledNarration is the employer's line for a completed job. Pronoun-free,
@@ -132,7 +132,7 @@ func WageSettledNarration(w *World, workerName string, reward int, rewardItems [
 	if workerName == "" {
 		workerName = "your hired worker"
 	}
-	return fmt.Sprintf("You paid %s %s for the work done for you, as agreed.", workerName, settledPaymentPhrase(w, reward, rewardItems))
+	return fmt.Sprintf("You paid %s %s for the work done for you, as agreed.", workerName, formatPayment(w.ItemKinds, reward, rewardItems))
 }
 
 // RentSettledNarration is the keeper's line for a rebooked night.
@@ -140,7 +140,7 @@ func RentSettledNarration(lodgerName string, nightly int) string {
 	if lodgerName == "" {
 		lodgerName = "Your lodger"
 	}
-	return fmt.Sprintf("%s paid you %s for another night's lodging.", lodgerName, formatPayment(nightly, nil))
+	return fmt.Sprintf("%s paid you %s for another night's lodging.", lodgerName, formatPayment(nil, nightly, nil))
 }
 
 // PaymentSettledNarration is the recipient's line for a bare pay. A bare pay is
@@ -156,7 +156,7 @@ func PaymentSettledNarration(payerName string, amount int) string {
 	if payerName == "" {
 		payerName = "Someone"
 	}
-	return fmt.Sprintf("%s paid you %s.", payerName, formatPayment(amount, nil))
+	return fmt.Sprintf("%s paid you %s.", payerName, formatPayment(nil, amount, nil))
 }
 
 // SaleSettledNarration is the seller's line for an accepted pay-with-item that
@@ -171,7 +171,7 @@ func SaleSettledNarration(w *World, buyerName string, goods []ItemKindQty, charg
 	if charged <= 0 && len(payItems) == 0 {
 		return fmt.Sprintf("%s took %s from you, at no charge.", buyerName, lot)
 	}
-	return fmt.Sprintf("%s bought %s from you for %s.", buyerName, lot, settledPaymentPhrase(w, charged, payItems))
+	return fmt.Sprintf("%s bought %s from you for %s.", buyerName, lot, formatPayment(w.ItemKinds, charged, payItems))
 }
 
 // GiftSettledNarration is the receiver's line for an accepted gift. It names no
@@ -203,45 +203,18 @@ func CommissionSettledNarration(w *World, buyerName string, goods []ItemKindQty,
 	lot := saleLotPhrase(w, goods)
 	if balanceDue > 0 {
 		return fmt.Sprintf("%s ordered %s from you and paid %s down, with %s more due on delivery.",
-			buyerName, lot, settledPaymentPhrase(w, charged, payItems), formatPayment(balanceDue, nil))
+			buyerName, lot, formatPayment(w.ItemKinds, charged, payItems), formatPayment(nil, balanceDue, nil))
 	}
 	return fmt.Sprintf("%s ordered %s from you and paid %s in advance.",
-		buyerName, lot, settledPaymentPhrase(w, charged, payItems))
-}
-
-// settledPaymentPhrase is what the paying side gave, in the words saleLotPhrase
-// uses for the goods sold: "1 bar of iron and 3 coins". formatPayment names goods by
-// their raw catalog key ("1 iron"), and it stays the phrase for coins alone.
-func settledPaymentPhrase(w *World, amount int, payItems []ItemKindQty) string {
-	parts := countedGoods(w, payItems)
-	if len(parts) == 0 {
-		return formatPayment(amount, nil)
-	}
-	if amount > 0 {
-		parts = append(parts, formatPayment(amount, nil))
-	}
-	return joinWithAnd(parts)
+		buyerName, lot, formatPayment(w.ItemKinds, charged, payItems))
 }
 
 // saleLotPhrase renders the goods of a sale as counted catalog phrases, "3 loaves
 // of bread and 2 cheeses", the way the carter line names its lot.
 func saleLotPhrase(w *World, goods []ItemKindQty) string {
-	parts := countedGoods(w, goods)
+	parts := countedGoods(w.ItemKinds, goods)
 	if len(parts) == 0 {
 		return "goods"
 	}
 	return joinWithAnd(parts)
-}
-
-// countedGoods is each good with its count, in catalog words: "3 loaves of bread".
-func countedGoods(w *World, goods []ItemKindQty) []string {
-	// One slot more than the goods, for the coins settledPaymentPhrase can add.
-	parts := make([]string, 0, len(goods)+1)
-	for _, g := range goods {
-		if g.Kind == "" || g.Qty <= 0 {
-			continue
-		}
-		parts = append(parts, inputCountPhrase(w, g.Kind, g.Qty))
-	}
-	return parts
 }

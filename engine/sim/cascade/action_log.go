@@ -294,6 +294,7 @@ func handlePayResolvedActionLog(w *sim.World, evt sim.Event) {
 		// event's slice — the entry outlives the event by many ticks, so it must
 		// own its data (mirrors sim.cloneItemKindQtys at the event/entry boundary).
 		PayItems: append([]sim.ItemKindQty(nil), resolved.PayItems...),
+		Bought:   boughtGoods(resolved.ItemKind, resolved.QtyPerConsumer, resolved.Lines, consumerCount),
 		IsGift:   resolved.IsGift,
 	}
 	if _, err := sim.AppendActionLogEntry(entry).Fn(w); err != nil {
@@ -412,14 +413,7 @@ func goodsPayload(goods []sim.ItemKindQty) []map[string]any {
 func recordSellerSaleSettlement(w *sim.World, resolved *sim.PayWithItemResolved, consumerCount int) {
 	// The whole lot the seller let go, scaled by the consumer count the same way
 	// the buyer's for-text is.
-	var goods []sim.ItemKindQty
-	if len(resolved.Lines) > 0 {
-		for _, ln := range resolved.Lines {
-			goods = append(goods, sim.ItemKindQty{Kind: ln.ItemKind, Qty: ln.Qty * consumerCount})
-		}
-	} else {
-		goods = []sim.ItemKindQty{{Kind: resolved.ItemKind, Qty: resolved.QtyPerConsumer * consumerCount}}
-	}
+	goods := boughtGoods(resolved.ItemKind, resolved.QtyPerConsumer, resolved.Lines, consumerCount)
 	buyerName := actorDisplayNameOrEmpty(w, resolved.BuyerID)
 	extra := map[string]any{
 		"ledger_id":  resolved.LedgerID,
@@ -498,6 +492,7 @@ func handleOfferedActionLog(w *sim.World, evt sim.Event) {
 		// give side. Own the slice rather than alias the event's (the entry outlives
 		// the event; mirrors the Paid path above).
 		PayItems: append([]sim.ItemKindQty(nil), offer.PayItems...),
+		Bought:   boughtGoods(offer.ItemKind, offer.QtyPerConsumer, offer.Lines, consumerCount),
 	}
 	if _, err := sim.AppendActionLogEntry(entry).Fn(w); err != nil {
 		log.Printf("cascade/action_log: append offered (buyer %q ledger %d event %d): %v",
@@ -1607,6 +1602,22 @@ func formatGoods(kind sim.ItemKind, qtyPerConsumer int, lines []sim.QuoteLine, c
 		parts[i] = formatItemQty(ln.ItemKind, ln.Qty*consumers)
 	}
 	return strings.Join(parts, ", ")
+}
+
+// boughtGoods is formatGoods as data: each good of the trade at its total across the
+// consumers. Nil for a gift, which buys nothing.
+func boughtGoods(kind sim.ItemKind, qtyPerConsumer int, lines []sim.QuoteLine, consumers int) []sim.ItemKindQty {
+	if len(lines) == 0 {
+		if kind == "" {
+			return nil
+		}
+		return []sim.ItemKindQty{{Kind: kind, Qty: qtyPerConsumer * consumers}}
+	}
+	goods := make([]sim.ItemKindQty, len(lines))
+	for i, ln := range lines {
+		goods[i] = sim.ItemKindQty{Kind: ln.ItemKind, Qty: ln.Qty * consumers}
+	}
+	return goods
 }
 
 // addGoodsLines writes the goods of an offer for several goods into a durable

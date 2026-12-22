@@ -3,7 +3,6 @@ package sim
 import (
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"unicode"
 )
@@ -151,15 +150,9 @@ func goodTerms(w *World, kind ItemKind) []string {
 	return out
 }
 
-// countedGood is "N <count noun>" for a deal line, falling back to the kind name.
-// Lowercased: a kind with no counting noun falls back to its title-case display
-// label ("Bread"), which reads wrong mid-sentence.
+// countedGood is "N <count noun>" for a deal line (countGood).
 func countedGood(w *World, kind ItemKind, qty int) string {
-	noun := strings.ReplaceAll(string(kind), "_", " ")
-	if def := w.ItemKinds[kind]; def != nil && def.CountNoun(qty) != "" {
-		noun = strings.ToLower(def.CountNoun(qty))
-	}
-	return strconv.Itoa(qty) + " " + noun
+	return countGood(w.ItemKinds, kind, qty)
 }
 
 // wordsOnly lowercases s and turns every run of non-letter, non-digit runes

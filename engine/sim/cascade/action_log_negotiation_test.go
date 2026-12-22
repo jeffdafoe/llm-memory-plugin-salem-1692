@@ -291,3 +291,67 @@ func TestNegotiationActionLog_SeveralGoods(t *testing.T) {
 		})
 	}
 }
+
+// LLM-1425: the paid and the offered entry hold the goods of the deal as data, for a
+// reader to name in words. The stored text keeps the form that courtBought parses.
+func TestActionLog_EntryHoldsTheGoodsBought(t *testing.T) {
+	kinds := map[sim.ItemKind]*sim.ItemKindDef{
+		"flour": {DisplayLabelSingular: "sack of flour", DisplayLabelPlural: "sacks of flour"},
+		"meat":  {DisplayLabelSingular: "cut of meat", DisplayLabelPlural: "cuts of meat"},
+	}
+	lot := []sim.QuoteLine{{ItemKind: "flour", Qty: 2}, {ItemKind: "meat", Qty: 1}}
+	two := []sim.ActorID{"hannah", "bob"}
+	at := time.Now().UTC()
+	for _, tc := range []struct {
+		name        string
+		event       sim.Event
+		text, words string
+	}{
+		{"paid for one", &sim.PayWithItemResolved{BuyerID: "hannah", SellerID: "bob", ItemKind: "meat", QtyPerConsumer: 1, Amount: 3, Charged: 3,
+			TerminalState: sim.PayTerminalStateAccepted, At: at}, "meat", "1 cut of meat"},
+		{"paid for a lot for two", &sim.PayWithItemResolved{BuyerID: "hannah", SellerID: "bob", Lines: lot, ConsumerIDs: two, Amount: 9, Charged: 9,
+			TerminalState: sim.PayTerminalStateAccepted, At: at}, "4x flour, 2x meat", "4 sacks of flour and 2 cuts of meat"},
+		{"gave", &sim.PayWithItemResolved{BuyerID: "hannah", SellerID: "bob", IsGift: true, PayItems: []sim.ItemKindQty{{Kind: "meat", Qty: 1}},
+			TerminalState: sim.PayTerminalStateAccepted, At: at}, "", ""},
+		{"offered for two", &sim.PayOfferReceived{BuyerID: "hannah", SellerID: "bob", ItemKind: "flour", QtyPerConsumer: 1, ConsumerIDs: two, Amount: 3, At: at},
+			"2x flour", "2 sacks of flour"},
+		{"offered for a lot", &sim.PayOfferReceived{BuyerID: "hannah", SellerID: "bob", Lines: lot, Amount: 3, At: at}, "2x flour, meat", "2 sacks of flour and 1 cut of meat"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, stop := buildActionLogCascadeWorld(t)
+			defer stop()
+			rec := &recordingActionLogSink{}
+			invokeOnWorld(t, w, func(world *sim.World) {
+				world.SetActionLogSink(rec)
+				handlePayResolvedActionLog(world, tc.event)
+				handleOfferedActionLog(world, tc.event)
+			})
+			entries := 0
+			for _, e := range readActionLog(t, w) {
+				if e.ActorID != "hannah" {
+					continue
+				}
+				if e.Text != tc.text || e.ForWords(kinds) != tc.words {
+					t.Errorf("entry stores %q and reads %q, want %q and %q", e.Text, e.ForWords(kinds), tc.text, tc.words)
+				}
+				entries++
+			}
+			paidRows := 0
+			for _, row := range rec.snapshot() {
+				if row.ActorID == "hannah" && row.ActionType == sim.ActionTypePaid {
+					paidRows++
+					if row.Payload["for"] != tc.text {
+						t.Errorf("the durable row is for %q, want %q", row.Payload["for"], tc.text)
+					}
+				}
+			}
+			wantPaid := 0
+			if _, ok := tc.event.(*sim.PayWithItemResolved); ok {
+				wantPaid = 1
+			}
+			if entries != 1 || paidRows != wantPaid {
+				t.Errorf("%d entries and %d paid rows of the buyer, want 1 and %d", entries, paidRows, wantPaid)
+			}
+		})
+	}
+}

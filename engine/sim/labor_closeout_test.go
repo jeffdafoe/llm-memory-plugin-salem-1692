@@ -103,7 +103,7 @@ func TestShopClosedForCloseout(t *testing.T) {
 }
 
 func TestLaborCloseoutLine(t *testing.T) {
-	line := strings.ToLower(laborCloseoutLine(formatPayment(5, nil)))
+	line := strings.ToLower(laborCloseoutLine(formatPayment(nil, 5, nil)))
 	if !strings.Contains(line, "5 coins") {
 		t.Errorf("close-out line %q should name the 5-coin pay", line)
 	}
@@ -111,7 +111,7 @@ func TestLaborCloseoutLine(t *testing.T) {
 		t.Errorf("close-out line %q should announce closing + work done", line)
 	}
 	// LLM-225: an in-kind reward is handed over in the same breath.
-	line = strings.ToLower(laborCloseoutLine(formatPayment(2, []ItemKindQty{{Kind: "porridge", Qty: 1}})))
+	line = strings.ToLower(laborCloseoutLine(formatPayment(nil, 2, []ItemKindQty{{Kind: "porridge", Qty: 1}})))
 	if !strings.Contains(line, "1 porridge and 2 coins") {
 		t.Errorf("close-out line %q should name both reward legs", line)
 	}
