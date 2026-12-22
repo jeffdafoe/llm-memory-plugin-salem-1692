@@ -495,7 +495,7 @@ func TestCoinRecordsRepo_Integration_ReadsRefundsAndBalances(t *testing.T) {
 		}
 	}
 	insert(buyerID, base.Add(-2*time.Hour), "paid",
-		`{"recipient": "Ezekiel Crane", "recipient_actor_id": "`+sellerID+`", "amount": 10, "for": "5x shovel", "order_balance": 7}`)
+		`{"recipient": "Ezekiel Crane", "recipient_actor_id": "`+sellerID+`", "amount": 10, "for": "equipment_service", "order_balance": 7, "service": "wright_work"}`)
 	insert(sellerID, base.Add(-time.Hour), "refunded",
 		`{"recipient": "Elizabeth Ellis", "recipient_actor_id": "`+buyerID+`", "amount": 6, "order_id": 9, "item": "shovel"}`)
 	// The lapse narration row moves no coin and is not selected.
@@ -509,10 +509,10 @@ func TestCoinRecordsRepo_Integration_ReadsRefundsAndBalances(t *testing.T) {
 	if len(rows) != 2 {
 		t.Fatalf("got %d row(s), want the balance and the refund: %+v", len(rows), rows)
 	}
-	if r := rows[0]; r.Source != sim.CoinPaymentSourcePaid || r.OrderBalance != "7" || r.Amount != "10" || r.CounterpartyActorID != sellerID {
-		t.Errorf("balance row = %+v, want a paid row with order_balance 7, amount 10, to the seller", r)
+	if r := rows[0]; r.Source != sim.CoinPaymentSourcePaid || r.OrderBalance != "7" || r.Service != "wright_work" || r.Amount != "10" || r.CounterpartyActorID != sellerID {
+		t.Errorf("balance row = %+v, want a paid row with order_balance 7 for wright_work, amount 10, to the seller", r)
 	}
-	if r := rows[1]; r.Source != sim.CoinPaymentSourceRefunded || string(r.ActorID) != sellerID || r.Amount != "6" || r.CounterpartyActorID != buyerID {
+	if r := rows[1]; r.Source != sim.CoinPaymentSourceRefunded || string(r.ActorID) != sellerID || r.Amount != "6" || r.Service != "" || r.CounterpartyActorID != buyerID {
 		t.Errorf("refund row = %+v, want a refunded row from the seller to the buyer for 6", r)
 	}
 }

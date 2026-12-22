@@ -75,7 +75,7 @@ func smithAfterMending() (*sim.Snapshot, sim.ActorID) {
 		ConsumerIDs: []sim.ActorID{smith}, CreatedAt: sold, DeliveredAt: &sold,
 	}}
 	snap.ActionLog = saleLog(sold, smith, "Ezekiel Crane", "hannah", "Hannah Boggs", "mending", true)
-	recordFourCoins(snap, sold, smith, "hannah")
+	recordFourCoins(snap, sold, smith, "hannah", sim.ServiceMending)
 	return snap, smith
 }
 
@@ -97,7 +97,7 @@ func guestAfterRoomSale(daysAhead int) (*sim.Snapshot, sim.ActorID, []sim.Warran
 			{RoomID: 1, Source: sim.AccessSourceLedger}: {RoomID: 1, Source: sim.AccessSourceLedger, LedgerID: 77, ExpiresAt: &checkout, Active: true},
 		}
 	}
-	recordFourCoins(snap, sale.ResolvedAt, "ezekiel", "john")
+	recordFourCoins(snap, sale.ResolvedAt, "ezekiel", "john", sim.ServiceRoom)
 	snap.ActionLog = saleLog(sale.ResolvedAt, "ezekiel", "Ezekiel Crane", "john", "John Ellis", "nights_stay", daysAhead == 0)
 	return snap, "ezekiel", nil
 }
@@ -129,8 +129,8 @@ func roomSale(snap *sim.Snapshot, state sim.PayLedgerState) *sim.PayLedgerEntry 
 }
 
 // recordFourCoins puts the payment on the pair's coin record, as the sale does.
-func recordFourCoins(snap *sim.Snapshot, at time.Time, buyer, seller sim.ActorID) {
-	paid := []sim.CoinPayment{{At: at, Amount: 4, Kind: sim.CoinPaymentForGoods}}
+func recordFourCoins(snap *sim.Snapshot, at time.Time, buyer, seller sim.ActorID, service sim.ServiceKind) {
+	paid := []sim.CoinPayment{{At: at, Amount: 4, Kind: sim.CoinPaymentForService, Service: service}}
 	snap.CoinRecord = map[sim.ActorID]map[sim.ActorID]*sim.CoinPairRecord{
 		buyer: {seller: {Paid: paid}}, seller: {buyer: {Received: paid}},
 	}

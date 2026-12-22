@@ -49,6 +49,38 @@ func ServiceKindOf(kinds map[ItemKind]*ItemKindDef, item ItemKind) ServiceKind {
 	return NotAService
 }
 
+// StampService writes which service a sale is on the payload of its durable `paid` or
+// `delivered` row (LLM-1440), and nothing for goods. The readers are the coin record's boot
+// seed, the Magistrate's record and the day note in llm-memory-api. The key is the engine's
+// own, as ledger_id is. (On an order_lapsed row `service` is a different thing, a bool.)
+func StampService(payload map[string]any, service ServiceKind) {
+	if service != NotAService {
+		payload["service"] = string(service)
+	}
+}
+
+// CoinServices are the services in the order in which the coin record counts them and a
+// line names them.
+var CoinServices = [...]ServiceKind{ServiceRoom, ServiceMending, ServiceWrightWork, ServiceOther}
+
+// WrightWorkWords says what a finished job of the wright did for owner, in the past and in
+// the present tense: "mended Hannah Boggs's business", "mends Hannah Boggs's business".
+// owner may be "".
+func WrightWorkWords(kinds map[ItemKind]*ItemKindDef, item ItemKind, owner string) (did, does string) {
+	whose := "a customer's"
+	if owner != "" {
+		whose = owner + "'s"
+	}
+	svc, ok := WrightServiceOf(kinds, item)
+	switch {
+	case !ok: // the item has left the catalog since
+		return "finished " + whose + " order of work", "finishes " + whose + " order of work"
+	case svc.Capability == CapabilityEquipmentService:
+		return "serviced the equipment at " + whose + " business", "services the equipment at " + whose + " business"
+	}
+	return "mended " + whose + " business", "mends " + whose + " business"
+}
+
 // DeliveredService says which service a `delivered` entry records, with how many units
 // (nights, for a room). A sale of a room or a mend closes its order at once, and a
 // closed order is logged as a delivery, so the readers of the log need this to not call

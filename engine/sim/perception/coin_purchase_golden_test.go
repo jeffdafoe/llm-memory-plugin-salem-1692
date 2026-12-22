@@ -150,7 +150,7 @@ func TestGoldensNeverDenyThatGoodsCameBack(t *testing.T) {
 		sc := sc
 		t.Run(sc.name, func(t *testing.T) {
 			snap, actorID, warrants := sc.build()
-			if !scenarioHoldsKind(snap, actorID, sim.CoinPaymentForGoods) {
+			if !scenarioHoldsKind(snap, actorID, sim.CoinPaymentForGoods) && !scenarioHoldsKind(snap, actorID, sim.CoinPaymentForService) {
 				return
 			}
 			out := combinedPrompt(Render(Build(snap, actorID, warrants), DefaultRenderConfig()))
@@ -159,7 +159,7 @@ func TestGoldensNeverDenyThatGoodsCameBack(t *testing.T) {
 				"nothing has gone back the other way",
 			} {
 				if strings.Contains(out, banned) {
-					t.Errorf("goods were bought on this pair's record, yet the scene says %q:\n%s", banned, out)
+					t.Errorf("goods or a service were bought on this pair's record, yet the scene says %q:\n%s", banned, out)
 				}
 			}
 		})

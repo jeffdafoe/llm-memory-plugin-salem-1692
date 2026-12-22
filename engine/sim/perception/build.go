@@ -4659,9 +4659,14 @@ func buildSelfActions(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 			}
 		}
 		deliveredService, _ := e.DeliveredService(snap.ItemKinds)
+		wrightWork := ""
+		if deliveredService == sim.ServiceWrightWork {
+			wrightWork, _ = sim.WrightWorkWords(snap.ItemKinds, e.Goods[0].Kind, e.CounterpartyName)
+		}
 		out = append(out, SelfActionView{
 			ActionType:       e.ActionType,
 			DeliveredService: deliveredService,
+			WrightWork:       wrightWork,
 			Text:             e.ForWords(snap.ItemKinds),
 			CounterpartyName: e.CounterpartyName,
 			Amount:           e.Amount,

@@ -13,7 +13,8 @@ import (
 //     recorded at accept by the pay-resolved subscriber; the balance had no row and
 //     no credit, so the record understated every partial-payment commission by its
 //     balance. Recorded here as an ordinary `paid` row from the buyer, marked
-//     order_balance so the boot seed classifies it as goods.
+//     order_balance so the boot seed classifies it as a sale. The wright's work has a
+//     balance too (landWrightJob), and that row says so with the `service` key.
 //
 //   - the REFUND of a lapsed order (refundOrderPayment). The record still said the
 //     buyer had paid the seller for goods after the coins went back, and the
@@ -52,7 +53,8 @@ func durableSourceFor(a *Actor) string {
 
 // recordOrderBalancePaid credits the commission balance the buyer paid at
 // deliver_order: the buyer's `paid` ring entry, the durable `paid` row (marker
-// order_balance) and the coin record, as goods. MUST run on the world goroutine,
+// order_balance) and the coin record, as the sale of goods or of a service that the order
+// is. MUST run on the world goroutine,
 // after the coin moved.
 func recordOrderBalancePaid(w *World, o *Order, buyer, seller *Actor, balance int, at time.Time) {
 	if o == nil || buyer == nil || seller == nil || balance <= 0 {
@@ -71,26 +73,29 @@ func recordOrderBalancePaid(w *World, o *Order, buyer, seller *Actor, balance in
 	}).Fn(w); err != nil {
 		log.Printf("sim/order: append balance paid for %s (order %d): %v", buyer.DisplayName, o.ID, err)
 	}
+	payload := map[string]any{
+		"recipient":          seller.DisplayName,
+		"recipient_actor_id": string(seller.ID),
+		"amount":             balance,
+		"for":                forText,
+		// Goods marker (engine-owned, like ledger_id): the balance of an order
+		// whose goods are handed over in the same command. Not ledger_id itself —
+		// the settlements view and the boot ledger-id floor key on that column,
+		// and the deposit row already carries it.
+		"order_balance": uint64(o.ID),
+	}
+	service := ServiceKindOf(w.ItemKinds, o.Item)
+	StampService(payload, service)
 	w.AppendActionLogDurable(DurableActionLogRow{
-		ActorID:    buyer.ID,
-		OccurredAt: at,
-		ActionType: ActionTypePaid,
-		Payload: map[string]any{
-			"recipient":          seller.DisplayName,
-			"recipient_actor_id": string(seller.ID),
-			"amount":             balance,
-			"for":                forText,
-			// Goods marker (engine-owned, like ledger_id): the balance of an order
-			// whose goods are handed over in the same command. Not ledger_id itself —
-			// the settlements view and the boot ledger-id floor key on that column,
-			// and the deposit row already carries it.
-			"order_balance": uint64(o.ID),
-		},
+		ActorID:     buyer.ID,
+		OccurredAt:  at,
+		ActionType:  ActionTypePaid,
+		Payload:     payload,
 		SpeakerName: buyer.DisplayName,
 		HuddleID:    buyer.CurrentHuddleID,
 		Source:      durableSourceFor(buyer),
 	})
-	w.RecordCoinPaid(buyer.ID, seller.ID, balance, at, CoinPaymentForGoods)
+	w.RecordCoinPaidForSale(buyer.ID, seller.ID, balance, at, service)
 }
 
 // recordOrderRefund credits a lapsed order's refund as coin going back from the

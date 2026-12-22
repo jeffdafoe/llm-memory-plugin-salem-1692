@@ -272,12 +272,13 @@ func RebookLodgersDue(now time.Time) Command {
 				// the charge until the next boot and held it afterwards, so the pair
 				// answered differently depending on uptime.
 				//
-				// ForGoods because a night's occupancy was delivered: the grant
-				// extension above IS that delivery, committed in the same command as
-				// the debit. A stay bought by hand settles through the pay ledger and
-				// already classifies ForGoods, so the same purchase must not read two
-				// ways because the backstop settled it instead of a negotiation.
-				w.RecordCoinPaid(lodgerID, keeperID, nightly, now, CoinPaymentForGoods)
+				// A sale of a room because a night's occupancy was given: the grant
+				// extension above IS that, committed in the same command as the debit.
+				// A stay bought by hand settles through the pay ledger and classifies
+				// the same, so the same purchase must not read two ways because the
+				// backstop settled it instead of a negotiation. The seed knows the row
+				// by its lodging_grant.
+				w.RecordCoinPaidForSale(lodgerID, keeperID, nightly, now, ServiceRoom)
 
 				// The keeper's own memory of the rent (LLM-1018): the sweep
 				// charged the lodger with no turn of the keeper's in flight and

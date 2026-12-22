@@ -55,6 +55,18 @@ func init() {
 				return wrightPaidDeposit(), "hannah", nil
 			},
 		},
+		perceptionScenario{
+			name: "wright_job_finished",
+			summary: "LLM-1440: Lewis just after the job, with the other 8 coins taken. His trail says that he serviced the equipment " +
+				"at Hannah's business, not that he delivered an equipment service, and the coin record says the 16 coins were for " +
+				"work on a business, not for goods.",
+			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return wrightJobFinished(), "lewis", nil },
+		},
+		perceptionScenario{
+			name:    "innkeeper_after_wrights_job",
+			summary: "LLM-1440: Hannah's side of the finished job. Her 16 coins were for work on a business.",
+			build:   func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return wrightJobFinished(), "hannah", nil },
+		},
 	)
 }
 
@@ -65,7 +77,7 @@ func wrightPaidDeposit() *sim.Snapshot {
 	snap.Actors["hannah"].Coins -= 8
 	snap.Actors["lewis"].Coins += 8
 	created := snap.PublishedAt.Add(-time.Minute)
-	deposit := []sim.CoinPayment{{At: created, Amount: 8, Kind: sim.CoinPaymentForGoods}}
+	deposit := []sim.CoinPayment{{At: created, Amount: 8, Kind: sim.CoinPaymentForService, Service: sim.ServiceWrightWork}}
 	snap.CoinRecord = map[sim.ActorID]map[sim.ActorID]*sim.CoinPairRecord{
 		"hannah": {"lewis": {Paid: deposit}},
 		"lewis":  {"hannah": {Received: deposit}},
@@ -88,6 +100,24 @@ func wrightPaidDeposit() *sim.Snapshot {
 			CreatedAt: created, ExpiresAt: created.Add(24 * time.Hour),
 		},
 	}
+	return snap
+}
+
+// wrightJobFinished is wrightPaidDeposit just after the job: the stone is used, the rest of
+// the price is paid, and the order is closed.
+func wrightJobFinished() *sim.Snapshot {
+	snap := wrightPaidDeposit()
+	done := snap.PublishedAt.Add(-10 * time.Second)
+	snap.Actors["hannah"].Coins -= 8
+	snap.Actors["lewis"].Coins += 8
+	delete(snap.Actors["lewis"].Inventory, sim.WhetstoneKind)
+	snap.VillageObjects["inn"].EquipmentUse = 0
+	rest := sim.CoinPayment{At: done, Amount: 8, Kind: sim.CoinPaymentForService, Service: sim.ServiceWrightWork}
+	hers, his := snap.CoinRecord["hannah"]["lewis"], snap.CoinRecord["lewis"]["hannah"]
+	hers.Paid, his.Received = append(hers.Paid, rest), append(his.Received, rest)
+	snap.Orders[18770].State, snap.Orders[18770].DeliveredAt = sim.OrderStateDelivered, &done
+	snap.ActionLog = saleLog(done, "hannah", "Hannah Boggs", "lewis", "Lewis Walker", "equipment_service", true)
+	snap.ActionLog[0].Amount = 8
 	return snap
 }
 

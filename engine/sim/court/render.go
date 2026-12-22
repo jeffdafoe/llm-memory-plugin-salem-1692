@@ -213,6 +213,9 @@ func renderEvent(e sim.SimDayEvent, kinds map[sim.ItemKind]*sim.ItemKindDef) str
 		}
 		return line
 	case sim.ActionTypeDelivered:
+		if service := sim.ServiceKind(str(p, "service")); service != sim.NotAService {
+			return serviceDoneLine(who, service, p, kinds)
+		}
 		return fmt.Sprintf("%s handed over %s to %s", who, qtyItem(p, kinds), orSomeone(str(p, "recipient")))
 	case sim.ActionTypeRefunded:
 		// The seller's side of a lapsed order's refund (LLM-1015). The row
@@ -346,6 +349,29 @@ func renderEvent(e sim.SimDayEvent, kinds map[sim.ItemKind]*sim.ItemKindDef) str
 		return who + ": " + t
 	}
 	return ""
+}
+
+// serviceDoneLine is a `delivered` row of a service: nothing was handed over (LLM-1440).
+// A row from before the `service` key does not come here and reads as goods.
+func serviceDoneLine(who string, service sim.ServiceKind, p map[string]any, kinds map[sim.ItemKind]*sim.ItemKindDef) string {
+	buyer := orSomeone(str(p, "recipient"))
+	switch service {
+	case sim.ServiceRoom:
+		line := fmt.Sprintf("%s let a room to %s", who, buyer)
+		switch n := num(p, "qty"); {
+		case n == 1:
+			line += " for 1 night"
+		case n > 1:
+			line += fmt.Sprintf(" for %d nights", n)
+		}
+		return line
+	case sim.ServiceMending:
+		return fmt.Sprintf("%s mended %s's clothes", who, buyer)
+	case sim.ServiceWrightWork:
+		did, _ := sim.WrightWorkWords(kinds, sim.ItemKind(str(p, "item")), buyer)
+		return who + " " + did
+	}
+	return fmt.Sprintf("%s provided %s to %s", who, qtyItem(p, kinds), buyer)
 }
 
 // pairNames orders the row's owner and its counterparty as (first, second) by

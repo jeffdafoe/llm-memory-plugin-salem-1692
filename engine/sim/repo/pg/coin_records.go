@@ -99,6 +99,10 @@ func NewCoinRecordsRepo(pool Pool) *CoinRecordsRepo {
 // at deliver_order. Both forward-only; order_balance is presence-only like the
 // others.
 //
+// service (LLM-1440) says which service the sale on a `paid` row sold; no key means goods,
+// or a row from before the ticket. It is a string there. The `service` of an order_lapsed
+// row is a bool, and this query does not read those rows.
+//
 // No index is needed or added: the scan is bounded by the occurred_at window and
 // runs exactly once, at boot.
 const loadPaymentsSinceSQL = `
@@ -114,7 +118,8 @@ SELECT action_type,
        COALESCE(payload->>'ledger_id', ''),
        COALESCE(payload->>'lodging_grant', ''),
        COALESCE(payload->>'carter_leg', ''),
-       COALESCE(payload->>'order_balance', '')
+       COALESCE(payload->>'order_balance', ''),
+       COALESCE(payload->>'service', '')
   FROM agent_action_log
  WHERE action_type IN ('paid', 'labored', 'refunded')
    AND result = 'ok'
@@ -152,8 +157,9 @@ func (r *CoinRecordsRepo) LoadPaymentsSince(ctx context.Context, since time.Time
 			lodgingGrant     string
 			carterLeg        string
 			orderBalance     string
+			service          string
 		)
-		if err := rows.Scan(&actionType, &actorID, &at, &amount, &counterpartyID, &counterpartyName, &rateSettled, &ledgerID, &lodgingGrant, &carterLeg, &orderBalance); err != nil {
+		if err := rows.Scan(&actionType, &actorID, &at, &amount, &counterpartyID, &counterpartyName, &rateSettled, &ledgerID, &lodgingGrant, &carterLeg, &orderBalance, &service); err != nil {
 			return nil, fmt.Errorf("pg coin records LoadPaymentsSince scan: %w", err)
 		}
 		// The predicate admits exactly these three, so anything else is unreachable;
@@ -178,6 +184,7 @@ func (r *CoinRecordsRepo) LoadPaymentsSince(ctx context.Context, since time.Time
 			LodgingGrant:        lodgingGrant,
 			CarterLeg:           carterLeg,
 			OrderBalance:        orderBalance,
+			Service:             service,
 		})
 	}
 	if err := rows.Err(); err != nil {

@@ -893,6 +893,9 @@ func renderActionLogEntry(snap *sim.Snapshot, e sim.ActionLogEntry) (speaker, te
 				whose = e.CounterpartyName + "'s"
 			}
 			return name, name + " mends " + whose + " clothes.", "act", true
+		case sim.ServiceWrightWork:
+			_, does := sim.WrightWorkWords(snap.ItemKinds, e.Goods[0].Kind, e.CounterpartyName)
+			return name, name + " " + does + ".", "act", true
 		}
 		// ZBBS-WORK-377: name the recipient when known.
 		line := name + " delivers " + goods

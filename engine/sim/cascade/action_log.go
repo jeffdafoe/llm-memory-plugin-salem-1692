@@ -315,14 +315,16 @@ func handlePayResolvedActionLog(w *sim.World, evt sim.Event) {
 	// LLM-572: credit the coin tally. Amount is 0 on a pure barter, which
 	// RecordCoinPaid drops — no coin passed, and this is a record of coin.
 	//
-	// Never a due (LLM-607): a ledger settlement is always a purchase. This is
-	// goods for coin and it has a delivery against it, which is the very thing a
-	// due does not.
+	// Never a due (LLM-607): a ledger settlement is always a purchase, of goods or of a
+	// service (LLM-1440), and it has something against it, which is the very thing a
+	// due does not. A sale of several goods has no ItemKind, and no service can be in one.
 	// LLM-612 turns that reasoning into the classification it always implied — this
 	// is the one settlement path the engine can call a purchase on its own evidence,
 	// without reading a word the payer wrote. The durable half is payload.ledger_id
 	// below, which the boot seed reads back for the same conclusion.
-	w.RecordCoinPaid(resolved.BuyerID, resolved.SellerID, resolved.Charged, resolved.At, sim.CoinPaymentForGoods)
+	service := sim.ServiceKindOf(w.ItemKinds, resolved.ItemKind)
+	w.RecordCoinPaidForSale(resolved.BuyerID, resolved.SellerID, resolved.Charged, resolved.At, service)
+	sim.StampService(payload, service)
 	// LLM-105: record the FULL settlement terms so the durable audit trail can tell a
 	// paid sale from a barter from a zero-value give-away. `amount` alone is ambiguous
 	// — a 0-coin barter and a 0-coin free gift both read amount:0; only the goods leg
@@ -953,22 +955,24 @@ func handleOrderDeliveredActionLog(w *sim.World, evt sim.Event) {
 	// Durable mirror (ZBBS-WORK-376). Seller side: recipient is the buyer's
 	// display name; item + qty + amount carry the fulfillment detail.
 	display, source := actorDisplayAndSource(w, delivered.SellerID)
+	payload := map[string]any{
+		"recipient": actorDisplayName(w, delivered.BuyerID),
+		// LLM-1102: the buyer's id alongside the name. The magistrates' paired
+		// read (repo/pg loadDealingsBetweenSQL) lets this id decide over the
+		// name, so a delivery to a traveler who shares a resident's name is not
+		// read as a delivery to that resident. A traveler's "vstr-" id never
+		// equals a resident's, so it needs no separate visitor marker.
+		"recipient_actor_id": string(delivered.BuyerID),
+		"item":               string(delivered.Item),
+		"qty":                delivered.Qty,
+		"amount":             delivered.Amount,
+	}
+	sim.StampService(payload, sim.ServiceKindOf(w.ItemKinds, delivered.Item))
 	w.AppendActionLogDurable(sim.DurableActionLogRow{
-		ActorID:    delivered.SellerID,
-		OccurredAt: delivered.At,
-		ActionType: sim.ActionTypeDelivered,
-		Payload: map[string]any{
-			"recipient": actorDisplayName(w, delivered.BuyerID),
-			// LLM-1102: the buyer's id alongside the name. The magistrates' paired
-			// read (repo/pg loadDealingsBetweenSQL) lets this id decide over the
-			// name, so a delivery to a traveler who shares a resident's name is not
-			// read as a delivery to that resident. A traveler's "vstr-" id never
-			// equals a resident's, so it needs no separate visitor marker.
-			"recipient_actor_id": string(delivered.BuyerID),
-			"item":               string(delivered.Item),
-			"qty":                delivered.Qty,
-			"amount":             delivered.Amount,
-		},
+		ActorID:     delivered.SellerID,
+		OccurredAt:  delivered.At,
+		ActionType:  sim.ActionTypeDelivered,
+		Payload:     payload,
 		SpeakerName: display,
 		HuddleID:    huddleID,
 		Source:      source,
