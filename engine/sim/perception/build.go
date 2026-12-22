@@ -5860,19 +5860,19 @@ func buildPayOffersForMe(snap *sim.Snapshot, subject sim.ActorID, resolvedThisTi
 	}
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
 
-	// LLM-357: the deposit is only HONORED when the offer resolves to a
-	// commission at accept (depositChargeForEntry re-checks isCommissionOrder).
-	// Carry it onto the seller's decision cue ONLY when the offer is currently
-	// commission-shaped — the seller produces this good and cannot spare it — so an
-	// in-stock sale (delivered in full at accept) or a lodging/service offer isn't
-	// mis-rendered as "N down as a deposit".
+	// Carry the deposit onto the seller's decision cue only when accept would charge
+	// just that: on a good he has yet to make (LLM-357) or on the wright's work
+	// (LLM-1428). sim.DepositHonored is the rule accept charges by. An offer for goods
+	// from the shelf, a mending or a room brings the whole price, so its line shows
+	// the price alone.
 	offers := make([]sim.PayOfferWarrantReason, 0, len(ids))
 	for _, id := range ids {
 		e := snap.PayLedger[id]
 		deposit := 0
-		if e.Deposit > 0 && offerIsCommissionShaped(snap, subject, e) {
+		if sim.DepositHonored(snap.ItemKinds, e, offerIsCommissionShaped(snap, subject, e)) {
 			deposit = e.Deposit
 		}
+		_, forWork := sim.WrightServiceOf(snap.ItemKinds, e.ItemKind)
 		offers = append(offers, sim.PayOfferWarrantReason{
 			LedgerID:    e.ID,
 			Buyer:       e.BuyerID,
@@ -5881,6 +5881,7 @@ func buildPayOffersForMe(snap *sim.Snapshot, subject sim.ActorID, resolvedThisTi
 			Lines:       e.Lines,
 			Amount:      e.Amount,
 			Deposit:     deposit,
+			ForWork:     forWork,
 			PayItems:    e.PayItems,
 			ConsumeNow:  e.ConsumeNow,
 			ConsumerIDs: e.ConsumerIDs,

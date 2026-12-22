@@ -4207,11 +4207,15 @@ func renderPayOffers(b *strings.Builder, offers []sim.PayOfferWarrantReason, nam
 		}
 		fmt.Fprintf(b, "%d. %s offers %s for %s %s (offer id %d)",
 			i+1, buyer, payment, goods, disposition, o.LedgerID)
-		// LLM-357: a partial-payment commission — surface that only the deposit
-		// lands now and the rest comes at collection, so the seller weighs the
-		// deal honestly rather than as a full-price sale.
+		// LLM-357: surface that only the deposit lands now and when the rest comes,
+		// so the seller weighs the deal honestly rather than as a full-price sale:
+		// at collection for goods, when the job is done for the wright's work.
 		if o.Deposit > 0 && o.Deposit < o.Amount {
-			fmt.Fprintf(b, " — %d down now as a deposit, the remaining %d when they collect", o.Deposit, o.Amount-o.Deposit)
+			if o.ForWork {
+				fmt.Fprintf(b, " — %d down now as a deposit, and %s", o.Deposit, workBalancePhrase(o.Amount-o.Deposit))
+			} else {
+				fmt.Fprintf(b, " — %d down now as a deposit, the remaining %d when they collect", o.Deposit, o.Amount-o.Deposit)
+			}
 		}
 		// ZBBS-HOME-459: when the buyer asks for more than the seller actually
 		// holds, surface the gap so they counter or decline against real stock
@@ -4286,6 +4290,14 @@ func renderPayOffers(b *strings.Builder, offers []sim.PayOfferWarrantReason, nam
 	// The response no longer passes in silence, so the cue no longer says it does.
 	// Mirrors the seller cue's sell(say=…) shape (LLM-343).
 	b.WriteString("Respond with accept_pay, decline_pay, or counter_pay, passing the offer id as ledger_id and the words you speak aloud in say. Do not reply with the speak tool: speaking ends your turn, and the offer would go unanswered.\n")
+}
+
+// workBalancePhrase says when the rest of a deposit on the wright's work comes. It is
+// not a sum he can count on: it is taken from the owner's purse when the job lands,
+// only as far as the purse then goes, and no debt is left (landWrightJob). The same
+// terms are in his accept result (wrightJobTakenLead) and in his list of paid work.
+func workBalancePhrase(balance int) string {
+	return fmt.Sprintf("up to %d more to come from them when the work is done, as much as they have then", balance)
 }
 
 // alsoSpokenOfPhrase tells a seller which goods the buyer's words named and the
@@ -6076,6 +6088,9 @@ func renderServeHandoverWarrantLine(n int, buyer string, r sim.ServeHandoverWarr
 		depositUnit := "coins"
 		if r.Deposit == 1 {
 			depositUnit = "coin"
+		}
+		if r.ForWork {
+			return fmt.Sprintf("%d. %s paid you a deposit of %d %s for %s, with %s. Answer them with a word.\n", n, buyer, r.Deposit, depositUnit, qty, workBalancePhrase(r.Amount-r.Deposit))
 		}
 		return fmt.Sprintf("%d. %s paid you a deposit of %d %s for %s; the other %d are still to settle. Answer them with a word.\n", n, buyer, r.Deposit, depositUnit, qty, r.Amount-r.Deposit)
 	}
