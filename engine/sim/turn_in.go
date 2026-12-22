@@ -127,7 +127,7 @@ type TurnInResult struct {
 	// BeddedAt is the structure the actor went to bed in.
 	BeddedAt StructureID
 	// Until is the sleep cap. The actual wake is whichever of the cap, shift
-	// start, or morning fires first (WakeExpiredNPCSleepers) — this is the bound,
+	// start, a promised job, or morning fires first (WakeExpiredNPCSleepers) — this is the bound,
 	// not a promise.
 	Until time.Time
 }
@@ -148,6 +148,16 @@ func turnInRefusal(w *World, a *Actor, now time.Time) string {
 			return "your work is not done — you cannot go to bed mid-shift."
 		}
 		return "this is not where you sleep — go home first."
+	}
+	if job := upForPromisedJob(w, a, now); job != nil {
+		employer := actorDisplayName(w, job.EmployerID)
+		if job.State != LaborStateBooked {
+			return fmt.Sprintf("you have work to do for %s — see it through before you go to bed.", employer)
+		}
+		return fmt.Sprintf(
+			"you have promised to begin work for %s %s — see to that before you go to bed.",
+			employer, LaborStartProse(job.StartsAt, now, w.Settings.Location),
+		)
 	}
 	return "it is too early to turn in — the evening has not yet come."
 }

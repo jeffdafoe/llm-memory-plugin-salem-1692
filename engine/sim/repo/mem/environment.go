@@ -43,6 +43,7 @@ func NewEnvironmentRepo() *EnvironmentRepo {
 			LodgingCheckOutHour:        11,
 			LodgingBedtimeHour:         sim.DefaultLodgingBedtimeHour,
 			ShiftLatenessWindowMinutes: sim.DefaultShiftLatenessWindowMinutes,
+			LaborBookingWakeLead:       sim.DefaultLaborBookingWakeLead,
 			// Constable rounds (LLM-514) — mirror the pg parse fallbacks so a
 			// mem-backed world runs the constable's rounds like prod.
 			ConstableRoundsInterval: sim.DefaultConstableRoundsInterval,

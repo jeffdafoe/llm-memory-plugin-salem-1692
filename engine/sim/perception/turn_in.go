@@ -42,6 +42,10 @@ type TurnInChoiceView struct {
 // (the night window [dusk, dawn), widened from the auto-bed's civil bedtime hour
 // — that widening is the feature: the evening finally has an exit).
 //
+// npcMayTurnIn also refuses a villager who is up for a job he has promised. That
+// clause turns on his id, which an ActorSnapshot does not carry, so Build asks it
+// (sim.PromisedJobUpFor) before it calls this.
+//
 // Deliberately NOT tiredness-gated: the Walkers who produced the live loop were
 // at tiredness 12, below even the awareness floor, so their prompts carried no
 // tiredness line at all. Bedtime here is clock-and-social, not a meter read.

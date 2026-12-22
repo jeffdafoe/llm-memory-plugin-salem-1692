@@ -501,6 +501,11 @@ type WorldSettings struct {
 	AdmissionBackoff                 time.Duration
 	TickWorkerCount                  int
 
+	// LaborBookingWakeLead is how long before a promised job the worker is woken
+	// and kept out of bed (LLM-1414; upForPromisedJob). 0 wakes him at the opening
+	// itself; it does not turn the wake off.
+	LaborBookingWakeLead time.Duration
+
 	// Weighted starvation-age fairness for shared-VA tick allocation (LLM-258).
 	// The per-agent rate gate paces a shared VA (salem-vendor backs many NPCs)
 	// under memory-api's per-agent limit; these govern how the limited slots are
@@ -2870,6 +2875,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 		SeekWorkCoinCeiling:           effectiveSeekWorkCoinCeiling(w.Settings),
 		LodgingDefaultWeeklyRate:      w.Settings.LodgingDefaultWeeklyRate,
 		LodgingBedtimeMinute:          lodgerBedtimeMinute(w),
+		LaborBookingWakeLead:          w.Settings.LaborBookingWakeLead,
 		HomeBakesActive:               homeBakesActiveSet(w),
 		HomeBakeInitiators:            homeBakeInitiatorSet(w),
 		LodgingCheckOutMinute:         w.Settings.LodgingCheckOutHour * 60,

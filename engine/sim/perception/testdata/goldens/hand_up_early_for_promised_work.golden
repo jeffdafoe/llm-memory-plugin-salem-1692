@@ -1,0 +1,20 @@
+# Your turn
+
+## Since your last turn
+1. Your thirst is pressing on you.
+
+
+## You
+Address now: thirst. You feel parched.
+Coins in your purse: 40.
+
+You have promised to work for Josiah Thorne: about 4 hours of work for 10 coins. You are expected there today at 7 in the morning, when the General Store opens; until then your time is your own.
+## Around you
+You are inside the Walker Residence, your home, with no one else here to hear you speak.
+There's nothing to drink here — you'll need to find a well or buy a drink elsewhere.
+Dawn is breaking over the village.
+It is about 6:30 in the morning.
+
+You're home.
+
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

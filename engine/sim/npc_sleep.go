@@ -16,7 +16,8 @@ import (
 //	  → maybeNPCAutoSleep beds them on arrival (ActorArrived subscriber)
 //	  → autoBedAtHomeNPCs backstop catches home==work vendors who never "arrive"
 //	  → the tiredness recovery sweep (#1) restores tiredness while they sleep
-//	  → wakeExpiredNPCSleepers wakes them at shift-start (or the 12h cap)
+//	  → wakeExpiredNPCSleepers wakes them at shift-start (or the 12h cap), or a
+//	    while before a job they have promised (LLM-1414)
 //
 // SEAM E (settled with work, mail 9cf4bcf0): there is NO agent_override_until
 // in v2. SleepingUntil / BreakUntil ARE the universal "this actor is resting,
@@ -205,6 +206,11 @@ func npcSleepHere(w *World, a *Actor, now time.Time) bool {
 	if upForOperatorNudge(a, now) {
 		return false
 	}
+	// Nor is one who is up for a job he has promised: before dawn the bed sweep would
+	// undo the early wake within the same minute (LLM-1414).
+	if upForPromisedJob(w, a, now) != nil {
+		return false
+	}
 	switch npcSleepArmFor(w, a, now) {
 	case npcSleepArmAnytime:
 		return true
@@ -363,6 +369,9 @@ func inVoluntaryNightWindow(w *World, now time.Time) (inWindow, ok bool) {
 //     bed at 20:00, mid-shift, and shut his own trade for the night. Same reason
 //     the home arm has always required it.
 //
+// Like the auto-bed, it refuses a villager who is up for a job he has promised
+// (LLM-1414): the wake sweep would get him out of bed again within the minute.
+//
 // MUST be called from inside a Command.Fn.
 func npcMayTurnIn(w *World, a *Actor, now time.Time) bool {
 	if !isAgentNPC(a) || a.SleepingUntil != nil {
@@ -372,6 +381,9 @@ func npcMayTurnIn(w *World, a *Actor, now time.Time) bool {
 		return false
 	}
 	if actorOnShift(w, a, localMinuteOfDay(w, now)) {
+		return false
+	}
+	if upForPromisedJob(w, a, now) != nil {
 		return false
 	}
 	inWindow, ok := inVoluntaryNightWindow(w, now)
@@ -767,11 +779,13 @@ func huddleWithCompanion(w *World, a *Actor) bool {
 }
 
 // WakeExpiredNPCSleepers clears SleepingUntil on any NPC whose wake condition
-// has fired. Two ORed conditions:
+// has fired. Three ORed conditions:
 //   - SleepingUntil <= now: the safety cap.
 //   - on-shift now (ZBBS-HOME-262): executeNPCSleep sets a flat 12h cap
 //     regardless of how near shift-start is, so the cap alone could leave an
 //     NPC asleep into their shift; waking at shift-start surfaces them on time.
+//   - up for a promised job (LLM-1414): the job can begin hours before the
+//     sleeper's own shift, or before the dawn that wakes a lodger.
 //
 // ZBBS-HOME-282: NO tiredness=0 wake for NPCs. They sleep through the night
 // like villagers and wake on shift-start, not the moment recovery completes —
@@ -820,6 +834,12 @@ func WakeExpiredNPCSleepers(now time.Time) Command {
 				if a.HomeStructureID != a.InsideStructureID && actorIsLodgerAt(w, a, a.InsideStructureID, now) {
 					inWindow, ok := inVoluntaryNightWindow(w, now)
 					wake = ok && !inWindow
+				}
+				if !wake {
+					if job := upForPromisedJob(w, a, now); job != nil {
+						wake = true
+						log.Printf("sim/npc_sleep: woke %s for promised job %d (starts_at=%s)", a.ID, job.ID, job.StartsAt.Format(time.RFC3339))
+					}
 				}
 				if !wake {
 					continue
