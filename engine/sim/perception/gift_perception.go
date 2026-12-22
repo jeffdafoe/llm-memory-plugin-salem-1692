@@ -14,7 +14,9 @@ import (
 //   - recipient: "## Gifts offered to you" — the decision cue carrying the
 //     ledger_id the model echoes into accept_gift / decline_gift (the gated
 //     tools read the same PendingGiftsForMe view, so cue and tools can't drift).
-//   - giver:     "## Gifts you have offered" — standing cue (don't re-offer).
+//   - giver:     "## Gifts you have offered" — standing cue (don't re-offer). It
+//     names withdraw_pay, and gateTools offers the tool off the same view
+//     (CanWithdrawOffer).
 //   - giver:     "## How your gift offers ended"   — resolution cue (taken or not),
 //     for a gift whose outcome this prompt's "## Since your last turn" does not tell.
 //
@@ -170,6 +172,28 @@ func buildSettledGiftsFromMe(snap *sim.Snapshot, subject sim.ActorID, subjectSna
 // off the same view), so the cue and the advertised tools cannot drift.
 func PendingGiftsForMe(p Payload) []GiftOfferView {
 	return p.GiftsForMe
+}
+
+// CanWithdrawOffer reports whether the subject has an offer of their own still
+// waiting for an answer, to buy or to give. Both standing sections ("## Offers you
+// have standing" and "## Gifts you have offered") name withdraw_pay, and gateTools
+// offers the tool off this predicate, so a giver is not told of a tool they do not
+// have (LLM-1417).
+func CanWithdrawOffer(p Payload) bool {
+	return len(p.PendingOffersFromMe) > 0 || len(p.GiftsFromMe) > 0
+}
+
+// giftsNotAnswered leaves out the gifts the subject took or turned down earlier in
+// this same turn. The prompt redrawn after a gift is taken still reads the ledger as
+// it was when the turn began, so without this it offers the gift again.
+func giftsNotAnswered(gifts []GiftOfferView, answered map[sim.LedgerID]struct{}) []GiftOfferView {
+	var out []GiftOfferView
+	for _, g := range gifts {
+		if _, done := answered[g.LedgerID]; !done {
+			out = append(out, g)
+		}
+	}
+	return out
 }
 
 // renderGiftsForMe renders the recipient's "## Gifts offered to you" decision

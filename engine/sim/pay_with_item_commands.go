@@ -2016,6 +2016,9 @@ func acceptPayCommand(callerID ActorID, ledgerID LedgerID, at time.Time, expectG
 
 			// Gate 4: state idempotent reject (NO transition).
 			if entry.State != PayLedgerStatePending {
+				if entry.IsGift {
+					return nil, giftClosedError(entry)
+				}
 				return nil, fmt.Errorf(
 					"AcceptPay: ledger %d is no longer pending (currently %s) — nothing to accept.",
 					ledgerID, entry.State,
@@ -2417,6 +2420,9 @@ func declinePayCommand(callerID ActorID, ledgerID LedgerID, reason string, at ti
 				)
 			}
 			if entry.State != PayLedgerStatePending {
+				if entry.IsGift {
+					return nil, giftClosedError(entry)
+				}
 				return nil, fmt.Errorf(
 					"DeclinePay: ledger %d is no longer pending (currently %s) — nothing to decline.",
 					ledgerID, entry.State,
@@ -2646,6 +2652,9 @@ func WithdrawPay(callerID ActorID, ledgerID LedgerID, message string, at time.Ti
 				)
 			}
 			if entry.State != PayLedgerStatePending {
+				if entry.IsGift {
+					return nil, giftClosedError(entry)
+				}
 				return nil, fmt.Errorf(
 					"WithdrawPay: ledger %d is no longer pending (currently %s) — nothing to withdraw.",
 					ledgerID, entry.State,

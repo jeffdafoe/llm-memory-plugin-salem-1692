@@ -216,6 +216,36 @@ func giftShortfall(w *World, giver *Actor, items []ItemKindQty) error {
 	return nil
 }
 
+// giftClosedError is what accept_gift, decline_gift and withdraw_pay say of a gift
+// that has already ended (LLM-1417). A villager gets there honestly: the other party
+// may answer or withdraw while this one is still deciding, and the prompt still shows
+// the gift as open. The words suit both sides and say how it ended, so the caller
+// does not try again.
+func giftClosedError(entry *PayLedgerEntry) error {
+	how := "it came to nothing, and nothing changed hands"
+	switch entry.State {
+	case PayLedgerStateAccepted:
+		how = "it was taken, and is already handed over"
+	case PayLedgerStateDeclined:
+		how = "it was turned down, and nothing changed hands"
+	case PayLedgerStateExpired:
+		how = "it was not taken in time, and nothing changed hands"
+	case PayLedgerStateWithdrawnByBuyer:
+		how = "the giver withdrew it, and nothing changed hands"
+	case PayLedgerStateFailedInsufficientGoods:
+		how = "the giver no longer had all of it to spare, and nothing changed hands"
+	case PayLedgerStateFailedUnavailable:
+		how = "the two of you were no longer in that conversation, and nothing changed hands"
+	}
+	return GiftEndedError{msg: fmt.Sprintf("the gift with offer id %d is no longer on offer — %s.", entry.ID, how)}
+}
+
+// GiftEndedError marks that refusal, so that the tool loop can tell it from the others
+// (a wrong id, a wrong caller) and stop showing the gift for the rest of the turn.
+type GiftEndedError struct{ msg string }
+
+func (e GiftEndedError) Error() string { return e.msg }
+
 // AcceptGift is the recipient's accept for a one-way gift (LLM-138). It shares
 // the accept path with AcceptPay via acceptPayCommand, but requires the entry to
 // BE a gift (expectGift true) — so accept_gift can't resolve a purchase offer,

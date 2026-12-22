@@ -47,6 +47,8 @@ func WithOwnNotes(notes []OwnNoteView) BuildOption {
 // fact. Pay-only by design — accept_work moves no coins at accept, so the
 // employer's self-state doesn't change, the refresh never fires, and the labor
 // cue is never re-rendered by this path (its re-fire stays guarded by LLM-164).
+// The set also holds the gifts answered this tick, which leave "## Gifts offered to
+// you" for the same reason (LLM-1417).
 // A nil/empty set is a no-op, so the turn-start Build is unaffected.
 func WithResolvedPayOffers(ids map[sim.LedgerID]struct{}) BuildOption {
 	return func(o *buildOptions) {
@@ -152,7 +154,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// LLM-138: the recipient-side gift decision view (gifts offered TO me),
 	// the gift counterpart to PayOffersForMe. Drives the "## Gifts offered to
 	// you" cue + the accept_gift / decline_gift tool gate.
-	p.GiftsForMe = buildGiftsForMe(snap, actorID, actorSnap)
+	p.GiftsForMe = giftsNotAnswered(buildGiftsForMe(snap, actorID, actorSnap), o.resolvedPayOffers)
 
 	// LLM-26: the standing labor views, scanned from snap.LaborLedger every
 	// tick (same posture as PayOffersForMe). LaborOffersForMe is the employer's
