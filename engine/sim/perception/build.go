@@ -650,7 +650,10 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 		p.DutySteer.OfferStayOpen = true
 		p.DutySteer.StayOpenReason = stayOpenReason(
 			len(p.PendingDeliveriesFromMe) > 0,
-			p.OfferableCustomers != nil,
+			// Not OfferableCustomers != nil: that also needs a good to spare, and a
+			// guest at the table is a reason to stay open with every shelf bare
+			// (LLM-1421).
+			!p.AtCourt && hasCustomAtPost(p.Surroundings.HuddleMembers),
 			len(p.PendingOffersFromMe) > 0,
 		)
 	}
@@ -1301,9 +1304,9 @@ func buildInFlightProduction(snap *sim.Snapshot, actorID sim.ActorID, a *sim.Act
 // batch line gave only the time left; the count stood far from it, in the carry
 // line and the for-sale list.
 //
-// It reads Spare, not the raw count the for-sale list shows, so it never calls a
-// unit ready to sell that a buyer has already paid for. Build calls it once
-// AtOwnBusiness is known, which is after the actor view is made.
+// It reads Spare, as the for-sale list does, so it never calls a unit ready to sell
+// that a buyer has already paid for. Build calls it once AtOwnBusiness is known,
+// which is after the actor view is made.
 func addBatchReadyStock(snap *sim.Snapshot, batch *InFlightProductionView, atOwnBusiness bool, inventory []InventoryItem) {
 	if batch == nil || !atOwnBusiness {
 		return
@@ -4035,8 +4038,9 @@ func hasOfferedQuote(snap *sim.Snapshot, actorID sim.ActorID) bool {
 //   - the seller already has a live (Active) scene_quote out to that customer —
 //     they've offered and await the buyer; re-cueing would re-post every tick.
 //
-// commissionableGoods lists the goods the seller can forge TO ORDER but holds none
-// of, so the sale cue offers them alongside what is on the shelf (LLM-619).
+// commissionableGoods lists the goods the seller can forge TO ORDER but has none of
+// to sell, so the sale cue offers them alongside what is on the shelf (LLM-619).
+// onShelf is the kinds the cue already lists with a count.
 //
 // The gap it closes: "Your goods to sell" was built from physical inventory alone,
 // so a good at zero on hand vanished from the listing even though
@@ -4048,8 +4052,11 @@ func hasOfferedQuote(snap *sim.Snapshot, actorID sim.ActorID) bool {
 // suppression to find and the buyer walked forge↔home for over an hour.
 //
 // Two gates beyond sim.CommissionableKind, both deliberate:
-//   - already held is EXCLUDED — a good on the shelf is an ordinary take-home sale
-//     and is already listed with its count; listing it twice would be noise.
+//   - a good on the shelf is EXCLUDED — it is an ordinary take-home sale and is
+//     already listed with its count; listing it twice would be noise. A good he
+//     holds but cannot spare a unit of is NOT on the shelf (LLM-1421): with every
+//     shovel owed to a buyer the smith still takes an order for the next one, and
+//     `sell` posts it as made to order.
 //   - sim.HasProduceInputs is REQUIRED — the same inputs test the produce tool
 //     consumes on (and the LLM-324 forge-choice filter applies), so the cue never
 //     invites a seller to promise a good they cannot even start. A commission is a
@@ -4058,7 +4065,7 @@ func hasOfferedQuote(snap *sim.Snapshot, actorID sim.ActorID) bool {
 //
 // Ordering is by the policy's produce entries, which are stable, and Render sorts
 // the merged list anyway.
-func commissionableGoods(snap *sim.Snapshot, subject sim.ActorID, held map[sim.ItemKind]bool) []OfferableGood {
+func commissionableGoods(snap *sim.Snapshot, subject sim.ActorID, onShelf map[sim.ItemKind]bool) []OfferableGood {
 	// nil snap is reachable: the empty-shelf guard above used to return before any
 	// snapshot read, and a caller passing nil relied on that ordering.
 	if snap == nil {
@@ -4070,7 +4077,7 @@ func commissionableGoods(snap *sim.Snapshot, subject sim.ActorID, held map[sim.I
 	}
 	var out []OfferableGood
 	for _, e := range actorSnap.RestockPolicy.ProduceEntries() {
-		if held[e.Item] {
+		if onShelf[e.Item] {
 			continue
 		}
 		if !sim.CommissionableKind(snap.Recipes, snap.ItemKinds, actorSnap.RestockPolicy, e.Item) {
@@ -4083,7 +4090,7 @@ func commissionableGoods(snap *sim.Snapshot, subject sim.ActorID, held map[sim.I
 		if label == "" {
 			continue
 		}
-		out = append(out, OfferableGood{Label: label, OnHand: 0, Commission: true, Making: makingPhrase(snap, actorSnap, e.Item), kind: e.Item})
+		out = append(out, OfferableGood{Label: label, OnHand: 0, HeldBack: actorSnap.Inventory[e.Item] > 0, Commission: true, Making: makingPhrase(snap, actorSnap, e.Item), kind: e.Item})
 	}
 	return out
 }
@@ -4096,17 +4103,21 @@ func buildOfferableCustomers(snap *sim.Snapshot, subject sim.ActorID, atOwnBusin
 		return nil
 	}
 	goods := make([]OfferableGood, 0, len(inventory))
-	held := make(map[sim.ItemKind]bool, len(inventory))
+	onShelf := make(map[sim.ItemKind]bool, len(inventory))
 	for _, it := range inventory {
-		if it.Label == "" {
+		// LLM-1421: Spare, not the held count. From the shelf the sell tool refuses a
+		// unit a buyer has already paid for and a unit he keeps for his own use, and it
+		// takes both from the same sim.SpokenFor that Spare comes from. A good he makes
+		// can be sold past this count, as an order (commissionableGoods).
+		if it.Label == "" || it.Spare <= 0 {
 			continue
 		}
-		held[it.kind] = true
+		onShelf[it.kind] = true
 		// it.Use is already resolved by buildInventoryView (LLM-166), so the
 		// for-sale listing reads consistently with the carry readout.
-		goods = append(goods, OfferableGood{Label: it.Label, OnHand: it.Qty, Use: it.Use, kind: it.kind})
+		goods = append(goods, OfferableGood{Label: it.Label, OnHand: it.Spare, HeldBack: it.Spare < it.Qty, Use: it.Use, kind: it.kind})
 	}
-	goods = append(goods, commissionableGoods(snap, subject, held)...)
+	goods = append(goods, commissionableGoods(snap, subject, onShelf)...)
 	if len(goods) == 0 {
 		return nil
 	}
