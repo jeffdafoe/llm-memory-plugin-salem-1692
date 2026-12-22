@@ -215,8 +215,8 @@ type PayWithItemResult struct {
 	// echo prefers it over the original seller arg so "bide for their answer"
 	// names a person who can actually answer.
 	ReroutedSellerName string
-	// DealWords: goods the offer's say named that the deal does not carry
-	// (DealWordsFor). Stamped by the handler's say wrapper; empty when they agree.
+	// DealWords is stamped by the pay handler: the goods of the deal in words, and the
+	// goods the offer's say named that the deal does not carry (nil when they agree).
 	DealWords DealWords
 }
 
@@ -2530,8 +2530,8 @@ func CounterPay(callerID ActorID, ledgerID LedgerID, counterAmount int, counterP
 					spokenFor := SpokenFor(w.ItemKinds, w.Recipes, LiveBarterHolder(w, buyer))
 					if held := buyer.Inventory[short.Kind]; held >= short.Qty {
 						return nil, fmt.Errorf(
-							"%s can spare only %d of their %d %s — %s. Counter for goods they can spare, or coins.",
-							buyer.DisplayName, SpareQty(buyer.Inventory, spokenFor, short.Kind), held, short.Kind,
+							"%s can spare only %d of their %s — %s. Counter for goods they can spare, or coins.",
+							buyer.DisplayName, SpareQty(buyer.Inventory, spokenFor, short.Kind), countGood(w.ItemKinds, short.Kind, held),
 							theirSpokenForClause(spokenFor[short.Kind]),
 						)
 					}
@@ -3128,14 +3128,14 @@ func payOfferShortfall(w *World, buyer, seller *Actor, entry *PayLedgerEntry) er
 		held := buyer.Inventory[pi.Kind]
 		if held < pi.Qty {
 			return fmt.Errorf(
-				"you don't have %d %s to offer (you carry %d) — offer goods you actually hold.",
-				pi.Qty, pi.Kind, held,
+				"you don't have %s to offer (you carry %d) — offer goods you actually hold.",
+				countGood(w.ItemKinds, pi.Kind, pi.Qty), held,
 			)
 		}
 		if spare := SpareQty(buyer.Inventory, spokenFor, pi.Kind); spare < pi.Qty {
 			return fmt.Errorf(
-				"you can spare only %d of your %d %s — %s. Offer goods you can spare.",
-				spare, held, pi.Kind, spokenForClause(spokenFor[pi.Kind]),
+				"you can spare only %d of your %s — %s. Offer goods you can spare.",
+				spare, countGood(w.ItemKinds, pi.Kind, held), spokenForClause(spokenFor[pi.Kind]),
 			)
 		}
 	}

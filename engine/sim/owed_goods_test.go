@@ -111,8 +111,14 @@ func TestCounterPay_Barter_OwedGoodsReject(t *testing.T) {
 		State: sim.PayLedgerStatePending, CreatedAt: at, ExpiresAt: at.Add(3 * time.Minute),
 		SceneID: "sc1", HuddleID: "h1",
 	})
+	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+		world.ItemKinds["bread"].DisplayLabelPlural = "loaves of bread"
+		return nil, nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
 	_, err := w.Send(sim.CounterPay("bob", 1, 0, []sim.PayItemInput{{Item: "bread", Qty: 1}}, "", at))
-	if err == nil || !strings.Contains(err.Error(), "Alice can spare only 0 of their 2 bread — the rest is held for a buyer's order") {
+	if err == nil || !strings.Contains(err.Error(), "Alice can spare only 0 of their 2 loaves of bread — the rest is held for a buyer's order") {
 		t.Fatalf("want owed-goods counter reject, got %v", err)
 	}
 }

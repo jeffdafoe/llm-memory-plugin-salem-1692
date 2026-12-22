@@ -132,6 +132,9 @@ func TestRefusals_CountGoodsInCatalogWords(t *testing.T) {
 		{quoteKeptForUseError(w.ItemKinds, "flour", 3, 0, SpokenForUpkeep), "the 3 sacks of flour you carry are for the farm's upkeep — not for trade, so you cannot offer them."},
 		{quoteKeptForUseError(w.ItemKinds, "flour", 1, 0, SpokenForUpkeep), "the 1 sack of flour you carry is for the farm's upkeep — not for trade, so you cannot offer it."},
 		{quoteKeptForUseError(w.ItemKinds, "flour", 3, 1, SpokenForUpkeep), "you can spare only 1 sack of flour — the rest you carry are for the farm's upkeep, not for trade. Quote 1 or fewer."},
+		{payOfferShortfall(w, hannah, w.Actors["lewis"], &PayLedgerEntry{Qty: 1, PayItems: goodsOf("flour", 5)}), "you don't have 5 sacks of flour to offer (you carry 3) — offer goods you actually hold."},
+		{payOfferShortfall(w, hannah, w.Actors["lewis"], &PayLedgerEntry{Qty: 1, PayItems: goodsOf("flour", 2)}), "you can spare only 1 of your 3 sacks of flour — the rest is held for a buyer's order. Offer goods you can spare."},
+		{payOfferShortfall(w, hannah, w.Actors["lewis"], &PayLedgerEntry{Qty: 1, PayItems: goodsOf("horn_comb", 1)}), "you don't have 1 horn comb to offer (you carry 0) — offer goods you actually hold."},
 		{short, `deliver_order: seller "hannah" has 1 sack of flour, need 2 for order 1`},
 	} {
 		if tc.got == nil {
