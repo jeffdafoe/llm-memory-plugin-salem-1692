@@ -2342,6 +2342,19 @@ func acceptPendingOffer(w *World, seller *Actor, entry *PayLedgerEntry, at time.
 	}
 	w.emit(evt)
 
+	// The accept settled the buyer's terms, not a quote, so nothing has closed the
+	// seller's own offer of these goods to her (LLM-1460). Goods given as payment
+	// are handed over too, so the buyer's offers of them to him close the same way.
+	// A gift is not a sale and closes nothing.
+	if !entry.IsGift {
+		closeBargainedQuotes(w, seller, buyer, entry.saleKinds(), at)
+		paidIn := make([]ItemKind, 0, len(entry.PayItems))
+		for _, pi := range entry.PayItems {
+			paidIn = append(paidIn, pi.Kind)
+		}
+		closeBargainedQuotes(w, buyer, seller, paidIn, at)
+	}
+
 	return entry.State, nil
 }
 
