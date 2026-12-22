@@ -163,6 +163,9 @@ func TestCourtDealingKinds(t *testing.T) {
 			d.row(d.at(15, 8, 0), "hannah", "hired", `{"worker":"Josiah Thorne","amount":6,"labor_id":3}`)
 			d.row(d.at(15, 12, 0), "josiah", "labored", `{"employer_actor_id":"hannah","amount":6,"labor_id":3,"reward_items":[{"item":"meat","qty":2}]}`)
 		}, []side{{"Josiah Thorne finished the work for you, and you paid 6 coins and 2 cuts of meat.", "You finished your work for Hannah Boggs, and Hannah Boggs paid you 6 coins and 2 cuts of meat."}}},
+		{"work promised for later", func(d *dealingsTest) {
+			d.row(d.at(14, 15, 0), "hannah", "hired", `{"worker":"Josiah Thorne","amount":6,"labor_id":3,"starts":"tomorrow at 9 in the morning"}`)
+		}, []side{{"You hired Josiah Thorne to work for you, for 6 coins, to begin the next day at 9 in the morning.", "Hannah Boggs hired you to work, for 6 coins, to begin the next day at 9 in the morning."}}},
 		{"work not finished; after an engine start the next job has the same number", func(d *dealingsTest) {
 			d.row(d.at(15, 8, 0), "hannah", "hired", `{"worker":"Josiah Thorne","amount":6,"labor_id":3}`)
 			d.row(d.at(15, 10, 0), "hannah", "hired", `{"worker":"Josiah Thorne","amount":2,"labor_id":3}`)

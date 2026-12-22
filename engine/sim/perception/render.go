@@ -3278,6 +3278,9 @@ func selfActionLine(a SelfActionView, nouns itemNouns) string {
 		}
 		return fmt.Sprintf("%d coins", n)
 	}
+	// What a job is paid with: coins, goods or both (LLM-1439).
+	hasPay := a.Amount > 0 || len(a.PayItems) > 0
+	pay := formatOfferPayment(a.Amount, a.PayItems, nouns)
 	switch a.ActionType {
 	case sim.ActionTypeReadNote:
 		text, _ := sanitizeText(a.Text, doorNoteBodyMaxBytes)
@@ -3352,10 +3355,10 @@ func selfActionLine(a SelfActionView, nouns itemNouns) string {
 		return "You stepped away to rest"
 	case sim.ActionTypeLabored:
 		switch {
-		case a.Amount > 0 && a.CounterpartyName != "":
-			return "You earned " + coins(a.Amount) + " working for " + sanitizeInline(a.CounterpartyName)
-		case a.Amount > 0:
-			return "You earned " + coins(a.Amount) + " for a job"
+		case hasPay && a.CounterpartyName != "":
+			return "You earned " + pay + " working for " + sanitizeInline(a.CounterpartyName)
+		case hasPay:
+			return "You earned " + pay + " for a job"
 		case a.CounterpartyName != "":
 			return "You finished a job for " + sanitizeInline(a.CounterpartyName)
 		default:
@@ -3380,8 +3383,8 @@ func selfActionLine(a SelfActionView, nouns itemNouns) string {
 		return line
 	case sim.ActionTypeSolicitedWork:
 		switch {
-		case a.Amount > 0 && a.CounterpartyName != "":
-			return "You offered to work for " + sanitizeInline(a.CounterpartyName) + " for " + coins(a.Amount)
+		case hasPay && a.CounterpartyName != "":
+			return "You offered to work for " + sanitizeInline(a.CounterpartyName) + " for " + pay
 		case a.CounterpartyName != "":
 			return "You offered to work for " + sanitizeInline(a.CounterpartyName)
 		default:
@@ -3390,8 +3393,8 @@ func selfActionLine(a SelfActionView, nouns itemNouns) string {
 	case sim.ActionTypeOfferedWork:
 		// LLM-564: the employer-side mint, written from the employer's seat.
 		switch {
-		case a.Amount > 0 && a.CounterpartyName != "":
-			return "You asked " + sanitizeInline(a.CounterpartyName) + " to work for you for " + coins(a.Amount)
+		case hasPay && a.CounterpartyName != "":
+			return "You asked " + sanitizeInline(a.CounterpartyName) + " to work for you for " + pay
 		case a.CounterpartyName != "":
 			return "You asked " + sanitizeInline(a.CounterpartyName) + " to work for you"
 		default:
@@ -3399,8 +3402,8 @@ func selfActionLine(a SelfActionView, nouns itemNouns) string {
 		}
 	case sim.ActionTypeHired:
 		switch {
-		case a.Amount > 0 && a.CounterpartyName != "":
-			return "You hired " + sanitizeInline(a.CounterpartyName) + " for " + coins(a.Amount)
+		case hasPay && a.CounterpartyName != "":
+			return "You hired " + sanitizeInline(a.CounterpartyName) + " for " + pay
 		case a.CounterpartyName != "":
 			return "You hired " + sanitizeInline(a.CounterpartyName)
 		default:

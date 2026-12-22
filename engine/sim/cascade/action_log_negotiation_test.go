@@ -434,3 +434,71 @@ func TestActionLog_EntryHoldsTheGoodsMoved(t *testing.T) {
 		}
 	}
 }
+
+// LLM-1439: the row of a refusal holds the whole offer. The key is there for an offer in
+// coins too, because its absence is what marks an older row.
+func TestHandleDeclinedActionLog_RowHasTheWholeOffer(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		goods []sim.ItemKindQty
+		want  string
+	}{
+		{"goods", []sim.ItemKindQty{{Kind: "skillet", Qty: 1}}, `[{"item":"skillet","qty":1}]`},
+		{"coins", nil, `[]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, stop := buildActionLogCascadeWorld(t)
+			defer stop()
+			rec := &recordingActionLogSink{}
+			invokeOnWorld(t, w, func(world *sim.World) {
+				world.SetActionLogSink(rec)
+				handleDeclinedActionLog(world, &sim.PayWithItemResolved{LedgerID: 9, BuyerID: "hannah", SellerID: "bob", ItemKind: "milk", QtyPerConsumer: 3,
+					Amount: 4, PayItems: tc.goods, TerminalState: sim.PayTerminalStateDeclined, At: time.Now().UTC()})
+			})
+			rows := rec.snapshot()
+			if len(rows) != 1 {
+				t.Fatalf("durable rows = %d, want 1", len(rows))
+			}
+			raw, err := json.Marshal(rows[0].Payload["pay_items"])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(raw) != tc.want {
+				t.Errorf("pay_items = %s, want %s", raw, tc.want)
+			}
+		})
+	}
+}
+
+// LLM-1439: the entry in memory of a job or a counter holds the goods, for the talk panel
+// and for the villager's own trail.
+func TestActionLog_EntryHoldsThePayInGoods(t *testing.T) {
+	goods := []sim.ItemKindQty{{Kind: "milk", Qty: 2}}
+	at := time.Now().UTC()
+	for kind, emit := range map[sim.ActionType]func(*sim.World){
+		sim.ActionTypeSolicitedWork: func(w *sim.World) {
+			handleSolicitedWorkActionLog(w, &sim.LaborOfferReceived{LaborID: 1, WorkerID: "hannah", EmployerID: "bob", InitiatedBy: "hannah", RewardItems: goods, At: at})
+		},
+		sim.ActionTypeOfferedWork: func(w *sim.World) {
+			handleSolicitedWorkActionLog(w, &sim.LaborOfferReceived{LaborID: 1, WorkerID: "hannah", EmployerID: "bob", InitiatedBy: "bob", RewardItems: goods, At: at})
+		},
+		sim.ActionTypeHired: func(w *sim.World) {
+			handleHiredActionLog(w, &sim.LaborOfferAccepted{LaborID: 1, WorkerID: "hannah", EmployerID: "bob", RewardItems: goods, At: at})
+		},
+		sim.ActionTypeLabored: func(w *sim.World) {
+			handleLaborResolvedActionLog(w, &sim.LaborResolved{LaborID: 1, WorkerID: "hannah", EmployerID: "bob", RewardItems: goods, TerminalState: sim.LaborTerminalStateCompleted, At: at})
+		},
+		sim.ActionTypeCountered: func(w *sim.World) {
+			handleCounteredActionLog(w, &sim.PayCountered{ParentID: 7, BuyerID: "hannah", SellerID: "bob", ItemKind: "stew", QtyPerConsumer: 1, CounterPayItems: goods, At: at})
+		},
+	} {
+		w, stop := buildActionLogCascadeWorld(t)
+		invokeOnWorld(t, w, emit)
+		entries := readActionLog(t, w)
+		stop()
+		// The first entry is the act itself. A paid job adds the employer's `settled` one.
+		if len(entries) == 0 || entries[0].ActionType != kind || len(entries[0].PayItems) != 1 || entries[0].PayItems[0] != goods[0] {
+			t.Errorf("%s: entries = %+v, want the first with 2 milk in PayItems", kind, entries)
+		}
+	}
+}

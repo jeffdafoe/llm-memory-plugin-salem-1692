@@ -245,6 +245,7 @@ func courtDealingText(me ActorID, other string, r CourtRecordRow, rows []CourtRe
 		if pay := courtGiven(kinds, r, coins, "reward_items"); pay != "" {
 			wage = ", for " + pay
 		}
+		wage += CourtJobStart(rowText(r, "starts"))
 		return in(fmt.Sprintf("You hired %s to work for you%s.", other, wage), fmt.Sprintf("%s hired you to work%s.", other, wage))
 	case ActionTypeLabored:
 		pay := courtGiven(kinds, r, coins, "reward_items")
@@ -266,6 +267,22 @@ func courtDealingText(me ActorID, other string, r CourtRecordRow, rows []CourtRe
 		}
 	}
 	return ""
+}
+
+// CourtJobStart says when a job of a row begins that was agreed for later: ", to begin the
+// next day at 9 in the morning". starts is the `starts` of the row, as LaborStartProse put
+// it on the day of the row, and "" for a job that begins at once. The row is read on another
+// day, so its "today" and "tomorrow" become days counted from the row's own date.
+func CourtJobStart(starts string) string {
+	if starts == "" {
+		return ""
+	}
+	if rest, ok := strings.CutPrefix(starts, "tomorrow "); ok {
+		starts = "the next day " + rest
+	} else if rest, ok := strings.CutPrefix(starts, "today "); ok {
+		starts = "the same day " + rest
+	}
+	return ", to begin " + starts
 }
 
 // courtPaidText is a `paid` row in words: coins, goods or both that went from its owner to

@@ -782,6 +782,9 @@ func renderActionLogEntry(snap *sim.Snapshot, e sim.ActionLogEntry) (speaker, te
 	if name == "" {
 		return "", "", "", false
 	}
+	// What a job is paid with, or a counter asks: coins, goods or both (LLM-1439).
+	hasPay := e.Amount > 0 || len(e.PayItems) > 0
+	pay := sim.FormatPayment(snap.ItemKinds, e.Amount, e.PayItems)
 	switch e.ActionType {
 	case sim.ActionTypeSpoke:
 		if e.Text == "" {
@@ -910,13 +913,14 @@ func renderActionLogEntry(snap *sim.Snapshot, e sim.ActionLogEntry) (speaker, te
 		return name, name + " steps away.", "act", true
 	case sim.ActionTypeLabored:
 		// LLM-162: settle-at-completion labor — the worker earned the reward
-		// working for the employer. Reward is always > 0, but degrade like the
-		// paid case so a missing counterparty/amount still renders a clean line.
+		// working for the employer. There is always a reward, in coins, goods or both
+		// (LLM-1439), but degrade like the paid case so a missing counterparty or
+		// reward still renders a clean line.
 		switch {
-		case e.Amount > 0 && e.CounterpartyName != "":
-			return name, name + " earns " + formatCoins(e.Amount) + " working for " + e.CounterpartyName + ".", "act", true
-		case e.Amount > 0:
-			return name, name + " earns " + formatCoins(e.Amount) + " for a job.", "act", true
+		case hasPay && e.CounterpartyName != "":
+			return name, name + " earns " + pay + " working for " + e.CounterpartyName + ".", "act", true
+		case hasPay:
+			return name, name + " earns " + pay + " for a job.", "act", true
 		case e.CounterpartyName != "":
 			return name, name + " finishes a job for " + e.CounterpartyName + ".", "act", true
 		default:
@@ -924,11 +928,11 @@ func renderActionLogEntry(snap *sim.Snapshot, e sim.ActionLogEntry) (speaker, te
 		}
 	case sim.ActionTypeSolicitedWork:
 		// LLM-213: the worker offered to work for the employer at a reward.
-		// Amount carries the coin ask (consistent with the paid/labored lines
-		// showing amounts); degrade gracefully on a missing counterparty/amount.
+		// The pay asked is in coins, goods or both (consistent with the paid/labored
+		// lines); degrade gracefully on a missing counterparty or pay.
 		switch {
-		case e.Amount > 0 && e.CounterpartyName != "":
-			return name, name + " offers to work for " + e.CounterpartyName + " for " + formatCoins(e.Amount) + ".", "act", true
+		case hasPay && e.CounterpartyName != "":
+			return name, name + " offers to work for " + e.CounterpartyName + " for " + pay + ".", "act", true
 		case e.CounterpartyName != "":
 			return name, name + " offers to work for " + e.CounterpartyName + ".", "act", true
 		default:
@@ -937,8 +941,8 @@ func renderActionLogEntry(snap *sim.Snapshot, e sim.ActionLogEntry) (speaker, te
 	case sim.ActionTypeOfferedWork:
 		// LLM-564: the employer-side mint, attributed to the employer.
 		switch {
-		case e.Amount > 0 && e.CounterpartyName != "":
-			return name, name + " offers " + e.CounterpartyName + " a job for " + formatCoins(e.Amount) + ".", "act", true
+		case hasPay && e.CounterpartyName != "":
+			return name, name + " offers " + e.CounterpartyName + " a job for " + pay + ".", "act", true
 		case e.CounterpartyName != "":
 			return name, name + " offers " + e.CounterpartyName + " a job.", "act", true
 		default:
@@ -947,8 +951,8 @@ func renderActionLogEntry(snap *sim.Snapshot, e sim.ActionLogEntry) (speaker, te
 	case sim.ActionTypeHired:
 		// LLM-213: the employer took the worker on at the agreed reward.
 		switch {
-		case e.Amount > 0 && e.CounterpartyName != "":
-			return name, name + " hires " + e.CounterpartyName + " for " + formatCoins(e.Amount) + ".", "act", true
+		case hasPay && e.CounterpartyName != "":
+			return name, name + " hires " + e.CounterpartyName + " for " + pay + ".", "act", true
 		case e.CounterpartyName != "":
 			return name, name + " hires " + e.CounterpartyName + ".", "act", true
 		default:
@@ -978,12 +982,11 @@ func renderActionLogEntry(snap *sim.Snapshot, e sim.ActionLogEntry) (speaker, te
 		}
 		return name, name + " declines " + e.CounterpartyName + "'s offer.", "act", true
 	case sim.ActionTypeCountered:
-		// LLM-283: seller countered at a new price. Amount is the counter price
-		// (always > 0 — a non-increasing counter is coerced to an accept and
-		// never emits PayCountered); the goods-only-counter fallbacks below cover
-		// a pure-barter counter (CounterAmount 0).
-		if e.Amount > 0 {
-			return name, name + " counters at " + formatCoins(e.Amount) + ".", "act", true
+		// LLM-283: seller countered with new terms: coins, goods or both. The
+		// fallbacks below are for an entry with neither, which the counter's gate
+		// does not let happen.
+		if hasPay {
+			return name, name + " counters at " + pay + ".", "act", true
 		}
 		if e.CounterpartyName != "" {
 			return name, name + " counters " + e.CounterpartyName + "'s offer.", "act", true

@@ -406,7 +406,7 @@ func TestRenderEvent_GoodsInWords(t *testing.T) {
 			"Josiah turned down Hannah's offer for 5 sacks of flour, 1 bowl of stew"},
 		// What a sale was for is the engine's own text, in three kinds of row.
 		{sim.ActionTypePaid, map[string]any{"recipient": "Hannah", "amount": float64(9), "for": "5x flour, stew", "ledger_id": float64(7)}, "Josiah paid Hannah 9 coins for 5 sacks of flour and 1 bowl of stew"},
-		{sim.ActionTypePaid, map[string]any{"recipient": "Hannah", "amount": float64(9), "for": "flour", "order_balance": float64(7)}, "Josiah paid Hannah 9 coins for 1 sack of flour"},
+		{sim.ActionTypePaid, map[string]any{"recipient": "Hannah", "amount": float64(9), "for": "flour", "order_balance": float64(7)}, "Josiah paid Hannah 9 more coins for 1 sack of flour, and the order was filled"},
 		{sim.ActionTypePaid, map[string]any{"recipient": "Hannah", "amount": float64(9), "for": "25x flour", "carter_leg": "flour"}, "Josiah paid Hannah 9 coins for 25 sacks of flour"},
 		{sim.ActionTypePaid, map[string]any{"recipient": "Hannah", "amount": float64(0), "for": "stew", "ledger_id": float64(7), "pay_items": []any{good("flour", 2)}}, "Josiah paid Hannah in goods: 2 sacks of flour for 1 bowl of stew"},
 		// The payer's own words stay as they were said.
@@ -431,6 +431,7 @@ var dealKinds = []struct {
 	{sim.ActionTypeHired, "reward_items", map[string]any{"worker": "Hannah", "labor_id": float64(3), "duration_min": float64(240)}},
 	{sim.ActionTypeLabored, "reward_items", map[string]any{"employer": "Hannah", "labor_id": float64(3), "duration_min": float64(240)}},
 	{sim.ActionTypeSolicitedWork, "reward_items", map[string]any{"employer": "Hannah", "labor_id": float64(3), "duration_min": float64(240)}},
+	{sim.ActionTypeOfferedWork, "reward_items", map[string]any{"worker": "Hannah", "labor_id": float64(3), "duration_min": float64(240)}},
 	{sim.ActionTypeLaborUnpaid, "reward_items", map[string]any{"counterparty": "Hannah", "role": "worker", "labor_id": float64(3), "text": "the line written to Josiah"}},
 }
 
@@ -500,6 +501,13 @@ func TestRenderEvent_ADealNamesItsGoods(t *testing.T) {
 			"Josiah asked Hannah for work at 12 coins",
 			"Josiah asked Hannah for work; the record does not name the pay",
 		},
+		sim.ActionTypeOfferedWork: {
+			"Josiah offered Hannah a job for 1 jug of milk",
+			"Josiah offered Hannah a job for 1 jug of milk, 6 nails",
+			"Josiah offered Hannah a job for 1 jug of milk and 12 coins",
+			"Josiah offered Hannah a job for 12 coins",
+			"Josiah offered Hannah a job; the record does not name the pay",
+		},
 		sim.ActionTypeLaborUnpaid: {
 			"Josiah finished the work for Hannah, but Hannah could not pay the agreed wage of 1 jug of milk",
 			"Josiah finished the work for Hannah, but Hannah could not pay the agreed wage of 1 jug of milk, 6 nails",
@@ -545,9 +553,30 @@ func TestRenderEvent_NoDealReadsZeroCoins(t *testing.T) {
 // LLM-1432: a seller's counter, from the command through the row that the log writer makes
 // to the line. A key that is renamed on one side only fails here.
 func TestRenderEvent_ACounterAsItIsWritten(t *testing.T) {
+	at := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
+	got := lineAsWritten(t, sim.ActionTypeCountered, sim.CounterPay("josiah", 7, 4, []sim.PayItemInput{{Item: "milk", Qty: 2}}, "", at))
+	const want = "Josiah Thorne asked Lewis Walker for 2 jugs of milk and 4 coins in exchange for 5 sacks of flour, 1 cut of meat"
+	if got != want {
+		t.Errorf("got %q\nwant %q", got, want)
+	}
+}
+
+// LLM-1439: the same for a refusal, which names what was offered.
+func TestRenderEvent_ARefusalAsItIsWritten(t *testing.T) {
+	at := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
+	got := lineAsWritten(t, sim.ActionTypeDeclined, sim.DeclinePay("josiah", 7, "", at))
+	const want = "Josiah Thorne turned down Lewis Walker's offer of 1 jug of milk and 9 coins for 5 sacks of flour, 1 cut of meat"
+	if got != want {
+		t.Errorf("got %q\nwant %q", got, want)
+	}
+}
+
+// lineAsWritten runs answer, Josiah's answer to Lewis's offer 7 (9 coins and a jug of milk
+// for flour and meat), and gives the Magistrate's line for the row of kind that it writes.
+func lineAsWritten(t *testing.T, kind sim.ActionType, answer sim.Command) string {
+	t.Helper()
 	w, ctx, _ := courtTestWorld(t)
 	sink := &recordingSink{}
-	at := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
 	kinds := map[sim.ItemKind]*sim.ItemKindDef{
 		"flour": {Name: "flour", DisplayLabel: "Flour", DisplayLabelSingular: "sack of flour", DisplayLabelPlural: "sacks of flour"},
 		"meat":  {Name: "meat", DisplayLabel: "Meat", DisplayLabelSingular: "cut of meat", DisplayLabelPlural: "cuts of meat"},
@@ -558,12 +587,13 @@ func TestRenderEvent_ACounterAsItIsWritten(t *testing.T) {
 		world.SetActionLogSink(sink)
 		world.ItemKinds = kinds
 		world.PayLedger[7] = &sim.PayLedgerEntry{ID: 7, BuyerID: "lewis", SellerID: "josiah", State: sim.PayLedgerStatePending, Amount: 9,
-			Lines: []sim.QuoteLine{{ItemKind: "flour", Qty: 5}, {ItemKind: "meat", Qty: 1}}}
+			PayItems: []sim.ItemKindQty{{Kind: "milk", Qty: 1}},
+			Lines:    []sim.QuoteLine{{ItemKind: "flour", Qty: 5}, {ItemKind: "meat", Qty: 1}}}
 		return nil, nil
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.Send(sim.CounterPay("josiah", 7, 4, []sim.PayItemInput{{Item: "milk", Qty: 2}}, "", at)); err != nil {
+	if _, err := w.Send(answer); err != nil {
 		t.Fatal(err)
 	}
 	// The sink is written off the world goroutine, so the row can come a moment later.
@@ -571,14 +601,14 @@ func TestRenderEvent_ACounterAsItIsWritten(t *testing.T) {
 	for deadline := time.Now().Add(5 * time.Second); row.ActionType == "" && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
 		sink.mu.Lock()
 		for _, r := range sink.rows {
-			if r.ActionType == sim.ActionTypeCountered {
+			if r.ActionType == kind {
 				row = r
 			}
 		}
 		sink.mu.Unlock()
 	}
 	if row.ActionType == "" {
-		t.Fatal("the counter wrote no row")
+		t.Fatalf("the answer wrote no %s row", kind)
 	}
 	raw, err := json.Marshal(row.Payload)
 	if err != nil {
@@ -588,9 +618,61 @@ func TestRenderEvent_ACounterAsItIsWritten(t *testing.T) {
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		t.Fatal(err)
 	}
-	got := renderEvent(sim.SimDayEvent{Kind: row.ActionType, Speaker: row.SpeakerName, Payload: payload}, kinds)
-	const want = "Josiah Thorne asked Lewis Walker for 2 jugs of milk and 4 coins in exchange for 5 sacks of flour, 1 cut of meat"
-	if got != want {
-		t.Errorf("got %q\nwant %q\nrow %s", got, want, raw)
+	return renderEvent(sim.SimDayEvent{Kind: row.ActionType, Speaker: row.SpeakerName, Payload: payload}, kinds)
+}
+
+// LLM-1439: the terms that a judge needs beside the pay. A row without the term reads as it
+// always did.
+func TestRenderEvent_TheTermsOfADeal(t *testing.T) {
+	kinds := map[sim.ItemKind]*sim.ItemKindDef{
+		"shovel": {DisplayLabelSingular: "shovel", DisplayLabelPlural: "shovels"},
+		"milk":   {DisplayLabelSingular: "jug of milk", DisplayLabelPlural: "jugs of milk"},
+	}
+	for _, tc := range []struct {
+		name    string
+		kind    sim.ActionType
+		payload string
+		want    string
+	}{
+		{"a deposit", sim.ActionTypePaid, `{"recipient":"Hannah","amount":5,"price":20,"for":"4x shovel","ledger_id":7,"consume_now":false}`,
+			"Josiah paid Hannah 5 of the 20 coins agreed for 4 shovels"},
+		{"the rest of the price", sim.ActionTypePaid, `{"recipient":"Hannah","amount":15,"for":"4x shovel","order_balance":7}`,
+			"Josiah paid Hannah 15 more coins for 4 shovels, and the order was filled"},
+		{"one coin left to pay", sim.ActionTypePaid, `{"recipient":"Hannah","amount":1,"for":"4x shovel","order_balance":7}`,
+			"Josiah paid Hannah 1 more coin for 4 shovels, and the order was filled"},
+		{"paid in full", sim.ActionTypePaid, `{"recipient":"Hannah","amount":20,"for":"4x shovel","ledger_id":7,"consume_now":false}`,
+			"Josiah paid Hannah 20 coins for 4 shovels"},
+
+		{"hired for the morning", sim.ActionTypeHired, `{"worker":"Hannah","amount":6,"labor_id":3,"starts":"tomorrow at 9 in the morning"}`,
+			"Josiah hired Hannah for 6 coins, to begin the next day at 9 in the morning"},
+		{"hired for later today", sim.ActionTypeHired, `{"worker":"Hannah","amount":6,"labor_id":3,"starts":"today at 5 in the afternoon"}`,
+			"Josiah hired Hannah for 6 coins, to begin the same day at 5 in the afternoon"},
+		{"hired for a day by name", sim.ActionTypeHired, `{"worker":"Hannah","amount":0,"reward_items":[{"item":"milk","qty":1}],"labor_id":3,"starts":"on Friday at 9 in the morning"}`,
+			"Josiah hired Hannah for 1 jug of milk, to begin on Friday at 9 in the morning"},
+		{"hired, no pay on the row", sim.ActionTypeHired, `{"worker":"Hannah","amount":0,"labor_id":3,"starts":"tomorrow at 9 in the morning"}`,
+			"Josiah hired Hannah, to begin the next day at 9 in the morning; the record does not name the pay"},
+		{"asked for work, coins", sim.ActionTypeSolicitedWork, `{"employer":"Hannah","amount":6,"labor_id":3,"starts":"tomorrow at 9 in the morning"}`,
+			"Josiah asked Hannah for work at 6 coins, to begin the next day at 9 in the morning"},
+		{"asked for work, goods", sim.ActionTypeSolicitedWork, `{"employer":"Hannah","amount":0,"reward_items":[{"item":"milk","qty":1}],"labor_id":3,"starts":"tomorrow at 9 in the morning"}`,
+			"Josiah asked Hannah for work, to be paid 1 jug of milk, to begin the next day at 9 in the morning"},
+		{"offered a job", sim.ActionTypeOfferedWork, `{"worker":"Hannah","amount":6,"labor_id":3,"starts":"tomorrow at 9 in the morning"}`,
+			"Josiah offered Hannah a job for 6 coins, to begin the next day at 9 in the morning"},
+
+		{"refused coins", sim.ActionTypeDeclined, `{"buyer":"Hannah","item":"shovel","qty":4,"amount":9,"ledger_id":7,"pay_items":[]}`,
+			"Josiah turned down Hannah's offer of 9 coins for 4 shovels"},
+		{"refused goods", sim.ActionTypeDeclined, `{"buyer":"Hannah","item":"shovel","qty":4,"amount":0,"ledger_id":7,"pay_items":[{"item":"milk","qty":2}]}`,
+			"Josiah turned down Hannah's offer of 2 jugs of milk for 4 shovels"},
+		{"refused, on a row that cannot show goods", sim.ActionTypeDeclined, `{"buyer":"Hannah","item":"shovel","qty":4,"amount":9,"ledger_id":7}`,
+			"Josiah turned down Hannah's offer for 4 shovels"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var p map[string]any
+			if err := json.Unmarshal([]byte(tc.payload), &p); err != nil {
+				t.Fatal(err)
+			}
+			if got := renderEvent(sim.SimDayEvent{Kind: tc.kind, Speaker: "Josiah", Payload: p}, kinds); got != tc.want {
+				t.Errorf(" got %q\nwant %q", got, tc.want)
+			}
+		})
 	}
 }

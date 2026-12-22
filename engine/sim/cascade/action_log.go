@@ -591,6 +591,10 @@ func handleDeclinedActionLog(w *sim.World, evt sim.Event) {
 		"buyer":     actorDisplayName(w, resolved.BuyerID),
 	}
 	addGoodsLines(payload, resolved.Lines, consumerCount)
+	// LLM-1439: the goods that were offered. Always there, [] for an offer in coins: the
+	// key tells the Magistrate that amount and pay_items are the whole offer. The rows
+	// from before it lack the goods and do not show that.
+	payload["pay_items"] = goodsPayload(resolved.PayItems)
 	w.AppendActionLogDurable(sim.DurableActionLogRow{
 		ActorID:     resolved.SellerID,
 		OccurredAt:  resolved.At,
@@ -632,6 +636,7 @@ func handleCounteredActionLog(w *sim.World, evt sim.Event) {
 		HuddleID:         countered.HuddleID,
 		CounterpartyName: actorDisplayNameOrEmpty(w, countered.BuyerID),
 		Amount:           countered.CounterAmount,
+		PayItems:         append([]sim.ItemKindQty(nil), countered.CounterPayItems...),
 	}
 	if _, err := sim.AppendActionLogEntry(entry).Fn(w); err != nil {
 		log.Printf("cascade/action_log: append countered (seller %q ledger %d event %d): %v",
@@ -1226,6 +1231,7 @@ func handleSolicitedWorkActionLog(w *sim.World, evt sim.Event) {
 		HuddleID:         received.HuddleID,
 		CounterpartyName: actorDisplayNameOrEmpty(w, counterpartyID),
 		Amount:           received.Reward,
+		PayItems:         append([]sim.ItemKindQty(nil), received.RewardItems...),
 	}
 	if _, err := sim.AppendActionLogEntry(entry).Fn(w); err != nil {
 		log.Printf("cascade/action_log: append %s (actor %q labor %d event %d): %v",
@@ -1306,6 +1312,7 @@ func handleHiredActionLog(w *sim.World, evt sim.Event) {
 		HuddleID:         accepted.HuddleID,
 		CounterpartyName: actorDisplayNameOrEmpty(w, accepted.WorkerID),
 		Amount:           accepted.Reward,
+		PayItems:         append([]sim.ItemKindQty(nil), accepted.RewardItems...),
 	}
 	if _, err := sim.AppendActionLogEntry(entry).Fn(w); err != nil {
 		log.Printf("cascade/action_log: append hired (employer %q labor %d event %d): %v",
@@ -1371,6 +1378,7 @@ func handleLaborResolvedActionLog(w *sim.World, evt sim.Event) {
 		HuddleID:         resolved.HuddleID,
 		CounterpartyName: actorDisplayNameOrEmpty(w, resolved.EmployerID),
 		Amount:           resolved.Reward,
+		PayItems:         append([]sim.ItemKindQty(nil), resolved.RewardItems...),
 	}
 	if _, err := sim.AppendActionLogEntry(entry).Fn(w); err != nil {
 		log.Printf("cascade/action_log: append labored (worker %q labor %d event %d): %v",

@@ -1744,10 +1744,10 @@ type SelfActionView struct {
 	Text             string
 	CounterpartyName string
 	Amount           int
-	// PayItems are the barter goods the subject handed over alongside Amount on a
-	// pay_with_item settlement (LLM-374) — the non-coin leg. Empty for a pure-coin
-	// pay. selfActionLine appends it so the self-trail shows the full tender, not
-	// just the coins.
+	// PayItems are the goods that go with Amount: what the subject handed over on a
+	// pay_with_item settlement (LLM-374), or the pay in goods for a job (LLM-1439).
+	// Empty for a deal in coins. selfActionLine names both, so the self-trail shows
+	// the whole pay and not just the coins.
 	PayItems []sim.ItemKindQty
 	// IsGift: PayItems were given, not paid (LLM-1412).
 	IsGift bool
