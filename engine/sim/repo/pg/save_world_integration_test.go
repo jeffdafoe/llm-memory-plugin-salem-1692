@@ -461,22 +461,36 @@ func TestIntegration_SaveWorld_BareVendorAffordanceDropped(t *testing.T) {
 	)
 	at := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
 
-	// The save side accepts the bare token (it only rejects an empty string), so a
-	// plain checkpoint puts the old rows in place.
 	w := checkpointableWorld(repo)
 	w.Actors = map[sim.ActorID]*sim.Actor{
 		actorID: {ID: actorID, DisplayName: "Ezekiel", State: sim.StateIdle, Kind: sim.KindNPCStateful,
 			KnownPlaces: map[sim.PlaceRef]*sim.KnownPlace{
 				innRef: {Ref: innRef, Kind: sim.PlaceKindStructure,
-					Affordances:    []string{"free_source:thirst", "vendor:", "vendor:ale"},
+					Affordances:    []string{"free_source:thirst", "vendor:ale"},
 					FirstLearnedAt: at, LastExperiencedAt: at},
 				storeRef: {Ref: storeRef, Kind: sim.PlaceKindStructure,
-					Affordances:    []string{"vendor:"},
+					Affordances:    []string{"vendor:bread"},
 					FirstLearnedAt: at, LastExperiencedAt: at},
 			}},
 	}
 	if err := SaveWorld(ctx, repo, w.BuildCheckpointSnapshot()); err != nil {
-		t.Fatalf("SaveWorld (old rows): %v", err)
+		t.Fatalf("SaveWorld (fixture): %v", err)
+	}
+	// Write the old shape as SQL, not through the save code, so the test keeps
+	// working if the save side ever starts to reject these tokens.
+	for ref, old := range map[sim.PlaceRef]string{
+		innRef:   `["free_source:thirst", "vendor:", "vendor: \t", "vendor:ale"]`,
+		storeRef: `["vendor:"]`,
+	} {
+		tag, err := f.Pool.Exec(ctx,
+			`UPDATE actor_known_place SET affordances = $3::jsonb WHERE actor_id = $1::uuid AND place_ref = $2::uuid`,
+			string(actorID), string(ref), old)
+		if err != nil {
+			t.Fatalf("write old affordances of %s: %v", ref, err)
+		}
+		if tag.RowsAffected() != 1 {
+			t.Fatalf("write old affordances of %s: %d rows, want 1", ref, tag.RowsAffected())
+		}
 	}
 
 	stored := func(ref sim.PlaceRef) string {
@@ -488,10 +502,6 @@ func TestIntegration_SaveWorld_BareVendorAffordanceDropped(t *testing.T) {
 			t.Fatalf("read stored affordances of %s: %v", ref, err)
 		}
 		return affordances
-	}
-	// Guard the fixture: without the bare token in Postgres the test proves nothing.
-	if got, want := stored(innRef), `["free_source:thirst", "vendor:", "vendor:ale"]`; got != want {
-		t.Fatalf("inn row before load = %s, want %s", got, want)
 	}
 
 	loaded, err := LoadWorld(ctx, repo, true /*requireAllImpl*/)

@@ -326,6 +326,8 @@ func TestRecallKnows_VendorWithoutItemIsNotAGood(t *testing.T) {
 	}{
 		{"beside a real good", []string{"vendor:", "vendor:bread"},
 			"You know:\nYou have been to Hannah's Inn. You have bought loaves of bread there."},
+		{"only spaces", []string{"vendor: \t", "vendor:bread"},
+			"You know:\nYou have been to Hannah's Inn. You have bought loaves of bread there."},
 		{"alone", []string{"vendor:"},
 			"You know:\nYou have been to Hannah's Inn."},
 	}
