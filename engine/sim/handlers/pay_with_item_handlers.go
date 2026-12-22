@@ -792,9 +792,6 @@ func HandlePayWithItem(in HandlerInput) (sim.Command, error) {
 		now,
 		sim.PayWithItemOpts{ReadyInDays: args.ReadyInDays, Deposit: args.Deposit, Tool: args.Tool, Lines: lines},
 	)
-	if say == "" {
-		return withHuddleBootstrap(actorID, now, offer), nil
-	}
 
 	// Offer FIRST, then the words — sell's ordering (LLM-343), for its reason: an
 	// offer the world refuses (no such seller, no stock, terms that don't match the
@@ -808,6 +805,11 @@ func HandlePayWithItem(in HandlerInput) (sim.Command, error) {
 		placed, ok := res.(sim.PayWithItemResult)
 		if !ok {
 			return res, nil
+		}
+		// The result text names the goods. The catalog's words are only here, in the world.
+		placed.DealWords.Deal = sim.OfferGoods(w, placed.LedgerID)
+		if say == "" {
+			return placed, nil
 		}
 		// Speak only for an offer that actually stands: Pending (the slow path) or
 		// Accepted (a quote take, settled inside this call). sim.PayWithItem returns
@@ -829,7 +831,7 @@ func HandlePayWithItem(in HandlerInput) (sim.Command, error) {
 			)
 			// Only words that went out were spoken of; a refused line names nothing.
 			if placed.Announced {
-				placed.DealWords = sim.RecordOfferWords(w, placed.LedgerID, say)
+				placed.DealWords.Named = sim.RecordOfferWords(w, placed.LedgerID, say).Named
 			}
 		}
 		return placed, nil

@@ -98,27 +98,28 @@ func TestHandlePayWithItem_CoinTokenOnQuoteSteersToAmount(t *testing.T) {
 func TestSettledPayContent_QuoteTakeTermsFromResult(t *testing.T) {
 	single := settledPayContent(PayWithItemArgs{Amount: 4, QuoteID: 7}, sim.PayWithItemResult{
 		State: sim.PayLedgerStateAccepted, FastPath: true, TookHome: true,
-		SellerName: "Bob", ItemKind: "stew", Qty: 1,
+		SellerName: "Bob", ItemKind: "stew", Qty: 1, DealWords: sim.DealWords{Deal: "1 bowl of stew"},
 	}, "")
-	if !strings.Contains(single, "you pay Bob 4 coins for 1 stew") {
+	if !strings.Contains(single, "you pay Bob 4 coins for 1 bowl of stew") {
 		t.Errorf("single-good settle = %q, want seller and goods from the result", single)
 	}
 
 	bundle := settledPayContent(PayWithItemArgs{Amount: 12, QuoteID: 62}, sim.PayWithItemResult{
 		State: sim.PayLedgerStateAccepted, FastPath: true, TookHome: true,
 		SellerName: "Elizabeth Ellis", ItemKind: "flour", Qty: 1,
-		Lines: []sim.QuoteLine{{ItemKind: "flour", Qty: 1}, {ItemKind: "cheese", Qty: 1}},
+		Lines:     []sim.QuoteLine{{ItemKind: "flour", Qty: 1}, {ItemKind: "cheese", Qty: 1}},
+		DealWords: sim.DealWords{Deal: "1 sack of flour and 1 wedge of cheese"},
 	}, "")
-	if !strings.Contains(bundle, "you pay Elizabeth Ellis 12 coins for 1 flour and 1 cheese") {
+	if !strings.Contains(bundle, "you pay Elizabeth Ellis 12 coins for 1 sack of flour and 1 wedge of cheese") {
 		t.Errorf("bundle settle = %q, want seller and the whole bundle", bundle)
 	}
 
-	// Named args still win over the result.
+	// Also when the buyer named the good in the call.
 	named := settledPayContent(PayWithItemArgs{Seller: "Bob", Item: "Stew", Qty: 1, Amount: 4, QuoteID: 7}, sim.PayWithItemResult{
 		State: sim.PayLedgerStateAccepted, FastPath: true, TookHome: true,
-		SellerName: "Bob", ItemKind: "stew", Qty: 1,
+		SellerName: "Bob", ItemKind: "stew", Qty: 1, DealWords: sim.DealWords{Deal: "1 bowl of stew"},
 	}, "")
-	if !strings.Contains(named, "you pay Bob 4 coins for 1 stew") {
+	if !strings.Contains(named, "you pay Bob 4 coins for 1 bowl of stew") {
 		t.Errorf("named settle = %q", named)
 	}
 }
@@ -128,9 +129,9 @@ func TestSettledPayContent_QuoteTakeTermsFromResult(t *testing.T) {
 func TestSettledPayContent_CommissionTakeSaysGoodsOwed(t *testing.T) {
 	got := settledPayContent(PayWithItemArgs{Amount: 14, QuoteID: 9}, sim.PayWithItemResult{
 		State: sim.PayLedgerStateAccepted, FastPath: true, Commissioned: true,
-		SellerName: "Ezekiel Crane", ItemKind: "shovel", Qty: 2,
+		SellerName: "Ezekiel Crane", ItemKind: "shovel", Qty: 2, DealWords: sim.DealWords{Deal: "2 shovels"},
 	}, "")
-	if !strings.Contains(got, "Payment is complete. Ezekiel Crane still owes you 2 shovel and will hand them over when the order is ready.") {
+	if !strings.Contains(got, "Payment is complete. Ezekiel Crane still owes you 2 shovels and will hand them over when the order is ready.") {
 		t.Errorf("commission take = %q, want the goods named as still owed", got)
 	}
 	if strings.Contains(got, "in your pack") {
@@ -138,7 +139,7 @@ func TestSettledPayContent_CommissionTakeSaysGoodsOwed(t *testing.T) {
 	}
 	one := settledPayContent(PayWithItemArgs{Amount: 7, QuoteID: 9}, sim.PayWithItemResult{
 		State: sim.PayLedgerStateAccepted, FastPath: true, Commissioned: true,
-		SellerName: "Ezekiel Crane", ItemKind: "shovel", Qty: 1,
+		SellerName: "Ezekiel Crane", ItemKind: "shovel", Qty: 1, DealWords: sim.DealWords{Deal: "1 shovel"},
 	}, "")
 	if !strings.Contains(one, "still owes you 1 shovel") {
 		t.Errorf("single commission take = %q, want the one shovel named as owed", one)
@@ -150,7 +151,7 @@ func TestSettledPayContent_CommissionTakeSaysGoodsOwed(t *testing.T) {
 func TestSettledPayContent_StockedTakeSaysNothingOwed(t *testing.T) {
 	got := settledPayContent(PayWithItemArgs{Amount: 7, QuoteID: 9}, sim.PayWithItemResult{
 		State: sim.PayLedgerStateAccepted, FastPath: true, TookHome: true,
-		SellerName: "Ezekiel Crane", ItemKind: "shovel", Qty: 1,
+		SellerName: "Ezekiel Crane", ItemKind: "shovel", Qty: 1, DealWords: sim.DealWords{Deal: "1 shovel"},
 	}, "")
 	if !strings.Contains(got, "The goods are in your pack.") || strings.Contains(got, "owed") {
 		t.Errorf("stocked take = %q, want the pack line and no owed line", got)
@@ -162,7 +163,7 @@ func TestSettledPayContent_StockedTakeSaysNothingOwed(t *testing.T) {
 func TestSettledPayContent_CommissionTakeWithDeposit(t *testing.T) {
 	got := settledPayContent(PayWithItemArgs{Amount: 15, Deposit: 5, QuoteID: 9}, sim.PayWithItemResult{
 		State: sim.PayLedgerStateAccepted, FastPath: true, Commissioned: true, BalanceDue: 10,
-		SellerName: "Ezekiel Crane", ItemKind: "shovel", Qty: 1,
+		SellerName: "Ezekiel Crane", ItemKind: "shovel", Qty: 1, DealWords: sim.DealWords{Deal: "1 shovel"},
 	}, "")
 	for _, want := range []string{
 		"you pay Ezekiel Crane a deposit of 5 coins for 1 shovel.",

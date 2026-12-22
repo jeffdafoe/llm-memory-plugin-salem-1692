@@ -165,8 +165,8 @@ func TestMilking_MilksTheCowAndFeedsHerSage(t *testing.T) {
 	if len(done) != 1 || !done[0].Fed || done[0].AnimalID != milkCow {
 		t.Fatalf("completions = %+v, want one fed milking", done)
 	}
-	line := sim.SourceActivityCompletionNarration(done[0].Kind, done[0].Item, done[0].Qty, "", done[0].SourceName, false)
-	if !strings.Contains(line, "milking Cow 2") || !strings.Contains(line, "4 milk") {
+	line := sim.SourceActivityCompletionNarration(nil, done[0].Kind, done[0].Item, done[0].Qty, "", done[0].SourceName, false)
+	if !strings.Contains(line, "milking Cow 2") || !strings.Contains(line, "4 more milk") {
 		t.Errorf("narration = %q", line)
 	}
 }

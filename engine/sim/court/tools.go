@@ -331,7 +331,7 @@ func (s *session) readRecord(ctx context.Context, person, with, from, to string)
 	}
 	lastDay := end.Add(-time.Nanosecond).In(loc)
 	span := fmt.Sprintf("%s to %s", start.In(loc).Format("Jan 2"), lastDay.Format("Jan 2"))
-	lines := renderEvents(events, loc)
+	lines := renderEvents(events, loc, s.info.ItemKinds)
 	if len(lines) == 0 {
 		return fmt.Sprintf("%s, %s: nothing is recorded.%s", header, span, openOrders)
 	}

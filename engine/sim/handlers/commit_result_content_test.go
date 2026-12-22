@@ -110,10 +110,10 @@ func TestCommitResultContent_PayWithItemSteer(t *testing.T) {
 		},
 		{
 			// Defensive: empty item can't reach the success path (decode rejects
-			// it), but the steer must not render "buy 1 " with a gap.
+			// it), but the steer must still read as a sentence.
 			name: "empty item falls back to those goods",
 			vc:   ValidatedCall{Name: "pay_with_item", DecodedArgs: PayWithItemArgs{Seller: "Moses James", Item: "", Qty: 1}},
-			want: "[ok] Your offer to buy 1 those goods is before Moses James — bide for their answer. They may accept, decline, or counter.",
+			want: "[ok] Your offer to buy those goods is before Moses James — bide for their answer. They may accept, decline, or counter.",
 		},
 		{
 			name: "wrong args type falls back to generic ok",

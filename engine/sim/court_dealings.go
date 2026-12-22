@@ -282,7 +282,7 @@ func courtPaidText(in func(mine, theirs string) string, other string, r CourtRec
 	_, balance := r.Payload["order_balance"]
 	bought := ""
 	if sale || balance {
-		bought = courtBought(kinds, purpose)
+		bought = BoughtInWords(kinds, purpose)
 	}
 	if given == "" {
 		if bought == "" {
@@ -389,9 +389,9 @@ func courtGiven(kinds map[ItemKind]*ItemKindDef, r CourtRecordRow, coins, goodsK
 	return joinWithAnd(parts)
 }
 
-// courtBought is the goods of a sale in the words of the village. The row has them as the
+// BoughtInWords is the goods of a sale in the words of the village. The row has them as the
 // engine wrote them: "5x flour", "meat", "water, 2x bread".
-func courtBought(kinds map[ItemKind]*ItemKindDef, text string) string {
+func BoughtInWords(kinds map[ItemKind]*ItemKindDef, text string) string {
 	if text == "" {
 		return ""
 	}

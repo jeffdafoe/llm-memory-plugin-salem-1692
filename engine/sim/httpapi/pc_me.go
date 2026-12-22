@@ -837,22 +837,24 @@ func renderActionLogEntry(snap *sim.Snapshot, e sim.ActionLogEntry) (speaker, te
 		}
 		return name, line + ".", "act", true
 	case sim.ActionTypeConsumed:
-		if e.Text == "" {
+		goods := e.ForWords(snap.ItemKinds)
+		if goods == "" {
 			return "", "", "", false
 		}
-		return name, name + " consumes " + e.Text + ".", "act", true
+		return name, name + " consumes " + goods + ".", "act", true
 	case sim.ActionTypeGathered:
-		// LLM-273: the gatherer harvested Text from a source object.
+		// LLM-273: the gatherer harvested the goods from a source object.
 		// CounterpartyName is the source's display name — name it when known
-		// ("gathers 20x water from the Well"), else drop the source clause.
+		// ("gathers 20 flasks of water from the Well"), else drop the source clause.
 		// Same WithDefiniteArticle treatment as the walked/departed place names.
-		if e.Text == "" {
+		goods := e.ForWords(snap.ItemKinds)
+		if goods == "" {
 			return "", "", "", false
 		}
 		if e.CounterpartyName != "" {
-			return name, name + " gathers " + e.Text + " from " + sim.WithDefiniteArticle(e.CounterpartyName) + ".", "act", true
+			return name, name + " gathers " + goods + " from " + sim.WithDefiniteArticle(e.CounterpartyName) + ".", "act", true
 		}
-		return name, name + " gathers " + e.Text + ".", "act", true
+		return name, name + " gathers " + goods + ".", "act", true
 	case sim.ActionTypeRepairing:
 		// LLM-354: the mender opened a repair window on a worn business. Text is
 		// the business's display name — named rather than possessive ("his stall")
@@ -864,23 +866,27 @@ func renderActionLogEntry(snap *sim.Snapshot, e sim.ActionLogEntry) (speaker, te
 		}
 		return name, name + " is making repairs.", "act", true
 	case sim.ActionTypeDelivered:
-		if e.Text == "" {
+		goods := e.ForWords(snap.ItemKinds)
+		if goods == "" {
 			return "", "", "", false
 		}
 		// ZBBS-HOME-432: a lodging delivery is a check-in, not a parcel
 		// handoff — "delivers nights_stay to Jefferey" read as the keeper
-		// handing over a sack labeled lodging. A qty-1 delivered Text is the
-		// raw item kind verbatim (formatItemQty), so a catalog hit with the
-		// lodging capability identifies it; multi-qty ("2x …") falls back to
-		// the generic line.
-		if def := snap.ItemKinds[sim.ItemKind(e.Text)]; def != nil && def.HasCapability("lodging") {
+		// handing over a sack labeled lodging. Only one night is "theirs for the
+		// night"; more nights get the generic line.
+		oneNight := false
+		if len(e.Goods) == 1 && e.Goods[0].Qty == 1 {
+			def := snap.ItemKinds[e.Goods[0].Kind]
+			oneNight = def != nil && def.HasCapability("lodging")
+		}
+		if oneNight {
 			if e.CounterpartyName != "" {
 				return name, name + " shows " + e.CounterpartyName + " to a room — it's theirs for the night.", "act", true
 			}
 			return name, name + " readies a room for a guest.", "act", true
 		}
 		// ZBBS-WORK-377: name the recipient when known.
-		line := name + " delivers " + e.Text
+		line := name + " delivers " + goods
 		if e.CounterpartyName != "" {
 			line += " to " + e.CounterpartyName
 		}

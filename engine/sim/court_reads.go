@@ -28,6 +28,10 @@ type CourtSessionInfo struct {
 	Roster   []CourtRosterEntry
 	Location *time.Location
 	Sitting  string
+	// ItemKinds is the item catalog, for the names of the goods in the record. It is the
+	// one map of the world and not a copy: a change of the catalog puts in a new map
+	// (World.ItemKinds), so the session can read this one from its own goroutine.
+	ItemKinds map[ItemKind]*ItemKindDef
 }
 
 // CourtSessionContext returns the case and the village roster for a session.
@@ -38,9 +42,10 @@ func CourtSessionContext(caseID CourtCaseID) Command {
 			return nil, fmt.Errorf("court: unknown case %q", caseID)
 		}
 		info := CourtSessionInfo{
-			Case:     c.Clone(),
-			Location: worldLocation(w),
-			Sitting:  CourtSittingPhrase(w.Settings.CourtSittingTime),
+			Case:      c.Clone(),
+			Location:  worldLocation(w),
+			Sitting:   CourtSittingPhrase(w.Settings.CourtSittingTime),
+			ItemKinds: w.ItemKinds,
 		}
 		for _, a := range w.Actors {
 			if a == nil || !courtCanHear(a) {

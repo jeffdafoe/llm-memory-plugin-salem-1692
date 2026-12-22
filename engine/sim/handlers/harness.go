@@ -2028,19 +2028,8 @@ func commitResultContent(vc *ValidatedCall, cmdResult any) string {
 			// re-offer. Counter-responses are a distinct flow that doesn't
 			// storm, so they keep the generic "[ok]".
 			if args.QuoteID == 0 && args.InResponseTo == 0 {
-				item := strings.ToLower(strings.Join(strings.Fields(args.Item), " "))
-				if item == "" {
-					item = "those goods"
-				}
-				goods := fmt.Sprintf("%d %s", args.Qty, item)
-				if len(args.Lines) > 0 {
-					// The goods as the engine took them: repeats added together, and a
-					// list of one good stored as that good.
-					goods = formatOfferLines(args.Lines)
-					if r, ok := cmdResult.(sim.PayWithItemResult); ok && len(r.Lines) > 0 {
-						goods = formatBundleGoods(r.Lines)
-					}
-				}
+				placed, _ := cmdResult.(sim.PayWithItemResult)
+				goods := dealGoods(args.Item, args.Qty, placed)
 				other := strings.TrimSpace(args.Seller)
 				// A workplace-name reroute (ZBBS-HOME-460) resolved the offer to
 				// the worker, not the building the model named — echo the real
@@ -2229,48 +2218,26 @@ func commitResultContent(vc *ValidatedCall, cmdResult any) string {
 	return "[ok]"
 }
 
+// dealGoods is the goods of a placed offer or a settled quote take, as the engine took
+// them: in the catalog's words, a good listed twice added together (sim.OfferGoods). A
+// result that does not name them gets the good that the buyer named.
+func dealGoods(item string, qty int, r sim.PayWithItemResult) string {
+	if r.DealWords.Deal != "" {
+		return r.DealWords.Deal
+	}
+	item = strings.ToLower(strings.Join(strings.Fields(item), " "))
+	if item == "" {
+		return "those goods"
+	}
+	return fmt.Sprintf("%d %s", qty, item)
+}
+
 // settledPayContent composes the buyer's tool feedback for an instantly-
 // settled quote-take (ZBBS-HOME-436). The copy is light period voice
 // (ZBBS-HOME-421) with the functional tokens (done()) intact. Each sentence
 // states something the model cannot see anywhere else this tick: the settle
 // happened, what it ate vs pocketed, and how it feels NOW — the perception
 // body it re-reads after this message still shows tick-start needs.
-// formatBundleGoods renders a bundle's lines as a readable phrase for the
-// buyer's settle feedback: "2 blueberries", "2 blueberries and 2 raspberries",
-// or "2 blueberries, 2 raspberries, and 3 bread" (LLM-101).
-func formatBundleGoods(lines []sim.QuoteLine) string {
-	parts := make([]string, 0, len(lines))
-	for _, ln := range lines {
-		item := strings.ToLower(strings.Join(strings.Fields(string(ln.ItemKind)), " "))
-		parts = append(parts, fmt.Sprintf("%d %s", ln.Qty, item))
-	}
-	switch len(parts) {
-	case 0:
-		return "those goods"
-	case 1:
-		return parts[0]
-	case 2:
-		return parts[0] + " and " + parts[1]
-	default:
-		return strings.Join(parts[:len(parts)-1], ", ") + ", and " + parts[len(parts)-1]
-	}
-}
-
-// formatOfferLines names the goods a buyer listed, for a result that does not
-// carry them: an offer whose lines came down to one good.
-func formatOfferLines(lines offerLineList) string {
-	goods := make([]sim.QuoteLine, 0, len(lines))
-	for _, ln := range lines {
-		kind := sim.ItemKind(strings.TrimSpace(ln.Item))
-		if i := slices.IndexFunc(goods, func(g sim.QuoteLine) bool { return strings.EqualFold(string(g.ItemKind), string(kind)) }); i >= 0 {
-			goods[i].Qty += ln.Qty
-			continue
-		}
-		goods = append(goods, sim.QuoteLine{ItemKind: kind, Qty: ln.Qty})
-	}
-	return formatBundleGoods(goods)
-}
-
 func settledPayContent(args PayWithItemArgs, r sim.PayWithItemResult, clampNote string) string {
 	// Defensive: decoded args drive the display. The command layer rejects
 	// qty < 1 / amount < 0 before any settle, so these can't co-occur with
@@ -2291,13 +2258,6 @@ func settledPayContent(args PayWithItemArgs, r sim.PayWithItemResult, clampNote 
 		}
 		return "[ok]"
 	}
-	item := strings.ToLower(strings.Join(strings.Fields(args.Item), " "))
-	if item == "" {
-		item = string(r.ItemKind)
-	}
-	if item == "" {
-		item = "those goods"
-	}
 	seller := strings.TrimSpace(args.Seller)
 	if seller == "" {
 		seller = r.SellerName
@@ -2305,14 +2265,8 @@ func settledPayContent(args PayWithItemArgs, r sim.PayWithItemResult, clampNote 
 	if seller == "" {
 		seller = "them"
 	}
-	// LLM-101: a bundle take names every line ("2 blueberries and 2
-	// raspberries"); a single-item take keeps "<qty> <item>". args.Item/Qty are
-	// only the representative first line on a bundle, so the result's Lines are
-	// authoritative when present.
-	goods := fmt.Sprintf("%d %s", qty, item)
-	if len(r.Lines) > 0 {
-		goods = formatBundleGoods(r.Lines)
-	}
+	// LLM-101: a bundle take names every line ("2 blueberries and 2 raspberries").
+	goods := dealGoods(args.Item, qty, r)
 	var b strings.Builder
 	if args.Amount > 0 {
 		coinWord := "coins"

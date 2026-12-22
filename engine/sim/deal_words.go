@@ -18,7 +18,27 @@ import (
 // means the words and the deal agree.
 type DealWords struct {
 	Named []string
-	Deal  string
+	// Deal is the goods of the deal, "5 sacks of flour and 2 cuts of meat". On the
+	// result of an offer that was placed it is always set, also when Named is empty: the
+	// result names the goods with it (LLM-1429).
+	Deal string
+}
+
+// OfferGoods is the goods that the ledger entry ledgerID asks for, in the catalog's
+// words, or "" when it asks for none (a gift). MUST be called from inside a Command.Fn.
+func OfferGoods(w *World, ledgerID LedgerID) string {
+	entry := w.PayLedger[ledgerID]
+	if entry == nil {
+		return ""
+	}
+	if len(entry.Lines) == 0 {
+		return joinWithAnd(countedGoods(w.ItemKinds, []ItemKindQty{{Kind: entry.ItemKind, Qty: entry.Qty}}))
+	}
+	goods := make([]ItemKindQty, len(entry.Lines))
+	for i, ln := range entry.Lines {
+		goods[i] = ItemKindQty{Kind: ln.ItemKind, Qty: ln.Qty}
+	}
+	return joinWithAnd(countedGoods(w.ItemKinds, goods))
 }
 
 // DealWordsFor checks say against the ledger entry ledgerID: which of the
@@ -37,20 +57,17 @@ func DealWordsFor(w *World, ledgerID LedgerID, say string) DealWords {
 		return DealWords{}
 	}
 	inDeal := map[ItemKind]bool{}
-	var dealParts []string
-	if len(entry.Lines) > 0 {
-		for _, ln := range entry.Lines {
-			inDeal[ln.ItemKind] = true
-			dealParts = append(dealParts, countedGood(w, ln.ItemKind, ln.Qty))
-		}
-	} else if entry.ItemKind != "" {
-		inDeal[entry.ItemKind] = true
-		dealParts = append(dealParts, countedGood(w, entry.ItemKind, entry.Qty))
+	for _, ln := range entry.Lines {
+		inDeal[ln.ItemKind] = true
 	}
+	if entry.ItemKind != "" {
+		inDeal[entry.ItemKind] = true
+	}
+	deal := OfferGoods(w, ledgerID)
 	for _, p := range entry.PayItems {
 		inDeal[p.Kind] = true
 	}
-	if len(dealParts) == 0 {
+	if deal == "" {
 		return DealWords{}
 	}
 
@@ -115,7 +132,7 @@ func DealWordsFor(w *World, ledgerID LedgerID, say string) DealWords {
 		return DealWords{}
 	}
 	sort.Strings(named)
-	return DealWords{Named: named, Deal: strings.Join(dealParts, " and ")}
+	return DealWords{Named: named, Deal: deal}
 }
 
 // RecordOfferWords is DealWordsFor for the offer a buyer has just placed, and it

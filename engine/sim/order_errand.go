@@ -433,14 +433,9 @@ func giveOrderWord(w *World, e *summonErrand, o *Order, buyer *Actor, now time.T
 func orderGoodsPhrase(w *World, o *Order) string {
 	units := orderGoodsQty(o)
 	if units > 1 {
-		return inputCountPhrase(w, o.Item, units)
+		return countGood(w.ItemKinds, o.Item, units)
 	}
-	if def := w.ItemKinds[o.Item]; def != nil {
-		if noun := def.CountNoun(1); noun != "" {
-			return noun
-		}
-	}
-	return string(o.Item)
+	return goodNoun(w.ItemKinds, o.Item, 1)
 }
 
 // failOrderErrand turns the messenger back to the shop with nothing done. Nothing

@@ -311,8 +311,8 @@ func SceneQuoteCreate(
 						)
 					}
 					return nil, fmt.Errorf(
-						"insufficient stock (have %d %s, reserved %d, need %d) — quote a smaller quantity before posting.",
-						seller.Inventory[ln.ItemKind], ln.ItemKind, reserved, needed,
+						"insufficient stock (have %s, reserved %d, need %d) — quote a smaller quantity before posting.",
+						countGood(w.ItemKinds, ln.ItemKind, seller.Inventory[ln.ItemKind]), reserved, needed,
 					)
 				}
 				// LLM-1255: enough held past the buyers' orders, but not past
@@ -324,7 +324,7 @@ func SceneQuoteCreate(
 						makeToOrder = true
 						continue
 					}
-					return nil, quoteKeptForUseError(ln.ItemKind, seller.Inventory[ln.ItemKind], spare, reason)
+					return nil, quoteKeptForUseError(w.ItemKinds, ln.ItemKind, seller.Inventory[ln.ItemKind], spare, reason)
 				}
 			}
 
@@ -1056,16 +1056,16 @@ func keptForUseWhy(reason SpokenForReason) string {
 
 // quoteKeptForUseError is the sell refusal for goods the seller keeps for his
 // own use (LLM-1255), naming how many he can spare when some are.
-func quoteKeptForUseError(kind ItemKind, held, spare int, reason SpokenForReason) error {
+func quoteKeptForUseError(kinds map[ItemKind]*ItemKindDef, kind ItemKind, held, spare int, reason SpokenForReason) error {
 	why := keptForUseWhy(reason)
 	if spare <= 0 {
 		return fmt.Errorf(
-			"the %d %s you carry are %s — not for trade, so you cannot offer them.",
-			held, kind, why,
+			"the %s you carry are %s — not for trade, so you cannot offer them.",
+			countGood(kinds, kind, held), why,
 		)
 	}
 	return fmt.Errorf(
-		"you can spare only %d %s — the rest you carry are %s, not for trade. Quote %d or fewer.",
-		spare, kind, why, spare,
+		"you can spare only %s — the rest you carry are %s, not for trade. Quote %d or fewer.",
+		countGood(kinds, kind, spare), why, spare,
 	)
 }
