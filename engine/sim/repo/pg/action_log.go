@@ -633,7 +633,8 @@ func fillSettlementPayload(raw []byte, row *sim.SettlementRow, actorID string) {
 // name fallback would admit only those, under a resident's name.
 //
 // `settled` carries the same keys and stays out on purpose: a seller's
-// `settled` row repeats a sale the buyer's `paid` row already shows (LLM-1019).
+// `settled` row repeats a sale the buyer's `paid` row already shows (LLM-1019), and
+// a gift's repeats the giver's `paid` row (LLM-1419).
 //
 // The table is never trimmed, so every branch is shaped to an index rather than
 // one OR over a time range (there is no index on occurred_at alone): the shared

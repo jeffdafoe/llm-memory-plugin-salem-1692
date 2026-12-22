@@ -279,8 +279,9 @@ const (
 	// the holder a carter bought from, the employer of a completed job, the keeper
 	// a lodger's night was rebooked with; and the seller of an ordinary sale, a
 	// bare pay or an accepted pay-with-item (LLM-1019), whose only other trace is
-	// the buyer's `paid` row. ActorID is the passive party; Text is
-	// their pre-rendered line; CounterpartyName the other party. No HuddleID: the
+	// the buyer's `paid` row; and the one who takes a gift (LLM-1419). ActorID is
+	// the passive party; Text is their pre-rendered line; CounterpartyName the other
+	// party. No HuddleID: the
 	// settlement belongs to no conversation. Durable {settlement, counterparty,
 	// counterparty_actor_id (non-visitor only), amount, text, …join ids}. Never
 	// read by the coin-record seed — the active party's row already counts the

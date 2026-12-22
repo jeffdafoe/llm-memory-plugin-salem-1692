@@ -136,3 +136,85 @@ func TestSellerSettledRows_LeaveCoinSeedSettlementsAndDealingsUnchanged(t *testi
 		t.Errorf("buyer's day = %+v, want its own two paid rows", buyerDay)
 	}
 }
+
+// LLM-1419: the same for a gift. The receiver's `settled` row beside the giver's
+// `paid` row changes nothing for the coin seed, /settlements and the court, and it is
+// in the receiver's day.
+func TestGiftSettledRow_LeavesCoinSeedSettlementsAndDealingsUnchanged(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+
+	const (
+		giver    = "11111111-1111-1111-1111-111111111111"
+		receiver = "22222222-2222-2222-2222-222222222222"
+	)
+	seedActorForLog(t, ctx, f.Pool, giver, "Josiah Thorne")
+	seedActorForLog(t, ctx, f.Pool, receiver, "Constance Scott")
+
+	r := NewActionLogRepo(f.Pool)
+	base := time.Now().UTC().Truncate(time.Microsecond)
+	at, since := base.Add(-50*time.Minute), base.Add(-2*time.Hour)
+	goods := []map[string]any{{"item": "cheese", "qty": 1}, {"item": "water", "qty": 1}}
+	r.writeOne(sim.DurableActionLogRow{
+		ActorID: giver, OccurredAt: at, ActionType: sim.ActionTypePaid,
+		Payload: map[string]any{
+			"recipient": "Constance Scott", "recipient_actor_id": receiver, "amount": 0, "for": "",
+			"pay_items": goods, "ledger_id": sim.LedgerID(41), "consume_now": false,
+		},
+		SpeakerName: "Josiah Thorne", HuddleID: "hud-1", Source: "agent",
+	})
+
+	// What each reader of coin and trade gives. The court has two: what passed between
+	// the two, and what each of them reads of their own dealings.
+	readAll := func() []any {
+		t.Helper()
+		seed, err := NewCoinRecordsRepo(f.Pool).LoadPaymentsSince(ctx, since)
+		if err != nil {
+			t.Fatalf("LoadPaymentsSince: %v", err)
+		}
+		settlements, err := r.LoadSettlements(ctx, sim.SettlementFilter{}, 100)
+		if err != nil {
+			t.Fatalf("LoadSettlements: %v", err)
+		}
+		between, err := r.LoadDealingsBetween(ctx, giver, receiver, "Josiah Thorne", "Constance Scott", since, base, 100)
+		if err != nil {
+			t.Fatalf("LoadDealingsBetween: %v", err)
+		}
+		own, err := r.LoadDealings(ctx, []sim.ActorID{giver, receiver}, since, base)
+		if err != nil {
+			t.Fatalf("LoadDealings: %v", err)
+		}
+		if len(settlements) != 1 || len(between) != 1 || len(own) != 1 {
+			t.Fatalf("settlements=%d between=%d own=%d, want the giver's row once in each", len(settlements), len(between), len(own))
+		}
+		return []any{seed, settlements, between, own}
+	}
+	before := readAll()
+
+	const text = "Josiah Thorne gave you 1 wedge of cheese and 1 flask of water as a gift."
+	r.writeOne(sim.DurableActionLogRow{
+		ActorID: receiver, OccurredAt: at, ActionType: sim.ActionTypeSettled,
+		Payload: map[string]any{
+			"settlement": "gift", "counterparty": "Josiah Thorne", "counterparty_actor_id": giver, "amount": 0,
+			"text": text, "ledger_id": sim.LedgerID(41), "goods": goods,
+		},
+		SpeakerName: "Constance Scott", Source: "engine",
+	})
+	if after := readAll(); !reflect.DeepEqual(after, before) {
+		t.Errorf("a reader changed:\nbefore %+v\nafter  %+v", before, after)
+	}
+
+	// Each one's day has their own row of the gift and not the other's.
+	for _, tc := range []struct {
+		id   sim.ActorID
+		kind sim.ActionType
+	}{{giver, sim.ActionTypePaid}, {receiver, sim.ActionTypeSettled}} {
+		day, err := r.LoadDayEvents(ctx, tc.id, since, base)
+		if err != nil {
+			t.Fatalf("LoadDayEvents: %v", err)
+		}
+		if len(day) != 1 || day[0].Kind != tc.kind {
+			t.Errorf("day of %s = %+v, want one %s row", tc.id, day, tc.kind)
+		}
+	}
+}
