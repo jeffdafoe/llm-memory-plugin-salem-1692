@@ -145,6 +145,9 @@ func establishmentHasAwakeKeeperPresent(w *World, structureID StructureID, exclu
 		if actorIsResting(a, now) {
 			continue // present but asleep / on break — not attending
 		}
+		if a.UpForKnock() != nil {
+			continue // up to answer a knock — the house is still shut (LLM-18)
+		}
 		return true
 	}
 	return false

@@ -1,0 +1,31 @@
+# Your turn
+
+## Since your last turn
+1. a stranger joined your conversation.
+
+
+## You
+Coins in your purse: 40.
+
+## Around you
+You are inside the Inn, your home and workplace, with a stranger (at your door, outside).
+It is the dead of night.
+It is about 2 in the morning.
+
+You're at your home and workplace.
+
+## A knock at the door
+You were asleep at the Inn, and a knock at the door woke you. It is 2:10 in the morning. The house is shut, and you are up only to see who is there. A stranger stands outside. You may hear them out, and let them a room or send them away, as you see fit.
+
+## Back to bed
+When you are done here, you can call turn_in to take your leave and go back to your own bed — put the parting word in its say, and it will be the last thing you speak before you sleep.
+
+## Your inn
+2 of 2 rooms available tonight at Inn, 4 coins a night.
+If a guest asks to lodge, call sell with item "nights_stay", consume_now false, qty set to the number of nights, and amount set to nights × 4 coins (your nightly rate). A room is for the one guest, so leave consumers empty; use target_buyer only if you know the guest's name.
+
+## A room to let
+a stranger is here with you and has nowhere to stay. If they want a room, offer it — call sell with item "nights_stay", consume_now false, qty set to the number of nights, and amount set to nights × 4 coins (your nightly rate). A room is for the one guest, so leave consumers empty; use target_buyer only if you know the guest's name, otherwise leave it empty and anyone here may take the offer. They are then free to take it or leave it. If a guest has no coins, you needn't turn them away — tell them they may offer goods for the room, then accept_pay their offer_trade (or counter_pay to adjust the terms).
+You have 2 rooms free at Inn.
+
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

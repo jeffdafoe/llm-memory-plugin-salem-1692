@@ -1,0 +1,23 @@
+# Your turn
+
+## Since your last turn
+1. a stranger stepped away from your conversation.
+
+
+## You
+Coins in your purse: 40.
+
+## Around you
+You are inside the Inn, your home and workplace, with no one else here to hear you speak.
+It is the dead of night.
+It is about 2 in the morning.
+
+You're at your home and workplace.
+
+## A knock at the door
+You were asleep at the Inn, and a knock at the door woke you. It is 2:10 in the morning. The house is shut, and you are up only to see who is there. Nobody is at the door any more.
+
+## Back to bed
+You can call turn_in and go back to your own bed.
+
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

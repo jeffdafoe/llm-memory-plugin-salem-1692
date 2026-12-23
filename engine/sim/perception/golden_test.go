@@ -21342,14 +21342,18 @@ func TestGoldensTurnInCueIffEligible(t *testing.T) {
 				return // PCs/decoratives have no turn_in surface at all
 			}
 			eligible := turnInEligibleFromSnapshot(snap, a) && !promisedJobAtHand(snap, actorID)
-			got := strings.Contains(renderScenario(sc), turnInCueMarker)
+			marker := turnInCueMarker
+			if a.UpForKnock != nil {
+				marker = "## Back to bed" // it is no evening that draws in (LLM-18)
+			}
+			got := strings.Contains(renderScenario(sc), marker)
 			if eligible && !got {
 				t.Errorf("scenario %q: subject is settled where it sleeps, off-shift, past dusk — but no %q cue. "+
-					"With no way to end the evening the household can only keep talking (LLM-447)", sc.name, turnInCueMarker)
+					"With no way to end the evening the household can only keep talking (LLM-447)", sc.name, marker)
 			}
 			if !eligible && got {
 				t.Errorf("scenario %q: %q cue rendered but the subject can't turn in here — sim.TurnIn would refuse "+
-					"the call, wasting the turn (LLM-447 tool-cue lockstep)", sc.name, turnInCueMarker)
+					"the call, wasting the turn (LLM-447 tool-cue lockstep)", sc.name, marker)
 			}
 		})
 	}
@@ -21400,7 +21404,9 @@ func turnInEligibleFromSnapshot(snap *sim.Snapshot, a *sim.ActorSnapshot) bool {
 	if a.SourceActivityKind != "" {
 		return false // mid-bake / mid-harvest — finish it first
 	}
-	if !minuteInWindow(snap.DuskMinute, snap.DawnMinute, *snap.LocalMinuteOfDay) {
+	// The bed that a knock got him out of waits for him at any hour (LLM-18).
+	bedWaits := a.UpForKnock != nil && a.UpForKnock.Structure == a.InsideStructureID && snap.PublishedAt.Before(a.UpForKnock.Until)
+	if !bedWaits && !minuteInWindow(snap.DuskMinute, snap.DawnMinute, *snap.LocalMinuteOfDay) {
 		return false // not yet evening
 	}
 	if a.ScheduleStartMin != nil && a.ScheduleEndMin != nil {

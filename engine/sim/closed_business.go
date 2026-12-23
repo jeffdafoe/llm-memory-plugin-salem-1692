@@ -129,7 +129,8 @@ func structureHasWorker(w *World, structureID StructureID) bool {
 // even clear a stale "shut"). Only StateSleeping disqualifies — a keeper briefly
 // on break (StateResting) still counts as present (the business is open, just
 // quiet). A worker who has wandered off (the drifted Ellis Farm dairyer) is not
-// present, so the business reads shut.
+// present, so the business reads shut. Nor is a keeper whom a knock got out of bed
+// (tendingState, LLM-18): he answers the door of a shut house.
 //
 // Shares the per-worker rule with KeeperPresentInSnapshot (the read-path
 // counterpart) via workerTendsStructure, so the write path (found-it-shut memory,
@@ -141,7 +142,7 @@ func keeperPresentAt(w *World, structureID StructureID) bool {
 			continue
 		}
 		if workerTendsStructure(w.VillageObjects, w.Assets, worker.WorkStructureID,
-			worker.State, worker.InsideStructureID, worker.Pos, structureID) {
+			tendingState(worker), worker.InsideStructureID, worker.Pos, structureID) {
 			return true
 		}
 	}
@@ -165,7 +166,7 @@ func keeperPresentInSnapshot(snap *Snapshot, assets map[AssetID]*Asset, structur
 			continue
 		}
 		if workerTendsStructure(snap.VillageObjects, assets, a.WorkStructureID,
-			a.State, a.InsideStructureID, a.Pos, structureID) {
+			a.TendingState(), a.InsideStructureID, a.Pos, structureID) {
 			return true
 		}
 	}

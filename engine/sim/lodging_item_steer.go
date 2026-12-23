@@ -44,19 +44,7 @@ func isLodgingItemWord(name string) bool {
 // bedroom — the same test PayWithItem's lodging intake applies to a
 // nights_stay offer (WORK-343), so a steered call never bounces on that gate.
 func sellerLetsRooms(w *World, seller *Actor) bool {
-	if seller == nil || seller.WorkStructureID == "" {
-		return false
-	}
-	structure, ok := w.Structures[seller.WorkStructureID]
-	if !ok || structure == nil {
-		return false
-	}
-	for _, r := range structure.Rooms {
-		if r != nil && r.Kind == RoomKindPrivate {
-			return true
-		}
-	}
-	return false
+	return seller != nil && structureLetsRooms(w, seller.WorkStructureID)
 }
 
 // lodgingItemSteer builds the buy-path rejection for a lodging word offered to

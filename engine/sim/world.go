@@ -3291,6 +3291,7 @@ func snapshotActor(a *Actor, atTick uint64, degeneracyEnabled bool) *ActorSnapsh
 		WalkPath:                   walkPath,
 		WalkAttemptID:              walkAttemptID,
 		SleepingUntil:              sleepingUntil,
+		UpForKnock:                 a.UpForKnock(),
 		AttributeSlugs:             attributeSlugs,
 		HomeStructureID:            a.HomeStructureID,
 		WorkStructureID:            a.WorkStructureID,
