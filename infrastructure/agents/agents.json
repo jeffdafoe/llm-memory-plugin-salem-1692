@@ -1,0 +1,482 @@
+{
+    "realm": "salem",
+    "service": {
+        "name": "salem-engine"
+    },
+    "settings": [
+        {
+            "key": "dream_processing_enabled",
+            "from": "false",
+            "to": "true"
+        },
+        {
+            "key": "dream_cron_schedule",
+            "from": "",
+            "to": "0 4 * * *"
+        }
+    ],
+    "agents": [
+        {
+            "name": "salem-vendor",
+            "provider": "openrouter",
+            "model": "deepseek/deepseek-v4.1-flash-1017",
+            "dream_mode": "sim-shared",
+            "cost_budget_daily": 2.0,
+            "cost_budget_monthly": 30.0,
+            "configuration": {
+                "provider": {
+                    "only": [
+                        "sail-research",
+                        "deepinfra",
+                        "cohere",
+                        "tenstorrent",
+                        "ambient",
+                        "pearl-research"
+                    ],
+                    "order": [
+                        "deepinfra",
+                        "sail-research",
+                        "cohere",
+                        "tenstorrent",
+                        "ambient",
+                        "pearl-research"
+                    ],
+                    "auto_rank": true,
+                    "allow_fallbacks": true
+                },
+                "max_tokens": 2048,
+                "temperature": 0.7,
+                "thinking_effort": "off",
+                "rate_limit": 30,
+                "rate_window_seconds": 60,
+                "cooldown_seconds": 60
+            },
+            "used_by_service": true
+        },
+        {
+            "name": "salem-visitor",
+            "provider": "openrouter",
+            "model": "deepseek/deepseek-v4.1-flash-1017",
+            "configuration": {
+                "provider": {
+                    "only": [
+                        "sail-research",
+                        "deepinfra",
+                        "cohere",
+                        "tenstorrent",
+                        "ambient",
+                        "pearl-research"
+                    ],
+                    "order": [
+                        "deepinfra",
+                        "sail-research",
+                        "cohere",
+                        "tenstorrent",
+                        "ambient",
+                        "pearl-research"
+                    ],
+                    "auto_rank": true,
+                    "allow_fallbacks": true
+                },
+                "max_tokens": 4096,
+                "temperature": 0.7,
+                "thinking_effort": "off",
+                "rate_limit": 30,
+                "rate_window_seconds": 60,
+                "cooldown_seconds": 60
+            },
+            "instructions_file": "salem-visitor.md",
+            "used_by_service": true
+        },
+        {
+            "name": "salem-generic",
+            "provider": "openrouter",
+            "model": "openai/gpt-5.4-mini",
+            "cost_budget_daily": 2.0,
+            "configuration": {
+                "max_tokens": 4096,
+                "thinking_effort": "low",
+                "rate_limit": 30,
+                "rate_window_seconds": 60,
+                "cooldown_seconds": 60
+            },
+            "used_by_service": true
+        },
+        {
+            "name": "salem-news",
+            "provider": "openrouter",
+            "model": "anthropic/claude-opus-5.6",
+            "cost_budget_daily": 1.0,
+            "cost_budget_monthly": 10.0,
+            "configuration": {
+                "max_tokens": 1024,
+                "thinking_effort": "low"
+            },
+            "used_by_service": true
+        },
+        {
+            "name": "salem-magistrate",
+            "provider": "openrouter",
+            "model": "anthropic/claude-opus-5.6",
+            "cost_budget_daily": 10.0,
+            "cost_budget_monthly": 60.0,
+            "configuration": {
+                "max_tokens": 8192,
+                "thinking_effort": "high"
+            },
+            "instructions_file": "salem-magistrate.md",
+            "used_by_service": true
+        },
+        {
+            "name": "zbbs-ezekiel-crane",
+            "provider": "openrouter",
+            "model": "deepseek/deepseek-v4.1-flash-1017",
+            "personality": "Gruff widowed blacksmith. Few words, strong hands, skeptical eyes.",
+            "expertise": [
+                "salem-village",
+                "npc",
+                "zbbs-game"
+            ],
+            "dream_mode": "sim",
+            "learning_enabled": true,
+            "cost_budget_daily": 1.0,
+            "configuration": {
+                "provider": {
+                    "only": [
+                        "sail-research",
+                        "deepinfra",
+                        "cohere",
+                        "tenstorrent",
+                        "ambient",
+                        "pearl-research"
+                    ],
+                    "order": [
+                        "deepinfra",
+                        "sail-research",
+                        "cohere",
+                        "tenstorrent",
+                        "ambient",
+                        "pearl-research"
+                    ],
+                    "auto_rank": true,
+                    "allow_fallbacks": true
+                },
+                "thinking_effort": "off"
+            },
+            "instructions_file": "zbbs-ezekiel-crane.md",
+            "used_by_service": true
+        },
+        {
+            "name": "zbbs-gideon-marsh",
+            "provider": "openrouter",
+            "model": "deepseek/deepseek-v4.1-flash-1017",
+            "personality": "Gideon Marsh, the suspicious constable of Salem Village who keeps the peace, serves the magistrates warrants, and watches his neighbors for the Devils work.",
+            "dream_mode": "sim",
+            "learning_enabled": true,
+            "configuration": {
+                "provider": {
+                    "only": [
+                        "sail-research",
+                        "deepinfra",
+                        "cohere",
+                        "tenstorrent",
+                        "ambient",
+                        "pearl-research"
+                    ],
+                    "order": [
+                        "deepinfra",
+                        "sail-research",
+                        "cohere",
+                        "tenstorrent",
+                        "ambient",
+                        "pearl-research"
+                    ],
+                    "auto_rank": true,
+                    "allow_fallbacks": true
+                },
+                "thinking_effort": "off"
+            },
+            "instructions_file": "zbbs-gideon-marsh.md",
+            "used_by_service": true
+        },
+        {
+            "name": "zbbs-hannah-boggs",
+            "provider": "openrouter",
+            "model": "deepseek/deepseek-v4.1-flash-1017",
+            "personality": "Widowed innkeeper with a long day, a warm word for custom, and a tally she keeps behind her teeth.",
+            "expertise": [
+                "salem-village",
+                "npc",
+                "zbbs-game"
+            ],
+            "dream_mode": "sim",
+            "learning_enabled": true,
+            "configuration": {
+                "provider": {
+                    "only": [
+                        "sail-research",
+                        "deepinfra",
+                        "cohere",
+                        "tenstorrent",
+                        "ambient",
+                        "pearl-research"
+                    ],
+                    "order": [
+                        "deepinfra",
+                        "sail-research",
+                        "cohere",
+                        "tenstorrent",
+                        "ambient",
+                        "pearl-research"
+                    ],
+                    "auto_rank": true,
+                    "allow_fallbacks": true
+                },
+                "max_tokens": 4096,
+                "temperature": 0.7,
+                "thinking_effort": "off"
+            },
+            "instructions_file": "zbbs-hannah-boggs.md",
+            "used_by_service": true
+        },
+        {
+            "name": "zbbs-john-ellis",
+            "provider": "openrouter",
+            "model": "deepseek/deepseek-v4.1-flash-1017",
+            "personality": "Genial publican with a memory like a ledger and a tongue he's careful about.",
+            "expertise": [
+                "salem-village",
+                "npc",
+                "zbbs-game"
+            ],
+            "dream_mode": "sim",
+            "learning_enabled": true,
+            "configuration": {
+                "provider": {
+                    "only": [
+                        "sail-research",
+                        "deepinfra",
+                        "cohere",
+                        "tenstorrent",
+                        "ambient",
+                        "pearl-research"
+                    ],
+                    "order": [
+                        "deepinfra",
+                        "sail-research",
+                        "cohere",
+                        "tenstorrent",
+                        "ambient",
+                        "pearl-research"
+                    ],
+                    "auto_rank": true,
+                    "allow_fallbacks": true
+                },
+                "thinking_effort": "off"
+            },
+            "instructions_file": "zbbs-john-ellis.md",
+            "used_by_service": true
+        },
+        {
+            "name": "zbbs-josiah-thorne",
+            "provider": "openrouter",
+            "model": "deepseek/deepseek-v4.1-flash-1017",
+            "personality": "Smooth-talking Boston merchant. Knows everyone's business, always has an angle.",
+            "expertise": [
+                "salem-village",
+                "npc",
+                "zbbs-game"
+            ],
+            "dream_mode": "sim",
+            "learning_enabled": true,
+            "cost_budget_daily": 1.0,
+            "configuration": {
+                "provider": {
+                    "only": [
+                        "sail-research",
+                        "deepinfra",
+                        "cohere",
+                        "tenstorrent",
+                        "ambient",
+                        "pearl-research"
+                    ],
+                    "order": [
+                        "deepinfra",
+                        "sail-research",
+                        "cohere",
+                        "tenstorrent",
+                        "ambient",
+                        "pearl-research"
+                    ],
+                    "auto_rank": true,
+                    "allow_fallbacks": true
+                },
+                "max_tokens": 4096,
+                "temperature": 0.7,
+                "thinking_effort": "off"
+            },
+            "instructions_file": "zbbs-josiah-thorne.md",
+            "used_by_service": true
+        },
+        {
+            "name": "zbbs-malcolm-reid",
+            "provider": "openrouter",
+            "model": "deepseek/deepseek-v4.1-flash-1017",
+            "personality": "Malcolm Reid, the old Scots ironmaster of Salem Village, who digs bog ore and smelts it into bar iron at the bloomery by the pond.",
+            "dream_mode": "sim",
+            "learning_enabled": true,
+            "configuration": {
+                "provider": {
+                    "only": [
+                        "sail-research",
+                        "deepinfra",
+                        "cohere",
+                        "tenstorrent",
+                        "ambient",
+                        "pearl-research"
+                    ],
+                    "order": [
+                        "deepinfra",
+                        "sail-research",
+                        "cohere",
+                        "tenstorrent",
+                        "ambient",
+                        "pearl-research"
+                    ],
+                    "auto_rank": true,
+                    "allow_fallbacks": true
+                },
+                "thinking_effort": "off"
+            },
+            "instructions_file": "zbbs-malcolm-reid.md",
+            "used_by_service": true
+        },
+        {
+            "name": "zbbs-prudence-ward",
+            "provider": "openrouter",
+            "model": "deepseek/deepseek-v4.1-flash-1017",
+            "personality": "Solitary herbalist. Speaks in riddles, sees everything, trusts no one easily.",
+            "expertise": [
+                "salem-village",
+                "npc",
+                "zbbs-game"
+            ],
+            "dream_mode": "sim",
+            "learning_enabled": true,
+            "cost_budget_daily": 1.0,
+            "configuration": {
+                "provider": {
+                    "only": [
+                        "sail-research",
+                        "deepinfra",
+                        "cohere",
+                        "tenstorrent",
+                        "ambient",
+                        "pearl-research"
+                    ],
+                    "order": [
+                        "deepinfra",
+                        "sail-research",
+                        "cohere",
+                        "tenstorrent",
+                        "ambient",
+                        "pearl-research"
+                    ],
+                    "auto_rank": true,
+                    "allow_fallbacks": true
+                },
+                "thinking_effort": "off"
+            },
+            "instructions_file": "zbbs-prudence-ward.md",
+            "used_by_service": true
+        },
+        {
+            "name": "dream-sim",
+            "provider": "openrouter",
+            "model": "deepseek/deepseek-v4.1-flash-1017",
+            "expertise": [
+                "dream-sim"
+            ],
+            "configuration": {
+                "provider": {
+                    "order": [
+                        "sail-research",
+                        "deepinfra"
+                    ],
+                    "only": [
+                        "sail-research",
+                        "deepinfra"
+                    ],
+                    "allow_fallbacks": true
+                },
+                "max_tokens": 8192,
+                "temperature": 0.4,
+                "thinking_effort": "off"
+            },
+            "instructions_file": "dream-sim.md"
+        },
+        {
+            "name": "dream-sim-soul",
+            "provider": "openrouter",
+            "model": "deepseek/deepseek-v4.1-flash-1017",
+            "expertise": [
+                "dream-sim-soul"
+            ],
+            "configuration": {
+                "provider": {
+                    "order": [
+                        "sail-research",
+                        "deepinfra"
+                    ],
+                    "only": [
+                        "sail-research",
+                        "deepinfra"
+                    ],
+                    "allow_fallbacks": true
+                },
+                "max_tokens": 8192,
+                "temperature": 0.4,
+                "thinking_effort": "off"
+            },
+            "instructions_file": "dream-sim-soul.md"
+        },
+        {
+            "name": "dream-sim-people",
+            "provider": "openrouter",
+            "model": "anthropic/claude-haiku-5.5",
+            "expertise": [
+                "dream-sim-people"
+            ],
+            "configuration": {
+                "max_tokens": 16384,
+                "thinking_effort": "medium"
+            },
+            "instructions_file": "dream-sim-people.md"
+        },
+        {
+            "name": "dream-sim-learnings",
+            "provider": "openrouter",
+            "model": "deepseek/deepseek-v4.1-flash-1017",
+            "expertise": [
+                "dream-sim-learnings"
+            ],
+            "configuration": {
+                "provider": {
+                    "order": [
+                        "sail-research",
+                        "deepinfra"
+                    ],
+                    "only": [
+                        "sail-research",
+                        "deepinfra"
+                    ],
+                    "allow_fallbacks": true
+                },
+                "max_tokens": 4096,
+                "temperature": 0.2,
+                "thinking_effort": "off"
+            },
+            "instructions_file": "dream-sim-learnings.md"
+        }
+    ]
+}
