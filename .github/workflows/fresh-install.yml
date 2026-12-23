@@ -53,13 +53,15 @@ jobs:
                   sudo apt-get install -y expect
                   test ! -e /usr/bin/psql
 
-            # install.sh pulls and deploy.sh resets to origin/main. With this
-            # checkout as the origin, both get the commit under test.
-            - name: Put the commit under test in place
+            # install.sh clones from GitHub and deploy.sh resets to origin/main.
+            # Git takes this checkout for that address, so both get the commit
+            # under test.
+            - name: Make git use the commit under test
               run: |
                   git checkout -q -B main
                   sudo git config --system --add safe.directory '*'
-                  sudo git clone -q "$GITHUB_WORKSPACE" "$REPO"
+                  sudo git config --system "url.file://$GITHUB_WORKSPACE.insteadOf" \
+                      https://github.com/jeffdafoe/llm-memory-plugin-salem-1692.git
 
             # certbot is not run for a host that has a certificate already.
             - name: Put a self-signed certificate in place
@@ -70,7 +72,7 @@ jobs:
                       -subj "/CN=$HOST" -keyout "$dir/privkey.pem" -out "$dir/fullchain.pem"
 
             - name: Run install.sh and answer its questions
-              run: sudo --preserve-env=REPO,HOST expect .github/scripts/fresh-install.exp
+              run: sudo --preserve-env=HOST expect .github/scripts/fresh-install.exp
 
             - name: Check the installed server
               run: &check |
@@ -104,6 +106,22 @@ jobs:
 
             - name: Check the server after the deploy
               run: *check
+
+            # Our own server is one of these: set up before the host name was in
+            # this file. Its deploy must stop while the engine still runs.
+            - name: Check that a deploy without a host name leaves the engine running
+              run: |
+                  set -euo pipefail
+                  settings="$REPO/infrastructure/local-secrets.yml"
+                  before="$(systemctl show salem-engine -p MainPID --value)"
+                  sudo sed -i.bak '/^village_server_name:/d' "$settings"
+                  if sudo bash "$REPO/deploy.sh" > "$RUNNER_TEMP/refused.log"; then
+                      echo "the deploy did not stop"
+                      exit 1
+                  fi
+                  grep -q 'must set village_server_name' "$RUNNER_TEMP/refused.log"
+                  test "$(systemctl show salem-engine -p MainPID --value)" = "$before"
+                  sudo mv "$settings.bak" "$settings"
 
             - name: Show the engine's log
               if: always()

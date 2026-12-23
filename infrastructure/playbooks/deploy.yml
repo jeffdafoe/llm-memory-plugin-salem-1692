@@ -435,6 +435,16 @@
         owner: root
         group: root
 
+    # With the file above, so the engine and the database change together
+    # (reinstall.sh can give a new password). On stdin, because every user of the
+    # server can read the arguments of a running command.
+    - name: Set the database user's password
+      command:
+        cmd: sudo -u postgres psql -q -v ON_ERROR_STOP=1
+        stdin: "ALTER USER {{ database_user }} WITH PASSWORD '{{ database_password }}';"
+      changed_when: false
+      no_log: true
+
     # Migrations
     # On a fresh database, load the schema baseline (schema.sql) before running
     # migrations. The migration runner below assumes migrations_applied already
@@ -671,6 +681,25 @@
         dest: "/etc/nginx/sites-enabled/{{ village_server_name }}.conf"
         state: link
         force: yes
+
+    # A server whose host name changed still has the site of the old name. Both
+    # define the same request zones, and nginx refuses to load a second definition.
+    - name: Remove the village site of an earlier host name
+      shell: |
+        for site in /etc/nginx/sites-enabled/*; do
+            if [ "$site" != "/etc/nginx/sites-enabled/{{ village_server_name }}.conf" ] \
+                && grep -qs 'zone=village_api:' "$site"; then
+                rm "$site"
+                echo "removed $site"
+            fi
+        done
+      register: old_village_sites
+      changed_when: old_village_sites.stdout | length > 0
+
+    # A reload reports success even when nginx refuses the new configuration.
+    - name: Check the nginx configuration
+      command: nginx -t
+      changed_when: false
 
     - name: Reload nginx
       service:

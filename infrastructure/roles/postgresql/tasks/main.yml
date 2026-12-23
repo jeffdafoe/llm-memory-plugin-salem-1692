@@ -39,19 +39,24 @@
 
 - name: Create project database user
   shell: |
-    sudo -u postgres psql -c "CREATE USER {{ database_user }} WITH PASSWORD '{{ database_password }}';" || true
+    set -eu
+    exists="$(sudo -u postgres psql -v ON_ERROR_STOP=1 -tAc "SELECT 1 FROM pg_roles WHERE rolname = '{{ database_user }}'")"
+    if [ "$exists" != 1 ]; then
+        sudo -u postgres createuser {{ database_user }}
+    fi
   changed_when: false
-  no_log: true
 
-- name: Set database user password
-  shell: |
-    sudo -u postgres psql -c "ALTER USER {{ database_user }} WITH PASSWORD '{{ database_password }}';"
-  changed_when: false
-  no_log: true
+# The password is set by deploy.yml, once the engine has stopped. Set here,
+# a running engine could not connect again, its last save would fail, and it
+# would then refuse to stop.
 
 - name: Create project database
   shell: |
-    sudo -u postgres psql -c "CREATE DATABASE {{ database_name }} OWNER {{ database_user }};" || true
+    set -eu
+    exists="$(sudo -u postgres psql -v ON_ERROR_STOP=1 -tAc "SELECT 1 FROM pg_database WHERE datname = '{{ database_name }}'")"
+    if [ "$exists" != 1 ]; then
+        sudo -u postgres createdb -O {{ database_user }} {{ database_name }}
+    fi
   changed_when: false
 
 # Do not create migrations_applied here. deploy.yml loads schema.sql only when

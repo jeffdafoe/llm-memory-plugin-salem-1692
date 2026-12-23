@@ -46,12 +46,22 @@
     mode: '0644'
 
 - name: Ensure the DH parameters file exists
-  command: openssl dhparam -out /etc/letsencrypt/ssl-dhparams.pem 2048
+  # Renamed when complete, so an interrupted run does not leave half a file.
+  shell: |
+    set -eu
+    openssl dhparam -out /etc/letsencrypt/ssl-dhparams.pem.new 2048
+    mv /etc/letsencrypt/ssl-dhparams.pem.new /etc/letsencrypt/ssl-dhparams.pem
   args:
     creates: /etc/letsencrypt/ssl-dhparams.pem
 
 # nginx reads a certificate only when it starts or reloads. certbot runs every
 # script in this directory after it renews one.
+- name: Ensure the renewal hook directory exists
+  file:
+    path: /etc/letsencrypt/renewal-hooks/deploy
+    state: directory
+    mode: '0755'
+
 - name: Reload nginx after each renewal
   copy:
     dest: /etc/letsencrypt/renewal-hooks/deploy/reload-nginx
