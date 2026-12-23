@@ -20,7 +20,7 @@ func TestPCInventoryEntriesActions(t *testing.T) {
 		"bread":         {Name: "bread", Capabilities: []string{"portable"}},
 	}
 	inv := map[sim.ItemKind]int{"duck_pendant": 1, "silver_locket": 2, "bread": 3, "mystery": 1}
-	got := pcInventoryEntries(sim.PackState{Inventory: inv, Wearing: []sim.ItemKind{"duck_pendant"}}, catalog, time.Now())
+	got := pcInventoryEntries(sim.PackState{Inventory: inv, Wearing: []sim.ItemKind{"duck_pendant"}}, nil, catalog, time.Now())
 	want := map[string][]string{
 		"bread":         {},
 		"duck_pendant":  {sim.ItemActionRemove},
@@ -46,7 +46,7 @@ func TestPCInventoryEntriesDescription(t *testing.T) {
 	}
 	inv := map[sim.ItemKind]int{"bread": 1, "cheese": 1, "mystery": 1}
 	want := map[string]string{"bread": "A round loaf.", "cheese": "", "mystery": ""}
-	for _, e := range pcInventoryEntries(sim.PackState{Inventory: inv}, catalog, time.Now()) {
+	for _, e := range pcInventoryEntries(sim.PackState{Inventory: inv}, nil, catalog, time.Now()) {
 		if e.Description != want[e.ItemKind] {
 			t.Errorf("%s description = %q, want %q", e.ItemKind, e.Description, want[e.ItemKind])
 		}
@@ -65,7 +65,7 @@ func TestPCPackEntries_WardActions(t *testing.T) {
 	st := sim.PackState{Inventory: map[sim.ItemKind]int{sim.HorseshoeKind: 1, sim.WitchBottleKind: 1}}
 	actions := func(objs map[sim.VillageObjectID]*sim.VillageObject) map[string][]string {
 		out := map[string][]string{}
-		for _, e := range pcPackEntries(st, catalog, objs, nil, "pc", time.Now()) {
+		for _, e := range pcPackEntries(st, nil, catalog, objs, nil, "pc", time.Now()) {
 			out[e.ItemKind] = e.Actions
 		}
 		return out

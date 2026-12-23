@@ -195,9 +195,13 @@ type pcLodgingDTO struct {
 // item-kind catalog so the UI renders "Bread" not "bread" and the pay modal
 // can read capabilities without a second fetch.
 type pcInventoryEntry struct {
-	ItemKind     string   `json:"item_kind"`
-	DisplayLabel string   `json:"display_label"`
-	Quantity     int      `json:"quantity"`
+	ItemKind     string `json:"item_kind"`
+	DisplayLabel string `json:"display_label"`
+	Quantity     int    `json:"quantity"`
+	// Tradeable is how many of them the PC can pay with now (sim.TradeableUnits,
+	// LLM-1445): 0 for a good that is never payment, and less than Quantity when
+	// some are spoken for. pc/pay refuses more.
+	Tradeable    int      `json:"tradeable"`
 	Category     string   `json:"category,omitempty"`
 	Capabilities []string `json:"capabilities,omitempty"`
 	// Actions are the Your Pack buttons for this row (LLM-800): sim.ItemActions.
@@ -309,7 +313,8 @@ func (s *Server) handlePCMe(w http.ResponseWriter, r *http.Request) {
 	resp.HuddleMembers = pcHuddleRoster(snap, pc, pcID, audienceStructureID, snap.PublishedAt, sim.PCPresenceStaleAfter(s.world))
 	resp.DormantMembers = pcDormantRoster(snap, pc, pcID, audienceStructureID)
 	resp.RecentSpeech = pcRecentSpeechBackload(snap, pc, audienceStructureID)
-	resp.Inventory = pcPackEntries(pc.PackState(), s.world.ItemKinds, snap.VillageObjects, snap.Structures, pcID, time.Now().UTC())
+	tradeable := sim.TradeableUnits(s.world.ItemKinds, snap.Recipes, sim.SnapshotBarterHolder(snap, pcID, pc))
+	resp.Inventory = pcPackEntries(pc.PackState(), tradeable, s.world.ItemKinds, snap.VillageObjects, snap.Structures, pcID, time.Now().UTC())
 
 	for k, v := range pc.Needs {
 		resp.Needs[string(k)] = v
@@ -1023,12 +1028,13 @@ func formatCoins(n int) string {
 // entries, joining the catalog for display label / category / capabilities, and
 // the item actions open on each (st: what the PC has on, its lantern). A kind
 // absent from the catalog still serializes (raw kind, no label, no actions).
+// tradeable is sim.TradeableUnits for the PC.
 // Sorted by item kind for a deterministic response; always non-nil so it's []
 // not null.
-func pcInventoryEntries(st sim.PackState, catalog map[sim.ItemKind]*sim.ItemKindDef, now time.Time) []pcInventoryEntry {
+func pcInventoryEntries(st sim.PackState, tradeable map[sim.ItemKind]int, catalog map[sim.ItemKind]*sim.ItemKindDef, now time.Time) []pcInventoryEntry {
 	out := make([]pcInventoryEntry, 0, len(st.Inventory))
 	for kind, qty := range st.Inventory {
-		e := pcInventoryEntry{ItemKind: string(kind), Quantity: qty, Actions: []string{}}
+		e := pcInventoryEntry{ItemKind: string(kind), Quantity: qty, Tradeable: tradeable[kind], Actions: []string{}}
 		if def := catalog[kind]; def != nil {
 			e.DisplayLabel = def.DisplayLabel
 			e.Category = string(def.Category)
@@ -1075,9 +1081,9 @@ func pcDwellingAttributes(pc *sim.ActorSnapshot, now time.Time) []string {
 // and, while the PC's tent is pitched (LLM-798), a row for it — out of the pack,
 // so quantity 0 and Pitched, labelled with where it stands ("Tent — pitched by
 // the Inn"), its one action Strike.
-func pcPackEntries(st sim.PackState, catalog map[sim.ItemKind]*sim.ItemKindDef,
+func pcPackEntries(st sim.PackState, tradeable map[sim.ItemKind]int, catalog map[sim.ItemKind]*sim.ItemKindDef,
 	objects map[sim.VillageObjectID]*sim.VillageObject, structures map[sim.StructureID]*sim.Structure, pcID sim.ActorID, now time.Time) []pcInventoryEntry {
-	out := pcInventoryEntries(st.WithCamp(objects, pcID), catalog, now)
+	out := pcInventoryEntries(st.WithCamp(objects, pcID), tradeable, catalog, now)
 	camp := sim.FindCamp(objects, pcID)
 	if camp == nil {
 		return out

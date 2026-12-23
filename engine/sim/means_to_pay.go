@@ -313,6 +313,21 @@ func SpareQty(inventory map[ItemKind]int, spokenFor map[ItemKind]SpokenForClaim,
 	return spare
 }
 
+// TradeableUnits is how many units of each held kind can go into the goods of an offer
+// now: none of a kind that is never payment (KindBarterable) or that the catalog does
+// not know, else the spare ones (SpareQty). A player's client reads it (LLM-1445), so
+// it does not offer what resolvePayItems and payOfferShortfall refuse.
+func TradeableUnits(kinds map[ItemKind]*ItemKindDef, recipes map[ItemKind]*ItemRecipe, h BarterHolder) map[ItemKind]int {
+	spokenFor := SpokenFor(kinds, recipes, h)
+	out := make(map[ItemKind]int, len(h.Inventory))
+	for kind := range h.Inventory {
+		if def := kinds[kind]; def != nil && KindBarterable(def) {
+			out[kind] = SpareQty(h.Inventory, spokenFor, kind)
+		}
+	}
+	return out
+}
+
 // HoldsBarterableGoodsExcept reports whether the holder carries anything that could
 // go up in a pay_with_item bundle, ignoring `except`. A held ItemKind counts when it
 // has at least one SPARE unit (SpokenFor — LLM-636) and its catalog class is
