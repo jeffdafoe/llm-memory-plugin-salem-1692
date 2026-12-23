@@ -3,11 +3,15 @@
 
 # Waits for a question and answers it. The first one comes after the packages
 # are installed. An install that asks something else must fail, not hang.
+#
+# The pause before the answer is needed: Ansible shows the question first and
+# then discards what was typed before it reads. An answer sent at once was lost
+# in two of three runs, and the install waited for ever.
 proc answer {question text} {
     global spawn_id
     set timeout 600
     expect {
-        $question { send "$text\r" }
+        $question { sleep 3; send "$text\r" }
         timeout { puts "\nNo question like: $question"; exit 1 }
         eof { puts "\ninstall.sh ended before: $question"; exit 1 }
     }

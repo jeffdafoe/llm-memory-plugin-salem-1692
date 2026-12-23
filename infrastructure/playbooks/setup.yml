@@ -9,8 +9,8 @@
     # The Go and Godot downloads are for this processor only.
     - name: Check the processor type
       assert:
-        that: ansible_architecture == 'x86_64'
-        fail_msg: "Salem needs an amd64 (x86_64) server. This one is {{ ansible_architecture }}."
+        that: ansible_facts['architecture'] == 'x86_64'
+        fail_msg: "Salem needs an amd64 (x86_64) server. This one is {{ ansible_facts['architecture'] }}."
         quiet: true
 
     - name: Load secrets
