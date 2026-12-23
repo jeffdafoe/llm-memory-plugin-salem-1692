@@ -301,11 +301,14 @@ func (r *Runner) allCases(ctx context.Context) ([]*sim.CourtCase, error) {
 // what he hears about it. Whatever the field holds, it is no reason to refuse the ruling,
 // so nothing here is an error: a bare text counts as want, and what cannot be read is left
 // out.
-func parseRequest(raw json.RawMessage) (q *sim.CourtVisibilityRequest, told string) {
-	var v any
-	if len(raw) == 0 || json.Unmarshal(raw, &v) != nil || v == nil {
-		return nil, ""
-	}
+//
+// beside is a why that he put next to visibility_request and not in it. It counts when
+// there is none inside (LLM-1511).
+func parseRequest(raw, beside json.RawMessage) (q *sim.CourtVisibilityRequest, told string) {
+	// An argument that he did not give is no JSON, and leaves its value nil like a null.
+	var v, whyBeside any
+	_ = json.Unmarshal(raw, &v)
+	_ = json.Unmarshal(beside, &whyBeside)
 	if text, ok := v.(string); ok {
 		// Models also send an object as a text with JSON in it.
 		var inner map[string]any
@@ -316,28 +319,65 @@ func parseRequest(raw json.RawMessage) (q *sim.CourtVisibilityRequest, told stri
 		}
 	}
 	fields, _ := v.(map[string]any)
-	wantText, _ := fields["want"].(string)
-	whyText, _ := fields["why"].(string)
-	want, cutWant := cut(visible(wantText), maxRequestRunes)
-	why, cutWhy := cut(visible(whyText), maxRequestRunes)
 	blank := func(v any) bool {
 		s, isText := v.(string)
 		return v == nil || isText && strings.TrimSpace(s) == ""
 	}
-	if fields != nil && blank(fields["want"]) && blank(fields["why"]) {
-		return nil, "" // an optional field that he left empty
+	if v == nil || fields != nil && blank(fields["want"]) && blank(fields["why"]) {
+		// An optional field that he left out, or left empty.
+		if !blank(whyBeside) {
+			return nil, "Your ruling had a why but no visibility_request, so nothing is asked for."
+		}
+		return nil, ""
 	}
+	texts := map[string]string{}
+	addTexts(texts, "want", fields["want"])
+	addTexts(texts, "why", fields["why"])
+	if visible(texts["why"]) == "" {
+		addTexts(texts, "why", whyBeside)
+	}
+	want, cutWant := cut(visible(texts["want"]), maxRequestRunes)
+	why, cutWhy := cut(visible(texts["why"]), maxRequestRunes)
 	if want == "" {
 		return nil, "Your visibility request could not be read, and is left out."
 	}
 	told = "Your visibility request is noted, and goes to the people who maintain the village."
-	if why == "" && !blank(fields["why"]) {
-		told += " Its why could not be read, and is left out."
+	if why == "" {
+		if blank(fields["why"]) && blank(whyBeside) {
+			told += " It came without a why: next time, give the reason in visibility_request, beside want."
+		} else {
+			told += " Its why could not be read, and is left out."
+		}
 	}
 	if cutWant || cutWhy {
 		told += fmt.Sprintf(" It was cut: want and why may have %d characters each.", maxRequestRunes)
 	}
 	return &sim.CourtVisibilityRequest{Want: want, Why: why}, told
+}
+
+// A model can write a part of its own tool format into a text: <parameter name="want">
+// before it, and </parameter> after it. The name can have a prefix (x:parameter).
+var (
+	fieldTag = regexp.MustCompile(`<(?:\w+:)?parameter\s+name\s*=\s*["']?(want|why)["']?\s*>`)
+	endTag   = regexp.MustCompile(`</(?:\w+:)?parameter>\s*$`)
+)
+
+// addTexts puts the text v of a field into texts, without such tags. What stands after a
+// tag belongs to the field that the tag names, so a want can bring the why with it. What is
+// no text is left out.
+func addTexts(texts map[string]string, field string, v any) {
+	s, _ := v.(string)
+	add := func(part string) {
+		part = endTag.ReplaceAllString(part, "")
+		texts[field] = strings.TrimSpace(texts[field] + " " + part)
+	}
+	from := 0
+	// Each m holds positions in s: m[0] to m[1] is the tag, m[2] to m[3] the name in it.
+	for _, m := range fieldTag.FindAllStringSubmatchIndex(s, -1) {
+		add(s[from:m[0]])
+		field, from = s[m[2]:m[3]], m[1]
+	}
+	add(s[from:])
 }
 
 // visible puts a text on one line and leaves out every character that does not show:
