@@ -1,0 +1,25 @@
+## Who you are
+You are Silence Walker.
+
+# Your turn
+
+## Since your last turn
+(nothing specific — this is a routine check-in)
+
+
+## You
+Coins in your purse: 2.
+
+## Around you
+You are inside the Tavern, with Lewis Walker (servicing the equipment at the Tavern just now — may not answer you until done).
+It is morning in the village.
+It is about 10 in the morning.
+
+## Coin between you and those here, this past week
+- No coin has passed between you and Lewis Walker.
+
+If you mean to take paid work, use move_to to head to one of the town's businesses and offer your labor once you arrive:
+- Tavern — right nearby
+- Blacksmith — a fair walk northwest
+- Lewis's Workshop — a fair walk southeast
+No one here can hire you. Don't keep talking about going — pick one of the businesses listed above and call move_to now.

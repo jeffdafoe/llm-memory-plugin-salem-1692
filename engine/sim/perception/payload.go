@@ -1146,6 +1146,9 @@ type OrderView struct {
 	// repair", nor "bring the rest when you collect", which would send the owner
 	// to the wright's door for nothing. "" for every other order.
 	ServiceWork string
+	// ServiceAtWork: he is at that work now, so the line does not say that he
+	// will come (LLM-1491).
+	ServiceAtWork bool
 	// Service marks a wright's service order on the buyer side, set even when
 	// ServiceWork cannot name the business, so the line never falls back to
 	// goods-to-collect wording.
