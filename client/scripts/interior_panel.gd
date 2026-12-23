@@ -374,6 +374,12 @@ const HALL_DOOR_HOLD := 1.2
 const HALL_DOOR_SWING := 0.45
 ## The creak a hall door makes as it opens: the stalls' and the village's.
 const HALL_DOOR_SOUND := "outhouse_door"
+## The flap in the bar (LLM-1480): the keeper stands at it FLAP_SWING seconds
+## while it lifts, goes through, and it drops behind them. FLAP_CLEAR is where
+## it must stay up over them: this far behind and in front of the way through.
+const FLAP_SWING := 0.35
+const FLAP_SOUND := "bar_flap"
+const FLAP_CLEAR := Vector2(22.0, 8.0)
 ## What _swing_open calls the Magistrate's door, which leads to no room (LLM-1326).
 const COURT_DOOR := "court"
 const TAG_TEXT_WIDTH := 200.0
@@ -490,6 +496,10 @@ var _court_door: Sprite2D = null
 var _court_swing := 0.0
 var _court_hold := 0.0
 var _near_door: Sprite2D = null
+## The bar's flap (LLM-1480): how far it is lifted, 0 shut to 1 open, and its
+## sprite.
+var _flap_swing := 0.0
+var _flap: Sprite2D = null
 var _near_shade: Sprite2D = null
 ## Everyone inside this building at the last redraw: id -> {"room": the room
 ## they were in, "square": where they were drawn in this one, or (-1, -1)} —
@@ -969,6 +979,7 @@ func open(sid: String, in_room := "") -> void:
         _door_open_left = {}
         _near_swing = 0.0
         _near_hold = 0.0
+        _flap_swing = 0.0
         _doorway_seen = {}
         _doorway_primed = false
     # Out of a room upstairs into the hall: its door swings shut behind them
@@ -1414,7 +1425,7 @@ func _on_wear_input(event: InputEvent) -> void:
 ## Whether two scenes of the window draw the same sheets, of those a change
 ## of wear swaps.
 func _same_art(a: Dictionary, b: Dictionary) -> bool:
-    for key in ["sheet", "pieces_sheet", "daylight", "counter"]:
+    for key in ["sheet", "pieces_sheet", "daylight", "counter", "flap_sheet"]:
         if str(a.get(key, "")) != str(b.get(key, "")):
             return false
     return true
@@ -2047,6 +2058,8 @@ func _walk_in(holder: Node2D, spot: Dictionary, from_doorway: bool) -> void:
         if not from_within:
             _swing_open(InteriorRooms.OUTSIDE)
     holder.set_meta("entering", true)
+    if holder.has_meta("keeper"):
+        _by_the_flap(holder, home)
     _walk(holder, home, WALK_SPEED, str(spot.get("facing", "south")), str(spot.get("pose", "stand")),
         func(): holder.remove_meta("entering"), 1.0, 0.0, FADE_SECONDS * (1.0 - holder.modulate.a))
 
@@ -2152,7 +2165,9 @@ func _walk_out(id: String, was: Dictionary) -> void:
     # village, they use the front door, as anyone does (LLM-1245).
     var within := _in_building(id)
     var to := _doorway(ghost.position, bool(was["keeper"]) and within)
-    var seconds := ghost.position.distance_to(to) / WALK_SPEED
+    if bool(was["keeper"]):
+        _by_the_flap(ghost, to)
+    var seconds := _walk_seconds(ghost.position, (ghost.get_meta("via", []) as Array) + [to])
     _walk(ghost, to, WALK_SPEED, "south", "stand", ghost.queue_free,
         0.0, maxf(0.0, seconds - FADE_SECONDS), minf(FADE_SECONDS, seconds))
     # Out of the building, the front door opens as they reach it: fully open
@@ -2253,7 +2268,8 @@ func _swing_door(delta: float) -> void:
 ## they go; at the end they take `facing` (and `pose`) and `done` runs. With
 ## `fade_to` >= 0 they also fade to that alpha over `fade_seconds`, starting
 ## `fade_delay` into the walk — one tween, so the walk and the fade end
-## together. The holder carries a "walking" meta (the tween) while under way.
+## together; on a walk of several legs the fade has a tween of its own. At the
+## bar's flap they stand while it lifts (_flap_wait). The holder carries a "walking" meta (the tween) while under way.
 ## Behind the counter the walk may go round its end first (_route).
 func _walk(holder: Node2D, to: Vector2, speed: float, facing: String, pose := "stand", done := Callable(),
         fade_to := -1.0, fade_delay := 0.0, fade_seconds := 0.0) -> void:
@@ -2262,26 +2278,41 @@ func _walk(holder: Node2D, to: Vector2, speed: float, facing: String, pose := "s
     holder.set_meta("walking", tween)
     var at := holder.position
     var first := true
-    var points: Array = _route(holder, to) if fade_to < 0.0 else [to]
+    var points: Array = _route(holder, to) if fade_to < 0.0 or holder.has_meta("via") else [to]
+    # A fade beside a walk of several legs cannot run alongside the last one.
+    var fades_apart := fade_to >= 0.0 and points.size() > 1
     # The points still ahead, so a redraw mid-walk carries on from there.
     holder.set_meta("route_left", points.duplicate())
     for point in points:
         var dist := at.distance_to(point)
+        var wait := _flap_wait(point, first)
+        if wait > 0.0:
+            var ahead := str(world.facing_from_vec(point - at))
+            if spr != null:
+                if first:
+                    _pose(spr, ahead, "stand")
+                else:
+                    tween.tween_callback(_pose.bind(spr, ahead, "stand"))
+            tween.tween_interval(wait)
         if spr != null and dist > 0.5 and spr.sprite_frames != null:
             var anim := str(world.facing_from_vec(point - at)) + "_walk"
             if spr.sprite_frames.has_animation(anim):
                 # The first leg turns them at once; a later one as it starts.
-                if first:
+                if first and wait <= 0.0:
                     spr.play(anim)
                 else:
                     tween.tween_callback(spr.play.bind(anim))
         tween.tween_property(holder, "position", point, maxf(dist / speed, 0.01))
-        # (Not on a fading walk: its fade runs alongside the last leg.)
-        if fade_to < 0.0:
+        # (Not on a walk whose fade runs alongside its last leg.)
+        if fade_to < 0.0 or fades_apart:
             tween.tween_callback(func(): (holder.get_meta("route_left", []) as Array).pop_front())
         at = point
         first = false
-    if fade_to >= 0.0:
+    if fades_apart:
+        var fades := holder.create_tween()
+        fades.tween_property(holder, "modulate:a", fade_to, maxf(fade_seconds, 0.01)).set_delay(fade_delay)
+        holder.set_meta("fade", fades)
+    elif fade_to >= 0.0:
         tween.parallel().tween_property(holder, "modulate:a", fade_to, maxf(fade_seconds, 0.01)).set_delay(fade_delay)
     tween.tween_callback(func():
         holder.remove_meta("walking")
@@ -2305,16 +2336,65 @@ func _route(holder: Node2D, to: Vector2) -> Array:
         holder.remove_meta("via")
         return via + [to]
     if not is_stall() and holder.has_meta("keeper"):
-        var path := InteriorRooms.keeper_path(room, InteriorRooms.square_under(holder.position), InteriorRooms.square_under(to))
-        var points: Array = []
-        for i in range(1, path.size() - 1):
-            points.append(InteriorRooms.middle(room, path[i]))
-        return points + [to]
+        return _keeper_points(holder.position, to) + [to]
     var end := float(room.get("counter_from", 0))
     if holder.get_parent() != _staff or end <= 0.0 or (holder.position.x < end) == (to.x < end):
         return [to]
     var row := float(room.get("keeper", {}).get("y", to.y))
     return [Vector2(end - GATE_IN, row), to]
+
+
+## The points a room's keeper passes from `from` on the way to `to`, square by
+## square over the plan; none when there is no such way.
+func _keeper_points(from: Vector2, to: Vector2) -> Array:
+    var path := InteriorRooms.keeper_path(room, InteriorRooms.square_under(from), InteriorRooms.square_under(to))
+    var points: Array = []
+    for i in range(1, path.size() - 1):
+        points.append(InteriorRooms.middle(room, path[i]))
+    return points
+
+
+## The keeper of a bar with a flap (LLM-1480) comes in and goes out by it:
+## their next walk, to `to`, goes by the keeper's way, not straight through the
+## bar. No walk ends on the square of their stairs, so the way up them is the way
+## to the square in front of them, and on from there.
+func _by_the_flap(holder: Node2D, to: Vector2) -> void:
+    if not room.has("flap"):
+        return
+    var door: Dictionary = room.get("keeper_door", {})
+    var foot := to
+    if not door.is_empty() and door["square"] == InteriorRooms.square_under(to):
+        foot = InteriorRooms.middle(room, door["square"] + Vector2i.DOWN)
+    var way := _keeper_points(holder.position, foot)
+    if foot != to and InteriorRooms.square_under(holder.position) != InteriorRooms.square_under(foot):
+        way.append(foot)
+    holder.set_meta("via", way)
+
+
+## Where the keeper's feet are in the way through the bar's flap, or
+## Vector2.INF in a room with none.
+func _flap_point() -> Vector2:
+    return InteriorRooms.middle(room, room["flap_square"]) if room.has("flap") else Vector2.INF
+
+
+## The seconds someone stands at the bar's flap before the leg to `point`: until
+## it is up, if the leg goes through it. `now` is a leg that starts at once, by
+## a flap that may be up already.
+func _flap_wait(point: Vector2, now: bool) -> float:
+    if not room.has("flap") or point != _flap_point():
+        return 0.0
+    return FLAP_SWING * (1.0 - (_flap_swing if now else 0.0))
+
+
+## How long a walk from `from` through `points` takes, the stand at the bar's
+## flap included.
+func _walk_seconds(from: Vector2, points: Array) -> float:
+    var seconds := 0.0
+    var at := from
+    for i in points.size():
+        seconds += _flap_wait(points[i], i == 0) + at.distance_to(points[i]) / WALK_SPEED
+        at = points[i]
+    return seconds
 
 
 ## The one tending a stall bustles behind the counter: now and then a walk to
@@ -4089,6 +4169,7 @@ func _swing_open(to: String) -> void:
 func _shut_doors(delta: float) -> void:
     _swing_near_door(delta)
     _swing_court_door(delta)
+    _swing_flap(delta)
     if _door_open_left.is_empty():
         return
     var shut := false
@@ -4205,6 +4286,56 @@ func _swing_near_door(delta: float) -> void:
     _near_hold = maxf(0.0, _near_hold - delta)
     _near_swing = move_toward(_near_swing, 1.0 if _near_hold > 0.0 or kept else 0.0, delta / HALL_DOOR_SWING)
     _near_frame()
+
+
+## The bar's flap (LLM-1480): a piece among the people, so the keeper is behind it
+## at their place and in front of it on the floor.
+func _draw_flap() -> void:
+    _flap = null
+    var sheet := _texture(str(room["flap_sheet"])) if room.has("flap") else null
+    if sheet == null:
+        return
+    var at: Dictionary = room["flap"]
+    _flap = _piece(sheet, int(at["x"]), int(at["y"]), int(at["sort_y"]))
+    _flap.hframes = InteriorRooms.FLAP_FRAMES
+    _flap.set_meta("flap", true)
+    _people.add_child(_flap)
+    _flap_frame()
+
+
+## Each frame in a room: the flap lifts while someone is about to go through it
+## or is in it, and drops once they are clear.
+func _swing_flap(delta: float) -> void:
+    if not room.has("flap"):
+        return
+    var up := false
+    for holder in _people.get_children():
+        up = up or _at_flap(holder)
+    if up and _flap_swing <= 0.0:
+        var sound := get_node_or_null("/root/Sound")
+        if sound != null and visible:
+            sound.play(FLAP_SOUND)
+    _flap_swing = move_toward(_flap_swing, 1.0 if up else 0.0, delta / FLAP_SWING)
+    _flap_frame()
+
+
+## Whether `holder` holds the flap up: the next point of their walk is the way
+## through it, or, with it lifted, they are walking clear of it. A step along the
+## bar at their work (chore_step) is no way out.
+func _at_flap(holder: Node2D) -> bool:
+    if not holder.has_meta("walking") or holder.has_meta("chore_step"):
+        return false
+    var through := _flap_point()
+    var left: Array = holder.get_meta("route_left", [])
+    if not left.is_empty() and left[0] == through:
+        return true
+    return _flap_swing > 0.0 and absf(holder.position.x - through.x) < InteriorRooms.SQUARE_PX / 2.0 \
+        and holder.position.y > through.y - FLAP_CLEAR.x and holder.position.y < through.y + FLAP_CLEAR.y
+
+
+func _flap_frame() -> void:
+    if _flap != null and is_instance_valid(_flap):
+        _flap.frame = clampi(roundi(_flap_swing * (InteriorRooms.FLAP_FRAMES - 1)), 0, InteriorRooms.FLAP_FRAMES - 1)
 
 
 ## The Magistrate's door (LLM-1326), over the shut one the room's sheet has in its
@@ -4667,6 +4798,7 @@ func _draw_anims() -> void:
             if p.has("when"):
                 spr.set_meta("when", p["when"])
             _people.add_child(spr)
+    _draw_flap()
     _draw_court_papers()
     _set_for_occasion()
     _draw_seats()

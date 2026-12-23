@@ -74,6 +74,9 @@ const SOUNDS := {
     # A player in an outhouse (LLM-806): its door, and what goes on inside. The
     # stalls' side doors creak the same until LLM-1199 finds door sounds.
     "outhouse_door": {"files": ["creak1.ogg", "creak2.ogg", "creak3.ogg"], "db": -16.0, "pitch": 0.05, "base": 1.2, "reach": 12.0},
+    # The Tavern's bar flap (LLM-1480): the doors' creak, higher and quieter,
+    # for the keeper goes through it with every meal.
+    "bar_flap": {"files": ["creak1.ogg", "creak2.ogg", "creak3.ogg"], "db": -20.0, "pitch": 0.05, "base": 1.35},
     "fart": {"files": ["fart_1.ogg", "fart_2.ogg", "fart_3.ogg"], "db": -10.0, "pitch": 0.04, "reach": 20.0},
     "windlass_turn": {"files": ["creak1.ogg", "creak2.ogg", "creak3.ogg"], "db": -18.0, "pitch": 0.0},
     "saw_stroke": {

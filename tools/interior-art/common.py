@@ -1300,24 +1300,27 @@ WEARS = ("sheet", "pieces_sheet", "daylight")
 CONDITIONS = ("worn", "badly_worn")
 
 
-def check_wear(key, common, pieces, daylight, sheets, entry, wears=()):
+def check_wear(key, common, pieces, daylight, sheets, entry, wears=(), extra=None):
     """What is wrong with a room's sheets for wear (LLM-1263, LLM-1265): a
     room that declares `wears` is painted in every condition, each whole
     (every field in `wears`, the daylight only when the room has daylight);
     one that declares none has no worn sheets; and its entry in
-    interior_rooms.gd names exactly the painted sheets, and no others."""
+    interior_rooms.gd names exactly the painted sheets, and no others.
+    `extra`: the room's further sheets that can wear, by their field (the
+    Tavern's bar flap, LLM-1480)."""
+    extra = extra or {}
     res = "res://assets/interiors/%s.png"
     faults = []
     want = {}
     # A declared field the room has no sheet for (a room without daylight
     # declaring "daylight", or a misspelt field) would otherwise drop out of
     # the comparison and let the condition pass without it.
-    bases = {"sheet": common, "pieces_sheet": pieces, "daylight": daylight}
+    bases = {"sheet": common, "pieces_sheet": pieces, "daylight": daylight, **extra}
     unknown = sorted(f for f in wears if not bases.get(f))
     if unknown:
         faults.append("%s: declares it wears %s, which it has no sheet for" % (key, unknown))
     for condition in CONDITIONS:
-        names = {"sheet": common, "pieces_sheet": pieces}
+        names = {"sheet": common, "pieces_sheet": pieces, **extra}
         if daylight:
             names["daylight"] = daylight
         every = {field: "%s_%s" % (name, condition) for field, name in names.items()}

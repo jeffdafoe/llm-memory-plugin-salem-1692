@@ -240,6 +240,45 @@ func TestKeeperPathToTheHearth(t *testing.T) {
 	}
 }
 
+// LLM-1480: the Tavern's bar has a flap at the wall, [17,6], and it is the one
+// way from the keeper's place to the room: to every station, and to the front
+// door and the stairs he comes and goes by. The square beside his place is his to
+// stand on but leads nowhere.
+func TestTavernKeeperGoesByTheFlap(t *testing.T) {
+	l := For(tavern)
+	flap := Square{X: 17, Y: 6}
+	if l.Walkable(flap) {
+		t.Error("a guest may walk through the bar's flap")
+	}
+	to := []Square{l.Door.Square}
+	for _, st := range l.Stations {
+		to = append(to, st.Square)
+	}
+	// Down the stairs only: no walk ends on the stairs' own square.
+	if down := l.KeeperPath(l.KeeperDoor.Square, l.Keeper.Square); !slices.Contains(down, flap) {
+		t.Errorf("the way down the stairs to the keeper's place is not by the flap: %v", down)
+	}
+	for _, s := range to {
+		for _, path := range [][]Square{l.KeeperPath(l.Keeper.Square, s), l.KeeperPath(s, l.Keeper.Square)} {
+			if path == nil {
+				t.Errorf("no way between the keeper's place and %v", s)
+			} else if !slices.Contains(path, flap) {
+				t.Errorf("the way between the keeper's place and %v is not by the flap: %v", s, path)
+			}
+		}
+	}
+	// With the flap walled up in a copy of the plan there is no way at all, not a
+	// longer one.
+	walled := *l
+	walled.Grid = slices.Clone(l.Grid)
+	walled.Grid[flap.Y] = walled.Grid[flap.Y][:flap.X] + "#"
+	for _, s := range to {
+		if path := walled.KeeperPath(walled.Keeper.Square, s); path != nil {
+			t.Errorf("a way to %v that is not by the flap: %v", s, path)
+		}
+	}
+}
+
 func TestParseRejectsAWorkStationTheKeeperCannotReach(t *testing.T) {
 	room := `{"structure_id": "s", "grid": ["#.", ".."], "door": {"square": [0, 1], "at": [8, 30]}, "keeper": {"square": [1, 0], "at": [24, 14]}, "stations": [{"id": "x", "square": [1, 1], "at": [24, 30], "use": ["stoke"]}]}`
 	if _, err := Parse([]byte(`{"rooms": [` + room + `]}`)); err != nil {
