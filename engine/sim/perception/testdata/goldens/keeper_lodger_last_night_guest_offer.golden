@@ -1,0 +1,32 @@
+# Your turn
+
+
+
+## You
+Coins in your purse: 267.
+
+## Around you
+You are inside the Tavern, your workplace, with the blacksmith.
+Evening settles over the village.
+It is about 7 in the evening.
+
+You're at your workplace.
+
+It is your working hours and you are at your post — stay and look after your work; you close at 10 at night.
+
+## Offers awaiting your decision
+1. the blacksmith offers 4 coins for 1 a night's stay (offer id 6)
+Respond with accept_pay, decline_pay, or counter_pay, passing the offer id as ledger_id and the words you speak aloud in say. Do not reply with the speak tool: speaking ends your turn, and the offer would go unanswered.
+A counter changes only the price of the goods offered; it cannot add another good. To sell more than one kind of good together, offer them as one lot with sell instead, listing each good in lines — the lot then takes the place of this offer.
+## How you can rest
+For a place you can go to now, call move_to with the destination listed for it.
+- Tavern — rent a room (item nights_stay) for a full night's proper rest, ask the keeper (destination: tavern)
+
+## Your inn
+0 of 1 rooms available tonight at Tavern.
+
+## Already lodging with you
+the blacksmith already holds a room with you, paid through the day — their stay is ending. They have made you an offer, and it awaits your answer.
+
+A buyer's offer awaits your answer — settle it first with accept_pay, decline_pay, or counter_pay, before tending to your own needs.
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

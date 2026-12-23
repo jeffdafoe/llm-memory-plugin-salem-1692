@@ -23,7 +23,7 @@ For a place you can go to now, call move_to with the destination listed for it.
 ## Your inn
 0 of 1 rooms available tonight at Tavern.
 
-## Already lodging here
-the blacksmith already holds a room here, paid through tomorrow. Do not offer another — if they ask about lodging, tell them they are already settled.
+## Already lodging with you
+the blacksmith already holds a room with you, paid through tomorrow. Do not offer another — if they ask about lodging, tell them they are already settled.
 
 Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

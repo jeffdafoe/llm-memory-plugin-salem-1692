@@ -941,7 +941,7 @@ func TestBuildKeeperHeldLodgers_CoPresentHeldLodger(t *testing.T) {
 	snap := heldLodgerSnap(map[sim.RoomAccessKey]*sim.RoomAccess{
 		{RoomID: 2, Source: sim.AccessSourceLedger}: ledgerAccess(2, 72*time.Hour),
 	})
-	v := buildKeeperHeldLodgers(snap, "keeper", heldLodgerKeeperView, heldLodgerMembers)
+	v := buildKeeperHeldLodgers(snap, "keeper", heldLodgerKeeperView, heldLodgerMembers, nil)
 	if v == nil {
 		t.Fatal("want a held-lodger view for a co-present guest holding a grant here, got nil")
 	}
@@ -965,7 +965,7 @@ func TestBuildKeeperHeldLodgers_RenewalDueFinalNight(t *testing.T) {
 	settled := heldLodgerSnap(map[sim.RoomAccessKey]*sim.RoomAccess{
 		{RoomID: 2, Source: sim.AccessSourceLedger}: ledgerAccess(2, 72*time.Hour),
 	})
-	sv := buildKeeperHeldLodgers(settled, "keeper", keeperView, heldLodgerMembers)
+	sv := buildKeeperHeldLodgers(settled, "keeper", keeperView, heldLodgerMembers, nil)
 	if sv == nil || sv.Lodgers[0].RenewalDue {
 		t.Fatalf("a guest with 72h left must be settled, not renewal-due, got %+v", sv)
 	}
@@ -973,7 +973,7 @@ func TestBuildKeeperHeldLodgers_RenewalDueFinalNight(t *testing.T) {
 	due := heldLodgerSnap(map[sim.RoomAccessKey]*sim.RoomAccess{
 		{RoomID: 2, Source: sim.AccessSourceLedger}: ledgerAccess(2, 8*time.Hour),
 	})
-	dv := buildKeeperHeldLodgers(due, "keeper", keeperView, heldLodgerMembers)
+	dv := buildKeeperHeldLodgers(due, "keeper", keeperView, heldLodgerMembers, nil)
 	if dv == nil || !dv.Lodgers[0].RenewalDue || !dv.Lodgers[0].OfferRenewal {
 		t.Fatalf("a guest into its final night must be renewal-due with an offer, got %+v", dv)
 	}
@@ -981,7 +981,7 @@ func TestBuildKeeperHeldLodgers_RenewalDueFinalNight(t *testing.T) {
 
 func TestBuildKeeperHeldLodgers_NoGrant_Nil(t *testing.T) {
 	snap := heldLodgerSnap(nil) // the co-present guest holds no grant
-	if v := buildKeeperHeldLodgers(snap, "keeper", heldLodgerKeeperView, heldLodgerMembers); v != nil {
+	if v := buildKeeperHeldLodgers(snap, "keeper", heldLodgerKeeperView, heldLodgerMembers, nil); v != nil {
 		t.Errorf("a guest with no grant is a seeker, not a held lodger — want nil, got %+v", v)
 	}
 }
@@ -992,7 +992,7 @@ func TestBuildKeeperHeldLodgers_GrantAtAnotherInn_Nil(t *testing.T) {
 	snap := heldLodgerSnap(map[sim.RoomAccessKey]*sim.RoomAccess{
 		{RoomID: 50, Source: sim.AccessSourceLedger}: ledgerAccess(50, 72*time.Hour),
 	})
-	if v := buildKeeperHeldLodgers(snap, "keeper", heldLodgerKeeperView, heldLodgerMembers); v != nil {
+	if v := buildKeeperHeldLodgers(snap, "keeper", heldLodgerKeeperView, heldLodgerMembers, nil); v != nil {
 		t.Errorf("a grant at a foreign inn must not count — want nil, got %+v", v)
 	}
 }
@@ -1001,7 +1001,7 @@ func TestBuildKeeperHeldLodgers_ExpiredGrant_Nil(t *testing.T) {
 	snap := heldLodgerSnap(map[sim.RoomAccessKey]*sim.RoomAccess{
 		{RoomID: 2, Source: sim.AccessSourceLedger}: ledgerAccess(2, -time.Hour),
 	})
-	if v := buildKeeperHeldLodgers(snap, "keeper", heldLodgerKeeperView, heldLodgerMembers); v != nil {
+	if v := buildKeeperHeldLodgers(snap, "keeper", heldLodgerKeeperView, heldLodgerMembers, nil); v != nil {
 		t.Errorf("an expired grant is not active lodging — want nil, got %+v", v)
 	}
 }
@@ -1010,7 +1010,7 @@ func TestBuildKeeperHeldLodgers_NonKeeper_Nil(t *testing.T) {
 	snap := heldLodgerSnap(map[sim.RoomAccessKey]*sim.RoomAccess{
 		{RoomID: 2, Source: sim.AccessSourceLedger}: ledgerAccess(2, 72*time.Hour),
 	})
-	if v := buildKeeperHeldLodgers(snap, "keeper", nil, heldLodgerMembers); v != nil {
+	if v := buildKeeperHeldLodgers(snap, "keeper", nil, heldLodgerMembers, nil); v != nil {
 		t.Errorf("a non-keeper (nil KeeperLodgingView) must not surface lodgers — want nil, got %+v", v)
 	}
 }
@@ -1026,7 +1026,7 @@ func TestRenderKeeperHeldLodgers_Gated(t *testing.T) {
 		{Name: "Goodman Jefferey", TenureLabel: "paid for about 3 more nights"},
 	}})
 	out := b.String()
-	for _, want := range []string{"## Already lodging here", "Goodman Jefferey", "paid for about 3 more nights", "Do not offer another", "already settled"} {
+	for _, want := range []string{"## Already lodging with you", "Goodman Jefferey", "paid for about 3 more nights", "Do not offer another", "already settled"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("held-lodger render missing %q, got %q", want, out)
 		}
@@ -1098,7 +1098,7 @@ func TestBuildKeeperHeldLodgers_RenewalDue_Offers(t *testing.T) {
 	snap := heldLodgerSnap(map[sim.RoomAccessKey]*sim.RoomAccess{
 		{RoomID: 2, Source: sim.AccessSourceLedger}: ledgerAccess(2, 12*time.Hour),
 	})
-	v := buildKeeperHeldLodgers(snap, "keeper", heldLodgerKeeperRated, heldLodgerMembers)
+	v := buildKeeperHeldLodgers(snap, "keeper", heldLodgerKeeperRated, heldLodgerMembers, nil)
 	if v == nil || len(v.Lodgers) != 1 {
 		t.Fatalf("want one held lodger, got %+v", v)
 	}
@@ -1117,7 +1117,7 @@ func TestBuildKeeperHeldLodgers_RenewalDue_NoRate_Settled(t *testing.T) {
 	snap := heldLodgerSnap(map[sim.RoomAccessKey]*sim.RoomAccess{
 		{RoomID: 2, Source: sim.AccessSourceLedger}: ledgerAccess(2, 12*time.Hour),
 	})
-	v := buildKeeperHeldLodgers(snap, "keeper", heldLodgerKeeperView, heldLodgerMembers)
+	v := buildKeeperHeldLodgers(snap, "keeper", heldLodgerKeeperView, heldLodgerMembers, nil)
 	if v == nil || len(v.Lodgers) != 1 {
 		t.Fatalf("want one held lodger, got %+v", v)
 	}
@@ -1132,7 +1132,7 @@ func TestBuildKeeperHeldLodgers_OutsideWindow_Settled(t *testing.T) {
 	snap := heldLodgerSnap(map[sim.RoomAccessKey]*sim.RoomAccess{
 		{RoomID: 2, Source: sim.AccessSourceLedger}: ledgerAccess(2, 72*time.Hour),
 	})
-	v := buildKeeperHeldLodgers(snap, "keeper", heldLodgerKeeperRated, heldLodgerMembers)
+	v := buildKeeperHeldLodgers(snap, "keeper", heldLodgerKeeperRated, heldLodgerMembers, nil)
 	if v == nil || len(v.Lodgers) != 1 {
 		t.Fatalf("want one held lodger, got %+v", v)
 	}
@@ -1148,7 +1148,7 @@ func TestRenderKeeperHeldLodgers_RenewalOffer(t *testing.T) {
 		Lodgers:     []HeldLodger{{Name: "Ezekiel Crane", TenureLabel: "paid through the day", RenewalDue: true, OfferRenewal: true}},
 	})
 	out := b.String()
-	for _, want := range []string{"## Already lodging here", "Ezekiel Crane", "stay is ending", "call sell", "nights_stay", "4 coins", "target_buyer"} {
+	for _, want := range []string{"## Already lodging with you", "Ezekiel Crane", "stay is ending", "call sell", "nights_stay", "4 coins", "target_buyer"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("renewal-offer render missing %q, got %q", want, out)
 		}
@@ -1162,7 +1162,7 @@ func TestRenderKeeperHeldLodgers_RenewalAwait(t *testing.T) {
 	var b strings.Builder
 	renderKeeperHeldLodgers(&b, &KeeperHeldLodgersView{
 		NightlyRate: 4,
-		Lodgers:     []HeldLodger{{Name: "Ezekiel Crane", TenureLabel: "paid through the day", RenewalDue: true, OfferRenewal: false}},
+		Lodgers:     []HeldLodger{{Name: "Ezekiel Crane", TenureLabel: "paid through the day", RenewalDue: true, RenewalQuoted: true}},
 	})
 	out := b.String()
 	if !strings.Contains(out, "Await their answer") {
