@@ -427,6 +427,19 @@
         state: directory
         mode: "0750"
 
+    # Here and not in setup.yml, so the engine is stopped: reinstall.sh can give a
+    # new password, and a running engine has only the old one. Before the file, so
+    # a failure leaves both as they were. On stdin, because every user of the
+    # server can read the arguments of a running command.
+    - name: Set the database user's password
+      command:
+        cmd: sudo -u postgres psql -q -v ON_ERROR_STOP=1
+        stdin: >-
+          ALTER USER {{ database_user }}
+          WITH PASSWORD '{{ database_password | replace("'", "''") }}';
+      changed_when: false
+      no_log: true
+
     - name: Deploy environment file
       template:
         src: ../templates/salem-env.j2
@@ -434,16 +447,6 @@
         mode: "0640"
         owner: root
         group: root
-
-    # With the file above, so the engine and the database change together
-    # (reinstall.sh can give a new password). On stdin, because every user of the
-    # server can read the arguments of a running command.
-    - name: Set the database user's password
-      command:
-        cmd: sudo -u postgres psql -q -v ON_ERROR_STOP=1
-        stdin: "ALTER USER {{ database_user }} WITH PASSWORD '{{ database_password }}';"
-      changed_when: false
-      no_log: true
 
     # Migrations
     # On a fresh database, load the schema baseline (schema.sql) before running
