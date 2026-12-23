@@ -28,6 +28,9 @@ import (
 //   - clear sky otherwise, not warm                  → recover slowly (the
 //     chill fades once the weather passes; faster by a fire)
 //
+// A player who is away (PCPresenceStale) does not accrue, but does recover
+// (LLM-1364).
+//
 // Night presses harder in a storm: storm accrual (only) is scaled by
 // ColdNightMultiplierX100 during PhaseNight. Frost comes only at night, so its
 // rate is already the final one. A storm and the frost never add up: a storm is
@@ -235,6 +238,14 @@ func AdjustCold(elapsedMinutes int) Command {
 					continue
 				}
 				rate := coldRatePerMinuteX100(w, a, now)
+				// LLM-1364: a player with no live client does not get colder, by the
+				// same presence test as the hourly needs (LLM-450). Only the rise is
+				// held: a chill may still fade while they are away. With a rate of 0
+				// the sweep leaves both the cold and the stored fraction as they are,
+				// so on return the cold goes on from where it stopped.
+				if rate > 0 && a.Kind == KindPC && PCPresenceStale(a.LastPCSeenAt, now, PCPresenceStaleAfter(w)) {
+					rate = 0
+				}
 				if rate != 0 {
 					if a.Needs == nil {
 						a.Needs = make(map[NeedKey]int)
