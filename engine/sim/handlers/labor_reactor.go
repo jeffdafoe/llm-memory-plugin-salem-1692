@@ -65,6 +65,14 @@ func handleTaskDoneLaborOffer(w *sim.World, evt sim.Event) {
 	if o == nil {
 		return
 	}
+	// Not taken up yet: the turn that the first wake brings will see him free.
+	if employer := w.Actors[o.EmployerID]; employer != nil {
+		for _, m := range employer.Warrants {
+			if r, ok := m.Reason.(sim.LaborOfferWarrantReason); ok && r.LaborID == o.ID {
+				return
+			}
+		}
+	}
 	// The offer as it was first told, with the event that freed it: that is the new wake's
 	// dedup key, because the first wake's key is spent.
 	again := &sim.LaborOfferReceived{

@@ -150,19 +150,20 @@ func TestAcceptLandsAFinishedJobBeforeItJudgesThePay(t *testing.T) {
 	}
 }
 
-// Anne asks for work and turns to a short task. When it is over, Prudence gets a second
-// turn for the same offer, though her first turn took the first wake up: she may still be in
-// that turn, or have ended it.
+// Anne asks for work and turns to a short task. When it is over, Prudence has a turn for the
+// offer: the first one if she has not had it, and else a second, though her first turn took
+// the first wake up. She may still be in that turn, or have ended it.
 func TestEmployerIsWokenWhenTheTaskIsOver(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
-		inHerTurn  bool // the task ends while the first turn still runs
+		when       string
 		stillThere bool // Anne is still in the conversation
 		want       int
 	}{
-		{"in the middle of her turn", true, true, 1},
-		{"after her turn", false, true, 1},
-		{"Anne has gone", false, false, 0},
+		{"before her first turn", "before", true, 1}, // the first wake, and no second beside it
+		{"in the middle of her turn", "during", true, 1},
+		{"after her turn", "after", true, 1},
+		{"Anne has gone", "after", false, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w, stop := buildLaborWorld(t, "h1", "sc1", []laborActor{
@@ -200,24 +201,26 @@ func TestEmployerIsWokenWhenTheTaskIsOver(t *testing.T) {
 			mustSend(t, w, func(world *sim.World) {
 				world.Actors["anne"].SourceActivity = &sim.SourceActivity{Kind: sim.SourceActivityStoke, StartedAt: now, Until: now.Add(30 * time.Second)}
 			})
-			first := turn(now.Add(20 * time.Second))
-			if first == "" || offersWaking() != 0 {
-				t.Fatalf("setup: first turn %q, %d wakes left; want her in a turn that took the wake up", first, offersWaking())
+			var first sim.TickAttemptID
+			if tc.when != "before" {
+				if first = turn(now.Add(20 * time.Second)); first == "" || offersWaking() != 0 {
+					t.Fatalf("setup: first turn %q, %d wakes left; want her in a turn that took the wake up", first, offersWaking())
+				}
 			}
-			end := func() {
-				if _, err := w.Send(sim.CompleteReactorTick("prudence", first, sim.TickResult{TerminalStatus: sim.TickStatusDone}, now.Add(25*time.Second))); err != nil {
+			end := func(at time.Time) {
+				if _, err := w.Send(sim.CompleteReactorTick("prudence", first, sim.TickResult{TerminalStatus: sim.TickStatusDone}, at)); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if !tc.inHerTurn {
-				end()
+			if tc.when == "after" {
+				end(now.Add(25 * time.Second))
 			}
 			if !tc.stillThere {
 				mustSend(t, w, func(world *sim.World) { world.Actors["anne"].CurrentHuddleID = "" })
 			}
 			completeAt(t, w, now.Add(31*time.Second))
-			if tc.inHerTurn {
-				end()
+			if tc.when == "during" {
+				end(now.Add(32 * time.Second))
 			}
 			if got := offersWaking(); got != tc.want {
 				t.Fatalf("%d wakes for the offer when the task is over, want %d", got, tc.want)
@@ -226,7 +229,7 @@ func TestEmployerIsWokenWhenTheTaskIsOver(t *testing.T) {
 				return
 			}
 			if turn(now.Add(90*time.Second)) == "" {
-				t.Error("the second wake gave her no turn")
+				t.Error("the wake gave her no turn")
 			}
 			if got := perception.PendingLaborOffers(perception.Build(w.Published(), "prudence", nil)); len(got) != 1 {
 				t.Errorf("in that turn %d offers await her answer, want 1", len(got))
