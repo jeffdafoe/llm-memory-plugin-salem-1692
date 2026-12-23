@@ -17,6 +17,7 @@ const TESTS := [
     "_test_the_stall_goes",
     "_test_turned_back",
     "_test_no_walk_to_make",
+    "_test_faces_the_customers",
     "_test_a_passer_by",
     "_test_open_door_art",
     "_test_smithy_fire_and_smoke",
@@ -304,6 +305,68 @@ func _test_no_walk_to_make() -> void:
     _check("from far off: at the counter", _keeper.position, STAND)
     _tear_down()
     _done()
+
+
+## LLM-1481: however they got behind the counter, they face the customers.
+func _test_faces_the_customers() -> void:
+    # On foot by the door: the last leg goes west.
+    _set_up("open", DOOR + Vector2(64, 0), false)
+    _give_idles()
+    _walk([TILE + Vector2i(4, -1), TILE + Vector2i(3, -1), TILE + Vector2i(2, -1)], 1)
+    _pass(1.0)
+    _inside_changed("s1", TILE + Vector2i(2, -1))
+    _arrived("s1", TILE + Vector2i(2, -1), 1)
+    _pass(0.3)
+    _check("walking in: the way they go", _keeper.get_meta("facing"), "west")
+    _pass(3.0)
+    _check("walked in: at the counter", _keeper.position, STAND)
+    _check("walked in: to the customers", _looks(), ["south", "south_idle"])
+    _tear_down()
+    # Put there while drawn far off, walking north.
+    _set_up("open", DOOR + Vector2(0, 320), false)
+    _give_idles()
+    _walk([TILE + Vector2i(2, 9), TILE + Vector2i(2, -1)], 1)
+    _pass(0.1)
+    _inside_changed("s1", TILE + Vector2i(2, -1))
+    _check("far off: walking north till they arrive", _looks(), ["north", "north_walk"])
+    _arrived("s1", TILE + Vector2i(2, -1), 1)
+    _check("put there: at the counter", _keeper.position, STAND)
+    _check("put there: to the customers", _looks(), ["south", "south_idle"])
+    _tear_down()
+    # There already when the village loads, last saved facing east.
+    _set_up("open", DOOR, true)
+    _give_idles()
+    _keeper.set_meta("facing", "east")
+    _world._reapply_stand_offsets_for_inside_npcs()
+    _check("on load: to the customers", _looks(), ["south", "south_idle"])
+    # Work turns them, and they turn back when it is done.
+    _keeper.set_meta("facing", "east")
+    _world.play_npc_animation(_keeper, "east", "chop")
+    _world._reapply_stand_offsets_for_inside_npcs()
+    _check("at work: left to it", _looks(), ["east", "east_chop"])
+    _world._apply_activity_animation(_keeper)
+    _check("work done: to the customers", _looks(), ["south", "south_idle"])
+    # The same work done elsewhere leaves them facing it.
+    _keeper.set_meta("inside", false)
+    _keeper.set_meta("facing", "east")
+    _world.play_npc_animation(_keeper, "east", "chop")
+    _world._apply_activity_animation(_keeper)
+    _check("work done elsewhere: as they were", _looks(), ["east", "east_idle"])
+    _tear_down()
+    _done()
+
+
+func _give_idles() -> void:
+    var frames: SpriteFrames = (_keeper.get_node("CharacterSprite") as AnimatedSprite2D).sprite_frames
+    for facing in ["north", "south", "east", "west"]:
+        for kind in ["idle", "walk", "chop"]:
+            frames.add_animation(facing + "_" + kind)
+            # An animation with no frame is not played.
+            frames.add_frame(facing + "_" + kind, PlaceholderTexture2D.new())
+
+
+func _looks() -> Array:
+    return [_keeper.get_meta("facing"), str((_keeper.get_node("CharacterSprite") as AnimatedSprite2D).animation)]
 
 
 func _test_a_passer_by() -> void:

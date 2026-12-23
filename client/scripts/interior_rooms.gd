@@ -742,6 +742,17 @@ static func spot_at(room: Dictionary, square: Vector2i) -> Dictionary:
     var feet := middle(room, square)
     return {"x": int(feet.x), "y": int(feet.y), "facing": "south", "pose": "stand", "square": square}
 
+## The opposite of each facing.
+const TURNED := {"north": "south", "south": "north", "east": "west", "west": "east"}
+
+## `spot` for someone who walked up to it. A door or the stairs has the facing
+## of someone who came through it, into the room; whoever walks up to go
+## through faces it instead (LLM-1481). Any other spot is as it was.
+static func facing_way(spot: Dictionary) -> Dictionary:
+    if str(spot.get("leads", "")) == "":
+        return spot
+    return spot.merged({"facing": TURNED[str(spot["facing"])]}, true)
+
 ## Whether a player may walk on or to `square` (LLM-768): open floor on the
 ## plan's grid, with no piece on it but a seat (LLM-1385), that is not the
 ## keeper's place or the keeper's way in — the engine's rule, so a tap the

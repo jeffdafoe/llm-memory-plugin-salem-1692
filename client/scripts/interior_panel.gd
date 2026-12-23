@@ -1685,6 +1685,8 @@ func occupants() -> Dictionary:
         if spot.is_empty():
             more += 1
             continue
+        if _walked_to(c, square):
+            spot = InteriorRooms.facing_way(spot)
         _spot_of[id] = spot
         var e := _entry(id, spot)
         if id == keeper_id:
@@ -1748,6 +1750,13 @@ func _stall_occupants() -> Dictionary:
     if pc_here:
         placed.append(_entry(pc_actor_id, room.get("door", {})))
     return {"placed": placed, "more": int(stood["more"]) + int(hands["more"])}
+
+
+## Whether someone is on `square` because they walked there across the room,
+## not in through a door or down the stairs (LLM-1481).
+func _walked_to(c: Node2D, square: Vector2i) -> bool:
+    var path = c.get_meta("room_path") if c.has_meta("room_path") else null
+    return path is Array and not path.is_empty() and InteriorRooms.square_of(path.back()) == square
 
 
 ## Whether the engine has this sleeper in one of the room's beds: their square
