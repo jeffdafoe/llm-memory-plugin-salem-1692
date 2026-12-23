@@ -3,6 +3,7 @@ package httpapi
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -57,8 +58,9 @@ func TestVillageSiteSecurityHeaders(t *testing.T) {
 			t.Errorf("%s: has a report-only policy %q, want none", path, got)
 		}
 		if isPage {
-			for _, want := range []string{"connect-src 'self' wss://village.test;", "frame-ancestors 'self'"} {
-				if got := resp.Header.Get(policy); !strings.Contains(got, want) {
+			// Whole directives, so that one more allowed site in them fails too.
+			for _, want := range []string{"connect-src 'self' wss://village.test", "frame-ancestors 'self'"} {
+				if got := resp.Header.Get(policy); !slices.Contains(strings.Split(got, "; "), want) {
 					t.Errorf("%s: %s = %q, want %q in it", path, policy, got, want)
 				}
 			}

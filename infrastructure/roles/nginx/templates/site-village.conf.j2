@@ -148,8 +148,9 @@ server {
     # land here by internal redirect. An add_header in a location drops the
     # server-level ones, so the security headers are repeated.
     #
-    # The Content-Security-Policy (LLM-1457): the page loads and sends only to
-    # this site. The browser stops the rest and writes a line to its console.
+    # The Content-Security-Policy (LLM-1457) limits what the page can load and
+    # connect to: this site, and the data: and blob: addresses listed. The browser
+    # stops the rest and writes a line to its console.
     # Godot's page has its script and style inline, the engine is WebAssembly, and
     # the client calls JavaScriptBridge.eval, so script-src needs both 'unsafe-'
     # words. No hash for the inline script: it changes with each export, and a
