@@ -30,6 +30,10 @@ type StarterVillage struct {
 	Rows []StarterRows
 	// Notes are for the person who makes the copy to read.
 	Notes []string
+	// Names are the places in SQL where the name of a player or an account, or of
+	// someone who placed things, is a word. The copy must not be published before
+	// a person has looked at each.
+	Names map[string][]string
 }
 
 // StarterRows is how many rows of a table are in the copy.
@@ -72,6 +76,16 @@ func ExportStarterVillage(ctx context.Context, pool Pool) (*StarterVillage, erro
 		return nil, err
 	}
 
+	// A villager must not lose his look without a word.
+	bought, err := texts(ctx, tx, scope.fill(`SELECT t.display_name FROM public.actor t
+		WHERE t.id IN {actors} AND t.sprite_id IS NOT NULL AND t.sprite_id NOT IN {sprites} ORDER BY t.display_name, t.id`))
+	if err != nil {
+		return nil, fmt.Errorf("starter village: sprites: %w", err)
+	}
+	if len(bought) > 0 {
+		return nil, fmt.Errorf("starter village: drawn with a bought sprite, give them one of ours first: %s", strings.Join(bought, ", "))
+	}
+
 	v := &StarterVillage{}
 	var out bytes.Buffer
 	out.WriteString(starterHead)
@@ -103,7 +117,10 @@ func ExportStarterVillage(ctx context.Context, pool Pool) (*StarterVillage, erro
 	if v.Migrations, err = texts(ctx, tx, `SELECT migration_name FROM public.migrations_applied ORDER BY migration_name COLLATE "C"`); err != nil {
 		return nil, err
 	}
-	if v.Notes, err = starterNotes(ctx, tx, v.SQL, scope); err != nil {
+	if v.Notes, err = starterNotes(ctx, tx, scope); err != nil {
+		return nil, err
+	}
+	if v.Names, err = starterNames(ctx, tx, v.SQL); err != nil {
 		return nil, err
 	}
 	return v, nil
@@ -240,13 +257,19 @@ func starterScope(ctx context.Context, tx pgx.Tx) (*sim.Terrain, starterWords, e
 		// The villagers and their beasts, not the players. Travelers have no actor row.
 		"{actors}", `(SELECT v.id FROM public.actor v WHERE COALESCE(v.login_username, '') = ''
 			AND v.id::text NOT IN `+sqlList(noActors)+`)`,
-		// The lasting things. A player's things go with the player, and a storm's
-		// wreckage and a building in bought art are left out.
-		"{objects}", `(SELECT o.id FROM public.village_object o JOIN public.asset oa ON oa.id = o.asset_id
-			WHERE (o.asset_id IN {assets} OR o.asset_id IN `+boughtTree+`)
-			  AND o.expires_at IS NULL AND oa.category <> 'debris' AND NOT 'road_obstacle' = ANY (o.tags)
-			  AND NOT EXISTS (SELECT 1 FROM public.actor p WHERE p.id::text = o.owner_actor_id AND p.id NOT IN {actors})
-			  AND o.id::text NOT IN `+sqlList(noObjects)+`)`,
+		// The lasting things. What belongs to someone who is not in the copy is not in
+		// it either, nor a storm's wreckage, a building in bought art, or anything
+		// attached to what is left out.
+		"{objects}", `(WITH RECURSIVE fit AS (
+				SELECT o.id, o.attached_to FROM public.village_object o JOIN public.asset oa ON oa.id = o.asset_id
+				 WHERE (o.asset_id IN {assets} OR o.asset_id IN `+boughtTree+`)
+				   AND o.expires_at IS NULL AND oa.category <> 'debris' AND NOT 'road_obstacle' = ANY (o.tags)
+				   AND (COALESCE(o.owner_actor_id, '') = '' OR o.owner_actor_id IN (SELECT id::text FROM public.actor WHERE id IN {actors}))
+				   AND o.id::text NOT IN `+sqlList(noObjects)+`
+			), kept AS (
+				SELECT id FROM fit WHERE attached_to IS NULL
+				UNION SELECT fit.id FROM fit JOIN kept ON fit.attached_to = kept.id
+			) SELECT id FROM kept)`,
 		"{structures}", `(SELECT s.id FROM public.structure s WHERE s.id IN (SELECT b.id::text FROM public.village_object b WHERE b.id IN {objects}))`,
 		// A bought tree becomes one of ours, always the same one for the same place.
 		"{asset}", `(CASE WHEN t.asset_id IN {assets} THEN t.asset_id ELSE (
@@ -343,31 +366,32 @@ func starterTerrain(t *sim.Terrain) string {
 	return b.String()
 }
 
-// writeSequences sets each id counter of the copied tables past the copied ids.
+// writeSequences sets each id counter of the copied tables past the copied ids. Not
+// by setval, which stays when the load is rolled back.
 func writeSequences(ctx context.Context, tx pgx.Tx, out *bytes.Buffer) error {
-	var names []string
+	out.WriteString("\n")
 	for _, t := range starterTables {
-		names = append(names, t.name)
+		if !slices.Contains(t.columns(), "id") {
+			continue
+		}
+		var sequence *string
+		if err := tx.QueryRow(ctx, `SELECT pg_get_serial_sequence($1, 'id')`, "public."+t.name).Scan(&sequence); err != nil {
+			return fmt.Errorf("starter village: id counter of %s: %w", t.name, err)
+		}
+		if sequence == nil {
+			continue
+		}
+		var next int64
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(max(id), 0) + 1 FROM public.`+t.name).Scan(&next); err != nil {
+			return fmt.Errorf("starter village: last id of %s: %w", t.name, err)
+		}
+		fmt.Fprintf(out, "ALTER SEQUENCE %s RESTART WITH %d;\n", *sequence, next)
 	}
-	calls, err := texts(ctx, tx, `
-SELECT format('SELECT setval(%L, (SELECT COALESCE(max(%I), 0) + 1 FROM public.%I), false);',
-              pg_get_serial_sequence(format('public.%I', c.table_name), c.column_name), c.column_name, c.table_name)
-  FROM information_schema.columns c
- WHERE c.table_schema = 'public' AND c.table_name = ANY ($1)
-   AND pg_get_serial_sequence(format('public.%I', c.table_name), c.column_name) IS NOT NULL
-   AND c.column_name = 'id'
- ORDER BY c.table_name COLLATE "C"`, names)
-	if err != nil {
-		return fmt.Errorf("starter village: id counters: %w", err)
-	}
-	fmt.Fprintf(out, "\n%s\n", strings.Join(calls, "\n"))
 	return nil
 }
 
-// starterNotes finds what a person should look at before the file is published: the
-// placed things and the settings that were left out, and any player's name that is in
-// the file.
-func starterNotes(ctx context.Context, tx pgx.Tx, file []byte, scope starterWords) ([]string, error) {
+// starterNotes tells what is left out: the placed things and the settings, by name.
+func starterNotes(ctx context.Context, tx pgx.Tx, scope starterWords) ([]string, error) {
 	keys, err := texts(ctx, tx, scope.fill(`SELECT key FROM public.setting WHERE key NOT IN {settings} ORDER BY key COLLATE "C"`))
 	if err != nil {
 		return nil, fmt.Errorf("starter village: settings: %w", err)
@@ -383,46 +407,64 @@ SELECT format('left out: %s x %s%s', count(*), a.name, CASE WHEN t.owner_actor_i
 	if len(keys) > 0 {
 		notes = append(notes, "settings left out: "+strings.Join(keys, ", "))
 	}
-	names, err := texts(ctx, tx, `
-SELECT DISTINCT n FROM (
-    SELECT login_username AS n FROM public.actor WHERE COALESCE(login_username, '') <> ''
-    UNION SELECT display_name FROM public.actor WHERE COALESCE(login_username, '') <> ''
-    UNION SELECT username FROM public."user" UNION SELECT email FROM public."user"
-    UNION SELECT placed_by FROM public.village_object) q
- WHERE COALESCE(n, '') <> '' ORDER BY n`)
-	if err != nil {
-		return nil, fmt.Errorf("starter village: names: %w", err)
-	}
-	lines := strings.Split(string(file), "\n")
-	for _, name := range names {
-		var in []int
-		for i, line := range lines {
-			if hasWord(line, name) {
-				in = append(in, i+1)
-			}
-		}
-		if len(in) > 0 {
-			notes = append(notes, fmt.Sprintf("LOOK: %q, the name of a person or an account, is a word in %d lines: %v",
-				name, len(in), in[:min(5, len(in))]))
-		}
-	}
 	return notes, nil
 }
 
-// hasWord reports whether line has word in it with no letter or digit on either side.
-func hasWord(line, word string) bool {
-	line, word = strings.ToLower(line), strings.ToLower(word)
-	letter := func(s string, i int) bool {
-		return i >= 0 && i < len(s) && (s[i] >= 'a' && s[i] <= 'z' || s[i] >= '0' && s[i] <= '9')
+// starterNames finds the names of people and accounts in the file, each with the text
+// around it.
+func starterNames(ctx context.Context, tx pgx.Tx, file []byte) (map[string][]string, error) {
+	names, err := texts(ctx, tx, `
+SELECT DISTINCT lower(n) FROM (
+    SELECT login_username AS n FROM public.actor WHERE COALESCE(login_username, '') <> ''
+    UNION SELECT display_name FROM public.actor WHERE COALESCE(login_username, '') <> ''
+    UNION SELECT username FROM public."user" UNION SELECT email FROM public."user"
+    UNION SELECT alias FROM public.user_profile
+    UNION SELECT placed_by FROM public.village_object UNION SELECT owner FROM public.village_object) q
+ WHERE btrim(COALESCE(n, '')) <> '' ORDER BY 1`)
+	if err != nil {
+		return nil, fmt.Errorf("starter village: names: %w", err)
 	}
+	found := map[string][]string{}
+	// Only the data: the statements around it are full of words like "home".
+	var data []string
+	for line := range strings.Lines(string(file)) {
+		if !strings.HasPrefix(line, "INSERT INTO public.") && !strings.HasPrefix(line, "DELETE FROM public.") {
+			data = append(data, line)
+		}
+	}
+	text := strings.Join(data, "")
+	for _, name := range names {
+		for _, i := range wordsIn(text, name) {
+			around := text[max(0, i-40):min(len(text), i+len(name)+40)]
+			found[name] = append(found[name], strings.ToValidUTF8(strings.ReplaceAll(around, "\n", " "), ""))
+		}
+	}
+	return found, nil
+}
+
+// wordsIn is where word stands in text with no letter or digit on either side. It
+// does not tell capital letters from small ones.
+func wordsIn(text, word string) []int {
+	// Letter by letter, so that the places are the same in text as in its small letters.
+	small := strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}, text)
+	word = strings.ToLower(word)
+	letter := func(i int) bool {
+		return i >= 0 && i < len(small) && (small[i] >= 'a' && small[i] <= 'z' || small[i] >= '0' && small[i] <= '9')
+	}
+	var at []int
 	for from := 0; ; {
-		i := strings.Index(line[from:], word)
+		i := strings.Index(small[from:], word)
 		if i < 0 {
-			return false
+			return at
 		}
 		i += from
-		if !letter(line, i-1) && !letter(line, i+len(word)) {
-			return true
+		if !letter(i-1) && !letter(i+len(word)) {
+			at = append(at, i)
 		}
 		from = i + 1
 	}

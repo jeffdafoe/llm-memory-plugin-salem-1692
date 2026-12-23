@@ -202,7 +202,7 @@ var starterTables = []starterTable{
 	},
 	{
 		name: "village_object",
-		copy: "id x y display_name attached_to loiter_offset_x loiter_offset_y entry_policy available_quantity",
+		copy: "id x y display_name attached_to loiter_offset_x loiter_offset_y entry_policy available_quantity owner_actor_id",
 		set: map[string]string{
 			// The engine does not load a NULL here. The live values are the names of
 			// the people who placed things.
@@ -211,12 +211,11 @@ var starterTables = []starterTable{
 			// What is broken is whole again, and another asset shows its own first state.
 			"current_state": `CASE WHEN {asset} <> t.asset_id THEN (SELECT a.default_state FROM public.asset a WHERE a.id = {asset})
 			                       ELSE COALESCE({mended}, t.current_state) END`,
-			"tags":           "array_remove(t.tags, 'minor-work')",
-			"owner_actor_id": `CASE WHEN t.owner_actor_id IN (SELECT id::text FROM public.actor WHERE id IN {actors}) THEN t.owner_actor_id END`,
+			"tags": "array_remove(t.tags, 'minor-work')",
 		},
 		leave: "owner created_at content_generation snapshot_gen wear hearth_lit_until equipment_use damaged_at " +
 			"use_since_repair expires_at",
-		where: "t.id IN {objects} AND (t.attached_to IS NULL OR t.attached_to IN {objects})",
+		where: "t.id IN {objects}",
 		order: "t.id",
 	},
 	{

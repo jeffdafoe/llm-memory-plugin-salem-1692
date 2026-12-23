@@ -84,7 +84,16 @@ func livedInVillage(t *testing.T) *integrationFixture {
 		`INSERT INTO object_refresh (object_id, amount, attribute, available_quantity, max_quantity, refresh_mode, refresh_period_hours)
 		 SELECT o.id, -1, 'hunger', 1, 8, 'periodic', 24 FROM village_object o JOIN asset a ON a.id = o.asset_id WHERE a.category = 'crops'`,
 		`INSERT INTO migrations_applied (migration_name) VALUES ('LLM-2-b'), ('LLM-10-a')`,
-		`UPDATE village_object SET placed_by = 'wendy', wear = 50, equipment_use = 50, damaged_at = COALESCE(damaged_at, NULL)`,
+		// Things of a traveler and of nobody known, and a lamp on a lamp on the tent.
+		`INSERT INTO village_object (id, asset_id, x, y, placed_by, display_name, owner_actor_id, attached_to)
+		 SELECT n.id::uuid, a.id, ` + at(70, 100) + `, '', 'Lostname', n.owner, n.parent::uuid FROM (SELECT id FROM asset WHERE name = 'Notice Board' LIMIT 1) a, (VALUES
+		   ('00000000-0000-4000-8000-0000000000b1', '{traveler}', NULL), ('00000000-0000-4000-8000-0000000000b2', 'gone', NULL),
+		   ('00000000-0000-4000-8000-0000000000b3', NULL, '{tent}'), ('00000000-0000-4000-8000-0000000000b4', NULL, '00000000-0000-4000-8000-0000000000b3')) n (id, owner, parent)`,
+		`INSERT INTO object_refresh (object_id, amount, attribute, refresh_mode) VALUES ('00000000-0000-4000-8000-0000000000b4', -1, 'hunger', 'continuous')`,
+		// A name in a text that is copied.
+		`UPDATE village_object SET display_name = 'Someone at Home' WHERE id = '{fence}'`,
+		`UPDATE village_object SET placed_by = 'home' WHERE id = '{fence}'`,
+		`UPDATE village_object SET owner = 'wendy', wear = 50, equipment_use = 50, damaged_at = COALESCE(damaged_at, NULL)`,
 	} {
 		execAll(t, f, ids.Replace(q))
 	}
@@ -132,7 +141,7 @@ func TestIntegration_StarterVillage(t *testing.T) {
 	if mapDigest(t, live) != before {
 		t.Error("the export changed the village it read")
 	}
-	for _, word := range []string{starterSecret, "Playername", "playerlogin", "Travelername", "Tentname", "Castlename",
+	for _, word := range []string{starterSecret, "Playername", "playerlogin", "Travelername", "Tentname", "Lostname", "Castlename",
 		"Moatduck", "Blue Castle", "tiny-swords", "wendy", "secret_token", "agent_ticks_paused"} {
 		if bytes.Contains(v.SQL, []byte(word)) {
 			t.Errorf("the copy has %q in it", word)
@@ -148,6 +157,10 @@ func TestIntegration_StarterVillage(t *testing.T) {
 		if !strings.Contains(strings.Join(v.Notes, "\n"), note) {
 			t.Errorf("no note %q in:\n%s", note, strings.Join(v.Notes, "\n"))
 		}
+	}
+	if places := strings.Join(v.Names["home"], "\n"); len(v.Names) != 1 || !strings.Contains(places, "Someone at Home") ||
+		strings.Contains(places, "home_structure_id") {
+		t.Errorf("names found = %v, want the text with \"Home\" and no column names", v.Names)
 	}
 	if again := mustExport(t, live); !bytes.Equal(v.SQL, again.SQL) {
 		t.Error("two exports of one village differ")
@@ -221,6 +234,39 @@ func TestIntegration_StarterVillage(t *testing.T) {
 	}
 }
 
+// A villager in a bought sprite stops the export.
+func TestIntegration_StarterVillageRefusesBoughtSprites(t *testing.T) {
+	f := newFixture(t)
+	seedVillageMap(t, f)
+	execAll(t, f, `INSERT INTO npc_sprite (id, name, sheet, frame_width, frame_height) VALUES ('`+starterTree+`', 'Bought', '/tilesets/x.png', 1, 1)`,
+		`UPDATE actor SET sprite_id = '`+starterTree+`', display_name = 'Drawnname' WHERE id = (SELECT id FROM actor ORDER BY id LIMIT 1)`)
+	if _, err := ExportStarterVillage(t.Context(), f.Pool); err == nil || !strings.Contains(err.Error(), "Drawnname") {
+		t.Errorf("err = %v, want one that names Drawnname", err)
+	}
+}
+
+// A load that fails leaves nothing behind, the id counters included.
+func TestIntegration_StarterVillageLoadsWhollyOrNotAtAll(t *testing.T) {
+	live := livedInVillage(t)
+	v := mustExport(t, live)
+	f := newFixture(t)
+	const state = `SELECT md5((SELECT count(*) FROM asset)::text || (SELECT last_value FROM asset_state_id_seq) || (SELECT count(*) FROM setting))`
+	var before, after string
+	if err := f.Pool.QueryRow(t.Context(), state).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Pool.Exec(t.Context(), "BEGIN;\n"+string(v.SQL)+"\nSELECT 1/0;\nCOMMIT;"); err == nil {
+		t.Fatal("the broken load did not fail")
+	}
+	f.Pool.Reset()
+	if err := f.Pool.QueryRow(t.Context(), state).Scan(&after); err != nil {
+		t.Fatal(err)
+	}
+	if after != before {
+		t.Error("a load that failed left something behind")
+	}
+}
+
 // A column that starter_tables.go does not name stops the export: someone has to
 // decide whether it may be published.
 func TestIntegration_StarterVillageRefusesUnknownColumns(t *testing.T) {
@@ -240,19 +286,20 @@ func TestIntegration_StarterVillageRefusesUnknownColumns(t *testing.T) {
 	mustExport(t, f)
 }
 
-func TestHasWord(t *testing.T) {
+func TestWordsIn(t *testing.T) {
 	for _, c := range []struct {
-		line, word string
-		want       bool
+		text, word string
+		want       int
 	}{
-		{"('Jeff', 1)", "jeff", true},
-		{"jefferson and jeff.", "jeff", true},
-		{"jefferson", "jeff", false},
-		{"homework", "work", false},
-		{"", "jeff", false},
+		{"('Jeff', 1)", "jeff", 1},
+		{"jefferson and JEFF. Jeff", "jeff", 2},
+		{"jefferson", "jeff", 0},
+		{"homework", "work", 0},
+		{"İİ jeff", "jeff", 1},
+		{"", "jeff", 0},
 	} {
-		if got := hasWord(c.line, c.word); got != c.want {
-			t.Errorf("hasWord(%q, %q) = %v", c.line, c.word, got)
+		if got := wordsIn(c.text, c.word); len(got) != c.want {
+			t.Errorf("wordsIn(%q, %q) = %v, want %d places", c.text, c.word, got, c.want)
 		}
 	}
 }
