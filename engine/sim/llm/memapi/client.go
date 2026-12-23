@@ -346,8 +346,10 @@ func (c *Client) Complete(ctx context.Context, req llm.Request) (llm.Response, e
 // keepCacheRequest is the /v1/chat/keep-cache body. The API builds the prompt
 // from the scene's history, so only what it does not keep is sent.
 type keepCacheRequest struct {
-	ToAgent       string    `json:"to_agent"`
-	SceneID       string    `json:"scene_id"`
+	ToAgent string `json:"to_agent"`
+	SceneID string `json:"scene_id"`
+	// WithinMs is a length and not a time of day: the clocks can differ.
+	WithinMs      int64     `json:"within_ms"`
 	ToolsOffered  []apiTool `json:"tools_offered"`
 	StableContext string    `json:"stable_context,omitempty"`
 	SimActorID    string    `json:"sim_actor_id,omitempty"`
@@ -364,10 +366,11 @@ type keepCacheResponse struct {
 // KeepCache implements llm.CacheKeeper with POST /v1/chat/keep-cache. An API
 // that is older than the route answers 404, which is llm.ErrorMalformed like
 // every other 4xx.
-func (c *Client) KeepCache(ctx context.Context, req llm.Request) (llm.CacheKept, error) {
+func (c *Client) KeepCache(ctx context.Context, req llm.Request, within time.Duration) (llm.CacheKept, error) {
 	body, err := json.Marshal(keepCacheRequest{
 		ToAgent:       req.Model,
 		SceneID:       req.SceneID,
+		WithinMs:      max(within.Milliseconds(), 0),
 		ToolsOffered:  toAPITools(req.Tools),
 		StableContext: req.StableContext,
 		SimActorID:    req.SimActorID,

@@ -20,8 +20,9 @@ import (
 // minutes. So while a session waits, a small request goes out now and then that uses the
 // cached prompt and asks for no answer. It costs 4 cents in the dollar of a new reading.
 //
-// It never does more harm than one new reading. It is sent only while the cache must still
-// be there; if one finds the cache gone all the same, it was the last one of the session.
+// At the worst it costs as much as one more reading: it is sent only while the cache must
+// still be there, not more often than a new reading is worth, and if one finds the cache
+// gone all the same, it was the last one of the session.
 
 const (
 	// keepEvery is how long a cached prompt is left alone. The provider counts its five
@@ -33,8 +34,11 @@ const (
 	// keepCheck is how often the sessions are looked at, and so how soon a request that
 	// failed is sent again.
 	keepCheck = 10 * time.Second
-	// keepTimeout bounds one request: his own next call waits for it.
+	// keepTimeout bounds one request: his own next call waits for it. keepSend is the part
+	// of it in which memory-api may still send the request on. So when the engine stops
+	// waiting, none can go out any more beside his own call.
 	keepTimeout = 20 * time.Second
+	keepSend    = 10 * time.Second
 	// maxKeeps is how many are sent in one wait. On his model, 25 of them cost as much as
 	// reading all of it anew.
 	maxKeeps = 20
@@ -107,9 +111,12 @@ func (r *Runner) keepCaches(ctx context.Context) {
 	r.mu.Lock()
 	sessions := slices.Clone(r.kept)
 	r.mu.Unlock()
+	// All at once: a slow answer for one session must not make it too late for the next.
+	var all sync.WaitGroup
 	for _, s := range sessions {
-		s.keepCache(ctx, keeper)
+		all.Go(func() { s.keepCache(ctx, keeper) })
 	}
+	all.Wait()
 }
 
 // keepCache sends one request that keeps the session's cached prompt, if it is time for it.
@@ -127,7 +134,7 @@ func (s *session) keepCache(ctx context.Context, keeper llm.CacheKeeper) {
 	}
 	asking, cancel := context.WithTimeout(ctx, keepTimeout)
 	defer cancel()
-	kept, err := keeper.KeepCache(asking, s.request())
+	kept, err := keeper.KeepCache(asking, s.request(), min(keepSend, keepUntil-age))
 	if ctx.Err() != nil {
 		return // the court is over
 	}

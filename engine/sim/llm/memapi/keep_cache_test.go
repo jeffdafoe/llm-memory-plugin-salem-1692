@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/llm"
 )
@@ -19,14 +20,14 @@ func TestKeepCache_Wire(t *testing.T) {
 	kept, err := c.KeepCache(context.Background(), llm.Request{
 		Model: "salem-magistrate", SceneID: "sc-1", StableContext: "The matter.", SimActorName: "the magistrates",
 		Tools: []llm.ToolSpec{{Name: "say", Description: "Say it.", Schema: json.RawMessage(`{"type":"object"}`)}},
-	})
+	}, 10*time.Second)
 	if err != nil || kept != (llm.CacheKept{Kept: true, ReadTokens: 343655, WrittenTokens: 2}) {
 		t.Fatalf("got %+v, %v", kept, err)
 	}
 	if len(ts.requests) != 1 || ts.requests[0].Path != "/v1/chat/keep-cache" || ts.requests[0].Authz != "Bearer key" {
 		t.Fatalf("requests %+v", ts.requests)
 	}
-	want := `{"to_agent":"salem-magistrate","scene_id":"sc-1","tools_offered":[{"name":"say","description":"Say it.","parameters":{"type":"object"}}],"stable_context":"The matter.","sim_actor_name":"the magistrates"}`
+	want := `{"to_agent":"salem-magistrate","scene_id":"sc-1","within_ms":10000,"tools_offered":[{"name":"say","description":"Say it.","parameters":{"type":"object"}}],"stable_context":"The matter.","sim_actor_name":"the magistrates"}`
 	if got := string(ts.requests[0].RawBody); got != want {
 		t.Errorf("body\n got %s\nwant %s", got, want)
 	}
@@ -50,7 +51,7 @@ func TestKeepCache_Answers(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ts := newTestServer(t)
 			ts.responses = []serverResponse{{status: tc.status, body: tc.body}}
-			kept, err := NewClient(ts.server.URL, "key").KeepCache(context.Background(), llm.Request{Model: "va", SceneID: "sc-1"})
+			kept, err := NewClient(ts.server.URL, "key").KeepCache(context.Background(), llm.Request{Model: "va", SceneID: "sc-1"}, time.Second)
 			if tc.class == llm.ErrorUnknown {
 				if err != nil || kept.Kept || kept.Reason != tc.reason {
 					t.Errorf("got %+v, %v", kept, err)

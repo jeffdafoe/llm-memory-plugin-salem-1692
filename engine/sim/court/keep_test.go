@@ -236,11 +236,71 @@ func TestWhenTheCacheIsKept(t *testing.T) {
 
 type keepClient struct {
 	llm.Client
-	sent []time.Duration
-	keep func() (llm.CacheKept, error)
+	sent   []time.Duration
+	within []time.Duration
+	keep   func() (llm.CacheKept, error)
 }
 
-func (k *keepClient) KeepCache(context.Context, llm.Request) (llm.CacheKept, error) { return k.keep() }
+func (k *keepClient) KeepCache(_ context.Context, _ llm.Request, within time.Duration) (llm.CacheKept, error) {
+	k.within = append(k.within, within)
+	return k.keep()
+}
+
+// slowKeeper answers only when it is told to, by scene.
+type slowKeeper struct {
+	llm.Client
+	asked   chan string
+	release chan bool
+}
+
+func (k *slowKeeper) KeepCache(_ context.Context, req llm.Request, _ time.Duration) (llm.CacheKept, error) {
+	k.asked <- req.SceneID
+	<-k.release
+	return llm.CacheKept{Kept: true}, nil
+}
+
+// Two sessions for which it is time at once: the second one does not wait for a slow
+// answer to the first.
+func TestTwoCachesAreKeptAtOnce(t *testing.T) {
+	now := clock(11, 30)
+	client := &slowKeeper{asked: make(chan string), release: make(chan bool)}
+	r := &Runner{ctx: context.Background(), client: client, now: func() time.Time { return now }}
+	for _, scene := range []string{"one", "two"} {
+		ses := &session{r: r, sceneID: scene}
+		ses.cached.use(r.time, func() (llm.Response, error) { return llm.Response{}, nil })
+		r.keepCached(ses)
+	}
+	now = now.Add(keepEvery)
+	done := make(chan bool)
+	go func() { r.keepCaches(r.ctx); close(done) }()
+	for range 2 {
+		select {
+		case <-client.asked:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the second session waits for the first one's answer")
+		}
+	}
+	close(client.release)
+	<-done
+}
+
+// memory-api gets the time after which it must not send the request any more: well before
+// the engine stops waiting for it, and before the cache can be gone.
+func TestTheTimeForOneRequest(t *testing.T) {
+	now := clock(11, 30)
+	client := &keepClient{keep: func() (llm.CacheKept, error) { return llm.CacheKept{}, errors.New("down") }}
+	r := &Runner{ctx: context.Background(), client: client, now: func() time.Time { return now }}
+	ses := &session{r: r}
+	ses.cached.use(r.time, func() (llm.Response, error) { return llm.Response{}, nil })
+	r.keepCached(ses)
+	for _, age := range []time.Duration{4 * time.Minute, 4*time.Minute + 42*time.Second} {
+		now = clock(11, 30).Add(age)
+		r.keepCaches(r.ctx)
+	}
+	if !slices.Equal(client.within, []time.Duration{keepSend, 3 * time.Second}) || keepSend >= keepTimeout {
+		t.Errorf("sent with %v", client.within)
+	}
+}
 
 func TestTheCacheIsNotKeptForEver(t *testing.T) {
 	now, sent := clock(11, 30), 0

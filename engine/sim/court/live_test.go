@@ -114,7 +114,7 @@ type kept struct {
 	req llm.Request
 }
 
-func (d *courtDayTest) KeepCache(_ context.Context, req llm.Request) (llm.CacheKept, error) {
+func (d *courtDayTest) KeepCache(_ context.Context, req llm.Request, _ time.Duration) (llm.CacheKept, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.keeps = append(d.keeps, kept{d.now, req})

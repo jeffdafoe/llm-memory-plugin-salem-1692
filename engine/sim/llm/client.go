@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 )
 
 // Client is the provider-neutral LLM client interface. Every Complete
@@ -50,10 +51,11 @@ type ToolResultPersister interface {
 //
 // KeepCache takes the request of the scene's last Complete, without its
 // messages: the adapter's side has those. It is no turn; the model says
-// nothing and nothing is added to the scene. A caller type-asserts, and goes
-// without it when the assertion fails.
+// nothing and nothing is added to the scene. within is how long from now the
+// request to the provider is still of use; the adapter's side sends none after
+// it. A caller type-asserts, and goes without it when the assertion fails.
 type CacheKeeper interface {
-	KeepCache(ctx context.Context, req Request) (CacheKept, error)
+	KeepCache(ctx context.Context, req Request, within time.Duration) (CacheKept, error)
 }
 
 // CacheKept is what a KeepCache call did. When Kept is false, Reason says why,
