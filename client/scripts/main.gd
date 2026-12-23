@@ -559,6 +559,7 @@ func _build_ui() -> void:
     config_layer.add_child(character_creator)
     character_creator.visible = false
     character_creator.saved.connect(_on_character_saved)
+    character_creator.counter_refused.connect(func(ledger_id: int): talk_panel_layer.pay_panel.drop_counter(ledger_id))
     character_creator.closed.connect(func():
         _set_modal_blocker("character_creator", false)
         editor.popup_open = false
@@ -624,6 +625,9 @@ func _build_ui() -> void:
     # the character starts walking under the open modal.
     if talk_panel_layer.has_signal("modal_open_changed") and camera != null:
         talk_panel_layer.modal_open_changed.connect(func(open: bool): _set_modal_blocker("talk_pay", open))
+        # The room window is where people trade, so it does not hold the Pay box back.
+        talk_panel_layer.other_window_open = func() -> bool:
+            return _modal_blockers.keys().any(func(b): return not (b in ["interior", "talk_pay"]))
 
     # Audience scope → world.gd. Talk panel polls /pc/me and tracks the
     # PC's (structure, room) audibility scope; world.gd needs the same

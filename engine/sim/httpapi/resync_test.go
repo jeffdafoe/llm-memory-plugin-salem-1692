@@ -75,6 +75,7 @@ var frameResync = map[string]string{
 	"object_promoted_to_structure":      "objects.has_interior",
 	"object_state_changed":              "objects.current_state",
 	"pay_countered":                     "quotes.counters",
+	"quote_posted":                      "quotes.quotes",
 	"pc_needs_changed":                  "pc_me.needs",
 	"pc_sleep_ended":                    "pc_me.sleeping_until",
 	"pc_sleep_started":                  "pc_me.sleeping_until",

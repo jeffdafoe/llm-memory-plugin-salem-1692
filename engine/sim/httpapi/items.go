@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"sort"
+	"strings"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 )
@@ -39,6 +40,10 @@ type itemKindDTO struct {
 	// kinds — no physical good, the engine forces the service shape on
 	// settle; nights_stay).
 	Disposition string `json:"disposition"`
+	// One and Many are the good's words after a count, "bag of flour" and "bags
+	// of flour": the Pay box counts goods as the engine does (LLM-1499).
+	One  string `json:"one"`
+	Many string `json:"many"`
 }
 
 // itemDispositionClass derives the buyer-facing disposition class for an
@@ -87,6 +92,8 @@ func (s *Server) handleItems(w http.ResponseWriter, _ *http.Request) {
 			Category:     string(def.Category),
 			SortOrder:    def.SortOrder,
 			Disposition:  itemDispositionClass(def),
+			One:          strings.TrimPrefix(sim.CountGood(snap.ItemKinds, def.Name, 1), "1 "),
+			Many:         strings.TrimPrefix(sim.CountGood(snap.ItemKinds, def.Name, 2), "2 "),
 		})
 	}
 	// sort_order then name — deterministic wire order, ready for the

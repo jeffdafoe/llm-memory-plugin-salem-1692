@@ -148,8 +148,7 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 			}
 		}
 		// Structured sale hints (ZBBS-WORK-400): forward the commit-time-
-		// filtered mentions on the same wire fields the scene_quote frame
-		// below uses, so a vendor's VERBAL offer feeds the PC Pay UI's
+		// filtered mentions, so a vendor's VERBAL offer feeds the PC Pay UI's
 		// offer rows without a formal quote. Price 0 = "no price named" —
 		// the item still lands in mentions, just with no mention_prices row.
 		var mentionItems []string
@@ -174,19 +173,17 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 			At:            e.At.UTC().Format(time.RFC3339),
 		}}, true
 	case *sim.SceneQuoteCreated:
-		// ZBBS-HOME-470: a posted quote emits NO client frame. It reaches a PC
-		// buyer two better ways now: the seller voices its own price in prose
-		// (the stateful model reliably speaks it — "a penny a bowl", "12 coins a
-		// unit"), and the Pay modal renders the take-able offer read straight
-		// from the quote ledger via GET /pc/quotes (ZBBS-HOME-426). The old
-		// buyer-facing npc_spoke (ZBBS-HOME-408) layered an engine-authored "I
-		// can let you take N X for Y coins" line ON TOP of the seller's own
-		// spoken offer — a duplicate the player read as the merchant quoting
-		// twice. /pc/quotes did not exist when HOME-408 was written; it now
-		// supersedes the frame's only remaining job (carrying the price to the
-		// Pay modal). NPC-to-NPC commerce is untouched: NPCs learn a quote via
-		// the warrant fan-out + pull-based perception, never this frame.
-		return WireFrame{}, false
+		// A posted offer only rings a bell: the client's Pay box opens by itself
+		// for an offer put to its player (LLM-1499) and reads the terms from GET
+		// /pc/quotes, which decides who may take what. The frame has no words for
+		// the talk log, because the seller voices the offer (ZBBS-HOME-470).
+		return WireFrame{Type: "quote_posted", Data: quotePostedWireDTO{
+			QuoteID:       uint64(e.QuoteID),
+			SellerID:      string(e.SellerID),
+			TargetBuyerID: string(e.TargetBuyer),
+			HuddleID:      string(e.HuddleID),
+			At:            e.At.UTC().Format(time.RFC3339),
+		}}, true
 	case *sim.PhaseApplied:
 		return WireFrame{Type: "world_phase_changed", Data: phaseChangedWireDTO{
 			Phase:  string(e.To),
@@ -1000,11 +997,8 @@ type roomSquareChangedWireDTO struct {
 // dedupe. No x/y — v2 speech is huddle-scoped, not proximity-based (unlike v1).
 //
 // mentions + mention_prices are the structured offer hints (ZBBS-HOME-408):
-// the item kinds a vendor is offering and their unit price in coins. The
-// client's _on_npc_spoke fills the Pay-modal item dropdown from mentions and
-// pre-fills the amount from mention_prices. A real Spoke carries neither (both
-// nil → omitempty drops them, leaving normal speech frames byte-identical);
-// only the SceneQuoteCreated-derived frame populates them.
+// the item kinds a vendor speaks of and their unit price in coins, for the Pay
+// box's list. Both are absent when the line names no goods.
 type spokeWireDTO struct {
 	ID            string         `json:"id"`
 	HuddleID      string         `json:"huddle_id,omitempty"`
@@ -1397,6 +1391,16 @@ type assetStateTagsUpdatedWireDTO struct {
 	AssetID string   `json:"asset_id"`
 	State   string   `json:"state"`
 	Tags    []string `json:"tags"`
+}
+
+// quotePostedWireDTO is the quote_posted payload: a seller has just posted an
+// offer. target_buyer_id is absent for an offer to everyone in the conversation.
+type quotePostedWireDTO struct {
+	QuoteID       uint64 `json:"quote_id"`
+	SellerID      string `json:"seller_id"`
+	TargetBuyerID string `json:"target_buyer_id,omitempty"`
+	HuddleID      string `json:"huddle_id,omitempty"`
+	At            string `json:"at"`
 }
 
 // payOfferWireDTO is the pay_offer payload — a buyer (PC or NPC) has
