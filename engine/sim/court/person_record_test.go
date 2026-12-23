@@ -68,7 +68,7 @@ func TestReadRecordSaysThatHandoversByOthersAreInIt(t *testing.T) {
 		if spec.Name != "read_record" {
 			continue
 		}
-		for _, want := range []string{"what others handed over, gave, paid or paid back to them", "Each line begins with the one who did it", "are handed over as they are paid, and no line says so"} {
+		for _, want := range []string{"what others handed over, gave, paid or paid back to them", "Each line begins with the one who did it", "a payment alone does not show that nothing came"} {
 			if !strings.Contains(spec.Description, want) {
 				t.Errorf("the description lacks %q", want)
 			}

@@ -92,11 +92,11 @@ func TestLoadPersonEvents(t *testing.T) {
 			"her own row tells of the sale and of the gift: one line for each",
 			[]personRow{
 				smith(9, "paid", `{`+toHannah+`,"amount":6,"for":"porridge","ledger_id":1}`),
-				hannah(9, "settled", `{`+fromSmith+`,"settlement":"sale","text":"Ezekiel Crane bought porridge from you for 6 coins."}`),
+				hannah(9, "settled", `{`+fromSmith+`,"settlement":"sale","ledger_id":1,"text":"Ezekiel Crane bought porridge from you for 6 coins."}`),
 				smith(10, "paid", `{`+toHannah+`,"amount":0,"for":"","ledger_id":2,"pay_items":[{"item":"nail","qty":3}]}`),
-				hannah(10, "settled", `{`+fromSmith+`,"settlement":"gift","text":"Ezekiel Crane gave you 3 nails as a gift."}`),
+				hannah(10, "settled", `{`+fromSmith+`,"settlement":"gift","ledger_id":2,"text":"Ezekiel Crane gave you 3 nails as a gift."}`),
 				peddler(11, "paid", `{`+toHannah+`,"amount":5,"for":"porridge","ledger_id":3}`),
-				hannah(11, "settled", `{"counterparty":"`+saltPeddler+`","settlement":"sale","text":"Asa Larkin bought porridge from you for 5 coins."}`),
+				hannah(11, "settled", `{"counterparty":"`+saltPeddler+`","settlement":"sale","ledger_id":3,"text":"Asa Larkin bought porridge from you for 5 coins."}`),
 			},
 			[]string{"Hannah Boggs settled", "Hannah Boggs settled", "Hannah Boggs settled"},
 		},
@@ -109,6 +109,25 @@ func TestLoadPersonEvents(t *testing.T) {
 				peddler(9, "paid", `{`+toHannah+`,"amount":4,"lodging_grant":"inn"}`),
 			},
 			[]string{"Hannah Boggs settled", saltPeddler + " paid"},
+		},
+		{
+			// Her row names the villager by id, so it is not about a traveler of that name.
+			"a villager and a traveler of his name pay in one moment",
+			[]personRow{
+				hannah(9, "settled", `{`+fromSmith+`,"settlement":"rent","text":"Ezekiel Crane paid you 4 coins."}`),
+				smith(9, "paid", `{`+toHannah+`,"amount":4,"lodging_grant":"inn"}`),
+				{9, "", "Ezekiel Crane", "paid", "ok", `{` + toHannah + `,"amount":7}`},
+			},
+			[]string{"Hannah Boggs settled", "Ezekiel Crane paid"},
+		},
+		{
+			"one man pays twice in one moment, and her own row tells of one deal",
+			[]personRow{
+				hannah(9, "settled", `{`+fromSmith+`,"settlement":"sale","ledger_id":1,"text":"Ezekiel Crane bought porridge from you for 4 coins."}`),
+				smith(9, "paid", `{`+toHannah+`,"amount":4,"for":"porridge","ledger_id":1}`),
+				smith(9, "paid", `{`+toHannah+`,"amount":5,"for":"stew","ledger_id":2}`),
+			},
+			[]string{"Hannah Boggs settled", "Ezekiel Crane paid"},
 		},
 		{
 			"another woman of her name: the id decides, and the name only where there is no id",

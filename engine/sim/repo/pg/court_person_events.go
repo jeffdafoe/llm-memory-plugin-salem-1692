@@ -28,15 +28,18 @@ import (
 // payment without one (by order of the court, or from before those rows) is shown.
 //
 // The moment alone does not make the pair: one pass of the engine takes the rent of every
-// lodger. A traveler has no id in either row, so his name decides.
+// lodger. The payer must be the same, by id, or by name for a traveler, who has no id in
+// either row. A sale and a gift also have the number of the deal in both rows. IS NOT
+// DISTINCT FROM is an = for which two NULLs are equal: no number in both, or no id in both.
 var receivedWhereSQL = `al.action_type IN ('paid', 'delivered', 'refunded')
        AND ` + rowNamesVillagerSQL("$1", "$4") + `
        AND NOT (al.action_type = 'paid' AND EXISTS (
            SELECT 1 FROM day
             WHERE day.action_type = 'settled'
               AND day.occurred_at = al.occurred_at
-              AND COALESCE(day.payload->>'counterparty_actor_id' = al.actor_id::text,
-                           day.payload->>'counterparty' = al.speaker_name)))`
+              AND day.payload->>'ledger_id' IS NOT DISTINCT FROM al.payload->>'ledger_id'
+              AND day.payload->>'counterparty_actor_id' IS NOT DISTINCT FROM al.actor_id::text
+              AND (al.actor_id IS NOT NULL OR day.payload->>'counterparty' = al.speaker_name)))`
 
 // loadPersonEventsSQL is the villager's day, whole and unchanged, and after it what he got.
 //
