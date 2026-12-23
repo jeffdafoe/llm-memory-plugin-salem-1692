@@ -90,6 +90,13 @@ func livedInVillage(t *testing.T) *integrationFixture {
 		   ('00000000-0000-4000-8000-0000000000b1', '{traveler}', NULL), ('00000000-0000-4000-8000-0000000000b2', 'gone', NULL),
 		   ('00000000-0000-4000-8000-0000000000b3', NULL, '{tent}'), ('00000000-0000-4000-8000-0000000000b4', NULL, '00000000-0000-4000-8000-0000000000b3')) n (id, owner, parent)`,
 		`INSERT INTO object_refresh (object_id, amount, attribute, refresh_mode) VALUES ('00000000-0000-4000-8000-0000000000b4', -1, 'hunger', 'continuous')`,
+		// What the migrations that dropped bought buildings kept, as they make it.
+		`CREATE TABLE llm1295_dropped_asset (asset_id uuid PRIMARY KEY)`,
+		`CREATE TABLE llm1299_dropped_asset (asset_id uuid PRIMARY KEY, snapshot jsonb NOT NULL)`,
+		`CREATE TABLE llm1309_dropped_asset (asset_id uuid PRIMARY KEY, snapshot jsonb NOT NULL)`,
+		`INSERT INTO llm1295_dropped_asset VALUES ('{castle}')`,
+		`INSERT INTO llm1299_dropped_asset VALUES ('{castle}', '{"asset": "` + starterSecret + `"}')`,
+		`INSERT INTO llm1309_dropped_asset VALUES ('{castle}', '{"asset": "` + starterSecret + `"}')`,
 		// A name in a text that is copied.
 		`UPDATE village_object SET display_name = 'Someone at Home' WHERE id = '{fence}'`,
 		`UPDATE village_object SET placed_by = 'home' WHERE id = '{fence}'`,
