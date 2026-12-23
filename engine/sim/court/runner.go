@@ -402,7 +402,8 @@ func (s *session) round(ctx context.Context) error {
 	for _, call := range resp.ToolCalls {
 		content := "[skipped] The session is over."
 		if !s.over() {
-			content = s.run(ctx, call)
+			// Over the limit the whole call would be refused, and the session with it.
+			content = clip(s.run(ctx, call), maxMessageUnits)
 		}
 		s.transcript = append(s.transcript, llm.Message{Role: llm.RoleTool, ToolCallID: call.ID, Content: content})
 	}
@@ -431,10 +432,10 @@ func (s *session) settled() bool {
 // only the newest one.
 func (s *session) tell(text string) {
 	if n := len(s.transcript); n > 0 && s.transcript[n-1].Role != llm.RoleAssistant {
-		s.transcript[n-1].Content += "\n\n" + text
+		s.transcript[n-1].Content = addText(s.transcript[n-1].Content, text)
 		return
 	}
-	s.transcript = append(s.transcript, llm.Message{Role: llm.RoleUser, Content: text})
+	s.transcript = append(s.transcript, llm.Message{Role: llm.RoleUser, Content: clip(text, maxMessageUnits)})
 }
 
 const openingText = "The court is in session. Hear the matter set out before you and give your ruling."
