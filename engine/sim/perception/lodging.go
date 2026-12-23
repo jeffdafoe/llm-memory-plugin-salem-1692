@@ -920,8 +920,9 @@ func renderKeeperHeldLodgers(b *strings.Builder, v *KeeperHeldLodgersView) {
 		switch {
 		case v.HeldForCourt && l.RenewalDue:
 			// Not the "already settled" line: the stay does end, and the keeper may
-			// offer a renewal once the court is over.
-			fmt.Fprintf(b, "%s already holds a room here, %s.\n", name, l.TenureLabel)
+			// offer a renewal once the court is over. "with you", because "here" is
+			// the Meeting House.
+			fmt.Fprintf(b, "%s already holds a room with you, %s.\n", name, l.TenureLabel)
 		case l.OfferRenewal:
 			// The renewal rides the same sell → take path as a fresh room
 			// (renderLodgingOffer), with the args spelled out — qty is the number

@@ -64,43 +64,46 @@ func keeperLodgerLastNightAtCourt() (*sim.Snapshot, sim.ActorID, []sim.WarrantMe
 	return snap, john, warrants
 }
 
-// TestRenewalWaitsForTheCourt reads the same room with and without the court, and with a
-// renewal offered before it sat. The stay is a fact in all of them; the renewal is
-// spoken of only away from the court.
+// TestRenewalWaitsForTheCourt reads one room before, during and after the court, for each
+// state a renewal can be in. The stay is a fact in all of them; the renewal is spoken of
+// only away from the court, and is back when it is over.
 func TestRenewalWaitsForTheCourt(t *testing.T) {
-	const fact = "Ezekiel Crane already holds a room here, paid through the day"
-	offered := func(snap *sim.Snapshot) {
-		snap.Quotes = map[sim.QuoteID]*sim.SceneQuote{5: {
-			ID: 5, SellerID: "john", TargetBuyer: "ezekiel", State: sim.SceneQuoteStateActive,
-			Lines:     []sim.QuoteLine{{ItemKind: "nights_stay", Qty: 1}},
-			ExpiresAt: snap.PublishedAt.Add(time.Hour),
-		}}
-	}
 	for _, tc := range []struct {
 		name    string
-		atCourt bool
-		offered bool
-		renewal string // what the page says of a renewal, "" for nothing
+		prepare func(*sim.Snapshot)
+		renewal string // what the page says of a renewal away from court
 	}{
-		{name: "no court", renewal: "offer a renewal: call sell"},
-		{name: "no court, offered", offered: true, renewal: "you have offered them a renewal"},
-		{name: "court", atCourt: true},
-		{name: "court, offered", atCourt: true, offered: true},
+		{"to offer", func(*sim.Snapshot) {}, "offer a renewal: call sell"},
+		{"offered", func(snap *sim.Snapshot) {
+			snap.Quotes = map[sim.QuoteID]*sim.SceneQuote{5: {
+				ID: 5, SellerID: "john", TargetBuyer: "ezekiel", State: sim.SceneQuoteStateActive,
+				Lines:     []sim.QuoteLine{{ItemKind: "nights_stay", Qty: 1}},
+				ExpiresAt: snap.PublishedAt.Add(time.Hour),
+			}}
+		}, "Await their answer"},
+		{"pay pending", func(snap *sim.Snapshot) {
+			snap.PayLedger = map[sim.LedgerID]*sim.PayLedgerEntry{6: {
+				ID: 6, BuyerID: "ezekiel", SellerID: "john", ItemKind: "nights_stay", Qty: 1, Amount: 4,
+				State: sim.PayLedgerStatePending, CreatedAt: snap.PublishedAt, ExpiresAt: snap.PublishedAt.Add(time.Hour),
+			}}
+		}, "Await their answer"},
 	} {
 		snap, id, warrants := keeperLodgerLastNightAtCourt()
-		snap.Actors[id].AtCourt = tc.atCourt
-		if tc.offered {
-			offered(snap)
-		}
-		text := combinedPrompt(Render(Build(snap, id, warrants), DefaultRenderConfig()))
-		if !strings.Contains(text, fact) {
-			t.Errorf("%s: the page does not say that the guest lodges with him:\n%s", tc.name, text)
-		}
-		if tc.renewal != "" && !strings.Contains(text, tc.renewal) {
-			t.Errorf("%s: no %q in the prompt:\n%s", tc.name, tc.renewal, text)
-		}
-		if tc.renewal == "" && (strings.Contains(text, "renewal") || strings.Contains(text, "already settled")) {
-			t.Errorf("%s: the page speaks of a renewal, or calls an ending stay settled:\n%s", tc.name, text)
+		tc.prepare(snap)
+		for _, atCourt := range []bool{false, true, false} {
+			snap.Actors[id].AtCourt = atCourt
+			text := combinedPrompt(Render(Build(snap, id, warrants), DefaultRenderConfig()))
+			_, section, found := strings.Cut(text, "## Already lodging here\n")
+			section, _, _ = strings.Cut(section, "\n\n")
+			if !found || !strings.Contains(section, "Ezekiel Crane already holds a room") || !strings.Contains(section, "paid through the day") {
+				t.Fatalf("%s, court %v: the page does not say that the guest lodges with him:\n%s", tc.name, atCourt, text)
+			}
+			if !atCourt && !strings.Contains(section, tc.renewal) {
+				t.Errorf("%s, no court: no %q in %q", tc.name, tc.renewal, section)
+			}
+			if want := "Ezekiel Crane already holds a room with you, paid through the day."; atCourt && section != want {
+				t.Errorf("%s, at court: got %q, want %q", tc.name, section, want)
+			}
 		}
 	}
 }
