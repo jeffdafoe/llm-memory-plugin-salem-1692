@@ -106,6 +106,8 @@ const TESTS := [
     "_test_keeper_walks_to_the_hearth",
     "_test_room_work",
     "_test_room_work_rhythm",
+    "_test_wiping_beside_the_table",
+    "_test_wiping_spots_off_the_tables",
     "_test_tap_on_furniture",
     "_test_tavern_bar_places",
     "_test_tavern_serves_stew_at_the_bar",
@@ -5590,6 +5592,88 @@ func _test_back_to_us_at_the_long_table() -> void:
     _check("behind the table, front and all", benches.all(func(n): return n.z_index == table.z_index and n.position.y < table.position.y), true)
     _world.meals = {}
     _panel.close()
+    _done()
+
+
+## LLM-1517: a hand who wipes the Tavern's long table stands on the floor past
+## its end: over the table, which sorts behind them meanwhile, and behind the
+## end chair and whoever sits there.
+func _test_wiping_beside_the_table() -> void:
+    _clear_people()
+    _person("hand", _salem(), _sid)
+    _world.placed_npcs["hand"].set_meta("room_square", [9, 5])
+    _world.placed_npcs["hand"].set_meta("room_chore", "long_table")
+    _panel.open(_sid)
+    var hand: Node2D = _panel._holder("hand")
+    var table := _piece_at(50, 74)
+    var own: float = table.position.y
+    _panel._eat()
+    _panel._chores(0.1)
+    _check("wipes toward the table", _panel._sprite_of(hand).animation, &"west_wipe")
+    _check("over the table, on the people's own layer", [table.position.y < hand.position.y, hand.z_index, table.z_index], [true, 0, 0])
+    _check("the table's picture has not moved", _piece_at(50, 74), table)
+    var chair: Array = _panel._people.get_children().filter(func(n): return n.has_meta("seat") and n.position.x == 157.0)
+    _check("the end chair is drawn", chair.size(), 2)
+    _check("in front of the hand", chair.all(func(n): return n.z_index == 0 and n.position.y > hand.position.y), true)
+    var far: Array = _panel._people.get_children().filter(func(n): return n.has_meta("seat") and absf(n.position.y - 78.0) <= 1.0)
+    # As far up the table's end as a step goes, the far seats (feet at 82) are
+    # still behind the table.
+    hand.position.y -= _panel.CHORE_ROAM_SIDE
+    _panel._chores(0.1)
+    _check("the far side stays behind the table", [table.position.y > 82.0, far.all(func(n): return n.position.y < table.position.y)], [true, true])
+    # A step along the work keeps the table where it is. Another walk, a meal
+    # or the work done puts it back.
+    hand.set_meta("walking", true)
+    hand.set_meta("chore_step", true)
+    _panel._chores(0.1)
+    _check("a step along it changes nothing", table.position.y < hand.position.y, true)
+    hand.remove_meta("chore_step")
+    _panel._chores(0.1)
+    _check("another walk puts it back", table.position.y, own)
+    hand.remove_meta("walking")
+    _panel._chores(0.1)
+    _check("at it again", table.position.y < hand.position.y, true)
+    hand.set_meta("eating", true)
+    _panel._chores(0.1)
+    _check("a meal puts it back", table.position.y, own)
+    hand.remove_meta("eating")
+    _panel._chores(0.1)
+    _panel._spot_of["hand"].erase("do")
+    _panel._chores(0.1)
+    _check("the table back at its own line", [table.position.y, _piece_at(50, 74)], [own, table])
+    _panel.close()
+    _done()
+
+
+## LLM-1517: nobody who wipes stands on what they wipe. Side on, the feet are
+## at least 4 px (half a figure's boots) past the end of the piece's art, and
+## the cloth reaches in past that end all through the stroke (across only: how
+## high it lies is for the eye); facing us, they are behind the piece.
+func _test_wiping_spots_off_the_tables() -> void:
+    var seen := 0
+    for id in _catalog().rooms:
+        var art: Dictionary = InteriorRooms.ROOMS.get(id, {})
+        for c in _catalog().rooms[id].get("chores", []):
+            if str(c["do"]) != "wipe" or art.is_empty():
+                continue
+            var rects: Array = art.get("pieces", []).filter(func(p): return str(p.get("piece", "")) == str(c["piece"]))
+            var square := Vector2i(int(c["square"][0]), int(c["square"][1]))
+            var spot := InteriorRooms.chore_spot(InteriorRooms.with_layout(art, _catalog().rooms[id]), str(c["id"]), square)
+            var feet := Vector2(int(spot["x"]), int(spot["y"]))
+            _check("%s %s has art" % [id, c["id"]], rects.is_empty(), false)
+            if str(c["facing"]) == "south":
+                _check("%s %s: behind it" % [id, c["id"]], rects.any(func(p): return float(p["sort_y"]) > feet.y), true)
+            else:
+                _check("%s %s: off its end" % [id, c["id"]], rects.all(func(p): return feet.x <= p["x"] - 4 or feet.x >= p["x"] + p["w"] + 4), true)
+                # The rig draws them facing east at 2 px to the room's 1; the cloth
+                # starts 5.5 px short of the reaching hand (work.py rag).
+                var gap: float = 2.0 * rects.map(func(p): return maxf(p["x"] - feet.x, feet.x - p["x"] - p["w"])).min()
+                for figure in SalemRig.POINTS:
+                    for f in SalemRig.POINTS[figure]["east_wipe"]:
+                        var reach: float = f["hands"].map(func(h): return h[0]).max()
+                        _check("%s %s %s: the cloth reaches past the end" % [id, c["id"], figure], reach - 5.5 >= gap, true)
+            seen += 1
+    _check("the Tavern's three and the Inn's two", seen, 5)
     _done()
 
 
