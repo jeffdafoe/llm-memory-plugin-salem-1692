@@ -203,6 +203,7 @@ func _test_drag_header_and_buttons_do_not_type() -> void:
     _button(at + Vector2(0, 60), false)
     await _settle()
     _check("a drag", _talk.typing, false)
+    _check("a touch on the log at its newest line goes on following it", _talk.log_stick_bottom, true)
     _button(at, true)
     _move(at + Vector2(0, 60))
     _move(at + Vector2(0, 2))
