@@ -135,6 +135,9 @@ type Runner struct {
 	// there. He is told so when he hears them again.
 	begun map[sim.CourtCaseID]bool
 
+	// kept is the sessions of the live court whose cached prompt is kept (keep.go).
+	kept []*session
+
 	// now and sleep are the runner's clock; nil is the real one. Tests let
 	// half an hour pass at once.
 	now   func() time.Time
@@ -361,8 +364,9 @@ func (r *Runner) newSession(ctx context.Context, id sim.CourtCaseID, day *sim.Co
 		// memory-api puts in the (cached) system prompt on every call — never in
 		// history, where a long session's 50-row replay window could drop it.
 		matter: renderOpening(info, bench, r.earlierRequests(ctx, info.Location), r.time(), day),
-		tools:  toolSpecs,
+		tools:  toolsOfDay(day),
 		nudge:  nudgeText,
+		cached: cachedPrompt{of: id},
 	}
 }
 
@@ -384,16 +388,22 @@ func (s *session) converse(ctx context.Context, rounds int) error {
 	return fmt.Errorf("%w after %d rounds", errNoAnswer, rounds)
 }
 
-// round is one model call, with what he does in it.
-func (s *session) round(ctx context.Context) error {
-	resp, err := s.r.client.Complete(ctx, llm.Request{
+// request is what every model call of the session has in common.
+func (s *session) request() llm.Request {
+	return llm.Request{
 		Model:         sim.CourtMagistrateModel,
 		SceneID:       s.sceneID,
-		Messages:      s.transcript,
 		Tools:         s.tools,
 		StableContext: s.matter,
 		SimActorName:  "the magistrates",
-	})
+	}
+}
+
+// round is one model call, with what he does in it.
+func (s *session) round(ctx context.Context) error {
+	req := s.request()
+	req.Messages = s.transcript
+	resp, err := s.cached.use(s.r.time, func() (llm.Response, error) { return s.r.client.Complete(ctx, req) })
 	if err != nil {
 		return fmt.Errorf("round %d: %w", s.rounds, err)
 	}
@@ -462,9 +472,12 @@ type session struct {
 	sceneID string
 	// matter is the stable context, the same on every call.
 	matter string
-	// tools and nudge belong to the part of the session that is under way.
-	tools      []llm.ToolSpec
-	nudge      string
+	// tools is the same on every call too (toolsOfDay). nudge belongs to the part of the
+	// session that is under way.
+	tools []llm.ToolSpec
+	nudge string
+	// cached is what the provider still has of the session.
+	cached     cachedPrompt
 	transcript []llm.Message
 	// rounds is how many calls he has answered, prose how many of the last ones in a row
 	// used no tool.

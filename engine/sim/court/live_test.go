@@ -103,6 +103,25 @@ type courtDayTest struct {
 	// shown is what each prompt with a question showed of the villager's own dealings.
 	shown  []string
 	always answer // what he does when the script is at its end
+	// keeps are the requests that kept his cached prompt, and keep is what each one gets.
+	keeps []kept
+	keep  func(n int) (llm.CacheKept, error)
+}
+
+// kept is one request that kept the cached prompt of a session.
+type kept struct {
+	at  time.Time
+	req llm.Request
+}
+
+func (d *courtDayTest) KeepCache(_ context.Context, req llm.Request, _ time.Duration) (llm.CacheKept, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.keeps = append(d.keeps, kept{d.now, req})
+	if d.keep != nil {
+		return d.keep(len(d.keeps))
+	}
+	return llm.CacheKept{Kept: true}, nil
 }
 
 // village gives the villagers their turns while a question of his stands, and lets the
@@ -250,6 +269,9 @@ func (d *courtDayTest) pass(long time.Duration) {
 		}
 		d.send(sim.EvaluateFamiliarTick(now))
 		d.look()
+		if d.r != nil {
+			d.r.keepCaches(d.r.ctx) // what keepLoop does by the real clock
+		}
 	}
 }
 
@@ -473,8 +495,8 @@ func TestLiveCourt(t *testing.T) {
 	has := func(req llm.Request, tool string) bool {
 		return slices.ContainsFunc(req.Tools, func(s llm.ToolSpec) bool { return s.Name == tool })
 	}
-	if has(reading, "rule") || !has(reading, "summon") || !has(noon, "rule") || has(noon, "summon") {
-		t.Error("the tools do not fit the two parts of the session")
+	if !has(reading, "rule") || !has(reading, "summon") || !has(noon, "rule") || !has(noon, "summon") {
+		t.Error("the tools are not the same in the two parts of the session")
 	}
 	// The room is in the answer to summon: that call had none yet, and memory-api takes
 	// answers or a message, not both.
@@ -885,7 +907,8 @@ func TestLiveCourtLeavesAnOperatorsRoom(t *testing.T) {
 
 // Through the real client, which sends only the newest turn: the answers to every call he
 // made in the reading go out together at noon, with the room in the last of them, on the
-// same scene. A hearing that failed starts on a new one.
+// same scene. A hearing that failed starts on a new one. This memory-api is older than the
+// request that keeps the cache: it is asked once, and the court goes on without it.
 func TestLiveCourtOverTheWire(t *testing.T) {
 	type sent struct {
 		Message string                         `json:"message"`
@@ -895,6 +918,7 @@ func TestLiveCourtOverTheWire(t *testing.T) {
 	}
 	var mu sync.Mutex
 	var got []sent
+	asked := 0
 	replies := []string{
 		`{"reply":{"tool_calls":[{"id":"a1","name":"look_in_purse","input":{"person":"Josiah Thorne"}},{"id":"a2","name":"summon","input":{"names":["Josiah Thorne"]}}]}}`,
 		"",
@@ -907,6 +931,11 @@ func TestLiveCourtOverTheWire(t *testing.T) {
 		}
 		mu.Lock()
 		defer mu.Unlock()
+		if r.URL.Path != "/v1/chat/send" {
+			asked++
+			http.NotFound(w, r)
+			return
+		}
 		if s.Persist {
 			_, _ = w.Write([]byte(`{}`))
 			return
@@ -925,6 +954,9 @@ func TestLiveCourtOverTheWire(t *testing.T) {
 	d.tick()
 	if d.courtCase(id).Status != sim.CourtCaseStatusRuled || len(got) != 3 {
 		t.Fatalf("%s after %d calls", d.courtCase(id).Status, len(got))
+	}
+	if asked != 1 {
+		t.Errorf("an older memory-api was asked %d times to keep the cache, want once", asked)
 	}
 	noon := got[1]
 	if noon.Message != "" || len(noon.Results) != 2 || noon.Results[0].ID != "a1" || !strings.Contains(noon.Results[0].Content, "20 coins") ||

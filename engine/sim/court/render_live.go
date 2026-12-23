@@ -15,7 +15,7 @@ import (
 // readingText opens the session, and readingNudge answers prose in this part of it.
 // courtNudge does that in the room.
 const (
-	readingText  = "You have the matter before you, in private. Read what you need of the record, then name the people you want at the Meeting House with summon."
+	readingText  = "You have the matter before you, in private. Read what you need of the record, then name the people you want at the Meeting House with summon. The tools with which you speak, hear people and rule are for the time when the court sits."
 	readingNudge = "The court has not sat yet, and nobody hears you. Read what you still need, then name the people you want there with summon; an empty list is fine."
 	courtNudge   = "Nobody has heard that: only what you do with a tool reaches the room. The court is waiting on you."
 )

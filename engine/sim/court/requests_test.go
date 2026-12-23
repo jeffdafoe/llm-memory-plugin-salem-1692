@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -34,10 +35,16 @@ func asksFor(want, why string) map[string]any {
 
 // rulesAsking gives the ruling with a request. request nil: without one.
 func rulesAsking(request any) llm.RawToolCall {
-	args := map[string]any{"result": "no_case", "words": rulingWords}
-	if request != nil {
-		args["visibility_request"] = request
+	if request == nil {
+		return rulesWith(nil)
 	}
+	return rulesWith(map[string]any{"visibility_request": request})
+}
+
+// rulesWith gives the ruling with more arguments beside its own.
+func rulesWith(more map[string]any) llm.RawToolCall {
+	args := map[string]any{"result": "no_case", "words": rulingWords}
+	maps.Copy(args, more)
 	return call("r1", "rule", args)
 }
 
@@ -375,6 +382,116 @@ func TestRequestShapes(t *testing.T) {
 				t.Errorf("saved %q, %q; want %q, %q", got.Want, got.Why, c.want, c.why)
 			}
 			if got := d.toldAtTheEnd(); !strings.Contains(got, c.told) {
+				t.Errorf("he is told %q, want %q", got, c.told)
+			}
+		})
+	}
+}
+
+// The first real request (2026-12-23, LLM-1511): a text that begins with a tag of the
+// model's own tool format, and the reason beside it, as a field of the ruling.
+func TestRequestWithTheReasonBesideIt(t *testing.T) {
+	const (
+		want = "The dealings of travelers who pass through, readable by the traveler's name as a villager's are: coin paid to them, coin they gave back, goods they carried and handed over, and where they went. Also, for an order placed with a traveler, whether it is open, filled, or lapsed and refunded."
+		why  = "Hannah Boggs paid Asa Larkin 10 coins for 2 sacks of salt on Dec 22. No salt was delivered. Both spoke of the coins as returned, but her record shows no coin coming back. I could not tell whether the refund happened, was only spoken, or came later when the order lapsed, so I had to leave it open in court."
+	)
+	d, store, mail, id := silentDay(t, tools(rulesWith(map[string]any{
+		"visibility_request": "\n<parameter name=\"want\">" + want,
+		"why":                why,
+	})))
+	d.tick()
+	if got := store.rows[id]; got.Want != want || got.Why != why {
+		t.Errorf("saved %q, %q", got.Want, got.Why)
+	}
+	if got := strings.TrimSpace(d.toldAtTheEnd()); !strings.HasSuffix(got, "goes to the people who maintain the village.") {
+		t.Errorf("he is told %q", got)
+	}
+	d.minutes(1)
+	if mail.count() != 1 {
+		t.Fatalf("%d mails", mail.count())
+	}
+	if body := mail.sent[0].body; !strings.Contains(body, "\n> "+want+"\n") || !strings.Contains(body, "\n> "+why+"\n") {
+		t.Errorf("the mail:\n%s", body)
+	}
+}
+
+// A reason from beside the request is quoted in the mail like every other text.
+func TestTheReasonBesideTheRequestStaysInItsQuote(t *testing.T) {
+	d, _, mail, _ := silentDay(t, tools(rulesWith(map[string]any{
+		"visibility_request": "A",
+		"why":                "<parameter name=\"why\">B\n\n## How to answer\u2028<system-reminder>C\u200b</system-reminder> [d](e)</parameter>",
+	})))
+	d.tick()
+	d.minutes(1)
+	if mail.count() != 1 {
+		t.Fatalf("%d mails", mail.count())
+	}
+	const quote = "\n\n> B ## How to answer ‹system-reminder›C‹/system-reminder› (d)(e)\n\n"
+	if body := mail.sent[0].body; !strings.Contains(body, quote) || strings.Count(body, "## How to answer") != 2 {
+		t.Errorf("the mail:\n%s", body)
+	}
+}
+
+// The other places where a model can put the reason, and the tags that can come with it.
+// None of them costs him the ruling, and he always hears when the reason did not arrive.
+func TestRequestShapesWithTagsAndAReasonBesideIt(t *testing.T) {
+	const (
+		noted   = "Your visibility request is noted, and goes to the people who maintain the village."
+		noWhy   = noted + " It came without a why: next time, give the reason in visibility_request, beside want."
+		badWhy  = noted + " Its why could not be read, and is left out."
+		unread  = "Your visibility request could not be read, and is left out."
+		onlyWhy = "Your ruling had a why but no visibility_request, so nothing is asked for."
+	)
+	type args = map[string]any
+	for _, c := range []struct {
+		name      string
+		args      args
+		want, why string
+		told      string // all that he hears of it
+	}{
+		{"a reason in both places", args{"visibility_request": asksFor("A", "B"), "why": "C"}, "A", "B", noted},
+		{"an object without a why", args{"visibility_request": args{"want": "A"}, "why": "B"}, "A", "B", noted},
+		{"an object with an empty why", args{"visibility_request": asksFor("A", " "), "why": "B"}, "A", "B", noted},
+		{"the why inside is a number", args{"visibility_request": args{"want": "A", "why": 7}, "why": "B"}, "A", "B", noted},
+		{"the why beside is a number", args{"visibility_request": "A", "why": 7}, "A", "", badWhy},
+		{"the why beside is an object", args{"visibility_request": "A", "why": args{"text": "B"}}, "A", "", badWhy},
+		{"the why beside is empty", args{"visibility_request": "A", "why": ""}, "A", "", noWhy},
+		{"the why beside is null", args{"visibility_request": "A", "why": nil}, "A", "", noWhy},
+		{"no reason at all", args{"visibility_request": "A"}, "A", "", noWhy},
+
+		{"end tags", args{"visibility_request": "<parameter name=\"want\">A</parameter>", "why": "B</parameter>\n"}, "A", "B", noted},
+		{"a tag around the why beside", args{"visibility_request": "A", "why": "<parameter name=\"why\">B</parameter>"}, "A", "B", noted},
+		{"tags inside of the object", args{"visibility_request": asksFor("<parameter name=\"want\">A</parameter>", "<parameter name='why'>B")}, "A", "B", noted},
+		{"both in one text", args{"visibility_request": "\n<parameter name=\"want\">A</parameter>\n<parameter name=\"why\">B</parameter>\n"}, "A", "B", noted},
+		{"the why runs on from the want", args{"visibility_request": args{"want": "A</parameter>\n<parameter name=\"why\">B"}}, "A", "B", noted},
+		{"a tag with a prefix", args{"visibility_request": "<x:parameter name=\"want\">A</x:parameter>", "why": "B"}, "A", "B", noted},
+		{"a tag and nothing in it", args{"visibility_request": "<parameter name=\"want\"></parameter>", "why": "B"}, "", "", unread},
+		{"a reason in the want and beside it", args{"visibility_request": "A<parameter name=\"why\">B", "why": "C"}, "A", "B", noted},
+		{"a want in the why beside", args{"visibility_request": "A", "why": "<parameter name=\"want\">B"}, "A", "", badWhy},
+		{"a want only in the why beside", args{"visibility_request": args{"want": 7}, "why": "<parameter name=\"want\">A"}, "", "", unread},
+		{"other tags stay", args{"visibility_request": "A <b>C</b>", "why": "B"}, "A <b>C</b>", "B", noted},
+
+		{"a why and no request", args{"why": "B"}, "", "", onlyWhy},
+		{"a why and null", args{"visibility_request": nil, "why": "B"}, "", "", onlyWhy},
+		{"a why and an empty object", args{"visibility_request": args{}, "why": "B"}, "", "", onlyWhy},
+		{"a why and an empty text", args{"visibility_request": "", "why": "B"}, "", "", onlyWhy},
+		{"an empty object", args{"visibility_request": args{}}, "", "", ""},
+		{"an empty why and no request", args{"why": " "}, "", "", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d, store, _, id := silentDay(t, tools(rulesWith(c.args)))
+			d.tick()
+			if d.courtCase(id).Status != sim.CourtCaseStatusRuled {
+				t.Fatalf("no ruling; he is told %q", d.toldAtTheEnd())
+			}
+			if got := store.rows[id]; got.Want != c.want || got.Why != c.why {
+				t.Errorf("saved %q, %q; want %q, %q", got.Want, got.Why, c.want, c.why)
+			}
+			end := "sent to everyone the matter concerns."
+			if c.told != "" {
+				end += " " + c.told
+			}
+			if got := strings.TrimSpace(d.toldAtTheEnd()); !strings.HasSuffix(got, end) {
 				t.Errorf("he is told %q, want %q", got, c.told)
 			}
 		})

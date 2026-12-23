@@ -122,13 +122,11 @@ var toolSpecs = []llm.ToolSpec{
 
 // run executes one tool call and returns its result text.
 func (s *session) run(ctx context.Context, call llm.RawToolCall) string {
-	// Only what this part of the session offers: a ruling given in the private reading
-	// would end the case before the village has come to hear it.
 	if !slices.ContainsFunc(s.tools, func(t llm.ToolSpec) bool { return t.Name == call.Name }) {
-		if s.reading && call.Name == "rule" {
-			return "[refused] The ruling is for the room, when the court sits. Name the people you want there with summon."
-		}
 		return fmt.Sprintf("[error] There is no tool named %q.", call.Name)
+	}
+	if no := s.notNow(call.Name); no != "" {
+		return no
 	}
 	switch call.Name {
 	case "read_record":
@@ -231,6 +229,8 @@ func (s *session) run(ctx context.Context, call llm.RawToolCall) string {
 			EndsOrders []uint64 `json:"ends_orders"`
 			// Left unread here: a request in a wrong shape must not cost him the ruling.
 			Request json.RawMessage `json:"visibility_request"`
+			// Not in the schema: the why of the request, when he puts it beside it (LLM-1511).
+			Why json.RawMessage `json:"why"`
 		}
 		if err := decodeArgs(call.Arguments, &a); err != nil {
 			return err.Error()
@@ -249,7 +249,7 @@ func (s *session) run(ctx context.Context, call llm.RawToolCall) string {
 				}
 				return out
 			}(),
-		}, a.Request)
+		}, a.Request, a.Why)
 	}
 	return fmt.Sprintf("[error] There is no tool named %q.", call.Name)
 }
@@ -542,8 +542,9 @@ func (s *session) amendBenchBook(ctx context.Context, text string) string {
 	return "[ok] Your bench book is rewritten."
 }
 
-// rule gives the ruling. request is what he would like to see in later cases, as he sent it.
-func (s *session) rule(ctx context.Context, r sim.CourtRuling, request json.RawMessage) string {
+// rule gives the ruling. request is what he would like to see in later cases, as he sent it,
+// and why the reason that he put beside it.
+func (s *session) rule(ctx context.Context, r sim.CourtRuling, request, why json.RawMessage) string {
 	apply := sim.ApplyCourtRuling
 	if s.h != nil {
 		if s.ruled && s.h.floorOpen {
@@ -572,7 +573,7 @@ func (s *session) rule(ctx context.Context, r sim.CourtRuling, request json.RawM
 		r.DecidedAt = s.lastRuling.Add(time.Microsecond)
 	}
 	s.lastRuling = r.DecidedAt
-	asked, aboutRequest := parseRequest(request)
+	asked, aboutRequest := parseRequest(request, why)
 	if asked != nil {
 		asked.CaseID, asked.SceneID, asked.AskedAt = s.info.Case.ID, s.sceneID, r.DecidedAt
 		// Before the ruling, so that a crash after it finds the request.

@@ -146,7 +146,7 @@ func TestHearingAllParts(t *testing.T) {
 	// The tools are the same on every call in the room, or the provider reads all of it
 	// again at full price.
 	for _, r := range d.requests[2:] {
-		if !reflect.DeepEqual(r.Tools, d.requests[1].Tools) || r.SceneID != d.requests[1].SceneID || r.StableContext != d.requests[0].StableContext {
+		if !reflect.DeepEqual(r.Tools, d.requests[0].Tools) || r.SceneID != d.requests[1].SceneID || r.StableContext != d.requests[0].StableContext {
 			t.Fatalf("a call in the room differs from the one before: %+v", r.Tools)
 		}
 	}
