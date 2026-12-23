@@ -5621,14 +5621,23 @@ func _test_wiping_beside_the_table() -> void:
     hand.position.y -= _panel.CHORE_ROAM_SIDE
     _panel._chores(0.1)
     _check("the far side stays behind the table", [table.position.y > 82.0, far.all(func(n): return n.position.y < table.position.y)], [true, true])
-    # A step along the work keeps the table where it is; another walk, or the
-    # work done, puts it back.
-    hand.set_meta("walking", null)
+    # A step along the work keeps the table where it is. Another walk, a meal
+    # or the work done puts it back.
+    hand.set_meta("walking", true)
     hand.set_meta("chore_step", true)
     _panel._chores(0.1)
     _check("a step along it changes nothing", table.position.y < hand.position.y, true)
-    hand.remove_meta("walking")
     hand.remove_meta("chore_step")
+    _panel._chores(0.1)
+    _check("another walk puts it back", table.position.y, own)
+    hand.remove_meta("walking")
+    _panel._chores(0.1)
+    _check("at it again", table.position.y < hand.position.y, true)
+    hand.set_meta("eating", true)
+    _panel._chores(0.1)
+    _check("a meal puts it back", table.position.y, own)
+    hand.remove_meta("eating")
+    _panel._chores(0.1)
     _panel._spot_of["hand"].erase("do")
     _panel._chores(0.1)
     _check("the table back at its own line", [table.position.y, _piece_at(50, 74)], [own, table])
@@ -5638,8 +5647,8 @@ func _test_wiping_beside_the_table() -> void:
 
 ## LLM-1517: nobody who wipes stands on what they wipe. Side on, the feet are
 ## at least 4 px (half a figure's boots) past the end of the piece's art, and
-## the cloth is on it all through the stroke; facing us, they are behind the
-## piece.
+## the cloth reaches in past that end all through the stroke (across only: how
+## high it lies is for the eye); facing us, they are behind the piece.
 func _test_wiping_spots_off_the_tables() -> void:
     var seen := 0
     for id in _catalog().rooms:
@@ -5662,7 +5671,7 @@ func _test_wiping_spots_off_the_tables() -> void:
                 for figure in SalemRig.POINTS:
                     for f in SalemRig.POINTS[figure]["east_wipe"]:
                         var reach: float = f["hands"].map(func(h): return h[0]).max()
-                        _check("%s %s %s: the cloth is on the table" % [id, c["id"], figure], reach - 5.5 >= gap, true)
+                        _check("%s %s %s: the cloth reaches past the end" % [id, c["id"], figure], reach - 5.5 >= gap, true)
             seen += 1
     _check("the Tavern's three and the Inn's two", seen, 5)
     _done()

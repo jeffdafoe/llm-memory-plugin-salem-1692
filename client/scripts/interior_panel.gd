@@ -3770,13 +3770,14 @@ func _chores(delta: float) -> void:
         # goes on.
         if holder.has_meta("chore_step") and (_talk_hold.has(id) or _speaking(holder)):
             _stop_chore_step(holder)
+        # A walk, a sale, mending and a meal have motions of their own.
+        var busy: bool = holder.has_meta("entering") or holder.has_meta("leaving") \
+                or holder.has_meta("mend") or holder.has_meta("eating") or str(_handoff_now.get("keeper", "")) == id
         # Side on, they reach over the table's end, a step along it included.
-        if str(spot["do"]) == "wipe" and str(spot["facing"]) != "south" \
+        if not busy and str(spot["do"]) == "wipe" and str(spot["facing"]) != "south" \
                 and (not holder.has_meta("walking") or holder.has_meta("chore_step")):
             wiped[str(spot["piece"])] = holder.position.y - 1.0
-        # A walk, a sale, mending and a meal have motions of their own.
-        if holder.has_meta("walking") or holder.has_meta("entering") or holder.has_meta("leaving") \
-                or holder.has_meta("mend") or holder.has_meta("eating") or str(_handoff_now.get("keeper", "")) == id:
+        if busy or holder.has_meta("walking"):
             _chore_beat.erase(id)
             continue
         var anim := "%s_%s" % [spot["facing"], spot["do"]]
