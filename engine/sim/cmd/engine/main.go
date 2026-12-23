@@ -287,6 +287,11 @@ func main() {
 	actionLogSink := pg.NewActionLogRepo(pool)
 	repo.ActionLog = actionLogSink
 
+	// From here on people live here, so village-layout must not move it (LLM-1489).
+	if err := pg.SettleVillage(context.Background(), pool); err != nil {
+		log.Fatalf("engine: %v", err)
+	}
+
 	// requireAllImpl=true is the production gate: LoadWorld hard-fails if any
 	// LOAD sub-repo is still a notImpl stub. TickTelemetry may still be notImpl
 	// (umbilical off), but it's a write-only sink LoadWorld never reads, so the
