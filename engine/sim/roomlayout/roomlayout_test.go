@@ -279,6 +279,34 @@ func TestTavernKeeperGoesByTheFlap(t *testing.T) {
 	}
 }
 
+// LLM-1482: the Inn's keeper goes out past the end of the desk, by [3,4] and
+// [4,4], and never from [3,4] down through the desk's front to [3,5]. Every
+// station is still reached, there and back.
+func TestInnKeeperGoesRoundTheDesk(t *testing.T) {
+	l := For(inn)
+	behind, front, end := Square{X: 3, Y: 4}, Square{X: 3, Y: 5}, Square{X: 4, Y: 4}
+	to := []Square{l.Door.Square, front}
+	for _, st := range l.Stations {
+		to = append(to, st.Square)
+	}
+	for _, s := range to {
+		for _, path := range [][]Square{l.KeeperPath(l.Keeper.Square, s), l.KeeperPath(s, l.Keeper.Square)} {
+			if path == nil {
+				t.Errorf("no way between the keeper's place and %v", s)
+				continue
+			}
+			if !slices.Contains(path, end) {
+				t.Errorf("the way between the keeper's place and %v is not round the desk: %v", s, path)
+			}
+			for i := 1; i < len(path); i++ {
+				if (path[i-1] == behind && path[i] == front) || (path[i-1] == front && path[i] == behind) {
+					t.Errorf("the way between the keeper's place and %v goes through the desk: %v", s, path)
+				}
+			}
+		}
+	}
+}
+
 func TestParseRejectsAWorkStationTheKeeperCannotReach(t *testing.T) {
 	room := `{"structure_id": "s", "grid": ["#.", ".."], "door": {"square": [0, 1], "at": [8, 30]}, "keeper": {"square": [1, 0], "at": [24, 14]}, "stations": [{"id": "x", "square": [1, 1], "at": [24, 30], "use": ["stoke"]}]}`
 	if _, err := Parse([]byte(`{"rooms": [` + room + `]}`)); err != nil {
