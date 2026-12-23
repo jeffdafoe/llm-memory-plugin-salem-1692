@@ -255,8 +255,8 @@ func TestIntegration_StarterVillageLoadsWhollyOrNotAtAll(t *testing.T) {
 	if err := f.Pool.QueryRow(t.Context(), state).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.Pool.Exec(t.Context(), "BEGIN;\n"+string(v.SQL)+"\nSELECT 1/0;\nCOMMIT;"); err == nil {
-		t.Fatal("the broken load did not fail")
+	if _, err := f.Pool.Exec(t.Context(), "BEGIN;\n"+string(v.SQL)+"\nSELECT 1/0;\nCOMMIT;"); pgErrCode(err) != "22012" {
+		t.Fatalf("err = %v, want the division by zero after the load", err)
 	}
 	f.Pool.Reset()
 	if err := f.Pool.QueryRow(t.Context(), state).Scan(&after); err != nil {
@@ -295,6 +295,8 @@ func TestWordsIn(t *testing.T) {
 		{"jefferson and JEFF. Jeff", "jeff", 2},
 		{"jefferson", "jeff", 0},
 		{"homework", "work", 0},
+		{"from Élodie, élodie", "élodie", 2},
+		{"Eléodie", "odie", 0},
 		{"İİ jeff", "jeff", 1},
 		{"", "jeff", 0},
 	} {

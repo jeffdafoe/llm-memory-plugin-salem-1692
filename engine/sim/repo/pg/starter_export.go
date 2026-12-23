@@ -6,8 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -445,27 +448,15 @@ SELECT DISTINCT lower(n) FROM (
 // wordsIn is where word stands in text with no letter or digit on either side. It
 // does not tell capital letters from small ones.
 func wordsIn(text, word string) []int {
-	// Letter by letter, so that the places are the same in text as in its small letters.
-	small := strings.Map(func(r rune) rune {
-		if r >= 'A' && r <= 'Z' {
-			return r + 'a' - 'A'
-		}
-		return r
-	}, text)
-	word = strings.ToLower(word)
-	letter := func(i int) bool {
-		return i >= 0 && i < len(small) && (small[i] >= 'a' && small[i] <= 'z' || small[i] >= '0' && small[i] <= '9')
-	}
+	letter := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
 	var at []int
-	for from := 0; ; {
-		i := strings.Index(small[from:], word)
-		if i < 0 {
-			return at
+	for _, m := range regexp.MustCompile(`(?i)`+regexp.QuoteMeta(word)).FindAllStringIndex(text, -1) {
+		// At either end of the text these give RuneError, which is not a letter.
+		before, _ := utf8.DecodeLastRuneInString(text[:m[0]])
+		after, _ := utf8.DecodeRuneInString(text[m[1]:])
+		if !letter(before) && !letter(after) {
+			at = append(at, m[0])
 		}
-		i += from
-		if !letter(i-1) && !letter(i+len(word)) {
-			at = append(at, i)
-		}
-		from = i + 1
 	}
+	return at
 }
