@@ -89,7 +89,7 @@ func TestPCInventoryEntries_Lantern(t *testing.T) {
 	inv := map[sim.ItemKind]int{sim.HornLanternKind: 1, sim.TallowCandleKind: 2}
 	rows := func(st sim.PackState) map[string]pcInventoryEntry {
 		out := map[string]pcInventoryEntry{}
-		for _, e := range pcInventoryEntries(st, catalog, lanternWireNow) {
+		for _, e := range pcInventoryEntries(st, nil, catalog, lanternWireNow) {
 			out[e.ItemKind] = e
 		}
 		return out

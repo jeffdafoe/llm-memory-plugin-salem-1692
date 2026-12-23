@@ -242,7 +242,8 @@ func TestOpenCounters(t *testing.T) {
 			6: {ParentID: 5, BuyerID: "pc", SellerID: "john", State: sim.PayLedgerStatePending},
 		},
 	}
-	want := []pcCounterDTO{{LedgerID: 1, Seller: "John Ellis", Item: "stew", Qty: 1, Amount: 5, Original: 3, ConsumeNow: true, AgeSeconds: 60}}
+	want := []pcCounterDTO{{LedgerID: 1, Seller: "John Ellis", Item: "stew", Qty: 1, Amount: 5, Original: 3,
+		payTermsDTO: payTermsDTO{OriginalPayment: "3 coins", CounterPayment: "5 coins"}, ConsumeNow: true, AgeSeconds: 60}}
 	if got := openCounters(snap, "pc", pc); !reflect.DeepEqual(got, want) {
 		t.Errorf("counters = %+v, want %+v", got, want)
 	}

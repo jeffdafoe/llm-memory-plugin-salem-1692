@@ -430,6 +430,8 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 			Qty:        e.QtyPerConsumer,
 			Goods:      e.Goods,
 			Amount:     e.Amount,
+			PayItems:   payItemWireDTOs(e.PayItems),
+			Payment:    e.Payment,
 			ConsumeNow: e.ConsumeNow,
 			HuddleID:   string(e.HuddleID),
 			SceneID:    string(e.SceneID),
@@ -446,10 +448,16 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 			Qty:            e.QtyPerConsumer,
 			OriginalAmount: e.OriginalAmount,
 			CounterAmount:  e.CounterAmount,
-			Message:        e.Message,
-			HuddleID:       string(e.HuddleID),
-			SceneID:        string(e.SceneID),
-			At:             e.At.UTC().Format(time.RFC3339),
+			payTermsDTO: payTermsDTO{
+				OriginalPayItems: payItemWireDTOs(e.OriginalPayItems),
+				OriginalPayment:  e.OriginalPayment,
+				CounterPayItems:  payItemWireDTOs(e.CounterPayItems),
+				CounterPayment:   e.CounterPayment,
+			},
+			Message:  e.Message,
+			HuddleID: string(e.HuddleID),
+			SceneID:  string(e.SceneID),
+			At:       e.At.UTC().Format(time.RFC3339),
 		}}, true
 	case *sim.PayWithItemResolved:
 		// A gift to a player has its own line (GiftReceivedNarrated). The client would
@@ -466,6 +474,8 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 			Lines:          payLineWireDTOs(e.Lines),
 			Goods:          e.Goods,
 			Amount:         e.Amount,
+			PayItems:       payItemWireDTOs(e.PayItems),
+			Payment:        e.Payment,
 			ConsumeNow:     e.ConsumeNow,
 			TerminalState:  string(e.TerminalState),
 			BuyerTookQuote: e.BuyerTookQuote,
@@ -1401,6 +1411,8 @@ type assetStateTagsUpdatedWireDTO struct {
 // this — a quote fast-path match resolves instantly and emits pay_resolved
 // directly. No coins move on a pay_offer (pending reserves nothing).
 // goods names the item in plain words ("3 bowls of stew") for the talk log.
+// pay_items are the goods the buyer pays with, beside amount or in place of it, and
+// payment is all of it in words ("1 bar of iron and 4 coins"; LLM-1445).
 type payOfferWireDTO struct {
 	LedgerID uint64 `json:"ledger_id"`
 	BuyerID  string `json:"buyer_id"`
@@ -1412,6 +1424,8 @@ type payOfferWireDTO struct {
 	Lines      []payLineWireDTO `json:"lines,omitempty"`
 	Goods      string           `json:"goods,omitempty"`
 	Amount     int              `json:"amount"`
+	PayItems   []payLineWireDTO `json:"pay_items,omitempty"`
+	Payment    string           `json:"payment,omitempty"`
 	ConsumeNow bool             `json:"consume_now"`
 	HuddleID   string           `json:"huddle_id,omitempty"`
 	SceneID    string           `json:"scene_id,omitempty"`
@@ -1435,10 +1449,22 @@ type payCounteredWireDTO struct {
 	Goods          string           `json:"goods,omitempty"`
 	OriginalAmount int              `json:"original_amount"`
 	CounterAmount  int              `json:"counter_amount"`
-	Message        string           `json:"message,omitempty"`
-	HuddleID       string           `json:"huddle_id,omitempty"`
-	SceneID        string           `json:"scene_id,omitempty"`
-	At             string           `json:"at"`
+	payTermsDTO
+	Message  string `json:"message,omitempty"`
+	HuddleID string `json:"huddle_id,omitempty"`
+	SceneID  string `json:"scene_id,omitempty"`
+	At       string `json:"at"`
+}
+
+// payTermsDTO is the two sides of a counter beyond their coins (LLM-1445), on the
+// pay_countered frame and on a row of pc/quotes counters. The goods are lists for the
+// client's logic, absent when there are none. The payments are goods and coins
+// together in words, "1 bar of iron and 4 coins", for its texts.
+type payTermsDTO struct {
+	OriginalPayItems []payLineWireDTO `json:"original_pay_items,omitempty"`
+	OriginalPayment  string           `json:"original_payment,omitempty"`
+	CounterPayItems  []payLineWireDTO `json:"counter_pay_items,omitempty"`
+	CounterPayment   string           `json:"counter_payment,omitempty"`
 }
 
 // payResolvedWireDTO is the pay_resolved payload — a pay-with-item offer
@@ -1457,7 +1483,9 @@ type payCounteredWireDTO struct {
 // eaten here on the buyer's table and hands a take-home good over (LLM-758).
 // lines is a bundle's goods (a quote-take of several lines, LLM-101), where
 // item is empty — the window hands them all over (LLM-770); absent otherwise.
-// goods names all of it in plain words for the talk log, as on pay_offer.
+// goods names all of it in plain words for the talk log, as on pay_offer. pay_items and
+// payment are the terms of the offer, as amount is, however it ended. On a gift between villagers, item is empty
+// and pay_items are the goods given.
 type payResolvedWireDTO struct {
 	LedgerID       uint64           `json:"ledger_id"`
 	BuyerID        string           `json:"buyer_id"`
@@ -1467,6 +1495,8 @@ type payResolvedWireDTO struct {
 	Lines          []payLineWireDTO `json:"lines,omitempty"`
 	Goods          string           `json:"goods,omitempty"`
 	Amount         int              `json:"amount"`
+	PayItems       []payLineWireDTO `json:"pay_items,omitempty"`
+	Payment        string           `json:"payment,omitempty"`
 	ConsumeNow     bool             `json:"consume_now"`
 	TerminalState  string           `json:"terminal_state"`
 	BuyerTookQuote bool             `json:"buyer_took_quote,omitempty"`
@@ -1476,8 +1506,8 @@ type payResolvedWireDTO struct {
 	At             string           `json:"at"`
 }
 
-// payLineWireDTO is one good of a trade for several goods, on the lines of
-// pay_offer, pay_countered and pay_resolved.
+// payLineWireDTO is one good with its count: a good of a trade for several goods, on
+// the lines of pay_offer, pay_countered and pay_resolved, or one that is paid with.
 type payLineWireDTO struct {
 	Item string `json:"item"`
 	Qty  int    `json:"qty"`
@@ -1488,6 +1518,15 @@ func payLineWireDTOs(lines []sim.QuoteLine) []payLineWireDTO {
 	var out []payLineWireDTO
 	for _, l := range lines {
 		out = append(out, payLineWireDTO{Item: string(l.ItemKind), Qty: l.Qty})
+	}
+	return out
+}
+
+// payItemWireDTOs maps the goods of a payment to the wire, nil for coins alone.
+func payItemWireDTOs(items []sim.ItemKindQty) []payLineWireDTO {
+	var out []payLineWireDTO
+	for _, it := range items {
+		out = append(out, payLineWireDTO{Item: string(it.Kind), Qty: it.Qty})
 	}
 	return out
 }
