@@ -6720,6 +6720,18 @@ func _test_ways_face_into_the_room() -> void:
             _world.apply_npc_room_square_change({"id": "pc", "structure_id": sid, "room": "hall", "square": door})
             _panel.refresh()
             _check("out of %s: into the hall" % id, _way_faced("pc"), "south")
+        # Up to a door, through it and back out: how they came to it is forgotten.
+        var door: Array = _station(sid, "hall", "bedroom_1")["square"]
+        _world.apply_npc_room_square_change({"id": "pc", "structure_id": sid, "room": "hall", "square": door,
+            "path": [[door[0], door[1] + 1], door]})
+        _panel.refresh()
+        _check("walked up to a door: at the door", _way_faced("pc"), "north")
+        _world.apply_npc_room_square_change({"id": "pc", "structure_id": sid, "room": "bedroom_1",
+            "square": _catalog().room_plan(sid, "bedroom_1")["door"]["square"]})
+        _panel.refresh()
+        _world.apply_npc_room_square_change({"id": "pc", "structure_id": sid, "room": "hall", "square": door})
+        _panel.refresh()
+        _check("and back out of it: into the hall", _way_faced("pc"), "south")
         var stairhead: Array = _catalog().room_plan(sid, "hall")["door"]["square"]
         _world.apply_npc_room_square_change({"id": "pc", "structure_id": sid, "room": "hall", "square": stairhead})
         _panel.refresh()
