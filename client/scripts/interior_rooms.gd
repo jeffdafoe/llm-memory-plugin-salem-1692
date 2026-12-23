@@ -715,6 +715,7 @@ static func chore_spot(room: Dictionary, chore: String, square: Vector2i) -> Dic
             continue
         spot["do"] = str(c.get("do", ""))
         spot["facing"] = str(c.get("facing", "south"))
+        spot["piece"] = str(c.get("piece", ""))
         if c.get("at", null) is Array:
             spot["x"] = int(c["at"][0])
             spot["y"] = int(c["at"][1])
