@@ -51,13 +51,18 @@ static func of(bloomery: Node2D) -> Node2D:
         flare = load("res://scripts/furnace_flare.gd").new()
         flare.name = NAME
         bloomery.add_child(flare)
-    # The shed's picture is made anew at dusk and dawn (event_client.gd
-    # _redraw_object), last of its children: the fire goes back over it.
-    for i in range(bloomery.get_child_count() - 1, flare.get_index(), -1):
-        if bloomery.get_child(i) is Sprite2D:
-            bloomery.move_child(flare, i)
-            break
     return flare
+
+
+## The shed's picture is made anew at dusk and dawn (event_client.gd
+## _redraw_object), last of its children: the fire goes back over it, for as long
+## as it burns.
+func _over_the_picture() -> void:
+    var shed := get_parent()
+    for i in range(shed.get_child_count() - 1, get_index(), -1):
+        if shed.get_child(i) is Sprite2D:
+            shed.move_child(self, i)
+            return
 
 
 func _init() -> void:
@@ -109,6 +114,7 @@ func _process(delta: float) -> void:
     _time += delta
     heat = move_toward(heat, _to, delta * (RISE if _to > heat else SINK))
     _to = 0.0       # until the next stoke
+    _over_the_picture()
     _show()
     if heat <= 0.0:
         set_process(false)

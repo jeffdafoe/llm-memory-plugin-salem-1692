@@ -66,6 +66,7 @@ var _left := 0.0
 ## is then its "work_base" and the walk its "work_tween", as for every other step
 ## to work (world.gd _step_work_sprite), so either can take over from the other.
 var _away := false
+var _moved = null       # the sprite this node moved (he may be drawn anew)
 var _tween: Tween = null
 var _task: Dictionary = TASKS[0]
 var _frame := -1        # the hammering pose's frame last seen
@@ -89,12 +90,21 @@ func _exit_tree() -> void:
 
 func _process(delta: float) -> void:
     var c := get_parent() as Node2D
-    if c == null or world == null or _sprite() == null or not is_instance_valid(bloomery):
+    if c == null or world == null or _sprite() == null:
         return
     if c.has_meta("walking") or world._work_animation(c) != "":
         _home_now()
         state = "rest"
         _left = randf_range(REST_MIN, REST_MAX)
+        return
+    if not is_instance_valid(bloomery) or (_away and _moved != _sprite()):
+        # The Bloomery is gone, or he was drawn anew in the middle of it: the
+        # walk or the bout went with the old one.
+        if _away:
+            _home_now()
+            state = "rest"
+            _left = randf_range(REST_MIN, REST_MAX)
+            _show(FACING, "idle")
         return
     var burst := bursting()
     if burst and state in ["rest", "to", "work"]:
@@ -197,6 +207,7 @@ func _walk(step: Vector2, done: Callable) -> void:
     if not sprite.has_meta("work_base"):
         sprite.set_meta("work_base", sprite.position)
     _away = true
+    _moved = sprite
     var to: Vector2 = sprite.get_meta("work_base") + step
     var way := to - sprite.position
     if not world.is_inside_tree() or way.length() < 1.0:

@@ -32,6 +32,7 @@ const TESTS := [
     "_test_furnace_work",
     "_test_furnace_flare",
     "_test_forge_sparks",
+    "_test_furnace_work_cut_short",
     "_test_pit_is_dug",
     "_test_smoke_follows_the_workers",
     "_test_village_breeze",
@@ -365,8 +366,9 @@ func _test_furnace_flare() -> void:
     _check("over the haze", flare.get_index() > bloomery.get_node("FurnaceHaze").get_index(), true)
     var picture := Sprite2D.new()
     bloomery.add_child(picture)
-    work._process(0.1)
-    _check("over the shed's picture made anew", flare.get_index() > picture.get_index(), true)
+    flare._process(0.1)
+    _check("the shed's picture made anew as the fire sinks: still over it",
+        [flare.heat > 0.0, flare.get_index() > picture.get_index()], [true, true])
     work._start_bout(FurnaceWork.TASKS[0])
     for i in 20:
         work._process(0.1)
@@ -402,6 +404,74 @@ func _test_forge_sparks() -> void:
     _check("the tongs: none", thrown.call().size(), 2)
     sparks[0]._process(FurnaceWork.ForgeSparks.LIFE.y)
     _check("and they go out", sparks[0].is_queued_for_deletion(), true)
+    _free(world)
+    _done()
+
+
+## His work cut short: world.gd steps him to other work, he is drawn anew, or the
+## Bloomery goes. None leaves him hammering, stuck on the way, or off his tile.
+func _test_furnace_work_cut_short() -> void:
+    var world = _world()
+    var bloomery := _place(world)
+    var m := _worker(world, "malcolm")
+    _go(world, "malcolm", "bloomery")
+    var work = m.get_node("FurnaceWork")
+    var sprite: AnimatedSprite2D = m.get_node("CharacterSprite")
+    var home := sprite.position
+    bloomery.get_node("FurnaceStack").set_burst(0.0)
+
+    # world.gd _step_work_sprite has him: its base, its tween.
+    work._start_bout(FurnaceWork.TASKS[0])
+    var theirs := create_tween()
+    theirs.tween_interval(60.0)
+    sprite.set_meta("work_tween", theirs)
+    var at := sprite.position
+    work._home_now()
+    _check("stepped to other work: left to it", [sprite.get_meta("work_tween") == theirs, theirs.is_valid(), sprite.position, sprite.get_meta("work_base")],
+        [true, true, at, home])
+    theirs.kill()
+    sprite.remove_meta("work_tween")
+    sprite.remove_meta("work_base")
+    sprite.position = home
+
+    # Drawn anew on the way to the anvil: the walk's callback never comes.
+    work._start_bout(FurnaceWork.TASKS[0])
+    work.state = "to"
+    var anew: AnimatedSprite2D = sprite.duplicate()
+    anew.position = home
+    anew.remove_meta("work_base")
+    m.remove_child(sprite)
+    sprite.free()
+    anew.name = "CharacterSprite"
+    m.add_child(anew)
+    work._process(0.1)
+    _check("drawn anew: he starts afresh, on his tile", [work.state, anew.position], ["rest", home])
+    work._left = 0.0
+    work._process(0.1)
+    _check("and goes back to work", work.state, "work")
+
+    # Drawn anew while he rests by the anvil: he does not stay idle for good.
+    work.state = "rest"
+    var again: AnimatedSprite2D = anew.duplicate()
+    again.position = home
+    again.remove_meta("work_base")
+    m.remove_child(anew)
+    anew.free()
+    again.name = "CharacterSprite"
+    m.add_child(again)
+    work._process(0.1)
+    work._left = 0.0
+    work._process(0.1)
+    _check("drawn anew at rest: he goes back to work too", work.state, "work")
+
+    # The Bloomery goes.
+    world.placed_objects.erase("bloomery")
+    bloomery.free()
+    work._process(0.1)
+    _check("no Bloomery: he stops, on his tile", [work.state, again.position, _anim(m)], ["rest", home, "east_idle"])
+    work._left = 0.0
+    work._process(0.1)
+    _check("and starts nothing", work.state, "rest")
     _free(world)
     _done()
 
