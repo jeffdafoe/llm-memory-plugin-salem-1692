@@ -6,6 +6,7 @@ import (
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/handlers"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/perception"
 )
 
 // labor_busy_test.go — LLM-1498 through the real commands: a hire and a timed job of the
@@ -149,45 +150,87 @@ func TestAcceptLandsAFinishedJobBeforeItJudgesThePay(t *testing.T) {
 	}
 }
 
-// Anne asks for work and turns to a short task. When it is over the employer is woken for
-// the offer again, once.
+// Anne asks for work and turns to a short task. When it is over, Prudence gets a second
+// turn for the same offer, though her first turn took the first wake up: she may still be in
+// that turn, or have ended it.
 func TestEmployerIsWokenWhenTheTaskIsOver(t *testing.T) {
-	w, stop := buildLaborWorld(t, "h1", "sc1", []laborActor{
-		{id: "anne", displayName: "Anne Walker", huddleID: "h1", worker: true},
-		{id: "prudence", displayName: "Prudence Ward", huddleID: "h1", coins: 50},
-	})
-	defer stop()
-	mustSend(t, w, func(world *sim.World) { handlers.RegisterLaborHandlers(world) })
-	now := time.Now().UTC()
-	if _, err := w.Send(sim.SolicitWork("anne", "Prudence Ward", 5, nil, 240, now)); err != nil {
-		t.Fatal(err)
-	}
-	wakes := func() (n int) {
-		for _, k := range warrantKindsOf(t, w, "prudence") {
-			if k == sim.WarrantKindLaborOffer {
-				n++
+	for _, tc := range []struct {
+		name       string
+		inHerTurn  bool // the task ends while the first turn still runs
+		stillThere bool // Anne is still in the conversation
+		want       int
+	}{
+		{"in the middle of her turn", true, true, 1},
+		{"after her turn", false, true, 1},
+		{"Anne has gone", false, false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, stop := buildLaborWorld(t, "h1", "sc1", []laborActor{
+				{id: "anne", displayName: "Anne Walker", huddleID: "h1", worker: true},
+				{id: "prudence", displayName: "Prudence Ward", huddleID: "h1", coins: 50},
+			})
+			defer stop()
+			mustSend(t, w, func(world *sim.World) { handlers.RegisterLaborHandlers(world) })
+			now := time.Now().UTC()
+			if _, err := w.Send(sim.SolicitWork("anne", "Prudence Ward", 5, nil, 240, now)); err != nil {
+				t.Fatal(err)
 			}
-		}
-		return n
-	}
-	over := func(world *sim.World) {
-		world.Actors["anne"].SourceActivity = &sim.SourceActivity{Kind: sim.SourceActivityStoke, StartedAt: now, Until: now.Add(time.Second)}
-	}
-	mustSend(t, w, over)
-	if completeAt(t, w, now.Add(2*time.Second)); wakes() != 1 {
-		t.Errorf("%d wakes while the first is not taken up, want 1", wakes())
-	}
-	// Prudence has had her turn while Anne was at it.
-	mustSend(t, w, func(world *sim.World) {
-		p := world.Actors["prudence"]
-		p.Warrants, p.WarrantedSince = nil, nil
-		over(world)
-	})
-	if wakes() != 0 {
-		t.Fatal("setup: her wake is still open")
-	}
-	completeAt(t, w, now.Add(2*time.Second))
-	if wakes() != 1 {
-		t.Errorf("%d wakes when the task is over, want 1", wakes())
+			turn := func(at time.Time) sim.TickAttemptID {
+				t.Helper()
+				if _, err := w.Send(sim.EvaluateReactors(at)); err != nil {
+					t.Fatal(err)
+				}
+				var id sim.TickAttemptID
+				mustSend(t, w, func(world *sim.World) {
+					if p := world.Actors["prudence"]; p.TickInFlight {
+						id = p.TickAttemptID
+					}
+				})
+				return id
+			}
+			offersWaking := func() (n int) {
+				for _, k := range warrantKindsOf(t, w, "prudence") {
+					if k == sim.WarrantKindLaborOffer {
+						n++
+					}
+				}
+				return n
+			}
+
+			mustSend(t, w, func(world *sim.World) {
+				world.Actors["anne"].SourceActivity = &sim.SourceActivity{Kind: sim.SourceActivityStoke, StartedAt: now, Until: now.Add(30 * time.Second)}
+			})
+			first := turn(now.Add(20 * time.Second))
+			if first == "" || offersWaking() != 0 {
+				t.Fatalf("setup: first turn %q, %d wakes left; want her in a turn that took the wake up", first, offersWaking())
+			}
+			end := func() {
+				if _, err := w.Send(sim.CompleteReactorTick("prudence", first, sim.TickResult{TerminalStatus: sim.TickStatusDone}, now.Add(25*time.Second))); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !tc.inHerTurn {
+				end()
+			}
+			if !tc.stillThere {
+				mustSend(t, w, func(world *sim.World) { world.Actors["anne"].CurrentHuddleID = "" })
+			}
+			completeAt(t, w, now.Add(31*time.Second))
+			if tc.inHerTurn {
+				end()
+			}
+			if got := offersWaking(); got != tc.want {
+				t.Fatalf("%d wakes for the offer when the task is over, want %d", got, tc.want)
+			}
+			if tc.want == 0 {
+				return
+			}
+			if turn(now.Add(90*time.Second)) == "" {
+				t.Error("the second wake gave her no turn")
+			}
+			if got := perception.PendingLaborOffers(perception.Build(w.Published(), "prudence", nil)); len(got) != 1 {
+				t.Errorf("in that turn %d offers await her answer, want 1", len(got))
+			}
+		})
 	}
 }

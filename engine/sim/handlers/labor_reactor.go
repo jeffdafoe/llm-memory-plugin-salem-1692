@@ -41,7 +41,7 @@ func handleLaborOfferReceivedWarrants(w *sim.World, evt sim.Event) {
 	if !ok {
 		return
 	}
-	stampLaborOffer(w, offer, offer.EventID(), offer.RootEventID(), offer.At)
+	stampLaborOffer(w, offer, 0, offer.EventID(), offer.RootEventID(), offer.At)
 }
 
 // handleTaskDoneLaborOffer wakes the employer again when the worker who offered to work
@@ -65,18 +65,19 @@ func handleTaskDoneLaborOffer(w *sim.World, evt sim.Event) {
 	if o == nil {
 		return
 	}
-	// The offer as it was first told. The new wake keeps its LaborID as the dedup key, so
-	// it adds nothing to a first one that has not been taken up yet.
+	// The offer as it was first told, with the event that freed it: that is the new wake's
+	// dedup key, because the first wake's key is spent.
 	again := &sim.LaborOfferReceived{
 		LaborID: o.ID, WorkerID: o.WorkerID, EmployerID: o.EmployerID, InitiatedBy: o.InitiatedBy,
 		Reward: o.Reward, RewardItems: o.RewardItems, DurationMin: o.DurationMin, StartsAt: o.StartsAt,
 		SceneID: o.SceneID, HuddleID: o.HuddleID, ExpiresAt: o.ExpiresAt, At: at,
 	}
-	stampLaborOffer(w, again, evt.EventID(), evt.RootEventID(), at)
+	stampLaborOffer(w, again, evt.EventID(), evt.EventID(), evt.RootEventID(), at)
 }
 
 // stampLaborOffer puts the offer to its responder as a warrant, caused by the given event.
-func stampLaborOffer(w *sim.World, offer *sim.LaborOfferReceived, eventID, rootID sim.EventID, at time.Time) {
+// taskDone is LaborOfferWarrantReason.TaskDone: zero for the first wake.
+func stampLaborOffer(w *sim.World, offer *sim.LaborOfferReceived, taskDone, eventID, rootID sim.EventID, at time.Time) {
 	responderID := offer.Responder()
 	initiatorID := offer.InitiatedBy
 	if initiatorID == "" {
@@ -110,6 +111,7 @@ func stampLaborOffer(w *sim.World, offer *sim.LaborOfferReceived, eventID, rootI
 			RewardItems: offer.RewardItems,
 			DurationMin: offer.DurationMin,
 			ExpiresAt:   offer.ExpiresAt,
+			TaskDone:    taskDone,
 		},
 		SourceEventID: eventID,
 		RootEventID:   rootID,

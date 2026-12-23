@@ -26,12 +26,21 @@ func TestBusyWorkersOfferHasNoAnswerTools(t *testing.T) {
 	if _, err := w.Send(cmd); err != nil {
 		t.Fatal(err)
 	}
-	for _, busy := range []bool{false, true, false} {
+	for _, task := range []struct {
+		name   string
+		endsIn time.Duration // 0 for no task
+		busy   bool
+	}{
+		{"free", 0, false},
+		{"at a mend", time.Hour, true},
+		{"a mend that is over and not swept", -time.Millisecond, false},
+	} {
+		busy := task.busy
 		if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 			world.Actors["lewis"].SourceActivity = nil
-			if busy {
+			if task.endsIn != 0 {
 				now := time.Now().UTC()
-				world.Actors["lewis"].SourceActivity = &sim.SourceActivity{Kind: sim.SourceActivityRepair, ObjectID: "apothecary", StartedAt: now, Until: now.Add(time.Hour)}
+				world.Actors["lewis"].SourceActivity = &sim.SourceActivity{Kind: sim.SourceActivityRepair, ObjectID: "apothecary", StartedAt: now.Add(-time.Hour), Until: now.Add(task.endsIn)}
 			}
 			return nil, nil
 		}}); err != nil {
@@ -39,7 +48,7 @@ func TestBusyWorkersOfferHasNoAnswerTools(t *testing.T) {
 		}
 		tools := advertisedTo(t, r, w, "lewis")
 		if tools["accept_work"] == busy || tools["decline_work"] == busy {
-			t.Errorf("busy = %v: accept_work %v, decline_work %v", busy, tools["accept_work"], tools["decline_work"])
+			t.Errorf("%s: accept_work %v, decline_work %v, want %v", task.name, tools["accept_work"], tools["decline_work"], !busy)
 		}
 	}
 }

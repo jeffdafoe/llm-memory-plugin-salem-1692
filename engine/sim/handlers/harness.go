@@ -907,7 +907,7 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 						transcript = append(transcript, toolResultMsg(call.ID, "[error: answer_refused] your answer to that work offer did not go through, and answering again will not change that this turn — nobody was hired. Say a brief word or call done()."))
 						continue
 					}
-					transcript = append(transcript, toolResultMsg(call.ID, "[error: already_answered] you already answered that work offer this turn — it is settled (they are at the work now, or you declined it); do not answer again, say a brief word or call done()."))
+					transcript = append(transcript, toolResultMsg(call.ID, "[error: already_answered] you already answered that work offer this turn, and your answer stands — do not answer it again, say a brief word or call done()."))
 					continue
 				}
 				resolvedLaborThisTick[id] = false

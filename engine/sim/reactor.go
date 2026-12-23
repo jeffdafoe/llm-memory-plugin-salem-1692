@@ -433,11 +433,23 @@ type LaborOfferWarrantReason struct {
 	RewardItems []ItemKindQty
 	DurationMin int
 	ExpiresAt   time.Time
+	// TaskDone is set on the second wake for an offer: the event that ended the timed
+	// task which had kept its work from beginning (LLM-1498).
+	TaskDone EventID
 }
 
-func (LaborOfferWarrantReason) isWarrantReason()             {}
-func (LaborOfferWarrantReason) Kind() WarrantKind            { return WarrantKindLaborOffer }
-func (r LaborOfferWarrantReason) DedupDiscriminator() uint64 { return uint64(r.LaborID) }
+func (LaborOfferWarrantReason) isWarrantReason()  {}
+func (LaborOfferWarrantReason) Kind() WarrantKind { return WarrantKindLaborOffer }
+
+// DedupDiscriminator is the offer's id for the first wake. The second one has a key of its
+// own: the first was taken up by a turn that could not answer, and a key taken up within
+// recentlyConsumedTTL is dropped. The high bit keeps the two number ranges apart.
+func (r LaborOfferWarrantReason) DedupDiscriminator() uint64 {
+	if r.TaskDone != 0 {
+		return 1<<63 | uint64(r.TaskDone)
+	}
+	return uint64(r.LaborID)
+}
 
 // LaborSettledWarrantReason surfaces a PAID labor completion to each party's
 // next perception (LLM-498). settleCompletedLabor transfers the reward at the
