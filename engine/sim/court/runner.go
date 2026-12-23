@@ -38,9 +38,10 @@ import (
 // RecordStore is the durable record the read tools query (agent_action_log,
 // through pg.ActionLogRepo). Retained indefinitely.
 type RecordStore interface {
-	// LoadDayEvents: an actor's own rows plus the speech overheard in the
-	// conversations they were part of, in [start, end).
-	LoadDayEvents(ctx context.Context, actorID sim.ActorID, start, end time.Time) ([]sim.SimDayEvent, error)
+	// LoadPersonEvents: a villager's own rows, the speech overheard in the conversations
+	// they were part of, and the rows of others that brought them goods or coins (LLM-1513),
+	// in [start, end).
+	LoadPersonEvents(ctx context.Context, id sim.ActorID, name string, start, end time.Time) ([]sim.SimDayEvent, error)
 	// LoadDealingsBetween: every conversation both were part of, plus each one's
 	// rows naming the other, in [start, end), at most limit rows.
 	LoadDealingsBetween(ctx context.Context, a, b sim.ActorID, aName, bName string, start, end time.Time, limit int) ([]sim.SimDayEvent, error)
@@ -48,8 +49,8 @@ type RecordStore interface {
 	// day before it, and those that others' rows name. A traveler has no actor id in the
 	// record (LLM-1505).
 	LoadTravelerNames(ctx context.Context, start, end time.Time) ([]string, error)
-	// LoadTravelerEvents: LoadDayEvents for the traveler with these names, plus the rows
-	// of others that name him.
+	// LoadTravelerEvents: the same for the traveler with these names, with every row of
+	// others that names him.
 	LoadTravelerEvents(ctx context.Context, names []string, start, end time.Time) ([]sim.SimDayEvent, error)
 	// LoadTravelerDealings: LoadDealingsBetween for a traveler and a villager.
 	LoadTravelerDealings(ctx context.Context, names []string, villager sim.ActorID, villagerName string, start, end time.Time, limit int) ([]sim.SimDayEvent, error)

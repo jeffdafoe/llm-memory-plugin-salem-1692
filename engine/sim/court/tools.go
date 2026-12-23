@@ -36,7 +36,7 @@ const (
 var toolSpecs = []llm.ToolSpec{
 	{
 		Name:        "read_record",
-		Description: "Read the village's record for one person, a villager or a traveler, over a span of days: everything they did (what they paid, sold, handed over, gathered, ate, where they went) and every word said in the conversations they were part of, by them and by others. With `with`, only what passed between the two of them: the conversations both were in, and each one's dealings naming the other — and after it, the orders still open between them now, whatever the dates, each with its number: what was paid, what is not yet handed over, and when each order runs out and gives its coin back on its own. The record does not say which order a handover was for; the open orders do. A traveler who came through the village can be read too, also after he has left, by his name with or without his trade: the answer says that he is a traveler, and has what he did, what was said where he was, and what others did with him. Dates are village dates, YYYY-MM-DD, both days included; at most 7 days at a time. With no dates, today and the two days before. A long record comes in parts: the answer says how many there are, and you read the others with `part`.",
+		Description: "Read the village's record for one person, a villager or a traveler, over a span of days: everything they did (what they paid, sold, handed over, gathered, ate, where they went), every word said in the conversations they were part of, by them and by others, and what others handed over, gave, paid or paid back to them. Each line begins with the one who did it, so a sale can have two lines: one says that the buyer paid, the other that the seller handed over the goods. A meal eaten on the spot, and several goods bought together, are handed over as they are paid and have no line for it, so there a payment alone does not show that nothing came. With `with`, only what passed between the two of them: the conversations both were in, and each one's dealings naming the other — and after it, the orders still open between them now, whatever the dates, each with its number: what was paid, what is not yet handed over, and when each order runs out and gives its coin back on its own. The record does not say which order a handover was for; the open orders do. A traveler who came through the village can be read too, also after he has left, by his name with or without his trade: the answer says that he is a traveler, and has what he did, what was said where he was, and what others did with him. Dates are village dates, YYYY-MM-DD, both days included; at most 7 days at a time. With no dates, today and the two days before. A long record comes in parts: the answer says how many there are, and you read the others with `part`.",
 		Schema: json.RawMessage(`{
             "type": "object",
             "properties": {
@@ -389,7 +389,7 @@ func (s *session) readRecord(ctx context.Context, person, with, from, to string,
 		if who.traveler != nil {
 			events, err = s.r.records.LoadTravelerEvents(ctx, who.traveler, start, end)
 		} else {
-			events, err = s.r.records.LoadDayEvents(ctx, who.id, start, end)
+			events, err = s.r.records.LoadPersonEvents(ctx, who.id, who.name, start, end)
 		}
 		header = "The record of " + who.heading()
 	}

@@ -81,7 +81,7 @@ func (f *fakeRecords) LoadCourtRecord(_ context.Context, _ sim.CourtCaseID) (sim
 	return *f.record, true, nil
 }
 
-func (f *fakeRecords) LoadDayEvents(_ context.Context, _ sim.ActorID, start, _ time.Time) ([]sim.SimDayEvent, error) {
+func (f *fakeRecords) LoadPersonEvents(_ context.Context, _ sim.ActorID, _ string, start, _ time.Time) ([]sim.SimDayEvent, error) {
 	f.mu.Lock()
 	f.days++
 	f.mu.Unlock()
