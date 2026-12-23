@@ -39,7 +39,9 @@ func livedInVillage(t *testing.T) *integrationFixture {
 	f := newFixture(t)
 	seedVillageMap(t, f)
 	ids := strings.NewReplacer("{player}", starterPlayer, "{traveler}", starterTraveler, "{castle}", starterCastle,
-		"{tree}", starterTree, "{fence}", starterFence, "{duck}", starterMoatDuck, "{tent}", starterTent)
+		"{tree}", starterTree, "{fence}", starterFence, "{duck}", starterMoatDuck, "{tent}", starterTent,
+		"{playerlook}", string(sim.OutfitSpriteID(starterPlayer)), "{oldlook}", string(sim.OutfitSpriteID("someone gone")),
+		"{villagerlook}", string(sim.OutfitSpriteID("a villager")))
 	at := func(x, y int) string { // the middle of a tile
 		p := sim.TilePos{X: x, Y: y}.Center()
 		return fmt.Sprintf("%v, %v", p.X, p.Y)
@@ -56,6 +58,22 @@ func livedInVillage(t *testing.T) *integrationFixture {
 		`INSERT INTO village_object (id, asset_id, x, y, placed_by, display_name, owner_actor_id)
 		 SELECT '{tent}', id, ` + at(69, 123) + `, '', 'Tentname', '{player}' FROM asset WHERE name = 'Smithy' LIMIT 1`,
 		`INSERT INTO structure (id, display_name) VALUES ('{tent}', 'Tentname')`,
+		// Looks made for one actor: a player's, one that nobody wears any more, and a
+		// villager's. And looks of the game: one that only a player wears, and one that
+		// nobody does.
+		`INSERT INTO npc_sprite (id, name, sheet, frame_width, frame_height) VALUES
+		   ('{playerlook}', 'Playerlook', 'res://assets/p.png', 1, 1),
+		   ('{oldlook}', 'Oldlook', 'res://assets/p.png', 1, 1),
+		   ('{villagerlook}', 'Villagerlook', 'res://assets/p.png', 1, 1),
+		   ('00000000-0000-4000-8000-0000000000c2', 'Stocklook', 'res://assets/p.png', 1, 1),
+		   ('00000000-0000-4000-8000-0000000000c3', 'Unwornlook', 'res://assets/p.png', 1, 1)`,
+		`INSERT INTO npc_sprite_animation (sprite_id, direction, animation, row_index, frame_count, frame_rate)
+		 VALUES ('{playerlook}', 'south', 'idle', 0, 1, 1)`,
+		`UPDATE actor SET sprite_id = '{playerlook}' WHERE id = '{player}'`,
+		`UPDATE actor SET sprite_id = '{villagerlook}'
+		 WHERE id = (SELECT id FROM actor WHERE login_username IS NULL ORDER BY id LIMIT 1)`,
+		`INSERT INTO actor (id, display_name, current_x, current_y, login_username, sprite_id)
+		 VALUES ('00000000-0000-4000-8000-0000000000c4', 'Playertwo', 69, 123, 'secondlogin', '00000000-0000-4000-8000-0000000000c2')`,
 		// A building and a tree in bought art; the building has a moat with a duck.
 		`INSERT INTO asset (id, name, category, is_obstacle) VALUES ('{castle}', 'Blue Castle', 'structure', true), ('{tree}', 'Tree 1', 'tree', true)`,
 		`INSERT INTO asset_state (asset_id, state, sheet, src_x, src_y, src_w, src_h) VALUES
@@ -90,6 +108,13 @@ func livedInVillage(t *testing.T) *integrationFixture {
 		   ('00000000-0000-4000-8000-0000000000b1', '{traveler}', NULL), ('00000000-0000-4000-8000-0000000000b2', 'gone', NULL),
 		   ('00000000-0000-4000-8000-0000000000b3', NULL, '{tent}'), ('00000000-0000-4000-8000-0000000000b4', NULL, '00000000-0000-4000-8000-0000000000b3')) n (id, owner, parent)`,
 		`INSERT INTO object_refresh (object_id, amount, attribute, refresh_mode) VALUES ('00000000-0000-4000-8000-0000000000b4', -1, 'hunger', 'continuous')`,
+		// What the migrations that dropped bought buildings kept, as they make it.
+		`CREATE TABLE llm1295_dropped_asset (asset_id uuid PRIMARY KEY)`,
+		`CREATE TABLE llm1299_dropped_asset (asset_id uuid PRIMARY KEY, snapshot jsonb NOT NULL)`,
+		`CREATE TABLE llm1309_dropped_asset (asset_id uuid PRIMARY KEY, snapshot jsonb NOT NULL)`,
+		`INSERT INTO llm1295_dropped_asset VALUES ('{castle}')`,
+		`INSERT INTO llm1299_dropped_asset VALUES ('{castle}', '{"asset": "` + starterSecret + `"}')`,
+		`INSERT INTO llm1309_dropped_asset VALUES ('{castle}', '{"asset": "` + starterSecret + `"}')`,
 		// A name in a text that is copied.
 		`UPDATE village_object SET display_name = 'Someone at Home' WHERE id = '{fence}'`,
 		`UPDATE village_object SET placed_by = 'home' WHERE id = '{fence}'`,
@@ -141,8 +166,8 @@ func TestIntegration_StarterVillage(t *testing.T) {
 	if mapDigest(t, live) != before {
 		t.Error("the export changed the village it read")
 	}
-	for _, word := range []string{starterSecret, "Playername", "playerlogin", "Travelername", "Tentname", "Lostname", "Castlename",
-		"Moatduck", "Blue Castle", "tiny-swords", "wendy", "secret_token", "agent_ticks_paused", "court_request_mail_to"} {
+	for _, word := range []string{starterSecret, "Playername", "playerlogin", "Playertwo", "secondlogin", "Playerlook", "Oldlook",
+		"Travelername", "Tentname", "Lostname", "Castlename", "dropped_asset", "Moatduck", "Blue Castle", "tiny-swords", "wendy", "secret_token", "agent_ticks_paused", "court_request_mail_to"} {
 		if bytes.Contains(v.SQL, []byte(word)) {
 			t.Errorf("the copy has %q in it", word)
 		}
@@ -188,6 +213,7 @@ func TestIntegration_StarterVillage(t *testing.T) {
 		{"assets with no state", `SELECT count(*) FROM asset a WHERE NOT EXISTS (SELECT 1 FROM asset_state s WHERE s.asset_id = a.id)`, 0},
 		{"the moat is grass", `SELECT get_byte(data, 134 * 220 + 140) FROM village_terrain`, int(sim.TerrainLightGrass)},
 		{"other water stays", `SELECT get_byte(data, 100 * 220 + 5) FROM village_terrain`, int(sim.TerrainShallowWater)},
+		{"looks of a villager and of the game", `SELECT count(*) FROM npc_sprite WHERE name IN ('Villagerlook', 'Stocklook', 'Unwornlook')`, 3},
 		{"needs above zero", `SELECT count(*) FROM actor_need WHERE value <> 0`, 0},
 		{"villagers with stock", `SELECT count(*) FROM actor_inventory WHERE quantity = 3 AND bought_from IS NULL`, 44},
 		{"sources not full", `SELECT count(*) FROM object_refresh WHERE available_quantity <> max_quantity`, 0},
