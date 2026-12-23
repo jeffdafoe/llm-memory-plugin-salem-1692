@@ -369,6 +369,7 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	// offers (both are "someone wants my answer"); the worker affordance cue
 	// follows so a free worker sees the option to offer their labor.
 	renderLaborOffersIdle(&ephemeral, p.LaborOffersForMe, p.Actor.Coins, p.SubjectProducesGoods, p.IdleHand, nameOf, p.ItemNouns)
+	renderLaborOffersWaiting(&ephemeral, p.LaborOffersWaiting, nameOf, p.ItemNouns)
 	renderLaborAffordance(&ephemeral, p.CanSolicitWork, p.SolicitableEmployers, solicitStartsClause(&p, nameOf), nameOf)
 	// LLM-346: the hiring-side twin of the affordance above. Sits immediately after
 	// it so the two mints of the labor market read as one pair — offer your labor,
@@ -1517,29 +1518,7 @@ func renderInFlightMove(m InFlightMoveView) string {
 // activity: "gathering" for a harvest, and eat/drink/rest for a refresh keyed on
 // the eased need (falling back to "busy" for an unknown attribute). LLM-69.
 func sourceActivityVerb(v InFlightSourceActivityView) string {
-	switch v.Kind {
-	case sim.SourceActivityHarvest:
-		return "gathering"
-	case sim.SourceActivityMilk:
-		return "milking"
-	case sim.SourceActivityRepair:
-		return "mending"
-	case sim.SourceActivityService:
-		return "servicing the equipment"
-	case sim.SourceActivityStoke:
-		return "tending the fire"
-	case sim.SourceActivityBake:
-		return "baking bread"
-	}
-	switch v.Attribute {
-	case "hunger":
-		return "eating"
-	case "thirst":
-		return "drinking"
-	case "tiredness":
-		return "resting"
-	}
-	return "busy"
+	return sim.SourceActivityVerb(v.Kind, v.Attribute)
 }
 
 // sourceActivityPhrase is the bare "<verb> at <source>" clause shared by the
@@ -4542,6 +4521,26 @@ func renderLaborOffersIdle(b *strings.Builder, offers []LaborOfferView, employer
 		b.WriteString("For an offer you can afford, respond with accept_work or decline_work, passing the offer id as labor_id and the words you speak aloud in say; decline_work the ones you cannot pay. Do not reply with the speak tool: speaking ends your turn, and the offer would go unanswered.\n")
 	case anyAffordable:
 		b.WriteString("Respond with accept_work or decline_work, passing the offer id as labor_id and the words you speak aloud in say. Do not reply with the speak tool: speaking ends your turn, and the offer would go unanswered.\n")
+	}
+}
+
+// renderLaborOffersWaiting renders the offers of work now that nobody can take up yet,
+// because the worker is at a timed task (LLM-1498). No offer id and no tool: accept_work
+// would be refused, and the section above, which asks for an answer, does not carry them.
+func renderLaborOffersWaiting(b *strings.Builder, offers []WaitingLaborOfferView, nameOf func(sim.ActorID) string, nouns itemNouns) {
+	if len(offers) == 0 {
+		return
+	}
+	b.WriteString("## Work that cannot begin yet\n")
+	for _, o := range offers {
+		pay, length := formatOfferPayment(o.Reward, o.RewardItems, nouns), humanizeWorkMinutes(o.DurationMin)
+		if o.EmployerInitiated {
+			fmt.Fprintf(b, "%s has asked you to do a job for them — %s for about %s of work. You are %s just now: finish that first, and tell them you are free when it is done.\n",
+				nameOf(o.Employer), pay, length, o.Task)
+			continue
+		}
+		fmt.Fprintf(b, "%s offers to do a job for you for %s — about %s of work. They are %s just now, so they can begin nothing else yet: ask them again when they are done.\n",
+			nameOf(o.Worker), pay, length, o.Task)
 	}
 }
 

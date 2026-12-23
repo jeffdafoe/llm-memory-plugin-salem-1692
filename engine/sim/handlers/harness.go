@@ -521,8 +521,10 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 	// fixes for the pay-offer family (LLM-104); the labor mirror keys on the labor id,
 	// shared across accept_work/decline_work, and records on first attempt regardless
 	// of outcome (the first answer resolves the offer to working/declined/terminal, so
-	// any second answer to the same id this tick is provably useless).
-	resolvedLaborThisTick := map[LenientID]struct{}{}
+	// any second answer to the same id this tick is provably useless). The value is
+	// whether the answer went through: a refused one (a guest of the party, a worker at
+	// a timed task) left the offer standing, and must not be told as settled (LLM-1498).
+	resolvedLaborThisTick := map[LenientID]bool{}
 	// resolvedLedgerThisTick holds the LedgerID of every pay-offer this actor has
 	// ANSWERED this tick via the resolution family (accept_pay / decline_pay /
 	// counter_pay / withdraw_pay) — a call that succeeded. A successful answer moves
@@ -898,13 +900,17 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 			// the labor id alone, shared across the pair, recorded on first attempt
 			// regardless of outcome.
 			if id, ok := laborResolutionID(vc); ok {
-				if _, dup := resolvedLaborThisTick[id]; dup {
+				if settled, dup := resolvedLaborThisTick[id]; dup {
 					observationOnly = false
 					result.ToolsFailedRejected = append(result.ToolsFailedRejected, call.Name)
+					if !settled {
+						transcript = append(transcript, toolResultMsg(call.ID, "[error: answer_refused] your answer to that work offer did not go through, and answering again will not change that this turn — nobody was hired. Say a brief word or call done()."))
+						continue
+					}
 					transcript = append(transcript, toolResultMsg(call.ID, "[error: already_answered] you already answered that work offer this turn — it is settled (they are at the work now, or you declined it); do not answer again, say a brief word or call done()."))
 					continue
 				}
-				resolvedLaborThisTick[id] = struct{}{}
+				resolvedLaborThisTick[id] = false
 			}
 
 			// ZBBS-HOME-414: tool-agnostic same-tick identical-call guard for the
@@ -990,6 +996,9 @@ func (h *Harness) RunTick(ctx context.Context, w *sim.World, job tickJob) (resul
 				} else if key, keyed := failedResolutionKey(vc); keyed {
 					failedResolutionThisTick[key] = struct{}{}
 				}
+			}
+			if id, ok := laborResolutionID(vc); ok && outcome.success {
+				resolvedLaborThisTick[id] = true
 			}
 			// LLM-1417: a gift that this call ended, or found ended already, leaves the
 			// redrawn prompt in the same way. It is kept apart from

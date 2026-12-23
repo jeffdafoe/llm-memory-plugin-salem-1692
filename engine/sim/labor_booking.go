@@ -126,6 +126,26 @@ func upForPromisedJob(w *World, a *Actor, now time.Time) *LaborOffer {
 	return PromisedJobUpFor(w.LaborLedger, a.ID, now, w.Settings.LaborBookingWakeLead)
 }
 
+// HireDueBefore returns a job that workerID has taken and that begins before by: one he was
+// sent to, or one booked for an opening ahead of it. Nil when there is none. A task that
+// runs until by would keep him from it (LLM-1498: a bake, which lasts until dusk). It takes
+// the ledger for the reason PromisedJobUpFor does: perception asks it too.
+func HireDueBefore(ledger map[LaborID]*LaborOffer, workerID ActorID, by time.Time) *LaborOffer {
+	var best *LaborOffer
+	for _, o := range ledger {
+		if o == nil || o.WorkerID != workerID {
+			continue
+		}
+		if o.State != LaborStateEnRoute && (o.State != LaborStateBooked || !o.StartsAt.Before(by)) {
+			continue
+		}
+		if best == nil || o.ID < best.ID {
+			best = o
+		}
+	}
+	return best
+}
+
 // workerBooking returns the job workerID has promised and not begun, or nil. The mints
 // allow one at a time; the lowest LaborID wins if more ever appear, for determinism.
 // World-goroutine-only.

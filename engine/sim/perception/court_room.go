@@ -72,6 +72,7 @@ func quietForCourt(p *Payload) {
 	}
 	// Work for pay, asked for or offered.
 	p.LaborOffersForMe = nil
+	p.LaborOffersWaiting = nil
 	p.CanSolicitWork = false
 	p.SolicitableEmployers = nil
 	p.HireableWorkers = nil

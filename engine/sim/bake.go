@@ -140,6 +140,11 @@ func StartOrJoinBake(actorID ActorID, say string, hasNewNews bool, now time.Time
 			if ShiftStartsBeforeDusk(actor.ScheduleStartMin, actor.ScheduleEndMin, nowMinute, dusk) {
 				return nil, ModelFacingError{Msg: BakeRefusedShiftStartsBeforeDusk}
 			}
+			// LLM-1498: nor does a hired hand bake through the job he has taken. The
+			// perception cue is withheld on the same facts.
+			if laborPinsWorker(w, actor, now) || HireDueBefore(w.LaborLedger, actorID, doneAt) != nil {
+				return nil, ModelFacingError{Msg: BakeRefusedHired}
+			}
 
 			// A stale session — its initiator lost the bake by some non-completion path,
 			// or its window has already passed — self-heals here so it can never orphan
@@ -320,6 +325,10 @@ func homeBakeInitiatorSet(w *World) map[StructureID]ActorID {
 	}
 	return out
 }
+
+// BakeRefusedHired is the model-facing refusal to a hand who has a job to go to before the
+// loaves would be done (LLM-1498).
+const BakeRefusedHired = "you have taken work for pay, and the baking would keep you from it until dusk — see the job through first."
 
 // BakeRefusedShiftStartsBeforeDusk is the model-facing refusal when a bake would
 // run into the actor's own shift (LLM-650). Exported so the tests pin the reason,
