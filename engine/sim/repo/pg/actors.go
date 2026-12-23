@@ -1831,6 +1831,8 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 		if err != nil {
 			return fmt.Errorf("pg actors SaveSnapshot: actor id=%s: %w", a.ID, err)
 		}
+		// A keeper up for a knock is saved as the sleeper he was (LLM-18).
+		state, sleepingUntil, insideRoomID := a.SavedRest()
 		if _, err := tx.Exec(ctx, upsertSQLA,
 			string(a.ID),                                 // $1 id
 			a.DisplayName,                                // $2 display_name
@@ -1838,7 +1840,7 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 			a.Pos.Y,                                      // $4 current_y
 			nilOnEmpty(string(a.InsideStructureID)),      // $5 inside_structure_id
 			nilOnEmpty(string(a.CurrentHuddleID)),        // $6 current_huddle_id
-			nilOnZero(int64(a.InsideRoomID)),             // $7 inside_room_id
+			nilOnZero(int64(insideRoomID)),               // $7 inside_room_id
 			nilOnEmpty(string(a.HomeStructureID)),        // $8 home_structure_id
 			nilOnEmpty(string(a.WorkStructureID)),        // $9 work_structure_id
 			a.Coins,                                      // $10 coins
@@ -1849,9 +1851,9 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 			intPtrToSQL(a.ScheduleEndMin),                // $15 schedule_end_minute
 			a.LastTickedAt,                               // $16 last_agent_tick_at
 			a.BreakUntil,                                 // $17 break_until
-			a.SleepingUntil,                              // $18 sleeping_until
+			sleepingUntil,                                // $18 sleeping_until
 			int64(a.MoveAttemptCounter),                  // $19 move_attempt_counter
-			string(a.State),                              // $20 sim_state
+			string(state),                                // $20 sim_state
 			nilOnEmpty(string(a.SpriteID)),               // $21 sprite_id (nullable uuid)
 			facing,                                       // $22 facing (validated above)
 			actorGen,                                     // $23 snapshot_gen

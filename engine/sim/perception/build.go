@@ -726,6 +726,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 		p.TurnInChoice = buildTurnInChoice(snap, actorSnap, p.Surroundings.HuddleMembers)
 	}
 	p.KeeperLodging = buildKeeperLodgingView(snap, actorSnap, p.Surroundings.HuddleMembers)
+	p.KnockWake = buildKnockWake(snap, actorSnap, p.Surroundings.HuddleMembers, p.KeeperLodging)
 	// The held-lodger signal is informational, like "## Your inn" — ungated by
 	// location so a keeper affirms a settled guest wherever they meet (LLM-38).
 	// It keys off KeeperLodging, so it inherits the LLM-22 awake-peer gate: a
@@ -3737,13 +3738,14 @@ func snapshotStructureHasWorker(snap *sim.Snapshot, stID sim.StructureID) bool {
 // StateSleeping disqualifies (an innkeeper sleeps AT the inn, so an abed keeper
 // reads shut — LLM-126), but a keeper briefly on break (StateResting) still
 // counts (the business is open, just quiet). A worker who has wandered off is
-// not present, so the business reads shut.
+// not present, so the business reads shut. A keeper who is up only for a knock counts
+// as asleep (TendingState, LLM-18).
 func snapshotKeeperPresent(snap *sim.Snapshot, stID sim.StructureID) bool {
 	if snap == nil {
 		return false
 	}
 	for _, w := range snap.Actors {
-		if w == nil || w.WorkStructureID != stID || w.State == sim.StateSleeping {
+		if w == nil || w.WorkStructureID != stID || w.TendingState() == sim.StateSleeping {
 			continue
 		}
 		if actorAtStructure(snap, w, stID) {

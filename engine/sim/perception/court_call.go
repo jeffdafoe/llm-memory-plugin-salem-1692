@@ -118,6 +118,7 @@ func applyCourtCall(p *Payload, snap *sim.Snapshot, a *sim.ActorSnapshot) {
 	p.EveningLeisure = nil
 	p.SummonsForYou = nil // a neighbor's messenger gives way to the Magistrate
 	p.TurnInChoice = nil
+	p.KnockWake = nil
 	p.BakeChoice = nil
 	p.Restocking = nil
 	p.FarmUpkeep = p.FarmUpkeep.LossOnly() // the errand goes, the loss stays (LLM-1005)

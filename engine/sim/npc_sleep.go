@@ -211,6 +211,12 @@ func npcSleepHere(w *World, a *Actor, now time.Time) bool {
 	if upForPromisedJob(w, a, now) != nil {
 		return false
 	}
+	// One whom a knock got up goes back to bed when he is done at the door, at any hour:
+	// it is the same sleep, and a keeper who sleeps by day is outside the bed hours
+	// (LLM-18).
+	if sleepWaitsHere(w, a, now) {
+		return !attendsKnock(w, a, now)
+	}
 	switch npcSleepArmFor(w, a, now) {
 	case npcSleepArmAnytime:
 		return true
@@ -386,6 +392,10 @@ func npcMayTurnIn(w *World, a *Actor, now time.Time) bool {
 	if upForPromisedJob(w, a, now) != nil {
 		return false
 	}
+	// Back to the bed that a knock got him out of, at any hour (LLM-18).
+	if sleepWaitsHere(w, a, now) {
+		return true
+	}
 	inWindow, ok := inVoluntaryNightWindow(w, now)
 	return ok && inWindow
 }
@@ -465,6 +475,13 @@ func executeNPCSleep(w *World, a *Actor, now time.Time) bool {
 		maxHours = DefaultNPCSleepMaxDurationHours
 	}
 	wakeAt := now.Add(time.Duration(maxHours) * time.Hour)
+	// After a knock the sleep goes on and ends when it would have ended. Its mark stays,
+	// so that no second knock wakes him. In another bed it is a new sleep (LLM-18).
+	if sleepWaitsHere(w, a, now) {
+		wakeAt = a.KnockWake.Until
+	} else {
+		a.KnockWake = nil
+	}
 	a.SleepingUntil = &wakeAt
 	stamp := now
 	a.LastTirednessRecoveryAt = &stamp
@@ -575,6 +592,7 @@ func speakRetireFarewell(w *World, a *Actor, now time.Time) {
 // where its notices are asked for. now is the wake instant.
 func wakeNPC(w *World, a *Actor, now time.Time) {
 	a.SleepingUntil = nil
+	a.KnockWake = nil // the sleep is over (wakeKeeperForKnock sets it anew)
 	a.LastTirednessRecoveryAt = nil
 	a.InsideRoomID = 0
 	a.State = StateIdle
@@ -798,6 +816,11 @@ func WakeExpiredNPCSleepers(now time.Time) Command {
 			nowMinute := localMinuteOfDay(w, now)
 			woken := 0
 			for _, a := range w.Actors {
+				// LLM-18: up for a knock when the sleep would have ended. He is up for
+				// the day now, and his house is open.
+				if kw := a.UpForKnock(); kw != nil && sleepIsOver(w, a, kw, now) {
+					a.KnockWake = nil
+				}
 				if !isAgentNPC(a) || a.SleepingUntil == nil {
 					continue
 				}

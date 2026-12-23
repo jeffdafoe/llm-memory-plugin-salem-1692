@@ -1023,6 +1023,10 @@ type Actor struct {
 	BreakUntil    *time.Time
 	SleepingUntil *time.Time
 
+	// KnockWake is set while a knock has interrupted this sleep, and stays when he is
+	// back in bed, until the sleep really ends (knock_wake.go). Not saved: SavedRest.
+	KnockWake *KnockWake
+
 	// EstateRateAssessedAt is when the constable last assessed this purse for the
 	// estate rate (estate_rate.go) — the stamp that makes the levy once per
 	// game-day, and the ONLY state the collection keeps (no owed balance: the due
@@ -2034,6 +2038,10 @@ type ActorSnapshot struct {
 
 	// SleepingUntil mirrors Actor.SleepingUntil; zero when awake.
 	SleepingUntil time.Time
+
+	// UpForKnock is the knock that has this keeper out of bed now (Actor.UpForKnock),
+	// nil for everybody else. The house is not open then (TendingState).
+	UpForKnock *KnockWake
 
 	// Editor read-path config — mirrors the live Actor's anchors + schedules
 	// at snapshot time so the client read surface (httpapi AgentDTO) can show

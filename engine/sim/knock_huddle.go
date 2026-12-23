@@ -51,9 +51,9 @@ import (
 // this structure (with another customer), and the knocker joins that same
 // huddle; JoinHuddle is idempotent for them.
 //
-// Shared by EnterOrKnock (click-time "no one answers" narration) and
-// EnsureKnockServiceHuddle (the arrival join), so the click-time
-// prediction and the arrival outcome apply the same standard.
+// It is who is up. A keeper who sleeps in a house that lets rooms is no receiver
+// either, but a player's knock wakes him first (wakeKeeperForKnock, LLM-18). Whether a
+// player gets an answer at all is knockWouldBeAnswered.
 func receptiveKnockReceivers(w *World, structureID StructureID) []ActorID {
 	var ids []ActorID
 	for _, id := range insideAssociatedActors(w, structureID) {
@@ -104,6 +104,11 @@ func EnsureKnockServiceHuddle(actorID ActorID, structureID StructureID, now time
 			}
 
 			receivers := receptiveKnockReceivers(w, structureID)
+			// LLM-18: nobody is up, but where rooms are let a player's knock wakes the
+			// keeper. He gets up in the common room, and then he is a receiver.
+			if len(receivers) == 0 && actor.Kind == KindPC && wakeKeeperForKnock(w, structureID, actor.ID, now) {
+				receivers = receptiveKnockReceivers(w, structureID)
+			}
 			if len(receivers) == 0 {
 				// The door goes unanswered — no lone-knocker huddle; the knocker is
 				// told so now, after the knock (LLM-784).
@@ -200,7 +205,8 @@ type KnockResult struct {
 // its door; standing there, they choose to knock. Then it goes as the knock
 // always has: whoever inside is awake comes to the door (the doorway
 // conversation, EnsureKnockServiceHuddle) or nobody does
-// (KnockUnansweredNarrated).
+// (KnockUnansweredNarrated). Where rooms are let, the knock wakes the keeper, once in
+// a sleep (knock_wake.go, LLM-18).
 //
 // Refused (ErrKnockRefused) unless the player is outdoors and still at the
 // door of structureID (AtDoorOf, not walking), and it is a door they would

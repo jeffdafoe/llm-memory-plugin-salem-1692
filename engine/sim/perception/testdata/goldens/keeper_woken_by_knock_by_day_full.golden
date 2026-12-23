@@ -1,0 +1,31 @@
+# Your turn
+
+## Since your last turn
+1. Jefferey joined your conversation.
+
+
+## You
+Coins in your purse: 40.
+
+## Around you
+You are inside the Tavern, your home and workplace, with Jefferey (at your door, outside).
+It is morning in the village.
+It is about 10 in the morning.
+
+You're at your home and workplace.
+
+Your working hours begin at 3 in the afternoon.
+
+## Coin between you and those here, this past week
+- No coin has passed between you and Jefferey.
+
+## A knock at the door
+You were asleep at the Tavern, and a knock at the door woke you. It is 10 in the morning. The house is shut, and you are up only to see who is there. Jefferey stands outside. Every room you let is taken, so there is no bed to offer. You may hear them out and send them on their way.
+
+## Back to bed
+When you are done here, you can call turn_in to take your leave and go back to your own bed — put the parting word in its say, and it will be the last thing you speak before you sleep.
+
+## Your inn
+0 of 2 rooms available tonight at Tavern.
+
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

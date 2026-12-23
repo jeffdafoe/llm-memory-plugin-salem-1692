@@ -78,12 +78,19 @@ func TestTurnInCueMatchesSubstrateAcrossTheMatrix(t *testing.T) {
 		{"at the promised job", sim.LaborStateWorking, -time.Hour},
 		{"promise called off", sim.LaborStateCalledOff, time.Minute},
 	}
+	// A knock got him out of bed where he stands (LLM-18): the bed waits at any hour, until
+	// the sleep would have ended anyway.
+	knocks := []struct {
+		name string
+		left time.Duration // of the sleep; 0 for no knock
+	}{{name: "no knock"}, {"woken by a knock", time.Hour}, {"woken by a knock, sleep over", -time.Minute}}
 	clock := []int{0, 6*60 + 30, 6*60 + 59, 7 * 60, 12 * 60, 18*60 + 59, 19 * 60, 20*60 + 30, 22 * 60, 23 * 60}
 
 	for _, f := range fixtures {
 		for _, nowMin := range clock {
-			for _, p := range promises {
-				name := fmt.Sprintf("%s@%02d:%02d, %s", f.name, nowMin/60, nowMin%60, p.name)
+			for i := range len(promises) * len(knocks) {
+				p, k := promises[i%len(promises)], knocks[i/len(promises)]
+				name := fmt.Sprintf("%s@%02d:%02d, %s, %s", f.name, nowMin/60, nowMin%60, p.name, k.name)
 				t.Run(name, func(t *testing.T) {
 					// --- world side ---
 					a := &sim.Actor{
@@ -103,6 +110,9 @@ func TestTurnInCueMatchesSubstrateAcrossTheMatrix(t *testing.T) {
 					}
 					when := time.Date(2026, 7, 16, nowMin/60, nowMin%60, 0, 0, time.UTC)
 					grantExpiry := when.Add(72 * time.Hour)
+					if k.left != 0 {
+						a.KnockWake = &sim.KnockWake{Structure: a.InsideStructureID, At: when.Add(-time.Minute), Until: when.Add(k.left)}
+					}
 					if f.lodging {
 						a.RoomAccess = map[sim.RoomAccessKey]*sim.RoomAccess{
 							{RoomID: 1, Source: sim.AccessSourceLedger}: {
@@ -149,6 +159,7 @@ func TestTurnInCueMatchesSubstrateAcrossTheMatrix(t *testing.T) {
 						ScheduleStartMin:  a.ScheduleStartMin,
 						ScheduleEndMin:    a.ScheduleEndMin,
 						Needs:             map[sim.NeedKey]int{},
+						UpForKnock:        a.UpForKnock(),
 					}
 					if f.worker {
 						actorSnap.AttributeSlugs = []string{sim.AttrWorker}

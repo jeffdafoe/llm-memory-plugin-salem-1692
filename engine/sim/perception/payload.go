@@ -207,6 +207,10 @@ type Payload struct {
 	// buildTurnInChoice.
 	TurnInChoice *TurnInChoiceView
 
+	// KnockWake is the knock that got this keeper out of bed (LLM-18), nil for
+	// everybody else. See buildKnockWake.
+	KnockWake *KnockWakeView
+
 	// Warrants is every consumed warrant, ordered by SourceEventID
 	// ascending — PR 3a's monotonic EventID is the authoritative causal
 	// order. Zero-lineage warrants (SourceEventID == 0, legacy/non-event-

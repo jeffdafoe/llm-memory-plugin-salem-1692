@@ -427,6 +427,7 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	renderLodging(&ephemeral, p.Lodging)
 	renderLodgingEnded(&ephemeral, p.LodgingEnded)
 	// LLM-447: the evening's exit — the single bedtime cue.
+	renderKnockWake(&ephemeral, p.KnockWake)
 	renderTurnInChoice(&ephemeral, p.TurnInChoice)
 	renderKeeperLodging(&ephemeral, p.KeeperLodging)
 	renderKeeperHeldLodgers(&ephemeral, p.KeeperHeldLodgers)
