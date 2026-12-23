@@ -37,6 +37,7 @@ const VISION_RADIUS_PX := 80.0
 const TILE := 32.0
 
 const FogShader = preload("res://scripts/woods_fog.gdshader")
+const WindowLight := preload("res://scripts/window_light.gd")
 ## Over the placed objects and characters (world.OBJECT_Z, 10): the fog is
 ## drawn thin over the trees, so trunks and anyone walking in the woods fade
 ## into it. Drawn under them, it lay on the ground like snow (Jeff picked over
@@ -230,6 +231,7 @@ func _apply_vision(night: float) -> void:
         vision_light = PointLight2D.new()
         vision_light.name = "NightVision"
         vision_light.texture = world._get_light_gradient()
+        vision_light.range_item_cull_mask = WindowLight.REACHES_SMOKE
         vision_light.texture_scale = VISION_RADIUS_PX / 128.0
         vision_light.color = VISION_COLOR
         pc.add_child(vision_light)

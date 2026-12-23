@@ -8,7 +8,9 @@ extends RefCounted
 ## px from the building's anchor. Looks only: nothing in the engine reads it.
 ##
 ## The colour, energy and flicker are still the lit state's asset_state_light
-## row. Its radius and offsets are for a round light (a lamp post's) and are not
+## row. The Bloomery (LLM-1479) has no windows: its light is its furnace's, out
+## of the mouth onto the yard; "haze" is the same fire in the smoke before the
+## shed. The row's radius and offsets are for a round light (a lamp post's) and are not
 ## used for a building in this table; a building not in it gets the round light.
 
 const GLOWS := {
@@ -50,10 +52,20 @@ const GLOWS := {
     "res://assets/structures/house_north_small.png": {
         "glow": preload("res://assets/structures/house_north_small-glow.png"), "glow_at": Vector2(-127, -98),
     },
+    "res://assets/structures/bloomery.png": {
+        "glow": preload("res://assets/structures/bloomery-glow.png"), "glow_at": Vector2(-254, -140),
+        "haze": preload("res://assets/structures/bloomery-haze-glow.png"), "haze_at": Vector2(-229, -149),
+    },
 }
 ## How much brighter than the row's energy: these lights are spread thin, and
 ## the panes must show their painted fire at full.
 const ENERGY := 1.5
+## The render layer (a CanvasItem's light_mask) of smoke that hangs before a lit
+## building, and the lights that reach it as well as everything else. The
+## building's own light does not: it is cut to the building's shape, and the cut
+## would show on the smoke like a stencil. for_haze() lights the smoke instead.
+const SMOKE_LAYER := 2
+const REACHES_SMOKE := 1 | SMOKE_LAYER
 const DOOR_COLOR := Color(1.0, 0.72, 0.45)
 
 
@@ -68,6 +80,15 @@ static func for_door(sheet: String) -> PointLight2D:
     if light != null:
         light.color = DOOR_COLOR
         light.energy = 0.0
+    return light
+
+
+## The light in the smoke before the building drawn from `sheet`, on that smoke
+## only, or null when it has none.
+static func for_haze(sheet: String) -> PointLight2D:
+    var light := _light(sheet, "haze")
+    if light != null:
+        light.range_item_cull_mask = SMOKE_LAYER
     return light
 
 

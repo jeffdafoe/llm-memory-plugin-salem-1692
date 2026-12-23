@@ -302,6 +302,8 @@ func _test_vision_light_on_own_character_only() -> void:
     _check("no other character does", on_other.is_empty())
     _check("full night gives the full energy",
         on_pc.size() == 1 and on_pc[0].enabled and is_equal_approx(on_pc[0].energy, NightShade.VISION_ENERGY))
+    _check("it lights people and buildings, and the Bloomery's smoke (LLM-1479)",
+        on_pc.size() == 1 and on_pc[0].range_item_cull_mask == 3)
     _shade._apply_vision(1.0)
     _check("a second frame does not add a second light",
         pc.get_children().filter(func(n): return n is PointLight2D).size() == 1)

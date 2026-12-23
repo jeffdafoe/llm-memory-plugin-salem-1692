@@ -41,6 +41,7 @@ const WISP_THIN := Color(0.82, 0.81, 0.8, 0.0)
 ## the furnace mouth under the eaves and hanging low about the shed, while
 ## anyone is inside working it. From the anchor, world px (tools/structure-art/
 ## bloomery.py flue_offset and mouth_offset).
+const WindowLight := preload("res://scripts/window_light.gd")
 const BLOOMERY := "235f7d16-af53-474f-a8ce-d5fd868caf2d"
 const BLOOMERY_STACK := Vector2(-11, -124)
 const BLOOMERY_MOUTH := Vector2(-27, -6)
@@ -208,6 +209,7 @@ func stack() -> void:
 ## Make this node the Bloomery's haze about the shed (see HAZE_CALM).
 func haze() -> void:
     _haze = true
+    light_mask = WindowLight.SMOKE_LAYER    # lit by the fire's soft light, not the shed's cut one
     flue = Vector2.ZERO
     thin = HAZE_THIN
     life = HAZE_LIFE

@@ -24,16 +24,23 @@ Four parts, the strongest at each pixel:
 <sheet>-door-glow.png, for a building whose door swings (building_doors.gd), is
 the light through the open door: the doorway and the ground before it.
 
+The Bloomery (LLM-1479) is an open shed with no windows: its light is its
+furnace's, out of the mouth onto the yard (furnace_glow). <sheet>-haze-glow.png
+is the same fire in the smoke that hangs before the shed (haze_glow): the first
+one is cut to the shed's shape, which would show on the smoke as a stencil.
+
 Run it after a building's painter: it reads the sheets that painter wrote.
 """
 
 import argparse
 import os
+import random
 import sys
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
+import bloomery
 import house
 import inn
 import ironmaster_cottage
@@ -45,7 +52,8 @@ import workshop
 ART = inn.OUT_DIR
 CLIENT = os.path.join(inn.B.ROOT, "client", "scripts", "window_light.gd")
 DENSITY = 2
-PAD = 48                # pack px round the building's frame: the ground light runs past it
+WINDOW_PAD, FURNACE_PAD = 48, 76     # pack px round the building's frame: the ground light runs past it
+PAD = WINDOW_PAD
 
 # The look Jeff picked (B, 2026-12-15), its patches a little brighter at the wall
 # and narrower after the designer's review. GROUND: a patch's strength at the wall;
@@ -132,6 +140,7 @@ def of_cottage(m):
 BUILDINGS = {"meeting_house": (meeting_house, of_meeting_house), "tavern": (tavern, of_tavern), "inn": (inn, of_inn),
              "workshop": (workshop, of_workshop), "mill": (mill, of_mill), "ironmaster_cottage": (ironmaster_cottage, of_cottage)}
 BUILDINGS.update({name: (house, of_house) for name in house.HOUSES})
+BUILDINGS["bloomery"] = (bloomery, None)      # its own light (furnace_glow)
 
 
 def canvas(m):
@@ -168,6 +177,15 @@ def lit_paint(name, m):
     at = (slice(PAD * DENSITY, PAD * DENSITY + h), slice(PAD * DENSITY, PAD * DENSITY + w))
     out[0][at] = changed
     out[1][at] = changed * lit.max(2) / 255.0
+    return out
+
+
+def art(m):
+    """Where the Bloomery's day frame is painted, 0..1."""
+    sheet = Image.open(os.path.join(ART, "bloomery.png")).convert("RGBA")
+    out = np.zeros(canvas(m)[::-1])
+    w, h = m.FW * DENSITY, m.FH * DENSITY
+    out[PAD * DENSITY:PAD * DENSITY + h, PAD * DENSITY:PAD * DENSITY + w] = np.asarray(sheet.crop((0, 0, w, h)))[..., 3] > 200
     return out
 
 
@@ -214,6 +232,142 @@ def picture(light):
     return img, (int(x0), int(y0))
 
 
+# The Bloomery's light, the look Jeff picked (2026-12-22). FIRE: the fire's strength on the ground at the mouth, how far it carries
+# (ground px) and how sharply it keeps to the front (the power of the cosine
+# off the way the mouth faces). ASIDE: how much sooner it dies to either side. FACE: its glow on the stones round the mouth,
+# strength and reach (pack px). UNDER: what comes back off the stones and the
+# roof's underside onto the floor and out of the open sides, strength and reach
+# (ground px). RAGGED: how unevenly the fire carries, a share of its reach, and
+# how patchy it lies on rough ground, a share of its strength.
+FIRE = (1.0, 44.0, 0.9)
+ASIDE = 1.5
+FACE = (0.66, 12.0)
+UNDER = (0.58, 31.0)
+RAGGED = (0.2, 0.14)
+# The fire in the smoke about the shed: strength and reach (pack px), and how
+# much flatter than round it is.
+HAZE = (0.8, 33.0, 0.8)
+
+
+def blockers(m):
+    """What stands before the fire and throws a shadow: the ground point, how
+    far across it is, how much it hides and how far its shadow runs before the
+    light has closed in again (ground px): the front posts, the ore heap, the
+    anvil on its stump."""
+    return [((0.7, 0.0), 0.9, 0.8, 16.0), ((m.UW / 2, 0.0), 0.9, 0.85, 16.0), ((8.5, -7.5), 3.6, 0.32, 7.0), ((38.0, -7.0), 2.2, 0.6, 9.0)]
+
+
+def smooth_noise(x, seed):
+    """-1..1, wandering, a new value each whole step of x."""
+    values = np.random.RandomState(seed).uniform(-1, 1, 512)
+    k = np.floor(x).astype(int)
+    t = x - k
+    t = t * t * (3 - 2 * t)
+    return values[k % 512] * (1 - t) + values[(k + 1) % 512] * t
+
+
+def ground_noise(u, v, step, seed):
+    """-1..1 over the ground, patches about `step` px across."""
+    x, y = u / step, v / step
+    row = np.floor(y).astype(int)
+    t = y - row
+    t = t * t * (3 - 2 * t)
+    values = np.random.RandomState(seed).uniform(-1, 1, (64, 64))
+    col = np.floor(x).astype(int)
+    s = x - col
+    s = s * s * (3 - 2 * s)
+
+    def at(r):
+        return values[r % 64, col % 64] * (1 - s) + values[r % 64, (col + 1) % 64] * s
+    return at(row) * (1 - t) + at(row + 1) * t
+
+
+def firelight(m):
+    """The fire on the ground before the mouth: strongest along the way it
+    faces, ragged at its edge, the posts and heaps throwing shadows through it."""
+    strength, carry, facing = FIRE
+    m0, m1, _crown = m.MOUTH
+    u, v = ground(m)
+    out = m.FURNACE[2] - v
+    mid = (m0 + m1) / 2
+    angle = np.arctan2(u - mid, np.maximum(out, 1e-3))
+    reach = carry * (1 + RAGGED[0] * (0.7 * smooth_noise(angle * 2.6 + 40, 1475) + 0.3 * smooth_noise(angle * 7.0 + 80, 1476)))
+    seen = np.zeros(u.shape)
+    samples = 15
+    for s in np.linspace(m0 + 1, m1 - 1, samples):
+        clear = np.ones(u.shape)
+        du, dv = u - s, v - m.FURNACE[2]
+        long = np.maximum(np.hypot(du, dv), 1e-3)
+        for (bu, bv), r, hides, runs in blockers(m):
+            pu, pv = bu - s, bv - m.FURNACE[2]
+            along = (pu * du + pv * dv) / long
+            off = np.abs(pu * dv - pv * du) / long
+            past = np.maximum(long - along - r * 0.5, 0)
+            behind = np.clip(past / 1.5, 0, 1) * np.exp(-past / runs) * (along > 0)
+            edge = 0.5 + 0.12 * past                 # softer the further it runs
+            clear *= 1 - hides * behind * np.clip((r + edge - off) / (2 * edge), 0, 1)
+        seen += clear / samples
+    r = np.hypot(ASIDE * np.maximum(np.abs(u - mid) - (m1 - m0) / 2, 0), out)
+    patchy = 1 + RAGGED[1] * ground_noise(u + 200, v + 200, 5.0, 1477) * np.clip(r / 14, 0, 1)
+    turned = np.cos(angle) ** facing
+    # Soft where it leaves the stones, so the mouth's line is no hard cut.
+    leaves = np.clip(out / 1.2, 0, 1)
+    return strength * seen * turned * patchy * np.exp(-(r / reach) ** 1.6) * leaves
+
+
+def furnace_glow(m):
+    """The Bloomery's light, 0..1: the fire on the ground, on the stones round
+    its mouth and, thin, under the roof; the roof and the stack hide it."""
+    changed, _bright = lit_paint("bloomery", m)
+    fr, _ea = m.furnace_maps()
+    m0, m1, crown = m.MOUTH
+    mouth = fr((m0 + m1) / 2, crown * 0.45)
+    light = firelight(m)
+    u0, u1, _v0, _v1 = m.FURNACE
+    face = soft(mask(m, [outline(fr, ((u0, 0), (u1, 0), (u1, m.FURNACE_H), (u0, m.FURNACE_H)))]), 0.4)
+    strength, reach = FACE
+    light = np.maximum(light, strength * np.exp(-(away(m, mouth) / reach) ** 1.5) * face)
+    # Under the roof, and out of the open west and east sides.
+    u, v = ground(m)
+    strength, reach = UNDER
+    x, y = u - (m0 + m1) / 2, v - m.FURNACE[2]
+    # What stands on the floor is lit up its height too: the back boards, the bellows.
+    # Only where the shed is painted: the grass seen between its posts is far behind it.
+    inside = mask(m, [outline(m.front(0), ((0, 0), (m.UW, 0), (m.UW, m.E), (0, m.E))),
+                      outline(m.side(m.UW), ((0, 0), (m.VD, 0), (m.VD, m.E), (0, m.E)))]) * art(m)
+    d = np.minimum(np.hypot(x, y), np.where(inside > 0.5, away(m, mouth) / 1.2, 1e3))
+    wide = 1 + 0.25 * smooth_noise(np.arctan2(y, x) * 1.6 + 20, 1478)
+    # The back wall keeps it off the ground behind.
+    kept = np.maximum(inside, np.clip((m.VD - v) / 12, 0, 1))
+    light = np.maximum(light, strength * np.exp(-(d / (reach * wide)) ** 2) * kept)
+    # The roof, the gable and the stack: nothing of the fire falls on them.
+    lay, draw, _shade, _sd = m.canvas()
+    m.roof(draw, random.Random(1))
+    m.stack(draw, random.Random(1))
+    top = lay.getchannel("A").resize((m.FW * DENSITY, m.FH * DENSITY), Image.BOX)
+    over = Image.new("L", canvas(m), 0)
+    over.paste(top, (PAD * DENSITY, PAD * DENSITY))
+    gable = mask(m, [outline(m.side(m.UW), ((0, m.E - 0.2), (m.VD, m.E - 0.2), (m.RV, m.E + m.PEAK)))])
+    light = light * (1 - np.maximum(soft(np.asarray(over, float) / 255.0, 0.3), gable))
+    return np.maximum(light, soft(changed, 0.3))
+
+
+def haze_glow(m):
+    """The fire in the smoke, 0..1: soft all round from the mouth, no edge of
+    the shed in it, its reach wandering so it is no disc."""
+    strength, reach, flat = HAZE
+    fr, _ea = m.furnace_maps()
+    m0, m1, crown = m.MOUTH
+    x0, y0 = fr((m0 + m1) / 2, crown * 0.45)
+    w, h = canvas(m)
+    ys, xs = np.mgrid[0:h, 0:w]
+    x, y = (xs + 0.5) / DENSITY - PAD - x0, ((ys + 0.5) / DENSITY - PAD - y0) / flat
+    # Round the circle and back to where it began, so the edge has no seam.
+    turn = np.arctan2(y, x)
+    wide = 1 + 0.16 * np.sin(turn * 2 + 0.7) + 0.09 * np.sin(turn * 3 + 2.1) + 0.05 * np.sin(turn * 5 + 4.0)
+    return strength * np.exp(-(np.hypot(x, y) / (reach * wide)) ** 1.6)
+
+
 def swings(name):
     return os.path.exists(os.path.join(ART, name + "-door.png"))
 
@@ -221,6 +375,11 @@ def swings(name):
 def paint(name):
     """Each texture of a building's light: file name -> (picture, its left top
     corner from the anchor in world px)."""
+    global PAD
+    PAD = FURNACE_PAD if name == "bloomery" else WINDOW_PAD
+    if name == "bloomery":
+        return placed(bloomery, {name + "-glow": picture(furnace_glow(bloomery)),
+                                 name + "-haze-glow": picture(haze_glow(bloomery))})
     m, plan_of = BUILDINGS[name]
     if m is house:
         house.use(name)
@@ -250,6 +409,11 @@ def paint(name):
             doorway = np.maximum(doorway, strength * mask(m, [box(f, s0, s1, head * k / bands, head * (k + 1) / bands)]))
         door = np.maximum(soft(doorway, 0.5), patch(m, plan["door"], s0, s1, *OPEN_DOOR))
         pictures[name + "-door-glow"] = picture(door)
+    return placed(m, pictures)
+
+
+def placed(m, pictures):
+    """Each picture with its corner from the building's anchor, world px."""
     ax, ay = m.ANCHOR_PX
     return {key: (img, (x - PAD * DENSITY - ax, y - PAD * DENSITY - ay)) for key, (img, (x, y)) in pictures.items()}
 
@@ -257,7 +421,7 @@ def paint(name):
 def rows(name, pictures):
     """The building's lines in window_light.gd."""
     out = ['    "res://assets/structures/%s.png": {' % name]
-    for key, field in ((name + "-glow", "glow"), (name + "-door-glow", "door")):
+    for key, field in ((name + "-glow", "glow"), (name + "-door-glow", "door"), (name + "-haze-glow", "haze")):
         if key in pictures:
             out.append('        "%s": preload("res://assets/structures/%s.png"), "%s_at": Vector2(%d, %d),' % ((field, key, field) + pictures[key][1]))
     return "\n".join(out + ["    },"])

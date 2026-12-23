@@ -202,6 +202,7 @@ func _test_strength_follows_the_night() -> void:
     var bottom := LanternLights.ENERGY * (1.0 - LanternLights.FLICKER)
     _check("at night it is on at full strength, give or take the flicker",
         light.enabled and light.energy <= top + 0.001 and light.energy >= bottom - 0.001)
+    _check("it lights people and buildings, and the Bloomery's smoke (LLM-1479)", light.range_item_cull_mask == 3)
     _lights.refresh(NOW, 0.5)
     _check("half night, about half strength",
         light.energy <= top * 0.5 + 0.001 and light.energy >= bottom * 0.5 - 0.001)
