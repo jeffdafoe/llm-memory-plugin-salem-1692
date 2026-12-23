@@ -213,6 +213,18 @@ const saysWhereSQL = `NOT (source = 'engine' AND huddle_id IS NULL
 // sim-conversation push — the actor's own committed actions PLUS the speech it
 // overheard from huddle-mates while co-present. See LoadDayEvents for the CTE
 // walkthrough and the v2-vs-v1 differences.
+//
+// The table is never trimmed and has no index on occurred_at alone, so `rows` has one branch
+// for each index, not one OR over the window (LLM-1506): the actor's own rows through
+// idx_agent_action_log_npc (actor_id, occurred_at), and the speech through
+// idx_agent_action_log_huddle (huddle_id, occurred_at), one range for each stay. UNION drops
+// the second copy of a row that both branches find, which is the actor's own speech. It
+// compares all the columns, and the id is one of them, so two rows that say the same both
+// stay.
+//
+// LATERAL runs the inner SELECT once for each stay, and OFFSET 0 (which skips nothing) keeps
+// Postgres from turning that into a plain join. With a plain join it expected so many rows
+// from long conversations that it read all of the log and joined the stays to that.
 const loadDayEventsSQL = `
 WITH actor_seed AS (
     SELECT huddle_id
@@ -248,26 +260,27 @@ my_intervals AS (
            COALESCE(next_at, $3::timestamptz) AS end_at
       FROM actor_rows
      WHERE huddle_id IS NOT NULL
+),
+rows AS (
+    SELECT al.id, al.occurred_at, al.action_type, al.payload, al.speaker_name, COALESCE(al.source, '') AS source
+      FROM agent_action_log al
+     WHERE al.actor_id = $1
+       AND al.occurred_at >= $2 AND al.occurred_at < $3 AND al.result = 'ok'
+    UNION
+    SELECT heard.id, heard.occurred_at, heard.action_type, heard.payload, heard.speaker_name, heard.source
+      FROM my_intervals mi
+     CROSS JOIN LATERAL (
+        SELECT al.id, al.occurred_at, al.action_type, al.payload, al.speaker_name, COALESCE(al.source, '') AS source
+          FROM agent_action_log al
+         WHERE al.huddle_id = mi.huddle_id
+           AND al.occurred_at >= mi.start_at AND al.occurred_at < mi.end_at
+           AND al.action_type = 'spoke' AND al.result = 'ok'
+        OFFSET 0
+     ) heard
 )
-SELECT al.occurred_at, al.action_type, al.payload, al.speaker_name, COALESCE(al.source, '')
-  FROM agent_action_log al
- WHERE al.occurred_at >= $2
-   AND al.occurred_at < $3
-   AND al.result = 'ok'
-   AND (
-       al.actor_id = $1
-       OR (
-           al.action_type = 'spoke'
-           AND al.huddle_id IS NOT NULL
-           AND EXISTS (
-               SELECT 1 FROM my_intervals mi
-                WHERE mi.huddle_id = al.huddle_id
-                  AND al.occurred_at >= mi.start_at
-                  AND al.occurred_at <  mi.end_at
-           )
-       )
-   )
- ORDER BY al.occurred_at ASC, al.id ASC`
+SELECT occurred_at, action_type, payload, speaker_name, source
+  FROM rows
+ ORDER BY occurred_at ASC, id ASC`
 
 // LoadDayEvents returns one actor's agent_action_log rows for the [dayStart,
 // dayEnd) window: the actor's own committed actions, PLUS speech it overheard
@@ -298,12 +311,12 @@ SELECT al.occurred_at, al.action_type, al.payload, al.speaker_name, COALESCE(al.
 //   - my_intervals: the non-NULL-huddle rows, each [occurred_at, next_at)
 //     (next_at falling back to dayEnd for the actor's last row of the day).
 //
-// The cross-actor predicate then includes another actor's `spoke` row when its
-// occurred_at falls inside any such interval for the same huddle.
+// The speech branch of `rows` then takes each `spoke` row whose occurred_at falls inside
+// any such interval for the same huddle.
 //
 // NULL-actor rows (LLM-573): a transient visitor's beats persist with actor_id
 // NULL, since a "vstr-" id cannot satisfy the column's FK to actor(id). They
-// never match the `al.actor_id = $1` leg — NULL equals nothing — so a visitor
+// never match the `al.actor_id = $1` branch — NULL equals nothing — so a visitor
 // has no day of its own, which is right: it is gone by nightfall and no push
 // ever asks for one. They DO reach a resident's day through the cross-actor leg,
 // which keys on action_type + huddle_id, so the resident's transcript carries
