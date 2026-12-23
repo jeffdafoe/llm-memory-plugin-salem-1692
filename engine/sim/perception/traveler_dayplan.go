@@ -691,9 +691,13 @@ type ErrandVisitView struct {
 	LotQty       int
 	LotUnit      int
 	LotPrice     int
+	// SoldOut is true for a factor who holds nothing he brought: the cue then
+	// speaks only of the surplus he still buys (LLM-1485). Pack stays empty, so
+	// goods he had off a villager are not laid out as city goods.
+	SoldOut bool
 	// Pack lists a SELLER's actual pack goods (his live inventory), each with the
 	// keeper's own worth reference where one resolves (LLM-647). Sorted by noun for
-	// deterministic render. Empty for a buyer errand or an empty pack.
+	// deterministic render. Empty for a buyer errand or a sold-out factor.
 	Pack []PackGood
 	// PackKinds is the item kinds Pack lists — what the keeper can buy off him
 	// here. The wright's rounds read it (LLM-717): a peddler is outside the
@@ -727,6 +731,81 @@ type PackGood struct {
 	FromKeeper int
 }
 
+// errandIsWith reports whether visitor is a merchant whose errand is with this
+// keeper: at the keeper's own work structure and, when the errand names a keeper
+// (a peddler's or a carter's, LLM-656), with that keeper by id and not the
+// shop-mate. A factor's errand names nobody, so his is the shop's businessowner,
+// never a hired hand at it.
+func errandIsWith(visitor *sim.ActorSnapshot, keeperID sim.ActorID, keeper *sim.ActorSnapshot) bool {
+	if visitor == nil || visitor.VisitorState == nil || visitor.VisitorState.Trade == nil {
+		return false
+	}
+	if keeper == nil || keeper.VisitorState != nil || keeper.WorkStructureID == "" {
+		return false // the counterparty is a resident at his own post, never a visitor
+	}
+	t := visitor.VisitorState.Trade
+	if t.Counterparty != keeper.WorkStructureID {
+		return false
+	}
+	if t.Keeper != "" {
+		return t.Keeper == keeperID
+	}
+	return keeper.BusinessownerState != nil
+}
+
+// holdsGoodsHeBrought reports whether a visiting seller still carries anything he
+// came with. His pack alone does not say so: the factor's deal goes both ways, and
+// a man who sold his whole bale may hold the wheat he took in payment and the
+// bread he bought for the road. ReceivedFrom counts what villagers handed him
+// (LLM-875), so what is left over is his own. A service (a booked room) is not
+// a good he could sell.
+func holdsGoodsHeBrought(snap *sim.Snapshot, seller *sim.ActorSnapshot) bool {
+	if snap == nil || seller == nil {
+		return false
+	}
+	for kind, qty := range seller.Inventory {
+		if def := snap.ItemKinds[kind]; def != nil && def.HasCapability("service") {
+			continue
+		}
+		if seller.VisitorState != nil {
+			for _, row := range seller.VisitorState.ReceivedFrom {
+				qty -= row[kind]
+			}
+		}
+		if qty > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// traderWithLeftover names the merchant standing here whose settled errand with
+// this keeper left some of its good, kind, in his pack, and how much (LLM-1485).
+// The trader's-come cue stops at the settle, which can leave a quarter of the
+// shipment unsold, so a wright who runs short of it again would otherwise read
+// that nobody in the village has any. "" when no one does.
+func traderWithLeftover(snap *sim.Snapshot, keeperID sim.ActorID, keeper *sim.ActorSnapshot, members []HuddleMember, kind sim.ItemKind) (string, int) {
+	if snap == nil {
+		return "", 0
+	}
+	for _, m := range members {
+		vs := snap.Actors[m.ID]
+		if !errandIsWith(vs, keeperID, keeper) {
+			continue
+		}
+		t := vs.VisitorState.Trade
+		// Not a carter: his settle means the route is over, and the errand
+		// fields still name the last leg.
+		if !t.Settled || t.Carter || t.Direction != sim.TradeDirectionSell || t.Good != kind {
+			continue
+		}
+		if held := vs.Inventory[kind]; held > 0 {
+			return m.DisplayName, held
+		}
+	}
+	return "", 0
+}
+
 // buildErrandVisit returns the keeper-facing cue when the subject is a resident keeper and a
 // merchant visitor whose errand Counterparty is the subject's OWN work structure is co-present
 // (LLM-455). nil for anyone else, or when no such visitor is present. Pure over the snapshot.
@@ -737,28 +816,28 @@ type PackGood struct {
 // ask has nothing arguing against it — live, Josiah overpaid visiting merchants
 // by ~617 coins in two weeks while every resident leg priced fine, because his
 // asks are anchored (LLM-646) and his payments were not.
+//
+// The cue ends with the deal (LLM-1485). A peddler's, and a carter's on a sell
+// leg, renders only while bringsGoodsTo holds, the same rule that clears the
+// contact brake: without it a keeper who had bought the whole pack was told to
+// buy from him for the rest of his stay. A factor deals both ways, so a factor
+// with nothing left to sell keeps the half that is still true: he buys surplus,
+// for as long as he has coin of his own to spend. While he has stock the purse
+// does not matter, because he also pays for surplus in goods.
 func buildErrandVisit(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSnapshot, members []HuddleMember) *ErrandVisitView {
 	if snap == nil || actorSnap == nil {
 		return nil
 	}
-	if actorSnap.VisitorState != nil || actorSnap.WorkStructureID == "" {
-		return nil // the counterparty is a resident at his own post, never a visitor
-	}
+	// A sold-out factor is shown only when nobody here has goods for her.
+	var soldOutFactor *ErrandVisitView
 	for _, m := range members {
 		vs := snap.Actors[m.ID]
-		if vs == nil || vs.VisitorState == nil || vs.VisitorState.Trade == nil {
+		if !errandIsWith(vs, actorID, actorSnap) {
 			continue
 		}
 		t := vs.VisitorState.Trade
-		if t.Counterparty != actorSnap.WorkStructureID {
-			continue // his errand is with someone else
-		}
-		if t.Keeper != "" {
-			if t.Keeper != actorID {
-				continue // a peddler's errand is with one keeper by id (LLM-656) — not the shop-mate
-			}
-		} else if actorSnap.BusinessownerState == nil {
-			continue // a factor deals with the shop's keeper, never a hired hand at it
+		if t.Direction == sim.TradeDirectionSell && t.Keeper != "" && !t.CarterBuying() && !bringsGoodsTo(vs, actorID) {
+			continue // sold to her already, or the errand is done
 		}
 		view := &ErrandVisitView{
 			TraderName: m.DisplayName,
@@ -815,11 +894,21 @@ func buildErrandVisit(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 				view.GoodLabel = def.DisplayLabelPlural
 			}
 		}
+		if !view.Peddler && !holdsGoodsHeBrought(snap, vs) {
+			if vs.SpendableCoins() <= 0 {
+				continue // nothing to sell and no coin to buy with: no deal left
+			}
+			view.SoldOut = true
+			if soldOutFactor == nil {
+				soldOutFactor = view
+			}
+			continue
+		}
 		view.Pack = buildPackGoods(snap, actorID, vs)
 		view.PackKinds = packKinds(vs)
 		return view
 	}
-	return nil
+	return soldOutFactor
 }
 
 // packKinds is the set of kinds buildPackGoods lists for seller: every held
@@ -988,6 +1077,10 @@ func renderErrandVisit(b *strings.Builder, v *ErrandVisitView) {
 		fmt.Fprintf(b, " Buy what you need with pay_with_item (seller \"%s\", item \"%s\", the quantity, consume_now false, coins in amount or goods you carry in pay_items, your words in say).\n\n", name, sanitizeInline(v.GoodKind))
 		return
 	}
+	if v.SoldOut {
+		fmt.Fprintf(b, "%s, a factor%s, is here to deal with you. The city goods he brought are all sold, but he'll still buy the surplus stacking up in your store to carry off. Sell him what you can spare as you would any customer, and name your price if he asks.\n\n", name, origin)
+		return
+	}
 	if v.Sell {
 		fmt.Fprintf(b, "%s, a factor%s, is here to deal with you. He's brought city goods to sell, and he'll buy the surplus stacking up in your store to carry off.", name, origin)
 		renderPackGoods(b, v.Pack)
@@ -1011,8 +1104,8 @@ func renderErrandVisit(b *strings.Builder, v *ErrandVisitView) {
 // buy-back temptation sits on this line, so this is where the history goes.
 // When at least one good priced, closes with the weigh-it counsel; an
 // all-unpriced pack gets the bare listing and no counsel — no figures to weigh
-// against. Writes nothing for an empty pack (the prose above already covers the
-// deal in general terms). Nouns come from the catalog via the view; sanitized here.
+// against. Writes nothing for an empty pack (buildErrandVisit does not show a
+// seller's cue for one). Nouns come from the catalog via the view; sanitized here.
 func renderPackGoods(b *strings.Builder, pack []PackGood) {
 	if len(pack) == 0 {
 		return
