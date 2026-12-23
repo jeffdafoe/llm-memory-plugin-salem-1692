@@ -186,6 +186,7 @@ func GiveItems(
 				BuyerID:   giverID,
 				SellerID:  recipientID,
 				PayItems:  cloneItemKindQtys(resolvedGiftItems),
+				Payment:   formatPayment(w.ItemKinds, 0, resolvedGiftItems),
 				SceneID:   sceneID,
 				HuddleID:  giver.CurrentHuddleID,
 				ExpiresAt: expiresAt,

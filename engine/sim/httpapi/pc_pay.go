@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -16,8 +17,8 @@ import (
 // pc_pay.go — the PC entry into the v2 buyer-initiated pay-with-item commerce
 // surface. Until this route, the five pay_with_item Commands were reachable
 // only by NPCs (the LLM tool path in engine/sim/handlers). This route lets a
-// human player make the SAME offer — coins for an item from a seller in their
-// current huddle — by resolving the buyer from the authenticated session and
+// human player make the SAME offer — coins, goods or both for an item from a seller
+// in their current huddle — by resolving the buyer from the authenticated session and
 // delegating to sim.PayWithItem. Mirrors the pc/move + pc/speak posture in
 // write_handlers.go: the handler owns shape/bounds/text validation; the command
 // (on the world goroutine) owns all world-state validation and the mutation.
@@ -60,16 +61,21 @@ const (
 // takes the fast path (immediate accept against a posted scene quote); a
 // non-zero in_response_to links this offer as the buyer's response to a
 // previously countered offer.
+//
+// amount is the coins and pay_items the goods the PC pays with (LLM-1445). Either can
+// be left out, not both. The rules for the goods are sim.PayWithItem's, the same as for
+// a villager.
 type pcPayRequest struct {
-	Seller       string   `json:"seller"`
-	Item         string   `json:"item"`
-	Qty          int      `json:"qty"`
-	Amount       int      `json:"amount"`
-	ConsumeNow   bool     `json:"consume_now"`
-	Consumers    []string `json:"consumers,omitempty"`
-	QuoteID      uint64   `json:"quote_id,omitempty"`
-	InResponseTo uint64   `json:"in_response_to,omitempty"`
-	For          string   `json:"for,omitempty"`
+	Seller       string           `json:"seller"`
+	Item         string           `json:"item"`
+	Qty          int              `json:"qty"`
+	Amount       int              `json:"amount"`
+	PayItems     []payLineWireDTO `json:"pay_items,omitempty"`
+	ConsumeNow   bool             `json:"consume_now"`
+	Consumers    []string         `json:"consumers,omitempty"`
+	QuoteID      uint64           `json:"quote_id,omitempty"`
+	InResponseTo uint64           `json:"in_response_to,omitempty"`
+	For          string           `json:"for,omitempty"`
 	// ReadyInDays is the optional lodging advance-booking offset (ZBBS-HOME-403):
 	// 0/omitted = a room for tonight, N = book N days ahead. Ignored for
 	// non-lodging items (the command rejects N>0 there).
@@ -124,10 +130,15 @@ func (s *Server) handlePCPay(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, msg)
 		return
 	}
+	payItems, msg := validatePayItems(req.PayItems)
+	if msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
+		return
+	}
 
 	res, err := s.world.SendContext(r.Context(), payWithItemPCCommand(
 		user.Username, seller, item, req.Qty, req.Amount,
-		req.ConsumeNow, consumers, sim.QuoteID(req.QuoteID),
+		req.ConsumeNow, consumers, payItems, sim.QuoteID(req.QuoteID),
 		sim.LedgerID(req.InResponseTo), forText, req.ReadyInDays,
 	))
 	if err != nil {
@@ -145,7 +156,7 @@ func (s *Server) handlePCPay(w http.ResponseWriter, r *http.Request) {
 		// insufficient stock/funds on the fast path, bad counter chain) is a
 		// state-validation failure: the request named real terms but the offer
 		// can't proceed in the current world state.
-		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		writeError(w, http.StatusUnprocessableEntity, sim.PlayerWords(err))
 		return
 	}
 
@@ -166,8 +177,8 @@ func (s *Server) handlePCPay(w http.ResponseWriter, r *http.Request) {
 
 // validatePayFields applies the handler-owned precondition for pc/pay and
 // returns the trimmed seller, item, consumers, and forText — or a non-empty msg
-// describing the rejection (→ 400). Numeric lower bounds (amount/qty >= 1) are
-// checked here so a malformed offer is a clean 400 rather than a generic 422
+// describing the rejection (→ 400). Numeric lower bounds (something paid, qty >= 1)
+// are checked here so a malformed offer is a clean 400 rather than a generic 422
 // surfaced from the command. The numeric maxima reuse the exported sim.*
 // constants (the command's own authority); the char caps mirror the tool schema.
 func validatePayFields(req pcPayRequest) (seller, item string, consumers []string, forText, msg string) {
@@ -207,8 +218,11 @@ func validatePayFields(req pcPayRequest) (seller, item string, consumers []strin
 		return "", "", nil, "", "item contains a disallowed control character"
 	}
 
-	if req.Amount < 1 {
-		return "", "", nil, "", "amount must be at least 1"
+	if req.Amount < 0 {
+		return "", "", nil, "", "amount cannot be negative"
+	}
+	if req.Amount == 0 && len(req.PayItems) == 0 {
+		return "", "", nil, "", "offer some coins, some goods, or both"
 	}
 	if req.Amount > sim.MaxPayWithItemAmount {
 		return "", "", nil, "", "amount exceeds the maximum"
@@ -259,6 +273,35 @@ func validatePayFields(req pcPayRequest) (seller, item string, consumers []strin
 	return seller, item, consumers, forText, ""
 }
 
+// validatePayItems is validatePayFields for the goods of the payment. It checks each
+// line's shape; what the goods are, and whether the PC can spare them, is decided in
+// sim.PayWithItem.
+func validatePayItems(lines []payLineWireDTO) (items []sim.PayItemInput, msg string) {
+	if len(lines) > sim.MaxPayWithItemPayItems {
+		return nil, fmt.Sprintf("offer at most %d different goods at once", sim.MaxPayWithItemPayItems)
+	}
+	for _, line := range lines {
+		name := strings.TrimSpace(line.Item)
+		if name == "" {
+			return nil, "each of the goods you offer needs a name"
+		}
+		if utf8.RuneCountInString(name) > maxPayItemChars {
+			return nil, "the name of a good you offer exceeds the length limit"
+		}
+		if hasInvalidControlChar(name) {
+			return nil, "the name of a good you offer contains a disallowed control character"
+		}
+		if line.Qty < 1 {
+			return nil, "offer at least 1 of each good"
+		}
+		if line.Qty > sim.MaxPayWithItemQty {
+			return nil, "that is more of one good than an offer can hold"
+		}
+		items = append(items, sim.PayItemInput{Item: name, Qty: line.Qty})
+	}
+	return items, ""
+}
+
 // payWithItemPCCommand resolves username → PC actor (on the world goroutine) and
 // delegates to sim.PayWithItem with the PC as the buyer. Same session→actor
 // identity rule as movePCCommand / speakPCCommand; the clock is captured inside
@@ -269,6 +312,7 @@ func payWithItemPCCommand(
 	qty, amount int,
 	consumeNow bool,
 	consumers []string,
+	payItems []sim.PayItemInput,
 	quoteID sim.QuoteID,
 	parentID sim.LedgerID,
 	forText string,
@@ -297,10 +341,8 @@ func payWithItemPCCommand(
 				return nil, err
 			}
 			return sim.PayWithItem(
-				// PC-side barter (pay_items) is a follow-on slice
-				// (ZBBS-HOME-393); the PC pay route stays coin-only for now.
 				actorID, seller, item, qty, amount, consumeNow,
-				consumers, nil, quoteID, parentID, forText, now,
+				consumers, payItems, quoteID, parentID, forText, now,
 				// PC partial-payment (deposit) is a follow-on; the PC route
 				// stays full-prepay for now (LLM-357 lands NPC-side first).
 				sim.PayWithItemOpts{ReadyInDays: readyInDays, Tool: "pc_pay"},

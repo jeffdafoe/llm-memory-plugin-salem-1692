@@ -84,7 +84,8 @@ func itemUsePCCommand(username string, kind sim.ItemKind, action string) sim.Com
 				return nil, err
 			}
 			a := world.Actors[actorID]
-			return pcPackEntries(a.PackState(), world.ItemKinds, world.VillageObjects, world.Structures, actorID, now), nil
+			tradeable := sim.TradeableUnits(world.ItemKinds, world.Recipes, sim.LiveBarterHolder(world, a))
+			return pcPackEntries(a.PackState(), tradeable, world.ItemKinds, world.VillageObjects, world.Structures, actorID, now), nil
 		},
 	}
 }

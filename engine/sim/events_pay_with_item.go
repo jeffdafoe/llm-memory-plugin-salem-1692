@@ -92,6 +92,10 @@ type PayOfferReceived struct {
 	// seller's warrant without a live ledger lookup.
 	PayItems []ItemKindQty
 
+	// Payment is all that is offered in words, "1 bar of iron and 4 coins"
+	// (formatPayment), for the player's client. Set at the emit, as Goods is.
+	Payment string
+
 	// QuoteID is non-zero when the buyer's pay_with_item call
 	// referenced a quote_id. Zero for a slow-path offer that didn't
 	// engage quote matching.
@@ -166,6 +170,14 @@ type PayCountered struct {
 	// counter. Carried so the buyer's perception can render the seller's
 	// goods terms without a ledger lookup.
 	CounterPayItems []ItemKindQty
+
+	// OriginalPayItems are the goods the buyer had offered beside OriginalAmount.
+	OriginalPayItems []ItemKindQty
+
+	// CounterPayment and OriginalPayment are the two sides in words, as Payment on
+	// PayOfferReceived.
+	CounterPayment  string
+	OriginalPayment string
 
 	Message string
 
@@ -247,6 +259,10 @@ type PayWithItemResolved struct {
 	// goods that actually moved. Mirrored on every terminal; only Accepted drives
 	// the audit row.
 	PayItems []ItemKindQty
+
+	// Payment is Amount and PayItems in words, as on PayOfferReceived: the terms of the
+	// offer, however it ended. The coin that moved is Charged.
+	Payment string
 
 	TerminalState PayTerminalState
 	Message       string

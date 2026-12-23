@@ -90,14 +90,15 @@ type pcQuoteDTO struct {
 // pcCounterDTO is a seller's counter to the PC's own offer that can still be
 // answered (LLM-1201), for a client that missed the pay_countered frame.
 type pcCounterDTO struct {
-	LedgerID   uint64 `json:"ledger_id"`
-	Seller     string `json:"seller"`
-	Item       string `json:"item"`
-	Qty        int    `json:"qty"`
-	Amount     int    `json:"amount"`   // what the seller asks
-	Original   int    `json:"original"` // what the PC offered
-	ConsumeNow bool   `json:"consume_now"`
-	AgeSeconds int    `json:"age_seconds"`
+	LedgerID uint64 `json:"ledger_id"`
+	Seller   string `json:"seller"`
+	Item     string `json:"item"`
+	Qty      int    `json:"qty"`
+	Amount   int    `json:"amount"`   // the coins the seller asks
+	Original int    `json:"original"` // the coins the PC offered
+	payTermsDTO
+	ConsumeNow bool `json:"consume_now"`
+	AgeSeconds int  `json:"age_seconds"`
 }
 
 type pcQuotesResponse struct {
@@ -129,12 +130,18 @@ func openCounters(snap *sim.Snapshot, pcID sim.ActorID, pc *sim.ActorSnapshot) [
 			continue
 		}
 		out = append(out, pcCounterDTO{
-			LedgerID:   uint64(id),
-			Seller:     seller.DisplayName,
-			Item:       string(e.ItemKind),
-			Qty:        e.Qty,
-			Amount:     e.CounterAmount,
-			Original:   e.Amount,
+			LedgerID: uint64(id),
+			Seller:   seller.DisplayName,
+			Item:     string(e.ItemKind),
+			Qty:      e.Qty,
+			Amount:   e.CounterAmount,
+			Original: e.Amount,
+			payTermsDTO: payTermsDTO{
+				OriginalPayItems: payItemWireDTOs(e.PayItems),
+				OriginalPayment:  sim.FormatPayment(snap.ItemKinds, e.Amount, e.PayItems),
+				CounterPayItems:  payItemWireDTOs(e.CounterPayItems),
+				CounterPayment:   sim.FormatPayment(snap.ItemKinds, e.CounterAmount, e.CounterPayItems),
+			},
 			ConsumeNow: e.ConsumeNow,
 			AgeSeconds: max(0, int(age.Seconds())),
 		})
