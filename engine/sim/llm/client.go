@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 )
 
 // Client is the provider-neutral LLM client interface. Every Complete
@@ -40,6 +41,32 @@ type Client interface {
 // the test-side accessor.
 type ToolResultPersister interface {
 	PersistToolResults(ctx context.Context, req PersistRequest) error
+}
+
+// CacheKeeper is an OPTIONAL interface for an adapter that can keep the model
+// provider's prompt cache of a scene alive between two Complete calls
+// (LLM-1507). A provider forgets a cached prompt a few minutes after the last
+// request that used it, and the next call then pays the full price for all of
+// it again.
+//
+// KeepCache takes the request of the scene's last Complete, without its
+// messages: the adapter's side has those. It is no turn; the model says
+// nothing and nothing is added to the scene. within is how long from now the
+// request to the provider is still of use; the adapter's side sends none after
+// it. A caller type-asserts, and goes without it when the assertion fails.
+type CacheKeeper interface {
+	KeepCache(ctx context.Context, req Request, within time.Duration) (CacheKept, error)
+}
+
+// CacheKept is what a KeepCache call did. When Kept is false, Reason says why,
+// and another call for this scene would do no better.
+type CacheKept struct {
+	Kept   bool
+	Reason string
+	// ReadTokens came from the cache. WrittenTokens did not, and cost the full
+	// price.
+	ReadTokens    float64
+	WrittenTokens float64
 }
 
 // ErrorClass categorizes Client.Complete failures into the cases the

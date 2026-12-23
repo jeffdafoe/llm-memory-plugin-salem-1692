@@ -122,13 +122,11 @@ var toolSpecs = []llm.ToolSpec{
 
 // run executes one tool call and returns its result text.
 func (s *session) run(ctx context.Context, call llm.RawToolCall) string {
-	// Only what this part of the session offers: a ruling given in the private reading
-	// would end the case before the village has come to hear it.
 	if !slices.ContainsFunc(s.tools, func(t llm.ToolSpec) bool { return t.Name == call.Name }) {
-		if s.reading && call.Name == "rule" {
-			return "[refused] The ruling is for the room, when the court sits. Name the people you want there with summon."
-		}
 		return fmt.Sprintf("[error] There is no tool named %q.", call.Name)
+	}
+	if no := s.notNow(call.Name); no != "" {
+		return no
 	}
 	switch call.Name {
 	case "read_record":

@@ -81,7 +81,7 @@ func (d *courtDayTest) coins(id sim.ActorID) int {
 func (d *courtDayTest) wantOneSession() {
 	d.t.Helper()
 	for _, r := range d.requests[1:] {
-		if r.SceneID != d.requests[0].SceneID || r.StableContext != d.requests[0].StableContext || !reflect.DeepEqual(r.Tools, d.requests[1].Tools) {
+		if r.SceneID != d.requests[0].SceneID || r.StableContext != d.requests[0].StableContext || !reflect.DeepEqual(r.Tools, d.requests[0].Tools) {
 			d.t.Fatal("a call in the room has another session, or other tools")
 		}
 	}
