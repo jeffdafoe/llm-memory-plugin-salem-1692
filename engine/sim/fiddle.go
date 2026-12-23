@@ -51,8 +51,8 @@ func reconcileMusic(w *World, now time.Time) {
 }
 
 // takeStage: whoever plays walks to the room's stage (LLM-1213) and stays there
-// but for a meal, which they eat at a seat. With someone else on the stage, or
-// no stage, they play from where they are.
+// until a meal, which they eat at a seat, or a task, which stops the music. With
+// someone else on the stage, or no stage, they play from where they are.
 func takeStage(w *World, a *Actor) {
 	if stage := stageOf(w, a); stage != nil && (a.RoomSquare == nil || *a.RoomSquare != stage.Square) {
 		walkInRoom(w, a, stage.Square)
@@ -60,8 +60,9 @@ func takeStage(w *World, a *Actor) {
 }
 
 // leaveStage: a fiddler on the stage who is not playing walks back among the
-// guests, once they are done eating and there is a place for them. Looked at
-// every pass, so it needs no memory of who played last.
+// guests, once they are done eating or with a task and there is a place for them.
+// A task that began on the stage is done there: nobody at one is moved. Looked at
+// every pass, so it needs no memory of who played last. A hired hand is moved.
 func leaveStage(w *World, a *Actor) {
 	if stage := stageOf(w, a); stage != nil && a.RoomSquare != nil && *a.RoomSquare == stage.Square {
 		if sq := pickRoomSquare(w, a, false); sq != nil {
@@ -73,7 +74,7 @@ func leaveStage(w *World, a *Actor) {
 // stageOf is the stage in the room a is in, or nil: none there, or a is eating
 // or busy and stays where they are.
 func stageOf(w *World, a *Actor) *roomlayout.Station {
-	if a == nil || eatingOrDrinking(a) || a.SourceActivity != nil {
+	if a == nil || handsBusy(a) {
 		return nil
 	}
 	layout := actorRoomPlan(w, a)
@@ -83,15 +84,24 @@ func stageOf(w *World, a *Actor) *roomlayout.Station {
 	return layout.StationFor(roomlayout.UseFiddle)
 }
 
+// handsBusy: a is eating or drinking, or at a timed task (LLM-1478: servicing the
+// Tavern's coppers, stoking its fire), and has no hand free for a fiddle.
+func handsBusy(a *Actor) bool {
+	return eatingOrDrinking(a) || a.SourceActivity != nil
+}
+
 // musicNow is the playing fiddler, by id when there are several, so the answer
-// does not flicker with the map order.
+// does not flicker with the map order. One who is hired plays when the work is done
+// (Jeff, 2026-12-23). That is not in handsBusy: a hired hand is free to move about
+// the room, so they leave the stage when the work begins.
 func musicNow(w *World, now time.Time) Music {
 	if w.Phase != PhaseNight && w.party == nil {
 		return Music{}
 	}
 	var players []ActorID
 	for id, a := range w.Actors {
-		if _, ok := a.Attributes[AttrFiddler]; ok && isAgentNPC(a) && !eatingOrDrinking(a) && inTavernRoom(w, a, now) {
+		if _, ok := a.Attributes[AttrFiddler]; ok && isAgentNPC(a) && !handsBusy(a) &&
+			WorkerWorkingOffer(w.LaborLedger, id) == nil && inTavernRoom(w, a, now) {
 			players = append(players, id)
 		}
 	}
