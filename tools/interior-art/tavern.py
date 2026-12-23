@@ -771,7 +771,7 @@ def board_face(room, x0, y0, x1, y1, rnd, board=4.6, tone=0.36):
 # bar's left edge. A sheet of its own, FLAP_FRAMES side by side (shut, half,
 # open), each FLAP_FRAME room px and drawn at the entry's flap point.
 FLAP_CUT, FLAP_HINGE = 26, 44
-FLAP_LIFT = (0, 28, 66)      # degrees; a chain on the wall holds it short of upright, so its top still shows
+FLAP_LIFT = (0, 28, 66)      # degrees; it stops short of upright, so its top still shows
 FLAP_FRAME = (20, 46)
 FLAP = {"x": WING + 82 + FLAP_CUT, "y": 64, "sort_y": 99}
 
@@ -841,17 +841,6 @@ def bar_flap(room, x, y, up, rnd):
     room.rect(xh - 0.3, top, xh + 0.5, front + 0.4, ramp(C.OAK, 0.04))
     for d in (3.4, 10.4):
         room.ellipse(xh - 1.2, top + d - 1.2, xh + 1.2, top + d + 1.2, ramp(C.IRON, 0.75))
-    # The chain from its back corner to a staple in the wall, slack until it
-    # is up.
-    ax, ay, bx, by = tx - ex * 0.3, top - rise + 0.8, x + 45.0, y + 16.4
-    room.rect(bx - 0.8, by - 1.2, bx + 0.8, by + 1.6, ramp(C.IRON, 0.3))
-    n = max(4, int(math.hypot(bx - ax, by - ay) / 1.5))
-    sag = 3.0 if up < FLAP_LIFT[-1] else 0.8
-    links = [(ax + (bx - ax) * k / n, ay + (by - ay) * k / n + sag * 4 * k / n * (1 - k / n)) for k in range(n + 1)]
-    # A dark line behind it, so it stands off the bottles on the shelf.
-    room.line(links, ramp(C.IRON, 0.02), 1.5)
-    for k, (cx, cy) in enumerate(links):
-        room.ellipse(cx - 0.6, cy - 0.6, cx + 0.6, cy + 0.6, ramp(C.IRON, 1.0 if k % 2 else 0.6))
 
 
 def flap_sheet(seed=1480):
