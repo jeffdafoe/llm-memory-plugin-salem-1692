@@ -23,6 +23,7 @@ extends CanvasLayer
 
 const PayPanelScript = preload("res://scripts/pay_panel.gd")
 const TalkKeyboardScript = preload("res://scripts/talk_keyboard.gd")
+const PhoneKeyboard = preload("res://scripts/phone_keyboard.gd")
 # Our keyboard (LLM-861) is about this share of the screen's height.
 const OWN_KEYBOARD_VH := 0.33
 
@@ -115,6 +116,7 @@ var village_loading := false
 # stragglers. 0 = no cursor yet → the server sends a newest-tail backload.
 var village_since_seq := 0
 var input_row: HBoxContainer = null
+var header_row: HBoxContainer = null
 ## Pay flow — the Pay button next to Speak opens the Pay box (pay_panel.gd,
 ## LLM-722). The box reads this panel's huddle roster, purse, lodging and the
 ## vendor mention accumulators below through its `host`.
@@ -226,7 +228,7 @@ signal repair_offered(offer: Dictionary, walked_to: String)
 # when an explicit follow-the-bottom path runs (e.g. open(), or a new
 # speech entry while was_at_bottom).
 var log_stick_bottom: bool = true
-const LOG_STICK_BOTTOM_THRESHOLD: int = 24
+const LOG_STICK_BOTTOM_THRESHOLD := 24.0
 
 var refresh_timer: Timer
 var http_me: HTTPRequest
@@ -292,6 +294,36 @@ var _pending_focus := false
 var own_keyboard: VBoxContainer = null
 var keyboard_button: Button = null
 var system_keyboard := false
+
+# LLM-1410, a phone held upright: the panel is all talk, with no input row. A
+# tap on the talk opens the phone's own keyboard, and the input row just above
+# it; the header and the names are off meanwhile. A message sent, or the
+# keyboard put away, brings the talk back at its full height.
+# tap_to_type says the phone is held that way, typing that the row is up.
+var tap_to_type := false
+var typing := false
+# "Tap to speak", or the words not sent yet.
+var tap_hint: Label = null
+# How the keyboard's height and its Enter key are read. A test sets its own.
+var keyboard_share := PhoneKeyboard.share
+var keyboard_enter := PhoneKeyboard.take_enter
+# The share of the screen the keyboard covers, as last laid out.
+var _keyboard_covers := 0.0
+# Whether the browser has shown this keyboard, by its height or by a shorter
+# page, how long it has not, and the window's height before it opened.
+var _keyboard_seen := false
+var _keyboard_missing := 0.0
+var _window_height_at_rest := 0
+# Where a press on the talk landed, Vector2.INF with none.
+var _talk_press := Vector2.INF
+# A finger that moved further than this has scrolled, not tapped.
+const TAP_SLACK := 16.0
+# No keyboard for this long after one showed: the player put it away. Its
+# height can drop out for a moment while it changes pages.
+const KEYBOARD_GONE_SEC := 0.25
+# No report for this long after the row opened: place it by PhoneKeyboard's
+# guess.
+const KEYBOARD_GUESS_SEC := 0.8
 
 
 func _ready() -> void:
@@ -464,6 +496,7 @@ func _build_header(parent: Control) -> void:
     # underneath) so the chips row sits directly under the header and
     # leaves more vertical space for the log + 2-line input.
     var header := HBoxContainer.new()
+    header_row = header
     header.custom_minimum_size = Vector2(0, 22)
     header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     header.add_theme_constant_override("separation", 8)
@@ -555,6 +588,8 @@ func _build_log(parent: Control) -> void:
     # because log_scroll.scroll_vertical is an absolute pixel value
     # against the now-shorter visible area.
     log_vbox.sort_children.connect(_on_log_vbox_sorted)
+    # The log's own height changes too, as the phone's keyboard comes and goes.
+    log_scroll.resized.connect(_on_log_vbox_sorted)
     # User-driven scroll arms / disarms the stick-bottom flag, mirroring
     # the village pattern. Wheel and drag over the ScrollContainer come
     # through log_scroll.gui_input; thumb drags on the scrollbar itself
@@ -626,13 +661,9 @@ func _on_village_tab_pressed() -> void:
 ## cursor, so the accumulated scrollback survives tab flips for free.
 func _set_active_tab(village: bool) -> void:
     village_tab_active = village
-    log_scroll.visible = not village
-    nearby_scroll.visible = not village
-    if input_row != null:
-        input_row.visible = not village
     if village:
         _hide_own_keyboard()
-    village_scroll.visible = village
+    _update_rows()
     _update_tab_buttons()
     # Poll lifecycle only reacts when the panel is actually open — open()
     # selects the initial tab BEFORE setting is_open, and starts the poll
@@ -647,6 +678,19 @@ func _set_active_tab(village: bool) -> void:
         if is_open:
             _focus_input_after_open()
             _scroll_log_to_bottom_deferred()
+
+
+## Which of the panel's rows show, for the tab and for reading or typing on a
+## phone held upright.
+func _update_rows() -> void:
+    var room := not village_tab_active
+    header_row.visible = not typing
+    log_scroll.visible = room
+    village_scroll.visible = village_tab_active
+    nearby_scroll.visible = room and not typing
+    input_row.visible = room and (typing or not tap_to_type)
+    tap_hint.visible = room and tap_to_type and not typing
+    pay_button.visible = room
 
 
 ## Tab buttons are admin-only chrome: visible only when Auth.can_edit. The
@@ -855,6 +899,20 @@ func _build_input(parent: Control) -> void:
     speak_button.add_theme_font_size_override("font_size", OrientationGuard.text_size(12))
     row.add_child(speak_button)
 
+    tap_hint = Label.new()
+    tap_hint.name = "TapHint"
+    tap_hint.visible = false
+    tap_hint.clip_text = true
+    tap_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+    tap_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    tap_hint.custom_minimum_size = Vector2(0, OrientationGuard.text_size(20))
+    tap_hint.add_theme_font_size_override("font_size", OrientationGuard.text_size(12))
+    parent.add_child(tap_hint)
+
+    # The phone's keyboard sets the whole text, which is text_set, not
+    # text_changed.
+    speech_input.text_set.connect(_fit_speech_input)
+
     if OrientationGuard.is_touch():
         _build_own_keyboard(parent, row)
 
@@ -1062,6 +1120,7 @@ func _connect_signals() -> void:
     speech_input.focus_entered.connect(_on_input_focus_entered)
     speech_input.focus_exited.connect(_on_input_focus_exited)
     speech_input.gui_input.connect(_on_speech_input_gui_input)
+    talk_sheet.gui_input.connect(_on_talk_sheet_gui_input)
     if own_keyboard != null:
         own_keyboard.send_pressed.connect(_send_current_text)
         own_keyboard.system_pressed.connect(_start_system_keyboard)
@@ -1150,6 +1209,9 @@ func close() -> void:
 
 
 func _focus_input_after_open() -> void:
+    # On an upright phone the panel opens to read; a tap on the talk types.
+    if tap_to_type:
+        return
     _pending_focus = true
     call_deferred("_deferred_focus_input")
 
@@ -1561,7 +1623,7 @@ func _on_speech_input_gui_input(event: InputEvent) -> void:
     var tapped: bool = (event is InputEventScreenTouch and event.pressed) \
             or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed)
     if own_keyboard != null and tapped:
-        if system_keyboard:
+        if system_keyboard or typing:
             # The device keyboard may have been put away; a tap brings it back.
             _show_device_keyboard()
         elif not own_keyboard.visible:
@@ -1581,6 +1643,8 @@ func _on_speech_input_gui_input(event: InputEvent) -> void:
 func _send_current_text() -> void:
     var text := speech_input.text.strip_edges()
     if text.is_empty():
+        if tap_to_type:
+            speech_input.text = ""
         _refocus_if_open()
         return
 
@@ -2158,6 +2222,9 @@ func _append_log_line(speaker: String, text: String, kind: String = "", is_backl
         ]
         entry = rich
 
+    # The line is a RichTextLabel, which keeps a press to itself; a tap or a
+    # drag that begins on it is for the log and the panel under it.
+    (entry as Control).mouse_filter = Control.MOUSE_FILTER_PASS
     log_vbox.add_child(entry)
 
     # remove_child before queue_free — same end-of-frame trap as the village
@@ -2228,7 +2295,7 @@ func _is_log_near_bottom() -> bool:
     if bar == null:
         return true
 
-    return bar.value >= bar.max_value - bar.page - 24.0
+    return bar.value >= bar.max_value - bar.page - LOG_STICK_BOTTOM_THRESHOLD
 
 
 func _scroll_log_to_bottom_deferred() -> void:
@@ -2285,8 +2352,7 @@ func _on_log_scroll_gui_input(event: InputEvent) -> void:
     bar = log_scroll.get_v_scroll_bar()
     if not is_instance_valid(bar):
         return
-    var distance_from_bottom: int = int(bar.max_value) - log_scroll.scroll_vertical
-    log_stick_bottom = distance_from_bottom <= LOG_STICK_BOTTOM_THRESHOLD
+    log_stick_bottom = _is_log_near_bottom()
 
 
 func _update_launcher_text() -> void:
@@ -2338,13 +2404,147 @@ func _on_input_focus_entered() -> void:
 
 func _on_input_focus_exited() -> void:
     input_focused = false
+    _stop_typing()
     _update_responsive_layout()
     _hide_own_keyboard()
     _end_system_keyboard()
 
 
+## The phone turned upright or back (LLM-1410): the input row with our keyboard,
+## or a tap on the talk with the phone's. Pay sits beside Speak or, as that row
+## is off while the player reads, in the header.
+func _set_tap_to_type(on: bool) -> void:
+    if on == tap_to_type:
+        return
+    # Set first: ending a line lays the panel out, which asks this again.
+    tap_to_type = on
+    _stop_typing()
+    if speech_input.has_focus():
+        speech_input.release_focus()
+    _hide_own_keyboard()
+    # On, the field opens the phone's keyboard as it takes the focus.
+    speech_input.virtual_keyboard_enabled = on or own_keyboard == null
+    if keyboard_button != null:
+        keyboard_button.visible = not on
+    # A touch anywhere on the page closes the phone's keyboard, and the row goes
+    # with it, so Speak acts on the press and leaves the focus where it is.
+    speak_button.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS if on else BaseButton.ACTION_MODE_BUTTON_RELEASE
+    speak_button.focus_mode = Control.FOCUS_NONE if on else Control.FOCUS_ALL
+    pay_button.get_parent().remove_child(pay_button)
+    if on:
+        header_row.add_child(pay_button)
+        header_row.move_child(pay_button, close_button.get_index())
+    else:
+        input_row.add_child(pay_button)
+        input_row.move_child(pay_button, speak_button.get_index())
+    _update_tap_hint()
+    _update_rows()
+
+
+func _update_tap_hint() -> void:
+    var draft := speech_input.text.strip_edges().replace("\n", " ")
+    tap_hint.text = "Tap to speak…" if draft.is_empty() else draft
+
+
+## A tap on the talk types. A drag scrolls it, and the header's own row is left
+## alone, so a near miss on a button there opens nothing. While the player
+## types, a press on the talk ends that: the touch closes the keyboard, reported
+## or not.
+func _on_talk_sheet_gui_input(event: InputEvent) -> void:
+    if not tap_to_type or village_tab_active:
+        _talk_press = Vector2.INF
+        return
+    if event is InputEventMouseMotion and _talk_press.is_finite() \
+            and event.global_position.distance_to(_talk_press) > TAP_SLACK:
+        _talk_press = Vector2.INF
+        return
+    if not (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT):
+        return
+    if typing:
+        _talk_press = Vector2.INF
+        if event.pressed:
+            _stop_typing()
+        return
+    if event.pressed:
+        var under_header: bool = event.global_position.y > header_row.get_global_rect().end.y
+        _talk_press = event.global_position if under_header else Vector2.INF
+        return
+    var tapped: bool = _talk_press.is_finite() and event.global_position.distance_to(_talk_press) <= TAP_SLACK
+    _talk_press = Vector2.INF
+    if tapped:
+        _start_typing()
+
+
+func _start_typing() -> void:
+    if typing or not tap_to_type:
+        return
+    typing = true
+    _keyboard_covers = 0.0
+    _keyboard_seen = false
+    _keyboard_missing = 0.0
+    _window_height_at_rest = get_window().size.y
+    PhoneKeyboard.begin()
+    _update_rows()
+    speech_input.set_caret_line(speech_input.get_line_count() - 1)
+    speech_input.set_caret_column(speech_input.get_line(speech_input.get_caret_line()).length())
+    # The field takes the focus, which opens the phone's keyboard at the caret.
+    # This runs inside the tap, as a browser asks.
+    speech_input.grab_focus()
+    _scroll_log_to_bottom_deferred()
+
+
+func _stop_typing() -> void:
+    if not typing:
+        return
+    typing = false
+    PhoneKeyboard.end()
+    _keyboard_covers = 0.0
+    # Losing the focus puts the phone's keyboard away.
+    if speech_input.has_focus():
+        speech_input.release_focus()
+    _update_tap_hint()
+    _update_rows()
+    _update_responsive_layout()
+    _scroll_log_to_bottom_deferred()
+
+
+func _process(delta: float) -> void:
+    if not typing:
+        return
+    var entered: Variant = keyboard_enter.call()
+    if entered is String:
+        speech_input.text = entered
+        _send_current_text()
+        return
+    _follow_phone_keyboard(delta)
+
+
+## Keep the panel above the phone's keyboard, and stop typing when the player
+## puts the keyboard away.
+func _follow_phone_keyboard(delta: float) -> void:
+    var covers: float = keyboard_share.call()
+    # Some browsers make the page itself shorter, which has made room already.
+    var shorter := get_window().size.y < _window_height_at_rest * (1.0 - PhoneKeyboard.MIN_SHARE)
+    if covers > 0.0 or shorter:
+        _keyboard_seen = true
+        _keyboard_missing = 0.0
+    else:
+        _keyboard_missing += delta
+        if _keyboard_seen:
+            if _keyboard_missing >= KEYBOARD_GONE_SEC:
+                _stop_typing()
+            return
+        if _keyboard_missing < KEYBOARD_GUESS_SEC:
+            return
+        covers = PhoneKeyboard.GUESS_SHARE
+    if absf(covers - _keyboard_covers) > 0.002:
+        _keyboard_covers = covers
+        _update_responsive_layout()
+        _scroll_log_to_bottom_deferred()
+
+
 func _show_own_keyboard() -> void:
-    if own_keyboard == null:
+    if own_keyboard == null or tap_to_type:
         return
     _end_system_keyboard()
     own_keyboard.set_game_words(_game_words())
@@ -2449,6 +2649,10 @@ func _mobile_refit_after_keyboard() -> void:
 
 
 func _refocus_if_open() -> void:
+    # On an upright phone a message sent puts the keyboard away instead.
+    if tap_to_type:
+        _stop_typing()
+        return
     if is_open:
         call_deferred("_second_deferred_focus_input")
 
@@ -2478,6 +2682,7 @@ func _update_responsive_layout() -> void:
     # stretches with aspect "expand", so the visible rect is never narrower
     # than 1280 on any device.
     is_mobile = OrientationGuard.is_phone()
+    _set_tap_to_type(OrientationGuard.is_upright())
 
     if is_mobile:
         launcher_anchor.add_theme_constant_override("margin_left", 12)
@@ -2508,8 +2713,10 @@ func _update_responsive_layout() -> void:
         talk_launcher.custom_minimum_size = Vector2(150, 48)
 
     sheet_anchor.add_theme_constant_override("margin_top", 18)
-    # Flush with the screen's bottom edge, as the top bar is with the top.
-    sheet_anchor.add_theme_constant_override("margin_bottom", 0)
+    # Flush with the screen's bottom edge, as the top bar is with the top, or
+    # with the top of the phone's keyboard.
+    var keyboard_height := ceilf(_keyboard_covers * size.y)
+    sheet_anchor.add_theme_constant_override("margin_bottom", int(keyboard_height))
 
     # The width: on a phone 0, and the row's fill stretches the sheet to the
     # screen's edges; otherwise DESKTOP_MAX_WIDTH or the screen's width less
@@ -2526,9 +2733,9 @@ func _update_responsive_layout() -> void:
         height = minf(_persisted_panel_height, _max_panel_height())
     var fills := _fills_under_room()
     if fills:
-        height = maxf(size.y - _room_bottom, 0.0)
+        height = maxf(size.y - _room_bottom - keyboard_height, 0.0)
     if resize_grip != null:
-        resize_grip.visible = not fills
+        resize_grip.visible = not fills and not typing
     talk_sheet.custom_minimum_size = Vector2(width, height)
 
     if own_keyboard != null:
@@ -2556,6 +2763,7 @@ func _apply_theme() -> void:
     subcontext_label.add_theme_color_override("font_color", Color(0.68, 0.58, 0.43, 1.0))
     speech_input.add_theme_color_override("font_color", Color(0.92, 0.84, 0.70, 1.0))
     speech_input.add_theme_color_override("font_placeholder_color", Color(0.58, 0.50, 0.40, 1.0))
+    tap_hint.add_theme_color_override("font_color", Color(0.58, 0.50, 0.40, 1.0))
 
     # ZBBS-HOME-438: the Room/Village toggle marks the ACTIVE tab by disabling
     # its button (click-block), but Godot's default disabled look is DIM — so
