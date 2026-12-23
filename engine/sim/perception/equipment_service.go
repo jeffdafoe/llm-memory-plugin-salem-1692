@@ -152,9 +152,13 @@ type WrightMaterialBuyView struct {
 	SellerStock     int
 	Block           copresentBuyBlock
 	// TraderHasMaterial: a selling trader co-present at his shop carries the
-	// material; while his errand is open "## A trader's come to deal" holds the
-	// pay_with_item. Set in Build (traderHereHolds).
+	// material; "## A trader's come to deal" holds the pay_with_item. Set in
+	// Build once ErrandVisit exists.
 	TraderHasMaterial bool
+	// LeftoverSeller names that trader when his errand is settled and the cue is
+	// gone (LLM-1485): this line then carries the pay_with_item, for up to
+	// SellerStock units.
+	LeftoverSeller string
 	// RestockingBuysHere: "## Restocking" renders the co-present buy from the
 	// same CoPresentSeller, so this line names the need without its own
 	// pay_with_item. Set in Build after Restocking settles.
@@ -904,6 +908,8 @@ func renderWrightMaterialBuy(b *strings.Builder, v *WrightMaterialBuyView, pay P
 			}
 			renderCoPresentBuy(b, v.CoPresentSeller, plural, v.Material, v.Qty, pay)
 		}
+	case v.LeftoverSeller != "":
+		renderCoPresentBuy(b, v.LeftoverSeller, plural, v.Material, min(v.Qty, v.SellerStock), pay)
 	case v.TraderHasMaterial:
 		fmt.Fprintf(b, "The trader here has %s — buy them from him before you go to the work.\n", plural)
 	case len(v.Vendors) > 0:

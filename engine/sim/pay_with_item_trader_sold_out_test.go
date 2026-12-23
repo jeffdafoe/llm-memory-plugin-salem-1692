@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/perception"
 )
 
 // pay_with_item_trader_sold_out_test.go — LLM-1485: an offer to buy from a
@@ -92,9 +93,13 @@ func TestPayWithItem_TraderSoldOut(t *testing.T) {
 			world.Actors["asa"].VisitorState.Trade = nil
 		}, "hannah", "salt", sellsSteer("salt")},
 		{"a factor out of his headline good", factor, "josiah", "iron", "Asa Larkin the salt-peddler has no iron left to sell."},
-		{"a factor out of another good of his bale", factor, "josiah", "salt", noSalt},
+		{"a factor without another good of his trade", factor, "josiah", "salt", "Asa Larkin the salt-peddler has no salt to sell."},
 		{"a factor who buys the keeper's surplus", factor, "josiah", "wheat", sellsSteer("wheat")},
 		{"a carter past his sell leg to her", carter, "hannah", "salt", noSalt},
+		{"a carter whose sell leg to her is still ahead", func(world *sim.World) {
+			carter(world)
+			world.Actors["asa"].VisitorState.Trade.Legs[1].Done = false
+		}, "hannah", "salt", "Asa Larkin the salt-peddler has no salt to sell."},
 		{"a carter who bought that good from this keeper", carter, "john", "salt", sellsSteer("salt")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -112,5 +117,46 @@ func TestPayWithItem_TraderSoldOut(t *testing.T) {
 				t.Errorf("refusal = %q\nwant      %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// The live sequence on one world: she buys his last sack, and before the visitor
+// tick marks the errand settled her next prompt must not send her back to him,
+// and a second purchase must be refused for the true reason.
+func TestTraderSoldOut_FromTheSaleToTheNextPrompt(t *testing.T) {
+	w, stop, at := soldOutTraderWorld(t)
+	defer stop()
+	mustSend(t, w, func(world *sim.World) {
+		asa := world.Actors["asa"]
+		asa.Inventory["salt"] = 2
+		asa.VisitorState.Trade.Delivered = 0
+		asa.VisitorState.Trade.Settled = false
+	})
+	cue := func() *perception.ErrandVisitView {
+		return perception.Build(w.Published(), "hannah", nil).ErrandVisit
+	}
+	if cue() == nil {
+		t.Fatal("fixture: want the trader's cue before the sale")
+	}
+	res, err := w.Send(sim.PayWithItem("hannah", "Asa Larkin the salt-peddler", "salt", 2, 10, false, nil, nil, 0, 0, "", at))
+	if err != nil {
+		t.Fatalf("PayWithItem: %v", err)
+	}
+	if _, err := w.Send(sim.AcceptPay("asa", res.(sim.PayWithItemResult).LedgerID, at)); err != nil {
+		t.Fatalf("AcceptPay: %v", err)
+	}
+	mustSend(t, w, func(world *sim.World) {
+		asa := world.Actors["asa"]
+		if asa.Inventory["salt"] != 0 || asa.VisitorState.Trade.Settled {
+			t.Errorf("fixture: want his pack empty and the errand not yet settled, got salt=%d settled=%v",
+				asa.Inventory["salt"], asa.VisitorState.Trade.Settled)
+		}
+	})
+	if v := cue(); v != nil {
+		t.Errorf("her next prompt still sends her to him: %+v", v)
+	}
+	_, err = w.Send(sim.PayWithItem("hannah", "Asa Larkin the salt-peddler", "salt", 1, 5, false, nil, nil, 0, 0, "", at))
+	if err == nil || err.Error() != "Asa Larkin the salt-peddler has no salt left to sell." {
+		t.Errorf("second purchase: err = %v", err)
 	}
 }

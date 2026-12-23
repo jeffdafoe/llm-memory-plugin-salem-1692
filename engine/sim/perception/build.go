@@ -752,8 +752,19 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// the rounds line points at. The shortage peddler (LLM-657) arrives exactly
 	// when no resident sells one, so without this the line would read "nobody
 	// has one" beside the trader cue's pay_with_item.
-	if p.WrightRounds != nil && p.WrightRounds.Short != nil &&
-		traderHereHolds(snap, actorID, actorSnap, p.Surroundings.HuddleMembers, p.WrightRounds.Short.Material) {
+	traderHas := false
+	if p.WrightRounds != nil && p.WrightRounds.Short != nil {
+		short := p.WrightRounds.Short
+		traderHas = p.ErrandVisit != nil && p.ErrandVisit.Sell && p.ErrandVisit.Offers(short.Material)
+		// LLM-1485: with that cue gone at the settle, what is left in his pack is
+		// named only when no resident sells the material, and the line then
+		// carries the buy itself.
+		if !traderHas && short.CoPresentSeller == "" && len(short.Vendors) == 0 {
+			short.LeftoverSeller, short.SellerStock = traderWithLeftover(snap, actorID, actorSnap, p.Surroundings.HuddleMembers, short.Material)
+			traderHas = short.LeftoverSeller != ""
+		}
+	}
+	if traderHas {
 		p.WrightRounds.Short.TraderHasMaterial = true
 		// The trader arm drops the rounds' walk-to bullets, so the at-post
 		// reconciliation derived above may have counted an errand that no

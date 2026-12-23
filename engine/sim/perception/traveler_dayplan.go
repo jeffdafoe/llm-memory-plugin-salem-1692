@@ -699,6 +699,15 @@ type ErrandVisitView struct {
 	// keeper's own worth reference where one resolves (LLM-647). Sorted by noun for
 	// deterministic render. Empty for a buyer errand or a sold-out factor.
 	Pack []PackGood
+	// PackKinds is the item kinds Pack lists — what the keeper can buy off him
+	// here. The wright's rounds read it (LLM-717): a peddler is outside the
+	// shared resident-seller finder, but he is the buy when one stands here.
+	PackKinds map[sim.ItemKind]bool
+}
+
+// Offers reports whether the trader's listed pack holds kind.
+func (v *ErrandVisitView) Offers(kind sim.ItemKind) bool {
+	return v != nil && v.PackKinds[kind]
 }
 
 // PackGood is one good in a selling visitor's pack as the counterparty keeper
@@ -770,31 +779,31 @@ func holdsGoodsHeBrought(snap *sim.Snapshot, seller *sim.ActorSnapshot) bool {
 	return false
 }
 
-// traderHereHolds reports whether a merchant whose errand is with this keeper
-// stands here with kind to sell. The wright's rounds read it (LLM-717) instead of
-// the trader's-come cue: that cue stops when the errand is settled, which leaves
-// up to a quarter of the shipment in the pack, and a wright short of stone must
-// not then read that nobody in the village has any (LLM-1485). A carter counts
-// only for the good of the sell leg he is on.
-func traderHereHolds(snap *sim.Snapshot, keeperID sim.ActorID, keeper *sim.ActorSnapshot, members []HuddleMember, kind sim.ItemKind) bool {
+// traderWithLeftover names the merchant standing here whose settled errand with
+// this keeper left some of its good, kind, in his pack, and how much (LLM-1485).
+// The trader's-come cue stops at the settle, which can leave a quarter of the
+// shipment unsold, so a wright who runs short of it again would otherwise read
+// that nobody in the village has any. "" when no one does.
+func traderWithLeftover(snap *sim.Snapshot, keeperID sim.ActorID, keeper *sim.ActorSnapshot, members []HuddleMember, kind sim.ItemKind) (string, int) {
 	if snap == nil {
-		return false
+		return "", 0
 	}
 	for _, m := range members {
 		vs := snap.Actors[m.ID]
-		if !errandIsWith(vs, keeperID, keeper) || vs.Inventory[kind] <= 0 {
+		if !errandIsWith(vs, keeperID, keeper) {
 			continue
 		}
 		t := vs.VisitorState.Trade
-		if t.Direction != sim.TradeDirectionSell {
+		// Not a carter: his settle means the route is over, and the errand
+		// fields still name the last leg.
+		if !t.Settled || t.Carter || t.Direction != sim.TradeDirectionSell || t.Good != kind {
 			continue
 		}
-		if t.Carter && (t.CarterLeg() == nil || t.CarterBuying() || t.Good != kind) {
-			continue
+		if held := vs.Inventory[kind]; held > 0 {
+			return m.DisplayName, held
 		}
-		return true
 	}
-	return false
+	return "", 0
 }
 
 // buildErrandVisit returns the keeper-facing cue when the subject is a resident keeper and a
@@ -813,7 +822,8 @@ func traderHereHolds(snap *sim.Snapshot, keeperID sim.ActorID, keeper *sim.Actor
 // contact brake: without it a keeper who had bought the whole pack was told to
 // buy from him for the rest of his stay. A factor deals both ways, so a factor
 // with nothing left to sell keeps the half that is still true: he buys surplus,
-// for as long as he has coin of his own to spend.
+// for as long as he has coin of his own to spend. While he has stock the purse
+// does not matter, because he also pays for surplus in goods.
 func buildErrandVisit(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSnapshot, members []HuddleMember) *ErrandVisitView {
 	if snap == nil || actorSnap == nil {
 		return nil
@@ -857,6 +867,7 @@ func buildErrandVisit(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 			view.ForLabel = keeperProductsUsing(snap, actorSnap, t.Good)
 			lot := &sim.ActorSnapshot{Inventory: map[sim.ItemKind]int{t.Good: vs.Inventory[t.Good]}, VisitorState: vs.VisitorState}
 			view.Pack = buildPackGoods(snap, actorID, lot)
+			view.PackKinds = packKinds(lot)
 			return view
 		}
 		if !view.Sell || view.Peddler {
@@ -889,9 +900,29 @@ func buildErrandVisit(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 			return view
 		}
 		view.Pack = buildPackGoods(snap, actorID, vs)
+		view.PackKinds = packKinds(vs)
 		return view
 	}
 	return nil
+}
+
+// packKinds is the set of kinds buildPackGoods lists for seller: every held
+// kind with qty > 0.
+func packKinds(seller *sim.ActorSnapshot) map[sim.ItemKind]bool {
+	if seller == nil {
+		return nil
+	}
+	var out map[sim.ItemKind]bool
+	for kind, qty := range seller.Inventory {
+		if qty <= 0 {
+			continue
+		}
+		if out == nil {
+			out = map[sim.ItemKind]bool{}
+		}
+		out[kind] = true
+	}
+	return out
 }
 
 // keeperProductsUsing names the goods the keeper makes that take `input` — "stew",

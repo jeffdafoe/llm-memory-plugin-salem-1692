@@ -183,32 +183,35 @@ func TestKeeperAfterBuyingOutPeddlerIsNotSentBack(t *testing.T) {
 	}
 }
 
-// The settled cue goes away with stones still in the pack, and the wright's
-// rounds must not then say that nobody has one. With the pack empty they do.
-func TestWrightRoundsReadTheTradersPackNotTheCue(t *testing.T) {
-	short := func(stones int, mut func(*sim.TradeErrand)) *WrightMaterialBuyView {
-		snap, subject, warrants := wrightViewsPeddlerScenario()
-		snap.Actors[wrightPeddlerID].Inventory[sim.WhetstoneKind] = stones
-		if mut != nil {
-			mut(snap.Actors[wrightPeddlerID].VisitorState.Trade)
-		}
-		p := Build(snap, subject, warrants)
-		if p.WrightRounds == nil || p.WrightRounds.Short == nil {
-			t.Fatal("fixture: want the wright short of stone")
-		}
-		return p.WrightRounds.Short
+// The cue goes at the settle with stones maybe still in the pack. The wright's
+// rounds then name the leftover themselves, with the buy, but only when no
+// resident sells the stone; a resident supplier keeps his walk-to line.
+func TestWrightRoundsWithASettledTrader(t *testing.T) {
+	const nobody = "Nobody in the village has whetstones to sell"
+	rounds := func(stones int, mut func(*sim.Snapshot)) string {
+		return renderScenario(perceptionScenario{build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+			snap, subject, warrants := wrightViewsPeddlerScenario()
+			snap.Actors[wrightPeddlerID].Inventory[sim.WhetstoneKind] = stones
+			snap.Actors[wrightPeddlerID].VisitorState.Trade.Settled = true
+			if mut != nil {
+				mut(snap)
+			}
+			return snap, subject, warrants
+		}})
 	}
-	settled := func(tr *sim.TradeErrand) { tr.Settled = true }
-	if !short(2, nil).TraderHasMaterial {
-		t.Error("open deal: the trader here has stone")
+	const buyHere = `call pay_with_item with seller "Eli Dunning the whetstone-peddler", item "whetstone", a qty up to 1`
+
+	out := rounds(1, nil)
+	if !strings.Contains(out, buyHere) || strings.Contains(out, nobody) || strings.Contains(out, traderCueHeader) {
+		t.Errorf("a leftover stone and no other seller: want the buy on the rounds line:\n%s", out)
 	}
-	if !short(1, settled).TraderHasMaterial {
-		t.Error("settled with a stone left: the trader here still has stone")
+	if out = rounds(0, nil); !strings.Contains(out, nobody) || strings.Contains(out, "Eli Dunning the whetstone-peddler\"") {
+		t.Errorf("sold out: want no buy from him:\n%s", out)
 	}
-	if short(0, settled).TraderHasMaterial {
-		t.Error("sold out: the trader here has no stone")
+	if out = rounds(1, func(snap *sim.Snapshot) { addStoneSmith(snap, 2) }); !strings.Contains(out, "Use move_to to reach a supplier") || strings.Contains(out, buyHere) {
+		t.Errorf("a smith who sells stone: want the walk to him kept:\n%s", out)
 	}
-	if short(2, func(tr *sim.TradeErrand) { tr.Keeper = "hannah" }).TraderHasMaterial {
-		t.Error("another keeper's stone is not his to buy")
+	if out = rounds(1, func(snap *sim.Snapshot) { snap.Actors[wrightPeddlerID].VisitorState.Trade.Good = "iron" }); strings.Contains(out, buyHere) {
+		t.Errorf("a stone that is not his errand's good is not named:\n%s", out)
 	}
 }
