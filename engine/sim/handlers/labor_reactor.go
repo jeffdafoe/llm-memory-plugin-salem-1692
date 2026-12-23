@@ -41,6 +41,51 @@ func handleLaborOfferReceivedWarrants(w *sim.World, evt sim.Event) {
 	if !ok {
 		return
 	}
+	stampLaborOffer(w, offer, 0, offer.EventID(), offer.RootEventID(), offer.At)
+}
+
+// handleTaskDoneLaborOffer wakes the employer again when the worker who offered to work
+// for him has finished the timed task that kept the job from beginning (LLM-1498).
+// accept_work was refused meanwhile, or not shown, and the first wake is spent, so without
+// this the offer would run out though it is good again. It listens to the cancelled task
+// too: one that landed nothing also leaves the worker free. A task longer than the offer's
+// 3 minutes outlives it, and then nobody is woken.
+func handleTaskDoneLaborOffer(w *sim.World, evt sim.Event) {
+	var workerID sim.ActorID
+	var at time.Time
+	switch e := evt.(type) {
+	case *sim.SourceActivityCompleted:
+		workerID, at = e.ActorID, e.At
+	case *sim.SourceActivityCancelled:
+		workerID, at = e.ActorID, e.At
+	default:
+		return
+	}
+	o := sim.PendingOfferFreedByTask(w, workerID, at)
+	if o == nil {
+		return
+	}
+	// Not taken up yet: the turn that the first wake brings will see him free.
+	if employer := w.Actors[o.EmployerID]; employer != nil {
+		for _, m := range employer.Warrants {
+			if r, ok := m.Reason.(sim.LaborOfferWarrantReason); ok && r.LaborID == o.ID {
+				return
+			}
+		}
+	}
+	// The offer as it was first told, with the event that freed it: that is the new wake's
+	// dedup key, because the first wake's key is spent.
+	again := &sim.LaborOfferReceived{
+		LaborID: o.ID, WorkerID: o.WorkerID, EmployerID: o.EmployerID, InitiatedBy: o.InitiatedBy,
+		Reward: o.Reward, RewardItems: o.RewardItems, DurationMin: o.DurationMin, StartsAt: o.StartsAt,
+		SceneID: o.SceneID, HuddleID: o.HuddleID, ExpiresAt: o.ExpiresAt, At: at,
+	}
+	stampLaborOffer(w, again, evt.EventID(), evt.EventID(), evt.RootEventID(), at)
+}
+
+// stampLaborOffer puts the offer to its responder as a warrant, caused by the given event.
+// taskDone is LaborOfferWarrantReason.TaskDone: zero for the first wake.
+func stampLaborOffer(w *sim.World, offer *sim.LaborOfferReceived, taskDone, eventID, rootID sim.EventID, at time.Time) {
 	responderID := offer.Responder()
 	initiatorID := offer.InitiatedBy
 	if initiatorID == "" {
@@ -74,24 +119,26 @@ func handleLaborOfferReceivedWarrants(w *sim.World, evt sim.Event) {
 			RewardItems: offer.RewardItems,
 			DurationMin: offer.DurationMin,
 			ExpiresAt:   offer.ExpiresAt,
+			TaskDone:    taskDone,
 		},
-		SourceEventID: offer.EventID(),
-		RootEventID:   offer.RootEventID(),
+		SourceEventID: eventID,
+		RootEventID:   rootID,
 		SourceActorID: initiatorID,
 		HuddleID:      offer.HuddleID,
 		SceneID:       offer.SceneID,
-		OccurredAt:    offer.At,
+		OccurredAt:    at,
 	}
 	if _, err := sim.StampWarrant(responderID, meta, now).Fn(w); err != nil {
 		log.Printf(
 			"handlers: labor-reactor StampWarrant for responder %q (labor %d, event %d): %v",
-			responderID, offer.LaborID, offer.EventID(), err,
+			responderID, offer.LaborID, eventID, err,
 		)
 	}
 }
 
 // RegisterLaborHandlers wires the labor event subscribers into the world:
-// the LLM-187 offer wake (handleLaborOfferReceivedWarrants), the LLM-498
+// the LLM-187 offer wake (handleLaborOfferReceivedWarrants), its second wake when the
+// worker's timed task is over (handleTaskDoneLaborOffer, LLM-1498), the LLM-498
 // settle beat (handleLaborSettledWarrants, labor_settle_reactor.go) and its
 // LLM-1014 unpaid twin (handleLaborUnpaidNotices, same file), which records a
 // change notice rather than stamping a warrant.
@@ -114,6 +161,7 @@ func RegisterLaborHandlers(w *sim.World) {
 		panic("handlers: RegisterLaborHandlers requires a non-nil world")
 	}
 	w.Subscribe(sim.SubscriberFunc(handleLaborOfferReceivedWarrants))
+	w.Subscribe(sim.SubscriberFunc(handleTaskDoneLaborOffer))
 	w.Subscribe(sim.SubscriberFunc(handleLaborSettledWarrants))
 	w.Subscribe(sim.SubscriberFunc(handleLaborUnpaidNotices))
 	w.Subscribe(sim.SubscriberFunc(handleLaborLapseNotices))

@@ -549,6 +549,11 @@ type Payload struct {
 	// Ordered by LaborID ascending. LLM-26.
 	LaborOffersForMe []LaborOfferView
 
+	// LaborOffersWaiting lists the offers that would be in LaborOffersForMe if the worker
+	// were not at a timed task (LLM-1498). They are told, not put to an answer: neither
+	// accept_work nor decline_work is advertised for them. Ordered by LaborID.
+	LaborOffersWaiting []WaitingLaborOfferView
+
 	// SubjectProducesGoods is true when the subject makes any goods itself — has a
 	// recipe-backed (makeable) produce entry, the same notion of "produces" the
 	// labor produce-boost keys on (produce_tick). Only a producing keeper actually
@@ -1383,6 +1388,19 @@ type CounterOfferView struct {
 	People          int             // how many people each get those Lines; 0 or 1 is the buyer alone
 	CounterAmount   int
 	CounterPayItems []sim.ItemKindQty
+}
+
+// WaitingLaborOfferView is one pending offer of work now whose worker is at a timed task.
+// The subject is the party who owes the answer: the worker when EmployerInitiated.
+type WaitingLaborOfferView struct {
+	Worker            sim.ActorID
+	Employer          sim.ActorID
+	EmployerInitiated bool
+	Reward            int
+	RewardItems       []sim.ItemKindQty
+	DurationMin       int
+	// Task is what the worker is at: "servicing the equipment at the Tavern".
+	Task string
 }
 
 // LaborOfferView is one pending labor offer AWAITING THE SUBJECT'S ANSWER — a

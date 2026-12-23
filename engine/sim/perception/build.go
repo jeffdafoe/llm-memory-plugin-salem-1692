@@ -164,6 +164,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// buildWarrantActorNames so the worker/employer names they reference resolve
 	// in render.
 	p.LaborOffersForMe = buildLaborOffersForMe(snap, actorID)
+	p.LaborOffersWaiting = buildLaborOffersWaiting(snap, actorID)
 	p.SubjectProducesGoods = subjectProducesGoods(snap, actorSnap)
 	p.IdleHand = buildIdleHand(snap, actorID, actorSnap)
 	p.WorkersForMe = buildWorkersForMe(snap, actorID)
@@ -300,7 +301,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// Resolved last among the name-bearing views, because HireableWorkers is the
 	// newest of them and the offer_work cue must render real names — a "someone
 	// takes work for pay" line names a target offer_work cannot resolve.
-	p.WarrantActorNames = buildWarrantActorNames(snap, actorSnap, actorID, p.Warrants, p.PayOffersForMe, p.LaborOffersForMe, p.WorkersForMe, p.HandsOnTheWay, p.BookedWork, p.BookedHands, p.Laboring, p.LaborEnRoute, p.PendingLaborOfferOut, p.HireableWorkers, p.SolicitableEmployers, p.StandingQuotesToMe)
+	p.WarrantActorNames = buildWarrantActorNames(snap, actorSnap, actorID, p.Warrants, p.PayOffersForMe, p.LaborOffersForMe, p.LaborOffersWaiting, p.WorkersForMe, p.HandsOnTheWay, p.BookedWork, p.BookedHands, p.Laboring, p.LaborEnRoute, p.PendingLaborOfferOut, p.HireableWorkers, p.SolicitableEmployers, p.StandingQuotesToMe)
 	// LLM-160: the businesses directory is a STANDING cue for a workless idle
 	// worker with no employer present — not a rare warrant-gated one. Pre-fix it
 	// rode only the paced seek-work warrant tick (LLM-152, ~7% of ticks), so on the
@@ -543,6 +544,14 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 		p.EveningLeisure = nil
 	}
 	p.BakeChoice = buildBakeChoice(snap, actorSnap)
+	// LLM-1498: a bake lasts until dusk, so a hand who has taken work is not offered one
+	// that would keep him from it. StartOrJoinBake refuses on the same facts.
+	if p.BakeChoice != nil {
+		dusk := snap.PublishedAt.Add(time.Duration(snap.DuskMinute-*snap.LocalMinuteOfDay) * time.Minute)
+		if laborHoldsSubject(snap, actorID) || sim.HireDueBefore(snap.LaborLedger, actorID, dusk) != nil {
+			p.BakeChoice = nil
+		}
+	}
 	// LLM-897: a household's want for a ward after an omen — the buy errand away
 	// from home, the place choice inside it (one view or the other: holding the
 	// horseshoe ends the buy errand).
@@ -2677,7 +2686,7 @@ func customerProducedGoods(snap *sim.Snapshot, customer sim.ActorID, goods []Off
 // UUID into the "## Since your last turn" lines (ZBBS-HOME-339). The subject's
 // own ID is excluded — Render resolves self to "you". Returns nil when no
 // warrant references another actor (the common single-actor tick).
-func buildWarrantActorNames(snap *sim.Snapshot, subject *sim.ActorSnapshot, subjectID sim.ActorID, warrants []sim.WarrantMeta, payOffers []sim.PayOfferWarrantReason, laborOffers []LaborOfferView, workersForMe []WorkerForMeView, handsOnTheWay []HandOnTheWayView, bookedWork *BookedJobView, bookedHands []BookedJobView, laboring *LaboringView, laborEnRoute *LaborEnRouteView, pendingLaborOut *PendingLaborOfferOutView, hireableWorkers []sim.ActorID, solicitableEmployers []sim.ActorID, quotesToMe []StandingQuoteToMeView) map[sim.ActorID]string {
+func buildWarrantActorNames(snap *sim.Snapshot, subject *sim.ActorSnapshot, subjectID sim.ActorID, warrants []sim.WarrantMeta, payOffers []sim.PayOfferWarrantReason, laborOffers []LaborOfferView, laborWaiting []WaitingLaborOfferView, workersForMe []WorkerForMeView, handsOnTheWay []HandOnTheWayView, bookedWork *BookedJobView, bookedHands []BookedJobView, laboring *LaboringView, laborEnRoute *LaborEnRouteView, pendingLaborOut *PendingLaborOfferOutView, hireableWorkers []sim.ActorID, solicitableEmployers []sim.ActorID, quotesToMe []StandingQuoteToMeView) map[sim.ActorID]string {
 	var names map[sim.ActorID]string
 	add := func(id sim.ActorID) {
 		if id == "" || id == subjectID {
@@ -2752,6 +2761,10 @@ func buildWarrantActorNames(snap *sim.Snapshot, subject *sim.ActorSnapshot, subj
 	// every pending offer resolve. Adding only the worker left the employer-initiated
 	// decision line reading "someone has asked you to do a job for them."
 	for _, o := range laborOffers {
+		add(o.Worker)
+		add(o.Employer)
+	}
+	for _, o := range laborWaiting {
 		add(o.Worker)
 		add(o.Employer)
 	}
@@ -6032,7 +6045,9 @@ func offerIsCommissionShaped(snap *sim.Snapshot, sellerID sim.ActorID, e *sim.Pa
 //
 // An offer whose worker is a guest of the Tavern party is left out: accept_work
 // refuses it while the party lasts (LLM-1351). decline_work would not, but the section
-// and both tools go as one: business waits, and the offer runs out by itself.
+// and both tools go as one: business waits, and the offer runs out by itself. One whose
+// worker is at a timed task is left out too, and told in a section of its own
+// (buildLaborOffersWaiting, LLM-1498).
 //
 // The labor analog of buildPayOffersForMe; snap.LaborLedger is deep-cloned at
 // publish, so the per-tick read-only view is race-free. Returns nil for no
@@ -6046,7 +6061,7 @@ func buildLaborOffersForMe(snap *sim.Snapshot, subject sim.ActorID) []LaborOffer
 		if !laborOfferLivePending(o, snap.PublishedAt) {
 			continue // also one that has run out and waits for the sweep: an accept would fail
 		}
-		if o.Responder() != subject || waitsForParty(snap, o) {
+		if o.Responder() != subject || waitsForParty(snap, o) || waitsForTask(snap, o) != "" {
 			continue
 		}
 		ids = append(ids, id)
@@ -6097,6 +6112,31 @@ func buildLaborOffersForMe(snap *sim.Snapshot, subject sim.ActorID) []LaborOffer
 			StartsWhen:           pendingStart(snap, o),
 			Place:                workplaceLabel(snap, snap.Actors[o.EmployerID]),
 			HelpedBeforeRecently: helpedBefore,
+		})
+	}
+	return out
+}
+
+// buildLaborOffersWaiting lists the pending offers the subject owes an answer to and
+// cannot take up yet, because the worker is at a timed task (LLM-1498). By LaborID.
+func buildLaborOffersWaiting(snap *sim.Snapshot, subject sim.ActorID) []WaitingLaborOfferView {
+	if snap == nil {
+		return nil
+	}
+	var offers []*sim.LaborOffer
+	for _, o := range snap.LaborLedger {
+		if laborOfferLivePending(o, snap.PublishedAt) && o.Responder() == subject &&
+			!waitsForParty(snap, o) && waitsForTask(snap, o) != "" {
+			offers = append(offers, o)
+		}
+	}
+	sort.Slice(offers, func(i, j int) bool { return offers[i].ID < offers[j].ID })
+	var out []WaitingLaborOfferView
+	for _, o := range offers {
+		out = append(out, WaitingLaborOfferView{
+			Worker: o.WorkerID, Employer: o.EmployerID, EmployerInitiated: o.EmployerInitiated(),
+			Reward: o.Reward, RewardItems: o.RewardItems, DurationMin: o.DurationMin,
+			Task: waitsForTask(snap, o),
 		})
 	}
 	return out
@@ -6421,7 +6461,8 @@ func subjectHasPendingLaborOfferOut(snap *sim.Snapshot, subject sim.ActorID) boo
 // hand must not be told to go and ask for work. The perception mirror of the
 // substrate's duplicate-offer gates, which reject the second mint outright. An offer
 // buildLaborOffersForMe leaves out for the party does not count: the subject is not
-// shown it and cannot accept it.
+// shown it and cannot accept it. One that waits for a timed task counts: the subject reads
+// it, and a second bargain beside it would be refused.
 func subjectHasLaborOfferToAnswer(snap *sim.Snapshot, subject sim.ActorID) bool {
 	if snap == nil {
 		return false
@@ -6446,6 +6487,19 @@ func partyGuest(a *sim.ActorSnapshot) bool {
 // answered now, because it takes nobody away (LLM-1352).
 func waitsForParty(snap *sim.Snapshot, o *sim.LaborOffer) bool {
 	return partyGuest(snap.Actors[o.WorkerID]) && !o.StartsAt.After(snap.PublishedAt)
+}
+
+// waitsForTask returns the timed task that keeps an offer from being taken up now, in
+// words ("mending at the Mill"), or "" when nothing does: its worker is at the task, and
+// the work would begin with the accept (LLM-1498). The perception side of sim's
+// timedTaskWorkRefusal.
+func waitsForTask(snap *sim.Snapshot, o *sim.LaborOffer) string {
+	worker := snap.Actors[o.WorkerID]
+	if !actorMidSourceActivity(worker) || o.StartsAt.After(snap.PublishedAt) {
+		return ""
+	}
+	place := sourceActivityLabelFor(snap, worker.SourceActivityObjectID, worker.SourceActivityAnimalID)
+	return sim.TimedTaskPhrase(worker.SourceActivityKind, worker.SourceActivityAttribute, sanitizeInline(place))
 }
 
 // subjectHasResolvableWorkplace reports whether the actor's WorkStructureID names a
