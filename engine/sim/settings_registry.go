@@ -308,6 +308,17 @@ func stringSetting(key string, effect SettingEffect, field func(*WorldSettings) 
 	}
 }
 
+// optionalStringSetting is a stringSetting that may be empty. Only for a key whose default
+// in the loader is empty too, so that what is written here is what the next boot reads.
+func optionalStringSetting(key string, effect SettingEffect, field func(*WorldSettings) *string) SettingSpec {
+	spec := stringSetting(key, effect, field)
+	spec.set = func(ws *WorldSettings, raw string) error {
+		*field(ws) = strings.TrimSpace(raw)
+		return nil
+	}
+	return spec
+}
+
 const maxDuration = time.Duration(1<<63 - 1)
 
 func unitNoun(unit time.Duration) string {

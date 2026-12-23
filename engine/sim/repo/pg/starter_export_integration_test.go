@@ -73,7 +73,7 @@ func livedInVillage(t *testing.T) *integrationFixture {
 		`INSERT INTO village_object (id, asset_id, x, y, placed_by, display_name, current_state, tags, damaged_at)
 		 VALUES ('{fence}', '{fence}', ` + at(80, 100) + `, '', '', 'h-broken', '{minor-work,keep}', now())`,
 		// Settings: one of the engine's, one of this server's, and one nobody knows.
-		`INSERT INTO setting (key, value) VALUES ('road_stump_days', '4'), ('agent_ticks_paused', 'true'), ('secret_token', '` + starterSecret + `')`,
+		`INSERT INTO setting (key, value) VALUES ('road_stump_days', '4'), ('agent_ticks_paused', 'true'), ('court_request_mail_to', 'clerk'), ('secret_token', '` + starterSecret + `')`,
 		`UPDATE world_state SET town_chest_coins = 123`,
 		`INSERT INTO actor_need (actor_id, key, value) SELECT id, 'hunger', 9 FROM actor`,
 		`INSERT INTO actor_inventory (actor_id, item_kind, quantity, bought_from)
@@ -142,7 +142,7 @@ func TestIntegration_StarterVillage(t *testing.T) {
 		t.Error("the export changed the village it read")
 	}
 	for _, word := range []string{starterSecret, "Playername", "playerlogin", "Travelername", "Tentname", "Lostname", "Castlename",
-		"Moatduck", "Blue Castle", "tiny-swords", "wendy", "secret_token", "agent_ticks_paused"} {
+		"Moatduck", "Blue Castle", "tiny-swords", "wendy", "secret_token", "agent_ticks_paused", "court_request_mail_to"} {
 		if bytes.Contains(v.SQL, []byte(word)) {
 			t.Errorf("the copy has %q in it", word)
 		}
