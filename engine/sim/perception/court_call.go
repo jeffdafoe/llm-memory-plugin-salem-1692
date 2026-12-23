@@ -38,6 +38,8 @@ type CourtCallView struct {
 	Coming   bool
 	// NeedFirst: an urgent need comes before the court.
 	NeedFirst bool
+	// Floor: he may open the floor when he has ruled (the setting court_floor, LLM-1510).
+	Floor bool
 	// Over: the Magistrate has left, and they are still there (LLM-1327).
 	Over bool
 	// Free: the talk after the court is over as well, and they are let go (LLM-1332).
@@ -84,6 +86,7 @@ func buildCourtCall(snap *sim.Snapshot, a *sim.ActorSnapshot) *CourtCallView {
 		Here:      c.Here,
 		Coming:    c.Coming,
 		NeedFirst: red,
+		Floor:     snap.CourtFloor,
 		Over:      c.Over,
 		Free:      c.Free,
 	}
@@ -163,6 +166,13 @@ func applyCourtCall(p *Payload, snap *sim.Snapshot, a *sim.ActorSnapshot) {
 	}
 }
 
+// courtCallFloorText tells a villager who is not there yet that the court can be the place
+// for a matter of their own (LLM-1510). "may": he decides whether he opens the floor, and
+// there is none when the court's time runs out. It stands after the matter of the day, so
+// that the two are not taken for one. Whoever waits in the room does not read it: the
+// Magistrate opens the floor there in his own words.
+const courtCallFloorText = "When he has ruled, he may also hear people who have a matter of their own. "
+
 // renderCourtCall writes the section. The place's id rides in the line, as in the
 // duty steer, so move_to works from anywhere in the village.
 func renderCourtCall(b *strings.Builder, v *CourtCallView) {
@@ -216,6 +226,9 @@ func renderCourtCall(b *strings.Builder, v *CourtCallView) {
 			fmt.Fprintf(b, "The Magistrate holds his court at %s %s, and would hear you there. ", target, when)
 		}
 		fmt.Fprintf(b, "The matter: %s\n", matter)
+		if v.Floor {
+			b.WriteString(courtCallFloorText)
+		}
 		if v.NeedFirst {
 			b.WriteString("See to your urgent need first. ")
 		}
@@ -232,6 +245,9 @@ func renderCourtCall(b *strings.Builder, v *CourtCallView) {
 			fmt.Fprintf(b, "The Magistrate hears a matter at %s %s, and all are welcome. ", target, when)
 		}
 		fmt.Fprintf(b, "The matter: %s\n", matter)
+		if v.Floor {
+			b.WriteString(courtCallFloorText)
+		}
 		if v.Coming {
 			b.WriteString("You are on your way there.\n\n")
 		} else {
