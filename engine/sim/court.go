@@ -509,6 +509,12 @@ func CourtCasesToHear(now time.Time, force bool) Command {
 	}}
 }
 
+// CourtRequestMailTo replies with the agent who gets the Magistrate's requests to see more
+// (LLM-1319), or "" when they are not mailed.
+func CourtRequestMailTo() Command {
+	return Command{Fn: func(w *World) (any, error) { return strings.TrimSpace(w.Settings.CourtRequestMailTo), nil }}
+}
+
 // CourtCaseList returns every case, newest first — the umbilical read.
 func CourtCaseList() Command {
 	return Command{Fn: func(w *World) (any, error) {

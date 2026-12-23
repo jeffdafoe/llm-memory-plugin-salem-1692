@@ -26,6 +26,9 @@ func TestUmbilicalSettingSet_WritesKeysNoRouteEverCovered(t *testing.T) {
 		{"cold_night_multiplier_x100", "150"},
 		{"eco_social_gap_seconds", "45"},
 		{"eco_enabled", "false"},
+		// The one key that may be emptied again (LLM-1509).
+		{"court_request_mail_to", "clerk"},
+		{"court_request_mail_to", ""},
 	}
 	for _, tc := range cases {
 		body, err := json.Marshal(umbilicalSettingSetRequest{Key: tc.key, Value: tc.value})

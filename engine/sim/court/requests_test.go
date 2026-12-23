@@ -138,7 +138,18 @@ func (d *courtDayTest) withRequests() (*fakeRequests, *fakeMail) {
 	store := &fakeRequests{rows: map[sim.CourtCaseID]sim.CourtVisibilityRequest{}}
 	mail := &fakeMail{now: d.time}
 	d.r.asked = newRequestBook(store, mail)
+	d.mailTo("home")
 	return store, mail
+}
+
+// mailTo is an operator who writes the setting court_request_mail_to.
+func (d *courtDayTest) mailTo(agent string) {
+	d.t.Helper()
+	d.change(func(w *sim.World) {
+		if _, err := sim.ApplySetting(&w.Settings, "court_request_mail_to", agent); err != nil {
+			d.t.Error(err)
+		}
+	})
 }
 
 // minutes lets n minutes pass for what is to be mailed.
@@ -540,6 +551,101 @@ func TestRequestWhileMailIsDown(t *testing.T) {
 	}
 }
 
+// Nobody is named to get the requests, as on a new server (LLM-1509): each one is saved and
+// shown to him, and nothing is tried. When somebody is named, what has waited goes to him.
+func TestRequestWithNobodyToMail(t *testing.T) {
+	for _, restart := range []bool{false, true} {
+		t.Run(fmt.Sprintf("restart %v", restart), func(t *testing.T) {
+			d, store, mail, id := silentDay(t, tools(rulesAsking(asksFor("A", ""))))
+			d.mailTo(" ")
+			store.failWith(func(context.Context) error { return errors.New("the database is down") })
+			d.tick()
+			d.minutes(2)
+			store.failWith(nil)
+			d.minutes(24 * 60)
+			// One write that failed at the ruling, one each minute until the table took it, and
+			// none after that.
+			if store.rows[id].Want != "A" || !store.rows[id].MailedAt.IsZero() || store.writes != 4 || len(mail.tries) != 0 {
+				t.Fatalf("rows %+v, %d writes, %d attempts to mail", store.rows, store.writes, len(mail.tries))
+			}
+			if got := d.r.earlierRequests(d.r.ctx, time.UTC); !strings.Contains(got, `"A" It waits for an answer.`) {
+				t.Errorf("at the next hearing he reads %q", got)
+			}
+			if restart {
+				d.r.asked = newRequestBook(store, mail)
+				d.minutes(5)
+				if len(mail.tries) != 0 {
+					t.Errorf("%d attempts to mail after a restart", len(mail.tries))
+				}
+			}
+			d.mailTo("clerk")
+			d.minutes(3)
+			if mail.count() != 1 || mail.sent[0].to != "clerk" || store.rows[id].MailedAt.IsZero() {
+				t.Errorf("mails %+v, the row %+v; want one to clerk, and the mark", mail.sent, store.rows[id])
+			}
+		})
+	}
+}
+
+// The name is taken away while a mail cannot be sent: the attempts stop. A new name gets
+// the request when the pause after the last attempt is over.
+func TestRequestLosesItsRecipient(t *testing.T) {
+	d, _, mail, _ := silentDay(t, tools(rulesAsking(asksFor("A", ""))))
+	mail.down = errors.New("404")
+	d.tick()
+	d.minutes(4)
+	tried := len(mail.tries)
+	d.mailTo("")
+	d.minutes(24 * 60)
+	if tried != 3 || len(mail.tries) != tried {
+		t.Fatalf("%d attempts, then %d; want 3 and no more", tried, len(mail.tries))
+	}
+	mail.down = nil
+	d.mailTo("clerk")
+	d.minutes(1)
+	if mail.count() != 1 || mail.sent[0].to != "clerk" {
+		t.Errorf("mails %+v", mail.sent)
+	}
+}
+
+// The name changes while the pause after a failed mail still runs: the pause stays as it is.
+func TestRequestKeepsItsPauseForANewRecipient(t *testing.T) {
+	d, _, mail, _ := silentDay(t, tools(rulesAsking(asksFor("A", ""))))
+	mail.down = errors.New("404")
+	d.tick()
+	d.minutes(4) // tried after 1, 2 and 4 minutes; the next one is due after 8
+	mail.down = nil
+	d.mailTo("")
+	d.minutes(1)
+	d.mailTo("clerk")
+	d.minutes(2)
+	if len(mail.tries) != 3 {
+		t.Fatalf("%d attempts in the pause, want the 3 from before it", len(mail.tries))
+	}
+	d.minutes(1)
+	if mail.count() != 1 || mail.sent[0].to != "clerk" {
+		t.Errorf("mails %+v after the pause", mail.sent)
+	}
+}
+
+// The mail went out, its mark could not be saved, and then the name is taken away: the mark
+// is saved all the same, and nothing is sent again.
+func TestRequestMarkIsSavedWithNobodyToMail(t *testing.T) {
+	d, store, mail, id := silentDay(t, tools(rulesAsking(asksFor("A", ""))))
+	store.refuses = func(q sim.CourtVisibilityRequest) bool { return !q.MailedAt.IsZero() }
+	d.tick()
+	d.minutes(1)
+	if mail.count() != 1 || !store.rows[id].MailedAt.IsZero() {
+		t.Fatalf("%d mails, the row %+v; want one mail and no mark", mail.count(), store.rows[id])
+	}
+	d.mailTo("")
+	store.refuses = nil
+	d.minutes(2)
+	if len(mail.tries) != 1 || store.rows[id].MailedAt.IsZero() {
+		t.Errorf("%d attempts, the row %+v; want one, and the mark", len(mail.tries), store.rows[id])
+	}
+}
+
 // One mail that is always refused does not keep the others back.
 func TestRequestMailRefused(t *testing.T) {
 	d, store, mail, _ := silentDay(t, tools(rulesAsking(asksFor("The first", ""))), tools(rulesAsking(asksFor("The second", ""))))
@@ -597,6 +703,12 @@ func TestRequestIsMailedAfterAStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := &fakeRequests{rows: map[sim.CourtCaseID]sim.CourtVisibilityRequest{caseID: {CaseID: caseID, Want: "A", AskedAt: ruled}}}
+	if _, err := w.Send(sim.Command{Fn: func(w *sim.World) (any, error) {
+		w.Settings.CourtRequestMailTo = "home"
+		return nil, nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
 	mail := &fakeMail{}
 	Register(ctx, w, llm.NewFakeClient(), &fakeRecords{}, &fakeNotes{notes: map[string]string{}}, &fakeCases{}, store, mail)
 	for deadline := time.Now().Add(10 * time.Second); mail.count() == 0; time.Sleep(5 * time.Millisecond) {
