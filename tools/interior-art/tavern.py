@@ -776,13 +776,6 @@ FLAP_FRAME = (20, 46)
 FLAP = {"x": WING + 82 + FLAP_CUT, "y": 64, "sort_y": 99}
 
 
-def strap(room, a, b, w=0.9):
-    """An iron strap hinge from its knuckle a to its pointed end b."""
-    room.line([a, b], ramp(C.IRON, 0.3), w)
-    room.line([(a[0], a[1] - w * 0.35), (b[0], b[1] - w * 0.35)], ramp(C.IRON, 0.8), 0.3)
-    room.ellipse(a[0] - 0.8, a[1] - 0.9, a[0] + 0.8, a[1] + 0.9, ramp(C.IRON, 0.55))
-
-
 def bar_flap(room, x, y, up, rnd):
     """The flap of the bar whose left edge and top are (x, y), its leaf
     lifted `up` degrees on its hinges at the wall: 0 shut, flush with the
@@ -798,13 +791,13 @@ def bar_flap(room, x, y, up, rnd):
         counter_top(room, x0, top, xh, front - 0.2, rnd, "x")
         ring_stain(room, x0 + 9.5, top + 11.0)
         wear.top_wear(room, (x0, top, xh, front - 1))
-        room.rect(x0, top - 0.2, x0 + 0.9, front + 1.8, ramp(C.OAK, 0.02))
-        room.rect(x0 + 0.9, top, x0 + 1.6, front - 0.2, ramp(C.OAK, 0.95))
+        room.rect(x0, top - 0.2, x0 + 0.7, front + 1.8, ramp(C.OAK, 0.06))
         room.rect(x0 + 0.9, front - 0.8, xh, front + 0.2, ramp(C.OAK, 0.84))
         room.rect(x0 + 0.9, front + 0.2, xh, front + 1.8, ramp(C.OAK, 0.3))
         room.rect(xh, top, xh + 0.6, front + 0.6, ramp(C.OAK, 0.05))
+        # Short hinges: long straps here made it a door standing up.
         for sy in (top + 3.4, top + 10.4):
-            strap(room, (xh, sy), (xh - 7.5, sy), 1.2)
+            room.rect(xh - 2.6, sy - 0.9, xh + 0.6, sy + 0.9, ramp(C.IRON, 0.3))
         # The iron ring it is lifted by.
         room.ellipse(x0 + 2.6, top + 5.2, x0 + 5.8, top + 8.2, ramp(C.IRON, 0.2))
         room.ellipse(x0 + 3.3, top + 5.8, x0 + 5.1, top + 7.5, ramp(C.OAK, 0.5))
@@ -827,7 +820,7 @@ def bar_flap(room, x, y, up, rnd):
             wx, wy, run = xh + (tx - xh) * f, top + d - rise * f, rnd.uniform(0.08, 0.16)
             room.line([(wx, wy), (wx + (tx - xh) * run, wy - rise * run)], ramp(C.OAK, 0.42 + 0.05 * level), 0.9)
     for d in (3.4, 10.4):
-        f = 9.0 / long
+        f = 3.2 / long
         room.line([(xh, top + d), (xh + (tx - xh) * f, top + d - rise * f)], ramp(C.IRON, 0.5), 1.3)
     room.poly([(tx, top - rise), (tx, front - rise), (tx - ex, front - rise + ey), (tx - ex, top - rise + ey)], ramp(C.OAK, 0.86))
     room.rect(tx - ex, top - rise + ey, tx - ex + 0.6, front - rise + ey, ramp(C.OAK, 0.97))
@@ -853,11 +846,12 @@ def bar_flap(room, x, y, up, rnd):
     ax, ay, bx, by = tx - ex * 0.3, top - rise + 0.8, x + 45.0, y + 16.4
     room.rect(bx - 0.8, by - 1.2, bx + 0.8, by + 1.6, ramp(C.IRON, 0.3))
     n = max(4, int(math.hypot(bx - ax, by - ay) / 1.5))
-    for k in range(n + 1):
-        f = k / n
-        sag = (3.0 if up < FLAP_LIFT[-1] else 0.8) * 4 * f * (1 - f)
-        cx, cy, r = ax + (bx - ax) * f, ay + (by - ay) * f + sag, 0.75
-        room.ellipse(cx - r, cy - r, cx + r, cy + r, ramp(C.IRON, 0.92 if k % 2 else 0.45))
+    sag = 3.0 if up < FLAP_LIFT[-1] else 0.8
+    links = [(ax + (bx - ax) * k / n, ay + (by - ay) * k / n + sag * 4 * k / n * (1 - k / n)) for k in range(n + 1)]
+    # A dark line behind it, so it stands off the bottles on the shelf.
+    room.line(links, ramp(C.IRON, 0.02), 1.5)
+    for k, (cx, cy) in enumerate(links):
+        room.ellipse(cx - 0.6, cy - 0.6, cx + 0.6, cy + 0.6, ramp(C.IRON, 1.0 if k % 2 else 0.6))
 
 
 def flap_sheet(seed=1480):
