@@ -246,6 +246,7 @@ const starterLeftOut = `
 // starterSettingsLeftOut are engine settings that belong to one server.
 var starterSettingsLeftOut = map[string]bool{
 	"agent_ticks_paused":     true, // a pause for maintenance
+	"court_request_mail_to":  true, // an agent of the server's own memory-api
 	"village_month_override": true, // a test aid
 	"world_timezone":         true, // where the server is
 }

@@ -122,7 +122,8 @@
             "cost_budget_monthly": 60.0,
             "configuration": {
                 "max_tokens": 8192,
-                "thinking_effort": "high"
+                "thinking_effort": "medium",
+                "cache_prompts": true
             },
             "instructions_file": "salem-magistrate.md",
             "used_by_service": true

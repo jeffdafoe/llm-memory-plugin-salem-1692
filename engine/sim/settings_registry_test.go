@@ -234,3 +234,17 @@ func TestPersistableSettingRowsCoversThePreRegistryKeys(t *testing.T) {
 		}
 	}
 }
+
+// The recipient of the court's requests may be taken away again: empty is its default, so
+// the next boot reads the same (LLM-1509).
+func TestCourtRequestMailToMayBeEmpty(t *testing.T) {
+	ws := WorldSettings{}
+	for _, tc := range []struct{ raw, want string }{{" clerk ", "clerk"}, {"  ", ""}} {
+		if _, err := ApplySetting(&ws, "court_request_mail_to", tc.raw); err != nil {
+			t.Fatalf("%q: %v", tc.raw, err)
+		}
+		if got := ReadAllSettings(&ws)["court_request_mail_to"]; got != tc.want {
+			t.Errorf("%q reads back as %q, want %q", tc.raw, got, tc.want)
+		}
+	}
+}

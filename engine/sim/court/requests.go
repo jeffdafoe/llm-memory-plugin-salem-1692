@@ -17,8 +17,9 @@ import (
 
 // requests.go — LLM-1319. With a ruling the Magistrate may ask to be shown something that
 // he could not see, for later cases. The request does nothing to the ruling. It is saved,
-// mailed to the agent `home`, where people consider it, and shown to him at every later
-// hearing with the answer, which home or work writes into a note of his.
+// mailed to the agent whom the setting court_request_mail_to names, and shown to him at
+// every later hearing with the answer, which that agent writes into a note of his. When the
+// setting is empty nobody gets a mail, and the request waits in its table (LLM-1509).
 //
 // The order is: the request is saved, the ruling is applied, the mail is sent, the mark
 // for it is saved. The request comes before the ruling, so that a crash right after the
@@ -29,8 +30,6 @@ import (
 // runner's memory and in its own table.
 
 const (
-	// visibilityMailTo is the agent who considers the requests.
-	visibilityMailTo = "home"
 	// VisibilityAnswersSlug is the note with the answers, in the Magistrate's namespace.
 	VisibilityAnswersSlug = "visibility-answers"
 
@@ -178,6 +177,18 @@ func (b *requestBook) waiting() bool {
 	return false
 }
 
+// unsaved reports whether something is still to be written.
+func (b *requestBook) unsaved() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, e := range b.byCase {
+		if !e.saved {
+			return true
+		}
+	}
+	return false
+}
+
 // get returns a copy of the entry for a case.
 func (b *requestBook) get(id sim.CourtCaseID) (keptRequest, bool) {
 	b.mu.Lock()
@@ -245,6 +256,14 @@ func (r *Runner) deliverRequests() {
 	if !b.waiting() {
 		return
 	}
+	res, err := r.w.SendContext(r.ctx, sim.CourtRequestMailTo())
+	if err != nil {
+		return // the engine stops
+	}
+	to, _ := res.(string)
+	if to == "" && !b.unsaved() {
+		return // what is not mailed waits until somebody is named
+	}
 	// The cases first and the requests after, not the other way round: he may be ruling at
 	// this moment. Nothing changes the request of a case that has its ruling, but the one
 	// of a case that has none can still be replaced.
@@ -253,14 +272,15 @@ func (r *Runner) deliverRequests() {
 		return // the engine stops
 	}
 	for _, c := range cases {
-		if err := r.deliver(b, c); err != nil && r.ctx.Err() == nil {
+		if err := r.deliver(b, c, to); err != nil && r.ctx.Err() == nil {
 			log.Printf("court: %s: the visibility request: %v", c.ID, err)
 		}
 	}
 }
 
-// deliver brings the request of one case to its end, if it has one whose ruling stands.
-func (r *Runner) deliver(b *requestBook, c *sim.CourtCase) error {
+// deliver brings the request of one case to its end, if it has one whose ruling stands. to
+// is who gets the mail; with "" the request is only saved.
+func (r *Runner) deliver(b *requestBook, c *sim.CourtCase, to string) error {
 	q, ok := b.get(c.ID)
 	if !ok || c.Status != sim.CourtCaseStatusRuled {
 		return nil
@@ -272,16 +292,16 @@ func (r *Runner) deliver(b *requestBook, c *sim.CourtCase) error {
 	if err := b.save(r.ctx, c.ID); err != nil {
 		return err
 	}
-	if !q.MailedAt.IsZero() || r.time().Before(q.nextTry) {
+	if to == "" || !q.MailedAt.IsZero() || r.time().Before(q.nextTry) {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(r.ctx, mailTimeout)
 	defer cancel()
 	subject, body := requestMail(q.CourtVisibilityRequest, c)
-	if err := b.mail.SendMail(ctx, visibilityMailTo, subject, body); err != nil {
+	if err := b.mail.SendMail(ctx, to, subject, body); err != nil {
 		return fmt.Errorf("%w (tried again in %v)", err, b.notMailed(c.ID, r.time()))
 	}
-	log.Printf("court: %s: the visibility request is mailed to %s", c.ID, visibilityMailTo)
+	log.Printf("court: %s: the visibility request is mailed to %s", c.ID, to)
 	b.mailed(q.CourtVisibilityRequest, r.time())
 	return b.save(r.ctx, c.ID)
 }
