@@ -591,8 +591,15 @@ func speakRetireFarewell(w *World, a *Actor, now time.Time) {
 // NPC slept (LLM-1012): a sleeper gets no change_notice warrant, so the wake is
 // where its notices are asked for. now is the wake instant.
 func wakeNPC(w *World, a *Actor, now time.Time) {
+	getUp(w, a, nil, now)
+}
+
+// getUp is wakeNPC for a sleep that may go on: knock is the knock that only interrupts it
+// (LLM-18), or nil when it is over. The mark is set before anything is told of the waking,
+// so nobody sees the house open in between.
+func getUp(w *World, a *Actor, knock *KnockWake, now time.Time) {
 	a.SleepingUntil = nil
-	a.KnockWake = nil // the sleep is over (wakeKeeperForKnock sets it anew)
+	a.KnockWake = knock
 	a.LastTirednessRecoveryAt = nil
 	a.InsideRoomID = 0
 	a.State = StateIdle

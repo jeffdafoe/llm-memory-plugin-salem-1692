@@ -115,6 +115,14 @@ func knockWakeRoomLet() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	return snap, id, w
 }
 
+// knockWakeLastRoomSold: the guest has bought the last room and stands at the door still.
+func knockWakeLastRoomSold() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	snap, id, _ := knockWakeScenario()
+	letRoom(snap, "lodger one", 2)
+	letRoom(snap, knockGuestID, 3)
+	return snap, id, nil
+}
+
 // knockWakeGuestGone: whoever knocked did not wait.
 func knockWakeGuestGone() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, id, _ := knockWakeScenario()
@@ -143,6 +151,11 @@ func init() {
 			name:    "keeper_woken_by_knock_room_let",
 			summary: "LLM-18: the guest has bought a room and come in; nothing is left to do.",
 			build:   knockWakeRoomLet,
+		},
+		perceptionScenario{
+			name:    "keeper_woken_by_knock_last_room_sold",
+			summary: "LLM-18: the guest has just bought the last room and stands outside still. The house is full, but not for them.",
+			build:   knockWakeLastRoomSold,
 		},
 		perceptionScenario{
 			name:    "keeper_woken_by_knock_guest_gone",

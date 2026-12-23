@@ -18,11 +18,11 @@ type KnockWakeView struct {
 	HouseName string
 	// Hour is the village clock in words, "" when the snapshot has none.
 	Hour string
-	// AtDoor are the labels of those who stand outside at the door and talk with the
-	// keeper: a name only for somebody the keeper knows.
+	// AtDoor are the labels of those who stand outside at the door without a room and talk
+	// with the keeper: a name only for somebody the keeper knows.
 	AtDoor []string
-	// Inside are the guests who have come in and hold a room here now.
-	Inside []string
+	// Lodged are the guests who hold a room here now, at the door still or already inside.
+	Lodged []string
 	// Full is true when the house has no room left to let.
 	Full bool
 }
@@ -49,12 +49,13 @@ func buildKnockWake(snap *sim.Snapshot, a *sim.ActorSnapshot, members []HuddleMe
 			continue
 		}
 		label := descriptorLabel(members[i].DisplayName, members[i].Role, members[i].Acquainted)
+		outside := other.InsideStructureID == ""
+		members[i].AtYourDoor = outside
 		switch {
-		case other.InsideStructureID == "":
-			members[i].AtYourDoor = true
-			v.AtDoor = append(v.AtDoor, label)
 		case other.Kind == sim.KindPC && lodgesAt(snap, other, sid):
-			v.Inside = append(v.Inside, label)
+			v.Lodged = append(v.Lodged, label)
+		case outside:
+			v.AtDoor = append(v.AtDoor, label)
 		}
 	}
 	v.Full = inn != nil && inn.RoomsAvailable == 0
@@ -85,8 +86,14 @@ func renderKnockWake(b *strings.Builder, v *KnockWakeView) {
 		fmt.Fprintf(b, " It is %s.", v.Hour)
 	}
 	b.WriteString(" The house is shut, and you are up only to see who is there.")
-	switch {
-	case len(v.AtDoor) > 0:
+	if len(v.Lodged) > 0 {
+		has := "has"
+		if len(v.Lodged) > 1 {
+			has = "have"
+		}
+		fmt.Fprintf(b, " %s %s a room here now and may go up to it at any time.", capitalizeFirst(joinNames(v.Lodged)), has)
+	}
+	if len(v.AtDoor) > 0 {
 		stands := "stands"
 		if len(v.AtDoor) > 1 {
 			stands = "stand"
@@ -97,13 +104,8 @@ func renderKnockWake(b *strings.Builder, v *KnockWakeView) {
 		} else {
 			b.WriteString(" You may hear them out, and let them a room or send them away, as you see fit.")
 		}
-	case len(v.Inside) > 0:
-		has := "has"
-		if len(v.Inside) > 1 {
-			has = "have"
-		}
-		fmt.Fprintf(b, " %s %s a room here now and can find the way up alone.", capitalizeFirst(joinNames(v.Inside)), has)
-	default:
+	}
+	if len(v.Lodged) == 0 && len(v.AtDoor) == 0 {
 		b.WriteString(" Nobody is at the door any more.")
 	}
 	b.WriteString("\n\n")

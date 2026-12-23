@@ -43,12 +43,14 @@ func TestWokenKeeperHasNotReopened(t *testing.T) {
 // he was, in a shut house, and a new knock gets an answer.
 func TestSavedRestOfAWokenKeeper(t *testing.T) {
 	k := wokenKeeper("john")
-	state, until, room := k.SavedRest()
-	if state != StateSleeping || until == nil || !until.Equal(k.KnockWake.Until) || room != 1 {
-		t.Fatalf("saved as %q until %v in room %d, want the interrupted sleep", state, until, room)
+	pause := wokenNight.Add(time.Hour)
+	k.BreakUntil = &pause
+	rest := k.SavedRest()
+	if rest.State != StateSleeping || rest.SleepingUntil == nil || !rest.SleepingUntil.Equal(k.KnockWake.Until) || rest.Room != 1 || rest.BreakUntil != nil {
+		t.Fatalf("saved as %+v, want the interrupted sleep alone", rest)
 	}
 	loaded := closeupKeeper("john")
-	loaded.State, loaded.SleepingUntil, loaded.InsideRoomID = state, until, room
+	loaded.State, loaded.SleepingUntil, loaded.InsideRoomID = rest.State, rest.SleepingUntil, rest.Room
 	loaded.ScheduleStartMin, loaded.ScheduleEndMin = k.ScheduleStartMin, k.ScheduleEndMin
 	w := keeperTavernWorld(true, loaded)
 	w.Assets = map[AssetID]*Asset{"house": {ID: "house"}}
@@ -68,14 +70,37 @@ func TestSavedRestOfAWokenKeeper(t *testing.T) {
 	}
 
 	// Everybody else is saved as they are: back in bed, out of the house, never woken.
-	k.State, k.SleepingUntil, k.InsideRoomID = StateSleeping, &k.KnockWake.Until, 1
-	if state, until, room := k.SavedRest(); state != StateSleeping || until != k.SleepingUntil || room != 1 {
-		t.Errorf("back in bed, saved as %q %v %d", state, until, room)
+	k.State, k.SleepingUntil, k.BreakUntil, k.InsideRoomID = StateSleeping, &k.KnockWake.Until, nil, 1
+	if got := k.SavedRest(); got != (SavedRest{State: StateSleeping, SleepingUntil: k.SleepingUntil, Room: 1}) {
+		t.Errorf("back in bed, saved as %+v", got)
 	}
 	out := wokenKeeper("mary")
-	out.InsideStructureID = ""
-	if state, until, _ := out.SavedRest(); state != StateIdle || until != nil {
-		t.Errorf("out of the house, saved as %q until %v", state, until)
+	out.InsideStructureID, out.BreakUntil = "", &pause
+	if got := out.SavedRest(); got != (SavedRest{State: StateIdle, BreakUntil: &pause}) {
+		t.Errorf("out of the house, saved as %+v", got)
+	}
+}
+
+// Whoever is told of the waking already sees a shut house.
+func TestNobodySeesTheHouseOpenAtTheKnock(t *testing.T) {
+	k := wokenKeeper("john")
+	until := k.KnockWake.Until
+	k.State, k.SleepingUntil, k.InsideRoomID, k.KnockWake = StateSleeping, &until, 1, nil
+	w := keeperTavernWorld(true, k)
+	w.Phase = PhaseNight
+	w.Assets = map[AssetID]*Asset{"house": {ID: "house", States: []AssetState{
+		{State: "day", Tags: []string{TagDayActive}}, {State: "lit", Tags: []string{TagNightActive}}}}}
+	w.VillageObjects = map[VillageObjectID]*VillageObject{"tavern": {ID: "tavern", AssetID: "house", CurrentState: "day", Tags: []string{TagBusiness}}}
+	placeInside(w, "tavern", "john")
+	events := 0
+	w.Subscribe(SubscriberFunc(func(w *World, _ Event) {
+		events++
+		if keeperPresentAt(w, "tavern") {
+			t.Error("the house is open while the waking is told")
+		}
+	}))
+	if !wakeKeeperForKnock(w, "tavern", "guest", wokenNight) || events == 0 {
+		t.Fatalf("harness: the keeper woken with %d events, want some", events)
 	}
 }
 
@@ -114,6 +139,12 @@ func TestWokenKeeperComesHome(t *testing.T) {
 	at := wokenNight.Add(30 * time.Minute)
 	if npcSleepHere(w, k, at) {
 		t.Fatal("a keeper out of doors is put to bed")
+	}
+	// The go-home duty calls him like any villager who is off shift, by night and by day.
+	for _, hour := range []int{3, 8} {
+		if target, toWork, ok := shiftDutyTarget(w, k, hour*60, at); !ok || toWork || target != "tavern" {
+			t.Errorf("at %d the duty sends him to %q (work %v, any %v), want home", hour, target, toWork, ok)
+		}
 	}
 	k.InsideStructureID = "tavern"
 	handleAutoSleepOnArrival(w, &ActorArrived{ActorID: "john", FinalStructureID: "tavern", At: at})

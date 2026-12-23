@@ -26,8 +26,8 @@ const (
 	knockWakeLimit = 20 * time.Minute
 
 	// knockWakeSilence is how long he waits at the door for somebody who says
-	// nothing. It is longer than an offer of payment stands (PayLedgerTTLDefault),
-	// so he never walks away from one.
+	// nothing. It is longer than an offer of payment stands (PayLedgerTTLDefault), so
+	// the silence while one waits for its answer does not send him to bed.
 	knockWakeSilence = 5 * time.Minute
 )
 
@@ -53,16 +53,24 @@ func (a *Actor) UpForKnock() *KnockWake {
 	return a.KnockWake
 }
 
-// SavedRest is the rest that a checkpoint writes down for a. For a keeper who is up
-// for a knock it is the sleep he goes back to: loaded as an ordinary waking, it would
-// open the house in the middle of the night, and a keeper who sleeps by day would not
-// get back to bed at all (his bed hours are over).
-func (a *Actor) SavedRest() (state ActorState, sleepingUntil *time.Time, room RoomID) {
+// SavedRest is what a checkpoint writes down of an actor's rest.
+type SavedRest struct {
+	State         ActorState
+	SleepingUntil *time.Time
+	BreakUntil    *time.Time
+	Room          RoomID
+}
+
+// SavedRest returns the rest to write down for a. For a keeper who is up for a knock it
+// is the sleep he goes back to: loaded as an ordinary waking, it would open the house in
+// the middle of the night, and a keeper who sleeps by day would not get back to bed at
+// all (his bed hours are over). A break goes, as it does at every bed-down.
+func (a *Actor) SavedRest() SavedRest {
 	if kw := a.UpForKnock(); kw != nil && a.InsideStructureID == kw.Structure {
 		until := kw.Until
-		return StateSleeping, &until, kw.Room
+		return SavedRest{State: StateSleeping, SleepingUntil: &until, Room: kw.Room}
 	}
-	return a.State, a.SleepingUntil, a.InsideRoomID
+	return SavedRest{State: a.State, SleepingUntil: a.SleepingUntil, BreakUntil: a.BreakUntil, Room: a.InsideRoomID}
 }
 
 // tendingState is a's state for the question whether his house is open: a keeper who
@@ -134,9 +142,10 @@ func wakeKeeperForKnock(w *World, structureID StructureID, guest ActorID, now ti
 		return false
 	}
 	kw := &KnockWake{Structure: structureID, Room: a.InsideRoomID, Guest: guest, At: now, Until: *a.SleepingUntil}
-	wakeNPC(w, a, now)
-	if !sleepIsOver(w, a, kw, now) {
-		a.KnockWake = kw
+	if sleepIsOver(w, a, kw, now) {
+		wakeNPC(w, a, now)
+	} else {
+		getUp(w, a, kw, now)
 		log.Printf("sim/knock_wake: %s woken by a knock at %s (sleep runs until %s)", a.ID, structureID, kw.Until.Format(time.RFC3339))
 	}
 	return true

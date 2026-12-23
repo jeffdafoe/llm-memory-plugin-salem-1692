@@ -516,13 +516,13 @@ func TestKnockStartsNoHiredWork(t *testing.T) {
 
 // The longest waking costs the keeper three points of tiredness: one for the hour that
 // strikes while he is up, one for the 20 minutes without sleep, and the part of a point
-// that a sleep had gathered when it broke. A night takes off 19, so the next one clears
-// it. He opens on time.
+// that a sleep had gathered when it broke. After an ordinary day and night one of them is
+// left, far below what a villager feels (13). He opens on time on both mornings.
 func TestBrokenSleepLeavesTheKeeperRested(t *testing.T) {
-	night := func(knock bool) (tired int) {
+	nights := func(knock bool) (tired [2]int) {
 		w, cancel := kwInnAtNight(t)
 		defer cancel()
-		for at := kwAt(22, 0).AddDate(0, 0, -1); !at.After(kwAt(6, 0)); at = at.Add(time.Minute) {
+		for at := kwAt(22, 0).AddDate(0, 0, -1); !at.After(kwAt(30, 0)); at = at.Add(time.Minute) {
 			if knock && at.Equal(kwAt(2, 10)) {
 				kwKnock(t, w, kwGuest, at)
 			}
@@ -542,15 +542,18 @@ func TestBrokenSleepLeavesTheKeeperRested(t *testing.T) {
 			if _, err := w.Send(sim.RecoverTiredness(at)); err != nil {
 				t.Fatal(err)
 			}
+			if at.Hour() == 6 && at.Minute() == 0 {
+				k := kwLook(t, w)
+				if kwAsleep(k) {
+					t.Errorf("knock %v: asleep at %s, when the house opens", knock, at)
+				}
+				tired[at.Day()-23] = k.Needs["tiredness"]
+			}
 		}
-		k := kwLook(t, w)
-		if kwAsleep(k) {
-			t.Errorf("knock %v: asleep at 6, when the house opens", knock)
-		}
-		return k.Needs["tiredness"]
+		return tired
 	}
-	quiet, broken := night(false), night(true)
-	if broken-quiet > 3 {
-		t.Errorf("tiredness at 6: %d after a quiet night, %d after a broken one", quiet, broken)
+	quiet, broken := nights(false), nights(true)
+	if broken[0]-quiet[0] > 3 || broken[1]-quiet[1] > 1 {
+		t.Errorf("tiredness at 6 on the two mornings: %v without a knock, %v with one in the first night", quiet, broken)
 	}
 }

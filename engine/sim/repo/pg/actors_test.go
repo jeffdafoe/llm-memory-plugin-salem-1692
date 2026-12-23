@@ -892,6 +892,7 @@ func TestActorsRepo_SaveSnapshot_WokenKeeperIsSavedAsleep(t *testing.T) {
 			// Up in the common room for a knock (sim.Actor.SavedRest).
 			InsideStructureID: inn,
 			KnockWake:         &sim.KnockWake{Structure: inn, Room: 7, Until: until},
+			BreakUntil:        &until, // a break taken meanwhile does not go with a sleep
 		},
 	}
 
