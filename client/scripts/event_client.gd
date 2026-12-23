@@ -1052,6 +1052,7 @@ func _walk_to_counter(container: Node2D, structure_id: String, attempt_id: int) 
         "started_at_s": Time.get_ticks_msec() / 1000.0,
         "attempt_id": attempt_id,
         "finish_idle": true,
+        "finish_facing": world.COUNTER_FACING,
         "doors": [{"stall": structure_id, "at": world.inside_point(structure_id, "door"), "leaving": false}],
     })
     return true
