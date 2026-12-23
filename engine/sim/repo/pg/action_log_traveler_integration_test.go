@@ -210,30 +210,6 @@ func TestTravelerReadsGoThroughAnIndex(t *testing.T) {
 		{"events", loadTravelerEventsSQL, []any{names, loadDayStart, loadDayEnd}},
 		{"dealings", loadTravelerDealingsSQL, []any{names, travelerHannah, "Hannah Boggs", loadDayStart, loadDayEnd, 100}},
 	} {
-		rows, err := conn.Query(ctx, "EXPLAIN "+q.sql, q.args...)
-		if err != nil {
-			t.Fatalf("%s: %v", q.name, err)
-		}
-		var plan []string
-		for rows.Next() {
-			var line string
-			if err := rows.Scan(&line); err != nil {
-				t.Fatal(err)
-			}
-			plan = append(plan, line)
-		}
-		if err := rows.Err(); err != nil {
-			t.Fatal(err)
-		}
-		for i, line := range plan {
-			if strings.Contains(line, "Seq Scan on agent_action_log") {
-				t.Errorf("%s reads the whole log:\n%s", q.name, strings.Join(plan, "\n"))
-			}
-			// The plan has the condition of an index scan on the next line. Without one the
-			// index is read from end to end.
-			if strings.Contains(line, "on agent_action_log") && (i+1 == len(plan) || !strings.Contains(plan[i+1], "Cond:")) {
-				t.Errorf("%s: a scan with no index condition:\n%s", q.name, strings.Join(plan, "\n"))
-			}
-		}
+		requireLogReadThroughIndex(t, ctx, conn, q.name, q.sql, q.args...)
 	}
 }
