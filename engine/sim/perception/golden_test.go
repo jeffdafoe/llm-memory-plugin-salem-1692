@@ -3408,7 +3408,7 @@ var perceptionScenarios = []perceptionScenario{
 	{
 		name: "keeper_lodger_renewal_already_paid",
 		summary: "Ezekiel Crane is in the last night of his stay at John Ellis's tavern and has already paid for tomorrow " +
-			"night (LLM-1119). '## Already lodging here' calls him settled instead of cueing a renewal the engine would refuse.",
+			"night (LLM-1119). '## Already lodging with you' calls him settled instead of cueing a renewal the engine would refuse.",
 		build: keeperLodgerRenewalAlreadyPaid,
 	},
 	{

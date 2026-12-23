@@ -2,6 +2,7 @@ package perception
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -657,7 +658,7 @@ func itemGrantsLodging(snap *sim.Snapshot, kind sim.ItemKind) bool {
 // When there's a room to sell and a rate to price it, the passive vacancy line
 // is followed by the how-to-let-a-room mechanic. The two act-now offer cues —
 // renderLodgingOffer ("## A room to let") and renderKeeperHeldLodgers ("##
-// Already lodging here") — only name the nights_stay sell call for a homeless
+// Already lodging with you") — only name the nights_stay sell call for a homeless
 // seeker or an existing resident respectively. A guest who asks for a room but
 // is neither (e.g. a traveler already lodging at ANOTHER inn — so not a
 // "seeker", and not held HERE) otherwise leaves the keeper with no cue for the
@@ -720,7 +721,7 @@ func renderLodgingOffer(b *strings.Builder, v *LodgingOfferView) {
 // which the stay becomes "renewal-due" — the span from the lodger bedtime on the
 // final night to checkout the next morning, derived from the village bedtime and
 // checkout hour (both minute-of-day on the snapshot). The lodger's "## Your
-// lodging" cue and the keeper's "## Already lodging here" cue both subtract it
+// lodging" cue and the keeper's "## Already lodging with you" cue both subtract it
 // from ExpiresAt, so the two sides agree on when it is renewal time (LLM-46).
 //
 // LLM-96: this replaces a flat 48h constant. A nights_stay expires at checkout
@@ -794,6 +795,15 @@ type HeldLodger struct {
 	// this guest, no pending pay from them). Once a quote stands it goes false
 	// and the cue switches to "await their answer" so the keeper doesn't re-post.
 	OfferRenewal bool
+
+	// OfferAwaitsKeeper is true when the page lists an offer from this guest under
+	// "## Offers awaiting your decision": the keeper is the one to answer, also
+	// while a quote of theirs stands (LLM-1504).
+	OfferAwaitsKeeper bool
+
+	// RenewalQuoted is true when the keeper has a live quote for a room out to this
+	// guest. A quote for other goods also holds OfferRenewal back, but is no renewal.
+	RenewalQuoted bool
 }
 
 // buildKeeperHeldLodgers builds the keeper-side held-lodger signal (LLM-38). It
@@ -807,10 +817,11 @@ type HeldLodger struct {
 // Per-lodger it also computes the renewal-due flip (LLM-46): a grant into its
 // final night before checkout turns the "already settled" affirm into a renewal
 // offer, gated by the same two storm guards the offer cue uses so a standing quote or
-// in-flight pay suppresses a re-post. Returns nil (Render content-gates) when
-// the subject isn't a keeper or no held lodger is co-present. Pure over the
-// snapshot.
-func buildKeeperHeldLodgers(snap *sim.Snapshot, subject sim.ActorID, keeper *KeeperLodgingView, members []HuddleMember) *KeeperHeldLodgersView {
+// in-flight pay suppresses a re-post. payOffers is the page's own list of offers that
+// wait for the keeper, so that the line and that section agree. Returns nil (Render
+// content-gates) when the subject isn't a keeper or no held lodger is co-present.
+// Pure over the snapshot and payOffers.
+func buildKeeperHeldLodgers(snap *sim.Snapshot, subject sim.ActorID, keeper *KeeperLodgingView, members []HuddleMember, payOffers []sim.PayOfferWarrantReason) *KeeperHeldLodgersView {
 	if snap == nil || keeper == nil {
 		return nil
 	}
@@ -878,16 +889,31 @@ func buildKeeperHeldLodgers(snap *sim.Snapshot, subject sim.ActorID, keeper *Kee
 			!customerHasPendingOfferWithSeller(snap, m.ID, subject) &&
 			!sellerHasActiveQuoteToBuyer(snap, subject, m.ID)
 		held = append(held, HeldLodger{
-			Name:         descriptorLabel(m.DisplayName, m.Role, m.Acquainted),
-			TenureLabel:  heldLodgerTenure(*best.ExpiresAt, now),
-			RenewalDue:   renewalDue,
-			OfferRenewal: offerRenewal,
+			Name:          descriptorLabel(m.DisplayName, m.Role, m.Acquainted),
+			TenureLabel:   heldLodgerTenure(*best.ExpiresAt, now),
+			RenewalDue:    renewalDue,
+			OfferRenewal:  offerRenewal,
+			RenewalQuoted: roomQuotedTo(snap, subject, m.ID),
+			OfferAwaitsKeeper: slices.ContainsFunc(payOffers, func(o sim.PayOfferWarrantReason) bool {
+				return o.Buyer == m.ID
+			}),
 		})
 	}
 	if len(held) == 0 {
 		return nil
 	}
 	return &KeeperHeldLodgersView{Lodgers: held, NightlyRate: keeper.NightlyRate}
+}
+
+// roomQuotedTo reports whether seller has a live quote for a room out to buyer: the
+// lodging case of sellerHasActiveQuoteToBuyer.
+func roomQuotedTo(snap *sim.Snapshot, seller, buyer sim.ActorID) bool {
+	for _, q := range snap.Quotes {
+		if q != nil && q.SellerID == seller && q.TargetBuyer == buyer && q.State == sim.SceneQuoteStateActive && quoteGrantsLodging(snap, q.Lines) {
+			return true
+		}
+	}
+	return false
 }
 
 // checkoutDate is the village calendar date a grant runs out on, as midnight UTC
@@ -899,14 +925,16 @@ func checkoutDate(snap *sim.Snapshot, expiresAt time.Time) time.Time {
 	return snap.LocalDateUTC.AddDate(0, 0, days)
 }
 
-// renderKeeperHeldLodgers writes the "## Already lodging here" section: each
+// renderKeeperHeldLodgers writes the "## Already lodging with you" section: each
 // co-present guest who already holds a room at the keeper's inn and the time
 // left on their stay. A settled guest gets a "do not offer another" steer so the
 // keeper affirms instead of re-pitching off the "## Your inn" vacancy line; a
 // guest whose stay is ending (RenewalDue) gets a renewal steer instead — the
 // spelled-out sell call when the keeper should post it (OfferRenewal),
-// otherwise an "await their answer" line while a renewal is in flight (LLM-46).
+// otherwise who has to answer: the keeper an offer from the guest
+// (OfferAwaitsKeeper), the guest a renewal already quoted (RenewalQuoted, LLM-46).
 // Before the court (HeldForCourt) that guest gets the bare fact.
+// The room is "with you", never "here": the two may meet in any house (LLM-1504).
 // Content-gated: a nil/empty view writes nothing. The tenure phrase is
 // precomputed at build time (TenureLabel) so this stays deterministic against
 // the snapshot.
@@ -914,27 +942,35 @@ func renderKeeperHeldLodgers(b *strings.Builder, v *KeeperHeldLodgersView) {
 	if v == nil || len(v.Lodgers) == 0 {
 		return
 	}
-	b.WriteString("## Already lodging here\n")
+	b.WriteString("## Already lodging with you\n")
 	for _, l := range v.Lodgers {
 		name := sanitizeInline(l.Name)
 		switch {
 		case v.HeldForCourt && l.RenewalDue:
 			// Not the "already settled" line: the stay does end, and the keeper may
-			// offer a renewal once the court is over. "with you", because "here" is
-			// the Meeting House.
+			// offer a renewal once the court is over.
 			fmt.Fprintf(b, "%s already holds a room with you, %s.\n", name, l.TenureLabel)
 		case l.OfferRenewal:
 			// The renewal rides the same sell → take path as a fresh room
 			// (renderLodgingOffer), with the args spelled out — qty is the number
 			// of NIGHTS, not goods. AssignBedroomForLodger extends the existing
 			// grant on take, so no vacancy is needed.
-			fmt.Fprintf(b, "%s already holds a room here, %s — their stay is ending. If they wish to stay on, offer a renewal: call sell with item \"nights_stay\", consume_now false, qty set to the number of nights, amount set to nights × %d coins (your nightly rate), and target_buyer %s. They are then free to take it or leave it.\n",
+			fmt.Fprintf(b, "%s already holds a room with you, %s — their stay is ending. If they wish to stay on, offer a renewal: call sell with item \"nights_stay\", consume_now false, qty set to the number of nights, amount set to nights × %d coins (your nightly rate), and target_buyer %s. They are then free to take it or leave it.\n",
 				name, l.TenureLabel, v.NightlyRate, name)
-		case l.RenewalDue:
-			fmt.Fprintf(b, "%s already holds a room here, %s — their stay is ending and you have offered them a renewal. Await their answer rather than offering again.\n",
+		case l.RenewalDue && l.OfferAwaitsKeeper:
+			// "An offer", not "for another night": it may be for a mug of ale. The
+			// section of waiting offers says what it is for and how to answer.
+			fmt.Fprintf(b, "%s already holds a room with you, %s — their stay is ending. They have made you an offer, and it awaits your answer.\n",
 				name, l.TenureLabel)
+		case l.RenewalDue && l.RenewalQuoted:
+			fmt.Fprintf(b, "%s already holds a room with you, %s — their stay is ending and you have offered them a renewal. Await their answer rather than offering again.\n",
+				name, l.TenureLabel)
+		case l.RenewalDue:
+			// A quote for other goods stands, or the guest's offer is a gift or was
+			// answered earlier in this same turn.
+			fmt.Fprintf(b, "%s already holds a room with you, %s — their stay is ending.\n", name, l.TenureLabel)
 		default:
-			fmt.Fprintf(b, "%s already holds a room here, %s. Do not offer another — if they ask about lodging, tell them they are already settled.\n",
+			fmt.Fprintf(b, "%s already holds a room with you, %s. Do not offer another — if they ask about lodging, tell them they are already settled.\n",
 				name, l.TenureLabel)
 		}
 	}

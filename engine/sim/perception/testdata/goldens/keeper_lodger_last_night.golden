@@ -23,7 +23,7 @@ For a place you can go to now, call move_to with the destination listed for it.
 ## Your inn
 0 of 1 rooms available tonight at Tavern.
 
-## Already lodging here
-the blacksmith already holds a room here, paid through the day — their stay is ending. If they wish to stay on, offer a renewal: call sell with item "nights_stay", consume_now false, qty set to the number of nights, amount set to nights × 4 coins (your nightly rate), and target_buyer the blacksmith. They are then free to take it or leave it.
+## Already lodging with you
+the blacksmith already holds a room with you, paid through the day — their stay is ending. If they wish to stay on, offer a renewal: call sell with item "nights_stay", consume_now false, qty set to the number of nights, amount set to nights × 4 coins (your nightly rate), and target_buyer the blacksmith. They are then free to take it or leave it.
 
 Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.
