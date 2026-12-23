@@ -474,6 +474,8 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 			PayItems:       payItemWireDTOs(e.PayItems),
 			Payment:        e.Payment,
 			ConsumeNow:     e.ConsumeNow,
+			ConsumerIDs:    saleConsumerWireIDs(e.BuyerID, e.ConsumerIDs),
+			StillToCome:    e.StillToCome,
 			TerminalState:  string(e.TerminalState),
 			BuyerTookQuote: e.BuyerTookQuote,
 			Message:        e.Message,
@@ -1491,23 +1493,40 @@ type payTermsDTO struct {
 // payment are the terms of the offer, as amount is, however it ended. On a gift between villagers, item is empty
 // and pay_items are the goods given.
 type payResolvedWireDTO struct {
-	LedgerID       uint64           `json:"ledger_id"`
-	BuyerID        string           `json:"buyer_id"`
-	SellerID       string           `json:"seller_id"`
-	Item           string           `json:"item"`
-	Qty            int              `json:"qty"`
-	Lines          []payLineWireDTO `json:"lines,omitempty"`
-	Goods          string           `json:"goods,omitempty"`
-	Amount         int              `json:"amount"`
-	PayItems       []payLineWireDTO `json:"pay_items,omitempty"`
-	Payment        string           `json:"payment,omitempty"`
-	ConsumeNow     bool             `json:"consume_now"`
-	TerminalState  string           `json:"terminal_state"`
-	BuyerTookQuote bool             `json:"buyer_took_quote,omitempty"`
-	Message        string           `json:"message,omitempty"`
-	HuddleID       string           `json:"huddle_id,omitempty"`
-	SceneID        string           `json:"scene_id,omitempty"`
-	At             string           `json:"at"`
+	LedgerID   uint64           `json:"ledger_id"`
+	BuyerID    string           `json:"buyer_id"`
+	SellerID   string           `json:"seller_id"`
+	Item       string           `json:"item"`
+	Qty        int              `json:"qty"`
+	Lines      []payLineWireDTO `json:"lines,omitempty"`
+	Goods      string           `json:"goods,omitempty"`
+	Amount     int              `json:"amount"`
+	PayItems   []payLineWireDTO `json:"pay_items,omitempty"`
+	Payment    string           `json:"payment,omitempty"`
+	ConsumeNow bool             `json:"consume_now"`
+	// ConsumerIDs are the people who get the goods, each the full qty or lines.
+	// Left out when that is the buyer alone (LLM-1520).
+	ConsumerIDs []string `json:"consumer_ids,omitempty"`
+	// StillToCome: paid for, and nothing handed over yet (LLM-1520).
+	StillToCome    bool   `json:"still_to_come,omitempty"`
+	TerminalState  string `json:"terminal_state"`
+	BuyerTookQuote bool   `json:"buyer_took_quote,omitempty"`
+	Message        string `json:"message,omitempty"`
+	HuddleID       string `json:"huddle_id,omitempty"`
+	SceneID        string `json:"scene_id,omitempty"`
+	At             string `json:"at"`
+}
+
+// saleConsumerWireIDs is who gets the goods of a sale, nil for the buyer alone.
+func saleConsumerWireIDs(buyer sim.ActorID, consumers []sim.ActorID) []string {
+	if others, _ := sim.SaleReceivers(buyer, consumers); len(others) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(consumers))
+	for _, id := range consumers {
+		out = append(out, string(id))
+	}
+	return out
 }
 
 // payLineWireDTO is one good with its count: a good of a trade for several goods, on

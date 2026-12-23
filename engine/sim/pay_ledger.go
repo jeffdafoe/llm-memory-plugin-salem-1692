@@ -233,6 +233,11 @@ type PayWithItemOpts struct {
 	// produced-good order the seller is short on.
 	Deposit int
 
+	// ConsumeNowUnstated is set when the caller left consume_now out (LLM-1520).
+	// A quote take then settles as the seller offered it, to eat here or to take
+	// away. Without it, consumeNow false is the buyer's own word for takeaway.
+	ConsumeNowUnstated bool
+
 	// Tool names the entrance for the unknown-item log line (LLM-1043):
 	// "offer_trade" when that tool lowered onto this command, "pc_pay" for the
 	// player route. Empty reads as "pay_with_item". Log-only; no behavior

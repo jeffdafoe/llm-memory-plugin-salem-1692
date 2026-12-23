@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"log"
+	"slices"
 	"time"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
@@ -294,6 +295,7 @@ func handleServeHandoverWarrants(w *sim.World, evt sim.Event) {
 			Service:         sim.ServiceKindOf(w.ItemKinds, resolved.ItemKind),
 			PaidAhead:       paidAhead,
 			ConsumeNow:      resolved.ConsumeNow,
+			ConsumerIDs:     slices.Clone(resolved.ConsumerIDs),
 			Lines:           cloneQuoteLines(resolved.Lines),
 			ResolvedEventID: resolved.EventID(),
 		},

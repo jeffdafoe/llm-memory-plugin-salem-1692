@@ -3,16 +3,18 @@ extends SceneTree
 ## Rendered check of the ironmaster working the Bloomery's furnace (LLM-1261,
 ## furnace_work.gd; not a CI suite: the headless renderer draws nothing). Runs
 ## windowed, by hand:
-##   godot_console --path client --script res://tests/furnace_work_render_check.gd -- <out dir>
+##   godot_console --path client --script res://tests/furnace_work_render_check.gd -- <out dir> [night]
 ## Malcolm (his live outfit, in the Bloomery's work clothes) on the door tile,
-## through world.gd itself: bouts at the anvil, facing each way, the tongs, a rest;
+## through world.gd itself: a bout at the anvil, one with the tongs, a rest;
 ## then the stack bursts, he stands back out of the smoke, and walks back in
 ## when it has passed. Saves a frame every EVERY s as <out dir>/work-<n>.png.
 
 const SHEET := "res://assets/structures/bloomery.png"
 const FRAME := Vector2(208, 196)
 const ANCHOR := Vector2(102, 144)
-const DOOR_TILE := Vector2(-32, 32)
+## His tile from the anchor, as in the village (2026-12-23): the Bloomery stands
+## at (3361.74, 274.68), off the tile grid; the door tile's centre is (3344, 304).
+const DOOR_TILE := Vector2(-17.74, 29.32)
 const VIEW := Vector2i(640, 480)
 const ZOOM := 4.5       # the window scales the view down about 3x: about 1.5x on screen
 const EVERY := 0.1
@@ -26,11 +28,11 @@ const MALCOLM := {"rig": "salem_base", "work_clothes": "bloomery", "layers": [
     {"ramps": {"c4": 26}, "sheet": "res://assets/characters/layers/shirt.png"},
     {"ramps": {"hair": 2}, "sheet": "res://assets/characters/layers/beard.png"},
     {"ramps": {"hair": 2}, "sheet": "res://assets/characters/layers/hair_balding.png"}]}
-## Seconds -> what happens: a task forced for the review (facing, pose), the
-## burst on or off.
+## Seconds -> what happens: a task forced for the review (its index in TASKS, or
+## a rest), the burst on or off.
 const PLAN := [
-    [0.0, "east", "smith"], [4.0, "west", "smith"], [8.0, "west", "tongs"],
-    [11.5, "west", "idle"], [13.0, "burst", 1.0], [19.0, "burst", 0.0]]
+    [0.0, "task", 0], [6.0, "task", 1], [11.5, "rest", 0],
+    [13.0, "burst", 1.0], [19.0, "burst", 0.0]]
 
 # world.gd on the tree without its start-up (the village fetch). Compiled when
 # the check runs: world.gd needs the autoloads, which are not there at load.
@@ -85,6 +87,16 @@ func _build() -> void:
     art.position = -ANCHOR
     bloomery.add_child(art)
     _world.add_child(bloomery)
+    if OS.get_cmdline_user_args().has("night"):
+        # The shed's lit picture and its own light, under the night's tint.
+        art.region_rect.position.x = FRAME.x
+        var tint := CanvasModulate.new()
+        tint.color = Color("#202A35")
+        get_root().add_child(tint)
+        var fire: PointLight2D = WindowLight.for_sheet(SHEET)
+        fire.color = Color("#FFA050")
+        fire.energy = WindowLight.ENERGY
+        bloomery.add_child(fire)
     var stack := ChimneySmokeScript.new()
     stack.name = "FurnaceStack"
     stack.stack()
@@ -130,13 +142,15 @@ func _process(delta: float) -> bool:
         if p[1] == "burst":
             for s in _smokes:
                 s.set_burst(p[2])
+        elif p[1] == "task":
+            _work._start_bout(FurnaceWorkScript.TASKS[p[2]])
         else:
-            # Hold the task for the review: the bout's own timer would pick at random.
-            _work.state = "work" if p[2] != "idle" else "rest"
-            _work._left = 999.0
-            _work._facing = p[1]
-            _work._show(p[1], p[2])
+            _work.state = "rest"
+            _work._show("east", "idle")
         _step += 1
+    # Hold each task for the review: the bout's own timer would pick at random.
+    if _work.state in ["work", "rest"]:
+        _work._left = 999.0
     if _clock >= _next:
         _next += EVERY
         get_root().get_texture().get_image().save_png("%s/work-%03d.png" % [_out, _shot])
@@ -145,4 +159,5 @@ func _process(delta: float) -> bool:
 
 
 const ChimneySmokeScript = preload("res://scripts/chimney_smoke.gd")
+const WindowLight = preload("res://scripts/window_light.gd")
 const FurnaceWorkScript = preload("res://scripts/furnace_work.gd")

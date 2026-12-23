@@ -159,7 +159,7 @@ var sceneQuoteSchema = json.RawMessage(`{
                 "minLength": 1,
                 "maxLength": 100
             },
-            "description": "Optional list of display names for a group order (e.g. 'a round of ale for the table'). Empty means the buyer is the sole consumer. All consumers must be in your current conversation."
+            "description": "Who gets the goods, by display name. When one person pays for another, name the one who gets it here and the payer in target_buyer; if you don't, it goes to the payer. For a group (e.g. 'a round of ale for the table'), name everyone. Empty means the buyer. All must be in your current conversation."
         },
         "say": {
             "type": "string",
@@ -180,7 +180,7 @@ const sceneQuoteDescription = "Post an offer to sell items from your inventory t
 	"You set the item lines (one or more item kinds, each with a per-consumer quantity), one total price for the whole offer, and whether it's eat-here or takeaway. " +
 	"Bundle several kinds in one offer when a buyer wants some of each (e.g. 2 blueberries + 2 raspberries for 8 coins). " +
 	"Say your price aloud in the same breath by passing `say` — do NOT name a price with the speak tool and then call this, because speaking ends your turn and the offer would never be posted. " +
-	"Optionally target a specific buyer or specify consumers for a group order. " +
+	"Optionally target a specific buyer, or name in consumers who gets the goods when that is not the buyer alone. " +
 	"Quotes expire after about 10 minutes; posting the same shape again replaces the old quote."
 
 // DecodeSceneQuoteArgs parses the raw tool-call arguments into a

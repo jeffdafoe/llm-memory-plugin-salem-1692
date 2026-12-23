@@ -148,10 +148,14 @@ server {
     # land here by internal redirect. An add_header in a location drops the
     # server-level ones, so the security headers are repeated.
     #
-    # The Content-Security-Policy only reports (LLM-1453): the browser writes a
-    # line to its console for each thing the policy would stop, and stops
-    # nothing. Godot's page has its script and style inline, the engine is
-    # WebAssembly, and the client calls JavaScriptBridge.eval.
+    # The Content-Security-Policy (LLM-1457) limits what the page can load and
+    # connect to: this site, and the data: and blob: addresses listed. The browser
+    # stops the rest and writes a line to its console.
+    # Godot's page has its script and style inline, the engine is WebAssembly, and
+    # the client calls JavaScriptBridge.eval, so script-src needs both 'unsafe-'
+    # words. No hash for the inline script: it changes with each export, and a
+    # wrong one stops the game from loading. connect-src names the live
+    # connection's wss:// address because Safari before 16 does not match it with 'self'.
     location = /index.html {
         add_header Cache-Control "no-cache, must-revalidate" always;
         add_header X-Frame-Options "SAMEORIGIN" always;
@@ -159,7 +163,7 @@ server {
         add_header X-XSS-Protection "1; mode=block" always;
         add_header Referrer-Policy "strict-origin-when-cross-origin" always;
         add_header Strict-Transport-Security "max-age=86400; includeSubDomains" always;
-        add_header Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' wss://{{ village_server_name }}; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'" always;
         try_files $uri =404;
     }
 

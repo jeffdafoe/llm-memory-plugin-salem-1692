@@ -194,7 +194,7 @@ func TestServeHandover_WorkDeposit(t *testing.T) {
 		{"goods", sim.ServeHandoverWarrantReason{ItemKind: "shovel", Qty: 3, Amount: 18, Deposit: 5, PaidAhead: true},
 			"1. Hannah Boggs paid you a deposit of 5 coins for 3 shovel; the other 13 are still to settle. Answer them with a word.\n"},
 	} {
-		if got := renderServeHandoverWarrantLine(1, "Hannah Boggs", tc.r, nil); got != tc.want {
+		if got := renderServeHandoverWarrantLine(1, "Hannah Boggs", tc.r, nil, nil); got != tc.want {
 			t.Errorf("%s:\n got %q\nwant %q", tc.name, got, tc.want)
 		}
 	}

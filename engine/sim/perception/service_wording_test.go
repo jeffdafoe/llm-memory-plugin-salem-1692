@@ -166,7 +166,7 @@ func TestNoServiceLineSpeaksOfGoods(t *testing.T) {
 				if service == sim.ServiceWrightWork {
 					r.PaidAhead = true // it is never done at the sale
 				}
-				noGoodsWords(t, "handover "+string(service), renderServeHandoverWarrantLine(1, "Hannah Boggs", r, nil))
+				noGoodsWords(t, "handover "+string(service), renderServeHandoverWarrantLine(1, "Hannah Boggs", r, nil, nil))
 			}
 		}
 	}
@@ -188,7 +188,7 @@ func TestServeHandover_Services(t *testing.T) {
 		{sim.ServeHandoverWarrantReason{ItemKind: "haircut", Qty: 1, Amount: 4, Service: sim.ServiceOther},
 			"1. Hannah Boggs paid you 4 coins for 1 haircut. Answer them with a word.\n"},
 	} {
-		if got := renderServeHandoverWarrantLine(1, "Hannah Boggs", tc.r, nil); got != tc.want {
+		if got := renderServeHandoverWarrantLine(1, "Hannah Boggs", tc.r, nil, nil); got != tc.want {
 			t.Errorf("got  %q\nwant %q", got, tc.want)
 		}
 	}

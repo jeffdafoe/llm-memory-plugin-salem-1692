@@ -69,7 +69,7 @@ func TestParseRejectsBadPieces(t *testing.T) {
 func TestTavernTablesWipedFromBesideThem(t *testing.T) {
 	for _, c := range []struct{ now, was string }{
 		{`"square": [12, 4], "at": [196, 76], "facing": "south", "piece": "round_table"`, `"square": [10, 5], "at": [174, 93], "facing": "east", "piece": "round_table"`},
-		{`"square": [9, 5], "at": [149, 84], "facing": "west", "piece": "long_table"`, `"square": [9, 5], "at": [151, 92], "facing": "west", "piece": "long_table"`},
+		{`"square": [9, 5], "at": [157, 88], "facing": "west", "piece": "long_table"`, `"square": [9, 5], "at": [151, 92], "facing": "west", "piece": "long_table"`},
 	} {
 		if !bytes.Contains(seed, []byte(c.now)) {
 			t.Fatalf("the seed has no chore %s", c.now)
