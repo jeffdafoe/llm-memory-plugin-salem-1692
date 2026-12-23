@@ -767,6 +767,10 @@ type KeeperHeldLodgersView struct {
 	// guest's cue can spell out the sell amount. 0 when the lodging rate
 	// is unset/disabled — no renewal is offered in that case.
 	NightlyRate int
+
+	// HeldForCourt: no room is let while the court sits (LLM-1501), so a guest whose
+	// stay is ending is named with the time left and nothing about a renewal.
+	HeldForCourt bool
 }
 
 // HeldLodger is one co-present actor already lodging at the keeper's inn.
@@ -902,6 +906,7 @@ func checkoutDate(snap *sim.Snapshot, expiresAt time.Time) time.Time {
 // guest whose stay is ending (RenewalDue) gets a renewal steer instead — the
 // spelled-out sell call when the keeper should post it (OfferRenewal),
 // otherwise an "await their answer" line while a renewal is in flight (LLM-46).
+// Before the court (HeldForCourt) that guest gets the bare fact.
 // Content-gated: a nil/empty view writes nothing. The tenure phrase is
 // precomputed at build time (TenureLabel) so this stays deterministic against
 // the snapshot.
@@ -913,6 +918,11 @@ func renderKeeperHeldLodgers(b *strings.Builder, v *KeeperHeldLodgersView) {
 	for _, l := range v.Lodgers {
 		name := sanitizeInline(l.Name)
 		switch {
+		case v.HeldForCourt && l.RenewalDue:
+			// Not the "already settled" line: the stay does end, and the keeper may
+			// offer a renewal once the court is over. "with you", because "here" is
+			// the Meeting House.
+			fmt.Fprintf(b, "%s already holds a room with you, %s.\n", name, l.TenureLabel)
 		case l.OfferRenewal:
 			// The renewal rides the same sell → take path as a fresh room
 			// (renderLodgingOffer), with the args spelled out — qty is the number
