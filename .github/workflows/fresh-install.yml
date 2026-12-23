@@ -126,3 +126,12 @@ jobs:
             - name: Show the engine's log
               if: always()
               run: sudo journalctl -u salem-engine --no-pager -n 200
+
+            # A reload that nginx refuses shows only in nginx's own log.
+            - name: Show nginx's state and log
+              if: always()
+              run: |
+                  sudo systemctl status nginx --no-pager || true
+                  sudo ss -ltnp
+                  sudo journalctl -u nginx --no-pager -n 100
+                  sudo tail -n 100 /var/log/nginx/error.log
