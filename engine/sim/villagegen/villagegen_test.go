@@ -189,6 +189,10 @@ func checkLayout(t *testing.T, m Map, l *Layout) {
 		}
 	}
 	for id, at := range l.Actors {
+		was := isWater(m.Terrain.Data[cell(m.Actors[id].Pos)])
+		if now := isWater(l.Terrain.Data[cell(at)]); now != was {
+			t.Errorf("seed %d: actor %s was on water: %v, is on water: %v", l.Seed, id, was, now)
+		}
 		if s := m.Actors[id].InsideStructureID; s != "" && owner[at] != sim.VillageObjectID(s) {
 			t.Errorf("seed %d: actor %s is inside %s but stands at %v", l.Seed, id, s, at)
 		}
@@ -253,5 +257,43 @@ func TestGenerateRefusesBadMaps(t *testing.T) {
 	m.Objects["lost"] = &sim.VillageObject{ID: "lost", AssetID: "none"}
 	if _, err := Generate(m, 1); err == nil {
 		t.Error("no error for an object with an unknown asset")
+	}
+}
+
+// What is attached to an object goes with it, on a bridge too, and leaves with a
+// bridge that is gone.
+func TestGenerateOverlays(t *testing.T) {
+	m := loadVillage(t)
+	lamps := map[sim.VillageObjectID]sim.VillageObjectID{}
+	for id, o := range m.Objects {
+		if a := m.Assets[o.AssetID]; a.IsPassage || a.Category == catStructure {
+			lamps["lamp-"+id] = id
+		}
+	}
+	for lamp, on := range lamps {
+		o := *m.Objects[on]
+		o.ID, o.AttachedTo, o.Tags = lamp, on, nil
+		o.Pos.X += 20
+		m.Objects[lamp] = &o
+	}
+	removed := 0
+	for seed := uint64(0); seed < 10; seed++ {
+		l := mustGenerate(t, m, seed)
+		for lamp, on := range lamps {
+			to, ok := l.Objects[on]
+			at, lit := l.Objects[lamp]
+			if ok != lit {
+				t.Errorf("seed %d: object kept: %v, its lamp kept: %v", seed, ok, lit)
+			}
+			if ok && (sim.WorldPos{X: to.X + 20, Y: to.Y}).Dist(at) > 0.001 {
+				t.Errorf("seed %d: the lamp is at %v, its object at %v", seed, at, to)
+			}
+			if !ok {
+				removed++
+			}
+		}
+	}
+	if removed == 0 {
+		t.Error("no seed removed a bridge, so that case was not tested")
 	}
 }

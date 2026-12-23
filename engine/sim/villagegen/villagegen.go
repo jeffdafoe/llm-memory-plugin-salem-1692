@@ -47,7 +47,7 @@ type Layout struct {
 
 	// The new roads may cross the river more or fewer times than the old ones.
 	// NewBridges are placements to add, copies of BridgeLike; Removed are the
-	// bridges left over.
+	// bridges left over and what was attached to them, in the order to delete them.
 	NewBridges []sim.WorldPos
 	BridgeLike sim.VillageObjectID
 	Removed    []sim.VillageObjectID
@@ -143,7 +143,11 @@ func (b *builder) build() (*Layout, error) {
 		return nil, err
 	}
 	layout := b.layout()
-	if err := b.verify(layout); err != nil {
+	reached, err := b.verify(layout)
+	if err != nil {
+		return nil, err
+	}
+	if layout.Actors, err = b.placeActors(reached); err != nil {
 		return nil, err
 	}
 	return layout, nil
@@ -159,20 +163,6 @@ func (b *builder) layout() *Layout {
 	for _, id := range b.ids {
 		if to, ok := b.at[id]; ok {
 			l.Objects[id] = b.keepOffset(id, to)
-		}
-	}
-	// Overlays go where their object goes.
-	for _, id := range b.ids {
-		o := b.m.Objects[id]
-		if o.AttachedTo == "" {
-			continue
-		}
-		parent, ok := b.m.Objects[o.AttachedTo]
-		to, placed := l.Objects[o.AttachedTo]
-		if ok && placed {
-			l.Objects[id] = sim.WorldPos{X: to.X + o.Pos.X - parent.Pos.X, Y: to.Y + o.Pos.Y - parent.Pos.Y}
-		} else {
-			l.Objects[id] = b.keepOffset(id, b.flip(b.old[id]))
 		}
 	}
 	at := make([]sim.TilePos, 0, len(b.bridges))
@@ -193,8 +183,43 @@ func (b *builder) layout() *Layout {
 			l.NewBridges = append(l.NewBridges, b.keepOffset(l.BridgeLike, t))
 		}
 	}
-	l.Actors = b.placeActors()
+	b.placeOverlays(l)
 	return l
+}
+
+// placeOverlays puts each overlay where its object went, and removes it with a
+// bridge that is gone. The passes let an overlay stand on another one. An overlay
+// whose object is not on the map keeps its own ground.
+func (b *builder) placeOverlays(l *Layout) {
+	removed := map[sim.VillageObjectID]bool{}
+	for _, id := range l.Removed {
+		removed[id] = true
+	}
+	for moved := true; moved; {
+		moved = false
+		for _, id := range b.ids {
+			o := b.m.Objects[id]
+			if _, done := l.Objects[id]; done || removed[id] || o.AttachedTo == "" {
+				continue
+			}
+			if removed[o.AttachedTo] {
+				removed[id], moved = true, true
+				// Before its parent, whose deletion would take it along.
+				l.Removed = append([]sim.VillageObjectID{id}, l.Removed...)
+				continue
+			}
+			if to, ok := l.Objects[o.AttachedTo]; ok {
+				from := b.m.Objects[o.AttachedTo].Pos
+				l.Objects[id] = sim.WorldPos{X: to.X + o.Pos.X - from.X, Y: to.Y + o.Pos.Y - from.Y}
+				moved = true
+			}
+		}
+	}
+	for _, id := range b.ids {
+		if _, done := l.Objects[id]; !done && !removed[id] {
+			l.Objects[id] = b.keepOffset(id, b.flip(b.old[id]))
+		}
+	}
 }
 
 // keepOffset is the world position of an object moved to tile t: it stands at

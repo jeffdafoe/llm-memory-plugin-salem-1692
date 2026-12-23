@@ -324,16 +324,28 @@ func sortedActors(actors map[sim.ActorID]*sim.Actor) []sim.ActorID {
 }
 
 // placeActors puts whoever is indoors at the same building's door, the beasts in
-// their pen, and everyone else where they stood, or as near as the ground lets.
-func (b *builder) placeActors() map[sim.ActorID]sim.TilePos {
+// their pen, and everyone else where they stood, or on the nearest ground that
+// can be walked to from the square. What swims stays on its water, which has not
+// moved. reached is the ground that can be walked to.
+func (b *builder) placeActors(reached []bool) (map[sim.ActorID]sim.TilePos, error) {
 	out := make(map[sim.ActorID]sim.TilePos, len(b.m.Actors))
 	for _, id := range sortedActors(b.m.Actors) {
 		a := b.m.Actors[id]
+		if !inMap(a.Pos) {
+			return nil, fmt.Errorf("villagegen: actor %s stands off the map at %v", id, a.Pos)
+		}
 		if s := sim.VillageObjectID(a.InsideStructureID); s != "" {
 			if at, ok := b.at[s]; ok {
 				out[id] = standAt(b.m.Objects[s], b.asset(s), at)
+				if !inMap(out[id]) || !reached[cell(out[id])] {
+					return nil, fmt.Errorf("%w: actor %s is shut in", errLayout, id)
+				}
 				continue
 			}
+		}
+		if isWater(b.m.Terrain.Data[cell(a.Pos)]) {
+			out[id] = b.flip(a.Pos)
+			continue
 		}
 		var pen *field
 		for _, f := range b.plan.fields {
@@ -343,22 +355,26 @@ func (b *builder) placeActors() map[sim.ActorID]sim.TilePos {
 		}
 		if pen != nil {
 			out[id] = pen.move(a.Pos)
+			if !reached[cell(out[id])] {
+				return nil, fmt.Errorf("%w: no way to the pen of actor %s", errLayout, id)
+			}
 			continue
 		}
-		home := b.flip(a.Pos)
-		to := home
-		for r := 1; r < mapW && !b.canStand(to); r++ {
-			to = sim.TilePos{X: home.X + b.rng.IntN(2*r+1) - r, Y: home.Y + b.rng.IntN(2*r+1) - r}
-		}
-		out[id] = to
+		out[id] = nearest(b.flip(a.Pos), reached)
 	}
-	return out
+	return out, nil
 }
 
-// canStand is ground or water with nothing built on it. The ducks are out on
-// the ponds, and the water did not move.
-func (b *builder) canStand(t sim.TilePos) bool {
-	return inMap(t) && !b.solid[cell(t)] && !b.taken[cell(t)]
+// nearest is the marked tile closest to t. The square is always marked.
+func nearest(t sim.TilePos, marked []bool) sim.TilePos {
+	best, least := t, math.Inf(1)
+	for i, ok := range marked {
+		n := sim.TilePos{X: i % mapW, Y: i / mapW}
+		if d := dist(t, n); ok && d < least {
+			best, least = n, d
+		}
+	}
+	return best
 }
 
 // standAt is a building's door tile, or its visitors' spot when it has no door.

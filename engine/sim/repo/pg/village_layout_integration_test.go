@@ -2,9 +2,11 @@ package pg
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 )
@@ -138,5 +140,60 @@ func TestIntegration_LayVillageOutRefusesALivedInVillage(t *testing.T) {
 	}
 	if mapDigest(t, f) != before {
 		t.Error("the refused layout changed the map")
+	}
+}
+
+// Once an engine has started on a starter village, it stays as it is.
+func TestIntegration_LayVillageOutRefusesAStartedVillage(t *testing.T) {
+	f := newFixture(t)
+	seedVillageMap(t, f)
+	markStarter(t, f)
+	before := mapDigest(t, f)
+	if err := SettleVillage(t.Context(), f.Pool); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LayVillageOut(t.Context(), f.Pool, 11); !errors.Is(err, ErrNotStarterVillage) {
+		t.Errorf("err = %v, want ErrNotStarterVillage", err)
+	}
+	if mapDigest(t, f) != before {
+		t.Error("the refused layout changed the map")
+	}
+}
+
+// An engine that starts while the village is being laid out waits, and does not
+// take the seed off it.
+func TestIntegration_SettleVillageWaitsForALayout(t *testing.T) {
+	f := newFixture(t)
+	markStarter(t, f)
+	tx, err := f.Pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(t.Context(), `SELECT 1 FROM setting WHERE key = $1 FOR UPDATE`, villageLayoutSetting); err != nil {
+		t.Fatal(err)
+	}
+	settled := make(chan error, 1)
+	go func() { settled <- SettleVillage(t.Context(), f.Pool) }()
+	select {
+	case err := <-settled:
+		t.Fatalf("SettleVillage did not wait (err = %v)", err)
+	case <-time.After(500 * time.Millisecond):
+	}
+	if _, err := tx.Exec(t.Context(), `UPDATE setting SET value = 'seed 5' WHERE key = $1`, villageLayoutSetting); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-settled; err != nil {
+		t.Fatal(err)
+	}
+	var value string
+	if err := f.Pool.QueryRow(t.Context(), `SELECT value FROM setting WHERE key = $1`, villageLayoutSetting).Scan(&value); err != nil {
+		t.Fatal(err)
+	}
+	if value != "seed 5" {
+		t.Errorf("%s = %q, want the seed", villageLayoutSetting, value)
 	}
 }

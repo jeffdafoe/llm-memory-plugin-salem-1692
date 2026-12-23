@@ -18,13 +18,29 @@ import (
 // layout replaces that with its seed. A village without the row, such as one that
 // was there before this existed, is refused.
 //
-// Run it before the engine's first start: a running engine holds the map in
-// memory and would write its own back at the next checkpoint.
+// The engine settles the village before it loads it (SettleVillage), so a starter
+// village that an engine has once started on keeps its layout, whether or not it was
+// ever laid out. The two take the same row lock: an engine that starts during a
+// layout waits for it and then loads the new map.
+//
+// The seed fixes where everything stands. The database gives added bridges their ids,
+// so those differ from one install to the next.
 
 const (
 	villageLayoutSetting = "village_layout"
 	villageLayoutStarter = "starter"
+	villageLayoutSettled = "as shipped"
 )
+
+// SettleVillage ends the time in which the village may be laid out. The engine
+// calls it at every start, before it loads the world.
+func SettleVillage(ctx context.Context, pool Pool) error {
+	if _, err := pool.Exec(ctx, `UPDATE setting SET value = $2 WHERE key = $1 AND value = $3`,
+		villageLayoutSetting, villageLayoutSettled, villageLayoutStarter); err != nil {
+		return fmt.Errorf("settle the village: %w", err)
+	}
+	return nil
+}
 
 // ErrNotStarterVillage — the database does not hold an untouched starter village.
 var ErrNotStarterVillage = errors.New("this is not a new starter village, so it is left as it is")

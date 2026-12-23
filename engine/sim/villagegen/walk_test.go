@@ -2,6 +2,8 @@ package villagegen
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"testing"
 	"time"
 
@@ -9,18 +11,20 @@ import (
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/repo/mem"
 )
 
-// The engine itself walks a generated village: every villager with a job goes
-// from home to work by the locomotion code, tile by tile, and arrives.
-func TestVillagersWalkToWork(t *testing.T) {
+// The engine itself walks a generated village. Every villager with a home and a job
+// sets out from where the layout put him, goes to work (or home, if he is at work) by
+// the locomotion code, tile by tile, and arrives. The engine also finds a way to
+// every building and everything to eat, drink or pick.
+func TestVillagersWalk(t *testing.T) {
 	for _, seed := range []uint64{1, 2, 3, 4} {
 		t.Run("", func(t *testing.T) {
 			t.Parallel()
-			walkToWork(t, seed)
+			walkVillage(t, seed)
 		})
 	}
 }
 
-func walkToWork(t *testing.T, seed uint64) {
+func walkVillage(t *testing.T, seed uint64) {
 	m := loadVillage(t)
 	l := mustGenerate(t, m, seed)
 	repo, handles := mem.NewRepository()
@@ -45,16 +49,18 @@ func walkToWork(t *testing.T, seed uint64) {
 	handles.VillageObjects.Seed(objects)
 	handles.Structures.Seed(structures)
 
-	actors := map[sim.ActorID]*sim.Actor{}
+	actors, goal := map[sim.ActorID]*sim.Actor{}, map[sim.ActorID]sim.StructureID{}
 	for id, a := range m.Actors {
 		if a.HomeStructureID == "" || a.WorkStructureID == "" || a.HomeStructureID == a.WorkStructureID {
 			continue
 		}
-		home := sim.VillageObjectID(a.HomeStructureID)
 		actors[id] = &sim.Actor{
-			ID: id, DisplayName: string(id),
-			Pos:             standAt(objects[home], m.Assets[objects[home].AssetID], objects[home].Pos.Tile()),
+			ID: id, DisplayName: string(id), Pos: l.Actors[id], InsideStructureID: a.InsideStructureID,
 			HomeStructureID: a.HomeStructureID, WorkStructureID: a.WorkStructureID,
+		}
+		goal[id] = a.WorkStructureID
+		if a.InsideStructureID == a.WorkStructureID {
+			goal[id] = a.HomeStructureID
 		}
 	}
 	if len(actors) < 5 {
@@ -70,9 +76,21 @@ func walkToWork(t *testing.T, seed uint64) {
 	go w.Run(ctx)
 
 	now := time.Now().UTC()
-	for id, a := range actors {
-		if _, err := w.Send(sim.MoveActor(id, sim.NewStructureEnterDestination(a.WorkStructureID), false, now)); err != nil {
-			t.Fatalf("seed %d: %s cannot set out for work: %v", seed, id, err)
+	walker := slices.Sorted(maps.Keys(actors))[0]
+	for id, o := range objects {
+		dest := sim.NewObjectVisitDestination(id)
+		if _, ok := structures[sim.StructureID(id)]; ok {
+			dest = sim.NewStructureVisitDestination(sim.StructureID(id))
+		} else if len(o.Refreshes) == 0 {
+			continue
+		}
+		if _, err := w.Send(sim.MoveActor(walker, dest, false, now)); err != nil {
+			t.Errorf("seed %d: no way to %s: %v", seed, m.Assets[o.AssetID].Name, err)
+		}
+	}
+	for id := range actors {
+		if _, err := w.Send(sim.MoveActor(id, sim.NewStructureEnterDestination(goal[id]), false, now)); err != nil {
+			t.Fatalf("seed %d: %s cannot set out: %v", seed, id, err)
 		}
 	}
 	away := len(actors)
@@ -83,8 +101,8 @@ func walkToWork(t *testing.T, seed uint64) {
 		}
 		n, err := w.Send(sim.Command{Fn: func(w *sim.World) (any, error) {
 			n := 0
-			for id, a := range actors {
-				if w.Actors[id].InsideStructureID != a.WorkStructureID {
+			for id := range actors {
+				if w.Actors[id].InsideStructureID != goal[id] {
 					n++
 				}
 			}
@@ -96,6 +114,6 @@ func walkToWork(t *testing.T, seed uint64) {
 		away = n.(int)
 	}
 	if away > 0 {
-		t.Errorf("seed %d: %d of %d villagers did not arrive at work", seed, away, len(actors))
+		t.Errorf("seed %d: %d of %d villagers did not arrive", seed, away, len(actors))
 	}
 }
