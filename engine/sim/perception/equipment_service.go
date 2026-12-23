@@ -152,8 +152,8 @@ type WrightMaterialBuyView struct {
 	SellerStock     int
 	Block           copresentBuyBlock
 	// TraderHasMaterial: a selling trader co-present at his shop carries the
-	// material; "## A trader's come to deal" holds the pay_with_item. Set in
-	// Build once ErrandVisit exists.
+	// material; while his errand is open "## A trader's come to deal" holds the
+	// pay_with_item. Set in Build (traderHereHolds).
 	TraderHasMaterial bool
 	// RestockingBuysHere: "## Restocking" renders the co-present buy from the
 	// same CoPresentSeller, so this line names the need without its own

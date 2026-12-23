@@ -752,7 +752,8 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// the rounds line points at. The shortage peddler (LLM-657) arrives exactly
 	// when no resident sells one, so without this the line would read "nobody
 	// has one" beside the trader cue's pay_with_item.
-	if p.WrightRounds != nil && p.WrightRounds.Short != nil && p.ErrandVisit != nil && p.ErrandVisit.Sell && p.ErrandVisit.Offers(p.WrightRounds.Short.Material) {
+	if p.WrightRounds != nil && p.WrightRounds.Short != nil &&
+		traderHereHolds(snap, actorID, actorSnap, p.Surroundings.HuddleMembers, p.WrightRounds.Short.Material) {
 		p.WrightRounds.Short.TraderHasMaterial = true
 		// The trader arm drops the rounds' walk-to bullets, so the at-post
 		// reconciliation derived above may have counted an errand that no
@@ -7216,7 +7217,8 @@ func recentFactsMostRecentFirst(facts []sim.SalientFact, n int) []sim.SalientFac
 // bringsGoodsTo reports whether the subject is a seller (a peddler or a carter
 // on a sell leg) standing on an open errand whose goods are for memberID and
 // still in his pack — the one case where having already spoken with someone
-// says nothing about whether the business with them is done.
+// says nothing about whether the business with them is done. It is also what
+// keeps the keeper's "## A trader's come to deal" cue up (buildErrandVisit).
 func bringsGoodsTo(subj *sim.ActorSnapshot, memberID sim.ActorID) bool {
 	if subj == nil || subj.VisitorState == nil || subj.VisitorState.Trade == nil {
 		return false

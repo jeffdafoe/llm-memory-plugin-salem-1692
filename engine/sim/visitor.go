@@ -2136,13 +2136,21 @@ const factorWitchBottleUnits = 1
 // factorImportKinds names the strategic imports whose SUPPLY is deliberately owned by the
 // wholesale factor errand, where the operator tuning levers live (visitor_sell_weight_permille,
 // visitor_factor_iron_units / _salt_units / _thread_units; the writing goods' and the
-// lantern goods' counts are constants). It is a policy list, not a runtime gate: no
-// production path consults it — its one consumer is the guard test that keeps these kinds out
+// lantern goods' counts are constants). It is a policy list, not a spawn gate: factorCarries
+// reads it to know a factor's goods, and a guard test reads it to keep these kinds out
 // of the generic passer-through pool, whose packs would put an import on display that the
 // actors demanding it cannot buy (LLM-567). Spawn is the path it covers, and it is the only
 // one that needs covering: the pack switch in dispatchVisitorSpawn is exhaustive on errand
 // direction, so a no-errand visitor can only ever draw from visitorWareKinds.
 var factorImportKinds = []ItemKind{factorIronKind, factorSaltKind, factorThreadKind, NoteParchmentKind, NoteQuillKind, HornLanternKind, TallowCandleKind, WitchBottleKind}
+
+// factorCarries reports whether kind is one of the goods seedFactorPack draws a
+// factor's pack from.
+func factorCarries(kind ItemKind) bool {
+	return slices.Contains(factorWareKinds, kind) ||
+		slices.Contains(factorWardrobeKinds, kind) ||
+		slices.Contains(factorImportKinds, kind)
+}
 
 // seedFactorPack returns the pack (clothing/charm goods to sell, plus iron,
 // salt and thread shipments — LLM-442/LLM-444/LLM-625) and purse (a heavier

@@ -1259,6 +1259,21 @@ func offeredGoodRefusal(w *World, buyer, seller *Actor, kind ItemKind, sceneID S
 		return ownProduceRefusal(w, kind)
 	}
 
+	// LLM-1485: a real buyer and a trader who has sold out. The LLM-293 guard
+	// below reads "deals in the good, named someone who can't supply it" as a
+	// seller with the trade backward. Live: Hannah bought both of the peddler's
+	// sacks of salt, asked for more, was told "you sell salt", concluded she had
+	// the trade backward and sent the same offer again. Not limited to a buyer
+	// whose policy lists the good, as that guard is: a peddler also brings an
+	// input that only the keeper's recipe names. For anyone but his own keeper
+	// the confinement steer is the truer answer: it says who has the goods now.
+	if traderSoldOutOf(buyer, seller, kind) {
+		if steer := TradeErrandSteer(w.VillageObjects, w.Actors, buyer, seller, w.ItemKinds[kind]); steer != "" && !ActorTradeErrand(seller).Carter {
+			return errors.New(steer)
+		}
+		return fmt.Errorf("%s has no %s left to sell.", seller.DisplayName, kind)
+	}
+
 	// LLM-293: general reverse-pay guard. The seller-side mistake that the
 	// LLM-189 gate (needs a targeted quote / accepted sale) and the LLM-291
 	// arm (wholesale only) both miss: a seller, pressed to consummate a sale
@@ -2828,6 +2843,34 @@ func reversePaySettleSteer(
 		return fmt.Sprintf("Their offer is waiting on you — settle it with accept_pay, offer id %d.", e.ID)
 	}
 	return "Wait for them to pay you. If you mean to buy this from them instead, they must post the offer first — ask them for it, then take it with pay_with_item."
+}
+
+// traderSoldOutOf reports whether seller is a visiting trader who came to sell
+// kind and has none of it now, so an offer to buy it from him has the direction
+// right and only the stock wrong. A visitor who is a customer (a buyer's errand,
+// no errand, or a good the trader does not deal in) is not one: naming him as
+// seller is the reversed trade the LLM-293 guard answers.
+//
+// A carter's errand fields hold his current leg only, so his route is searched
+// for a sell leg to this buyer. The buyer matters: the same good was BOUGHT from
+// another keeper on the route, and she is a seller, not a buyer.
+func traderSoldOutOf(buyer, seller *Actor, kind ItemKind) bool {
+	tr := ActorTradeErrand(seller)
+	if tr == nil || buyer == nil || seller.Inventory[kind] > 0 {
+		return false
+	}
+	if tr.Carter {
+		for _, leg := range tr.Legs {
+			if !leg.Buy && leg.Good == kind && leg.Keeper == buyer.ID {
+				return true
+			}
+		}
+		return false
+	}
+	if tr.Direction != TradeDirectionSell {
+		return false
+	}
+	return tr.Good == kind || (!tr.Peddler && factorCarries(kind))
 }
 
 // counterpartyCanSupply reports whether `seller` (the actor a buyer named) could
