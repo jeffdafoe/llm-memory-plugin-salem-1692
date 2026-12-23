@@ -138,6 +138,7 @@ const TESTS := [
     "_test_bar_flap",
     "_test_keeper_comes_and_goes_by_the_flap",
     "_test_inn_keeper_goes_round_the_desk",
+    "_test_keeper_leaves_from_anywhere_round_the_counter",
     "_test_near_door_kept_open_by_keeper",
     "_test_magistrate_comes_and_goes",
     "_test_magistrate_out_on_one_clock",
@@ -6504,6 +6505,76 @@ func _test_inn_keeper_goes_round_the_desk() -> void:
     _way_out(INN, false)
     _clear_people()
     _done()
+
+
+## LLM-1482: wherever a keeper is caught, on the way in or out by the front door or
+## the stairs or to any square they walk to, the way on to their place, the front
+## door and the stairs crosses no counter. Were there ever no way, the walk would
+## be a straight line, and one across the counter fails here. Every stretch is
+## checked whole, not by the frame. The counters are what stands on the floor, two
+## pixels in from their ends: feet may brush a corner they are caught close to.
+func _test_keeper_leaves_from_anywhere_round_the_counter() -> void:
+    for room_and_counter in [[INN, Rect2(22, 78, 44, 10)], [_sid, Rect2(244, 78, 22, 27)]]:
+        var sid: String = room_and_counter[0]
+        var counter: Rect2 = room_and_counter[1]
+        _clear_people()
+        _panel.close()
+        _way_out(sid, true)
+        _panel.open(sid)
+        var room: Dictionary = _panel.room
+        var home: Vector2 = _panel._spot_point(room["keeper"])
+        var goals: Array = [home, _panel._spot_point(room["door"]), _panel._spot_point(room["keeper_door"])]
+        var walks: Array = []
+        for goal in goals.slice(1):
+            walks.append([goal] + _way_on(goal, home))
+            walks.append([home] + _way_on(home, goal))
+        for y in room["grid"].size():
+            for x in str(room["grid"][y]).length():
+                var path := InteriorRooms.keeper_path(room, room["keeper"]["square"], Vector2i(x, y))
+                # (No walk ends on a square of the way out itself.)
+                if path.size() > 1 and str(room["grid"][y])[x] != "k":
+                    walks.append([home] + path.slice(1).map(func(sq): return InteriorRooms.middle(room, sq)))
+        var caught := {}
+        for walk in walks:
+            for i in range(1, walk.size()):
+                for step in 9:
+                    caught[(walk[i - 1] as Vector2).lerp(walk[i], step / 8.0)] = true
+        var wrong: Array = []
+        for at in caught:
+            for goal in goals:
+                var from: Vector2 = at
+                for point in _way_on(at, goal):
+                    if _crosses(from, point, counter):
+                        wrong.append("%s to %s" % [at, goal])
+                        break
+                    from = point
+        _check("%s: from anywhere, round the counter" % room["title"], wrong.slice(0, 5), [])
+        _check("%s: from many places" % room["title"], caught.size() > 100, true)
+        if sid == INN:
+            _check("at the desk's end, called upstairs: back along behind the desk",
+                _way_on(Vector2(70, 76), goals[2]).has(home), true)
+        _panel.close()
+        _way_out(sid, false)
+    _done()
+
+
+## The points a keeper drawn at `from` walks through on the way in or out to `to`.
+func _way_on(from: Vector2, to: Vector2) -> Array:
+    var holder := Node2D.new()
+    holder.position = from
+    _panel._by_the_way_out(holder, to)
+    var way: Array = (holder.get_meta("via", []) as Array) + [to]
+    holder.free()
+    return way
+
+
+## Whether the stretch from `a` to `b` has a point in `area`.
+func _crosses(a: Vector2, b: Vector2, area: Rect2) -> bool:
+    var steps := maxi(1, ceili(a.distance_to(b) * 4.0))
+    for i in steps + 1:
+        if area.has_point(a.lerp(b, float(i) / steps)):
+            return true
+    return false
 
 
 ## LLM-1233: a room with a door in its near wall draws it in the gap its

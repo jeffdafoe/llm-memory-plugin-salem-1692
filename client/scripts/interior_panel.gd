@@ -2369,7 +2369,8 @@ func _keeper_points(from: Vector2, to: Vector2) -> Array:
 ## of the desk. No walk ends on the square of their stairs, so the way up them is
 ## the way to the square in front of them, and on from there. The Inn's stairs
 ## come down at the other end of the desk: between them and the keeper's place
-## they walk straight along behind it.
+## they walk straight along behind it, and from the floor they go up them that
+## way when it is the shorter.
 func _by_the_way_out(holder: Node2D, to: Vector2) -> void:
     var door: Vector2i = room.get("keeper_door", {}).get("square", Vector2i(-1, -1))
     var from := holder.position
@@ -2390,6 +2391,11 @@ func _by_the_way_out(holder: Node2D, to: Vector2) -> void:
     way += _keeper_points(from, foot)
     if foot != to and InteriorRooms.square_under(from) != InteriorRooms.square_under(foot):
         way.append(foot)
+    if foot != to and not room.has("flap"):
+        var home := _spot_point(room["keeper"])
+        var behind := _keeper_points(from, home) + [home]
+        if _walk_seconds(from, behind + [to]) < _walk_seconds(from, way + [to]):
+            way = behind
     holder.set_meta("via", way)
 
 
