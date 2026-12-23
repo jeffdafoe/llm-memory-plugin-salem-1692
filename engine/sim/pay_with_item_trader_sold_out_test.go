@@ -1,6 +1,7 @@
 package sim_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -132,11 +133,14 @@ func TestTraderSoldOut_FromTheSaleToTheNextPrompt(t *testing.T) {
 		asa.VisitorState.Trade.Delivered = 0
 		asa.VisitorState.Trade.Settled = false
 	})
-	cue := func() *perception.ErrandVisitView {
-		return perception.Build(w.Published(), "hannah", nil).ErrandVisit
+	const heading = "## A trader's come to deal"
+	const buyFromHim = `seller "Asa Larkin the salt-peddler"`
+	prompt := func() string {
+		out := perception.Render(perception.Build(w.Published(), "hannah", nil), perception.DefaultRenderConfig())
+		return out.Text + "\n" + out.EphemeralText
 	}
-	if cue() == nil {
-		t.Fatal("fixture: want the trader's cue before the sale")
+	if before := prompt(); !strings.Contains(before, heading) || !strings.Contains(before, buyFromHim) {
+		t.Fatalf("fixture: want the trader's cue before the sale:\n%s", before)
 	}
 	res, err := w.Send(sim.PayWithItem("hannah", "Asa Larkin the salt-peddler", "salt", 2, 10, false, nil, nil, 0, 0, "", at))
 	if err != nil {
@@ -152,8 +156,8 @@ func TestTraderSoldOut_FromTheSaleToTheNextPrompt(t *testing.T) {
 				asa.Inventory["salt"], asa.VisitorState.Trade.Settled)
 		}
 	})
-	if v := cue(); v != nil {
-		t.Errorf("her next prompt still sends her to him: %+v", v)
+	if next := prompt(); strings.Contains(next, heading) || strings.Contains(next, buyFromHim) {
+		t.Errorf("her next prompt still sends her to him:\n%s", next)
 	}
 	_, err = w.Send(sim.PayWithItem("hannah", "Asa Larkin the salt-peddler", "salt", 1, 5, false, nil, nil, 0, 0, "", at))
 	if err == nil || err.Error() != "Asa Larkin the salt-peddler has no salt left to sell." {

@@ -828,6 +828,8 @@ func buildErrandVisit(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 	if snap == nil || actorSnap == nil {
 		return nil
 	}
+	// A sold-out factor is shown only when nobody here has goods for her.
+	var soldOutFactor *ErrandVisitView
 	for _, m := range members {
 		vs := snap.Actors[m.ID]
 		if !errandIsWith(vs, actorID, actorSnap) {
@@ -897,13 +899,16 @@ func buildErrandVisit(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 				continue // nothing to sell and no coin to buy with: no deal left
 			}
 			view.SoldOut = true
-			return view
+			if soldOutFactor == nil {
+				soldOutFactor = view
+			}
+			continue
 		}
 		view.Pack = buildPackGoods(snap, actorID, vs)
 		view.PackKinds = packKinds(vs)
 		return view
 	}
-	return nil
+	return soldOutFactor
 }
 
 // packKinds is the set of kinds buildPackGoods lists for seller: every held

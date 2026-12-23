@@ -110,15 +110,28 @@ func TestCarterCueEndsWithAnEmptyPack(t *testing.T) {
 // A sold-out peddler does not hide another trader in the same company.
 func TestSoldOutPeddlerDoesNotHideTheNextTrader(t *testing.T) {
 	v := errandVisitOf(keeperAfterBuyingOutPeddlerScenario, func(snap *sim.Snapshot) {
-		for _, id := range []sim.ActorID{"vstr-0000aaaa", "vstr-0000zzzz"} { // either side of the first one's id
-			second := peddlerActor()
-			second.DisplayName = "Eli Dunning the meat-peddler"
-			snap.Actors[id] = second
-			snap.Huddles[peddlerScenarioHuddle].Members[id] = struct{}{}
-		}
+		const id = sim.ActorID("vstr-0000zzzz") // sorts after the sold-out one
+		second := peddlerActor()
+		second.DisplayName = "Eli Dunning the meat-peddler"
+		snap.Actors[id] = second
+		snap.Huddles[peddlerScenarioHuddle].Members[id] = struct{}{}
 	})
 	if v == nil || v.TraderName != "Eli Dunning the meat-peddler" {
 		t.Errorf("want the cue for the peddler who still has meat, got %+v", v)
+	}
+}
+
+// Nor does a sold-out factor, whose own cue still stands when he is alone.
+func TestSoldOutFactorYieldsToATraderWithGoods(t *testing.T) {
+	v := errandVisitOf(distributorViewsSoldOutFactorScenario, func(snap *sim.Snapshot) {
+		const id = sim.ActorID("vstr-0000zzzz") // sorts after the sold-out one
+		second := factorActor(sim.TilePos{X: 40, Y: 41}, "general_store", "h1")
+		second.DisplayName = "Tobias Reed the factor"
+		snap.Actors[id] = second
+		snap.Huddles["h1"].Members[id] = struct{}{}
+	})
+	if v == nil || v.SoldOut || v.TraderName != "Tobias Reed the factor" {
+		t.Errorf("want the cue for the factor who still has goods, got %+v", v)
 	}
 }
 
