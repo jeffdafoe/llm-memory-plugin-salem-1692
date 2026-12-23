@@ -30,6 +30,8 @@ const TESTS := [
     "_test_furnace_bursts",
     "_test_haze_follows_the_bursts",
     "_test_furnace_work",
+    "_test_furnace_flare",
+    "_test_forge_sparks",
     "_test_pit_is_dug",
     "_test_smoke_follows_the_workers",
     "_test_village_breeze",
@@ -278,12 +280,13 @@ func _test_furnace_work() -> void:
     var sprite: AnimatedSprite2D = m.get_node("CharacterSprite")
     var home := sprite.position
 
-    # Two minutes with no burst: bouts of each task and rests, on his tile.
+    # Two minutes with no burst: bouts of each task and rests, each task at its
+    # own place, its tool on the anvil's face or in the coals, facing it.
     stack.set_burst(0.0)
     seed(7)
     var seen := {}
-    var walked := false
-    var moved := false
+    var astray := []
+    var facings := {}
     var bout_starts := 0
     var was := ""
     for i in 1200:
@@ -293,12 +296,19 @@ func _test_furnace_work() -> void:
             bout_starts += 1
         was = a
         seen[a.get_slice("_", 1)] = true
-        walked = walked or a.ends_with("_walk")
-        moved = moved or sprite.position != home
+        if a.contains("_"):         # the test sprite's first animation is "default"
+            facings[a.get_slice("_", 0)] = true
+        for task in FurnaceWork.TASKS:
+            var tool: Vector2 = m.position + sprite.position - home + (task["tool"] as Vector2)
+            if a.ends_with("_" + str(task["pose"])) and not tool.is_equal_approx(bloomery.position + (task["at"] as Vector2)):
+                astray.append([a, tool - bloomery.position])
     _check("hammers, works the tongs, and rests, and never the bellows (%s)" % str(seen.keys()),
         seen.has("smith") and seen.has("tongs") and seen.has("idle") and not seen.has("haul"), true)
     _check("in bouts (%d in two minutes)" % bout_starts, bout_starts >= 5 and bout_starts <= 20, true)
-    _check("never walks off his tile while there is no burst", walked or moved, false)
+    _check("every blow and every reach lands on its work", astray, [])
+    _check("always facing it: never the anvil behind him", facings.keys(), ["east"])
+    _check("the anvil's place is on the painted anvil", _iron_at(FurnaceWork.TASKS[0]["at"]), true)
+    _check("the tongs' place is in the painted coals", _coals_at(FurnaceWork.TASKS[1]["at"]), true)
 
     # A burst: he stands back upwind, facing the furnace, while it lasts.
     stack.set_burst(1.0)
@@ -310,7 +320,8 @@ func _test_furnace_work() -> void:
     _check("and stays back while it lasts", [work.state, sprite.position], ["back", home + FurnaceWork.STAND_BACK])
     stack.set_burst(0.05)
     work._process(0.1)
-    _check("it passes: he walks back to his tile", [work.state, sprite.position], ["rest", home])
+    var places := FurnaceWork.TASKS.map(func(t): return home + work.place(t))
+    _check("it passes: he walks back to his work", [work.state, sprite.position in places], ["work", true])
 
     # Something else takes him over while he stands back: put back on his tile.
     stack.set_burst(1.0)
@@ -328,6 +339,88 @@ func _test_furnace_work() -> void:
     _check("and his sprite is back on his tile", sprite.position, home)
     _free(world)
     _done()
+
+
+## The fire blazes up while the tongs are in it and sinks back after; hammering
+## leaves it banked. It lies over the haze and the shed's picture, also one made
+## anew at dusk.
+func _test_furnace_flare() -> void:
+    var world = _world()
+    var bloomery := _place(world)
+    _worker(world, "malcolm")
+    _go(world, "malcolm", "bloomery")
+    var work = world.placed_npcs["malcolm"].get_node("FurnaceWork")
+    bloomery.get_node("FurnaceStack").set_burst(0.0)
+    work._start_bout(FurnaceWork.TASKS[0])
+    work._process(0.1)
+    _check("hammering: the fire stays banked", bloomery.get_node_or_null("FurnaceFlare"), null)
+    work._start_bout(FurnaceWork.TASKS[1])
+    work._process(0.1)
+    var flare = bloomery.get_node_or_null("FurnaceFlare")
+    _check("the tongs go in: a flare", flare != null, true)
+    for i in 10:
+        work._process(0.1)
+        flare._process(0.1)
+    _check("it blazes up, in sight", [flare.heat >= FurnaceWork.BLAZE, flare.visible], [true, true])
+    _check("over the haze", flare.get_index() > bloomery.get_node("FurnaceHaze").get_index(), true)
+    var picture := Sprite2D.new()
+    bloomery.add_child(picture)
+    work._process(0.1)
+    _check("over the shed's picture made anew", flare.get_index() > picture.get_index(), true)
+    work._start_bout(FurnaceWork.TASKS[0])
+    for i in 20:
+        work._process(0.1)
+        flare._process(0.1)
+    _check("the tongs are out: it sinks back to the coals", [flare.heat, flare.visible], [0.0, false])
+    _free(world)
+    _done()
+
+
+## Each blow throws sparks off the anvil's face, once, on the frame it lands; the
+## tongs throw none; and they are gone soon after.
+func _test_forge_sparks() -> void:
+    var world = _world()
+    var bloomery := _place(world)
+    var m := _worker(world, "malcolm")
+    _go(world, "malcolm", "bloomery")
+    var work = m.get_node("FurnaceWork")
+    var thrown := func() -> Array: return m.get_children().filter(func(c): return c.get_script() == FurnaceWork.ForgeSparks)
+    work._start_bout(FurnaceWork.TASKS[0])
+    for frame in [0, 1]:
+        work._work_shows(frame)
+    _check("the hammer is up: no sparks", thrown.call().size(), 0)
+    for i in 3:
+        work._work_shows(FurnaceWork.STRIKE_FRAME)
+    var sparks: Array = thrown.call()
+    _check("the blow lands: one burst", sparks.size(), 1)
+    _check("off the anvil's face", m.position + sparks[0].position, bloomery.position + (FurnaceWork.TASKS[0]["at"] as Vector2))
+    work._work_shows(3)
+    work._work_shows(FurnaceWork.STRIKE_FRAME)
+    _check("the next blow: another", thrown.call().size(), 2)
+    work._start_bout(FurnaceWork.TASKS[1])
+    work._work_shows(FurnaceWork.STRIKE_FRAME)
+    _check("the tongs: none", thrown.call().size(), 2)
+    sparks[0]._process(FurnaceWork.ForgeSparks.LIFE.y)
+    _check("and they go out", sparks[0].is_queued_for_deletion(), true)
+    _free(world)
+    _done()
+
+
+## The painted sheet's pixel at a place (world px from the anchor), by day.
+func _painted_at(at: Vector2) -> Color:
+    return load(SHEET).get_image().get_pixelv(Vector2i((ANCHOR * Vector2(FRAME) + at).round()))
+
+
+## Grey iron, the anvil's lit face.
+func _iron_at(at: Vector2) -> bool:
+    var c := _painted_at(at)
+    return c.a > 0.9 and c.s < 0.2 and c.v > 0.3
+
+
+## The glow in the furnace mouth.
+func _coals_at(at: Vector2) -> bool:
+    var c := _painted_at(at)
+    return c.a > 0.9 and c.r > 0.5 and c.r > c.b * 2.0
 
 
 func _test_pit_is_dug() -> void:
