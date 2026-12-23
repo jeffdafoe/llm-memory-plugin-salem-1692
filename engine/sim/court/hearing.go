@@ -122,10 +122,12 @@ type hearing struct {
 	unsaved bool
 }
 
-// courtTools are his tools in the room. They stay the same from the opening to the close,
-// also when one is refused at the moment: with another list of tools the model provider
-// cannot reuse what it has read of the session, and reads all of it again at full price.
-// floorTools are the same with the open floor (floor.go), for a court that may have one.
+// courtTools are his tools on a day with a live court: those of the room, and summon for
+// the reading before it. They stay the same from the first call of the reading to the
+// close, also when one is refused at the moment (session.notNow): with another list of
+// tools the model provider cannot reuse what it has read of the session, and reads all of
+// it again at full price (LLM-1507). floorTools are the same with the open floor
+// (floor.go), for a court that may have one.
 var courtTools = func() []llm.ToolSpec {
 	out := []llm.ToolSpec{
 		{
@@ -181,7 +183,7 @@ var courtTools = func() []llm.ToolSpec {
 		}
 		out = append(out, t)
 	}
-	return append(out, llm.ToolSpec{
+	return append(out, summonTool, llm.ToolSpec{
 		Name:        "close_court",
 		Description: "Say your last words on this matter and finish it, after the ruling. If it is the last matter of the day, the court is closed and you leave. If another one waits, the court goes on to it.",
 		Schema: json.RawMessage(`{
@@ -221,6 +223,9 @@ func (r *Runner) hearInCourt(s *session, day *sim.CourtDay, since time.Time, fir
 		s.listen(ctx) // what was said in the matter before is not news in this one
 		h.asides = nil
 	}
+	// After this matter nothing more is asked of him in this session. s can be another one by
+	// then, so the function reads it at the end and not now.
+	defer func() { r.letGoCached(s) }()
 	wanted := s.wanted
 	for try := 1; ; try++ {
 		s.tell(s.roomText(ctx, wanted, try > 1))
@@ -263,6 +268,8 @@ func (r *Runner) hearInCourt(s *session, day *sim.CourtDay, since time.Time, fir
 			}
 			defer again.persistTrailing()
 			again.enter(h)
+			r.letGoCached(s)
+			r.keepCached(again)
 			s = again
 			continue
 		}
@@ -290,10 +297,38 @@ func (r *Runner) hearInCourt(s *session, day *sim.CourtDay, since time.Time, fir
 
 // enter takes the session into the room.
 func (s *session) enter(h *hearing) {
-	s.h, s.tools, s.nudge, s.prose = h, courtTools, courtNudge, 0
-	if h.pace.Floor {
-		s.tools = floorTools
+	s.h, s.nudge, s.prose = h, courtNudge, 0
+}
+
+// toolsOfDay is the one list of tools for a session. day is the live court it is for, nil
+// for a hearing without an audience.
+func toolsOfDay(day *sim.CourtDay) []llm.ToolSpec {
+	switch {
+	case day == nil:
+		return toolSpecs
+	case day.Pace.Floor:
+		return floorTools
 	}
+	return courtTools
+}
+
+// notNow says why a tool on his list is not for this part of the session, or "".
+func (s *session) notNow(tool string) string {
+	if s.reading {
+		switch tool {
+		case "rule":
+			// A ruling given in private would end the case before the village has come to
+			// hear it.
+			return "[refused] The ruling is for the room, when the court sits. Name the people you want there with summon."
+		case "say", "call_on", "ask_room", "wait", "close_court", "hear_floor", "open_case":
+			return "[refused] The court has not sat yet, and nobody hears you: " + tool + " is for the room. Read what you still need, then name the people you want there with summon."
+		}
+		return ""
+	}
+	if tool == "summon" {
+		return "[refused] Your reading is over, and nobody else can be sent for today. Hear those who have come."
+	}
+	return ""
 }
 
 // budgetSpent: memory-api refuses the Magistrate's calls until his budget is new again.

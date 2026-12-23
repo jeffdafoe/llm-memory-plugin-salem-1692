@@ -42,6 +42,31 @@ type ToolResultPersister interface {
 	PersistToolResults(ctx context.Context, req PersistRequest) error
 }
 
+// CacheKeeper is an OPTIONAL interface for an adapter that can keep the model
+// provider's prompt cache of a scene alive between two Complete calls
+// (LLM-1507). A provider forgets a cached prompt a few minutes after the last
+// request that used it, and the next call then pays the full price for all of
+// it again.
+//
+// KeepCache takes the request of the scene's last Complete, without its
+// messages: the adapter's side has those. It is no turn; the model says
+// nothing and nothing is added to the scene. A caller type-asserts, and goes
+// without it when the assertion fails.
+type CacheKeeper interface {
+	KeepCache(ctx context.Context, req Request) (CacheKept, error)
+}
+
+// CacheKept is what a KeepCache call did. When Kept is false, Reason says why,
+// and another call for this scene would do no better.
+type CacheKept struct {
+	Kept   bool
+	Reason string
+	// ReadTokens came from the cache. WrittenTokens did not, and cost the full
+	// price.
+	ReadTokens    float64
+	WrittenTokens float64
+}
+
 // ErrorClass categorizes Client.Complete failures into the cases the
 // harness's CompleteReactorTick policy table reads. Every Complete error
 // must classify; an error that returns ErrorUnknown is itself a bug to
