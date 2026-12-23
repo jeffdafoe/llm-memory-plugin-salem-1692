@@ -101,4 +101,10 @@ jobs:
               # integration tier boots — a cached "ok" for sim/repo/pg would mean
               # Postgres never actually started, so the tier would silently stop
               # gating while still reporting green.
-              run: go test -count=1 ./...
+              #
+              # -race turns on Go's race detector: a test fails when two
+              # goroutines touch the same data with no ordering between them.
+              # The world goroutine publishes snapshots that other goroutines
+              # read, so a slice or map still shared with the live world is a
+              # race (LLM-877, LLM-1046). It sees only what a test really runs.
+              run: go test -race -count=1 ./...
