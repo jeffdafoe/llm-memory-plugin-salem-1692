@@ -44,6 +44,15 @@ type RecordStore interface {
 	// LoadDealingsBetween: every conversation both were part of, plus each one's
 	// rows naming the other, in [start, end), at most limit rows.
 	LoadDealingsBetween(ctx context.Context, a, b sim.ActorID, aName, bName string, start, end time.Time, limit int) ([]sim.SimDayEvent, error)
+	// LoadTravelerNames: the travelers with rows of their own in [start, end) or on the
+	// day before it, and those that others' rows name. A traveler has no actor id in the
+	// record (LLM-1505).
+	LoadTravelerNames(ctx context.Context, start, end time.Time) ([]string, error)
+	// LoadTravelerEvents: LoadDayEvents for the traveler with these names, plus the rows
+	// of others that name him.
+	LoadTravelerEvents(ctx context.Context, names []string, start, end time.Time) ([]sim.SimDayEvent, error)
+	// LoadTravelerDealings: LoadDealingsBetween for a traveler and a villager.
+	LoadTravelerDealings(ctx context.Context, names []string, villager sim.ActorID, villagerName string, start, end time.Time, limit int) ([]sim.SimDayEvent, error)
 	// LoadDealings: the rows of these people that can be a trade, a payment or a job
 	// (sim.CourtDealingKinds), in [start, end), oldest first.
 	LoadDealings(ctx context.Context, ids []sim.ActorID, start, end time.Time) ([]sim.CourtRecordRow, error)

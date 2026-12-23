@@ -83,6 +83,56 @@ func CourtResolveVillager(name string) Command {
 	}}
 }
 
+// CourtFindVillager is CourtResolveVillager for a name that can also be a traveler's
+// (LLM-1505): when no villager has it, the answer is an empty CourtVillager and no error.
+func CourtFindVillager(name string) Command {
+	return Command{Fn: func(w *World) (any, error) {
+		a, err := findCourtResident(w, name)
+		if err != nil {
+			return nil, err
+		}
+		if a == nil {
+			return CourtVillager{}, nil
+		}
+		return CourtVillager{ID: a.ID, Name: a.DisplayName}, nil
+	}}
+}
+
+// CourtTravelersNamed picks from names, the travelers in the record, those that the asked
+// name fits. A traveler is written as "<name> the <trade>", and the court asks for the
+// man: "Asa Larkin". The passes are those of a villager's name: the whole name, with or
+// without the trade, and only when nobody has it, a name that ends with the given words
+// ("Larkin").
+//
+// One man can have several names here, because his trade is the errand of each visit. men
+// is how many different men the names are of. Two is only possible in the last pass, and
+// the caller must not choose between them.
+func CourtTravelersNamed(names []string, asked string) (found []string, men int) {
+	needle := strings.ToLower(strings.TrimSpace(asked))
+	if needle == "" {
+		return nil, 0
+	}
+	passes := []func(full, man string) bool{
+		func(full, _ string) bool { return full == needle },
+		func(_, man string) bool { return man == needle },
+		func(_, man string) bool { return strings.HasSuffix(man, " "+needle) },
+	}
+	for _, fits := range passes {
+		different := map[string]bool{}
+		for _, name := range names {
+			man := strings.ToLower(personaNameFromDisplayName(name))
+			if fits(strings.ToLower(name), man) {
+				found = append(found, name)
+				different[man] = true
+			}
+		}
+		if len(found) > 0 {
+			return found, len(different)
+		}
+	}
+	return nil, 0
+}
+
 // CourtOpenOrdersBetween describes the orders still open between two villagers
 // right now, both ways (LLM-1266). The durable record holds each payment and
 // each handover but not which order a handover was for, nor that an open order
