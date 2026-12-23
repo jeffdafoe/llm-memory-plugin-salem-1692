@@ -608,6 +608,44 @@ func TestRequestLosesItsRecipient(t *testing.T) {
 	}
 }
 
+// The name changes while the pause after a failed mail still runs: the pause stays as it is.
+func TestRequestKeepsItsPauseForANewRecipient(t *testing.T) {
+	d, _, mail, _ := silentDay(t, tools(rulesAsking(asksFor("A", ""))))
+	mail.down = errors.New("404")
+	d.tick()
+	d.minutes(4) // tried after 1, 2 and 4 minutes; the next one is due after 8
+	mail.down = nil
+	d.mailTo("")
+	d.minutes(1)
+	d.mailTo("clerk")
+	d.minutes(2)
+	if len(mail.tries) != 3 {
+		t.Fatalf("%d attempts in the pause, want the 3 from before it", len(mail.tries))
+	}
+	d.minutes(1)
+	if mail.count() != 1 || mail.sent[0].to != "clerk" {
+		t.Errorf("mails %+v after the pause", mail.sent)
+	}
+}
+
+// The mail went out, its mark could not be saved, and then the name is taken away: the mark
+// is saved all the same, and nothing is sent again.
+func TestRequestMarkIsSavedWithNobodyToMail(t *testing.T) {
+	d, store, mail, id := silentDay(t, tools(rulesAsking(asksFor("A", ""))))
+	store.refuses = func(q sim.CourtVisibilityRequest) bool { return !q.MailedAt.IsZero() }
+	d.tick()
+	d.minutes(1)
+	if mail.count() != 1 || !store.rows[id].MailedAt.IsZero() {
+		t.Fatalf("%d mails, the row %+v; want one mail and no mark", mail.count(), store.rows[id])
+	}
+	d.mailTo("")
+	store.refuses = nil
+	d.minutes(2)
+	if len(mail.tries) != 1 || store.rows[id].MailedAt.IsZero() {
+		t.Errorf("%d attempts, the row %+v; want one, and the mark", len(mail.tries), store.rows[id])
+	}
+}
+
 // One mail that is always refused does not keep the others back.
 func TestRequestMailRefused(t *testing.T) {
 	d, store, mail, _ := silentDay(t, tools(rulesAsking(asksFor("The first", ""))), tools(rulesAsking(asksFor("The second", ""))))

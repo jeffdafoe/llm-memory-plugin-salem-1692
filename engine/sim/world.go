@@ -337,6 +337,7 @@ type WorldSettings struct {
 
 	// CourtRequestMailTo is the memory-api agent who gets the Magistrate's requests to see
 	// more (LLM-1319, court/requests.go). Empty, the default: they are saved and not mailed.
+	// The agent answers in a note of the Magistrate's, so it needs leave to write there.
 	CourtRequestMailTo string
 
 	// A villager's own memorize notes, looked up for him when he comes somewhere
