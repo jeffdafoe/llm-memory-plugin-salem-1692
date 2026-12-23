@@ -267,6 +267,16 @@ func TestTavernKeeperGoesByTheFlap(t *testing.T) {
 			}
 		}
 	}
+	// With the flap walled up in a copy of the plan there is no way at all, not a
+	// longer one.
+	walled := *l
+	walled.Grid = slices.Clone(l.Grid)
+	walled.Grid[flap.Y] = walled.Grid[flap.Y][:flap.X] + "#"
+	for _, s := range to {
+		if path := walled.KeeperPath(walled.Keeper.Square, s); path != nil {
+			t.Errorf("a way to %v that is not by the flap: %v", s, path)
+		}
+	}
 }
 
 func TestParseRejectsAWorkStationTheKeeperCannotReach(t *testing.T) {

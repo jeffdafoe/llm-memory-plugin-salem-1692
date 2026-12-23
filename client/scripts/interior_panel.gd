@@ -2357,14 +2357,17 @@ func _keeper_points(from: Vector2, to: Vector2) -> Array:
 ## The keeper of a bar with a flap (LLM-1480) comes in and goes out by it:
 ## their next walk, to `to`, goes by the keeper's way, not straight through the
 ## bar. No walk ends on the square of their stairs, so the way up them is the way
-## down, turned round.
+## to the square in front of them, and on from there.
 func _by_the_flap(holder: Node2D, to: Vector2) -> void:
     if not room.has("flap"):
         return
-    var way := _keeper_points(holder.position, to)
-    if way.is_empty():
-        way = _keeper_points(to, holder.position)
-        way.reverse()
+    var door: Dictionary = room.get("keeper_door", {})
+    var foot := to
+    if not door.is_empty() and door["square"] == InteriorRooms.square_under(to):
+        foot = InteriorRooms.middle(room, door["square"] + Vector2i.DOWN)
+    var way := _keeper_points(holder.position, foot)
+    if foot != to and InteriorRooms.square_under(holder.position) != InteriorRooms.square_under(foot):
+        way.append(foot)
     holder.set_meta("via", way)
 
 

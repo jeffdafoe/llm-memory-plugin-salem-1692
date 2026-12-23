@@ -6268,15 +6268,20 @@ func _test_hall_doors_swing() -> void:
     _done()
 
 
-## Walk `holder` on in small steps, the flap swinging with it, to the end of
-## their walk: every place their feet were, with the flap's frame there.
+## Walk `holder` on in small steps to the end of their walk, the doors, the flap,
+## their fade and the front door's timer all on the same clock: every place their
+## feet were, with the flap's frame, how solid they were and how far open the
+## front door was there.
 func _walk_with_flap(holder: Node2D) -> Array:
     var seen: Array = []
     for i in 1000:
         if not is_instance_valid(holder) or holder.is_queued_for_deletion() or not holder.has_meta("walking"):
             break
         _panel._shut_doors(0.05)
-        seen.append([holder.position, _panel._flap.frame])
+        seen.append([holder.position, _panel._flap.frame, holder.modulate.a, _panel._near_swing])
+        for clock in ["fade", "door_swing"]:
+            if holder.has_meta(clock) and (holder.get_meta(clock) as Tween).is_valid():
+                (holder.get_meta(clock) as Tween).custom_step(0.05)
         (holder.get_meta("walking") as Tween).custom_step(0.05)
     return seen
 
@@ -6392,7 +6397,6 @@ func _test_keeper_comes_and_goes_by_the_flap() -> void:
         var seen := _walk_with_flap(k)
         _check("%s: in by the flap" % way, [_through_the_bar(seen), _lifts(seen)], ["", 1])
         _check("%s: at their place" % way, [k.position, k.has_meta("entering")], [k.get_meta("home"), false])
-        (k.get_meta("fade") as Tween).custom_step(1.0)
         _check("%s: faded in" % way, k.modulate.a, 1.0)
         _panel._shut_doors(1.0)
         if way == "the front door":
@@ -6405,12 +6409,15 @@ func _test_keeper_comes_and_goes_by_the_flap() -> void:
         _check("%s: they leave" % way, ghost != null, true)
         if ghost == null:
             break
-        # The walk is as long as the fade and the door reckon it.
-        var points: Array = ghost.get_meta("route_left")
-        var seconds: float = _panel._walk_seconds(ghost.position, points)
         seen = _walk_with_flap(ghost)
         _check("%s: out by the flap" % way, [_through_the_bar(seen), _lifts(seen)], ["", 1])
-        _check("%s: gone when the fade ends" % way, absf(seen.size() * 0.05 - seconds) <= 0.06, true)
+        # Solid until the last FADE_SECONDS, then fading to nothing at the door.
+        var fading: Array = seen.filter(func(s): return s[2] < 1.0)
+        _check("%s: solid at the flap" % way, seen.filter(func(s): return s[1] == 2).all(func(s): return s[2] == 1.0), true)
+        _check("%s: fading only over the last of the way" % way, [absf(fading.size() * 0.05 - _panel.FADE_SECONDS) <= 0.06,
+            seen.back()[2] < 0.2, seen.slice(-fading.size()) == fading], [true, true, true])
+        if way == "the front door":
+            _check("the front door is open as they begin to fade", fading[0][3], 1.0)
         # Back down from the hall, for the second round.
         kc.set_meta("inside", true)
         kc.set_meta("inside_structure_id", _sid)
