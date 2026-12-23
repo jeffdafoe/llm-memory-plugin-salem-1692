@@ -452,7 +452,13 @@ func (l *Layout) keeperWalkable(s Square) bool {
 // keeperStep: in a room with a keeper's way, the keeper leaves and comes back
 // to their place only by it — never straight through the counter onto the
 // floor in front of it (the Inn's [2,5] below Hannah's place, behind the desk).
+// A square of the way level with their place is still behind the counter, so
+// it does not lead down through the counter's front either (the Inn's [3,4] to
+// [3,5]): they go on past the counter's end.
 func (l *Layout) keeperStep(at, next Square) bool {
+	if l.throughCounterFront(at, next) || l.throughCounterFront(next, at) {
+		return false
+	}
 	if !l.keeperPlace(at) && !l.keeperPlace(next) {
 		return true
 	}
@@ -471,6 +477,13 @@ func (l *Layout) keeperStep(at, next Square) bool {
 		}
 	}
 	return true
+}
+
+// throughCounterFront: whether `below` is the square straight down from
+// `behind`, a square of the keeper's way in the same row as their place.
+func (l *Layout) throughCounterFront(behind, below Square) bool {
+	return l.Keeper != nil && l.keeperWay(behind) && behind.Y == l.Keeper.Square.Y &&
+		below == Square{X: behind.X, Y: behind.Y + 1}
 }
 
 // KeeperPath is Path for the room's keeper, who may also use their own place

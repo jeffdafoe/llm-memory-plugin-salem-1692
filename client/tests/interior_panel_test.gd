@@ -137,6 +137,8 @@ const TESTS := [
     "_test_near_door",
     "_test_bar_flap",
     "_test_keeper_comes_and_goes_by_the_flap",
+    "_test_inn_keeper_goes_round_the_desk",
+    "_test_keeper_leaves_mid_walk_round_the_counter",
     "_test_near_door_kept_open_by_keeper",
     "_test_magistrate_comes_and_goes",
     "_test_magistrate_out_on_one_clock",
@@ -4295,16 +4297,19 @@ func _test_inn_keeper_behind_the_desk() -> void:
         # on the way, fully open as they begin to fade (code_review).
         var walk: Tween = ghost.get_meta("walking")
         var opens: Tween = ghost.get_meta("door_swing")
-        var seconds: float = ghost.position.distance_to(door) / _panel.WALK_SPEED
+        var fades: Tween = ghost.get_meta("fade")
+        var seconds: float = _panel._walk_seconds(ghost.position, ghost.get_meta("route_left"))
         var fade_at: float = seconds - _panel.FADE_SECONDS
         _check("a walk long enough to open the door first", fade_at > _panel.HALL_DOOR_SWING, true)
         var before: float = fade_at - _panel.HALL_DOOR_SWING - 0.05
         walk.custom_step(before)
+        fades.custom_step(before)
         opens.custom_step(before)
         _panel._shut_doors(before)
         _check("the door shut on the way to it", [_panel._near_hold, door_frame()], [0.0, 0])
         var rest: float = 0.05 + _panel.HALL_DOOR_SWING + 0.01
         walk.custom_step(rest)
+        fades.custom_step(rest)
         opens.custom_step(rest)
         _panel._shut_doors(_panel.HALL_DOOR_SWING + 0.01)
         _check("fully open as they begin to fade",
@@ -6271,7 +6276,7 @@ func _test_hall_doors_swing() -> void:
 
 ## Walk `holder` on in small steps to the end of their walk, the doors, the flap,
 ## their fade and the front door's timer all on the same clock: every place their
-## feet were, with the flap's frame, how solid they were and how far open the
+## feet were, with the flap's frame (0 in a room with none), how solid they were and how far open the
 ## front door was there.
 func _walk_with_flap(holder: Node2D) -> Array:
     var seen: Array = []
@@ -6279,7 +6284,7 @@ func _walk_with_flap(holder: Node2D) -> Array:
         if not is_instance_valid(holder) or holder.is_queued_for_deletion() or not holder.has_meta("walking"):
             break
         _panel._shut_doors(0.05)
-        seen.append([holder.position, _panel._flap.frame, holder.modulate.a, _panel._near_swing])
+        seen.append([holder.position, _panel._flap.frame if is_instance_valid(_panel._flap) else 0, holder.modulate.a, _panel._near_swing])
         for clock in ["fade", "door_swing"]:
             if holder.has_meta(clock) and (holder.get_meta(clock) as Tween).is_valid():
                 (holder.get_meta(clock) as Tween).custom_step(0.05)
@@ -6431,6 +6436,153 @@ func _test_keeper_comes_and_goes_by_the_flap() -> void:
     _way_out(_sid, false)
     _clear_people()
     _done()
+
+
+## The first of `seen` (_walk_with_flap) with the feet inside the Inn's desk, as
+## text; "" for none. Its top is drawn from y 58 and its front ends at y 90: on
+## the floor it stands from y 76, from x 20 to 68.
+func _in_the_desk(seen: Array) -> String:
+    for s in seen:
+        if s[0].x > 20.0 and s[0].x < 68.0 and s[0].y > 76.0 and s[0].y < 90.0:
+            return str(s[0])
+    return ""
+
+
+## LLM-1482: the Inn's keeper goes round the right end of the desk, in by the front
+## door and out by it, and to a guest in front of it; between the stairs and their
+## place, straight along behind it.
+func _test_inn_keeper_goes_round_the_desk() -> void:
+    _clear_people()
+    _panel.close()
+    _way_out(INN, true)
+    _panel.open(INN)
+    var kc := _person("keeper", _farmer(), INN, {"work_structure_id": INN})
+    _panel.refresh()
+    var k: Node2D = _panel._people.get_node("keeper")
+    var seen := _walk_with_flap(k)
+    _check("in by the front door, round the desk", [_in_the_desk(seen), seen.any(func(s): return s[0].x > 68.0)], ["", true])
+    var home: Vector2 = k.get_meta("home")
+    _check("at their place", k.position, home)
+
+    # To the front of the desk and back.
+    var out: Array = InteriorRooms.keeper_path(_panel.room, Vector2i(2, 4), Vector2i(3, 6)).map(func(sq): return [sq.x, sq.y])
+    _check("past the desk's end first", out.slice(0, 3), [[2, 4], [3, 4], [4, 4]])
+    _world.apply_npc_room_square_change({"id": "keeper", "structure_id": INN, "square": [3, 6], "path": out})
+    _panel.refresh()
+    k = _panel._people.get_node("keeper")
+    seen = _walk_with_flap(k)
+    _check("to the front of the desk, round it", [_in_the_desk(seen), k.position.y > 90.0], ["", true])
+    out.reverse()
+    _world.apply_npc_room_square_change({"id": "keeper", "structure_id": INN, "square": [2, 4], "path": out})
+    _panel.refresh()
+    k = _panel._people.get_node("keeper")
+    seen = _walk_with_flap(k)
+    _check("and back round it", [_in_the_desk(seen), k.position], ["", home])
+
+    # Up the stairs and down: along behind the desk, never out to the front.
+    kc.set_meta("room", "hall")
+    _panel.refresh()
+    seen = _walk_with_flap(_panel._leaving("keeper"))
+    _check("up the stairs, behind the desk", seen.all(func(s): return s[0].x <= home.x and s[0].y <= home.y), true)
+    kc.remove_meta("room")
+    _panel.refresh()
+    k = _panel._people.get_node("keeper")
+    var stairs: Vector2 = _panel._spot_point(_panel.room["keeper_door"])
+    _check("down from the stairs", [k.position, k.has_meta("entering")], [stairs, true])
+    for i in 8:
+        (k.get_meta("walking") as Tween).custom_step(0.05)
+    var at := k.position
+    _check("on the way behind the desk", at.x > stairs.x and at.x < home.x, true)
+
+    # Off to the village from there: on along the desk, then round its end.
+    kc.set_meta("inside", false)
+    kc.set_meta("inside_structure_id", "")
+    _panel.refresh()
+    seen = _walk_with_flap(_panel._leaving("keeper"))
+    _check("caught on the way and out, round the desk", [seen[0][0], _in_the_desk(seen), seen.any(func(s): return s[0].x > 68.0)],
+        [at, "", true])
+    _panel.close()
+    _way_out(INN, false)
+    _clear_people()
+    _done()
+
+
+## LLM-1482: a keeper caught on the way in or out by the front door or the stairs,
+## or to any square they walk to (nine points along each leg), has a way over the
+## plan on to their place, the front door and the stairs, and it crosses no
+## counter. Every stretch of it is checked whole, not by the frame. The counters are what stands on the floor, two
+## pixels in from their ends: feet may brush a corner they are caught close to.
+func _test_keeper_leaves_mid_walk_round_the_counter() -> void:
+    for room_and_counter in [[INN, Rect2(22, 78, 44, 10)], [_sid, Rect2(244, 78, 22, 27)]]:
+        var sid: String = room_and_counter[0]
+        var counter: Rect2 = room_and_counter[1]
+        _clear_people()
+        _panel.close()
+        _way_out(sid, true)
+        _panel.open(sid)
+        var room: Dictionary = _panel.room
+        var home: Vector2 = _panel._spot_point(room["keeper"])
+        var goals: Array = [home, _panel._spot_point(room["door"]), _panel._spot_point(room["keeper_door"])]
+        var walks: Array = []
+        for goal in goals.slice(1):
+            walks.append([goal] + _way_on(goal, home))
+            walks.append([home] + _way_on(home, goal))
+        for y in room["grid"].size():
+            for x in str(room["grid"][y]).length():
+                var path := InteriorRooms.keeper_path(room, room["keeper"]["square"], Vector2i(x, y))
+                # (No walk ends on a square of the way out itself.)
+                if path.size() > 1 and str(room["grid"][y])[x] != "k":
+                    walks.append([home] + path.slice(1).map(func(sq): return InteriorRooms.middle(room, sq)))
+        var caught := {}
+        for walk in walks:
+            for i in range(1, walk.size()):
+                for step in 9:
+                    caught[(walk[i - 1] as Vector2).lerp(walk[i], step / 8.0)] = true
+        var wrong: Array = []
+        var no_way: Array = []
+        for at in caught:
+            # Between the Inn's stairs and her place she goes on to it first.
+            var start := InteriorRooms.square_under(at)
+            if sid == INN and not InteriorRooms.keeper_walkable(room, start):
+                start = room["keeper"]["square"]
+            for square in [room["keeper"]["square"], room["door"]["square"], room["keeper_door"]["square"] + Vector2i.DOWN]:
+                if InteriorRooms.keeper_path(room, start, square).is_empty():
+                    no_way.append("%s to %s" % [at, square])
+            for goal in goals:
+                var from: Vector2 = at
+                for point in _way_on(at, goal):
+                    if _crosses(from, point, counter):
+                        wrong.append("%s to %s" % [at, goal])
+                        break
+                    from = point
+        _check("%s: always a way" % room["title"], no_way.slice(0, 5), [])
+        _check("%s: round the counter" % room["title"], wrong.slice(0, 5), [])
+        _check("%s: from many places" % room["title"], caught.size() > 100, true)
+        if sid == INN:
+            _check("at the desk's end, called upstairs: back along behind the desk",
+                _way_on(Vector2(70, 76), goals[2]).has(home), true)
+        _panel.close()
+        _way_out(sid, false)
+    _done()
+
+
+## The points a keeper drawn at `from` walks through on the way in or out to `to`.
+func _way_on(from: Vector2, to: Vector2) -> Array:
+    var holder := Node2D.new()
+    holder.position = from
+    _panel._by_the_way_out(holder, to)
+    var way: Array = (holder.get_meta("via", []) as Array) + [to]
+    holder.free()
+    return way
+
+
+## Whether the stretch from `a` to `b` has a point in `area`.
+func _crosses(a: Vector2, b: Vector2, area: Rect2) -> bool:
+    var steps := maxi(1, ceili(a.distance_to(b) * 4.0))
+    for i in steps + 1:
+        if area.has_point(a.lerp(b, float(i) / steps)):
+            return true
+    return false
 
 
 ## LLM-1233: a room with a door in its near wall draws it in the gap its

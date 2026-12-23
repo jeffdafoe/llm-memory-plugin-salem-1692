@@ -152,6 +152,9 @@ const ROOMS := {
         "size": Vector2i(128, 112),
         "bar": {"x": 50, "y": 70},
         "reach": {"x": 48, "y": 66},
+        # The keeper's way out along the back of the desk: level with their
+        # place, where the square's middle is inside the desk.
+        "feet": {Vector2i(3, 4): Vector2(60, 66)},
         "pieces": [
             # The desk; the keeper stands behind it.
             {"x": 20, "y": 54, "w": 48, "h": 36, "sort_y": 89, "piece": "desk"},
@@ -628,13 +631,13 @@ static func with_layout(art: Dictionary, plan: Dictionary) -> Dictionary:
     room["spots"] = spots
     room["grid"] = plan.get("grid", [])
     room["chores"] = plan.get("chores", [])
-    # The furniture (LLM-1385): each square a piece stands on -> {id, walk}.
+    # The furniture (LLM-1385): each square a piece stands on -> {id, kind, walk}.
     # A piece people walk over (walk: a chair, a bench) is crossed only when
     # there is no way round; any other piece is not walked on.
     var piece_at := {}
     for p in plan.get("pieces", []):
         for sq in p.get("squares", []):
-            piece_at[square_of(sq)] = {"id": str(p.get("id", "")), "walk": bool(p.get("walk", false))}
+            piece_at[square_of(sq)] = {"id": str(p.get("id", "")), "kind": str(p.get("kind", "")), "walk": bool(p.get("walk", false))}
     room["piece_at"] = piece_at
     room["seats"] = _seats_at_stations(art.get("seats", []), spots)
     _check_piece_ids(art, plan)
@@ -849,6 +852,12 @@ static func keeper_walkable(room: Dictionary, square: Vector2i) -> bool:
     return walkable(room, square) or square == room.get("keeper", {}).get("square", Vector2i(-1, -1)) \
         or _keeper_way(room, square)
 
+## Whether `square` is behind the keeper's counter: their place, their way out
+## from it, or a square the counter itself is on.
+static func behind_counter(room: Dictionary, square: Vector2i) -> bool:
+    return square == room.get("keeper", {}).get("square", Vector2i(-1, -1)) or _keeper_way(room, square) \
+        or str(room.get("piece_at", {}).get(square, {}).get("kind", "")) == "counter"
+
 ## Whether `square` is the keeper's way out from behind their counter ('k').
 static func _keeper_way(room: Dictionary, square: Vector2i) -> bool:
     var grid: Array = room.get("grid", [])
@@ -859,7 +868,8 @@ static func _keeper_way(room: Dictionary, square: Vector2i) -> bool:
 ## stepping up, down, left and right over keeper_walkable squares; [] when `to`
 ## is not one or cannot be reached. `from` may be any square (where they are
 ## drawn mid-walk). In a room with a keeper's way they leave and come back to
-## their place only by it, never through the counter (the engine's keeperStep).
+## their place only by it, never through the counter, nor down through its front
+## from a square of that way level with their place (the engine's keeperStep).
 ## Like the engine's path (LLM-1357), a seat crossed on the way costs as much as
 ## every square of the room together, so they go round chairs and benches
 ## whenever there is a way round; among ways that cost the same, the one found
@@ -903,6 +913,9 @@ static func keeper_path(room: Dictionary, from: Vector2i, to: Vector2i) -> Array
             if settled.has(next) or not keeper_walkable(room, next):
                 continue
             if has_way and (at == home or next == home) and not _keeper_way(room, next if at == home else at):
+                continue
+            var upper: Vector2i = at if at.y < next.y else next
+            if at.x == next.x and upper.y == home.y and _keeper_way(room, upper):
                 continue
             var c: int = cost[at] + 1 + (cross_seat if _seat_square(room, next) and next != to else 0)
             if cost.has(next) and cost[next] <= c:

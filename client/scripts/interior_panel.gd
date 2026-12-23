@@ -2068,7 +2068,7 @@ func _walk_in(holder: Node2D, spot: Dictionary, from_doorway: bool) -> void:
             _swing_open(InteriorRooms.OUTSIDE)
     holder.set_meta("entering", true)
     if holder.has_meta("keeper"):
-        _by_the_flap(holder, home)
+        _by_the_way_out(holder, home)
     _walk(holder, home, WALK_SPEED, str(spot.get("facing", "south")), str(spot.get("pose", "stand")),
         func(): holder.remove_meta("entering"), 1.0, 0.0, FADE_SECONDS * (1.0 - holder.modulate.a))
 
@@ -2175,7 +2175,7 @@ func _walk_out(id: String, was: Dictionary) -> void:
     var within := _in_building(id)
     var to := _doorway(ghost.position, bool(was["keeper"]) and within)
     if bool(was["keeper"]):
-        _by_the_flap(ghost, to)
+        _by_the_way_out(ghost, to)
     var seconds := _walk_seconds(ghost.position, (ghost.get_meta("via", []) as Array) + [to])
     _walk(ghost, to, WALK_SPEED, "south", "stand", ghost.queue_free,
         0.0, maxf(0.0, seconds - FADE_SECONDS), minf(FADE_SECONDS, seconds))
@@ -2363,20 +2363,40 @@ func _keeper_points(from: Vector2, to: Vector2) -> Array:
     return points
 
 
-## The keeper of a bar with a flap (LLM-1480) comes in and goes out by it:
-## their next walk, to `to`, goes by the keeper's way, not straight through the
-## bar. No walk ends on the square of their stairs, so the way up them is the way
-## to the square in front of them, and on from there.
-func _by_the_flap(holder: Node2D, to: Vector2) -> void:
+## A room's keeper comes in and goes out by their way out from behind the
+## counter, not straight through it: their next walk, to `to`, goes square by
+## square, at the Tavern by the bar's flap (LLM-1480), at the Inn round the end
+## of the desk. No walk ends on the square of their stairs, so the way up them is
+## the way to the square in front of them, and on from there. The Inn's stairs
+## come down at the other end of the desk: between them and the keeper's place
+## they walk straight along behind it, and from the floor they go up them that
+## way when it is the shorter.
+func _by_the_way_out(holder: Node2D, to: Vector2) -> void:
+    var door: Vector2i = room.get("keeper_door", {}).get("square", Vector2i(-1, -1))
+    var from := holder.position
+    var way: Array = []
     if not room.has("flap"):
-        return
-    var door: Dictionary = room.get("keeper_door", {})
+        var on := InteriorRooms.square_under(from)
+        if on == door or InteriorRooms.behind_counter(room, on):
+            var until := InteriorRooms.square_under(to)
+            if until == door or InteriorRooms.behind_counter(room, until):
+                return
+            # Caught between the stairs and their place: on to it, then out.
+            if not InteriorRooms.keeper_walkable(room, on):
+                from = _spot_point(room["keeper"])
+                way.append(from)
     var foot := to
-    if not door.is_empty() and door["square"] == InteriorRooms.square_under(to):
-        foot = InteriorRooms.middle(room, door["square"] + Vector2i.DOWN)
-    var way := _keeper_points(holder.position, foot)
-    if foot != to and InteriorRooms.square_under(holder.position) != InteriorRooms.square_under(foot):
+    if door == InteriorRooms.square_under(to):
+        foot = InteriorRooms.middle(room, door + Vector2i.DOWN)
+    way += _keeper_points(from, foot)
+    if foot != to and InteriorRooms.square_under(from) != InteriorRooms.square_under(foot):
         way.append(foot)
+    if foot != to and not room.has("flap"):
+        var home := _spot_point(room["keeper"])
+        var behind := _keeper_points(from, home) + [home]
+        if not InteriorRooms.keeper_path(room, InteriorRooms.square_under(from), room["keeper"]["square"]).is_empty() \
+                and _walk_seconds(from, behind + [to]) < _walk_seconds(from, way + [to]):
+            way = behind
     holder.set_meta("via", way)
 
 
