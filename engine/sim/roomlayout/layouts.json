@@ -23,7 +23,7 @@
                 {"id": "bar_middle", "kind": "stand", "square": [14, 4], "at": [236, 84], "facing": "east", "serve": [250, 76], "use": ["drink"]},
                 {"id": "bar", "kind": "stand", "square": [14, 5], "at": [236, 100], "facing": "east", "serve": [250, 92], "use": ["drink"]},
                 {"id": "hearth", "kind": "stand", "square": [13, 4], "at": [222, 68], "facing": "west", "use": ["stoke"]},
-                {"id": "stair_foot", "kind": "stand", "square": [10, 4], "at": [173, 68], "facing": "north", "leads": "hall", "tap": [160, 0, 28, 66]},
+                {"id": "stair_foot", "kind": "stand", "square": [10, 4], "at": [173, 68], "facing": "south", "leads": "hall", "tap": [160, 0, 28, 66]},
                 {"id": "end_west", "kind": "seat", "square": [2, 6], "at": [43, 98], "facing": "east", "pose": "seat", "serve": [56, 86]},
                 {"id": "end_east", "kind": "seat", "square": [9, 6], "at": [157, 98], "facing": "west", "pose": "seat", "serve": [144, 86]},
                 {"id": "far_1", "kind": "seat", "square": [3, 4], "at": [63, 82], "facing": "south", "pose": "seat", "serve": [63, 81]},
@@ -381,11 +381,11 @@
             ],
             "door": {"square": [7, 4], "at": [128, 78], "facing": "north", "leads": "common", "tap": [112, 80, 32, 48]},
             "stations": [
-                {"id": "bedroom_1", "kind": "stand", "square": [2, 3], "at": [32, 60], "facing": "north", "leads": "bedroom_1", "tap": [14, 14, 36, 34]},
-                {"id": "bedroom_2", "kind": "stand", "square": [5, 3], "at": [80, 60], "facing": "north", "leads": "bedroom_2", "tap": [62, 14, 36, 34]},
-                {"id": "keeper_quarters", "kind": "stand", "square": [8, 3], "at": [128, 60], "facing": "north", "leads": "keeper_quarters", "tap": [110, 14, 36, 34]},
-                {"id": "bedroom_3", "kind": "stand", "square": [11, 3], "at": [176, 60], "facing": "north", "leads": "bedroom_3", "tap": [158, 14, 36, 34]},
-                {"id": "bedroom_4", "kind": "stand", "square": [14, 3], "at": [224, 60], "facing": "north", "leads": "bedroom_4", "tap": [206, 14, 36, 34]}
+                {"id": "bedroom_1", "kind": "stand", "square": [2, 3], "at": [32, 60], "facing": "south", "leads": "bedroom_1", "tap": [14, 14, 36, 34]},
+                {"id": "bedroom_2", "kind": "stand", "square": [5, 3], "at": [80, 60], "facing": "south", "leads": "bedroom_2", "tap": [62, 14, 36, 34]},
+                {"id": "keeper_quarters", "kind": "stand", "square": [8, 3], "at": [128, 60], "facing": "south", "leads": "keeper_quarters", "tap": [110, 14, 36, 34]},
+                {"id": "bedroom_3", "kind": "stand", "square": [11, 3], "at": [176, 60], "facing": "south", "leads": "bedroom_3", "tap": [158, 14, 36, 34]},
+                {"id": "bedroom_4", "kind": "stand", "square": [14, 3], "at": [224, 60], "facing": "south", "leads": "bedroom_4", "tap": [206, 14, 36, 34]}
             ]
         },
         {
@@ -433,11 +433,11 @@
             ],
             "door": {"square": [7, 4], "at": [128, 78], "facing": "north", "leads": "common", "tap": [97, 80, 62, 48]},
             "stations": [
-                {"id": "bedroom_1", "kind": "stand", "square": [2, 3], "at": [32, 60], "facing": "north", "leads": "bedroom_1", "tap": [14, 14, 36, 34]},
-                {"id": "bedroom_2", "kind": "stand", "square": [5, 3], "at": [80, 60], "facing": "north", "leads": "bedroom_2", "tap": [62, 14, 36, 34]},
-                {"id": "keeper_quarters", "kind": "stand", "square": [8, 3], "at": [128, 60], "facing": "north", "leads": "keeper_quarters", "tap": [110, 14, 36, 34]},
-                {"id": "bedroom_3", "kind": "stand", "square": [11, 3], "at": [176, 60], "facing": "north", "leads": "bedroom_3", "tap": [158, 14, 36, 34]},
-                {"id": "bedroom_4", "kind": "stand", "square": [14, 3], "at": [224, 60], "facing": "north", "leads": "bedroom_4", "tap": [206, 14, 36, 34]}
+                {"id": "bedroom_1", "kind": "stand", "square": [2, 3], "at": [32, 60], "facing": "south", "leads": "bedroom_1", "tap": [14, 14, 36, 34]},
+                {"id": "bedroom_2", "kind": "stand", "square": [5, 3], "at": [80, 60], "facing": "south", "leads": "bedroom_2", "tap": [62, 14, 36, 34]},
+                {"id": "keeper_quarters", "kind": "stand", "square": [8, 3], "at": [128, 60], "facing": "south", "leads": "keeper_quarters", "tap": [110, 14, 36, 34]},
+                {"id": "bedroom_3", "kind": "stand", "square": [11, 3], "at": [176, 60], "facing": "south", "leads": "bedroom_3", "tap": [158, 14, 36, 34]},
+                {"id": "bedroom_4", "kind": "stand", "square": [14, 3], "at": [224, 60], "facing": "south", "leads": "bedroom_4", "tap": [206, 14, 36, 34]}
             ]
         },
         {

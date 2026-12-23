@@ -945,8 +945,28 @@ func _compute_npc_visible(inside: bool, inside_structure_id: String) -> bool:
 ## position, which is the door tile).
 func _apply_stand_offset_if_applicable(container: Node2D, inside: bool, inside_structure_id: String) -> void:
     var stand = inside_point(inside_structure_id, "stand") if inside else null
-    if stand != null:
-        container.position = stand
+    if stand == null:
+        return
+    container.position = stand
+    # At work there, the work has turned them; they turn back when it ends
+    # (_apply_activity_animation). On a walk still drawn, the walk has them
+    # until npc_arrived ends it, which comes through here too.
+    var sprite := _npc_sprite(container)
+    if container.has_meta("walking") or (sprite != null and _is_work_animation(sprite)):
+        return
+    container.set_meta("facing", COUNTER_FACING)
+    play_npc_animation(container, COUNTER_FACING, "idle")
+
+## The way whoever stands behind a stall's counter faces: its customers. Without
+## it they kept the way they came, or were last saved facing (LLM-1481).
+const COUNTER_FACING := "south"
+
+## Whether someone stands at a stall's counter.
+func _at_counter(container: Node2D) -> bool:
+    if not bool(container.get_meta("inside", false)):
+        return false
+    var stand = inside_point(str(container.get_meta("inside_structure_id", "")), "stand")
+    return stand != null and container.position.distance_to(stand) < 1.0
 
 ## Where a see-through structure's "stand" or "door" offset is, world px, or
 ## null when it is not one or has no such offset.
@@ -1356,6 +1376,7 @@ func _render_npc(npc: Dictionary) -> void:
     # a visible_when_inside structure — NPCs render behind the counter
     # rather than at the door tile they actually walked to.
     _apply_stand_offset_if_applicable(container, inside, inside_structure_id)
+    facing = str(container.get_meta("facing", facing))
     container.z_index = OBJECT_Z
 
     container.add_child(anim_sprite)
@@ -1755,10 +1776,17 @@ func _apply_activity_animation(container: Node2D) -> void:
     if _walk_back_from_well(container, sprite, was_at_well):
         return
     _step_work_sprite(sprite, Vector2.ZERO)
+    if _is_work_animation(sprite):
+        if _at_counter(container):
+            facing = COUNTER_FACING
+            container.set_meta("facing", facing)
+        play_npc_animation(container, facing, "idle")
+
+func _is_work_animation(sprite: AnimatedSprite2D) -> bool:
     for kind in WORK_ANIMATIONS:
         if sprite.animation.ends_with("_" + str(kind)):
-            play_npc_animation(container, facing, "idle")
-            return
+            return true
+    return false
 
 ## Seconds a repairer takes to step in to the work, or back out.
 const WORK_STEP_TIME := 0.25

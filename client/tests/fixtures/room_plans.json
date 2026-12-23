@@ -170,7 +170,7 @@
             173,
             68
           ],
-          "facing": "north",
+          "facing": "south",
           "leads": "hall",
           "tap": [
             160,
@@ -2861,7 +2861,7 @@
             32,
             60
           ],
-          "facing": "north",
+          "facing": "south",
           "leads": "bedroom_1",
           "tap": [
             14,
@@ -2881,7 +2881,7 @@
             80,
             60
           ],
-          "facing": "north",
+          "facing": "south",
           "leads": "bedroom_2",
           "tap": [
             62,
@@ -2901,7 +2901,7 @@
             128,
             60
           ],
-          "facing": "north",
+          "facing": "south",
           "leads": "keeper_quarters",
           "tap": [
             110,
@@ -2921,7 +2921,7 @@
             176,
             60
           ],
-          "facing": "north",
+          "facing": "south",
           "leads": "bedroom_3",
           "tap": [
             158,
@@ -2941,7 +2941,7 @@
             224,
             60
           ],
-          "facing": "north",
+          "facing": "south",
           "leads": "bedroom_4",
           "tap": [
             206,
@@ -3154,7 +3154,7 @@
             32,
             60
           ],
-          "facing": "north",
+          "facing": "south",
           "leads": "bedroom_1",
           "tap": [
             14,
@@ -3174,7 +3174,7 @@
             80,
             60
           ],
-          "facing": "north",
+          "facing": "south",
           "leads": "bedroom_2",
           "tap": [
             62,
@@ -3194,7 +3194,7 @@
             128,
             60
           ],
-          "facing": "north",
+          "facing": "south",
           "leads": "keeper_quarters",
           "tap": [
             110,
@@ -3214,7 +3214,7 @@
             176,
             60
           ],
-          "facing": "north",
+          "facing": "south",
           "leads": "bedroom_3",
           "tap": [
             158,
@@ -3234,7 +3234,7 @@
             224,
             60
           ],
-          "facing": "north",
+          "facing": "south",
           "leads": "bedroom_4",
           "tap": [
             206,

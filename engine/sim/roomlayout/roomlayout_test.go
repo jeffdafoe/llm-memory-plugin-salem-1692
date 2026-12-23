@@ -553,6 +553,38 @@ func TestMillChoresReachable(t *testing.T) {
 // under the building's double door; every seat is a seat (the deacons' two
 // facing the room, the benches' facing the pulpit), each reachable from the
 // door.
+// Whoever comes down the stairs or out of a door upstairs is put on its station
+// and drawn with its facing, so that must not be toward the way they came by
+// (LLM-1481). The Tap is where the door or the stairs are drawn.
+func TestWaysFaceIntoTheRoom(t *testing.T) {
+	seen := 0
+	for _, l := range uniquePlans() {
+		for _, st := range l.Stations {
+			if st.Leads == "" || st.Tap == nil {
+				continue
+			}
+			seen++
+			dx := st.Tap[0] + st.Tap[2]/2 - st.At.X
+			dy := st.Tap[1] + st.Tap[3]/2 - st.At.Y
+			toward := "north"
+			switch {
+			case max(dx, -dx) > max(dy, -dy) && dx > 0:
+				toward = "east"
+			case max(dx, -dx) > max(dy, -dy):
+				toward = "west"
+			case dy > 0:
+				toward = "south"
+			}
+			if st.Facing == toward {
+				t.Errorf("%s: %s faces %s, back toward the way it leads (%s)", l.Name, st.ID, st.Facing, st.Leads)
+			}
+		}
+	}
+	if seen != 12 {
+		t.Errorf("checked %d ways, want the 2 stair feet and the 10 hall doors", seen)
+	}
+}
+
 func TestMeetingHousePlan(t *testing.T) {
 	l := For(meetingHouse)
 	if l == nil {

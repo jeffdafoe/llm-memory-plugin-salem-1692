@@ -133,6 +133,7 @@ const TESTS := [
     "_test_tavern_upstairs",
     "_test_wake_walk_after_a_reload",
     "_test_hall_doors_swing",
+    "_test_ways_face_into_the_room",
     "_test_near_door",
     "_test_bar_flap",
     "_test_keeper_comes_and_goes_by_the_flap",
@@ -6687,6 +6688,71 @@ func _test_tavern_upstairs() -> void:
     _panel.close()
     _clear_people()
     _done()
+
+
+## LLM-1481: whoever comes down the stairs or out of a door looks into the room;
+## whoever walked up to it looks at it. Here through world.gd's frame handler, as
+## the engine sends it.
+func _test_ways_face_into_the_room() -> void:
+    _clear_people()
+    _panel.close()
+    var foot := InteriorRooms.square_of(_station(_sid, "", "stair_foot")["square"])
+    var at := [foot.x, foot.y]
+    var pc := _person("pc", _farmer(), _sid)
+    pc.set_meta("room", "hall")
+    _panel.open(_sid)
+    _world.apply_npc_room_square_change({"id": "pc", "structure_id": _sid, "room": "", "square": at})
+    _panel.refresh()
+    _check("down the Tavern's stairs: into the room", _way_faced("pc"), "south")
+    _world.apply_npc_room_square_change({"id": "pc", "structure_id": _sid, "room": "", "square": at,
+        "path": [[foot.x, foot.y + 2], [foot.x, foot.y + 1], at]})
+    _panel.refresh()
+    _check("walked up to them: at the stairs", _way_faced("pc"), "north")
+    var off := [foot.x, foot.y + 1]
+    _world.apply_npc_room_square_change({"id": "pc", "structure_id": _sid, "room": "", "square": off, "path": [at, off]})
+    _panel.refresh()
+    _check("walked off to plain floor: as the floor has it", _way_faced("pc"), "south")
+    for sid in [_sid, INN]:
+        pc.set_meta("inside_structure_id", sid)
+        _panel.open(sid, "hall")
+        for id in ["bedroom_1", "bedroom_2", "bedroom_3", "bedroom_4", "keeper_quarters"]:
+            var door: Array = _station(sid, "hall", id)["square"]
+            _world.apply_npc_room_square_change({"id": "pc", "structure_id": sid, "room": "hall", "square": door})
+            _panel.refresh()
+            _check("out of %s: into the hall" % id, _way_faced("pc"), "south")
+        # Up to a door, through it and back out: how they came to it is forgotten.
+        var door: Array = _station(sid, "hall", "bedroom_1")["square"]
+        _world.apply_npc_room_square_change({"id": "pc", "structure_id": sid, "room": "hall", "square": door,
+            "path": [[door[0], door[1] + 1], door]})
+        _panel.refresh()
+        _check("walked up to a door: at the door", _way_faced("pc"), "north")
+        _world.apply_npc_room_square_change({"id": "pc", "structure_id": sid, "room": "bedroom_1",
+            "square": _catalog().room_plan(sid, "bedroom_1")["door"]["square"]})
+        _panel.refresh()
+        _world.apply_npc_room_square_change({"id": "pc", "structure_id": sid, "room": "hall", "square": door})
+        _panel.refresh()
+        _check("and back out of it: into the hall", _way_faced("pc"), "south")
+        var stairhead: Array = _catalog().room_plan(sid, "hall")["door"]["square"]
+        _world.apply_npc_room_square_change({"id": "pc", "structure_id": sid, "room": "hall", "square": stairhead})
+        _panel.refresh()
+        _check("up the stairs: into the hall", _way_faced("pc"), "north")
+    _panel.close()
+    _clear_people()
+    _done()
+
+
+func _station(sid: String, in_room: String, id: String) -> Dictionary:
+    for st in _catalog().room_plan(sid, in_room)["stations"]:
+        if str(st.get("id", "")) == id:
+            return st
+    return {}
+
+
+func _way_faced(id: String) -> String:
+    for entry in _panel.occupants()["placed"]:
+        if entry["id"] == id:
+            return str(entry["spot"]["facing"])
+    return ""
 
 
 ## LLM-1395 (Jeff on his phone, 2026-12-18): the phone reloaded the village
