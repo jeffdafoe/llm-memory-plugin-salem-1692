@@ -416,14 +416,26 @@ SELECT format('left out: %s x %s%s', count(*), a.name, CASE WHEN t.owner_actor_i
 // starterNames finds the names of people and accounts in the file, each with the text
 // around it.
 func starterNames(ctx context.Context, tx pgx.Tx, file []byte) (map[string][]string, error) {
-	names, err := texts(ctx, tx, `
-SELECT DISTINCT lower(n) FROM (
-    SELECT login_username AS n FROM public.actor WHERE COALESCE(login_username, '') <> ''
-    UNION SELECT display_name FROM public.actor WHERE COALESCE(login_username, '') <> ''
-    UNION SELECT username FROM public."user" UNION SELECT email FROM public."user"
-    UNION SELECT alias FROM public.user_profile
-    UNION SELECT placed_by FROM public.village_object UNION SELECT owner FROM public.village_object) q
- WHERE btrim(COALESCE(n, '')) <> '' ORDER BY 1`)
+	sources := []string{
+		`SELECT login_username AS n FROM public.actor WHERE COALESCE(login_username, '') <> ''`,
+		`SELECT display_name FROM public.actor WHERE COALESCE(login_username, '') <> ''`,
+		`SELECT placed_by FROM public.village_object`,
+		`SELECT owner FROM public.village_object`,
+	}
+	// The logins of the first version, which nothing uses any more (LLM-1475).
+	for table, q := range map[string]string{
+		`public."user"`:       `SELECT username FROM public."user" UNION SELECT email FROM public."user"`,
+		`public.user_profile`: `SELECT alias FROM public.user_profile`,
+	} {
+		var there bool
+		if err := tx.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL`, table).Scan(&there); err != nil {
+			return nil, fmt.Errorf("starter village: names: %w", err)
+		}
+		if there {
+			sources = append(sources, q)
+		}
+	}
+	names, err := texts(ctx, tx, `SELECT DISTINCT lower(n) FROM (`+strings.Join(sources, " UNION ")+`) q WHERE btrim(COALESCE(n, '')) <> ''`)
 	if err != nil {
 		return nil, fmt.Errorf("starter village: names: %w", err)
 	}

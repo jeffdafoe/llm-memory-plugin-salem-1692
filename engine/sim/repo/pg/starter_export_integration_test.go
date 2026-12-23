@@ -201,6 +201,9 @@ func TestIntegration_StarterVillage(t *testing.T) {
 		}
 	}
 	for _, table := range strings.Fields(starterLeftOut) {
+		if count(t, f, `SELECT count(to_regclass($1))`, "public."+quoteIdent(table)) == 0 {
+			continue // dropped since
+		}
 		if n := count(t, f, `SELECT count(*) FROM public.`+quoteIdent(table)); n != 0 {
 			t.Errorf("%s has %d rows", table, n)
 		}
@@ -232,6 +235,14 @@ func TestIntegration_StarterVillage(t *testing.T) {
 			}
 		}
 	}
+}
+
+// The export does without the logins of the first version.
+func TestIntegration_StarterVillageWithoutOldLogins(t *testing.T) {
+	f := newFixture(t)
+	seedVillageMap(t, f)
+	execAll(t, f, `DROP TABLE IF EXISTS user_profile, "user" CASCADE`)
+	mustExport(t, f)
 }
 
 // A villager in a bought sprite stops the export.
