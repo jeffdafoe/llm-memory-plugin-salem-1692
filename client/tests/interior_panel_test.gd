@@ -75,6 +75,7 @@ const TESTS := [
     "_test_reopen_stops_a_handoff",
     "_test_world_meals",
     "_test_tavern_second_helping_one_dish",
+    "_test_tavern_serves_the_one_it_was_bought_for",
     "_test_tavern_guest_leaving_clears_the_dish",
     "_test_tavern_ale_lingers_then_cleared",
     "_test_tavern_plates_left_empty",
@@ -3472,6 +3473,29 @@ func _test_world_meals() -> void:
     _world.remove_npc_by_id("gone")
     _check("an actor removed, drawn or not: their meal goes too", _world.meals.has("gone"), false)
     _world.npc_meal_ended.disconnect(on_end)
+    _done()
+
+
+## LLM-1520: the carter pays and the guest gets the stew. It goes to the guest's
+## table. For the two of them, each is served in turn.
+func _test_tavern_serves_the_one_it_was_bought_for() -> void:
+    _tavern_with_guest(0)
+    _person("carter", _farmer(), _sid)
+    _seat("carter", 1)
+    _panel._signature = ""
+    _panel.refresh()
+    var sale := _sale("keeper", "carter", "stew", "accepted", 1, true)
+    sale["consumer_ids"] = ["guest"]
+    _panel.on_pay_resolved(sale)
+    _check("served to the guest, not to the payer", _panel._handoff_now.get("other"), "guest")
+    var table := Vector2(_panel.room["spots"][0]["serve"]["x"], _panel.room["spots"][0]["serve"]["y"])
+    _check("to the guest's table", _panel._handoff_now.get("serve"), {"to": table, "stay": true})
+    _check("one serving", _panel._handoffs.size(), 0)
+    _tavern_with_guest(0)
+    sale["consumer_ids"] = ["carter", "guest"]
+    _panel.on_pay_resolved(sale)
+    _check("for both: one each", [_panel._handoff_now.get("other"), _panel._handoffs.map(func(h): return h["other"])], ["carter", ["guest"]])
+    _panel.close()
     _done()
 
 

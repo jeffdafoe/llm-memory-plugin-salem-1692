@@ -5068,7 +5068,9 @@ func _draw_goods() -> void:
 ## seated buyer, where it stays until they are done and the keeper clears it
 ## (LLM-758); anything else toward the buyer, standing, seated or the player's
 ## character at the door. A good the keeper buys lies on the bar until they
-## take it.
+## take it. A sale that names who gets it (consumer_ids: someone paid for
+## another, or for a few) goes to each of them, not to the one who paid
+## (LLM-1520).
 func on_pay_resolved(data: Dictionary) -> void:
     if not visible or not (is_stall() or room.has("bar")) or str(data.get("terminal_state", "")) != "accepted":
         return
@@ -5096,10 +5098,16 @@ func on_pay_resolved(data: Dictionary) -> void:
         _request_wares(true)
     # With the goods sheet still downloading the sale waits in line; its
     # arrival starts it (_on_texture_arrived, LLM-772).
-    _handoffs.append({"item": str(lines[0]["item"]) if lines.size() == 1 else "", "qty": int(lines[0]["qty"]),
-        "lines": lines, "selling": selling,
-        "other": str(data.get("buyer_id", "")) if selling else str(data.get("seller_id", "")),
-        "eaten": bool(data.get("consume_now", false))})
+    var others: Array = [str(data.get("seller_id", ""))]
+    if selling:
+        others = [str(data.get("buyer_id", ""))]
+        var receivers = data.get("consumer_ids", null)
+        if receivers is Array and not receivers.is_empty():
+            others = receivers
+    for other in others:
+        _handoffs.append({"item": str(lines[0]["item"]) if lines.size() == 1 else "", "qty": int(lines[0]["qty"]),
+            "lines": lines, "selling": selling, "other": str(other),
+            "eaten": bool(data.get("consume_now", false))})
     if _handoff_now.is_empty():
         _next_handoff()
 

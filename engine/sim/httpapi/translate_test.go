@@ -1441,3 +1441,28 @@ func TestTranslateEvent_PCOmenNarrated(t *testing.T) {
 		t.Error("an empty line was sent")
 	}
 }
+
+// LLM-1520: the frame names who gets the goods when that is not the buyer alone, so
+// that the room window serves them and not the one who paid.
+func TestTranslateEvent_PayResolved_Receivers(t *testing.T) {
+	for name, tc := range map[string]struct {
+		consumers []sim.ActorID
+		want      string
+	}{
+		"nobody named":         {nil, ""},
+		"the buyer by name":    {[]sim.ActorID{"whitcombe"}, ""},
+		"someone else":         {[]sim.ActorID{"jefferey"}, "jefferey"},
+		"the buyer and others": {[]sim.ActorID{"whitcombe", "jefferey"}, "whitcombe jefferey"},
+	} {
+		frame, ok := TranslateEvent(&sim.PayWithItemResolved{
+			BuyerID: "whitcombe", SellerID: "john", ItemKind: "water", QtyPerConsumer: 1,
+			ConsumerIDs: tc.consumers, TerminalState: sim.PayTerminalStateAccepted,
+		})
+		if !ok {
+			t.Fatalf("%s: not translated", name)
+		}
+		if got := strings.Join(frame.Data.(payResolvedWireDTO).ConsumerIDs, " "); got != tc.want {
+			t.Errorf("%s: consumer_ids = %q, want %q", name, got, tc.want)
+		}
+	}
+}

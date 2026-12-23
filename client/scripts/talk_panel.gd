@@ -2017,6 +2017,17 @@ static func goods_phrase(data: Dictionary) -> String:
     return goods if goods != "" else "an item"
 
 
+## The line for a player whom somebody else bought something: consumer_ids on the
+## sale has the player, and another one paid (LLM-1520). "" when it is not so.
+static func treat_line(data: Dictionary, pc_id: String) -> String:
+    var receivers = data.get("consumer_ids", null)
+    if pc_id == "" or str(data.get("terminal_state", "")) != "accepted" \
+            or not (receivers is Array and receivers.has(pc_id)):
+        return ""
+    var line := "%s bought you %s from %s" % [str(data.get("buyer_name", "")), goods_phrase(data), str(data.get("seller_name", ""))]
+    return line + (", and you had it right away." if bool(data.get("consume_now", false)) else ". It is in your pack.")
+
+
 func _coins_phrase(n: int) -> String:
     if n == 1:
         return "1 coin"
@@ -2071,6 +2082,10 @@ func _on_pay_resolved(data: Dictionary) -> void:
     if pay_panel != null:
         pay_panel.note_resolved(data)
     if not _pc_is_party(buyer_id, seller_id):
+        # Someone else paid, and the goods are the player's (LLM-1520).
+        var treat := treat_line(data, pc_actor_id)
+        if treat != "":
+            append_local_narration(treat, str(data.get("at", "")))
         return
     var pc_is_buyer := buyer_id == pc_actor_id
     var seller_name := str(data.get("seller_name", ""))

@@ -402,6 +402,15 @@ func goodsPayload(goods []sim.ItemKindQty) []map[string]any {
 	return out
 }
 
+// receiversPayload names who got the goods of a sale, for a durable row.
+func receiversPayload(w *sim.World, consumerIDs []sim.ActorID) []map[string]any {
+	out := make([]map[string]any, 0, len(consumerIDs))
+	for _, id := range consumerIDs {
+		out = append(out, map[string]any{"id": string(id), "name": actorDisplayName(w, id)})
+	}
+	return out
+}
+
 // recordSellerSaleSettlement writes the seller's own `settled` entry and row for
 // an accepted pay-with-item (LLM-1019), on both the slow path (the seller's
 // accept_pay) and the fast path (a quote take, which the seller never sees until
@@ -443,6 +452,11 @@ func recordSellerSaleSettlement(w *sim.World, resolved *sim.PayWithItemResolved,
 		kind = sim.SettlementCommission
 		text = sim.WorkSettledNarration(w, buyerName, goods, resolved.Charged, job.BalanceDue)
 		extra["balance_due"] = job.BalanceDue
+	}
+	// LLM-1520: say who the goods were for when that is not the buyer alone.
+	if names := sim.SaleReceiversPhrase(w, resolved.BuyerID, resolved.ConsumerIDs); names != "" {
+		text += " It was for " + names + "."
+		extra["received_by"] = receiversPayload(w, resolved.ConsumerIDs)
 	}
 	sim.RecordPassiveSettlement(w, sim.PassiveSettlement{
 		PartyID:          resolved.SellerID,
@@ -935,6 +949,14 @@ func handleOrderDeliveredActionLog(w *sim.World, evt sim.Event) {
 	if seller, ok := w.Actors[delivered.SellerID]; ok {
 		huddleID = seller.CurrentHuddleID
 	}
+	// The one who was handed the goods: the buyer, or the people the buyer paid for
+	// (LLM-1520). The durable row keeps the buyer as `recipient`, because the readers
+	// of that key pair the delivery with the buyer's payment.
+	handedTo := actorDisplayNameOrEmpty(w, delivered.BuyerID)
+	receivers := sim.SaleReceiversPhrase(w, delivered.BuyerID, delivered.ConsumerIDs)
+	if receivers != "" {
+		handedTo = receivers
+	}
 	entry := sim.ActionLogEntry{
 		ActorID:    delivered.SellerID,
 		OccurredAt: delivered.At,
@@ -945,7 +967,7 @@ func handleOrderDeliveredActionLog(w *sim.World, evt sim.Event) {
 		// ZBBS-WORK-377: recipient (buyer) for the PC talk-panel narration
 		// ("X delivers <item> to Y."). Amount intentionally omitted — the buyer
 		// already paid at order time, so a price on delivery reads oddly.
-		CounterpartyName: actorDisplayNameOrEmpty(w, delivered.BuyerID),
+		CounterpartyName: handedTo,
 	}
 	if _, err := sim.AppendActionLogEntry(entry).Fn(w); err != nil {
 		log.Printf("cascade/action_log: append delivered (seller %q event %d): %v",
@@ -966,6 +988,9 @@ func handleOrderDeliveredActionLog(w *sim.World, evt sim.Event) {
 		"item":               string(delivered.Item),
 		"qty":                delivered.Qty,
 		"amount":             delivered.Amount,
+	}
+	if receivers != "" {
+		payload["received_by"] = receiversPayload(w, delivered.ConsumerIDs)
 	}
 	sim.StampService(payload, sim.ServiceKindOf(w.ItemKinds, delivered.Item))
 	w.AppendActionLogDurable(sim.DurableActionLogRow{
