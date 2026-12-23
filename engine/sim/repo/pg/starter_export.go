@@ -256,10 +256,11 @@ func starterScope(ctx context.Context, tx pgx.Tx) (*sim.Terrain, starterWords, e
 		// Drawn with art of our own in every state.
 		"{assets}", `(SELECT a.id FROM public.asset a WHERE NOT EXISTS (
 			SELECT 1 FROM public.asset_state s WHERE s.asset_id = a.id AND s.sheet NOT `+ourArt+`))`,
-		// Not a look that only players wear: it is made for one player and has the name.
+		// A look that was made for one actor has his name, so it goes only with a
+		// villager who wears it. Its id is a UUID of version 5 (sim.OutfitSpriteID); those
+		// of the looks that came with the game are of version 4.
 		"{sprites}", `(SELECT n.id FROM public.npc_sprite n WHERE n.sheet `+ourArt+`
-			AND (n.id IN (SELECT w.sprite_id FROM public.actor w WHERE w.id IN {actors})
-			     OR NOT EXISTS (SELECT 1 FROM public.actor p WHERE p.sprite_id = n.id AND COALESCE(p.login_username, '') <> '')))`,
+			AND (substr(n.id::text, 15, 1) <> '5' OR n.id IN (SELECT w.sprite_id FROM public.actor w WHERE w.id IN {actors})))`,
 		// The villagers and their beasts, not the players. Travelers have no actor row.
 		"{actors}", `(SELECT v.id FROM public.actor v WHERE COALESCE(v.login_username, '') = ''
 			AND v.id::text NOT IN `+sqlList(noActors)+`)`,
