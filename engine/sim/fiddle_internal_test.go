@@ -3,6 +3,7 @@ package sim
 import (
 	"fmt"
 	"math/rand"
+	"slices"
 	"testing"
 	"time"
 
@@ -33,6 +34,32 @@ func TestMusicNow(t *testing.T) {
 		{"the fiddler eats", func(_ *World, lewis, _ *Actor) {
 			lewis.DwellCredits = map[DwellCreditKey]*DwellCredit{{Source: DwellSourceItem}: {}}
 		}, false},
+		{"the fiddler services the coppers", func(_ *World, lewis, _ *Actor) {
+			lewis.SourceActivity = RestoredWrightJob(SourceActivityService, "tavern", 1, now, later)
+		}, false},
+		{"the fiddler stokes the fire", func(_ *World, lewis, _ *Actor) {
+			lewis.SourceActivity = &SourceActivity{Kind: SourceActivityStoke, ObjectID: "tavern", Until: now.Add(time.Minute)}
+		}, false},
+		{"the fiddler has a job at a party", func(w *World, lewis, _ *Actor) {
+			w.Phase = PhaseDay
+			w.party = &tavernParty{At: "tavern"}
+			lewis.SourceActivity = RestoredWrightJob(SourceActivityService, "tavern", 1, now, later)
+		}, false},
+		{"the fiddler works a hire", func(w *World, lewis, _ *Actor) {
+			w.LaborLedger = map[LaborID]*LaborOffer{1: {ID: 1, WorkerID: lewis.ID, EmployerID: "john", State: LaborStateWorking, WorkingUntil: &later}}
+		}, false},
+		{"the fiddler is hired for the morning", func(w *World, lewis, _ *Actor) {
+			w.LaborLedger = map[LaborID]*LaborOffer{1: {ID: 1, WorkerID: lewis.ID, EmployerID: "john", State: LaborStateBooked, StartsAt: later}}
+		}, true},
+		{"the fiddler waits for a hire to begin", func(w *World, lewis, _ *Actor) {
+			w.LaborLedger = map[LaborID]*LaborOffer{1: {ID: 1, WorkerID: lewis.ID, EmployerID: "john", State: LaborStateEnRoute, EnRouteDeadline: later}}
+		}, true},
+		{"the listener works a hire", func(w *World, _, guest *Actor) {
+			w.LaborLedger = map[LaborID]*LaborOffer{1: {ID: 1, WorkerID: guest.ID, EmployerID: "john", State: LaborStateWorking, WorkingUntil: &later}}
+		}, true},
+		{"the listener has a job", func(_ *World, _, guest *Actor) {
+			guest.SourceActivity = &SourceActivity{Kind: SourceActivityRepair, ObjectID: "tavern", Until: later}
+		}, true},
 		{"not a fiddler", func(_ *World, lewis, _ *Actor) { lewis.Attributes = nil }, false},
 		{"not a tavern", func(w *World, _, _ *Actor) { w.VillageObjects["tavern"].Tags = nil }, false},
 	} {
@@ -173,4 +200,144 @@ func TestNobodyDriftsOntoTheStage(t *testing.T) {
 			t.Fatal("a guest drifted onto the stage")
 		}
 	}
+}
+
+// LLM-1478: a job stops the music at the next pass and the fiddler does it where it
+// found them. Then they play again if it is still night, and if not they go back
+// among the guests.
+func TestTheMusicWaitsForAJob(t *testing.T) {
+	now := time.Date(2026, 12, 23, 0, 20, 0, 0, time.UTC)
+	stage := roomlayout.For(string(squareTavern)).StationFor(roomlayout.UseFiddle).Square
+	job := func() *SourceActivity {
+		return RestoredWrightJob(SourceActivityService, VillageObjectID(squareTavern), 1, now, now.Add(time.Hour))
+	}
+	// playing is the Tavern at night with Lewis on the stage and couples dancing.
+	// pass is one familiar tick; it returns the buildings music_changed named.
+	playing := func(t *testing.T) (w *World, lewis *Actor, pass func() []StructureID) {
+		t.Helper()
+		w, all := danceRoom(t, 4)
+		lewis = all[0]
+		var told []StructureID
+		w.Subscribe(SubscriberFunc(func(_ *World, e Event) {
+			if m, ok := e.(*MusicChanged); ok {
+				told = append(told, m.Music.StructureID)
+			}
+		}))
+		pass = func() []StructureID {
+			told = nil
+			reconcileMusic(w, now)
+			reconcileDance(w, now)
+			return told
+		}
+		if got := pass(); !slices.Equal(got, []StructureID{squareTavern}) || !onSquare(lewis, stage) || len(dancers(w)) == 0 {
+			t.Fatalf("before the job: told %q, Lewis on %v, %d dancing; want music, the stage and dancers", got, lewis.RoomSquare, len(dancers(w)))
+		}
+		return w, lewis, pass
+	}
+	silence, music := []StructureID{""}, []StructureID{squareTavern}
+
+	// startJob is the pass after Lewis starts work, and one more.
+	startJob := func(t *testing.T, w *World, lewis *Actor, pass func() []StructureID) {
+		t.Helper()
+		lewis.SourceActivity = job()
+		if got := pass(); !slices.Equal(got, silence) || w.music != (Music{}) {
+			t.Errorf("the job starts: told %q, music %+v, want silence", got, w.music)
+		}
+		if n := len(dancers(w)); n != 0 {
+			t.Errorf("%d still dance to no music", n)
+		}
+		if got := pass(); len(got) != 0 {
+			t.Errorf("the job goes on: told %q, want nothing new", got)
+		}
+		if !onSquare(lewis, stage) {
+			t.Errorf("at the job: on %v, want left where it found him", lewis.RoomSquare)
+		}
+	}
+
+	t.Run("done at night", func(t *testing.T) {
+		w, lewis, pass := playing(t)
+		startJob(t, w, lewis, pass)
+		lewis.SourceActivity = nil
+		if got := pass(); !slices.Equal(got, music) || !onSquare(lewis, stage) {
+			t.Errorf("after the job: told %q, on %v, want music from the stage", got, lewis.RoomSquare)
+		}
+	})
+	t.Run("done after the music hours", func(t *testing.T) {
+		w, lewis, pass := playing(t)
+		startJob(t, w, lewis, pass)
+		w.Phase = PhaseDay
+		pass()
+		if !onSquare(lewis, stage) {
+			t.Errorf("day, still at the job: on %v, want left where it found him", lewis.RoomSquare)
+		}
+		lewis.SourceActivity = nil
+		if got := pass(); len(got) != 0 || onSquare(lewis, stage) {
+			t.Errorf("after the job: told %q, on %v, want silence and the stage free", got, lewis.RoomSquare)
+		}
+	})
+	t.Run("walks out on it", func(t *testing.T) {
+		w, lewis, pass := playing(t)
+		startJob(t, w, lewis, pass)
+		lewis.SourceActivity = nil // MoveActor drops the task as the walk begins
+		setActorInsideStructure(w, lewis, "")
+		if got := pass(); len(got) != 0 {
+			t.Errorf("gone: told %q, want nothing new", got)
+		}
+		setActorInsideStructure(w, lewis, squareTavern)
+		if got := pass(); !slices.Equal(got, music) {
+			t.Errorf("back again: told %q, want music", got)
+		}
+	})
+	t.Run("the engine restarts", func(t *testing.T) {
+		w, lewis, pass := playing(t)
+		startJob(t, w, lewis, pass)
+		// What a restart keeps: the wright's job (its order), not World.music.
+		w.music, w.dance = Music{}, danceTurn{}
+		lewis.SourceActivity = job()
+		if got := pass(); len(got) != 0 {
+			t.Errorf("restarted: told %q, want nothing", got)
+		}
+		lewis.SourceActivity = nil
+		if got := pass(); !slices.Equal(got, music) {
+			t.Errorf("after the job: told %q, want music", got)
+		}
+	})
+	t.Run("works a hire", func(t *testing.T) {
+		w, lewis, pass := playing(t)
+		until := now.Add(4 * time.Hour)
+		w.LaborLedger = map[LaborID]*LaborOffer{1: {ID: 1, WorkerID: lewis.ID, EmployerID: "john", State: LaborStateWorking, WorkingUntil: &until}}
+		if got := pass(); !slices.Equal(got, silence) || onSquare(lewis, stage) {
+			t.Errorf("the hire starts: told %q, on %v, want silence and the stage free", got, lewis.RoomSquare)
+		}
+		at := *lewis.RoomSquare
+		if got := pass(); len(got) != 0 || !onSquare(lewis, at) {
+			t.Errorf("the hire goes on: told %q, on %v, want nothing new and still %v", got, lewis.RoomSquare, at)
+		}
+		// The hours are over when the sweep settles the hire, up to a minute late.
+		now = until.Add(time.Second)
+		if got := pass(); len(got) != 0 {
+			t.Errorf("not settled yet: told %q, want nothing new", got)
+		}
+		if _, err := EvaluateLaborLedgerSweep(now).Fn(w); err != nil {
+			t.Fatal(err)
+		}
+		if got := pass(); !slices.Equal(got, music) || !onSquare(lewis, stage) {
+			t.Errorf("settled: told %q, on %v, want music from the stage", got, lewis.RoomSquare)
+		}
+	})
+	t.Run("stokes the fire", func(t *testing.T) {
+		w, lewis, pass := playing(t)
+		RegisterRoomWalkSubscriber(w)
+		hearth := roomlayout.For(string(squareTavern)).StationFor(roomlayout.UseStoke).Square
+		lewis.SourceActivity = &SourceActivity{Kind: SourceActivityStoke, ObjectID: VillageObjectID(squareTavern), Until: now.Add(time.Minute)}
+		w.emit(&SourceActivityStarted{ActorID: lewis.ID, ObjectID: VillageObjectID(squareTavern), Kind: SourceActivityStoke})
+		if got := pass(); !slices.Equal(got, silence) || !onSquare(lewis, hearth) {
+			t.Errorf("stoking: told %q, on %v, want silence and the hearth", got, lewis.RoomSquare)
+		}
+		lewis.SourceActivity = nil
+		w.emit(&SourceActivityCompleted{ActorID: lewis.ID, ObjectID: VillageObjectID(squareTavern), Kind: SourceActivityStoke})
+		if got := pass(); !slices.Equal(got, music) || !onSquare(lewis, stage) {
+			t.Errorf("the fire tended: told %q, on %v, want music from the stage", got, lewis.RoomSquare)
+		}
+	})
 }
