@@ -522,6 +522,8 @@ func buildSettings(values map[string]string) sim.WorldSettings {
 	s.CourtFloorTime = parseDurationSetting(values, "court_floor_minutes", sim.DefaultCourtFloorTime)
 	s.CourtFloorRounds = parseIntSetting(values, "court_floor_rounds", sim.DefaultCourtFloorRounds)
 	s.CourtFloorCases = parseIntSetting(values, "court_floor_case_limit", sim.DefaultCourtFloorCases)
+	// LLM-1509: nobody gets the court's requests by mail until an operator names an agent.
+	s.CourtRequestMailTo = parseStringSetting(values, "court_request_mail_to", "")
 	// LLM-1374: a villager's own notes on arrival are off until an operator switches them on.
 	s.OwnNotesEnabled = parseBoolSetting(values, "own_notes_enabled", false)
 	s.OwnNotesMinScorePct = clampNonNegSetting(values, "own_notes_min_score_pct", sim.DefaultOwnNotesMinScorePct, &s.SettingWarnings)
