@@ -77,6 +77,7 @@ func _ready() -> void:
     woods_light = PointLight2D.new()
     woods_light.name = "WoodsDark"
     woods_light.blend_mode = Light2D.BLEND_MODE_SUB
+    woods_light.range_item_cull_mask = WindowLight.REACHES_SMOKE
     woods_light.energy = 0.0
     woods_light.enabled = false
     add_child(woods_light)

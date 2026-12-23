@@ -29,6 +29,9 @@ const MALCOLM := {"rig": "salem_base", "work_clothes": "bloomery", "layers": [
 
 var _out := ""
 var _tick := 0
+var _before: Array = []
+var _after: Array = []
+var _left: Image = null
 
 
 func _initialize() -> void:
@@ -64,45 +67,42 @@ func _setup() -> void:
 
     var WindowLight: GDScript = load("res://scripts/window_light.gd")
     var middle := Vector2(70, 33) * 32.0
-    for i in 2:
-        var shed := Node2D.new()
-        shed.position = middle + Vector2((i - 0.5) * 640.0 / zoom, 30)
-        shed.z_index = 10
-        get_root().add_child(shed)
-        var art := Sprite2D.new()
-        art.texture = load(SHEET)
-        art.centered = false
-        art.region_enabled = true
-        art.region_rect = Rect2(Vector2(FRAME.x, 0), FRAME)
-        art.position = -ANCHOR
-        shed.add_child(art)
-        var light: PointLight2D = WindowLight.for_sheet(SHEET) if i == 1 else PointLight2D.new()
+    var shed := Node2D.new()
+    shed.position = middle + Vector2(0, 30)
+    shed.z_index = 10
+    get_root().add_child(shed)
+    var art := Sprite2D.new()
+    art.texture = load(SHEET)
+    art.centered = false
+    art.region_enabled = true
+    art.region_rect = Rect2(Vector2(FRAME.x, 0), FRAME)
+    art.position = -ANCHOR
+    shed.add_child(art)
+    var round := PointLight2D.new()
+    round.texture = _round()
+    round.texture_scale = 150.0 / 128.0
+    round.offset = Vector2(-27, -6)
+    round.range_item_cull_mask = WindowLight.REACHES_SMOKE
+    _before = [round]
+    _after = [WindowLight.for_sheet(SHEET), WindowLight.for_haze(SHEET)]
+    for light in _before + _after:
         light.color = COLOR
-        if i == 1:
-            light.energy = WindowLight.ENERGY
-            var in_haze: PointLight2D = WindowLight.for_haze(SHEET)
-            in_haze.color = COLOR
-            in_haze.energy = WindowLight.ENERGY
-            shed.add_child(in_haze)
-        else:
-            light.range_item_cull_mask = WindowLight.REACHES_SMOKE
-            light.texture = _round()
-            light.texture_scale = 150.0 / 128.0
-            light.offset = Vector2(-27, -6)
+        light.energy = WindowLight.ENERGY if light in _after else 1.0
+        light.enabled = light in _before
         shed.add_child(light)
-        var stack := ChimneySmokeScript.new()
-        stack.stack()
-        shed.add_child(stack)
-        var haze := ChimneySmokeScript.new()
-        haze.haze()
-        shed.add_child(haze)
-        for smoke in [stack, haze]:
-            smoke.set_breeze(0.3)
-            smoke.set_burst(1.0 if mode == "burst" else 0.0)
-            for step in 900:
-                smoke._process(1.0 / 30.0)
-        if mode == "empty":
-            continue
+    var stack := ChimneySmokeScript.new()
+    stack.stack()
+    shed.add_child(stack)
+    var haze := ChimneySmokeScript.new()
+    haze.haze()
+    shed.add_child(haze)
+    for smoke in [stack, haze]:
+        smoke.set_breeze(0.3)
+        smoke.set_burst(1.0 if mode == "burst" else 0.0)
+        for step in 900:
+            smoke._process(1.0 / 30.0)
+        smoke.set_process(false)        # the same smoke in both pictures
+    if mode != "empty":
         var sheets := {}
         for path in PaperDoll.sheet_paths(MALCOLM):
             sheets[path] = load(path)
@@ -135,11 +135,25 @@ func _round() -> Texture2D:
     return tex
 
 
+## The middle of the window under the one light, then under the other, side by
+## side in one picture: drawn one at a time, so neither lights the other's half.
 func _process(_delta: float) -> bool:
     if _out == "":
         return false
     _tick += 1
-    if _tick == 8 and get_root().get_texture().get_image().save_png(_out) != OK:
+    if _tick == 8:
+        _left = get_root().get_texture().get_image()
+        for light in _before + _after:
+            light.enabled = light in _after
+    if _tick < 16:
+        return false
+    var right := get_root().get_texture().get_image()
+    var size := _left.get_size()
+    var middle := Rect2i(size.x / 4, 0, size.x / 2, size.y)
+    var both := Image.create(size.x, size.y, false, _left.get_format())
+    both.blit_rect(_left, middle, Vector2i.ZERO)
+    both.blit_rect(right, middle, Vector2i(size.x / 2, 0))
+    if both.save_png(_out) != OK:
         printerr("bloomery_light_render_check: could not save " + _out)
         quit(1)
-    return _tick >= 8
+    return true

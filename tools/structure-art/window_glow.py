@@ -53,7 +53,6 @@ ART = inn.OUT_DIR
 CLIENT = os.path.join(inn.B.ROOT, "client", "scripts", "window_light.gd")
 DENSITY = 2
 WINDOW_PAD, FURNACE_PAD = 48, 76     # pack px round the building's frame: the ground light runs past it
-PAD = WINDOW_PAD
 
 # The look Jeff picked (B, 2026-12-15), its patches a little brighter at the wall
 # and narrower after the designer's review. GROUND: a patch's strength at the wall;
@@ -143,8 +142,12 @@ BUILDINGS.update({name: (house, of_house) for name in house.HOUSES})
 BUILDINGS["bloomery"] = (bloomery, None)      # its own light (furnace_glow)
 
 
+def pad(m):
+    return FURNACE_PAD if m is bloomery else WINDOW_PAD
+
+
 def canvas(m):
-    return (m.FW + 2 * PAD) * DENSITY, (m.FH + 2 * PAD) * DENSITY
+    return (m.FW + 2 * pad(m)) * DENSITY, (m.FH + 2 * pad(m)) * DENSITY
 
 
 def soft(values, radius):
@@ -157,7 +160,7 @@ def mask(m, polygons):
     img = Image.new("L", canvas(m), 0)
     d = ImageDraw.Draw(img)
     for points in polygons:
-        d.polygon([((x + PAD) * DENSITY, (y + PAD) * DENSITY) for x, y in points], fill=255)
+        d.polygon([((x + pad(m)) * DENSITY, (y + pad(m)) * DENSITY) for x, y in points], fill=255)
     return np.asarray(img, float) / 255.0
 
 
@@ -174,7 +177,7 @@ def lit_paint(name, m):
     if not changed.any():
         sys.exit("%s: nothing in the lit frame is brighter than in the day one" % name)
     out = np.zeros((2,) + canvas(m)[::-1])
-    at = (slice(PAD * DENSITY, PAD * DENSITY + h), slice(PAD * DENSITY, PAD * DENSITY + w))
+    at = (slice(pad(m) * DENSITY, pad(m) * DENSITY + h), slice(pad(m) * DENSITY, pad(m) * DENSITY + w))
     out[0][at] = changed
     out[1][at] = changed * lit.max(2) / 255.0
     return out
@@ -185,7 +188,7 @@ def art(m):
     sheet = Image.open(os.path.join(ART, "bloomery.png")).convert("RGBA")
     out = np.zeros(canvas(m)[::-1])
     w, h = m.FW * DENSITY, m.FH * DENSITY
-    out[PAD * DENSITY:PAD * DENSITY + h, PAD * DENSITY:PAD * DENSITY + w] = np.asarray(sheet.crop((0, 0, w, h)))[..., 3] > 200
+    out[pad(m) * DENSITY:pad(m) * DENSITY + h, pad(m) * DENSITY:pad(m) * DENSITY + w] = np.asarray(sheet.crop((0, 0, w, h)))[..., 3] > 200
     return out
 
 
@@ -196,7 +199,7 @@ def ground(m):
     ax, ay, bx, by = xu - x0, yu - y0, xv - x0, yv - y0
     w, h = canvas(m)
     ys, xs = np.mgrid[0:h, 0:w]
-    dx, dy = (xs + 0.5) / DENSITY - PAD - x0, (ys + 0.5) / DENSITY - PAD - y0
+    dx, dy = (xs + 0.5) / DENSITY - pad(m) - x0, (ys + 0.5) / DENSITY - pad(m) - y0
     det = ax * by - ay * bx
     return (dx * by - dy * bx) / det, (ax * dy - ay * dx) / det
 
@@ -205,7 +208,7 @@ def away(m, point):
     """How far each pixel is from a point of the frame, pack px."""
     w, h = canvas(m)
     ys, xs = np.mgrid[0:h, 0:w]
-    return np.hypot((xs + 0.5) / DENSITY - PAD - point[0], (ys + 0.5) / DENSITY - PAD - point[1])
+    return np.hypot((xs + 0.5) / DENSITY - pad(m) - point[0], (ys + 0.5) / DENSITY - pad(m) - point[1])
 
 
 def patch(m, wall, s0, s1, strength, carry, spread):
@@ -346,7 +349,7 @@ def furnace_glow(m):
     m.stack(draw, random.Random(1))
     top = lay.getchannel("A").resize((m.FW * DENSITY, m.FH * DENSITY), Image.BOX)
     over = Image.new("L", canvas(m), 0)
-    over.paste(top, (PAD * DENSITY, PAD * DENSITY))
+    over.paste(top, (pad(m) * DENSITY, pad(m) * DENSITY))
     gable = mask(m, [outline(m.side(m.UW), ((0, m.E - 0.2), (m.VD, m.E - 0.2), (m.RV, m.E + m.PEAK)))])
     light = light * (1 - np.maximum(soft(np.asarray(over, float) / 255.0, 0.3), gable))
     return np.maximum(light, soft(changed, 0.3))
@@ -361,7 +364,7 @@ def haze_glow(m):
     x0, y0 = fr((m0 + m1) / 2, crown * 0.45)
     w, h = canvas(m)
     ys, xs = np.mgrid[0:h, 0:w]
-    x, y = (xs + 0.5) / DENSITY - PAD - x0, ((ys + 0.5) / DENSITY - PAD - y0) / flat
+    x, y = (xs + 0.5) / DENSITY - pad(m) - x0, ((ys + 0.5) / DENSITY - pad(m) - y0) / flat
     # Round the circle and back to where it began, so the edge has no seam.
     turn = np.arctan2(y, x)
     wide = 1 + 0.16 * np.sin(turn * 2 + 0.7) + 0.09 * np.sin(turn * 3 + 2.1) + 0.05 * np.sin(turn * 5 + 4.0)
@@ -375,8 +378,6 @@ def swings(name):
 def paint(name):
     """Each texture of a building's light: file name -> (picture, its left top
     corner from the anchor in world px)."""
-    global PAD
-    PAD = FURNACE_PAD if name == "bloomery" else WINDOW_PAD
     if name == "bloomery":
         return placed(bloomery, {name + "-glow": picture(furnace_glow(bloomery)),
                                  name + "-haze-glow": picture(haze_glow(bloomery))})
@@ -415,7 +416,7 @@ def paint(name):
 def placed(m, pictures):
     """Each picture with its corner from the building's anchor, world px."""
     ax, ay = m.ANCHOR_PX
-    return {key: (img, (x - PAD * DENSITY - ax, y - PAD * DENSITY - ay)) for key, (img, (x, y)) in pictures.items()}
+    return {key: (img, (x - pad(m) * DENSITY - ax, y - pad(m) * DENSITY - ay)) for key, (img, (x, y)) in pictures.items()}
 
 
 def rows(name, pictures):
