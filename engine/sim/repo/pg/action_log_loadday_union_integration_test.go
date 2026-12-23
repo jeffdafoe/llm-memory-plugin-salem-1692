@@ -81,10 +81,10 @@ SELECT al.occurred_at, al.action_type, al.payload, al.speaker_name, COALESCE(al.
 // logScanRE finds the scans of the log in a plan, by table or by index.
 var logScanRE = regexp.MustCompile(`Scan.* on agent_action_log`)
 
-// leadingColumnRE finds an index condition on the first column of an index of the log. A
-// condition on occurred_at alone is not enough: occurred_at is the second column of both
-// indexes, so Postgres then reads the index from end to end.
-var leadingColumnRE = regexp.MustCompile(`Cond: .*\b(actor_id|huddle_id)\b`)
+// boundedCondRE finds an index condition on both columns of an index of the log. occurred_at
+// alone is not enough: it is the second column of both indexes, so Postgres then reads the
+// index from end to end. The first column alone is all that the villager ever did.
+var boundedCondRE = regexp.MustCompile(`Cond: .*\b(actor_id|huddle_id)\b.*\boccurred_at\b`)
 
 // requireLogReadThroughIndex fails when the plan of a query has a scan of agent_action_log
 // that grows with the age of the village.
@@ -98,6 +98,12 @@ func requireLogReadThroughIndex(t *testing.T, ctx context.Context, conn *pgxpool
 	if err != nil {
 		t.Fatalf("%s: %v", name, err)
 	}
+	requireBoundedScans(t, name, plan)
+}
+
+// requireBoundedScans is the test of requireLogReadThroughIndex on the lines of a plan.
+func requireBoundedScans(t *testing.T, name string, plan []string) {
+	t.Helper()
 	scans := 0
 	for i, line := range plan {
 		if !logScanRE.MatchString(line) {
@@ -105,7 +111,7 @@ func requireLogReadThroughIndex(t *testing.T, ctx context.Context, conn *pgxpool
 		}
 		scans++
 		// The plan has the condition of an index scan on the next line.
-		if i+1 == len(plan) || !leadingColumnRE.MatchString(plan[i+1]) {
+		if i+1 == len(plan) || !boundedCondRE.MatchString(plan[i+1]) {
 			t.Errorf("%s: this scan goes through the whole log: %s\n%s", name, strings.TrimSpace(line), strings.Join(plan, "\n"))
 		}
 	}
@@ -146,6 +152,19 @@ func TestLoadDayEvents_GoesThroughAnIndex(t *testing.T) {
 	const villager = "00000000-0000-0000-0000-000000000007"
 	requireLogReadThroughIndex(t, ctx, conn, "one day", loadDayEventsSQL, villager, loadDayStart, loadDayEnd)
 	requireLogReadThroughIndex(t, ctx, conn, "seven days", loadDayEventsSQL, villager, loadDayEnd.AddDate(0, 0, -7), loadDayEnd)
+
+	// pgx prepares each query, and after five runs Postgres may keep one plan for all values:
+	// the generic plan, made without a look at the villager or the days. GENERIC_PLAN shows it,
+	// with $1 to $3 still open, so this goes past pgx, which wants a value for each.
+	results, err := conn.Conn().PgConn().Exec(ctx, "EXPLAIN (GENERIC_PLAN) "+loadDayEventsSQL).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan []string
+	for _, row := range results[0].Rows {
+		plan = append(plan, string(row[0]))
+	}
+	requireBoundedScans(t, "generic plan", plan)
 }
 
 // Random logs, read by the query in use and by the one before LLM-1506: the same rows in the
