@@ -949,9 +949,10 @@ func _apply_stand_offset_if_applicable(container: Node2D, inside: bool, inside_s
         return
     container.position = stand
     # At work there, the work has turned them; they turn back when it ends
-    # (_apply_activity_animation).
+    # (_apply_activity_animation). On a walk still drawn, the walk has them
+    # until npc_arrived ends it, which comes through here too.
     var sprite := _npc_sprite(container)
-    if sprite != null and _is_work_animation(sprite):
+    if container.has_meta("walking") or (sprite != null and _is_work_animation(sprite)):
         return
     container.set_meta("facing", COUNTER_FACING)
     play_npc_animation(container, COUNTER_FACING, "idle")
