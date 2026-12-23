@@ -5,7 +5,9 @@ extends "res://tests/rooms_render_check.gd"
 ## Runs windowed, by hand, once per picture:
 ##   godot_console --path client --resolution 640x360 --script res://tests/upright_phone_render_check.gd -- upright
 ##   godot_console --path client --resolution 460x990 --script res://tests/upright_phone_render_check.gd -- upright window
-## The words after "--": "upright" (else sideways); "nokeys", our keyboard down;
+## The words after "--": "upright" (else sideways); "typing", upright with the
+## phone's keyboard open, a grey block here; "draft", upright with words not
+## sent; "nokeys", sideways with our keyboard down;
 ## "asleep", the top bar of a sleeper; "outside", no room open; "inn", the Inn
 ## for the Tavern; "dpr3", three
 ## device px to a CSS px, else two; "window", drawn in the window itself.
@@ -16,6 +18,7 @@ extends "res://tests/rooms_render_check.gd"
 ## Saves OUT_DIR/tavern-<words>.png.
 
 const PHONE_OUT_DIR := "C:/tmp/llm/upright/"
+const PHONE_KEYS := 0.39     # the share of the screen, from a screenshot of an Android phone
 const TALK := [
     ["You", "Evening. Is there stew tonight?"],
     ["John Ellis", "There is, and it's hot. Three coins the bowl, with bread."],
@@ -102,10 +105,32 @@ func _build_talk() -> void:
     _talk.is_open = true
     _talk.sheet_anchor.visible = true
     _talk.talk_launcher.visible = false
-    _talk.speech_input.text = "I'll take the stew and an ale"
-    if not _words.has("nokeys"):
-        _talk._show_own_keyboard()
+    var upright := _words.has("upright")
+    if not upright or _words.has("typing") or _words.has("draft"):
+        _talk.speech_input.text = "I'll take the stew and an ale"
     _talk._update_responsive_layout()
+    if upright:
+        _talk._update_tap_hint()
+        if _words.has("typing"):
+            _talk.keyboard_share = func() -> float: return PHONE_KEYS
+            _talk._start_typing()
+            _build_phone_keys()
+    elif not _words.has("nokeys"):
+        _talk._show_own_keyboard()
+        _talk._update_responsive_layout()
+
+
+## Where the phone draws its own keyboard over the page.
+func _build_phone_keys() -> void:
+    var layer := CanvasLayer.new()
+    layer.layer = 100
+    var keys := ColorRect.new()
+    keys.color = Color(0.82, 0.84, 0.86)
+    keys.anchor_top = 1.0 - PHONE_KEYS
+    keys.anchor_right = 1.0
+    keys.anchor_bottom = 1.0
+    layer.add_child(keys)
+    _vp.add_child(layer)
 
 
 func _build_top_bar() -> void:

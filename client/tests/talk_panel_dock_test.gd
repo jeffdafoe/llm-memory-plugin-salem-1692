@@ -446,6 +446,9 @@ func _test_upright_phone_panel_fills_under_the_room() -> void:
     var guard: Node = root.get_node("OrientationGuard")
     var was_phone: bool = guard._phone
     guard._phone = true
+    _talk._update_responsive_layout()
+    await _settle()
+    var sideways_rest: float = _sheet().size.y
     guard._upright = true
     _talk._update_responsive_layout()
     await _settle()
@@ -465,6 +468,6 @@ func _test_upright_phone_panel_fills_under_the_room() -> void:
     guard._upright = false
     _talk.set_room_bottom(bottom)
     await _settle()
-    _check_near("sideways: a room does not set the height", _sheet().size.y, rest)
+    _check_near("sideways: a room does not set the height", _sheet().size.y, sideways_rest)
     guard._phone = was_phone
     _done()
