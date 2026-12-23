@@ -3,7 +3,8 @@ extends SceneTree
 ## Headless harness for typing on a phone held upright (LLM-1410): the talk
 ## panel is all talk until a tap on it opens the phone's own keyboard, with the
 ## input row just above it; a message sent, or the keyboard put away, brings
-## the talk back. The keyboard's height is set here, as no browser reports it.
+## the talk back. The keyboard's height and its Enter key are set here, as no
+## browser reports them.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/phone_typing_test.gd
@@ -29,11 +30,12 @@ const TESTS := [
     "_test_tap_on_the_talk_types",
     "_test_drag_header_and_buttons_do_not_type",
     "_test_panel_keeps_above_the_keyboard",
+    "_test_newest_line_shows_when_the_keyboard_comes_late",
     "_test_without_a_room",
     "_test_send_brings_the_talk_back",
     "_test_touches_while_typing",
     "_test_enter_sends",
-    "_test_enter_rule",
+    "_test_pasted_line_break_does_not_send",
     "_test_keyboard_put_away_keeps_the_draft",
     "_test_unreported_keyboard_is_guessed",
     "_test_page_made_shorter_is_not_guessed",
@@ -46,6 +48,7 @@ var _guard: Node = null
 var _panel_script: GDScript = null
 var _talk: CanvasLayer = null
 var _covered := 0.0
+var _enter: Variant = null
 var _failures := 0
 var _checks := 0
 var _completed := {}
@@ -99,9 +102,11 @@ func _open() -> void:
     root.size = UPRIGHT
     _guard._apply_base()
     _covered = 0.0
+    _enter = null
     _talk = _panel_script.new()
     root.add_child(_talk)
     _talk.keyboard_share = func() -> float: return _covered
+    _talk.keyboard_enter = _take_enter
     _talk._persisted_panel_height = 0.0
     _talk.is_open = true
     _talk.sheet_anchor.visible = true
@@ -110,6 +115,20 @@ func _open() -> void:
         _talk._append_log_line("John Ellis", "Line %d of the evening's talk at the counter." % i)
     _talk.set_room_bottom(ROOM_BOTTOM)
     await _settle()
+
+
+func _take_enter() -> Variant:
+    var text: Variant = _enter
+    _enter = null
+    return text
+
+
+func _move(at: Vector2) -> void:
+    var event := InputEventMouseMotion.new()
+    event.button_mask = MOUSE_BUTTON_MASK_LEFT
+    event.position = at
+    event.global_position = at
+    root.push_input(event, true)
 
 
 func _button(at: Vector2, pressed: bool) -> void:
@@ -184,6 +203,19 @@ func _test_drag_header_and_buttons_do_not_type() -> void:
     _button(at + Vector2(0, 60), false)
     await _settle()
     _check("a drag", _talk.typing, false)
+    _button(at, true)
+    _move(at + Vector2(0, 60))
+    _move(at + Vector2(0, 2))
+    _button(at, false)
+    await _settle()
+    _check("a drag that comes back", _talk.typing, false)
+    _button(at, true)
+    _move(at + Vector2(0, 6))
+    _button(at + Vector2(0, 6), false)
+    await _settle()
+    _check("an unsteady finger still taps", _talk.typing, true)
+    _talk._stop_typing()
+    await _settle()
     _tap(_talk.header_row.get_global_rect().position + Vector2(4, 4))
     await _settle()
     _check("the header", _talk.typing, false)
@@ -210,6 +242,29 @@ func _test_panel_keeps_above_the_keyboard() -> void:
     await _settle()
     _check_near("a taller keyboard", _talk.talk_sheet.get_global_rect().end.y, _screen().y * 0.55)
     _completed["_test_panel_keeps_above_the_keyboard"] = true
+
+
+## A phone's keyboard slides up well after the tap. Once with a log that fits
+## while reading, once with a long one the player has scrolled back in.
+func _test_newest_line_shows_when_the_keyboard_comes_late() -> void:
+    var bar: ScrollBar = _talk.log_scroll.get_v_scroll_bar()
+    _talk.log_scroll.scroll_vertical = 0
+    await _start(0.0)
+    _covered = 0.4
+    await _settle()
+    _check_near("a long log", _talk.log_scroll.scroll_vertical + _talk.log_scroll.size.y, bar.max_value)
+    _talk._stop_typing()
+    while _talk.log_vbox.get_child_count() > 12:
+        _talk.log_vbox.get_child(0).free()
+    await _settle()
+    _check("the short log fits while reading", bar.max_value <= bar.page, true)
+    _covered = 0.0
+    await _start(0.0)
+    _covered = 0.4
+    await _settle()
+    _check("the short log no longer fits", bar.max_value > bar.page, true)
+    _check_near("a short log", _talk.log_scroll.scroll_vertical + _talk.log_scroll.size.y, bar.max_value)
+    _completed["_test_newest_line_shows_when_the_keyboard_comes_late"] = true
 
 
 func _test_without_a_room() -> void:
@@ -261,13 +316,14 @@ func _test_enter_sends() -> void:
     root.push_text_input("A cup of ale")
     await _settle()
     _check("typed, not sent", [_talk.typing, _talk.speech_input.text], [true, "A cup of ale"])
-    root.push_text_input("A cup\n of ale")
+    # The browser's copy at the key press, though the field has not caught up.
+    _enter = "A cup of ale please"
     await _settle()
-    _check("Enter sends the line whole", [_talk.sent, _said().contains("“A cup of ale”")], [["A cup of ale"], true])
+    _check("Enter sends the line whole", [_talk.sent, _said().contains("“A cup of ale please”")], [["A cup of ale please"], true])
     _check("Enter ends the typing", [_talk.typing, _talk.speech_input.text], [false, ""])
     var lines: int = _talk.log_vbox.get_child_count()
     await _start()
-    root.push_text_input("\n")
+    _enter = ""
     await _settle()
     _check("Enter on nothing says nothing", [_talk.log_vbox.get_child_count(), _talk.sent.size(), _talk.typing, _talk.speech_input.text], [lines, 1, false, ""])
     # A long message wraps, and the field grows with it.
@@ -280,11 +336,12 @@ func _test_enter_sends() -> void:
     _completed["_test_enter_sends"] = true
 
 
-func _test_enter_rule() -> void:
-    for c in [["ale", "ale\n", true], ["", "\n", true], ["an ale", "an\n ale", true], ["teh", "the ale\n", true],
-            ["ale", "ales", false], ["", "one\ntwo", false], ["one\ntwo", "one\ntwos", false], ["one\ntwo", "one\ntwo\n", true]]:
-        _check("%s -> %s" % [c[0].c_escape(), c[1].c_escape()], _talk.is_enter(c[0], c[1]), c[2])
-    _completed["_test_enter_rule"] = true
+func _test_pasted_line_break_does_not_send() -> void:
+    await _start()
+    root.push_text_input("Two ales\n")
+    await _settle()
+    _check("pasted, not sent", [_talk.sent, _talk.typing, _talk.speech_input.text], [[], true, "Two ales\n"])
+    _completed["_test_pasted_line_break_does_not_send"] = true
 
 
 func _test_keyboard_put_away_keeps_the_draft() -> void:
@@ -313,6 +370,15 @@ func _test_unreported_keyboard_is_guessed() -> void:
     await _wait(1.0)
     _check("still typing", _talk.typing, true)
     _check_near("guessed", _talk.talk_sheet.get_global_rect().end.y, _screen().y * (1.0 - PhoneKeyboard.GUESS_SHARE))
+    # No report means the keyboard's going is not seen; a tap on the talk is
+    # the way back.
+    root.push_text_input("Is there stew")
+    _tap(_middle(_talk.log_scroll))
+    await _settle()
+    _check("a tap ends it, the draft kept", [_talk.typing, _talk.tap_hint.text], [false, "Is there stew"])
+    _check_near("the full height again", _talk.talk_sheet.get_global_rect().end.y, _screen().y)
+    await _start(0.0)
+    await _wait(1.0)
     _covered = 0.35
     await _settle()
     _check_near("a late report wins", _talk.talk_sheet.get_global_rect().end.y, _screen().y * 0.65)
@@ -321,10 +387,14 @@ func _test_unreported_keyboard_is_guessed() -> void:
 
 func _test_page_made_shorter_is_not_guessed() -> void:
     await _start(0.0)
+    root.push_text_input("Is there stew")
     root.size = Vector2i(UPRIGHT.x, 1000)
     await _wait(1.0)
     _check("still typing", _talk.typing, true)
     _check_near("the panel is at the page's end", _talk.talk_sheet.get_global_rect().end.y, _screen().y)
+    root.size = UPRIGHT
+    await _wait(0.5)
+    _check("the page is whole again: reading, the draft kept", [_talk.typing, _talk.tap_hint.text], [false, "Is there stew"])
     _completed["_test_page_made_shorter_is_not_guessed"] = true
 
 

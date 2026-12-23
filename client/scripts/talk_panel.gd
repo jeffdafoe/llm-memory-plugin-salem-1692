@@ -228,7 +228,7 @@ signal repair_offered(offer: Dictionary, walked_to: String)
 # when an explicit follow-the-bottom path runs (e.g. open(), or a new
 # speech entry while was_at_bottom).
 var log_stick_bottom: bool = true
-const LOG_STICK_BOTTOM_THRESHOLD: int = 24
+const LOG_STICK_BOTTOM_THRESHOLD := 24.0
 
 var refresh_timer: Timer
 var http_me: HTTPRequest
@@ -304,17 +304,16 @@ var tap_to_type := false
 var typing := false
 # "Tap to speak", or the words not sent yet.
 var tap_hint: Label = null
-# How the keyboard's height is read. A test sets its own.
+# How the keyboard's height and its Enter key are read. A test sets its own.
 var keyboard_share := PhoneKeyboard.share
+var keyboard_enter := PhoneKeyboard.take_enter
 # The share of the screen the keyboard covers, as last laid out.
 var _keyboard_covers := 0.0
-# Whether the browser has reported this keyboard, how long none has been
-# reported, and the window's height before it opened.
+# Whether the browser has shown this keyboard, by its height or by a shorter
+# page, how long it has not, and the window's height before it opened.
 var _keyboard_seen := false
 var _keyboard_missing := 0.0
 var _window_height_at_rest := 0
-# The field's text before the last change, to tell the Enter key by.
-var _text_before := ""
 # Where a press on the talk landed, Vector2.INF with none.
 var _talk_press := Vector2.INF
 # A finger that moved further than this has scrolled, not tapped.
@@ -912,7 +911,7 @@ func _build_input(parent: Control) -> void:
 
     # The phone's keyboard sets the whole text, which is text_set, not
     # text_changed.
-    speech_input.text_set.connect(_on_speech_text_set)
+    speech_input.text_set.connect(_fit_speech_input)
 
     if OrientationGuard.is_touch():
         _build_own_keyboard(parent, row)
@@ -2296,7 +2295,7 @@ func _is_log_near_bottom() -> bool:
     if bar == null:
         return true
 
-    return bar.value >= bar.max_value - bar.page - 24.0
+    return bar.value >= bar.max_value - bar.page - LOG_STICK_BOTTOM_THRESHOLD
 
 
 func _scroll_log_to_bottom_deferred() -> void:
@@ -2353,8 +2352,7 @@ func _on_log_scroll_gui_input(event: InputEvent) -> void:
     bar = log_scroll.get_v_scroll_bar()
     if not is_instance_valid(bar):
         return
-    var distance_from_bottom: int = int(bar.max_value) - log_scroll.scroll_vertical
-    log_stick_bottom = distance_from_bottom <= LOG_STICK_BOTTOM_THRESHOLD
+    log_stick_bottom = _is_log_near_bottom()
 
 
 func _update_launcher_text() -> void:
@@ -2456,6 +2454,10 @@ func _on_talk_sheet_gui_input(event: InputEvent) -> void:
     if not tap_to_type or village_tab_active:
         _talk_press = Vector2.INF
         return
+    if event is InputEventMouseMotion and _talk_press.is_finite() \
+            and event.global_position.distance_to(_talk_press) > TAP_SLACK:
+        _talk_press = Vector2.INF
+        return
     if not (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT):
         return
     if typing:
@@ -2481,7 +2483,7 @@ func _start_typing() -> void:
     _keyboard_seen = false
     _keyboard_missing = 0.0
     _window_height_at_rest = get_window().size.y
-    _text_before = speech_input.text
+    PhoneKeyboard.begin()
     _update_rows()
     speech_input.set_caret_line(speech_input.get_line_count() - 1)
     speech_input.set_caret_column(speech_input.get_line(speech_input.get_caret_line()).length())
@@ -2495,6 +2497,7 @@ func _stop_typing() -> void:
     if not typing:
         return
     typing = false
+    PhoneKeyboard.end()
     _keyboard_covers = 0.0
     # Losing the focus puts the phone's keyboard away.
     if speech_input.has_focus():
@@ -2506,15 +2509,23 @@ func _stop_typing() -> void:
 
 
 func _process(delta: float) -> void:
-    if typing:
-        _follow_phone_keyboard(delta)
+    if not typing:
+        return
+    var entered: Variant = keyboard_enter.call()
+    if entered is String:
+        speech_input.text = entered
+        _send_current_text()
+        return
+    _follow_phone_keyboard(delta)
 
 
 ## Keep the panel above the phone's keyboard, and stop typing when the player
 ## puts the keyboard away.
 func _follow_phone_keyboard(delta: float) -> void:
     var covers: float = keyboard_share.call()
-    if covers > 0.0:
+    # Some browsers make the page itself shorter, which has made room already.
+    var shorter := get_window().size.y < _window_height_at_rest * (1.0 - PhoneKeyboard.MIN_SHARE)
+    if covers > 0.0 or shorter:
         _keyboard_seen = true
         _keyboard_missing = 0.0
     else:
@@ -2523,39 +2534,13 @@ func _follow_phone_keyboard(delta: float) -> void:
             if _keyboard_missing >= KEYBOARD_GONE_SEC:
                 _stop_typing()
             return
-        # A browser that makes the page shorter instead has made room already.
-        if _keyboard_missing < KEYBOARD_GUESS_SEC or get_window().size.y < _window_height_at_rest:
+        if _keyboard_missing < KEYBOARD_GUESS_SEC:
             return
         covers = PhoneKeyboard.GUESS_SHARE
     if absf(covers - _keyboard_covers) > 0.002:
         _keyboard_covers = covers
         _update_responsive_layout()
-
-
-## The phone's keyboard put a new text in the field. Its Enter key only adds a
-## line break there, so a line break typed by itself, or at the end, sends.
-func _on_speech_text_set() -> void:
-    _fit_speech_input()
-    var before := _text_before
-    _text_before = speech_input.text
-    if typing and is_enter(before, speech_input.text):
-        # After the keyboard's own handling of this change is done.
-        _send_on_enter.call_deferred(before)
-
-
-static func is_enter(before: String, now: String) -> bool:
-    if now.count("\n") != before.count("\n") + 1:
-        return false
-    return now.length() == before.length() + 1 or now.ends_with("\n")
-
-
-func _send_on_enter(before: String) -> void:
-    if not typing:
-        return
-    # Enter in the middle of the line leaves no break behind in the message.
-    if speech_input.text.length() == before.length() + 1:
-        speech_input.text = before
-    _send_current_text()
+        _scroll_log_to_bottom_deferred()
 
 
 func _show_own_keyboard() -> void:
