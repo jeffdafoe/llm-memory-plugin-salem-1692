@@ -4,10 +4,10 @@ all:
       ansible_connection: local
       ansible_python_interpreter: /usr/bin/python3
   vars:
-    deploy_environment: production
     project_root: /var/www/llm-memory-salem-1692
-    server_name: zbbs.llm-memory.net
-    village_server_name: village.llm-memory.net
+    # The host names are not here: each deploy resets this file to the one in git.
+    # village_server_name, and retired_server_name on a server that has one, are in
+    # infrastructure/local-secrets.yml (tasks/load-secrets.yml).
     deploy_branch: main
     database_name: salem
     database_user: salem

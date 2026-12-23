@@ -1,4 +1,6 @@
-# {{ server_name }}
+# {{ retired_server_name }}
+# Only for a server that sets retired_server_name in local-secrets.yml: a host
+# name the village had before. A new install has none and does not get this site.
 # Retired: the village has its own host (site-village.conf.j2). Do not add a
 # proxy_pass to the engine here. The request limits are in the village site
 # only, so a second way in would go around them (LLM-1449).
@@ -6,17 +8,17 @@
 # HTTP → HTTPS redirect
 server {
     listen 80;
-    server_name {{ server_name }};
+    server_name {{ retired_server_name }};
     return 301 https://$host$request_uri;
 }
 
 # HTTPS
 server {
     listen 443 ssl;
-    server_name {{ server_name }};
+    server_name {{ retired_server_name }};
 
-    ssl_certificate /etc/letsencrypt/live/{{ server_name }}/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/{{ server_name }}/privkey.pem;
+    ssl_certificate /etc/letsencrypt/live/{{ retired_server_name }}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/{{ retired_server_name }}/privkey.pem;
     include /etc/letsencrypt/options-ssl-nginx.conf;
     ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
 
@@ -29,11 +31,7 @@ server {
     # Always to the front page. The old paths mean nothing on the village host:
     # /village/ would get the village page there, but not its build files.
     location / {
-{% if village_server_name is defined %}
         return 301 https://{{ village_server_name }}/;
-{% else %}
-        return 410;
-{% endif %}
     }
 
     # Security headers

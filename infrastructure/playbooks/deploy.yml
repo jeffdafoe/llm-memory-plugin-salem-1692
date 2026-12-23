@@ -27,7 +27,7 @@
   tasks:
     - name: Display deployment info
       debug:
-        msg: "Deploying to {{ deploy_environment }} environment"
+        msg: "Deploying {{ village_server_name }}"
 
     # Git pull is handled by deploy.sh before Ansible runs.
     # Ansible just syncs from repo_root (/opt/zbbs) to project_root (/var/www/zbbs).
@@ -440,6 +440,9 @@
     # migrations. The migration runner below assumes migrations_applied already
     # exists; schema.sql creates it (empty) along with all baseline tables. On an
     # existing database that table is present, so this is skipped entirely.
+    # seed.sql adds the rows that the engine cannot start without. Both load in one
+    # transaction: half a baseline would have migrations_applied in it, and the next
+    # run would then skip the rest.
     - name: Check whether the schema baseline has been applied
       shell: |
         sudo -u postgres psql -d {{ database_name }} -tAc "SELECT to_regclass('public.migrations_applied') IS NOT NULL;"
@@ -448,7 +451,8 @@
 
     - name: Load schema baseline on a fresh database
       shell: |
-        sudo -u postgres psql -d {{ database_name }} -v ON_ERROR_STOP=1 -f "{{ project_root }}/migrations/schema.sql"
+        sudo -u postgres psql -d {{ database_name }} -v ON_ERROR_STOP=1 --single-transaction \
+          -f "{{ project_root }}/migrations/schema.sql" -f "{{ project_root }}/migrations/seed.sql"
       when:
         - run_migrations | default(false) | bool
         - baseline_present.stdout | trim != 't'
@@ -529,6 +533,20 @@
         label: "{{ item.path | basename }}"
       when: run_migrations | default(false) | bool
 
+    # The baseline and the migrations run as postgres, so postgres owns the tables
+    # and the engine's user has no rights on them by itself (LLM-1470). The default
+    # privileges cover a table that postgres makes later, outside a deploy.
+    - name: Give the engine's database user its rights
+      shell: |
+        sudo -u postgres psql -d {{ database_name }} -v ON_ERROR_STOP=1 -c "
+          GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO {{ database_user }};
+          GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO {{ database_user }};
+          ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO {{ database_user }};
+          ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO {{ database_user }};
+        "
+      changed_when: false
+      when: run_migrations | default(false) | bool
+
     # Promote the freshly-built binary into place NOW — only after every migration
     # has applied for real. The build wrote engine/salem.new (staging); this moves
     # it onto engine/salem, which ExecStart runs. mv on the same filesystem is an
@@ -578,6 +596,14 @@
         enabled: yes
         state: restarted
 
+    # Before the copy below, which reads it. It is empty on a new server.
+    - name: Create persistent tilesets directory
+      file:
+        path: "{{ project_root }}/tilesets"
+        state: directory
+        owner: root
+        mode: "0755"
+
     # Copy persistent commercial tilesets into client project before Godot export.
     # These files are gitignored and deployed manually via scp.
     # The Godot export packs them into the .pck file.
@@ -611,16 +637,8 @@
         --export-release "Web" dist/index.html
       environment:
         GODOT_SILENCE_ROOT_WARNING: "1"
-      when: deploy_environment == 'production'
 
     # Sync repo tilesets to persistent tilesets directory (no --delete so purchased assets survive)
-    - name: Create persistent tilesets directory
-      file:
-        path: "{{ project_root }}/tilesets"
-        state: directory
-        owner: root
-        mode: "0755"
-
     - name: Sync free tilesets to persistent location
       synchronize:
         src: "{{ project_root }}/client/assets/tilesets/"
@@ -628,22 +646,24 @@
       delegate_to: "{{ inventory_hostname }}"
 
     # Nginx
-    - name: Deploy nginx site configuration
+    # Only on a server where the village had another host name before.
+    - name: Deploy the retired site's nginx configuration
       template:
-        src: "../roles/nginx/templates/{{ 'site-development.conf.j2' if deploy_environment == 'development' else 'site-production.conf.j2' }}"
+        src: "../roles/nginx/templates/site-retired.conf.j2"
         dest: "/etc/nginx/sites-available/{{ project_name }}.conf"
+      when: retired_server_name | default('') | length > 0
 
-    - name: Enable nginx site
+    - name: Enable the retired site
       file:
         src: "/etc/nginx/sites-available/{{ project_name }}.conf"
         dest: "/etc/nginx/sites-enabled/{{ project_name }}.conf"
         state: link
+      when: retired_server_name | default('') | length > 0
 
     - name: Deploy village nginx configuration
       template:
         src: "../roles/nginx/templates/site-village.conf.j2"
         dest: "/etc/nginx/sites-available/{{ village_server_name }}.conf"
-      when: village_server_name is defined
 
     - name: Enable village nginx site
       file:
@@ -651,7 +671,6 @@
         dest: "/etc/nginx/sites-enabled/{{ village_server_name }}.conf"
         state: link
         force: yes
-      when: village_server_name is defined
 
     - name: Reload nginx
       service:
@@ -660,7 +679,7 @@
 
     - name: Display deployment complete message
       debug:
-        msg: "Deploy complete! Environment: {{ deploy_environment }}, Branch: {{ deploy_branch | default('main') }}"
+        msg: "Deploy complete! Village: https://{{ village_server_name }}/, Branch: {{ deploy_branch | default('main') }}"
 
     # What the stop actually cost (LLM-404). A deploy that discarded hours of
     # village must not read like a clean one, so the engine's own shutdown-summary

@@ -7,7 +7,7 @@ set -e
 #   Deploy only: sudo bash /opt/llm-memory-salem-1692/deploy.sh
 
 echo -e "\033[1;36m==================================="
-echo "  ZBBS Installer"
+echo "  Salem 1692 Installer"
 echo -e "===================================\033[0m"
 echo
 
@@ -17,13 +17,20 @@ if [ "$EUID" -ne 0 ]; then
     exit 1
 fi
 
+# The same lock as deploy.sh: one deploy, install or reinstall at a time.
+exec 9>/run/salem-deploy.lock
+if ! flock -n 9; then
+    echo "Another salem deploy, install or reinstall is running"
+    exit 1
+fi
+
 # Install dependencies
 echo -e "\033[1m[1/4] Installing system dependencies...\033[0m"
 apt update
 apt install -y git ansible curl
 
 # Clone repository
-echo -e "\033[1m[2/4] Cloning ZBBS repository...\033[0m"
+echo -e "\033[1m[2/4] Cloning repository...\033[0m"
 if [ -d "/opt/llm-memory-salem-1692/.git" ]; then
     echo "Git repo exists. Pulling latest..."
     cd /opt/llm-memory-salem-1692

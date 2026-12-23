@@ -1,0 +1,68 @@
+---
+# Get the certificate of the village host from Let's Encrypt, through nginx.
+# certbot adds a temporary location to the running nginx for the check, so nginx
+# keeps port 80, and it renews the certificate the same way.
+#
+# llm-memory-api's install does the same for its own host. Both can run on one
+# server: each leaves what the other made as it is.
+
+- name: Install certbot
+  apt:
+    name:
+      - certbot
+      - python3-certbot-nginx
+      # The village site needs the certificate, so nginx must be here before the
+      # site is. The package's default site is enough for the check.
+      - nginx
+    state: present
+
+- name: Ensure nginx is running for the check
+  service:
+    name: nginx
+    state: started
+    enabled: yes
+
+- name: Check if the certificate exists
+  stat:
+    path: "/etc/letsencrypt/live/{{ village_server_name }}/fullchain.pem"
+  register: village_cert
+
+- name: Get the certificate
+  command: >
+    certbot certonly --nginx
+    --non-interactive --agree-tos
+    --email {{ certbot_email }}
+    --cert-name {{ village_server_name }}
+    -d {{ village_server_name }}
+  when: not village_cert.stat.exists
+
+# The site includes this file. It comes with the certbot package installed above.
+- name: Ensure the Let's Encrypt SSL options file exists
+  copy:
+    src: /usr/lib/python3/dist-packages/certbot_nginx/_internal/tls_configs/options-ssl-nginx.conf
+    dest: /etc/letsencrypt/options-ssl-nginx.conf
+    remote_src: yes
+    force: no
+    mode: '0644'
+
+- name: Ensure the DH parameters file exists
+  command: openssl dhparam -out /etc/letsencrypt/ssl-dhparams.pem 2048
+  args:
+    creates: /etc/letsencrypt/ssl-dhparams.pem
+
+# nginx reads a certificate only when it starts or reloads. certbot runs every
+# script in this directory after it renews one.
+- name: Reload nginx after each renewal
+  copy:
+    dest: /etc/letsencrypt/renewal-hooks/deploy/reload-nginx
+    force: no
+    mode: '0755'
+    content: |
+      #!/bin/sh
+      systemctl reload nginx
+
+- name: Ensure the certbot renewal timer is on
+  systemd:
+    name: certbot.timer
+    state: started
+    enabled: yes

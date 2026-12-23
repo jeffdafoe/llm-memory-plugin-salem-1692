@@ -1,0 +1,21 @@
+# Runs install.sh and types the answers, for .github/workflows/fresh-install.yml.
+# Ansible's prompts read only from a terminal, so the answers cannot be piped in.
+
+# No limit on one step: the Godot templates are a download of over 1 GB.
+set timeout -1
+
+spawn bash $env(REPO)/install.sh
+
+expect "Host name of the village*:"
+send "$env(HOST)\r"
+expect "Email address for Let's Encrypt*:"
+send "ci@example.com\r"
+# A blank answer: the install makes a password.
+expect "PostgreSQL password for*:"
+send "\r"
+expect "API key of the salem-engine account*:"
+send "ci-engine-key\r"
+
+expect eof
+# wait returns {pid spawn_id os_error exit_status}.
+exit [lindex [wait] 3]
