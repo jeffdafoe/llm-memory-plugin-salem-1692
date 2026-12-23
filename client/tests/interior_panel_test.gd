@@ -138,7 +138,7 @@ const TESTS := [
     "_test_bar_flap",
     "_test_keeper_comes_and_goes_by_the_flap",
     "_test_inn_keeper_goes_round_the_desk",
-    "_test_keeper_leaves_from_anywhere_round_the_counter",
+    "_test_keeper_leaves_mid_walk_round_the_counter",
     "_test_near_door_kept_open_by_keeper",
     "_test_magistrate_comes_and_goes",
     "_test_magistrate_out_on_one_clock",
@@ -6507,13 +6507,12 @@ func _test_inn_keeper_goes_round_the_desk() -> void:
     _done()
 
 
-## LLM-1482: wherever a keeper is caught, on the way in or out by the front door or
-## the stairs or to any square they walk to, the way on to their place, the front
-## door and the stairs crosses no counter. Were there ever no way, the walk would
-## be a straight line, and one across the counter fails here. Every stretch is
-## checked whole, not by the frame. The counters are what stands on the floor, two
+## LLM-1482: a keeper caught on the way in or out by the front door or the stairs,
+## or to any square they walk to (nine points along each leg), has a way over the
+## plan on to their place, the front door and the stairs, and it crosses no
+## counter. Every stretch of it is checked whole, not by the frame. The counters are what stands on the floor, two
 ## pixels in from their ends: feet may brush a corner they are caught close to.
-func _test_keeper_leaves_from_anywhere_round_the_counter() -> void:
+func _test_keeper_leaves_mid_walk_round_the_counter() -> void:
     for room_and_counter in [[INN, Rect2(22, 78, 44, 10)], [_sid, Rect2(244, 78, 22, 27)]]:
         var sid: String = room_and_counter[0]
         var counter: Rect2 = room_and_counter[1]
@@ -6540,7 +6539,15 @@ func _test_keeper_leaves_from_anywhere_round_the_counter() -> void:
                 for step in 9:
                     caught[(walk[i - 1] as Vector2).lerp(walk[i], step / 8.0)] = true
         var wrong: Array = []
+        var no_way: Array = []
         for at in caught:
+            # Between the Inn's stairs and her place she goes on to it first.
+            var start := InteriorRooms.square_under(at)
+            if sid == INN and not InteriorRooms.keeper_walkable(room, start):
+                start = room["keeper"]["square"]
+            for square in [room["keeper"]["square"], room["door"]["square"], room["keeper_door"]["square"] + Vector2i.DOWN]:
+                if InteriorRooms.keeper_path(room, start, square).is_empty():
+                    no_way.append("%s to %s" % [at, square])
             for goal in goals:
                 var from: Vector2 = at
                 for point in _way_on(at, goal):
@@ -6548,7 +6555,8 @@ func _test_keeper_leaves_from_anywhere_round_the_counter() -> void:
                         wrong.append("%s to %s" % [at, goal])
                         break
                     from = point
-        _check("%s: from anywhere, round the counter" % room["title"], wrong.slice(0, 5), [])
+        _check("%s: always a way" % room["title"], no_way.slice(0, 5), [])
+        _check("%s: round the counter" % room["title"], wrong.slice(0, 5), [])
         _check("%s: from many places" % room["title"], caught.size() > 100, true)
         if sid == INN:
             _check("at the desk's end, called upstairs: back along behind the desk",

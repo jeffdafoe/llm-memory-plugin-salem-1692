@@ -2394,7 +2394,8 @@ func _by_the_way_out(holder: Node2D, to: Vector2) -> void:
     if foot != to and not room.has("flap"):
         var home := _spot_point(room["keeper"])
         var behind := _keeper_points(from, home) + [home]
-        if _walk_seconds(from, behind + [to]) < _walk_seconds(from, way + [to]):
+        if not InteriorRooms.keeper_path(room, InteriorRooms.square_under(from), room["keeper"]["square"]).is_empty() \
+                and _walk_seconds(from, behind + [to]) < _walk_seconds(from, way + [to]):
             way = behind
     holder.set_meta("via", way)
 
