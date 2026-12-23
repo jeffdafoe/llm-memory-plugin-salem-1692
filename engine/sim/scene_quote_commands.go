@@ -351,8 +351,8 @@ func SceneQuoteCreate(
 			if targetBuyerID != "" && !BundleOpenTo(resolvedLines, consumerIDs, targetBuyerID) {
 				target := actorDisplayName(w, targetBuyerID)
 				return nil, fmt.Errorf(
-					"a bundle can only be bought by someone it is for, and %s is not in consumers — add %s to consumers, or leave consumers out.",
-					target, target,
+					"a bundle can only be bought by someone it is for, and %s is not in consumers — add %s to consumers, or leave consumers out and let %s name who gets it when paying.",
+					target, target, target,
 				)
 			}
 

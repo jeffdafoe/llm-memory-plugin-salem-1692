@@ -17,7 +17,7 @@ func TestRenderBundleTake_NamesTheGoods(t *testing.T) {
 		t.Errorf("buyer line = %q, want %q", got, want)
 	}
 	seller := sim.ServeHandoverWarrantReason{Amount: 8, ConsumeNow: true, Lines: lines}
-	if got, want := renderServeHandoverWarrantLine(1, "Elizabeth Ellis", seller, nil),
+	if got, want := renderServeHandoverWarrantLine(1, "Elizabeth Ellis", seller, nil, nil),
 		"1. Elizabeth Ellis paid you 8 coins for 1 porridge and 1 fried_meat, to eat here now. Nothing is left to hand over; answer them with a word.\n"; got != want {
 		t.Errorf("seller line = %q, want %q", got, want)
 	}

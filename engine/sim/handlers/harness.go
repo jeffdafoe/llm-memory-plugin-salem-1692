@@ -2247,6 +2247,26 @@ func dealGoods(item string, qty int, r sim.PayWithItemResult) string {
 	return fmt.Sprintf("%d %s", qty, item)
 }
 
+// receiversNote tells the payer who has the goods when they were not for the payer
+// alone (LLM-1520). "" when they were, or when they are still to be made.
+func receiversNote(r sim.PayWithItemResult) string {
+	if len(r.Receivers) == 0 || r.Commissioned {
+		return ""
+	}
+	who, has := strings.Join(r.Receivers, " and "), "has"
+	if len(r.Receivers) > 1 {
+		has = "have"
+	}
+	switch {
+	case r.BuyerToo && r.TookHome:
+		return fmt.Sprintf(" Your share is in your pack, and %s %s theirs.", who, has)
+	case r.BuyerToo:
+		return fmt.Sprintf(" %s %s theirs too.", who, has)
+	default:
+		return fmt.Sprintf(" %s %s it now, not you.", who, has)
+	}
+}
+
 // settledPayContent composes the buyer's tool feedback for an instantly-
 // settled quote-take (ZBBS-HOME-436). The copy is light period voice
 // (ZBBS-HOME-421) with the functional tokens (done()) intact. Each sentence
@@ -2297,6 +2317,7 @@ func settledPayContent(args PayWithItemArgs, r sim.PayWithItemResult, clampNote 
 		fmt.Fprintf(&b, "[ok] Settled on the spot — %s hands over %s for nothing.", seller, goods)
 	}
 	b.WriteString(clampNote)
+	b.WriteString(receiversNote(r))
 	// ZBBS-WORK-409: an eat-here meal/drink keeps easing the need for MealMinutes
 	// after the first bite, but only while the buyer stays put — walking off
 	// deletes the dwell credit, wasting the food and the coins and leaving the
@@ -2350,7 +2371,7 @@ func settledPayContent(args PayWithItemArgs, r sim.PayWithItemResult, clampNote 
 			}
 		}
 	}
-	if r.TookHome {
+	if r.TookHome && len(r.Receivers) == 0 {
 		b.WriteString(" The goods are in your pack.")
 	}
 	switch {
