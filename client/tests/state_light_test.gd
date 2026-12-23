@@ -11,6 +11,9 @@ extends SceneTree
 ##  3. A lit building gets the one light painted for it (LLM-1343,
 ##     window_light.gd), in its row's colour, not round ones, and its roof is
 ##     not in it; its open door's light is there only while it is lit.
+##  4. The Bloomery's light is its furnace's (LLM-1479): it falls on the yard
+##     before the mouth and not behind the shed, and it is no round disc;
+##     its smoke is lit apart, by a light without the shed's shape in it.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --import
@@ -23,6 +26,7 @@ const TESTS := [
     "_test_changing_state_replaces_the_pair",
     "_test_a_building_gets_its_own_light",
     "_test_every_building_light",
+    "_test_the_bloomery_lights_its_yard",
     "_test_an_open_door_throws_light_only_when_lit",
 ]
 
@@ -31,7 +35,8 @@ const MEETING_HOUSE := "res://assets/structures/meeting_house.png"
 const ANCHORS := {"meeting_house": Vector2i(197, 407), "tavern": Vector2i(182, 310), "inn": Vector2i(180, 314),
     "workshop": Vector2i(142, 180), "mill": Vector2i(158, 239), "ironmaster_cottage": Vector2i(106, 124),
     "house_west_small": Vector2i(144, 181), "house_south_small": Vector2i(144, 181),
-    "house_west_medium": Vector2i(107, 189), "house_north_small": Vector2i(91, 172)}
+    "house_west_medium": Vector2i(107, 189), "house_north_small": Vector2i(91, 172),
+    "bloomery": Vector2i(102, 144)}
 
 var _world: Node2D = null
 var _failures := 0
@@ -142,7 +147,7 @@ func _test_a_building_gets_its_own_light() -> void:
 ## nothing on the roof, 12 px under its top edge in the columns over the anchor.
 func _test_every_building_light() -> void:
     var WindowLight: GDScript = load("res://scripts/window_light.gd")
-    _check("ten buildings", WindowLight.GLOWS.size() == 10)
+    _check("eleven buildings", WindowLight.GLOWS.size() == 11)
     for sheet in WindowLight.GLOWS:
         var glow: Image = (WindowLight.GLOWS[sheet]["glow"] as Texture2D).get_image()
         var art: Image = (load(sheet) as Texture2D).get_image()
@@ -168,11 +173,54 @@ func _test_every_building_light() -> void:
             _check("%s: the roof at x %d is dark" % [sheet, x], _alpha(glow, Vector2i(x, y + 12) + shift) < 0.02)
     _done()
 
-## The least the lit frame brightens any pixel of the 5 px square round (x, y).
+## From the furnace's mouth (its painter's mouth_offset): lit out over the yard
+## it faces, down and left, and not as far behind the shed, up and right.
+func _test_the_bloomery_lights_its_yard() -> void:
+    var WindowLight: GDScript = load("res://scripts/window_light.gd")
+    var spec: Dictionary = WindowLight.GLOWS["res://assets/structures/bloomery.png"]
+    var glow: Image = (spec["glow"] as Texture2D).get_image()
+    var mouth := Vector2i(-27, -6) - Vector2i(spec["glow_at"])
+    for out in [Vector2i(-24, 40), Vector2i(-40, 46)]:
+        _check("the yard %s from the mouth is lit" % out, _alpha(glow, mouth + out) > 0.25)
+        _check("as far behind it is dark", _alpha(glow, mouth - out * 2) < 0.02)
+    # The smoke before the shed takes a soft light of its own, not the one cut to
+    # the shed's shape; a lamp or a lantern still reaches it.
+    var shed := Node2D.new()
+    root.add_child(shed)
+    var haze: Node2D = load("res://scripts/chimney_smoke.gd").new()
+    haze.haze()
+    var lit := {"state": "lit", "sheet": "res://assets/structures/bloomery.png", "light": {"color": "#FFA050",
+        "radius": 150, "energy": 1.0, "offset_x": -27, "offset_y": -6, "flicker_amplitude": 0.18, "flicker_period_ms": 900}}
+    _world.attach_state_light(shed, lit)
+    _world.attach_state_light(shed, lit)
+    var lights := _lights(shed)
+    _check("two lights: the shed's and its smoke's", lights.size() == 2)
+    if lights.size() == 2:
+        _check("the first is the shed's, off the smoke",
+            lights[0].texture == spec["glow"] and lights[0].range_item_cull_mask & haze.light_mask == 0
+            and lights[0].range_item_cull_mask & shed.light_mask != 0)
+        _check("the second is the smoke's, on it only",
+            lights[1].texture == spec["haze"] and lights[1].range_item_cull_mask & haze.light_mask != 0
+            and lights[1].range_item_cull_mask & shed.light_mask == 0)
+        _check("both in the row's colour", lights[0].color == lights[1].color)
+        _check("both as bright", is_equal_approx(lights[0].energy, lights[1].energy))
+    _world.attach_state_light(shed, _lamp(0))
+    var lamp: PointLight2D = _lights(shed)[0]
+    _check("a lamp lights the shed and the smoke",
+        lamp.range_item_cull_mask & haze.light_mask != 0 and lamp.range_item_cull_mask & shed.light_mask != 0)
+    haze.free()
+    shed.free()
+    _done()
+
+## The least the lit frame brightens any pixel of the 5 px square round (x, y),
+## 0 unless the building is painted all over it: the import gives the clear
+## pixels round the Bloomery's sparks the sparks' colour.
 func _least_gain(art: Image, lit_x: int, x: int, y: int) -> float:
     var least := 1.0
     for dy in range(-2, 3):
         for dx in range(-2, 3):
+            if art.get_pixel(x + dx, y + dy).a == 0.0:
+                return 0.0
             var lit := art.get_pixel(lit_x + x + dx, y + dy)
             least = minf(least, lit.get_luminance() - art.get_pixel(x + dx, y + dy).get_luminance())
             if least <= 0.0:

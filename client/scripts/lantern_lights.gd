@@ -39,6 +39,7 @@ const HUNG_LIGHT_AT := Vector2(-20.0, -28.0)
 const HUNG_RADIUS_PX := 80.0
 
 const NightShadeScript = preload("res://scripts/night_shade.gd")
+const WindowLight := preload("res://scripts/window_light.gd")
 
 var world: Node2D = null
 ## Actor id -> engine unix time the lantern burns out.
@@ -128,6 +129,7 @@ func refresh(now_unix: float, night: float) -> void:
             light = PointLight2D.new()
             light.name = "Lantern"
             light.texture = world._get_light_gradient()
+            light.range_item_cull_mask = WindowLight.REACHES_SMOKE
             light.texture_scale = RADIUS_PX / 128.0
             light.color = COLOR
             if tent != null:

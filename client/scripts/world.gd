@@ -2893,7 +2893,8 @@ func _get_light_gradient() -> Texture2D:
 ## its offset: the double lamp post glows as two single lamps (LLM-1210).
 ##
 ## A lit building's light has the shape of what falls from its windows instead
-## (LLM-1343, window_light.gd); the row gives its colour, energy and flicker.
+## (LLM-1343, window_light.gd), the Bloomery's that of its furnace's fire
+## (LLM-1479); the row gives its colour, energy and flicker.
 func attach_state_light(container: Node2D, state_info: Dictionary) -> void:
     for child in container.get_children():
         if child is PointLight2D:
@@ -2912,7 +2913,13 @@ func _add_lights(container: Node2D, state_info: Dictionary) -> Array:
     if window_light != null:
         window_light.color = Color.html(str(light_data.get("color", "#FFAA55")))
         container.add_child(window_light)
-        return [_lamp_entry(window_light, light_data, WindowLightScript.ENERGY)]
+        var entries := [_lamp_entry(window_light, light_data, WindowLightScript.ENERGY)]
+        var haze_light: PointLight2D = WindowLightScript.for_haze(str(state_info.get("sheet", "")))
+        if haze_light != null:
+            haze_light.color = window_light.color
+            container.add_child(haze_light)
+            entries.append(_lamp_entry(haze_light, light_data, WindowLightScript.ENERGY))
+        return entries
 
     var pair_x: float = light_data.get("pair_offset_x", 0)
     if pair_x == 0.0:
@@ -2922,6 +2929,7 @@ func _add_lights(container: Node2D, state_info: Dictionary) -> Array:
 func _add_round_light(container: Node2D, light_data: Dictionary, shift_x: float) -> Dictionary:
     var light = PointLight2D.new()
     light.texture = _get_light_gradient()
+    light.range_item_cull_mask = WindowLightScript.REACHES_SMOKE
     var color_str: String = light_data.get("color", "#FFAA55")
     light.color = Color.html(color_str)
     # The gradient's transparent edge sits at 128px from center (256px texture,
