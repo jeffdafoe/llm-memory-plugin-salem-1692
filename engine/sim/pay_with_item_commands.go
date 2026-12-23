@@ -378,9 +378,9 @@ func PayWithItem(
 			// Reject the combination outright rather than silently dropping
 			// the goods.
 			if quoteID != 0 && len(payItems) > 0 {
-				return nil, errors.New(
+				return nil, forPlayer(errors.New(
 					"you can't pay a posted quote with goods — a quote is a coin price. Drop quote_id to make a barter offer, or drop the goods to take the quote.",
-				)
+				), "that price is asked in coins — pay it in coins, or make an offer of your own to pay with goods.")
 			}
 
 			buyer, ok := w.Actors[buyerID]
@@ -388,10 +388,10 @@ func PayWithItem(
 				return nil, fmt.Errorf("PayWithItem: buyer %q not in world", buyerID)
 			}
 			if buyer.MoveIntent != nil {
-				return nil, errors.New(
-					"you are walking — finish your move before making an offer. " +
+				return nil, forPlayer(errors.New(
+					"you are walking — finish your move before making an offer. "+
 						"Either offer BEFORE the move_to, or wait until you arrive.",
-				)
+				), "you are walking — make your offer when you have stopped.")
 			}
 			if buyer.CurrentHuddleID == "" {
 				return nil, errors.New(
@@ -578,9 +578,9 @@ func PayWithItem(
 			// the free-goods hole (ZBBS-HOME-391) — reject it. Coins-only,
 			// goods-only, and mixed all pass.
 			if amount == 0 && len(resolvedPayItems) == 0 {
-				return nil, errors.New(
+				return nil, forPlayer(errors.New(
 					"an offer must include coins or goods — set an amount, add pay_items, or both.",
-				)
+				), "offer some coins, some goods, or both.")
 			}
 
 			// Lodging-shape intake gates (ZBBS-WORK-343 + WORK-344). Both
@@ -764,9 +764,9 @@ func PayWithItem(
 				// refund can only give coins back — goods paid in food may be
 				// eaten before then.
 				if len(resolvedPayItems) > 0 {
-					return nil, errors.New(
+					return nil, forPlayer(errors.New(
 						"the wright's work is paid in coin — all now, or part now as a deposit and the rest when the job is done. Drop pay_items and put coins in amount.",
-					)
+					), "the wright's work is paid in coins only.")
 				}
 
 				// The work is on the BUYER's own business; a non-buyer consumer
@@ -885,9 +885,9 @@ func PayWithItem(
 					// booking refunds only the coin Amount (the Order carries no
 					// goods leg). ZBBS-HOME-403, narrowed by LLM-84.
 					if len(resolvedPayItems) > 0 && readyBy.After(orderDateUTC(at, w.Settings.Location)) {
-						return nil, errors.New(
+						return nil, forPlayer(errors.New(
 							"a room booked for a future night must be paid in coins — set an amount, or book it for tonight to pay with goods.",
-						)
+						), "a room for a later night is paid in coins only. A room for tonight can be paid with goods.")
 					}
 				}
 			}
@@ -981,16 +981,21 @@ func PayWithItem(
 			// blocking the buyer on the sweep's cadence. An offer for several goods
 			// clashes on any shared good (LLM-1316, standingOfferFor).
 			if e, shared := standingOfferFor(w, buyerID, sellerID, goods, consumeNow, parentID != 0, at); e != nil {
+				// A player cannot take an offer back; it lapses if it is not answered.
+				player := fmt.Sprintf(
+					"you already have an offer for %s before %s — wait for their answer before you make another.",
+					countedGoodsPhrase(w, e.SaleLines()), seller.DisplayName,
+				)
 				if len(goods) == 1 && len(e.Lines) == 0 {
-					return nil, fmt.Errorf(
+					return nil, forPlayer(fmt.Errorf(
 						"you already have an offer for %s before %s, awaiting their answer (offer id %d) — wait for their response, or withdraw_pay it before offering again.",
 						shared, seller.DisplayName, e.ID,
-					)
+					), player)
 				}
-				return nil, fmt.Errorf(
+				return nil, forPlayer(fmt.Errorf(
 					"you already have an offer for %s before %s, awaiting their answer (offer id %d), and this one asks for %s again — wait for their response, or withdraw_pay it first and then list everything you want in one offer.",
 					countedGoodsPhrase(w, e.SaleLines()), seller.DisplayName, e.ID, shared,
-				)
+				), player)
 			}
 
 			// Slow path: mint pending entry + emit PayOfferReceived.
@@ -1065,6 +1070,7 @@ func PayWithItem(
 				Lines:          cloneQuoteLines(lines),
 				Goods:          saleGoodsPhrase(w, kind, qty, lines),
 				PayItems:       cloneItemKindQtys(resolvedPayItems),
+				Payment:        formatPayment(w.ItemKinds, amount, resolvedPayItems),
 				QuoteID:        0,
 				ParentID:       parentRefForLineage,
 				Depth:          depth,
@@ -1257,6 +1263,24 @@ func offeredGoodRefusal(w *World, buyer, seller *Actor, kind ItemKind, sceneID S
 	// buying one's own crop back is not a case we support.
 	if IsOwnProduce(w.VillageObjects, buyer.WorkStructureID, buyer.RestockPolicy, kind) {
 		return ownProduceRefusal(w, kind)
+	}
+
+	// LLM-1485: a real buyer and a trader who has sold out. The LLM-293 guard
+	// below reads "deals in the good, named someone who can't supply it" as a
+	// seller with the trade backward. Live: Hannah bought both of the peddler's
+	// sacks of salt, asked for more, was told "you sell salt", concluded she had
+	// the trade backward and sent the same offer again. Not limited to a buyer
+	// whose policy lists the good, as that guard is: a peddler also brings an
+	// input that only the keeper's recipe names. For anyone but his own keeper
+	// the confinement steer is the truer answer: it says who has the goods now.
+	if none, soldOut := traderHasNone(buyer, seller, kind); none {
+		if steer := TradeErrandSteer(w.VillageObjects, w.Actors, buyer, seller, w.ItemKinds[kind]); steer != "" && !ActorTradeErrand(seller).Carter {
+			return errors.New(steer)
+		}
+		if soldOut {
+			return fmt.Errorf("%s has no %s left to sell.", seller.DisplayName, kind)
+		}
+		return fmt.Errorf("%s has no %s to sell.", seller.DisplayName, kind)
 	}
 
 	// LLM-293: general reverse-pay guard. The seller-side mistake that the
@@ -1812,6 +1836,7 @@ func runPayWithItemFastPath(
 		Amount:         amount,
 		Charged:        out.charged,                       // LLM-1015: the coin that actually moved
 		PayItems:       cloneItemKindQtys(entry.PayItems), // LLM-105: settled barter goods (audit)
+		Payment:        formatPayment(w.ItemKinds, entry.Amount, entry.PayItems),
 		TerminalState:  PayTerminalStateAccepted,
 		BuyerTookQuote: true, // ZBBS-WORK-420: this IS the instant quote-take path
 		IsGift:         entry.IsGift,
@@ -2337,6 +2362,7 @@ func acceptPendingOffer(w *World, seller *Actor, entry *PayLedgerEntry, at time.
 		Amount:         entry.Amount,
 		Charged:        out.charged,                       // LLM-1015: the coin that actually moved
 		PayItems:       cloneItemKindQtys(entry.PayItems), // LLM-105: settled barter goods (audit)
+		Payment:        formatPayment(w.ItemKinds, entry.Amount, entry.PayItems),
 		TerminalState:  PayTerminalStateAccepted,
 		IsGift:         entry.IsGift,
 		GivenAtOnce:    entry.GivenAtOnce,
@@ -2613,10 +2639,15 @@ func CounterPay(callerID ActorID, ledgerID LedgerID, counterAmount int, counterP
 				Lines:           cloneQuoteLines(entry.Lines),
 				Goods:           saleGoodsPhrase(w, entry.ItemKind, entry.Qty, entry.Lines),
 				CounterPayItems: cloneItemKindQtys(resolvedCounterItems),
-				Message:         normalizedMessage,
-				SceneID:         entry.SceneID,
-				HuddleID:        entry.HuddleID,
-				At:              at,
+				CounterPayment:  formatPayment(w.ItemKinds, counterAmount, resolvedCounterItems),
+
+				OriginalPayItems: cloneItemKindQtys(entry.PayItems),
+				OriginalPayment:  formatPayment(w.ItemKinds, entry.Amount, entry.PayItems),
+
+				Message:  normalizedMessage,
+				SceneID:  entry.SceneID,
+				HuddleID: entry.HuddleID,
+				At:       at,
 			}
 			w.emit(evt)
 
@@ -2828,6 +2859,41 @@ func reversePaySettleSteer(
 		return fmt.Sprintf("Their offer is waiting on you — settle it with accept_pay, offer id %d.", e.ID)
 	}
 	return "Wait for them to pay you. If you mean to buy this from them instead, they must post the offer first — ask them for it, then take it with pay_with_item."
+}
+
+// traderHasNone reports whether seller is a visiting trader who deals in kind and
+// has none of it now, so an offer to buy it from him has the direction right and
+// only the stock wrong. soldOut says that he is known to have had it: the good
+// his errand is about, or a carter's leg that is done. For the rest of a factor's
+// bale (seedFactorPack draws part of it at random) and a carter's leg still
+// ahead, only "none" is certain. A visitor who is a customer (a buyer's errand,
+// no errand, or a good the trader does not deal in) is not one: naming him as
+// seller is the reversed trade the LLM-293 guard answers.
+//
+// A carter's errand fields hold his current leg only, so his route is searched
+// for a sell leg to this buyer. The buyer matters: the same good was BOUGHT from
+// another keeper on the route, and she is a seller, not a buyer.
+func traderHasNone(buyer, seller *Actor, kind ItemKind) (none, soldOut bool) {
+	tr := ActorTradeErrand(seller)
+	if tr == nil || buyer == nil || seller.Inventory[kind] > 0 {
+		return false, false
+	}
+	if tr.Carter {
+		for _, leg := range tr.Legs {
+			if !leg.Buy && leg.Good == kind && leg.Keeper == buyer.ID {
+				none = true
+				soldOut = soldOut || leg.Done
+			}
+		}
+		return none, soldOut
+	}
+	if tr.Direction != TradeDirectionSell {
+		return false, false
+	}
+	if tr.Good == kind {
+		return true, true
+	}
+	return !tr.Peddler && factorCarries(kind), false
 }
 
 // counterpartyCanSupply reports whether `seller` (the actor a buyer named) could
@@ -3104,64 +3170,79 @@ func spokenForShortfall(w *World, holder *Actor, payItems []ItemKindQty) []ItemK
 // (depositChargeForEntry, as gate 11 does): the deposit when it will be honored,
 // else the full price (LLM-1127).
 func payOfferShortfall(w *World, buyer, seller *Actor, entry *PayLedgerEntry) error {
-	amount, qty := entry.Amount, entry.Qty
+	amount := entry.Amount
 	charge := depositChargeForEntry(w, seller, entry)
 	if !buyerCanAfford(buyer, charge) {
 		if charge < amount {
 			return depositShortfallError(buyer, charge)
 		}
-		// Name the quantity the purse actually covers at the offered unit price,
-		// so the model lowers the QUANTITY rather than just the coins
-		// (ZBBS-HOME-459). The old "offer fewer coins" steer pointed at the wrong
-		// lever: the buyer dropped coins, kept the quantity, and re-offered
-		// underpriced (the John Ellis 25-meat-on-248-coins case). amount>=1 here
-		// (buyerCanAfford passes any amount <= 0) and qty>=1 (validated upstream).
-		// Multiply before dividing to keep the floor honest; int64 guards the
-		// product against overflow on a 32-bit int build, clamped back into int
-		// range (code_review). SpendableCoins, not the raw wallet (LLM-644): the
-		// figure named must be the one the gate compared, or a proceeds-flush
-		// visitor is told he "has" coin the trade will still refuse.
-		spendable := buyer.SpendableCoins()
-		if len(entry.Lines) > 0 {
-			// Several goods under one price have no unit price to divide by.
-			return fmt.Errorf(
-				"insufficient coins (have %d to spend, need %d) — offer for fewer goods, or pay with goods you carry.",
-				spendable, amount,
-			)
+		err := coinShortfallError(buyer, entry)
+		if len(entry.PayItems) > 0 {
+			// The quantity it names is for coins alone, which this offer is not.
+			err = forPlayer(err, fmt.Sprintf("you have only %s to spend, and this offer takes %d.", coinsPhrase(max(buyer.SpendableCoins(), 0)), amount))
 		}
-		affordable64 := int64(spendable) * int64(qty) / int64(amount)
-		if affordable64 > int64(math.MaxInt32) {
-			affordable64 = int64(math.MaxInt32)
-		}
-		affordable := int(affordable64)
-		if affordable < 1 {
-			return fmt.Errorf(
-				"insufficient coins (have %d to spend, need %d) — you can't afford even one at this price; lower the quantity or pay with goods you carry.",
-				spendable, amount,
-			)
-		}
-		return fmt.Errorf(
-			"insufficient coins (have %d to spend, need %d) — at this price you can afford %d; lower the quantity or pay with goods you carry.",
-			spendable, amount, affordable,
-		)
+		return err
 	}
 	spokenFor := SpokenFor(w.ItemKinds, w.Recipes, LiveBarterHolder(w, buyer))
 	for _, pi := range entry.PayItems {
 		held := buyer.Inventory[pi.Kind]
 		if held < pi.Qty {
-			return fmt.Errorf(
+			player := fmt.Sprintf("you carry no %s.", goodNoun(w.ItemKinds, pi.Kind, 2))
+			if held > 0 {
+				player = fmt.Sprintf("you carry only %s, and this offer takes %d.", countGood(w.ItemKinds, pi.Kind, held), pi.Qty)
+			}
+			return forPlayer(fmt.Errorf(
 				"you don't have %s to offer (you carry %d) — offer goods you actually hold.",
 				countGood(w.ItemKinds, pi.Kind, pi.Qty), held,
-			)
+			), player)
 		}
 		if spare := SpareQty(buyer.Inventory, spokenFor, pi.Kind); spare < pi.Qty {
-			return fmt.Errorf(
+			return forPlayer(fmt.Errorf(
 				"you can spare only %d of your %s — %s. Offer goods you can spare.",
 				spare, countGood(w.ItemKinds, pi.Kind, held), spokenForClause(spokenFor[pi.Kind]),
-			)
+			), cannotTradeWords(w.ItemKinds, pi.Kind, held, spare, spokenFor[pi.Kind]))
 		}
 	}
 	return nil
+}
+
+// coinShortfallError refuses a buyer who cannot cover the price they named.
+func coinShortfallError(buyer *Actor, entry *PayLedgerEntry) error {
+	amount, qty := entry.Amount, entry.Qty
+	// Name the quantity the purse actually covers at the offered unit price,
+	// so the model lowers the QUANTITY rather than just the coins
+	// (ZBBS-HOME-459). The old "offer fewer coins" steer pointed at the wrong
+	// lever: the buyer dropped coins, kept the quantity, and re-offered
+	// underpriced (the John Ellis 25-meat-on-248-coins case). amount>=1 here
+	// (buyerCanAfford passes any amount <= 0) and qty>=1 (validated upstream).
+	// Multiply before dividing to keep the floor honest; int64 guards the
+	// product against overflow on a 32-bit int build, clamped back into int
+	// range (code_review). SpendableCoins, not the raw wallet (LLM-644): the
+	// figure named must be the one the gate compared, or a proceeds-flush
+	// visitor is told he "has" coin the trade will still refuse.
+	spendable := buyer.SpendableCoins()
+	if len(entry.Lines) > 0 {
+		// Several goods under one price have no unit price to divide by.
+		return fmt.Errorf(
+			"insufficient coins (have %d to spend, need %d) — offer for fewer goods, or pay with goods you carry.",
+			spendable, amount,
+		)
+	}
+	affordable64 := int64(spendable) * int64(qty) / int64(amount)
+	if affordable64 > int64(math.MaxInt32) {
+		affordable64 = int64(math.MaxInt32)
+	}
+	affordable := int(affordable64)
+	if affordable < 1 {
+		return fmt.Errorf(
+			"insufficient coins (have %d to spend, need %d) — you can't afford even one at this price; lower the quantity or pay with goods you carry.",
+			spendable, amount,
+		)
+	}
+	return fmt.Errorf(
+		"insufficient coins (have %d to spend, need %d) — at this price you can afford %d; lower the quantity or pay with goods you carry.",
+		spendable, amount, affordable,
+	)
 }
 
 // depositShortfallError refuses a buyer who cannot cover the deposit they named.
@@ -3241,7 +3322,7 @@ func resolvePayItems(w *World, actorID ActorID, tool string, payItems []PayItemI
 		// item lookup below — the plain unknown-item error would give no hint
 		// that the labor flow exists.
 		if isLaborToken(pi.Item) {
-			return nil, errors.New(laborTradeSteerMsg)
+			return nil, forPlayer(errors.New(laborTradeSteerMsg), "work is not something you can pay with — offer coins, or goods from your pack.")
 		}
 		// LLM-290: coins in a goods list are currency, not a good. The
 		// pay_with_item handler folds coin rows into `amount` before building
@@ -3249,25 +3330,25 @@ func resolvePayItems(w *World, actorID ActorID, tool string, payItems []PayItemI
 		// a future caller) carried one through — steer to the amount field
 		// BEFORE the item lookup, same posture as the labor steer above.
 		if IsCoinToken(pi.Item) {
-			return nil, errors.New(
+			return nil, forPlayer(errors.New(
 				"coins aren't a pay_items good — put the coin count in 'amount' instead; pay_items is for physical goods you carry.",
-			)
+			), "coins are not goods — count them with the coins you offer.")
 		}
 		// LLM-1043: an unknown name rejects the list; it never adds a kind.
 		// The message is tool-neutral because five verbs share this resolver.
 		kind, ok := resolveToolItemKind(w, actorID, tool, pi.Item)
 		if !ok {
 			logUnknownPayItemNames(w, actorID, tool, payItems[i+1:])
-			return nil, fmt.Errorf(
+			return nil, forPlayer(fmt.Errorf(
 				"unknown item kind %q — there is no such good. Name each good as the village knows it, the way your pack lists it.",
 				pi.Item,
-			)
+			), fmt.Sprintf("there is no such good as %q.", pi.Item))
 		}
 		if _, dup := seen[kind]; dup {
-			return nil, fmt.Errorf(
+			return nil, forPlayer(fmt.Errorf(
 				"%q appears more than once in pay_items — combine it into a single line.",
 				pi.Item,
-			)
+			), fmt.Sprintf("your offer names %s twice — put them together.", goodNoun(w.ItemKinds, kind, 2)))
 		}
 		// A "service" item is not a transferable good — its delivery is an
 		// effect bound to the SELLER's establishment (lodging grants a room
@@ -3277,18 +3358,18 @@ func resolvePayItems(w *World, actorID ActorID, tool string, payItems []PayItemI
 		// conversation hud-6c849d…). Applies to counter goods too — both
 		// directions resolve through here. ZBBS-HOME-424.
 		if itemHasCapability(w, kind, "service") {
-			return nil, fmt.Errorf(
+			return nil, forPlayer(fmt.Errorf(
 				"%q is a service, not a carryable good — it can't be offered as payment. Pay with coins or physical goods.",
 				pi.Item,
-			)
+			), fmt.Sprintf("you can't pay with %s — pay with coins, or goods from your pack.", saleGoodPhrase(w, kind, 1)))
 		}
 		// A player's tent is their shelter (LLM-798) — never handed over, in a
 		// payment, a barter or a gift. Both directions resolve through here.
 		if itemHasCapability(w, kind, CapabilityShelter) {
-			return nil, fmt.Errorf(
+			return nil, forPlayer(fmt.Errorf(
 				"%q is your shelter — it can't be traded or given away.",
 				pi.Item,
-			)
+			), fmt.Sprintf("you can't trade your %s — it is your shelter.", goodNoun(w.ItemKinds, kind, 1)))
 		}
 		// A non-portable consumable (porridge, stew, a poured drink — any
 		// EatHereOnly kind) is eaten where it's served and can't leave the
@@ -3302,10 +3383,10 @@ func resolvePayItems(w *World, actorID ActorID, tool string, payItems []PayItemI
 		// unknown kind is not consumable, so it passes here and rejects instead on
 		// the holdings shortfall — same posture as the service gate above. LLM-445.
 		if w.ItemKinds[kind].EatHereOnly() {
-			return nil, fmt.Errorf(
+			return nil, forPlayer(fmt.Errorf(
 				"%q is eaten where it's served and can't be carried off as payment — offer coins or a portable good in trade instead.",
 				pi.Item,
-			)
+			), fmt.Sprintf("you can't pay with %s — it is for eating or drinking where it is served.", goodNoun(w.ItemKinds, kind, 2)))
 		}
 		seen[kind] = struct{}{}
 		resolved = append(resolved, ItemKindQty{Kind: kind, Qty: pi.Qty})
@@ -3408,45 +3489,47 @@ func resolvePayConsumers(w *World, buyer *Actor, sellerID ActorID, names []strin
 // PayLedgerInResponseToWindow), and chain shape (parent has been
 // countered, hasn't already been answered).
 func validateInResponseTo(w *World, parentID LedgerID, buyerID, sellerID ActorID, at time.Time) error {
+	// What a player reads for every counter that is not his to answer, whatever the reason.
+	const notOpen = "that counter no longer stands — make a fresh offer."
 	parent, ok := w.PayLedger[parentID]
 	if !ok || parent == nil {
-		return fmt.Errorf(
+		return forPlayer(fmt.Errorf(
 			"in_response_to: parent ledger %d not found",
 			parentID,
-		)
+		), notOpen)
 	}
 	if parent.State != PayLedgerStateCountered {
-		return fmt.Errorf(
+		return forPlayer(fmt.Errorf(
 			"in_response_to: parent ledger %d is not countered (currently %s) — you can only respond to a counter.",
 			parentID, parent.State,
-		)
+		), notOpen)
 	}
 	if parent.BuyerID != buyerID {
-		return fmt.Errorf(
+		return forPlayer(fmt.Errorf(
 			"in_response_to: ledger %d isn't your offer — you can't respond to someone else's counter.",
 			parentID,
-		)
+		), notOpen)
 	}
 	if parent.SellerID != sellerID {
-		return fmt.Errorf(
+		return forPlayer(fmt.Errorf(
 			"in_response_to: ledger %d was countered by a different seller — respond to the original seller.",
 			parentID,
-		)
+		), "that counter came from somebody else — answer the one who made it.")
 	}
 	if parent.ResolvedAt.IsZero() || at.Sub(parent.ResolvedAt) > PayLedgerInResponseToWindow {
-		return fmt.Errorf(
+		return forPlayer(fmt.Errorf(
 			"in_response_to: ledger %d's counter is too old (older than %s) — make a fresh offer instead.",
 			parentID, PayLedgerInResponseToWindow,
-		)
+		), notOpen)
 	}
 	// Depth cap. The response this validates would be at parent.Depth+1;
 	// a parent already at MaxPayCounterChainDepth can't be answered, which
 	// bounds the haggle chain. See MaxPayCounterChainDepth.
 	if parent.Depth >= MaxPayCounterChainDepth {
-		return fmt.Errorf(
+		return forPlayer(fmt.Errorf(
 			"in_response_to: ledger %d is at the counter-chain depth limit (%d rounds) — make a fresh offer instead of haggling further.",
 			parentID, MaxPayCounterChainDepth,
-		)
+		), "the two of you have bargained over this long enough — make a fresh offer.")
 	}
 	// Parent-uniqueness scan (ledger-substrate § 6 — O(N) over
 	// World.PayLedger). Cheap at expected sizes; reverse index
@@ -3456,10 +3539,10 @@ func validateInResponseTo(w *World, parentID LedgerID, buyerID, sellerID ActorID
 			continue
 		}
 		if e.ParentID == parentID {
-			return fmt.Errorf(
+			return forPlayer(fmt.Errorf(
 				"in_response_to: ledger %d has already been answered by ledger %d — make a fresh offer instead.",
 				parentID, e.ID,
-			)
+			), "you have already answered that counter — make a fresh offer to change your answer.")
 		}
 	}
 	return nil
@@ -3514,6 +3597,7 @@ func finalizePayLedgerTerminal(
 		Goods:          saleGoodsPhrase(w, entry.ItemKind, entry.Qty, entry.Lines),
 		Amount:         entry.Amount,
 		PayItems:       cloneItemKindQtys(entry.PayItems), // LLM-105: barter goods snapshot (mirrors entry; only Accepted drives the audit row)
+		Payment:        formatPayment(w.ItemKinds, entry.Amount, entry.PayItems),
 		TerminalState:  terminal,
 		IsGift:         entry.IsGift,
 		GivenAtOnce:    entry.GivenAtOnce,

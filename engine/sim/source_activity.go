@@ -140,6 +140,50 @@ func (a *Actor) BusyAtSource(now time.Time) bool {
 	return a.SourceActivity != nil && a.SourceActivity.Until.After(now)
 }
 
+// SourceActivityVerb is what somebody at a timed activity is doing: "gathering",
+// "servicing the equipment". A refresh takes its verb from the need it eases, and
+// "busy" stands in for one that is not known.
+func SourceActivityVerb(kind SourceActivityKind, attribute NeedKey) string {
+	switch kind {
+	case SourceActivityHarvest:
+		return "gathering"
+	case SourceActivityMilk:
+		return "milking"
+	case SourceActivityRepair:
+		return "mending"
+	case SourceActivityService:
+		return "servicing the equipment"
+	case SourceActivityStoke:
+		return "tending the fire"
+	case SourceActivityBake:
+		return "baking bread"
+	}
+	switch attribute {
+	case "hunger":
+		return "eating"
+	case "thirst":
+		return "drinking"
+	case "tiredness":
+		return "resting"
+	}
+	return "busy"
+}
+
+// TimedTaskPhrase is SourceActivityVerb with the place, for a sentence about a person
+// who can take no work meanwhile (LLM-1498): "servicing the equipment at the Tavern",
+// "milking Cow 2". place is a resolved label, "" when there is none.
+func TimedTaskPhrase(kind SourceActivityKind, attribute NeedKey, place string) string {
+	verb := SourceActivityVerb(kind, attribute)
+	switch {
+	case place == "":
+		return verb
+	case kind == SourceActivityMilk:
+		return verb + " " + place
+	default:
+		return verb + " at " + WithDefiniteArticle(place)
+	}
+}
+
 // SourceActivityStarted / SourceActivityCompleted are the surfacing seams for
 // LLM-56 (PC HUD feedback over the hub). They carry no payload a subscriber
 // can't re-derive from the actor/object; LLM-54 emits them with no subscriber.

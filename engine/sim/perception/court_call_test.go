@@ -59,6 +59,16 @@ func handCalled(c sim.CourtCallSnapshot) func() (*sim.Snapshot, sim.ActorID, []s
 	}
 }
 
+// withFloorSetting is a scenario in a village where the Magistrate may open the floor after
+// his last ruling (the setting court_floor, LLM-1329).
+func withFloorSetting(build func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta)) func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	return func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+		snap, id, warrants := build()
+		snap.CourtFloor = true
+		return snap, id, warrants
+	}
+}
+
 func init() {
 	perceptionScenarios = append(perceptionScenarios,
 		perceptionScenario{
@@ -72,6 +82,17 @@ func init() {
 			summary: "LLM-1322: the same keeper, only invited. The gentler section stands beside 'stay and look after your " +
 				"work', and he weighs the two.",
 			build: keeperCalled(sim.CourtCallSnapshot{}),
+		},
+		perceptionScenario{
+			name: "keeper_summoned_to_a_court_with_a_floor",
+			summary: "LLM-1510: the summoned keeper, with court_floor on. After the matter he reads that the Magistrate may hear " +
+				"people with a matter of their own when he has ruled. The scenarios without 'floor' have the setting off.",
+			build: withFloorSetting(keeperCalled(sim.CourtCallSnapshot{Summoned: true})),
+		},
+		perceptionScenario{
+			name:    "keeper_invited_to_a_court_with_a_floor",
+			summary: "LLM-1510: the invited keeper, with court_floor on. The same sentence, and he still may go on with his own day.",
+			build:   withFloorSetting(keeperCalled(sim.CourtCallSnapshot{})),
 		},
 		perceptionScenario{
 			name: "hired_hand_summoned_to_court",
@@ -327,6 +348,57 @@ func TestCourtCallSection(t *testing.T) {
 		for _, s := range tc.hasN {
 			if strings.Contains(b.String(), s) {
 				t.Errorf("%s: %q in\n%s", tc.name, s, b.String())
+			}
+		}
+	}
+}
+
+// Only the two forms of the call speak of the open floor, once, and only with the setting on.
+// The wait in the room and the time after the court do not: in the room the Magistrate's own
+// words open it, and people are held back there on purpose.
+func TestCourtCallSpeaksOfTheFloor(t *testing.T) {
+	const sentence = "\nWhen he has ruled, he may also hear people who have a matter of their own. "
+	for _, tc := range []struct {
+		name string
+		call sim.CourtCallSnapshot
+		has  bool
+	}{
+		{"summoned", sim.CourtCallSnapshot{Summoned: true}, true},
+		{"summoned, on the way", sim.CourtCallSnapshot{Summoned: true, Coming: true}, true},
+		{"invited", sim.CourtCallSnapshot{}, true},
+		{"invited, on the way", sim.CourtCallSnapshot{Coming: true}, true},
+		{"there, summoned", sim.CourtCallSnapshot{Summoned: true, Here: true}, false},
+		{"there, invited", sim.CourtCallSnapshot{Here: true}, false},
+		{"the court is over", sim.CourtCallSnapshot{Here: true, Over: true}, false},
+		{"let go", sim.CourtCallSnapshot{Here: true, Over: true, Free: true}, false},
+	} {
+		for _, floor := range []bool{false, true} {
+			for _, sitting := range []bool{false, true} {
+				for _, red := range []bool{false, true} {
+					snap, id, _ := keeperAloneAtPostOnShift()
+					withCourtCall(snap, id, tc.call, sitting)
+					snap.CourtFloor = floor
+					if red {
+						snap.Actors[id].Needs["hunger"] = sim.NeedMax
+					}
+					var b strings.Builder
+					renderCourtCall(&b, Build(snap, id, nil).CourtCall)
+					// An urgent need hides an invitation from somebody who has not set out.
+					section := !red || tc.call.Answering() || tc.call.Over
+					if got := b.Len() > 0; got != section {
+						t.Errorf("%s, floor %v, sitting %v, urgent need %v: a section %v, want %v", tc.name, floor, sitting, red, got, section)
+					}
+					want := 0
+					if tc.has && floor && section {
+						want = 1
+					}
+					if want == 1 && red && tc.call.Summoned && !strings.Contains(b.String(), sentence+"See to your urgent need first. ") {
+						t.Errorf("%s, sitting %v: the urgent need does not follow the floor in\n%s", tc.name, sitting, b.String())
+					}
+					if got := strings.Count(b.String(), sentence); got != want || strings.Count(b.String(), "of their own") != want {
+						t.Errorf("%s, floor %v, sitting %v, urgent need %v: %d times, want %d, in\n%s", tc.name, floor, sitting, red, got, want, b.String())
+					}
+				}
 			}
 		}
 	}

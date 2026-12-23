@@ -271,6 +271,16 @@ func courtCasesFiledToday(w *World, filerID ActorID, now time.Time) int {
 // unique villager whose name ends with the given words ("Gideon Marsh" for
 // "Constable Gideon Marsh").
 func courtResidentByName(w *World, name string) (*Actor, error) {
+	a, err := findCourtResident(w, name)
+	if err == nil && a == nil {
+		return nil, ModelFacingError{Msg: fmt.Sprintf("no villager named %q is known to the court; name each one as the village knows them.", strings.TrimSpace(name))}
+	}
+	return a, err
+}
+
+// findCourtResident is courtResidentByName for a caller that has more to try when no
+// villager has the name: then it returns nil and no error.
+func findCourtResident(w *World, name string) (*Actor, error) {
 	needle := strings.ToLower(strings.TrimSpace(name))
 	if needle == "" {
 		return nil, ModelFacingError{Msg: "a party was named with no name."}
@@ -296,7 +306,7 @@ func courtResidentByName(w *World, name string) (*Actor, error) {
 	case 1:
 		return pick[0], nil
 	case 0:
-		return nil, ModelFacingError{Msg: fmt.Sprintf("no villager named %q is known to the court; name each one as the village knows them.", strings.TrimSpace(name))}
+		return nil, nil
 	default:
 		return nil, ModelFacingError{Msg: fmt.Sprintf("more than one villager answers to %q; give the full name.", strings.TrimSpace(name))}
 	}
@@ -497,6 +507,12 @@ func CourtCasesToHear(now time.Time, force bool) Command {
 		closed := MostRecentCourtSitting(w.Settings.CourtSittingTime, worldLocation(w), now).Add(-courtDocketLead(w))
 		return pendingCourtCases(w, func(c *CourtCase) bool { return force || c.FiledAt.Before(closed) }), nil
 	}}
+}
+
+// CourtRequestMailTo replies with the agent who gets the Magistrate's requests to see more
+// (LLM-1319), or "" when they are not mailed.
+func CourtRequestMailTo() Command {
+	return Command{Fn: func(w *World) (any, error) { return strings.TrimSpace(w.Settings.CourtRequestMailTo), nil }}
 }
 
 // CourtCaseList returns every case, newest first — the umbilical read.

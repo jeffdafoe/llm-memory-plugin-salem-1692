@@ -690,6 +690,49 @@ func partyGuestWorkRefusal(w *World, worker *Actor, callerID ActorID) error {
 	)
 }
 
+// timedTaskWorkRefusal is why a worker at a timed task (SourceActivity: the wright's paid
+// job, a mend, a stoke, a pick, a bake, a drink) starts no work now, worded for whoever
+// made the call; nil when he is at none (LLM-1498). Perception reads the same fact from
+// ActorSnapshot.SourceActivityKind (waitsForTask), so the answer tools are gone
+// before a call can get here, unless the task began in the middle of the caller's turn.
+func timedTaskWorkRefusal(w *World, worker *Actor, callerID ActorID) error {
+	act := worker.SourceActivity
+	if act == nil {
+		return nil
+	}
+	place := sourceActivityWireLabel(w, act.ObjectID)
+	if act.AnimalID != "" {
+		place = actorDisplayName(w, act.AnimalID)
+	}
+	var need NeedKey
+	if act.Kind == SourceActivityRefresh {
+		need = primaryRefreshNeed(w.VillageObjects[act.ObjectID])
+	}
+	task := TimedTaskPhrase(act.Kind, need, place)
+	if worker.ID == callerID {
+		return fmt.Errorf("you are %s just now, so you have not taken the job — finish that first, and tell them you are free when it is done.", task)
+	}
+	return fmt.Errorf("%s is %s just now, so nobody is hired yet — ask them again when they are done.", worker.DisplayName, task)
+}
+
+// PendingOfferFreedByTask returns the offer for work now that workerID made and that he can
+// begin again, because the timed task that held it up is over: still pending, both of them
+// still in the conversation it was made in, and no other task begun. Nil otherwise. The
+// employer is woken for it (handlers/labor_reactor.go, LLM-1498). An offer made TO him needs
+// no such wake: the end of the task gives him a turn of his own. World-goroutine-only.
+func PendingOfferFreedByTask(w *World, workerID ActorID, now time.Time) *LaborOffer {
+	o := workerPendingLaborOffer(w, workerID, now)
+	if o == nil || o.EmployerInitiated() || o.StartsAt.After(now) {
+		return nil
+	}
+	worker, employer := w.Actors[o.WorkerID], w.Actors[o.EmployerID]
+	if worker == nil || employer == nil || worker.SourceActivity != nil || o.HuddleID == "" ||
+		worker.CurrentHuddleID != o.HuddleID || employer.CurrentHuddleID != o.HuddleID {
+		return nil
+	}
+	return o
+}
+
 // offerWorkCannotCoverError explains which leg of the wage the employer does not
 // hold, so the model can re-offer terms it can meet rather than guessing. The two
 // branches mirror employerCanCoverLaborReward's two legs exactly (LLM-346). A
@@ -725,8 +768,9 @@ func offerWorkCannotCoverError(w *World, employer *Actor, offer *LaborOffer) err
 // state) are idempotent rejects — tool error, NO transition. Gates 5+ (TTL,
 // co-presence, worker-free, funds) DRIVE a terminal flip: the gate failure
 // IS the resolution (FailedUnavailable / Expired), not a tool error. The party
-// gate, after the TTL, is the one exception: it rejects without a transition,
-// because the party ends and the offer may outlast it (LLM-1351).
+// gate, after the TTL, and the busy gate, after all the others, are the exceptions:
+// they reject without a transition, because a party and a timed task both end, and
+// the offer may outlast them (LLM-1351, LLM-1498).
 //
 // On all-pass the hire is struck (AcceptedAt stamped, LaborOfferAccepted
 // emitted), but where the work happens depends on the deal site (LLM-229): a
@@ -785,7 +829,7 @@ func AcceptWorkSaying(callerID ActorID, laborID LaborID, say string, hasNewNews 
 			}
 
 			// Gate 5: TTL. From here gate failures drive terminal transitions, except
-			// at the party gate.
+			// at the party gate and the busy gate.
 			if !offer.ExpiresAt.IsZero() && !at.Before(offer.ExpiresAt) {
 				return laborAcceptTerminal(w, offer, LaborTerminalStateExpired, at), nil
 			}
@@ -814,6 +858,11 @@ func AcceptWorkSaying(callerID ActorID, laborID LaborID, say string, hasNewNews 
 				employer.CurrentHuddleID != offer.HuddleID {
 				return laborAcceptTerminal(w, offer, LaborTerminalStateFailedUnavailable, at), nil
 			}
+
+			// Land a task that is over and not yet swept, so that it does not read as busy
+			// at the busy gate. Ahead of the funds gate, because a landed job may take its
+			// balance from this employer's purse.
+			completeIfDue(w, worker.ID, worker, at)
 
 			// Gate 7: worker free. Ledger-authoritative — a worker with ANY
 			// Working offer is occupied until it settles, even if its window has
@@ -844,6 +893,14 @@ func AcceptWorkSaying(callerID ActorID, laborID LaborID, say string, hasNewNews 
 				return laborAcceptTerminal(w, offer, LaborTerminalStateFailedUnavailable, at), nil
 			}
 			if !booked {
+				// Busy gate (reject — NO transition, LLM-1498): the worker is at a timed task.
+				// The work would run beside it, or the walk to it would cancel the task. Last of
+				// the gates, so that an offer which can come to nothing ends above, and the one
+				// refused here is good again when the task is done. A job for the next opening
+				// is agreed all the same: bookingHeld keeps him until he is free.
+				if err := timedTaskWorkRefusal(w, worker, callerID); err != nil {
+					return nil, err
+				}
 				// An opening that passed while the offer stood leaves an ordinary job for now.
 				offer.StartsAt = time.Time{}
 			}

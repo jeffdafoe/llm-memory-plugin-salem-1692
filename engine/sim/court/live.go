@@ -57,7 +57,7 @@ var (
 // summonTool is what he answers the reading with.
 var summonTool = llm.ToolSpec{
 	Name:        "summon",
-	Description: "Name the villagers you want at the Meeting House when the court sits. This ends your reading: the next thing you hear is the court itself. Each one named is told that you would hear them, is woken if asleep, is asked again until the court sits, and then comes or stays away by their own choice. They need not be parties to the matter. Everyone else who is awake is invited anyway. An empty list is fine when you need nobody.",
+	Description: "For your reading, before the court sits. Name the villagers you want at the Meeting House when the court sits. This ends your reading: the next thing you hear is the court itself. Each one named is told that you would hear them, is woken if asleep, is asked again until the court sits, and then comes or stays away by their own choice. They need not be parties to the matter. Everyone else who is awake is invited anyway. An empty list is fine when you need nobody.",
 	Schema: json.RawMessage(`{
             "type": "object",
             "properties": {"names": {"type": "array", "items": {"type": "string"}}},
@@ -65,18 +65,6 @@ var summonTool = llm.ToolSpec{
             "additionalProperties": false
         }`),
 }
-
-// readingTools are his tools in private: everything that reads, his bench book, and
-// summon in the place of rule.
-var readingTools = func() []llm.ToolSpec {
-	var out []llm.ToolSpec
-	for _, t := range toolSpecs {
-		if t.Name != "rule" {
-			out = append(out, t)
-		}
-	}
-	return append(out, summonTool)
-}()
 
 // time is the court's clock, in UTC.
 func (r *Runner) time() time.Time {
@@ -171,11 +159,14 @@ func caseIDs(cases []*sim.CourtCase) []sim.CourtCaseID {
 func (r *Runner) startCourt(day *sim.CourtDay) {
 	before, cancel := context.WithCancel(r.ctx)
 	r.sitting, r.callOff = true, cancel
+	keeping, stopKeeping := context.WithCancel(r.ctx)
+	go r.keepLoop(keeping)
 	go func() {
 		defer func() {
 			cancel()
+			stopKeeping()
 			r.mu.Lock()
-			r.sitting, r.inRoom, r.callOff = false, false, nil
+			r.sitting, r.inRoom, r.callOff, r.kept = false, false, nil, nil
 			r.mu.Unlock()
 		}()
 		r.holdCourt(before, day)
@@ -350,7 +341,7 @@ func (r *Runner) readCase(before context.Context, id sim.CourtCaseID, day *sim.C
 			cancel()
 			return nil, nil
 		}
-		s.reading, s.tools, s.nudge = true, readingTools, readingNudge
+		s.reading, s.nudge = true, readingNudge
 		s.tell(readingText)
 		err := s.converse(ctx, maxReadingRounds)
 		s.reading = false
@@ -358,6 +349,7 @@ func (r *Runner) readCase(before context.Context, id sim.CourtCaseID, day *sim.C
 		// Out of rounds, or nothing but prose: he has read, and names nobody.
 		if err == nil || errors.Is(err, errNoAnswer) {
 			log.Printf("court: %s: read in %d rounds, wants %d villager(s)", id, s.rounds, len(s.wanted))
+			r.keepCached(s)
 			return s, nil
 		}
 		s.persistTrailing()

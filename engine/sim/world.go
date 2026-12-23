@@ -335,6 +335,11 @@ type WorldSettings struct {
 	CourtFloorRounds int
 	CourtFloorCases  int
 
+	// CourtRequestMailTo is the memory-api agent who gets the Magistrate's requests to see
+	// more (LLM-1319, court/requests.go). Empty, the default: they are saved and not mailed.
+	// The agent answers in a note of the Magistrate's, so it needs leave to write there.
+	CourtRequestMailTo string
+
 	// A villager's own memorize notes, looked up for him when he comes somewhere
 	// or meets somebody (LLM-1374, handlers/own_notes.go). OwnNotesMinScorePct is
 	// the least search score, times 100, that a note needs to be shown.
@@ -3291,6 +3296,7 @@ func snapshotActor(a *Actor, atTick uint64, degeneracyEnabled bool) *ActorSnapsh
 		WalkPath:                   walkPath,
 		WalkAttemptID:              walkAttemptID,
 		SleepingUntil:              sleepingUntil,
+		UpForKnock:                 a.UpForKnock(),
 		AttributeSlugs:             attributeSlugs,
 		HomeStructureID:            a.HomeStructureID,
 		WorkStructureID:            a.WorkStructureID,

@@ -3408,7 +3408,7 @@ var perceptionScenarios = []perceptionScenario{
 	{
 		name: "keeper_lodger_renewal_already_paid",
 		summary: "Ezekiel Crane is in the last night of his stay at John Ellis's tavern and has already paid for tomorrow " +
-			"night (LLM-1119). '## Already lodging here' calls him settled instead of cueing a renewal the engine would refuse.",
+			"night (LLM-1119). '## Already lodging with you' calls him settled instead of cueing a renewal the engine would refuse.",
 		build: keeperLodgerRenewalAlreadyPaid,
 	},
 	{
@@ -8812,6 +8812,7 @@ func TestWaresWorthCueOnlyInCompanyWithOwnTrade(t *testing.T) {
 			sc.name == "broke_maker_at_store_no_spare_goods_hold_off" || // LLM-636: producer in company (with Josiah at the store), priced own wares + spoken-for makings held back
 			sc.name == "keeper_prices_bale_leftover_iron" || // LLM-646: keeper in company holding off-policy priced stock — held goods ARE own trade now
 			sc.name == "keeper_views_peddler" || // LLM-656: the tavernkeeper in company with the peddler, priced own ale + the stew he cannot yet make
+			sc.name == "keeper_after_buying_out_peddler" || // LLM-1485: the same tavernkeeper, the meat now his
 			sc.name == "holder_views_carter" || // carter: the dairykeeper in company with the carter, priced own milk and cheese
 			sc.name == "holder_views_carter_with_customer" || // LLM-1049: the same dairykeeper with a weaver come to buy as well
 			sc.name == "keeper_views_carter" || // carter: the miller in company with the carter, priced own flour
@@ -8824,6 +8825,7 @@ func TestWaresWorthCueOnlyInCompanyWithOwnTrade(t *testing.T) {
 			sc.name == "smith_two_orders_open_offered_more" || // LLM-688: same forge, two orders open
 			sc.name == "smith_asked_when_before_any_offer" || // LLM-688: same forge, no offer yet
 			sc.name == "smith_with_every_shovel_owed" || // LLM-1421: same forge, his only shovel owed
+			sc.name == "ironmaster_offered_old_rate_iron_short" || // LLM-1486: the ironmaster weighing the shop's offer
 			strings.HasPrefix(sc.name, "miller_") && strings.Contains(sc.name, "_hand_") // idle-hand: the miller in company with a hand, priced own flour (incidental to the hire line they test)
 		if has := strings.Contains(got, marker); has != want {
 			t.Errorf("scenario %q: wares-worth cue present=%v, want %v", sc.name, has, want)
@@ -8850,7 +8852,8 @@ func TestWholesaleChannelLineOnlyForWholesalerProduce(t *testing.T) {
 			sc.name == "miller_offered_parity_swap_for_flour" || // LLM-598: the same miller, weighing a barter offer against that line
 			sc.name == "holder_views_carter" || // carter: the wholesaler dairy pricing its own produce with the carter in company
 			sc.name == "holder_views_carter_with_customer" || // LLM-1049: the same dairy, a weaver in company too
-			sc.name == "keeper_views_carter" // carter: the wholesaler mill, likewise
+			sc.name == "keeper_views_carter" || // carter: the wholesaler mill, likewise
+			sc.name == "ironmaster_offered_old_rate_iron_short" // LLM-1486: the ironmaster weighing the shop's offer
 		if has := strings.Contains(got, marker); has != want {
 			t.Errorf("scenario %q: wholesale-channel wares line present=%v, want %v", sc.name, has, want)
 		}
@@ -9900,6 +9903,8 @@ func TestVendorOperatingCueOnlyDuringOperatingHours(t *testing.T) {
 		"ironmaster_batch_in_flight":              true,
 		"ironmaster_batch_in_flight_low_firewood": true,
 		"ironmaster_woken_mid_batch_for_ore":      true,
+		// LLM-1486: the same ironmaster with the storekeeper's offer before him.
+		"ironmaster_offered_old_rate_iron_short": true,
 		// LLM-1302: Elizabeth keeps her farm on shift, at post, with a customer in.
 		"farmer_holding_own_meat": true,
 		// LLM-1420: John keeps his tavern on shift, at post, with a customer in.
@@ -20729,6 +20734,8 @@ func TestSeekWorkDirectiveOnlyForWorklessWorker(t *testing.T) {
 		"hand_after_shop_mended_hears_nothing": true,
 		// The same workless Anne at home while another hand mends the store.
 		"hand_hears_nothing_of_shop_a_hand_is_mending": true,
+		// LLM-1491: her only company is the wright, an hour at the Tavern's equipment.
+		"hand_beside_busy_wright": true,
 	}
 	for _, sc := range perceptionScenarios {
 		want := seekWorkScenarios[sc.name]
@@ -21335,14 +21342,18 @@ func TestGoldensTurnInCueIffEligible(t *testing.T) {
 				return // PCs/decoratives have no turn_in surface at all
 			}
 			eligible := turnInEligibleFromSnapshot(snap, a) && !promisedJobAtHand(snap, actorID)
-			got := strings.Contains(renderScenario(sc), turnInCueMarker)
+			marker := turnInCueMarker
+			if a.UpForKnock != nil {
+				marker = "## Back to bed" // it is no evening that draws in (LLM-18)
+			}
+			got := strings.Contains(renderScenario(sc), marker)
 			if eligible && !got {
 				t.Errorf("scenario %q: subject is settled where it sleeps, off-shift, past dusk — but no %q cue. "+
-					"With no way to end the evening the household can only keep talking (LLM-447)", sc.name, turnInCueMarker)
+					"With no way to end the evening the household can only keep talking (LLM-447)", sc.name, marker)
 			}
 			if !eligible && got {
 				t.Errorf("scenario %q: %q cue rendered but the subject can't turn in here — sim.TurnIn would refuse "+
-					"the call, wasting the turn (LLM-447 tool-cue lockstep)", sc.name, turnInCueMarker)
+					"the call, wasting the turn (LLM-447 tool-cue lockstep)", sc.name, marker)
 			}
 		})
 	}
@@ -21393,7 +21404,9 @@ func turnInEligibleFromSnapshot(snap *sim.Snapshot, a *sim.ActorSnapshot) bool {
 	if a.SourceActivityKind != "" {
 		return false // mid-bake / mid-harvest — finish it first
 	}
-	if !minuteInWindow(snap.DuskMinute, snap.DawnMinute, *snap.LocalMinuteOfDay) {
+	// The bed that a knock got him out of waits for him at any hour (LLM-18).
+	bedWaits := a.UpForKnock != nil && a.UpForKnock.Structure == a.InsideStructureID && snap.PublishedAt.Before(a.UpForKnock.Until)
+	if !bedWaits && !minuteInWindow(snap.DuskMinute, snap.DawnMinute, *snap.LocalMinuteOfDay) {
 		return false // not yet evening
 	}
 	if a.ScheduleStartMin != nil && a.ScheduleEndMin != nil {

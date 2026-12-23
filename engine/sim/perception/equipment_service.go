@@ -72,6 +72,8 @@ type EquipmentServiceView struct {
 	// it is refused.
 	BookedWith string
 	BalanceDue int
+	// AtWork: the wright they paid is at the job now (LLM-1491).
+	AtWork bool
 }
 
 // WrightRoundsView is the wright-side cue: the work he has been paid for, the
@@ -155,6 +157,10 @@ type WrightMaterialBuyView struct {
 	// material; "## A trader's come to deal" holds the pay_with_item. Set in
 	// Build once ErrandVisit exists.
 	TraderHasMaterial bool
+	// LeftoverSeller names that trader when his errand is settled and the cue is
+	// gone (LLM-1485): this line then carries the pay_with_item, for up to
+	// SellerStock units.
+	LeftoverSeller string
 	// RestockingBuysHere: "## Restocking" renders the co-present buy from the
 	// same CoPresentSeller, so this line names the need without its own
 	// pay_with_item. Set in Build after Restocking settles.
@@ -319,6 +325,7 @@ func buildEquipmentService(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *s
 	// Already paid for (LLM-1092): the job is in hand, so no imperative.
 	if orders := openServiceOrdersFor(snap, actorID, sim.CapabilityEquipmentService); len(orders) > 0 {
 		v.BookedWith, v.BalanceDue = bookedWith(snap, orders[0])
+		v.AtWork = wrightAtWork(snap, orders[0])
 		return v
 	}
 	// A wright already on an odd job for this owner is not here to be paid for
@@ -387,7 +394,11 @@ func renderEquipmentService(b *strings.Builder, v *EquipmentServiceView) {
 	}
 	if v.BookedWith != "" {
 		wright := sanitizeInline(v.BookedWith)
-		fmt.Fprintf(b, " It is in hand: you have paid %s, who will come and do the work inside — you need not be there.", wright)
+		if v.AtWork {
+			fmt.Fprintf(b, " It is in hand: you have paid %s, who is at the work now — there is nothing for you to do on it.", wright)
+		} else {
+			fmt.Fprintf(b, " It is in hand: you have paid %s, who will come and do the work inside — you need not be there.", wright)
+		}
 		if v.BalanceDue > 0 {
 			fmt.Fprintf(b, " The %s still owed will be taken from your purse when the work is done — as much of it as you have then.", coinsPhrase(v.BalanceDue))
 		}
@@ -904,6 +915,8 @@ func renderWrightMaterialBuy(b *strings.Builder, v *WrightMaterialBuyView, pay P
 			}
 			renderCoPresentBuy(b, v.CoPresentSeller, plural, v.Material, v.Qty, pay)
 		}
+	case v.LeftoverSeller != "":
+		renderCoPresentBuy(b, v.LeftoverSeller, plural, v.Material, min(v.Qty, v.SellerStock), pay)
 	case v.TraderHasMaterial:
 		fmt.Fprintf(b, "The trader here has %s — buy them from him before you go to the work.\n", plural)
 	case len(v.Vendors) > 0:

@@ -179,7 +179,7 @@ func mayKnockHere(w *World, actor *Actor, structureID StructureID, now time.Time
 // LeaveDoorNote pins a player's note to the door of structureID for one of its
 // people (POST /pc/leave-note). Refused (ErrDoorNoteRefused) unless the player
 // could knock there now (mayKnockHere), nobody of the house is at the door with
-// them, nobody inside would answer a knock (receptiveKnockReceivers), and
+// them, nobody inside would answer a knock (knockWouldBeAnswered), and
 // recipientID is one of doorNoteRecipients, and the player holds a quill and
 // ink and a sheet of parchment (noteKitLack); the note uses the sheet. text
 // must already be validated as player text; it is trimmed and capped at
@@ -203,8 +203,8 @@ func LeaveDoorNote(actorID ActorID, structureID StructureID, recipientID ActorID
 				return nil, fmt.Errorf("%w: someone has come to the door", ErrDoorNoteRefused)
 			}
 			// Someone inside would come to a knock: the note is for a door nobody
-			// answers, so the same receiver test as the knock (code_review).
-			if len(receptiveKnockReceivers(w, structureID)) > 0 {
+			// answers, so the same test as the knock (code_review).
+			if knockWouldBeAnswered(w, structureID) {
 				return nil, fmt.Errorf("%w: someone is in — knock at the door", ErrDoorNoteRefused)
 			}
 			var recipient *DoorNoteRecipient

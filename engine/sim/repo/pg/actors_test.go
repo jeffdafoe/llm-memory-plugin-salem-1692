@@ -838,6 +838,72 @@ func TestActorsRepo_SaveSnapshot_BareActor(t *testing.T) {
 	}
 }
 
+// TestActorsRepo_SaveSnapshot_WokenKeeperIsSavedAsleep — LLM-18: a keeper whom a knock has
+// out of bed is written down as the sleeper he was.
+func TestActorsRepo_SaveSnapshot_WokenKeeperIsSavedAsleep(t *testing.T) {
+	mock, repo := newMockPoolA(t)
+
+	until := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	const inn = "00000000-0000-0000-0000-1111aaaaaaaa"
+
+	expectActorSaveSnapshotPrelude(mock, 102)
+
+	mock.ExpectExec(`INSERT INTO actor `).
+		WithArgs(
+			actB, "Bare", 0, 0,
+			inn, nil, int64(7), // InsideStructureID, CurrentHuddleID, InsideRoomID: back in the staff room
+			nil, nil, // Home/Work StructureID
+			20, nil, nil, nil, // Coins, LLMAgent, Role, LoginUsername
+			nil, nil, // schedule
+			(*time.Time)(nil), (*time.Time)(nil), &until, // LastTickedAt, BreakUntil, SleepingUntil
+			int64(0), "sleeping", // counter, state
+			nil, "south", // sprite_id (empty→NULL), facing (empty→default 'south')
+			int64(102),
+			nil,
+			"", 0, int64(0), // production_item / batch_qty / remaining_seconds — idle sentinel (LLM-319)
+			(*time.Time)(nil),                           // estate_rate_assessed_at — never assessed
+			"", 0, (*time.Time)(nil), (*time.Time)(nil), // town_repair_* — idle sentinel (LLM-737)
+			nil,               // livestock_yield — not an animal (LLM-797)
+			[]string{},        // wearing — nothing worn (LLM-800)
+			(*time.Time)(nil), // closed_until — not closed early (LLM-817)
+			0, "",             // standing / standing_rank_seen (LLM-892)
+			nil, 0, // lantern never lit, no stub (LLM-846)
+			nil, nil, // farm_tools_worn — no upkeep loss (LLM-1005)
+			nil, nil, nil, // estate_rate_paid — none (LLM-1016)
+			"", int64(0), // wright_job_kind / wright_job_order_id — no job (LLM-1092)
+			nil, nil, "", "", "", // room_square_x / _y / _room / room_chore / room_square_structure_id — no square (LLM-1250)
+			int64(0), // production_total_seconds — no cycle (LLM-1256)
+		).
+		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
+	mock.ExpectExec(`DELETE FROM actor .*WHERE snapshot_gen < \$1`).
+		WithArgs(int64(102)).
+		WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
+
+	expectActorSaveSnapshotChildTails(mock, 202, 302)
+	expectActorContinuityTailsEmpty(mock, 402, 502, 602)
+	expectActorSlice3TailsEmpty(mock, 4002, 6002, 7002)
+
+	actors := map[sim.ActorID]*sim.Actor{
+		actB: {
+			ID:          actB,
+			DisplayName: "Bare",
+			Coins:       20,
+			State:       "idle",
+			// Up in the common room for a knock (sim.Actor.SavedRest).
+			InsideStructureID: inn,
+			KnockWake:         &sim.KnockWake{Structure: inn, Room: 7, Until: until},
+			BreakUntil:        &until, // a break taken meanwhile does not go with a sleep
+		},
+	}
+
+	if err := repo.SaveSnapshot(context.Background(), fakeTx{mock: mock}, actors); err != nil {
+		t.Fatalf("SaveSnapshot: %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("expectations: %v", err)
+	}
+}
+
 // TestActorsRepo_SaveSnapshot_VisitorFiltered — actors with non-nil
 // VisitorState are filtered out of SaveSnapshot entirely (no UPSERT
 // fires for them). Per visitor codebase note "No durable visitor row

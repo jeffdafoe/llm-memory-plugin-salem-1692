@@ -72,6 +72,7 @@ func quietForCourt(p *Payload) {
 	}
 	// Work for pay, asked for or offered.
 	p.LaborOffersForMe = nil
+	p.LaborOffersWaiting = nil
 	p.CanSolicitWork = false
 	p.SolicitableEmployers = nil
 	p.HireableWorkers = nil
@@ -83,6 +84,9 @@ func quietForCourt(p *Payload) {
 	// A room for the night, and a traveler's dealings.
 	p.KeeperLodging = nil
 	p.LodgingOffer = nil
+	if p.KeeperHeldLodgers != nil {
+		p.KeeperHeldLodgers.HeldForCourt = true
+	}
 	if p.Lodging != nil {
 		p.Lodging.NightlyRate = 0 // without it, no line to offer goods for the next night
 	}

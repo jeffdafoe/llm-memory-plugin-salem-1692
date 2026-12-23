@@ -358,6 +358,9 @@ func buildSettingRegistry() []SettingSpec {
 		durationSetting("court_floor_minutes", SettingEffectImmediate, func(s *WorldSettings) *time.Duration { return &s.CourtFloorTime }),
 		intSetting("court_floor_rounds", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.CourtFloorRounds }),
 		intSetting("court_floor_case_limit", SettingEffectImmediate, func(s *WorldSettings) *int { return &s.CourtFloorCases }),
+		// LLM-1509: the mail loop reads it each minute through CourtRequestMailTo. Empty is
+		// "mail nobody". A request that waits goes out when a name is set.
+		optionalStringSetting("court_request_mail_to", SettingEffectImmediate, func(s *WorldSettings) *string { return &s.CourtRequestMailTo }),
 		// LLM-1374: a villager's own notes on arrival, off by default. Both are read
 		// from the snapshot at the start of each turn.
 		// memory-api must know no_access_stamp before this goes on: an older one marks

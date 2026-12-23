@@ -25,6 +25,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -286,6 +287,11 @@ func main() {
 	// load simply wait in that channel until run starts the writer.
 	actionLogSink := pg.NewActionLogRepo(pool)
 	repo.ActionLog = actionLogSink
+
+	// From here on people live here, so village-layout must not move it (LLM-1489).
+	if err := pg.SettleVillage(context.Background(), pool); err != nil {
+		log.Fatalf("engine: %v", err)
+	}
 
 	// requireAllImpl=true is the production gate: LoadWorld hard-fails if any
 	// LOAD sub-repo is still a notImpl stub. TickTelemetry may still be notImpl
@@ -602,20 +608,22 @@ func run(rt runtime, stop stopSignals) error {
 	// search / note I/O; the production LLM client (memapi) implements both
 	// llm.MemorySearcher and llm.MemoryWriter. Assert here so a client that can't
 	// do memory fails loudly at startup rather than at the first recall/memorize.
+	// The messages leave the client itself out, also as %T: it holds the API key,
+	// and main logs what run returns.
 	searcher, ok := rt.LLMClient.(llm.MemorySearcher)
 	if !ok {
-		return fmt.Errorf("engine: LLM client %T does not implement llm.MemorySearcher (recall needs it)", rt.LLMClient)
+		return errors.New("engine: the LLM client does not implement llm.MemorySearcher (recall needs it)")
 	}
 	writer, ok := rt.LLMClient.(llm.MemoryWriter)
 	if !ok {
-		return fmt.Errorf("engine: LLM client %T does not implement llm.MemoryWriter (memorize needs it)", rt.LLMClient)
+		return errors.New("engine: the LLM client does not implement llm.MemoryWriter (memorize needs it)")
 	}
 	if err := registerTools(registry, searcher, writer); err != nil {
 		return err
 	}
 	ownNotes, ok := rt.LLMClient.(llm.OwnNotesSearcher)
 	if !ok {
-		return fmt.Errorf("engine: LLM client %T does not implement llm.OwnNotesSearcher (a villager's notes on arrival need it)", rt.LLMClient)
+		return errors.New("engine: the LLM client does not implement llm.OwnNotesSearcher (a villager's notes on arrival need it)")
 	}
 	harnessCfg := handlers.HarnessConfig{
 		Client:   rt.LLMClient,

@@ -25,21 +25,26 @@ const (
 	// defaultSpanDays is the window when he gives no dates: today and the two
 	// days before.
 	defaultSpanDays = 3
-	// maxRecordLines caps one read_record answer.
+	// maxRecordLines caps one read_record answer, with maxPartUnits (size.go). The rest is
+	// read with part.
 	maxRecordLines = 250
+	// maxDealingRows caps the rows read for a record between two villagers. It is far above
+	// what a week holds; a record that reaches it says so.
+	maxDealingRows = 20000
 )
 
 var toolSpecs = []llm.ToolSpec{
 	{
 		Name:        "read_record",
-		Description: "Read the village's record for one villager over a span of days: everything they did (what they paid, sold, handed over, gathered, ate, where they went) and every word said in the conversations they were part of, by them and by others. With `with`, only what passed between the two of them: the conversations both were in, and each one's dealings naming the other — and after it, the orders still open between them now, whatever the dates, each with its number: what was paid, what is not yet handed over, and when each order runs out and gives its coin back on its own. The record does not say which order a handover was for; the open orders do. Dates are village dates, YYYY-MM-DD, both days included; at most 7 days at a time. With no dates, today and the two days before.",
+		Description: "Read the village's record for one person, a villager or a traveler, over a span of days: everything they did (what they paid, sold, handed over, gathered, ate, where they went), every word said in the conversations they were part of, by them and by others, and what others handed over, gave, paid or paid back to them. Each line begins with the one who did it, so a sale can have two lines: one says that the buyer paid, the other that the seller handed over the goods. A meal eaten on the spot, and several goods bought together, are handed over as they are paid and have no line for it, so there a payment alone does not show that nothing came. With `with`, only what passed between the two of them: the conversations both were in, and each one's dealings naming the other — and after it, the orders still open between them now, whatever the dates, each with its number: what was paid, what is not yet handed over, and when each order runs out and gives its coin back on its own. The record does not say which order a handover was for; the open orders do. A traveler who came through the village can be read too, also after he has left, by his name with or without his trade: the answer says that he is a traveler, and has what he did, what was said where he was, and what others did with him. Dates are village dates, YYYY-MM-DD, both days included; at most 7 days at a time. With no dates, today and the two days before. A long record comes in parts: the answer says how many there are, and you read the others with `part`.",
 		Schema: json.RawMessage(`{
             "type": "object",
             "properties": {
-                "person": {"type": "string", "description": "The villager whose record to read."},
-                "with":   {"type": "string", "description": "Optional. Another villager: read only what passed between the two."},
+                "person": {"type": "string", "description": "The villager or traveler whose record to read."},
+                "with":   {"type": "string", "description": "Optional. Another villager, or a traveler: read only what passed between the two. One of the two must be a villager."},
                 "from":   {"type": "string", "description": "Optional. First day, YYYY-MM-DD."},
-                "to":     {"type": "string", "description": "Optional. Last day, YYYY-MM-DD."}
+                "to":     {"type": "string", "description": "Optional. Last day, YYYY-MM-DD."},
+                "part":   {"type": "integer", "minimum": 1, "description": "Optional. Which part of a long record to read; the first when left out. Give the same person, with and dates as before."}
             },
             "required": ["person"],
             "additionalProperties": false
@@ -117,21 +122,22 @@ var toolSpecs = []llm.ToolSpec{
 
 // run executes one tool call and returns its result text.
 func (s *session) run(ctx context.Context, call llm.RawToolCall) string {
-	// Only what this part of the session offers: a ruling given in the private reading
-	// would end the case before the village has come to hear it.
 	if !slices.ContainsFunc(s.tools, func(t llm.ToolSpec) bool { return t.Name == call.Name }) {
-		if s.reading && call.Name == "rule" {
-			return "[refused] The ruling is for the room, when the court sits. Name the people you want there with summon."
-		}
 		return fmt.Sprintf("[error] There is no tool named %q.", call.Name)
+	}
+	if no := s.notNow(call.Name); no != "" {
+		return no
 	}
 	switch call.Name {
 	case "read_record":
-		var a struct{ Person, With, From, To string }
+		var a struct {
+			Person, With, From, To string
+			Part                   int
+		}
 		if err := decodeArgs(call.Arguments, &a); err != nil {
 			return err.Error()
 		}
-		return s.readRecord(ctx, a.Person, a.With, a.From, a.To)
+		return s.readRecord(ctx, a.Person, a.With, a.From, a.To, a.Part)
 	case "look_in_purse":
 		var a struct{ Person string }
 		if err := decodeArgs(call.Arguments, &a); err != nil {
@@ -223,6 +229,8 @@ func (s *session) run(ctx context.Context, call llm.RawToolCall) string {
 			EndsOrders []uint64 `json:"ends_orders"`
 			// Left unread here: a request in a wrong shape must not cost him the ruling.
 			Request json.RawMessage `json:"visibility_request"`
+			// Not in the schema: the why of the request, when he puts it beside it (LLM-1511).
+			Why json.RawMessage `json:"why"`
 		}
 		if err := decodeArgs(call.Arguments, &a); err != nil {
 			return err.Error()
@@ -241,7 +249,7 @@ func (s *session) run(ctx context.Context, call llm.RawToolCall) string {
 				}
 				return out
 			}(),
-		}, a.Request)
+		}, a.Request, a.Why)
 	}
 	return fmt.Sprintf("[error] There is no tool named %q.", call.Name)
 }
@@ -283,64 +291,139 @@ func capitalize(s string) string {
 	return strings.ToUpper(string(r[0])) + string(r[1:])
 }
 
-func (s *session) resolve(ctx context.Context, name string) (sim.CourtVillager, string) {
-	res, err := s.r.w.SendContext(ctx, sim.CourtResolveVillager(name))
-	if err != nil {
-		return sim.CourtVillager{}, refusal(err)
-	}
-	v, _ := res.(sim.CourtVillager)
-	return v, ""
+const recordUnreadable = "[error] The record could not be read just now."
+
+// recordParty is a person whose record he reads: a villager, or a traveler.
+type recordParty struct {
+	id   sim.ActorID // a villager's; empty for a traveler
+	name string
+	// traveler is the names that the record has the traveler under. nil for a villager.
+	traveler []string
+	// note goes under the heading of the record; "" or whole lines.
+	note string
 }
 
-// readRecord answers read_record from the durable record.
-func (s *session) readRecord(ctx context.Context, person, with, from, to string) string {
+// travelerNote stands under the heading of every traveler's record.
+const travelerNote = "(The record knows a traveler only by his name. It cannot tell apart two travelers who had the same one, and it does not say when he left a conversation: what was said there afterwards can be here too.)\n"
+
+// recordParty finds the person he names, a villager before a traveler (LLM-1505). The
+// second result is the answer to him when there is nobody to read.
+func (s *session) recordParty(ctx context.Context, name string, start, end time.Time, span string) (recordParty, string) {
+	res, err := s.r.w.SendContext(ctx, sim.CourtFindVillager(name))
+	if err != nil {
+		return recordParty{}, refusal(err)
+	}
+	v, _ := res.(sim.CourtVillager)
+	travelers, err := s.r.records.LoadTravelerNames(ctx, start, end)
+	if err != nil {
+		log.Printf("court: %s: read_record: %v", s.info.Case.ID, err)
+		if v.ID == "" {
+			return recordParty{}, recordUnreadable
+		}
+	}
+	found, men := sim.CourtTravelersNamed(travelers, name)
+	name = strings.TrimSpace(name)
+	if v.ID != "" {
+		p := recordParty{id: v.ID, name: v.Name}
+		if len(found) > 0 {
+			p.note = fmt.Sprintf("(%s is a villager. The record of these days also has a traveler whom the name %q fits: %s. To read about the traveler, give that whole name.)\n", v.Name, name, strings.Join(found, ", "))
+		}
+		return p, ""
+	}
+	switch men {
+	case 0:
+		return recordParty{}, fmt.Sprintf("[refused] No villager is named %q, and no traveler of that name is in the record for %s. Other days can have one.", name, span)
+	case 1:
+		return recordParty{name: strings.Join(found, ", also "), traveler: found, note: travelerNote}, ""
+	}
+	return recordParty{}, fmt.Sprintf("[refused] No villager is named %q, and more than one traveler answers to it: %s. Give the whole name.", name, strings.Join(found, ", "))
+}
+
+// readRecord answers read_record from the durable record. part counts from 1; 0 is the
+// first part too (left out).
+func (s *session) readRecord(ctx context.Context, person, with, from, to string, part int) string {
 	loc := s.info.Location
 	if loc == nil {
 		loc = time.Local
-	}
-	who, msg := s.resolve(ctx, person)
-	if msg != "" {
-		return msg
 	}
 	start, end, err := recordWindow(from, to, s.r.time(), loc)
 	if err != nil {
 		return "[refused] " + err.Error()
 	}
+	lastDay := end.Add(-time.Nanosecond).In(loc)
+	span := fmt.Sprintf("%s to %s", start.In(loc).Format("Jan 2"), lastDay.Format("Jan 2"))
+	who, msg := s.recordParty(ctx, person, start, end, span)
+	if msg != "" {
+		return msg
+	}
+	notes := who.note
 	var events []sim.SimDayEvent
 	header := ""
 	openOrders := ""
 	if strings.TrimSpace(with) != "" {
-		other, msg := s.resolve(ctx, with)
+		other, msg := s.recordParty(ctx, with, start, end, span)
 		if msg != "" {
 			return msg
 		}
-		events, err = s.r.records.LoadDealingsBetween(ctx, who.ID, other.ID, who.Name, other.Name, start, end, maxRecordLines+1)
-		header = fmt.Sprintf("What passed between %s and %s", who.Name, other.Name)
-		// LLM-1266: the open orders are live state, not the record, and do not
-		// depend on the span read; they go after it whatever it holds.
-		if err == nil {
-			openOrders = "\n\n" + s.worldText(ctx, sim.CourtOpenOrdersBetween(who.ID, other.ID))
+		header = fmt.Sprintf("What passed between %s and %s", who.heading(), other.heading())
+		notes += other.note
+		switch {
+		case who.traveler != nil && other.traveler != nil:
+			return fmt.Sprintf("[refused] %s and %s are both travelers. Read the record of one of them, without `with`; it has what passed between them.", who.name, other.name)
+		case who.traveler != nil || other.traveler != nil:
+			traveler, villager := who, other
+			if other.traveler != nil {
+				traveler, villager = other, who
+			}
+			events, err = s.r.records.LoadTravelerDealings(ctx, traveler.traveler, villager.id, villager.name, start, end, maxDealingRows+1)
+			openOrders = "\n\n(Orders still open are shown only between two villagers. A traveler's orders end when he leaves the village.)"
+		default:
+			events, err = s.r.records.LoadDealingsBetween(ctx, who.id, other.id, who.name, other.name, start, end, maxDealingRows+1)
+			// LLM-1266: the open orders are live state, not the record, and do not
+			// depend on the span read; they go after it whatever it holds.
+			if err == nil {
+				openOrders = "\n\n" + s.worldText(ctx, sim.CourtOpenOrdersBetween(who.id, other.id))
+			}
 		}
 	} else {
-		events, err = s.r.records.LoadDayEvents(ctx, who.ID, start, end)
-		header = "The record of " + who.Name
+		if who.traveler != nil {
+			events, err = s.r.records.LoadTravelerEvents(ctx, who.traveler, start, end)
+		} else {
+			events, err = s.r.records.LoadPersonEvents(ctx, who.id, who.name, start, end)
+		}
+		header = "The record of " + who.heading()
 	}
 	if err != nil {
 		log.Printf("court: %s: read_record: %v", s.info.Case.ID, err)
-		return "[error] The record could not be read just now."
+		return recordUnreadable
 	}
-	lastDay := end.Add(-time.Nanosecond).In(loc)
-	span := fmt.Sprintf("%s to %s", start.In(loc).Format("Jan 2"), lastDay.Format("Jan 2"))
 	lines := renderEvents(events, loc, s.info.ItemKinds)
 	if len(lines) == 0 {
-		return fmt.Sprintf("%s, %s: nothing is recorded.%s", header, span, openOrders)
+		return strings.TrimSuffix(fmt.Sprintf("%s, %s: nothing is recorded.\n%s", header, span, notes), "\n") + openOrders
+	}
+	parts := recordParts(lines)
+	part = max(part, 1)
+	if part > len(parts) {
+		return fmt.Sprintf("[refused] %s, %s, has %d part(s); there is no part %d.", header, span, len(parts), part)
 	}
 	more := ""
-	if len(lines) > maxRecordLines {
-		more = fmt.Sprintf("\n(The record goes on past this point; read a shorter span to see the rest.)")
-		lines = lines[:maxRecordLines]
+	if len(parts) > 1 {
+		span += fmt.Sprintf(", part %d of %d", part, len(parts))
 	}
-	return fmt.Sprintf("%s, %s:\n%s%s%s", header, span, strings.Join(lines, "\n"), more, openOrders)
+	if part < len(parts) {
+		more = fmt.Sprintf("\n(The record goes on. Read on with part %d.)", part+1)
+	} else if openOrders != "" && len(events) > maxDealingRows {
+		more = "\n(The record goes on past this point; read fewer days to see the rest.)"
+	}
+	return fmt.Sprintf("%s, %s:\n%s%s%s%s", header, span, notes, strings.Join(parts[part-1], "\n"), more, openOrders)
+}
+
+// heading is the person as the heading of a record names them.
+func (p recordParty) heading() string {
+	if p.traveler != nil {
+		return p.name + " (a traveler, not a villager)"
+	}
+	return p.name
 }
 
 // recordWindow turns village dates into [start, end) instants. The record
@@ -414,12 +497,12 @@ func (s *session) earlierRulings(ctx context.Context, person string) string {
 	if loc == nil {
 		loc = time.Local
 	}
-	var b strings.Builder
+	rulings := make([]string, 0, len(cases))
 	for _, c := range cases {
-		fmt.Fprintf(&b, "On %s the court ruled on the matter %s brought (%q), concerning %s: %s. The court said: %q\n",
-			c.RuledAt.In(loc).Format("January 2"), c.FiledByName, c.Complaint, partyNames(c), resultPhrase(c), c.Words)
+		rulings = append(rulings, fmt.Sprintf("On %s the court ruled on the matter %s brought (%q), concerning %s: %s. The court said: %q",
+			c.RuledAt.In(loc).Format("January 2"), c.FiledByName, c.Complaint, partyNames(c), resultPhrase(c), c.Words))
 	}
-	return strings.TrimRight(b.String(), "\n")
+	return latestThatFit(rulings)
 }
 
 func partyNames(c *sim.CourtCase) string {
@@ -459,8 +542,9 @@ func (s *session) amendBenchBook(ctx context.Context, text string) string {
 	return "[ok] Your bench book is rewritten."
 }
 
-// rule gives the ruling. request is what he would like to see in later cases, as he sent it.
-func (s *session) rule(ctx context.Context, r sim.CourtRuling, request json.RawMessage) string {
+// rule gives the ruling. request is what he would like to see in later cases, as he sent it,
+// and why the reason that he put beside it.
+func (s *session) rule(ctx context.Context, r sim.CourtRuling, request, why json.RawMessage) string {
 	apply := sim.ApplyCourtRuling
 	if s.h != nil {
 		if s.ruled && s.h.floorOpen {
@@ -489,7 +573,7 @@ func (s *session) rule(ctx context.Context, r sim.CourtRuling, request json.RawM
 		r.DecidedAt = s.lastRuling.Add(time.Microsecond)
 	}
 	s.lastRuling = r.DecidedAt
-	asked, aboutRequest := parseRequest(request)
+	asked, aboutRequest := parseRequest(request, why)
 	if asked != nil {
 		asked.CaseID, asked.SceneID, asked.AskedAt = s.info.Case.ID, s.sceneID, r.DecidedAt
 		// Before the ruling, so that a crash after it finds the request.

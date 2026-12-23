@@ -269,6 +269,12 @@ type TradeValueItem struct {
 	ShopUnit     int
 	ShopObserved bool
 
+	// WholesaleAskUnit is the ask on the wholesale-channel line (LLM-1486): set
+	// only with live pricing, when the village is short of the good and the
+	// maker's share of the village price is above BulkUnit (wholesaleAskUnit,
+	// market_price.go). 0 leaves the line as it was.
+	WholesaleAskUnit int
+
 	// VillageUnit / Movement carry the village market price (LLM-1379), set only
 	// with pricing_engine_assist = live and a price on record (liveVillagePrice).
 	// VillageUnit then takes the place of the Low-High range on the retail line;
@@ -563,6 +569,7 @@ func buildTradeValue(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		// loss proven by his own sales, and asking more for a good nobody buys is
 		// not the remedy.
 		villageUnit := 0
+		wholesaleAsk := 0
 		var movement sim.MarketMovement
 		glutLoss := false
 		if vp, live := liveVillagePrice(snap, item); live {
@@ -575,6 +582,13 @@ func buildTradeValue(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 			// is the better stand-in.
 			if wholesaleTo != "" && !shopObserved {
 				shopUnit = vp.Unit
+			}
+			if wholesaleTo != "" {
+				makingsUnit := 0
+				if costBatch > 0 && costQty > 0 {
+					makingsUnit = (costBatch + costQty - 1) / costQty
+				}
+				wholesaleAsk = wholesaleAskUnit(vp, lo, hi, makingsUnit, bulkUnit)
 			}
 		}
 		// LLM-609: what of this good is spoken for by the actor's own bench. Keyed
@@ -629,6 +643,7 @@ func buildTradeValue(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 			BulkObserved:      bulkObserved,
 			ShopUnit:          shopUnit,
 			ShopObserved:      shopObserved,
+			WholesaleAskUnit:  wholesaleAsk,
 			VillageUnit:       villageUnit,
 			Movement:          movement,
 			GlutLoss:          glutLoss,
@@ -938,6 +953,13 @@ func renderTradeValue(b *strings.Builder, v *TradeValueView) {
 			moving := ""
 			if phrase := movementPhrase(it.Movement); phrase != "" {
 				moving = "; " + phrase
+				// LLM-1486: the ask rides the shortage that is its reason, and
+				// comes last, after the trailing price it has to beat (as with the
+				// other asks, LLM-627). No "or more": over his own last price that
+				// would lift the ask with every sale (LLM-1107).
+				if it.WholesaleAskUnit > 0 {
+					moving += fmt.Sprintf(", so ask %s %s each", to, coinsPhrase(it.WholesaleAskUnit))
+				}
 			}
 			fmt.Fprintf(b,
 				"- %s: your own produce — it sells in bulk to %s, whose shop stocks it for the village, not to folk directly. %s%s%s. Send other buyers to %s.%s\n",

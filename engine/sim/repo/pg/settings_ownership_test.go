@@ -84,3 +84,24 @@ func TestSaveMutableSettings_LeavesUnregisteredRowsAlone(t *testing.T) {
 		}
 	}
 }
+
+// The recipient of the court's requests can be taken away (LLM-1509): the empty value is
+// written over the name, so the next boot does not find the old one.
+func TestSaveMutableSettings_ClearsTheCourtsRecipient(t *testing.T) {
+	repo := NewEnvironmentRepo(nil)
+	table := &recordingTx{upserts: map[string]string{}} // keeps its rows from one save to the next
+	settings := buildSettings(table.upserts)
+	for _, name := range []string{"clerk", ""} {
+		if _, err := sim.ApplySetting(&settings, "court_request_mail_to", name); err != nil {
+			t.Fatalf("set %q: %v", name, err)
+		}
+		rows := sim.PersistableSettingRows(&settings)
+		if err := repo.SaveMutableSettings(context.Background(), table, sim.MutableWorldSettings{Rows: rows}); err != nil {
+			t.Fatalf("SaveMutableSettings: %v", err)
+		}
+		settings = buildSettings(table.upserts) // the restart
+		if settings.CourtRequestMailTo != name {
+			t.Errorf("after a restart it is %q, want %q", settings.CourtRequestMailTo, name)
+		}
+	}
+}

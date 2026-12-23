@@ -341,6 +341,55 @@ func (c *Client) Complete(ctx context.Context, req llm.Request) (llm.Response, e
 	return resp, err
 }
 
+// --- KeepCache ------------------------------------------------------------
+
+// keepCacheRequest is the /v1/chat/keep-cache body. The API builds the prompt
+// from the scene's history, so only what it does not keep is sent.
+type keepCacheRequest struct {
+	ToAgent string `json:"to_agent"`
+	SceneID string `json:"scene_id"`
+	// WithinMs is a length and not a time of day: the clocks can differ.
+	WithinMs      int64     `json:"within_ms"`
+	ToolsOffered  []apiTool `json:"tools_offered"`
+	StableContext string    `json:"stable_context,omitempty"`
+	SimActorID    string    `json:"sim_actor_id,omitempty"`
+	SimActorName  string    `json:"sim_actor_name,omitempty"`
+}
+
+type keepCacheResponse struct {
+	Kept          bool    `json:"kept"`
+	Reason        string  `json:"reason"`
+	ReadTokens    float64 `json:"read_tokens"`
+	WrittenTokens float64 `json:"written_tokens"`
+}
+
+// KeepCache implements llm.CacheKeeper with POST /v1/chat/keep-cache. An API
+// that is older than the route answers 404, which is llm.ErrorMalformed like
+// every other 4xx.
+func (c *Client) KeepCache(ctx context.Context, req llm.Request, within time.Duration) (llm.CacheKept, error) {
+	body, err := json.Marshal(keepCacheRequest{
+		ToAgent:       req.Model,
+		SceneID:       req.SceneID,
+		WithinMs:      max(within.Milliseconds(), 0),
+		ToolsOffered:  toAPITools(req.Tools),
+		StableContext: req.StableContext,
+		SimActorID:    req.SimActorID,
+		SimActorName:  req.SimActorName,
+	})
+	if err != nil {
+		return llm.CacheKept{}, &llm.Error{Class: llm.ErrorMalformed, Message: "memapi: marshal keep-cache request: " + err.Error(), Cause: err}
+	}
+	respBytes, err := c.post(ctx, "/v1/chat/keep-cache", body)
+	if err != nil {
+		return llm.CacheKept{}, toLLMError(ctx, err)
+	}
+	var resp keepCacheResponse
+	if err := json.Unmarshal(respBytes, &resp); err != nil {
+		return llm.CacheKept{}, &llm.Error{Class: llm.ErrorMalformed, Message: "memapi: parse keep-cache response: " + err.Error(), Cause: err}
+	}
+	return llm.CacheKept(resp), nil
+}
+
 // --- PersistToolResults ---------------------------------------------------
 
 // PersistToolResults implements llm.ToolResultPersister. Writes the

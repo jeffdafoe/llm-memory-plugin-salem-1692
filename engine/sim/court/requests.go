@@ -1,6 +1,7 @@
 package court
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -17,8 +18,9 @@ import (
 
 // requests.go — LLM-1319. With a ruling the Magistrate may ask to be shown something that
 // he could not see, for later cases. The request does nothing to the ruling. It is saved,
-// mailed to the agent `home`, where people consider it, and shown to him at every later
-// hearing with the answer, which home or work writes into a note of his.
+// mailed to the agent whom the setting court_request_mail_to names, and shown to him at
+// every later hearing with the answer, which that agent writes into a note of his. When the
+// setting is empty nobody gets a mail, and the request waits in its table (LLM-1509).
 //
 // The order is: the request is saved, the ruling is applied, the mail is sent, the mark
 // for it is saved. The request comes before the ruling, so that a crash right after the
@@ -29,8 +31,6 @@ import (
 // runner's memory and in its own table.
 
 const (
-	// visibilityMailTo is the agent who considers the requests.
-	visibilityMailTo = "home"
 	// VisibilityAnswersSlug is the note with the answers, in the Magistrate's namespace.
 	VisibilityAnswersSlug = "visibility-answers"
 
@@ -178,6 +178,18 @@ func (b *requestBook) waiting() bool {
 	return false
 }
 
+// unsaved reports whether something is still to be written.
+func (b *requestBook) unsaved() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, e := range b.byCase {
+		if !e.saved {
+			return true
+		}
+	}
+	return false
+}
+
 // get returns a copy of the entry for a case.
 func (b *requestBook) get(id sim.CourtCaseID) (keptRequest, bool) {
 	b.mu.Lock()
@@ -245,6 +257,14 @@ func (r *Runner) deliverRequests() {
 	if !b.waiting() {
 		return
 	}
+	res, err := r.w.SendContext(r.ctx, sim.CourtRequestMailTo())
+	if err != nil {
+		return // the engine stops
+	}
+	to, _ := res.(string)
+	if to == "" && !b.unsaved() {
+		return // what is not mailed waits until somebody is named
+	}
 	// The cases first and the requests after, not the other way round: he may be ruling at
 	// this moment. Nothing changes the request of a case that has its ruling, but the one
 	// of a case that has none can still be replaced.
@@ -253,14 +273,15 @@ func (r *Runner) deliverRequests() {
 		return // the engine stops
 	}
 	for _, c := range cases {
-		if err := r.deliver(b, c); err != nil && r.ctx.Err() == nil {
+		if err := r.deliver(b, c, to); err != nil && r.ctx.Err() == nil {
 			log.Printf("court: %s: the visibility request: %v", c.ID, err)
 		}
 	}
 }
 
-// deliver brings the request of one case to its end, if it has one whose ruling stands.
-func (r *Runner) deliver(b *requestBook, c *sim.CourtCase) error {
+// deliver brings the request of one case to its end, if it has one whose ruling stands. to
+// is who gets the mail; with "" the request is only saved.
+func (r *Runner) deliver(b *requestBook, c *sim.CourtCase, to string) error {
 	q, ok := b.get(c.ID)
 	if !ok || c.Status != sim.CourtCaseStatusRuled {
 		return nil
@@ -272,16 +293,16 @@ func (r *Runner) deliver(b *requestBook, c *sim.CourtCase) error {
 	if err := b.save(r.ctx, c.ID); err != nil {
 		return err
 	}
-	if !q.MailedAt.IsZero() || r.time().Before(q.nextTry) {
+	if to == "" || !q.MailedAt.IsZero() || r.time().Before(q.nextTry) {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(r.ctx, mailTimeout)
 	defer cancel()
 	subject, body := requestMail(q.CourtVisibilityRequest, c)
-	if err := b.mail.SendMail(ctx, visibilityMailTo, subject, body); err != nil {
+	if err := b.mail.SendMail(ctx, to, subject, body); err != nil {
 		return fmt.Errorf("%w (tried again in %v)", err, b.notMailed(c.ID, r.time()))
 	}
-	log.Printf("court: %s: the visibility request is mailed to %s", c.ID, visibilityMailTo)
+	log.Printf("court: %s: the visibility request is mailed to %s", c.ID, to)
 	b.mailed(q.CourtVisibilityRequest, r.time())
 	return b.save(r.ctx, c.ID)
 }
@@ -301,11 +322,14 @@ func (r *Runner) allCases(ctx context.Context) ([]*sim.CourtCase, error) {
 // what he hears about it. Whatever the field holds, it is no reason to refuse the ruling,
 // so nothing here is an error: a bare text counts as want, and what cannot be read is left
 // out.
-func parseRequest(raw json.RawMessage) (q *sim.CourtVisibilityRequest, told string) {
-	var v any
-	if len(raw) == 0 || json.Unmarshal(raw, &v) != nil || v == nil {
-		return nil, ""
-	}
+//
+// beside is a why that he put next to visibility_request and not in it. It counts when
+// there is none inside (LLM-1511).
+func parseRequest(raw, beside json.RawMessage) (q *sim.CourtVisibilityRequest, told string) {
+	// An argument that he did not give is no JSON, and leaves its value nil like a null.
+	var v, whyBeside any
+	_ = json.Unmarshal(raw, &v)
+	_ = json.Unmarshal(beside, &whyBeside)
 	if text, ok := v.(string); ok {
 		// Models also send an object as a text with JSON in it.
 		var inner map[string]any
@@ -316,28 +340,69 @@ func parseRequest(raw json.RawMessage) (q *sim.CourtVisibilityRequest, told stri
 		}
 	}
 	fields, _ := v.(map[string]any)
-	wantText, _ := fields["want"].(string)
-	whyText, _ := fields["why"].(string)
-	want, cutWant := cut(visible(wantText), maxRequestRunes)
-	why, cutWhy := cut(visible(whyText), maxRequestRunes)
 	blank := func(v any) bool {
 		s, isText := v.(string)
 		return v == nil || isText && strings.TrimSpace(s) == ""
 	}
-	if fields != nil && blank(fields["want"]) && blank(fields["why"]) {
-		return nil, "" // an optional field that he left empty
+	if v == nil || fields != nil && blank(fields["want"]) && blank(fields["why"]) {
+		// An optional field that he left out, or left empty.
+		if !blank(whyBeside) {
+			return nil, "Your ruling had a why but no visibility_request, so nothing is asked for."
+		}
+		return nil, ""
 	}
+	// The want comes from the request alone. The why is the first one that can be read: the
+	// one inside, one that came along in the want, the one beside the request (cmp.Or gives
+	// the first of its values that is not empty).
+	inWant := fieldTexts("want", fields["want"])
+	want, cutWant := cut(inWant["want"], maxRequestRunes)
+	why, cutWhy := cut(cmp.Or(fieldTexts("why", fields["why"])["why"], inWant["why"], fieldTexts("why", whyBeside)["why"]), maxRequestRunes)
 	if want == "" {
 		return nil, "Your visibility request could not be read, and is left out."
 	}
 	told = "Your visibility request is noted, and goes to the people who maintain the village."
-	if why == "" && !blank(fields["why"]) {
-		told += " Its why could not be read, and is left out."
+	if why == "" {
+		if blank(fields["why"]) && blank(whyBeside) {
+			told += " It came without a why: next time, give the reason in visibility_request, beside want."
+		} else {
+			told += " Its why could not be read, and is left out."
+		}
 	}
 	if cutWant || cutWhy {
 		told += fmt.Sprintf(" It was cut: want and why may have %d characters each.", maxRequestRunes)
 	}
 	return &sim.CourtVisibilityRequest{Want: want, Why: why}, told
+}
+
+// A model can write a part of its own tool format into a text: <parameter name="want">
+// before it, and </parameter> after it. The name can have a prefix (x:parameter).
+var (
+	fieldTag = regexp.MustCompile(`<(?:\w+:)?parameter\s+name\s*=\s*["']?(want|why)["']?\s*>`)
+	endTag   = regexp.MustCompile(`</(?:\w+:)?parameter>\s*$`)
+)
+
+// fieldTexts reads the text v of a field, without such tags, and made visible. What stands
+// after a tag belongs to the field that the tag names, so a want can bring the why with it.
+// An end tag goes without its start tag too: that one can be lost on the way. What is no
+// text gives nothing.
+func fieldTexts(field string, v any) map[string]string {
+	s, _ := v.(string)
+	parts := map[string][]string{}
+	add := func(part string) {
+		parts[field] = append(parts[field], endTag.ReplaceAllString(part, ""))
+	}
+	from := 0
+	// Each m holds positions in s: m[0] to m[1] is the tag, m[2] to m[3] the name in it.
+	for _, m := range fieldTag.FindAllStringSubmatchIndex(s, -1) {
+		add(s[from:m[0]])
+		field, from = s[m[2]:m[3]], m[1]
+	}
+	add(s[from:])
+	texts := map[string]string{}
+	for name, p := range parts {
+		texts[name] = visible(strings.Join(p, " "))
+	}
+	return texts
 }
 
 // visible puts a text on one line and leaves out every character that does not show:

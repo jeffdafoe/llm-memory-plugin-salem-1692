@@ -207,6 +207,10 @@ type Payload struct {
 	// buildTurnInChoice.
 	TurnInChoice *TurnInChoiceView
 
+	// KnockWake is the knock that got this keeper out of bed (LLM-18), nil for
+	// everybody else. See buildKnockWake.
+	KnockWake *KnockWakeView
+
 	// Warrants is every consumed warrant, ordered by SourceEventID
 	// ascending — PR 3a's monotonic EventID is the authoritative causal
 	// order. Zero-lineage warrants (SourceEventID == 0, legacy/non-event-
@@ -548,6 +552,11 @@ type Payload struct {
 	// standing-view posture as PayOffersForMe. nil when nothing is pending.
 	// Ordered by LaborID ascending. LLM-26.
 	LaborOffersForMe []LaborOfferView
+
+	// LaborOffersWaiting lists the offers that would be in LaborOffersForMe if the worker
+	// were not at a timed task (LLM-1498). They are told, not put to an answer: neither
+	// accept_work nor decline_work is advertised for them. Ordered by LaborID.
+	LaborOffersWaiting []WaitingLaborOfferView
 
 	// SubjectProducesGoods is true when the subject makes any goods itself — has a
 	// recipe-backed (makeable) produce entry, the same notion of "produces" the
@@ -1146,6 +1155,9 @@ type OrderView struct {
 	// repair", nor "bring the rest when you collect", which would send the owner
 	// to the wright's door for nothing. "" for every other order.
 	ServiceWork string
+	// ServiceAtWork: he is at that work now, so the line does not say that he
+	// will come (LLM-1491).
+	ServiceAtWork bool
 	// Service marks a wright's service order on the buyer side, set even when
 	// ServiceWork cannot name the business, so the line never falls back to
 	// goods-to-collect wording.
@@ -1380,6 +1392,19 @@ type CounterOfferView struct {
 	People          int             // how many people each get those Lines; 0 or 1 is the buyer alone
 	CounterAmount   int
 	CounterPayItems []sim.ItemKindQty
+}
+
+// WaitingLaborOfferView is one pending offer of work now whose worker is at a timed task.
+// The subject is the party who owes the answer: the worker when EmployerInitiated.
+type WaitingLaborOfferView struct {
+	Worker            sim.ActorID
+	Employer          sim.ActorID
+	EmployerInitiated bool
+	Reward            int
+	RewardItems       []sim.ItemKindQty
+	DurationMin       int
+	// Task is what the worker is at: "servicing the equipment at the Tavern".
+	Task string
 }
 
 // LaborOfferView is one pending labor offer AWAITING THE SUBJECT'S ANSWER — a
@@ -2335,6 +2360,12 @@ type TurnStateView struct {
 	// it is this actor's turn to answer them. Rendered as a "they are waiting for
 	// your reply" nudge so an addressed NPC takes its turn.
 	OwedReplyTo []string
+
+	// OwedReplyToBusy names the present peers who asked this actor something and
+	// have turned to a timed job since (LLM-1491). Never rendered: the page says
+	// they may not answer. The question still stands in the conversation, so the
+	// no-op skip (handlers/noop_skip.go) counts it as this actor's turn.
+	OwedReplyToBusy []string
 
 	// ConversationLooping is set when this actor's huddle is in an armed
 	// conversational loop (sim.ActorSnapshot.ConversationLooping, LLM-169): the

@@ -164,6 +164,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// buildWarrantActorNames so the worker/employer names they reference resolve
 	// in render.
 	p.LaborOffersForMe = buildLaborOffersForMe(snap, actorID)
+	p.LaborOffersWaiting = buildLaborOffersWaiting(snap, actorID)
 	p.SubjectProducesGoods = subjectProducesGoods(snap, actorSnap)
 	p.IdleHand = buildIdleHand(snap, actorID, actorSnap)
 	p.WorkersForMe = buildWorkersForMe(snap, actorID)
@@ -300,7 +301,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// Resolved last among the name-bearing views, because HireableWorkers is the
 	// newest of them and the offer_work cue must render real names — a "someone
 	// takes work for pay" line names a target offer_work cannot resolve.
-	p.WarrantActorNames = buildWarrantActorNames(snap, actorSnap, actorID, p.Warrants, p.PayOffersForMe, p.LaborOffersForMe, p.WorkersForMe, p.HandsOnTheWay, p.BookedWork, p.BookedHands, p.Laboring, p.LaborEnRoute, p.PendingLaborOfferOut, p.HireableWorkers, p.SolicitableEmployers, p.StandingQuotesToMe)
+	p.WarrantActorNames = buildWarrantActorNames(snap, actorSnap, actorID, p.Warrants, p.PayOffersForMe, p.LaborOffersForMe, p.LaborOffersWaiting, p.WorkersForMe, p.HandsOnTheWay, p.BookedWork, p.BookedHands, p.Laboring, p.LaborEnRoute, p.PendingLaborOfferOut, p.HireableWorkers, p.SolicitableEmployers, p.StandingQuotesToMe)
 	// LLM-160: the businesses directory is a STANDING cue for a workless idle
 	// worker with no employer present — not a rare warrant-gated one. Pre-fix it
 	// rode only the paced seek-work warrant tick (LLM-152, ~7% of ticks), so on the
@@ -543,6 +544,14 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 		p.EveningLeisure = nil
 	}
 	p.BakeChoice = buildBakeChoice(snap, actorSnap)
+	// LLM-1498: a bake lasts until dusk, so a hand who has taken work is not offered one
+	// that would keep him from it. StartOrJoinBake refuses on the same facts.
+	if p.BakeChoice != nil {
+		dusk := snap.PublishedAt.Add(time.Duration(snap.DuskMinute-*snap.LocalMinuteOfDay) * time.Minute)
+		if laborHoldsSubject(snap, actorID) || sim.HireDueBefore(snap.LaborLedger, actorID, dusk) != nil {
+			p.BakeChoice = nil
+		}
+	}
 	// LLM-897: a household's want for a ward after an omen — the buy errand away
 	// from home, the place choice inside it (one view or the other: holding the
 	// horseshoe ends the buy errand).
@@ -717,12 +726,13 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 		p.TurnInChoice = buildTurnInChoice(snap, actorSnap, p.Surroundings.HuddleMembers)
 	}
 	p.KeeperLodging = buildKeeperLodgingView(snap, actorSnap, p.Surroundings.HuddleMembers)
+	p.KnockWake = buildKnockWake(snap, actorSnap, p.Surroundings.HuddleMembers, p.KeeperLodging)
 	// The held-lodger signal is informational, like "## Your inn" — ungated by
 	// location so a keeper affirms a settled guest wherever they meet (LLM-38).
 	// It keys off KeeperLodging, so it inherits the LLM-22 awake-peer gate: a
 	// co-present held lodger conversing IS an awake peer, so the cue still fires
 	// exactly when there's someone to affirm to.
-	p.KeeperHeldLodgers = buildKeeperHeldLodgers(snap, actorID, p.KeeperLodging, p.Surroundings.HuddleMembers)
+	p.KeeperHeldLodgers = buildKeeperHeldLodgers(snap, actorID, p.KeeperLodging, p.Surroundings.HuddleMembers, p.PayOffersForMe)
 	// The offer cue is location-bound the way vendor cues are (ZBBS-WORK-385's
 	// at-own-post principle): a keeper drinking at someone ELSE's
 	// establishment must not be steered to sell their own rooms into that
@@ -752,7 +762,19 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// the rounds line points at. The shortage peddler (LLM-657) arrives exactly
 	// when no resident sells one, so without this the line would read "nobody
 	// has one" beside the trader cue's pay_with_item.
-	if p.WrightRounds != nil && p.WrightRounds.Short != nil && p.ErrandVisit != nil && p.ErrandVisit.Sell && p.ErrandVisit.Offers(p.WrightRounds.Short.Material) {
+	traderHas := false
+	if p.WrightRounds != nil && p.WrightRounds.Short != nil {
+		short := p.WrightRounds.Short
+		traderHas = p.ErrandVisit != nil && p.ErrandVisit.Sell && p.ErrandVisit.Offers(short.Material)
+		// LLM-1485: with that cue gone at the settle, what is left in his pack is
+		// named only when no resident sells the material, and the line then
+		// carries the buy itself.
+		if !traderHas && short.CoPresentSeller == "" && len(short.Vendors) == 0 {
+			short.LeftoverSeller, short.SellerStock = traderWithLeftover(snap, actorID, actorSnap, p.Surroundings.HuddleMembers, short.Material)
+			traderHas = short.LeftoverSeller != ""
+		}
+	}
+	if traderHas {
 		p.WrightRounds.Short.TraderHasMaterial = true
 		// The trader arm drops the rounds' walk-to bullets, so the at-post
 		// reconciliation derived above may have counted an errand that no
@@ -826,11 +848,19 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 // is both simpler and consistent with LLM-231.
 func hasCustomAtPost(members []HuddleMember) bool {
 	for _, m := range members {
-		if !m.Laboring {
+		if !tooBusyForCustom(m) {
 			return true
 		}
 	}
 	return false
+}
+
+// tooBusyForCustom reports whether a huddle member is at work and so not custom:
+// on a hired job (LLM-231), or at a timed job where the page says that he may not
+// answer (LLM-1491) — the wright spends an hour on a keeper's equipment, in the
+// keeper's own shop.
+func tooBusyForCustom(m HuddleMember) bool {
+	return m.Laboring || m.SourceActivityNoAnswer
 }
 
 // thinDegenerateSteer removes the place-naming MOVEMENT cues from a flagged
@@ -1895,11 +1925,11 @@ func resolveCoPresentMember(snap *sim.Snapshot, subjectID sim.ActorID, subj *sim
 		// projection (world.go) — its presence here means the window is genuinely in
 		// flight, the SAME signal the subject's own in-flight self-line reads, so observer
 		// and subject can't drift on who is busy. Gate to the "work" kinds that
-		// busyActivityPhrase renders — repair/stoke/gather plus bake (LLM-454, the evening
-		// home occupation): refresh (eat/drink at a source) is deliberately left to the
+		// busyActivityPhrase renders — repair/stoke/gather and the wright's equipment
+		// service, plus bake (LLM-454, the evening home occupation): refresh (eat/drink at a source) is deliberately left to the
 		// Eating annotation, and confining the flag to the handled kinds keeps
 		// SourceActivityBusy and a rendered phrase in lockstep — a busy flag never renders
-		// silent (nor would a future unhandled kind).
+		// silent (TestEveryBusyKindRendersWords holds every kind to that).
 		switch peer.SourceActivityKind {
 		case sim.SourceActivityRepair, sim.SourceActivityStoke, sim.SourceActivityHarvest, sim.SourceActivityBake, sim.SourceActivityMilk,
 			sim.SourceActivityService:
@@ -2038,9 +2068,15 @@ func buildTurnState(snap *sim.Snapshot, actorID sim.ActorID, subj *sim.ActorSnap
 		}
 		// This peer addressed the subject and awaits the subject's reply — the
 		// addressee is the subject, so the window is keyed on the subject's kind
-		// and pacing.
+		// and pacing. A peer who has turned to a timed job since is kept apart
+		// (LLM-1491): "is waiting for your reply" beside "may not answer you until
+		// done" is a page that argues with itself.
 		if awaitEdgeLive(peer.AwaitingReplyFrom, actorID, now, subjWindow) {
-			ts.OwedReplyTo = append(ts.OwedReplyTo, label)
+			if m.SourceActivityNoAnswer {
+				ts.OwedReplyToBusy = append(ts.OwedReplyToBusy, label)
+			} else {
+				ts.OwedReplyTo = append(ts.OwedReplyTo, label)
+			}
 		}
 	}
 	// LLM-232: extend the "await their reply" anchor to a plain spoken proposal
@@ -2651,7 +2687,7 @@ func customerProducedGoods(snap *sim.Snapshot, customer sim.ActorID, goods []Off
 // UUID into the "## Since your last turn" lines (ZBBS-HOME-339). The subject's
 // own ID is excluded — Render resolves self to "you". Returns nil when no
 // warrant references another actor (the common single-actor tick).
-func buildWarrantActorNames(snap *sim.Snapshot, subject *sim.ActorSnapshot, subjectID sim.ActorID, warrants []sim.WarrantMeta, payOffers []sim.PayOfferWarrantReason, laborOffers []LaborOfferView, workersForMe []WorkerForMeView, handsOnTheWay []HandOnTheWayView, bookedWork *BookedJobView, bookedHands []BookedJobView, laboring *LaboringView, laborEnRoute *LaborEnRouteView, pendingLaborOut *PendingLaborOfferOutView, hireableWorkers []sim.ActorID, solicitableEmployers []sim.ActorID, quotesToMe []StandingQuoteToMeView) map[sim.ActorID]string {
+func buildWarrantActorNames(snap *sim.Snapshot, subject *sim.ActorSnapshot, subjectID sim.ActorID, warrants []sim.WarrantMeta, payOffers []sim.PayOfferWarrantReason, laborOffers []LaborOfferView, laborWaiting []WaitingLaborOfferView, workersForMe []WorkerForMeView, handsOnTheWay []HandOnTheWayView, bookedWork *BookedJobView, bookedHands []BookedJobView, laboring *LaboringView, laborEnRoute *LaborEnRouteView, pendingLaborOut *PendingLaborOfferOutView, hireableWorkers []sim.ActorID, solicitableEmployers []sim.ActorID, quotesToMe []StandingQuoteToMeView) map[sim.ActorID]string {
 	var names map[sim.ActorID]string
 	add := func(id sim.ActorID) {
 		if id == "" || id == subjectID {
@@ -2726,6 +2762,10 @@ func buildWarrantActorNames(snap *sim.Snapshot, subject *sim.ActorSnapshot, subj
 	// every pending offer resolve. Adding only the worker left the employer-initiated
 	// decision line reading "someone has asked you to do a job for them."
 	for _, o := range laborOffers {
+		add(o.Worker)
+		add(o.Employer)
+	}
+	for _, o := range laborWaiting {
 		add(o.Worker)
 		add(o.Employer)
 	}
@@ -3698,13 +3738,14 @@ func snapshotStructureHasWorker(snap *sim.Snapshot, stID sim.StructureID) bool {
 // StateSleeping disqualifies (an innkeeper sleeps AT the inn, so an abed keeper
 // reads shut — LLM-126), but a keeper briefly on break (StateResting) still
 // counts (the business is open, just quiet). A worker who has wandered off is
-// not present, so the business reads shut.
+// not present, so the business reads shut. A keeper who is up only for a knock counts
+// as asleep (TendingState, LLM-18).
 func snapshotKeeperPresent(snap *sim.Snapshot, stID sim.StructureID) bool {
 	if snap == nil {
 		return false
 	}
 	for _, w := range snap.Actors {
-		if w == nil || w.WorkStructureID != stID || w.State == sim.StateSleeping {
+		if w == nil || w.WorkStructureID != stID || w.TendingState() == sim.StateSleeping {
 			continue
 		}
 		if actorAtStructure(snap, w, stID) {
@@ -4132,7 +4173,8 @@ func buildOfferableCustomers(snap *sim.Snapshot, subject sim.ActorID, atOwnBusin
 		// is set for every observer, so this drops the peer even when the seller is
 		// the worker's OWN employer (who shouldn't pitch a sale to their mid-job
 		// worker either). For a bystander, "## Around you" also annotates them busy.
-		if m.Laboring {
+		// LLM-1491: nor is a peer at a timed job who may not answer.
+		if tooBusyForCustom(m) {
 			continue
 		}
 		if customerHasPendingOfferWithSeller(snap, m.ID, subject) {
@@ -4904,6 +4946,7 @@ func buildPendingOrderViews(snap *sim.Snapshot, subject sim.ActorID) (fromMe, to
 			// goods to collect.
 			v.Service = isWrightServiceOrderSnap(snap, o)
 			v.ServiceWork = serviceOrderWork(snap, o)
+			v.ServiceAtWork = wrightAtWork(snap, o)
 			v.Collect = buildCollect(snap, subject, snap.Actors[subject], o)
 			v.ExpiresAt = sim.OrderExpiryKnownToBuyer(o, snap.PublishedAt)
 			toMe = append(toMe, v)
@@ -6004,7 +6047,9 @@ func offerIsCommissionShaped(snap *sim.Snapshot, sellerID sim.ActorID, e *sim.Pa
 //
 // An offer whose worker is a guest of the Tavern party is left out: accept_work
 // refuses it while the party lasts (LLM-1351). decline_work would not, but the section
-// and both tools go as one: business waits, and the offer runs out by itself.
+// and both tools go as one: business waits, and the offer runs out by itself. One whose
+// worker is at a timed task is left out too, and told in a section of its own
+// (buildLaborOffersWaiting, LLM-1498).
 //
 // The labor analog of buildPayOffersForMe; snap.LaborLedger is deep-cloned at
 // publish, so the per-tick read-only view is race-free. Returns nil for no
@@ -6018,7 +6063,7 @@ func buildLaborOffersForMe(snap *sim.Snapshot, subject sim.ActorID) []LaborOffer
 		if !laborOfferLivePending(o, snap.PublishedAt) {
 			continue // also one that has run out and waits for the sweep: an accept would fail
 		}
-		if o.Responder() != subject || waitsForParty(snap, o) {
+		if o.Responder() != subject || waitsForParty(snap, o) || waitsForTask(snap, o) != "" {
 			continue
 		}
 		ids = append(ids, id)
@@ -6069,6 +6114,31 @@ func buildLaborOffersForMe(snap *sim.Snapshot, subject sim.ActorID) []LaborOffer
 			StartsWhen:           pendingStart(snap, o),
 			Place:                workplaceLabel(snap, snap.Actors[o.EmployerID]),
 			HelpedBeforeRecently: helpedBefore,
+		})
+	}
+	return out
+}
+
+// buildLaborOffersWaiting lists the pending offers the subject owes an answer to and
+// cannot take up yet, because the worker is at a timed task (LLM-1498). By LaborID.
+func buildLaborOffersWaiting(snap *sim.Snapshot, subject sim.ActorID) []WaitingLaborOfferView {
+	if snap == nil {
+		return nil
+	}
+	var offers []*sim.LaborOffer
+	for _, o := range snap.LaborLedger {
+		if laborOfferLivePending(o, snap.PublishedAt) && o.Responder() == subject &&
+			!waitsForParty(snap, o) && waitsForTask(snap, o) != "" {
+			offers = append(offers, o)
+		}
+	}
+	sort.Slice(offers, func(i, j int) bool { return offers[i].ID < offers[j].ID })
+	var out []WaitingLaborOfferView
+	for _, o := range offers {
+		out = append(out, WaitingLaborOfferView{
+			Worker: o.WorkerID, Employer: o.EmployerID, EmployerInitiated: o.EmployerInitiated(),
+			Reward: o.Reward, RewardItems: o.RewardItems, DurationMin: o.DurationMin,
+			Task: waitsForTask(snap, o),
 		})
 	}
 	return out
@@ -6393,7 +6463,8 @@ func subjectHasPendingLaborOfferOut(snap *sim.Snapshot, subject sim.ActorID) boo
 // hand must not be told to go and ask for work. The perception mirror of the
 // substrate's duplicate-offer gates, which reject the second mint outright. An offer
 // buildLaborOffersForMe leaves out for the party does not count: the subject is not
-// shown it and cannot accept it.
+// shown it and cannot accept it. One that waits for a timed task counts: the subject reads
+// it, and a second bargain beside it would be refused.
 func subjectHasLaborOfferToAnswer(snap *sim.Snapshot, subject sim.ActorID) bool {
 	if snap == nil {
 		return false
@@ -6418,6 +6489,19 @@ func partyGuest(a *sim.ActorSnapshot) bool {
 // answered now, because it takes nobody away (LLM-1352).
 func waitsForParty(snap *sim.Snapshot, o *sim.LaborOffer) bool {
 	return partyGuest(snap.Actors[o.WorkerID]) && !o.StartsAt.After(snap.PublishedAt)
+}
+
+// waitsForTask returns the timed task that keeps an offer from being taken up now, in
+// words ("mending at the Mill"), or "" when nothing does: its worker is at the task, and
+// the work would begin with the accept (LLM-1498). The perception side of sim's
+// timedTaskWorkRefusal.
+func waitsForTask(snap *sim.Snapshot, o *sim.LaborOffer) string {
+	worker := snap.Actors[o.WorkerID]
+	if !actorMidSourceActivity(worker) || o.StartsAt.After(snap.PublishedAt) {
+		return ""
+	}
+	place := sourceActivityLabelFor(snap, worker.SourceActivityObjectID, worker.SourceActivityAnimalID)
+	return sim.TimedTaskPhrase(worker.SourceActivityKind, worker.SourceActivityAttribute, sanitizeInline(place))
 }
 
 // subjectHasResolvableWorkplace reports whether the actor's WorkStructureID names a
@@ -6763,6 +6847,13 @@ func isSolicitableEmployer(snap *sim.Snapshot, subjectID sim.ActorID, subject *s
 	if promisedTo(snap, subjectID, candidate) {
 		return false
 	}
+	// LLM-1491: the wright at an equipment job answers nobody for the hour it
+	// takes. Only that job: with nobody else to ask, a false here sends a workless
+	// hand across town, which is wrong for a keeper who is free again in a moment
+	// (a stoke) or a quarter of an hour (a mend).
+	if other.SourceActivityKind == sim.SourceActivityService {
+		return false
+	}
 	if now, later := laborStarts(snap, other, subjectID); !now && !later {
 		return false
 	}
@@ -6825,6 +6916,9 @@ func markAtYourDoor(members []HuddleMember, atDoor []sim.ActorID) {
 // tool's huddle bootstrap forms one from a co-present walk-in. Sorted by display
 // name so the prompt is stable across ticks.
 //
+// A worker at a timed job who may not answer is left out (LLM-1491): the offer would
+// wait on a man who cannot hear it out. This is the cue's alone: sim.OfferWork takes it.
+//
 // A worker whom the subject could take on neither now nor at the next opening is left out
 // (laborStarts): while the subject is away from a shut workplace only the next opening is
 // left, and a worker with a booking cannot promise another.
@@ -6839,7 +6933,7 @@ func buildHireableWorkers(snap *sim.Snapshot, subjectID sim.ActorID, subject *si
 			if _, dup := seen[m.ID]; dup {
 				continue
 			}
-			if !isHireableWorker(snap, subjectID, subject, m.ID) {
+			if m.SourceActivityNoAnswer || !isHireableWorker(snap, subjectID, subject, m.ID) {
 				continue
 			}
 			seen[m.ID] = struct{}{}
@@ -7216,7 +7310,8 @@ func recentFactsMostRecentFirst(facts []sim.SalientFact, n int) []sim.SalientFac
 // bringsGoodsTo reports whether the subject is a seller (a peddler or a carter
 // on a sell leg) standing on an open errand whose goods are for memberID and
 // still in his pack — the one case where having already spoken with someone
-// says nothing about whether the business with them is done.
+// says nothing about whether the business with them is done. It is also what
+// keeps the keeper's "## A trader's come to deal" cue up (buildErrandVisit).
 func bringsGoodsTo(subj *sim.ActorSnapshot, memberID sim.ActorID) bool {
 	if subj == nil || subj.VisitorState == nil || subj.VisitorState.Trade == nil {
 		return false

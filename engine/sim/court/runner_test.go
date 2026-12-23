@@ -30,6 +30,29 @@ type fakeRecords struct {
 	noTrades error
 	noLimit  bool // a look that could last for ever
 	asked    []dealingsAsked
+	// travelers is the names in the record, noTravelers the error of that read, and
+	// readFor what the reads of a traveler were asked for.
+	travelers   []string
+	noTravelers error
+	readFor     []string
+}
+
+func (f *fakeRecords) LoadTravelerNames(_ context.Context, _, _ time.Time) ([]string, error) {
+	return f.travelers, f.noTravelers
+}
+
+func (f *fakeRecords) LoadTravelerEvents(_ context.Context, names []string, start, _ time.Time) ([]sim.SimDayEvent, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.readFor = append(f.readFor, strings.Join(names, "+"))
+	return []sim.SimDayEvent{{At: start.Add(time.Hour), Kind: sim.ActionTypeSpoke, Speaker: names[0], Payload: map[string]any{"text": "Salt, ma'am?"}}}, nil
+}
+
+func (f *fakeRecords) LoadTravelerDealings(_ context.Context, names []string, villager sim.ActorID, villagerName string, start, _ time.Time, _ int) ([]sim.SimDayEvent, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.readFor = append(f.readFor, strings.Join(names, "+")+" with "+string(villager)+" "+villagerName)
+	return []sim.SimDayEvent{{At: start.Add(time.Hour), Kind: sim.ActionTypePaid, Speaker: names[0], Payload: map[string]any{"recipient": villagerName, "amount": float64(5)}}}, nil
 }
 
 // dealingsAsked is one look for trades: for whom, and which time.
@@ -58,7 +81,7 @@ func (f *fakeRecords) LoadCourtRecord(_ context.Context, _ sim.CourtCaseID) (sim
 	return *f.record, true, nil
 }
 
-func (f *fakeRecords) LoadDayEvents(_ context.Context, _ sim.ActorID, start, _ time.Time) ([]sim.SimDayEvent, error) {
+func (f *fakeRecords) LoadPersonEvents(_ context.Context, _ sim.ActorID, _ string, start, _ time.Time) ([]sim.SimDayEvent, error) {
 	f.mu.Lock()
 	f.days++
 	f.mu.Unlock()

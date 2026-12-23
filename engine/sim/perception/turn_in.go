@@ -32,6 +32,9 @@ type TurnInChoiceView struct {
 	// goodnight to. It shapes the line only — a lone actor may still turn in,
 	// it just has no one to say it to.
 	HasCompany bool
+	// AfterKnock is true for a keeper whom a knock got out of bed (LLM-18). He goes back
+	// to it, and it is no evening that draws in.
+	AfterKnock bool
 }
 
 // buildTurnInChoice returns the evening bed-down affordance, or nil.
@@ -69,8 +72,10 @@ func buildTurnInChoice(snap *sim.Snapshot, a *sim.ActorSnapshot, members []Huddl
 	if a.InsideStructureID == "" {
 		return nil // out in the open — no bed here
 	}
+	// Back to the bed that a knock got him out of, at any hour (sim.npcMayTurnIn).
+	afterKnock := a.UpForKnock != nil && a.UpForKnock.Structure == a.InsideStructureID && a.UpForKnock.Until.After(snap.PublishedAt)
 	// The night window [dusk, dawn), wrap-aware for the crossing past midnight.
-	if !minuteInWindow(snap.DuskMinute, snap.DawnMinute, *snap.LocalMinuteOfDay) {
+	if !afterKnock && !minuteInWindow(snap.DuskMinute, snap.DawnMinute, *snap.LocalMinuteOfDay) {
 		return nil // still daytime — the evening hasn't come
 	}
 	if subjectOnShift(snap, a) {
@@ -83,7 +88,7 @@ func buildTurnInChoice(snap *sim.Snapshot, a *sim.ActorSnapshot, members []Huddl
 		if !ok {
 			return nil // home must resolve in the snapshot
 		}
-		return &TurnInChoiceView{PlaceName: label, HasCompany: hasCompany}
+		return &TurnInChoiceView{PlaceName: label, HasCompany: hasCompany, AfterKnock: afterKnock}
 	}
 	// Lodger arm — inside the inn it holds an active grant on (mirrors
 	// buildLodgingView's selection: the soonest-expiring active grant).
@@ -158,6 +163,15 @@ func renderTurnInChoice(b *strings.Builder, v *TurnInChoiceView) {
 	bed := "your own bed"
 	if v.Lodging {
 		bed = fmt.Sprintf("your room at %s", sanitizeInline(v.PlaceName))
+	}
+	if v.AfterKnock {
+		b.WriteString("## Back to bed\n")
+		if v.HasCompany {
+			fmt.Fprintf(b, "When you are done here, you can call turn_in to take your leave and go back to %s — put the parting word in its say, and it will be the last thing you speak before you sleep.\n\n", bed)
+			return
+		}
+		fmt.Fprintf(b, "You can call turn_in and go back to %s.\n\n", bed)
+		return
 	}
 	b.WriteString("## The evening draws in\n")
 	if v.HasCompany {

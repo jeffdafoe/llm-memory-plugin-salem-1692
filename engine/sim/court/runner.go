@@ -38,12 +38,22 @@ import (
 // RecordStore is the durable record the read tools query (agent_action_log,
 // through pg.ActionLogRepo). Retained indefinitely.
 type RecordStore interface {
-	// LoadDayEvents: an actor's own rows plus the speech overheard in the
-	// conversations they were part of, in [start, end).
-	LoadDayEvents(ctx context.Context, actorID sim.ActorID, start, end time.Time) ([]sim.SimDayEvent, error)
+	// LoadPersonEvents: a villager's own rows, the speech overheard in the conversations
+	// they were part of, and the rows of others that brought them goods or coins (LLM-1513),
+	// in [start, end).
+	LoadPersonEvents(ctx context.Context, id sim.ActorID, name string, start, end time.Time) ([]sim.SimDayEvent, error)
 	// LoadDealingsBetween: every conversation both were part of, plus each one's
 	// rows naming the other, in [start, end), at most limit rows.
 	LoadDealingsBetween(ctx context.Context, a, b sim.ActorID, aName, bName string, start, end time.Time, limit int) ([]sim.SimDayEvent, error)
+	// LoadTravelerNames: the travelers with rows of their own in [start, end) or on the
+	// day before it, and those that others' rows name. A traveler has no actor id in the
+	// record (LLM-1505).
+	LoadTravelerNames(ctx context.Context, start, end time.Time) ([]string, error)
+	// LoadTravelerEvents: the same for the traveler with these names, with every row of
+	// others that names him.
+	LoadTravelerEvents(ctx context.Context, names []string, start, end time.Time) ([]sim.SimDayEvent, error)
+	// LoadTravelerDealings: LoadDealingsBetween for a traveler and a villager.
+	LoadTravelerDealings(ctx context.Context, names []string, villager sim.ActorID, villagerName string, start, end time.Time, limit int) ([]sim.SimDayEvent, error)
 	// LoadDealings: the rows of these people that can be a trade, a payment or a job
 	// (sim.CourtDealingKinds), in [start, end), oldest first.
 	LoadDealings(ctx context.Context, ids []sim.ActorID, start, end time.Time) ([]sim.CourtRecordRow, error)
@@ -124,6 +134,9 @@ type Runner struct {
 	// begun is the cases that the village has heard read aloud and that got no ruling
 	// there. He is told so when he hears them again.
 	begun map[sim.CourtCaseID]bool
+
+	// kept is the sessions of the live court whose cached prompt is kept (keep.go).
+	kept []*session
 
 	// now and sleep are the runner's clock; nil is the real one. Tests let
 	// half an hour pass at once.
@@ -351,8 +364,9 @@ func (r *Runner) newSession(ctx context.Context, id sim.CourtCaseID, day *sim.Co
 		// memory-api puts in the (cached) system prompt on every call — never in
 		// history, where a long session's 50-row replay window could drop it.
 		matter: renderOpening(info, bench, r.earlierRequests(ctx, info.Location), r.time(), day),
-		tools:  toolSpecs,
+		tools:  toolsOfDay(day),
 		nudge:  nudgeText,
+		cached: cachedPrompt{of: id},
 	}
 }
 
@@ -374,16 +388,22 @@ func (s *session) converse(ctx context.Context, rounds int) error {
 	return fmt.Errorf("%w after %d rounds", errNoAnswer, rounds)
 }
 
-// round is one model call, with what he does in it.
-func (s *session) round(ctx context.Context) error {
-	resp, err := s.r.client.Complete(ctx, llm.Request{
+// request is what every model call of the session has in common.
+func (s *session) request() llm.Request {
+	return llm.Request{
 		Model:         sim.CourtMagistrateModel,
 		SceneID:       s.sceneID,
-		Messages:      s.transcript,
 		Tools:         s.tools,
 		StableContext: s.matter,
 		SimActorName:  "the magistrates",
-	})
+	}
+}
+
+// round is one model call, with what he does in it.
+func (s *session) round(ctx context.Context) error {
+	req := s.request()
+	req.Messages = s.transcript
+	resp, err := s.cached.use(s.r.time, func() (llm.Response, error) { return s.r.client.Complete(ctx, req) })
 	if err != nil {
 		return fmt.Errorf("round %d: %w", s.rounds, err)
 	}
@@ -402,7 +422,8 @@ func (s *session) round(ctx context.Context) error {
 	for _, call := range resp.ToolCalls {
 		content := "[skipped] The session is over."
 		if !s.over() {
-			content = s.run(ctx, call)
+			// Over the limit the whole call would be refused, and the session with it.
+			content = clip(s.run(ctx, call), maxMessageUnits)
 		}
 		s.transcript = append(s.transcript, llm.Message{Role: llm.RoleTool, ToolCallID: call.ID, Content: content})
 	}
@@ -431,10 +452,10 @@ func (s *session) settled() bool {
 // only the newest one.
 func (s *session) tell(text string) {
 	if n := len(s.transcript); n > 0 && s.transcript[n-1].Role != llm.RoleAssistant {
-		s.transcript[n-1].Content += "\n\n" + text
+		s.transcript[n-1].Content = addText(s.transcript[n-1].Content, text)
 		return
 	}
-	s.transcript = append(s.transcript, llm.Message{Role: llm.RoleUser, Content: text})
+	s.transcript = append(s.transcript, llm.Message{Role: llm.RoleUser, Content: clip(text, maxMessageUnits)})
 }
 
 const openingText = "The court is in session. Hear the matter set out before you and give your ruling."
@@ -451,9 +472,12 @@ type session struct {
 	sceneID string
 	// matter is the stable context, the same on every call.
 	matter string
-	// tools and nudge belong to the part of the session that is under way.
-	tools      []llm.ToolSpec
-	nudge      string
+	// tools is the same on every call too (toolsOfDay). nudge belongs to the part of the
+	// session that is under way.
+	tools []llm.ToolSpec
+	nudge string
+	// cached is what the provider still has of the session.
+	cached     cachedPrompt
 	transcript []llm.Message
 	// rounds is how many calls he has answered, prose how many of the last ones in a row
 	// used no tool.

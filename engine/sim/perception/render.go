@@ -369,6 +369,7 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	// offers (both are "someone wants my answer"); the worker affordance cue
 	// follows so a free worker sees the option to offer their labor.
 	renderLaborOffersIdle(&ephemeral, p.LaborOffersForMe, p.Actor.Coins, p.SubjectProducesGoods, p.IdleHand, nameOf, p.ItemNouns)
+	renderLaborOffersWaiting(&ephemeral, p.LaborOffersWaiting, nameOf, p.ItemNouns)
 	renderLaborAffordance(&ephemeral, p.CanSolicitWork, p.SolicitableEmployers, solicitStartsClause(&p, nameOf), nameOf)
 	// LLM-346: the hiring-side twin of the affordance above. Sits immediately after
 	// it so the two mints of the labor market read as one pair — offer your labor,
@@ -426,6 +427,7 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	renderLodging(&ephemeral, p.Lodging)
 	renderLodgingEnded(&ephemeral, p.LodgingEnded)
 	// LLM-447: the evening's exit — the single bedtime cue.
+	renderKnockWake(&ephemeral, p.KnockWake)
 	renderTurnInChoice(&ephemeral, p.TurnInChoice)
 	renderKeeperLodging(&ephemeral, p.KeeperLodging)
 	renderKeeperHeldLodgers(&ephemeral, p.KeeperHeldLodgers)
@@ -1517,29 +1519,7 @@ func renderInFlightMove(m InFlightMoveView) string {
 // activity: "gathering" for a harvest, and eat/drink/rest for a refresh keyed on
 // the eased need (falling back to "busy" for an unknown attribute). LLM-69.
 func sourceActivityVerb(v InFlightSourceActivityView) string {
-	switch v.Kind {
-	case sim.SourceActivityHarvest:
-		return "gathering"
-	case sim.SourceActivityMilk:
-		return "milking"
-	case sim.SourceActivityRepair:
-		return "mending"
-	case sim.SourceActivityService:
-		return "servicing the equipment"
-	case sim.SourceActivityStoke:
-		return "tending the fire"
-	case sim.SourceActivityBake:
-		return "baking bread"
-	}
-	switch v.Attribute {
-	case "hunger":
-		return "eating"
-	case "thirst":
-		return "drinking"
-	case "tiredness":
-		return "resting"
-	}
-	return "busy"
+	return sim.SourceActivityVerb(v.Kind, v.Attribute)
 }
 
 // sourceActivityPhrase is the bare "<verb> at <source>" clause shared by the
@@ -2740,9 +2720,9 @@ func dancingPhrase(m HuddleMember) string {
 // busyActivityPhrase annotates a co-present member mid a timed source activity as
 // busy in "## Around you" (LLM-440) — the observer-facing counterpart to the
 // subject's own in-flight self-line (renderInFlightSourceActivity), so an onlooker
-// reads a keeper deep in a repair/stoke/gather/bake as occupied rather than free to
-// greet or pitch. Third-person, keyed on kind. Repair names the business it is bound
-// to with the same "at <label>" framing and label source (resolveDwellPinLabel) the
+// reads a keeper deep in a repair/stoke/gather/bake, or the wright at a business's
+// equipment, as occupied rather than free to greet or pitch. Third-person, keyed on
+// kind. Repair and equipment service name the business they are bound to with the same "at <label>" framing and label source (resolveDwellPinLabel) the
 // self-line uses, so the two can't drift; an unresolved label falls back to a
 // place-less phrase. Stoke, gather, and bake need no place — the fire, the forager,
 // and the home hearth are already at the observed spot. Empty for a member not mid a
@@ -2752,7 +2732,7 @@ func dancingPhrase(m HuddleMember) string {
 // Rendered in BOTH the co-present line and the huddle roster (LLM-779): a customer
 // who speaks to a mending keeper joins his huddle, and the note must not drop at the
 // moment it matters. When the reactor will shelve the member's replies to NPC speech
-// (SourceActivityNoAnswer — an NPC mid repair/stoke/gather) the note closes with
+// (SourceActivityNoAnswer — an NPC mid repair/service/stoke/gather) the note closes with
 // busyNoAnswerTail, so the customer waits instead of re-asking a keeper who cannot
 // answer. A PC mid a repair and a baker carry no tail: both do answer.
 func busyActivityPhrase(m HuddleMember) string {
@@ -2771,6 +2751,11 @@ func busyActivityPhrase(m HuddleMember) string {
 			return fmt.Sprintf(" (mending at %s just now%s)", sim.WithDefiniteArticle(label), tail)
 		}
 		return " (mending just now" + tail + ")"
+	case sim.SourceActivityService:
+		if label := sanitizeInline(m.SourceActivityLabel); label != "" {
+			return fmt.Sprintf(" (servicing the equipment at %s just now%s)", sim.WithDefiniteArticle(label), tail)
+		}
+		return " (servicing the equipment just now" + tail + ")"
 	case sim.SourceActivityStoke:
 		return " (tending the fire just now" + tail + ")"
 	case sim.SourceActivityHarvest:
@@ -3728,7 +3713,11 @@ func renderOrdersWaitingOn(b *strings.Builder, orders []OrderView, today, now ti
 			// "owes you" keeps the direction explicit (LLM-512): the wright owes
 			// the work, the owner owes nothing until it is done.
 			if o.ServiceWork != "" {
-				fmt.Fprintf(b, "- #%d: %s owes you the work to %s — he will come and do it; you need not be there", uint64(o.ID), seller, sanitizeInline(o.ServiceWork))
+				when := "he will come and do it"
+				if o.ServiceAtWork {
+					when = "he is at it now"
+				}
+				fmt.Fprintf(b, "- #%d: %s owes you the work to %s — %s; you need not be there", uint64(o.ID), seller, sanitizeInline(o.ServiceWork), when)
 			} else {
 				fmt.Fprintf(b, "- #%d: %s owes you the work you paid for", uint64(o.ID), seller)
 			}
@@ -4533,6 +4522,26 @@ func renderLaborOffersIdle(b *strings.Builder, offers []LaborOfferView, employer
 		b.WriteString("For an offer you can afford, respond with accept_work or decline_work, passing the offer id as labor_id and the words you speak aloud in say; decline_work the ones you cannot pay. Do not reply with the speak tool: speaking ends your turn, and the offer would go unanswered.\n")
 	case anyAffordable:
 		b.WriteString("Respond with accept_work or decline_work, passing the offer id as labor_id and the words you speak aloud in say. Do not reply with the speak tool: speaking ends your turn, and the offer would go unanswered.\n")
+	}
+}
+
+// renderLaborOffersWaiting renders the offers of work now that nobody can take up yet,
+// because the worker is at a timed task (LLM-1498). No offer id and no tool: accept_work
+// would be refused, and the section above, which asks for an answer, does not carry them.
+func renderLaborOffersWaiting(b *strings.Builder, offers []WaitingLaborOfferView, nameOf func(sim.ActorID) string, nouns itemNouns) {
+	if len(offers) == 0 {
+		return
+	}
+	b.WriteString("## Work that cannot begin yet\n")
+	for _, o := range offers {
+		pay, length := formatOfferPayment(o.Reward, o.RewardItems, nouns), humanizeWorkMinutes(o.DurationMin)
+		if o.EmployerInitiated {
+			fmt.Fprintf(b, "%s has asked you to do a job for them — %s for about %s of work. You are %s just now: finish that first, and tell them you are free when it is done.\n",
+				nameOf(o.Employer), pay, length, o.Task)
+			continue
+		}
+		fmt.Fprintf(b, "%s offers to do a job for you for %s — about %s of work. They are %s just now, so they can begin nothing else yet: ask them again when they are done.\n",
+			nameOf(o.Worker), pay, length, o.Task)
 	}
 }
 

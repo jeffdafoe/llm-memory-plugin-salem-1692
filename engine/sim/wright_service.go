@@ -399,6 +399,11 @@ func wrightJobHere(w *World, actor *Actor, svc WrightService, now time.Time) (*O
 // checks run in the order a model can act on: the order is still good, the job is
 // still needed, the materials are in hand. Nothing is drawn here.
 func startWrightJob(w *World, actor *Actor, o *Order, obj *VillageObject, svc WrightService, now time.Time) (any, error) {
+	// LLM-1498: hired since the tick that offered him the tool began. The rounds cue
+	// steps aside for the same hires (LLM-651), and the order keeps.
+	if workerHasLiveJob(w, actor.ID) {
+		return nil, ModelFacingError{Msg: "you have taken a hired job — see it through first, then do this work. The order stays open."}
+	}
 	if !o.ExpiresAt.IsZero() && !now.Before(o.ExpiresAt) {
 		finalizeOrderTerminal(w, o, OrderStateExpired, now)
 		return nil, ModelFacingError{Msg: "that order has run out of time and is closed, so there is no job here now."}
