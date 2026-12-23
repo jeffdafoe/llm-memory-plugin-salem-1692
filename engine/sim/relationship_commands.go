@@ -33,6 +33,14 @@ import (
 // Text is rune-truncated to MaxSalientFactTextLen via NewSalientFact at
 // write time; callers don't need to pre-truncate.
 func RecordInteraction(actorID, otherID ActorID, kind InteractionKind, text string, at time.Time) Command {
+	return recordInteractionFact(actorID, otherID, NewSalientFact(at, kind, text))
+}
+
+// recordInteractionFact is RecordInteraction for a caller that has built the fact
+// itself, because it carries more than a kind and a text (heardByReturner). The fact
+// must come from NewSalientFact, which bounds its text.
+func recordInteractionFact(actorID, otherID ActorID, fact SalientFact) Command {
+	at := fact.At
 	return Command{
 		Fn: func(w *World) (any, error) {
 			if actorID == "" {
@@ -68,7 +76,7 @@ func RecordInteraction(actorID, otherID ActorID, kind InteractionKind, text stri
 			// (other not a PC) is NOT captured — the returner arc is player-facing
 			// — and falls through to the visitor skip.
 			if actor.VisitorState != nil && actor.VisitorState.RecurringID != "" && other.Kind == KindPC {
-				w.recordReturnerSalientFact(actor, other, kind, text, at)
+				w.recordReturnerSalientFact(actor, other, fact)
 				return nil, nil
 			}
 			// Transient-visitor skip: visitors don't accumulate relationship
@@ -96,7 +104,7 @@ func RecordInteraction(actorID, otherID ActorID, kind InteractionKind, text stri
 				}
 				actor.Relationships[otherID] = rel
 			}
-			rel.SalientFacts = append(rel.SalientFacts, NewSalientFact(at, kind, text))
+			rel.SalientFacts = append(rel.SalientFacts, fact)
 			if len(rel.SalientFacts) > MaxSalientFactsPerRelationship {
 				rel.SalientFacts = rel.SalientFacts[1:]
 				rel.DroppedFactCount++

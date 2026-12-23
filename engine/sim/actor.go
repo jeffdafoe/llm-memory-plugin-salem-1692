@@ -341,6 +341,14 @@ type SalientFact struct {
 	At   time.Time
 	Kind InteractionKind
 	Text string
+
+	// Place and Audience say where a heard line was spoken and who it was said to.
+	// Only a returner's memory of a player carries them (heardByReturner); they are
+	// empty on every other fact. Place is a structure's display name, empty outdoors.
+	// Audience is an engine-written phrase in the rememberer's voice: "to me",
+	// "to John Ellis", or "with Hannah Boggs also there" when the line named nobody.
+	Place    string
+	Audience string
 }
 
 // InteractionKind tags what produced a SalientFact. Stored as plain

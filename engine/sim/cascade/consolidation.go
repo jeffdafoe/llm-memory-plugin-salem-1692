@@ -329,7 +329,7 @@ func isNoUpdateSentinel(reply string) bool {
 // cross-group interleaving is given up.
 func buildConsolidationPrompt(c sim.ConsolidationCandidate) string {
 	var b strings.Builder
-	hasLedger := writeConsolidationFoldBody(&b, c)
+	hasLedger := writeConsolidationFoldBody(&b, c, "What was said between you")
 	fmt.Fprintf(&b, "\nFrom these dealings, write one or two sentences on what you have learned about %s that would matter the next time you deal with them — how they trade or work, whether they keep their word and pay what they owe, whether they can be trusted or relied upon.",
 		c.PeerName)
 	if hasLedger {
@@ -360,7 +360,9 @@ func buildConsolidationPrompt(c sim.ConsolidationCandidate) string {
 // consolidateOneReturner guards against one anyway.
 func buildReturnerFoldPrompt(c sim.ConsolidationCandidate) string {
 	var b strings.Builder
-	hasLedger := writeConsolidationFoldBody(&b, c)
+	// Not "said between you": a returner keeps only what he heard, and most of it was
+	// meant for someone else.
+	hasLedger := writeConsolidationFoldBody(&b, c, fmt.Sprintf("What you heard %s say", c.PeerName))
 	fmt.Fprintf(&b, "\nFrom this visit, write one or two sentences, in your own voice, on what you will remember about %s the next time you pass through Salem — what you spoke of, what they were about, anything left unfinished between you.",
 		c.PeerName)
 	if hasLedger {
@@ -369,6 +371,10 @@ func buildReturnerFoldPrompt(c sim.ConsolidationCandidate) string {
 	if strings.TrimSpace(c.PriorSummary) != "" {
 		b.WriteString(" Your reply replaces your prior reflection, so carry forward whatever still holds.")
 	}
+	// A weak model fills a thin visit with invention, and what it writes here is told to
+	// the whole village as fact on every later visit (heardByReturner).
+	fmt.Fprintf(&b, " You met %s in Salem, not at your own home. A line was said to you only where it says \"to me\"; where it names nobody, you only overheard it, whoever else was there. Keep to what is written above: add no place, look, mood or deed that is not there. If it shows little, say little.",
+		c.PeerName)
 	b.WriteString("\nGive just the sentence or two — no preamble or sign-off.")
 	return b.String()
 }
@@ -382,7 +388,8 @@ const consolidationLedgerAuthorityLine = " The ledger is the true record of your
 // writeConsolidationFoldBody writes the shared fold-prompt body — framing, the
 // prior reflection, and the said/ledger fact groups — and reports whether a
 // ledger group was written.
-func writeConsolidationFoldBody(b *strings.Builder, c sim.ConsolidationCandidate) bool {
+// saidHeading heads the speech group.
+func writeConsolidationFoldBody(b *strings.Builder, c sim.ConsolidationCandidate, saidHeading string) bool {
 	fmt.Fprintf(b, "You are %s. This is not a scene — you are reflecting privately on your acquaintance with %s. There are no tools available for this turn; respond with prose only.\n\n",
 		c.ActorName, c.PeerName)
 	// On one line, as perception shows it: a line break in it could begin a section of
@@ -423,7 +430,7 @@ func writeConsolidationFoldBody(b *strings.Builder, c sim.ConsolidationCandidate
 		}
 	}
 	if len(said) > 0 {
-		b.WriteString("What was said between you, oldest first:\n")
+		b.WriteString(saidHeading + ", oldest first:\n")
 		for _, line := range said {
 			b.WriteString("- ")
 			b.WriteString(line)
@@ -475,7 +482,15 @@ func renderConsolidationFactLine(f sim.SalientFact, peerName string) string {
 		if name == "" {
 			name = "They"
 		}
-		return fmt.Sprintf("%s said: %q", name, t)
+		// Where, and to whom, when the fact says so: a returner's memory of a player.
+		var where strings.Builder
+		if p, _ := sim.SanitizeText(f.Place, 0); p != "" {
+			where.WriteString(" at " + sim.WithDefiniteArticle(p))
+		}
+		if a, _ := sim.SanitizeText(f.Audience, 0); a != "" {
+			where.WriteString(" " + a)
+		}
+		return fmt.Sprintf("%s said%s: %q", name, where.String(), t)
 	default:
 		// Transactional kinds (paid/paid_by/delivered/received/served/...)
 		// already render first-person attribution into their fact text

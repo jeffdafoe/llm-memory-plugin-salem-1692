@@ -2536,6 +2536,9 @@ type salientFactRow struct {
 	At   time.Time `json:"at"`
 	Kind string    `json:"kind"`
 	Text string    `json:"text"`
+	// Set only on what a returner heard a player say.
+	Place    string `json:"place,omitempty"`
+	Audience string `json:"audience,omitempty"`
 }
 
 // marshalSalientFacts serializes a SalientFacts slice to a JSON string
@@ -2545,7 +2548,7 @@ type salientFactRow struct {
 func marshalSalientFacts(facts []sim.SalientFact) (string, error) {
 	rows := make([]salientFactRow, len(facts))
 	for i, f := range facts {
-		rows[i] = salientFactRow{At: f.At, Kind: string(f.Kind), Text: f.Text}
+		rows[i] = salientFactRow{At: f.At, Kind: string(f.Kind), Text: f.Text, Place: f.Place, Audience: f.Audience}
 	}
 	b, err := json.Marshal(rows)
 	if err != nil {
@@ -2571,7 +2574,7 @@ func unmarshalSalientFacts(b []byte) ([]sim.SalientFact, error) {
 	}
 	facts := make([]sim.SalientFact, len(rows))
 	for i, r := range rows {
-		facts[i] = sim.SalientFact{At: r.At, Kind: sim.InteractionKind(r.Kind), Text: r.Text}
+		facts[i] = sim.SalientFact{At: r.At, Kind: sim.InteractionKind(r.Kind), Text: r.Text, Place: r.Place, Audience: r.Audience}
 	}
 	return facts, nil
 }

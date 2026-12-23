@@ -319,8 +319,8 @@ func recordReturnerAcquaintance(rv *RecurringVisitor, pc *Actor, at time.Time) {
 // evicts its oldest beats rather than growing unbounded. The visit-end fold (and
 // the mid-visit ceiling backstop) is expected to consolidate well before the cap.
 // Per-fact Text is rune-truncated by NewSalientFact.
-func (w *World) recordReturnerSalientFact(returner, pc *Actor, kind InteractionKind, text string, at time.Time) {
-	if kind == InteractionSpoke {
+func (w *World) recordReturnerSalientFact(returner, pc *Actor, fact SalientFact) {
+	if fact.Kind == InteractionSpoke {
 		return
 	}
 	vs := returner.VisitorState
@@ -340,10 +340,53 @@ func (w *World) recordReturnerSalientFact(returner, pc *Actor, kind InteractionK
 		// fact is dropped, not misfiled.
 		return
 	}
-	acq.SalientFacts = append(acq.SalientFacts, NewSalientFact(at, kind, text))
+	acq.SalientFacts = append(acq.SalientFacts, fact)
 	if len(acq.SalientFacts) > MaxReturnerSalientFacts {
 		acq.SalientFacts = acq.SalientFacts[1:]
 	}
+}
+
+// heardByReturner builds the fact a listener keeps of a line he heard. For a returner
+// who heard a player it also says where the line was spoken and to whom.
+//
+// A returner overhears a player far more often than the player talks to him, and the
+// visit-end fold sees nothing but these facts. With the bare words alone, a player who
+// ordered stew from the tavern keeper was remembered as a hollow-eyed man begging at the
+// traveler's own door, and the traveler told that story to the whole village on every
+// visit after.
+//
+// addressedID is the resolved addressee, "" when the line named nobody. That is common
+// for a player: resolveAddressee needs a capitalised name, and players type "john". So
+// the other listeners are named instead, which still shows whose room it was.
+func heardByReturner(w *World, listenerID ActorID, speaker *Actor, addressedID ActorID, peerIDs []ActorID, text string, at time.Time) SalientFact {
+	fact := NewSalientFact(at, InteractionHeard, text)
+	listener := w.Actors[listenerID]
+	if speaker.Kind != KindPC || listener == nil || listener.VisitorState == nil || listener.VisitorState.RecurringID == "" {
+		return fact
+	}
+	if h := w.Huddles[speaker.CurrentHuddleID]; h != nil {
+		if st := w.Structures[h.StructureID]; st != nil {
+			fact.Place = st.DisplayName
+		}
+	}
+	if addressedID == listenerID {
+		fact.Audience = "to me"
+		return fact
+	}
+	if a := w.Actors[addressedID]; a != nil && a.DisplayName != "" {
+		fact.Audience = "to " + a.DisplayName
+		return fact
+	}
+	var others []string
+	for _, id := range peerIDs { // sorted by the caller
+		if a := w.Actors[id]; a != nil && id != listenerID && a.DisplayName != "" {
+			others = append(others, a.DisplayName)
+		}
+	}
+	if len(others) > 0 {
+		fact.Audience = "with " + strings.Join(others, ", ") + " also there"
+	}
+	return fact
 }
 
 // pickDueReturner returns the returner most overdue for a comeback — one whose

@@ -119,3 +119,46 @@ func TestReturner_CaptureScopedToPair(t *testing.T) {
 		t.Error("a returner↔NPC beat created an acquaintance — the arc is player-facing (other must be a PC)")
 	}
 }
+
+// TestReturner_HeardLineKeepsPlaceAndAudience — a line a returner hears a player say
+// carries where it was spoken and to whom (LLM-1518). Driven through sim.Speak, the
+// path a player's words take.
+func TestReturner_HeardLineKeepsPlaceAndAudience(t *testing.T) {
+	w, stop := buildReturnerTestWorld(t, inWindowVisitor("vstr-0000aaaa", ""), nil)
+	defer stop()
+
+	at := time.Now().UTC()
+	emitInCommand(t, w, &sim.ActorMet{A: "vstr-0000aaaa", B: "pc-jeff", At: at})
+	withWorld(t, w, func(world *sim.World) {
+		world.Structures["tavern"] = &sim.Structure{ID: "tavern", DisplayName: "Tavern"}
+	})
+	for _, id := range []sim.ActorID{"pc-jeff", "ezekiel", "vstr-0000aaaa"} {
+		if _, err := w.Send(sim.JoinHuddle(id, "tavern", "", at)); err != nil {
+			t.Fatalf("JoinHuddle %s: %v", id, err)
+		}
+	}
+
+	lines := []struct{ text, audience string }{
+		{"Ezekiel, I'm starving", "to Ezekiel Crane"},
+		// A name at the end, or without a capital, resolves to nobody: the company is named.
+		{"I'm starving, Ezekiel", "with Ezekiel Crane also there"},
+		{"ezekiel, I'd love some stew", "with Ezekiel Crane also there"},
+		{"Elias, have you any nails?", "to me"},
+	}
+	for i, l := range lines {
+		if _, err := w.Send(sim.Speak("pc-jeff", l.text, at.Add(time.Duration(i+1)*time.Minute))); err != nil {
+			t.Fatalf("Speak %q: %v", l.text, err)
+		}
+	}
+
+	rid := w.Published().Actors["vstr-0000aaaa"].VisitorState.RecurringID
+	facts := returnerAcqFacts(t, w, rid, "pc-jeff")
+	if len(facts) != len(lines) {
+		t.Fatalf("captured %d facts, want %d: %+v", len(facts), len(lines), facts)
+	}
+	for i, l := range lines {
+		if f := facts[i]; f.Text != l.text || f.Place != "Tavern" || f.Audience != l.audience {
+			t.Errorf("fact %d = {%q place %q audience %q}, want {%q Tavern %q}", i, f.Text, f.Place, f.Audience, l.text, l.audience)
+		}
+	}
+}

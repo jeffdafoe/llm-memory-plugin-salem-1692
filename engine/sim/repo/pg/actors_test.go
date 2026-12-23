@@ -2558,3 +2558,23 @@ func TestMoveDestinationCodec(t *testing.T) {
 		}
 	}
 }
+
+// TestSalientFacts_PlaceAndAudienceRoundTrip — what a returner heard a player say keeps
+// its place and audience across a save and a load (LLM-1518).
+func TestSalientFacts_PlaceAndAudienceRoundTrip(t *testing.T) {
+	want := sim.SalientFact{
+		At: time.Date(2026, 12, 23, 22, 0, 0, 0, time.UTC), Kind: sim.InteractionHeard, Text: "stew",
+		Place: "Tavern", Audience: "to John Ellis",
+	}
+	raw, err := marshalSalientFacts([]sim.SalientFact{want})
+	if err != nil {
+		t.Fatalf("marshalSalientFacts: %v", err)
+	}
+	got, err := unmarshalSalientFacts([]byte(raw))
+	if err != nil {
+		t.Fatalf("unmarshalSalientFacts: %v", err)
+	}
+	if len(got) != 1 || got[0] != want {
+		t.Errorf("round trip = %+v, want %+v", got, want)
+	}
+}
