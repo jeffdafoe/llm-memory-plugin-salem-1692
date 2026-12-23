@@ -13,9 +13,6 @@ CLAUDE.md
 node_modules/
 
 # Build output
-clients/terminal/dist/
-clients/terminal/test-results/
-clients/modern/dist/
 engine/salem
 engine/salem.new
 engine/salem.exe
