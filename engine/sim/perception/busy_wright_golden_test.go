@@ -1,12 +1,14 @@
 package perception
 
 import (
+	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/parser"
 	"go/token"
-	"io/fs"
+	"go/types"
+	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -130,44 +132,44 @@ func villagerAskedByWrightNowAtWorkScenario() (*sim.Snapshot, sim.ActorID, []sim
 	return snap, bishop, warrants
 }
 
-// sourceActivityKinds reads every SourceActivityKind constant from the sim package's
-// source, so a kind added later is in the test below without anybody adding it. A
-// SourceActivity constant it cannot read fails the test: write it like the others.
+// noImports stands in for every import: the constants of the sim package need none.
+type noImports struct{}
+
+func (noImports) Import(path string) (*types.Package, error) {
+	return nil, fmt.Errorf("%s not loaded", path)
+}
+
+// sourceActivityKinds type-checks the sim package's declarations and returns every
+// constant of type SourceActivityKind, however it is written, so a kind added later
+// is in the test below without anybody adding it.
 func sourceActivityKinds(t *testing.T) map[string]sim.SourceActivityKind {
 	t.Helper()
-	pkgs, err := parser.ParseDir(token.NewFileSet(), "..", func(f fs.FileInfo) bool { return !strings.HasSuffix(f.Name(), "_test.go") }, 0)
+	names, err := filepath.Glob("../*.go")
 	if err != nil {
-		t.Fatalf("parse the sim package: %v", err)
+		t.Fatal(err)
 	}
-	kinds := map[string]sim.SourceActivityKind{}
-	for _, pkg := range pkgs {
-		for _, file := range pkg.Files {
-			ast.Inspect(file, func(n ast.Node) bool {
-				spec, ok := n.(*ast.ValueSpec)
-				if !ok {
-					return true
-				}
-				typ, _ := spec.Type.(*ast.Ident)
-				typed := typ != nil && typ.Name == "SourceActivityKind"
-				for i, name := range spec.Names {
-					if !typed && (!strings.HasPrefix(name.Name, "SourceActivity") || name.Name == "SourceActivityTickerInterval") {
-						continue
-					}
-					value := ""
-					if typed && i < len(spec.Values) {
-						if lit, ok := spec.Values[i].(*ast.BasicLit); ok {
-							value, _ = strconv.Unquote(lit.Value)
-						}
-					}
-					if value == "" {
-						t.Errorf("%s: write it as `%s SourceActivityKind = \"...\"`, or this test does not see it", name.Name, name.Name)
-						continue
-					}
-					kinds[name.Name] = sim.SourceActivityKind(value)
-				}
-				return true
-			})
+	fset := token.NewFileSet()
+	var files []*ast.File
+	for _, name := range names {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
 		}
+		file, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			t.Fatalf("parse %s: %v", name, err)
+		}
+		files = append(files, file)
+	}
+	// The missing imports are errors by design; the constants resolve without them.
+	conf := types.Config{IgnoreFuncBodies: true, Importer: noImports{}, Error: func(error) {}}
+	pkg, _ := conf.Check("sim", fset, files, nil)
+	kinds := map[string]sim.SourceActivityKind{}
+	for _, name := range pkg.Scope().Names() {
+		c, ok := pkg.Scope().Lookup(name).(*types.Const)
+		if !ok || c.Type().String() != "sim.SourceActivityKind" {
+			continue
+		}
+		kinds[name] = sim.SourceActivityKind(constant.StringVal(c.Val()))
 	}
 	return kinds
 }
@@ -308,12 +310,49 @@ func TestBusyWrightIsNotCustom(t *testing.T) {
 	}
 }
 
+// joinTheReader stands Ezekiel beside Lewis and the reader, who knows both by name.
+func joinTheReader(snap *sim.Snapshot, reader sim.ActorID, extra *sim.ActorSnapshot) {
+	h := snap.Actors[reader].CurrentHuddleID
+	extra.Pos, extra.InsideStructureID, extra.CurrentHuddleID = snap.Actors[reader].Pos, snap.Actors[reader].InsideStructureID, h
+	snap.Actors["ezekiel"] = extra
+	snap.Huddles[h].Members["ezekiel"] = struct{}{}
+	snap.Actors[reader].Acquaintances[extra.DisplayName] = sim.Acquaintance{}
+}
+
+// handBesideTwoKeepers: Silence looks for work with Lewis and Ezekiel both free.
+func handBesideTwoKeepers() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	snap, silence, warrants := handBesideBusyWrightScenario()
+	snap.Actors["lewis"].SourceActivityKind = ""
+	joinTheReader(snap, silence, snap.Actors["ezekiel"])
+	return snap, silence, warrants
+}
+
+// hungryBesideTwoWithFood: Malcolm is hungry at the Inn, and Hannah and Ezekiel both
+// carry porridge.
+func hungryBesideTwoWithFood() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	snap, malcolm, warrants := hungryAtInn(innBuyer{coins: 20, inside: true})
+	joinTheReader(snap, malcolm, &sim.ActorSnapshot{
+		Kind: sim.KindNPCShared, DisplayName: "Ezekiel Crane", Role: "blacksmith", State: sim.StateIdle,
+		Inventory: map[sim.ItemKind]int{"porridge": 2},
+	})
+	return snap, malcolm, warrants
+}
+
 // One neighbour at a job takes only himself off the page: whoever else a hire, a
 // request for work or a sale names is still named, over every scenario with company.
 func TestGoldensBusyWrightHidesNobodyElse(t *testing.T) {
 	kept := map[string]bool{}
-	shared := []string{linesThatSendTo[0], linesThatSendTo[3], linesThatSendTo[4]}
-	for _, sc := range perceptionScenarios {
+	shared := []string{
+		"work for pay and could lend you a hand",
+		"might have work that wants doing",
+		"If one of them names a specific good they want",
+		"is here with you, carrying",
+	}
+	pairs := []perceptionScenario{
+		{name: "hand_beside_two_keepers", build: handBesideTwoKeepers},
+		{name: "hungry_beside_two_with_food", build: hungryBesideTwoWithFood},
+	}
+	for _, sc := range append(pairs, perceptionScenarios...) {
 		snap, actorID, warrants := sc.build()
 		if snap == nil {
 			continue
@@ -346,7 +385,27 @@ func TestGoldensBusyWrightHidesNobodyElse(t *testing.T) {
 			}
 		}
 	}
-	if len(kept) < 2 {
-		t.Errorf("only %v tested in company", kept)
+	for _, phrase := range shared {
+		if !kept[phrase] {
+			t.Errorf("no scenario says %q of one neighbour while another is at a job", phrase)
+		}
 	}
+}
+
+// The question the wright asked is the reader's to answer before his job, during it
+// and after it. Only the list it stands in changes, and with it the rendered line.
+func TestOwedReplyMovesWhileTheAskerIsBusy(t *testing.T) {
+	snap, bishop, _ := villagerAskedByWright()
+	check := func(when string, owed, owedToBusy int) {
+		t.Helper()
+		ts := Build(snap, bishop, nil).TurnState
+		if len(ts.OwedReplyTo) != owed || len(ts.OwedReplyToBusy) != owedToBusy {
+			t.Errorf("%s: OwedReplyTo %v and OwedReplyToBusy %v, want %d and %d", when, ts.OwedReplyTo, ts.OwedReplyToBusy, owed, owedToBusy)
+		}
+	}
+	check("before the job", 1, 0)
+	putToService(snap, "lewis", "tavern")
+	check("at the job", 0, 1)
+	snap.Actors["lewis"].SourceActivityKind = ""
+	check("after the job", 1, 0)
 }
