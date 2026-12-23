@@ -2740,9 +2740,9 @@ func dancingPhrase(m HuddleMember) string {
 // busyActivityPhrase annotates a co-present member mid a timed source activity as
 // busy in "## Around you" (LLM-440) — the observer-facing counterpart to the
 // subject's own in-flight self-line (renderInFlightSourceActivity), so an onlooker
-// reads a keeper deep in a repair/stoke/gather/bake as occupied rather than free to
-// greet or pitch. Third-person, keyed on kind. Repair names the business it is bound
-// to with the same "at <label>" framing and label source (resolveDwellPinLabel) the
+// reads a keeper deep in a repair/stoke/gather/bake, or the wright at a business's
+// equipment, as occupied rather than free to greet or pitch. Third-person, keyed on
+// kind. Repair and equipment service name the business they are bound to with the same "at <label>" framing and label source (resolveDwellPinLabel) the
 // self-line uses, so the two can't drift; an unresolved label falls back to a
 // place-less phrase. Stoke, gather, and bake need no place — the fire, the forager,
 // and the home hearth are already at the observed spot. Empty for a member not mid a
@@ -2752,7 +2752,7 @@ func dancingPhrase(m HuddleMember) string {
 // Rendered in BOTH the co-present line and the huddle roster (LLM-779): a customer
 // who speaks to a mending keeper joins his huddle, and the note must not drop at the
 // moment it matters. When the reactor will shelve the member's replies to NPC speech
-// (SourceActivityNoAnswer — an NPC mid repair/stoke/gather) the note closes with
+// (SourceActivityNoAnswer — an NPC mid repair/service/stoke/gather) the note closes with
 // busyNoAnswerTail, so the customer waits instead of re-asking a keeper who cannot
 // answer. A PC mid a repair and a baker carry no tail: both do answer.
 func busyActivityPhrase(m HuddleMember) string {
@@ -2771,6 +2771,11 @@ func busyActivityPhrase(m HuddleMember) string {
 			return fmt.Sprintf(" (mending at %s just now%s)", sim.WithDefiniteArticle(label), tail)
 		}
 		return " (mending just now" + tail + ")"
+	case sim.SourceActivityService:
+		if label := sanitizeInline(m.SourceActivityLabel); label != "" {
+			return fmt.Sprintf(" (servicing the equipment at %s just now%s)", sim.WithDefiniteArticle(label), tail)
+		}
+		return " (servicing the equipment just now" + tail + ")"
 	case sim.SourceActivityStoke:
 		return " (tending the fire just now" + tail + ")"
 	case sim.SourceActivityHarvest:
@@ -3728,7 +3733,11 @@ func renderOrdersWaitingOn(b *strings.Builder, orders []OrderView, today, now ti
 			// "owes you" keeps the direction explicit (LLM-512): the wright owes
 			// the work, the owner owes nothing until it is done.
 			if o.ServiceWork != "" {
-				fmt.Fprintf(b, "- #%d: %s owes you the work to %s — he will come and do it; you need not be there", uint64(o.ID), seller, sanitizeInline(o.ServiceWork))
+				when := "he will come and do it"
+				if o.ServiceAtWork {
+					when = "he is at it now"
+				}
+				fmt.Fprintf(b, "- #%d: %s owes you the work to %s — %s; you need not be there", uint64(o.ID), seller, sanitizeInline(o.ServiceWork), when)
 			} else {
 				fmt.Fprintf(b, "- #%d: %s owes you the work you paid for", uint64(o.ID), seller)
 			}

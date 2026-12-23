@@ -954,6 +954,12 @@ func gatherCoPresentPeerOffers(snap *sim.Snapshot, actorID sim.ActorID, actorSna
 		if peer == nil || peer.Kind == sim.KindPC {
 			continue
 		}
+		// LLM-1491: the wright at an equipment job answers no offer for the hour it
+		// takes, so the food in his pack is not to be had "now". A keeper at a short
+		// mend is left on the list: he may be the only food in reach.
+		if peer.SourceActivityKind == sim.SourceActivityService {
+			continue
+		}
 		// Wholesale gate (LLM-289) — the peer-cue sibling of the LLM-223/252
 		// vendor-scan filter in eachVendorOffer. pay_with_item rejects any buyer
 		// without a wholesale allowance for the good, from a seller whose WORK

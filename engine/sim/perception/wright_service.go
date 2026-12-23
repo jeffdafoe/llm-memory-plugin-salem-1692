@@ -115,11 +115,12 @@ func isWrightServiceOrderSnap(snap *sim.Snapshot, o *sim.Order) bool {
 
 // coPresentWright returns the wright sharing the subject's huddle, if any, and
 // not already on an odd-job contract with the subject (LLM-651: a wright on a
-// job for this owner is not here to be paid for a service).
+// job for this owner is not here to be paid for a service), nor at a timed job
+// (LLM-1491: he may not answer, so the owner is not told to ask him his rate).
 func coPresentWright(snap *sim.Snapshot, actorID sim.ActorID, members []HuddleMember) (string, sim.ActorID) {
 	for _, m := range members {
 		ms := snap.Actors[m.ID]
-		if ms == nil || m.ID == actorID {
+		if ms == nil || m.ID == actorID || m.SourceActivityNoAnswer {
 			continue
 		}
 		if !sim.ActorIsWright(snap.VillageObjects, ms.WorkStructureID, m.ID) {
@@ -141,6 +142,18 @@ func bookedWith(snap *sim.Snapshot, o *sim.Order) (string, int) {
 		name = a.DisplayName
 	}
 	return name, sim.OrderBalanceDue(o)
+}
+
+// wrightAtWork reports whether the wright is at this order's job now: a live
+// window of the service's own kind at the buyer's business.
+func wrightAtWork(snap *sim.Snapshot, o *sim.Order) bool {
+	svc, ok := sim.WrightServiceOf(snap.ItemKinds, o.Item)
+	wright := snap.Actors[o.SellerID]
+	business := sim.OwnedWearableStall(snap.VillageObjects, o.BuyerID)
+	if !ok || wright == nil || business == nil {
+		return false
+	}
+	return wright.SourceActivityKind == svc.Activity && wright.SourceActivityObjectID == business.ID
 }
 
 // BusinessRepairServiceView is the owner-side cue for a worn business whose
@@ -167,6 +180,8 @@ type BusinessRepairServiceView struct {
 	// BalanceDue is what is still owed on a deposit order, taken from the
 	// owner's purse when the work is done.
 	BalanceDue int
+	// AtWork: the wright they paid is at the job now (LLM-1491).
+	AtWork bool
 }
 
 // buildBusinessRepairService returns the owner-side repair cue when the
@@ -193,6 +208,7 @@ func buildBusinessRepairService(snap *sim.Snapshot, actorID sim.ActorID, actorSn
 	}
 	if orders := openServiceOrdersFor(snap, actorID, sim.CapabilityBusinessRepair); len(orders) > 0 {
 		v.BookedWith, v.BalanceDue = bookedWith(snap, orders[0])
+		v.AtWork = wrightAtWork(snap, orders[0])
 		return v
 	}
 	v.WrightName, v.WrightID = coPresentWright(snap, actorID, members)
@@ -216,7 +232,11 @@ func renderBusinessRepairService(b *strings.Builder, v *BusinessRepairServiceVie
 	fmt.Fprintf(b, "Your %s is showing hard use and needs mending — that is the wright's trade here, not yours.", name)
 	if v.BookedWith != "" {
 		wright := sanitizeInline(v.BookedWith)
-		fmt.Fprintf(b, " It is in hand: you have paid %s, who will come and mend it — you need not be there.", wright)
+		if v.AtWork {
+			fmt.Fprintf(b, " It is in hand: you have paid %s, who is mending it now — there is nothing for you to do on it.", wright)
+		} else {
+			fmt.Fprintf(b, " It is in hand: you have paid %s, who will come and mend it — you need not be there.", wright)
+		}
 		if v.BalanceDue > 0 {
 			fmt.Fprintf(b, " The %s still owed will be taken from your purse when the work is done — as much of it as you have then.", coinsPhrase(v.BalanceDue))
 		}

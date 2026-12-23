@@ -838,11 +838,19 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 // is both simpler and consistent with LLM-231.
 func hasCustomAtPost(members []HuddleMember) bool {
 	for _, m := range members {
-		if !m.Laboring {
+		if !tooBusyForCustom(m) {
 			return true
 		}
 	}
 	return false
+}
+
+// tooBusyForCustom reports whether a huddle member is at work and so not custom:
+// on a hired job (LLM-231), or at a timed job where the page says that he may not
+// answer (LLM-1491) — the wright spends an hour on a keeper's equipment, in the
+// keeper's own shop.
+func tooBusyForCustom(m HuddleMember) bool {
+	return m.Laboring || m.SourceActivityNoAnswer
 }
 
 // thinDegenerateSteer removes the place-naming MOVEMENT cues from a flagged
@@ -1907,11 +1915,11 @@ func resolveCoPresentMember(snap *sim.Snapshot, subjectID sim.ActorID, subj *sim
 		// projection (world.go) — its presence here means the window is genuinely in
 		// flight, the SAME signal the subject's own in-flight self-line reads, so observer
 		// and subject can't drift on who is busy. Gate to the "work" kinds that
-		// busyActivityPhrase renders — repair/stoke/gather plus bake (LLM-454, the evening
-		// home occupation): refresh (eat/drink at a source) is deliberately left to the
+		// busyActivityPhrase renders — repair/stoke/gather and the wright's equipment
+		// service, plus bake (LLM-454, the evening home occupation): refresh (eat/drink at a source) is deliberately left to the
 		// Eating annotation, and confining the flag to the handled kinds keeps
 		// SourceActivityBusy and a rendered phrase in lockstep — a busy flag never renders
-		// silent (nor would a future unhandled kind).
+		// silent (TestEveryBusyKindRendersWords holds every kind to that).
 		switch peer.SourceActivityKind {
 		case sim.SourceActivityRepair, sim.SourceActivityStoke, sim.SourceActivityHarvest, sim.SourceActivityBake, sim.SourceActivityMilk,
 			sim.SourceActivityService:
@@ -2050,9 +2058,15 @@ func buildTurnState(snap *sim.Snapshot, actorID sim.ActorID, subj *sim.ActorSnap
 		}
 		// This peer addressed the subject and awaits the subject's reply — the
 		// addressee is the subject, so the window is keyed on the subject's kind
-		// and pacing.
+		// and pacing. A peer who has turned to a timed job since is kept apart
+		// (LLM-1491): "is waiting for your reply" beside "may not answer you until
+		// done" is a page that argues with itself.
 		if awaitEdgeLive(peer.AwaitingReplyFrom, actorID, now, subjWindow) {
-			ts.OwedReplyTo = append(ts.OwedReplyTo, label)
+			if m.SourceActivityNoAnswer {
+				ts.OwedReplyToBusy = append(ts.OwedReplyToBusy, label)
+			} else {
+				ts.OwedReplyTo = append(ts.OwedReplyTo, label)
+			}
 		}
 	}
 	// LLM-232: extend the "await their reply" anchor to a plain spoken proposal
@@ -4144,7 +4158,8 @@ func buildOfferableCustomers(snap *sim.Snapshot, subject sim.ActorID, atOwnBusin
 		// is set for every observer, so this drops the peer even when the seller is
 		// the worker's OWN employer (who shouldn't pitch a sale to their mid-job
 		// worker either). For a bystander, "## Around you" also annotates them busy.
-		if m.Laboring {
+		// LLM-1491: nor is a peer at a timed job who may not answer.
+		if tooBusyForCustom(m) {
 			continue
 		}
 		if customerHasPendingOfferWithSeller(snap, m.ID, subject) {
@@ -4916,6 +4931,7 @@ func buildPendingOrderViews(snap *sim.Snapshot, subject sim.ActorID) (fromMe, to
 			// goods to collect.
 			v.Service = isWrightServiceOrderSnap(snap, o)
 			v.ServiceWork = serviceOrderWork(snap, o)
+			v.ServiceAtWork = wrightAtWork(snap, o)
 			v.Collect = buildCollect(snap, subject, snap.Actors[subject], o)
 			v.ExpiresAt = sim.OrderExpiryKnownToBuyer(o, snap.PublishedAt)
 			toMe = append(toMe, v)
@@ -6775,6 +6791,13 @@ func isSolicitableEmployer(snap *sim.Snapshot, subjectID sim.ActorID, subject *s
 	if promisedTo(snap, subjectID, candidate) {
 		return false
 	}
+	// LLM-1491: the wright at an equipment job answers nobody for the hour it
+	// takes. Only that job: with nobody else to ask, a false here sends a workless
+	// hand across town, which is wrong for a keeper who is free again in a moment
+	// (a stoke) or a quarter of an hour (a mend).
+	if other.SourceActivityKind == sim.SourceActivityService {
+		return false
+	}
 	if now, later := laborStarts(snap, other, subjectID); !now && !later {
 		return false
 	}
@@ -6837,6 +6860,9 @@ func markAtYourDoor(members []HuddleMember, atDoor []sim.ActorID) {
 // tool's huddle bootstrap forms one from a co-present walk-in. Sorted by display
 // name so the prompt is stable across ticks.
 //
+// A worker at a timed job who may not answer is left out (LLM-1491): the offer would
+// wait on a man who cannot hear it out. This is the cue's alone: sim.OfferWork takes it.
+//
 // A worker whom the subject could take on neither now nor at the next opening is left out
 // (laborStarts): while the subject is away from a shut workplace only the next opening is
 // left, and a worker with a booking cannot promise another.
@@ -6851,7 +6877,7 @@ func buildHireableWorkers(snap *sim.Snapshot, subjectID sim.ActorID, subject *si
 			if _, dup := seen[m.ID]; dup {
 				continue
 			}
-			if !isHireableWorker(snap, subjectID, subject, m.ID) {
+			if m.SourceActivityNoAnswer || !isHireableWorker(snap, subjectID, subject, m.ID) {
 				continue
 			}
 			seen[m.ID] = struct{}{}

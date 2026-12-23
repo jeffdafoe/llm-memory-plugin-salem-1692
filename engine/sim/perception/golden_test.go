@@ -20734,6 +20734,8 @@ func TestSeekWorkDirectiveOnlyForWorklessWorker(t *testing.T) {
 		"hand_after_shop_mended_hears_nothing": true,
 		// The same workless Anne at home while another hand mends the store.
 		"hand_hears_nothing_of_shop_a_hand_is_mending": true,
+		// LLM-1491: her only company is the wright, an hour at the Tavern's equipment.
+		"hand_beside_busy_wright": true,
 	}
 	for _, sc := range perceptionScenarios {
 		want := seekWorkScenarios[sc.name]

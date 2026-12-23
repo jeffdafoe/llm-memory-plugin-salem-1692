@@ -1146,6 +1146,9 @@ type OrderView struct {
 	// repair", nor "bring the rest when you collect", which would send the owner
 	// to the wright's door for nothing. "" for every other order.
 	ServiceWork string
+	// ServiceAtWork: he is at that work now, so the line does not say that he
+	// will come (LLM-1491).
+	ServiceAtWork bool
 	// Service marks a wright's service order on the buyer side, set even when
 	// ServiceWork cannot name the business, so the line never falls back to
 	// goods-to-collect wording.
@@ -2335,6 +2338,12 @@ type TurnStateView struct {
 	// it is this actor's turn to answer them. Rendered as a "they are waiting for
 	// your reply" nudge so an addressed NPC takes its turn.
 	OwedReplyTo []string
+
+	// OwedReplyToBusy names the present peers who asked this actor something and
+	// have turned to a timed job since (LLM-1491). Never rendered: the page says
+	// they may not answer. The question still stands in the conversation, so the
+	// no-op skip (handlers/noop_skip.go) counts it as this actor's turn.
+	OwedReplyToBusy []string
 
 	// ConversationLooping is set when this actor's huddle is in an armed
 	// conversational loop (sim.ActorSnapshot.ConversationLooping, LLM-169): the

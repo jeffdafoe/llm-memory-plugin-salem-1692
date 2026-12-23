@@ -197,6 +197,12 @@ func TestShouldSkipNoop_OwedReplyInDormantHuddle_DoesNotSkip(t *testing.T) {
 	if shouldSkipNoop(pl, defaultThresholds(), []sim.WarrantMeta{idleBackstopWarrant()}) {
 		t.Fatalf("expected skip=false when a peer is owed a reply by this actor")
 	}
+	// LLM-1491: the peer who asked is at a timed job now. The page does not say
+	// that he waits, and the question still keeps the tick.
+	pl.TurnState.OwedReplyTo, pl.TurnState.OwedReplyToBusy = nil, []string{"Bob"}
+	if shouldSkipNoop(pl, defaultThresholds(), []sim.WarrantMeta{idleBackstopWarrant()}) {
+		t.Fatalf("expected skip=false when the peer who asked has turned to a timed job")
+	}
 }
 
 func TestShouldSkipNoop_AwaitingTheirReply_Skips(t *testing.T) {
