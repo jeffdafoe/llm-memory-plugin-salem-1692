@@ -645,6 +645,7 @@ def common_room(seed=1692):
     room = C.Room(w, h)
     boards = C.floorboards(room, 0, wall, w, h, rnd, board=6.0)
     # The floor worn at the door (LLM-1233): the cue for the way out.
+    C.way_wear(room, X + 117, 102, 1, seed + 1235)       # the bar's flap
     C.way_wear(room, C.NEAR_DOORS[COMMON_KEY], h - 4, -1, seed + 1233)
     C.way_wear(room, X + STAIR_W / 2, wall + 7, -1, seed + 1234)
     wear.paths(room, PATHS, seed + 1263)
@@ -696,7 +697,7 @@ def common_room(seed=1692):
     # The furniture's shadows on the floor, down and right; the well inside
     # the bar, where the keeper stands, in the counters' shade.
     for x0, y0, x1, y1 in ((X + 21, 99, X + 54, 105), (X + 9, 99, X + 21, 103), (X + 53, 99, X + 64, 103),
-                           (X + 83, 105, X + 129, 111), (47, 96, 155, 104), (36, 99, 50, 103), (150, 99, 164, 103),
+                           (X + 83, 105, X + 112, 111), (47, 96, 155, 104), (36, 99, 50, 103), (150, 99, 164, 103),
                            (50, 104, 101, 111), (100, 104, 151, 111)):
         room.shadow(x0, y0, x1, y1, 220)
     room.sd.polygon([(x * C.S, y * C.S) for x, y in ((0, 88), (33, 64), (38, 64), (0, 92))], fill=170)
@@ -764,6 +765,103 @@ def board_face(room, x0, y0, x1, y1, rnd, board=4.6, tone=0.36):
         x += bw
 
 
+# The hinged flap at the wall end of the bar's front arm, by which the keeper
+# goes in and out (LLM-1480): the counter's leaf and the boarded gate under it,
+# between the cut end of the arm and a cleat on the wall, in room px from the
+# bar's left edge. A sheet of its own, FLAP_FRAMES side by side (shut, half,
+# open), each FLAP_FRAME room px and drawn at the entry's flap point.
+FLAP_CUT, FLAP_HINGE = 26, 44
+FLAP_LIFT = (0, 34, 66)      # degrees; a chain on the wall holds it short of upright, so its top still shows
+FLAP_FRAME = (20, 46)
+FLAP = {"x": WING + 82 + FLAP_CUT, "y": 64, "sort_y": 99}
+
+
+def strap(room, a, b, w=0.9):
+    """An iron strap hinge from its knuckle a to its pointed end b."""
+    room.line([a, b], ramp(C.IRON, 0.3), w)
+    room.line([(a[0], a[1] - w * 0.35), (b[0], b[1] - w * 0.35)], ramp(C.IRON, 0.8), 0.3)
+    room.ellipse(a[0] - 0.8, a[1] - 0.9, a[0] + 0.8, a[1] + 0.9, ramp(C.IRON, 0.55))
+
+
+def bar_flap(room, x, y, up, rnd):
+    """The flap of the bar whose left edge and top are (x, y), its leaf
+    lifted `up` degrees on its hinges at the wall: 0 shut, flush with the
+    counter. The gate under it goes with it, back along the wall."""
+    x0, xh, top, front = x + FLAP_CUT, x + FLAP_HINGE, y + 32.2, y + 46.2
+    long = xh - x0
+    # The cleat on the wall the hinges are nailed to.
+    room.rect(xh, top - 0.2, x + 46, front, ramp(C.OAK, 0.6))
+    room.rect(xh, top - 0.2, x + 46, top + 0.5, ramp(C.OAK, 0.9))
+    room.rect(xh, front, x + 46, y + 58.4, ramp(C.OAK, 0.2))
+    if up <= 0:
+        # The gate: three boards on two straps, a dark gap round it.
+        room.rect(x0, front, xh + 1, y + 58.4, ramp(C.OAK, 0.03))
+        board_face(room, x0 + 0.9, front + 1.4, xh - 0.4, y + 56.6, rnd, board=5.6, tone=0.44)
+        for sy in (front + 3.2, y + 54.6):
+            strap(room, (xh - 0.6, sy), (xh - 8, sy))
+        # The leaf: its own boards, a dark seam round it, a lit lip.
+        counter_top(room, x0, top, xh, front - 0.2, rnd, "x")
+        ring_stain(room, x0 + 9.5, top + 11.0)
+        wear.top_wear(room, (x0, top, xh, front - 1))
+        room.rect(x0, top - 0.2, x0 + 0.9, front + 1.2, ramp(C.OAK, 0.02))
+        room.rect(x0 + 0.9, top, x0 + 1.6, front - 0.2, ramp(C.OAK, 0.95))
+        room.rect(x0 + 0.9, front - 0.8, xh, front + 0.2, ramp(C.OAK, 0.84))
+        room.rect(x0, front + 0.2, xh, front + 1.0, ramp(C.OAK, 0.05))
+        room.rect(xh, top, xh + 0.6, front + 0.6, ramp(C.OAK, 0.05))
+        for sy in (top + 3.4, top + 10.4):
+            strap(room, (xh, sy), (xh - 7.5, sy), 1.2)
+        # The iron ring it is lifted by.
+        room.ellipse(x0 + 2.6, top + 5.2, x0 + 5.8, top + 8.2, ramp(C.IRON, 0.2))
+        room.ellipse(x0 + 3.3, top + 5.8, x0 + 5.1, top + 7.5, ramp(C.OAK, 0.5))
+        return
+    a = math.radians(up)
+    foot = y + 58
+    if up < FLAP_LIFT[-1]:
+        # The gate half way back: its boards foreshortened, its far edge up
+        # and to the left of its hinges.
+        gx, gy = xh - long * 0.62, foot - 9.5
+        room.poly([(xh, foot - 10.6), (xh, foot), (gx, gy), (gx, gy - 10.6)], ramp(C.OAK, 0.34))
+        for f in (0.0, 0.34, 0.67):
+            bx, by = gx + (xh - gx) * f, gy + (foot - gy) * f
+            room.line([(bx + 0.3, by), (bx + 0.3, by - 10.6)], ramp(C.OAK, 0.6 if f == 0 else 0.1), 0.6)
+        room.line([(gx, gy - 10.6), (xh, foot - 10.6)], ramp(C.OAK, 0.66), 0.7)
+    else:
+        # Folded back along the wall: its edge, and a sliver of its boards.
+        room.rect(xh - 1.5, y + 37, xh + 0.5, y + 57, ramp(C.OAK, 0.22))
+        room.rect(xh - 1.5, y + 37, xh - 0.5, y + 57, ramp(C.OAK, 0.5))
+    tx, rise = xh - long * math.cos(a), long * math.sin(a) * 0.95
+    ex, ey = 2.6 * math.sin(a), 2.6 * math.cos(a)      # the leaf's thickness
+    # The leaf's top, turned toward the wall and in shade, its straps running
+    # up it; the end that was at the cut, now uppermost and lit; the front
+    # edge, slanting up from the hinge.
+    room.poly([(xh, top), (xh, front), (tx, front - rise), (tx, top - rise)], ramp(C.OAK, 0.3))
+    for d in (3.4, 10.4):
+        f = 9.0 / long
+        room.line([(xh, top + d), (xh + (tx - xh) * f, top + d - rise * f)], ramp(C.IRON, 0.45), 1.3)
+    room.poly([(tx, top - rise), (tx, front - rise), (tx - ex, front - rise + ey), (tx - ex, top - rise + ey)], ramp(C.OAK, 0.86))
+    room.rect(tx - ex, top - rise + ey, tx - ex + 0.6, front - rise + ey, ramp(C.OAK, 0.97))
+    for d in (4.8, 9.6):
+        room.line([(tx - ex, top - rise + ey + d), (tx, top - rise + d)], ramp(C.OAK, 0.4), 0.5)
+    room.poly([(xh, front), (tx, front - rise), (tx - ex, front - rise + ey), (xh - ex, front + ey)], ramp(C.OAK, 0.6))
+    room.line([(xh, front), (tx, front - rise)], ramp(C.OAK, 0.92), 0.6)
+    # The knuckles it turns on.
+    for d in (3.4, 10.4):
+        room.ellipse(xh - 1.0, top + d - 1.0, xh + 1.0, top + d + 1.0, ramp(C.IRON, 0.6))
+
+
+def flap_sheet(seed=1480):
+    """The flap's frames, side by side, each through the kit's paint_pieces
+    alone, so nothing of one runs over its frame into the next."""
+    w, h = FLAP_FRAME
+    x, y = -FLAP_CUT, 50 - FLAP["y"]       # the bar, in the frame's px
+    sheet = Image.new("RGBA", (len(FLAP_LIFT) * w * C.DENSITY, h * C.DENSITY), (0, 0, 0, 0))
+    for i, up in enumerate(FLAP_LIFT):
+        frame = C.paint_pieces(w, h, [((0, 0, w, h), lambda room, px, py, _w, _h, up=up:
+                                       bar_flap(room, px + x, py + y, up, random.Random(seed)))], C.OAK + C.IRON)
+        sheet.paste(frame, (i * w * C.DENSITY, 0))
+    return sheet
+
+
 def c_bar(room, x, y, w, h, rnd):
     """The C-shaped bar over its two arms' rects (painted as one counter; the
     client cuts it in two at y + 30, where the back arm's sort line puts it
@@ -773,7 +871,9 @@ def c_bar(room, x, y, w, h, rnd):
     well where the keeper stands shows between the arms. The end piece on
     the left joins the back arm to the front arm, whose face of upright
     boards on a kick rail is to the room. A sale is set on the front arm's
-    left end (the entry's bar point), which is kept clear."""
+    left end (the entry's bar point), which is kept clear. The front arm
+    stops short of the wall at FLAP_CUT: the flap that fills the gap is a
+    sheet of its own (flap_sheet), over the bare floor."""
     L, T, R = x, y, x + w - 1          # the counter's right end runs into the wall
     inner = L + 14                     # the end piece's inner edge
     # The back arm's face under its counter, to the keeper: two shelves.
@@ -825,8 +925,13 @@ def c_bar(room, x, y, w, h, rnd):
     # tankards along the front arm away from the sale's place.
     candle(room, L + 42, T + 9.4, lit=True, h=2.8)
     jug(room, L + 26, T + 8.6, 0.9)
-    tankard(room, L + 32, T + 41, 1.0)
-    tankard(room, L + 39, T + 43, 1.0)
+    tankard(room, L + 17, T + 39.5, 1.0)
+    tankard(room, L + 21.8, T + 43, 1.0)
+    # The way through at the wall end, cut out of all of it, and the post
+    # the arm ends in.
+    cut = L + FLAP_CUT
+    room.rect(cut, T + 31, x + w, y + h, (0, 0, 0, 0))
+    room.rect(cut - 1.0, T + 32.4, cut, T + 58.4, ramp(C.OAK, 0.2))
 
 
 def round_table(room, x, y, w, h, rnd):
@@ -1503,7 +1608,7 @@ ROOMS = {
     COMMON_KEY: {
         "sheets": ("tavern_common", "tavern_pieces", None),
         "daylight": "tavern_daylight",
-        "wears": C.WEARS,
+        "wears": C.WEARS + ("flap_sheet",),
         "size": (WING + 128, COMMON_H),
         "pieces": [
             ((WING + 82, 50, 48, 30, 77), _BAR),
@@ -1517,6 +1622,8 @@ ROOMS = {
         "anims": [FIRE],
         "bar": (WING + 90, 94),
         "reach": (WING + 102, 80),
+        "flap_sheet": "tavern_flap",
+        "flap": FLAP,
     },
     "tavern_hall": {
         "sheets": ("tavern_hall_common", "tavern_hall_pieces", "tavern_hall_door_open"),
@@ -1603,6 +1710,9 @@ SHEETS = {
     "tavern_common": lambda: C.split_daylight(common_room)[0],
     "tavern_daylight": lambda: C.split_daylight(common_room)[1],
     "tavern_pieces": lambda: pieces_sheet(COMMON_KEY, 1693),
+    "tavern_flap": flap_sheet,
+    "tavern_flap_worn": C.wearing(1, flap_sheet),
+    "tavern_flap_badly_worn": C.wearing(2, flap_sheet),
     "tavern_common_worn": lambda: C.split_daylight(COMMON_WORN)[0],
     "tavern_daylight_worn": lambda: C.split_daylight(COMMON_WORN)[1],
     "tavern_pieces_worn": C.wearing(1, lambda: pieces_sheet(COMMON_KEY, 1693)),
@@ -1629,6 +1739,7 @@ SIZES = {
     "tavern_common": (576, 240), "tavern_pieces": (576, 240), "tavern_daylight": (576, 240), "tavern_fire": (144, 36),
     "tavern_common_worn": (576, 240), "tavern_pieces_worn": (576, 240), "tavern_daylight_worn": (576, 240),
     "tavern_common_badly_worn": (576, 240), "tavern_pieces_badly_worn": (576, 240), "tavern_daylight_badly_worn": (576, 240),
+    "tavern_flap": (120, 92), "tavern_flap_worn": (120, 92), "tavern_flap_badly_worn": (120, 92),
     "tavern_hall_common": (512, 256), "tavern_hall_pieces": (512, 256), "tavern_hall_door_open": (64, 64),
     "tavern_hall_common_worn": (512, 256), "tavern_hall_common_badly_worn": (512, 256),
     "tavern_guest_common": (224, 256), "tavern_guest_pieces": (224, 256), "tavern_guest_daylight": (224, 256),
@@ -1765,7 +1876,8 @@ def check(out_dir):
         for f in C.check_daylight(key, spec, sheets, entry):
             print(f)
             ok = False
-        for f in C.check_wear(key, common, pieces, spec.get("daylight"), sheets, entry, spec.get("wears", ())):
+        for f in C.check_wear(key, common, pieces, spec.get("daylight"), sheets, entry, spec.get("wears", ()),
+                             {f: spec[f] for f in ("flap_sheet",) if f in spec}):
             print(f)
             ok = False
         alpha = sheets[pieces].split()[3]
@@ -1788,6 +1900,25 @@ def check(out_dir):
             strip, frame = sheets.get(name), ANIM_FRAMES.get(name)
             if strip is None or frame is None or strip.size != (a["frames"] * frame[0] * d, frame[1] * d):
                 print("%s: anim %s is not painted here as %d frames of %s" % (key, a["sheet"], a["frames"], frame))
+                ok = False
+        flap_m = re.search(r'^        "flap": \{"x": (-?\d+), "y": (-?\d+), "sort_y": (-?\d+)\},$', body, re.M)
+        sheet_m = re.search(r'^        "flap_sheet": "([^"]+)",$', body, re.M)
+        got = (dict(zip(("x", "y", "sort_y"), map(int, flap_m.groups()))) if flap_m else None, sheet_m.group(1) if sheet_m else None)
+        want = (spec.get("flap"), "res://assets/interiors/%s.png" % spec["flap_sheet"] if "flap_sheet" in spec else None)
+        if got != want:
+            print("%s: interior_rooms.gd flap is %s, the painted %s" % (key, got, want))
+            ok = False
+        if "flap" in spec:
+            # The bar leaves the gap bare for the flap to fill, and the shut
+            # flap fills it: no floor shows through the shut bar.
+            gap = (spec["flap"]["x"] * d, 82 * d, spec["size"][0] * d, 108 * d)
+            if alpha.crop(gap).getbbox() is not None:
+                print("%s: the bar is painted into the flap's gap %s" % (key, gap))
+                ok = False
+            fx, fy = spec["flap"]["x"] * d, spec["flap"]["y"] * d
+            shut = sheets[spec["flap_sheet"]].split()[3].crop((gap[0] - fx, gap[1] - fy, gap[2] - fx, gap[3] - fy))
+            if shut.getextrema()[0] != 255:
+                print("%s: the shut flap does not fill the bar's gap" % key)
                 ok = False
         if "bar" in spec:
             bx, by = spec["bar"]

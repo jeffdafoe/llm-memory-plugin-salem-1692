@@ -134,6 +134,8 @@ const TESTS := [
     "_test_wake_walk_after_a_reload",
     "_test_hall_doors_swing",
     "_test_near_door",
+    "_test_bar_flap",
+    "_test_keeper_comes_and_goes_by_the_flap",
     "_test_near_door_kept_open_by_keeper",
     "_test_magistrate_comes_and_goes",
     "_test_magistrate_out_on_one_clock",
@@ -327,11 +329,11 @@ func _load_room_plans() -> void:
 
 
 ## The keeper's way out from behind the counter ('k' squares, LLM-768 slice
-## 3), per room: the grid row that has it. A test sets it with _way_out, so it
+## 3), per room: the grid rows that have it. A test sets it with _way_out, so it
 ## means the same whatever the seed holds now.
 const WAY_OUT := {
-    "019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9": [5, "...............kk."],
-    "019d98af-ac9b-7833-8e03-5a7015bb5b0c": [4, "...k...."],
+    "019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9": {5: "...............#k.", 6: ".................k"},
+    "019d98af-ac9b-7833-8e03-5a7015bb5b0c": {4: "...k...."},
 }
 
 ## Give room `sid` the keeper's way out (`open`) or take it away (every 'k'
@@ -341,7 +343,8 @@ func _way_out(sid: String, open: bool) -> void:
     for y in grid.size():
         grid[y] = str(grid[y]).replace("k", "#")
     if open:
-        grid[int(WAY_OUT[sid][0])] = str(WAY_OUT[sid][1])
+        for y in WAY_OUT[sid]:
+            grid[y] = WAY_OUT[sid][y]
 
 
 ## A square as the engine deals one (sim/room_square.go): the keeper to the
@@ -3615,15 +3618,17 @@ func _test_tavern_reopen_lays_a_running_meal() -> void:
 func _test_keeper_path_and_serve_square() -> void:
     _way_out(_sid, true)
     var room := InteriorRooms.with_layout(InteriorRooms.room_for(_sid), _catalog().rooms[_sid])
-    _check("the keeper's way is the keeper's", [InteriorRooms.keeper_walkable(room, Vector2i(15, 5)), InteriorRooms.walkable(room, Vector2i(15, 5))], [true, false])
+    _check("the keeper's way is the keeper's", [InteriorRooms.keeper_walkable(room, Vector2i(17, 6)), InteriorRooms.walkable(room, Vector2i(17, 6))], [true, false])
+    _check("the bar's solid corner is nobody's (LLM-1480)", InteriorRooms.keeper_walkable(room, Vector2i(15, 5)), false)
     _check("their own place too", InteriorRooms.keeper_walkable(room, Vector2i(17, 5)), true)
     _check("never the bar itself", InteriorRooms.keeper_walkable(room, Vector2i(16, 4)), false)
     _check("out from behind the bar and round the back of the table",
         InteriorRooms.keeper_path(room, Vector2i(17, 5), Vector2i(11, 4)),
-        [Vector2i(17, 5), Vector2i(16, 5), Vector2i(15, 5), Vector2i(14, 5), Vector2i(14, 4), Vector2i(13, 4), Vector2i(12, 4), Vector2i(11, 4)])
+        [Vector2i(17, 5), Vector2i(17, 6), Vector2i(17, 7), Vector2i(16, 7), Vector2i(15, 7), Vector2i(14, 7), Vector2i(14, 6), Vector2i(14, 5),
+            Vector2i(14, 4), Vector2i(13, 4), Vector2i(12, 4), Vector2i(11, 4)])
     # Round the near benches by the strip in front of them, never over a seat
     # (LLM-1357): the engine's KeeperPath, square for square.
-    var strip_way := [Vector2i(17, 5), Vector2i(16, 5), Vector2i(15, 5), Vector2i(14, 5), Vector2i(14, 6), Vector2i(14, 7)]
+    var strip_way := [Vector2i(17, 5), Vector2i(17, 6), Vector2i(17, 7), Vector2i(16, 7), Vector2i(15, 7), Vector2i(14, 7)]
     for x in range(13, 0, -1):
         strip_way.append(Vector2i(x, 7))
     _check("to the dance floor along the strip, as the engine walks it",
@@ -3698,7 +3703,7 @@ func _test_tavern_keeper_walks_a_meal_to_the_table() -> void:
     t.custom_step(_panel.PICK_UP_HOLD)
     var carry: Dictionary = _panel._handoff_now.get("carry", {})
     _check("taken up, to stand behind the table", carry.get("stand", null), Vector2(184, 78))
-    _check("out by the keeper's way", (keeper.get_meta("route_left") as Array).slice(0, 3), [Vector2(248, 94), Vector2(232, 94), Vector2(232, 78)])
+    _check("out by the keeper's way", (keeper.get_meta("route_left") as Array).slice(0, 3), [Vector2(272, 80), Vector2(275, 104), Vector2(275, 115)])
     (keeper.get_meta("walking") as Tween).custom_step(1.0)
     _panel._carry_follow()
     var side: float = {"east": _panel.CARRY_SIDE, "west": -_panel.CARRY_SIDE}.get(_panel._facing_of(keeper), 0.0)
@@ -3709,7 +3714,7 @@ func _test_tavern_keeper_walks_a_meal_to_the_table() -> void:
     (bowl.get_meta("tween") as Tween).custom_step(5.0)
     _check("set down on the table in front of the guest", [bowl.position, bowl.get_meta("buyer", ""), bowl.is_queued_for_deletion()], [_panel._cell_at(table), "guest", false])
     _check("the bar is free, the keeper walks back", [_panel._handoff_now, keeper.has_meta("walking")], [{}, true])
-    _check("back the way they came", (keeper.get_meta("route_left") as Array).has(Vector2(248, 94)), true)
+    _check("back the way they came", (keeper.get_meta("route_left") as Array).has(Vector2(275, 104)), true)
     _finish_walk(keeper)
     _check("behind the bar again", keeper.position, home)
 
@@ -4200,7 +4205,7 @@ func _drawn(layer: Node2D) -> Array:
 func _pieces() -> Array:
     var out: Array = []
     for child in _panel._people.get_children():
-        if child.has_meta("piece") and not child.has_meta("seat"):
+        if child.has_meta("piece") and not child.has_meta("seat") and not child.has_meta("flap"):
             out.append(child)
     return out
 
@@ -4651,8 +4656,8 @@ func _test_room_pieces() -> void:
     var on_art := func(at: Vector2) -> bool: return art.get_pixelv(Vector2i(at * d)).a > 0.5
     var over_bar := keeper.position + Vector2(0, -16)
     _check("the probes are on the bar's, the table's and the bar's art behind the keeper",
-        [on_art.call(Vector2(286, 104)), on_art.call(Vector2(196, 74)), on_art.call(over_bar)], [true, true, true])
-    _check("a tap on the bar's bare end finds nothing", _panel.thing_at(Vector2(286, 104) * 4), {})
+        [on_art.call(Vector2(262, 104)), on_art.call(Vector2(196, 74)), on_art.call(over_bar)], [true, true, true])
+    _check("a tap on the bar's front finds nothing", _panel.thing_at(Vector2(262, 104) * 4), {})
     _check("a tap on the table's far side finds nothing", _panel.thing_at(Vector2(196, 74) * 4), {})
     _check("a tap on the keeper over the bar finds them", str(_panel.thing_at(over_bar * 4).get("id", "")), "keeper")
     # A newcomer redraws the people; the furniture stays as it was.
@@ -4850,12 +4855,12 @@ func _test_keeper_walks_to_the_hearth() -> void:
             hearth = st
     _check("the plan names a stoke station", hearth.is_empty(), false)
     var keeper_sq := InteriorRooms.square_of(plan["keeper"]["square"])
-    _check("the keeper's way is not the player's", InteriorRooms.walkable(room, Vector2i(15, 5)), false)
+    _check("the keeper's way is not the player's", InteriorRooms.walkable(room, Vector2i(17, 6)), false)
 
     _clear_people()
     _person("keeper", _farmer(), _sid, {"work_structure_id": _sid})
     _panel.open(_sid)
-    var path := [[17, 5], [16, 5], [15, 5], [14, 5], [14, 4], [13, 4]]
+    var path := [[17, 5], [17, 6], [17, 7], [16, 7], [15, 7], [14, 7], [14, 6], [14, 5], [14, 4], [13, 4]]
     _world.apply_npc_room_square_change({"id": "keeper", "structure_id": _sid, "square": hearth["square"], "path": path})
     _panel.refresh()
     var k: Node2D = _panel._people.get_node("keeper")
@@ -6263,6 +6268,163 @@ func _test_hall_doors_swing() -> void:
     _done()
 
 
+## Walk `holder` on in small steps, the flap swinging with it, to the end of
+## their walk: every place their feet were, with the flap's frame there.
+func _walk_with_flap(holder: Node2D) -> Array:
+    var seen: Array = []
+    for i in 1000:
+        if not is_instance_valid(holder) or holder.is_queued_for_deletion() or not holder.has_meta("walking"):
+            break
+        _panel._shut_doors(0.05)
+        seen.append([holder.position, _panel._flap.frame])
+        (holder.get_meta("walking") as Tween).custom_step(0.05)
+    return seen
+
+
+## What is wrong with a walk past the bar (_walk_with_flap's places): feet in the
+## painted counter, or in the way through with the flap not up; "" for nothing.
+func _through_the_bar(seen: Array) -> String:
+    for s in seen:
+        var at: Vector2 = s[0]
+        if at.x > 242.0 and at.x < 268.0 and at.y > 60.0 and at.y < 107.0:
+            return "in the counter at %s" % at
+        if at.x >= 268.0 and at.y > 82.0 and at.y < 107.0 and s[1] != 2:
+            return "in the flap at %s, frame %d" % [at, s[1]]
+    return ""
+
+
+## How often the flap came up on a walk.
+func _lifts(seen: Array) -> int:
+    var n := 0
+    for i in range(1, seen.size()):
+        if seen[i][1] > 0 and seen[i - 1][1] == 0:
+            n += 1
+    return n + (1 if not seen.is_empty() and seen[0][1] > 0 else 0)
+
+
+## LLM-1480: the bar's flap, the keeper's only way in and out. Drawn shut in the gap
+## the bar leaves; the keeper stands while it lifts, goes through and it drops
+## behind them; at work along the bar it stays down.
+func _test_bar_flap() -> void:
+    _clear_people()
+    _panel.close()
+    _way_out(_sid, true)
+    _person("keeper", _farmer(), _sid, {"work_structure_id": _sid})
+    _panel.open(_sid)
+    var flap: Sprite2D = _panel._flap
+    _check("the flap is drawn", flap != null, true)
+    if flap == null:
+        _done()
+        return
+    _check("at the wall end of the bar's front, shut, with its depth",
+        [flap.position, flap.offset / 2.0, flap.hframes, flap.scale, flap.frame],
+        [Vector2(268, 99), Vector2(0, -35), 3, Vector2.ONE / 2.0, 0])
+    var k: Node2D = _panel._people.get_node("keeper")
+    var home := k.position
+    _check("the keeper behind it", k.position.y < flap.position.y, true)
+    _panel._shut_doors(1.0)
+    _check("shut while they stand there", flap.frame, 0)
+
+    var out := [[17, 5], [17, 6], [17, 7], [16, 7], [15, 7], [14, 7], [14, 6], [14, 5], [14, 4], [13, 4]]
+    _world.apply_npc_room_square_change({"id": "keeper", "structure_id": _sid, "square": [13, 4], "path": out})
+    _panel.refresh()
+    k = _panel._people.get_node("keeper")
+    (k.get_meta("walking") as Tween).custom_step(_panel.FLAP_SWING - 0.05)
+    _panel._shut_doors(_panel.FLAP_SWING / 2.0)
+    _check("they stand while it lifts, facing it", [k.position, _panel._facing_of(k), flap.frame], [home, "south", 1])
+    var seen := _walk_with_flap(k)
+    _check("out through the lifted flap", _through_the_bar(seen), "")
+    _check("shut behind them", [_panel._flap_swing, flap.frame], [0.0, 0])
+
+    var back := out.duplicate()
+    back.reverse()
+    _world.apply_npc_room_square_change({"id": "keeper", "structure_id": _sid, "square": [17, 5], "path": back})
+    _panel.refresh()
+    k = _panel._people.get_node("keeper")
+    seen = _walk_with_flap(k)
+    _check("back in the same way, the flap up once", [_through_the_bar(seen), _lifts(seen), k.position], ["", 1, home])
+    _panel._shut_doors(1.0)
+    _check("and shut again", flap.frame, 0)
+
+    # A redraw on the way through: they go on, the flap still up.
+    _world.apply_npc_room_square_change({"id": "keeper", "structure_id": _sid, "square": [13, 4], "path": out})
+    _panel.refresh()
+    k = _panel._people.get_node("keeper")
+    for i in 18:
+        _panel._shut_doors(0.05)
+        (k.get_meta("walking") as Tween).custom_step(0.05)
+    _check("on the way through", k.position.y > 88.0 and k.position.y < 104.0, true)
+    var at := k.position
+    _person("newcomer", _farmer(), _sid)
+    _panel.refresh()
+    k = _panel._people.get_node("keeper")
+    _check("redrawn there", k.position, at)
+    seen = _walk_with_flap(k)
+    _check("and on, the flap up all the while", [_through_the_bar(seen), _lifts(seen)], ["", 1])
+
+    # A step along the bar at the wiping is no way out.
+    _panel._shut_doors(1.0)
+    k.position = Vector2(270, 90)
+    k.set_meta("chore_step", true)
+    k.set_meta("via", [])
+    _panel._walk(k, Vector2(276, 92), _panel.WALK_SPEED, "south")
+    _panel._shut_doors(0.2)
+    _check("at work along the bar it stays down", _panel._flap_swing, 0.0)
+    _panel.close()
+    _way_out(_sid, false)
+    _done()
+
+
+## LLM-1480: in from the village and out to it, and down the stairs and up them,
+## the keeper goes by the flap too, never straight through the bar.
+func _test_keeper_comes_and_goes_by_the_flap() -> void:
+    _clear_people()
+    _panel.close()
+    _way_out(_sid, true)
+    _panel.open(_sid)
+    var kc := _person("keeper", _farmer(), _sid, {"work_structure_id": _sid})
+    for way in ["the front door", "the stairs"]:
+        _panel.refresh()
+        var k: Node2D = _panel._people.get_node_or_null("keeper")
+        _check("in by %s" % way, k != null and k.has_meta("entering"), true)
+        if k == null:
+            break
+        var seen := _walk_with_flap(k)
+        _check("%s: in by the flap" % way, [_through_the_bar(seen), _lifts(seen)], ["", 1])
+        _check("%s: at their place" % way, [k.position, k.has_meta("entering")], [k.get_meta("home"), false])
+        (k.get_meta("fade") as Tween).custom_step(1.0)
+        _check("%s: faded in" % way, k.modulate.a, 1.0)
+        _panel._shut_doors(1.0)
+        if way == "the front door":
+            kc.set_meta("inside", false)
+            kc.set_meta("inside_structure_id", "")
+        else:
+            kc.set_meta("room", "hall")
+        _panel.refresh()
+        var ghost: Node2D = _panel._leaving("keeper")
+        _check("%s: they leave" % way, ghost != null, true)
+        if ghost == null:
+            break
+        # The walk is as long as the fade and the door reckon it.
+        var points: Array = ghost.get_meta("route_left")
+        var seconds: float = _panel._walk_seconds(ghost.position, points)
+        seen = _walk_with_flap(ghost)
+        _check("%s: out by the flap" % way, [_through_the_bar(seen), _lifts(seen)], ["", 1])
+        _check("%s: gone when the fade ends" % way, absf(seen.size() * 0.05 - seconds) <= 0.06, true)
+        # Back down from the hall, for the second round.
+        kc.set_meta("inside", true)
+        kc.set_meta("inside_structure_id", _sid)
+        if way == "the front door":
+            kc.set_meta("room", "hall")
+            _panel._signature = ""
+            _panel.refresh()
+            kc.remove_meta("room")
+    _panel.close()
+    _way_out(_sid, false)
+    _clear_people()
+    _done()
+
+
 ## LLM-1233: a room with a door in its near wall draws it in the gap its
 ## sheet cuts in the wall's beam — the door and its floor shadow, three frames,
 ## centred on the plan's door at the room's bottom edge — and swings it shut
@@ -6836,8 +6998,12 @@ func _test_packed_room_sheets() -> void:
                 packed += 1
                 var tex := load(path) as Texture2D
                 _check("%s %s %s: packed" % [key, condition, field], tex != null, true)
-                if tex != null:
+                if tex != null and field != "flap_sheet":
                     _check("%s %s %s: the room's size at density %d" % [key, condition, field, d], Vector2i(tex.get_width(), tex.get_height()), size * d)
+                elif tex != null:
+                    var sound := load(str(room[field])) as Texture2D
+                    _check("%s %s %s: the sound one's size, whole frames" % [key, condition, field],
+                        [tex.get_size(), tex.get_width() % InteriorRooms.FLAP_FRAMES], [sound.get_size(), 0])
         for anim in room.get("anims", []):
             var path := str(anim.get("sheet", ""))
             if not path.begins_with("res://"):
@@ -7319,11 +7485,11 @@ func _test_room_wear() -> void:
     var drawn := func() -> Array:
         var pieces: Array = []
         for child in _panel._people.get_children():
-            if child.has_meta("piece") and not child.has_meta("seat"):
+            if child.has_meta("piece") and not child.has_meta("seat") and not child.has_meta("flap"):
                 pieces.append(child.texture)
-        return [_panel._background.texture, _panel._daylight.texture, pieces.size() > 0 and pieces.all(func(t): return t == pieces[0]), pieces[0] if pieces.size() > 0 else null]
+        return [_panel._background.texture, _panel._daylight.texture, pieces.size() > 0 and pieces.all(func(t): return t == pieces[0]), pieces[0] if pieces.size() > 0 else null, _panel._flap.texture]
     var looks := func(sheets: Dictionary) -> Array:
-        return [made.get(sheets["sheet"]), made.get(sheets["daylight"]), true, made.get(sheets["pieces_sheet"])]
+        return [made.get(sheets["sheet"]), made.get(sheets["daylight"]), true, made.get(sheets["pieces_sheet"]), made.get(sheets["flap_sheet"])]
     var plan := func() -> Array:
         return [_panel.room.get("door"), _panel.room.get("keeper"), _panel.room.get("spots"), _panel.room.get("grid")]
     _panel.open(_sid)

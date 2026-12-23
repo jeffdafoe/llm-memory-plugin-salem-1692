@@ -63,6 +63,9 @@ const SEATS := {
 ## of NEAR_DOOR_FRAME room px: shut, half, open).
 const NEAR_DOOR_SHADE := "res://assets/interiors/near_door_shade.png"
 const NEAR_DOOR_FRAMES := 3
+## The frames of a bar's flap (a room's `flap_sheet`, LLM-1480), side by side:
+## shut, half, open. The keeper goes through it on the room's `flap_square`.
+const FLAP_FRAMES := 3
 ## The pictures of the Magistrate's door, shut to open (a room's court_art, LLM-1326).
 const COURT_DOOR_FRAMES := 3
 const NEAR_DOOR_FRAME := Vector2i(32, 24)
@@ -84,14 +87,23 @@ const ROOMS := {
         # Worn by use and neglect (LLM-1263): the room's sheets in each of the
         # engine's conditions of wear (in_condition).
         "wear": {
-            "worn": {"sheet": "res://assets/interiors/tavern_common_worn.png", "pieces_sheet": "res://assets/interiors/tavern_pieces_worn.png", "daylight": "res://assets/interiors/tavern_daylight_worn.png"},
-            "badly_worn": {"sheet": "res://assets/interiors/tavern_common_badly_worn.png", "pieces_sheet": "res://assets/interiors/tavern_pieces_badly_worn.png", "daylight": "res://assets/interiors/tavern_daylight_badly_worn.png"},
+            "worn": {"sheet": "res://assets/interiors/tavern_common_worn.png", "pieces_sheet": "res://assets/interiors/tavern_pieces_worn.png", "daylight": "res://assets/interiors/tavern_daylight_worn.png", "flap_sheet": "res://assets/interiors/tavern_flap_worn.png"},
+            "badly_worn": {"sheet": "res://assets/interiors/tavern_common_badly_worn.png", "pieces_sheet": "res://assets/interiors/tavern_pieces_badly_worn.png", "daylight": "res://assets/interiors/tavern_daylight_badly_worn.png", "flap_sheet": "res://assets/interiors/tavern_flap_badly_worn.png"},
         },
         "density": 2,
         "size": Vector2i(288, 120),
         # A sale is set on the bar's front arm (LLM-757).
         "bar": {"x": 250, "y": 94},
         "reach": {"x": 262, "y": 80},
+        # The bar's flap (LLM-1480), the keeper's only way in and out: a piece
+        # with a sheet of its own, FLAP_FRAMES side by side (shut, half, open),
+        # drawn over the gap the bar leaves at the wall.
+        "flap_sheet": "res://assets/interiors/tavern_flap.png",
+        "flap": {"x": 268, "y": 64, "sort_y": 99},
+        "flap_square": Vector2i(17, 6),
+        # Where feet go on these squares, in place of their middles: the
+        # keeper's own place, and through the gap clear of the lifted leaf.
+        "feet": {Vector2i(17, 5): Vector2(272, 80), Vector2i(17, 6): Vector2(275, 104), Vector2i(17, 7): Vector2(275, 115)},
         "pieces": [
             {"x": 242, "y": 50, "w": 48, "h": 30, "sort_y": 77, "piece": "bar"},
             {"x": 242, "y": 80, "w": 48, "h": 30, "sort_y": 99, "piece": "bar"},
@@ -899,7 +911,12 @@ static func square_under(at: Vector2) -> Vector2i:
 ## A square's middle, where someone standing on it or walking through it puts
 ## their feet. A room may end part way into its last row (the Tavern's strip in
 ## front of the near benches, LLM-1356): feet there stand just above the near wall.
+## A room's `feet` puts them elsewhere on a square where the middle is in its
+## furniture (LLM-1480).
 static func middle(room: Dictionary, square: Vector2i) -> Vector2:
+    var feet: Dictionary = room.get("feet", {})
+    if feet.has(square):
+        return feet[square]
     var size: Vector2i = room.get("size", Vector2i(128, 112))
     var feet_y := square.y * SQUARE_PX + SQUARE_PX - 2
     if (square.y + 1) * SQUARE_PX > size.y:
