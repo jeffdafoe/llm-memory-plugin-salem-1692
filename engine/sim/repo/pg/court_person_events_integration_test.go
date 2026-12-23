@@ -29,11 +29,16 @@ type personRow struct {
 	payload                      string
 }
 
-// who did what, in short: "Asa Larkin the salt-peddler delivered".
+// personLines is who did what, in short: "Asa Larkin the salt-peddler delivered". A payment
+// has its coins, to tell one from another.
 func personLines(events []sim.SimDayEvent) []string {
 	lines := []string{}
 	for _, e := range events {
-		lines = append(lines, e.Speaker+" "+string(e.Kind))
+		line := e.Speaker + " " + string(e.Kind)
+		if e.Kind == sim.ActionTypePaid {
+			line += fmt.Sprint(" ", e.Payload["amount"])
+		}
+		lines = append(lines, line)
 	}
 	return lines
 }
@@ -68,7 +73,7 @@ func TestLoadPersonEvents(t *testing.T) {
 				peddler(8, "delivered", `{`+toHannah+`,"item":"salt","qty":2}`),
 				hannah(8, "paid", `{"recipient":"`+saltPeddler+`","recipient_actor_id":"vstr-1","amount":10,"for":"2x salt","ledger_id":1}`),
 			},
-			[]string{"Hannah Boggs paid", saltPeddler + " delivered"},
+			[]string{"Hannah Boggs paid 10", saltPeddler + " delivered"},
 		},
 		{
 			"a villager sells to her, and hands over later",
@@ -76,7 +81,7 @@ func TestLoadPersonEvents(t *testing.T) {
 				hannah(8, "paid", `{"recipient":"Ezekiel Crane","recipient_actor_id":"`+personEzekiel+`","amount":6,"for":"shovel","ledger_id":1}`),
 				smith(12, "delivered", `{`+toHannah+`,"item":"shovel","qty":1}`),
 			},
-			[]string{"Hannah Boggs paid", "Ezekiel Crane delivered"},
+			[]string{"Hannah Boggs paid 6", "Ezekiel Crane delivered"},
 		},
 		{
 			"coins come back to her",
@@ -86,7 +91,7 @@ func TestLoadPersonEvents(t *testing.T) {
 		{
 			"a payment that no row of hers tells: the court ordered it",
 			[]personRow{smith(9, "paid", `{`+toHannah+`,"amount":6,"court_case_id":"case-1"}`)},
-			[]string{"Ezekiel Crane paid"},
+			[]string{"Ezekiel Crane paid 6"},
 		},
 		{
 			"her own row tells of the sale and of the gift: one line for each",
@@ -108,7 +113,7 @@ func TestLoadPersonEvents(t *testing.T) {
 				hannah(9, "settled", `{`+fromSmith+`,"settlement":"rent","text":"Ezekiel Crane paid you 4 coins."}`),
 				peddler(9, "paid", `{`+toHannah+`,"amount":4,"lodging_grant":"inn"}`),
 			},
-			[]string{"Hannah Boggs settled", saltPeddler + " paid"},
+			[]string{"Hannah Boggs settled", saltPeddler + " paid 4"},
 		},
 		{
 			// Her row names the villager by id, so it is not about a traveler of that name.
@@ -118,7 +123,7 @@ func TestLoadPersonEvents(t *testing.T) {
 				smith(9, "paid", `{`+toHannah+`,"amount":4,"lodging_grant":"inn"}`),
 				{9, "", "Ezekiel Crane", "paid", "ok", `{` + toHannah + `,"amount":7}`},
 			},
-			[]string{"Hannah Boggs settled", "Ezekiel Crane paid"},
+			[]string{"Hannah Boggs settled", "Ezekiel Crane paid 7"},
 		},
 		{
 			"one man pays twice in one moment, and her own row tells of one deal",
@@ -127,7 +132,7 @@ func TestLoadPersonEvents(t *testing.T) {
 				smith(9, "paid", `{`+toHannah+`,"amount":4,"for":"porridge","ledger_id":1}`),
 				smith(9, "paid", `{`+toHannah+`,"amount":5,"for":"stew","ledger_id":2}`),
 			},
-			[]string{"Hannah Boggs settled", "Ezekiel Crane paid"},
+			[]string{"Hannah Boggs settled", "Ezekiel Crane paid 5"},
 		},
 		{
 			"another woman of her name: the id decides, and the name only where there is no id",
