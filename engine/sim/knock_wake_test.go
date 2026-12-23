@@ -398,6 +398,30 @@ func TestKnockJustBeforeTheDayBegins(t *testing.T) {
 	}
 }
 
+// In a house with no staff room the keeper sleeps on the common floor. A knock wakes them
+// there too, and they go back to it.
+func TestKnockWakesAKeeperOnTheCommonFloor(t *testing.T) {
+	w, cancel := kwInnAtNight(t)
+	defer cancel()
+	now := kwAt(2, 10)
+	var until time.Time
+	mutate(t, w, func(world *sim.World) {
+		inn := world.Structures[kwInn]
+		inn.Rooms = inn.Rooms[1:] // the staff room is the first
+		k := world.Actors[kwKeeper]
+		k.InsideRoomID = 0
+		until = *k.SleepingUntil
+	})
+	if out := kwKnock(t, w, kwGuest, now); !out.Answered || kwAsleep(kwLook(t, w)) {
+		t.Fatalf("knock = %+v, want the keeper up", out)
+	}
+	mutate(t, w, func(world *sim.World) { sim.LeaveHuddle(kwGuest, now).Fn(world) })
+	kwSweep(t, w, now.Add(time.Minute))
+	if k := kwLook(t, w); !kwAsleep(k) || k.InsideRoomID != 0 || !k.SleepingUntil.Equal(until) {
+		t.Errorf("the keeper is %q in room %d until %v, want asleep on the common floor until %v", k.State, k.InsideRoomID, k.SleepingUntil, until)
+	}
+}
+
 // Whom a knock does not wake.
 func TestKnockThatWakesNobody(t *testing.T) {
 	now := kwAt(2, 10)
@@ -525,6 +549,9 @@ func TestBrokenSleepLeavesTheKeeperRested(t *testing.T) {
 		for at := kwAt(22, 0).AddDate(0, 0, -1); !at.After(kwAt(30, 0)); at = at.Add(time.Minute) {
 			if knock && at.Equal(kwAt(2, 10)) {
 				kwKnock(t, w, kwGuest, at)
+				if k := kwLook(t, w); kwAsleep(k) || k.UpForKnock() == nil {
+					t.Fatal("harness: the knock did not wake the keeper")
+				}
 			}
 			if knock && at.After(kwAt(2, 10)) && at.Before(kwAt(2, 30)) {
 				mutate(t, w, func(world *sim.World) { world.Huddles[world.Actors[kwKeeper].CurrentHuddleID].LastActivityAt = at })
@@ -542,12 +569,15 @@ func TestBrokenSleepLeavesTheKeeperRested(t *testing.T) {
 			if _, err := w.Send(sim.RecoverTiredness(at)); err != nil {
 				t.Fatal(err)
 			}
-			if at.Hour() == 6 && at.Minute() == 0 {
+			for i, morning := range []time.Time{kwAt(6, 0), kwAt(30, 0)} {
+				if !at.Equal(morning) {
+					continue
+				}
 				k := kwLook(t, w)
 				if kwAsleep(k) {
 					t.Errorf("knock %v: asleep at %s, when the house opens", knock, at)
 				}
-				tired[at.Day()-23] = k.Needs["tiredness"]
+				tired[i] = k.Needs["tiredness"]
 			}
 		}
 		return tired
