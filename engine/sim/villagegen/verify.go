@@ -53,7 +53,8 @@ func (b *builder) verify(l *Layout) ([]bool, error) {
 		}
 		// The engine sends a visitor to one of the eight tiles round the pin,
 		// the first that is walkable, and refuses the walk when no path leads
-		// there. So each walkable one must be reached, not only one of them.
+		// there. The pin itself is its last resort. So each walkable one of the
+		// nine must be reached, not only one of them.
 		dx, dy := sim.EffectiveLoiterOffset(o, a)
 		pin := at.Add(sim.TileOffset{DX: dx, DY: dy})
 		near, cutOff := false, false

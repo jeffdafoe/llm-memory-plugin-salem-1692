@@ -326,8 +326,12 @@ func sortedActors(actors map[sim.ActorID]*sim.Actor) []sim.ActorID {
 // placeActors puts whoever is indoors at the same building's door, the beasts in
 // their pen, and everyone else where they stood, or on the nearest ground that
 // can be walked to from the square. What swims stays on its water, which has not
-// moved. reached is the ground that can be walked to.
+// moved; whoever stands over water on a bridge does not swim. reached is the ground that can be walked to.
 func (b *builder) placeActors(reached []bool) (map[sim.ActorID]sim.TilePos, error) {
+	deck := map[sim.TilePos]bool{}
+	for _, id := range b.plan.bridges {
+		footprint(b.asset(id), b.old[id]).each(func(t sim.TilePos) { deck[t] = true })
+	}
 	out := make(map[sim.ActorID]sim.TilePos, len(b.m.Actors))
 	for _, id := range sortedActors(b.m.Actors) {
 		a := b.m.Actors[id]
@@ -343,7 +347,7 @@ func (b *builder) placeActors(reached []bool) (map[sim.ActorID]sim.TilePos, erro
 				continue
 			}
 		}
-		if isWater(b.m.Terrain.Data[cell(a.Pos)]) {
+		if isWater(b.m.Terrain.Data[cell(a.Pos)]) && !deck[a.Pos] {
 			out[id] = b.flip(a.Pos)
 			continue
 		}

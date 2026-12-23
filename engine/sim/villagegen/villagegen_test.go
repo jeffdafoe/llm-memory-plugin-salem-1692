@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
@@ -290,10 +291,49 @@ func TestGenerateOverlays(t *testing.T) {
 			}
 			if !ok {
 				removed++
+				if slices.Index(l.Removed, lamp) > slices.Index(l.Removed, on) || !slices.Contains(l.Removed, lamp) {
+					t.Errorf("seed %d: the lamp must be deleted before its bridge: %v", seed, l.Removed)
+				}
 			}
 		}
 	}
 	if removed == 0 {
 		t.Error("no seed removed a bridge, so that case was not tested")
+	}
+}
+
+// A bridge moves, and whoever stood on it is not left in the river.
+func TestGeneratePeopleOnBridges(t *testing.T) {
+	m := loadVillage(t)
+	var people []sim.ActorID
+	for id, o := range m.Objects {
+		if m.Assets[o.AssetID].IsPassage {
+			p := sim.ActorID("on-" + id)
+			m.Actors[p] = &sim.Actor{ID: p, Pos: o.Pos.Tile()}
+			people = append(people, p)
+		}
+	}
+	for seed := uint64(0); seed < 10; seed++ {
+		l := mustGenerate(t, m, seed)
+		objects := map[sim.VillageObjectID]*sim.VillageObject{}
+		for id, pos := range l.Objects {
+			o := *m.Objects[id]
+			o.Pos = pos
+			objects[id] = &o
+		}
+		for i, pos := range l.NewBridges {
+			o := *m.Objects[l.BridgeLike]
+			o.Pos = pos
+			objects[sim.VillageObjectID(rune('a'+i))] = &o
+		}
+		grid, err := sim.NewWalkGrid(l.Terrain, m.Assets, objects)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range people {
+			if at := l.Actors[p]; !grid.CanWalk(at.X, at.Y) {
+				t.Errorf("seed %d: %s is at %v, where nobody can walk", seed, p, at)
+			}
+		}
 	}
 }
