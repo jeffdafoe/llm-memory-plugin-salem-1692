@@ -1,0 +1,23 @@
+# Your turn
+
+## Since your last turn
+1. Word goes round the village: the Magistrate holds court today.
+
+
+## You
+Coins in your purse: 44.
+
+## Around you
+You are inside the General Store, your workplace, with no one else here to hear you speak.
+It is morning in the village.
+It is about 11:30 in the morning.
+
+You keep your trade at the General Store (destination: general_store); your home is at the Thorne Residence — head home after you close.
+
+It is your working hours and you are at your post — stay and look after your work; you close at 9 in the evening.
+
+## The Magistrate holds court today
+The Magistrate hears a matter at the Meeting House (destination: meeting_house) at noon, and all are welcome. The matter: Anne Walker says that Josiah Thorne sold her a paper of bent pins, and will not give the coins back.
+When he has ruled, he may also hear people who have a matter of their own. You may walk there (move_to) to hear it, or go on with your own day.
+
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.
