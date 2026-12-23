@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -99,6 +100,10 @@ func handBesideBusyWrightScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMe
 	inTheTavern(snap, "silence")
 	knownHand(snap, "silence")
 	putToService(snap, "lewis", "tavern")
+	// Her walk in stamped the Tavern as called at, so the directory ranks it last.
+	snap.Actors["silence"].Observed = sim.NewObservedStates(map[sim.ObservedStateKey]time.Time{
+		{StructureID: "tavern", Condition: sim.ObservedSeekWorkVisited}: snap.PublishedAt.Add(-5 * time.Minute),
+	})
 	return snap, "silence", nil
 }
 
@@ -126,7 +131,8 @@ func villagerAskedByWrightNowAtWorkScenario() (*sim.Snapshot, sim.ActorID, []sim
 }
 
 // sourceActivityKinds reads every SourceActivityKind constant from the sim package's
-// source, so a kind added later is in the test below without anybody adding it.
+// source, so a kind added later is in the test below without anybody adding it. A
+// SourceActivity constant it cannot read fails the test: write it like the others.
 func sourceActivityKinds(t *testing.T) map[string]sim.SourceActivityKind {
 	t.Helper()
 	pkgs, err := parser.ParseDir(token.NewFileSet(), "..", func(f fs.FileInfo) bool { return !strings.HasSuffix(f.Name(), "_test.go") }, 0)
@@ -138,18 +144,26 @@ func sourceActivityKinds(t *testing.T) map[string]sim.SourceActivityKind {
 		for _, file := range pkg.Files {
 			ast.Inspect(file, func(n ast.Node) bool {
 				spec, ok := n.(*ast.ValueSpec)
-				if !ok || len(spec.Values) != len(spec.Names) {
+				if !ok {
 					return true
 				}
-				if typ, ok := spec.Type.(*ast.Ident); !ok || typ.Name != "SourceActivityKind" {
-					return true
-				}
+				typ, _ := spec.Type.(*ast.Ident)
+				typed := typ != nil && typ.Name == "SourceActivityKind"
 				for i, name := range spec.Names {
-					if lit, ok := spec.Values[i].(*ast.BasicLit); ok {
-						if v, err := strconv.Unquote(lit.Value); err == nil {
-							kinds[name.Name] = sim.SourceActivityKind(v)
+					if !typed && (!strings.HasPrefix(name.Name, "SourceActivity") || name.Name == "SourceActivityTickerInterval") {
+						continue
+					}
+					value := ""
+					if typed && i < len(spec.Values) {
+						if lit, ok := spec.Values[i].(*ast.BasicLit); ok {
+							value, _ = strconv.Unquote(lit.Value)
 						}
 					}
+					if value == "" {
+						t.Errorf("%s: write it as `%s SourceActivityKind = \"...\"`, or this test does not see it", name.Name, name.Name)
+						continue
+					}
+					kinds[name.Name] = sim.SourceActivityKind(value)
 				}
 				return true
 			})
@@ -208,8 +222,8 @@ func TestServiceWordsNameThePlace(t *testing.T) {
 	}
 }
 
-// linesThatSendTo are the lines that tell the reader to talk to a person, hire him or
-// ask him for work. Each must be in the matrix for a free neighbour, and gone once he
+// linesThatSendTo are the lines that tell the reader to talk to a person, hire him,
+// ask him for work or buy the food he carries. Each must be in the matrix for a free neighbour, and gone once he
 // is at an equipment job.
 var linesThatSendTo = []string{
 	"work for pay and could lend you a hand",
@@ -218,6 +232,7 @@ var linesThatSendTo = []string{
 	"might have work that wants doing",
 	"If one of them names a specific good they want",
 	"is waiting for your reply",
+	"is here with you, carrying",
 }
 
 // sendsTo returns which of linesThatSendTo the prompt carries for name.
@@ -290,5 +305,48 @@ func TestBusyWrightIsNotCustom(t *testing.T) {
 	}
 	if !hasCustomAtPost([]HuddleMember{busy, baker}) {
 		t.Error("a neighbour who does answer does not count as custom")
+	}
+}
+
+// One neighbour at a job takes only himself off the page: whoever else a hire, a
+// request for work or a sale names is still named, over every scenario with company.
+func TestGoldensBusyWrightHidesNobodyElse(t *testing.T) {
+	kept := map[string]bool{}
+	shared := []string{linesThatSendTo[0], linesThatSendTo[3], linesThatSendTo[4]}
+	for _, sc := range perceptionScenarios {
+		snap, actorID, warrants := sc.build()
+		if snap == nil {
+			continue
+		}
+		p := Build(snap, actorID, warrants, sc.opts...)
+		before := combinedPrompt(Render(p, DefaultRenderConfig()))
+		members := append(append([]HuddleMember{}, p.Surroundings.HuddleMembers...), p.Surroundings.CoPresent...)
+		for _, busy := range members {
+			peer := snap.Actors[busy.ID]
+			if peer == nil || peer.Kind == sim.KindPC || peer.SourceActivityKind != "" {
+				continue
+			}
+			fresh, _, _ := sc.build()
+			putToService(fresh, busy.ID, "nowhere")
+			after := combinedPrompt(Render(Build(fresh, actorID, warrants, sc.opts...), DefaultRenderConfig()))
+			for _, other := range members {
+				name := snap.Actors[other.ID].DisplayName
+				if other.ID == busy.ID || name == "" {
+					continue
+				}
+				for _, phrase := range shared {
+					if !slices.Contains(sendsTo(before, name), phrase) {
+						continue
+					}
+					kept[phrase] = true
+					if !slices.Contains(sendsTo(after, name), phrase) {
+						t.Errorf("scenario %q: with %s at a job the page no longer says %q of %s", sc.name, peer.DisplayName, phrase, name)
+					}
+				}
+			}
+		}
+	}
+	if len(kept) < 2 {
+		t.Errorf("only %v tested in company", kept)
 	}
 }

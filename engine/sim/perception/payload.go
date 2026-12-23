@@ -2339,6 +2339,12 @@ type TurnStateView struct {
 	// your reply" nudge so an addressed NPC takes its turn.
 	OwedReplyTo []string
 
+	// OwedReplyToBusy names the present peers who asked this actor something and
+	// have turned to a timed job since (LLM-1491). Never rendered: the page says
+	// they may not answer. The question still stands in the conversation, so the
+	// no-op skip (handlers/noop_skip.go) counts it as this actor's turn.
+	OwedReplyToBusy []string
+
 	// ConversationLooping is set when this actor's huddle is in an armed
 	// conversational loop (sim.ActorSnapshot.ConversationLooping, LLM-169): the
 	// members keep restating the same agreement without it converting to action.

@@ -17,7 +17,8 @@ import (
 //     a peer stands in the actor's huddle AND that huddle has seen activity
 //     within the snapshot's HuddleLiveWindow (Surroundings.HuddleLive, via
 //     sim.HuddleIsLive), or some present peer is owed a reply BY this actor
-//     (TurnState.OwedReplyTo — it is literally this actor's turn to speak).
+//     (TurnState.OwedReplyTo — it is literally this actor's turn to speak;
+//     OwedReplyToBusy when the one who asked has turned to a timed job since).
 //
 //     Until LLM-467 this was a bare `len(HuddleMembers) > 0`: any peer at
 //     all, including a silent one, held the gate open. Presence is not
@@ -135,7 +136,7 @@ func shouldSkipNoop(payload perception.Payload, thresholds sim.NeedThresholds, w
 	if len(payload.Surroundings.HuddleMembers) > 0 && payload.Surroundings.HuddleLive {
 		return false
 	}
-	if len(payload.TurnState.OwedReplyTo) > 0 {
+	if len(payload.TurnState.OwedReplyTo) > 0 || len(payload.TurnState.OwedReplyToBusy) > 0 {
 		return false
 	}
 	for key, value := range payload.Actor.Needs {

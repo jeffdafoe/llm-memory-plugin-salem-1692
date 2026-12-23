@@ -2058,11 +2058,15 @@ func buildTurnState(snap *sim.Snapshot, actorID sim.ActorID, subj *sim.ActorSnap
 		}
 		// This peer addressed the subject and awaits the subject's reply — the
 		// addressee is the subject, so the window is keyed on the subject's kind
-		// and pacing. Not a peer who has turned to a timed job since (LLM-1491):
-		// "is waiting for your reply" beside "may not answer you until done" is a
-		// page that argues with itself. What he said still stands in the conversation.
-		if !m.SourceActivityNoAnswer && awaitEdgeLive(peer.AwaitingReplyFrom, actorID, now, subjWindow) {
-			ts.OwedReplyTo = append(ts.OwedReplyTo, label)
+		// and pacing. A peer who has turned to a timed job since is kept apart
+		// (LLM-1491): "is waiting for your reply" beside "may not answer you until
+		// done" is a page that argues with itself.
+		if awaitEdgeLive(peer.AwaitingReplyFrom, actorID, now, subjWindow) {
+			if m.SourceActivityNoAnswer {
+				ts.OwedReplyToBusy = append(ts.OwedReplyToBusy, label)
+			} else {
+				ts.OwedReplyTo = append(ts.OwedReplyTo, label)
+			}
 		}
 	}
 	// LLM-232: extend the "await their reply" anchor to a plain spoken proposal
