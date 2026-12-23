@@ -14,7 +14,8 @@ import (
 //
 //   - "## What your wares fetch" (trade_value.go): the village price takes the
 //     place of the fixed wholesale-retail range, with a few words on how the
-//     good is moving.
+//     good is moving. A wholesale maker's line gains an ask when the village is
+//     short of his good (wholesaleAskUnit).
 //   - "## Restocking" (restock.go): the buyer's overpay guard reads the village
 //     price.
 //   - "## Your trade" (forge_choice.go) and "## Keeping up production"
@@ -31,6 +32,9 @@ type villagePrice struct {
 	// Unit is the price rounded to the nearest whole coin, never below 1: a
 	// prompt names whole coins, and "about 0 coins" would read as free.
 	Unit int
+	// Price is the same price before rounding, for a figure worked out from it
+	// (wholesaleAskUnit): rounding twice can move the result by a coin.
+	Price float64
 	// Movement is the engine's tier; movementPhrase picks the words.
 	Movement sim.MarketMovement
 }
@@ -50,7 +54,44 @@ func liveVillagePrice(snap *sim.Snapshot, item sim.ItemKind) (villagePrice, bool
 		return villagePrice{}, false
 	}
 	unit := int(math.Round(min(mp.Price, math.MaxInt32)))
-	return villagePrice{Unit: max(unit, 1), Movement: mp.Movement}, true
+	return villagePrice{Unit: max(unit, 1), Price: mp.Price, Movement: mp.Movement}, true
+}
+
+// wholesaleAskUnit is what a wholesale maker should ask the shop for a good the
+// village is short of (LLM-1486), in whole coins, or 0 for no ask.
+//
+// Without it his price can never rise: the wholesale line states what the shop
+// has lately paid him, he sells at that, and the next line states it again. Live
+// case: Malcolm Reid sold 98 bars of iron at 5 coins while the village price
+// stood at 9.
+//
+// The ask is the maker's share of the village price, the share being the
+// recipe's own wholesale / retail, rounded to the nearest coin. Two bounds, the
+// second winning:
+//   - at least a coin under the village price as shown, so the shop always has
+//     something to sell it on for. It bites where the catalog gives the shop
+//     no margin (flour 4/4, carrots 1/1), and on any good priced at a coin or
+//     two, where a share can round up to the whole price. It keeps a 1-coin
+//     good from being talked up to 2, which breaks the chain behind it
+//     (LLM-627).
+//   - never under makingsUnit, what one unit costs him in makings, rounded up.
+//
+// It only ever RAISES a price: an ask at or under lastUnit (the price his line
+// already states) is no ask. Several makers are paid above the village price
+// today, and a two-way rule would cut their income. It cannot climb sale by
+// sale either: it follows the village price, which reads supply and demand and
+// never what he was paid, and it goes quiet once his line states it.
+func wholesaleAskUnit(vp villagePrice, wholesale, retail, makingsUnit, lastUnit int) int {
+	if vp.Movement != sim.MarketMovementSnappedUp || wholesale <= 0 || retail <= 0 {
+		return 0
+	}
+	share := vp.Price * float64(wholesale) / float64(retail)
+	ask := int(math.Round(min(share, math.MaxInt32)))
+	ask = max(min(ask, vp.Unit-1), makingsUnit)
+	if ask <= lastUnit {
+		return 0
+	}
+	return ask
 }
 
 // movementPhrase is the words for a movement tier, or "" for none. Village-wide

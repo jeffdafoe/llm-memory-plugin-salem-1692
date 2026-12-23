@@ -8825,6 +8825,7 @@ func TestWaresWorthCueOnlyInCompanyWithOwnTrade(t *testing.T) {
 			sc.name == "smith_two_orders_open_offered_more" || // LLM-688: same forge, two orders open
 			sc.name == "smith_asked_when_before_any_offer" || // LLM-688: same forge, no offer yet
 			sc.name == "smith_with_every_shovel_owed" || // LLM-1421: same forge, his only shovel owed
+			sc.name == "ironmaster_offered_old_rate_iron_short" || // LLM-1486: the ironmaster weighing the shop's offer
 			strings.HasPrefix(sc.name, "miller_") && strings.Contains(sc.name, "_hand_") // idle-hand: the miller in company with a hand, priced own flour (incidental to the hire line they test)
 		if has := strings.Contains(got, marker); has != want {
 			t.Errorf("scenario %q: wares-worth cue present=%v, want %v", sc.name, has, want)
@@ -8851,7 +8852,8 @@ func TestWholesaleChannelLineOnlyForWholesalerProduce(t *testing.T) {
 			sc.name == "miller_offered_parity_swap_for_flour" || // LLM-598: the same miller, weighing a barter offer against that line
 			sc.name == "holder_views_carter" || // carter: the wholesaler dairy pricing its own produce with the carter in company
 			sc.name == "holder_views_carter_with_customer" || // LLM-1049: the same dairy, a weaver in company too
-			sc.name == "keeper_views_carter" // carter: the wholesaler mill, likewise
+			sc.name == "keeper_views_carter" || // carter: the wholesaler mill, likewise
+			sc.name == "ironmaster_offered_old_rate_iron_short" // LLM-1486: the ironmaster weighing the shop's offer
 		if has := strings.Contains(got, marker); has != want {
 			t.Errorf("scenario %q: wholesale-channel wares line present=%v, want %v", sc.name, has, want)
 		}
@@ -9901,6 +9903,8 @@ func TestVendorOperatingCueOnlyDuringOperatingHours(t *testing.T) {
 		"ironmaster_batch_in_flight":              true,
 		"ironmaster_batch_in_flight_low_firewood": true,
 		"ironmaster_woken_mid_batch_for_ore":      true,
+		// LLM-1486: the same ironmaster with the storekeeper's offer before him.
+		"ironmaster_offered_old_rate_iron_short": true,
 		// LLM-1302: Elizabeth keeps her farm on shift, at post, with a customer in.
 		"farmer_holding_own_meat": true,
 		// LLM-1420: John keeps his tavern on shift, at post, with a customer in.
