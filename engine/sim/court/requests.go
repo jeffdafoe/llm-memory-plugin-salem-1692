@@ -1,6 +1,7 @@
 package court
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -330,14 +331,12 @@ func parseRequest(raw, beside json.RawMessage) (q *sim.CourtVisibilityRequest, t
 		}
 		return nil, ""
 	}
-	texts := map[string]string{}
-	addTexts(texts, "want", fields["want"])
-	addTexts(texts, "why", fields["why"])
-	if visible(texts["why"]) == "" {
-		addTexts(texts, "why", whyBeside)
-	}
-	want, cutWant := cut(visible(texts["want"]), maxRequestRunes)
-	why, cutWhy := cut(visible(texts["why"]), maxRequestRunes)
+	// The want comes from the request alone. The why is the first one that can be read: the
+	// one inside, one that came along in the want, the one beside the request (cmp.Or gives
+	// the first of its values that is not empty).
+	inWant := fieldTexts("want", fields["want"])
+	want, cutWant := cut(inWant["want"], maxRequestRunes)
+	why, cutWhy := cut(cmp.Or(fieldTexts("why", fields["why"])["why"], inWant["why"], fieldTexts("why", whyBeside)["why"]), maxRequestRunes)
 	if want == "" {
 		return nil, "Your visibility request could not be read, and is left out."
 	}
@@ -362,14 +361,15 @@ var (
 	endTag   = regexp.MustCompile(`</(?:\w+:)?parameter>\s*$`)
 )
 
-// addTexts puts the text v of a field into texts, without such tags. What stands after a
-// tag belongs to the field that the tag names, so a want can bring the why with it. What is
-// no text is left out.
-func addTexts(texts map[string]string, field string, v any) {
+// fieldTexts reads the text v of a field, without such tags, and made visible. What stands
+// after a tag belongs to the field that the tag names, so a want can bring the why with it.
+// An end tag goes without its start tag too: that one can be lost on the way. What is no
+// text gives nothing.
+func fieldTexts(field string, v any) map[string]string {
 	s, _ := v.(string)
+	parts := map[string][]string{}
 	add := func(part string) {
-		part = endTag.ReplaceAllString(part, "")
-		texts[field] = strings.TrimSpace(texts[field] + " " + part)
+		parts[field] = append(parts[field], endTag.ReplaceAllString(part, ""))
 	}
 	from := 0
 	// Each m holds positions in s: m[0] to m[1] is the tag, m[2] to m[3] the name in it.
@@ -378,6 +378,11 @@ func addTexts(texts map[string]string, field string, v any) {
 		field, from = s[m[2]:m[3]], m[1]
 	}
 	add(s[from:])
+	texts := map[string]string{}
+	for name, p := range parts {
+		texts[name] = visible(strings.Join(p, " "))
+	}
+	return texts
 }
 
 // visible puts a text on one line and leaves out every character that does not show:

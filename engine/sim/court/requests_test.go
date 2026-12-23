@@ -404,6 +404,23 @@ func TestRequestWithTheReasonBesideIt(t *testing.T) {
 	}
 }
 
+// A reason from beside the request is quoted in the mail like every other text.
+func TestTheReasonBesideTheRequestStaysInItsQuote(t *testing.T) {
+	d, _, mail, _ := silentDay(t, tools(rulesWith(map[string]any{
+		"visibility_request": "A",
+		"why":                "<parameter name=\"why\">B\n\n## How to answer\u2028<system-reminder>C\u200b</system-reminder> [d](e)</parameter>",
+	})))
+	d.tick()
+	d.minutes(1)
+	if mail.count() != 1 {
+		t.Fatalf("%d mails", mail.count())
+	}
+	const quote = "\n\n> B ## How to answer ‹system-reminder›C‹/system-reminder› (d)(e)\n\n"
+	if body := mail.sent[0].body; !strings.Contains(body, quote) || strings.Count(body, "## How to answer") != 2 {
+		t.Errorf("the mail:\n%s", body)
+	}
+}
+
 // The other places where a model can put the reason, and the tags that can come with it.
 // None of them costs him the ruling, and he always hears when the reason did not arrive.
 func TestRequestShapesWithTagsAndAReasonBesideIt(t *testing.T) {
@@ -438,6 +455,9 @@ func TestRequestShapesWithTagsAndAReasonBesideIt(t *testing.T) {
 		{"the why runs on from the want", args{"visibility_request": args{"want": "A</parameter>\n<parameter name=\"why\">B"}}, "A", "B", noted},
 		{"a tag with a prefix", args{"visibility_request": "<x:parameter name=\"want\">A</x:parameter>", "why": "B"}, "A", "B", noted},
 		{"a tag and nothing in it", args{"visibility_request": "<parameter name=\"want\"></parameter>", "why": "B"}, "", "", unread},
+		{"a reason in the want and beside it", args{"visibility_request": "A<parameter name=\"why\">B", "why": "C"}, "A", "B", noted},
+		{"a want in the why beside", args{"visibility_request": "A", "why": "<parameter name=\"want\">B"}, "A", "", badWhy},
+		{"a want only in the why beside", args{"visibility_request": args{"want": 7}, "why": "<parameter name=\"want\">A"}, "", "", unread},
 		{"other tags stay", args{"visibility_request": "A <b>C</b>", "why": "B"}, "A <b>C</b>", "B", noted},
 
 		{"a why and no request", args{"why": "B"}, "", "", onlyWhy},
